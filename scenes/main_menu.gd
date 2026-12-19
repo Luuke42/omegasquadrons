@@ -49,6 +49,19 @@ var _launch_start_yaw: float = 0.0
 var _launch_preview_mode: bool = false
 var _ship_base_y: float = 0.0
 var _hangar_hero_node: Node3D = null
+var _update_btn: Button = null
+var _update_overlay: Control = null
+var _update_panel: PanelContainer = null
+var _upd_installed_lbl: Label = null
+var _upd_platform_lbl: Label = null
+var _upd_latest_lbl: Label = null
+var _upd_size_lbl: Label = null
+var _upd_status_lbl: Label = null
+var _upd_notes_lbl: Label = null
+var _upd_progress: ProgressBar = null
+var _upd_check_btn: Button = null
+var _upd_install_btn: Button = null
+var _update_dialog_preview: bool = false
 
 func _ready() -> void:
 	FlightAudio.stop_engine()
@@ -58,10 +71,21 @@ func _ready() -> void:
 	_selected_battle_idx = ShipCatalog.get_theater_index(SquadronState.selected_map_id)
 	_build_ui()
 	_build_galaxy_overlay()
+	_build_update_dialog()
 	NetClient.servers_updated.connect(_on_servers_updated)
 	VRManager.vr_state_changed.connect(_on_vr_state_changed)
 	SquadronState.active_input_mode_changed.connect(_on_mobile_state_changed)
 	SquadronState.mobile_settings_changed.connect(_on_mobile_settings_changed)
+	var upd := get_node_or_null("/root/AppUpdater")
+	if upd != null:
+		if not upd.check_finished.is_connected(_on_update_check_finished):
+			upd.check_finished.connect(_on_update_check_finished)
+		if not upd.progress_changed.is_connected(_on_update_progress):
+			upd.progress_changed.connect(_on_update_progress)
+		_sync_update_ui(upd.get_info())
+		if not _is_automated_run():
+			var t := get_tree().create_timer(1.2)
+			t.timeout.connect(_on_auto_update_timer)
 	if VRManager.vr_active:
 		_setup_hangar_vr()
 
@@ -74,6 +98,30 @@ func _exit_tree() -> void:
 		SquadronState.active_input_mode_changed.disconnect(_on_mobile_state_changed)
 	if SquadronState.mobile_settings_changed.is_connected(_on_mobile_settings_changed):
 		SquadronState.mobile_settings_changed.disconnect(_on_mobile_settings_changed)
+	var upd := get_node_or_null("/root/AppUpdater")
+	if upd != null:
+		if upd.check_finished.is_connected(_on_update_check_finished):
+			upd.check_finished.disconnect(_on_update_check_finished)
+		if upd.progress_changed.is_connected(_on_update_progress):
+			upd.progress_changed.disconnect(_on_update_progress)
+
+func _is_automated_run() -> bool:
+	if DisplayServer.get_name() == "headless":
+		return true
+	for a in OS.get_cmdline_args():
+		if a == "--headless" or a == "--script" or a == "-s" or a == "--selftest":
+			return true
+	for ua in OS.get_cmdline_user_args():
+		if ua == "--selftest-only" or ua == "--selftest" or ua.begins_with("--out="):
+			return true
+	return false
+
+func _on_auto_update_timer() -> void:
+	if not is_inside_tree() or _update_dialog_preview:
+		return
+	var upd := get_node_or_null("/root/AppUpdater")
+	if upd != null and not bool(upd.get("checking")) and not bool(upd.get("downloading")):
+		upd.call("check_for_updates", false)
 
 func _on_mobile_state_changed(_mode: String) -> void:
 	if _mobile_ctrl_btn != null and is_instance_valid(_mobile_ctrl_btn):
@@ -512,6 +560,8 @@ func _start_hangar_launch(target_scene: String) -> void:
 		_ui_panel.visible = false
 	if _galaxy_overlay != null:
 		_galaxy_overlay.visible = false
+	if _update_overlay != null:
+		_update_overlay.visible = false
 	FlightAudio.set_hangar_ambience(false)
 	FlightAudio.play_sfx("sfoils", -9.0)
 	FlightAudio.play_sfx("afterburner", -6.5)
@@ -573,6 +623,8 @@ func set_hangar_launch_preview(t_sec: float = 1.24) -> void:
 		_ui_panel.visible = false
 	if _galaxy_overlay != null:
 		_galaxy_overlay.visible = false
+	if _update_overlay != null:
+		_update_overlay.visible = false
 	if _launch_engine_light == null:
 		_launch_engine_light = OmniLight3D.new()
 		_launch_engine_light.light_color = Color(0.54, 0.86, 1.0)
@@ -713,6 +765,9 @@ func _add_view_mode_row(parent: VBoxContainer, tab_to_refresh: String) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
+		if event.physical_keycode == KEY_ESCAPE and _update_overlay != null and _update_overlay.visible:
+			_close_update_dialog()
+			return
 		if event.physical_keycode == KEY_F:
 			_toggle_hangar_wings()
 		elif event.physical_keycode == KEY_V:
@@ -832,12 +887,27 @@ func _build_ui() -> void:
 	_tab_content.add_theme_constant_override("separation", 5)
 	scroll.add_child(_tab_content)
 
+	var bottom_row := HBoxContainer.new()
+	bottom_row.add_theme_constant_override("separation", 6)
+	vb.add_child(bottom_row)
+
+	_update_btn = Button.new()
+	_update_btn.text = "UPDATE"
+	_update_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_update_btn.custom_minimum_size = Vector2(0, 34)
+	SwUiTheme.style_button(_update_btn, false, false)
+	_update_btn.pressed.connect(func():
+		FlightAudio.play_sfx("ui_click", -10.0)
+		_open_update_dialog()
+	)
+	bottom_row.add_child(_update_btn)
+
 	var quit_btn := Button.new()
 	quit_btn.text = "QUIT"
-	quit_btn.custom_minimum_size = Vector2(0, 34)
+	quit_btn.custom_minimum_size = Vector2(110, 34)
 	SwUiTheme.style_button(quit_btn, false, false)
 	quit_btn.pressed.connect(func(): get_tree().quit())
-	vb.add_child(quit_btn)
+	bottom_row.add_child(quit_btn)
 
 	_switch_tab("assault")
 
@@ -1349,6 +1419,320 @@ func _build_galaxy_overlay() -> void:
 func show_galaxy_map(vis: bool) -> void:
 	_galaxy_overlay.visible = vis
 	_ui_panel.visible = not vis
+
+func _make_update_info_row(parent: VBoxContainer, key_text: String) -> Label:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	parent.add_child(row)
+	var k_lbl := Label.new()
+	k_lbl.text = key_text
+	k_lbl.custom_minimum_size = Vector2(196, 0)
+	k_lbl.add_theme_font_size_override("font_size", 12)
+	k_lbl.add_theme_color_override("font_color", SwUiTheme.HOLO_MUTED)
+	row.add_child(k_lbl)
+	var v_lbl := Label.new()
+	v_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v_lbl.add_theme_font_size_override("font_size", 13)
+	v_lbl.add_theme_color_override("font_color", SwUiTheme.HOLO_ICE)
+	row.add_child(v_lbl)
+	return v_lbl
+
+func _build_update_dialog() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 35
+	add_child(layer)
+
+	_update_overlay = Control.new()
+	_update_overlay.name = "UpdateDialogOverlay"
+	_update_overlay.theme = SwUiTheme.build_theme()
+	_update_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_update_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	_update_overlay.visible = false
+	layer.add_child(_update_overlay)
+
+	var scrim := ColorRect.new()
+	scrim.color = Color(0.005, 0.010, 0.024, 0.74)
+	scrim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	scrim.mouse_filter = Control.MOUSE_FILTER_STOP
+	_update_overlay.add_child(scrim)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_update_overlay.add_child(center)
+
+	_update_panel = PanelContainer.new()
+	_update_panel.name = "UpdateDialogPanel"
+	_update_panel.custom_minimum_size = Vector2(616, 0)
+	var ps := SwUiTheme.make_panel_style(SwUiTheme.HOLO_BLUE, 0.95, 18, 2, 4)
+	ps.content_margin_left = 24
+	ps.content_margin_right = 24
+	ps.content_margin_top = 18
+	ps.content_margin_bottom = 20
+	_update_panel.add_theme_stylebox_override("panel", ps)
+	center.add_child(_update_panel)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 12)
+	_update_panel.add_child(vb)
+
+	var hdr := _SwUpdateHeader.new()
+	hdr.custom_minimum_size = Vector2(568, 62)
+	vb.add_child(hdr)
+
+	var info_card := PanelContainer.new()
+	var ics := SwUiTheme.make_panel_style(SwUiTheme.HOLO_BLUE, 0.86, 6, 1, 3)
+	ics.bg_color = SwUiTheme.BG_CARD
+	ics.border_width_left = 3
+	ics.content_margin_left = 14
+	ics.content_margin_right = 14
+	ics.content_margin_top = 10
+	ics.content_margin_bottom = 10
+	info_card.add_theme_stylebox_override("panel", ics)
+	vb.add_child(info_card)
+
+	var info_vb := VBoxContainer.new()
+	info_vb.add_theme_constant_override("separation", 7)
+	info_card.add_child(info_vb)
+
+	_upd_installed_lbl = _make_update_info_row(info_vb, "INSTALLIERTE VERSION:")
+	_upd_installed_lbl.add_theme_color_override("font_color", SwUiTheme.HOLO_WHITE)
+	_upd_platform_lbl = _make_update_info_row(info_vb, "PLATTFORM-MODUS:")
+	_upd_latest_lbl = _make_update_info_row(info_vb, "NEUESTES RELEASE:")
+	_upd_size_lbl = _make_update_info_row(info_vb, "PAKETGROESSE:")
+
+	var status_card := PanelContainer.new()
+	var scs := SwUiTheme.make_panel_style(SwUiTheme.HOLO_BLUE, 0.88, 4, 1, 3)
+	scs.content_margin_left = 14
+	scs.content_margin_right = 14
+	scs.content_margin_top = 10
+	scs.content_margin_bottom = 10
+	status_card.add_theme_stylebox_override("panel", scs)
+	vb.add_child(status_card)
+
+	var status_vb := VBoxContainer.new()
+	status_vb.add_theme_constant_override("separation", 8)
+	status_card.add_child(status_vb)
+
+	_upd_status_lbl = Label.new()
+	_upd_status_lbl.text = "Bereit fuer Update-Pruefung."
+	_upd_status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_upd_status_lbl.add_theme_font_size_override("font_size", 13)
+	_upd_status_lbl.add_theme_color_override("font_color", SwUiTheme.HOLO_ICE)
+	status_vb.add_child(_upd_status_lbl)
+
+	_upd_notes_lbl = Label.new()
+	_upd_notes_lbl.text = ""
+	_upd_notes_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_upd_notes_lbl.add_theme_font_size_override("font_size", 11)
+	_upd_notes_lbl.add_theme_color_override("font_color", SwUiTheme.HOLO_MUTED)
+	_upd_notes_lbl.visible = false
+	status_vb.add_child(_upd_notes_lbl)
+
+	_upd_progress = ProgressBar.new()
+	_upd_progress.min_value = 0.0
+	_upd_progress.max_value = 100.0
+	_upd_progress.value = 0.0
+	_upd_progress.show_percentage = true
+	_upd_progress.custom_minimum_size = Vector2(0, 22)
+	_upd_progress.visible = false
+	status_vb.add_child(_upd_progress)
+
+	var btn_row := HBoxContainer.new()
+	btn_row.add_theme_constant_override("separation", 8)
+	vb.add_child(btn_row)
+
+	_upd_check_btn = Button.new()
+	_upd_check_btn.text = "PRUEFEN"
+	_upd_check_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_upd_check_btn.custom_minimum_size = Vector2(110, 38)
+	_upd_check_btn.add_theme_font_size_override("font_size", 12)
+	SwUiTheme.style_button(_upd_check_btn, false, false)
+	_upd_check_btn.pressed.connect(func():
+		FlightAudio.play_sfx("ui_click", -10.0)
+		_update_dialog_preview = false
+		var upd := get_node_or_null("/root/AppUpdater")
+		if upd != null:
+			upd.call("check_for_updates", true)
+	)
+	btn_row.add_child(_upd_check_btn)
+
+	_upd_install_btn = Button.new()
+	_upd_install_btn.text = "JETZT UPDATEN"
+	_upd_install_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_upd_install_btn.custom_minimum_size = Vector2(156, 38)
+	_upd_install_btn.add_theme_font_size_override("font_size", 12)
+	_upd_install_btn.disabled = true
+	SwUiTheme.style_button(_upd_install_btn, false, true)
+	_upd_install_btn.pressed.connect(func():
+		FlightAudio.play_sfx("ui_confirm", -9.0)
+		var upd := get_node_or_null("/root/AppUpdater")
+		if upd != null:
+			upd.call("install_update")
+	)
+	btn_row.add_child(_upd_install_btn)
+
+	var rel_btn := Button.new()
+	rel_btn.text = "RELEASES"
+	rel_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rel_btn.custom_minimum_size = Vector2(114, 38)
+	rel_btn.add_theme_font_size_override("font_size", 12)
+	SwUiTheme.style_button(rel_btn, false, false)
+	rel_btn.pressed.connect(func():
+		FlightAudio.play_sfx("ui_click", -10.0)
+		var upd := get_node_or_null("/root/AppUpdater")
+		if upd != null:
+			upd.call("open_releases_page")
+	)
+	btn_row.add_child(rel_btn)
+
+	var close_btn := Button.new()
+	close_btn.text = "SCHLIESSEN"
+	close_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	close_btn.custom_minimum_size = Vector2(124, 38)
+	close_btn.add_theme_font_size_override("font_size", 12)
+	SwUiTheme.style_button(close_btn, false, false)
+	close_btn.pressed.connect(func():
+		FlightAudio.play_sfx("ui_click", -10.0)
+		_close_update_dialog()
+	)
+	btn_row.add_child(close_btn)
+
+func _open_update_dialog(auto_check: bool = true) -> void:
+	if _update_overlay == null:
+		return
+	_update_overlay.visible = true
+	var upd := get_node_or_null("/root/AppUpdater")
+	if upd != null:
+		_sync_update_ui(upd.get_info())
+		if auto_check and not _update_dialog_preview and not _is_automated_run() and not bool(upd.get("checking")) and not bool(upd.get("downloading")):
+			upd.call("check_for_updates", true)
+
+func _close_update_dialog() -> void:
+	if _update_overlay != null:
+		_update_overlay.visible = false
+
+func set_update_dialog_preview(on: bool, sim_latest: String = "0.15.0") -> void:
+	_update_dialog_preview = on
+	if not on:
+		_close_update_dialog()
+		var upd := get_node_or_null("/root/AppUpdater")
+		if upd != null:
+			_sync_update_ui(upd.get_info())
+		return
+	var upd := get_node_or_null("/root/AppUpdater")
+	var plat_mode := str(upd.call("get_platform_mode")) if upd != null else "windows_standalone"
+	var plat_lbl := str(upd.call("get_platform_label")) if upd != null else "Windows PC (Standalone)"
+	var sim_info := {
+		"installed_version": SquadronState.app_version,
+		"platform_mode": plat_mode,
+		"platform_label": plat_lbl,
+		"checking": false,
+		"downloading": false,
+		"update_available": true,
+		"latest_version": sim_latest,
+		"latest_tag": "gs-v" + sim_latest,
+		"apk_size_mb": 146.8,
+		"win_zip_size_mb": 182.4,
+		"asset_size_mb": 146.8 if plat_mode == "android_apk" else 182.4,
+		"status_text": "Neues Update v%s (gs-v%s) verfuegbar! Bereit zur Installation." % [sim_latest, sim_latest],
+		"release_notes": "Release gs-v%s: Android Mobile Vulkan APK + Standalone Windows x64 PC App." % sim_latest,
+		"git_behind_count": 0,
+	}
+	_open_update_dialog(false)
+	_sync_update_ui(sim_info)
+	if _upd_progress != null:
+		_upd_progress.visible = false
+		_upd_progress.value = 0.0
+
+func _sync_update_ui(info: Dictionary) -> void:
+	var inst_ver := str(info.get("installed_version", SquadronState.app_version))
+	var plat_lbl := str(info.get("platform_label", "Desktop"))
+	var latest_ver := str(info.get("latest_version", ""))
+	var latest_tag := str(info.get("latest_tag", ""))
+	var avail: bool = bool(info.get("update_available", false))
+	var is_chk: bool = bool(info.get("checking", false))
+	var is_dl: bool = bool(info.get("downloading", false))
+	var sz_mb: float = float(info.get("asset_size_mb", 0.0))
+	var apk_mb: float = float(info.get("apk_size_mb", 0.0))
+	var win_mb: float = float(info.get("win_zip_size_mb", 0.0))
+	var st_txt := str(info.get("status_text", "Bereit fuer Update-Pruefung."))
+	var notes_txt := str(info.get("release_notes", "")).strip_edges()
+	var git_behind: int = int(info.get("git_behind_count", 0))
+
+	if _update_btn != null and is_instance_valid(_update_btn):
+		if avail:
+			_update_btn.text = ("UPDATE v%s" % latest_ver) if not latest_ver.is_empty() else "UPDATE VERFUEGBAR"
+			SwUiTheme.style_button(_update_btn, false, true)
+			_update_btn.add_theme_color_override("font_color", SwUiTheme.AUREBESH_SAND.lerp(SwUiTheme.HOLO_WHITE, 0.55))
+		else:
+			_update_btn.text = "UPDATE"
+			SwUiTheme.style_button(_update_btn, false, false)
+
+	if _upd_installed_lbl != null:
+		_upd_installed_lbl.text = "v%s" % inst_ver
+	if _upd_platform_lbl != null:
+		_upd_platform_lbl.text = plat_lbl
+	if _upd_latest_lbl != null:
+		if not latest_ver.is_empty():
+			_upd_latest_lbl.text = "v%s  (%s)" % [latest_ver, latest_tag] if not latest_tag.is_empty() else ("v%s" % latest_ver)
+			_upd_latest_lbl.add_theme_color_override("font_color", SwUiTheme.AUREBESH_SAND.lerp(SwUiTheme.HOLO_WHITE, 0.35) if avail else SwUiTheme.HOLO_ICE)
+		elif git_behind > 0:
+			_upd_latest_lbl.text = "origin/godot-squadrons (+%d Commits)" % git_behind
+			_upd_latest_lbl.add_theme_color_override("font_color", SwUiTheme.AUREBESH_SAND.lerp(SwUiTheme.HOLO_WHITE, 0.35))
+		else:
+			_upd_latest_lbl.text = "Noch nicht geprueft" if not is_chk else "Pruefe..."
+			_upd_latest_lbl.add_theme_color_override("font_color", SwUiTheme.HOLO_MUTED)
+	if _upd_size_lbl != null:
+		if apk_mb > 0.05 and win_mb > 0.05:
+			_upd_size_lbl.text = "%.1f MB (Windows ZIP)  |  %.1f MB (Android APK)" % [win_mb, apk_mb]
+		elif sz_mb > 0.05:
+			_upd_size_lbl.text = "%.1f MB" % sz_mb
+		else:
+			_upd_size_lbl.text = "--"
+	if _upd_status_lbl != null:
+		_upd_status_lbl.text = st_txt
+		_upd_status_lbl.add_theme_color_override("font_color", SwUiTheme.AUREBESH_SAND.lerp(SwUiTheme.HOLO_WHITE, 0.45) if avail else SwUiTheme.HOLO_ICE)
+	if _upd_notes_lbl != null:
+		_upd_notes_lbl.text = notes_txt.left(220)
+		_upd_notes_lbl.visible = not notes_txt.is_empty()
+	if _upd_check_btn != null:
+		_upd_check_btn.disabled = is_chk or is_dl
+	if _upd_install_btn != null:
+		_upd_install_btn.disabled = (not avail) or is_chk or is_dl
+		SwUiTheme.style_button(_upd_install_btn, false, avail and not is_dl)
+	if _upd_progress != null and not is_dl:
+		_upd_progress.visible = false
+
+func _on_update_check_finished(info: Dictionary) -> void:
+	if _update_dialog_preview:
+		return
+	_sync_update_ui(info)
+
+func _on_update_progress(state: String, pct: float, message: String) -> void:
+	if _update_dialog_preview:
+		return
+	if _upd_status_lbl != null:
+		_upd_status_lbl.text = message
+		if state == "error":
+			_upd_status_lbl.add_theme_color_override("font_color", SwUiTheme.ALERT_RED.lerp(SwUiTheme.HOLO_WHITE, 0.35))
+		elif state == "downloading" or state == "installing":
+			_upd_status_lbl.add_theme_color_override("font_color", SwUiTheme.AUREBESH_SAND.lerp(SwUiTheme.HOLO_WHITE, 0.45))
+		else:
+			_upd_status_lbl.add_theme_color_override("font_color", SwUiTheme.HOLO_ICE)
+	if _upd_progress != null:
+		var show_bar := (state == "downloading" or state == "installing")
+		_upd_progress.visible = show_bar
+		if show_bar:
+			_upd_progress.value = clampf(pct, 0.0, 100.0)
+	if _upd_check_btn != null:
+		_upd_check_btn.disabled = (state == "checking" or state == "downloading" or state == "installing")
+	if _upd_install_btn != null:
+		if state == "downloading" or state == "installing" or state == "checking":
+			_upd_install_btn.disabled = true
+		else:
+			var upd := get_node_or_null("/root/AppUpdater")
+			_upd_install_btn.disabled = not (upd != null and bool(upd.get("update_available")))
 
 func _build_battle_selector_tab() -> void:
 	if _selected_battle_idx < 0 or _selected_battle_idx >= ShipCatalog.THEATERS.size():
@@ -2043,3 +2427,25 @@ class _SplitPreviewWidget extends Control:
 		draw_rect(r2, SwUiTheme.AUREBESH_SAND, false, 1.4)
 		draw_string(font, Vector2(r1.position.x + 8.0, r1.position.y + r1.size.y * 0.5 + 4.0), p1_text, HORIZONTAL_ALIGNMENT_CENTER, int(r1.size.x - 16.0), 10, SwUiTheme.HOLO_WHITE)
 		draw_string(font, Vector2(r2.position.x + 8.0, r2.position.y + r2.size.y * 0.5 + 4.0), p2_text, HORIZONTAL_ALIGNMENT_CENTER, int(r2.size.x - 16.0), 10, SwUiTheme.AUREBESH_SAND.lerp(SwUiTheme.HOLO_WHITE, 0.45))
+
+
+class _SwUpdateHeader extends Control:
+	func _draw() -> void:
+		var w: float = size.x
+		var h: float = size.y
+		var font := ThemeDB.fallback_font
+		draw_rect(Rect2(0.0, 0.0, w, h), SwUiTheme.BG_VOID, true)
+		draw_rect(Rect2(0.0, 0.0, w, h), Color(SwUiTheme.HOLO_BLUE.r, SwUiTheme.HOLO_BLUE.g, SwUiTheme.HOLO_BLUE.b, 0.42), false, 1.0)
+		SwUiTheme.draw_aurebesh(self, Vector2(10.0, 6.0), "HOLONET UPDATE", 6.5, SwUiTheme.AUREBESH_SAND, 1.2)
+		draw_string(font, Vector2(10.0, 34.0), "SYSTEM UPDATE  |  GODOT SQUADRONS", HORIZONTAL_ALIGNMENT_LEFT, int(w - 92.0), 16, SwUiTheme.HOLO_WHITE)
+		SwUiTheme.draw_glow_triangle(self, Vector2(w - 44.0, 20.0), 7.0, false, SwUiTheme.HOLO_BLUE, false)
+		SwUiTheme.draw_glow_ring(self, Vector2(w - 20.0, 20.0), 6.0, SwUiTheme.HOLO_ICE, 1.4, 28)
+		var div_y: float = h - 18.0
+		draw_line(Vector2(6.0, div_y), Vector2(w - 6.0, div_y), Color(SwUiTheme.HOLO_BLUE.r, SwUiTheme.HOLO_BLUE.g, SwUiTheme.HOLO_BLUE.b, 0.36), 1.0)
+		SwUiTheme.draw_glow_triangle(self, Vector2(14.0, h - 9.0), 4.6, true, SwUiTheme.HOLO_ICE, false)
+		SwUiTheme.draw_glow_tick(self, 30.0, h - 15.0, h - 3.0, SwUiTheme.HOLO_BLUE, 1.3)
+		SwUiTheme.draw_crimson_glyph(self, Vector2(46.0, h - 9.0), 5.6)
+		SwUiTheme.draw_glow_tick(self, 62.0, h - 14.0, h - 4.0, SwUiTheme.HOLO_BLUE, 1.2)
+		draw_string(font, Vector2(72.0, h - 5.5), "AUTOMATED RELEASE DISTRIBUTION  |  GS-V* CHANNEL", HORIZONTAL_ALIGNMENT_LEFT, int(w - 130.0), 10, SwUiTheme.HOLO_ICE)
+		SwUiTheme.draw_glow_tick(self, w - 42.0, h - 15.0, h - 3.0, SwUiTheme.HOLO_BLUE, 1.3)
+		SwUiTheme.draw_glow_triangle(self, Vector2(w - 22.0, h - 9.0), 4.6, true, SwUiTheme.HOLO_BLUE, true)

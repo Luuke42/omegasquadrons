@@ -1,4 +1,4 @@
-name: Build & Release Godot Squadrons Android APK
+name: Build & Release Godot Squadrons (Android APK + Windows x64)
 
 on:
   push:
@@ -88,7 +88,7 @@ jobs:
             chmod +x "${GODOT_BIN}"
             rm -f /tmp/godot.zip
           fi
-          if [ ! -f "$HOME/.local/share/godot/export_templates/${GODOT_TEMPLATES_DIR_NAME}/android_release.apk" ]; then
+          if [ ! -f "$HOME/.local/share/godot/export_templates/${GODOT_TEMPLATES_DIR_NAME}/android_release.apk" ] || [ ! -f "$HOME/.local/share/godot/export_templates/${GODOT_TEMPLATES_DIR_NAME}/windows_release_x86_64.exe" ]; then
             echo "Downloading Godot ${GODOT_VERSION} export templates..."
             curl -fSL "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_export_templates.tpz" -o /tmp/templates.tpz
             unzip -q -o /tmp/templates.tpz -d /tmp/godot_tpl
@@ -98,6 +98,7 @@ jobs:
           TPL_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/godot/export_templates/${GODOT_TEMPLATES_DIR_NAME}"
           test -s "${TPL_DIR}/android_release.apk"
           test -s "${TPL_DIR}/android_debug.apk"
+          test -s "${TPL_DIR}/windows_release_x86_64.exe"
           echo "godot_bin=${GODOT_BIN}" >> "$GITHUB_OUTPUT"
           "${GODOT_BIN}" --version
 
@@ -153,6 +154,8 @@ jobs:
               return pat.sub(line, s) if pat.search(s) else s + '\n' + line
           txt = set_key(txt, "version/code", os.environ["APP_CODE"])
           txt = set_key(txt, "version/name", f'"{os.environ["APP_VER"]}"')
+          txt = set_key(txt, "application/file_version", f'"{os.environ["APP_VER"]}"')
+          txt = set_key(txt, "application/product_version", f'"{os.environ["APP_VER"]}"')
           txt = set_key(txt, "keystore/debug", f'"{os.environ["DBG_KS_PATH"]}"')
           txt = set_key(txt, "keystore/debug_user", '"androiddebugkey"')
           txt = set_key(txt, "keystore/debug_password", '"android"')
@@ -165,7 +168,8 @@ jobs:
 
       - name: Import Godot project resources (including ETC2/ASTC textures)
         run: |
-          mkdir -p build/android
+          mkdir -p build/android build/windows
+          touch build/.gdignore
           "${{ steps.godot.outputs.godot_bin }}" --headless --path . --import --quit
 
       - name: Write Godot 4.8 editor Android settings (after import)
@@ -193,11 +197,35 @@ jobs:
           test -s "build/android/Godot-Squadrons.apk"
           "${{ steps.android_sdk.outputs.apksigner }}" verify --verbose "build/android/Godot-Squadrons.apk"
 
-      - name: Package APK artifacts
+      - name: Export standalone Windows x64 PC App
+        run: |
+          set -o pipefail
+          mkdir -p build/windows
+          "${{ steps.godot.outputs.godot_bin }}" --headless --path . --export-release "Windows Desktop" "build/windows/Godot-Squadrons.exe" 2>&1 | tee build/windows/export.log
+          test -s "build/windows/Godot-Squadrons.exe"
+          test -s "build/windows/Godot-Squadrons.pck"
+          ls -lh build/windows/
+
+      - name: Package APK and Windows x64 artifacts
         run: |
           mkdir -p release-out
           cp "build/android/Godot-Squadrons.apk" "release-out/Godot-Squadrons.apk"
           cp "build/android/Godot-Squadrons.apk" "release-out/Godot-Squadrons-${{ steps.ver.outputs.tag }}.apk"
+          python3 - <<'PY'
+          import glob, os, zipfile
+          out_zip = "release-out/Godot-Squadrons-Windows-x64.zip"
+          base_dir = "build/windows"
+          items = ["Godot-Squadrons.exe", "Godot-Squadrons.pck"]
+          for dll in sorted(glob.glob(os.path.join(base_dir, "*.dll"))):
+              items.append(os.path.basename(dll))
+          with zipfile.ZipFile(out_zip, "w", compression=zipfile.ZIP_DEFLATED, allowZip64=True) as zf:
+              for name in items:
+                  full = os.path.join(base_dir, name)
+                  if os.path.isfile(full):
+                      zf.write(full, arcname=name)
+          PY
+          test -s "release-out/Godot-Squadrons-Windows-x64.zip"
+          cp "release-out/Godot-Squadrons-Windows-x64.zip" "release-out/Godot-Squadrons-Windows-${{ steps.ver.outputs.tag }}.zip"
           ls -lh release-out/
           cat > release-out/godot-squadrons-version.json <<EOF
           {
@@ -205,18 +233,20 @@ jobs:
             "version": "${{ steps.ver.outputs.version }}",
             "tag": "${{ steps.ver.outputs.tag }}",
             "versionCode": ${{ steps.ver.outputs.code }},
-            "platform": "android",
+            "platform": "android+windows",
             "renderer": "mobile-vulkan",
-            "apk": "Godot-Squadrons.apk"
+            "apk": "Godot-Squadrons.apk",
+            "windowsZip": "Godot-Squadrons-Windows-x64.zip"
           }
           EOF
 
-      - name: Upload Godot Squadrons APK workflow artifact
+      - name: Upload Godot Squadrons APK and Windows x64 workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Godot-Squadrons-Android-APK
+          name: Godot-Squadrons-Installers
           path: |
             release-out/Godot-Squadrons.apk
+            release-out/Godot-Squadrons-Windows-x64.zip
             release-out/godot-squadrons-version.json
           if-no-files-found: error
 
@@ -226,10 +256,12 @@ jobs:
           TAG: ${{ steps.ver.outputs.tag }}
           VERSION: ${{ steps.ver.outputs.version }}
         run: |
-          NOTES="Automated Android Mobile Vulkan APK release for Godot Squadrons v${VERSION} (${TAG}). Published as a separate release (--latest=false) so Escape Order 42 / Open Squadrons releases and OTA updates remain untouched."
+          NOTES="Automated Android Mobile Vulkan APK and Standalone Windows x64 PC App release for Godot Squadrons v${VERSION} (${TAG}). Published as a separate release (--latest=false) so Escape Order 42 / Open Squadrons releases and OTA updates remain untouched."
           FILES=(
             "release-out/Godot-Squadrons.apk"
             "release-out/Godot-Squadrons-${TAG}.apk"
+            "release-out/Godot-Squadrons-Windows-x64.zip"
+            "release-out/Godot-Squadrons-Windows-${TAG}.zip"
             "release-out/godot-squadrons-version.json"
           )
           PUBLISHED=0
@@ -241,7 +273,7 @@ jobs:
                 break
               fi
             else
-              if gh release create "${TAG}" "${FILES[@]}" --target "${{ github.sha }}" --latest=false --title "Godot Squadrons v${VERSION} (Android APK)" --notes "${NOTES}"; then
+              if gh release create "${TAG}" "${FILES[@]}" --target "${{ github.sha }}" --latest=false --title "Godot Squadrons v${VERSION} (Android APK + Windows x64)" --notes "${NOTES}"; then
                 PUBLISHED=1
                 break
               fi

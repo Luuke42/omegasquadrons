@@ -349,6 +349,32 @@ func _initialize() -> void:
 		if ua == "--selftest-only":
 			quit(0)
 			return
+		if ua == "--capture-update-dialog":
+			st.set("selected_era", "gcw")
+			st.set("selected_faction", "alliance")
+			st.set("selected_map_id", "scarif")
+			st.set("selected_ship_id", "xwing")
+			var mm_scn := ResourceLoader.load("res://scenes/main_menu.tscn") as PackedScene
+			var mm_inst := mm_scn.instantiate() as Node3D
+			root.add_child(mm_inst)
+			for _wf in range(12):
+				await process_frame
+			mm_inst.call("set_update_dialog_preview", true, "0.15.0")
+			for _wf2 in range(10):
+				await process_frame
+			var dlg_img := root.get_texture().get_image()
+			var dlg_fp := _out_dir.path_join("v0142_update_dialog.png")
+			if dlg_img != null and not dlg_img.is_empty():
+				dlg_img.save_png(dlg_fp)
+				print("SAVED: ", dlg_fp)
+			else:
+				push_error("Empty frame: v0142_update_dialog.png")
+				quit(3)
+				return
+			mm_inst.queue_free()
+			await process_frame
+			quit(0)
+			return
 
 	# 1. Rear-3/4 close-up engine glow & material audit sheet (3x3)
 	await _capture_engine_audit(cat, _out_dir.path_join("gs_engine_audit.png"))
@@ -1351,18 +1377,18 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		push_error("SELFTEST: missing tools/rebel_voice_filter.py")
 		ok = false
 
-	# 17. v0.10.0 / v0.11.0 Mobile Performance, Touch Controls, Auto-Detect & APK Export Config
+	# 17. v0.10.0 / v0.11.0 / v0.14.2 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/version=\"0.14.1\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=6"]:
+	for req_pg in ["config/version=\"0.14.2\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=6"]:
 		if not (req_pg in pg_txt):
-			push_error("SELFTEST: project.godot missing required mobile entry: %s" % req_pg)
+			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
 	var ep_txt := FileAccess.get_file_as_string("res://export_presets.cfg")
-	if ep_txt.is_empty() or not ("com.luuke42.godotsquadrons" in ep_txt and "architectures/arm64-v8a=true" in ep_txt and "gradle_build/use_gradle_build=false" in ep_txt):
-		push_error("SELFTEST: export_presets.cfg missing or invalid Android keys")
+	if ep_txt.is_empty() or not ("com.luuke42.godotsquadrons" in ep_txt and "architectures/arm64-v8a=true" in ep_txt and "gradle_build/use_gradle_build=false" in ep_txt and "platform=\"Windows Desktop\"" in ep_txt and "binary_format/architecture=\"x86_64\"" in ep_txt):
+		push_error("SELFTEST: export_presets.cfg missing or invalid Android/Windows keys")
 		ok = false
 	var ci_txt := FileAccess.get_file_as_string("res://.github/workflows/godot-squadrons-apk.yml")
-	if ci_txt.is_empty() or not ("4.8-stable" in ci_txt and "apksigner" in ci_txt and "--latest=false" in ci_txt and "gs-v" in ci_txt):
+	if ci_txt.is_empty() or not ("4.8-stable" in ci_txt and "apksigner" in ci_txt and "--latest=false" in ci_txt and "gs-v" in ci_txt and "Godot-Squadrons-Windows-x64.zip" in ci_txt):
 		push_error("SELFTEST: .github/workflows/godot-squadrons-apk.yml missing or invalid")
 		ok = false
 	var mtc_scr := ResourceLoader.load("res://scripts/ui/mobile_touch_controls.gd") as GDScript
@@ -1838,7 +1864,107 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	st.set("splitscreen_enabled", prev_split19)
 	st.call("save_settings")
 
-	print("SELFTEST_STATUS: ok=%s (ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=25, v0131RogueOST=%d, v0141VultureWalkerPerchScramble, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	# 23. v0.14.2 AppUpdater Autoload, gs-v* Tag Filtering & Holographic Main Menu Update Dialog
+	var upd := root.get_node_or_null("AppUpdater")
+	if upd == null:
+		push_error("SELFTEST: missing AppUpdater autoload")
+		ok = false
+	else:
+		var upd_scr := ResourceLoader.load("res://scripts/autoload/app_updater.gd") as GDScript
+		var sv_a: Array[int] = upd_scr.call("parse_semver", "gs-v0.15.0")
+		var sv_b: Array[int] = upd_scr.call("parse_semver", "v0.14.2a")
+		var sv_c: Array[int] = upd_scr.call("parse_semver", "1.2.3-beta1")
+		if sv_a != [0, 15, 0] or sv_b != [0, 14, 2] or sv_c != [1, 2, 3]:
+			push_error("SELFTEST: AppUpdater.parse_semver mismatch (%s, %s, %s)" % [str(sv_a), str(sv_b), str(sv_c)])
+			ok = false
+		if not bool(upd_scr.call("is_newer_version", "gs-v0.15.0", "0.14.2")) or bool(upd_scr.call("is_newer_version", "0.14.2", "0.14.2")) or bool(upd_scr.call("is_newer_version", "0.14.1", "0.14.2")):
+			push_error("SELFTEST: AppUpdater.is_newer_version mismatch")
+			ok = false
+		var mock_releases: Array = [
+			{
+				"tag_name": "v0.99.0",
+				"draft": false,
+				"prerelease": false,
+				"html_url": "https://github.com/Luuke42/order42/releases/tag/v0.99.0",
+				"body": "Escape Order 42 release - MUST BE IGNORED!",
+				"assets": [
+					{"name": "Escape-Order-42.apk", "browser_download_url": "https://example.com/eo42.apk", "size": 52428800},
+					{"name": "Godot-Squadrons.apk", "browser_download_url": "https://example.com/wrong.apk", "size": 52428800},
+				],
+			},
+			{
+				"tag_name": "gs-v0.16.0",
+				"draft": true,
+				"prerelease": false,
+				"assets": [
+					{"name": "Godot-Squadrons.apk", "browser_download_url": "https://example.com/draft.apk", "size": 104857600},
+				],
+			},
+			{
+				"tag_name": "gs-v0.14.1",
+				"draft": false,
+				"prerelease": false,
+				"assets": [
+					{"name": "Godot-Squadrons-gs-v0.14.1.apk", "browser_download_url": "https://example.com/gs0141.apk", "size": 146800640},
+				],
+			},
+			{
+				"tag_name": "gs-v0.15.0",
+				"draft": false,
+				"prerelease": false,
+				"html_url": "https://github.com/Luuke42/order42/releases/tag/gs-v0.15.0",
+				"body": "Godot Squadrons 0.15.0 notes",
+				"assets": [
+					{"name": "Godot-Squadrons-gs-v0.15.0.apk", "browser_download_url": "https://example.com/gs0150.apk", "size": 157286400},
+					{"name": "Godot-Squadrons-Windows-x64.zip", "browser_download_url": "https://example.com/gs0150-win.zip", "size": 209715200},
+				],
+			},
+		]
+		var best_rel: Dictionary = upd_scr.call("select_best_gs_release", mock_releases, "0.14.2")
+		if str(best_rel.get("tag", "")) != "gs-v0.15.0" or str(best_rel.get("version", "")) != "0.15.0" or not bool(best_rel.get("available", false)) or str(best_rel.get("apk_url", "")) != "https://example.com/gs0150.apk" or str(best_rel.get("win_zip_url", "")) != "https://example.com/gs0150-win.zip":
+			push_error("SELFTEST: AppUpdater.select_best_gs_release failed (%s)" % str(best_rel))
+			ok = false
+		var cur_rel: Dictionary = upd_scr.call("select_best_gs_release", mock_releases, "0.15.0")
+		if bool(cur_rel.get("available", true)):
+			push_error("SELFTEST: AppUpdater.select_best_gs_release reported available when up to date")
+			ok = false
+		var pmode := str(upd.call("get_platform_mode"))
+		var plbl := str(upd.call("get_platform_label"))
+		if pmode.is_empty() or plbl.is_empty():
+			push_error("SELFTEST: AppUpdater platform mode/label empty")
+			ok = false
+
+		var mm23_scn := ResourceLoader.load("res://scenes/main_menu.tscn") as PackedScene
+		var mm23 := mm23_scn.instantiate() as Node3D
+		root.add_child(mm23)
+		await process_frame
+		await process_frame
+		var ubtn23: Button = mm23.get("_update_btn") as Button
+		var uov23: Control = mm23.get("_update_overlay") as Control
+		var uins23: Button = mm23.get("_upd_install_btn") as Button
+		var ulat23: Label = mm23.get("_upd_latest_lbl") as Label
+		if ubtn23 == null or uov23 == null or uins23 == null or ulat23 == null:
+			push_error("SELFTEST: main_menu missing update button or dialog controls")
+			ok = false
+		else:
+			if uov23.visible:
+				push_error("SELFTEST: update dialog should start hidden")
+				ok = false
+			mm23.call("set_update_dialog_preview", true, "0.15.0")
+			await process_frame
+			if not uov23.visible or ubtn23.text != "UPDATE v0.15.0" or uins23.disabled or not ("0.15.0" in ulat23.text):
+				push_error("SELFTEST: set_update_dialog_preview(true) mismatch (vis=%s btn=%s dis=%s lat=%s)" % [str(uov23.visible), ubtn23.text, str(uins23.disabled), ulat23.text])
+				ok = false
+			mm23.call("set_update_dialog_preview", false)
+			await process_frame
+			if uov23.visible:
+				push_error("SELFTEST: set_update_dialog_preview(false) did not close dialog")
+				ok = false
+		mm23.queue_free()
+		await process_frame
+		cat.call("clear_scene_cache")
+
+	print("SELFTEST_STATUS: ok=%s (ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=25, v0131RogueOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:
