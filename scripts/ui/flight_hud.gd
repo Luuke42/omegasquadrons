@@ -14,6 +14,7 @@ signal splitscreen_settings_changed()
 signal camera_toggle_requested()
 signal mobile_gfx_changed()
 signal mobile_controls_changed()
+signal respawn_ship_confirmed(ship_id: String)
 
 var split_pane_index: int = -1 # -1 = fullscreen, 0 = P1, 1 = P2
 var _pane_tag: String = ""
@@ -104,6 +105,13 @@ var _intermission_overlay: Control
 var _im_title_lbl: Label
 var _im_sub_lbl: Label
 var _im_next_btn: Button
+var _respawn_overlay: Control = null
+var _respawn_grid: GridContainer = null
+var _respawn_hdr_lbl: Label = null
+var _respawn_hint_lbl: Label = null
+var _respawn_open: bool = false
+var _respawn_buttons: Array[Button] = []
+var _respawn_focus_btn: Button = null
 var _last_fs_state: bool = false
 
 func _ready() -> void:
@@ -119,6 +127,7 @@ func _ready() -> void:
 	_build_pause_overlay()
 	_build_scoreboard_overlay()
 	_build_intermission_overlay()
+	_build_respawn_overlay()
 
 func _panel_style(_border_col: Color, alpha: float = 0.86) -> StyleBoxFlat:
 	return SwUiTheme.make_panel_style(SwUiTheme.AMBER_ACCENT, alpha, 0, 0, 2)
@@ -138,7 +147,25 @@ func _focus_intermission_btn() -> void:
 	if _intermission_open and _im_next_btn != null and is_instance_valid(_im_next_btn) and _im_next_btn.is_visible_in_tree():
 		_im_next_btn.grab_focus()
 
+func _focus_respawn_btn() -> void:
+	if _respawn_open and _respawn_focus_btn != null and is_instance_valid(_respawn_focus_btn) and not _respawn_focus_btn.disabled and _respawn_focus_btn.is_visible_in_tree():
+		_respawn_focus_btn.grab_focus()
+
 func _input(event: InputEvent) -> void:
+	if _respawn_open and _respawn_overlay != null and _respawn_overlay.visible:
+		if event is InputEventKey and (event as InputEventKey).pressed and (event as InputEventKey).physical_keycode == KEY_ESCAPE:
+			get_viewport().set_input_as_handled()
+			return
+		if event is InputEventJoypadButton and (event as InputEventJoypadButton).pressed and (event as InputEventJoypadButton).button_index == JOY_BUTTON_B:
+			get_viewport().set_input_as_handled()
+			return
+		if event.is_action_pressed("ui_cancel"):
+			get_viewport().set_input_as_handled()
+			return
+		var is_pad_rs: bool = ((event is InputEventJoypadButton) and (event as InputEventJoypadButton).pressed) or ((event is InputEventJoypadMotion) and absf((event as InputEventJoypadMotion).axis_value) > 0.35)
+		if is_pad_rs and get_viewport().gui_get_focus_owner() == null:
+			_focus_respawn_btn()
+		return
 	if _paused and _pause_overlay != null and _pause_overlay.visible:
 		if event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_B:
 			set_pause_open(false)
@@ -585,12 +612,14 @@ func set_split_pane(idx: int, tag_text: String, inp_dev: String, show_top_button
 		if _pause_overlay != null: _pause_overlay.visible = false
 		if _scoreboard_overlay != null: _scoreboard_overlay.visible = false
 		if _intermission_overlay != null: _intermission_overlay.visible = false
+		if _respawn_overlay != null: _respawn_overlay.visible = false
 
 func get_shared_overlays() -> Array[Control]:
 	var out: Array[Control] = []
 	if _pause_overlay != null: out.append(_pause_overlay)
 	if _scoreboard_overlay != null: out.append(_scoreboard_overlay)
 	if _intermission_overlay != null: out.append(_intermission_overlay)
+	if _respawn_overlay != null: out.append(_respawn_overlay)
 	return out
 
 func _build_scoreboard_overlay() -> void:
@@ -699,7 +728,179 @@ func _build_intermission_overlay() -> void:
 	vb.add_child(next_btn)
 	_im_next_btn = next_btn
 
+func _build_respawn_overlay() -> void:
+	_respawn_overlay = ColorRect.new()
+	_respawn_overlay.name = "RespawnPickerOverlay"
+	_respawn_overlay.theme = SwUiTheme.build_theme()
+	_respawn_overlay.color = Color(0.010, 0.012, 0.016, 0.80)
+	_respawn_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_respawn_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	_respawn_overlay.visible = false
+	add_child(_respawn_overlay)
+
+	var cc := CenterContainer.new()
+	cc.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_respawn_overlay.add_child(cc)
+
+	var is_mob_r: bool = SquadronState.is_mobile_platform()
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(560.0 if is_mob_r else 690.0, 0.0)
+	var panel_sb: StyleBoxFlat = SwUiTheme.make_button_style(
+		Color(SwUiTheme.BG_MATTE.r, SwUiTheme.BG_MATTE.g, SwUiTheme.BG_MATTE.b, 0.92),
+		SwUiTheme.AMBER_ACCENT,
+		0,
+		0,
+		2,
+		3
+	)
+	panel_sb.content_margin_left = 14
+	panel_sb.content_margin_right = 14
+	panel_sb.content_margin_top = 12
+	panel_sb.content_margin_bottom = 12
+	panel.add_theme_stylebox_override("panel", panel_sb)
+	cc.add_child(panel)
+
+	var vb := VBoxContainer.new()
+	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.add_theme_constant_override("separation", 10)
+	panel.add_child(vb)
+
+	var rhdr := _SwOverlayHeader.new()
+	rhdr.custom_minimum_size = Vector2(520.0 if is_mob_r else 650.0, 44.0)
+	rhdr.aurebesh_text = "REDEPLOY"
+	rhdr.title_text = "S E L E C T   S T A R F I G H T E R"
+	vb.add_child(rhdr)
+
+	_respawn_hdr_lbl = Label.new()
+	_respawn_hdr_lbl.text = "SQUADRON DEPLOYMENT"
+	_respawn_hdr_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_respawn_hdr_lbl.add_theme_font_size_override("font_size", 11)
+	_respawn_hdr_lbl.add_theme_color_override("font_color", SwUiTheme.AUREBESH_SAND)
+	vb.add_child(_respawn_hdr_lbl)
+
+	_respawn_grid = GridContainer.new()
+	_respawn_grid.columns = 3
+	_respawn_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_respawn_grid.add_theme_constant_override("h_separation", 8)
+	_respawn_grid.add_theme_constant_override("v_separation", 8)
+	vb.add_child(_respawn_grid)
+
+	_respawn_hint_lbl = Label.new()
+	_respawn_hint_lbl.text = "CLICK OR D-PAD + [A] / [ENTER] TO REDEPLOY  |  HERO CRAFT IN USE ARE LOCKED"
+	_respawn_hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_respawn_hint_lbl.add_theme_font_size_override("font_size", 10)
+	_respawn_hint_lbl.add_theme_color_override("font_color", SwUiTheme.TEXT_MUTED)
+	vb.add_child(_respawn_hint_lbl)
+
+func open_respawn_picker(available_ships: Array, current_ship_id: String, locked_heroes: Dictionary, faction_label: String) -> void:
+	if _respawn_overlay == null or _respawn_grid == null:
+		return
+	for ch in _respawn_grid.get_children():
+		_respawn_grid.remove_child(ch)
+		ch.queue_free()
+	_respawn_buttons.clear()
+	_respawn_focus_btn = null
+
+	var flbl: String = faction_label.to_upper() if not faction_label.is_empty() else "SQUADRON"
+	if _respawn_hdr_lbl != null:
+		_respawn_hdr_lbl.text = "%s  |  CHOOSE STARFIGHTER FOR REDEPLOYMENT" % flbl
+
+	var is_mob_r: bool = SquadronState.is_mobile_platform()
+	var first_unlocked: Button = null
+	var current_btn: Button = null
+
+	for raw_sid in available_ships:
+		var sid: String = str(raw_sid)
+		var spec: Dictionary = ShipCatalog.get_ship(sid)
+		var short_name: String = str(spec.get("name", sid))
+		var is_hero: bool = ShipCatalog.is_hero_ship(sid)
+		var is_locked: bool = locked_heroes.has(sid)
+		var is_cur: bool = (sid == current_ship_id) and not is_locked
+
+		var btn := Button.new()
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.custom_minimum_size = Vector2(168.0 if is_mob_r else 206.0, 58.0)
+		btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		btn.add_theme_font_size_override("font_size", 11)
+		btn.set_meta("ship_id", sid)
+
+		if is_locked:
+			btn.disabled = true
+			btn.focus_mode = Control.FOCUS_NONE
+			btn.text = "%s\n[IN USE: %s]" % [short_name, str(locked_heroes[sid])]
+			SwUiTheme.style_button(btn, false, false)
+			var lock_sb: StyleBoxFlat = SwUiTheme.make_button_style(
+				Color(0.055, 0.044, 0.048, 0.78),
+				Color(0.76, 0.30, 0.24, 0.82),
+				0,
+				0,
+				2,
+				2
+			)
+			btn.add_theme_stylebox_override("disabled", lock_sb)
+			btn.add_theme_color_override("font_disabled_color", Color(0.74, 0.68, 0.66, 0.92))
+			btn.modulate = Color(1.0, 1.0, 1.0, 1.0)
+		else:
+			btn.disabled = false
+			btn.focus_mode = Control.FOCUS_ALL
+			if is_hero and is_cur:
+				btn.text = "%s\n[HERO]  CURRENT" % short_name
+			elif is_hero:
+				btn.text = "%s\n[HERO]" % short_name
+			elif is_cur:
+				btn.text = "%s\n[CURRENT]" % short_name
+			else:
+				btn.text = short_name
+			if is_cur:
+				SwUiTheme.style_button(btn, true, false)
+			else:
+				SwUiTheme.style_button(btn, false, false)
+				if is_hero:
+					btn.add_theme_color_override("font_color", SwUiTheme.AMBER_SOFT)
+			var chosen_sid: String = sid
+			btn.pressed.connect(func():
+				if not _respawn_open:
+					return
+				FlightAudio.play_sfx("ui_click", -8.0)
+				close_respawn_picker()
+				respawn_ship_confirmed.emit(chosen_sid)
+			)
+			if first_unlocked == null:
+				first_unlocked = btn
+			if is_cur:
+				current_btn = btn
+
+		_respawn_grid.add_child(btn)
+		_respawn_buttons.append(btn)
+
+	_respawn_focus_btn = current_btn if current_btn != null else first_unlocked
+	if current_btn == null and first_unlocked != null:
+		SwUiTheme.style_button(first_unlocked, true, false)
+
+	_respawn_open = true
+	_respawn_overlay.visible = true
+	if _respawn_focus_btn != null and is_inside_tree():
+		_focus_respawn_btn()
+	call_deferred("_focus_respawn_btn")
+
+func close_respawn_picker() -> void:
+	_respawn_open = false
+	if _respawn_overlay != null:
+		_respawn_overlay.visible = false
+
+func is_respawn_picker_open() -> bool:
+	return _respawn_open
+
+func get_respawn_picker_buttons() -> Array[Button]:
+	var out: Array[Button] = []
+	for btn in _respawn_buttons:
+		if is_instance_valid(btn):
+			out.append(btn)
+	return out
+
 func set_pause_open(open: bool) -> void:
+	if open and _respawn_open:
+		return
 	_paused = open
 	_pause_overlay.visible = open
 	_refresh_pause_labels()

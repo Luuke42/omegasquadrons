@@ -8,7 +8,7 @@ extends Node3D
 # transformation, thruster ignition plumes, and seamless handover to live AiSquadronShip.
 # Strictly 7-bit ASCII.
 
-const MAX_SCRAMBLED_AI: int = 10
+const MAX_SCRAMBLED_AI: int = 12
 const MOBILE_ANIM_CULL_DIST: float = 650.0
 const ALERT_DURATION: float = 0.28
 const TAKEOFF_END: float = 1.18
@@ -77,6 +77,22 @@ const CIS_PERCH_LAYOUTS: Dictionary = {
 		{"pos": Vector3( 0.0000,  0.1814, -0.2600), "normal": Vector3( 0.000, 0.738, -0.674), "yaw": 180.0},
 		{"pos": Vector3( 0.2252,  0.1811, -0.1300), "normal": Vector3( 0.578, 0.738, -0.347), "yaw": 120.0},
 	],
+	"cis_missile_frigate.glb": [
+		{"pos": Vector3(-0.1080,  0.0166, -0.2600), "normal": Vector3( 0.000, 1.000,  0.000), "yaw": -68.0},
+		{"pos": Vector3( 0.1080,  0.0166, -0.2600), "normal": Vector3( 0.000, 1.000,  0.000), "yaw":  68.0},
+		{"pos": Vector3(-0.0480,  0.0102,  0.1600), "normal": Vector3( 0.000, 1.000,  0.000), "yaw": -58.0},
+		{"pos": Vector3( 0.0480,  0.0102,  0.1600), "normal": Vector3( 0.000, 1.000,  0.000), "yaw":  58.0},
+		{"pos": Vector3(-0.0620,  0.0288,  0.2800), "normal": Vector3( 0.000, 0.988, -0.155), "yaw": -48.0},
+		{"pos": Vector3( 0.0620,  0.0288,  0.2800), "normal": Vector3( 0.000, 0.988, -0.155), "yaw":  48.0},
+	],
+	"dreadnaught.glb": [
+		{"pos": Vector3(-0.0380,  0.0757, -0.3400), "normal": Vector3( 0.000, 0.991, -0.131), "yaw": -72.0},
+		{"pos": Vector3( 0.0380,  0.0757, -0.3400), "normal": Vector3( 0.000, 0.991, -0.131), "yaw":  72.0},
+		{"pos": Vector3(-0.0440,  0.0417, -0.0200), "normal": Vector3(-0.252, 0.968, -0.015), "yaw": -60.0},
+		{"pos": Vector3( 0.0440,  0.0417, -0.0200), "normal": Vector3( 0.252, 0.968, -0.015), "yaw":  60.0},
+		{"pos": Vector3(-0.0280,  0.0704,  0.2600), "normal": Vector3( 0.002, 1.000,  0.028), "yaw": -44.0},
+		{"pos": Vector3( 0.0280,  0.0704,  0.2600), "normal": Vector3(-0.002, 1.000,  0.028), "yaw":  44.0},
+	],
 }
 
 const THRUSTER_PLUME_SHADER := """
@@ -111,6 +127,7 @@ var _on_ai_destroyed: Callable = Callable()
 var _cis_radar_team: String = "enemy"
 
 var _entries: Array[Dictionary] = []
+var _populated_classes: Array[String] = []
 var _lucrehulk_shields_down: bool = false
 var _launched_ai_count: int = 0
 var _anim_t: float = 0.0
@@ -277,6 +294,8 @@ func populate_cis_capital(
 			var ydeg: float = float(pdef["yaw"])
 			if add_perched_vulture(hull_root, np * extent, nn, ydeg, ship_id, trigger_dist, 0.0, false, scale_ext) != null:
 				count += 1
+		if count > 0 and not _populated_classes.has(key):
+			_populated_classes.append(key)
 		return count
 
 	# Decorative ShipCatalog.instantiate_glb capital ship: transform exact normalized model-local
@@ -297,9 +316,17 @@ func populate_cis_capital(
 			var lnorm := (mdl_rot * nn).normalized()
 			if add_perched_vulture(cap_node, lpos, lnorm, ydeg + extra_yaw, ship_id, trigger_dist, 0.0, false, scale_ext) != null:
 				count += 1
+		if count > 0 and not _populated_classes.has(key):
+			_populated_classes.append(key)
 		return count
 
 	return 0
+
+func get_populated_hull_classes() -> Array[String]:
+	var out: Array[String] = []
+	for cls_name in _populated_classes:
+		out.append(cls_name)
+	return out
 
 func get_counts() -> Dictionary:
 	var idle_c := 0

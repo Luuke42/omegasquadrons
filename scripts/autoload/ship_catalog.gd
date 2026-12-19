@@ -59,6 +59,14 @@ var _plasma_shader: Shader = null
 var _plume_shader: Shader = null
 var _arc_vent_shader: Shader = null
 
+const HERO_SHIPS: Array[String] = [
+	"falcon", "ghost", "eta2_anakin", "eta2_obiwan", "eta2_ahsoka",
+	"eta2_mace", "eta2_yoda", "firespray", "tie_advanced", "xwing_t70",
+	"scimitar", "belbullab22", "moldycrow", "ravenclaw", "yt2400",
+	"ebon_hawk", "punishing_one", "mist_hunter", "tie_interceptor_181",
+	"tie_interceptor_royal", "gauntlet", "naboo_cruiser", "t6_shuttle"
+]
+
 const SHIPS: Dictionary = {
 	"xwing": {"name": "T-65B X-Wing", "glb": "res://assets/fotg/x-wing.glb", "faction": "alliance", "speed": 124.0, "boost_speed": 228.0, "agility": 1.18, "roll_speed": 3.4, "fire_cd": 0.092, "heat_per_shot": 0.044, "barrels": 4, "hull": 140.0, "shield": 110.0, "laser": Color(1.0, 0.22, 0.16), "engine": Color(1.0, 0.18, 0.44), "extent": 12.5, "rot_y": 180.0, "eng_z": 0.478, "eng_r": 0.022, "eng_gain": 0.72, "engines": [[-0.102, 0.101], [0.102, 0.101], [-0.102, -0.101], [0.102, -0.101]], "era": "gcw", "pbr_profile": "weathered", "cannons": [[-0.414, 0.1353, -0.1845], [0.414, 0.1353, -0.1845], [-0.414, -0.1353, -0.1845], [0.414, -0.1353, -0.1845]]},
 	"ywing": {"name": "BTL-A4 Y-Wing", "glb": "res://assets/fotg/y-wing.glb", "faction": "alliance", "speed": 104.0, "boost_speed": 188.0, "agility": 0.92, "roll_speed": 2.6, "fire_cd": 0.125, "heat_per_shot": 0.052, "barrels": 2, "hull": 210.0, "shield": 140.0, "laser": Color(1.0, 0.22, 0.16), "engine": Color(1.0, 0.46, 0.20), "extent": 16.2, "rot_y": 180.0, "eng_z": 0.282, "eng_r": 0.026, "engines": [[-0.214, -0.016], [0.214, -0.016]], "era": "gcw", "pbr_profile": "weathered", "cannons": [[0.0399, -0.0109, -0.4493], [-0.0399, -0.0109, -0.4493]]},
@@ -240,7 +248,7 @@ const THEATERS: Array = [
 	{"id": "bespin_sunset", "name": "Bespin: Cloud City", "era": "gcw", "year_num": 3.2, "year_label": "3 ABY", "era_label": "GALACTIC CIVIL WAR", "timeline_label": "Episode V: Cloud City (Sunset)", "ally_faction_name": "REBEL ALLIANCE", "enemy_faction_name": "GALACTIC EMPIRE", "ally_ships": ["xwing", "falcon", "cloud_car"], "enemy_ships": ["tie_interceptor", "tie_fighter"], "ship": "xwing", "enemy_ship": "tie_interceptor", "ally_cap": "res://assets/fotg/cr90.glb", "enemy_cap": "res://assets/fotg/isd.glb", "card": "res://assets/maps/cloud_city.jpg", "xy": [0.56, 0.77], "orbital": false, "music": "rogue"},
 	{"id": "endor_executor", "name": "Battle of Endor: Executor", "era": "gcw", "year_num": 4.0, "year_label": "4 ABY", "era_label": "GALACTIC CIVIL WAR", "timeline_label": "Episode VI: Return of the Jedi", "ally_faction_name": "REBEL ALLIANCE", "enemy_faction_name": "GALACTIC EMPIRE", "ally_ships": ["xwing", "awing", "bwing", "ywing", "falcon", "ewing"], "enemy_ships": ["tie_interceptor", "tie_interceptor_181", "tie_defender", "tie_phantom", "lambda", "tie_fighter"], "ship": "xwing", "enemy_ship": "tie_interceptor", "ally_cap": "res://assets/fotg/homeone.glb", "enemy_cap": "res://assets/fotg/executor.glb", "card": "res://assets/env/endor_executor.jpg", "xy": [0.24, 0.72], "orbital": true, "music": "space"},
 	{"id": "ds2_reactor", "name": "Death Star II: Reactor Core Run", "era": "gcw", "year_num": 4.05, "year_label": "4 ABY", "era_label": "GALACTIC CIVIL WAR", "timeline_label": "Episode VI: Interior Reactor Run", "ally_faction_name": "REBEL ALLIANCE", "enemy_faction_name": "GALACTIC EMPIRE", "ally_ships": ["falcon", "xwing", "awing", "bwing", "ywing"], "enemy_ships": ["tie_interceptor", "tie_fighter", "tie_advanced"], "ship": "falcon", "enemy_ship": "tie_interceptor", "ally_cap": "res://assets/fotg/cr90.glb", "enemy_cap": "res://assets/fotg/arquitens.glb", "card": "res://assets/maps/ds2_reactor.jpg", "xy": [0.18, 0.60], "orbital": true, "music": "death_star"},
-	{"id": "mandalore", "name": "Mandalore: Night of a Thousand Tears", "era": "gcw", "year_num": 5.0, "year_label": "5 ABY", "era_label": "GREAT PURGE OF MANDALORE", "timeline_label": "Night of a Thousand Tears", "ally_faction_name": "MANDALORE", "enemy_faction_name": "GALACTIC EMPIRE", "ally_ships": ["gauntlet", "firespray"], "enemy_ships": ["tie_bomber", "tie_interceptor", "tie_fighter"], "ship": "gauntlet", "enemy_ship": "tie_bomber", "ally_cap": "res://assets/fotg/cr90.glb", "enemy_cap": "res://assets/fotg/isd.glb", "card": "res://assets/maps/mandalore.jpg", "xy": [0.64, 0.34], "orbital": false, "music": "battle"},
+	{"id": "mandalore", "name": "Mandalore: Night of a Thousand Tears", "era": "gcw", "year_num": 5.0, "year_label": "5 ABY", "era_label": "GREAT PURGE OF MANDALORE", "timeline_label": "Night of a Thousand Tears", "ally_faction_name": "MANDALORE", "enemy_faction_name": "GALACTIC EMPIRE", "ally_ships": ["gauntlet", "firespray", "xwing"], "enemy_ships": ["tie_bomber", "tie_interceptor", "tie_fighter"], "ship": "gauntlet", "enemy_ship": "tie_bomber", "ally_cap": "res://assets/fotg/cr90.glb", "enemy_cap": "res://assets/fotg/isd.glb", "card": "res://assets/maps/mandalore.jpg", "xy": [0.64, 0.34], "orbital": false, "music": "battle"},
 	{"id": "jakku", "name": "Battle of Jakku: Graveyard of Giants", "era": "gcw", "year_num": 5.2, "year_label": "5 ABY", "era_label": "FALL OF THE EMPIRE", "timeline_label": "Galactic Concordance", "ally_faction_name": "NEW REPUBLIC", "enemy_faction_name": "GALACTIC EMPIRE", "ally_ships": ["xwing", "xwing_t70", "xj_wing", "awing", "bwing", "falcon"], "enemy_ships": ["tie_interceptor", "fo_tie", "tie_fighter", "tie_bomber"], "ship": "xwing", "enemy_ship": "tie_interceptor", "ally_cap": "res://assets/fotg/homeone.glb", "enemy_cap": "res://assets/fotg/isd.glb", "card": "res://assets/maps/jakku.jpg", "xy": [0.36, 0.56], "orbital": false, "music": "battle"},
 	{"id": "vong_coruscant", "name": "Yuuzhan Vong: Worldship Over Coruscant", "era": "sequel", "year_num": 27.0, "year_label": "27 ABY", "era_label": "NEW JEDI ORDER", "timeline_label": "Legends: Yuuzhan Vong War", "ally_faction_name": "NEW REPUBLIC", "enemy_faction_name": "YUUZHAN VONG", "ally_ships": ["xj_wing", "ewing", "clawcraft", "xwing", "awing"], "enemy_ships": ["vong_coralskipper", "vong_gunship"], "ship": "xj_wing", "enemy_ship": "vong_coralskipper", "ally_cap": "res://assets/fotg/homeone.glb", "enemy_cap": "res://assets/og/vong_dreadnought.glb", "card": "res://assets/maps/vong_worldship.jpg", "xy": [0.56, 0.39], "orbital": true, "music": "battle"},
 	{"id": "starkiller_base", "name": "Assault on Starkiller Base", "era": "sequel", "year_num": 34.0, "year_label": "34 ABY", "era_label": "SEQUEL TRILOGY", "timeline_label": "Episode VII: The Force Awakens", "ally_faction_name": "THE RESISTANCE", "enemy_faction_name": "FIRST ORDER", "ally_ships": ["xwing_t70", "falcon", "awing"], "enemy_ships": ["fo_tie", "fo_tie_sf", "fo_tie_interceptor", "fo_tie_bomber"], "ship": "xwing_t70", "enemy_ship": "fo_tie_sf", "ally_cap": "res://assets/fotg/mc40.glb", "enemy_cap": "res://assets/og/finalizer.glb", "card": "res://assets/maps/starkiller_base.jpg", "xy": [0.16, 0.34], "orbital": true, "music": "space"},
@@ -330,6 +338,25 @@ const WING_FOLD_SPECS: Dictionary = {
 
 func has_foldable_wings(ship_id: String) -> bool:
 	return WING_FOLD_SPECS.has(ship_id)
+
+static func is_hero_ship(ship_id: String) -> bool:
+	return HERO_SHIPS.has(ship_id)
+
+static func get_pool_heroes(pool: Array) -> Array[String]:
+	var out: Array[String] = []
+	for item in pool:
+		var sid: String = str(item)
+		if HERO_SHIPS.has(sid) and not out.has(sid):
+			out.append(sid)
+	return out
+
+static func get_pool_regulars(pool: Array) -> Array[String]:
+	var out: Array[String] = []
+	for item in pool:
+		var sid: String = str(item)
+		if not HERO_SHIPS.has(sid) and not out.has(sid):
+			out.append(sid)
+	return out
 
 func get_chase_camera_profile(ship_id: String) -> Dictionary:
 	if ship_id == "bwing":

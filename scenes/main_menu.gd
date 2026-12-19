@@ -44,8 +44,11 @@ const HANGAR_BASE_CAM_POS: Vector3 = Vector3(-9.5, 4.8, 22.0)
 const HANGAR_BASE_CAM_LOOK: Vector3 = Vector3(-0.6, 3.0, -10.0)
 var _hangar_ext_cam_pos: Vector3 = HANGAR_BASE_CAM_POS
 var _hangar_ext_cam_look: Vector3 = HANGAR_BASE_CAM_LOOK
+var _hangar_ext_cam_fov: float = 44.0
 var _hangar_stage_root: Node3D = null
 var _hangar_kind: String = ""
+var _hangar_env_split: bool = false
+var _hangar_parked_nodes: Dictionary = {}
 var _launch_active: bool = false
 var _launch_t: float = 0.0
 var _launch_target_scene: String = ""
@@ -56,10 +59,33 @@ var _launch_preview_mode: bool = false
 var _ship_base_y: float = 0.0
 var _ship_base_pos: Vector3 = Vector3(1.8, 0.0, 3.5)
 var _hangar_hero_node: Node3D = null
+var _hangar_hero_ext_p1: float = 12.5
+var _hangar_hero_top_p1: float = 3.2
 var _hangar_astromech: Node3D = null
 var _hangar_astro_t: float = 1.6
 var _hangar_astro_target: float = 0.0
 var _hangar_astro_rng := RandomNumberGenerator.new()
+var _ship_pivot_p2: Node3D = null
+var _hangar_hero_p2: Node3D = null
+var _hangar_ship_id_p2: String = ""
+var _hangar_hero_ext_p2: float = 12.5
+var _hangar_hero_top_p2: float = 3.2
+var _hangar_wing_pivots_p2: Array[Dictionary] = []
+var _hangar_vulture_anim_p2: VultureAnimator = null
+var _hangar_vulture_flight_y_p2: float = 0.0
+var _hangar_vulture_walker_y_p2: float = 0.0
+var _hangar_astromech_p2: Node3D = null
+var _hangar_astro_t_p2: float = 2.1
+var _hangar_astro_target_p2: float = 0.0
+var _contact_shadow_p1: MeshInstance3D = null
+var _contact_shadow_p2: MeshInstance3D = null
+var _p1_badge: Label3D = null
+var _p2_badge: Label3D = null
+var _launch_engine_light_p2: OmniLight3D = null
+var _ship_base_pos_p2: Vector3 = Vector3(8.8, 0.0, 2.4)
+var _ship_base_y_p2: float = 0.0
+var _showcase_base_yaw_deg_p2: float = -124.0
+var _launch_start_yaw_p2: float = 0.0
 var _update_btn: Button = null
 var _update_overlay: Control = null
 var _update_panel: PanelContainer = null
@@ -233,6 +259,59 @@ func _resolve_hangar_kind() -> String:
 		return "venator"
 	return "rebel"
 
+func _make_deck_badge(tag_text: String, tag_col: Color) -> Label3D:
+	var lbl := Label3D.new()
+	lbl.name = tag_text + "DeckBadge"
+	lbl.text = tag_text
+	lbl.modulate = tag_col
+	lbl.outline_modulate = Color(0.04, 0.05, 0.07, 0.92)
+	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	lbl.font_size = 56
+	lbl.pixel_size = 0.022
+	lbl.outline_size = 8
+	lbl.shaded = false
+	lbl.position = Vector3(0.0, 4.2, 0.0)
+	lbl.visible = false
+	return lbl
+
+func _is_p2_empire_faction() -> bool:
+	var p1_is_emp: bool = (SquadronState.selected_faction == "empire")
+	if SquadronState.splitscreen_mode == "versus":
+		return not p1_is_emp
+	return p1_is_emp
+
+func _get_p2_ship_pool() -> Array:
+	var th: Dictionary = ShipCatalog.get_theater(SquadronState.selected_map_id)
+	var p2_is_emp: bool = _is_p2_empire_faction()
+	var pool: Array = th.get("enemy_ships" if p2_is_emp else "ally_ships", [])
+	if pool.is_empty():
+		var fallback_sid: String = str(th.get("enemy_ship" if p2_is_emp else "ship", "ywing"))
+		pool = [fallback_sid]
+	return pool
+
+func _validate_p2_ship_for_theater(save_if_changed: bool = true) -> String:
+	var p2_pool: Array = _get_p2_ship_pool()
+	var cur_p2: String = SquadronState.p2_ship_id
+	var in_pool: bool = false
+	for item in p2_pool:
+		if str(item) == cur_p2:
+			in_pool = true
+			break
+	if cur_p2.is_empty() or not in_pool or not ShipCatalog.SHIPS.has(cur_p2):
+		var chosen: String = str(p2_pool[0])
+		if p2_pool.size() > 1 and chosen == SquadronState.selected_ship_id:
+			chosen = str(p2_pool[1])
+		elif p2_pool.size() > 1 and not ShipCatalog.SHIPS.has(chosen):
+			chosen = str(p2_pool[1])
+		SquadronState.p2_ship_id = chosen
+		if save_if_changed:
+			SquadronState.save_settings()
+	return SquadronState.p2_ship_id
+
+func _short_ship_label(sid: String) -> String:
+	var sp: Dictionary = ShipCatalog.get_ship(sid)
+	return str(sp.get("name", sid)).replace("Mandalorian ", "").replace("T-65B ", "").replace("BTL-A4 ", "").replace("RZ-1 ", "").replace("A/SF-01 ", "").replace("UT-60D ", "").replace("Alpha-3 ", "").replace("TIE/ln ", "TIE ").replace("TIE/in ", "TIE ").replace("TIE/sa ", "TIE ").replace("TIE/d ", "TIE ").replace("TIE/ph ", "TIE ").replace("TIE/x1 ", "TIE ").replace("Black One ", "T-70 ")
+
 func _build_hangar_stage() -> void:
 	_world_env = WorldEnvironment.new()
 	add_child(_world_env)
@@ -243,11 +322,24 @@ func _build_hangar_stage() -> void:
 	CinemaFX.apply_theater(_world_env, _key_sun, _fill, "hangar")
 	CinemaFX.apply_mobile_graphics(_world_env, _key_sun, get_viewport())
 
-	# Showcase Starfighter pivot centered on standardized deck pad (1.8, 0, 3.5)
+	# Showcase Starfighter P1 pivot centered on standardized deck pad (1.8, 0, 3.5)
 	_ship_pivot = Node3D.new()
+	_ship_pivot.name = "ShipPivotP1"
 	_ship_pivot.position = Vector3(1.8, 0.0, 3.5)
 	_ship_pivot.rotation_degrees = Vector3(0.0, _showcase_base_yaw_deg, 0.0)
 	add_child(_ship_pivot)
+	_p1_badge = _make_deck_badge("P1", Color(1.0, 0.72, 0.24))
+	_ship_pivot.add_child(_p1_badge)
+
+	# Showcase Starfighter P2 pivot for 2-player local splitscreen dual-hangar
+	_ship_pivot_p2 = Node3D.new()
+	_ship_pivot_p2.name = "ShipPivotP2"
+	_ship_pivot_p2.position = _ship_base_pos_p2
+	_ship_pivot_p2.rotation_degrees = Vector3(0.0, _showcase_base_yaw_deg_p2, 0.0)
+	_ship_pivot_p2.visible = false
+	add_child(_ship_pivot_p2)
+	_p2_badge = _make_deck_badge("P2", Color(0.92, 0.90, 0.80))
+	_ship_pivot_p2.add_child(_p2_badge)
 
 	# Cinematic hangar camera positioned on left-rear clearing so hero sits cleanly right of UI panel
 	_cam = Camera3D.new()
@@ -257,8 +349,13 @@ func _build_hangar_stage() -> void:
 	_cam.look_at_from_position(_hangar_ext_cam_pos, _hangar_ext_cam_look, Vector3.UP)
 	add_child(_cam)
 
+	var init_p1: String = SquadronState.selected_ship_id if ShipCatalog.SHIPS.has(SquadronState.selected_ship_id) else "xwing"
+	SquadronState.selected_ship_id = init_p1
+	var init_p2: String = _validate_p2_ship_for_theater(false)
 	_rebuild_hangar_environment(_resolve_hangar_kind())
-	_set_showcase_ship(SquadronState.selected_ship_id if not SquadronState.selected_ship_id.is_empty() else "xwing")
+	_set_showcase_ship(init_p1)
+	_set_showcase_ship_p2(init_p2)
+	_refresh_hangar_layout()
 
 	# Subtle screen-space launch flash overlay for cinematic jump cut into hyperspace_jump.tscn
 	var fl_layer := CanvasLayer.new()
@@ -271,12 +368,15 @@ func _build_hangar_stage() -> void:
 	fl_layer.add_child(_launch_flash_rect)
 
 func _ensure_hangar_matches_selection() -> void:
-	var want_k := _resolve_hangar_kind()
-	if want_k != _hangar_kind:
+	var want_k: String = _resolve_hangar_kind()
+	if want_k != _hangar_kind or _hangar_env_split != SquadronState.splitscreen_enabled:
 		_rebuild_hangar_environment(want_k)
 
 func _rebuild_hangar_environment(kind: String) -> void:
 	_hangar_kind = kind
+	var is_split_env: bool = SquadronState.splitscreen_enabled
+	_hangar_env_split = is_split_env
+	_hangar_parked_nodes.clear()
 	if _world_env != null and _key_sun != null and _fill != null:
 		CinemaFX.apply_theater(_world_env, _key_sun, _fill, "hangar_" + kind)
 		CinemaFX.apply_mobile_graphics(_world_env, _key_sun, get_viewport())
@@ -286,16 +386,18 @@ func _rebuild_hangar_environment(kind: String) -> void:
 	_hangar_stage_root.name = "HangarStage_" + kind
 	add_child(_hangar_stage_root)
 	_ambient_flybys.clear()
+	_contact_shadow_p1 = null
+	_contact_shadow_p2 = null
 
 	var deck_y: float = 0.0
-	var bay_glb := "res://assets/hangars/rebel_home_one_hangar.glb"
+	var bay_glb: String = "res://assets/hangars/rebel_home_one_hangar.glb"
 	if kind == "venator":
 		bay_glb = "res://assets/hangars/venator_republic_hangar.glb"
 	elif kind == "imperial":
 		bay_glb = "res://assets/hangars/imperial_isd_hangar.glb"
-	var bay_scn := ResourceLoader.load(bay_glb) as PackedScene
+	var bay_scn: PackedScene = ResourceLoader.load(bay_glb) as PackedScene
 	if bay_scn != null:
-		var bay_node := bay_scn.instantiate() as Node3D
+		var bay_node: Node3D = bay_scn.instantiate() as Node3D
 		if bay_node != null:
 			bay_node.position = Vector3.ZERO
 			bay_node.scale = Vector3.ONE
@@ -329,12 +431,7 @@ void fragment() {
 	shield.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_hangar_stage_root.add_child(shield)
 
-	# Grounding contact shadow directly beneath the hero pad ship
-	var csh := MeshInstance3D.new()
-	var cpm := PlaneMesh.new()
-	cpm.size = Vector2(14.5, 14.5)
-	csh.mesh = cpm
-	csh.position = Vector3(1.8, 0.03, 3.5)
+	# Grounding contact shadows beneath P1 and P2 showcase pads (sharing shader material)
 	var csh_sh := Shader.new()
 	csh_sh.code = """
 shader_type spatial;
@@ -348,85 +445,133 @@ void fragment() {
 """
 	var csh_m := ShaderMaterial.new()
 	csh_m.shader = csh_sh
+
+	var csh := MeshInstance3D.new()
+	csh.name = "ContactShadowP1"
+	var cpm := PlaneMesh.new()
+	cpm.size = Vector2(14.5, 14.5)
+	csh.mesh = cpm
+	csh.position = Vector3(_ship_base_pos.x, 0.03, _ship_base_pos.z)
 	csh.material_override = csh_m
 	csh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_hangar_stage_root.add_child(csh)
+	_contact_shadow_p1 = csh
 
-	# Faction-authentic parked background starships & deck dressing (kept strictly clear of launch corridor X:-11..+11!)
+	var csh2 := MeshInstance3D.new()
+	csh2.name = "ContactShadowP2"
+	var cpm2 := PlaneMesh.new()
+	cpm2.size = Vector2(14.5, 14.5)
+	csh2.mesh = cpm2
+	csh2.position = Vector3(_ship_base_pos_p2.x, 0.03, _ship_base_pos_p2.z)
+	csh2.material_override = csh_m
+	csh2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	csh2.visible = is_split_env
+	_hangar_stage_root.add_child(csh2)
+	_contact_shadow_p2 = csh2
+
+	# Faction-authentic parked background starships & deck dressing (kept strictly clear of launch corridor & dual pads!)
 	var parked: Array = []
 	var props: Array = []
 	if kind == "venator":
 		parked = [
 			["laat", Vector3(-19.0, 0.0, -17.5), 18.0, 15.5],
 			["arc170", Vector3(19.5, 0.0, -15.5), -24.0, 14.5],
-			["eta2_obiwan", Vector3(-17.0, 0.0, 3.5), 26.0, 5.8],
-			["vwing", Vector3(18.5, 0.0, 7.0), -28.0, 7.6],
+			["eta2_obiwan", Vector3(-21.0, 0.0, 5.2) if is_split_env else Vector3(-17.0, 0.0, 3.5), 26.0, 5.8],
+			["vwing", Vector3(21.6, 0.0, 8.8) if is_split_env else Vector3(18.5, 0.0, 7.0), -28.0, 7.6],
 		]
-		props = [
-			["res://assets/fotg/hangar/droid_r2.glb", 1.09, Vector3(7.8, 0.0, 5.4), -40.0],
-			["res://assets/fotg/hangar/droid_r5.glb", 1.05, Vector3(9.2, 0.0, 4.1), -58.0],
-			["res://assets/fotg/hangar/droid_wed.glb", 1.48, Vector3(-5.6, 0.0, 1.2), 28.0],
-			["res://assets/fotg/hangar/container_red.glb", 2.05, Vector3(12.2, 0.0, -5.5), 18.0],
-			["res://assets/fotg/hangar/container_red.glb", 2.05, Vector3(-12.8, 0.0, -8.5), -14.0],
-		]
+		if is_split_env:
+			props = [
+				["res://assets/fotg/hangar/droid_r2.glb", 1.09, Vector3(16.6, 0.0, 9.4), -40.0],
+				["res://assets/fotg/hangar/droid_r5.glb", 1.05, Vector3(18.2, 0.0, 7.8), -58.0],
+				["res://assets/fotg/hangar/droid_wed.glb", 1.48, Vector3(-15.8, 0.0, 8.2), 28.0],
+				["res://assets/fotg/hangar/container_red.glb", 2.05, Vector3(20.2, 0.0, -4.5), 18.0],
+				["res://assets/fotg/hangar/container_red.glb", 2.05, Vector3(-20.2, 0.0, -6.5), -14.0],
+			]
+		else:
+			props = [
+				["res://assets/fotg/hangar/droid_r2.glb", 1.09, Vector3(7.8, 0.0, 5.4), -40.0],
+				["res://assets/fotg/hangar/droid_r5.glb", 1.05, Vector3(9.2, 0.0, 4.1), -58.0],
+				["res://assets/fotg/hangar/droid_wed.glb", 1.48, Vector3(-5.6, 0.0, 1.2), 28.0],
+				["res://assets/fotg/hangar/container_red.glb", 2.05, Vector3(12.2, 0.0, -5.5), 18.0],
+				["res://assets/fotg/hangar/container_red.glb", 2.05, Vector3(-12.8, 0.0, -8.5), -14.0],
+			]
 	elif kind == "imperial":
 		parked = [
 			["lambda", Vector3(-19.5, 0.0, -18.5), 22.0, 17.5],
 			["tie_interceptor", Vector3(18.5, 0.0, -14.5), -26.0, 9.2],
-			["tie_fighter", Vector3(-17.5, 0.0, 4.0), 18.0, 7.4],
-			["tie_bomber", Vector3(18.5, 0.0, 7.5), -16.0, 9.2],
+			["tie_fighter", Vector3(-21.2, 0.0, 5.8) if is_split_env else Vector3(-17.5, 0.0, 4.0), 18.0, 7.4],
+			["tie_bomber", Vector3(21.6, 0.0, 9.2) if is_split_env else Vector3(18.5, 0.0, 7.5), -16.0, 9.2],
 		]
-		props = [
-			["res://assets/fotg/hangar/droid_gonk.glb", 1.12, Vector3(7.8, 0.0, 5.4), -30.0],
-			["res://assets/fotg/hangar/container_green.glb", 2.05, Vector3(13.2, 0.0, -4.5), 0.0],
-			["res://assets/fotg/hangar/container_green.glb", 2.05, Vector3(-13.4, 0.0, -6.5), 12.0],
-		]
+		if is_split_env:
+			props = [
+				["res://assets/fotg/hangar/droid_gonk.glb", 1.12, Vector3(16.6, 0.0, 9.2), -30.0],
+				["res://assets/fotg/hangar/container_green.glb", 2.05, Vector3(20.2, 0.0, -4.5), 0.0],
+				["res://assets/fotg/hangar/container_green.glb", 2.05, Vector3(-20.2, 0.0, -6.5), 12.0],
+			]
+		else:
+			props = [
+				["res://assets/fotg/hangar/droid_gonk.glb", 1.12, Vector3(7.8, 0.0, 5.4), -30.0],
+				["res://assets/fotg/hangar/container_green.glb", 2.05, Vector3(13.2, 0.0, -4.5), 0.0],
+				["res://assets/fotg/hangar/container_green.glb", 2.05, Vector3(-13.4, 0.0, -6.5), 12.0],
+			]
 	else:
 		parked = [
 			["falcon", Vector3(21.5, 0.0, -23.5), -38.0, 15.5],
 			["uwing", Vector3(-20.0, 0.0, -18.0), 22.0, 16.5],
-			["ywing", Vector3(-17.2, 0.0, -1.5), 16.0, 14.5],
-			["awing", Vector3(16.8, 0.0, 7.5), -28.0, 9.2],
+			["ywing", Vector3(-21.2, 0.0, -3.5) if is_split_env else Vector3(-17.2, 0.0, -1.5), 16.0, 14.5],
+			["awing", Vector3(21.5, 0.0, 9.5) if is_split_env else Vector3(16.8, 0.0, 7.5), -28.0, 9.2],
 		]
-		props = [
-			["res://assets/fotg/hangar/droid_r2.glb", 1.09, Vector3(7.8, 0.0, 5.4), -36.0],
-			["res://assets/fotg/hangar/droid_r5.glb", 1.05, Vector3(9.2, 0.0, 4.1), -54.0],
-			["res://assets/fotg/hangar/droid_gonk.glb", 1.12, Vector3(-5.6, 0.0, 1.2), 42.0],
-			["res://assets/fotg/hangar/container_green.glb", 2.05, Vector3(12.6, 0.0, -3.0), 22.0],
-			["res://assets/fotg/hangar/yellow_ladder.glb", 2.35, Vector3(8.4, 0.0, -3.5), -24.0],
-		]
+		if is_split_env:
+			props = [
+				["res://assets/fotg/hangar/droid_r2.glb", 1.09, Vector3(16.4, 0.0, 9.4), -36.0],
+				["res://assets/fotg/hangar/droid_r5.glb", 1.05, Vector3(18.0, 0.0, 8.0), -54.0],
+				["res://assets/fotg/hangar/droid_gonk.glb", 1.12, Vector3(-15.6, 0.0, 8.6), 42.0],
+				["res://assets/fotg/hangar/container_green.glb", 2.05, Vector3(20.4, 0.0, -3.0), 22.0],
+				["res://assets/fotg/hangar/yellow_ladder.glb", 2.35, Vector3(18.2, 0.0, -1.0), -24.0],
+			]
+		else:
+			props = [
+				["res://assets/fotg/hangar/droid_r2.glb", 1.09, Vector3(7.8, 0.0, 5.4), -36.0],
+				["res://assets/fotg/hangar/droid_r5.glb", 1.05, Vector3(9.2, 0.0, 4.1), -54.0],
+				["res://assets/fotg/hangar/droid_gonk.glb", 1.12, Vector3(-5.6, 0.0, 1.2), 42.0],
+				["res://assets/fotg/hangar/container_green.glb", 2.05, Vector3(12.6, 0.0, -3.0), 22.0],
+				["res://assets/fotg/hangar/yellow_ladder.glb", 2.35, Vector3(8.4, 0.0, -3.5), -24.0],
+			]
 
 	for pd in parked:
 		var psid: String = str(pd[0])
 		if psid == SquadronState.selected_ship_id:
 			continue
-		var psp := ShipCatalog.get_ship(psid)
-		var pn := ShipCatalog.instantiate_glb(str(psp["glb"]), float(pd[3]), float(psp.get("rot_y", 180.0)), false, psp, false)
+		if is_split_env and psid == SquadronState.p2_ship_id:
+			continue
+		var psp: Dictionary = ShipCatalog.get_ship(psid)
+		var pn: Node3D = ShipCatalog.instantiate_glb(str(psp["glb"]), float(pd[3]), float(psp.get("rot_y", 180.0)), false, psp, false)
 		ShipCatalog.setup_wing_pivots(pn, psid, true)
-		pn.position = pd[1]
+		pn.position = pd[1] as Vector3
 		pn.rotation_degrees.y = float(pd[2])
 		_hangar_stage_root.add_child(pn)
 		_ground_on_deck(pn, deck_y)
+		_hangar_parked_nodes[psid] = pn
 
 	for pr in props:
 		if not FileAccess.file_exists(str(pr[0])):
 			continue
-		var prn := ShipCatalog.instantiate_glb(str(pr[0]), float(pr[1]), float(pr[3]), false)
-		prn.position = pr[2]
+		var prn: Node3D = ShipCatalog.instantiate_glb(str(pr[0]), float(pr[1]), float(pr[3]), false)
+		prn.position = pr[2] as Vector3
 		_hangar_stage_root.add_child(prn)
 		_ground_on_deck(prn, deck_y)
 
 	# Dramatic cinematic hangar lighting (hero SpotLight3D + deck glow + bay opening bounce)
 	var hero_spot := SpotLight3D.new()
 	hero_spot.light_color = Color(1.0, 0.94, 0.84) if kind == "rebel" else (Color(0.94, 0.96, 1.0) if kind == "venator" else Color(0.86, 0.93, 1.0))
-	hero_spot.light_energy = 26.0
-	hero_spot.spot_range = 48.0
-	hero_spot.spot_angle = 44.0
+	hero_spot.light_energy = 28.0 if is_split_env else 26.0
+	hero_spot.spot_range = 56.0 if is_split_env else 48.0
+	hero_spot.spot_angle = 58.0 if is_split_env else 44.0
 	hero_spot.spot_attenuation = 0.85
 	hero_spot.shadow_enabled = true
 	hero_spot.shadow_blur = 1.4
 	hero_spot.position = Vector3(-6.0, 17.5, 9.0)
-	hero_spot.look_at_from_position(hero_spot.position, Vector3(0.0, 1.4, -2.0), Vector3.UP)
+	hero_spot.look_at_from_position(hero_spot.position, Vector3(1.0 if is_split_env else 0.0, 1.4, -2.0), Vector3.UP)
 	_hangar_stage_root.add_child(hero_spot)
 
 	var rim_spot := SpotLight3D.new()
@@ -464,20 +609,20 @@ void fragment() {
 		var work_spot := SpotLight3D.new()
 		work_spot.name = "HangarWarmWorkLight"
 		work_spot.light_color = Color(1.0, 0.78, 0.48)
-		work_spot.light_energy = 4.2
-		work_spot.spot_range = 30.0
-		work_spot.spot_angle = 48.0
+		work_spot.light_energy = 4.6 if is_split_env else 4.2
+		work_spot.spot_range = 36.0 if is_split_env else 30.0
+		work_spot.spot_angle = 62.0 if is_split_env else 48.0
 		work_spot.spot_attenuation = 0.65
-		work_spot.position = Vector3(1.8, 12.8, 3.5)
-		work_spot.look_at_from_position(work_spot.position, Vector3(1.8, 0.0, 3.5), Vector3.FORWARD)
+		work_spot.position = Vector3(1.8, 12.8, 2.0 if is_split_env else 3.5)
+		work_spot.look_at_from_position(work_spot.position, Vector3(1.8, 0.0, 2.0 if is_split_env else 3.5), Vector3.FORWARD)
 		_hangar_stage_root.add_child(work_spot)
 		var work_pool := OmniLight3D.new()
 		work_pool.name = "HangarWarmDeckPool"
 		work_pool.light_color = Color(1.0, 0.78, 0.48)
-		work_pool.light_energy = 4.2
-		work_pool.omni_range = 18.0
+		work_pool.light_energy = 4.5 if is_split_env else 4.2
+		work_pool.omni_range = 26.0 if is_split_env else 18.0
 		work_pool.omni_attenuation = 0.85
-		work_pool.position = Vector3(1.8, 3.4, 3.5)
+		work_pool.position = Vector3(1.8, 3.4, 2.0 if is_split_env else 3.5)
 		_hangar_stage_root.add_child(work_pool)
 
 	# Distant era-authentic capital fleet visible right outside the open -Z bay aperture
@@ -506,8 +651,8 @@ void fragment() {
 	# 3 ambient patrolling starfighters sweeping across the space aperture backdrop
 	var patrol_ids: Array = ["arc170", "vwing", "delta7"] if kind == "venator" else (["tie_interceptor", "tie_fighter", "tie_interceptor"] if kind == "imperial" else ["xwing", "awing", "ywing"])
 	for pi in range(3):
-		var sp_p := ShipCatalog.get_ship(str(patrol_ids[pi]))
-		var pm_n := ShipCatalog.instantiate_glb(str(sp_p["glb"]), float(sp_p["extent"]) * 1.1, float(sp_p.get("rot_y", 180.0)), true, sp_p, true)
+		var sp_p: Dictionary = ShipCatalog.get_ship(str(patrol_ids[pi]))
+		var pm_n: Node3D = ShipCatalog.instantiate_glb(str(sp_p["glb"]), float(sp_p["extent"]) * 1.1, float(sp_p.get("rot_y", 180.0)), true, sp_p, true)
 		_hangar_stage_root.add_child(pm_n)
 		_ambient_flybys.append({
 			"node": pm_n,
@@ -543,6 +688,7 @@ void fragment() {
 	motes.material_override = m_mat
 	motes.position = Vector3(0.0, 5.5, -10.0)
 	_hangar_stage_root.add_child(motes)
+	_sync_contact_shadows()
 
 func set_hangar_kind_preview(era: String, faction: String, ship_id: String = "") -> void:
 	SquadronState.selected_era = era
@@ -551,13 +697,79 @@ func set_hangar_kind_preview(era: String, faction: String, ship_id: String = "")
 	if not ship_id.is_empty():
 		_set_showcase_ship(ship_id)
 	else:
-		var def_sid := "arc170" if _hangar_kind == "venator" else ("tie_interceptor" if _hangar_kind == "imperial" else "xwing")
+		var def_sid: String = "arc170" if _hangar_kind == "venator" else ("tie_interceptor" if _hangar_kind == "imperial" else "xwing")
 		_set_showcase_ship(def_sid)
-	_ship_pivot.position = _ship_base_pos
-	_ship_pivot.rotation_degrees = Vector3(0.0, _showcase_base_yaw_deg, 0.0)
-	if _cam != null:
-		_cam.fov = 44.0
-		_cam.look_at_from_position(_hangar_ext_cam_pos, _hangar_ext_cam_look, Vector3.UP)
+	if SquadronState.splitscreen_enabled:
+		var p2_sid: String = _validate_p2_ship_for_theater(false)
+		_set_showcase_ship_p2(p2_sid)
+	_refresh_hangar_layout()
+
+func set_splitscreen_hangar_preview(p1_sid: String = "xwing", p2_sid: String = "awing") -> void:
+	if _hangar_cockpit_preview:
+		_toggle_hangar_cockpit(0)
+	_launch_active = false
+	_launch_preview_mode = false
+	if _ui_panel != null:
+		_ui_panel.visible = true
+	if _galaxy_overlay != null:
+		_galaxy_overlay.visible = false
+	if _update_overlay != null:
+		_update_overlay.visible = false
+	var p1_id: String = p1_sid if ShipCatalog.SHIPS.has(p1_sid) else "xwing"
+	var p2_id: String = p2_sid if ShipCatalog.SHIPS.has(p2_sid) else "awing"
+	var spec1: Dictionary = ShipCatalog.get_ship(p1_id)
+	var spec2: Dictionary = ShipCatalog.get_ship(p2_id)
+	var p1_era: String = str(spec1.get("era", "gcw"))
+	var p1_fac: String = str(spec1.get("faction", "alliance"))
+	var p2_fac: String = str(spec2.get("faction", p1_fac))
+	SquadronState.splitscreen_enabled = true
+	SquadronState.splitscreen_mode = "versus" if (p2_fac != p1_fac) else "coop"
+	SquadronState.selected_era = p1_era
+	SquadronState.selected_faction = p1_fac
+	SquadronState.selected_ship_id = p1_id
+	SquadronState.p2_ship_id = p2_id
+
+	var p1_pool_key: String = "enemy_ships" if p1_fac == "empire" else "ally_ships"
+	var p2_pool_key: String = "enemy_ships" if p2_fac == "empire" else "ally_ships"
+	var keep_cur: bool = false
+	if _selected_battle_idx >= 0 and _selected_battle_idx < ShipCatalog.THEATERS.size():
+		var cur_th: Dictionary = ShipCatalog.THEATERS[_selected_battle_idx]
+		var cur_p1_pool: Array = cur_th.get(p1_pool_key, [])
+		var cur_p2_pool: Array = cur_th.get(p2_pool_key, [])
+		if str(cur_th.get("era", "gcw")) == p1_era and (p1_id in cur_p1_pool) and (p2_id in cur_p2_pool):
+			keep_cur = true
+	if not keep_cur:
+		var best_idx: int = -1
+		var both_idx: int = -1
+		var fallback_idx: int = -1
+		var lead_key: String = "enemy_ship" if p1_fac == "empire" else "ship"
+		for ti in range(ShipCatalog.THEATERS.size()):
+			var th: Dictionary = ShipCatalog.THEATERS[ti]
+			var th_p1_pool: Array = th.get(p1_pool_key, [])
+			var th_p2_pool: Array = th.get(p2_pool_key, [])
+			var has_p1: bool = (p1_id in th_p1_pool)
+			var has_p2: bool = (p2_id in th_p2_pool)
+			if has_p1 and has_p2:
+				if str(th.get(lead_key, "")) == p1_id:
+					best_idx = ti
+					break
+				if both_idx == -1:
+					both_idx = ti
+			elif has_p1 and fallback_idx == -1:
+				fallback_idx = ti
+		if best_idx < 0:
+			best_idx = both_idx if both_idx >= 0 else fallback_idx
+		if best_idx >= 0:
+			_selected_battle_idx = best_idx
+			var chosen_th: Dictionary = ShipCatalog.THEATERS[best_idx]
+			SquadronState.selected_map_id = str(chosen_th["id"])
+			SquadronState.selected_era = str(chosen_th.get("era", p1_era))
+
+	_rebuild_hangar_environment(_resolve_hangar_kind())
+	_set_showcase_ship(p1_id)
+	_set_showcase_ship_p2(p2_id)
+	_refresh_hangar_layout()
+	_switch_tab("assault")
 
 func _start_hangar_launch(target_scene: String) -> void:
 	if _launch_active:
@@ -569,6 +781,10 @@ func _start_hangar_launch(target_scene: String) -> void:
 	_launch_t = 0.0
 	_launch_target_scene = target_scene
 	_launch_start_yaw = _ship_pivot.rotation.y
+	if _p1_badge != null:
+		_p1_badge.visible = false
+	if _p2_badge != null:
+		_p2_badge.visible = false
 	if _ui_panel != null:
 		_ui_panel.visible = false
 	if _galaxy_overlay != null:
@@ -585,20 +801,34 @@ func _start_hangar_launch(target_scene: String) -> void:
 		_launch_engine_light.position = Vector3(0.0, 1.4, 5.2)
 		_ship_pivot.add_child(_launch_engine_light)
 	_launch_engine_light.light_energy = 8.0
+	if SquadronState.splitscreen_enabled and _ship_pivot_p2 != null:
+		_ship_pivot_p2.visible = true
+		_launch_start_yaw_p2 = _ship_pivot_p2.rotation.y
+		if _launch_engine_light_p2 == null:
+			_launch_engine_light_p2 = OmniLight3D.new()
+			_launch_engine_light_p2.light_color = Color(0.54, 0.86, 1.0)
+			_launch_engine_light_p2.omni_range = 28.0
+			_launch_engine_light_p2.position = Vector3(0.0, 1.4, 5.2)
+			_ship_pivot_p2.add_child(_launch_engine_light_p2)
+		_launch_engine_light_p2.light_energy = 8.0
+	elif _launch_engine_light_p2 != null:
+		_launch_engine_light_p2.light_energy = 0.0
 
 func _apply_launch_frame(t: float) -> void:
 	# Film-directed 2.15s launch sequence:
 	# 0.00..0.55s: repulsor lift-off, pivot aligns to -Z bay aperture
 	# 0.55..1.75s: full afterburner rocket straight through forcefield out into space
 	# 1.65..2.15s: cobalt-white hyperspace stretch flash -> jump to hyperspace_jump.tscn
-	var lift_u := clampf(t / 0.65, 0.0, 1.0)
-	var lift_e := lift_u * lift_u * (3.0 - 2.0 * lift_u)
-	var cx_u := clampf(t / 0.60, 0.0, 1.0)
-	var cx_e := cx_u * cx_u * (3.0 - 2.0 * cx_u)
-	var acc_u := clampf((t - 0.45) / 1.45, 0.0, 1.0)
-	var ship_x := lerpf(_ship_base_pos.x, 0.0, cx_e)
-	var ship_z := _ship_base_pos.z - pow(acc_u, 2.5) * 95.5
-	var ship_y := _ship_base_y + lift_e * 3.8 + acc_u * 1.4
+	var is_dual: bool = SquadronState.splitscreen_enabled and (_ship_pivot_p2 != null) and _ship_pivot_p2.visible
+	var lift_u: float = clampf(t / 0.65, 0.0, 1.0)
+	var lift_e: float = lift_u * lift_u * (3.0 - 2.0 * lift_u)
+	var cx_u: float = clampf(t / 0.60, 0.0, 1.0)
+	var cx_e: float = cx_u * cx_u * (3.0 - 2.0 * cx_u)
+	var acc_u: float = clampf((t - 0.45) / 1.45, 0.0, 1.0)
+	var form_half_x: float = clampf((_hangar_hero_ext_p1 + _hangar_hero_ext_p2) * 0.22, 3.6, 8.0)
+	var ship_x: float = lerpf(_ship_base_pos.x, -form_half_x if is_dual else 0.0, cx_e)
+	var ship_z: float = _ship_base_pos.z - pow(acc_u, 2.5) * 95.5
+	var ship_y: float = _ship_base_y + lift_e * 3.8 + acc_u * 1.4
 	_ship_pivot.position = Vector3(ship_x, ship_y, ship_z)
 	_ship_pivot.rotation.y = lerp_angle(_launch_start_yaw, 0.0, clampf(t / 0.55, 0.0, 1.0))
 	_ship_pivot.rotation.x = clampf(acc_u * 0.08, 0.0, 0.08)
@@ -608,22 +838,46 @@ func _apply_launch_frame(t: float) -> void:
 		_hangar_fold_t = 1.0
 		ShipCatalog.set_wing_fold_amount(_hangar_wing_pivots, 1.0)
 	if _hangar_vulture_anim != null and _hangar_hero_node != null:
-		var vb := 1.0 - clampf(t / 0.52, 0.0, 1.0)
+		var vb: float = 1.0 - clampf(t / 0.52, 0.0, 1.0)
 		_hangar_vulture_anim.apply_pose(vb, t, 0.0)
 		_hangar_hero_node.position.y = lerpf(_hangar_vulture_flight_y, _hangar_vulture_walker_y, vb)
 	if _launch_engine_light != null:
 		_launch_engine_light.light_energy = 10.0 + acc_u * 38.0
+	if is_dual:
+		var p2_x: float = lerpf(_ship_base_pos_p2.x, form_half_x, cx_e)
+		var p2_z: float = lerpf(_ship_base_pos_p2.z, _ship_base_pos.z + 0.5, cx_e) - pow(acc_u, 2.5) * 95.5
+		var p2_y: float = _ship_base_y_p2 + lift_e * 3.9 + acc_u * 1.4
+		_ship_pivot_p2.position = Vector3(p2_x, p2_y, p2_z)
+		_ship_pivot_p2.rotation.y = lerp_angle(_launch_start_yaw_p2, 0.0, clampf(t / 0.55, 0.0, 1.0))
+		_ship_pivot_p2.rotation.x = clampf(acc_u * 0.08, 0.0, 0.08)
+		_ship_pivot_p2.rotation.z = sin(t * 24.0 + 1.1) * 0.015 * acc_u
+		if _hangar_wing_pivots_p2.size() > 0:
+			ShipCatalog.set_wing_fold_amount(_hangar_wing_pivots_p2, 1.0)
+		if _hangar_vulture_anim_p2 != null and _hangar_hero_p2 != null:
+			var vb2: float = 1.0 - clampf(t / 0.52, 0.0, 1.0)
+			_hangar_vulture_anim_p2.apply_pose(vb2, t, 0.0)
+			_hangar_hero_p2.position.y = lerpf(_hangar_vulture_flight_y_p2, _hangar_vulture_walker_y_p2, vb2)
+		if _launch_engine_light_p2 != null:
+			_launch_engine_light_p2.light_energy = 10.0 + acc_u * 38.0
 	if _cam != null:
-		var cu := clampf(t / 1.85, 0.0, 1.0)
-		var ce := cu * cu * (3.0 - 2.0 * cu)
-		var cam_p := _hangar_ext_cam_pos.lerp(Vector3(2.4, ship_y + 1.5, maxf(-30.0, ship_z + 12.0)), ce)
-		cam_p.x += sin(t * 36.0) * 0.08 * acc_u
-		cam_p.y += cos(t * 42.0) * 0.06 * acc_u
-		var look_p := Vector3(0.0, ship_y + 0.9, ship_z - 22.0)
-		_cam.fov = lerpf(44.0, 72.0, pow(acc_u, 1.6))
-		_cam.look_at_from_position(cam_p, look_p, Vector3.UP)
+		var cu: float = clampf(t / 1.85, 0.0, 1.0)
+		var ce: float = cu * cu * (3.0 - 2.0 * cu)
+		if is_dual:
+			var cam_p: Vector3 = _hangar_ext_cam_pos.lerp(Vector3(0.0, ship_y + 2.1, maxf(-28.0, ship_z + 15.5)), ce)
+			cam_p.x += sin(t * 36.0) * 0.08 * acc_u
+			cam_p.y += cos(t * 42.0) * 0.06 * acc_u
+			var look_p: Vector3 = Vector3(0.0, ship_y + 1.0, ship_z - 22.0)
+			_cam.fov = lerpf(48.0, 74.0, pow(acc_u, 1.6))
+			_cam.look_at_from_position(cam_p, look_p, Vector3.UP)
+		else:
+			var cam_p: Vector3 = _hangar_ext_cam_pos.lerp(Vector3(2.4, ship_y + 1.5, maxf(-30.0, ship_z + 12.0)), ce)
+			cam_p.x += sin(t * 36.0) * 0.08 * acc_u
+			cam_p.y += cos(t * 42.0) * 0.06 * acc_u
+			var look_p: Vector3 = Vector3(0.0, ship_y + 0.9, ship_z - 22.0)
+			_cam.fov = lerpf(44.0, 72.0, pow(acc_u, 1.6))
+			_cam.look_at_from_position(cam_p, look_p, Vector3.UP)
 	if _launch_flash_rect != null:
-		var fl_u := clampf((t - 1.68) / 0.44, 0.0, 1.0)
+		var fl_u: float = clampf((t - 1.68) / 0.44, 0.0, 1.0)
 		_launch_flash_rect.color = Color(0.82, 0.94, 1.0, fl_u * fl_u)
 
 func set_hangar_launch_preview(t_sec: float = 1.24) -> void:
@@ -631,7 +885,11 @@ func set_hangar_launch_preview(t_sec: float = 1.24) -> void:
 		_toggle_hangar_cockpit(0)
 	_launch_active = true
 	_launch_preview_mode = true
-	_launch_start_yaw = deg_to_rad(-118.0)
+	_launch_start_yaw = deg_to_rad(_showcase_base_yaw_deg)
+	if _p1_badge != null:
+		_p1_badge.visible = false
+	if _p2_badge != null:
+		_p2_badge.visible = false
 	if _ui_panel != null:
 		_ui_panel.visible = false
 	if _galaxy_overlay != null:
@@ -644,6 +902,15 @@ func set_hangar_launch_preview(t_sec: float = 1.24) -> void:
 		_launch_engine_light.omni_range = 32.0
 		_launch_engine_light.position = Vector3(0.0, 1.4, 5.2)
 		_ship_pivot.add_child(_launch_engine_light)
+	if SquadronState.splitscreen_enabled and _ship_pivot_p2 != null:
+		_ship_pivot_p2.visible = true
+		_launch_start_yaw_p2 = deg_to_rad(_showcase_base_yaw_deg_p2)
+		if _launch_engine_light_p2 == null:
+			_launch_engine_light_p2 = OmniLight3D.new()
+			_launch_engine_light_p2.light_color = Color(0.54, 0.86, 1.0)
+			_launch_engine_light_p2.omni_range = 32.0
+			_launch_engine_light_p2.position = Vector3(0.0, 1.4, 5.2)
+			_ship_pivot_p2.add_child(_launch_engine_light_p2)
 	_launch_t = t_sec
 	_apply_launch_frame(t_sec)
 
@@ -662,14 +929,116 @@ func _apply_astromech_skin(node: Node, tex: Texture2D) -> void:
 	for ch in node.get_children():
 		_apply_astromech_skin(ch, tex)
 
+func _sync_contact_shadows() -> void:
+	var is_split: bool = SquadronState.splitscreen_enabled
+	if _contact_shadow_p1 != null and is_instance_valid(_contact_shadow_p1):
+		_contact_shadow_p1.visible = true
+		_contact_shadow_p1.position = Vector3(_ship_base_pos.x, 0.03, _ship_base_pos.z)
+		var pm1: PlaneMesh = _contact_shadow_p1.mesh as PlaneMesh
+		if pm1 != null:
+			if is_split:
+				var s1: float = clampf(_hangar_hero_ext_p1 * 1.12, 7.5, 22.0)
+				pm1.size = Vector2(s1, s1)
+			else:
+				pm1.size = Vector2(14.5, 14.5)
+	if _contact_shadow_p2 != null and is_instance_valid(_contact_shadow_p2):
+		_contact_shadow_p2.visible = is_split
+		_contact_shadow_p2.position = Vector3(_ship_base_pos_p2.x, 0.03, _ship_base_pos_p2.z)
+		var pm2: PlaneMesh = _contact_shadow_p2.mesh as PlaneMesh
+		if pm2 != null:
+			var s2: float = clampf(_hangar_hero_ext_p2 * 1.12, 7.5, 22.0)
+			pm2.size = Vector2(s2, s2)
+
+func _refresh_hangar_layout() -> void:
+	if _ship_pivot == null:
+		return
+	var is_split: bool = SquadronState.splitscreen_enabled
+	var show_ext: bool = not _hangar_cockpit_preview
+	_ship_pivot.visible = show_ext
+	if _ship_pivot_p2 != null:
+		_ship_pivot_p2.visible = is_split and show_ext
+	if _p1_badge != null:
+		_p1_badge.visible = is_split and show_ext and not _launch_active
+		_p1_badge.position = Vector3(0.0, _hangar_hero_top_p1 + 1.25, 0.0)
+	if _p2_badge != null:
+		_p2_badge.visible = is_split and show_ext and not _launch_active
+		_p2_badge.position = Vector3(0.0, _hangar_hero_top_p2 + 1.25, 0.0)
+
+	for psid_k in _hangar_parked_nodes.keys():
+		var pn: Node3D = _hangar_parked_nodes[psid_k] as Node3D
+		if pn != null and is_instance_valid(pn):
+			var sid_s: String = str(psid_k)
+			pn.visible = (sid_s != SquadronState.selected_ship_id) and (not is_split or sid_s != SquadronState.p2_ship_id)
+
+	if not is_split:
+		_ship_base_y = 0.0
+		_ship_base_pos = Vector3(2.6, _ship_base_y, 3.5) if _hangar_hero_ext_p1 > 18.0 else Vector3(1.8, _ship_base_y, 3.5)
+		if not _launch_active:
+			_ship_pivot.position = _ship_base_pos
+			_ship_pivot.rotation_degrees = Vector3(0.0, _showcase_base_yaw_deg, 0.0)
+		var cam_mul: float = clampf(_hangar_hero_ext_p1 / 11.5, 0.72, 1.55)
+		var base_off: Vector3 = HANGAR_BASE_CAM_POS - Vector3(1.8, 0.0, 3.5)
+		var base_dir: Vector3 = HANGAR_BASE_CAM_LOOK - HANGAR_BASE_CAM_POS
+		var scaled_cam: Vector3 = _ship_base_pos + base_off * cam_mul
+		scaled_cam.x = clampf(scaled_cam.x, -26.0, -4.5)
+		scaled_cam.y = clampf(scaled_cam.y, 2.8, 12.0)
+		scaled_cam.z = clampf(scaled_cam.z, 14.0, 33.0)
+		_hangar_ext_cam_pos = scaled_cam
+		_hangar_ext_cam_look = _hangar_ext_cam_pos + base_dir
+		_hangar_ext_cam_fov = 44.0
+	else:
+		var ext1: float = _hangar_hero_ext_p1
+		var ext2: float = _hangar_hero_ext_p2
+		var r1: float = ext1 * 0.48
+		var r2: float = ext2 * 0.48
+		var sep: float = clampf(r1 + r2 + 3.4, 10.5, 23.8)
+		var size_t: float = clampf(((ext1 + ext2) - 16.0) / 27.0, 0.0, 1.0)
+		var base_z: float = 2.6 - size_t * 10.5
+		var center_x: float = 1.2
+		var p1_x: float = center_x - 0.5 * (sep + r2 - r1)
+		var p2_x: float = p1_x + sep
+		var p1_z: float = base_z + 0.9
+		var p2_z: float = base_z - 0.7
+		_ship_base_y = 0.0
+		_ship_base_y_p2 = 0.0
+		_ship_base_pos = Vector3(p1_x, _ship_base_y, p1_z)
+		_ship_base_pos_p2 = Vector3(p2_x, _ship_base_y_p2, p2_z)
+		if not _launch_active:
+			_ship_pivot.position = _ship_base_pos
+			_ship_pivot.rotation_degrees = Vector3(0.0, _showcase_base_yaw_deg, 0.0)
+			if _ship_pivot_p2 != null:
+				_ship_pivot_p2.position = _ship_base_pos_p2
+				_ship_pivot_p2.rotation_degrees = Vector3(0.0, _showcase_base_yaw_deg_p2, 0.0)
+		var total_w: float = sep + r1 + r2
+		var fov_deg: float = 46.0 + size_t * 2.5
+		var tan_v: float = tan(deg_to_rad(fov_deg * 0.5))
+		var tan_h: float = tan_v * (16.0 / 9.0)
+		var dist: float = clampf(total_w / (0.94 * tan_h), 24.0, 43.0)
+		var cam_angle: float = 0.22
+		var fz_c: float = (p1_z + p2_z) * 0.5
+		var shift_left: float = 0.34 * dist * tan_h
+		var cam_x: float = clampf(center_x - shift_left - sin(cam_angle) * dist * 0.55, -21.0, -8.0)
+		var cam_y: float = clampf(5.2 + size_t * 3.0, 5.0, 8.5)
+		var cam_z: float = clampf(fz_c + cos(cam_angle) * dist, 23.0, 34.0)
+		_hangar_ext_cam_pos = Vector3(cam_x, cam_y, cam_z)
+		_hangar_ext_cam_look = Vector3(center_x - shift_left * 0.96, 2.5 + size_t * 0.7, fz_c - 10.0)
+		_hangar_ext_cam_fov = fov_deg
+
+	_sync_contact_shadows()
+	if _cam != null and not _hangar_cockpit_preview and not _launch_active:
+		_cam.fov = _hangar_ext_cam_fov
+		_cam.near = 0.1
+		_cam.look_at_from_position(_hangar_ext_cam_pos, _hangar_ext_cam_look, Vector3.UP)
+
 func _set_showcase_ship(ship_id: String) -> void:
 	for ch in _ship_pivot.get_children():
-		if ch != _launch_engine_light:
+		if ch != _launch_engine_light and ch != _p1_badge:
 			ch.queue_free()
-	var spec := ShipCatalog.get_ship(ship_id)
+	var spec: Dictionary = ShipCatalog.get_ship(ship_id)
 	SquadronState.selected_ship_id = ship_id
 	var hero_ext: float = clampf(float(spec.get("extent", 12.5)), 5.4, 21.5)
-	var hero := ShipCatalog.instantiate_glb(str(spec["glb"]), hero_ext, float(spec.get("rot_y", 180.0)), true, spec, false)
+	_hangar_hero_ext_p1 = hero_ext
+	var hero: Node3D = ShipCatalog.instantiate_glb(str(spec["glb"]), hero_ext, float(spec.get("rot_y", 180.0)), true, spec, false)
 	_hangar_hero_node = hero
 	_hangar_vulture_anim = null
 	_hangar_wing_pivots = ShipCatalog.setup_wing_pivots(hero, ship_id, true)
@@ -684,7 +1053,7 @@ func _set_showcase_ship(ship_id: String) -> void:
 		if r7_tex != null:
 			_apply_astromech_skin(_hangar_astromech, r7_tex)
 	# Ground hero cleanly onto deck_y = 0.0 inside standardized Blender hangars
-	var hb := ShipCatalog._calc_aabb(hero)
+	var hb: AABB = ShipCatalog._calc_aabb(hero)
 	if hb.size.length_squared() > 0.0001:
 		hero.position.y += (0.04 - hb.position.y)
 	if ship_id == "vulture" or ship_id == "vulture_tpm":
@@ -694,7 +1063,7 @@ func _set_showcase_ship(ship_id: String) -> void:
 		if va.is_valid():
 			_hangar_vulture_anim = va
 			_hangar_vulture_anim.apply_pose(1.0, 0.0, 0.0)
-			var hb_w := ShipCatalog._calc_aabb(hero)
+			var hb_w: AABB = ShipCatalog._calc_aabb(hero)
 			if hb_w.size.length_squared() > 0.0001:
 				_hangar_vulture_walker_y = hero.position.y + (0.04 - hb_w.position.y)
 			else:
@@ -702,30 +1071,76 @@ func _set_showcase_ship(ship_id: String) -> void:
 			hero.position.y = _hangar_vulture_walker_y
 	else:
 		_showcase_base_yaw_deg = -118.0
+	var final_bb: AABB = ShipCatalog._calc_aabb(hero)
+	_hangar_hero_top_p1 = clampf(final_bb.end.y, 1.8, 9.5) if final_bb.size.length_squared() > 0.0001 else 3.2
 	_ship_base_y = 0.0
-	_ship_base_pos = Vector3(2.6, _ship_base_y, 3.5) if hero_ext > 18.0 else Vector3(1.8, _ship_base_y, 3.5)
-	_ship_pivot.position = _ship_base_pos
-	_ship_pivot.rotation_degrees = Vector3(0.0, _showcase_base_yaw_deg, 0.0)
-	var cam_mul: float = clampf(hero_ext / 11.5, 0.72, 1.55)
-	var base_off := HANGAR_BASE_CAM_POS - Vector3(1.8, 0.0, 3.5)
-	var base_dir := HANGAR_BASE_CAM_LOOK - HANGAR_BASE_CAM_POS
-	var scaled_cam := _ship_base_pos + base_off * cam_mul
-	scaled_cam.x = clampf(scaled_cam.x, -26.0, -4.5)
-	scaled_cam.y = clampf(scaled_cam.y, 2.8, 12.0)
-	scaled_cam.z = clampf(scaled_cam.z, 14.0, 33.0)
-	_hangar_ext_cam_pos = scaled_cam
-	_hangar_ext_cam_look = _hangar_ext_cam_pos + base_dir
-	if _cam != null and not _hangar_cockpit_preview and not _launch_active:
-		_cam.fov = 44.0
-		_cam.near = 0.1
-		_cam.look_at_from_position(_hangar_ext_cam_pos, _hangar_ext_cam_look, Vector3.UP)
-	_sync_hangar_wings_btn()
 	_ensure_hangar_matches_selection()
+	_refresh_hangar_layout()
+	_sync_hangar_wings_btn()
 	if _hangar_cockpit_preview:
 		_rebuild_hangar_cockpit()
 
+func _set_showcase_ship_p2(ship_id: String) -> void:
+	if _ship_pivot_p2 == null:
+		return
+	for ch in _ship_pivot_p2.get_children():
+		if ch != _launch_engine_light_p2 and ch != _p2_badge:
+			ch.queue_free()
+	var resolved_id: String = ship_id if ShipCatalog.SHIPS.has(ship_id) else "ywing"
+	SquadronState.p2_ship_id = resolved_id
+	_hangar_ship_id_p2 = resolved_id
+	var spec: Dictionary = ShipCatalog.get_ship(resolved_id)
+	var hero_ext: float = clampf(float(spec.get("extent", 12.5)), 5.4, 21.5)
+	_hangar_hero_ext_p2 = hero_ext
+	var hero: Node3D = ShipCatalog.instantiate_glb(str(spec["glb"]), hero_ext, float(spec.get("rot_y", 180.0)), true, spec, false)
+	_hangar_hero_p2 = hero
+	_hangar_vulture_anim_p2 = null
+	_hangar_wing_pivots_p2 = ShipCatalog.setup_wing_pivots(hero, resolved_id, true)
+	if not _hangar_wings_folded and not _hangar_wing_pivots_p2.is_empty():
+		ShipCatalog.set_wing_fold_amount(_hangar_wing_pivots_p2, _hangar_fold_t)
+	_ship_pivot_p2.add_child(hero)
+	_hangar_astromech_p2 = hero.find_child("AstromechDome", true, false) as Node3D
+	_hangar_astro_t_p2 = 2.1
+	_hangar_astro_target_p2 = 0.0
+	if resolved_id == "eta2_ahsoka" and _hangar_astromech_p2 != null:
+		var r7_tex: Texture2D = ShipCatalog._load_pbr_tex("res://assets/liveries/eta2_ahsoka_r7.png")
+		if r7_tex != null:
+			_apply_astromech_skin(_hangar_astromech_p2, r7_tex)
+	# Ground P2 hero cleanly onto deck_y = 0.0 inside standardized Blender hangars
+	var hb: AABB = ShipCatalog._calc_aabb(hero)
+	if hb.size.length_squared() > 0.0001:
+		hero.position.y += (0.04 - hb.position.y)
+	if resolved_id == "vulture" or resolved_id == "vulture_tpm":
+		_showcase_base_yaw_deg_p2 = -162.0
+		_hangar_vulture_flight_y_p2 = hero.position.y
+		var va := VultureAnimator.new(hero)
+		if va.is_valid():
+			_hangar_vulture_anim_p2 = va
+			_hangar_vulture_anim_p2.apply_pose(1.0, 0.0, 0.0)
+			var hb_w: AABB = ShipCatalog._calc_aabb(hero)
+			if hb_w.size.length_squared() > 0.0001:
+				_hangar_vulture_walker_y_p2 = hero.position.y + (0.04 - hb_w.position.y)
+			else:
+				_hangar_vulture_walker_y_p2 = hero.position.y
+			var pose_b: float = 1.0 if _hangar_wings_folded else _hangar_fold_t
+			_hangar_vulture_anim_p2.apply_pose(pose_b, 0.0, 0.0)
+			hero.position.y = lerpf(_hangar_vulture_flight_y_p2, _hangar_vulture_walker_y_p2, pose_b)
+	else:
+		_showcase_base_yaw_deg_p2 = -124.0
+	var final_bb: AABB = ShipCatalog._calc_aabb(hero)
+	_hangar_hero_top_p2 = clampf(final_bb.end.y, 1.8, 9.5) if final_bb.size.length_squared() > 0.0001 else 3.2
+	_ship_base_y_p2 = 0.0
+	_ensure_hangar_matches_selection()
+	_refresh_hangar_layout()
+	_sync_hangar_wings_btn()
+
+func _has_any_hangar_wings() -> bool:
+	var p1_has: bool = (not _hangar_wing_pivots.is_empty()) or (_hangar_vulture_anim != null)
+	var p2_has: bool = SquadronState.splitscreen_enabled and ((not _hangar_wing_pivots_p2.is_empty()) or (_hangar_vulture_anim_p2 != null))
+	return p1_has or p2_has
+
 func _toggle_hangar_wings() -> void:
-	if _hangar_wing_pivots.is_empty() and _hangar_vulture_anim == null:
+	if not _has_any_hangar_wings():
 		return
 	_hangar_wings_folded = not _hangar_wings_folded
 	FlightAudio.play_sfx("sfoils", -9.5)
@@ -733,8 +1148,10 @@ func _toggle_hangar_wings() -> void:
 
 func _sync_hangar_wings_btn() -> void:
 	if _hangar_wings_btn != null and is_instance_valid(_hangar_wings_btn):
-		_hangar_wings_btn.visible = (not _hangar_wing_pivots.is_empty()) or (_hangar_vulture_anim != null)
-		if _hangar_vulture_anim != null:
+		_hangar_wings_btn.visible = _has_any_hangar_wings()
+		var any_vulture: bool = (_hangar_vulture_anim != null) or (SquadronState.splitscreen_enabled and _hangar_vulture_anim_p2 != null)
+		var any_foil: bool = (not _hangar_wing_pivots.is_empty()) or (SquadronState.splitscreen_enabled and not _hangar_wing_pivots_p2.is_empty())
+		if any_vulture and not any_foil:
 			_hangar_wings_btn.text = "MODE: WALKER [F/Y]" if _hangar_wings_folded else "MODE: FLIGHT [F/Y]"
 		else:
 			_hangar_wings_btn.text = "WINGS: LANDED [F/Y]" if _hangar_wings_folded else "WINGS: ATTACK [F/Y]"
@@ -751,17 +1168,14 @@ func _toggle_hangar_cockpit(force_val: int = -1) -> void:
 	if want:
 		if _ship_pivot != null:
 			_ship_pivot.visible = false
+		if _ship_pivot_p2 != null:
+			_ship_pivot_p2.visible = false
 		_rebuild_hangar_cockpit()
 	else:
 		if _hangar_cockpit_node != null and is_instance_valid(_hangar_cockpit_node):
 			_hangar_cockpit_node.queue_free()
 		_hangar_cockpit_node = null
-		if _ship_pivot != null:
-			_ship_pivot.visible = true
-		if _cam != null:
-			_cam.fov = 44.0
-			_cam.near = 0.1
-			_cam.look_at_from_position(_hangar_ext_cam_pos, _hangar_ext_cam_look, Vector3.UP)
+		_refresh_hangar_layout()
 	_sync_hangar_cockpit_btn()
 
 func _rebuild_hangar_cockpit() -> void:
@@ -1183,11 +1597,13 @@ func _switch_tab(tab: String) -> void:
 			era_row.add_theme_constant_override("separation", 6)
 			_tab_content.add_child(era_row)
 			for e in [["old_republic", "Old Rep"], ["clone_wars", "Clone Wars"], ["gcw", "GCW"], ["sequel", "Vong / Seq"]]:
-				var eb := Button.new(); eb.text = e[1]; eb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-				var eid: String = e[0]
+				var eb := Button.new(); eb.text = str(e[1]); eb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				var eid: String = str(e[0])
 				SwUiTheme.style_button(eb, SquadronState.selected_era == eid, false)
 				eb.pressed.connect(func():
 					SquadronState.selected_era = eid
+					_ensure_hangar_matches_selection()
+					_refresh_hangar_layout()
 					_switch_tab("explorer")
 				)
 				era_row.add_child(eb)
@@ -1195,11 +1611,15 @@ func _switch_tab(tab: String) -> void:
 			fac_row.add_theme_constant_override("separation", 6)
 			_tab_content.add_child(fac_row)
 			for f in [["alliance", "Alliance / Republic"], ["empire", "Empire / CIS"]]:
-				var fb := Button.new(); fb.text = f[1]; fb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-				var fid: String = f[0]
+				var fb := Button.new(); fb.text = str(f[1]); fb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				var fid: String = str(f[0])
 				SwUiTheme.style_button(fb, SquadronState.selected_faction == fid, false)
 				fb.pressed.connect(func():
 					SquadronState.selected_faction = fid
+					_validate_p2_ship_for_theater()
+					_set_showcase_ship_p2(SquadronState.p2_ship_id)
+					_ensure_hangar_matches_selection()
+					_refresh_hangar_layout()
 					_switch_tab("explorer")
 				)
 				fac_row.add_child(fb)
@@ -1990,6 +2410,11 @@ func _build_battle_selector_tab() -> void:
 	if not ShipCatalog.SHIPS.has(cur_ship):
 		cur_ship = str(active_pool[0])
 		_set_showcase_ship(cur_ship)
+	if SquadronState.splitscreen_enabled:
+		if SquadronState.p2_ship_id.is_empty() or not ShipCatalog.SHIPS.has(SquadronState.p2_ship_id):
+			_validate_p2_ship_for_theater()
+		if _hangar_ship_id_p2 != SquadronState.p2_ship_id or _hangar_hero_p2 == null:
+			_set_showcase_ship_p2(SquadronState.p2_ship_id)
 
 	# 1. Title + Era Badge Row with < / > chronological steppers
 	var nav_row := HBoxContainer.new()
@@ -2035,7 +2460,7 @@ func _build_battle_selector_tab() -> void:
 	)
 	nav_row.add_child(next_btn)
 
-	# 2. Planet Battle Card Preview Image (452x180, borderless matte)
+	# 2. Planet Battle Card Preview Image (borderless matte)
 	var card_frame := PanelContainer.new()
 	var cfs := SwUiTheme.make_panel_style(SwUiTheme.AMBER_ACCENT, 0.90, 0, 0, 2)
 	cfs.content_margin_left = 2
@@ -2044,7 +2469,7 @@ func _build_battle_selector_tab() -> void:
 	cfs.content_margin_bottom = 2
 	card_frame.add_theme_stylebox_override("panel", cfs)
 	var card_rect := TextureRect.new()
-	card_rect.custom_minimum_size = Vector2(448, 146)
+	card_rect.custom_minimum_size = Vector2(448, 118 if SquadronState.splitscreen_enabled else 146)
 	card_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	card_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	var card_path: String = str(th.get("card", ""))
@@ -2069,6 +2494,8 @@ func _build_battle_selector_tab() -> void:
 		FlightAudio.play_sfx("ui_switch", -10.0)
 		SquadronState.selected_faction = "alliance"
 		_set_showcase_ship(str(ally_pool[0]))
+		_validate_p2_ship_for_theater()
+		_set_showcase_ship_p2(SquadronState.p2_ship_id)
 		_switch_tab("assault")
 	)
 	fac_row.add_child(ally_btn)
@@ -2083,18 +2510,20 @@ func _build_battle_selector_tab() -> void:
 		FlightAudio.play_sfx("ui_switch", -10.0)
 		SquadronState.selected_faction = "empire"
 		_set_showcase_ship(str(enemy_pool[0]))
+		_validate_p2_ship_for_theater()
+		_set_showcase_ship_p2(SquadronState.p2_ship_id)
 		_switch_tab("assault")
 	)
 	fac_row.add_child(emp_btn)
 
-	# 4. Compact Ship Selector Pills for chosen faction
+	# 4. Compact Ship Selector Pills (Solo single grid, or Dual P1 + P2 grids in Splitscreen!)
 	var ship_hdr_row := HBoxContainer.new()
 	ship_hdr_row.add_theme_constant_override("separation", 6)
 	_tab_content.add_child(ship_hdr_row)
 	var ship_hdr := Label.new()
-	ship_hdr.text = "STARFIGHTER LOADOUT"
+	ship_hdr.text = "P1 STARFIGHTER" if SquadronState.splitscreen_enabled else "STARFIGHTER LOADOUT"
 	ship_hdr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ship_hdr.add_theme_color_override("font_color", SwUiTheme.AMBER_SOFT)
+	ship_hdr.add_theme_color_override("font_color", SwUiTheme.AMBER_ACCENT if SquadronState.splitscreen_enabled else SwUiTheme.AMBER_SOFT)
 	ship_hdr.add_theme_font_size_override("font_size", 10)
 	ship_hdr_row.add_child(ship_hdr)
 	_hangar_wings_btn = Button.new()
@@ -2121,11 +2550,10 @@ func _build_battle_selector_tab() -> void:
 	_tab_content.add_child(ship_grid)
 	for sk in active_pool:
 		var sid: String = str(sk)
-		var sp := ShipCatalog.get_ship(sid)
 		var sb := Button.new()
-		sb.text = str(sp["name"]).replace("Mandalorian ", "").replace("T-65B ", "").replace("BTL-A4 ", "").replace("RZ-1 ", "").replace("A/SF-01 ", "").replace("UT-60D ", "").replace("Alpha-3 ", "").replace("TIE/ln ", "TIE ").replace("TIE/in ", "TIE ").replace("TIE/sa ", "TIE ").replace("TIE/d ", "TIE ").replace("TIE/ph ", "TIE ").replace("TIE/x1 ", "TIE ").replace("Black One ", "T-70 ")
+		sb.text = _short_ship_label(sid)
 		sb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		sb.custom_minimum_size = Vector2(0, 28)
+		sb.custom_minimum_size = Vector2(0, 26 if SquadronState.splitscreen_enabled else 28)
 		sb.clip_text = true
 		sb.add_theme_font_size_override("font_size", 10)
 		SwUiTheme.style_button(sb, sid == cur_ship, false)
@@ -2135,6 +2563,38 @@ func _build_battle_selector_tab() -> void:
 			_switch_tab("assault")
 		)
 		ship_grid.add_child(sb)
+
+	if SquadronState.splitscreen_enabled:
+		var p2_pool: Array = _get_p2_ship_pool()
+		var p2_hdr := Label.new()
+		var p2_mode_tag: String = "VERSUS" if SquadronState.splitscreen_mode == "versus" else "CO-OP"
+		p2_hdr.text = "P2 STARFIGHTER (%s)" % p2_mode_tag
+		p2_hdr.add_theme_color_override("font_color", SwUiTheme.AUREBESH_SAND)
+		p2_hdr.add_theme_font_size_override("font_size", 10)
+		_tab_content.add_child(p2_hdr)
+
+		var ship_grid_p2 := GridContainer.new()
+		ship_grid_p2.columns = 3 if p2_pool.size() > 3 else maxi(1, p2_pool.size())
+		ship_grid_p2.add_theme_constant_override("h_separation", 6)
+		ship_grid_p2.add_theme_constant_override("v_separation", 4)
+		_tab_content.add_child(ship_grid_p2)
+		for sk2 in p2_pool:
+			var sid2: String = str(sk2)
+			var sb2 := Button.new()
+			sb2.text = _short_ship_label(sid2)
+			sb2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			sb2.custom_minimum_size = Vector2(0, 26)
+			sb2.clip_text = true
+			sb2.add_theme_font_size_override("font_size", 10)
+			SwUiTheme.style_button(sb2, sid2 == SquadronState.p2_ship_id, false)
+			sb2.pressed.connect(func():
+				FlightAudio.play_sfx("ui_click", -10.0)
+				SquadronState.p2_ship_id = sid2
+				SquadronState.save_settings()
+				_set_showcase_ship_p2(sid2)
+				_switch_tab("assault")
+			)
+			ship_grid_p2.add_child(sb2)
 
 	# 5. Year + Episode / Timeline Readout directly underneath (borderless matte + warm amber left bar)
 	var yr_panel := PanelContainer.new()
@@ -2171,9 +2631,9 @@ func _build_battle_selector_tab() -> void:
 	sp_row.add_theme_constant_override("separation", 6)
 	_tab_content.add_child(sp_row)
 	var sp_toggle := Button.new()
-	var lay_tag := "HORIZ" if SquadronState.splitscreen_layout == "horizontal" else "VERT"
-	var p1_s := SquadronState.get_input_device_label(SquadronState.p1_input_device, true)
-	var p2_s := SquadronState.get_input_device_label(SquadronState.p2_input_device, true)
+	var lay_tag: String = "HORIZ" if SquadronState.splitscreen_layout == "horizontal" else "VERT"
+	var p1_s: String = SquadronState.get_input_device_label(SquadronState.p1_input_device, true)
+	var p2_s: String = SquadronState.get_input_device_label(SquadronState.p2_input_device, true)
 	sp_toggle.text = ("2P [%s] %s / %s" % [lay_tag, p1_s, p2_s]) if SquadronState.splitscreen_enabled else "MODE: 1P SOLO (CLICK FOR 2P)"
 	sp_toggle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sp_toggle.custom_minimum_size = Vector2(0, 30)
@@ -2187,7 +2647,11 @@ func _build_battle_selector_tab() -> void:
 			VRManager.disable_vr()
 		if SquadronState.splitscreen_enabled and VRManager.vr_cockpit_preview:
 			VRManager.set_cockpit_preview(false)
+		var p2_sid: String = _validate_p2_ship_for_theater()
 		SquadronState.save_settings()
+		_ensure_hangar_matches_selection()
+		_set_showcase_ship_p2(p2_sid)
+		_refresh_hangar_layout()
 		_switch_tab("assault")
 	)
 	sp_row.add_child(sp_toggle)
@@ -2238,12 +2702,14 @@ func _select_battle_index(idx: int) -> void:
 	SquadronState.selected_era = str(th.get("era", "gcw"))
 	var pool: Array = th.get("enemy_ships", [str(th["ship"])]) if SquadronState.selected_faction == "empire" else th.get("ally_ships", [str(th["ship"])])
 	_set_showcase_ship(str(pool[0]))
+	var p2_sid: String = _validate_p2_ship_for_theater()
+	_set_showcase_ship_p2(p2_sid)
 	_switch_tab("assault")
 
 func _process(delta: float) -> void:
 	_menu_t += delta
 	if _display_btn != null and is_instance_valid(_display_btn):
-		var fs_now := _is_fullscreen_enabled()
+		var fs_now: bool = _is_fullscreen_enabled()
 		if fs_now != _last_fs_state:
 			_sync_display_btn()
 	if _launch_active:
@@ -2257,27 +2723,47 @@ func _process(delta: float) -> void:
 	elif _ship_pivot != null:
 		_ship_pivot.rotation.y = deg_to_rad(_showcase_base_yaw_deg) + sin(_menu_t * 0.42) * 0.12
 		_ship_pivot.position.y = _ship_base_y
-	if not _hangar_wing_pivots.is_empty():
-		var want_hf := 1.0 if _hangar_wings_folded else 0.0
+		if _ship_pivot_p2 != null and _ship_pivot_p2.visible:
+			_ship_pivot_p2.rotation.y = deg_to_rad(_showcase_base_yaw_deg_p2) + sin(_menu_t * 0.42 + 0.85) * 0.11
+			_ship_pivot_p2.position.y = _ship_base_y_p2
+	if _has_any_hangar_wings() and not _launch_active:
+		var want_hf: float = 1.0 if _hangar_wings_folded else 0.0
 		_hangar_fold_t = lerpf(_hangar_fold_t, want_hf, clampf(delta * 5.2, 0.0, 1.0))
-		ShipCatalog.set_wing_fold_amount(_hangar_wing_pivots, _hangar_fold_t)
-	elif _hangar_vulture_anim != null and not _launch_active:
-		var want_vf := 1.0 if _hangar_wings_folded else 0.0
-		_hangar_fold_t = lerpf(_hangar_fold_t, want_vf, clampf(delta * 5.2, 0.0, 1.0))
-		_hangar_vulture_anim.apply_pose(_hangar_fold_t, _menu_t, 0.0)
-		if _hangar_hero_node != null and is_instance_valid(_hangar_hero_node):
-			_hangar_hero_node.position.y = lerpf(_hangar_vulture_flight_y, _hangar_vulture_walker_y, _hangar_fold_t)
+		if not _hangar_wing_pivots.is_empty():
+			ShipCatalog.set_wing_fold_amount(_hangar_wing_pivots, _hangar_fold_t)
+		elif _hangar_vulture_anim != null:
+			_hangar_vulture_anim.apply_pose(_hangar_fold_t, _menu_t, 0.0)
+			if _hangar_hero_node != null and is_instance_valid(_hangar_hero_node):
+				_hangar_hero_node.position.y = lerpf(_hangar_vulture_flight_y, _hangar_vulture_walker_y, _hangar_fold_t)
+		if SquadronState.splitscreen_enabled:
+			if not _hangar_wing_pivots_p2.is_empty():
+				ShipCatalog.set_wing_fold_amount(_hangar_wing_pivots_p2, _hangar_fold_t)
+			elif _hangar_vulture_anim_p2 != null:
+				_hangar_vulture_anim_p2.apply_pose(_hangar_fold_t, _menu_t + 0.7, 0.0)
+				if _hangar_hero_p2 != null and is_instance_valid(_hangar_hero_p2):
+					_hangar_hero_p2.position.y = lerpf(_hangar_vulture_flight_y_p2, _hangar_vulture_walker_y_p2, _hangar_fold_t)
 	if _hangar_astromech != null and is_instance_valid(_hangar_astromech):
 		_hangar_astro_t -= delta
 		if _hangar_astro_t <= 0.0:
 			_hangar_astro_t = _hangar_astro_rng.randf_range(2.2, 4.8)
 			_hangar_astro_target = deg_to_rad(_hangar_astro_rng.randf_range(-110.0, 110.0))
-		var astro_diff := wrapf(_hangar_astro_target - _hangar_astromech.rotation.y, -PI, PI)
-		var astro_step := clampf(absf(astro_diff) * 4.5, 0.35, 3.0) * delta
+		var astro_diff: float = wrapf(_hangar_astro_target - _hangar_astromech.rotation.y, -PI, PI)
+		var astro_step: float = clampf(absf(astro_diff) * 4.5, 0.35, 3.0) * delta
 		if absf(astro_diff) <= astro_step:
 			_hangar_astromech.rotation.y = _hangar_astro_target
 		else:
 			_hangar_astromech.rotation.y += signf(astro_diff) * astro_step
+	if SquadronState.splitscreen_enabled and _hangar_astromech_p2 != null and is_instance_valid(_hangar_astromech_p2):
+		_hangar_astro_t_p2 -= delta
+		if _hangar_astro_t_p2 <= 0.0:
+			_hangar_astro_t_p2 = _hangar_astro_rng.randf_range(2.2, 4.8)
+			_hangar_astro_target_p2 = deg_to_rad(_hangar_astro_rng.randf_range(-110.0, 110.0))
+		var astro_diff_p2: float = wrapf(_hangar_astro_target_p2 - _hangar_astromech_p2.rotation.y, -PI, PI)
+		var astro_step_p2: float = clampf(absf(astro_diff_p2) * 4.5, 0.35, 3.0) * delta
+		if absf(astro_diff_p2) <= astro_step_p2:
+			_hangar_astromech_p2.rotation.y = _hangar_astro_target_p2
+		else:
+			_hangar_astromech_p2.rotation.y += signf(astro_diff_p2) * astro_step_p2
 	for fb in _ambient_flybys:
 		var fn: Node3D = fb["node"]
 		if not is_instance_valid(fn):
@@ -2444,7 +2930,11 @@ func _build_splitscreen_tab() -> void:
 				VRManager.disable_vr()
 			if VRManager.vr_cockpit_preview:
 				VRManager.set_cockpit_preview(false)
+		var p2_sid: String = _validate_p2_ship_for_theater()
 		SquadronState.save_settings()
+		_ensure_hangar_matches_selection()
+		_set_showcase_ship_p2(p2_sid)
+		_refresh_hangar_layout()
 		_switch_tab("split")
 	)
 	_tab_content.add_child(master_btn)
@@ -2507,7 +2997,10 @@ func _build_splitscreen_tab() -> void:
 		tb.pressed.connect(func():
 			FlightAudio.play_sfx("ui_click", -10.0)
 			SquadronState.splitscreen_mode = tid
+			var p2_sid: String = _validate_p2_ship_for_theater()
 			SquadronState.save_settings()
+			_set_showcase_ship_p2(p2_sid)
+			_refresh_hangar_layout()
 			_switch_tab("split")
 		)
 		tm_row.add_child(tb)
@@ -2613,11 +3106,41 @@ func _build_splitscreen_tab() -> void:
 	)
 	_tab_content.add_child(swap_btn)
 
-	# Player 2 Ship Selector (theater pool matching team mode)
-	var th_cur := ShipCatalog.get_theater(SquadronState.selected_map_id)
+	# Direct Player 1 & Player 2 Ship Selectors (live 3D dual-hangar sync!)
+	var th_cur: Dictionary = ShipCatalog.get_theater(SquadronState.selected_map_id)
 	var p1_is_emp: bool = (SquadronState.selected_faction == "empire")
-	var p2_is_emp: bool = (not p1_is_emp) if (SquadronState.splitscreen_mode == "versus") else p1_is_emp
-	var p2_pool: Array = th_cur.get("enemy_ships" if p2_is_emp else "ally_ships", [str(th_cur.get("ship", "ywing"))])
+	var p1_pool: Array = th_cur.get("enemy_ships" if p1_is_emp else "ally_ships", [str(th_cur.get("ship", "xwing"))])
+	var p2_is_emp: bool = _is_p2_empire_faction()
+	var p2_pool: Array = _get_p2_ship_pool()
+
+	var s1_hdr := Label.new()
+	s1_hdr.text = "SPIELER 1 RAUMSCHIFF (%s)" % ("IMPERIUM / CIS" if p1_is_emp else "ALLIANZ / REPUBLIK")
+	s1_hdr.add_theme_color_override("font_color", SwUiTheme.AMBER_ACCENT)
+	s1_hdr.add_theme_font_size_override("font_size", 10)
+	_tab_content.add_child(s1_hdr)
+
+	var s1_grid := GridContainer.new()
+	s1_grid.columns = 3 if p1_pool.size() > 3 else maxi(1, p1_pool.size())
+	s1_grid.add_theme_constant_override("h_separation", 5)
+	s1_grid.add_theme_constant_override("v_separation", 4)
+	_tab_content.add_child(s1_grid)
+	for sk1 in p1_pool:
+		var sid1: String = str(sk1)
+		var sb1 := Button.new()
+		sb1.text = _short_ship_label(sid1)
+		sb1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sb1.custom_minimum_size = Vector2(0, 26)
+		sb1.clip_text = true
+		sb1.add_theme_font_size_override("font_size", 9)
+		SwUiTheme.style_button(sb1, SquadronState.selected_ship_id == sid1, false)
+		sb1.pressed.connect(func():
+			FlightAudio.play_sfx("ui_click", -10.0)
+			_set_showcase_ship(sid1)
+			SquadronState.save_settings()
+			_switch_tab("split")
+		)
+		s1_grid.add_child(sb1)
+
 	var s2_hdr := Label.new()
 	s2_hdr.text = "SPIELER 2 RAUMSCHIFF (%s)" % ("IMPERIUM / CIS" if p2_is_emp else "ALLIANZ / REPUBLIK")
 	s2_hdr.add_theme_color_override("font_color", SwUiTheme.AMBER_SOFT)
@@ -2625,15 +3148,14 @@ func _build_splitscreen_tab() -> void:
 	_tab_content.add_child(s2_hdr)
 
 	var s2_grid := GridContainer.new()
-	s2_grid.columns = 3
+	s2_grid.columns = 3 if p2_pool.size() > 3 else maxi(1, p2_pool.size())
 	s2_grid.add_theme_constant_override("h_separation", 5)
 	s2_grid.add_theme_constant_override("v_separation", 4)
 	_tab_content.add_child(s2_grid)
 	for sk in p2_pool:
 		var sid: String = str(sk)
-		var sp := ShipCatalog.get_ship(sid)
 		var sb := Button.new()
-		sb.text = str(sp.get("name", sid)).replace("Mandalorian ", "").replace("T-65B ", "").replace("BTL-A4 ", "").replace("RZ-1 ", "").replace("A/SF-01 ", "").replace("UT-60D ", "").replace("TIE/ln ", "TIE ").replace("TIE/in ", "TIE ").replace("TIE/sa ", "TIE ")
+		sb.text = _short_ship_label(sid)
 		sb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		sb.custom_minimum_size = Vector2(0, 26)
 		sb.clip_text = true
@@ -2643,6 +3165,7 @@ func _build_splitscreen_tab() -> void:
 			FlightAudio.play_sfx("ui_click", -10.0)
 			SquadronState.p2_ship_id = sid
 			SquadronState.save_settings()
+			_set_showcase_ship_p2(sid)
 			_switch_tab("split")
 		)
 		s2_grid.add_child(sb)
@@ -2662,7 +3185,12 @@ func _build_splitscreen_tab() -> void:
 			VRManager.disable_vr()
 		if VRManager.vr_cockpit_preview:
 			VRManager.set_cockpit_preview(false)
+		var p2_sid: String = _validate_p2_ship_for_theater()
 		SquadronState.save_settings()
+		_ensure_hangar_matches_selection()
+		if _hangar_ship_id_p2 != p2_sid or _hangar_hero_p2 == null:
+			_set_showcase_ship_p2(p2_sid)
+		_refresh_hangar_layout()
 		_start_hangar_launch("res://scenes/starfighter_battle.tscn")
 	)
 	_primary_launch_btn = launch_2p

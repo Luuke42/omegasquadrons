@@ -1,6 +1,6 @@
 extends Node
 
-# Auto-Updater Autoload for Omega Squadrons (v0.16.1).
+# Auto-Updater Autoload for Omega Squadrons (v0.16.2).
 # Checks GitHub Releases strictly filtered to gs-v* tags so Escape Order 42 releases are ignored.
 # Supports Android APK browser handoff, Windows standalone atomic ZIP self-update, and Windows Git-Launcher ff-only pull.
 # Strictly 7-bit ASCII.
@@ -209,7 +209,7 @@ func get_current_version() -> String:
 		var v := str(st.get("app_version")).strip_edges()
 		if not v.is_empty():
 			return v
-	return str(ProjectSettings.get_setting("application/config/version", "0.16.1"))
+	return str(ProjectSettings.get_setting("application/config/version", "0.16.2"))
 
 func get_platform_mode() -> String:
 	if OS.has_feature("android"):

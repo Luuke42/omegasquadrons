@@ -17,6 +17,14 @@ signal player_damaged(amount: float)
 signal bolt_emitted(origin: Vector3, dir: Vector3, col: Color)
 signal hud_notice(msg: String, col: Color, dur: float)
 signal camera_mode_changed(mode_idx: int)
+signal respawn_choice_needed()
+
+const REAR_TURRET_SHIPS: Array[String] = [
+	"arc170", "ywing", "btlb_ywing", "falcon", "ghost",
+	"lambda", "sentinel_shuttle", "nu_shuttle", "cis_shuttle", "t6_shuttle",
+	"yt2400", "vt49", "ebon_hawk", "moldycrow", "ravenclaw",
+	"punishing_one", "mist_hunter"
+]
 
 const LAYER_WORLD: int = 1
 const LAYER_P1_COCKPIT: int = 2
@@ -65,9 +73,12 @@ var alive: bool = true
 var hit_radius: float = 8.5
 var spawn_invuln_t: float = 0.0
 var respawn_timer: float = 0.0
+var await_external_respawn: bool = false
+var _respawn_choice_emitted: bool = false
 var paused: bool = false
 var suppress_cam_update: bool = false
 var headlights_enabled: bool = false
+var _eng_light: OmniLight3D = null
 var _headlight_spot: SpotLight3D = null
 var _headlight_fill: SpotLight3D = null
 var _headlight_cones: Array[MeshInstance3D] = []
@@ -196,6 +207,15 @@ var _wings_want_prev: bool = false
 var _wings_fold_t: float = 0.0
 var _vulture_anim: VultureAnimator = null
 var _vulture_t: float = 0.0
+var _vulture_walking: bool = false
+var _walk_normal: Vector3 = Vector3.UP
+var _walk_surface_body: Node3D = null
+var _walk_head_yaw: float = 0.0
+var _walk_speed_cur: float = 0.0
+var _walk_yaw_vel: float = 0.0
+var _walk_foot_clear: float = 2.6
+var _model_walker_foot_y: float = 2.6
+var _walk_gait_phase: float = 0.0
 var _cannon_markers: Array[Marker3D] = []
 var _torpedo_markers: Array[Marker3D] = []
 var _torp_i: int = 0
@@ -272,7 +292,7 @@ func setup(p_ship_id: String, p_faction: String, p_vfx: SpaceVFX) -> void:
 	_model = ShipCatalog.instantiate_glb(str(spec["glb"]), _extent, float(spec.get("rot_y", 180.0)), true, spec, true)
 	add_child(_model)
 	_set_visual_layers(_model, _ext_layer())
-	_wing_pivots = ShipCatalog.setup_wing_pivots(_model, ship_id, false)
+	_cache_wing_nodes()
 	var m_dict: Dictionary = ShipCatalog.attach_muzzle_markers(_model, _wing_pivots, ship_id, _extent)
 	_cannon_markers.clear()
 	for cm in m_dict.get("cannons", []):
@@ -296,14 +316,14 @@ func setup(p_ship_id: String, p_faction: String, p_vfx: SpaceVFX) -> void:
 	_clear_buzz_state()
 
 	# Calibrated engine rim light (ZERO volumetric fog blowout & subtle hull wash)
-	var eng_l := OmniLight3D.new()
+	_eng_light = OmniLight3D.new()
 	var ec: Color = spec.get("engine", Color(1.0, 0.16, 0.44))
-	eng_l.light_color = ec
-	eng_l.light_energy = 0.45
-	eng_l.omni_range = _extent * 0.75
-	eng_l.light_volumetric_fog_energy = 0.0
-	eng_l.position = Vector3(0.0, 0.0, float(spec.get("eng_z", 0.35)) * _extent + _extent * 0.16)
-	add_child(eng_l)
+	_eng_light.light_color = ec
+	_eng_light.light_energy = 0.45
+	_eng_light.omni_range = _extent * 0.75
+	_eng_light.light_volumetric_fog_energy = 0.0
+	_eng_light.position = Vector3(0.0, 0.0, float(spec.get("eng_z", 0.35)) * _extent + _extent * 0.16)
+	add_child(_eng_light)
 
 	# Lightweight Battlefront II speed-dust streaks wrapping around the player
 	_build_speed_dust()
@@ -546,12 +566,250 @@ func toggle_fire_link() -> void:
 	FlightAudio.play_sfx("ui_switch", -11.0)
 
 func toggle_wings_fold() -> void:
-	if _wing_pivots.is_empty() and _vulture_anim == null:
+	if _vulture_anim != null:
+		if _vulture_walking:
+			_exit_vulture_walker_mode(false)
+			return
+		var hit: Dictionary = _probe_vulture_landing_surface(85.0)
+		if not hit.is_empty():
+			_enter_vulture_walker_mode(hit["position"] as Vector3, hit["normal"] as Vector3, hit.get("collider", null) as Node3D)
+			return
+		_wings_folded = not _wings_folded
+		FlightAudio.play_sfx("sfoils", -9.5)
+		hud_notice.emit("APPROACH HULL OR GROUND TO LAND", Color(1.0, 0.80, 0.36), 1.8)
+		if _buzz_droids.size() > 0 or _buzz_missile_active:
+			shake_off_buzz_droids("wings")
+		return
+	if _wing_pivots.is_empty():
 		return
 	_wings_folded = not _wings_folded
 	FlightAudio.play_sfx("sfoils", -9.5)
 	if _buzz_droids.size() > 0 or _buzz_missile_active:
 		shake_off_buzz_droids("wings")
+
+func is_vulture_walking() -> bool:
+	return _vulture_walking
+
+func _align_basis_to_normal(surf_normal: Vector3, ref_fwd: Vector3) -> Basis:
+	var up_v: Vector3 = surf_normal.normalized()
+	if up_v.length_squared() < 0.001:
+		up_v = Vector3.UP
+	var fwd_proj: Vector3 = ref_fwd - up_v * ref_fwd.dot(up_v)
+	if fwd_proj.length_squared() < 0.001:
+		var fallback: Vector3 = Vector3.FORWARD if absf(up_v.dot(Vector3.FORWARD)) < 0.92 else Vector3.RIGHT
+		fwd_proj = fallback - up_v * fallback.dot(up_v)
+	var fwd_v: Vector3 = fwd_proj.normalized()
+	var right_v: Vector3 = fwd_v.cross(up_v).normalized()
+	var back_v: Vector3 = right_v.cross(up_v).normalized()
+	return Basis(right_v, up_v, back_v).orthonormalized()
+
+func _probe_vulture_landing_surface(max_dist: float) -> Dictionary:
+	var best_hit: Dictionary = {}
+	var best_d2: float = max_dist * max_dist + 1.0
+	var origin: Vector3 = global_position
+	var w3d: World3D = get_world_3d() if is_inside_tree() else null
+	var dss: PhysicsDirectSpaceState3D = w3d.direct_space_state if w3d != null else null
+	if dss != null:
+		var dirs: Array[Vector3] = [
+			-global_transform.basis.y.normalized(),
+			-Vector3.UP,
+			(-global_transform.basis.y - global_transform.basis.z * 0.45).normalized(),
+		]
+		for d_vec in dirs:
+			if d_vec.length_squared() < 0.001:
+				continue
+			var q: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(origin, origin + d_vec * max_dist, 2)
+			q.collide_with_areas = false
+			q.collide_with_bodies = true
+			var hit: Dictionary = dss.intersect_ray(q)
+			if not hit.is_empty():
+				var hpos: Vector3 = hit.get("position", origin) as Vector3
+				var hnorm: Vector3 = hit.get("normal", Vector3.UP) as Vector3
+				if hnorm.length_squared() < 0.001:
+					hnorm = -d_vec
+				elif hnorm.dot(d_vec) > 0.0:
+					hnorm = -hnorm
+				var d2: float = origin.distance_squared_to(hpos)
+				if d2 < best_d2:
+					best_d2 = d2
+					best_hit = {
+						"position": hpos,
+						"normal": hnorm.normalized(),
+						"collider": hit.get("collider", null) as Node3D,
+					}
+	if best_hit.is_empty():
+		if not _crash_in_space and not _crash_is_water and global_position.y <= _crash_floor_y + max_dist:
+			best_hit = {
+				"position": Vector3(global_position.x, _crash_floor_y, global_position.z),
+				"normal": Vector3.UP,
+				"collider": null,
+			}
+	return best_hit
+
+func _enter_vulture_walker_mode(hit_pos: Vector3, hit_norm: Vector3, hit_col: Node3D = null) -> void:
+	_vulture_walking = true
+	_wings_folded = true
+	_wings_want_prev = true
+	_walk_normal = hit_norm.normalized() if hit_norm.length_squared() > 0.001 else Vector3.UP
+	_walk_surface_body = hit_col
+	_walk_head_yaw = 0.0
+	_walk_speed_cur = 0.0
+	_walk_yaw_vel = 0.0
+	_walk_foot_clear = _model_walker_foot_y if _model_walker_foot_y > 0.5 else maxf(1.2, _extent * 0.34)
+	_ang_vel = Vector3.ZERO
+	_bank_vis = 0.0
+	if _model != null:
+		_model.rotation.z = 0.0
+	boost_t = 0.0
+	drift_factor = 0.0
+	speed = 0.0
+	velocity_world = Vector3.ZERO
+	var cur_fwd: Vector3 = -global_transform.basis.z
+	global_transform.basis = _align_basis_to_normal(_walk_normal, cur_fwd)
+	global_position = hit_pos + _walk_normal * _walk_foot_clear
+	_vel_dir = -global_transform.basis.z
+	if _wing_trails != null:
+		_wing_trails.clear_trails()
+	FlightAudio.play_sfx("sfoils", -9.0)
+	hud_notice.emit("WALKER MODE - WASD/STICK TO WALK  |  [F/Y] TAKEOFF", Color(1.0, 0.56, 0.28), 2.4)
+
+func _exit_vulture_walker_mode(with_boost: bool = false) -> void:
+	if not _vulture_walking:
+		return
+	_vulture_walking = false
+	_wings_folded = false
+	_wings_want_prev = false
+	_walk_surface_body = null
+	_walk_head_yaw = 0.0
+	_walk_speed_cur = 0.0
+	_walk_yaw_vel = 0.0
+	var take_norm: Vector3 = _walk_normal.normalized() if _walk_normal.length_squared() > 0.001 else Vector3.UP
+	global_position += take_norm * 4.5
+	var fwd_v: Vector3 = -global_transform.basis.z
+	var launch_dir: Vector3 = (fwd_v + take_norm * 0.45).normalized()
+	_vel_dir = launch_dir
+	speed = base_speed * (0.85 if with_boost else 0.55)
+	throttle = maxf(throttle, 0.55)
+	velocity_world = _vel_dir * speed
+	if is_inside_tree():
+		var ref_up: Vector3 = take_norm if absf(launch_dir.dot(take_norm)) < 0.95 else Vector3.UP
+		global_transform.basis = _build_look_xf(global_position, global_position + launch_dir * 40.0, ref_up).basis
+	FlightAudio.play_sfx("afterburner", -8.0)
+	FlightAudio.play_sfx("sfoils", -9.0)
+	hud_notice.emit("VULTURE FLIGHT MODE", Color(0.55, 0.90, 1.0), 1.6)
+
+func set_vulture_walker_preview(world_pos: Vector3, surf_normal: Vector3, walk_phase: float = 1.2) -> void:
+	_in_preview = true
+	_vulture_walking = true
+	_wings_folded = true
+	_wings_want_prev = true
+	_wings_fold_t = 1.0
+	_walk_normal = surf_normal.normalized() if surf_normal.length_squared() > 0.001 else Vector3.UP
+	_walk_foot_clear = _model_walker_foot_y if _model_walker_foot_y > 0.5 else maxf(1.2, _extent * 0.34)
+	_walk_head_yaw = 12.0
+	_bank_vis = 0.0
+	if _model != null:
+		_model.rotation.z = 0.0
+	var ref_fwd: Vector3 = -global_transform.basis.z if is_inside_tree() else -transform.basis.z
+	var aligned_b: Basis = _align_basis_to_normal(_walk_normal, ref_fwd)
+	var target_p: Vector3 = world_pos + _walk_normal * _walk_foot_clear
+	if is_inside_tree():
+		global_transform.basis = aligned_b
+		global_position = target_p
+	else:
+		transform.basis = aligned_b
+		position = target_p
+	_vel_dir = -aligned_b.z
+	speed = 0.0
+	velocity_world = Vector3.ZERO
+	if _vulture_anim != null:
+		_vulture_anim.apply_pose(1.0, walk_phase, 6.0, 12.0)
+
+func _update_vulture_walking(delta: float, fwd_in: float, turn_in: float, aim_x: float) -> void:
+	var prev_pos: Vector3 = global_position
+	var target_spd: float = clampf(fwd_in, -1.0, 1.0) * 26.0
+	_walk_speed_cur = lerpf(_walk_speed_cur, target_spd, 1.0 - exp(-9.0 * delta))
+	if absf(_walk_speed_cur) < 0.08 and absf(fwd_in) < 0.05:
+		_walk_speed_cur = 0.0
+
+	var target_yaw_v: float = clampf(turn_in, -1.0, 1.0) * 1.9
+	_walk_yaw_vel = lerpf(_walk_yaw_vel, target_yaw_v, 1.0 - exp(-10.0 * delta))
+
+	var target_head: float = clampf(-aim_x * 46.0 + turn_in * 14.0, -52.0, 52.0)
+	_walk_head_yaw = lerpf(_walk_head_yaw, target_head, 1.0 - exp(-9.0 * delta))
+
+	var norm_u: Vector3 = _walk_normal.normalized() if _walk_normal.length_squared() > 0.001 else Vector3.UP
+	if absf(_walk_yaw_vel) > 0.001:
+		var yaw_rot: Basis = Basis(norm_u, _walk_yaw_vel * delta)
+		global_transform.basis = (yaw_rot * global_transform.basis).orthonormalized()
+
+	var fwd_tan: Vector3 = -global_transform.basis.z
+	fwd_tan = fwd_tan - norm_u * fwd_tan.dot(norm_u)
+	if fwd_tan.length_squared() > 0.0001:
+		fwd_tan = fwd_tan.normalized()
+	else:
+		fwd_tan = -global_transform.basis.z
+	var next_pos: Vector3 = global_position + fwd_tan * _walk_speed_cur * delta
+
+	var got_hit: bool = false
+	var hit_pos: Vector3 = Vector3.ZERO
+	var hit_norm: Vector3 = norm_u
+	var hit_col: Node3D = null
+
+	var w3d: World3D = get_world_3d() if is_inside_tree() else null
+	var dss: PhysicsDirectSpaceState3D = w3d.direct_space_state if w3d != null else null
+	if dss != null:
+		var ray_from: Vector3 = next_pos + norm_u * 6.0
+		var ray_to: Vector3 = ray_from - norm_u * 20.0
+		var q: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(ray_from, ray_to, 2)
+		q.collide_with_areas = false
+		q.collide_with_bodies = true
+		var hit: Dictionary = dss.intersect_ray(q)
+		if not hit.is_empty():
+			hit_pos = hit.get("position", next_pos) as Vector3
+			hit_norm = hit.get("normal", norm_u) as Vector3
+			if hit_norm.length_squared() < 0.001:
+				hit_norm = norm_u
+			elif hit_norm.dot(norm_u) < 0.0:
+				hit_norm = -hit_norm
+			hit_norm = hit_norm.normalized()
+			hit_col = hit.get("collider", null) as Node3D
+			got_hit = true
+
+	if not got_hit and not _crash_in_space and not _crash_is_water:
+		if next_pos.y <= _crash_floor_y + 14.0 and norm_u.y > 0.5:
+			got_hit = true
+			hit_pos = Vector3(next_pos.x, _crash_floor_y, next_pos.z)
+			hit_norm = Vector3.UP
+			hit_col = null
+
+	if not got_hit:
+		_exit_vulture_walker_mode(false)
+		return
+
+	_walk_surface_body = hit_col
+	_walk_normal = _walk_normal.slerp(hit_norm, 1.0 - exp(-10.0 * delta)).normalized()
+	var aligned_b: Basis = _align_basis_to_normal(_walk_normal, -global_transform.basis.z)
+	global_transform.basis = global_transform.basis.orthonormalized().slerp(aligned_b, 1.0 - exp(-12.0 * delta)).orthonormalized()
+	global_position = hit_pos + _walk_normal * _walk_foot_clear
+
+	_ang_vel = Vector3.ZERO
+	_bank_vis = 0.0
+	if _model != null:
+		_model.rotation.z = 0.0
+	speed = absf(_walk_speed_cur)
+	_vel_dir = -global_transform.basis.z
+	velocity_world = (global_position - prev_pos) / maxf(0.001, delta)
+
+	if enable_engine_audio:
+		FlightAudio.update_engine(0.18 + clampf(absf(_walk_speed_cur) / 26.0, 0.0, 1.0) * 0.22, false)
+
+	_vulture_t += delta
+	_wings_fold_t = lerpf(_wings_fold_t, 1.0, 1.0 - exp(-7.5 * delta))
+	var gait_spd: float = clampf(absf(_walk_speed_cur) / 26.0 * 9.0, 0.0, 9.5)
+	_walk_gait_phase += delta * gait_spd * (1.0 if _walk_speed_cur >= 0.0 else -1.0)
+	if _vulture_anim != null:
+		_vulture_anim.apply_pose(_wings_fold_t, _vulture_t, gait_spd, _walk_head_yaw, _walk_gait_phase)
 
 func set_wings_folded_instant(folded: bool) -> void:
 	_wings_folded = folded
@@ -589,7 +847,7 @@ func add_touch_orbit(d: Vector2) -> void:
 	_touch_orbit_delta += d
 
 func _build_headlights() -> void:
-	if _headlight_spot != null:
+	if _headlight_spot != null and is_instance_valid(_headlight_spot):
 		return
 	headlights_enabled = false
 	_headlight_spot = SpotLight3D.new()
@@ -674,56 +932,30 @@ func get_buzz_droid_count() -> int:
 func _cache_wing_nodes() -> void:
 	_wing_pivots.clear()
 	_vulture_anim = null
-	if _model != null and (ship_id == "vulture" or ship_id == "vulture_tpm"):
-		var va := VultureAnimator.new(_model)
+	_model_walker_foot_y = maxf(1.2, _extent * 0.34)
+	if _model == null:
+		return
+	_wing_pivots = ShipCatalog.setup_wing_pivots(_model, ship_id, false)
+	if ship_id == "vulture" or ship_id == "vulture_tpm":
+		var va: VultureAnimator = VultureAnimator.new(_model)
 		if va.is_valid():
 			_vulture_anim = va
-	if _model == null or not ((ship_id in BUZZ_SHIPS) or ship_id == "xwing"):
-		return
-	var target_names: Array[String] = [
-		"WingTopLeft", "WingTopRight", "WingBottomLeft", "WingBottomRight",
-		"WingTopLeft_A", "WingTopRight_A", "WingBottomLeft_A", "WingBottomRight_A",
-		"TopLeftWing", "TopRightWing", "BottomLeftWing", "BottomRightWing",
-		"SFoil_TL", "SFoil_TR", "SFoil_BL", "SFoil_BR",
-	]
-	var fold_amp: float = 0.24 if (ship_id == "arc170" or ship_id == "xwing") else 0.42
-	for wn_name in target_names:
-		var found := _model.find_child(wn_name, true, false) as Node3D
-		if found == null:
-			continue
-		var sign_z: float = 1.0
-		if "TopLeft" in wn_name: sign_z = 1.0
-		elif "TopRight" in wn_name: sign_z = -1.0
-		elif "BottomLeft" in wn_name: sign_z = -1.0
-		elif "BottomRight" in wn_name: sign_z = 1.0
-		var parent_n := found.get_parent() as Node3D
-		var local_z := Vector3.BACK
-		if parent_n != null:
-			local_z = (parent_n.global_transform.basis.inverse() * global_transform.basis.z).normalized()
-		if local_z.length_squared() < 0.01:
-			local_z = Vector3.BACK
-		# Verify fold pulls the wingtip closer to y=0 in ship space
-		var mi := found as MeshInstance3D
-		if mi != null and mi.mesh != null:
-			var c_world: Vector3 = found.global_transform * mi.get_aabb().get_center()
-			var c_ship: Vector3 = to_local(c_world)
-			if absf(c_ship.x) > 0.05 and absf(c_ship.y) > 0.01:
-				sign_z = -signf(c_ship.x * c_ship.y)
-		_wing_pivots.append({
-			"node": found,
-			"rest_basis": found.basis,
-			"axis": local_z,
-			"angle": sign_z * fold_amp,
-		})
+			_vulture_anim.apply_pose(1.0, 0.0, 0.0, 0.0)
+			var wb: AABB = ShipCatalog._calc_aabb(_model)
+			_vulture_anim.apply_pose(0.0, 0.0, 0.0, NAN)
+			if wb.size.length_squared() > 0.0001 and wb.position.y < -0.1:
+				_model_walker_foot_y = maxf(0.8, -wb.position.y - 0.08)
 
 func _update_wing_fold(delta: float) -> void:
+	if _vulture_walking:
+		return
 	if _vulture_anim != null:
 		_vulture_t += delta
 		var want_v: bool = _wings_folded and (boost_t <= 0.0)
 		if want_v != _wings_want_prev:
 			_wings_want_prev = want_v
 			FlightAudio.play_sfx("sfoils", -9.5)
-		var v_tgt := 1.0 if want_v else 0.0
+		var v_tgt: float = 1.0 if want_v else 0.0
 		_wings_fold_t = lerpf(_wings_fold_t, v_tgt, 1.0 - exp(-5.6 * delta))
 		_vulture_anim.apply_pose(_wings_fold_t, _vulture_t, 0.0)
 		return
@@ -1262,6 +1494,8 @@ func trigger_ability(slot: int) -> void:
 		return
 	var ab: String = ability_slots[slot]
 	if ab == "boost":
+		if _vulture_walking:
+			_exit_vulture_walker_mode(true)
 		boost_t = 3.6 if ship_id == "awing" else 3.4
 		ability_cd[slot] = 6.5 if ship_id == "awing" else 7.5
 		add_camera_shake(0.28)
@@ -1317,7 +1551,7 @@ func trigger_ability(slot: int) -> void:
 			hud_notice.emit("COMPOSITE BEAM ENGAGED", Color(0.30, 1.0, 0.46), 2.0)
 
 func apply_collision_bounce(push_normal: Vector3, dmg: float, notice_msg: String) -> void:
-	if not alive or _collision_cd > 0.0:
+	if not alive or _collision_cd > 0.0 or _vulture_walking:
 		return
 	_collision_cd = 0.65
 	var n := push_normal.normalized()
@@ -1630,6 +1864,12 @@ func _trigger_death() -> void:
 	alive = false
 	hull = 0.0
 	respawn_timer = 2.8
+	_respawn_choice_emitted = false
+	_vulture_walking = false
+	_walk_surface_body = null
+	_walk_speed_cur = 0.0
+	_walk_yaw_vel = 0.0
+	_walk_head_yaw = 0.0
 	aim_stick = Vector2.ZERO
 	boost_t = 0.0
 	if _model != null:
@@ -1656,8 +1896,166 @@ func _trigger_death() -> void:
 	player_destroyed.emit()
 	hud_notice.emit("SHIP DESTROYED - RESPAWNING...", Color(1.0, 0.44, 0.34), 2.5)
 
+func respawn_as_ship(new_ship_id: String) -> void:
+	var target_sid: String = new_ship_id if not new_ship_id.is_empty() else ship_id
+	_vulture_walking = false
+	_respawn_choice_emitted = false
+	_walk_surface_body = null
+	_walk_speed_cur = 0.0
+	_walk_yaw_vel = 0.0
+	_walk_head_yaw = 0.0
+	_death_wreck = null
+	if target_sid != ship_id:
+		_clear_buzz_state()
+		var had_vr_rig: bool = (vr_rig != null)
+		if had_vr_rig:
+			_disable_cockpit_rig()
+		var prev_lights: bool = headlights_enabled
+		var spec: Dictionary = ShipCatalog.get_ship(target_sid)
+		ship_id = target_sid
+		display_name = str(spec["name"])
+		base_speed = float(spec.get("speed", 124.0))
+		boost_speed = float(spec.get("boost_speed", base_speed * 1.85))
+		agility = float(spec.get("agility", 1.18))
+		roll_speed = float(spec.get("roll_speed", 3.4))
+		fire_cd_base = float(spec.get("fire_cd", 0.092))
+		heat_per_shot = float(spec.get("heat_per_shot", 0.044))
+		barrel_count = int(spec.get("barrels", 2))
+		fire_link_mode = 1 if barrel_count >= 2 else 0
+		var raw_ab: Array = spec.get("abilities", ["repair", "boost", "torpedo"])
+		ability_slots.clear()
+		for si in range(3):
+			ability_slots.append(str(raw_ab[si]))
+		ability_cd = [0.0, 0.0, 0.0]
+		boost_t = 0.0
+		rapid_fire_t = 0.0
+		fire_cd = 0.0
+		max_hull = float(spec["hull"])
+		max_shield = float(spec["shield"])
+		laser_color = spec["laser"]
+		_extent = float(spec["extent"])
+		hit_radius = maxf(6.5, _extent * 0.52)
+		_cam_prof = ShipCatalog.get_chase_camera_profile(ship_id)
+		speed = base_speed * throttle
+
+		if _model != null and is_instance_valid(_model):
+			if _model.get_parent() != null:
+				_model.get_parent().remove_child(_model)
+			_model.queue_free()
+		_model = null
+
+		if _desktop_cockpit != null and is_instance_valid(_desktop_cockpit):
+			if _desktop_cockpit.get_parent() != null:
+				_desktop_cockpit.get_parent().remove_child(_desktop_cockpit)
+			_desktop_cockpit.queue_free()
+		_desktop_cockpit = null
+		for ck_l in [_ck_dash_light, _ck_muzzle_light, _ck_alert_light]:
+			var ck_node: OmniLight3D = ck_l as OmniLight3D
+			if ck_node != null and is_instance_valid(ck_node):
+				if ck_node.get_parent() != null:
+					ck_node.get_parent().remove_child(ck_node)
+				ck_node.queue_free()
+		_ck_dash_light = null
+		_ck_muzzle_light = null
+		_ck_alert_light = null
+
+		if _wing_trails != null and is_instance_valid(_wing_trails):
+			if _wing_trails.get_parent() != null:
+				_wing_trails.get_parent().remove_child(_wing_trails)
+			_wing_trails.queue_free()
+		_wing_trails = null
+
+		if _headlight_spot != null and is_instance_valid(_headlight_spot):
+			if _headlight_spot.get_parent() != null:
+				_headlight_spot.get_parent().remove_child(_headlight_spot)
+			_headlight_spot.queue_free()
+		_headlight_spot = null
+		if _headlight_fill != null and is_instance_valid(_headlight_fill):
+			if _headlight_fill.get_parent() != null:
+				_headlight_fill.get_parent().remove_child(_headlight_fill)
+			_headlight_fill.queue_free()
+		_headlight_fill = null
+		for cone_mi in _headlight_cones:
+			if cone_mi != null and is_instance_valid(cone_mi):
+				if cone_mi.get_parent() != null:
+					cone_mi.get_parent().remove_child(cone_mi)
+				cone_mi.queue_free()
+		_headlight_cones.clear()
+
+		if _eng_light != null and is_instance_valid(_eng_light):
+			if _eng_light.get_parent() != null:
+				_eng_light.get_parent().remove_child(_eng_light)
+			_eng_light.queue_free()
+		_eng_light = null
+
+		_wing_pivots.clear()
+		_vulture_anim = null
+		_cannon_markers.clear()
+		_torpedo_markers.clear()
+		_astromech_dome = null
+		_cannon_i = 0
+		_torp_i = 0
+
+		_model = ShipCatalog.instantiate_glb(str(spec["glb"]), _extent, float(spec.get("rot_y", 180.0)), true, spec, true)
+		add_child(_model)
+		_set_visual_layers(_model, _ext_layer())
+		_cache_wing_nodes()
+		var m_dict: Dictionary = ShipCatalog.attach_muzzle_markers(_model, _wing_pivots, ship_id, _extent)
+		for cm in m_dict.get("cannons", []):
+			_cannon_markers.append(cm as Marker3D)
+		for tm in m_dict.get("torpedoes", []):
+			_torpedo_markers.append(tm as Marker3D)
+		if _cannon_markers.size() > barrel_count:
+			barrel_count = _cannon_markers.size()
+		_wings_folded = false
+		_wings_want_prev = false
+		_wings_fold_t = 0.0
+		_astromech_dome = ShipCatalog.find_astromech_dome(_model)
+		if _astromech_dome != null:
+			_astro_base_yaw = _astromech_dome.rotation.y
+			_astro_target_yaw = 0.0
+			_astro_hold_t = _astro_rng.randf_range(2.2, 5.4)
+
+		_eng_light = OmniLight3D.new()
+		var ec: Color = spec.get("engine", Color(1.0, 0.16, 0.44))
+		_eng_light.light_color = ec
+		_eng_light.light_energy = 0.45
+		_eng_light.omni_range = _extent * 0.75
+		_eng_light.light_volumetric_fog_energy = 0.0
+		_eng_light.position = Vector3(0.0, 0.0, float(spec.get("eng_z", 0.35)) * _extent + _extent * 0.16)
+		add_child(_eng_light)
+
+		_build_headlights()
+		if prev_lights:
+			headlights_enabled = true
+
+		_wing_trails = WingtipTrails.new()
+		_wing_trails.name = "WingtipTrails"
+		add_child(_wing_trails)
+		_wing_trails.setup(ship_id, _extent, Color(0.76, 0.92, 1.0) if faction == "alliance" else Color(0.68, 0.98, 0.80), _model)
+		_wing_trails.set_atmosphere_active(_atmo_bank_enabled)
+		_set_visual_layers(_wing_trails, _ext_layer())
+
+		_last_use_ck = false
+		if player_index == 0:
+			SquadronState.selected_ship_id = ship_id
+		if enable_engine_audio:
+			FlightAudio.start_engine(ship_id)
+		if had_vr_rig:
+			_enable_cockpit_rig()
+	_do_respawn()
+
 func _do_respawn() -> void:
 	alive = true
+	_respawn_choice_emitted = false
+	_vulture_walking = false
+	_walk_surface_body = null
+	_walk_speed_cur = 0.0
+	_walk_yaw_vel = 0.0
+	_walk_head_yaw = 0.0
+	_wings_folded = false
+	_wings_want_prev = false
+	_wings_fold_t = 0.0
 	hull = max_hull
 	shield = max_shield
 	weapon_heat = 0.0
@@ -1667,6 +2065,8 @@ func _do_respawn() -> void:
 	global_position = spawn_pos
 	rotation = Vector3.ZERO
 	_vel_dir = -global_transform.basis.z
+	speed = base_speed * throttle
+	velocity_world = _vel_dir * speed
 	_ang_vel = Vector3.ZERO
 	_chase_init = false
 	_orbit_local_init = false
@@ -1678,10 +2078,13 @@ func _do_respawn() -> void:
 	_cockpit_sway_x = 0.0
 	_cockpit_sway_y = 0.0
 	_cockpit_sway_roll = 0.0
+	if _vulture_anim != null:
+		_vulture_anim.apply_pose(0.0, _vulture_t, 0.0)
 	if _wing_trails != null:
 		_wing_trails.clear_trails()
 	if _model != null:
-		_model.visible = (cam_mode != 2 or vr_rig == null)
+		_model.rotation.z = 0.0
+		_model.visible = (vr_rig == null)
 	if _headlight_spot != null and is_instance_valid(_headlight_spot):
 		_headlight_spot.visible = headlights_enabled
 	if _headlight_fill != null and is_instance_valid(_headlight_fill):
@@ -1848,6 +2251,11 @@ func _process(raw_delta: float) -> void:
 			var cam_d_pos := _death_cam_start_pos.lerp(orb_p, ease_d)
 			camera.global_transform = _build_look_xf(cam_d_pos, track_pt, Vector3.UP)
 		if respawn_timer <= 0.0:
+			if await_external_respawn:
+				if not _respawn_choice_emitted:
+					_respawn_choice_emitted = true
+					respawn_choice_needed.emit()
+				return
 			_death_wreck = null
 			_do_respawn()
 		return
@@ -1887,39 +2295,54 @@ func _process(raw_delta: float) -> void:
 		overheated = false
 
 	# Controls: strictly isolated per player input_device ("auto", "kbm", "kb2", "pad0".."pad3")
-	var key_yaw := 0.0
-	var key_pitch := 0.0
-	var roll_in := 0.0
-	var use_kbm := _uses_kbm()
-	var use_kb2 := _uses_kb2()
-	var jid := _get_joy_id()
+	var key_yaw: float = 0.0
+	var key_pitch: float = 0.0
+	var roll_in: float = 0.0
+	var walk_fwd_in: float = 0.0
+	var walk_turn_in: float = 0.0
+	var walk_aim_x: float = 0.0
+	var use_kbm: bool = _uses_kbm()
+	var use_kb2: bool = _uses_kb2()
+	var jid: int = _get_joy_id()
 	if jid >= 0:
 		var pad_r3: bool = Input.is_joy_button_pressed(jid, JOY_BUTTON_RIGHT_STICK)
 		if pad_r3 and not _pad_r3_prev:
 			_toggle_free_orbit()
 		_pad_r3_prev = pad_r3
 	if not _free_orbit_active:
-		if use_kbm:
-			if Input.is_key_pressed(KEY_A): roll_in += 1.0
-			if Input.is_key_pressed(KEY_D): roll_in -= 1.0
-			if Input.is_key_pressed(KEY_W): throttle = minf(1.0, throttle + delta * 0.85); _touched_input = true
-			if Input.is_key_pressed(KEY_S): throttle = maxf(0.20, throttle - delta * 0.85); _touched_input = true
-			if Input.is_key_pressed(KEY_LEFT): key_yaw += 1.0
-			if Input.is_key_pressed(KEY_RIGHT): key_yaw -= 1.0
-			# Arrow DOWN pulls nose UP when Y-inverted (matching flight yoke / order42)
-			if Input.is_key_pressed(KEY_DOWN): key_pitch += 1.0
-			if Input.is_key_pressed(KEY_UP): key_pitch -= 1.0
-		if use_kb2:
-			if Input.is_key_pressed(KEY_J): key_yaw += 1.0
-			if Input.is_key_pressed(KEY_L): key_yaw -= 1.0
-			if Input.is_key_pressed(KEY_K): key_pitch += 1.0
-			if Input.is_key_pressed(KEY_I): key_pitch -= 1.0
-			if Input.is_key_pressed(KEY_U): roll_in += 1.0
-			if Input.is_key_pressed(KEY_O): roll_in -= 1.0
-			if Input.is_key_pressed(KEY_KP_ADD) or Input.is_key_pressed(KEY_PAGEUP):
-				throttle = minf(1.0, throttle + delta * 0.85); _touched_input = true
-			if Input.is_key_pressed(KEY_KP_SUBTRACT) or Input.is_key_pressed(KEY_PAGEDOWN):
-				throttle = maxf(0.20, throttle - delta * 0.85); _touched_input = true
+		if _vulture_walking:
+			if use_kbm:
+				if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP): walk_fwd_in += 1.0; _touched_input = true
+				if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN): walk_fwd_in -= 1.0; _touched_input = true
+				if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT): walk_turn_in += 1.0; _touched_input = true
+				if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT): walk_turn_in -= 1.0; _touched_input = true
+			if use_kb2:
+				if Input.is_key_pressed(KEY_I): walk_fwd_in += 1.0; _touched_input = true
+				if Input.is_key_pressed(KEY_K): walk_fwd_in -= 1.0; _touched_input = true
+				if Input.is_key_pressed(KEY_J): walk_turn_in += 1.0; _touched_input = true
+				if Input.is_key_pressed(KEY_L): walk_turn_in -= 1.0; _touched_input = true
+		else:
+			if use_kbm:
+				if Input.is_key_pressed(KEY_A): roll_in += 1.0
+				if Input.is_key_pressed(KEY_D): roll_in -= 1.0
+				if Input.is_key_pressed(KEY_W): throttle = minf(1.0, throttle + delta * 0.85); _touched_input = true
+				if Input.is_key_pressed(KEY_S): throttle = maxf(0.20, throttle - delta * 0.85); _touched_input = true
+				if Input.is_key_pressed(KEY_LEFT): key_yaw += 1.0
+				if Input.is_key_pressed(KEY_RIGHT): key_yaw -= 1.0
+				# Arrow DOWN pulls nose UP when Y-inverted (matching flight yoke / order42)
+				if Input.is_key_pressed(KEY_DOWN): key_pitch += 1.0
+				if Input.is_key_pressed(KEY_UP): key_pitch -= 1.0
+			if use_kb2:
+				if Input.is_key_pressed(KEY_J): key_yaw += 1.0
+				if Input.is_key_pressed(KEY_L): key_yaw -= 1.0
+				if Input.is_key_pressed(KEY_K): key_pitch += 1.0
+				if Input.is_key_pressed(KEY_I): key_pitch -= 1.0
+				if Input.is_key_pressed(KEY_U): roll_in += 1.0
+				if Input.is_key_pressed(KEY_O): roll_in -= 1.0
+				if Input.is_key_pressed(KEY_KP_ADD) or Input.is_key_pressed(KEY_PAGEUP):
+					throttle = minf(1.0, throttle + delta * 0.85); _touched_input = true
+				if Input.is_key_pressed(KEY_KP_SUBTRACT) or Input.is_key_pressed(KEY_PAGEDOWN):
+					throttle = maxf(0.20, throttle - delta * 0.85); _touched_input = true
 
 	# Spring return for captured mouse virtual stick (exact order42 exp(-4.2 * dt) feel)
 	if use_kbm and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
@@ -1932,32 +2355,43 @@ func _process(raw_delta: float) -> void:
 		aim_stick = aim_stick.lerp(Vector2.ZERO, 1.0 - exp(-10.0 * delta))
 
 	# Full per-controller gamepad support with cross-axis gate on Left Stick
-	var pad_zoom := false
-	var pad_fire := false
-	var pad_drift := false
+	var pad_zoom: bool = false
+	var pad_fire: bool = false
+	var pad_drift: bool = false
 	if jid >= 0:
-		var pad_lx := Input.get_joy_axis(jid, JOY_AXIS_LEFT_X)
-		var pad_ly := Input.get_joy_axis(jid, JOY_AXIS_LEFT_Y)
-		var pad_rx := Input.get_joy_axis(jid, JOY_AXIS_RIGHT_X)
-		var pad_ry := Input.get_joy_axis(jid, JOY_AXIS_RIGHT_Y)
-		var abs_lx := absf(pad_lx)
-		var abs_ly := absf(pad_ly)
-		var g_lx := signf(pad_lx) * ((abs_lx - 0.18) / 0.82) if abs_lx > 0.18 else 0.0
-		var g_ly := signf(pad_ly) * ((abs_ly - 0.18) / 0.82) if abs_ly > 0.18 else 0.0
+		var pad_lx: float = Input.get_joy_axis(jid, JOY_AXIS_LEFT_X)
+		var pad_ly: float = Input.get_joy_axis(jid, JOY_AXIS_LEFT_Y)
+		var pad_rx: float = Input.get_joy_axis(jid, JOY_AXIS_RIGHT_X)
+		var pad_ry: float = Input.get_joy_axis(jid, JOY_AXIS_RIGHT_Y)
+		var abs_lx: float = absf(pad_lx)
+		var abs_ly: float = absf(pad_ly)
+		var g_lx: float = signf(pad_lx) * ((abs_lx - 0.18) / 0.82) if abs_lx > 0.18 else 0.0
+		var g_ly: float = signf(pad_ly) * ((abs_ly - 0.18) / 0.82) if abs_ly > 0.18 else 0.0
 		if abs_ly > 0.24 and abs_lx < abs_ly * 0.62:
 			g_lx = 0.0
 		elif abs_lx > 0.24 and abs_ly < abs_lx * 0.62:
 			g_ly = 0.0
 		if not _free_orbit_active:
-			if absf(g_lx) > 0.01: roll_in -= g_lx
-			if absf(g_ly) > 0.01: throttle = clampf(throttle - g_ly * delta * 0.9, 0.20, 1.0)
-			if absf(pad_rx) > 0.14:
-				key_yaw -= signf(pad_rx) * pow(clampf((absf(pad_rx) - 0.14) / 0.86, 0.0, 1.0), 1.38)
-			if absf(pad_ry) > 0.14:
-				key_pitch += signf(pad_ry) * pow(clampf((absf(pad_ry) - 0.14) / 0.86, 0.0, 1.0), 1.38)
+			if _vulture_walking:
+				if abs_ly > 0.16:
+					walk_fwd_in -= signf(pad_ly) * ((abs_ly - 0.16) / 0.84)
+					_touched_input = true
+				if abs_lx > 0.16:
+					walk_turn_in -= signf(pad_lx) * ((abs_lx - 0.16) / 0.84)
+					_touched_input = true
+				if absf(pad_rx) > 0.14:
+					walk_aim_x += signf(pad_rx) * ((absf(pad_rx) - 0.14) / 0.86)
+					_touched_input = true
+			else:
+				if absf(g_lx) > 0.01: roll_in -= g_lx
+				if absf(g_ly) > 0.01: throttle = clampf(throttle - g_ly * delta * 0.9, 0.20, 1.0)
+				if absf(pad_rx) > 0.14:
+					key_yaw -= signf(pad_rx) * pow(clampf((absf(pad_rx) - 0.14) / 0.86, 0.0, 1.0), 1.38)
+				if absf(pad_ry) > 0.14:
+					key_pitch += signf(pad_ry) * pow(clampf((absf(pad_ry) - 0.14) / 0.86, 0.0, 1.0), 1.38)
 		else:
-			var orb_x := signf(pad_rx) * ((absf(pad_rx) - 0.12) / 0.88) if absf(pad_rx) > 0.12 else 0.0
-			var orb_y := signf(pad_ry) * ((absf(pad_ry) - 0.12) / 0.88) if absf(pad_ry) > 0.12 else 0.0
+			var orb_x: float = signf(pad_rx) * ((absf(pad_rx) - 0.12) / 0.88) if absf(pad_rx) > 0.12 else 0.0
+			var orb_y: float = signf(pad_ry) * ((absf(pad_ry) - 0.12) / 0.88) if absf(pad_ry) > 0.12 else 0.0
 			_free_orbit_yaw -= orb_x * delta * 2.3
 			_free_orbit_pitch = clampf(_free_orbit_pitch + orb_y * delta * 1.9, -1.15, 1.25)
 		pad_zoom = Input.get_joy_axis(jid, JOY_AXIS_TRIGGER_LEFT) > 0.4
@@ -1982,6 +2416,13 @@ func _process(raw_delta: float) -> void:
 				_free_orbit_yaw -= _touch_orbit_delta.x * 0.0065
 				_free_orbit_pitch = clampf(_free_orbit_pitch + _touch_orbit_delta.y * 0.0055, -1.15, 1.25)
 				_touch_orbit_delta = Vector2.ZERO
+		elif _vulture_walking:
+			if absf(touch_pitch) > 0.05:
+				walk_fwd_in += clampf(-touch_pitch, -1.0, 1.0)
+				_touched_input = true
+			if absf(touch_yaw) > 0.05 or absf(touch_roll) > 0.05:
+				walk_turn_in += clampf(touch_yaw + touch_roll, -1.0, 1.0)
+				_touched_input = true
 		else:
 			if absf(touch_yaw) > 0.001 or absf(touch_pitch) > 0.001 or absf(touch_roll) > 0.001:
 				key_yaw += touch_yaw
@@ -1991,6 +2432,11 @@ func _process(raw_delta: float) -> void:
 			if touch_throttle >= 0.0:
 				throttle = clampf(touch_throttle, 0.20, 1.0)
 				_touched_input = true
+
+	if _vulture_walking and not _free_orbit_active:
+		walk_aim_x = clampf(walk_aim_x + aim_stick.x, -1.0, 1.0)
+		walk_fwd_in = clampf(walk_fwd_in, -1.0, 1.0)
+		walk_turn_in = clampf(walk_turn_in, -1.0, 1.0)
 
 	# Battlefront II gamepad shoulder chord (90ms): L1 = Slot 0, L1+R1 = Slot 1, R1 = Slot 2
 	if jid >= 0:
@@ -2080,80 +2526,95 @@ func _process(raw_delta: float) -> void:
 		if _key_just(KEY_C, _kbm_prev) or _key_just(KEY_V, _kbm_prev):
 			cycle_camera()
 
-	# Sweet-spot combat throttle agility curve (peak 1.28x turn authority at 45-60% throttle!)
-	var sweet_dist := absf(throttle - 0.52)
-	var sweet_mul := lerpf(1.28, 0.90, clampf(sweet_dist / 0.48, 0.0, 1.0))
-	var turn_rate := 1.62 * agility * sweet_mul
+	var intro_w: float = 0.0 if (_touched_input or _vulture_walking) else clampf(1.0 - (_elapsed - 0.8) / 0.6, 0.0, 1.0)
+	if _vulture_walking:
+		_update_vulture_walking(delta, walk_fwd_in, walk_turn_in, walk_aim_x)
+	else:
+		# Sweet-spot combat throttle agility curve (peak 1.28x turn authority at 45-60% throttle!)
+		var sweet_dist: float = absf(throttle - 0.52)
+		var sweet_mul: float = lerpf(1.28, 0.90, clampf(sweet_dist / 0.48, 0.0, 1.0))
+		var turn_rate: float = 1.62 * agility * sweet_mul
 
-	# Boost-Drift power slide when holding airbrake (S) + turning or Space/B while boosting
-	var drifting := (boost_t > 0.0 and ((use_kbm and Input.is_key_pressed(KEY_SPACE)) or pad_drift)) or (use_kbm and Input.is_key_pressed(KEY_S) and absf(yaw_cmd) > 0.35)
-	drift_factor = lerpf(drift_factor, 1.0 if drifting else 0.0, 1.0 - exp(-5.0 * delta))
+		# Boost-Drift power slide when holding airbrake (S) + turning or Space/B while boosting
+		var drifting: bool = (boost_t > 0.0 and ((use_kbm and Input.is_key_pressed(KEY_SPACE)) or pad_drift)) or (use_kbm and Input.is_key_pressed(KEY_S) and absf(yaw_cmd) > 0.35)
+		drift_factor = lerpf(drift_factor, 1.0 if drifting else 0.0, 1.0 - exp(-5.0 * delta))
 
-	# Auto-bank into turns & gentle auto-level when flying in atmospheric theaters (order42 feel)
-	var roll_rate_cmd: float = roll_in * roll_speed * 0.72
-	var nose_fwd := -global_transform.basis.z
-	if _atmo_bank_enabled and SquadronState.auto_level_roll and absf(roll_in) < 0.05 and absf(nose_fwd.y) < 0.88:
-		var cur_bank: float = asin(clampf(global_transform.basis.x.dot(Vector3.UP), -1.0, 1.0))
-		var target_bank: float = clampf(yaw_cmd * 0.56, -0.56, 0.56)
-		roll_rate_cmd += (target_bank - cur_bank) * 2.25
-		# Gentle coordinated turn around world UP
-		global_transform.basis = Basis(Vector3.UP, cur_bank * 0.55 * delta * clampf(speed / 65.0, 0.0, 1.0)) * global_transform.basis
+		# Auto-bank into turns & gentle auto-level when flying in atmospheric theaters (order42 feel)
+		var roll_rate_cmd: float = roll_in * roll_speed * 0.72
+		var nose_fwd: Vector3 = -global_transform.basis.z
+		if _atmo_bank_enabled and SquadronState.auto_level_roll and absf(roll_in) < 0.05 and absf(nose_fwd.y) < 0.88:
+			var cur_bank: float = asin(clampf(global_transform.basis.x.dot(Vector3.UP), -1.0, 1.0))
+			var target_bank: float = clampf(yaw_cmd * 0.56, -0.56, 0.56)
+			roll_rate_cmd += (target_bank - cur_bank) * 2.25
+			# Gentle coordinated turn around world UP
+			global_transform.basis = Basis(Vector3.UP, cur_bank * 0.55 * delta * clampf(speed / 65.0, 0.0, 1.0)) * global_transform.basis
 
-	# Spring-damped angular momentum with FIXED roll sign (+Vector3.BACK: A=left, D=right!)
-	var tgt_ang := Vector3(pitch_cmd * turn_rate * (1.22 if drifting else 1.0), yaw_cmd * turn_rate * 0.86 * (1.22 if drifting else 1.0), roll_rate_cmd)
-	_ang_vel = _ang_vel.lerp(tgt_ang, 1.0 - exp(-10.5 * delta))
-	rotate_object_local(Vector3.RIGHT, _ang_vel.x * delta)
-	rotate_object_local(Vector3.UP, _ang_vel.y * delta)
-	rotate_object_local(Vector3.BACK, _ang_vel.z * delta)
+		# Spring-damped angular momentum with FIXED roll sign (+Vector3.BACK: A=left, D=right!)
+		var tgt_ang: Vector3 = Vector3(pitch_cmd * turn_rate * (1.22 if drifting else 1.0), yaw_cmd * turn_rate * 0.86 * (1.22 if drifting else 1.0), roll_rate_cmd)
+		_ang_vel = _ang_vel.lerp(tgt_ang, 1.0 - exp(-10.5 * delta))
+		rotate_object_local(Vector3.RIGHT, _ang_vel.x * delta)
+		rotate_object_local(Vector3.UP, _ang_vel.y * delta)
+		rotate_object_local(Vector3.BACK, _ang_vel.z * delta)
 
-	# Keep initial screenshot framing in heroic Battlefront II bank, fading smoothly instead of stepping at 1.2s
-	var intro_w := 0.0 if _touched_input else clampf(1.0 - (_elapsed - 0.8) / 0.6, 0.0, 1.0)
-	var base_bank := clampf(yaw_cmd * 0.42 + roll_in * 0.22, -0.62, 0.62)
-	var tgt_bank := lerpf(base_bank, -0.14, intro_w)
-	_bank_vis = lerpf(_bank_vis, tgt_bank, 1.0 - exp(-6.5 * delta))
-	if _model != null:
-		_model.rotation.z = _bank_vis
+		# Keep initial screenshot framing in heroic Battlefront II bank, fading smoothly instead of stepping at 1.2s
+		var base_bank: float = clampf(yaw_cmd * 0.42 + roll_in * 0.22, -0.62, 0.62)
+		var tgt_bank: float = lerpf(base_bank, -0.14, intro_w)
+		_bank_vis = lerpf(_bank_vis, tgt_bank, 1.0 - exp(-6.5 * delta))
+		if _model != null:
+			_model.rotation.z = _bank_vis
 
-	# Velocity & inertial drift slide
-	nose_fwd = -global_transform.basis.z
-	var align_rate := lerpf(6.8, 1.65, drift_factor)
-	_vel_dir = _vel_dir.lerp(nose_fwd, 1.0 - exp(-align_rate * delta)).normalized()
-	var tgt_spd := lerpf(base_speed * 0.42, boost_speed if boost_t > 0.0 else base_speed, throttle) * (1.0 + _dive_slipstream * 0.38)
-	speed = lerpf(speed, tgt_spd, 1.0 - exp(-4.2 * delta))
-	velocity_world = _vel_dir * speed
-	global_position += velocity_world * delta
+		# Velocity & inertial drift slide
+		nose_fwd = -global_transform.basis.z
+		var align_rate: float = lerpf(6.8, 1.65, drift_factor)
+		_vel_dir = _vel_dir.lerp(nose_fwd, 1.0 - exp(-align_rate * delta)).normalized()
+		var tgt_spd: float = lerpf(base_speed * 0.42, boost_speed if boost_t > 0.0 else base_speed, throttle) * (1.0 + _dive_slipstream * 0.38)
+		speed = lerpf(speed, tgt_spd, 1.0 - exp(-4.2 * delta))
+		velocity_world = _vel_dir * speed
+		global_position += velocity_world * delta
 
-	if enable_engine_audio:
-		FlightAudio.update_engine(speed / maxf(1.0, base_speed), boost_t > 0.0)
-	_update_wing_fold(delta)
+		if enable_engine_audio:
+			FlightAudio.update_engine(speed / maxf(1.0, base_speed), boost_t > 0.0)
+		_update_wing_fold(delta)
+
+		# Auto-clamp Vulture Droid onto nearby hull or ground when wings are folded at low throttle
+		if _vulture_anim != null and not _vulture_walking and _wings_folded and throttle <= 0.45:
+			var auto_hit: Dictionary = _probe_vulture_landing_surface(32.0)
+			if not auto_hit.is_empty():
+				_enter_vulture_walker_mode(auto_hit["position"] as Vector3, auto_hit["normal"] as Vector3, auto_hit.get("collider", null) as Node3D)
+
 	_update_astromech(delta)
 	_update_buzz_visuals_and_debris(delta, true)
 	_update_speed_dust(delta)
 	_update_target_lock(delta)
 	if _wing_trails != null:
-		var g_load := absf(_ang_vel.x) + absf(_ang_vel.y)
-		var show_trails := (vr_rig == null) and alive
+		var g_load: float = absf(_ang_vel.x) + absf(_ang_vel.y)
+		var show_trails: bool = (vr_rig == null) and alive and (not _vulture_walking)
 		_wing_trails.update_trails(delta, g_load, boost_t > 0.0, show_trails)
 	# Auto defensive rear tail-turret for multi-crew craft
-	if _rear_turret_cd <= 0.0 and _vfx != null and (ship_id in ["arc170", "ywing", "btlb_ywing", "falcon", "ghost"]):
-		var tail_dir := global_transform.basis.z
+	if _rear_turret_cd <= 0.0 and _vfx != null and (ship_id in REAR_TURRET_SHIPS):
+		var tail_dir: Vector3 = global_transform.basis.z
 		var best_rear: Node3D = null
-		var best_rd := 480.0
+		var best_rd: float = 480.0
 		for t in _targets_ref:
 			if not is_instance_valid(t) or not bool(t.get("alive")):
 				continue
 			if str(t.get("faction")) == faction:
 				continue
-			var rel := t.global_position - global_position
-			var dist := rel.length()
+			var rel: Vector3 = t.global_position - global_position
+			var dist: float = rel.length()
 			if dist > 25.0 and dist < best_rd and rel.normalized().dot(tail_dir) > 0.25:
 				best_rd = dist
 				best_rear = t
 		if best_rear != null:
 			_rear_turret_cd = 0.55
-			var mount := global_position + tail_dir * (_extent * 0.42) + global_transform.basis.y * (_extent * 0.14)
-			var b_dir := (best_rear.global_position - mount).normalized()
+			var mount: Vector3 = global_position + tail_dir * (_extent * 0.42) + global_transform.basis.y * (_extent * 0.14)
+			var tvel: Vector3 = Vector3.ZERO
+			if best_rear.get("velocity_world") != null:
+				tvel = best_rear.get("velocity_world")
+			var lead_pt: Vector3 = best_rear.global_position + tvel * minf(best_rd / 640.0, 0.7)
+			var b_dir: Vector3 = (lead_pt - mount).normalized()
 			_vfx.fire_bolt(mount, b_dir, 640.0, laser_color, 1.25, 0.95, faction, 12.0, true)
+			FlightAudio.play_laser(ship_id, -14.0)
 
 	# Low-hull damage smoke trail
 	if hull < max_hull * 0.45 and _vfx != null:
@@ -2277,33 +2738,45 @@ func _process(raw_delta: float) -> void:
 					fov_rate = 8.0
 				else:
 					_orbit_local_init = false
-					var is_close := (cam_mode == 1)
-					var p_back := float(_cam_prof.get("close_back", 0.92)) if is_close else float(_cam_prof.get("back", 1.42))
-					var p_h := float(_cam_prof.get("close_height", 0.17)) if is_close else float(_cam_prof.get("height", 0.26))
-					var p_look_up := float(_cam_prof.get("look_up", 0.08))
-					var want_back := _extent * p_back + boost_k * _extent * 0.16 + _recoil * 1.4
-					var want_h := _extent * p_h - pitch_cmd * _extent * 0.08
-					var want_side := -yaw_cmd * _extent * 0.22 + _extent * 0.08 * intro_w
-					var stiffness := 13.0 if (is_zoom or is_close) else 7.4
+					var is_close: bool = (cam_mode == 1)
+					var p_back: float = float(_cam_prof.get("close_back", 0.92)) if is_close else float(_cam_prof.get("back", 1.42))
+					var p_h: float = float(_cam_prof.get("close_height", 0.17)) if is_close else float(_cam_prof.get("height", 0.26))
+					var p_look_up: float = float(_cam_prof.get("look_up", 0.08))
+					var want_back: float = _extent * p_back + boost_k * _extent * 0.16 + _recoil * 1.4
+					var want_h: float = _extent * p_h - pitch_cmd * _extent * 0.08
+					var want_side: float = -yaw_cmd * _extent * 0.22 + _extent * 0.08 * intro_w
+					var desired_up: Vector3 = ship_up
+					var stiffness: float = 13.0 if (is_zoom or is_close) else 7.4
+					if _vulture_walking:
+						want_back = _extent * 1.15 + _recoil * 0.8
+						want_h = _extent * 0.42
+						want_side = 0.0
+						desired_up = _walk_normal.normalized() if _walk_normal.length_squared() > 0.001 else ship_up
+						stiffness = 11.0
 					if not _chase_init or _chase_fwd.dot(ship_fwd) < -0.92:
 						_chase_fwd = ship_fwd
-						_chase_up = ship_up
+						_chase_up = desired_up
 						_chase_back = want_back
 						_chase_height = want_h
 						_chase_side = want_side
 						_chase_init = true
-					var fwd_a := 1.0 - exp(-stiffness * delta)
-					var up_a := 1.0 - exp(-maxf(3.4, stiffness * 0.44) * delta)
+					var fwd_a: float = 1.0 - exp(-stiffness * delta)
+					var up_a: float = 1.0 - exp(-maxf(3.4, stiffness * 0.44) * delta)
 					_chase_fwd = _chase_fwd.lerp(ship_fwd, fwd_a).normalized()
-					_chase_up = _chase_up.lerp(ship_up, up_a).normalized()
+					_chase_up = _chase_up.lerp(desired_up, up_a).normalized()
 					_chase_back = lerpf(_chase_back, want_back, fwd_a)
 					_chase_height = lerpf(_chase_height, want_h, fwd_a)
 					_chase_side = lerpf(_chase_side, want_side, 1.0 - exp(-6.5 * delta))
 
-					target_fov = (40.0 if is_zoom else (76.0 if boost_k > 0.5 else 64.0)) + _atmo_reentry * 7.5 + _atmo_turb * 3.0 + _fov_punch
+					if _vulture_walking:
+						target_fov = (44.0 if is_zoom else 62.0) + _fov_punch
+					else:
+						target_fov = (40.0 if is_zoom else (76.0 if boost_k > 0.5 else 64.0)) + _atmo_reentry * 7.5 + _atmo_turb * 3.0 + _fov_punch
 					fov_rate = 10.5 if is_zoom else 5.8
-					var cam_pos := global_position - _chase_fwd * _chase_back + _chase_up * _chase_height + ship_right * _chase_side + shk_vec
-					var look_pt := global_position + ship_fwd * (_extent * 5.2) + _chase_up * (_extent * p_look_up)
+					var cam_pos: Vector3 = global_position - _chase_fwd * _chase_back + _chase_up * _chase_height + ship_right * _chase_side + shk_vec
+					var look_dist: float = _extent * (2.8 if _vulture_walking else 5.2)
+					var look_up_h: float = _extent * (0.22 if _vulture_walking else p_look_up)
+					var look_pt: Vector3 = global_position + ship_fwd * look_dist + _chase_up * look_up_h
 					target_xf = _build_look_xf(cam_pos, look_pt, _chase_up)
 					if absf(shk_roll) > 0.0005:
 						target_xf.basis = target_xf.basis * Basis(Vector3.BACK, shk_roll)

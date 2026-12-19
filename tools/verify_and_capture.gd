@@ -1377,9 +1377,9 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		push_error("SELFTEST: missing tools/rebel_voice_filter.py")
 		ok = false
 
-	# 17. v0.10.0 / v0.11.0 / v0.16.1 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
+	# 17. v0.10.0 / v0.11.0 / v0.16.2 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.16.1\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=6"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.16.2\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=6"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -2367,7 +2367,254 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	st.call("save_settings")
 	cat.call("clear_scene_cache")
 
-	print("SELFTEST_STATUS: ok=%s (ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=25, v0131RogueOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	# 28. v0.16.2 Vulture Walker, 3D Audio Pool, Rear Turrets, CIS Fleet Perches, 50% Hero Cap, Respawn Picker, Splitscreen Dual-Hangar & MP Hyperspace Exit
+	var prev_map28: String = str(st.get("selected_map_id"))
+	var prev_ship28: String = str(st.get("selected_ship_id"))
+	var prev_era28: String = str(st.get("selected_era"))
+	var prev_fac28: String = str(st.get("selected_faction"))
+	var prev_hyp28: bool = bool(st.get("arriving_from_hyperspace"))
+	var prev_split28: bool = bool(st.get("splitscreen_enabled"))
+	var prev_split_mode28: String = str(st.get("splitscreen_mode"))
+	var prev_p2_ship28: String = str(st.get("p2_ship_id"))
+	var prev_exp28: bool = bool(st.get("explorer_mode"))
+	var prev_mp_rot28: bool = bool(st.get("mp_rotating_mode"))
+	var prev_mp_on28: bool = bool(st.get("mp_online_match"))
+
+	# 28.1 FlightAudio 3D pool methods & streams
+	var fa28: Node = root.get_node_or_null("FlightAudio")
+	if fa28 == null:
+		push_error("SELFTEST: v0162 missing FlightAudio autoload")
+		ok = false
+	else:
+		for m28 in ["set_audio_3d_parent", "get_engine_stream", "play_laser_3d", "play_flyby_3d", "play_sfx_3d"]:
+			if not fa28.has_method(str(m28)):
+				push_error("SELFTEST: v0162 FlightAudio missing method %s" % str(m28))
+				ok = false
+		var fa28_host: Node3D = Node3D.new()
+		root.add_child(fa28_host)
+		fa28.call("set_audio_3d_parent", fa28_host)
+		var pool28: Array = fa28.get("_pool_3d") as Array
+		if pool28 == null or pool28.size() < 12:
+			push_error("SELFTEST: v0162 FlightAudio 3D pool failed to initialize (size=%d)" % (pool28.size() if pool28 != null else -1))
+			ok = false
+		var eng28_x: Variant = fa28.call("get_engine_stream", "xwing")
+		var eng28_v: Variant = fa28.call("get_engine_stream", "vulture")
+		if eng28_x == null or eng28_v == null:
+			push_error("SELFTEST: v0162 FlightAudio.get_engine_stream returned null (xwing=%s vulture=%s)" % [str(eng28_x), str(eng28_v)])
+			ok = false
+		fa28.call("play_laser_3d", Vector3(12.0, 0.0, -24.0), "tie_fighter")
+		fa28.call("play_flyby_3d", Vector3(-10.0, 4.0, -18.0), "tie_interceptor")
+		fa28.call("play_sfx_3d", Vector3(0.0, 0.0, -45.0), "hyperspace")
+		fa28.call("set_audio_3d_parent", null)
+		fa28_host.queue_free()
+		await process_frame
+
+	# 28.2 PlayerStarfighter.REAR_TURRET_SHIPS & respawn_as_ship("awing")
+	var rear28: Array = pl26_scr.get("REAR_TURRET_SHIPS") as Array
+	if rear28 == null or rear28.size() < 17:
+		push_error("SELFTEST: v0162 REAR_TURRET_SHIPS expected >= 17 ships, got %d" % (rear28.size() if rear28 != null else -1))
+		ok = false
+	else:
+		for req_rt in ["arc170", "lambda", "sentinel_shuttle", "falcon", "ghost"]:
+			if not rear28.has(str(req_rt)):
+				push_error("SELFTEST: v0162 REAR_TURRET_SHIPS missing %s" % str(req_rt))
+				ok = false
+
+	var pl28_r: Node3D = pl26_scr.new() as Node3D
+	root.add_child(pl28_r)
+	pl28_r.call("setup", "xwing", "alliance", null)
+	var resp28_fired: Array[bool] = [false]
+	pl28_r.connect("player_respawned", func(): resp28_fired[0] = true)
+	var old_mdl28: Node3D = pl28_r.get("_model") as Node3D
+	var old_hull28: float = float(pl28_r.get("max_hull"))
+	pl28_r.call("respawn_as_ship", "awing")
+	await process_frame
+	var new_mdl28: Node3D = pl28_r.get("_model") as Node3D
+	var new_hull28: float = float(pl28_r.get("max_hull"))
+	if str(pl28_r.get("ship_id")) != "awing" or not resp28_fired[0] or not bool(pl28_r.get("alive")) or new_mdl28 == null or new_mdl28 == old_mdl28 or absf(new_hull28 - old_hull28) < 1.0:
+		push_error("SELFTEST: v0162 respawn_as_ship(awing) failed (sid=%s fired=%s alive=%s same_mdl=%s hull=%.1f->%.1f)" % [
+			str(pl28_r.get("ship_id")), str(resp28_fired[0]), str(pl28_r.get("alive")), str(new_mdl28 == old_mdl28), old_hull28, new_hull28
+		])
+		ok = false
+	pl28_r.queue_free()
+	await process_frame
+
+	# 28.3 Playable Vulture Droid walker preview & takeoff exit
+	var pl28_v: Node3D = pl26_scr.new() as Node3D
+	root.add_child(pl28_v)
+	pl28_v.call("setup", "vulture", "empire", null)
+	pl28_v.call("set_vulture_walker_preview", Vector3(0.0, -104.0, 0.0), Vector3.UP, 1.2)
+	if not bool(pl28_v.call("is_vulture_walking")):
+		push_error("SELFTEST: v0162 set_vulture_walker_preview did not enter walking state")
+		ok = false
+	pl28_v.call("toggle_wings_fold")
+	if bool(pl28_v.call("is_vulture_walking")):
+		push_error("SELFTEST: v0162 toggle_wings_fold did not exit vulture walker mode")
+		ok = false
+	pl28_v.queue_free()
+	await process_frame
+
+	# 28.4 VulturePerchController CIS hull classes + Coruscant multi-class perches + 50% Hero Cap + Respawn Picker
+	var vp28_scr: GDScript = ResourceLoader.load("res://scripts/flight/vulture_perch_controller.gd") as GDScript
+	var layouts28: Dictionary = vp28_scr.get("CIS_PERCH_LAYOUTS") as Dictionary if vp28_scr != null else {}
+	if layouts28.size() < 8 or not layouts28.has("cis_missile_frigate.glb") or not layouts28.has("dreadnaught.glb"):
+		push_error("SELFTEST: v0162 CIS_PERCH_LAYOUTS missing hull classes (size=%d keys=%s)" % [layouts28.size(), str(layouts28.keys())])
+		ok = false
+
+	st.set("selected_era", "clone_wars")
+	st.set("selected_faction", "alliance")
+	st.set("selected_map_id", "coruscant")
+	st.set("selected_ship_id", "arc170")
+	st.set("arriving_from_hyperspace", false)
+	st.set("splitscreen_enabled", false)
+	st.set("explorer_mode", false)
+	st.set("mp_rotating_mode", false)
+	st.set("mp_online_match", false)
+	var b28_c: Node3D = bat19_scn.instantiate() as Node3D
+	root.add_child(b28_c)
+	await process_frame
+	await process_frame
+	var vp28_c: Node = b28_c.get("_vulture_perches") as Node
+	if vp28_c == null:
+		push_error("SELFTEST: v0162 missing _vulture_perches on Coruscant")
+		ok = false
+	else:
+		var vc28: Dictionary = vp28_c.call("get_counts") as Dictionary
+		var vcls28: Array = vp28_c.call("get_populated_hull_classes") as Array
+		if int(vc28.get("total", 0)) < 20 or vcls28.size() < 4:
+			push_error("SELFTEST: v0162 Coruscant CIS fleet perches insufficient (counts=%s classes=%s)" % [str(vc28), str(vcls28)])
+			ok = false
+	var cor_th28: Dictionary = cat.call("get_theater", "coruscant") as Dictionary
+	var cor_pool28: Array = cor_th28.get("ally_ships", []) as Array
+	var cor_heroes28: Array = cat.call("get_pool_heroes", cor_pool28) as Array
+	var exp_max_c28: int = int(floor(float(cor_heroes28.size()) * 0.5))
+	var got_max_c28: int = int(b28_c.call("get_max_npc_heroes_for_faction", "alliance"))
+	var occ_c28: Dictionary = b28_c.call("get_npc_occupied_heroes", "alliance") as Dictionary
+	if got_max_c28 != exp_max_c28 or occ_c28.size() > got_max_c28 or occ_c28.size() < 1:
+		push_error("SELFTEST: v0162 Coruscant 50pct NPC hero cap mismatch (got_max=%d exp_max=%d occ=%s)" % [got_max_c28, exp_max_c28, str(occ_c28)])
+		ok = false
+	b28_c.call("open_respawn_picker_preview")
+	await process_frame
+	var hud28_c: Node = b28_c.get("_hud") as Node
+	if hud28_c == null or not bool(hud28_c.call("is_respawn_picker_open")):
+		push_error("SELFTEST: v0162 open_respawn_picker_preview did not open FlightHUD picker")
+		ok = false
+	else:
+		var rbtns28: Array = hud28_c.call("get_respawn_picker_buttons") as Array
+		var in_use_cnt28: int = 0
+		for rb_raw in rbtns28:
+			var rb: Button = rb_raw as Button
+			if rb != null and rb.disabled and ("[IN USE:" in rb.text):
+				in_use_cnt28 += 1
+		if occ_c28.size() > 0 and in_use_cnt28 < 1:
+			push_error("SELFTEST: v0162 Respawn picker missing disabled [IN USE: ...] button for occupied heroes %s" % str(occ_c28))
+			ok = false
+	b28_c.queue_free()
+	await process_frame
+	await process_frame
+	cat.call("clear_scene_cache")
+
+	# 28.5 Mandalore 50% NPC Hero Cap check
+	st.set("selected_era", "gcw")
+	st.set("selected_faction", "alliance")
+	st.set("selected_map_id", "mandalore")
+	st.set("selected_ship_id", "xwing")
+	var b28_m: Node3D = bat19_scn.instantiate() as Node3D
+	root.add_child(b28_m)
+	await process_frame
+	await process_frame
+	var man_th28: Dictionary = cat.call("get_theater", "mandalore") as Dictionary
+	var man_pool28: Array = man_th28.get("ally_ships", []) as Array
+	var man_heroes28: Array = cat.call("get_pool_heroes", man_pool28) as Array
+	var exp_max_m28: int = int(floor(float(man_heroes28.size()) * 0.5))
+	var got_max_m28: int = int(b28_m.call("get_max_npc_heroes_for_faction", "alliance"))
+	var occ_m28: Dictionary = b28_m.call("get_npc_occupied_heroes", "alliance") as Dictionary
+	if got_max_m28 != exp_max_m28 or occ_m28.size() > got_max_m28:
+		push_error("SELFTEST: v0162 Mandalore 50pct NPC hero cap mismatch (got_max=%d exp_max=%d occ=%s)" % [got_max_m28, exp_max_m28, str(occ_m28)])
+		ok = false
+	b28_m.queue_free()
+	await process_frame
+	await process_frame
+	cat.call("clear_scene_cache")
+
+	# 28.6 Splitscreen Dual-Hangar preview in main_menu.tscn
+	var mm28_scn: PackedScene = ResourceLoader.load("res://scenes/main_menu.tscn") as PackedScene
+	var mm28: Node3D = mm28_scn.instantiate() as Node3D
+	root.add_child(mm28)
+	await process_frame
+	await process_frame
+	mm28.call("set_splitscreen_hangar_preview", "xwing", "awing")
+	await process_frame
+	await process_frame
+	var piv1_28: Node3D = mm28.get("_ship_pivot") as Node3D
+	var piv2_28: Node3D = mm28.get("_ship_pivot_p2") as Node3D
+	var bdg1_28: Node3D = mm28.get("_p1_badge") as Node3D
+	var bdg2_28: Node3D = mm28.get("_p2_badge") as Node3D
+	var h1_28: Node3D = mm28.get("_hangar_hero_node") as Node3D
+	var h2_28: Node3D = mm28.get("_hangar_hero_p2") as Node3D
+	if piv1_28 == null or not piv1_28.visible or piv2_28 == null or not piv2_28.visible or bdg1_28 == null or not bdg1_28.visible or bdg2_28 == null or not bdg2_28.visible or h1_28 == null or h2_28 == null or h1_28 == h2_28 or h1_28.get_parent() != piv1_28 or h2_28.get_parent() != piv2_28:
+		push_error("SELFTEST: v0162 Splitscreen Dual-Hangar verification failed (p1_vis=%s p2_vis=%s b1=%s b2=%s h1=%s h2=%s)" % [
+			str(piv1_28 != null and piv1_28.visible), str(piv2_28 != null and piv2_28.visible),
+			str(bdg1_28 != null and bdg1_28.visible), str(bdg2_28 != null and bdg2_28.visible),
+			str(h1_28), str(h2_28)
+		])
+		ok = false
+	mm28.queue_free()
+	await process_frame
+	await process_frame
+	st.set("splitscreen_enabled", false)
+	cat.call("clear_scene_cache")
+
+	# 28.7 MP Hyperspace Jump-Out & Team Backfill
+	st.set("selected_era", "gcw")
+	st.set("selected_faction", "alliance")
+	st.set("selected_map_id", "death_star")
+	st.set("selected_ship_id", "xwing")
+	st.set("arriving_from_hyperspace", false)
+	st.set("splitscreen_enabled", false)
+	st.set("explorer_mode", false)
+	st.set("mp_rotating_mode", true)
+	st.set("mp_online_match", false)
+	var b28_mp: Node3D = bat19_scn.instantiate() as Node3D
+	root.add_child(b28_mp)
+	await process_frame
+	await process_frame
+	var e_tix28: int = int(b28_mp.get("_enemy_tickets"))
+	var a_tix28: int = int(b28_mp.get("_ally_tickets"))
+	var rep28: Node = b28_mp.call("simulate_mp_peer_join_for_test", {"id": "test_p2", "name": "TestPilot", "faction": "empire", "ship": "tie_fighter"}) as Node
+	var e_tix28_after: int = int(b28_mp.get("_enemy_tickets"))
+	var a_tix28_after: int = int(b28_mp.get("_ally_tickets"))
+	if rep28 == null or not bool(rep28.get("is_hyperspace_exiting")):
+		push_error("SELFTEST: v0162 MP peer join did not send replaced bot to hyperspace (rep=%s)" % str(rep28))
+		ok = false
+	if e_tix28_after != e_tix28 or a_tix28_after != a_tix28:
+		push_error("SELFTEST: v0162 MP bot hyperspace exit decremented tickets (e=%d->%d a=%d->%d)" % [e_tix28, e_tix28_after, a_tix28, a_tix28_after])
+		ok = false
+	b28_mp.call("_on_mp_peer_left", "test_p2")
+	await process_frame
+	var emp_pilots28: int = int(b28_mp.call("_count_team_pilots", "empire"))
+	if emp_pilots28 != 6:
+		push_error("SELFTEST: v0162 MP peer leave did not backfill team to 6 (got %d)" % emp_pilots28)
+		ok = false
+	b28_mp.queue_free()
+	await process_frame
+	await process_frame
+
+	st.set("selected_map_id", prev_map28)
+	st.set("selected_ship_id", prev_ship28)
+	st.set("selected_era", prev_era28)
+	st.set("selected_faction", prev_fac28)
+	st.set("arriving_from_hyperspace", prev_hyp28)
+	st.set("splitscreen_enabled", prev_split28)
+	st.set("splitscreen_mode", prev_split_mode28)
+	st.set("p2_ship_id", prev_p2_ship28)
+	st.set("explorer_mode", prev_exp28)
+	st.set("mp_rotating_mode", prev_mp_rot28)
+	st.set("mp_online_match", prev_mp_on28)
+	st.call("save_settings")
+	cat.call("clear_scene_cache")
+
+	print("SELFTEST_STATUS: ok=%s (ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=25, v0131RogueOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:

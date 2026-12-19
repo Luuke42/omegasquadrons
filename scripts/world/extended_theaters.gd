@@ -881,9 +881,9 @@ func build_theater(
 		"star_forge":
 			_build_star_forge(battle_root, vfx)
 		"geonosis_rings":
-			_build_geonosis_rings(battle_root, vfx, tumbling_asteroids)
+			_build_geonosis_rings(battle_root, vfx, tumbling_asteroids, perch_ctrl)
 		"mustafar":
-			_build_mustafar(surface_root, vfx)
+			_build_mustafar(surface_root, vfx, perch_ctrl)
 		"ds2_reactor":
 			_build_ds2_reactor(battle_root, vfx, radar_contacts, enemy_units, extra_subs)
 		"vong_coruscant":
@@ -912,10 +912,12 @@ func _build_lucrehulk_dock(
 		root.add_child(spire_node)
 		CollisionBaker.attach_mesh_colliders(spire_node, 2, false, 3.0)
 
-	var docked_specs := [
+	var docked_specs: Array = [
 		["res://assets/fotg/lucrehulk.glb", 1120.0, Vector3(-760.0, 520.0, -1480.0), 18.0],
 		["res://assets/og/bblucrehulk.glb", 1100.0, Vector3(960.0, 210.0, -1520.0), -26.0],
 		["res://assets/fotg/lucrehulk.glb", 1100.0, Vector3(860.0, -440.0, -1420.0), -14.0],
+		["res://assets/fotg/dreadnaught.glb", 600.0, Vector3(-820.0, -160.0, -760.0), 22.0],
+		["res://assets/og/cis_missile_frigate.glb", 480.0, Vector3(760.0, 310.0, -780.0), -28.0],
 	]
 	for ds in docked_specs:
 		var gp: String = str(ds[0])
@@ -1080,7 +1082,7 @@ func _build_star_forge(root: Node3D, vfx: SpaceVFX) -> void:
 			CollisionBaker.attach_mesh_colliders(s, 2, false, 2.5)
 	vfx.spawn_explosion(Vector3(-220.0, 220.0, -680.0), 5.4, Color(1.0, 0.56, 0.14))
 
-func _build_geonosis_rings(root: Node3D, vfx: SpaceVFX, tumbling_asteroids: Array) -> void:
+func _build_geonosis_rings(root: Node3D, vfx: SpaceVFX, tumbling_asteroids: Array, perch_ctrl: VulturePerchController = null) -> void:
 	# Translucent striated golden-ochre planetary dust ring disc (no solid white band!)
 	var rsh := Shader.new()
 	rsh.code = PLANET_RING_SHADER
@@ -1096,6 +1098,17 @@ func _build_geonosis_rings(root: Node3D, vfx: SpaceVFX, tumbling_asteroids: Arra
 	rdisc.rotation_degrees = Vector3(22.0, 0.0, -16.0)
 	rdisc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(rdisc)
+
+	var cis_escort_pos: Vector3 = Vector3(-540.0, 290.0, -780.0)
+	var cis_frigate_glb: String = "res://assets/og/cis_missile_frigate.glb"
+	if FileAccess.file_exists(cis_frigate_glb):
+		var cfrig: Node3D = ShipCatalog.instantiate_glb(cis_frigate_glb, 480.0, -24.0)
+		cfrig.position = cis_escort_pos
+		CinemaFX._disable_shadow_recursive(cfrig)
+		root.add_child(cfrig)
+		CollisionBaker.attach_mesh_colliders(cfrig, 2, false, 3.0)
+		if perch_ctrl != null:
+			perch_ctrl.populate_cis_capital(cfrig, cis_frigate_glb, 480.0, "vulture", 440.0)
 
 	var ast_glbs := [
 		"res://assets/og/asteroid_mega.glb",
@@ -1114,6 +1127,8 @@ func _build_geonosis_rings(root: Node3D, vfx: SpaceVFX, tumbling_asteroids: Arra
 		an.position = Vector3(rng.randf_range(-920.0, 920.0), rng.randf_range(-240.0, 380.0), rng.randf_range(-1480.0, 260.0))
 		if an.position.distance_to(Vector3(0.0, 120.0, 380.0)) < 140.0:
 			an.position.z -= 280.0
+		if an.position.distance_to(cis_escort_pos) < 280.0:
+			an.position.x += 360.0
 		CinemaFX._disable_shadow_recursive(an)
 		root.add_child(an)
 		CollisionBaker.attach_mesh_colliders(an, 2, true, 3.0)
@@ -1121,7 +1136,7 @@ func _build_geonosis_rings(root: Node3D, vfx: SpaceVFX, tumbling_asteroids: Arra
 
 	vfx.spawn_seismic_charge(Vector3(64.0, 118.0, -280.0), Vector3.ZERO, "empire", true, true)
 
-func _build_mustafar(surface_root: Node3D, vfx: SpaceVFX) -> void:
+func _build_mustafar(surface_root: Node3D, vfx: SpaceVFX, perch_ctrl: VulturePerchController = null) -> void:
 	# Seamless world-space lava caldera sea (78% dark scorched basalt + 22% fiery magma rivers!)
 	var lava_sh := Shader.new()
 	lava_sh.code = MUSTAFAR_LAVA_SHADER
@@ -1196,6 +1211,15 @@ func _build_mustafar(surface_root: Node3D, vfx: SpaceVFX) -> void:
 		[Vector3(-420.0, -40.0, -960.0), Vector3(380.0, -55.0, -1120.0), Vector3(40.0, -65.0, -1420.0)],
 		Color(0.08, 0.03, 0.03), Color(0.22, 0.06, 0.03), Color(1.0, 0.36, 0.06), 120.0, 0.85
 	))
+	var mustafar_dread_glb: String = "res://assets/fotg/dreadnaught.glb"
+	if FileAccess.file_exists(mustafar_dread_glb):
+		var mdread: Node3D = ShipCatalog.instantiate_glb(mustafar_dread_glb, 580.0, 26.0)
+		mdread.position = Vector3(-480.0, 390.0, -1080.0)
+		CinemaFX._disable_shadow_recursive(mdread)
+		surface_root.add_child(mdread)
+		CollisionBaker.attach_mesh_colliders(mdread, 2, false, 3.0)
+		if perch_ctrl != null:
+			perch_ctrl.populate_cis_capital(mdread, mustafar_dread_glb, 580.0, "vulture", 440.0)
 	vfx.spawn_explosion(Vector3(145.0, 85.0, -540.0), 4.8, Color(1.0, 0.48, 0.10))
 
 func _build_ds2_reactor(root: Node3D, vfx: SpaceVFX, radar_contacts: Array, enemy_units: Array[Node3D], extra_subs: Array) -> void:

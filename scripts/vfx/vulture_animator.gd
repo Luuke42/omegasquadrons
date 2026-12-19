@@ -146,22 +146,23 @@ func _apply_leg_pose(
 	n.basis = blended_rot.scaled_local(rs)
 	n.position = rp + pos_offset * u
 
-func apply_pose(walker_blend: float, anim_t: float, walk_speed: float = 0.0, head_yaw_override: float = NAN) -> void:
+func apply_pose(walker_blend: float, anim_t: float, walk_speed: float = 0.0, head_yaw_override: float = NAN, gait_phase_override: float = NAN) -> void:
 	if not is_valid():
 		return
-	var raw_u := clampf(walker_blend, 0.0, 1.0)
-	var u := raw_u * raw_u * (3.0 - 2.0 * raw_u)
+	var raw_u: float = clampf(walker_blend, 0.0, 1.0)
+	var u: float = raw_u * raw_u * (3.0 - 2.0 * raw_u)
 	_last_u = u
 
-	var gait_a := 0.0
-	var lift_a := 0.0
-	var lift_b := 0.0
+	var gait_a: float = 0.0
+	var lift_a: float = 0.0
+	var lift_b: float = 0.0
+	var stride_k: float = clampf(walk_speed / 1.8, 0.0, 1.0)
 	if walk_speed > 0.01:
-		var ph := anim_t * walk_speed
-		gait_a = sin(ph) * 11.0
-		lift_a = maxf(0.0, cos(ph)) * 0.22
-		lift_b = maxf(0.0, -cos(ph)) * 0.22
-	var gait_b := -gait_a
+		var ph: float = (anim_t * walk_speed) if is_nan(gait_phase_override) else gait_phase_override
+		gait_a = sin(ph) * 11.0 * stride_k
+		lift_a = maxf(0.0, cos(ph)) * 0.22 * stride_k
+		lift_b = maxf(0.0, -cos(ph)) * 0.22 * stride_k
+	var gait_b: float = -gait_a
 
 	# Canonical Episode I / III Vulture Droid 4-legged walker stance:
 	# All 4 long 4.2m dark-claw prongs rotate downward to touch the deck evenly (FL/FR angled forward
@@ -172,7 +173,11 @@ func apply_pose(walker_blend: float, anim_t: float, walk_speed: float = 0.0, hea
 	_apply_leg_pose(_leg_rl, 112.0 + gait_b * 0.85, -12.5,  4.0, u, Vector3(-0.04, lift_b, -0.06))
 	_apply_leg_pose(_leg_rr, 112.0 + gait_a * 0.85,  12.5, -4.0, u, Vector3( 0.04, lift_a, -0.06))
 
-	var bob_y := 0.09 * absf(sin(anim_t * maxf(1.2, walk_speed))) if walk_speed > 0.01 else (0.04 * sin(anim_t * 1.8))
+	var idle_bob: float = 0.04 * sin(anim_t * 1.8)
+	var bob_y: float = idle_bob
+	if walk_speed > 0.01:
+		var bob_ph: float = (anim_t * maxf(1.2, walk_speed)) if is_nan(gait_phase_override) else gait_phase_override
+		bob_y = lerpf(idle_bob, 0.09 * absf(sin(bob_ph)), stride_k)
 	_apply_node_pose(_body, Vector3(4.0, 0.0, 0.0), u, Vector3(0.0, 0.08 + bob_y, 0.0))
 
 	# Hydraulic neck telescopes out of rear fuselage socket, leaning forward into head base.

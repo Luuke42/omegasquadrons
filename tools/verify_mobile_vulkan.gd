@@ -141,6 +141,7 @@ func _run() -> void:
 		push_error("MOBILE_VERIFY: expected pad0 hint when gamepad connected!")
 		ok = false
 	await _snap("04_mobile_coruscant_gamepad_auto.png")
+	await _bench_fps("CORUSCANT", 60)
 
 	# 5. Mobile Pause Settings Overlay (check no vertical clipping on 1280x600 phone!)
 	st.call("set_simulated_gamepad", false)

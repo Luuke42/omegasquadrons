@@ -74,10 +74,16 @@ var _prev_collision_pos: Dictionary = {}
 var _tumbling_asteroids: Array[Dictionary] = []
 var _remote_peers: Dictionary = {}
 var _scoreboard_refresh_t: float = 0.0
+var _spatial_audio_t: float = 0.0
+var _fleet_parent: Node3D = null
+var _sq_center_e: Vector3 = Vector3(40.0, 130.0, -180.0)
+var _sq_center_a: Vector3 = Vector3(-60.0, 135.0, -100.0)
+var _min_floor_y: float = -160.0
+var _bot_spawn_seq: int = 0
 var _paused: bool = false
 var _tab_held: bool = false
 
-const ALLY_BOT_NAMES: Array[String] = ["Red Two", "Red Three", "Gold Leader", "Rogue Four", "Phoenix-2"]
+const ALLY_BOT_NAMES: Array[String] = ["Red Two", "Red Three", "Gold Leader", "Rogue Four", "Phoenix-2", "Blue Five"]
 const ENEMY_BOT_NAMES: Array[String] = ["Obsidian-1", "Obsidian-4", "Black-3", "Viper-6", "Shadow-7", "Dagger-2"]
 
 var _surface_root: Node3D = null
@@ -354,6 +360,7 @@ func _ready() -> void:
 	var tid_m: String = str(_theater["id"])
 	var music_k: String = _pick_theater_music_key(tid_m)
 	FlightAudio.set_hangar_ambience(false)
+	FlightAudio.set_audio_3d_parent(self)
 	FlightAudio.play_music("hangar" if SquadronState.explorer_mode else music_k, true, 0.85)
 	_mp_round_remaining = SquadronState.mp_round_seconds
 
@@ -432,6 +439,7 @@ func _ready() -> void:
 	_hud.camera_toggle_requested.connect(func():
 		if _player != null: _player.cycle_camera()
 	)
+	_hud.respawn_ship_confirmed.connect(_on_respawn_ship_confirmed)
 
 	_player = PlayerStarfighter.new()
 	_player.player_index = 0
@@ -463,8 +471,10 @@ func _ready() -> void:
 	var flr_y_t: float = -175.0 if tid_m == "kamino" else (-171.0 if tid_m == "scarif" else -135.0)
 	_player.set_crash_fx(_crash_fx, is_orb_t, flr_y_t, is_wat_t)
 	_player.set_atmo_bank_enabled(not is_orb_t)
+	_player.await_external_respawn = (not SquadronState.explorer_mode)
 	_player.player_damaged.connect(func(_d: float): _hud.notify_damage())
 	_player.player_destroyed.connect(_on_player_destroyed)
+	_player.respawn_choice_needed.connect(_on_player_respawn_choice_needed)
 	_player.hud_notice.connect(func(msg: String, col: Color, dur: float): _hud.show_notice(msg, col, dur))
 	_player.bolt_emitted.connect(_on_player_bolt_emitted)
 	_vfx.register_target(_player)
@@ -678,6 +688,7 @@ func _on_vr_state_changed(active: bool, preview_mode: bool) -> void:
 func _exit_tree() -> void:
 	FlightAudio.stop_engine()
 	FlightAudio.stop_atmosphere_fx()
+	FlightAudio.set_audio_3d_parent(null)
 	if VRManager.vr_state_changed.is_connected(_on_vr_state_changed):
 		VRManager.vr_state_changed.disconnect(_on_vr_state_changed)
 	if SquadronState.active_input_mode_changed.is_connected(_on_mobile_input_mode_changed):
@@ -930,6 +941,8 @@ func _build_theater_world() -> void:
 				["res://assets/fotg/munificent.glb", 640.0, -62.0, Vector3(-415.0, 215.0, -780.0), Vector3(0.0, 0.0, 0.0), false],
 				["res://assets/fotg/munificent.glb", 620.0, -48.0, Vector3(-840.0, 248.0, -1120.0), Vector3(0.0, 0.0, 0.0), false],
 				["res://assets/og/recusant.glb", 640.0, 112.0, Vector3(460.0, 245.0, -1020.0), Vector3(0.0, 0.0, 0.0), false],
+				["res://assets/og/cis_missile_frigate.glb", 480.0, -34.0, Vector3(165.0, 265.0, -520.0), Vector3(0.0, 0.0, 0.0), false],
+				["res://assets/fotg/dreadnaught.glb", 600.0, 26.0, Vector3(-540.0, 340.0, -520.0), Vector3(0.0, 0.0, 0.0), false],
 				["res://assets/fotg/venator.glb", 780.0, 124.0, Vector3(55.0, 380.0, -1380.0), Vector3(0.0, 0.0, 0.0), false],
 				["res://assets/og/acclamator.glb", 620.0, 152.0, Vector3(-560.0, 32.0, -460.0), Vector3(0.0, 0.0, 0.0), true],
 			]
@@ -2202,6 +2215,13 @@ func _build_kamino_world() -> void:
 	_surface_root.add_child(rec)
 	if _vulture_perches != null:
 		_vulture_perches.populate_cis_capital(rec, "res://assets/og/recusant.glb", 620.0, "vulture", 440.0)
+	if FileAccess.file_exists("res://assets/og/cis_missile_frigate.glb"):
+		var kam_mf: Node3D = ShipCatalog.instantiate_glb("res://assets/og/cis_missile_frigate.glb", 460.0, 28.0)
+		kam_mf.position = Vector3(-560.0, 440.0, -1380.0)
+		CinemaFX._disable_shadow_recursive(kam_mf)
+		_surface_root.add_child(kam_mf)
+		if _vulture_perches != null:
+			_vulture_perches.populate_cis_capital(kam_mf, "res://assets/og/cis_missile_frigate.glb", 460.0, "vulture", 440.0)
 	_add_hero_wingman("delta7", Vector3(-62.0, 134.0, 265.0), Vector3(-6.0, 16.0, -20.0), 1.0, _surface_root)
 	_add_hero_wingman("arc170", Vector3(72.0, 142.0, 235.0), Vector3(4.0, -18.0, 22.0), 1.0, _surface_root)
 	_add_hero_wingman("hyena", Vector3(-48.0, 168.0, 125.0), Vector3(10.0, 158.0, -26.0), 1.0, _surface_root)
@@ -2879,6 +2899,13 @@ void fragment() {
 		_umbara_searchlights.append({"pivot": piv, "phase": float(sld[2])})
 
 	# 10. Hero Clone Wars Air Action: 2 BTL-B Y-Wing bombers, LAAT gunship, Z-95, Umbaran fighter + AA tracers
+	if FileAccess.file_exists("res://assets/og/cis_missile_frigate.glb"):
+		var umb_mf: Node3D = ShipCatalog.instantiate_glb("res://assets/og/cis_missile_frigate.glb", 460.0, 22.0)
+		umb_mf.position = Vector3(-420.0, 520.0, -1180.0)
+		CinemaFX._disable_shadow_recursive(umb_mf)
+		_surface_root.add_child(umb_mf)
+		if _vulture_perches != null:
+			_vulture_perches.populate_cis_capital(umb_mf, "res://assets/og/cis_missile_frigate.glb", 460.0, "vulture", 440.0)
 	_add_hero_wingman("btlb_ywing", Vector3(-68.0, 146.0, 185.0), Vector3(-6.0, 12.0, -14.0), 1.0, _surface_root)
 	_add_hero_wingman("btlb_ywing", Vector3(92.0, 134.0, 140.0), Vector3(-4.0, -10.0, 12.0), 1.0, _surface_root)
 	_add_hero_wingman("laat", Vector3(-130.0, 74.0, -20.0), Vector3(-2.0, 22.0, -8.0), 1.25, _surface_root)
@@ -3153,6 +3180,10 @@ func _recommended_capital_extent(glb_path: String) -> float:
 		return 680.0
 	if "acclamator" in fname or "core_ship" in fname:
 		return 640.0
+	if "dreadnaught" in fname:
+		return 600.0
+	if "cis_missile_frigate" in fname:
+		return 480.0
 	if "mc40" in fname:
 		return 460.0
 	if "nebulon" in fname:
@@ -3335,52 +3366,23 @@ func _spawn_fleet() -> void:
 	if tid == "scarif":
 		_scarif_gate = enemy
 
-	var emp_pool: Array = _theater.get("enemy_ships", [str(_theater.get("enemy_ship", "tie_interceptor" if _theater["era"] == "gcw" else "vulture"))])
-	var ally_pool: Array = _theater.get("ally_ships", [str(_theater["ship"])])
-	var sq_center_e: Vector3 = Vector3(40.0, 1665.0, -240.0) if tid == "scarif" else Vector3(40.0, 130.0, -180.0)
-	var sq_center_a: Vector3 = Vector3(-60.0, 1675.0, -160.0) if tid == "scarif" else Vector3(-60.0, 135.0, -100.0)
-	var min_floor_y: float = 1320.0 if tid == "scarif" else (-85.0 if tid == "bespin_sunset" or tid == "bespin_day" or tid == "geonosis" or tid == "kamino" or tid == "umbara" or tid == "jakku" else -160.0)
-	var emp_cnt: int = 6 if (SquadronState.mp_rotating_mode and player_fac == "alliance") else (5 if SquadronState.mp_rotating_mode else 6)
-	var ally_cnt: int = 5 if (SquadronState.mp_rotating_mode and player_fac == "alliance") else (6 if SquadronState.mp_rotating_mode else 5)
-	if SquadronState.is_mobile_mode() and SquadronState.mobile_gfx_quality != "high" and not SquadronState.mp_rotating_mode:
+	_fleet_parent = fleet_parent
+	_sq_center_e = Vector3(40.0, 1665.0, -240.0) if tid == "scarif" else Vector3(40.0, 130.0, -180.0)
+	_sq_center_a = Vector3(-60.0, 1675.0, -160.0) if tid == "scarif" else Vector3(-60.0, 135.0, -100.0)
+	_min_floor_y = 1320.0 if tid == "scarif" else (-85.0 if tid == "bespin_sunset" or tid == "bespin_day" or tid == "geonosis" or tid == "kamino" or tid == "umbara" or tid == "jakku" else -160.0)
+	var is_mp: bool = SquadronState.mp_rotating_mode or SquadronState.mp_online_match
+	var emp_cnt: int = (5 if player_fac == "empire" else 6) if is_mp else 6
+	var ally_cnt: int = (5 if player_fac == "alliance" else 6) if is_mp else 5
+	if SquadronState.is_mobile_mode() and SquadronState.mobile_gfx_quality != "high" and not is_mp:
 		emp_cnt = 4
 		ally_cnt = 3
+	_bot_spawn_seq = 0
 	for i in range(emp_cnt):
-		var es := AiSquadronShip.new()
-		fleet_parent.add_child(es)
-		var es_id: String = str(emp_pool[i % emp_pool.size()])
-		es.callsign = ENEMY_BOT_NAMES[i % ENEMY_BOT_NAMES.size()]
-		es.neutral_observer = SquadronState.explorer_mode
-		es._player_target = _player
-		es.set_floor_limit(min_floor_y)
-		es.set_crash_fx(_crash_fx, bool(_theater.get("orbital", false)), -175.0 if tid == "kamino" else (-171.0 if tid == "scarif" else -135.0), tid == "kamino" or tid == "scarif")
-		es.setup(es_id, "empire", sq_center_e, randf_range(190.0, 420.0), float(i) * 1.04, _vfx)
-		es.destroyed.connect(_on_ai_destroyed)
-		_all_bots.append(es)
-		if player_fac != "empire":
-			_enemy_units.append(es)
-			_radar_contacts.append({"node": es, "team": "enemy"})
-		else:
-			_ally_units.append(es)
-			_radar_contacts.append({"node": es, "team": "ally"})
+		_spawn_single_bot("empire", i)
+		_bot_spawn_seq = maxi(_bot_spawn_seq, i + 1)
 	for i in range(ally_cnt):
-		var als := AiSquadronShip.new()
-		fleet_parent.add_child(als)
-		var al_id: String = str(ally_pool[i % ally_pool.size()])
-		als.callsign = ALLY_BOT_NAMES[i % ALLY_BOT_NAMES.size()]
-		als.neutral_observer = SquadronState.explorer_mode
-		als._player_target = _player
-		als.set_floor_limit(min_floor_y)
-		als.set_crash_fx(_crash_fx, bool(_theater.get("orbital", false)), -175.0 if tid == "kamino" else (-171.0 if tid == "scarif" else -135.0), tid == "kamino" or tid == "scarif")
-		als.setup(al_id, "alliance", sq_center_a, randf_range(160.0, 360.0), float(i) * 1.25, _vfx)
-		als.destroyed.connect(_on_ai_destroyed)
-		_all_bots.append(als)
-		if player_fac != "alliance":
-			_enemy_units.append(als)
-			_radar_contacts.append({"node": als, "team": "enemy"})
-		else:
-			_ally_units.append(als)
-			_radar_contacts.append({"node": als, "team": "ally"})
+		_spawn_single_bot("alliance", i)
+		_bot_spawn_seq = maxi(_bot_spawn_seq, i + 1)
 
 	for b in _all_bots:
 		b.set_enemy_pool(_enemy_units if b.faction == player_fac else _ally_units)
@@ -3408,12 +3410,99 @@ func _spawn_fleet() -> void:
 			_player,
 			cis_enemy_pool,
 			bool(_theater.get("orbital", false)),
-			min_floor_y,
+			_min_floor_y,
 			tid == "kamino" or tid == "scarif",
 			_crash_fx,
 			Callable(self, "_on_ai_destroyed"),
 			"enemy" if player_fac != "empire" else "ally"
 		)
+
+func _get_faction_ship_pool(fac: String) -> Array:
+	if fac == "empire":
+		var def_e: String = str(_theater.get("enemy_ship", "tie_interceptor" if str(_theater.get("era", "gcw")) == "gcw" else "vulture"))
+		var raw_e: Variant = _theater.get("enemy_ships", [def_e])
+		return (raw_e as Array) if raw_e is Array else [def_e]
+	var def_a: String = str(_theater.get("ship", "xwing"))
+	var raw_a: Variant = _theater.get("ally_ships", [def_a])
+	return (raw_a as Array) if raw_a is Array else [def_a]
+
+func get_max_npc_heroes_for_faction(fac: String) -> int:
+	var pool: Array = _get_faction_ship_pool(fac)
+	return int(floor(float(ShipCatalog.get_pool_heroes(pool).size()) * 0.5))
+
+func get_npc_occupied_heroes(fac: String) -> Dictionary:
+	var out: Dictionary = {}
+	for b in _all_bots:
+		if not is_instance_valid(b):
+			continue
+		if b.faction == fac and b.alive and not b.is_hyperspace_exiting and ShipCatalog.is_hero_ship(b.ship_id):
+			out[b.ship_id] = b.callsign
+	return out
+
+func _pick_bot_ship_id(pool: Array, fac: String, player_fac: String, exclude_ids: Array[String], rng_idx: int) -> String:
+	var pool_heroes: Array[String] = ShipCatalog.get_pool_heroes(pool)
+	var pool_regs: Array[String] = ShipCatalog.get_pool_regulars(pool)
+	var occupied: Dictionary = get_npc_occupied_heroes(fac)
+	var max_h: int = int(floor(float(pool_heroes.size()) * 0.5))
+	var excl: Array[String] = []
+	for ex_id in exclude_ids:
+		excl.append(ex_id)
+	if fac == player_fac and _player != null and is_instance_valid(_player) and not excl.has(_player.ship_id):
+		excl.append(_player.ship_id)
+	if _player2 != null and is_instance_valid(_player2) and _player2.faction == fac and not excl.has(_player2.ship_id):
+		excl.append(_player2.ship_id)
+	var free_heroes: Array[String] = []
+	for hid in pool_heroes:
+		if not occupied.has(hid) and not excl.has(hid):
+			free_heroes.append(hid)
+	if occupied.size() < max_h and not free_heroes.is_empty() and (rng_idx % 2 == 1 or pool_regs.is_empty()):
+		return free_heroes[rng_idx % free_heroes.size()]
+	if not pool_regs.is_empty():
+		return pool_regs[rng_idx % pool_regs.size()]
+	if pool.is_empty():
+		return "tie_fighter" if fac == "empire" else "xwing"
+	return str(pool[rng_idx % pool.size()])
+
+func _spawn_single_bot(fac: String, slot_idx: int) -> AiSquadronShip:
+	var tid: String = str(_theater.get("id", "coruscant"))
+	var player_fac: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
+	var parent_n: Node3D = _fleet_parent if (_fleet_parent != null and is_instance_valid(_fleet_parent)) else self
+	var pool: Array = _get_faction_ship_pool(fac)
+	var excl: Array[String] = []
+	if fac == player_fac and _player != null and is_instance_valid(_player):
+		excl.append(_player.ship_id)
+	if SquadronState.splitscreen_enabled and not VRManager.is_vr_or_preview() and not SquadronState.is_mobile_platform():
+		var is_vs: bool = (SquadronState.splitscreen_mode == "versus")
+		var p2_fac: String = ("alliance" if player_fac == "empire" else "empire") if is_vs else player_fac
+		if p2_fac == fac:
+			var p2_sid: String = _player2.ship_id if (_player2 != null and is_instance_valid(_player2)) else SquadronState.p2_ship_id
+			if not p2_sid.is_empty() and not excl.has(p2_sid):
+				excl.append(p2_sid)
+	var sid: String = _pick_bot_ship_id(pool, fac, player_fac, excl, slot_idx)
+	var bot := AiSquadronShip.new()
+	parent_n.add_child(bot)
+	var names_arr: Array[String] = ENEMY_BOT_NAMES if fac == "empire" else ALLY_BOT_NAMES
+	bot.callsign = names_arr[slot_idx % names_arr.size()]
+	bot.neutral_observer = SquadronState.explorer_mode and not _engaged
+	bot._player_target = _player
+	bot.set_floor_limit(_min_floor_y)
+	var crash_flr: float = -175.0 if tid == "kamino" else (-171.0 if tid == "scarif" else -135.0)
+	bot.set_crash_fx(_crash_fx, bool(_theater.get("orbital", false)), crash_flr, tid == "kamino" or tid == "scarif")
+	var sq_ctr: Vector3 = _sq_center_e if fac == "empire" else _sq_center_a
+	var r_lo: float = 190.0 if fac == "empire" else 160.0
+	var r_hi: float = 420.0 if fac == "empire" else 360.0
+	var ang_mul: float = 1.04 if fac == "empire" else 1.25
+	bot.setup(sid, fac, sq_ctr, randf_range(r_lo, r_hi), float(slot_idx) * ang_mul, _vfx)
+	bot.destroyed.connect(_on_ai_destroyed)
+	_all_bots.append(bot)
+	if player_fac != fac:
+		_enemy_units.append(bot)
+		_radar_contacts.append({"node": bot, "team": "enemy"})
+	else:
+		_ally_units.append(bot)
+		_radar_contacts.append({"node": bot, "team": "ally"})
+	bot.set_enemy_pool(_enemy_units if bot.faction == player_fac else _ally_units)
+	return bot
 
 func _bake_world_collisions(_tid: String) -> void:
 	# Dynamic moving structures first so static passes skip them via SolidCollider check.
@@ -3992,6 +4081,8 @@ func _on_explosion_spawned(pos: Vector3, scale_val: float, col: Color) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode == KEY_ESCAPE:
+			if _hud != null and _hud.is_respawn_picker_open():
+				return
 			_hud.set_pause_open(not _hud.is_pause_open())
 			return
 		elif event.physical_keycode == KEY_F10 and _hud != null:
@@ -4021,6 +4112,50 @@ func _on_pause_toggled(is_p: bool) -> void:
 func _on_player_destroyed() -> void:
 	_player_deaths += 1
 	_ally_tickets = maxi(0, _ally_tickets - 5)
+
+func _on_player_respawn_choice_needed() -> void:
+	if _player == null or _hud == null or _round_over:
+		return
+	var player_fac: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
+	var pool: Array = _get_faction_ship_pool(player_fac)
+	var locked: Dictionary = get_npc_occupied_heroes(player_fac)
+	var fac_lbl: String = str(_theater.get("enemy_faction_name", "GALACTIC EMPIRE")) if player_fac == "empire" else str(_theater.get("ally_faction_name", "REBEL ALLIANCE"))
+	if _hud.is_pause_open():
+		_hud.set_pause_open(false)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if _touch_controls != null:
+		_touch_controls.set_suppressed(true)
+	_hud.open_respawn_picker(pool, _player.ship_id, locked, fac_lbl)
+
+func _on_respawn_ship_confirmed(sid: String) -> void:
+	if _player == null or _hud == null:
+		return
+	var player_fac: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
+	var locked: Dictionary = get_npc_occupied_heroes(player_fac)
+	if locked.has(sid):
+		_hud.show_notice("HERO CRAFT IN USE BY %s" % str(locked[sid]), Color(1.0, 0.52, 0.28), 2.0)
+		_on_player_respawn_choice_needed()
+		return
+	_player.respawn_as_ship(sid)
+	SquadronState.selected_ship_id = sid
+	if _touch_controls != null:
+		_touch_controls.set_suppressed(false)
+	if not _paused and not SquadronState.is_mobile_platform() and not VRManager.is_vr_or_preview():
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+func open_respawn_picker_preview() -> void:
+	if _player == null or _hud == null:
+		return
+	var player_fac: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
+	var pool: Array = _get_faction_ship_pool(player_fac)
+	var locked: Dictionary = get_npc_occupied_heroes(player_fac)
+	var fac_lbl: String = str(_theater.get("enemy_faction_name", "GALACTIC EMPIRE")) if player_fac == "empire" else str(_theater.get("ally_faction_name", "REBEL ALLIANCE"))
+	if _hud.is_pause_open():
+		_hud.set_pause_open(false)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if _touch_controls != null:
+		_touch_controls.set_suppressed(true)
+	_hud.open_respawn_picker(pool, _player.ship_id, locked, fac_lbl)
 
 func _on_player_bolt_emitted(origin: Vector3, dir: Vector3, col: Color) -> void:
 	if NetClient.is_online():
@@ -4108,6 +4243,8 @@ func _end_round(title_txt: String) -> void:
 	_match_end_fly_t = 3.0
 	_match_end_wiped = false
 	if _hud != null:
+		if _hud.is_respawn_picker_open():
+			_hud.close_respawn_picker()
 		_hud.set_cinematic_hud_hidden(true)
 	if _touch_controls != null:
 		_touch_controls.set_suppressed(true)
@@ -4191,7 +4328,12 @@ func _wire_multiplayer_signals() -> void:
 	if NetClient.is_online():
 		for pid in NetClient.active_peers.keys():
 			if str(pid) != NetClient.local_id:
-				_spawn_remote_peer(NetClient.active_peers[pid])
+				var peer_d: Dictionary = NetClient.active_peers[pid]
+				_spawn_remote_peer(peer_d)
+				var pfac_init: String = str(peer_d.get("faction", "empire"))
+				while _count_team_pilots(pfac_init) > 6:
+					if _replace_bot_with_hyperspace_exit(pfac_init) == null:
+						break
 
 func _unwire_multiplayer_signals() -> void:
 	if NetClient.peer_joined.is_connected(_on_mp_peer_joined):
@@ -4237,22 +4379,101 @@ func _spawn_remote_peer(peer: Dictionary) -> void:
 		"target_pos": Vector3.ZERO,
 		"target_rot": Vector3.ZERO,
 	}
-	if holder.faction != SquadronState.selected_faction:
+	var player_fac: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
+	if holder.faction != player_fac:
 		_enemy_units.append(holder)
 		_radar_contacts.append({"node": holder, "team": "enemy"})
 	else:
+		_ally_units.append(holder)
 		_radar_contacts.append({"node": holder, "team": "ally"})
 
-func _on_mp_peer_joined(peer: Dictionary) -> void:
+func _remove_node_from_radar(target_node: Node3D) -> void:
+	for ri in range(_radar_contacts.size() - 1, -1, -1):
+		var rc: Variant = _radar_contacts[ri]
+		if rc is Dictionary and (rc as Dictionary).get("node", null) == target_node:
+			_radar_contacts.remove_at(ri)
+
+func _count_team_pilots(fac: String) -> int:
+	var cnt: int = 0
+	var player_fac: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
+	if fac == player_fac:
+		cnt += 1
+	if _player2 != null and is_instance_valid(_player2) and _player2.faction == fac:
+		cnt += 1
+	for pid in _remote_peers.keys():
+		var rp: Dictionary = _remote_peers[pid]
+		if str(rp.get("faction", "")) == fac:
+			cnt += 1
+	for b in _all_bots:
+		if not is_instance_valid(b):
+			continue
+		if b.faction == fac and not b.is_hyperspace_exiting:
+			cnt += 1
+	return cnt
+
+func _replace_bot_with_hyperspace_exit(fac: String) -> AiSquadronShip:
+	var ppos: Vector3 = _player.global_position if (_player != null and is_instance_valid(_player)) else Vector3.ZERO
+	var best: AiSquadronShip = null
+	var best_is_hero: bool = true
+	var best_d2: float = -1.0
+	for b in _all_bots:
+		if not is_instance_valid(b):
+			continue
+		if b.faction != fac or not b.alive or b.is_hyperspace_exiting:
+			continue
+		var is_h: bool = ShipCatalog.is_hero_ship(b.ship_id)
+		var d2: float = ppos.distance_squared_to(b.global_position)
+		if best == null or (best_is_hero and not is_h) or (is_h == best_is_hero and d2 > best_d2):
+			best = b
+			best_is_hero = is_h
+			best_d2 = d2
+	if best == null:
+		return null
+	best.set_spatial_engine_active(false)
+	_all_bots.erase(best)
+	_enemy_units.erase(best)
+	_ally_units.erase(best)
+	_remove_node_from_radar(best)
+	for qi in range(_bot_respawn_queue.size() - 1, -1, -1):
+		if _bot_respawn_queue[qi].get("unit", null) == best:
+			_bot_respawn_queue.remove_at(qi)
+	best.jump_to_hyperspace_and_despawn()
+	if _hud != null:
+		_hud.show_notice("%s -> HYPERSPACE (PILOT SLOT)" % best.callsign, Color(0.56, 0.90, 1.0), 2.2)
+	return best
+
+func simulate_mp_peer_join_for_test(peer: Dictionary) -> AiSquadronShip:
 	_spawn_remote_peer(peer)
-	_hud.show_notice("PILOT JOINED: " + str(peer.get("name", "Pilot")), Color(0.54, 0.92, 1.0), 2.2)
+	var pfac: String = str(peer.get("faction", "empire"))
+	var exiting_bot: AiSquadronShip = null
+	while _count_team_pilots(pfac) > 6:
+		var b: AiSquadronShip = _replace_bot_with_hyperspace_exit(pfac)
+		if b == null:
+			break
+		exiting_bot = b
+	if exiting_bot == null and _hud != null:
+		_hud.show_notice("PILOT JOINED: " + str(peer.get("name", "Pilot")), Color(0.54, 0.92, 1.0), 2.2)
+	return exiting_bot
+
+func _on_mp_peer_joined(peer: Dictionary) -> void:
+	simulate_mp_peer_join_for_test(peer)
 
 func _on_mp_peer_left(pid: String) -> void:
-	if _remote_peers.has(pid):
-		var n: Node3D = _remote_peers[pid]["node"]
+	if not _remote_peers.has(pid):
+		return
+	var rp: Dictionary = _remote_peers[pid]
+	var left_fac: String = str(rp.get("faction", "empire"))
+	var n: Node3D = rp.get("node", null) as Node3D
+	if n != null:
+		_enemy_units.erase(n)
+		_ally_units.erase(n)
+		_remove_node_from_radar(n)
 		if is_instance_valid(n):
 			n.queue_free()
-		_remote_peers.erase(pid)
+	_remote_peers.erase(pid)
+	if (SquadronState.mp_rotating_mode or SquadronState.mp_online_match) and _count_team_pilots(left_fac) < 6:
+		_bot_spawn_seq += 1
+		_spawn_single_bot(left_fac, _bot_spawn_seq)
 
 func _on_mp_peer_state(pid: String, msg: Dictionary) -> void:
 	if not _remote_peers.has(pid):
@@ -4341,7 +4562,7 @@ func _update_physical_collisions_for(pl: PlayerStarfighter, hud: FlightHUD) -> v
 	if pl == null:
 		return
 	var iid: int = pl.get_instance_id()
-	if not pl.alive or bool(pl.get("_in_preview")) or (_hyperspace_arrival != null and is_instance_valid(_hyperspace_arrival)):
+	if not pl.alive or bool(pl.get("_in_preview")) or pl.is_vulture_walking() or (_hyperspace_arrival != null and is_instance_valid(_hyperspace_arrival)):
 		_prev_collision_pos.erase(iid)
 		if hud != null:
 			hud.set_altitude_warning(false)
@@ -4957,13 +5178,50 @@ func _update_geonosis_battle(delta: float) -> void:
 		var rz := randf_range(-340.0, 40.0)
 		_vfx.spawn_explosion(Vector3(rx, -92.0, rz), randf_range(3.2, 5.2), Color(1.0, 0.52, 0.14))
 
+func _update_spatial_bot_audio(delta: float) -> void:
+	_spatial_audio_t += delta
+	if _spatial_audio_t < 0.25:
+		return
+	_spatial_audio_t = 0.0
+	var cam: Camera3D = _player.get_active_camera() if (_player != null and is_instance_valid(_player)) else (get_viewport().get_camera_3d() if get_viewport() != null else null)
+	if cam == null or not is_instance_valid(cam):
+		for b in _all_bots:
+			if is_instance_valid(b):
+				b.set_spatial_engine_active(false)
+		return
+	var cam_pos: Vector3 = cam.global_position
+	var max_d2: float = 380.0 * 380.0
+	var candidates: Array[Dictionary] = []
+	for b in _all_bots:
+		if not is_instance_valid(b):
+			continue
+		if not b.alive or b.is_hyperspace_exiting:
+			b.set_spatial_engine_active(false)
+			continue
+		var d2: float = cam_pos.distance_squared_to(b.global_position)
+		if d2 <= max_d2:
+			candidates.append({"bot": b, "chasing": b.is_chasing_player(), "d2": d2})
+		else:
+			b.set_spatial_engine_active(false)
+	candidates.sort_custom(func(a: Dictionary, c: Dictionary) -> bool:
+		var ac: bool = bool(a["chasing"])
+		var cc: bool = bool(c["chasing"])
+		if ac != cc:
+			return ac
+		return float(a["d2"]) < float(c["d2"])
+	)
+	for i in range(candidates.size()):
+		var bot_u: AiSquadronShip = candidates[i]["bot"] as AiSquadronShip
+		bot_u.set_spatial_engine_active(i < 4)
+
 func _process(delta: float) -> void:
 	if VRManager.vr_active and VRManager.ctrl_menu_pressed:
 		SquadronState.go_to("res://scenes/main_menu.tscn")
 		return
 	_update_mobile_drs(delta)
+	_update_spatial_bot_audio(delta)
 	if _touch_controls != null and _player != null:
-		var sup_t: bool = _paused or _round_over or (_hud != null and _hud.is_cinematic_hud_hidden()) or (not _player.alive) or (_hyperspace_arrival != null and is_instance_valid(_hyperspace_arrival))
+		var sup_t: bool = _paused or _round_over or (_hud != null and (_hud.is_cinematic_hud_hidden() or _hud.is_respawn_picker_open())) or (not _player.alive) or (_hyperspace_arrival != null and is_instance_valid(_hyperspace_arrival))
 		_touch_controls.set_suppressed(sup_t)
 	var tid: String = str(_theater["id"])
 	if _lens_fx != null and _player != null:
@@ -5029,15 +5287,40 @@ func _process(delta: float) -> void:
 		_weather_gpu.global_position = _player.global_position + Vector3(0.0, 22.0, 0.0)
 	_update_physical_collisions(delta)
 
-	# Process bot respawn queue
+	# Process bot respawn queue (keep 50% NPC hero cap & player hero uniqueness safe on respawn)
+	var player_fac_rq: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
 	for bi in range(_bot_respawn_queue.size() - 1, -1, -1):
 		var rq: Dictionary = _bot_respawn_queue[bi]
 		rq["t"] = float(rq["t"]) - delta
 		if float(rq["t"]) <= 0.0:
-			var bu: AiSquadronShip = rq["unit"]
-			if is_instance_valid(bu):
-				var sy: float = 1665.0 if tid == "scarif" else 145.0
-				bu.respawn_at(Vector3(randf_range(-420.0, 420.0), sy + randf_range(-30.0, 80.0), randf_range(-480.0, 260.0)))
+			var bu: AiSquadronShip = rq["unit"] as AiSquadronShip
+			if is_instance_valid(bu) and _all_bots.has(bu) and not bu.is_hyperspace_exiting:
+				var hero_conflict: bool = false
+				if ShipCatalog.is_hero_ship(bu.ship_id):
+					var occ: Dictionary = get_npc_occupied_heroes(bu.faction)
+					var max_h: int = get_max_npc_heroes_for_faction(bu.faction)
+					if occ.has(bu.ship_id) or occ.size() >= max_h:
+						hero_conflict = true
+					elif bu.faction == player_fac_rq and _player != null and is_instance_valid(_player) and _player.ship_id == bu.ship_id:
+						hero_conflict = true
+					elif _player2 != null and is_instance_valid(_player2) and _player2.faction == bu.faction and _player2.ship_id == bu.ship_id:
+						hero_conflict = true
+				if hero_conflict:
+					var b_fac: String = bu.faction
+					var b_cs: String = bu.callsign
+					bu.set_spatial_engine_active(false)
+					_all_bots.erase(bu)
+					_enemy_units.erase(bu)
+					_ally_units.erase(bu)
+					_remove_node_from_radar(bu)
+					bu.queue_free()
+					_bot_spawn_seq += 1
+					var rep_bot: AiSquadronShip = _spawn_single_bot(b_fac, _bot_spawn_seq)
+					if rep_bot != null:
+						rep_bot.callsign = b_cs
+				else:
+					var sy: float = 1665.0 if tid == "scarif" else 145.0
+					bu.respawn_at(Vector3(randf_range(-420.0, 420.0), sy + randf_range(-30.0, 80.0), randf_range(-480.0, 260.0)))
 			_bot_respawn_queue.remove_at(bi)
 
 	# Smoothly interpolate remote multiplayer peers + send local state at 10 Hz
@@ -5124,7 +5407,7 @@ func _process(delta: float) -> void:
 		var now_s: bool = Input.is_joy_button_pressed(int(jid), JOY_BUTTON_START)
 		var prev_s: bool = bool(_pad_start_prev.get(jid, false))
 		_pad_start_prev[jid] = now_s
-		if now_s and not prev_s and _hud != null:
+		if now_s and not prev_s and _hud != null and not _hud.is_respawn_picker_open():
 			_hud.set_pause_open(not _hud.is_pause_open())
 			break
 

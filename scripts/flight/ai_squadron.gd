@@ -5,6 +5,7 @@ extends Node3D
 # Respects neutral_observer for Galaxy Explorer mode! Strictly 7-bit ASCII.
 
 signal destroyed(unit: AiSquadronShip, by_player: bool)
+signal exited_hyperspace(unit: AiSquadronShip)
 
 var display_name: String = "Fighter"
 var callsign: String = "Wingman"
@@ -15,6 +16,7 @@ var hit_radius: float = 9.5
 var hp: float = 65.0
 var max_hp: float = 65.0
 var alive: bool = true
+var is_hyperspace_exiting: bool = false
 var neutral_observer: bool = false
 var velocity_world: Vector3 = Vector3.ZERO
 var kills: int = 0
@@ -35,6 +37,7 @@ var _fire_cd: float = 1.2
 var _laser_col: Color = Color(0.28, 1.0, 0.32)
 var _state: String = "dogfight"
 var _state_t: float = 0.0
+var _chase_t: float = 0.0
 var _evade_dir: Vector3 = Vector3.RIGHT
 var _current_target: Node3D = null
 var _bank_vis: float = 0.0
@@ -51,6 +54,70 @@ var _crash_fx: StarshipCrashFX = null
 var _crash_in_space: bool = false
 var _crash_floor_y: float = -135.0
 var _crash_is_water: bool = false
+
+var _eng_3d: AudioStreamPlayer3D = null
+var _spatial_eng_on: bool = false
+var _prev_cam_dist: float = 9999.0
+var _prev_closing: bool = false
+var _flyby_cd: float = 0.0
+var _laser_sfx_cd: float = 0.0
+
+var _hs_exit_t: float = -1.0
+var _hs_start_pos: Vector3 = Vector3.ZERO
+var _hs_fwd: Vector3 = Vector3.FORWARD
+var _hs_flare: Node3D = null
+var _hs_flare_mat: ShaderMaterial = null
+var _hs_streak_mat: ShaderMaterial = null
+var _hs_base_scale: Vector3 = Vector3.ONE
+var _hs_done: bool = false
+
+const HS_STARFLASH_SHADER: String = """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled;
+
+uniform vec3 core_col : source_color = vec3(0.88, 0.96, 1.0);
+uniform vec3 halo_col : source_color = vec3(0.28, 0.72, 1.0);
+uniform float intensity = 4.5;
+
+void fragment() {
+	vec2 p = UV * 2.0 - vec2(1.0);
+	float r = length(p);
+	float radial = exp(-r * r * 6.5) * smoothstep(1.0, 0.22, r);
+	float h_spike = exp(-abs(p.y) * 14.0) * exp(-abs(p.x) * 2.4) * smoothstep(1.0, 0.15, abs(p.x));
+	float v_spike = exp(-abs(p.x) * 18.0) * exp(-abs(p.y) * 3.6) * smoothstep(1.0, 0.15, abs(p.y));
+	float core = exp(-r * r * 26.0);
+	float w = radial * 0.85 + h_spike * 0.72 + v_spike * 0.36 + core * 1.15;
+	vec3 col = mix(halo_col, core_col, clamp(core * 0.85 + radial * 0.35, 0.0, 1.0));
+	ALBEDO = col * w * intensity;
+	ALPHA = clamp(w, 0.0, 1.0);
+}
+"""
+
+const HS_STREAK_SHADER: String = """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled;
+
+uniform vec3 core_col : source_color = vec3(0.88, 0.97, 1.0);
+uniform vec3 trail_col : source_color = vec3(0.24, 0.68, 1.0);
+uniform float intensity = 3.8;
+uniform float streak_len = 24.0;
+varying float v_along;
+
+void vertex() {
+	v_along = clamp(VERTEX.y / max(streak_len, 0.001) + 0.5, 0.0, 1.0);
+}
+
+void fragment() {
+	float head_fade = smoothstep(0.0, 0.08, v_along);
+	float tail_fade = pow(clamp(1.0 - v_along, 0.0, 1.0), 2.1);
+	float ndv = clamp(abs(dot(normalize(NORMAL), normalize(VIEW))), 0.0, 1.0);
+	float fres = pow(ndv, 1.9);
+	float w = head_fade * tail_fade * fres;
+	vec3 col = mix(trail_col, core_col, clamp(pow(1.0 - v_along, 1.5) * fres * 0.85, 0.0, 1.0));
+	ALBEDO = col * w * intensity;
+	ALPHA = clamp(w, 0.0, 1.0);
+}
+"""
 
 func _ready() -> void:
 	process_priority = -8
@@ -89,8 +156,192 @@ func setup(p_ship_id: String, p_faction: String, center: Vector3, orbit_r: float
 	_last_pos = global_position if is_inside_tree() else position
 	_fire_cd = randf_range(0.65, 1.55)
 	_target_pick_t = randf_range(0.2, 1.2)
+	_eng_3d = AudioStreamPlayer3D.new()
+	_eng_3d.name = "EngineAudio3D"
+	_eng_3d.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
+	_eng_3d.unit_size = 24.0
+	_eng_3d.max_distance = 360.0
+	_eng_3d.doppler_tracking = AudioStreamPlayer3D.DOPPLER_TRACKING_IDLE_STEP
+	_eng_3d.volume_db = -12.5
+	var eng_stream: AudioStream = FlightAudio.get_engine_stream(ship_id)
+	if eng_stream != null:
+		_eng_3d.stream = eng_stream
+	add_child(_eng_3d)
+	_eng_3d.finished.connect(_on_eng_3d_finished)
 	if _vfx != null:
 		_vfx.register_target(self)
+
+func _on_eng_3d_finished() -> void:
+	if _eng_3d == null or not is_instance_valid(_eng_3d):
+		return
+	if _spatial_eng_on and alive and not is_hyperspace_exiting and _eng_3d.is_inside_tree() and _eng_3d.stream != null:
+		_eng_3d.play()
+
+func set_spatial_engine_active(active: bool) -> void:
+	_spatial_eng_on = active
+	if _eng_3d == null or not is_instance_valid(_eng_3d):
+		return
+	if DisplayServer.get_name() == "headless":
+		if not active and _eng_3d.playing:
+			_eng_3d.stop()
+		return
+	if active and alive and not is_hyperspace_exiting and _eng_3d.is_inside_tree() and _eng_3d.stream != null:
+		if not _eng_3d.playing:
+			_eng_3d.play()
+	else:
+		if _eng_3d.playing:
+			_eng_3d.stop()
+
+func is_chasing_player() -> bool:
+	return alive and not is_hyperspace_exiting and _state == "chase" and _current_target != null and _current_target == _player_target
+
+func _build_hyperspace_flare() -> Node3D:
+	var root: Node3D = Node3D.new()
+	root.name = "HyperspaceExitFlare"
+
+	var star_sh: Shader = Shader.new()
+	star_sh.code = HS_STARFLASH_SHADER
+	_hs_flare_mat = ShaderMaterial.new()
+	_hs_flare_mat.shader = star_sh
+	_hs_flare_mat.set_shader_parameter("core_col", Color(0.92, 0.98, 1.0))
+	_hs_flare_mat.set_shader_parameter("halo_col", Color(0.26, 0.72, 1.0))
+	_hs_flare_mat.set_shader_parameter("intensity", 4.2)
+
+	var streak_sh: Shader = Shader.new()
+	streak_sh.code = HS_STREAK_SHADER
+	_hs_streak_mat = ShaderMaterial.new()
+	_hs_streak_mat.shader = streak_sh
+	_hs_streak_mat.set_shader_parameter("core_col", Color(0.90, 0.98, 1.0))
+	_hs_streak_mat.set_shader_parameter("trail_col", Color(0.22, 0.66, 1.0))
+	_hs_streak_mat.set_shader_parameter("intensity", 3.6)
+
+	var burst_sz: float = maxf(6.5, _extent * 1.65)
+	var star_angles: Array[Vector3] = [
+		Vector3(0.0, 0.0, 0.0),
+		Vector3(0.0, 90.0, 0.0),
+		Vector3(90.0, 0.0, 0.0),
+	]
+	for ang_d in star_angles:
+		var qm: QuadMesh = QuadMesh.new()
+		qm.size = Vector2(burst_sz * 1.45, burst_sz)
+		var qmi: MeshInstance3D = MeshInstance3D.new()
+		qmi.mesh = qm
+		qmi.rotation_degrees = ang_d
+		qmi.material_override = _hs_flare_mat
+		qmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(qmi)
+
+	var streak: MeshInstance3D = MeshInstance3D.new()
+	var sm: CylinderMesh = CylinderMesh.new()
+	sm.top_radius = maxf(0.14, _extent * 0.04)
+	sm.bottom_radius = maxf(0.95, _extent * 0.24)
+	sm.height = maxf(10.0, _extent * 2.4)
+	sm.radial_segments = 24
+	sm.cap_top = false
+	sm.cap_bottom = false
+	_hs_streak_mat.set_shader_parameter("streak_len", sm.height)
+	streak.mesh = sm
+	streak.rotation_degrees.x = 90.0
+	streak.position = Vector3(0.0, 0.0, sm.height * 0.48)
+	streak.material_override = _hs_streak_mat
+	streak.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(streak)
+
+	var core_streak: MeshInstance3D = MeshInstance3D.new()
+	var csm: CylinderMesh = CylinderMesh.new()
+	csm.top_radius = maxf(0.08, _extent * 0.02)
+	csm.bottom_radius = maxf(0.45, _extent * 0.11)
+	csm.height = maxf(10.0, _extent * 2.4)
+	csm.radial_segments = 24
+	csm.cap_top = false
+	csm.cap_bottom = false
+	core_streak.mesh = csm
+	core_streak.rotation_degrees.x = 90.0
+	core_streak.position = Vector3(0.0, 0.0, csm.height * 0.46)
+	core_streak.material_override = _hs_streak_mat
+	core_streak.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(core_streak)
+	return root
+
+func jump_to_hyperspace_and_despawn() -> void:
+	if is_hyperspace_exiting:
+		return
+	is_hyperspace_exiting = true
+	alive = false
+	_state = "hyperspace"
+	_chase_t = 0.0
+	_hs_done = false
+	set_spatial_engine_active(false)
+	_hs_start_pos = global_position if is_inside_tree() else position
+	var raw_fwd: Vector3 = -global_transform.basis.z if is_inside_tree() else Vector3.FORWARD
+	if raw_fwd.length_squared() < 0.001:
+		raw_fwd = Vector3.FORWARD
+	raw_fwd = raw_fwd.normalized()
+	raw_fwd.y = clampf(raw_fwd.y, -0.35, 0.35)
+	_hs_fwd = raw_fwd.normalized()
+	_hs_base_scale = _model.scale if (_model != null and is_instance_valid(_model)) else Vector3.ONE
+	if _hs_flare != null and is_instance_valid(_hs_flare):
+		_hs_flare.queue_free()
+	_hs_flare = _build_hyperspace_flare()
+	_hs_flare.position = Vector3(0.0, 0.0, _extent * 0.42)
+	_hs_flare.scale = Vector3.ONE * 0.35
+	add_child(_hs_flare)
+	FlightAudio.play_sfx_3d(_hs_start_pos, "hyperspace", -1.5, 950.0)
+	_hs_exit_t = 0.0
+
+func _process_hyperspace_exit(delta: float) -> void:
+	if delta <= 0.0 or _hs_done:
+		return
+	_hs_exit_t += delta
+	if _hs_exit_t < 0.32:
+		var u0: float = clampf(_hs_exit_t / 0.32, 0.0, 1.0)
+		var glide_spd: float = lerpf(_speed, _cruise_speed * 1.15, u0)
+		var cur_fwd: Vector3 = (-global_transform.basis.z).slerp(_hs_fwd, clampf(delta * 8.0, 0.0, 1.0)).normalized()
+		var nxt_p: Vector3 = global_position + cur_fwd * glide_spd * delta
+		var ref_up: Vector3 = Vector3.UP if absf(cur_fwd.y) < 0.96 else Vector3.RIGHT
+		if is_inside_tree():
+			look_at_from_position(nxt_p, nxt_p + cur_fwd * 40.0, ref_up)
+		else:
+			position = nxt_p
+		velocity_world = cur_fwd * glide_spd
+		_bank_vis = lerpf(_bank_vis, 0.0, clampf(delta * 8.0, 0.0, 1.0))
+		if _model != null and is_instance_valid(_model):
+			_model.rotation.z = _bank_vis
+		if _hs_flare != null and is_instance_valid(_hs_flare):
+			var pulse: float = lerpf(0.35, 1.35, u0 * u0) * (1.0 + 0.14 * sin(_hs_exit_t * 42.0))
+			_hs_flare.scale = Vector3.ONE * pulse
+		if _hs_flare_mat != null:
+			_hs_flare_mat.set_shader_parameter("intensity", lerpf(2.8, 7.5, u0))
+		if _hs_streak_mat != null:
+			_hs_streak_mat.set_shader_parameter("intensity", lerpf(1.4, 4.5, u0))
+	elif _hs_exit_t < 0.95:
+		var u1: float = clampf((_hs_exit_t - 0.32) / 0.63, 0.0, 1.0)
+		var accel_spd: float = lerpf(_cruise_speed * 1.15, 2100.0, u1 * u1 * u1)
+		var nxt_p2: Vector3 = global_position + _hs_fwd * accel_spd * delta
+		var ref_up2: Vector3 = Vector3.UP if absf(_hs_fwd.y) < 0.96 else Vector3.RIGHT
+		if is_inside_tree():
+			look_at_from_position(nxt_p2, nxt_p2 + _hs_fwd * 40.0, ref_up2)
+		else:
+			position = nxt_p2
+		velocity_world = _hs_fwd * accel_spd
+		if _model != null and is_instance_valid(_model):
+			var z_mul: float = lerpf(1.0, 16.0, u1 * u1)
+			var xy_mul: float = lerpf(1.0, 0.62, u1)
+			_model.scale = Vector3(_hs_base_scale.x * xy_mul, _hs_base_scale.y * xy_mul, _hs_base_scale.z * z_mul)
+		if _hs_flare != null and is_instance_valid(_hs_flare):
+			var xy_f: float = lerpf(1.15, 1.85, u1) * (1.0 - 0.42 * u1)
+			var z_f: float = lerpf(1.1, 6.2, u1 * u1)
+			_hs_flare.scale = Vector3(xy_f, xy_f, z_f)
+		if _hs_flare_mat != null:
+			_hs_flare_mat.set_shader_parameter("intensity", lerpf(6.8, 10.5, sin(u1 * PI)))
+		if _hs_streak_mat != null:
+			_hs_streak_mat.set_shader_parameter("intensity", lerpf(4.2, 7.2, sin(u1 * PI)))
+	else:
+		_hs_done = true
+		visible = false
+		velocity_world = Vector3.ZERO
+		exited_hyperspace.emit(self)
+		queue_free()
 
 func set_enemy_pool(pool: Array[Node3D]) -> void:
 	_enemy_pool = pool
@@ -116,25 +367,36 @@ func _place_start() -> void:
 
 func respawn_at(pos: Vector3) -> void:
 	alive = true
+	is_hyperspace_exiting = false
+	_hs_exit_t = -1.0
+	_hs_done = false
 	hp = max_hp
 	visible = true
 	_state = "dogfight"
 	_state_t = 0.0
+	_chase_t = 0.0
 	_fire_cd = randf_range(0.9, 1.8)
 	_current_target = null
-	var to_center := (_center - pos).normalized()
+	_prev_cam_dist = 9999.0
+	_prev_closing = false
+	_flyby_cd = 1.0
+	_laser_sfx_cd = 0.0
+	var to_center: Vector3 = (_center - pos).normalized()
 	if to_center.length_squared() < 0.01:
 		to_center = Vector3.FORWARD
 	look_at_from_position(pos, pos + to_center * 80.0, Vector3.UP)
 	_last_pos = pos
 	velocity_world = to_center * _cruise_speed
+	if _spatial_eng_on:
+		set_spatial_engine_active(true)
 
 func apply_hit(dmg: float, from_player: bool) -> void:
 	if not alive:
 		return
 	hp -= dmg
-	if _damage_cooldown <= 0.0 and randf() < 0.65:
+	if _damage_cooldown <= 0.0 and (randf() < 0.65 or (_state == "chase" and hp < max_hp * 0.55)):
 		_state = "evade"
+		_chase_t = 0.0
 		_state_t = randf_range(1.6, 2.8)
 		_evade_dir = (global_transform.basis.x * (1.0 if randf() > 0.5 else -1.0) + Vector3.UP * randf_range(-0.4, 0.55)).normalized()
 		_damage_cooldown = 1.8
@@ -142,6 +404,8 @@ func apply_hit(dmg: float, from_player: bool) -> void:
 		alive = false
 		deaths += 1
 		visible = false
+		if _eng_3d != null and is_instance_valid(_eng_3d) and _eng_3d.playing:
+			_eng_3d.stop()
 		if _vfx != null:
 			_vfx.spawn_explosion(global_position, 2.2, Color(1.0, 0.58, 0.16), from_player)
 		if _crash_fx != null:
@@ -174,44 +438,90 @@ func _pick_target() -> Node3D:
 	return best
 
 func _process(delta: float) -> void:
+	if is_hyperspace_exiting:
+		_process_hyperspace_exit(delta)
+		return
 	if not alive or delta <= 0.0:
 		return
 	_damage_cooldown = maxf(0.0, _damage_cooldown - delta)
+	_flyby_cd = maxf(0.0, _flyby_cd - delta)
+	_laser_sfx_cd = maxf(0.0, _laser_sfx_cd - delta)
 	_target_pick_t -= delta
 	_state_t -= delta
+	_chase_t = maxf(0.0, _chase_t - delta)
 	if _target_pick_t <= 0.0:
 		_target_pick_t = randf_range(0.9, 1.8)
 		_current_target = _pick_target()
 
-	var cur_pos := global_position
-	var cur_fwd := -global_transform.basis.z
-	var desired_dir := cur_fwd
+	var cur_pos: Vector3 = global_position
+	var cur_fwd: Vector3 = -global_transform.basis.z
+	var desired_dir: Vector3 = cur_fwd
+	var tgt_spd: float = _cruise_speed
 
-	var dist_center := cur_pos.distance_to(_center)
+	var can_chase_player: bool = (
+		not neutral_observer
+		and _player_target != null
+		and is_instance_valid(_player_target)
+		and _current_target == _player_target
+		and bool(_player_target.get("alive"))
+		and str(_player_target.get("faction")) != faction
+	)
+
+	var dist_center: float = cur_pos.distance_to(_center)
 	if dist_center > maxf(950.0, _orbit_r * 2.4):
 		desired_dir = (_center - cur_pos).normalized()
 		_state = "patrol"
+		_chase_t = 0.0
 	elif _state == "evade" and _state_t > 0.0:
 		desired_dir = (cur_fwd + _evade_dir * 0.95).normalized()
+		tgt_spd = _cruise_speed * 1.14
 	elif _current_target != null and is_instance_valid(_current_target) and bool(_current_target.get("alive")):
-		_state = "dogfight"
-		var tpos := _current_target.global_position
-		var to_t := tpos - cur_pos
-		var dist_t := to_t.length()
-		if dist_t < 95.0:
+		var tpos: Vector3 = _current_target.global_position
+		var to_t: Vector3 = tpos - cur_pos
+		var dist_t: float = to_t.length()
+		var tvel: Vector3 = Vector3.ZERO
+		if _current_target.get("velocity_world") != null:
+			tvel = _current_target.get("velocity_world")
+
+		var keep_chase: bool = false
+		if can_chase_player and _damage_cooldown <= 0.0:
+			if _state == "chase" and _chase_t > 0.0 and dist_t >= 75.0 and dist_t < 640.0:
+				keep_chase = true
+			elif _state != "chase" and dist_t >= 120.0 and dist_t <= 520.0:
+				_state = "chase"
+				_chase_t = randf_range(5.0, 9.0)
+				keep_chase = true
+
+		if keep_chase:
+			_state = "chase"
+			if dist_t < 200.0:
+				var lead_c: Vector3 = tpos + tvel * minf(dist_t / 620.0, 0.55)
+				desired_dir = (lead_c - cur_pos).normalized()
+			else:
+				var player_back: Vector3 = _player_target.global_transform.basis.z.normalized()
+				var pursuit_pt: Vector3 = tpos + player_back * 135.0
+				desired_dir = (pursuit_pt - cur_pos).normalized()
+			var p_spd: float = tvel.length()
+			if _player_target.get("speed") != null:
+				p_spd = maxf(p_spd, float(_player_target.get("speed")))
+			tgt_spd = clampf(p_spd * 1.12, _cruise_speed * 0.92, _cruise_speed * 1.22)
+		elif dist_t < (75.0 if _state == "chase" else 95.0):
 			_state = "evade"
+			_chase_t = 0.0
 			_state_t = randf_range(1.8, 2.8)
 			_evade_dir = (global_transform.basis.x * (1.0 if randf() > 0.5 else -1.0) + Vector3.UP * randf_range(0.15, 0.55)).normalized()
 			desired_dir = _evade_dir
+			tgt_spd = _cruise_speed * 1.14
 		else:
-			var tvel: Vector3 = Vector3.ZERO
-			if _current_target.get("velocity_world") != null:
-				tvel = _current_target.get("velocity_world")
-			var lead_pt := tpos + tvel * minf(dist_t / 620.0, 0.65)
+			_state = "dogfight"
+			_chase_t = 0.0
+			var lead_pt: Vector3 = tpos + tvel * minf(dist_t / 620.0, 0.65)
 			desired_dir = (lead_pt - cur_pos).normalized()
 	else:
+		_state = "patrol"
+		_chase_t = 0.0
 		_angle += delta * 0.34
-		var patrol_pt := _center + Vector3(cos(_angle) * _orbit_r, sin(_angle * 1.7) * 55.0, sin(_angle) * _orbit_r * 0.85)
+		var patrol_pt: Vector3 = _center + Vector3(cos(_angle) * _orbit_r, sin(_angle * 1.7) * 55.0, sin(_angle) * _orbit_r * 0.85)
 		desired_dir = (patrol_pt - cur_pos).normalized()
 
 	# Keep above terrain/cloud floor cleanly
@@ -220,22 +530,21 @@ func _process(delta: float) -> void:
 	elif cur_pos.y > _center.y + 380.0:
 		desired_dir = (desired_dir - Vector3(0.0, 0.45, 0.0)).normalized()
 
-	var max_ang := _max_turn_rate * delta
-	var cur_ang := cur_fwd.angle_to(desired_dir)
-	var new_fwd := cur_fwd
+	var max_ang: float = _max_turn_rate * delta
+	var cur_ang: float = cur_fwd.angle_to(desired_dir)
+	var new_fwd: Vector3 = cur_fwd
 	if cur_ang > 0.001:
-		var t_rot := clampf(max_ang / maxf(0.001, cur_ang), 0.0, 1.0)
+		var t_rot: float = clampf(max_ang / maxf(0.001, cur_ang), 0.0, 1.0)
 		new_fwd = cur_fwd.slerp(desired_dir, t_rot).normalized()
 
-	var turn_side := cur_fwd.cross(new_fwd).dot(Vector3.UP)
+	var turn_side: float = cur_fwd.cross(new_fwd).dot(Vector3.UP)
 	_bank_vis = lerpf(_bank_vis, clampf(turn_side * 18.0, -0.78, 0.78), clampf(delta * 5.0, 0.0, 1.0))
 
-	var tgt_spd := _cruise_speed * (1.14 if _state == "evade" else 1.0)
 	_speed = lerpf(_speed, tgt_spd, clampf(delta * 2.2, 0.0, 1.0))
-	var nxt_pos := cur_pos + new_fwd * _speed * delta
+	var nxt_pos: Vector3 = cur_pos + new_fwd * _speed * delta
 	if nxt_pos.y < _min_y + 18.0:
 		nxt_pos.y = _min_y + 18.0
-	var ref_up := Vector3.UP if absf(new_fwd.y) < 0.96 else Vector3.RIGHT
+	var ref_up: Vector3 = Vector3.UP if absf(new_fwd.y) < 0.96 else Vector3.RIGHT
 	look_at_from_position(nxt_pos, nxt_pos + new_fwd * 40.0, ref_up)
 	if _model != null:
 		_model.rotation.z = _bank_vis
@@ -247,23 +556,54 @@ func _process(delta: float) -> void:
 	velocity_world = (nxt_pos - _last_pos) / maxf(0.001, delta)
 	_last_pos = nxt_pos
 
+	# 3D Spatial Engine Hum pitch & chase-boosted volume
+	if _spatial_eng_on and _eng_3d != null and is_instance_valid(_eng_3d) and _eng_3d.is_inside_tree() and _eng_3d.stream != null and DisplayServer.get_name() != "headless":
+		if not _eng_3d.playing:
+			_eng_3d.play()
+		var spd_ratio: float = clampf(_speed / maxf(1.0, _cruise_speed), 0.65, 1.45)
+		var eng_pitch: float = clampf(0.86 + (spd_ratio - 0.85) * 0.42, 0.78, 1.32)
+		var eng_vol: float = -9.5 if _state == "chase" else -12.5
+		_eng_3d.pitch_scale = lerpf(_eng_3d.pitch_scale, eng_pitch, clampf(delta * 4.0, 0.0, 1.0))
+		_eng_3d.volume_db = lerpf(_eng_3d.volume_db, eng_vol, clampf(delta * 4.0, 0.0, 1.0))
+
+	# 3D Doppler Flyby Whoosh on closest approach past active camera
+	var vp_a: Viewport = get_viewport()
+	var cam_a: Camera3D = vp_a.get_camera_3d() if vp_a != null else null
+	if cam_a != null and is_instance_valid(cam_a):
+		var cam_dist: float = nxt_pos.distance_to(cam_a.global_position)
+		if _prev_cam_dist < 9000.0:
+			var is_closing: bool = cam_dist < _prev_cam_dist
+			if _prev_closing and not is_closing and cam_dist < 85.0 and _flyby_cd <= 0.0:
+				var rel_vel: Vector3 = velocity_world
+				if _player_target != null and is_instance_valid(_player_target) and _player_target.get("velocity_world") != null:
+					var p_vel: Vector3 = _player_target.get("velocity_world")
+					rel_vel = velocity_world - p_vel
+				var rel_speed: float = maxf(rel_vel.length(), _speed)
+				if rel_speed > 55.0:
+					FlightAudio.play_flyby_3d(global_position, ship_id, -2.5, clampf(rel_speed / 145.0, 0.85, 1.35))
+					_flyby_cd = 3.2
+			_prev_closing = is_closing
+		else:
+			_prev_closing = false
+		_prev_cam_dist = cam_dist
+
 	_fire_cd -= delta
 	if _fire_cd <= 0.0 and _vfx != null and _current_target != null and is_instance_valid(_current_target) and bool(_current_target.get("alive")):
-		var tpos := _current_target.global_position
-		var dist_t := nxt_pos.distance_to(tpos)
-		if dist_t < 760.0:
-			var tvel: Vector3 = Vector3.ZERO
+		var tpos_f: Vector3 = _current_target.global_position
+		var dist_tf: float = nxt_pos.distance_to(tpos_f)
+		if dist_tf < 760.0:
+			var tvel_f: Vector3 = Vector3.ZERO
 			if _current_target.get("velocity_world") != null:
-				tvel = _current_target.get("velocity_world")
-			var aim_dir := (tpos + tvel * minf(dist_t / 600.0, 0.6) - nxt_pos).normalized()
-			var ang_to := new_fwd.angle_to(aim_dir)
+				tvel_f = _current_target.get("velocity_world")
+			var aim_dir: Vector3 = (tpos_f + tvel_f * minf(dist_tf / 600.0, 0.6) - nxt_pos).normalized()
+			var ang_to: float = new_fwd.angle_to(aim_dir)
 			if ang_to < 0.34:
 				_fire_cd = randf_range(0.65, 1.45)
-				var spread := Vector3(randf_range(-0.04, 0.04), randf_range(-0.03, 0.03), randf_range(-0.04, 0.04))
-				var bolt_d := (aim_dir + spread).normalized()
-				var is_vs_player := _current_target.is_in_group("player")
-				var dmg := 7.0 if is_vs_player else 14.0
-				var muzzle_p := nxt_pos + new_fwd * (_extent * 0.50)
+				var spread: Vector3 = Vector3(randf_range(-0.04, 0.04), randf_range(-0.03, 0.03), randf_range(-0.04, 0.04))
+				var bolt_d: Vector3 = (aim_dir + spread).normalized()
+				var is_vs_player: bool = _current_target.is_in_group("player")
+				var dmg: float = 7.0 if is_vs_player else 14.0
+				var muzzle_p: Vector3 = nxt_pos + new_fwd * (_extent * 0.50)
 				var cm_n: Marker3D = null
 				if not _cannon_markers.is_empty():
 					cm_n = _cannon_markers[_cannon_i % _cannon_markers.size()]
@@ -271,9 +611,13 @@ func _process(delta: float) -> void:
 					if is_instance_valid(cm_n):
 						muzzle_p = cm_n.global_position
 				_vfx.fire_bolt(muzzle_p, bolt_d, 600.0, _laser_col, 1.0, 1.0, faction, dmg, false)
-				var cam_a := get_viewport().get_camera_3d()
-				if cam_a != null and cm_n != null and nxt_pos.distance_to(cam_a.global_position) < 450.0:
-					_vfx.spawn_muzzle_flash(cm_n, Vector3.ZERO, _laser_col, clampf(_extent / 12.0, 0.65, 1.25))
+				if cam_a != null and is_instance_valid(cam_a):
+					var fire_cam_d: float = nxt_pos.distance_to(cam_a.global_position)
+					if cm_n != null and fire_cam_d < 450.0:
+						_vfx.spawn_muzzle_flash(cm_n, Vector3.ZERO, _laser_col, clampf(_extent / 12.0, 0.65, 1.25))
+					if fire_cam_d < 420.0 and _laser_sfx_cd <= 0.0:
+						FlightAudio.play_laser_3d(muzzle_p, ship_id, -5.5)
+						_laser_sfx_cd = 0.24
 			else:
 				_fire_cd = 0.25
 		else:

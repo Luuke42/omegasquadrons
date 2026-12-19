@@ -113,6 +113,8 @@ static func is_non_solid_node(node: Node) -> bool:
 		return false
 	if "winglower" in lo:
 		return false
+	if ("missile_frigate" in lo) or ("missilefrigate" in lo):
+		return false
 
 	for tok in NON_SOLID_TOKENS:
 		if tok in lo:

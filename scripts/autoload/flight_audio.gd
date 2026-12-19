@@ -16,6 +16,9 @@ var _engine: AudioStreamPlayer
 var _atmo_player: AudioStreamPlayer
 var _pool: Array[AudioStreamPlayer] = []
 var _pool_i: int = 0
+var _audio_3d_root: Node3D = null
+var _pool_3d: Array[AudioStreamPlayer3D] = []
+var _pool_3d_i: int = 0
 var _cache: Dictionary = {}
 var _cur_track: String = ""
 var _cur_engine_ship: String = ""
@@ -186,12 +189,87 @@ func _pick_stream(paths: Array) -> AudioStream:
 func _play_stream(stream: AudioStream, vol_db: float, pitch: float = 1.0) -> void:
 	if stream == null or _pool.is_empty():
 		return
-	var p := _pool[_pool_i]
+	var p: AudioStreamPlayer = _pool[_pool_i]
 	_pool_i = (_pool_i + 1) % _pool.size()
 	p.stream = stream
 	p.volume_db = vol_db
 	p.pitch_scale = pitch
 	p.play()
+
+func _build_pool_3d() -> void:
+	_pool_3d.clear()
+	_pool_3d_i = 0
+	if _audio_3d_root == null or not is_instance_valid(_audio_3d_root):
+		return
+	for ch in _audio_3d_root.get_children():
+		ch.queue_free()
+	for i in range(12):
+		var p3d: AudioStreamPlayer3D = AudioStreamPlayer3D.new()
+		p3d.name = "Sfx3D_%d" % i
+		p3d.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
+		p3d.unit_size = 38.0
+		p3d.max_distance = 480.0
+		p3d.doppler_tracking = AudioStreamPlayer3D.DOPPLER_TRACKING_IDLE_STEP
+		_audio_3d_root.add_child(p3d)
+		_pool_3d.append(p3d)
+
+func set_audio_3d_parent(parent_node: Node3D) -> void:
+	if _audio_3d_root != null and not is_instance_valid(_audio_3d_root):
+		_audio_3d_root = null
+		_pool_3d.clear()
+		_pool_3d_i = 0
+	if parent_node == null or not is_instance_valid(parent_node):
+		if _audio_3d_root != null and is_instance_valid(_audio_3d_root):
+			for p3d in _pool_3d:
+				if p3d != null and is_instance_valid(p3d) and p3d.playing:
+					p3d.stop()
+			if _audio_3d_root.get_parent() != null:
+				_audio_3d_root.get_parent().remove_child(_audio_3d_root)
+			_audio_3d_root.queue_free()
+		_audio_3d_root = null
+		_pool_3d.clear()
+		_pool_3d_i = 0
+		return
+	if _audio_3d_root == null:
+		_audio_3d_root = Node3D.new()
+		_audio_3d_root.name = "FlightAudio3DPool"
+		parent_node.add_child(_audio_3d_root)
+		_build_pool_3d()
+		return
+	if _audio_3d_root.get_parent() != parent_node:
+		for p3d in _pool_3d:
+			if p3d != null and is_instance_valid(p3d) and p3d.playing:
+				p3d.stop()
+		if _audio_3d_root.get_parent() != null:
+			_audio_3d_root.get_parent().remove_child(_audio_3d_root)
+		parent_node.add_child(_audio_3d_root)
+	var need_rebuild: bool = _pool_3d.size() != 12
+	if not need_rebuild:
+		for p3d in _pool_3d:
+			if p3d == null or not is_instance_valid(p3d):
+				need_rebuild = true
+				break
+	if need_rebuild:
+		_build_pool_3d()
+
+func _play_stream_3d(world_pos: Vector3, stream: AudioStream, vol_db: float, pitch: float = 1.0, unit_sz: float = 38.0, max_dist: float = 480.0) -> void:
+	if stream == null:
+		return
+	if _audio_3d_root == null or not is_instance_valid(_audio_3d_root) or not _audio_3d_root.is_inside_tree():
+		return
+	if _pool_3d.is_empty():
+		return
+	var p3d: AudioStreamPlayer3D = _pool_3d[_pool_3d_i]
+	_pool_3d_i = (_pool_3d_i + 1) % _pool_3d.size()
+	if p3d == null or not is_instance_valid(p3d) or not p3d.is_inside_tree():
+		return
+	p3d.global_position = world_pos
+	p3d.stream = stream
+	p3d.volume_db = vol_db
+	p3d.pitch_scale = clampf(pitch, 0.25, 3.0)
+	p3d.unit_size = unit_sz
+	p3d.max_distance = max_dist
+	p3d.play()
 
 func get_music_catalog() -> Dictionary:
 	return {
@@ -263,27 +341,34 @@ func set_hangar_ambience(on: bool) -> void:
 	else:
 		_ambience.stop()
 
-func start_engine(ship_id: String) -> void:
+func _resolve_engine_path(ship_id: String) -> String:
 	var p: String = str(ENGINE_MAP.get(ship_id, ""))
-	if p.is_empty():
-		var sl := ship_id.to_lower()
-		if "tie" in sl or "fo_tie" in sl or "clawcraft" in sl or "sith_fighter" in sl or "sith_interceptor" in sl:
-			p = "res://assets/fotg/sfx/eng_tie.mp3"
-		elif "eta2" in sl or "delta7" in sl or "naboo" in sl or "aurek" in sl:
-			p = "res://assets/fotg/sfx/eng_n1.mp3"
-		elif "vulture" in sl or "hyena" in sl or "nantex" in sl or "belbullab" in sl or "vong" in sl:
-			p = "res://assets/fotg/sfx/eng_vulture.mp3"
-		elif "lambda" in sl or "shuttle" in sl or "gunboat" in sl or "skipray" in sl or "reaper" in sl:
-			p = "res://assets/fotg/sfx/eng_lambda.mp3"
-		elif "falcon" in sl or "yt2400" in sl or "ebon_hawk" in sl or "moldycrow" in sl or "ravenclaw" in sl or "vt49" in sl or "punishing" in sl or "mist_hunter" in sl or "scimitar" in sl:
-			p = "res://assets/fotg/sfx/eng_falcon.mp3"
-		elif "ewing" in sl or "xj_wing" in sl or "xwing" in sl:
-			p = "res://assets/fotg/sfx/eng_xwing.mp3"
-		else:
-			p = "res://assets/fotg/sfx/eng_xwing.mp3"
-	var s := _load_stream(p)
+	if not p.is_empty():
+		return p
+	var sl: String = ship_id.to_lower()
+	if "tie" in sl or "fo_tie" in sl or "clawcraft" in sl or "sith_fighter" in sl or "sith_interceptor" in sl:
+		return "res://assets/fotg/sfx/eng_tie.mp3"
+	if "eta2" in sl or "delta7" in sl or "naboo" in sl or "aurek" in sl:
+		return "res://assets/fotg/sfx/eng_n1.mp3"
+	if "vulture" in sl or "hyena" in sl or "nantex" in sl or "belbullab" in sl or "vong" in sl:
+		return "res://assets/fotg/sfx/eng_vulture.mp3"
+	if "lambda" in sl or "shuttle" in sl or "gunboat" in sl or "skipray" in sl or "reaper" in sl:
+		return "res://assets/fotg/sfx/eng_lambda.mp3"
+	if "falcon" in sl or "yt2400" in sl or "ebon_hawk" in sl or "moldycrow" in sl or "ravenclaw" in sl or "vt49" in sl or "punishing" in sl or "mist_hunter" in sl or "scimitar" in sl:
+		return "res://assets/fotg/sfx/eng_falcon.mp3"
+	if "ewing" in sl or "xj_wing" in sl or "xwing" in sl:
+		return "res://assets/fotg/sfx/eng_xwing.mp3"
+	return "res://assets/fotg/sfx/eng_xwing.mp3"
+
+func get_engine_stream(ship_id: String) -> AudioStream:
+	var p: String = _resolve_engine_path(ship_id)
+	var s: AudioStream = _load_stream(p)
 	if s == null:
 		s = _load_stream("res://assets/fotg/sfx/eng_xwing.mp3")
+	return s
+
+func start_engine(ship_id: String) -> void:
+	var s: AudioStream = get_engine_stream(ship_id)
 	_engine.set_meta("active", true)
 	if s != null and (_cur_engine_ship != ship_id or not _engine.playing):
 		_cur_engine_ship = ship_id
@@ -339,32 +424,66 @@ func play_sfx(kind: String, vol_db: float = -8.5) -> void:
 	if s != null:
 		_play_stream(s, vol_db, _rng.randf_range(0.95, 1.05))
 
-func play_laser(ship_or_color, vol_db: float = -10.0) -> void:
-	var paths: Array = []
+func _resolve_laser_paths(ship_or_color) -> Array:
 	if ship_or_color is String:
-		var sid := str(ship_or_color)
+		var sid: String = str(ship_or_color)
 		if LASER_MAP.has(sid):
-			paths = LASER_MAP[sid]
-		else:
-			var sl := sid.to_lower()
-			if "tie" in sl or "fo_tie" in sl or "clawcraft" in sl or "lambda" in sl or "sentinel" in sl or "gunboat" in sl or "skipray" in sl:
-				paths = LASER_MAP["tie_fighter"]
-			elif "vulture" in sl or "hyena" in sl or "nantex" in sl or "belbullab" in sl or "cis_" in sl or "sith_" in sl or "vong" in sl:
-				paths = LASER_MAP["vulture"]
-			elif "falcon" in sl or "yt2400" in sl or "ebon_hawk" in sl or "moldycrow" in sl or "ravenclaw" in sl or "punishing" in sl or "mist_hunter" in sl:
-				paths = LASER_MAP["falcon"]
-			elif "naboo" in sl or "eta2" in sl or "delta7" in sl or "aurek" in sl:
-				paths = LASER_MAP["n1"]
-			else:
-				paths = LASER_MAP["xwing"]
-	elif ship_or_color is Color:
+			return LASER_MAP[sid]
+		var sl: String = sid.to_lower()
+		if "tie" in sl or "fo_tie" in sl or "clawcraft" in sl or "lambda" in sl or "sentinel" in sl or "gunboat" in sl or "skipray" in sl:
+			return LASER_MAP["tie_fighter"]
+		if "vulture" in sl or "hyena" in sl or "nantex" in sl or "belbullab" in sl or "cis_" in sl or "sith_" in sl or "vong" in sl:
+			return LASER_MAP["vulture"]
+		if "falcon" in sl or "yt2400" in sl or "ebon_hawk" in sl or "moldycrow" in sl or "ravenclaw" in sl or "punishing" in sl or "mist_hunter" in sl:
+			return LASER_MAP["falcon"]
+		if "naboo" in sl or "eta2" in sl or "delta7" in sl or "aurek" in sl:
+			return LASER_MAP["n1"]
+		return LASER_MAP["xwing"]
+	if ship_or_color is Color:
 		var c: Color = ship_or_color
 		if c.g > c.r and c.g > c.b:
-			paths = LASER_MAP["tie_fighter"]
-		else:
-			paths = LASER_MAP["xwing"]
-	else:
-		paths = LASER_MAP["xwing"]
-	var s := _pick_stream(paths)
+			return LASER_MAP["tie_fighter"]
+		return LASER_MAP["xwing"]
+	return LASER_MAP["xwing"]
+
+func play_laser(ship_or_color, vol_db: float = -10.0) -> void:
+	var paths: Array = _resolve_laser_paths(ship_or_color)
+	var s: AudioStream = _pick_stream(paths)
 	if s != null:
 		_play_stream(s, vol_db, _rng.randf_range(0.94, 1.06))
+
+func play_laser_3d(world_pos: Vector3, ship_or_color, vol_db: float = -4.0) -> void:
+	if _audio_3d_root == null or not is_instance_valid(_audio_3d_root) or not _audio_3d_root.is_inside_tree():
+		return
+	var paths: Array = _resolve_laser_paths(ship_or_color)
+	var s: AudioStream = _pick_stream(paths)
+	if s != null:
+		_play_stream_3d(world_pos, s, vol_db, _rng.randf_range(0.93, 1.07), 38.0, 480.0)
+
+func play_flyby_3d(world_pos: Vector3, ship_id: String, vol_db: float = -2.0, pitch: float = 1.0) -> void:
+	if _audio_3d_root == null or not is_instance_valid(_audio_3d_root) or not _audio_3d_root.is_inside_tree():
+		return
+	var sl: String = ship_id.to_lower()
+	var kind: String = "afterburner"
+	var use_pitch: float = pitch * 1.15
+	if "tie" in sl or "fo_tie" in sl or "imperial" in sl or "sith" in sl or "lambda" in sl or "sentinel" in sl or "gunboat" in sl or "skipray" in sl or "clawcraft" in sl or "reaper" in sl or "scimitar" in sl:
+		kind = "flyby_tie"
+		use_pitch = pitch
+	elif "vulture" in sl or "hyena" in sl or "nantex" in sl or "belbullab" in sl or "cis" in sl or "vong" in sl or "tridroid" in sl:
+		kind = "flyby_vulture"
+		use_pitch = pitch
+	var paths: Array = SFX_MAP.get(kind, [])
+	var s: AudioStream = _pick_stream(paths)
+	if s == null and kind != "afterburner":
+		s = _pick_stream(SFX_MAP.get("afterburner", []))
+		use_pitch = pitch * 1.15
+	if s != null:
+		_play_stream_3d(world_pos, s, vol_db, use_pitch, 45.0, 420.0)
+
+func play_sfx_3d(world_pos: Vector3, kind: String, vol_db: float = -4.0, max_dist: float = 560.0) -> void:
+	if _audio_3d_root == null or not is_instance_valid(_audio_3d_root) or not _audio_3d_root.is_inside_tree():
+		return
+	var paths: Array = SFX_MAP.get(kind, [])
+	var s: AudioStream = _pick_stream(paths)
+	if s != null:
+		_play_stream_3d(world_pos, s, vol_db, _rng.randf_range(0.95, 1.05), 38.0, max_dist)
