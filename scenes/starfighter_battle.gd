@@ -928,8 +928,9 @@ func _build_theater_world() -> void:
 
 			var cit := ShipCatalog.instantiate_glb("res://assets/env/scarif_citadel.glb", 460.0, 24.0, false)
 			var cit_aabb := ShipCatalog._calc_aabb(cit)
-			var cit_y := -165.0 - (cit_aabb.position.y if cit_aabb.size.length_squared() > 0.01 else -230.0)
+			var cit_y := -165.0 - 2.0 - (cit_aabb.position.y if cit_aabb.size.length_squared() > 0.01 else -230.0)
 			cit.position = Vector3(-310.0, cit_y, -520.0)
+			CinemaFX._disable_shadow_recursive(cit)
 			_surface_root.add_child(cit)
 
 			_add_hero_wingman("uwing", Vector3(-68.0, 148.0, 220.0), Vector3(-6.0, 16.0, -18.0), 1.0, _surface_root)
@@ -1884,85 +1885,6 @@ func _make_cloud_platform(radius: float, stem_h: float, tint: Color, is_hero: bo
 			node.add_child(ring_mi)
 	return node
 
-func _make_tipoca_hourglass_spire(height: float, base_r: float) -> Node3D:
-	# Sleek concave Tipoca City hourglass/chimney spire rising above dome clusters (BF2 Kamino ref)
-	var root := Node3D.new()
-	root.name = "TipocaHourglassSpire"
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var rings: int = 16
-	var sides: int = 24
-	var ring_pts: Array[PackedVector3Array] = []
-	for ri in range(rings + 1):
-		var t: float = float(ri) / float(rings)
-		var y: float = t * height
-		# Smooth flared bell base narrowing into slender neck + subtle rim lip at top
-		var neck: float = 0.25 + 0.75 * pow(1.0 - t, 2.35)
-		var lip: float = 0.045 * clampf((t - 0.86) / 0.14, 0.0, 1.0)
-		var rad: float = base_r * (neck + lip)
-		var ring := PackedVector3Array()
-		for si in range(sides):
-			var a: float = TAU * float(si) / float(sides)
-			ring.append(Vector3(cos(a) * rad, y, sin(a) * rad))
-		ring_pts.append(ring)
-	for ri in range(rings):
-		var r0 := ring_pts[ri]
-		var r1 := ring_pts[ri + 1]
-		for si in range(sides):
-			var sn: int = (si + 1) % sides
-			st.add_vertex(r0[si]); st.add_vertex(r1[sn]); st.add_vertex(r1[si])
-			st.add_vertex(r0[si]); st.add_vertex(r0[sn]); st.add_vertex(r1[sn])
-	# Top cap disc so spire reads solid from above (outward +Y normal)
-	var top_ring := ring_pts[rings]
-	var top_c := Vector3(0.0, height, 0.0)
-	for si in range(sides):
-		var sn: int = (si + 1) % sides
-		st.add_vertex(top_c); st.add_vertex(top_ring[si]); st.add_vertex(top_ring[sn])
-	st.generate_normals()
-
-	var hull_mat := StandardMaterial3D.new()
-	hull_mat.albedo_color = Color(0.66, 0.73, 0.78)
-	hull_mat.metallic = 0.46
-	hull_mat.roughness = 0.24
-	var body_mi := MeshInstance3D.new()
-	body_mi.mesh = st.commit()
-	body_mi.material_override = hull_mat
-	root.add_child(body_mi)
-
-	# Stepped circular saucer collar at base & glowing cool-white window bands
-	var collar_mi := MeshInstance3D.new()
-	var ccm := CylinderMesh.new()
-	ccm.top_radius = base_r * 1.06
-	ccm.bottom_radius = base_r * 1.24
-	ccm.height = height * 0.08
-	ccm.radial_segments = 24
-	collar_mi.mesh = ccm
-	collar_mi.material_override = hull_mat
-	collar_mi.position.y = height * 0.03
-	root.add_child(collar_mi)
-
-	var win_mat := StandardMaterial3D.new()
-	win_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	win_mat.albedo_color = Color(0.78, 0.92, 1.0)
-	win_mat.emission_enabled = true
-	win_mat.emission = Color(0.68, 0.88, 1.0)
-	win_mat.emission_energy_multiplier = 2.6
-	for wb in [[0.08, 1.01, 2.8], [0.22, 0.67, 2.2], [0.84, 0.285, 2.0]]:
-		var t_w: float = float(wb[0])
-		var r_w: float = base_r * float(wb[1])
-		var wmi := MeshInstance3D.new()
-		var wcm := CylinderMesh.new()
-		wcm.top_radius = r_w
-		wcm.bottom_radius = r_w
-		wcm.height = float(wb[2])
-		wcm.radial_segments = 24
-		wmi.mesh = wcm
-		wmi.material_override = win_mat
-		wmi.position.y = height * t_w
-		wmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		root.add_child(wmi)
-	return root
-
 func _build_kamino_world() -> void:
 	# Stormy slate-teal 4-wave Gerstner ocean + wingtip skim physics + forked 3D lightning + Tipoca City spires
 	_kamino_flash = OmniLight3D.new()
@@ -1989,22 +1911,16 @@ func _build_kamino_world() -> void:
 	}, 41)
 	_surface_root.add_child(kclouds)
 
-	# Sculpted PBR Tipoca City multi-pod cloning complexes + towering hourglass/chimney spires
+	# Sculpted AAA PBR Tipoca City multi-pod cloning complexes (with integrated communications needle spire)
 	for t_info in [
-		[Vector3(0.0, -45.0, -900.0), 680.0, 12.0, 290.0, 62.0],
-		[Vector3(-640.0, -68.0, -760.0), 480.0, 68.0, 215.0, 46.0],
-		[Vector3(660.0, -62.0, -820.0), 510.0, -44.0, 235.0, 48.0],
+		[Vector3(0.0, -32.0, -900.0), 680.0, 12.0],
+		[Vector3(-640.0, -68.0, -760.0), 480.0, 68.0],
+		[Vector3(660.0, -62.0, -820.0), 510.0, -44.0],
 	]:
 		var city := ShipCatalog.instantiate_glb("res://assets/env/tipoca_city.glb", float(t_info[1]), float(t_info[2]), false)
 		city.position = t_info[0]
+		CinemaFX._disable_shadow_recursive(city)
 		_surface_root.add_child(city)
-		var spire := _make_tipoca_hourglass_spire(float(t_info[3]), float(t_info[4]))
-		if city.get_child_count() > 0 and city.get_child(0) is Node3D:
-			var city_inner := city.get_child(0) as Node3D
-			spire.position = city_inner.to_global(Vector3(0.0, 0.14, 0.0))
-		else:
-			spire.position = (t_info[0] as Vector3) + Vector3(0.0, 60.0, 0.0)
-		_surface_root.add_child(spire)
 		_collision_spheres.append({"pos": t_info[0], "radius": float(t_info[1]) * 0.24, "kind": "tipoca"})
 
 	_weather_gpu = CinemaFX.build_weather_particles("rain")
@@ -2113,7 +2029,8 @@ void fragment() {
 	float cam_dist = length(CAMERA_POSITION_WORLD - v_world);
 	float cam_fade = smoothstep(22.0, 105.0, cam_dist);
 	float radial = 1.0 - smoothstep(1150.0, 1860.0, length(v_local_xz));
-	float alpha = base_alpha * mix(0.58, 1.0, billow) * cam_fade * radial;
+	float arena_clear = smoothstep(82.0, 195.0, bd);
+	float alpha = base_alpha * mix(0.58, 1.0, billow) * cam_fade * radial * mix(0.18, 1.0, arena_clear);
 	ALBEDO = col;
 	ALPHA = clamp(alpha, 0.0, 0.94);
 }
@@ -2418,9 +2335,40 @@ func _build_umbara_world() -> void:
 		var pz := rng.randf_range(-1480.0, 120.0)
 		var ext := rng.randf_range(290.0, 520.0)
 		var sp := ShipCatalog.instantiate_glb("res://assets/env/umbara_spire.glb", ext, rng.randf() * 360.0, false)
-		sp.position = Vector3(px, -135.0 + ext * 0.42, pz)
+		var sp_aabb := ShipCatalog._calc_aabb(sp)
+		var sp_y := -142.0 - 0.04 * ext - (sp_aabb.position.y if sp_aabb.size.length_squared() > 0.01 else -ext * 0.5)
+		sp.position = Vector3(px, sp_y, pz)
+		CinemaFX._disable_shadow_recursive(sp)
 		_surface_root.add_child(sp)
-		_collision_spheres.append({"pos": sp.position, "radius": ext * 0.16, "kind": "spire"})
+		_collision_spheres.append({"pos": Vector3(px, sp_y + ext * 0.25, pz), "radius": ext * 0.16, "kind": "spire"})
+
+	# 2b. Sculpted AAA Umbaran Bioluminescent Arched Flora & Spore Pods framing the Airbase & canyon ridges
+	if FileAccess.file_exists("res://assets/env/umbara_flora.glb"):
+		var flora_specs: Array = [
+			[Vector3(-325.0, -132.0, -355.0), 96.0, 28.0],
+			[Vector3(85.0, -132.0, -365.0), 104.0, -42.0],
+			[Vector3(-340.0, -132.0, -590.0), 112.0, 118.0],
+			[Vector3(105.0, -132.0, -615.0), 92.0, -135.0],
+			[Vector3(-195.0, -132.0, -245.0), 86.0, 62.0],
+			[Vector3(-42.0, -132.0, -725.0), 118.0, 165.0],
+			[Vector3(-445.0, -132.0, -475.0), 106.0, 12.0],
+			[Vector3(245.0, -132.0, -455.0), 98.0, -88.0],
+			[Vector3(-280.0, -132.0, -175.0), 82.0, 44.0],
+			[Vector3(175.0, -132.0, -210.0), 88.0, -26.0],
+			[Vector3(-480.0, -132.0, -740.0), 116.0, 140.0],
+			[Vector3(310.0, -132.0, -710.0), 110.0, -152.0],
+		]
+		var f_lim: int = 6 if is_mob else flora_specs.size()
+		for fi_u in range(f_lim):
+			var fs: Array = flora_specs[fi_u]
+			var fpos: Vector3 = fs[0] as Vector3
+			var fext: float = float(fs[1])
+			var fl := ShipCatalog.instantiate_glb("res://assets/env/umbara_flora.glb", fext, float(fs[2]), false)
+			var fl_aabb := ShipCatalog._calc_aabb(fl)
+			var fy_g := fpos.y - 0.03 * fext - (fl_aabb.position.y if fl_aabb.size.length_squared() > 0.01 else -fext * 0.48)
+			fl.position = Vector3(fpos.x, fy_g, fpos.z)
+			CinemaFX._disable_shadow_recursive(fl)
+			_surface_root.add_child(fl)
 
 	# 3. Curved Black Thorn-Tentacle Forest (MultiMesh)
 	var thorn_cnt: int = 85 if is_mob else 170
@@ -2438,7 +2386,7 @@ func _build_umbara_world() -> void:
 		# Keep spawn flight lane & airbase core clear
 		if absf(tx) < 115.0 and tz > -160.0:
 			continue
-		if Vector2(tx - base_pos.x, tz - base_pos.z).length() < 175.0:
+		if Vector2(tx - base_pos.x, tz - base_pos.z).length() < 215.0:
 			continue
 		var th := rng.randf_range(75.0, 220.0)
 		var tw := th * rng.randf_range(0.85, 1.30)
@@ -2468,7 +2416,7 @@ func _build_umbara_world() -> void:
 		var az := rng.randf_range(-1180.0, 220.0)
 		if absf(ax) < 120.0 and az > -140.0:
 			continue
-		if Vector2(ax - base_pos.x, az - base_pos.z).length() < 180.0:
+		if Vector2(ax - base_pos.x, az - base_pos.z).length() < 215.0:
 			continue
 		var ah := rng.randf_range(85.0, 175.0)
 		var aw := ah * rng.randf_range(0.92, 1.24)
@@ -2495,7 +2443,7 @@ func _build_umbara_world() -> void:
 		tries += 1
 		var fx := rng.randf_range(-980.0, 980.0)
 		var fz := rng.randf_range(-1120.0, 290.0)
-		if Vector2(fx - base_pos.x, fz - base_pos.z).length() < 165.0:
+		if Vector2(fx - base_pos.x, fz - base_pos.z).length() < 215.0:
 			continue
 		var fh := rng.randf_range(38.0, 92.0)
 		var fw := fh * rng.randf_range(0.85, 1.40)
@@ -2535,81 +2483,25 @@ func _build_umbara_world() -> void:
 		"far_end": 2800.0,
 	}))
 
-	# 7. Circular Glowing Umbaran Airbase & Central Beacon Spire
-	var airbase := Node3D.new()
-	airbase.name = "UmbaraAirbase"
-	airbase.position = base_pos
-	_surface_root.add_child(airbase)
-
-	var metal_mat := StandardMaterial3D.new()
-	metal_mat.albedo_color = Color(0.05, 0.07, 0.12)
-	metal_mat.metallic = 0.78
-	metal_mat.roughness = 0.34
-
-	var cyan_mat := StandardMaterial3D.new()
-	cyan_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	cyan_mat.albedo_color = Color(0.18, 0.90, 1.0)
-	cyan_mat.emission_enabled = true
-	cyan_mat.emission = Color(0.12, 0.84, 1.0)
-	cyan_mat.emission_energy_multiplier = 3.8
-
-	var pad := MeshInstance3D.new()
-	var pad_cm := CylinderMesh.new(); pad_cm.top_radius = 155.0; pad_cm.bottom_radius = 165.0; pad_cm.height = 10.0; pad_cm.radial_segments = 32
-	pad.mesh = pad_cm; pad.material_override = metal_mat; pad.position.y = 5.0
-	airbase.add_child(pad)
-
-	for rr in [62.0, 108.0, 152.0]:
-		var ring_m := MeshInstance3D.new()
-		var tm := TorusMesh.new(); tm.inner_radius = rr - 2.6; tm.outer_radius = rr + 2.6; tm.rings = 36; tm.ring_segments = 8
-		ring_m.mesh = tm; ring_m.material_override = cyan_mat; ring_m.position.y = 11.2
-		airbase.add_child(ring_m)
-
-	for ri in range(6):
-		var rang := TAU * float(ri) / 6.0
-		var lane := MeshInstance3D.new()
-		var lbm := BoxMesh.new(); lbm.size = Vector3(4.2, 1.6, 134.0)
-		lane.mesh = lbm; lane.material_override = cyan_mat
-		lane.position = Vector3(sin(rang) * 76.0, 11.0, cos(rang) * 76.0)
-		lane.rotation.y = rang
-		airbase.add_child(lane)
-
-		var bay := MeshInstance3D.new()
-		var bay_bm := BoxMesh.new(); bay_bm.size = Vector3(34.0, 20.0, 22.0)
-		bay.mesh = bay_bm; bay.material_override = metal_mat
-		bay.position = Vector3(sin(rang) * 128.0, 18.0, cos(rang) * 128.0)
-		bay.rotation.y = rang
-		airbase.add_child(bay)
-
-		var strip := MeshInstance3D.new()
-		var st_bm := BoxMesh.new(); st_bm.size = Vector3(26.0, 2.2, 2.2)
-		strip.mesh = st_bm; strip.material_override = cyan_mat
-		strip.position = Vector3(sin(rang) * 116.0, 25.0, cos(rang) * 116.0)
-		strip.rotation.y = rang
-		airbase.add_child(strip)
-
-	# Tall central beacon spire rising boldly above the fog blanket
-	var spire_m := MeshInstance3D.new()
-	var sp_cm := CylinderMesh.new(); sp_cm.top_radius = 10.0; sp_cm.bottom_radius = 24.0; sp_cm.height = 190.0; sp_cm.radial_segments = 16
-	spire_m.mesh = sp_cm; spire_m.material_override = metal_mat; spire_m.position.y = 100.0
-	airbase.add_child(spire_m)
+	# 7. Sculpted AAA Umbaran Circular Airbase (cyan runway arena + 4 curved dome hangars + needle beacon spire)
+	if FileAccess.file_exists("res://assets/env/umbara_airbase.glb"):
+		var airbase := ShipCatalog.instantiate_glb("res://assets/env/umbara_airbase.glb", 340.0, 0.0, false)
+		airbase.name = "UmbaraAirbase"
+		var ab_aabb := ShipCatalog._calc_aabb(airbase)
+		var ab_y := -104.0 - (ab_aabb.position.y if ab_aabb.size.length_squared() > 0.01 else -104.0)
+		airbase.position = Vector3(base_pos.x, ab_y, base_pos.z)
+		CinemaFX._disable_shadow_recursive(airbase)
+		_surface_root.add_child(airbase)
 	_collision_spheres.append({"pos": base_pos + Vector3(0.0, 100.0, 0.0), "radius": 24.0, "kind": "spire"})
-
-	var core_strip := MeshInstance3D.new()
-	var cs_bm := BoxMesh.new(); cs_bm.size = Vector3(4.2, 168.0, 26.0)
-	core_strip.mesh = cs_bm; core_strip.material_override = cyan_mat; core_strip.position.y = 96.0
-	airbase.add_child(core_strip)
-
-	var top_ring := MeshInstance3D.new()
-	var tr_m := TorusMesh.new(); tr_m.inner_radius = 13.0; tr_m.outer_radius = 17.5; tr_m.rings = 24; tr_m.ring_segments = 8
-	top_ring.mesh = tr_m; top_ring.material_override = cyan_mat; top_ring.position.y = 188.0
-	airbase.add_child(top_ring)
 
 	var base_light := OmniLight3D.new()
 	base_light.light_color = Color(0.16, 0.88, 1.0)
 	base_light.light_energy = 52.0
 	base_light.omni_range = 640.0
-	base_light.position = Vector3(0.0, 68.0, 0.0)
-	airbase.add_child(base_light)
+	base_light.light_volumetric_fog_energy = 0.0
+	base_light.shadow_enabled = false
+	base_light.position = base_pos + Vector3(0.0, 68.0, 0.0)
+	_surface_root.add_child(base_light)
 
 	# 8. 4 Vivid Fiery Orange Air-Strike Explosions + Rising Dark Smoke + Omni Illumination
 	var fb_sh := Shader.new()
@@ -3042,6 +2934,14 @@ func _spawn_fleet() -> void:
 		enemy.position = Vector3(380.0, 265.0, -760.0)
 		e_ext = 340.0
 		e_rot = -24.0
+	elif tid == "fondor":
+		enemy.position = Vector3(620.0, 225.0, -490.0)
+		e_ext = 480.0
+		e_rot = -32.0
+	elif tid == "starkiller_base":
+		enemy.position = Vector3(580.0, 210.0, -620.0)
+		e_ext = 480.0
+		e_rot = -28.0
 	else:
 		enemy.position = Vector3(110.0, 165.0, -480.0)
 	fleet_parent.add_child(enemy)

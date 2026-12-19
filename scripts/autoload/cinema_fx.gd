@@ -1877,10 +1877,9 @@ func _build_profile(theater: String) -> Dictionary:
 			d["orb_fill_col"] = Color(0.95, 0.38, 0.14)
 			d["orb_fill_e"] = 0.26
 		"starkiller_base":
-			d["tex"] = "res://assets/planets/hoth_globe.jpg"
+			d["tex"] = ""
 			d["disc_r"] = 0.82
-			d["planet_dir"] = Vector3(0.0, -0.52, -0.85).normalized()
-			d["planet_ang_rad"] = 0.62
+			d["planet_enabled"] = 0.0
 			d["planet_atmo_col"] = Color(1.0, 0.22, 0.16)
 			d["nebula_a"] = Color(0.08, 0.02, 0.04)
 			d["nebula_b"] = Color(0.16, 0.04, 0.06)

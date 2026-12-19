@@ -1,7 +1,7 @@
 class_name ExtendedTheaters
 extends Node3D
 
-# Godot Squadrons v0.14.3 - Extended Theaters & Flyable Capital Interiors:
+# Godot Squadrons v0.15.0 - Extended Theaters & Flyable Capital Interiors:
 # - Film-accurate Episode I Flyable Lucrehulk (assets/env/lucrehulk_ep1_flyable.glb)
 #   with 100% unchanged exterior hull & Core Sphere, recessed built-in jaw hangar mouths,
 #   tucked curved ribbed hangar ring (C-9979s, MTTs, AATs, animated Vulture Droids),
@@ -240,8 +240,9 @@ class ReactorCoreTarget extends Node3D:
 	var _block_cd: float = 0.0
 	var _base_col: Color = Color(0.28, 0.82, 1.0)
 	var _base_energy: float = 12.0
+	var _base_core_em: float = 2.8
 
-	func setup_core(p_name: String, p_faction: String, p_hp: float, radius: float, col: Color, p_vfx: SpaceVFX, start_shielded: bool = false) -> void:
+	func setup_core(p_name: String, p_faction: String, p_hp: float, radius: float, col: Color, p_vfx: SpaceVFX, start_shielded: bool = false, custom_visual: bool = false) -> void:
 		display_name = p_name
 		faction = p_faction
 		hp = p_hp
@@ -252,42 +253,65 @@ class ReactorCoreTarget extends Node3D:
 		_base_energy = 5.5
 		_vfx = p_vfx
 
-		var sm := SphereMesh.new()
-		sm.radius = radius * 0.56
-		sm.height = radius * 1.12
-		sm.radial_segments = 24
-		sm.rings = 16
-		_core_mat = StandardMaterial3D.new()
-		_core_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		_core_mat.albedo_color = col.lerp(Color.WHITE, 0.45)
-		_core_mat.emission_enabled = true
-		_core_mat.emission = col
-		_core_mat.emission_energy_multiplier = 2.8
-		var core_mi := MeshInstance3D.new()
-		core_mi.mesh = sm
-		core_mi.material_override = _core_mat
-		core_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(core_mi)
+		if custom_visual:
+			_base_core_em = 1.6
+			var pm := SphereMesh.new()
+			pm.radius = radius * 0.36
+			pm.height = radius * 0.72
+			pm.radial_segments = 24
+			pm.rings = 16
+			_core_mat = StandardMaterial3D.new()
+			_core_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			_core_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			_core_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+			_core_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+			_core_mat.albedo_color = Color(col.r, col.g, col.b, 0.28)
+			_core_mat.emission_enabled = true
+			_core_mat.emission = col
+			_core_mat.emission_energy_multiplier = _base_core_em
+			var pulse_mi := MeshInstance3D.new()
+			pulse_mi.mesh = pm
+			pulse_mi.material_override = _core_mat
+			pulse_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(pulse_mi)
+		else:
+			_base_core_em = 2.8
+			var sm := SphereMesh.new()
+			sm.radius = radius * 0.56
+			sm.height = radius * 1.12
+			sm.radial_segments = 24
+			sm.rings = 16
+			_core_mat = StandardMaterial3D.new()
+			_core_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			_core_mat.albedo_color = col.lerp(Color.WHITE, 0.45)
+			_core_mat.emission_enabled = true
+			_core_mat.emission = col
+			_core_mat.emission_energy_multiplier = _base_core_em
+			var core_mi := MeshInstance3D.new()
+			core_mi.mesh = sm
+			core_mi.material_override = _core_mat
+			core_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(core_mi)
 
-		var r_mat := StandardMaterial3D.new()
-		r_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		r_mat.albedo_color = col
-		r_mat.emission_enabled = true
-		r_mat.emission = col
-		r_mat.emission_energy_multiplier = 1.9
-		for ri in range(3):
-			var tm := TorusMesh.new()
-			tm.inner_radius = radius * (0.76 + float(ri) * 0.14)
-			tm.outer_radius = tm.inner_radius + radius * 0.055
-			tm.rings = 28
-			tm.ring_segments = 10
-			var rmi := MeshInstance3D.new()
-			rmi.mesh = tm
-			rmi.material_override = r_mat
-			rmi.rotation_degrees = Vector3(float(ri) * 52.0, float(ri) * 38.0, 0.0)
-			rmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			add_child(rmi)
-			_rings.append(rmi)
+			var r_mat := StandardMaterial3D.new()
+			r_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			r_mat.albedo_color = col
+			r_mat.emission_enabled = true
+			r_mat.emission = col
+			r_mat.emission_energy_multiplier = 1.9
+			for ri in range(3):
+				var tm := TorusMesh.new()
+				tm.inner_radius = radius * (0.76 + float(ri) * 0.14)
+				tm.outer_radius = tm.inner_radius + radius * 0.055
+				tm.rings = 28
+				tm.ring_segments = 10
+				var rmi := MeshInstance3D.new()
+				rmi.mesh = tm
+				rmi.material_override = r_mat
+				rmi.rotation_degrees = Vector3(float(ri) * 52.0, float(ri) * 38.0, 0.0)
+				rmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				add_child(rmi)
+				_rings.append(rmi)
 
 		var sh_s := SphereMesh.new()
 		sh_s.radius = radius * 1.38
@@ -329,64 +353,41 @@ class ReactorCoreTarget extends Node3D:
 		shielded = false
 		_base_col = Color(0.24, 0.86, 1.0)
 		_base_energy = 10.0
+		_base_core_em = 1.5
 		_vfx = p_vfx
 
-		var body_mat := StandardMaterial3D.new()
-		body_mat.albedo_color = Color(0.46, 0.44, 0.40)
-		body_mat.metallic = 0.78
-		body_mat.roughness = 0.36
-		var dome := MeshInstance3D.new()
-		var dsm := SphereMesh.new()
-		dsm.radius = radius * 0.72
-		dsm.height = radius * 0.88
-		dsm.is_hemisphere = true
-		dome.mesh = dsm
-		dome.material_override = body_mat
-		dome.position = Vector3(0.0, -radius * 0.16, 0.0)
-		dome.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(dome)
-
-		var base_mi := MeshInstance3D.new()
-		var bcm := CylinderMesh.new()
-		bcm.top_radius = radius * 0.78
-		bcm.bottom_radius = radius * 0.94
-		bcm.height = radius * 0.42
-		bcm.radial_segments = 16
-		base_mi.mesh = bcm
-		base_mi.material_override = body_mat
-		base_mi.position = Vector3(0.0, -radius * 0.34, 0.0)
-		base_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(base_mi)
+		var sg_path := "res://assets/env/cis_shield_generator.glb"
+		if FileAccess.file_exists(sg_path):
+			var packed := ResourceLoader.load(sg_path) as PackedScene
+			if packed != null:
+				var gen_mesh := packed.instantiate() as Node3D
+				gen_mesh.name = "CisShieldGenMesh"
+				gen_mesh.scale = Vector3.ONE * (radius * 1.05)
+				gen_mesh.position = Vector3(0.0, -radius * 0.44, 0.0)
+				CinemaFX._disable_shadow_recursive(gen_mesh)
+				ExtendedTheaters._apply_aniso_recursive(gen_mesh)
+				add_child(gen_mesh)
 
 		_core_mat = StandardMaterial3D.new()
 		_core_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		_core_mat.albedo_color = Color(0.55, 0.95, 1.0)
+		_core_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_core_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		_core_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		_core_mat.albedo_color = Color(0.22, 0.88, 1.0, 0.14)
 		_core_mat.emission_enabled = true
-		_core_mat.emission = Color(0.18, 0.82, 1.0)
-		_core_mat.emission_energy_multiplier = 4.6
-		for sx in [-1.0, 1.0]:
-			var coil := MeshInstance3D.new()
-			var ctm := CylinderMesh.new()
-			ctm.top_radius = radius * 0.18
-			ctm.bottom_radius = radius * 0.24
-			ctm.height = radius * 0.82
-			coil.mesh = ctm
-			coil.material_override = _core_mat
-			coil.position = Vector3(float(sx) * radius * 0.46, radius * 0.28, 0.0)
-			coil.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			add_child(coil)
-
-		var r_tm := TorusMesh.new()
-		r_tm.inner_radius = radius * 0.80
-		r_tm.outer_radius = radius * 0.90
-		r_tm.rings = 24
-		var rmi := MeshInstance3D.new()
-		rmi.mesh = r_tm
-		rmi.material_override = _core_mat
-		rmi.position = Vector3(0.0, radius * 0.10, 0.0)
-		rmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(rmi)
-		_rings.append(rmi)
+		_core_mat.emission = Color(0.18, 0.84, 1.0)
+		_core_mat.emission_energy_multiplier = _base_core_em
+		var halo_mi := MeshInstance3D.new()
+		var hsm := SphereMesh.new()
+		hsm.radius = radius * 0.62
+		hsm.height = radius * 1.24
+		hsm.radial_segments = 24
+		hsm.rings = 14
+		halo_mi.mesh = hsm
+		halo_mi.material_override = _core_mat
+		halo_mi.position = Vector3(0.0, radius * 0.16, 0.0)
+		halo_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(halo_mi)
 
 		_omni = OmniLight3D.new()
 		_omni.light_color = _base_col
@@ -443,7 +444,7 @@ class ReactorCoreTarget extends Node3D:
 				_rings[i].rotate_x(spd * 0.42 * dt)
 		var pw := 0.88 + 0.18 * sin(_pulse_t * 4.8)
 		if _core_mat != null:
-			_core_mat.emission_energy_multiplier = lerpf(_core_mat.emission_energy_multiplier, 2.8 * pw, 1.0 - exp(-8.0 * dt))
+			_core_mat.emission_energy_multiplier = lerpf(_core_mat.emission_energy_multiplier, _base_core_em * pw, 1.0 - exp(-8.0 * dt))
 		if _omni != null:
 			_omni.light_energy = _base_energy * pw
 
@@ -495,6 +496,43 @@ static func _make_box(parent: Node3D, sz: Vector3, pos: Vector3, mat: Material, 
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(mi)
 	return mi
+
+static func _apply_aniso_recursive(node: Node) -> void:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.mesh != null:
+			for s in range(mi.mesh.get_surface_count()):
+				var mat := mi.get_active_material(s)
+				if mat is StandardMaterial3D:
+					var sm := mat as StandardMaterial3D
+					sm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+					if sm.normal_enabled:
+						sm.normal_scale = maxf(sm.normal_scale, 0.95)
+	for ch in node.get_children():
+		_apply_aniso_recursive(ch)
+
+static func _instantiate_exact_glb(path: String) -> Node3D:
+	if not FileAccess.file_exists(path):
+		return null
+	var packed := ResourceLoader.load(path) as PackedScene
+	if packed == null:
+		return null
+	var inst := packed.instantiate() as Node3D
+	if inst != null:
+		CinemaFX._disable_shadow_recursive(inst)
+		_apply_aniso_recursive(inst)
+	return inst
+
+static func _orient_cyl_local(mi: MeshInstance3D, p0: Vector3, p1: Vector3) -> void:
+	var diff := p1 - p0
+	var dlen := diff.length()
+	if dlen < 0.01:
+		return
+	var d := diff / dlen
+	var ref_v := Vector3.UP if absf(d.y) < 0.94 else Vector3.RIGHT
+	var rt := ref_v.cross(d).normalized()
+	var fw := rt.cross(d).normalized()
+	mi.transform = Transform3D(Basis(rt, d, fw), (p0 + p1) * 0.5)
 
 static func _orient_cyl(mi: MeshInstance3D, p0: Vector3, p1: Vector3) -> void:
 	var diff := p1 - p0
@@ -632,24 +670,31 @@ func build_flyable_lucrehulk(
 	# 1. Real Blender-carved Episode I Lucrehulk + curved ribbed hangar + C-9979s + MTTs + Reactor Cathedral
 	const L_SCALE: float = 3.6
 	var ep1_path := "res://assets/env/lucrehulk_ep1_flyable.glb"
-	if FileAccess.file_exists(ep1_path):
-		var packed := ResourceLoader.load(ep1_path) as PackedScene
-		if packed != null:
-			var hull := packed.instantiate() as Node3D
-			hull.name = "Ep1LucrehulkMesh"
-			hull.scale = Vector3.ONE * L_SCALE
-			CinemaFX._disable_shadow_recursive(hull)
-			root.add_child(hull)
+	var hull := _instantiate_exact_glb(ep1_path)
+	if hull != null:
+		hull.name = "Ep1LucrehulkMesh"
+		hull.scale = Vector3.ONE * L_SCALE
+		root.add_child(hull)
 
 	# 2. Balanced low-key Episode I interior lighting (dramatic bronze pipes + warm core)
 	#    True Core Sphere center in Blender is (0, -3.0, -5.0) -> Godot (0, -18.0, +10.8) at L_SCALE=3.6
 	var core_light := OmniLight3D.new()
 	core_light.light_color = Color(1.0, 0.56, 0.18)
-	core_light.light_energy = 6.5
-	core_light.omni_range = 280.0
+	core_light.light_energy = 7.2
+	core_light.omni_range = 290.0
 	core_light.light_volumetric_fog_energy = 0.0
+	core_light.shadow_enabled = false
 	core_light.position = Vector3(0.0, -6.0, 10.8)
 	root.add_child(core_light)
+
+	var core_rim := OmniLight3D.new()
+	core_rim.light_color = Color(1.0, 0.72, 0.36)
+	core_rim.light_energy = 5.2
+	core_rim.omni_range = 250.0
+	core_rim.light_volumetric_fog_energy = 0.0
+	core_rim.shadow_enabled = false
+	core_rim.position = Vector3(0.0, 24.0, -48.0)
+	root.add_child(core_rim)
 
 	for s_i in [-1.0, 1.0]:
 		var sf := float(s_i)
@@ -762,7 +807,7 @@ func build_flyable_lucrehulk(
 	core.name = "LucrehulkMainReactor"
 	root.add_child(core)
 	core.position = Vector3(0.0, -18.0, 10.8)
-	core.setup_core("LUCREHULK MAIN REACTOR", "empire", 420.0, 28.0, Color(1.0, 0.58, 0.16), vfx, true)
+	core.setup_core("LUCREHULK MAIN REACTOR", "empire", 420.0, 28.0, Color(1.0, 0.58, 0.16), vfx, true, true)
 	core.shielded_hit_blocked.connect(func(msg: String):
 		reactor_destroyed_notice.emit(msg, Color(0.28, 0.88, 1.0))
 	)
@@ -855,51 +900,13 @@ func _build_lucrehulk_dock(
 	extra_subs: Array,
 	perch_ctrl: VulturePerchController = null
 ) -> void:
-	var spire_mat := _make_hull_mat("res://assets/textures/imperial_hull", Color(0.28, 0.48, 0.72), 0.012, true, 0.84, 0.34, Color(0.26, 0.56, 1.0), 0.14)
-	var gold_mat := _make_pbr_mat(Color(1.0, 0.72, 0.22), 0.25, 0.22, Color(1.0, 0.64, 0.14), 2.8)
-	var spoke_mat := _make_hull_mat("res://assets/textures/deathstar_hull", Color(0.42, 0.48, 0.56), 0.018, false, 0.78, 0.40)
-
-	var spire := MeshInstance3D.new()
-	var scm := CylinderMesh.new()
-	scm.top_radius = 48.0
-	scm.bottom_radius = 62.0
-	scm.height = 3600.0
-	scm.radial_segments = 24
-	spire.mesh = scm
-	spire.material_override = spire_mat
-	spire.position = Vector3(110.0, 0.0, -1950.0)
-	spire.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(spire)
-
-	var ring_ys := [-720.0, -410.0, -120.0, 180.0, 480.0, 790.0]
-	var ring_rs := [420.0, 340.0, 460.0, 380.0, 430.0, 310.0]
-	for i in range(ring_ys.size()):
-		var r_grp := Node3D.new()
-		r_grp.position = Vector3(110.0, ring_ys[i], -1950.0)
-		root.add_child(r_grp)
-		var rr: float = ring_rs[i]
-		var tm := TorusMesh.new()
-		tm.inner_radius = rr - 22.0
-		tm.outer_radius = rr + 22.0
-		tm.rings = 40
-		tm.ring_segments = 10
-		var r_mi := MeshInstance3D.new()
-		r_mi.mesh = tm
-		r_mi.material_override = spire_mat
-		r_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		r_grp.add_child(r_mi)
-		var gtm := TorusMesh.new()
-		gtm.inner_radius = rr + 19.0
-		gtm.outer_radius = rr + 26.0
-		gtm.rings = 40
-		gtm.ring_segments = 8
-		var g_mi := MeshInstance3D.new()
-		g_mi.mesh = gtm
-		g_mi.material_override = gold_mat
-		g_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		r_grp.add_child(g_mi)
-		for si in range(6):
-			_make_box(r_grp, Vector3(18.0, 12.0, rr * 1.92), Vector3.ZERO, spoke_mat, Vector3(0.0, rad_to_deg(float(si) * PI / 3.0), 0.0))
+	# Sculpted AAA EC Henry-inspired Trade Federation Orbital Docking Spire (1:1 meter GLB, 3600m tall)
+	var spire_node := _instantiate_exact_glb("res://assets/env/lucrehulk_docking_spire.glb")
+	if spire_node != null:
+		spire_node.name = "LucrehulkDockingSpire"
+		spire_node.position = Vector3(110.0, 0.0, -1950.0)
+		spire_node.scale = Vector3.ONE
+		root.add_child(spire_node)
 
 	var docked_specs := [
 		["res://assets/fotg/lucrehulk.glb", 920.0, Vector3(-680.0, 480.0, -1450.0), 18.0],
@@ -931,56 +938,41 @@ func _build_lucrehulk_dock(
 	vfx.spawn_explosion(Vector3(490.0, 185.0, -1090.0), 4.8, Color(1.0, 0.48, 0.12))
 
 func _build_fondor(root: Node3D, vfx: SpaceVFX) -> void:
-	var steel_mat := _make_hull_mat("res://assets/textures/deathstar_hull", Color(0.52, 0.56, 0.62), 0.016, true, 0.80, 0.40, Color(0.45, 0.72, 1.0), 0.12)
-	var trim_mat := _make_hull_mat("res://assets/textures/imperial_hull", Color(0.38, 0.42, 0.48), 0.022, false, 0.84, 0.36)
-	var light_mat := _make_pbr_mat(Color(1.0, 0.78, 0.36), 0.15, 0.20, Color(1.0, 0.68, 0.22), 3.0)
-	var cyan_mat := _make_pbr_mat(Color(0.32, 0.82, 1.0), 0.15, 0.20, Color(0.28, 0.78, 1.0), 2.6)
-
 	var dock := Node3D.new()
+	dock.name = "FondorDrydockRoot"
 	dock.position = Vector3(0.0, 130.0, -680.0)
 	dock.rotation_degrees = Vector3(0.0, -24.0, 0.0)
 	root.add_child(dock)
 
+	# Sculpted AAA Battlefront II Fondor Imperial Orbital Drydock (1:1 meters, 960m long, clear bay |X|<210.4, |Y|<140.7)
+	var drydock := _instantiate_exact_glb("res://assets/env/fondor_drydock.glb")
+	if drydock != null:
+		drydock.name = "FondorDrydockMesh"
+		drydock.scale = Vector3.ONE
+		dock.add_child(drydock)
+
 	for sx in [-1.0, 1.0]:
 		var xf := float(sx)
-		for sy in [-1.0, 1.0]:
-			var yf := float(sy)
-			_make_box(dock, Vector3(26.0, 26.0, 960.0), Vector3(xf * 240.0, yf * 165.0, 0.0), steel_mat)
-			_make_box(dock, Vector3(6.0, 6.0, 920.0), Vector3(xf * 224.0, yf * 150.0, 0.0), cyan_mat)
-		# Mid-side gantry rails & cranes
-		_make_box(dock, Vector3(14.0, 14.0, 940.0), Vector3(xf * 240.0, 0.0, 0.0), trim_mat)
-		# Docked cargo pod rows along outer shipyard rails
+		# Docked cargo pod rows flanking outer shipyard gantry walls (clears |X| <= 281 hull)
 		for pi in range(3):
 			var gp := "res://assets/og/container_a.glb" if pi % 2 == 0 else "res://assets/og/container_i.glb"
 			if FileAccess.file_exists(gp):
 				var cpod := ShipCatalog.instantiate_glb(gp, 38.0, 90.0 * xf, false)
-				cpod.position = Vector3(xf * 268.0, -145.0, -260.0 + float(pi) * 260.0)
+				cpod.position = Vector3(xf * 308.0, -112.0, -260.0 + float(pi) * 260.0)
 				CinemaFX._disable_shadow_recursive(cpod)
 				dock.add_child(cpod)
 
-	for zi in range(6):
+	for zi in [1, 3, 5]:
 		var zc := -420.0 + float(zi) * 168.0
-		_make_box(dock, Vector3(506.0, 22.0, 22.0), Vector3(0.0, 165.0, zc), steel_mat)
-		_make_box(dock, Vector3(506.0, 22.0, 22.0), Vector3(0.0, -165.0, zc), steel_mat)
-		_make_box(dock, Vector3(22.0, 352.0, 22.0), Vector3(-240.0, 0.0, zc), steel_mat)
-		_make_box(dock, Vector3(22.0, 352.0, 22.0), Vector3(240.0, 0.0, zc), steel_mat)
-		# Diagonal structural truss cross-braces between bays
-		if zi < 5:
-			var zm := zc + 84.0
-			for sx in [-1.0, 1.0]:
-				var xf := float(sx)
-				_make_box(dock, Vector3(8.0, 8.0, 340.0), Vector3(xf * 240.0, 0.0, zm), trim_mat, Vector3(62.0, 0.0, 0.0))
-				_make_box(dock, Vector3(8.0, 8.0, 340.0), Vector3(xf * 240.0, 0.0, zm), trim_mat, Vector3(-62.0, 0.0, 0.0))
-		if zi % 2 == 1:
-			_make_box(dock, Vector3(14.0, 14.0, 14.0), Vector3(-165.0, -60.0, zc), light_mat)
-			var wl := OmniLight3D.new()
-			wl.light_color = Color(1.0, 0.68, 0.24)
-			wl.light_energy = 10.0
-			wl.omni_range = 240.0
-			wl.light_volumetric_fog_energy = 0.0
-			wl.position = Vector3(140.0 if zi == 3 else -140.0, 40.0, zc)
-			dock.add_child(wl)
-			_welding_lights.append(wl)
+		var wl := OmniLight3D.new()
+		wl.light_color = Color(1.0, 0.68, 0.24)
+		wl.light_energy = 10.0
+		wl.omni_range = 260.0
+		wl.light_volumetric_fog_energy = 0.0
+		wl.shadow_enabled = false
+		wl.position = Vector3(145.0 if zi == 3 else -145.0, 40.0, zc)
+		dock.add_child(wl)
+		_welding_lights.append(wl)
 
 	var isd_dock := ShipCatalog.instantiate_glb("res://assets/fotg/isd.glb", 780.0, 180.0)
 	isd_dock.position = Vector3(0.0, -10.0, 0.0)
@@ -1129,41 +1121,56 @@ func _build_mustafar(surface_root: Node3D, vfx: SpaceVFX) -> void:
 	sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	surface_root.add_child(sea)
 
-	# Clustered jagged basalt volcanic ridges (textured with micro_terrain dark obsidian!)
-	var rock_mat := _make_hull_mat("res://assets/textures/micro_terrain", Color(0.11, 0.085, 0.08), 0.015, false, 0.14, 0.90)
-	var hull_dark := _make_hull_mat("res://assets/textures/imperial_hull", Color(0.24, 0.22, 0.22), 0.020, true, 0.78, 0.44, Color(1.0, 0.36, 0.08), 0.12)
-	var glow_mat := _make_pbr_mat(Color(1.0, 0.42, 0.08), 0.10, 0.30, Color(1.0, 0.36, 0.06), 3.2)
+	# Sculpted obsidian-basalt volcanic crag clusters anchored cleanly into the lava caldera
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1919
-	for i in range(20):
-		var side := -1.0 if i % 2 == 0 else 1.0
-		var bx := side * rng.randf_range(280.0, 1320.0)
-		var bz := rng.randf_range(-2400.0, 260.0)
-		var cluster := Node3D.new()
-		cluster.position = Vector3(bx, -135.0, bz)
-		surface_root.add_child(cluster)
-		for ci in range(3):
-			var sp := MeshInstance3D.new()
-			var cm := CylinderMesh.new()
-			var h := rng.randf_range(120.0, 380.0) * (1.0 if ci == 0 else rng.randf_range(0.45, 0.78))
-			cm.bottom_radius = rng.randf_range(65.0, 155.0) * (1.0 if ci == 0 else 0.72)
-			cm.top_radius = rng.randf_range(6.0, 26.0)
-			cm.height = h
-			cm.radial_segments = 6 + (ci % 2)
-			sp.mesh = cm
-			sp.material_override = rock_mat
-			sp.position = Vector3(rng.randf_range(-65.0, 65.0) * float(ci), h * 0.42, rng.randf_range(-65.0, 65.0) * float(ci))
-			sp.rotation_degrees = Vector3(rng.randf_range(-10.0, 10.0), rng.randf_range(0.0, 360.0), rng.randf_range(-12.0, 12.0))
-			sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			cluster.add_child(sp)
+	var mine_xz := Vector2(-180.0, -680.0)
+	if FileAccess.file_exists("res://assets/env/mustafar_volcanic_crags.glb"):
+		# 2 hero obsidian-basalt massifs flanking the Klegger Corp Mining Complex canyon
+		for hcr in [
+			[Vector2(-435.0, -625.0), 220.0, 32.0],
+			[Vector2(115.0, -790.0), 195.0, -118.0],
+		]:
+			var hp: Vector2 = hcr[0] as Vector2
+			var hext: float = float(hcr[1])
+			var hcrag := ShipCatalog.instantiate_glb("res://assets/env/mustafar_volcanic_crags.glb", hext, float(hcr[2]), false)
+			var hcaabb := ShipCatalog._calc_aabb(hcrag)
+			var hcy := -135.0 - 0.05 * hext - (hcaabb.position.y if hcaabb.size.length_squared() > 0.01 else -hext * 0.45)
+			hcrag.position = Vector3(hp.x, hcy, hp.y)
+			CinemaFX._disable_shadow_recursive(hcrag)
+			surface_root.add_child(hcrag)
+		for i in range(18):
+			var side := -1.0 if i % 2 == 0 else 1.0
+			var bx := side * rng.randf_range(290.0, 1280.0)
+			var bz := rng.randf_range(-2300.0, 220.0)
+			if Vector2(bx, bz).distance_to(mine_xz) < 280.0:
+				bx += side * 260.0
+			var ext := rng.randf_range(145.0, 310.0)
+			var crag := ShipCatalog.instantiate_glb("res://assets/env/mustafar_volcanic_crags.glb", ext, rng.randf_range(0.0, 360.0), false)
+			var caabb := ShipCatalog._calc_aabb(crag)
+			var cy_off := -135.0 - 0.05 * ext - (caabb.position.y if caabb.size.length_squared() > 0.01 else -ext * 0.45)
+			crag.position = Vector3(bx, cy_off, bz)
+			CinemaFX._disable_shadow_recursive(crag)
+			surface_root.add_child(crag)
 
-	var mine := Node3D.new()
-	mine.position = Vector3(-180.0, -45.0, -680.0)
-	surface_root.add_child(mine)
-	_make_box(mine, Vector3(95.0, 145.0, 95.0), Vector3.ZERO, hull_dark)
-	_make_box(mine, Vector3(240.0, 18.0, 28.0), Vector3(135.0, 22.0, 0.0), hull_dark, Vector3(0.0, 0.0, -14.0))
-	_make_box(mine, Vector3(16.0, 16.0, 85.0), Vector3(0.0, 74.0, 0.0), glow_mat)
-	_make_box(mine, Vector3(160.0, 6.0, 8.0), Vector3(120.0, 12.0, 12.0), glow_mat, Vector3(0.0, 0.0, -14.0))
+	# Episode III Klegger Corp Mustafar Mining Complex + twin lava collector arms
+	if FileAccess.file_exists("res://assets/env/mustafar_mining_complex.glb"):
+		var mine := ShipCatalog.instantiate_glb("res://assets/env/mustafar_mining_complex.glb", 320.0, -14.0, false)
+		mine.name = "MustafarMiningComplex"
+		var maabb := ShipCatalog._calc_aabb(mine)
+		var mine_y := -135.0 - 9.0 - (maabb.position.y if maabb.size.length_squared() > 0.01 else -80.0)
+		mine.position = Vector3(mine_xz.x, mine_y, mine_xz.y)
+		CinemaFX._disable_shadow_recursive(mine)
+		surface_root.add_child(mine)
+
+	var lava_bounce := OmniLight3D.new()
+	lava_bounce.light_color = Color(1.0, 0.44, 0.10)
+	lava_bounce.light_energy = 26.0
+	lava_bounce.omni_range = 560.0
+	lava_bounce.light_volumetric_fog_energy = 0.0
+	lava_bounce.shadow_enabled = false
+	lava_bounce.position = Vector3(mine_xz.x + 40.0, -65.0, mine_xz.y + 80.0)
+	surface_root.add_child(lava_bounce)
 
 	surface_root.add_child(CinemaFX.build_smoke_plumes(
 		[Vector3(-420.0, -40.0, -960.0), Vector3(380.0, -55.0, -1120.0), Vector3(40.0, -65.0, -1420.0)],
@@ -1172,74 +1179,57 @@ func _build_mustafar(surface_root: Node3D, vfx: SpaceVFX) -> void:
 	vfx.spawn_explosion(Vector3(145.0, 85.0, -540.0), 4.8, Color(1.0, 0.48, 0.10))
 
 func _build_ds2_reactor(root: Node3D, vfx: SpaceVFX, radar_contacts: Array, enemy_units: Array[Node3D], extra_subs: Array) -> void:
-	var steel_mat := _make_hull_mat("res://assets/textures/deathstar_hull", Color(0.46, 0.50, 0.56), 0.018, true, 0.78, 0.42, Color(0.32, 0.72, 1.0), 0.18)
-	var dark_mat := _make_hull_mat("res://assets/textures/imperial_hull", Color(0.24, 0.27, 0.32), 0.022, false, 0.82, 0.40)
-	var blue_strip := _make_pbr_mat(Color(0.42, 0.86, 1.0), 0.15, 0.18, Color(0.32, 0.80, 1.0), 3.4)
-	var amber_strip := _make_pbr_mat(Color(1.0, 0.72, 0.26), 0.15, 0.20, Color(1.0, 0.56, 0.14), 2.8)
-
 	var cy := 120.0
 	_reactor_core_pos = Vector3(0.0, cy, -60.0)
-	var ds_glbs := [
-		"res://assets/og/ds_trench01.glb",
-		"res://assets/og/ds_trench02.glb",
-		"res://assets/og/ds_trench03.glb",
-		"res://assets/og/ds_tile01.glb",
-	]
-	for ti in range(14):
-		var tz := 620.0 - float(ti) * 145.0
-		if tz < 160.0 and tz > -260.0:
-			continue
-		_make_box(root, Vector3(175.0, 14.0, 142.0), Vector3(0.0, cy - 82.0, tz), steel_mat)
-		_make_box(root, Vector3(175.0, 14.0, 142.0), Vector3(0.0, cy + 82.0, tz), steel_mat)
-		for s in [-1.0, 1.0]:
-			var s_f := float(s)
-			_make_box(root, Vector3(14.0, 158.0, 142.0), Vector3(s_f * 88.0, cy, tz), dark_mat)
-			_make_box(root, Vector3(4.0, 5.0, 138.0), Vector3(s_f * 74.0, cy + 28.0, tz), blue_strip)
-			_make_box(root, Vector3(4.0, 5.0, 138.0), Vector3(s_f * 74.0, cy - 28.0, tz), amber_strip)
-		_make_box(root, Vector3(186.0, 18.0, 18.0), Vector3(0.0, cy + 68.0, tz), dark_mat)
-		var g_path: String = ds_glbs[ti % ds_glbs.size()]
-		if FileAccess.file_exists(g_path):
-			var greeble := ShipCatalog.instantiate_glb(g_path, 92.0, 0.0, false)
-			greeble.position = Vector3(0.0, cy - 72.0, tz)
-			CinemaFX._disable_shadow_recursive(greeble)
-			root.add_child(greeble)
-		if ti % 2 == 1:
+
+	# 1. Sculpted ROTJ Death Star II Main Reactor Chamber (1:1 meters, BBox Z [-211..+211], Polar Column + North Power Tower)
+	var chamber := _instantiate_exact_glb("res://assets/env/ds2_reactor_chamber.glb")
+	if chamber != null:
+		chamber.name = "DS2ReactorChamber"
+		chamber.position = _reactor_core_pos
+		chamber.scale = Vector3.ONE
+		root.add_child(chamber)
+
+	# 2. Seamless 145.0m Chamfered Octagonal Superstructure Access Shafts tiled along entry (+Z) & escape (-Z)
+	var shaft_offsets: Array[float] = [283.5, 428.5, 573.5, 718.5, -283.5, -428.5, -573.5, -718.5, -863.5, -1008.5]
+	for si in range(shaft_offsets.size()):
+		var tz := _reactor_core_pos.z + shaft_offsets[si]
+		var tile := _instantiate_exact_glb("res://assets/env/ds2_shaft_module.glb")
+		if tile != null:
+			tile.name = "DS2ShaftModule_%d" % si
+			tile.position = Vector3(0.0, cy, tz)
+			tile.scale = Vector3.ONE
+			root.add_child(tile)
+		if si % 2 == 0:
 			var lgt := OmniLight3D.new()
 			lgt.light_color = Color(0.45, 0.80, 1.0)
-			lgt.light_energy = 7.5
-			lgt.omni_range = 240.0
+			lgt.light_energy = 8.0
+			lgt.omni_range = 250.0
 			lgt.light_volumetric_fog_energy = 0.0
-			lgt.position = Vector3(0.0, cy + 36.0, tz)
+			lgt.shadow_enabled = false
+			lgt.position = Vector3(0.0, cy + 32.0, tz)
 			root.add_child(lgt)
 
-	# Cathedral ribs - SKIP front/rear flight axis so Main Reactor Core is 100% unobstructed!
-	for ri in range(10):
-		var ry_deg := float(ri) * 18.0
-		if absf(sin(deg_to_rad(ry_deg))) < 0.34:
-			continue
-		var tm := TorusMesh.new()
-		tm.inner_radius = 205.0
-		tm.outer_radius = 228.0
-		tm.rings = 32
-		tm.ring_segments = 8
-		var rib := MeshInstance3D.new()
-		rib.mesh = tm
-		rib.material_override = steel_mat
-		rib.position = _reactor_core_pos
-		rib.rotation_degrees = Vector3(0.0, ry_deg, 90.0)
-		rib.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		root.add_child(rib)
-	_make_box(root, Vector3(28.0, 185.0, 28.0), _reactor_core_pos + Vector3(0.0, 135.0, 0.0), dark_mat)
-	_make_box(root, Vector3(28.0, 185.0, 28.0), _reactor_core_pos + Vector3(0.0, -135.0, 0.0), dark_mat)
-	for ci in range(4):
-		var ang := deg_to_rad(45.0 + float(ci) * 90.0)
-		_make_box(root, Vector3(8.0, 340.0, 8.0), _reactor_core_pos + Vector3(cos(ang) * 145.0, 0.0, sin(ang) * 145.0), blue_strip)
+	# Dramatic ROTJ chamber fill lighting (upper North Power Tower warm amber + mid hypermatter cyan + lower polar steel)
+	for cl in [
+		[Vector3(0.0, 95.0, 55.0), Color(1.0, 0.72, 0.34), 10.5, 340.0],
+		[Vector3(0.0, -90.0, 65.0), Color(0.42, 0.76, 1.0), 8.5, 340.0],
+		[Vector3(0.0, 18.0, 140.0), Color(0.55, 0.86, 1.0), 9.0, 320.0],
+	]:
+		var clgt := OmniLight3D.new()
+		clgt.light_color = cl[1] as Color
+		clgt.light_energy = float(cl[2])
+		clgt.omni_range = float(cl[3])
+		clgt.light_volumetric_fog_energy = 0.0
+		clgt.shadow_enabled = false
+		clgt.position = _reactor_core_pos + (cl[0] as Vector3)
+		root.add_child(clgt)
 
 	var core := ReactorCoreTarget.new()
 	core.name = "DS2MainReactor"
 	root.add_child(core)
 	core.position = _reactor_core_pos
-	core.setup_core("DS2 MAIN REACTOR", "empire", 480.0, 42.0, Color(0.36, 0.88, 1.0), vfx)
+	core.setup_core("DS2 MAIN REACTOR", "empire", 480.0, 42.0, Color(0.36, 0.88, 1.0), vfx, false, true)
 	core.core_destroyed.connect(func(c_name: String, _wp: Vector3):
 		_reactor_chase_t = 0.0
 		reactor_destroyed_notice.emit(c_name + " DESTROYED - ESCAPE!", Color(0.45, 0.92, 1.0))
@@ -1267,9 +1257,12 @@ func _build_vong_coruscant(root: Node3D, vfx: SpaceVFX) -> void:
 	vfx.spawn_explosion(Vector3(280.0, 110.0, -720.0), 4.6, Color(1.0, 0.52, 0.18))
 
 func _build_starkiller_base(root: Node3D, vfx: SpaceVFX) -> void:
+	var sk: Node3D = null
 	if FileAccess.file_exists("res://assets/og/starkiller_base.glb"):
-		var sk := ShipCatalog.instantiate_glb("res://assets/og/starkiller_base.glb", 3200.0, 18.0)
+		sk = ShipCatalog.instantiate_glb("res://assets/og/starkiller_base.glb", 3200.0, 0.0)
+		sk.name = "StarkillerBaseIlum"
 		sk.position = Vector3(0.0, -860.0, -2250.0)
+		sk.rotation_degrees = Vector3(0.0, 18.0, 0.0)
 		CinemaFX._disable_shadow_recursive(sk)
 		root.add_child(sk)
 	var beam_sh := Shader.new()
@@ -1281,15 +1274,20 @@ func _build_starkiller_base(root: Node3D, vfx: SpaceVFX) -> void:
 	bmat.set_shader_parameter("intensity", 4.6)
 	_starkiller_beam = MeshInstance3D.new()
 	var cm := CylinderMesh.new()
-	cm.top_radius = 65.0
-	cm.bottom_radius = 95.0
-	cm.height = 2400.0
-	cm.radial_segments = 16
+	cm.top_radius = 68.0
+	cm.bottom_radius = 112.0
+	cm.height = 2200.0
+	cm.radial_segments = 24
 	_starkiller_beam.mesh = cm
 	_starkiller_beam.material_override = bmat
-	_starkiller_beam.position = Vector3(0.0, 560.0, -2100.0)
 	_starkiller_beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(_starkiller_beam)
+	if sk != null:
+		var ap_origin: Vector3 = sk.transform * Vector3(0.0, 590.0, 1210.0)
+		var ap_dir: Vector3 = (sk.transform.basis * Vector3(0.0, 0.4384, 0.8988)).normalized()
+		_orient_cyl_local(_starkiller_beam, ap_origin, ap_origin + ap_dir * 2200.0)
+	else:
+		_starkiller_beam.position = Vector3(0.0, 560.0, -2100.0)
 	for s in [-1.0, 1.0]:
 		var s_f := float(s)
 		if FileAccess.file_exists("res://assets/og/finalizer.glb"):
@@ -1341,8 +1339,7 @@ func _build_exegol(surface_root: Node3D, vfx: SpaceVFX) -> void:
 	}, 6)
 	surface_root.add_child(vol_banks)
 
-	# 12 Xyston-class Star Destroyers with glowing crimson ventral axial superlaser cannons
-	var cannon_mat := _make_pbr_mat(Color(1.0, 0.12, 0.12), 0.1, 0.2, Color(1.0, 0.10, 0.08), 4.2)
+	# 12 Xyston-class Star Destroyers with sculpted ventral axial superlaser cannons
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 3535
 	for i in range(12):
@@ -1357,7 +1354,12 @@ func _build_exegol(surface_root: Node3D, vfx: SpaceVFX) -> void:
 			sd.position = Vector3(xp, yp, zp)
 			CinemaFX._disable_shadow_recursive(sd)
 			surface_root.add_child(sd)
-			_make_box(sd, Vector3(12.0, 12.0, 56.0), Vector3(0.0, -28.0, 62.0), cannon_mat)
+			var cannon := _instantiate_exact_glb("res://assets/env/xyston_axial_cannon.glb")
+			if cannon != null:
+				cannon.name = "XystonAxialCannon"
+				cannon.position = Vector3(0.0, -28.0, 62.0)
+				cannon.scale = Vector3.ONE
+				sd.add_child(cannon)
 
 	# Real jagged branching electric-blue Force Lightning ribbons!
 	var bsh := Shader.new()

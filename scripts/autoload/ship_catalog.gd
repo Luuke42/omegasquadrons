@@ -866,7 +866,14 @@ func _enhance_pbr_recursive(node: Node, path_hint: String = "", raw_max_d: float
 		var mi := node as MeshInstance3D
 		if mi.mesh != null:
 			var plow: String = path_hint.to_lower()
-			var is_custom_landmark: bool = ("cloud_city.glb" in plow) or ("bespin_platform.glb" in plow) or ("tipoca_city.glb" in plow) or ("umbara_" in plow) or ("scarif_citadel.glb" in plow)
+			var is_custom_landmark: bool = (
+				("cloud_city.glb" in plow) or ("bespin_platform.glb" in plow) or ("tipoca_city.glb" in plow)
+				or ("umbara_" in plow) or ("scarif_citadel.glb" in plow) or ("starkiller_base.glb" in plow)
+				or ("mustafar_" in plow) or ("fondor_drydock.glb" in plow) or ("lucrehulk_docking_spire.glb" in plow)
+				or ("lucrehulk_ep1_flyable.glb" in plow) or ("ds2_reactor_chamber.glb" in plow)
+				or ("ds2_shaft_module.glb" in plow) or ("cis_shield_generator.glb" in plow)
+				or ("xyston_axial_cannon.glb" in plow)
+			)
 			for s in range(mi.mesh.get_surface_count()):
 				var mat := mi.get_active_material(s)
 				if mat is StandardMaterial3D:
