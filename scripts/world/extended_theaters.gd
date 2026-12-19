@@ -1,11 +1,12 @@
 class_name ExtendedTheaters
 extends Node3D
 
-# Godot Squadrons v0.14.1 - Extended Theaters & Flyable Capital Interiors:
+# Godot Squadrons v0.14.3 - Extended Theaters & Flyable Capital Interiors:
 # - Film-accurate Episode I Flyable Lucrehulk (assets/env/lucrehulk_ep1_flyable.glb)
-#   with curved ribbed hangar ring, C-9979s, MTTs, AATs, animated standing Vulture Droids,
-#   and Core Ship Main Reactor Cathedral with 8 arching bronze coolant conduits.
-# - Shield-Generator-First gameplay gate with cyan hexagonal hangar forcefields.
+#   with 100% unchanged exterior hull & Core Sphere, recessed built-in jaw hangar mouths,
+#   tucked curved ribbed hangar ring (C-9979s, MTTs, AATs, animated Vulture Droids),
+#   and hidden Core Ship Main Reactor Cathedral with 8 arching bronze coolant conduits.
+# - Shield-Generator-First gameplay gate with recessed cyan hexagonal hangar forcefields.
 # Compatible with Desktop Forward+ and Mobile Vulkan. Strictly 7-bit ASCII.
 
 signal reactor_destroyed_notice(title: String, col: Color)
@@ -641,31 +642,34 @@ func build_flyable_lucrehulk(
 			root.add_child(hull)
 
 	# 2. Balanced low-key Episode I interior lighting (dramatic bronze pipes + warm core)
+	#    True Core Sphere center in Blender is (0, -3.0, -5.0) -> Godot (0, -18.0, +10.8) at L_SCALE=3.6
 	var core_light := OmniLight3D.new()
 	core_light.light_color = Color(1.0, 0.56, 0.18)
-	core_light.light_energy = 7.2
-	core_light.omni_range = 360.0
+	core_light.light_energy = 6.5
+	core_light.omni_range = 280.0
 	core_light.light_volumetric_fog_energy = 0.0
-	core_light.position = Vector3(0.0, 4.0, -28.8)
+	core_light.position = Vector3(0.0, -6.0, 10.8)
 	root.add_child(core_light)
 
 	for s_i in [-1.0, 1.0]:
 		var sf := float(s_i)
-		for bay_ang in [42.0, 78.0, 122.0, 152.0]:
+		for bay_ang in [64.0, 96.0, 132.0, 166.0]:
 			var ar := deg_to_rad(bay_ang)
-			var bx := sin(ar) * 466.0 * sf
-			var bz := cos(ar) * 466.0
+			var bx := sin(ar) * 475.0 * sf
+			var bz := cos(ar) * 475.0
 			var bl := OmniLight3D.new()
 			bl.light_color = Color(0.46, 0.84, 1.0) if int(bay_ang) % 2 == 0 else Color(1.0, 0.72, 0.34)
-			bl.light_energy = 6.8
-			bl.omni_range = 310.0
+			bl.light_energy = 6.2
+			bl.omni_range = 290.0
 			bl.light_volumetric_fog_energy = 0.0
-			bl.position = Vector3(bx, -14.0, bz)
+			bl.position = Vector3(bx, -12.0, bz)
 			root.add_child(bl)
 
 	# 3. Real AAT Hover Tanks + 24 Hangar Bay Vulture Droids (12 per bay) + 12 Outer Dorsal Hull Vultures!
-	var inner_hangar_angles: Array[float] = [41.0, 50.0, 58.0, 66.0, 82.0, 104.0]
-	var outer_hangar_angles: Array[float] = [41.0, 49.0, 58.0, 66.0, 78.0, 92.0]
+	#    Tucked curved bay deck: z_floor=-48.6, z_ceil=+5.4, r_in=424.8, r_out=525.6 (ang=60..180 deg)
+	#    MTTs sit at inner R=440.6 (72, 104, 136 deg); C-9979s sit at outer R=505.4 (80, 96, 112, 128, 144, 160 deg).
+	var inner_hangar_angles: Array[float] = [61.0, 79.0, 87.0, 112.0, 127.0, 144.0]
+	var outer_hangar_angles: Array[float] = [64.0, 72.0, 88.0, 104.0, 120.0, 136.0]
 	var outer_dorsal_specs: Array = [
 		[40.0, 78.36],
 		[56.0, 63.55],
@@ -676,35 +680,35 @@ func build_flyable_lucrehulk(
 	]
 	for s_i in [-1.0, 1.0]:
 		var sf := float(s_i)
-		for aat_ang in [46.0, 70.0, 96.0]:
+		for aat_ang in [65.0, 94.0, 120.0]:
 			var ar := deg_to_rad(aat_ang)
-			var ax := sin(ar) * 442.0 * sf
-			var az := cos(ar) * 442.0
+			var ax := sin(ar) * 456.0 * sf
+			var az := cos(ar) * 456.0
 			if FileAccess.file_exists("res://assets/fotg/aat.glb"):
-				var aat := ShipCatalog.instantiate_glb("res://assets/fotg/aat.glb", 26.0, (-aat_ang * sf) + 180.0, false)
-				aat.position = Vector3(ax, -71.0, az)
+				var aat := ShipCatalog.instantiate_glb("res://assets/fotg/aat.glb", 20.0, (-aat_ang * sf) + 180.0, false)
+				aat.position = Vector3(ax, -46.8, az)
 				CinemaFX._disable_shadow_recursive(aat)
 				root.add_child(aat)
 		if perch_ctrl != null:
-			# 12 Vultures per bay in Blender-clearance-verified twin Trade Federation rows (inner R=436, outer R=478)
+			# 12 Vultures per bay in clearance-verified twin Trade Federation rows (inner R=446, outer R=492, deck Y=-48.6)
 			for hi in range(inner_hangar_angles.size()):
 				var v_ang_in: float = inner_hangar_angles[hi]
 				var vr_in := deg_to_rad(v_ang_in)
 				var tang_in: float = -v_ang_in * sf + (165.0 if sf > 0.0 else -165.0)
-				var ix := sin(vr_in) * 438.0 * sf
-				var iz := cos(vr_in) * 438.0
+				var ix := sin(vr_in) * 446.0 * sf
+				var iz := cos(vr_in) * 446.0
 				perch_ctrl.add_perched_vulture(
-					root, Vector3(ix, -73.8, iz), Vector3.UP, tang_in + (22.0 * sf),
-					vulture_ship_id, 380.0, 4.0, true, 16.0
+					root, Vector3(ix, -48.6, iz), Vector3.UP, tang_in + (22.0 * sf),
+					vulture_ship_id, 380.0, 4.0, true, 13.0
 				)
 				var v_ang_out: float = outer_hangar_angles[hi]
 				var vr_out := deg_to_rad(v_ang_out)
 				var tang_out: float = -v_ang_out * sf + (165.0 if sf > 0.0 else -165.0)
-				var ox := sin(vr_out) * 478.0 * sf
-				var oz := cos(vr_out) * 478.0
+				var ox := sin(vr_out) * 492.0 * sf
+				var oz := cos(vr_out) * 492.0
 				perch_ctrl.add_perched_vulture(
-					root, Vector3(ox, -73.8, oz), Vector3.UP, tang_out - (22.0 * sf),
-					vulture_ship_id, 380.0, 4.0, true, 16.0
+					root, Vector3(ox, -48.6, oz), Vector3.UP, tang_out - (22.0 * sf),
+					vulture_ship_id, 380.0, 4.0, true, 13.0
 				)
 			# 6 magnetically perched Vultures per side on the outer dorsal ring hull (R=468)
 			for od in outer_dorsal_specs:
@@ -719,13 +723,14 @@ func build_flyable_lucrehulk(
 				)
 		else:
 			for vi in range(4):
-				var v_ang := 44.0 + float(vi) * 26.0
+				var v_ang := 64.0 + float(vi) * 22.0
 				var vr := deg_to_rad(v_ang)
-				var vx := sin(vr) * 482.0 * sf
-				var vz := cos(vr) * 482.0
-				_spawn_standing_vulture(root, Vector3(vx, -73.8, vz), -v_ang * sf + (165.0 if sf > 0.0 else -165.0), float(vi) * 1.4 + sf)
+				var vx := sin(vr) * 474.0 * sf
+				var vz := cos(vr) * 474.0
+				_spawn_standing_vulture(root, Vector3(vx, -48.6, vz), -v_ang * sf + (165.0 if sf > 0.0 else -165.0), float(vi) * 1.4 + sf)
 
-	# 4. Three Glowing Cyan Hexagonal Forcefields flush inside carved Hangar Mouths & Core Escape Aperture
+	# 4. Two Glowing Cyan Hexagonal Forcefields recessed strictly flush inside the two built-in jaw hangar mouths
+	#    (Core Sphere exterior is 100% solid & untouched - NO CoreEscapeShield!)
 	var sh := Shader.new()
 	sh.code = HANGAR_SHIELD_SHADER
 	var sh_mat := ShaderMaterial.new()
@@ -735,9 +740,8 @@ func build_flyable_lucrehulk(
 	sh_mat.set_shader_parameter("uv_scale", 10.0)
 
 	var barrier_specs := [
-		["PortHangarShield", Vector2(158.0, 108.0), Vector3(-260.7, -18.0, 386.5), Vector3(0.0, 34.0, 0.0)],
-		["StbdHangarShield", Vector2(158.0, 108.0), Vector3(260.7, -18.0, 386.5), Vector3(0.0, -34.0, 0.0)],
-		["CoreEscapeShield", Vector2(124.0, 88.0), Vector3(0.0, -10.0, 148.0), Vector3(0.0, 0.0, 0.0)],
+		["PortHangarShield", Vector2(102.0, 40.0), Vector3(-191.9, -21.6, 482.0), Vector3(0.0, 75.1, 0.0)],
+		["StbdHangarShield", Vector2(102.0, 40.0), Vector3(191.9, -21.6, 482.0), Vector3(0.0, -75.1, 0.0)],
 	]
 	for bs in barrier_specs:
 		var bmi := MeshInstance3D.new()
@@ -753,11 +757,12 @@ func build_flyable_lucrehulk(
 		_lucrehulk_barriers.append(bmi)
 
 	# 5. Central Destructible Episode I Main Reactor Core (LOCKED/SHIELDED until Shield Gens fall!)
+	#    Centered inside the untouched Core Sphere Cathedral: Blender (0, -3.0, -5.0) -> Godot (0, -18.0, +10.8)
 	var core := ReactorCoreTarget.new()
 	core.name = "LucrehulkMainReactor"
 	root.add_child(core)
-	core.position = Vector3(0.0, -8.0, -28.8)
-	core.setup_core("LUCREHULK MAIN REACTOR", "empire", 420.0, 38.0, Color(1.0, 0.58, 0.16), vfx, true)
+	core.position = Vector3(0.0, -18.0, 10.8)
+	core.setup_core("LUCREHULK MAIN REACTOR", "empire", 420.0, 28.0, Color(1.0, 0.58, 0.16), vfx, true)
 	core.shielded_hit_blocked.connect(func(msg: String):
 		reactor_destroyed_notice.emit(msg, Color(0.28, 0.88, 1.0))
 	)
@@ -765,7 +770,7 @@ func build_flyable_lucrehulk(
 		_lucrehulk_chain_t = 0.0
 		reactor_destroyed_notice.emit(c_name + " DESTROYED - ESCAPE THE HANGAR!", Color(1.0, 0.56, 0.16))
 		if vfx != null:
-			vfx.spawn_explosion(wp + Vector3(0.0, 26.0, 88.0), 9.0, Color(1.0, 0.52, 0.14), true)
+			vfx.spawn_explosion(wp + Vector3(0.0, 18.0, -45.0), 8.5, Color(1.0, 0.52, 0.14), true)
 	)
 	_lucrehulk_core = core
 	enemy_units.append(core)
@@ -1403,9 +1408,10 @@ func update_effects(delta: float, vfx: SpaceVFX, lens_fx: CockpitLensFX, player:
 	if _lucrehulk_root != null and is_instance_valid(_lucrehulk_root) and _lucrehulk_shields_alive > 0 and player != null and is_instance_valid(player):
 		var lp := _lucrehulk_root.global_transform.affine_inverse() * player.global_position
 		var dist_xz := Vector2(lp.x, lp.z).length()
-		var in_hangar_zone: bool = (absf(lp.y + 18.0) < 76.0) and ((dist_xz > 360.0 and dist_xz < 560.0 and lp.z > -420.0) or (absf(lp.x) < 110.0 and lp.z > -120.0 and lp.z < 155.0))
+		var in_front_channel: bool = (absf(lp.x) < 172.0 and lp.z > 150.0)
+		var in_hangar_zone: bool = (absf(lp.y + 21.6) < 36.0) and (dist_xz > 410.0 and dist_xz < 538.0 and lp.z > -420.0) and not in_front_channel
 		if in_hangar_zone:
-			var push_dir := Vector3(lp.x, 0.0, maxf(180.0, lp.z)).normalized()
+			var push_dir := Vector3(-signf(lp.x) * 0.92, 0.0, 0.38).normalized() if (lp.z > 240.0 and absf(lp.x) >= 172.0) else Vector3(lp.x, 0.0, maxf(180.0, lp.z)).normalized()
 			var push_world := (_lucrehulk_root.global_transform.basis * push_dir).normalized()
 			player.global_position += push_world * (90.0 * dt + 28.0)
 			if _lucrehulk_notice_cd <= 0.0:
@@ -1419,10 +1425,10 @@ func update_effects(delta: float, vfx: SpaceVFX, lens_fx: CockpitLensFX, player:
 		_lucrehulk_chain_t += dt
 		if _lucrehulk_chain_t < 9.0 and fmod(_lucrehulk_chain_t, 0.36) < dt:
 			var prog := clampf(_lucrehulk_chain_t / 6.5, 0.0, 1.0)
-			var ang_deg := lerpf(160.0, 28.0, prog)
+			var ang_deg := lerpf(168.0, 60.0, prog)
 			var ar := deg_to_rad(ang_deg)
 			for s_i in [-1.0, 1.0]:
-				var loc_e := Vector3(sin(ar) * 478.0 * float(s_i), randf_range(-40.0, 20.0), cos(ar) * 478.0)
+				var loc_e := Vector3(sin(ar) * 475.0 * float(s_i), randf_range(-38.0, -4.0), cos(ar) * 475.0)
 				vfx.spawn_explosion(_lucrehulk_root.global_transform * loc_e, 7.2, Color(1.0, 0.54, 0.14), true)
 	if not _welding_lights.is_empty():
 		for i in range(_welding_lights.size()):
