@@ -517,7 +517,9 @@ func _update_mobile_drs(delta: float) -> void:
 		_mobile_drs_cooldown = 6.0
 
 func _pick_theater_music_key(tid_m: String) -> String:
-	if tid_m == "endor_executor":
+	if tid_m == "atollon":
+		return "thrawn"
+	elif tid_m == "endor_executor":
 		return "endor"
 	elif tid_m == "hoth":
 		return "hoth"
@@ -529,6 +531,8 @@ func _pick_theater_music_key(tid_m: String) -> String:
 		return "dark_armada"
 	elif tid_m == "bespin_sunset" or tid_m == "bespin_day" or tid_m == "geonosis" or tid_m == "mandalore" or tid_m == "kamino" or tid_m == "jakku" or tid_m == "tatooine":
 		return "battle"
+	if SquadronState.selected_ship_id == "clawcraft" and bool(_theater.get("orbital", true)):
+		return "thrawn"
 	return "space"
 
 func _on_player_intervened() -> void:

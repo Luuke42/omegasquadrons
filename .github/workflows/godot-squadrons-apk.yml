@@ -53,15 +53,18 @@ jobs:
         run: |
           SDK_PATH="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           echo "sdk_path=${SDK_PATH}" >> "$GITHUB_OUTPUT"
-          if ! find "${SDK_PATH}/build-tools" -name "apksigner" 2>/dev/null | grep -q .; then
+          if [ ! -x "${SDK_PATH}/platform-tools/adb" ] || ! find "${SDK_PATH}/build-tools" -name "apksigner" 2>/dev/null | grep -q .; then
             yes | "${SDK_PATH}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
             "${SDK_PATH}/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
           fi
+          test -x "${SDK_PATH}/platform-tools/adb"
           APKSIGNER=$(find "${SDK_PATH}/build-tools" -name "apksigner" | sort -V | tail -n1)
           test -x "${APKSIGNER}"
           echo "apksigner=${APKSIGNER}" >> "$GITHUB_OUTPUT"
           echo "Using Android SDK: ${SDK_PATH}"
+          echo "Using adb: ${SDK_PATH}/platform-tools/adb"
           echo "Using apksigner: ${APKSIGNER}"
+          java -version
 
       - name: Cache Godot 4.8 binary and export templates
         id: godot_cache
@@ -92,6 +95,9 @@ jobs:
             mv /tmp/godot_tpl/templates/* "$HOME/.local/share/godot/export_templates/${GODOT_TEMPLATES_DIR_NAME}/"
             rm -rf /tmp/templates.tpz /tmp/godot_tpl
           fi
+          TPL_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/godot/export_templates/${GODOT_TEMPLATES_DIR_NAME}"
+          test -s "${TPL_DIR}/android_release.apk"
+          test -s "${TPL_DIR}/android_debug.apk"
           echo "godot_bin=${GODOT_BIN}" >> "$GITHUB_OUTPUT"
           "${GODOT_BIN}" --version
 
@@ -123,17 +129,8 @@ jobs:
               -keypass android -keyalg RSA -keysize 2048 -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
           fi
-          cat > "$HOME/.config/godot/editor_settings-4.8.tres" <<EOF
-          [gd_resource type="EditorSettings" format=3]
-
-          [resource]
-          export/android/android_sdk_path = "${{ steps.android_sdk.outputs.sdk_path }}"
-          export/android/java_sdk_path = "${JAVA_HOME}"
-          export/android/debug_keystore = "${DBG_KS}"
-          export/android/debug_keystore_user = "androiddebugkey"
-          export/android/debug_keystore_pass = "android"
-          EOF
           echo "keystore=${KS_PATH}" >> "$GITHUB_OUTPUT"
+          echo "debug_keystore=${DBG_KS}" >> "$GITHUB_OUTPUT"
           echo "alias=${KS_ALIAS}" >> "$GITHUB_OUTPUT"
 
       - name: Stamp version and signing fields into export_presets.cfg
@@ -141,6 +138,7 @@ jobs:
           APP_VER: ${{ steps.ver.outputs.version }}
           APP_CODE: ${{ steps.ver.outputs.code }}
           KS_PATH: ${{ steps.sign.outputs.keystore }}
+          DBG_KS_PATH: ${{ steps.sign.outputs.debug_keystore }}
           KS_ALIAS: ${{ steps.sign.outputs.alias }}
           KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD || 'godotsquadrons' }}
         run: |
@@ -155,6 +153,9 @@ jobs:
               return pat.sub(line, s) if pat.search(s) else s + '\n' + line
           txt = set_key(txt, "version/code", os.environ["APP_CODE"])
           txt = set_key(txt, "version/name", f'"{os.environ["APP_VER"]}"')
+          txt = set_key(txt, "keystore/debug", f'"{os.environ["DBG_KS_PATH"]}"')
+          txt = set_key(txt, "keystore/debug_user", '"androiddebugkey"')
+          txt = set_key(txt, "keystore/debug_password", '"android"')
           txt = set_key(txt, "keystore/release", f'"{os.environ["KS_PATH"]}"')
           txt = set_key(txt, "keystore/release_user", f'"{os.environ["KS_ALIAS"]}"')
           txt = set_key(txt, "keystore/release_password", f'"{os.environ["KS_PASS"]}"')
@@ -167,9 +168,28 @@ jobs:
           mkdir -p build/android
           "${{ steps.godot.outputs.godot_bin }}" --headless --path . --import --quit
 
+      - name: Write Godot 4.8 editor Android settings (after import)
+        run: |
+          CFG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/godot"
+          mkdir -p "${CFG_DIR}"
+          cat > "${CFG_DIR}/editor_settings-4.8.tres" <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "${{ steps.android_sdk.outputs.sdk_path }}"
+          export/android/java_sdk_path = "${JAVA_HOME}"
+          export/android/debug_keystore = "${{ steps.sign.outputs.debug_keystore }}"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          EOF
+          cp "${CFG_DIR}/editor_settings-4.8.tres" "${CFG_DIR}/editor_settings-4.tres"
+          echo "Wrote ${CFG_DIR}/editor_settings-4.8.tres"
+          cat "${CFG_DIR}/editor_settings-4.8.tres"
+
       - name: Export signed Android Release APK
         run: |
-          "${{ steps.godot.outputs.godot_bin }}" --headless --path . --export-release "Android" "build/android/Godot-Squadrons.apk"
+          set -o pipefail
+          "${{ steps.godot.outputs.godot_bin }}" --headless --path . --export-release "Android" "build/android/Godot-Squadrons.apk" 2>&1 | tee build/android/export.log
           test -s "build/android/Godot-Squadrons.apk"
           "${{ steps.android_sdk.outputs.apksigner }}" verify --verbose "build/android/Godot-Squadrons.apk"
 

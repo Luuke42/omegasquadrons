@@ -1,7 +1,8 @@
 extends Node
 
-# 100% Authentic FotG, Open-Galaxy & Rogue Squadron Symphonic Audio Engine (v0.13.0).
-# Features 11 custom FluidSynth/MuseScore_General symphonic orchestral cues with smooth
+# 100% Authentic FotG, Open-Galaxy & Rogue Squadron Symphonic Audio Engine (v0.13.1).
+# Features 12 custom FluidSynth/MuseScore_General symphonic orchestral cues (including
+# Grand Admiral Thrawn's Baroque Pipe Organ Toccata & Star Cluster Fugue) with smooth
 # dual-player crossfading, victory/defeat one-shot fanfares, and hyperspace arrival stingers.
 # Strictly 7-bit ASCII.
 
@@ -34,6 +35,7 @@ const MUSIC_MAP: Dictionary = {
 	"endor": ["res://assets/music/rogue_ost/rs_07_endor_scarif_strike.ogg"],
 	"scarif": ["res://assets/music/rogue_ost/rs_07_endor_scarif_strike.ogg"],
 	"dark_armada": ["res://assets/music/rogue_ost/rs_08_dark_armada_sith.ogg"],
+	"thrawn": ["res://assets/music/rogue_ost/rs_12_thrawn_toccata_star_cluster.ogg"],
 	"victory": ["res://assets/music/rogue_ost/rs_09_victory_fanfare.ogg"],
 	"defeat": ["res://assets/music/rogue_ost/rs_10_defeat_elegy.ogg"],
 }

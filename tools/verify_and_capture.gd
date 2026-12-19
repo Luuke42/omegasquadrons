@@ -1353,7 +1353,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 
 	# 17. v0.10.0 / v0.11.0 Mobile Performance, Touch Controls, Auto-Detect & APK Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/version=\"0.13.0\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=6"]:
+	for req_pg in ["config/version=\"0.13.1\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=6"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required mobile entry: %s" % req_pg)
 			ok = false
@@ -1659,6 +1659,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 			"res://assets/music/rogue_ost/rs_09_victory_fanfare.ogg",
 			"res://assets/music/rogue_ost/rs_10_defeat_elegy.ogg",
 			"res://assets/music/rogue_ost/rs_11_hyperspace_arrival_stinger.ogg",
+			"res://assets/music/rogue_ost/rs_12_thrawn_toccata_star_cluster.ogg",
 		]
 		for ofp in ost_files:
 			var strm = fa.call("_load_stream", ofp)
@@ -1668,10 +1669,11 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 			else:
 				ost_count += 1
 		fa.call("play_music", "menu", true, 0.08)
+		fa.call("play_music", "thrawn", true, 0.08)
 		fa.call("play_music", "victory", false, 0.08)
 		fa.call("play_stinger", "hyperspace_arrival", -12.0)
 
-	print("SELFTEST_STATUS: ok=%s (ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=25, v0130RogueOST=%d, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	print("SELFTEST_STATUS: ok=%s (ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=25, v0131RogueOST=%d, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:
