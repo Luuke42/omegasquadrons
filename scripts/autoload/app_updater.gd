@@ -1,6 +1,6 @@
 extends Node
 
-# Auto-Updater Autoload for Godot Squadrons (v0.15.2).
+# Auto-Updater Autoload for Omega Squadrons (v0.16.0).
 # Checks GitHub Releases strictly filtered to gs-v* tags so Escape Order 42 releases are ignored.
 # Supports Android APK browser handoff, Windows standalone atomic ZIP self-update, and Windows Git-Launcher ff-only pull.
 # Strictly 7-bit ASCII.
@@ -209,7 +209,7 @@ func get_current_version() -> String:
 		var v := str(st.get("app_version")).strip_edges()
 		if not v.is_empty():
 			return v
-	return str(ProjectSettings.get_setting("application/config/version", "0.15.2"))
+	return str(ProjectSettings.get_setting("application/config/version", "0.16.0"))
 
 func get_platform_mode() -> String:
 	if OS.has_feature("android"):
@@ -272,7 +272,7 @@ func check_for_updates(manual: bool = false) -> void:
 	if checking or downloading:
 		return
 	checking = true
-	status_text = "Suche nach Godot Squadrons Updates..."
+	status_text = "Suche nach Omega Squadrons Updates..."
 	progress_changed.emit("checking", 0.0, status_text)
 
 	if get_platform_mode() == "windows_git" and manual:
@@ -404,7 +404,7 @@ func install_update() -> bool:
 			cli_args.append("--")
 			for ua in user_args:
 				cli_args.append(ua)
-		status_text = "Update installiert - starte Godot Squadrons neu..."
+		status_text = "Update installiert - starte Omega Squadrons neu..."
 		progress_changed.emit("installing", 100.0, status_text)
 		OS.create_process(exe_path, cli_args, false)
 		get_tree().quit()

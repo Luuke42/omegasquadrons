@@ -1377,18 +1377,21 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		push_error("SELFTEST: missing tools/rebel_voice_filter.py")
 		ok = false
 
-	# 17. v0.10.0 / v0.11.0 / v0.15.2 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
+	# 17. v0.10.0 / v0.11.0 / v0.16.0 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/version=\"0.15.2\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=6"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.16.0\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=6"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
 	var ep_txt := FileAccess.get_file_as_string("res://export_presets.cfg")
-	if ep_txt.is_empty() or not ("com.luuke42.godotsquadrons" in ep_txt and "architectures/arm64-v8a=true" in ep_txt and "gradle_build/use_gradle_build=false" in ep_txt and "platform=\"Windows Desktop\"" in ep_txt and "binary_format/architecture=\"x86_64\"" in ep_txt):
+	if ep_txt.is_empty() or not ("package/name=\"Omega Squadrons\"" in ep_txt and "com.luuke42.godotsquadrons" in ep_txt and "architectures/arm64-v8a=true" in ep_txt and "gradle_build/use_gradle_build=false" in ep_txt and "platform=\"Windows Desktop\"" in ep_txt and "binary_format/architecture=\"x86_64\"" in ep_txt):
 		push_error("SELFTEST: export_presets.cfg missing or invalid Android/Windows keys")
 		ok = false
+	if ("gradle_build/min_sdk=" in ep_txt) or ("gradle_build/target_sdk=" in ep_txt):
+		push_error("SELFTEST: export_presets.cfg must NOT override gradle_build/min_sdk or target_sdk when use_gradle_build=false")
+		ok = false
 	var ci_txt := FileAccess.get_file_as_string("res://.github/workflows/godot-squadrons-apk.yml")
-	if ci_txt.is_empty() or not ("4.8-stable" in ci_txt and "apksigner" in ci_txt and "--latest=false" in ci_txt and "gs-v" in ci_txt and "Godot-Squadrons-Windows-x64.zip" in ci_txt):
+	if ci_txt.is_empty() or not ("4.8-stable" in ci_txt and "apksigner" in ci_txt and "--latest=false" in ci_txt and "gs-v" in ci_txt and "Godot-Squadrons-Windows-x64.zip" in ci_txt and "shrink_android_assets.py" in ci_txt):
 		push_error("SELFTEST: .github/workflows/godot-squadrons-apk.yml missing or invalid")
 		ok = false
 	var mtc_scr := ResourceLoader.load("res://scripts/ui/mobile_touch_controls.gd") as GDScript
@@ -2102,7 +2105,79 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 			kwaves.size(), amp_sum, steep_sum, min_h, max_h, max_h - min_h, max_s - min_s, deck_clr, stilt_clr
 		])
 
-	print("SELFTEST_STATUS: ok=%s (ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=25, v0131RogueOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	# 26. v0.16.0 Omega Squadrons Branding, Borderless UI, Omega Emblem, X/Square Fix, Fullscreen, Gamepad UI & Assets
+	var ui26_scr := ResourceLoader.load("res://scripts/ui/sw_ui_theme.gd") as GDScript
+	if ui26_scr == null:
+		push_error("SELFTEST: v0160OmegaBrandingUIAndControls sw_ui_theme.gd failed to load")
+		ok = false
+	else:
+		var ps26 := ui26_scr.call("make_panel_style") as StyleBoxFlat
+		if ps26 == null or ps26.border_width_left != 0 or ps26.border_width_top != 0 or ps26.border_width_right != 0 or ps26.border_width_bottom != 0:
+			push_error("SELFTEST: v0160OmegaBrandingUIAndControls make_panel_style has non-zero borders")
+			ok = false
+		var ui26_src := FileAccess.get_file_as_string("res://scripts/ui/sw_ui_theme.gd")
+		if not ("func draw_omega_emblem" in ui26_src):
+			push_error("SELFTEST: v0160OmegaBrandingUIAndControls missing draw_omega_emblem in sw_ui_theme.gd")
+			ok = false
+
+	var pl26_scr := ResourceLoader.load("res://scripts/flight/player_starfighter.gd") as GDScript
+	var pl26 := pl26_scr.new() as Node3D
+	root.add_child(pl26)
+	pl26.call("setup", "xwing", "alliance", null)
+	var pivs26: Array = pl26.get("_wing_pivots") as Array
+	var fl26_0: int = int(pl26.get("fire_link_mode"))
+	var wf26_0: bool = bool(pl26.get("_wings_folded"))
+	pl26.call("toggle_fire_link")
+	var fl26_1: int = int(pl26.get("fire_link_mode"))
+	var wf26_1: bool = bool(pl26.get("_wings_folded"))
+	pl26.call("toggle_fire_link")
+	var fl26_2: int = int(pl26.get("fire_link_mode"))
+	var wf26_2: bool = bool(pl26.get("_wings_folded"))
+	if pivs26.is_empty() or fl26_1 == fl26_0 or fl26_2 == fl26_1 or wf26_1 != wf26_0 or wf26_2 != wf26_0:
+		push_error("SELFTEST: v0160OmegaBrandingUIAndControls toggle_fire_link must cycle fire_link_mode without toggling _wings_folded (pivs=%d fl=%d->%d->%d wf=%s->%s->%s)" % [pivs26.size(), fl26_0, fl26_1, fl26_2, str(wf26_0), str(wf26_1), str(wf26_2)])
+		ok = false
+	pl26.queue_free()
+	await process_frame
+	cat.call("clear_scene_cache")
+
+	var prev_fs26: bool = bool(st.get("fullscreen_enabled"))
+	if not prev_fs26:
+		push_error("SELFTEST: v0160OmegaBrandingUIAndControls SquadronState.fullscreen_enabled expected true by default")
+		ok = false
+	st.call("toggle_fullscreen")
+	var flipped_fs26: bool = bool(st.get("fullscreen_enabled"))
+	st.call("toggle_fullscreen")
+	var restored_fs26: bool = bool(st.get("fullscreen_enabled"))
+	if flipped_fs26 == prev_fs26 or restored_fs26 != prev_fs26:
+		push_error("SELFTEST: v0160OmegaBrandingUIAndControls toggle_fullscreen did not flip cleanly (%s -> %s -> %s)" % [str(prev_fs26), str(flipped_fs26), str(restored_fs26)])
+		ok = false
+	st.set("fullscreen_enabled", prev_fs26)
+	st.call("save_settings")
+
+	for ui_act in ["ui_accept", "ui_cancel", "ui_up", "ui_down", "ui_left", "ui_right"]:
+		var act_marker: String = ui_act + "={"
+		var act_idx: int = pg_txt.find(act_marker)
+		if act_idx < 0:
+			push_error("SELFTEST: v0160OmegaBrandingUIAndControls project.godot missing action %s" % ui_act)
+			ok = false
+		else:
+			var act_end: int = pg_txt.find("\n}", act_idx)
+			var act_blk: String = pg_txt.substr(act_idx, (act_end - act_idx) if act_end > act_idx else 1200)
+			if not (("InputEventJoypadButton" in act_blk) or ("InputEventJoypadMotion" in act_blk)):
+				push_error("SELFTEST: v0160OmegaBrandingUIAndControls action %s missing joypad binding in project.godot" % ui_act)
+				ok = false
+
+	for req_f26 in ["res://assets/icon.png", "res://assets/icon.ico", "res://tools/shrink_android_assets.py"]:
+		if not FileAccess.file_exists(req_f26):
+			push_error("SELFTEST: v0160OmegaBrandingUIAndControls missing required file %s" % req_f26)
+			ok = false
+
+	var mm26_txt := FileAccess.get_file_as_string("res://scenes/main_menu.gd")
+	if not ("OMEGA SQUADRONS" in mm26_txt) or ("GODOT SQUADRONS" in mm26_txt):
+		push_error("SELFTEST: v0160OmegaBrandingUIAndControls main_menu.gd branding mismatch")
+		ok = false
+
+	print("SELFTEST_STATUS: ok=%s (ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=25, v0131RogueOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:

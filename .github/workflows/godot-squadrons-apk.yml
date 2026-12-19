@@ -1,4 +1,4 @@
-name: Build & Release Godot Squadrons (Android APK + Windows x64)
+name: Build & Release Omega Squadrons (Android APK + Windows x64)
 
 on:
   push:
@@ -20,7 +20,7 @@ env:
 jobs:
   android-apk:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 45
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -166,13 +166,31 @@ jobs:
               f.write(txt)
           PY
 
-      - name: Import Godot project resources (including ETC2/ASTC textures)
+      - name: Import Godot project resources (full AAA quality for Windows x64)
         run: |
           mkdir -p build/android build/windows
           touch build/.gdignore
           "${{ steps.godot.outputs.godot_bin }}" --headless --path . --import --quit
 
-      - name: Write Godot 4.8 editor Android settings (after import)
+      - name: Export standalone Windows x64 PC App
+        run: |
+          set -o pipefail
+          mkdir -p build/windows
+          "${{ steps.godot.outputs.godot_bin }}" --headless --path . --export-release "Windows Desktop" "build/windows/Godot-Squadrons.exe" 2>&1 | tee build/windows/export.log
+          test -s "build/windows/Godot-Squadrons.exe"
+          test -s "build/windows/Godot-Squadrons.pck"
+          ls -lh build/windows/
+
+      - name: Optimize & shrink assets for compact Android APK
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq python3-pil ffmpeg
+          python3 tools/shrink_android_assets.py --apply
+          git clean -fdX assets/fotg || true
+          rm -rf .godot/imported
+          "${{ steps.godot.outputs.godot_bin }}" --headless --path . --import --quit
+
+      - name: Write Godot 4.8 editor Android settings (after Android re-import)
         run: |
           CFG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/godot"
           mkdir -p "${CFG_DIR}"
@@ -196,15 +214,7 @@ jobs:
           "${{ steps.godot.outputs.godot_bin }}" --headless --path . --export-release "Android" "build/android/Godot-Squadrons.apk" 2>&1 | tee build/android/export.log
           test -s "build/android/Godot-Squadrons.apk"
           "${{ steps.android_sdk.outputs.apksigner }}" verify --verbose "build/android/Godot-Squadrons.apk"
-
-      - name: Export standalone Windows x64 PC App
-        run: |
-          set -o pipefail
-          mkdir -p build/windows
-          "${{ steps.godot.outputs.godot_bin }}" --headless --path . --export-release "Windows Desktop" "build/windows/Godot-Squadrons.exe" 2>&1 | tee build/windows/export.log
-          test -s "build/windows/Godot-Squadrons.exe"
-          test -s "build/windows/Godot-Squadrons.pck"
-          ls -lh build/windows/
+          ls -lh build/android/Godot-Squadrons.apk
 
       - name: Package APK and Windows x64 artifacts
         run: |
@@ -229,7 +239,7 @@ jobs:
           ls -lh release-out/
           cat > release-out/godot-squadrons-version.json <<EOF
           {
-            "name": "Godot Squadrons",
+            "name": "Omega Squadrons",
             "version": "${{ steps.ver.outputs.version }}",
             "tag": "${{ steps.ver.outputs.tag }}",
             "versionCode": ${{ steps.ver.outputs.code }},
@@ -240,7 +250,7 @@ jobs:
           }
           EOF
 
-      - name: Upload Godot Squadrons APK and Windows x64 workflow artifact
+      - name: Upload Omega Squadrons APK and Windows x64 workflow artifact
         uses: actions/upload-artifact@v4
         with:
           name: Godot-Squadrons-Installers
@@ -256,7 +266,7 @@ jobs:
           TAG: ${{ steps.ver.outputs.tag }}
           VERSION: ${{ steps.ver.outputs.version }}
         run: |
-          NOTES="Automated Android Mobile Vulkan APK and Standalone Windows x64 PC App release for Godot Squadrons v${VERSION} (${TAG}). Published as a separate release (--latest=false) so Escape Order 42 / Open Squadrons releases and OTA updates remain untouched."
+          NOTES="Automated Android Mobile Vulkan APK and Standalone Windows x64 PC App release for Omega Squadrons v${VERSION} (${TAG}). Published as a separate release (--latest=false) so Escape Order 42 / Open Squadrons releases and OTA updates remain untouched."
           FILES=(
             "release-out/Godot-Squadrons.apk"
             "release-out/Godot-Squadrons-${TAG}.apk"
@@ -273,7 +283,7 @@ jobs:
                 break
               fi
             else
-              if gh release create "${TAG}" "${FILES[@]}" --target "${{ github.sha }}" --latest=false --title "Godot Squadrons v${VERSION} (Android APK + Windows x64)" --notes "${NOTES}"; then
+              if gh release create "${TAG}" "${FILES[@]}" --target "${{ github.sha }}" --latest=false --title "Omega Squadrons v${VERSION} (Android APK + Windows x64)" --notes "${NOTES}"; then
                 PUBLISHED=1
                 break
               fi

@@ -69,9 +69,9 @@ func sync_visibility(notify_hud: bool = false) -> void:
 		_hud.set_input_hint_mode(SquadronState.get_active_hud_input_hint())
 		if notify_hud and changed and not _suppressed:
 			if want_show:
-				_hud.show_notice("TOUCH CONTROLS ACTIVE", SwUiTheme.HOLO_ICE, 2.2)
+				_hud.show_notice("TOUCH CONTROLS ACTIVE", SwUiTheme.AMBER_SOFT, 2.2)
 			else:
-				_hud.show_notice("GAMEPAD DETECTED - TOUCH HUD HIDDEN", Color(0.55, 1.0, 0.68), 2.4)
+				_hud.show_notice("GAMEPAD DETECTED - TOUCH HUD HIDDEN", SwUiTheme.HUD_GREEN, 2.4)
 
 func simulate_touch_state(yaw_v: float, pitch_v: float, roll_v: float, thr_v: float, fire_v: bool) -> void:
 	_sim_active = true
@@ -369,11 +369,13 @@ class _TouchOverlayCanvas extends Control:
 		var font := ThemeDB.fallback_font
 		var g := ctrl._compute_layout()
 
-		# 1. Left Vertical Throttle Bar (10 holographic segments + 52% sweet spot tick)
+		# 1. Left Vertical Throttle Bar (borderless Operation Skyhook matte + warm-amber segments)
 		var thr_rect: Rect2 = g["thr_rect"]
 		var thr_frac: float = clampf((ctrl._out_throttle - 0.20) / 0.80, 0.0, 1.0)
-		draw_rect(thr_rect, Color(SwUiTheme.BG_VOID.r, SwUiTheme.BG_VOID.g, SwUiTheme.BG_VOID.b, 0.56), true)
-		draw_rect(thr_rect, Color(SwUiTheme.HOLO_BLUE.r, SwUiTheme.HOLO_BLUE.g, SwUiTheme.HOLO_BLUE.b, 0.55), false, 1.2)
+		var thr_active := ctrl._throttle_finger != -1
+		draw_rect(thr_rect, Color(SwUiTheme.BG_MATTE.r, SwUiTheme.BG_MATTE.g, SwUiTheme.BG_MATTE.b, 0.64), true)
+		var thr_accent := SwUiTheme.AMBER_ACCENT if thr_active else Color(1.0, 1.0, 1.0, 0.24)
+		draw_rect(Rect2(thr_rect.position.x, thr_rect.position.y, 2.0, thr_rect.size.y), thr_accent, true)
 		var seg_n := 10
 		var seg_gap := 3.0
 		var seg_h := (thr_rect.size.y - 12.0 - float(seg_n - 1) * seg_gap) / float(seg_n)
@@ -381,52 +383,52 @@ class _TouchOverlayCanvas extends Control:
 			var u := float(i + 1) / float(seg_n)
 			var sy := thr_rect.position.y + thr_rect.size.y - 6.0 - float(i + 1) * seg_h - float(i) * seg_gap
 			var lit := thr_frac + 0.01 >= u
-			var sc := SwUiTheme.HOLO_ICE if lit else Color(SwUiTheme.HOLO_BLUE.r, SwUiTheme.HOLO_BLUE.g, SwUiTheme.HOLO_BLUE.b, 0.14)
-			if lit and ctrl._throttle_finger != -1:
-				sc = Color(0.84, 0.98, 1.0, 0.96)
+			var sc := SwUiTheme.AMBER_SOFT if lit else Color(1.0, 1.0, 1.0, 0.11)
+			if lit and thr_active:
+				sc = SwUiTheme.AMBER_ACCENT.lerp(SwUiTheme.HOLO_WHITE, 0.25)
 			elif lit:
-				sc.a = 0.72
+				sc.a = 0.82
 			draw_rect(Rect2(thr_rect.position.x + 6.0, sy, thr_rect.size.x - 12.0, seg_h), sc, true)
 		# Agility sweet-spot marker (~52% throttle => frac = 0.40)
 		var sweet_y := thr_rect.position.y + thr_rect.size.y * (1.0 - 0.40)
-		draw_line(Vector2(thr_rect.position.x - 3.0, sweet_y), Vector2(thr_rect.position.x + thr_rect.size.x + 3.0, sweet_y), SwUiTheme.AUREBESH_SAND, 1.5)
-		draw_string(font, Vector2(thr_rect.position.x - 4.0, thr_rect.position.y - 8.0), "THR", HORIZONTAL_ALIGNMENT_CENTER, int(thr_rect.size.x + 8.0), 10, SwUiTheme.HOLO_ICE)
-		draw_string(font, Vector2(thr_rect.position.x - 6.0, thr_rect.position.y + thr_rect.size.y + 14.0), "%d%%" % int(round(ctrl._out_throttle * 100.0)), HORIZONTAL_ALIGNMENT_CENTER, int(thr_rect.size.x + 12.0), 9, SwUiTheme.HOLO_ICE)
+		draw_line(Vector2(thr_rect.position.x - 3.0, sweet_y), Vector2(thr_rect.position.x + thr_rect.size.x + 3.0, sweet_y), SwUiTheme.AMBER_ACCENT, 1.5)
+		draw_string(font, Vector2(thr_rect.position.x - 4.0, thr_rect.position.y - 8.0), "THR", HORIZONTAL_ALIGNMENT_CENTER, int(thr_rect.size.x + 8.0), 10, SwUiTheme.AMBER_SOFT)
+		draw_string(font, Vector2(thr_rect.position.x - 6.0, thr_rect.position.y + thr_rect.size.y + 14.0), "%d%%" % int(round(ctrl._out_throttle * 100.0)), HORIZONTAL_ALIGNMENT_CENTER, int(thr_rect.size.x + 12.0), 9, SwUiTheme.HOLO_WHITE)
 
 		# 2. Virtual Flight Stick (floating origin when touched, anchored home when idle)
 		var s_rad: float = float(g["stick_rad"])
 		var s_orig: Vector2 = ctrl._stick_origin if ctrl._stick_finger != -1 else g["stick_home"]
 		var s_knob: Vector2 = ctrl._stick_pos if ctrl._stick_finger != -1 else s_orig
 		var s_active := ctrl._stick_finger != -1
-		var ring_col := SwUiTheme.HOLO_ICE if s_active else Color(SwUiTheme.HOLO_BLUE.r, SwUiTheme.HOLO_BLUE.g, SwUiTheme.HOLO_BLUE.b, 0.56)
-		draw_circle(s_orig, s_rad, Color(SwUiTheme.BG_VOID.r, SwUiTheme.BG_VOID.g, SwUiTheme.BG_VOID.b, 0.38 if s_active else 0.26))
-		draw_arc(s_orig, s_rad, 0.0, TAU, 40, ring_col, 2.0 if s_active else 1.4, true)
-		draw_arc(s_orig, s_rad * 0.45, 0.0, TAU, 24, Color(ring_col.r, ring_col.g, ring_col.b, 0.28), 1.0, true)
+		var ring_col := SwUiTheme.AMBER_ACCENT if s_active else Color(1.0, 1.0, 1.0, 0.36)
+		draw_circle(s_orig, s_rad, Color(SwUiTheme.BG_MATTE.r, SwUiTheme.BG_MATTE.g, SwUiTheme.BG_MATTE.b, 0.44 if s_active else 0.30))
+		draw_arc(s_orig, s_rad, 0.0, TAU, 40, ring_col, 1.9 if s_active else 1.2, true)
+		draw_arc(s_orig, s_rad * 0.45, 0.0, TAU, 24, Color(1.0, 1.0, 1.0, 0.16), 1.0, true)
 		draw_line(s_orig + Vector2(-s_rad, 0), s_orig + Vector2(-s_rad + 10, 0), ring_col, 1.4)
 		draw_line(s_orig + Vector2(s_rad - 10, 0), s_orig + Vector2(s_rad, 0), ring_col, 1.4)
 		draw_line(s_orig + Vector2(0, -s_rad), s_orig + Vector2(0, -s_rad + 10), ring_col, 1.4)
 		draw_line(s_orig + Vector2(0, s_rad - 10), s_orig + Vector2(0, s_rad), ring_col, 1.4)
 		if s_active:
-			draw_line(s_orig, s_knob, Color(SwUiTheme.HOLO_ICE.r, SwUiTheme.HOLO_ICE.g, SwUiTheme.HOLO_ICE.b, 0.55), 1.5)
+			draw_line(s_orig, s_knob, Color(SwUiTheme.AMBER_SOFT.r, SwUiTheme.AMBER_SOFT.g, SwUiTheme.AMBER_SOFT.b, 0.62), 1.5)
 		var knob_r := 26.0 if s_active else 22.0
-		draw_circle(s_knob, knob_r, Color(SwUiTheme.HOLO_BLUE.r, SwUiTheme.HOLO_BLUE.g, SwUiTheme.HOLO_BLUE.b, 0.48 if s_active else 0.26))
-		draw_arc(s_knob, knob_r, 0.0, TAU, 28, SwUiTheme.HOLO_ICE, 1.8 if s_active else 1.3, true)
+		draw_circle(s_knob, knob_r, Color(SwUiTheme.AMBER_ACCENT.r, SwUiTheme.AMBER_ACCENT.g, SwUiTheme.AMBER_ACCENT.b, 0.38 if s_active else 0.16))
+		draw_arc(s_knob, knob_r, 0.0, TAU, 28, SwUiTheme.AMBER_SOFT if s_active else Color(1.0, 1.0, 1.0, 0.56), 1.8 if s_active else 1.2, true)
 		draw_circle(s_knob, 5.0, SwUiTheme.HOLO_WHITE)
 
 		# 3. Roll L / Roll R Buttons
 		var rl: Rect2 = g["roll_l_rect"]
 		var rr: Rect2 = g["roll_r_rect"]
-		_draw_pill(rl, "< ROLL", ctrl._roll_l_finger != -1, SwUiTheme.HOLO_BLUE, font, 10)
-		_draw_pill(rr, "ROLL >", ctrl._roll_r_finger != -1, SwUiTheme.HOLO_BLUE, font, 10)
+		_draw_pill(rl, "< ROLL", ctrl._roll_l_finger != -1, SwUiTheme.AMBER_ACCENT, font, 10)
+		_draw_pill(rr, "ROLL >", ctrl._roll_r_finger != -1, SwUiTheme.AMBER_ACCENT, font, 10)
 
 		# 4. Primary FIRE Trigger
 		var fire_c: Vector2 = g["fire_c"]
 		var fire_r: float = float(g["fire_r"])
 		var f_on := ctrl._fire_finger != -1
-		var f_col := SwUiTheme.ALERT_RED if f_on else SwUiTheme.HOLO_ICE
-		draw_circle(fire_c, fire_r, Color(f_col.r * 0.35, f_col.g * 0.14, f_col.b * 0.14, 0.72) if f_on else Color(SwUiTheme.BG_VOID.r, SwUiTheme.BG_VOID.g, SwUiTheme.BG_VOID.b, 0.52))
-		draw_arc(fire_c, fire_r, 0.0, TAU, 40, f_col, 2.8 if f_on else 1.9, true)
-		draw_arc(fire_c, fire_r - 7.0, 0.0, TAU, 32, Color(f_col.r, f_col.g, f_col.b, 0.42), 1.0, true)
+		var f_col := SwUiTheme.ALERT_RED if f_on else SwUiTheme.AMBER_ACCENT
+		draw_circle(fire_c, fire_r, Color(f_col.r * 0.38, f_col.g * 0.14, f_col.b * 0.14, 0.74) if f_on else Color(SwUiTheme.BG_MATTE.r, SwUiTheme.BG_MATTE.g, SwUiTheme.BG_MATTE.b, 0.60))
+		draw_arc(fire_c, fire_r, 0.0, TAU, 40, f_col, 2.6 if f_on else 1.8, true)
+		draw_arc(fire_c, fire_r - 7.0, 0.0, TAU, 32, Color(1.0, 1.0, 1.0, 0.28), 1.0, true)
 		draw_string(font, fire_c + Vector2(-fire_r, 5.0), "FIRE", HORIZONTAL_ALIGNMENT_CENTER, int(fire_r * 2.0), 14, SwUiTheme.HOLO_WHITE)
 
 		# 5. 3 Ship Ability Arc Buttons
@@ -439,28 +441,28 @@ class _TouchOverlayCanvas extends Control:
 			cds = p.ability_cd
 		for si in range(3):
 			var ac: Vector2 = ab_centers[si]
-			var sp: Dictionary = specs[si] if si < specs.size() else {"label": "SKL", "max_cd": 8.0, "active": false, "accent": SwUiTheme.HOLO_ICE}
+			var sp: Dictionary = specs[si] if si < specs.size() else {"label": "SKL", "max_cd": 8.0, "active": false, "accent": SwUiTheme.AMBER_SOFT}
 			var cd_v: float = float(cds[si]) if si < cds.size() else 0.0
 			var max_cd: float = maxf(0.1, float(sp.get("max_cd", 8.0)))
 			var ready: bool = cd_v <= 0.05
 			var act: bool = bool(sp.get("active", false))
-			var acc: Color = sp.get("accent", SwUiTheme.HOLO_ICE)
+			var arc_col: Color = SwUiTheme.AMBER_ACCENT if act else (SwUiTheme.AMBER_SOFT if ready else Color(1.0, 1.0, 1.0, 0.55))
 			var fill_f: float = 1.0 if ready else clampf(1.0 - cd_v / max_cd, 0.0, 1.0)
-			var bg_a: float = 0.72 if (act or ctrl._ability_fingers[si] != -1) else (0.50 if ready else 0.32)
-			draw_circle(ac, ab_r, Color(SwUiTheme.BG_VOID.r, SwUiTheme.BG_VOID.g, SwUiTheme.BG_VOID.b, bg_a))
+			var bg_a: float = 0.74 if (act or ctrl._ability_fingers[si] != -1) else (0.56 if ready else 0.36)
+			draw_circle(ac, ab_r, Color(SwUiTheme.BG_MATTE.r, SwUiTheme.BG_MATTE.g, SwUiTheme.BG_MATTE.b, bg_a))
 			if act:
 				var pulse := 0.45 + 0.35 * sin(ctrl._pulse_t * 10.0)
-				draw_circle(ac, ab_r - 3.0, Color(acc.r, acc.g, acc.b, pulse * 0.45))
-			draw_arc(ac, ab_r, 0.0, TAU, 28, Color(acc.r, acc.g, acc.b, 0.24), 1.6, true)
+				draw_circle(ac, ab_r - 3.0, Color(SwUiTheme.AMBER_ACCENT.r, SwUiTheme.AMBER_ACCENT.g, SwUiTheme.AMBER_ACCENT.b, pulse * 0.42))
+			draw_arc(ac, ab_r, 0.0, TAU, 28, Color(1.0, 1.0, 1.0, 0.18), 1.4, true)
 			if fill_f > 0.01:
-				draw_arc(ac, ab_r, -PI * 0.5, -PI * 0.5 + TAU * fill_f, 28, acc if ready else Color(acc.r, acc.g, acc.b, 0.72), 2.6, true)
+				draw_arc(ac, ab_r, -PI * 0.5, -PI * 0.5 + TAU * fill_f, 28, arc_col, 2.4, true)
 			var raw_lbl := str(sp.get("label", "SKL")).left(5)
 			if raw_lbl == "TORPE":
 				raw_lbl = "TORP"
 			elif raw_lbl == "REPAI":
 				raw_lbl = "RPAIR"
 			var disp := raw_lbl if ready else "%.0fs" % ceilf(cd_v)
-			draw_string(font, ac + Vector2(-ab_r, 4.0), disp, HORIZONTAL_ALIGNMENT_CENTER, int(ab_r * 2.0), 9, SwUiTheme.HOLO_WHITE if ready else SwUiTheme.HOLO_MUTED)
+			draw_string(font, ac + Vector2(-ab_r, 4.0), disp, HORIZONTAL_ALIGNMENT_CENTER, int(ab_r * 2.0), 9, SwUiTheme.HOLO_WHITE if ready else SwUiTheme.TEXT_MUTED)
 
 		# 6. Right-Upper Utility Pills
 		var utils: Array = g["util_pills"]
@@ -484,10 +486,11 @@ class _TouchOverlayCanvas extends Control:
 					active_u = p.is_free_orbit_active()
 				elif uid == "wings":
 					active_u = bool(p.get("_wings_folded"))
-			_draw_pill(ur, lbl, active_u, SwUiTheme.HOLO_ICE if active_u else SwUiTheme.HOLO_BLUE, font, 10)
+			_draw_pill(ur, lbl, active_u, SwUiTheme.AMBER_ACCENT, font, 10)
 
 	func _draw_pill(r: Rect2, text: String, active: bool, col: Color, font: Font, fsz: int) -> void:
-		var bg := Color(col.r * 0.30, col.g * 0.44, col.b * 0.65, 0.72) if active else Color(SwUiTheme.BG_VOID.r, SwUiTheme.BG_VOID.g, SwUiTheme.BG_VOID.b, 0.56)
+		var bg := SwUiTheme.BG_MATTE_ACTIVE if active else Color(SwUiTheme.BG_MATTE.r, SwUiTheme.BG_MATTE.g, SwUiTheme.BG_MATTE.b, 0.64)
 		draw_rect(r, bg, true)
-		draw_rect(r, Color(col.r, col.g, col.b, 0.92 if active else 0.56), false, 1.5 if active else 1.1)
-		draw_string(font, Vector2(r.position.x + 2.0, r.position.y + r.size.y * 0.5 + 4.0), text, HORIZONTAL_ALIGNMENT_CENTER, int(r.size.x - 4.0), fsz, SwUiTheme.HOLO_WHITE)
+		var bar_col := col if active else Color(1.0, 1.0, 1.0, 0.28)
+		draw_rect(Rect2(r.position.x, r.position.y, 2.5 if active else 1.5, r.size.y), bar_col, true)
+		draw_string(font, Vector2(r.position.x + 2.0, r.position.y + r.size.y * 0.5 + 4.0), text, HORIZONTAL_ALIGNMENT_CENTER, int(r.size.x - 4.0), fsz, SwUiTheme.HOLO_WHITE if active else SwUiTheme.TEXT_SOFT)

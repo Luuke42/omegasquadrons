@@ -1,7 +1,8 @@
 class_name SwUiTheme
 extends RefCounted
 
-# Star Wars holographic UI palette derived from the user's reference style guide.
+# Star Wars UI palette: warm Operation Skyhook borderless matte theme + legacy HOLO_* constants
+# retained for backwards compatibility with untouched scripts and the flight crosshair.
 const BG_VOID: Color = Color(0.012, 0.022, 0.050, 0.88)
 const BG_CARD: Color = Color(0.018, 0.036, 0.078, 0.84)
 const BG_HOVER: Color = Color(0.070, 0.190, 0.420, 0.90)
@@ -15,6 +16,18 @@ const HOLO_WHITE: Color = Color(0.950, 0.980, 1.000, 1.00)
 const HOLO_MUTED: Color = Color(0.560, 0.690, 0.840, 1.00)
 const AUREBESH_SAND: Color = Color(0.680, 0.600, 0.460, 1.00)
 const ALERT_RED: Color = Color(0.920, 0.180, 0.150, 1.00)
+
+# Warm Star Wars Operation Skyhook matte palette (zero blue borders)
+const AMBER_ACCENT: Color = Color(0.90, 0.58, 0.20, 1.0)
+const AMBER_SOFT: Color = Color(0.96, 0.76, 0.42, 1.0)
+const BG_MATTE: Color = Color(0.032, 0.038, 0.048, 0.80)
+const BG_MATTE_HOVER: Color = Color(0.110, 0.125, 0.148, 0.90)
+const BG_MATTE_ACTIVE: Color = Color(0.240, 0.165, 0.070, 0.92)
+const BG_MATTE_PRIMARY: Color = Color(0.760, 0.460, 0.120, 0.94)
+const HUD_GREEN: Color = Color(0.38, 0.86, 0.54, 1.0)
+const TEXT_SOFT: Color = Color(0.90, 0.88, 0.84, 1.0)
+const TEXT_MUTED: Color = Color(0.56, 0.58, 0.62, 1.0)
+const HAIRLINE_WHITE: Color = Color(1.0, 1.0, 1.0, 0.14)
 
 # Compact geometric vector strokes for Aurebesh characters in normalized [0..1] x [0..1] space.
 # Each entry is an Array of strokes, where each stroke is an Array of Vector2 points.
@@ -62,20 +75,20 @@ const _AUREBESH_GLYPHS: Dictionary = {
 }
 
 
-static func make_panel_style(border_col: Color = HOLO_BLUE, bg_alpha: float = 0.88, glow_sz: int = 10, border_w: int = 1, radius: int = 3) -> StyleBoxFlat:
+static func make_panel_style(_border_col: Color = AMBER_ACCENT, bg_alpha: float = 0.80, _glow_sz: int = 0, _border_w: int = 0, radius: int = 2) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(BG_VOID.r, BG_VOID.g, BG_VOID.b, bg_alpha)
-	sb.border_color = Color(border_col.r, border_col.g, border_col.b, 0.82)
-	sb.border_width_left = border_w
-	sb.border_width_right = border_w
-	sb.border_width_top = border_w
-	sb.border_width_bottom = border_w
+	sb.bg_color = Color(BG_MATTE.r, BG_MATTE.g, BG_MATTE.b, bg_alpha)
+	sb.border_color = Color(0.0, 0.0, 0.0, 0.0)
+	sb.border_width_left = 0
+	sb.border_width_right = 0
+	sb.border_width_top = 0
+	sb.border_width_bottom = 0
 	sb.corner_radius_top_left = radius
 	sb.corner_radius_top_right = radius
 	sb.corner_radius_bottom_left = radius
 	sb.corner_radius_bottom_right = radius
-	sb.shadow_color = Color(border_col.r, border_col.g, border_col.b, 0.22)
-	sb.shadow_size = glow_sz
+	sb.shadow_color = Color(0.0, 0.0, 0.0, 0.0)
+	sb.shadow_size = 0
 	sb.content_margin_left = 10
 	sb.content_margin_right = 10
 	sb.content_margin_top = 8
@@ -83,11 +96,11 @@ static func make_panel_style(border_col: Color = HOLO_BLUE, bg_alpha: float = 0.
 	return sb
 
 
-static func make_button_style(bg_col: Color, border_col: Color, glow_sz: int = 4, border_w: int = 1, radius: int = 2) -> StyleBoxFlat:
+static func make_button_style(bg_col: Color, border_col: Color = AMBER_ACCENT, glow_sz: int = 0, border_w: int = 0, radius: int = 2, left_bar_w: int = 0) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = bg_col
 	sb.border_color = border_col
-	sb.border_width_left = border_w
+	sb.border_width_left = left_bar_w if left_bar_w > 0 else border_w
 	sb.border_width_right = border_w
 	sb.border_width_top = border_w
 	sb.border_width_bottom = border_w
@@ -95,7 +108,7 @@ static func make_button_style(bg_col: Color, border_col: Color, glow_sz: int = 4
 	sb.corner_radius_top_right = radius
 	sb.corner_radius_bottom_left = radius
 	sb.corner_radius_bottom_right = radius
-	sb.shadow_color = Color(border_col.r, border_col.g, border_col.b, 0.26)
+	sb.shadow_color = Color(border_col.r, border_col.g, border_col.b, 0.18) if glow_sz > 0 else Color(0.0, 0.0, 0.0, 0.0)
 	sb.shadow_size = glow_sz
 	sb.content_margin_left = 10
 	sb.content_margin_right = 10
@@ -108,68 +121,74 @@ static func style_button(btn: Button, is_active: bool = false, is_primary: bool 
 	if btn == null:
 		return
 	if is_primary:
-		btn.add_theme_stylebox_override("normal", make_button_style(BG_PRIMARY, Color(HOLO_ICE.r, HOLO_ICE.g, HOLO_ICE.b, 0.90), 8, 1, 3))
-		btn.add_theme_stylebox_override("hover", make_button_style(Color(0.14, 0.36, 0.78, 0.96), HOLO_WHITE, 11, 1, 3))
-		btn.add_theme_stylebox_override("pressed", make_button_style(Color(0.06, 0.20, 0.48, 0.98), HOLO_ICE, 6, 1, 3))
-		btn.add_theme_stylebox_override("focus", make_button_style(BG_PRIMARY, HOLO_ICE, 10, 1, 3))
+		var p_focus := make_button_style(Color(0.84, 0.52, 0.15, 0.96), AMBER_SOFT, 0, 0, 2, 2)
+		p_focus.border_width_bottom = 2
+		btn.add_theme_stylebox_override("normal", make_button_style(BG_MATTE_PRIMARY, Color(0.0, 0.0, 0.0, 0.0), 0, 0, 2, 0))
+		btn.add_theme_stylebox_override("hover", make_button_style(Color(0.86, 0.54, 0.16, 0.96), AMBER_SOFT, 0, 0, 2, 2))
+		btn.add_theme_stylebox_override("pressed", make_button_style(Color(0.62, 0.36, 0.09, 0.98), AMBER_SOFT, 0, 0, 2, 2))
+		btn.add_theme_stylebox_override("focus", p_focus)
 		btn.add_theme_color_override("font_color", HOLO_WHITE)
-		btn.add_theme_color_override("font_hover_color", HOLO_WHITE)
-		btn.add_theme_color_override("font_pressed_color", HOLO_ICE)
-	elif is_active:
-		btn.add_theme_stylebox_override("normal", make_button_style(BG_ACTIVE, Color(HOLO_ICE.r, HOLO_ICE.g, HOLO_ICE.b, 0.92), 7, 1, 2))
-		btn.add_theme_stylebox_override("hover", make_button_style(Color(0.16, 0.38, 0.76, 0.95), HOLO_WHITE, 9, 1, 2))
-		btn.add_theme_stylebox_override("pressed", make_button_style(Color(0.08, 0.24, 0.56, 0.98), HOLO_ICE, 5, 1, 2))
-		btn.add_theme_stylebox_override("focus", make_button_style(BG_ACTIVE, HOLO_ICE, 8, 1, 2))
-		btn.add_theme_color_override("font_color", HOLO_WHITE)
-		btn.add_theme_color_override("font_hover_color", HOLO_WHITE)
-		btn.add_theme_color_override("font_pressed_color", HOLO_ICE)
-	else:
-		btn.add_theme_stylebox_override("normal", make_button_style(BG_CARD, Color(HOLO_BLUE.r, HOLO_BLUE.g, HOLO_BLUE.b, 0.52), 2, 1, 2))
-		btn.add_theme_stylebox_override("hover", make_button_style(BG_HOVER, Color(HOLO_ICE.r, HOLO_ICE.g, HOLO_ICE.b, 0.85), 6, 1, 2))
-		btn.add_theme_stylebox_override("pressed", make_button_style(BG_ACTIVE, HOLO_ICE, 5, 1, 2))
-		btn.add_theme_stylebox_override("focus", make_button_style(BG_HOVER, HOLO_BLUE, 5, 1, 2))
-		btn.add_theme_color_override("font_color", HOLO_ICE)
 		btn.add_theme_color_override("font_hover_color", HOLO_WHITE)
 		btn.add_theme_color_override("font_pressed_color", HOLO_WHITE)
-	btn.add_theme_stylebox_override("disabled", make_button_style(BG_DISABLED, Color(HOLO_BLUE.r, HOLO_BLUE.g, HOLO_BLUE.b, 0.22), 0, 1, 2))
-	btn.add_theme_color_override("font_disabled_color", Color(0.45, 0.54, 0.68, 0.65))
+		btn.add_theme_color_override("font_focus_color", HOLO_WHITE)
+	elif is_active:
+		btn.add_theme_stylebox_override("normal", make_button_style(BG_MATTE_ACTIVE, AMBER_SOFT, 0, 0, 2, 2))
+		btn.add_theme_stylebox_override("hover", make_button_style(Color(0.30, 0.21, 0.09, 0.94), AMBER_SOFT, 0, 0, 2, 2))
+		btn.add_theme_stylebox_override("pressed", make_button_style(Color(0.20, 0.14, 0.06, 0.96), AMBER_ACCENT, 0, 0, 2, 2))
+		btn.add_theme_stylebox_override("focus", make_button_style(Color(0.32, 0.22, 0.10, 0.95), HOLO_WHITE, 0, 0, 2, 2))
+		btn.add_theme_color_override("font_color", HOLO_WHITE)
+		btn.add_theme_color_override("font_hover_color", HOLO_WHITE)
+		btn.add_theme_color_override("font_pressed_color", AMBER_SOFT)
+		btn.add_theme_color_override("font_focus_color", HOLO_WHITE)
+	else:
+		btn.add_theme_stylebox_override("normal", make_button_style(BG_MATTE, Color(0.0, 0.0, 0.0, 0.0), 0, 0, 2, 0))
+		btn.add_theme_stylebox_override("hover", make_button_style(BG_MATTE_HOVER, AMBER_ACCENT, 0, 0, 2, 2))
+		btn.add_theme_stylebox_override("pressed", make_button_style(BG_MATTE_ACTIVE, AMBER_SOFT, 0, 0, 2, 2))
+		btn.add_theme_stylebox_override("focus", make_button_style(BG_MATTE_HOVER, AMBER_ACCENT, 0, 0, 2, 2))
+		btn.add_theme_color_override("font_color", TEXT_SOFT)
+		btn.add_theme_color_override("font_hover_color", HOLO_WHITE)
+		btn.add_theme_color_override("font_pressed_color", HOLO_WHITE)
+		btn.add_theme_color_override("font_focus_color", HOLO_WHITE)
+	btn.add_theme_stylebox_override("disabled", make_button_style(Color(0.024, 0.028, 0.036, 0.58), Color(0.0, 0.0, 0.0, 0.0), 0, 0, 2, 0))
+	btn.add_theme_color_override("font_disabled_color", Color(0.46, 0.48, 0.52, 0.65))
 
 
 static func build_theme() -> Theme:
 	var th := Theme.new()
 
-	# Base panel styling
-	th.set_stylebox("panel", "PanelContainer", make_panel_style(HOLO_BLUE, 0.88, 10, 1, 3))
-	th.set_stylebox("panel", "Panel", make_panel_style(HOLO_BLUE, 0.84, 8, 1, 3))
+	# Base borderless matte panel styling (Operation Skyhook)
+	th.set_stylebox("panel", "PanelContainer", make_panel_style(AMBER_ACCENT, 0.80, 0, 0, 2))
+	th.set_stylebox("panel", "Panel", make_panel_style(AMBER_ACCENT, 0.80, 0, 0, 2))
 
-	# Buttons (avoid default Godot gray boxes everywhere)
-	th.set_stylebox("normal", "Button", make_button_style(BG_CARD, Color(HOLO_BLUE.r, HOLO_BLUE.g, HOLO_BLUE.b, 0.54), 2, 1, 2))
-	th.set_stylebox("hover", "Button", make_button_style(BG_HOVER, Color(HOLO_ICE.r, HOLO_ICE.g, HOLO_ICE.b, 0.85), 6, 1, 2))
-	th.set_stylebox("pressed", "Button", make_button_style(BG_ACTIVE, HOLO_ICE, 5, 1, 2))
-	th.set_stylebox("focus", "Button", make_button_style(BG_HOVER, HOLO_BLUE, 5, 1, 2))
-	th.set_stylebox("disabled", "Button", make_button_style(BG_DISABLED, Color(HOLO_BLUE.r, HOLO_BLUE.g, HOLO_BLUE.b, 0.22), 0, 1, 2))
-	th.set_color("font_color", "Button", HOLO_ICE)
+	# Buttons: borderless dark matte, 2px warm-amber left accent bar on hover/focus
+	th.set_stylebox("normal", "Button", make_button_style(BG_MATTE, Color(0.0, 0.0, 0.0, 0.0), 0, 0, 2, 0))
+	th.set_stylebox("hover", "Button", make_button_style(BG_MATTE_HOVER, AMBER_ACCENT, 0, 0, 2, 2))
+	th.set_stylebox("pressed", "Button", make_button_style(BG_MATTE_ACTIVE, AMBER_SOFT, 0, 0, 2, 2))
+	th.set_stylebox("focus", "Button", make_button_style(BG_MATTE_HOVER, AMBER_ACCENT, 0, 0, 2, 2))
+	th.set_stylebox("disabled", "Button", make_button_style(Color(0.024, 0.028, 0.036, 0.58), Color(0.0, 0.0, 0.0, 0.0), 0, 0, 2, 0))
+	th.set_color("font_color", "Button", TEXT_SOFT)
 	th.set_color("font_hover_color", "Button", HOLO_WHITE)
 	th.set_color("font_pressed_color", "Button", HOLO_WHITE)
 	th.set_color("font_focus_color", "Button", HOLO_WHITE)
-	th.set_color("font_disabled_color", "Button", Color(0.45, 0.54, 0.68, 0.65))
+	th.set_color("font_disabled_color", "Button", Color(0.46, 0.48, 0.52, 0.65))
 
-	# LineEdit
-	var le_n := make_button_style(Color(0.010, 0.020, 0.048, 0.92), Color(HOLO_BLUE.r, HOLO_BLUE.g, HOLO_BLUE.b, 0.62), 2, 1, 2)
-	var le_f := make_button_style(Color(0.020, 0.045, 0.100, 0.96), Color(HOLO_ICE.r, HOLO_ICE.g, HOLO_ICE.b, 0.92), 6, 1, 2)
+	# LineEdit: borderless dark matte, 2px left+bottom warm-amber accent on focus
+	var le_n := make_button_style(Color(0.024, 0.028, 0.036, 0.90), Color(0.0, 0.0, 0.0, 0.0), 0, 0, 2, 0)
+	var le_f := make_button_style(Color(0.068, 0.078, 0.092, 0.95), AMBER_ACCENT, 0, 0, 2, 2)
+	le_f.border_width_bottom = 2
 	th.set_stylebox("normal", "LineEdit", le_n)
 	th.set_stylebox("focus", "LineEdit", le_f)
-	th.set_stylebox("read_only", "LineEdit", make_button_style(BG_DISABLED, Color(HOLO_BLUE.r, HOLO_BLUE.g, HOLO_BLUE.b, 0.30), 0, 1, 2))
+	th.set_stylebox("read_only", "LineEdit", make_button_style(Color(0.024, 0.028, 0.036, 0.60), Color(0.0, 0.0, 0.0, 0.0), 0, 0, 2, 0))
 	th.set_color("font_color", "LineEdit", HOLO_WHITE)
-	th.set_color("font_placeholder_color", "LineEdit", Color(0.48, 0.62, 0.78, 0.65))
-	th.set_color("caret_color", "LineEdit", HOLO_ICE)
-	th.set_color("selection_color", "LineEdit", Color(HOLO_BLUE.r, HOLO_BLUE.g, HOLO_BLUE.b, 0.42))
+	th.set_color("font_placeholder_color", "LineEdit", TEXT_MUTED)
+	th.set_color("caret_color", "LineEdit", AMBER_SOFT)
+	th.set_color("selection_color", "LineEdit", Color(AMBER_ACCENT.r, AMBER_ACCENT.g, AMBER_ACCENT.b, 0.36))
 
-	# ScrollContainer & slim glowing blue ScrollBars
+	# ScrollContainer & matte warm slate-amber ScrollBars (zero cobalt blue)
 	var empty_sb := StyleBoxEmpty.new()
 	th.set_stylebox("panel", "ScrollContainer", empty_sb)
 	var sb_track := StyleBoxFlat.new()
-	sb_track.bg_color = Color(0.010, 0.022, 0.052, 0.72)
+	sb_track.bg_color = Color(0.020, 0.024, 0.030, 0.72)
 	sb_track.corner_radius_top_left = 2
 	sb_track.corner_radius_top_right = 2
 	sb_track.corner_radius_bottom_left = 2
@@ -177,13 +196,13 @@ static func build_theme() -> Theme:
 	sb_track.content_margin_left = 3
 	sb_track.content_margin_right = 3
 	var sb_grab := StyleBoxFlat.new()
-	sb_grab.bg_color = Color(HOLO_BLUE.r, HOLO_BLUE.g, HOLO_BLUE.b, 0.68)
+	sb_grab.bg_color = Color(0.56, 0.45, 0.30, 0.72)
 	sb_grab.corner_radius_top_left = 2
 	sb_grab.corner_radius_top_right = 2
 	sb_grab.corner_radius_bottom_left = 2
 	sb_grab.corner_radius_bottom_right = 2
 	var sb_grab_hi := StyleBoxFlat.new()
-	sb_grab_hi.bg_color = Color(HOLO_ICE.r, HOLO_ICE.g, HOLO_ICE.b, 0.92)
+	sb_grab_hi.bg_color = Color(AMBER_ACCENT.r, AMBER_ACCENT.g, AMBER_ACCENT.b, 0.92)
 	sb_grab_hi.corner_radius_top_left = 2
 	sb_grab_hi.corner_radius_top_right = 2
 	sb_grab_hi.corner_radius_bottom_left = 2
@@ -194,37 +213,44 @@ static func build_theme() -> Theme:
 		th.set_stylebox("grabber_highlight", cls_name, sb_grab_hi)
 		th.set_stylebox("grabber_pressed", cls_name, sb_grab_hi)
 
-	# Labels & separators
+	# Labels & subtle translucent white hairlines
 	th.set_color("font_color", "Label", HOLO_WHITE)
 	var sep_sb := StyleBoxLine.new()
-	sep_sb.color = Color(HOLO_BLUE.r, HOLO_BLUE.g, HOLO_BLUE.b, 0.42)
+	sep_sb.color = HAIRLINE_WHITE
 	sep_sb.thickness = 1
 	th.set_stylebox("separator", "HSeparator", sep_sb)
 	var vsep_sb := StyleBoxLine.new()
-	vsep_sb.color = Color(HOLO_BLUE.r, HOLO_BLUE.g, HOLO_BLUE.b, 0.48)
+	vsep_sb.color = HAIRLINE_WHITE
 	vsep_sb.thickness = 1
 	vsep_sb.vertical = true
 	th.set_stylebox("separator", "VSeparator", vsep_sb)
 
-	# ProgressBar
+	# ProgressBar: borderless dark matte background, warm amber fill
 	var pb_bg := StyleBoxFlat.new()
-	pb_bg.bg_color = Color(0.020, 0.045, 0.095, 0.85)
-	pb_bg.border_color = Color(HOLO_BLUE.r, HOLO_BLUE.g, HOLO_BLUE.b, 0.45)
-	pb_bg.border_width_left = 1
-	pb_bg.border_width_right = 1
-	pb_bg.border_width_top = 1
-	pb_bg.border_width_bottom = 1
+	pb_bg.bg_color = Color(0.026, 0.032, 0.042, 0.88)
+	pb_bg.border_width_left = 0
+	pb_bg.border_width_right = 0
+	pb_bg.border_width_top = 0
+	pb_bg.border_width_bottom = 0
+	pb_bg.corner_radius_top_left = 2
+	pb_bg.corner_radius_top_right = 2
+	pb_bg.corner_radius_bottom_left = 2
+	pb_bg.corner_radius_bottom_right = 2
 	var pb_fill := StyleBoxFlat.new()
-	pb_fill.bg_color = HOLO_BLUE
+	pb_fill.bg_color = AMBER_ACCENT
+	pb_fill.corner_radius_top_left = 2
+	pb_fill.corner_radius_top_right = 2
+	pb_fill.corner_radius_bottom_left = 2
+	pb_fill.corner_radius_bottom_right = 2
 	th.set_stylebox("background", "ProgressBar", pb_bg)
 	th.set_stylebox("fill", "ProgressBar", pb_fill)
 
 	# CheckButton & OptionButton / PopupMenu
-	th.set_stylebox("panel", "PopupMenu", make_panel_style(HOLO_BLUE, 0.94, 8, 1, 2))
-	th.set_color("font_color", "PopupMenu", HOLO_ICE)
+	th.set_stylebox("panel", "PopupMenu", make_panel_style(AMBER_ACCENT, 0.94, 0, 0, 2))
+	th.set_color("font_color", "PopupMenu", TEXT_SOFT)
 	th.set_color("font_hover_color", "PopupMenu", HOLO_WHITE)
-	th.set_stylebox("hover", "PopupMenu", make_button_style(BG_HOVER, HOLO_ICE, 3, 1, 2))
-	th.set_color("font_color", "CheckButton", HOLO_ICE)
+	th.set_stylebox("hover", "PopupMenu", make_button_style(BG_MATTE_HOVER, AMBER_ACCENT, 0, 0, 2, 2))
+	th.set_color("font_color", "CheckButton", TEXT_SOFT)
 	th.set_color("font_hover_color", "CheckButton", HOLO_WHITE)
 	return th
 
@@ -258,6 +284,44 @@ static func draw_aurebesh(c: CanvasItem, origin: Vector2, text: String, glyph_h:
 			c.draw_polyline(pts, col, lw, true)
 		x += advance
 	return x - origin.x
+
+
+static func draw_omega_emblem(c: CanvasItem, center: Vector2, radius: float, col: Color, lw: float = 2.0) -> void:
+	if c == null or radius <= 1.0:
+		return
+	# Stylized Greek capital Omega opening cleanly at the bottom (Y-down screen coords: PI*0.5 = DOWN).
+	var start_a: float = PI * 0.68
+	var end_a: float = PI * 2.32
+	var p_l: Vector2 = center + Vector2(cos(start_a) * radius, sin(start_a) * radius)
+	var p_r: Vector2 = center + Vector2(cos(end_a) * radius, sin(end_a) * radius)
+	var base_y: float = center.y + radius * 1.04
+	var left_leg := PackedVector2Array([
+		p_l,
+		Vector2(center.x - radius * 0.40, base_y),
+		Vector2(center.x - radius * 1.02, base_y),
+	])
+	var right_leg := PackedVector2Array([
+		p_r,
+		Vector2(center.x + radius * 0.40, base_y),
+		Vector2(center.x + radius * 1.02, base_y),
+	])
+	var glow_outer: Color = Color(col.r, col.g, col.b, col.a * 0.16)
+	var glow_inner: Color = Color(col.r, col.g, col.b, col.a * 0.34)
+	var core: Color = col.lerp(HOLO_WHITE, 0.24)
+	core.a = col.a
+
+	# Soft translucent outer glow pass underneath
+	c.draw_arc(center, radius, start_a, end_a, 32, glow_outer, lw + 4.0, true)
+	c.draw_polyline(left_leg, glow_outer, lw + 4.0, true)
+	c.draw_polyline(right_leg, glow_outer, lw + 4.0, true)
+	c.draw_arc(center, radius, start_a, end_a, 32, glow_inner, lw + 1.8, true)
+	c.draw_polyline(left_leg, glow_inner, lw + 1.8, true)
+	c.draw_polyline(right_leg, glow_inner, lw + 1.8, true)
+
+	# Crisp core Omega stroke
+	c.draw_arc(center, radius, start_a, end_a, 32, core, lw, true)
+	c.draw_polyline(left_leg, core, lw, true)
+	c.draw_polyline(right_leg, core, lw, true)
 
 
 static func draw_glow_ring(c: CanvasItem, center: Vector2, radius: float, col: Color, lw: float = 1.8, segs: int = 64) -> void:

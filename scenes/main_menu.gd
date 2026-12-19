@@ -1,6 +1,6 @@
 extends Node3D
 
-# Godot Squadrons (v0.5.0) - Photorealistic 3D Orbital Hangar Menu, Chronological Battle Selector,
+# Omega Squadrons (v0.16.0) - Photorealistic 3D Orbital Hangar Menu, Chronological Battle Selector,
 # 16 Flight Missions, 3D Ship Switcher, Native OpenXR 6DOF VR Mode & 18-Planet Galaxy Explorer Overlay.
 # Strictly 7-bit ASCII.
 
@@ -13,7 +13,11 @@ var _galaxy_overlay: Control
 var _ui_panel: PanelContainer
 var _tab_content: VBoxContainer
 var _tab_buttons: Dictionary = {}
+var _tab_order: Array[String] = []
 var _active_tab: String = "assault"
+var _primary_launch_btn: Button = null
+var _display_btn: Button = null
+var _last_fs_state: bool = false
 var _selected_battle_idx: int = 4
 var _mp_status_lbl: Label = null
 var _vr_origin: XROrigin3D = null
@@ -88,6 +92,7 @@ func _ready() -> void:
 			t.timeout.connect(_on_auto_update_timer)
 	if VRManager.vr_active:
 		_setup_hangar_vr()
+	call_deferred("_ensure_gamepad_focus")
 
 func _exit_tree() -> void:
 	if NetClient.servers_updated.is_connected(_on_servers_updated):
@@ -175,9 +180,9 @@ func _setup_hangar_vr() -> void:
 		_vr_menu_panel.rotation_degrees = Vector3(0.0, 22.0, 0.0)
 		_vr_origin.add_child(_vr_menu_panel)
 		var info_lbl := Label.new()
-		info_lbl.text = "GODOT SQUADRONS VR\n" + SquadronState.get_display_version() + "\n" + VRManager.last_status + "\n[F8] Recenter  [F9] Exit VR"
+		info_lbl.text = "OMEGA SQUADRONS VR\n" + SquadronState.get_display_version() + "\n" + VRManager.last_status + "\n[F8] Recenter  [F9] Exit VR"
 		info_lbl.add_theme_font_size_override("font_size", 28)
-		info_lbl.add_theme_color_override("font_color", Color(0.75, 0.94, 1.0))
+		info_lbl.add_theme_color_override("font_color", SwUiTheme.AMBER_SOFT)
 		info_lbl.position = Vector2(40, 240)
 		_vr_menu_vp.add_child(info_lbl)
 
@@ -685,9 +690,9 @@ func _sync_hangar_wings_btn() -> void:
 	if _hangar_wings_btn != null and is_instance_valid(_hangar_wings_btn):
 		_hangar_wings_btn.visible = (not _hangar_wing_pivots.is_empty()) or (_hangar_vulture_anim != null)
 		if _hangar_vulture_anim != null:
-			_hangar_wings_btn.text = "MODE: WALKER [F]" if _hangar_wings_folded else "MODE: FLIGHT [F]"
+			_hangar_wings_btn.text = "MODE: WALKER [F/Y]" if _hangar_wings_folded else "MODE: FLIGHT [F/Y]"
 		else:
-			_hangar_wings_btn.text = "WINGS: LANDED [F]" if _hangar_wings_folded else "WINGS: ATTACK [F]"
+			_hangar_wings_btn.text = "WINGS: LANDED [F/Y]" if _hangar_wings_folded else "WINGS: ATTACK [F/Y]"
 
 func set_hangar_cockpit_preview(on: bool) -> void:
 	_toggle_hangar_cockpit(1 if on else 0)
@@ -745,7 +750,7 @@ func _add_view_mode_row(parent: VBoxContainer, tab_to_refresh: String) -> void:
 	lbl.text = "ANSICHT:"
 	lbl.custom_minimum_size = Vector2(58, 0)
 	lbl.add_theme_font_size_override("font_size", 10)
-	lbl.add_theme_color_override("font_color", SwUiTheme.HOLO_ICE)
+	lbl.add_theme_color_override("font_color", SwUiTheme.AMBER_SOFT)
 	row.add_child(lbl)
 	for md in [[0, "FERN"], [1, "NAH"], [2, "COCKPIT"]]:
 		var mid: int = int(md[0])
@@ -754,6 +759,7 @@ func _add_view_mode_row(parent: VBoxContainer, tab_to_refresh: String) -> void:
 		mb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		mb.custom_minimum_size = Vector2(0, 26)
 		mb.add_theme_font_size_override("font_size", 10)
+		mb.focus_mode = Control.FOCUS_ALL
 		SwUiTheme.style_button(mb, SquadronState.default_cam_mode == mid, false)
 		mb.pressed.connect(func():
 			FlightAudio.play_sfx("ui_click", -10.0)
@@ -763,19 +769,152 @@ func _add_view_mode_row(parent: VBoxContainer, tab_to_refresh: String) -> void:
 		)
 		row.add_child(mb)
 
+func _is_fullscreen_enabled() -> bool:
+	var v = SquadronState.get("fullscreen_enabled")
+	if v != null:
+		return bool(v)
+	var m := DisplayServer.window_get_mode()
+	return m == DisplayServer.WINDOW_MODE_FULLSCREEN or m == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
+
+func _sync_display_btn() -> void:
+	_last_fs_state = _is_fullscreen_enabled()
+	if _display_btn != null and is_instance_valid(_display_btn):
+		_display_btn.text = "DISPLAY: FULLSCREEN [F11]" if _last_fs_state else "DISPLAY: WINDOWED [F11]"
+
+func _is_descendant_of(node: Node, ancestor: Node) -> bool:
+	if node == null or ancestor == null:
+		return false
+	var cur: Node = node
+	while cur != null:
+		if cur == ancestor:
+			return true
+		cur = cur.get_parent()
+	return false
+
+func _find_first_focusable_button(root: Node) -> Control:
+	if root == null or not is_instance_valid(root):
+		return null
+	for ch in root.get_children():
+		if ch == null or not is_instance_valid(ch) or ch.is_queued_for_deletion():
+			continue
+		if ch is BaseButton:
+			var bb := ch as BaseButton
+			if bb.is_visible_in_tree() and not bb.disabled and bb.focus_mode != Control.FOCUS_NONE:
+				return bb
+		var sub := _find_first_focusable_button(ch)
+		if sub != null:
+			return sub
+	return null
+
+func _ensure_gamepad_focus() -> void:
+	if not is_inside_tree() or _launch_active:
+		return
+	var active_modal: Control = null
+	if _update_overlay != null and _update_overlay.visible:
+		active_modal = _update_panel
+	elif _galaxy_overlay != null and _galaxy_overlay.visible:
+		active_modal = _galaxy_overlay
+
+	var cur: Control = get_viewport().gui_get_focus_owner()
+	if cur != null and is_instance_valid(cur) and not cur.is_queued_for_deletion() and cur.is_visible_in_tree():
+		var blocked_disabled := (cur is BaseButton and (cur as BaseButton).disabled)
+		if not blocked_disabled:
+			if active_modal != null:
+				if _is_descendant_of(cur, active_modal):
+					return
+			else:
+				if _is_descendant_of(cur, _ui_panel):
+					return
+
+	var target: Control = null
+	if active_modal != null:
+		target = _find_first_focusable_button(active_modal)
+	else:
+		target = _find_first_focusable_button(_tab_content)
+		if target == null:
+			target = _find_first_focusable_button(_ui_panel)
+	if target != null and is_instance_valid(target):
+		target.grab_focus()
+
+func _cycle_nav_tab(dir: int) -> void:
+	if _tab_order.is_empty():
+		return
+	var idx := _tab_order.find(_active_tab)
+	if idx < 0:
+		idx = 0
+	var next_idx := (idx + dir + _tab_order.size()) % _tab_order.size()
+	FlightAudio.play_sfx("ui_switch", -10.0)
+	_switch_tab(_tab_order[next_idx])
+
+func _trigger_primary_launch() -> void:
+	if _launch_active:
+		return
+	if _update_overlay != null and _update_overlay.visible:
+		if _upd_install_btn != null and is_instance_valid(_upd_install_btn) and not _upd_install_btn.disabled:
+			_upd_install_btn.emit_signal("pressed")
+		return
+	if _galaxy_overlay != null and _galaxy_overlay.visible:
+		return
+	if _primary_launch_btn != null and is_instance_valid(_primary_launch_btn) and _primary_launch_btn.is_visible_in_tree() and not _primary_launch_btn.disabled:
+		_primary_launch_btn.emit_signal("pressed")
+
+func _input(event: InputEvent) -> void:
+	var is_pad_btn: bool = (event is InputEventJoypadButton) and (event as InputEventJoypadButton).pressed
+	var is_pad_axis: bool = (event is InputEventJoypadMotion) and absf((event as InputEventJoypadMotion).axis_value) > 0.35
+	if not is_pad_btn and not is_pad_axis:
+		return
+	if get_viewport().gui_get_focus_owner() == null:
+		_ensure_gamepad_focus()
+	if not is_pad_btn:
+		return
+	var jb := event as InputEventJoypadButton
+	if jb.button_index == JOY_BUTTON_B:
+		if _update_overlay != null and _update_overlay.visible:
+			FlightAudio.play_sfx("ui_click", -10.0)
+			_close_update_dialog()
+			get_viewport().set_input_as_handled()
+			return
+		if _galaxy_overlay != null and _galaxy_overlay.visible:
+			FlightAudio.play_sfx("ui_click", -10.0)
+			_close_galaxy_map()
+			get_viewport().set_input_as_handled()
+			return
+	if _launch_active:
+		return
+	var modal_open := (_update_overlay != null and _update_overlay.visible) or (_galaxy_overlay != null and _galaxy_overlay.visible)
+	if modal_open:
+		return
+	if jb.button_index == JOY_BUTTON_LEFT_SHOULDER:
+		_cycle_nav_tab(-1)
+		get_viewport().set_input_as_handled()
+	elif jb.button_index == JOY_BUTTON_RIGHT_SHOULDER:
+		_cycle_nav_tab(1)
+		get_viewport().set_input_as_handled()
+	elif jb.button_index == JOY_BUTTON_Y:
+		_toggle_hangar_wings()
+		get_viewport().set_input_as_handled()
+	elif jb.button_index == JOY_BUTTON_START:
+		_trigger_primary_launch()
+		get_viewport().set_input_as_handled()
+	elif jb.button_index == JOY_BUTTON_BACK:
+		FlightAudio.play_sfx("ui_switch", -10.0)
+		_toggle_hangar_cockpit()
+		get_viewport().set_input_as_handled()
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
-		if event.physical_keycode == KEY_ESCAPE and _update_overlay != null and _update_overlay.visible:
-			_close_update_dialog()
-			return
+		if event.physical_keycode == KEY_ESCAPE:
+			if _update_overlay != null and _update_overlay.visible:
+				_close_update_dialog()
+				return
+			if _galaxy_overlay != null and _galaxy_overlay.visible:
+				_close_galaxy_map()
+				return
 		if event.physical_keycode == KEY_F:
 			_toggle_hangar_wings()
 		elif event.physical_keycode == KEY_V:
 			FlightAudio.play_sfx("ui_switch", -10.0)
 			_toggle_hangar_cockpit()
-	elif event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_BACK:
-		FlightAudio.play_sfx("ui_switch", -10.0)
-		_toggle_hangar_cockpit()
 
 func _build_ui() -> void:
 	_ui_layer = CanvasLayer.new()
@@ -794,8 +933,7 @@ func _build_ui() -> void:
 	_ui_panel.offset_top = 16 if is_mob_ui else 28
 	_ui_panel.offset_right = 472 if is_mob_ui else 532
 	_ui_panel.offset_bottom = -16 if is_mob_ui else -28
-	var ps := SwUiTheme.make_panel_style(SwUiTheme.HOLO_BLUE, 0.88, 12, 1, 4)
-	ps.border_width_left = 2
+	var ps := SwUiTheme.make_panel_style(SwUiTheme.AMBER_ACCENT, 0.80, 0, 0, 2)
 	ps.content_margin_left = 18 if is_mob_ui else 22
 	ps.content_margin_right = 18 if is_mob_ui else 22
 	ps.content_margin_top = 12 if is_mob_ui else 16
@@ -814,6 +952,7 @@ func _build_ui() -> void:
 
 	# Navigation tabs
 	_tab_buttons.clear()
+	_tab_order.clear()
 	var tab_row := HBoxContainer.new()
 	tab_row.add_theme_constant_override("separation", 4)
 	vb.add_child(tab_row)
@@ -838,6 +977,7 @@ func _build_ui() -> void:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.custom_minimum_size = Vector2(0, 38 if is_mob_ui else 34)
 		b.add_theme_font_size_override("font_size", 10)
+		b.focus_mode = Control.FOCUS_ALL
 		var tid: String = tb[0]
 		b.pressed.connect(func():
 			FlightAudio.play_sfx("ui_click", -10.0)
@@ -845,6 +985,7 @@ func _build_ui() -> void:
 		)
 		SwUiTheme.style_button(b, tid == _active_tab, false)
 		_tab_buttons[tid] = b
+		_tab_order.append(tid)
 		tab_row.add_child(b)
 
 	if is_mob_ui:
@@ -893,8 +1034,10 @@ func _build_ui() -> void:
 
 	_update_btn = Button.new()
 	_update_btn.text = "UPDATE"
-	_update_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_update_btn.custom_minimum_size = Vector2(0, 34)
+	_update_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL if is_mob_ui else Control.SIZE_FILL
+	_update_btn.custom_minimum_size = Vector2(96, 34)
+	_update_btn.add_theme_font_size_override("font_size", 10)
+	_update_btn.focus_mode = Control.FOCUS_ALL
 	SwUiTheme.style_button(_update_btn, false, false)
 	_update_btn.pressed.connect(func():
 		FlightAudio.play_sfx("ui_click", -10.0)
@@ -902,9 +1045,31 @@ func _build_ui() -> void:
 	)
 	bottom_row.add_child(_update_btn)
 
+	if not is_mob_ui:
+		_display_btn = Button.new()
+		_display_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_display_btn.custom_minimum_size = Vector2(0, 34)
+		_display_btn.add_theme_font_size_override("font_size", 10)
+		_display_btn.clip_text = true
+		_display_btn.focus_mode = Control.FOCUS_ALL
+		SwUiTheme.style_button(_display_btn, false, false)
+		_display_btn.pressed.connect(func():
+			FlightAudio.play_sfx("ui_click", -10.0)
+			if SquadronState.has_method("toggle_fullscreen"):
+				SquadronState.call("toggle_fullscreen")
+			else:
+				var cur_fs := _is_fullscreen_enabled()
+				DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if cur_fs else DisplayServer.WINDOW_MODE_FULLSCREEN)
+			_sync_display_btn()
+		)
+		_sync_display_btn()
+		bottom_row.add_child(_display_btn)
+
 	var quit_btn := Button.new()
 	quit_btn.text = "QUIT"
-	quit_btn.custom_minimum_size = Vector2(110, 34)
+	quit_btn.custom_minimum_size = Vector2(82, 34)
+	quit_btn.add_theme_font_size_override("font_size", 10)
+	quit_btn.focus_mode = Control.FOCUS_ALL
 	SwUiTheme.style_button(quit_btn, false, false)
 	quit_btn.pressed.connect(func(): get_tree().quit())
 	bottom_row.add_child(quit_btn)
@@ -912,6 +1077,7 @@ func _build_ui() -> void:
 	_switch_tab("assault")
 
 func _style_btn(b: Button) -> void:
+	b.focus_mode = Control.FOCUS_ALL
 	SwUiTheme.style_button(b, false, false)
 	b.add_theme_color_override("font_color", SwUiTheme.HOLO_WHITE)
 
@@ -926,6 +1092,7 @@ func _switch_tab(tab: String) -> void:
 	_mp_status_lbl = null
 	_hangar_wings_btn = null
 	_hangar_cockpit_btn = null
+	_primary_launch_btn = null
 
 	match tab:
 		"assault":
@@ -956,6 +1123,8 @@ func _switch_tab(tab: String) -> void:
 					_start_hangar_launch("res://scenes/flight_mission.tscn")
 				)
 				_style_btn(b)
+				if _primary_launch_btn == null:
+					_primary_launch_btn = b
 				_tab_content.add_child(b)
 		"explorer":
 			FlightAudio.play_music("hangar", true, 0.9)
@@ -991,12 +1160,14 @@ func _switch_tab(tab: String) -> void:
 			var open_btn := Button.new()
 			open_btn.text = "OPEN GALAXY MAP (%d DESTINATIONS)" % ShipCatalog.GALAXY_PLANETS.size()
 			open_btn.custom_minimum_size = Vector2(0, 44)
+			open_btn.focus_mode = Control.FOCUS_ALL
 			SwUiTheme.style_button(open_btn, false, true)
-			open_btn.pressed.connect(func(): show_galaxy_map(true))
+			open_btn.pressed.connect(func(): _open_galaxy_map())
+			_primary_launch_btn = open_btn
 			_tab_content.add_child(open_btn)
 			var sh_hdr := Label.new()
 			sh_hdr.text = "HANGAR STARSHIP SWITCHER (%d SHIPS)" % ShipCatalog.SHIPS.size()
-			sh_hdr.add_theme_color_override("font_color", Color(0.62, 0.88, 1.0))
+			sh_hdr.add_theme_color_override("font_color", SwUiTheme.AMBER_SOFT)
 			sh_hdr.add_theme_font_size_override("font_size", 13)
 			_tab_content.add_child(sh_hdr)
 
@@ -1080,13 +1251,14 @@ func _switch_tab(tab: String) -> void:
 			var st_lbl := Label.new()
 			st_lbl.text = "Status: " + VRManager.last_status
 			st_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			st_lbl.add_theme_color_override("font_color", SwUiTheme.HOLO_ICE)
+			st_lbl.add_theme_color_override("font_color", SwUiTheme.TEXT_SOFT)
 			st_lbl.add_theme_font_size_override("font_size", 12)
 			_tab_content.add_child(st_lbl)
 
 			var xr_btn := Button.new()
 			xr_btn.text = "EXIT VR" if VRManager.vr_active else "START OPENXR VR (META QUEST)"
 			xr_btn.custom_minimum_size = Vector2(0, 44)
+			xr_btn.focus_mode = Control.FOCUS_ALL
 			xr_btn.pressed.connect(func():
 				FlightAudio.play_sfx("ui_confirm", -9.0)
 				if VRManager.vr_active:
@@ -1096,6 +1268,7 @@ func _switch_tab(tab: String) -> void:
 				_switch_tab("vr")
 			)
 			SwUiTheme.style_button(xr_btn, VRManager.vr_active, true)
+			_primary_launch_btn = xr_btn
 			_tab_content.add_child(xr_btn)
 
 			var prev_btn := Button.new()
@@ -1178,7 +1351,7 @@ func _switch_tab(tab: String) -> void:
 
 			var pl_hdr := Label.new()
 			pl_hdr.text = "ROTATING MAP PLAYLIST"
-			pl_hdr.add_theme_color_override("font_color", Color(0.68, 0.90, 1.0))
+			pl_hdr.add_theme_color_override("font_color", SwUiTheme.AMBER_SOFT)
 			pl_hdr.add_theme_font_size_override("font_size", 11)
 			_tab_content.add_child(pl_hdr)
 
@@ -1231,6 +1404,7 @@ func _switch_tab(tab: String) -> void:
 			var launch_rot := Button.new()
 			launch_rot.text = "START 6v6 ROTATING ROOM (BOT BACKFILL)"
 			launch_rot.custom_minimum_size = Vector2(0, 44)
+			launch_rot.focus_mode = Control.FOCUS_ALL
 			launch_rot.pressed.connect(func():
 				FlightAudio.play_sfx("ui_confirm", -8.0)
 				SquadronState.mp_rotating_mode = true
@@ -1247,6 +1421,7 @@ func _switch_tab(tab: String) -> void:
 				_start_hangar_launch("res://scenes/starfighter_battle.tscn")
 			)
 			SwUiTheme.style_button(launch_rot, false, true)
+			_primary_launch_btn = launch_rot
 			_tab_content.add_child(launch_rot)
 
 			var url_edit := LineEdit.new()
@@ -1288,6 +1463,7 @@ func _switch_tab(tab: String) -> void:
 				)
 				_style_btn(rb)
 				_tab_content.add_child(rb)
+	call_deferred("_ensure_gamepad_focus")
 
 func _on_mp_welcome(info: Dictionary) -> void:
 	SquadronState.mp_rotating_mode = true
@@ -1340,10 +1516,7 @@ func _build_galaxy_overlay() -> void:
 	var hdr := PanelContainer.new()
 	hdr.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	hdr.offset_bottom = 64
-	var hs := SwUiTheme.make_panel_style(SwUiTheme.HOLO_BLUE, 0.90, 10, 1, 0)
-	hs.border_width_left = 0
-	hs.border_width_right = 0
-	hs.border_width_top = 0
+	var hs := SwUiTheme.make_panel_style(SwUiTheme.AMBER_ACCENT, 0.88, 0, 0, 0)
 	hdr.add_theme_stylebox_override("panel", hs)
 	_galaxy_overlay.add_child(hdr)
 
@@ -1351,24 +1524,33 @@ func _build_galaxy_overlay() -> void:
 	hh.add_theme_constant_override("separation", 18)
 	hdr.add_child(hh)
 	var title := Label.new()
-	title.text = "  GODOT SQUADRONS  |  GALAXY EXPLORER (18 PLANETS - NEUTRAL UNTIL HIT)"
-	title.add_theme_color_override("font_color", SwUiTheme.AUREBESH_SAND)
+	title.text = "  OMEGA SQUADRONS  |  GALAXY EXPLORER (18 PLANETS - NEUTRAL UNTIL HIT)"
+	title.add_theme_color_override("font_color", SwUiTheme.AMBER_SOFT)
 	title.add_theme_font_size_override("font_size", 16)
 	hh.add_child(title)
 	var sp := Control.new(); sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL; hh.add_child(sp)
 	var cls := Button.new()
 	cls.text = "BACK TO HANGAR"
 	cls.custom_minimum_size = Vector2(180, 38)
+	cls.focus_mode = Control.FOCUS_ALL
 	SwUiTheme.style_button(cls, false, true)
-	cls.pressed.connect(func(): show_galaxy_map(false))
+	cls.pressed.connect(func(): _close_galaxy_map())
 	hh.add_child(cls)
 
-	# 18 Interactive planet pins across the spiral-arm galaxy
-	var badge_style := SwUiTheme.make_panel_style(SwUiTheme.HOLO_BLUE, 0.86, 4, 1, 3)
+	# 18 Interactive planet pins across the spiral-arm galaxy (borderless matte + warm amber focus)
+	var badge_style := SwUiTheme.make_panel_style(SwUiTheme.AMBER_ACCENT, 0.84, 0, 0, 2)
 	badge_style.content_margin_left = 4
 	badge_style.content_margin_right = 4
 	badge_style.content_margin_top = 2
 	badge_style.content_margin_bottom = 2
+	var badge_focus_style := SwUiTheme.make_panel_style(SwUiTheme.AMBER_ACCENT, 0.92, 0, 0, 2)
+	badge_focus_style.border_color = SwUiTheme.AMBER_ACCENT
+	badge_focus_style.border_width_left = 2
+	badge_focus_style.border_width_bottom = 2
+	badge_focus_style.content_margin_left = 4
+	badge_focus_style.content_margin_right = 4
+	badge_focus_style.content_margin_top = 2
+	badge_focus_style.content_margin_bottom = 2
 
 	for gp in ShipCatalog.GALAXY_PLANETS:
 		var xy: Array = gp["xy"]
@@ -1385,6 +1567,9 @@ func _build_galaxy_overlay() -> void:
 		pbtn.custom_minimum_size = Vector2(56, 40)
 		pbtn.ignore_texture_size = true
 		pbtn.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_COVERED
+		pbtn.focus_mode = Control.FOCUS_ALL
+		pbtn.focus_entered.connect(func(): frame.add_theme_stylebox_override("panel", badge_focus_style))
+		pbtn.focus_exited.connect(func(): frame.add_theme_stylebox_override("panel", badge_style))
 		if FileAccess.file_exists(str(gp["card"])):
 			pbtn.texture_normal = ResourceLoader.load(str(gp["card"])) as Texture2D
 		var pid: String = gp["id"]
@@ -1416,9 +1601,16 @@ func _build_galaxy_overlay() -> void:
 		node.add_child(lbl_box)
 		_galaxy_overlay.add_child(node)
 
+func _open_galaxy_map() -> void:
+	show_galaxy_map(true)
+
+func _close_galaxy_map() -> void:
+	show_galaxy_map(false)
+
 func show_galaxy_map(vis: bool) -> void:
 	_galaxy_overlay.visible = vis
 	_ui_panel.visible = not vis
+	call_deferred("_ensure_gamepad_focus")
 
 func _make_update_info_row(parent: VBoxContainer, key_text: String) -> Label:
 	var row := HBoxContainer.new()
@@ -1428,13 +1620,13 @@ func _make_update_info_row(parent: VBoxContainer, key_text: String) -> Label:
 	k_lbl.text = key_text
 	k_lbl.custom_minimum_size = Vector2(196, 0)
 	k_lbl.add_theme_font_size_override("font_size", 12)
-	k_lbl.add_theme_color_override("font_color", SwUiTheme.HOLO_MUTED)
+	k_lbl.add_theme_color_override("font_color", SwUiTheme.TEXT_MUTED)
 	row.add_child(k_lbl)
 	var v_lbl := Label.new()
 	v_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v_lbl.add_theme_font_size_override("font_size", 13)
-	v_lbl.add_theme_color_override("font_color", SwUiTheme.HOLO_ICE)
+	v_lbl.add_theme_color_override("font_color", SwUiTheme.TEXT_SOFT)
 	row.add_child(v_lbl)
 	return v_lbl
 
@@ -1452,7 +1644,7 @@ func _build_update_dialog() -> void:
 	layer.add_child(_update_overlay)
 
 	var scrim := ColorRect.new()
-	scrim.color = Color(0.005, 0.010, 0.024, 0.74)
+	scrim.color = Color(0.010, 0.012, 0.016, 0.78)
 	scrim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	scrim.mouse_filter = Control.MOUSE_FILTER_STOP
 	_update_overlay.add_child(scrim)
@@ -1464,7 +1656,7 @@ func _build_update_dialog() -> void:
 	_update_panel = PanelContainer.new()
 	_update_panel.name = "UpdateDialogPanel"
 	_update_panel.custom_minimum_size = Vector2(616, 0)
-	var ps := SwUiTheme.make_panel_style(SwUiTheme.HOLO_BLUE, 0.95, 18, 2, 4)
+	var ps := SwUiTheme.make_panel_style(SwUiTheme.AMBER_ACCENT, 0.94, 0, 0, 2)
 	ps.content_margin_left = 24
 	ps.content_margin_right = 24
 	ps.content_margin_top = 18
@@ -1481,9 +1673,10 @@ func _build_update_dialog() -> void:
 	vb.add_child(hdr)
 
 	var info_card := PanelContainer.new()
-	var ics := SwUiTheme.make_panel_style(SwUiTheme.HOLO_BLUE, 0.86, 6, 1, 3)
-	ics.bg_color = SwUiTheme.BG_CARD
-	ics.border_width_left = 3
+	var ics := SwUiTheme.make_panel_style(SwUiTheme.AMBER_ACCENT, 0.86, 0, 0, 2)
+	ics.bg_color = Color(0.052, 0.060, 0.074, 0.88)
+	ics.border_color = SwUiTheme.AMBER_ACCENT
+	ics.border_width_left = 2
 	ics.content_margin_left = 14
 	ics.content_margin_right = 14
 	ics.content_margin_top = 10
@@ -1502,7 +1695,8 @@ func _build_update_dialog() -> void:
 	_upd_size_lbl = _make_update_info_row(info_vb, "PAKETGROESSE:")
 
 	var status_card := PanelContainer.new()
-	var scs := SwUiTheme.make_panel_style(SwUiTheme.HOLO_BLUE, 0.88, 4, 1, 3)
+	var scs := SwUiTheme.make_panel_style(SwUiTheme.AMBER_ACCENT, 0.86, 0, 0, 2)
+	scs.bg_color = Color(0.045, 0.052, 0.064, 0.86)
 	scs.content_margin_left = 14
 	scs.content_margin_right = 14
 	scs.content_margin_top = 10
@@ -1518,14 +1712,14 @@ func _build_update_dialog() -> void:
 	_upd_status_lbl.text = "Bereit fuer Update-Pruefung."
 	_upd_status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_upd_status_lbl.add_theme_font_size_override("font_size", 13)
-	_upd_status_lbl.add_theme_color_override("font_color", SwUiTheme.HOLO_ICE)
+	_upd_status_lbl.add_theme_color_override("font_color", SwUiTheme.TEXT_SOFT)
 	status_vb.add_child(_upd_status_lbl)
 
 	_upd_notes_lbl = Label.new()
 	_upd_notes_lbl.text = ""
 	_upd_notes_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_upd_notes_lbl.add_theme_font_size_override("font_size", 11)
-	_upd_notes_lbl.add_theme_color_override("font_color", SwUiTheme.HOLO_MUTED)
+	_upd_notes_lbl.add_theme_color_override("font_color", SwUiTheme.TEXT_MUTED)
 	_upd_notes_lbl.visible = false
 	status_vb.add_child(_upd_notes_lbl)
 
@@ -1607,10 +1801,12 @@ func _open_update_dialog(auto_check: bool = true) -> void:
 		_sync_update_ui(upd.get_info())
 		if auto_check and not _update_dialog_preview and not _is_automated_run() and not bool(upd.get("checking")) and not bool(upd.get("downloading")):
 			upd.call("check_for_updates", true)
+	call_deferred("_ensure_gamepad_focus")
 
 func _close_update_dialog() -> void:
 	if _update_overlay != null:
 		_update_overlay.visible = false
+	call_deferred("_ensure_gamepad_focus")
 
 func set_update_dialog_preview(on: bool, sim_latest: String = "0.15.0") -> void:
 	_update_dialog_preview = on
@@ -1676,7 +1872,7 @@ func _sync_update_ui(info: Dictionary) -> void:
 	if _upd_latest_lbl != null:
 		if not latest_ver.is_empty():
 			_upd_latest_lbl.text = "v%s  (%s)" % [latest_ver, latest_tag] if not latest_tag.is_empty() else ("v%s" % latest_ver)
-			_upd_latest_lbl.add_theme_color_override("font_color", SwUiTheme.AUREBESH_SAND.lerp(SwUiTheme.HOLO_WHITE, 0.35) if avail else SwUiTheme.HOLO_ICE)
+			_upd_latest_lbl.add_theme_color_override("font_color", SwUiTheme.AMBER_SOFT if avail else SwUiTheme.TEXT_SOFT)
 		elif git_behind > 0:
 			_upd_latest_lbl.text = "origin/godot-squadrons (+%d Commits)" % git_behind
 			_upd_latest_lbl.add_theme_color_override("font_color", SwUiTheme.AUREBESH_SAND.lerp(SwUiTheme.HOLO_WHITE, 0.35))
@@ -1692,7 +1888,7 @@ func _sync_update_ui(info: Dictionary) -> void:
 			_upd_size_lbl.text = "--"
 	if _upd_status_lbl != null:
 		_upd_status_lbl.text = st_txt
-		_upd_status_lbl.add_theme_color_override("font_color", SwUiTheme.AUREBESH_SAND.lerp(SwUiTheme.HOLO_WHITE, 0.45) if avail else SwUiTheme.HOLO_ICE)
+		_upd_status_lbl.add_theme_color_override("font_color", SwUiTheme.AMBER_SOFT if avail else SwUiTheme.TEXT_SOFT)
 	if _upd_notes_lbl != null:
 		_upd_notes_lbl.text = notes_txt.left(220)
 		_upd_notes_lbl.visible = not notes_txt.is_empty()
@@ -1719,7 +1915,7 @@ func _on_update_progress(state: String, pct: float, message: String) -> void:
 		elif state == "downloading" or state == "installing":
 			_upd_status_lbl.add_theme_color_override("font_color", SwUiTheme.AUREBESH_SAND.lerp(SwUiTheme.HOLO_WHITE, 0.45))
 		else:
-			_upd_status_lbl.add_theme_color_override("font_color", SwUiTheme.HOLO_ICE)
+			_upd_status_lbl.add_theme_color_override("font_color", SwUiTheme.TEXT_SOFT)
 	if _upd_progress != null:
 		var show_bar := (state == "downloading" or state == "installing")
 		_upd_progress.visible = show_bar
@@ -1793,9 +1989,9 @@ func _build_battle_selector_tab() -> void:
 	)
 	nav_row.add_child(next_btn)
 
-	# 2. Planet Battle Card Preview Image (452x180)
+	# 2. Planet Battle Card Preview Image (452x180, borderless matte)
 	var card_frame := PanelContainer.new()
-	var cfs := SwUiTheme.make_panel_style(SwUiTheme.HOLO_BLUE, 0.94, 8, 1, 3)
+	var cfs := SwUiTheme.make_panel_style(SwUiTheme.AMBER_ACCENT, 0.90, 0, 0, 2)
 	cfs.content_margin_left = 2
 	cfs.content_margin_right = 2
 	cfs.content_margin_top = 2
@@ -1821,7 +2017,8 @@ func _build_battle_selector_tab() -> void:
 	ally_btn.text = str(th.get("ally_faction_name", "ALLIANCE"))
 	ally_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ally_btn.custom_minimum_size = Vector2(0, 38)
-	_style_faction_btn(ally_btn, not is_emp, SwUiTheme.HOLO_BLUE)
+	ally_btn.focus_mode = Control.FOCUS_ALL
+	_style_faction_btn(ally_btn, not is_emp, SwUiTheme.AMBER_ACCENT)
 	ally_btn.pressed.connect(func():
 		FlightAudio.play_sfx("ui_switch", -10.0)
 		SquadronState.selected_faction = "alliance"
@@ -1834,6 +2031,7 @@ func _build_battle_selector_tab() -> void:
 	emp_btn.text = str(th.get("enemy_faction_name", "EMPIRE"))
 	emp_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	emp_btn.custom_minimum_size = Vector2(0, 38)
+	emp_btn.focus_mode = Control.FOCUS_ALL
 	_style_faction_btn(emp_btn, is_emp, SwUiTheme.ALERT_RED)
 	emp_btn.pressed.connect(func():
 		FlightAudio.play_sfx("ui_switch", -10.0)
@@ -1850,7 +2048,7 @@ func _build_battle_selector_tab() -> void:
 	var ship_hdr := Label.new()
 	ship_hdr.text = "STARFIGHTER LOADOUT"
 	ship_hdr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ship_hdr.add_theme_color_override("font_color", SwUiTheme.HOLO_ICE)
+	ship_hdr.add_theme_color_override("font_color", SwUiTheme.AMBER_SOFT)
 	ship_hdr.add_theme_font_size_override("font_size", 10)
 	ship_hdr_row.add_child(ship_hdr)
 	_hangar_wings_btn = Button.new()
@@ -1892,9 +2090,11 @@ func _build_battle_selector_tab() -> void:
 		)
 		ship_grid.add_child(sb)
 
-	# 5. Year + Episode / Timeline Readout directly underneath
+	# 5. Year + Episode / Timeline Readout directly underneath (borderless matte + warm amber left bar)
 	var yr_panel := PanelContainer.new()
-	var ys := SwUiTheme.make_panel_style(SwUiTheme.HOLO_BLUE, 0.84, 4, 1, 2)
+	var ys := SwUiTheme.make_panel_style(SwUiTheme.AMBER_ACCENT, 0.84, 0, 0, 2)
+	ys.bg_color = Color(0.052, 0.060, 0.072, 0.86)
+	ys.border_color = SwUiTheme.AMBER_ACCENT
 	ys.border_width_left = 2
 	ys.content_margin_left = 10
 	ys.content_margin_right = 10
@@ -1961,6 +2161,7 @@ func _build_battle_selector_tab() -> void:
 	var deploy_btn := Button.new()
 	deploy_btn.text = "DEPLOY 2P SPLITSCREEN" if SquadronState.splitscreen_enabled else "DEPLOY TO BATTLE"
 	deploy_btn.custom_minimum_size = Vector2(0, 38)
+	deploy_btn.focus_mode = Control.FOCUS_ALL
 	SwUiTheme.style_button(deploy_btn, false, true)
 	deploy_btn.add_theme_font_size_override("font_size", 15)
 	deploy_btn.pressed.connect(func():
@@ -1969,16 +2170,20 @@ func _build_battle_selector_tab() -> void:
 		SquadronState.selected_map_id = str(th["id"])
 		_start_hangar_launch("res://scenes/starfighter_battle.tscn")
 	)
+	_primary_launch_btn = deploy_btn
 	_tab_content.add_child(deploy_btn)
 
 func _style_faction_btn(b: Button, active: bool, accent: Color) -> void:
-	var bg_col: Color = Color(accent.r * 0.24, accent.g * 0.24, accent.b * 0.28, 0.94) if active else SwUiTheme.BG_CARD
-	var bdr_col: Color = accent.lerp(SwUiTheme.HOLO_WHITE, 0.25) if active else Color(SwUiTheme.HOLO_BLUE.r, SwUiTheme.HOLO_BLUE.g, SwUiTheme.HOLO_BLUE.b, 0.48)
-	b.add_theme_stylebox_override("normal", SwUiTheme.make_button_style(bg_col, bdr_col, 7 if active else 2, 1, 2))
-	b.add_theme_stylebox_override("hover", SwUiTheme.make_button_style(bg_col.lightened(0.14), accent.lerp(SwUiTheme.HOLO_WHITE, 0.45), 9, 1, 2))
-	b.add_theme_stylebox_override("pressed", SwUiTheme.make_button_style(bg_col.lightened(0.08), SwUiTheme.HOLO_WHITE, 5, 1, 2))
-	b.add_theme_color_override("font_color", SwUiTheme.HOLO_WHITE if active else SwUiTheme.HOLO_ICE)
+	var bg_col: Color = Color(accent.r * 0.26, accent.g * 0.18, accent.b * 0.12, 0.92) if active else SwUiTheme.BG_MATTE
+	var hover_bg: Color = Color(accent.r * 0.34, accent.g * 0.24, accent.b * 0.16, 0.94) if active else SwUiTheme.BG_MATTE_HOVER
+	b.add_theme_stylebox_override("normal", SwUiTheme.make_button_style(bg_col, accent if active else Color(0.0, 0.0, 0.0, 0.0), 0, 0, 2, 2 if active else 0))
+	b.add_theme_stylebox_override("hover", SwUiTheme.make_button_style(hover_bg, accent, 0, 0, 2, 2))
+	b.add_theme_stylebox_override("pressed", SwUiTheme.make_button_style(bg_col.lightened(0.08), SwUiTheme.AMBER_SOFT, 0, 0, 2, 2))
+	b.add_theme_stylebox_override("focus", SwUiTheme.make_button_style(hover_bg, SwUiTheme.HOLO_WHITE if active else accent, 0, 0, 2, 2))
+	b.add_theme_color_override("font_color", SwUiTheme.HOLO_WHITE if active else SwUiTheme.TEXT_SOFT)
 	b.add_theme_color_override("font_hover_color", SwUiTheme.HOLO_WHITE)
+	b.add_theme_color_override("font_pressed_color", SwUiTheme.HOLO_WHITE)
+	b.add_theme_color_override("font_focus_color", SwUiTheme.HOLO_WHITE)
 
 func _select_battle_index(idx: int) -> void:
 	_selected_battle_idx = clampi(idx, 0, ShipCatalog.THEATERS.size() - 1)
@@ -1991,6 +2196,10 @@ func _select_battle_index(idx: int) -> void:
 
 func _process(delta: float) -> void:
 	_menu_t += delta
+	if _display_btn != null and is_instance_valid(_display_btn):
+		var fs_now := _is_fullscreen_enabled()
+		if fs_now != _last_fs_state:
+			_sync_display_btn()
 	if _launch_active:
 		if not _launch_preview_mode:
 			_launch_t += delta
@@ -2028,48 +2237,52 @@ func _process(delta: float) -> void:
 
 
 class _SwMenuHeader extends Control:
-	var version_text: String = "v0.8.0"
+	var version_text: String = "v0.16.0"
 
 	func _draw() -> void:
 		var w: float = size.x
 		var h: float = size.y
 		var font := ThemeDB.fallback_font
-		# Deep void glass backdrop band behind holographic rings
-		draw_rect(Rect2(0.0, 0.0, w, h), SwUiTheme.BG_VOID, true)
-		draw_rect(Rect2(0.0, 0.0, w, h), Color(SwUiTheme.HOLO_BLUE.r, SwUiTheme.HOLO_BLUE.g, SwUiTheme.HOLO_BLUE.b, 0.28), false, 1.0)
+		# Borderless Operation Skyhook matte backdrop (zero blue borders!)
+		draw_rect(Rect2(0.0, 0.0, w, h), SwUiTheme.BG_MATTE, true)
+		draw_rect(Rect2(0.0, 0.0, 2.5, h), SwUiTheme.AMBER_ACCENT, true)
 
-		# Warm champagne-sand vector Aurebesh script above wide-spaced white title (clear of rings!)
-		SwUiTheme.draw_aurebesh(self, Vector2(8.0, 6.0), "GODOT SQUADRONS", 7.0, SwUiTheme.AUREBESH_SAND, 1.3)
-		var title_str: String = "G O D O T   S Q U A D R O N S"
-		draw_string(font, Vector2(8.0, 36.0), title_str, HORIZONTAL_ALIGNMENT_LEFT, int(w - 76.0), 18, SwUiTheme.HOLO_WHITE)
+		# Micro Aurebesh script above warm-amber wide-spaced OMEGA SQUADRONS title
+		SwUiTheme.draw_aurebesh(self, Vector2(10.0, 6.0), "OMEGA SQUADRONS", 7.0, SwUiTheme.AUREBESH_SAND, 1.3)
+		var title_str: String = "O M E G A   S Q U A D R O N S"
+		draw_string(font, Vector2(10.0, 36.0), title_str, HORIZONTAL_ALIGNMENT_LEFT, int(w - 58.0), 18, SwUiTheme.AMBER_SOFT)
 
-		# Top-right rounded glowing < O glyphs matching reference style guide
-		SwUiTheme.draw_glow_triangle(self, Vector2(w - 42.0, 16.0), 7.5, false, SwUiTheme.HOLO_BLUE, false)
-		SwUiTheme.draw_glow_ring(self, Vector2(w - 18.0, 16.0), 6.2, SwUiTheme.HOLO_ICE, 1.5, 28)
+		# Top-right crisp Omega emblem badge
+		SwUiTheme.draw_omega_emblem(self, Vector2(w - 22.0, 20.0), 9.5, SwUiTheme.AMBER_ACCENT, 1.9)
 
-		# Overlapping luminous electric cobalt-blue rings + right-side scanline-striped holographic disc BELOW title
-		var ring_y: float = 64.0
-		var ring_r: float = 19.5
-		var disc_cx: float = w - 42.0
-		SwUiTheme.draw_scanline_disc(self, Vector2(disc_cx, ring_y), 17.5, SwUiTheme.HOLO_BLUE, SwUiTheme.HOLO_BLUE_DEEP, 3.5, 0.24, 1.0)
-		for ri in range(5):
-			var t: float = float(ri) / 4.0
-			var rcx: float = 152.0 + float(ri) * 28.0
-			var rcol: Color = SwUiTheme.HOLO_BLUE_DEEP.lerp(SwUiTheme.HOLO_ICE, t)
-			SwUiTheme.draw_glow_ring(self, Vector2(rcx, ring_y), ring_r, rcol, 1.35, 48)
-
-		# Bottom hairline divider with glowing vertical ticks, crimson glyph, and sector readout
+		# Mid-band Operation Skyhook compass tick ruler + 3 sleek spaced Omega emblems (no overlapping blue circles!)
 		var div_y: float = h - 22.0
-		draw_line(Vector2(6.0, div_y), Vector2(w - 6.0, div_y), Color(SwUiTheme.HOLO_BLUE.r, SwUiTheme.HOLO_BLUE.g, SwUiTheme.HOLO_BLUE.b, 0.36), 1.0)
-		SwUiTheme.draw_glow_triangle(self, Vector2(14.0, h - 10.5), 5.2, true, SwUiTheme.HOLO_ICE, false)
-		SwUiTheme.draw_glow_triangle(self, Vector2(28.0, h - 10.5), 5.2, true, SwUiTheme.HOLO_BLUE, false)
-		SwUiTheme.draw_glow_tick(self, 44.0, h - 18.0, h - 3.5, SwUiTheme.HOLO_BLUE, 1.4)
-		SwUiTheme.draw_crimson_glyph(self, Vector2(60.0, h - 10.5), 6.2)
-		SwUiTheme.draw_glow_tick(self, 78.0, h - 16.0, h - 5.5, SwUiTheme.HOLO_BLUE, 1.2)
-		draw_string(font, Vector2(86.0, h - 6.5), "SECTOR HANGAR  |  " + version_text, HORIZONTAL_ALIGNMENT_LEFT, int(w - 150.0), 10, SwUiTheme.HOLO_ICE)
-		SwUiTheme.draw_glow_tick(self, w - 58.0, h - 18.0, h - 3.5, SwUiTheme.HOLO_BLUE, 1.4)
-		SwUiTheme.draw_glow_triangle(self, Vector2(w - 30.0, h - 10.5), 5.2, true, SwUiTheme.HOLO_BLUE, true)
-		SwUiTheme.draw_glow_triangle(self, Vector2(w - 15.0, h - 10.5), 5.2, false, SwUiTheme.HOLO_BLUE, true)
+		var band_y: float = minf(61.0, (37.0 + div_y) * 0.5)
+		var avail_half: float = maxf(7.0, (div_y - band_y) - 3.0)
+		var emb_r: float = minf(11.5, avail_half * 0.86)
+		var disc_r: float = minf(14.5, avail_half)
+		var ruler_x0: float = 12.0
+		var ruler_x1: float = w - 188.0
+		if ruler_x1 > ruler_x0 + 24.0:
+			draw_line(Vector2(ruler_x0, band_y), Vector2(ruler_x1, band_y), Color(1.0, 1.0, 1.0, 0.16), 1.0)
+			var ticks := 16
+			for ti in range(ticks + 1):
+				var tx := lerpf(ruler_x0, ruler_x1, float(ti) / float(ticks))
+				var maj := (ti % 4 == 0)
+				draw_line(Vector2(tx, band_y - (4.5 if maj else 2.2)), Vector2(tx, band_y + (4.5 if maj else 2.2)), Color(1.0, 1.0, 1.0, 0.42 if maj else 0.18), 1.0)
+		var emblem_cols: Array[Color] = [SwUiTheme.AMBER_ACCENT, SwUiTheme.AMBER_SOFT, SwUiTheme.HOLO_WHITE]
+		for ei in range(3):
+			var ecx: float = w - 152.0 + float(ei) * 38.0
+			SwUiTheme.draw_omega_emblem(self, Vector2(ecx, band_y), emb_r, emblem_cols[ei], 1.8)
+		SwUiTheme.draw_scanline_disc(self, Vector2(w - 32.0, band_y), disc_r, SwUiTheme.AMBER_ACCENT, Color(0.45, 0.24, 0.08, 0.85), 3.5, 0.28, 1.0)
+
+		# Bottom translucent white hairline divider with crimson glyph and sector/version readout
+		draw_line(Vector2(8.0, div_y), Vector2(w - 8.0, div_y), Color(1.0, 1.0, 1.0, 0.16), 1.0)
+		SwUiTheme.draw_crimson_glyph(self, Vector2(20.0, h - 10.5), 5.8)
+		draw_line(Vector2(34.0, h - 16.0), Vector2(34.0, h - 5.5), Color(1.0, 1.0, 1.0, 0.24), 1.0)
+		draw_string(font, Vector2(44.0, h - 6.5), "SECTOR HANGAR  |  " + version_text, HORIZONTAL_ALIGNMENT_LEFT, int(w - 86.0), 10, SwUiTheme.TEXT_SOFT)
+		draw_line(Vector2(w - 36.0, h - 16.0), Vector2(w - 36.0, h - 5.5), Color(1.0, 1.0, 1.0, 0.24), 1.0)
+		SwUiTheme.draw_omega_emblem(self, Vector2(w - 19.0, h - 11.0), 5.0, SwUiTheme.AMBER_SOFT, 1.3)
 
 
 class _ChronoTimelineBar extends Control:
@@ -2098,17 +2311,16 @@ class _ChronoTimelineBar extends Control:
 		var h: float = size.y
 		var font := ThemeDB.fallback_font
 		var track_y: float = 38.0
-		draw_rect(Rect2(0.0, 0.0, w, h), SwUiTheme.BG_VOID, true)
-		draw_rect(Rect2(0.0, 0.0, w, h), Color(SwUiTheme.HOLO_BLUE.r, SwUiTheme.HOLO_BLUE.g, SwUiTheme.HOLO_BLUE.b, 0.56), false, 1.0)
+		draw_rect(Rect2(0.0, 0.0, w, h), SwUiTheme.BG_MATTE, true)
 
 		# Micro sand Aurebesh label & dynamic era region bands (Old Rep / CW / GCW / Vong & Seq)
 		SwUiTheme.draw_aurebesh(self, Vector2(8.0, 5.0), "ERA", 6.0, SwUiTheme.AUREBESH_SAND, 1.1)
 		var eras := ["old_republic", "clone_wars", "gcw", "sequel"]
 		var era_labels := {"old_republic": "OLD", "clone_wars": "CW (EP I-III)", "gcw": "GCW (EP IV-VI)", "sequel": "VONG / SEQ"}
 		var era_cols := {
-			"old_republic": Color(0.92, 0.72, 0.30, 0.20),
-			"clone_wars": Color(SwUiTheme.HOLO_BLUE.r, SwUiTheme.HOLO_BLUE.g, SwUiTheme.HOLO_BLUE.b, 0.18),
-			"gcw": Color(SwUiTheme.HOLO_ICE.r, SwUiTheme.HOLO_ICE.g, SwUiTheme.HOLO_ICE.b, 0.12),
+			"old_republic": Color(0.90, 0.58, 0.20, 0.20),
+			"clone_wars": Color(1.0, 1.0, 1.0, 0.10),
+			"gcw": Color(0.96, 0.76, 0.42, 0.16),
 			"sequel": Color(SwUiTheme.ALERT_RED.r, SwUiTheme.ALERT_RED.g, SwUiTheme.ALERT_RED.b, 0.18),
 		}
 		var n_th := theaters.size()
@@ -2126,21 +2338,19 @@ class _ChronoTimelineBar extends Control:
 			draw_rect(Rect2(x0 + 1.0, 4.0, maxf(8.0, x1 - x0 - 2.0), 14.0), era_cols[er], true)
 			draw_string(font, Vector2(x0 + 2.0, 14.0), str(era_labels[er]), HORIZONTAL_ALIGNMENT_CENTER, int(maxf(28.0, x1 - x0 - 4.0)), 8, SwUiTheme.HOLO_WHITE)
 			if i1 < n_th - 1:
-				SwUiTheme.draw_glow_tick(self, x1, 20.0, 52.0, SwUiTheme.HOLO_BLUE, 1.3)
+				draw_line(Vector2(x1, 20.0), Vector2(x1, 52.0), Color(1.0, 1.0, 1.0, 0.18), 1.0)
 
-		# Luminous cobalt-blue timeline spine
-		draw_line(Vector2(18.0, track_y), Vector2(w - 18.0, track_y), Color(SwUiTheme.HOLO_BLUE.r, SwUiTheme.HOLO_BLUE.g, SwUiTheme.HOLO_BLUE.b, 0.28), 5.0)
-		draw_line(Vector2(18.0, track_y), Vector2(w - 18.0, track_y), SwUiTheme.HOLO_BLUE, 1.4)
+		# Clean translucent white timeline spine
+		draw_line(Vector2(18.0, track_y), Vector2(w - 18.0, track_y), Color(1.0, 1.0, 1.0, 0.24), 1.4)
 
-		# Chronological node markers
+		# Chronological node markers (active node renders sleek warm-amber Omega emblem!)
 		for i in range(n_th):
 			var nx: float = _node_x(i, w)
 			var is_sel: bool = (i == selected_idx)
 			var e_k: String = str(theaters[i].get("era", "gcw"))
-			var col: Color = SwUiTheme.HOLO_WHITE if is_sel else (SwUiTheme.AUREBESH_SAND if e_k == "old_republic" else (SwUiTheme.HOLO_BLUE if e_k == "clone_wars" else (SwUiTheme.ALERT_RED if e_k == "sequel" else SwUiTheme.HOLO_ICE)))
+			var col: Color = SwUiTheme.AMBER_SOFT if e_k == "old_republic" else (SwUiTheme.HOLO_WHITE if e_k == "clone_wars" else (SwUiTheme.ALERT_RED if e_k == "sequel" else SwUiTheme.AUREBESH_SAND))
 			if is_sel:
-				SwUiTheme.draw_glow_ring(self, Vector2(nx, track_y), 9.5, SwUiTheme.HOLO_ICE, 1.6, 28)
-				draw_circle(Vector2(nx, track_y), 4.2, SwUiTheme.HOLO_WHITE)
+				SwUiTheme.draw_omega_emblem(self, Vector2(nx, track_y - 1.0), 8.5, SwUiTheme.AMBER_ACCENT, 1.8)
 			else:
 				draw_circle(Vector2(nx, track_y), 3.0, col)
 
@@ -2156,7 +2366,7 @@ class _ChronoTimelineBar extends Control:
 			if idx_t >= 0 and idx_t < n_th:
 				var tx: float = _node_x(idx_t, w)
 				var active_t: bool = (idx_t == selected_idx)
-				draw_string(font, Vector2(tx - 26.0, 64.0), str(theaters[idx_t].get("year_label", "")), HORIZONTAL_ALIGNMENT_CENTER, 52, 9, SwUiTheme.AUREBESH_SAND if active_t else SwUiTheme.HOLO_MUTED)
+				draw_string(font, Vector2(tx - 26.0, 64.0), str(theaters[idx_t].get("year_label", "")), HORIZONTAL_ALIGNMENT_CENTER, 52, 9, SwUiTheme.AMBER_SOFT if active_t else SwUiTheme.TEXT_MUTED)
 
 func _build_splitscreen_tab() -> void:
 	var hdr := Label.new()
@@ -2182,10 +2392,10 @@ func _build_splitscreen_tab() -> void:
 	)
 	_tab_content.add_child(master_btn)
 
-	# Split Layout Selector + live holographic preview
+	# Split Layout Selector + live matte preview
 	var lay_hdr := Label.new()
 	lay_hdr.text = "SPLIT-MODUS / BILDSCHIRMTEILUNG"
-	lay_hdr.add_theme_color_override("font_color", SwUiTheme.HOLO_ICE)
+	lay_hdr.add_theme_color_override("font_color", SwUiTheme.AMBER_SOFT)
 	lay_hdr.add_theme_font_size_override("font_size", 11)
 	_tab_content.add_child(lay_hdr)
 
@@ -2222,7 +2432,7 @@ func _build_splitscreen_tab() -> void:
 	# Team Mode
 	var tm_hdr := Label.new()
 	tm_hdr.text = "TEAM-MODUS & START-ANSICHT"
-	tm_hdr.add_theme_color_override("font_color", SwUiTheme.HOLO_ICE)
+	tm_hdr.add_theme_color_override("font_color", SwUiTheme.AMBER_SOFT)
 	tm_hdr.add_theme_font_size_override("font_size", 11)
 	_tab_content.add_child(tm_hdr)
 
@@ -2298,7 +2508,7 @@ func _build_splitscreen_tab() -> void:
 	var conn_lbl := Label.new()
 	conn_lbl.text = "GEFUNDENE GAMEPADS: " + (", ".join(pad_names) if not pad_names.is_empty() else "keine (KB+MAUS / KB 2 bereit)")
 	conn_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	conn_lbl.add_theme_color_override("font_color", Color(0.68, 0.90, 1.0))
+	conn_lbl.add_theme_color_override("font_color", SwUiTheme.TEXT_SOFT)
 	conn_lbl.add_theme_font_size_override("font_size", 10)
 	_tab_content.add_child(conn_lbl)
 
@@ -2307,7 +2517,7 @@ func _build_splitscreen_tab() -> void:
 		var pl_lbl := Label.new()
 		var side_txt := ("OBEN" if SquadronState.splitscreen_layout == "horizontal" else "LINKS") if pidx == 0 else ("UNTEN" if SquadronState.splitscreen_layout == "horizontal" else "RECHTS")
 		pl_lbl.text = "SPIELER %d (P%d - %s)" % [pidx + 1, pidx + 1, side_txt]
-		pl_lbl.add_theme_color_override("font_color", SwUiTheme.HOLO_BLUE if pidx == 0 else SwUiTheme.AUREBESH_SAND)
+		pl_lbl.add_theme_color_override("font_color", SwUiTheme.AMBER_ACCENT if pidx == 0 else SwUiTheme.AMBER_SOFT)
 		pl_lbl.add_theme_font_size_override("font_size", 10)
 		_tab_content.add_child(pl_lbl)
 
@@ -2353,7 +2563,7 @@ func _build_splitscreen_tab() -> void:
 	var p2_pool: Array = th_cur.get("enemy_ships" if p2_is_emp else "ally_ships", [str(th_cur.get("ship", "ywing"))])
 	var s2_hdr := Label.new()
 	s2_hdr.text = "SPIELER 2 RAUMSCHIFF (%s)" % ("IMPERIUM / CIS" if p2_is_emp else "ALLIANZ / REPUBLIK")
-	s2_hdr.add_theme_color_override("font_color", SwUiTheme.HOLO_ICE)
+	s2_hdr.add_theme_color_override("font_color", SwUiTheme.AMBER_SOFT)
 	s2_hdr.add_theme_font_size_override("font_size", 10)
 	_tab_content.add_child(s2_hdr)
 
@@ -2384,6 +2594,7 @@ func _build_splitscreen_tab() -> void:
 	launch_2p.text = "START 2P SPLITSCREEN BATTLE"
 	launch_2p.custom_minimum_size = Vector2(0, 42)
 	launch_2p.add_theme_font_size_override("font_size", 13)
+	launch_2p.focus_mode = Control.FOCUS_ALL
 	SwUiTheme.style_button(launch_2p, false, true)
 	launch_2p.pressed.connect(func():
 		FlightAudio.play_sfx("ui_confirm", -8.0)
@@ -2397,6 +2608,7 @@ func _build_splitscreen_tab() -> void:
 		SquadronState.save_settings()
 		_start_hangar_launch("res://scenes/starfighter_battle.tscn")
 	)
+	_primary_launch_btn = launch_2p
 	_tab_content.add_child(launch_2p)
 
 
@@ -2409,7 +2621,7 @@ class _SplitPreviewWidget extends Control:
 		var w := size.x
 		var h := size.y
 		var font := ThemeDB.fallback_font
-		draw_rect(Rect2(0.0, 0.0, w, h), SwUiTheme.BG_VOID, true)
+		draw_rect(Rect2(0.0, 0.0, w, h), SwUiTheme.BG_MATTE, true)
 		var gap := 4.0
 		var r1: Rect2
 		var r2: Rect2
@@ -2421,12 +2633,12 @@ class _SplitPreviewWidget extends Control:
 			var ph := (h - gap - 8.0) * 0.5
 			r1 = Rect2(4.0, 4.0, w - 8.0, ph)
 			r2 = Rect2(4.0, 4.0 + ph + gap, w - 8.0, ph)
-		draw_rect(r1, Color(SwUiTheme.HOLO_BLUE.r, SwUiTheme.HOLO_BLUE.g, SwUiTheme.HOLO_BLUE.b, 0.16), true)
-		draw_rect(r1, SwUiTheme.HOLO_BLUE, false, 1.4)
-		draw_rect(r2, Color(SwUiTheme.AUREBESH_SAND.r, SwUiTheme.AUREBESH_SAND.g, SwUiTheme.AUREBESH_SAND.b, 0.14), true)
-		draw_rect(r2, SwUiTheme.AUREBESH_SAND, false, 1.4)
+		draw_rect(r1, Color(SwUiTheme.AMBER_ACCENT.r, SwUiTheme.AMBER_ACCENT.g, SwUiTheme.AMBER_ACCENT.b, 0.14), true)
+		draw_rect(Rect2(r1.position.x, r1.position.y, 2.5, r1.size.y), SwUiTheme.AMBER_ACCENT, true)
+		draw_rect(r2, Color(1.0, 1.0, 1.0, 0.08), true)
+		draw_rect(Rect2(r2.position.x, r2.position.y, 2.5, r2.size.y), SwUiTheme.AMBER_SOFT, true)
 		draw_string(font, Vector2(r1.position.x + 8.0, r1.position.y + r1.size.y * 0.5 + 4.0), p1_text, HORIZONTAL_ALIGNMENT_CENTER, int(r1.size.x - 16.0), 10, SwUiTheme.HOLO_WHITE)
-		draw_string(font, Vector2(r2.position.x + 8.0, r2.position.y + r2.size.y * 0.5 + 4.0), p2_text, HORIZONTAL_ALIGNMENT_CENTER, int(r2.size.x - 16.0), 10, SwUiTheme.AUREBESH_SAND.lerp(SwUiTheme.HOLO_WHITE, 0.45))
+		draw_string(font, Vector2(r2.position.x + 8.0, r2.position.y + r2.size.y * 0.5 + 4.0), p2_text, HORIZONTAL_ALIGNMENT_CENTER, int(r2.size.x - 16.0), 10, SwUiTheme.AMBER_SOFT)
 
 
 class _SwUpdateHeader extends Control:
@@ -2434,18 +2646,14 @@ class _SwUpdateHeader extends Control:
 		var w: float = size.x
 		var h: float = size.y
 		var font := ThemeDB.fallback_font
-		draw_rect(Rect2(0.0, 0.0, w, h), SwUiTheme.BG_VOID, true)
-		draw_rect(Rect2(0.0, 0.0, w, h), Color(SwUiTheme.HOLO_BLUE.r, SwUiTheme.HOLO_BLUE.g, SwUiTheme.HOLO_BLUE.b, 0.42), false, 1.0)
-		SwUiTheme.draw_aurebesh(self, Vector2(10.0, 6.0), "HOLONET UPDATE", 6.5, SwUiTheme.AUREBESH_SAND, 1.2)
-		draw_string(font, Vector2(10.0, 34.0), "SYSTEM UPDATE  |  GODOT SQUADRONS", HORIZONTAL_ALIGNMENT_LEFT, int(w - 92.0), 16, SwUiTheme.HOLO_WHITE)
-		SwUiTheme.draw_glow_triangle(self, Vector2(w - 44.0, 20.0), 7.0, false, SwUiTheme.HOLO_BLUE, false)
-		SwUiTheme.draw_glow_ring(self, Vector2(w - 20.0, 20.0), 6.0, SwUiTheme.HOLO_ICE, 1.4, 28)
+		draw_rect(Rect2(0.0, 0.0, w, h), SwUiTheme.BG_MATTE, true)
+		draw_rect(Rect2(0.0, 0.0, 2.5, h), SwUiTheme.AMBER_ACCENT, true)
+		SwUiTheme.draw_aurebesh(self, Vector2(12.0, 6.0), "HOLONET UPDATE", 6.5, SwUiTheme.AUREBESH_SAND, 1.2)
+		draw_string(font, Vector2(12.0, 34.0), "SYSTEM UPDATE  |  OMEGA SQUADRONS", HORIZONTAL_ALIGNMENT_LEFT, int(w - 64.0), 16, SwUiTheme.AMBER_SOFT)
+		SwUiTheme.draw_omega_emblem(self, Vector2(w - 22.0, 22.0), 9.5, SwUiTheme.AMBER_ACCENT, 1.8)
 		var div_y: float = h - 18.0
-		draw_line(Vector2(6.0, div_y), Vector2(w - 6.0, div_y), Color(SwUiTheme.HOLO_BLUE.r, SwUiTheme.HOLO_BLUE.g, SwUiTheme.HOLO_BLUE.b, 0.36), 1.0)
-		SwUiTheme.draw_glow_triangle(self, Vector2(14.0, h - 9.0), 4.6, true, SwUiTheme.HOLO_ICE, false)
-		SwUiTheme.draw_glow_tick(self, 30.0, h - 15.0, h - 3.0, SwUiTheme.HOLO_BLUE, 1.3)
-		SwUiTheme.draw_crimson_glyph(self, Vector2(46.0, h - 9.0), 5.6)
-		SwUiTheme.draw_glow_tick(self, 62.0, h - 14.0, h - 4.0, SwUiTheme.HOLO_BLUE, 1.2)
-		draw_string(font, Vector2(72.0, h - 5.5), "AUTOMATED RELEASE DISTRIBUTION  |  GS-V* CHANNEL", HORIZONTAL_ALIGNMENT_LEFT, int(w - 130.0), 10, SwUiTheme.HOLO_ICE)
-		SwUiTheme.draw_glow_tick(self, w - 42.0, h - 15.0, h - 3.0, SwUiTheme.HOLO_BLUE, 1.3)
-		SwUiTheme.draw_glow_triangle(self, Vector2(w - 22.0, h - 9.0), 4.6, true, SwUiTheme.HOLO_BLUE, true)
+		draw_line(Vector2(8.0, div_y), Vector2(w - 8.0, div_y), Color(1.0, 1.0, 1.0, 0.16), 1.0)
+		SwUiTheme.draw_crimson_glyph(self, Vector2(20.0, h - 9.0), 5.2)
+		draw_line(Vector2(34.0, h - 14.0), Vector2(34.0, h - 4.0), Color(1.0, 1.0, 1.0, 0.24), 1.0)
+		draw_string(font, Vector2(44.0, h - 5.5), "AUTOMATED RELEASE DISTRIBUTION  |  GS-V* CHANNEL", HORIZONTAL_ALIGNMENT_LEFT, int(w - 86.0), 10, SwUiTheme.TEXT_SOFT)
+		SwUiTheme.draw_omega_emblem(self, Vector2(w - 20.0, h - 9.5), 4.8, SwUiTheme.AMBER_SOFT, 1.3)

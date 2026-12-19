@@ -489,9 +489,7 @@ func toggle_fire_link() -> void:
 		return
 	var max_modes := 3 if barrel_count >= 4 else 2
 	fire_link_mode = (fire_link_mode + 1) % max_modes
-	FlightAudio.play_sfx("sfoils", -11.0)
-	if not _wing_pivots.is_empty():
-		toggle_wings_fold()
+	FlightAudio.play_sfx("ui_switch", -11.0)
 
 func toggle_wings_fold() -> void:
 	if _wing_pivots.is_empty() and _vulture_anim == null:

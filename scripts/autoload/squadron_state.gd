@@ -1,7 +1,7 @@
 extends Node
 
 # Persistent state, flight settings, 2-player splitscreen config & multiplayer room context
-# for Godot Squadrons (v0.15.2). Strictly 7-bit ASCII.
+# for Omega Squadrons (v0.16.0). Strictly 7-bit ASCII.
 
 signal active_input_mode_changed(new_mode: String)
 signal mobile_settings_changed()
@@ -9,7 +9,8 @@ signal mobile_settings_changed()
 const SETTINGS_PATH: String = "user://settings.cfg"
 const INPUT_DEVICE_IDS: Array[String] = ["kbm", "kb2", "pad0", "pad1", "pad2", "pad3"]
 
-var app_version: String = "0.15.2"
+var app_version: String = "0.16.0"
+var fullscreen_enabled: bool = true
 var mobile_preview_enabled: bool = false
 var mobile_control_mode: String = "auto" # "auto", "touch", "gamepad"
 var mobile_gfx_quality: String = "balanced" # "performance", "balanced", "high"
@@ -62,6 +63,34 @@ func _ready() -> void:
 	if not Input.joy_connection_changed.is_connected(_on_joy_connection_changed):
 		Input.joy_connection_changed.connect(_on_joy_connection_changed)
 	_recompute_active_input_mode(false)
+	call_deferred("apply_window_mode")
+
+func apply_window_mode() -> void:
+	if OS.has_feature("android") or OS.has_feature("ios"):
+		return
+	if DisplayServer.get_name() == "headless":
+		return
+	if VRManager.is_vr_or_preview():
+		return
+	if mobile_preview_enabled:
+		return
+	var all_args: PackedStringArray = OS.get_cmdline_args()
+	for ua in OS.get_cmdline_user_args():
+		all_args.append(ua)
+	for a in all_args:
+		if a == "--script" or a == "--headless" or a == "--mobile-preview":
+			return
+	if fullscreen_enabled:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN)
+		if DisplayServer.window_get_mode() != DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN:
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+	else:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+
+func toggle_fullscreen() -> void:
+	fullscreen_enabled = not fullscreen_enabled
+	apply_window_mode()
+	save_settings()
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventJoypadButton and event.pressed:
@@ -84,6 +113,11 @@ func _input(event: InputEvent) -> void:
 				active_input_mode = "touch"
 				active_input_mode_changed.emit(active_input_mode)
 	elif event is InputEventKey and event.pressed and not event.echo:
+		if event.physical_keycode == KEY_F11 or (event.alt_pressed and (event.physical_keycode == KEY_ENTER or event.physical_keycode == KEY_KP_ENTER)):
+			toggle_fullscreen()
+			if get_viewport() != null:
+				get_viewport().set_input_as_handled()
+			return
 		if not is_mobile_platform() and active_input_mode == "gamepad":
 			active_input_mode = "kbm"
 			active_input_mode_changed.emit(active_input_mode)
@@ -311,9 +345,11 @@ func load_settings() -> void:
 	mobile_control_mode = mcm if (mcm == "auto" or mcm == "touch" or mcm == "gamepad") else "auto"
 	var mgfx := str(cfg.get_value("mobile", "gfx_quality", "balanced"))
 	mobile_gfx_quality = mgfx if (mgfx == "performance" or mgfx == "balanced" or mgfx == "high") else "balanced"
+	fullscreen_enabled = bool(cfg.get_value("display", "fullscreen_enabled", true))
 
 func save_settings() -> void:
 	var cfg := ConfigFile.new()
+	cfg.set_value("display", "fullscreen_enabled", fullscreen_enabled)
 	cfg.set_value("flight", "invert_flight_y", invert_flight_y)
 	cfg.set_value("flight", "mouse_sensitivity", mouse_sensitivity)
 	cfg.set_value("flight", "auto_level_roll", auto_level_roll)
