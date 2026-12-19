@@ -1353,7 +1353,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 
 	# 17. v0.10.0 / v0.11.0 Mobile Performance, Touch Controls, Auto-Detect & APK Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/version=\"0.12.0\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=6"]:
+	for req_pg in ["config/version=\"0.13.0\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=6"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required mobile entry: %s" % req_pg)
 			ok = false
@@ -1640,7 +1640,38 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	st.set("splitscreen_enabled", prev_split19)
 	st.call("save_settings")
 
-	print("SELFTEST_STATUS: ok=%s (ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=25, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), pl_maps.size()])
+	# 21. v0.13.0 Rogue Squadron Symphonic Orchestral Soundtrack (11 FluidSynth/MuseScore_General OGG tracks)
+	var fa := root.get_node_or_null("FlightAudio")
+	var ost_count := 0
+	if fa == null:
+		push_error("SELFTEST: missing FlightAudio autoload")
+		ok = false
+	else:
+		var ost_files := [
+			"res://assets/music/rogue_ost/rs_01_main_fanfare_theme.ogg",
+			"res://assets/music/rogue_ost/rs_02_hangar_briefing.ogg",
+			"res://assets/music/rogue_ost/rs_03_rogue_assault_theme.ogg",
+			"res://assets/music/rogue_ost/rs_04_orbital_fleet_clash.ogg",
+			"res://assets/music/rogue_ost/rs_05_hoth_snowspeeder_march.ogg",
+			"res://assets/music/rogue_ost/rs_06_trench_reactor_chase.ogg",
+			"res://assets/music/rogue_ost/rs_07_endor_scarif_strike.ogg",
+			"res://assets/music/rogue_ost/rs_08_dark_armada_sith.ogg",
+			"res://assets/music/rogue_ost/rs_09_victory_fanfare.ogg",
+			"res://assets/music/rogue_ost/rs_10_defeat_elegy.ogg",
+			"res://assets/music/rogue_ost/rs_11_hyperspace_arrival_stinger.ogg",
+		]
+		for ofp in ost_files:
+			var strm = fa.call("_load_stream", ofp)
+			if strm == null or not (strm is AudioStream) or (strm as AudioStream).get_length() < 7.0:
+				push_error("SELFTEST: Rogue OST track failed or too short: %s" % ofp)
+				ok = false
+			else:
+				ost_count += 1
+		fa.call("play_music", "menu", true, 0.08)
+		fa.call("play_music", "victory", false, 0.08)
+		fa.call("play_stinger", "hyperspace_arrival", -12.0)
+
+	print("SELFTEST_STATUS: ok=%s (ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=25, v0130RogueOST=%d, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:

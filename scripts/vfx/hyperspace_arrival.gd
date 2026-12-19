@@ -298,6 +298,7 @@ func _build_exit_dome_and_light() -> void:
 func _play_exit_sfx(vol_db: float) -> void:
 	if FileAccess.file_exists(EXIT_SFX_PATH):
 		FlightAudio.play_sfx("hyperspace_exit", vol_db)
+	FlightAudio.play_stinger("hyperspace_arrival", -5.5)
 
 func _pick_escort_ids(is_preview: bool) -> Array[String]:
 	var ids: Array[String] = []

@@ -810,10 +810,12 @@ func _switch_tab(tab: String) -> void:
 
 	match tab:
 		"assault":
+			FlightAudio.play_music("menu", true, 0.9)
 			_build_battle_selector_tab()
 		"split":
 			_build_splitscreen_tab()
 		"missions":
+			FlightAudio.play_music("hangar", true, 0.9)
 			var hdr := Label.new()
 			hdr.text = "ROGUE & CLASSIC FLIGHT MISSIONS (16)"
 			hdr.add_theme_color_override("font_color", SwUiTheme.AUREBESH_SAND)
@@ -837,6 +839,7 @@ func _switch_tab(tab: String) -> void:
 				_style_btn(b)
 				_tab_content.add_child(b)
 		"explorer":
+			FlightAudio.play_music("hangar", true, 0.9)
 			var hdr := Label.new()
 			hdr.text = "GALAXY EXPLORER (NEUTRAL UNTIL HIT)"
 			hdr.add_theme_color_override("font_color", SwUiTheme.AUREBESH_SAND)

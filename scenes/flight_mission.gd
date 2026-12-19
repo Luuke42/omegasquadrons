@@ -65,7 +65,18 @@ func _ready() -> void:
 		_planet_key = str(_mission.get("theater_env", "tatooine"))
 
 	FlightAudio.set_hangar_ambience(false)
-	FlightAudio.play_music("hoth" if _planet_key == "hoth" else "rogue")
+	var m_key := "rogue"
+	if _planet_key == "hoth":
+		m_key = "hoth"
+	elif _planet_key == "death_star" or _planet_key == "ds2_reactor":
+		m_key = "death_star"
+	elif _planet_key == "umbara" or _planet_key == "mustafar" or _planet_key == "sullust":
+		m_key = "dark_armada"
+	elif _planet_key == "scarif":
+		m_key = "scarif"
+	elif _planet_key == "endor_executor":
+		m_key = "endor"
+	FlightAudio.play_music(m_key, true, 0.75)
 
 	_world_env = WorldEnvironment.new()
 	add_child(_world_env)
@@ -623,6 +634,7 @@ func _process(delta: float) -> void:
 				_hud.set_cinematic_hud_hidden(true)
 			if _lens_fx != null:
 				_lens_fx.trigger_flare(Color(0.38, 0.90, 1.0), 0.65, Vector2(0.5, 0.46), 0.85)
+			FlightAudio.play_music("victory", false, 0.20)
 	if _complete and not _complete_wiped:
 		_complete_fly_t -= delta
 		if _complete_fly_t <= 0.0:

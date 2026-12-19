@@ -1,10 +1,15 @@
 extends Node
 
-# 100% Authentic FotG & Open-Galaxy Audio Engine for Godot Squadrons (v0.2.0).
-# Zero procedural sine-wave beeps: uses cached real Star Wars music, hangar ambience,
-# per-ship looping engine hums, ship-specific blaster/turbolaser SFX, explosions & UI tones.
+# 100% Authentic FotG, Open-Galaxy & Rogue Squadron Symphonic Audio Engine (v0.13.0).
+# Features 11 custom FluidSynth/MuseScore_General symphonic orchestral cues with smooth
+# dual-player crossfading, victory/defeat one-shot fanfares, and hyperspace arrival stingers.
+# Strictly 7-bit ASCII.
 
 var _music: AudioStreamPlayer
+var _music_fade: AudioStreamPlayer
+var _music_tween: Tween = null
+var _music_should_loop: bool = true
+var _stinger: AudioStreamPlayer
 var _ambience: AudioStreamPlayer
 var _engine: AudioStreamPlayer
 var _atmo_player: AudioStreamPlayer
@@ -15,16 +20,26 @@ var _cur_track: String = ""
 var _cur_engine_ship: String = ""
 var _rng := RandomNumberGenerator.new()
 
+const MUSIC_BASE_DB: float = -9.5
+
 const MUSIC_MAP: Dictionary = {
-	"menu": ["res://assets/music/menu.mp3"],
-	"space": ["res://assets/music/space.mp3"],
-	"rogue": ["res://assets/music/rogue.mp3"],
-	"scarif": ["res://assets/music/scarif.mp3"],
-	"endor": ["res://assets/og/audio/endor.ogg", "res://assets/music/space.mp3"],
-	"hoth": ["res://assets/og/audio/hoth.ogg", "res://assets/music/rogue.mp3"],
-	"death_star": ["res://assets/og/audio/deathstar.ogg", "res://assets/music/space.mp3"],
-	"battle": ["res://assets/og/audio/battle.mp3", "res://assets/music/rogue.mp3"],
-	"chase": ["res://assets/og/audio/chase.mp3", "res://assets/music/rogue.mp3"],
+	"menu": ["res://assets/music/rogue_ost/rs_01_main_fanfare_theme.ogg"],
+	"hangar": ["res://assets/music/rogue_ost/rs_02_hangar_briefing.ogg"],
+	"rogue": ["res://assets/music/rogue_ost/rs_03_rogue_assault_theme.ogg"],
+	"battle": ["res://assets/music/rogue_ost/rs_03_rogue_assault_theme.ogg", "res://assets/music/rogue_ost/rs_07_endor_scarif_strike.ogg"],
+	"space": ["res://assets/music/rogue_ost/rs_04_orbital_fleet_clash.ogg"],
+	"hoth": ["res://assets/music/rogue_ost/rs_05_hoth_snowspeeder_march.ogg"],
+	"death_star": ["res://assets/music/rogue_ost/rs_06_trench_reactor_chase.ogg"],
+	"chase": ["res://assets/music/rogue_ost/rs_06_trench_reactor_chase.ogg"],
+	"endor": ["res://assets/music/rogue_ost/rs_07_endor_scarif_strike.ogg"],
+	"scarif": ["res://assets/music/rogue_ost/rs_07_endor_scarif_strike.ogg"],
+	"dark_armada": ["res://assets/music/rogue_ost/rs_08_dark_armada_sith.ogg"],
+	"victory": ["res://assets/music/rogue_ost/rs_09_victory_fanfare.ogg"],
+	"defeat": ["res://assets/music/rogue_ost/rs_10_defeat_elegy.ogg"],
+}
+
+const STINGER_MAP: Dictionary = {
+	"hyperspace_arrival": "res://assets/music/rogue_ost/rs_11_hyperspace_arrival_stinger.ogg",
 }
 
 const ENGINE_MAP: Dictionary = {
@@ -99,12 +114,20 @@ const LASER_MAP: Dictionary = {
 func _ready() -> void:
 	_rng.randomize()
 	_music = AudioStreamPlayer.new()
-	_music.volume_db = -10.5
+	_music.volume_db = MUSIC_BASE_DB
 	add_child(_music)
 	_music.finished.connect(func():
-		if _music.stream != null:
+		if _music_should_loop and _music.stream != null:
 			_music.play()
 	)
+
+	_music_fade = AudioStreamPlayer.new()
+	_music_fade.volume_db = -60.0
+	add_child(_music_fade)
+
+	_stinger = AudioStreamPlayer.new()
+	_stinger.volume_db = -5.5
+	add_child(_stinger)
 
 	_ambience = AudioStreamPlayer.new()
 	_ambience.volume_db = -16.5
@@ -168,19 +191,65 @@ func _play_stream(stream: AudioStream, vol_db: float, pitch: float = 1.0) -> voi
 	p.pitch_scale = pitch
 	p.play()
 
-func play_music(track: String) -> void:
-	if _cur_track == track and _music.playing:
+func get_music_catalog() -> Dictionary:
+	return {
+		"music": MUSIC_MAP,
+		"stingers": STINGER_MAP,
+	}
+
+func play_music(track: String, loop_track: bool = true, fade_sec: float = 0.85) -> void:
+	if _cur_track == track and _music_should_loop == loop_track and _music.playing:
 		return
-	var list: Array = MUSIC_MAP.get(track, ["res://assets/music/space.mp3"])
+	var list: Array = MUSIC_MAP.get(track, MUSIC_MAP["space"])
 	var s: AudioStream = null
 	for p in list:
 		s = _load_stream(str(p))
 		if s != null:
 			break
-	if s != null:
-		_cur_track = track
+	if s == null:
+		return
+	if s is AudioStreamOggVorbis:
+		(s as AudioStreamOggVorbis).loop = loop_track
+	if _music_tween != null and _music_tween.is_running():
+		_music_tween.kill()
+	_cur_track = track
+	_music_should_loop = loop_track
+
+	var do_fade: bool = fade_sec > 0.05 and _music.playing and _music.stream != null
+	if do_fade:
+		var old_stream := _music.stream
+		var old_pos := _music.get_playback_position()
+		var old_vol := _music.volume_db
+		_music_fade.stream = old_stream
+		_music_fade.volume_db = old_vol
+		_music_fade.play(old_pos)
 		_music.stream = s
+		_music.volume_db = -42.0
 		_music.play()
+		_music_tween = create_tween().set_parallel(true)
+		_music_tween.tween_property(_music, "volume_db", MUSIC_BASE_DB, fade_sec).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		_music_tween.tween_property(_music_fade, "volume_db", -56.0, fade_sec).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+		_music_tween.chain().tween_callback(func():
+			_music_fade.stop()
+		)
+	else:
+		_music_fade.stop()
+		_music.stream = s
+		_music.volume_db = MUSIC_BASE_DB
+		_music.play()
+
+func play_stinger(kind: String, vol_db: float = -5.5) -> void:
+	var p: String = str(STINGER_MAP.get(kind, ""))
+	if p.is_empty():
+		return
+	var s := _load_stream(p)
+	if s == null:
+		return
+	if s is AudioStreamOggVorbis:
+		(s as AudioStreamOggVorbis).loop = false
+	_stinger.stream = s
+	_stinger.volume_db = vol_db
+	_stinger.play()
 
 func set_hangar_ambience(on: bool) -> void:
 	_ambience.set_meta("active", on)

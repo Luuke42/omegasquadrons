@@ -152,14 +152,9 @@ func _ready() -> void:
 	process_priority = 5
 	_theater = ShipCatalog.get_theater(SquadronState.selected_map_id)
 	var tid_m: String = str(_theater["id"])
-	var music_k: String = "space"
-	if tid_m == "endor_executor": music_k = "endor"
-	elif tid_m == "hoth": music_k = "hoth"
-	elif tid_m == "death_star" or tid_m == "ds2_reactor": music_k = "death_star"
-	elif tid_m == "scarif": music_k = "scarif"
-	elif tid_m == "bespin_sunset" or tid_m == "bespin_day" or tid_m == "geonosis" or tid_m == "mandalore" or tid_m == "kamino" or tid_m == "umbara" or tid_m == "jakku" or tid_m == "mustafar" or tid_m == "exegol" or tid_m == "vong_coruscant": music_k = "battle"
+	var music_k: String = _pick_theater_music_key(tid_m)
 	FlightAudio.set_hangar_ambience(false)
-	FlightAudio.play_music(music_k)
+	FlightAudio.play_music("hangar" if SquadronState.explorer_mode else music_k, true, 0.85)
 	_mp_round_remaining = SquadronState.mp_round_seconds
 
 	_world_env = WorldEnvironment.new()
@@ -521,6 +516,21 @@ func _update_mobile_drs(delta: float) -> void:
 		vp.scaling_3d_scale = minf(max_s, vp.scaling_3d_scale + 0.04)
 		_mobile_drs_cooldown = 6.0
 
+func _pick_theater_music_key(tid_m: String) -> String:
+	if tid_m == "endor_executor":
+		return "endor"
+	elif tid_m == "hoth":
+		return "hoth"
+	elif tid_m == "death_star" or tid_m == "ds2_reactor" or tid_m == "starkiller_base":
+		return "death_star"
+	elif tid_m == "scarif" or tid_m == "supremacy_dqar":
+		return "scarif"
+	elif tid_m == "exegol" or tid_m == "star_forge" or tid_m == "mustafar" or tid_m == "umbara" or tid_m == "vong_coruscant":
+		return "dark_armada"
+	elif tid_m == "bespin_sunset" or tid_m == "bespin_day" or tid_m == "geonosis" or tid_m == "mandalore" or tid_m == "kamino" or tid_m == "jakku" or tid_m == "tatooine":
+		return "battle"
+	return "space"
+
 func _on_player_intervened() -> void:
 	_hud.notify_hit_confirm()
 	if not SquadronState.explorer_mode or _engaged:
@@ -531,6 +541,7 @@ func _on_player_intervened() -> void:
 		if is_instance_valid(u):
 			u.set("neutral_observer", false)
 	_hud.set_explorer_status(true, true)
+	FlightAudio.play_music(_pick_theater_music_key(str(_theater["id"])), true, 1.0)
 
 func _add_hero_wingman(ship_id: String, pos: Vector3, rot_deg: Vector3, extent_mul: float = 1.0, parent_node: Node3D = null) -> Node3D:
 	var sp := ShipCatalog.get_ship(ship_id)
@@ -2945,6 +2956,7 @@ func _end_round(title_txt: String) -> void:
 		_touch_controls.set_suppressed(true)
 	if _lens_fx != null:
 		_lens_fx.trigger_flare(Color(0.38, 0.90, 1.0) if title_txt == "VICTORY" else Color(1.0, 0.36, 0.22), 0.65, Vector2(0.5, 0.46), 0.85)
+	FlightAudio.play_music("victory" if title_txt == "VICTORY" else "defeat", false, 0.20)
 	_hud.set_scoreboard_data(_collect_scoreboard_rows(), "ROUND SUMMARY  |  " + title_txt)
 
 func _get_next_map_dict() -> Dictionary:
