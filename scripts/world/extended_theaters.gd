@@ -458,6 +458,11 @@ var _exegol_bolts: Array[Node3D] = []
 var _exegol_light: OmniLight3D = null
 var _star_forge_beam: MeshInstance3D = null
 var _starkiller_beam: MeshInstance3D = null
+var _starkiller_beam_mat: ShaderMaterial = null
+var _starkiller_beam_core_mat: ShaderMaterial = null
+var _starkiller_crimson_lights: Array[Dictionary] = []
+var _starkiller_vent_cores: Array[ReactorCoreTarget] = []
+var _starkiller_vents_alive: int = 0
 var _reactor_chase_t: float = -1.0
 var _reactor_core_pos: Vector3 = Vector3.ZERO
 var _lucrehulk_root: Node3D = null
@@ -889,7 +894,7 @@ func build_theater(
 		"vong_coruscant":
 			_build_vong_coruscant(battle_root, vfx)
 		"starkiller_base":
-			_build_starkiller_base(battle_root, vfx)
+			_build_starkiller_base(surface_root, vfx, radar_contacts, enemy_units, extra_subs)
 		"supremacy_dqar":
 			_build_supremacy_dqar(battle_root, vfx)
 		"exegol":
@@ -1303,49 +1308,415 @@ func _build_vong_coruscant(root: Node3D, vfx: SpaceVFX) -> void:
 	vfx.spawn_explosion(Vector3(-190.0, 145.0, -580.0), 5.6, Color(1.0, 0.42, 0.14))
 	vfx.spawn_explosion(Vector3(280.0, 110.0, -720.0), 4.6, Color(1.0, 0.52, 0.18))
 
-func _build_starkiller_base(root: Node3D, vfx: SpaceVFX) -> void:
-	var sk: Node3D = null
-	if FileAccess.file_exists("res://assets/og/starkiller_base.glb"):
-		sk = ShipCatalog.instantiate_glb("res://assets/og/starkiller_base.glb", 3200.0, 0.0)
-		sk.name = "StarkillerBaseIlum"
-		sk.position = Vector3(0.0, -860.0, -2250.0)
-		sk.rotation_degrees = Vector3(0.0, 18.0, 0.0)
-		CinemaFX._disable_shadow_recursive(sk)
-		root.add_child(sk)
-		CollisionBaker.attach_mesh_colliders(sk, 2, false, 4.0)
+static func _sample_terrain_y(wx: float, wz: float, size_val: float, amp: float, base_y: float) -> float:
+	var h: float = CinemaFX._fbm(wx * 0.0018, wz * 0.0018) * amp * 1.4 - amp * 0.55
+	h += (CinemaFX._fbm(wx * 0.0075 + 4.1, wz * 0.0075 - 2.3) - 0.5) * amp * 0.42
+	var edge: float = clampf((Vector2(wx, wz).length() - size_val * 0.25) / (size_val * 0.25), 0.0, 1.0)
+	h += edge * edge * amp * 1.65
+	return base_y + h
+
+static func _bake_scene_to_array_mesh(root: Node3D) -> ArrayMesh:
+	var out := ArrayMesh.new()
+	var stack: Array = [[root, Transform3D.IDENTITY]]
+	while not stack.is_empty():
+		var item: Array = stack.pop_back()
+		var cur: Node = item[0] as Node
+		var parent_xf: Transform3D = item[1] as Transform3D
+		var cur_xf: Transform3D = parent_xf
+		if cur is Node3D and cur != root:
+			cur_xf = parent_xf * (cur as Node3D).transform
+		if cur is MeshInstance3D:
+			var mi := cur as MeshInstance3D
+			if mi.mesh != null:
+				var nrm_b: Basis = cur_xf.basis.inverse().transposed()
+				for s in range(mi.mesh.get_surface_count()):
+					var arrs: Array = mi.mesh.surface_get_arrays(s)
+					if arrs.size() <= Mesh.ARRAY_VERTEX:
+						continue
+					var verts: PackedVector3Array = arrs[Mesh.ARRAY_VERTEX] as PackedVector3Array
+					if verts.is_empty():
+						continue
+					var xverts := PackedVector3Array()
+					xverts.resize(verts.size())
+					for vi in range(verts.size()):
+						xverts[vi] = cur_xf * verts[vi]
+					arrs[Mesh.ARRAY_VERTEX] = xverts
+					if arrs.size() > Mesh.ARRAY_NORMAL and arrs[Mesh.ARRAY_NORMAL] is PackedVector3Array:
+						var nrms: PackedVector3Array = arrs[Mesh.ARRAY_NORMAL] as PackedVector3Array
+						if not nrms.is_empty():
+							var xnrms := PackedVector3Array()
+							xnrms.resize(nrms.size())
+							for ni in range(nrms.size()):
+								xnrms[ni] = (nrm_b * nrms[ni]).normalized()
+							arrs[Mesh.ARRAY_NORMAL] = xnrms
+					if arrs.size() > Mesh.ARRAY_TANGENT and arrs[Mesh.ARRAY_TANGENT] is PackedFloat32Array:
+						var tans: PackedFloat32Array = arrs[Mesh.ARRAY_TANGENT] as PackedFloat32Array
+						if tans.size() >= 4:
+							var xtans := PackedFloat32Array()
+							xtans.resize(tans.size())
+							var ti: int = 0
+							while ti + 3 < tans.size():
+								var tv: Vector3 = (cur_xf.basis * Vector3(tans[ti], tans[ti + 1], tans[ti + 2])).normalized()
+								xtans[ti] = tv.x
+								xtans[ti + 1] = tv.y
+								xtans[ti + 2] = tv.z
+								xtans[ti + 3] = tans[ti + 3]
+								ti += 4
+							arrs[Mesh.ARRAY_TANGENT] = xtans
+					var prim_type: Mesh.PrimitiveType = Mesh.PRIMITIVE_TRIANGLES
+					if mi.mesh is ArrayMesh:
+						prim_type = (mi.mesh as ArrayMesh).surface_get_primitive_type(s)
+					var mat: Material = mi.get_active_material(s)
+					if mat is StandardMaterial3D:
+						(mat as StandardMaterial3D).texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+					var surf_idx: int = out.get_surface_count()
+					out.add_surface_from_arrays(prim_type, arrs)
+					if mat != null:
+						out.surface_set_material(surf_idx, mat)
+		for ch in cur.get_children():
+			stack.append([ch, cur_xf])
+	return out
+
+static func _build_fallback_snow_pine_mesh() -> ArrayMesh:
+	var out := ArrayMesh.new()
+	var trunk_st := SurfaceTool.new()
+	trunk_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var t_segs: int = 12
+	for si in range(t_segs):
+		var a0: float = float(si) * TAU / float(t_segs)
+		var a1: float = float(si + 1) * TAU / float(t_segs)
+		var b0 := Vector3(cos(a0) * 1.15, 0.0, sin(a0) * 1.15)
+		var b1 := Vector3(cos(a1) * 1.15, 0.0, sin(a1) * 1.15)
+		var t0 := Vector3(cos(a0) * 0.42, 19.0, sin(a0) * 0.42)
+		var t1 := Vector3(cos(a1) * 0.42, 19.0, sin(a1) * 0.42)
+		trunk_st.add_vertex(b0); trunk_st.add_vertex(b1); trunk_st.add_vertex(t1)
+		trunk_st.add_vertex(b0); trunk_st.add_vertex(t1); trunk_st.add_vertex(t0)
+	trunk_st.generate_normals()
+	trunk_st.commit(out)
+	var bark_mat := StandardMaterial3D.new()
+	bark_mat.albedo_color = Color(0.18, 0.13, 0.10)
+	bark_mat.roughness = 0.92
+	out.surface_set_material(0, bark_mat)
+
+	var pine_st := SurfaceTool.new()
+	pine_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var snow_st := SurfaceTool.new()
+	snow_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var tiers: Array = [
+		[4.2, 10.5, 6.2, 0.0],
+		[8.6, 14.8, 5.1, 0.28],
+		[13.0, 18.8, 3.8, 0.56],
+		[17.2, 22.0, 2.5, 0.84],
+		[20.4, 24.4, 1.3, 1.12],
+	]
+	var f_segs: int = 14
+	for td in tiers:
+		var y_bot: float = float(td[0])
+		var y_top: float = float(td[1])
+		var rad: float = float(td[2])
+		var rot_o: float = float(td[3])
+		var apex := Vector3(0.0, y_top, 0.0)
+		var snow_y: float = lerpf(y_bot, y_top, 0.36)
+		var snow_r: float = rad * 0.78
+		for si in range(f_segs):
+			var a0: float = float(si) * TAU / float(f_segs) + rot_o
+			var a1: float = float(si + 1) * TAU / float(f_segs) + rot_o
+			var sc0: float = 0.88 + 0.18 * sin(float(si) * 3.0)
+			var sc1: float = 0.88 + 0.18 * sin(float(si + 1) * 3.0)
+			var p0 := Vector3(cos(a0) * rad * sc0, y_bot, sin(a0) * rad * sc0)
+			var p1 := Vector3(cos(a1) * rad * sc1, y_bot, sin(a1) * rad * sc1)
+			pine_st.add_vertex(p0); pine_st.add_vertex(p1); pine_st.add_vertex(apex)
+			var s0 := Vector3(cos(a0) * snow_r * sc0, snow_y, sin(a0) * snow_r * sc0)
+			var s1 := Vector3(cos(a1) * snow_r * sc1, snow_y, sin(a1) * snow_r * sc1)
+			snow_st.add_vertex(s0); snow_st.add_vertex(s1); snow_st.add_vertex(apex + Vector3(0.0, 0.22, 0.0))
+	pine_st.generate_normals()
+	pine_st.commit(out)
+	var pine_mat := StandardMaterial3D.new()
+	pine_mat.albedo_color = Color(0.11, 0.22, 0.16)
+	pine_mat.roughness = 0.86
+	pine_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	out.surface_set_material(1, pine_mat)
+
+	snow_st.generate_normals()
+	snow_st.commit(out)
+	var snow_mat := StandardMaterial3D.new()
+	snow_mat.albedo_color = Color(0.86, 0.92, 0.98)
+	snow_mat.roughness = 0.56
+	snow_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	out.surface_set_material(2, snow_mat)
+	return out
+
+static func _extract_pine_mesh_info(glb_path: String) -> Dictionary:
+	if FileAccess.file_exists(glb_path):
+		var packed := ResourceLoader.load(glb_path) as PackedScene
+		if packed != null:
+			var inst := packed.instantiate() as Node3D
+			if inst != null:
+				var baked: ArrayMesh = _bake_scene_to_array_mesh(inst)
+				inst.free()
+				if baked.get_surface_count() > 0:
+					var bb: AABB = baked.get_aabb()
+					return {
+						"mesh": baked,
+						"base_y": bb.position.y,
+						"height": maxf(1.0, bb.size.y),
+					}
+	var fb: ArrayMesh = _build_fallback_snow_pine_mesh()
+	var fb_bb: AABB = fb.get_aabb()
+	return {
+		"mesh": fb,
+		"base_y": fb_bb.position.y,
+		"height": maxf(1.0, fb_bb.size.y),
+	}
+
+func _build_starkiller_base(
+	surface_root: Node3D,
+	vfx: SpaceVFX,
+	radar_contacts: Array,
+	enemy_units: Array[Node3D],
+	extra_subs: Array
+) -> void:
+	_starkiller_beam = null
+	_starkiller_beam_mat = null
+	_starkiller_beam_core_mat = null
+	_starkiller_crimson_lights.clear()
+	_starkiller_vent_cores.clear()
+	_starkiller_vents_alive = 0
+
+	# 1. Pure Ground Battle Snowy Ilum Alpine Valley Terrain
+	var terrain_size: float = 5600.0
+	var terrain_amp: float = 74.0
+	var terrain_base_y: float = -125.0
+	var snow_terrain: Node3D = CinemaFX.build_textured_terrain(
+		"res://assets/terrain/hoth_snow", Color(0.68, 0.78, 0.90), Color(0.96, 0.98, 1.0), terrain_size, terrain_amp, 96, -9999.0, 26.0
+	)
+	snow_terrain.name = "StarkillerSnowTerrain"
+	snow_terrain.position.y = terrain_base_y
+	surface_root.add_child(snow_terrain)
+
+	# 2. Five Towering Snow-Capped Alpine Mountain Peaks Seated Cleanly Into the Ilum Horizon
+	var peak_specs: Array = [
+		[Vector3(-1340.0, 0.0, -1040.0), 1620.0, 22.0],
+		[Vector3(1380.0, 0.0, -1020.0), 1680.0, -34.0],
+		[Vector3(-820.0, 0.0, -1840.0), 1920.0, 14.0],
+		[Vector3(860.0, 0.0, -1880.0), 1960.0, -18.0],
+		[Vector3(20.0, 0.0, -2340.0), 2240.0, 6.0],
+	]
+	for ps in peak_specs:
+		if FileAccess.file_exists("res://assets/env/alpine_glarus.glb"):
+			var pp: Vector3 = ps[0] as Vector3
+			var pext: float = float(ps[1])
+			var peak: Node3D = ShipCatalog.instantiate_glb("res://assets/env/alpine_glarus.glb", pext, float(ps[2]), false)
+			ShipCatalog.apply_albedo_skin(peak, "res://assets/terrain/hoth_snow.jpg", Color(0.62, 0.70, 0.82))
+			var paabb: AABB = ShipCatalog._calc_aabb(peak)
+			var pty: float = _sample_terrain_y(pp.x, pp.z, terrain_size, terrain_amp, terrain_base_y)
+			var py_base: float = paabb.position.y if paabb.size.length_squared() > 0.01 else -pext * 0.20
+			peak.position = Vector3(pp.x, pty - 0.14 * pext - py_base, pp.z)
+			CinemaFX._disable_shadow_recursive(peak)
+			surface_root.add_child(peak)
+
+	# 3. 260 Snow-Laden Conifers in 1 MultiMeshInstance3D Draw Call (Central |x| < 165m Clear!)
+	var pine_info: Dictionary = _extract_pine_mesh_info("res://assets/env/snow_pine.glb")
+	var pine_mesh: Mesh = pine_info["mesh"] as Mesh
+	var pine_base_y: float = float(pine_info["base_y"])
+	var pine_h: float = float(pine_info["height"])
+	var pine_xfs: Array[Transform3D] = []
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 2015
+	var attempts: int = 0
+	while pine_xfs.size() < 260 and attempts < 2400:
+		attempts += 1
+		var side: float = -1.0 if (pine_xfs.size() % 2 == 0) else 1.0
+		var px: float = side * rng.randf_range(168.0, 1260.0)
+		var pz: float = rng.randf_range(-1320.0, 420.0)
+		if absf(px) < 165.0:
+			continue
+		# Keep the Thermal Oscillator concrete apron and central valley combat trench clear
+		if absf(px) < 335.0 and pz < -430.0 and pz > -900.0:
+			continue
+		var ty: float = _sample_terrain_y(px, pz, terrain_size, terrain_amp, terrain_base_y)
+		var sc: float = rng.randf_range(0.95, 1.65) * (30.0 / pine_h)
+		var b: Basis = Basis.from_euler(Vector3(rng.randf_range(-0.05, 0.05), rng.randf() * TAU, rng.randf_range(-0.05, 0.05)))
+		b = b.scaled(Vector3(sc * rng.randf_range(0.92, 1.10), sc, sc * rng.randf_range(0.92, 1.10)))
+		var py: float = ty - 1.6 - pine_base_y * sc
+		pine_xfs.append(Transform3D(b, Vector3(px, py, pz)))
+
+	if pine_xfs.size() > 0:
+		var pine_mm := MultiMesh.new()
+		pine_mm.transform_format = MultiMesh.TRANSFORM_3D
+		pine_mm.mesh = pine_mesh
+		pine_mm.instance_count = pine_xfs.size()
+		for pi in range(pine_xfs.size()):
+			pine_mm.set_instance_transform(pi, pine_xfs[pi])
+		var pine_mmi := MultiMeshInstance3D.new()
+		pine_mmi.name = "SnowPineForest"
+		pine_mmi.multimesh = pine_mm
+		pine_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		pine_mmi.custom_aabb = AABB(Vector3(-1600.0, -320.0, -1600.0), Vector3(3200.0, 640.0, 2200.0))
+		surface_root.add_child(pine_mmi)
+
+	# 4. Sculpted Thermal Oscillator Fortress Grounded Cleanly in the Snowy Trench Valley
+	var osc: Node3D = _instantiate_exact_glb("res://assets/env/starkiller_oscillator.glb")
+	if osc != null:
+		osc.name = "StarkillerOscillator"
+		var ob: AABB = ShipCatalog._calc_aabb(osc)
+		var raw_w: float = maxf(1.0, maxf(ob.size.x, ob.size.z))
+		var sc_val: float = clampf(560.0 / raw_w, 1.2, 4.0)
+		osc.scale = Vector3.ONE * sc_val
+		var base_off: float = ob.position.y * sc_val if ob.size.length_squared() > 0.01 else 0.0
+		osc.position = Vector3(0.0, -120.0 - base_off, -640.0)
+		surface_root.add_child(osc)
+		CollisionBaker.attach_mesh_colliders(osc, 2, false, 2.5)
+	else:
+		# Fallback fortress chassis when sculpted GLB is still importing
+		var fb_osc := Node3D.new()
+		fb_osc.name = "StarkillerOscillator"
+		fb_osc.position = Vector3(0.0, -120.0, -640.0)
+		var hull_mat: Material = _make_hull_mat("res://assets/textures/imperial_hull", Color(0.32, 0.35, 0.40), 0.012, true, 0.62, 0.48, Color(1.0, 0.28, 0.10), 0.35)
+		var dark_mat: Material = _make_hull_mat("res://assets/textures/deathstar_hull", Color(0.20, 0.22, 0.26), 0.015, false, 0.68, 0.42)
+		_make_box(fb_osc, Vector3(540.0, 68.0, 240.0), Vector3(0.0, 34.0, 0.0), hull_mat)
+		_make_box(fb_osc, Vector3(420.0, 52.0, 170.0), Vector3(0.0, 92.0, -12.0), dark_mat)
+		_make_box(fb_osc, Vector3(110.0, 72.0, 120.0), Vector3(-215.0, 102.0, 10.0), hull_mat)
+		_make_box(fb_osc, Vector3(110.0, 72.0, 120.0), Vector3(215.0, 102.0, 10.0), hull_mat)
+		surface_root.add_child(fb_osc)
+		CollisionBaker.attach_mesh_colliders(fb_osc, 2, false, 2.5)
+
+	# 5. Three Destructible Crimson-Orange Thermal Oscillator Vent Cores Along the Trench
+	var vent_specs: Array = [
+		["OscillatorVentPort", "PORT OSCILLATOR VENT", Vector3(-152.0, -48.0, -610.0)],
+		["OscillatorVentCenter", "CENTRAL OSCILLATOR CORE", Vector3(0.0, -34.0, -635.0)],
+		["OscillatorVentStbd", "STARBOARD OSCILLATOR VENT", Vector3(152.0, -48.0, -610.0)],
+	]
+	for vs in vent_specs:
+		var vc := ReactorCoreTarget.new()
+		vc.name = str(vs[0])
+		surface_root.add_child(vc)
+		vc.position = vs[2] as Vector3
+		vc.setup_core(str(vs[1]), "empire", 340.0, 28.0, Color(1.0, 0.24, 0.08), vfx, false, true)
+		vc.core_destroyed.connect(func(c_name: String, wp: Vector3):
+			_starkiller_vents_alive = maxi(0, _starkiller_vents_alive - 1)
+			if _starkiller_vents_alive == 0:
+				reactor_destroyed_notice.emit("THERMAL OSCILLATOR CRITICAL - STARKILLER DESTABILIZING!", Color(1.0, 0.34, 0.14))
+				if vfx != null:
+					vfx.spawn_explosion(Vector3(0.0, -20.0, -640.0), 11.5, Color(1.0, 0.32, 0.10), true)
+					vfx.spawn_explosion(Vector3(-120.0, 15.0, -630.0), 8.5, Color(1.0, 0.50, 0.14), true)
+					vfx.spawn_explosion(Vector3(120.0, 15.0, -630.0), 8.5, Color(1.0, 0.44, 0.12), true)
+			else:
+				reactor_destroyed_notice.emit("%s DESTROYED (%d REMAINING)" % [c_name, _starkiller_vents_alive], Color(1.0, 0.44, 0.18))
+				if vfx != null:
+					vfx.spawn_explosion(wp + Vector3(0.0, 14.0, 0.0), 7.4, Color(1.0, 0.38, 0.12), true)
+		)
+		_starkiller_vent_cores.append(vc)
+		_starkiller_vents_alive += 1
+		enemy_units.append(vc)
+		extra_subs.append(vc)
+		radar_contacts.append({"node": vc, "team": "capital"})
+
+		var vl := OmniLight3D.new()
+		vl.light_color = Color(1.0, 0.26, 0.08)
+		vl.light_energy = 16.0
+		vl.omni_range = 420.0
+		vl.light_volumetric_fog_energy = 1.4
+		vl.shadow_enabled = false
+		vl.position = (vs[2] as Vector3) + Vector3(0.0, 26.0, 24.0)
+		surface_root.add_child(vl)
+		_starkiller_crimson_lights.append({"light": vl, "base": 16.0})
+
+	# 6. Colossal Solar-Drain Plasma Conduit Beam Arcing From Dying Sun Into Collector Pit
+	var pit_pos := Vector3(0.0, -110.0, -1520.0)
+	var dying_sun_dir: Vector3 = Vector3(-0.28, 0.34, -0.90).normalized()
+	var sky_origin: Vector3 = pit_pos + dying_sun_dir * 3800.0
+	var beam_len: float = pit_pos.distance_to(sky_origin)
+
 	var beam_sh := Shader.new()
 	beam_sh.code = PLASMA_BEAM_SHADER
-	var bmat := ShaderMaterial.new()
-	bmat.shader = beam_sh
-	bmat.set_shader_parameter("beam_col", Color(1.0, 0.12, 0.10))
-	bmat.set_shader_parameter("core_col", Color(1.0, 0.88, 0.84))
-	bmat.set_shader_parameter("intensity", 4.6)
+	_starkiller_beam_mat = ShaderMaterial.new()
+	_starkiller_beam_mat.shader = beam_sh
+	_starkiller_beam_mat.set_shader_parameter("beam_col", Color(1.0, 0.30, 0.08))
+	_starkiller_beam_mat.set_shader_parameter("core_col", Color(1.0, 0.90, 0.68))
+	_starkiller_beam_mat.set_shader_parameter("intensity", 4.6)
+	_starkiller_beam_mat.set_shader_parameter("pulse_speed", 6.0)
+
 	_starkiller_beam = MeshInstance3D.new()
 	_starkiller_beam.name = "StarkillerPlasmaBeam"
 	var cm := CylinderMesh.new()
-	cm.top_radius = 68.0
-	cm.bottom_radius = 112.0
-	cm.height = 2200.0
-	cm.radial_segments = 24
+	cm.top_radius = 175.0
+	cm.bottom_radius = 104.0
+	cm.height = beam_len
+	cm.radial_segments = 28
+	cm.cap_top = false
+	cm.cap_bottom = false
 	_starkiller_beam.mesh = cm
-	_starkiller_beam.material_override = bmat
+	_starkiller_beam.material_override = _starkiller_beam_mat
 	_starkiller_beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(_starkiller_beam)
-	if sk != null:
-		var ap_origin: Vector3 = sk.transform * Vector3(0.0, 590.0, 1210.0)
-		var ap_dir: Vector3 = (sk.transform.basis * Vector3(0.0, 0.4384, 0.8988)).normalized()
-		_orient_cyl_local(_starkiller_beam, ap_origin, ap_origin + ap_dir * 2200.0)
-	else:
-		_starkiller_beam.position = Vector3(0.0, 560.0, -2100.0)
-	for s in [-1.0, 1.0]:
-		var s_f := float(s)
-		if FileAccess.file_exists("res://assets/og/finalizer.glb"):
-			var fn := ShipCatalog.instantiate_glb("res://assets/og/finalizer.glb", 880.0, -28.0 * s_f)
-			fn.position = Vector3(s_f * 580.0, 175.0, -860.0)
-			CinemaFX._disable_shadow_recursive(fn)
-			root.add_child(fn)
-			CollisionBaker.attach_mesh_colliders(fn, 2, false, 3.0)
-	vfx.spawn_explosion(Vector3(140.0, 120.0, -580.0), 5.0, Color(1.0, 0.36, 0.12))
+	surface_root.add_child(_starkiller_beam)
+	_orient_cyl_local(_starkiller_beam, pit_pos, sky_origin)
+
+	_starkiller_beam_core_mat = ShaderMaterial.new()
+	_starkiller_beam_core_mat.shader = beam_sh
+	_starkiller_beam_core_mat.set_shader_parameter("beam_col", Color(1.0, 0.48, 0.14))
+	_starkiller_beam_core_mat.set_shader_parameter("core_col", Color(1.0, 0.96, 0.86))
+	_starkiller_beam_core_mat.set_shader_parameter("intensity", 6.4)
+	_starkiller_beam_core_mat.set_shader_parameter("pulse_speed", 8.0)
+
+	var core_beam := MeshInstance3D.new()
+	core_beam.name = "StarkillerPlasmaCore"
+	var cm2 := CylinderMesh.new()
+	cm2.top_radius = 68.0
+	cm2.bottom_radius = 40.0
+	cm2.height = beam_len
+	cm2.radial_segments = 24
+	cm2.cap_top = false
+	cm2.cap_bottom = false
+	core_beam.mesh = cm2
+	core_beam.material_override = _starkiller_beam_core_mat
+	core_beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	surface_root.add_child(core_beam)
+	_orient_cyl_local(core_beam, pit_pos, sky_origin)
+
+	# Intense Crimson Snow-Bounce Lighting Around Solar Collector Pit & Trench Valley
+	for cl_spec in [
+		[Vector3(0.0, 38.0, -1420.0), 36.0, 1450.0],
+		[Vector3(0.0, 72.0, -980.0), 22.0, 1100.0],
+	]:
+		var pl := OmniLight3D.new()
+		pl.light_color = Color(1.0, 0.24, 0.08)
+		pl.light_energy = float(cl_spec[1])
+		pl.omni_range = float(cl_spec[2])
+		pl.light_volumetric_fog_energy = 1.8
+		pl.shadow_enabled = false
+		pl.position = cl_spec[0] as Vector3
+		surface_root.add_child(pl)
+		_starkiller_crimson_lights.append({"light": pl, "base": float(cl_spec[1])})
+
+	surface_root.add_child(CinemaFX.build_smoke_plumes(
+		[Vector3(-175.0, -72.0, -560.0), Vector3(190.0, -68.0, -590.0), Vector3(0.0, -82.0, -1380.0)],
+		Color(0.18, 0.14, 0.16), Color(0.56, 0.42, 0.40), Color(1.0, 0.28, 0.08), 320.0, 1.2
+	))
+	if vfx != null:
+		vfx.spawn_explosion(Vector3(120.0, 28.0, -540.0), 4.6, Color(1.0, 0.38, 0.12))
+		vfx.spawn_explosion(Vector3(-135.0, 18.0, -590.0), 4.2, Color(1.0, 0.34, 0.10))
+
+func set_starkiller_drain_fx(drain_t: float) -> void:
+	var t: float = clampf(drain_t, 0.0, 1.0)
+	if _starkiller_beam_mat != null:
+		_starkiller_beam_mat.set_shader_parameter("intensity", lerpf(4.6, 10.2, t))
+		_starkiller_beam_mat.set_shader_parameter("beam_col", Color(1.0, 0.30, 0.08).lerp(Color(1.0, 0.08, 0.04), t))
+		_starkiller_beam_mat.set_shader_parameter("core_col", Color(1.0, 0.90, 0.68).lerp(Color(1.0, 0.68, 0.38), t * 0.55))
+		_starkiller_beam_mat.set_shader_parameter("pulse_speed", lerpf(6.0, 13.0, t))
+	if _starkiller_beam_core_mat != null:
+		_starkiller_beam_core_mat.set_shader_parameter("intensity", lerpf(6.4, 13.5, t))
+		_starkiller_beam_core_mat.set_shader_parameter("pulse_speed", lerpf(8.0, 16.0, t))
+	for ld in _starkiller_crimson_lights:
+		var lgt: OmniLight3D = ld.get("light") as OmniLight3D
+		if lgt != null and is_instance_valid(lgt):
+			var base_e: float = float(ld.get("base", 20.0))
+			lgt.light_energy = base_e * lerpf(1.0, 2.95, t)
+			lgt.light_color = Color(1.0, 0.30, 0.10).lerp(Color(1.0, 0.10, 0.04), t)
+	for vc in _starkiller_vent_cores:
+		if vc != null and is_instance_valid(vc) and vc.alive:
+			vc._base_core_em = lerpf(1.8, 4.8, t)
+			vc._base_energy = lerpf(6.5, 20.0, t)
 
 func _build_supremacy_dqar(root: Node3D, vfx: SpaceVFX) -> void:
 	if FileAccess.file_exists("res://assets/og/supremacy.glb"):

@@ -2,7 +2,7 @@ class_name WaterLightningFX
 extends Node3D
 
 # High-FPS ocean physics, Gerstner swells, wingtip water-skim wake & spray plumes,
-# and realistic Kamino forked 3D lightning with direct player strikes (v0.15.2).
+# and realistic Kamino organic forked 3D lightning with direct player strikes (v0.16.3).
 # Strictly 7-bit ASCII.
 
 const NEAR_SIZE: float = 4800.0
@@ -701,12 +701,17 @@ var _spray_cursor: int = 0
 var _lt_root: Node3D = null
 var _flash_light: OmniLight3D = null
 var _lt_active: bool = false
-var _rng := RandomNumberGenerator.new()
+var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
+var _strike_counter: int = 0
+var _last_seed: int = 0
+var _last_bolt_sig: Dictionary = {}
 
 var _core_mat: ShaderMaterial = null
 var _sheath_mat: ShaderMaterial = null
 var _amb_core_mat: ShaderMaterial = null
 var _amb_sheath_mat: ShaderMaterial = null
+var _amb2_core_mat: ShaderMaterial = null
+var _amb2_sheath_mat: ShaderMaterial = null
 var _arc_core_mat: ShaderMaterial = null
 var _arc_sheath_mat: ShaderMaterial = null
 var _cloud_flare_mat: ShaderMaterial = null
@@ -719,6 +724,8 @@ var _cloud_flare: MeshInstance3D = null
 var _impact_flare: MeshInstance3D = null
 var _hero_active: bool = false
 var _hero_elapsed: float = 0.0
+var _hero_env_prof: Dictionary = {}
+var _hero_flash_color: Color = Color(0.68, 0.86, 1.0)
 var _hero_peak_light: float = 2.2
 var _hero_peak_ocean: float = 1.35
 var _hero_impact_pos: Vector3 = Vector3.ZERO
@@ -735,6 +742,18 @@ var _amb_active: bool = false
 var _amb_elapsed: float = 0.0
 var _amb_impact_pos: Vector3 = Vector3.ZERO
 var _amb_timer: float = 3.8
+var _amb_env_prof: Dictionary = {}
+var _amb_flash_color: Color = Color(0.68, 0.86, 1.0)
+
+var _amb2_bolt_root: Node3D = null
+var _amb2_core_im: ImmediateMesh = null
+var _amb2_sheath_im: ImmediateMesh = null
+var _amb2_active: bool = false
+var _amb2_elapsed: float = 0.0
+var _amb2_impact_pos: Vector3 = Vector3.ZERO
+var _amb2_timer: float = 5.4
+var _amb2_env_prof: Dictionary = {}
+var _amb2_flash_color: Color = Color(0.68, 0.86, 1.0)
 
 var _hull_arc_root: Node3D = null
 var _hull_arc_core_im: ImmediateMesh = null
@@ -750,6 +769,9 @@ var _precharge_hud = null
 var _preview_hold: bool = false
 var _current_lt_boost: float = 0.0
 var _current_lt_pos: Vector3 = Vector3.ZERO
+
+func _init() -> void:
+	_rng.randomize()
 
 func _get_audio() -> Node:
 	if is_inside_tree():
@@ -1341,13 +1363,169 @@ func trigger_water_skim_preview(player: Node3D) -> void:
 	_push_ocean_uniforms()
 
 # ---------------------------------------------------------------------------
-# Realistic Kamino Forked 3D Lightning & Direct Player Strikes
+# Realistic Kamino Organic Forked 3D Lightning & Direct Player Strikes (v0.16.3)
 # ---------------------------------------------------------------------------
 
+func get_last_bolt_signature() -> Dictionary:
+	if _last_bolt_sig.is_empty():
+		return {
+			"strike_id": 0,
+			"seed": 0,
+			"fork_count": 0,
+			"spine": PackedVector3Array(),
+		}
+	var spine_copy: PackedVector3Array = PackedVector3Array()
+	var raw_spine: Variant = _last_bolt_sig.get("spine", PackedVector3Array())
+	if raw_spine is PackedVector3Array:
+		spine_copy = (raw_spine as PackedVector3Array).duplicate()
+	return {
+		"strike_id": int(_last_bolt_sig.get("strike_id", 0)),
+		"seed": int(_last_bolt_sig.get("seed", 0)),
+		"fork_count": int(_last_bolt_sig.get("fork_count", 0)),
+		"spine": spine_copy,
+	}
+
+func _make_unique_strike_rng() -> RandomNumberGenerator:
+	_strike_counter += 1
+	var ticks: int = int(Time.get_ticks_usec())
+	var salt: int = int(_rng.randi())
+	var s: int = int((ticks ^ (_strike_counter * 2654435761) ^ salt) & 0x7fffffff)
+	if s == 0 or s == _last_seed:
+		s = int(((_last_seed + 1013904223) ^ (_strike_counter * 1664525) ^ 0x5bd1e995) & 0x7fffffff)
+		if s == 0 or s == _last_seed:
+			s = (_last_seed + 1) & 0x7fffffff
+			if s == 0:
+				s = 1
+	_last_seed = s
+	var sr: RandomNumberGenerator = RandomNumberGenerator.new()
+	sr.seed = s
+	return sr
+
+func _apply_strike_plasma_tint(core_mat: ShaderMaterial, sheath_mat: ShaderMaterial, rng: RandomNumberGenerator, apply_flares: bool = false) -> Color:
+	var mode: int = rng.randi_range(0, 2)
+	var core_c: Color = Color(0.95, 0.99, 1.0)
+	var glow_c: Color = Color(0.32, 0.68, 1.0)
+	var violet_c: Color = Color(0.52, 0.38, 1.0)
+	var flash_c: Color = Color(0.68, 0.86, 1.0)
+	if mode == 0:
+		# Electric ice-cyan plasma channel.
+		core_c = Color(0.92, 0.99, 1.0)
+		glow_c = Color(0.22, 0.78, 1.0)
+		violet_c = Color(0.28, 0.56, 1.0)
+		flash_c = Color(0.58, 0.90, 1.0)
+	elif mode == 1:
+		# Pure crisp blue-white superheated channel.
+		core_c = Color(0.97, 0.99, 1.0)
+		glow_c = Color(0.36, 0.68, 1.0)
+		violet_c = Color(0.46, 0.44, 1.0)
+		flash_c = Color(0.70, 0.87, 1.0)
+	else:
+		# Subtle ozone-violet ionized outer sheath.
+		core_c = Color(0.96, 0.96, 1.0)
+		glow_c = Color(0.44, 0.60, 1.0)
+		violet_c = Color(0.68, 0.34, 1.0)
+		flash_c = Color(0.74, 0.78, 1.0)
+
+	var jr: float = rng.randf_range(-0.03, 0.03)
+	var jg: float = rng.randf_range(-0.03, 0.03)
+	glow_c = Color(clampf(glow_c.r + jr, 0.14, 0.62), clampf(glow_c.g + jg, 0.48, 0.88), 1.0)
+	violet_c = Color(clampf(violet_c.r - jr * 0.8, 0.20, 0.78), clampf(violet_c.g + jg * 0.6, 0.26, 0.64), 1.0)
+
+	if core_mat != null:
+		core_mat.set_shader_parameter("core_col", core_c)
+		core_mat.set_shader_parameter("glow_col", glow_c)
+		core_mat.set_shader_parameter("violet_col", violet_c)
+	if sheath_mat != null:
+		sheath_mat.set_shader_parameter("core_col", core_c)
+		sheath_mat.set_shader_parameter("glow_col", glow_c)
+		sheath_mat.set_shader_parameter("violet_col", violet_c)
+	if apply_flares:
+		if _cloud_flare_mat != null:
+			_cloud_flare_mat.set_shader_parameter("flare_col", glow_c.lerp(Color(0.68, 0.88, 1.0), 0.45))
+		if _impact_flare_mat != null:
+			_impact_flare_mat.set_shader_parameter("flare_col", core_c.lerp(glow_c, 0.30))
+		if _arc_core_mat != null:
+			_arc_core_mat.set_shader_parameter("core_col", core_c)
+			_arc_core_mat.set_shader_parameter("glow_col", glow_c.lerp(Color(0.42, 0.84, 1.0), 0.35))
+			_arc_core_mat.set_shader_parameter("violet_col", violet_c)
+		if _arc_sheath_mat != null:
+			_arc_sheath_mat.set_shader_parameter("core_col", core_c)
+			_arc_sheath_mat.set_shader_parameter("glow_col", glow_c)
+			_arc_sheath_mat.set_shader_parameter("violet_col", violet_c)
+	return flash_c
+
+func _build_return_stroke_profile(rng: RandomNumberGenerator) -> Dictionary:
+	var total_dur: float = rng.randf_range(0.36, 0.74)
+	var peak_count: int = rng.randi_range(2, 4)
+	var peak_times: PackedFloat32Array = PackedFloat32Array()
+	var peak_amps: PackedFloat32Array = PackedFloat32Array()
+	var peak_widths: PackedFloat32Array = PackedFloat32Array()
+	var cursor: float = rng.randf_range(0.012, 0.026)
+	for i in range(peak_count):
+		if i == 0:
+			peak_times.append(cursor)
+			peak_amps.append(1.0)
+			peak_widths.append(rng.randf_range(0.042, 0.076))
+		else:
+			var rem_slots: int = peak_count - i
+			var max_step: float = maxf(0.058, (total_dur * 0.76 - cursor) / float(rem_slots))
+			var min_step: float = minf(max_step * 0.62, 0.068)
+			cursor += rng.randf_range(min_step, maxf(min_step + 0.012, max_step))
+			cursor = minf(cursor, total_dur * 0.80)
+			peak_times.append(cursor)
+			var amp: float = clampf(rng.randf_range(0.56, 0.96) * pow(0.86, float(i - 1)), 0.36, 0.96)
+			peak_amps.append(amp)
+			peak_widths.append(rng.randf_range(0.036, 0.080))
+	var tail_decay: float = rng.randf_range(0.11, 0.22)
+	return {
+		"duration": total_dur,
+		"peak_times": peak_times,
+		"peak_amps": peak_amps,
+		"peak_widths": peak_widths,
+		"tail_decay": tail_decay,
+	}
+
+func _eval_return_envelope(elapsed: float, prof: Dictionary) -> float:
+	if prof.is_empty():
+		return _strike_envelope(elapsed)
+	var dur: float = maxf(float(prof.get("duration", STRIKE_DURATION)), 0.1)
+	if elapsed < 0.0 or elapsed >= dur:
+		return 0.0
+	var p_times: PackedFloat32Array = prof.get("peak_times", PackedFloat32Array())
+	var p_amps: PackedFloat32Array = prof.get("peak_amps", PackedFloat32Array())
+	var p_widths: PackedFloat32Array = prof.get("peak_widths", PackedFloat32Array())
+	var tail_decay: float = maxf(float(prof.get("tail_decay", 0.16)), 0.04)
+	var peak_e: float = 0.0
+	var last_t: float = 0.0
+	var last_amp: float = 0.7
+	var count: int = mini(p_times.size(), mini(p_amps.size(), p_widths.size()))
+	for i in range(count):
+		var pt: float = p_times[i]
+		var pa: float = p_amps[i]
+		var pw: float = maxf(p_widths[i], 0.015)
+		var dt_p: float = elapsed - pt
+		var c_val: float = 0.0
+		if dt_p < 0.0:
+			var rw: float = maxf(pw * 0.24, 0.008)
+			c_val = pa * exp(-(dt_p * dt_p) / (rw * rw))
+		else:
+			c_val = pa * exp(-dt_p / pw)
+		peak_e = maxf(peak_e, c_val)
+		last_t = pt
+		last_amp = pa
+	if count > 0 and elapsed <= p_times[0]:
+		var f0: float = clampf(elapsed / maxf(p_times[0], 0.001), 0.0, 1.0)
+		peak_e = maxf(peak_e, lerpf(0.86, p_amps[0], f0))
+	if elapsed > last_t:
+		var tail_g: float = last_amp * 0.42 * exp(-(elapsed - last_t) / tail_decay)
+		peak_e = maxf(peak_e, tail_g)
+	var end_fade: float = clampf((dur - elapsed) / maxf(dur * 0.14, 0.03), 0.0, 1.0)
+	return clampf(peak_e * end_fade, 0.0, 1.0)
+
 func _make_bolt_material(is_core: bool, gain_val: float, core_c: Color, glow_c: Color, violet_c: Color) -> ShaderMaterial:
-	var sh := Shader.new()
+	var sh: Shader = Shader.new()
 	sh.code = LIGHTNING_BOLT_SHADER
-	var mat := ShaderMaterial.new()
+	var mat: ShaderMaterial = ShaderMaterial.new()
 	mat.shader = sh
 	mat.set_shader_parameter("core_col", core_c)
 	mat.set_shader_parameter("glow_col", glow_c)
@@ -1358,6 +1536,7 @@ func _make_bolt_material(is_core: bool, gain_val: float, core_c: Color, glow_c: 
 	return mat
 
 func setup_kamino_lightning(parent_root: Node3D, flash_light: OmniLight3D) -> void:
+	_rng.randomize()
 	if _lt_root != null and is_instance_valid(_lt_root):
 		_lt_root.queue_free()
 		_lt_root = null
@@ -1369,11 +1548,16 @@ func setup_kamino_lightning(parent_root: Node3D, flash_light: OmniLight3D) -> vo
 	_lt_active = true
 	_hero_active = false
 	_amb_active = false
+	_amb2_active = false
+	_hero_env_prof = {}
+	_amb_env_prof = {}
+	_amb2_env_prof = {}
 	_preview_hold = false
 	_precharge_timer = 0.0
 	_hull_arc_timer = 0.0
 	_current_lt_boost = 0.0
-	_amb_timer = _rng.randf_range(3.0, 6.2)
+	_amb_timer = _rng.randf_range(2.6, 5.4)
+	_amb2_timer = _rng.randf_range(4.2, 8.2)
 	_player_strike_timer = _rng.randf_range(15.0, 26.0)
 
 	var host: Node3D = parent_root if (parent_root != null and is_instance_valid(parent_root)) else self
@@ -1381,14 +1565,16 @@ func setup_kamino_lightning(parent_root: Node3D, flash_light: OmniLight3D) -> vo
 	_lt_root.name = "KaminoLightningRig"
 	host.add_child(_lt_root)
 
-	var core_c := Color(0.95, 0.99, 1.0)
-	var glow_c := Color(0.32, 0.66, 1.0)
-	var violet_c := Color(0.56, 0.36, 1.0)
+	var core_c: Color = Color(0.95, 0.99, 1.0)
+	var glow_c: Color = Color(0.32, 0.66, 1.0)
+	var violet_c: Color = Color(0.56, 0.36, 1.0)
 
 	_core_mat = _make_bolt_material(true, 3.1, core_c, glow_c, violet_c)
 	_sheath_mat = _make_bolt_material(false, 1.05, core_c, glow_c, violet_c)
 	_amb_core_mat = _make_bolt_material(true, 2.8, core_c, glow_c, violet_c)
 	_amb_sheath_mat = _make_bolt_material(false, 0.95, core_c, glow_c, violet_c)
+	_amb2_core_mat = _make_bolt_material(true, 2.65, core_c, glow_c, violet_c)
+	_amb2_sheath_mat = _make_bolt_material(false, 0.90, core_c, glow_c, violet_c)
 	_arc_core_mat = _make_bolt_material(true, 2.8, core_c, Color(0.42, 0.82, 1.0), violet_c)
 	_arc_sheath_mat = _make_bolt_material(false, 0.95, core_c, Color(0.35, 0.72, 1.0), violet_c)
 
@@ -1397,13 +1583,13 @@ func setup_kamino_lightning(parent_root: Node3D, flash_light: OmniLight3D) -> vo
 	_lt_root.add_child(_hero_bolt_root)
 	_hero_core_im = ImmediateMesh.new()
 	_hero_sheath_im = ImmediateMesh.new()
-	var h_core_mi := MeshInstance3D.new()
+	var h_core_mi: MeshInstance3D = MeshInstance3D.new()
 	h_core_mi.mesh = _hero_core_im
 	h_core_mi.material_override = _core_mat
 	h_core_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	h_core_mi.extra_cull_margin = 2000.0
 	_hero_bolt_root.add_child(h_core_mi)
-	var h_sheath_mi := MeshInstance3D.new()
+	var h_sheath_mi: MeshInstance3D = MeshInstance3D.new()
 	h_sheath_mi.mesh = _hero_sheath_im
 	h_sheath_mi.material_override = _sheath_mat
 	h_sheath_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -1415,38 +1601,56 @@ func setup_kamino_lightning(parent_root: Node3D, flash_light: OmniLight3D) -> vo
 	_lt_root.add_child(_amb_bolt_root)
 	_amb_core_im = ImmediateMesh.new()
 	_amb_sheath_im = ImmediateMesh.new()
-	var a_core_mi := MeshInstance3D.new()
+	var a_core_mi: MeshInstance3D = MeshInstance3D.new()
 	a_core_mi.mesh = _amb_core_im
 	a_core_mi.material_override = _amb_core_mat
 	a_core_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	a_core_mi.extra_cull_margin = 2000.0
 	_amb_bolt_root.add_child(a_core_mi)
-	var a_sheath_mi := MeshInstance3D.new()
+	var a_sheath_mi: MeshInstance3D = MeshInstance3D.new()
 	a_sheath_mi.mesh = _amb_sheath_im
 	a_sheath_mi.material_override = _amb_sheath_mat
 	a_sheath_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	a_sheath_mi.extra_cull_margin = 2000.0
 	_amb_bolt_root.add_child(a_sheath_mi)
 
+	_amb2_bolt_root = Node3D.new()
+	_amb2_bolt_root.name = "AmbientLightningBolt2"
+	_lt_root.add_child(_amb2_bolt_root)
+	_amb2_core_im = ImmediateMesh.new()
+	_amb2_sheath_im = ImmediateMesh.new()
+	var a2_core_mi: MeshInstance3D = MeshInstance3D.new()
+	a2_core_mi.mesh = _amb2_core_im
+	a2_core_mi.material_override = _amb2_core_mat
+	a2_core_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	a2_core_mi.extra_cull_margin = 2000.0
+	_amb2_bolt_root.add_child(a2_core_mi)
+	var a2_sheath_mi: MeshInstance3D = MeshInstance3D.new()
+	a2_sheath_mi.mesh = _amb2_sheath_im
+	a2_sheath_mi.material_override = _amb2_sheath_mat
+	a2_sheath_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	a2_sheath_mi.extra_cull_margin = 2000.0
+	_amb2_bolt_root.add_child(a2_sheath_mi)
+
 	_hull_arc_root = Node3D.new()
 	_hull_arc_root.name = "HullElectricArcs"
 	_lt_root.add_child(_hull_arc_root)
 	_hull_arc_core_im = ImmediateMesh.new()
 	_hull_arc_sheath_im = ImmediateMesh.new()
-	var arc_c_mi := MeshInstance3D.new()
+	var arc_c_mi: MeshInstance3D = MeshInstance3D.new()
 	arc_c_mi.mesh = _hull_arc_core_im
 	arc_c_mi.material_override = _arc_core_mat
 	arc_c_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	arc_c_mi.extra_cull_margin = 500.0
 	_hull_arc_root.add_child(arc_c_mi)
-	var arc_s_mi := MeshInstance3D.new()
+	var arc_s_mi: MeshInstance3D = MeshInstance3D.new()
 	arc_s_mi.mesh = _hull_arc_sheath_im
 	arc_s_mi.material_override = _arc_sheath_mat
 	arc_s_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	arc_s_mi.extra_cull_margin = 500.0
 	_hull_arc_root.add_child(arc_s_mi)
 
-	var flare_sh := Shader.new()
+	var flare_sh: Shader = Shader.new()
 	flare_sh.code = LIGHTNING_FLARE_SHADER
 	_cloud_flare_mat = ShaderMaterial.new()
 	_cloud_flare_mat.shader = flare_sh
@@ -1460,7 +1664,7 @@ func setup_kamino_lightning(parent_root: Node3D, flash_light: OmniLight3D) -> vo
 	_impact_flare_mat.set_shader_parameter("gain", 2.1)
 	_impact_flare_mat.set_shader_parameter("intensity", 0.0)
 
-	var fquad := QuadMesh.new()
+	var fquad: QuadMesh = QuadMesh.new()
 	fquad.size = Vector2(1.0, 1.0)
 	_cloud_flare = MeshInstance3D.new()
 	_cloud_flare.mesh = fquad
@@ -1476,130 +1680,344 @@ func setup_kamino_lightning(parent_root: Node3D, flash_light: OmniLight3D) -> vo
 	_impact_flare.scale = Vector3.ONE * 5.2
 	_lt_root.add_child(_impact_flare)
 
-func _subdivide_bolt(start_pt: Vector3, end_pt: Vector3, depth: int, jitter_ratio: float, rng: RandomNumberGenerator) -> Array[Vector3]:
-	var pts: Array[Vector3] = [start_pt, end_pt]
-	for _d in range(depth):
+func _generate_organic_bolt(start_pt: Vector3, end_pt: Vector3, macro_drift: float, depth: int, jitter_ratio: float, rng: RandomNumberGenerator) -> Array[Vector3]:
+	var chord: Vector3 = end_pt - start_pt
+	var chord_len: float = chord.length()
+	if chord_len < 0.01:
+		return [start_pt, end_pt]
+	var dir: Vector3 = chord / chord_len
+	var ref_up: Vector3 = Vector3.FORWARD if absf(dir.y) > 0.9 else Vector3.UP
+	var u: Vector3 = dir.cross(ref_up).normalized()
+	var v: Vector3 = dir.cross(u).normalized()
+
+	# Stage A: Macro Cubic Bezier Leader for sweeping S-curve / atmospheric meander.
+	var t1: float = rng.randf_range(0.26, 0.38)
+	var t2: float = rng.randf_range(0.62, 0.74)
+	var ang1: float = rng.randf_range(0.0, TAU)
+	var ang2: float = ang1 + rng.randf_range(1.45, 4.85)
+	var d1: float = macro_drift * rng.randf_range(0.38, 1.0)
+	var d2: float = macro_drift * rng.randf_range(0.38, 1.0)
+	var c1: Vector3 = start_pt.lerp(end_pt, t1) + (u * cos(ang1) + v * sin(ang1)) * d1
+	var c2: Vector3 = start_pt.lerp(end_pt, t2) + (u * cos(ang2) + v * sin(ang2)) * d2
+
+	var pts: Array[Vector3] = []
+	var macro_samples: int = 9
+	for i in range(macro_samples):
+		var t: float = float(i) / float(macro_samples - 1)
+		var omt: float = 1.0 - t
+		var omt2: float = omt * omt
+		var t2_v: float = t * t
+		var bp: Vector3 = start_pt * (omt2 * omt) + c1 * (3.0 * omt2 * t) + c2 * (3.0 * omt * t2_v) + end_pt * (t2_v * t)
+		pts.append(bp)
+
+	# Stage B: Anisotropic multi-level fractal jitter with endpoint taper.
+	var sub_levels: int = maxi(depth, 0)
+	for lvl in range(sub_levels):
+		var seg_count: int = pts.size() - 1
 		var next_pts: Array[Vector3] = []
 		next_pts.append(pts[0])
-		for i in range(pts.size() - 1):
+		var lvl_k: float = pow(0.90, float(lvl))
+		for i in range(seg_count):
 			var a: Vector3 = pts[i]
 			var b: Vector3 = pts[i + 1]
 			var seg: Vector3 = b - a
 			var seg_len: float = seg.length()
-			var mid: Vector3 = (a + b) * 0.5
+			var split_t: float = rng.randf_range(0.43, 0.57)
+			var mid: Vector3 = a.lerp(b, split_t)
 			if seg_len > 0.01:
-				var dir: Vector3 = seg / seg_len
-				var ref_up: Vector3 = Vector3.FORWARD if absf(dir.y) > 0.9 else Vector3.UP
-				var u: Vector3 = dir.cross(ref_up).normalized()
-				var v: Vector3 = dir.cross(u).normalized()
-				var disp: float = seg_len * jitter_ratio
-				mid += u * rng.randf_range(-disp, disp) + v * rng.randf_range(-disp, disp)
+				var sdir: Vector3 = seg / seg_len
+				var sref: Vector3 = Vector3.FORWARD if absf(sdir.y) > 0.9 else Vector3.UP
+				var su: Vector3 = sdir.cross(sref).normalized()
+				var sv: Vector3 = sdir.cross(su).normalized()
+				var t_mid: float = (float(i) + split_t) / float(seg_count)
+				var taper: float = sin(t_mid * PI) * 0.85 + 0.15
+				var disp: float = seg_len * jitter_ratio * taper * lvl_k
+				var kink_ang: float = rng.randf_range(0.0, TAU)
+				var axis_maj: Vector3 = su * cos(kink_ang) + sv * sin(kink_ang)
+				var axis_min: Vector3 = -su * sin(kink_ang) + sv * cos(kink_ang)
+				mid += axis_maj * (disp * rng.randf_range(-1.15, 1.15)) + axis_min * (disp * rng.randf_range(-0.52, 0.52))
 			next_pts.append(mid)
 			next_pts.append(b)
 		pts = next_pts
+
+	# Subtle corner-bevel smoothing pass (0.10 / 0.80 / 0.10) preserves sharp electric kinks with organic flow.
+	if pts.size() >= 3:
+		var smooth_pts: Array[Vector3] = []
+		smooth_pts.resize(pts.size())
+		smooth_pts[0] = pts[0]
+		smooth_pts[pts.size() - 1] = pts[pts.size() - 1]
+		for i in range(1, pts.size() - 1):
+			smooth_pts[i] = pts[i - 1] * 0.10 + pts[i] * 0.80 + pts[i + 1] * 0.10
+		pts = smooth_pts
 	return pts
 
-func _emit_bolt_ribbons(im: ImmediateMesh, pts: Array[Vector3], r_start: float, r_end: float, bright: float) -> void:
+func _emit_bolt_ribbons(im: ImmediateMesh, pts: Array[Vector3], r_start: float, r_end: float, bright: float, seed_phase: float = 0.0, plane_count: int = 3) -> void:
 	var n: int = pts.size()
 	if n < 2:
 		return
-	var seg_dir_init: Vector3 = (pts[n - 1] - pts[0]).normalized()
-	if seg_dir_init.length_squared() < 0.01:
+	var seg_dir_init: Vector3 = pts[n - 1] - pts[0]
+	if seg_dir_init.length_squared() < 0.0001:
 		seg_dir_init = Vector3.DOWN
+	else:
+		seg_dir_init = seg_dir_init.normalized()
 	var ref_v: Vector3 = Vector3.FORWARD if absf(seg_dir_init.y) > 0.9 else Vector3.UP
 	var basis_u: Vector3 = seg_dir_init.cross(ref_v).normalized()
 	var basis_v: Vector3 = seg_dir_init.cross(basis_u).normalized()
 
-	# 3-plane crossed star ribbons at 0, 60, and 120 deg look crisp from every camera angle.
-	var col_v := Color(bright, bright, bright, 1.0)
-	for plane_i in range(3):
-		var ang: float = float(plane_i) * (PI / 3.0)
+	var seg_dirs: Array[Vector3] = []
+	seg_dirs.resize(n - 1)
+	var last_dir: Vector3 = seg_dir_init
+	for i in range(n - 1):
+		var dvec: Vector3 = pts[i + 1] - pts[i]
+		if dvec.length_squared() > 0.000001:
+			last_dir = dvec.normalized()
+		seg_dirs[i] = last_dir
+
+	var t_vals: PackedFloat32Array = PackedFloat32Array()
+	var widths: PackedFloat32Array = PackedFloat32Array()
+	t_vals.resize(n)
+	widths.resize(n)
+	var inv_nm1: float = 1.0 / float(n - 1)
+	for i in range(n):
+		var t: float = float(i) * inv_nm1
+		t_vals[i] = t
+		var bead: float = 0.84 + 0.24 * sin(t * 19.0 + seed_phase)
+		widths[i] = lerpf(r_start, r_end, t) * bead
+
+	var planes: int = clampi(plane_count, 2, 3)
+	var col_v: Color = Color(bright, bright, bright, 1.0)
+	im.surface_set_color(col_v)
+
+	var seg_sides: Array[Vector3] = []
+	seg_sides.resize(n - 1)
+	var left_verts: PackedVector3Array = PackedVector3Array()
+	var right_verts: PackedVector3Array = PackedVector3Array()
+	left_verts.resize(n)
+	right_verts.resize(n)
+
+	for plane_i in range(planes):
+		var ang: float = float(plane_i) * (PI / float(planes))
 		var side_ref: Vector3 = basis_u * cos(ang) + basis_v * sin(ang)
+		var prev_s: Vector3 = side_ref
 		for i in range(n - 1):
-			var p0: Vector3 = pts[i]
-			var p1: Vector3 = pts[i + 1]
-			var sd: Vector3 = (p1 - p0).normalized()
+			var sd: Vector3 = seg_dirs[i]
 			var side: Vector3 = side_ref - sd * side_ref.dot(sd)
 			if side.length_squared() < 0.001:
-				side = basis_u
-			else:
-				side = side.normalized()
-			var t0: float = float(i) / float(n - 1)
-			var t1: float = float(i + 1) / float(n - 1)
-			var w0: float = lerpf(r_start, r_end, t0)
-			var w1: float = lerpf(r_start, r_end, t1)
+				side = prev_s - sd * prev_s.dot(sd)
+			if side.length_squared() < 0.001:
+				var alt_ref: Vector3 = Vector3.RIGHT if absf(sd.x) < 0.8 else Vector3.UP
+				side = sd.cross(alt_ref)
+			side = side.normalized()
+			if i > 0 and side.dot(prev_s) < 0.0:
+				side = -side
+			seg_sides[i] = side
+			prev_s = side
 
-			im.surface_set_color(col_v)
+		# Continuous mitered edge vertices prevent hairline gaps at bends.
+		for i in range(n):
+			var miter: Vector3 = seg_sides[0]
+			var miter_scale: float = 1.0
+			if i == n - 1:
+				miter = seg_sides[n - 2]
+			elif i > 0:
+				var s_prev: Vector3 = seg_sides[i - 1]
+				var s_cur: Vector3 = seg_sides[i]
+				var s_sum: Vector3 = s_prev + s_cur
+				if s_sum.length_squared() < 0.0004:
+					miter = s_cur
+				else:
+					miter = s_sum.normalized()
+					var denom: float = maxf(miter.dot(s_cur), 0.55)
+					miter_scale = clampf(1.0 / denom, 1.0, 1.45)
+			var half_w: float = widths[i] * miter_scale
+			left_verts[i] = pts[i] - miter * half_w
+			right_verts[i] = pts[i] + miter * half_w
+
+		for i in range(n - 1):
+			var t0: float = t_vals[i]
+			var t1: float = t_vals[i + 1]
+			var l0: Vector3 = left_verts[i]
+			var r0: Vector3 = right_verts[i]
+			var l1: Vector3 = left_verts[i + 1]
+			var r1: Vector3 = right_verts[i + 1]
+
 			im.surface_set_uv(Vector2(0.0, t0))
-			im.surface_add_vertex(p0 - side * w0)
-			im.surface_set_color(col_v)
+			im.surface_add_vertex(l0)
 			im.surface_set_uv(Vector2(1.0, t0))
-			im.surface_add_vertex(p0 + side * w0)
-			im.surface_set_color(col_v)
+			im.surface_add_vertex(r0)
 			im.surface_set_uv(Vector2(1.0, t1))
-			im.surface_add_vertex(p1 + side * w1)
+			im.surface_add_vertex(r1)
 
-			im.surface_set_color(col_v)
 			im.surface_set_uv(Vector2(0.0, t0))
-			im.surface_add_vertex(p0 - side * w0)
-			im.surface_set_color(col_v)
+			im.surface_add_vertex(l0)
 			im.surface_set_uv(Vector2(1.0, t1))
-			im.surface_add_vertex(p1 + side * w1)
-			im.surface_set_color(col_v)
+			im.surface_add_vertex(r1)
 			im.surface_set_uv(Vector2(0.0, t1))
-			im.surface_add_vertex(p1 - side * w1)
+			im.surface_add_vertex(l1)
 
 func _build_forked_bolt(core_im: ImmediateMesh, sheath_im: ImmediateMesh, cloud_pt: Vector3, target_pt: Vector3,
-		core_r: float, sheath_r: float, branch_count: int, rng: RandomNumberGenerator, add_ground_tail: bool) -> void:
+		core_r: float, sheath_r: float, branch_count: int, rng: RandomNumberGenerator, add_ground_tail: bool, is_hero: bool = true) -> Dictionary:
 	core_im.clear_surfaces()
 	sheath_im.clear_surfaces()
-	var main_pts: Array[Vector3] = _subdivide_bolt(cloud_pt, target_pt, 5, 0.25, rng)
+	var is_mob: bool = SquadronState.is_mobile_mode()
+	var bolt_span: float = maxf(cloud_pt.distance_to(target_pt), 1.0)
+	var main_drift: float = clampf(bolt_span * rng.randf_range(0.08, 0.18), 26.0, 88.0)
+	var main_depth: int = (2 if is_mob else 3) if is_hero else 2
+	var main_pts: Array[Vector3] = _generate_organic_bolt(cloud_pt, target_pt, main_drift, main_depth, rng.randf_range(0.26, 0.35), rng)
+	var spine_packed: PackedVector3Array = PackedVector3Array()
+	spine_packed.resize(main_pts.size())
+	for pi in range(main_pts.size()):
+		spine_packed[pi] = main_pts[pi]
+
 	var branches: Array = []
-	var max_b: int = clampi(branch_count, 3, 6)
+	var max_b: int = clampi(branch_count, 3, 9)
 	var n_main: int = main_pts.size()
+	var base_az: float = rng.randf_range(0.0, TAU)
+	var primary_depth: int = (1 if is_mob else 2) if is_hero else 1
+	var tertiary_emitted: int = 0
+
+	# Tier 1: Primary forks (4..9 on hero) spanning upper cloud base all the way down to lower striker trunk (0.14..0.93).
 	for b_i in range(max_b):
-		var frac: float = lerpf(0.26, 0.84, (float(b_i) + rng.randf_range(0.15, 0.85)) / float(max_b))
-		var idx: int = clampi(int(frac * float(n_main - 1)), 2, n_main - 3)
+		var slot_u: float = (float(b_i) + rng.randf_range(0.12, 0.88)) / float(max_b)
+		var frac: float = clampf(lerpf(0.14, 0.93, slot_u), 0.14, 0.93)
+		var idx: int = clampi(roundi(frac * float(n_main - 1)), 1, n_main - 2)
 		var origin: Vector3 = main_pts[idx]
-		var az: float = rng.randf_range(0.0, TAU)
-		var horiz_len: float = rng.randf_range(65.0, 165.0) * (1.15 - frac * 0.55)
-		var drop_len: float = rng.randf_range(95.0, 210.0) * (1.0 - frac * 0.35)
-		var tip: Vector3 = origin + Vector3(cos(az) * horiz_len, -drop_len, sin(az) * horiz_len)
-		var b_pts: Array[Vector3] = _subdivide_bolt(origin, tip, 4, 0.28, rng)
-		branches.append({"pts": b_pts, "scale": rng.randf_range(0.56, 0.78), "bright": rng.randf_range(0.78, 1.0)})
-		# Add delicate secondary twig fork on upper primary branches.
-		if b_i % 2 == 0 and b_pts.size() > 6:
-			var t_idx: int = clampi(int(float(b_pts.size()) * 0.45), 2, b_pts.size() - 3)
-			var t_origin: Vector3 = b_pts[t_idx]
-			var t_az: float = az + rng.randf_range(-1.1, 1.1)
-			var t_tip: Vector3 = t_origin + Vector3(cos(t_az) * 48.0, -rng.randf_range(50.0, 95.0), sin(t_az) * 48.0)
-			var t_pts: Array[Vector3] = _subdivide_bolt(t_origin, t_tip, 3, 0.30, rng)
-			branches.append({"pts": t_pts, "scale": 0.38, "bright": 0.65})
+		var az: float = base_az + float(b_i) * rng.randf_range(1.15, 2.35) + rng.randf_range(-0.48, 0.48)
+		var off_vert: float = deg_to_rad(rng.randf_range(26.0, 68.0))
+		var b_dir: Vector3 = Vector3(cos(az) * sin(off_vert), -cos(off_vert), sin(az) * sin(off_vert)).normalized()
+		var b_len: float = rng.randf_range(110.0, 250.0) * lerpf(1.12, 0.42, (frac - 0.14) / 0.79)
+		var tip: Vector3 = origin + b_dir * b_len
+		tip.y = maxf(tip.y, _ocean_y - 6.0)
+		var b_drift: float = b_len * rng.randf_range(0.12, 0.24)
+		var b_pts: Array[Vector3] = _generate_organic_bolt(origin, tip, b_drift, primary_depth, rng.randf_range(0.26, 0.35), rng)
+		var p_scale: float = clampf(rng.randf_range(0.52, 0.78) * lerpf(1.05, 0.86, frac), 0.50, 0.78)
+		var p_bright: float = rng.randf_range(0.80, 0.98)
+		branches.append({
+			"pts": b_pts,
+			"scale": p_scale,
+			"bright": p_bright,
+			"phase": rng.randf_range(0.0, TAU),
+			"planes": 3 if is_hero else 2,
+		})
+
+		# Tier 2: Secondary sub-forks (1..3 off upper/mid/lower primary branches).
+		var is_upper_mid: bool = (frac <= 0.86 or b_i < mini(2, max_b))
+		if is_upper_mid and b_pts.size() > 5:
+			var sub_count: int = rng.randi_range(1, 2 if is_mob else 3) if is_hero else rng.randi_range(1, 2)
+			for s_i in range(sub_count):
+				var s_slot: float = (float(s_i) + rng.randf_range(0.15, 0.85)) / float(sub_count)
+				var s_frac: float = clampf(lerpf(0.22, 0.76, s_slot), 0.20, 0.80)
+				var s_idx: int = clampi(roundi(s_frac * float(b_pts.size() - 1)), 1, b_pts.size() - 2)
+				var s_origin: Vector3 = b_pts[s_idx]
+				var s_az: float = az + rng.randf_range(-1.18, 1.18)
+				var s_off: float = deg_to_rad(rng.randf_range(26.0, 74.0))
+				var s_dir: Vector3 = Vector3(cos(s_az) * sin(s_off), -cos(s_off), sin(s_az) * sin(s_off)).normalized()
+				var s_len: float = b_len * rng.randf_range(0.34, 0.58)
+				var s_tip: Vector3 = s_origin + s_dir * s_len
+				s_tip.y = maxf(s_tip.y, _ocean_y - 4.0)
+				var s_pts: Array[Vector3] = _generate_organic_bolt(s_origin, s_tip, s_len * rng.randf_range(0.12, 0.24), 1, rng.randf_range(0.26, 0.34), rng)
+				branches.append({
+					"pts": s_pts,
+					"scale": rng.randf_range(0.30, 0.46),
+					"bright": rng.randf_range(0.62, 0.82),
+					"phase": rng.randf_range(0.0, TAU),
+					"planes": 2,
+				})
+
+				# Tier 3: Hairline tertiary plasma twigs off secondary forks.
+				if is_hero and s_pts.size() > 4 and (rng.randf() < 0.72 or tertiary_emitted < 2):
+					var twig_count: int = 1 if (is_mob or rng.randf() < 0.65) else 2
+					for _tw in range(twig_count):
+						var tw_idx: int = clampi(roundi(rng.randf_range(0.24, 0.74) * float(s_pts.size() - 1)), 1, s_pts.size() - 2)
+						var tw_origin: Vector3 = s_pts[tw_idx]
+						var tw_az: float = s_az + rng.randf_range(-1.35, 1.35)
+						var tw_off: float = deg_to_rad(rng.randf_range(30.0, 82.0))
+						var tw_dir: Vector3 = Vector3(cos(tw_az) * sin(tw_off), -cos(tw_off), sin(tw_az) * sin(tw_off)).normalized()
+						var tw_len: float = s_len * rng.randf_range(0.34, 0.62)
+						var tw_tip: Vector3 = tw_origin + tw_dir * tw_len
+						tw_tip.y = maxf(tw_tip.y, _ocean_y - 2.0)
+						var tw_pts: Array[Vector3] = _generate_organic_bolt(tw_origin, tw_tip, tw_len * rng.randf_range(0.12, 0.24), 1, rng.randf_range(0.26, 0.35), rng)
+						branches.append({
+							"pts": tw_pts,
+							"scale": rng.randf_range(0.16, 0.28),
+							"bright": rng.randf_range(0.42, 0.64),
+							"phase": rng.randf_range(0.0, TAU),
+							"planes": 2,
+						})
+						tertiary_emitted += 1
+
+	# Cloud-anvil horizontal/upward spider crawlers spreading across storm ceiling.
+	var crawler_count: int = rng.randi_range(2, 3) if is_hero else rng.randi_range(1, 2)
+	var crawler_depth: int = (1 if is_mob else 2) if is_hero else 1
+	for c_i in range(crawler_count):
+		var c_idx: int = rng.randi_range(0, mini(4, n_main - 2))
+		var c_origin: Vector3 = main_pts[c_idx]
+		var c_az: float = base_az + float(c_i) * (TAU / float(crawler_count)) + rng.randf_range(-0.55, 0.55)
+		var c_horiz: float = rng.randf_range(145.0, 295.0)
+		var c_rise: float = rng.randf_range(-10.0, 62.0)
+		var c_tip: Vector3 = c_origin + Vector3(cos(c_az) * c_horiz, c_rise, sin(c_az) * c_horiz)
+		var c_pts: Array[Vector3] = _generate_organic_bolt(c_origin, c_tip, c_horiz * rng.randf_range(0.14, 0.26), crawler_depth, rng.randf_range(0.24, 0.32), rng)
+		branches.append({
+			"pts": c_pts,
+			"scale": rng.randf_range(0.42, 0.66),
+			"bright": rng.randf_range(0.68, 0.92),
+			"phase": rng.randf_range(0.0, TAU),
+			"planes": 2,
+		})
+		if is_hero and c_pts.size() > 5:
+			var ct_idx: int = clampi(roundi(rng.randf_range(0.32, 0.68) * float(c_pts.size() - 1)), 1, c_pts.size() - 2)
+			var ct_origin: Vector3 = c_pts[ct_idx]
+			var ct_az: float = c_az + rng.randf_range(-1.15, 1.15)
+			var ct_horiz: float = rng.randf_range(55.0, 125.0)
+			var ct_tip: Vector3 = ct_origin + Vector3(cos(ct_az) * ct_horiz, rng.randf_range(-18.0, 32.0), sin(ct_az) * ct_horiz)
+			var ct_pts: Array[Vector3] = _generate_organic_bolt(ct_origin, ct_tip, ct_horiz * 0.18, 1, 0.28, rng)
+			branches.append({
+				"pts": ct_pts,
+				"scale": rng.randf_range(0.20, 0.34),
+				"bright": rng.randf_range(0.46, 0.68),
+				"phase": rng.randf_range(0.0, TAU),
+				"planes": 2,
+			})
 
 	if add_ground_tail:
 		var sea_y: float = _ocean_y + sample_wave_height(target_pt.x, target_pt.z, sim_time, _is_storm)
 		if target_pt.y > sea_y + 18.0:
-			var tail_end := Vector3(
-				target_pt.x + rng.randf_range(-26.0, 26.0),
+			var tail_end: Vector3 = Vector3(
+				target_pt.x + rng.randf_range(-32.0, 32.0),
 				sea_y,
-				target_pt.z + rng.randf_range(-26.0, 26.0)
+				target_pt.z + rng.randf_range(-32.0, 32.0)
 			)
-			var tail_pts: Array[Vector3] = _subdivide_bolt(target_pt, tail_end, 4, 0.26, rng)
-			branches.append({"pts": tail_pts, "scale": 0.56, "bright": 0.84})
+			var tail_len: float = maxf(target_pt.distance_to(tail_end), 1.0)
+			var tail_pts: Array[Vector3] = _generate_organic_bolt(target_pt, tail_end, clampf(tail_len * 0.16, 10.0, 28.0), 1 if is_mob else 2, 0.26, rng)
+			branches.append({
+				"pts": tail_pts,
+				"scale": 0.56,
+				"bright": 0.84,
+				"phase": rng.randf_range(0.0, TAU),
+				"planes": 3 if is_hero else 2,
+			})
 
+	var main_phase: float = rng.randf_range(0.0, TAU)
 	core_im.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
-	_emit_bolt_ribbons(core_im, main_pts, core_r, core_r * 0.38, 1.0)
-	for br in branches:
+	_emit_bolt_ribbons(core_im, main_pts, core_r, core_r * 0.38, 1.0, main_phase, 3)
+	for bi in range(branches.size()):
+		var br: Dictionary = branches[bi]
 		var sc: float = float(br["scale"])
-		_emit_bolt_ribbons(core_im, br["pts"], core_r * sc, core_r * sc * 0.24, float(br["bright"]))
+		_emit_bolt_ribbons(core_im, br["pts"], core_r * sc, core_r * sc * 0.22, float(br["bright"]), float(br["phase"]), int(br["planes"]))
 	core_im.surface_end()
 
 	sheath_im.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
-	_emit_bolt_ribbons(sheath_im, main_pts, sheath_r, sheath_r * 0.45, 1.0)
-	for br in branches:
-		var sc2: float = float(br["scale"])
-		_emit_bolt_ribbons(sheath_im, br["pts"], sheath_r * sc2 * 0.85, sheath_r * sc2 * 0.28, float(br["bright"]) * 0.88)
+	_emit_bolt_ribbons(sheath_im, main_pts, sheath_r, sheath_r * 0.45, 1.0, main_phase, 3)
+	for bi in range(branches.size()):
+		var br2: Dictionary = branches[bi]
+		var sc2: float = float(br2["scale"])
+		_emit_bolt_ribbons(sheath_im, br2["pts"], sheath_r * sc2 * 0.86, sheath_r * sc2 * 0.26, float(br2["bright"]) * 0.88, float(br2["phase"]), int(br2["planes"]))
 	sheath_im.surface_end()
+
+	return {
+		"spine": spine_packed,
+		"fork_count": branches.size(),
+	}
 
 func _rebuild_hull_arcs(player: Node3D, count: int, thickness: float, rng: RandomNumberGenerator) -> void:
 	if _hull_arc_core_im == null or _hull_arc_sheath_im == null:
@@ -1611,7 +2029,7 @@ func _rebuild_hull_arcs(player: Node3D, count: int, thickness: float, rng: Rando
 	var extent: float = 12.0
 	if "_extent" in player:
 		extent = maxf(4.0, float(player.get("_extent")))
-	var xf: Transform3D = player.global_transform
+	var xf: Transform3D = player.global_transform if player.is_inside_tree() else player.transform
 	var anchors: Array[Vector3] = [
 		xf * Vector3(-extent * 0.46, 0.0, 0.0),
 		xf * Vector3(extent * 0.46, 0.0, 0.0),
@@ -1622,22 +2040,25 @@ func _rebuild_hull_arcs(player: Node3D, count: int, thickness: float, rng: Rando
 		xf * Vector3(0.0, -extent * 0.12, 0.0),
 	]
 	var arc_list: Array = []
+	var arc_phases: PackedFloat32Array = PackedFloat32Array()
 	for _i in range(count):
 		var a: Vector3 = anchors[rng.randi_range(0, anchors.size() - 1)]
 		var b: Vector3 = anchors[rng.randi_range(0, anchors.size() - 1)]
 		if a.distance_to(b) < 1.0:
 			b = anchors[(rng.randi_range(0, anchors.size() - 1) + 2) % anchors.size()]
-		var pts: Array[Vector3] = _subdivide_bolt(a, b, 3, 0.34, rng)
+		var span: float = maxf(a.distance_to(b), 1.0)
+		var pts: Array[Vector3] = _generate_organic_bolt(a, b, span * 0.18, 1, 0.30, rng)
 		arc_list.append(pts)
+		arc_phases.append(rng.randf_range(0.0, TAU))
 
 	_hull_arc_core_im.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
-	for pts in arc_list:
-		_emit_bolt_ribbons(_hull_arc_core_im, pts, thickness, thickness * 0.65, 1.0)
+	for ai in range(arc_list.size()):
+		_emit_bolt_ribbons(_hull_arc_core_im, arc_list[ai], thickness, thickness * 0.65, 1.0, arc_phases[ai], 2)
 	_hull_arc_core_im.surface_end()
 
 	_hull_arc_sheath_im.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
-	for pts in arc_list:
-		_emit_bolt_ribbons(_hull_arc_sheath_im, pts, thickness * 3.8, thickness * 2.4, 0.85)
+	for ai in range(arc_list.size()):
+		_emit_bolt_ribbons(_hull_arc_sheath_im, arc_list[ai], thickness * 3.8, thickness * 2.4, 0.85, arc_phases[ai], 2)
 	_hull_arc_sheath_im.surface_end()
 
 func _strike_envelope(elapsed: float) -> float:
@@ -1673,59 +2094,118 @@ func _lookup_hud(hud_map: Dictionary, pl: Node3D):
 		return hud_map["player"]
 	return null
 
-func _spawn_ambient_strike(anchor_pos: Vector3) -> void:
+func _spawn_ambient_strike_slot(slot_idx: int, anchor_pos: Vector3) -> void:
 	if not _lt_active:
 		return
-	var az: float = _rng.randf_range(0.0, TAU)
-	var dist: float = _rng.randf_range(220.0, 920.0)
+	var sr: RandomNumberGenerator = _make_unique_strike_rng()
+	var strike_id: int = _strike_counter
+	var strike_seed: int = _last_seed
+	var az: float = sr.randf_range(0.0, TAU)
+	# Keep the two storm cells spatially separated across Kamino's horizon.
+	if slot_idx == 1 and _amb_active:
+		var prev_az: float = atan2(_amb_impact_pos.z - anchor_pos.z, _amb_impact_pos.x - anchor_pos.x)
+		az = prev_az + sr.randf_range(1.4, 4.9)
+	elif slot_idx == 0 and _amb2_active:
+		var prev_az2: float = atan2(_amb2_impact_pos.z - anchor_pos.z, _amb2_impact_pos.x - anchor_pos.x)
+		az = prev_az2 + sr.randf_range(1.4, 4.9)
+
+	var dist: float = sr.randf_range(220.0, 900.0) if slot_idx == 0 else sr.randf_range(340.0, 1120.0)
 	var ix: float = anchor_pos.x + cos(az) * dist
 	var iz: float = anchor_pos.z + sin(az) * dist
 	var iy: float = _ocean_y + sample_wave_height(ix, iz, sim_time, _is_storm)
-	var cloud_y: float = maxf(_ocean_y + 480.0, anchor_pos.y + 380.0)
-	var cloud_pt := Vector3(ix + _rng.randf_range(-110.0, 110.0), cloud_y, iz + _rng.randf_range(-110.0, 110.0))
-	var impact_pt := Vector3(ix, iy, iz)
+	var cloud_y: float = maxf(_ocean_y + 480.0, anchor_pos.y + sr.randf_range(360.0, 440.0))
+	var cloud_pt: Vector3 = Vector3(ix + sr.randf_range(-135.0, 135.0), cloud_y, iz + sr.randf_range(-135.0, 135.0))
+	var impact_pt: Vector3 = Vector3(ix, iy, iz)
 
-	_amb_bolt_root.position = Vector3.ZERO
-	_build_forked_bolt(_amb_core_im, _amb_sheath_im, cloud_pt, impact_pt, 0.46, 1.65, _rng.randi_range(3, 5), _rng, false)
-	_amb_impact_pos = impact_pt
-	_amb_elapsed = 0.0
-	_amb_active = true
-	_play_sfx_safe("thunder", _rng.randf_range(-12.0, -6.0))
+	var prof: Dictionary = _build_return_stroke_profile(sr)
+	var prim_forks: int = sr.randi_range(3, 6)
+	var bolt_res: Dictionary = {}
+	if slot_idx == 0:
+		_amb_bolt_root.position = Vector3.ZERO
+		_amb_flash_color = _apply_strike_plasma_tint(_amb_core_mat, _amb_sheath_mat, sr, false)
+		bolt_res = _build_forked_bolt(_amb_core_im, _amb_sheath_im, cloud_pt, impact_pt, 0.46, 1.65, prim_forks, sr, false, false)
+		_amb_impact_pos = impact_pt
+		_amb_elapsed = 0.0
+		_amb_env_prof = prof
+		_amb_active = true
+		var init_e: float = _eval_return_envelope(0.0, _amb_env_prof)
+		_amb_core_mat.set_shader_parameter("intensity", init_e)
+		_amb_sheath_mat.set_shader_parameter("intensity", init_e)
+		_play_sfx_safe("thunder", sr.randf_range(-12.0, -6.0))
+	else:
+		_amb2_bolt_root.position = Vector3.ZERO
+		_amb2_flash_color = _apply_strike_plasma_tint(_amb2_core_mat, _amb2_sheath_mat, sr, false)
+		bolt_res = _build_forked_bolt(_amb2_core_im, _amb2_sheath_im, cloud_pt, impact_pt, 0.50, 1.80, prim_forks, sr, false, false)
+		_amb2_impact_pos = impact_pt
+		_amb2_elapsed = 0.0
+		_amb2_env_prof = prof
+		_amb2_active = true
+		var init_e2: float = _eval_return_envelope(0.0, _amb2_env_prof)
+		_amb2_core_mat.set_shader_parameter("intensity", init_e2)
+		_amb2_sheath_mat.set_shader_parameter("intensity", init_e2)
+		_play_sfx_safe("thunder", sr.randf_range(-14.5, -8.5))
+
+	_last_bolt_sig = {
+		"strike_id": strike_id,
+		"seed": strike_seed,
+		"fork_count": int(bolt_res.get("fork_count", 0)),
+		"spine": bolt_res.get("spine", PackedVector3Array()),
+	}
+
+func _spawn_ambient_strike(anchor_pos: Vector3) -> void:
+	_spawn_ambient_strike_slot(0, anchor_pos)
 
 func trigger_player_strike(player: Node3D, hud = null, preview_hold: bool = false) -> void:
 	if not _lt_active or player == null or not is_instance_valid(player):
 		return
-	var rng := RandomNumberGenerator.new()
-	if preview_hold:
-		rng.seed = 7331
-	else:
-		rng.randomize()
+	var rng: RandomNumberGenerator = _make_unique_strike_rng()
+	var strike_id: int = _strike_counter
+	var strike_seed: int = _last_seed
 
 	var extent: float = 12.0
 	if "_extent" in player:
 		extent = maxf(4.0, float(player.get("_extent")))
 	var wing_side: float = 1.0 if (preview_hold or rng.randf() < 0.5) else -1.0
-	var hit_pt: Vector3 = player.global_transform * Vector3(wing_side * extent * 0.45, extent * 0.06, 0.0)
-	var cloud_y: float = maxf(_ocean_y + 480.0, hit_pt.y + 360.0)
-	var cloud_pt := Vector3(
-		hit_pt.x + wing_side * rng.randf_range(55.0, 115.0),
+	var pl_xf: Transform3D = player.global_transform if player.is_inside_tree() else player.transform
+	var pl_pos: Vector3 = pl_xf.origin
+	var hit_pt: Vector3 = pl_xf * Vector3(wing_side * extent * 0.45, extent * 0.06, 0.0)
+	var cloud_y: float = maxf(_ocean_y + 480.0, hit_pt.y + rng.randf_range(345.0, 415.0))
+	var cloud_z_off: float = rng.randf_range(-105.0, 18.0) if preview_hold else rng.randf_range(-105.0, 105.0)
+	var cloud_pt: Vector3 = Vector3(
+		hit_pt.x + wing_side * rng.randf_range(40.0, 128.0) + rng.randf_range(-28.0, 28.0),
 		cloud_y,
-		hit_pt.z + rng.randf_range(-85.0, 85.0)
+		hit_pt.z + cloud_z_off
 	)
 
 	_hero_bolt_root.position = Vector3.ZERO
-	_build_forked_bolt(_hero_core_im, _hero_sheath_im, cloud_pt, hit_pt, 0.30, 1.10, 6 if preview_hold else rng.randi_range(4, 6), rng, true)
+	_hero_flash_color = _apply_strike_plasma_tint(_core_mat, _sheath_mat, rng, true)
+	_hero_env_prof = _build_return_stroke_profile(rng)
+	var prim_forks: int = rng.randi_range(4, 9)
+	var bolt_res: Dictionary = _build_forked_bolt(_hero_core_im, _hero_sheath_im, cloud_pt, hit_pt, 0.30, 1.12, prim_forks, rng, true, true)
+	_last_bolt_sig = {
+		"strike_id": strike_id,
+		"seed": strike_seed,
+		"fork_count": int(bolt_res.get("fork_count", 0)),
+		"spine": bolt_res.get("spine", PackedVector3Array()),
+	}
+
 	_cloud_flare_origin = cloud_pt
 	_impact_flare_origin = hit_pt
 	if _cloud_flare != null:
-		_cloud_flare.global_position = cloud_pt
+		if _cloud_flare.is_inside_tree():
+			_cloud_flare.global_position = cloud_pt
+		else:
+			_cloud_flare.position = cloud_pt
 		_cloud_flare.visible = true
 	if _impact_flare != null:
-		_impact_flare.global_position = hit_pt
+		if _impact_flare.is_inside_tree():
+			_impact_flare.global_position = hit_pt
+		else:
+			_impact_flare.position = hit_pt
 		_impact_flare.visible = true
 
 	_hero_track_player = player
-	_hero_ship_anchor = player.global_position
+	_hero_ship_anchor = pl_pos
 	_hero_base_offset = Vector3.ZERO
 	_hero_impact_pos = hit_pt
 	_hero_elapsed = 0.0
@@ -1747,10 +2227,20 @@ func trigger_player_strike(player: Node3D, hud = null, preview_hold: bool = fals
 		_current_lt_boost = _hero_peak_ocean
 		_current_lt_pos = Vector3(hit_pt.x, _ocean_y, hit_pt.z)
 		if _flash_light != null and is_instance_valid(_flash_light):
-			_flash_light.global_position = hit_pt + Vector3(wing_side * 18.0, 42.0, 12.0)
+			var fl_pos: Vector3 = hit_pt + Vector3(wing_side * 18.0, 42.0, 12.0)
+			if _flash_light.is_inside_tree():
+				_flash_light.global_position = fl_pos
+			else:
+				_flash_light.position = fl_pos
+			_flash_light.light_color = _hero_flash_color
 			_flash_light.light_energy = _hero_peak_light
 		_push_ocean_uniforms()
 	else:
+		var init_env: float = _eval_return_envelope(0.0, _hero_env_prof)
+		_core_mat.set_shader_parameter("intensity", init_env)
+		_sheath_mat.set_shader_parameter("intensity", init_env)
+		_cloud_flare_mat.set_shader_parameter("intensity", init_env)
+		_impact_flare_mat.set_shader_parameter("intensity", init_env)
 		if player.has_method("add_camera_shake"):
 			player.call("add_camera_shake", 0.68)
 		# Fair shield surge: drains ~25% shield or ~8% hull if unshielded (never instant-kills).
@@ -1792,12 +2282,20 @@ func update_kamino_lightning(delta: float, players: Array, hud_map: Dictionary) 
 		primary_in_preview = ("_in_preview" in pl and bool(pl.get("_in_preview")))
 		break
 
-	# Ambient distant forked storm strikes every 3.0-6.2s.
+	var anchor: Vector3 = Vector3.ZERO
+	if primary_player != null:
+		anchor = primary_player.global_position if primary_player.is_inside_tree() else primary_player.position
+
+	# Two independent distant storm cells crackling organically across the horizon.
 	_amb_timer -= dt
 	if _amb_timer <= 0.0:
-		_amb_timer = _rng.randf_range(3.0, 6.2)
-		var anchor: Vector3 = primary_player.global_position if primary_player != null else Vector3.ZERO
-		_spawn_ambient_strike(anchor)
+		_amb_timer = _rng.randf_range(2.8, 6.2)
+		_spawn_ambient_strike_slot(0, anchor)
+
+	_amb2_timer -= dt
+	if _amb2_timer <= 0.0:
+		_amb2_timer = _rng.randf_range(3.6, 7.8)
+		_spawn_ambient_strike_slot(1, anchor)
 
 	# Direct player lightning strike cycle every 15-26s with 0.75s St. Elmo's Fire pre-charge.
 	if primary_player != null and not primary_in_preview:
@@ -1829,15 +2327,23 @@ func update_kamino_lightning(delta: float, players: Array, hud_map: Dictionary) 
 		_hero_elapsed += dt
 		var delta_pos: Vector3 = Vector3.ZERO
 		if _hero_track_player != null and is_instance_valid(_hero_track_player):
-			delta_pos = _hero_track_player.global_position - _hero_ship_anchor
+			var tp_pos: Vector3 = _hero_track_player.global_position if _hero_track_player.is_inside_tree() else _hero_track_player.position
+			delta_pos = tp_pos - _hero_ship_anchor
 			_hero_bolt_root.position = _hero_base_offset + delta_pos
 			if _cloud_flare != null:
-				_cloud_flare.global_position = _cloud_flare_origin + delta_pos
+				if _cloud_flare.is_inside_tree():
+					_cloud_flare.global_position = _cloud_flare_origin + delta_pos
+				else:
+					_cloud_flare.position = _cloud_flare_origin + delta_pos
 			if _impact_flare != null:
-				_impact_flare.global_position = _impact_flare_origin + delta_pos
+				if _impact_flare.is_inside_tree():
+					_impact_flare.global_position = _impact_flare_origin + delta_pos
+				else:
+					_impact_flare.position = _impact_flare_origin + delta_pos
 		hero_disp_pos = _hero_impact_pos + delta_pos
-		hero_env = _strike_envelope(_hero_elapsed)
-		if _hero_elapsed >= STRIKE_DURATION:
+		var hero_dur: float = maxf(float(_hero_env_prof.get("duration", STRIKE_DURATION)), 0.1)
+		hero_env = _eval_return_envelope(_hero_elapsed, _hero_env_prof)
+		if _hero_elapsed >= hero_dur:
 			_hero_active = false
 			hero_env = 0.0
 			_hero_core_im.clear_surfaces()
@@ -1854,14 +2360,28 @@ func update_kamino_lightning(delta: float, players: Array, hud_map: Dictionary) 
 	var amb_env: float = 0.0
 	if _amb_active:
 		_amb_elapsed += dt
-		amb_env = _strike_envelope(_amb_elapsed)
-		if _amb_elapsed >= STRIKE_DURATION:
+		var amb_dur: float = maxf(float(_amb_env_prof.get("duration", STRIKE_DURATION)), 0.1)
+		amb_env = _eval_return_envelope(_amb_elapsed, _amb_env_prof)
+		if _amb_elapsed >= amb_dur:
 			_amb_active = false
 			amb_env = 0.0
 			_amb_core_im.clear_surfaces()
 			_amb_sheath_im.clear_surfaces()
 	_amb_core_mat.set_shader_parameter("intensity", amb_env)
 	_amb_sheath_mat.set_shader_parameter("intensity", amb_env)
+
+	var amb2_env: float = 0.0
+	if _amb2_active:
+		_amb2_elapsed += dt
+		var amb2_dur: float = maxf(float(_amb2_env_prof.get("duration", STRIKE_DURATION)), 0.1)
+		amb2_env = _eval_return_envelope(_amb2_elapsed, _amb2_env_prof)
+		if _amb2_elapsed >= amb2_dur:
+			_amb2_active = false
+			amb2_env = 0.0
+			_amb2_core_im.clear_surfaces()
+			_amb2_sheath_im.clear_surfaces()
+	_amb2_core_mat.set_shader_parameter("intensity", amb2_env)
+	_amb2_sheath_mat.set_shader_parameter("intensity", amb2_env)
 
 	if _hull_arc_timer > 0.0:
 		_hull_arc_timer -= dt
@@ -1880,23 +2400,42 @@ func update_kamino_lightning(delta: float, players: Array, hud_map: Dictionary) 
 		_arc_core_mat.set_shader_parameter("intensity", 0.0)
 		_arc_sheath_mat.set_shader_parameter("intensity", 0.0)
 
-	# Drive cloud flash OmniLight3D and ocean specular lightning glints.
-	var target_lt_boost: float = maxf(hero_env * _hero_peak_ocean, amb_env * 1.45)
+	# Drive cloud flash OmniLight3D and ocean specular lightning glints from strongest active cell.
+	var target_lt_boost: float = maxf(hero_env * _hero_peak_ocean, maxf(amb_env * 1.45, amb2_env * 1.25))
 	_current_lt_boost = lerpf(_current_lt_boost, target_lt_boost, minf(1.0, dt * 26.0))
-	if hero_env >= amb_env and hero_env > 0.01:
+	var dom_amb_env: float = maxf(amb_env, amb2_env)
+	var dom_amb_pos: Vector3 = _amb_impact_pos if amb_env >= amb2_env else _amb2_impact_pos
+	var dom_amb_col: Color = _amb_flash_color if amb_env >= amb2_env else _amb2_flash_color
+	if hero_env >= dom_amb_env and hero_env > 0.01:
 		_current_lt_pos = Vector3(hero_disp_pos.x, _ocean_y, hero_disp_pos.z)
-	elif amb_env > 0.01:
-		_current_lt_pos = Vector3(_amb_impact_pos.x, _ocean_y, _amb_impact_pos.z)
+	elif dom_amb_env > 0.01:
+		_current_lt_pos = Vector3(dom_amb_pos.x, _ocean_y, dom_amb_pos.z)
 
 	if _flash_light != null and is_instance_valid(_flash_light):
-		if hero_env >= amb_env and hero_env > 0.01:
-			_flash_light.global_position = hero_disp_pos + Vector3(0.0, 68.0, 0.0)
+		if hero_env >= dom_amb_env and hero_env > 0.01:
+			var hp_fl: Vector3 = hero_disp_pos + Vector3(0.0, 68.0, 0.0)
+			if _flash_light.is_inside_tree():
+				_flash_light.global_position = hp_fl
+			else:
+				_flash_light.position = hp_fl
+			_flash_light.light_color = _hero_flash_color
 			_flash_light.light_energy = hero_env * _hero_peak_light
-		elif amb_env > 0.01:
-			_flash_light.global_position = _amb_impact_pos + Vector3(0.0, 220.0, 0.0)
-			_flash_light.light_energy = amb_env * 4.8
+		elif dom_amb_env > 0.01:
+			var ap_fl: Vector3 = dom_amb_pos + Vector3(0.0, 220.0, 0.0)
+			if _flash_light.is_inside_tree():
+				_flash_light.global_position = ap_fl
+			else:
+				_flash_light.position = ap_fl
+			_flash_light.light_color = dom_amb_col
+			_flash_light.light_energy = dom_amb_env * 4.8
 		elif _precharge_timer > 0.0 and _precharge_player != null and is_instance_valid(_precharge_player):
-			_flash_light.global_position = _precharge_player.global_position + Vector3(0.0, 12.0, 0.0)
+			var pc_p: Vector3 = _precharge_player.global_position if _precharge_player.is_inside_tree() else _precharge_player.position
+			var pc_fl: Vector3 = pc_p + Vector3(0.0, 12.0, 0.0)
+			if _flash_light.is_inside_tree():
+				_flash_light.global_position = pc_fl
+			else:
+				_flash_light.position = pc_fl
+			_flash_light.light_color = Color(0.66, 0.88, 1.0)
 			_flash_light.light_energy = 0.75 * (0.4 + 0.6 * _rng.randf())
 		else:
 			_flash_light.light_energy = 0.0

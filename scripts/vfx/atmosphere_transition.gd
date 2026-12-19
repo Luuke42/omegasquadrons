@@ -48,7 +48,7 @@ void fragment() {
 	lit = smoothstep(0.10, 0.92, lit);
 
 	float rad = length(wp) / max(1.0, world_size * 0.48);
-	float edge_fade = 1.0 - smoothstep(0.40, 1.0, rad);
+	float edge_fade = 1.0 - smoothstep(0.20, 0.72, rad);
 
 	float eye_dist = length(wp - clearing_center);
 	float eye = smoothstep(clearing_radius * 0.40, clearing_radius * 1.18, eye_dist);
@@ -62,7 +62,7 @@ void fragment() {
 	vec3 view_dir = normalize(v_world - CAMERA_POSITION_WORLD);
 	float fwd_scat = pow(max(dot(view_dir, normalize(sun_dir)), 0.0), 4.2);
 	ccol += sun_tint * (fwd_scat * 0.44 + smoothstep(0.62, 0.92, raw) * lit * 0.28);
-	ccol = mix(ccol, top_col * 0.94, smoothstep(0.45, 0.95, rad));
+	ccol = mix(ccol, top_col * 0.94, smoothstep(0.22, 0.70, rad));
 
 	ALBEDO = ccol;
 	ALPHA = clamp(mask * cam_y_fade * global_alpha * 0.96, 0.0, 0.96);
@@ -254,6 +254,9 @@ func set_preview_state(reentry_ov: float, cloud_ov: float) -> void:
 func get_phase_label() -> String:
 	return _last_phase
 
+func is_cloud_deck_visible_in_space() -> bool:
+	return _cloud_root != null and _cloud_root.visible
+
 func _build_cloud_deck() -> void:
 	_cloud_root = Node3D.new()
 	_cloud_root.name = "AtmoCloudDeck"
@@ -425,7 +428,7 @@ func _apply_altitude(delta: float, instant: bool) -> void:
 		vel = _player.get("velocity_world")
 	var spd: float = float(_player.get("speed")) if _player.get("speed") != null else 110.0
 
-	var raw_atmo: float = clampf(1.0 - (y - 480.0) / 1180.0, 0.0, 1.0)
+	var raw_atmo: float = clampf(1.0 - (y - 460.0) / 840.0, 0.0, 1.0)
 	var atmo_blend: float = _smoothstep(0.0, 1.0, raw_atmo)
 	var orbit_prog: float = clampf((1680.0 - y) / 960.0, 0.0, 1.0)
 
@@ -457,7 +460,7 @@ func _apply_altitude(delta: float, instant: bool) -> void:
 		var p_ang: float = lerpf(_base_ang_rad, 1.52, orbit_prog)
 		var nadir: Vector3 = Vector3(0.0, -0.99, -0.14).normalized()
 		var p_dir: Vector3 = _base_dir.slerp(nadir, orbit_prog * 0.90).normalized()
-		var p_alpha: float = _smoothstep(680.0, 960.0, y)
+		var p_alpha: float = _smoothstep(740.0, 1040.0, y)
 		_sky_mat.set_shader_parameter("planet_ang_rad", p_ang)
 		_sky_mat.set_shader_parameter("planet_dir", p_dir)
 		_sky_mat.set_shader_parameter("planet_alpha", p_alpha)
@@ -465,25 +468,25 @@ func _apply_altitude(delta: float, instant: bool) -> void:
 		_sky_mat.set_shader_parameter("planet_shield_strength", _shield_val * shield_alt_fade)
 
 	if _surface_root != null and is_instance_valid(_surface_root):
-		_surface_root.visible = (y < 1080.0)
+		_surface_root.visible = (y < 940.0)
 	if _orbital_root != null and is_instance_valid(_orbital_root):
-		_orbital_root.visible = (y > 1120.0)
+		_orbital_root.visible = (y > 1040.0)
 	if _shield_dome_node != null and is_instance_valid(_shield_dome_node):
-		_shield_dome_node.visible = (not _shield_collapsed and y > 1120.0)
+		_shield_dome_node.visible = (not _shield_collapsed and y > 1040.0)
 
-	# 3D Cloud Deck visibility & smooth opacity (hidden during low surface flight!)
+	# 3D Cloud Deck visibility & smooth opacity (100% hidden at y >= 1090m and during low surface flight!)
 	if _cloud_root != null:
-		var deck_vis := (y > 380.0 and y < 1420.0) or _cloud_override > 0.05
+		var deck_vis: bool = (y > 410.0 and y < 1090.0) or _cloud_override > 0.05
 		_cloud_root.visible = deck_vis
 		var deck_a: float = 0.0
 		if deck_vis:
 			if y >= cloud_deck_y:
-				deck_a = _smoothstep(1380.0, 930.0, y) * 0.96
+				deck_a = _smoothstep(1080.0, 850.0, y) * 0.96
 			else:
-				deck_a = _smoothstep(380.0, 740.0, y) * 0.95
+				deck_a = _smoothstep(420.0, 680.0, y) * 0.95
 			if _cloud_override >= 0.0:
 				deck_a = maxf(deck_a, _cloud_override * 0.92)
-		for cm in _cloud_mats:
+		for cm: ShaderMaterial in _cloud_mats:
 			cm.set_shader_parameter("global_alpha", deck_a)
 		if _cloud_ring_shader_mat != null:
 			_cloud_ring_shader_mat.set_shader_parameter("opacity", clampf(deck_a * 0.90, 0.0, 0.90))

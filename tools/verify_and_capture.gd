@@ -1377,9 +1377,9 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		push_error("SELFTEST: missing tools/rebel_voice_filter.py")
 		ok = false
 
-	# 17. v0.10.0 / v0.11.0 / v0.16.2 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
+	# 17. v0.10.0 / v0.11.0 / v0.16.3 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.16.2\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=6"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.16.3\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=6"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -2614,7 +2614,235 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	st.call("save_settings")
 	cat.call("clear_scene_cache")
 
-	print("SELFTEST_STATUS: ok=%s (ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=25, v0131RogueOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	# 29. v0.16.3 Worlds, Skyboxes, Space Cloud-Deck Fix, Starkiller Darkening & Always-Unique Storm Lightning
+	var prev_map29: String = str(st.get("selected_map_id"))
+	var prev_ship29: String = str(st.get("selected_ship_id"))
+	var prev_era29: String = str(st.get("selected_era"))
+	var prev_fac29: String = str(st.get("selected_faction"))
+	var prev_hyp29: bool = bool(st.get("arriving_from_hyperspace"))
+	var prev_split29: bool = bool(st.get("splitscreen_enabled"))
+	var prev_exp29: bool = bool(st.get("explorer_mode"))
+	st.set("arriving_from_hyperspace", false)
+	st.set("splitscreen_enabled", false)
+	st.set("explorer_mode", false)
+
+	# 29.1 Cloud Deck Space Fix (Scarif + Bespin Sunset) & Scarif Surface DS1
+	for cld_map in ["scarif", "bespin_sunset"]:
+		var cmap_s: String = str(cld_map)
+		st.set("selected_era", "gcw")
+		st.set("selected_faction", "alliance")
+		st.set("selected_map_id", cmap_s)
+		st.set("selected_ship_id", "xwing")
+		var b29_c: Node3D = bat19_scn.instantiate() as Node3D
+		root.add_child(b29_c)
+		await process_frame
+		await process_frame
+		var pl29_c: Node3D = b29_c.get("_player") as Node3D
+		var at29_c: Node = b29_c.get("_atmo_transition") as Node
+		var sr29_c: Node3D = b29_c.get("_surface_root") as Node3D
+		if pl29_c == null or at29_c == null or sr29_c == null:
+			push_error("SELFTEST: v0163 %s missing player/atmo_transition/surface_root" % cmap_s)
+			ok = false
+		else:
+			pl29_c.global_position = Vector3(0.0, 1480.0, 0.0)
+			at29_c.call("update_now")
+			if bool(at29_c.call("is_cloud_deck_visible_in_space")):
+				push_error("SELFTEST: v0163 %s cloud deck still visible in space at y=1480m" % cmap_s)
+				ok = false
+			if sr29_c.visible:
+				push_error("SELFTEST: v0163 %s _surface_root still visible in space at y=1480m" % cmap_s)
+				ok = false
+			if cmap_s == "scarif":
+				if not FileAccess.file_exists("res://assets/planets/death_star_1_globe.png"):
+					push_error("SELFTEST: v0163 missing assets/planets/death_star_1_globe.png")
+					ok = false
+				b29_c.call("setup_scarif_surface_ds_preview")
+				await process_frame
+				var we29_s: WorldEnvironment = b29_c.get("_world_env") as WorldEnvironment
+				var sm29_s: ShaderMaterial = null
+				if we29_s != null and we29_s.environment != null and we29_s.environment.sky != null:
+					sm29_s = we29_s.environment.sky.sky_material as ShaderMaterial
+				var ds_a29: float = float(sm29_s.get_shader_parameter("scarif_ds_alpha")) if sm29_s != null else 0.0
+				var ds_t29: Variant = sm29_s.get_shader_parameter("scarif_ds_tex") if sm29_s != null else null
+				if ds_a29 < 0.95 or ds_t29 == null:
+					push_error("SELFTEST: v0163 Scarif surface DS1 preview failed (alpha=%.2f tex=%s)" % [ds_a29, str(ds_t29)])
+					ok = false
+		b29_c.queue_free()
+		await process_frame
+		await process_frame
+		cat.call("clear_scene_cache")
+
+	# 29.2 Endor Death Star II Film Skybox & Superlaser (no primitive core_g sphere)
+	st.set("selected_era", "gcw")
+	st.set("selected_faction", "alliance")
+	st.set("selected_map_id", "endor_executor")
+	st.set("selected_ship_id", "xwing")
+	var b29_e: Node3D = bat19_scn.instantiate() as Node3D
+	root.add_child(b29_e)
+	await process_frame
+	await process_frame
+	var ds2_29: Node = b29_e.find_child("SkyboxDeathStarII", true, false)
+	var dish_29: Node = ds2_29.find_child("DS2_Dish", true, false) if ds2_29 != null else null
+	var laser_29: Node = b29_e.find_child("EndorSuperlaser", true, false)
+	var core_g_29: Node = b29_e.find_child("core_g", true, false)
+	if ds2_29 == null or dish_29 == null or laser_29 == null:
+		push_error("SELFTEST: v0163 Endor DS2 missing node (ds2=%s dish=%s laser=%s)" % [str(ds2_29), str(dish_29), str(laser_29)])
+		ok = false
+	if core_g_29 != null:
+		push_error("SELFTEST: v0163 Endor DS2 still contains primitive core_g sphere!")
+		ok = false
+	b29_e.queue_free()
+	await process_frame
+	await process_frame
+	cat.call("clear_scene_cache")
+
+	# 29.3 Mandalore Night of a Thousand Tears Firestorm
+	st.set("selected_era", "gcw")
+	st.set("selected_faction", "alliance")
+	st.set("selected_map_id", "mandalore")
+	st.set("selected_ship_id", "xwing")
+	var b29_m: Node3D = bat19_scn.instantiate() as Node3D
+	root.add_child(b29_m)
+	await process_frame
+	await process_frame
+	var mfs29: Node = b29_m.find_child("MandaloreFirestorm", true, false)
+	if mfs29 == null:
+		push_error("SELFTEST: v0163 Mandalore missing MandaloreFirestorm node")
+		ok = false
+	else:
+		var fb_cols29: int = 0
+		var shock_rings29: int = 0
+		for ch_m in mfs29.get_children():
+			if ch_m.name.begins_with("MandoFireballCol_"):
+				fb_cols29 += 1
+				for gch_m in ch_m.get_children():
+					if gch_m.name.begins_with("MandoShockwaveDust_"):
+						shock_rings29 += 1
+		if fb_cols29 < 6 or shock_rings29 < 6:
+			push_error("SELFTEST: v0163 MandaloreFirestorm insufficient columns/rings (cols=%d rings=%d)" % [fb_cols29, shock_rings29])
+			ok = false
+	b29_m.queue_free()
+	await process_frame
+	await process_frame
+	cat.call("clear_scene_cache")
+
+	# 29.4 Jakku Overhaul (sky_jakku.jpg, JakkuInflictorISD, NO JakkuAAFlakStreaks)
+	st.set("selected_era", "gcw")
+	st.set("selected_faction", "alliance")
+	st.set("selected_map_id", "jakku")
+	st.set("selected_ship_id", "xwing")
+	var b29_j: Node3D = bat19_scn.instantiate() as Node3D
+	root.add_child(b29_j)
+	await process_frame
+	await process_frame
+	var we29_j: WorldEnvironment = b29_j.get("_world_env") as WorldEnvironment
+	var sm29_j: ShaderMaterial = null
+	if we29_j != null and we29_j.environment != null and we29_j.environment.sky != null:
+		sm29_j = we29_j.environment.sky.sky_material as ShaderMaterial
+	var jsky_en29: float = float(sm29_j.get_shader_parameter("atmo_sky_tex_enabled")) if sm29_j != null else 0.0
+	var jsky_tex29: Texture2D = sm29_j.get_shader_parameter("atmo_sky_tex") as Texture2D if sm29_j != null else null
+	var jsky_exp29: Texture2D = cfx.call("_load_tex", "res://assets/skyboxes/sky_jakku.jpg") as Texture2D
+	var jinf29: Node = b29_j.find_child("JakkuInflictorISD", true, false)
+	var jflak29: Node = b29_j.find_child("JakkuAAFlakStreaks", true, false)
+	if not FileAccess.file_exists("res://assets/skyboxes/sky_jakku.jpg") or jsky_en29 < 0.5 or jsky_tex29 == null or (jsky_tex29.resource_path != "res://assets/skyboxes/sky_jakku.jpg" and jsky_tex29 != jsky_exp29):
+		push_error("SELFTEST: v0163 Jakku sky_jakku.jpg not active (en=%.1f path=%s)" % [jsky_en29, jsky_tex29.resource_path if jsky_tex29 != null else "null"])
+		ok = false
+	if jinf29 == null:
+		push_error("SELFTEST: v0163 Jakku missing JakkuInflictorISD")
+		ok = false
+	if jflak29 != null:
+		push_error("SELFTEST: v0163 Jakku still has JakkuAAFlakStreaks!")
+		ok = false
+	b29_j.queue_free()
+	await process_frame
+	await process_frame
+	cat.call("clear_scene_cache")
+
+	# 29.5 Starkiller Base Pure Ground Battle + Solar-Drain Darkening
+	var sk_th29: Dictionary = cat.call("get_theater", "starkiller_base") as Dictionary
+	if bool(sk_th29.get("orbital", true)):
+		push_error("SELFTEST: v0163 starkiller_base should have orbital == false")
+		ok = false
+	st.set("selected_era", "sequel")
+	st.set("selected_faction", "alliance")
+	st.set("selected_map_id", "starkiller_base")
+	st.set("selected_ship_id", "xwing_t70")
+	var b29_sk: Node3D = bat19_scn.instantiate() as Node3D
+	root.add_child(b29_sk)
+	await process_frame
+	await process_frame
+	var sk_osc29: Node = b29_sk.find_child("StarkillerOscillator", true, false)
+	var sk_pine29: Node = b29_sk.find_child("SnowPineForest", true, false)
+	var sk_sun29: DirectionalLight3D = b29_sk.get("_key_sun") as DirectionalLight3D
+	var we29_sk: WorldEnvironment = b29_sk.get("_world_env") as WorldEnvironment
+	var sm29_sk: ShaderMaterial = null
+	if we29_sk != null and we29_sk.environment != null and we29_sk.environment.sky != null:
+		sm29_sk = we29_sk.environment.sky.sky_material as ShaderMaterial
+	if sk_osc29 == null or sk_pine29 == null or sk_sun29 == null or sm29_sk == null:
+		push_error("SELFTEST: v0163 Starkiller missing oscillator/pines/sun/sky (osc=%s pine=%s)" % [str(sk_osc29), str(sk_pine29)])
+		ok = false
+	else:
+		b29_sk.call("setup_starkiller_preview", 0.05)
+		await process_frame
+		var day_e29: float = float(sk_sun29.light_energy)
+		b29_sk.call("setup_starkiller_preview", 0.85)
+		await process_frame
+		var night_e29: float = float(sk_sun29.light_energy)
+		var sk_dark29: float = float(sm29_sk.get_shader_parameter("starkiller_dark_t"))
+		var sk_dt29: float = float(b29_sk.call("get_starkiller_drain_t"))
+		if night_e29 >= 0.55 * day_e29 or sk_dark29 < 0.80 or absf(sk_dt29 - 0.85) > 0.05:
+			push_error("SELFTEST: v0163 Starkiller darkening failed (day_e=%.2f night_e=%.2f dark_t=%.2f drain_t=%.2f)" % [day_e29, night_e29, sk_dark29, sk_dt29])
+			ok = false
+	b29_sk.queue_free()
+	await process_frame
+	await process_frame
+	cat.call("clear_scene_cache")
+
+	# 29.6 Kamino Always-Unique Organic Forked Storm Lightning
+	st.set("selected_era", "clone_wars")
+	st.set("selected_faction", "alliance")
+	st.set("selected_map_id", "kamino")
+	st.set("selected_ship_id", "arc170")
+	var b29_k: Node3D = bat19_scn.instantiate() as Node3D
+	root.add_child(b29_k)
+	await process_frame
+	await process_frame
+	var wl29_k: Node3D = b29_k.get("_water_lightning") as Node3D
+	var pl29_k: Node3D = b29_k.get("_player") as Node3D
+	if wl29_k == null or pl29_k == null:
+		push_error("SELFTEST: v0163 Kamino missing _water_lightning or _player")
+		ok = false
+	else:
+		wl29_k.call("trigger_player_strike", pl29_k, null, true)
+		var sig1_29: Dictionary = wl29_k.call("get_last_bolt_signature") as Dictionary
+		wl29_k.call("trigger_player_strike", pl29_k, null, true)
+		var sig2_29: Dictionary = wl29_k.call("get_last_bolt_signature") as Dictionary
+		var s1_seed: int = int(sig1_29.get("seed", 0))
+		var s2_seed: int = int(sig2_29.get("seed", 0))
+		var s1_forks: int = int(sig1_29.get("fork_count", 0))
+		var s2_forks: int = int(sig2_29.get("fork_count", 0))
+		var s1_spine: PackedVector3Array = sig1_29.get("spine", PackedVector3Array()) as PackedVector3Array
+		var s2_spine: PackedVector3Array = sig2_29.get("spine", PackedVector3Array()) as PackedVector3Array
+		if s1_seed == s2_seed or s1_spine == s2_spine or s1_forks < 4 or s2_forks < 4:
+			push_error("SELFTEST: v0163 Kamino unique lightning check failed (seed1=%d seed2=%d forks1=%d forks2=%d spine_eq=%s)" % [
+				s1_seed, s2_seed, s1_forks, s2_forks, str(s1_spine == s2_spine)
+			])
+			ok = false
+	b29_k.queue_free()
+	await process_frame
+	await process_frame
+
+	st.set("selected_map_id", prev_map29)
+	st.set("selected_ship_id", prev_ship29)
+	st.set("selected_era", prev_era29)
+	st.set("selected_faction", prev_fac29)
+	st.set("arriving_from_hyperspace", prev_hyp29)
+	st.set("splitscreen_enabled", prev_split29)
+	st.set("explorer_mode", prev_exp29)
+	st.call("save_settings")
+	cat.call("clear_scene_cache")
+
+	print("SELFTEST_STATUS: ok=%s (ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=25, v0131RogueOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:

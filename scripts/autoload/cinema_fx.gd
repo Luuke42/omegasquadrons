@@ -80,6 +80,15 @@ uniform float atmo_moon2_ang = 0.044;
 uniform vec3 atmo_moon2_col : source_color = vec3(0.80, 0.88, 0.96);
 uniform float atmo_moon2_alpha = 0.68;
 
+// Scarif surface Death Star I composite (Rogue One daytime Rayleigh veil)
+uniform sampler2D scarif_ds_tex : source_color, filter_linear_mipmap, repeat_disable;
+uniform float scarif_ds_alpha = 0.0;
+uniform vec3 scarif_ds_dir = vec3(-0.22, 0.24, -0.94);
+uniform float scarif_ds_ang = 0.38;
+
+// Starkiller Base solar-drain darkening (0.0 daylight -> 0.5 crimson twilight -> 1.0 starry night)
+uniform float starkiller_dark_t = 0.0;
+
 float hash31(vec3 p) {
 	p = fract(p * 0.1031);
 	p += dot(p, p.yzx + 33.33);
@@ -237,6 +246,37 @@ vec3 apply_atmo_moon(vec3 d, vec3 sky_c, vec3 m_dir_raw, float m_ang, vec3 m_col
 	return moon_rgb + m_col * crescent_rim;
 }
 
+vec3 apply_scarif_death_star(vec3 d, vec3 sky_c) {
+	vec3 ds_dir = normalize(scarif_ds_dir);
+	float ang = acos(clamp(dot(d, ds_dir), -1.0, 1.0));
+	float r = ang / max(0.02, scarif_ds_ang);
+	if (r >= 1.04) {
+		return sky_c;
+	}
+	vec3 ref_u = abs(ds_dir.y) > 0.94 ? vec3(0.0, 0.0, -1.0) : vec3(0.0, 1.0, 0.0);
+	vec3 mr = normalize(cross(ds_dir, ref_u));
+	vec3 mu = normalize(cross(mr, ds_dir));
+	vec3 perp = d - ds_dir * dot(d, ds_dir);
+	float plen = length(perp);
+	vec3 perp_n = plen > 0.0001 ? perp / plen : mr;
+	vec2 ds_uv = vec2(0.5, 0.5) + vec2(dot(perp_n, mr), -dot(perp_n, mu)) * (r * 0.442);
+	vec4 ds_s = textureLod(scarif_ds_tex, clamp(ds_uv, vec2(0.002), vec2(0.998)), 0.0);
+	float disc_a = ds_s.a * (1.0 - smoothstep(0.985, 1.025, r));
+	if (disc_a <= 0.002) {
+		return sky_c;
+	}
+	// Lower limb dissolves gracefully into clouds & Scarif horizon mist
+	float horizon_vis = smoothstep(0.03, 0.24, d.y);
+	// Authentic Rogue One daytime Rayleigh veil: sunlit left arc & concave dish emerge softly
+	// through pale blue atmospheric scattering while shadowed right half melts into azure sky
+	float ds_luma = dot(ds_s.rgb, vec3(0.299, 0.587, 0.114));
+	float trans_k = mix(0.36, 0.58, smoothstep(0.12, 0.48, d.y));
+	vec3 ds_lit = sky_c * 0.88 + ds_s.rgb * vec3(0.93, 0.98, 1.05) * trans_k;
+	float lit_w = smoothstep(0.012, 0.20, ds_luma);
+	float blend_k = clamp(disc_a * scarif_ds_alpha * horizon_vis * mix(0.28, 0.94, lit_w), 0.0, 0.96);
+	return mix(sky_c, max(sky_c * 0.94, ds_lit), blend_k);
+}
+
 void sky() {
 	vec3 d = normalize(EYEDIR);
 
@@ -254,6 +294,7 @@ void sky() {
 	float temp = hash31(floor(d * 136.0) + 41.2);
 	vec3 st_col = mix(vec3(0.70, 0.85, 1.0), vec3(1.0, 0.90, 0.72), temp);
 	space_col += st_col * (s1 + s2) + vec3(0.96, 0.97, 1.0) * s3;
+	vec3 space_stars_only = space_col;
 
 	// 2. Companion moon / second AI globe (occludes stars cleanly)
 	if (moon_enabled > 0.5 && planet_alpha > 0.005) {
@@ -289,46 +330,72 @@ void sky() {
 	// 4. Full atmospheric sky (photorealistic 360 equirectangular skybox + HDR Mie sun/corona)
 	vec3 atmo_col = space_col;
 	if (atmo_blend > 0.005) {
+		float sk_t = clamp(starkiller_dark_t, 0.0, 1.0);
+		vec3 eff_zenith = zenith_col;
+		vec3 eff_mid = mid_col;
+		vec3 eff_horizon = horizon_col;
+		vec3 eff_ground = ground_col;
+		vec3 eff_sun_col = sun_col;
+		float eff_sun_size = sun_size;
+		float eff_sun_gain = sun_gain;
+		float eff_mie = mie_strength;
+		if (sk_t > 0.001) {
+			float t_twi = smoothstep(0.0, 0.50, sk_t);
+			float t_ngt = smoothstep(0.45, 1.0, sk_t);
+			vec3 twi_zen = vec3(0.07, 0.04, 0.10);
+			vec3 twi_mid = vec3(0.30, 0.09, 0.07);
+			vec3 twi_hor = vec3(0.76, 0.24, 0.09);
+			vec3 twi_gnd = vec3(0.14, 0.06, 0.06);
+			vec3 ngt_zen = vec3(0.004, 0.006, 0.014);
+			vec3 ngt_mid = vec3(0.010, 0.012, 0.024);
+			vec3 ngt_hor = vec3(0.032, 0.014, 0.018);
+			vec3 ngt_gnd = vec3(0.012, 0.014, 0.022);
+			eff_zenith = mix(mix(zenith_col, twi_zen, t_twi), ngt_zen, t_ngt);
+			eff_mid = mix(mix(mid_col, twi_mid, t_twi), ngt_mid, t_ngt);
+			eff_horizon = mix(mix(horizon_col, twi_hor, t_twi), ngt_hor, t_ngt);
+			eff_ground = mix(mix(ground_col, twi_gnd, t_twi), ngt_gnd, t_ngt);
+			eff_sun_col = mix(mix(sun_col, vec3(1.0, 0.28, 0.09), t_twi), vec3(0.75, 0.12, 0.05), t_ngt);
+			eff_sun_size = max(0.004, sun_size * (1.0 - 0.72 * sk_t));
+			eff_sun_gain = sun_gain * (1.0 - smoothstep(0.35, 0.96, sk_t));
+			eff_mie = mie_strength * (1.0 - smoothstep(0.50, 0.98, sk_t) * 0.88);
+		}
 		vec3 sd = normalize(sun_dir);
 		float sun_dot = max(dot(d, sd), 0.0);
 		float corona = pow(sun_dot, 8.0) * 0.55 + pow(sun_dot, 48.0) * 1.05;
-		float disk = smoothstep(1.0 - sun_size * 0.08, 1.0 - sun_size * 0.012, sun_dot);
+		float disk = smoothstep(1.0 - eff_sun_size * 0.08, 1.0 - eff_sun_size * 0.012, sun_dot);
 		vec3 sky_col;
 		if (atmo_sky_tex_enabled > 0.5) {
 			float u_raw = fract(atan(d.x, -d.z) / 6.2831853 + 0.5 + TIME * 0.00045);
 			float v = clamp(acos(clamp(d.y, -1.0, 1.0)) / 3.14159265, 0.004, 0.996);
-			float edge_w = smoothstep(0.0, 0.14, min(u_raw, 1.0 - u_raw));
-			vec3 c_main = texture(atmo_sky_tex, vec2(u_raw, v)).rgb;
-			vec3 c_alt = texture(atmo_sky_tex, vec2(fract(u_raw + 0.5), v)).rgb;
-			sky_col = mix(c_alt, c_main, edge_w);
+			sky_col = textureLod(atmo_sky_tex, vec2(u_raw, v), 0.0).rgb;
 			float h_mist = exp(-pow(d.y / 0.055, 2.0));
-			sky_col = mix(sky_col, horizon_col, h_mist * 0.42);
+			sky_col = mix(sky_col, eff_horizon, h_mist * 0.42);
 			if (d.y < -0.02) {
-				sky_col = mix(sky_col, ground_col, smoothstep(0.0, 0.42, -d.y - 0.02));
+				sky_col = mix(sky_col, eff_ground, smoothstep(0.0, 0.42, -d.y - 0.02));
 			}
-			sky_col += sun_col * (corona * mie_strength * 0.72 + disk * sun_gain * 0.85);
+			sky_col += eff_sun_col * (corona * eff_mie * 0.72 + disk * eff_sun_gain * 0.85);
 		} else {
 			float up = clamp(d.y, 0.0, 1.0);
 			float h_band = pow(1.0 - up, 3.2);
 			float warm_dust = pow(1.0 - up, 5.5);
-			sky_col = mix(mid_col, zenith_col, pow(up, 0.62));
-			sky_col = mix(sky_col, horizon_col, h_band);
-			float warm_k = clamp(sun_gain * 0.32, 0.0, 1.0);
-			sky_col += mix(horizon_col, vec3(1.0, 0.80, 0.48), warm_k) * warm_dust * (0.05 + 0.17 * warm_k);
+			sky_col = mix(eff_mid, eff_zenith, pow(up, 0.62));
+			sky_col = mix(sky_col, eff_horizon, h_band);
+			float warm_k = clamp(eff_sun_gain * 0.32, 0.0, 1.0);
+			sky_col += mix(eff_horizon, vec3(1.0, 0.80, 0.48), warm_k) * warm_dust * (0.05 + 0.17 * warm_k);
 			if (d.y < 0.0) {
-				sky_col = mix(horizon_col, ground_col, smoothstep(0.0, 0.35, -d.y));
+				sky_col = mix(eff_horizon, eff_ground, smoothstep(0.0, 0.35, -d.y));
 			}
 			float aureole = pow(sun_dot, 5.0) * 0.36;
-			sky_col += sun_col * (corona * mie_strength + aureole * mie_strength + disk * sun_gain);
+			sky_col += eff_sun_col * (corona * eff_mie + aureole * eff_mie + disk * eff_sun_gain);
 			float veil = pow(1.0 - clamp(abs(d.y), 0.0, 1.0), 10.0);
-			sky_col = mix(sky_col, horizon_col + sun_col * pow(sun_dot, 4.0) * 0.35, veil * 0.48);
+			sky_col = mix(sky_col, eff_horizon + eff_sun_col * pow(sun_dot, 4.0) * 0.35, veil * 0.48);
 		}
 
 		if (sun2_strength > 0.01) {
 			float s2d = max(dot(d, normalize(sun2_dir)), 0.0);
 			float c2 = pow(s2d, 14.0) * 0.45 + pow(s2d, 64.0) * 0.85;
-			float d2 = smoothstep(1.0 - sun_size * 0.048, 1.0 - sun_size * 0.008, s2d);
-			sky_col += sun2_col * (c2 * 0.55 + d2 * sun_gain * 0.82) * sun2_strength;
+			float d2 = smoothstep(1.0 - eff_sun_size * 0.048, 1.0 - eff_sun_size * 0.008, s2d);
+			sky_col += sun2_col * (c2 * 0.55 + d2 * eff_sun_gain * 0.82) * sun2_strength;
 		}
 		if (atmo_moon_enabled > 0.5) {
 			sky_col = apply_atmo_moon(d, sky_col, atmo_moon_dir, atmo_moon_ang, atmo_moon_col, atmo_moon_alpha, sd);
@@ -336,7 +403,14 @@ void sky() {
 		if (atmo_moon2_enabled > 0.5) {
 			sky_col = apply_atmo_moon(d, sky_col, atmo_moon2_dir, atmo_moon2_ang, atmo_moon2_col, atmo_moon2_alpha, sd);
 		}
+		if (scarif_ds_alpha > 0.005) {
+			sky_col = apply_scarif_death_star(d, sky_col);
+		}
 		atmo_col = sky_col * sky_gain;
+		if (sk_t > 0.001) {
+			float star_k = smoothstep(0.45, 0.98, sk_t) * smoothstep(-0.02, 0.34, d.y);
+			atmo_col = mix(atmo_col, space_stars_only, star_k);
+		}
 	}
 
 	// Stratospheric blend: horizon scatters earlier, zenith holds dark indigo longer
@@ -1117,20 +1191,22 @@ func _build_profile(theater: String) -> Dictionary:
 		"endor_executor":
 			d["tex"] = "res://assets/planets/endor_globe.jpg"
 			d["disc_r"] = 0.82
-			d["planet_dir"] = Vector3(-0.36, -0.38, -0.85).normalized()
-			d["planet_ang_rad"] = 0.54
-			d["planet_atmo_col"] = Color(0.24, 0.76, 0.92)
+			d["planet_dir"] = Vector3(0.30, -0.60, -0.74).normalized()
+			d["planet_ang_rad"] = 1.04
+			d["planet_gain"] = 1.22
+			d["planet_limb_gain"] = 0.92
+			d["planet_atmo_col"] = Color(0.24, 0.74, 1.0)
 			d["moon_tex"] = ""
 			d["nebula_a"] = Color(0.05, 0.16, 0.32)
 			d["nebula_b"] = Color(0.05, 0.22, 0.15)
 			d["nebula_strength"] = 0.58
-			d["orb_amb"] = 0.042
+			d["orb_amb"] = 0.038
 			d["orb_exp"] = 0.96
 			d["orb_sun_col"] = Color(1.0, 0.95, 0.86)
-			d["orb_sun_e"] = 3.65
-			d["orb_sun_rot"] = Vector3(-16.0, -78.0, 0.0)
+			d["orb_sun_e"] = 3.95
+			d["orb_sun_rot"] = Vector3(-14.0, 58.0, 0.0)
 			d["orb_fill_col"] = Color(0.32, 0.68, 0.98)
-			d["orb_fill_e"] = 0.08
+			d["orb_fill_e"] = 0.07
 		"death_star":
 			d["tex"] = "res://assets/planets/yavin_prime_globe.jpg"
 			d["disc_r"] = 0.80
@@ -1185,7 +1261,7 @@ func _build_profile(theater: String) -> Dictionary:
 			d["ground_col"] = Color(0.06, 0.42, 0.54)
 			d["cloud_lit_col"] = Color(1.0, 1.0, 0.98)
 			d["cloud_shd_col"] = Color(0.42, 0.66, 0.84)
-			d["sun_dir"] = Vector3(-0.32, 0.44, -0.84)
+			d["sun_dir"] = Vector3(-0.66, 0.40, -0.64)
 			d["sun_col"] = Color(1.0, 0.95, 0.82)
 			d["sun_size"] = 0.026
 			d["sun_gain"] = 3.4
@@ -1544,14 +1620,14 @@ func _build_profile(theater: String) -> Dictionary:
 			d["planet_ang_rad"] = 0.64
 			d["planet_atmo_col"] = Color(0.95, 0.44, 0.16)
 			d["orbital_start"] = false
-			d["zenith_col"] = Color(0.05, 0.06, 0.11)
-			d["mid_col"] = Color(0.24, 0.12, 0.10)
-			d["horizon_col"] = Color(0.76, 0.30, 0.10)
-			d["ground_col"] = Color(0.14, 0.06, 0.04)
-			d["cloud_lit_col"] = Color(0.96, 0.46, 0.18)
-			d["cloud_shd_col"] = Color(0.12, 0.08, 0.10)
+			d["zenith_col"] = Color(0.08, 0.05, 0.04)
+			d["mid_col"] = Color(0.36, 0.16, 0.06)
+			d["horizon_col"] = Color(0.98, 0.56, 0.16)
+			d["ground_col"] = Color(0.22, 0.09, 0.04)
+			d["cloud_lit_col"] = Color(1.0, 0.68, 0.24)
+			d["cloud_shd_col"] = Color(0.14, 0.07, 0.04)
 			d["sun_dir"] = Vector3(-0.32, 0.18, -0.93)
-			d["sun_col"] = Color(1.0, 0.56, 0.22)
+			d["sun_col"] = Color(1.0, 0.66, 0.24)
 			d["sun_size"] = 0.010
 			d["sun_gain"] = 0.16
 			d["cloud_cover"] = 0.76
@@ -1560,7 +1636,7 @@ func _build_profile(theater: String) -> Dictionary:
 			d["sky_gain"] = 0.86
 			d["surf_amb"] = 0.36
 			d["surf_exp"] = 0.94
-			d["fog_col"] = Color(0.18, 0.11, 0.10)
+			d["fog_col"] = Color(0.46, 0.24, 0.10)
 			d["fog_density"] = 0.00014
 			d["fog_aerial"] = 0.72
 			d["fog_sun_scatter"] = 0.36
@@ -1568,13 +1644,13 @@ func _build_profile(theater: String) -> Dictionary:
 			d["fog_height"] = -40.0
 			d["fog_height_density"] = 0.0014
 			d["vol_fog_density"] = 0.0009
-			d["vol_fog_albedo"] = Color(0.22, 0.16, 0.14)
+			d["vol_fog_albedo"] = Color(0.56, 0.28, 0.12)
 			d["vol_fog_aniso"] = 0.58
-			d["surf_sun_col"] = Color(1.0, 0.62, 0.30)
-			d["surf_sun_e"] = 2.95
+			d["surf_sun_col"] = Color(1.0, 0.72, 0.34)
+			d["surf_sun_e"] = 3.10
 			d["surf_sun_rot"] = Vector3(-22.0, -40.0, 0.0)
-			d["surf_fill_col"] = Color(0.36, 0.42, 0.54)
-			d["surf_fill_e"] = 0.46
+			d["surf_fill_col"] = Color(0.88, 0.42, 0.14)
+			d["surf_fill_e"] = 0.58
 			d["atmo_moon_enabled"] = 1.0
 			d["atmo_moon_dir"] = Vector3(0.26, 0.31, -0.91).normalized()
 			d["atmo_moon_ang"] = 0.084
@@ -1716,14 +1792,14 @@ func _build_profile(theater: String) -> Dictionary:
 			d["planet_ang_rad"] = 0.60
 			d["planet_atmo_col"] = Color(0.98, 0.78, 0.46)
 			d["orbital_start"] = false
-			d["zenith_col"] = Color(0.28, 0.40, 0.62)
-			d["mid_col"] = Color(0.76, 0.64, 0.46)
-			d["horizon_col"] = Color(0.94, 0.80, 0.54)
-			d["ground_col"] = Color(0.68, 0.52, 0.30)
-			d["cloud_lit_col"] = Color(1.0, 0.94, 0.78)
-			d["cloud_shd_col"] = Color(0.56, 0.44, 0.32)
+			d["zenith_col"] = Color(0.18, 0.44, 0.78)
+			d["mid_col"] = Color(0.56, 0.70, 0.80)
+			d["horizon_col"] = Color(0.96, 0.86, 0.66)
+			d["ground_col"] = Color(0.68, 0.54, 0.34)
+			d["cloud_lit_col"] = Color(1.0, 0.96, 0.84)
+			d["cloud_shd_col"] = Color(0.58, 0.52, 0.44)
 			d["sun_dir"] = Vector3(-0.36, 0.28, -0.89)
-			d["sun_col"] = Color(1.0, 0.94, 0.76)
+			d["sun_col"] = Color(1.0, 0.95, 0.78)
 			d["sun_size"] = 0.032
 			d["sun_gain"] = 3.4
 			d["cloud_cover"] = 0.28
@@ -1731,27 +1807,27 @@ func _build_profile(theater: String) -> Dictionary:
 			d["cloud_sharpness"] = 0.26
 			d["mie_strength"] = 0.68
 			d["sky_gain"] = 0.96
-			d["surf_amb"] = 0.36
+			d["surf_amb"] = 0.38
 			d["surf_exp"] = 0.92
-			d["fog_col"] = Color(0.92, 0.78, 0.52)
-			d["fog_density"] = 0.00042
+			d["fog_col"] = Color(0.92, 0.82, 0.64)
+			d["fog_density"] = 0.00028
 			d["fog_aerial"] = 0.86
 			d["fog_sun_scatter"] = 0.54
 			d["fog_energy"] = 1.28
 			d["fog_height"] = -10.0
-			d["fog_height_density"] = 0.0065
-			d["vol_fog_density"] = 0.00110
-			d["vol_fog_albedo"] = Color(0.96, 0.80, 0.52)
-			d["vol_fog_aniso"] = 0.68
-			d["surf_sun_col"] = Color(1.0, 0.90, 0.68)
-			d["surf_sun_e"] = 3.15
+			d["fog_height_density"] = 0.0048
+			d["vol_fog_density"] = 0.00055
+			d["vol_fog_albedo"] = Color(0.96, 0.86, 0.66)
+			d["vol_fog_aniso"] = 0.66
+			d["surf_sun_col"] = Color(1.0, 0.94, 0.78)
+			d["surf_sun_e"] = 3.25
 			d["surf_sun_rot"] = Vector3(-22.0, -42.0, 0.0)
-			d["surf_fill_col"] = Color(0.92, 0.76, 0.52)
-			d["surf_fill_e"] = 0.82
+			d["surf_fill_col"] = Color(0.86, 0.80, 0.66)
+			d["surf_fill_e"] = 0.74
 			d["atmo_moon_enabled"] = 1.0
 			d["atmo_moon_dir"] = Vector3(0.28, 0.30, -0.91).normalized()
 			d["atmo_moon_ang"] = 0.082
-			d["atmo_moon_col"] = Color(0.95, 0.88, 0.76)
+			d["atmo_moon_col"] = Color(0.96, 0.91, 0.82)
 			d["atmo_moon_alpha"] = 0.74
 		"lucrehulk_dock":
 			d["tex"] = "res://assets/planets/naboo_globe.jpg"
@@ -1882,10 +1958,44 @@ func _build_profile(theater: String) -> Dictionary:
 		"starkiller_base":
 			d["tex"] = ""
 			d["disc_r"] = 0.82
+			d["orbital_start"] = false
 			d["planet_enabled"] = 0.0
 			d["planet_atmo_col"] = Color(1.0, 0.22, 0.16)
-			d["nebula_a"] = Color(0.08, 0.02, 0.04)
+			d["nebula_a"] = Color(0.06, 0.03, 0.08)
 			d["nebula_b"] = Color(0.16, 0.04, 0.06)
+			d["nebula_strength"] = 0.48
+			d["zenith_col"] = Color(0.12, 0.34, 0.68)
+			d["mid_col"] = Color(0.36, 0.58, 0.82)
+			d["horizon_col"] = Color(0.84, 0.90, 0.96)
+			d["ground_col"] = Color(0.56, 0.66, 0.78)
+			d["cloud_lit_col"] = Color(0.96, 0.98, 1.0)
+			d["cloud_shd_col"] = Color(0.42, 0.54, 0.72)
+			d["sun_dir"] = Vector3(-0.28, 0.34, -0.90)
+			d["sun_col"] = Color(1.0, 0.95, 0.88)
+			d["sun_size"] = 0.032
+			d["sun_gain"] = 3.6
+			d["cloud_cover"] = 0.34
+			d["cloud_scale"] = 2.2
+			d["cloud_sharpness"] = 0.26
+			d["mie_strength"] = 0.52
+			d["sky_gain"] = 0.94
+			d["surf_amb"] = 0.36
+			d["surf_exp"] = 0.92
+			d["fog_col"] = Color(0.76, 0.84, 0.92)
+			d["fog_density"] = 0.00024
+			d["fog_aerial"] = 0.84
+			d["fog_sun_scatter"] = 0.42
+			d["fog_energy"] = 1.24
+			d["fog_height"] = -20.0
+			d["fog_height_density"] = 0.0030
+			d["vol_fog_density"] = 0.00042
+			d["vol_fog_albedo"] = Color(0.78, 0.86, 0.95)
+			d["vol_fog_aniso"] = 0.50
+			d["surf_sun_col"] = Color(0.98, 0.97, 1.0)
+			d["surf_sun_e"] = 3.20
+			d["surf_sun_rot"] = Vector3(-22.0, -40.0, 0.0)
+			d["surf_fill_col"] = Color(0.52, 0.74, 0.98)
+			d["surf_fill_e"] = 0.52
 			d["orb_amb"] = 0.14
 			d["orb_exp"] = 1.08
 			d["orb_sun_col"] = Color(1.0, 0.90, 0.84)
@@ -2173,7 +2283,7 @@ func apply_theater(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fil
 		"kessel": "res://assets/skyboxes/sky_geonosis.jpg",
 		"sullust": "res://assets/skyboxes/sky_sullust.jpg",
 		"mandalore": "res://assets/skyboxes/sky_mandalore.jpg",
-		"jakku": "res://assets/skyboxes/sky_geonosis.jpg",
+		"jakku": "res://assets/skyboxes/sky_jakku.jpg",
 	}
 	var stex_path: String = str(sky_map.get(theater, ""))
 	var stex: Texture2D = _load_tex(stex_path) if not stex_path.is_empty() else null
@@ -2214,10 +2324,67 @@ func apply_theater(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fil
 	sm.set_shader_parameter("atmo_moon2_col", p["atmo_moon2_col"])
 	sm.set_shader_parameter("atmo_moon2_alpha", float(p["atmo_moon2_alpha"]))
 
+	if theater == "scarif":
+		var ds_tex: Texture2D = _load_tex("res://assets/planets/death_star_1_globe.png")
+		if ds_tex != null:
+			sm.set_shader_parameter("scarif_ds_tex", ds_tex)
+	sm.set_shader_parameter("scarif_ds_alpha", 0.0)
+	sm.set_shader_parameter("scarif_ds_dir", Vector3(-0.22, 0.24, -0.94).normalized())
+	sm.set_shader_parameter("scarif_ds_ang", 0.38)
+	sm.set_shader_parameter("starkiller_dark_t", 0.0)
+
 	sky.sky_material = sm
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	world_env.environment = env
+
+func set_scarif_surface_death_star(world_env: WorldEnvironment, alpha: float) -> void:
+	if world_env == null or world_env.environment == null or world_env.environment.sky == null:
+		return
+	var sm: ShaderMaterial = world_env.environment.sky.sky_material as ShaderMaterial
+	if sm == null:
+		return
+	var a: float = clampf(alpha, 0.0, 1.0)
+	if a > 0.005:
+		var existing_tex: Variant = sm.get_shader_parameter("scarif_ds_tex")
+		if existing_tex == null:
+			var ds_tex: Texture2D = _load_tex("res://assets/planets/death_star_1_globe.png")
+			if ds_tex != null:
+				sm.set_shader_parameter("scarif_ds_tex", ds_tex)
+	sm.set_shader_parameter("scarif_ds_alpha", a)
+
+func apply_starkiller_drain(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fill_light: DirectionalLight3D, drain_t: float) -> void:
+	var t: float = clampf(drain_t, 0.0, 1.0)
+	var twi_k: float = clampf(t * 2.0, 0.0, 1.0)
+	var ngt_k: float = clampf((t - 0.48) / 0.52, 0.0, 1.0)
+	if world_env != null and world_env.environment != null:
+		var env: Environment = world_env.environment
+		if env.sky != null:
+			var sm: ShaderMaterial = env.sky.sky_material as ShaderMaterial
+			if sm != null:
+				sm.set_shader_parameter("starkiller_dark_t", t)
+		env.ambient_light_energy = lerpf(0.36, 0.08, t)
+		var fog_day: Color = Color(0.76, 0.84, 0.92)
+		var fog_twi: Color = Color(0.46, 0.18, 0.12)
+		var fog_ngt: Color = Color(0.05, 0.05, 0.10)
+		var cur_fog: Color = fog_day.lerp(fog_twi, twi_k).lerp(fog_ngt, ngt_k)
+		env.fog_light_color = cur_fog
+		env.fog_light_energy = lerpf(1.24, 0.42, t)
+		if env.volumetric_fog_enabled:
+			env.volumetric_fog_albedo = cur_fog
+		env.tonemap_exposure = lerpf(0.92, 1.08, ngt_k)
+	if key_sun != null:
+		var sun_day: Color = Color(0.98, 0.97, 1.0)
+		var sun_twi: Color = Color(1.0, 0.34, 0.14)
+		var sun_ngt: Color = Color(0.34, 0.24, 0.46)
+		key_sun.light_color = sun_day.lerp(sun_twi, twi_k).lerp(sun_ngt, ngt_k)
+		key_sun.light_energy = lerpf(3.2, 0.22, t)
+	if fill_light != null:
+		var fill_day: Color = Color(0.52, 0.74, 0.98)
+		var fill_twi: Color = Color(0.78, 0.26, 0.16)
+		var fill_ngt: Color = Color(0.26, 0.14, 0.28)
+		fill_light.light_color = fill_day.lerp(fill_twi, twi_k).lerp(fill_ngt, ngt_k)
+		fill_light.light_energy = lerpf(0.52, 0.14, t)
 
 func _disable_shadow_recursive(node: Node) -> void:
 	if node is GeometryInstance3D:
@@ -3188,6 +3355,7 @@ func build_textured_terrain(tex_prefix: String, tint_low: Color, tint_high: Colo
 			if dt_nrm != null:
 				mat.detail_normal = dt_nrm
 	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(mi)
 
 	if ocean_y > -9000.0:

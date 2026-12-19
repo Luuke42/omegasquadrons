@@ -1,6 +1,6 @@
 extends SceneTree
 
-# Dedicated Godot 4.8 Mobile Vulkan renderer verification & screenshot capture (v0.10.0).
+# Dedicated Godot 4.8 Mobile Vulkan renderer verification & screenshot capture (v0.16.3).
 # Run with: --rendering-method mobile --resolution 1280x600 --script res://tools/verify_mobile_vulkan.gd -- --mobile-preview
 # Strictly 7-bit ASCII.
 
@@ -102,7 +102,10 @@ func _run() -> void:
 		push_error("MOBILE_VERIFY: missing _touch_controls on Scarif")
 		ok = false
 	await _snap("02_mobile_scarif_touch.png")
-	await _bench_fps("SCARIF", 60)
+	var fps_s: float = await _bench_fps("SCARIF", 60)
+	if fps_s < 60.0:
+		push_error("MOBILE_VERIFY: SCARIF FPS %.1f < 60.0" % fps_s)
+		ok = false
 	bat_s.queue_free()
 	await _wait_frames(6)
 
@@ -121,7 +124,10 @@ func _run() -> void:
 	if tc_k != null:
 		tc_k.call("simulate_touch_state", 0.25, 0.08, 0.0, 0.62, false)
 	await _snap("03_mobile_kamino_ocean_touch.png")
-	await _bench_fps("KAMINO", 60)
+	var fps_k: float = await _bench_fps("KAMINO", 60)
+	if fps_k < 60.0:
+		push_error("MOBILE_VERIFY: KAMINO FPS %.1f < 60.0" % fps_k)
+		ok = false
 	bat_k.queue_free()
 	await _wait_frames(6)
 
@@ -141,7 +147,10 @@ func _run() -> void:
 		push_error("MOBILE_VERIFY: expected pad0 hint when gamepad connected!")
 		ok = false
 	await _snap("04_mobile_coruscant_gamepad_auto.png")
-	await _bench_fps("CORUSCANT", 60)
+	var fps_c: float = await _bench_fps("CORUSCANT", 60)
+	if fps_c < 60.0:
+		push_error("MOBILE_VERIFY: CORUSCANT FPS %.1f < 60.0" % fps_c)
+		ok = false
 
 	# 5. Mobile Pause Settings Overlay (check no vertical clipping on 1280x600 phone!)
 	st.call("set_simulated_gamepad", false)
@@ -168,8 +177,56 @@ func _run() -> void:
 	if tc_u != null:
 		tc_u.call("simulate_touch_state", -0.18, 0.04, 0.0, 0.68, false)
 	await _snap("06_mobile_umbara_fog.png")
-	await _bench_fps("UMBARA", 60)
+	var fps_u: float = await _bench_fps("UMBARA", 60)
+	if fps_u < 60.0:
+		push_error("MOBILE_VERIFY: UMBARA FPS %.1f < 60.0" % fps_u)
+		ok = false
 	bat_u.queue_free()
+	await _wait_frames(4)
+
+	# 7. Mandalore Firestorm under Mobile Vulkan
+	st.set("selected_era", "gcw")
+	st.set("selected_faction", "alliance")
+	st.set("selected_map_id", "mandalore")
+	st.set("selected_ship_id", "xwing")
+	var bat_m: Node3D = bat_scn.instantiate() as Node3D
+	root.add_child(bat_m)
+	await _wait_frames(18)
+	var fps_m: float = await _bench_fps("MANDALORE", 60)
+	if fps_m < 60.0:
+		push_error("MOBILE_VERIFY: MANDALORE FPS %.1f < 60.0" % fps_m)
+		ok = false
+	bat_m.queue_free()
+	await _wait_frames(4)
+
+	# 8. Starkiller Base Snow Pines & Oscillator under Mobile Vulkan
+	st.set("selected_era", "sequel")
+	st.set("selected_faction", "alliance")
+	st.set("selected_map_id", "starkiller_base")
+	st.set("selected_ship_id", "xwing_t70")
+	var bat_sk: Node3D = bat_scn.instantiate() as Node3D
+	root.add_child(bat_sk)
+	await _wait_frames(18)
+	var fps_sk: float = await _bench_fps("STARKILLER", 60)
+	if fps_sk < 60.0:
+		push_error("MOBILE_VERIFY: STARKILLER FPS %.1f < 60.0" % fps_sk)
+		ok = false
+	bat_sk.queue_free()
+	await _wait_frames(4)
+
+	# 9. Jakku Graveyard Overhaul under Mobile Vulkan
+	st.set("selected_era", "gcw")
+	st.set("selected_faction", "alliance")
+	st.set("selected_map_id", "jakku")
+	st.set("selected_ship_id", "xwing")
+	var bat_j: Node3D = bat_scn.instantiate() as Node3D
+	root.add_child(bat_j)
+	await _wait_frames(18)
+	var fps_j: float = await _bench_fps("JAKKU", 60)
+	if fps_j < 60.0:
+		push_error("MOBILE_VERIFY: JAKKU FPS %.1f < 60.0" % fps_j)
+		ok = false
+	bat_j.queue_free()
 	await _wait_frames(4)
 
 	st.call("clear_simulated_gamepad")
