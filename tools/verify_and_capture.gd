@@ -345,6 +345,10 @@ func _initialize() -> void:
 		quit(2)
 		return
 	print("SELFTEST_PASS")
+	for ua in OS.get_cmdline_user_args():
+		if ua == "--selftest-only":
+			quit(0)
+			return
 
 	# 1. Rear-3/4 close-up engine glow & material audit sheet (3x3)
 	await _capture_engine_audit(cat, _out_dir.path_join("gs_engine_audit.png"))
@@ -1347,9 +1351,9 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		push_error("SELFTEST: missing tools/rebel_voice_filter.py")
 		ok = false
 
-	# 17. v0.10.0 Mobile Performance, Touch Controls, Auto-Detect & APK Export Config
+	# 17. v0.10.0 / v0.11.0 Mobile Performance, Touch Controls, Auto-Detect & APK Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/version=\"0.10.0\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=6"]:
+	for req_pg in ["config/version=\"0.12.0\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=6"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required mobile entry: %s" % req_pg)
 			ok = false
@@ -1357,9 +1361,9 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	if ep_txt.is_empty() or not ("com.luuke42.godotsquadrons" in ep_txt and "architectures/arm64-v8a=true" in ep_txt and "gradle_build/use_gradle_build=false" in ep_txt):
 		push_error("SELFTEST: export_presets.cfg missing or invalid Android keys")
 		ok = false
-	var ci_txt := FileAccess.get_file_as_string("res://.github/workflows/android-apk.yml")
-	if ci_txt.is_empty() or not ("4.8-stable" in ci_txt and "apksigner" in ci_txt):
-		push_error("SELFTEST: .github/workflows/android-apk.yml missing or invalid")
+	var ci_txt := FileAccess.get_file_as_string("res://.github/workflows/godot-squadrons-apk.yml")
+	if ci_txt.is_empty() or not ("4.8-stable" in ci_txt and "apksigner" in ci_txt and "--latest=false" in ci_txt and "gs-v" in ci_txt):
+		push_error("SELFTEST: .github/workflows/godot-squadrons-apk.yml missing or invalid")
 		ok = false
 	var mtc_scr := ResourceLoader.load("res://scripts/ui/mobile_touch_controls.gd") as GDScript
 	if mtc_scr == null:
@@ -1409,12 +1413,234 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	st.set("mobile_preview_enabled", prev_mob)
 	st.set("mobile_control_mode", prev_mcm)
 	st.set("mobile_gfx_quality", prev_mgfx)
-	st.call("set_simulated_gamepad", false)
+	st.call("clear_simulated_gamepad")
 	root.scaling_3d_scale = 1.0
 	root.msaa_3d = Viewport.MSAA_2X
 	RenderingServer.directional_shadow_atlas_set_size(4096, true)
 
-	print("SELFTEST_STATUS: ok=%s (ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), pl_maps.size()])
+	# 18. v0.11.0 Browsergame Parity (Cockpit Muzzle Light, Cockpit Rain FX, Crash Archetypes, Shockwave Blasts, Star Wars Wipe & UI-Hide)
+	var lens_scr := ResourceLoader.load("res://scripts/vfx/cockpit_lens_fx.gd") as GDScript
+	var crash_scr := ResourceLoader.load("res://scripts/vfx/starship_crash_fx.gd") as GDScript
+	var wipe_scr := ResourceLoader.load("res://scripts/ui/star_wars_wipe.gd") as GDScript
+	if lens_scr == null or crash_scr == null or wipe_scr == null:
+		push_error("SELFTEST: v0.11.0 scripts failed to load")
+		ok = false
+	else:
+		var arch_checks := [
+			["tie_fighter", "tie"],
+			["xwing", "snub_sfoil"],
+			["ywing", "nacelle_bomber"],
+			["awing", "razor_interceptor"],
+			["vulture", "droid"],
+			["bwing", "asymmetric_heavy"],
+		]
+		for ac in arch_checks:
+			var got_a := str(crash_scr.call("get_crash_archetype", str(ac[0])))
+			if got_a != str(ac[1]):
+				push_error("SELFTEST: crash archetype mismatch for %s (%s != %s)" % [str(ac[0]), got_a, str(ac[1])])
+				ok = false
+		var hud_test_scr := ResourceLoader.load("res://scripts/ui/flight_hud.gd") as GDScript
+		var h_t: Node = hud_test_scr.new()
+		root.add_child(h_t)
+		await process_frame
+		h_t.call("set_cinematic_hud_hidden", true)
+		if not bool(h_t.call("is_cinematic_hud_hidden")) or (h_t.get("_canvas") as CanvasItem).visible:
+			push_error("SELFTEST: FlightHUD set_cinematic_hud_hidden(true) failed")
+			ok = false
+		h_t.call("set_cinematic_hud_hidden", false)
+		if bool(h_t.call("is_cinematic_hud_hidden")) or not (h_t.get("_canvas") as CanvasItem).visible:
+			push_error("SELFTEST: FlightHUD set_cinematic_hud_hidden(false) failed")
+			ok = false
+		h_t.queue_free()
+		await process_frame
+		var lw_t: Node = lens_scr.new()
+		var sw_t: Node = wipe_scr.new()
+		root.add_child(lw_t)
+		root.add_child(sw_t)
+		await process_frame
+		lw_t.call("update_state", 0.05, 0.9, 0.0, 155.0, true, 0.0, true, 0.85, -0.45, 0.60)
+		lw_t.call("update_state", 0.05, 0.9, 0.0, 155.0, true, 0.0, true, 0.85, -0.45, 0.60)
+		lw_t.call("update_state", 0.05, 0.9, 0.0, 155.0, true, 0.0, true, 0.85, -0.45, 0.60)
+		lw_t.call("update_state", 0.05, 0.9, 0.0, 155.0, true, 0.0, true, 0.85, -0.45, 0.60)
+		var rp: Dictionary = lw_t.call("get_rain_physics_state")
+		var rp_off: Vector2 = rp.get("flow_offset", Vector2.ZERO)
+		var rp_g: Vector2 = rp.get("steer_g", Vector2.ZERO)
+		if absf(rp_off.x) <= 0.05 or float(rp.get("radial_phase", 0.0)) <= 0.15 or absf(rp_g.x) <= 0.25 or absf(float(rp.get("steer_roll", 0.0))) <= 0.20:
+			push_error("SELFTEST: steering-reactive cockpit rain physics failed (%s)" % str(rp))
+			ok = false
+		var cfx_h := root.get_node_or_null("CinemaFX")
+		if cfx_h != null:
+			var hp: Dictionary = cfx_h.call("get_theater_profile", "hoth")
+			if float(hp.get("atmo_moon_enabled", 0.0)) <= 0.5 or float(hp.get("atmo_moon2_enabled", 0.0)) <= 0.5:
+				push_error("SELFTEST: Hoth daytime atmospheric moons not enabled")
+				ok = false
+		lw_t.call("trigger_rain_preview", true, 0.5)
+		sw_t.call("set_preview_wipe", 0.5, "diagonal")
+		lw_t.queue_free()
+		sw_t.queue_free()
+		await process_frame
+
+	# 19. v0.11.0 Zero-Jitter Camera Switch & Frame-Order Audit
+	var prev_cam_m19: int = int(st.get("default_cam_mode"))
+	var prev_map19: String = str(st.get("selected_map_id"))
+	var prev_ship19: String = str(st.get("selected_ship_id"))
+	var prev_hyp19: bool = bool(st.get("arriving_from_hyperspace"))
+	var prev_split19: bool = bool(st.get("splitscreen_enabled"))
+	st.set("selected_era", "gcw")
+	st.set("selected_faction", "alliance")
+	st.set("selected_map_id", "coruscant")
+	st.set("selected_ship_id", "xwing")
+	st.set("default_cam_mode", 0)
+	st.set("arriving_from_hyperspace", false)
+	st.set("splitscreen_enabled", false)
+	var bat19_scn := ResourceLoader.load("res://scenes/starfighter_battle.tscn") as PackedScene
+	var bat19 := bat19_scn.instantiate() as Node3D
+	root.add_child(bat19)
+	for _f19 in range(6):
+		await process_frame
+	var pl19: Node3D = bat19.get("_player")
+	var hud19: Node = bat19.get("_hud")
+	if pl19 == null or hud19 == null:
+		push_error("SELFTEST: Section 19 missing player or hud")
+		ok = false
+	else:
+		if not (pl19.process_priority < bat19.process_priority and bat19.process_priority < hud19.process_priority):
+			push_error("SELFTEST: frame-order priority invalid (player=%d scene=%d hud=%d)" % [pl19.process_priority, bat19.process_priority, hud19.process_priority])
+			ok = false
+		var cam19: Camera3D = pl19.get("camera") as Camera3D
+		var ext19: float = float(pl19.get("_extent"))
+		if cam19 == null or not cam19.top_level:
+			push_error("SELFTEST: camera.top_level should be true in FERN")
+			ok = false
+		else:
+			# FERN -> NAH smooth ship-local blend (zero single-frame jump)
+			var pre_loc := pl19.global_transform.affine_inverse() * cam19.global_position
+			pl19.call("cycle_camera")
+			if float(pl19.get("_cam_blend_t")) >= 1.0:
+				push_error("SELFTEST: FERN->NAH did not trigger smooth blend")
+				ok = false
+			await process_frame
+			var post_loc := pl19.global_transform.affine_inverse() * cam19.global_position
+			if pre_loc.distance_to(post_loc) > ext19 * 0.6:
+				push_error("SELFTEST: FERN->NAH single-frame jump too large (%.2f)" % pre_loc.distance_to(post_loc))
+				ok = false
+			if not cam19.top_level:
+				push_error("SELFTEST: camera.top_level flipped in NAH")
+				ok = false
+			# NAH -> COCKPIT: top_level stays true AND boost FOV rises monotonically above 85.0
+			pl19.call("cycle_camera")
+			if not cam19.top_level:
+				push_error("SELFTEST: camera.top_level toggled off when entering COCKPIT")
+				ok = false
+			pl19.set("boost_t", 3.0)
+			var prev_fov := cam19.fov
+			for _cf in range(8):
+				await process_frame
+				if cam19.fov + 0.001 < prev_fov:
+					push_error("SELFTEST: cockpit FOV flickered backward (%.3f -> %.3f)" % [prev_fov, cam19.fov])
+					ok = false
+				prev_fov = cam19.fov
+			if cam19.fov <= 85.0:
+				push_error("SELFTEST: cockpit FOV stayed pinned near 84 (got %.2f)" % cam19.fov)
+				ok = false
+			# Rotate 110 deg inside Cockpit, then exit to FERN -> zero stale-heading whip
+			pl19.rotate_y(deg_to_rad(110.0))
+			await process_frame
+			await process_frame
+			pl19.call("cycle_camera")
+			var cfwd: Vector3 = pl19.get("_chase_fwd")
+			var sfwd: Vector3 = -pl19.global_transform.basis.z
+			if cfwd.dot(sfwd) <= 0.98:
+				push_error("SELFTEST: exiting COCKPIT left stale _chase_fwd (dot=%.3f)" % cfwd.dot(sfwd))
+				ok = false
+			if not cam19.top_level:
+				push_error("SELFTEST: camera.top_level invalid after exiting COCKPIT")
+				ok = false
+			# FREE ORBIT while flying -> ship-local smoothing keeps distance locked (< 1.0 m jitter)
+			pl19.call("_toggle_free_orbit")
+			for _of in range(6):
+				await process_frame
+			var d_min: float = 99999.0
+			var d_max: float = 0.0
+			for _dm in range(4):
+				await process_frame
+				var cd := cam19.global_position.distance_to(pl19.global_position)
+				d_min = minf(d_min, cd)
+				d_max = maxf(d_max, cd)
+			if (d_max - d_min) >= 1.0:
+				push_error("SELFTEST: FREE ORBIT distance drifted while flying (delta=%.3f m)" % (d_max - d_min))
+				ok = false
+	bat19.queue_free()
+	await process_frame
+	st.set("default_cam_mode", prev_cam_m19)
+	st.set("selected_map_id", prev_map19)
+	st.set("selected_ship_id", prev_ship19)
+	st.set("arriving_from_hyperspace", prev_hyp19)
+	st.set("splitscreen_enabled", prev_split19)
+	st.call("save_settings")
+
+	# 20. v0.12.0 Extended Theaters (25 total) & Flyable Lucrehulk / DS2 Reactor Interiors
+	var th_all: Array = cat.get("THEATERS")
+	if th_all.size() != 25:
+		push_error("SELFTEST: expected 25 chronological theaters, got %d" % th_all.size())
+		ok = false
+	for th_d in th_all:
+		var th_id := str(th_d.get("id", ""))
+		var card_p := str(th_d.get("card", ""))
+		if card_p.is_empty() or not FileAccess.file_exists(card_p):
+			push_error("SELFTEST: missing card image %s for theater %s" % [card_p, th_id])
+			ok = false
+		for sid in th_d.get("ally_ships", []):
+			if not all_ships.has(str(sid)):
+				push_error("SELFTEST: unknown ally ship %s in theater %s" % [str(sid), th_id])
+				ok = false
+		for sid in th_d.get("enemy_ships", []):
+			if not all_ships.has(str(sid)):
+				push_error("SELFTEST: unknown enemy ship %s in theater %s" % [str(sid), th_id])
+				ok = false
+		var prof20: Dictionary = cfx.call("get_theater_profile", th_id)
+		if prof20.is_empty():
+			push_error("SELFTEST: empty CinemaFX profile for theater %s" % th_id)
+			ok = false
+	var core_checks := [
+		["lucrehulk_dock", "clone_wars", "arc170", "LUCREHULK MAIN REACTOR"],
+		["naboo", "clone_wars", "n1", "LUCREHULK MAIN REACTOR"],
+		["ds2_reactor", "gcw", "falcon", "DS2 MAIN REACTOR"],
+	]
+	for cc in core_checks:
+		st.set("selected_map_id", str(cc[0]))
+		st.set("selected_era", str(cc[1]))
+		st.set("selected_faction", "alliance")
+		st.set("selected_ship_id", str(cc[2]))
+		st.set("arriving_from_hyperspace", false)
+		st.set("splitscreen_enabled", false)
+		var b20 := bat19_scn.instantiate() as Node3D
+		root.add_child(b20)
+		await process_frame
+		await process_frame
+		var xs_arr: Array = b20.get("_extra_subsystems")
+		var found_core: Node = null
+		for xs in xs_arr:
+			if xs != null and is_instance_valid(xs) and str(xs.get("display_name")) == str(cc[3]):
+				found_core = xs
+				break
+		if found_core == null or not bool(found_core.get("alive")):
+			push_error("SELFTEST: missing alive %s on %s" % [str(cc[3]), str(cc[0])])
+			ok = false
+		elif str(cc[0]) == "lucrehulk_dock":
+			found_core.call("apply_hit", 600.0, true)
+			if bool(found_core.get("alive")):
+				push_error("SELFTEST: %s did not die on lethal hit" % str(cc[3]))
+				ok = false
+		b20.queue_free()
+		await process_frame
+	st.set("selected_map_id", prev_map19)
+	st.set("selected_ship_id", prev_ship19)
+	st.set("arriving_from_hyperspace", prev_hyp19)
+	st.set("splitscreen_enabled", prev_split19)
+	st.call("save_settings")
+
+	print("SELFTEST_STATUS: ok=%s (ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=25, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:

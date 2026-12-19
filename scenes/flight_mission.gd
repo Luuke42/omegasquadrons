@@ -25,8 +25,16 @@ var _planet_key: String = "tatooine"
 const WATER_LIGHTNING_SCR := preload("res://scripts/vfx/water_lightning_fx.gd")
 const HYPERSPACE_ARRIVAL_SCR := preload("res://scripts/vfx/hyperspace_arrival.gd")
 const MOBILE_TOUCH_SCR := preload("res://scripts/ui/mobile_touch_controls.gd")
+const COCKPIT_LENS_SCR := preload("res://scripts/vfx/cockpit_lens_fx.gd")
+const STARSHIP_CRASH_SCR := preload("res://scripts/vfx/starship_crash_fx.gd")
+const STAR_WARS_WIPE_SCR := preload("res://scripts/ui/star_wars_wipe.gd")
 
 var _touch_controls: MobileTouchControls = null
+var _lens_fx: CockpitLensFX = null
+var _crash_fx: StarshipCrashFX = null
+var _sw_wipe: StarWarsWipe = null
+var _complete_fly_t: float = 0.0
+var _complete_wiped: bool = false
 var _mission_paused: bool = false
 var _mobile_drs_timer: float = 0.0
 var _mobile_drs_ema_fps: float = 60.0
@@ -45,6 +53,7 @@ var _complete: bool = false
 var _elapsed: float = 0.0
 
 func _ready() -> void:
+	process_priority = 5
 	_mission = ShipCatalog.get_mission(SquadronState.selected_mission_id)
 	_max_waves = int(_mission.get("waves", 3))
 	var mid: String = str(_mission.get("id", ""))
@@ -77,7 +86,15 @@ func _ready() -> void:
 	_vfx = SpaceVFX.new()
 	_vfx.player_neutral = SquadronState.explorer_mode
 	_vfx.player_landed_hit.connect(_on_player_intervened)
+	_vfx.explosion_spawned.connect(_on_explosion_spawned)
 	add_child(_vfx)
+
+	_lens_fx = COCKPIT_LENS_SCR.new()
+	add_child(_lens_fx)
+	_crash_fx = STARSHIP_CRASH_SCR.new()
+	add_child(_crash_fx)
+	_sw_wipe = STAR_WARS_WIPE_SCR.new()
+	add_child(_sw_wipe)
 
 	_hud = FlightHUD.new()
 	add_child(_hud)
@@ -111,6 +128,7 @@ func _ready() -> void:
 	add_child(_player)
 	var ship_id: String = SquadronState.selected_ship_id if not SquadronState.selected_ship_id.is_empty() else str(_mission.get("ship", "xwing"))
 	_player.setup(ship_id, SquadronState.selected_faction, _vfx)
+	_player.set_crash_fx(_crash_fx, _planet_key in ["coruscant", "death_star", "endor_executor"], -148.0 if _planet_key == "scarif" else -135.0, _planet_key == "scarif" or _planet_key == "kamino")
 	_vfx.register_target(_player)
 
 	_build_mission_world()
@@ -524,12 +542,14 @@ func _spawn_mission_forces() -> void:
 		es.neutral_observer = SquadronState.explorer_mode
 		es._player_target = _player
 		es.setup(enemy_ship, "empire", Vector3(20.0, 105.0, -200.0), randf_range(160.0, 360.0), float(i) * 0.92, _vfx)
+		es.set_crash_fx(_crash_fx, _planet_key in ["coruscant", "death_star", "endor_executor"], -148.0 if _planet_key == "scarif" else -135.0, _planet_key == "scarif" or _planet_key == "kamino")
 		_enemy_units.append(es)
 		_radar_contacts.append({"node": es, "team": "enemy"})
 	for i in range(3):
 		var als := AiSquadronShip.new()
 		add_child(als)
 		als.setup(str(_mission.get("ship", "xwing")), "alliance", Vector3(-80.0, 118.0, -140.0), randf_range(150.0, 310.0), float(i) * 2.0, _vfx)
+		als.set_crash_fx(_crash_fx, _planet_key in ["coruscant", "death_star", "endor_executor"], -148.0 if _planet_key == "scarif" else -135.0, _planet_key == "scarif" or _planet_key == "kamino")
 		_radar_contacts.append({"node": als, "team": "ally"})
 
 func _seed_action() -> void:
@@ -542,7 +562,28 @@ func _seed_action() -> void:
 	_vfx.spawn_explosion(Vector3(120.0, 120.0, -340.0), 4.2, Color(1.0, 0.54, 0.12))
 	_vfx.spawn_explosion(Vector3(-140.0, 62.0, -240.0), 3.4, Color(1.0, 0.46, 0.10))
 
+func _on_explosion_spawned(pos: Vector3, scale_val: float, col: Color) -> void:
+	if _lens_fx == null or _player == null or scale_val < 1.35:
+		return
+	var cam := _player.get_active_camera()
+	if cam == null or cam.is_position_behind(pos):
+		return
+	var dist := cam.global_position.distance_to(pos)
+	if dist > 680.0:
+		return
+	var sz := get_viewport().get_visible_rect().size
+	if sz.x < 10.0 or sz.y < 10.0:
+		return
+	var sp := cam.unproject_position(pos)
+	_lens_fx.trigger_flare(col, clampf((1.0 - dist / 680.0) * scale_val * 0.28, 0.0, 0.72), Vector2(sp.x / sz.x, sp.y / sz.y), 0.36)
+
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_F10 and _hud != null:
+		var hide_now := not _hud.is_cinematic_hud_hidden()
+		_hud.set_cinematic_hud_hidden(hide_now)
+		if _touch_controls != null:
+			_touch_controls.set_suppressed(hide_now)
+		return
 	if event.is_action_pressed("galaxy_map") or event.is_action_pressed("hangar_return"):
 		SquadronState.go_to("res://scenes/main_menu.tscn")
 
@@ -553,8 +594,12 @@ func _process(delta: float) -> void:
 	_elapsed += delta
 	_update_mobile_drs(delta)
 	if _touch_controls != null and _player != null:
-		var sup_t: bool = _mission_paused or (not _player.alive) or (_hyperspace_arrival != null and is_instance_valid(_hyperspace_arrival))
+		var sup_t: bool = _mission_paused or _complete or (_hud != null and _hud.is_cinematic_hud_hidden()) or (not _player.alive) or (_hyperspace_arrival != null and is_instance_valid(_hyperspace_arrival))
 		_touch_controls.set_suppressed(sup_t)
+	if _lens_fx != null and _player != null:
+		var rain_t := 0.84 if _planet_key == "kamino" else 0.0
+		var spray_t := clampf(1.0 - (_player.global_position.y - (-148.0)) / 36.0, 0.0, 1.0) if _planet_key == "scarif" else 0.0
+		_lens_fx.update_state(delta, rain_t, spray_t, _player.speed, int(_player.cam_mode) == 2, 0.0, _player.boost_t > 0.0, float(_player.get("_last_yaw_cmd")), float(_player.get("_last_pitch_cmd")), float(_player.get("_last_roll_in")))
 	if _water_lightning != null:
 		var m_pls: Array = [_player]
 		var m_huds: Dictionary = {_player: _hud}
@@ -572,6 +617,23 @@ func _process(delta: float) -> void:
 			_spawn_mission_forces()
 		else:
 			_complete = true
+			_complete_fly_t = 3.0
+			_complete_wiped = false
+			if _hud != null:
+				_hud.set_cinematic_hud_hidden(true)
+			if _lens_fx != null:
+				_lens_fx.trigger_flare(Color(0.38, 0.90, 1.0), 0.65, Vector2(0.5, 0.46), 0.85)
+	if _complete and not _complete_wiped:
+		_complete_fly_t -= delta
+		if _complete_fly_t <= 0.0:
+			_complete_wiped = true
+			var rev := func():
+				if _player != null: _player.set_paused(true)
+				if _hud != null: _hud.set_intermission(true, "MISSION COMPLETE", str(_mission.get("name", "MISSION")).to_upper())
+			if _sw_wipe != null:
+				_sw_wipe.play_wipe("diagonal", 0.90, rev)
+			else:
+				rev.call()
 	var status: String = "MISSION COMPLETE" if _complete else ("Wave %d/%d | %s" % [_wave, _max_waves, str(_mission.get("duration_hint", "3-5 min"))])
 	_sync_mission_hud(_player, _hud, status, alive_enemies)
 	if _player2 != null and _hud2 != null:

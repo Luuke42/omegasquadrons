@@ -47,6 +47,19 @@ var _wings_fold_t: float = 0.0
 var _cannon_markers: Array[Marker3D] = []
 var _cannon_i: int = 0
 var _extent: float = 10.0
+var _crash_fx: StarshipCrashFX = null
+var _crash_in_space: bool = false
+var _crash_floor_y: float = -135.0
+var _crash_is_water: bool = false
+
+func _ready() -> void:
+	process_priority = -8
+
+func set_crash_fx(cfx: StarshipCrashFX, in_space: bool, floor_y: float, is_water: bool) -> void:
+	_crash_fx = cfx
+	_crash_in_space = in_space
+	_crash_floor_y = floor_y
+	_crash_is_water = is_water
 
 func setup(p_ship_id: String, p_faction: String, center: Vector3, orbit_r: float, start_angle: float, p_vfx: SpaceVFX) -> void:
 	ship_id = p_ship_id
@@ -129,9 +142,11 @@ func apply_hit(dmg: float, from_player: bool) -> void:
 		alive = false
 		deaths += 1
 		visible = false
-		velocity_world = Vector3.ZERO
 		if _vfx != null:
-			_vfx.spawn_explosion(global_position, 2.4, Color(1.0, 0.58, 0.16), from_player)
+			_vfx.spawn_explosion(global_position, 2.2, Color(1.0, 0.58, 0.16), from_player)
+		if _crash_fx != null:
+			_crash_fx.spawn_crash(ship_id, global_transform, velocity_world, _vfx, _crash_in_space, _crash_floor_y, _crash_is_water)
+		velocity_world = Vector3.ZERO
 		destroyed.emit(self, from_player)
 
 func _pick_target() -> Node3D:

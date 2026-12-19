@@ -71,6 +71,7 @@ var _intermission_open: bool = false
 var _intermission_title: String = ""
 var _intermission_sub: String = ""
 var _paused: bool = false
+var _cinematic_hud_hidden: bool = false
 
 var _top_right: PanelContainer
 var _cam_btn: Button
@@ -103,6 +104,8 @@ var _im_sub_lbl: Label
 
 func _ready() -> void:
 	layer = 20
+	# Update HUD strictly AFTER PlayerStarfighter (-10), AI (-8), HyperspaceArrival (-5), and scene (5)
+	process_priority = 10
 	_canvas = _Order42Canvas.new()
 	_canvas.hud = self
 	_canvas.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -631,6 +634,18 @@ func set_pause_open(open: bool) -> void:
 func is_pause_open() -> bool:
 	return _paused
 
+func set_cinematic_hud_hidden(hidden: bool) -> void:
+	_cinematic_hud_hidden = hidden
+	if _canvas != null:
+		_canvas.visible = not hidden
+	if _top_right != null:
+		_top_right.visible = (not hidden) and (split_pane_index != 1)
+	if _explorer_bar != null:
+		_explorer_bar.visible = (not hidden) and _explorer_active
+
+func is_cinematic_hud_hidden() -> bool:
+	return _cinematic_hud_hidden
+
 func set_scoreboard_open(open: bool) -> void:
 	_scoreboard_open = open
 	_scoreboard_overlay.visible = open or _intermission_open
@@ -1033,7 +1048,7 @@ class _Order42Canvas extends Control:
 					if sp_s.x < 12 or sp_s.x > w - 12 or sp_s.y < 12 or sp_s.y > h - 12:
 						continue
 					var sd_scr := sp_s.distance_to(Vector2(cx, cy))
-					var s_col := Color(0.28, 0.88, 1.0) if bool(sub.get("is_shield_gen")) else Color(1.0, 0.72, 0.24)
+					var s_col := Color(0.28, 0.88, 1.0) if (sub.get("is_shield_gen") == true) else Color(1.0, 0.72, 0.24)
 					sub_entries.append({"node": sub, "sp": sp_s, "col": s_col, "dist": int(ppos_s.distance_to(spos))})
 					if sub == hud._lock_target or (best_sub != hud._lock_target and sd_scr < best_sub_d):
 						best_sub_d = sd_scr

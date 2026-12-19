@@ -24,6 +24,13 @@ var _lead_mat: StandardMaterial3D = null
 var _radar_root: Node3D = null
 var _radar_blips: Array[Dictionary] = []
 var _alt_label: Label3D = null
+var _vr_dash_light: OmniLight3D = null
+var _vr_muzzle_light: OmniLight3D = null
+var _vr_alert_light: OmniLight3D = null
+var _vr_muzzle_flash: float = 0.0
+var _vr_alert_flash: float = 0.0
+var _vr_muzzle_col: Color = Color(1.0, 0.28, 0.22)
+var _vr_alert_col: Color = Color(0.24, 0.88, 1.0)
 
 var _prev_lgrip: bool = false
 var _prev_rgrip: bool = false
@@ -65,6 +72,51 @@ func setup(ship_id: String, p_player: Node3D) -> void:
 
 	_build_holo_hud()
 	_build_3d_radar()
+	_build_cockpit_lights(ship_id)
+
+func _build_cockpit_lights(ship_id: String) -> void:
+	var sl := ship_id.to_lower()
+	var dash_col := Color(0.42, 0.82, 1.0)
+	if "vulture" in sl or "tridroid" in sl or "hyena" in sl:
+		dash_col = Color(1.0, 0.26, 0.16)
+	elif "laat" in sl:
+		dash_col = Color(0.42, 0.94, 0.62)
+	elif "tie" in sl or "lambda" in sl or "sentinel" in sl:
+		dash_col = Color(0.96, 0.44, 0.24)
+	_vr_dash_light = OmniLight3D.new()
+	_vr_dash_light.light_color = dash_col
+	_vr_dash_light.light_energy = 0.80
+	_vr_dash_light.omni_range = 3.2
+	_vr_dash_light.shadow_enabled = false
+	_vr_dash_light.light_volumetric_fog_energy = 0.0
+	_vr_dash_light.position = cockpit_eye + Vector3(0.0, 0.12, -0.36)
+	add_child(_vr_dash_light)
+
+	_vr_muzzle_light = OmniLight3D.new()
+	_vr_muzzle_light.light_color = _vr_muzzle_col
+	_vr_muzzle_light.light_energy = 0.0
+	_vr_muzzle_light.omni_range = 4.6
+	_vr_muzzle_light.shadow_enabled = false
+	_vr_muzzle_light.light_volumetric_fog_energy = 0.0
+	_vr_muzzle_light.position = cockpit_eye + Vector3(0.0, 0.24, -1.45)
+	add_child(_vr_muzzle_light)
+
+	_vr_alert_light = OmniLight3D.new()
+	_vr_alert_light.light_color = _vr_alert_col
+	_vr_alert_light.light_energy = 0.0
+	_vr_alert_light.omni_range = 3.4
+	_vr_alert_light.shadow_enabled = false
+	_vr_alert_light.light_volumetric_fog_energy = 0.0
+	_vr_alert_light.position = cockpit_eye + Vector3(0.0, 0.20, -0.18)
+	add_child(_vr_alert_light)
+
+func trigger_muzzle_flash(col: Color) -> void:
+	_vr_muzzle_col = col
+	_vr_muzzle_flash = 1.0
+
+func trigger_damage_flash(col: Color) -> void:
+	_vr_alert_col = col
+	_vr_alert_flash = 1.0
 
 func set_xr_camera_active(on: bool) -> void:
 	if xr_cam != null:
@@ -309,6 +361,16 @@ func _poll_xr_controllers(delta: float) -> void:
 
 func _process(delta: float) -> void:
 	_poll_xr_controllers(delta)
+	if _vr_muzzle_flash > 0.001:
+		_vr_muzzle_flash = maxf(0.0, _vr_muzzle_flash - delta * 8.5)
+	if _vr_alert_flash > 0.001:
+		_vr_alert_flash = maxf(0.0, _vr_alert_flash - delta * 4.2)
+	if _vr_muzzle_light != null:
+		_vr_muzzle_light.light_color = _vr_muzzle_col
+		_vr_muzzle_light.light_energy = _vr_muzzle_flash * 7.0
+	if _vr_alert_light != null:
+		_vr_alert_light.light_color = _vr_alert_col
+		_vr_alert_light.light_energy = _vr_alert_flash * 4.0
 
 func _update_arc(arr: Array[StandardMaterial3D], frac: float, lit_col: Color, dim_col: Color, lit_e: float) -> void:
 	var n: int = arr.size()

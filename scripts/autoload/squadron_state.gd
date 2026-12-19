@@ -1,7 +1,7 @@
 extends Node
 
 # Persistent state, flight settings, 2-player splitscreen config & multiplayer room context
-# for Godot Squadrons (v0.10.0). Strictly 7-bit ASCII.
+# for Godot Squadrons (v0.12.0). Strictly 7-bit ASCII.
 
 signal active_input_mode_changed(new_mode: String)
 signal mobile_settings_changed()
@@ -9,13 +9,13 @@ signal mobile_settings_changed()
 const SETTINGS_PATH: String = "user://settings.cfg"
 const INPUT_DEVICE_IDS: Array[String] = ["kbm", "kb2", "pad0", "pad1", "pad2", "pad3"]
 
-var app_version: String = "0.10.0"
+var app_version: String = "0.12.0"
 var mobile_preview_enabled: bool = false
 var mobile_control_mode: String = "auto" # "auto", "touch", "gamepad"
 var mobile_gfx_quality: String = "balanced" # "performance", "balanced", "high"
 var active_input_mode: String = "kbm" # "touch", "gamepad", "kbm"
 var _last_gamepad_activity_ms: int = 0
-var _simulated_gamepad_connected: bool = false
+var _simulated_gamepad_override: int = -1 # -1 = auto real hardware, 0 = force disconnected, 1 = force connected
 var pending_target_scene: String = ""
 var arriving_from_hyperspace: bool = false
 var hyperspace_wingmen_ids: Array[String] = []
@@ -102,8 +102,10 @@ func is_mobile_mode() -> bool:
 	return is_mobile_platform() or RenderingServer.get_current_rendering_method() == "mobile"
 
 func has_real_gamepad() -> bool:
-	if _simulated_gamepad_connected:
+	if _simulated_gamepad_override == 1:
 		return true
+	if _simulated_gamepad_override == 0:
+		return false
 	var phantom_words := ["fingerprint", "uinput", "gpio", "pwrkey", "sensor", "touchscreen", "accelerometer", "gyro"]
 	for jid in Input.get_connected_joypads():
 		var nm := Input.get_joy_name(jid).strip_edges().to_lower()
@@ -185,8 +187,12 @@ func cycle_mobile_gfx_quality() -> String:
 	return mobile_gfx_quality
 
 func set_simulated_gamepad(connected: bool) -> void:
-	_simulated_gamepad_connected = connected
+	_simulated_gamepad_override = 1 if connected else 0
 	_on_joy_connection_changed(0, connected)
+
+func clear_simulated_gamepad() -> void:
+	_simulated_gamepad_override = -1
+	_recompute_active_input_mode(true)
 
 func get_display_version() -> String:
 	return "v%s" % app_version

@@ -68,6 +68,18 @@ uniform float cloud_sharpness = 0.30;
 uniform float mie_strength = 0.58;
 uniform float sky_gain = 0.88;
 
+// Daytime atmospheric skybox moons (physical crescent/gibbous phase with Rayleigh sky veil)
+uniform float atmo_moon_enabled = 0.0;
+uniform vec3 atmo_moon_dir = vec3(0.30, 0.34, -0.89);
+uniform float atmo_moon_ang = 0.088;
+uniform vec3 atmo_moon_col : source_color = vec3(0.86, 0.92, 0.98);
+uniform float atmo_moon_alpha = 0.82;
+uniform float atmo_moon2_enabled = 0.0;
+uniform vec3 atmo_moon2_dir = vec3(0.47, 0.25, -0.84);
+uniform float atmo_moon2_ang = 0.044;
+uniform vec3 atmo_moon2_col : source_color = vec3(0.80, 0.88, 0.96);
+uniform float atmo_moon2_alpha = 0.68;
+
 float hash31(vec3 p) {
 	p = fract(p * 0.1031);
 	p += dot(p, p.yzx + 33.33);
@@ -180,6 +192,48 @@ vec4 sample_globe(vec3 d, sampler2D tex, vec3 center_dir, vec3 up_hint, float ro
 	return vec4(col, cov);
 }
 
+vec3 apply_atmo_moon(vec3 d, vec3 sky_c, vec3 m_dir_raw, float m_ang, vec3 m_col, float m_alpha, vec3 s_dir) {
+	vec3 m_dir = normalize(m_dir_raw);
+	float ang = acos(clamp(dot(d, m_dir), -1.0, 1.0));
+	float r = ang / max(0.008, m_ang);
+	if (r >= 1.06) {
+		return sky_c;
+	}
+	vec3 ref_u = abs(m_dir.y) > 0.94 ? vec3(0.0, 0.0, -1.0) : vec3(0.0, 1.0, 0.0);
+	vec3 mr = normalize(cross(m_dir, ref_u));
+	vec3 mu = normalize(cross(mr, m_dir));
+	vec3 perp = d - m_dir * dot(d, m_dir);
+	float plen = length(perp);
+	vec3 perp_n = plen > 0.0001 ? perp / plen : mr;
+	float u_x = dot(perp_n, mr) * r;
+	float u_y = dot(perp_n, mu) * r;
+	float z = sqrt(max(0.0, 1.0 - min(1.0, r * r)));
+	vec3 sph_n = normalize(mr * u_x + mu * u_y - m_dir * z);
+
+	// Multi-scale procedural lunar highlands, maria & craters (zero extra samplers)
+	float maria = smoothstep(0.32, 0.72, n3(sph_n * 3.8 + m_dir * 4.3));
+	float craters = n3(sph_n * 11.5 + vec3(2.1, -1.4, 3.7)) * 0.55 + n3(sph_n * 24.0 - vec3(1.3, 4.2, 0.8)) * 0.45;
+	float crater_rim = smoothstep(0.56, 0.82, craters) * 0.22 - smoothstep(0.20, 0.44, craters) * 0.16;
+	float albedo = clamp(mix(0.64, 1.04, maria) + crater_rim, 0.48, 1.15);
+
+	// Sun-side gibbous phase lighting so sunlit side always faces sun_dir cleanly
+	vec3 s_perp = s_dir - m_dir * dot(s_dir, m_dir);
+	vec3 s_side = length(s_perp) > 0.001 ? normalize(s_perp) : normalize(mr + mu * 0.5);
+	vec3 m_light = normalize(s_side * 0.76 - m_dir * 0.65);
+	float ndl = dot(sph_n, m_light);
+	float lit = smoothstep(-0.10, 0.56, ndl);
+	float limb = 0.82 + 0.18 * pow(z, 0.45);
+	float disc = 1.0 - smoothstep(0.955, 1.015, r);
+
+	// Daytime Rayleigh atmospheric veil: sunlit face stands out crisply while shadowed limb blends into sky_c
+	vec3 lit_face = m_col * albedo * limb * (0.48 + 0.78 * lit);
+	float elev_vis = smoothstep(-0.02, 0.12, d.y);
+	float blend_k = disc * m_alpha * elev_vis * (0.14 + 0.86 * lit);
+	vec3 moon_rgb = mix(sky_c, max(sky_c * 0.92, lit_face), blend_k);
+	float crescent_rim = disc * pow(max(0.0, 1.0 - z), 2.2) * smoothstep(0.10, 0.75, ndl) * 0.16 * m_alpha * elev_vis;
+	return moon_rgb + m_col * crescent_rim;
+}
+
 void sky() {
 	vec3 d = normalize(EYEDIR);
 
@@ -266,6 +320,12 @@ void sky() {
 			float c2 = pow(s2d, 14.0) * 0.45 + pow(s2d, 64.0) * 0.85;
 			float d2 = smoothstep(1.0 - sun_size * 0.048, 1.0 - sun_size * 0.008, s2d);
 			sky_col += sun2_col * (c2 * 0.55 + d2 * sun_gain * 0.82) * sun2_strength;
+		}
+		if (atmo_moon_enabled > 0.5) {
+			sky_col = apply_atmo_moon(d, sky_col, atmo_moon_dir, atmo_moon_ang, atmo_moon_col, atmo_moon_alpha, sd);
+		}
+		if (atmo_moon2_enabled > 0.5) {
+			sky_col = apply_atmo_moon(d, sky_col, atmo_moon2_dir, atmo_moon2_ang, atmo_moon2_col, atmo_moon2_alpha, sd);
 		}
 		atmo_col = sky_col * sky_gain;
 	}
@@ -964,6 +1024,16 @@ func _build_profile(theater: String) -> Dictionary:
 		"sun2_dir": Vector3(-0.22, 0.31, -0.92),
 		"sun2_col": Color(1.0, 0.64, 0.34),
 		"sun2_strength": 0.0,
+		"atmo_moon_enabled": 0.0,
+		"atmo_moon_dir": Vector3(0.30, 0.34, -0.89).normalized(),
+		"atmo_moon_ang": 0.088,
+		"atmo_moon_col": Color(0.86, 0.92, 0.98),
+		"atmo_moon_alpha": 0.82,
+		"atmo_moon2_enabled": 0.0,
+		"atmo_moon2_dir": Vector3(0.47, 0.25, -0.84).normalized(),
+		"atmo_moon2_ang": 0.044,
+		"atmo_moon2_col": Color(0.80, 0.88, 0.96),
+		"atmo_moon2_alpha": 0.68,
 		"cloud_cover": 0.52,
 		"cloud_scale": 2.1,
 		"cloud_sharpness": 0.30,
@@ -1138,6 +1208,11 @@ func _build_profile(theater: String) -> Dictionary:
 			d["surf_fill_col"] = Color(0.32, 0.80, 0.96)
 			d["orb_fill_e"] = 0.15
 			d["surf_fill_e"] = 0.48
+			d["atmo_moon_enabled"] = 1.0
+			d["atmo_moon_dir"] = Vector3(0.32, 0.36, -0.87).normalized()
+			d["atmo_moon_ang"] = 0.068
+			d["atmo_moon_col"] = Color(0.88, 0.96, 1.0)
+			d["atmo_moon_alpha"] = 0.66
 		"bespin_sunset":
 			d["tex"] = "res://assets/planets/bespin_globe.jpg"
 			d["disc_r"] = 0.77
@@ -1177,6 +1252,11 @@ func _build_profile(theater: String) -> Dictionary:
 			d["surf_sun_rot"] = Vector3(-22.0, -34.0, 0.0)
 			d["surf_fill_col"] = Color(1.0, 0.80, 0.56)
 			d["surf_fill_e"] = 1.15
+			d["atmo_moon_enabled"] = 1.0
+			d["atmo_moon_dir"] = Vector3(0.34, 0.32, -0.88).normalized()
+			d["atmo_moon_ang"] = 0.062
+			d["atmo_moon_col"] = Color(1.0, 0.80, 0.62)
+			d["atmo_moon_alpha"] = 0.64
 		"bespin_day":
 			d["tex"] = "res://assets/planets/bespin_globe.jpg"
 			d["disc_r"] = 0.77
@@ -1216,6 +1296,11 @@ func _build_profile(theater: String) -> Dictionary:
 			d["surf_sun_rot"] = Vector3(-24.0, -28.0, 0.0)
 			d["surf_fill_col"] = Color(0.96, 0.94, 0.88)
 			d["surf_fill_e"] = 1.10
+			d["atmo_moon_enabled"] = 1.0
+			d["atmo_moon_dir"] = Vector3(0.34, 0.32, -0.88).normalized()
+			d["atmo_moon_ang"] = 0.062
+			d["atmo_moon_col"] = Color(0.96, 0.90, 0.82)
+			d["atmo_moon_alpha"] = 0.64
 		"hoth":
 			d["tex"] = "res://assets/planets/hoth_globe.jpg"
 			d["disc_r"] = 0.77
@@ -1255,6 +1340,16 @@ func _build_profile(theater: String) -> Dictionary:
 			d["surf_sun_rot"] = Vector3(-20.0, -48.0, 0.0)
 			d["surf_fill_col"] = Color(0.56, 0.78, 1.0)
 			d["surf_fill_e"] = 0.52
+			d["atmo_moon_enabled"] = 1.0
+			d["atmo_moon_dir"] = Vector3(0.24, 0.29, -0.926).normalized()
+			d["atmo_moon_ang"] = 0.095
+			d["atmo_moon_col"] = Color(0.90, 0.95, 1.0)
+			d["atmo_moon_alpha"] = 0.88
+			d["atmo_moon2_enabled"] = 1.0
+			d["atmo_moon2_dir"] = Vector3(0.41, 0.21, -0.888).normalized()
+			d["atmo_moon2_ang"] = 0.046
+			d["atmo_moon2_col"] = Color(0.84, 0.91, 0.99)
+			d["atmo_moon2_alpha"] = 0.74
 		"geonosis":
 			d["tex"] = "res://assets/planets/geonosis_globe.jpg"
 			d["disc_r"] = 0.50
@@ -1296,6 +1391,11 @@ func _build_profile(theater: String) -> Dictionary:
 			d["surf_sun_rot"] = Vector3(-18.0, 38.0, 0.0)
 			d["surf_fill_col"] = Color(0.86, 0.68, 0.40)
 			d["surf_fill_e"] = 0.52
+			d["atmo_moon_enabled"] = 1.0
+			d["atmo_moon_dir"] = Vector3(0.30, 0.32, -0.90).normalized()
+			d["atmo_moon_ang"] = 0.078
+			d["atmo_moon_col"] = Color(0.98, 0.84, 0.62)
+			d["atmo_moon_alpha"] = 0.64
 		"tatooine":
 			d["tex"] = "res://assets/planets/tatooine_globe.jpg"
 			d["disc_r"] = 0.83
@@ -1337,6 +1437,16 @@ func _build_profile(theater: String) -> Dictionary:
 			d["surf_sun_rot"] = Vector3(-26.0, -52.0, 0.0)
 			d["surf_fill_col"] = Color(0.50, 0.74, 1.0)
 			d["surf_fill_e"] = 0.44
+			d["atmo_moon_enabled"] = 1.0
+			d["atmo_moon_dir"] = Vector3(0.34, 0.30, -0.89).normalized()
+			d["atmo_moon_ang"] = 0.072
+			d["atmo_moon_col"] = Color(0.96, 0.90, 0.80)
+			d["atmo_moon_alpha"] = 0.76
+			d["atmo_moon2_enabled"] = 1.0
+			d["atmo_moon2_dir"] = Vector3(0.48, 0.22, -0.85).normalized()
+			d["atmo_moon2_ang"] = 0.038
+			d["atmo_moon2_col"] = Color(0.92, 0.86, 0.76)
+			d["atmo_moon2_alpha"] = 0.64
 		"sullust":
 			d["tex"] = "res://assets/planets/sullust_globe.jpg"
 			d["disc_r"] = 0.82
@@ -1456,6 +1566,11 @@ func _build_profile(theater: String) -> Dictionary:
 			d["surf_sun_rot"] = Vector3(-22.0, -40.0, 0.0)
 			d["surf_fill_col"] = Color(0.36, 0.42, 0.54)
 			d["surf_fill_e"] = 0.46
+			d["atmo_moon_enabled"] = 1.0
+			d["atmo_moon_dir"] = Vector3(0.26, 0.31, -0.91).normalized()
+			d["atmo_moon_ang"] = 0.084
+			d["atmo_moon_col"] = Color(0.86, 0.72, 0.62)
+			d["atmo_moon_alpha"] = 0.72
 		"balmorra":
 			d["tex"] = "res://assets/planets/balmorra_globe.jpg"
 			d["disc_r"] = 0.75
@@ -1623,6 +1738,204 @@ func _build_profile(theater: String) -> Dictionary:
 			d["surf_sun_rot"] = Vector3(-22.0, -42.0, 0.0)
 			d["surf_fill_col"] = Color(0.92, 0.76, 0.52)
 			d["surf_fill_e"] = 0.82
+			d["atmo_moon_enabled"] = 1.0
+			d["atmo_moon_dir"] = Vector3(0.28, 0.30, -0.91).normalized()
+			d["atmo_moon_ang"] = 0.082
+			d["atmo_moon_col"] = Color(0.95, 0.88, 0.76)
+			d["atmo_moon_alpha"] = 0.74
+		"lucrehulk_dock":
+			d["tex"] = "res://assets/planets/naboo_globe.jpg"
+			d["disc_r"] = 0.84
+			d["planet_dir"] = Vector3(0.06, -0.68, -0.73).normalized()
+			d["planet_ang_rad"] = 0.64
+			d["planet_atmo_col"] = Color(0.32, 0.78, 1.0)
+			d["nebula_a"] = Color(0.02, 0.07, 0.16)
+			d["nebula_b"] = Color(0.06, 0.05, 0.14)
+			d["orb_amb"] = 0.14
+			d["orb_exp"] = 1.08
+			d["orb_sun_col"] = Color(1.0, 0.96, 0.86)
+			d["orb_sun_e"] = 4.9
+			d["orb_sun_rot"] = Vector3(-16.0, -54.0, 0.0)
+			d["orb_fill_col"] = Color(0.34, 0.68, 1.0)
+			d["orb_fill_e"] = 0.24
+		"fondor":
+			d["tex"] = "res://assets/planets/corellia_globe.jpg"
+			d["disc_r"] = 0.82
+			d["planet_dir"] = Vector3(0.34, -0.38, -0.86).normalized()
+			d["planet_ang_rad"] = 0.56
+			d["planet_atmo_col"] = Color(0.42, 0.74, 0.98)
+			d["nebula_a"] = Color(0.05, 0.08, 0.16)
+			d["nebula_b"] = Color(0.14, 0.08, 0.12)
+			d["orb_amb"] = 0.13
+			d["orb_exp"] = 1.06
+			d["orb_sun_col"] = Color(1.0, 0.92, 0.78)
+			d["orb_sun_e"] = 5.1
+			d["orb_sun_rot"] = Vector3(-18.0, 48.0, 0.0)
+			d["orb_fill_col"] = Color(0.38, 0.68, 1.0)
+			d["orb_fill_e"] = 0.22
+		"star_forge":
+			d["tex"] = "res://assets/planets/tatooine_globe.jpg"
+			d["disc_r"] = 0.78
+			d["planet_dir"] = Vector3(-0.42, -0.34, -0.84).normalized()
+			d["planet_ang_rad"] = 0.48
+			d["planet_atmo_col"] = Color(1.0, 0.54, 0.20)
+			d["nebula_a"] = Color(0.14, 0.04, 0.06)
+			d["nebula_b"] = Color(0.22, 0.09, 0.04)
+			d["orb_amb"] = 0.14
+			d["orb_exp"] = 1.08
+			d["orb_sun_col"] = Color(1.0, 0.76, 0.44)
+			d["orb_sun_e"] = 5.4
+			d["orb_sun_rot"] = Vector3(-12.0, -36.0, 0.0)
+			d["orb_fill_col"] = Color(1.0, 0.44, 0.18)
+			d["orb_fill_e"] = 0.30
+		"geonosis_rings":
+			d["tex"] = "res://assets/planets/geonosis_globe.jpg"
+			d["disc_r"] = 0.82
+			d["planet_dir"] = Vector3(-0.28, -0.44, -0.85).normalized()
+			d["planet_ang_rad"] = 0.62
+			d["planet_atmo_col"] = Color(0.98, 0.68, 0.34)
+			d["nebula_a"] = Color(0.10, 0.06, 0.04)
+			d["nebula_b"] = Color(0.16, 0.09, 0.04)
+			d["orb_amb"] = 0.13
+			d["orb_exp"] = 1.08
+			d["orb_sun_col"] = Color(1.0, 0.88, 0.62)
+			d["orb_sun_e"] = 5.2
+			d["orb_sun_rot"] = Vector3(-20.0, 58.0, 0.0)
+			d["orb_fill_col"] = Color(0.96, 0.62, 0.30)
+			d["orb_fill_e"] = 0.24
+		"mustafar":
+			d["tex"] = "res://assets/planets/sullust_globe.jpg"
+			d["disc_r"] = 0.82
+			d["planet_dir"] = Vector3(0.22, -0.34, -0.91).normalized()
+			d["planet_ang_rad"] = 0.56
+			d["planet_atmo_col"] = Color(1.0, 0.36, 0.10)
+			d["orbital_start"] = false
+			d["zenith_col"] = Color(0.05, 0.015, 0.015)
+			d["mid_col"] = Color(0.20, 0.05, 0.02)
+			d["horizon_col"] = Color(0.62, 0.18, 0.04)
+			d["ground_col"] = Color(0.10, 0.03, 0.015)
+			d["cloud_lit_col"] = Color(0.95, 0.42, 0.14)
+			d["cloud_shd_col"] = Color(0.07, 0.02, 0.02)
+			d["sun_dir"] = Vector3(-0.32, 0.24, -0.92)
+			d["sun_col"] = Color(1.0, 0.56, 0.22)
+			d["sun_size"] = 0.032
+			d["sun_gain"] = 2.8
+			d["cloud_cover"] = 0.62
+			d["cloud_scale"] = 2.4
+			d["cloud_sharpness"] = 0.32
+			d["mie_strength"] = 0.62
+			d["sky_gain"] = 0.72
+			d["surf_amb"] = 0.22
+			d["surf_exp"] = 0.96
+			d["fog_col"] = Color(0.28, 0.08, 0.03)
+			d["fog_density"] = 0.00028
+			d["fog_aerial"] = 0.76
+			d["fog_sun_scatter"] = 0.54
+			d["fog_energy"] = 1.05
+			d["fog_height"] = -32.0
+			d["fog_height_density"] = 0.0065
+			d["vol_fog_density"] = 0.0
+			d["surf_sun_col"] = Color(1.0, 0.62, 0.28)
+			d["surf_sun_e"] = 2.9
+			d["surf_sun_rot"] = Vector3(-24.0, -38.0, 0.0)
+			d["surf_fill_col"] = Color(1.0, 0.30, 0.06)
+			d["surf_fill_e"] = 0.95
+		"ds2_reactor":
+			d["tex"] = ""
+			d["disc_r"] = 0.80
+			d["planet_enabled"] = 0.0
+			d["nebula_a"] = Color(0.006, 0.014, 0.036)
+			d["nebula_b"] = Color(0.012, 0.032, 0.068)
+			d["nebula_strength"] = 0.14
+			d["orb_amb"] = 0.22
+			d["orb_exp"] = 1.06
+			d["orb_sun_col"] = Color(0.62, 0.84, 1.0)
+			d["orb_sun_e"] = 2.6
+			d["orb_sun_rot"] = Vector3(-26.0, 32.0, 0.0)
+			d["orb_fill_col"] = Color(0.24, 0.56, 0.92)
+			d["orb_fill_e"] = 0.65
+		"vong_coruscant":
+			d["tex"] = "res://assets/planets/coruscant_globe.jpg"
+			d["disc_r"] = 0.84
+			d["planet_dir"] = Vector3(0.18, -0.46, -0.87).normalized()
+			d["planet_ang_rad"] = 0.64
+			d["planet_atmo_col"] = Color(1.0, 0.42, 0.16)
+			d["nebula_a"] = Color(0.12, 0.03, 0.03)
+			d["nebula_b"] = Color(0.18, 0.08, 0.04)
+			d["orb_amb"] = 0.13
+			d["orb_exp"] = 1.06
+			d["orb_sun_col"] = Color(1.0, 0.82, 0.58)
+			d["orb_sun_e"] = 5.0
+			d["orb_sun_rot"] = Vector3(-16.0, -48.0, 0.0)
+			d["orb_fill_col"] = Color(0.95, 0.38, 0.14)
+			d["orb_fill_e"] = 0.26
+		"starkiller_base":
+			d["tex"] = "res://assets/planets/hoth_globe.jpg"
+			d["disc_r"] = 0.82
+			d["planet_dir"] = Vector3(0.0, -0.52, -0.85).normalized()
+			d["planet_ang_rad"] = 0.62
+			d["planet_atmo_col"] = Color(1.0, 0.22, 0.16)
+			d["nebula_a"] = Color(0.08, 0.02, 0.04)
+			d["nebula_b"] = Color(0.16, 0.04, 0.06)
+			d["orb_amb"] = 0.14
+			d["orb_exp"] = 1.08
+			d["orb_sun_col"] = Color(1.0, 0.90, 0.84)
+			d["orb_sun_e"] = 5.0
+			d["orb_sun_rot"] = Vector3(-18.0, -62.0, 0.0)
+			d["orb_fill_col"] = Color(1.0, 0.24, 0.18)
+			d["orb_fill_e"] = 0.28
+		"supremacy_dqar":
+			d["tex"] = "res://assets/planets/tana_globe.jpg"
+			d["disc_r"] = 0.82
+			d["planet_dir"] = Vector3(-0.34, -0.44, -0.83).normalized()
+			d["planet_ang_rad"] = 0.58
+			d["planet_atmo_col"] = Color(0.38, 0.82, 0.64)
+			d["nebula_a"] = Color(0.03, 0.06, 0.14)
+			d["nebula_b"] = Color(0.10, 0.04, 0.14)
+			d["orb_amb"] = 0.11
+			d["orb_exp"] = 1.08
+			d["orb_sun_col"] = Color(0.96, 0.97, 1.0)
+			d["orb_sun_e"] = 5.2
+			d["orb_sun_rot"] = Vector3(-16.0, 56.0, 0.0)
+			d["orb_fill_col"] = Color(0.36, 0.68, 0.98)
+			d["orb_fill_e"] = 0.18
+		"exegol":
+			d["tex"] = "res://assets/planets/kamino_globe.jpg"
+			d["disc_r"] = 0.80
+			d["planet_dir"] = Vector3(0.0, -0.56, -0.82).normalized()
+			d["planet_ang_rad"] = 0.58
+			d["planet_atmo_col"] = Color(0.24, 0.56, 1.0)
+			d["orbital_start"] = false
+			d["zenith_col"] = Color(0.008, 0.015, 0.042)
+			d["mid_col"] = Color(0.024, 0.048, 0.11)
+			d["horizon_col"] = Color(0.075, 0.135, 0.26)
+			d["ground_col"] = Color(0.012, 0.024, 0.052)
+			d["cloud_lit_col"] = Color(0.22, 0.42, 0.72)
+			d["cloud_shd_col"] = Color(0.015, 0.026, 0.062)
+			d["sun_dir"] = Vector3(0.0, 0.48, -0.88)
+			d["sun_col"] = Color(0.42, 0.68, 1.0)
+			d["sun_size"] = 0.018
+			d["sun_gain"] = 1.6
+			d["cloud_cover"] = 0.84
+			d["cloud_scale"] = 2.1
+			d["cloud_sharpness"] = 0.36
+			d["mie_strength"] = 0.46
+			d["sky_gain"] = 0.48
+			d["surf_amb"] = 0.16
+			d["surf_exp"] = 1.02
+			d["fog_col"] = Color(0.038, 0.068, 0.155)
+			d["fog_density"] = 0.00038
+			d["fog_aerial"] = 0.82
+			d["fog_sun_scatter"] = 0.36
+			d["fog_energy"] = 0.92
+			d["fog_height"] = -28.0
+			d["fog_height_density"] = 0.0055
+			d["vol_fog_density"] = 0.0
+			d["surf_sun_col"] = Color(0.56, 0.78, 1.0)
+			d["surf_sun_e"] = 2.1
+			d["surf_sun_rot"] = Vector3(-30.0, 22.0, 0.0)
+			d["surf_fill_col"] = Color(0.22, 0.48, 0.95)
+			d["surf_fill_e"] = 0.68
 		"hangar_rebel", "hangar":
 			d["tex"] = "res://assets/planets/endor_globe.jpg"
 			d["disc_r"] = 0.82
@@ -1881,6 +2194,16 @@ func apply_theater(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fil
 	sm.set_shader_parameter("cloud_sharpness", float(p["cloud_sharpness"]))
 	sm.set_shader_parameter("mie_strength", float(p["mie_strength"]))
 	sm.set_shader_parameter("sky_gain", float(p["sky_gain"]))
+	sm.set_shader_parameter("atmo_moon_enabled", float(p["atmo_moon_enabled"]))
+	sm.set_shader_parameter("atmo_moon_dir", p["atmo_moon_dir"])
+	sm.set_shader_parameter("atmo_moon_ang", float(p["atmo_moon_ang"]))
+	sm.set_shader_parameter("atmo_moon_col", p["atmo_moon_col"])
+	sm.set_shader_parameter("atmo_moon_alpha", float(p["atmo_moon_alpha"]))
+	sm.set_shader_parameter("atmo_moon2_enabled", float(p["atmo_moon2_enabled"]))
+	sm.set_shader_parameter("atmo_moon2_dir", p["atmo_moon2_dir"])
+	sm.set_shader_parameter("atmo_moon2_ang", float(p["atmo_moon2_ang"]))
+	sm.set_shader_parameter("atmo_moon2_col", p["atmo_moon2_col"])
+	sm.set_shader_parameter("atmo_moon2_alpha", float(p["atmo_moon2_alpha"]))
 
 	sky.sky_material = sm
 	env.background_mode = Environment.BG_SKY

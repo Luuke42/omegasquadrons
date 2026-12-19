@@ -6,6 +6,28 @@ extends Node3D
 # AAA 4x4 animated pyro flipbook fireball + soot smoke + thin spark streaks + tumbling glowing shards.
 
 signal player_landed_hit()
+signal explosion_spawned(pos: Vector3, scale_val: float, col: Color)
+
+const EXPLOSION_SHOCK_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, fog_disabled;
+
+uniform float progress = 0.0;
+uniform vec3 ring_col : source_color = vec3(1.0, 0.72, 0.34);
+
+void fragment() {
+	vec2 p = UV * 2.0 - vec2(1.0);
+	float r = length(p);
+	float band = exp(-pow((r - 0.80) / 0.085, 2.0));
+	float inner = exp(-pow((r - 0.68) / 0.12, 2.0)) * 0.35;
+	float edge_cut = 1.0 - smoothstep(0.92, 1.0, r);
+	float fade_out = pow(1.0 - clamp(progress, 0.0, 1.0), 1.65);
+	float e = (band * 1.45 + inner) * edge_cut * fade_out;
+	vec3 col = mix(ring_col, vec3(1.0, 0.96, 0.86), clamp(band * 0.62, 0.0, 0.88));
+	ALBEDO = col * e * 2.8;
+	ALPHA = clamp(e, 0.0, 0.85);
+}
+"""
 
 const LASER_BOLT_SHADER := """
 shader_type spatial;
@@ -301,6 +323,7 @@ var _spark_mat: StandardMaterial3D
 var _shard_mat: StandardMaterial3D
 var _pyro_shader: Shader
 var _soot_shader: Shader
+var _shock_shader: Shader = null
 var _pyro_tex: Texture2D = null
 var _puff_tex: Texture2D = null
 const TORPEDO_TRAIL_MAX: int = 24
@@ -719,6 +742,38 @@ func spawn_explosion(pos: Vector3, scale_val: float = 1.0, col: Color = Color(1.
 			"spin": Vector3(randf_range(-6, 6), randf_range(-6, 6), randf_range(-6, 6)),
 		})
 
+	# Layer 5: Expanding tilted additive pressure shockwave ring & brief blazing flash core
+	var shock_node: MeshInstance3D = null
+	var shock_mat: ShaderMaterial = null
+	if scale_val >= 1.55:
+		if _shock_shader == null:
+			_shock_shader = Shader.new()
+			_shock_shader.code = EXPLOSION_SHOCK_SHADER
+		shock_node = MeshInstance3D.new()
+		var spm := PlaneMesh.new()
+		spm.size = Vector2(2.0, 2.0)
+		shock_node.mesh = spm
+		shock_node.rotation = Vector3(randf_range(-0.9, 0.9), randf() * TAU, randf_range(-0.9, 0.9))
+		shock_mat = ShaderMaterial.new()
+		shock_mat.shader = _shock_shader
+		shock_mat.set_shader_parameter("progress", 0.0)
+		shock_mat.set_shader_parameter("ring_col", col.lerp(Color(1.0, 0.82, 0.48), 0.45))
+		shock_node.material_override = shock_mat
+		shock_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(shock_node)
+
+	var core_node := MeshInstance3D.new()
+	core_node.mesh = _muzzle_ray_mesh
+	core_node.scale = Vector3.ONE * (11.5 * scale_val)
+	var core_mat := ShaderMaterial.new()
+	core_mat.shader = _muzzle_shader
+	core_mat.set_shader_parameter("flash_col", col.lerp(Color(1.0, 0.92, 0.68), 0.55))
+	core_mat.set_shader_parameter("gain", 5.8)
+	core_mat.set_shader_parameter("fade", 1.0)
+	core_node.material_override = core_mat
+	core_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(core_node)
+
 	# Dynamic warm flash illuminating nearby hulls (ZERO volumetric fog blowout!)
 	var flash := OmniLight3D.new()
 	flash.light_color = col.lerp(Color(1.0, 0.85, 0.52), 0.35)
@@ -736,12 +791,17 @@ func spawn_explosion(pos: Vector3, scale_val: float = 1.0, col: Color = Color(1.
 		"smoke_nodes": smoke_nodes,
 		"sparks": sparks,
 		"shards": shards,
+		"shock_node": shock_node,
+		"shock_mat": shock_mat,
+		"core_node": core_node,
+		"core_mat": core_mat,
 		"flash": flash,
 		"flash_e": 4.2 * scale_val,
 		"base_s": scale_val,
 		"t": 0.0,
 		"dur": 1.85,
 	})
+	explosion_spawned.emit(pos, scale_val, col)
 
 func spawn_seismic_charge(origin: Vector3, drop_vel: Vector3, faction: String, is_player: bool, instant_blast: bool = false) -> void:
 	var root := Node3D.new()
@@ -1142,6 +1202,21 @@ func _process(delta: float) -> void:
 			shn.rotate_x(spv.x * delta)
 			shn.rotate_y(spv.y * delta)
 			shn.rotate_z(spv.z * delta)
+		var sh_n: MeshInstance3D = e.get("shock_node", null)
+		var sh_m: ShaderMaterial = e.get("shock_mat", null)
+		if sh_n != null and sh_m != null:
+			var su := clampf(float(e["t"]) / 0.58, 0.0, 1.0)
+			sh_n.visible = (su < 1.0)
+			var sr := lerpf(1.2, 18.5, pow(su, 0.62)) * bs
+			sh_n.scale = Vector3(sr, 1.0, sr)
+			sh_m.set_shader_parameter("progress", su)
+		var cr_n: MeshInstance3D = e.get("core_node", null)
+		var cr_m: ShaderMaterial = e.get("core_mat", null)
+		if cr_n != null and cr_m != null:
+			var cu := clampf(float(e["t"]) / 0.24, 0.0, 1.0)
+			cr_n.visible = (cu < 1.0)
+			cr_n.scale = Vector3.ONE * bs * lerpf(10.5, 22.0, cu)
+			cr_m.set_shader_parameter("fade", pow(1.0 - cu, 2.1))
 		var fl: OmniLight3D = e["flash"]
 		fl.light_energy = float(e["flash_e"]) * pow(1.0 - u, 2.0)
 		if u >= 1.0:

@@ -8,7 +8,7 @@ release-out/
 *.zip
 *.keystore
 *.jks
-tools/render_out/
+tools/render_out*/
 __pycache__/
 *.pyc
 .DS_Store

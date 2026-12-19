@@ -2,8 +2,8 @@ name: Build & Release Godot Squadrons Android APK
 
 on:
   push:
-    branches: [main]
-    tags: ['v*']
+    branches: [godot-squadrons]
+    tags: ['gs-v*']
   workflow_dispatch:
 
 permissions:
@@ -32,10 +32,10 @@ jobs:
         run: |
           CLEAN_VER=$(grep -m1 '^config/version=' project.godot | sed -E 's/.*"([^"]+)".*/\1/' | sed -E 's/^[vV]//')
           COMMIT_COUNT=$(git rev-list --count HEAD)
-          TAG="v${CLEAN_VER}"
-          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+          TAG="gs-v${CLEAN_VER}"
+          if [[ "${{ github.ref }}" == refs/tags/gs-v* ]]; then
             TAG="${{ github.ref_name }}"
-            CLEAN_VER=$(echo "${TAG}" | sed -E 's/^[vV]//; s/[a-zA-Z]+$//')
+            CLEAN_VER=$(echo "${TAG}" | sed -E 's/^gs-[vV]//; s/[a-zA-Z]+$//')
           fi
           echo "version=${CLEAN_VER}" >> "$GITHUB_OUTPUT"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
@@ -73,6 +73,7 @@ jobs:
           key: godot-4.8-stable-linux-android-templates-v1
 
       - name: Download Godot 4.8-stable Linux binary and export templates
+        id: godot
         run: |
           mkdir -p ~/.cache/godot-4.8-stable
           mkdir -p "$HOME/.local/share/godot/export_templates/${GODOT_TEMPLATES_DIR_NAME}"
@@ -93,7 +94,6 @@ jobs:
           fi
           echo "godot_bin=${GODOT_BIN}" >> "$GITHUB_OUTPUT"
           "${GODOT_BIN}" --version
-        id: godot
 
       - name: Cache persistent fallback Android signing keystore
         uses: actions/cache@v4
@@ -179,7 +179,7 @@ jobs:
           cp "build/android/Godot-Squadrons.apk" "release-out/Godot-Squadrons.apk"
           cp "build/android/Godot-Squadrons.apk" "release-out/Godot-Squadrons-${{ steps.ver.outputs.tag }}.apk"
           ls -lh release-out/
-          cat > release-out/version.json <<EOF
+          cat > release-out/godot-squadrons-version.json <<EOF
           {
             "name": "Godot Squadrons",
             "version": "${{ steps.ver.outputs.version }}",
@@ -197,30 +197,35 @@ jobs:
           name: Godot-Squadrons-Android-APK
           path: |
             release-out/Godot-Squadrons.apk
-            release-out/version.json
+            release-out/godot-squadrons-version.json
           if-no-files-found: error
 
-      - name: Publish GitHub Release with APK (retry-safe)
+      - name: Publish separate non-latest GitHub Release in order42 repo
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.ver.outputs.tag }}
+          VERSION: ${{ steps.ver.outputs.version }}
         run: |
-          NOTES="Automated Android Mobile Vulkan APK release for Godot Squadrons (${TAG}). Includes holographic multi-touch controls, automatic Touch/Gamepad detection, and adaptive Mobile Vulkan performance scaling."
+          NOTES="Automated Android Mobile Vulkan APK release for Godot Squadrons v${VERSION} (${TAG}). Published as a separate release (--latest=false) so Escape Order 42 / Open Squadrons releases and OTA updates remain untouched."
           FILES=(
             "release-out/Godot-Squadrons.apk"
             "release-out/Godot-Squadrons-${TAG}.apk"
-            "release-out/version.json"
+            "release-out/godot-squadrons-version.json"
           )
+          PUBLISHED=0
           for attempt in 1 2 3; do
             echo "Release upload attempt ${attempt} for ${TAG}..."
             if gh release view "${TAG}" >/dev/null 2>&1; then
               if gh release upload "${TAG}" "${FILES[@]}" --clobber; then
+                PUBLISHED=1
                 break
               fi
             else
-              if gh release create "${TAG}" "${FILES[@]}" --title "Godot Squadrons ${TAG} (Android)" --notes "${NOTES}"; then
+              if gh release create "${TAG}" "${FILES[@]}" --target "${{ github.sha }}" --latest=false --title "Godot Squadrons v${VERSION} (Android APK)" --notes "${NOTES}"; then
+                PUBLISHED=1
                 break
               fi
             fi
             sleep 5
           done
+          test "${PUBLISHED}" -eq 1

@@ -90,8 +90,33 @@ var _collision_cd: float = 0.0
 var _rear_turret_cd: float = 0.65
 var _wing_trails: WingtipTrails = null
 var _desktop_cockpit: Node3D = null
+var _ck_dash_light: OmniLight3D = null
+var _ck_muzzle_light: OmniLight3D = null
+var _ck_alert_light: OmniLight3D = null
+var _ck_muzzle_flash: float = 0.0
+var _ck_muzzle_col: Color = Color(1.0, 0.24, 0.18)
+var _ck_alert_flash: float = 0.0
+var _ck_alert_col: Color = Color(0.24, 0.88, 1.0)
+var _crash_fx: StarshipCrashFX = null
+var _crash_in_space: bool = false
+var _crash_floor_y: float = -135.0
+var _crash_is_water: bool = false
+var _death_wreck: Node3D = null
 var _cockpit_sway_x: float = 0.0
 var _cockpit_sway_y: float = 0.0
+var _cockpit_sway_roll: float = 0.0
+var _last_use_ck: bool = false
+var _cam_blend_t: float = 1.0
+var _cam_blend_dur: float = 0.24
+var _cam_from_local_pos: Vector3 = Vector3.ZERO
+var _cam_from_local_basis: Basis = Basis.IDENTITY
+var _cam_from_fov: float = 64.0
+var _orbit_local_off: Vector3 = Vector3.ZERO
+var _orbit_local_init: bool = false
+var _death_cam_t: float = 0.0
+var _death_cam_angle: float = 0.0
+var _death_cam_start_pos: Vector3 = Vector3.ZERO
+var cam_user_switched: bool = false
 var _atmo_bank_enabled: bool = true
 var _last_yaw_cmd: float = 0.0
 var _last_pitch_cmd: float = 0.0
@@ -189,6 +214,10 @@ var _buzz_preview_mode: bool = false
 var _detached_debris: Array[Dictionary] = []
 var _buzz_socket_arc: Node3D = null
 
+func _ready() -> void:
+	# Update player ship & camera strictly BEFORE AI (-8), HyperspaceArrival (-5), battle scene (5), and FlightHUD (10)
+	process_priority = -10
+
 func setup(p_ship_id: String, p_faction: String, p_vfx: SpaceVFX) -> void:
 	ship_id = p_ship_id
 	faction = p_faction
@@ -279,7 +308,8 @@ func setup(p_ship_id: String, p_faction: String, p_vfx: SpaceVFX) -> void:
 	camera.far = 85000.0
 	add_child(camera)
 	if not VRManager.is_vr_or_preview():
-		_sync_camera_mode_state()
+		camera.top_level = (_external_cam_vp == null)
+		_sync_camera_mode_state(true)
 		if cam_mode != 2:
 			var init_is_close: bool = (cam_mode == 1)
 			var init_back: float = float(_cam_prof.get("close_back", 0.92)) if init_is_close else prof_back
@@ -293,6 +323,7 @@ func setup(p_ship_id: String, p_faction: String, p_vfx: SpaceVFX) -> void:
 			_chase_up = init_up
 			_chase_back = _extent * init_back
 			_chase_height = _extent * init_h
+			_chase_side = _extent * 0.14
 	else:
 		camera.top_level = false
 		camera.position = Vector3(_extent * 0.14, _extent * prof_h, _extent * prof_back)
@@ -371,7 +402,8 @@ func attach_camera_to_viewport(vp: Viewport) -> void:
 	camera.top_level = false
 	camera.current = true
 	_chase_init = false
-	_sync_camera_mode_state()
+	_orbit_local_init = false
+	_sync_camera_mode_state(true)
 
 func _exit_tree() -> void:
 	if _external_cam_vp != null and camera != null and is_instance_valid(camera):
@@ -424,10 +456,11 @@ func _disable_cockpit_rig() -> void:
 		vr_rig.queue_free()
 		vr_rig = null
 	if camera != null:
-		camera.near = 0.05
-		camera.fov = 62.0
+		camera.top_level = (_external_cam_vp == null)
+		camera.near = 0.08
+		camera.fov = 64.0
 		camera.current = true
-	_sync_camera_mode_state()
+	_sync_camera_mode_state(true)
 
 func get_active_camera() -> Camera3D:
 	if VRManager.vr_active and vr_rig != null and vr_rig.xr_cam != null:
@@ -614,7 +647,7 @@ func _update_wing_fold(delta: float) -> void:
 		_wings_want_prev = want_fold
 		FlightAudio.play_sfx("sfoils", -9.5)
 	var tgt := 1.0 if want_fold else 0.0
-	_wings_fold_t = lerpf(_wings_fold_t, tgt, clampf(delta * 5.6, 0.0, 1.0))
+	_wings_fold_t = lerpf(_wings_fold_t, tgt, 1.0 - exp(-5.6 * delta))
 	ShipCatalog.set_wing_fold_amount(_wing_pivots, _wings_fold_t)
 
 func get_beam_muzzle_locals() -> Array[Vector3]:
@@ -1231,6 +1264,7 @@ func punch_fov(deg: float) -> void:
 
 func set_preview_camera(world_pos: Vector3, look_pt: Vector3, up_vec: Vector3, fov_deg: float) -> void:
 	_in_preview = true
+	_cam_blend_t = 1.0
 	if camera == null:
 		return
 	camera.top_level = true
@@ -1242,9 +1276,8 @@ func set_free_orbit_preview(yaw_rad: float, pitch_rad: float) -> void:
 	_cam_look_mode = "normal"
 	_free_orbit_yaw = yaw_rad
 	_free_orbit_pitch = clampf(pitch_rad, -1.15, 1.25)
-	_sync_camera_mode_state()
+	_sync_camera_mode_state(true)
 	if camera != null and vr_rig == null:
-		camera.top_level = (_external_cam_vp == null)
 		var ship_fwd := -global_transform.basis.z
 		var ship_up := global_transform.basis.y
 		var ship_right := global_transform.basis.x
@@ -1254,17 +1287,20 @@ func set_free_orbit_preview(yaw_rad: float, pitch_rad: float) -> void:
 		var sp := sin(_free_orbit_pitch)
 		var sy := sin(_free_orbit_yaw)
 		var cy := cos(_free_orbit_yaw)
+		_orbit_local_off = Vector3(sy * cp * dist, sp * dist, cy * cp * dist)
+		_orbit_local_init = true
 		var target_p := global_position - ship_fwd * (cy * cp * dist) + ship_right * (sy * cp * dist) + ship_up * (sp * dist)
 		camera.fov = 64.0
 		camera.look_at_from_position(target_p, global_position, ship_up)
 
 func _toggle_free_orbit() -> void:
+	cam_user_switched = true
 	_free_orbit_active = not _free_orbit_active
 	if _free_orbit_active:
 		_cam_look_mode = "normal"
 		_free_orbit_yaw = 0.62
 		_free_orbit_pitch = 0.24
-	_sync_camera_mode_state()
+	_sync_camera_mode_state(false)
 	FlightAudio.play_sfx("ui_switch", -11.0)
 	hud_notice.emit("CAM: " + get_camera_mode_label(), Color(0.55, 0.90, 1.0), 1.6)
 
@@ -1289,41 +1325,159 @@ func _ensure_desktop_cockpit() -> void:
 	var sp := ShipCatalog.get_cockpit_spec(ship_id)
 	_desktop_cockpit.position = -(sp.get("eye", Vector3(0.0, 0.02, 0.12)) as Vector3)
 	_set_visual_layers(_desktop_cockpit, _cockpit_layer())
+	_setup_desktop_cockpit_lights()
 
-func _sync_camera_mode_state() -> void:
+func _setup_desktop_cockpit_lights() -> void:
+	if _desktop_cockpit == null or _ck_dash_light != null:
+		return
+	var sl := ship_id.to_lower()
+	var dash_col := Color(0.42, 0.82, 1.0)
+	if "vulture" in sl or "tridroid" in sl or "hyena" in sl:
+		dash_col = Color(1.0, 0.26, 0.16)
+	elif "laat" in sl:
+		dash_col = Color(0.42, 0.94, 0.62)
+	elif "tie" in sl or "lambda" in sl or "sentinel" in sl:
+		dash_col = Color(0.96, 0.42, 0.24)
+	var c_mask := _cockpit_layer()
+
+	_ck_dash_light = OmniLight3D.new()
+	_ck_dash_light.light_color = dash_col
+	_ck_dash_light.light_energy = 0.85
+	_ck_dash_light.omni_range = 3.2
+	_ck_dash_light.light_cull_mask = c_mask
+	_ck_dash_light.shadow_enabled = false
+	_ck_dash_light.light_volumetric_fog_energy = 0.0
+	_ck_dash_light.position = Vector3(0.0, 0.14, -0.35)
+	add_child(_ck_dash_light)
+
+	_ck_muzzle_light = OmniLight3D.new()
+	_ck_muzzle_light.light_color = laser_color
+	_ck_muzzle_light.light_energy = 0.0
+	_ck_muzzle_light.omni_range = 4.6
+	_ck_muzzle_light.light_cull_mask = c_mask
+	_ck_muzzle_light.shadow_enabled = false
+	_ck_muzzle_light.light_volumetric_fog_energy = 0.0
+	_ck_muzzle_light.position = Vector3(0.0, 0.24, -1.45)
+	add_child(_ck_muzzle_light)
+
+	_ck_alert_light = OmniLight3D.new()
+	_ck_alert_light.light_color = _ck_alert_col
+	_ck_alert_light.light_energy = 0.0
+	_ck_alert_light.omni_range = 3.6
+	_ck_alert_light.light_cull_mask = c_mask
+	_ck_alert_light.shadow_enabled = false
+	_ck_alert_light.light_volumetric_fog_energy = 0.0
+	_ck_alert_light.position = Vector3(0.0, 0.22, -0.15)
+	add_child(_ck_alert_light)
+
+func set_crash_fx(cfx: StarshipCrashFX, in_space: bool, floor_y: float, is_water: bool) -> void:
+	_crash_fx = cfx
+	_crash_in_space = in_space
+	_crash_floor_y = floor_y
+	_crash_is_water = is_water
+
+func set_cockpit_fire_preview(col: Color) -> void:
+	cam_mode = 2
+	_free_orbit_active = false
+	_cam_look_mode = "normal"
+	_sync_camera_mode_state(true)
+	_ck_muzzle_col = col
+	_ck_muzzle_flash = 1.0
+	if _ck_muzzle_light != null:
+		_ck_muzzle_light.light_color = col
+		_ck_muzzle_light.light_energy = 7.2
+	if vr_rig != null:
+		vr_rig.trigger_muzzle_flash(col)
+
+func _apply_cockpit_camera_now() -> void:
+	if camera == null:
+		return
+	var ck_off := Vector3(_cockpit_sway_x * 0.25, _cockpit_sway_y * 0.25, _recoil * 0.06)
+	var ck_basis := Basis.from_euler(Vector3(_cockpit_sway_y, _cockpit_sway_x, _cockpit_sway_roll))
+	camera.global_transform = global_transform * Transform3D(ck_basis, ck_off)
+
+func _build_look_xf(eye: Vector3, target: Vector3, up_vec: Vector3) -> Transform3D:
+	var fwd := target - eye
+	if fwd.length_squared() < 0.0001:
+		return Transform3D(global_transform.basis.orthonormalized(), eye)
+	var safe_up := up_vec.normalized() if up_vec.length_squared() > 0.0001 else Vector3.UP
+	if absf(fwd.normalized().dot(safe_up)) > 0.995:
+		safe_up = global_transform.basis.y.normalized()
+	if absf(fwd.normalized().dot(safe_up)) > 0.995:
+		safe_up = Vector3.RIGHT
+	return Transform3D(Basis.IDENTITY.looking_at(fwd, safe_up), eye)
+
+func _sync_camera_mode_state(immediate: bool = false) -> void:
 	if vr_rig != null or camera == null:
 		return
+	var use_ck: bool = (cam_mode == 2 and not _free_orbit_active and _cam_look_mode == "normal" and alive)
+	# Capture current camera transform in ship-local space BEFORE changing mode
+	if not immediate and is_inside_tree():
+		var inv_s := global_transform.affine_inverse()
+		var loc := inv_s * camera.global_transform
+		_cam_from_local_pos = loc.origin
+		_cam_from_local_basis = loc.basis.orthonormalized()
+		_cam_from_fov = camera.fov
+
 	# Keep exterior _model visible always so the OTHER splitscreen pilot sees your hull!
 	if _model != null:
 		_model.visible = alive
-	var use_ck: bool = (cam_mode == 2 and not _free_orbit_active and _cam_look_mode == "normal" and alive)
+	# NEVER toggle camera.top_level between Cockpit and Exterior modes (prevents 1-frame Godot world jump!)
+	camera.top_level = (_external_cam_vp == null)
+
+	var ck_cut: bool = immediate or (use_ck != _last_use_ck)
+	var ship_fwd := -global_transform.basis.z
+	var ship_up := global_transform.basis.y
+	var is_close := (cam_mode == 1)
+	var p_back := float(_cam_prof.get("close_back", 0.92)) if is_close else float(_cam_prof.get("back", 1.42))
+	var p_h := float(_cam_prof.get("close_height", 0.17)) if is_close else float(_cam_prof.get("height", 0.26))
+	var p_look_up := float(_cam_prof.get("look_up", 0.08))
+
 	if use_ck:
 		_ensure_desktop_cockpit()
 		if _desktop_cockpit != null:
 			_desktop_cockpit.visible = true
 		camera.cull_mask = LAYER_WORLD | _cockpit_layer() | _other_ext_layer()
 		camera.near = 0.04
-		camera.fov = 84.0
-		if _external_cam_vp != null:
-			camera.top_level = false
-			camera.global_transform = global_transform
-		else:
-			camera.top_level = false
-			camera.position = Vector3.ZERO
-			camera.rotation = Vector3.ZERO
+		_cam_blend_t = 1.0
+		_orbit_local_init = false
+		_cockpit_sway_x = 0.0
+		_cockpit_sway_y = 0.0
+		_cockpit_sway_roll = 0.0
+		if ck_cut:
+			camera.fov = 84.0
+		if is_inside_tree():
+			_apply_cockpit_camera_now()
 	else:
 		if _desktop_cockpit != null:
 			_desktop_cockpit.visible = false
 		camera.cull_mask = LAYER_WORLD | LAYER_P1_EXT | LAYER_P2_EXT
-		camera.top_level = (_external_cam_vp == null)
 		camera.near = 0.08
-		_chase_init = false
+		# Always re-sync chase vectors to current ship heading so leaving Cockpit/Orbit/Rear/Top NEVER whips!
+		_chase_fwd = ship_fwd
+		_chase_up = ship_up
+		_chase_back = _extent * p_back
+		_chase_height = _extent * p_h
+		_chase_side = 0.0
+		_chase_init = true
+		_orbit_local_init = false
+		if ck_cut:
+			_cam_blend_t = 1.0
+			camera.fov = 64.0
+			if is_inside_tree() and alive:
+				var cut_pos := global_position - _chase_fwd * _chase_back + _chase_up * _chase_height
+				var cut_look := global_position + ship_fwd * (_extent * 5.2) + _chase_up * (_extent * p_look_up)
+				camera.global_transform = _build_look_xf(cut_pos, cut_look, _chase_up)
+		else:
+			_cam_blend_t = 0.0
+			_cam_blend_dur = 0.24
+	_last_use_ck = use_ck
 
 func set_camera_mode(mode_idx: int, persist: bool = true) -> void:
 	cam_mode = clampi(mode_idx, 0, 2)
 	_free_orbit_active = false
 	_cam_look_mode = "normal"
-	_sync_camera_mode_state()
+	_sync_camera_mode_state(false)
 	if persist and not _in_preview:
 		if player_index == 1:
 			SquadronState.p2_cam_mode = cam_mode
@@ -1333,12 +1487,13 @@ func set_camera_mode(mode_idx: int, persist: bool = true) -> void:
 	camera_mode_changed.emit(cam_mode)
 
 func cycle_camera() -> void:
+	cam_user_switched = true
 	if _free_orbit_active or _cam_look_mode != "normal":
 		_free_orbit_active = false
 		_cam_look_mode = "normal"
 	else:
 		cam_mode = (cam_mode + 1) % 3
-	_sync_camera_mode_state()
+	_sync_camera_mode_state(false)
 	if not _in_preview:
 		if player_index == 1:
 			SquadronState.p2_cam_mode = cam_mode
@@ -1356,16 +1511,22 @@ func apply_damage(dmg: float) -> void:
 	if not alive or dmg <= 0.0 or spawn_invuln_t > 0.0:
 		return
 	_shield_regen_delay = 3.2
+	var shield_hit := false
 	if shield > 0.0:
 		var absorb := minf(shield, dmg)
 		shield -= absorb
 		dmg -= absorb
+		shield_hit = true
 		FlightAudio.play_sfx("shield_hit", -10.5)
 		add_camera_shake(0.24)
 	if dmg > 0.0:
 		hull -= dmg
 		FlightAudio.play_sfx("hull_hit", -10.0)
 		add_camera_shake(0.45)
+	_ck_alert_flash = 1.0
+	_ck_alert_col = Color(0.24, 0.88, 1.0) if (dmg <= 0.0 and shield_hit) else Color(1.0, 0.18, 0.14)
+	if vr_rig != null:
+		vr_rig.trigger_damage_flash(_ck_alert_col)
 	player_damaged.emit(dmg)
 	if hull <= 0.0:
 		_trigger_death()
@@ -1389,6 +1550,12 @@ func _trigger_death() -> void:
 			cone_mi.visible = false
 	if _vfx != null:
 		_vfx.spawn_explosion(global_position, 3.8, Color(1.0, 0.56, 0.14), true)
+	if _crash_fx != null:
+		_death_wreck = _crash_fx.spawn_crash(ship_id, global_transform, velocity_world, _vfx, _crash_in_space, _crash_floor_y, _crash_is_water, 2.75)
+	_death_cam_t = 0.0
+	_death_cam_start_pos = camera.global_position if camera != null else (global_position + global_transform.basis.z * (_extent * 2.2))
+	var d_rel := _death_cam_start_pos - global_position
+	_death_cam_angle = atan2(d_rel.z, d_rel.x)
 	add_camera_shake(0.95)
 	_clear_buzz_state()
 	player_destroyed.emit()
@@ -1407,6 +1574,15 @@ func _do_respawn() -> void:
 	_vel_dir = -global_transform.basis.z
 	_ang_vel = Vector3.ZERO
 	_chase_init = false
+	_orbit_local_init = false
+	_cam_blend_t = 1.0
+	_shake_mag = 0.0
+	_fov_punch = 0.0
+	_recoil = 0.0
+	_bank_vis = 0.0
+	_cockpit_sway_x = 0.0
+	_cockpit_sway_y = 0.0
+	_cockpit_sway_roll = 0.0
 	if _wing_trails != null:
 		_wing_trails.clear_trails()
 	if _model != null:
@@ -1416,7 +1592,7 @@ func _do_respawn() -> void:
 	for cone_mi in _headlight_cones:
 		if cone_mi != null and is_instance_valid(cone_mi):
 			cone_mi.visible = headlights_enabled
-	_sync_camera_mode_state()
+	_sync_camera_mode_state(true)
 	player_respawned.emit()
 	hud_notice.emit("REINFORCEMENT LAUNCHED", Color(0.45, 0.96, 0.65), 1.8)
 
@@ -1517,14 +1693,16 @@ func _unhandled_input(event: InputEvent) -> void:
 				SquadronState.save_settings()
 				hud_notice.emit("INVERT Y-AXIS: " + ("ON" if SquadronState.invert_flight_y else "OFF"), Color(1.0, 0.88, 0.42), 1.8)
 		elif event.physical_keycode == KEY_B:
+			cam_user_switched = true
 			_free_orbit_active = false
 			_cam_look_mode = "normal" if _cam_look_mode == "rear" else "rear"
-			_sync_camera_mode_state()
+			_sync_camera_mode_state(false)
 			hud_notice.emit("CAM: " + get_camera_mode_label(), Color(0.55, 0.90, 1.0), 1.4)
 		elif event.physical_keycode == KEY_N:
+			cam_user_switched = true
 			_free_orbit_active = false
 			_cam_look_mode = "normal" if _cam_look_mode == "top" else "top"
-			_sync_camera_mode_state()
+			_sync_camera_mode_state(false)
 			hud_notice.emit("CAM: " + get_camera_mode_label(), Color(0.55, 0.90, 1.0), 1.4)
 		elif event.physical_keycode == KEY_O:
 			_toggle_free_orbit()
@@ -1539,13 +1717,14 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
 		zooming = event.pressed
 
-func _process(delta: float) -> void:
+func _process(raw_delta: float) -> void:
+	var delta: float = minf(raw_delta, 0.05)
 	_elapsed += delta
 	if paused or _in_preview:
 		return
 	if spawn_invuln_t > 0.0:
 		spawn_invuln_t = maxf(0.0, spawn_invuln_t - delta)
-	_fov_punch = lerpf(_fov_punch, 0.0, clampf(delta * 9.0, 0.0, 1.0))
+	_fov_punch = lerpf(_fov_punch, 0.0, 1.0 - exp(-9.0 * delta))
 	if _shake_mag > 0.002:
 		_shake_time += delta * 36.0
 		_shake_mag = maxf(0.0, _shake_mag - delta * 2.2)
@@ -1555,12 +1734,33 @@ func _process(delta: float) -> void:
 	if not alive:
 		respawn_timer -= delta
 		if camera != null and vr_rig == null:
-			camera.top_level = true
-			var orb_p := global_position + Vector3(cos(_elapsed * 0.65) * _extent * 3.8, _extent * 1.4, sin(_elapsed * 0.65) * _extent * 3.8)
-			camera.look_at_from_position(orb_p, global_position, Vector3.UP)
+			_death_cam_t += delta
+			var track_pt := _death_wreck.global_position if (_death_wreck != null and is_instance_valid(_death_wreck)) else global_position
+			var orb_ang := _death_cam_angle + _death_cam_t * 0.62
+			var orb_p := track_pt + Vector3(cos(orb_ang) * _extent * 3.8, _extent * 1.4, sin(orb_ang) * _extent * 3.8)
+			var ease_d := smoothstep(0.0, 1.0, clampf(_death_cam_t / 0.45, 0.0, 1.0))
+			var cam_d_pos := _death_cam_start_pos.lerp(orb_p, ease_d)
+			camera.global_transform = _build_look_xf(cam_d_pos, track_pt, Vector3.UP)
 		if respawn_timer <= 0.0:
+			_death_wreck = null
 			_do_respawn()
 		return
+
+	if _ck_muzzle_flash > 0.001:
+		_ck_muzzle_flash = maxf(0.0, _ck_muzzle_flash - delta * 8.5)
+	if _ck_alert_flash > 0.001:
+		_ck_alert_flash = maxf(0.0, _ck_alert_flash - delta * 4.2)
+	var show_ck_l: bool = (cam_mode == 2 and _desktop_cockpit != null and _desktop_cockpit.visible)
+	if _ck_dash_light != null:
+		_ck_dash_light.visible = show_ck_l
+	if _ck_muzzle_light != null:
+		_ck_muzzle_light.visible = show_ck_l
+		_ck_muzzle_light.light_color = _ck_muzzle_col
+		_ck_muzzle_light.light_energy = _ck_muzzle_flash * 7.2
+	if _ck_alert_light != null:
+		_ck_alert_light.visible = show_ck_l
+		_ck_alert_light.light_color = _ck_alert_col
+		_ck_alert_light.light_energy = _ck_alert_flash * 4.2
 
 	for i in range(3):
 		ability_cd[i] = maxf(0.0, ability_cd[i] - delta)
@@ -1623,7 +1823,7 @@ func _process(delta: float) -> void:
 				aim_stick = Vector2.ZERO
 	else:
 		# Keep aim centered when cursor is visible (prevents runaway roll from idle desktop cursor!)
-		aim_stick = aim_stick.lerp(Vector2.ZERO, clampf(delta * 10.0, 0.0, 1.0))
+		aim_stick = aim_stick.lerp(Vector2.ZERO, 1.0 - exp(-10.0 * delta))
 
 	# Full per-controller gamepad support with cross-axis gate on Left Stick
 	var pad_zoom := false
@@ -1781,7 +1981,7 @@ func _process(delta: float) -> void:
 
 	# Boost-Drift power slide when holding airbrake (S) + turning or Space/B while boosting
 	var drifting := (boost_t > 0.0 and ((use_kbm and Input.is_key_pressed(KEY_SPACE)) or pad_drift)) or (use_kbm and Input.is_key_pressed(KEY_S) and absf(yaw_cmd) > 0.35)
-	drift_factor = lerpf(drift_factor, 1.0 if drifting else 0.0, clampf(delta * 5.0, 0.0, 1.0))
+	drift_factor = lerpf(drift_factor, 1.0 if drifting else 0.0, 1.0 - exp(-5.0 * delta))
 
 	# Auto-bank into turns & gentle auto-level when flying in atmospheric theaters (order42 feel)
 	var roll_rate_cmd: float = roll_in * roll_speed * 0.72
@@ -1795,23 +1995,25 @@ func _process(delta: float) -> void:
 
 	# Spring-damped angular momentum with FIXED roll sign (+Vector3.BACK: A=left, D=right!)
 	var tgt_ang := Vector3(pitch_cmd * turn_rate * (1.22 if drifting else 1.0), yaw_cmd * turn_rate * 0.86 * (1.22 if drifting else 1.0), roll_rate_cmd)
-	_ang_vel = _ang_vel.lerp(tgt_ang, clampf(delta * 10.5, 0.0, 1.0))
+	_ang_vel = _ang_vel.lerp(tgt_ang, 1.0 - exp(-10.5 * delta))
 	rotate_object_local(Vector3.RIGHT, _ang_vel.x * delta)
 	rotate_object_local(Vector3.UP, _ang_vel.y * delta)
 	rotate_object_local(Vector3.BACK, _ang_vel.z * delta)
 
-	# Keep initial screenshot framing in heroic Battlefront II bank until player touches controls
-	var tgt_bank := -0.14 if (not _touched_input and _elapsed < 1.2) else clampf(yaw_cmd * 0.42 + roll_in * 0.22, -0.62, 0.62)
-	_bank_vis = lerpf(_bank_vis, tgt_bank, clampf(delta * 6.5, 0.0, 1.0))
+	# Keep initial screenshot framing in heroic Battlefront II bank, fading smoothly instead of stepping at 1.2s
+	var intro_w := 0.0 if _touched_input else clampf(1.0 - (_elapsed - 0.8) / 0.6, 0.0, 1.0)
+	var base_bank := clampf(yaw_cmd * 0.42 + roll_in * 0.22, -0.62, 0.62)
+	var tgt_bank := lerpf(base_bank, -0.14, intro_w)
+	_bank_vis = lerpf(_bank_vis, tgt_bank, 1.0 - exp(-6.5 * delta))
 	if _model != null:
 		_model.rotation.z = _bank_vis
 
 	# Velocity & inertial drift slide
 	nose_fwd = -global_transform.basis.z
 	var align_rate := lerpf(6.8, 1.65, drift_factor)
-	_vel_dir = _vel_dir.lerp(nose_fwd, clampf(delta * align_rate, 0.0, 1.0)).normalized()
+	_vel_dir = _vel_dir.lerp(nose_fwd, 1.0 - exp(-align_rate * delta)).normalized()
 	var tgt_spd := lerpf(base_speed * 0.42, boost_speed if boost_t > 0.0 else base_speed, throttle) * (1.0 + _dive_slipstream * 0.38)
-	speed = lerpf(speed, tgt_spd, clampf(delta * 4.2, 0.0, 1.0))
+	speed = lerpf(speed, tgt_spd, 1.0 - exp(-4.2 * delta))
 	velocity_world = _vel_dir * speed
 	global_position += velocity_world * delta
 
@@ -1887,32 +2089,29 @@ func _process(delta: float) -> void:
 			overheated = true
 			FlightAudio.play_sfx("warn", -9.0)
 		_recoil = 0.24
+		_ck_muzzle_col = bolt_col
+		_ck_muzzle_flash = 1.0
+		if vr_rig != null:
+			vr_rig.trigger_muzzle_flash(bolt_col)
 		FlightAudio.play_laser(ship_id, -10.5)
 
-	# Dynamic detached world-space spring chase camera (order42 CameraRig.chase + trauma shake!)
+	# Dynamic zero-jitter camera rig (constant top_level, ship-local orbit smoothing, smooth mode transitions)
 	if not suppress_cam_update:
 		if vr_rig != null:
 			if not VRManager.vr_active and camera != null:
-				camera.top_level = false
-				camera.fov = lerpf(camera.fov, 98.0 if boost_t > 0.0 else 92.0, clampf(delta * 5.8, 0.0, 1.0))
+				camera.fov = lerpf(camera.fov, 98.0 if boost_t > 0.0 else 92.0, 1.0 - exp(-5.8 * delta))
 				camera.position = vr_rig.cockpit_eye
 				camera.rotation = Vector3.ZERO
 		elif camera != null:
 			var use_ck: bool = (cam_mode == 2 and not _free_orbit_active and _cam_look_mode == "normal")
 			if use_ck:
-				_sync_camera_mode_state()
 				var tgt_cfov := (42.0 if is_zoom else (90.0 if boost_t > 0.0 else 84.0)) + _fov_punch
-				camera.fov = lerpf(camera.fov, tgt_cfov, clampf(delta * 8.0, 0.0, 1.0))
-				_cockpit_sway_x = lerpf(_cockpit_sway_x, -yaw_cmd * 0.045, clampf(delta * 7.0, 0.0, 1.0))
-				_cockpit_sway_y = lerpf(_cockpit_sway_y, pitch_cmd * 0.032, clampf(delta * 7.0, 0.0, 1.0))
-				var ck_off := Vector3(_cockpit_sway_x * 0.25, _cockpit_sway_y * 0.25, _recoil * 0.06)
-				if _external_cam_vp != null:
-					camera.global_transform = global_transform * Transform3D(Basis.from_euler(Vector3(_cockpit_sway_y, _cockpit_sway_x, -yaw_cmd * 0.03)), ck_off)
-				else:
-					camera.position = ck_off
-					camera.rotation = Vector3(_cockpit_sway_y, _cockpit_sway_x, -yaw_cmd * 0.03)
+				camera.fov = lerpf(camera.fov, tgt_cfov, 1.0 - exp(-8.0 * delta))
+				_cockpit_sway_x = lerpf(_cockpit_sway_x, -yaw_cmd * 0.045, 1.0 - exp(-7.0 * delta))
+				_cockpit_sway_y = lerpf(_cockpit_sway_y, pitch_cmd * 0.032, 1.0 - exp(-7.0 * delta))
+				_cockpit_sway_roll = lerpf(_cockpit_sway_roll, -yaw_cmd * 0.03, 1.0 - exp(-7.0 * delta))
+				_apply_cockpit_camera_now()
 			else:
-				camera.top_level = (_external_cam_vp == null)
 				var ship_fwd := -global_transform.basis.z
 				var ship_up := global_transform.basis.y
 				var ship_right := global_transform.basis.x
@@ -1924,32 +2123,60 @@ func _process(delta: float) -> void:
 				var shk_vec := Vector3(sin(_elapsed * 43.0 + _shake_time) * shk_amp, cos(_elapsed * 51.0 + _shake_time) * shk_amp, 0.0)
 				var shk_roll := eff_shake * 0.022 * sin(_shake_time * 0.9 + _elapsed * 18.0)
 
+				var target_xf := Transform3D.IDENTITY
+				var target_fov: float = 64.0
+				var fov_rate: float = 7.0
 				if _free_orbit_active:
+					_chase_init = false
 					var dist_mul: float = 1.56 if float(_cam_prof.get("back", 1.42)) > 1.55 else 1.48
 					var dist := _extent * dist_mul
 					var cp := cos(_free_orbit_pitch)
 					var sp := sin(_free_orbit_pitch)
 					var sy := sin(_free_orbit_yaw)
 					var cy := cos(_free_orbit_yaw)
-					var target_p := global_position - ship_fwd * (cy * cp * dist) + ship_right * (sy * cp * dist) + ship_up * (sp * dist)
-					camera.fov = lerpf(camera.fov, 64.0, clampf(delta * 7.0, 0.0, 1.0))
-					camera.look_at_from_position(camera.global_position.lerp(target_p, clampf(delta * 10.0, 0.0, 1.0)), global_position, ship_up)
+					var want_loc := Vector3(sy * cp * dist, sp * dist, cy * cp * dist)
+					if not _orbit_local_init:
+						_orbit_local_off = want_loc
+						_orbit_local_init = true
+					else:
+						_orbit_local_off = _orbit_local_off.lerp(want_loc, 1.0 - exp(-12.0 * delta))
+					var cam_p := global_transform * _orbit_local_off
+					target_xf = _build_look_xf(cam_p, global_position, ship_up)
+					target_fov = 64.0
+					fov_rate = 7.0
 				elif _cam_look_mode == "rear":
-					var target_p := global_position + ship_fwd * (_extent * 1.32) + ship_up * (_extent * 0.28)
-					camera.fov = lerpf(camera.fov, 70.0, clampf(delta * 8.0, 0.0, 1.0))
-					camera.look_at_from_position(camera.global_position.lerp(target_p, clampf(delta * 14.0, 0.0, 1.0)), global_position - ship_fwd * (_extent * 4.5), ship_up)
+					_chase_init = false
+					var want_loc_r := Vector3(0.0, _extent * 0.28, -_extent * 1.32)
+					if not _orbit_local_init:
+						_orbit_local_off = want_loc_r
+						_orbit_local_init = true
+					else:
+						_orbit_local_off = _orbit_local_off.lerp(want_loc_r, 1.0 - exp(-14.0 * delta))
+					var cam_pr := global_transform * _orbit_local_off
+					target_xf = _build_look_xf(cam_pr, global_position - ship_fwd * (_extent * 4.5), ship_up)
+					target_fov = 70.0
+					fov_rate = 8.0
 				elif _cam_look_mode == "top":
-					var target_p := global_position + ship_up * (_extent * 1.95) - ship_fwd * (_extent * 0.25)
-					camera.fov = lerpf(camera.fov, 64.0, clampf(delta * 8.0, 0.0, 1.0))
-					camera.look_at_from_position(camera.global_position.lerp(target_p, clampf(delta * 12.0, 0.0, 1.0)), global_position, ship_fwd)
+					_chase_init = false
+					var want_loc_t := Vector3(0.0, _extent * 1.95, _extent * 0.25)
+					if not _orbit_local_init:
+						_orbit_local_off = want_loc_t
+						_orbit_local_init = true
+					else:
+						_orbit_local_off = _orbit_local_off.lerp(want_loc_t, 1.0 - exp(-12.0 * delta))
+					var cam_pt := global_transform * _orbit_local_off
+					target_xf = _build_look_xf(cam_pt, global_position, ship_fwd)
+					target_fov = 64.0
+					fov_rate = 8.0
 				else:
+					_orbit_local_init = false
 					var is_close := (cam_mode == 1)
 					var p_back := float(_cam_prof.get("close_back", 0.92)) if is_close else float(_cam_prof.get("back", 1.42))
 					var p_h := float(_cam_prof.get("close_height", 0.17)) if is_close else float(_cam_prof.get("height", 0.26))
 					var p_look_up := float(_cam_prof.get("look_up", 0.08))
 					var want_back := _extent * p_back + boost_k * _extent * 0.16 + _recoil * 1.4
 					var want_h := _extent * p_h - pitch_cmd * _extent * 0.08
-					var want_side := -yaw_cmd * _extent * 0.22 + (_extent * 0.08 if (not _touched_input and _elapsed < 1.2) else 0.0)
+					var want_side := -yaw_cmd * _extent * 0.22 + _extent * 0.08 * intro_w
 					var stiffness := 13.0 if (is_zoom or is_close) else 7.4
 					if not _chase_init or _chase_fwd.dot(ship_fwd) < -0.92:
 						_chase_fwd = ship_fwd
@@ -1962,17 +2189,27 @@ func _process(delta: float) -> void:
 					var up_a := 1.0 - exp(-maxf(3.4, stiffness * 0.44) * delta)
 					_chase_fwd = _chase_fwd.lerp(ship_fwd, fwd_a).normalized()
 					_chase_up = _chase_up.lerp(ship_up, up_a).normalized()
-					_chase_back = lerpf(_chase_back, want_back, 1.0 - exp(-stiffness * delta))
-					_chase_height = lerpf(_chase_height, want_h, 1.0 - exp(-stiffness * delta))
+					_chase_back = lerpf(_chase_back, want_back, fwd_a)
+					_chase_height = lerpf(_chase_height, want_h, fwd_a)
 					_chase_side = lerpf(_chase_side, want_side, 1.0 - exp(-6.5 * delta))
 
-					var tgt_fov := (40.0 if is_zoom else (76.0 if boost_k > 0.5 else 64.0)) + _atmo_reentry * 7.5 + _atmo_turb * 3.0 + _fov_punch
-					camera.fov = lerpf(camera.fov, tgt_fov, clampf(delta * (10.5 if is_zoom else 5.8), 0.0, 1.0))
+					target_fov = (40.0 if is_zoom else (76.0 if boost_k > 0.5 else 64.0)) + _atmo_reentry * 7.5 + _atmo_turb * 3.0 + _fov_punch
+					fov_rate = 10.5 if is_zoom else 5.8
 					var cam_pos := global_position - _chase_fwd * _chase_back + _chase_up * _chase_height + ship_right * _chase_side + shk_vec
 					var look_pt := global_position + ship_fwd * (_extent * 5.2) + _chase_up * (_extent * p_look_up)
-					camera.look_at_from_position(cam_pos, look_pt, _chase_up)
+					target_xf = _build_look_xf(cam_pos, look_pt, _chase_up)
 					if absf(shk_roll) > 0.0005:
-						camera.rotate_object_local(Vector3.BACK, shk_roll)
+						target_xf.basis = target_xf.basis * Basis(Vector3.BACK, shk_roll)
+
+				if _cam_blend_t < 1.0:
+					_cam_blend_t = minf(1.0, _cam_blend_t + delta / maxf(0.05, _cam_blend_dur))
+					var e := smoothstep(0.0, 1.0, _cam_blend_t)
+					var from_world := Transform3D((global_transform.basis.orthonormalized() * _cam_from_local_basis).orthonormalized(), global_transform * _cam_from_local_pos)
+					camera.global_transform = from_world.interpolate_with(target_xf, e)
+					camera.fov = lerpf(_cam_from_fov, target_fov, e)
+				else:
+					camera.global_transform = target_xf
+					camera.fov = lerpf(camera.fov, target_fov, 1.0 - exp(-fov_rate * delta))
 
 func _build_speed_dust() -> void:
 	if _dust_mm != null:

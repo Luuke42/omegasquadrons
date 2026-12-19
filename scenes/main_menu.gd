@@ -845,7 +845,7 @@ func _switch_tab(tab: String) -> void:
 			var era_row := HBoxContainer.new()
 			era_row.add_theme_constant_override("separation", 6)
 			_tab_content.add_child(era_row)
-			for e in [["clone_wars", "Clone Wars"], ["gcw", "Galactic Civil War"]]:
+			for e in [["old_republic", "Old Rep"], ["clone_wars", "Clone Wars"], ["gcw", "GCW"], ["sequel", "Vong / Seq"]]:
 				var eb := Button.new(); eb.text = e[1]; eb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 				var eid: String = e[0]
 				SwUiTheme.style_button(eb, SquadronState.selected_era == eid, false)
@@ -867,7 +867,7 @@ func _switch_tab(tab: String) -> void:
 				)
 				fac_row.add_child(fb)
 			var open_btn := Button.new()
-			open_btn.text = "OPEN GALAXY MAP (18 PLANETS)"
+			open_btn.text = "OPEN GALAXY MAP (%d DESTINATIONS)" % ShipCatalog.GALAXY_PLANETS.size()
 			open_btn.custom_minimum_size = Vector2(0, 44)
 			SwUiTheme.style_button(open_btn, false, true)
 			open_btn.pressed.connect(func(): show_galaxy_map(true))
@@ -1063,7 +1063,7 @@ func _switch_tab(tab: String) -> void:
 			var pl_row := HBoxContainer.new()
 			pl_row.add_theme_constant_override("separation", 6)
 			_tab_content.add_child(pl_row)
-			for pe in [["all", "ALL %d MAPS" % ShipCatalog.THEATERS.size()], ["clone_wars", "CLONE WARS"], ["gcw", "GCW"]]:
+			for pe in [["all", "ALL %d" % ShipCatalog.THEATERS.size()], ["old_republic", "OLD"], ["clone_wars", "CW"], ["gcw", "GCW"], ["sequel", "SEQ"]]:
 				var pe_id: String = pe[0]
 				var pb := Button.new()
 				pb.text = ("[X] " if SquadronState.mp_playlist_era == pe_id else "") + str(pe[1])
@@ -1659,45 +1659,62 @@ class _ChronoTimelineBar extends Control:
 		draw_rect(Rect2(0.0, 0.0, w, h), SwUiTheme.BG_VOID, true)
 		draw_rect(Rect2(0.0, 0.0, w, h), Color(SwUiTheme.HOLO_BLUE.r, SwUiTheme.HOLO_BLUE.g, SwUiTheme.HOLO_BLUE.b, 0.56), false, 1.0)
 
-		# Micro sand Aurebesh label & era region bands
+		# Micro sand Aurebesh label & dynamic era region bands (Old Rep / CW / GCW / Vong & Seq)
 		SwUiTheme.draw_aurebesh(self, Vector2(8.0, 5.0), "ERA", 6.0, SwUiTheme.AUREBESH_SAND, 1.1)
-		var x_cw0: float = maxf(44.0, _node_x(0, w) - 10.0)
-		var x_cw1: float = (_node_x(4, w) + _node_x(5, w)) * 0.5 if theaters.size() > 12 else (_node_x(2, w) + _node_x(3, w)) * 0.5
-		var x_gcw1: float = (_node_x(12, w) + _node_x(13, w)) * 0.5 if theaters.size() > 13 else (_node_x(mini(8, theaters.size() - 1), w) + _node_x(mini(9, theaters.size() - 1), w)) * 0.5
-		draw_rect(Rect2(x_cw0, 4.0, x_cw1 - x_cw0, 14.0), Color(SwUiTheme.HOLO_BLUE.r, SwUiTheme.HOLO_BLUE.g, SwUiTheme.HOLO_BLUE.b, 0.16), true)
-		draw_rect(Rect2(x_cw1 + 2.0, 4.0, x_gcw1 - x_cw1 - 2.0, 14.0), Color(SwUiTheme.HOLO_ICE.r, SwUiTheme.HOLO_ICE.g, SwUiTheme.HOLO_ICE.b, 0.10), true)
-		draw_rect(Rect2(x_gcw1 + 2.0, 4.0, w - x_gcw1 - 12.0, 14.0), Color(SwUiTheme.ALERT_RED.r, SwUiTheme.ALERT_RED.g, SwUiTheme.ALERT_RED.b, 0.16), true)
-		draw_string(font, Vector2(x_cw0 + 2.0, 14.0), "PREQUEL / CW", HORIZONTAL_ALIGNMENT_CENTER, int(maxf(40.0, x_cw1 - x_cw0 - 4.0)), 8, SwUiTheme.HOLO_ICE)
-		draw_string(font, Vector2(x_cw1 + 4.0, 14.0), "GCW (EP IV-VI)", HORIZONTAL_ALIGNMENT_CENTER, int(maxf(40.0, x_gcw1 - x_cw1 - 8.0)), 8, SwUiTheme.HOLO_WHITE)
-		draw_string(font, Vector2(x_gcw1 + 2.0, 14.0), "END", HORIZONTAL_ALIGNMENT_CENTER, int(maxf(28.0, w - x_gcw1 - 14.0)), 8, SwUiTheme.ALERT_RED)
-
-		# Glowing vertical tick dividers
-		SwUiTheme.draw_glow_tick(self, x_cw1, 20.0, 52.0, SwUiTheme.HOLO_BLUE, 1.3)
-		SwUiTheme.draw_glow_tick(self, x_gcw1, 20.0, 52.0, SwUiTheme.HOLO_BLUE, 1.3)
+		var eras := ["old_republic", "clone_wars", "gcw", "sequel"]
+		var era_labels := {"old_republic": "OLD", "clone_wars": "CW (EP I-III)", "gcw": "GCW (EP IV-VI)", "sequel": "VONG / SEQ"}
+		var era_cols := {
+			"old_republic": Color(0.92, 0.72, 0.30, 0.20),
+			"clone_wars": Color(SwUiTheme.HOLO_BLUE.r, SwUiTheme.HOLO_BLUE.g, SwUiTheme.HOLO_BLUE.b, 0.18),
+			"gcw": Color(SwUiTheme.HOLO_ICE.r, SwUiTheme.HOLO_ICE.g, SwUiTheme.HOLO_ICE.b, 0.12),
+			"sequel": Color(SwUiTheme.ALERT_RED.r, SwUiTheme.ALERT_RED.g, SwUiTheme.ALERT_RED.b, 0.18),
+		}
+		var n_th := theaters.size()
+		for er in eras:
+			var i0 := -1
+			var i1 := -1
+			for ti in range(n_th):
+				if str(theaters[ti].get("era", "gcw")) == er:
+					if i0 == -1: i0 = ti
+					i1 = ti
+			if i0 == -1:
+				continue
+			var x0 := maxf(36.0, _node_x(i0, w) - 10.0) if i0 == 0 else (_node_x(i0 - 1, w) + _node_x(i0, w)) * 0.5
+			var x1 := (w - 10.0) if i1 == n_th - 1 else (_node_x(i1, w) + _node_x(i1 + 1, w)) * 0.5
+			draw_rect(Rect2(x0 + 1.0, 4.0, maxf(8.0, x1 - x0 - 2.0), 14.0), era_cols[er], true)
+			draw_string(font, Vector2(x0 + 2.0, 14.0), str(era_labels[er]), HORIZONTAL_ALIGNMENT_CENTER, int(maxf(28.0, x1 - x0 - 4.0)), 8, SwUiTheme.HOLO_WHITE)
+			if i1 < n_th - 1:
+				SwUiTheme.draw_glow_tick(self, x1, 20.0, 52.0, SwUiTheme.HOLO_BLUE, 1.3)
 
 		# Luminous cobalt-blue timeline spine
 		draw_line(Vector2(18.0, track_y), Vector2(w - 18.0, track_y), Color(SwUiTheme.HOLO_BLUE.r, SwUiTheme.HOLO_BLUE.g, SwUiTheme.HOLO_BLUE.b, 0.28), 5.0)
 		draw_line(Vector2(18.0, track_y), Vector2(w - 18.0, track_y), SwUiTheme.HOLO_BLUE, 1.4)
 
 		# Chronological node markers
-		for i in range(theaters.size()):
+		for i in range(n_th):
 			var nx: float = _node_x(i, w)
 			var is_sel: bool = (i == selected_idx)
-			var col: Color = SwUiTheme.HOLO_WHITE if is_sel else (SwUiTheme.HOLO_BLUE if i <= 4 else (SwUiTheme.ALERT_RED if i >= theaters.size() - 2 else SwUiTheme.HOLO_ICE))
+			var e_k: String = str(theaters[i].get("era", "gcw"))
+			var col: Color = SwUiTheme.HOLO_WHITE if is_sel else (SwUiTheme.AUREBESH_SAND if e_k == "old_republic" else (SwUiTheme.HOLO_BLUE if e_k == "clone_wars" else (SwUiTheme.ALERT_RED if e_k == "sequel" else SwUiTheme.HOLO_ICE)))
 			if is_sel:
 				SwUiTheme.draw_glow_ring(self, Vector2(nx, track_y), 9.5, SwUiTheme.HOLO_ICE, 1.6, 28)
 				draw_circle(Vector2(nx, track_y), 4.2, SwUiTheme.HOLO_WHITE)
 			else:
-				draw_circle(Vector2(nx, track_y), 3.2, col)
+				draw_circle(Vector2(nx, track_y), 3.0, col)
 
-		# Key tick year labels
-		var ticks: Array = [[0, "32 BBY"], [4, "19 BBY"], [7, "0 BBY"], [10, "3 ABY"], [maxi(0, theaters.size() - 1), "5 ABY"]]
-		for tk in ticks:
-			var idx_t: int = int(tk[0])
-			if idx_t < theaters.size():
+		# Dynamic key year ticks across the full 3956 BBY -> 35 ABY span
+		var tick_idxs: Array[int] = [0]
+		if n_th > 6:
+			tick_idxs.append(int(n_th * 0.24))
+			tick_idxs.append(int(n_th * 0.48))
+			tick_idxs.append(int(n_th * 0.72))
+		if n_th > 1:
+			tick_idxs.append(n_th - 1)
+		for idx_t in tick_idxs:
+			if idx_t >= 0 and idx_t < n_th:
 				var tx: float = _node_x(idx_t, w)
 				var active_t: bool = (idx_t == selected_idx)
-				draw_string(font, Vector2(tx - 24.0, 64.0), str(tk[1]), HORIZONTAL_ALIGNMENT_CENTER, 48, 9, SwUiTheme.AUREBESH_SAND if active_t else SwUiTheme.HOLO_MUTED)
+				draw_string(font, Vector2(tx - 26.0, 64.0), str(theaters[idx_t].get("year_label", "")), HORIZONTAL_ALIGNMENT_CENTER, 52, 9, SwUiTheme.AUREBESH_SAND if active_t else SwUiTheme.HOLO_MUTED)
 
 func _build_splitscreen_tab() -> void:
 	var hdr := Label.new()

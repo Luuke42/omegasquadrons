@@ -110,6 +110,43 @@ const CAPITAL_HARDPOINTS: Dictionary = {
 		{"name": "SHIELD CORE", "part_kind": "blister_gen", "tint": Color(0.76, 0.80, 0.86), "pos": Vector3(0.0, 0.042, 0.0), "part_ext": 0.044, "y_embed": 0.18, "hp": 180.0, "shield_gen": true},
 		{"name": "AFT TURRET", "part_glb": "res://assets/og/turret_2.glb", "tint": Color(0.72, 0.76, 0.82), "pos": Vector3(0.0, 0.027, -0.25), "part_ext": 0.042, "y_embed": 0.18, "hp": 170.0, "shield_gen": false},
 	],
+	"sith_battlecruiser.glb": [
+		{"name": "PORT SHIELD GEN", "part_kind": "geodesic_dome", "tint": Color(0.46, 0.48, 0.52), "pos": Vector3(-0.08, 0.095, -0.18), "part_ext": 0.046, "y_embed": 0.28, "hp": 260.0, "shield_gen": true},
+		{"name": "STBD SHIELD GEN", "part_kind": "geodesic_dome", "tint": Color(0.46, 0.48, 0.52), "pos": Vector3(0.08, 0.095, -0.18), "part_ext": 0.046, "y_embed": 0.28, "hp": 260.0, "shield_gen": true},
+		{"name": "DORSAL TURBOLASER", "part_glb": "res://assets/og/turret_8.glb", "tint": Color(0.42, 0.44, 0.48), "pos": Vector3(0.0, 0.042, 0.12), "part_ext": 0.050, "y_embed": 0.16, "hp": 240.0, "shield_gen": false},
+	],
+	"sith_destroyer.glb": [
+		{"name": "COMMAND BRIDGE", "part_kind": "geodesic_dome", "tint": Color(0.44, 0.46, 0.50), "pos": Vector3(0.0, 0.105, -0.22), "part_ext": 0.048, "y_embed": 0.28, "hp": 260.0, "shield_gen": true},
+		{"name": "PROW BATTERY", "part_glb": "res://assets/og/turret_4.glb", "tint": Color(0.42, 0.44, 0.48), "pos": Vector3(0.0, 0.036, 0.18), "part_ext": 0.048, "y_embed": 0.16, "hp": 220.0, "shield_gen": false},
+	],
+	"finalizer.glb": [
+		{"name": "PORT SHIELD GEN", "part_kind": "geodesic_dome", "tint": Color(0.36, 0.39, 0.44), "pos": Vector3(-0.048, 0.092, -0.26), "part_ext": 0.040, "y_embed": 0.30, "hp": 280.0, "shield_gen": true},
+		{"name": "STBD SHIELD GEN", "part_kind": "geodesic_dome", "tint": Color(0.36, 0.39, 0.44), "pos": Vector3(0.048, 0.092, -0.26), "part_ext": 0.040, "y_embed": 0.30, "hp": 280.0, "shield_gen": true},
+		{"name": "VENTRAL TURBOLASER", "part_glb": "res://assets/og/turret_8.glb", "tint": Color(0.34, 0.37, 0.42), "pos": Vector3(0.0, 0.025, 0.08), "part_ext": 0.046, "y_embed": 0.14, "hp": 260.0, "shield_gen": false},
+	],
+	"supremacy.glb": [
+		{"name": "PORT WING BATTERY", "part_glb": "res://assets/og/turret_8.glb", "tint": Color(0.34, 0.36, 0.40), "pos": Vector3(-0.22, 0.038, 0.02), "part_ext": 0.032, "y_embed": 0.14, "hp": 320.0, "shield_gen": false},
+		{"name": "STBD WING BATTERY", "part_glb": "res://assets/og/turret_8.glb", "tint": Color(0.34, 0.36, 0.40), "pos": Vector3(0.22, 0.038, 0.02), "part_ext": 0.032, "y_embed": 0.14, "hp": 320.0, "shield_gen": false},
+		{"name": "CENTRAL SHIELD DOME", "part_kind": "geodesic_dome", "tint": Color(0.38, 0.40, 0.45), "pos": Vector3(0.0, 0.056, -0.08), "part_ext": 0.036, "y_embed": 0.28, "hp": 360.0, "shield_gen": true},
+	],
+	"vong_dreadnought.glb": [
+		{"name": "DOVIN BASAL NODE A", "part_kind": "blister_gen", "tint": Color(0.46, 0.32, 0.26), "pos": Vector3(-0.10, 0.08, -0.05), "part_ext": 0.048, "y_embed": 0.22, "hp": 260.0, "shield_gen": true},
+		{"name": "DOVIN BASAL NODE B", "part_kind": "blister_gen", "tint": Color(0.46, 0.32, 0.26), "pos": Vector3(0.10, 0.08, -0.05), "part_ext": 0.048, "y_embed": 0.22, "hp": 260.0, "shield_gen": true},
+		{"name": "PLASMA SPITTER", "part_glb": "res://assets/og/turret_4.glb", "tint": Color(0.52, 0.34, 0.24), "pos": Vector3(0.0, 0.06, 0.22), "part_ext": 0.044, "y_embed": 0.16, "hp": 240.0, "shield_gen": false},
+	],
+	"vong_worldship.glb": [
+		{"name": "WORLD SHIELD CORE A", "part_kind": "blister_gen", "tint": Color(0.48, 0.30, 0.24), "pos": Vector3(-0.16, 0.12, 0.02), "part_ext": 0.052, "y_embed": 0.22, "hp": 340.0, "shield_gen": true},
+		{"name": "WORLD SHIELD CORE B", "part_kind": "blister_gen", "tint": Color(0.48, 0.30, 0.24), "pos": Vector3(0.16, 0.12, 0.02), "part_ext": 0.052, "y_embed": 0.22, "hp": 340.0, "shield_gen": true},
+	],
+	"bblucrehulk.glb": [
+		{"name": "PORT SHIELD GEN", "part_kind": "blister_gen", "tint": Color(0.60, 0.64, 0.70), "pos": Vector3(-0.34, 0.036, 0.0), "part_ext": 0.054, "y_embed": 0.22, "hp": 240.0, "shield_gen": true},
+		{"name": "STBD SHIELD GEN", "part_kind": "blister_gen", "tint": Color(0.60, 0.64, 0.70), "pos": Vector3(0.34, 0.036, 0.0), "part_ext": 0.054, "y_embed": 0.22, "hp": 240.0, "shield_gen": true},
+		{"name": "CORE TURRET", "part_glb": "res://assets/og/turret_4.glb", "tint": Color(0.60, 0.64, 0.70), "pos": Vector3(0.0, 0.11, 0.0), "part_ext": 0.052, "y_embed": 0.16, "hp": 280.0, "shield_gen": false},
+	],
+	"recusant.glb": [
+		{"name": "SENSOR CORE", "part_kind": "geodesic_dome", "tint": Color(0.58, 0.62, 0.68), "pos": Vector3(0.0, 0.082, -0.18), "part_ext": 0.048, "y_embed": 0.28, "hp": 220.0, "shield_gen": true},
+		{"name": "PROW TURBOLASER", "part_glb": "res://assets/og/turret_4.glb", "tint": Color(0.58, 0.62, 0.68), "pos": Vector3(0.0, 0.055, 0.24), "part_ext": 0.048, "y_embed": 0.16, "hp": 210.0, "shield_gen": false},
+	],
 }
 
 var display_name: String = "Star Destroyer"

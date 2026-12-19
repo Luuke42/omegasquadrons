@@ -146,8 +146,8 @@ var _caps_live: Array[Dictionary] = []
 var _flashes: Array[Dictionary] = []
 
 func _ready() -> void:
-	# Run camera ease immediately after PlayerStarfighter._process updates chase camera
-	process_priority = 10
+	# Strictly after PlayerStarfighter (-10), strictly before battle scene (5) and FlightHUD (10)
+	process_priority = -5
 
 func start_arrival(player: Node3D, theater_id: String, faction: String, era: String, is_orbital: bool) -> void:
 	_clear_all()
@@ -584,9 +584,10 @@ func _spawn_entry_flash_ring(world_pos: Vector3, basis_dir: Basis, size_m: float
 		})
 	return mi
 
-func _process(delta: float) -> void:
+func _process(raw_delta: float) -> void:
 	if _preview_mode or not _active:
 		return
+	var delta: float = minf(raw_delta, 0.05)
 	_elapsed += delta
 
 	# Phase 0: Brief fading radial starlines exit dome + cobalt flash light
@@ -608,7 +609,9 @@ func _process(delta: float) -> void:
 
 	# Smoothly ease camera from Rogue One low-rear framing into PlayerStarfighter chase camera
 	if _use_cam_ease and _player != null and is_instance_valid(_player):
-		if _elapsed < CAM_EASE_DURATION:
+		if bool(_player.get("cam_user_switched")):
+			_use_cam_ease = false
+		elif _elapsed < CAM_EASE_DURATION:
 			var cam := _player.get("camera") as Camera3D
 			if cam != null and _can_ease_camera():
 				var hero: Dictionary = _compute_hero_cam()

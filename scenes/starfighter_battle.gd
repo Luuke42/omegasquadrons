@@ -40,8 +40,20 @@ var _mp_round_remaining: float = 240.0
 const WATER_LIGHTNING_SCR := preload("res://scripts/vfx/water_lightning_fx.gd")
 const HYPERSPACE_ARRIVAL_SCR := preload("res://scripts/vfx/hyperspace_arrival.gd")
 const MOBILE_TOUCH_SCR := preload("res://scripts/ui/mobile_touch_controls.gd")
+const COCKPIT_LENS_SCR := preload("res://scripts/vfx/cockpit_lens_fx.gd")
+const STARSHIP_CRASH_SCR := preload("res://scripts/vfx/starship_crash_fx.gd")
+const STAR_WARS_WIPE_SCR := preload("res://scripts/ui/star_wars_wipe.gd")
+const EXTENDED_THEATERS_SCR := preload("res://scripts/world/extended_theaters.gd")
 
 var _touch_controls: MobileTouchControls = null
+var _lens_fx: CockpitLensFX = null
+var _crash_fx: StarshipCrashFX = null
+var _sw_wipe: StarWarsWipe = null
+var _ext_theater: Node3D = null
+var _extra_subsystems: Array = []
+var _match_end_fly_t: float = 0.0
+var _match_end_title: String = ""
+var _match_end_wiped: bool = false
 var _mobile_drs_timer: float = 0.0
 var _mobile_drs_ema_fps: float = 60.0
 var _mobile_drs_cooldown: float = 0.0
@@ -137,14 +149,15 @@ void fragment() {
 """
 
 func _ready() -> void:
+	process_priority = 5
 	_theater = ShipCatalog.get_theater(SquadronState.selected_map_id)
 	var tid_m: String = str(_theater["id"])
 	var music_k: String = "space"
 	if tid_m == "endor_executor": music_k = "endor"
 	elif tid_m == "hoth": music_k = "hoth"
-	elif tid_m == "death_star": music_k = "death_star"
+	elif tid_m == "death_star" or tid_m == "ds2_reactor": music_k = "death_star"
 	elif tid_m == "scarif": music_k = "scarif"
-	elif tid_m == "bespin_sunset" or tid_m == "bespin_day" or tid_m == "geonosis" or tid_m == "mandalore" or tid_m == "kamino" or tid_m == "umbara" or tid_m == "jakku": music_k = "battle"
+	elif tid_m == "bespin_sunset" or tid_m == "bespin_day" or tid_m == "geonosis" or tid_m == "mandalore" or tid_m == "kamino" or tid_m == "umbara" or tid_m == "jakku" or tid_m == "mustafar" or tid_m == "exegol" or tid_m == "vong_coruscant": music_k = "battle"
 	FlightAudio.set_hangar_ambience(false)
 	FlightAudio.play_music(music_k)
 	_mp_round_remaining = SquadronState.mp_round_seconds
@@ -172,7 +185,23 @@ func _ready() -> void:
 	_vfx = SpaceVFX.new()
 	_vfx.player_neutral = SquadronState.explorer_mode
 	_vfx.player_landed_hit.connect(_on_player_intervened)
+	_vfx.explosion_spawned.connect(_on_explosion_spawned)
 	add_child(_vfx)
+
+	_lens_fx = COCKPIT_LENS_SCR.new()
+	add_child(_lens_fx)
+	_crash_fx = STARSHIP_CRASH_SCR.new()
+	add_child(_crash_fx)
+	_sw_wipe = STAR_WARS_WIPE_SCR.new()
+	add_child(_sw_wipe)
+	_ext_theater = EXTENDED_THEATERS_SCR.new()
+	add_child(_ext_theater)
+	_ext_theater.connect("reactor_destroyed_notice", func(msg: String, col: Color):
+		if _hud != null:
+			_hud.show_notice(msg, col, 4.5)
+		if _lens_fx != null:
+			_lens_fx.trigger_flare(col, 0.72, Vector2(0.5, 0.48), 0.75)
+	)
 
 	_hud = FlightHUD.new()
 	add_child(_hud)
@@ -222,12 +251,23 @@ func _ready() -> void:
 		_player.spawn_pos = Vector3(0.0, 96.0, 420.0)
 		_player.position = _player.spawn_pos
 		_player.rotation_degrees = Vector3(-4.0, 0.0, 0.0)
+	elif tid_m == "ds2_reactor":
+		_player.spawn_pos = Vector3(0.0, 120.0, 480.0)
+		_player.position = _player.spawn_pos
+		_player.rotation_degrees = Vector3.ZERO
+	elif tid_m == "lucrehulk_dock" or tid_m == "naboo":
+		_player.spawn_pos = Vector3(0.0, 118.0, 320.0)
+		_player.position = _player.spawn_pos
 	else:
 		_player.spawn_pos = Vector3(0.0, 125.0, 420.0)
 		_player.position = _player.spawn_pos
 	add_child(_player)
 	_player.setup(SquadronState.selected_ship_id, SquadronState.selected_faction, _vfx)
-	_player.set_atmo_bank_enabled(not bool(_theater.get("orbital", false)))
+	var is_orb_t: bool = bool(_theater.get("orbital", false))
+	var is_wat_t: bool = (tid_m == "kamino" or tid_m == "scarif")
+	var flr_y_t: float = -175.0 if tid_m == "kamino" else (-171.0 if tid_m == "scarif" else -135.0)
+	_player.set_crash_fx(_crash_fx, is_orb_t, flr_y_t, is_wat_t)
+	_player.set_atmo_bank_enabled(not is_orb_t)
 	_player.player_damaged.connect(func(_d: float): _hud.notify_damage())
 	_player.player_destroyed.connect(_on_player_destroyed)
 	_player.hud_notice.connect(func(msg: String, col: Color, dur: float): _hud.show_notice(msg, col, dur))
@@ -634,12 +674,14 @@ func _build_theater_world() -> void:
 			_vfx.spawn_explosion(Vector3(165.0, 165.0, -365.0), 5.8, Color(1.0, 0.50, 0.10))
 			_vfx.spawn_explosion(Vector3(245.0, 128.0, -405.0), 4.2, Color(1.0, 0.42, 0.08))
 		"naboo":
-			# Photorealistic AI Naboo renders directly in the skybox.
-			_add_hero_wingman("n1", Vector3(-56.0, 148.0, 250.0), Vector3(-6.0, 18.0, -22.0))
-			_add_hero_wingman("n1", Vector3(68.0, 138.0, 225.0), Vector3(4.0, -16.0, 20.0))
-			_add_hero_wingman("vulture", Vector3(44.0, 162.0, 130.0), Vector3(10.0, 158.0, 26.0))
-			_vfx.spawn_explosion(Vector3(150.0, 152.0, -360.0), 5.4, Color(1.0, 0.52, 0.12))
-			_vfx.spawn_explosion(Vector3(-120.0, 116.0, -280.0), 3.8, Color(1.0, 0.42, 0.08))
+			# Photorealistic AI Naboo renders directly in the skybox + Flyable 3D Lucrehulk Interior!
+			if _ext_theater != null:
+				_ext_theater.call("build_flyable_lucrehulk", self, Vector3(0.0, 118.0, -680.0), 0.0, _vfx, _radar_contacts, _enemy_units, _extra_subsystems)
+			_add_hero_wingman("n1", Vector3(-56.0, 148.0, 220.0), Vector3(-6.0, 18.0, -22.0))
+			_add_hero_wingman("n1", Vector3(68.0, 138.0, 195.0), Vector3(4.0, -16.0, 20.0))
+			_add_hero_wingman("vulture", Vector3(44.0, 162.0, 80.0), Vector3(10.0, 158.0, 26.0))
+			_vfx.spawn_explosion(Vector3(150.0, 152.0, -320.0), 5.4, Color(1.0, 0.52, 0.12))
+			_vfx.spawn_explosion(Vector3(-120.0, 116.0, -260.0), 3.8, Color(1.0, 0.42, 0.08))
 		"bespin_sunset":
 			var bsun_dir := Vector3(-0.48, 0.24, -0.84).normalized()
 			var clouds := CinemaFX.build_cloud_sea(
@@ -1185,6 +1227,9 @@ void fragment() {
 			_build_hoth_asteroids_world()
 		"jakku":
 			_build_jakku_world()
+		"lucrehulk_dock", "fondor", "star_forge", "geonosis_rings", "mustafar", "ds2_reactor", "vong_coruscant", "starkiller_base", "supremacy_dqar", "exegol":
+			if _ext_theater != null:
+				_ext_theater.call("build_theater", tid, self, _surface_root, _vfx, _radar_contacts, _enemy_units, _extra_subsystems, _tumbling_asteroids, _collision_spheres)
 
 func _build_mandalore_sundari() -> void:
 	# Shattered Sundari geodesic biodome arches, perimeter foundation ring & cubist durasteel spires
@@ -2480,7 +2525,7 @@ func _make_geonosis_spire(height: float, base_r: float) -> Node3D:
 func _spawn_fleet() -> void:
 	var tid: String = str(_theater["id"])
 	var player_fac: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
-	var fleet_parent: Node3D = _orbital_root if tid == "scarif" else ( _surface_root if (tid == "bespin_sunset" or tid == "bespin_day" or tid == "hoth" or tid == "geonosis" or tid == "mandalore" or tid == "kamino" or tid == "umbara" or tid == "jakku") else self )
+	var fleet_parent: Node3D = _orbital_root if tid == "scarif" else ( _surface_root if (tid == "bespin_sunset" or tid == "bespin_day" or tid == "hoth" or tid == "geonosis" or tid == "mandalore" or tid == "kamino" or tid == "umbara" or tid == "jakku" or tid == "mustafar" or tid == "exegol") else self )
 	var ally := SquadronCapital.new()
 	if tid == "scarif":
 		ally.position = Vector3(-640.0, 1650.0, -340.0)
@@ -2520,9 +2565,17 @@ func _spawn_fleet() -> void:
 		e_ext = 600.0
 		e_rot = -58.0
 	elif tid == "naboo":
-		enemy.position = Vector3(180.0, 145.0, -520.0)
-		e_ext = 720.0
+		enemy.position = Vector3(780.0, 230.0, -1240.0)
+		e_ext = 640.0
 		e_rot = -22.0
+	elif tid == "lucrehulk_dock":
+		enemy.position = Vector3(-760.0, 280.0, -980.0)
+		e_ext = 480.0
+		e_rot = -32.0
+	elif tid == "ds2_reactor":
+		enemy.position = Vector3(680.0, 120.0, -980.0)
+		e_ext = 260.0
+		e_rot = -18.0
 	elif tid == "scarif":
 		enemy.position = Vector3(0.0, 1410.0, -520.0)
 		e_ext = 640.0
@@ -2576,6 +2629,7 @@ func _spawn_fleet() -> void:
 		es.neutral_observer = SquadronState.explorer_mode
 		es._player_target = _player
 		es.set_floor_limit(min_floor_y)
+		es.set_crash_fx(_crash_fx, bool(_theater.get("orbital", false)), -175.0 if tid == "kamino" else (-171.0 if tid == "scarif" else -135.0), tid == "kamino" or tid == "scarif")
 		es.setup(es_id, "empire", sq_center_e, randf_range(190.0, 420.0), float(i) * 1.04, _vfx)
 		es.destroyed.connect(_on_ai_destroyed)
 		_all_bots.append(es)
@@ -2593,6 +2647,7 @@ func _spawn_fleet() -> void:
 		als.neutral_observer = SquadronState.explorer_mode
 		als._player_target = _player
 		als.set_floor_limit(min_floor_y)
+		als.set_crash_fx(_crash_fx, bool(_theater.get("orbital", false)), -175.0 if tid == "kamino" else (-171.0 if tid == "scarif" else -135.0), tid == "kamino" or tid == "scarif")
 		als.setup(al_id, "alliance", sq_center_a, randf_range(160.0, 360.0), float(i) * 1.25, _vfx)
 		als.destroyed.connect(_on_ai_destroyed)
 		_all_bots.append(als)
@@ -2760,10 +2815,32 @@ func setup_scarif_hyperspace_arrival_preview() -> void:
 		add_child(_hyperspace_arrival)
 	_hyperspace_arrival.call("setup_preview_snapshot", _player, "scarif", "alliance", "gcw")
 
+func _on_explosion_spawned(pos: Vector3, scale_val: float, col: Color) -> void:
+	if _lens_fx == null or _player == null or scale_val < 1.35:
+		return
+	var cam := _player.get_active_camera()
+	if cam == null or cam.is_position_behind(pos):
+		return
+	var dist := cam.global_position.distance_to(pos)
+	if dist > 680.0:
+		return
+	var sz := get_viewport().get_visible_rect().size
+	if sz.x < 10.0 or sz.y < 10.0:
+		return
+	var sp := cam.unproject_position(pos)
+	var inten := clampf((1.0 - dist / 680.0) * scale_val * 0.28, 0.0, 0.72)
+	_lens_fx.trigger_flare(col, inten, Vector2(sp.x / sz.x, sp.y / sz.y), 0.36)
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode == KEY_ESCAPE:
 			_hud.set_pause_open(not _hud.is_pause_open())
+			return
+		elif event.physical_keycode == KEY_F10 and _hud != null:
+			var hide_now := not _hud.is_cinematic_hud_hidden()
+			_hud.set_cinematic_hud_hidden(hide_now)
+			if _touch_controls != null:
+				_touch_controls.set_suppressed(hide_now)
 			return
 		elif event.physical_keycode == KEY_F6 and SquadronState.mp_rotating_mode:
 			_rotate_to_next_map()
@@ -2859,10 +2936,15 @@ func _end_round(title_txt: String) -> void:
 		return
 	_round_over = true
 	_intermission_t = 10.0
-	if _player != null:
-		_player.set_paused(true)
-	var next_name := _get_next_map_name()
-	_hud.set_intermission(true, title_txt, "NEXT MAP: %s IN %ds" % [next_name.to_upper(), int(ceilf(_intermission_t))])
+	_match_end_title = title_txt
+	_match_end_fly_t = 3.0
+	_match_end_wiped = false
+	if _hud != null:
+		_hud.set_cinematic_hud_hidden(true)
+	if _touch_controls != null:
+		_touch_controls.set_suppressed(true)
+	if _lens_fx != null:
+		_lens_fx.trigger_flare(Color(0.38, 0.90, 1.0) if title_txt == "VICTORY" else Color(1.0, 0.36, 0.22), 0.65, Vector2(0.5, 0.46), 0.85)
 	_hud.set_scoreboard_data(_collect_scoreboard_rows(), "ROUND SUMMARY  |  " + title_txt)
 
 func _get_next_map_dict() -> Dictionary:
@@ -3093,10 +3175,10 @@ func _update_physical_collisions_for(pl: PlayerStarfighter, hud: FlightHUD) -> v
 		return
 	var ppos := pl.global_position
 	var tid: String = str(_theater["id"])
-	var has_floor := (tid in ["hoth", "geonosis", "umbara", "jakku", "mandalore", "bespin_sunset", "bespin_day"]) or (tid in ["kamino", "scarif"] and _water_lightning == null and ppos.y < 400.0)
+	var has_floor := (tid in ["hoth", "geonosis", "umbara", "jakku", "mandalore", "bespin_sunset", "bespin_day", "mustafar", "exegol"]) or (tid in ["kamino", "scarif"] and _water_lightning == null and ppos.y < 400.0)
 	var warn_low := false
 	if has_floor:
-		var floor_y := -148.0 if (tid == "kamino" or tid == "scarif") else (-155.0 if (tid == "bespin_sunset" or tid == "bespin_day") else -88.0)
+		var floor_y := -180.0 if tid == "exegol" else (-148.0 if (tid == "kamino" or tid == "scarif") else (-155.0 if (tid == "bespin_sunset" or tid == "bespin_day") else (-135.0 if tid == "mustafar" else -88.0)))
 		if ppos.y < floor_y + 34.0:
 			warn_low = true
 		if ppos.y < floor_y + 8.0:
@@ -3393,9 +3475,19 @@ func _process(delta: float) -> void:
 		return
 	_update_mobile_drs(delta)
 	if _touch_controls != null and _player != null:
-		var sup_t: bool = _paused or (not _player.alive) or (_hyperspace_arrival != null and is_instance_valid(_hyperspace_arrival))
+		var sup_t: bool = _paused or _round_over or (_hud != null and _hud.is_cinematic_hud_hidden()) or (not _player.alive) or (_hyperspace_arrival != null and is_instance_valid(_hyperspace_arrival))
 		_touch_controls.set_suppressed(sup_t)
 	var tid: String = str(_theater["id"])
+	if _lens_fx != null and _player != null:
+		var rain_t: float = 0.84 if (tid == "kamino") else 0.0
+		var spray_t: float = 0.0
+		if tid == "kamino" or (tid == "scarif" and _player.global_position.y < -120.0):
+			var fl_y: float = -175.0 if tid == "kamino" else -171.0
+			spray_t = clampf(1.0 - (_player.global_position.y - fl_y) / 36.0, 0.0, 1.0)
+		var lflash: float = 0.0
+		if _kamino_flash != null and is_instance_valid(_kamino_flash):
+			lflash = clampf(_kamino_flash.light_energy / 8.0, 0.0, 1.0)
+		_lens_fx.update_state(delta, rain_t, spray_t, _player.speed, int(_player.cam_mode) == 2, lflash, _player.boost_t > 0.0, float(_player.get("_last_yaw_cmd")), float(_player.get("_last_pitch_cmd")), float(_player.get("_last_roll_in")))
 	if tid == "scarif":
 		_update_scarif_sequence(delta)
 	elif tid == "endor_executor":
@@ -3415,7 +3507,7 @@ func _process(delta: float) -> void:
 			var ph: float = float(sd["phase"])
 			if is_instance_valid(pv):
 				pv.rotation.y = sin(_umbara_t * 0.42 + ph) * 0.78
-	elif tid == "hoth_asteroids":
+	elif tid == "hoth_asteroids" or tid == "geonosis_rings":
 		for ast in _tumbling_asteroids:
 			var an: Node3D = ast["node"]
 			var sp: Vector3 = ast["spin"]
@@ -3423,6 +3515,8 @@ func _process(delta: float) -> void:
 				an.rotate_x(sp.x * delta)
 				an.rotate_y(sp.y * delta)
 				an.rotate_z(sp.z * delta)
+	if _ext_theater != null:
+		_ext_theater.call("update_effects", delta, _vfx, _lens_fx)
 
 	if _water_lightning != null:
 		var act_pls: Array = [_player]
@@ -3458,16 +3552,33 @@ func _process(delta: float) -> void:
 		if is_instance_valid(rn):
 			var tp: Vector3 = rp["target_pos"]
 			var tr: Vector3 = rp["target_rot"]
-			rn.global_position = rn.global_position.lerp(tp, clampf(delta * 10.0, 0.0, 1.0))
-			rn.rotation = rn.rotation.lerp(tr, clampf(delta * 10.0, 0.0, 1.0))
+			var a_peer: float = 1.0 - exp(-10.0 * minf(delta, 0.05))
+			rn.global_position = rn.global_position.lerp(tp, a_peer)
+			var cur_q := rn.global_transform.basis.orthonormalized().get_rotation_quaternion()
+			var tgt_q := Basis.from_euler(tr).get_rotation_quaternion()
+			rn.global_transform.basis = Basis(cur_q.slerp(tgt_q, a_peer))
 
-	# Rotating 6v6 Multiplayer timer & automatic post-match rotation countdown
+	# Rotating 6v6 Multiplayer timer & cinematic match-end wipe reveal
 	if _round_over:
-		_intermission_t -= delta
-		_hud.set_intermission(true, "ROUND COMPLETE", "NEXT MAP: %s IN %ds" % [_get_next_map_name().to_upper(), maxi(0, int(ceilf(_intermission_t)))])
-		if _intermission_t <= 0.0:
-			_rotate_to_next_map()
-			return
+		if _match_end_fly_t > 0.0:
+			_match_end_fly_t -= delta
+			if _match_end_fly_t <= 0.0 and not _match_end_wiped:
+				_match_end_wiped = true
+				var next_n := _get_next_map_name()
+				var reveal_cb := func():
+					if _player != null:
+						_player.set_paused(true)
+					_hud.set_intermission(true, _match_end_title, "NEXT MAP: %s IN %ds" % [next_n.to_upper(), maxi(0, int(ceilf(_intermission_t)))])
+				if _sw_wipe != null:
+					_sw_wipe.play_wipe("diagonal", 0.90, reveal_cb)
+				else:
+					reveal_cb.call()
+		elif _match_end_wiped:
+			_intermission_t -= delta
+			_hud.set_intermission(true, _match_end_title, "NEXT MAP: %s IN %ds" % [_get_next_map_name().to_upper(), maxi(0, int(ceilf(_intermission_t)))])
+			if _intermission_t <= 0.0:
+				_rotate_to_next_map()
+				return
 	elif SquadronState.mp_rotating_mode and not _paused:
 		_mp_round_remaining -= delta
 		if _mp_round_remaining <= 0.0:
@@ -3493,12 +3604,18 @@ func _process(delta: float) -> void:
 	var sub_txt: String = "SECTOR ASSAULT"
 	if tid == "scarif":
 		sub_txt = _scarif_act_labels[_scarif_act - 1]
-	elif tid == "coruscant" or tid == "geonosis" or tid == "naboo" or tid == "kamino" or tid == "umbara":
+	elif tid == "coruscant" or tid == "geonosis" or tid == "geonosis_rings" or tid == "naboo" or tid == "kamino" or tid == "umbara" or tid == "lucrehulk_dock" or tid == "mustafar":
 		sub_txt = "REPUBLIC SECTOR"
-	elif tid == "hoth" or tid == "hoth_asteroids" or tid == "bespin_sunset" or tid == "bespin_day" or tid == "atollon" or tid == "jakku":
+	elif tid == "hoth" or tid == "hoth_asteroids" or tid == "bespin_sunset" or tid == "bespin_day" or tid == "atollon" or tid == "jakku" or tid == "fondor":
 		sub_txt = "OUTER RIM SECTOR"
-	elif tid == "endor_executor":
+	elif tid == "endor_executor" or tid == "ds2_reactor":
 		sub_txt = "ENDOR SECTOR"
+	elif tid == "star_forge":
+		sub_txt = "OLD REPUBLIC SECTOR - 3956 BBY"
+	elif tid == "vong_coruscant":
+		sub_txt = "NEW REPUBLIC SECTOR - YUUZHAN VONG WAR"
+	elif tid == "starkiller_base" or tid == "supremacy_dqar" or tid == "exegol":
+		sub_txt = "SEQUEL SECTOR"
 	elif tid == "death_star":
 		sub_txt = "YAVIN SECTOR"
 	elif tid == "mandalore":
@@ -3518,6 +3635,9 @@ func _process(delta: float) -> void:
 	for ec in _enemy_caps:
 		if is_instance_valid(ec) and bool(ec.get("alive")):
 			alive_subs.append_array(ec.get_alive_subsystems())
+	for xs in _extra_subsystems:
+		if xs != null and is_instance_valid(xs) and bool(xs.get("alive")):
+			alive_subs.append(xs)
 	_sync_player_hud(_player, _hud, sub_txt, alive_subs)
 	if _player2 != null and _hud2 != null:
 		_sync_player_hud(_player2, _hud2, sub_txt, alive_subs)

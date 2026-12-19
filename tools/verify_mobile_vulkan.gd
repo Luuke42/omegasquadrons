@@ -61,7 +61,10 @@ func _run() -> void:
 	st.call("set_simulated_gamepad", false)
 
 	if not bool(st.call("is_mobile_platform")) or not bool(st.call("should_show_touch_controls")):
-		push_error("MOBILE_VERIFY: expected mobile platform with touch controls visible")
+		push_error("MOBILE_VERIFY: expected mobile platform with touch controls visible (mob=%s show=%s mode=%s pads=%s real=%s)" % [
+			str(st.call("is_mobile_platform")), str(st.call("should_show_touch_controls")), str(st.get("active_input_mode")),
+			str(Input.get_connected_joypads()), str(st.call("has_real_gamepad"))
+		])
 		ok = false
 
 	# 1. Mobile Hangar Menu (20:9-ish landscape phone screen)
@@ -168,5 +171,6 @@ func _run() -> void:
 	bat_u.queue_free()
 	await _wait_frames(4)
 
+	st.call("clear_simulated_gamepad")
 	print("MOBILE_VERIFY_RESULT: %s" % ("MOBILE_VERIFY_PASS" if ok else "MOBILE_VERIFY_FAIL"))
 	quit(0 if ok else 1)
