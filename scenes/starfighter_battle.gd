@@ -92,15 +92,31 @@ var _scarif_isd1: SquadronCapital = null
 var _scarif_isd2: SquadronCapital = null
 var _scarif_gate: SquadronCapital = null
 var _scarif_hammerhead: Node3D = null
-var _scarif_shield_dome: MeshInstance3D = null
 var _scarif_death_star: Node3D = null
 var _scarif_beam: MeshInstance3D = null
 var _scarif_reinforce: SquadronCapital = null
+var _scarif_ram_t: float = -1.0
+var _scarif_collapse_t: float = 0.0
+var _scarif_impact_t: float = 1.5
+var _scarif_impact_pos: Vector3 = Vector3.ZERO
+var _scarif_debris_spawned: bool = false
+var _scarif_gate_crashed: bool = false
+var _scarif_gate_shattered: bool = false
+var _scarif_hh_impacted: bool = false
+var _scarif_hh_thruster_mats: Array = []
+var _scarif_hh_plumes: Array[Node3D] = []
+var _scarif_hh_light: OmniLight3D = null
+var _scarif_skybox_gate: Node3D = null
+var _scarif_shield_mat: ShaderMaterial = null
+var _scarif_debris_nodes: Array[Dictionary] = []
+var _scarif_ion_cd: float = 0.0
+var _scarif_ram_boom_cd: float = 0.0
+var _scarif_preview_locked: bool = false
 var _scarif_act_labels: Array[String] = [
-	"Act 1/6: Clear Shield Gate Defenses",
-	"Act 2/6: Disable ISD Persecutor Shields",
-	"Act 3/6: Hammerhead Corvette Ram Sequence",
-	"Act 4/6: Dive Through Cloud Deck - Citadel Assault",
+	"Act 1/6: Disable ISD Persecutor Shield Domes",
+	"Act 2/6: ISD Persecutor Disabled - Calling Hammerhead Corvette",
+	"Act 3/6: Hammerhead Corvette Ramming ISD Into Shield Gate",
+	"Act 4/6: Shield Gate Destroyed - Dive to Scarif Surface",
 	"Act 5/6: Imperial Reinforcements Incoming",
 	"Act 6/6: Death Star Arrival - Superlaser Ignition",
 ]
@@ -192,6 +208,142 @@ void fragment() {
 	float e = (disc * 0.42 + center * 0.55 + rim) * intensity;
 	ALBEDO = mix(vec3(0.12, 1.0, 0.42), vec3(0.84, 1.0, 0.90), center * 0.65) * e;
 	ALPHA = clamp(disc * 0.65, 0.0, 0.72);
+}
+"""
+
+const SCARIF_PLANETARY_SHIELD_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, fog_disabled;
+
+uniform vec3 impact_pos = vec3(0.0, 1410.0, -520.0);
+uniform float impact_t = 1.5;
+uniform float collapse_t = 0.0;
+uniform vec3 gate_pos = vec3(0.0, 1410.0, -520.0);
+uniform float shimmer_gain = 1.0;
+
+varying vec3 v_world;
+varying vec3 v_local;
+varying vec3 v_world_n;
+
+float hex_edge(vec2 p, float lo, float hi) {
+	vec2 s = vec2(1.0, 1.7320508);
+	vec2 hh = s * 0.5;
+	vec2 a = mod(p, s) - hh;
+	vec2 b = mod(p - hh, s) - hh;
+	vec2 gv = dot(a, a) < dot(b, b) ? a : b;
+	vec2 ag = abs(gv);
+	float hd = max(dot(ag, vec2(0.5, 0.8660254)), ag.x);
+	return smoothstep(lo, hi, hd);
+}
+
+void vertex() {
+	v_local = VERTEX;
+	v_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	v_world_n = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+}
+
+void fragment() {
+	float r = length(v_local.xz);
+	vec3 view_dir = normalize(CAMERA_POSITION_WORLD - v_world);
+	float ndv = abs(dot(normalize(v_world_n), view_dir));
+	float fres = pow(1.0 - clamp(ndv, 0.0, 1.0), 1.55);
+
+	// Zone 1 (r <= 145m): Crisp luminous cyan-turquoise Shield Gate Aperture Iris + bright generator collar
+	float hex_iris = hex_edge(v_local.xz * 0.044, 0.445, 0.492);
+	float iris_m = 1.0 - smoothstep(134.0, 146.5, r);
+	float collar = exp(-pow((r - 138.0) / 8.5, 2.0));
+	float iris_pulse = 0.86 + 0.14 * sin(TIME * 2.8 - r * 0.055);
+	float zone1_a = ((hex_iris * 0.36 + 0.22 * (1.0 - (r / 145.0) * 0.30)) * iris_m + collar * 0.56) * iris_pulse;
+
+	// Zone 2 (145m < r <= 5800m): Delicate Rogue One planetary shield shimmer around gate
+	float out_m = smoothstep(136.0, 154.0, r);
+	float outer_fade = 1.0 - smoothstep(3200.0, 5800.0, r);
+	float ang = atan(v_local.z, v_local.x);
+	float wave1 = 0.5 + 0.5 * sin(r * 0.0085 - TIME * 1.45 + sin(ang * 3.0) * 1.4);
+	float wave2 = 0.5 + 0.5 * cos(r * 0.0042 + TIME * 0.85 - ang * 2.0);
+	float bands = 0.52 + 0.48 * (wave1 * 0.62 + wave2 * 0.38);
+	float hex_out = hex_edge(v_local.xz * 0.024, 0.472, 0.496);
+	float hex_near = hex_edge(v_local.xz * 0.044, 0.474, 0.496);
+	float gate_halo = exp(-pow(max(0.0, r - 145.0) / 480.0, 1.30)) * out_m;
+	float rim_glow = exp(-pow((r - 165.0) / 46.0, 2.0)) * out_m;
+	float base_shimmer = (0.042 + fres * 0.095) * bands;
+	float hex_shimmer = (hex_out * 0.052 * (0.45 + 0.55 * wave1) + hex_near * 0.032 * gate_halo) * (0.42 + 0.58 * fres);
+	float halo_shimmer = gate_halo * (0.115 + hex_out * 0.065) * (0.76 + 0.24 * wave1) + rim_glow * 0.135;
+	float zone2_a = (base_shimmer + hex_shimmer + halo_shimmer) * out_m * outer_fade * shimmer_gain;
+
+	// Dynamic Impact Ripple (impact_t < 1.0): crisp electric-cyan shockwave ring + local hex flare
+	float imp_e = 0.0;
+	float imp_ring_hi = 0.0;
+	if (impact_t < 1.0) {
+		float d_imp = length(v_world.xz - impact_pos.xz);
+		float ring_r = impact_t * 420.0;
+		float ring_w = mix(12.0, 38.0, impact_t);
+		float shock = exp(-pow((d_imp - ring_r) / ring_w, 2.0));
+		float shock2 = exp(-pow((d_imp - ring_r * 0.62) / (ring_w * 0.72), 2.0)) * 0.48;
+		float core_flare = exp(-(d_imp * d_imp) / (88.0 * 88.0)) * pow(1.0 - impact_t, 1.35) * 0.62;
+		float hex_imp = hex_edge(v_world.xz * 0.048, 0.445, 0.494);
+		float hex_zone = exp(-(d_imp * d_imp) / (230.0 * 230.0)) * hex_imp * (1.0 - impact_t * 0.75);
+		float imp_fade = pow(1.0 - clamp(impact_t, 0.0, 1.0), 1.15);
+		imp_ring_hi = shock * imp_fade;
+		imp_e = ((shock * 0.88 + shock2 * 0.55) * (0.72 + hex_imp * 0.95) + core_flare + hex_zone * 0.92) * imp_fade;
+	}
+
+	// Radial Collapse Fracture Wave (collapse_t > 0.0)
+	float col_mask = 1.0;
+	float tear_e = 0.0;
+	if (collapse_t > 0.001) {
+		float break_r = collapse_t * 6200.0;
+		float jagged = sin(ang * 9.0 + collapse_t * 5.0) * 65.0 + cos(ang * 17.0 - collapse_t * 8.0) * 38.0;
+		float r_j = r + jagged;
+		col_mask = smoothstep(break_r - 220.0, break_r + 65.0, r_j);
+		float tear_band = exp(-pow((r_j - break_r) / 145.0, 2.0));
+		float tear_core = exp(-pow((r_j - break_r) / 42.0, 2.0));
+		float hex_tear = hex_edge(v_local.xz * 0.022, 0.43, 0.493);
+		float end_fade = 1.0 - smoothstep(0.88, 1.0, collapse_t);
+		tear_e = (tear_band * (0.85 + hex_tear * 1.65) + tear_core * 2.15) * end_fade;
+	}
+
+	float intact_a = (zone1_a + zone2_a) * col_mask;
+	float total_a = clamp(intact_a + imp_e * 0.56 + tear_e * 0.85, 0.0, 0.94);
+	if (total_a < 0.003) discard;
+
+	vec3 cyan_base = vec3(0.10, 0.78, 0.96);
+	vec3 cyan_hot = vec3(0.66, 0.98, 1.0);
+	float hot_mix = clamp(collar * 0.72 + imp_ring_hi * 0.58 + tear_e * 0.78 + hex_iris * iris_m * 0.35 + hex_out * gate_halo * 0.25, 0.0, 1.0);
+	vec3 col = mix(cyan_base, cyan_hot, hot_mix);
+	float hdr_boost = 1.25 + zone1_a * 0.75 + collar * 1.15 + imp_e * 1.15 + tear_e * 2.6;
+	ALBEDO = col * hdr_boost;
+	ALPHA = total_a;
+}
+"""
+
+const HAMMERHEAD_PLUME_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, fog_disabled;
+
+uniform vec3 core_col : source_color = vec3(0.88, 0.98, 1.0);
+uniform vec3 outer_col : source_color = vec3(0.18, 0.74, 1.0);
+uniform float gain = 2.4;
+
+varying float v_along;
+
+void vertex() {
+	// CylinderMesh height=42: y=-21 is bottom/nozzle (+X -> 1.0), y=+21 is top/tip (-X -> 0.0)
+	v_along = clamp(0.5 - VERTEX.y / 42.0, 0.0, 1.0);
+}
+
+void fragment() {
+	float along = v_along;
+	float tip_fade = smoothstep(0.0, 0.45, along) * pow(along, 1.35);
+	float base_soft = 1.0 - smoothstep(0.95, 1.0, along);
+	float ndv = clamp(abs(dot(normalize(NORMAL), normalize(VIEW))), 0.0, 1.0);
+	float edge_soft = pow(ndv, 1.45);
+	float turb = 0.88 + 0.12 * sin(TIME * 28.0 - along * 14.0 + UV.x * 12.566);
+	float core_w = pow(ndv, 2.6) * smoothstep(0.22, 0.92, along);
+	vec3 col = mix(outer_col, core_col, clamp(core_w * 0.92, 0.0, 1.0));
+	float intensity = tip_fade * base_soft * edge_soft * turb;
+	ALBEDO = col * intensity * gain;
+	ALPHA = clamp(intensity * 0.95, 0.0, 0.95);
 }
 """
 
@@ -607,53 +759,157 @@ func _add_hero_wingman(ship_id: String, pos: Vector3, rot_deg: Vector3, extent_m
 		add_child(m)
 	return m
 
+func _get_scarif_shield_y(wx: float, wz: float) -> float:
+	var r := Vector2(wx, wz + 520.0).length()
+	return 1410.0 - (r * r) / 32000.0
+
+func _trigger_scarif_shield_impact(hit_pos: Vector3) -> void:
+	_scarif_impact_pos = hit_pos
+	_scarif_impact_t = 0.0
+	if _scarif_shield_mat != null:
+		_scarif_shield_mat.set_shader_parameter("impact_pos", hit_pos)
+		_scarif_shield_mat.set_shader_parameter("impact_t", 0.0)
+	FlightAudio.play_sfx("shield_hit", -7.0)
+
 func _build_scarif_planetary_shield() -> void:
-	# Sleek compact Shield Gate Energy Aperture iris fitting INSIDE the 3D Shield Gate ring
-	# (the full curved planetary hex shield renders directly on Scarif's globe in ORBITAL_ATMO_SKY_SHADER!)
+	# Gently curved concentric spherical-cap planetary shield membrane (R_outer=5800m, R_planet=16000m)
+	# centered flush at Shield Gate (0, 1410, -520), parallel to Scarif horizon underneath.
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rad_segs: int = 48
+	var radii: PackedFloat32Array = PackedFloat32Array()
+	for ri in range(33):
+		var rr: float = 0.0
+		if ri <= 8:
+			rr = float(ri) * (200.0 / 8.0)
+		elif ri <= 18:
+			var u1 := float(ri - 8) / 10.0
+			rr = lerpf(200.0, 1250.0, u1 * u1 * 0.45 + u1 * 0.55)
+		else:
+			var u2 := float(ri - 18) / 14.0
+			rr = lerpf(1250.0, 5800.0, u2 * u2 * 0.52 + u2 * 0.48)
+		radii.append(rr)
+
+	var rings: Array[PackedVector3Array] = []
+	var norms: Array[PackedVector3Array] = []
+	for ri in range(radii.size()):
+		var rr: float = radii[ri]
+		var y_loc: float = -(rr * rr) / 32000.0
+		var r_pts := PackedVector3Array()
+		var r_nrm := PackedVector3Array()
+		for si in range(rad_segs):
+			var ang: float = float(si) * TAU / float(rad_segs)
+			var vx: float = cos(ang) * rr
+			var vz: float = sin(ang) * rr
+			r_pts.append(Vector3(vx, y_loc, vz))
+			r_nrm.append(Vector3(vx / 16000.0, 1.0, vz / 16000.0).normalized())
+		rings.append(r_pts)
+		norms.append(r_nrm)
+
+	for ri in range(radii.size() - 1):
+		var p_in := rings[ri]
+		var p_out := rings[ri + 1]
+		var n_in := norms[ri]
+		var n_out := norms[ri + 1]
+		for si in range(rad_segs):
+			var sn := (si + 1) % rad_segs
+			if ri == 0:
+				st.set_normal(n_in[0]); st.add_vertex(p_in[0])
+				st.set_normal(n_out[sn]); st.add_vertex(p_out[sn])
+				st.set_normal(n_out[si]); st.add_vertex(p_out[si])
+			else:
+				st.set_normal(n_in[si]); st.add_vertex(p_in[si])
+				st.set_normal(n_in[sn]); st.add_vertex(p_in[sn])
+				st.set_normal(n_out[sn]); st.add_vertex(p_out[sn])
+				st.set_normal(n_in[si]); st.add_vertex(p_in[si])
+				st.set_normal(n_out[sn]); st.add_vertex(p_out[sn])
+				st.set_normal(n_out[si]); st.add_vertex(p_out[si])
+
 	_planetary_shield_dome = MeshInstance3D.new()
-	var disc := CylinderMesh.new()
-	disc.top_radius = 135.0
-	disc.bottom_radius = 135.0
-	disc.height = 4.0
-	disc.radial_segments = 48
-	_planetary_shield_dome.mesh = disc
+	_planetary_shield_dome.name = "ScarifPlanetaryShieldMembrane"
+	_planetary_shield_dome.mesh = st.commit()
 	_planetary_shield_dome.position = Vector3(0.0, 1410.0, -520.0)
 	var sh := Shader.new()
-	sh.code = """
-shader_type spatial;
-render_mode unshaded, blend_add, depth_draw_never, cull_disabled;
-
-varying vec3 v_local;
-
-void vertex() {
-	v_local = VERTEX;
-}
-
-void fragment() {
-	float r = length(v_local.xz) / 135.0;
-	vec2 p = v_local.xz * 0.042;
-	vec2 s = vec2(1.0, 1.7320508);
-	vec2 hh = s * 0.5;
-	vec2 a = mod(p, s) - hh;
-	vec2 b = mod(p - hh, s) - hh;
-	vec2 gv = dot(a, a) < dot(b, b) ? a : b;
-	vec2 ag = abs(gv);
-	float hd = max(dot(ag, vec2(0.5, 0.8660254)), ag.x);
-	float hex_line = smoothstep(0.45, 0.492, hd);
-	float ring = exp(-pow((r - 0.94) / 0.055, 2.0));
-	float iris = 1.0 - smoothstep(0.86, 0.99, r);
-	float pulse = 0.84 + 0.16 * sin(TIME * 3.0 + r * 9.0);
-	float energy = ((hex_line * 0.42 + 0.10 * (1.0 - r * 0.5)) * iris + ring * 1.4) * pulse;
-	vec3 col = mix(vec3(0.14, 0.78, 1.0), vec3(0.68, 0.98, 1.0), ring * 0.75);
-	ALBEDO = col * energy * 1.45;
-	ALPHA = clamp(energy * 0.58, 0.0, 0.82);
-}
-"""
-	var smat := ShaderMaterial.new()
-	smat.shader = sh
-	_planetary_shield_dome.material_override = smat
+	sh.code = SCARIF_PLANETARY_SHIELD_SHADER
+	_scarif_shield_mat = ShaderMaterial.new()
+	_scarif_shield_mat.shader = sh
+	_scarif_shield_mat.set_shader_parameter("gate_pos", Vector3(0.0, 1410.0, -520.0))
+	_scarif_shield_mat.set_shader_parameter("impact_pos", Vector3(0.0, 1410.0, -520.0))
+	_scarif_shield_mat.set_shader_parameter("impact_t", 1.5)
+	_scarif_shield_mat.set_shader_parameter("collapse_t", 0.0)
+	_scarif_shield_mat.set_shader_parameter("shimmer_gain", 1.0)
+	_planetary_shield_dome.material_override = _scarif_shield_mat
 	_planetary_shield_dome.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_planetary_shield_dome.custom_aabb = AABB(Vector3(-6000.0, -1200.0, -6000.0), Vector3(12000.0, 1400.0, 12000.0))
 	_orbital_root.add_child(_planetary_shield_dome)
+
+func _attach_scarif_hammerhead_engines(hh: Node3D) -> void:
+	_scarif_hh_thruster_mats.clear()
+	_scarif_hh_plumes.clear()
+	# Exact 3 Sphyrna-class stern engine nozzles on hammerhead.glb (+X prow, -X stern, extent=195.0)
+	var nozzles: Array[Vector3] = [
+		Vector3(-95.5, 6.5, -19.5),
+		Vector3(-95.5, 6.5, 19.5),
+		Vector3(-95.5, -22.0, 0.0),
+	]
+	var core_mat := StandardMaterial3D.new()
+	core_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	core_mat.albedo_color = Color(0.82, 0.96, 1.0)
+	core_mat.emission_enabled = true
+	core_mat.emission = Color(0.54, 0.92, 1.0)
+	core_mat.emission_energy_multiplier = 4.2
+	_scarif_hh_thruster_mats.append(core_mat)
+
+	var plume_sh := Shader.new()
+	plume_sh.code = HAMMERHEAD_PLUME_SHADER
+	var plume_mat := ShaderMaterial.new()
+	plume_mat.shader = plume_sh
+	plume_mat.set_shader_parameter("core_col", Color(0.86, 0.97, 1.0))
+	plume_mat.set_shader_parameter("outer_col", Color(0.16, 0.74, 1.0))
+	plume_mat.set_shader_parameter("gain", 2.6)
+	_scarif_hh_thruster_mats.append(plume_mat)
+
+	for np in nozzles:
+		var core := MeshInstance3D.new()
+		var csm := SphereMesh.new()
+		csm.radius = 7.4
+		csm.height = 14.8
+		csm.radial_segments = 16
+		csm.rings = 10
+		core.mesh = csm
+		core.scale = Vector3(0.48, 1.0, 1.0)
+		core.position = np
+		core.material_override = core_mat
+		core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		hh.add_child(core)
+
+		var piv := Node3D.new()
+		piv.position = np
+		hh.add_child(piv)
+		var plume := MeshInstance3D.new()
+		var pm := CylinderMesh.new()
+		pm.top_radius = 1.6
+		pm.bottom_radius = 9.4
+		pm.height = 42.0
+		pm.radial_segments = 18
+		pm.cap_top = false
+		pm.cap_bottom = false
+		plume.mesh = pm
+		plume.rotation_degrees = Vector3(0.0, 0.0, 90.0)
+		plume.position = Vector3(-21.0, 0.0, 0.0)
+		plume.material_override = plume_mat
+		plume.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		piv.add_child(plume)
+		_scarif_hh_plumes.append(piv)
+
+	_scarif_hh_light = OmniLight3D.new()
+	_scarif_hh_light.light_color = Color(0.45, 0.90, 1.0)
+	_scarif_hh_light.light_energy = 14.0
+	_scarif_hh_light.omni_range = 320.0
+	_scarif_hh_light.light_volumetric_fog_energy = 0.0
+	_scarif_hh_light.shadow_enabled = false
+	_scarif_hh_light.position = Vector3(-118.0, -4.0, 0.0)
+	hh.add_child(_scarif_hh_light)
 
 func _build_theater_world() -> void:
 	var tid: String = str(_theater["id"])
@@ -923,7 +1179,9 @@ func _build_theater_world() -> void:
 			_water_lightning = WATER_LIGHTNING_SCR.new()
 			_surface_root.add_child(_water_lightning)
 			_water_lightning.call("setup_ocean", _surface_root, "scarif", -171.0, (scar_prof.get("sun_dir", Vector3(-0.32, 0.44, -0.84)) as Vector3).normalized(), scar_prof.get("fog_col", Color(0.68, 0.88, 0.98)))
-			_surface_root.add_child(CinemaFX.build_skybox_battle("scarif", "gcw", scar_prof.get("sun_dir", Vector3(-0.32, 0.44, -0.84)), scar_prof.get("fog_col", Color(0.68, 0.88, 0.98))))
+			var sky_bat_scar := CinemaFX.build_skybox_battle("scarif", "gcw", scar_prof.get("sun_dir", Vector3(-0.32, 0.44, -0.84)), scar_prof.get("fog_col", Color(0.68, 0.88, 0.98)))
+			_surface_root.add_child(sky_bat_scar)
+			_scarif_skybox_gate = sky_bat_scar.find_child("SkyboxScarifShieldGate", true, false) as Node3D
 			_build_scarif_tropical_foliage()
 
 			var cit := ShipCatalog.instantiate_glb("res://assets/env/scarif_citadel.glb", 460.0, 24.0, false)
@@ -949,47 +1207,53 @@ func _build_theater_world() -> void:
 				xw_surf.setup("xwing", "alliance", Vector3(-120.0, 165.0, -240.0), randf_range(180.0, 300.0), float(i) * 3.1, _vfx)
 				_radar_contacts.append({"node": xw_surf, "team": "ally"})
 
-			# --- ORBITAL WORLD (Shield Gate, Hex Planetary Energy Shield, ISDs & Hammerhead at y ~ 1680m) ---
+			# --- ORBITAL WORLD (Curved Parallel Planetary Shield, Shield Gate, Twin ISDs & Hammerhead) ---
+			_scarif_act = 1
+			_scarif_timer = 0.0
+			_scarif_ram_t = -1.0
+			_scarif_collapse_t = 0.0
+			_scarif_impact_t = 1.5
+			_scarif_debris_spawned = false
+			_scarif_gate_crashed = false
+			_scarif_gate_shattered = false
+			_scarif_hh_impacted = false
+			_scarif_debris_nodes.clear()
 			_build_scarif_planetary_shield()
 
+			var p_fac_sc: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
 			_scarif_isd1 = SquadronCapital.new()
-			_scarif_isd1.position = Vector3(-260.0, 1690.0, -560.0)
+			_scarif_isd1.position = Vector3(-240.0, 1650.0, -520.0)
 			_orbital_root.add_child(_scarif_isd1)
-			_scarif_isd1.setup("ISD Persecutor", "res://assets/fotg/isd.glb", "empire", 500.0, _vfx, 18.0)
+			_scarif_isd1.setup("ISD Persecutor", "res://assets/fotg/isd.glb", "empire", 520.0, _vfx, 6.0)
 			_scarif_isd1.neutral_observer = SquadronState.explorer_mode
-			_enemy_units.append(_scarif_isd1)
+			_scarif_isd1.subsystem_destroyed.connect(_on_cap_subsystem_destroyed)
+			_scarif_isd1.capital_destroyed.connect(_on_cap_destroyed)
+			if p_fac_sc != "empire":
+				_enemy_units.append(_scarif_isd1)
+				_enemy_units.append_array(_scarif_isd1.get_alive_subsystems())
+				_enemy_caps.append(_scarif_isd1)
+			_radar_contacts.append({"node": _scarif_isd1, "team": "capital"})
+			_collision_spheres.append({"pos": _scarif_isd1.global_position, "radius": _scarif_isd1.get_collision_radius(), "kind": "capital", "node": _scarif_isd1})
 
 			_scarif_isd2 = SquadronCapital.new()
-			_scarif_isd2.position = Vector3(310.0, 1710.0, -680.0)
+			_scarif_isd2.position = Vector3(245.0, 1625.0, -520.0)
 			_orbital_root.add_child(_scarif_isd2)
-			_scarif_isd2.setup("ISD Intimidator", "res://assets/fotg/isd.glb", "empire", 500.0, _vfx, -14.0)
+			_scarif_isd2.setup("ISD Intimidator", "res://assets/fotg/isd.glb", "empire", 520.0, _vfx, -12.0)
 			_scarif_isd2.neutral_observer = SquadronState.explorer_mode
-			_enemy_units.append(_scarif_isd2)
+			_scarif_isd2.subsystem_destroyed.connect(_on_cap_subsystem_destroyed)
+			_scarif_isd2.capital_destroyed.connect(_on_cap_destroyed)
+			if p_fac_sc != "empire":
+				_enemy_units.append(_scarif_isd2)
+				_enemy_units.append_array(_scarif_isd2.get_alive_subsystems())
+				_enemy_caps.append(_scarif_isd2)
+			_radar_contacts.append({"node": _scarif_isd2, "team": "capital"})
+			_collision_spheres.append({"pos": _scarif_isd2.global_position, "radius": _scarif_isd2.get_collision_radius(), "kind": "capital", "node": _scarif_isd2})
 
-			_scarif_shield_dome = MeshInstance3D.new()
-			var sdm := SphereMesh.new(); sdm.radius = 225.0; sdm.height = 190.0; sdm.radial_segments = 32; sdm.rings = 20
-			_scarif_shield_dome.mesh = sdm
-			_scarif_shield_dome.scale = Vector3(0.96, 0.36, 0.82)
-			var shield_sh := Shader.new()
-			shield_sh.code = """
-shader_type spatial;
-render_mode unshaded, blend_add, depth_draw_never;
-void fragment() {
-	float fres = pow(1.0 - clamp(abs(dot(normalize(NORMAL), normalize(VIEW))), 0.0, 1.0), 4.6);
-	float shim = 0.5 + 0.5 * sin(VERTEX.x * 0.22 + TIME * 2.4) * cos(VERTEX.z * 0.22 - TIME * 1.9);
-	float pulse = 0.68 + 0.32 * shim;
-	ALBEDO = vec3(0.24, 0.88, 1.0) * fres * 1.65 * pulse;
-	ALPHA = fres * 0.44 * pulse;
-}
-"""
-			var sdmat := ShaderMaterial.new()
-			sdmat.shader = shield_sh
-			_scarif_shield_dome.material_override = sdmat
-			_scarif_shield_dome.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			_scarif_isd1.add_child(_scarif_shield_dome)
-
-			_scarif_hammerhead = ShipCatalog.instantiate_glb("res://assets/fotg/hammerhead.glb", 195.0, 16.0)
-			_scarif_hammerhead.position = Vector3(-540.0, 1675.0, -470.0)
+			_scarif_hammerhead = ShipCatalog.instantiate_glb("res://assets/fotg/hammerhead.glb", 195.0, 0.0)
+			_scarif_hammerhead.name = "HammerheadLightmaker"
+			_scarif_hammerhead.position = Vector3(-620.0, 1645.0, -520.0)
+			_scarif_hammerhead.rotation_degrees = Vector3.ZERO
+			_attach_scarif_hammerhead_engines(_scarif_hammerhead)
 			_orbital_root.add_child(_scarif_hammerhead)
 
 			_add_hero_wingman("xwing", Vector3(68.0, 1682.0, 290.0), Vector3(-12.0, -14.0, 22.0), 1.0, _orbital_root)
@@ -2870,7 +3134,7 @@ func _spawn_fleet() -> void:
 	var fleet_parent: Node3D = _orbital_root if tid == "scarif" else ( _surface_root if (tid == "bespin_sunset" or tid == "bespin_day" or tid == "hoth" or tid == "geonosis" or tid == "mandalore" or tid == "kamino" or tid == "umbara" or tid == "jakku" or tid == "mustafar" or tid == "exegol") else self )
 	var ally := SquadronCapital.new()
 	if tid == "scarif":
-		ally.position = Vector3(-640.0, 1650.0, -340.0)
+		ally.position = Vector3(-760.0, 1735.0, -220.0)
 	elif tid == "coruscant":
 		ally.position = Vector3(-420.0, 145.0, -180.0)
 	elif tid == "naboo":
@@ -2886,7 +3150,11 @@ func _spawn_fleet() -> void:
 	else:
 		ally.position = Vector3(-340.0, 90.0, 180.0)
 	fleet_parent.add_child(ally)
-	ally.setup("Allied Flagship", str(_theater["ally_cap"]), "alliance", 260.0 if tid == "scarif" else (460.0 if tid == "coruscant" else 440.0), _vfx, 162.0)
+	var a_cap_glb: String = "res://assets/fotg/homeone.glb" if tid == "scarif" else str(_theater["ally_cap"])
+	var a_cap_name: String = "MC75 Profundity" if tid == "scarif" else "Allied Flagship"
+	var a_cap_ext: float = 360.0 if tid == "scarif" else (460.0 if tid == "coruscant" else 440.0)
+	var a_cap_rot: float = 148.0 if tid == "scarif" else 162.0
+	ally.setup(a_cap_name, a_cap_glb, "alliance", a_cap_ext, _vfx, a_cap_rot)
 	if player_fac != "alliance":
 		ally.neutral_observer = SquadronState.explorer_mode
 		_enemy_units.append(ally)
@@ -2946,7 +3214,8 @@ func _spawn_fleet() -> void:
 		enemy.position = Vector3(110.0, 165.0, -480.0)
 	fleet_parent.add_child(enemy)
 	var e_cap_glb: String = "res://assets/fotg/arquitens.glb" if (tid == "hoth" or tid == "bespin_sunset" or tid == "bespin_day" or tid == "mandalore") else str(_theater["enemy_cap"])
-	enemy.setup("Interdictor" if tid == "atollon" else "Enemy Flagship", e_cap_glb, "empire", e_ext, _vfx, e_rot)
+	var e_cap_name: String = "Interdictor" if tid == "atollon" else ("Shield Gate" if tid == "scarif" else "Enemy Flagship")
+	enemy.setup(e_cap_name, e_cap_glb, "empire", e_ext, _vfx, e_rot)
 	if _vulture_perches != null:
 		_vulture_perches.populate_cis_capital(enemy, e_cap_glb, e_ext, "vulture_tpm" if tid == "naboo" else "vulture", 440.0)
 	enemy.subsystem_destroyed.connect(_on_cap_subsystem_destroyed)
@@ -3014,6 +3283,12 @@ func _spawn_fleet() -> void:
 		b.set_enemy_pool(_enemy_units if b.faction == player_fac else _ally_units)
 	ally.set_enemy_targets(_enemy_units if player_fac == "alliance" else _ally_units)
 	enemy.set_enemy_targets(_ally_units if player_fac == "alliance" else _enemy_units)
+	if tid == "scarif":
+		var isd_tgts: Array[Node3D] = _ally_units if player_fac == "alliance" else _enemy_units
+		if _scarif_isd1 != null and is_instance_valid(_scarif_isd1):
+			_scarif_isd1.set_enemy_targets(isd_tgts)
+		if _scarif_isd2 != null and is_instance_valid(_scarif_isd2):
+			_scarif_isd2.set_enemy_targets(isd_tgts)
 	if player_fac == "alliance":
 		_enemy_units.append_array(enemy.get_alive_subsystems())
 	else:
@@ -3062,51 +3337,396 @@ func _seed_cinematic_laser_fire() -> void:
 			var d3 := Vector3(0.18 - float(i % 3) * 0.16, -0.08, -1.0).normalized()
 			_vfx.fire_bolt(Vector3(sx, sy, 140.0), d3, 220.0, ally_col, 2.0, 1.4, "alliance", 0.0, false)
 
-func _update_scarif_sequence(delta: float) -> void:
-	_scarif_timer += delta
-	var next_act := mini(6, 1 + int(_scarif_timer / 95.0))
-	if next_act != _scarif_act:
-		_scarif_act = next_act
-		if _scarif_act == 2 and _scarif_shield_dome != null:
-			_vfx.spawn_explosion(_scarif_isd1.global_position, 4.8, Color(0.28, 0.78, 1.0))
-		elif _scarif_act == 3 and _scarif_shield_dome != null:
-			_scarif_shield_dome.visible = false
-		elif _scarif_act == 4 and not _planetary_shield_broken:
+func _set_scarif_hh_thrust(mult: float) -> void:
+	var m := clampf(mult, 0.6, 4.0)
+	if _scarif_hh_thruster_mats.size() >= 1:
+		var cm: StandardMaterial3D = _scarif_hh_thruster_mats[0]
+		if cm != null:
+			cm.emission_energy_multiplier = 4.2 * m
+	if _scarif_hh_thruster_mats.size() >= 2:
+		var pm: Material = _scarif_hh_thruster_mats[1] as Material
+		if pm is ShaderMaterial:
+			(pm as ShaderMaterial).set_shader_parameter("gain", 2.2 * m)
+	var p_sc := lerpf(0.95, 2.05, clampf((m - 1.0) / 2.5, 0.0, 1.0))
+	for piv in _scarif_hh_plumes:
+		if is_instance_valid(piv):
+			piv.scale = Vector3(p_sc, 1.0 + (p_sc - 1.0) * 0.22, 1.0 + (p_sc - 1.0) * 0.22)
+	if _scarif_hh_light != null and is_instance_valid(_scarif_hh_light):
+		_scarif_hh_light.light_energy = 14.0 * m
+
+func _spawn_scarif_debris_piece(glb_path: String, ext: float, pos: Vector3, vel: Vector3, spin: Vector3, spawn_t: float) -> void:
+	if _orbital_root == null or not FileAccess.file_exists(glb_path):
+		return
+	var d := ShipCatalog.instantiate_glb(glb_path, ext, randf() * 360.0, false)
+	d.position = pos
+	CinemaFX._disable_shadow_recursive(d)
+	_orbital_root.add_child(d)
+	_scarif_debris_nodes.append({
+		"node": d,
+		"base_pos": pos,
+		"vel": vel,
+		"spin": spin,
+		"spawn_t": spawn_t,
+	})
+
+func _spawn_scarif_isd_collision_debris() -> void:
+	if _scarif_debris_spawned:
+		return
+	_scarif_debris_spawned = true
+	_spawn_scarif_debris_piece("res://assets/og/isd_debris_bridge.glb", 115.0, Vector3(205.0, 1685.0, -565.0), Vector3(26.0, 16.0, 14.0), Vector3(0.42, 0.58, -0.36), 6.2)
+	_spawn_scarif_debris_piece("res://assets/og/isd_debris_mid.glb", 135.0, Vector3(145.0, 1620.0, -510.0), Vector3(-14.0, -28.0, 22.0), Vector3(-0.32, 0.44, 0.52), 6.2)
+	_spawn_scarif_debris_piece("res://assets/og/isd_debris_bow.glb", 105.0, Vector3(175.0, 1605.0, -475.0), Vector3(18.0, -34.0, 30.0), Vector3(0.36, -0.42, 0.28), 6.2)
+	if _vfx != null:
+		_vfx.spawn_explosion(Vector3(145.0, 1620.0, -525.0), 8.2, Color(1.0, 0.54, 0.14), true)
+		_vfx.spawn_explosion(Vector3(215.0, 1682.0, -580.0), 7.6, Color(1.0, 0.46, 0.10), true)
+		_vfx.spawn_explosion(Vector3(175.0, 1595.0, -490.0), 6.4, Color(1.0, 0.62, 0.18), true)
+	FlightAudio.play_sfx("exp_capital", -3.0)
+	if _player != null:
+		_player.add_camera_shake(0.78)
+
+func _shatter_scarif_gate() -> void:
+	if _scarif_gate_shattered:
+		return
+	_scarif_gate_shattered = true
+	if _scarif_gate != null and is_instance_valid(_scarif_gate):
+		_scarif_gate.visible = false
+		_scarif_gate.alive = false
+	if _scarif_skybox_gate != null and is_instance_valid(_scarif_skybox_gate):
+		_scarif_skybox_gate.visible = false
+	# Shattered Shield Gate perimeter ring chunks + burning ISD stern wreckage (keeping center dive path open!)
+	var ring_debris: Array = [
+		["res://assets/og/tdebris01.glb", 140.0, Vector3(-250.0, 1415.0, -520.0), Vector3(-34.0, 12.0, 18.0), Vector3(0.35, 0.48, -0.28)],
+		["res://assets/og/tdebris02.glb", 135.0, Vector3(255.0, 1408.0, -515.0), Vector3(36.0, -14.0, 16.0), Vector3(-0.28, 0.40, 0.36)],
+		["res://assets/og/tdebris03.glb", 125.0, Vector3(-165.0, 1412.0, -735.0), Vector3(-24.0, 10.0, -28.0), Vector3(0.42, -0.34, 0.25)],
+		["res://assets/og/tdebris01.glb", 120.0, Vector3(175.0, 1404.0, -305.0), Vector3(22.0, -18.0, 32.0), Vector3(-0.36, 0.32, -0.44)],
+		["res://assets/og/isd_debris_stern.glb", 155.0, Vector3(-190.0, 1375.0, -455.0), Vector3(-28.0, -32.0, 22.0), Vector3(0.26, 0.34, -0.40)],
+		["res://assets/og/tdebris02.glb", 115.0, Vector3(210.0, 1392.0, -680.0), Vector3(26.0, -22.0, -24.0), Vector3(-0.40, -0.28, 0.34)],
+	]
+	for rd in ring_debris:
+		_spawn_scarif_debris_piece(str(rd[0]), float(rd[1]), rd[2] as Vector3, rd[3] as Vector3, rd[4] as Vector3, 12.8)
+	if _orbital_root != null:
+		_orbital_root.add_child(CinemaFX.build_smoke_plumes(
+			[
+				Vector3(-235.0, 1395.0, -520.0),
+				Vector3(240.0, 1390.0, -515.0),
+				Vector3(-125.0, 1385.0, -710.0),
+				Vector3(145.0, 1388.0, -330.0),
+			],
+			Color(0.10, 0.10, 0.12), Color(0.36, 0.30, 0.26), Color(1.0, 0.52, 0.14), 210.0, 1.35
+		))
+	if _vfx != null:
+		_vfx.spawn_explosion(Vector3(0.0, 1410.0, -520.0), 11.5, Color(0.36, 0.92, 1.0), true)
+		_vfx.spawn_explosion(Vector3(-185.0, 1412.0, -520.0), 8.5, Color(1.0, 0.54, 0.14), true)
+		_vfx.spawn_explosion(Vector3(195.0, 1408.0, -510.0), 8.5, Color(1.0, 0.48, 0.12), true)
+
+func _enter_scarif_act2() -> void:
+	if _scarif_act >= 2:
+		return
+	_scarif_act = 2
+	if _scarif_isd1 != null and is_instance_valid(_scarif_isd1) and _vfx != null:
+		_vfx.spawn_explosion(_scarif_isd1.global_position + Vector3(0.0, 35.0, -80.0), 6.2, Color(0.28, 0.86, 1.0), true)
+	if _hud != null:
+		_hud.show_notice("ISD PERSECUTOR DISABLED - CALLING HAMMERHEAD CORVETTE!", Color(0.38, 0.92, 1.0), 4.2)
+
+func _start_scarif_hammerhead_ram() -> void:
+	if _scarif_ram_t >= 0.0:
+		return
+	_scarif_act = 3
+	_scarif_ram_t = 0.0
+	if _scarif_isd1 != null and is_instance_valid(_scarif_isd1):
+		_scarif_isd1.scripted_cinema = true
+		_scarif_isd1.alive = true
+		_scarif_isd1.visible = true
+		_scarif_isd1.shields_up = false
+	if _scarif_isd2 != null and is_instance_valid(_scarif_isd2):
+		_scarif_isd2.scripted_cinema = true
+	if _scarif_gate != null and is_instance_valid(_scarif_gate):
+		_scarif_gate.scripted_cinema = true
+	if _hud != null:
+		_hud.show_notice("HAMMERHEAD CORVETTE FULL BURN - RAMMING ISD PERSECUTOR!", Color(1.0, 0.86, 0.36), 4.6)
+
+func _apply_scarif_ram_pose(t: float, spawn_fx: bool, dt: float) -> void:
+	# 4-Stage Rogue One Hammerhead Corvette -> ISD Persecutor -> ISD Intimidator -> Shield Gate sequence (0..16s)
+	if t < 4.0:
+		# Stage 3A (0.0..4.0s): Full burn charge nose-first from (-620,1645,-520) into Persecutor port flank
+		var u := clampf(t / 4.0, 0.0, 1.0)
+		var e := u * u * (2.2 - 1.2 * u)
+		_set_scarif_hh_thrust(lerpf(1.2, 3.5, clampf(u * 1.6, 0.0, 1.0)))
+		if _scarif_hammerhead != null and is_instance_valid(_scarif_hammerhead):
+			_scarif_hammerhead.position = Vector3(lerpf(-620.0, -398.0, e), lerpf(1645.0, 1650.0, e), -520.0)
+			_scarif_hammerhead.rotation_degrees = Vector3(0.0, 0.0, lerpf(0.0, -3.0, e))
+		if _scarif_isd1 != null and is_instance_valid(_scarif_isd1):
+			_scarif_isd1.position = Vector3(-240.0, 1650.0, -520.0)
+			_scarif_isd1.rotation_degrees = Vector3.ZERO
+		if _scarif_isd2 != null and is_instance_valid(_scarif_isd2):
+			_scarif_isd2.position = Vector3(245.0, 1625.0, -520.0)
+			_scarif_isd2.rotation_degrees = Vector3.ZERO
+		if spawn_fx and t >= 3.8 and not _scarif_hh_impacted:
+			_scarif_hh_impacted = true
+			if _vfx != null:
+				_vfx.spawn_explosion(Vector3(-312.0, 1650.0, -520.0), 6.8, Color(1.0, 0.56, 0.16), true)
+				_vfx.spawn_explosion(Vector3(-308.0, 1656.0, -502.0), 4.6, Color(0.45, 0.92, 1.0), true)
+			FlightAudio.play_sfx("exp_capital", -4.5)
+			if _player != null:
+				_player.add_camera_shake(0.68)
+	elif t < 8.5:
+		# Stage 3B (4.0..8.5s): Shoves Persecutor sideways into Intimidator port flank & bridge
+		var u := clampf((t - 4.0) / 4.5, 0.0, 1.0)
+		var e := u * u * (3.0 - 2.0 * u)
+		_set_scarif_hh_thrust(3.5)
+		var p1_pos := Vector3(lerpf(-240.0, 110.0, e), lerpf(1650.0, 1585.0, e), lerpf(-520.0, -535.0, e))
+		var p1_rot := Vector3(lerpf(0.0, -8.0, e), lerpf(0.0, 22.0, e), lerpf(0.0, -22.0, e))
+		if _scarif_isd1 != null and is_instance_valid(_scarif_isd1):
+			_scarif_isd1.position = p1_pos
+			_scarif_isd1.rotation_degrees = p1_rot
+		if _scarif_hammerhead != null and is_instance_valid(_scarif_hammerhead):
+			_scarif_hammerhead.position = p1_pos + Vector3(-162.0, 4.0, 14.0)
+			_scarif_hammerhead.rotation_degrees = Vector3(0.0, lerpf(0.0, 14.0, e), lerpf(-3.0, -14.0, e))
+		var hit_u := clampf((u - 0.42) / 0.58, 0.0, 1.0)
+		if _scarif_isd2 != null and is_instance_valid(_scarif_isd2):
+			_scarif_isd2.position = Vector3(lerpf(245.0, 205.0, hit_u), lerpf(1625.0, 1560.0, hit_u), lerpf(-520.0, -510.0, hit_u))
+			_scarif_isd2.rotation_degrees = Vector3(lerpf(0.0, -12.0, hit_u), lerpf(0.0, -8.0, hit_u), lerpf(0.0, 18.0, hit_u))
+		if spawn_fx and u >= 0.48:
+			_spawn_scarif_isd_collision_debris()
+			_scarif_ram_boom_cd -= dt
+			if _scarif_ram_boom_cd <= 0.0 and _vfx != null:
+				_scarif_ram_boom_cd = 0.42
+				var seam := p1_pos.lerp(Vector3(215.0, 1595.0, -520.0), 0.58)
+				_vfx.spawn_explosion(seam + Vector3(randf_range(-42.0, 42.0), randf_range(-18.0, 44.0), randf_range(-52.0, 52.0)), randf_range(4.8, 7.2), Color(1.0, 0.52, 0.14), true)
+	elif t < 12.8:
+		# Stage 3C (8.5..12.8s): Hammerhead breaks away port-up while twin locked burning ISDs plunge into Shield Gate
+		var u := clampf((t - 8.5) / 4.3, 0.0, 1.0)
+		var e := u * u * (3.0 - 2.0 * u)
+		var dive_e := pow(u, 1.45)
+		_set_scarif_hh_thrust(lerpf(3.5, 1.6, u))
+		if _scarif_hammerhead != null and is_instance_valid(_scarif_hammerhead):
+			_scarif_hammerhead.position = Vector3(lerpf(-52.0, -480.0, e), lerpf(1589.0, 1740.0, e), lerpf(-521.0, -340.0, e))
+			_scarif_hammerhead.rotation_degrees = Vector3(lerpf(0.0, 14.0, e), lerpf(14.0, 148.0, e), lerpf(-14.0, 24.0, e))
+		if _scarif_isd1 != null and is_instance_valid(_scarif_isd1):
+			_scarif_isd1.position = Vector3(lerpf(110.0, -38.0, dive_e), lerpf(1585.0, 1345.0, dive_e), lerpf(-535.0, -515.0, dive_e))
+			_scarif_isd1.rotation_degrees = Vector3(lerpf(-8.0, -44.0, dive_e), lerpf(22.0, 34.0, dive_e), lerpf(-22.0, -36.0, dive_e))
+		if _scarif_isd2 != null and is_instance_valid(_scarif_isd2):
+			_scarif_isd2.position = Vector3(lerpf(205.0, 58.0, dive_e), lerpf(1560.0, 1338.0, dive_e), lerpf(-510.0, -525.0, dive_e))
+			_scarif_isd2.rotation_degrees = Vector3(lerpf(-12.0, -40.0, dive_e), lerpf(-8.0, -24.0, dive_e), lerpf(18.0, 28.0, dive_e))
+		if spawn_fx:
+			_spawn_scarif_isd_collision_debris()
+			_scarif_ram_boom_cd -= dt
+			if _scarif_ram_boom_cd <= 0.0 and _vfx != null:
+				_scarif_ram_boom_cd = 0.36
+				_vfx.spawn_explosion(Vector3(randf_range(-85.0, 85.0), lerpf(1540.0, 1385.0, dive_e), randf_range(-575.0, -465.0)), randf_range(5.4, 8.0), Color(1.0, 0.50, 0.12), true)
+			if t >= 11.4 and not _scarif_gate_crashed:
+				_scarif_gate_crashed = true
+				_trigger_scarif_shield_impact(Vector3(0.0, 1410.0, -520.0))
+				FlightAudio.play_sfx("shield_break", -3.0)
+				FlightAudio.play_sfx("exp_capital", -2.0)
+				if _vfx != null:
+					_vfx.spawn_explosion(Vector3(0.0, 1415.0, -520.0), 10.5, Color(0.32, 0.90, 1.0), true)
+					_vfx.spawn_explosion(Vector3(-48.0, 1425.0, -505.0), 9.2, Color(1.0, 0.54, 0.14), true)
+					_vfx.spawn_explosion(Vector3(56.0, 1422.0, -535.0), 8.8, Color(1.0, 0.46, 0.10), true)
+				if _player != null:
+					_player.add_camera_shake(1.0)
+				if _lens_fx != null:
+					_lens_fx.trigger_flare(Color(0.36, 0.92, 1.0), 0.92, Vector2(0.50, 0.54), 1.05)
+	else:
+		# Stage 3D (12.8..16.0s): Shield Gate shatters, skybox gate hidden, radial planetary shield collapse!
+		var u := clampf((t - 12.8) / 3.2, 0.0, 1.0)
+		_set_scarif_hh_thrust(1.2)
+		if _scarif_hammerhead != null and is_instance_valid(_scarif_hammerhead):
+			_scarif_hammerhead.position = Vector3(-480.0 - u * 90.0, 1740.0 + u * 25.0, -340.0 + u * 60.0)
+			_scarif_hammerhead.rotation_degrees = Vector3(14.0, 148.0, 24.0)
+		if spawn_fx:
+			_spawn_scarif_isd_collision_debris()
+			_shatter_scarif_gate()
+		if _scarif_isd1 != null and is_instance_valid(_scarif_isd1):
+			_scarif_isd1.alive = false
+			_scarif_isd1.position = Vector3(lerpf(-38.0, -165.0, u), lerpf(1345.0, 1145.0, u), lerpf(-515.0, -490.0, u))
+			_scarif_isd1.rotation_degrees = Vector3(lerpf(-44.0, -58.0, u), 34.0, lerpf(-36.0, -48.0, u))
+			_scarif_isd1.visible = (u < 0.96)
+		if _scarif_isd2 != null and is_instance_valid(_scarif_isd2):
+			_scarif_isd2.alive = false
+			_scarif_isd2.position = Vector3(lerpf(58.0, 185.0, u), lerpf(1338.0, 1140.0, u), lerpf(-525.0, -545.0, u))
+			_scarif_isd2.rotation_degrees = Vector3(lerpf(-40.0, -54.0, u), -24.0, lerpf(28.0, 42.0, u))
+			_scarif_isd2.visible = (u < 0.96)
+		_scarif_collapse_t = u
+		if _scarif_shield_mat != null:
+			_scarif_shield_mat.set_shader_parameter("collapse_t", _scarif_collapse_t)
+		if _atmo_transition != null:
+			_atmo_transition.set_planetary_shield(1.0 - _scarif_collapse_t)
+		if t >= 13.0 and not _planetary_shield_broken:
 			_planetary_shield_broken = true
+			_scarif_act = 4
+			if _hud != null:
+				_hud.show_notice("SHIELD GATE DESTROYED - DIVE TO SCARIF SURFACE!", Color(0.38, 0.96, 1.0), 5.5)
+		if _scarif_collapse_t >= 1.0:
+			if _planetary_shield_dome != null and is_instance_valid(_planetary_shield_dome):
+				_planetary_shield_dome.visible = false
 			if _atmo_transition != null:
 				_atmo_transition.set_planetary_shield(0.0)
-			FlightAudio.play_sfx("shield_break", -6.0)
-			if _scarif_gate != null:
-				_vfx.spawn_explosion(_scarif_gate.global_position, 9.5, Color(0.32, 0.88, 1.0))
-		elif _scarif_act == 5 and _scarif_reinforce == null:
-			_scarif_reinforce = SquadronCapital.new()
-			_scarif_reinforce.position = Vector3(560.0, 1740.0, -1180.0)
-			_orbital_root.add_child(_scarif_reinforce)
-			_scarif_reinforce.setup("ISD Avenger", "res://assets/fotg/isd.glb", "empire", 500.0, _vfx, -22.0)
-			_enemy_units.append(_scarif_reinforce)
-		elif _scarif_act == 6 and _scarif_death_star == null:
-			_scarif_death_star = ShipCatalog.instantiate_glb("res://assets/og/ds_globe.glb", 1800.0, 12.0)
-			_scarif_death_star.position = Vector3(-1100.0, 1850.0, -3200.0)
-			add_child(_scarif_death_star)
-			_scarif_beam = MeshInstance3D.new()
-			var bm := CylinderMesh.new(); bm.top_radius = 16.0; bm.bottom_radius = 28.0; bm.height = 3200.0
-			_scarif_beam.mesh = bm
-			_scarif_beam.position = Vector3(-520.0, 920.0, -1720.0)
-			_scarif_beam.rotation_degrees = Vector3(62.0, 0.0, -28.0)
-			var bmat := StandardMaterial3D.new()
-			bmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-			bmat.albedo_color = Color(0.28, 1.0, 0.42)
-			bmat.emission_enabled = true
-			bmat.emission = Color(0.22, 1.0, 0.36)
-			bmat.emission_energy_multiplier = 6.5
-			_scarif_beam.material_override = bmat
-			add_child(_scarif_beam)
+				_atmo_transition.set_planetary_shield_collapsed(true)
 
-	if _scarif_act == 3 and _scarif_hammerhead != null and _scarif_isd1 != null and _scarif_isd2 != null:
-		_scarif_hammerhead.position = _scarif_hammerhead.position.lerp(Vector3(-80.0, 1650.0, -640.0), clampf(delta * 0.14, 0.0, 1.0))
-		_scarif_isd1.position = _scarif_isd1.position.lerp(Vector3(120.0, 1520.0, -610.0), clampf(delta * 0.12, 0.0, 1.0))
-		if _scarif_gate != null and _scarif_isd1.position.x > 60.0 and randf() < delta * 2.5:
-			_vfx.spawn_explosion(_scarif_isd2.position + Vector3(randf_range(-100, 100), randf_range(-30, 30), randf_range(-80, 80)), 4.6, Color(1.0, 0.52, 0.12))
+	# Deterministically tumble spawned ISD & Shield Gate debris chunks
+	for dd in _scarif_debris_nodes:
+		var dn: Node3D = dd["node"]
+		if not is_instance_valid(dn):
+			continue
+		var age := maxf(0.0, t - float(dd["spawn_t"]))
+		dn.position = (dd["base_pos"] as Vector3) + (dd["vel"] as Vector3) * age
+		dn.rotation = (dd["spin"] as Vector3) * age
+
+func _break_scarif_shield_immediate(with_gate_debris: bool = false) -> void:
+	_planetary_shield_broken = true
+	_scarif_act = maxi(_scarif_act, 4)
+	_scarif_collapse_t = 1.0
+	if _scarif_shield_mat != null:
+		_scarif_shield_mat.set_shader_parameter("collapse_t", 1.0)
+	if _planetary_shield_dome != null and is_instance_valid(_planetary_shield_dome):
+		_planetary_shield_dome.visible = false
+	if with_gate_debris:
+		_shatter_scarif_gate()
+	else:
+		if _scarif_gate != null and is_instance_valid(_scarif_gate):
+			_scarif_gate.visible = false
+			_scarif_gate.alive = false
+		if _scarif_skybox_gate != null and is_instance_valid(_scarif_skybox_gate):
+			_scarif_skybox_gate.visible = false
+	if _scarif_isd1 != null and is_instance_valid(_scarif_isd1):
+		_scarif_isd1.alive = false
+		_scarif_isd1.visible = false
+	if _scarif_isd2 != null and is_instance_valid(_scarif_isd2):
+		_scarif_isd2.alive = false
+		_scarif_isd2.visible = false
+	if _atmo_transition != null:
+		_atmo_transition.set_planetary_shield(0.0)
+		_atmo_transition.set_planetary_shield_collapsed(true)
+
+func _update_scarif_sequence(delta: float) -> void:
+	if _scarif_preview_locked:
+		return
+	_scarif_timer += delta
+
+	# Advance dynamic shield impact shockwave ripple
+	if _scarif_impact_t < 1.5:
+		_scarif_impact_t = minf(1.5, _scarif_impact_t + delta * 0.72)
+		if _scarif_shield_mat != null:
+			_scarif_shield_mat.set_shader_parameter("impact_t", _scarif_impact_t)
+
+	# Safety auto-progression for Explorer / passive play (Act 1 -> Act 2 at 32s, Act 2 -> Act 3 at 62s)
+	if _scarif_act == 1 and _scarif_timer >= 32.0:
+		_enter_scarif_act2()
+	elif _scarif_act == 2:
+		_scarif_ion_cd -= delta
+		if _scarif_ion_cd <= 0.0 and _scarif_isd1 != null and is_instance_valid(_scarif_isd1) and _vfx != null:
+			_scarif_ion_cd = 0.85
+			var off := Vector3(randf_range(-90.0, 90.0), randf_range(-10.0, 48.0), randf_range(-120.0, 120.0))
+			_vfx.spawn_explosion(_scarif_isd1.global_position + off, randf_range(2.6, 4.4), Color(0.28, 0.86, 1.0), false)
+		if _scarif_timer >= 62.0:
+			_start_scarif_hammerhead_ram()
+
+	# Run 4-Stage Hammerhead Ram Choreography while active
+	if _scarif_ram_t >= 0.0 and _scarif_ram_t < 16.5:
+		_scarif_ram_t += delta
+		_apply_scarif_ram_pose(_scarif_ram_t, true, delta)
+
+	# Post-breach Acts 5 & 6 (Imperial Reinforcements & Death Star Arrival)
+	if _planetary_shield_broken:
+		if _scarif_act < 5 and _scarif_timer >= 240.0:
+			_scarif_act = 5
+			if _scarif_reinforce == null:
+				_scarif_reinforce = SquadronCapital.new()
+				_scarif_reinforce.position = Vector3(560.0, 1740.0, -1180.0)
+				_orbital_root.add_child(_scarif_reinforce)
+				_scarif_reinforce.setup("ISD Avenger", "res://assets/fotg/isd.glb", "empire", 500.0, _vfx, -22.0)
+				_enemy_units.append(_scarif_reinforce)
+		elif _scarif_act < 6 and _scarif_timer >= 360.0:
+			_scarif_act = 6
+			if _scarif_death_star == null:
+				_scarif_death_star = ShipCatalog.instantiate_glb("res://assets/og/ds_globe.glb", 1800.0, 12.0)
+				_scarif_death_star.position = Vector3(-1100.0, 1850.0, -3200.0)
+				add_child(_scarif_death_star)
+				_scarif_beam = MeshInstance3D.new()
+				var bm := CylinderMesh.new(); bm.top_radius = 16.0; bm.bottom_radius = 28.0; bm.height = 3200.0
+				_scarif_beam.mesh = bm
+				_scarif_beam.position = Vector3(-520.0, 920.0, -1720.0)
+				_scarif_beam.rotation_degrees = Vector3(62.0, 0.0, -28.0)
+				var bmat := StandardMaterial3D.new()
+				bmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+				bmat.albedo_color = Color(0.28, 1.0, 0.42)
+				bmat.emission_enabled = true
+				bmat.emission = Color(0.22, 1.0, 0.36)
+				bmat.emission_energy_multiplier = 6.5
+				_scarif_beam.material_override = bmat
+				add_child(_scarif_beam)
+
+func setup_scarif_hammerhead_preview(ram_t: float) -> void:
+	if _player == null or str(_theater["id"]) != "scarif":
+		return
+	_scarif_preview_locked = true
+	_player.set_process(false)
+	_start_scarif_hammerhead_ram()
+	_scarif_ram_t = clampf(ram_t, 0.0, 16.0)
+	if _scarif_ram_t >= 3.8:
+		_scarif_hh_impacted = true
+	if _scarif_ram_t >= 6.16:
+		_spawn_scarif_isd_collision_debris()
+	if _scarif_ram_t >= 11.4 and _scarif_ram_t < 12.8:
+		_scarif_gate_crashed = true
+		_trigger_scarif_shield_impact(Vector3(0.0, 1410.0, -520.0))
+	elif _scarif_ram_t >= 12.8:
+		_scarif_gate_crashed = true
+		_scarif_impact_t = 1.5
+		if _scarif_shield_mat != null:
+			_scarif_shield_mat.set_shader_parameter("impact_t", 1.5)
+		_shatter_scarif_gate()
+	_apply_scarif_ram_pose(_scarif_ram_t, true, 0.016)
+	if _scarif_ram_t >= 4.0 and _scarif_ram_t < 8.5:
+		if _vfx != null:
+			_vfx.spawn_explosion(Vector3(145.0, 1620.0, -520.0), 8.6, Color(1.0, 0.56, 0.16), false)
+			_vfx.spawn_explosion(Vector3(212.0, 1672.0, -565.0), 7.4, Color(1.0, 0.46, 0.10), false)
+			_vfx.spawn_explosion(Vector3(-85.0, 1618.0, -520.0), 5.2, Color(1.0, 0.62, 0.22), false)
+		_player.position = Vector3(-165.0, 1755.0, 265.0)
+		_player.rotation_degrees = Vector3(-10.0, -10.0, -14.0)
+		var cam_w := Vector3(-235.0, 1795.0, 305.0)
+		var look_w := Vector3(12.0, 1595.0, -520.0)
+		_player.set_preview_camera(cam_w, look_w, Vector3.UP, 58.0)
+		if _hud != null:
+			_hud.show_notice("HAMMERHEAD CORVETTE RAMMING ISD PERSECUTOR!", Color(1.0, 0.86, 0.36), 4.0)
+	else:
+		if _vfx != null:
+			_vfx.spawn_explosion(Vector3(0.0, 1415.0, -520.0), 11.8, Color(0.38, 0.94, 1.0), false)
+			_vfx.spawn_explosion(Vector3(-42.0, 1425.0, -505.0), 9.5, Color(1.0, 0.54, 0.14), false)
+			_vfx.spawn_explosion(Vector3(58.0, 1418.0, -535.0), 9.0, Color(1.0, 0.48, 0.12), false)
+		_player.position = Vector3(28.0, 1710.0, 420.0)
+		_player.rotation_degrees = Vector3(-16.0, 4.0, -12.0)
+		var cam_w2 := Vector3(12.0, 1765.0, 480.0)
+		var look_w2 := Vector3(0.0, 1410.0, -520.0)
+		_player.set_preview_camera(cam_w2, look_w2, Vector3.UP, 64.0)
+		if _hud != null:
+			_hud.show_notice("SHIELD GATE DESTROYED - DIVE TO SCARIF SURFACE!", Color(0.38, 0.96, 1.0), 4.5)
+	if _atmo_transition != null:
+		_atmo_transition.update_now()
+
+func setup_scarif_shield_bounce_preview() -> void:
+	if _player == null or str(_theater["id"]) != "scarif":
+		return
+	_scarif_preview_locked = true
+	_player.set_process(false)
+	var hit_x := 220.0
+	var hit_z := -170.0
+	var sh_y := _get_scarif_shield_y(hit_x, hit_z)
+	_player.position = Vector3(hit_x + 12.0, sh_y + 26.0, hit_z + 24.0)
+	_player.rotation_degrees = Vector3(-14.0, 24.0, -26.0)
+	_trigger_scarif_shield_impact(Vector3(hit_x, sh_y, hit_z))
+	_scarif_impact_t = 0.28
+	if _scarif_shield_mat != null:
+		_scarif_shield_mat.set_shader_parameter("impact_t", _scarif_impact_t)
+	if _hud != null:
+		_hud.show_notice("PLANETARY SHIELD ACTIVE - DISABLE ISD PERSECUTOR!", Color(1.0, 0.44, 0.24), 4.0)
+	var ext: float = float(_player.get("_extent"))
+	var cam_w := _player.position + Vector3(ext * 4.4, ext * 3.8, ext * 6.8)
+	var look_w := Vector3(hit_x - 135.0, sh_y + 18.0, hit_z - 195.0)
+	_player.set_preview_camera(cam_w, look_w, Vector3.UP, 62.0)
+	if _atmo_transition != null:
+		_atmo_transition.update_now()
 
 func set_altitude_preview(y_pos: float, pitch_deg: float, reentry_override: float = -1.0, cloud_override: float = -1.0) -> void:
 	if _player == null:
@@ -3115,6 +3735,8 @@ func set_altitude_preview(y_pos: float, pitch_deg: float, reentry_override: floa
 	_player.set_process(false)
 	var pz: float = 520.0
 	if tid == "scarif":
+		if y_pos < 1350.0:
+			_break_scarif_shield_immediate(y_pos > 1050.0)
 		if y_pos >= 1000.0 and y_pos <= 1400.0:
 			pz = 320.0
 		elif y_pos > 650.0 and y_pos < 1000.0:
@@ -3272,8 +3894,16 @@ func _on_cap_subsystem_destroyed(cap_name: String, sub_name: String, fac: String
 			_player_score += 250
 		_hud.show_notice("%s DESTROYED (-15 TICKETS)" % sub_name, Color(0.42, 0.94, 1.0), 3.0)
 		_hud.push_killfeed("%s DOWN (-15)" % sub_name, Color(0.42, 0.94, 1.0))
-		if str(_theater["id"]) == "scarif" and _scarif_act < 3 and "SHIELD" in sub_name:
-			_scarif_timer = 195.0
+		if str(_theater["id"]) == "scarif" and _scarif_act < 3 and "SHIELD" in sub_name.to_upper():
+			var is_isd1 := (cap_name == "ISD Persecutor")
+			var is_gate := (cap_name == "Shield Gate" or cap_name == "Enemy Flagship")
+			if is_isd1 or is_gate:
+				var p_gens := _scarif_isd1.get_shield_gens_alive() if (_scarif_isd1 != null and is_instance_valid(_scarif_isd1)) else 0
+				var g_gens := _scarif_gate.get_shield_gens_alive() if (_scarif_gate != null and is_instance_valid(_scarif_gate)) else 0
+				if p_gens == 0 or g_gens == 0:
+					_start_scarif_hammerhead_ram()
+				elif _scarif_act == 1:
+					_enter_scarif_act2()
 	else:
 		_ally_tickets = maxi(0, _ally_tickets - 15)
 		_hud.show_notice("ALLY %s LOST (%s)" % [sub_name, cap_name], Color(1.0, 0.46, 0.34), 2.8)
@@ -3289,6 +3919,8 @@ func _on_cap_destroyed(cap_name: String, fac: String, by_player: bool) -> void:
 			_player_score += 600
 		_hud.show_notice("%s DESTROYED!" % cap_name.to_upper(), Color(1.0, 0.86, 0.36), 3.8)
 		_hud.push_killfeed("%s DESTROYED (-45)" % cap_name.to_upper(), Color(1.0, 0.86, 0.36))
+		if str(_theater["id"]) == "scarif" and _scarif_act < 3 and (cap_name == "ISD Persecutor" or cap_name == "Shield Gate" or cap_name == "Enemy Flagship"):
+			_start_scarif_hammerhead_ram()
 	else:
 		_ally_tickets = maxi(0, _ally_tickets - 45)
 	if _player != null:
@@ -3561,9 +4193,14 @@ func _update_physical_collisions_for(pl: PlayerStarfighter, hud: FlightHUD) -> v
 	if hud != null:
 		hud.set_altitude_warning(warn_low)
 
-	if tid == "scarif" and not _planetary_shield_broken and ppos.y < 1418.0 and ppos.y > 1250.0:
-		pl.global_position.y = 1422.0
-		pl.apply_collision_bounce(Vector3.UP, 8.0, "PLANETARY SHIELD ACTIVE - DISABLE ISD SHIELDS!")
+	if tid == "scarif" and not _planetary_shield_broken:
+		var sh_y := _get_scarif_shield_y(ppos.x, ppos.z)
+		if ppos.y < sh_y + 18.0:
+			pl.global_position.y = sh_y + 22.0
+			var rad_v := Vector2(ppos.x, ppos.z + 520.0)
+			var sh_n := Vector3(rad_v.x / 16000.0, 1.0, rad_v.y / 16000.0).normalized()
+			_trigger_scarif_shield_impact(Vector3(ppos.x, sh_y, ppos.z))
+			pl.apply_collision_bounce(sh_n, 6.0, "PLANETARY SHIELD ACTIVE - DISABLE ISD PERSECUTOR!")
 
 	var p_rad := pl.hit_radius * 0.65
 	for cs in _collision_spheres:

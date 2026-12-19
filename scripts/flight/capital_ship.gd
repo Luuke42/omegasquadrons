@@ -156,6 +156,7 @@ var hp: float = 2800.0
 var max_hp: float = 2800.0
 var alive: bool = true
 var neutral_observer: bool = false
+var scripted_cinema: bool = false
 var shields_up: bool = true
 var hardpoints_left: int = 0
 var _vfx: SpaceVFX
@@ -483,6 +484,8 @@ func _process(delta: float) -> void:
 	if not alive:
 		return
 	if _dying:
+		if scripted_cinema:
+			return
 		_death_t += delta
 		_death_boom_cd -= delta
 		rotation.z += delta * 0.08
@@ -497,6 +500,8 @@ func _process(delta: float) -> void:
 		return
 
 	if _vfx == null:
+		return
+	if scripted_cinema and (not shields_up or _dying):
 		return
 	_broadside_cd -= delta
 	if _broadside_cd <= 0.0:

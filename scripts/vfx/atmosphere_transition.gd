@@ -203,6 +203,7 @@ var _base_dir: Vector3 = Vector3(0.0, -0.52, -0.85)
 var _base_ang_rad: float = 0.68
 var _base_shield: float = 0.0
 var _shield_val: float = 0.0
+var _shield_collapsed: bool = false
 var _ext: float = 12.0
 
 func setup(p_world_env: WorldEnvironment, p_key_sun: DirectionalLight3D, p_fill: DirectionalLight3D, p_player: Node3D, p_surface_root: Node3D, p_theater_id: String, p_orbital_root: Node3D = null, p_start_in_orbit: bool = false) -> void:
@@ -239,8 +240,11 @@ func set_planetary_shield(strength: float) -> void:
 	_shield_val = clampf(strength, 0.0, 1.0)
 	if _sky_mat != null:
 		_sky_mat.set_shader_parameter("planet_shield_strength", _shield_val)
+
+func set_planetary_shield_collapsed(collapsed: bool) -> void:
+	_shield_collapsed = collapsed
 	if _shield_dome_node != null and is_instance_valid(_shield_dome_node):
-		_shield_dome_node.visible = _shield_val > 0.02
+		_shield_dome_node.visible = not collapsed
 
 func set_preview_state(reentry_ov: float, cloud_ov: float) -> void:
 	_reentry_override = reentry_ov
@@ -450,8 +454,8 @@ func _apply_altitude(delta: float, instant: bool) -> void:
 	var shield_alt_fade: float = _smoothstep(1180.0, 1480.0, y)
 	if _sky_mat != null:
 		_sky_mat.set_shader_parameter("atmo_blend", atmo_blend)
-		var p_ang: float = lerpf(_base_ang_rad, 1.42, orbit_prog)
-		var nadir: Vector3 = Vector3(0.0, -0.985, -0.17).normalized()
+		var p_ang: float = lerpf(_base_ang_rad, 1.52, orbit_prog)
+		var nadir: Vector3 = Vector3(0.0, -0.99, -0.14).normalized()
 		var p_dir: Vector3 = _base_dir.slerp(nadir, orbit_prog * 0.90).normalized()
 		var p_alpha: float = _smoothstep(680.0, 960.0, y)
 		_sky_mat.set_shader_parameter("planet_ang_rad", p_ang)
@@ -465,7 +469,7 @@ func _apply_altitude(delta: float, instant: bool) -> void:
 	if _orbital_root != null and is_instance_valid(_orbital_root):
 		_orbital_root.visible = (y > 1120.0)
 	if _shield_dome_node != null and is_instance_valid(_shield_dome_node):
-		_shield_dome_node.visible = (_shield_val > 0.02 and y > 1120.0)
+		_shield_dome_node.visible = (not _shield_collapsed and y > 1120.0)
 
 	# 3D Cloud Deck visibility & smooth opacity (hidden during low surface flight!)
 	if _cloud_root != null:

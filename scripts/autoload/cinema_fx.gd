@@ -169,11 +169,11 @@ vec4 sample_globe(vec3 d, sampler2D tex, vec3 center_dir, vec3 up_hint, float ro
 	float limb_sun = smoothstep(-0.08, 0.78, dot(perp_n, normalize(l_dir)));
 	vec3 col = tcol * gain + atmo_c * limb_ring * (0.04 + 0.72 * limb_sun) * limb_g;
 
-	// Optional Scarif curved hexagonal planetary energy shield (true honeycomb hex SDF, delicate lines)
-	if (shield_s > 0.01 && r < disc_r * 1.015) {
+	// Optional Scarif Rogue One planetary energy shield (delicate cyan-turquoise sheen + ultra-fine hex lattice)
+	if (shield_s > 0.01 && r < disc_r * 1.035) {
 		float rn = clamp(r / max(0.1, disc_r), 0.0, 1.0);
-		float z_c = sqrt(max(0.05, 1.0 - rn * rn));
-		vec2 hq = (p_uv - vec2(0.5)) * 34.0 / (0.44 + 0.56 * z_c);
+		float z_c = sqrt(max(0.04, 1.0 - rn * rn));
+		vec2 hq = (p_uv - vec2(0.5)) * 68.0 / (0.50 + 0.50 * z_c);
 		vec2 s = vec2(1.0, 1.7320508);
 		vec2 hh = s * 0.5;
 		vec2 ga = mod(hq, s) - hh;
@@ -181,12 +181,15 @@ vec4 sample_globe(vec3 d, sampler2D tex, vec3 center_dir, vec3 up_hint, float ro
 		vec2 gv = dot(ga, ga) < dot(gb, gb) ? ga : gb;
 		vec2 ag = abs(gv);
 		float hd = max(dot(ag, vec2(0.5, 0.8660254)), ag.x);
-		float h_line = smoothstep(0.455, 0.492, hd);
-		float fres = pow(1.0 - z_c, 2.1);
-		float pulse = 0.82 + 0.18 * sin(TIME * 2.0 + rn * 8.0);
-		float edge_fade = 1.0 - smoothstep(disc_r * 0.94, disc_r * 1.015, r);
-		float sh_m = (h_line * pow(1.0 - z_c, 3.0) * 0.55 + fres * 0.30) * edge_fade * shield_s * pulse;
-		col += vec3(0.24, 0.88, 1.0) * sh_m * 0.55;
+		float h_line = smoothstep(0.472, 0.496, hd);
+		float fres = pow(1.0 - z_c, 2.2);
+		float wave = 0.78 + 0.22 * sin(TIME * 1.4 + rn * 11.0 - p_uv.x * 8.0);
+		float dome_fade = 1.0 - smoothstep(disc_r * 0.95, disc_r * 1.03, r);
+		float limb_sheen = exp(-pow((r - disc_r * 0.995) / 0.026, 2.0));
+		float hex_vis = h_line * (0.045 + 0.28 * pow(1.0 - z_c, 1.8));
+		float sheen_vis = (0.030 + fres * 0.26) * dome_fade + limb_sheen * 0.34;
+		vec3 sh_col = mix(vec3(0.20, 0.86, 0.96), vec3(0.72, 0.98, 1.0), clamp(limb_sheen * 0.65 + fres * 0.35, 0.0, 1.0));
+		col += sh_col * (sheen_vis + hex_vis * dome_fade) * wave * shield_s * 0.65;
 	}
 
 	return vec4(col, cov);
@@ -1167,9 +1170,9 @@ func _build_profile(theater: String) -> Dictionary:
 			d["orb_fill_e"] = 0.10
 		"scarif":
 			d["tex"] = "res://assets/planets/scarif_globe.jpg"
-			d["disc_r"] = 0.83
-			d["planet_dir"] = Vector3(0.0, -0.52, -0.85).normalized()
-			d["planet_ang_rad"] = 0.72
+			d["disc_r"] = 0.85
+			d["planet_dir"] = Vector3(0.0, -0.86, -0.51).normalized()
+			d["planet_ang_rad"] = 1.08
 			d["planet_gain"] = 1.18
 			d["planet_limb_gain"] = 0.82
 			d["planet_atmo_col"] = Color(0.20, 0.84, 1.0)
@@ -2356,7 +2359,7 @@ func build_skybox_battle(theater_id: String, era: String, _sun_d: Vector3, haze_
 	elif theater_id == "scarif":
 		cap_specs = [
 			["res://assets/fotg/isd.glb", 1680.0, Vector3(-1560.0, 1280.0, -3950.0), Vector3(-6.0, 104.0, -6.0)],
-			["res://assets/fotg/shield-gate.glb", 1320.0, Vector3(420.0, 1780.0, -5150.0), Vector3(32.0, -14.0, 0.0)],
+			["res://assets/fotg/shield-gate.glb", 1320.0, Vector3(420.0, 1780.0, -5150.0), Vector3(4.0, -12.0, 0.0)],
 			["res://assets/fotg/isd.glb", 1220.0, Vector3(1680.0, 1340.0, -4450.0), Vector3(5.0, -102.0, 6.0)],
 			["res://assets/fotg/nebulon-b.glb", 540.0, Vector3(-420.0, 1460.0, -4500.0), Vector3(2.0, 96.0, -4.0)],
 		]
@@ -2369,6 +2372,8 @@ func build_skybox_battle(theater_id: String, era: String, _sun_d: Vector3, haze_
 
 	for cs in cap_specs:
 		var m := ShipCatalog.instantiate_glb(str(cs[0]), float(cs[1]), 180.0)
+		if theater_id == "scarif" and "shield-gate.glb" in str(cs[0]):
+			m.name = "SkyboxScarifShieldGate"
 		m.position = cs[2]
 		m.rotation_degrees = cs[3]
 		_disable_shadow_recursive(m)

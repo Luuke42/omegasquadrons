@@ -1377,9 +1377,9 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		push_error("SELFTEST: missing tools/rebel_voice_filter.py")
 		ok = false
 
-	# 17. v0.10.0 / v0.11.0 / v0.15.0 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
+	# 17. v0.10.0 / v0.11.0 / v0.15.1 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/version=\"0.15.0\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=6"]:
+	for req_pg in ["config/version=\"0.15.1\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=6"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -1983,7 +1983,74 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		await process_frame
 		cat.call("clear_scene_cache")
 
-	print("SELFTEST_STATUS: ok=%s (ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=25, v0131RogueOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	# 24. v0.15.1 Scarif Parallel Planetary Shield, Impact Bounce, Hammerhead Ram Sequence & Surface Descent
+	st.set("selected_era", "gcw")
+	st.set("selected_faction", "alliance")
+	st.set("selected_map_id", "scarif")
+	st.set("selected_ship_id", "xwing")
+	st.set("arriving_from_hyperspace", false)
+	st.set("splitscreen_enabled", false)
+	st.set("explorer_mode", false)
+	var b24 := bat19_scn.instantiate() as Node3D
+	root.add_child(b24)
+	await process_frame
+	await process_frame
+	var dome24: MeshInstance3D = b24.get("_planetary_shield_dome") as MeshInstance3D
+	var scar_prof24: Dictionary = cfx.call("get_theater_profile", "scarif")
+	var pdir24: Vector3 = scar_prof24.get("planet_dir", Vector3.ZERO)
+	if bool(b24.get("_planetary_shield_broken")) or dome24 == null or not dome24.visible or pdir24.y >= -0.80:
+		push_error("SELFTEST: v0151ScarifPlanetaryShield init check failed (broken=%s dome=%s pdir=%s)" % [str(b24.get("_planetary_shield_broken")), str(dome24), str(pdir24)])
+		ok = false
+	var pl24: Node3D = b24.get("_player")
+	if pl24 == null:
+		push_error("SELFTEST: v0151ScarifPlanetaryShield missing player")
+		ok = false
+	else:
+		pl24.global_position = Vector3(120.0, 900.0, -300.0)
+		pl24.set("_collision_cd", 0.0)
+		b24.call("_update_physical_collisions", 0.016)
+		var sh_y24: float = float(b24.call("_get_scarif_shield_y", pl24.global_position.x, pl24.global_position.z))
+		var imp_t24: float = float(b24.get("_scarif_impact_t"))
+		if pl24.global_position.y <= sh_y24 + 18.0 or imp_t24 >= 0.5:
+			push_error("SELFTEST: v0151ScarifPlanetaryShield active barrier failed to bounce player (y=%.2f sh_y=%.2f imp_t=%.2f)" % [pl24.global_position.y, sh_y24, imp_t24])
+			ok = false
+		var isd1_24: Node3D = b24.get("_scarif_isd1")
+		if isd1_24 == null:
+			push_error("SELFTEST: v0151ScarifPlanetaryShield missing _scarif_isd1")
+			ok = false
+		else:
+			var subs24: Array = isd1_24.call("get_alive_subsystems")
+			var destroyed_gens := 0
+			for sub24 in subs24:
+				if is_instance_valid(sub24) and bool(sub24.get("is_shield_gen")):
+					sub24.call("destroy_part", true)
+					destroyed_gens += 1
+			if destroyed_gens < 2 or int(b24.get("_scarif_act")) != 3 or float(b24.get("_scarif_ram_t")) < 0.0:
+				push_error("SELFTEST: v0151ScarifPlanetaryShield destroying ISD Persecutor shield domes did not start Hammerhead ram (gens=%d act=%d ram_t=%.2f)" % [destroyed_gens, int(b24.get("_scarif_act")), float(b24.get("_scarif_ram_t"))])
+				ok = false
+			for _st24 in range(165):
+				b24.call("_update_scarif_sequence", 0.1)
+			var sbg24: Node3D = b24.get("_scarif_skybox_gate")
+			if not bool(b24.get("_planetary_shield_broken")) or int(b24.get("_scarif_act")) != 4 or dome24.visible or (sbg24 != null and sbg24.visible):
+				push_error("SELFTEST: v0151ScarifPlanetaryShield collapse did not complete cleanly (broken=%s act=%d dome_vis=%s sbg_vis=%s)" % [str(b24.get("_planetary_shield_broken")), int(b24.get("_scarif_act")), str(dome24.visible), str(sbg24.visible if sbg24 != null else false)])
+				ok = false
+			pl24.set("_collision_cd", 0.0)
+			pl24.global_position = Vector3(0.0, 160.0, 260.0)
+			b24.call("_update_physical_collisions", 0.016)
+			if absf(pl24.global_position.y - 160.0) > 2.0:
+				push_error("SELFTEST: v0151ScarifPlanetaryShield post-destruction dive bounced unexpectedly (y=%.2f)" % pl24.global_position.y)
+				ok = false
+	b24.queue_free()
+	await process_frame
+	await process_frame
+	cat.call("clear_scene_cache")
+	st.set("selected_map_id", prev_map19)
+	st.set("selected_ship_id", prev_ship19)
+	st.set("arriving_from_hyperspace", prev_hyp19)
+	st.set("splitscreen_enabled", prev_split19)
+	st.call("save_settings")
+
+	print("SELFTEST_STATUS: ok=%s (ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=25, v0131RogueOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:
