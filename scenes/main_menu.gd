@@ -28,6 +28,7 @@ var _hangar_fold_t: float = 1.0
 var _hangar_vulture_anim: VultureAnimator = null
 var _hangar_vulture_flight_y: float = 0.0
 var _hangar_vulture_walker_y: float = 0.0
+var _showcase_base_yaw_deg: float = -118.0
 var _hangar_era_filter: String = "all"
 var _hangar_wings_btn: Button = null
 var _mobile_ctrl_btn: Button = null
@@ -184,7 +185,7 @@ func _build_hangar_stage() -> void:
 	# Showcase Starfighter pivot centered on standardized deck pad (1.8, 0, 3.5)
 	_ship_pivot = Node3D.new()
 	_ship_pivot.position = Vector3(1.8, 0.0, 3.5)
-	_ship_pivot.rotation_degrees = Vector3(0.0, -118.0, 0.0)
+	_ship_pivot.rotation_degrees = Vector3(0.0, _showcase_base_yaw_deg, 0.0)
 	add_child(_ship_pivot)
 
 	# Cinematic hangar camera positioned on left-rear clearing so hero sits cleanly right of UI panel
@@ -492,7 +493,7 @@ func set_hangar_kind_preview(era: String, faction: String, ship_id: String = "")
 		var def_sid := "arc170" if _hangar_kind == "venator" else ("tie_interceptor" if _hangar_kind == "imperial" else "xwing")
 		_set_showcase_ship(def_sid)
 	_ship_pivot.position = Vector3(1.8, 0.0, 3.5)
-	_ship_pivot.rotation_degrees = Vector3(0.0, -118.0, 0.0)
+	_ship_pivot.rotation_degrees = Vector3(0.0, _showcase_base_yaw_deg, 0.0)
 	if _cam != null:
 		_cam.fov = 44.0
 		_cam.look_at_from_position(_hangar_ext_cam_pos, _hangar_ext_cam_look, Vector3.UP)
@@ -599,6 +600,7 @@ func _set_showcase_ship(ship_id: String) -> void:
 	if hb.size.length_squared() > 0.0001:
 		hero.position.y += (0.04 - hb.position.y)
 	if ship_id == "vulture" or ship_id == "vulture_tpm":
+		_showcase_base_yaw_deg = -168.0
 		_hangar_vulture_flight_y = hero.position.y
 		var va := VultureAnimator.new(hero)
 		if va.is_valid():
@@ -610,8 +612,11 @@ func _set_showcase_ship(ship_id: String) -> void:
 			else:
 				_hangar_vulture_walker_y = hero.position.y
 			hero.position.y = _hangar_vulture_walker_y
+	else:
+		_showcase_base_yaw_deg = -118.0
 	_ship_base_y = 0.0
 	_ship_pivot.position = Vector3(1.8, _ship_base_y, 3.5)
+	_ship_pivot.rotation_degrees = Vector3(0.0, _showcase_base_yaw_deg, 0.0)
 	_sync_hangar_wings_btn()
 	_ensure_hangar_matches_selection()
 	if _hangar_cockpit_preview:
@@ -1611,7 +1616,7 @@ func _process(delta: float) -> void:
 				SquadronState.launch_via_hyperspace(_launch_target_scene)
 				return
 	elif _ship_pivot != null:
-		_ship_pivot.rotation.y = deg_to_rad(-118.0) + sin(_menu_t * 0.42) * 0.12
+		_ship_pivot.rotation.y = deg_to_rad(_showcase_base_yaw_deg) + sin(_menu_t * 0.42) * 0.12
 		_ship_pivot.position.y = _ship_base_y
 	if not _hangar_wing_pivots.is_empty():
 		var want_hf := 1.0 if _hangar_wings_folded else 0.0

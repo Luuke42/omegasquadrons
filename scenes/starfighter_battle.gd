@@ -50,6 +50,7 @@ var _lens_fx: CockpitLensFX = null
 var _crash_fx: StarshipCrashFX = null
 var _sw_wipe: StarWarsWipe = null
 var _ext_theater: Node3D = null
+var _vulture_perches: VulturePerchController = null
 var _extra_subsystems: Array = []
 var _match_end_fly_t: float = 0.0
 var _match_end_title: String = ""
@@ -315,6 +316,8 @@ func _ready() -> void:
 	_player.bolt_emitted.connect(_on_player_bolt_emitted)
 	_vfx.register_target(_player)
 
+	_vulture_perches = VulturePerchController.new()
+	add_child(_vulture_perches)
 	_build_theater_world()
 	_spawn_fleet()
 	_wire_multiplayer_signals()
@@ -669,12 +672,15 @@ func _build_theater_world() -> void:
 				["res://assets/og/acclamator.glb", 420.0, 152.0, Vector3(-480.0, 36.0, -420.0), Vector3(0.0, 0.0, 0.0), true],
 			]
 			for cs in cor_armada:
-				var cship := ShipCatalog.instantiate_glb(str(cs[0]), float(cs[1]), float(cs[2]))
+				var c_glb := str(cs[0])
+				var cship := ShipCatalog.instantiate_glb(c_glb, float(cs[1]), float(cs[2]))
 				cship.position = cs[3]
 				cship.rotation_degrees = cs[4]
 				if not bool(cs[5]):
 					CinemaFX._disable_shadow_recursive(cship)
 				add_child(cship)
+				if _vulture_perches != null:
+					_vulture_perches.populate_cis_capital(cship, c_glb, float(cs[1]), "vulture", 440.0)
 			_add_hero_wingman("eta2_anakin", Vector3(-42.0, 132.0, 286.0), Vector3(-6.0, 12.0, -24.0))
 			_add_hero_wingman("eta2_obiwan", Vector3(48.0, 134.0, 272.0), Vector3(-4.0, -14.0, 22.0))
 			_add_hero_wingman("arc170", Vector3(82.0, 122.0, 210.0), Vector3(4.0, -16.0, 26.0))
@@ -740,7 +746,7 @@ func _build_theater_world() -> void:
 		"naboo":
 			# Photorealistic AI Naboo renders directly in the skybox + Flyable 3D Lucrehulk Interior!
 			if _ext_theater != null:
-				_ext_theater.call("build_flyable_lucrehulk", self, Vector3(0.0, 128.0, -960.0), 0.0, _vfx, _radar_contacts, _enemy_units, _extra_subsystems)
+				_ext_theater.call("build_flyable_lucrehulk", self, Vector3(0.0, 128.0, -960.0), 0.0, _vfx, _radar_contacts, _enemy_units, _extra_subsystems, _vulture_perches, "vulture_tpm")
 			_add_hero_wingman("n1", Vector3(-56.0, 148.0, 220.0), Vector3(-6.0, 18.0, -22.0))
 			_add_hero_wingman("n1", Vector3(68.0, 138.0, 195.0), Vector3(4.0, -16.0, 20.0))
 			_add_hero_wingman("vulture", Vector3(44.0, 162.0, 80.0), Vector3(10.0, 158.0, 26.0))
@@ -1091,6 +1097,9 @@ void fragment() {
 			var cs_far := ShipCatalog.instantiate_glb("res://assets/fotg/core_ship.glb", 540.0, 35.0)
 			cs_far.position = Vector3(-440.0, 42.0, -1180.0)
 			_surface_root.add_child(cs_far)
+			if _vulture_perches != null:
+				_vulture_perches.populate_cis_capital(cs_hero, "res://assets/fotg/core_ship.glb", 680.0, "vulture", 440.0)
+				_vulture_perches.populate_cis_capital(cs_far, "res://assets/fotg/core_ship.glb", 540.0, "vulture", 440.0)
 
 			# Real destructible Core Ship Stabilizer objective (SPHA-T beams + player damage trigger crash!)
 			var core_tgt := ExtendedTheaters.ReactorCoreTarget.new()
@@ -1430,7 +1439,7 @@ void fragment() {
 			_build_jakku_world()
 		"lucrehulk_dock", "fondor", "star_forge", "geonosis_rings", "mustafar", "ds2_reactor", "vong_coruscant", "starkiller_base", "supremacy_dqar", "exegol":
 			if _ext_theater != null:
-				_ext_theater.call("build_theater", tid, self, _surface_root, _vfx, _radar_contacts, _enemy_units, _extra_subsystems, _tumbling_asteroids, _collision_spheres)
+				_ext_theater.call("build_theater", tid, self, _surface_root, _vfx, _radar_contacts, _enemy_units, _extra_subsystems, _tumbling_asteroids, _collision_spheres, _vulture_perches)
 
 func _build_mandalore_sundari() -> void:
 	# Shattered Sundari geodesic biodome arches, perimeter foundation ring & cubist durasteel spires
@@ -2004,6 +2013,8 @@ func _build_kamino_world() -> void:
 	var rec := ShipCatalog.instantiate_glb("res://assets/og/recusant.glb", 420.0, -32.0)
 	rec.position = Vector3(640.0, 430.0, -1380.0)
 	_surface_root.add_child(rec)
+	if _vulture_perches != null:
+		_vulture_perches.populate_cis_capital(rec, "res://assets/og/recusant.glb", 420.0, "vulture", 440.0)
 	_add_hero_wingman("delta7", Vector3(-62.0, 134.0, 265.0), Vector3(-6.0, 16.0, -20.0), 1.0, _surface_root)
 	_add_hero_wingman("arc170", Vector3(72.0, 142.0, 235.0), Vector3(4.0, -18.0, 22.0), 1.0, _surface_root)
 	_add_hero_wingman("hyena", Vector3(-48.0, 168.0, 125.0), Vector3(10.0, 158.0, -26.0), 1.0, _surface_root)
@@ -3036,6 +3047,8 @@ func _spawn_fleet() -> void:
 	fleet_parent.add_child(enemy)
 	var e_cap_glb: String = "res://assets/fotg/arquitens.glb" if (tid == "hoth" or tid == "bespin_sunset" or tid == "bespin_day" or tid == "mandalore") else str(_theater["enemy_cap"])
 	enemy.setup("Interdictor" if tid == "atollon" else "Enemy Flagship", e_cap_glb, "empire", e_ext, _vfx, e_rot)
+	if _vulture_perches != null:
+		_vulture_perches.populate_cis_capital(enemy, e_cap_glb, e_ext, "vulture_tpm" if tid == "naboo" else "vulture", 440.0)
 	enemy.subsystem_destroyed.connect(_on_cap_subsystem_destroyed)
 	enemy.capital_destroyed.connect(_on_cap_destroyed)
 	ally.subsystem_destroyed.connect(_on_cap_subsystem_destroyed)
@@ -3107,6 +3120,24 @@ func _spawn_fleet() -> void:
 		_enemy_units.append_array(ally.get_alive_subsystems())
 	_collision_spheres.append({"pos": ally.global_position, "radius": ally.get_collision_radius(), "kind": "capital", "node": ally})
 	_collision_spheres.append({"pos": enemy.global_position, "radius": enemy.get_collision_radius(), "kind": "capital", "node": enemy})
+	if _vulture_perches != null:
+		var cis_enemy_pool: Array[Node3D] = _ally_units if player_fac == "alliance" else _enemy_units
+		var cis_list: Array[Node3D] = _enemy_units if player_fac != "empire" else _ally_units
+		_vulture_perches.setup(
+			fleet_parent,
+			_vfx,
+			_all_bots,
+			cis_list,
+			_radar_contacts,
+			_player,
+			cis_enemy_pool,
+			bool(_theater.get("orbital", false)),
+			min_floor_y,
+			tid == "kamino" or tid == "scarif",
+			_crash_fx,
+			Callable(self, "_on_ai_destroyed"),
+			"enemy" if player_fac != "empire" else "ally"
+		)
 
 func _seed_cinematic_laser_fire() -> void:
 	var tid: String = str(_theater["id"])
@@ -4261,6 +4292,8 @@ func _process(delta: float) -> void:
 				an.rotate_z(sp.z * delta)
 	if _ext_theater != null:
 		_ext_theater.call("update_effects", delta, _vfx, _lens_fx, _player)
+	if _vulture_perches != null and _player != null and not _paused:
+		_vulture_perches.update(delta, _player.global_position, _engaged)
 
 	if _water_lightning != null:
 		var act_pls: Array = [_player]

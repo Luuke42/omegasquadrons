@@ -1,7 +1,7 @@
 class_name ExtendedTheaters
 extends Node3D
 
-# Godot Squadrons v0.14.0 - Extended Theaters & Flyable Capital Interiors:
+# Godot Squadrons v0.14.1 - Extended Theaters & Flyable Capital Interiors:
 # - Film-accurate Episode I Flyable Lucrehulk (assets/env/lucrehulk_ep1_flyable.glb)
 #   with curved ribbed hangar ring, C-9979s, MTTs, AATs, animated standing Vulture Droids,
 #   and Core Ship Main Reactor Cathedral with 8 arching bronze coolant conduits.
@@ -465,6 +465,7 @@ var _lucrehulk_shields_alive: int = 0
 var _lucrehulk_chain_t: float = -1.0
 var _lucrehulk_notice_cd: float = 0.0
 var _standing_vultures: Array[Dictionary] = []
+var _lucrehulk_perch_ctrl: VulturePerchController = null
 
 static func _make_pbr_mat(col: Color, met: float = 0.72, rough: float = 0.38, emit_col: Color = Color(0, 0, 0), emit_e: float = 0.0) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -610,7 +611,9 @@ func build_flyable_lucrehulk(
 	vfx: SpaceVFX,
 	radar_contacts: Array,
 	enemy_units: Array[Node3D],
-	extra_subs: Array
+	extra_subs: Array,
+	perch_ctrl: VulturePerchController = null,
+	vulture_ship_id: String = "vulture_tpm"
 ) -> Node3D:
 	var root := Node3D.new()
 	root.name = "FlyableLucrehulk"
@@ -618,6 +621,7 @@ func build_flyable_lucrehulk(
 	root.rotation_degrees = Vector3(0.0, yaw_deg, 0.0)
 	parent.add_child(root)
 	_lucrehulk_root = root
+	_lucrehulk_perch_ctrl = perch_ctrl
 	_lucrehulk_barriers.clear()
 	_lucrehulk_shield_gens.clear()
 	_standing_vultures.clear()
@@ -659,7 +663,17 @@ func build_flyable_lucrehulk(
 			bl.position = Vector3(bx, -14.0, bz)
 			root.add_child(bl)
 
-	# 3. Real AAT Hover Tanks & Animated Standing Vulture Droids inside both curved hangar bays!
+	# 3. Real AAT Hover Tanks + 24 Hangar Bay Vulture Droids (12 per bay) + 12 Outer Dorsal Hull Vultures!
+	var inner_hangar_angles: Array[float] = [41.0, 50.0, 58.0, 66.0, 82.0, 104.0]
+	var outer_hangar_angles: Array[float] = [41.0, 49.0, 58.0, 66.0, 78.0, 92.0]
+	var outer_dorsal_specs: Array = [
+		[40.0, 78.36],
+		[56.0, 63.55],
+		[72.0, 61.84],
+		[88.0, 61.84],
+		[108.0, 61.84],
+		[128.0, 61.84],
+	]
 	for s_i in [-1.0, 1.0]:
 		var sf := float(s_i)
 		for aat_ang in [46.0, 70.0, 96.0]:
@@ -671,12 +685,45 @@ func build_flyable_lucrehulk(
 				aat.position = Vector3(ax, -71.0, az)
 				CinemaFX._disable_shadow_recursive(aat)
 				root.add_child(aat)
-		for vi in range(4):
-			var v_ang := 44.0 + float(vi) * 26.0
-			var vr := deg_to_rad(v_ang)
-			var vx := sin(vr) * 482.0 * sf
-			var vz := cos(vr) * 482.0
-			_spawn_standing_vulture(root, Vector3(vx, -73.8, vz), -v_ang * sf + (165.0 if sf > 0.0 else -165.0), float(vi) * 1.4 + sf)
+		if perch_ctrl != null:
+			# 12 Vultures per bay in Blender-clearance-verified twin Trade Federation rows (inner R=436, outer R=478)
+			for hi in range(inner_hangar_angles.size()):
+				var v_ang_in: float = inner_hangar_angles[hi]
+				var vr_in := deg_to_rad(v_ang_in)
+				var tang_in: float = -v_ang_in * sf + (165.0 if sf > 0.0 else -165.0)
+				var ix := sin(vr_in) * 438.0 * sf
+				var iz := cos(vr_in) * 438.0
+				perch_ctrl.add_perched_vulture(
+					root, Vector3(ix, -73.8, iz), Vector3.UP, tang_in + (22.0 * sf),
+					vulture_ship_id, 380.0, 4.0, true, 16.0
+				)
+				var v_ang_out: float = outer_hangar_angles[hi]
+				var vr_out := deg_to_rad(v_ang_out)
+				var tang_out: float = -v_ang_out * sf + (165.0 if sf > 0.0 else -165.0)
+				var ox := sin(vr_out) * 478.0 * sf
+				var oz := cos(vr_out) * 478.0
+				perch_ctrl.add_perched_vulture(
+					root, Vector3(ox, -73.8, oz), Vector3.UP, tang_out - (22.0 * sf),
+					vulture_ship_id, 380.0, 4.0, true, 16.0
+				)
+			# 6 magnetically perched Vultures per side on the outer dorsal ring hull (R=468)
+			for od in outer_dorsal_specs:
+				var o_ang: float = float(od[0])
+				var o_y: float = float(od[1])
+				var orad := deg_to_rad(o_ang)
+				var dx := sin(orad) * 468.0 * sf
+				var dz := cos(orad) * 468.0
+				perch_ctrl.add_perched_vulture(
+					root, Vector3(dx, o_y, dz), Vector3.UP, o_ang * sf,
+					vulture_ship_id, 460.0, 0.0, false, 15.0
+				)
+		else:
+			for vi in range(4):
+				var v_ang := 44.0 + float(vi) * 26.0
+				var vr := deg_to_rad(v_ang)
+				var vx := sin(vr) * 482.0 * sf
+				var vz := cos(vr) * 482.0
+				_spawn_standing_vulture(root, Vector3(vx, -73.8, vz), -v_ang * sf + (165.0 if sf > 0.0 else -165.0), float(vi) * 1.4 + sf)
 
 	# 4. Three Glowing Cyan Hexagonal Forcefields flush inside carved Hangar Mouths & Core Escape Aperture
 	var sh := Shader.new()
@@ -746,6 +793,8 @@ func build_flyable_lucrehulk(
 					_lucrehulk_core.set_shielded(false)
 					if vfx != null:
 						vfx.spawn_explosion(_lucrehulk_core.global_position, 7.5, Color(0.28, 0.88, 1.0), true)
+				if _lucrehulk_perch_ctrl != null and is_instance_valid(_lucrehulk_perch_ctrl):
+					_lucrehulk_perch_ctrl.set_lucrehulk_shields_down(true)
 				reactor_destroyed_notice.emit("SHIELDS DOWN! FLY INTO HANGAR BAY & DESTROY MAIN REACTOR!", Color(0.32, 1.0, 0.62))
 			else:
 				reactor_destroyed_notice.emit("%s DESTROYED (%d REMAINING)" % [g_name, _lucrehulk_shields_alive], Color(0.32, 0.88, 1.0))
@@ -767,12 +816,13 @@ func build_theater(
 	enemy_units: Array[Node3D],
 	extra_subs: Array,
 	tumbling_asteroids: Array,
-	_collision_spheres: Array
+	_collision_spheres: Array,
+	perch_ctrl: VulturePerchController = null
 ) -> void:
 	_tid = tid
 	match tid:
 		"lucrehulk_dock":
-			_build_lucrehulk_dock(battle_root, vfx, radar_contacts, enemy_units, extra_subs)
+			_build_lucrehulk_dock(battle_root, vfx, radar_contacts, enemy_units, extra_subs, perch_ctrl)
 		"fondor":
 			_build_fondor(battle_root, vfx)
 		"star_forge":
@@ -792,7 +842,14 @@ func build_theater(
 		"exegol":
 			_build_exegol(surface_root, vfx)
 
-func _build_lucrehulk_dock(root: Node3D, vfx: SpaceVFX, radar_contacts: Array, enemy_units: Array[Node3D], extra_subs: Array) -> void:
+func _build_lucrehulk_dock(
+	root: Node3D,
+	vfx: SpaceVFX,
+	radar_contacts: Array,
+	enemy_units: Array[Node3D],
+	extra_subs: Array,
+	perch_ctrl: VulturePerchController = null
+) -> void:
 	var spire_mat := _make_hull_mat("res://assets/textures/imperial_hull", Color(0.28, 0.48, 0.72), 0.012, true, 0.84, 0.34, Color(0.26, 0.56, 1.0), 0.14)
 	var gold_mat := _make_pbr_mat(Color(1.0, 0.72, 0.22), 0.25, 0.22, Color(1.0, 0.64, 0.14), 2.8)
 	var spoke_mat := _make_hull_mat("res://assets/textures/deathstar_hull", Color(0.42, 0.48, 0.56), 0.018, false, 0.78, 0.40)
@@ -851,8 +908,10 @@ func _build_lucrehulk_dock(root: Node3D, vfx: SpaceVFX, radar_contacts: Array, e
 			lh.position = ds[2]
 			CinemaFX._disable_shadow_recursive(lh)
 			root.add_child(lh)
+			if perch_ctrl != null:
+				perch_ctrl.populate_cis_capital(lh, gp, float(ds[1]), "vulture", 440.0)
 
-	build_flyable_lucrehulk(root, Vector3(0.0, 120.0, -880.0), 0.0, vfx, radar_contacts, enemy_units, extra_subs)
+	build_flyable_lucrehulk(root, Vector3(0.0, 120.0, -880.0), 0.0, vfx, radar_contacts, enemy_units, extra_subs, perch_ctrl, "vulture")
 
 	for es in [
 		["res://assets/fotg/venator.glb", 680.0, Vector3(-640.0, 90.0, -280.0), 152.0],

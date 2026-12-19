@@ -1353,7 +1353,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 
 	# 17. v0.10.0 / v0.11.0 Mobile Performance, Touch Controls, Auto-Detect & APK Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/version=\"0.14.0\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=6"]:
+	for req_pg in ["config/version=\"0.14.1\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=6"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required mobile entry: %s" % req_pg)
 			ok = false
@@ -1697,7 +1697,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		fa.call("play_music", "victory", false, 0.08)
 		fa.call("play_stinger", "hyperspace_arrival", -12.0)
 
-	# 22. v0.14.0 Vulture Droid Walker Animation & Geonosis Live Ground Battle / Core Ship Crash
+	# 22. v0.14.1 Vulture Droid Canonical Walker Stance, Perch/Scramble System & Geonosis Live Ground Battle
 	var v_mdl: Node3D = cat.call("instantiate_glb", "res://assets/fotg/vulture.glb", 10.0, 180.0, false)
 	root.add_child(v_mdl)
 	var va_scr := ResourceLoader.load("res://scripts/vfx/vulture_animator.gd") as GDScript
@@ -1711,16 +1711,98 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 			ok = false
 		else:
 			var leg_fl := v_mdl.find_child("VultureLegFL", true, false) as Node3D
+			var leg_rl := v_mdl.find_child("VultureLegRL", true, false) as Node3D
+			var neck_v := v_mdl.find_child("VultureNeck", true, false) as Node3D
+			var eye_l := v_mdl.find_child("VultureEyeVisorL", true, false) as MeshInstance3D
 			var b_flight: Basis = leg_fl.basis if leg_fl != null else Basis.IDENTITY
+			va.call("set_alert_glow", 1.0)
 			va.call("apply_pose", 1.0, 0.0, 0.0)
 			var b_walk0: Basis = leg_fl.basis if leg_fl != null else Basis.IDENTITY
+			var b_rl0: Basis = leg_rl.basis if leg_rl != null else Basis.IDENTITY
+			var neck_sc: Vector3 = neck_v.basis.get_scale() if neck_v != null else Vector3.ZERO
 			va.call("apply_pose", 1.0, 0.65, 2.6)
 			var b_walk1: Basis = leg_fl.basis if leg_fl != null else Basis.IDENTITY
 			if b_flight.is_equal_approx(b_walk0) or b_walk0.is_equal_approx(b_walk1):
 				push_error("SELFTEST: VultureAnimator pose/gait failed to articulate legs")
 				ok = false
+			var fl_fwd_vec := b_walk0.orthonormalized().z
+			var rl_fwd_vec := b_rl0.orthonormalized().z
+			if fl_fwd_vec.y > -0.75 or fl_fwd_vec.z < 0.15 or b_walk0.orthonormalized().get_euler().x <= 0.5:
+				push_error("SELFTEST: VultureLegFL did not pitch front claw down & forward (z_axis=%s)" % str(fl_fwd_vec))
+				ok = false
+			if rl_fwd_vec.y > -0.75 or rl_fwd_vec.z > -0.15:
+				push_error("SELFTEST: VultureLegRL did not pitch rear claw down & backward (z_axis=%s)" % str(rl_fwd_vec))
+				ok = false
+			if neck_sc.y <= 1.0:
+				push_error("SELFTEST: VultureNeck did not extend in walker stance (scale=%s)" % str(neck_sc))
+				ok = false
+			if eye_l == null:
+				push_error("SELFTEST: VultureAnimator missing crimson eye visor mesh")
+				ok = false
 	v_mdl.queue_free()
 	await process_frame
+
+	# Verify Battle of Naboo perched Vulture swarm (>=32) + scramble launch -> live AiSquadronShip
+	st.set("selected_era", "clone_wars")
+	st.set("selected_faction", "alliance")
+	st.set("selected_map_id", "naboo")
+	st.set("selected_ship_id", "n1")
+	st.set("arriving_from_hyperspace", false)
+	st.set("splitscreen_enabled", false)
+	var b22n := bat19_scn.instantiate() as Node3D
+	root.add_child(b22n)
+	await process_frame
+	await process_frame
+	var vp_naboo: Node = b22n.get("_vulture_perches")
+	if vp_naboo == null:
+		push_error("SELFTEST: missing _vulture_perches on Naboo")
+		ok = false
+	else:
+		var nc0: Dictionary = vp_naboo.call("get_counts")
+		if int(nc0.get("total", 0)) < 32:
+			push_error("SELFTEST: expected >=32 perched Vultures on Naboo, got %s" % str(nc0))
+			ok = false
+		var sc_n: int = int(vp_naboo.call("force_scramble_near", Vector3(0.0, 128.0, -960.0), 700.0, 0.55))
+		var nc1: Dictionary = vp_naboo.call("get_counts")
+		if sc_n < 12 or int(nc1.get("launching", 0)) < 12:
+			push_error("SELFTEST: Naboo force_scramble_near did not transition Vultures to launching (sc=%d counts=%s)" % [sc_n, str(nc1)])
+			ok = false
+		for _sn in range(22):
+			vp_naboo.call("update", 0.05, Vector3(0.0, 128.0, -520.0), true)
+		var nc2: Dictionary = vp_naboo.call("get_counts")
+		if int(nc2.get("launched_ai", 0)) < 1:
+			push_error("SELFTEST: Naboo scrambled Vultures did not hand over to live AiSquadronShip (%s)" % str(nc2))
+			ok = false
+	b22n.queue_free()
+	await process_frame
+	await process_frame
+	cat.call("clear_scene_cache")
+
+	# Verify Battle over Coruscant perched CIS capital Vultures (>=24) + scramble launch
+	st.set("selected_map_id", "coruscant")
+	st.set("selected_ship_id", "arc170")
+	var b22c := bat19_scn.instantiate() as Node3D
+	root.add_child(b22c)
+	await process_frame
+	await process_frame
+	var vp_cor: Node = b22c.get("_vulture_perches")
+	if vp_cor == null:
+		push_error("SELFTEST: missing _vulture_perches on Coruscant")
+		ok = false
+	else:
+		var cc0: Dictionary = vp_cor.call("get_counts")
+		if int(cc0.get("total", 0)) < 24:
+			push_error("SELFTEST: expected >=24 perched Vultures on Coruscant CIS fleet, got %s" % str(cc0))
+			ok = false
+		var sc_c: int = int(vp_cor.call("force_scramble_near", Vector3(-195.0, 148.0, -490.0), 420.0, 0.55))
+		var cc1: Dictionary = vp_cor.call("get_counts")
+		if sc_c < 6 or int(cc1.get("launching", 0)) < 6:
+			push_error("SELFTEST: Coruscant CIS capital scramble failed (sc=%d counts=%s)" % [sc_c, str(cc1)])
+			ok = false
+	b22c.queue_free()
+	await process_frame
+	await process_frame
+	cat.call("clear_scene_cache")
 
 	st.set("selected_era", "clone_wars")
 	st.set("selected_faction", "alliance")
@@ -1756,7 +1838,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	st.set("splitscreen_enabled", prev_split19)
 	st.call("save_settings")
 
-	print("SELFTEST_STATUS: ok=%s (ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=25, v0131RogueOST=%d, v0140Ep1LucrehulkGeoVulture, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	print("SELFTEST_STATUS: ok=%s (ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=25, v0131RogueOST=%d, v0141VultureWalkerPerchScramble, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:
