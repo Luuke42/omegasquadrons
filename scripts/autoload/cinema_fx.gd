@@ -292,9 +292,14 @@ void sky() {
 		float disk = smoothstep(1.0 - sun_size * 0.08, 1.0 - sun_size * 0.012, sun_dot);
 		vec3 sky_col;
 		if (atmo_sky_tex_enabled > 0.5) {
-			float u = fract(atan(d.x, -d.z) / 6.2831853 + 0.5 + TIME * 0.00045);
+			float u_raw = fract(atan(d.x, -d.z) / 6.2831853 + 0.5 + TIME * 0.00045);
 			float v = clamp(acos(clamp(d.y, -1.0, 1.0)) / 3.14159265, 0.004, 0.996);
-			sky_col = texture(atmo_sky_tex, vec2(u, v)).rgb;
+			float edge_w = smoothstep(0.0, 0.14, min(u_raw, 1.0 - u_raw));
+			vec3 c_main = texture(atmo_sky_tex, vec2(u_raw, v)).rgb;
+			vec3 c_alt = texture(atmo_sky_tex, vec2(fract(u_raw + 0.5), v)).rgb;
+			sky_col = mix(c_alt, c_main, edge_w);
+			float h_mist = exp(-pow(d.y / 0.055, 2.0));
+			sky_col = mix(sky_col, horizon_col, h_mist * 0.42);
 			if (d.y < -0.02) {
 				sky_col = mix(sky_col, ground_col, smoothstep(0.0, 0.42, -d.y - 0.02));
 			}
@@ -305,7 +310,8 @@ void sky() {
 			float warm_dust = pow(1.0 - up, 5.5);
 			sky_col = mix(mid_col, zenith_col, pow(up, 0.62));
 			sky_col = mix(sky_col, horizon_col, h_band);
-			sky_col += vec3(1.0, 0.80, 0.48) * warm_dust * 0.22;
+			float warm_k = clamp(sun_gain * 0.32, 0.0, 1.0);
+			sky_col += mix(horizon_col, vec3(1.0, 0.80, 0.48), warm_k) * warm_dust * (0.05 + 0.17 * warm_k);
 			if (d.y < 0.0) {
 				sky_col = mix(horizon_col, ground_col, smoothstep(0.0, 0.35, -d.y));
 			}
@@ -500,10 +506,10 @@ void fragment() {
 const STORMY_OCEAN_SHADER := """
 shader_type spatial;
 render_mode specular_schlick_ggx;
-uniform vec3 deep_col : source_color = vec3(0.015, 0.045, 0.095);
-uniform vec3 shallow_col : source_color = vec3(0.05, 0.13, 0.22);
-uniform vec3 foam_col : source_color = vec3(0.62, 0.72, 0.84);
-uniform vec3 haze_col : source_color = vec3(0.24, 0.34, 0.46);
+uniform vec3 deep_col : source_color = vec3(0.010, 0.026, 0.040);
+uniform vec3 shallow_col : source_color = vec3(0.034, 0.078, 0.100);
+uniform vec3 foam_col : source_color = vec3(0.58, 0.70, 0.78);
+uniform vec3 haze_col : source_color = vec3(0.100, 0.160, 0.190);
 uniform vec3 sun_dir = vec3(-0.34, 0.30, -0.89);
 uniform float world_size = 5600.0;
 uniform float lightning_boost = 0.0;
@@ -1069,7 +1075,7 @@ func _build_profile(theater: String) -> Dictionary:
 	match theater:
 		"hangar":
 			d["tex"] = "res://assets/planets/coruscant_globe.jpg"
-			d["disc_r"] = 0.75
+			d["disc_r"] = 0.80
 			d["planet_dir"] = Vector3(0.32, -0.18, -0.93).normalized()
 			d["planet_ang_rad"] = 0.44
 			d["planet_gain"] = 1.18
@@ -1088,23 +1094,23 @@ func _build_profile(theater: String) -> Dictionary:
 			d["orb_fill_e"] = 0.56
 		"coruscant":
 			d["tex"] = "res://assets/planets/coruscant_globe.jpg"
-			d["disc_r"] = 0.75
+			d["disc_r"] = 0.80
 			d["planet_dir"] = Vector3(0.08, -0.74, -0.66).normalized()
 			d["planet_ang_rad"] = 1.24
 			d["planet_roll"] = -0.22
-			d["planet_gain"] = 1.12
+			d["planet_gain"] = 1.25
 			d["planet_limb_gain"] = 0.78
 			d["planet_atmo_col"] = Color(0.32, 0.74, 1.0)
 			d["nebula_a"] = Color(0.06, 0.15, 0.32)
 			d["nebula_b"] = Color(0.26, 0.12, 0.09)
 			d["haze_tint"] = Color(0.20, 0.12, 0.07)
-			d["orb_amb"] = 0.09
-			d["orb_exp"] = 1.06
+			d["orb_amb"] = 0.045
+			d["orb_exp"] = 0.96
 			d["orb_sun_col"] = Color(1.0, 0.90, 0.78)
-			d["orb_sun_e"] = 4.90
+			d["orb_sun_e"] = 3.55
 			d["orb_sun_rot"] = Vector3(-28.0, -44.0, 0.0)
 			d["orb_fill_col"] = Color(0.42, 0.74, 1.0)
-			d["orb_fill_e"] = 0.16
+			d["orb_fill_e"] = 0.09
 		"endor_executor":
 			d["tex"] = "res://assets/planets/endor_globe.jpg"
 			d["disc_r"] = 0.82
@@ -1115,13 +1121,13 @@ func _build_profile(theater: String) -> Dictionary:
 			d["nebula_a"] = Color(0.05, 0.16, 0.32)
 			d["nebula_b"] = Color(0.05, 0.22, 0.15)
 			d["nebula_strength"] = 0.58
-			d["orb_amb"] = 0.08
-			d["orb_exp"] = 1.05
+			d["orb_amb"] = 0.042
+			d["orb_exp"] = 0.96
 			d["orb_sun_col"] = Color(1.0, 0.95, 0.86)
-			d["orb_sun_e"] = 4.80
+			d["orb_sun_e"] = 3.65
 			d["orb_sun_rot"] = Vector3(-16.0, -78.0, 0.0)
 			d["orb_fill_col"] = Color(0.32, 0.68, 0.98)
-			d["orb_fill_e"] = 0.14
+			d["orb_fill_e"] = 0.08
 		"death_star":
 			d["tex"] = "res://assets/planets/yavin_prime_globe.jpg"
 			d["disc_r"] = 0.80
@@ -1152,13 +1158,13 @@ func _build_profile(theater: String) -> Dictionary:
 			d["planet_atmo_col"] = Color(0.32, 0.78, 1.0)
 			d["nebula_a"] = Color(0.05, 0.16, 0.32)
 			d["nebula_b"] = Color(0.14, 0.22, 0.18)
-			d["orb_amb"] = 0.08
-			d["orb_exp"] = 1.05
+			d["orb_amb"] = 0.05
+			d["orb_exp"] = 0.97
 			d["orb_sun_col"] = Color(1.0, 0.94, 0.82)
-			d["orb_sun_e"] = 4.70
+			d["orb_sun_e"] = 3.65
 			d["orb_sun_rot"] = Vector3(-18.0, -56.0, 0.0)
 			d["orb_fill_col"] = Color(0.34, 0.76, 0.98)
-			d["orb_fill_e"] = 0.14
+			d["orb_fill_e"] = 0.10
 		"scarif":
 			d["tex"] = "res://assets/planets/scarif_globe.jpg"
 			d["disc_r"] = 0.83
@@ -1592,38 +1598,39 @@ func _build_profile(theater: String) -> Dictionary:
 			d["planet_ang_rad"] = 0.64
 			d["planet_atmo_col"] = Color(0.32, 0.62, 0.92)
 			d["orbital_start"] = false
-			d["zenith_col"] = Color(0.04, 0.08, 0.16)
-			d["mid_col"] = Color(0.11, 0.19, 0.30)
-			d["horizon_col"] = Color(0.24, 0.34, 0.46)
-			d["ground_col"] = Color(0.05, 0.10, 0.18)
-			d["cloud_lit_col"] = Color(0.46, 0.56, 0.70)
-			d["cloud_shd_col"] = Color(0.07, 0.11, 0.18)
+			d["zenith_col"] = Color(0.018, 0.036, 0.052)
+			d["mid_col"] = Color(0.048, 0.088, 0.115)
+			d["horizon_col"] = Color(0.115, 0.180, 0.214)
+			d["ground_col"] = Color(0.015, 0.035, 0.050)
+			d["cloud_lit_col"] = Color(0.24, 0.34, 0.40)
+			d["cloud_shd_col"] = Color(0.025, 0.045, 0.065)
 			d["sun_dir"] = Vector3(-0.34, 0.30, -0.89)
 			d["sun_col"] = Color(0.76, 0.88, 1.0)
 			d["sun_size"] = 0.016
-			d["sun_gain"] = 1.4
+			d["sun_gain"] = 0.16
 			d["cloud_cover"] = 0.84
 			d["cloud_scale"] = 2.0
 			d["cloud_sharpness"] = 0.32
-			d["mie_strength"] = 0.45
-			d["sky_gain"] = 0.92
-			d["surf_amb"] = 0.46
-			d["surf_exp"] = 1.08
-			d["fog_col"] = Color(0.24, 0.34, 0.46)
-			d["fog_density"] = 0.00055
-			d["fog_aerial"] = 0.86
+			d["mie_strength"] = 0.32
+			d["sky_gain"] = 0.82
+			d["surf_amb"] = 0.24
+			d["surf_exp"] = 1.04
+			d["fog_col"] = Color(0.100, 0.160, 0.190)
+			d["fog_density"] = 0.00072
+			d["fog_aerial"] = 0.92
 			d["fog_sun_scatter"] = 0.32
 			d["fog_energy"] = 1.18
-			d["fog_height"] = -40.0
-			d["fog_height_density"] = 0.0046
+			d["fog_height"] = -18.0
+			d["fog_height_density"] = 0.0072
+			d["fog_sky_affect"] = 0.68
 			d["vol_fog_density"] = 0.0014
-			d["vol_fog_albedo"] = Color(0.28, 0.40, 0.56)
+			d["vol_fog_albedo"] = Color(0.14, 0.22, 0.28)
 			d["vol_fog_aniso"] = 0.58
 			d["surf_sun_col"] = Color(0.72, 0.84, 1.0)
-			d["surf_sun_e"] = 2.35
+			d["surf_sun_e"] = 1.55
 			d["surf_sun_rot"] = Vector3(-28.0, -34.0, 0.0)
-			d["surf_fill_col"] = Color(0.28, 0.54, 0.82)
-			d["surf_fill_e"] = 0.95
+			d["surf_fill_col"] = Color(0.22, 0.42, 0.50)
+			d["surf_fill_e"] = 0.40
 		"umbara":
 			d["tex"] = "res://assets/planets/umbara_globe.jpg"
 			d["disc_r"] = 0.84
@@ -1631,10 +1638,10 @@ func _build_profile(theater: String) -> Dictionary:
 			d["planet_ang_rad"] = 0.62
 			d["planet_atmo_col"] = Color(0.46, 0.28, 0.92)
 			d["orbital_start"] = false
-			d["zenith_col"] = Color(0.012, 0.018, 0.048)
-			d["mid_col"] = Color(0.032, 0.048, 0.112)
-			d["horizon_col"] = Color(0.072, 0.102, 0.205)
-			d["ground_col"] = Color(0.042, 0.062, 0.135)
+			d["zenith_col"] = Color(0.010, 0.014, 0.038)
+			d["mid_col"] = Color(0.018, 0.026, 0.068)
+			d["horizon_col"] = Color(0.032, 0.046, 0.105)
+			d["ground_col"] = Color(0.022, 0.032, 0.078)
 			d["cloud_lit_col"] = Color(0.18, 0.22, 0.36)
 			d["cloud_shd_col"] = Color(0.02, 0.03, 0.07)
 			d["sun_dir"] = Vector3(-0.22, 0.28, -0.93)
@@ -1648,14 +1655,14 @@ func _build_profile(theater: String) -> Dictionary:
 			d["sky_gain"] = 0.60
 			d["surf_amb"] = 0.13
 			d["surf_exp"] = 1.02
-			d["fog_col"] = Color(0.065, 0.095, 0.195)
-			d["fog_density"] = 0.00072
-			d["fog_aerial"] = 0.90
+			d["fog_col"] = Color(0.032, 0.046, 0.105)
+			d["fog_density"] = 0.00088
+			d["fog_aerial"] = 0.92
 			d["fog_sun_scatter"] = 0.14
 			d["fog_energy"] = 0.72
 			d["fog_height"] = -22.0
 			d["fog_height_density"] = 0.0095
-			d["fog_sky_affect"] = 0.55
+			d["fog_sky_affect"] = 0.88
 			d["vol_fog_density"] = 0.0028
 			d["vol_fog_albedo"] = Color(0.11, 0.16, 0.32)
 			d["vol_fog_aniso"] = 0.65
@@ -1751,13 +1758,13 @@ func _build_profile(theater: String) -> Dictionary:
 			d["planet_atmo_col"] = Color(0.32, 0.78, 1.0)
 			d["nebula_a"] = Color(0.02, 0.07, 0.16)
 			d["nebula_b"] = Color(0.06, 0.05, 0.14)
-			d["orb_amb"] = 0.14
-			d["orb_exp"] = 1.08
+			d["orb_amb"] = 0.05
+			d["orb_exp"] = 0.97
 			d["orb_sun_col"] = Color(1.0, 0.96, 0.86)
-			d["orb_sun_e"] = 4.9
+			d["orb_sun_e"] = 3.65
 			d["orb_sun_rot"] = Vector3(-16.0, -54.0, 0.0)
 			d["orb_fill_col"] = Color(0.34, 0.68, 1.0)
-			d["orb_fill_e"] = 0.24
+			d["orb_fill_e"] = 0.10
 		"fondor":
 			d["tex"] = "res://assets/planets/corellia_globe.jpg"
 			d["disc_r"] = 0.82
@@ -1856,7 +1863,7 @@ func _build_profile(theater: String) -> Dictionary:
 			d["orb_fill_e"] = 0.65
 		"vong_coruscant":
 			d["tex"] = "res://assets/planets/coruscant_globe.jpg"
-			d["disc_r"] = 0.84
+			d["disc_r"] = 0.80
 			d["planet_dir"] = Vector3(0.18, -0.46, -0.87).normalized()
 			d["planet_ang_rad"] = 0.64
 			d["planet_atmo_col"] = Color(1.0, 0.42, 0.16)
@@ -1951,7 +1958,7 @@ func _build_profile(theater: String) -> Dictionary:
 			d["orb_fill_e"] = 0.42
 		"hangar_venator":
 			d["tex"] = "res://assets/planets/coruscant_globe.jpg"
-			d["disc_r"] = 0.88
+			d["disc_r"] = 0.80
 			d["planet_dir"] = Vector3(0.32, -0.22, -0.92).normalized()
 			d["planet_ang_rad"] = 0.46
 			d["planet_gain"] = 1.02
@@ -1975,7 +1982,7 @@ func _build_profile(theater: String) -> Dictionary:
 			d["orb_fill_e"] = 0.40
 		_:
 			d["tex"] = "res://assets/planets/coruscant_globe.jpg"
-			d["disc_r"] = 0.88
+			d["disc_r"] = 0.80
 	return d
 
 func is_mobile_gfx() -> bool:

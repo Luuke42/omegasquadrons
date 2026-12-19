@@ -1,12 +1,12 @@
-# Godot Squadrons v0.13.1 - Android APK Releases (order42 Repo)
+# Godot Squadrons v0.14.0 - Android APK Releases (order42 Repo)
 
 ## Separate Releases in `Luuke42/order42`
 Godot Squadrons lives on an isolated orphan branch **`godot-squadrons`** inside `https://github.com/Luuke42/order42.git`.
 
 - Workflow: `.github/workflows/godot-squadrons-apk.yml` (does NOT collide with `order42`'s `android-apk.yml`).
-- Release tags: `gs-v0.13.1`, `gs-v0.13.2`, ... published with `--latest=false` so `order42`'s `/releases/latest` OTA updater stays 100% untouched.
-- Direct Download (after CI finishes): `https://github.com/Luuke42/order42/releases/download/gs-v0.13.1/Godot-Squadrons.apk`
-- Releases Page: `https://github.com/Luuke42/order42/releases/tag/gs-v0.13.1`
+- Release tags: `gs-v0.14.0`, `gs-v0.14.1`, ... published with `--latest=false` so `order42`'s `/releases/latest` OTA updater stays 100% untouched.
+- Direct Download (after CI finishes): `https://github.com/Luuke42/order42/releases/download/gs-v0.14.0/Godot-Squadrons.apk`
+- Releases Page: `https://github.com/Luuke42/order42/releases/tag/gs-v0.14.0`
 
 ## Pushing Updates
 ```powershell

@@ -105,6 +105,7 @@ void fragment() {
 	// Blinding stormy white-blue vanishing vortex ahead
 	col += royal * core_halo * 1.15;
 	col += mix(cyan_ice, pure_white, smoothstep(0.18, 0.90, core_glow)) * core_glow * 2.85;
+	col *= mix(1.0, 0.42, smoothstep(0.52, 0.96, r_len));
 
 	ALBEDO = col * intensity;
 	ALPHA = clamp(intensity, 0.0, 1.0);

@@ -1,7 +1,7 @@
 extends Node
 
 # Persistent state, flight settings, 2-player splitscreen config & multiplayer room context
-# for Godot Squadrons (v0.13.1). Strictly 7-bit ASCII.
+# for Godot Squadrons (v0.14.0). Strictly 7-bit ASCII.
 
 signal active_input_mode_changed(new_mode: String)
 signal mobile_settings_changed()
@@ -9,7 +9,7 @@ signal mobile_settings_changed()
 const SETTINGS_PATH: String = "user://settings.cfg"
 const INPUT_DEVICE_IDS: Array[String] = ["kbm", "kb2", "pad0", "pad1", "pad2", "pad3"]
 
-var app_version: String = "0.13.1"
+var app_version: String = "0.14.0"
 var mobile_preview_enabled: bool = false
 var mobile_control_mode: String = "auto" # "auto", "touch", "gamepad"
 var mobile_gfx_quality: String = "balanced" # "performance", "balanced", "high"

@@ -193,6 +193,8 @@ var _wing_pivots: Array[Dictionary] = []
 var _wings_folded: bool = false
 var _wings_want_prev: bool = false
 var _wings_fold_t: float = 0.0
+var _vulture_anim: VultureAnimator = null
+var _vulture_t: float = 0.0
 var _cannon_markers: Array[Marker3D] = []
 var _torpedo_markers: Array[Marker3D] = []
 var _torp_i: int = 0
@@ -492,7 +494,7 @@ func toggle_fire_link() -> void:
 		toggle_wings_fold()
 
 func toggle_wings_fold() -> void:
-	if _wing_pivots.is_empty():
+	if _wing_pivots.is_empty() and _vulture_anim == null:
 		return
 	_wings_folded = not _wings_folded
 	FlightAudio.play_sfx("sfoils", -9.5)
@@ -505,9 +507,11 @@ func set_wings_folded_instant(folded: bool) -> void:
 	_wings_fold_t = 1.0 if folded else 0.0
 	if not _wing_pivots.is_empty():
 		ShipCatalog.set_wing_fold_amount(_wing_pivots, _wings_fold_t)
+	if _vulture_anim != null:
+		_vulture_anim.apply_pose(_wings_fold_t, _vulture_t, 0.0)
 
 func has_foldable_wings() -> bool:
-	return not _wing_pivots.is_empty()
+	return (not _wing_pivots.is_empty()) or (_vulture_anim != null)
 
 func is_free_orbit_active() -> bool:
 	return _free_orbit_active
@@ -601,6 +605,11 @@ func get_buzz_droid_count() -> int:
 
 func _cache_wing_nodes() -> void:
 	_wing_pivots.clear()
+	_vulture_anim = null
+	if _model != null and (ship_id == "vulture" or ship_id == "vulture_tpm"):
+		var va := VultureAnimator.new(_model)
+		if va.is_valid():
+			_vulture_anim = va
 	if _model == null or not ((ship_id in BUZZ_SHIPS) or ship_id == "xwing"):
 		return
 	var target_names: Array[String] = [
@@ -640,6 +649,16 @@ func _cache_wing_nodes() -> void:
 		})
 
 func _update_wing_fold(delta: float) -> void:
+	if _vulture_anim != null:
+		_vulture_t += delta
+		var want_v: bool = _wings_folded and (boost_t <= 0.0)
+		if want_v != _wings_want_prev:
+			_wings_want_prev = want_v
+			FlightAudio.play_sfx("sfoils", -9.5)
+		var v_tgt := 1.0 if want_v else 0.0
+		_wings_fold_t = lerpf(_wings_fold_t, v_tgt, 1.0 - exp(-5.6 * delta))
+		_vulture_anim.apply_pose(_wings_fold_t, _vulture_t, 0.0)
+		return
 	if _wing_pivots.is_empty():
 		return
 	var want_fold: bool = _wings_folded or (boost_t > 0.0)

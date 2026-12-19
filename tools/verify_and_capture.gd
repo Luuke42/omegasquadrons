@@ -1353,7 +1353,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 
 	# 17. v0.10.0 / v0.11.0 Mobile Performance, Touch Controls, Auto-Detect & APK Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/version=\"0.13.1\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=6"]:
+	for req_pg in ["config/version=\"0.14.0\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=6"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required mobile entry: %s" % req_pg)
 			ok = false
@@ -1624,14 +1624,38 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 			if xs != null and is_instance_valid(xs) and str(xs.get("display_name")) == str(cc[3]):
 				found_core = xs
 				break
+		if not FileAccess.file_exists("res://assets/env/lucrehulk_ep1_flyable.glb"):
+			push_error("SELFTEST: missing assets/env/lucrehulk_ep1_flyable.glb")
+			ok = false
 		if found_core == null or not bool(found_core.get("alive")):
 			push_error("SELFTEST: missing alive %s on %s" % [str(cc[3]), str(cc[0])])
 			ok = false
-		elif str(cc[0]) == "lucrehulk_dock":
-			found_core.call("apply_hit", 600.0, true)
-			if bool(found_core.get("alive")):
-				push_error("SELFTEST: %s did not die on lethal hit" % str(cc[3]))
+		elif str(cc[0]) == "lucrehulk_dock" or str(cc[0]) == "naboo":
+			if not bool(found_core.get("shielded")):
+				push_error("SELFTEST: %s on %s should start shielded!" % [str(cc[3]), str(cc[0])])
 				ok = false
+			var hp_pre := float(found_core.get("hp"))
+			found_core.call("apply_hit", 250.0, true)
+			if float(found_core.get("hp")) < hp_pre - 0.01:
+				push_error("SELFTEST: shielded %s took damage before shield gens fell!" % str(cc[3]))
+				ok = false
+			var ext20: Node = b20.get("_ext_theater")
+			if ext20 != null:
+				var sgs: Array = ext20.get("_lucrehulk_shield_gens")
+				if sgs.size() != 2:
+					push_error("SELFTEST: expected 2 Lucrehulk dorsal shield generators, got %d" % sgs.size())
+					ok = false
+				for sg in sgs:
+					if is_instance_valid(sg):
+						sg.call("apply_hit", 500.0, true)
+				if bool(found_core.get("shielded")):
+					push_error("SELFTEST: %s stayed shielded after both shield generators fell!" % str(cc[3]))
+					ok = false
+				if str(cc[0]) == "lucrehulk_dock":
+					found_core.call("apply_hit", 600.0, true)
+					if bool(found_core.get("alive")):
+						push_error("SELFTEST: %s did not die on lethal hit after shields dropped" % str(cc[3]))
+						ok = false
 		b20.queue_free()
 		await process_frame
 	st.set("selected_map_id", prev_map19)
@@ -1673,7 +1697,66 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		fa.call("play_music", "victory", false, 0.08)
 		fa.call("play_stinger", "hyperspace_arrival", -12.0)
 
-	print("SELFTEST_STATUS: ok=%s (ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=25, v0131RogueOST=%d, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	# 22. v0.14.0 Vulture Droid Walker Animation & Geonosis Live Ground Battle / Core Ship Crash
+	var v_mdl: Node3D = cat.call("instantiate_glb", "res://assets/fotg/vulture.glb", 10.0, 180.0, false)
+	root.add_child(v_mdl)
+	var va_scr := ResourceLoader.load("res://scripts/vfx/vulture_animator.gd") as GDScript
+	if va_scr == null:
+		push_error("SELFTEST: vulture_animator.gd failed to load")
+		ok = false
+	else:
+		var va = va_scr.new(v_mdl)
+		if not bool(va.call("is_valid")):
+			push_error("SELFTEST: VultureAnimator failed to bind vulture.glb sub-meshes")
+			ok = false
+		else:
+			var leg_fl := v_mdl.find_child("VultureLegFL", true, false) as Node3D
+			var b_flight: Basis = leg_fl.basis if leg_fl != null else Basis.IDENTITY
+			va.call("apply_pose", 1.0, 0.0, 0.0)
+			var b_walk0: Basis = leg_fl.basis if leg_fl != null else Basis.IDENTITY
+			va.call("apply_pose", 1.0, 0.65, 2.6)
+			var b_walk1: Basis = leg_fl.basis if leg_fl != null else Basis.IDENTITY
+			if b_flight.is_equal_approx(b_walk0) or b_walk0.is_equal_approx(b_walk1):
+				push_error("SELFTEST: VultureAnimator pose/gait failed to articulate legs")
+				ok = false
+	v_mdl.queue_free()
+	await process_frame
+
+	st.set("selected_era", "clone_wars")
+	st.set("selected_faction", "alliance")
+	st.set("selected_map_id", "geonosis")
+	st.set("selected_ship_id", "laat")
+	st.set("arriving_from_hyperspace", false)
+	st.set("splitscreen_enabled", false)
+	var b22 := bat19_scn.instantiate() as Node3D
+	root.add_child(b22)
+	await process_frame
+	await process_frame
+	var g_tgt: Node = b22.get("_geo_core_target")
+	var g_laats: Array = b22.get("_geo_laats")
+	var g_hfs: Array = b22.get("_geo_hailfires")
+	var g_vuls: Array = b22.get("_geo_vultures")
+	if g_tgt == null or not bool(g_tgt.get("alive")) or str(g_tgt.get("display_name")) != "CORE SHIP STABILIZER":
+		push_error("SELFTEST: Geonosis missing alive CORE SHIP STABILIZER")
+		ok = false
+	if g_laats.size() != 4 or g_hfs.size() != 7 or g_vuls.size() != 4:
+		push_error("SELFTEST: Geonosis live unit counts mismatch (laats=%d hailfires=%d vultures=%d)" % [g_laats.size(), g_hfs.size(), g_vuls.size()])
+		ok = false
+	b22.call("trigger_geonosis_core_crash", 5.8)
+	var g_ship: Node3D = b22.get("_geo_core_ship")
+	var g_wave: Node3D = b22.get("_geo_dust_wave")
+	if not bool(b22.get("_geo_core_impacted")) or g_ship == null or g_ship.position.y >= 0.0 or g_wave == null:
+		push_error("SELFTEST: Geonosis Core Ship crash sequence failed to trigger impact wave/descent")
+		ok = false
+	b22.queue_free()
+	await process_frame
+	st.set("selected_map_id", prev_map19)
+	st.set("selected_ship_id", prev_ship19)
+	st.set("arriving_from_hyperspace", prev_hyp19)
+	st.set("splitscreen_enabled", prev_split19)
+	st.call("save_settings")
+
+	print("SELFTEST_STATUS: ok=%s (ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=25, v0131RogueOST=%d, v0140Ep1LucrehulkGeoVulture, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:

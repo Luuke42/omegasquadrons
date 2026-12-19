@@ -44,11 +44,11 @@ const NEAR_OCEAN_SHADER := """
 shader_type spatial;
 render_mode unshaded;
 
-uniform vec3 deep_col : source_color = vec3(0.014, 0.042, 0.095);
-uniform vec3 shallow_col : source_color = vec3(0.055, 0.145, 0.245);
+uniform vec3 deep_col : source_color = vec3(0.010, 0.026, 0.040);
+uniform vec3 shallow_col : source_color = vec3(0.034, 0.078, 0.100);
 uniform vec3 reef_col : source_color = vec3(0.14, 0.78, 0.74);
 uniform vec3 foam_col : source_color = vec3(0.66, 0.78, 0.90);
-uniform vec3 haze_col : source_color = vec3(0.24, 0.34, 0.46);
+uniform vec3 haze_col : source_color = vec3(0.100, 0.160, 0.190);
 uniform vec3 sun_dir = vec3(-0.34, 0.30, -0.89);
 uniform float world_size = 5600.0;
 uniform float is_storm = 1.0;
@@ -286,11 +286,11 @@ const FAR_OCEAN_SHADER := """
 shader_type spatial;
 render_mode unshaded;
 
-uniform vec3 deep_col : source_color = vec3(0.014, 0.042, 0.095);
-uniform vec3 shallow_col : source_color = vec3(0.055, 0.145, 0.245);
+uniform vec3 deep_col : source_color = vec3(0.010, 0.026, 0.040);
+uniform vec3 shallow_col : source_color = vec3(0.034, 0.078, 0.100);
 uniform vec3 reef_col : source_color = vec3(0.14, 0.78, 0.74);
 uniform vec3 foam_col : source_color = vec3(0.66, 0.78, 0.90);
-uniform vec3 haze_col : source_color = vec3(0.24, 0.34, 0.46);
+uniform vec3 haze_col : source_color = vec3(0.100, 0.160, 0.190);
 uniform vec3 sun_dir = vec3(-0.34, 0.30, -0.89);
 uniform float world_size = 5600.0;
 uniform float is_storm = 1.0;
@@ -673,12 +673,12 @@ func setup_ocean(parent_root: Node3D, mode: String, ocean_y: float, sun_dir: Vec
 	var sdir: Vector3 = sun_dir.normalized() if sun_dir.length_squared() > 0.001 else (
 		Vector3(-0.34, 0.30, -0.89).normalized() if _is_storm else Vector3(-0.32, 0.44, -0.84).normalized()
 	)
-	var deep_c: Color = Color(0.014, 0.042, 0.095) if _is_storm else Color(0.01, 0.16, 0.34)
-	var shallow_c: Color = Color(0.055, 0.145, 0.245) if _is_storm else Color(0.04, 0.62, 0.68)
+	var deep_c: Color = Color(0.010, 0.026, 0.040) if _is_storm else Color(0.01, 0.16, 0.34)
+	var shallow_c: Color = Color(0.034, 0.078, 0.100) if _is_storm else Color(0.04, 0.62, 0.68)
 	var reef_c: Color = Color(0.14, 0.78, 0.74)
-	var foam_c: Color = Color(0.66, 0.78, 0.90) if _is_storm else Color(0.94, 0.98, 1.0)
+	var foam_c: Color = Color(0.58, 0.70, 0.78) if _is_storm else Color(0.94, 0.98, 1.0)
 	var haz_c: Color = haze_col if (haze_col.r + haze_col.g + haze_col.b) > 0.01 else (
-		Color(0.24, 0.34, 0.46) if _is_storm else Color(0.62, 0.86, 0.96)
+		Color(0.100, 0.160, 0.190) if _is_storm else Color(0.62, 0.86, 0.96)
 	)
 
 	var near_sh := Shader.new()
@@ -1242,14 +1242,14 @@ func setup_kamino_lightning(parent_root: Node3D, flash_light: OmniLight3D) -> vo
 	_cloud_flare.mesh = fquad
 	_cloud_flare.material_override = _cloud_flare_mat
 	_cloud_flare.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_cloud_flare.scale = Vector3.ONE * 90.0
+	_cloud_flare.scale = Vector3.ONE * 54.0
 	_lt_root.add_child(_cloud_flare)
 
 	_impact_flare = MeshInstance3D.new()
 	_impact_flare.mesh = fquad
 	_impact_flare.material_override = _impact_flare_mat
 	_impact_flare.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_impact_flare.scale = Vector3.ONE * 9.5
+	_impact_flare.scale = Vector3.ONE * 5.2
 	_lt_root.add_child(_impact_flare)
 
 func _subdivide_bolt(start_pt: Vector3, end_pt: Vector3, depth: int, jitter_ratio: float, rng: RandomNumberGenerator) -> Array[Vector3]:
@@ -1462,7 +1462,7 @@ func _spawn_ambient_strike(anchor_pos: Vector3) -> void:
 	var impact_pt := Vector3(ix, iy, iz)
 
 	_amb_bolt_root.position = Vector3.ZERO
-	_build_forked_bolt(_amb_core_im, _amb_sheath_im, cloud_pt, impact_pt, 0.85, 3.0, _rng.randi_range(3, 5), _rng, false)
+	_build_forked_bolt(_amb_core_im, _amb_sheath_im, cloud_pt, impact_pt, 0.46, 1.65, _rng.randi_range(3, 5), _rng, false)
 	_amb_impact_pos = impact_pt
 	_amb_elapsed = 0.0
 	_amb_active = true
@@ -1490,7 +1490,7 @@ func trigger_player_strike(player: Node3D, hud = null, preview_hold: bool = fals
 	)
 
 	_hero_bolt_root.position = Vector3.ZERO
-	_build_forked_bolt(_hero_core_im, _hero_sheath_im, cloud_pt, hit_pt, 0.55, 2.0, 6 if preview_hold else rng.randi_range(4, 6), rng, true)
+	_build_forked_bolt(_hero_core_im, _hero_sheath_im, cloud_pt, hit_pt, 0.30, 1.10, 6 if preview_hold else rng.randi_range(4, 6), rng, true)
 	_cloud_flare_origin = cloud_pt
 	_impact_flare_origin = hit_pt
 	if _cloud_flare != null:

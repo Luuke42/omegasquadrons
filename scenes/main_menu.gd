@@ -25,6 +25,9 @@ var _menu_t: float = 0.0
 var _hangar_wing_pivots: Array[Dictionary] = []
 var _hangar_wings_folded: bool = true
 var _hangar_fold_t: float = 1.0
+var _hangar_vulture_anim: VultureAnimator = null
+var _hangar_vulture_flight_y: float = 0.0
+var _hangar_vulture_walker_y: float = 0.0
 var _hangar_era_filter: String = "all"
 var _hangar_wings_btn: Button = null
 var _mobile_ctrl_btn: Button = null
@@ -394,6 +397,27 @@ void fragment() {
 	side_fill_r.position = Vector3(18.0, 8.5, -8.0)
 	_hangar_stage_root.add_child(side_fill_r)
 
+	# Warm golden overhead work-light pool contrasting with cool cyan bay lighting in Venator & Rebel hangars
+	if kind == "venator" or kind == "rebel":
+		var work_spot := SpotLight3D.new()
+		work_spot.name = "HangarWarmWorkLight"
+		work_spot.light_color = Color(1.0, 0.78, 0.48)
+		work_spot.light_energy = 4.2
+		work_spot.spot_range = 30.0
+		work_spot.spot_angle = 48.0
+		work_spot.spot_attenuation = 0.65
+		work_spot.position = Vector3(1.8, 12.8, 3.5)
+		work_spot.look_at_from_position(work_spot.position, Vector3(1.8, 0.0, 3.5), Vector3.FORWARD)
+		_hangar_stage_root.add_child(work_spot)
+		var work_pool := OmniLight3D.new()
+		work_pool.name = "HangarWarmDeckPool"
+		work_pool.light_color = Color(1.0, 0.78, 0.48)
+		work_pool.light_energy = 4.2
+		work_pool.omni_range = 18.0
+		work_pool.omni_attenuation = 0.85
+		work_pool.position = Vector3(1.8, 3.4, 3.5)
+		_hangar_stage_root.add_child(work_pool)
+
 	# Distant era-authentic capital fleet visible right outside the open -Z bay aperture
 	if kind == "venator":
 		var ven := ShipCatalog.instantiate_glb("res://assets/fotg/venator.glb", 680.0, 114.0)
@@ -519,6 +543,10 @@ func _apply_launch_frame(t: float) -> void:
 		_hangar_wings_folded = true
 		_hangar_fold_t = 1.0
 		ShipCatalog.set_wing_fold_amount(_hangar_wing_pivots, 1.0)
+	if _hangar_vulture_anim != null and _hangar_hero_node != null:
+		var vb := 1.0 - clampf(t / 0.52, 0.0, 1.0)
+		_hangar_vulture_anim.apply_pose(vb, t, 0.0)
+		_hangar_hero_node.position.y = lerpf(_hangar_vulture_flight_y, _hangar_vulture_walker_y, vb)
 	if _launch_engine_light != null:
 		_launch_engine_light.light_energy = 10.0 + acc_u * 38.0
 	if _cam != null:
@@ -561,6 +589,7 @@ func _set_showcase_ship(ship_id: String) -> void:
 	SquadronState.selected_ship_id = ship_id
 	var hero := ShipCatalog.instantiate_glb(str(spec["glb"]), 10.6, float(spec.get("rot_y", 180.0)), true, spec, false)
 	_hangar_hero_node = hero
+	_hangar_vulture_anim = null
 	_hangar_wing_pivots = ShipCatalog.setup_wing_pivots(hero, ship_id, true)
 	_hangar_wings_folded = true
 	_hangar_fold_t = 1.0
@@ -569,6 +598,18 @@ func _set_showcase_ship(ship_id: String) -> void:
 	var hb := ShipCatalog._calc_aabb(hero)
 	if hb.size.length_squared() > 0.0001:
 		hero.position.y += (0.04 - hb.position.y)
+	if ship_id == "vulture" or ship_id == "vulture_tpm":
+		_hangar_vulture_flight_y = hero.position.y
+		var va := VultureAnimator.new(hero)
+		if va.is_valid():
+			_hangar_vulture_anim = va
+			_hangar_vulture_anim.apply_pose(1.0, 0.0, 0.0)
+			var hb_w := ShipCatalog._calc_aabb(hero)
+			if hb_w.size.length_squared() > 0.0001:
+				_hangar_vulture_walker_y = hero.position.y + (0.04 - hb_w.position.y)
+			else:
+				_hangar_vulture_walker_y = hero.position.y
+			hero.position.y = _hangar_vulture_walker_y
 	_ship_base_y = 0.0
 	_ship_pivot.position = Vector3(1.8, _ship_base_y, 3.5)
 	_sync_hangar_wings_btn()
@@ -577,7 +618,7 @@ func _set_showcase_ship(ship_id: String) -> void:
 		_rebuild_hangar_cockpit()
 
 func _toggle_hangar_wings() -> void:
-	if _hangar_wing_pivots.is_empty():
+	if _hangar_wing_pivots.is_empty() and _hangar_vulture_anim == null:
 		return
 	_hangar_wings_folded = not _hangar_wings_folded
 	FlightAudio.play_sfx("sfoils", -9.5)
@@ -585,8 +626,11 @@ func _toggle_hangar_wings() -> void:
 
 func _sync_hangar_wings_btn() -> void:
 	if _hangar_wings_btn != null and is_instance_valid(_hangar_wings_btn):
-		_hangar_wings_btn.visible = not _hangar_wing_pivots.is_empty()
-		_hangar_wings_btn.text = "WINGS: LANDED [F]" if _hangar_wings_folded else "WINGS: ATTACK [F]"
+		_hangar_wings_btn.visible = (not _hangar_wing_pivots.is_empty()) or (_hangar_vulture_anim != null)
+		if _hangar_vulture_anim != null:
+			_hangar_wings_btn.text = "MODE: WALKER [F]" if _hangar_wings_folded else "MODE: FLIGHT [F]"
+		else:
+			_hangar_wings_btn.text = "WINGS: LANDED [F]" if _hangar_wings_folded else "WINGS: ATTACK [F]"
 
 func set_hangar_cockpit_preview(on: bool) -> void:
 	_toggle_hangar_cockpit(1 if on else 0)
@@ -1573,6 +1617,12 @@ func _process(delta: float) -> void:
 		var want_hf := 1.0 if _hangar_wings_folded else 0.0
 		_hangar_fold_t = lerpf(_hangar_fold_t, want_hf, clampf(delta * 5.2, 0.0, 1.0))
 		ShipCatalog.set_wing_fold_amount(_hangar_wing_pivots, _hangar_fold_t)
+	elif _hangar_vulture_anim != null and not _launch_active:
+		var want_vf := 1.0 if _hangar_wings_folded else 0.0
+		_hangar_fold_t = lerpf(_hangar_fold_t, want_vf, clampf(delta * 5.2, 0.0, 1.0))
+		_hangar_vulture_anim.apply_pose(_hangar_fold_t, _menu_t, 0.0)
+		if _hangar_hero_node != null and is_instance_valid(_hangar_hero_node):
+			_hangar_hero_node.position.y = lerpf(_hangar_vulture_flight_y, _hangar_vulture_walker_y, _hangar_fold_t)
 	for fb in _ambient_flybys:
 		var fn: Node3D = fb["node"]
 		if not is_instance_valid(fn):

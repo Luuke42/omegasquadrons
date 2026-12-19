@@ -1,14 +1,11 @@
 class_name ExtendedTheaters
 extends Node3D
 
-# Godot Squadrons v0.12.0 - Extended Theaters & Flyable Capital Interiors (AAA Polish Pass):
-# - Triplanar PBR panel-lined hull materials (deathstar_hull / imperial_hull / micro_terrain).
-# - Unobstructed sightlines straight through Flyable Lucrehulk & DS2 Reactor Core cathedrals.
-# - Procedural turbulent solar plasma granulation & corona on Star Forge's Rakatan star.
-# - Translucent striated golden-amber dust ring shader on Geonosis Asteroid Ring.
-# - World-space anti-faceted Mustafar lava caldera (dark basalt crust + glowing crimson-orange rivers)
-#   with clustered jagged volcanic crags.
-# - Midnight-indigo Exegol cloud sea + volumetric banks + jagged recursive branching Force Lightning.
+# Godot Squadrons v0.14.0 - Extended Theaters & Flyable Capital Interiors:
+# - Film-accurate Episode I Flyable Lucrehulk (assets/env/lucrehulk_ep1_flyable.glb)
+#   with curved ribbed hangar ring, C-9979s, MTTs, AATs, animated standing Vulture Droids,
+#   and Core Ship Main Reactor Cathedral with 8 arching bronze coolant conduits.
+# - Shield-Generator-First gameplay gate with cyan hexagonal hangar forcefields.
 # Compatible with Desktop Forward+ and Mobile Vulkan. Strictly 7-bit ASCII.
 
 signal reactor_destroyed_notice(title: String, col: Color)
@@ -192,8 +189,36 @@ void fragment() {
 }
 """
 
+const HANGAR_SHIELD_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled;
+
+uniform vec3 shield_col : source_color = vec3(0.18, 0.82, 1.0);
+uniform float alpha_gain = 0.52;
+uniform float uv_scale = 12.0;
+
+void fragment() {
+	vec2 hq = UV * uv_scale;
+	vec2 s = vec2(1.0, 1.7320508);
+	vec2 hh = s * 0.5;
+	vec2 ga = mod(hq, s) - hh;
+	vec2 gb = mod(hq - hh, s) - hh;
+	vec2 gv = dot(ga, ga) < dot(gb, gb) ? ga : gb;
+	vec2 ag = abs(gv);
+	float hd = max(dot(ag, vec2(0.5, 0.8660254)), ag.x);
+	float hex_line = smoothstep(0.41, 0.485, hd);
+	vec2 edge = abs(UV - vec2(0.5)) * 2.0;
+	float border = smoothstep(0.72, 1.0, max(edge.x, edge.y));
+	float scan = 0.82 + 0.18 * sin(TIME * 3.8 + UV.y * 18.0);
+	float energy = (0.16 + hex_line * 0.72 + border * 0.85) * scan;
+	ALBEDO = mix(shield_col, vec3(0.78, 0.96, 1.0), hex_line * 0.45) * (1.2 + border * 0.8);
+	ALPHA = clamp(energy * alpha_gain, 0.0, 0.78);
+}
+"""
+
 class ReactorCoreTarget extends Node3D:
 	signal core_destroyed(core_name: String, world_pos: Vector3)
+	signal shielded_hit_blocked(msg: String)
 	var display_name: String = "MAIN REACTOR"
 	var faction: String = "empire"
 	var alive: bool = true
@@ -202,22 +227,28 @@ class ReactorCoreTarget extends Node3D:
 	var hit_radius: float = 34.0
 	var shield_gen: bool = false
 	var is_shield_gen: bool = false
+	var shielded: bool = false
 	var velocity_world: Vector3 = Vector3.ZERO
 	var _rings: Array[Node3D] = []
 	var _core_mat: StandardMaterial3D = null
+	var _shield_shell: MeshInstance3D = null
+	var _shield_mat: ShaderMaterial = null
 	var _omni: OmniLight3D = null
 	var _vfx: SpaceVFX = null
 	var _pulse_t: float = 0.0
+	var _block_cd: float = 0.0
 	var _base_col: Color = Color(0.28, 0.82, 1.0)
 	var _base_energy: float = 12.0
 
-	func setup_core(p_name: String, p_faction: String, p_hp: float, radius: float, col: Color, p_vfx: SpaceVFX) -> void:
+	func setup_core(p_name: String, p_faction: String, p_hp: float, radius: float, col: Color, p_vfx: SpaceVFX, start_shielded: bool = false) -> void:
 		display_name = p_name
 		faction = p_faction
 		hp = p_hp
 		max_hp = p_hp
 		hit_radius = radius
+		shielded = start_shielded
 		_base_col = col
+		_base_energy = 5.5
 		_vfx = p_vfx
 
 		var sm := SphereMesh.new()
@@ -230,7 +261,7 @@ class ReactorCoreTarget extends Node3D:
 		_core_mat.albedo_color = col.lerp(Color.WHITE, 0.45)
 		_core_mat.emission_enabled = true
 		_core_mat.emission = col
-		_core_mat.emission_energy_multiplier = 4.2
+		_core_mat.emission_energy_multiplier = 2.8
 		var core_mi := MeshInstance3D.new()
 		core_mi.mesh = sm
 		core_mi.material_override = _core_mat
@@ -242,7 +273,7 @@ class ReactorCoreTarget extends Node3D:
 		r_mat.albedo_color = col
 		r_mat.emission_enabled = true
 		r_mat.emission = col
-		r_mat.emission_energy_multiplier = 2.8
+		r_mat.emission_energy_multiplier = 1.9
 		for ri in range(3):
 			var tm := TorusMesh.new()
 			tm.inner_radius = radius * (0.76 + float(ri) * 0.14)
@@ -257,31 +288,142 @@ class ReactorCoreTarget extends Node3D:
 			add_child(rmi)
 			_rings.append(rmi)
 
+		var sh_s := SphereMesh.new()
+		sh_s.radius = radius * 1.38
+		sh_s.height = radius * 2.76
+		sh_s.radial_segments = 24
+		sh_s.rings = 14
+		var sh := Shader.new()
+		sh.code = HANGAR_SHIELD_SHADER
+		_shield_mat = ShaderMaterial.new()
+		_shield_mat.shader = sh
+		_shield_mat.set_shader_parameter("shield_col", Color(0.22, 0.84, 1.0))
+		_shield_mat.set_shader_parameter("alpha_gain", 0.56)
+		_shield_mat.set_shader_parameter("uv_scale", 14.0)
+		_shield_shell = MeshInstance3D.new()
+		_shield_shell.mesh = sh_s
+		_shield_shell.material_override = _shield_mat
+		_shield_shell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_shield_shell.visible = shielded
+		add_child(_shield_shell)
+
 		_omni = OmniLight3D.new()
 		_omni.light_color = col
 		_omni.light_energy = _base_energy
-		_omni.omni_range = radius * 12.0
+		_omni.omni_range = radius * 14.0
 		_omni.light_volumetric_fog_energy = 0.0
 		_omni.shadow_enabled = false
 		add_child(_omni)
 		if _vfx != null:
 			_vfx.register_target(self)
 
-	func apply_hit(dmg: float, _from_player: bool = false) -> void:
+	func setup_shield_gen(p_name: String, p_faction: String, p_hp: float, radius: float, p_vfx: SpaceVFX) -> void:
+		display_name = p_name
+		faction = p_faction
+		hp = p_hp
+		max_hp = p_hp
+		hit_radius = radius
+		shield_gen = true
+		is_shield_gen = true
+		shielded = false
+		_base_col = Color(0.24, 0.86, 1.0)
+		_base_energy = 10.0
+		_vfx = p_vfx
+
+		var body_mat := StandardMaterial3D.new()
+		body_mat.albedo_color = Color(0.46, 0.44, 0.40)
+		body_mat.metallic = 0.78
+		body_mat.roughness = 0.36
+		var dome := MeshInstance3D.new()
+		var dsm := SphereMesh.new()
+		dsm.radius = radius * 0.72
+		dsm.height = radius * 0.88
+		dsm.is_hemisphere = true
+		dome.mesh = dsm
+		dome.material_override = body_mat
+		dome.position = Vector3(0.0, -radius * 0.16, 0.0)
+		dome.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(dome)
+
+		var base_mi := MeshInstance3D.new()
+		var bcm := CylinderMesh.new()
+		bcm.top_radius = radius * 0.78
+		bcm.bottom_radius = radius * 0.94
+		bcm.height = radius * 0.42
+		bcm.radial_segments = 16
+		base_mi.mesh = bcm
+		base_mi.material_override = body_mat
+		base_mi.position = Vector3(0.0, -radius * 0.34, 0.0)
+		base_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(base_mi)
+
+		_core_mat = StandardMaterial3D.new()
+		_core_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_core_mat.albedo_color = Color(0.55, 0.95, 1.0)
+		_core_mat.emission_enabled = true
+		_core_mat.emission = Color(0.18, 0.82, 1.0)
+		_core_mat.emission_energy_multiplier = 4.6
+		for sx in [-1.0, 1.0]:
+			var coil := MeshInstance3D.new()
+			var ctm := CylinderMesh.new()
+			ctm.top_radius = radius * 0.18
+			ctm.bottom_radius = radius * 0.24
+			ctm.height = radius * 0.82
+			coil.mesh = ctm
+			coil.material_override = _core_mat
+			coil.position = Vector3(float(sx) * radius * 0.46, radius * 0.28, 0.0)
+			coil.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(coil)
+
+		var r_tm := TorusMesh.new()
+		r_tm.inner_radius = radius * 0.80
+		r_tm.outer_radius = radius * 0.90
+		r_tm.rings = 24
+		var rmi := MeshInstance3D.new()
+		rmi.mesh = r_tm
+		rmi.material_override = _core_mat
+		rmi.position = Vector3(0.0, radius * 0.10, 0.0)
+		rmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(rmi)
+		_rings.append(rmi)
+
+		_omni = OmniLight3D.new()
+		_omni.light_color = _base_col
+		_omni.light_energy = _base_energy
+		_omni.omni_range = radius * 14.0
+		_omni.light_volumetric_fog_energy = 0.0
+		_omni.shadow_enabled = false
+		add_child(_omni)
+		if _vfx != null:
+			_vfx.register_target(self)
+
+	func set_shielded(on: bool) -> void:
+		shielded = on
+		if _shield_shell != null:
+			_shield_shell.visible = on
+
+	func apply_hit(dmg: float, from_player: bool = false) -> void:
 		if not alive or dmg <= 0.0:
+			return
+		if shielded:
+			if _shield_mat != null:
+				_shield_mat.set_shader_parameter("alpha_gain", 0.92)
+			if from_player and _block_cd <= 0.0:
+				_block_cd = 1.6
+				shielded_hit_blocked.emit("REACTOR SHIELDED - DESTROY SHIELD GENERATORS FIRST!")
 			return
 		hp -= dmg
 		if _core_mat != null:
-			_core_mat.emission_energy_multiplier = 6.5
+			_core_mat.emission_energy_multiplier = 6.8
 		if hp <= 0.0:
 			alive = false
 			hp = 0.0
 			visible = false
 			var wp := global_position
 			if _vfx != null:
-				_vfx.spawn_explosion(wp, 9.5, Color(1.0, 0.62, 0.18), true)
-				_vfx.spawn_explosion(wp + Vector3(24.0, 12.0, -18.0), 7.2, _base_col, true)
-				_vfx.spawn_explosion(wp + Vector3(-22.0, -10.0, 22.0), 6.8, Color(1.0, 0.44, 0.12), true)
+				_vfx.spawn_explosion(wp, 7.5 if is_shield_gen else 11.5, Color(0.28, 0.88, 1.0) if is_shield_gen else Color(1.0, 0.62, 0.18), true)
+				_vfx.spawn_explosion(wp + Vector3(24.0, 12.0, -18.0), 6.2, _base_col, true)
+				_vfx.spawn_explosion(wp + Vector3(-22.0, -10.0, 22.0), 6.0, Color(1.0, 0.44, 0.12), true)
 			core_destroyed.emit(display_name, wp)
 
 	func _process(delta: float) -> void:
@@ -289,13 +431,18 @@ class ReactorCoreTarget extends Node3D:
 			return
 		var dt := minf(delta, 0.05)
 		_pulse_t += dt
+		if _block_cd > 0.0:
+			_block_cd -= dt
+		if _shield_mat != null and shielded:
+			_shield_mat.set_shader_parameter("alpha_gain", lerpf(0.54, 0.68, 0.5 + 0.5 * sin(_pulse_t * 4.0)))
 		for i in range(_rings.size()):
 			var spd := 0.55 + float(i) * 0.28
 			_rings[i].rotate_y(spd * dt * (1.0 if i % 2 == 0 else -1.0))
-			_rings[i].rotate_x(spd * 0.42 * dt)
+			if not is_shield_gen:
+				_rings[i].rotate_x(spd * 0.42 * dt)
 		var pw := 0.88 + 0.18 * sin(_pulse_t * 4.8)
 		if _core_mat != null:
-			_core_mat.emission_energy_multiplier = lerpf(_core_mat.emission_energy_multiplier, 4.2 * pw, 1.0 - exp(-8.0 * dt))
+			_core_mat.emission_energy_multiplier = lerpf(_core_mat.emission_energy_multiplier, 2.8 * pw, 1.0 - exp(-8.0 * dt))
 		if _omni != null:
 			_omni.light_energy = _base_energy * pw
 
@@ -310,6 +457,14 @@ var _star_forge_beam: MeshInstance3D = null
 var _starkiller_beam: MeshInstance3D = null
 var _reactor_chase_t: float = -1.0
 var _reactor_core_pos: Vector3 = Vector3.ZERO
+var _lucrehulk_root: Node3D = null
+var _lucrehulk_core: ReactorCoreTarget = null
+var _lucrehulk_barriers: Array[Node3D] = []
+var _lucrehulk_shield_gens: Array[ReactorCoreTarget] = []
+var _lucrehulk_shields_alive: int = 0
+var _lucrehulk_chain_t: float = -1.0
+var _lucrehulk_notice_cd: float = 0.0
+var _standing_vultures: Array[Dictionary] = []
 
 static func _make_pbr_mat(col: Color, met: float = 0.72, rough: float = 0.38, emit_col: Color = Color(0, 0, 0), emit_e: float = 0.0) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -419,6 +574,35 @@ static func _build_jagged_force_bolt(seed_val: int, height_m: float, core_mat: S
 	grp.add_child(glow_mi)
 	return grp
 
+func _find_submesh(node: Node, name_sub: String) -> Node3D:
+	if node is Node3D and name_sub in node.name:
+		return node as Node3D
+	for ch in node.get_children():
+		var found := _find_submesh(ch, name_sub)
+		if found != null:
+			return found
+	return null
+
+func _spawn_standing_vulture(parent: Node3D, pos: Vector3, yaw_deg: float, phase: float) -> void:
+	if not FileAccess.file_exists("res://assets/fotg/vulture.glb"):
+		return
+	var vd := ShipCatalog.instantiate_glb("res://assets/fotg/vulture.glb", 26.0, yaw_deg, false)
+	vd.position = pos
+	CinemaFX._disable_shadow_recursive(vd)
+	parent.add_child(vd)
+	var anim := VultureAnimator.new(vd)
+	anim.apply_pose(1.0, phase, 2.4)
+	var hb := ShipCatalog._calc_aabb(vd)
+	if hb.size.length_squared() > 0.0001:
+		vd.position.y += (pos.y - hb.position.y)
+	_standing_vultures.append({
+		"root": vd,
+		"anim": anim,
+		"base_pos": vd.position,
+		"yaw_rad": deg_to_rad(yaw_deg),
+		"phase": phase,
+	})
+
 func build_flyable_lucrehulk(
 	parent: Node3D,
 	center: Vector3,
@@ -433,145 +617,145 @@ func build_flyable_lucrehulk(
 	root.position = center
 	root.rotation_degrees = Vector3(0.0, yaw_deg, 0.0)
 	parent.add_child(root)
+	_lucrehulk_root = root
+	_lucrehulk_barriers.clear()
+	_lucrehulk_shield_gens.clear()
+	_standing_vultures.clear()
+	_lucrehulk_shields_alive = 0
+	_lucrehulk_chain_t = -1.0
 
-	var hull_mat := _make_hull_mat("res://assets/textures/deathstar_hull", Color(0.56, 0.60, 0.66), 0.014, true, 0.78, 0.42, Color(0.65, 0.80, 1.0), 0.16)
-	var trim_mat := _make_hull_mat("res://assets/textures/imperial_hull", Color(0.36, 0.40, 0.46), 0.018, true, 0.82, 0.38, Color(0.55, 0.76, 1.0), 0.12)
-	var deck_mat := _make_hull_mat("res://assets/textures/deathstar_hull", Color(0.28, 0.31, 0.36), 0.022, false, 0.74, 0.48)
-	var amber_mat := _make_pbr_mat(Color(1.0, 0.72, 0.24), 0.15, 0.22, Color(1.0, 0.62, 0.14), 3.4)
-	var cyan_mat := _make_pbr_mat(Color(0.28, 0.86, 1.0), 0.15, 0.22, Color(0.24, 0.80, 1.0), 3.2)
-	var exit_mat := _make_pbr_mat(Color(0.28, 1.0, 0.56), 0.15, 0.22, Color(0.22, 0.96, 0.46), 3.0)
+	# 1. Real Blender-carved Episode I Lucrehulk + curved ribbed hangar + C-9979s + MTTs + Reactor Cathedral
+	const L_SCALE: float = 3.6
+	var ep1_path := "res://assets/env/lucrehulk_ep1_flyable.glb"
+	if FileAccess.file_exists(ep1_path):
+		var packed := ResourceLoader.load(ep1_path) as PackedScene
+		if packed != null:
+			var hull := packed.instantiate() as Node3D
+			hull.name = "Ep1LucrehulkMesh"
+			hull.scale = Vector3.ONE * L_SCALE
+			CinemaFX._disable_shadow_recursive(hull)
+			root.add_child(hull)
 
-	# 1. Outer armored crescent ring jaws (panel-lined PBR hull!)
-	var ring_r := 520.0
-	var seg_count := 18
-	for side_s in [-1.0, 1.0]:
-		var s_f := float(side_s)
-		for i in range(seg_count):
-			var frac := float(i) / float(seg_count - 1)
-			var ang: float = deg_to_rad(lerpf(26.0, 154.0, frac)) * s_f
-			var px := sin(ang) * ring_r
-			var pz := cos(ang) * ring_r
-			var rot_y := rad_to_deg(ang)
-			_make_box(root, Vector3(135.0, 92.0, 185.0), Vector3(px, 0.0, pz), hull_mat, Vector3(0.0, rot_y, 0.0))
-			_make_box(root, Vector3(148.0, 18.0, 165.0), Vector3(px, 50.0, pz), trim_mat, Vector3(0.0, rot_y, 0.0))
-			_make_box(root, Vector3(148.0, 16.0, 165.0), Vector3(px, -48.0, pz), trim_mat, Vector3(0.0, rot_y, 0.0))
-			if i % 3 == 1:
-				var ix := sin(ang) * (ring_r - 72.0)
-				var iz := cos(ang) * (ring_r - 72.0)
-				_make_box(root, Vector3(10.0, 8.0, 46.0), Vector3(ix, 26.0, iz), amber_mat, Vector3(0.0, rot_y, 0.0))
-				_make_box(root, Vector3(10.0, 8.0, 46.0), Vector3(ix, -24.0, iz), amber_mat, Vector3(0.0, rot_y, 0.0))
+	# 2. Balanced low-key Episode I interior lighting (dramatic bronze pipes + warm core)
+	var core_light := OmniLight3D.new()
+	core_light.light_color = Color(1.0, 0.56, 0.18)
+	core_light.light_energy = 7.2
+	core_light.omni_range = 360.0
+	core_light.light_volumetric_fog_energy = 0.0
+	core_light.position = Vector3(0.0, 4.0, -28.8)
+	root.add_child(core_light)
 
-	# Front jaw pincers framing the huge illuminated 170m x 78m Main Hangar Mouth (+Z side)
-	for side_s in [-1.0, 1.0]:
-		var s_f := float(side_s)
-		_make_box(root, Vector3(88.0, 108.0, 210.0), Vector3(s_f * 129.0, 0.0, 420.0), hull_mat)
-		_make_box(root, Vector3(6.0, 86.0, 8.0), Vector3(s_f * 86.0, 0.0, 522.0), cyan_mat)
-		_make_box(root, Vector3(54.0, 68.0, 72.0), Vector3(s_f * 355.0, 78.0, 280.0), trim_mat)
-	for ci in range(4):
-		var cz := 545.0 + float(ci) * 62.0
-		_make_box(root, Vector3(28.0, 3.0, 6.0), Vector3(-28.0, -39.0, cz), amber_mat, Vector3(0.0, 28.0, 0.0))
-		_make_box(root, Vector3(28.0, 3.0, 6.0), Vector3(28.0, -39.0, cz), amber_mat, Vector3(0.0, -28.0, 0.0))
+	for s_i in [-1.0, 1.0]:
+		var sf := float(s_i)
+		for bay_ang in [42.0, 78.0, 122.0, 152.0]:
+			var ar := deg_to_rad(bay_ang)
+			var bx := sin(ar) * 466.0 * sf
+			var bz := cos(ar) * 466.0
+			var bl := OmniLight3D.new()
+			bl.light_color = Color(0.46, 0.84, 1.0) if int(bay_ang) % 2 == 0 else Color(1.0, 0.72, 0.34)
+			bl.light_energy = 6.8
+			bl.omni_range = 310.0
+			bl.light_volumetric_fog_energy = 0.0
+			bl.position = Vector3(bx, -14.0, bz)
+			root.add_child(bl)
 
-	# 2. Flyable 420m Interior Hangar Bay Deck
-	_make_box(root, Vector3(196.0, 8.0, 430.0), Vector3(0.0, -45.0, 300.0), deck_mat)
-	_make_box(root, Vector3(196.0, 8.0, 430.0), Vector3(0.0, 45.0, 300.0), deck_mat)
-	for side_s in [-1.0, 1.0]:
-		var s_f := float(side_s)
-		_make_box(root, Vector3(10.0, 88.0, 430.0), Vector3(s_f * 94.0, 0.0, 300.0), hull_mat)
-		_make_box(root, Vector3(4.0, 2.0, 410.0), Vector3(s_f * 56.0, -40.0, 300.0), amber_mat)
-		_make_box(root, Vector3(3.5, 2.0, 410.0), Vector3(s_f * 42.0, 40.0, 300.0), cyan_mat)
+	# 3. Real AAT Hover Tanks & Animated Standing Vulture Droids inside both curved hangar bays!
+	for s_i in [-1.0, 1.0]:
+		var sf := float(s_i)
+		for aat_ang in [46.0, 70.0, 96.0]:
+			var ar := deg_to_rad(aat_ang)
+			var ax := sin(ar) * 442.0 * sf
+			var az := cos(ar) * 442.0
+			if FileAccess.file_exists("res://assets/fotg/aat.glb"):
+				var aat := ShipCatalog.instantiate_glb("res://assets/fotg/aat.glb", 26.0, (-aat_ang * sf) + 180.0, false)
+				aat.position = Vector3(ax, -71.0, az)
+				CinemaFX._disable_shadow_recursive(aat)
+				root.add_child(aat)
+		for vi in range(4):
+			var v_ang := 44.0 + float(vi) * 26.0
+			var vr := deg_to_rad(v_ang)
+			var vx := sin(vr) * 482.0 * sf
+			var vz := cos(vr) * 482.0
+			_spawn_standing_vulture(root, Vector3(vx, -73.8, vz), -v_ang * sf + (165.0 if sf > 0.0 else -165.0), float(vi) * 1.4 + sf)
 
-	for ai in range(7):
-		var az := 480.0 - float(ai) * 62.0
-		_make_box(root, Vector3(188.0, 10.0, 10.0), Vector3(0.0, 38.0, az), trim_mat)
-		_make_box(root, Vector3(12.0, 84.0, 12.0), Vector3(-84.0, 0.0, az), trim_mat)
-		_make_box(root, Vector3(12.0, 84.0, 12.0), Vector3(84.0, 0.0, az), trim_mat)
-		if ai % 2 == 0:
-			var bay_l := OmniLight3D.new()
-			bay_l.light_color = Color(0.55, 0.84, 1.0) if ai % 4 == 0 else Color(1.0, 0.76, 0.38)
-			bay_l.light_energy = 7.5
-			bay_l.omni_range = 175.0
-			bay_l.light_volumetric_fog_energy = 0.0
-			bay_l.position = Vector3(0.0, 28.0, az)
-			root.add_child(bay_l)
+	# 4. Three Glowing Cyan Hexagonal Forcefields flush inside carved Hangar Mouths & Core Escape Aperture
+	var sh := Shader.new()
+	sh.code = HANGAR_SHIELD_SHADER
+	var sh_mat := ShaderMaterial.new()
+	sh_mat.shader = sh
+	sh_mat.set_shader_parameter("shield_col", Color(0.18, 0.84, 1.0))
+	sh_mat.set_shader_parameter("alpha_gain", 0.56)
+	sh_mat.set_shader_parameter("uv_scale", 10.0)
 
-	var pod_glbs := [
-		"res://assets/og/container_a.glb",
-		"res://assets/og/container_i.glb",
-		"res://assets/fotg/hangar/container_green.glb",
-		"res://assets/fotg/hangar/container_red.glb",
+	var barrier_specs := [
+		["PortHangarShield", Vector2(158.0, 108.0), Vector3(-260.7, -18.0, 386.5), Vector3(0.0, 34.0, 0.0)],
+		["StbdHangarShield", Vector2(158.0, 108.0), Vector3(260.7, -18.0, 386.5), Vector3(0.0, -34.0, 0.0)],
+		["CoreEscapeShield", Vector2(124.0, 88.0), Vector3(0.0, -10.0, 148.0), Vector3(0.0, 0.0, 0.0)],
 	]
-	for pi in range(6):
-		var pz := 450.0 - float(pi) * 62.0
-		for side_s in [-1.0, 1.0]:
-			var s_f := float(side_s)
-			var gp: String = pod_glbs[(pi + (1 if s_f > 0.0 else 0)) % pod_glbs.size()]
-			if FileAccess.file_exists(gp):
-				var pod := ShipCatalog.instantiate_glb(gp, 24.0, 90.0 * s_f, false)
-				pod.position = Vector3(s_f * 68.0, -32.0, pz)
-				CinemaFX._disable_shadow_recursive(pod)
-				root.add_child(pod)
-			if pi % 2 == 1 and FileAccess.file_exists("res://assets/fotg/vulture.glb"):
-				var vd := ShipCatalog.instantiate_glb("res://assets/fotg/vulture.glb", 11.0, -90.0 * s_f, false)
-				vd.position = Vector3(s_f * 66.0, 18.0, pz)
-				CinemaFX._disable_shadow_recursive(vd)
-				root.add_child(vd)
+	for bs in barrier_specs:
+		var bmi := MeshInstance3D.new()
+		bmi.name = str(bs[0])
+		var qm := QuadMesh.new()
+		qm.size = bs[1] as Vector2
+		bmi.mesh = qm
+		bmi.material_override = sh_mat
+		bmi.position = bs[2] as Vector3
+		bmi.rotation_degrees = bs[3] as Vector3
+		bmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(bmi)
+		_lucrehulk_barriers.append(bmi)
 
-	# 3. Spherical Main Reactor Core Cathedral - SKIP ribs blocking the front/rear flight axis!
-	for ri in range(8):
-		var ry_deg := float(ri) * 22.5
-		if absf(sin(deg_to_rad(ry_deg))) < 0.36:
-			continue
-		var tm := TorusMesh.new()
-		tm.inner_radius = 142.0
-		tm.outer_radius = 156.0
-		tm.rings = 32
-		tm.ring_segments = 8
-		var rib := MeshInstance3D.new()
-		rib.mesh = tm
-		rib.material_override = hull_mat
-		rib.rotation_degrees = Vector3(0.0, ry_deg, 90.0)
-		rib.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		root.add_child(rib)
-	for pol in [-1.0, 1.0]:
-		var cap := MeshInstance3D.new()
-		var ccm := SphereMesh.new()
-		ccm.radius = 154.0
-		ccm.height = 110.0
-		ccm.is_hemisphere = true
-		cap.mesh = ccm
-		cap.material_override = hull_mat
-		cap.position = Vector3(0.0, float(pol) * 102.0, 0.0)
-		cap.rotation_degrees = Vector3(0.0 if float(pol) > 0.0 else 180.0, 0.0, 0.0)
-		cap.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		root.add_child(cap)
-	for ci in range(4):
-		var ang := deg_to_rad(45.0 + float(ci) * 90.0)
-		_make_box(root, Vector3(6.0, 210.0, 6.0), Vector3(cos(ang) * 112.0, 0.0, sin(ang) * 112.0), cyan_mat)
-
-	# 4. Rear Escape Exit Tunnel (-Z side)
-	_make_box(root, Vector3(176.0, 8.0, 390.0), Vector3(0.0, -45.0, -320.0), deck_mat)
-	_make_box(root, Vector3(176.0, 8.0, 390.0), Vector3(0.0, 45.0, -320.0), deck_mat)
-	for side_s in [-1.0, 1.0]:
-		var s_f := float(side_s)
-		_make_box(root, Vector3(10.0, 88.0, 390.0), Vector3(s_f * 84.0, 0.0, -320.0), hull_mat)
-		_make_box(root, Vector3(6.0, 84.0, 8.0), Vector3(s_f * 76.0, 0.0, -512.0), exit_mat)
-		_make_box(root, Vector3(4.0, 2.0, 360.0), Vector3(s_f * 54.0, -40.0, -320.0), exit_mat)
-
-	# 5. Central Destructible Reactor Core (100% clear unobstructed sightline!)
+	# 5. Central Destructible Episode I Main Reactor Core (LOCKED/SHIELDED until Shield Gens fall!)
 	var core := ReactorCoreTarget.new()
 	core.name = "LucrehulkMainReactor"
 	root.add_child(core)
-	core.position = Vector3.ZERO
-	core.setup_core("LUCREHULK MAIN REACTOR", "empire", 420.0, 34.0, Color(0.28, 0.84, 1.0), vfx)
-	core.core_destroyed.connect(func(c_name: String, wp: Vector3):
-		reactor_destroyed_notice.emit(c_name + " DESTROYED - ESCAPE!", Color(1.0, 0.56, 0.16))
-		if vfx != null:
-			vfx.spawn_explosion(wp + Vector3(0.0, 28.0, 90.0), 8.2, Color(1.0, 0.52, 0.14), true)
+	core.position = Vector3(0.0, -8.0, -28.8)
+	core.setup_core("LUCREHULK MAIN REACTOR", "empire", 420.0, 38.0, Color(1.0, 0.58, 0.16), vfx, true)
+	core.shielded_hit_blocked.connect(func(msg: String):
+		reactor_destroyed_notice.emit(msg, Color(0.28, 0.88, 1.0))
 	)
+	core.core_destroyed.connect(func(c_name: String, wp: Vector3):
+		_lucrehulk_chain_t = 0.0
+		reactor_destroyed_notice.emit(c_name + " DESTROYED - ESCAPE THE HANGAR!", Color(1.0, 0.56, 0.16))
+		if vfx != null:
+			vfx.spawn_explosion(wp + Vector3(0.0, 26.0, 88.0), 9.0, Color(1.0, 0.52, 0.14), true)
+	)
+	_lucrehulk_core = core
 	enemy_units.append(core)
 	extra_subs.append(core)
 	radar_contacts.append({"node": core, "team": "capital"})
+
+	# 6. Two Real 3D Destructible Dorsal Shield Generators locking the Hangar Shields
+	var gen_specs := [
+		["PortShieldGen", "PORT SHIELD GENERATOR", Vector3(-460.0, 79.0, 173.0)],
+		["StbdShieldGen", "STARBOARD SHIELD GENERATOR", Vector3(460.0, 79.0, 173.0)],
+	]
+	for gs in gen_specs:
+		var sg := ReactorCoreTarget.new()
+		sg.name = str(gs[0])
+		root.add_child(sg)
+		sg.position = gs[2] as Vector3
+		sg.setup_shield_gen(str(gs[1]), "empire", 260.0, 42.0, vfx)
+		sg.core_destroyed.connect(func(g_name: String, _wp: Vector3):
+			_lucrehulk_shields_alive = maxi(0, _lucrehulk_shields_alive - 1)
+			if _lucrehulk_shields_alive == 0:
+				for b in _lucrehulk_barriers:
+					if is_instance_valid(b):
+						b.visible = false
+				if _lucrehulk_core != null and is_instance_valid(_lucrehulk_core):
+					_lucrehulk_core.set_shielded(false)
+					if vfx != null:
+						vfx.spawn_explosion(_lucrehulk_core.global_position, 7.5, Color(0.28, 0.88, 1.0), true)
+				reactor_destroyed_notice.emit("SHIELDS DOWN! FLY INTO HANGAR BAY & DESTROY MAIN REACTOR!", Color(0.32, 1.0, 0.62))
+			else:
+				reactor_destroyed_notice.emit("%s DESTROYED (%d REMAINING)" % [g_name, _lucrehulk_shields_alive], Color(0.32, 0.88, 1.0))
+		)
+		_lucrehulk_shield_gens.append(sg)
+		_lucrehulk_shields_alive += 1
+		enemy_units.append(sg)
+		extra_subs.append(sg)
+		radar_contacts.append({"node": sg, "team": "capital"})
+
 	return root
 
 func build_theater(
@@ -621,7 +805,7 @@ func _build_lucrehulk_dock(root: Node3D, vfx: SpaceVFX, radar_contacts: Array, e
 	scm.radial_segments = 24
 	spire.mesh = scm
 	spire.material_override = spire_mat
-	spire.position = Vector3(110.0, 0.0, -1450.0)
+	spire.position = Vector3(110.0, 0.0, -1950.0)
 	spire.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(spire)
 
@@ -629,7 +813,7 @@ func _build_lucrehulk_dock(root: Node3D, vfx: SpaceVFX, radar_contacts: Array, e
 	var ring_rs := [420.0, 340.0, 460.0, 380.0, 430.0, 310.0]
 	for i in range(ring_ys.size()):
 		var r_grp := Node3D.new()
-		r_grp.position = Vector3(110.0, ring_ys[i], -1450.0)
+		r_grp.position = Vector3(110.0, ring_ys[i], -1950.0)
 		root.add_child(r_grp)
 		var rr: float = ring_rs[i]
 		var tm := TorusMesh.new()
@@ -668,7 +852,7 @@ func _build_lucrehulk_dock(root: Node3D, vfx: SpaceVFX, radar_contacts: Array, e
 			CinemaFX._disable_shadow_recursive(lh)
 			root.add_child(lh)
 
-	build_flyable_lucrehulk(root, Vector3(0.0, 118.0, -720.0), 0.0, vfx, radar_contacts, enemy_units, extra_subs)
+	build_flyable_lucrehulk(root, Vector3(0.0, 120.0, -880.0), 0.0, vfx, radar_contacts, enemy_units, extra_subs)
 
 	for es in [
 		["res://assets/fotg/venator.glb", 680.0, Vector3(-640.0, 90.0, -280.0), 152.0],
@@ -1139,9 +1323,48 @@ func _build_exegol(surface_root: Node3D, vfx: SpaceVFX) -> void:
 	surface_root.add_child(_exegol_light)
 	vfx.spawn_explosion(Vector3(-180.0, 145.0, -520.0), 4.8, Color(1.0, 0.56, 0.14))
 
-func update_effects(delta: float, vfx: SpaceVFX, lens_fx: CockpitLensFX) -> void:
+func update_effects(delta: float, vfx: SpaceVFX, lens_fx: CockpitLensFX, player: Node3D = null) -> void:
 	var dt := minf(delta, 0.05)
 	_anim_t += dt
+	if _lucrehulk_notice_cd > 0.0:
+		_lucrehulk_notice_cd -= dt
+	# Animate patrolling 4-legged Vulture Droids inside the Episode I curved hangar bay!
+	for vd in _standing_vultures:
+		var root_vd: Node3D = vd.get("root")
+		var anim: VultureAnimator = vd.get("anim")
+		var ph: float = float(vd.get("phase", 0.0))
+		if anim != null and anim.is_valid():
+			anim.apply_pose(1.0, _anim_t + ph, 2.4)
+		if is_instance_valid(root_vd):
+			var bpos: Vector3 = vd.get("base_pos", root_vd.position)
+			var yr: float = float(vd.get("yaw_rad", 0.0))
+			var stride := sin((_anim_t + ph) * 0.55) * 14.0
+			root_vd.position = bpos + Vector3(sin(yr), 0.0, cos(yr)) * stride
+	# Enforce hexagonal hangar shield forcefields while dorsal Shield Generators remain intact
+	if _lucrehulk_root != null and is_instance_valid(_lucrehulk_root) and _lucrehulk_shields_alive > 0 and player != null and is_instance_valid(player):
+		var lp := _lucrehulk_root.global_transform.affine_inverse() * player.global_position
+		var dist_xz := Vector2(lp.x, lp.z).length()
+		var in_hangar_zone: bool = (absf(lp.y + 18.0) < 76.0) and ((dist_xz > 360.0 and dist_xz < 560.0 and lp.z > -420.0) or (absf(lp.x) < 110.0 and lp.z > -120.0 and lp.z < 155.0))
+		if in_hangar_zone:
+			var push_dir := Vector3(lp.x, 0.0, maxf(180.0, lp.z)).normalized()
+			var push_world := (_lucrehulk_root.global_transform.basis * push_dir).normalized()
+			player.global_position += push_world * (90.0 * dt + 28.0)
+			if _lucrehulk_notice_cd <= 0.0:
+				_lucrehulk_notice_cd = 1.6
+				reactor_destroyed_notice.emit("HANGAR SHIELDS ACTIVE - DESTROY SHIELD GENERATORS FIRST!", Color(0.24, 0.88, 1.0))
+				FlightAudio.play_sfx("shield_hit", -6.0)
+				if vfx != null:
+					vfx.spawn_explosion(player.global_position + push_world * -10.0, 2.2, Color(0.24, 0.88, 1.0))
+	# Cascading Episode I chain-reaction fireballs after Main Reactor Core detonation!
+	if _lucrehulk_chain_t >= 0.0 and _lucrehulk_root != null and is_instance_valid(_lucrehulk_root) and vfx != null:
+		_lucrehulk_chain_t += dt
+		if _lucrehulk_chain_t < 9.0 and fmod(_lucrehulk_chain_t, 0.36) < dt:
+			var prog := clampf(_lucrehulk_chain_t / 6.5, 0.0, 1.0)
+			var ang_deg := lerpf(160.0, 28.0, prog)
+			var ar := deg_to_rad(ang_deg)
+			for s_i in [-1.0, 1.0]:
+				var loc_e := Vector3(sin(ar) * 478.0 * float(s_i), randf_range(-40.0, 20.0), cos(ar) * 478.0)
+				vfx.spawn_explosion(_lucrehulk_root.global_transform * loc_e, 7.2, Color(1.0, 0.54, 0.14), true)
 	if not _welding_lights.is_empty():
 		for i in range(_welding_lights.size()):
 			var wl := _welding_lights[i]
