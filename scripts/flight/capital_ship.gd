@@ -193,6 +193,10 @@ func setup(p_name: String, glb: String, p_faction: String, extent: float, p_vfx:
 	if _vfx != null:
 		_vfx.register_target(self)
 	_build_subsystems(custom_subsystems)
+	CollisionBaker.attach_mesh_colliders(self, 2, true, 4.0)
+
+func set_colliders_enabled(enabled: bool) -> void:
+	CollisionBaker.set_colliders_enabled(self, enabled)
 
 func set_enemy_targets(pool: Array[Node3D]) -> void:
 	_enemy_targets = pool
@@ -497,6 +501,7 @@ func _process(delta: float) -> void:
 		if _death_t >= 4.6:
 			alive = false
 			visible = false
+			CollisionBaker.set_colliders_enabled(self, false)
 		return
 
 	if _vfx == null:
@@ -552,6 +557,7 @@ class _CapitalSubsystem extends Node3D:
 		for m in target_meshes:
 			if m != null and is_instance_valid(m):
 				m.visible = false
+				CollisionBaker.set_colliders_enabled(m, false)
 		_spawn_wreckage()
 		if parent_cap != null and is_instance_valid(parent_cap):
 			parent_cap._on_sub_destroyed(self, from_player)

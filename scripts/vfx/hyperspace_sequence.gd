@@ -7,7 +7,7 @@ extends Node3D
 
 const MIN_CINEMATIC_TIME: float = 2.6
 const EXIT_BURST_DURATION: float = 0.55
-const VORTEX_PITCH_DEG: float = 9.5
+const VORTEX_PITCH_DEG: float = 0.0
 
 const TUNNEL_SFX_PATH: String = "res://assets/fotg/sfx/hyperspace_tunnel.mp3"
 const EXIT_SFX_PATH: String = "res://assets/fotg/sfx/hyperspace_exit.mp3"
@@ -382,6 +382,7 @@ var _vortex_light: OmniLight3D = null
 var _hull_key_light: DirectionalLight3D = null
 var _hull_rim_light: DirectionalLight3D = null
 var _player_ship: Node3D = null
+var _selected_ship_id: String = "xwing"
 var _player_ext: float = 12.5
 var _wingmen: Array[Dictionary] = []
 var _tunnel_audio: AudioStreamPlayer = null
@@ -542,8 +543,9 @@ func _build_player_ship() -> void:
 	var sid: String = str(SquadronState.selected_ship_id)
 	if not ShipCatalog.SHIPS.has(sid):
 		sid = "xwing"
+	_selected_ship_id = sid
 	var spec: Dictionary = ShipCatalog.get_ship(sid)
-	_player_ext = maxf(6.0, float(spec.get("extent", 12.5)))
+	_player_ext = maxf(4.8, float(spec.get("extent", 12.5)))
 	_player_ship = ShipCatalog.instantiate_glb(
 		str(spec.get("glb", "res://assets/fotg/x-wing.glb")),
 		_player_ext,
@@ -575,25 +577,24 @@ func _build_camera() -> void:
 	add_child(_camera)
 	_position_hero_camera(0.0)
 
-func _position_hero_camera(t: float) -> void:
+func _position_hero_camera(_t: float) -> void:
 	if _camera == null:
 		return
-	var sway_x: float = sin(t * 1.65) * (_player_ext * 0.010)
-	var sway_y: float = sin(t * 2.30 + 0.7) * (_player_ext * 0.008)
-	var vib_x: float = sin(t * 38.0) * (_player_ext * 0.0018)
-	var vib_y: float = cos(t * 47.0) * (_player_ext * 0.0018)
-	if _bursting:
-		vib_x *= 2.8
-		vib_y *= 2.8
-	# Rogue One low-rear dorsal framing: engine nacelles/astromech/cannons fill lower ~35% cleanly
-	var cam_pos := Vector3(sway_x + vib_x, _player_ext * 0.255 + sway_y + vib_y, _player_ext * 0.56)
-	var look_pt := Vector3(sway_x * 0.2, _player_ext * 0.16, -_player_ext * 3.0)
+	var prof: Dictionary = ShipCatalog.get_chase_camera_profile(_selected_ship_id)
+	var back_d: float = float(prof.get("back", 1.42)) * _player_ext
+	var h_off: float = float(prof.get("height", 0.26)) * _player_ext
+	var look_up: float = float(prof.get("look_up", 0.08)) * _player_ext
+	var cam_pos := Vector3(0.0, h_off, back_d)
+	var look_pt := Vector3(0.0, look_up, -_player_ext * 3.2)
 	_camera.look_at_from_position(cam_pos, look_pt, Vector3.UP)
 
 func _build_tunnel_and_starlines() -> void:
+	var prof: Dictionary = ShipCatalog.get_chase_camera_profile(_selected_ship_id)
+	var back_d: float = float(prof.get("back", 1.42)) * _player_ext
+	var h_off: float = float(prof.get("height", 0.26)) * _player_ext
 	_vortex_pivot = Node3D.new()
 	_vortex_pivot.name = "VortexPivot"
-	_vortex_pivot.position = Vector3(0.0, _player_ext * 0.255, _player_ext * 0.56)
+	_vortex_pivot.position = Vector3(0.0, h_off, back_d)
 	_vortex_pivot.rotation_degrees = Vector3(VORTEX_PITCH_DEG, 0.0, 0.0)
 	add_child(_vortex_pivot)
 
@@ -809,7 +810,7 @@ func _spawn_wingmen_now(do_spawn: bool) -> void:
 	for i in range(mini(ids.size(), slots.size())):
 		var wid: String = ids[i]
 		var wspec: Dictionary = ShipCatalog.get_ship(wid)
-		var wext: float = maxf(6.0, float(wspec.get("extent", 12.0)))
+		var wext: float = maxf(4.8, float(wspec.get("extent", 12.0)))
 		var wnode: Node3D = ShipCatalog.instantiate_glb(
 			str(wspec.get("glb", "res://assets/fotg/x-wing.glb")),
 			wext,
@@ -838,9 +839,8 @@ func _place_wingmen_at(burst_push: float) -> void:
 		if wn == null or not is_instance_valid(wn):
 			continue
 		var bp: Vector3 = wm["base"] as Vector3
-		var ph: float = float(wm["phase"])
-		wn.position = bp + Vector3(sin(_elapsed * 1.4 + ph) * 0.9, cos(_elapsed * 1.8 + ph) * 0.6, -burst_push * 18.0)
-		wn.rotation_degrees = Vector3(0.0, 0.0, sin(_elapsed * 1.1 + ph) * 4.0)
+		wn.position = bp + Vector3(0.0, 0.0, -burst_push * 18.0)
+		wn.rotation_degrees = Vector3.ZERO
 
 func _build_status_ui() -> void:
 	_ui_layer = CanvasLayer.new()

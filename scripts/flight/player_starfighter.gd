@@ -69,6 +69,7 @@ var paused: bool = false
 var suppress_cam_update: bool = false
 var headlights_enabled: bool = false
 var _headlight_spot: SpotLight3D = null
+var _headlight_fill: SpotLight3D = null
 var _headlight_cones: Array[MeshInstance3D] = []
 var _cam_prof: Dictionary = {}
 var _in_preview: bool = false
@@ -200,6 +201,13 @@ var _torpedo_markers: Array[Marker3D] = []
 var _torp_i: int = 0
 var _pad_y_prev: bool = false
 
+# Live rotating astromech dome runtime
+var _astromech_dome: Node3D = null
+var _astro_base_yaw: float = 0.0
+var _astro_hold_t: float = 2.0
+var _astro_target_yaw: float = 0.0
+var _astro_rng := RandomNumberGenerator.new()
+
 # Episode III Buzz Droid Discord Missile Swarm & Astromech Head Pop-Off
 const BUZZ_SHIPS: Array[String] = ["eta2_anakin", "eta2_obiwan", "eta2_ahsoka", "eta2_mace", "eta2_mustafar", "eta2_utapau", "arc170"]
 var _buzz_next_timer: float = 60.0
@@ -278,6 +286,12 @@ func setup(p_ship_id: String, p_faction: String, p_vfx: SpaceVFX) -> void:
 	_wings_folded = false
 	_wings_want_prev = false
 	_wings_fold_t = 0.0
+	_astro_rng.randomize()
+	_astromech_dome = ShipCatalog.find_astromech_dome(_model)
+	if _astromech_dome != null:
+		_astro_base_yaw = _astromech_dome.rotation.y
+		_astro_target_yaw = 0.0
+		_astro_hold_t = _astro_rng.randf_range(2.2, 5.4)
 	_buzz_next_timer = randf_range(38.0, 82.0)
 	_clear_buzz_state()
 
@@ -417,6 +431,8 @@ func _exit_tree() -> void:
 		VRManager.recenter_requested.disconnect(_on_vr_recenter)
 
 func _on_vr_state_changed(active: bool, preview_mode: bool) -> void:
+	if _headlight_spot != null and is_instance_valid(_headlight_spot):
+		_headlight_spot.shadow_enabled = (not (active or preview_mode)) and (not SquadronState.is_mobile_mode())
 	if active or preview_mode:
 		if vr_rig == null:
 			_enable_cockpit_rig()
@@ -471,6 +487,44 @@ func get_active_camera() -> Camera3D:
 
 func set_enemy_targets(list: Array[Node3D]) -> void:
 	_targets_ref = list
+	_bind_target_kill_signals()
+
+func _bind_target_kill_signals() -> void:
+	for t in _targets_ref:
+		if t != null and is_instance_valid(t) and t.has_signal("destroyed"):
+			if not t.is_connected("destroyed", _on_target_destroyed):
+				t.connect("destroyed", _on_target_destroyed)
+
+func _on_target_destroyed(_unit: Variant = null, by_player: bool = false) -> void:
+	if by_player and alive:
+		trigger_astromech_alert()
+
+func notify_kill() -> void:
+	if alive:
+		trigger_astromech_alert()
+
+func trigger_astromech_alert() -> void:
+	if _astromech_dome == null or not is_instance_valid(_astromech_dome):
+		return
+	var dir_sign: float = -1.0 if _astro_target_yaw >= 0.0 else 1.0
+	if absf(_astro_target_yaw) < 0.15:
+		dir_sign = -1.0 if _astro_rng.randf() < 0.5 else 1.0
+	_astro_target_yaw = deg_to_rad(dir_sign * 135.0)
+	_astro_hold_t = _astro_rng.randf_range(1.2, 2.2)
+
+func _update_astromech(delta: float) -> void:
+	if _astromech_dome == null or not is_instance_valid(_astromech_dome) or _buzz_head_popped:
+		return
+	var desired_yaw: float = _astro_base_yaw + _astro_target_yaw
+	var cur_yaw: float = _astromech_dome.rotation.y
+	if absf(desired_yaw - cur_yaw) > 0.004:
+		_astromech_dome.rotation.y = move_toward(cur_yaw, desired_yaw, 3.2 * delta)
+	else:
+		_astromech_dome.rotation.y = desired_yaw
+		_astro_hold_t -= delta
+		if _astro_hold_t <= 0.0:
+			_astro_hold_t = _astro_rng.randf_range(2.2, 5.4)
+			_astro_target_yaw = deg_to_rad(_astro_rng.randf_range(-115.0, 115.0))
 
 func set_atmosphere_feel(reentry: float, turb: float, slipstream: float) -> void:
 	_atmo_reentry = clampf(reentry, 0.0, 1.0)
@@ -540,18 +594,32 @@ func _build_headlights() -> void:
 	headlights_enabled = false
 	_headlight_spot = SpotLight3D.new()
 	_headlight_spot.name = "HeadlightSpot"
-	_headlight_spot.position = Vector3(0.0, _extent * 0.02, -_extent * 0.34)
-	_headlight_spot.spot_range = 480.0
-	_headlight_spot.spot_angle = 28.0
-	_headlight_spot.spot_attenuation = 1.0
-	_headlight_spot.light_energy = 28.0
-	_headlight_spot.light_color = Color(0.88, 0.96, 1.0)
-	_headlight_spot.shadow_enabled = not VRManager.is_vr_or_preview()
-	_headlight_spot.shadow_bias = 0.06
+	_headlight_spot.position = Vector3(0.0, -_extent * 0.02, -_extent * 0.58)
+	_headlight_spot.spot_range = 780.0
+	_headlight_spot.spot_angle = 32.0
+	_headlight_spot.spot_attenuation = 0.50
+	_headlight_spot.light_energy = 95.0
+	_headlight_spot.light_color = Color(0.92, 0.97, 1.0)
+	_headlight_spot.shadow_enabled = (not VRManager.is_vr_or_preview()) and (not SquadronState.is_mobile_mode())
+	_headlight_spot.shadow_bias = 0.14
+	_headlight_spot.shadow_normal_bias = 1.6
 	_headlight_spot.shadow_blur = 1.2
 	_headlight_spot.light_volumetric_fog_energy = 3.2
 	_headlight_spot.visible = false
 	add_child(_headlight_spot)
+
+	_headlight_fill = SpotLight3D.new()
+	_headlight_fill.name = "HeadlightFill"
+	_headlight_fill.position = Vector3(0.0, 0.0, -_extent * 0.56)
+	_headlight_fill.spot_range = 240.0
+	_headlight_fill.spot_angle = 48.0
+	_headlight_fill.spot_attenuation = 0.65
+	_headlight_fill.light_energy = 18.0
+	_headlight_fill.light_color = Color(0.90, 0.96, 1.0)
+	_headlight_fill.shadow_enabled = false
+	_headlight_fill.light_volumetric_fog_energy = 1.8
+	_headlight_fill.visible = false
+	add_child(_headlight_fill)
 
 	_headlight_cones.clear()
 	var cone_len: float = 85.0
@@ -578,7 +646,7 @@ func _build_headlights() -> void:
 		cone_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		cone_mi.layers = _ext_layer()
 		cone_mi.rotation_degrees = Vector3(90.0, 0.0, 0.0)
-		cone_mi.position = Vector3(side * _extent * 0.14, _extent * 0.01, -_extent * 0.36 - cone_len * 0.5)
+		cone_mi.position = Vector3(side * _extent * 0.14, -_extent * 0.01, -_extent * 0.48 - cone_len * 0.5)
 		cone_mi.visible = false
 		add_child(cone_mi)
 		_headlight_cones.append(cone_mi)
@@ -588,6 +656,8 @@ func set_headlights_enabled(on: bool, silent: bool = false) -> void:
 	var vis: bool = on and alive
 	if _headlight_spot != null and is_instance_valid(_headlight_spot):
 		_headlight_spot.visible = vis
+	if _headlight_fill != null and is_instance_valid(_headlight_fill):
+		_headlight_fill.visible = vis and (not SquadronState.is_mobile_mode())
 	for cone_mi in _headlight_cones:
 		if cone_mi != null and is_instance_valid(cone_mi):
 			cone_mi.visible = vis
@@ -713,6 +783,8 @@ func _clear_buzz_state() -> void:
 	_buzz_head_delay = 0.0
 	_buzz_sfx_cd = 0.0
 	_buzz_preview_mode = false
+	if _astromech_dome != null and is_instance_valid(_astromech_dome):
+		_astromech_dome.visible = true
 
 func _make_discord_missile() -> Node3D:
 	var root := Node3D.new()
@@ -959,6 +1031,8 @@ func _pop_astromech_head() -> void:
 	if _buzz_head_popped:
 		return
 	_buzz_head_popped = true
+	if _astromech_dome != null and is_instance_valid(_astromech_dome):
+		_astromech_dome.visible = false
 	var sock_l := _get_astromech_socket_local()
 	var sock_w := _model.to_global(sock_l) if _model != null else to_global(sock_l)
 	var parent_n := get_parent()
@@ -1193,6 +1267,7 @@ func trigger_ability(slot: int) -> void:
 		add_camera_shake(0.28)
 		punch_fov(6.0)
 		FlightAudio.play_sfx("afterburner", -8.0)
+		trigger_astromech_alert()
 		if _buzz_droids.size() > 0 or _buzz_missile_active:
 			shake_off_buzz_droids("boost")
 	elif ab == "torpedo":
@@ -1544,6 +1619,7 @@ func apply_damage(dmg: float) -> void:
 	_ck_alert_col = Color(0.24, 0.88, 1.0) if (dmg <= 0.0 and shield_hit) else Color(1.0, 0.18, 0.14)
 	if vr_rig != null:
 		vr_rig.trigger_damage_flash(_ck_alert_col)
+	trigger_astromech_alert()
 	player_damaged.emit(dmg)
 	if hull <= 0.0:
 		_trigger_death()
@@ -1562,6 +1638,8 @@ func _trigger_death() -> void:
 		_desktop_cockpit.visible = false
 	if _headlight_spot != null and is_instance_valid(_headlight_spot):
 		_headlight_spot.visible = false
+	if _headlight_fill != null and is_instance_valid(_headlight_fill):
+		_headlight_fill.visible = false
 	for cone_mi in _headlight_cones:
 		if cone_mi != null and is_instance_valid(cone_mi):
 			cone_mi.visible = false
@@ -1606,9 +1684,16 @@ func _do_respawn() -> void:
 		_model.visible = (cam_mode != 2 or vr_rig == null)
 	if _headlight_spot != null and is_instance_valid(_headlight_spot):
 		_headlight_spot.visible = headlights_enabled
+	if _headlight_fill != null and is_instance_valid(_headlight_fill):
+		_headlight_fill.visible = headlights_enabled and (not SquadronState.is_mobile_mode())
 	for cone_mi in _headlight_cones:
 		if cone_mi != null and is_instance_valid(cone_mi):
 			cone_mi.visible = headlights_enabled
+	if _astromech_dome != null and is_instance_valid(_astromech_dome):
+		_astromech_dome.visible = true
+		_astromech_dome.rotation.y = _astro_base_yaw
+		_astro_target_yaw = 0.0
+		_astro_hold_t = _astro_rng.randf_range(2.2, 5.4)
 	_sync_camera_mode_state(true)
 	player_respawned.emit()
 	hud_notice.emit("REINFORCEMENT LAUNCHED", Color(0.45, 0.96, 0.65), 1.8)
@@ -1632,7 +1717,11 @@ func _update_target_lock(delta: float) -> void:
 	var best_score := 99999.0
 	var fwd := -global_transform.basis.z
 	for t in _targets_ref:
-		if not is_instance_valid(t) or not bool(t.get("alive")):
+		if not is_instance_valid(t):
+			continue
+		if t.has_signal("destroyed") and not t.is_connected("destroyed", _on_target_destroyed):
+			t.connect("destroyed", _on_target_destroyed)
+		if not bool(t.get("alive")):
 			continue
 		if str(t.get("faction")) == faction:
 			continue
@@ -2037,6 +2126,7 @@ func _process(raw_delta: float) -> void:
 	if enable_engine_audio:
 		FlightAudio.update_engine(speed / maxf(1.0, base_speed), boost_t > 0.0)
 	_update_wing_fold(delta)
+	_update_astromech(delta)
 	_update_buzz_visuals_and_debris(delta, true)
 	_update_speed_dust(delta)
 	_update_target_lock(delta)

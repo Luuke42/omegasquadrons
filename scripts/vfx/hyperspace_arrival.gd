@@ -221,7 +221,7 @@ func _capture_player_frame() -> void:
 	_origin_pos = _player.global_position
 	_spawn_basis = _player.global_transform.basis.orthonormalized()
 	var ext_v = _player.get("_extent")
-	_player_ext = maxf(6.0, float(ext_v)) if ext_v != null else 12.5
+	_player_ext = maxf(4.8, float(ext_v)) if ext_v != null else 12.5
 	var raw_fwd := -_spawn_basis.z
 	_flat_fwd = Vector3(raw_fwd.x, 0.0, raw_fwd.z)
 	if _flat_fwd.length_squared() < 0.01:
@@ -260,8 +260,16 @@ func _compute_hero_cam() -> Dictionary:
 	var b := _player.global_transform.basis.orthonormalized()
 	var fwd := -b.z
 	var up := b.y
-	var cam_pos := p_pos - fwd * (_player_ext * 0.56) + up * (_player_ext * 0.255)
-	var look_pt := p_pos + fwd * (_player_ext * 3.0) + up * (_player_ext * 0.16)
+	var raw_sid = _player.get("ship_id")
+	var sid: String = str(raw_sid) if (raw_sid != null and not str(raw_sid).is_empty()) else str(SquadronState.selected_ship_id)
+	if not ShipCatalog.SHIPS.has(sid):
+		sid = "xwing"
+	var prof: Dictionary = ShipCatalog.get_chase_camera_profile(sid)
+	var back_d: float = float(prof.get("back", 1.42)) * _player_ext
+	var h_off: float = float(prof.get("height", 0.26)) * _player_ext
+	var look_up: float = float(prof.get("look_up", 0.08)) * _player_ext
+	var cam_pos := p_pos - fwd * back_d + up * h_off
+	var look_pt := p_pos + fwd * (_player_ext * 3.2) + up * look_up
 	return {"pos": cam_pos, "look": look_pt, "fov": 64.0}
 
 func _build_exit_dome_and_light() -> void:
@@ -356,7 +364,7 @@ func _spawn_escort_wingmen(is_preview: bool) -> void:
 	for i in range(mini(ids.size(), slots.size())):
 		var wid: String = ids[i]
 		var wspec: Dictionary = ShipCatalog.get_ship(wid)
-		var wext: float = maxf(6.0, float(wspec.get("extent", 12.0)))
+		var wext: float = maxf(4.8, float(wspec.get("extent", 12.0)))
 		var wnode: Node3D = ShipCatalog.instantiate_glb(
 			str(wspec.get("glb", "res://assets/fotg/x-wing.glb")),
 			wext,

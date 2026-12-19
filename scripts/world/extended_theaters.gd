@@ -421,6 +421,7 @@ class ReactorCoreTarget extends Node3D:
 			alive = false
 			hp = 0.0
 			visible = false
+			CollisionBaker.set_colliders_enabled(self, false)
 			var wp := global_position
 			if _vfx != null:
 				_vfx.spawn_explosion(wp, 7.5 if is_shield_gen else 11.5, Color(0.28, 0.88, 1.0) if is_shield_gen else Color(1.0, 0.62, 0.18), true)
@@ -627,6 +628,7 @@ func _spawn_standing_vulture(parent: Node3D, pos: Vector3, yaw_deg: float, phase
 	if not FileAccess.file_exists("res://assets/fotg/vulture.glb"):
 		return
 	var vd := ShipCatalog.instantiate_glb("res://assets/fotg/vulture.glb", 26.0, yaw_deg, false)
+	vd.name = "StandingVulture"
 	vd.position = pos
 	CinemaFX._disable_shadow_recursive(vd)
 	parent.add_child(vd)
@@ -855,6 +857,7 @@ func build_flyable_lucrehulk(
 		extra_subs.append(sg)
 		radar_contacts.append({"node": sg, "team": "capital"})
 
+	CollisionBaker.attach_mesh_colliders(root, 2, false, 2.5)
 	return root
 
 func build_theater(
@@ -907,11 +910,12 @@ func _build_lucrehulk_dock(
 		spire_node.position = Vector3(110.0, 0.0, -1950.0)
 		spire_node.scale = Vector3.ONE
 		root.add_child(spire_node)
+		CollisionBaker.attach_mesh_colliders(spire_node, 2, false, 3.0)
 
 	var docked_specs := [
-		["res://assets/fotg/lucrehulk.glb", 920.0, Vector3(-680.0, 480.0, -1450.0), 18.0],
-		["res://assets/og/bblucrehulk.glb", 880.0, Vector3(880.0, 180.0, -1480.0), -26.0],
-		["res://assets/fotg/lucrehulk.glb", 840.0, Vector3(790.0, -410.0, -1380.0), -14.0],
+		["res://assets/fotg/lucrehulk.glb", 1120.0, Vector3(-760.0, 520.0, -1480.0), 18.0],
+		["res://assets/og/bblucrehulk.glb", 1100.0, Vector3(960.0, 210.0, -1520.0), -26.0],
+		["res://assets/fotg/lucrehulk.glb", 1100.0, Vector3(860.0, -440.0, -1420.0), -14.0],
 	]
 	for ds in docked_specs:
 		var gp: String = str(ds[0])
@@ -920,6 +924,7 @@ func _build_lucrehulk_dock(
 			lh.position = ds[2]
 			CinemaFX._disable_shadow_recursive(lh)
 			root.add_child(lh)
+			CollisionBaker.attach_mesh_colliders(lh, 2, false, 3.0)
 			if perch_ctrl != null:
 				perch_ctrl.populate_cis_capital(lh, gp, float(ds[1]), "vulture", 440.0)
 
@@ -927,13 +932,14 @@ func _build_lucrehulk_dock(
 
 	for es in [
 		["res://assets/fotg/venator.glb", 680.0, Vector3(-640.0, 90.0, -280.0), 152.0],
-		["res://assets/og/acclamator.glb", 420.0, Vector3(580.0, 40.0, -340.0), -148.0],
+		["res://assets/og/acclamator.glb", 620.0, Vector3(660.0, 40.0, -340.0), -148.0],
 	]:
 		if FileAccess.file_exists(str(es[0])):
 			var ship := ShipCatalog.instantiate_glb(str(es[0]), float(es[1]), float(es[3]))
 			ship.position = es[2]
 			CinemaFX._disable_shadow_recursive(ship)
 			root.add_child(ship)
+			CollisionBaker.attach_mesh_colliders(ship, 2, false, 3.0)
 	vfx.spawn_explosion(Vector3(-420.0, 260.0, -1180.0), 5.2, Color(1.0, 0.56, 0.14))
 	vfx.spawn_explosion(Vector3(490.0, 185.0, -1090.0), 4.8, Color(1.0, 0.48, 0.12))
 
@@ -978,18 +984,20 @@ func _build_fondor(root: Node3D, vfx: SpaceVFX) -> void:
 	isd_dock.position = Vector3(0.0, -10.0, 0.0)
 	CinemaFX._disable_shadow_recursive(isd_dock)
 	dock.add_child(isd_dock)
+	CollisionBaker.attach_mesh_colliders(dock, 2, false, 2.5)
 
 	for st in [
 		["res://assets/og/golan1.glb", 260.0, Vector3(-620.0, 210.0, -520.0), 32.0],
 		["res://assets/og/golan2.glb", 320.0, Vector3(640.0, 160.0, -860.0), -44.0],
 		["res://assets/og/golan3.glb", 360.0, Vector3(-480.0, -80.0, -1240.0), 18.0],
-		["res://assets/og/raider_corvette.glb", 160.0, Vector3(380.0, 90.0, -280.0), -138.0],
+		["res://assets/og/raider_corvette.glb", 185.0, Vector3(380.0, 90.0, -280.0), -138.0],
 	]:
 		if FileAccess.file_exists(str(st[0])):
 			var sn := ShipCatalog.instantiate_glb(str(st[0]), float(st[1]), float(st[3]))
 			sn.position = st[2]
 			CinemaFX._disable_shadow_recursive(sn)
 			root.add_child(sn)
+			CollisionBaker.attach_mesh_colliders(sn, 2, false, 2.5)
 	vfx.spawn_explosion(Vector3(165.0, 185.0, -520.0), 4.6, Color(1.0, 0.56, 0.14))
 
 func _build_star_forge(root: Node3D, vfx: SpaceVFX) -> void:
@@ -1002,6 +1010,7 @@ func _build_star_forge(root: Node3D, vfx: SpaceVFX) -> void:
 	var smat := ShaderMaterial.new()
 	smat.shader = star_sh
 	var star_mi := MeshInstance3D.new()
+	star_mi.name = "StarForgeSunGlow"
 	var sm := SphereMesh.new()
 	sm.radius = 680.0
 	sm.height = 1360.0
@@ -1018,6 +1027,7 @@ func _build_star_forge(root: Node3D, vfx: SpaceVFX) -> void:
 	var cmat := ShaderMaterial.new()
 	cmat.shader = cor_sh
 	var cor_mi := MeshInstance3D.new()
+	cor_mi.name = "StarForgeCoronaGlow"
 	var csm := SphereMesh.new()
 	csm.radius = 860.0
 	csm.height = 1720.0
@@ -1037,6 +1047,7 @@ func _build_star_forge(root: Node3D, vfx: SpaceVFX) -> void:
 	bmat.set_shader_parameter("core_col", Color(1.0, 0.94, 0.68))
 	bmat.set_shader_parameter("intensity", 4.2)
 	_star_forge_beam = MeshInstance3D.new()
+	_star_forge_beam.name = "StarForgePlasmaBeam"
 	var bcm := CylinderMesh.new()
 	bcm.top_radius = 48.0
 	bcm.bottom_radius = 120.0
@@ -1053,11 +1064,12 @@ func _build_star_forge(root: Node3D, vfx: SpaceVFX) -> void:
 		sf.position = sf_pos
 		CinemaFX._disable_shadow_recursive(sf)
 		root.add_child(sf)
+		CollisionBaker.attach_mesh_colliders(sf, 2, false, 3.0)
 
 	for ar in [
-		["res://assets/og/sith_battlecruiser.glb", 780.0, Vector3(-560.0, 220.0, -980.0), -28.0],
-		["res://assets/og/sith_destroyer.glb", 540.0, Vector3(620.0, 180.0, -860.0), 32.0],
-		["res://assets/og/centurion.glb", 620.0, Vector3(-420.0, 60.0, -320.0), 152.0],
+		["res://assets/og/sith_battlecruiser.glb", 900.0, Vector3(-620.0, 225.0, -1040.0), -28.0],
+		["res://assets/og/sith_destroyer.glb", 680.0, Vector3(680.0, 185.0, -920.0), 32.0],
+		["res://assets/og/centurion.glb", 720.0, Vector3(-480.0, 60.0, -340.0), 152.0],
 		["res://assets/og/ebon_hawk.glb", 38.0, Vector3(68.0, 118.0, 240.0), 16.0],
 	]:
 		if FileAccess.file_exists(str(ar[0])):
@@ -1065,6 +1077,7 @@ func _build_star_forge(root: Node3D, vfx: SpaceVFX) -> void:
 			s.position = ar[2]
 			CinemaFX._disable_shadow_recursive(s)
 			root.add_child(s)
+			CollisionBaker.attach_mesh_colliders(s, 2, false, 2.5)
 	vfx.spawn_explosion(Vector3(-220.0, 220.0, -680.0), 5.4, Color(1.0, 0.56, 0.14))
 
 func _build_geonosis_rings(root: Node3D, vfx: SpaceVFX, tumbling_asteroids: Array) -> void:
@@ -1074,6 +1087,7 @@ func _build_geonosis_rings(root: Node3D, vfx: SpaceVFX, tumbling_asteroids: Arra
 	var rmat := ShaderMaterial.new()
 	rmat.shader = rsh
 	var rdisc := MeshInstance3D.new()
+	rdisc.name = "GeonosisPlanetRingDust"
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(7800.0, 7800.0)
 	rdisc.mesh = pm
@@ -1102,6 +1116,7 @@ func _build_geonosis_rings(root: Node3D, vfx: SpaceVFX, tumbling_asteroids: Arra
 			an.position.z -= 280.0
 		CinemaFX._disable_shadow_recursive(an)
 		root.add_child(an)
+		CollisionBaker.attach_mesh_colliders(an, 2, true, 3.0)
 		tumbling_asteroids.append({"node": an, "spin": Vector3(rng.randf_range(-0.18, 0.18), rng.randf_range(-0.22, 0.22), rng.randf_range(-0.15, 0.15))})
 
 	vfx.spawn_seismic_charge(Vector3(64.0, 118.0, -280.0), Vector3.ZERO, "empire", true, true)
@@ -1113,6 +1128,7 @@ func _build_mustafar(surface_root: Node3D, vfx: SpaceVFX) -> void:
 	var lmat := ShaderMaterial.new()
 	lmat.shader = lava_sh
 	var sea := MeshInstance3D.new()
+	sea.name = "MustafarLavaCaldera"
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(9600.0, 9600.0)
 	sea.mesh = pm
@@ -1120,6 +1136,7 @@ func _build_mustafar(surface_root: Node3D, vfx: SpaceVFX) -> void:
 	sea.position = Vector3(0.0, -135.0, -1200.0)
 	sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	surface_root.add_child(sea)
+	CollisionBaker.attach_mesh_colliders(sea, 2, false, 2.5)
 
 	# Sculpted obsidian-basalt volcanic crag clusters anchored cleanly into the lava caldera
 	var rng := RandomNumberGenerator.new()
@@ -1139,6 +1156,7 @@ func _build_mustafar(surface_root: Node3D, vfx: SpaceVFX) -> void:
 			hcrag.position = Vector3(hp.x, hcy, hp.y)
 			CinemaFX._disable_shadow_recursive(hcrag)
 			surface_root.add_child(hcrag)
+			CollisionBaker.attach_mesh_colliders(hcrag, 2, false, 3.0)
 		for i in range(18):
 			var side := -1.0 if i % 2 == 0 else 1.0
 			var bx := side * rng.randf_range(290.0, 1280.0)
@@ -1152,6 +1170,7 @@ func _build_mustafar(surface_root: Node3D, vfx: SpaceVFX) -> void:
 			crag.position = Vector3(bx, cy_off, bz)
 			CinemaFX._disable_shadow_recursive(crag)
 			surface_root.add_child(crag)
+			CollisionBaker.attach_mesh_colliders(crag, 2, false, 3.0)
 
 	# Episode III Klegger Corp Mustafar Mining Complex + twin lava collector arms
 	if FileAccess.file_exists("res://assets/env/mustafar_mining_complex.glb"):
@@ -1162,6 +1181,7 @@ func _build_mustafar(surface_root: Node3D, vfx: SpaceVFX) -> void:
 		mine.position = Vector3(mine_xz.x, mine_y, mine_xz.y)
 		CinemaFX._disable_shadow_recursive(mine)
 		surface_root.add_child(mine)
+		CollisionBaker.attach_mesh_colliders(mine, 2, false, 2.5)
 
 	var lava_bounce := OmniLight3D.new()
 	lava_bounce.light_color = Color(1.0, 0.44, 0.10)
@@ -1189,6 +1209,7 @@ func _build_ds2_reactor(root: Node3D, vfx: SpaceVFX, radar_contacts: Array, enem
 		chamber.position = _reactor_core_pos
 		chamber.scale = Vector3.ONE
 		root.add_child(chamber)
+		CollisionBaker.attach_mesh_colliders(chamber, 2, false, 2.5)
 
 	# 2. Seamless 145.0m Chamfered Octagonal Superstructure Access Shafts tiled along entry (+Z) & escape (-Z)
 	var shaft_offsets: Array[float] = [283.5, 428.5, 573.5, 718.5, -283.5, -428.5, -573.5, -718.5, -863.5, -1008.5]
@@ -1200,6 +1221,7 @@ func _build_ds2_reactor(root: Node3D, vfx: SpaceVFX, radar_contacts: Array, enem
 			tile.position = Vector3(0.0, cy, tz)
 			tile.scale = Vector3.ONE
 			root.add_child(tile)
+			CollisionBaker.attach_mesh_colliders(tile, 2, false, 2.5)
 		if si % 2 == 0:
 			var lgt := OmniLight3D.new()
 			lgt.light_color = Color(0.45, 0.80, 1.0)
@@ -1240,19 +1262,20 @@ func _build_ds2_reactor(root: Node3D, vfx: SpaceVFX, radar_contacts: Array, enem
 
 func _build_vong_coruscant(root: Node3D, vfx: SpaceVFX) -> void:
 	for ar in [
-		["res://assets/og/vong_worldship.glb", 1750.0, Vector3(0.0, 195.0, -1650.0), -22.0],
-		["res://assets/og/vong_dreadnought.glb", 680.0, Vector3(-560.0, 130.0, -780.0), 18.0],
-		["res://assets/og/vong_miid_roik.glb", 540.0, Vector3(580.0, 165.0, -860.0), -28.0],
-		["res://assets/og/vong_matalok.glb", 420.0, Vector3(-240.0, -60.0, -1120.0), 12.0],
+		["res://assets/og/vong_worldship.glb", 2200.0, Vector3(0.0, 220.0, -1850.0), -22.0],
+		["res://assets/og/vong_dreadnought.glb", 880.0, Vector3(-640.0, 130.0, -840.0), 18.0],
+		["res://assets/og/vong_miid_roik.glb", 660.0, Vector3(640.0, 165.0, -900.0), -28.0],
+		["res://assets/og/vong_matalok.glb", 460.0, Vector3(-240.0, -70.0, -1160.0), 12.0],
 		["res://assets/og/vong_heavy_frigate.glb", 360.0, Vector3(320.0, -40.0, -640.0), -18.0],
-		["res://assets/og/vong_station.glb", 480.0, Vector3(680.0, 320.0, -1480.0), 8.0],
-		["res://assets/fotg/mc40.glb", 360.0, Vector3(-420.0, 110.0, -120.0), 156.0],
+		["res://assets/og/vong_station.glb", 520.0, Vector3(740.0, 340.0, -1520.0), 8.0],
+		["res://assets/fotg/mc40.glb", 460.0, Vector3(-460.0, 110.0, -120.0), 156.0],
 	]:
 		if FileAccess.file_exists(str(ar[0])):
 			var sn := ShipCatalog.instantiate_glb(str(ar[0]), float(ar[1]), float(ar[3]))
 			sn.position = ar[2]
 			CinemaFX._disable_shadow_recursive(sn)
 			root.add_child(sn)
+			CollisionBaker.attach_mesh_colliders(sn, 2, false, 3.0)
 	vfx.spawn_explosion(Vector3(-190.0, 145.0, -580.0), 5.6, Color(1.0, 0.42, 0.14))
 	vfx.spawn_explosion(Vector3(280.0, 110.0, -720.0), 4.6, Color(1.0, 0.52, 0.18))
 
@@ -1265,6 +1288,7 @@ func _build_starkiller_base(root: Node3D, vfx: SpaceVFX) -> void:
 		sk.rotation_degrees = Vector3(0.0, 18.0, 0.0)
 		CinemaFX._disable_shadow_recursive(sk)
 		root.add_child(sk)
+		CollisionBaker.attach_mesh_colliders(sk, 2, false, 4.0)
 	var beam_sh := Shader.new()
 	beam_sh.code = PLASMA_BEAM_SHADER
 	var bmat := ShaderMaterial.new()
@@ -1273,6 +1297,7 @@ func _build_starkiller_base(root: Node3D, vfx: SpaceVFX) -> void:
 	bmat.set_shader_parameter("core_col", Color(1.0, 0.88, 0.84))
 	bmat.set_shader_parameter("intensity", 4.6)
 	_starkiller_beam = MeshInstance3D.new()
+	_starkiller_beam.name = "StarkillerPlasmaBeam"
 	var cm := CylinderMesh.new()
 	cm.top_radius = 68.0
 	cm.bottom_radius = 112.0
@@ -1291,29 +1316,32 @@ func _build_starkiller_base(root: Node3D, vfx: SpaceVFX) -> void:
 	for s in [-1.0, 1.0]:
 		var s_f := float(s)
 		if FileAccess.file_exists("res://assets/og/finalizer.glb"):
-			var fn := ShipCatalog.instantiate_glb("res://assets/og/finalizer.glb", 660.0, -28.0 * s_f)
-			fn.position = Vector3(s_f * 460.0, 155.0, -760.0)
+			var fn := ShipCatalog.instantiate_glb("res://assets/og/finalizer.glb", 880.0, -28.0 * s_f)
+			fn.position = Vector3(s_f * 580.0, 175.0, -860.0)
 			CinemaFX._disable_shadow_recursive(fn)
 			root.add_child(fn)
+			CollisionBaker.attach_mesh_colliders(fn, 2, false, 3.0)
 	vfx.spawn_explosion(Vector3(140.0, 120.0, -580.0), 5.0, Color(1.0, 0.36, 0.12))
 
 func _build_supremacy_dqar(root: Node3D, vfx: SpaceVFX) -> void:
 	if FileAccess.file_exists("res://assets/og/supremacy.glb"):
-		var sup := ShipCatalog.instantiate_glb("res://assets/og/supremacy.glb", 2650.0, -12.0)
-		sup.position = Vector3(0.0, 125.0, -1420.0)
+		var sup := ShipCatalog.instantiate_glb("res://assets/og/supremacy.glb", 2900.0, -12.0)
+		sup.position = Vector3(0.0, 125.0, -1560.0)
 		CinemaFX._disable_shadow_recursive(sup)
 		root.add_child(sup)
+		CollisionBaker.attach_mesh_colliders(sup, 2, false, 4.0)
 	for ep in [
-		Vector3(-920.0, 210.0, -1040.0),
-		Vector3(920.0, 195.0, -1020.0),
-		Vector3(-640.0, -25.0, -760.0),
-		Vector3(640.0, 35.0, -780.0),
+		Vector3(-1080.0, 230.0, -1120.0),
+		Vector3(1080.0, 215.0, -1100.0),
+		Vector3(-780.0, -35.0, -800.0),
+		Vector3(780.0, 45.0, -820.0),
 	]:
 		if FileAccess.file_exists("res://assets/og/finalizer.glb"):
-			var fn := ShipCatalog.instantiate_glb("res://assets/og/finalizer.glb", 540.0, -14.0 if ep.x > 0.0 else 14.0)
+			var fn := ShipCatalog.instantiate_glb("res://assets/og/finalizer.glb", 820.0, -14.0 if ep.x > 0.0 else 14.0)
 			fn.position = ep
 			CinemaFX._disable_shadow_recursive(fn)
 			root.add_child(fn)
+			CollisionBaker.attach_mesh_colliders(fn, 2, false, 3.0)
 	vfx.spawn_explosion(Vector3(-260.0, 145.0, -680.0), 5.2, Color(1.0, 0.56, 0.14))
 
 func _build_exegol(surface_root: Node3D, vfx: SpaceVFX) -> void:
@@ -1345,21 +1373,22 @@ func _build_exegol(surface_root: Node3D, vfx: SpaceVFX) -> void:
 	for i in range(12):
 		var col_i := i % 4
 		var row_i := i / 4
-		var xp := -680.0 + float(col_i) * 450.0 + rng.randf_range(-60.0, 60.0)
-		var yp := 80.0 + float(row_i) * 145.0 + rng.randf_range(-30.0, 30.0)
-		var zp := -680.0 - float(row_i) * 480.0 - rng.randf_range(0.0, 120.0)
+		var xp := -900.0 + float(col_i) * 600.0 + rng.randf_range(-55.0, 55.0)
+		var yp := 80.0 + float(row_i) * 165.0 + rng.randf_range(-28.0, 28.0)
+		var zp := -780.0 - float(row_i) * 620.0 - rng.randf_range(0.0, 120.0)
 		var glb := "res://assets/fotg/isd.glb" if i % 2 == 0 else "res://assets/og/finalizer.glb"
 		if FileAccess.file_exists(glb):
-			var sd := ShipCatalog.instantiate_glb(glb, 460.0, 0.0)
+			var sd := ShipCatalog.instantiate_glb(glb, 640.0, 0.0)
 			sd.position = Vector3(xp, yp, zp)
 			CinemaFX._disable_shadow_recursive(sd)
 			surface_root.add_child(sd)
 			var cannon := _instantiate_exact_glb("res://assets/env/xyston_axial_cannon.glb")
 			if cannon != null:
 				cannon.name = "XystonAxialCannon"
-				cannon.position = Vector3(0.0, -28.0, 62.0)
-				cannon.scale = Vector3.ONE
+				cannon.position = Vector3(0.0, -39.0, 86.0)
+				cannon.scale = Vector3.ONE * 1.39
 				sd.add_child(cannon)
+			CollisionBaker.attach_mesh_colliders(sd, 2, false, 3.0)
 
 	# Real jagged branching electric-blue Force Lightning ribbons!
 	var bsh := Shader.new()
@@ -1375,6 +1404,7 @@ func _build_exegol(surface_root: Node3D, vfx: SpaceVFX) -> void:
 
 	for bi in range(4):
 		var bolt := _build_jagged_force_bolt(900 + bi * 31, 980.0, core_mat, glow_mat)
+		bolt.name = "ExegolLightningBolt_%d" % bi
 		bolt.position = Vector3(-520.0 + float(bi) * 350.0, 340.0, -1040.0 - float(bi % 2) * 320.0)
 		bolt.visible = (bi % 2 == 0)
 		surface_root.add_child(bolt)

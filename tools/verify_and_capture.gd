@@ -1377,9 +1377,9 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		push_error("SELFTEST: missing tools/rebel_voice_filter.py")
 		ok = false
 
-	# 17. v0.10.0 / v0.11.0 / v0.16.0 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
+	# 17. v0.10.0 / v0.11.0 / v0.16.1 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.16.0\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=6"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.16.1\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=6"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -2177,7 +2177,197 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		push_error("SELFTEST: v0160OmegaBrandingUIAndControls main_menu.gd branding mismatch")
 		ok = false
 
-	print("SELFTEST_STATUS: ok=%s (ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=25, v0131RogueOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	# 27. v0.16.1 Real 3D Collisions, Canon Scale, Headlights, Steady Hyperspace Chase, A-Wing Cockpit & Astromechs
+	var prev_map27: String = str(st.get("selected_map_id"))
+	var prev_ship27: String = str(st.get("selected_ship_id"))
+	var prev_era27: String = str(st.get("selected_era"))
+	var prev_fac27: String = str(st.get("selected_faction"))
+	var prev_hyp27: bool = bool(st.get("arriving_from_hyperspace"))
+	var prev_split27: bool = bool(st.get("splitscreen_enabled"))
+	var prev_exp27: bool = bool(st.get("explorer_mode"))
+
+	# 27.1 Death Star 1 real 3D trench collision + zero invisible corridor walls + headlights check
+	st.set("selected_era", "gcw")
+	st.set("selected_faction", "alliance")
+	st.set("selected_map_id", "death_star")
+	st.set("selected_ship_id", "xwing")
+	st.set("arriving_from_hyperspace", false)
+	st.set("splitscreen_enabled", false)
+	st.set("explorer_mode", false)
+	var b27_ds := bat19_scn.instantiate() as Node3D
+	root.add_child(b27_ds)
+	for _pf27 in range(4):
+		await physics_frame
+	var w27: World3D = b27_ds.get_world_3d()
+	var trench_open: Dictionary = CollisionBaker.sweep_player_collision(w27, Vector3(0.0, 56.0, 200.0), Vector3(0.0, 56.0, 100.0), 2.5, 2)
+	var trench_wall: Dictionary = CollisionBaker.sweep_player_collision(w27, Vector3(0.0, 56.0, 120.0), Vector3(85.0, 56.0, 120.0), 2.5, 2)
+	if bool(trench_open.get("hit", true)):
+		push_error("SELFTEST: v0161 Death Star trench open corridor unexpectedly hit (%s)" % str(trench_open))
+		ok = false
+	if not bool(trench_wall.get("hit", false)):
+		push_error("SELFTEST: v0161 Death Star trench wall sweep missed solid wall (%s)" % str(trench_wall))
+		ok = false
+
+	# 27.2 Capital ship real 3D mesh collision (NO invisible bounding sphere wall above flat bow!)
+	var cap27_scr := ResourceLoader.load("res://scripts/flight/capital_ship.gd") as GDScript
+	var isd27: Node3D = cap27_scr.new()
+	isd27.position = Vector3(0.0, 520.0, -520.0)
+	b27_ds.add_child(isd27)
+	isd27.call("setup", "TestISD27", "res://assets/fotg/isd.glb", "empire", 400.0, b27_ds.get("_vfx"), 0.0)
+	isd27.set_process(false)
+	for _pf27c in range(4):
+		await physics_frame
+	var bow_clear: Dictionary = CollisionBaker.sweep_player_collision(w27, isd27.global_position + Vector3(-25.0, 60.0, 80.0), isd27.global_position + Vector3(25.0, 60.0, 80.0), 2.5, 2)
+	var hull_hit: Dictionary = CollisionBaker.sweep_player_collision(w27, isd27.global_position + Vector3(0.0, 85.0, 0.0), isd27.global_position + Vector3(0.0, -5.0, 0.0), 2.5, 2)
+	if bool(bow_clear.get("hit", true)):
+		push_error("SELFTEST: v0161 ISD 60m above flat wedge bow hit invisible collider (%s)" % str(bow_clear))
+		ok = false
+	if not bool(hull_hit.get("hit", false)):
+		push_error("SELFTEST: v0161 ISD center hull sweep missed solid 3D mesh (%s)" % str(hull_hit))
+		ok = false
+	isd27.queue_free()
+
+	# 27.3 Headlights positioned ahead of nose + high output + fill light present
+	var pl27: Node3D = b27_ds.get("_player")
+	if pl27 == null:
+		push_error("SELFTEST: v0161 missing player on Death Star")
+		ok = false
+	else:
+		var hl_spot: SpotLight3D = pl27.get("_headlight_spot") as SpotLight3D
+		var hl_fill: SpotLight3D = pl27.get("_headlight_fill") as SpotLight3D
+		var pl27_ext: float = float(pl27.get("_extent"))
+		if hl_spot == null or hl_fill == null:
+			push_error("SELFTEST: v0161 missing _headlight_spot or _headlight_fill")
+			ok = false
+		else:
+			if hl_spot.position.z >= -pl27_ext * 0.50 or hl_spot.light_energy < 60.0:
+				push_error("SELFTEST: v0161 headlights not ahead of nose or weak energy (z=%.2f ext=%.2f energy=%.1f)" % [hl_spot.position.z, pl27_ext, hl_spot.light_energy])
+				ok = false
+	b27_ds.queue_free()
+	await process_frame
+	await process_frame
+	cat.call("clear_scene_cache")
+
+	# 27.4 Hyperspace selected ship (eta2_ahsoka) + zero wobble + normal chase camera profile
+	st.set("selected_ship_id", "eta2_ahsoka")
+	var hs27_scn := ResourceLoader.load("res://scenes/hyperspace_jump.tscn") as PackedScene
+	var hs27 := hs27_scn.instantiate() as Node3D
+	hs27.call("set_preview_state", "tunnel")
+	root.add_child(hs27)
+	await process_frame
+	var hs27_sid: String = str(hs27.get("_selected_ship_id"))
+	var hs27_ship: Node3D = hs27.get("_player_ship") as Node3D
+	var hs27_cam: Camera3D = hs27.get("_camera") as Camera3D
+	if hs27_sid != "eta2_ahsoka" or hs27_ship == null or hs27_cam == null:
+		push_error("SELFTEST: v0161 hyperspace did not spawn selected ship eta2_ahsoka (sid=%s ship=%s)" % [hs27_sid, str(hs27_ship)])
+		ok = false
+	else:
+		hs27.call("_position_hero_camera", 0.0)
+		var cam27_0: Vector3 = hs27_cam.global_position
+		hs27.call("_position_hero_camera", 1.2)
+		var cam27_1: Vector3 = hs27_cam.global_position
+		var prof27: Dictionary = cat.call("get_chase_camera_profile", "eta2_ahsoka")
+		var ext27: float = float(hs27.get("_player_ext"))
+		var exp_cam27 := Vector3(0.0, float(prof27.get("height", 0.26)) * ext27, float(prof27.get("back", 1.42)) * ext27)
+		if cam27_0.distance_to(cam27_1) >= 0.01:
+			push_error("SELFTEST: v0161 hyperspace camera wobbled (delta=%.4f)" % cam27_0.distance_to(cam27_1))
+			ok = false
+		if cam27_0.distance_to(exp_cam27) >= 0.1:
+			push_error("SELFTEST: v0161 hyperspace chase camera mismatch (got=%s exp=%s)" % [str(cam27_0), str(exp_cam27)])
+			ok = false
+	hs27.queue_free()
+	await process_frame
+	await process_frame
+	cat.call("clear_scene_cache")
+
+	# 27.5 Canon scale audit + A-Wing opaque cockpit HUD + Astromech domes & rotation + R7-A7 livery
+	if not ("\"res://assets/fotg/hangar/droid_r2.glb\", 1.09" in mm26_txt) or ("\"res://assets/fotg/hangar/droid_r2.glb\", 1.85" in mm26_txt):
+		push_error("SELFTEST: v0161 main_menu.gd droid_r2.glb canon scale mismatch (expected 1.09, no 1.85)")
+		ok = false
+	var falcon_scale_ok := false
+	for ml in mm26_txt.split("\n"):
+		if "[\"falcon\"," in ml:
+			var b_idx := ml.rfind("]")
+			var c_idx := ml.rfind(",", b_idx) if b_idx > 0 else -1
+			if c_idx > 0 and b_idx > c_idx:
+				var f_sc := float(ml.substr(c_idx + 1, b_idx - c_idx - 1).strip_edges())
+				if f_sc > 0.0 and f_sc <= 16.0:
+					falcon_scale_ok = true
+	if not falcon_scale_ok:
+		push_error("SELFTEST: v0161 main_menu.gd parked falcon scale missing or > 16.0")
+		ok = false
+
+	var aw_ck: Node3D = cat.call("instantiate_cockpit", "awing")
+	if aw_ck == null:
+		push_error("SELFTEST: v0161 instantiate_cockpit(awing) returned null")
+		ok = false
+	else:
+		var hud_mats_checked := 0
+		var hud_stack: Array[Node] = [aw_ck]
+		while not hud_stack.is_empty():
+			var hn: Node = hud_stack.pop_back()
+			if hn is MeshInstance3D:
+				var hmi := hn as MeshInstance3D
+				if hmi.mesh != null:
+					var h_nlo: String = hmi.name.to_lower()
+					for hs_i in range(hmi.mesh.get_surface_count()):
+						var hmat := hmi.get_active_material(hs_i)
+						var h_mlo: String = hmat.resource_name.to_lower() if hmat != null else ""
+						if ("hud" in h_nlo) or ("hud" in h_mlo):
+							hud_mats_checked += 1
+							if hmat is StandardMaterial3D and (hmat as StandardMaterial3D).transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+								push_error("SELFTEST: v0161 A-Wing cockpit HUD screen %s/%s is transparent instead of opaque!" % [hmi.name, hmat.resource_name])
+								ok = false
+			for hch in hn.get_children():
+				hud_stack.append(hch)
+		if hud_mats_checked == 0:
+			push_error("SELFTEST: v0161 A-Wing cockpit had zero HUD surfaces to verify")
+			ok = false
+		aw_ck.free()
+
+	for astro_sid in ["xwing", "eta2_anakin", "eta2_obiwan", "delta7", "arc170", "n1"]:
+		var asp: Dictionary = cat.call("get_ship", str(astro_sid))
+		var amdl: Node3D = cat.call("instantiate_glb", str(asp["glb"]), float(asp["extent"]), float(asp.get("rot_y", 180.0)), false, asp, false)
+		var adome: Node3D = cat.call("find_astromech_dome", amdl)
+		if adome == null:
+			push_error("SELFTEST: v0161 ShipCatalog.find_astromech_dome returned null for %s" % str(astro_sid))
+			ok = false
+		amdl.free()
+
+	var pl27_a := pl26_scr.new() as Node3D
+	root.add_child(pl27_a)
+	pl27_a.call("setup", "xwing", "alliance", null)
+	var pl27_dome: Node3D = pl27_a.get("_astromech_dome") as Node3D
+	if pl27_dome == null:
+		push_error("SELFTEST: v0161 PlayerStarfighter missing _astromech_dome on xwing")
+		ok = false
+	else:
+		var yaw0: float = pl27_dome.rotation.y
+		var max_yaw_delta: float = 0.0
+		for _ai in range(36):
+			pl27_a.call("_update_astromech", 0.25)
+			max_yaw_delta = maxf(max_yaw_delta, absf(pl27_dome.rotation.y - yaw0))
+		if max_yaw_delta < 0.05:
+			push_error("SELFTEST: v0161 PlayerStarfighter._update_astromech did not rotate dome (max_delta=%.4f)" % max_yaw_delta)
+			ok = false
+	pl27_a.queue_free()
+	await process_frame
+
+	if not FileAccess.file_exists("res://assets/liveries/eta2_ahsoka_r7.png"):
+		push_error("SELFTEST: v0161 missing res://assets/liveries/eta2_ahsoka_r7.png")
+		ok = false
+
+	st.set("selected_map_id", prev_map27)
+	st.set("selected_ship_id", prev_ship27)
+	st.set("selected_era", prev_era27)
+	st.set("selected_faction", prev_fac27)
+	st.set("arriving_from_hyperspace", prev_hyp27)
+	st.set("splitscreen_enabled", prev_split27)
+	st.set("explorer_mode", prev_exp27)
+	st.call("save_settings")
+	cat.call("clear_scene_cache")
+
+	print("SELFTEST_STATUS: ok=%s (ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=25, v0131RogueOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:

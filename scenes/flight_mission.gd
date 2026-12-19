@@ -51,6 +51,7 @@ var _enemy_units: Array[Node3D] = []
 var _radar_contacts: Array = []
 var _complete: bool = false
 var _elapsed: float = 0.0
+var _prev_collision_pos: Dictionary = {}
 
 func _ready() -> void:
 	process_priority = 5
@@ -144,6 +145,8 @@ func _ready() -> void:
 
 	_build_mission_world()
 	_spawn_mission_forces()
+	if _surface_root != null:
+		CollisionBaker.attach_mesh_colliders(_surface_root, 2, false, 2.5)
 	if SquadronState.splitscreen_enabled and not VRManager.is_vr_or_preview() and not SquadronState.is_mobile_platform():
 		_setup_mission_splitscreen()
 	_player.set_enemy_targets(_enemy_units)
@@ -354,6 +357,7 @@ func _on_player_intervened() -> void:
 func _add_wingman(ship_id: String, pos: Vector3, rot_deg: Vector3) -> void:
 	var sp := ShipCatalog.get_ship(ship_id)
 	var m := ShipCatalog.instantiate_glb(str(sp["glb"]), float(sp["extent"]), float(sp.get("rot_y", 180.0)), true, sp, true)
+	m.name = "HeroWingman_" + ship_id
 	m.position = pos
 	m.rotation_degrees = rot_deg
 	_surface_root.add_child(m)
@@ -425,6 +429,7 @@ func _build_mission_world() -> void:
 			if env_id == "mon_calamari":
 				for lch in land.get_children():
 					if lch is MeshInstance3D and (lch as MeshInstance3D).material_override is ShaderMaterial:
+						(lch as MeshInstance3D).visible = false
 						lch.queue_free()
 			land.position.y = -140.0
 			_surface_root.add_child(land)
@@ -521,22 +526,53 @@ func _build_mos_eisley_settlement() -> void:
 			alc.material_override = arch_mat
 			_surface_root.add_child(alc)
 
+func _recommended_mission_cap_extent(glb_path: String) -> float:
+	var fname := glb_path.get_file().to_lower()
+	if "isd" in fname:
+		return 900.0
+	if "homeone" in fname:
+		return 880.0
+	if "victory1" in fname:
+		return 820.0
+	if "mc40" in fname:
+		return 460.0
+	if "nebulon" in fname:
+		return 300.0
+	if "arquitens" in fname:
+		return 275.0
+	if "cr90" in fname:
+		return 220.0
+	if "gr75" in fname:
+		return 200.0
+	if "gozanti" in fname:
+		return 190.0
+	return 260.0
+
 func _spawn_mission_forces() -> void:
+	var a_glb: String = str(_mission.get("ally_cap", "res://assets/fotg/gr75.glb"))
+	var a_ext: float = _recommended_mission_cap_extent(a_glb)
 	var ally_cap := SquadronCapital.new()
-	ally_cap.position = Vector3(-420.0, 95.0, 60.0)
+	if a_ext >= 700.0:
+		ally_cap.position = Vector3(-820.0, 145.0, -40.0)
+	elif a_ext >= 400.0:
+		ally_cap.position = Vector3(-560.0, 115.0, 60.0)
+	else:
+		ally_cap.position = Vector3(-420.0, 95.0, 60.0)
 	add_child(ally_cap)
-	ally_cap.setup("Allied Escort", str(_mission.get("ally_cap", "res://assets/fotg/gr75.glb")), "alliance", 260.0, _vfx, 155.0)
+	ally_cap.setup("Allied Escort", a_glb, "alliance", a_ext, _vfx, 155.0)
 	_radar_contacts.append({"node": ally_cap, "team": "capital"})
 
 	var prof_s := CinemaFX.get_theater_profile(_planet_key)
 	var is_surf_m := not bool(prof_s.get("orbital_start", false))
 	var e_glb: String = str(_mission.get("enemy_cap", "res://assets/fotg/isd.glb"))
-	var e_ext: float = 420.0
-	var e_pos := Vector3(195.0, 145.0, -480.0)
 	if is_surf_m and e_glb == "res://assets/fotg/isd.glb":
 		e_glb = "res://assets/fotg/arquitens.glb"
-		e_ext = 240.0
-		e_pos = Vector3(320.0, 190.0, -580.0)
+	var e_ext: float = _recommended_mission_cap_extent(e_glb)
+	var e_pos := Vector3(320.0, 190.0, -580.0)
+	if e_ext >= 800.0:
+		e_pos = Vector3(420.0, 215.0, -860.0)
+	elif e_ext <= 220.0:
+		e_pos = Vector3(240.0, 145.0, -480.0)
 
 	var enemy_cap := SquadronCapital.new()
 	enemy_cap.position = e_pos
@@ -618,6 +654,7 @@ func _process(delta: float) -> void:
 			m_pls.append(_player2)
 			m_huds[_player2] = _hud2
 		_water_lightning.call("update_water_physics", delta, m_pls, _vfx, m_huds)
+	_update_mission_collisions()
 	var alive_enemies := 0
 	for u in _enemy_units:
 		if is_instance_valid(u) and bool(u.get("alive")):
@@ -650,6 +687,53 @@ func _process(delta: float) -> void:
 	_sync_mission_hud(_player, _hud, status, alive_enemies)
 	if _player2 != null and _hud2 != null:
 		_sync_mission_hud(_player2, _hud2, status, alive_enemies)
+
+func _update_mission_collisions() -> void:
+	_update_mission_collisions_for(_player, _hud)
+	if _player2 != null:
+		_update_mission_collisions_for(_player2, _hud2)
+
+func _update_mission_collisions_for(pl: PlayerStarfighter, hud: FlightHUD) -> void:
+	if pl == null:
+		return
+	var iid: int = pl.get_instance_id()
+	if _mission_paused or not pl.alive or bool(pl.get("_in_preview")) or (_hyperspace_arrival != null and is_instance_valid(_hyperspace_arrival)):
+		_prev_collision_pos.erase(iid)
+		if hud != null:
+			hud.set_altitude_warning(false)
+		return
+	var ppos := pl.global_position
+	var env_id: String = str(_mission.get("theater_env", "tatooine"))
+	var has_floor := env_id in ["tatooine", "kessel", "sullust", "hoth", "chandrila", "corellia", "thyferra", "bespin_sunset"]
+	var warn_low := false
+	if has_floor:
+		var floor_y := -155.0 if env_id == "bespin_sunset" else (-125.0 if env_id == "sullust" else (-115.0 if (env_id == "tatooine" or env_id == "kessel") else (-110.0 if env_id == "hoth" else -132.0)))
+		if ppos.y < floor_y + 34.0:
+			warn_low = true
+		if ppos.y < floor_y + 8.0:
+			pl.apply_collision_bounce(Vector3.UP, 26.0, "SURFACE IMPACT - PULL UP!")
+	elif _water_lightning != null and env_id == "mon_calamari":
+		var wy_live: float = -148.0 + float(WATER_LIGHTNING_SCR.sample_wave_height(ppos.x, ppos.z, float(WATER_LIGHTNING_SCR.sim_time), false))
+		if ppos.y < wy_live + 22.0:
+			warn_low = true
+	if hud != null:
+		hud.set_altitude_warning(warn_low)
+
+	ppos = pl.global_position
+	if not _prev_collision_pos.has(iid):
+		_prev_collision_pos[iid] = ppos
+	var prev_p: Vector3 = _prev_collision_pos[iid] as Vector3
+	var sweep_r: float = clampf(pl.hit_radius * 0.42, 1.8, 6.2)
+	var w3d := get_world_3d()
+	if w3d != null:
+		var col_hit := CollisionBaker.sweep_player_collision(w3d, prev_p, ppos, sweep_r, 2)
+		if bool(col_hit["hit"]):
+			var hit_n: Vector3 = col_hit["normal"] as Vector3
+			var safe_p: Vector3 = col_hit["safe_pos"] as Vector3
+			pl.global_position = safe_p + hit_n * 1.4
+			var impact_k: float = clampf(absf((-pl.global_transform.basis.z).dot(hit_n)), 0.35, 1.0)
+			pl.apply_collision_bounce(hit_n, 24.0 * impact_k, "HULL COLLISION!")
+	_prev_collision_pos[iid] = pl.global_position
 
 func _sync_mission_hud(pl: PlayerStarfighter, hud: FlightHUD, status: String, alive_enemies: int) -> void:
 	if pl == null or hud == null:

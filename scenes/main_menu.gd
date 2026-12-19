@@ -40,8 +40,10 @@ var _mobile_gfx_btn: Button = null
 var _hangar_cockpit_preview: bool = false
 var _hangar_cockpit_node: Node3D = null
 var _hangar_cockpit_btn: Button = null
-var _hangar_ext_cam_pos: Vector3 = Vector3(-9.5, 4.8, 22.0)
-var _hangar_ext_cam_look: Vector3 = Vector3(-0.6, 3.0, -10.0)
+const HANGAR_BASE_CAM_POS: Vector3 = Vector3(-9.5, 4.8, 22.0)
+const HANGAR_BASE_CAM_LOOK: Vector3 = Vector3(-0.6, 3.0, -10.0)
+var _hangar_ext_cam_pos: Vector3 = HANGAR_BASE_CAM_POS
+var _hangar_ext_cam_look: Vector3 = HANGAR_BASE_CAM_LOOK
 var _hangar_stage_root: Node3D = null
 var _hangar_kind: String = ""
 var _launch_active: bool = false
@@ -52,7 +54,12 @@ var _launch_engine_light: OmniLight3D = null
 var _launch_start_yaw: float = 0.0
 var _launch_preview_mode: bool = false
 var _ship_base_y: float = 0.0
+var _ship_base_pos: Vector3 = Vector3(1.8, 0.0, 3.5)
 var _hangar_hero_node: Node3D = null
+var _hangar_astromech: Node3D = null
+var _hangar_astro_t: float = 1.6
+var _hangar_astro_target: float = 0.0
+var _hangar_astro_rng := RandomNumberGenerator.new()
 var _update_btn: Button = null
 var _update_overlay: Control = null
 var _update_panel: PanelContainer = null
@@ -68,6 +75,7 @@ var _upd_install_btn: Button = null
 var _update_dialog_preview: bool = false
 
 func _ready() -> void:
+	_hangar_astro_rng.randomize()
 	FlightAudio.stop_engine()
 	FlightAudio.play_music("menu")
 	FlightAudio.set_hangar_ambience(true)
@@ -349,43 +357,43 @@ void fragment() {
 	var props: Array = []
 	if kind == "venator":
 		parked = [
-			["laat", Vector3(-19.0, 0.0, -17.5), 18.0, 14.5],
-			["arc170", Vector3(19.5, 0.0, -15.5), -24.0, 14.0],
-			["eta2_obiwan", Vector3(-17.0, 0.0, 3.5), 26.0, 7.6],
-			["vwing", Vector3(18.5, 0.0, 7.0), -28.0, 8.2],
+			["laat", Vector3(-19.0, 0.0, -17.5), 18.0, 15.5],
+			["arc170", Vector3(19.5, 0.0, -15.5), -24.0, 14.5],
+			["eta2_obiwan", Vector3(-17.0, 0.0, 3.5), 26.0, 5.8],
+			["vwing", Vector3(18.5, 0.0, 7.0), -28.0, 7.6],
 		]
 		props = [
-			["res://assets/fotg/hangar/droid_r2.glb", 1.85, Vector3(7.8, 0.0, 5.4), -40.0],
-			["res://assets/fotg/hangar/droid_r5.glb", 1.80, Vector3(9.2, 0.0, 4.1), -58.0],
-			["res://assets/fotg/hangar/droid_wed.glb", 1.65, Vector3(-5.6, 0.0, 1.2), 28.0],
-			["res://assets/fotg/hangar/container_red.glb", 3.4, Vector3(12.2, 0.0, -5.5), 18.0],
-			["res://assets/fotg/hangar/container_red.glb", 3.2, Vector3(-12.8, 0.0, -8.5), -14.0],
+			["res://assets/fotg/hangar/droid_r2.glb", 1.09, Vector3(7.8, 0.0, 5.4), -40.0],
+			["res://assets/fotg/hangar/droid_r5.glb", 1.05, Vector3(9.2, 0.0, 4.1), -58.0],
+			["res://assets/fotg/hangar/droid_wed.glb", 1.48, Vector3(-5.6, 0.0, 1.2), 28.0],
+			["res://assets/fotg/hangar/container_red.glb", 2.05, Vector3(12.2, 0.0, -5.5), 18.0],
+			["res://assets/fotg/hangar/container_red.glb", 2.05, Vector3(-12.8, 0.0, -8.5), -14.0],
 		]
 	elif kind == "imperial":
 		parked = [
-			["lambda", Vector3(-19.5, 0.0, -18.5), 22.0, 15.5],
+			["lambda", Vector3(-19.5, 0.0, -18.5), 22.0, 17.5],
 			["tie_interceptor", Vector3(18.5, 0.0, -14.5), -26.0, 9.2],
-			["tie_fighter", Vector3(-17.5, 0.0, 4.0), 18.0, 8.8],
-			["tie_bomber", Vector3(18.5, 0.0, 7.5), -16.0, 9.8],
+			["tie_fighter", Vector3(-17.5, 0.0, 4.0), 18.0, 7.4],
+			["tie_bomber", Vector3(18.5, 0.0, 7.5), -16.0, 9.2],
 		]
 		props = [
-			["res://assets/fotg/hangar/droid_gonk.glb", 1.75, Vector3(7.8, 0.0, 5.4), -30.0],
-			["res://assets/fotg/hangar/container_green.glb", 3.4, Vector3(13.2, 0.0, -4.5), 0.0],
-			["res://assets/fotg/hangar/container_green.glb", 3.4, Vector3(-13.4, 0.0, -6.5), 12.0],
+			["res://assets/fotg/hangar/droid_gonk.glb", 1.12, Vector3(7.8, 0.0, 5.4), -30.0],
+			["res://assets/fotg/hangar/container_green.glb", 2.05, Vector3(13.2, 0.0, -4.5), 0.0],
+			["res://assets/fotg/hangar/container_green.glb", 2.05, Vector3(-13.4, 0.0, -6.5), 12.0],
 		]
 	else:
 		parked = [
-			["falcon", Vector3(19.8, 0.0, -16.5), -38.0, 18.0],
-			["uwing", Vector3(-20.0, 0.0, -18.0), 22.0, 14.5],
-			["ywing", Vector3(-17.2, 0.0, -1.5), 16.0, 11.2],
-			["awing", Vector3(16.8, 0.0, 7.5), -28.0, 8.2],
+			["falcon", Vector3(21.5, 0.0, -23.5), -38.0, 15.5],
+			["uwing", Vector3(-20.0, 0.0, -18.0), 22.0, 16.5],
+			["ywing", Vector3(-17.2, 0.0, -1.5), 16.0, 14.5],
+			["awing", Vector3(16.8, 0.0, 7.5), -28.0, 9.2],
 		]
 		props = [
-			["res://assets/fotg/hangar/droid_r2.glb", 1.85, Vector3(7.8, 0.0, 5.4), -36.0],
-			["res://assets/fotg/hangar/droid_r5.glb", 1.80, Vector3(9.2, 0.0, 4.1), -54.0],
-			["res://assets/fotg/hangar/droid_gonk.glb", 1.75, Vector3(-5.6, 0.0, 1.2), 42.0],
-			["res://assets/fotg/hangar/container_green.glb", 3.5, Vector3(12.6, 0.0, -3.0), 22.0],
-			["res://assets/fotg/hangar/yellow_ladder.glb", 3.8, Vector3(8.4, 0.0, -3.5), -24.0],
+			["res://assets/fotg/hangar/droid_r2.glb", 1.09, Vector3(7.8, 0.0, 5.4), -36.0],
+			["res://assets/fotg/hangar/droid_r5.glb", 1.05, Vector3(9.2, 0.0, 4.1), -54.0],
+			["res://assets/fotg/hangar/droid_gonk.glb", 1.12, Vector3(-5.6, 0.0, 1.2), 42.0],
+			["res://assets/fotg/hangar/container_green.glb", 2.05, Vector3(12.6, 0.0, -3.0), 22.0],
+			["res://assets/fotg/hangar/yellow_ladder.glb", 2.35, Vector3(8.4, 0.0, -3.5), -24.0],
 		]
 
 	for pd in parked:
@@ -545,7 +553,7 @@ func set_hangar_kind_preview(era: String, faction: String, ship_id: String = "")
 	else:
 		var def_sid := "arc170" if _hangar_kind == "venator" else ("tie_interceptor" if _hangar_kind == "imperial" else "xwing")
 		_set_showcase_ship(def_sid)
-	_ship_pivot.position = Vector3(1.8, 0.0, 3.5)
+	_ship_pivot.position = _ship_base_pos
 	_ship_pivot.rotation_degrees = Vector3(0.0, _showcase_base_yaw_deg, 0.0)
 	if _cam != null:
 		_cam.fov = 44.0
@@ -588,8 +596,8 @@ func _apply_launch_frame(t: float) -> void:
 	var cx_u := clampf(t / 0.60, 0.0, 1.0)
 	var cx_e := cx_u * cx_u * (3.0 - 2.0 * cx_u)
 	var acc_u := clampf((t - 0.45) / 1.45, 0.0, 1.0)
-	var ship_x := lerpf(1.8, 0.0, cx_e)
-	var ship_z := 3.5 - pow(acc_u, 2.5) * 95.5
+	var ship_x := lerpf(_ship_base_pos.x, 0.0, cx_e)
+	var ship_z := _ship_base_pos.z - pow(acc_u, 2.5) * 95.5
 	var ship_y := _ship_base_y + lift_e * 3.8 + acc_u * 1.4
 	_ship_pivot.position = Vector3(ship_x, ship_y, ship_z)
 	_ship_pivot.rotation.y = lerp_angle(_launch_start_yaw, 0.0, clampf(t / 0.55, 0.0, 1.0))
@@ -639,19 +647,42 @@ func set_hangar_launch_preview(t_sec: float = 1.24) -> void:
 	_launch_t = t_sec
 	_apply_launch_frame(t_sec)
 
+func _apply_astromech_skin(node: Node, tex: Texture2D) -> void:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.mesh != null:
+			for s in range(mi.mesh.get_surface_count()):
+				var mat := mi.get_active_material(s)
+				if mat is StandardMaterial3D and not mat.has_meta("r7_a7_ceramic"):
+					var dup := mat.duplicate() as StandardMaterial3D
+					dup.albedo_texture = tex
+					dup.albedo_color = Color(1.0, 1.0, 1.0)
+					dup.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+					mi.set_surface_override_material(s, dup)
+	for ch in node.get_children():
+		_apply_astromech_skin(ch, tex)
+
 func _set_showcase_ship(ship_id: String) -> void:
 	for ch in _ship_pivot.get_children():
 		if ch != _launch_engine_light:
 			ch.queue_free()
 	var spec := ShipCatalog.get_ship(ship_id)
 	SquadronState.selected_ship_id = ship_id
-	var hero := ShipCatalog.instantiate_glb(str(spec["glb"]), 10.6, float(spec.get("rot_y", 180.0)), true, spec, false)
+	var hero_ext: float = clampf(float(spec.get("extent", 12.5)), 5.4, 21.5)
+	var hero := ShipCatalog.instantiate_glb(str(spec["glb"]), hero_ext, float(spec.get("rot_y", 180.0)), true, spec, false)
 	_hangar_hero_node = hero
 	_hangar_vulture_anim = null
 	_hangar_wing_pivots = ShipCatalog.setup_wing_pivots(hero, ship_id, true)
 	_hangar_wings_folded = true
 	_hangar_fold_t = 1.0
 	_ship_pivot.add_child(hero)
+	_hangar_astromech = hero.find_child("AstromechDome", true, false) as Node3D
+	_hangar_astro_t = 1.6
+	_hangar_astro_target = 0.0
+	if ship_id == "eta2_ahsoka" and _hangar_astromech != null:
+		var r7_tex: Texture2D = ShipCatalog._load_pbr_tex("res://assets/liveries/eta2_ahsoka_r7.png")
+		if r7_tex != null:
+			_apply_astromech_skin(_hangar_astromech, r7_tex)
 	# Ground hero cleanly onto deck_y = 0.0 inside standardized Blender hangars
 	var hb := ShipCatalog._calc_aabb(hero)
 	if hb.size.length_squared() > 0.0001:
@@ -672,8 +703,22 @@ func _set_showcase_ship(ship_id: String) -> void:
 	else:
 		_showcase_base_yaw_deg = -118.0
 	_ship_base_y = 0.0
-	_ship_pivot.position = Vector3(1.8, _ship_base_y, 3.5)
+	_ship_base_pos = Vector3(2.6, _ship_base_y, 3.5) if hero_ext > 18.0 else Vector3(1.8, _ship_base_y, 3.5)
+	_ship_pivot.position = _ship_base_pos
 	_ship_pivot.rotation_degrees = Vector3(0.0, _showcase_base_yaw_deg, 0.0)
+	var cam_mul: float = clampf(hero_ext / 11.5, 0.72, 1.55)
+	var base_off := HANGAR_BASE_CAM_POS - Vector3(1.8, 0.0, 3.5)
+	var base_dir := HANGAR_BASE_CAM_LOOK - HANGAR_BASE_CAM_POS
+	var scaled_cam := _ship_base_pos + base_off * cam_mul
+	scaled_cam.x = clampf(scaled_cam.x, -26.0, -4.5)
+	scaled_cam.y = clampf(scaled_cam.y, 2.8, 12.0)
+	scaled_cam.z = clampf(scaled_cam.z, 14.0, 33.0)
+	_hangar_ext_cam_pos = scaled_cam
+	_hangar_ext_cam_look = _hangar_ext_cam_pos + base_dir
+	if _cam != null and not _hangar_cockpit_preview and not _launch_active:
+		_cam.fov = 44.0
+		_cam.near = 0.1
+		_cam.look_at_from_position(_hangar_ext_cam_pos, _hangar_ext_cam_look, Vector3.UP)
 	_sync_hangar_wings_btn()
 	_ensure_hangar_matches_selection()
 	if _hangar_cockpit_preview:
@@ -1119,7 +1164,8 @@ func _switch_tab(tab: String) -> void:
 					FlightAudio.play_sfx("ui_confirm", -9.0)
 					SquadronState.explorer_mode = false
 					SquadronState.selected_mission_id = mid
-					SquadronState.selected_ship_id = ship_id
+					if not ShipCatalog.SHIPS.has(SquadronState.selected_ship_id):
+						SquadronState.selected_ship_id = ship_id
 					_start_hangar_launch("res://scenes/flight_mission.tscn")
 				)
 				_style_btn(b)
@@ -1415,8 +1461,7 @@ func _switch_tab(tab: String) -> void:
 				var first_t: Dictionary = plist[0]
 				SquadronState.selected_map_id = str(first_t["id"])
 				SquadronState.selected_era = str(first_t["era"])
-				var valid_ships: Array = first_t.get("ally_ships", [str(first_t["ship"])])
-				if not (SquadronState.selected_ship_id in valid_ships):
+				if not ShipCatalog.SHIPS.has(SquadronState.selected_ship_id):
 					SquadronState.selected_ship_id = str(first_t["ship"])
 				_start_hangar_launch("res://scenes/starfighter_battle.tscn")
 			)
@@ -1584,7 +1629,8 @@ func _build_galaxy_overlay() -> void:
 			else:
 				var th := ShipCatalog.get_theater(pid)
 				SquadronState.selected_map_id = pid
-				SquadronState.selected_ship_id = str(th["ship"])
+				if not ShipCatalog.SHIPS.has(SquadronState.selected_ship_id):
+					SquadronState.selected_ship_id = str(th["ship"])
 				_start_hangar_launch("res://scenes/starfighter_battle.tscn")
 		)
 		frame.add_child(pbtn)
@@ -1941,7 +1987,7 @@ func _build_battle_selector_tab() -> void:
 	var enemy_pool: Array = th.get("enemy_ships", [str(th.get("enemy_ship", "tie_fighter"))])
 	var active_pool: Array = enemy_pool if is_emp else ally_pool
 	var cur_ship: String = SquadronState.selected_ship_id
-	if not (cur_ship in active_pool):
+	if not ShipCatalog.SHIPS.has(cur_ship):
 		cur_ship = str(active_pool[0])
 		_set_showcase_ship(cur_ship)
 
@@ -2221,6 +2267,17 @@ func _process(delta: float) -> void:
 		_hangar_vulture_anim.apply_pose(_hangar_fold_t, _menu_t, 0.0)
 		if _hangar_hero_node != null and is_instance_valid(_hangar_hero_node):
 			_hangar_hero_node.position.y = lerpf(_hangar_vulture_flight_y, _hangar_vulture_walker_y, _hangar_fold_t)
+	if _hangar_astromech != null and is_instance_valid(_hangar_astromech):
+		_hangar_astro_t -= delta
+		if _hangar_astro_t <= 0.0:
+			_hangar_astro_t = _hangar_astro_rng.randf_range(2.2, 4.8)
+			_hangar_astro_target = deg_to_rad(_hangar_astro_rng.randf_range(-110.0, 110.0))
+		var astro_diff := wrapf(_hangar_astro_target - _hangar_astromech.rotation.y, -PI, PI)
+		var astro_step := clampf(absf(astro_diff) * 4.5, 0.35, 3.0) * delta
+		if absf(astro_diff) <= astro_step:
+			_hangar_astromech.rotation.y = _hangar_astro_target
+		else:
+			_hangar_astromech.rotation.y += signf(astro_diff) * astro_step
 	for fb in _ambient_flybys:
 		var fn: Node3D = fb["node"]
 		if not is_instance_valid(fn):
