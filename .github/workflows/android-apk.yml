@@ -1,0 +1,226 @@
+name: Build & Release Godot Squadrons Android APK
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: godot-squadrons-android-apk
+  cancel-in-progress: true
+
+env:
+  GODOT_VERSION: "4.8-stable"
+  GODOT_TEMPLATES_DIR_NAME: "4.8.stable"
+
+jobs:
+  android-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Compute SemVer from project.godot and Git commit count
+        id: ver
+        run: |
+          CLEAN_VER=$(grep -m1 '^config/version=' project.godot | sed -E 's/.*"([^"]+)".*/\1/' | sed -E 's/^[vV]//')
+          COMMIT_COUNT=$(git rev-list --count HEAD)
+          TAG="v${CLEAN_VER}"
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            TAG="${{ github.ref_name }}"
+            CLEAN_VER=$(echo "${TAG}" | sed -E 's/^[vV]//; s/[a-zA-Z]+$//')
+          fi
+          echo "version=${CLEAN_VER}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "code=${COMMIT_COUNT}" >> "$GITHUB_OUTPUT"
+          echo "Version=${CLEAN_VER} Tag=${TAG} Code=${COMMIT_COUNT}"
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Verify Android SDK and apksigner
+        id: android_sdk
+        run: |
+          SDK_PATH="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "sdk_path=${SDK_PATH}" >> "$GITHUB_OUTPUT"
+          if ! find "${SDK_PATH}/build-tools" -name "apksigner" 2>/dev/null | grep -q .; then
+            yes | "${SDK_PATH}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+            "${SDK_PATH}/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          fi
+          APKSIGNER=$(find "${SDK_PATH}/build-tools" -name "apksigner" | sort -V | tail -n1)
+          test -x "${APKSIGNER}"
+          echo "apksigner=${APKSIGNER}" >> "$GITHUB_OUTPUT"
+          echo "Using Android SDK: ${SDK_PATH}"
+          echo "Using apksigner: ${APKSIGNER}"
+
+      - name: Cache Godot 4.8 binary and export templates
+        id: godot_cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/godot-4.8-stable
+            ~/.local/share/godot/export_templates/4.8.stable
+          key: godot-4.8-stable-linux-android-templates-v1
+
+      - name: Download Godot 4.8-stable Linux binary and export templates
+        run: |
+          mkdir -p ~/.cache/godot-4.8-stable
+          mkdir -p "$HOME/.local/share/godot/export_templates/${GODOT_TEMPLATES_DIR_NAME}"
+          GODOT_BIN="$HOME/.cache/godot-4.8-stable/Godot_v${GODOT_VERSION}_linux.x86_64"
+          if [ ! -x "${GODOT_BIN}" ]; then
+            echo "Downloading Godot ${GODOT_VERSION}..."
+            curl -fSL "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip" -o /tmp/godot.zip
+            unzip -q -o /tmp/godot.zip -d ~/.cache/godot-4.8-stable
+            chmod +x "${GODOT_BIN}"
+            rm -f /tmp/godot.zip
+          fi
+          if [ ! -f "$HOME/.local/share/godot/export_templates/${GODOT_TEMPLATES_DIR_NAME}/android_release.apk" ]; then
+            echo "Downloading Godot ${GODOT_VERSION} export templates..."
+            curl -fSL "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_export_templates.tpz" -o /tmp/templates.tpz
+            unzip -q -o /tmp/templates.tpz -d /tmp/godot_tpl
+            mv /tmp/godot_tpl/templates/* "$HOME/.local/share/godot/export_templates/${GODOT_TEMPLATES_DIR_NAME}/"
+            rm -rf /tmp/templates.tpz /tmp/godot_tpl
+          fi
+          echo "godot_bin=${GODOT_BIN}" >> "$GITHUB_OUTPUT"
+          "${GODOT_BIN}" --version
+        id: godot
+
+      - name: Cache persistent fallback Android signing keystore
+        uses: actions/cache@v4
+        with:
+          path: ~/.godot-squadrons-signing
+          key: godot-squadrons-android-keystore-v1
+
+      - name: Prepare release and debug signing keystores and Godot editor settings
+        id: sign
+        run: |
+          mkdir -p ~/.godot-squadrons-signing ~/.config/godot ~/.android
+          KS_PATH="$HOME/.godot-squadrons-signing/godotsquadrons.keystore"
+          KS_PASS="${{ secrets.ANDROID_KEYSTORE_PASSWORD || 'godotsquadrons' }}"
+          KS_ALIAS="${{ secrets.ANDROID_KEY_ALIAS || 'godotsquadrons' }}"
+          if [ -n "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" ]; then
+            KS_PATH="${{ runner.temp }}/release-secret.keystore"
+            echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > "$KS_PATH"
+          elif [ ! -f "$KS_PATH" ]; then
+            keytool -genkeypair -v -storetype PKCS12 -keystore "$KS_PATH" \
+              -alias "$KS_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$KS_PASS" -keypass "$KS_PASS" \
+              -dname "CN=Godot Squadrons, OU=Games, O=Luuke42, L=Web, S=Web, C=DE"
+          fi
+          DBG_KS="$HOME/.android/debug.keystore"
+          if [ ! -f "$DBG_KS" ]; then
+            keytool -genkeypair -v -keystore "$DBG_KS" -storepass android -alias androiddebugkey \
+              -keypass android -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          cat > "$HOME/.config/godot/editor_settings-4.8.tres" <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "${{ steps.android_sdk.outputs.sdk_path }}"
+          export/android/java_sdk_path = "${JAVA_HOME}"
+          export/android/debug_keystore = "${DBG_KS}"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          EOF
+          echo "keystore=${KS_PATH}" >> "$GITHUB_OUTPUT"
+          echo "alias=${KS_ALIAS}" >> "$GITHUB_OUTPUT"
+
+      - name: Stamp version and signing fields into export_presets.cfg
+        env:
+          APP_VER: ${{ steps.ver.outputs.version }}
+          APP_CODE: ${{ steps.ver.outputs.code }}
+          KS_PATH: ${{ steps.sign.outputs.keystore }}
+          KS_ALIAS: ${{ steps.sign.outputs.alias }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD || 'godotsquadrons' }}
+        run: |
+          python3 - <<'PY'
+          import os, re
+          p = "export_presets.cfg"
+          with open(p, "r", encoding="utf-8") as f:
+              txt = f.read()
+          def set_key(s, k, v):
+              pat = re.compile(r'^' + re.escape(k) + r'=.*$', re.M)
+              line = f'{k}={v}'
+              return pat.sub(line, s) if pat.search(s) else s + '\n' + line
+          txt = set_key(txt, "version/code", os.environ["APP_CODE"])
+          txt = set_key(txt, "version/name", f'"{os.environ["APP_VER"]}"')
+          txt = set_key(txt, "keystore/release", f'"{os.environ["KS_PATH"]}"')
+          txt = set_key(txt, "keystore/release_user", f'"{os.environ["KS_ALIAS"]}"')
+          txt = set_key(txt, "keystore/release_password", f'"{os.environ["KS_PASS"]}"')
+          with open(p, "w", encoding="utf-8") as f:
+              f.write(txt)
+          PY
+
+      - name: Import Godot project resources (including ETC2/ASTC textures)
+        run: |
+          mkdir -p build/android
+          "${{ steps.godot.outputs.godot_bin }}" --headless --path . --import --quit
+
+      - name: Export signed Android Release APK
+        run: |
+          "${{ steps.godot.outputs.godot_bin }}" --headless --path . --export-release "Android" "build/android/Godot-Squadrons.apk"
+          test -s "build/android/Godot-Squadrons.apk"
+          "${{ steps.android_sdk.outputs.apksigner }}" verify --verbose "build/android/Godot-Squadrons.apk"
+
+      - name: Package APK artifacts
+        run: |
+          mkdir -p release-out
+          cp "build/android/Godot-Squadrons.apk" "release-out/Godot-Squadrons.apk"
+          cp "build/android/Godot-Squadrons.apk" "release-out/Godot-Squadrons-${{ steps.ver.outputs.tag }}.apk"
+          ls -lh release-out/
+          cat > release-out/version.json <<EOF
+          {
+            "name": "Godot Squadrons",
+            "version": "${{ steps.ver.outputs.version }}",
+            "tag": "${{ steps.ver.outputs.tag }}",
+            "versionCode": ${{ steps.ver.outputs.code }},
+            "platform": "android",
+            "renderer": "mobile-vulkan",
+            "apk": "Godot-Squadrons.apk"
+          }
+          EOF
+
+      - name: Upload Godot Squadrons APK workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Godot-Squadrons-Android-APK
+          path: |
+            release-out/Godot-Squadrons.apk
+            release-out/version.json
+          if-no-files-found: error
+
+      - name: Publish GitHub Release with APK (retry-safe)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.ver.outputs.tag }}
+        run: |
+          NOTES="Automated Android Mobile Vulkan APK release for Godot Squadrons (${TAG}). Includes holographic multi-touch controls, automatic Touch/Gamepad detection, and adaptive Mobile Vulkan performance scaling."
+          FILES=(
+            "release-out/Godot-Squadrons.apk"
+            "release-out/Godot-Squadrons-${TAG}.apk"
+            "release-out/version.json"
+          )
+          for attempt in 1 2 3; do
+            echo "Release upload attempt ${attempt} for ${TAG}..."
+            if gh release view "${TAG}" >/dev/null 2>&1; then
+              if gh release upload "${TAG}" "${FILES[@]}" --clobber; then
+                break
+              fi
+            else
+              if gh release create "${TAG}" "${FILES[@]}" --title "Godot Squadrons ${TAG} (Android)" --notes "${NOTES}"; then
+                break
+              fi
+            fi
+            sleep 5
+          done

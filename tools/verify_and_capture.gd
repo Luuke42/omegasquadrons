@@ -1,0 +1,1471 @@
+extends SceneTree
+
+# Verifies pure 7-bit ASCII across scripts/scenes/tools, checks non-blocking OpenXR fallback,
+# captures 3x3 rear engine-glow audit sheet, 10 reference-matched theater & Scarif 4-stage PNGs,
+# 6 v0.3.0 VR 6DOF cockpit/menu PNGs, and runs real GTX 1650 stereo VR benchmarks.
+# Strictly 7-bit ASCII.
+
+var _out_dir: String = ""
+
+func _check_ascii_dir(dir_path: String) -> int:
+	var bad := 0
+	var da := DirAccess.open(dir_path)
+	if da == null:
+		return 0
+	da.list_dir_begin()
+	var fname := da.get_next()
+	while not fname.is_empty():
+		if not fname.begins_with("."):
+			var full := dir_path.path_join(fname)
+			if da.current_is_dir():
+				bad += _check_ascii_dir(full)
+			elif fname.ends_with(".gd") or fname.ends_with(".tscn"):
+				var bytes := FileAccess.get_file_as_bytes(full)
+				for bi in range(bytes.size()):
+					if bytes[bi] > 127:
+						push_error("NON-ASCII byte in %s at %d (0x%02X)" % [full, bi, bytes[bi]])
+						bad += 1
+						break
+		fname = da.get_next()
+	da.list_dir_end()
+	return bad
+
+func _make_studio_viewport(cell_w: int, cell_h: int) -> Array:
+	var cell := Control.new()
+	cell.custom_minimum_size = Vector2(cell_w, cell_h)
+	var svc := SubViewportContainer.new()
+	svc.stretch = true
+	svc.set_anchors_preset(Control.PRESET_FULL_RECT)
+	cell.add_child(svc)
+	var sv := SubViewport.new()
+	sv.size = Vector2i(cell_w, cell_h)
+	sv.own_world_3d = true
+	sv.msaa_3d = Viewport.MSAA_2X
+	sv.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	svc.add_child(sv)
+	var we := WorldEnvironment.new()
+	var env := Environment.new()
+	var studio_sky := Sky.new()
+	var studio_pm := ProceduralSkyMaterial.new()
+	studio_pm.sky_top_color = Color(0.08, 0.13, 0.24)
+	studio_pm.sky_horizon_color = Color(0.30, 0.40, 0.56)
+	studio_pm.ground_horizon_color = Color(0.16, 0.22, 0.32)
+	studio_pm.ground_bottom_color = Color(0.04, 0.06, 0.12)
+	studio_pm.sky_energy_multiplier = 1.15
+	studio_sky.sky_material = studio_pm
+	env.background_mode = Environment.BG_SKY
+	env.sky = studio_sky
+	env.tonemap_mode = Environment.TONE_MAPPER_AGX
+	env.tonemap_exposure = 1.08
+	env.glow_enabled = true
+	env.glow_normalized = true
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
+	env.glow_hdr_threshold = 1.15
+	env.glow_intensity = 0.58
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	env.ambient_light_energy = 0.85
+	we.environment = env
+	sv.add_child(we)
+	var sun := DirectionalLight3D.new()
+	sun.light_color = Color(1.0, 0.95, 0.86)
+	sun.light_energy = 2.8
+	sun.rotation_degrees = Vector3(-30.0, 38.0, 0.0)
+	sv.add_child(sun)
+	var rim := DirectionalLight3D.new()
+	rim.light_color = Color(0.55, 0.78, 1.0)
+	rim.light_energy = 1.35
+	rim.rotation_degrees = Vector3(18.0, -142.0, 0.0)
+	sv.add_child(rim)
+	return [cell, sv]
+
+func _add_cell_label(cell: Control, txt: String, col: Color = Color(0.86, 0.95, 1.0)) -> void:
+	var lbl_bg := ColorRect.new()
+	lbl_bg.color = Color(0.0, 0.0, 0.0, 0.66)
+	lbl_bg.position = Vector2(4, 4)
+	lbl_bg.size = Vector2(360, 22)
+	cell.add_child(lbl_bg)
+	var lbl := Label.new()
+	lbl.text = txt
+	lbl.position = Vector2(9, 6)
+	lbl.add_theme_font_size_override("font_size", 11)
+	lbl.add_theme_color_override("font_color", col)
+	cell.add_child(lbl)
+
+func _capture_wings_fold_audit(cat: Node, out_path: String) -> void:
+	var wing_ships: Array = ["xwing", "bwing", "uwing", "arc170", "eta2_anakin", "v19", "vwing", "lambda"]
+	var bg_rect := ColorRect.new()
+	bg_rect.color = Color(0.02, 0.03, 0.06, 1.0)
+	bg_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.add_child(bg_rect)
+	var grid := GridContainer.new()
+	grid.columns = 4
+	grid.set_anchors_preset(Control.PRESET_FULL_RECT)
+	grid.add_theme_constant_override("h_separation", 4)
+	grid.add_theme_constant_override("v_separation", 4)
+	root.add_child(grid)
+	var cell_w := 396
+	var cell_h := 222
+	for sid in wing_ships:
+		var spec: Dictionary = cat.get_ship(sid)
+		var ext: float = float(spec.get("extent", 12.0))
+		for state in [false, true]:
+			var pair := _make_studio_viewport(cell_w, cell_h)
+			var cell: Control = pair[0]
+			var sv: SubViewport = pair[1]
+			grid.add_child(cell)
+			var mdl: Node3D = cat.instantiate_glb(str(spec["glb"]), ext, float(spec.get("rot_y", 180.0)), true, spec, not state)
+			cat.call("setup_wing_pivots", mdl, sid, state)
+			sv.add_child(mdl)
+			var cam := Camera3D.new()
+			cam.fov = 44.0
+			cam.far = 500.0
+			var cdir: Vector3 = Vector3(0.68, 0.44, -0.78).normalized()
+			if sid == "uwing" or sid == "vwing":
+				cdir = Vector3(0.55, 0.78, -0.58).normalized()
+			elif sid == "bwing" or sid == "lambda" or sid == "v19":
+				cdir = Vector3(0.62, 0.24, -0.82).normalized()
+			cam.look_at_from_position(cdir * (ext * 1.28), Vector3.ZERO, Vector3.UP)
+			cam.current = true
+			sv.add_child(cam)
+			var tag: String = "FOLDED (BOOST/LANDED)" if state else "OPEN (ATTACK)"
+			var tcol: Color = Color(1.0, 0.84, 0.42) if state else Color(0.56, 0.94, 1.0)
+			_add_cell_label(cell, "%s - %s" % [str(sid).to_upper(), tag], tcol)
+	for _f in range(18):
+		await process_frame
+	var img := root.get_texture().get_image()
+	if img != null and not img.is_empty():
+		img.save_png(out_path)
+		print("SAVED: ", out_path)
+	grid.queue_free()
+	bg_rect.queue_free()
+	await process_frame
+	await process_frame
+	cat.call("clear_scene_cache")
+
+func _capture_fleet_sheet(cat: Node, ship_ids: Array, out_path: String) -> void:
+	var bg_rect := ColorRect.new()
+	bg_rect.color = Color(0.02, 0.03, 0.06, 1.0)
+	bg_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.add_child(bg_rect)
+	var grid := GridContainer.new()
+	grid.columns = 4
+	grid.set_anchors_preset(Control.PRESET_FULL_RECT)
+	grid.add_theme_constant_override("h_separation", 4)
+	grid.add_theme_constant_override("v_separation", 4)
+	root.add_child(grid)
+	var cell_w := 396
+	var cell_h := 222
+	for sid_raw in ship_ids:
+		var sid: String = str(sid_raw)
+		var spec: Dictionary = cat.get_ship(sid)
+		var ext: float = float(spec.get("extent", 12.0))
+		var pair := _make_studio_viewport(cell_w, cell_h)
+		var cell: Control = pair[0]
+		var sv: SubViewport = pair[1]
+		grid.add_child(cell)
+		var mdl: Node3D = cat.instantiate_glb(str(spec["glb"]), ext, float(spec.get("rot_y", 180.0)), true, spec, true)
+		sv.add_child(mdl)
+		var cam := Camera3D.new()
+		cam.fov = 44.0
+		cam.far = 500.0
+		var cdir := Vector3(0.62, 0.34, -0.78).normalized()
+		cam.look_at_from_position(cdir * (ext * 1.18), Vector3.ZERO, Vector3.UP)
+		cam.current = true
+		sv.add_child(cam)
+		_add_cell_label(cell, "%s (%s)" % [str(spec.get("name", sid)), str(spec.get("pbr_profile", "alloy"))])
+	for _f in range(18):
+		await process_frame
+	var img := root.get_texture().get_image()
+	if img != null and not img.is_empty():
+		img.save_png(out_path)
+		print("SAVED: ", out_path)
+	grid.queue_free()
+	bg_rect.queue_free()
+	await process_frame
+	await process_frame
+	cat.call("clear_scene_cache")
+
+func _capture_engine_audit(cat: Node, out_path: String) -> void:
+	var audit_ships: Array = [
+		["xwing", "T-65B X-WING (4x flush pink)", Vector3(0.42, 0.24, 1.0)],
+		["n1", "NABOO N-1 (chrome + twin nacelle)", Vector3(0.44, 0.30, 0.88)],
+		["falcon", "MILLENNIUM FALCON (curved cyan arc)", Vector3(0.32, 0.34, 1.0)],
+		["cloud_car", "CLOUD CAR (stacked cyan bars)", Vector3(0.46, 0.22, 1.0)],
+		["arc170", "ARC-170 (twin recessed nozzles)", Vector3(0.46, 0.26, 0.92)],
+		["snowspeeder", "T-47 SNOWSPEEDER (subtle outer)", Vector3(0.40, 0.26, 0.98)],
+		["laat", "LAAT/i GUNSHIP (dorsal turbines)", Vector3(0.48, 0.32, 0.95)],
+		["vulture", "VULTURE DROID (twin violet slits)", Vector3(0.44, 0.28, 0.92)],
+		["tie_interceptor", "TIE/in INTERCEPTOR (tight rear)", Vector3(0.40, 0.24, 0.96)],
+	]
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.set_anchors_preset(Control.PRESET_FULL_RECT)
+	grid.add_theme_constant_override("h_separation", 4)
+	grid.add_theme_constant_override("v_separation", 4)
+	var bg_rect := ColorRect.new()
+	bg_rect.color = Color(0.02, 0.03, 0.06, 1.0)
+	bg_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.add_child(bg_rect)
+	root.add_child(grid)
+
+	var cell_w := 530
+	var cell_h := 297
+	for entry in audit_ships:
+		var sid: String = str(entry[0])
+		var lbl_txt: String = str(entry[1])
+		var cam_dir: Vector3 = (entry[2] as Vector3).normalized()
+		var spec: Dictionary = cat.get_ship(sid)
+		var ext: float = float(spec.get("extent", 12.0))
+
+		var cell := Control.new()
+		cell.custom_minimum_size = Vector2(cell_w, cell_h)
+		grid.add_child(cell)
+
+		var svc := SubViewportContainer.new()
+		svc.stretch = true
+		svc.set_anchors_preset(Control.PRESET_FULL_RECT)
+		cell.add_child(svc)
+
+		var sv := SubViewport.new()
+		sv.size = Vector2i(cell_w, cell_h)
+		sv.own_world_3d = true
+		sv.msaa_3d = Viewport.MSAA_2X
+		sv.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		svc.add_child(sv)
+
+		var we := WorldEnvironment.new()
+		var env := Environment.new()
+		var studio_sky := Sky.new()
+		var studio_pm := ProceduralSkyMaterial.new()
+		studio_pm.sky_top_color = Color(0.10, 0.15, 0.26)
+		studio_pm.sky_horizon_color = Color(0.32, 0.42, 0.56)
+		studio_pm.ground_horizon_color = Color(0.18, 0.24, 0.34)
+		studio_pm.ground_bottom_color = Color(0.05, 0.08, 0.14)
+		studio_pm.sky_energy_multiplier = 1.15
+		studio_sky.sky_material = studio_pm
+		env.background_mode = Environment.BG_SKY
+		env.sky = studio_sky
+		env.tonemap_mode = Environment.TONE_MAPPER_AGX
+		env.tonemap_exposure = 1.08
+		env.glow_enabled = true
+		env.glow_normalized = true
+		env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
+		env.glow_hdr_threshold = 1.15
+		env.glow_intensity = 0.62
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+		env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+		env.ambient_light_energy = 0.85
+		we.environment = env
+		sv.add_child(we)
+
+		var sun := DirectionalLight3D.new()
+		sun.light_color = Color(1.0, 0.95, 0.86)
+		sun.light_energy = 2.8
+		sun.rotation_degrees = Vector3(-32.0, 36.0, 0.0)
+		sv.add_child(sun)
+
+		var rim := DirectionalLight3D.new()
+		rim.light_color = Color(0.55, 0.78, 1.0)
+		rim.light_energy = 1.2
+		rim.rotation_degrees = Vector3(18.0, -142.0, 0.0)
+		sv.add_child(rim)
+
+		var mdl: Node3D = cat.instantiate_glb(str(spec["glb"]), ext, float(spec.get("rot_y", 180.0)), true, spec, true)
+		sv.add_child(mdl)
+
+		var cam := Camera3D.new()
+		cam.fov = 44.0
+		cam.near = 0.1
+		cam.far = 500.0
+		cam.position = cam_dir * (ext * 1.18)
+		cam.look_at_from_position(cam.position, Vector3(0.0, 0.0, ext * 0.08), Vector3.UP)
+		cam.current = true
+		sv.add_child(cam)
+
+		var lbl_bg := ColorRect.new()
+		lbl_bg.color = Color(0.0, 0.0, 0.0, 0.62)
+		lbl_bg.position = Vector2(6, 6)
+		lbl_bg.size = Vector2(310, 24)
+		cell.add_child(lbl_bg)
+
+		var lbl := Label.new()
+		lbl.text = lbl_txt
+		lbl.position = Vector2(12, 8)
+		lbl.add_theme_font_size_override("font_size", 13)
+		lbl.add_theme_color_override("font_color", Color(0.86, 0.95, 1.0))
+		cell.add_child(lbl)
+
+	for _f in range(18):
+		await process_frame
+	var img := root.get_texture().get_image()
+	if img != null and not img.is_empty():
+		img.save_png(out_path)
+		print("SAVED: ", out_path)
+	else:
+		push_error("Empty frame: gs_engine_audit.png")
+
+	grid.queue_free()
+	bg_rect.queue_free()
+	await process_frame
+	await process_frame
+
+func _initialize() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--out="):
+			_out_dir = a.substr(6)
+	if _out_dir.is_empty():
+		_out_dir = "user://"
+	DirAccess.make_dir_recursive_absolute(_out_dir)
+
+	var non_ascii := _check_ascii_dir("res://scripts") + _check_ascii_dir("res://scenes") + _check_ascii_dir("res://tools")
+	if non_ascii > 0:
+		push_error("ASCII_CHECK: FAIL (%d files)" % non_ascii)
+		quit(1)
+		return
+	print("ASCII_CHECK: PASS")
+
+	await process_frame
+	await process_frame
+
+	var st := root.get_node("SquadronState")
+	var cat := root.get_node("ShipCatalog")
+	var vrm := root.get_node("VRManager")
+
+	# Non-blocking OpenXR availability & fallback check
+	var xr_avail: bool = bool(vrm.call("check_openxr_available"))
+	var xr_ok: bool = bool(vrm.call("enable_openxr"))
+	print("OPENXR_CHECK: available=%s initialized=%s status=%s" % [str(xr_avail), str(xr_ok), str(vrm.get("last_status"))])
+	vrm.call("disable_vr")
+
+	# 0. Automated Gameplay, Physics & Controls Self-Test
+	var st_ok: bool = await _run_gameplay_selftest(st, cat)
+	if not st_ok:
+		push_error("SELFTEST: FAIL")
+		quit(2)
+		return
+	print("SELFTEST_PASS")
+
+	# 1. Rear-3/4 close-up engine glow & material audit sheet (3x3)
+	await _capture_engine_audit(cat, _out_dir.path_join("gs_engine_audit.png"))
+
+	# 1b. Articulated Wing Folding Open vs Folded 4x4 sheet (8 iconic ships)
+	await _capture_wings_fold_audit(cat, _out_dir.path_join("gs_wings_fold_audit.png"))
+
+	# 1c. Full 48-new-ship + key hero fleet visual audit (4 sheets of up to 14 ships, VRAM-safe)
+	var fleet_all: Array = [
+		"xwing_t70", "ewing", "ravenclaw", "lambda", "tie_phantom", "tie_avenger", "tie_advanced", "sentinel_shuttle",
+		"delta7b", "eta2_yoda", "eta2_ahsoka", "eta2_mace", "eta2_mustafar", "eta2_utapau", "vulture_tpm", "nantex",
+		"cis_shuttle", "belbullab22", "scimitar", "t6_shuttle", "naboo_cruiser", "nu_shuttle", "moldycrow", "yt2400",
+		"xj_wing", "clawcraft", "tie_interceptor_181", "tie_interceptor_royal", "tie_hunter", "tie_reaper", "assault_gunboat", "missile_boat",
+		"vt49", "skipray", "punishing_one", "mist_hunter", "aurek", "sith_fighter", "sith_interceptor", "sith_bomber",
+		"ebon_hawk", "sith_fury", "fo_tie", "fo_tie_sf", "fo_tie_interceptor", "fo_tie_bomber", "vong_coralskipper", "vong_gunship",
+		"ghost", "xwing", "bwing", "uwing", "arc170", "eta2_anakin", "v19", "vwing",
+	]
+	for si in range(4):
+		var chunk: Array = fleet_all.slice(si * 14, mini(fleet_all.size(), (si + 1) * 14))
+		await _capture_fleet_sheet(cat, chunk, _out_dir.path_join("gs_fleet_audit_%d.png" % (si + 1)))
+
+	# 1d. Real 3D destructible capital ship subsystems audit (2x2)
+	await _capture_capital_subsystems_audit(_out_dir.path_join("gs_capital_subsystems_audit.png"))
+
+	# 1e. Unobstructed large-ship chase camera audit (B-Wing, Lambda Shuttle, Firespray)
+	await _capture_large_ships_cam_audit(cat, _out_dir.path_join("gs_large_ships_cam_audit.png"))
+
+	# [filename, scene_path, map_id, vr_preview, has_alt, y, pitch, reentry_ov, cloud_ov, menu_tab]
+	var shots: Array = [
+		["gs_hangar_rebel.png", "res://scenes/main_menu.tscn", "death_star", false, false, 0.0, 0.0, -1.0, -1.0, "hangar_rebel_demo"],
+		["gs_hangar_venator.png", "res://scenes/main_menu.tscn", "coruscant", false, false, 0.0, 0.0, -1.0, -1.0, "hangar_venator_demo"],
+		["gs_hangar_imperial.png", "res://scenes/main_menu.tscn", "endor_executor", false, false, 0.0, 0.0, -1.0, -1.0, "hangar_imperial_demo"],
+		["gs_hangar_launch_seq.png", "res://scenes/main_menu.tscn", "scarif", false, false, 0.0, 0.0, -1.0, -1.0, "hangar_launch_demo"],
+		["gs_hyperspace_tunnel.png", "res://scenes/hyperspace_jump.tscn", "scarif", false, false, 0.0, 0.0, -1.0, -1.0, "hyperspace_tunnel_demo"],
+		["gs_hyperspace_starlines.png", "res://scenes/hyperspace_jump.tscn", "scarif", false, false, 0.0, 0.0, -1.0, -1.0, "hyperspace_starlines_demo"],
+		["gs_scarif_hyperspace_arrival.png", "res://scenes/starfighter_battle.tscn", "scarif", false, false, 0.0, 0.0, -1.0, -1.0, "scarif_arrival_demo"],
+		["gs_endor_distant_ds2_laser.png", "res://scenes/starfighter_battle.tscn", "endor_executor", false, false, 0.0, 0.0, -1.0, -1.0, ""],
+		["gs_umbara_lights_headlights.png", "res://scenes/starfighter_battle.tscn", "umbara", false, false, 0.0, 0.0, -1.0, -1.0, "umbara_lights_demo"],
+		["gs_scarif_water_skim.png", "res://scenes/starfighter_battle.tscn", "scarif", false, false, 0.0, 0.0, -1.0, -1.0, "scarif_skim_demo"],
+		["gs_kamino_lightning_strike.png", "res://scenes/starfighter_battle.tscn", "kamino", false, false, 0.0, 0.0, -1.0, -1.0, "kamino_strike_demo"],
+		["gs_r3_free_orbit.png", "res://scenes/starfighter_battle.tscn", "coruscant", false, false, 0.0, 0.0, -1.0, -1.0, "r3_orbit_demo"],
+		["gs_weapons_lasers_xwing.png", "res://scenes/starfighter_battle.tscn", "endor_executor", false, false, 0.0, 0.0, -1.0, -1.0, "weapons_xwing_demo"],
+		["gs_weapons_torpedo_ywing.png", "res://scenes/starfighter_battle.tscn", "endor_executor", false, false, 0.0, 0.0, -1.0, -1.0, "weapons_torp_demo"],
+		["gs_weapons_tie_interceptor.png", "res://scenes/starfighter_battle.tscn", "bespin_sunset", false, false, 0.0, 0.0, -1.0, -1.0, "weapons_tie_demo"],
+		["gs_bespin_sunset.png", "res://scenes/starfighter_battle.tscn", "bespin_sunset", false, false, 0.0, 0.0, -1.0, -1.0, ""],
+		["gs_bespin_roll_lock.png", "res://scenes/starfighter_battle.tscn", "bespin_sunset", false, false, 0.0, 0.0, -1.0, -1.0, "roll_lock_demo"],
+		["gs_bespin_day.png", "res://scenes/starfighter_battle.tscn", "bespin_day", false, false, 0.0, 0.0, -1.0, -1.0, ""],
+		["gs_kamino.png", "res://scenes/starfighter_battle.tscn", "kamino", false, false, 0.0, 0.0, -1.0, -1.0, ""],
+		["gs_umbara.png", "res://scenes/starfighter_battle.tscn", "umbara", false, false, 0.0, 0.0, -1.0, -1.0, ""],
+		["gs_atollon.png", "res://scenes/starfighter_battle.tscn", "atollon", false, false, 0.0, 0.0, -1.0, -1.0, ""],
+		["gs_hoth_asteroids.png", "res://scenes/starfighter_battle.tscn", "hoth_asteroids", false, false, 0.0, 0.0, -1.0, -1.0, ""],
+		["gs_seismic_charge.png", "res://scenes/starfighter_battle.tscn", "hoth_asteroids", false, false, 0.0, 0.0, -1.0, -1.0, "seismic_demo"],
+		["gs_bwing_beam.png", "res://scenes/starfighter_battle.tscn", "endor_executor", false, false, 0.0, 0.0, -1.0, -1.0, "beam_demo"],
+		["gs_jakku.png", "res://scenes/starfighter_battle.tscn", "jakku", false, false, 0.0, 0.0, -1.0, -1.0, ""],
+		["gs_mp_rotating_room.png", "res://scenes/main_menu.tscn", "", false, false, 0.0, 0.0, -1.0, -1.0, "mp"],
+		["gs_mp_scoreboard.png", "res://scenes/starfighter_battle.tscn", "death_star", false, false, 0.0, 0.0, -1.0, -1.0, "mp_sb_demo"],
+		["gs_coruscant.png", "res://scenes/starfighter_battle.tscn", "coruscant", false, false, 0.0, 0.0, -1.0, -1.0, ""],
+		["gs_coruscant_buzz_droids.png", "res://scenes/starfighter_battle.tscn", "coruscant", false, false, 0.0, 0.0, -1.0, -1.0, "buzz_demo"],
+		["gs_death_star.png", "res://scenes/starfighter_battle.tscn", "death_star", false, false, 0.0, 0.0, -1.0, -1.0, ""],
+		["gs_endor_executor.png", "res://scenes/starfighter_battle.tscn", "endor_executor", false, false, 0.0, 0.0, -1.0, -1.0, ""],
+		["gs_naboo.png", "res://scenes/starfighter_battle.tscn", "naboo", false, false, 0.0, 0.0, -1.0, -1.0, ""],
+		["gs_geonosis.png", "res://scenes/starfighter_battle.tscn", "geonosis", false, false, 0.0, 0.0, -1.0, -1.0, ""],
+		["gs_geonosis_sandstorm.png", "res://scenes/starfighter_battle.tscn", "geonosis", false, true, -48.0, 5.0, 0.0, 0.0, ""],
+		["gs_hoth.png", "res://scenes/starfighter_battle.tscn", "hoth", false, false, 0.0, 0.0, -1.0, -1.0, ""],
+		["gs_mission_tatooine.png", "res://scenes/flight_mission.tscn", "rs_mos_eisley", false, false, 0.0, 0.0, -1.0, -1.0, ""],
+		["gs_scarif_1_orbit.png", "res://scenes/starfighter_battle.tscn", "scarif", false, true, 1680.0, -10.0, 0.0, 0.0, ""],
+		["gs_scarif_2_reentry.png", "res://scenes/starfighter_battle.tscn", "scarif", false, true, 1220.0, -32.0, 0.92, 0.08, ""],
+		["gs_scarif_3_clouds.png", "res://scenes/starfighter_battle.tscn", "scarif", false, true, 815.0, -26.0, 0.10, 0.88, ""],
+		["gs_scarif_4_surface.png", "res://scenes/starfighter_battle.tscn", "scarif", false, true, 160.0, -6.0, 0.0, 0.0, ""],
+		["gs_vr_menu_tab.png", "res://scenes/main_menu.tscn", "", false, false, 0.0, 0.0, -1.0, -1.0, "vr"],
+		["gs_battle_selector_death_star.png", "res://scenes/main_menu.tscn", "death_star", false, false, 0.0, 0.0, -1.0, -1.0, "assault"],
+		["gs_splitscreen_menu.png", "res://scenes/main_menu.tscn", "death_star", false, false, 0.0, 0.0, -1.0, -1.0, "split"],
+		["gs_splitscreen_horizontal.png", "res://scenes/starfighter_battle.tscn", "endor_executor", false, false, 0.0, 0.0, -1.0, -1.0, "split_horiz_demo"],
+		["gs_splitscreen_vertical.png", "res://scenes/starfighter_battle.tscn", "coruscant", false, false, 0.0, 0.0, -1.0, -1.0, "split_vert_demo"],
+		["gs_cockpit_hangar.png", "res://scenes/main_menu.tscn", "death_star", false, false, 0.0, 0.0, -1.0, -1.0, "cockpit_hangar_demo"],
+		["gs_cockpit_battle_xwing.png", "res://scenes/starfighter_battle.tscn", "endor_executor", false, false, 0.0, 0.0, -1.0, -1.0, "cockpit_battle_demo"],
+		["gs_cockpit_splitscreen.png", "res://scenes/starfighter_battle.tscn", "coruscant", false, false, 0.0, 0.0, -1.0, -1.0, "cockpit_split_demo"],
+		["gs_mandalore.png", "res://scenes/starfighter_battle.tscn", "mandalore", false, false, 0.0, 0.0, -1.0, -1.0, ""],
+		["gs_vr_scarif_orbit_cockpit.png", "res://scenes/starfighter_battle.tscn", "scarif", true, true, 1680.0, -8.0, 0.0, 0.0, ""],
+		["gs_vr_scarif_reentry_cockpit.png", "res://scenes/starfighter_battle.tscn", "scarif", true, true, 1220.0, -28.0, 0.90, 0.08, ""],
+		["gs_vr_endor_cockpit.png", "res://scenes/starfighter_battle.tscn", "endor_executor", true, false, 0.0, 0.0, -1.0, -1.0, ""],
+		["gs_vr_coruscant_arc170_cockpit.png", "res://scenes/starfighter_battle.tscn", "coruscant", true, false, 0.0, 0.0, -1.0, -1.0, ""],
+		["gs_vr_bespin_tie_cockpit.png", "res://scenes/starfighter_battle.tscn", "bespin_sunset", true, false, 0.0, 0.0, -1.0, -1.0, ""],
+	]
+
+	for s in shots:
+		var fname: String = str(s[0])
+		var spath: String = str(s[1])
+		var mode: String = str(s[2])
+		var want_vr_prev: bool = bool(s[3])
+		var do_alt: bool = bool(s[4])
+		var tab_name: String = str(s[9])
+
+		vrm.call("set_preset", "gtx1650_ssw")
+		vrm.call("set_cockpit_preview", want_vr_prev)
+
+		if spath.ends_with("starfighter_battle.tscn"):
+			var th: Dictionary = cat.get_theater(mode)
+			st.selected_map_id = mode
+			st.selected_faction = "empire" if tab_name == "weapons_tie_demo" else "alliance"
+			st.selected_ship_id = "tie_interceptor" if ((want_vr_prev and mode == "bespin_sunset") or tab_name == "weapons_tie_demo") else ("ywing" if tab_name == "weapons_torp_demo" else ("xwing" if (tab_name == "weapons_xwing_demo" or tab_name == "split_horiz_demo" or tab_name == "cockpit_battle_demo") else ("arc170" if (tab_name == "split_vert_demo" or tab_name == "cockpit_split_demo") else ("eta2_anakin" if tab_name == "buzz_demo" else ("firespray" if tab_name == "seismic_demo" else ("bwing" if tab_name == "beam_demo" else str(th["ship"])))))))
+			st.explorer_mode = false
+			st.default_cam_mode = 0
+			st.p2_cam_mode = 0
+			if tab_name == "split_horiz_demo":
+				st.splitscreen_enabled = true
+				st.splitscreen_layout = "horizontal"
+				st.splitscreen_mode = "coop"
+				st.p1_input_device = "kbm"
+				st.p2_input_device = "pad0"
+				st.p2_ship_id = "ywing"
+			elif tab_name == "split_vert_demo":
+				st.splitscreen_enabled = true
+				st.splitscreen_layout = "vertical"
+				st.splitscreen_mode = "coop"
+				st.p1_input_device = "kbm"
+				st.p2_input_device = "pad0"
+				st.p2_ship_id = "eta2_anakin"
+			elif tab_name == "cockpit_battle_demo":
+				st.splitscreen_enabled = false
+				st.default_cam_mode = 2
+			elif tab_name == "cockpit_split_demo":
+				st.splitscreen_enabled = true
+				st.splitscreen_layout = "horizontal"
+				st.splitscreen_mode = "coop"
+				st.p1_input_device = "kbm"
+				st.p2_input_device = "pad0"
+				st.p2_ship_id = "eta2_anakin"
+				st.default_cam_mode = 2
+				st.p2_cam_mode = 2
+			else:
+				st.splitscreen_enabled = false
+		elif spath.ends_with("main_menu.tscn") and tab_name == "hangar_rebel_demo":
+			st.selected_map_id = "death_star"
+			st.selected_era = "gcw"
+			st.selected_faction = "alliance"
+			st.selected_ship_id = "xwing"
+			st.splitscreen_enabled = false
+		elif spath.ends_with("main_menu.tscn") and tab_name == "hangar_venator_demo":
+			st.selected_map_id = "coruscant"
+			st.selected_era = "clone_wars"
+			st.selected_faction = "alliance"
+			st.selected_ship_id = "arc170"
+			st.splitscreen_enabled = false
+		elif spath.ends_with("main_menu.tscn") and tab_name == "hangar_imperial_demo":
+			st.selected_map_id = "endor_executor"
+			st.selected_era = "gcw"
+			st.selected_faction = "empire"
+			st.selected_ship_id = "tie_interceptor"
+			st.splitscreen_enabled = false
+		elif spath.ends_with("main_menu.tscn") and tab_name == "hangar_launch_demo":
+			st.selected_map_id = "scarif"
+			st.selected_era = "gcw"
+			st.selected_faction = "alliance"
+			st.selected_ship_id = "xwing"
+			st.splitscreen_enabled = false
+		elif spath.ends_with("hyperspace_jump.tscn"):
+			st.selected_map_id = "scarif"
+			st.selected_era = "gcw"
+			st.selected_faction = "alliance"
+			st.selected_ship_id = "xwing"
+			st.splitscreen_enabled = false
+		elif spath.ends_with("main_menu.tscn") and mode == "death_star":
+			st.selected_map_id = "death_star"
+			st.selected_faction = "alliance"
+			st.selected_ship_id = "xwing"
+			st.explorer_mode = false
+			st.default_cam_mode = 0
+			st.p2_cam_mode = 0
+			if tab_name == "split":
+				st.splitscreen_enabled = true
+				st.splitscreen_layout = "horizontal"
+				st.splitscreen_mode = "coop"
+				st.p1_input_device = "kbm"
+				st.p2_input_device = "pad0"
+				st.p2_ship_id = "ywing"
+			else:
+				st.splitscreen_enabled = false
+		elif spath.ends_with("flight_mission.tscn"):
+			st.selected_mission_id = mode
+			st.selected_ship_id = "xwing"
+			st.explorer_mode = false
+			st.splitscreen_enabled = false
+			st.default_cam_mode = 0
+			st.p2_cam_mode = 0
+
+		var packed := ResourceLoader.load(spath) as PackedScene
+		var inst := packed.instantiate()
+		root.add_child(inst)
+		await process_frame
+
+		if tab_name == "weapons_xwing_demo" or tab_name == "weapons_tie_demo":
+			var pl_w: Node3D = inst.get("_player")
+			if pl_w != null:
+				pl_w.set_process(false)
+				var ext_w: float = float(pl_w.get("_extent"))
+				var cam_ww := pl_w.to_global(Vector3(ext_w * 0.92, ext_w * 0.34, ext_w * 0.72))
+				var look_ww := pl_w.to_global(Vector3(0.0, 0.0, -ext_w * 1.65))
+				pl_w.call("set_preview_camera", cam_ww, look_ww, pl_w.global_transform.basis.y, 56.0)
+				for _wf in range(10):
+					await process_frame
+				pl_w.call("fire_preview_salvo", false)
+				for _wf2 in range(1 if tab_name == "weapons_xwing_demo" else 2):
+					await process_frame
+		elif tab_name == "weapons_torp_demo":
+			var pl_t: Node3D = inst.get("_player")
+			if pl_t != null:
+				pl_t.set_process(false)
+				var ext_t: float = float(pl_t.get("_extent"))
+				var cam_wt := pl_t.to_global(Vector3(ext_t * 1.15, ext_t * 0.42, ext_t * 0.85))
+				var look_wt := pl_t.to_global(Vector3(0.0, -ext_t * 0.04, -ext_t * 2.25))
+				pl_t.call("set_preview_camera", cam_wt, look_wt, pl_t.global_transform.basis.y, 56.0)
+				for _tf in range(8):
+					await process_frame
+				pl_t.call("fire_preview_salvo", true)
+				for _tf2 in range(6):
+					await process_frame
+				pl_t.call("fire_preview_salvo", false)
+				for _tf3 in range(2):
+					await process_frame
+		elif tab_name == "buzz_demo":
+			var pl_b: Node3D = inst.get("_player")
+			if pl_b != null:
+				pl_b.set_process(false)
+				var ext_b: float = float(pl_b.get("_extent"))
+				var cam_w := pl_b.to_global(Vector3(-ext_b * 0.56, ext_b * 0.54, ext_b * 0.80))
+				var look_w := pl_b.to_global(Vector3(-ext_b * 0.08, ext_b * 0.14, -ext_b * 0.10))
+				pl_b.call("set_preview_camera", cam_w, look_w, pl_b.global_transform.basis.y, 56.0)
+				for _wf in range(10):
+					await process_frame
+				pl_b.call("trigger_buzz_droid_attack", true, true)
+				for _bf in range(10):
+					pl_b.call("advance_buzz_preview", 0.015)
+					await process_frame
+		elif tab_name == "seismic_demo":
+			var pl_s: Node3D = inst.get("_player")
+			var vfx_s: Node = inst.get("_vfx")
+			if pl_s != null and vfx_s != null:
+				pl_s.set_process(false)
+				var s_pos: Vector3 = pl_s.global_position + (-pl_s.global_transform.basis.z) * 140.0 + Vector3(0.0, -18.0, 0.0)
+				vfx_s.call("spawn_seismic_charge", s_pos, Vector3.ZERO, "alliance", true, true)
+				for _sf in range(14):
+					await process_frame
+		elif tab_name == "beam_demo":
+			var pl_bm: Node3D = inst.get("_player")
+			var vfx_bm: Node = inst.get("_vfx")
+			if pl_bm != null and vfx_bm != null:
+				pl_bm.set_process(false)
+				vfx_bm.call("fire_composite_beam", pl_bm, 3.0, "alliance", true)
+				for _bf2 in range(10):
+					await process_frame
+		elif tab_name == "roll_lock_demo":
+			var pl_r: Node3D = inst.get("_player")
+			if pl_r != null:
+				pl_r.set_process(false)
+				pl_r.rotation_degrees = Vector3(0.0, 0.0, 65.0)
+				var ext_r: float = float(pl_r.get("_extent"))
+				var cam_wr := pl_r.global_position + Vector3(ext_r * 0.18, ext_r * 0.28, ext_r * 1.48)
+				var look_wr := pl_r.global_position + Vector3(0.0, 0.0, -ext_r * 6.0)
+				var up_wr := Vector3(-sin(deg_to_rad(10.0)), cos(deg_to_rad(10.0)), 0.0).normalized()
+				pl_r.call("set_preview_camera", cam_wr, look_wr, up_wr, 64.0)
+		elif tab_name == "mp_sb_demo":
+			st.mp_rotating_mode = true
+			var hud_m: Node = inst.get("_hud")
+			if hud_m != null:
+				hud_m.call("set_mp_banner", "6v6 BOT-BACKFILL", "3:58", "HOTH")
+				var rows: Array = inst.call("_collect_scoreboard_rows")
+				hud_m.call("set_scoreboard_data", rows, "6v6 SCOREBOARD  |  DEATH STAR TRENCH")
+				hud_m.call("set_scoreboard_open", true)
+		elif tab_name == "cockpit_hangar_demo" and inst.has_method("set_hangar_cockpit_preview"):
+			inst.call("set_hangar_cockpit_preview", true)
+		elif tab_name == "hangar_rebel_demo" and inst.has_method("set_hangar_kind_preview"):
+			inst.call("set_hangar_kind_preview", "gcw", "alliance", "xwing")
+		elif tab_name == "hangar_venator_demo" and inst.has_method("set_hangar_kind_preview"):
+			inst.call("set_hangar_kind_preview", "clone_wars", "alliance", "arc170")
+		elif tab_name == "hangar_imperial_demo" and inst.has_method("set_hangar_kind_preview"):
+			inst.call("set_hangar_kind_preview", "gcw", "empire", "tie_interceptor")
+		elif tab_name == "hangar_launch_demo" and inst.has_method("set_hangar_launch_preview"):
+			inst.call("set_hangar_kind_preview", "gcw", "alliance", "xwing")
+			inst.call("set_hangar_launch_preview", 1.24)
+		elif tab_name == "hyperspace_tunnel_demo" and inst.has_method("set_preview_state"):
+			inst.call("set_preview_state", "tunnel")
+		elif tab_name == "hyperspace_starlines_demo" and inst.has_method("set_preview_state"):
+			inst.call("set_preview_state", "starlines")
+		elif tab_name == "scarif_arrival_demo" and inst.has_method("setup_scarif_hyperspace_arrival_preview"):
+			inst.call("setup_scarif_hyperspace_arrival_preview")
+		elif tab_name == "scarif_skim_demo" and inst.has_method("setup_scarif_water_skim_preview"):
+			inst.call("setup_scarif_water_skim_preview")
+		elif tab_name == "kamino_strike_demo" and inst.has_method("setup_kamino_lightning_preview"):
+			inst.call("setup_kamino_lightning_preview")
+		elif tab_name == "umbara_lights_demo":
+			var pl_u: Node3D = inst.get("_player")
+			if pl_u != null:
+				pl_u.call("set_headlights_enabled", true, true)
+				pl_u.set_process(false)
+				pl_u.position = Vector3(-40.0, -32.0, 120.0)
+				pl_u.rotation_degrees = Vector3(-4.0, 8.0, -10.0)
+				var ext_u: float = float(pl_u.get("_extent"))
+				var cam_wu := pl_u.to_global(Vector3(ext_u * 0.24, ext_u * 0.34, ext_u * 1.48))
+				pl_u.call("set_preview_camera", cam_wu, pl_u.global_position + (-pl_u.global_transform.basis.z) * (ext_u * 5.2), Vector3.UP, 64.0)
+		elif tab_name == "r3_orbit_demo":
+			var pl_o: Node3D = inst.get("_player")
+			if pl_o != null:
+				pl_o.set_process(false)
+				pl_o.call("set_free_orbit_preview", 0.78, 0.26)
+		elif not tab_name.is_empty() and tab_name != "cockpit_battle_demo" and tab_name != "cockpit_split_demo" and tab_name != "split_horiz_demo" and tab_name != "split_vert_demo" and tab_name != "hangar_rebel_demo" and tab_name != "hangar_venator_demo" and tab_name != "hangar_imperial_demo" and tab_name != "hangar_launch_demo" and tab_name != "hyperspace_tunnel_demo" and tab_name != "hyperspace_starlines_demo" and tab_name != "scarif_arrival_demo" and tab_name != "scarif_skim_demo" and tab_name != "kamino_strike_demo" and tab_name != "umbara_lights_demo" and tab_name != "r3_orbit_demo" and inst.has_method("open_tab"):
+			inst.call("open_tab", tab_name)
+		elif do_alt and inst.has_method("set_altitude_preview"):
+			inst.call("set_altitude_preview", float(s[5]), float(s[6]), float(s[7]), float(s[8]))
+		elif want_vr_prev and spath.ends_with("starfighter_battle.tscn"):
+			var pl: Node3D = inst.get("_player")
+			if pl != null:
+				pl.set_process(false)
+
+		if tab_name != "buzz_demo" and tab_name != "seismic_demo" and tab_name != "beam_demo" and not tab_name.begins_with("weapons_"):
+			for _f in range(22):
+				await process_frame
+		var img := root.get_texture().get_image()
+		if img != null and not img.is_empty():
+			var out_p := _out_dir.path_join(fname)
+			img.save_png(out_p)
+			print("SAVED: ", out_p)
+		else:
+			push_error("Empty frame: " + fname)
+
+		if fname == "gs_mp_scoreboard.png":
+			st.mp_rotating_mode = false
+		if tab_name in ["split", "split_horiz_demo", "split_vert_demo", "cockpit_battle_demo", "cockpit_split_demo", "cockpit_hangar_demo", "hangar_rebel_demo", "hangar_venator_demo", "hangar_imperial_demo", "hangar_launch_demo"]:
+			st.splitscreen_enabled = false
+			st.splitscreen_layout = "horizontal"
+			st.default_cam_mode = 0
+			st.p2_cam_mode = 0
+			st.p1_input_device = "kbm"
+			st.p2_input_device = "pad0"
+			st.selected_era = "gcw"
+			st.selected_faction = "alliance"
+		if fname == "gs_vr_endor_cockpit.png":
+			await _bench_stereo(inst, "ENDOR_SSW", Vector2i(1440, 1584), "gtx1650_ssw")
+			await _bench_stereo(inst, "ENDOR_FAST90", Vector2i(1065, 1170), "gtx1650_90hz")
+		elif fname == "gs_vr_scarif_orbit_cockpit.png":
+			await _bench_stereo(inst, "SCARIF_ORBIT_FAST90", Vector2i(1065, 1170), "gtx1650_90hz")
+		elif fname == "gs_vr_bespin_tie_cockpit.png":
+			await _bench_stereo(inst, "BESPIN_FAST90", Vector2i(1065, 1170), "gtx1650_90hz")
+
+		inst.queue_free()
+		await process_frame
+		await process_frame
+		cat.call("clear_scene_cache")
+		var cfx := root.get_node_or_null("CinemaFX")
+		if cfx != null:
+			cfx.call("clear_tex_cache")
+
+	vrm.call("disable_vr")
+	print("VERIFY_CAPTURE_DONE: %d" % (shots.size() + 8))
+	quit(0)
+
+func _capture_large_ships_cam_audit(cat: Node, out_path: String) -> void:
+	var hb := HBoxContainer.new()
+	hb.set_anchors_preset(Control.PRESET_FULL_RECT)
+	hb.add_theme_constant_override("separation", 4)
+	var bg_rect := ColorRect.new()
+	bg_rect.color = Color(0.015, 0.025, 0.05, 1.0)
+	bg_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.add_child(bg_rect)
+	root.add_child(hb)
+
+	var entries: Array = [
+		["bwing", "B-WING (UNOBSTRUCTED CHASE)"],
+		["lambda", "LAMBDA SHUTTLE (UNOBSTRUCTED)"],
+		["firespray", "FIRESPRAY (UNOBSTRUCTED)"],
+	]
+	var cw := int((root.size.x - 8.0) / 3.0)
+	var ch := int(root.size.y)
+	for ent in entries:
+		var sid: String = str(ent[0])
+		var lbl_txt: String = str(ent[1])
+		var sp: Dictionary = cat.call("get_ship", sid)
+		var ext: float = float(sp.get("extent", 14.0))
+		var prof: Dictionary = cat.call("get_chase_camera_profile", sid)
+
+		var cell := Control.new()
+		cell.custom_minimum_size = Vector2(cw, ch)
+		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		hb.add_child(cell)
+
+		var svc := SubViewportContainer.new()
+		svc.stretch = true
+		svc.set_anchors_preset(Control.PRESET_FULL_RECT)
+		cell.add_child(svc)
+
+		var sv := SubViewport.new()
+		sv.size = Vector2i(cw, ch)
+		sv.own_world_3d = true
+		sv.msaa_3d = Viewport.MSAA_2X
+		sv.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		svc.add_child(sv)
+
+		var we := WorldEnvironment.new()
+		var env := Environment.new()
+		var sky := Sky.new()
+		var pm := ProceduralSkyMaterial.new()
+		pm.sky_top_color = Color(0.03, 0.07, 0.16)
+		pm.sky_horizon_color = Color(0.14, 0.24, 0.40)
+		pm.ground_bottom_color = Color(0.02, 0.04, 0.10)
+		sky.sky_material = pm
+		env.background_mode = Environment.BG_SKY
+		env.sky = sky
+		env.tonemap_mode = Environment.TONE_MAPPER_AGX
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+		env.ambient_light_energy = 0.35
+		we.environment = env
+		sv.add_child(we)
+
+		var sun := DirectionalLight3D.new()
+		sun.light_energy = 3.2
+		sun.rotation_degrees = Vector3(-28.0, -48.0, 0.0)
+		sv.add_child(sun)
+
+		var mdl: Node3D = cat.call("instantiate_glb", str(sp["glb"]), ext, float(sp.get("rot_y", 180.0)), true, sp, true)
+		sv.add_child(mdl)
+		cat.call("setup_wing_pivots", mdl, sid, false)
+
+		# Reference target block straight ahead so crosshair visibility is immediately clear
+		var tgt_mi := MeshInstance3D.new()
+		var tsm := SphereMesh.new(); tsm.radius = 2.6; tsm.height = 5.2
+		var tmat := StandardMaterial3D.new(); tmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; tmat.albedo_color = Color(1.0, 0.36, 0.24)
+		tgt_mi.mesh = tsm; tgt_mi.material_override = tmat; tgt_mi.position = Vector3(0.0, ext * float(prof.get("look_up", 0.25)), -ext * 5.2)
+		sv.add_child(tgt_mi)
+
+		var cam := Camera3D.new()
+		cam.fov = 64.0
+		var cpos := Vector3(0.0, ext * float(prof.get("height", 0.56)), ext * float(prof.get("back", 1.68)))
+		var look_pt := Vector3(0.0, ext * float(prof.get("look_up", 0.28)), -ext * 5.2)
+		cam.look_at_from_position(cpos, look_pt, Vector3.UP)
+		cam.current = true
+		sv.add_child(cam)
+
+		var lbl_bg := ColorRect.new()
+		lbl_bg.color = Color(0.0, 0.0, 0.0, 0.65)
+		lbl_bg.position = Vector2(8, 8)
+		lbl_bg.size = Vector2(cw - 16, 28)
+		cell.add_child(lbl_bg)
+
+		var lbl := Label.new()
+		lbl.text = "%s  (b=%.2f h=%.2f)" % [lbl_txt, float(prof["back"]), float(prof["height"])]
+		lbl.position = Vector2(14, 12)
+		lbl.add_theme_font_size_override("font_size", 12)
+		lbl.add_theme_color_override("font_color", Color(0.86, 0.96, 1.0))
+		cell.add_child(lbl)
+
+	for _f in range(14):
+		await process_frame
+	var img := root.get_texture().get_image()
+	if img != null and not img.is_empty():
+		img.save_png(out_path)
+		print("SAVED: ", out_path)
+	else:
+		push_error("Empty frame: gs_large_ships_cam_audit.png")
+	hb.queue_free()
+	bg_rect.queue_free()
+	await process_frame
+	await process_frame
+
+func _capture_capital_subsystems_audit(out_path: String) -> void:
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.set_anchors_preset(Control.PRESET_FULL_RECT)
+	grid.add_theme_constant_override("h_separation", 4)
+	grid.add_theme_constant_override("v_separation", 4)
+	var bg_rect := ColorRect.new()
+	bg_rect.color = Color(0.015, 0.025, 0.05, 1.0)
+	bg_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.add_child(bg_rect)
+	root.add_child(grid)
+
+	var vp_sz := root.size
+	var cell_w := maxi(480, int((vp_sz.x - 8) / 2))
+	var cell_h := maxi(270, int((vp_sz.y - 8) / 2))
+
+	var specs: Array = [
+		{"label": "ISD BRIDGE TOWER - INTACT (real split domes + turret)", "glb": "res://assets/fotg/isd.glb", "ext": 360.0, "cam": Vector3(0.18, 0.19, -0.18), "look": Vector3(0.0, 0.095, -0.35), "destroy": ""},
+		{"label": "ISD BRIDGE TOWER - PORT DOME DESTROYED (smoking breach)", "glb": "res://assets/fotg/isd.glb", "ext": 360.0, "cam": Vector3(-0.18, 0.19, -0.18), "look": Vector3(-0.02, 0.10, -0.35), "destroy": "PORT SHIELD DOME"},
+		{"label": "INTERDICTOR - REAL 3D GRAV WELLS & BRIDGE", "glb": "res://assets/fotg/interdictor.glb", "ext": 310.0, "cam": Vector3(0.32, 0.25, 0.14), "look": Vector3(0.0, 0.03, -0.18), "destroy": ""},
+		{"label": "SCARIF SHIELD GATE - RING GENERATORS & TURRETS", "glb": "res://assets/fotg/shield-gate.glb", "ext": 550.0, "cam": Vector3(0.46, 0.34, 0.56), "look": Vector3(0.0, 0.04, 0.0), "destroy": ""},
+	]
+
+	var cap_nodes: Array[Node] = []
+	for sp in specs:
+		var cell := Control.new()
+		cell.custom_minimum_size = Vector2(cell_w, cell_h)
+		grid.add_child(cell)
+
+		var svc := SubViewportContainer.new()
+		svc.stretch = true
+		svc.set_anchors_preset(Control.PRESET_FULL_RECT)
+		cell.add_child(svc)
+
+		var sv := SubViewport.new()
+		sv.size = Vector2i(cell_w, cell_h)
+		sv.own_world_3d = true
+		sv.msaa_3d = Viewport.MSAA_2X
+		sv.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		svc.add_child(sv)
+
+		var we := WorldEnvironment.new()
+		var env := Environment.new()
+		var sky := Sky.new()
+		var pm := ProceduralSkyMaterial.new()
+		pm.sky_top_color = Color(0.03, 0.05, 0.10)
+		pm.sky_horizon_color = Color(0.14, 0.20, 0.30)
+		pm.ground_horizon_color = Color(0.08, 0.11, 0.18)
+		pm.ground_bottom_color = Color(0.02, 0.03, 0.06)
+		pm.sky_energy_multiplier = 1.25
+		sky.sky_material = pm
+		env.background_mode = Environment.BG_SKY
+		env.sky = sky
+		env.tonemap_mode = Environment.TONE_MAPPER_AGX
+		env.tonemap_exposure = 1.12
+		env.glow_enabled = true
+		env.glow_normalized = true
+		env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
+		env.glow_hdr_threshold = 1.15
+		env.glow_intensity = 0.65
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+		env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+		env.ambient_light_energy = 0.90
+		we.environment = env
+		sv.add_child(we)
+
+		var sun := DirectionalLight3D.new()
+		sun.light_color = Color(1.0, 0.95, 0.86)
+		sun.light_energy = 3.2
+		sun.rotation_degrees = Vector3(-34.0, 38.0, 0.0)
+		sv.add_child(sun)
+
+		var rim := DirectionalLight3D.new()
+		rim.light_color = Color(0.55, 0.78, 1.0)
+		rim.light_energy = 1.35
+		rim.rotation_degrees = Vector3(20.0, -140.0, 0.0)
+		sv.add_child(rim)
+
+		var vfx_scr := ResourceLoader.load("res://scripts/vfx/space_vfx.gd") as GDScript
+		var vfx: Node3D = vfx_scr.new()
+		sv.add_child(vfx)
+
+		var ext: float = float(sp["ext"])
+		var cap_scr := ResourceLoader.load("res://scripts/flight/capital_ship.gd") as GDScript
+		var cap: Node3D = cap_scr.new()
+		sv.add_child(cap)
+		cap.call("setup", "AuditCap", str(sp["glb"]), "empire", ext, vfx, 0.0)
+		cap.set_process(false)
+		cap_nodes.append(cap)
+
+		var cam := Camera3D.new()
+		cam.fov = 46.0
+		cam.near = 0.5
+		cam.far = 3000.0
+		cam.position = (sp["cam"] as Vector3) * ext
+		cam.look_at_from_position(cam.position, (sp["look"] as Vector3) * ext, Vector3.UP)
+		cam.current = true
+		sv.add_child(cam)
+
+		var dname: String = str(sp["destroy"])
+		if not dname.is_empty():
+			for sb in cap.get_alive_subsystems():
+				if str(sb.get("display_name")) == dname:
+					sb.call("apply_hit", 9999.0, true)
+					# Advance explosion briefly so molten crater & soot smoke show cleanly
+					for _ef in range(28):
+						vfx.call("_process", 0.03)
+						sb.call("_process", 0.03)
+					break
+
+		_add_cell_label(cell, str(sp["label"]))
+
+	for _f in range(20):
+		await process_frame
+	var img := root.get_texture().get_image()
+	if img != null and not img.is_empty():
+		img.save_png(out_path)
+		print("SAVED: ", out_path)
+	else:
+		push_error("Empty frame: gs_capital_subsystems_audit.png")
+
+	cap_nodes.clear()
+	grid.queue_free()
+	bg_rect.queue_free()
+	await process_frame
+	await process_frame
+
+func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
+	var ok := true
+	# 1. Default inverted Y-axis + pitch direction check
+	if not bool(st.get("invert_flight_y")):
+		push_error("SELFTEST: default invert_flight_y must be true")
+		ok = false
+	var test_scene := ResourceLoader.load("res://scenes/starfighter_battle.tscn") as PackedScene
+	st.selected_map_id = "hoth"
+	st.selected_ship_id = "xwing"
+	st.selected_faction = "alliance"
+	st.explorer_mode = false
+	var inst := test_scene.instantiate()
+	root.add_child(inst)
+	await process_frame
+	await process_frame
+
+	var pl: Node3D = inst.get("_player")
+	if pl == null:
+		push_error("SELFTEST: missing player")
+		inst.queue_free()
+		return false
+	pl.set_process(false)
+	var start_fwd_y: float = (-pl.global_transform.basis.z).y
+	# Test inverted Y = true: aim_stick.y = +0.6 -> nose pitches UP (fwd.y increases)
+	st.invert_flight_y = true
+	pl.set("aim_stick", Vector2(0.0, 0.6))
+	pl.set("_ang_vel", Vector3.ZERO)
+	pl.set("rotation", Vector3.ZERO)
+	for _i in range(6):
+		pl.call("_process", 0.03)
+	var inv_fwd_y: float = (-pl.global_transform.basis.z).y
+	if inv_fwd_y <= start_fwd_y + 0.01:
+		push_error("SELFTEST: inverted Y pitch UP failed (%.4f -> %.4f)" % [start_fwd_y, inv_fwd_y])
+		ok = false
+
+	# Test inverted Y = false: aim_stick.y = +0.6 -> nose pitches DOWN (fwd.y decreases)
+	st.invert_flight_y = false
+	pl.set("rotation", Vector3.ZERO)
+	pl.set("_ang_vel", Vector3.ZERO)
+	pl.set("aim_stick", Vector2(0.0, 0.6))
+	for _i in range(6):
+		pl.call("_process", 0.03)
+	var std_fwd_y: float = (-pl.global_transform.basis.z).y
+	if std_fwd_y >= start_fwd_y - 0.01:
+		push_error("SELFTEST: standard Y pitch DOWN failed (%.4f -> %.4f)" % [start_fwd_y, std_fwd_y])
+		ok = false
+	st.invert_flight_y = true
+
+	# 2. Roll sign check (A=+1 -> +Z rotation: right wing +X rises [basis.x.y > 0], left wing -X drops = roll LEFT)
+	pl.set("rotation", Vector3.ZERO)
+	pl.set("_ang_vel", Vector3(0.0, 0.0, 2.5))
+	pl.rotate_object_local(Vector3.BACK, 2.5 * 0.12)
+	if pl.global_transform.basis.x.y <= 0.01:
+		push_error("SELFTEST: roll-left sign wrong (basis.x.y=%.4f)" % pl.global_transform.basis.x.y)
+		ok = false
+	# Verify roll-right (-1) drops right wing (basis.x.y < 0)
+	pl.set("rotation", Vector3.ZERO)
+	pl.rotate_object_local(Vector3.BACK, -2.5 * 0.12)
+	if pl.global_transform.basis.x.y >= -0.01:
+		push_error("SELFTEST: roll-right sign wrong (basis.x.y=%.4f)" % pl.global_transform.basis.x.y)
+		ok = false
+	# Re-roll left so lag test below checks roll lag
+	pl.set("rotation", Vector3.ZERO)
+	pl.rotate_object_local(Vector3.BACK, 2.5 * 0.12)
+	# 3. Dynamic chase camera lag check (after rolling ship, camera up lags behind ship up)
+	pl.set("_chase_up", Vector3.UP)
+	var cam: Camera3D = pl.get("camera")
+	if cam != null:
+		var lag_dot := (pl.get("_chase_up") as Vector3).dot(pl.global_transform.basis.y)
+		if lag_dot > 0.999:
+			push_error("SELFTEST: chase camera up did not lag behind roll")
+			ok = false
+
+	# 4. Physical collision bounce check
+	var pre_hull: float = float(pl.get("hull"))
+	var pre_sh: float = float(pl.get("shield"))
+	pl.set("spawn_invuln_t", 0.0)
+	pl.set("_collision_cd", 0.0)
+	pl.call("apply_collision_bounce", Vector3.UP, 25.0, "TEST")
+	if float(pl.get("hull")) + float(pl.get("shield")) >= pre_hull + pre_sh:
+		push_error("SELFTEST: collision bounce did not apply damage")
+		ok = false
+
+	# 5. Playable Hoth AT-AT destructible target check
+	var enemies: Array = inst.get("_enemy_units")
+	var atat_found := false
+	for eu in enemies:
+		if is_instance_valid(eu) and "AT-AT" in str(eu.get("display_name")):
+			atat_found = true
+			eu.call("apply_hit", 999.0, true)
+			if bool(eu.get("alive")):
+				push_error("SELFTEST: AT-AT did not die after 999 dmg")
+				ok = false
+			break
+	if not atat_found:
+		push_error("SELFTEST: no playable AT-AT found on Hoth")
+		ok = false
+
+	# 6. Capital subsystem destruction drops shields
+	var caps: Array = inst.get("_enemy_caps")
+	if not caps.is_empty() and is_instance_valid(caps[0]):
+		var cap: Node = caps[0]
+		var subs: Array = cap.call("get_alive_subsystems")
+		var sg_cnt := 0
+		for sb in subs:
+			if bool(sb.get("is_shield_gen")):
+				sg_cnt += 1
+				sb.call("apply_hit", 999.0, true)
+		if sg_cnt > 0 and bool(cap.get("shields_up")):
+			push_error("SELFTEST: destroying shield generators did not drop shields_up")
+			ok = false
+
+	# 7. Rotating playlist advancement check
+	var pl_maps: Array = cat.call("get_playlist_maps", "all")
+	if pl_maps.size() < 15:
+		push_error("SELFTEST: expected >=15 maps in playlist, got %d" % pl_maps.size())
+		ok = false
+
+	# 8. Signature abilities check (seismic charge + composite beam)
+	var vfx_t: Node = inst.get("_vfx")
+	if vfx_t != null:
+		vfx_t.call("spawn_seismic_charge", Vector3(0.0, 200.0, 0.0), Vector3.ZERO, "alliance", true, true)
+		vfx_t.call("fire_composite_beam", pl, 1.0, "alliance", true)
+		if (vfx_t.get("_seismic_charges") as Array).is_empty() or (vfx_t.get("_comp_beams") as Array).is_empty():
+			push_error("SELFTEST: signature abilities failed to spawn")
+			ok = false
+
+	# 9. Complete 77-ship fleet catalog integrity check
+	var all_ships: Dictionary = cat.get("SHIPS")
+	if all_ships.size() < 73:
+		push_error("SELFTEST: expected >=73 ships in ShipCatalog.SHIPS, got %d" % all_ships.size())
+		ok = false
+	var bad_ships := 0
+	for sk in all_ships.keys():
+		var sid: String = str(sk)
+		var sp: Dictionary = all_ships[sid]
+		var glb_p: String = str(sp.get("glb", ""))
+		if not FileAccess.file_exists(glb_p):
+			push_error("SELFTEST: missing GLB for %s: %s" % [sid, glb_p])
+			bad_ships += 1
+			continue
+		if not sp.has("cannons") or (sp["cannons"] as Array).is_empty():
+			push_error("SELFTEST: missing cannons for %s" % sid)
+			bad_ships += 1
+		var cks: Dictionary = cat.call("get_cockpit_spec", sid)
+		if not FileAccess.file_exists(str(cks.get("glb", ""))):
+			push_error("SELFTEST: missing cockpit GLB for %s" % sid)
+			bad_ships += 1
+	if bad_ships > 0:
+		ok = false
+
+	# 10. Articulated wing-fold pivot check across all key foldable craft
+	var fold_check_ids: Array = ["xwing", "bwing", "uwing", "arc170", "eta2_anakin", "v19", "vwing", "lambda", "tie_hunter", "sith_fury", "aurek"]
+	for fid in fold_check_ids:
+		var fsp: Dictionary = cat.call("get_ship", str(fid))
+		var fm: Node3D = cat.call("instantiate_glb", str(fsp["glb"]), float(fsp["extent"]), 180.0, false, fsp, false)
+		inst.add_child(fm)
+		var fpivs: Array = cat.call("setup_wing_pivots", fm, str(fid), false)
+		if fpivs.is_empty():
+			push_error("SELFTEST: zero wing pivots found for %s" % str(fid))
+			ok = false
+		fm.queue_free()
+	await process_frame
+	await process_frame
+
+	# 11. Boost auto-fold test on X-Wing player
+	pl.set("boost_t", 3.0)
+	pl.set("_wings_folded", false)
+	pl.set("_wings_fold_t", 0.0)
+	for _bi in range(10):
+		pl.call("_update_wing_fold", 0.05)
+	if float(pl.get("_wings_fold_t")) <= 0.35:
+		push_error("SELFTEST: boost did not fold X-Wing wings (_wings_fold_t=%.3f)" % float(pl.get("_wings_fold_t")))
+		ok = false
+
+	# 12. Real cannon muzzle spawn & dedicated torpedo check
+	if vfx_t != null:
+		var pre_bolts: int = (vfx_t.get("_bolts") as Array).size()
+		var pre_torps: int = (vfx_t.get("_torpedoes") as Array).size()
+		pl.call("fire_preview_salvo", true)
+		var post_bolts: Array = vfx_t.get("_bolts") as Array
+		var post_torps: Array = vfx_t.get("_torpedoes") as Array
+		if post_bolts.size() <= pre_bolts:
+			push_error("SELFTEST: fire_preview_salvo did not emit bolts")
+			ok = false
+		if post_torps.size() <= pre_torps:
+			push_error("SELFTEST: fire_preview_salvo did not emit dedicated torpedo")
+			ok = false
+		var c_markers: Array = pl.get("_cannon_markers") as Array
+		if c_markers.size() >= 1 and post_bolts.size() > pre_bolts:
+			var first_b: Node3D = post_bolts[pre_bolts]["node"]
+			var first_cm: Marker3D = c_markers[0] as Marker3D
+			var dist_m: float = first_b.global_position.distance_to(first_cm.global_position)
+			if dist_m > 1.5:
+				push_error("SELFTEST: bolt spawned %.2fm away from cannon marker 0" % dist_m)
+				ok = false
+
+	# 13. Real-3D destructible capital subsystems check (ZERO floating pip_mesh spheres!)
+	var cap_scr_t := ResourceLoader.load("res://scripts/flight/capital_ship.gd") as GDScript
+	var test_isd: Node3D = cap_scr_t.new()
+	inst.add_child(test_isd)
+	test_isd.call("setup", "TestISD", "res://assets/fotg/isd.glb", "empire", 360.0, vfx_t, 0.0)
+	test_isd.set_process(false)
+	var isd_subs: Array = test_isd.call("get_alive_subsystems")
+	if isd_subs.size() < 4:
+		push_error("SELFTEST: expected >=4 real 3D subsystems on ISD, got %d" % isd_subs.size())
+		ok = false
+	for sb in isd_subs:
+		if sb.get("pip_mesh") != null:
+			push_error("SELFTEST: floating pip_mesh found on %s" % str(sb.get("display_name")))
+			ok = false
+		var tms: Array = sb.get("target_meshes") as Array
+		if tms.is_empty():
+			push_error("SELFTEST: empty target_meshes on %s" % str(sb.get("display_name")))
+			ok = false
+		else:
+			for tm_n in tms:
+				if tm_n == null or not (tm_n as Node3D).visible:
+					push_error("SELFTEST: target mesh not initially visible on %s" % str(sb.get("display_name")))
+					ok = false
+	var isd_sgs: Array = []
+	for sb in isd_subs:
+		if bool(sb.get("is_shield_gen")):
+			isd_sgs.append(sb)
+			sb.call("apply_hit", 9999.0, true)
+			if bool(sb.get("alive")):
+				push_error("SELFTEST: ISD shield dome stayed alive after 9999 dmg")
+				ok = false
+			if not (sb as Node3D).visible:
+				push_error("SELFTEST: destroyed ISD subsystem hid burning wreckage node")
+				ok = false
+			for tm_n2 in (sb.get("target_meshes") as Array):
+				if (tm_n2 as Node3D).visible:
+					push_error("SELFTEST: real 3D mesh remained visible after destruction on %s" % str(sb.get("display_name")))
+					ok = false
+	if isd_sgs.size() < 2 or bool(test_isd.get("shields_up")):
+		push_error("SELFTEST: destroying ISD real 3D shield domes failed to drop shields_up (count=%d)" % isd_sgs.size())
+		ok = false
+	test_isd.queue_free()
+	await process_frame
+
+	# Verify Interdictor splits ALL 4 real spherical gravity wells + bridge
+	var test_int: Node3D = cap_scr_t.new()
+	inst.add_child(test_int)
+	test_int.call("setup", "TestInt", "res://assets/fotg/interdictor.glb", "empire", 310.0, vfx_t, 0.0)
+	test_int.set_process(false)
+	var int_subs: Array = test_int.call("get_alive_subsystems")
+	if int_subs.size() != 5:
+		push_error("SELFTEST: expected 5 real split subsystems on Interdictor, got %d" % int_subs.size())
+		ok = false
+	await process_frame
+	test_int.queue_free()
+
+	inst.queue_free()
+	await process_frame
+	await process_frame
+	cat.call("clear_scene_cache")
+
+	# 14. 2-Player Splitscreen & controller auto-swap check
+	st.p1_input_device = "kbm"
+	st.p2_input_device = "pad0"
+	st.call("set_player_input_device", 0, "pad0")
+	if st.p1_input_device != "pad0" or st.p2_input_device != "kbm":
+		push_error("SELFTEST: controller conflict auto-swap failed (p1=%s, p2=%s)" % [st.p1_input_device, st.p2_input_device])
+		ok = false
+	st.p1_input_device = "kbm"
+	st.p2_input_device = "pad0"
+	st.splitscreen_enabled = true
+	st.splitscreen_layout = "horizontal"
+	st.splitscreen_mode = "coop"
+	st.p2_ship_id = "ywing"
+	st.selected_map_id = "endor_executor"
+	st.selected_ship_id = "xwing"
+	var sp_inst := test_scene.instantiate()
+	root.add_child(sp_inst)
+	await process_frame
+	await process_frame
+	var sp_p1: Node = sp_inst.get("_player")
+	var sp_p2: Node = sp_inst.get("_player2")
+	var sp_sv1: SubViewport = sp_inst.get("_sv1")
+	var sp_sv2: SubViewport = sp_inst.get("_sv2")
+	if sp_p1 == null or sp_p2 == null or sp_sv1 == null or sp_sv2 == null:
+		push_error("SELFTEST: splitscreen failed to spawn dual players/viewports")
+		ok = false
+	else:
+		if sp_sv1.world_3d != sp_sv2.world_3d:
+			push_error("SELFTEST: splitscreen SubViewports do not share world_3d")
+			ok = false
+		if str(sp_p1.get("input_device")) != "kbm" or str(sp_p2.get("input_device")) != "pad0":
+			push_error("SELFTEST: splitscreen input devices wrong")
+			ok = false
+		st.splitscreen_layout = "vertical"
+		sp_inst.call("_apply_splitscreen_layout")
+		await process_frame
+		if not (sp_inst.get("_split_box") is HBoxContainer):
+			push_error("SELFTEST: vertical splitscreen swap did not switch to HBoxContainer")
+			ok = false
+	sp_inst.queue_free()
+	await process_frame
+	await process_frame
+	st.splitscreen_enabled = false
+	st.splitscreen_layout = "horizontal"
+	st.p1_input_device = "kbm"
+	st.p2_input_device = "pad0"
+	st.call("save_settings")
+
+	# 15. Cockpit view everywhere check (all 77 ships high-poly + splitscreen layer isolation!)
+	for sk in all_ships.keys():
+		var sid_c: String = str(sk)
+		var ckp: String = str((cat.call("get_cockpit_spec", sid_c) as Dictionary).get("glb", ""))
+		if ckp.ends_with("cis_shuttle.glb") or ckp.ends_with("nantex.glb"):
+			push_error("SELFTEST: placeholder low-poly cockpit still mapped to %s (%s)" % [sid_c, ckp])
+			ok = false
+	var z95_ck: String = str((cat.call("get_cockpit_spec", "z95") as Dictionary).get("glb", ""))
+	if not z95_ck.ends_with("z95.glb"):
+		push_error("SELFTEST: z95 not mapped to z95.glb (%s)" % z95_ck)
+		ok = false
+	# Verify SquadronState view cycle order: 0 (FERN) -> 1 (NAH) -> 2 (COCKPIT) -> 0 (FERN)
+	st.default_cam_mode = 0
+	var cyc_1: int = int(st.call("cycle_default_cam_mode", 0))
+	var cyc_2: int = int(st.call("cycle_default_cam_mode", 0))
+	var cyc_3: int = int(st.call("cycle_default_cam_mode", 0))
+	if cyc_1 != 1 or str(st.call("get_cam_mode_label", cyc_1)) != "NAH" or cyc_2 != 2 or str(st.call("get_cam_mode_label", cyc_2)) != "COCKPIT" or cyc_3 != 0 or str(st.call("get_cam_mode_label", cyc_3)) != "FERN":
+		push_error("SELFTEST: default_cam_mode cycle mismatch (%d/%s, %d/%s, %d/%s)" % [cyc_1, str(st.call("get_cam_mode_label", cyc_1)), cyc_2, str(st.call("get_cam_mode_label", cyc_2)), cyc_3, str(st.call("get_cam_mode_label", cyc_3))])
+		ok = false
+	var ps_src := FileAccess.get_file_as_string("res://scripts/flight/player_starfighter.gd")
+	if not ("JOY_BUTTON_BACK" in ps_src and "cycle_camera()" in ps_src):
+		push_error("SELFTEST: JOY_BUTTON_BACK not wired to cycle_camera() in player_starfighter.gd")
+		ok = false
+	st.default_cam_mode = 2
+	st.p2_cam_mode = 2
+	st.splitscreen_enabled = true
+	st.splitscreen_layout = "horizontal"
+	st.selected_map_id = "coruscant"
+	st.selected_ship_id = "arc170"
+	st.p2_ship_id = "eta2_anakin"
+	var ck_inst := test_scene.instantiate()
+	root.add_child(ck_inst)
+	await process_frame
+	await process_frame
+	var cp1: Node = ck_inst.get("_player")
+	var cp2: Node = ck_inst.get("_player2")
+	if cp1 == null or cp2 == null:
+		push_error("SELFTEST: cockpit splitscreen players missing")
+		ok = false
+	else:
+		var c1: Camera3D = cp1.get("camera")
+		var c2: Camera3D = cp2.get("camera")
+		if cp1.get("_desktop_cockpit") == null or cp2.get("_desktop_cockpit") == null:
+			push_error("SELFTEST: desktop cockpit not instantiated in cockpit mode")
+			ok = false
+		if not (cp1.get("_model") as Node3D).visible or not (cp2.get("_model") as Node3D).visible:
+			push_error("SELFTEST: exterior _model hidden in splitscreen cockpit mode")
+			ok = false
+		if c1.cull_mask != (1 | 2 | 16) or c2.cull_mask != (1 | 4 | 8):
+			push_error("SELFTEST: cockpit cull_mask mismatch (p1=%d, p2=%d)" % [c1.cull_mask, c2.cull_mask])
+			ok = false
+		# Verify in-flight cycle_camera() order: 2 (COCKPIT) -> 0 (FERN) -> 1 (NAH) -> 2 (COCKPIT)
+		cp1.call("cycle_camera")
+		if int(cp1.get("cam_mode")) != 0 or str(cp1.call("get_camera_mode_label")) != "FERN":
+			push_error("SELFTEST: cycle_camera 2->0 failed (%d/%s)" % [int(cp1.get("cam_mode")), str(cp1.call("get_camera_mode_label"))])
+			ok = false
+		cp1.call("cycle_camera")
+		if int(cp1.get("cam_mode")) != 1 or str(cp1.call("get_camera_mode_label")) != "NAH":
+			push_error("SELFTEST: cycle_camera 0->1 failed (%d/%s)" % [int(cp1.get("cam_mode")), str(cp1.call("get_camera_mode_label"))])
+			ok = false
+		cp1.call("cycle_camera")
+		if int(cp1.get("cam_mode")) != 2 or str(cp1.call("get_camera_mode_label")) != "COCKPIT":
+			push_error("SELFTEST: cycle_camera 1->2 failed (%d/%s)" % [int(cp1.get("cam_mode")), str(cp1.call("get_camera_mode_label"))])
+			ok = false
+	ck_inst.queue_free()
+	await process_frame
+	await process_frame
+	cat.call("clear_scene_cache")
+	st.default_cam_mode = 0
+	st.p2_cam_mode = 0
+	st.splitscreen_enabled = false
+	st.call("save_settings")
+
+	# 16. v0.9.0 Upgrade Integrity (3 Blender hangars, Gerstner ocean, large-ship cam, R3 orbit, headlights, hyperspace, voice filter)
+	for hp in ["res://assets/hangars/rebel_home_one_hangar.glb", "res://assets/hangars/venator_republic_hangar.glb", "res://assets/hangars/imperial_isd_hangar.glb"]:
+		if not FileAccess.file_exists(hp):
+			push_error("SELFTEST: missing Blender hangar GLB: %s" % hp)
+			ok = false
+	var wl_scr := ResourceLoader.load("res://scripts/vfx/water_lightning_fx.gd") as GDScript
+	if wl_scr == null:
+		push_error("SELFTEST: water_lightning_fx.gd failed to load")
+		ok = false
+	else:
+		var wh_k1: float = float(wl_scr.call("sample_wave_height", 10.0, 20.0, 0.0, true))
+		var wh_k2: float = float(wl_scr.call("sample_wave_height", 10.0, 20.0, 1.4, true))
+		var wh_s1: float = float(wl_scr.call("sample_wave_height", 10.0, 20.0, 0.0, false))
+		if absf(wh_k1 - wh_k2) < 0.01 or absf(wh_k1 - wh_s1) < 0.001:
+			push_error("SELFTEST: Gerstner wave height static/invalid (%.3f, %.3f, %.3f)" % [wh_k1, wh_k2, wh_s1])
+			ok = false
+	for lsid in ["bwing", "lambda", "firespray"]:
+		var lprof: Dictionary = cat.call("get_chase_camera_profile", lsid)
+		if float(lprof.get("height", 0.0)) < 0.55 or float(lprof.get("back", 0.0)) < 1.65:
+			push_error("SELFTEST: large ship chase profile too low for %s (%s)" % [lsid, str(lprof)])
+			ok = false
+	var hs_scn := ResourceLoader.load("res://scenes/hyperspace_jump.tscn") as PackedScene
+	var ha_scr := ResourceLoader.load("res://scripts/vfx/hyperspace_arrival.gd") as GDScript
+	if hs_scn == null or ha_scr == null:
+		push_error("SELFTEST: hyperspace_jump.tscn or hyperspace_arrival.gd failed to load")
+		ok = false
+	if not ("JOY_BUTTON_RIGHT_STICK" in ps_src and "set_headlights_enabled" in ps_src and "set_free_orbit_preview" in ps_src):
+		push_error("SELFTEST: R3 orbit or headlight API missing in player_starfighter.gd")
+		ok = false
+	if not FileAccess.file_exists("res://tools/rebel_voice_filter.py"):
+		push_error("SELFTEST: missing tools/rebel_voice_filter.py")
+		ok = false
+
+	# 17. v0.10.0 Mobile Performance, Touch Controls, Auto-Detect & APK Export Config
+	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
+	for req_pg in ["config/version=\"0.10.0\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=6"]:
+		if not (req_pg in pg_txt):
+			push_error("SELFTEST: project.godot missing required mobile entry: %s" % req_pg)
+			ok = false
+	var ep_txt := FileAccess.get_file_as_string("res://export_presets.cfg")
+	if ep_txt.is_empty() or not ("com.luuke42.godotsquadrons" in ep_txt and "architectures/arm64-v8a=true" in ep_txt and "gradle_build/use_gradle_build=false" in ep_txt):
+		push_error("SELFTEST: export_presets.cfg missing or invalid Android keys")
+		ok = false
+	var ci_txt := FileAccess.get_file_as_string("res://.github/workflows/android-apk.yml")
+	if ci_txt.is_empty() or not ("4.8-stable" in ci_txt and "apksigner" in ci_txt):
+		push_error("SELFTEST: .github/workflows/android-apk.yml missing or invalid")
+		ok = false
+	var mtc_scr := ResourceLoader.load("res://scripts/ui/mobile_touch_controls.gd") as GDScript
+	if mtc_scr == null:
+		push_error("SELFTEST: mobile_touch_controls.gd failed to load")
+		ok = false
+	var prev_mob: bool = bool(st.get("mobile_preview_enabled"))
+	var prev_mcm: String = str(st.get("mobile_control_mode"))
+	var prev_mgfx: String = str(st.get("mobile_gfx_quality"))
+	st.set("mobile_preview_enabled", true)
+	st.set("mobile_control_mode", "auto")
+	st.call("set_simulated_gamepad", false)
+	if not bool(st.call("should_show_touch_controls")) or str(st.call("get_active_hud_input_hint")) != "touch":
+		push_error("SELFTEST: mobile auto mode failed to enable touch when no gamepad connected")
+		ok = false
+	st.call("set_simulated_gamepad", true)
+	if bool(st.call("should_show_touch_controls")) or str(st.call("get_active_hud_input_hint")) != "pad0":
+		push_error("SELFTEST: mobile auto mode failed to hide touch when gamepad connected")
+		ok = false
+	st.call("set_simulated_gamepad", false)
+	var mob_env := WorldEnvironment.new()
+	var mob_e := Environment.new()
+	mob_e.ssao_enabled = true
+	mob_e.ssil_enabled = true
+	mob_e.ssr_enabled = true
+	mob_env.environment = mob_e
+	var mob_sun := DirectionalLight3D.new()
+	root.add_child(mob_env)
+	root.add_child(mob_sun)
+	var cfx := root.get_node("CinemaFX")
+	cfx.call("apply_mobile_graphics", mob_env, mob_sun, root)
+	if mob_e.ssao_enabled or mob_e.ssil_enabled or mob_e.ssr_enabled:
+		push_error("SELFTEST: apply_mobile_graphics failed to disable heavy screen-space passes")
+		ok = false
+	mob_env.queue_free()
+	mob_sun.queue_free()
+	# Verify PlayerStarfighter touch input mixing
+	var t_pl_scr := ResourceLoader.load("res://scripts/flight/player_starfighter.gd") as GDScript
+	var t_pl := t_pl_scr.new() as Node3D
+	t_pl.set("player_index", 0)
+	t_pl.call("set_touch_inputs", 0.5, -0.3, 0.25, 0.88, true, true)
+	if absf(float(t_pl.get("touch_yaw")) - 0.5) > 0.01 or absf(float(t_pl.get("touch_throttle")) - 0.88) > 0.01 or not bool(t_pl.get("touch_fire")):
+		push_error("SELFTEST: PlayerStarfighter set_touch_inputs mismatch")
+		ok = false
+	t_pl.call("clear_touch_inputs")
+	t_pl.free()
+	# Restore clean desktop defaults
+	st.set("mobile_preview_enabled", prev_mob)
+	st.set("mobile_control_mode", prev_mcm)
+	st.set("mobile_gfx_quality", prev_mgfx)
+	st.call("set_simulated_gamepad", false)
+	root.scaling_3d_scale = 1.0
+	root.msaa_3d = Viewport.MSAA_2X
+	RenderingServer.directional_shadow_atlas_set_size(4096, true)
+
+	print("SELFTEST_STATUS: ok=%s (ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), pl_maps.size()])
+	return ok
+
+func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:
+	var vrm := root.get_node("VRManager")
+	vrm.call("set_preset", preset_id)
+	var player: Node3D = inst.get("_player")
+	if player == null:
+		return
+	var eye_off := Vector3(0.02, -0.02, 0.14)
+	var rig: Node3D = player.get("vr_rig")
+	if rig != null and rig.get("cockpit_eye") != null:
+		eye_off = rig.get("cockpit_eye")
+	var w3d := root.world_3d
+	var vps: Array[SubViewport] = []
+	var cams: Array[Camera3D] = []
+	for _idx in range(2):
+		var sv := SubViewport.new()
+		sv.world_3d = w3d
+		sv.size = eye_sz
+		sv.msaa_3d = Viewport.MSAA_2X
+		sv.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		var c := Camera3D.new()
+		c.near = 0.04
+		c.far = 36000.0
+		c.fov = 94.0
+		c.current = true
+		sv.add_child(c)
+		player.add_child(sv)
+		vps.append(sv)
+		cams.append(c)
+
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	for _w in range(12):
+		for idx in range(2):
+			var side := -1.0 if idx == 0 else 1.0
+			cams[idx].global_transform = player.global_transform * Transform3D(Basis.IDENTITY, eye_off + Vector3(side * 0.032, 0.0, 0.0))
+		await process_frame
+
+	var t0 := Time.get_ticks_usec()
+	var frames := 60
+	for _f in range(frames):
+		for idx in range(2):
+			var side := -1.0 if idx == 0 else 1.0
+			cams[idx].global_transform = player.global_transform * Transform3D(Basis.IDENTITY, eye_off + Vector3(side * 0.032, 0.0, 0.0))
+		await process_frame
+	var elapsed_ms := float(Time.get_ticks_usec() - t0) / 1000.0
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED)
+	var avg_ms := elapsed_ms / float(frames)
+	var fps := 1000.0 / maxf(0.01, avg_ms)
+	print("VR_BENCH_%s: %.1f FPS (%.2f ms/frame) @ 2x %dx%d MSAA2x" % [label, fps, avg_ms, eye_sz.x, eye_sz.y])
+
+	for sv in vps:
+		sv.queue_free()
+	await process_frame

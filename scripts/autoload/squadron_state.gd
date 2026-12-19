@@ -1,0 +1,336 @@
+extends Node
+
+# Persistent state, flight settings, 2-player splitscreen config & multiplayer room context
+# for Godot Squadrons (v0.10.0). Strictly 7-bit ASCII.
+
+signal active_input_mode_changed(new_mode: String)
+signal mobile_settings_changed()
+
+const SETTINGS_PATH: String = "user://settings.cfg"
+const INPUT_DEVICE_IDS: Array[String] = ["kbm", "kb2", "pad0", "pad1", "pad2", "pad3"]
+
+var app_version: String = "0.10.0"
+var mobile_preview_enabled: bool = false
+var mobile_control_mode: String = "auto" # "auto", "touch", "gamepad"
+var mobile_gfx_quality: String = "balanced" # "performance", "balanced", "high"
+var active_input_mode: String = "kbm" # "touch", "gamepad", "kbm"
+var _last_gamepad_activity_ms: int = 0
+var _simulated_gamepad_connected: bool = false
+var pending_target_scene: String = ""
+var arriving_from_hyperspace: bool = false
+var hyperspace_wingmen_ids: Array[String] = []
+var selected_era: String = "gcw"
+var selected_faction: String = "alliance"
+var selected_map_id: String = "death_star"
+var selected_ship_id: String = "xwing"
+var selected_mission_id: String = "rs_mos_eisley"
+var explorer_mode: bool = false
+
+# Persistent flight & camera settings (Y-axis inverted by default per user request!)
+var invert_flight_y: bool = true
+var mouse_sensitivity: float = 1.0
+var auto_level_roll: bool = true
+var default_cam_mode: int = 0 # 0 = CHASE, 1 = CLOSE, 2 = COCKPIT 3D
+
+# Persistent 2-Player Local Splitscreen settings
+var splitscreen_enabled: bool = false
+var splitscreen_layout: String = "horizontal" # "horizontal" (top/bottom) or "vertical" (left/right)
+var splitscreen_mode: String = "coop" # "coop" or "versus"
+var p1_input_device: String = "kbm"
+var p2_input_device: String = "pad0"
+var p2_ship_id: String = "ywing"
+var p2_cam_mode: int = 0
+
+# Multiplayer 6v6 & Rotating Map Room state
+var mp_server_url: String = "https://open-squadrons-mp.workers.dev"
+var mp_callsign: String = "Pilot-42"
+var mp_room_id: String = "cw-main"
+var mp_rotating_mode: bool = false
+var mp_playlist_era: String = "all"
+var mp_round_seconds: float = 240.0
+var mp_map_index: int = 0
+var mp_online_match: bool = false
+
+func _ready() -> void:
+	var all_args: PackedStringArray = OS.get_cmdline_args()
+	for ua in OS.get_cmdline_user_args():
+		all_args.append(ua)
+	for a in all_args:
+		if a == "--mobile-preview":
+			mobile_preview_enabled = true
+	load_settings()
+	if not Input.joy_connection_changed.is_connected(_on_joy_connection_changed):
+		Input.joy_connection_changed.connect(_on_joy_connection_changed)
+	_recompute_active_input_mode(false)
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventJoypadButton and event.pressed:
+		_last_gamepad_activity_ms = Time.get_ticks_msec()
+		if mobile_control_mode != "touch" and active_input_mode != "gamepad":
+			active_input_mode = "gamepad"
+			active_input_mode_changed.emit(active_input_mode)
+	elif event is InputEventJoypadMotion and absf(event.axis_value) > 0.35:
+		_last_gamepad_activity_ms = Time.get_ticks_msec()
+		if mobile_control_mode != "touch" and active_input_mode != "gamepad":
+			active_input_mode = "gamepad"
+			active_input_mode_changed.emit(active_input_mode)
+	elif event is InputEventScreenTouch and event.pressed:
+		if is_mobile_platform() and mobile_control_mode == "auto":
+			if Time.get_ticks_msec() - _last_gamepad_activity_ms > 2000 and active_input_mode != "touch":
+				active_input_mode = "touch"
+				active_input_mode_changed.emit(active_input_mode)
+	elif event is InputEventKey and event.pressed and not event.echo:
+		if not is_mobile_platform() and active_input_mode == "gamepad":
+			active_input_mode = "kbm"
+			active_input_mode_changed.emit(active_input_mode)
+
+func _on_joy_connection_changed(_dev: int, connected: bool) -> void:
+	if connected and has_real_gamepad():
+		_last_gamepad_activity_ms = Time.get_ticks_msec()
+		if mobile_control_mode != "touch":
+			var prev := active_input_mode
+			active_input_mode = "gamepad"
+			if prev != active_input_mode:
+				active_input_mode_changed.emit(active_input_mode)
+	else:
+		_recompute_active_input_mode(true)
+
+func is_mobile_platform() -> bool:
+	return OS.has_feature("android") or OS.has_feature("ios") or OS.has_feature("mobile") or mobile_preview_enabled
+
+func is_mobile_mode() -> bool:
+	return is_mobile_platform() or RenderingServer.get_current_rendering_method() == "mobile"
+
+func has_real_gamepad() -> bool:
+	if _simulated_gamepad_connected:
+		return true
+	var phantom_words := ["fingerprint", "uinput", "gpio", "pwrkey", "sensor", "touchscreen", "accelerometer", "gyro"]
+	for jid in Input.get_connected_joypads():
+		var nm := Input.get_joy_name(jid).strip_edges().to_lower()
+		var is_phantom := false
+		for pw in phantom_words:
+			if pw in nm:
+				is_phantom = true
+				break
+		if is_phantom:
+			continue
+		if Input.is_joy_known(jid) or not nm.is_empty():
+			return true
+	return false
+
+func _recompute_active_input_mode(emit_sig: bool = true) -> void:
+	var prev := active_input_mode
+	if mobile_control_mode == "touch" and is_mobile_platform():
+		active_input_mode = "touch"
+	elif mobile_control_mode == "gamepad":
+		active_input_mode = "gamepad"
+	elif has_real_gamepad():
+		active_input_mode = "gamepad"
+	elif is_mobile_platform():
+		active_input_mode = "touch"
+	else:
+		active_input_mode = "kbm"
+	if emit_sig and prev != active_input_mode:
+		active_input_mode_changed.emit(active_input_mode)
+
+func should_show_touch_controls() -> bool:
+	if VRManager.is_vr_or_preview() or splitscreen_enabled or not is_mobile_platform():
+		return false
+	if mobile_control_mode == "touch":
+		return true
+	if mobile_control_mode == "gamepad":
+		return false
+	return active_input_mode == "touch"
+
+func get_active_hud_input_hint() -> String:
+	if is_mobile_platform():
+		return "touch" if should_show_touch_controls() else "pad0"
+	return "pad0" if active_input_mode == "gamepad" else "auto"
+
+func get_mobile_control_label() -> String:
+	if mobile_control_mode == "touch":
+		return "TOUCH ONLY"
+	if mobile_control_mode == "gamepad":
+		return "GAMEPAD ONLY"
+	return "AUTO (GAMEPAD)" if active_input_mode == "gamepad" else "AUTO (TOUCH)"
+
+func get_mobile_gfx_label() -> String:
+	if mobile_gfx_quality == "performance":
+		return "PERFORMANCE"
+	if mobile_gfx_quality == "high":
+		return "HIGH"
+	return "BALANCED"
+
+func cycle_mobile_control_mode() -> String:
+	if mobile_control_mode == "auto":
+		mobile_control_mode = "touch"
+	elif mobile_control_mode == "touch":
+		mobile_control_mode = "gamepad"
+	else:
+		mobile_control_mode = "auto"
+	_recompute_active_input_mode(true)
+	save_settings()
+	mobile_settings_changed.emit()
+	return mobile_control_mode
+
+func cycle_mobile_gfx_quality() -> String:
+	if mobile_gfx_quality == "performance":
+		mobile_gfx_quality = "balanced"
+	elif mobile_gfx_quality == "balanced":
+		mobile_gfx_quality = "high"
+	else:
+		mobile_gfx_quality = "performance"
+	save_settings()
+	mobile_settings_changed.emit()
+	return mobile_gfx_quality
+
+func set_simulated_gamepad(connected: bool) -> void:
+	_simulated_gamepad_connected = connected
+	_on_joy_connection_changed(0, connected)
+
+func get_display_version() -> String:
+	return "v%s" % app_version
+
+func get_input_device_options() -> Array[Dictionary]:
+	var connected := Input.get_connected_joypads()
+	var opts: Array[Dictionary] = [
+		{"id": "kbm", "short_label": "KB + MAUS", "full_label": "Keyboard + Maus (WASD)", "connected": true},
+		{"id": "kb2", "short_label": "KB 2 (IJKL)", "full_label": "Tastatur 2 (IJKL / Num)", "connected": true},
+	]
+	for jid in range(4):
+		var is_conn: bool = (jid in connected)
+		var raw_name: String = Input.get_joy_name(jid).strip_edges() if is_conn else ""
+		var clean_name := raw_name.left(18) if not raw_name.is_empty() else ""
+		var short_l := "PAD %d" % (jid + 1)
+		if is_conn and not clean_name.is_empty():
+			var lower_n := clean_name.to_lower()
+			if "xbox" in lower_n:
+				short_l = "PAD %d (XB)" % (jid + 1)
+			elif "dual" in lower_n or "ps" in lower_n or "playstation" in lower_n:
+				short_l = "PAD %d (PS)" % (jid + 1)
+			elif "pro" in lower_n or "switch" in lower_n or "joy" in lower_n:
+				short_l = "PAD %d (SW)" % (jid + 1)
+			else:
+				short_l = "PAD %d*" % (jid + 1)
+		var full_l := ("Controller %d: %s" % [jid + 1, raw_name]) if is_conn else ("Controller %d (frei)" % (jid + 1))
+		opts.append({"id": "pad%d" % jid, "short_label": short_l, "full_label": full_l, "connected": is_conn})
+	return opts
+
+func get_input_device_label(dev_id: String, compact: bool = true) -> String:
+	for opt in get_input_device_options():
+		if str(opt["id"]) == dev_id:
+			return str(opt["short_label"]) if compact else str(opt["full_label"])
+	return "AUTO"
+
+func set_player_input_device(player_idx: int, dev_id: String) -> void:
+	if not (dev_id in INPUT_DEVICE_IDS):
+		return
+	if player_idx == 0:
+		if p2_input_device == dev_id:
+			p2_input_device = p1_input_device
+		p1_input_device = dev_id
+	else:
+		if p1_input_device == dev_id:
+			p1_input_device = p2_input_device
+		p2_input_device = dev_id
+	save_settings()
+
+func swap_player_controllers() -> void:
+	var tmp := p1_input_device
+	p1_input_device = p2_input_device
+	p2_input_device = tmp
+	save_settings()
+
+func get_cam_mode_label(mode: int) -> String:
+	if mode == 2:
+		return "COCKPIT"
+	if mode == 1:
+		return "NAH"
+	return "FERN"
+
+func cycle_default_cam_mode(player_idx: int = 0) -> int:
+	var cur := p2_cam_mode if player_idx == 1 else default_cam_mode
+	var nxt := (cur + 1) % 3
+	if player_idx == 1:
+		p2_cam_mode = nxt
+	else:
+		default_cam_mode = nxt
+	save_settings()
+	return nxt
+
+func cycle_player_input_device(player_idx: int) -> void:
+	var cur := p1_input_device if player_idx == 0 else p2_input_device
+	var pos := INPUT_DEVICE_IDS.find(cur)
+	if pos == -1:
+		pos = 0
+	var next_id := INPUT_DEVICE_IDS[(pos + 1) % INPUT_DEVICE_IDS.size()]
+	set_player_input_device(player_idx, next_id)
+
+func load_settings() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(SETTINGS_PATH) != OK:
+		return
+	invert_flight_y = bool(cfg.get_value("flight", "invert_flight_y", true))
+	mouse_sensitivity = clampf(float(cfg.get_value("flight", "mouse_sensitivity", 1.0)), 0.3, 2.5)
+	auto_level_roll = bool(cfg.get_value("flight", "auto_level_roll", true))
+	default_cam_mode = clampi(int(cfg.get_value("flight", "default_cam_mode", 0)), 0, 2)
+	splitscreen_enabled = bool(cfg.get_value("splitscreen", "enabled", false))
+	var sl := str(cfg.get_value("splitscreen", "layout", "horizontal"))
+	splitscreen_layout = sl if (sl == "horizontal" or sl == "vertical") else "horizontal"
+	var sm := str(cfg.get_value("splitscreen", "mode", "coop"))
+	splitscreen_mode = sm if (sm == "coop" or sm == "versus") else "coop"
+	var d1 := str(cfg.get_value("splitscreen", "p1_device", "kbm"))
+	var d2 := str(cfg.get_value("splitscreen", "p2_device", "pad0"))
+	p1_input_device = d1 if (d1 in INPUT_DEVICE_IDS) else "kbm"
+	p2_input_device = d2 if (d2 in INPUT_DEVICE_IDS) else "pad0"
+	if p1_input_device == p2_input_device:
+		p2_input_device = "pad0" if p1_input_device != "pad0" else "kbm"
+	var saved_p2s := str(cfg.get_value("splitscreen", "p2_ship_id", "ywing")).strip_edges()
+	if not saved_p2s.is_empty():
+		p2_ship_id = saved_p2s
+	p2_cam_mode = clampi(int(cfg.get_value("splitscreen", "p2_cam_mode", 0)), 0, 2)
+	mp_callsign = str(cfg.get_value("mp", "callsign", "Pilot-42")).strip_edges().left(18)
+	if mp_callsign.is_empty():
+		mp_callsign = "Pilot-42"
+	var saved_url: String = str(cfg.get_value("mp", "server_url", mp_server_url)).strip_edges()
+	if not saved_url.is_empty():
+		mp_server_url = saved_url
+	mp_playlist_era = str(cfg.get_value("mp", "playlist_era", "all"))
+	mp_round_seconds = clampf(float(cfg.get_value("mp", "round_seconds", 240.0)), 120.0, 600.0)
+	var mcm := str(cfg.get_value("mobile", "control_mode", "auto"))
+	mobile_control_mode = mcm if (mcm == "auto" or mcm == "touch" or mcm == "gamepad") else "auto"
+	var mgfx := str(cfg.get_value("mobile", "gfx_quality", "balanced"))
+	mobile_gfx_quality = mgfx if (mgfx == "performance" or mgfx == "balanced" or mgfx == "high") else "balanced"
+
+func save_settings() -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("flight", "invert_flight_y", invert_flight_y)
+	cfg.set_value("flight", "mouse_sensitivity", mouse_sensitivity)
+	cfg.set_value("flight", "auto_level_roll", auto_level_roll)
+	cfg.set_value("flight", "default_cam_mode", default_cam_mode)
+	cfg.set_value("splitscreen", "enabled", splitscreen_enabled)
+	cfg.set_value("splitscreen", "layout", splitscreen_layout)
+	cfg.set_value("splitscreen", "mode", splitscreen_mode)
+	cfg.set_value("splitscreen", "p1_device", p1_input_device)
+	cfg.set_value("splitscreen", "p2_device", p2_input_device)
+	cfg.set_value("splitscreen", "p2_ship_id", p2_ship_id)
+	cfg.set_value("splitscreen", "p2_cam_mode", p2_cam_mode)
+	cfg.set_value("mp", "callsign", mp_callsign)
+	cfg.set_value("mp", "server_url", mp_server_url)
+	cfg.set_value("mp", "playlist_era", mp_playlist_era)
+	cfg.set_value("mp", "round_seconds", mp_round_seconds)
+	cfg.set_value("mobile", "control_mode", mobile_control_mode)
+	cfg.set_value("mobile", "gfx_quality", mobile_gfx_quality)
+	cfg.save(SETTINGS_PATH)
+
+func go_to(scene_path: String) -> void:
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	get_tree().paused = false
+	get_tree().change_scene_to_file(scene_path)
+
+func launch_via_hyperspace(target_scene: String) -> void:
+	pending_target_scene = target_scene
+	arriving_from_hyperspace = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	get_tree().paused = false
+	get_tree().change_scene_to_file("res://scenes/hyperspace_jump.tscn")

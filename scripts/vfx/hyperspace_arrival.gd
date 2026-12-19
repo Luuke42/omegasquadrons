@@ -1,0 +1,735 @@
+class_name HyperspaceArrival
+extends Node3D
+
+# Reusable cinematic hyperspace arrival controller for starfighter_battle.gd & flight_mission.gd (v0.9.0).
+# Spawns fading radial starlines exit dome, smooth Rogue One -> chase camera ease, wing unfold,
+# flanking escort wingmen with longitudinal Z-stretch snap, and staggered capital ship reinforcements.
+# Strictly 7-bit ASCII.
+
+const EXIT_SFX_PATH: String = "res://assets/fotg/sfx/hyperspace_exit.mp3"
+const STARLINES_DURATION: float = 0.48
+const CAM_EASE_DURATION: float = 1.60
+const WINGMAN_HOLD_TIME: float = 4.20
+const WINGMAN_TOTAL_TIME: float = 4.80
+const SNAP_DURATION_FIGHTER: float = 0.20
+const SNAP_DURATION_CAP: float = 0.22
+
+const EXIT_STARLINES_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_add, cull_disabled, depth_draw_never, fog_disabled;
+
+uniform float intensity = 0.0;
+uniform float flow = 0.0;
+uniform float pupil_radius = 0.12;
+
+varying vec3 v_local_pos;
+
+float h11(float p) {
+	p = fract(p * 0.1031);
+	p *= p + 33.33;
+	p *= p + p;
+	return fract(p);
+}
+
+float h21(vec2 p) {
+	p = fract(p * vec2(234.34, 435.345));
+	p += dot(p, p + 34.23);
+	return fract(p.x * p.y);
+}
+
+float ray_layer(float ang_n, float rad, float sectors, float seed, float speed_mul, float width, float density) {
+	float s_val = ang_n * sectors;
+	float s_id = mod(floor(s_val), sectors);
+	float s_frac = abs(fract(s_val) - 0.5);
+	float pick = h11(s_id * 1.73 + seed * 19.1);
+	if (pick < density) {
+		return 0.0;
+	}
+	float rnd_len = 0.35 + h11(s_id * 3.17 + seed * 7.3) * 0.65;
+	float w_var = width * (0.50 + h11(s_id * 5.91 + seed * 11.7) * 0.65);
+	float edge = 1.0 - smoothstep(w_var * 0.15, w_var, s_frac);
+	if (edge <= 0.001) {
+		return 0.0;
+	}
+	float log_d = log(max(0.015, rad)) * (2.8 + rnd_len * 2.2) - flow * speed_mul + h11(s_id * 9.31 + seed) * 18.0;
+	float d_id = floor(log_d);
+	float d_f = fract(log_d);
+	float dash_on = step(0.30, h21(vec2(s_id + seed * 13.0, d_id)));
+	float dash_shape = smoothstep(0.0, 0.06, d_f) * (1.0 - smoothstep(0.48 + rnd_len * 0.34, 0.94, d_f));
+	return edge * dash_on * dash_shape * (0.48 + pick * 0.72);
+}
+
+void vertex() {
+	v_local_pos = VERTEX;
+}
+
+void fragment() {
+	vec3 dir = normalize(v_local_pos);
+	if (dir.z > -0.02) {
+		discard;
+	}
+	float rad = length(dir.xy) / max(0.04, -dir.z);
+	float ang_n = fract((atan(dir.y, dir.x) + 3.14159265) / 6.28318530);
+	float pupil_fade = smoothstep(pupil_radius * 0.35, pupil_radius * 1.45, rad);
+	float l1 = ray_layer(ang_n, rad, 130.0, 1.0, 2.5, 0.18, 0.42);
+	float l2 = ray_layer(ang_n, rad, 210.0, 2.0, 3.6, 0.16, 0.36);
+	float l3 = ray_layer(ang_n, rad, 320.0, 3.0, 4.6, 0.18, 0.32);
+	vec3 col = vec3(0.32, 0.64, 1.0) * (l3 * 1.15 + l2 * 0.58) + vec3(0.90, 0.96, 1.0) * (l1 * 1.25 + l2 * 0.98);
+	float a = clamp((l1 + l2 + l3) * pupil_fade * intensity, 0.0, 1.0);
+	ALBEDO = col * pupil_fade * intensity;
+	ALPHA = a;
+}
+"""
+
+const FLASH_RING_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_add, cull_disabled, depth_draw_never, fog_disabled;
+
+uniform vec3 tint_col : source_color = vec3(0.48, 0.86, 1.0);
+uniform float intensity = 1.0;
+
+void fragment() {
+	vec2 p = UV * 2.0 - vec2(1.0);
+	float r = length(p);
+	float core = exp(-r * r * 11.0) * 0.85;
+	float streak_x = exp(-abs(p.y) * 14.0) * exp(-abs(p.x) * 2.1) * 1.15;
+	float dr = (r - 0.56) / 0.16;
+	float ring = exp(-dr * dr) * 0.42;
+	float edge = 1.0 - smoothstep(0.68, 1.0, r);
+	vec3 col = mix(tint_col, vec3(0.96, 0.99, 1.0), clamp(core + streak_x * 0.45, 0.0, 1.0)) * (ring + core * 1.65 + streak_x * 1.45) * edge * intensity;
+	ALBEDO = col;
+	ALPHA = clamp((ring + core + streak_x * 0.85) * edge * intensity, 0.0, 0.92);
+}
+"""
+
+const FLASH_SPHERE_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_back, fog_disabled;
+
+uniform vec3 tint_col : source_color = vec3(0.45, 0.86, 1.0);
+uniform float intensity = 1.0;
+
+void fragment() {
+	float ndv = clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0);
+	float core = pow(ndv, 2.8);
+	ALBEDO = tint_col * core * 2.2 * intensity;
+	ALPHA = clamp(core * intensity, 0.0, 0.85);
+}
+"""
+
+var _player: Node3D = null
+var _player_ext: float = 12.5
+var _theater_id: String = ""
+var _faction: String = "alliance"
+var _era: String = "gcw"
+var _is_orbital: bool = true
+var _active: bool = false
+var _preview_mode: bool = false
+var _elapsed: float = 0.0
+var _use_cam_ease: bool = false
+
+var _origin_pos: Vector3 = Vector3.ZERO
+var _flat_fwd: Vector3 = Vector3.FORWARD
+var _flat_right: Vector3 = Vector3.RIGHT
+var _spawn_basis: Basis = Basis.IDENTITY
+
+var _star_dome: MeshInstance3D = null
+var _star_mat: ShaderMaterial = null
+var _entry_light: OmniLight3D = null
+var _ring_shader: Shader = null
+var _sphere_shader: Shader = null
+var _flash_mat_base: StandardMaterial3D = null
+
+var _escorts: Array[Dictionary] = []
+var _cap_queue: Array[Dictionary] = []
+var _caps_live: Array[Dictionary] = []
+var _flashes: Array[Dictionary] = []
+
+func _ready() -> void:
+	# Run camera ease immediately after PlayerStarfighter._process updates chase camera
+	process_priority = 10
+
+func start_arrival(player: Node3D, theater_id: String, faction: String, era: String, is_orbital: bool) -> void:
+	_clear_all()
+	if player == null or not is_instance_valid(player):
+		return
+	_player = player
+	_theater_id = theater_id
+	_faction = "empire" if faction == "empire" else "alliance"
+	_era = era if not era.is_empty() else str(ShipCatalog.get_theater(theater_id).get("era", "gcw"))
+	_is_orbital = is_orbital or theater_id == "scarif" or player.global_position.y > 1000.0
+	_preview_mode = false
+	_active = true
+	_elapsed = 0.0
+	_init_shared_materials()
+	_capture_player_frame()
+
+	# Fold player wings instantaneously so PlayerStarfighter smoothly unfolds them to attack mode
+	_set_player_wings_fold_state(1.0, false, true)
+
+	_use_cam_ease = _can_ease_camera()
+	_build_exit_dome_and_light()
+	_play_exit_sfx(-6.0)
+	_spawn_escort_wingmen(false)
+	_queue_capital_reinforcements()
+
+func setup_preview_snapshot(player: Node3D, theater_id: String, faction: String, era: String) -> void:
+	_clear_all()
+	if player == null or not is_instance_valid(player):
+		return
+	_player = player
+	_theater_id = theater_id
+	_faction = "empire" if faction == "empire" else "alliance"
+	_era = era if not era.is_empty() else str(ShipCatalog.get_theater(theater_id).get("era", "gcw"))
+	_is_orbital = true
+	_preview_mode = true
+	_active = false
+	_elapsed = 0.0
+	_init_shared_materials()
+	_capture_player_frame()
+
+	# Slightly opening S-foils right after hyperspace exit
+	_set_player_wings_fold_state(0.55, false, false)
+
+	# Lock player camera into exact Rogue One low-rear hero framing (matching f_2_40 / f_3_59)
+	if _player.has_method("set_preview_camera"):
+		var hero: Dictionary = _compute_hero_cam()
+		_player.call("set_preview_camera", hero["pos"] as Vector3, hero["look"] as Vector3, _player.global_transform.basis.y.normalized(), float(hero["fov"]))
+
+	_spawn_escort_wingmen(true)
+	_spawn_preview_capitals()
+
+func _init_shared_materials() -> void:
+	if _ring_shader == null:
+		_ring_shader = Shader.new()
+		_ring_shader.code = FLASH_RING_SHADER
+	if _sphere_shader == null:
+		_sphere_shader = Shader.new()
+		_sphere_shader.code = FLASH_SPHERE_SHADER
+	if _flash_mat_base == null:
+		_flash_mat_base = StandardMaterial3D.new()
+		_flash_mat_base.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_flash_mat_base.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_flash_mat_base.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		_flash_mat_base.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		_flash_mat_base.albedo_color = Color(0.58, 0.90, 1.0, 0.85)
+		_flash_mat_base.emission_enabled = true
+		_flash_mat_base.emission = Color(0.45, 0.82, 1.0)
+		_flash_mat_base.emission_energy_multiplier = 4.2
+
+func _capture_player_frame() -> void:
+	_origin_pos = _player.global_position
+	_spawn_basis = _player.global_transform.basis.orthonormalized()
+	var ext_v = _player.get("_extent")
+	_player_ext = maxf(6.0, float(ext_v)) if ext_v != null else 12.5
+	var raw_fwd := -_spawn_basis.z
+	_flat_fwd = Vector3(raw_fwd.x, 0.0, raw_fwd.z)
+	if _flat_fwd.length_squared() < 0.01:
+		_flat_fwd = Vector3.FORWARD
+	_flat_fwd = _flat_fwd.normalized()
+	_flat_right = _flat_fwd.cross(Vector3.UP).normalized()
+
+func _can_ease_camera() -> bool:
+	if _player == null or not is_instance_valid(_player):
+		return false
+	if VRManager.vr_active:
+		return false
+	var rig = _player.get("vr_rig")
+	if rig != null:
+		return false
+	var cm = _player.get("cam_mode")
+	if cm != null and int(cm) == 2:
+		return false
+	var cam = _player.get("camera")
+	return cam is Camera3D
+
+func _set_player_wings_fold_state(fold_amount: float, keep_folded: bool, play_open_sfx: bool = false) -> void:
+	if _player == null or not is_instance_valid(_player):
+		return
+	if _player.has_method("set_wings_folded_instant"):
+		_player.call("set_wings_folded_instant", fold_amount > 0.5)
+	var pivots = _player.get("_wing_pivots")
+	if pivots is Array and not (pivots as Array).is_empty():
+		ShipCatalog.set_wing_fold_amount(pivots as Array, fold_amount)
+		_player.set("_wings_fold_t", fold_amount)
+		_player.set("_wings_folded", keep_folded)
+		_player.set("_wings_want_prev", true if play_open_sfx else keep_folded)
+
+func _compute_hero_cam() -> Dictionary:
+	var p_pos := _player.global_position
+	var b := _player.global_transform.basis.orthonormalized()
+	var fwd := -b.z
+	var up := b.y
+	var cam_pos := p_pos - fwd * (_player_ext * 0.56) + up * (_player_ext * 0.255)
+	var look_pt := p_pos + fwd * (_player_ext * 3.0) + up * (_player_ext * 0.16)
+	return {"pos": cam_pos, "look": look_pt, "fov": 64.0}
+
+func _build_exit_dome_and_light() -> void:
+	var sh := Shader.new()
+	sh.code = EXIT_STARLINES_SHADER
+	_star_mat = ShaderMaterial.new()
+	_star_mat.shader = sh
+	_star_mat.set_shader_parameter("intensity", 0.95)
+	_star_mat.set_shader_parameter("flow", 0.2)
+	_star_mat.set_shader_parameter("pupil_radius", 0.12)
+
+	var sm := SphereMesh.new()
+	sm.radius = 120.0
+	sm.height = 240.0
+	sm.radial_segments = 40
+	sm.rings = 20
+
+	_star_dome = MeshInstance3D.new()
+	_star_dome.name = "ArrivalStarlinesDome"
+	_star_dome.mesh = sm
+	_star_dome.material_override = _star_mat
+	_star_dome.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_player.add_child(_star_dome)
+
+	_entry_light = OmniLight3D.new()
+	_entry_light.name = "ArrivalFlashLight"
+	_entry_light.light_color = Color(0.45, 0.84, 1.0)
+	_entry_light.light_energy = 8.0
+	_entry_light.omni_range = 85.0
+	_entry_light.light_volumetric_fog_energy = 0.0
+	_entry_light.position = Vector3(0.0, _player_ext * 0.4, -_player_ext * 0.9)
+	_player.add_child(_entry_light)
+
+func _play_exit_sfx(vol_db: float) -> void:
+	if FileAccess.file_exists(EXIT_SFX_PATH):
+		FlightAudio.play_sfx("hyperspace_exit", vol_db)
+
+func _pick_escort_ids(is_preview: bool) -> Array[String]:
+	var ids: Array[String] = []
+	var raw_saved = SquadronState.get("hyperspace_wingmen_ids")
+	if raw_saved is Array and not is_preview:
+		for s in (raw_saved as Array):
+			var sid: String = str(s)
+			if ShipCatalog.SHIPS.has(sid):
+				ids.append(sid)
+	if ids.is_empty():
+		if _theater_id == "scarif" and _faction != "empire":
+			ids.assign(["uwing", "xwing", "ywing", "xwing"] if is_preview else ["xwing", "uwing", "ywing"])
+		elif _theater_id == "endor_executor" and _faction != "empire":
+			ids.assign(["xwing", "awing", "bwing"])
+		elif _theater_id == "coruscant" and _faction != "empire":
+			ids.assign(["arc170", "vwing", "btlb_ywing"])
+		else:
+			var theater: Dictionary = ShipCatalog.get_theater(_theater_id)
+			var key: String = "enemy_ships" if _faction == "empire" else "ally_ships"
+			var pool: Array = theater.get(key, [])
+			for r in pool:
+				var rid: String = str(r)
+				if ShipCatalog.SHIPS.has(rid):
+					ids.append(rid)
+			if ids.is_empty():
+				for eid in ShipCatalog.get_ships_for_era(_era):
+					var ef: String = str(ShipCatalog.get_ship(eid).get("faction", "alliance"))
+					if (_faction == "empire" and ef == "empire") or (_faction != "empire" and ef != "empire"):
+						ids.append(eid)
+			if ids.is_empty():
+				ids.assign(["xwing", "ywing", "awing"])
+	var want_cnt: int = 4 if is_preview else clampi(ids.size(), 2, 3)
+	var out: Array[String] = []
+	for i in range(want_cnt):
+		out.append(ids[i % ids.size()])
+	return out
+
+func _spawn_escort_wingmen(is_preview: bool) -> void:
+	var ids: Array[String] = _pick_escort_ids(is_preview)
+	var sc: float = maxf(0.85, _player_ext / 12.5)
+	var slots: Array[Vector3] = [
+		Vector3(-24.0 * sc, 3.2 * sc, -52.0 * sc),
+		Vector3(-34.0 * sc, -6.5 * sc, -76.0 * sc),
+		Vector3(24.0 * sc, 4.8 * sc, -58.0 * sc),
+		Vector3(-14.0 * sc, -9.5 * sc, -48.0 * sc),
+	]
+	if _theater_id == "scarif" and is_preview:
+		# Left-mid U-Wing/X-Wings flanking past Scarif planet limb like f_2_40 / f_3_59
+		slots = [
+			Vector3(-34.0 * sc, 8.5 * sc, -68.0 * sc),
+			Vector3(-22.0 * sc, -3.5 * sc, -62.0 * sc),
+			Vector3(-42.0 * sc, -9.5 * sc, -84.0 * sc),
+			Vector3(26.0 * sc, 2.0 * sc, -64.0 * sc),
+		]
+	for i in range(mini(ids.size(), slots.size())):
+		var wid: String = ids[i]
+		var wspec: Dictionary = ShipCatalog.get_ship(wid)
+		var wext: float = maxf(6.0, float(wspec.get("extent", 12.0)))
+		var wnode: Node3D = ShipCatalog.instantiate_glb(
+			str(wspec.get("glb", "res://assets/fotg/x-wing.glb")),
+			wext,
+			float(wspec.get("rot_y", 180.0)),
+			true,
+			wspec,
+			true
+		)
+		wnode.name = "ArrivalWingman_%d" % i
+		add_child(wnode)
+		var pivots: Array[Dictionary] = ShipCatalog.setup_wing_pivots(wnode, wid, true)
+		if is_preview:
+			ShipCatalog.set_wing_fold_amount(pivots, 0.55)
+		var off: Vector3 = slots[i]
+		wnode.global_position = _origin_pos + _flat_right * off.x + Vector3.UP * off.y - _flat_fwd * off.z
+		wnode.global_transform.basis = _spawn_basis
+		wnode.scale = Vector3(1.0, 1.0, 1.0 if is_preview else 6.5)
+
+		var streak_n: MeshInstance3D = _spawn_entry_flash_sphere(wnode.global_position + _flat_fwd * (-wext * 0.4), wext * 0.14, is_preview)
+		if is_preview:
+			streak_n.scale = Vector3(0.32, 0.32, 2.4)
+			streak_n.global_transform.basis = _spawn_basis * Basis().scaled(Vector3(0.32, 0.32, 2.4))
+			streak_n.global_position = wnode.global_position - _flat_fwd * (wext * 0.85)
+
+		_escorts.append({
+			"node": wnode,
+			"pivots": pivots,
+			"offset": off,
+			"ext": wext,
+			"peel_dir": -1.0 if off.x < 0.0 else 1.0,
+			"snap_t": 0.0,
+			"boost_offset": 0.0,
+		})
+
+func _resolve_cap_glb(filename: String) -> String:
+	var p_fotg := "res://assets/fotg/" + filename
+	if FileAccess.file_exists(p_fotg):
+		return p_fotg
+	var p_og := "res://assets/og/" + filename
+	if FileAccess.file_exists(p_og):
+		return p_og
+	return ""
+
+func _get_capital_specs() -> Array[Dictionary]:
+	var specs: Array[Dictionary] = []
+	if _faction == "empire":
+		if _era == "clone_wars":
+			specs = [
+				{"glb": "munificent.glb", "extent": 360.0, "offset": Vector3(-340.0, 48.0, 560.0), "yaw": 20.0, "delay": 0.55, "eng_col": Color(0.28, 0.80, 1.0)},
+				{"glb": "arquitens.glb", "extent": 220.0, "offset": Vector3(310.0, 22.0, 490.0), "yaw": -24.0, "delay": 1.25, "eng_col": Color(0.28, 0.80, 1.0)},
+			]
+		else:
+			specs = [
+				{"glb": "isd.glb", "extent": 520.0, "offset": Vector3(-360.0, 62.0, 660.0), "yaw": 20.0, "delay": 0.55, "eng_col": Color(0.45, 0.84, 1.0)},
+				{"glb": "arquitens.glb", "extent": 220.0, "offset": Vector3(330.0, 18.0, 500.0), "yaw": -24.0, "delay": 1.30, "eng_col": Color(0.45, 0.84, 1.0)},
+			]
+	elif _theater_id == "scarif":
+		# Framed around Scarif Shield Gate & ISDs matching f_2_40.png & f_3_59.png
+		specs = [
+			{"glb": "cr90.glb", "extent": 190.0, "offset": Vector3(330.0, 24.0, 520.0), "yaw": -26.0, "delay": 0.55, "eng_col": Color(1.0, 0.56, 0.18)},
+			{"glb": "gr75.glb", "extent": 110.0, "offset": Vector3(-270.0, 92.0, 540.0), "yaw": 26.0, "delay": 1.05, "eng_col": Color(0.38, 0.82, 1.0)},
+			{"glb": "nebulon-b.glb", "extent": 280.0, "offset": Vector3(320.0, -108.0, 460.0), "yaw": -28.0, "delay": 1.75, "eng_col": Color(1.0, 0.62, 0.24)},
+		]
+	elif _theater_id == "endor_executor":
+		specs = [
+			{"glb": "mc40.glb", "extent": 320.0, "offset": Vector3(-380.0, 42.0, 600.0), "yaw": 22.0, "delay": 0.55, "eng_col": Color(0.32, 0.86, 1.0)},
+			{"glb": "nebulon-b.glb", "extent": 290.0, "offset": Vector3(350.0, -18.0, 560.0), "yaw": -24.0, "delay": 1.15, "eng_col": Color(1.0, 0.62, 0.24)},
+			{"glb": "cr90.glb", "extent": 180.0, "offset": Vector3(240.0, 88.0, 470.0), "yaw": -20.0, "delay": 1.85, "eng_col": Color(1.0, 0.56, 0.18)},
+		]
+	elif _theater_id == "coruscant":
+		specs = [
+			{"glb": "venator.glb", "extent": 540.0, "offset": Vector3(-420.0, 56.0, 740.0), "yaw": 22.0, "delay": 0.55, "eng_col": Color(0.28, 0.80, 1.0)},
+			{"glb": "acclamator.glb", "extent": 340.0, "offset": Vector3(390.0, -12.0, 620.0), "yaw": -24.0, "delay": 1.35, "eng_col": Color(0.28, 0.80, 1.0)},
+		]
+	else:
+		specs = [
+			{"glb": "cr90.glb", "extent": 190.0, "offset": Vector3(310.0, 40.0, 520.0), "yaw": -24.0, "delay": 0.60, "eng_col": Color(1.0, 0.56, 0.18)},
+			{"glb": "nebulon-b.glb", "extent": 270.0, "offset": Vector3(-340.0, 24.0, 640.0), "yaw": 20.0, "delay": 1.40, "eng_col": Color(1.0, 0.62, 0.24)},
+		]
+
+	if not _is_orbital:
+		for sp in specs:
+			sp["extent"] = float(sp["extent"]) * 0.72
+			var off: Vector3 = sp["offset"] as Vector3
+			sp["offset"] = Vector3(off.x * 1.05, off.y + 150.0, off.z * 1.15)
+	return specs
+
+func _queue_capital_reinforcements() -> void:
+	_cap_queue = _get_capital_specs()
+
+func _spawn_preview_capitals() -> void:
+	var specs: Array[Dictionary] = _get_capital_specs()
+	for sp in specs:
+		_spawn_capital_ship(sp, true)
+
+func _spawn_capital_ship(sp: Dictionary, is_preview: bool) -> void:
+	var glb_path: String = _resolve_cap_glb(str(sp["glb"]))
+	if glb_path.is_empty():
+		return
+	var ext: float = float(sp["extent"])
+	var off: Vector3 = sp["offset"] as Vector3
+	var yaw_deg: float = float(sp["yaw"])
+	var eng_col: Color = sp.get("eng_col", Color(0.45, 0.84, 1.0)) as Color
+
+	# Capital GLBs in this repo have bow=+Z, stern=-Z; passing rot_y=180 aligns bow to -Z
+	var cap := ShipCatalog.instantiate_glb(glb_path, ext, 180.0, false)
+	cap.name = "ArrivalCap_%s" % str(sp["glb"]).get_basename()
+	add_child(cap)
+	cap.global_position = _origin_pos + _flat_right * off.x + Vector3.UP * off.y + _flat_fwd * off.z
+	var yaw_basis := Basis(Vector3.UP, atan2(-_flat_fwd.x, -_flat_fwd.z) + deg_to_rad(yaw_deg))
+	cap.global_transform.basis = yaw_basis
+
+	_attach_capital_engine_glow(cap, str(sp["glb"]), ext, eng_col)
+
+	var stern_pos := cap.global_position + yaw_basis.z * (ext * 0.42)
+	var ring := _spawn_entry_flash_ring(stern_pos, yaw_basis, ext * 0.56, is_preview)
+	if not is_preview:
+		_spawn_entry_flash_sphere(stern_pos, ext * 0.24, false)
+		_play_exit_sfx(-8.0)
+
+	cap.scale = Vector3(1.0, 1.0, 1.0 if is_preview else 6.5)
+
+	_caps_live.append({
+		"node": cap,
+		"snap_t": 1.0 if is_preview else 0.0,
+		"drift_dir": -yaw_basis.z.normalized(),
+		"drift_spd": 5.5,
+		"ring": ring,
+	})
+
+func _attach_capital_engine_glow(cap: Node3D, glb_name: String, ext: float, col: Color) -> void:
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	mat.albedo_color = col.lerp(Color.WHITE, 0.28)
+	mat.emission_enabled = true
+	mat.emission = col
+	mat.emission_energy_multiplier = 4.5
+
+	var pts: Array[Vector3] = []
+	var r: float = ext * 0.022
+	if glb_name == "cr90.glb":
+		r = ext * 0.020
+		for row in range(2):
+			for col_i in range(4):
+				pts.append(Vector3((float(col_i) - 1.5) * ext * 0.044, (float(row) - 0.5) * ext * 0.040, ext * 0.465))
+		for col_j in range(3):
+			pts.append(Vector3((float(col_j) - 1.0) * ext * 0.052, ext * 0.055, ext * 0.465))
+	elif glb_name == "gr75.glb":
+		r = ext * 0.028
+		pts = [Vector3(-ext * 0.07, 0.0, ext * 0.45), Vector3(ext * 0.07, 0.0, ext * 0.45)]
+	elif glb_name == "nebulon-b.glb":
+		r = ext * 0.024
+		pts = [Vector3(-ext * 0.04, ext * 0.02, ext * 0.46), Vector3(ext * 0.04, ext * 0.02, ext * 0.46), Vector3(0.0, -ext * 0.04, ext * 0.46)]
+	else:
+		r = ext * 0.024
+		pts = [Vector3(-ext * 0.08, 0.0, ext * 0.46), Vector3(0.0, 0.0, ext * 0.46), Vector3(ext * 0.08, 0.0, ext * 0.46)]
+
+	var sm := SphereMesh.new()
+	sm.radius = r
+	sm.height = r * 2.0
+	sm.radial_segments = 10
+	sm.rings = 6
+	for pt in pts:
+		var mi := MeshInstance3D.new()
+		mi.mesh = sm
+		mi.material_override = mat
+		mi.position = pt
+		mi.scale = Vector3(1.0, 1.0, 0.55)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		cap.add_child(mi)
+
+func _spawn_entry_flash_sphere(world_pos: Vector3, radius: float, persistent: bool) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = radius
+	sm.height = radius * 2.0
+	sm.radial_segments = 16
+	sm.rings = 10
+	var smat := ShaderMaterial.new()
+	smat.shader = _sphere_shader
+	smat.set_shader_parameter("tint_col", Color(0.45, 0.86, 1.0))
+	smat.set_shader_parameter("intensity", 0.28 if persistent else 1.25)
+	mi.mesh = sm
+	mi.material_override = smat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	mi.global_position = world_pos
+	if not persistent:
+		_flashes.append({
+			"node": mi,
+			"smat": smat,
+			"t": 0.0,
+			"dur": 0.38,
+			"kind": "sphere",
+			"base_s": 0.55,
+			"end_s": 2.4,
+		})
+	return mi
+
+func _spawn_entry_flash_ring(world_pos: Vector3, basis_dir: Basis, size_m: float, persistent: bool) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var qm := QuadMesh.new()
+	qm.size = Vector2(size_m, size_m)
+	var mat := ShaderMaterial.new()
+	mat.shader = _ring_shader
+	mat.set_shader_parameter("intensity", 0.34 if persistent else 1.65)
+	mat.set_shader_parameter("tint_col", Color(0.45, 0.84, 1.0))
+	mi.mesh = qm
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	mi.global_position = world_pos
+	mi.global_transform.basis = basis_dir
+	if not persistent:
+		_flashes.append({
+			"node": mi,
+			"smat": mat,
+			"t": 0.0,
+			"dur": 0.55,
+			"kind": "ring",
+			"base_s": 0.45,
+			"end_s": 2.85,
+		})
+	return mi
+
+func _process(delta: float) -> void:
+	if _preview_mode or not _active:
+		return
+	_elapsed += delta
+
+	# Phase 0: Brief fading radial starlines exit dome + cobalt flash light
+	if _star_dome != null and is_instance_valid(_star_dome):
+		if _elapsed < STARLINES_DURATION:
+			var sp := clampf(_elapsed / STARLINES_DURATION, 0.0, 1.0)
+			_star_mat.set_shader_parameter("intensity", (1.0 - smoothstep(0.0, 1.0, sp)) * 0.95)
+			_star_mat.set_shader_parameter("flow", sp * 2.2)
+		else:
+			_star_dome.queue_free()
+			_star_dome = null
+
+	if _entry_light != null and is_instance_valid(_entry_light):
+		if _elapsed < 0.42:
+			_entry_light.light_energy = 8.0 * pow(1.0 - _elapsed / 0.42, 2.0)
+		else:
+			_entry_light.queue_free()
+			_entry_light = null
+
+	# Smoothly ease camera from Rogue One low-rear framing into PlayerStarfighter chase camera
+	if _use_cam_ease and _player != null and is_instance_valid(_player):
+		if _elapsed < CAM_EASE_DURATION:
+			var cam := _player.get("camera") as Camera3D
+			if cam != null and _can_ease_camera():
+				var hero: Dictionary = _compute_hero_cam()
+				var hero_xf := Transform3D.IDENTITY.looking_at((hero["look"] as Vector3) - (hero["pos"] as Vector3), _player.global_transform.basis.y.normalized())
+				hero_xf.origin = hero["pos"] as Vector3
+				var chase_xf := cam.global_transform
+				var chase_fov := cam.fov
+				var e := smoothstep(0.0, 1.0, clampf(_elapsed / CAM_EASE_DURATION, 0.0, 1.0))
+				cam.global_transform = hero_xf.interpolate_with(chase_xf, e)
+				cam.fov = lerpf(float(hero["fov"]), chase_fov, e)
+		else:
+			_use_cam_ease = false
+
+	# Update allied escort wingmen (Z-stretch snap -> cruise beside player -> peel off & despawn)
+	if _player != null and is_instance_valid(_player):
+		var p_pos := _player.global_position
+		var p_basis := _player.global_transform.basis.orthonormalized()
+		var p_fwd := -p_basis.z
+		var p_right := p_basis.x
+		var p_up := p_basis.y
+		for i in range(_escorts.size() - 1, -1, -1):
+			var ed: Dictionary = _escorts[i]
+			var wn: Node3D = ed["node"] as Node3D
+			if wn == null or not is_instance_valid(wn):
+				_escorts.remove_at(i)
+				continue
+			var st: float = float(ed["snap_t"]) + delta
+			ed["snap_t"] = st
+			var snap_p := clampf(st / SNAP_DURATION_FIGHTER, 0.0, 1.0)
+			var z_scale := lerpf(6.5, 1.0, 1.0 - pow(1.0 - snap_p, 3.0))
+
+			var off: Vector3 = ed["offset"] as Vector3
+			var peel_f := 0.0
+			var boost_off: float = float(ed["boost_offset"])
+			if _elapsed > WINGMAN_HOLD_TIME:
+				peel_f = clampf((_elapsed - WINGMAN_HOLD_TIME) / (WINGMAN_TOTAL_TIME - WINGMAN_HOLD_TIME), 0.0, 1.0)
+				boost_off += delta * 420.0 * (0.4 + peel_f * 1.4)
+				ed["boost_offset"] = boost_off
+			var lat_peel := float(ed["peel_dir"]) * peel_f * peel_f * 95.0
+			var up_peel := peel_f * 26.0
+			wn.global_position = p_pos + p_right * (off.x + lat_peel) + p_up * (off.y + up_peel) + p_fwd * (-off.z + boost_off)
+			wn.global_transform.basis = p_basis * Basis(Vector3.BACK, float(ed["peel_dir"]) * peel_f * 0.45)
+			var fade_s := 1.0 - smoothstep(0.68, 1.0, peel_f)
+			wn.scale = Vector3(fade_s, fade_s, z_scale * fade_s)
+
+			var pivots: Array = ed["pivots"] as Array
+			if not pivots.is_empty():
+				var fold_t := 1.0 - clampf((_elapsed - 0.35) / 1.4, 0.0, 1.0)
+				ShipCatalog.set_wing_fold_amount(pivots, fold_t)
+
+			_escorts[i] = ed
+			if _elapsed >= WINGMAN_TOTAL_TIME:
+				wn.queue_free()
+				_escorts.remove_at(i)
+
+	# Staggered capital ship hyperspace snap-ins
+	for i in range(_cap_queue.size() - 1, -1, -1):
+		var sp: Dictionary = _cap_queue[i]
+		if _elapsed >= float(sp["delay"]):
+			_spawn_capital_ship(sp, false)
+			_cap_queue.remove_at(i)
+
+	# Animate live capital ship snap-in scale & slow forward drift
+	for i in range(_caps_live.size()):
+		var cd: Dictionary = _caps_live[i]
+		var cn: Node3D = cd["node"] as Node3D
+		if cn == null or not is_instance_valid(cn):
+			continue
+		var st_c: float = minf(1.0, float(cd["snap_t"]) + delta / SNAP_DURATION_CAP)
+		cd["snap_t"] = st_c
+		var z_sc := lerpf(6.5, 1.0, 1.0 - pow(1.0 - st_c, 3.0))
+		cn.scale = Vector3(1.0, 1.0, z_sc)
+		cn.global_position += (cd["drift_dir"] as Vector3) * float(cd["drift_spd"]) * delta
+		_caps_live[i] = cd
+
+	# Update additive entry flashes & shockwave rings
+	for i in range(_flashes.size() - 1, -1, -1):
+		var fl: Dictionary = _flashes[i]
+		var fn: Node3D = fl["node"] as Node3D
+		var ft: float = float(fl["t"]) + delta
+		fl["t"] = ft
+		var dur: float = float(fl["dur"])
+		if fn == null or not is_instance_valid(fn) or ft >= dur:
+			if fn != null and is_instance_valid(fn):
+				fn.queue_free()
+			_flashes.remove_at(i)
+			continue
+		var p := clampf(ft / dur, 0.0, 1.0)
+		var sc := lerpf(float(fl["base_s"]), float(fl["end_s"]), 1.0 - pow(1.0 - p, 2.0))
+		fn.scale = Vector3(sc, sc, sc)
+		if str(fl["kind"]) == "ring":
+			var smat := fl["smat"] as ShaderMaterial
+			smat.set_shader_parameter("intensity", (1.0 - p) * (1.0 - p) * 1.65)
+		elif fl.has("smat"):
+			var smat_s := fl["smat"] as ShaderMaterial
+			smat_s.set_shader_parameter("intensity", (1.0 - p) * (1.0 - p) * 1.25)
+		else:
+			var mat := fl["mat"] as StandardMaterial3D
+			mat.albedo_color = Color(0.58, 0.90, 1.0, (1.0 - p) * (1.0 - p) * 0.92)
+		_flashes[i] = fl
+
+func _clear_all() -> void:
+	if _star_dome != null and is_instance_valid(_star_dome):
+		_star_dome.queue_free()
+	_star_dome = null
+	if _entry_light != null and is_instance_valid(_entry_light):
+		_entry_light.queue_free()
+	_entry_light = null
+	for ed in _escorts:
+		var wn: Node3D = ed.get("node", null) as Node3D
+		if wn != null and is_instance_valid(wn):
+			wn.queue_free()
+	_escorts.clear()
+	for cd in _caps_live:
+		var cn: Node3D = cd.get("node", null) as Node3D
+		if cn != null and is_instance_valid(cn):
+			cn.queue_free()
+	_caps_live.clear()
+	for fl in _flashes:
+		var fn: Node3D = fl.get("node", null) as Node3D
+		if fn != null and is_instance_valid(fn):
+			fn.queue_free()
+	_flashes.clear()
+	_cap_queue.clear()

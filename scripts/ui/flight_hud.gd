@@ -1,0 +1,1202 @@
+class_name FlightHUD
+extends CanvasLayer
+
+# Order42 / Battlefront II (2017) Vector Flight HUD + Pause/Settings + 6v6 Scoreboard & Rotation.
+# ZERO trick-name or combo-line overlays anywhere over gameplay! Strictly 7-bit ASCII.
+
+signal open_galaxy_map()
+signal open_hangar()
+signal ability_clicked(slot: int)
+signal pause_toggled(is_paused: bool)
+signal next_map_requested()
+signal settings_changed()
+signal splitscreen_settings_changed()
+signal camera_toggle_requested()
+signal mobile_gfx_changed()
+signal mobile_controls_changed()
+
+var split_pane_index: int = -1 # -1 = fullscreen, 0 = P1, 1 = P2
+var _pane_tag: String = ""
+var _input_hint_mode: String = "auto"
+
+var _canvas: Control
+var _title_text: String = "STARFIGHTER ASSAULT"
+var _sub_text: String = ""
+var _ship_name: String = "X-WING"
+var _ally_tickets: int = 100
+var _enemy_tickets: int = 100
+var _max_tickets: int = 100
+var _explorer_active: bool = false
+var _explorer_engaged: bool = false
+var _hull_frac: float = 1.0
+var _shield_frac: float = 1.0
+var _speed_frac: float = 0.62
+var _heat_frac: float = 0.0
+var _overheated: bool = false
+var _boosting: bool = false
+var _cds: Array[float] = [0.0, 0.0, 0.0]
+var _ability_specs: Array = [
+	{"label": "REPAIR", "max_cd": 14.0, "active": false, "accent": Color(0.28, 0.94, 0.56)},
+	{"label": "BOOST", "max_cd": 7.5, "active": false, "accent": Color(0.36, 0.88, 1.0)},
+	{"label": "TORPEDO", "max_cd": 8.5, "active": false, "accent": Color(1.0, 0.56, 0.34)},
+]
+var _fire_link_lbl: String = "DUAL"
+var _contacts: Array = []
+var _subsystems: Array = []
+var _cam: Camera3D = null
+var _player: Node3D = null
+var _lead_info: Dictionary = {}
+var _lock_target: Node3D = null
+var _lock_progress: float = 0.0
+var _aim_stick: Vector2 = Vector2.ZERO
+var _hit_confirm_t: float = 0.0
+var _dmg_flash_t: float = 0.0
+var _emp_static_t: float = 0.0
+var _time: float = 0.0
+var _alt_text: String = ""
+var _buzz_count: int = 0
+var _notice_text: String = ""
+var _notice_col: Color = Color(0.75, 0.92, 1.0)
+var _notice_t: float = 0.0
+var _alt_warning: bool = false
+var _killfeed: Array[Dictionary] = []
+
+# Rotating MP room telemetry
+var _mp_timer_text: String = ""
+var _mp_next_map: String = ""
+var _mp_mode_label: String = ""
+var _scoreboard_rows: Array = []
+var _scoreboard_open: bool = false
+var _intermission_open: bool = false
+var _intermission_title: String = ""
+var _intermission_sub: String = ""
+var _paused: bool = false
+
+var _top_right: PanelContainer
+var _cam_btn: Button
+var _explorer_bar: HBoxContainer
+var _neutral_lbl: Label
+var _pause_overlay: Control
+var _pause_invert_btn: Button
+var _pause_sens_lbl: Label
+var _pause_auto_btn: Button
+var _pause_cam_btn: Button
+var _pause_next_btn: Button
+var _pause_split_box: VBoxContainer
+var _pause_split_layout_btn: Button
+var _pause_p1_ctrl_btn: Button
+var _pause_p2_ctrl_btn: Button
+var _pause_p1_view_btn: Button
+var _pause_p2_view_btn: Button
+var _pause_mobile_box: VBoxContainer
+var _pause_mobile_ctrl_btn: Button
+var _pause_mobile_gfx_btn: Button
+var _pause_hint_lbl: Label
+var _pause_btn_node: Button
+var _map_btn_node: Button
+var _scoreboard_overlay: Control
+var _sb_list_box: VBoxContainer
+var _sb_title_lbl: Label
+var _intermission_overlay: Control
+var _im_title_lbl: Label
+var _im_sub_lbl: Label
+
+func _ready() -> void:
+	layer = 20
+	_canvas = _Order42Canvas.new()
+	_canvas.hud = self
+	_canvas.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_canvas)
+	_build_buttons()
+	_build_pause_overlay()
+	_build_scoreboard_overlay()
+	_build_intermission_overlay()
+
+func _panel_style(border_col: Color, alpha: float = 0.88) -> StyleBoxFlat:
+	return SwUiTheme.make_panel_style(border_col, alpha, 10, 1, 3)
+
+func _build_buttons() -> void:
+	var th := SwUiTheme.build_theme()
+	_top_right = PanelContainer.new()
+	_top_right.theme = th
+	_top_right.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	var is_mob := SquadronState.is_mobile_platform()
+	var btn_h := 32 if is_mob else 24
+	_top_right.offset_left = -430 if is_mob else -460
+	_top_right.offset_top = 10 if is_mob else 12
+	_top_right.offset_right = -12 if is_mob else -16
+	_top_right.offset_bottom = 54 if is_mob else 50
+	_top_right.add_theme_stylebox_override("panel", SwUiTheme.make_panel_style(SwUiTheme.HOLO_BLUE, 0.86, 8, 1, 3))
+	add_child(_top_right)
+
+	var trh := HBoxContainer.new()
+	trh.alignment = BoxContainer.ALIGNMENT_END
+	trh.add_theme_constant_override("separation", 6)
+	_top_right.add_child(trh)
+
+	var ver := Label.new()
+	ver.text = SquadronState.get_display_version()
+	ver.add_theme_color_override("font_color", SwUiTheme.AUREBESH_SAND)
+	ver.add_theme_font_size_override("font_size", 11)
+	trh.add_child(ver)
+
+	var sep0 := _SwTickDivider.new(); sep0.custom_minimum_size = Vector2(6, 20); trh.add_child(sep0)
+
+	_cam_btn = Button.new()
+	_cam_btn.text = "FERN" if is_mob else "FERN [C]"
+	_cam_btn.custom_minimum_size = Vector2(80 if is_mob else 94, btn_h)
+	_cam_btn.add_theme_font_size_override("font_size", 10)
+	SwUiTheme.style_button(_cam_btn, false, false)
+	_cam_btn.pressed.connect(func(): camera_toggle_requested.emit())
+	trh.add_child(_cam_btn)
+
+	var sep1 := _SwTickDivider.new(); sep1.custom_minimum_size = Vector2(6, 20); trh.add_child(sep1)
+
+	var pause_btn := Button.new()
+	pause_btn.text = "MENU" if is_mob else "MENU [ESC]"
+	pause_btn.custom_minimum_size = Vector2(68 if is_mob else 82, btn_h)
+	pause_btn.add_theme_font_size_override("font_size", 10)
+	SwUiTheme.style_button(pause_btn, false, false)
+	pause_btn.pressed.connect(func(): set_pause_open(not _paused))
+	trh.add_child(pause_btn)
+	_pause_btn_node = pause_btn
+
+	var sep2 := _SwTickDivider.new(); sep2.custom_minimum_size = Vector2(6, 20); trh.add_child(sep2)
+
+	var map_btn := Button.new()
+	map_btn.text = "MAP" if is_mob else "MAP [M]"
+	map_btn.custom_minimum_size = Vector2(54 if is_mob else 68, btn_h)
+	map_btn.add_theme_font_size_override("font_size", 10)
+	SwUiTheme.style_button(map_btn, false, false)
+	map_btn.pressed.connect(func():
+		FlightAudio.play_sfx("ui_click", -10.0)
+		open_galaxy_map.emit()
+	)
+	trh.add_child(map_btn)
+	_map_btn_node = map_btn
+
+	var sep3 := _SwTickDivider.new(); sep3.custom_minimum_size = Vector2(6, 20); trh.add_child(sep3)
+
+	var h_btn := Button.new()
+	h_btn.text = "HANGAR"
+	h_btn.custom_minimum_size = Vector2(66, btn_h)
+	h_btn.add_theme_font_size_override("font_size", 10)
+	SwUiTheme.style_button(h_btn, false, false)
+	h_btn.pressed.connect(func():
+		FlightAudio.play_sfx("ui_click", -10.0)
+		open_hangar.emit()
+	)
+	trh.add_child(h_btn)
+
+	_explorer_bar = HBoxContainer.new()
+	_explorer_bar.theme = th
+	_explorer_bar.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	_explorer_bar.offset_top = 86
+	_explorer_bar.offset_bottom = 114
+	_explorer_bar.alignment = BoxContainer.ALIGNMENT_CENTER
+	_explorer_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_explorer_bar.visible = false
+	add_child(_explorer_bar)
+
+	var n_panel := PanelContainer.new()
+	n_panel.add_theme_stylebox_override("panel", SwUiTheme.make_panel_style(SwUiTheme.HOLO_BLUE, 0.86, 8, 1, 2))
+	_neutral_lbl = Label.new()
+	_neutral_lbl.text = "OBSERVER - NEUTRAL"
+	_neutral_lbl.add_theme_font_size_override("font_size", 11)
+	_neutral_lbl.add_theme_color_override("font_color", SwUiTheme.HOLO_ICE)
+	n_panel.add_child(_neutral_lbl)
+	_explorer_bar.add_child(n_panel)
+
+func _build_pause_overlay() -> void:
+	_pause_overlay = ColorRect.new()
+	_pause_overlay.theme = SwUiTheme.build_theme()
+	_pause_overlay.color = Color(0.008, 0.014, 0.032, 0.78)
+	_pause_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_pause_overlay.visible = false
+	add_child(_pause_overlay)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_pause_overlay.add_child(center)
+
+	var panel := PanelContainer.new()
+	var is_mob_p := SquadronState.is_mobile_platform()
+	panel.custom_minimum_size = Vector2(440 if is_mob_p else 430, 0)
+	panel.add_theme_stylebox_override("panel", SwUiTheme.make_panel_style(SwUiTheme.HOLO_BLUE, 0.94, 14, 1, 4))
+	center.add_child(panel)
+
+	var sc := ScrollContainer.new()
+	sc.custom_minimum_size = Vector2(416, minf(510.0, get_viewport().get_visible_rect().size.y - 60.0) if is_mob_p else 0.0)
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	if is_mob_p:
+		panel.add_child(sc)
+
+	var vb := VBoxContainer.new()
+	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.add_theme_constant_override("separation", 6 if is_mob_p else 10)
+	if is_mob_p:
+		sc.add_child(vb)
+	else:
+		panel.add_child(vb)
+
+	var phdr := _SwOverlayHeader.new()
+	phdr.custom_minimum_size = Vector2(400, 44)
+	phdr.aurebesh_text = "PAUSE"
+	phdr.title_text = "F L I G H T   P A U S E D"
+	vb.add_child(phdr)
+
+	var res_btn := Button.new()
+	res_btn.text = "RESUME FLIGHT [ESC]"
+	res_btn.custom_minimum_size = Vector2(0, 38)
+	SwUiTheme.style_button(res_btn, false, true)
+	res_btn.pressed.connect(func(): set_pause_open(false))
+	vb.add_child(res_btn)
+
+	_pause_invert_btn = Button.new()
+	_pause_invert_btn.custom_minimum_size = Vector2(0, 36)
+	_pause_invert_btn.pressed.connect(func():
+		SquadronState.invert_flight_y = not SquadronState.invert_flight_y
+		SquadronState.save_settings()
+		_refresh_pause_labels()
+		settings_changed.emit()
+	)
+	vb.add_child(_pause_invert_btn)
+
+	var sens_row := HBoxContainer.new()
+	sens_row.add_theme_constant_override("separation", 8)
+	vb.add_child(sens_row)
+	var s_dec := Button.new()
+	s_dec.text = "SENS -"
+	s_dec.custom_minimum_size = Vector2(88, 34)
+	s_dec.pressed.connect(func():
+		SquadronState.mouse_sensitivity = clampf(SquadronState.mouse_sensitivity - 0.15, 0.3, 2.5)
+		SquadronState.save_settings()
+		_refresh_pause_labels()
+		settings_changed.emit()
+	)
+	sens_row.add_child(s_dec)
+	_pause_sens_lbl = Label.new()
+	_pause_sens_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_pause_sens_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sens_row.add_child(_pause_sens_lbl)
+	var s_inc := Button.new()
+	s_inc.text = "SENS +"
+	s_inc.custom_minimum_size = Vector2(88, 34)
+	s_inc.pressed.connect(func():
+		SquadronState.mouse_sensitivity = clampf(SquadronState.mouse_sensitivity + 0.15, 0.3, 2.5)
+		SquadronState.save_settings()
+		_refresh_pause_labels()
+		settings_changed.emit()
+	)
+	sens_row.add_child(s_inc)
+
+	_pause_auto_btn = Button.new()
+	_pause_auto_btn.custom_minimum_size = Vector2(0, 36)
+	_pause_auto_btn.pressed.connect(func():
+		SquadronState.auto_level_roll = not SquadronState.auto_level_roll
+		SquadronState.save_settings()
+		_refresh_pause_labels()
+		settings_changed.emit()
+	)
+	vb.add_child(_pause_auto_btn)
+
+	_pause_cam_btn = Button.new()
+	_pause_cam_btn.text = "VIEW [C/SEL]: FERN"
+	_pause_cam_btn.custom_minimum_size = Vector2(0, 36)
+	_pause_cam_btn.pressed.connect(func():
+		if _player != null and is_instance_valid(_player) and _player.has_method("cycle_camera"):
+			_player.call("cycle_camera")
+			_refresh_pause_labels()
+	)
+	vb.add_child(_pause_cam_btn)
+
+	_pause_next_btn = Button.new()
+	_pause_next_btn.text = "SKIP TO NEXT MAP [F6]"
+	_pause_next_btn.custom_minimum_size = Vector2(0, 36)
+	_pause_next_btn.visible = false
+	_pause_next_btn.pressed.connect(func():
+		set_pause_open(false)
+		next_map_requested.emit()
+	)
+	vb.add_child(_pause_next_btn)
+
+	_pause_split_box = VBoxContainer.new()
+	_pause_split_box.add_theme_constant_override("separation", 6)
+	_pause_split_box.visible = false
+	vb.add_child(_pause_split_box)
+
+	var sp_hdr := Label.new()
+	sp_hdr.text = "2-PLAYER SPLITSCREEN & CONTROLLER"
+	sp_hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sp_hdr.add_theme_font_size_override("font_size", 10)
+	sp_hdr.add_theme_color_override("font_color", SwUiTheme.AUREBESH_SAND)
+	_pause_split_box.add_child(sp_hdr)
+
+	_pause_split_layout_btn = Button.new()
+	_pause_split_layout_btn.custom_minimum_size = Vector2(0, 32)
+	_pause_split_layout_btn.pressed.connect(func():
+		SquadronState.splitscreen_layout = "vertical" if SquadronState.splitscreen_layout == "horizontal" else "horizontal"
+		SquadronState.save_settings()
+		_refresh_pause_labels()
+		splitscreen_settings_changed.emit()
+	)
+	_pause_split_box.add_child(_pause_split_layout_btn)
+
+	var ctrl_row := HBoxContainer.new()
+	ctrl_row.add_theme_constant_override("separation", 6)
+	_pause_split_box.add_child(ctrl_row)
+
+	_pause_p1_ctrl_btn = Button.new()
+	_pause_p1_ctrl_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_pause_p1_ctrl_btn.custom_minimum_size = Vector2(0, 32)
+	_pause_p1_ctrl_btn.add_theme_font_size_override("font_size", 10)
+	_pause_p1_ctrl_btn.pressed.connect(func():
+		SquadronState.cycle_player_input_device(0)
+		_refresh_pause_labels()
+		splitscreen_settings_changed.emit()
+	)
+	ctrl_row.add_child(_pause_p1_ctrl_btn)
+
+	_pause_p2_ctrl_btn = Button.new()
+	_pause_p2_ctrl_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_pause_p2_ctrl_btn.custom_minimum_size = Vector2(0, 32)
+	_pause_p2_ctrl_btn.add_theme_font_size_override("font_size", 10)
+	_pause_p2_ctrl_btn.pressed.connect(func():
+		SquadronState.cycle_player_input_device(1)
+		_refresh_pause_labels()
+		splitscreen_settings_changed.emit()
+	)
+	ctrl_row.add_child(_pause_p2_ctrl_btn)
+
+	var swap_btn := Button.new()
+	swap_btn.text = "SWAP CONTROLLERS (P1 <-> P2)"
+	swap_btn.custom_minimum_size = Vector2(0, 30)
+	swap_btn.add_theme_font_size_override("font_size", 10)
+	swap_btn.pressed.connect(func():
+		SquadronState.swap_player_controllers()
+		_refresh_pause_labels()
+		splitscreen_settings_changed.emit()
+	)
+	_pause_split_box.add_child(swap_btn)
+
+	var view_row := HBoxContainer.new()
+	view_row.add_theme_constant_override("separation", 6)
+	_pause_split_box.add_child(view_row)
+
+	_pause_p1_view_btn = Button.new()
+	_pause_p1_view_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_pause_p1_view_btn.custom_minimum_size = Vector2(0, 30)
+	_pause_p1_view_btn.add_theme_font_size_override("font_size", 10)
+	_pause_p1_view_btn.pressed.connect(func():
+		SquadronState.cycle_default_cam_mode(0)
+		_refresh_pause_labels()
+		splitscreen_settings_changed.emit()
+	)
+	view_row.add_child(_pause_p1_view_btn)
+
+	_pause_p2_view_btn = Button.new()
+	_pause_p2_view_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_pause_p2_view_btn.custom_minimum_size = Vector2(0, 30)
+	_pause_p2_view_btn.add_theme_font_size_override("font_size", 10)
+	_pause_p2_view_btn.pressed.connect(func():
+		SquadronState.cycle_default_cam_mode(1)
+		_refresh_pause_labels()
+		splitscreen_settings_changed.emit()
+	)
+	view_row.add_child(_pause_p2_view_btn)
+
+	_pause_mobile_box = VBoxContainer.new()
+	_pause_mobile_box.add_theme_constant_override("separation", 6)
+	_pause_mobile_box.visible = SquadronState.is_mobile_platform()
+	vb.add_child(_pause_mobile_box)
+
+	var mob_hdr := Label.new()
+	mob_hdr.text = "MOBILE CONTROLS & GRAPHICS"
+	mob_hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	mob_hdr.add_theme_font_size_override("font_size", 10)
+	mob_hdr.add_theme_color_override("font_color", SwUiTheme.AUREBESH_SAND)
+	_pause_mobile_box.add_child(mob_hdr)
+
+	_pause_mobile_ctrl_btn = Button.new()
+	_pause_mobile_ctrl_btn.custom_minimum_size = Vector2(0, 34)
+	_pause_mobile_ctrl_btn.pressed.connect(func():
+		SquadronState.cycle_mobile_control_mode()
+		_refresh_pause_labels()
+		mobile_controls_changed.emit()
+	)
+	_pause_mobile_box.add_child(_pause_mobile_ctrl_btn)
+
+	_pause_mobile_gfx_btn = Button.new()
+	_pause_mobile_gfx_btn.custom_minimum_size = Vector2(0, 34)
+	_pause_mobile_gfx_btn.pressed.connect(func():
+		SquadronState.cycle_mobile_gfx_quality()
+		_refresh_pause_labels()
+		mobile_gfx_changed.emit()
+	)
+	_pause_mobile_box.add_child(_pause_mobile_gfx_btn)
+
+	var hint := Label.new()
+	hint.text = "Mouse=Aim (Click to Lock) | W/S=Throttle | A/D=Roll | I=Invert Y | C/Select=View\nLMB/Space=Fire | RMB=Zoom | Q/Shift/E=Skills | L=Lights | R3/O=Orbit | U=Link | TAB=Scores"
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint.add_theme_font_size_override("font_size", 10)
+	hint.add_theme_color_override("font_color", Color(0.75, 0.88, 0.98))
+	vb.add_child(hint)
+	_pause_hint_lbl = hint
+
+	var leave_btn := Button.new()
+	leave_btn.text = "RETURN TO HANGAR / MAIN MENU"
+	leave_btn.custom_minimum_size = Vector2(0, 38)
+	leave_btn.pressed.connect(func(): open_hangar.emit())
+	vb.add_child(leave_btn)
+	_refresh_pause_labels()
+
+func _refresh_pause_labels() -> void:
+	if _pause_invert_btn != null:
+		_pause_invert_btn.text = "INVERT Y-AXIS [I]: " + ("ON (FLIGHT YOKE)" if SquadronState.invert_flight_y else "OFF (STANDARD)")
+	if _pause_sens_lbl != null:
+		_pause_sens_lbl.text = "MOUSE SENS: %.2fx" % SquadronState.mouse_sensitivity
+	if _pause_auto_btn != null:
+		_pause_auto_btn.text = "AUTO-BANK / LEVEL: " + ("ON" if SquadronState.auto_level_roll else "OFF")
+	if _pause_next_btn != null:
+		_pause_next_btn.visible = SquadronState.mp_rotating_mode
+	if _pause_split_box != null:
+		_pause_split_box.visible = SquadronState.splitscreen_enabled
+	if _pause_split_layout_btn != null:
+		_pause_split_layout_btn.text = "SPLIT: HORIZONTAL (TOP/BOT)" if SquadronState.splitscreen_layout == "horizontal" else "SPLIT: VERTICAL (LEFT/RIGHT)"
+	if _pause_cam_btn != null:
+		_pause_cam_btn.text = "VIEW [C/SEL]: " + SquadronState.get_cam_mode_label(SquadronState.default_cam_mode) + "  (FERN/NAH/COCKPIT)"
+	if _pause_p1_ctrl_btn != null:
+		_pause_p1_ctrl_btn.text = "P1: " + SquadronState.get_input_device_label(SquadronState.p1_input_device, true)
+	if _pause_p2_ctrl_btn != null:
+		_pause_p2_ctrl_btn.text = "P2: " + SquadronState.get_input_device_label(SquadronState.p2_input_device, true)
+	if _pause_p1_view_btn != null:
+		_pause_p1_view_btn.text = "P1 VIEW: " + SquadronState.get_cam_mode_label(SquadronState.default_cam_mode)
+	if _pause_p2_view_btn != null:
+		_pause_p2_view_btn.text = "P2 VIEW: " + SquadronState.get_cam_mode_label(SquadronState.p2_cam_mode)
+	if _pause_mobile_box != null:
+		_pause_mobile_box.visible = SquadronState.is_mobile_platform()
+	if _pause_mobile_ctrl_btn != null:
+		_pause_mobile_ctrl_btn.text = "INPUT: " + SquadronState.get_mobile_control_label()
+	if _pause_mobile_gfx_btn != null:
+		_pause_mobile_gfx_btn.text = "MOBILE GFX: " + SquadronState.get_mobile_gfx_label()
+	if _pause_hint_lbl != null:
+		if SquadronState.is_mobile_platform():
+			_pause_hint_lbl.text = "Left Thumb=Steer | Left Bar=Throttle | Right=Fire & Skills\nConnect Bluetooth/USB Gamepad to Auto-Switch"
+		else:
+			_pause_hint_lbl.text = "Mouse=Aim (Click to Lock) | W/S=Throttle | A/D=Roll | I=Invert Y | C/Select=View\nLMB/Space=Fire | RMB=Zoom | Q/Shift/E=Skills | L=Lights | R3/O=Orbit | U=Link | TAB=Scores"
+
+func set_input_hint_mode(mode: String) -> void:
+	_input_hint_mode = mode
+	if _pause_btn_node != null:
+		_pause_btn_node.text = "MENU" if mode == "touch" else ("MENU [ST]" if mode.begins_with("pad") else "MENU [ESC]")
+	if _map_btn_node != null:
+		_map_btn_node.text = "MAP" if mode == "touch" else ("MAP" if mode.begins_with("pad") else "MAP [M]")
+	_refresh_pause_labels()
+
+func set_split_pane(idx: int, tag_text: String, inp_dev: String, show_top_buttons: bool) -> void:
+	split_pane_index = idx
+	_pane_tag = tag_text
+	_input_hint_mode = inp_dev
+	if _top_right != null:
+		_top_right.visible = show_top_buttons
+		if show_top_buttons and SquadronState.splitscreen_layout == "vertical":
+			_top_right.offset_top = 74
+			_top_right.offset_bottom = 112
+		else:
+			_top_right.offset_top = 12
+			_top_right.offset_bottom = 50
+	if idx == 1:
+		if _pause_overlay != null: _pause_overlay.visible = false
+		if _scoreboard_overlay != null: _scoreboard_overlay.visible = false
+		if _intermission_overlay != null: _intermission_overlay.visible = false
+
+func get_shared_overlays() -> Array[Control]:
+	var out: Array[Control] = []
+	if _pause_overlay != null: out.append(_pause_overlay)
+	if _scoreboard_overlay != null: out.append(_scoreboard_overlay)
+	if _intermission_overlay != null: out.append(_intermission_overlay)
+	return out
+
+func _build_scoreboard_overlay() -> void:
+	_scoreboard_overlay = ColorRect.new()
+	_scoreboard_overlay.theme = SwUiTheme.build_theme()
+	_scoreboard_overlay.color = Color(0.008, 0.014, 0.032, 0.76)
+	_scoreboard_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_scoreboard_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_scoreboard_overlay.visible = false
+	add_child(_scoreboard_overlay)
+
+	var cc := CenterContainer.new()
+	cc.set_anchors_preset(Control.PRESET_FULL_RECT)
+	cc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_scoreboard_overlay.add_child(cc)
+
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(680, 0)
+	panel.add_theme_stylebox_override("panel", SwUiTheme.make_panel_style(SwUiTheme.HOLO_BLUE, 0.94, 14, 1, 4))
+	cc.add_child(panel)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 6)
+	panel.add_child(vb)
+
+	var sb_hdr := _SwOverlayHeader.new()
+	sb_hdr.custom_minimum_size = Vector2(640, 42)
+	sb_hdr.aurebesh_text = "COMBAT LOG"
+	sb_hdr.title_text = "6 v 6   S T A R F I G H T E R   A S S A U L T"
+	vb.add_child(sb_hdr)
+
+	_sb_title_lbl = Label.new()
+	_sb_title_lbl.text = "6v6 STARFIGHTER ASSAULT SCOREBOARD"
+	_sb_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_sb_title_lbl.add_theme_font_size_override("font_size", 11)
+	_sb_title_lbl.add_theme_color_override("font_color", SwUiTheme.AUREBESH_SAND)
+	vb.add_child(_sb_title_lbl)
+
+	var hdr_row := HBoxContainer.new()
+	hdr_row.add_theme_constant_override("separation", 6)
+	var h_cols: Array = [["SIDE", 56], ["PILOT", 195], ["CRAFT", 190], ["K", 42], ["D", 42], ["SCORE", 68]]
+	for hc in h_cols:
+		var hl := Label.new()
+		hl.text = str(hc[0])
+		hl.custom_minimum_size = Vector2(float(hc[1]), 0.0)
+		hl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT if (str(hc[0]) in ["K", "D", "SCORE"]) else HORIZONTAL_ALIGNMENT_LEFT
+		hl.add_theme_font_size_override("font_size", 11)
+		hl.add_theme_color_override("font_color", SwUiTheme.HOLO_ICE)
+		hdr_row.add_child(hl)
+	vb.add_child(hdr_row)
+
+	var hsep := HSeparator.new()
+	vb.add_child(hsep)
+
+	_sb_list_box = VBoxContainer.new()
+	_sb_list_box.add_theme_constant_override("separation", 3)
+	vb.add_child(_sb_list_box)
+
+func _build_intermission_overlay() -> void:
+	_intermission_overlay = ColorRect.new()
+	_intermission_overlay.theme = SwUiTheme.build_theme()
+	_intermission_overlay.color = Color(0.008, 0.014, 0.032, 0.78)
+	_intermission_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_intermission_overlay.visible = false
+	add_child(_intermission_overlay)
+
+	var cc := CenterContainer.new()
+	cc.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_intermission_overlay.add_child(cc)
+
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(520, 0)
+	panel.add_theme_stylebox_override("panel", SwUiTheme.make_panel_style(SwUiTheme.HOLO_ICE, 0.94, 14, 1, 4))
+	cc.add_child(panel)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 12)
+	panel.add_child(vb)
+
+	var im_hdr := _SwOverlayHeader.new()
+	im_hdr.custom_minimum_size = Vector2(480, 42)
+	im_hdr.aurebesh_text = "STATUS"
+	im_hdr.title_text = "S E C T O R   U P D A T E"
+	vb.add_child(im_hdr)
+
+	_im_title_lbl = Label.new()
+	_im_title_lbl.text = "ROUND COMPLETE"
+	_im_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_im_title_lbl.add_theme_font_size_override("font_size", 22)
+	_im_title_lbl.add_theme_color_override("font_color", SwUiTheme.HOLO_WHITE)
+	vb.add_child(_im_title_lbl)
+
+	_im_sub_lbl = Label.new()
+	_im_sub_lbl.text = "NEXT MAP LOADING..."
+	_im_sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_im_sub_lbl.add_theme_font_size_override("font_size", 13)
+	_im_sub_lbl.add_theme_color_override("font_color", SwUiTheme.AUREBESH_SAND)
+	vb.add_child(_im_sub_lbl)
+
+	var next_btn := Button.new()
+	next_btn.text = "NEXT MAP NOW"
+	next_btn.custom_minimum_size = Vector2(0, 38)
+	SwUiTheme.style_button(next_btn, false, true)
+	next_btn.pressed.connect(func(): next_map_requested.emit())
+	vb.add_child(next_btn)
+
+func set_pause_open(open: bool) -> void:
+	_paused = open
+	_pause_overlay.visible = open
+	_refresh_pause_labels()
+	pause_toggled.emit(open)
+
+func is_pause_open() -> bool:
+	return _paused
+
+func set_scoreboard_open(open: bool) -> void:
+	_scoreboard_open = open
+	_scoreboard_overlay.visible = open or _intermission_open
+	if _scoreboard_overlay.visible and not _intermission_open:
+		_rebuild_scoreboard()
+
+func set_scoreboard_data(rows: Array, header_text: String = "") -> void:
+	_scoreboard_rows = rows
+	if not header_text.is_empty() and _sb_title_lbl != null:
+		_sb_title_lbl.text = header_text
+	if _scoreboard_overlay.visible:
+		_rebuild_scoreboard()
+
+func _rebuild_scoreboard() -> void:
+	for ch in _sb_list_box.get_children():
+		ch.queue_free()
+	var sorted := _scoreboard_rows.duplicate()
+	sorted.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return int(a.get("score", 0)) > int(b.get("score", 0))
+	)
+	for r in sorted:
+		var d: Dictionary = r
+		var fac: String = str(d.get("faction", "alliance"))
+		var tag := "ALLY " if fac == "alliance" else "ENEM "
+		var nm: String = str(d.get("callsign", "Pilot")).left(18)
+		if bool(d.get("is_bot", false)):
+			nm += " [BOT]"
+		var sh: String = str(d.get("ship", "Fighter")).left(20)
+		var row_hb := HBoxContainer.new()
+		row_hb.add_theme_constant_override("separation", 6)
+		var col := Color(0.54, 0.90, 1.0) if fac == "alliance" else Color(1.0, 0.56, 0.48)
+		if bool(d.get("is_player", false)):
+			col = Color(1.0, 0.92, 0.42)
+		var vals: Array = [
+			[tag.strip_edges(), 56, HORIZONTAL_ALIGNMENT_LEFT],
+			[nm, 195, HORIZONTAL_ALIGNMENT_LEFT],
+			[sh, 190, HORIZONTAL_ALIGNMENT_LEFT],
+			[str(int(d.get("kills", 0))), 42, HORIZONTAL_ALIGNMENT_RIGHT],
+			[str(int(d.get("deaths", 0))), 42, HORIZONTAL_ALIGNMENT_RIGHT],
+			[str(int(d.get("score", 0))), 68, HORIZONTAL_ALIGNMENT_RIGHT],
+		]
+		for cv in vals:
+			var cl := Label.new()
+			cl.text = str(cv[0])
+			cl.custom_minimum_size = Vector2(float(cv[1]), 0.0)
+			cl.horizontal_alignment = int(cv[2])
+			cl.clip_text = true
+			cl.add_theme_font_size_override("font_size", 11)
+			cl.add_theme_color_override("font_color", col)
+			row_hb.add_child(cl)
+		_sb_list_box.add_child(row_hb)
+
+func set_intermission(active: bool, title_txt: String, sub_txt: String) -> void:
+	_intermission_open = active
+	_intermission_title = title_txt
+	_intermission_sub = sub_txt
+	_intermission_overlay.visible = active
+	_im_title_lbl.text = title_txt
+	_im_sub_lbl.text = sub_txt
+	if active:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+func set_mp_banner(mode_lbl: String, timer_txt: String, next_map: String) -> void:
+	_mp_mode_label = mode_lbl
+	_mp_timer_text = timer_txt
+	_mp_next_map = next_map
+
+func set_info(title: String, sub: String, right_txt: String, _target_txt: String = "") -> void:
+	_title_text = title
+	_sub_text = sub
+	_ship_name = right_txt
+
+func set_vitals(hull_pct: float, shield_pct: float, cds: Array[float]) -> void:
+	_hull_frac = clampf(hull_pct, 0.0, 1.0)
+	_shield_frac = clampf(shield_pct, 0.0, 1.0)
+	_cds = cds
+
+func set_ability_specs(specs: Array) -> void:
+	if specs.size() == 3:
+		_ability_specs = specs
+
+func set_subsystems(subs: Array) -> void:
+	_subsystems = subs
+
+func set_aim_stick(v: Vector2) -> void:
+	_aim_stick = v
+
+func set_tactical(cam: Camera3D, player: Node3D, contacts: Array, lead: Dictionary, lock_tgt: Node3D, lock_p: float, speed_f: float, heat_f: float, overheated: bool, boosting: bool, link_lbl: String) -> void:
+	_cam = cam
+	_player = player
+	_contacts = contacts
+	_lead_info = lead
+	_lock_target = lock_tgt
+	_lock_progress = lock_p
+	_speed_frac = clampf(speed_f, 0.0, 1.0)
+	_heat_frac = clampf(heat_f, 0.0, 1.0)
+	_overheated = overheated
+	_boosting = boosting
+	_fire_link_lbl = link_lbl
+	if _cam_btn != null and player != null and is_instance_valid(player):
+		var cm := int(player.get("cam_mode"))
+		if _input_hint_mode == "touch":
+			_cam_btn.text = SquadronState.get_cam_mode_label(cm)
+		else:
+			var key_tag := "SEL" if _input_hint_mode.begins_with("pad") else "C"
+			_cam_btn.text = "%s [%s]" % [SquadronState.get_cam_mode_label(cm), key_tag]
+
+func set_tickets(ally_t: int, enemy_t: int, max_t: int) -> void:
+	_ally_tickets = ally_t
+	_enemy_tickets = enemy_t
+	_max_tickets = max(1, max_t)
+
+func notify_hit_confirm() -> void:
+	_hit_confirm_t = 0.18
+
+func notify_damage() -> void:
+	_dmg_flash_t = 0.36
+
+func trigger_emp_static(dur: float = 1.1) -> void:
+	_emp_static_t = maxf(_emp_static_t, dur)
+
+func show_notice(msg: String, col: Color = Color(0.82, 0.94, 1.0), dur: float = 2.4) -> void:
+	_notice_text = msg
+	_notice_col = col
+	_notice_t = dur
+
+func set_altitude_warning(active: bool) -> void:
+	_alt_warning = active
+
+func push_killfeed(text: String, col: Color = Color(0.95, 0.88, 0.52)) -> void:
+	_killfeed.push_front({"text": text, "col": col, "t": 4.5})
+	while _killfeed.size() > 3:
+		_killfeed.pop_back()
+
+func set_buzz_alert(cnt: int) -> void:
+	_buzz_count = maxi(0, cnt)
+
+func set_altitude_status(alt_m: float, phase_lbl: String) -> void:
+	if phase_lbl.is_empty() and alt_m <= 0.0:
+		_alt_text = ""
+		return
+	var clamped_alt := int(maxf(0.0, alt_m))
+	if phase_lbl.is_empty():
+		_alt_text = "%dM" % clamped_alt
+	else:
+		_alt_text = "%s  %dM" % [phase_lbl, clamped_alt]
+
+func set_explorer_status(active: bool, engaged: bool) -> void:
+	_explorer_active = active
+	_explorer_engaged = engaged
+	_explorer_bar.visible = active
+	_neutral_lbl.text = "COMBAT - ENGAGED" if engaged else "OBSERVER - NEUTRAL"
+	_neutral_lbl.add_theme_color_override("font_color", Color(1.0, 0.45, 0.38) if engaged else Color(0.55, 0.94, 1.0))
+
+func _process(delta: float) -> void:
+	_time += delta
+	_hit_confirm_t = maxf(0.0, _hit_confirm_t - delta)
+	_dmg_flash_t = maxf(0.0, _dmg_flash_t - delta)
+	_emp_static_t = maxf(0.0, _emp_static_t - delta)
+	_notice_t = maxf(0.0, _notice_t - delta)
+	for ki in range(_killfeed.size() - 1, -1, -1):
+		_killfeed[ki]["t"] = float(_killfeed[ki]["t"]) - delta
+		if float(_killfeed[ki]["t"]) <= 0.0:
+			_killfeed.remove_at(ki)
+	_canvas.queue_redraw()
+
+
+class _SwTickDivider extends Control:
+	func _draw() -> void:
+		SwUiTheme.draw_glow_tick(self, size.x * 0.5, 2.0, size.y - 2.0, SwUiTheme.HOLO_BLUE, 1.3)
+
+
+class _SwOverlayHeader extends Control:
+	var aurebesh_text: String = "SYSTEM"
+	var title_text: String = "STAR WARS"
+
+	func _draw() -> void:
+		var w: float = size.x
+		var h: float = size.y
+		var font := ThemeDB.fallback_font
+		draw_rect(Rect2(0.0, 0.0, w, h), SwUiTheme.BG_VOID, true)
+		SwUiTheme.draw_scanline_disc(self, Vector2(w - 28.0, h * 0.5), 16.0, SwUiTheme.HOLO_BLUE, SwUiTheme.HOLO_BLUE_DEEP, 3.5, 0.25, 1.0)
+		SwUiTheme.draw_glow_ring(self, Vector2(w - 50.0, h * 0.5), 16.0, SwUiTheme.HOLO_BLUE, 1.1, 32)
+		SwUiTheme.draw_glow_ring(self, Vector2(w - 34.0, h * 0.5), 16.0, SwUiTheme.HOLO_ICE, 1.1, 32)
+		SwUiTheme.draw_aurebesh(self, Vector2(6.0, 5.0), aurebesh_text, 6.2, SwUiTheme.AUREBESH_SAND, 1.15)
+		draw_string(font, Vector2(6.0, 31.0), title_text, HORIZONTAL_ALIGNMENT_LEFT, int(w - 84.0), 14, SwUiTheme.HOLO_WHITE)
+		draw_line(Vector2(4.0, h - 2.0), Vector2(w - 4.0, h - 2.0), Color(SwUiTheme.HOLO_BLUE.r, SwUiTheme.HOLO_BLUE.g, SwUiTheme.HOLO_BLUE.b, 0.45), 1.0)
+		SwUiTheme.draw_glow_tick(self, w - 72.0, h - 10.0, h - 2.0, SwUiTheme.HOLO_BLUE, 1.2)
+
+
+class _Order42Canvas extends Control:
+	var hud: FlightHUD
+
+	func _draw_seg_arc(cx: float, cy: float, radius: float, start_a: float, end_a: float, segs: int, frac: float, lit_col: Color, dim_col: Color, lw: float) -> void:
+		var span := end_a - start_a
+		var step := span / float(segs)
+		var gap := step * 0.22
+		var lit_n := roundi(clampf(frac, 0.0, 1.0) * float(segs))
+		var a_min: float = minf(start_a, end_a)
+		var a_max: float = maxf(start_a, end_a)
+		draw_arc(Vector2(cx, cy), radius, a_min, a_max, 24, Color(SwUiTheme.HOLO_BLUE.r, SwUiTheme.HOLO_BLUE.g, SwUiTheme.HOLO_BLUE.b, 0.16), lw + 6.0, true)
+		draw_arc(Vector2(cx, cy), radius, a_min, a_max, 24, Color(0.012, 0.024, 0.055, 0.62), lw + 2.8, true)
+		for i in range(segs):
+			var a0 := start_a + float(i) * step + gap * 0.5
+			var a1 := start_a + float(i + 1) * step - gap * 0.5
+			var col := lit_col if i < lit_n else dim_col
+			draw_arc(Vector2(cx, cy), radius, minf(a0, a1), maxf(a0, a1), 4, col, lw, true)
+
+	func _draw_chamfer_tile(tx: float, ty: float, tw: float, th: float, key_lbl: String, lbl: String, fill_f: float, ready: bool, active: bool, accent: Color, font: Font) -> void:
+		var x0 := tx - tw * 0.5
+		var y0 := ty
+		var pts := PackedVector2Array([
+			Vector2(x0 + 5, y0), Vector2(x0 + tw, y0), Vector2(x0 + tw, y0 + th - 5),
+			Vector2(x0 + tw - 5, y0 + th), Vector2(x0, y0 + th), Vector2(x0, y0 + 5),
+		])
+		var bg: Color = SwUiTheme.BG_ACTIVE if active else (SwUiTheme.BG_VOID if ready else Color(0.010, 0.018, 0.040, 0.72))
+		var bdr: Color = SwUiTheme.HOLO_WHITE if active else (SwUiTheme.HOLO_BLUE if ready else Color(SwUiTheme.HOLO_BLUE.r, SwUiTheme.HOLO_BLUE.g, SwUiTheme.HOLO_BLUE.b, 0.34))
+		draw_colored_polygon(pts, bg)
+		# Subtle horizontal scanline cooldown fill inside tile
+		var clamped_f: float = clampf(fill_f, 0.0, 1.0)
+		var sy: float = y0 + th - 3.0
+		var scan_col: Color = Color(accent.r, accent.g, accent.b, 0.24 if active else 0.14)
+		while sy > y0 + 2.0:
+			var prog_y: float = (y0 + th - sy) / maxf(1.0, th)
+			if prog_y <= clamped_f:
+				draw_line(Vector2(x0 + 4.0, sy), Vector2(x0 + tw - 4.0, sy), scan_col, 1.2)
+			sy -= 4.0
+		var closed := pts.duplicate()
+		closed.append(pts[0])
+		draw_polyline(closed, Color(bdr.r, bdr.g, bdr.b, 0.22), 4.0, true)
+		draw_polyline(closed, bdr, 1.3 if active else 1.0, true)
+		var kw := 30.0 if tw < 106.0 else 44.0
+		var div_x := x0 + (34.0 if tw < 106.0 else 50.0)
+		var lbl_x := div_x + 4.0
+		draw_string(font, Vector2(x0 + 3, y0 + (15 if tw < 106.0 else 17)), key_lbl, HORIZONTAL_ALIGNMENT_CENTER, int(kw), 7 if tw < 106.0 else 8, SwUiTheme.HOLO_WHITE if active else SwUiTheme.AUREBESH_SAND)
+		SwUiTheme.draw_glow_tick(self, div_x, y0 + 5.0, y0 + th - 5.0, bdr, 1.1)
+		draw_string(font, Vector2(lbl_x, y0 + (16 if tw < 106.0 else 18)), lbl, HORIZONTAL_ALIGNMENT_LEFT, int(tw - (lbl_x - x0) - 3.0), 9 if tw < 106.0 else 10, SwUiTheme.HOLO_WHITE if ready else SwUiTheme.HOLO_MUTED)
+		var bw := tw - 10
+		draw_rect(Rect2(x0 + 5, y0 + th - 4, bw, 2.0), Color(SwUiTheme.HOLO_BLUE.r, SwUiTheme.HOLO_BLUE.g, SwUiTheme.HOLO_BLUE.b, 0.20), true)
+		draw_rect(Rect2(x0 + 5, y0 + th - 4, bw * clamped_f, 2.0), SwUiTheme.HOLO_WHITE if active else (accent if ready else SwUiTheme.HOLO_BLUE), true)
+
+	func _draw() -> void:
+		if hud == null:
+			return
+		var sz := size
+		var w := sz.x
+		var h := sz.y
+		var font := ThemeDB.fallback_font
+		var cx := w * 0.5
+		var cy := h * 0.5
+
+		# Directional red damage edge flash vignette
+		if hud._dmg_flash_t > 0.0:
+			var dk := clampf(hud._dmg_flash_t / 0.36, 0.0, 1.0)
+			var fc := Color(1.0, 0.14, 0.10, dk * 0.28)
+			draw_rect(Rect2(0, 0, w, 18.0 + dk * 22.0), fc, true)
+			draw_rect(Rect2(0, h - 18.0 - dk * 22.0, w, 18.0 + dk * 22.0), fc, true)
+			draw_rect(Rect2(0, 0, 18.0 + dk * 28.0, h), fc, true)
+			draw_rect(Rect2(w - 18.0 - dk * 28.0, 0, 18.0 + dk * 28.0, h), fc, true)
+
+		# Brief blue-white lightning EMP scanline interference
+		if hud._emp_static_t > 0.0:
+			var ek := clampf(hud._emp_static_t / 1.1, 0.0, 1.0)
+			var flash_a := ek * (0.28 + 0.18 * absf(sin(hud._time * 47.0)))
+			draw_rect(Rect2(0, 0, w, h), Color(0.55, 0.86, 1.0, flash_a * 0.22), true)
+			for ei in range(18):
+				var sy := fmod(float(ei) * 53.7 + hud._time * 920.0 + sin(hud._time * 31.0 + float(ei)) * 18.0, maxf(1.0, h))
+				var sh := 1.5 + fmod(float(ei) * 3.1, 4.5)
+				var sx := sin(hud._time * 63.0 + float(ei) * 4.3) * 42.0 * ek
+				var sw := w * (0.35 + 0.55 * absf(cos(float(ei) * 2.7 + hud._time * 23.0)))
+				draw_rect(Rect2(sx, sy, sw, sh), Color(0.76, 0.94, 1.0, flash_a * 0.72), true)
+
+		# 1. TOP-LEFT CIRCULAR 3D HOLO SPACE RADAR (compact-aware for 2P splitscreen!)
+		var compact: bool = (hud.split_pane_index >= 0) or (w < 980.0) or (h < 560.0)
+		var narrow: bool = (w < 960.0)
+		var rx := 56.0 if compact else 82.0
+		var ry := 56.0 if compact else 82.0
+		var rr := 40.0 if compact else 56.0
+		if hud.split_pane_index >= 0 and not hud._pane_tag.is_empty():
+			var pcol: Color = SwUiTheme.HOLO_BLUE if hud.split_pane_index == 0 else SwUiTheme.AUREBESH_SAND
+			var pbx := 12.0 if narrow else (rx + rr + 12.0)
+			var pby := (ry + rr + 34.0) if narrow else 14.0
+			var pbw := 136.0 if narrow else 162.0
+			draw_rect(Rect2(pbx, pby, pbw, 22.0), Color(SwUiTheme.BG_VOID.r, SwUiTheme.BG_VOID.g, SwUiTheme.BG_VOID.b, 0.88), true)
+			draw_rect(Rect2(pbx, pby, pbw, 22.0), pcol, false, 1.4)
+			draw_string(font, Vector2(pbx + 6.0, pby + 15.0), hud._pane_tag, HORIZONTAL_ALIGNMENT_LEFT, int(pbw - 10.0), 9 if narrow else 10, pcol.lerp(SwUiTheme.HOLO_WHITE, 0.35))
+		draw_circle(Vector2(rx, ry), rr, Color(SwUiTheme.BG_VOID.r, SwUiTheme.BG_VOID.g, SwUiTheme.BG_VOID.b, 0.78))
+		SwUiTheme.draw_scanline_disc(self, Vector2(rx, ry), rr - 2.0, Color(SwUiTheme.HOLO_BLUE.r, SwUiTheme.HOLO_BLUE.g, SwUiTheme.HOLO_BLUE.b, 0.16), Color(SwUiTheme.HOLO_BLUE_DEEP.r, SwUiTheme.HOLO_BLUE_DEEP.g, SwUiTheme.HOLO_BLUE_DEEP.b, 0.10), 5.0, 0.22, 1.0)
+		SwUiTheme.draw_glow_ring(self, Vector2(rx + 18.0, ry), rr * 0.82, Color(SwUiTheme.HOLO_BLUE_DEEP.r, SwUiTheme.HOLO_BLUE_DEEP.g, SwUiTheme.HOLO_BLUE_DEEP.b, 0.34), 1.0, 40)
+		var cone := PackedVector2Array([Vector2(rx, ry)])
+		for ci in range(13):
+			var ang := -PI * 0.5 - 0.52 + (float(ci) / 12.0) * 1.04
+			cone.append(Vector2(rx + cos(ang) * (rr - 2.0), ry + sin(ang) * (rr - 2.0)))
+		draw_colored_polygon(cone, Color(SwUiTheme.HOLO_ICE.r, SwUiTheme.HOLO_ICE.g, SwUiTheme.HOLO_ICE.b, 0.13))
+		draw_arc(Vector2(rx, ry), rr * 0.36, 0.0, TAU, 32, Color(SwUiTheme.HOLO_BLUE.r, SwUiTheme.HOLO_BLUE.g, SwUiTheme.HOLO_BLUE.b, 0.26), 1.0, true)
+		draw_arc(Vector2(rx, ry), rr * 0.68, 0.0, TAU, 40, Color(SwUiTheme.HOLO_BLUE.r, SwUiTheme.HOLO_BLUE.g, SwUiTheme.HOLO_BLUE.b, 0.28), 1.0, true)
+		draw_line(Vector2(rx - rr, ry), Vector2(rx + rr, ry), Color(SwUiTheme.HOLO_BLUE.r, SwUiTheme.HOLO_BLUE.g, SwUiTheme.HOLO_BLUE.b, 0.22), 1.0)
+		draw_line(Vector2(rx, ry - rr), Vector2(rx, ry + rr), Color(SwUiTheme.HOLO_BLUE.r, SwUiTheme.HOLO_BLUE.g, SwUiTheme.HOLO_BLUE.b, 0.22), 1.0)
+		SwUiTheme.draw_glow_ring(self, Vector2(rx, ry), rr, SwUiTheme.HOLO_BLUE, 1.5, 56)
+		for a in [0.0, PI * 0.5, PI, PI * 1.5]:
+			draw_line(Vector2(rx + cos(a) * (rr - 5.0), ry + sin(a) * (rr - 5.0)), Vector2(rx + cos(a) * (rr + 3.0), ry + sin(a) * (rr + 3.0)), SwUiTheme.HOLO_ICE, 1.4)
+
+		if hud._player != null and is_instance_valid(hud._player):
+			var ppos := hud._player.global_position
+			var pfwd := -hud._player.global_transform.basis.z
+			var pright := hud._player.global_transform.basis.x
+			var pup := hud._player.global_transform.basis.y
+			for c in hud._contacts:
+				if not (c is Dictionary):
+					continue
+				var n: Node3D = c.get("node", null)
+				if n == null or not is_instance_valid(n):
+					continue
+				if n.get("alive") != null and not bool(n.get("alive")):
+					continue
+				var rel := n.global_position - ppos
+				var nx := rel.dot(pright) / 1450.0
+				var ny := -rel.dot(pfwd) / 1450.0
+				var mag := sqrt(nx * nx + ny * ny)
+				if mag > 0.88:
+					nx = nx / mag * 0.88
+					ny = ny / mag * 0.88
+				var bx := rx + nx * rr
+				var by := ry + ny * rr
+				var team := str(c.get("team", "enemy"))
+				if team == "capital":
+					var dpts := PackedVector2Array([Vector2(bx, by - 4.5), Vector2(bx + 4.5, by), Vector2(bx, by + 4.5), Vector2(bx - 4.5, by)])
+					draw_colored_polygon(dpts, Color(1.0, 0.85, 0.30))
+				elif team == "enemy":
+					var alt := clampf(-rel.dot(pup) / 160.0, -5.0, 5.0)
+					if absf(alt) > 1.2:
+						draw_line(Vector2(bx, by), Vector2(bx, by + alt), Color(1.0, 0.43, 0.39, 0.62), 1.0)
+					draw_circle(Vector2(bx, by + alt), 2.5, Color(1.0, 0.28, 0.27))
+				else:
+					draw_circle(Vector2(bx, by), 2.0, Color(0.38, 0.86, 1.0))
+
+		var chev := PackedVector2Array([Vector2(rx, ry - 5.5), Vector2(rx + 4.0, ry + 4.0), Vector2(rx, ry + 1.6), Vector2(rx - 4.0, ry + 4.0)])
+		draw_colored_polygon(chev, SwUiTheme.HOLO_WHITE)
+		draw_string(font, Vector2(rx - 68, ry + rr + 16), hud._ship_name.to_upper(), HORIZONTAL_ALIGNMENT_CENTER, 136, 10, Color(0.01, 0.02, 0.05, 0.88))
+		draw_string(font, Vector2(rx - 69, ry + rr + 15), hud._ship_name.to_upper(), HORIZONTAL_ALIGNMENT_CENTER, 136, 10, SwUiTheme.HOLO_WHITE)
+		SwUiTheme.draw_aurebesh(self, Vector2(rx - 30.0, ry + rr + 20.0), hud._ship_name.left(6), 5.4, SwUiTheme.AUREBESH_SAND, 1.0)
+
+		# 2. TOP-CENTER TICKET & OBJECTIVE BAR (+ OPTIONAL ROTATING MP TIMER)
+		var tw_top := clampf(w - 260.0, 260.0, 420.0) if narrow else 516.0
+		var bar_w := (tw_top - 64.0) * 0.5
+		var tx0 := cx - tw_top * 0.5
+		var top_h := 74.0 if not hud._mp_timer_text.is_empty() else 58.0
+		draw_rect(Rect2(tx0, 10, tw_top, top_h), SwUiTheme.BG_VOID, true)
+		draw_rect(Rect2(tx0, 10, tw_top, top_h), Color(SwUiTheme.HOLO_BLUE.r, SwUiTheme.HOLO_BLUE.g, SwUiTheme.HOLO_BLUE.b, 0.24), false, 4.0)
+		draw_rect(Rect2(tx0, 10, tw_top, top_h), SwUiTheme.HOLO_BLUE, false, 1.0)
+		SwUiTheme.draw_aurebesh(self, Vector2(tx0 + 12.0, 15.0), "TACTICAL", 5.2, SwUiTheme.AUREBESH_SAND, 1.0)
+		SwUiTheme.draw_glow_triangle(self, Vector2(tx0 + 12.0, 41.0), 4.8, true, SwUiTheme.HOLO_BLUE, false)
+		SwUiTheme.draw_glow_triangle(self, Vector2(tx0 + tw_top - 12.0, 41.0), 4.8, false, SwUiTheme.ALERT_RED, false)
+		draw_string(font, Vector2(tx0 + 8, 28), hud._title_text, HORIZONTAL_ALIGNMENT_CENTER, int(tw_top - 16), 11 if narrow else 12, SwUiTheme.HOLO_WHITE)
+		var ally_p := float(hud._ally_tickets) / float(max(1, hud._max_tickets))
+		var emp_p := float(hud._enemy_tickets) / float(max(1, hud._max_tickets))
+		draw_rect(Rect2(tx0 + 24.0, 38.0, bar_w, 6.0), Color(SwUiTheme.HOLO_BLUE.r, SwUiTheme.HOLO_BLUE.g, SwUiTheme.HOLO_BLUE.b, 0.16), true)
+		draw_rect(Rect2(tx0 + 24.0 + bar_w * (1.0 - ally_p), 38.0, bar_w * ally_p, 6.0), SwUiTheme.HOLO_BLUE.lerp(SwUiTheme.HOLO_ICE, 0.30), true)
+		SwUiTheme.draw_glow_tick(self, cx, 33.0, 49.0, SwUiTheme.HOLO_ICE, 1.3)
+		draw_rect(Rect2(cx + 8.0, 38.0, bar_w, 6.0), Color(SwUiTheme.ALERT_RED.r, SwUiTheme.ALERT_RED.g, SwUiTheme.ALERT_RED.b, 0.16), true)
+		draw_rect(Rect2(cx + 8.0, 38.0, bar_w * emp_p, 6.0), SwUiTheme.ALERT_RED, true)
+		draw_string(font, Vector2(tx0 + 8, 60), hud._sub_text, HORIZONTAL_ALIGNMENT_CENTER, int(tw_top - 16), 9 if narrow else 10, SwUiTheme.HOLO_ICE)
+		if not hud._mp_timer_text.is_empty():
+			var mp_line := "%s  |  %s  |  NEXT: %s  [TAB=SCORES]" % [hud._mp_mode_label, hud._mp_timer_text, hud._mp_next_map]
+			draw_string(font, Vector2(tx0 + 8, 76), mp_line, HORIZONTAL_ALIGNMENT_CENTER, int(tw_top - 16), 9, SwUiTheme.AUREBESH_SAND)
+
+		# 3. CENTER CURVED COCKPIT ARCS
+		var arc_r := minf(126.0, h * 0.19)
+		var gap := 8.5
+		var sh_col := Color(0.26, 0.60, 0.80) if hud._shield_frac < 0.2 else Color(0.39, 0.92, 1.0)
+		var hull_col := Color(0.22, 0.92, 0.47) if hud._hull_frac > 0.5 else (Color(1.0, 0.73, 0.22) if hud._hull_frac > 0.25 else Color(1.0, 0.24, 0.22))
+		_draw_seg_arc(cx, cy, arc_r, PI * 0.80, PI * 1.20, 12, hud._shield_frac, sh_col, Color(0.36, 0.85, 1.0, 0.16), 4.0)
+		_draw_seg_arc(cx, cy, arc_r - gap, PI * 0.83, PI * 1.17, 10, hud._hull_frac, hull_col, Color(0.36, 0.85, 1.0, 0.12), 3.4)
+		var spd_col := Color(0.90, 0.99, 1.0) if hud._boosting else Color(0.48, 0.91, 1.0)
+		var heat_col := Color(1.0, 0.22, 0.18) if hud._overheated else (Color(1.0, 0.66, 0.20) if hud._heat_frac > 0.65 else Color(0.35, 0.86, 1.0))
+		_draw_seg_arc(cx, cy, arc_r, PI * 0.20, -PI * 0.20, 12, hud._speed_frac, spd_col, Color(0.36, 0.85, 1.0, 0.16), 4.0)
+		_draw_seg_arc(cx, cy, arc_r - gap, PI * 0.17, -PI * 0.17, 10, hud._heat_frac, heat_col, Color(0.36, 0.85, 1.0, 0.12), 3.4)
+		if not hud._alt_text.is_empty():
+			var ax := cx + arc_r * 0.72 - 12.0
+			var ay := cy + arc_r * 0.68 + 18.0
+			draw_string(font, Vector2(ax + 1.0, ay + 1.0), hud._alt_text, HORIZONTAL_ALIGNMENT_CENTER, 120, 10, Color(0.01, 0.04, 0.10, 0.86))
+			draw_string(font, Vector2(ax, ay), hud._alt_text, HORIZONTAL_ALIGNMENT_CENTER, 120, 10, Color(0.68, 0.94, 1.0, 0.92))
+
+		# 4. SUBSYSTEM DIAMONDS + LEAD PIP + LOCK BRACKET + VIRTUAL STICK RETICLE
+		var on_tgt := false
+		if hud._cam != null and is_instance_valid(hud._cam):
+			if hud._player != null and is_instance_valid(hud._player):
+				var ppos_s := hud._player.global_position
+				var best_sub: Node3D = null
+				var best_sub_sp := Vector2.ZERO
+				var best_sub_d: float = 99999.0
+				var sub_entries: Array = []
+				for sub in hud._subsystems:
+					if sub == null or not is_instance_valid(sub) or not bool(sub.get("alive")):
+						continue
+					var spos: Vector3 = sub.global_position
+					if hud._cam.is_position_behind(spos):
+						continue
+					var sp_s := hud._cam.unproject_position(spos)
+					if sp_s.x < 12 or sp_s.x > w - 12 or sp_s.y < 12 or sp_s.y > h - 12:
+						continue
+					var sd_scr := sp_s.distance_to(Vector2(cx, cy))
+					var s_col := Color(0.28, 0.88, 1.0) if bool(sub.get("is_shield_gen")) else Color(1.0, 0.72, 0.24)
+					sub_entries.append({"node": sub, "sp": sp_s, "col": s_col, "dist": int(ppos_s.distance_to(spos))})
+					if sub == hud._lock_target or (best_sub != hud._lock_target and sd_scr < best_sub_d):
+						best_sub_d = sd_scr
+						best_sub = sub
+						best_sub_sp = sp_s
+				for se in sub_entries:
+					var sp_p: Vector2 = se["sp"]
+					var sc: Color = se["col"]
+					var is_sel: bool = (se["node"] == best_sub)
+					var dr: float = 7.0 if is_sel else 4.8
+					draw_polyline(PackedVector2Array([Vector2(sp_p.x, sp_p.y - dr), Vector2(sp_p.x + dr, sp_p.y), Vector2(sp_p.x, sp_p.y + dr), Vector2(sp_p.x - dr, sp_p.y), Vector2(sp_p.x, sp_p.y - dr)]), sc, 1.8 if is_sel else 1.2, true)
+					if is_sel:
+						var sub_n: Node3D = se["node"]
+						var lbl_s := "%s  %dm" % [str(sub_n.get("display_name")), int(se["dist"])]
+						draw_string(font, sp_p + Vector2(-60, -dr - 8), lbl_s, HORIZONTAL_ALIGNMENT_CENTER, 120, 9, Color(0.01, 0.04, 0.10, 0.85))
+						draw_string(font, sp_p + Vector2(-61, -dr - 9), lbl_s, HORIZONTAL_ALIGNMENT_CENTER, 120, 9, sc)
+						var shp := float(sub_n.get("hp")) / maxf(1.0, float(sub_n.get("max_hp")))
+						draw_rect(Rect2(sp_p.x - 22.0, sp_p.y - dr - 5.0, 44.0, 2.5), Color(0, 0, 0, 0.65), true)
+						draw_rect(Rect2(sp_p.x - 22.0, sp_p.y - dr - 5.0, 44.0 * clampf(shp, 0.0, 1.0), 2.5), sc, true)
+
+			if not hud._lead_info.is_empty():
+				var lpt: Vector3 = hud._lead_info["point"]
+				if not hud._cam.is_position_behind(lpt):
+					var lp := hud._cam.unproject_position(lpt)
+					on_tgt = lp.distance_to(Vector2(cx, cy)) < 26.0
+					if hud._lock_target != null and is_instance_valid(hud._lock_target) and not hud._cam.is_position_behind(hud._lock_target.global_position):
+						var tp := hud._cam.unproject_position(hud._lock_target.global_position)
+						draw_dashed_line(tp, lp, Color(1.0, 0.85, 0.31, 0.38), 1.0, 4.0)
+					var lr := 8.0
+					draw_polyline(PackedVector2Array([Vector2(lp.x, lp.y - lr), Vector2(lp.x + lr, lp.y), Vector2(lp.x, lp.y + lr), Vector2(lp.x - lr, lp.y), Vector2(lp.x, lp.y - lr)]), Color(1.0, 0.85, 0.31), 1.8, true)
+
+			if hud._lock_target != null and is_instance_valid(hud._lock_target):
+				var tpos := hud._lock_target.global_position
+				if not hud._cam.is_position_behind(tpos):
+					var sp := hud._cam.unproject_position(tpos)
+					var locked := hud._lock_progress >= 1.0
+					var szb := 20.0 if locked else (34.0 - hud._lock_progress * 14.0)
+					var b := szb * 0.42
+					var lc := Color(1.0, 0.29, 0.24) if locked else Color(1.0, 0.67, 0.22)
+					draw_polyline(PackedVector2Array([sp + Vector2(-szb, -szb + b), sp + Vector2(-szb, -szb), sp + Vector2(-szb + b, -szb)]), lc, 2.0)
+					draw_polyline(PackedVector2Array([sp + Vector2(szb - b, -szb), sp + Vector2(szb, -szb), sp + Vector2(szb, -szb + b)]), lc, 2.0)
+					draw_polyline(PackedVector2Array([sp + Vector2(-szb, szb - b), sp + Vector2(-szb, szb), sp + Vector2(-szb + b, szb)]), lc, 2.0)
+					draw_polyline(PackedVector2Array([sp + Vector2(szb - b, szb), sp + Vector2(szb, szb), sp + Vector2(szb, szb - b)]), lc, 2.0)
+					if locked:
+						draw_string(font, sp + Vector2(-24, -szb - 6), "LOCK", HORIZONTAL_ALIGNMENT_CENTER, 48, 10, Color(1.0, 0.45, 0.38))
+
+			for c in hud._contacts:
+				if not (c is Dictionary) or str(c.get("team", "")) != "enemy":
+					continue
+				var n: Node3D = c.get("node", null)
+				if n == null or not is_instance_valid(n):
+					continue
+				if n.get("alive") != null and not bool(n.get("alive")):
+					continue
+				var sp := hud._cam.unproject_position(n.global_position)
+				var behind := hud._cam.is_position_behind(n.global_position)
+				if behind or sp.x < 24 or sp.x > w - 24 or sp.y < 24 or sp.y > h - 24:
+					var dv := sp - Vector2(cx, cy)
+					if behind:
+						dv = -dv
+					if dv.length_squared() < 1.0:
+						continue
+					var ang := dv.angle()
+					var px := clampf(cx + cos(ang) * minf(cx - 32.0, 9999.0), 28.0, w - 28.0)
+					var py := clampf(cy + sin(ang) * minf(cy - 28.0, 9999.0), 96.0, h - 56.0)
+					var tip := Vector2(px, py)
+					var dir := Vector2(cos(ang), sin(ang))
+					var perp := Vector2(-dir.y, dir.x)
+					draw_colored_polygon(PackedVector2Array([tip + dir * 9.0, tip - dir * 6.0 - perp * 5.5, tip - dir * 2.5, tip - dir * 6.0 + perp * 5.5]), Color(1.0, 0.28, 0.28, 0.85))
+
+		# Virtual-stick steering indicator (shows exact live mouse/stick deflection)
+		if hud._aim_stick.length() > 0.03:
+			var s_off := hud._aim_stick.limit_length(1.0) * 68.0
+			var sp_pt := Vector2(cx, cy) + s_off
+			draw_dashed_line(Vector2(cx, cy), sp_pt, Color(0.75, 0.94, 1.0, 0.40), 1.0, 4.0)
+			draw_arc(sp_pt, 5.5, 0.0, TAU, 16, Color(0.86, 0.98, 1.0, 0.82), 1.4, true)
+			draw_circle(sp_pt, 1.8, Color.WHITE)
+
+		# Bore sight circle + 4 inward ticks (glowing Star Wars cobalt-ice ring)
+		var bc := SwUiTheme.ALERT_RED if on_tgt else SwUiTheme.HOLO_ICE
+		SwUiTheme.draw_glow_ring(self, Vector2(cx, cy), 16.0, bc, 1.35, 36)
+		draw_line(Vector2(cx - 23, cy), Vector2(cx - 11, cy), bc, 1.4)
+		draw_line(Vector2(cx + 11, cy), Vector2(cx + 23, cy), bc, 1.4)
+		draw_line(Vector2(cx, cy - 23), Vector2(cx, cy - 11), bc, 1.4)
+		draw_line(Vector2(cx, cy + 11), Vector2(cx, cy + 23), bc, 1.4)
+		draw_circle(Vector2(cx, cy), 2.1, SwUiTheme.HOLO_WHITE)
+
+		# Hit-confirm flash
+		if hud._hit_confirm_t > 0.0:
+			var k := clampf(hud._hit_confirm_t / 0.18, 0.0, 1.0)
+			var hc := Color(1.0, 0.88, 0.46, k)
+			var ri := 10.0 + (1.0 - k) * 4.0
+			var ro := ri + 7.5
+			draw_line(Vector2(cx - ro, cy - ro), Vector2(cx - ri, cy - ri), hc, 2.2)
+			draw_line(Vector2(cx + ro, cy - ro), Vector2(cx + ri, cy - ri), hc, 2.2)
+			draw_line(Vector2(cx - ro, cy + ro), Vector2(cx - ri, cy + ri), hc, 2.2)
+			draw_line(Vector2(cx + ro, cy + ro), Vector2(cx + ri, cy + ri), hc, 2.2)
+
+		# Pull-Up altitude warning
+		if hud._alt_warning:
+			var wp := 0.55 + 0.45 * sin(hud._time * 14.0)
+			draw_rect(Rect2(cx - 64, cy + 44, 128, 20), SwUiTheme.BG_VOID, true)
+			draw_rect(Rect2(cx - 64, cy + 44, 128, 20), Color(SwUiTheme.ALERT_RED.r, SwUiTheme.ALERT_RED.g, SwUiTheme.ALERT_RED.b, wp), false, 1.3)
+			SwUiTheme.draw_crimson_glyph(self, Vector2(cx - 48, cy + 54), 5.6)
+			draw_string(font, Vector2(cx - 38, cy + 58), "PULL UP!", HORIZONTAL_ALIGNMENT_CENTER, 96, 11, SwUiTheme.HOLO_WHITE)
+
+		# Compact top-right combat killfeed (strictly NO trick/combo overlays!)
+		for ki in range(hud._killfeed.size()):
+			var kf: Dictionary = hud._killfeed[ki]
+			var ka := clampf(float(kf["t"]) / 0.8, 0.0, 1.0)
+			var kc: Color = kf["col"]
+			var ky := 62.0 + float(ki) * 20.0
+			draw_rect(Rect2(w - 318.0, ky, 302.0, 17.0), Color(SwUiTheme.BG_VOID.r, SwUiTheme.BG_VOID.g, SwUiTheme.BG_VOID.b, 0.72 * ka), true)
+			draw_string(font, Vector2(w - 312.0, ky + 12.5), str(kf["text"]), HORIZONTAL_ALIGNMENT_RIGHT, 290, 9, Color(kc.r, kc.g, kc.b, ka))
+
+		# 5. BOTTOM-CENTER ABILITY TILES + FIRE-LINK PILL + SHORT TACTICAL NOTICE
+		var tw := 94.0 if compact else 114.0
+		var th := 26.0 if compact else 30.0
+		var tile_y := h - th - (10.0 if compact else 16.0)
+		var stride := tw + (6.0 if compact else 8.0)
+		if hud._notice_t > 0.0 and not hud._notice_text.is_empty():
+			var np := clampf(hud._notice_t / 0.4, 0.0, 1.0)
+			var ny := tile_y - (58.0 if hud._buzz_count > 0 else 40.0)
+			var nw := minf(320.0, w - 40.0)
+			draw_rect(Rect2(cx - nw * 0.5, ny, nw, 18.0), Color(SwUiTheme.BG_VOID.r, SwUiTheme.BG_VOID.g, SwUiTheme.BG_VOID.b, 0.86 * np), true)
+			draw_rect(Rect2(cx - nw * 0.5, ny, nw, 18.0), Color(hud._notice_col.r, hud._notice_col.g, hud._notice_col.b, 0.72 * np), false, 1.0)
+			draw_string(font, Vector2(cx - nw * 0.5 + 4.0, ny + 13.0), hud._notice_text, HORIZONTAL_ALIGNMENT_CENTER, int(nw - 8.0), 10, Color(hud._notice_col.r, hud._notice_col.g, hud._notice_col.b, np))
+		if hud._buzz_count > 0 or hud._overheated:
+			var bpulse := 0.55 + 0.45 * sin(hud._time * 12.0)
+			var bw_pill := 234.0
+			var by_pill := tile_y - 38.0
+			var alert_txt: String = ("BUZZ DROIDS (%d) - BOOST / [F] WINGS" % hud._buzz_count) if hud._buzz_count > 0 else "WEAPONS OVERHEATED"
+			draw_rect(Rect2(cx - bw_pill * 0.5, by_pill, bw_pill, 16.0), SwUiTheme.BG_VOID, true)
+			draw_rect(Rect2(cx - bw_pill * 0.5, by_pill, bw_pill, 16.0), Color(SwUiTheme.ALERT_RED.r, SwUiTheme.ALERT_RED.g, SwUiTheme.ALERT_RED.b, 0.55 + bpulse * 0.45), false, 1.1)
+			SwUiTheme.draw_crimson_glyph(self, Vector2(cx - bw_pill * 0.5 + 13.0, by_pill + 8.0), 4.8)
+			draw_string(font, Vector2(cx - bw_pill * 0.5 + 22.0, by_pill + 11.5), alert_txt, HORIZONTAL_ALIGNMENT_CENTER, int(bw_pill - 26.0), 8, SwUiTheme.HOLO_WHITE)
+		var link_prefix := "[U] LINK "
+		var key_badges: Array[String] = ["L1/Q", "L+R/SHF", "R1/E"]
+		if hud._input_hint_mode == "touch":
+			link_prefix = "LINK "
+		elif hud._input_hint_mode.begins_with("pad"):
+			link_prefix = "[X] LINK "
+			key_badges = ["L1", "L+R", "R1"]
+		elif hud._input_hint_mode == "kb2":
+			link_prefix = "[P] WINGS "
+			key_badges = ["KP1", "KP2", "KP3"]
+		elif hud._input_hint_mode == "kbm":
+			link_prefix = "[U] LINK "
+			key_badges = ["Q", "SHF", "E"]
+		var pill_txt := link_prefix + hud._fire_link_lbl
+		var pw := 108.0
+		var pill_y := (h - 24.0) if hud._input_hint_mode == "touch" else (tile_y - 18.0)
+		draw_rect(Rect2(cx - pw * 0.5, pill_y, pw, 14.0), SwUiTheme.BG_VOID, true)
+		draw_rect(Rect2(cx - pw * 0.5, pill_y, pw, 14.0), Color(SwUiTheme.HOLO_BLUE.r, SwUiTheme.HOLO_BLUE.g, SwUiTheme.HOLO_BLUE.b, 0.58), false, 1.0)
+		draw_string(font, Vector2(cx - pw * 0.5, pill_y + 10.5), pill_txt, HORIZONTAL_ALIGNMENT_CENTER, int(pw), 9, SwUiTheme.HOLO_ICE)
+		if hud._input_hint_mode != "touch":
+			for si in range(3):
+				var sp_d: Dictionary = hud._ability_specs[si]
+				var cd_v: float = hud._cds[si]
+				var max_cd: float = maxf(0.1, float(sp_d.get("max_cd", 8.0)))
+				var ready: bool = cd_v <= 0.05
+				var act: bool = bool(sp_d.get("active", false))
+				var lbl_s: String = str(sp_d.get("label", "SKILL")) if ready else "%.1fs" % cd_v
+				var acc: Color = sp_d.get("accent", Color(0.36, 0.88, 1.0))
+				var fill_f: float = 1.0 if ready else clampf(1.0 - cd_v / max_cd, 0.0, 1.0)
+				_draw_chamfer_tile(cx + float(si - 1) * stride, tile_y, tw, th, key_badges[si], lbl_s, fill_f, ready, act, acc, font)

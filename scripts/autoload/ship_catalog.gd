@@ -1,0 +1,1261 @@
+extends Node
+
+# Complete Star Wars fleet catalog, GLB normalizer, PBR material tuner & HDR multi-layer engine glows.
+
+const ENGINE_PLASMA_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never;
+uniform vec3 glow_col : source_color = vec3(1.0, 0.35, 0.48);
+uniform float power = 3.2;
+uniform float gain = 4.0;
+
+void fragment() {
+	float ndv = clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0);
+	float f = pow(ndv, power);
+	ALBEDO = glow_col * f * gain;
+	ALPHA = f;
+}
+"""
+
+const PLUME_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled;
+uniform vec3 glow_col : source_color = vec3(1.0, 0.24, 0.44);
+uniform float gain = 3.2;
+
+void fragment() {
+	float along = clamp(1.0 - UV.y, 0.0, 1.0);
+	float ndv = clamp(abs(dot(normalize(NORMAL), normalize(VIEW))), 0.0, 1.0);
+	float fade = pow(along, 1.9) * pow(ndv, 1.6);
+	ALBEDO = mix(glow_col, vec3(1.0, 0.94, 0.90), along * 0.45) * fade * gain;
+	ALPHA = clamp(fade, 0.0, 1.0);
+}
+"""
+
+const ARC_VENT_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled;
+uniform vec3 glow_col : source_color = vec3(0.32, 0.88, 1.0);
+uniform float gain = 6.5;
+uniform float rib_freq = 112.0;
+
+void fragment() {
+	float edge_x = smoothstep(0.0, 0.08, UV.x) * (1.0 - smoothstep(0.92, 1.0, UV.x));
+	float edge_y = sin(clamp(UV.y, 0.0, 1.0) * 3.14159265);
+	float ribs = 0.32 + 0.68 * smoothstep(-0.15, 0.25, sin(UV.x * rib_freq));
+	float core = pow(edge_y, 1.45) * edge_x * ribs;
+	vec3 col = mix(glow_col, min(glow_col * 1.45 + vec3(0.16), vec3(1.0)), pow(edge_y, 3.0) * 0.42);
+	ALBEDO = col * core * gain;
+	ALPHA = clamp(core, 0.0, 1.0);
+}
+"""
+
+var _scene_cache: Dictionary = {}
+var _pbr_tex_cache: Dictionary = {}
+var _derived_norm_cache: Dictionary = {}
+var _ds_trench_shared_mat: StandardMaterial3D = null
+var _plasma_shader: Shader = null
+var _plume_shader: Shader = null
+var _arc_vent_shader: Shader = null
+
+const SHIPS: Dictionary = {
+	"xwing": {"name": "T-65B X-Wing", "glb": "res://assets/fotg/x-wing.glb", "faction": "alliance", "speed": 124.0, "boost_speed": 228.0, "agility": 1.18, "roll_speed": 3.4, "fire_cd": 0.092, "heat_per_shot": 0.044, "barrels": 4, "hull": 140.0, "shield": 110.0, "laser": Color(1.0, 0.22, 0.16), "engine": Color(1.0, 0.18, 0.44), "extent": 12.5, "rot_y": 180.0, "eng_z": 0.478, "eng_r": 0.022, "eng_gain": 0.72, "engines": [[-0.102, 0.101], [0.102, 0.101], [-0.102, -0.101], [0.102, -0.101]], "era": "gcw", "pbr_profile": "weathered", "cannons": [[-0.414, 0.1353, -0.1845], [0.414, 0.1353, -0.1845], [-0.414, -0.1353, -0.1845], [0.414, -0.1353, -0.1845]]},
+	"ywing": {"name": "BTL-A4 Y-Wing", "glb": "res://assets/fotg/y-wing.glb", "faction": "alliance", "speed": 104.0, "boost_speed": 188.0, "agility": 0.92, "roll_speed": 2.6, "fire_cd": 0.125, "heat_per_shot": 0.052, "barrels": 2, "hull": 210.0, "shield": 140.0, "laser": Color(1.0, 0.22, 0.16), "engine": Color(1.0, 0.46, 0.20), "extent": 16.0, "rot_y": 180.0, "eng_z": 0.282, "eng_r": 0.026, "engines": [[-0.214, -0.016], [0.214, -0.016]], "era": "gcw", "pbr_profile": "weathered", "cannons": [[0.0399, -0.0109, -0.4493], [-0.0399, -0.0109, -0.4493]]},
+	"awing": {"name": "RZ-1 A-Wing", "glb": "res://assets/fotg/a-wing.glb", "faction": "alliance", "speed": 154.0, "boost_speed": 268.0, "agility": 1.48, "roll_speed": 4.2, "fire_cd": 0.078, "heat_per_shot": 0.040, "barrels": 2, "hull": 100.0, "shield": 85.0, "laser": Color(1.0, 0.24, 0.18), "engine": Color(1.0, 0.34, 0.24), "extent": 9.6, "rot_y": 180.0, "eng_z": 0.486, "eng_r": 0.044, "engines": [[-0.157, -0.022], [0.157, -0.022]], "abilities": ["boost", "rapid_fire", "torpedo"], "era": "gcw", "pbr_profile": "alloy", "cannons": [[0.3073, -0.0229, -0.1615], [-0.3073, -0.0229, -0.1615]]},
+	"snowspeeder": {"name": "T-47 Snowspeeder", "glb": "res://assets/fotg/snowspeeder.glb", "faction": "alliance", "speed": 116.0, "boost_speed": 208.0, "agility": 1.24, "roll_speed": 3.5, "fire_cd": 0.095, "heat_per_shot": 0.040, "barrels": 2, "hull": 115.0, "shield": 55.0, "laser": Color(1.0, 0.24, 0.16), "engine": Color(1.0, 0.56, 0.22), "extent": 6.4, "rot_y": 180.0, "eng_z": 0.465, "eng_r": 0.010, "subtle_plume": true, "eng_gain": 0.16, "engines": [[-0.265, 0.012], [0.265, 0.012]], "era": "gcw", "pbr_profile": "alloy", "cannons": [[0.2005, 0.0083, -0.5078], [-0.2006, 0.0083, -0.5078]]},
+	"cloud_car": {"name": "Bespin Cloud Car", "glb": "res://assets/fotg/cloud_car.glb", "faction": "alliance", "speed": 122.0, "boost_speed": 218.0, "agility": 1.26, "roll_speed": 3.6, "fire_cd": 0.096, "heat_per_shot": 0.042, "barrels": 2, "hull": 125.0, "shield": 75.0, "laser": Color(1.0, 0.42, 0.18), "engine": Color(0.14, 0.76, 1.0), "extent": 8.0, "rot_y": 180.0, "eng_shape": "bar", "eng_z": 0.214, "eng_w": 0.132, "eng_h": 0.017, "subtle_plume": true, "eng_gain": 0.45, "engines": [[0.0, -0.078], [0.0, -0.118]], "era": "gcw", "pbr_profile": "alloy", "cannons": [[0.3452, -0.0869, -0.4785], [-0.3452, -0.0869, -0.4785]]},
+	"arc170": {"name": "ARC-170 Starfighter", "glb": "res://assets/fotg/arc170.glb", "faction": "alliance", "speed": 122.0, "boost_speed": 222.0, "agility": 1.08, "roll_speed": 3.1, "fire_cd": 0.102, "heat_per_shot": 0.045, "barrels": 2, "hull": 185.0, "shield": 130.0, "laser": Color(0.22, 0.74, 1.0), "engine": Color(1.0, 0.16, 0.48), "extent": 15.5, "rot_y": 180.0, "eng_z": 0.262, "eng_r": 0.020, "subtle_plume": true, "eng_gain": 0.56, "engines": [[-0.092, -0.018], [0.092, -0.018]], "era": "clone_wars", "pbr_profile": "alloy", "cannons": [[-0.4274, -0.0168, -0.0922], [0.4274, -0.0168, -0.0922]]},
+	"n1": {"name": "Naboo N-1 Starfighter", "glb": "res://assets/fotg/n-1.glb", "faction": "alliance", "speed": 146.0, "boost_speed": 264.0, "agility": 1.50, "roll_speed": 4.2, "fire_cd": 0.076, "heat_per_shot": 0.038, "barrels": 2, "hull": 120.0, "shield": 95.0, "laser": Color(0.24, 1.0, 0.42), "engine": Color(0.28, 0.84, 1.0), "extent": 11.0, "rot_y": 180.0, "eng_z": -0.188, "eng_r": 0.016, "subtle_plume": true, "eng_gain": 0.58, "engines": [[-0.250, -0.029], [0.250, -0.029]], "era": "clone_wars", "pbr_profile": "chrome", "cannons": [[0.0321, 0.0028, -0.3472], [-0.0321, 0.0028, -0.3472]]},
+	"laat": {"name": "LAAT/i Gunship", "glb": "res://assets/fotg/laat.glb", "faction": "alliance", "speed": 106.0, "boost_speed": 196.0, "agility": 0.96, "roll_speed": 2.6, "fire_cd": 0.105, "heat_per_shot": 0.040, "barrels": 2, "hull": 265.0, "shield": 135.0, "laser": Color(0.24, 1.0, 0.36), "engine": Color(0.36, 0.88, 1.0), "extent": 18.0, "rot_y": 180.0, "eng_z": 0.412, "eng_r": 0.018, "subtle_plume": true, "eng_gain": 0.30, "engines": [[-0.088, 0.145], [0.088, 0.145]], "abilities": ["repair", "boost", "beam"], "era": "clone_wars", "pbr_profile": "alloy", "cannons": [[0.0397, -0.1182, -0.4504], [-0.0397, -0.1182, -0.4504], [0.4892, -0.0784, 0.1354], [-0.4892, -0.0784, 0.1354]]},
+	"eta2_anakin": {"name": "Eta-2 Anakin", "glb": "res://assets/fotg/eta2_anakin.glb", "faction": "alliance", "speed": 148.0, "hull": 115.0, "shield": 95.0, "laser": Color(0.24, 1.0, 0.42), "engine": Color(0.32, 0.86, 1.0), "extent": 7.0, "rot_y": 180.0, "eng_z": 0.495, "eng_r": 0.017, "subtle_plume": true, "eng_gain": 0.62, "engines": [[-0.058, 0.068], [0.058, 0.068]], "barrels": 4, "era": "clone_wars", "pbr_profile": "alloy", "cannons": [[0.1747, 0.0342, -0.3998], [-0.1746, 0.0342, -0.3998], [0.3812, 0.0368, -0.0915], [-0.3811, 0.0368, -0.0915]]},
+	"tie_fighter": {"name": "TIE/ln Fighter", "glb": "res://assets/fotg/tie-fighter.glb", "faction": "empire", "speed": 128.0, "hull": 95.0, "shield": 45.0, "laser": Color(0.24, 1.0, 0.28), "engine": Color(0.76, 0.90, 1.0), "extent": 8.2, "rot_y": 180.0, "eng_z": 0.152, "eng_r": 0.013, "subtle_plume": true, "eng_gain": 0.55, "engines": [[-0.044, 0.004], [0.044, 0.004]], "barrels": 2, "era": "gcw", "pbr_profile": "alloy", "cannons": [[0.0559, -0.0808, -0.2735], [-0.0559, -0.0808, -0.2735]]},
+	"tie_interceptor": {"name": "TIE/in Interceptor", "glb": "res://assets/fotg/tie-interceptor.glb", "faction": "empire", "speed": 144.0, "hull": 95.0, "shield": 55.0, "laser": Color(0.24, 1.0, 0.28), "engine": Color(0.28, 0.78, 1.0), "extent": 9.2, "rot_y": 180.0, "eng_z": 0.348, "eng_r": 0.010, "subtle_plume": true, "eng_gain": 0.44, "engines": [[-0.042, 0.005], [0.042, 0.005]], "barrels": 4, "era": "gcw", "pbr_profile": "alloy", "cannons": [[-0.314, 0.107, -0.50], [0.314, -0.107, -0.50], [0.314, 0.107, -0.50], [-0.314, -0.107, -0.50]]},
+	"vulture": {"name": "Vulture Droid", "glb": "res://assets/fotg/vulture.glb", "faction": "empire", "speed": 130.0, "hull": 95.0, "shield": 40.0, "laser": Color(1.0, 0.18, 0.14), "engine": Color(0.62, 0.10, 1.0), "extent": 8.0, "rot_y": 180.0, "eng_shape": "bar", "eng_z": 0.258, "eng_w": 0.052, "eng_h": 0.015, "subtle_plume": true, "eng_gain": 0.38, "engines": [[-0.143, 0.002], [0.143, 0.002]], "barrels": 2, "era": "clone_wars", "pbr_profile": "alloy", "cannons": [[0.25, 0.0, -0.3333], [-0.25, 0.0, -0.3333]]},
+	"tridroid": {"name": "Droid Tri-Fighter", "glb": "res://assets/fotg/tridroid.glb", "faction": "empire", "speed": 140.0, "hull": 105.0, "shield": 55.0, "laser": Color(1.0, 0.18, 0.14), "engine": Color(1.0, 0.42, 0.20), "extent": 7.6, "rot_y": 180.0, "eng_z": 0.428, "eng_r": 0.024, "engines": [[0.0, 0.021], [-0.088, -0.132], [0.088, -0.132]], "barrels": 4, "era": "clone_wars", "pbr_profile": "alloy", "cannons": [[0.0, -0.0811, -0.4993], [0.0, 0.2065, -0.3067], [0.2528, -0.23, -0.3067], [-0.2528, -0.23, -0.3067]]},
+	"bwing": {"name": "A/SF-01 B-Wing", "glb": "res://assets/fotg/b-wing.glb", "faction": "alliance", "speed": 104.0, "hull": 195.0, "shield": 130.0, "laser": Color(1.0, 0.22, 0.16), "engine": Color(1.0, 0.36, 0.44), "extent": 16.5, "rot_y": 180.0, "eng_z": 0.194, "eng_r": 0.038, "engines": [[0.0, 0.215]], "abilities": ["repair", "boost", "beam"], "barrels": 3, "era": "gcw", "pbr_profile": "weathered", "cannons": [[0.0, -0.4671, -0.1023], [0.3142, 0.1403, -0.1908], [-0.3142, 0.1403, -0.1908]]},
+	"uwing": {"name": "UT-60D U-Wing", "glb": "res://assets/fotg/u-wing.glb", "faction": "alliance", "speed": 110.0, "hull": 210.0, "shield": 120.0, "laser": Color(1.0, 0.24, 0.16), "engine": Color(1.0, 0.48, 0.24), "extent": 19.0, "rot_y": 180.0, "eng_z": 0.122, "eng_r": 0.018, "engines": [[-0.093, 0.021], [0.093, 0.021], [-0.093, -0.020], [0.093, -0.020]], "barrels": 2, "era": "gcw", "pbr_profile": "weathered", "cannons": [[0.1077, 0.0056, -0.3324], [-0.1077, 0.0056, -0.3324]]},
+	"falcon": {"name": "Millennium Falcon", "glb": "res://assets/fotg/yt1300.glb", "faction": "alliance", "speed": 126.0, "hull": 290.0, "shield": 180.0, "laser": Color(1.0, 0.22, 0.16), "engine": Color(0.10, 0.72, 1.0), "extent": 24.0, "rot_y": 180.0, "eng_shape": "arc", "arc_radius": 0.365, "arc_center_z": 0.133, "arc_y": -0.016, "arc_half_deg": 48.0, "arc_h": 0.032, "eng_gain": 0.62, "barrels": 2, "era": "gcw", "pbr_profile": "weathered", "cannons": [[-0.0, 0.1128, -0.0923], [-0.0, -0.0923, -0.0923]]},
+	"v19": {"name": "V-19 Torrent", "glb": "res://assets/fotg/v19.glb", "faction": "alliance", "speed": 124.0, "hull": 125.0, "shield": 75.0, "laser": Color(0.24, 0.76, 1.0), "engine": Color(0.30, 0.82, 1.0), "extent": 11.5, "rot_y": 180.0, "eng_z": 0.214, "eng_r": 0.024, "engines": [[-0.161, 0.175], [0.161, 0.175]], "barrels": 2, "era": "clone_wars", "pbr_profile": "alloy", "cannons": [[-0.4845, -0.0848, -0.2861], [0.489, -0.0848, -0.2861]]},
+	"vwing": {"name": "Alpha-3 V-Wing", "glb": "res://assets/fotg/v-wing.glb", "faction": "alliance", "speed": 140.0, "hull": 105.0, "shield": 75.0, "laser": Color(0.26, 0.78, 1.0), "engine": Color(0.32, 0.84, 1.0), "extent": 8.2, "rot_y": 180.0, "eng_z": 0.468, "eng_r": 0.025, "engines": [[0.0, -0.002], [0.0, 0.101]], "barrels": 2, "era": "clone_wars", "pbr_profile": "alloy", "cannons": [[0.2073, 0.0183, -0.2683], [-0.2073, 0.0183, -0.2683]]},
+	"eta2_obiwan": {"name": "Eta-2 Obi-Wan", "glb": "res://assets/fotg/eta2_obiwan.glb", "faction": "alliance", "speed": 146.0, "hull": 115.0, "shield": 95.0, "laser": Color(0.24, 1.0, 0.42), "engine": Color(0.32, 0.86, 1.0), "extent": 7.0, "rot_y": 180.0, "eng_z": 0.495, "eng_r": 0.017, "subtle_plume": true, "eng_gain": 0.62, "engines": [[-0.058, 0.068], [0.058, 0.068]], "barrels": 4, "era": "clone_wars", "pbr_profile": "alloy", "cannons": [[0.1747, 0.0342, -0.3998], [-0.1747, 0.0342, -0.3998], [0.3811, 0.0368, -0.0915], [-0.3811, 0.0368, -0.0915]]},
+	"tie_bomber": {"name": "TIE/sa Bomber", "glb": "res://assets/fotg/tie-bomber.glb", "faction": "empire", "speed": 98.0, "hull": 185.0, "shield": 55.0, "laser": Color(0.24, 1.0, 0.28), "engine": Color(0.76, 0.90, 1.0), "extent": 9.8, "rot_y": 180.0, "eng_z": 0.215, "eng_r": 0.018, "subtle_plume": true, "eng_gain": 0.60, "engines": [[-0.155, 0.0], [0.155, 0.0]], "barrels": 2, "era": "gcw", "pbr_profile": "alloy", "cannons": [[0.1173, -0.0217, -0.2955], [-0.1173, -0.0217, -0.2955]]},
+	"tie_defender": {"name": "TIE/d Defender", "glb": "res://assets/fotg/tie-defender.glb", "faction": "empire", "speed": 152.0, "hull": 145.0, "shield": 115.0, "laser": Color(0.24, 1.0, 0.28), "engine": Color(0.76, 0.90, 1.0), "extent": 9.6, "rot_y": 180.0, "eng_z": 0.272, "eng_r": 0.015, "subtle_plume": true, "eng_gain": 0.60, "engines": [[-0.038, 0.010], [0.038, 0.010]], "barrels": 4, "era": "gcw", "pbr_profile": "alloy", "cannons": [[-0.0, 0.2723, -0.4774], [0.2338, -0.1277, -0.4774], [-0.2338, -0.1277, -0.4774], [-0.0, -0.0529, -0.1553]]},
+	"gauntlet": {"name": "Mandalorian Gauntlet", "glb": "res://assets/og/gauntlet.glb", "faction": "alliance", "speed": 134.0, "boost_speed": 244.0, "agility": 1.32, "roll_speed": 3.8, "fire_cd": 0.088, "heat_per_shot": 0.042, "barrels": 2, "hull": 175.0, "shield": 115.0, "laser": Color(0.24, 0.82, 1.0), "engine": Color(0.26, 0.84, 1.0), "extent": 16.5, "rot_y": 180.0, "eng_shape": "bar", "eng_z": 0.44, "eng_w": 0.11, "eng_h": 0.022, "subtle_plume": true, "eng_gain": 0.56, "engines": [[-0.14, 0.0], [0.14, 0.0]], "era": "clone_wars", "pbr_profile": "alloy", "cannons": [[0.193, -0.0008, -0.2138], [-0.193, -0.0045, -0.2138]]},
+	"firespray": {"name": "Mandalorian Firespray", "glb": "res://assets/fotg/firespray.glb", "faction": "alliance", "speed": 124.0, "boost_speed": 224.0, "agility": 1.18, "roll_speed": 3.3, "fire_cd": 0.095, "heat_per_shot": 0.042, "barrels": 2, "hull": 215.0, "shield": 135.0, "laser": Color(0.24, 1.0, 0.38), "engine": Color(0.28, 0.86, 1.0), "extent": 15.0, "rot_y": 180.0, "eng_shape": "bar", "eng_z": 0.22, "eng_w": 0.14, "eng_h": 0.028, "subtle_plume": true, "eng_gain": 0.52, "engines": [[0.0, -0.18]], "abilities": ["repair", "boost", "seismic"], "era": "clone_wars", "pbr_profile": "alloy", "cannons": [[0.037, -0.3826, -0.1358], [-0.037, -0.3826, -0.1358]]},
+	"delta7": {"name": "Delta-7 Aethersprite", "glb": "res://assets/fotg/delta7.glb", "faction": "alliance", "speed": 146.0, "boost_speed": 262.0, "agility": 1.48, "roll_speed": 4.2, "fire_cd": 0.078, "heat_per_shot": 0.038, "barrels": 2, "hull": 115.0, "shield": 95.0, "laser": Color(0.24, 1.0, 0.42), "engine": Color(0.32, 0.86, 1.0), "extent": 8.4, "rot_y": 180.0, "eng_z": 0.46, "eng_r": 0.020, "subtle_plume": true, "eng_gain": 0.56, "engines": [[-0.08, 0.02], [0.08, 0.02]], "era": "clone_wars", "pbr_profile": "alloy", "cannons": [[0.1129, -0.0262, -0.1551], [-0.1129, -0.0262, -0.1551]]},
+	"btlb_ywing": {"name": "BTL-B Republic Y-Wing", "glb": "res://assets/og/btlb_ywing.glb", "faction": "alliance", "speed": 106.0, "boost_speed": 192.0, "agility": 0.94, "roll_speed": 2.7, "fire_cd": 0.118, "heat_per_shot": 0.050, "barrels": 2, "hull": 215.0, "shield": 145.0, "laser": Color(0.24, 0.78, 1.0), "engine": Color(1.0, 0.50, 0.22), "extent": 16.0, "rot_y": 180.0, "eng_z": 0.34, "eng_r": 0.026, "engines": [[-0.20, -0.01], [0.20, -0.01]], "era": "clone_wars", "pbr_profile": "weathered", "cannons": [[0.0201, -0.0207, -0.5018], [-0.0201, -0.0207, -0.5018]]},
+	"z95": {"name": "Z-95 Headhunter", "glb": "res://assets/fotg/z-95.glb", "faction": "alliance", "speed": 128.0, "boost_speed": 232.0, "agility": 1.22, "roll_speed": 3.5, "fire_cd": 0.090, "heat_per_shot": 0.042, "barrels": 2, "hull": 135.0, "shield": 95.0, "laser": Color(0.24, 0.76, 1.0), "engine": Color(1.0, 0.24, 0.46), "extent": 12.2, "rot_y": 180.0, "eng_z": 0.45, "eng_r": 0.022, "subtle_plume": true, "eng_gain": 0.58, "engines": [[-0.10, 0.0], [0.10, 0.0]], "era": "clone_wars", "pbr_profile": "weathered", "cannons": [[0.3982, 0.0105, -0.2412], [-0.3982, 0.0105, -0.2412]]},
+	"ghost": {"name": "VCX-100 Ghost", "glb": "res://assets/fotg/ghost_vcx100.glb", "faction": "alliance", "speed": 116.0, "boost_speed": 216.0, "agility": 1.02, "roll_speed": 2.7, "fire_cd": 0.096, "heat_per_shot": 0.040, "barrels": 4, "hull": 295.0, "shield": 190.0, "laser": Color(1.0, 0.26, 0.16), "engine": Color(0.26, 0.84, 1.0), "extent": 22.0, "rot_y": 180.0, "eng_z": 0.455, "eng_r": 0.016, "subtle_plume": true, "eng_gain": 0.0, "engines": [[-0.086, -0.022], [0.086, -0.022]], "era": "gcw", "pbr_profile": "weathered", "cannons": [[-0.08, -0.04, -0.46], [0.08, -0.04, -0.46], [-0.04, 0.14, -0.18], [0.04, 0.14, -0.18]]},
+	"umbaran_fighter": {"name": "Umbaran Starfighter", "glb": "res://assets/og/umbaran_fighter.glb", "faction": "empire", "speed": 144.0, "boost_speed": 258.0, "agility": 1.44, "roll_speed": 4.1, "fire_cd": 0.082, "heat_per_shot": 0.038, "barrels": 2, "hull": 120.0, "shield": 90.0, "laser": Color(0.32, 0.96, 1.0), "engine": Color(0.28, 0.92, 1.0), "extent": 10.2, "rot_y": 180.0, "eng_z": 0.36, "eng_r": 0.022, "subtle_plume": true, "eng_gain": 0.62, "engines": [[0.0, 0.0]], "era": "clone_wars", "pbr_profile": "alloy", "cannons": [[0.2135, -0.2164, -0.1695], [-0.2135, -0.2164, -0.1695]]},
+	"hyena": {"name": "Hyena Droid Bomber", "glb": "res://assets/fotg/hyena.glb", "faction": "empire", "speed": 104.0, "boost_speed": 188.0, "agility": 0.96, "roll_speed": 2.8, "fire_cd": 0.115, "heat_per_shot": 0.048, "barrels": 2, "hull": 170.0, "shield": 55.0, "laser": Color(1.0, 0.20, 0.14), "engine": Color(0.68, 0.18, 1.0), "extent": 9.8, "rot_y": 180.0, "eng_z": 0.32, "eng_r": 0.020, "subtle_plume": true, "eng_gain": 0.48, "engines": [[-0.14, 0.0], [0.14, 0.0]], "era": "clone_wars", "pbr_profile": "alloy", "cannons": [[0.34, 0.0002, -0.4688], [-0.3336, 0.0002, -0.4688]]},
+	"xwing_t70": {"name": "Black One T-70 X-Wing", "glb": "res://assets/fotg/x-wing.glb", "faction": "alliance", "era": "sequel", "speed": 144.8, "boost_speed": 278.0, "agility": 1.34, "roll_speed": 3.4, "fire_cd": 0.08, "heat_per_shot": 0.038, "barrels": 4, "hull": 147.2, "shield": 135.0, "laser": Color(1.00, 0.29, 0.16), "engine": Color(1.0, 0.34, 0.14), "extent": 12.8, "rot_y": 180.0, "eng_r": 0.0238, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[-0.1025, 0.1025, 0.5066], [0.1025, 0.1025, 0.5066], [-0.1025, -0.1025, 0.5066], [0.1025, -0.1025, 0.5066]], "cannons": [[-0.414, 0.1353, -0.1845], [0.414, 0.1353, -0.1845], [-0.414, -0.1353, -0.1845], [0.414, -0.1353, -0.1845]], "pbr_profile": "anodized", "abilities": ["repair", "boost", "torpedo"], "livery_tex": "xwing_black_one"},
+	"ewing": {"name": "E-Wing Escort", "glb": "res://assets/fotg/e-wing.glb", "faction": "alliance", "era": "gcw", "speed": 140.0, "boost_speed": 268.0, "agility": 1.32, "roll_speed": 3.4, "fire_cd": 0.082, "heat_per_shot": 0.04, "barrels": 3, "hull": 140.3, "shield": 126.0, "laser": Color(1.00, 0.28, 0.24), "engine": Color(1.0, 0.30, 0.42), "extent": 11.4, "rot_y": 180.0, "eng_r": 0.025, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[0.2598, -0.0826, 0.3545], [-0.2598, -0.0826, 0.3545]], "cannons": [[0.2946, -0.0759, -0.3214], [-0.2946, -0.0759, -0.3214], [0.0, 0.1116, -0.2857]], "pbr_profile": "weathered", "abilities": ["repair", "boost", "torpedo"]},
+	"ravenclaw": {"name": "Raven's Claw", "glb": "res://assets/fotg/ravenclaw.glb", "faction": "alliance", "era": "gcw", "speed": 139.6, "boost_speed": 274.0, "agility": 1.18, "roll_speed": 3.4, "fire_cd": 0.095, "heat_per_shot": 0.038, "barrels": 2, "hull": 224.2, "shield": 185.0, "laser": Color(1.00, 0.30, 0.22), "engine": Color(0.28, 0.84, 1.0), "extent": 17.5, "rot_y": 180.0, "eng_r": 0.032, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[0.2029, 0.0023, 0.4714], [-0.2029, 0.0023, 0.4714]], "cannons": [[0.0771, -0.0183, -0.3086], [-0.0771, -0.0183, -0.3086]], "pbr_profile": "alloy", "abilities": ["repair", "boost", "torpedo"]},
+	"lambda": {"name": "Lambda T-4a Shuttle", "glb": "res://assets/fotg/lambda.glb", "faction": "empire", "era": "gcw", "speed": 98.6, "boost_speed": 198.0, "agility": 0.8, "roll_speed": 3.4, "fire_cd": 0.118, "heat_per_shot": 0.042, "barrels": 2, "hull": 235.7, "shield": 180.0, "laser": Color(0.24, 1.00, 0.36), "engine": Color(0.24, 0.82, 1.0), "extent": 24.0, "rot_y": 180.0, "eng_r": 0.0175, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[0.0662, -0.0746, 0.2067], [-0.0662, -0.0746, 0.2067]], "cannons": [[0.1467, -0.0663, -0.0838], [-0.1467, -0.0663, -0.0838]], "pbr_profile": "alloy", "abilities": ["repair", "boost", "torpedo"]},
+	"tie_phantom": {"name": "TIE/ph Phantom", "glb": "res://assets/fotg/tie-phantom.glb", "faction": "empire", "era": "gcw", "speed": 154.0, "boost_speed": 290.0, "agility": 1.5, "roll_speed": 3.4, "fire_cd": 0.068, "heat_per_shot": 0.036, "barrels": 3, "hull": 128.8, "shield": 95.0, "laser": Color(0.24, 1.00, 0.36), "engine": Color(0.32, 0.84, 1.0), "extent": 11.4, "rot_y": 180.0, "eng_r": 0.014, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[-0.1076, -0.052, 0.5], [-0.0, -0.2389, 0.5], [0.1076, -0.052, 0.5]], "cannons": [[0.2281, 0.1272, -0.3158], [-0.2281, 0.1272, -0.3158], [-0.0, -0.2281, -0.3158]], "pbr_profile": "anodized", "abilities": ["boost", "rapid_fire", "torpedo"]},
+	"tie_avenger": {"name": "TIE/ad Avenger", "glb": "res://assets/fotg/tie-avenger.glb", "faction": "empire", "era": "gcw", "speed": 148.2, "boost_speed": 284.0, "agility": 1.48, "roll_speed": 3.15, "fire_cd": 0.072, "heat_per_shot": 0.035, "barrels": 4, "hull": 131.1, "shield": 112.0, "laser": Color(0.24, 1.00, 0.36), "engine": Color(0.76, 0.90, 1.0), "extent": 9.6, "rot_y": 180.0, "eng_r": 0.0179, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[0.0674, 0.0053, 0.3904], [-0.0674, 0.0053, 0.3904]], "cannons": [[0.216, 0.1528, -0.482], [-0.216, 0.1528, -0.482], [0.216, -0.1528, -0.482], [-0.216, -0.1528, -0.482]], "pbr_profile": "anodized", "abilities": ["boost", "rapid_fire", "torpedo"]},
+	"tie_advanced": {"name": "TIE/x1 Advanced", "glb": "res://assets/fotg/tie_advanced.glb", "faction": "empire", "era": "gcw", "speed": 143.2, "boost_speed": 274.0, "agility": 1.4, "roll_speed": 3.4, "fire_cd": 0.07, "heat_per_shot": 0.034, "barrels": 2, "hull": 120.7, "shield": 60.0, "laser": Color(0.24, 1.00, 0.36), "engine": Color(0.76, 0.90, 1.0), "extent": 9.4, "rot_y": 180.0, "eng_r": 0.0196, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[0.0783, 0.0, 0.2011], [-0.0783, 0.0, 0.2011]], "cannons": [[0.0598, -0.0565, -0.2826], [-0.0598, -0.0565, -0.2826]], "pbr_profile": "anodized", "abilities": ["repair", "boost", "torpedo"]},
+	"sentinel_shuttle": {"name": "Sentinel Shuttle", "glb": "res://assets/fotg/sentinel_shuttle.glb", "faction": "empire", "era": "gcw", "speed": 98.6, "boost_speed": 198.0, "agility": 0.8, "roll_speed": 3.4, "fire_cd": 0.118, "heat_per_shot": 0.042, "barrels": 2, "hull": 235.7, "shield": 180.0, "laser": Color(0.24, 1.00, 0.36), "engine": Color(0.26, 0.84, 1.0), "extent": 28.0, "rot_y": 180.0, "eng_r": 0.0165, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[0.0712, -0.0505, 0.3399], [-0.0712, -0.0505, 0.3399]], "cannons": [[0.1194, -0.0505, -0.1034], [-0.1194, -0.0505, -0.1034]], "pbr_profile": "alloy", "abilities": ["repair", "boost", "torpedo"]},
+	"delta7b": {"name": "Delta-7B Aethersprite", "glb": "res://assets/fotg/delta7b.glb", "faction": "alliance", "era": "clone_wars", "speed": 153.0, "boost_speed": 290.0, "agility": 1.78, "roll_speed": 4.55, "fire_cd": 0.072, "heat_per_shot": 0.035, "barrels": 2, "hull": 126.5, "shield": 118.0, "laser": Color(0.28, 1.00, 0.45), "engine": Color(0.32, 0.86, 1.0), "extent": 8.2, "rot_y": 180.0, "eng_r": 0.0275, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[0.0338, 0.0025, 0.4813], [-0.0338, 0.0025, 0.4813]], "cannons": [[0.09, -0.0362, -0.075], [-0.09, -0.0362, -0.075]], "pbr_profile": "alloy", "abilities": ["repair", "boost", "torpedo"]},
+	"eta2_yoda": {"name": "Eta-2 Yoda", "glb": "res://assets/fotg/eta2_yoda.glb", "faction": "alliance", "era": "clone_wars", "speed": 156.4, "boost_speed": 290.0, "agility": 2.02, "roll_speed": 5.2, "fire_cd": 0.068, "heat_per_shot": 0.032, "barrels": 2, "hull": 124.2, "shield": 132.0, "laser": Color(0.24, 1.00, 0.41), "engine": Color(0.34, 0.92, 0.68), "extent": 5.8, "rot_y": 180.0, "eng_r": 0.0422, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[0.0935, -0.0441, 0.4687], [-0.078, -0.0511, 0.474]], "cannons": [[0.2092, 0.0042, -0.5], [-0.2167, -0.0027, -0.4992]], "pbr_profile": "alloy", "abilities": ["repair", "boost", "rapid_fire"]},
+	"eta2_ahsoka": {"name": "Eta-2 Ahsoka", "glb": "res://assets/fotg/eta2_obiwan.glb", "faction": "alliance", "era": "clone_wars", "speed": 156.4, "boost_speed": 290.0, "agility": 1.9, "roll_speed": 4.95, "fire_cd": 0.07, "heat_per_shot": 0.034, "barrels": 4, "hull": 124.2, "shield": 112.0, "laser": Color(0.28, 1.00, 0.45), "engine": Color(0.32, 0.86, 1.0), "extent": 7.0, "rot_y": 180.0, "eng_r": 0.0331, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[0.0556, 0.0355, 0.4908], [-0.0556, 0.0355, 0.4908]], "cannons": [[0.1747, 0.0342, -0.3998], [-0.1747, 0.0342, -0.3998], [0.3811, 0.0368, -0.0915], [-0.3811, 0.0368, -0.0915]], "pbr_profile": "alloy", "abilities": ["repair", "boost", "torpedo"], "livery_tex": "eta2_ahsoka"},
+	"eta2_mace": {"name": "Eta-2 Mace Windu", "glb": "res://assets/fotg/eta2_anakin.glb", "faction": "alliance", "era": "clone_wars", "speed": 158.0, "boost_speed": 290.0, "agility": 1.92, "roll_speed": 4.95, "fire_cd": 0.068, "heat_per_shot": 0.033, "barrels": 4, "hull": 135.7, "shield": 120.0, "laser": Color(0.71, 0.31, 1.00), "engine": Color(0.68, 0.44, 1.0), "extent": 7.0, "rot_y": 180.0, "eng_r": 0.0331, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[0.0556, 0.0355, 0.4908], [-0.0555, 0.0355, 0.4908]], "cannons": [[0.1747, 0.0342, -0.3998], [-0.1746, 0.0342, -0.3998], [0.3812, 0.0368, -0.0915], [-0.3811, 0.0368, -0.0915]], "pbr_profile": "alloy", "abilities": ["repair", "boost", "torpedo"], "livery_tex": "eta2_mace"},
+	"eta2_mustafar": {"name": "Eta-2 Mustafar Green", "glb": "res://assets/fotg/eta2_obiwan.glb", "faction": "alliance", "era": "clone_wars", "speed": 157.2, "boost_speed": 290.0, "agility": 1.88, "roll_speed": 4.88, "fire_cd": 0.069, "heat_per_shot": 0.034, "barrels": 4, "hull": 131.1, "shield": 110.0, "laser": Color(0.28, 1.00, 0.45), "engine": Color(0.32, 0.86, 1.0), "extent": 7.0, "rot_y": 180.0, "eng_r": 0.0331, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[0.0556, 0.0355, 0.4908], [-0.0556, 0.0355, 0.4908]], "cannons": [[0.1747, 0.0342, -0.3998], [-0.1747, 0.0342, -0.3998], [0.3811, 0.0368, -0.0915], [-0.3811, 0.0368, -0.0915]], "pbr_profile": "alloy", "abilities": ["repair", "boost", "torpedo"], "livery_tex": "eta2_mustafar"},
+	"eta2_utapau": {"name": "Eta-2 Utapau Blue", "glb": "res://assets/fotg/eta2_obiwan.glb", "faction": "alliance", "era": "clone_wars", "speed": 154.0, "boost_speed": 290.0, "agility": 1.82, "roll_speed": 4.7, "fire_cd": 0.073, "heat_per_shot": 0.034, "barrels": 4, "hull": 133.4, "shield": 124.0, "laser": Color(0.28, 1.00, 0.45), "engine": Color(0.32, 0.86, 1.0), "extent": 7.0, "rot_y": 180.0, "eng_r": 0.0331, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[0.0556, 0.0355, 0.4908], [-0.0556, 0.0355, 0.4908]], "cannons": [[0.1747, 0.0342, -0.3998], [-0.1747, 0.0342, -0.3998], [0.3811, 0.0368, -0.0915], [-0.3811, 0.0368, -0.0915]], "pbr_profile": "alloy", "abilities": ["repair", "boost", "torpedo"], "livery_tex": "eta2_utapau"},
+	"vulture_tpm": {"name": "Vulture Droid (TPM)", "glb": "res://assets/fotg/vulture.glb", "faction": "empire", "era": "clone_wars", "speed": 141.6, "boost_speed": 270.0, "agility": 1.46, "roll_speed": 3.4, "fire_cd": 0.074, "heat_per_shot": 0.036, "barrels": 2, "hull": 105.8, "shield": 52.0, "laser": Color(1.00, 0.27, 0.17), "engine": Color(1.0, 0.56, 0.24), "extent": 7.8, "rot_y": 180.0, "eng_r": 0.025, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[-0.0, 0.0056, 0.4472]], "cannons": [[0.25, 0.0, -0.3333], [-0.25, 0.0, -0.3333]], "pbr_profile": "weathered", "abilities": ["repair", "boost", "torpedo"], "livery_tex": "vulture_tpm"},
+	"nantex": {"name": "Nantex Starfighter", "glb": "res://assets/fotg/nantex.glb", "faction": "empire", "era": "clone_wars", "speed": 153.2, "boost_speed": 290.0, "agility": 1.82, "roll_speed": 4.45, "fire_cd": 0.072, "heat_per_shot": 0.035, "barrels": 2, "hull": 105.8, "shield": 74.0, "laser": Color(1.00, 0.38, 0.16), "engine": Color(0.36, 0.96, 0.42), "extent": 10.6, "rot_y": 180.0, "eng_r": 0.0209, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[0.0, -0.0141, 0.5001]], "cannons": [[0.0076, -0.0141, -0.4946], [-0.0076, -0.0141, -0.4946]], "pbr_profile": "alloy", "abilities": ["boost", "rapid_fire", "torpedo"]},
+	"cis_shuttle": {"name": "Sheathipede Shuttle", "glb": "res://assets/fotg/cis-shuttle.glb", "faction": "empire", "era": "clone_wars", "speed": 101.2, "boost_speed": 204.0, "agility": 0.84, "roll_speed": 3.4, "fire_cd": 0.116, "heat_per_shot": 0.042, "barrels": 2, "hull": 230.0, "shield": 175.0, "laser": Color(1.00, 0.23, 0.17), "engine": Color(0.34, 0.86, 1.0), "extent": 18.0, "rot_y": 180.0, "eng_r": 0.0196, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[0.1994, -0.3215, 0.4821], [0.0806, -0.3215, 0.4821], [-0.0796, -0.3215, 0.4821], [-0.1984, -0.3215, 0.4821]], "cannons": [[0.1374, -0.3231, -0.3425], [-0.1364, -0.3231, -0.3425]], "pbr_profile": "alloy", "abilities": ["repair", "boost", "torpedo"]},
+	"belbullab22": {"name": "Belbullab-22 Soulless", "glb": "res://assets/fotg/belbullab22.glb", "faction": "empire", "era": "clone_wars", "speed": 152.4, "boost_speed": 290.0, "agility": 1.78, "roll_speed": 4.65, "fire_cd": 0.068, "heat_per_shot": 0.033, "barrels": 2, "hull": 112.7, "shield": 68.0, "laser": Color(1.00, 0.21, 0.16), "engine": Color(1.0, 0.48, 0.24), "extent": 9.0, "rot_y": 180.0, "eng_r": 0.0328, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[0.1222, -0.003, 0.4799], [-0.1222, -0.003, 0.4799]], "cannons": [[0.1863, -0.0119, -0.313], [-0.1863, -0.0119, -0.313]], "pbr_profile": "alloy", "abilities": ["repair", "boost", "rapid_fire"]},
+	"scimitar": {"name": "Sith Infiltrator Scimitar", "glb": "res://assets/fotg/scimitar.glb", "faction": "empire", "era": "clone_wars", "speed": 117.6, "boost_speed": 230.0, "agility": 0.96, "roll_speed": 3.4, "fire_cd": 0.115, "heat_per_shot": 0.048, "barrels": 2, "hull": 178.2, "shield": 145.0, "laser": Color(1.00, 0.27, 0.20), "engine": Color(0.96, 0.28, 0.24), "extent": 22.0, "rot_y": 180.0, "eng_r": 0.0196, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[0.0774, 0.0036, 0.4688], [-0.0774, 0.0036, 0.4688]], "cannons": [[0.083, -0.0239, -0.2558], [-0.083, -0.0239, -0.2558]], "pbr_profile": "anodized", "abilities": ["repair", "boost", "torpedo"]},
+	"t6_shuttle": {"name": "T-6 Jedi Shuttle", "glb": "res://assets/og/t6_shuttle.glb", "faction": "alliance", "era": "clone_wars", "speed": 122.6, "boost_speed": 252.0, "agility": 1.12, "roll_speed": 2.95, "fire_cd": 0.1, "heat_per_shot": 0.038, "barrels": 2, "hull": 241.5, "shield": 190.0, "laser": Color(0.32, 0.86, 1.00), "engine": Color(0.32, 0.88, 1.0), "extent": 22.0, "rot_y": 180.0, "eng_r": 0.0142, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[0.1851, 0.0083, 0.4085], [-0.1851, 0.0083, 0.4085]], "cannons": [[0.44, 0.0362, -0.2011], [-0.44, 0.0362, -0.2011]], "pbr_profile": "alloy", "abilities": ["repair", "boost", "torpedo"]},
+	"naboo_cruiser": {"name": "J-Type Naboo Cruiser", "glb": "res://assets/og/naboo_cruiser.glb", "faction": "alliance", "era": "clone_wars", "speed": 146.4, "boost_speed": 288.0, "agility": 1.18, "roll_speed": 3.1, "fire_cd": 0.095, "heat_per_shot": 0.038, "barrels": 2, "hull": 212.7, "shield": 210.0, "laser": Color(0.28, 1.00, 0.48), "engine": Color(0.34, 0.90, 1.0), "extent": 24.0, "rot_y": 180.0, "eng_r": 0.0129, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[0.146, 0.0002, 0.499], [-0.1479, 0.0001, 0.499]], "cannons": [[0.1343, -0.0002, -0.225], [-0.1362, -0.0002, -0.225]], "pbr_profile": "chrome", "abilities": ["repair", "boost", "torpedo"]},
+	"nu_shuttle": {"name": "Nu-Class Shuttle", "glb": "res://assets/og/nu_shuttle.glb", "faction": "alliance", "era": "clone_wars", "speed": 115.8, "boost_speed": 235.0, "agility": 1.02, "roll_speed": 2.65, "fire_cd": 0.098, "heat_per_shot": 0.04, "barrels": 2, "hull": 253.0, "shield": 185.0, "laser": Color(0.28, 0.66, 1.00), "engine": Color(0.32, 0.86, 1.0), "extent": 20.0, "rot_y": 180.0, "eng_r": 0.0136, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[0.1004, 0.0604, 0.2386], [-0.1005, 0.0604, 0.2386]], "cannons": [[0.1713, -0.0788, -0.1194], [-0.1713, -0.0788, -0.1194]], "pbr_profile": "alloy", "abilities": ["repair", "boost", "torpedo"]},
+	"moldycrow": {"name": "Moldy Crow HWK-290", "glb": "res://assets/og/moldycrow.glb", "faction": "alliance", "era": "gcw", "speed": 136.4, "boost_speed": 278.0, "agility": 1.32, "roll_speed": 3.55, "fire_cd": 0.088, "heat_per_shot": 0.038, "barrels": 2, "hull": 195.5, "shield": 160.0, "laser": Color(1.00, 0.35, 0.22), "engine": Color(1.0, 0.54, 0.24), "extent": 20.0, "rot_y": 180.0, "eng_r": 0.0158, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[0.1425, -0.014, 0.4518], [-0.142, -0.0141, 0.4518]], "cannons": [[0.0719, -0.0624, -0.225], [-0.0719, -0.0624, -0.225]], "pbr_profile": "weathered", "abilities": ["repair", "boost", "torpedo"]},
+	"yt2400": {"name": "YT-2400 Outrider", "glb": "res://assets/og/yt2400.glb", "faction": "alliance", "era": "gcw", "speed": 134.8, "boost_speed": 274.0, "agility": 1.24, "roll_speed": 3.3, "fire_cd": 0.092, "heat_per_shot": 0.038, "barrels": 2, "hull": 235.7, "shield": 190.0, "laser": Color(1.00, 0.22, 0.22), "engine": Color(0.32, 0.84, 1.0), "extent": 22.0, "rot_y": 180.0, "eng_r": 0.015, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[0.0138, -0.0339, 0.3222], [0.0154, 0.0334, 0.3244], [-0.0138, -0.0339, 0.3222], [-0.0154, 0.0334, 0.3244]], "cannons": [[0.44, -0.0078, -0.1683], [-0.4357, 0.0, -0.1683]], "pbr_profile": "weathered", "abilities": ["repair", "boost", "torpedo"]},
+	"xj_wing": {"name": "XJ3 X-Wing", "glb": "res://assets/og/xj_wing.glb", "faction": "alliance", "era": "gcw", "speed": 149.6, "boost_speed": 290.0, "agility": 1.54, "roll_speed": 3.9, "fire_cd": 0.076, "heat_per_shot": 0.036, "barrels": 4, "hull": 161.0, "shield": 142.0, "laser": Color(1.00, 0.22, 0.22), "engine": Color(1.0, 0.26, 0.42), "extent": 12.6, "rot_y": 180.0, "eng_r": 0.0279, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[-0.1022, 0.1016, 0.5033], [0.1022, 0.1016, 0.5033], [-0.1025, -0.1016, 0.5033], [0.1025, -0.1016, 0.5033]], "cannons": [[-0.4164, 0.1419, -0.1946], [0.4164, 0.1419, -0.1947], [-0.4166, -0.1419, -0.1947], [0.4166, -0.1419, -0.1946]], "pbr_profile": "weathered", "abilities": ["repair", "boost", "torpedo"]},
+	"clawcraft": {"name": "Chiss Clawcraft", "glb": "res://assets/og/clawcraft.glb", "faction": "empire", "era": "gcw", "speed": 159.6, "boost_speed": 290.0, "agility": 1.76, "roll_speed": 4.35, "fire_cd": 0.07, "heat_per_shot": 0.034, "barrels": 2, "hull": 126.5, "shield": 115.0, "laser": Color(0.22, 1.00, 0.36), "engine": Color(1.0, 0.36, 0.24), "extent": 9.0, "rot_y": 180.0, "eng_r": 0.0284, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[-0.0, 0.0, 0.4866]], "cannons": [[0.2031, 0.0942, -0.225], [-0.2031, 0.0942, -0.225]], "pbr_profile": "alloy", "abilities": ["boost", "rapid_fire", "torpedo"]},
+	"tie_interceptor_181": {"name": "181st TIE Interceptor", "glb": "res://assets/og/tie_interceptor_181.glb", "faction": "empire", "era": "gcw", "speed": 163.8, "boost_speed": 290.0, "agility": 1.82, "roll_speed": 4.5, "fire_cd": 0.068, "heat_per_shot": 0.032, "barrels": 4, "hull": 117.3, "shield": 78.0, "laser": Color(0.22, 1.00, 0.36), "engine": Color(0.34, 0.80, 1.0), "extent": 9.6, "rot_y": 180.0, "eng_r": 0.0219, "subtle_plume": true, "eng_gain": 0.36, "engines3d": [[0.1056, 0.0002, 0.3749], [-0.1056, 0.0002, 0.3749]], "cannons": [[0.326, 0.107, -0.39], [-0.326, 0.107, -0.39], [0.326, -0.107, -0.39], [-0.326, -0.107, -0.39]], "pbr_profile": "alloy", "abilities": ["boost", "rapid_fire", "torpedo"]},
+	"tie_interceptor_royal": {"name": "Royal Guard TIE/in", "glb": "res://assets/og/tie_interceptor_royal.glb", "faction": "empire", "era": "gcw", "speed": 165.4, "boost_speed": 290.0, "agility": 1.84, "roll_speed": 4.55, "fire_cd": 0.066, "heat_per_shot": 0.032, "barrels": 4, "hull": 132.2, "shield": 118.0, "laser": Color(0.22, 1.00, 0.36), "engine": Color(1.0, 0.26, 0.24), "extent": 9.6, "rot_y": 180.0, "eng_r": 0.0219, "subtle_plume": true, "eng_gain": 0.36, "engines3d": [[0.1056, 0.0002, 0.3749], [-0.1056, 0.0002, 0.3749]], "cannons": [[0.326, 0.107, -0.39], [-0.326, 0.107, -0.39], [0.326, -0.107, -0.39], [-0.326, -0.107, -0.39]], "pbr_profile": "alloy", "abilities": ["boost", "rapid_fire", "torpedo"]},
+	"tie_hunter": {"name": "TIE Hunter", "glb": "res://assets/og/tie_hunter.glb", "faction": "empire", "era": "gcw", "speed": 153.8, "boost_speed": 290.0, "agility": 1.66, "roll_speed": 4.15, "fire_cd": 0.074, "heat_per_shot": 0.036, "barrels": 4, "hull": 142.6, "shield": 128.0, "laser": Color(0.22, 1.00, 0.36), "engine": Color(0.32, 0.82, 1.0), "extent": 10.2, "rot_y": 180.0, "eng_r": 0.0235, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[0.0784, 0.0, 0.4322], [-0.0784, 0.0, 0.4322]], "cannons": [[0.3663, -0.1559, -0.225], [-0.3663, 0.1559, -0.225], [0.3663, 0.1559, -0.225], [-0.3663, -0.1559, -0.225]], "pbr_profile": "alloy", "abilities": ["repair", "boost", "torpedo"]},
+	"tie_reaper": {"name": "TIE Reaper", "glb": "res://assets/og/tie_reaper.glb", "faction": "empire", "era": "gcw", "speed": 120.0, "boost_speed": 242.0, "agility": 1.06, "roll_speed": 2.8, "fire_cd": 0.095, "heat_per_shot": 0.04, "barrels": 2, "hull": 241.5, "shield": 180.0, "laser": Color(0.22, 1.00, 0.36), "engine": Color(1.0, 0.38, 0.26), "extent": 20.0, "rot_y": 180.0, "eng_r": 0.0164, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[0.1585, 0.0, 0.4875], [-0.1585, 0.0, 0.4875]], "cannons": [[0.2903, -0.145, -0.225], [-0.2903, 0.145, -0.225]], "pbr_profile": "alloy", "abilities": ["repair", "boost", "torpedo"]},
+	"assault_gunboat": {"name": "Alpha XG-1 Gunboat", "glb": "res://assets/og/assault_gunboat.glb", "faction": "empire", "era": "gcw", "speed": 136.4, "boost_speed": 276.0, "agility": 1.24, "roll_speed": 3.25, "fire_cd": 0.092, "heat_per_shot": 0.04, "barrels": 4, "hull": 218.5, "shield": 175.0, "laser": Color(0.22, 1.00, 0.36), "engine": Color(1.0, 0.44, 0.24), "extent": 14.0, "rot_y": 180.0, "eng_r": 0.0186, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[0.0974, -0.1262, 0.3264], [-0.0973, -0.1262, 0.3264]], "cannons": [[0.1467, -0.1661, -0.1562], [-0.1466, -0.1661, -0.1562], [0.075, -0.0857, -0.1562], [-0.075, -0.0857, -0.1562]], "pbr_profile": "alloy", "abilities": ["repair", "boost", "torpedo"]},
+	"missile_boat": {"name": "Missile Boat", "glb": "res://assets/og/missile_boat.glb", "faction": "empire", "era": "gcw", "speed": 151.2, "boost_speed": 290.0, "agility": 1.38, "roll_speed": 3.6, "fire_cd": 0.096, "heat_per_shot": 0.042, "barrels": 4, "hull": 212.7, "shield": 168.0, "laser": Color(0.22, 1.00, 0.36), "engine": Color(1.0, 0.46, 0.22), "extent": 14.0, "rot_y": 180.0, "eng_r": 0.0214, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[0.1051, -0.0801, 0.4321], [-0.1051, -0.0801, 0.4374]], "cannons": [[0.44, -0.1611, -0.2101], [-0.44, -0.1611, -0.2101], [0.1786, -0.0857, -0.2101], [-0.1786, -0.0857, -0.2101]], "pbr_profile": "alloy", "abilities": ["repair", "boost", "torpedo"]},
+	"vt49": {"name": "VT-49 Decimator", "glb": "res://assets/og/vt49.glb", "faction": "empire", "era": "gcw", "speed": 114.2, "boost_speed": 230.0, "agility": 0.96, "roll_speed": 2.55, "fire_cd": 0.105, "heat_per_shot": 0.042, "barrels": 2, "hull": 304.8, "shield": 230.0, "laser": Color(0.22, 1.00, 0.36), "engine": Color(1.0, 0.40, 0.24), "extent": 24.0, "rot_y": 180.0, "eng_r": 0.015, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[0.1111, 0.0208, 0.4734], [-0.111, 0.021, 0.4734]], "cannons": [[0.2388, -0.0364, -0.225], [-0.2388, -0.0464, -0.225]], "pbr_profile": "alloy", "abilities": ["repair", "boost", "torpedo"]},
+	"skipray": {"name": "GAT-12 Skipray", "glb": "res://assets/og/skipray.glb", "faction": "empire", "era": "gcw", "speed": 127.4, "boost_speed": 260.0, "agility": 1.16, "roll_speed": 3.05, "fire_cd": 0.094, "heat_per_shot": 0.04, "barrels": 2, "hull": 247.2, "shield": 195.0, "laser": Color(0.22, 1.00, 0.36), "engine": Color(1.0, 0.42, 0.24), "extent": 18.0, "rot_y": 180.0, "eng_r": 0.0145, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[0.019, -0.0138, 0.4703], [-0.019, -0.0138, 0.4703], [0.019, 0.0138, 0.4703], [-0.019, 0.0138, 0.4703]], "cannons": [[0.1711, -0.0937, -0.225], [-0.1711, -0.0937, -0.225]], "pbr_profile": "alloy", "abilities": ["repair", "boost", "torpedo"]},
+	"punishing_one": {"name": "Punishing One", "glb": "res://assets/og/punishing_one.glb", "faction": "alliance", "era": "gcw", "speed": 136.4, "boost_speed": 278.0, "agility": 1.34, "roll_speed": 3.55, "fire_cd": 0.086, "heat_per_shot": 0.038, "barrels": 2, "hull": 212.7, "shield": 172.0, "laser": Color(1.00, 0.26, 0.22), "engine": Color(0.38, 0.92, 1.0), "extent": 18.0, "rot_y": 180.0, "eng_r": 0.018, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[0.1377, 0.0168, 0.4456], [-0.23, -0.0217, 0.4692]], "cannons": [[0.385, -0.0304, -0.225], [-0.385, -0.0304, -0.225]], "pbr_profile": "weathered", "abilities": ["repair", "boost", "torpedo"]},
+	"mist_hunter": {"name": "Mist Hunter G-1A", "glb": "res://assets/og/mist_hunter.glb", "faction": "alliance", "era": "gcw", "speed": 133.2, "boost_speed": 268.0, "agility": 1.24, "roll_speed": 3.3, "fire_cd": 0.09, "heat_per_shot": 0.04, "barrels": 2, "hull": 224.2, "shield": 175.0, "laser": Color(0.28, 1.00, 0.38), "engine": Color(0.38, 0.92, 1.0), "extent": 18.0, "rot_y": 180.0, "eng_r": 0.017, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[0.0938, 0.0632, 0.4702], [-0.092, 0.0632, 0.4702]], "cannons": [[0.0644, 0.0286, -0.225], [-0.0632, 0.0286, -0.225]], "pbr_profile": "weathered", "abilities": ["repair", "boost", "torpedo"]},
+	"aurek": {"name": "Aurek Strikefighter", "glb": "res://assets/og/aurek.glb", "faction": "alliance", "era": "old_republic", "speed": 150.6, "boost_speed": 290.0, "agility": 1.56, "roll_speed": 3.95, "fire_cd": 0.076, "heat_per_shot": 0.036, "barrels": 2, "hull": 143.8, "shield": 130.0, "laser": Color(0.28, 0.85, 1.00), "engine": Color(0.30, 0.84, 1.0), "extent": 11.2, "rot_y": 180.0, "eng_r": 0.0236, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[0.2455, -0.0144, 0.4887], [-0.2455, -0.0144, 0.4887]], "cannons": [[0.0919, -0.0005, -0.225], [-0.0919, -0.0262, -0.225]], "pbr_profile": "alloy", "abilities": ["repair", "boost", "torpedo"]},
+	"sith_fighter": {"name": "Sith Supremacy", "glb": "res://assets/og/sith_fighter.glb", "faction": "empire", "era": "old_republic", "speed": 156.4, "boost_speed": 290.0, "agility": 1.72, "roll_speed": 4.3, "fire_cd": 0.072, "heat_per_shot": 0.034, "barrels": 2, "hull": 120.7, "shield": 95.0, "laser": Color(1.00, 0.20, 0.22), "engine": Color(1.0, 0.26, 0.22), "extent": 8.4, "rot_y": 180.0, "eng_r": 0.0275, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[0.2138, 0.0295, 0.4886], [-0.2138, 0.0295, 0.4886]], "cannons": [[0.3498, -0.1064, -0.225], [-0.3498, -0.1064, -0.225]], "pbr_profile": "anodized", "abilities": ["boost", "rapid_fire", "torpedo"]},
+	"sith_interceptor": {"name": "Mark VI Sith Interceptor", "glb": "res://assets/og/sith_interceptor.glb", "faction": "empire", "era": "old_republic", "speed": 162.2, "boost_speed": 290.0, "agility": 1.78, "roll_speed": 4.45, "fire_cd": 0.068, "heat_per_shot": 0.033, "barrels": 2, "hull": 126.5, "shield": 112.0, "laser": Color(1.00, 0.20, 0.22), "engine": Color(1.0, 0.26, 0.22), "extent": 9.0, "rot_y": 180.0, "eng_r": 0.0233, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[0.0921, 0.1234, 0.3959], [-0.0921, 0.1233, 0.3959]], "cannons": [[0.44, -0.2168, -0.1928], [-0.44, -0.2168, -0.1928]], "pbr_profile": "anodized", "abilities": ["boost", "rapid_fire", "torpedo"]},
+	"sith_bomber": {"name": "B28 Sith Bomber", "glb": "res://assets/og/sith_bomber.glb", "faction": "empire", "era": "old_republic", "speed": 118.4, "boost_speed": 242.0, "agility": 1.08, "roll_speed": 2.8, "fire_cd": 0.096, "heat_per_shot": 0.042, "barrels": 2, "hull": 218.5, "shield": 160.0, "laser": Color(1.00, 0.20, 0.22), "engine": Color(1.0, 0.30, 0.20), "extent": 11.2, "rot_y": 180.0, "eng_r": 0.0236, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[-0.135, 0.0, 0.42], [0.135, 0.0, 0.42]], "cannons": [[0.44, -0.2395, -0.1985], [-0.44, -0.2395, -0.1985]], "pbr_profile": "anodized", "abilities": ["repair", "boost", "torpedo"]},
+	"ebon_hawk": {"name": "Ebon Hawk", "glb": "res://assets/og/ebon_hawk.glb", "faction": "alliance", "era": "old_republic", "speed": 140.6, "boost_speed": 282.0, "agility": 1.32, "roll_speed": 3.45, "fire_cd": 0.088, "heat_per_shot": 0.038, "barrels": 2, "hull": 247.2, "shield": 200.0, "laser": Color(0.35, 0.89, 1.00), "engine": Color(0.34, 0.88, 1.0), "extent": 22.0, "rot_y": 180.0, "eng_r": 0.0183, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[0.1228, -0.0083, 0.4557], [-0.1235, -0.0077, 0.4554]], "cannons": [[0.4178, -0.0473, -0.225], [-0.4178, -0.0473, -0.225]], "pbr_profile": "weathered", "abilities": ["repair", "boost", "torpedo"]},
+	"sith_fury": {"name": "Sith Fury Interceptor", "glb": "res://assets/og/sith_fury.glb", "faction": "empire", "era": "old_republic", "speed": 136.4, "boost_speed": 274.0, "agility": 1.24, "roll_speed": 3.25, "fire_cd": 0.092, "heat_per_shot": 0.04, "barrels": 2, "hull": 264.5, "shield": 210.0, "laser": Color(1.00, 0.20, 0.22), "engine": Color(1.0, 0.24, 0.20), "extent": 22.0, "rot_y": 180.0, "eng_r": 0.0131, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[0.1758, -0.0147, 0.418], [0.1758, 0.0155, 0.418], [-0.1758, -0.0147, 0.418], [-0.1758, 0.0155, 0.418]], "cannons": [[0.1869, 0.0325, -0.2612], [-0.1869, 0.0325, -0.2612]], "pbr_profile": "anodized", "abilities": ["repair", "boost", "torpedo"]},
+	"fo_tie": {"name": "First Order TIE/fo", "glb": "res://assets/og/fo_tie.glb", "faction": "empire", "era": "sequel", "speed": 152.2, "boost_speed": 290.0, "agility": 1.66, "roll_speed": 4.2, "fire_cd": 0.074, "heat_per_shot": 0.035, "barrels": 2, "hull": 120.7, "shield": 88.0, "laser": Color(0.27, 1.00, 0.36), "engine": Color(1.0, 0.32, 0.26), "extent": 7.8, "rot_y": 180.0, "eng_r": 0.027, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[-0.06, 0.0, 0.24], [0.06, 0.0, 0.24]], "cannons": [[0.3349, 0.0657, -0.1951], [-0.3349, 0.0657, -0.1951]], "pbr_profile": "anodized", "abilities": ["boost", "rapid_fire", "torpedo"]},
+	"fo_tie_sf": {"name": "First Order TIE/sf", "glb": "res://assets/og/fo_tie_sf.glb", "faction": "empire", "era": "sequel", "speed": 148.0, "boost_speed": 290.0, "agility": 1.54, "roll_speed": 3.9, "fire_cd": 0.078, "heat_per_shot": 0.037, "barrels": 2, "hull": 156.4, "shield": 132.0, "laser": Color(0.27, 1.00, 0.36), "engine": Color(1.0, 0.32, 0.26), "extent": 8.2, "rot_y": 180.0, "eng_r": 0.0269, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[-0.06, 0.0, 0.24], [0.06, 0.0, 0.24]], "cannons": [[0.3349, 0.0658, -0.1951], [-0.3349, 0.0658, -0.1951]], "pbr_profile": "anodized", "abilities": ["repair", "boost", "torpedo"]},
+	"fo_tie_interceptor": {"name": "First Order TIE/ba", "glb": "res://assets/og/fo_tie_interceptor.glb", "faction": "empire", "era": "sequel", "speed": 163.8, "boost_speed": 290.0, "agility": 1.82, "roll_speed": 4.5, "fire_cd": 0.068, "heat_per_shot": 0.033, "barrels": 2, "hull": 128.8, "shield": 108.0, "laser": Color(1.00, 0.24, 0.22), "engine": Color(1.0, 0.26, 0.22), "extent": 9.6, "rot_y": 180.0, "eng_r": 0.0229, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[-0.08, 0.0, 0.28], [0.08, 0.0, 0.28]], "cannons": [[0.4398, 0.3138, -0.2192], [-0.4398, 0.3138, -0.2192]], "pbr_profile": "anodized", "abilities": ["boost", "rapid_fire", "torpedo"]},
+	"fo_tie_bomber": {"name": "First Order TIE Bomber", "glb": "res://assets/og/fo_tie_bomber.glb", "faction": "empire", "era": "sequel", "speed": 116.8, "boost_speed": 238.0, "agility": 1.06, "roll_speed": 2.8, "fire_cd": 0.098, "heat_per_shot": 0.042, "barrels": 2, "hull": 212.7, "shield": 148.0, "laser": Color(0.27, 1.00, 0.36), "engine": Color(1.0, 0.34, 0.22), "extent": 9.8, "rot_y": 180.0, "eng_r": 0.026, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[0.1354, -0.0104, 0.0576], [-0.1354, -0.0104, 0.0576]], "cannons": [[0.2797, -0.0103, -0.225], [-0.2797, -0.0103, -0.225]], "pbr_profile": "anodized", "abilities": ["repair", "boost", "torpedo"]},
+	"vong_coralskipper": {"name": "Vong Coralskipper", "glb": "res://assets/og/vong_coralskipper.glb", "faction": "empire", "era": "sequel", "speed": 153.8, "boost_speed": 290.0, "agility": 1.7, "roll_speed": 4.25, "fire_cd": 0.078, "heat_per_shot": 0.036, "barrels": 2, "hull": 144.9, "shield": 128.0, "laser": Color(1.00, 0.41, 0.19), "engine": Color(1.0, 0.46, 0.16), "extent": 10.6, "rot_y": 180.0, "eng_r": 0.0273, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[0.04, -0.0264, 0.4637], [-0.0, -0.0264, 0.4637], [-0.04, -0.0264, 0.4637]], "cannons": [[0.1475, -0.0189, -0.2294], [-0.1471, -0.0189, -0.2294]], "pbr_profile": "organic", "abilities": ["repair", "boost", "torpedo"]},
+	"vong_gunship": {"name": "Vong Yorik-Vec Gunship", "glb": "res://assets/og/vong_gunship.glb", "faction": "empire", "era": "sequel", "speed": 121.6, "boost_speed": 244.0, "agility": 1.12, "roll_speed": 2.95, "fire_cd": 0.094, "heat_per_shot": 0.04, "barrels": 2, "hull": 258.8, "shield": 195.0, "laser": Color(1.00, 0.47, 0.22), "engine": Color(1.0, 0.48, 0.18), "extent": 18.0, "rot_y": 180.0, "eng_r": 0.0185, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[0.09, -0.019, 0.4889], [0.0245, 0.0063, 0.4984], [-0.0245, 0.0063, 0.4984], [-0.09, -0.019, 0.4889]], "cannons": [[0.1909, -0.0002, -0.222], [-0.1871, -0.0002, -0.222]], "pbr_profile": "organic", "abilities": ["repair", "boost", "torpedo"]},
+}
+
+const COCKPITS: Dictionary = {
+	"xwing": {"glb": "res://assets/fotg/cockpits/starfighter.glb", "eye": Vector3(0.02, -0.02, 0.14), "accent": Color(0.32, 0.88, 1.0)},
+	"ywing": {"glb": "res://assets/fotg/cockpits/ywing.glb", "eye": Vector3(0.0, 0.02, 0.12), "accent": Color(1.0, 0.72, 0.28)},
+	"awing": {"glb": "res://assets/fotg/cockpits/awing.glb", "eye": Vector3(0.0, 0.0, 0.12), "accent": Color(0.32, 0.88, 1.0)},
+	"bwing": {"glb": "res://assets/fotg/cockpits/bwing.glb", "eye": Vector3(0.0, 0.0, 0.14), "accent": Color(0.32, 0.88, 1.0)},
+	"uwing": {"glb": "res://assets/fotg/cockpits/uwing.glb", "eye": Vector3(0.0, 0.04, 0.10), "accent": Color(0.32, 0.88, 1.0)},
+	"falcon": {"glb": "res://assets/fotg/cockpits/falcon.glb", "eye": Vector3(0.0, 0.06, 0.12), "accent": Color(0.32, 0.88, 1.0)},
+	"snowspeeder": {"glb": "res://assets/fotg/cockpits/snowspeeder.glb", "eye": Vector3(0.0, 0.02, 0.10), "accent": Color(1.0, 0.72, 0.28)},
+	"cloud_car": {"glb": "res://assets/fotg/cockpits/cloud_car.glb", "eye": Vector3(0.0, 0.02, 0.10), "accent": Color(1.0, 0.72, 0.28)},
+	"arc170": {"glb": "res://assets/fotg/cockpits/arc170.glb", "eye": Vector3(0.02, -0.02, 0.08), "accent": Color(0.32, 0.88, 1.0)},
+	"n1": {"glb": "res://assets/fotg/cockpits/n1.glb", "eye": Vector3(0.0, 0.02, 0.10), "accent": Color(0.95, 0.82, 0.36)},
+	"laat": {"glb": "res://assets/fotg/cockpits/uwing.glb", "eye": Vector3(0.0, 0.04, 0.10), "accent": Color(0.32, 0.96, 0.72)},
+	"eta2_anakin": {"glb": "res://assets/fotg/cockpits/eta2_anakin.glb", "eye": Vector3(0.0, 0.02, 0.10), "accent": Color(0.32, 0.88, 1.0)},
+	"eta2_obiwan": {"glb": "res://assets/fotg/cockpits/eta2_obiwan.glb", "eye": Vector3(0.0, 0.02, 0.10), "accent": Color(0.32, 0.88, 1.0)},
+	"v19": {"glb": "res://assets/fotg/cockpits/v19.glb", "eye": Vector3(0.0, 0.02, 0.10), "accent": Color(0.32, 0.88, 1.0)},
+	"vwing": {"glb": "res://assets/fotg/cockpits/vwing.glb", "eye": Vector3(0.0, 0.02, 0.10), "accent": Color(0.32, 0.88, 1.0)},
+	"tie_fighter": {"glb": "res://assets/fotg/cockpits/tie_interceptor.glb", "eye": Vector3(0.02, 0.02, 0.12), "accent": Color(1.0, 0.52, 0.22)},
+	"tie_interceptor": {"glb": "res://assets/fotg/cockpits/tie_interceptor.glb", "eye": Vector3(0.02, 0.02, 0.12), "accent": Color(1.0, 0.52, 0.22)},
+	"tie_defender": {"glb": "res://assets/fotg/cockpits/tie_interceptor.glb", "eye": Vector3(0.02, 0.02, 0.12), "accent": Color(1.0, 0.52, 0.22)},
+	"tie_bomber": {"glb": "res://assets/fotg/cockpits/tie_bomber.glb", "eye": Vector3(0.02, 0.02, 0.12), "accent": Color(1.0, 0.52, 0.22)},
+	"vulture": {"glb": "res://assets/fotg/cockpits/tie_phantom.glb", "eye": Vector3(0.0, 0.02, 0.12), "accent": Color(1.0, 0.34, 0.22)},
+	"tridroid": {"glb": "res://assets/fotg/cockpits/tie_phantom.glb", "eye": Vector3(0.0, 0.02, 0.12), "accent": Color(1.0, 0.34, 0.22)},
+	"gauntlet": {"glb": "res://assets/fotg/cockpits/uwing.glb", "eye": Vector3(0.0, 0.04, 0.10), "accent": Color(0.26, 0.84, 1.0)},
+	"firespray": {"glb": "res://assets/fotg/cockpits/firespray.glb", "eye": Vector3(0.0, 0.04, 0.12), "accent": Color(1.0, 0.68, 0.28)},
+	"delta7": {"glb": "res://assets/fotg/cockpits/delta7.glb", "eye": Vector3(0.0, 0.02, 0.10), "accent": Color(0.32, 0.88, 1.0)},
+	"btlb_ywing": {"glb": "res://assets/fotg/cockpits/ywing.glb", "eye": Vector3(0.0, 0.02, 0.12), "accent": Color(1.0, 0.72, 0.28)},
+	"z95": {"glb": "res://assets/fotg/cockpits/z95.glb", "eye": Vector3(0.02, -0.02, 0.14), "accent": Color(0.32, 0.88, 1.0)},
+	"ghost": {"glb": "res://assets/fotg/cockpits/falcon.glb", "eye": Vector3(0.0, 0.06, 0.12), "accent": Color(0.32, 0.88, 1.0)},
+	"umbaran_fighter": {"glb": "res://assets/fotg/cockpits/tie_phantom.glb", "eye": Vector3(0.0, 0.02, 0.12), "accent": Color(0.28, 0.94, 1.0)},
+	"hyena": {"glb": "res://assets/fotg/cockpits/tie_bomber.glb", "eye": Vector3(0.02, 0.02, 0.12), "accent": Color(0.82, 0.36, 1.0)},
+	"xwing_t70": {"glb": "res://assets/fotg/cockpits/starfighter.glb", "eye": Vector3(0.02, -0.02, 0.14), "accent": Color(1.0, 0.48, 0.22)},
+	"ewing": {"glb": "res://assets/fotg/cockpits/ewing.glb", "eye": Vector3(0.0, 0.02, 0.12), "accent": Color(0.32, 0.88, 1.0)},
+	"ravenclaw": {"glb": "res://assets/fotg/cockpits/falcon.glb", "eye": Vector3(0.0, 0.05, 0.12), "accent": Color(0.32, 0.88, 1.0)},
+	"lambda": {"glb": "res://assets/fotg/cockpits/lambda.glb", "eye": Vector3(0.0, 0.04, 0.10), "accent": Color(0.45, 0.88, 1.0)},
+	"tie_phantom": {"glb": "res://assets/fotg/cockpits/tie_phantom.glb", "eye": Vector3(0.0, 0.02, 0.12), "accent": Color(0.42, 0.96, 0.56)},
+	"tie_avenger": {"glb": "res://assets/fotg/cockpits/tie_interceptor.glb", "eye": Vector3(0.02, 0.02, 0.12), "accent": Color(1.0, 0.52, 0.22)},
+	"tie_advanced": {"glb": "res://assets/fotg/cockpits/tie_interceptor.glb", "eye": Vector3(0.02, 0.02, 0.12), "accent": Color(1.0, 0.42, 0.22)},
+	"sentinel_shuttle": {"glb": "res://assets/fotg/cockpits/lambda.glb", "eye": Vector3(0.0, 0.04, 0.10), "accent": Color(0.45, 0.88, 1.0)},
+	"delta7b": {"glb": "res://assets/fotg/cockpits/delta7.glb", "eye": Vector3(0.0, 0.02, 0.10), "accent": Color(0.32, 0.88, 1.0)},
+	"eta2_yoda": {"glb": "res://assets/fotg/cockpits/eta2_anakin.glb", "eye": Vector3(0.0, 0.02, 0.10), "accent": Color(0.38, 1.0, 0.58)},
+	"eta2_ahsoka": {"glb": "res://assets/fotg/cockpits/eta2_obiwan.glb", "eye": Vector3(0.0, 0.02, 0.10), "accent": Color(1.0, 0.42, 0.48)},
+	"eta2_mace": {"glb": "res://assets/fotg/cockpits/eta2_anakin.glb", "eye": Vector3(0.0, 0.02, 0.10), "accent": Color(0.76, 0.42, 1.0)},
+	"eta2_mustafar": {"glb": "res://assets/fotg/cockpits/eta2_obiwan.glb", "eye": Vector3(0.0, 0.02, 0.10), "accent": Color(0.32, 1.0, 0.58)},
+	"eta2_utapau": {"glb": "res://assets/fotg/cockpits/eta2_obiwan.glb", "eye": Vector3(0.0, 0.02, 0.10), "accent": Color(0.32, 0.72, 1.0)},
+	"vulture_tpm": {"glb": "res://assets/fotg/cockpits/tie_phantom.glb", "eye": Vector3(0.0, 0.02, 0.12), "accent": Color(1.0, 0.58, 0.24)},
+	"nantex": {"glb": "res://assets/fotg/cockpits/tie_phantom.glb", "eye": Vector3(0.0, 0.02, 0.12), "accent": Color(0.38, 1.0, 0.48)},
+	"cis_shuttle": {"glb": "res://assets/fotg/cockpits/lambda.glb", "eye": Vector3(0.0, 0.04, 0.10), "accent": Color(1.0, 0.36, 0.24)},
+	"belbullab22": {"glb": "res://assets/fotg/cockpits/tie_phantom.glb", "eye": Vector3(0.0, 0.02, 0.12), "accent": Color(1.0, 0.42, 0.22)},
+	"scimitar": {"glb": "res://assets/fotg/cockpits/firespray.glb", "eye": Vector3(0.0, 0.04, 0.12), "accent": Color(1.0, 0.28, 0.24)},
+	"t6_shuttle": {"glb": "res://assets/fotg/cockpits/uwing.glb", "eye": Vector3(0.0, 0.04, 0.10), "accent": Color(0.32, 0.88, 1.0)},
+	"naboo_cruiser": {"glb": "res://assets/fotg/cockpits/n1.glb", "eye": Vector3(0.0, 0.02, 0.10), "accent": Color(0.95, 0.84, 0.38)},
+	"nu_shuttle": {"glb": "res://assets/fotg/cockpits/lambda.glb", "eye": Vector3(0.0, 0.04, 0.10), "accent": Color(0.32, 0.88, 1.0)},
+	"moldycrow": {"glb": "res://assets/fotg/cockpits/falcon.glb", "eye": Vector3(0.0, 0.05, 0.12), "accent": Color(1.0, 0.72, 0.28)},
+	"yt2400": {"glb": "res://assets/fotg/cockpits/falcon.glb", "eye": Vector3(0.0, 0.06, 0.12), "accent": Color(0.32, 0.88, 1.0)},
+	"xj_wing": {"glb": "res://assets/fotg/cockpits/starfighter.glb", "eye": Vector3(0.02, -0.02, 0.14), "accent": Color(0.32, 0.88, 1.0)},
+	"clawcraft": {"glb": "res://assets/fotg/cockpits/tie_interceptor.glb", "eye": Vector3(0.02, 0.02, 0.12), "accent": Color(1.0, 0.36, 0.24)},
+	"tie_interceptor_181": {"glb": "res://assets/fotg/cockpits/tie_interceptor.glb", "eye": Vector3(0.02, 0.02, 0.12), "accent": Color(1.0, 0.26, 0.24)},
+	"tie_interceptor_royal": {"glb": "res://assets/fotg/cockpits/tie_interceptor.glb", "eye": Vector3(0.02, 0.02, 0.12), "accent": Color(1.0, 0.22, 0.22)},
+	"tie_hunter": {"glb": "res://assets/fotg/cockpits/tie_interceptor.glb", "eye": Vector3(0.02, 0.02, 0.12), "accent": Color(0.36, 0.88, 1.0)},
+	"tie_reaper": {"glb": "res://assets/fotg/cockpits/tie_bomber.glb", "eye": Vector3(0.02, 0.02, 0.12), "accent": Color(1.0, 0.42, 0.24)},
+	"assault_gunboat": {"glb": "res://assets/fotg/cockpits/lambda.glb", "eye": Vector3(0.0, 0.04, 0.10), "accent": Color(0.36, 0.88, 1.0)},
+	"missile_boat": {"glb": "res://assets/fotg/cockpits/lambda.glb", "eye": Vector3(0.0, 0.04, 0.10), "accent": Color(1.0, 0.56, 0.24)},
+	"vt49": {"glb": "res://assets/fotg/cockpits/firespray.glb", "eye": Vector3(0.0, 0.04, 0.12), "accent": Color(1.0, 0.42, 0.22)},
+	"skipray": {"glb": "res://assets/fotg/cockpits/firespray.glb", "eye": Vector3(0.0, 0.04, 0.12), "accent": Color(1.0, 0.48, 0.24)},
+	"punishing_one": {"glb": "res://assets/fotg/cockpits/falcon.glb", "eye": Vector3(0.0, 0.05, 0.12), "accent": Color(0.36, 0.92, 1.0)},
+	"mist_hunter": {"glb": "res://assets/fotg/cockpits/uwing.glb", "eye": Vector3(0.0, 0.04, 0.10), "accent": Color(0.36, 0.92, 1.0)},
+	"aurek": {"glb": "res://assets/fotg/cockpits/awing.glb", "eye": Vector3(0.0, 0.0, 0.12), "accent": Color(0.32, 0.88, 1.0)},
+	"sith_fighter": {"glb": "res://assets/fotg/cockpits/tie_phantom.glb", "eye": Vector3(0.0, 0.02, 0.12), "accent": Color(1.0, 0.22, 0.20)},
+	"sith_interceptor": {"glb": "res://assets/fotg/cockpits/tie_interceptor.glb", "eye": Vector3(0.02, 0.02, 0.12), "accent": Color(1.0, 0.22, 0.20)},
+	"sith_bomber": {"glb": "res://assets/fotg/cockpits/tie_bomber.glb", "eye": Vector3(0.02, 0.02, 0.12), "accent": Color(1.0, 0.28, 0.20)},
+	"ebon_hawk": {"glb": "res://assets/fotg/cockpits/falcon.glb", "eye": Vector3(0.0, 0.06, 0.12), "accent": Color(0.32, 0.88, 1.0)},
+	"sith_fury": {"glb": "res://assets/fotg/cockpits/firespray.glb", "eye": Vector3(0.0, 0.04, 0.12), "accent": Color(1.0, 0.22, 0.20)},
+	"fo_tie": {"glb": "res://assets/fotg/cockpits/tie_interceptor.glb", "eye": Vector3(0.02, 0.02, 0.12), "accent": Color(1.0, 0.36, 0.26)},
+	"fo_tie_sf": {"glb": "res://assets/fotg/cockpits/tie_interceptor.glb", "eye": Vector3(0.02, 0.02, 0.12), "accent": Color(1.0, 0.36, 0.26)},
+	"fo_tie_interceptor": {"glb": "res://assets/fotg/cockpits/tie_interceptor.glb", "eye": Vector3(0.02, 0.02, 0.12), "accent": Color(1.0, 0.26, 0.22)},
+	"fo_tie_bomber": {"glb": "res://assets/fotg/cockpits/tie_bomber.glb", "eye": Vector3(0.02, 0.02, 0.12), "accent": Color(1.0, 0.34, 0.22)},
+	"vong_coralskipper": {"glb": "res://assets/fotg/cockpits/ewing.glb", "eye": Vector3(0.0, 0.02, 0.12), "accent": Color(1.0, 0.48, 0.18)},
+	"vong_gunship": {"glb": "res://assets/fotg/cockpits/firespray.glb", "eye": Vector3(0.0, 0.04, 0.10), "accent": Color(1.0, 0.48, 0.18)},
+}
+
+# Chronologically ordered theaters (32 BBY -> 5 ABY). Default start: Death Star (Episode IV, 0 BBY).
+const THEATERS: Array = [
+	{"id": "naboo", "name": "Battle of Naboo", "era": "clone_wars", "year_num": -32.0, "year_label": "32 BBY", "era_label": "RISE OF THE SEPARATISTS", "timeline_label": "Episode I: The Phantom Menace", "ally_faction_name": "NABOO ROYAL GUARD", "enemy_faction_name": "TRADE FEDERATION", "ally_ships": ["n1", "naboo_cruiser"], "enemy_ships": ["vulture_tpm", "vulture"], "ship": "n1", "enemy_ship": "vulture_tpm", "ally_cap": "res://assets/og/naboo_cruiser.glb", "enemy_cap": "res://assets/fotg/lucrehulk.glb", "card": "res://assets/maps/naboo.jpg", "xy": [0.60, 0.72], "orbital": true, "music": "space"},
+	{"id": "geonosis", "name": "Battle of Geonosis", "era": "clone_wars", "year_num": -22.0, "year_label": "22 BBY", "era_label": "CLONE WARS", "timeline_label": "Episode II: Attack of the Clones", "ally_faction_name": "GALACTIC REPUBLIC", "enemy_faction_name": "SEPARATIST CIS", "ally_ships": ["laat", "v19", "delta7", "delta7b"], "enemy_ships": ["nantex", "vulture", "tridroid", "cis_shuttle"], "ship": "laat", "enemy_ship": "vulture", "ally_cap": "res://assets/og/acclamator.glb", "enemy_cap": "res://assets/fotg/core_ship.glb", "card": "res://assets/maps/geonosis.jpg", "xy": [0.78, 0.74], "orbital": false, "music": "rogue"},
+	{"id": "kamino", "name": "Battle of Kamino: Tipoca City", "era": "clone_wars", "year_num": -21.0, "year_label": "21 BBY", "era_label": "CLONE WARS", "timeline_label": "Clone Wars: Tipoca Defense", "ally_faction_name": "GALACTIC REPUBLIC", "enemy_faction_name": "SEPARATIST CIS", "ally_ships": ["delta7", "arc170", "btlb_ywing"], "enemy_ships": ["vulture", "tridroid", "hyena"], "ship": "delta7", "enemy_ship": "tridroid", "ally_cap": "res://assets/fotg/venator.glb", "enemy_cap": "res://assets/fotg/munificent.glb", "card": "res://assets/maps/kamino.jpg", "xy": [0.88, 0.62], "orbital": false, "music": "battle"},
+	{"id": "umbara", "name": "Battle of Umbara: Shadow World", "era": "clone_wars", "year_num": -20.0, "year_label": "20 BBY", "era_label": "CLONE WARS", "timeline_label": "Clone Wars: Umbara Campaign", "ally_faction_name": "GALACTIC REPUBLIC", "enemy_faction_name": "UMBARAN MILITIA", "ally_ships": ["z95", "btlb_ywing", "v19", "laat"], "enemy_ships": ["umbaran_fighter", "vulture"], "ship": "z95", "enemy_ship": "umbaran_fighter", "ally_cap": "res://assets/fotg/venator.glb", "enemy_cap": "res://assets/fotg/lucrehulk.glb", "card": "res://assets/maps/umbara.jpg", "xy": [0.70, 0.44], "orbital": false, "music": "battle"},
+	{"id": "coruscant", "name": "Battle over Coruscant", "era": "clone_wars", "year_num": -19.0, "year_label": "19 BBY", "era_label": "CLONE WARS", "timeline_label": "Episode III: Revenge of the Sith", "ally_faction_name": "GALACTIC REPUBLIC", "enemy_faction_name": "SEPARATIST CIS", "ally_ships": ["arc170", "eta2_anakin", "eta2_obiwan", "eta2_ahsoka", "eta2_mace", "vwing"], "enemy_ships": ["vulture", "tridroid", "belbullab22"], "ship": "arc170", "enemy_ship": "vulture", "ally_cap": "res://assets/fotg/venator.glb", "enemy_cap": "res://assets/og/providence.glb", "card": "res://assets/maps/coruscant.jpg", "xy": [0.52, 0.48], "orbital": true, "music": "space"},
+	{"id": "atollon", "name": "Battle of Atollon: Thrawn's Blockade", "era": "gcw", "year_num": -2.0, "year_label": "2 BBY", "era_label": "REBEL CELL RISING", "timeline_label": "Rebels: Zero Hour", "ally_faction_name": "PHOENIX SQUADRON", "enemy_faction_name": "IMPERIAL BLOCKADE", "ally_ships": ["ghost", "awing", "xwing", "ywing"], "enemy_ships": ["tie_defender", "tie_interceptor", "tie_fighter"], "ship": "ghost", "enemy_ship": "tie_defender", "ally_cap": "res://assets/og/pelta_phoenix.glb", "enemy_cap": "res://assets/fotg/interdictor.glb", "card": "res://assets/maps/atollon.jpg", "xy": [0.74, 0.24], "orbital": true, "music": "space"},
+	{"id": "scarif", "name": "Battle of Scarif", "era": "gcw", "year_num": -1.0, "year_label": "0 BBY", "era_label": "GALACTIC CIVIL WAR", "timeline_label": "Rogue One: A Star Wars Story", "ally_ships": ["xwing", "uwing", "ywing"], "enemy_ships": ["tie_interceptor", "tie_reaper", "tie_fighter"], "ship": "xwing", "enemy_ship": "tie_interceptor", "ally_cap": "res://assets/fotg/hammerhead.glb", "enemy_cap": "res://assets/fotg/shield-gate.glb", "card": "res://assets/maps/scarif.jpg", "xy": [0.75, 0.70], "orbital": false, "music": "scarif"},
+	{"id": "death_star", "name": "Death Star Trench", "era": "gcw", "year_num": 0.0, "year_label": "0 BBY", "era_label": "GALACTIC CIVIL WAR", "timeline_label": "Episode IV: A New Hope", "ally_faction_name": "REBEL ALLIANCE", "enemy_faction_name": "GALACTIC EMPIRE", "ally_ships": ["xwing", "ywing", "falcon"], "enemy_ships": ["tie_fighter", "tie_advanced", "tie_interceptor"], "ship": "xwing", "enemy_ship": "tie_fighter", "ally_cap": "res://assets/fotg/cr90.glb", "enemy_cap": "res://assets/fotg/isd.glb", "card": "res://assets/maps/death_star.jpg", "xy": [0.62, 0.23], "orbital": true, "music": "space"},
+	{"id": "hoth", "name": "Hoth: Echo Base", "era": "gcw", "year_num": 3.0, "year_label": "3 ABY", "era_label": "GALACTIC CIVIL WAR", "timeline_label": "Episode V: The Empire Strikes Back", "ally_faction_name": "REBEL ALLIANCE", "enemy_faction_name": "GALACTIC EMPIRE", "ally_ships": ["snowspeeder", "xwing"], "enemy_ships": ["tie_fighter", "tie_bomber"], "ship": "snowspeeder", "enemy_ship": "tie_fighter", "ally_cap": "res://assets/fotg/gr75.glb", "enemy_cap": "res://assets/fotg/isd.glb", "card": "res://assets/maps/hoth.jpg", "xy": [0.60, 0.81], "orbital": false, "music": "rogue"},
+	{"id": "hoth_asteroids", "name": "Hoth Asteroid Field Chase", "era": "gcw", "year_num": 3.05, "year_label": "3 ABY", "era_label": "GALACTIC CIVIL WAR", "timeline_label": "Episode V: Asteroid Field", "ally_faction_name": "REBEL ALLIANCE", "enemy_faction_name": "GALACTIC EMPIRE", "ally_ships": ["falcon", "xwing", "awing"], "enemy_ships": ["tie_interceptor", "tie_bomber", "tie_fighter"], "ship": "falcon", "enemy_ship": "tie_interceptor", "ally_cap": "res://assets/fotg/cr90.glb", "enemy_cap": "res://assets/fotg/isd.glb", "card": "res://assets/maps/hoth_asteroids.jpg", "xy": [0.44, 0.82], "orbital": true, "music": "space"},
+	{"id": "bespin_day", "name": "Bespin: Cloud City (Day)", "era": "gcw", "year_num": 3.1, "year_label": "3 ABY", "era_label": "GALACTIC CIVIL WAR", "timeline_label": "Episode V: Cloud City (Day)", "ally_faction_name": "BESPIN WING GUARD", "enemy_faction_name": "GALACTIC EMPIRE", "ally_ships": ["cloud_car", "xwing"], "enemy_ships": ["tie_fighter", "tie_interceptor"], "ship": "cloud_car", "enemy_ship": "tie_fighter", "ally_cap": "res://assets/fotg/cr90.glb", "enemy_cap": "res://assets/fotg/isd.glb", "card": "res://assets/maps/cloud_city.jpg", "xy": [0.58, 0.75], "orbital": false, "music": "rogue"},
+	{"id": "bespin_sunset", "name": "Bespin: Cloud City", "era": "gcw", "year_num": 3.2, "year_label": "3 ABY", "era_label": "GALACTIC CIVIL WAR", "timeline_label": "Episode V: Cloud City (Sunset)", "ally_faction_name": "REBEL ALLIANCE", "enemy_faction_name": "GALACTIC EMPIRE", "ally_ships": ["xwing", "falcon", "cloud_car"], "enemy_ships": ["tie_interceptor", "tie_fighter"], "ship": "xwing", "enemy_ship": "tie_interceptor", "ally_cap": "res://assets/fotg/cr90.glb", "enemy_cap": "res://assets/fotg/isd.glb", "card": "res://assets/maps/cloud_city.jpg", "xy": [0.56, 0.77], "orbital": false, "music": "rogue"},
+	{"id": "endor_executor", "name": "Battle of Endor: Executor", "era": "gcw", "year_num": 4.0, "year_label": "4 ABY", "era_label": "GALACTIC CIVIL WAR", "timeline_label": "Episode VI: Return of the Jedi", "ally_faction_name": "REBEL ALLIANCE", "enemy_faction_name": "GALACTIC EMPIRE", "ally_ships": ["xwing", "awing", "bwing", "ywing", "falcon", "ewing"], "enemy_ships": ["tie_interceptor", "tie_interceptor_181", "tie_defender", "tie_phantom", "lambda", "tie_fighter"], "ship": "xwing", "enemy_ship": "tie_interceptor", "ally_cap": "res://assets/fotg/homeone.glb", "enemy_cap": "res://assets/fotg/executor.glb", "card": "res://assets/env/endor_executor.jpg", "xy": [0.24, 0.72], "orbital": true, "music": "space"},
+	{"id": "mandalore", "name": "Mandalore: Night of a Thousand Tears", "era": "gcw", "year_num": 5.0, "year_label": "5 ABY", "era_label": "GREAT PURGE OF MANDALORE", "timeline_label": "Night of a Thousand Tears", "ally_faction_name": "MANDALORE", "enemy_faction_name": "GALACTIC EMPIRE", "ally_ships": ["gauntlet", "firespray"], "enemy_ships": ["tie_bomber", "tie_interceptor", "tie_fighter"], "ship": "gauntlet", "enemy_ship": "tie_bomber", "ally_cap": "res://assets/fotg/cr90.glb", "enemy_cap": "res://assets/fotg/isd.glb", "card": "res://assets/maps/mandalore.jpg", "xy": [0.64, 0.34], "orbital": false, "music": "battle"},
+	{"id": "jakku", "name": "Battle of Jakku: Graveyard of Giants", "era": "gcw", "year_num": 5.2, "year_label": "5 ABY", "era_label": "FALL OF THE EMPIRE", "timeline_label": "Galactic Concordance", "ally_faction_name": "NEW REPUBLIC", "enemy_faction_name": "GALACTIC EMPIRE", "ally_ships": ["xwing", "xwing_t70", "xj_wing", "awing", "bwing", "falcon"], "enemy_ships": ["tie_interceptor", "fo_tie", "tie_fighter", "tie_bomber"], "ship": "xwing", "enemy_ship": "tie_interceptor", "ally_cap": "res://assets/fotg/homeone.glb", "enemy_cap": "res://assets/fotg/isd.glb", "card": "res://assets/maps/jakku.jpg", "xy": [0.36, 0.56], "orbital": false, "music": "battle"},
+]
+
+const MISSIONS: Array = [
+	{"id": "rs_mos_eisley", "name": "Ambush at Mos Eisley", "planet": "Tatooine", "theater_env": "tatooine", "ship": "xwing", "enemy_ship": "tie_fighter", "ally_cap": "res://assets/fotg/gr75.glb", "enemy_cap": "res://assets/fotg/gozanti.glb", "brief": "Protect Mos Eisley moisture farms from probe droids and TIE raiders.", "waves": 3, "duration_hint": "3-5 min", "card": "res://assets/maps/tatooine.jpg", "xy": [0.76, 0.68]},
+	{"id": "rs_barkhesh", "name": "Rendezvous on Barkhesh", "planet": "Barkhesh", "theater_env": "chandrila", "ship": "xwing", "enemy_ship": "tie_fighter", "ally_cap": "res://assets/fotg/cr90.glb", "enemy_cap": "res://assets/fotg/arquitens.glb", "brief": "Escort Rebel supply transports through the Barkhesh ridge ambush.", "waves": 3, "duration_hint": "4-5 min", "card": "res://assets/maps/barkhesh.jpg", "xy": [0.68, 0.56]},
+	{"id": "rs_nonnah", "name": "The Search for the Nonnah", "planet": "Chorax", "theater_env": "chandrila", "ship": "ywing", "enemy_ship": "tie_bomber", "ally_cap": "res://assets/fotg/gr75.glb", "enemy_cap": "res://assets/fotg/isd.glb", "brief": "Defend the downed Rebel cruiser Nonnah against Imperial walkers and bombers.", "waves": 3, "duration_hint": "4-6 min", "card": "res://assets/maps/nonnah.jpg", "xy": [0.42, 0.66]},
+	{"id": "rs_corellia", "name": "Defection at Corellia", "planet": "Corellia", "theater_env": "corellia", "ship": "awing", "enemy_ship": "tie_interceptor", "ally_cap": "res://assets/fotg/cr90.glb", "enemy_cap": "res://assets/fotg/isd.glb", "brief": "Intercept Imperial shuttles and defend Crix Madine above Coronet City.", "waves": 3, "duration_hint": "3-5 min", "card": "res://assets/maps/corellia.jpg", "xy": [0.48, 0.57]},
+	{"id": "rs_gerrard", "name": "Liberation of Gerrard V", "planet": "Gerrard V", "theater_env": "corellia", "ship": "ywing", "enemy_ship": "tie_bomber", "ally_cap": "res://assets/fotg/nebulon-b.glb", "enemy_cap": "res://assets/fotg/arquitens.glb", "brief": "Disable fleeing Imperial shuttles over the city spires of Gerrard V.", "waves": 3, "duration_hint": "4-5 min", "card": "res://assets/maps/gerrard.jpg", "xy": [0.44, 0.36]},
+	{"id": "rs_jade_moon", "name": "The Jade Moon", "planet": "Jade Moon", "theater_env": "coruscant", "ship": "xwing", "enemy_ship": "tie_fighter", "ally_cap": "res://assets/fotg/nebulon-b.glb", "enemy_cap": "res://assets/og/victory1.glb", "brief": "Destroy orbital sensor relays and escort raiders over the Jade Moon.", "waves": 3, "duration_hint": "4-5 min", "card": "res://assets/maps/jade_moon.jpg", "xy": [0.69, 0.38]},
+	{"id": "rs_balmorra", "name": "Imperial Construction Yards", "planet": "Balmorra", "theater_env": "coruscant", "ship": "ywing", "enemy_ship": "tie_interceptor", "ally_cap": "res://assets/fotg/mc40.glb", "enemy_cap": "res://assets/fotg/isd.glb", "brief": "Strike the Imperial orbital drydock and clear escort squadrons.", "waves": 3, "duration_hint": "4-6 min", "card": "res://assets/maps/balmorra.jpg", "xy": [0.58, 0.44]},
+	{"id": "rs_kile2", "name": "Assault on Kile II", "planet": "Kile II", "theater_env": "tatooine", "ship": "xwing", "enemy_ship": "tie_fighter", "ally_cap": "res://assets/fotg/cr90.glb", "enemy_cap": "res://assets/fotg/gozanti.glb", "brief": "Thread the red sandstone canyons to knock out the Kile II sensor array.", "waves": 3, "duration_hint": "3-5 min", "card": "res://assets/maps/kile2.jpg", "xy": [0.71, 0.62]},
+	{"id": "rs_kessel_rescue", "name": "Rescue on Kessel", "planet": "Kessel", "theater_env": "kessel", "ship": "ywing", "enemy_ship": "tie_fighter", "ally_cap": "res://assets/fotg/gr75.glb", "enemy_cap": "res://assets/fotg/arquitens.glb", "brief": "Free captured pilots from the Imperial hover-train inside Kessel canyons.", "waves": 3, "duration_hint": "4-6 min", "card": "res://assets/maps/asteroid_cove.jpg", "xy": [0.84, 0.48]},
+	{"id": "rs_kessel_prison", "name": "Prisons of Kessel", "planet": "Kessel", "theater_env": "kessel", "ship": "awing", "enemy_ship": "tie_interceptor", "ally_cap": "res://assets/fotg/cr90.glb", "enemy_cap": "res://assets/fotg/isd.glb", "brief": "Neutralize shield generators across the Kessel spice mesa.", "waves": 3, "duration_hint": "4-5 min", "card": "res://assets/maps/asteroid_cove.jpg", "xy": [0.87, 0.53]},
+	{"id": "rs_taloraan", "name": "Battle Above Taloraan", "planet": "Taloraan", "theater_env": "bespin_sunset", "ship": "xwing", "enemy_ship": "tie_interceptor", "ally_cap": "res://assets/fotg/cr90.glb", "enemy_cap": "res://assets/fotg/isd.glb", "brief": "Strike Tibanna gas collectors suspended high above the golden clouds.", "waves": 3, "duration_hint": "4-5 min", "card": "res://assets/maps/taloraan.jpg", "xy": [0.34, 0.72]},
+	{"id": "rs_fest", "name": "Escape from Fest", "planet": "Fest", "theater_env": "hoth", "ship": "snowspeeder", "enemy_ship": "tie_fighter", "ally_cap": "res://assets/fotg/gr75.glb", "enemy_cap": "res://assets/fotg/isd.glb", "brief": "Cover evacuating AT-PT forces through snow ridges against AT-AT walkers.", "waves": 3, "duration_hint": "4-6 min", "card": "res://assets/maps/icemoon.jpg", "xy": [0.36, 0.25]},
+	{"id": "rs_chandrila", "name": "Blockade on Chandrila", "planet": "Chandrila", "theater_env": "chandrila", "ship": "xwing", "enemy_ship": "tie_interceptor", "ally_cap": "res://assets/fotg/homeone.glb", "enemy_cap": "res://assets/fotg/isd.glb", "brief": "Break the Imperial orbital blockade and protect the fleeing hover-train.", "waves": 3, "duration_hint": "4-5 min", "card": "res://assets/maps/tython.jpg", "xy": [0.54, 0.36]},
+	{"id": "rs_sullust", "name": "Raid on Sullust", "planet": "Sullust", "theater_env": "sullust", "ship": "ywing", "enemy_ship": "tie_defender", "ally_cap": "res://assets/fotg/cr90.glb", "enemy_cap": "res://assets/fotg/isd.glb", "brief": "Knock out volcanic capacitor arrays feeding the Sullust orbital defense.", "waves": 3, "duration_hint": "4-6 min", "card": "res://assets/maps/sullust.jpg", "xy": [0.49, 0.80]},
+	{"id": "rs_thyferra", "name": "Moff Seerdon's Revenge", "planet": "Thyferra", "theater_env": "thyferra", "ship": "xwing", "enemy_ship": "tie_interceptor", "ally_cap": "res://assets/fotg/nebulon-b.glb", "enemy_cap": "res://assets/fotg/isd.glb", "brief": "Defend the Bacta refineries against Moff Seerdon's final aerial assault.", "waves": 3, "duration_hint": "4-6 min", "card": "res://assets/maps/thyferra.jpg", "xy": [0.40, 0.78]},
+	{"id": "rs_mon_cal", "name": "Battle of Calamari", "planet": "Mon Calamari", "theater_env": "mon_calamari", "ship": "awing", "enemy_ship": "tie_defender", "ally_cap": "res://assets/fotg/homeone.glb", "enemy_cap": "res://assets/fotg/isd.glb", "brief": "Protect floating Mon Calamari cities from Imperial oceanic devastation.", "waves": 3, "duration_hint": "5-6 min", "card": "res://assets/maps/kamino.jpg", "xy": [0.82, 0.32]},
+]
+
+const GALAXY_PLANETS: Array = [
+	{"id": "coruscant", "label": "Coruscant", "kind": "theater", "era": "clone_wars", "xy": [0.51, 0.45], "card": "res://assets/maps/coruscant.jpg"},
+	{"id": "endor_executor", "label": "Endor", "kind": "theater", "era": "gcw", "xy": [0.22, 0.68], "card": "res://assets/env/endor_executor.jpg"},
+	{"id": "bespin_sunset", "label": "Bespin", "kind": "theater", "era": "gcw", "xy": [0.30, 0.76], "card": "res://assets/maps/cloud_city.jpg"},
+	{"id": "hoth", "label": "Hoth", "kind": "theater", "era": "gcw", "xy": [0.39, 0.84], "card": "res://assets/maps/hoth.jpg"},
+	{"id": "scarif", "label": "Scarif", "kind": "theater", "era": "gcw", "xy": [0.76, 0.79], "card": "res://assets/maps/scarif.jpg"},
+	{"id": "geonosis", "label": "Geonosis", "kind": "theater", "era": "clone_wars", "xy": [0.82, 0.70], "card": "res://assets/maps/geonosis.jpg"},
+	{"id": "death_star", "label": "Death Star", "kind": "theater", "era": "gcw", "xy": [0.64, 0.22], "card": "res://assets/maps/death_star.jpg"},
+	{"id": "mandalore", "label": "Mandalore", "kind": "theater", "era": "gcw", "xy": [0.64, 0.34], "card": "res://assets/maps/mandalore.jpg"},
+	{"id": "naboo", "label": "Naboo", "kind": "theater", "era": "clone_wars", "xy": [0.62, 0.74], "card": "res://assets/maps/naboo.jpg"},
+	{"id": "kamino", "label": "Kamino", "kind": "theater", "era": "clone_wars", "xy": [0.89, 0.62], "card": "res://assets/maps/kamino.jpg"},
+	{"id": "umbara", "label": "Umbara", "kind": "theater", "era": "clone_wars", "xy": [0.70, 0.44], "card": "res://assets/maps/umbara.jpg"},
+	{"id": "atollon", "label": "Atollon", "kind": "theater", "era": "gcw", "xy": [0.74, 0.24], "card": "res://assets/maps/atollon.jpg"},
+	{"id": "hoth_asteroids", "label": "Asteroids", "kind": "theater", "era": "gcw", "xy": [0.33, 0.85], "card": "res://assets/maps/hoth_asteroids.jpg"},
+	{"id": "jakku", "label": "Jakku", "kind": "theater", "era": "gcw", "xy": [0.36, 0.56], "card": "res://assets/maps/jakku.jpg"},
+	{"id": "rs_mos_eisley", "label": "Tatooine", "kind": "mission", "era": "gcw", "xy": [0.86, 0.61], "card": "res://assets/maps/tatooine.jpg"},
+	{"id": "rs_sullust", "label": "Sullust", "kind": "mission", "era": "gcw", "xy": [0.51, 0.83], "card": "res://assets/maps/sullust.jpg"},
+	{"id": "rs_corellia", "label": "Corellia", "kind": "mission", "era": "gcw", "xy": [0.43, 0.56], "card": "res://assets/maps/corellia.jpg"},
+	{"id": "rs_kessel_rescue", "label": "Kessel", "kind": "mission", "era": "gcw", "xy": [0.87, 0.43], "card": "res://assets/maps/asteroid_cove.jpg"},
+	{"id": "rs_mon_cal", "label": "Mon Calamari", "kind": "mission", "era": "gcw", "xy": [0.78, 0.27], "card": "res://assets/maps/kamino.jpg"},
+	{"id": "rs_thyferra", "label": "Thyferra", "kind": "mission", "era": "gcw", "xy": [0.41, 0.70], "card": "res://assets/maps/thyferra.jpg"},
+	{"id": "rs_taloraan", "label": "Taloraan", "kind": "mission", "era": "gcw", "xy": [0.22, 0.52], "card": "res://assets/maps/taloraan.jpg"},
+	{"id": "rs_balmorra", "label": "Balmorra", "kind": "mission", "era": "gcw", "xy": [0.60, 0.42], "card": "res://assets/maps/balmorra.jpg"},
+	{"id": "rs_chandrila", "label": "Chandrila", "kind": "mission", "era": "gcw", "xy": [0.53, 0.31], "card": "res://assets/maps/tython.jpg"},
+	{"id": "rs_fest", "label": "Fest", "kind": "mission", "era": "gcw", "xy": [0.34, 0.25], "card": "res://assets/maps/icemoon.jpg"},
+]
+
+
+const WING_FOLD_SPECS: Dictionary = {
+	"xwing": [{"node": "WingTopLeft", "axis": "z", "angle": -0.2618, "cannon": 1}, {"node": "WingTopRight", "axis": "z", "angle": 0.2618, "cannon": 0}, {"node": "WingBottomLeft", "axis": "z", "angle": 0.2618, "cannon": 3}, {"node": "WingBottomRight", "axis": "z", "angle": -0.2618, "cannon": 2}],
+	"xwing_t70": [{"node": "WingTopLeft", "axis": "z", "angle": -0.2618, "cannon": 1}, {"node": "WingTopRight", "axis": "z", "angle": 0.2618, "cannon": 0}, {"node": "WingBottomLeft", "axis": "z", "angle": 0.2618, "cannon": 3}, {"node": "WingBottomRight", "axis": "z", "angle": -0.2618, "cannon": 2}],
+	"xj_wing": [{"node": "WingTopLeft", "axis": "z", "angle": -0.2618, "cannon": 1}, {"node": "WingTopRight", "axis": "z", "angle": 0.2618, "cannon": 0}, {"node": "WingBottomLeft", "axis": "z", "angle": 0.2618, "cannon": 3}, {"node": "WingBottomRight", "axis": "z", "angle": -0.2618, "cannon": 2}],
+	"arc170": [{"node": "WingTopLeft_A", "axis": "z", "angle": -0.4328}, {"node": "WingTopRight_A", "axis": "z", "angle": 0.4328}, {"node": "WingBottomLeft_A", "axis": "z", "angle": 0.2670}, {"node": "WingBottomRight_A", "axis": "z", "angle": -0.2670}],
+	"eta2_anakin": [{"node": "WingTopLeft", "axis": "z", "angle": 1.04}, {"node": "WingTopRight", "axis": "z", "angle": -1.04}, {"node": "WingBottomLeft", "axis": "z", "angle": -1.44}, {"node": "WingBottomRight", "axis": "z", "angle": 1.44}],
+	"eta2_obiwan": [{"node": "WingTopLeft", "axis": "z", "angle": 1.04}, {"node": "WingTopRight", "axis": "z", "angle": -1.04}, {"node": "WingBottomLeft", "axis": "z", "angle": -1.44}, {"node": "WingBottomRight", "axis": "z", "angle": 1.44}],
+	"eta2_ahsoka": [{"node": "WingTopLeft", "axis": "z", "angle": 1.04}, {"node": "WingTopRight", "axis": "z", "angle": -1.04}, {"node": "WingBottomLeft", "axis": "z", "angle": -1.44}, {"node": "WingBottomRight", "axis": "z", "angle": 1.44}],
+	"eta2_mace": [{"node": "WingTopLeft", "axis": "z", "angle": 1.04}, {"node": "WingTopRight", "axis": "z", "angle": -1.04}, {"node": "WingBottomLeft", "axis": "z", "angle": -1.44}, {"node": "WingBottomRight", "axis": "z", "angle": 1.44}],
+	"eta2_mustafar": [{"node": "WingTopLeft", "axis": "z", "angle": 1.04}, {"node": "WingTopRight", "axis": "z", "angle": -1.04}, {"node": "WingBottomLeft", "axis": "z", "angle": -1.44}, {"node": "WingBottomRight", "axis": "z", "angle": 1.44}],
+	"eta2_utapau": [{"node": "WingTopLeft", "axis": "z", "angle": 1.04}, {"node": "WingTopRight", "axis": "z", "angle": -1.04}, {"node": "WingBottomLeft", "axis": "z", "angle": -1.44}, {"node": "WingBottomRight", "axis": "z", "angle": 1.44}],
+	"uwing": [{"node": "WingLeft", "axis": "y", "angle": -2.20}, {"node": "WingRight", "axis": "y", "angle": 2.20}],
+	"bwing": [{"node": "WingLeft", "axis": "z", "angle": -1.54, "cannon": 2}, {"node": "WingRight", "axis": "z", "angle": 1.54, "cannon": 1}],
+	"vwing": [{"node": "WingUpperLeft", "axis": "x", "angle": 1.05}, {"node": "WingUpperRight", "axis": "x", "angle": 1.05}, {"node": "WingLowerLeft", "axis": "x", "angle": -1.24}, {"node": "WingLowerRight", "axis": "x", "angle": -1.24}],
+	"v19": [{"node": "WingLeft", "axis": "z", "angle": 1.92, "cannon": 0}, {"node": "WingRight", "axis": "z", "angle": -1.92, "cannon": 1}, {"node": "WingCenter", "axis": "x", "angle": 2.88}],
+	"lambda": [{"node": "WingLeft", "axis": "z", "angle": 2.05}, {"node": "WingRight", "axis": "z", "angle": -2.05}],
+	"nu_shuttle": [{"node": "WingLeft", "axis": "z", "angle": 1.95}, {"node": "WingRight", "axis": "z", "angle": -1.95}],
+	"assault_gunboat": [{"node": "WingLeft", "axis": "z", "angle": 1.35}, {"node": "WingRight", "axis": "z", "angle": -1.35}],
+	"tie_hunter": [{"node": "S-Foil_TL", "axis": "z", "angle": -0.34, "pivot": Vector3(2.72, 0.0, 0.0), "cannon": 1}, {"node": "S-Foil_TR", "axis": "z", "angle": 0.34, "pivot": Vector3(-2.72, 0.0, 0.0), "cannon": 2}, {"node": "S-Foil_BL", "axis": "z", "angle": 0.34, "pivot": Vector3(2.72, 0.0, 0.0), "cannon": 3}, {"node": "S-Foil_BR", "axis": "z", "angle": -0.34, "pivot": Vector3(-2.72, 0.0, 0.0), "cannon": 0}],
+	"sith_fury": [{"node": "Wing_TL", "axis": "z", "angle": -0.26, "pivot": Vector3(3.69, 0.34, -9.64)}, {"node": "Wing_TR", "axis": "z", "angle": 0.26, "pivot": Vector3(-3.69, 0.34, -9.64)}, {"node": "Wing_BL", "axis": "z", "angle": 0.26, "pivot": Vector3(3.69, -0.34, -9.64)}, {"node": "Wing_BR", "axis": "z", "angle": -0.26, "pivot": Vector3(-3.69, -0.34, -9.64)}],
+	"aurek": [{"node": "wing01", "extra": "gun01", "axis": "z", "angle": 1.15, "pivot": Vector3(0.70, -0.15, -2.98)}, {"node": "wing02", "extra": "gun02", "axis": "z", "angle": -1.15, "pivot": Vector3(-0.70, -0.15, -2.98)}],
+}
+
+func has_foldable_wings(ship_id: String) -> bool:
+	return WING_FOLD_SPECS.has(ship_id)
+
+func get_chase_camera_profile(ship_id: String) -> Dictionary:
+	if ship_id == "bwing":
+		return {"back": 1.82, "height": 0.78, "look_up": 0.42, "close_back": 1.28, "close_height": 0.60}
+	if ship_id in ["lambda", "sentinel_shuttle", "nu_shuttle", "t6_shuttle", "cis_shuttle"]:
+		return {"back": 1.88, "height": 0.78, "look_up": 0.42, "close_back": 1.34, "close_height": 0.60}
+	if ship_id == "firespray":
+		return {"back": 1.80, "height": 0.78, "look_up": 0.42, "close_back": 1.28, "close_height": 0.60}
+	if ship_id in ["falcon", "ghost", "ebon_hawk", "yt2400", "moldycrow", "ravenclaw", "vt49", "sith_fury", "naboo_cruiser", "punishing_one", "mist_hunter", "skipray", "uwing", "v19", "laat", "vong_gunship"]:
+		return {"back": 1.60, "height": 0.46, "look_up": 0.22, "close_back": 1.12, "close_height": 0.34}
+	return {"back": 1.42, "height": 0.26, "look_up": 0.08, "close_back": 0.92, "close_height": 0.17}
+
+func get_ships_for_era(era_filter: String = "all") -> Array[String]:
+	var keys: Array[String] = []
+	for k in SHIPS.keys():
+		var sid: String = str(k)
+		if era_filter == "all":
+			keys.append(sid)
+		else:
+			var sp: Dictionary = SHIPS[sid]
+			if str(sp.get("era", "gcw")) == era_filter:
+				keys.append(sid)
+	keys.sort_custom(func(a: String, b: String) -> bool:
+		return str(SHIPS[a]["name"]) < str(SHIPS[b]["name"])
+	)
+	return keys
+
+func _axis_vec(axis_str: String) -> Vector3:
+	if axis_str == "x":
+		return Vector3.RIGHT
+	if axis_str == "y":
+		return Vector3.UP
+	return Vector3.BACK
+
+func _transform_to_ancestor(node: Node3D, ancestor: Node3D) -> Transform3D:
+	var xf := Transform3D.IDENTITY
+	var cur: Node = node
+	while cur != null and cur != ancestor:
+		if cur is Node3D:
+			xf = (cur as Node3D).transform * xf
+		cur = cur.get_parent()
+	return xf
+
+func setup_wing_pivots(model_root: Node3D, ship_id: String, start_folded: bool = false) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if model_root == null or not WING_FOLD_SPECS.has(ship_id):
+		return out
+	var entries: Array = WING_FOLD_SPECS[ship_id]
+	for ed in entries:
+		var wn_name: String = str(ed["node"])
+		var found := model_root.find_child(wn_name, true, false) as Node3D
+		if found == null:
+			continue
+		var target_node: Node3D = found
+		if ed.has("pivot"):
+			var p_parent := found.get_parent() as Node3D
+			if p_parent != null:
+				var piv := Node3D.new()
+				piv.name = wn_name + "_Pivot"
+				piv.position = ed["pivot"] as Vector3
+				p_parent.add_child(piv)
+				found.owner = null
+				p_parent.remove_child(found)
+				piv.add_child(found)
+				found.position -= piv.position
+				if ed.has("extra"):
+					var extra_n := model_root.find_child(str(ed["extra"]), true, false) as Node3D
+					if extra_n != null and extra_n.get_parent() != null:
+						extra_n.owner = null
+						extra_n.get_parent().remove_child(extra_n)
+						piv.add_child(extra_n)
+						extra_n.position -= piv.position
+				target_node = piv
+		var info := {
+			"node": target_node,
+			"rest_basis": target_node.basis,
+			"axis": _axis_vec(str(ed.get("axis", "z"))),
+			"angle": float(ed.get("angle", 0.0)),
+			"cannon": int(ed.get("cannon", -1)),
+		}
+		out.append(info)
+	if start_folded and not out.is_empty():
+		set_wing_fold_amount(out, 1.0)
+	return out
+
+func set_wing_fold_amount(pivots: Array, fold_t: float) -> void:
+	var t := clampf(fold_t, 0.0, 1.0)
+	for wd in pivots:
+		var wn: Node3D = wd["node"] as Node3D
+		if wn == null or not is_instance_valid(wn):
+			continue
+		var rest_b: Basis = wd["rest_basis"]
+		var ax: Vector3 = wd["axis"]
+		var ang: float = float(wd["angle"]) * t
+		wn.basis = Basis(Quaternion(ax, ang)) * rest_b
+
+func attach_muzzle_markers(model_root: Node3D, pivots: Array, ship_id: String, extent: float) -> Dictionary:
+	var cannons: Array[Marker3D] = []
+	var torpedoes: Array[Marker3D] = []
+	var spec: Dictionary = get_ship(ship_id)
+	var raw_cannons: Array = spec.get("cannons", [[-0.18, 0.0, -0.45], [0.18, 0.0, -0.45]])
+
+	var slot_to_wing: Dictionary = {}
+	for wd in pivots:
+		var cslot: int = int(wd.get("cannon", -1))
+		if cslot >= 0:
+			slot_to_wing[cslot] = wd["node"] as Node3D
+
+	var saved_bases: Array[Basis] = []
+	for wd in pivots:
+		var wn: Node3D = wd["node"] as Node3D
+		saved_bases.append(wn.basis)
+		wn.basis = wd["rest_basis"]
+
+	for ci in range(raw_cannons.size()):
+		var pt: Array = raw_cannons[ci]
+		var pos_in_root := Vector3(float(pt[0]), float(pt[1]), float(pt[2])) * extent
+		var mk := Marker3D.new()
+		mk.name = "CannonMuzzle_%d" % ci
+		if slot_to_wing.has(ci):
+			var wn: Node3D = slot_to_wing[ci] as Node3D
+			var w_to_r := _transform_to_ancestor(wn, model_root)
+			wn.add_child(mk)
+			mk.position = w_to_r.affine_inverse() * pos_in_root
+		else:
+			model_root.add_child(mk)
+			mk.position = pos_in_root
+		cannons.append(mk)
+
+	for i in range(pivots.size()):
+		(pivots[i]["node"] as Node3D).basis = saved_bases[i]
+
+	var raw_torps: Array = spec.get("torpedo_ports", [[-0.045, -0.055, -0.32], [0.045, -0.055, -0.32]])
+	for ti in range(raw_torps.size()):
+		var tpt: Array = raw_torps[ti]
+		var tmk := Marker3D.new()
+		tmk.name = "TorpedoPort_%d" % ti
+		model_root.add_child(tmk)
+		tmk.position = Vector3(float(tpt[0]), float(tpt[1]), float(tpt[2])) * extent
+		torpedoes.append(tmk)
+
+	return {"cannons": cannons, "torpedoes": torpedoes}
+
+func get_ship(id: String) -> Dictionary:
+	return SHIPS.get(id, SHIPS["xwing"])
+
+func get_theater(id: String) -> Dictionary:
+	for t in THEATERS:
+		if t["id"] == id:
+			return t
+	for t in THEATERS:
+		if t["id"] == "death_star":
+			return t
+	return THEATERS[0]
+
+func get_theater_index(id: String) -> int:
+	for i in range(THEATERS.size()):
+		if THEATERS[i]["id"] == id:
+			return i
+	for i in range(THEATERS.size()):
+		if THEATERS[i]["id"] == "death_star":
+			return i
+	return 0
+
+func get_playlist_maps(era_filter: String = "all") -> Array:
+	var out: Array = []
+	for t in THEATERS:
+		if era_filter == "all" or str(t.get("era", "gcw")) == era_filter:
+			out.append(t)
+	if out.is_empty():
+		return THEATERS.duplicate()
+	return out
+
+func get_mission(id: String) -> Dictionary:
+	for m in MISSIONS:
+		if m["id"] == id:
+			return m
+	return MISSIONS[0]
+
+func get_cockpit_spec(ship_id: String) -> Dictionary:
+	return COCKPITS.get(ship_id, COCKPITS["xwing"])
+
+func instantiate_cockpit(ship_id: String) -> Node3D:
+	var root := Node3D.new()
+	root.name = "VrCockpitModel"
+	var spec: Dictionary = get_cockpit_spec(ship_id)
+	var path: String = str(spec.get("glb", "res://assets/fotg/cockpits/starfighter.glb"))
+	var packed: PackedScene = null
+	if _scene_cache.has(path):
+		packed = _scene_cache[path] as PackedScene
+	elif FileAccess.file_exists(path):
+		var res = ResourceLoader.load(path)
+		if res is PackedScene:
+			packed = res as PackedScene
+			_scene_cache[path] = packed
+	if packed != null:
+		var ck := packed.instantiate() as Node3D
+		ck.rotation_degrees.y = 180.0
+		root.add_child(ck)
+		_tune_cockpit_mats(ck)
+	var accent: Color = spec.get("accent", Color(0.32, 0.88, 1.0))
+	var il := OmniLight3D.new()
+	il.light_color = accent.lerp(Color(1.0, 0.85, 0.68), 0.35)
+	il.light_energy = 0.42
+	il.omni_range = 2.6
+	il.light_volumetric_fog_energy = 0.0
+	il.position = Vector3(0.0, -0.18, -0.55)
+	root.add_child(il)
+	return root
+
+func clear_scene_cache() -> void:
+	_scene_cache.clear()
+
+func _load_pbr_tex(path: String) -> Texture2D:
+	if _pbr_tex_cache.has(path):
+		return _pbr_tex_cache[path] as Texture2D
+	if FileAccess.file_exists(path):
+		var res = ResourceLoader.load(path)
+		if res is Texture2D:
+			_pbr_tex_cache[path] = res
+			return res as Texture2D
+	var abs_p := ProjectSettings.globalize_path(path)
+	if FileAccess.file_exists(abs_p):
+		var img := Image.new()
+		if img.load(abs_p) == OK and not img.is_empty():
+			img.generate_mipmaps()
+			var it := ImageTexture.create_from_image(img)
+			_pbr_tex_cache[path] = it
+			return it
+	return null
+
+func _derive_normal_from_albedo(tex: Texture2D, strength: float = 2.5) -> Texture2D:
+	if tex == null:
+		return null
+	var key := tex.get_rid()
+	if _derived_norm_cache.has(key):
+		return _derived_norm_cache[key] as Texture2D
+	var img := tex.get_image()
+	if img == null or img.is_empty():
+		return null
+	var work := img.duplicate() as Image
+	if work.is_compressed():
+		work.decompress()
+	work.convert(Image.FORMAT_RGB8)
+	var w := work.get_width()
+	var h := work.get_height()
+	if w > 512 or h > 512:
+		var sc := 512.0 / float(maxi(w, h))
+		w = maxi(8, int(roundf(float(w) * sc)))
+		h = maxi(8, int(roundf(float(h) * sc)))
+		work.resize(w, h, Image.INTERPOLATE_BILINEAR)
+	var src := work.get_data()
+	var n := w * h
+	var luma := PackedFloat32Array()
+	luma.resize(n)
+	for i in range(n):
+		var k := i * 3
+		luma[i] = (float(src[k]) * 0.299 + float(src[k + 1]) * 0.587 + float(src[k + 2]) * 0.114) / 255.0
+	var out := PackedByteArray()
+	out.resize(n * 3)
+	for y in range(h):
+		var ym := (y - 1 + h) % h
+		var yp := (y + 1) % h
+		var r0 := ym * w
+		var r1 := y * w
+		var r2 := yp * w
+		for x in range(w):
+			var xm := (x - 1 + w) % w
+			var xp := (x + 1) % w
+			var gx := (luma[r0 + xp] + 2.0 * luma[r1 + xp] + luma[r2 + xp]) - (luma[r0 + xm] + 2.0 * luma[r1 + xm] + luma[r2 + xm])
+			var gy := (luma[r2 + xm] + 2.0 * luma[r2 + x] + luma[r2 + xp]) - (luma[r0 + xm] + 2.0 * luma[r0 + x] + luma[r0 + xp])
+			var nx := -gx * strength
+			var ny := gy * strength
+			var nz := 1.0
+			var inv_l := 1.0 / sqrt(nx * nx + ny * ny + nz * nz)
+			var idx := (r1 + x) * 3
+			out[idx] = int(roundf(clampf((nx * inv_l * 0.5 + 0.5) * 255.0, 0.0, 255.0)))
+			out[idx + 1] = int(roundf(clampf((ny * inv_l * 0.5 + 0.5) * 255.0, 0.0, 255.0)))
+			out[idx + 2] = int(roundf(clampf((nz * inv_l * 0.5 + 0.5) * 255.0, 0.0, 255.0)))
+	var nimg := Image.create_from_data(w, h, false, Image.FORMAT_RGB8, out)
+	nimg.generate_mipmaps()
+	var ntex := ImageTexture.create_from_image(nimg)
+	_derived_norm_cache[key] = ntex
+	return ntex
+
+func _apply_micro_detail(sm: StandardMaterial3D, is_env: bool = false) -> void:
+	var prefix := "res://assets/textures/micro_terrain" if is_env else "res://assets/textures/micro_metal"
+	var d_alb := _load_pbr_tex(prefix + "_albedo.jpg")
+	var d_nrm := _load_pbr_tex(prefix + "_normal.jpg")
+	if d_alb == null and d_nrm == null:
+		return
+	sm.detail_enabled = true
+	sm.detail_blend_mode = BaseMaterial3D.BLEND_MODE_MUL
+	sm.detail_uv_layer = BaseMaterial3D.DETAIL_UV_1
+	if d_alb != null:
+		sm.detail_albedo = d_alb
+	if d_nrm != null:
+		sm.detail_normal = d_nrm
+
+func make_triplanar_pbr(prefix: String, tint: Color, tri_scale: float, world_space: bool, metallic_val: float, rough_val: float, norm_scale: float, em_col: Color = Color.BLACK, em_energy: float = 0.0) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = tint
+	m.metallic = metallic_val
+	m.roughness = rough_val
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	m.uv1_triplanar = true
+	m.uv1_world_triplanar = world_space
+	m.uv1_triplanar_sharpness = 4.0
+	m.uv1_scale = Vector3(tri_scale, tri_scale, tri_scale)
+	var alb := _load_pbr_tex(prefix + "_albedo.jpg")
+	var nrm := _load_pbr_tex(prefix + "_normal.jpg")
+	var rgh := _load_pbr_tex(prefix + "_roughness.jpg")
+	if alb != null:
+		m.albedo_texture = alb
+	if nrm != null:
+		m.normal_enabled = true
+		m.normal_texture = nrm
+		m.normal_scale = norm_scale
+	if rgh != null:
+		m.roughness_texture = rgh
+	if em_energy > 0.0:
+		var emi := _load_pbr_tex(prefix + "_emissive.jpg")
+		if emi != null:
+			m.emission_enabled = true
+			m.emission_texture = emi
+			m.emission = em_col
+			m.emission_energy_multiplier = em_energy
+			m.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
+	return m
+
+func _tune_cockpit_mats(node: Node) -> void:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		var nlow: String = mi.name.to_lower()
+		if mi.mesh != null:
+			for s in range(mi.mesh.get_surface_count()):
+				var mat := mi.get_active_material(s)
+				if mat is StandardMaterial3D:
+					var dup := mat.duplicate() as StandardMaterial3D
+					var mlow: String = dup.resource_name.to_lower()
+					dup.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+					if "glass" in mlow or "canopy" in mlow or "window" in mlow or "hud" in mlow or "glass" in nlow or "canopy" in nlow:
+						dup.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+						dup.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+						dup.albedo_color = Color(0.08, 0.16, 0.22, 0.10)
+						dup.roughness = 0.06
+						dup.metallic = 0.06
+						dup.clearcoat_enabled = true
+						dup.clearcoat = 0.85
+						dup.clearcoat_roughness = 0.04
+						dup.normal_enabled = false
+						dup.detail_enabled = false
+					else:
+						if dup.emission_texture != null:
+							dup.emission_enabled = true
+							dup.emission = Color.WHITE
+							dup.emission_energy_multiplier = 2.1
+							dup.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
+						if not dup.normal_enabled and dup.albedo_texture != null:
+							var dn := _derive_normal_from_albedo(dup.albedo_texture, 2.0)
+							if dn != null:
+								dup.normal_enabled = true
+								dup.normal_texture = dn
+								dup.normal_scale = 1.10
+						elif dup.normal_enabled:
+							dup.normal_scale = maxf(dup.normal_scale, 1.10)
+						if dup.roughness_texture != null:
+							dup.roughness = 1.0
+						else:
+							dup.roughness = clampf(dup.roughness, 0.52, 0.78)
+						if dup.metallic_texture != null:
+							dup.metallic = 1.0
+					mi.set_surface_override_material(s, dup)
+	for ch in node.get_children():
+		_tune_cockpit_mats(ch)
+
+func instantiate_glb(path: String, extent: float, rot_y_deg: float = 0.0, with_engine_glow: bool = false, engine_spec: Dictionary = {}, in_flight: bool = true) -> Node3D:
+	var root := Node3D.new()
+	var packed: PackedScene = null
+	if _scene_cache.has(path):
+		packed = _scene_cache[path]
+	elif FileAccess.file_exists(path):
+		var res = ResourceLoader.load(path)
+		if res is PackedScene:
+			packed = res
+			_scene_cache[path] = packed
+
+	if packed == null:
+		return root
+
+	var model := packed.instantiate() as Node3D
+	root.add_child(model)
+	var raw_aabb := _calc_aabb(root)
+	var raw_max_d: float = maxf(0.01, maxf(raw_aabb.size.x, maxf(raw_aabb.size.y, raw_aabb.size.z)))
+	root.set_meta("raw_max_d", raw_max_d)
+	var pbr_prof: String = str(engine_spec.get("pbr_profile", ""))
+	var liv_id: String = str(engine_spec.get("livery_tex", ""))
+	if not liv_id.is_empty():
+		_apply_livery_textures(model, liv_id)
+	_enhance_pbr_recursive(model, path, raw_max_d, pbr_prof)
+	if absf(rot_y_deg) > 0.01:
+		model.rotation_degrees.y += rot_y_deg
+
+	var aabb := _calc_aabb(root)
+	if aabb.size.length_squared() > 0.0001 and extent > 0.0:
+		var max_d := maxf(aabb.size.x, maxf(aabb.size.y, aabb.size.z))
+		if max_d > 0.0001:
+			model.scale *= extent / max_d
+			aabb = _calc_aabb(root)
+	if aabb.size.length_squared() > 0.0001:
+		var c := aabb.get_center()
+		model.position -= c
+
+	if with_engine_glow:
+		_attach_engine_glows(root, extent, engine_spec, in_flight)
+	return root
+
+func apply_albedo_skin(node: Node, tex_path: String, tint: Color = Color(1.0, 1.0, 1.0)) -> void:
+	if not FileAccess.file_exists(tex_path):
+		return
+	var tex := ResourceLoader.load(tex_path) as Texture2D
+	if tex == null:
+		return
+	_swap_albedo_recursive(node, tex, tint)
+
+func _swap_albedo_recursive(node: Node, tex: Texture2D, tint: Color) -> void:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.mesh != null:
+			for s in range(mi.mesh.get_surface_count()):
+				var mat := mi.get_active_material(s)
+				if mat is StandardMaterial3D:
+					var dup := mat.duplicate() as StandardMaterial3D
+					dup.albedo_texture = tex
+					dup.albedo_color = tint
+					dup.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+					if not dup.normal_enabled:
+						var dn := _derive_normal_from_albedo(tex, 2.6)
+						if dn != null:
+							dup.normal_enabled = true
+							dup.normal_texture = dn
+							dup.normal_scale = 1.35
+					else:
+						dup.normal_scale = maxf(dup.normal_scale, 1.35)
+					_apply_micro_detail(dup, true)
+					mi.set_surface_override_material(s, dup)
+	for ch in node.get_children():
+		_swap_albedo_recursive(ch, tex, tint)
+
+func apply_gunmetal_ds2(node: Node) -> void:
+	var raw_max_d: float = float(node.get_meta("raw_max_d", 2.0))
+	_ds2_mat_recursive(node, raw_max_d)
+
+func get_ds_trench_mat() -> StandardMaterial3D:
+	if _ds_trench_shared_mat == null:
+		_ds_trench_shared_mat = make_triplanar_pbr("res://assets/textures/deathstar_hull", Color(0.92, 0.95, 1.0), 0.010, true, 0.34, 0.88, 1.15, Color(0.95, 0.97, 1.0), 0.65)
+	return _ds_trench_shared_mat
+
+func _ds2_mat_recursive(node: Node, raw_max_d: float) -> void:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.mesh != null:
+			var nm: String = mi.name
+			var ts: float = 8.5 / maxf(0.01, raw_max_d)
+			var mat_out: StandardMaterial3D = null
+			if nm == "DS2_LightsCool":
+				mat_out = StandardMaterial3D.new()
+				mat_out.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+				mat_out.albedo_color = Color(0.84, 0.95, 1.0)
+				mat_out.emission_enabled = true
+				mat_out.emission = Color(0.80, 0.94, 1.0)
+				mat_out.emission_energy_multiplier = 4.2
+			elif nm == "DS2_LightsWarm":
+				mat_out = StandardMaterial3D.new()
+				mat_out.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+				mat_out.albedo_color = Color(1.0, 0.80, 0.38)
+				mat_out.emission_enabled = true
+				mat_out.emission = Color(1.0, 0.72, 0.28)
+				mat_out.emission_energy_multiplier = 4.6
+			elif nm == "DS2_InnerCore":
+				mat_out = make_triplanar_pbr("res://assets/textures/deathstar_hull", Color(0.24, 0.22, 0.22), ts, false, 0.42, 0.84, 1.05, Color(1.0, 0.58, 0.22), 0.55)
+			elif nm == "DS2_ArmorDark" or nm == "DS2_Trench":
+				mat_out = make_triplanar_pbr("res://assets/textures/deathstar_hull", Color(0.58, 0.62, 0.68), ts, false, 0.44, 0.86, 1.15, Color(1.0, 0.94, 0.82), 0.75)
+			elif nm == "DS2_Skeleton":
+				mat_out = make_triplanar_pbr("res://assets/textures/deathstar_hull", Color(0.42, 0.45, 0.50), ts, false, 0.46, 0.84, 1.10, Color(1.0, 0.90, 0.72), 0.45)
+			elif nm == "DS2_Dish":
+				mat_out = make_triplanar_pbr("res://assets/textures/deathstar_hull", Color(0.74, 0.80, 0.84), ts, false, 0.42, 0.76, 1.12, Color(0.76, 1.0, 0.84), 0.35)
+			else:
+				mat_out = make_triplanar_pbr("res://assets/textures/deathstar_hull", Color(0.92, 0.95, 1.0), ts, false, 0.38, 0.88, 1.12, Color(1.0, 0.94, 0.82), 1.05)
+			for s in range(mi.mesh.get_surface_count()):
+				mi.set_surface_override_material(s, mat_out)
+	for ch in node.get_children():
+		_ds2_mat_recursive(ch, raw_max_d)
+
+func _apply_livery_textures(node: Node, liv_id: String) -> void:
+	var single_p := "res://assets/liveries/%s.png" % liv_id
+	var hull_p := "res://assets/liveries/%s_hull.png" % liv_id
+	var wing_p := "res://assets/liveries/%s_wing.png" % liv_id
+	var t_single := _load_pbr_tex(single_p) if FileAccess.file_exists(single_p) else null
+	var t_hull := _load_pbr_tex(hull_p) if FileAccess.file_exists(hull_p) else null
+	var t_wing := _load_pbr_tex(wing_p) if FileAccess.file_exists(wing_p) else null
+	_apply_livery_rec(node, t_single, t_hull, t_wing)
+
+func _apply_livery_rec(node: Node, t_single: Texture2D, t_hull: Texture2D, t_wing: Texture2D) -> void:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.mesh != null:
+			for s in range(mi.mesh.get_surface_count()):
+				var mat := mi.get_active_material(s)
+				if mat is StandardMaterial3D:
+					var sm := mat as StandardMaterial3D
+					var mlow: String = sm.resource_name.to_lower()
+					if "glass" in mlow or "canopy" in mlow or "interior" in mlow or "r2" in mlow or "gunmetal" in mlow or "joint" in mlow:
+						continue
+					var chosen: Texture2D = null
+					if "wing" in mlow and t_wing != null:
+						chosen = t_wing
+					elif ("body" in mlow or "hull" in mlow) and t_hull != null:
+						chosen = t_hull
+					elif t_single != null:
+						chosen = t_single
+					elif t_hull != null:
+						chosen = t_hull
+					if chosen != null:
+						var dup := sm.duplicate() as StandardMaterial3D
+						dup.albedo_texture = chosen
+						dup.albedo_color = Color(1.0, 1.0, 1.0)
+						dup.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+						mi.set_surface_override_material(s, dup)
+	for ch in node.get_children():
+		_apply_livery_rec(ch, t_single, t_hull, t_wing)
+
+func _enhance_pbr_recursive(node: Node, path_hint: String = "", raw_max_d: float = 1.0, pbr_prof: String = "") -> void:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.mesh != null:
+			var plow: String = path_hint.to_lower()
+			var is_custom_landmark: bool = ("cloud_city.glb" in plow) or ("bespin_platform.glb" in plow) or ("tipoca_city.glb" in plow) or ("umbara_" in plow) or ("scarif_citadel.glb" in plow)
+			for s in range(mi.mesh.get_surface_count()):
+				var mat := mi.get_active_material(s)
+				if mat is StandardMaterial3D:
+					var sm := mat as StandardMaterial3D
+					if is_custom_landmark:
+						sm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+						if sm.normal_enabled:
+							sm.normal_scale = maxf(sm.normal_scale, 0.95)
+						continue
+					var mlow: String = sm.resource_name.to_lower()
+					var is_glass: bool = (("glass" in mlow) or ("canopy" in mlow) or ("window" in mlow) or (sm.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED and not ("glow" in mlow) and not ("engine" in mlow) and not ("laser" in mlow) and not ("plasma" in mlow))) and not sm.emission_enabled
+					var is_fx: bool = (sm.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED) or ("hud" in mlow) or ("glow" in mlow) or ("engine" in mlow) or ("laser" in mlow) or ("plasma" in mlow)
+					var force_double: bool = ("tie-interceptor.glb" in plow) or ("tie-fighter.glb" in plow) or ("tie-bomber.glb" in plow) or ("gauntlet.glb" in plow) or ("firespray.glb" in plow)
+					if "ds_trench01.glb" in plow:
+						mi.set_surface_override_material(s, get_ds_trench_mat())
+					elif is_glass:
+						var gmat := sm.duplicate() as StandardMaterial3D
+						gmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+						gmat.metallic = 0.08
+						gmat.roughness = 0.06
+						gmat.clearcoat_enabled = true
+						gmat.clearcoat = 0.92
+						gmat.clearcoat_roughness = 0.04
+						gmat.normal_enabled = false
+						gmat.detail_enabled = false
+						var ga: float = clampf(gmat.albedo_color.a, 0.25, 0.50)
+						gmat.albedo_color = Color(clampf(gmat.albedo_color.r, 0.04, 0.18), clampf(gmat.albedo_color.g, 0.07, 0.26), clampf(gmat.albedo_color.b, 0.12, 0.34), ga)
+						mi.set_surface_override_material(s, gmat)
+					elif "executor.glb" in plow:
+						var es: float = 12.0 / maxf(0.01, raw_max_d)
+						var ex_tint: Color = sm.albedo_color.lerp(Color(0.86, 0.90, 0.96), 0.74)
+						var ex_mat := make_triplanar_pbr("res://assets/textures/imperial_hull", ex_tint, es, false, 0.44, 0.88, 1.85, Color(0.84, 0.94, 1.0), 1.85)
+						ex_mat.clearcoat_enabled = true
+						ex_mat.clearcoat = 0.26
+						ex_mat.clearcoat_roughness = 0.32
+						mi.set_surface_override_material(s, ex_mat)
+					elif "n-1.glb" in plow and "n-1" in mlow:
+						var dup_n1 := sm.duplicate() as StandardMaterial3D
+						dup_n1.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+						if dup_n1.roughness_texture != null:
+							dup_n1.roughness = 1.0
+						else:
+							dup_n1.roughness = 0.16
+						if dup_n1.metallic_texture != null:
+							dup_n1.metallic = 1.0
+						else:
+							dup_n1.metallic = 0.82
+						dup_n1.clearcoat_enabled = true
+						dup_n1.clearcoat = 0.72
+						dup_n1.clearcoat_roughness = 0.08
+						dup_n1.albedo_color = Color(1.08, 1.05, 1.02)
+						if dup_n1.normal_enabled:
+							dup_n1.normal_scale = maxf(dup_n1.normal_scale, 1.05)
+						mi.set_surface_override_material(s, dup_n1)
+					elif "naboo_cruiser.glb" in plow:
+						var dup_nc := sm.duplicate() as StandardMaterial3D
+						dup_nc.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
+						dup_nc.emission_enabled = false
+						dup_nc.albedo_texture = null
+						dup_nc.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+						if "mat2" in mlow:
+							dup_nc.metallic = 0.82
+							dup_nc.roughness = 0.32
+							dup_nc.albedo_color = Color(0.18, 0.24, 0.30)
+						else:
+							dup_nc.metallic = 0.94
+							dup_nc.roughness = 0.13
+							dup_nc.clearcoat_enabled = true
+							dup_nc.clearcoat = 1.0
+							dup_nc.clearcoat_roughness = 0.08
+							dup_nc.albedo_color = Color(0.86, 0.90, 0.96)
+						mi.set_surface_override_material(s, dup_nc)
+					elif "gauntlet.glb" in plow and not is_fx and not is_glass:
+						var dup_g := sm.duplicate() as StandardMaterial3D
+						dup_g.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+						dup_g.albedo_color = Color(0.42, 0.47, 0.54)
+						dup_g.metallic = 0.58
+						dup_g.roughness = 0.46
+						dup_g.cull_mode = BaseMaterial3D.CULL_DISABLED
+						mi.set_surface_override_material(s, dup_g)
+					elif "cloud_car.glb" in plow and not is_fx and not is_glass:
+						var dup_cc := sm.duplicate() as StandardMaterial3D
+						dup_cc.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+						dup_cc.metallic = 0.22
+						dup_cc.roughness = 1.0 if dup_cc.roughness_texture != null else clampf(dup_cc.roughness, 0.52, 0.72)
+						mi.set_surface_override_material(s, dup_cc)
+					elif ("isd.glb" in plow or "venator.glb" in plow) and not is_fx and not is_glass:
+						var dup_cv := sm.duplicate() as StandardMaterial3D
+						dup_cv.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+						dup_cv.albedo_color = Color(0.74, 0.77, 0.82)
+						dup_cv.roughness = clampf(dup_cv.roughness, 0.58, 0.82)
+						if dup_cv.metallic_texture != null:
+							dup_cv.metallic = 1.0
+						mi.set_surface_override_material(s, dup_cv)
+					elif "clawcraft.glb" in plow and not is_fx and not is_glass:
+						var dup_cl := sm.duplicate() as StandardMaterial3D
+						dup_cl.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+						dup_cl.albedo_color = Color(0.72, 0.76, 0.82)
+						dup_cl.metallic = 0.52
+						dup_cl.roughness = 0.44
+						mi.set_surface_override_material(s, dup_cl)
+					elif "eta2_" in plow or "arc170.glb" in plow:
+						var dup_ea := sm.duplicate() as StandardMaterial3D
+						dup_ea.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+						if dup_ea.roughness_texture != null:
+							dup_ea.roughness = 1.0
+						else:
+							dup_ea.roughness = clampf(dup_ea.roughness, 0.50, 0.74)
+						if dup_ea.metallic_texture != null:
+							dup_ea.metallic = 1.0
+						if dup_ea.normal_enabled:
+							dup_ea.normal_scale = maxf(dup_ea.normal_scale, 1.05)
+						mi.set_surface_override_material(s, dup_ea)
+					elif "ds_globe.glb" in plow:
+						if not sm.has_meta("aaa_enhanced"):
+							sm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+							sm.metallic = 0.62
+							sm.roughness = 0.48
+							if not sm.normal_enabled and sm.albedo_texture != null:
+								var dsg := _derive_normal_from_albedo(sm.albedo_texture, 2.8)
+								if dsg != null:
+									sm.normal_enabled = true
+									sm.normal_texture = dsg
+									sm.normal_scale = 1.65
+							elif sm.normal_enabled:
+								sm.normal_scale = maxf(sm.normal_scale, 1.65)
+							_apply_micro_detail(sm, false)
+							sm.set_meta("aaa_enhanced", true)
+					else:
+						if not sm.has_meta("aaa_enhanced") or not pbr_prof.is_empty():
+							var tmat: StandardMaterial3D = sm if pbr_prof.is_empty() else (sm.duplicate() as StandardMaterial3D)
+							tmat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+							var force_dbl2: bool = force_double or ("tie_" in plow) or ("fo_tie" in plow) or ("clawcraft" in plow) or ("sith_" in plow) or ("aurek" in plow)
+							if force_dbl2:
+								tmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+							if is_fx:
+								if pbr_prof == "organic" and tmat.emission_enabled:
+									tmat.emission_energy_multiplier = maxf(tmat.emission_energy_multiplier, 3.2)
+							else:
+								var is_env: bool = "assets/env/" in plow
+								var n_str: float = 2.6 if pbr_prof == "weathered" else (3.0 if pbr_prof == "organic" else 2.4)
+								var n_sc: float = 1.45 if pbr_prof == "organic" else (1.25 if pbr_prof == "weathered" else 1.18)
+								if not tmat.normal_enabled and tmat.albedo_texture != null:
+									var dn := _derive_normal_from_albedo(tmat.albedo_texture, n_str)
+									if dn != null:
+										tmat.normal_enabled = true
+										tmat.normal_texture = dn
+										tmat.normal_scale = n_sc
+								elif tmat.normal_enabled:
+									tmat.normal_scale = maxf(tmat.normal_scale, n_sc)
+								if pbr_prof == "chrome":
+									tmat.metallic = 0.94
+									tmat.roughness = 0.13
+									tmat.clearcoat_enabled = true
+									tmat.clearcoat = 1.0
+									tmat.clearcoat_roughness = 0.06
+								elif pbr_prof == "anodized":
+									tmat.metallic = 1.0 if tmat.metallic_texture != null else maxf(tmat.metallic, 0.64)
+									tmat.roughness = 1.0 if tmat.roughness_texture != null else clampf(tmat.roughness, 0.28, 0.42)
+									tmat.clearcoat_enabled = true
+									tmat.clearcoat = 0.45
+									tmat.clearcoat_roughness = 0.22
+								elif pbr_prof == "organic":
+									tmat.metallic = 0.06
+									tmat.roughness = 1.0 if tmat.roughness_texture != null else 0.68
+									tmat.clearcoat_enabled = true
+									tmat.clearcoat = 0.14
+									tmat.clearcoat_roughness = 0.62
+									if tmat.normal_enabled:
+										tmat.normal_scale = maxf(tmat.normal_scale, 1.65)
+								elif pbr_prof == "weathered":
+									tmat.metallic = 1.0 if tmat.metallic_texture != null else maxf(tmat.metallic, 0.34)
+									tmat.roughness = 1.0 if tmat.roughness_texture != null else clampf(tmat.roughness, 0.48, 0.72)
+								elif pbr_prof == "alloy":
+									tmat.metallic = 1.0 if tmat.metallic_texture != null else maxf(tmat.metallic, 0.50)
+									tmat.roughness = 1.0 if tmat.roughness_texture != null else clampf(tmat.roughness, 0.38, 0.52)
+									tmat.clearcoat_enabled = true
+									tmat.clearcoat = 0.18
+									tmat.clearcoat_roughness = 0.28
+								else:
+									if tmat.roughness_texture != null:
+										tmat.roughness = 1.0
+									else:
+										tmat.roughness = clampf(tmat.roughness, 0.42, 0.78)
+									if tmat.metallic_texture != null:
+										tmat.metallic = 1.0
+								if is_env and not ("landing_platform.glb" in plow):
+									_apply_micro_detail(tmat, true)
+							tmat.set_meta("aaa_enhanced", true)
+							if not pbr_prof.is_empty():
+								mi.set_surface_override_material(s, tmat)
+	for ch in node.get_children():
+		_enhance_pbr_recursive(ch, path_hint, raw_max_d, pbr_prof)
+
+func _build_arc_ribbon(radius: float, center_z: float, y_pos: float, half_deg: float, band_h: float, segs: int = 24) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var half_rad := deg_to_rad(half_deg)
+	var hh := band_h * 0.5
+	for i in range(segs):
+		var t0 := float(i) / float(segs)
+		var t1 := float(i + 1) / float(segs)
+		var a0 := lerpf(-half_rad, half_rad, t0)
+		var a1 := lerpf(-half_rad, half_rad, t1)
+		var x0 := sin(a0) * radius
+		var z0 := center_z + cos(a0) * radius
+		var x1 := sin(a1) * radius
+		var z1 := center_z + cos(a1) * radius
+		var p00 := Vector3(x0, y_pos - hh, z0)
+		var p01 := Vector3(x0, y_pos + hh, z0)
+		var p10 := Vector3(x1, y_pos - hh, z1)
+		var p11 := Vector3(x1, y_pos + hh, z1)
+		st.set_uv(Vector2(t0, 0.0)); st.add_vertex(p00)
+		st.set_uv(Vector2(t1, 0.0)); st.add_vertex(p10)
+		st.set_uv(Vector2(t1, 1.0)); st.add_vertex(p11)
+		st.set_uv(Vector2(t0, 0.0)); st.add_vertex(p00)
+		st.set_uv(Vector2(t1, 1.0)); st.add_vertex(p11)
+		st.set_uv(Vector2(t0, 1.0)); st.add_vertex(p01)
+	return st.commit()
+
+func _attach_engine_glows(root: Node3D, extent: float, spec: Dictionary, in_flight: bool = true) -> void:
+	if _plasma_shader == null:
+		_plasma_shader = Shader.new()
+		_plasma_shader.code = ENGINE_PLASMA_SHADER
+	if _plume_shader == null:
+		_plume_shader = Shader.new()
+		_plume_shader.code = PLUME_SHADER
+	if _arc_vent_shader == null:
+		_arc_vent_shader = Shader.new()
+		_arc_vent_shader.code = ARC_VENT_SHADER
+	var ecol: Color = spec.get("engine", Color(1.0, 0.18, 0.44))
+	var shape: String = str(spec.get("eng_shape", "round"))
+	var gmul: float = float(spec.get("eng_gain", 1.0))
+	if gmul <= 0.001:
+		return
+	var subtle_plume: bool = bool(spec.get("subtle_plume", false))
+
+	var core_mat := ShaderMaterial.new()
+	core_mat.shader = _plasma_shader
+	core_mat.set_shader_parameter("glow_col", Color(1.0, 0.94, 0.90).lerp(ecol, 0.14))
+	core_mat.set_shader_parameter("power", 2.4 if in_flight else 3.2)
+	core_mat.set_shader_parameter("gain", (9.2 if in_flight else 2.0) * gmul)
+
+	var halo_mat := ShaderMaterial.new()
+	halo_mat.shader = _plasma_shader
+	halo_mat.set_shader_parameter("glow_col", ecol)
+	halo_mat.set_shader_parameter("power", 3.1 if in_flight else 3.8)
+	halo_mat.set_shader_parameter("gain", (4.8 if in_flight else 0.85) * gmul)
+
+	var plume_mat := ShaderMaterial.new()
+	plume_mat.shader = _plume_shader
+	plume_mat.set_shader_parameter("glow_col", ecol)
+	plume_mat.set_shader_parameter("gain", 3.2 * gmul)
+
+	if shape == "arc":
+		var arc_r := float(spec.get("arc_radius", 0.365)) * extent
+		var arc_cz := float(spec.get("arc_center_z", 0.133)) * extent
+		var arc_y := float(spec.get("arc_y", -0.016)) * extent
+		var arc_h := float(spec.get("arc_h", 0.032)) * extent
+		var arc_half := float(spec.get("arc_half_deg", 48.0))
+
+		var am_core := ShaderMaterial.new()
+		am_core.shader = _arc_vent_shader
+		am_core.set_shader_parameter("glow_col", ecol)
+		am_core.set_shader_parameter("gain", (6.5 if in_flight else 1.6) * gmul)
+		am_core.set_shader_parameter("rib_freq", 112.0)
+
+		var am_outer := ShaderMaterial.new()
+		am_outer.shader = _arc_vent_shader
+		am_outer.set_shader_parameter("glow_col", ecol)
+		am_outer.set_shader_parameter("gain", (3.2 if in_flight else 0.7) * gmul)
+		am_outer.set_shader_parameter("rib_freq", 56.0)
+
+		var core_arc := MeshInstance3D.new()
+		core_arc.mesh = _build_arc_ribbon(arc_r, arc_cz, arc_y, arc_half, arc_h, 24)
+		core_arc.material_override = am_core
+		core_arc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(core_arc)
+
+		var outer_arc := MeshInstance3D.new()
+		outer_arc.mesh = _build_arc_ribbon(arc_r + arc_h * 0.42, arc_cz, arc_y, arc_half * 1.03, arc_h * 2.15, 24)
+		outer_arc.material_override = am_outer
+		outer_arc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(outer_arc)
+		return
+
+	var use_3d_eng: bool = spec.has("engines3d")
+	var offsets: Array = spec.get("engines3d", []) if use_3d_eng else spec.get("engines", [[-0.12, 0.0], [0.12, 0.0]])
+	var ez := float(spec.get("eng_z", 0.28)) * extent
+
+	if shape == "bar":
+		var bw := float(spec.get("eng_w", 0.06)) * extent
+		var bh := float(spec.get("eng_h", 0.016)) * extent
+		var bar_core_mat := ShaderMaterial.new()
+		bar_core_mat.shader = _arc_vent_shader
+		bar_core_mat.set_shader_parameter("glow_col", ecol)
+		bar_core_mat.set_shader_parameter("gain", (5.2 if in_flight else 1.6) * gmul)
+		bar_core_mat.set_shader_parameter("rib_freq", 28.0)
+
+		var bar_halo_mat := ShaderMaterial.new()
+		bar_halo_mat.shader = _arc_vent_shader
+		bar_halo_mat.set_shader_parameter("glow_col", ecol)
+		bar_halo_mat.set_shader_parameter("gain", (2.8 if in_flight else 0.7) * gmul)
+		bar_halo_mat.set_shader_parameter("rib_freq", 14.0)
+
+		for off in offsets:
+			var ox := float(off[0]) * extent
+			var oy := float(off[1]) * extent
+			var bcore := MeshInstance3D.new()
+			var bcm := BoxMesh.new()
+			bcm.size = Vector3(bw, bh, bh * 0.8)
+			bcore.mesh = bcm
+			bcore.material_override = bar_core_mat
+			bcore.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			bcore.position = Vector3(ox, oy, ez)
+			root.add_child(bcore)
+
+			var bhalo := MeshInstance3D.new()
+			var bhm := BoxMesh.new()
+			bhm.size = Vector3(bw * 1.28, bh * 1.9, bh * 2.1)
+			bhalo.mesh = bhm
+			bhalo.material_override = bar_halo_mat
+			bhalo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			bhalo.position = Vector3(ox, oy, ez + bh * 0.45)
+			root.add_child(bhalo)
+
+			if in_flight and not subtle_plume:
+				var wash := MeshInstance3D.new()
+				var wm := CylinderMesh.new()
+				wm.top_radius = bh * 0.16
+				wm.bottom_radius = bh * 0.92
+				wm.height = bw * 1.35
+				wm.radial_segments = 10
+				wash.mesh = wm
+				wash.material_override = plume_mat
+				wash.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				wash.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+				wash.scale = Vector3(bw / maxf(0.01, bh * 2.2), 1.0, 0.85)
+				wash.position = Vector3(ox, oy, ez + bw * 0.65)
+				root.add_child(wash)
+		return
+
+	var er := float(spec.get("eng_r", 0.028)) * extent
+	for off in offsets:
+		var ox := float(off[0]) * extent
+		var oy := float(off[1]) * extent
+		var oez := (float(off[2]) * extent) if use_3d_eng else ez
+		var core := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = er * 0.84
+		sm.height = er * 1.68
+		sm.radial_segments = 16
+		sm.rings = 10
+		core.mesh = sm
+		core.material_override = core_mat
+		core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		core.scale = Vector3(1.0, 1.0, 0.48)
+		core.position = Vector3(ox, oy, oez)
+		root.add_child(core)
+
+		var halo := MeshInstance3D.new()
+		var cm := SphereMesh.new()
+		cm.radius = er * 1.28
+		cm.height = er * 2.56
+		cm.radial_segments = 16
+		cm.rings = 10
+		halo.mesh = cm
+		halo.material_override = halo_mat
+		halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		halo.scale = Vector3(1.0, 1.0, 1.15)
+		halo.position = Vector3(ox, oy, oez + er * 0.22)
+		root.add_child(halo)
+
+		if in_flight and not subtle_plume:
+			var plume := MeshInstance3D.new()
+			var pm := CylinderMesh.new()
+			pm.top_radius = er * 0.05
+			pm.bottom_radius = er * 0.52
+			pm.height = er * 2.6
+			pm.radial_segments = 12
+			plume.mesh = pm
+			plume.material_override = plume_mat
+			plume.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			plume.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+			plume.position = Vector3(ox, oy, oez + er * 1.32)
+			root.add_child(plume)
+
+func _calc_aabb(node: Node3D) -> AABB:
+	var st := {"has": false, "box": AABB()}
+	_accum(node, Transform3D.IDENTITY, st)
+	return st["box"]
+
+func _accum(node: Node, xf: Transform3D, st: Dictionary) -> void:
+	var cur := xf
+	if node is Node3D:
+		cur = xf * (node as Node3D).transform
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.mesh != null:
+			var b := mi.get_aabb()
+			var p0 := b.position
+			var s := b.size
+			var pts := [p0, p0 + Vector3(s.x, 0, 0), p0 + Vector3(0, s.y, 0), p0 + Vector3(0, 0, s.z), p0 + Vector3(s.x, s.y, 0), p0 + Vector3(s.x, 0, s.z), p0 + Vector3(0, s.y, s.z), p0 + s]
+			for pt in pts:
+				var wp: Vector3 = cur * pt
+				if not st["has"]:
+					st["box"] = AABB(wp, Vector3.ZERO)
+					st["has"] = true
+				else:
+					st["box"] = (st["box"] as AABB).expand(wp)
+	for ch in node.get_children():
+		_accum(ch, cur, st)

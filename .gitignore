@@ -1,0 +1,36 @@
+# Godot 4 cache & build outputs
+.godot/
+build/
+release-out/
+*.apk
+*.aab
+*.pck
+*.zip
+*.keystore
+*.jks
+tools/render_out/
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
+
+# Unreferenced loose source images & unmapped music (GLBs embed all textures!)
+assets/fotg/*.png
+assets/fotg/*.jpg
+assets/fotg/*.jpeg
+assets/fotg/*.webp
+assets/fotg/cockpits/*.png
+assets/fotg/cockpits/*.jpg
+assets/fotg/hangar/*.jpg
+assets/music/*.mp3
+assets/og/_tmp_tex/
+
+# Matching sidecar imports for excluded loose assets
+assets/fotg/*.png.import
+assets/fotg/*.jpg.import
+assets/fotg/*.jpeg.import
+assets/fotg/*.webp.import
+assets/fotg/cockpits/*.png.import
+assets/fotg/cockpits/*.jpg.import
+assets/fotg/hangar/*.jpg.import
+assets/music/*.mp3.import

@@ -1,0 +1,2918 @@
+extends Node
+
+# Battlefront II (2017)+ Vulkan 1.4 Forward+ rendering pipeline for Godot Squadrons (v0.2.0).
+# Unified ORBITAL_ATMO_SKY_SHADER composites photorealistic AI-generated planet globes
+# (with star occlusion, HDR Rayleigh limbs, companion moons, and Scarif hexagonal shield)
+# seamlessly into a volumetric-cloud atmospheric sky via continuous atmo_blend interpolation.
+# Strictly 7-bit ASCII.
+
+const ORBITAL_ATMO_SKY_SHADER := """
+shader_type sky;
+
+// Deep space backdrop
+uniform vec3 nebula_a : source_color = vec3(0.04, 0.11, 0.24);
+uniform vec3 nebula_b : source_color = vec3(0.14, 0.07, 0.22);
+uniform vec3 haze_tint : source_color = vec3(0.02, 0.05, 0.12);
+uniform float nebula_strength = 0.62;
+
+// Primary photorealistic AI planet
+uniform sampler2D planet_tex : source_color, filter_linear_mipmap, repeat_disable;
+uniform float planet_enabled = 0.0;
+uniform float planet_alpha = 1.0;
+uniform vec3 planet_dir = vec3(0.0, -0.52, -0.85);
+uniform vec3 planet_up = vec3(0.0, 1.0, 0.0);
+uniform float planet_roll = 0.0;
+uniform float planet_ang_rad = 0.62;
+uniform float planet_disc_r = 0.82;
+uniform float planet_gain = 1.12;
+uniform float planet_limb_gain = 0.68;
+uniform vec3 planet_atmo_col : source_color = vec3(0.28, 0.78, 1.0);
+uniform vec3 planet_sun_dir = vec3(-0.65, 0.35, 0.66);
+uniform float planet_shield_strength = 0.0;
+uniform vec3 space_sun_dir = vec3(-0.65, 0.35, 0.66);
+uniform vec3 space_sun_col : source_color = vec3(1.0, 0.96, 0.88);
+uniform float space_sun_gain = 1.0;
+
+// Optional companion moon / second globe
+uniform sampler2D moon_tex : source_color, filter_linear_mipmap, repeat_disable;
+uniform float moon_enabled = 0.0;
+uniform vec3 moon_dir = vec3(-0.52, 0.24, -0.82);
+uniform float moon_ang_rad = 0.19;
+uniform float moon_disc_r = 0.74;
+uniform float moon_gain = 1.05;
+uniform vec3 moon_atmo_col : source_color = vec3(0.65, 0.82, 0.96);
+
+// Continuous Space <-> Atmosphere transition controls
+uniform float atmo_blend = 0.0;
+uniform float cloud_veil = 0.0;
+
+// Atmospheric sky parameters
+uniform sampler2D atmo_sky_tex : source_color, filter_linear_mipmap, repeat_enable;
+uniform float atmo_sky_tex_enabled = 0.0;
+uniform vec3 zenith_col : source_color = vec3(0.08, 0.34, 0.76);
+uniform vec3 mid_col : source_color = vec3(0.28, 0.58, 0.88);
+uniform vec3 horizon_col : source_color = vec3(0.78, 0.88, 0.96);
+uniform vec3 ground_col : source_color = vec3(0.18, 0.34, 0.48);
+uniform vec3 cloud_lit_col : source_color = vec3(1.0, 0.96, 0.90);
+uniform vec3 cloud_shd_col : source_color = vec3(0.34, 0.46, 0.62);
+uniform vec3 sun_dir = vec3(-0.35, 0.24, -0.90);
+uniform vec3 sun_col : source_color = vec3(1.0, 0.92, 0.72);
+uniform float sun_size = 0.028;
+uniform float sun_gain = 3.2;
+uniform vec3 sun2_dir = vec3(-0.22, 0.32, -0.92);
+uniform vec3 sun2_col : source_color = vec3(1.0, 0.68, 0.38);
+uniform float sun2_strength = 0.0;
+uniform float cloud_cover = 0.52;
+uniform float cloud_scale = 2.2;
+uniform float cloud_sharpness = 0.30;
+uniform float mie_strength = 0.58;
+uniform float sky_gain = 0.88;
+
+float hash31(vec3 p) {
+	p = fract(p * 0.1031);
+	p += dot(p, p.yzx + 33.33);
+	return fract((p.x + p.y) * p.z);
+}
+
+float n3(vec3 p) {
+	vec3 i = floor(p);
+	vec3 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(mix(hash31(i + vec3(0,0,0)), hash31(i + vec3(1,0,0)), f.x),
+	               mix(hash31(i + vec3(0,1,0)), hash31(i + vec3(1,1,0)), f.x), f.y),
+	           mix(mix(hash31(i + vec3(0,0,1)), hash31(i + vec3(1,0,1)), f.x),
+	               mix(hash31(i + vec3(0,1,1)), hash31(i + vec3(1,1,1)), f.x), f.y), f.z);
+}
+
+float star_layer(vec3 d, float scale, float thresh, float radius, float gain) {
+	vec3 g = d * scale;
+	vec3 cell = floor(g);
+	vec3 f = fract(g) - 0.5;
+	float h = hash31(cell);
+	if (h < thresh) return 0.0;
+	vec3 jit = vec3(hash31(cell + 1.3), hash31(cell + 5.7), hash31(cell + 9.1)) - 0.5;
+	float dist = length(f - jit * 0.52);
+	float spark = 1.0 - smoothstep(0.0, radius, dist);
+	return pow(spark, 1.75) * gain * (0.65 + hash31(cell + 17.3) * 1.35);
+}
+
+vec2 grad2(vec2 ip) {
+	float a = fract(sin(dot(ip, vec2(127.1, 311.7))) * 43758.5453123) * 6.2831853;
+	return vec2(cos(a), sin(a));
+}
+
+float n2(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+	float n00 = dot(grad2(i + vec2(0.0, 0.0)), f - vec2(0.0, 0.0));
+	float n10 = dot(grad2(i + vec2(1.0, 0.0)), f - vec2(1.0, 0.0));
+	float n01 = dot(grad2(i + vec2(0.0, 1.0)), f - vec2(0.0, 1.0));
+	float n11 = dot(grad2(i + vec2(1.0, 1.0)), f - vec2(1.0, 1.0));
+	return mix(mix(n00, n10, u.x), mix(n01, n11, u.x), u.y) * 0.5 + 0.5;
+}
+
+float fbm2(vec2 p) {
+	float v = 0.0;
+	float a = 0.52;
+	mat2 rot = mat2(vec2(0.80, 0.60), vec2(-0.60, 0.80));
+	for (int i = 0; i < 6; i++) {
+		v += a * n2(p);
+		p = rot * p * 2.04 + vec2(1.7, -1.2);
+		a *= 0.49;
+	}
+	return v;
+}
+
+vec4 sample_globe(vec3 d, sampler2D tex, vec3 center_dir, vec3 up_hint, float roll_rad, float ang_rad, float disc_r, float gain, vec3 atmo_c, float limb_g, vec3 l_dir, float shield_s) {
+	vec3 p_dir = normalize(center_dir);
+	float ang = acos(clamp(dot(d, p_dir), -1.0, 1.0));
+	float r = ang / max(0.05, ang_rad);
+	if (r >= 1.02) {
+		return vec4(0.0);
+	}
+	vec3 ref_u = abs(dot(p_dir, normalize(up_hint))) > 0.94 ? vec3(0.0, 0.0, -1.0) : normalize(up_hint);
+	vec3 pr = normalize(cross(p_dir, ref_u));
+	vec3 pu = normalize(cross(pr, p_dir));
+	if (abs(roll_rad) > 0.001) {
+		float cr = cos(roll_rad);
+		float sr = sin(roll_rad);
+		vec3 nr = pr * cr + pu * sr;
+		vec3 nu = -pr * sr + pu * cr;
+		pr = nr;
+		pu = nu;
+	}
+	vec3 perp = d - p_dir * dot(d, p_dir);
+	float plen = length(perp);
+	vec3 perp_n = plen > 0.0001 ? perp / plen : pr;
+	vec2 p_uv = vec2(0.5, 0.5) + vec2(dot(perp_n, pr), -dot(perp_n, pu)) * (r * 0.485);
+	vec3 tcol = texture(tex, clamp(p_uv, vec2(0.002), vec2(0.998))).rgb;
+	float luma = dot(tcol, vec3(0.299, 0.587, 0.114));
+
+	float solid_mask = 1.0 - smoothstep(disc_r - 0.025, disc_r + 0.025, r);
+	float halo_mask = smoothstep(0.014, 0.088, luma) * (1.0 - smoothstep(0.90, 0.995, r));
+	float cov = clamp(max(solid_mask, halo_mask), 0.0, 1.0) * (1.0 - smoothstep(0.96, 1.02, r));
+
+	float limb_ring = exp(-pow((r - disc_r) / 0.036, 2.0));
+	float limb_sun = smoothstep(-0.08, 0.78, dot(perp_n, normalize(l_dir)));
+	vec3 col = tcol * gain + atmo_c * limb_ring * (0.04 + 0.72 * limb_sun) * limb_g;
+
+	// Optional Scarif curved hexagonal planetary energy shield (true honeycomb hex SDF, delicate lines)
+	if (shield_s > 0.01 && r < disc_r * 1.015) {
+		float rn = clamp(r / max(0.1, disc_r), 0.0, 1.0);
+		float z_c = sqrt(max(0.05, 1.0 - rn * rn));
+		vec2 hq = (p_uv - vec2(0.5)) * 34.0 / (0.44 + 0.56 * z_c);
+		vec2 s = vec2(1.0, 1.7320508);
+		vec2 hh = s * 0.5;
+		vec2 ga = mod(hq, s) - hh;
+		vec2 gb = mod(hq - hh, s) - hh;
+		vec2 gv = dot(ga, ga) < dot(gb, gb) ? ga : gb;
+		vec2 ag = abs(gv);
+		float hd = max(dot(ag, vec2(0.5, 0.8660254)), ag.x);
+		float h_line = smoothstep(0.455, 0.492, hd);
+		float fres = pow(1.0 - z_c, 2.1);
+		float pulse = 0.82 + 0.18 * sin(TIME * 2.0 + rn * 8.0);
+		float edge_fade = 1.0 - smoothstep(disc_r * 0.94, disc_r * 1.015, r);
+		float sh_m = (h_line * pow(1.0 - z_c, 3.0) * 0.55 + fres * 0.30) * edge_fade * shield_s * pulse;
+		col += vec3(0.24, 0.88, 1.0) * sh_m * 0.55;
+	}
+
+	return vec4(col, cov);
+}
+
+void sky() {
+	vec3 d = normalize(EYEDIR);
+
+	// 1. Deep space starfield & subtle nebula
+	float band = pow(clamp(1.0 - abs(d.y * 0.72 + d.x * 0.45), 0.0, 1.0), 2.5);
+	float neb = n3(d * 3.0) * 0.55 + n3(d * 6.8 + 3.1) * 0.45;
+	float dust = smoothstep(0.34, 0.80, n3(d * 10.5 - 2.4));
+	vec3 space_col = vec3(0.003, 0.005, 0.012);
+	space_col += mix(nebula_a, nebula_b, n3(d * 2.1 + 7.1)) * band * neb * (1.0 - dust * 0.48) * nebula_strength;
+	space_col += haze_tint * pow(clamp(1.0 - abs(d.y), 0.0, 1.0), 3.6) * 0.48;
+
+	float s1 = star_layer(d, 136.0, 0.936, 0.148, 2.55);
+	float s2 = star_layer(d, 255.0, 0.950, 0.165, 1.55);
+	float s3 = star_layer(d, 62.0, 0.985, 0.095, 3.85);
+	float temp = hash31(floor(d * 136.0) + 41.2);
+	vec3 st_col = mix(vec3(0.70, 0.85, 1.0), vec3(1.0, 0.90, 0.72), temp);
+	space_col += st_col * (s1 + s2) + vec3(0.96, 0.97, 1.0) * s3;
+
+	// 2. Companion moon / second AI globe (occludes stars cleanly)
+	if (moon_enabled > 0.5 && planet_alpha > 0.005) {
+		vec4 ms = sample_globe(d, moon_tex, moon_dir, vec3(0.0, 1.0, 0.0), 0.0, moon_ang_rad, moon_disc_r, moon_gain, moon_atmo_col, 0.48, space_sun_dir, 0.0);
+		space_col = mix(space_col, ms.rgb, ms.a * planet_alpha);
+	}
+
+	// 3. Primary photorealistic AI planet globe (occludes stars cleanly)
+	float p_vis_a = 0.0;
+	if (planet_enabled > 0.5 && planet_alpha > 0.005) {
+		vec4 ps = sample_globe(d, planet_tex, planet_dir, planet_up, planet_roll, planet_ang_rad, planet_disc_r, planet_gain, planet_atmo_col, planet_limb_gain, planet_sun_dir, planet_shield_strength);
+		p_vis_a = ps.a * planet_alpha;
+		space_col = mix(space_col, ps.rgb, p_vis_a);
+	}
+
+	// 3b. Crisp directional sun disc, tight luminous Mie corona, and subtle horizontal anamorphic glint
+	vec3 s_dir_n = normalize(space_sun_dir);
+	float sd_s = max(dot(d, s_dir_n), 0.0);
+	float s_vis = (1.0 - p_vis_a) * space_sun_gain;
+	if (s_vis > 0.001 && sd_s > 0.001) {
+		float s_disc = smoothstep(0.9992, 0.99985, sd_s) * 14.0;
+		float s_corona = pow(sd_s, 180.0) * 1.45 + pow(sd_s, 18.0) * 0.16;
+		vec3 s_up_ref = abs(s_dir_n.y) > 0.95 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
+		vec3 s_right = normalize(cross(s_up_ref, s_dir_n));
+		vec3 s_up = normalize(cross(s_dir_n, s_right));
+		float s_x = dot(d, s_right);
+		float s_y = dot(d, s_up);
+		float s_streak = exp(-abs(s_y) * 115.0) * exp(-abs(s_x) * 8.5) * smoothstep(0.92, 0.996, sd_s) * 1.35;
+		vec3 s_flare_col = mix(space_sun_col, vec3(0.76, 0.90, 1.0), 0.35);
+		space_col += (space_sun_col * (s_disc + s_corona) + s_flare_col * s_streak) * s_vis;
+	}
+
+	// 4. Full atmospheric sky (photorealistic 360 equirectangular skybox + HDR Mie sun/corona)
+	vec3 atmo_col = space_col;
+	if (atmo_blend > 0.005) {
+		vec3 sd = normalize(sun_dir);
+		float sun_dot = max(dot(d, sd), 0.0);
+		float corona = pow(sun_dot, 8.0) * 0.55 + pow(sun_dot, 48.0) * 1.05;
+		float disk = smoothstep(1.0 - sun_size * 0.08, 1.0 - sun_size * 0.012, sun_dot);
+		vec3 sky_col;
+		if (atmo_sky_tex_enabled > 0.5) {
+			float u = fract(atan(d.x, -d.z) / 6.2831853 + 0.5 + TIME * 0.00045);
+			float v = clamp(acos(clamp(d.y, -1.0, 1.0)) / 3.14159265, 0.004, 0.996);
+			sky_col = texture(atmo_sky_tex, vec2(u, v)).rgb;
+			if (d.y < -0.02) {
+				sky_col = mix(sky_col, ground_col, smoothstep(0.0, 0.42, -d.y - 0.02));
+			}
+			sky_col += sun_col * (corona * mie_strength * 0.72 + disk * sun_gain * 0.85);
+		} else {
+			float up = clamp(d.y, 0.0, 1.0);
+			float h_band = pow(1.0 - up, 3.2);
+			float warm_dust = pow(1.0 - up, 5.5);
+			sky_col = mix(mid_col, zenith_col, pow(up, 0.62));
+			sky_col = mix(sky_col, horizon_col, h_band);
+			sky_col += vec3(1.0, 0.80, 0.48) * warm_dust * 0.22;
+			if (d.y < 0.0) {
+				sky_col = mix(horizon_col, ground_col, smoothstep(0.0, 0.35, -d.y));
+			}
+			float aureole = pow(sun_dot, 5.0) * 0.36;
+			sky_col += sun_col * (corona * mie_strength + aureole * mie_strength + disk * sun_gain);
+			float veil = pow(1.0 - clamp(abs(d.y), 0.0, 1.0), 10.0);
+			sky_col = mix(sky_col, horizon_col + sun_col * pow(sun_dot, 4.0) * 0.35, veil * 0.48);
+		}
+
+		if (sun2_strength > 0.01) {
+			float s2d = max(dot(d, normalize(sun2_dir)), 0.0);
+			float c2 = pow(s2d, 14.0) * 0.45 + pow(s2d, 64.0) * 0.85;
+			float d2 = smoothstep(1.0 - sun_size * 0.048, 1.0 - sun_size * 0.008, s2d);
+			sky_col += sun2_col * (c2 * 0.55 + d2 * sun_gain * 0.82) * sun2_strength;
+		}
+		atmo_col = sky_col * sky_gain;
+	}
+
+	// Stratospheric blend: horizon scatters earlier, zenith holds dark indigo longer
+	float atmo_h = smoothstep(0.0, 0.56, atmo_blend);
+	float atmo_z = smoothstep(0.22, 0.88, atmo_blend);
+	float local_atmo = mix(atmo_h, atmo_z, pow(clamp(d.y, 0.0, 1.0), 0.72));
+	// Below horizon, preserve photorealistic AI globe until cloud-deck crossfade completes
+	if (d.y < 0.0) {
+		local_atmo = clamp(local_atmo * (1.0 - p_vis_a * 0.92), 0.0, 1.0);
+	}
+	vec3 final_col = mix(space_col, atmo_col, local_atmo);
+	if (AT_CUBEMAP_PASS && atmo_blend < 0.35) {
+		float hemi_p = clamp(dot(d, normalize(planet_dir)) * 0.5 + 0.5, 0.0, 1.0);
+		float star_glint = pow(max(dot(d, s_dir_n), 0.0001), 10.0);
+		vec3 p_bounce = mix(vec3(0.14, 0.19, 0.28), max(planet_atmo_col, vec3(0.45, 0.56, 0.72)) * 0.95, hemi_p);
+		final_col += (p_bounce * 0.18 + vec3(1.0, 0.96, 0.88) * star_glint * 1.15) * (1.0 - atmo_blend * 2.5);
+	}
+	final_col = mix(final_col, cloud_lit_col * 0.90, clamp(cloud_veil * 0.52, 0.0, 0.52));
+	COLOR = final_col;
+}
+"""
+
+const CLOUD_SEA_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_mix, depth_draw_never, fog_disabled;
+uniform sampler2D cloud_sea_tex : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform vec3 top_col : source_color = vec3(1.0, 0.88, 0.58);
+uniform vec3 mid_col : source_color = vec3(0.86, 0.48, 0.22);
+uniform vec3 shadow_col : source_color = vec3(0.30, 0.14, 0.18);
+uniform vec3 sun_tint : source_color = vec3(1.0, 0.90, 0.62);
+uniform vec3 haze_col : source_color = vec3(0.96, 0.62, 0.28);
+uniform vec3 sun_dir = vec3(-0.48, 0.24, -0.84);
+uniform float uv_scale = 4.2;
+uniform float layer_opacity = 0.95;
+uniform float layer_offset = 0.0;
+
+varying vec2 v_uv;
+varying vec3 v_world;
+
+void vertex() {
+	v_uv = UV;
+	v_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+
+void fragment() {
+	vec2 sd = normalize(sun_dir.xz + vec2(0.0001));
+	vec2 uv1 = v_uv * uv_scale + vec2(TIME * 0.0018 + layer_offset, TIME * 0.0011 - layer_offset * 0.7);
+	float cs = 0.848048;
+	float sn = 0.529919;
+	vec2 ruv = vec2(v_uv.x * cs - v_uv.y * sn, v_uv.x * sn + v_uv.y * cs);
+	vec2 uv2 = ruv * (uv_scale * 2.14) - vec2(TIME * 0.0014 - layer_offset, TIME * 0.0016);
+
+	vec3 c1 = texture(cloud_sea_tex, uv1).rgb;
+	vec3 c2 = texture(cloud_sea_tex, uv2).rgb;
+	float h1 = dot(c1, vec3(0.299, 0.587, 0.114));
+	float h2 = dot(c2, vec3(0.299, 0.587, 0.114));
+	float h = clamp(h1 * 0.68 + h2 * 0.32, 0.0, 1.0);
+
+	vec3 c_sun = texture(cloud_sea_tex, uv1 + sd * 0.022).rgb;
+	float h_sun = dot(c_sun, vec3(0.299, 0.587, 0.114));
+	float slope = clamp((h1 - h_sun) * 3.4 + 0.56, 0.0, 1.0);
+
+	vec3 view_w = normalize(v_world - CAMERA_POSITION_WORLD);
+	float mie = pow(max(dot(view_w, normalize(sun_dir)), 0.0), 3.6);
+	float sss = mie * (0.20 + smoothstep(0.55, 0.92, h) * 0.55);
+
+	vec3 col = mix(shadow_col, mid_col, smoothstep(0.22, 0.58, h));
+	col = mix(col, top_col, smoothstep(0.45, 0.88, h) * (0.35 + slope * 0.65));
+	col += sun_tint * (sss * 0.48 + smoothstep(0.72, 0.96, h) * slope * 0.24);
+
+	float edge_r = length(v_uv - 0.5);
+	float dist_fade = 1.0 - smoothstep(0.14, 0.44, edge_r);
+	float hazed = smoothstep(0.10, 0.42, edge_r);
+	col = mix(col, haze_col, hazed * 0.78);
+	ALBEDO = col;
+	ALPHA = clamp(dist_fade * layer_opacity, 0.0, 0.96);
+}
+"""
+
+const CLOUD_SPRITE_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, fog_disabled;
+
+uniform sampler2D cloud_tex : filter_linear_mipmap;
+uniform vec3 top_col : source_color = vec3(1.0, 0.90, 0.62);
+uniform vec3 mid_col : source_color = vec3(0.86, 0.48, 0.22);
+uniform vec3 shadow_col : source_color = vec3(0.28, 0.14, 0.20);
+uniform vec3 sun_tint : source_color = vec3(1.0, 0.92, 0.64);
+uniform vec3 haze_col : source_color = vec3(0.98, 0.62, 0.26);
+uniform vec3 sun_dir = vec3(-0.48, 0.24, -0.84);
+uniform float opacity = 0.92;
+uniform float wind_speed = 0.0;
+uniform float wrap_span = 2600.0;
+uniform float near_start = 55.0;
+uniform float near_end = 175.0;
+uniform float far_start = 750.0;
+uniform float far_end = 3200.0;
+
+varying vec3 v_world;
+varying float v_flip;
+varying float v_height;
+varying float v_alpha_mul;
+
+void vertex() {
+	v_flip = INSTANCE_CUSTOM.x;
+	v_height = INSTANCE_CUSTOM.y;
+	v_alpha_mul = INSTANCE_CUSTOM.z > 0.01 ? INSTANCE_CUSTOM.z : 1.0;
+
+	vec3 inst_pos = MODEL_MATRIX[3].xyz;
+	if (wind_speed > 0.001) {
+		inst_pos.x = mod(inst_pos.x + TIME * wind_speed + wrap_span * 0.5, wrap_span) - wrap_span * 0.5;
+	}
+
+	float sx = length(MODEL_MATRIX[0].xyz);
+	float sy = length(MODEL_MATRIX[1].xyz);
+	float sz = length(MODEL_MATRIX[2].xyz);
+	vec3 cam_pos_w = MAIN_CAM_INV_VIEW_MATRIX[3].xyz;
+	vec3 to_cam = cam_pos_w - inst_pos;
+	float dist = max(length(to_cam), 0.001);
+	vec3 fwd_w = to_cam / dist;
+	vec3 ref_up = abs(fwd_w.y) > 0.985 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
+	vec3 right_w = normalize(cross(ref_up, fwd_w));
+	vec3 up_w = cross(fwd_w, right_w);
+	mat4 bm = mat4(
+		vec4(right_w, 0.0),
+		vec4(up_w, 0.0),
+		vec4(fwd_w, 0.0),
+		vec4(inst_pos, 1.0)
+	);
+	MODELVIEW_MATRIX = VIEW_MATRIX * bm * mat4(
+		vec4(sx, 0.0, 0.0, 0.0),
+		vec4(0.0, sy, 0.0, 0.0),
+		vec4(0.0, 0.0, sz, 0.0),
+		vec4(0.0, 0.0, 0.0, 1.0)
+	);
+	v_world = (bm * vec4(VERTEX * vec3(sx, sy, sz), 1.0)).xyz;
+}
+
+void fragment() {
+	vec2 uv_s = vec2(v_flip > 0.5 ? (1.0 - UV.x) : UV.x, UV.y);
+	vec4 tex = texture(cloud_tex, uv_s);
+	if (tex.a < 0.015) discard;
+
+	float cam_dist = length(CAMERA_POSITION_WORLD - v_world);
+	float near_fade = smoothstep(near_start, near_end, cam_dist);
+	float far_fade = 1.0 - smoothstep(far_end * 0.85, far_end * 1.15, cam_dist);
+
+	float relief = pow(clamp(tex.r * 1.06 + 0.04, 0.0, 1.0), 1.18);
+	float lit_t = clamp(relief * 0.72 + v_height * 0.26 + (1.0 - UV.y) * 0.20 - 0.08, 0.0, 1.0);
+	vec3 col = mix(shadow_col, mid_col, smoothstep(0.10, 0.52, lit_t));
+	col = mix(col, top_col, smoothstep(0.38, 0.88, lit_t));
+	// Soften wispy alpha fringes into sunlit haze so no dark or bright halo line appears
+	float edge_haze = 1.0 - smoothstep(0.18, 0.72, tex.a);
+	col = mix(col, mix(mid_col, haze_col, 0.60), edge_haze * 0.78);
+	float bot_fade = smoothstep(0.0, 0.16, 1.0 - UV.y);
+
+	vec3 vd = normalize(v_world - CAMERA_POSITION_WORLD);
+	float mie = pow(max(dot(vd, normalize(sun_dir)), 0.0), 3.2);
+	col += sun_tint * mie * (0.22 + tex.b * 1.45) * 0.62;
+
+	float aerial = smoothstep(far_start, far_end, cam_dist);
+	col = mix(col, haze_col, aerial * 0.72);
+
+	ALBEDO = col;
+	float soft_a = pow(clamp(tex.a, 0.0, 1.0), 1.12);
+	ALPHA = clamp(soft_a * bot_fade * opacity * v_alpha_mul * near_fade * far_fade, 0.0, 0.94);
+}
+"""
+
+const STORMY_OCEAN_SHADER := """
+shader_type spatial;
+render_mode specular_schlick_ggx;
+uniform vec3 deep_col : source_color = vec3(0.015, 0.045, 0.095);
+uniform vec3 shallow_col : source_color = vec3(0.05, 0.13, 0.22);
+uniform vec3 foam_col : source_color = vec3(0.62, 0.72, 0.84);
+uniform vec3 haze_col : source_color = vec3(0.24, 0.34, 0.46);
+uniform vec3 sun_dir = vec3(-0.34, 0.30, -0.89);
+uniform float world_size = 5600.0;
+uniform float lightning_boost = 0.0;
+
+varying vec3 v_world;
+
+vec2 st_grad(vec2 ip) {
+	float a = fract(sin(dot(ip, vec2(127.1, 311.7))) * 43758.5453123) * 6.2831853;
+	return vec2(cos(a), sin(a));
+}
+
+float st_gn(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+	float n00 = dot(st_grad(i + vec2(0.0, 0.0)), f - vec2(0.0, 0.0));
+	float n10 = dot(st_grad(i + vec2(1.0, 0.0)), f - vec2(1.0, 0.0));
+	float n01 = dot(st_grad(i + vec2(0.0, 1.0)), f - vec2(0.0, 1.0));
+	float n11 = dot(st_grad(i + vec2(1.0, 1.0)), f - vec2(1.0, 1.0));
+	return mix(mix(n00, n10, u.x), mix(n01, n11, u.x), u.y) * 0.5 + 0.5;
+}
+
+float storm_h(vec2 wp, float t) {
+	mat2 rot = mat2(vec2(0.80, 0.60), vec2(-0.60, 0.80));
+	vec2 p = wp * 0.0095;
+	vec2 warp = vec2(st_gn(p * 0.55 + vec2(t * 0.08, -t * 0.05)), st_gn(p * 0.55 + vec2(-t * 0.06, t * 0.07) + vec2(9.2, 4.7)));
+	p += (warp - 0.5) * 1.4;
+	float h = 0.0;
+	float amp = 0.52;
+	for (int i = 0; i < 4; i++) {
+		h += amp * st_gn(p + vec2(t * (0.20 + float(i) * 0.09), -t * 0.14));
+		p = rot * p * 2.07 + vec2(11.3, -7.1);
+		amp *= 0.48;
+	}
+	return h;
+}
+
+void vertex() {
+	v_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+
+void fragment() {
+	vec2 wp = v_world.xz;
+	float t = TIME * 0.85;
+	float cam_dist = length(CAMERA_POSITION_WORLD.xz - wp);
+	float atten = exp(-cam_dist * 0.00085);
+
+	float h0 = storm_h(wp, t);
+	float hx = storm_h(wp + vec2(3.6, 0.0), t);
+	float hz = storm_h(wp + vec2(0.0, 3.6), t);
+	vec3 wave_n = normalize(vec3((h0 - hx) * 4.4 * atten, 1.0, (h0 - hz) * 4.4 * atten));
+	NORMAL = normalize((VIEW_MATRIX * vec4(wave_n, 0.0)).xyz);
+
+	float crest = clamp((h0 - 0.48) * 2.2, -1.0, 1.0);
+	float foam = smoothstep(0.56, 0.78, h0) * atten;
+	vec3 base = mix(deep_col, shallow_col, smoothstep(0.28, 0.68, h0));
+	base = mix(base, foam_col, foam * 0.42);
+
+	vec3 view_w = normalize(CAMERA_POSITION_WORLD - v_world);
+	vec3 ld = normalize(sun_dir);
+	vec3 half_v = normalize(ld + view_w);
+	float spec = pow(max(dot(wave_n, half_v), 0.0), 110.0) * (1.7 + lightning_boost * 2.4);
+	float spec_broad = pow(max(dot(wave_n, half_v), 0.0), 14.0) * (0.28 + lightning_boost * 0.35);
+	float fres = pow(1.0 - max(dot(wave_n, view_w), 0.0), 3.2);
+	base = mix(base, haze_col * (1.0 + lightning_boost * 0.45), fres * 0.56) + vec3(0.76, 0.88, 1.0) * (spec + spec_broad);
+
+	float exp_fog = 1.0 - exp(-cam_dist * 0.00058);
+	ALBEDO = mix(base, haze_col, clamp(exp_fog, 0.0, 0.99));
+	METALLIC = 0.08;
+	ROUGHNESS = 0.14 + foam * 0.52;
+	SPECULAR = 0.72;
+}
+"""
+
+const SMOKE_COLUMN_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, fog_disabled;
+
+uniform vec3 smoke_dark : source_color = vec3(0.14, 0.12, 0.10);
+uniform vec3 smoke_lit : source_color = vec3(0.46, 0.36, 0.24);
+uniform vec3 fire_col : source_color = vec3(1.0, 0.52, 0.14);
+
+float sc_h21(vec2 p) {
+	p = fract(p * vec2(127.1, 311.7));
+	p += dot(p, p + 45.32);
+	return fract(p.x * p.y);
+}
+
+float sc_n2(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(sc_h21(i), sc_h21(i + vec2(1.0, 0.0)), f.x),
+	           mix(sc_h21(i + vec2(0.0, 1.0)), sc_h21(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+
+float sc_fbm(vec2 p) {
+	float v = 0.0;
+	float a = 0.52;
+	for (int i = 0; i < 4; i++) {
+		v += a * sc_n2(p);
+		p = p * 2.05 + vec2(3.7, -2.1);
+		a *= 0.48;
+	}
+	return v;
+}
+
+void fragment() {
+	float along = clamp(UV.y, 0.0, 1.0);
+	float across = abs(UV.x * 2.0 - 1.0);
+	float t = TIME * 0.16;
+	float n1 = sc_fbm(vec2(UV.x * 3.8 + sin(along * 4.0) * 0.35, along * 4.5 - t));
+	float n2 = sc_fbm(vec2(UV.x * 7.2 - n1 * 0.4, along * 9.0 - t * 1.45));
+	float billow = n1 * 0.62 + n2 * 0.38;
+	float edge_w = mix(0.32, 0.92, pow(along, 0.68));
+	float side = 1.0 - smoothstep(edge_w * 0.12, edge_w, across + (billow - 0.5) * 0.52);
+	float base_in = smoothstep(0.0, 0.07, along);
+	float top_out = 1.0 - smoothstep(0.45, 0.98, along);
+	float dens = side * base_in * top_out * (0.48 + billow * 0.72);
+	if (dens < 0.025) discard;
+	float heat = (1.0 - smoothstep(0.0, 0.24, along)) * (0.55 + n2 * 0.45);
+	vec3 base_c = mix(smoke_dark, smoke_lit, clamp(billow * 0.85 + along * 0.35, 0.0, 1.0));
+	vec3 col = mix(base_c, fire_col * 2.6, clamp(heat * (1.0 - across * 0.65), 0.0, 1.0));
+	ALBEDO = col;
+	ALPHA = clamp(dens * 0.72, 0.0, 0.76);
+}
+"""
+
+const TROPICAL_OCEAN_SHADER := """
+shader_type spatial;
+render_mode specular_schlick_ggx;
+uniform vec3 deep_col : source_color = vec3(0.01, 0.18, 0.34);
+uniform vec3 shallow_col : source_color = vec3(0.05, 0.58, 0.64);
+uniform vec3 foam_col : source_color = vec3(0.92, 0.97, 1.0);
+uniform vec3 haze_col : source_color = vec3(0.62, 0.86, 0.96);
+uniform vec3 sun_dir = vec3(-0.32, 0.44, -0.84);
+uniform float world_size = 5600.0;
+
+varying vec3 v_world;
+
+vec2 tr_grad(vec2 ip) {
+	float a = fract(sin(dot(ip, vec2(127.1, 311.7))) * 43758.5453123) * 6.2831853;
+	return vec2(cos(a), sin(a));
+}
+
+float tr_gn(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+	float n00 = dot(tr_grad(i + vec2(0.0, 0.0)), f - vec2(0.0, 0.0));
+	float n10 = dot(tr_grad(i + vec2(1.0, 0.0)), f - vec2(1.0, 0.0));
+	float n01 = dot(tr_grad(i + vec2(0.0, 1.0)), f - vec2(0.0, 1.0));
+	float n11 = dot(tr_grad(i + vec2(1.0, 1.0)), f - vec2(1.0, 1.0));
+	return mix(mix(n00, n10, u.x), mix(n01, n11, u.x), u.y) * 0.5 + 0.5;
+}
+
+float wave_h(vec2 wp) {
+	float t = TIME * 0.42;
+	mat2 rot = mat2(vec2(0.80, 0.60), vec2(-0.60, 0.80));
+	vec2 p = wp * 0.011;
+	vec2 warp = vec2(tr_gn(p * 0.6 + vec2(t * 0.12, -t * 0.09)), tr_gn(p * 0.6 + vec2(-t * 0.08, t * 0.11) + vec2(5.1, 8.3)));
+	p += (warp - 0.5) * 1.1;
+	float h = 0.0;
+	float amp = 0.52;
+	for (int i = 0; i < 4; i++) {
+		h += amp * tr_gn(p + vec2(t * (0.22 + float(i) * 0.08), -t * 0.16));
+		p = rot * p * 2.09 + vec2(7.3, -4.9);
+		amp *= 0.46;
+	}
+	return h;
+}
+
+void vertex() {
+	v_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+
+void fragment() {
+	vec2 wp = v_world.xz;
+	float cam_dist = length(CAMERA_POSITION_WORLD.xz - wp);
+	float atten = exp(-cam_dist * 0.00095);
+
+	float r = length(wp);
+	float isl = clamp(1.0 - r / (world_size * 0.235), 0.0, 1.0);
+	float atoll = clamp(1.0 - abs(r - world_size * 0.30) / (world_size * 0.105), 0.0, 1.0);
+	float reef = clamp(isl * 1.25 + atoll * 0.95, 0.0, 1.0);
+
+	float h0 = wave_h(wp);
+	float hx = wave_h(wp + vec2(3.2, 0.0));
+	float hz = wave_h(wp + vec2(0.0, 3.2));
+	vec3 wave_n = normalize(vec3((h0 - hx) * 2.8 * atten, 1.0, (h0 - hz) * 2.8 * atten));
+	NORMAL = normalize((VIEW_MATRIX * vec4(wave_n, 0.0)).xyz);
+
+	float foam_n = tr_gn(wp * 0.025 + vec2(TIME * 0.14, -TIME * 0.11));
+	float foam = smoothstep(0.66, 0.90, reef + foam_n * 0.16) * (1.0 - smoothstep(0.92, 0.99, reef));
+
+	vec3 base = mix(deep_col, shallow_col, smoothstep(0.12, 0.72, reef));
+	base = mix(base, foam_col, foam * 0.85);
+
+	vec3 view_w = normalize(CAMERA_POSITION_WORLD - v_world);
+	vec3 ld = normalize(sun_dir);
+	vec3 half_v = normalize(ld + view_w);
+	float spec = pow(max(dot(wave_n, half_v), 0.0), 160.0) * 3.8;
+	float spec_broad = pow(max(dot(wave_n, half_v), 0.0), 18.0) * 0.32;
+	float fres = pow(1.0 - max(dot(wave_n, view_w), 0.0), 3.6);
+	base = mix(base, haze_col, fres * 0.45) + vec3(1.0, 0.94, 0.78) * (spec + spec_broad);
+
+	float far_fade = smoothstep(900.0, 3800.0, cam_dist);
+	ALBEDO = mix(base, haze_col, far_fade * 0.96);
+	METALLIC = 0.12;
+	ROUGHNESS = 0.08 + foam * 0.65;
+	SPECULAR = 0.82;
+}
+"""
+
+const SKY_CONTRAIL_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, fog_disabled;
+
+uniform vec3 smoke_col : source_color = vec3(0.82, 0.68, 0.56);
+uniform vec3 ember_col : source_color = vec3(1.0, 0.52, 0.18);
+uniform vec3 haze_col : source_color = vec3(0.88, 0.76, 0.62);
+
+float h21(vec2 p) {
+	p = fract(p * vec2(127.1, 311.7));
+	p += dot(p, p + 45.32);
+	return fract(p.x * p.y);
+}
+
+float n2(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x),
+	           mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+
+void fragment() {
+	// Flip UV.y so 0.0 is the falling bottom tip (hot wreck) and 1.0 is the trailing upper smoke plume
+	float along = 1.0 - clamp(UV.y, 0.0, 1.0);
+	float across = abs(UV.x * 2.0 - 1.0);
+	float wob_lo = n2(vec2(along * 9.0 - TIME * 0.08, 2.7));
+	float wob_hi = n2(vec2(along * 26.0 - TIME * 0.14, 7.1));
+	float wob_x = n2(vec2(UV.x * 6.5, along * 14.0 + 3.4));
+	float wob = wob_lo * 0.55 + wob_hi * 0.45;
+	// Narrow bright ember head expanding smoothly into billowing wispy smoke behind it
+	float width_fac = mix(0.12, 0.96, pow(along, 0.62));
+	float side_in = across + (wob - 0.5) * 0.44 + (wob_x - 0.5) * 0.22;
+	float side = 1.0 - smoothstep(width_fac * 0.08, width_fac, side_in);
+	float head_in = smoothstep(0.0, 0.025, along);
+	float tail_out = 1.0 - smoothstep(0.36, 1.0, along);
+	float smoke_m = side * head_in * tail_out * (0.30 + wob * 0.58) * (0.62 + wob_x * 0.52);
+	float ember = (1.0 - smoothstep(0.0, 0.085, along)) * (1.0 - smoothstep(0.0, 0.22, across));
+	float core_streak = (1.0 - smoothstep(0.0, 0.28, along)) * (1.0 - smoothstep(0.0, 0.14, across)) * (0.35 + wob_hi * 0.65);
+	float alpha = clamp(smoke_m * 0.62, 0.0, 0.58);
+	if (alpha < 0.01 && ember < 0.02) discard;
+	vec3 col = mix(smoke_col, haze_col, clamp(along * 0.72 + 0.12, 0.0, 1.0));
+	col += ember_col * (ember * 3.8 + core_streak * 0.55);
+	col += vec3(1.0, 0.92, 0.78) * (ember * ember * 2.2);
+	ALBEDO = col;
+	ALPHA = clamp(max(alpha, ember * 0.92), 0.0, 0.92);
+}
+"""
+
+const SKYBOX_CAP_ATMO_SHADER := """
+shader_type spatial;
+render_mode unshaded, cull_disabled, fog_disabled;
+
+uniform sampler2D base_tex : source_color, filter_linear_mipmap, repeat_enable;
+uniform float has_base_tex = 0.0;
+uniform vec3 base_col : source_color = vec3(0.72, 0.75, 0.80);
+uniform sampler2D hull_tex : source_color, filter_linear_mipmap, repeat_enable;
+uniform sampler2D hull_norm : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform float tri_scale = 0.0045;
+uniform vec3 sun_dir = vec3(-0.48, 0.24, -0.84);
+uniform vec3 sun_col : source_color = vec3(1.0, 0.90, 0.68);
+uniform vec3 haze_low_col : source_color = vec3(1.0, 0.78, 0.50);
+uniform vec3 haze_high_col : source_color = vec3(0.86, 0.64, 0.58);
+uniform float atmo_density = 0.00028;
+uniform float min_fade = 0.38;
+uniform float max_fade = 0.80;
+uniform float mie_gain = 0.44;
+uniform float detail_blend = 0.28;
+
+varying vec3 v_world_pos;
+varying vec3 v_world_norm;
+
+void vertex() {
+	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	v_world_norm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+}
+
+void fragment() {
+	vec3 wn = normalize(v_world_norm);
+	vec3 tw = pow(abs(wn), vec3(4.0));
+	tw /= max(0.0001, tw.x + tw.y + tw.z);
+	vec2 uvx = v_world_pos.zy * tri_scale;
+	vec2 uvy = v_world_pos.xz * tri_scale;
+	vec2 uvz = v_world_pos.xy * tri_scale;
+	vec3 h_alb = texture(hull_tex, uvx).rgb * tw.x + texture(hull_tex, uvy).rgb * tw.y + texture(hull_tex, uvz).rgb * tw.z;
+	vec3 h_nrm = texture(hull_norm, uvx).rgb * tw.x + texture(hull_norm, uvy).rgb * tw.y + texture(hull_norm, uvz).rgb * tw.z;
+	float panel_bump = (h_nrm.x - 0.5) * 0.45 + (h_nrm.y - 0.5) * 0.45;
+
+	vec3 alb = base_col;
+	if (has_base_tex > 0.5) {
+		alb = texture(base_tex, UV).rgb * base_col;
+	}
+	alb = mix(alb, h_alb, detail_blend);
+
+	vec3 l_dir = normalize(sun_dir);
+	vec3 to_cam = CAMERA_POSITION_WORLD - v_world_pos;
+	float dist = length(to_cam);
+	vec3 view_dir = to_cam / max(0.001, dist);
+	vec3 ray_dir = -view_dir;
+
+	float ndotl = smoothstep(-0.35, 0.85, dot(wn, l_dir) + panel_bump * 0.40);
+	float sky_up = clamp(wn.y * 0.5 + 0.5, 0.0, 1.0);
+	vec3 sky_bounce = mix(haze_low_col * 0.42, haze_high_col * 0.56, sky_up);
+	float rim = pow(clamp(1.0 - abs(dot(wn, view_dir)), 0.0, 1.0), 2.2) * smoothstep(-0.2, 0.9, dot(ray_dir, l_dir));
+	vec3 lit_ship = alb * (sky_bounce * 0.30 + sun_col * (0.04 + 1.48 * ndotl)) + sun_col * rim * 0.28;
+
+	float elev = clamp((ray_dir.y - 0.12) / 0.38, 0.0, 1.0);
+	vec3 sky_haze = mix(haze_low_col, haze_high_col, elev);
+	float sun_align = clamp(dot(ray_dir, l_dir), 0.0, 1.0);
+	sky_haze += sun_col * pow(sun_align, 4.0) * mie_gain;
+
+	float raw_fade = 1.0 - exp(-max(0.0, dist - 1000.0) * atmo_density);
+	float fade = clamp(max(raw_fade, min_fade), 0.0, max_fade);
+	ALBEDO = mix(lit_ship, sky_haze * 0.94, fade);
+}
+"""
+
+const MISSILE_SMOKE_RIBBON_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, fog_disabled;
+
+float m_h21(vec2 p) {
+	p = fract(p * vec2(127.1, 311.7));
+	p += dot(p, p + 45.32);
+	return fract(p.x * p.y);
+}
+
+float m_n2(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(m_h21(i), m_h21(i + vec2(1.0, 0.0)), f.x),
+	           mix(m_h21(i + vec2(0.0, 1.0)), m_h21(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+
+void fragment() {
+	float along = clamp(UV.y, 0.0, 1.0);
+	float across = abs(UV.x * 2.0 - 1.0);
+	float n_lo = m_n2(vec2(along * 9.0 - TIME * 0.10, 3.1));
+	float n_hi = m_n2(vec2(along * 24.0 - TIME * 0.18, UV.x * 6.0 + 7.7));
+	float billow = n_lo * 0.56 + n_hi * 0.44;
+	float edge = 1.0 - smoothstep(0.06, 0.88, across + (billow - 0.5) * 0.58);
+	float erode = smoothstep(0.18, 0.68, billow + (1.0 - along) * 0.28);
+	float head_in = smoothstep(0.0, 0.08, along);
+	float tail_out = 1.0 - smoothstep(0.42, 1.0, along);
+	float smoke_a = edge * erode * head_in * tail_out * 0.34;
+	float hot_tip = (1.0 - smoothstep(0.0, 0.06, along)) * (1.0 - smoothstep(0.0, 0.34, across));
+	if (smoke_a < 0.01 && hot_tip < 0.02) discard;
+	vec3 smoke_c = mix(vec3(0.76, 0.62, 0.46), vec3(0.48, 0.34, 0.22), along * 0.68);
+	vec3 tip_c = vec3(1.0, 0.78, 0.42) * 2.2;
+	ALBEDO = smoke_c + tip_c * hot_tip;
+	ALPHA = clamp(max(smoke_a, hot_tip * 0.72), 0.0, 0.68);
+}
+"""
+
+const SMOKE_PLUME_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, fog_disabled;
+
+uniform sampler2D puff_tex : source_color, filter_linear_mipmap, repeat_disable;
+
+void vertex() {
+	vec3 inst_pos = MODEL_MATRIX[3].xyz;
+	float sx = length(MODEL_MATRIX[0].xyz);
+	float sy = length(MODEL_MATRIX[1].xyz);
+	float sz = length(MODEL_MATRIX[2].xyz);
+	vec3 cam_pos_w = MAIN_CAM_INV_VIEW_MATRIX[3].xyz;
+	vec3 to_cam = cam_pos_w - inst_pos;
+	float dist = max(length(to_cam), 0.001);
+	vec3 fwd_w = to_cam / dist;
+	vec3 ref_up = abs(fwd_w.y) > 0.985 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
+	vec3 right_w = normalize(cross(ref_up, fwd_w));
+	vec3 up_w = cross(fwd_w, right_w);
+	mat4 bm = mat4(
+		vec4(right_w, 0.0),
+		vec4(up_w, 0.0),
+		vec4(fwd_w, 0.0),
+		vec4(inst_pos, 1.0)
+	);
+	MODELVIEW_MATRIX = VIEW_MATRIX * bm * mat4(
+		vec4(sx, 0.0, 0.0, 0.0),
+		vec4(0.0, sy, 0.0, 0.0),
+		vec4(0.0, 0.0, sz, 0.0),
+		vec4(0.0, 0.0, 0.0, 1.0)
+	);
+}
+
+void fragment() {
+	vec4 tex = texture(puff_tex, clamp(UV, vec2(0.01), vec2(0.99)));
+	if (tex.a < 0.02) discard;
+	ALBEDO = COLOR.rgb * tex.rgb;
+	ALPHA = clamp(COLOR.a * tex.a, 0.0, 0.92);
+}
+"""
+
+var _unified_sky_shader: Shader
+var _cloud_sea_shader: Shader
+var _cloud_sprite_shader: Shader
+var _smoke_plume_shader: Shader
+var _contrail_shader: Shader
+var _ocean_shader: Shader
+var _storm_ocean_shader: Shader
+var _smoke_column_shader: Shader
+var _skybox_cap_atmo_shader: Shader
+var _missile_ribbon_shader: Shader
+var _puff_tex: ImageTexture = null
+var _tex_cache: Dictionary = {}
+var _profiles: Dictionary = {}
+
+func _get_puff_tex() -> ImageTexture:
+	if _puff_tex != null:
+		return _puff_tex
+	var sz := 128
+	var img := Image.create(sz, sz, false, Image.FORMAT_RGBA8)
+	for y in range(sz):
+		var fy := (float(y) / float(sz - 1)) * 2.0 - 1.0
+		for x in range(sz):
+			var fx := (float(x) / float(sz - 1)) * 2.0 - 1.0
+			var r := sqrt(fx * fx + fy * fy)
+			if r >= 0.98:
+				img.set_pixel(x, y, Color(1.0, 1.0, 1.0, 0.0))
+				continue
+			var n := _fbm(fx * 2.2 + 3.7, fy * 2.2 - 1.9)
+			var n2 := _fbm(fx * 4.6 - 1.3, fy * 4.6 + 5.1)
+			var base_a := clampf(1.0 - r * 1.05, 0.0, 1.0)
+			var rad_f := 1.0 - clampf((r - 0.12) / 0.84, 0.0, 1.0)
+			rad_f = rad_f * rad_f * (3.0 - 2.0 * rad_f)
+			var dens := clampf((base_a * 1.05 + (n * 0.70 + n2 * 0.30 - 0.34) * 0.92) * rad_f, 0.0, 1.0)
+			var alpha := clampf((dens - 0.08) / 0.48, 0.0, 1.0)
+			alpha = alpha * alpha * (3.0 - 2.0 * alpha) * rad_f
+			var shade := clampf((-fy * 0.46 + 0.60) + (n - 0.5) * 0.34, 0.24, 1.0)
+			img.set_pixel(x, y, Color(shade, shade, shade, alpha))
+	img.generate_mipmaps()
+	_puff_tex = ImageTexture.create_from_image(img)
+	return _puff_tex
+
+func _ready() -> void:
+	_unified_sky_shader = Shader.new()
+	_unified_sky_shader.code = ORBITAL_ATMO_SKY_SHADER
+	_cloud_sea_shader = Shader.new()
+	_cloud_sea_shader.code = CLOUD_SEA_SHADER
+	_cloud_sprite_shader = Shader.new()
+	_cloud_sprite_shader.code = CLOUD_SPRITE_SHADER
+	_smoke_plume_shader = Shader.new()
+	_smoke_plume_shader.code = SMOKE_PLUME_SHADER
+	_contrail_shader = Shader.new()
+	_contrail_shader.code = SKY_CONTRAIL_SHADER
+	_ocean_shader = Shader.new()
+	_ocean_shader.code = TROPICAL_OCEAN_SHADER
+	_storm_ocean_shader = Shader.new()
+	_storm_ocean_shader.code = STORMY_OCEAN_SHADER
+	_smoke_column_shader = Shader.new()
+	_smoke_column_shader.code = SMOKE_COLUMN_SHADER
+	_skybox_cap_atmo_shader = Shader.new()
+	_skybox_cap_atmo_shader.code = SKYBOX_CAP_ATMO_SHADER
+	_missile_ribbon_shader = Shader.new()
+	_missile_ribbon_shader.code = MISSILE_SMOKE_RIBBON_SHADER
+	var vp := get_viewport()
+	vp.msaa_3d = Viewport.MSAA_2X
+	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
+	RenderingServer.directional_shadow_atlas_set_size(4096, true)
+
+func get_theater_profile(theater: String) -> Dictionary:
+	if _profiles.has(theater):
+		return _profiles[theater]
+	var p := _build_profile(theater)
+	_profiles[theater] = p
+	return p
+
+func _build_profile(theater: String) -> Dictionary:
+	# Base defaults shared by all theaters
+	var d: Dictionary = {
+		"tex": "res://assets/planets/coruscant_globe.jpg",
+		"disc_r": 0.84,
+		"planet_dir": Vector3(0.24, -0.40, -0.88).normalized(),
+		"planet_ang_rad": 0.62,
+		"planet_roll": 0.0,
+		"planet_gain": 1.12,
+		"planet_limb_gain": 0.65,
+		"planet_atmo_col": Color(0.28, 0.78, 1.0),
+		"planet_sun_dir": Vector3(-0.65, 0.35, 0.66).normalized(),
+		"planet_shield": 0.0,
+		"moon_tex": "",
+		"moon_dir": Vector3(-0.52, 0.24, -0.82).normalized(),
+		"moon_ang_rad": 0.19,
+		"moon_disc_r": 0.74,
+		"moon_gain": 1.06,
+		"moon_atmo_col": Color(0.66, 0.84, 0.96),
+		"orbital_start": true,
+		"nebula_a": Color(0.05, 0.14, 0.30),
+		"nebula_b": Color(0.16, 0.08, 0.24),
+		"haze_tint": Color(0.02, 0.06, 0.12),
+		"nebula_strength": 0.58,
+		"zenith_col": Color(0.06, 0.32, 0.78),
+		"mid_col": Color(0.24, 0.58, 0.90),
+		"horizon_col": Color(0.76, 0.88, 0.98),
+		"ground_col": Color(0.12, 0.36, 0.48),
+		"cloud_lit_col": Color(1.0, 0.99, 0.96),
+		"cloud_shd_col": Color(0.42, 0.62, 0.80),
+		"sun_dir": Vector3(-0.32, 0.44, -0.84),
+		"sun_col": Color(1.0, 0.95, 0.82),
+		"sun_size": 0.028,
+		"sun_gain": 3.3,
+		"sun2_dir": Vector3(-0.22, 0.31, -0.92),
+		"sun2_col": Color(1.0, 0.64, 0.34),
+		"sun2_strength": 0.0,
+		"cloud_cover": 0.52,
+		"cloud_scale": 2.1,
+		"cloud_sharpness": 0.30,
+		"deck_density": 0.78,
+		"mie_strength": 0.54,
+		"sky_gain": 0.88,
+		"orb_amb": 0.09,
+		"surf_amb": 0.30,
+		"orb_exp": 1.05,
+		"surf_exp": 0.90,
+		"orb_sun_col": Color(1.0, 0.93, 0.82),
+		"surf_sun_col": Color(1.0, 0.94, 0.84),
+		"orb_sun_e": 4.70,
+		"surf_sun_e": 2.80,
+		"orb_sun_rot": Vector3(-20.0, -52.0, 0.0),
+		"surf_sun_rot": Vector3(-30.0, -44.0, 0.0),
+		"orb_fill_col": Color(0.36, 0.74, 1.0),
+		"surf_fill_col": Color(0.36, 0.78, 0.96),
+		"orb_fill_e": 0.15,
+		"surf_fill_e": 0.48,
+		"fog_col": Color(0.76, 0.92, 1.0),
+		"fog_density": 0.00018,
+		"fog_aerial": 0.84,
+		"fog_sun_scatter": 0.45,
+		"fog_energy": 1.30,
+		"fog_height": -40.0,
+		"fog_height_density": 0.0034,
+		"vol_fog_density": 0.00048,
+		"vol_fog_albedo": Color(0.76, 0.92, 1.0),
+		"vol_fog_aniso": 0.50,
+	}
+
+	match theater:
+		"hangar":
+			d["tex"] = "res://assets/planets/coruscant_globe.jpg"
+			d["disc_r"] = 0.75
+			d["planet_dir"] = Vector3(0.32, -0.18, -0.93).normalized()
+			d["planet_ang_rad"] = 0.44
+			d["planet_gain"] = 1.18
+			d["planet_limb_gain"] = 0.48
+			d["planet_atmo_col"] = Color(0.34, 0.74, 1.0)
+			d["nebula_a"] = Color(0.05, 0.13, 0.28)
+			d["nebula_b"] = Color(0.22, 0.10, 0.07)
+			d["haze_tint"] = Color(0.16, 0.09, 0.06)
+			d["nebula_strength"] = 0.52
+			d["orb_amb"] = 0.32
+			d["orb_exp"] = 1.04
+			d["orb_sun_col"] = Color(1.0, 0.90, 0.78)
+			d["orb_sun_e"] = 2.95
+			d["orb_sun_rot"] = Vector3(-20.0, -48.0, 0.0)
+			d["orb_fill_col"] = Color(0.38, 0.74, 1.0)
+			d["orb_fill_e"] = 0.56
+		"coruscant":
+			d["tex"] = "res://assets/planets/coruscant_globe.jpg"
+			d["disc_r"] = 0.75
+			d["planet_dir"] = Vector3(0.08, -0.74, -0.66).normalized()
+			d["planet_ang_rad"] = 1.24
+			d["planet_roll"] = -0.22
+			d["planet_gain"] = 1.12
+			d["planet_limb_gain"] = 0.78
+			d["planet_atmo_col"] = Color(0.32, 0.74, 1.0)
+			d["nebula_a"] = Color(0.06, 0.15, 0.32)
+			d["nebula_b"] = Color(0.26, 0.12, 0.09)
+			d["haze_tint"] = Color(0.20, 0.12, 0.07)
+			d["orb_amb"] = 0.09
+			d["orb_exp"] = 1.06
+			d["orb_sun_col"] = Color(1.0, 0.90, 0.78)
+			d["orb_sun_e"] = 4.90
+			d["orb_sun_rot"] = Vector3(-28.0, -44.0, 0.0)
+			d["orb_fill_col"] = Color(0.42, 0.74, 1.0)
+			d["orb_fill_e"] = 0.16
+		"endor_executor":
+			d["tex"] = "res://assets/planets/endor_globe.jpg"
+			d["disc_r"] = 0.82
+			d["planet_dir"] = Vector3(-0.36, -0.38, -0.85).normalized()
+			d["planet_ang_rad"] = 0.54
+			d["planet_atmo_col"] = Color(0.24, 0.76, 0.92)
+			d["moon_tex"] = ""
+			d["nebula_a"] = Color(0.05, 0.16, 0.32)
+			d["nebula_b"] = Color(0.05, 0.22, 0.15)
+			d["nebula_strength"] = 0.58
+			d["orb_amb"] = 0.08
+			d["orb_exp"] = 1.05
+			d["orb_sun_col"] = Color(1.0, 0.95, 0.86)
+			d["orb_sun_e"] = 4.80
+			d["orb_sun_rot"] = Vector3(-16.0, -78.0, 0.0)
+			d["orb_fill_col"] = Color(0.32, 0.68, 0.98)
+			d["orb_fill_e"] = 0.14
+		"death_star":
+			d["tex"] = "res://assets/planets/yavin_prime_globe.jpg"
+			d["disc_r"] = 0.80
+			d["planet_dir"] = Vector3(0.42, 0.22, -0.88).normalized()
+			d["planet_ang_rad"] = 0.34
+			d["planet_gain"] = 0.84
+			d["planet_atmo_col"] = Color(0.95, 0.58, 0.26)
+			d["moon_tex"] = "res://assets/planets/endor_globe.jpg"
+			d["moon_dir"] = Vector3(-0.44, 0.18, -0.88).normalized()
+			d["moon_ang_rad"] = 0.13
+			d["moon_disc_r"] = 0.82
+			d["moon_atmo_col"] = Color(0.32, 0.80, 0.92)
+			d["nebula_a"] = Color(0.06, 0.12, 0.26)
+			d["nebula_b"] = Color(0.22, 0.10, 0.12)
+			d["nebula_strength"] = 0.54
+			d["orb_amb"] = 0.14
+			d["orb_exp"] = 1.04
+			d["orb_sun_col"] = Color(0.99, 0.99, 1.0)
+			d["orb_sun_e"] = 4.6
+			d["orb_sun_rot"] = Vector3(-26.0, 62.0, 0.0)
+			d["orb_fill_col"] = Color(0.66, 0.74, 0.86)
+			d["orb_fill_e"] = 0.24
+		"naboo":
+			d["tex"] = "res://assets/planets/naboo_globe.jpg"
+			d["disc_r"] = 0.92
+			d["planet_dir"] = Vector3(-0.18, -0.34, -0.92).normalized()
+			d["planet_ang_rad"] = 0.56
+			d["planet_atmo_col"] = Color(0.32, 0.78, 1.0)
+			d["nebula_a"] = Color(0.05, 0.16, 0.32)
+			d["nebula_b"] = Color(0.14, 0.22, 0.18)
+			d["orb_amb"] = 0.08
+			d["orb_exp"] = 1.05
+			d["orb_sun_col"] = Color(1.0, 0.94, 0.82)
+			d["orb_sun_e"] = 4.70
+			d["orb_sun_rot"] = Vector3(-18.0, -56.0, 0.0)
+			d["orb_fill_col"] = Color(0.34, 0.76, 0.98)
+			d["orb_fill_e"] = 0.14
+		"scarif":
+			d["tex"] = "res://assets/planets/scarif_globe.jpg"
+			d["disc_r"] = 0.83
+			d["planet_dir"] = Vector3(0.0, -0.52, -0.85).normalized()
+			d["planet_ang_rad"] = 0.72
+			d["planet_gain"] = 1.18
+			d["planet_limb_gain"] = 0.82
+			d["planet_atmo_col"] = Color(0.20, 0.84, 1.0)
+			d["planet_shield"] = 1.0
+			d["nebula_a"] = Color(0.04, 0.16, 0.32)
+			d["nebula_b"] = Color(0.08, 0.18, 0.24)
+			d["zenith_col"] = Color(0.05, 0.34, 0.84)
+			d["mid_col"] = Color(0.22, 0.62, 0.94)
+			d["horizon_col"] = Color(0.72, 0.90, 0.98)
+			d["ground_col"] = Color(0.06, 0.42, 0.54)
+			d["cloud_lit_col"] = Color(1.0, 1.0, 0.98)
+			d["cloud_shd_col"] = Color(0.42, 0.66, 0.84)
+			d["sun_dir"] = Vector3(-0.32, 0.44, -0.84)
+			d["sun_col"] = Color(1.0, 0.95, 0.82)
+			d["sun_size"] = 0.026
+			d["sun_gain"] = 3.4
+			d["cloud_cover"] = 0.50
+			d["cloud_scale"] = 2.0
+			d["cloud_sharpness"] = 0.28
+			d["deck_density"] = 0.78
+			d["mie_strength"] = 0.48
+			d["fog_col"] = Color(0.76, 0.92, 1.0)
+			d["fog_density"] = 0.00014
+			d["fog_aerial"] = 0.86
+			d["fog_sun_scatter"] = 0.40
+			d["fog_energy"] = 1.28
+			d["fog_height"] = -70.0
+			d["fog_height_density"] = 0.0020
+			d["vol_fog_density"] = 0.00030
+			d["vol_fog_albedo"] = Color(0.74, 0.92, 1.0)
+			d["orb_amb"] = 0.09
+			d["surf_amb"] = 0.30
+			d["orb_exp"] = 1.05
+			d["surf_exp"] = 0.90
+			d["orb_sun_col"] = Color(1.0, 0.95, 0.86)
+			d["surf_sun_col"] = Color(1.0, 0.95, 0.84)
+			d["orb_sun_e"] = 4.80
+			d["surf_sun_e"] = 2.85
+			d["orb_sun_rot"] = Vector3(-24.0, -56.0, 0.0)
+			d["surf_sun_rot"] = Vector3(-32.0, -42.0, 0.0)
+			d["orb_fill_col"] = Color(0.28, 0.82, 1.0)
+			d["surf_fill_col"] = Color(0.32, 0.80, 0.96)
+			d["orb_fill_e"] = 0.15
+			d["surf_fill_e"] = 0.48
+		"bespin_sunset":
+			d["tex"] = "res://assets/planets/bespin_globe.jpg"
+			d["disc_r"] = 0.77
+			d["planet_dir"] = Vector3(-0.18, -0.32, -0.93).normalized()
+			d["planet_ang_rad"] = 0.64
+			d["planet_atmo_col"] = Color(1.0, 0.64, 0.30)
+			d["orbital_start"] = false
+			d["zenith_col"] = Color(0.14, 0.22, 0.44)
+			d["mid_col"] = Color(0.74, 0.36, 0.26)
+			d["horizon_col"] = Color(1.0, 0.66, 0.28)
+			d["ground_col"] = Color(0.58, 0.28, 0.14)
+			d["cloud_lit_col"] = Color(1.0, 0.88, 0.56)
+			d["cloud_shd_col"] = Color(0.32, 0.16, 0.22)
+			d["sun_dir"] = Vector3(-0.48, 0.24, -0.84)
+			d["sun_col"] = Color(1.0, 0.86, 0.50)
+			d["sun_size"] = 0.038
+			d["sun_gain"] = 3.6
+			d["cloud_cover"] = 0.58
+			d["cloud_scale"] = 1.9
+			d["cloud_sharpness"] = 0.40
+			d["mie_strength"] = 0.74
+			d["sky_gain"] = 0.88
+			d["surf_amb"] = 0.52
+			d["surf_exp"] = 0.94
+			d["fog_col"] = Color(1.0, 0.80, 0.54)
+			d["fog_density"] = 0.00022
+			d["fog_aerial"] = 0.88
+			d["fog_sun_scatter"] = 0.62
+			d["fog_energy"] = 1.38
+			d["fog_height"] = -30.0
+			d["fog_height_density"] = 0.0040
+			d["vol_fog_density"] = 0.00085
+			d["vol_fog_albedo"] = Color(1.0, 0.74, 0.40)
+			d["vol_fog_aniso"] = 0.72
+			d["surf_sun_col"] = Color(1.0, 0.82, 0.48)
+			d["surf_sun_e"] = 3.25
+			d["surf_sun_rot"] = Vector3(-22.0, -34.0, 0.0)
+			d["surf_fill_col"] = Color(1.0, 0.80, 0.56)
+			d["surf_fill_e"] = 1.15
+		"bespin_day":
+			d["tex"] = "res://assets/planets/bespin_globe.jpg"
+			d["disc_r"] = 0.77
+			d["planet_dir"] = Vector3(-0.18, -0.32, -0.93).normalized()
+			d["planet_ang_rad"] = 0.64
+			d["planet_atmo_col"] = Color(1.0, 0.74, 0.42)
+			d["orbital_start"] = false
+			d["zenith_col"] = Color(0.26, 0.56, 0.84)
+			d["mid_col"] = Color(0.84, 0.78, 0.62)
+			d["horizon_col"] = Color(1.0, 0.90, 0.66)
+			d["ground_col"] = Color(0.72, 0.56, 0.36)
+			d["cloud_lit_col"] = Color(1.0, 0.97, 0.86)
+			d["cloud_shd_col"] = Color(0.58, 0.46, 0.38)
+			d["sun_dir"] = Vector3(-0.36, 0.34, -0.87)
+			d["sun_col"] = Color(1.0, 0.95, 0.78)
+			d["sun_size"] = 0.042
+			d["sun_gain"] = 3.7
+			d["cloud_cover"] = 0.56
+			d["cloud_scale"] = 1.9
+			d["cloud_sharpness"] = 0.38
+			d["mie_strength"] = 0.72
+			d["sky_gain"] = 0.90
+			d["surf_amb"] = 0.54
+			d["surf_exp"] = 0.92
+			d["fog_col"] = Color(0.94, 0.94, 0.96)
+			d["fog_density"] = 0.00020
+			d["fog_aerial"] = 0.88
+			d["fog_sun_scatter"] = 0.45
+			d["fog_energy"] = 1.32
+			d["fog_height"] = -35.0
+			d["fog_height_density"] = 0.0034
+			d["vol_fog_density"] = 0.00075
+			d["vol_fog_albedo"] = Color(1.0, 0.88, 0.64)
+			d["vol_fog_aniso"] = 0.72
+			d["surf_sun_col"] = Color(1.0, 0.94, 0.76)
+			d["surf_sun_e"] = 3.20
+			d["surf_sun_rot"] = Vector3(-24.0, -28.0, 0.0)
+			d["surf_fill_col"] = Color(0.96, 0.94, 0.88)
+			d["surf_fill_e"] = 1.10
+		"hoth":
+			d["tex"] = "res://assets/planets/hoth_globe.jpg"
+			d["disc_r"] = 0.77
+			d["planet_dir"] = Vector3(0.08, -0.36, -0.93).normalized()
+			d["planet_ang_rad"] = 0.62
+			d["planet_atmo_col"] = Color(0.54, 0.84, 1.0)
+			d["orbital_start"] = false
+			d["zenith_col"] = Color(0.06, 0.30, 0.74)
+			d["mid_col"] = Color(0.32, 0.58, 0.88)
+			d["horizon_col"] = Color(0.86, 0.93, 0.99)
+			d["ground_col"] = Color(0.60, 0.72, 0.86)
+			d["cloud_lit_col"] = Color(1.0, 0.99, 0.98)
+			d["cloud_shd_col"] = Color(0.46, 0.60, 0.80)
+			d["sun_dir"] = Vector3(-0.42, 0.28, -0.86)
+			d["sun_col"] = Color(1.0, 0.98, 0.94)
+			d["sun_size"] = 0.012
+			d["sun_gain"] = 1.15
+			d["cloud_cover"] = 0.54
+			d["cloud_scale"] = 2.4
+			d["cloud_sharpness"] = 0.24
+			d["mie_strength"] = 0.34
+			d["sky_gain"] = 0.94
+			d["surf_amb"] = 0.38
+			d["surf_exp"] = 0.88
+			d["fog_col"] = Color(0.84, 0.90, 0.96)
+			d["fog_density"] = 0.00018
+			d["fog_aerial"] = 0.85
+			d["fog_sun_scatter"] = 0.36
+			d["fog_energy"] = 1.26
+			d["fog_height"] = -20.0
+			d["fog_height_density"] = 0.0032
+			d["vol_fog_density"] = 0.00046
+			d["vol_fog_albedo"] = Color(0.84, 0.90, 0.96)
+			d["vol_fog_aniso"] = 0.50
+			d["surf_sun_col"] = Color(0.98, 0.99, 1.0)
+			d["surf_sun_e"] = 3.10
+			d["surf_sun_rot"] = Vector3(-20.0, -48.0, 0.0)
+			d["surf_fill_col"] = Color(0.56, 0.78, 1.0)
+			d["surf_fill_e"] = 0.52
+		"geonosis":
+			d["tex"] = "res://assets/planets/geonosis_globe.jpg"
+			d["disc_r"] = 0.50
+			d["planet_dir"] = Vector3(0.08, -0.32, -0.94).normalized()
+			d["planet_ang_rad"] = 0.76
+			d["planet_gain"] = 1.18
+			d["planet_limb_gain"] = 0.28
+			d["planet_atmo_col"] = Color(0.95, 0.54, 0.24)
+			d["orbital_start"] = false
+			d["zenith_col"] = Color(0.56, 0.42, 0.18)
+			d["mid_col"] = Color(0.84, 0.66, 0.30)
+			d["horizon_col"] = Color(0.98, 0.84, 0.46)
+			d["ground_col"] = Color(0.52, 0.32, 0.16)
+			d["cloud_lit_col"] = Color(1.0, 0.90, 0.56)
+			d["cloud_shd_col"] = Color(0.54, 0.38, 0.18)
+			d["sun_dir"] = Vector3(-0.28, 0.26, -0.92)
+			d["sun_col"] = Color(1.0, 0.92, 0.60)
+			d["sun_size"] = 0.042
+			d["sun_gain"] = 3.8
+			d["cloud_cover"] = 0.64
+			d["cloud_scale"] = 1.9
+			d["cloud_sharpness"] = 0.34
+			d["mie_strength"] = 0.86
+			d["sky_gain"] = 1.04
+			d["surf_amb"] = 0.34
+			d["surf_exp"] = 0.94
+			d["fog_col"] = Color(0.95, 0.82, 0.50)
+			d["fog_density"] = 0.00058
+			d["fog_aerial"] = 0.78
+			d["fog_sun_scatter"] = 0.60
+			d["fog_energy"] = 1.32
+			d["fog_height"] = 25.0
+			d["fog_height_density"] = 0.0064
+			d["vol_fog_density"] = 0.0020
+			d["vol_fog_albedo"] = Color(0.95, 0.80, 0.44)
+			d["vol_fog_aniso"] = 0.76
+			d["surf_sun_col"] = Color(1.0, 0.88, 0.56)
+			d["surf_sun_e"] = 3.25
+			d["surf_sun_rot"] = Vector3(-18.0, 38.0, 0.0)
+			d["surf_fill_col"] = Color(0.86, 0.68, 0.40)
+			d["surf_fill_e"] = 0.52
+		"tatooine":
+			d["tex"] = "res://assets/planets/tatooine_globe.jpg"
+			d["disc_r"] = 0.83
+			d["planet_dir"] = Vector3(0.12, -0.36, -0.92).normalized()
+			d["planet_ang_rad"] = 0.62
+			d["planet_atmo_col"] = Color(0.95, 0.72, 0.38)
+			d["orbital_start"] = false
+			d["zenith_col"] = Color(0.06, 0.26, 0.72)
+			d["mid_col"] = Color(0.30, 0.56, 0.86)
+			d["horizon_col"] = Color(0.98, 0.84, 0.58)
+			d["ground_col"] = Color(0.72, 0.52, 0.28)
+			d["cloud_lit_col"] = Color(1.0, 0.94, 0.78)
+			d["cloud_shd_col"] = Color(0.58, 0.56, 0.58)
+			d["sun_dir"] = Vector3(-0.34, 0.24, -0.91)
+			d["sun_col"] = Color(1.0, 0.96, 0.82)
+			d["sun_size"] = 0.026
+			d["sun_gain"] = 3.8
+			d["sun2_dir"] = Vector3(-0.25, 0.30, -0.92)
+			d["sun2_col"] = Color(1.0, 0.66, 0.36)
+			d["sun2_strength"] = 1.0
+			d["cloud_cover"] = 0.0
+			d["cloud_scale"] = 2.6
+			d["cloud_sharpness"] = 0.34
+			d["mie_strength"] = 0.74
+			d["sky_gain"] = 0.96
+			d["surf_amb"] = 0.28
+			d["surf_exp"] = 0.88
+			d["fog_col"] = Color(0.98, 0.88, 0.68)
+			d["fog_density"] = 0.00019
+			d["fog_aerial"] = 0.82
+			d["fog_sun_scatter"] = 0.52
+			d["fog_energy"] = 1.28
+			d["fog_height"] = -25.0
+			d["fog_height_density"] = 0.0044
+			d["vol_fog_density"] = 0.00065
+			d["vol_fog_albedo"] = Color(1.0, 0.80, 0.52)
+			d["surf_sun_col"] = Color(1.0, 0.88, 0.66)
+			d["surf_sun_e"] = 2.85
+			d["surf_sun_rot"] = Vector3(-26.0, -52.0, 0.0)
+			d["surf_fill_col"] = Color(0.50, 0.74, 1.0)
+			d["surf_fill_e"] = 0.44
+		"sullust":
+			d["tex"] = "res://assets/planets/sullust_globe.jpg"
+			d["disc_r"] = 0.82
+			d["planet_dir"] = Vector3(-0.12, -0.34, -0.93).normalized()
+			d["planet_ang_rad"] = 0.62
+			d["planet_atmo_col"] = Color(1.0, 0.42, 0.14)
+			d["orbital_start"] = false
+			d["zenith_col"] = Color(0.08, 0.04, 0.05)
+			d["mid_col"] = Color(0.32, 0.10, 0.06)
+			d["horizon_col"] = Color(0.86, 0.34, 0.10)
+			d["ground_col"] = Color(0.30, 0.06, 0.02)
+			d["cloud_lit_col"] = Color(1.0, 0.54, 0.20)
+			d["cloud_shd_col"] = Color(0.14, 0.07, 0.07)
+			d["sun_dir"] = Vector3(-0.30, 0.18, -0.94)
+			d["sun_col"] = Color(1.0, 0.52, 0.18)
+			d["cloud_cover"] = 0.72
+			d["cloud_scale"] = 2.2
+			d["mie_strength"] = 0.90
+			d["surf_exp"] = 0.92
+			d["fog_col"] = Color(0.72, 0.26, 0.08)
+			d["fog_density"] = 0.00032
+			d["vol_fog_density"] = 0.0016
+			d["vol_fog_albedo"] = Color(0.95, 0.38, 0.14)
+			d["vol_fog_aniso"] = 0.74
+			d["surf_sun_col"] = Color(1.0, 0.58, 0.28)
+			d["surf_sun_e"] = 2.85
+			d["surf_sun_rot"] = Vector3(-18.0, -34.0, 0.0)
+			d["surf_fill_col"] = Color(0.92, 0.32, 0.10)
+			d["surf_fill_e"] = 0.48
+		"kessel":
+			d["tex"] = "res://assets/planets/tatooine_globe.jpg"
+			d["disc_r"] = 0.83
+			d["planet_dir"] = Vector3(-0.18, -0.34, -0.92).normalized()
+			d["planet_ang_rad"] = 0.60
+			d["planet_atmo_col"] = Color(0.95, 0.70, 0.36)
+			d["orbital_start"] = false
+			d["zenith_col"] = Color(0.24, 0.14, 0.12)
+			d["mid_col"] = Color(0.56, 0.36, 0.18)
+			d["horizon_col"] = Color(0.92, 0.68, 0.34)
+			d["ground_col"] = Color(0.36, 0.20, 0.09)
+			d["cloud_lit_col"] = Color(1.0, 0.82, 0.48)
+			d["cloud_shd_col"] = Color(0.30, 0.18, 0.12)
+			d["cloud_cover"] = 0.56
+			d["mie_strength"] = 0.85
+			d["fog_col"] = Color(0.84, 0.58, 0.28)
+			d["fog_density"] = 0.00028
+			d["vol_fog_density"] = 0.0014
+			d["vol_fog_albedo"] = Color(0.94, 0.68, 0.38)
+			d["vol_fog_aniso"] = 0.74
+			d["surf_sun_col"] = Color(1.0, 0.82, 0.52)
+			d["surf_sun_e"] = 2.75
+			d["surf_sun_rot"] = Vector3(-22.0, 38.0, 0.0)
+			d["surf_fill_col"] = Color(0.84, 0.62, 0.36)
+			d["surf_fill_e"] = 0.42
+		"mon_calamari":
+			d["tex"] = "res://assets/planets/kamino_globe.jpg"
+			d["disc_r"] = 0.92
+			d["orbital_start"] = false
+		"corellia":
+			d["tex"] = "res://assets/planets/corellia_globe.jpg"
+			d["disc_r"] = 0.83
+			d["orbital_start"] = false
+		"chandrila", "thyferra":
+			d["tex"] = "res://assets/planets/endor_globe.jpg"
+			d["disc_r"] = 0.82
+			d["orbital_start"] = false
+		"jade_moon":
+			d["tex"] = "res://assets/planets/jade_moon_globe.jpg"
+			d["disc_r"] = 0.50
+			d["planet_dir"] = Vector3(0.20, -0.34, -0.92).normalized()
+			d["planet_ang_rad"] = 0.74
+			d["planet_gain"] = 1.18
+			d["planet_limb_gain"] = 0.22
+			d["planet_atmo_col"] = Color(0.32, 0.92, 0.74)
+			d["nebula_a"] = Color(0.04, 0.16, 0.24)
+			d["nebula_b"] = Color(0.08, 0.24, 0.18)
+			d["orb_amb"] = 0.09
+			d["orb_exp"] = 1.05
+			d["orb_sun_col"] = Color(0.96, 1.0, 0.92)
+			d["orb_sun_e"] = 4.65
+			d["orb_fill_e"] = 0.15
+		"mandalore":
+			d["tex"] = "res://assets/planets/mandalore_globe.jpg"
+			d["disc_r"] = 0.80
+			d["planet_dir"] = Vector3(0.08, -0.34, -0.94).normalized()
+			d["planet_ang_rad"] = 0.64
+			d["planet_atmo_col"] = Color(0.95, 0.44, 0.16)
+			d["orbital_start"] = false
+			d["zenith_col"] = Color(0.05, 0.06, 0.11)
+			d["mid_col"] = Color(0.24, 0.12, 0.10)
+			d["horizon_col"] = Color(0.76, 0.30, 0.10)
+			d["ground_col"] = Color(0.14, 0.06, 0.04)
+			d["cloud_lit_col"] = Color(0.96, 0.46, 0.18)
+			d["cloud_shd_col"] = Color(0.12, 0.08, 0.10)
+			d["sun_dir"] = Vector3(-0.32, 0.18, -0.93)
+			d["sun_col"] = Color(1.0, 0.56, 0.22)
+			d["sun_size"] = 0.010
+			d["sun_gain"] = 0.16
+			d["cloud_cover"] = 0.76
+			d["cloud_scale"] = 2.0
+			d["mie_strength"] = 0.35
+			d["sky_gain"] = 0.86
+			d["surf_amb"] = 0.36
+			d["surf_exp"] = 0.94
+			d["fog_col"] = Color(0.18, 0.11, 0.10)
+			d["fog_density"] = 0.00014
+			d["fog_aerial"] = 0.72
+			d["fog_sun_scatter"] = 0.36
+			d["fog_energy"] = 0.92
+			d["fog_height"] = -40.0
+			d["fog_height_density"] = 0.0014
+			d["vol_fog_density"] = 0.0009
+			d["vol_fog_albedo"] = Color(0.22, 0.16, 0.14)
+			d["vol_fog_aniso"] = 0.58
+			d["surf_sun_col"] = Color(1.0, 0.62, 0.30)
+			d["surf_sun_e"] = 2.95
+			d["surf_sun_rot"] = Vector3(-22.0, -40.0, 0.0)
+			d["surf_fill_col"] = Color(0.36, 0.42, 0.54)
+			d["surf_fill_e"] = 0.46
+		"balmorra":
+			d["tex"] = "res://assets/planets/balmorra_globe.jpg"
+			d["disc_r"] = 0.75
+			d["planet_dir"] = Vector3(0.22, -0.38, -0.90).normalized()
+			d["planet_ang_rad"] = 0.62
+			d["planet_gain"] = 1.16
+			d["planet_atmo_col"] = Color(0.88, 0.64, 0.34)
+			d["nebula_a"] = Color(0.08, 0.12, 0.22)
+			d["nebula_b"] = Color(0.22, 0.12, 0.08)
+			d["orb_amb"] = 0.09
+			d["orb_exp"] = 1.05
+			d["orb_sun_col"] = Color(1.0, 0.88, 0.72)
+			d["orb_sun_e"] = 4.60
+			d["orb_fill_e"] = 0.14
+		"kamino":
+			d["tex"] = "res://assets/planets/kamino_globe.jpg"
+			d["disc_r"] = 0.86
+			d["planet_dir"] = Vector3(0.06, -0.34, -0.94).normalized()
+			d["planet_ang_rad"] = 0.64
+			d["planet_atmo_col"] = Color(0.32, 0.62, 0.92)
+			d["orbital_start"] = false
+			d["zenith_col"] = Color(0.04, 0.08, 0.16)
+			d["mid_col"] = Color(0.11, 0.19, 0.30)
+			d["horizon_col"] = Color(0.24, 0.34, 0.46)
+			d["ground_col"] = Color(0.05, 0.10, 0.18)
+			d["cloud_lit_col"] = Color(0.46, 0.56, 0.70)
+			d["cloud_shd_col"] = Color(0.07, 0.11, 0.18)
+			d["sun_dir"] = Vector3(-0.34, 0.30, -0.89)
+			d["sun_col"] = Color(0.76, 0.88, 1.0)
+			d["sun_size"] = 0.016
+			d["sun_gain"] = 1.4
+			d["cloud_cover"] = 0.84
+			d["cloud_scale"] = 2.0
+			d["cloud_sharpness"] = 0.32
+			d["mie_strength"] = 0.45
+			d["sky_gain"] = 0.92
+			d["surf_amb"] = 0.46
+			d["surf_exp"] = 1.08
+			d["fog_col"] = Color(0.24, 0.34, 0.46)
+			d["fog_density"] = 0.00055
+			d["fog_aerial"] = 0.86
+			d["fog_sun_scatter"] = 0.32
+			d["fog_energy"] = 1.18
+			d["fog_height"] = -40.0
+			d["fog_height_density"] = 0.0046
+			d["vol_fog_density"] = 0.0014
+			d["vol_fog_albedo"] = Color(0.28, 0.40, 0.56)
+			d["vol_fog_aniso"] = 0.58
+			d["surf_sun_col"] = Color(0.72, 0.84, 1.0)
+			d["surf_sun_e"] = 2.35
+			d["surf_sun_rot"] = Vector3(-28.0, -34.0, 0.0)
+			d["surf_fill_col"] = Color(0.28, 0.54, 0.82)
+			d["surf_fill_e"] = 0.95
+		"umbara":
+			d["tex"] = "res://assets/planets/umbara_globe.jpg"
+			d["disc_r"] = 0.84
+			d["planet_dir"] = Vector3(-0.08, -0.32, -0.94).normalized()
+			d["planet_ang_rad"] = 0.62
+			d["planet_atmo_col"] = Color(0.46, 0.28, 0.92)
+			d["orbital_start"] = false
+			d["zenith_col"] = Color(0.012, 0.018, 0.048)
+			d["mid_col"] = Color(0.032, 0.048, 0.112)
+			d["horizon_col"] = Color(0.072, 0.102, 0.205)
+			d["ground_col"] = Color(0.042, 0.062, 0.135)
+			d["cloud_lit_col"] = Color(0.18, 0.22, 0.36)
+			d["cloud_shd_col"] = Color(0.02, 0.03, 0.07)
+			d["sun_dir"] = Vector3(-0.22, 0.28, -0.93)
+			d["sun_col"] = Color(0.52, 0.66, 0.96)
+			d["sun_size"] = 0.012
+			d["sun_gain"] = 0.12
+			d["cloud_cover"] = 0.88
+			d["cloud_scale"] = 2.1
+			d["cloud_sharpness"] = 0.26
+			d["mie_strength"] = 0.20
+			d["sky_gain"] = 0.60
+			d["surf_amb"] = 0.13
+			d["surf_exp"] = 1.02
+			d["fog_col"] = Color(0.065, 0.095, 0.195)
+			d["fog_density"] = 0.00072
+			d["fog_aerial"] = 0.90
+			d["fog_sun_scatter"] = 0.14
+			d["fog_energy"] = 0.72
+			d["fog_height"] = -22.0
+			d["fog_height_density"] = 0.0095
+			d["fog_sky_affect"] = 0.55
+			d["vol_fog_density"] = 0.0028
+			d["vol_fog_albedo"] = Color(0.11, 0.16, 0.32)
+			d["vol_fog_aniso"] = 0.65
+			d["surf_sun_col"] = Color(0.54, 0.66, 0.96)
+			d["surf_sun_e"] = 0.58
+			d["surf_sun_rot"] = Vector3(-34.0, 28.0, 0.0)
+			d["surf_fill_col"] = Color(0.20, 0.56, 0.94)
+			d["surf_fill_e"] = 0.22
+		"atollon":
+			d["tex"] = "res://assets/planets/atollon_globe.jpg"
+			d["disc_r"] = 0.78
+			d["planet_dir"] = Vector3(-0.24, -0.44, -0.86).normalized()
+			d["planet_ang_rad"] = 0.66
+			d["planet_gain"] = 1.16
+			d["planet_limb_gain"] = 0.72
+			d["planet_atmo_col"] = Color(0.95, 0.54, 0.30)
+			d["nebula_a"] = Color(0.06, 0.11, 0.24)
+			d["nebula_b"] = Color(0.24, 0.10, 0.08)
+			d["orb_amb"] = 0.09
+			d["orb_exp"] = 1.05
+			d["orb_sun_col"] = Color(1.0, 0.92, 0.80)
+			d["orb_sun_e"] = 4.75
+			d["orb_sun_rot"] = Vector3(-22.0, -58.0, 0.0)
+			d["orb_fill_col"] = Color(0.42, 0.66, 0.98)
+			d["orb_fill_e"] = 0.15
+		"hoth_asteroids":
+			d["tex"] = "res://assets/planets/hoth_globe.jpg"
+			d["disc_r"] = 0.78
+			d["planet_dir"] = Vector3(0.44, -0.22, -0.87).normalized()
+			d["planet_ang_rad"] = 0.42
+			d["planet_gain"] = 1.08
+			d["planet_limb_gain"] = 0.74
+			d["planet_atmo_col"] = Color(0.48, 0.82, 1.0)
+			d["nebula_a"] = Color(0.06, 0.16, 0.34)
+			d["nebula_b"] = Color(0.10, 0.14, 0.28)
+			d["nebula_strength"] = 0.72
+			d["orb_amb"] = 0.11
+			d["orb_exp"] = 1.06
+			d["orb_sun_col"] = Color(0.94, 0.97, 1.0)
+			d["orb_sun_e"] = 4.95
+			d["orb_sun_rot"] = Vector3(-18.0, -64.0, 0.0)
+			d["orb_fill_col"] = Color(0.36, 0.72, 1.0)
+			d["orb_fill_e"] = 0.18
+		"jakku":
+			d["tex"] = "res://assets/planets/jakku_globe.jpg"
+			d["disc_r"] = 0.82
+			d["planet_dir"] = Vector3(0.16, -0.34, -0.92).normalized()
+			d["planet_ang_rad"] = 0.60
+			d["planet_atmo_col"] = Color(0.98, 0.78, 0.46)
+			d["orbital_start"] = false
+			d["zenith_col"] = Color(0.28, 0.40, 0.62)
+			d["mid_col"] = Color(0.76, 0.64, 0.46)
+			d["horizon_col"] = Color(0.94, 0.80, 0.54)
+			d["ground_col"] = Color(0.68, 0.52, 0.30)
+			d["cloud_lit_col"] = Color(1.0, 0.94, 0.78)
+			d["cloud_shd_col"] = Color(0.56, 0.44, 0.32)
+			d["sun_dir"] = Vector3(-0.36, 0.28, -0.89)
+			d["sun_col"] = Color(1.0, 0.94, 0.76)
+			d["sun_size"] = 0.032
+			d["sun_gain"] = 3.4
+			d["cloud_cover"] = 0.28
+			d["cloud_scale"] = 2.4
+			d["cloud_sharpness"] = 0.26
+			d["mie_strength"] = 0.68
+			d["sky_gain"] = 0.96
+			d["surf_amb"] = 0.36
+			d["surf_exp"] = 0.92
+			d["fog_col"] = Color(0.92, 0.78, 0.52)
+			d["fog_density"] = 0.00042
+			d["fog_aerial"] = 0.86
+			d["fog_sun_scatter"] = 0.54
+			d["fog_energy"] = 1.28
+			d["fog_height"] = -10.0
+			d["fog_height_density"] = 0.0065
+			d["vol_fog_density"] = 0.00110
+			d["vol_fog_albedo"] = Color(0.96, 0.80, 0.52)
+			d["vol_fog_aniso"] = 0.68
+			d["surf_sun_col"] = Color(1.0, 0.90, 0.68)
+			d["surf_sun_e"] = 3.15
+			d["surf_sun_rot"] = Vector3(-22.0, -42.0, 0.0)
+			d["surf_fill_col"] = Color(0.92, 0.76, 0.52)
+			d["surf_fill_e"] = 0.82
+		"hangar_rebel", "hangar":
+			d["tex"] = "res://assets/planets/endor_globe.jpg"
+			d["disc_r"] = 0.82
+			d["planet_dir"] = Vector3(0.46, -0.18, -0.87).normalized()
+			d["planet_ang_rad"] = 0.34
+			d["planet_gain"] = 0.92
+			d["planet_atmo_col"] = Color(0.28, 0.66, 1.0)
+			d["nebula_a"] = Color(0.03, 0.08, 0.18)
+			d["nebula_b"] = Color(0.07, 0.05, 0.14)
+			d["orb_amb"] = 0.24
+			d["orb_exp"] = 1.04
+			d["orb_sun_e"] = 2.6
+			d["orb_fill_e"] = 0.42
+		"hangar_venator":
+			d["tex"] = "res://assets/planets/coruscant_globe.jpg"
+			d["disc_r"] = 0.88
+			d["planet_dir"] = Vector3(0.32, -0.22, -0.92).normalized()
+			d["planet_ang_rad"] = 0.46
+			d["planet_gain"] = 1.02
+			d["planet_atmo_col"] = Color(0.42, 0.64, 0.98)
+			d["orb_amb"] = 0.24
+			d["orb_exp"] = 1.04
+			d["orb_sun_e"] = 2.6
+			d["orb_fill_e"] = 0.42
+		"hangar_imperial":
+			d["tex"] = "res://assets/planets/endor_globe.jpg"
+			d["disc_r"] = 0.82
+			d["planet_dir"] = Vector3(-0.42, -0.20, -0.88).normalized()
+			d["planet_ang_rad"] = 0.30
+			d["planet_gain"] = 0.85
+			d["planet_atmo_col"] = Color(0.24, 0.56, 0.92)
+			d["nebula_a"] = Color(0.02, 0.06, 0.14)
+			d["nebula_b"] = Color(0.05, 0.07, 0.16)
+			d["orb_amb"] = 0.22
+			d["orb_exp"] = 1.04
+			d["orb_sun_e"] = 2.5
+			d["orb_fill_e"] = 0.40
+		_:
+			d["tex"] = "res://assets/planets/coruscant_globe.jpg"
+			d["disc_r"] = 0.88
+	return d
+
+func is_mobile_gfx() -> bool:
+	return SquadronState.is_mobile_mode()
+
+func get_mobile_gfx_spec() -> Dictionary:
+	match SquadronState.mobile_gfx_quality:
+		"performance":
+			return {"scale": 0.70, "min_scale": 0.58, "msaa": Viewport.MSAA_DISABLED, "shadow_size": 512, "shadow_splits": DirectionalLight3D.SHADOW_ORTHOGONAL, "shadow_dist": 420.0, "shadow_blur": 0.4}
+		"high":
+			return {"scale": 0.90, "min_scale": 0.74, "msaa": Viewport.MSAA_2X, "shadow_size": 1024, "shadow_splits": DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS, "shadow_dist": 950.0, "shadow_blur": 0.7}
+		_:
+			return {"scale": 0.80, "min_scale": 0.64, "msaa": Viewport.MSAA_DISABLED, "shadow_size": 1024, "shadow_splits": DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS, "shadow_dist": 680.0, "shadow_blur": 0.55}
+
+func apply_mobile_graphics(world_env: WorldEnvironment, key_sun: DirectionalLight3D, vp: Viewport = null) -> void:
+	if not is_mobile_gfx() or VRManager.is_vr_or_preview():
+		return
+	var spec: Dictionary = get_mobile_gfx_spec()
+	var target_vp: Viewport = vp if vp != null else get_viewport()
+	if target_vp != null:
+		target_vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+		target_vp.scaling_3d_scale = float(spec["scale"])
+		target_vp.msaa_3d = int(spec["msaa"])
+		target_vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
+	RenderingServer.directional_shadow_atlas_set_size(int(spec["shadow_size"]), true)
+	if world_env != null and world_env.environment != null:
+		var env: Environment = world_env.environment
+		env.ssao_enabled = false
+		env.ssil_enabled = false
+		env.ssr_enabled = false
+		env.glow_enabled = true
+		env.set_glow_level(4, 0.0)
+		env.set_glow_level(5, 0.0)
+	if key_sun != null:
+		key_sun.directional_shadow_mode = int(spec["shadow_splits"])
+		key_sun.directional_shadow_max_distance = float(spec["shadow_dist"])
+		key_sun.shadow_blur = float(spec["shadow_blur"])
+
+func apply_theater(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fill_light: DirectionalLight3D, theater: String) -> void:
+	var p := get_theater_profile(theater)
+	var orb_start: bool = bool(p.get("orbital_start", true))
+	var atmo_b: float = 0.0 if orb_start else 1.0
+	var is_mob: bool = is_mobile_gfx()
+
+	var env := Environment.new()
+	env.tonemap_mode = Environment.TONE_MAPPER_AGX
+	env.tonemap_exposure = float(p["orb_exp"] if orb_start else p["surf_exp"])
+	env.adjustment_enabled = true
+	env.adjustment_contrast = 1.12
+	env.adjustment_saturation = 1.16
+	env.adjustment_brightness = 1.02
+
+	env.glow_enabled = true
+	env.glow_normalized = true
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
+	env.glow_hdr_threshold = 1.45
+	env.glow_intensity = 0.42
+	env.glow_strength = 0.85
+	env.glow_bloom = 0.08
+	env.set_glow_level(0, 0.0)
+	env.set_glow_level(1, 0.55)
+	env.set_glow_level(2, 1.0)
+	env.set_glow_level(3, 0.85)
+	env.set_glow_level(4, 0.0 if is_mob else 0.55)
+	env.set_glow_level(5, 0.0 if is_mob else 0.30)
+
+	env.ssao_enabled = not is_mob
+	env.ssao_radius = 1.4
+	env.ssao_intensity = 1.6
+	env.ssil_enabled = not is_mob
+	env.ssil_intensity = 0.78
+	env.ssr_enabled = not is_mob
+	env.ssr_max_steps = 48
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	env.ambient_light_energy = float(p["orb_amb"] if orb_start else p["surf_amb"])
+
+	if orb_start:
+		env.fog_enabled = false
+		if not is_mob:
+			env.volumetric_fog_enabled = theater.begins_with("hangar")
+			if theater.begins_with("hangar"):
+				env.volumetric_fog_density = 0.0022
+				env.volumetric_fog_albedo = Color(0.68, 0.80, 0.96)
+				env.volumetric_fog_anisotropy = 0.65
+				env.volumetric_fog_length = 80.0
+				env.volumetric_fog_sky_affect = 0.08
+	else:
+		env.fog_enabled = true
+		env.fog_light_color = p["fog_col"]
+		env.fog_light_energy = float(p.get("fog_energy", 1.30))
+		env.fog_sun_scatter = float(p.get("fog_sun_scatter", 0.45))
+		env.fog_density = float(p["fog_density"])
+		env.fog_aerial_perspective = float(p["fog_aerial"])
+		env.fog_height = float(p["fog_height"])
+		env.fog_height_density = float(p["fog_height_density"])
+		env.fog_sky_affect = float(p.get("fog_sky_affect", 0.08))
+		if not is_mob:
+			env.volumetric_fog_enabled = true
+			env.volumetric_fog_density = float(p["vol_fog_density"])
+			env.volumetric_fog_albedo = p["vol_fog_albedo"]
+			env.volumetric_fog_anisotropy = float(p["vol_fog_aniso"])
+			env.volumetric_fog_length = 1550.0
+			env.volumetric_fog_sky_affect = 0.10
+
+	key_sun.shadow_enabled = true
+	if is_mob:
+		var mspec: Dictionary = get_mobile_gfx_spec()
+		key_sun.directional_shadow_mode = int(mspec["shadow_splits"])
+		key_sun.directional_shadow_max_distance = float(mspec["shadow_dist"])
+		key_sun.shadow_blur = float(mspec["shadow_blur"])
+		key_sun.shadow_normal_bias = 1.6
+	else:
+		key_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+		if orb_start and not theater.begins_with("hangar"):
+			key_sun.directional_shadow_max_distance = 2400.0
+			key_sun.shadow_blur = 0.65
+			key_sun.shadow_normal_bias = 1.2
+		else:
+			key_sun.directional_shadow_max_distance = 1600.0
+			key_sun.shadow_blur = 1.1
+			key_sun.shadow_normal_bias = 1.4
+	var sun_rot: Vector3 = p["orb_sun_rot"] if orb_start else p["surf_sun_rot"]
+	var space_sun_v: Vector3 = (Basis.from_euler(Vector3(deg_to_rad(sun_rot.x), deg_to_rad(sun_rot.y), deg_to_rad(sun_rot.z))) * Vector3(0.0, 0.0, 1.0)).normalized()
+	key_sun.light_color = p["orb_sun_col"] if orb_start else p["surf_sun_col"]
+	key_sun.light_energy = float(p["orb_sun_e"] if orb_start else p["surf_sun_e"])
+	key_sun.rotation_degrees = sun_rot
+
+	fill_light.shadow_enabled = false
+	fill_light.light_color = p["orb_fill_col"] if orb_start else p["surf_fill_col"]
+	fill_light.light_energy = float(p["orb_fill_e"] if orb_start else p["surf_fill_e"])
+	fill_light.rotation_degrees = Vector3(24.0, 128.0, 0.0) if orb_start else Vector3(16.0, 134.0, 0.0)
+
+	var sky := Sky.new()
+	var sm := ShaderMaterial.new()
+	sm.shader = _unified_sky_shader
+	sm.set_shader_parameter("nebula_a", p["nebula_a"])
+	sm.set_shader_parameter("nebula_b", p["nebula_b"])
+	sm.set_shader_parameter("haze_tint", p["haze_tint"])
+	sm.set_shader_parameter("nebula_strength", float(p["nebula_strength"]))
+
+	var ptex := _load_tex(str(p["tex"]))
+	if ptex != null:
+		sm.set_shader_parameter("planet_tex", ptex)
+		sm.set_shader_parameter("planet_enabled", 1.0)
+	else:
+		sm.set_shader_parameter("planet_enabled", 0.0)
+	sm.set_shader_parameter("planet_alpha", 1.0 if orb_start else 0.0)
+	sm.set_shader_parameter("planet_dir", p["planet_dir"])
+	sm.set_shader_parameter("planet_roll", float(p["planet_roll"]))
+	sm.set_shader_parameter("planet_ang_rad", float(p["planet_ang_rad"]))
+	sm.set_shader_parameter("planet_disc_r", float(p["disc_r"]))
+	sm.set_shader_parameter("planet_gain", float(p["planet_gain"]))
+	sm.set_shader_parameter("planet_limb_gain", float(p["planet_limb_gain"]))
+	sm.set_shader_parameter("planet_atmo_col", p["planet_atmo_col"])
+	sm.set_shader_parameter("planet_sun_dir", space_sun_v)
+	sm.set_shader_parameter("space_sun_dir", space_sun_v)
+	sm.set_shader_parameter("space_sun_col", p["orb_sun_col"])
+	sm.set_shader_parameter("space_sun_gain", 0.0 if theater == "hangar" else 1.0)
+	sm.set_shader_parameter("planet_shield_strength", float(p["planet_shield"]))
+
+	var m_path: String = str(p.get("moon_tex", ""))
+	if not m_path.is_empty():
+		var mtex := _load_tex(m_path)
+		if mtex != null:
+			sm.set_shader_parameter("moon_tex", mtex)
+			sm.set_shader_parameter("moon_enabled", 1.0)
+			sm.set_shader_parameter("moon_dir", p["moon_dir"])
+			sm.set_shader_parameter("moon_ang_rad", float(p["moon_ang_rad"]))
+			sm.set_shader_parameter("moon_disc_r", float(p["moon_disc_r"]))
+			sm.set_shader_parameter("moon_gain", float(p["moon_gain"]))
+			sm.set_shader_parameter("moon_atmo_col", p["moon_atmo_col"])
+	else:
+		sm.set_shader_parameter("moon_enabled", 0.0)
+
+	var sky_map := {
+		"hoth": "res://assets/skyboxes/sky_hoth.jpg",
+		"bespin_sunset": "res://assets/skyboxes/sky_bespin_sunset.jpg",
+		"bespin_day": "res://assets/skyboxes/sky_bespin_day.jpg",
+		"scarif": "res://assets/skyboxes/sky_scarif.jpg",
+		"chandrila": "res://assets/skyboxes/sky_scarif.jpg",
+		"corellia": "res://assets/skyboxes/sky_scarif.jpg",
+		"thyferra": "res://assets/skyboxes/sky_scarif.jpg",
+		"mon_calamari": "res://assets/skyboxes/sky_scarif.jpg",
+		"geonosis": "res://assets/skyboxes/sky_geonosis.jpg",
+		"kessel": "res://assets/skyboxes/sky_geonosis.jpg",
+		"sullust": "res://assets/skyboxes/sky_sullust.jpg",
+		"mandalore": "res://assets/skyboxes/sky_mandalore.jpg",
+		"jakku": "res://assets/skyboxes/sky_geonosis.jpg",
+	}
+	var stex_path: String = str(sky_map.get(theater, ""))
+	var stex: Texture2D = _load_tex(stex_path) if not stex_path.is_empty() else null
+	if stex != null:
+		sm.set_shader_parameter("atmo_sky_tex", stex)
+		sm.set_shader_parameter("atmo_sky_tex_enabled", 1.0)
+	else:
+		sm.set_shader_parameter("atmo_sky_tex_enabled", 0.0)
+
+	sm.set_shader_parameter("atmo_blend", atmo_b)
+	sm.set_shader_parameter("cloud_veil", 0.0)
+	sm.set_shader_parameter("zenith_col", p["zenith_col"])
+	sm.set_shader_parameter("mid_col", p["mid_col"])
+	sm.set_shader_parameter("horizon_col", p["horizon_col"])
+	sm.set_shader_parameter("ground_col", p["ground_col"])
+	sm.set_shader_parameter("cloud_lit_col", p["cloud_lit_col"])
+	sm.set_shader_parameter("cloud_shd_col", p["cloud_shd_col"])
+	sm.set_shader_parameter("sun_dir", p["sun_dir"])
+	sm.set_shader_parameter("sun_col", p["sun_col"])
+	sm.set_shader_parameter("sun_size", float(p["sun_size"]))
+	sm.set_shader_parameter("sun_gain", float(p["sun_gain"]))
+	sm.set_shader_parameter("sun2_dir", p["sun2_dir"])
+	sm.set_shader_parameter("sun2_col", p["sun2_col"])
+	sm.set_shader_parameter("sun2_strength", float(p["sun2_strength"]))
+	sm.set_shader_parameter("cloud_cover", float(p["cloud_cover"]))
+	sm.set_shader_parameter("cloud_scale", float(p["cloud_scale"]))
+	sm.set_shader_parameter("cloud_sharpness", float(p["cloud_sharpness"]))
+	sm.set_shader_parameter("mie_strength", float(p["mie_strength"]))
+	sm.set_shader_parameter("sky_gain", float(p["sky_gain"]))
+
+	sky.sky_material = sm
+	env.background_mode = Environment.BG_SKY
+	env.sky = sky
+	world_env.environment = env
+
+func _disable_shadow_recursive(node: Node) -> void:
+	if node is GeometryInstance3D:
+		(node as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for ch in node.get_children():
+		_disable_shadow_recursive(ch)
+
+func _add_sky_cap_glows(cap_node: Node3D, extent: float, glow_col: Color, offsets: Array) -> void:
+	var gmat := StandardMaterial3D.new()
+	gmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	gmat.albedo_color = glow_col
+	gmat.emission_enabled = true
+	gmat.emission = glow_col
+	gmat.emission_energy_multiplier = 4.6
+	for ov in offsets:
+		var o: Vector3 = ov
+		var mi := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = extent * 0.036
+		sm.height = extent * 0.072
+		sm.radial_segments = 10
+		sm.rings = 6
+		mi.mesh = sm
+		mi.position = o * extent
+		mi.material_override = gmat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		cap_node.add_child(mi)
+
+func _apply_skybox_aerial_perspective(node: Node, sdir: Vector3, scol: Color, haze_low: Color, haze_high: Color, atmo_d: float, min_f: float, max_f: float, mie_g: float) -> void:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.mesh != null:
+			var h_alb := _load_tex("res://assets/textures/imperial_hull_albedo.jpg")
+			var h_nrm := _load_tex("res://assets/textures/imperial_hull_normal.jpg")
+			for s in range(mi.mesh.get_surface_count()):
+				var mat := mi.get_active_material(s)
+				var b_tex: Texture2D = null
+				var b_col := Color(0.76, 0.79, 0.84)
+				if mat is StandardMaterial3D:
+					var sm := mat as StandardMaterial3D
+					var mlow := sm.resource_name.to_lower()
+					if sm.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED or ("glow" in mlow) or ("engine" in mlow):
+						continue
+					b_tex = sm.albedo_texture
+					b_col = sm.albedo_color
+				var sh_mat := ShaderMaterial.new()
+				sh_mat.shader = _skybox_cap_atmo_shader
+				if b_tex != null:
+					sh_mat.set_shader_parameter("base_tex", b_tex)
+					sh_mat.set_shader_parameter("has_base_tex", 1.0)
+				else:
+					sh_mat.set_shader_parameter("has_base_tex", 0.0)
+				sh_mat.set_shader_parameter("base_col", b_col)
+				if h_alb != null:
+					sh_mat.set_shader_parameter("hull_tex", h_alb)
+				if h_nrm != null:
+					sh_mat.set_shader_parameter("hull_norm", h_nrm)
+				sh_mat.set_shader_parameter("tri_scale", 0.0045)
+				sh_mat.set_shader_parameter("sun_dir", sdir.normalized())
+				sh_mat.set_shader_parameter("sun_col", scol)
+				sh_mat.set_shader_parameter("haze_low_col", haze_low)
+				sh_mat.set_shader_parameter("haze_high_col", haze_high)
+				sh_mat.set_shader_parameter("atmo_density", atmo_d)
+				sh_mat.set_shader_parameter("min_fade", min_f)
+				sh_mat.set_shader_parameter("max_fade", max_f)
+				sh_mat.set_shader_parameter("mie_gain", mie_g)
+				sh_mat.set_shader_parameter("detail_blend", 0.58)
+				mi.set_surface_override_material(s, sh_mat)
+	for ch in node.get_children():
+		_apply_skybox_aerial_perspective(ch, sdir, scol, haze_low, haze_high, atmo_d, min_f, max_f, mie_g)
+
+func build_skybox_battle(theater_id: String, era: String, _sun_d: Vector3, haze_col: Color) -> Node3D:
+	var root := Node3D.new()
+	root.name = "SkyboxCapitalBattle"
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 77 + theater_id.hash()
+
+	var p := get_theater_profile(theater_id)
+	var sun_dir_v: Vector3 = (p.get("sun_dir", _sun_d) as Vector3).normalized()
+	var sun_col_v: Color = p.get("sun_col", Color(1.0, 0.92, 0.72))
+	var haze_low: Color = p.get("horizon_col", haze_col)
+	var haze_high: Color = p.get("mid_col", haze_col)
+	var atmo_d: float = 0.00026
+	var min_f: float = 0.42
+	var max_f: float = 0.76
+	var mie_g: float = 0.34
+	match theater_id:
+		"bespin_sunset":
+			haze_low = Color(1.0, 0.78, 0.50)
+			haze_high = Color(0.86, 0.64, 0.58)
+			atmo_d = 0.00024
+			min_f = 0.34
+			max_f = 0.74
+			mie_g = 0.40
+		"bespin_day":
+			haze_low = Color(0.96, 0.93, 0.86)
+			haze_high = Color(0.68, 0.82, 0.94)
+			atmo_d = 0.00024
+			min_f = 0.35
+			max_f = 0.74
+			mie_g = 0.30
+		"hoth":
+			haze_low = Color(0.88, 0.94, 1.0)
+			haze_high = Color(0.56, 0.76, 0.95)
+			atmo_d = 0.00007
+			min_f = 0.10
+			max_f = 0.34
+			mie_g = 0.12
+		"scarif":
+			haze_low = Color(0.76, 0.92, 1.0)
+			haze_high = Color(0.38, 0.70, 0.94)
+			atmo_d = 0.00007
+			min_f = 0.10
+			max_f = 0.34
+			mie_g = 0.12
+		"geonosis":
+			haze_low = Color(0.96, 0.82, 0.48)
+			haze_high = Color(0.86, 0.70, 0.38)
+			atmo_d = 0.00012
+			min_f = 0.22
+			max_f = 0.48
+			mie_g = 0.22
+		"tatooine":
+			haze_low = Color(0.98, 0.86, 0.64)
+			haze_high = Color(0.56, 0.76, 0.94)
+			atmo_d = 0.00023
+			min_f = 0.34
+			max_f = 0.74
+			mie_g = 0.32
+
+	var is_cw := (era == "clone_wars" or theater_id == "geonosis")
+	var cap_specs: Array = []
+	if is_cw:
+		cap_specs = [
+			["res://assets/fotg/venator.glb", 1750.0, Vector3(1720.0, 1520.0, -4000.0), Vector3(-6.0, -104.0, 8.0)],
+			["res://assets/og/providence.glb", 1620.0, Vector3(-1680.0, 1560.0, -4100.0), Vector3(5.0, 106.0, -8.0)],
+			["res://assets/fotg/lucrehulk.glb", 1650.0, Vector3(0.0, 1820.0, -5650.0), Vector3(-8.0, 18.0, 0.0)],
+		]
+	elif theater_id == "scarif":
+		cap_specs = [
+			["res://assets/fotg/isd.glb", 1680.0, Vector3(-1560.0, 1280.0, -3950.0), Vector3(-6.0, 104.0, -6.0)],
+			["res://assets/fotg/shield-gate.glb", 1320.0, Vector3(420.0, 1780.0, -5150.0), Vector3(32.0, -14.0, 0.0)],
+			["res://assets/fotg/isd.glb", 1220.0, Vector3(1680.0, 1340.0, -4450.0), Vector3(5.0, -102.0, 6.0)],
+			["res://assets/fotg/nebulon-b.glb", 540.0, Vector3(-420.0, 1460.0, -4500.0), Vector3(2.0, 96.0, -4.0)],
+		]
+	else:
+		cap_specs = [
+			["res://assets/fotg/isd.glb", 1720.0, Vector3(-1680.0, 1240.0, -3900.0), Vector3(-6.0, 102.0, -8.0)],
+			["res://assets/fotg/homeone.glb", 1580.0, Vector3(1560.0, 1300.0, -3950.0), Vector3(5.0, -104.0, 7.0)],
+			["res://assets/fotg/isd.glb", 1220.0, Vector3(-120.0, 1800.0, -5650.0), Vector3(-8.0, -104.0, 6.0)],
+		]
+
+	for cs in cap_specs:
+		var m := ShipCatalog.instantiate_glb(str(cs[0]), float(cs[1]), 180.0)
+		m.position = cs[2]
+		m.rotation_degrees = cs[3]
+		_disable_shadow_recursive(m)
+		_apply_skybox_aerial_perspective(m, sun_dir_v, sun_col_v, haze_low, haze_high, atmo_d, min_f, max_f, mie_g)
+		root.add_child(m)
+
+	# 26 colossal capital turbolaser broadsides between the fleets (1 MultiMesh draw call!)
+	var b_mm := MultiMesh.new()
+	b_mm.transform_format = MultiMesh.TRANSFORM_3D
+	b_mm.use_colors = true
+	var b_bm := BoxMesh.new()
+	b_bm.size = Vector3(5.5, 5.5, 190.0)
+	b_mm.mesh = b_bm
+	var b_cnt := 26
+	b_mm.instance_count = b_cnt
+	var col_a := Color(0.28, 0.80, 1.0) if is_cw else Color(0.28, 1.0, 0.36)
+	var col_b := Color(1.0, 0.24, 0.16)
+	for i in range(b_cnt):
+		var go_right := (i % 2 == 0)
+		var start_p := Vector3(rng.randf_range(-1100.0, 1100.0), rng.randf_range(1160.0, 1640.0), rng.randf_range(-4700.0, -3650.0))
+		var dir := Vector3(1.0 if go_right else -1.0, rng.randf_range(-0.14, 0.14), rng.randf_range(-0.22, 0.22)).normalized()
+		var bb := Basis().looking_at(dir, Vector3.UP)
+		b_mm.set_instance_transform(i, Transform3D(bb, start_p))
+		b_mm.set_instance_color(i, (col_a if go_right else col_b) * 4.2)
+
+	var b_mat := StandardMaterial3D.new()
+	b_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	b_mat.vertex_color_use_as_albedo = true
+	var b_mmi := MultiMeshInstance3D.new()
+	b_mmi.name = "SkyTurbolasers"
+	b_mmi.multimesh = b_mm
+	b_mmi.material_override = b_mat
+	b_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	b_mmi.custom_aabb = AABB(Vector3(-4500.0, -500.0, -5500.0), Vector3(9000.0, 3500.0, 6500.0))
+	root.add_child(b_mmi)
+
+	# Rising dark battle smoke & soft ember plumes from the distant damaged capital ships (no hard spheres!)
+	var smoke_pts: Array = [
+		Vector3(-220.0, 1770.0, -5570.0),
+		Vector3(40.0, 1760.0, -5610.0),
+	] if not is_cw else [
+		Vector3(-140.0, 1770.0, -5600.0),
+		Vector3(240.0, 1810.0, -5670.0),
+	]
+	root.add_child(build_smoke_plumes(
+		smoke_pts,
+		haze_high.lerp(Color(0.36, 0.32, 0.34), 0.42), haze_low.lerp(Color(0.80, 0.74, 0.68), 0.55), Color(1.0, 0.58, 0.24)
+	))
+	return root
+
+func build_orbital_planet(_radius: float, _base_a: Color, _base_b: Color, _atmo: Color, _city_lights: float, _sun_dir: Vector3, _cloud_cover: float = 0.56) -> Node3D:
+	# Kept for backward compatibility; all orbital planets now render directly inside ORBITAL_ATMO_SKY_SHADER.
+	return Node3D.new()
+
+func build_cloud_sea(size_val: float, top_c: Color, mid_c: Color, shadow_c: Color, sun_t: Color, sun_d: Vector3 = Vector3(-0.48, 0.24, -0.84)) -> MeshInstance3D:
+	var sea_tex := _load_tex("res://assets/vfx/cloud_sea_topdown.jpg")
+	var mi := MeshInstance3D.new()
+	mi.name = "CloudSea"
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(size_val, size_val)
+	pm.subdivide_width = 4
+	pm.subdivide_depth = 4
+	mi.mesh = pm
+	var sm := ShaderMaterial.new()
+	sm.shader = _cloud_sea_shader
+	if sea_tex != null:
+		sm.set_shader_parameter("cloud_sea_tex", sea_tex)
+	sm.set_shader_parameter("top_col", top_c)
+	sm.set_shader_parameter("mid_col", mid_c)
+	sm.set_shader_parameter("shadow_col", shadow_c)
+	sm.set_shader_parameter("sun_tint", sun_t)
+	sm.set_shader_parameter("haze_col", mid_c.lerp(sun_t, 0.45))
+	sm.set_shader_parameter("sun_dir", sun_d.normalized())
+	sm.set_shader_parameter("uv_scale", 4.2)
+	sm.set_shader_parameter("layer_opacity", 0.96)
+	sm.set_shader_parameter("layer_offset", 0.0)
+	mi.material_override = sm
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+	var is_compact: bool = VRManager.is_vr_or_preview() and VRManager.vr_preset != "ultra_pcvr"
+	var is_mob: bool = is_mobile_gfx()
+	if not is_compact:
+		var lower := MeshInstance3D.new()
+		lower.name = "CloudSeaLower"
+		var pm2 := PlaneMesh.new()
+		pm2.size = Vector2(size_val * 1.18, size_val * 1.18)
+		pm2.subdivide_width = 4
+		pm2.subdivide_depth = 4
+		lower.mesh = pm2
+		lower.position = Vector3(0.0, -85.0, 0.0)
+		var sm2 := ShaderMaterial.new()
+		sm2.shader = _cloud_sea_shader
+		if sea_tex != null:
+			sm2.set_shader_parameter("cloud_sea_tex", sea_tex)
+		sm2.set_shader_parameter("top_col", mid_c.lerp(top_c, 0.35))
+		sm2.set_shader_parameter("mid_col", shadow_c.lerp(mid_c, 0.65))
+		sm2.set_shader_parameter("shadow_col", shadow_c.darkened(0.18))
+		sm2.set_shader_parameter("sun_tint", sun_t * 0.72)
+		sm2.set_shader_parameter("haze_col", mid_c.lerp(sun_t, 0.45))
+		sm2.set_shader_parameter("sun_dir", sun_d.normalized())
+		sm2.set_shader_parameter("uv_scale", 2.9)
+		sm2.set_shader_parameter("layer_opacity", 0.92)
+		sm2.set_shader_parameter("layer_offset", 0.37)
+		lower.material_override = sm2
+		lower.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.add_child(lower)
+	return mi
+
+func _build_sprite_multimesh(node_name: String, tex_path: String, items: Array, params: Dictionary) -> MultiMeshInstance3D:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	var qm := QuadMesh.new()
+	qm.size = Vector2(1.0, 1.0)
+	mm.mesh = qm
+	mm.instance_count = items.size()
+	for i in range(items.size()):
+		var it: Dictionary = items[i]
+		mm.set_instance_transform(i, it["xf"] as Transform3D)
+		mm.set_instance_custom_data(i, it["cust"] as Color)
+
+	var mat := ShaderMaterial.new()
+	mat.shader = _cloud_sprite_shader
+	var tex := _load_tex(tex_path)
+	if tex != null:
+		mat.set_shader_parameter("cloud_tex", tex)
+	for k in params.keys():
+		mat.set_shader_parameter(str(k), params[k])
+
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = node_name
+	mmi.multimesh = mm
+	mmi.material_override = mat
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mmi.custom_aabb = AABB(Vector3(-5000.0, -1500.0, -5000.0), Vector3(10000.0, 3000.0, 10000.0))
+	return mmi
+
+func build_volumetric_cloud_banks(palette: Dictionary, seed_val: int = 7) -> Node3D:
+	var root := Node3D.new()
+	root.name = "VolumetricCloudBanks"
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_val
+
+	var top_c: Color = palette.get("top", Color(1.0, 0.90, 0.62))
+	var mid_c: Color = palette.get("mid", Color(0.86, 0.48, 0.24))
+	var shd_c: Color = palette.get("shadow", Color(0.28, 0.14, 0.20))
+	var sun_t: Color = palette.get("sun_tint", Color(1.0, 0.90, 0.58))
+	var haze_c: Color = palette.get("haze", Color(0.98, 0.62, 0.26))
+	var sdir: Vector3 = (palette.get("sun_dir", Vector3(-0.48, 0.24, -0.84)) as Vector3).normalized()
+
+	var is_compact: bool = VRManager.is_vr_or_preview() and VRManager.vr_preset != "ultra_pcvr"
+	var is_mob: bool = is_mobile_gfx()
+	var sc_mul: float = 0.82 if is_compact else 1.0
+	var ref_cam := Vector3(0.0, 125.0, 420.0)
+	var items_a: Array = []
+	var items_b: Array = []
+
+	# Towering flanking cumulus canyon walls left & right
+	var wall_cnt: int = 6 if is_compact else 20
+	for _i in range(wall_cnt):
+		for side_sign in [-1.0, 1.0]:
+			var sgn: float = float(side_sign)
+			var pos := Vector3(
+				sgn * rng.randf_range(340.0, 1240.0),
+				rng.randf_range(-175.0, 95.0),
+				rng.randf_range(-1680.0, 160.0)
+			)
+			var h_frac := clampf((pos.y + 190.0) / 310.0, 0.0, 1.0)
+			var w := rng.randf_range(380.0, 680.0) * sc_mul
+			var h := w * rng.randf_range(0.68, 0.95)
+			var flip := 1.0 if rng.randf() > 0.5 else 0.0
+			var it := {"dist2": pos.distance_squared_to(ref_cam), "xf": Transform3D(Basis().scaled(Vector3(w, h, 1.0)), pos), "cust": Color(flip, h_frac, rng.randf_range(0.84, 1.0), 0.0)}
+			if rng.randf() < 0.52:
+				items_a.append(it)
+			else:
+				items_b.append(it)
+
+	# Dense low billowing cumulus pillows wrapping Cloud City spire & foreground cloud abyss
+	var low_cnt: int = 10 if is_compact else 34
+	for _i in range(low_cnt):
+		var pos := Vector3(
+			rng.randf_range(-780.0, 780.0),
+			rng.randf_range(-205.0, -32.0),
+			rng.randf_range(-1420.0, 260.0)
+		)
+		if absf(pos.x) < 180.0 and pos.z > 210.0 and pos.y > -75.0:
+			continue
+		var h_frac := clampf((pos.y + 210.0) / 220.0, 0.0, 1.0)
+		var w := rng.randf_range(420.0, 760.0) * sc_mul
+		var h := w * rng.randf_range(0.54, 0.78)
+		var flip := 1.0 if rng.randf() > 0.5 else 0.0
+		var it := {"dist2": pos.distance_squared_to(ref_cam), "xf": Transform3D(Basis().scaled(Vector3(w, h, 1.0)), pos), "cust": Color(flip, h_frac, rng.randf_range(0.86, 1.0), 0.0)}
+		if rng.randf() < 0.38:
+			items_a.append(it)
+		else:
+			items_b.append(it)
+
+	# Majestic sunlit cumulus ridge rising behind Cloud City toward the sunset/sun
+	var ridge_cnt: int = 8 if is_compact else 26
+	for _i in range(ridge_cnt):
+		var pos := Vector3(
+			rng.randf_range(-1850.0, 1850.0),
+			rng.randf_range(-120.0, 155.0),
+			rng.randf_range(-2200.0, -1380.0)
+		)
+		var h_frac := clampf((pos.y + 120.0) / 280.0, 0.0, 1.0)
+		var w := rng.randf_range(620.0, 1080.0) * sc_mul
+		var h := w * rng.randf_range(0.62, 0.88)
+		var flip := 1.0 if rng.randf() > 0.5 else 0.0
+		var it := {"dist2": pos.distance_squared_to(ref_cam), "xf": Transform3D(Basis().scaled(Vector3(w, h, 1.0)), pos), "cust": Color(flip, h_frac, rng.randf_range(0.82, 0.98), 0.0)}
+		if rng.randf() < 0.55:
+			items_a.append(it)
+		else:
+			items_b.append(it)
+
+	items_a.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["dist2"]) > float(b["dist2"]))
+	items_b.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["dist2"]) > float(b["dist2"]))
+
+	var shared_params := {
+		"top_col": top_c,
+		"mid_col": mid_c,
+		"shadow_col": shd_c,
+		"sun_tint": sun_t,
+		"haze_col": haze_c,
+		"sun_dir": sdir,
+		"opacity": 0.92,
+		"wind_speed": 0.0,
+		"near_start": 65.0,
+		"near_end": 185.0,
+		"far_start": 900.0,
+		"far_end": 3400.0,
+	}
+	if items_a.size() > 0:
+		root.add_child(_build_sprite_multimesh("CloudBanksA", "res://assets/vfx/cloud_cumulus_a.png", items_a, shared_params))
+	if items_b.size() > 0:
+		root.add_child(_build_sprite_multimesh("CloudBanksB", "res://assets/vfx/cloud_cumulus_b.png", items_b, shared_params))
+	return root
+
+func build_sky_cumulus_layer(palette: Dictionary, seed_val: int = 31) -> Node3D:
+	var root := Node3D.new()
+	root.name = "SkyCumulusLayer"
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_val
+
+	var top_c: Color = palette.get("top", Color(1.0, 1.0, 0.99))
+	var mid_c: Color = palette.get("mid", Color(0.84, 0.92, 0.98))
+	var shd_c: Color = palette.get("shadow", Color(0.42, 0.58, 0.76))
+	var sun_t: Color = palette.get("sun_tint", Color(1.0, 0.96, 0.84))
+	var haze_c: Color = palette.get("haze", Color(0.76, 0.90, 0.98))
+	var sdir: Vector3 = (palette.get("sun_dir", Vector3(-0.32, 0.44, -0.84)) as Vector3).normalized()
+
+	var is_compact: bool = VRManager.is_vr_or_preview() and VRManager.vr_preset != "ultra_pcvr"
+	var is_mob: bool = is_mobile_gfx()
+	var cnt: int = 22 if is_compact else 40
+	var ref_cam := Vector3(0.0, 125.0, 420.0)
+	var items_a: Array = []
+	var items_b: Array = []
+	for i in range(cnt):
+		var ang := float(i) * (TAU / float(cnt)) + rng.randf_range(-0.10, 0.10)
+		var rad := rng.randf_range(1450.0, 2850.0)
+		var py := rng.randf_range(240.0, 620.0)
+		var pos := Vector3(sin(ang) * rad, py, -cos(ang) * rad)
+		var h_frac := clampf((py - 240.0) / 380.0, 0.0, 1.0)
+		var w := rng.randf_range(460.0, 920.0)
+		var h := w * rng.randf_range(0.52, 0.78)
+		var flip := 1.0 if rng.randf() > 0.5 else 0.0
+		var it := {"dist2": pos.distance_squared_to(ref_cam), "xf": Transform3D(Basis().scaled(Vector3(w, h, 1.0)), pos), "cust": Color(flip, h_frac, rng.randf_range(0.84, 0.98), 0.0)}
+		if rng.randf() < 0.50:
+			items_a.append(it)
+		else:
+			items_b.append(it)
+
+	items_a.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["dist2"]) > float(b["dist2"]))
+	items_b.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["dist2"]) > float(b["dist2"]))
+
+	var params := {
+		"top_col": top_c,
+		"mid_col": mid_c,
+		"shadow_col": shd_c,
+		"sun_tint": sun_t,
+		"haze_col": haze_c,
+		"sun_dir": sdir,
+		"opacity": 0.88,
+		"wind_speed": 0.0,
+		"near_start": 180.0,
+		"near_end": 420.0,
+		"far_start": 1500.0,
+		"far_end": 4400.0,
+	}
+	if items_a.size() > 0:
+		root.add_child(_build_sprite_multimesh("CloudCumulusSkyA", "res://assets/vfx/cloud_cumulus_a.png", items_a, params))
+	if items_b.size() > 0:
+		root.add_child(_build_sprite_multimesh("CloudCumulusSkyB", "res://assets/vfx/cloud_cumulus_b.png", items_b, params))
+	return root
+
+func build_sandstorm(sun_dir: Vector3, haze_col: Color, seed_val: int = 99) -> Node3D:
+	var root := Node3D.new()
+	root.name = "GeonosisSandstorm"
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_val
+
+	var is_compact: bool = VRManager.is_vr_or_preview() and VRManager.vr_preset != "ultra_pcvr"
+	var is_mob: bool = is_mobile_gfx()
+	var ref_cam := Vector3(0.0, -35.0, 260.0)
+	var sdir := sun_dir.normalized()
+
+	var billows: Array = []
+	var b_cnt: int = 55 if is_compact else 85
+	for _i in range(b_cnt):
+		var pos := Vector3(
+			rng.randf_range(-1500.0, 1500.0),
+			rng.randf_range(-118.0, 18.0),
+			rng.randf_range(-1450.0, 380.0)
+		)
+		var h_frac := clampf((pos.y + 118.0) / 136.0, 0.0, 1.0)
+		var w := rng.randf_range(340.0, 620.0)
+		var h := rng.randf_range(95.0, 185.0)
+		var flip := 1.0 if rng.randf() > 0.5 else 0.0
+		billows.append({"dist2": pos.distance_squared_to(ref_cam), "xf": Transform3D(Basis().scaled(Vector3(w, h, 1.0)), pos), "cust": Color(flip, h_frac, rng.randf_range(0.75, 1.0), 0.0)})
+	billows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["dist2"]) > float(b["dist2"]))
+
+	var gusts: Array = []
+	var g_cnt: int = 35 if is_compact else 55
+	for _i in range(g_cnt):
+		var pos := Vector3(
+			rng.randf_range(-1100.0, 1100.0),
+			rng.randf_range(-115.0, -15.0),
+			rng.randf_range(-950.0, 280.0)
+		)
+		var h_frac := clampf((pos.y + 115.0) / 100.0, 0.0, 1.0)
+		var w := rng.randf_range(180.0, 320.0)
+		var h := rng.randf_range(42.0, 90.0)
+		var flip := 1.0 if rng.randf() > 0.5 else 0.0
+		gusts.append({"dist2": pos.distance_squared_to(ref_cam), "xf": Transform3D(Basis().scaled(Vector3(w, h, 1.0)), pos), "cust": Color(flip, h_frac, rng.randf_range(0.70, 1.0), 0.0)})
+	gusts.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["dist2"]) > float(b["dist2"]))
+
+	root.add_child(_build_sprite_multimesh("SandstormMistVeils", "res://assets/vfx/cloud_wisp_bank.png", billows, {
+		"top_col": Color(0.96, 0.82, 0.48),
+		"mid_col": Color(0.80, 0.54, 0.28),
+		"shadow_col": Color(0.56, 0.34, 0.16),
+		"sun_tint": Color(1.0, 0.92, 0.58),
+		"haze_col": haze_col,
+		"sun_dir": sdir,
+		"opacity": 0.32,
+		"wind_speed": 24.0,
+		"wrap_span": 3000.0,
+		"near_start": 45.0,
+		"near_end": 155.0,
+		"far_start": 700.0,
+		"far_end": 2800.0,
+	}))
+	root.add_child(_build_sprite_multimesh("SandstormGusts", "res://assets/vfx/cloud_wisp_bank.png", gusts, {
+		"top_col": Color(0.96, 0.82, 0.48),
+		"mid_col": Color(0.80, 0.54, 0.28),
+		"shadow_col": Color(0.56, 0.34, 0.16),
+		"sun_tint": Color(1.0, 0.92, 0.58),
+		"haze_col": haze_col,
+		"sun_dir": sdir,
+		"opacity": 0.24,
+		"wind_speed": 72.0,
+		"wrap_span": 2200.0,
+		"near_start": 28.0,
+		"near_end": 95.0,
+		"far_start": 560.0,
+		"far_end": 2200.0,
+	}))
+	return root
+
+func build_cloud_ring(center: Vector3, top_c: Color, shd_c: Color, sun_t: Color, sun_d: Vector3) -> Node3D:
+	var root := Node3D.new()
+	root.name = "CloudDeckRing"
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 2027
+	var items: Array = []
+	var cnt: int = 24 if VRManager.is_vr_or_preview() else 38
+	var ref_cam := center + Vector3(0.0, 30.0, 500.0)
+	for i in range(cnt):
+		var ang := float(i) * 2.39996 + rng.randf_range(-0.18, 0.18)
+		var rad := rng.randf_range(210.0, 720.0)
+		var py := rng.randf_range(-60.0, 65.0)
+		var pos := center + Vector3(cos(ang) * rad, py, sin(ang) * rad)
+		var h_frac := clampf((py + 60.0) / 125.0, 0.0, 1.0)
+		var w := rng.randf_range(260.0, 440.0)
+		var h := w * rng.randf_range(0.68, 0.88)
+		var flip := 1.0 if rng.randf() > 0.5 else 0.0
+		items.append({"dist2": pos.distance_squared_to(ref_cam), "xf": Transform3D(Basis().scaled(Vector3(w, h, 1.0)), pos), "cust": Color(flip, h_frac, 0.94, 0.0)})
+	items.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["dist2"]) > float(b["dist2"]))
+
+	var mmi := _build_sprite_multimesh("CloudRingPuffs", "res://assets/vfx/cloud_cumulus_a.png", items, {
+		"top_col": top_c,
+		"mid_col": shd_c.lerp(top_c, 0.58),
+		"shadow_col": shd_c,
+		"sun_tint": sun_t,
+		"haze_col": top_c.lerp(shd_c, 0.35),
+		"sun_dir": sun_d.normalized(),
+		"opacity": 0.0,
+		"wind_speed": 0.0,
+		"near_start": 48.0,
+		"near_end": 145.0,
+		"far_start": 800.0,
+		"far_end": 3000.0,
+	})
+	root.add_child(mmi)
+	root.set_meta("cloud_ring_shader_mat", mmi.material_override)
+	return root
+
+func build_curving_missile_trails(curves: Array) -> Node3D:
+	var root := Node3D.new()
+	root.name = "CurvingMissileTrails"
+	if curves.is_empty():
+		return root
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var segs: int = 28
+	var tip_pts: Array[Vector3] = []
+
+	for ci in range(curves.size()):
+		var cd: Dictionary = curves[ci]
+		var p0: Vector3 = cd["start"]
+		var p1: Vector3 = cd["ctrl1"]
+		var p2: Vector3 = cd["ctrl2"]
+		var p3: Vector3 = cd["end"]
+		var w0: float = float(cd.get("w0", 0.85))
+		var w1: float = float(cd.get("w1", 5.4))
+		var wob: float = float(cd.get("wobble", 14.0))
+		var phase: float = float(ci) * 1.73
+		tip_pts.append(p3)
+
+		var pts: Array[Vector3] = []
+		for i in range(segs + 1):
+			var t: float = float(i) / float(segs)
+			var mt: float = 1.0 - t
+			var bp: Vector3 = p0 * (mt * mt * mt) + p1 * (3.0 * mt * mt * t) + p2 * (3.0 * mt * t * t) + p3 * (t * t * t)
+			var ramp: float = sin(t * PI)
+			var osc := Vector3(
+				sin(t * 11.5 + phase) * wob * ramp,
+				cos(t * 9.2 + phase * 1.3) * wob * 0.55 * ramp,
+				sin(t * 8.4 - phase * 0.7) * wob * 0.45 * ramp
+			)
+			pts.append(bp + osc)
+
+		for i in range(segs):
+			var t0: float = float(i) / float(segs)
+			var t1: float = float(i + 1) / float(segs)
+			var a: Vector3 = pts[i]
+			var b: Vector3 = pts[i + 1]
+			var tang: Vector3 = (b - a).normalized()
+			var ref_v: Vector3 = Vector3.UP if absf(tang.y) < 0.90 else Vector3.RIGHT
+			var s_a: Vector3 = tang.cross(ref_v).normalized()
+			var s_b: Vector3 = tang.cross(s_a).normalized()
+			# UV.y = 0 at active missile tip (end), UV.y = 1 at trailing launch smoke (start)
+			var u0: float = 1.0 - t0
+			var u1: float = 1.0 - t1
+			var hw0: float = lerpf(w1, w0, t0) * 0.5
+			var hw1: float = lerpf(w1, w0, t1) * 0.5
+
+			for side in [s_a, s_b]:
+				var sv: Vector3 = side
+				var q00: Vector3 = a - sv * hw0
+				var q10: Vector3 = a + sv * hw0
+				var q01: Vector3 = b - sv * hw1
+				var q11: Vector3 = b + sv * hw1
+				st.set_uv(Vector2(0.0, u0)); st.add_vertex(q00)
+				st.set_uv(Vector2(1.0, u0)); st.add_vertex(q10)
+				st.set_uv(Vector2(1.0, u1)); st.add_vertex(q11)
+				st.set_uv(Vector2(0.0, u0)); st.add_vertex(q00)
+				st.set_uv(Vector2(1.0, u1)); st.add_vertex(q11)
+				st.set_uv(Vector2(0.0, u1)); st.add_vertex(q01)
+
+	var rib_mi := MeshInstance3D.new()
+	rib_mi.mesh = st.commit()
+	var rmat := ShaderMaterial.new()
+	rmat.shader = _missile_ribbon_shader
+	rib_mi.material_override = rmat
+	rib_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	rib_mi.custom_aabb = AABB(Vector3(-2500.0, -400.0, -2500.0), Vector3(5000.0, 1400.0, 5000.0))
+	root.add_child(rib_mi)
+
+	# 2-draw-call blinding electric cyan-white rocket motor flares at every missile tip
+	var core_mm := MultiMesh.new()
+	core_mm.transform_format = MultiMesh.TRANSFORM_3D
+	var csm := SphereMesh.new(); csm.radius = 1.8; csm.height = 3.6; csm.radial_segments = 10; csm.rings = 6
+	core_mm.mesh = csm
+	core_mm.instance_count = tip_pts.size()
+	var halo_mm := MultiMesh.new()
+	halo_mm.transform_format = MultiMesh.TRANSFORM_3D
+	var hsm := SphereMesh.new(); hsm.radius = 4.4; hsm.height = 8.8; hsm.radial_segments = 10; hsm.rings = 6
+	halo_mm.mesh = hsm
+	halo_mm.instance_count = tip_pts.size()
+	for i in range(tip_pts.size()):
+		var xf := Transform3D(Basis.IDENTITY, tip_pts[i])
+		core_mm.set_instance_transform(i, xf)
+		halo_mm.set_instance_transform(i, xf)
+
+	var cmat := StandardMaterial3D.new()
+	cmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	cmat.albedo_color = Color(0.78, 0.96, 1.0)
+	cmat.emission_enabled = true
+	cmat.emission = Color(0.78, 0.96, 1.0)
+	cmat.emission_energy_multiplier = 8.5
+	var c_mmi := MultiMeshInstance3D.new()
+	c_mmi.multimesh = core_mm
+	c_mmi.material_override = cmat
+	c_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(c_mmi)
+
+	var hmat := StandardMaterial3D.new()
+	hmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	hmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	hmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	hmat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	hmat.albedo_color = Color(0.28, 0.80, 1.0, 0.48)
+	hmat.emission_enabled = true
+	hmat.emission = Color(0.28, 0.80, 1.0)
+	hmat.emission_energy_multiplier = 4.5
+	var h_mmi := MultiMeshInstance3D.new()
+	h_mmi.multimesh = halo_mm
+	h_mmi.material_override = hmat
+	h_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(h_mmi)
+	return root
+
+func build_smoke_plumes(origins: Array, smoke_dark: Color, smoke_lit: Color, fire_col: Color, plume_height: float = 220.0, scale_mul: float = 1.0) -> Node3D:
+	var root := Node3D.new()
+	root.name = "BattlefieldSmokePlumes"
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 42
+
+	# Continuous billowing volumetric vertical smoke columns (2 crossed curved ribbons per origin)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var v_segs: int = 16
+	var col_mat := ShaderMaterial.new()
+	col_mat.shader = _smoke_column_shader
+	col_mat.set_shader_parameter("smoke_dark", smoke_dark)
+	col_mat.set_shader_parameter("smoke_lit", smoke_lit)
+	col_mat.set_shader_parameter("fire_col", fire_col)
+
+	for ov in origins:
+		var o: Vector3 = ov
+		var drift_x: float = rng.randf_range(38.0, 74.0) * scale_mul
+		var drift_z: float = rng.randf_range(-24.0, 28.0) * scale_mul
+		var ang_base: float = rng.randf() * PI
+		for plane_i in range(2):
+			var pa: float = ang_base + float(plane_i) * (PI * 0.5)
+			var side := Vector3(cos(pa), 0.0, sin(pa))
+			for si in range(v_segs):
+				var t0: float = float(si) / float(v_segs)
+				var t1: float = float(si + 1) / float(v_segs)
+				var c0 := o + Vector3(drift_x * pow(t0, 1.35) + sin(t0 * 5.0 + pa) * 14.0 * scale_mul, t0 * plume_height, drift_z * pow(t0, 1.35))
+				var c1 := o + Vector3(drift_x * pow(t1, 1.35) + sin(t1 * 5.0 + pa) * 14.0 * scale_mul, t1 * plume_height, drift_z * pow(t1, 1.35))
+				var hw0: float = lerpf(24.0, 96.0, pow(t0, 0.72)) * scale_mul
+				var hw1: float = lerpf(24.0, 96.0, pow(t1, 0.72)) * scale_mul
+				st.set_uv(Vector2(0.0, t0)); st.add_vertex(c0 - side * hw0)
+				st.set_uv(Vector2(1.0, t0)); st.add_vertex(c0 + side * hw0)
+				st.set_uv(Vector2(1.0, t1)); st.add_vertex(c1 + side * hw1)
+				st.set_uv(Vector2(0.0, t0)); st.add_vertex(c0 - side * hw0)
+				st.set_uv(Vector2(1.0, t1)); st.add_vertex(c1 + side * hw1)
+				st.set_uv(Vector2(0.0, t1)); st.add_vertex(c1 - side * hw1)
+
+	var col_mi := MeshInstance3D.new()
+	col_mi.mesh = st.commit()
+	col_mi.material_override = col_mat
+	col_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	col_mi.custom_aabb = AABB(Vector3(-4000.0, -1200.0, -4000.0), Vector3(8000.0, 2600.0, 8000.0))
+	root.add_child(col_mi)
+
+	# Soft overlapping fiery base core puffs anchoring each smoke column visually in 3D
+	var xf_list: Array[Transform3D] = []
+	var col_list: Array[Color] = []
+	for ov in origins:
+		var o: Vector3 = ov
+		for s in range(3):
+			var frac := float(s) / 2.0
+			var pos := o + Vector3(frac * 14.0 * scale_mul, frac * 34.0 * scale_mul, frac * 8.0 * scale_mul)
+			var sc := lerpf(56.0, 86.0, frac) * scale_mul
+			xf_list.append(Transform3D(Basis().scaled(Vector3(sc, sc, sc)), pos))
+			var c := fire_col.lerp(smoke_dark, frac * 0.85)
+			c.a = (1.0 - frac * 0.42) * 0.56
+			col_list.append(c)
+
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	var qm := QuadMesh.new()
+	qm.size = Vector2(1.0, 1.0)
+	mm.mesh = qm
+	mm.instance_count = xf_list.size()
+	for i in range(xf_list.size()):
+		mm.set_instance_transform(i, xf_list[i])
+		mm.set_instance_color(i, col_list[i])
+
+	var smat := ShaderMaterial.new()
+	smat.shader = _smoke_plume_shader
+	var pt := _get_puff_tex()
+	if pt != null:
+		smat.set_shader_parameter("puff_tex", pt)
+
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	mmi.material_override = smat
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mmi.custom_aabb = AABB(Vector3(-4000.0, -1200.0, -4000.0), Vector3(8000.0, 2400.0, 8000.0))
+	root.add_child(mmi)
+	return root
+
+func build_weather_particles(kind: String) -> GPUParticles3D:
+	var p := GPUParticles3D.new()
+	p.name = "WeatherGPU_" + kind
+	var is_compact: bool = VRManager.is_vr_or_preview() and VRManager.vr_preset != "ultra_pcvr"
+	var is_mob: bool = is_mobile_gfx()
+	p.local_coords = false
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	p.visibility_aabb = AABB(Vector3(-400.0, -200.0, -400.0), Vector3(800.0, 400.0, 800.0))
+
+	var pm := ParticleProcessMaterial.new()
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	pm.emission_box_extents = Vector3(175.0, 85.0, 175.0)
+	pm.spread = 22.0
+
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_DISABLED
+
+	if kind == "rain":
+		p.amount = 180 if is_mob else (420 if is_compact else 650)
+		p.lifetime = 1.15
+		pm.direction = Vector3(-0.22, -1.0, 0.0).normalized()
+		pm.initial_velocity_min = 120.0
+		pm.initial_velocity_max = 165.0
+		pm.gravity = Vector3(-14.0, -45.0, 0.0)
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.08, 4.8, 0.08)
+		p.draw_pass_1 = bm
+		mat.albedo_color = Color(0.72, 0.86, 1.0, 0.36)
+		mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	elif kind == "snow":
+		p.amount = 130 if is_mob else (280 if is_compact else 420)
+		p.lifetime = 4.2
+		pm.direction = Vector3(0.45, -0.55, 0.2).normalized()
+		pm.initial_velocity_min = 12.0
+		pm.initial_velocity_max = 28.0
+		pm.gravity = Vector3(8.0, -6.5, 4.0)
+		pm.turbulence_enabled = true
+		pm.turbulence_noise_strength = 3.2
+		var sm := QuadMesh.new()
+		sm.size = Vector2(0.48, 0.48)
+		p.draw_pass_1 = sm
+		mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		mat.albedo_color = Color(0.92, 0.96, 1.0, 0.62)
+	elif kind == "spores":
+		p.amount = 90 if is_mob else (200 if is_compact else 320)
+		p.lifetime = 5.5
+		pm.direction = Vector3(0.1, 1.0, -0.05).normalized()
+		pm.initial_velocity_min = 3.5
+		pm.initial_velocity_max = 11.0
+		pm.gravity = Vector3(1.5, 2.2, 0.5)
+		pm.turbulence_enabled = true
+		pm.turbulence_noise_strength = 4.0
+		var spm := QuadMesh.new()
+		spm.size = Vector2(0.85, 0.85)
+		p.draw_pass_1 = spm
+		mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		mat.albedo_color = Color(0.32, 0.92, 1.0, 0.68)
+		mat.emission_enabled = true
+		mat.emission = Color(0.28, 0.88, 1.0)
+		mat.emission_energy_multiplier = 2.8
+	else:
+		p.amount = 85 if is_mob else (180 if is_compact else 260)
+		p.lifetime = 3.8
+		pm.direction = Vector3(0.65, 0.35, 0.15).normalized()
+		pm.initial_velocity_min = 14.0
+		pm.initial_velocity_max = 36.0
+		pm.gravity = Vector3(6.0, 3.8, 0.0)
+		pm.turbulence_enabled = true
+		pm.turbulence_noise_strength = 3.6
+		var em := QuadMesh.new()
+		em.size = Vector2(0.55, 0.55)
+		p.draw_pass_1 = em
+		mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		mat.albedo_color = Color(1.0, 0.64, 0.22, 0.72)
+		mat.emission_enabled = true
+		mat.emission = Color(1.0, 0.54, 0.16)
+		mat.emission_energy_multiplier = 3.2
+
+	p.process_material = pm
+	p.material_override = mat
+	return p
+
+func build_textured_terrain(tex_prefix: String, tint_low: Color, tint_high: Color, size_val: float, amp: float, subdiv: int = 96, ocean_y: float = -9999.0, uv_repeat: float = 18.0) -> Node3D:
+	if is_mobile_gfx():
+		subdiv = mini(subdiv, 56)
+	var root := Node3D.new()
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var step := size_val / float(subdiv)
+	var half := size_val * 0.5
+	var heights := PackedFloat32Array()
+	heights.resize((subdiv + 1) * (subdiv + 1))
+
+	for iz in range(subdiv + 1):
+		for ix in range(subdiv + 1):
+			var wx := -half + float(ix) * step
+			var wz := -half + float(iz) * step
+			var h := _fbm(wx * 0.0018, wz * 0.0018) * amp * 1.4 - amp * 0.55
+			h += (_fbm(wx * 0.0075 + 4.1, wz * 0.0075 - 2.3) - 0.5) * amp * 0.42
+			if ocean_y > -9000.0:
+				var r := Vector2(wx, wz).length()
+				var ang_i := atan2(wz, wx)
+				var warp := sin(ang_i * 3.0 + 0.6) * 240.0 + cos(ang_i * 5.0 - 0.9) * 150.0 + (_fbm(wx * 0.0012, wz * 0.0012) - 0.5) * 420.0
+				var r_w := r + warp
+				var island := clampf(1.0 - r_w / (size_val * 0.22), 0.0, 1.0)
+				var atoll := clampf(1.0 - absf(r_w - size_val * 0.30) / (size_val * 0.090), 0.0, 1.0)
+				h = -22.0 + (island * 0.95 + atoll * 0.72) * (28.0 + _fbm(wx * 0.004, wz * 0.004) * 32.0)
+			else:
+				var edge := clampf((Vector2(wx, wz).length() - size_val * 0.25) / (size_val * 0.25), 0.0, 1.0)
+				h += edge * edge * amp * 1.65
+			heights[iz * (subdiv + 1) + ix] = h
+
+	var normals: Array[Vector3] = []
+	normals.resize((subdiv + 1) * (subdiv + 1))
+	for iz in range(subdiv + 1):
+		var izm := maxi(0, iz - 1)
+		var izp := mini(subdiv, iz + 1)
+		var dz_span := float(izp - izm) * step
+		for ix in range(subdiv + 1):
+			var ixm := maxi(0, ix - 1)
+			var ixp := mini(subdiv, ix + 1)
+			var dx_span := float(ixp - ixm) * step
+			var h_l := heights[iz * (subdiv + 1) + ixm]
+			var h_r := heights[iz * (subdiv + 1) + ixp]
+			var h_d := heights[izm * (subdiv + 1) + ix]
+			var h_u := heights[izp * (subdiv + 1) + ix]
+			normals[iz * (subdiv + 1) + ix] = Vector3((h_l - h_r) / maxf(0.01, dx_span), 1.0, (h_d - h_u) / maxf(0.01, dz_span)).normalized()
+
+	var uv_off := Vector2(0.37, 0.29)
+	var uv_rep_eff: float = uv_repeat + 0.5
+	for iz in range(subdiv):
+		for ix in range(subdiv):
+			var i00 := iz * (subdiv + 1) + ix
+			var i10 := i00 + 1
+			var i01 := i00 + (subdiv + 1)
+			var i11 := i01 + 1
+			var x0 := -half + float(ix) * step
+			var z0 := -half + float(iz) * step
+			var p00 := Vector3(x0, heights[i00], z0)
+			var p10 := Vector3(x0 + step, heights[i10], z0)
+			var p01 := Vector3(x0, heights[i01], z0 + step)
+			var p11 := Vector3(x0 + step, heights[i11], z0 + step)
+			var uv00 := Vector2(float(ix) / subdiv, float(iz) / subdiv) * uv_rep_eff + uv_off
+			var uv10 := Vector2(float(ix + 1) / subdiv, float(iz) / subdiv) * uv_rep_eff + uv_off
+			var uv01 := Vector2(float(ix) / subdiv, float(iz + 1) / subdiv) * uv_rep_eff + uv_off
+			var uv11 := Vector2(float(ix + 1) / subdiv, float(iz + 1) / subdiv) * uv_rep_eff + uv_off
+			var c00 := tint_low.lerp(tint_high, clampf((p00.y + 20.0) / 90.0, 0.0, 1.0))
+			var c10 := tint_low.lerp(tint_high, clampf((p10.y + 20.0) / 90.0, 0.0, 1.0))
+			var c01 := tint_low.lerp(tint_high, clampf((p01.y + 20.0) / 90.0, 0.0, 1.0))
+			var c11 := tint_low.lerp(tint_high, clampf((p11.y + 20.0) / 90.0, 0.0, 1.0))
+			if "hoth_snow" in tex_prefix:
+				var basalt := Color(0.28, 0.33, 0.42)
+				c00 = c00.lerp(basalt, clampf((0.76 - absf(normals[i00].y)) / 0.20, 0.0, 1.0) * 0.85)
+				c10 = c10.lerp(basalt, clampf((0.76 - absf(normals[i10].y)) / 0.20, 0.0, 1.0) * 0.85)
+				c01 = c01.lerp(basalt, clampf((0.76 - absf(normals[i01].y)) / 0.20, 0.0, 1.0) * 0.85)
+				c11 = c11.lerp(basalt, clampf((0.76 - absf(normals[i11].y)) / 0.20, 0.0, 1.0) * 0.85)
+			elif ocean_y > -9000.0:
+				var beach := Color(1.42, 1.36, 1.16)
+				var jungle_lo := Color(0.14, 0.54, 0.20)
+				var jungle_hi := Color(0.28, 0.72, 0.28)
+				c00 = beach if p00.y < ocean_y + 11.5 else jungle_lo.lerp(jungle_hi, clampf((p00.y - ocean_y) / 36.0, 0.0, 1.0))
+				c10 = beach if p10.y < ocean_y + 11.5 else jungle_lo.lerp(jungle_hi, clampf((p10.y - ocean_y) / 36.0, 0.0, 1.0))
+				c01 = beach if p01.y < ocean_y + 11.5 else jungle_lo.lerp(jungle_hi, clampf((p01.y - ocean_y) / 36.0, 0.0, 1.0))
+				c11 = beach if p11.y < ocean_y + 11.5 else jungle_lo.lerp(jungle_hi, clampf((p11.y - ocean_y) / 36.0, 0.0, 1.0))
+			st.set_normal(normals[i00]); st.set_color(c00); st.set_uv(uv00); st.add_vertex(p00)
+			st.set_normal(normals[i10]); st.set_color(c10); st.set_uv(uv10); st.add_vertex(p10)
+			st.set_normal(normals[i11]); st.set_color(c11); st.set_uv(uv11); st.add_vertex(p11)
+			st.set_normal(normals[i00]); st.set_color(c00); st.set_uv(uv00); st.add_vertex(p00)
+			st.set_normal(normals[i11]); st.set_color(c11); st.set_uv(uv11); st.add_vertex(p11)
+			st.set_normal(normals[i01]); st.set_color(c01); st.set_uv(uv01); st.add_vertex(p01)
+
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	var is_snow: bool = ("hoth_snow" in tex_prefix)
+	var is_tropical: bool = (ocean_y > -9000.0)
+	mat.roughness = 0.46 if is_snow else 0.82
+	mat.metallic = 0.04
+	var alb := _load_tex("res://assets/terrain/tatooine_sand.jpg" if is_tropical else (tex_prefix + ".jpg"))
+	var nrm := _load_tex(tex_prefix + "_n.jpg")
+	var rgh := _load_tex(tex_prefix + "_r.jpg")
+	if alb != null:
+		mat.albedo_texture = alb
+		mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	if nrm != null:
+		mat.normal_enabled = true
+		mat.normal_texture = nrm
+		mat.normal_scale = 0.52 if is_snow else 1.45
+	if rgh != null and not is_snow:
+		mat.roughness_texture = rgh
+	if not is_snow:
+		var dt_alb := _load_tex("res://assets/textures/micro_terrain_albedo.jpg")
+		var dt_nrm := _load_tex("res://assets/textures/micro_terrain_normal.jpg")
+		if dt_alb != null or dt_nrm != null:
+			mat.detail_enabled = true
+			mat.detail_blend_mode = BaseMaterial3D.BLEND_MODE_MUL
+			mat.detail_uv_layer = BaseMaterial3D.DETAIL_UV_1
+			if dt_alb != null:
+				mat.detail_albedo = dt_alb
+			if dt_nrm != null:
+				mat.detail_normal = dt_nrm
+	mi.material_override = mat
+	root.add_child(mi)
+
+	if ocean_y > -9000.0:
+		var sea := MeshInstance3D.new()
+		var pm := PlaneMesh.new()
+		pm.size = Vector2(size_val * 5.0, size_val * 5.0)
+		pm.subdivide_width = 32
+		pm.subdivide_depth = 32
+		sea.mesh = pm
+		sea.position.y = ocean_y
+		var om := ShaderMaterial.new()
+		om.shader = _ocean_shader
+		om.set_shader_parameter("world_size", size_val)
+		om.set_shader_parameter("sun_dir", Vector3(-0.32, 0.44, -0.84).normalized())
+		sea.material_override = om
+		sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(sea)
+	return root
+
+func clear_tex_cache() -> void:
+	_tex_cache.clear()
+
+func _load_tex(p: String) -> Texture2D:
+	if _tex_cache.has(p):
+		return _tex_cache[p] as Texture2D
+	if FileAccess.file_exists(p):
+		var res = ResourceLoader.load(p)
+		if res is Texture2D:
+			_tex_cache[p] = res
+			return res as Texture2D
+	var abs_p := ProjectSettings.globalize_path(p)
+	if FileAccess.file_exists(abs_p):
+		var img := Image.new()
+		if img.load(abs_p) == OK and not img.is_empty():
+			img.generate_mipmaps()
+			var it := ImageTexture.create_from_image(img)
+			_tex_cache[p] = it
+			return it
+	return null
+
+func _h2(ix: int, iz: int) -> float:
+	var n := sin(float(ix) * 127.1 + float(iz) * 311.7) * 43758.5453123
+	return n - floorf(n)
+
+func _n2(x: float, z: float) -> float:
+	var ix := int(floorf(x))
+	var iz := int(floorf(z))
+	var fx := x - float(ix)
+	var fz := z - float(iz)
+	var ux := fx * fx * (3.0 - 2.0 * fx)
+	var uz := fz * fz * (3.0 - 2.0 * fz)
+	return lerpf(lerpf(_h2(ix, iz), _h2(ix + 1, iz), ux), lerpf(_h2(ix, iz + 1), _h2(ix + 1, iz + 1), ux), uz)
+
+func _fbm(x: float, z: float) -> float:
+	var v := 0.0
+	var a := 0.5
+	var f := 1.0
+	for _o in range(4):
+		v += a * _n2(x * f, z * f)
+		f *= 2.04
+		a *= 0.48
+	return v

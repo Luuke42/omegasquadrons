@@ -1,0 +1,2023 @@
+class_name PlayerStarfighter
+extends Node3D
+
+# Superior-feel 6DOF starfighter controller surpassing both order42 & Battlefront II (2017):
+# - Fluid mouse virtual-stick steering (nonlinear precision curve) + keyboard + full gamepad
+# - Sweet-spot combat throttle agility curve (peak 1.28x turn rate around 45-60% throttle)
+# - Boost-drift power slide (decouples velocity vector from nose for crisp snap-180 turns)
+# - Spring-damped angular momentum with zero jitter, subtle G-force sway & laser recoil
+# - Weapon heat, overheat cooling, Fire-Link toggle (U: SINGLE/DUAL/QUAD) with sfoils SFX
+# - Auto-target lock-on with lead point calculation & homing proton torpedoes
+# - Continuous dynamic per-ship FotG/Open-Galaxy engine hum & laser SFX
+
+signal player_hit_enemy()
+signal player_destroyed()
+signal player_respawned()
+signal player_damaged(amount: float)
+signal bolt_emitted(origin: Vector3, dir: Vector3, col: Color)
+signal hud_notice(msg: String, col: Color, dur: float)
+signal camera_mode_changed(mode_idx: int)
+
+const LAYER_WORLD: int = 1
+const LAYER_P1_COCKPIT: int = 2
+const LAYER_P2_COCKPIT: int = 4
+const LAYER_P1_EXT: int = 8
+const LAYER_P2_EXT: int = 16
+
+const HEADLIGHT_CONE_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled;
+uniform vec3 beam_col : source_color = vec3(0.84, 0.94, 1.0);
+uniform float cone_len = 85.0;
+uniform float intensity = 0.42;
+varying float v_along;
+
+void vertex() {
+	v_along = clamp(0.5 - VERTEX.y / max(cone_len, 0.001), 0.0, 1.0);
+}
+
+void fragment() {
+	float ndv = clamp(abs(dot(normalize(NORMAL), normalize(VIEW))), 0.0, 1.0);
+	float near_fade = smoothstep(0.0, 0.06, v_along);
+	float far_fade = pow(clamp(1.0 - v_along, 0.0, 1.0), 2.1);
+	float edge_fade = pow(ndv, 1.55);
+	float a = near_fade * far_fade * edge_fade;
+	ALBEDO = beam_col * intensity;
+	ALPHA = clamp(a, 0.0, 1.0);
+}
+"""
+
+var player_index: int = 0
+var input_device: String = "auto" # "auto", "kbm", "kb2", "pad0", "pad1", "pad2", "pad3"
+var enable_engine_audio: bool = true
+var _external_cam_vp: Viewport = null
+var _pad_cam_prev: bool = false
+var _pad_select_prev: bool = false
+var _pad_link_prev: bool = false
+var _pad_r3_prev: bool = false
+var _pad_light_prev: bool = false
+var _kbm_prev: Dictionary = {}
+var _kb2_prev: Dictionary = {}
+var ship_id: String = "xwing"
+var display_name: String = "T-65B X-Wing"
+var faction: String = "alliance"
+var alive: bool = true
+var hit_radius: float = 8.5
+var spawn_invuln_t: float = 0.0
+var respawn_timer: float = 0.0
+var paused: bool = false
+var suppress_cam_update: bool = false
+var headlights_enabled: bool = false
+var _headlight_spot: SpotLight3D = null
+var _headlight_cones: Array[MeshInstance3D] = []
+var _cam_prof: Dictionary = {}
+var _in_preview: bool = false
+var _cam_look_mode: String = "normal"
+var _free_orbit_active: bool = false
+var _free_orbit_yaw: float = 0.62
+var _free_orbit_pitch: float = 0.24
+var _chase_init: bool = false
+var _chase_fwd: Vector3 = Vector3.FORWARD
+var _chase_up: Vector3 = Vector3.UP
+var _chase_back: float = 16.0
+var _chase_height: float = 3.0
+var _chase_side: float = 0.0
+var _shake_mag: float = 0.0
+var _shake_time: float = 0.0
+var _fov_punch: float = 0.0
+var _smoke_cd: float = 0.0
+var _collision_cd: float = 0.0
+var _rear_turret_cd: float = 0.65
+var _wing_trails: WingtipTrails = null
+var _desktop_cockpit: Node3D = null
+var _cockpit_sway_x: float = 0.0
+var _cockpit_sway_y: float = 0.0
+var _atmo_bank_enabled: bool = true
+var _last_yaw_cmd: float = 0.0
+var _last_pitch_cmd: float = 0.0
+var _last_roll_in: float = 0.0
+var _captured_mouse_used: bool = false
+var _mouse_idle_decay: bool = true
+var speed: float = 96.0
+var base_speed: float = 124.0
+var boost_speed: float = 228.0
+var agility: float = 1.18
+var roll_speed: float = 3.4
+var throttle: float = 0.62
+var hull: float = 140.0
+var max_hull: float = 140.0
+var shield: float = 110.0
+var max_shield: float = 110.0
+var laser_color: Color = Color(1.0, 0.22, 0.16)
+var fire_cd_base: float = 0.092
+var heat_per_shot: float = 0.044
+var barrel_count: int = 2
+var fire_link_mode: int = 1
+var weapon_heat: float = 0.0
+var overheated: bool = false
+var ability_slots: Array[String] = ["repair", "boost", "torpedo"]
+var ability_cd: Array[float] = [0.0, 0.0, 0.0]
+var boost_t: float = 0.0
+var rapid_fire_t: float = 0.0
+var fire_cd: float = 0.0
+var _pad_l1_prev: bool = false
+var _pad_r1_prev: bool = false
+var _pad_chord_slot: int = -1
+var _pad_chord_timer: float = 0.0
+var _pad_chord_consumed: bool = false
+const CHORD_WINDOW: float = 0.09
+var cam_mode: int = 0
+var spawn_pos: Vector3 = Vector3(0.0, 125.0, 420.0)
+var locked_target: Node3D = null
+var lock_progress: float = 0.0
+var drift_factor: float = 0.0
+var zooming: bool = false
+var aim_stick: Vector2 = Vector2.ZERO
+var touch_yaw: float = 0.0
+var touch_pitch: float = 0.0
+var touch_roll: float = 0.0
+var touch_throttle: float = -1.0
+var touch_fire: bool = false
+var touch_zoom: bool = false
+var _touch_orbit_delta: Vector2 = Vector2.ZERO
+var velocity_world: Vector3 = Vector3.ZERO
+var _targets_ref: Array[Node3D] = []
+
+var camera: Camera3D
+var vr_rig: VrCockpitRig = null
+var _model: Node3D
+var _vfx: SpaceVFX
+var _ang_vel: Vector3 = Vector3.ZERO
+var _vel_dir: Vector3 = Vector3.FORWARD
+var _bank_vis: float = -0.14
+var _cannon_i: int = 0
+var _extent: float = 12.0
+var _elapsed: float = 0.0
+var _touched_input: bool = false
+var _lock_was_ready: bool = false
+var _recoil: float = 0.0
+var _shield_regen_delay: float = 0.0
+var _atmo_reentry: float = 0.0
+var _atmo_turb: float = 0.0
+var _dive_slipstream: float = 0.0
+var _dust_mm: MultiMeshInstance3D = null
+var _dust_offsets: Array[Vector3] = []
+
+# Articulated S-Foil / Wing Folding state & real cannon/torpedo markers
+var _wing_pivots: Array[Dictionary] = []
+var _wings_folded: bool = false
+var _wings_want_prev: bool = false
+var _wings_fold_t: float = 0.0
+var _cannon_markers: Array[Marker3D] = []
+var _torpedo_markers: Array[Marker3D] = []
+var _torp_i: int = 0
+var _pad_y_prev: bool = false
+
+# Episode III Buzz Droid Discord Missile Swarm & Astromech Head Pop-Off
+const BUZZ_SHIPS: Array[String] = ["eta2_anakin", "eta2_obiwan", "eta2_ahsoka", "eta2_mace", "eta2_mustafar", "eta2_utapau", "arc170"]
+var _buzz_next_timer: float = 60.0
+var _buzz_missile_node: Node3D = null
+var _buzz_missile_t: float = 0.0
+var _buzz_missile_active: bool = false
+var _buzz_missile_from: Vector3 = Vector3.ZERO
+var _buzz_missile_to: Vector3 = Vector3.ZERO
+var _buzz_droids: Array[Dictionary] = []
+var _buzz_head_popped: bool = false
+var _buzz_head_delay: float = 0.0
+var _buzz_sfx_cd: float = 0.0
+var _buzz_preview_mode: bool = false
+var _detached_debris: Array[Dictionary] = []
+var _buzz_socket_arc: Node3D = null
+
+func setup(p_ship_id: String, p_faction: String, p_vfx: SpaceVFX) -> void:
+	ship_id = p_ship_id
+	faction = p_faction
+	_vfx = p_vfx
+	var spec := ShipCatalog.get_ship(p_ship_id)
+	display_name = str(spec["name"])
+	base_speed = float(spec.get("speed", 124.0))
+	boost_speed = float(spec.get("boost_speed", base_speed * 1.85))
+	agility = float(spec.get("agility", 1.18))
+	roll_speed = float(spec.get("roll_speed", 3.4))
+	fire_cd_base = float(spec.get("fire_cd", 0.092))
+	heat_per_shot = float(spec.get("heat_per_shot", 0.044))
+	barrel_count = int(spec.get("barrels", 2))
+	fire_link_mode = 1 if barrel_count >= 2 else 0
+	var raw_ab: Array = spec.get("abilities", ["repair", "boost", "torpedo"])
+	ability_slots.clear()
+	for si in range(3):
+		ability_slots.append(str(raw_ab[si]))
+	rapid_fire_t = 0.0
+	speed = base_speed * throttle
+	max_hull = float(spec["hull"])
+	hull = max_hull
+	max_shield = float(spec["shield"])
+	shield = max_shield
+	laser_color = spec["laser"]
+	_extent = float(spec["extent"])
+	hit_radius = maxf(6.5, _extent * 0.52)
+	alive = true
+	spawn_invuln_t = 2.5
+	respawn_timer = 0.0
+	_cam_prof = ShipCatalog.get_chase_camera_profile(ship_id)
+	var prof_back: float = float(_cam_prof.get("back", 1.42))
+	var prof_h: float = float(_cam_prof.get("height", 0.26))
+	var prof_look_up: float = float(_cam_prof.get("look_up", 0.08))
+	_vel_dir = -global_transform.basis.z
+	_chase_fwd = _vel_dir
+	_chase_up = global_transform.basis.y
+	_chase_back = _extent * prof_back
+	_chase_height = _extent * prof_h
+	_chase_init = false
+
+	_model = ShipCatalog.instantiate_glb(str(spec["glb"]), _extent, float(spec.get("rot_y", 180.0)), true, spec, true)
+	add_child(_model)
+	_set_visual_layers(_model, _ext_layer())
+	_wing_pivots = ShipCatalog.setup_wing_pivots(_model, ship_id, false)
+	var m_dict: Dictionary = ShipCatalog.attach_muzzle_markers(_model, _wing_pivots, ship_id, _extent)
+	_cannon_markers.clear()
+	for cm in m_dict.get("cannons", []):
+		_cannon_markers.append(cm as Marker3D)
+	_torpedo_markers.clear()
+	for tm in m_dict.get("torpedoes", []):
+		_torpedo_markers.append(tm as Marker3D)
+	_torp_i = 0
+	if _cannon_markers.size() > barrel_count:
+		barrel_count = _cannon_markers.size()
+	_wings_folded = false
+	_wings_want_prev = false
+	_wings_fold_t = 0.0
+	_buzz_next_timer = randf_range(38.0, 82.0)
+	_clear_buzz_state()
+
+	# Calibrated engine rim light (ZERO volumetric fog blowout & subtle hull wash)
+	var eng_l := OmniLight3D.new()
+	var ec: Color = spec.get("engine", Color(1.0, 0.16, 0.44))
+	eng_l.light_color = ec
+	eng_l.light_energy = 0.45
+	eng_l.omni_range = _extent * 0.75
+	eng_l.light_volumetric_fog_energy = 0.0
+	eng_l.position = Vector3(0.0, 0.0, float(spec.get("eng_z", 0.35)) * _extent + _extent * 0.16)
+	add_child(eng_l)
+
+	# Lightweight Battlefront II speed-dust streaks wrapping around the player
+	_build_speed_dust()
+	_set_visual_layers(_dust_mm, _ext_layer() | _cockpit_layer())
+	_build_headlights()
+
+	# Dynamic 3D wingtip contrail ribbons
+	_wing_trails = WingtipTrails.new()
+	_wing_trails.name = "WingtipTrails"
+	add_child(_wing_trails)
+	_wing_trails.setup(ship_id, _extent, Color(0.76, 0.92, 1.0) if faction == "alliance" else Color(0.68, 0.98, 0.80), _model)
+	_wing_trails.set_atmosphere_active(_atmo_bank_enabled)
+	_set_visual_layers(_wing_trails, _ext_layer())
+
+	cam_mode = SquadronState.p2_cam_mode if player_index == 1 else SquadronState.default_cam_mode
+	camera = Camera3D.new()
+	camera.fov = 62.0
+	camera.far = 85000.0
+	add_child(camera)
+	if not VRManager.is_vr_or_preview():
+		_sync_camera_mode_state()
+		if cam_mode != 2:
+			var init_is_close: bool = (cam_mode == 1)
+			var init_back: float = float(_cam_prof.get("close_back", 0.92)) if init_is_close else prof_back
+			var init_h: float = float(_cam_prof.get("close_height", 0.17)) if init_is_close else prof_h
+			var init_fwd := -global_transform.basis.z
+			var init_up := global_transform.basis.y
+			var init_pos := global_position - init_fwd * (_extent * init_back) + init_up * (_extent * init_h) + global_transform.basis.x * (_extent * 0.14)
+			camera.look_at_from_position(init_pos, global_position + init_fwd * (_extent * 5.2) + init_up * (_extent * prof_look_up), init_up)
+			_chase_init = true
+			_chase_fwd = init_fwd
+			_chase_up = init_up
+			_chase_back = _extent * init_back
+			_chase_height = _extent * init_h
+	else:
+		camera.top_level = false
+		camera.position = Vector3(_extent * 0.14, _extent * prof_h, _extent * prof_back)
+		camera.look_at_from_position(camera.position, Vector3(0.0, _extent * prof_look_up, -_extent * 2.5), Vector3.UP)
+
+	if enable_engine_audio:
+		FlightAudio.start_engine(ship_id)
+	if not VRManager.vr_state_changed.is_connected(_on_vr_state_changed):
+		VRManager.vr_state_changed.connect(_on_vr_state_changed)
+	if not VRManager.recenter_requested.is_connected(_on_vr_recenter):
+		VRManager.recenter_requested.connect(_on_vr_recenter)
+	if VRManager.is_vr_or_preview():
+		_enable_cockpit_rig()
+
+func _uses_kbm() -> bool:
+	return input_device == "auto" or input_device == "kbm"
+
+func _uses_kb2() -> bool:
+	return input_device == "kb2"
+
+func _get_joy_id() -> int:
+	if input_device == "auto":
+		var pads := Input.get_connected_joypads()
+		return int(pads[0]) if not pads.is_empty() else 0
+	if input_device.begins_with("pad"):
+		return int(input_device.substr(3))
+	return -1
+
+func _key_just(code: Key, cache: Dictionary) -> bool:
+	var now: bool = Input.is_key_pressed(code)
+	var prev: bool = bool(cache.get(code, false))
+	cache[code] = now
+	return now and not prev
+
+func set_input_device(dev_id: String) -> void:
+	input_device = dev_id
+	aim_stick = Vector2.ZERO
+	_kbm_prev.clear()
+	_kb2_prev.clear()
+	_pad_l1_prev = false
+	_pad_r1_prev = false
+	_pad_y_prev = false
+	_pad_cam_prev = false
+	_pad_select_prev = false
+	_pad_link_prev = false
+	_pad_r3_prev = false
+	_pad_light_prev = false
+	_pad_chord_slot = -1
+	_pad_chord_timer = 0.0
+	_pad_chord_consumed = false
+
+func _ext_layer() -> int:
+	return LAYER_P2_EXT if player_index == 1 else LAYER_P1_EXT
+
+func _cockpit_layer() -> int:
+	return LAYER_P2_COCKPIT if player_index == 1 else LAYER_P1_COCKPIT
+
+func _other_ext_layer() -> int:
+	return LAYER_P1_EXT if player_index == 1 else LAYER_P2_EXT
+
+func _set_visual_layers(node: Node, mask: int) -> void:
+	if node == null:
+		return
+	if node is VisualInstance3D:
+		(node as VisualInstance3D).layers = mask
+	for ch in node.get_children():
+		_set_visual_layers(ch, mask)
+
+func attach_camera_to_viewport(vp: Viewport) -> void:
+	if camera == null or vp == null:
+		return
+	_external_cam_vp = vp
+	if camera.get_parent() != null:
+		camera.get_parent().remove_child(camera)
+	vp.add_child(camera)
+	camera.top_level = false
+	camera.current = true
+	_chase_init = false
+	_sync_camera_mode_state()
+
+func _exit_tree() -> void:
+	if _external_cam_vp != null and camera != null and is_instance_valid(camera):
+		camera.queue_free()
+		camera = null
+	if VRManager.vr_state_changed.is_connected(_on_vr_state_changed):
+		VRManager.vr_state_changed.disconnect(_on_vr_state_changed)
+	if VRManager.recenter_requested.is_connected(_on_vr_recenter):
+		VRManager.recenter_requested.disconnect(_on_vr_recenter)
+
+func _on_vr_state_changed(active: bool, preview_mode: bool) -> void:
+	if active or preview_mode:
+		if vr_rig == null:
+			_enable_cockpit_rig()
+		else:
+			vr_rig.set_xr_camera_active(active)
+			if camera != null:
+				camera.current = not active
+	else:
+		_disable_cockpit_rig()
+
+func _on_vr_recenter() -> void:
+	if vr_rig != null and vr_rig.xr_origin != null:
+		vr_rig.xr_origin.position = vr_rig.cockpit_eye
+
+func _enable_cockpit_rig() -> void:
+	if vr_rig != null:
+		return
+	if _model != null:
+		_model.visible = false
+	vr_rig = VrCockpitRig.new()
+	vr_rig.name = "VrCockpitRig"
+	add_child(vr_rig)
+	vr_rig.setup(ship_id, self)
+	_set_visual_layers(vr_rig, _cockpit_layer())
+	if vr_rig.xr_cam != null:
+		vr_rig.xr_cam.cull_mask = LAYER_WORLD | _cockpit_layer() | _other_ext_layer()
+	if camera != null:
+		camera.cull_mask = LAYER_WORLD | _cockpit_layer() | _other_ext_layer()
+		camera.top_level = false
+		camera.near = 0.04
+		camera.far = 85000.0
+		camera.fov = 92.0
+		camera.position = vr_rig.cockpit_eye
+		camera.rotation = Vector3.ZERO
+		camera.current = not VRManager.vr_active
+
+func _disable_cockpit_rig() -> void:
+	if vr_rig != null:
+		vr_rig.queue_free()
+		vr_rig = null
+	if camera != null:
+		camera.near = 0.05
+		camera.fov = 62.0
+		camera.current = true
+	_sync_camera_mode_state()
+
+func get_active_camera() -> Camera3D:
+	if VRManager.vr_active and vr_rig != null and vr_rig.xr_cam != null:
+		return vr_rig.xr_cam
+	return camera
+
+func set_enemy_targets(list: Array[Node3D]) -> void:
+	_targets_ref = list
+
+func set_atmosphere_feel(reentry: float, turb: float, slipstream: float) -> void:
+	_atmo_reentry = clampf(reentry, 0.0, 1.0)
+	_atmo_turb = clampf(turb, 0.0, 1.0)
+	_dive_slipstream = clampf(slipstream, 0.0, 1.0)
+
+func get_fire_link_label() -> String:
+	if barrel_count >= 4:
+		if fire_link_mode == 0: return "SINGLE"
+		if fire_link_mode == 1: return "DUAL"
+		return "QUAD"
+	return "SINGLE" if fire_link_mode == 0 else "DUAL"
+
+func toggle_fire_link() -> void:
+	if barrel_count < 2:
+		return
+	var max_modes := 3 if barrel_count >= 4 else 2
+	fire_link_mode = (fire_link_mode + 1) % max_modes
+	FlightAudio.play_sfx("sfoils", -11.0)
+	if not _wing_pivots.is_empty():
+		toggle_wings_fold()
+
+func toggle_wings_fold() -> void:
+	if _wing_pivots.is_empty():
+		return
+	_wings_folded = not _wings_folded
+	FlightAudio.play_sfx("sfoils", -9.5)
+	if _buzz_droids.size() > 0 or _buzz_missile_active:
+		shake_off_buzz_droids("wings")
+
+func set_wings_folded_instant(folded: bool) -> void:
+	_wings_folded = folded
+	_wings_want_prev = folded
+	_wings_fold_t = 1.0 if folded else 0.0
+	if not _wing_pivots.is_empty():
+		ShipCatalog.set_wing_fold_amount(_wing_pivots, _wings_fold_t)
+
+func has_foldable_wings() -> bool:
+	return not _wing_pivots.is_empty()
+
+func is_free_orbit_active() -> bool:
+	return _free_orbit_active
+
+func set_touch_inputs(yaw_v: float, pitch_v: float, roll_v: float, thr_v: float, fire_v: bool, zoom_v: bool = false) -> void:
+	touch_yaw = clampf(yaw_v, -1.0, 1.0)
+	touch_pitch = clampf(pitch_v, -1.0, 1.0)
+	touch_roll = clampf(roll_v, -1.0, 1.0)
+	touch_throttle = clampf(thr_v, 0.20, 1.0) if thr_v >= 0.0 else -1.0
+	touch_fire = fire_v
+	touch_zoom = zoom_v
+
+func clear_touch_inputs() -> void:
+	touch_yaw = 0.0
+	touch_pitch = 0.0
+	touch_roll = 0.0
+	touch_throttle = -1.0
+	touch_fire = false
+	touch_zoom = false
+	_touch_orbit_delta = Vector2.ZERO
+
+func add_touch_orbit(d: Vector2) -> void:
+	_touch_orbit_delta += d
+
+func _build_headlights() -> void:
+	if _headlight_spot != null:
+		return
+	headlights_enabled = false
+	_headlight_spot = SpotLight3D.new()
+	_headlight_spot.name = "HeadlightSpot"
+	_headlight_spot.position = Vector3(0.0, _extent * 0.02, -_extent * 0.34)
+	_headlight_spot.spot_range = 480.0
+	_headlight_spot.spot_angle = 28.0
+	_headlight_spot.spot_attenuation = 1.0
+	_headlight_spot.light_energy = 28.0
+	_headlight_spot.light_color = Color(0.88, 0.96, 1.0)
+	_headlight_spot.shadow_enabled = not VRManager.is_vr_or_preview()
+	_headlight_spot.shadow_bias = 0.06
+	_headlight_spot.shadow_blur = 1.2
+	_headlight_spot.light_volumetric_fog_energy = 3.2
+	_headlight_spot.visible = false
+	add_child(_headlight_spot)
+
+	_headlight_cones.clear()
+	var cone_len: float = 85.0
+	var cone_sh := Shader.new()
+	cone_sh.code = HEADLIGHT_CONE_SHADER
+	var cone_mat := ShaderMaterial.new()
+	cone_mat.shader = cone_sh
+	cone_mat.set_shader_parameter("beam_col", Color(0.84, 0.94, 1.0))
+	cone_mat.set_shader_parameter("cone_len", cone_len)
+	cone_mat.set_shader_parameter("intensity", 0.58)
+	for side in [-1.0, 1.0]:
+		var cone_mi := MeshInstance3D.new()
+		cone_mi.name = "HeadlightConeL" if side < 0.0 else "HeadlightConeR"
+		var cm := CylinderMesh.new()
+		cm.top_radius = maxf(0.16, _extent * 0.022)
+		cm.bottom_radius = maxf(8.5, _extent * 0.72)
+		cm.height = cone_len
+		cm.radial_segments = 18
+		cm.rings = 1
+		cm.cap_top = false
+		cm.cap_bottom = false
+		cone_mi.mesh = cm
+		cone_mi.material_override = cone_mat
+		cone_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		cone_mi.layers = _ext_layer()
+		cone_mi.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+		cone_mi.position = Vector3(side * _extent * 0.14, _extent * 0.01, -_extent * 0.36 - cone_len * 0.5)
+		cone_mi.visible = false
+		add_child(cone_mi)
+		_headlight_cones.append(cone_mi)
+
+func set_headlights_enabled(on: bool, silent: bool = false) -> void:
+	headlights_enabled = on
+	var vis: bool = on and alive
+	if _headlight_spot != null and is_instance_valid(_headlight_spot):
+		_headlight_spot.visible = vis
+	for cone_mi in _headlight_cones:
+		if cone_mi != null and is_instance_valid(cone_mi):
+			cone_mi.visible = vis
+	if not silent:
+		FlightAudio.play_sfx("ui_switch", -11.0)
+		hud_notice.emit("LIGHTS: " + ("ON" if headlights_enabled else "OFF"), Color(0.84, 0.95, 1.0), 1.4)
+
+func toggle_headlights() -> void:
+	set_headlights_enabled(not headlights_enabled, false)
+
+func get_buzz_droid_count() -> int:
+	return _buzz_droids.size()
+
+func _cache_wing_nodes() -> void:
+	_wing_pivots.clear()
+	if _model == null or not ((ship_id in BUZZ_SHIPS) or ship_id == "xwing"):
+		return
+	var target_names: Array[String] = [
+		"WingTopLeft", "WingTopRight", "WingBottomLeft", "WingBottomRight",
+		"WingTopLeft_A", "WingTopRight_A", "WingBottomLeft_A", "WingBottomRight_A",
+		"TopLeftWing", "TopRightWing", "BottomLeftWing", "BottomRightWing",
+		"SFoil_TL", "SFoil_TR", "SFoil_BL", "SFoil_BR",
+	]
+	var fold_amp: float = 0.24 if (ship_id == "arc170" or ship_id == "xwing") else 0.42
+	for wn_name in target_names:
+		var found := _model.find_child(wn_name, true, false) as Node3D
+		if found == null:
+			continue
+		var sign_z: float = 1.0
+		if "TopLeft" in wn_name: sign_z = 1.0
+		elif "TopRight" in wn_name: sign_z = -1.0
+		elif "BottomLeft" in wn_name: sign_z = -1.0
+		elif "BottomRight" in wn_name: sign_z = 1.0
+		var parent_n := found.get_parent() as Node3D
+		var local_z := Vector3.BACK
+		if parent_n != null:
+			local_z = (parent_n.global_transform.basis.inverse() * global_transform.basis.z).normalized()
+		if local_z.length_squared() < 0.01:
+			local_z = Vector3.BACK
+		# Verify fold pulls the wingtip closer to y=0 in ship space
+		var mi := found as MeshInstance3D
+		if mi != null and mi.mesh != null:
+			var c_world: Vector3 = found.global_transform * mi.get_aabb().get_center()
+			var c_ship: Vector3 = to_local(c_world)
+			if absf(c_ship.x) > 0.05 and absf(c_ship.y) > 0.01:
+				sign_z = -signf(c_ship.x * c_ship.y)
+		_wing_pivots.append({
+			"node": found,
+			"rest_basis": found.basis,
+			"axis": local_z,
+			"angle": sign_z * fold_amp,
+		})
+
+func _update_wing_fold(delta: float) -> void:
+	if _wing_pivots.is_empty():
+		return
+	var want_fold: bool = _wings_folded or (boost_t > 0.0)
+	if want_fold != _wings_want_prev:
+		_wings_want_prev = want_fold
+		FlightAudio.play_sfx("sfoils", -9.5)
+	var tgt := 1.0 if want_fold else 0.0
+	_wings_fold_t = lerpf(_wings_fold_t, tgt, clampf(delta * 5.6, 0.0, 1.0))
+	ShipCatalog.set_wing_fold_amount(_wing_pivots, _wings_fold_t)
+
+func get_beam_muzzle_locals() -> Array[Vector3]:
+	var out: Array[Vector3] = []
+	for cm in _cannon_markers:
+		if is_instance_valid(cm):
+			out.append(to_local(cm.global_position))
+	return out
+
+func fire_preview_salvo(with_torpedo: bool = false) -> void:
+	if _vfx == null:
+		return
+	var fwd := -global_transform.basis.z
+	if not _cannon_markers.is_empty():
+		for cm in _cannon_markers:
+			if is_instance_valid(cm):
+				_vfx.fire_bolt(cm.global_position, fwd, 680.0, laser_color, 1.0, 1.0, faction, 18.0, true)
+				_vfx.spawn_muzzle_flash(cm, Vector3.ZERO, laser_color, clampf(_extent / 12.0, 0.78, 1.45))
+				bolt_emitted.emit(cm.global_position, fwd, laser_color)
+	if with_torpedo:
+		var port_pos: Vector3 = _torpedo_markers[0].global_position if not _torpedo_markers.is_empty() else (global_position + fwd * (_extent * 0.45))
+		var is_imp: bool = (faction == "empire")
+		var torp_col: Color = Color(1.0, 0.56, 0.16) if is_imp else Color(0.28, 0.84, 1.0)
+		var kind: String = "concussion" if is_imp else "proton"
+		_vfx.fire_torpedo(port_pos, fwd, 360.0, torp_col, faction, 135.0, true, null, kind)
+
+func _clear_buzz_state() -> void:
+	if _buzz_missile_node != null and is_instance_valid(_buzz_missile_node):
+		_buzz_missile_node.queue_free()
+	_buzz_missile_node = null
+	_buzz_missile_active = false
+	for bd in _buzz_droids:
+		var bn: Node3D = bd.get("node", null) as Node3D
+		if bn != null and is_instance_valid(bn):
+			bn.queue_free()
+	_buzz_droids.clear()
+	if _buzz_socket_arc != null and is_instance_valid(_buzz_socket_arc):
+		_buzz_socket_arc.queue_free()
+	_buzz_socket_arc = null
+	for dd in _detached_debris:
+		var dn: Node3D = dd.get("node", null) as Node3D
+		if dn != null and is_instance_valid(dn):
+			dn.queue_free()
+	_detached_debris.clear()
+	_buzz_head_popped = false
+	_buzz_head_delay = 0.0
+	_buzz_sfx_cd = 0.0
+	_buzz_preview_mode = false
+
+func _make_discord_missile() -> Node3D:
+	var root := Node3D.new()
+	var body_mat := StandardMaterial3D.new()
+	body_mat.albedo_color = Color(0.28, 0.30, 0.35)
+	body_mat.metallic = 0.85
+	body_mat.roughness = 0.28
+	var band_mat := StandardMaterial3D.new()
+	band_mat.albedo_color = Color(0.62, 0.14, 0.10)
+	band_mat.metallic = 0.60
+	band_mat.roughness = 0.38
+	var cyl := MeshInstance3D.new()
+	var cm := CylinderMesh.new(); cm.top_radius = 0.16; cm.bottom_radius = 0.24; cm.height = 1.65; cm.radial_segments = 10
+	cyl.mesh = cm; cyl.rotation_degrees.x = 90.0; cyl.material_override = body_mat; root.add_child(cyl)
+	var band := MeshInstance3D.new()
+	var bm := CylinderMesh.new(); bm.top_radius = 0.255; bm.bottom_radius = 0.255; bm.height = 0.32; bm.radial_segments = 10
+	band.mesh = bm; band.rotation_degrees.x = 90.0; band.position.z = -0.18; band.material_override = band_mat; root.add_child(band)
+	var flare := MeshInstance3D.new()
+	var fm := SphereMesh.new(); fm.radius = 0.34; fm.height = 0.68; fm.radial_segments = 10; fm.rings = 6
+	var fmat := StandardMaterial3D.new()
+	fmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	fmat.albedo_color = Color(1.0, 0.62, 0.18)
+	fmat.emission_enabled = true; fmat.emission = Color(1.0, 0.48, 0.12); fmat.emission_energy_multiplier = 7.0
+	flare.mesh = fm; flare.position.z = 0.96; flare.material_override = fmat; root.add_child(flare)
+	return root
+
+func _make_buzz_droid_mesh(sc: float, with_light: bool = false) -> Dictionary:
+	var root := Node3D.new()
+	var shell_mat := StandardMaterial3D.new()
+	shell_mat.albedo_color = Color(0.18, 0.20, 0.24)
+	shell_mat.metallic = 0.84
+	shell_mat.roughness = 0.38
+	var trim_mat := StandardMaterial3D.new()
+	trim_mat.albedo_color = Color(0.42, 0.10, 0.10)
+	trim_mat.metallic = 0.52
+	trim_mat.roughness = 0.42
+	var leg_mat := StandardMaterial3D.new()
+	leg_mat.albedo_color = Color(0.14, 0.15, 0.18)
+	leg_mat.metallic = 0.88
+	leg_mat.roughness = 0.34
+	var eye_mat := StandardMaterial3D.new()
+	eye_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	eye_mat.albedo_color = Color(1.0, 0.18, 0.06)
+	eye_mat.emission_enabled = true; eye_mat.emission = Color(1.0, 0.14, 0.04); eye_mat.emission_energy_multiplier = 4.5
+	var spark_mat := StandardMaterial3D.new()
+	spark_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	spark_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	spark_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	spark_mat.albedo_color = Color(1.0, 0.84, 0.36, 0.90)
+	spark_mat.emission_enabled = true; spark_mat.emission = Color(1.0, 0.72, 0.22); spark_mat.emission_energy_multiplier = 5.2
+
+	# Segmented clamshell carapace (upper & lower armored hemispheres + recessed dark chassis)
+	var core := MeshInstance3D.new()
+	var csm := CylinderMesh.new(); csm.top_radius = 0.34 * sc; csm.bottom_radius = 0.36 * sc; csm.height = 0.26 * sc; csm.radial_segments = 14
+	core.mesh = csm; core.material_override = leg_mat; root.add_child(core)
+
+	var top_shell := MeshInstance3D.new()
+	var tsm := SphereMesh.new(); tsm.radius = 0.44 * sc; tsm.height = 0.42 * sc; tsm.is_hemisphere = true; tsm.radial_segments = 14; tsm.rings = 8
+	top_shell.mesh = tsm; top_shell.position.y = 0.08 * sc; top_shell.scale = Vector3(1.0, 0.72, 1.06); top_shell.material_override = shell_mat; root.add_child(top_shell)
+
+	var bot_shell := MeshInstance3D.new()
+	var bsm := SphereMesh.new(); bsm.radius = 0.40 * sc; bsm.height = 0.32 * sc; bsm.is_hemisphere = true; bsm.radial_segments = 12; bsm.rings = 6
+	bot_shell.mesh = bsm; bot_shell.position.y = -0.06 * sc; bot_shell.rotation_degrees.x = 180.0; bot_shell.scale = Vector3(0.98, 0.62, 1.02); bot_shell.material_override = shell_mat; root.add_child(bot_shell)
+
+	# Narrow burgundy CIS armor stripe across upper shell
+	var stripe := MeshInstance3D.new()
+	var stm := BoxMesh.new(); stm.size = Vector3(0.86 * sc, 0.07 * sc, 0.14 * sc)
+	stripe.mesh = stm; stripe.position = Vector3(0.0, 0.13 * sc, 0.0); stripe.material_override = trim_mat; root.add_child(stripe)
+
+	# Recessed crimson optic housing & pinpoint eye lens
+	var bezel := MeshInstance3D.new()
+	var bzm := CylinderMesh.new(); bzm.top_radius = 0.11 * sc; bzm.bottom_radius = 0.13 * sc; bzm.height = 0.10 * sc; bzm.radial_segments = 12
+	bezel.mesh = bzm; bezel.position = Vector3(0.0, 0.12 * sc, -0.39 * sc); bezel.rotation_degrees.x = 90.0; bezel.material_override = leg_mat; root.add_child(bezel)
+	var eye := MeshInstance3D.new()
+	var em := SphereMesh.new(); em.radius = 0.065 * sc; em.height = 0.13 * sc; em.radial_segments = 8; em.rings = 6
+	eye.mesh = em; eye.position = Vector3(0.0, 0.12 * sc, -0.43 * sc); eye.material_override = eye_mat; root.add_child(eye)
+
+	# 4 thin articulated multi-segment claw legs gripping the hull
+	for li in range(4):
+		var ang := float(li) * TAU / 4.0 + 0.45
+		var pivot := Node3D.new()
+		pivot.rotation.y = ang
+		var thigh := MeshInstance3D.new()
+		var thm := BoxMesh.new(); thm.size = Vector3(0.32 * sc, 0.065 * sc, 0.065 * sc)
+		thigh.mesh = thm; thigh.position = Vector3(0.46 * sc, -0.02 * sc, 0.0); thigh.rotation_degrees.z = -18.0
+		thigh.material_override = leg_mat; pivot.add_child(thigh)
+		var shin := MeshInstance3D.new()
+		var shm := BoxMesh.new(); shm.size = Vector3(0.055 * sc, 0.34 * sc, 0.060 * sc)
+		shin.mesh = shm; shin.position = Vector3(0.60 * sc, -0.22 * sc, 0.0); shin.rotation_degrees.z = 22.0
+		shin.material_override = shell_mat; pivot.add_child(shin)
+		var claw := MeshInstance3D.new()
+		var clm := BoxMesh.new(); clm.size = Vector3(0.11 * sc, 0.045 * sc, 0.08 * sc)
+		claw.mesh = clm; claw.position = Vector3(0.54 * sc, -0.37 * sc, 0.0); claw.material_override = leg_mat; pivot.add_child(claw)
+		root.add_child(pivot)
+
+	# Crisp thin buzz-saw cutter arm + pinpoint welding sparks
+	var arm := MeshInstance3D.new()
+	var arm_m := BoxMesh.new(); arm_m.size = Vector3(0.055 * sc, 0.055 * sc, 0.28 * sc)
+	arm.mesh = arm_m; arm.position = Vector3(0.24 * sc, -0.08 * sc, -0.34 * sc); arm.material_override = leg_mat; root.add_child(arm)
+
+	var saw := MeshInstance3D.new()
+	var swm := CylinderMesh.new(); swm.top_radius = 0.22 * sc; swm.bottom_radius = 0.22 * sc; swm.height = 0.028 * sc; swm.radial_segments = 16
+	saw.mesh = swm; saw.position = Vector3(0.24 * sc, -0.10 * sc, -0.49 * sc); saw.rotation_degrees = Vector3(0.0, 0.0, 72.0)
+	saw.material_override = shell_mat; root.add_child(saw)
+
+	var sp_grp := Node3D.new()
+	sp_grp.position = Vector3(0.24 * sc, -0.12 * sc, -0.48 * sc)
+	var sp_core := MeshInstance3D.new()
+	var spm := SphereMesh.new(); spm.radius = 0.075 * sc; spm.height = 0.15 * sc; spm.radial_segments = 8; spm.rings = 6
+	sp_core.mesh = spm; sp_core.material_override = spark_mat; sp_grp.add_child(sp_core)
+	for si in range(4):
+		var ray := MeshInstance3D.new()
+		var rm := BoxMesh.new(); rm.size = Vector3(0.022 * sc, 0.42 * sc, 0.022 * sc)
+		ray.mesh = rm
+		ray.rotation_degrees = Vector3(float(si) * 48.0, float(si) * 37.0, 28.0 + float(si) * 44.0)
+		ray.material_override = spark_mat
+		sp_grp.add_child(ray)
+	root.add_child(sp_grp)
+
+	if with_light:
+		var ol := OmniLight3D.new()
+		ol.light_color = Color(1.0, 0.68, 0.24)
+		ol.light_energy = 1.6
+		ol.omni_range = maxf(1.8, _extent * 0.28)
+		ol.light_volumetric_fog_energy = 0.0
+		sp_grp.add_child(ol)
+
+	return {"node": root, "spark": sp_grp, "saw": saw, "phase": randf() * TAU}
+
+func _make_astromech_dome(sid: String) -> Node3D:
+	var root := Node3D.new()
+	var r: float = clampf(_extent * 0.036, 0.24, 0.40)
+	var dome_col := Color(0.84, 0.87, 0.92)
+	var panel_col := Color(0.10, 0.28, 0.72)
+	if sid == "eta2_obiwan":
+		dome_col = Color(0.92, 0.90, 0.88)
+		panel_col = Color(0.62, 0.16, 0.12)
+	elif sid == "arc170":
+		dome_col = Color(0.82, 0.84, 0.88)
+		panel_col = Color(0.58, 0.10, 0.12)
+
+	var dmat := StandardMaterial3D.new()
+	dmat.albedo_color = Color(0.84, 0.88, 0.94) if sid != "eta2_obiwan" else dome_col
+	dmat.metallic = 0.82
+	dmat.roughness = 0.22
+	var neck_mat := StandardMaterial3D.new()
+	neck_mat.albedo_color = Color(0.66, 0.70, 0.76)
+	neck_mat.metallic = 0.80
+	neck_mat.roughness = 0.25
+	var pmat := StandardMaterial3D.new()
+	pmat.albedo_color = panel_col
+	pmat.metallic = 0.42
+	pmat.roughness = 0.34
+	var bezel_mat := StandardMaterial3D.new()
+	bezel_mat.albedo_color = Color(0.12, 0.14, 0.18)
+	bezel_mat.metallic = 0.85
+	bezel_mat.roughness = 0.28
+	var lens_mat := StandardMaterial3D.new()
+	lens_mat.albedo_color = Color(0.03, 0.06, 0.14)
+	lens_mat.metallic = 0.12
+	lens_mat.roughness = 0.06
+	var pip_mat := StandardMaterial3D.new()
+	pip_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	pip_mat.albedo_color = Color(0.95, 0.18, 0.14)
+	pip_mat.emission_enabled = true; pip_mat.emission = Color(0.95, 0.16, 0.10); pip_mat.emission_energy_multiplier = 3.0
+
+	var dome := MeshInstance3D.new()
+	var sm := SphereMesh.new(); sm.radius = r; sm.height = r * 1.12; sm.is_hemisphere = true; sm.radial_segments = 18; sm.rings = 10
+	dome.mesh = sm; dome.material_override = dmat; root.add_child(dome)
+
+	var skirt := MeshInstance3D.new()
+	var cm := CylinderMesh.new(); cm.top_radius = r * 0.99; cm.bottom_radius = r * 1.03; cm.height = r * 0.26; cm.radial_segments = 18
+	skirt.mesh = cm; skirt.position.y = -r * 0.11; skirt.material_override = pmat; root.add_child(skirt)
+
+	var trim := MeshInstance3D.new()
+	var trm := CylinderMesh.new(); trm.top_radius = r * 1.035; trm.bottom_radius = r * 1.035; trm.height = r * 0.06; trm.radial_segments = 18
+	trim.mesh = trm; trim.position.y = -r * 0.23; trim.material_override = bezel_mat; root.add_child(trim)
+
+	var neck_plate := MeshInstance3D.new()
+	var npm := CylinderMesh.new(); npm.top_radius = r * 0.98; npm.bottom_radius = r * 0.98; npm.height = r * 0.05; npm.radial_segments = 18
+	neck_plate.mesh = npm; neck_plate.position.y = -r * 0.265; neck_plate.material_override = neck_mat; root.add_child(neck_plate)
+
+	var cap := MeshInstance3D.new()
+	var cpm := CylinderMesh.new(); cpm.top_radius = r * 0.52; cpm.bottom_radius = r * 0.64; cpm.height = r * 0.14; cpm.radial_segments = 14
+	cap.mesh = cpm; cap.position.y = r * 0.49; cap.material_override = pmat; root.add_child(cap)
+
+	# Recessed dark navy radar eye + metallic trim bezel
+	var eye_box := MeshInstance3D.new()
+	var ebm := BoxMesh.new(); ebm.size = Vector3(r * 0.34, r * 0.24, r * 0.20)
+	eye_box.mesh = ebm; eye_box.position = Vector3(0.0, r * 0.22, -r * 0.80); eye_box.material_override = bezel_mat; root.add_child(eye_box)
+
+	var eye_lens := MeshInstance3D.new()
+	var elm := CylinderMesh.new(); elm.top_radius = r * 0.09; elm.bottom_radius = r * 0.09; elm.height = r * 0.06; elm.radial_segments = 12
+	eye_lens.mesh = elm; eye_lens.position = Vector3(0.0, r * 0.22, -r * 0.90); eye_lens.rotation_degrees.x = 90.0; eye_lens.material_override = lens_mat; root.add_child(eye_lens)
+
+	var pip := MeshInstance3D.new()
+	var pm := SphereMesh.new(); pm.radius = r * 0.055; pm.height = r * 0.11; pm.radial_segments = 8; pm.rings = 6
+	pip.mesh = pm; pip.position = Vector3(r * 0.22, r * 0.06, -r * 0.92); pip.material_override = pip_mat; root.add_child(pip)
+
+	# Subtle electric sparks trailing from severed neck collar
+	var arc_mat := StandardMaterial3D.new()
+	arc_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	arc_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	arc_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	arc_mat.albedo_color = Color(0.58, 0.92, 1.0, 0.90)
+	arc_mat.emission_enabled = true; arc_mat.emission = Color(0.32, 0.84, 1.0); arc_mat.emission_energy_multiplier = 4.6
+	for ai in range(4):
+		var sp := MeshInstance3D.new()
+		var bm := BoxMesh.new(); bm.size = Vector3(r * 0.05, r * 0.85, r * 0.05)
+		sp.mesh = bm
+		sp.position = Vector3(cos(float(ai) * 1.57) * r * 0.36, -r * 0.36, sin(float(ai) * 1.57) * r * 0.36)
+		sp.rotation_degrees = Vector3(randf_range(-45, 45), randf_range(0, 180), randf_range(-45, 45))
+		sp.material_override = arc_mat
+		root.add_child(sp)
+	return root
+
+func _make_socket_electric_arc() -> Node3D:
+	var grp := Node3D.new()
+	var arc_mat := StandardMaterial3D.new()
+	arc_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	arc_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	arc_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	arc_mat.albedo_color = Color(0.62, 0.95, 1.0, 0.92)
+	arc_mat.emission_enabled = true; arc_mat.emission = Color(0.32, 0.84, 1.0); arc_mat.emission_energy_multiplier = 4.2
+	var r: float = clampf(_extent * 0.048, 0.28, 0.52)
+	var core := MeshInstance3D.new()
+	var sm := SphereMesh.new(); sm.radius = r * 0.34; sm.height = r * 0.68; sm.radial_segments = 10; sm.rings = 6
+	core.mesh = sm; core.material_override = arc_mat; grp.add_child(core)
+	for i in range(6):
+		var bolt := MeshInstance3D.new()
+		var bm := BoxMesh.new(); bm.size = Vector3(r * 0.06, r * 1.9, r * 0.06)
+		bolt.mesh = bm
+		bolt.rotation_degrees = Vector3(float(i) * 32.0 - 40.0, float(i) * 55.0, float(i) * 44.0)
+		bolt.material_override = arc_mat
+		grp.add_child(bolt)
+	return grp
+
+func _get_astromech_socket_local() -> Vector3:
+	if ship_id == "arc170":
+		return Vector3(0.0, 0.085, 0.06) * _extent
+	return Vector3(-0.18, 0.11, -0.05) * _extent
+
+func _pop_astromech_head() -> void:
+	if _buzz_head_popped:
+		return
+	_buzz_head_popped = true
+	var sock_l := _get_astromech_socket_local()
+	var sock_w := _model.to_global(sock_l) if _model != null else to_global(sock_l)
+	var parent_n := get_parent()
+	if parent_n == null:
+		return
+	var dome := _make_astromech_dome(ship_id)
+	parent_n.add_child(dome)
+	dome.global_position = sock_w
+	var launch_vel: Vector3
+	var spin_v: Vector3 = Vector3(6.5, 11.0, -8.5)
+	if _buzz_preview_mode:
+		dome.rotation_degrees = Vector3(14.0, 210.0, -16.0)
+		launch_vel = global_transform.basis.y * (_extent * 1.10) - global_transform.basis.z * (_extent * 0.20) + global_transform.basis.x * (_extent * 0.45)
+		spin_v = Vector3(0.8, 2.2, -1.2)
+	else:
+		launch_vel = velocity_world * 0.58 + global_transform.basis.y * 18.0 + global_transform.basis.z * 20.0 - global_transform.basis.x * 10.0
+	_detached_debris.append({
+		"node": dome,
+		"vel": launch_vel,
+		"spin": spin_v,
+		"life": 4.2,
+	})
+	if _buzz_socket_arc != null and is_instance_valid(_buzz_socket_arc):
+		_buzz_socket_arc.queue_free()
+	_buzz_socket_arc = _make_socket_electric_arc()
+	if _model != null:
+		_model.add_child(_buzz_socket_arc)
+		_buzz_socket_arc.position = sock_l
+	FlightAudio.play_sfx("hull_hit", -8.0)
+
+func _attach_buzz_swarm(count: int) -> void:
+	if _model == null:
+		return
+	var slots: Array[Vector3]
+	if ship_id == "arc170":
+		slots = [
+			Vector3(-0.14, 0.085, -0.04),
+			Vector3(0.15, 0.08, -0.08),
+			Vector3(-0.22, 0.068, 0.02),
+			Vector3(0.21, 0.068, 0.04),
+			Vector3(-0.08, 0.095, -0.18),
+			Vector3(0.08, 0.095, -0.15),
+		]
+	else:
+		slots = [
+			Vector3(-0.17, 0.095, -0.06),
+			Vector3(0.19, 0.085, -0.02),
+			Vector3(-0.11, 0.078, -0.24),
+			Vector3(0.12, 0.072, -0.20),
+			Vector3(-0.15, 0.105, 0.10),
+			Vector3(0.23, 0.082, 0.06),
+		]
+	var sc: float = clampf(_extent * 0.075, 0.50, 0.84)
+	var attach_n := mini(count, slots.size())
+	for i in range(attach_n):
+		var dinfo := _make_buzz_droid_mesh(sc, i == 0)
+		var dn: Node3D = dinfo["node"]
+		_model.add_child(dn)
+		dn.position = slots[i] * _extent
+		dn.rotation_degrees = Vector3(randf_range(-10, 10), randf_range(-35, 35), randf_range(-12, 12))
+		_buzz_droids.append(dinfo)
+	if vr_rig != null:
+		for vi in range(2):
+			var vinfo := _make_buzz_droid_mesh(0.22, false)
+			var vn: Node3D = vinfo["node"]
+			vr_rig.add_child(vn)
+			vn.position = Vector3(-0.24, -0.06, -0.82) if vi == 0 else Vector3(0.30, 0.04, -0.94)
+			_buzz_droids.append(vinfo)
+	if _buzz_head_popped:
+		_buzz_head_delay = 0.0
+	else:
+		_buzz_head_delay = 1.1
+	FlightAudio.play_sfx("warn", -7.5)
+
+func trigger_buzz_droid_attack(instant_attach: bool = false, pop_head_now: bool = false) -> void:
+	if not (ship_id in BUZZ_SHIPS):
+		return
+	_clear_buzz_state()
+	if instant_attach:
+		_buzz_preview_mode = pop_head_now
+		if pop_head_now:
+			_pop_astromech_head()
+		_attach_buzz_swarm(5)
+		return
+	var parent_n := get_parent()
+	if parent_n == null:
+		return
+	_buzz_missile_node = _make_discord_missile()
+	parent_n.add_child(_buzz_missile_node)
+	_buzz_missile_from = global_position + global_transform.basis.x * 24.0 + global_transform.basis.y * 8.0 - global_transform.basis.z * 78.0
+	_buzz_missile_to = global_position + global_transform.basis.x * 4.5 + global_transform.basis.y * 2.2 - global_transform.basis.z * 4.0
+	_buzz_missile_node.global_position = _buzz_missile_from
+	_buzz_missile_t = 0.0
+	_buzz_missile_active = true
+	FlightAudio.play_sfx("torpedo", -7.5)
+
+func shake_off_buzz_droids(_reason: String = "boost") -> void:
+	var parent_n := get_parent()
+	if _buzz_missile_node != null and is_instance_valid(_buzz_missile_node):
+		_buzz_missile_node.queue_free()
+	_buzz_missile_node = null
+	_buzz_missile_active = false
+	for bd in _buzz_droids:
+		var bn: Node3D = bd.get("node", null) as Node3D
+		if bn == null or not is_instance_valid(bn):
+			continue
+		var wpos := bn.global_position
+		bn.get_parent().remove_child(bn)
+		if parent_n != null:
+			parent_n.add_child(bn)
+			bn.global_position = wpos
+			var out_dir := (wpos - global_position).normalized()
+			if out_dir.length_squared() < 0.01:
+				out_dir = Vector3.UP
+			_detached_debris.append({
+				"node": bn,
+				"vel": out_dir * randf_range(16.0, 28.0) + global_transform.basis.z * randf_range(18.0, 34.0) + Vector3(0.0, randf_range(4.0, 12.0), 0.0),
+				"spin": Vector3(randf_range(-12, 12), randf_range(-12, 12), randf_range(-12, 12)),
+				"life": 3.0,
+			})
+		else:
+			bn.queue_free()
+	_buzz_droids.clear()
+	_buzz_next_timer = randf_range(38.0, 82.0)
+
+func advance_buzz_preview(dt: float) -> void:
+	_elapsed += dt
+	_update_buzz_visuals_and_debris(dt, false)
+
+func _update_buzz_visuals_and_debris(delta: float, apply_dmg: bool) -> void:
+	# Animate flickering welding sparks & spinning buzz saws on attached droids
+	for bd in _buzz_droids:
+		var sp_grp: Node3D = bd.get("spark", null) as Node3D
+		var saw_n: Node3D = bd.get("saw", null) as Node3D
+		var ph: float = float(bd.get("phase", 0.0))
+		if sp_grp != null and is_instance_valid(sp_grp):
+			var fl := 0.72 + 0.55 * absf(sin(_elapsed * 29.0 + ph))
+			sp_grp.scale = Vector3.ONE * fl
+			sp_grp.rotation.y += delta * 14.0
+		if saw_n != null and is_instance_valid(saw_n):
+			saw_n.rotation.y += delta * 24.0
+	if _buzz_socket_arc != null and is_instance_valid(_buzz_socket_arc):
+		var afl := 0.80 + 0.52 * absf(sin(_elapsed * 37.0))
+		_buzz_socket_arc.scale = Vector3.ONE * afl
+		_buzz_socket_arc.rotation.y += delta * 11.0
+	# Update detached astromech head & flung buzz droids in world space
+	var keep_debris: Array[Dictionary] = []
+	for dd in _detached_debris:
+		var dn: Node3D = dd.get("node", null) as Node3D
+		if dn == null or not is_instance_valid(dn):
+			continue
+		var life_l: float = float(dd.get("life", 0.0)) - delta
+		if life_l <= 0.0:
+			dn.queue_free()
+			continue
+		var v: Vector3 = dd["vel"]
+		var spv: Vector3 = dd["spin"]
+		dn.global_position += v * delta
+		dn.rotate_x(spv.x * delta)
+		dn.rotate_y(spv.y * delta)
+		dn.rotate_z(spv.z * delta)
+		dd["life"] = life_l
+		keep_debris.append(dd)
+	_detached_debris = keep_debris
+
+	if not apply_dmg or not (ship_id in BUZZ_SHIPS):
+		return
+	if _buzz_missile_active:
+		if _buzz_missile_node != null and is_instance_valid(_buzz_missile_node):
+			_buzz_missile_t += delta / 1.45
+			var target_now := global_position + global_transform.basis.x * 3.8 + global_transform.basis.y * 1.6 - global_transform.basis.z * 2.5
+			var u := clampf(_buzz_missile_t, 0.0, 1.0)
+			_buzz_missile_node.global_position = _buzz_missile_from.lerp(target_now, u)
+			_buzz_missile_node.look_at(target_now, Vector3.UP)
+			if _buzz_missile_t >= 1.0:
+				var det_p := _buzz_missile_node.global_position
+				_buzz_missile_node.queue_free()
+				_buzz_missile_node = null
+				_buzz_missile_active = false
+				if _vfx != null:
+					_vfx.spawn_explosion(det_p, 0.20, Color(1.0, 0.62, 0.18))
+				_attach_buzz_swarm(randi_range(3, 6))
+		else:
+			_buzz_missile_active = false
+	elif _buzz_droids.size() > 0:
+		if not _buzz_head_popped:
+			_buzz_head_delay -= delta
+			if _buzz_head_delay <= 0.0:
+				_pop_astromech_head()
+		else:
+			if boost_t > 0.0:
+				shake_off_buzz_droids("boost")
+				return
+			hull -= max_hull * 0.10 * delta
+			_buzz_sfx_cd -= delta
+			if _buzz_sfx_cd <= 0.0:
+				_buzz_sfx_cd = 0.75
+				FlightAudio.play_sfx("hull_hit", -11.5)
+			if hull <= 0.0:
+				_trigger_death()
+	else:
+		_buzz_next_timer -= delta
+		if _buzz_next_timer <= 0.0:
+			trigger_buzz_droid_attack(false, false)
+
+func get_ability_hud_specs() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for slot in range(3):
+		var ab: String = ability_slots[slot]
+		if ab == "repair":
+			out.append({"label": "REPAIR", "max_cd": 14.0, "active": false, "accent": Color(0.28, 0.94, 0.56)})
+		elif ab == "boost":
+			var b_cd: float = 6.5 if ship_id == "awing" else 7.5
+			out.append({"label": "BOOST", "max_cd": b_cd, "active": boost_t > 0.0, "accent": Color(0.36, 0.88, 1.0)})
+		elif ab == "rapid_fire":
+			out.append({"label": "RAPID", "max_cd": 13.0, "active": rapid_fire_t > 0.0, "accent": Color(1.0, 0.84, 0.28)})
+		elif ab == "seismic":
+			out.append({"label": "SEISMIC", "max_cd": 14.0, "active": false, "accent": Color(0.28, 0.90, 1.0)})
+		elif ab == "beam":
+			out.append({"label": "BEAM", "max_cd": 13.0, "active": false, "accent": Color(0.26, 1.0, 0.44)})
+		else:
+			out.append({"label": "TORPEDO", "max_cd": 8.5, "active": false, "accent": Color(1.0, 0.56, 0.34)})
+	return out
+
+func trigger_ability(slot: int) -> void:
+	if slot < 0 or slot >= 3 or ability_cd[slot] > 0.0:
+		return
+	var ab: String = ability_slots[slot]
+	if ab == "boost":
+		boost_t = 3.6 if ship_id == "awing" else 3.4
+		ability_cd[slot] = 6.5 if ship_id == "awing" else 7.5
+		add_camera_shake(0.28)
+		punch_fov(6.0)
+		FlightAudio.play_sfx("afterburner", -8.0)
+		if _buzz_droids.size() > 0 or _buzz_missile_active:
+			shake_off_buzz_droids("boost")
+	elif ab == "torpedo":
+		ability_cd[slot] = 8.5
+		if _vfx != null:
+			var fwd := -global_transform.basis.z
+			var tgt: Node3D = locked_target if (locked_target != null and is_instance_valid(locked_target) and lock_progress >= 1.0) else null
+			var port_pos := global_position + fwd * (_extent * 0.45)
+			if not _torpedo_markers.is_empty():
+				var tm: Marker3D = _torpedo_markers[_torp_i % _torpedo_markers.size()]
+				_torp_i += 1
+				if is_instance_valid(tm):
+					port_pos = tm.global_position
+			var is_imp: bool = (faction == "empire")
+			var torp_col: Color = Color(1.0, 0.56, 0.16) if is_imp else Color(0.28, 0.84, 1.0)
+			var kind: String = "concussion" if is_imp else "proton"
+			_vfx.fire_torpedo(port_pos, fwd, 390.0, torp_col, faction, 135.0, true, tgt, kind)
+			add_camera_shake(0.24)
+			FlightAudio.play_sfx("torpedo", -7.5)
+	elif ab == "repair":
+		hull = minf(max_hull, hull + max_hull * 0.50)
+		shield = max_shield
+		overheated = false
+		weapon_heat = 0.0
+		ability_cd[slot] = 14.0
+		FlightAudio.play_sfx("repair", -7.5)
+	elif ab == "rapid_fire":
+		rapid_fire_t = 4.5
+		overheated = false
+		weapon_heat *= 0.25
+		ability_cd[slot] = 13.0
+		FlightAudio.play_sfx("sfoils", -7.0)
+	elif ab == "seismic":
+		ability_cd[slot] = 14.0
+		if _vfx != null:
+			var drop_p := global_position - global_transform.basis.y * (_extent * 0.35) + global_transform.basis.z * (_extent * 0.45)
+			var drop_v := velocity_world * 0.35 - global_transform.basis.y * 12.0
+			_vfx.spawn_seismic_charge(drop_p, drop_v, faction, true, false)
+			add_camera_shake(0.55)
+			hud_notice.emit("SEISMIC CHARGE DEPLOYED", Color(0.36, 0.94, 1.0), 2.0)
+	elif ab == "beam":
+		ability_cd[slot] = 13.0
+		if _vfx != null:
+			_vfx.fire_composite_beam(self, 2.2, faction, true)
+			add_camera_shake(0.38)
+			FlightAudio.play_sfx("torpedo", -6.0)
+			hud_notice.emit("COMPOSITE BEAM ENGAGED", Color(0.30, 1.0, 0.46), 2.0)
+
+func apply_collision_bounce(push_normal: Vector3, dmg: float, notice_msg: String) -> void:
+	if not alive or _collision_cd > 0.0:
+		return
+	_collision_cd = 0.65
+	var n := push_normal.normalized()
+	if n.length_squared() < 0.01:
+		n = Vector3.UP
+	global_position += n * maxf(6.0, _extent * 0.55)
+	_vel_dir = (_vel_dir - n * (1.85 * minf(0.0, _vel_dir.dot(n)))).normalized()
+	if _vel_dir.dot(n) < 0.15:
+		_vel_dir = (_vel_dir + n * 0.65).normalized()
+	add_camera_shake(0.62)
+	if _vfx != null:
+		_vfx.spawn_explosion(global_position - n * (_extent * 0.35), 1.1, Color(1.0, 0.66, 0.24), false)
+	apply_damage(dmg)
+	if not notice_msg.is_empty():
+		hud_notice.emit(notice_msg, Color(1.0, 0.44, 0.24), 1.8)
+
+func set_atmo_bank_enabled(v: bool) -> void:
+	_atmo_bank_enabled = v
+	if _wing_trails != null:
+		_wing_trails.set_atmosphere_active(v)
+
+func set_paused(p: bool) -> void:
+	paused = p
+	if p:
+		aim_stick = Vector2.ZERO
+		clear_touch_inputs()
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	elif not _in_preview and not VRManager.vr_active and _uses_kbm() and not SquadronState.is_mobile_platform():
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+func add_camera_shake(amount: float) -> void:
+	_shake_mag = minf(1.0, maxf(_shake_mag, amount))
+
+func punch_fov(deg: float) -> void:
+	_fov_punch = clampf(_fov_punch + deg, -5.0, 8.0)
+
+func set_preview_camera(world_pos: Vector3, look_pt: Vector3, up_vec: Vector3, fov_deg: float) -> void:
+	_in_preview = true
+	if camera == null:
+		return
+	camera.top_level = true
+	camera.fov = fov_deg
+	camera.look_at_from_position(world_pos, look_pt, up_vec)
+
+func set_free_orbit_preview(yaw_rad: float, pitch_rad: float) -> void:
+	_free_orbit_active = true
+	_cam_look_mode = "normal"
+	_free_orbit_yaw = yaw_rad
+	_free_orbit_pitch = clampf(pitch_rad, -1.15, 1.25)
+	_sync_camera_mode_state()
+	if camera != null and vr_rig == null:
+		camera.top_level = (_external_cam_vp == null)
+		var ship_fwd := -global_transform.basis.z
+		var ship_up := global_transform.basis.y
+		var ship_right := global_transform.basis.x
+		var dist_mul: float = 1.56 if float(_cam_prof.get("back", 1.42)) > 1.55 else 1.48
+		var dist := _extent * dist_mul
+		var cp := cos(_free_orbit_pitch)
+		var sp := sin(_free_orbit_pitch)
+		var sy := sin(_free_orbit_yaw)
+		var cy := cos(_free_orbit_yaw)
+		var target_p := global_position - ship_fwd * (cy * cp * dist) + ship_right * (sy * cp * dist) + ship_up * (sp * dist)
+		camera.fov = 64.0
+		camera.look_at_from_position(target_p, global_position, ship_up)
+
+func _toggle_free_orbit() -> void:
+	_free_orbit_active = not _free_orbit_active
+	if _free_orbit_active:
+		_cam_look_mode = "normal"
+		_free_orbit_yaw = 0.62
+		_free_orbit_pitch = 0.24
+	_sync_camera_mode_state()
+	FlightAudio.play_sfx("ui_switch", -11.0)
+	hud_notice.emit("CAM: " + get_camera_mode_label(), Color(0.55, 0.90, 1.0), 1.6)
+
+func get_camera_mode_label() -> String:
+	if _free_orbit_active:
+		return "FREE ORBIT"
+	if _cam_look_mode == "rear":
+		return "REAR VIEW"
+	if _cam_look_mode == "top":
+		return "TOP VIEW"
+	if cam_mode == 1:
+		return "NAH"
+	if cam_mode == 2:
+		return "COCKPIT"
+	return "FERN"
+
+func _ensure_desktop_cockpit() -> void:
+	if _desktop_cockpit != null or vr_rig != null:
+		return
+	_desktop_cockpit = ShipCatalog.instantiate_cockpit(ship_id)
+	add_child(_desktop_cockpit)
+	var sp := ShipCatalog.get_cockpit_spec(ship_id)
+	_desktop_cockpit.position = -(sp.get("eye", Vector3(0.0, 0.02, 0.12)) as Vector3)
+	_set_visual_layers(_desktop_cockpit, _cockpit_layer())
+
+func _sync_camera_mode_state() -> void:
+	if vr_rig != null or camera == null:
+		return
+	# Keep exterior _model visible always so the OTHER splitscreen pilot sees your hull!
+	if _model != null:
+		_model.visible = alive
+	var use_ck: bool = (cam_mode == 2 and not _free_orbit_active and _cam_look_mode == "normal" and alive)
+	if use_ck:
+		_ensure_desktop_cockpit()
+		if _desktop_cockpit != null:
+			_desktop_cockpit.visible = true
+		camera.cull_mask = LAYER_WORLD | _cockpit_layer() | _other_ext_layer()
+		camera.near = 0.04
+		camera.fov = 84.0
+		if _external_cam_vp != null:
+			camera.top_level = false
+			camera.global_transform = global_transform
+		else:
+			camera.top_level = false
+			camera.position = Vector3.ZERO
+			camera.rotation = Vector3.ZERO
+	else:
+		if _desktop_cockpit != null:
+			_desktop_cockpit.visible = false
+		camera.cull_mask = LAYER_WORLD | LAYER_P1_EXT | LAYER_P2_EXT
+		camera.top_level = (_external_cam_vp == null)
+		camera.near = 0.08
+		_chase_init = false
+
+func set_camera_mode(mode_idx: int, persist: bool = true) -> void:
+	cam_mode = clampi(mode_idx, 0, 2)
+	_free_orbit_active = false
+	_cam_look_mode = "normal"
+	_sync_camera_mode_state()
+	if persist and not _in_preview:
+		if player_index == 1:
+			SquadronState.p2_cam_mode = cam_mode
+		else:
+			SquadronState.default_cam_mode = cam_mode
+		SquadronState.save_settings()
+	camera_mode_changed.emit(cam_mode)
+
+func cycle_camera() -> void:
+	if _free_orbit_active or _cam_look_mode != "normal":
+		_free_orbit_active = false
+		_cam_look_mode = "normal"
+	else:
+		cam_mode = (cam_mode + 1) % 3
+	_sync_camera_mode_state()
+	if not _in_preview:
+		if player_index == 1:
+			SquadronState.p2_cam_mode = cam_mode
+		else:
+			SquadronState.default_cam_mode = cam_mode
+		SquadronState.save_settings()
+	FlightAudio.play_sfx("ui_switch", -11.0)
+	camera_mode_changed.emit(cam_mode)
+	hud_notice.emit("CAM: " + get_camera_mode_label(), Color(0.55, 0.90, 1.0), 1.6)
+
+func apply_hit(dmg: float, _from_player: bool = false) -> void:
+	apply_damage(dmg)
+
+func apply_damage(dmg: float) -> void:
+	if not alive or dmg <= 0.0 or spawn_invuln_t > 0.0:
+		return
+	_shield_regen_delay = 3.2
+	if shield > 0.0:
+		var absorb := minf(shield, dmg)
+		shield -= absorb
+		dmg -= absorb
+		FlightAudio.play_sfx("shield_hit", -10.5)
+		add_camera_shake(0.24)
+	if dmg > 0.0:
+		hull -= dmg
+		FlightAudio.play_sfx("hull_hit", -10.0)
+		add_camera_shake(0.45)
+	player_damaged.emit(dmg)
+	if hull <= 0.0:
+		_trigger_death()
+
+func _trigger_death() -> void:
+	if not alive:
+		return
+	alive = false
+	hull = 0.0
+	respawn_timer = 2.8
+	aim_stick = Vector2.ZERO
+	boost_t = 0.0
+	if _model != null:
+		_model.visible = false
+	if _desktop_cockpit != null:
+		_desktop_cockpit.visible = false
+	if _headlight_spot != null and is_instance_valid(_headlight_spot):
+		_headlight_spot.visible = false
+	for cone_mi in _headlight_cones:
+		if cone_mi != null and is_instance_valid(cone_mi):
+			cone_mi.visible = false
+	if _vfx != null:
+		_vfx.spawn_explosion(global_position, 3.8, Color(1.0, 0.56, 0.14), true)
+	add_camera_shake(0.95)
+	_clear_buzz_state()
+	player_destroyed.emit()
+	hud_notice.emit("SHIP DESTROYED - RESPAWNING...", Color(1.0, 0.44, 0.34), 2.5)
+
+func _do_respawn() -> void:
+	alive = true
+	hull = max_hull
+	shield = max_shield
+	weapon_heat = 0.0
+	overheated = false
+	spawn_invuln_t = 3.0
+	_buzz_next_timer = randf_range(38.0, 82.0)
+	global_position = spawn_pos
+	rotation = Vector3.ZERO
+	_vel_dir = -global_transform.basis.z
+	_ang_vel = Vector3.ZERO
+	_chase_init = false
+	if _wing_trails != null:
+		_wing_trails.clear_trails()
+	if _model != null:
+		_model.visible = (cam_mode != 2 or vr_rig == null)
+	if _headlight_spot != null and is_instance_valid(_headlight_spot):
+		_headlight_spot.visible = headlights_enabled
+	for cone_mi in _headlight_cones:
+		if cone_mi != null and is_instance_valid(cone_mi):
+			cone_mi.visible = headlights_enabled
+	_sync_camera_mode_state()
+	player_respawned.emit()
+	hud_notice.emit("REINFORCEMENT LAUNCHED", Color(0.45, 0.96, 0.65), 1.8)
+
+func get_lead_point(bolt_speed: float = 680.0) -> Dictionary:
+	if locked_target == null or not is_instance_valid(locked_target) or not bool(locked_target.get("alive")):
+		return {}
+	var tpos := locked_target.global_position
+	var dist := global_position.distance_to(tpos)
+	var t_flight := dist / maxf(120.0, bolt_speed)
+	var vel := Vector3.ZERO
+	if locked_target.get("velocity_world") != null:
+		vel = locked_target.get("velocity_world")
+	var lead := tpos + vel * minf(t_flight, 0.85)
+	var fwd := -global_transform.basis.z
+	var ang := fwd.angle_to((lead - global_position).normalized())
+	return {"target": locked_target, "point": lead, "dist": dist, "angle": ang}
+
+func _update_target_lock(delta: float) -> void:
+	var best: Node3D = null
+	var best_score := 99999.0
+	var fwd := -global_transform.basis.z
+	for t in _targets_ref:
+		if not is_instance_valid(t) or not bool(t.get("alive")):
+			continue
+		if str(t.get("faction")) == faction:
+			continue
+		var rel := t.global_position - global_position
+		var dist := rel.length()
+		if dist < 24.0 or dist > 2600.0:
+			continue
+		var ang := fwd.angle_to(rel.normalized())
+		if ang > 0.44:
+			continue
+		var score := ang * 1400.0 + dist * 0.22
+		if score < best_score:
+			best_score = score
+			best = t
+	if best != locked_target:
+		locked_target = best
+		lock_progress = 0.0
+		_lock_was_ready = false
+	if locked_target != null:
+		lock_progress = minf(1.0, lock_progress + delta * 1.35)
+		if lock_progress >= 1.0 and not _lock_was_ready:
+			_lock_was_ready = true
+			FlightAudio.play_sfx("lock", -9.5)
+	else:
+		lock_progress = 0.0
+		_lock_was_ready = false
+
+func _input(event: InputEvent) -> void:
+	if paused or _in_preview or VRManager.vr_active or SquadronState.is_mobile_platform():
+		return
+	if not _uses_kbm():
+		return
+	if event is InputEventMouseMotion:
+		var mm := event as InputEventMouseMotion
+		if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+			_captured_mouse_used = true
+			if _free_orbit_active:
+				_free_orbit_yaw -= mm.relative.x * 0.0055 * SquadronState.mouse_sensitivity
+				_free_orbit_pitch = clampf(_free_orbit_pitch + mm.relative.y * 0.0045 * SquadronState.mouse_sensitivity, -1.1, 1.2)
+			else:
+				aim_stick.x = clampf(aim_stick.x + mm.relative.x * 0.0042 * SquadronState.mouse_sensitivity, -1.0, 1.0)
+				aim_stick.y = clampf(aim_stick.y + mm.relative.y * 0.0042 * SquadronState.mouse_sensitivity, -1.0, 1.0)
+				_touched_input = true
+	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+			_captured_mouse_used = true
+
+func _unhandled_input(event: InputEvent) -> void:
+	if paused or _in_preview:
+		return
+	if _uses_kb2():
+		if event is InputEventKey and event.pressed and not event.echo:
+			if event.physical_keycode == KEY_KP_1 or event.physical_keycode == KEY_7:
+				trigger_ability(0)
+			elif event.physical_keycode == KEY_KP_2 or event.physical_keycode == KEY_8:
+				trigger_ability(1)
+			elif event.physical_keycode == KEY_KP_3 or event.physical_keycode == KEY_9:
+				trigger_ability(2)
+			elif event.physical_keycode == KEY_P or event.physical_keycode == KEY_KP_4:
+				toggle_wings_fold()
+			elif event.physical_keycode == KEY_SLASH or event.physical_keycode == KEY_KP_5:
+				cycle_camera()
+		return
+	if not _uses_kbm():
+		return
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.physical_keycode == KEY_U:
+			toggle_fire_link()
+		elif event.physical_keycode == KEY_F:
+			toggle_wings_fold()
+		elif event.physical_keycode == KEY_I:
+			if input_device == "auto":
+				SquadronState.invert_flight_y = not SquadronState.invert_flight_y
+				SquadronState.save_settings()
+				hud_notice.emit("INVERT Y-AXIS: " + ("ON" if SquadronState.invert_flight_y else "OFF"), Color(1.0, 0.88, 0.42), 1.8)
+		elif event.physical_keycode == KEY_B:
+			_free_orbit_active = false
+			_cam_look_mode = "normal" if _cam_look_mode == "rear" else "rear"
+			_sync_camera_mode_state()
+			hud_notice.emit("CAM: " + get_camera_mode_label(), Color(0.55, 0.90, 1.0), 1.4)
+		elif event.physical_keycode == KEY_N:
+			_free_orbit_active = false
+			_cam_look_mode = "normal" if _cam_look_mode == "top" else "top"
+			_sync_camera_mode_state()
+			hud_notice.emit("CAM: " + get_camera_mode_label(), Color(0.55, 0.90, 1.0), 1.4)
+		elif event.physical_keycode == KEY_O:
+			_toggle_free_orbit()
+		elif event.physical_keycode == KEY_L:
+			toggle_headlights()
+		elif event.physical_keycode == KEY_Q or event.physical_keycode == KEY_1:
+			trigger_ability(0)
+		elif event.physical_keycode == KEY_2:
+			trigger_ability(1)
+		elif event.physical_keycode == KEY_3:
+			trigger_ability(2)
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
+		zooming = event.pressed
+
+func _process(delta: float) -> void:
+	_elapsed += delta
+	if paused or _in_preview:
+		return
+	if spawn_invuln_t > 0.0:
+		spawn_invuln_t = maxf(0.0, spawn_invuln_t - delta)
+	_fov_punch = lerpf(_fov_punch, 0.0, clampf(delta * 9.0, 0.0, 1.0))
+	if _shake_mag > 0.002:
+		_shake_time += delta * 36.0
+		_shake_mag = maxf(0.0, _shake_mag - delta * 2.2)
+	else:
+		_shake_mag = 0.0
+
+	if not alive:
+		respawn_timer -= delta
+		if camera != null and vr_rig == null:
+			camera.top_level = true
+			var orb_p := global_position + Vector3(cos(_elapsed * 0.65) * _extent * 3.8, _extent * 1.4, sin(_elapsed * 0.65) * _extent * 3.8)
+			camera.look_at_from_position(orb_p, global_position, Vector3.UP)
+		if respawn_timer <= 0.0:
+			_do_respawn()
+		return
+
+	for i in range(3):
+		ability_cd[i] = maxf(0.0, ability_cd[i] - delta)
+	_collision_cd = maxf(0.0, _collision_cd - delta)
+	_rear_turret_cd = maxf(0.0, _rear_turret_cd - delta)
+	boost_t = maxf(0.0, boost_t - delta)
+	rapid_fire_t = maxf(0.0, rapid_fire_t - delta)
+	fire_cd = maxf(0.0, fire_cd - delta)
+	_recoil = maxf(0.0, _recoil - delta * 6.0)
+	_shield_regen_delay = maxf(0.0, _shield_regen_delay - delta)
+	if _shield_regen_delay <= 0.0 and shield < max_shield:
+		shield = minf(max_shield, shield + delta * 14.0)
+
+	# Weapon heat cooling
+	var cool_rate := 0.34 if not overheated else 0.42
+	weapon_heat = maxf(0.0, weapon_heat - delta * cool_rate)
+	if overheated and weapon_heat <= 0.22:
+		overheated = false
+
+	# Controls: strictly isolated per player input_device ("auto", "kbm", "kb2", "pad0".."pad3")
+	var key_yaw := 0.0
+	var key_pitch := 0.0
+	var roll_in := 0.0
+	var use_kbm := _uses_kbm()
+	var use_kb2 := _uses_kb2()
+	var jid := _get_joy_id()
+	if jid >= 0:
+		var pad_r3: bool = Input.is_joy_button_pressed(jid, JOY_BUTTON_RIGHT_STICK)
+		if pad_r3 and not _pad_r3_prev:
+			_toggle_free_orbit()
+		_pad_r3_prev = pad_r3
+	if not _free_orbit_active:
+		if use_kbm:
+			if Input.is_key_pressed(KEY_A): roll_in += 1.0
+			if Input.is_key_pressed(KEY_D): roll_in -= 1.0
+			if Input.is_key_pressed(KEY_W): throttle = minf(1.0, throttle + delta * 0.85); _touched_input = true
+			if Input.is_key_pressed(KEY_S): throttle = maxf(0.20, throttle - delta * 0.85); _touched_input = true
+			if Input.is_key_pressed(KEY_LEFT): key_yaw += 1.0
+			if Input.is_key_pressed(KEY_RIGHT): key_yaw -= 1.0
+			# Arrow DOWN pulls nose UP when Y-inverted (matching flight yoke / order42)
+			if Input.is_key_pressed(KEY_DOWN): key_pitch += 1.0
+			if Input.is_key_pressed(KEY_UP): key_pitch -= 1.0
+		if use_kb2:
+			if Input.is_key_pressed(KEY_J): key_yaw += 1.0
+			if Input.is_key_pressed(KEY_L): key_yaw -= 1.0
+			if Input.is_key_pressed(KEY_K): key_pitch += 1.0
+			if Input.is_key_pressed(KEY_I): key_pitch -= 1.0
+			if Input.is_key_pressed(KEY_U): roll_in += 1.0
+			if Input.is_key_pressed(KEY_O): roll_in -= 1.0
+			if Input.is_key_pressed(KEY_KP_ADD) or Input.is_key_pressed(KEY_PAGEUP):
+				throttle = minf(1.0, throttle + delta * 0.85); _touched_input = true
+			if Input.is_key_pressed(KEY_KP_SUBTRACT) or Input.is_key_pressed(KEY_PAGEDOWN):
+				throttle = maxf(0.20, throttle - delta * 0.85); _touched_input = true
+
+	# Spring return for captured mouse virtual stick (exact order42 exp(-4.2 * dt) feel)
+	if use_kbm and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		if _mouse_idle_decay:
+			aim_stick *= exp(-3.8 * delta)
+			if aim_stick.length() < 0.002:
+				aim_stick = Vector2.ZERO
+	else:
+		# Keep aim centered when cursor is visible (prevents runaway roll from idle desktop cursor!)
+		aim_stick = aim_stick.lerp(Vector2.ZERO, clampf(delta * 10.0, 0.0, 1.0))
+
+	# Full per-controller gamepad support with cross-axis gate on Left Stick
+	var pad_zoom := false
+	var pad_fire := false
+	var pad_drift := false
+	if jid >= 0:
+		var pad_lx := Input.get_joy_axis(jid, JOY_AXIS_LEFT_X)
+		var pad_ly := Input.get_joy_axis(jid, JOY_AXIS_LEFT_Y)
+		var pad_rx := Input.get_joy_axis(jid, JOY_AXIS_RIGHT_X)
+		var pad_ry := Input.get_joy_axis(jid, JOY_AXIS_RIGHT_Y)
+		var abs_lx := absf(pad_lx)
+		var abs_ly := absf(pad_ly)
+		var g_lx := signf(pad_lx) * ((abs_lx - 0.18) / 0.82) if abs_lx > 0.18 else 0.0
+		var g_ly := signf(pad_ly) * ((abs_ly - 0.18) / 0.82) if abs_ly > 0.18 else 0.0
+		if abs_ly > 0.24 and abs_lx < abs_ly * 0.62:
+			g_lx = 0.0
+		elif abs_lx > 0.24 and abs_ly < abs_lx * 0.62:
+			g_ly = 0.0
+		if not _free_orbit_active:
+			if absf(g_lx) > 0.01: roll_in -= g_lx
+			if absf(g_ly) > 0.01: throttle = clampf(throttle - g_ly * delta * 0.9, 0.20, 1.0)
+			if absf(pad_rx) > 0.14:
+				key_yaw -= signf(pad_rx) * pow(clampf((absf(pad_rx) - 0.14) / 0.86, 0.0, 1.0), 1.38)
+			if absf(pad_ry) > 0.14:
+				key_pitch += signf(pad_ry) * pow(clampf((absf(pad_ry) - 0.14) / 0.86, 0.0, 1.0), 1.38)
+		else:
+			var orb_x := signf(pad_rx) * ((absf(pad_rx) - 0.12) / 0.88) if absf(pad_rx) > 0.12 else 0.0
+			var orb_y := signf(pad_ry) * ((absf(pad_ry) - 0.12) / 0.88) if absf(pad_ry) > 0.12 else 0.0
+			_free_orbit_yaw -= orb_x * delta * 2.3
+			_free_orbit_pitch = clampf(_free_orbit_pitch + orb_y * delta * 1.9, -1.15, 1.25)
+		pad_zoom = Input.get_joy_axis(jid, JOY_AXIS_TRIGGER_LEFT) > 0.4
+		pad_fire = Input.get_joy_axis(jid, JOY_AXIS_TRIGGER_RIGHT) > 0.35
+		pad_drift = Input.is_joy_button_pressed(jid, JOY_BUTTON_B)
+
+	# Mix in native OpenXR controller inputs seamlessly
+	if VRManager.vr_active and player_index == 0:
+		roll_in += VRManager.ctrl_roll
+		throttle = clampf(throttle + VRManager.ctrl_throttle_delta * delta * 0.9, 0.20, 1.0)
+		key_yaw += VRManager.ctrl_yaw
+		key_pitch += VRManager.ctrl_pitch
+		if VRManager.ctrl_slot0_pressed: trigger_ability(0)
+		if VRManager.ctrl_slot1_pressed: trigger_ability(1)
+		if VRManager.ctrl_slot2_pressed: trigger_ability(2)
+		if VRManager.ctrl_link_pressed: toggle_fire_link()
+
+	# Mix in mobile multi-touch flight controls seamlessly
+	if player_index == 0:
+		if _free_orbit_active:
+			if _touch_orbit_delta.length_squared() > 0.0001:
+				_free_orbit_yaw -= _touch_orbit_delta.x * 0.0065
+				_free_orbit_pitch = clampf(_free_orbit_pitch + _touch_orbit_delta.y * 0.0055, -1.15, 1.25)
+				_touch_orbit_delta = Vector2.ZERO
+		else:
+			if absf(touch_yaw) > 0.001 or absf(touch_pitch) > 0.001 or absf(touch_roll) > 0.001:
+				key_yaw += touch_yaw
+				key_pitch += touch_pitch
+				roll_in += touch_roll
+				_touched_input = true
+			if touch_throttle >= 0.0:
+				throttle = clampf(touch_throttle, 0.20, 1.0)
+				_touched_input = true
+
+	# Battlefront II gamepad shoulder chord (90ms): L1 = Slot 0, L1+R1 = Slot 1, R1 = Slot 2
+	if jid >= 0:
+		var pad_l1: bool = Input.is_joy_button_pressed(jid, JOY_BUTTON_LEFT_SHOULDER)
+		var pad_r1: bool = Input.is_joy_button_pressed(jid, JOY_BUTTON_RIGHT_SHOULDER)
+		if pad_l1 and pad_r1:
+			if not _pad_chord_consumed:
+				trigger_ability(1)
+				_pad_chord_slot = -1
+				_pad_chord_timer = 0.0
+				_pad_chord_consumed = true
+		else:
+			var l1_just: bool = pad_l1 and not _pad_l1_prev
+			var r1_just: bool = pad_r1 and not _pad_r1_prev
+			if not _pad_chord_consumed:
+				if l1_just and not pad_r1:
+					_pad_chord_slot = 0
+					_pad_chord_timer = CHORD_WINDOW
+				elif r1_just and not pad_l1:
+					_pad_chord_slot = 2
+					_pad_chord_timer = CHORD_WINDOW
+			if _pad_chord_slot != -1:
+				_pad_chord_timer -= delta
+				var still_held: bool = pad_l1 if _pad_chord_slot == 0 else pad_r1
+				if _pad_chord_timer <= 0.0 or not still_held:
+					trigger_ability(_pad_chord_slot)
+					_pad_chord_slot = -1
+					_pad_chord_timer = 0.0
+			if not pad_l1 and not pad_r1:
+				_pad_chord_consumed = false
+		_pad_l1_prev = pad_l1
+		_pad_r1_prev = pad_r1
+		var pad_y: bool = Input.is_joy_button_pressed(jid, JOY_BUTTON_Y)
+		if pad_y and not _pad_y_prev:
+			toggle_wings_fold()
+		_pad_y_prev = pad_y
+		var pad_select: bool = Input.is_joy_button_pressed(jid, JOY_BUTTON_BACK)
+		if pad_select and not _pad_select_prev:
+			cycle_camera()
+		_pad_select_prev = pad_select
+		var pad_cam: bool = Input.is_joy_button_pressed(jid, JOY_BUTTON_DPAD_UP)
+		if pad_cam and not _pad_cam_prev:
+			cycle_camera()
+		_pad_cam_prev = pad_cam
+		var pad_light: bool = Input.is_joy_button_pressed(jid, JOY_BUTTON_DPAD_DOWN)
+		if pad_light and not _pad_light_prev:
+			toggle_headlights()
+		_pad_light_prev = pad_light
+		var pad_lnk: bool = Input.is_joy_button_pressed(jid, JOY_BUTTON_X)
+		if pad_lnk and not _pad_link_prev:
+			toggle_fire_link()
+		_pad_link_prev = pad_lnk
+
+	# Inverted Y-axis default: +1 means mouse DOWN / stick DOWN / Arrow DOWN pitches nose UP
+	var kb2_zoom := use_kb2 and Input.is_key_pressed(KEY_SEMICOLON)
+	var is_zoom := (use_kbm and not SquadronState.is_mobile_platform() and zooming) or kb2_zoom or pad_zoom or (player_index == 0 and touch_zoom)
+	var zoom_sens := 0.56 if is_zoom else 1.0
+	var y_sign: float = 1.0 if SquadronState.invert_flight_y else -1.0
+	var pitch_cmd := clampf((key_pitch + aim_stick.y * 1.18) * y_sign * zoom_sens, -1.0, 1.0)
+	var yaw_cmd := clampf((key_yaw - aim_stick.x * 1.18) * zoom_sens, -1.0, 1.0)
+	_last_yaw_cmd = yaw_cmd
+	_last_pitch_cmd = pitch_cmd
+	_last_roll_in = roll_in
+	if absf(pitch_cmd) > 0.02 or absf(yaw_cmd) > 0.02 or absf(roll_in) > 0.02:
+		_touched_input = true
+
+	if input_device == "auto":
+		if Input.is_action_just_pressed("boost"):
+			trigger_ability(1)
+		if Input.is_action_just_pressed("torpedo"):
+			trigger_ability(2)
+		if Input.is_action_just_pressed("repair"):
+			var rep_idx: int = ability_slots.find("repair")
+			if rep_idx != -1:
+				trigger_ability(rep_idx)
+		if Input.is_action_just_pressed("camera_toggle") or _key_just(KEY_C, _kbm_prev):
+			cycle_camera()
+	elif input_device == "kbm":
+		if _key_just(KEY_SHIFT, _kbm_prev):
+			trigger_ability(1)
+		if _key_just(KEY_E, _kbm_prev):
+			trigger_ability(2)
+		if _key_just(KEY_Q, _kbm_prev):
+			var rep_idx2: int = ability_slots.find("repair")
+			if rep_idx2 != -1:
+				trigger_ability(rep_idx2)
+		if _key_just(KEY_C, _kbm_prev) or _key_just(KEY_V, _kbm_prev):
+			cycle_camera()
+
+	# Sweet-spot combat throttle agility curve (peak 1.28x turn authority at 45-60% throttle!)
+	var sweet_dist := absf(throttle - 0.52)
+	var sweet_mul := lerpf(1.28, 0.90, clampf(sweet_dist / 0.48, 0.0, 1.0))
+	var turn_rate := 1.62 * agility * sweet_mul
+
+	# Boost-Drift power slide when holding airbrake (S) + turning or Space/B while boosting
+	var drifting := (boost_t > 0.0 and ((use_kbm and Input.is_key_pressed(KEY_SPACE)) or pad_drift)) or (use_kbm and Input.is_key_pressed(KEY_S) and absf(yaw_cmd) > 0.35)
+	drift_factor = lerpf(drift_factor, 1.0 if drifting else 0.0, clampf(delta * 5.0, 0.0, 1.0))
+
+	# Auto-bank into turns & gentle auto-level when flying in atmospheric theaters (order42 feel)
+	var roll_rate_cmd: float = roll_in * roll_speed * 0.72
+	var nose_fwd := -global_transform.basis.z
+	if _atmo_bank_enabled and SquadronState.auto_level_roll and absf(roll_in) < 0.05 and absf(nose_fwd.y) < 0.88:
+		var cur_bank: float = asin(clampf(global_transform.basis.x.dot(Vector3.UP), -1.0, 1.0))
+		var target_bank: float = clampf(yaw_cmd * 0.56, -0.56, 0.56)
+		roll_rate_cmd += (target_bank - cur_bank) * 2.25
+		# Gentle coordinated turn around world UP
+		global_transform.basis = Basis(Vector3.UP, cur_bank * 0.55 * delta * clampf(speed / 65.0, 0.0, 1.0)) * global_transform.basis
+
+	# Spring-damped angular momentum with FIXED roll sign (+Vector3.BACK: A=left, D=right!)
+	var tgt_ang := Vector3(pitch_cmd * turn_rate * (1.22 if drifting else 1.0), yaw_cmd * turn_rate * 0.86 * (1.22 if drifting else 1.0), roll_rate_cmd)
+	_ang_vel = _ang_vel.lerp(tgt_ang, clampf(delta * 10.5, 0.0, 1.0))
+	rotate_object_local(Vector3.RIGHT, _ang_vel.x * delta)
+	rotate_object_local(Vector3.UP, _ang_vel.y * delta)
+	rotate_object_local(Vector3.BACK, _ang_vel.z * delta)
+
+	# Keep initial screenshot framing in heroic Battlefront II bank until player touches controls
+	var tgt_bank := -0.14 if (not _touched_input and _elapsed < 1.2) else clampf(yaw_cmd * 0.42 + roll_in * 0.22, -0.62, 0.62)
+	_bank_vis = lerpf(_bank_vis, tgt_bank, clampf(delta * 6.5, 0.0, 1.0))
+	if _model != null:
+		_model.rotation.z = _bank_vis
+
+	# Velocity & inertial drift slide
+	nose_fwd = -global_transform.basis.z
+	var align_rate := lerpf(6.8, 1.65, drift_factor)
+	_vel_dir = _vel_dir.lerp(nose_fwd, clampf(delta * align_rate, 0.0, 1.0)).normalized()
+	var tgt_spd := lerpf(base_speed * 0.42, boost_speed if boost_t > 0.0 else base_speed, throttle) * (1.0 + _dive_slipstream * 0.38)
+	speed = lerpf(speed, tgt_spd, clampf(delta * 4.2, 0.0, 1.0))
+	velocity_world = _vel_dir * speed
+	global_position += velocity_world * delta
+
+	if enable_engine_audio:
+		FlightAudio.update_engine(speed / maxf(1.0, base_speed), boost_t > 0.0)
+	_update_wing_fold(delta)
+	_update_buzz_visuals_and_debris(delta, true)
+	_update_speed_dust(delta)
+	_update_target_lock(delta)
+	if _wing_trails != null:
+		var g_load := absf(_ang_vel.x) + absf(_ang_vel.y)
+		var show_trails := (vr_rig == null) and alive
+		_wing_trails.update_trails(delta, g_load, boost_t > 0.0, show_trails)
+	# Auto defensive rear tail-turret for multi-crew craft
+	if _rear_turret_cd <= 0.0 and _vfx != null and (ship_id in ["arc170", "ywing", "btlb_ywing", "falcon", "ghost"]):
+		var tail_dir := global_transform.basis.z
+		var best_rear: Node3D = null
+		var best_rd := 480.0
+		for t in _targets_ref:
+			if not is_instance_valid(t) or not bool(t.get("alive")):
+				continue
+			if str(t.get("faction")) == faction:
+				continue
+			var rel := t.global_position - global_position
+			var dist := rel.length()
+			if dist > 25.0 and dist < best_rd and rel.normalized().dot(tail_dir) > 0.25:
+				best_rd = dist
+				best_rear = t
+		if best_rear != null:
+			_rear_turret_cd = 0.55
+			var mount := global_position + tail_dir * (_extent * 0.42) + global_transform.basis.y * (_extent * 0.14)
+			var b_dir := (best_rear.global_position - mount).normalized()
+			_vfx.fire_bolt(mount, b_dir, 640.0, laser_color, 1.25, 0.95, faction, 12.0, true)
+
+	# Low-hull damage smoke trail
+	if hull < max_hull * 0.45 and _vfx != null:
+		_smoke_cd -= delta
+		if _smoke_cd <= 0.0:
+			_smoke_cd = 0.16
+			_vfx.spawn_explosion(global_position + global_transform.basis.z * (_extent * 0.42), 0.36, Color(0.28, 0.24, 0.22), false)
+
+	# Weapon firing with Fire-Link (SINGLE / DUAL / QUAD) & heat
+	var allow_kbm_fire: bool = not SquadronState.is_mobile_platform()
+	var fire_kbm := allow_kbm_fire and ((input_device == "auto" and Input.is_action_pressed("fire_primary")) or (input_device == "kbm" and (Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_key_pressed(KEY_SPACE))))
+	var fire_kb2 := use_kb2 and (Input.is_key_pressed(KEY_ENTER) or Input.is_key_pressed(KEY_KP_0))
+	var want_fire := (not paused) and (fire_kbm or fire_kb2 or pad_fire or (player_index == 0 and touch_fire) or (VRManager.vr_active and player_index == 0 and VRManager.ctrl_fire))
+	if want_fire and fire_cd <= 0.0 and not overheated and _vfx != null:
+		var link_mul := 1.0 if fire_link_mode == 0 else (2.0 if fire_link_mode == 1 else 4.0)
+		var rf_on: bool = rapid_fire_t > 0.0
+		fire_cd = fire_cd_base * (1.0 if fire_link_mode == 0 else (1.35 if fire_link_mode == 1 else 1.85)) * (0.60 if rf_on else 1.0)
+		var fwd := -global_transform.basis.z
+		var count := 1 if fire_link_mode == 0 else (2 if fire_link_mode == 1 else 4)
+		var bolt_col: Color = laser_color.lerp(Color(1.0, 0.96, 0.72), 0.38) if rf_on else laser_color
+		for bi in range(count):
+			var muzzle := global_position + fwd * (_extent * 0.45)
+			var cm_node: Marker3D = null
+			if not _cannon_markers.is_empty():
+				var cm_idx: int = (_cannon_i + bi) % _cannon_markers.size()
+				cm_node = _cannon_markers[cm_idx]
+				if is_instance_valid(cm_node):
+					muzzle = cm_node.global_position
+			var shot_dir := fwd
+			if locked_target != null and is_instance_valid(locked_target):
+				var lp_d := get_lead_point(680.0)
+				if not lp_d.is_empty() and float(lp_d["angle"]) < 0.09:
+					shot_dir = ((lp_d["point"] as Vector3) - muzzle).normalized()
+			_vfx.fire_bolt(muzzle, shot_dir, 680.0 + speed * 0.45, bolt_col, 1.0, 1.0, faction, 16.0 * (1.0 + 0.15 * float(link_mul - 1.0)), true)
+			_vfx.spawn_muzzle_flash(cm_node, Vector3.ZERO if cm_node != null else muzzle, bolt_col, clampf(_extent / 12.0, 0.75, 1.45))
+			bolt_emitted.emit(muzzle, shot_dir, bolt_col)
+		_cannon_i += count
+		weapon_heat = minf(1.0, weapon_heat + heat_per_shot * (0.85 if fire_link_mode == 0 else (1.35 if fire_link_mode == 1 else 2.1)) * (0.35 if rf_on else 1.0))
+		if weapon_heat >= 1.0:
+			overheated = true
+			FlightAudio.play_sfx("warn", -9.0)
+		_recoil = 0.24
+		FlightAudio.play_laser(ship_id, -10.5)
+
+	# Dynamic detached world-space spring chase camera (order42 CameraRig.chase + trauma shake!)
+	if not suppress_cam_update:
+		if vr_rig != null:
+			if not VRManager.vr_active and camera != null:
+				camera.top_level = false
+				camera.fov = lerpf(camera.fov, 98.0 if boost_t > 0.0 else 92.0, clampf(delta * 5.8, 0.0, 1.0))
+				camera.position = vr_rig.cockpit_eye
+				camera.rotation = Vector3.ZERO
+		elif camera != null:
+			var use_ck: bool = (cam_mode == 2 and not _free_orbit_active and _cam_look_mode == "normal")
+			if use_ck:
+				_sync_camera_mode_state()
+				var tgt_cfov := (42.0 if is_zoom else (90.0 if boost_t > 0.0 else 84.0)) + _fov_punch
+				camera.fov = lerpf(camera.fov, tgt_cfov, clampf(delta * 8.0, 0.0, 1.0))
+				_cockpit_sway_x = lerpf(_cockpit_sway_x, -yaw_cmd * 0.045, clampf(delta * 7.0, 0.0, 1.0))
+				_cockpit_sway_y = lerpf(_cockpit_sway_y, pitch_cmd * 0.032, clampf(delta * 7.0, 0.0, 1.0))
+				var ck_off := Vector3(_cockpit_sway_x * 0.25, _cockpit_sway_y * 0.25, _recoil * 0.06)
+				if _external_cam_vp != null:
+					camera.global_transform = global_transform * Transform3D(Basis.from_euler(Vector3(_cockpit_sway_y, _cockpit_sway_x, -yaw_cmd * 0.03)), ck_off)
+				else:
+					camera.position = ck_off
+					camera.rotation = Vector3(_cockpit_sway_y, _cockpit_sway_x, -yaw_cmd * 0.03)
+			else:
+				camera.top_level = (_external_cam_vp == null)
+				var ship_fwd := -global_transform.basis.z
+				var ship_up := global_transform.basis.y
+				var ship_right := global_transform.basis.x
+				var boost_k := 1.0 if boost_t > 0.0 else 0.0
+				var buzz_shake := (0.045 if _buzz_droids.size() > 0 else 0.0)
+				var env_shake := _atmo_reentry * 0.14 + _atmo_turb * 0.08 + buzz_shake
+				var eff_shake := maxf(_shake_mag, env_shake)
+				var shk_amp := eff_shake * eff_shake * _extent * 0.08
+				var shk_vec := Vector3(sin(_elapsed * 43.0 + _shake_time) * shk_amp, cos(_elapsed * 51.0 + _shake_time) * shk_amp, 0.0)
+				var shk_roll := eff_shake * 0.022 * sin(_shake_time * 0.9 + _elapsed * 18.0)
+
+				if _free_orbit_active:
+					var dist_mul: float = 1.56 if float(_cam_prof.get("back", 1.42)) > 1.55 else 1.48
+					var dist := _extent * dist_mul
+					var cp := cos(_free_orbit_pitch)
+					var sp := sin(_free_orbit_pitch)
+					var sy := sin(_free_orbit_yaw)
+					var cy := cos(_free_orbit_yaw)
+					var target_p := global_position - ship_fwd * (cy * cp * dist) + ship_right * (sy * cp * dist) + ship_up * (sp * dist)
+					camera.fov = lerpf(camera.fov, 64.0, clampf(delta * 7.0, 0.0, 1.0))
+					camera.look_at_from_position(camera.global_position.lerp(target_p, clampf(delta * 10.0, 0.0, 1.0)), global_position, ship_up)
+				elif _cam_look_mode == "rear":
+					var target_p := global_position + ship_fwd * (_extent * 1.32) + ship_up * (_extent * 0.28)
+					camera.fov = lerpf(camera.fov, 70.0, clampf(delta * 8.0, 0.0, 1.0))
+					camera.look_at_from_position(camera.global_position.lerp(target_p, clampf(delta * 14.0, 0.0, 1.0)), global_position - ship_fwd * (_extent * 4.5), ship_up)
+				elif _cam_look_mode == "top":
+					var target_p := global_position + ship_up * (_extent * 1.95) - ship_fwd * (_extent * 0.25)
+					camera.fov = lerpf(camera.fov, 64.0, clampf(delta * 8.0, 0.0, 1.0))
+					camera.look_at_from_position(camera.global_position.lerp(target_p, clampf(delta * 12.0, 0.0, 1.0)), global_position, ship_fwd)
+				else:
+					var is_close := (cam_mode == 1)
+					var p_back := float(_cam_prof.get("close_back", 0.92)) if is_close else float(_cam_prof.get("back", 1.42))
+					var p_h := float(_cam_prof.get("close_height", 0.17)) if is_close else float(_cam_prof.get("height", 0.26))
+					var p_look_up := float(_cam_prof.get("look_up", 0.08))
+					var want_back := _extent * p_back + boost_k * _extent * 0.16 + _recoil * 1.4
+					var want_h := _extent * p_h - pitch_cmd * _extent * 0.08
+					var want_side := -yaw_cmd * _extent * 0.22 + (_extent * 0.08 if (not _touched_input and _elapsed < 1.2) else 0.0)
+					var stiffness := 13.0 if (is_zoom or is_close) else 7.4
+					if not _chase_init or _chase_fwd.dot(ship_fwd) < -0.92:
+						_chase_fwd = ship_fwd
+						_chase_up = ship_up
+						_chase_back = want_back
+						_chase_height = want_h
+						_chase_side = want_side
+						_chase_init = true
+					var fwd_a := 1.0 - exp(-stiffness * delta)
+					var up_a := 1.0 - exp(-maxf(3.4, stiffness * 0.44) * delta)
+					_chase_fwd = _chase_fwd.lerp(ship_fwd, fwd_a).normalized()
+					_chase_up = _chase_up.lerp(ship_up, up_a).normalized()
+					_chase_back = lerpf(_chase_back, want_back, 1.0 - exp(-stiffness * delta))
+					_chase_height = lerpf(_chase_height, want_h, 1.0 - exp(-stiffness * delta))
+					_chase_side = lerpf(_chase_side, want_side, 1.0 - exp(-6.5 * delta))
+
+					var tgt_fov := (40.0 if is_zoom else (76.0 if boost_k > 0.5 else 64.0)) + _atmo_reentry * 7.5 + _atmo_turb * 3.0 + _fov_punch
+					camera.fov = lerpf(camera.fov, tgt_fov, clampf(delta * (10.5 if is_zoom else 5.8), 0.0, 1.0))
+					var cam_pos := global_position - _chase_fwd * _chase_back + _chase_up * _chase_height + ship_right * _chase_side + shk_vec
+					var look_pt := global_position + ship_fwd * (_extent * 5.2) + _chase_up * (_extent * p_look_up)
+					camera.look_at_from_position(cam_pos, look_pt, _chase_up)
+					if absf(shk_roll) > 0.0005:
+						camera.rotate_object_local(Vector3.BACK, shk_roll)
+
+func _build_speed_dust() -> void:
+	if _dust_mm != null:
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1138
+	var cnt := 36
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	var qm := BoxMesh.new()
+	qm.size = Vector3(0.045, 0.045, 1.0)
+	mm.mesh = qm
+	mm.instance_count = cnt
+	_dust_offsets.clear()
+	for i in range(cnt):
+		var p := Vector3(rng.randf_range(-52.0, 52.0), rng.randf_range(-28.0, 28.0), rng.randf_range(-110.0, 28.0))
+		_dust_offsets.append(p)
+		mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3(1.0, 1.0, 2.2)), p))
+	var dmat := StandardMaterial3D.new()
+	dmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	dmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	dmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	dmat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	dmat.albedo_color = Color(0.76, 0.90, 1.0, 0.20)
+	_dust_mm = MultiMeshInstance3D.new()
+	_dust_mm.name = "SpeedDustStreaks"
+	_dust_mm.multimesh = mm
+	_dust_mm.material_override = dmat
+	_dust_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_dust_mm.custom_aabb = AABB(Vector3(-80.0, -50.0, -140.0), Vector3(160.0, 100.0, 190.0))
+	add_child(_dust_mm)
+
+func _update_speed_dust(delta: float) -> void:
+	if _dust_mm == null:
+		return
+	var in_vr := VRManager.vr_active
+	_dust_mm.visible = not in_vr
+	if in_vr:
+		return
+	var mm := _dust_mm.multimesh
+	var streak_len := clampf(speed / 58.0, 1.2, 5.2)
+	for i in range(_dust_offsets.size()):
+		var p := _dust_offsets[i]
+		p.z += speed * delta * 1.15
+		if p.z > 28.0:
+			p.z -= 138.0
+		_dust_offsets[i] = p
+		mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3(1.0, 1.0, streak_len)), p))
