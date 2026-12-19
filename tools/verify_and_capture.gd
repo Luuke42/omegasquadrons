@@ -1377,9 +1377,9 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		push_error("SELFTEST: missing tools/rebel_voice_filter.py")
 		ok = false
 
-	# 17. v0.10.0 / v0.11.0 / v0.15.1 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
+	# 17. v0.10.0 / v0.11.0 / v0.15.2 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/version=\"0.15.1\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=6"]:
+	for req_pg in ["config/version=\"0.15.2\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=6"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -2050,7 +2050,59 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	st.set("splitscreen_enabled", prev_split19)
 	st.call("save_settings")
 
-	print("SELFTEST_STATUS: ok=%s (ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=25, v0131RogueOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	# 25. v0.15.2 Kamino Towering 25-35m Gerstner Storm Waves, Steepness Safety, Scarif Calm Preservation & Tipoca Clearance
+	var wl25_scr := ResourceLoader.load("res://scripts/vfx/water_lightning_fx.gd") as GDScript
+	if wl25_scr == null:
+		push_error("SELFTEST: v0152KaminoHighWaves water_lightning_fx.gd failed to load")
+		ok = false
+	else:
+		var kwaves: Array = wl25_scr.get("KAMINO_WAVES")
+		var amp_sum: float = 0.0
+		var steep_sum: float = 0.0
+		for w25 in kwaves:
+			var k25: float = float(w25[2])
+			var a25: float = float(w25[3])
+			var q25: float = float(w25[5])
+			amp_sum += a25
+			steep_sum += q25 * a25 * k25
+		if kwaves.size() < 6 or amp_sum < 18.0 or steep_sum >= 0.78:
+			push_error("SELFTEST: v0152KaminoHighWaves wave params invalid (count=%d amp_sum=%.2f steep_sum=%.4f)" % [kwaves.size(), amp_sum, steep_sum])
+			ok = false
+		var max_h: float = -1e9
+		var min_h: float = 1e9
+		var max_s: float = -1e9
+		var min_s: float = 1e9
+		var bad_fp: bool = false
+		for t25 in [0.0, 1.7, 3.4]:
+			for ix25 in range(-4, 5):
+				var wx25: float = float(ix25) * 90.0
+				for iz25 in range(-4, 5):
+					var wz25: float = float(iz25) * 90.0
+					var hk: float = float(wl25_scr.call("sample_wave_height", wx25, wz25, float(t25), true))
+					var hs: float = float(wl25_scr.call("sample_wave_height", wx25, wz25, float(t25), false))
+					if is_nan(hk) or is_inf(hk) or is_nan(hs) or is_inf(hs):
+						bad_fp = true
+					max_h = maxf(max_h, hk)
+					min_h = minf(min_h, hk)
+					max_s = maxf(max_s, hs)
+					min_s = minf(min_s, hs)
+		if bad_fp or max_h < 11.0 or min_h > -11.0 or (max_h - min_h) < 22.0:
+			push_error("SELFTEST: v0152KaminoHighWaves storm sampling failed (bad=%s min=%.2f max=%.2f span=%.2f)" % [str(bad_fp), min_h, max_h, max_h - min_h])
+			ok = false
+		if (max_s - min_s) > 4.2:
+			push_error("SELFTEST: v0152KaminoHighWaves Scarif calm ocean disturbed (min=%.2f max=%.2f span=%.2f)" % [min_s, max_s, max_s - min_s])
+			ok = false
+		var kamino_ocean_y: float = -175.0
+		var deck_clr: float = -100.1 - (kamino_ocean_y + amp_sum)
+		var stilt_clr: float = (kamino_ocean_y - amp_sum) - (-223.0)
+		if deck_clr < 50.0 or stilt_clr < 25.0:
+			push_error("SELFTEST: v0152KaminoHighWaves Tipoca clearance failed (deck_clr=%.2f stilt_clr=%.2f)" % [deck_clr, stilt_clr])
+			ok = false
+		print("SELFTEST_V0152_KAMINO_WAVES: count=%d amp_sum=%.2f steep_sum=%.4f storm_min=%.2f storm_max=%.2f storm_span=%.2f scarif_span=%.2f deck_clr=%.2f stilt_clr=%.2f" % [
+			kwaves.size(), amp_sum, steep_sum, min_h, max_h, max_h - min_h, max_s - min_s, deck_clr, stilt_clr
+		])
+
+	print("SELFTEST_STATUS: ok=%s (ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=25, v0131RogueOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:

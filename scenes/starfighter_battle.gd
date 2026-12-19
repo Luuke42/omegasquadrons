@@ -2150,7 +2150,7 @@ func _make_cloud_platform(radius: float, stem_h: float, tint: Color, is_hero: bo
 	return node
 
 func _build_kamino_world() -> void:
-	# Stormy slate-teal 4-wave Gerstner ocean + wingtip skim physics + forked 3D lightning + Tipoca City spires
+	# Stormy slate-teal towering 6-wave Gerstner ocean + wingtip skim physics + forked 3D lightning + Tipoca City spires
 	_kamino_flash = OmniLight3D.new()
 	_kamino_flash.light_color = Color(0.76, 0.90, 1.0)
 	_kamino_flash.light_energy = 0.0
@@ -3787,16 +3787,50 @@ func setup_kamino_lightning_preview() -> void:
 	if _player == null or _water_lightning == null:
 		return
 	_player.set_process(false)
-	_player.position = Vector3(0.0, 62.0, 260.0)
+	_player.position = Vector3(0.0, -58.0, 190.0)
 	_player.rotation_degrees = Vector3(-4.0, 0.0, -14.0)
 	_player.set_headlights_enabled(true, true)
 	if _hud != null:
 		_hud.trigger_emp_static(0.55)
 		_hud.show_notice("LIGHTNING STRIKE - SHIELD SURGE", Color(0.55, 0.90, 1.0), 2.4)
+	_water_lightning.call("_snap_ocean_to", _player.global_position)
 	_water_lightning.call("trigger_player_strike", _player, _hud, true)
 	var ext: float = float(_player.get("_extent"))
 	var cam_w := _player.to_global(Vector3(ext * 1.25, ext * 0.52, ext * 2.55))
-	_player.set_preview_camera(cam_w, _player.global_position + Vector3(0.0, 5.5, -ext * 0.8), Vector3.UP, 66.0)
+	_player.set_preview_camera(cam_w, _player.global_position + Vector3(0.0, 0.5, -ext * 0.8), Vector3.UP, 66.0)
+
+func setup_kamino_wave_skim_preview() -> void:
+	if _player == null or _water_lightning == null:
+		return
+	_player.set_process(false)
+	var sim_t: float = float(WATER_LIGHTNING_SCR.sim_time)
+	var best_x: float = 0.0
+	var best_z: float = 180.0
+	var best_h: float = -999.0
+	for ix in range(-15, 16):
+		var tx: float = float(ix) * 16.0
+		for iz in range(-15, 16):
+			var tz: float = 180.0 + float(iz) * 16.0
+			var h: float = float(WATER_LIGHTNING_SCR.sample_wave_height(tx, tz, sim_t, true))
+			if h > best_h:
+				best_h = h
+				best_x = tx
+				best_z = tz
+	var wy: float = -175.0 + best_h
+	_player.position = Vector3(best_x, wy + 4.4, best_z)
+	_player.rotation_degrees = Vector3(3.0, 20.0, -34.0)
+	_player.set_headlights_enabled(false, true)
+	if _atmo_transition != null:
+		_atmo_transition.set_preview_state(0.0, 0.0)
+		_atmo_transition.update_now()
+	_water_lightning.call("_snap_ocean_to", _player.global_position)
+	_water_lightning.call("trigger_water_skim_preview", _player)
+	var ext: float = float(_player.get("_extent"))
+	var cam_w := _player.global_position + Vector3(-ext * 1.95, ext * 0.72, ext * 1.65)
+	var cam_wy: float = -175.0 + float(WATER_LIGHTNING_SCR.sample_wave_height(cam_w.x, cam_w.z, sim_t, true))
+	cam_w.y = maxf(cam_w.y, cam_wy + 10.5)
+	var look_w := _player.global_position + Vector3(ext * 0.25, -0.8, -ext * 0.75)
+	_player.set_preview_camera(cam_w, look_w, Vector3.UP, 60.0)
 
 func setup_scarif_hyperspace_arrival_preview() -> void:
 	if _player == null:
@@ -4188,7 +4222,8 @@ func _update_physical_collisions_for(pl: PlayerStarfighter, hud: FlightHUD) -> v
 			pl.apply_collision_bounce(Vector3.UP, 26.0, "SURFACE IMPACT - PULL UP!")
 	elif _water_lightning != null and ((tid == "kamino") or (tid == "scarif" and ppos.y < 400.0)):
 		var wy_ref := -175.0 if tid == "kamino" else -171.0
-		if ppos.y < wy_ref + 24.0:
+		var wy_live: float = wy_ref + float(WATER_LIGHTNING_SCR.sample_wave_height(ppos.x, ppos.z, float(WATER_LIGHTNING_SCR.sim_time), tid == "kamino"))
+		if ppos.y < wy_live + (26.0 if tid == "kamino" else 22.0):
 			warn_low = true
 	if hud != null:
 		hud.set_altitude_warning(warn_low)
@@ -4791,7 +4826,10 @@ func _process(delta: float) -> void:
 		var spray_t: float = 0.0
 		if tid == "kamino" or (tid == "scarif" and _player.global_position.y < -120.0):
 			var fl_y: float = -175.0 if tid == "kamino" else -171.0
-			spray_t = clampf(1.0 - (_player.global_position.y - fl_y) / 36.0, 0.0, 1.0)
+			if _water_lightning != null:
+				fl_y += float(WATER_LIGHTNING_SCR.sample_wave_height(_player.global_position.x, _player.global_position.z, float(WATER_LIGHTNING_SCR.sim_time), tid == "kamino"))
+			var spray_band: float = 58.0 if tid == "kamino" else 36.0
+			spray_t = clampf(1.0 - (_player.global_position.y - fl_y) / spray_band, 0.0, 1.0)
 		var lflash: float = 0.0
 		if _kamino_flash != null and is_instance_valid(_kamino_flash):
 			lflash = clampf(_kamino_flash.light_energy / 8.0, 0.0, 1.0)

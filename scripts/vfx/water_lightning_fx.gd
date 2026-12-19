@@ -2,17 +2,19 @@ class_name WaterLightningFX
 extends Node3D
 
 # High-FPS ocean physics, Gerstner swells, wingtip water-skim wake & spray plumes,
-# and realistic Kamino forked 3D lightning with direct player strikes (v0.9.0).
+# and realistic Kamino forked 3D lightning with direct player strikes (v0.15.2).
 # Strictly 7-bit ASCII.
 
-const NEAR_SIZE: float = 3000.0
-const NEAR_SUBDIV: int = 160
+const NEAR_SIZE: float = 4800.0
+const NEAR_SUBDIV: int = 184
 const NEAR_STEP: float = 8.0
 const FAR_SIZE: float = 24000.0
 const FAR_SUBDIV: int = 16
 const MAX_WAKE_POINTS: int = 10
 const SPRAY_POOL_SIZE: int = 240
-const SKIM_CLEARANCE: float = 6.2
+const SKIM_CLEARANCE: float = 6.8
+const SKIM_CLEARANCE_STORM: float = 7.4
+const SKIM_CLEARANCE_CALM: float = 6.2
 const BELLY_SKIM_MIN: float = -2.0
 const BELLY_IMPACT_DEPTH: float = -2.2
 const STRIKE_DURATION: float = 0.36
@@ -22,14 +24,16 @@ const HULL_ARC_DURATION: float = 2.2
 # Shared clock synced between CPU sample_wave_height() and GPU u_wave_time.
 static var sim_time: float = 0.0
 
-# 4-wave Gerstner parameters MUST match the GLSL constants below identically.
+# Gerstner parameters MUST match the GLSL constants below identically.
 # Format per wave: [dir_x, dir_z, freq_k (TAU/wavelength), amp, speed, q_horiz, phase]
-# Kamino sum(amp) = 4.62m (dramatic stormy indigo swells).
+# Kamino sum(amp) = 20.32m (towering 25-35m Episode II storm ocean swells; sum(q*amp*k)=0.5694 < 0.80).
 const KAMINO_WAVES: Array = [
-	[0.841227, 0.540682, 0.038080, 2.15, 1.65, 0.72, 0.40],
-	[-0.459092, 0.888389, 0.060415, 1.35, 2.10, 0.68, 1.90],
-	[0.301175, -0.953569, 0.108331, 0.72, 2.65, 0.62, 3.70],
-	[-0.920740, -0.390177, 0.196350, 0.40, 3.30, 0.56, 5.10],
+	[0.866025, 0.500000, 0.014280, 7.60, 1.08, 1.15, 0.35],
+	[0.629320, 0.777146, 0.020601, 5.20, 1.34, 1.12, 1.85],
+	[-0.374607, 0.927184, 0.029224, 3.40, 1.62, 1.05, 3.50],
+	[0.951057, -0.309017, 0.043332, 2.15, 1.98, 0.98, 4.95],
+	[-0.798636, -0.601815, 0.065450, 1.25, 2.45, 0.88, 0.90],
+	[0.224951, -0.974370, 0.101342, 0.72, 3.05, 0.78, 2.70],
 ]
 
 # Scarif sum(amp) = 1.80m (rolling turquoise tropical swells).
@@ -42,12 +46,12 @@ const SCARIF_WAVES: Array = [
 
 const NEAR_OCEAN_SHADER := """
 shader_type spatial;
-render_mode unshaded;
+render_mode unshaded, fog_disabled;
 
 uniform vec3 deep_col : source_color = vec3(0.010, 0.026, 0.040);
 uniform vec3 shallow_col : source_color = vec3(0.034, 0.078, 0.100);
 uniform vec3 reef_col : source_color = vec3(0.14, 0.78, 0.74);
-uniform vec3 foam_col : source_color = vec3(0.66, 0.78, 0.90);
+uniform vec3 foam_col : source_color = vec3(0.70, 0.80, 0.88);
 uniform vec3 haze_col : source_color = vec3(0.100, 0.160, 0.190);
 uniform vec3 sun_dir = vec3(-0.34, 0.30, -0.89);
 uniform float world_size = 5600.0;
@@ -55,23 +59,28 @@ uniform float is_storm = 1.0;
 uniform float u_wave_time = 0.0;
 uniform float lightning_boost = 0.0;
 uniform vec3 lightning_pos = vec3(0.0, 0.0, 0.0);
+uniform float has_wake = 0.0;
+uniform float mobile_mode = 0.0;
 uniform vec4 wake_points[10];
+uniform vec4 pier_zones[3];
 
 varying vec3 v_world;
+varying vec2 v_base_xz;
 varying vec3 v_wave_n;
 varying float v_crest;
+varying float v_wave_h;
 varying float v_edge_taper;
 
 float oc_hash(vec2 p) {
-	p = fract(p * vec2(127.1, 311.7));
-	p += dot(p, p + 45.32);
-	return fract(p.x * p.y);
+	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+	p3 += dot(p3, p3.yzx + 33.33);
+	return fract((p3.x + p3.y) * p3.z);
 }
 
 float oc_noise(vec2 p) {
 	vec2 i = floor(p);
 	vec2 f = fract(p);
-	vec2 u = f * f * (3.0 - 2.0 * f);
+	vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
 	float a = oc_hash(i);
 	float b = oc_hash(i + vec2(1.0, 0.0));
 	float c = oc_hash(i + vec2(0.0, 1.0));
@@ -82,12 +91,20 @@ float oc_noise(vec2 p) {
 float oc_fbm(vec2 p) {
 	float v = 0.0;
 	float a = 0.52;
-	mat2 r = mat2(vec2(0.80, 0.60), vec2(-0.60, 0.80));
+	mat2 r = mat2(vec2(0.824, 0.567), vec2(-0.567, 0.824));
 	for (int i = 0; i < 3; i++) {
 		v += a * oc_noise(p);
-		p = r * p * 2.07 + vec2(7.3, -4.1);
+		p = r * p * 2.03 + vec2(7.31, -4.17);
 		a *= 0.48;
 	}
+	return v;
+}
+
+float oc_fbm2(vec2 p) {
+	mat2 r = mat2(vec2(0.824, 0.567), vec2(-0.567, 0.824));
+	float v = 0.62 * oc_noise(p);
+	p = r * p * 2.03 + vec2(7.31, -4.17);
+	v += 0.38 * oc_noise(p);
 	return v;
 }
 
@@ -112,8 +129,8 @@ void gerstner_accum(vec2 xz, vec2 dir, float k, float amp, float spd, float q, f
 }
 
 void vertex() {
-	vec2 u = VERTEX.xz / 1500.0;
-	vec2 warped = sign(u) * (0.14 * abs(u) + 0.86 * u * u) * 1500.0;
+	vec2 u = VERTEX.xz / 2400.0;
+	vec2 warped = sign(u) * (0.17 * abs(u) + 0.83 * u * u) * 2400.0;
 	VERTEX.xz = warped;
 	vec3 base_w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	vec2 xz = base_w.xz;
@@ -123,10 +140,12 @@ void vertex() {
 	float crest = 0.0;
 
 	if (is_storm > 0.5) {
-		gerstner_accum(xz, vec2(0.841227, 0.540682), 0.038080, 2.15, 1.65, 0.72, 0.40, u_wave_time, disp, dpdx, dpdz, crest);
-		gerstner_accum(xz, vec2(-0.459092, 0.888389), 0.060415, 1.35, 2.10, 0.68, 1.90, u_wave_time, disp, dpdx, dpdz, crest);
-		gerstner_accum(xz, vec2(0.301175, -0.953569), 0.108331, 0.72, 2.65, 0.62, 3.70, u_wave_time, disp, dpdx, dpdz, crest);
-		gerstner_accum(xz, vec2(-0.920740, -0.390177), 0.196350, 0.40, 3.30, 0.56, 5.10, u_wave_time, disp, dpdx, dpdz, crest);
+		gerstner_accum(xz, vec2(0.866025, 0.500000), 0.014280, 7.60, 1.08, 1.15, 0.35, u_wave_time, disp, dpdx, dpdz, crest);
+		gerstner_accum(xz, vec2(0.629320, 0.777146), 0.020601, 5.20, 1.34, 1.12, 1.85, u_wave_time, disp, dpdx, dpdz, crest);
+		gerstner_accum(xz, vec2(-0.374607, 0.927184), 0.029224, 3.40, 1.62, 1.05, 3.50, u_wave_time, disp, dpdx, dpdz, crest);
+		gerstner_accum(xz, vec2(0.951057, -0.309017), 0.043332, 2.15, 1.98, 0.98, 4.95, u_wave_time, disp, dpdx, dpdz, crest);
+		gerstner_accum(xz, vec2(-0.798636, -0.601815), 0.065450, 1.25, 2.45, 0.88, 0.90, u_wave_time, disp, dpdx, dpdz, crest);
+		gerstner_accum(xz, vec2(0.224951, -0.974370), 0.101342, 0.72, 3.05, 0.78, 2.70, u_wave_time, disp, dpdx, dpdz, crest);
 	} else {
 		gerstner_accum(xz, vec2(0.860160, 0.510025), 0.042454, 0.82, 1.15, 0.66, 0.20, u_wave_time, disp, dpdx, dpdz, crest);
 		gerstner_accum(xz, vec2(-0.521985, 0.852955), 0.071399, 0.50, 1.48, 0.62, 1.70, u_wave_time, disp, dpdx, dpdz, crest);
@@ -135,92 +154,184 @@ void vertex() {
 	}
 
 	float edge_dist = max(abs(VERTEX.x), abs(VERTEX.z));
-	float edge_taper = 1.0 - smoothstep(1160.0, 1490.0, edge_dist);
+	float edge_taper = 1.0 - smoothstep(1850.0, 2380.0, edge_dist);
 	VERTEX.x += disp.x * edge_taper;
 	VERTEX.z += disp.z * edge_taper;
 	VERTEX.y += disp.y * edge_taper;
 
 	vec3 wn = normalize(cross(dpdz, dpdx));
-	wn = normalize(mix(vec3(0.0, 1.0, 0.0), wn, edge_taper));
+	if (is_storm <= 0.5) {
+		wn = normalize(mix(vec3(0.0, 1.0, 0.0), wn, edge_taper));
+	}
 
 	v_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	v_base_xz = base_w.xz;
 	v_wave_n = wn;
 	v_crest = crest * edge_taper;
+	v_wave_h = disp.y * edge_taper;
 	v_edge_taper = edge_taper;
 }
 
 void fragment() {
 	vec2 wp = v_world.xz;
+	vec2 bxz = v_base_xz;
 	float cam_dist = length(CAMERA_POSITION_WORLD.xz - wp);
 	float detail_atten = exp(-cam_dist * 0.00075);
 
-	// Dual-layer scrolling micro-ripples blended onto analytical Gerstner wave normal.
-	vec2 rp1 = wp * (is_storm > 0.5 ? 0.055 : 0.072) + vec2(u_wave_time * 0.55, -u_wave_time * 0.38);
-	vec2 rp2 = wp * (is_storm > 0.5 ? 0.13 : 0.16) + vec2(-u_wave_time * 0.82, u_wave_time * 0.64);
-	float rn0 = oc_fbm(rp1) * 0.62 + oc_fbm(rp2) * 0.38;
-	float rnx = oc_fbm(rp1 + vec2(0.18, 0.0)) * 0.62 + oc_fbm(rp2 + vec2(0.28, 0.0)) * 0.38;
-	float rnz = oc_fbm(rp1 + vec2(0.0, 0.18)) * 0.62 + oc_fbm(rp2 + vec2(0.0, 0.28)) * 0.38;
-	float ripple_str = (is_storm > 0.5 ? 1.85 : 1.05) * detail_atten;
-	vec3 micro_n = vec3((rn0 - rnx) * ripple_str, 0.0, (rn0 - rnz) * ripple_str);
+	// Dual-layer scrolling micro-ripples gated & squared-attenuated to prevent distant diamond aliasing.
+	vec3 micro_n = vec3(0.0);
+	if (detail_atten > 0.05) {
+		vec2 rwp = is_storm > 0.5 ? (mat2(vec2(0.866, 0.500), vec2(-0.500, 0.866)) * wp) : wp;
+		vec2 rp1 = rwp * (is_storm > 0.5 ? 0.048 : 0.072) + vec2(u_wave_time * 0.55, -u_wave_time * 0.38);
+		vec2 rp2 = rwp * (is_storm > 0.5 ? 0.118 : 0.16) + vec2(-u_wave_time * 0.82, u_wave_time * 0.64);
+		float eps1 = mix(0.18, 0.42, 1.0 - detail_atten);
+		float eps2 = mix(0.26, 0.58, 1.0 - detail_atten);
+		float rn0;
+		float rnx;
+		float rnz;
+		if (mobile_mode > 0.5) {
+			rn0 = oc_noise(rp1) * 0.60 + oc_noise(rp2) * 0.40;
+			rnx = oc_noise(rp1 + vec2(eps1, 0.0)) * 0.60 + oc_noise(rp2 + vec2(eps2, 0.0)) * 0.40;
+			rnz = oc_noise(rp1 + vec2(0.0, eps1)) * 0.60 + oc_noise(rp2 + vec2(0.0, eps2)) * 0.40;
+		} else {
+			rn0 = oc_fbm2(rp1) * 0.66 + oc_noise(rp2) * 0.34;
+			rnx = oc_fbm2(rp1 + vec2(eps1, 0.0)) * 0.66 + oc_noise(rp2 + vec2(eps2, 0.0)) * 0.34;
+			rnz = oc_fbm2(rp1 + vec2(0.0, eps1)) * 0.66 + oc_noise(rp2 + vec2(0.0, eps2)) * 0.34;
+		}
+		float ripple_str = (is_storm > 0.5 ? 1.48 : 1.08) * detail_atten * detail_atten;
+		vec2 g_r = vec2(rn0 - rnx, rn0 - rnz) * ripple_str;
+		if (is_storm > 0.5) {
+			g_r = mat2(vec2(0.866, -0.500), vec2(0.500, 0.866)) * g_r;
+		}
+		micro_n = vec3(g_r.x, 0.0, g_r.y);
+	}
 
 	// Dynamic wake foam rings & churning trails directly behind skimming wingtips.
 	float wake_foam = 0.0;
 	float wake_chop = 0.0;
-	float wake_n_t = oc_fbm(wp * 0.14 + vec2(-u_wave_time * 0.6, u_wave_time * 0.45));
-	for (int i = 0; i < 10; i++) {
-		vec4 wk = wake_points[i];
-		if (wk.w <= 0.01) {
-			continue;
+	vec2 wake_jitter = vec2(0.0);
+	float foam_fine = oc_noise(wp * 0.28 + vec2(-u_wave_time * 0.45, u_wave_time * 0.38));
+	if (has_wake > 0.5) {
+		float wake_n_t = oc_fbm2(wp * 0.16 + vec2(-u_wave_time * 0.6, u_wave_time * 0.45));
+		for (int i = 0; i < 10; i++) {
+			vec4 wk = wake_points[i];
+			if (wk.w <= 0.01) {
+				continue;
+			}
+			vec2 dvec = wp - wk.xz;
+			float d = length(dvec);
+			float age = clamp(1.0 - wk.w, 0.0, 1.0);
+			float core_r = mix(3.4, 9.5, age);
+			float ring_r = mix(3.8, 18.5, age);
+			float ring_w = mix(1.6, 4.2, age);
+			float froth = smoothstep(0.28, 0.82, wake_n_t * 0.72 + foam_fine * 0.38);
+			float core_f = exp(-(d * d) / (core_r * core_r)) * wk.w * (0.35 + froth * 0.88);
+			float rd = (d - ring_r) / ring_w;
+			float ring_f = exp(-(rd * rd)) * wk.w * (0.24 + froth * 0.92);
+			wake_foam = max(wake_foam, core_f * 1.05 + ring_f * 0.82);
+			wake_chop = max(wake_chop, (core_f + ring_f) * 0.7);
 		}
-		vec2 dvec = wp - wk.xz;
-		float d = length(dvec);
-		float age = clamp(1.0 - wk.w, 0.0, 1.0);
-		float core_r = mix(5.5, 16.5, age);
-		float ring_r = mix(4.2, 27.0, age);
-		float ring_w = mix(2.4, 5.8, age);
-		float froth = smoothstep(0.22, 0.82, wake_n_t + 0.24);
-		float core_f = exp(-(d * d) / (core_r * core_r)) * wk.w * (0.68 + froth * 0.55);
-		float rd = (d - ring_r) / ring_w;
-		float ring_f = exp(-(rd * rd)) * wk.w * (0.52 + froth * 0.65);
-		wake_foam = max(wake_foam, core_f * 1.15 + ring_f * 0.88);
-		wake_chop = max(wake_chop, (core_f + ring_f) * 0.7);
+		wake_foam = clamp(wake_foam, 0.0, 1.0);
+		wake_jitter = vec2(wake_n_t - 0.5, oc_noise(wp * 0.21 + vec2(3.4, -2.2)) - 0.5) * wake_chop * 0.9;
 	}
-	wake_foam = clamp(wake_foam, 0.0, 1.0);
-
-	vec2 wake_jitter = vec2(wake_n_t - 0.5, oc_noise(wp * 0.21 + vec2(3.4, -2.2)) - 0.5) * wake_chop * 0.9;
 	vec3 p_disp = vec3(0.0);
 	vec3 p_dpdx = vec3(1.0, 0.0, 0.0);
 	vec3 p_dpdz = vec3(0.0, 0.0, 1.0);
 	float p_crest = 0.0;
+	vec3 far_n = vec3(0.0, 1.0, 0.0);
+	float far_h = 0.0;
+	float far_crest = 0.0;
 	if (is_storm > 0.5) {
-		gerstner_accum(wp, vec2(0.841227, 0.540682), 0.038080, 2.15, 1.65, 0.72, 0.40, u_wave_time, p_disp, p_dpdx, p_dpdz, p_crest);
-		gerstner_accum(wp, vec2(-0.459092, 0.888389), 0.060415, 1.35, 2.10, 0.68, 1.90, u_wave_time, p_disp, p_dpdx, p_dpdz, p_crest);
-		gerstner_accum(wp, vec2(0.301175, -0.953569), 0.108331, 0.72, 2.65, 0.62, 3.70, u_wave_time, p_disp, p_dpdx, p_dpdz, p_crest);
-		gerstner_accum(wp, vec2(-0.920740, -0.390177), 0.196350, 0.40, 3.30, 0.56, 5.10, u_wave_time, p_disp, p_dpdx, p_dpdz, p_crest);
+		gerstner_accum(bxz, vec2(0.866025, 0.500000), 0.014280, 7.60, 1.08, 1.15, 0.35, u_wave_time, p_disp, p_dpdx, p_dpdz, p_crest);
+		gerstner_accum(bxz, vec2(0.629320, 0.777146), 0.020601, 5.20, 1.34, 1.12, 1.85, u_wave_time, p_disp, p_dpdx, p_dpdz, p_crest);
+		far_n = normalize(cross(p_dpdz, p_dpdx));
+		far_h = p_disp.y;
+		far_crest = p_crest;
+		gerstner_accum(bxz, vec2(-0.374607, 0.927184), 0.029224, 3.40, 1.62, 1.05, 3.50, u_wave_time, p_disp, p_dpdx, p_dpdz, p_crest);
+		gerstner_accum(bxz, vec2(0.951057, -0.309017), 0.043332, 2.15, 1.98, 0.98, 4.95, u_wave_time, p_disp, p_dpdx, p_dpdz, p_crest);
+		gerstner_accum(bxz, vec2(-0.798636, -0.601815), 0.065450, 1.25, 2.45, 0.88, 0.90, u_wave_time, p_disp, p_dpdx, p_dpdz, p_crest);
+		gerstner_accum(bxz, vec2(0.224951, -0.974370), 0.101342, 0.72, 3.05, 0.78, 2.70, u_wave_time, p_disp, p_dpdx, p_dpdz, p_crest);
 	} else {
-		gerstner_accum(wp, vec2(0.860160, 0.510025), 0.042454, 0.82, 1.15, 0.66, 0.20, u_wave_time, p_disp, p_dpdx, p_dpdz, p_crest);
-		gerstner_accum(wp, vec2(-0.521985, 0.852955), 0.071399, 0.50, 1.48, 0.62, 1.70, u_wave_time, p_disp, p_dpdx, p_dpdz, p_crest);
-		gerstner_accum(wp, vec2(0.240150, -0.970736), 0.130900, 0.30, 1.90, 0.56, 3.30, u_wave_time, p_disp, p_dpdx, p_dpdz, p_crest);
-		gerstner_accum(wp, vec2(-0.898431, -0.439115), 0.241661, 0.18, 2.40, 0.50, 4.90, u_wave_time, p_disp, p_dpdx, p_dpdz, p_crest);
+		gerstner_accum(bxz, vec2(0.860160, 0.510025), 0.042454, 0.82, 1.15, 0.66, 0.20, u_wave_time, p_disp, p_dpdx, p_dpdz, p_crest);
+		gerstner_accum(bxz, vec2(-0.521985, 0.852955), 0.071399, 0.50, 1.48, 0.62, 1.70, u_wave_time, p_disp, p_dpdx, p_dpdz, p_crest);
+		gerstner_accum(bxz, vec2(0.240150, -0.970736), 0.130900, 0.30, 1.90, 0.56, 3.30, u_wave_time, p_disp, p_dpdx, p_dpdz, p_crest);
+		gerstner_accum(bxz, vec2(-0.898431, -0.439115), 0.241661, 0.18, 2.40, 0.50, 4.90, u_wave_time, p_disp, p_dpdx, p_dpdz, p_crest);
 	}
-	vec3 px_wave_n = normalize(mix(vec3(0.0, 1.0, 0.0), normalize(cross(p_dpdz, p_dpdx)), v_edge_taper));
+
+	float far_atten = exp(-max(cam_dist - 1600.0, 0.0) * 0.00032);
+	vec3 near_n = normalize(cross(p_dpdz, p_dpdx));
+	vec3 px_wave_n;
+	if (is_storm > 0.5) {
+		float dist_n_blend = smoothstep(1400.0, 2300.0, cam_dist);
+		near_n = normalize(mix(near_n, normalize(v_wave_n), dist_n_blend * 0.65));
+		vec3 far_n_att = normalize(mix(vec3(0.0, 1.0, 0.0), far_n, far_atten));
+		px_wave_n = normalize(mix(far_n_att, near_n, v_edge_taper));
+	} else {
+		px_wave_n = normalize(mix(vec3(0.0, 1.0, 0.0), near_n, v_edge_taper));
+	}
 	vec3 wave_n = normalize(px_wave_n + micro_n + vec3(wake_jitter.x, 0.0, wake_jitter.y));
 	float px_crest = p_crest * v_edge_taper;
 
-	float foam_tex = oc_fbm(wp * (is_storm > 0.5 ? 0.045 : 0.058) + vec2(u_wave_time * 0.32, -u_wave_time * 0.24));
+	vec2 foam_uv = wp * (is_storm > 0.5 ? 0.045 : 0.058) + vec2(u_wave_time * 0.32, -u_wave_time * 0.24);
+	float foam_tex = mobile_mode > 0.5 ? oc_fbm2(foam_uv) : oc_fbm(foam_uv);
 	float crest_foam = 0.0;
 	vec3 base = deep_col;
 
 	if (is_storm > 0.5) {
-		float h_band = smoothstep(0.18, 0.72, px_crest * 0.52 + 0.22);
-		base = mix(deep_col, shallow_col, h_band);
-		crest_foam = smoothstep(0.46, 0.88, px_crest * 0.68 + foam_tex * 0.42) * v_edge_taper;
-		// Subsurface teal-indigo glow on steep stormy swells.
+		float h_eff = v_wave_h + far_h * far_atten * (1.0 - v_edge_taper);
+		float h_norm = clamp((h_eff + 15.0) / 30.0, 0.0, 1.0);
+		base = mix(deep_col * 0.38, deep_col, smoothstep(0.06, 0.44, h_norm));
+		base = mix(base, shallow_col, smoothstep(0.40, 0.88, h_norm));
+
+		// Subsurface emerald-teal backlit glow through upper third of towering storm crests.
 		vec3 ld_s = normalize(sun_dir);
 		vec3 vw_s = normalize(CAMERA_POSITION_WORLD - v_world);
-		float sss = pow(clamp(dot(vw_s, -ld_s + wave_n * 0.55), 0.0, 1.0), 3.0) * clamp(px_crest * 0.75, 0.0, 1.0);
-		base += vec3(0.04, 0.16, 0.26) * sss * (1.0 + lightning_boost * 1.4);
-		base = mix(base, foam_col, crest_foam * 0.68);
+		float sss_h = smoothstep(0.52, 0.90, h_norm);
+		float sss_view = pow(clamp(dot(vw_s, -ld_s + wave_n * 0.58), 0.0, 1.0), 2.2);
+		float sss_rim = pow(clamp(1.0 - max(dot(wave_n, vw_s), 0.0), 0.0, 1.0), 1.8) * 0.44;
+		float sss = (sss_view * 0.92 + sss_rim) * clamp(sss_h * 0.95 + px_crest * 0.42, 0.0, 1.2) * v_edge_taper;
+		base += vec3(0.04, 0.30, 0.36) * sss * (1.0 + lightning_boost * 1.45);
+
+		// Breaking lacy whitecap crests + downwind Langmuir foam streaks.
+		float foam_micro = oc_noise(wp * 0.52 + vec2(u_wave_time * 0.62, -u_wave_time * 0.48));
+		float lacy = foam_tex * 0.48 + foam_fine * 0.32 + foam_micro * 0.20;
+		float crest_energy = px_crest * 0.48 + smoothstep(0.68, 0.98, h_norm) * 0.46;
+		float foam_veins = smoothstep(0.40, 0.78, lacy);
+		float whitecap = smoothstep(0.56, 0.96, crest_energy + lacy * 0.34) * (0.22 + 0.78 * foam_veins);
+		float streaks = 0.0;
+		if (v_edge_taper > 0.02 && detail_atten > 0.03) {
+			vec2 wind_d = vec2(0.82, 0.57);
+			vec2 wind_p = vec2(-0.57, 0.82);
+			vec2 streak_uv = vec2(dot(wp, wind_d) * 0.012 - u_wave_time * 0.14, dot(wp, wind_p) * 0.068);
+			float st_n = mobile_mode > 0.5 ? oc_fbm2(streak_uv) : oc_fbm(streak_uv);
+			streaks = smoothstep(0.64, 0.90, st_n + h_norm * 0.20) * 0.32 * smoothstep(0.03, 0.18, detail_atten);
+		}
+		float near_foam = clamp(whitecap + streaks, 0.0, 1.0);
+		float far_whitecap = smoothstep(0.62, 0.96, far_crest * 0.52 + smoothstep(0.68, 0.96, h_norm) * 0.42) * 0.30 * far_atten;
+		crest_foam = mix(far_whitecap, near_foam, v_edge_taper);
+
+		// Tipoca City stilt surge foam around the 3 cloning complexes.
+		float pier_foam = 0.0;
+		for (int j = 0; j < 3; j++) {
+			vec4 pz = pier_zones[j];
+			if (pz.w <= 0.5) {
+				continue;
+			}
+			float pd = length(wp - pz.xy);
+			float inner_r = pz.z * 0.42;
+			float outer_r = pz.z * 1.18;
+			if (pd < outer_r * 1.15) {
+				float ring_in = smoothstep(inner_r * 0.55, inner_r * 1.05, pd);
+				float ring_out = 1.0 - smoothstep(inner_r * 0.92, outer_r, pd);
+				float core_churn = (1.0 - smoothstep(0.0, inner_r * 0.95, pd)) * 0.65;
+				float surge_band = clamp(ring_in * ring_out * 1.50 + core_churn, 0.0, 1.0);
+				float turb = smoothstep(0.20, 0.74, lacy + 0.18 * sin(pd * 0.13 - u_wave_time * 2.4));
+				float swell_boost = 0.52 + 0.48 * smoothstep(0.22, 0.82, h_norm);
+				pier_foam = max(pier_foam, surge_band * turb * swell_boost * pz.w);
+			}
+		}
+		crest_foam = clamp(crest_foam + pier_foam * 0.95 * v_edge_taper, 0.0, 1.0);
+		base = mix(base, foam_col, crest_foam * 0.80);
 	} else {
 		float r = length(wp);
 		float isl = clamp(1.0 - r / (world_size * 0.235), 0.0, 1.0);
@@ -249,7 +360,7 @@ void fragment() {
 	vec3 half_v = normalize(ld + view_w);
 	float fres = pow(clamp(1.0 - dot(wave_n, view_w), 0.0, 1.0), is_storm > 0.5 ? 3.2 : 3.8);
 
-	float spec_pow = is_storm > 0.5 ? 115.0 : 240.0;
+	float spec_pow = is_storm > 0.5 ? mix(42.0, 120.0, detail_atten * v_edge_taper) : 240.0;
 	float spec_gain = is_storm > 0.5 ? (1.75 + lightning_boost * 1.45) : 4.4;
 	float spec = pow(max(dot(wave_n, half_v), 0.0), spec_pow) * spec_gain;
 	float spec_broad = pow(max(dot(wave_n, half_v), 0.0), is_storm > 0.5 ? 14.0 : 22.0) * (is_storm > 0.5 ? 0.30 : 0.36);
@@ -263,33 +374,35 @@ void fragment() {
 		vec3 lt_dir = normalize(to_lt);
 		vec3 lt_half = normalize(lt_dir + view_w);
 		float lt_atten = exp(-lt_d * 0.00145);
-		float lt_pool = exp(-lt_d * lt_d / (260.0 * 260.0)) * 0.95;
-		float lt_spec = pow(max(dot(wave_n, lt_half), 0.0), 42.0) * 2.9 * lt_atten;
-		float lt_sheen = pow(max(dot(wave_n, lt_half), 0.0), 9.0) * 0.55 * lt_atten;
+		float lt_pool = exp(-lt_d * lt_d / (210.0 * 210.0)) * 0.34;
+		float lt_spec = pow(max(dot(wave_n, lt_half), 0.0), 42.0) * 2.4 * lt_atten;
+		float lt_sheen = pow(max(dot(wave_n, lt_half), 0.0), 9.0) * 0.38 * lt_atten;
 		lt_glint = vec3(0.62, 0.84, 1.0) * (lt_spec + lt_sheen + lt_pool) * lightning_boost;
 	}
 
 	float fres_w = is_storm > 0.5 ? 0.58 : 0.44;
 	vec3 sky_refl = haze_col * (1.0 + lightning_boost * (is_storm > 0.5 ? 0.52 : 0.0));
 	float foam_mask = clamp(crest_foam + wake_foam, 0.0, 1.0);
-	float slope_lit = 0.68 + 0.42 * clamp(dot(wave_n, ld), 0.0, 1.0);
+	float slope_lit = is_storm > 0.5 ? (0.48 + 0.64 * clamp(dot(wave_n, ld) * 0.5 + 0.5, 0.0, 1.0)) : (0.68 + 0.42 * clamp(dot(wave_n, ld), 0.0, 1.0));
 	base *= slope_lit;
 	base = mix(base, sky_refl, fres * fres_w * (1.0 - foam_mask * 0.55));
 	base += sun_tint * (spec + spec_broad) * (1.0 - wake_foam * 0.5) + lt_glint;
 
-	float exp_fog = is_storm > 0.5 ? (1.0 - exp(-cam_dist * 0.00056)) : smoothstep(950.0, 4200.0, cam_dist);
-	ALBEDO = mix(base, haze_col * (1.0 + lightning_boost * 0.18), clamp(exp_fog, 0.0, 0.99));
+	float exp_fog = is_storm > 0.5 ? (1.0 - exp(-cam_dist * 0.00044)) : smoothstep(950.0, 4200.0, cam_dist);
+	float sun_mie = is_storm > 0.5 ? pow(max(dot(-view_w, ld), 0.0), 3.6) * 0.065 : 0.0;
+	vec3 fog_c = haze_col * (1.0 + lightning_boost * 0.18) + sun_tint * sun_mie;
+	ALBEDO = mix(base, fog_c, clamp(exp_fog, 0.0, 0.99));
 }
 """
 
 const FAR_OCEAN_SHADER := """
 shader_type spatial;
-render_mode unshaded;
+render_mode unshaded, fog_disabled;
 
 uniform vec3 deep_col : source_color = vec3(0.010, 0.026, 0.040);
 uniform vec3 shallow_col : source_color = vec3(0.034, 0.078, 0.100);
 uniform vec3 reef_col : source_color = vec3(0.14, 0.78, 0.74);
-uniform vec3 foam_col : source_color = vec3(0.66, 0.78, 0.90);
+uniform vec3 foam_col : source_color = vec3(0.70, 0.80, 0.88);
 uniform vec3 haze_col : source_color = vec3(0.100, 0.160, 0.190);
 uniform vec3 sun_dir = vec3(-0.34, 0.30, -0.89);
 uniform float world_size = 5600.0;
@@ -297,9 +410,29 @@ uniform float is_storm = 1.0;
 uniform float u_wave_time = 0.0;
 uniform float lightning_boost = 0.0;
 uniform vec2 near_center_xz = vec2(0.0, 0.0);
-uniform float near_half_size = 1485.0;
+uniform float near_half_size = 2365.0;
 
 varying vec3 v_world;
+
+void gerstner_accum(vec2 xz, vec2 dir, float k, float amp, float spd, float q, float ph, float t,
+		inout vec3 disp, inout vec3 dpdx, inout vec3 dpdz, inout float crest) {
+	float theta = k * (dir.x * xz.x + dir.y * xz.y) + spd * t + ph;
+	float s = sin(theta);
+	float c = cos(theta);
+	float ha = q * amp;
+	disp.x += dir.x * ha * c;
+	disp.z += dir.y * ha * c;
+	disp.y += amp * s;
+	float qa_k = ha * k;
+	float ak = amp * k;
+	dpdx.x -= dir.x * dir.x * qa_k * s;
+	dpdx.y += dir.x * ak * c;
+	dpdx.z -= dir.x * dir.y * qa_k * s;
+	dpdz.x -= dir.y * dir.x * qa_k * s;
+	dpdz.y += dir.y * ak * c;
+	dpdz.z -= dir.y * dir.y * qa_k * s;
+	crest += max(s, 0.0) * (qa_k * 1.45 + ak * 0.65);
+}
 
 void vertex() {
 	v_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -312,13 +445,30 @@ void fragment() {
 	}
 	vec2 wp = v_world.xz;
 	float cam_dist = length(CAMERA_POSITION_WORLD.xz - wp);
-	float atten = exp(-cam_dist * 0.00055);
-	float s1 = sin(wp.x * 0.014 + wp.y * 0.009 + u_wave_time * 0.7);
-	float s2 = cos(-wp.x * 0.011 + wp.y * 0.017 + u_wave_time * 0.9);
-	vec3 wave_n = normalize(vec3(s1 * 0.045 * atten, 1.0, s2 * 0.045 * atten));
-
+	vec3 wave_n = vec3(0.0, 1.0, 0.0);
 	vec3 base = deep_col;
-	if (is_storm < 0.5) {
+	float crest_foam = 0.0;
+
+	if (is_storm > 0.5) {
+		vec3 f_disp = vec3(0.0);
+		vec3 f_dpdx = vec3(1.0, 0.0, 0.0);
+		vec3 f_dpdz = vec3(0.0, 0.0, 1.0);
+		float f_crest = 0.0;
+		gerstner_accum(wp, vec2(0.866025, 0.500000), 0.014280, 7.60, 1.08, 1.15, 0.35, u_wave_time, f_disp, f_dpdx, f_dpdz, f_crest);
+		gerstner_accum(wp, vec2(0.629320, 0.777146), 0.020601, 5.20, 1.34, 1.12, 1.85, u_wave_time, f_disp, f_dpdx, f_dpdz, f_crest);
+		float far_atten = exp(-max(cam_dist - 1600.0, 0.0) * 0.00032);
+		vec3 far_n = normalize(cross(f_dpdz, f_dpdx));
+		wave_n = normalize(mix(vec3(0.0, 1.0, 0.0), far_n, far_atten));
+		float h_norm = clamp((f_disp.y * far_atten + 15.0) / 30.0, 0.0, 1.0);
+		base = mix(deep_col * 0.38, deep_col, smoothstep(0.06, 0.44, h_norm));
+		base = mix(base, shallow_col, smoothstep(0.40, 0.88, h_norm));
+		crest_foam = smoothstep(0.60, 0.95, f_crest * 0.56 + smoothstep(0.66, 0.94, h_norm) * 0.46) * 0.34 * far_atten;
+		base = mix(base, foam_col, crest_foam * 0.80);
+	} else {
+		float atten = exp(-cam_dist * 0.00055);
+		float s1 = sin(wp.x * 0.014 + wp.y * 0.009 + u_wave_time * 0.7);
+		float s2 = cos(-wp.x * 0.011 + wp.y * 0.017 + u_wave_time * 0.9);
+		wave_n = normalize(vec3(s1 * 0.045 * atten, 1.0, s2 * 0.045 * atten));
 		float r = length(wp);
 		float isl = clamp(1.0 - r / (world_size * 0.235), 0.0, 1.0);
 		float atoll = clamp(1.0 - abs(r - world_size * 0.30) / (world_size * 0.105), 0.0, 1.0);
@@ -328,23 +478,31 @@ void fragment() {
 		float shore_foam = smoothstep(0.66, 0.90, reef) * (1.0 - smoothstep(0.92, 0.99, reef));
 		base = mix(water_col, foam_col, clamp(shore_foam * 0.72, 0.0, 0.90));
 	}
+
 	vec3 view_w = normalize(CAMERA_POSITION_WORLD - v_world);
 	vec3 ld = normalize(sun_dir);
 	vec3 half_v = normalize(ld + view_w);
 	float fres = pow(clamp(1.0 - dot(wave_n, view_w), 0.0, 1.0), is_storm > 0.5 ? 3.2 : 3.8);
-	float spec_pow = is_storm > 0.5 ? 115.0 : 240.0;
+	float spec_pow = is_storm > 0.5 ? 42.0 : 240.0;
 	float spec_gain = is_storm > 0.5 ? (1.75 + lightning_boost * 1.45) : 4.4;
 	float spec = pow(max(dot(wave_n, half_v), 0.0), spec_pow) * spec_gain;
 	float spec_broad = pow(max(dot(wave_n, half_v), 0.0), is_storm > 0.5 ? 14.0 : 22.0) * (is_storm > 0.5 ? 0.30 : 0.36);
 	vec3 sun_tint = is_storm > 0.5 ? vec3(0.76, 0.88, 1.0) : vec3(1.0, 0.95, 0.80);
 	float fres_w = is_storm > 0.5 ? 0.58 : 0.44;
 	vec3 sky_refl = haze_col * (1.0 + lightning_boost * (is_storm > 0.5 ? 0.52 : 0.0));
-	float slope_lit = 0.68 + 0.42 * clamp(dot(wave_n, ld), 0.0, 1.0);
+	float slope_lit = is_storm > 0.5 ? (0.48 + 0.64 * clamp(dot(wave_n, ld) * 0.5 + 0.5, 0.0, 1.0)) : (0.68 + 0.42 * clamp(dot(wave_n, ld), 0.0, 1.0));
 	base *= slope_lit;
-	base = mix(base, sky_refl, fres * fres_w) + sun_tint * (spec + spec_broad);
+	base = mix(base, sky_refl, fres * fres_w * (1.0 - crest_foam * 0.55));
+	base += sun_tint * (spec + spec_broad);
+	if (is_storm > 0.5 && lightning_boost > 0.01) {
+		float lt_sheen = pow(max(dot(wave_n, half_v), 0.0), 10.0) * 0.42 * exp(-cam_dist * 0.00045);
+		base += vec3(0.62, 0.84, 1.0) * lt_sheen * lightning_boost;
+	}
 
-	float exp_fog = is_storm > 0.5 ? (1.0 - exp(-cam_dist * 0.00056)) : smoothstep(950.0, 4200.0, cam_dist);
-	ALBEDO = mix(base, haze_col * (1.0 + lightning_boost * 0.18), clamp(exp_fog, 0.0, 0.99));
+	float exp_fog = is_storm > 0.5 ? (1.0 - exp(-cam_dist * 0.00044)) : smoothstep(950.0, 4200.0, cam_dist);
+	float sun_mie = is_storm > 0.5 ? pow(max(dot(-view_w, ld), 0.0), 3.6) * 0.065 : 0.0;
+	vec3 fog_c = haze_col * (1.0 + lightning_boost * 0.18) + sun_tint * sun_mie;
+	ALBEDO = mix(base, fog_c, clamp(exp_fog, 0.0, 0.99));
 }
 """
 
@@ -357,9 +515,9 @@ varying vec4 v_col;
 varying float v_cam_dist;
 
 float sp_hash(vec2 p) {
-	p = fract(p * vec2(127.1, 311.7));
-	p += dot(p, p + 41.23);
-	return fract(p.x * p.y);
+	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+	p3 += dot(p3, p3.yzx + 33.33);
+	return fract((p3.x + p3.y) * p3.z);
 }
 
 float sp_noise(vec2 p) {
@@ -422,8 +580,8 @@ void fragment() {
 	float n = sp_fbm(p * 2.3 + vec2(seed * 1.7, seed * 0.9 - life * 0.8));
 	float n_fine = sp_noise(p * 5.6 + vec2(-seed * 0.6, seed * 1.3));
 	float billow = n * 0.68 + n_fine * 0.32;
-	float outer = exp(-r * r * 5.2) * (1.0 - smoothstep(0.55, 0.98, r));
-	float radial = (1.0 - smoothstep(0.18, 0.96, r + (0.46 - billow) * 0.58)) * outer;
+	float outer = exp(-r * r * 6.4) * (1.0 - smoothstep(0.36, 0.86, r));
+	float radial = (1.0 - smoothstep(0.14, 0.84, r + (0.44 - billow) * 0.42)) * outer;
 	float env = sin(clamp(life, 0.0, 1.0) * 3.14159265);
 	float fade = mix(1.0, env, smoothstep(0.0, 0.25, life)) * (1.0 - smoothstep(0.62, 1.0, life));
 	float cam_fade = smoothstep(4.5, 14.0, v_cam_dist);
@@ -528,6 +686,7 @@ var _wake_write_idx: int = 0
 var _wake_spawn_cd: float = 0.0
 var _last_wake_pos: Vector3 = Vector3(1e9, 1e9, 1e9)
 var _spray_cd: float = 0.0
+var _spindrift_cd: float = 0.0
 var _splash_sfx_cd: float = 0.0
 var _we_drove_atmo_fx: bool = false
 
@@ -646,7 +805,7 @@ static func sample_wave_height(wx: float, wz: float, t: float, is_storm: bool) -
 	# Fixed-point inversion recovers undisplaced grid (x0, z0) matching GPU Gerstner vertices.
 	var x0: float = wx
 	var z0: float = wz
-	for _iter in range(3):
+	for _iter in range(5):
 		var d: Vector3 = _eval_gerstner_disp(x0, z0, t, is_storm)
 		x0 = wx - d.x
 		z0 = wz - d.z
@@ -663,6 +822,7 @@ func setup_ocean(parent_root: Node3D, mode: String, ocean_y: float, sun_dir: Vec
 	_init_wake_buffer()
 	_last_wake_pos = Vector3(1e9, 1e9, 1e9)
 	_wake_spawn_cd = 0.0
+	_spindrift_cd = 0.0
 	_we_drove_atmo_fx = false
 
 	var host: Node3D = parent_root if (parent_root != null and is_instance_valid(parent_root)) else self
@@ -676,10 +836,19 @@ func setup_ocean(parent_root: Node3D, mode: String, ocean_y: float, sun_dir: Vec
 	var deep_c: Color = Color(0.010, 0.026, 0.040) if _is_storm else Color(0.01, 0.16, 0.34)
 	var shallow_c: Color = Color(0.034, 0.078, 0.100) if _is_storm else Color(0.04, 0.62, 0.68)
 	var reef_c: Color = Color(0.14, 0.78, 0.74)
-	var foam_c: Color = Color(0.58, 0.70, 0.78) if _is_storm else Color(0.94, 0.98, 1.0)
-	var haz_c: Color = haze_col if (haze_col.r + haze_col.g + haze_col.b) > 0.01 else (
-		Color(0.100, 0.160, 0.190) if _is_storm else Color(0.62, 0.86, 0.96)
+	var foam_c: Color = Color(0.70, 0.80, 0.88) if _is_storm else Color(0.94, 0.98, 1.0)
+	var haz_c: Color = Color(0.24, 0.34, 0.40) if _is_storm else (
+		haze_col if (haze_col.r + haze_col.g + haze_col.b) > 0.01 else Color(0.62, 0.86, 0.96)
 	)
+	var pier_zones: Array[Vector4] = []
+	if _is_storm:
+		pier_zones.append(Vector4(0.0, -900.0, 155.0, 1.0))
+		pier_zones.append(Vector4(-640.0, -760.0, 115.0, 1.0))
+		pier_zones.append(Vector4(660.0, -820.0, 120.0, 1.0))
+	else:
+		pier_zones.append(Vector4(0.0, 0.0, 1.0, 0.0))
+		pier_zones.append(Vector4(0.0, 0.0, 1.0, 0.0))
+		pier_zones.append(Vector4(0.0, 0.0, 1.0, 0.0))
 
 	var near_sh := Shader.new()
 	near_sh.code = NEAR_OCEAN_SHADER
@@ -696,9 +865,12 @@ func setup_ocean(parent_root: Node3D, mode: String, ocean_y: float, sun_dir: Vec
 	_near_mat.set_shader_parameter("u_wave_time", sim_time)
 	_near_mat.set_shader_parameter("lightning_boost", 0.0)
 	_near_mat.set_shader_parameter("lightning_pos", Vector3(0.0, _ocean_y, 0.0))
+	_near_mat.set_shader_parameter("has_wake", 0.0)
+	_near_mat.set_shader_parameter("mobile_mode", 1.0 if SquadronState.is_mobile_mode() else 0.0)
 	_near_mat.set_shader_parameter("wake_points", _wake_points)
+	_near_mat.set_shader_parameter("pier_zones", pier_zones)
 
-	var near_subdiv: int = 92 if SquadronState.is_mobile_mode() else NEAR_SUBDIV
+	var near_subdiv: int = 96 if SquadronState.is_mobile_mode() else NEAR_SUBDIV
 	var near_pm := PlaneMesh.new()
 	near_pm.size = Vector2(NEAR_SIZE, NEAR_SIZE)
 	near_pm.subdivide_width = near_subdiv
@@ -708,7 +880,7 @@ func setup_ocean(parent_root: Node3D, mode: String, ocean_y: float, sun_dir: Vec
 	_near_ocean.mesh = near_pm
 	_near_ocean.material_override = _near_mat
 	_near_ocean.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_near_ocean.extra_cull_margin = 24.0
+	_near_ocean.extra_cull_margin = 96.0
 	_near_ocean.position = Vector3(0.0, _ocean_y, 0.0)
 	_ocean_root.add_child(_near_ocean)
 
@@ -727,7 +899,7 @@ func setup_ocean(parent_root: Node3D, mode: String, ocean_y: float, sun_dir: Vec
 	_far_mat.set_shader_parameter("u_wave_time", sim_time)
 	_far_mat.set_shader_parameter("lightning_boost", 0.0)
 	_far_mat.set_shader_parameter("near_center_xz", Vector2.ZERO)
-	_far_mat.set_shader_parameter("near_half_size", 1485.0)
+	_far_mat.set_shader_parameter("near_half_size", 2365.0)
 
 	var far_pm := PlaneMesh.new()
 	far_pm.size = Vector2(FAR_SIZE, FAR_SIZE)
@@ -787,6 +959,7 @@ func _setup_spray_pool(parent: Node3D) -> void:
 			"seed": float(i) * 1.37,
 			"alpha": 0.85,
 			"color": Color(0.95, 0.99, 1.0, 1.0),
+			"grav_scale": 1.0,
 		})
 		_spray_mm.set_instance_transform(i, zero_xf)
 		_spray_mm.set_instance_color(i, Color(1.0, 1.0, 1.0, 0.0))
@@ -805,7 +978,13 @@ func _snap_ocean_to(pos: Vector3) -> void:
 
 func _push_ocean_uniforms() -> void:
 	if _near_mat != null:
+		var wake_on: float = 0.0
+		for i in range(MAX_WAKE_POINTS):
+			if _wake_points[i].w > 0.01:
+				wake_on = 1.0
+				break
 		_near_mat.set_shader_parameter("u_wave_time", sim_time)
+		_near_mat.set_shader_parameter("has_wake", wake_on)
 		_near_mat.set_shader_parameter("wake_points", _wake_points)
 		_near_mat.set_shader_parameter("lightning_boost", _current_lt_boost)
 		_near_mat.set_shader_parameter("lightning_pos", _current_lt_pos)
@@ -819,7 +998,7 @@ func _push_wake_point(wx: float, wy: float, wz: float, strength: float = 1.0) ->
 	_last_wake_pos = Vector3(wx, wy, wz)
 
 func _spawn_spray_particle(pos: Vector3, vel: Vector3, s0: float, s1: float, max_age: float,
-		alpha_gain: float, col: Color, rot: float, rot_spd: float, seed_val: float, initial_age: float = 0.0) -> void:
+		alpha_gain: float, col: Color, rot: float, rot_spd: float, seed_val: float, initial_age: float = 0.0, grav_scale: float = 1.0) -> void:
 	if _spray_pool.is_empty():
 		return
 	var idx: int = _spray_cursor
@@ -837,6 +1016,7 @@ func _spawn_spray_particle(pos: Vector3, vel: Vector3, s0: float, s1: float, max
 	p["seed"] = seed_val
 	p["alpha"] = alpha_gain
 	p["color"] = col
+	p["grav_scale"] = grav_scale
 
 func _update_spray_pool(delta: float, freeze_motion: bool) -> void:
 	if _spray_mm == null or _spray_pool.is_empty():
@@ -858,7 +1038,7 @@ func _update_spray_pool(delta: float, freeze_motion: bool) -> void:
 				_spray_mm.set_instance_custom_data(i, Color(1.0, 0.0, 0.0, 0.0))
 				continue
 			var vel: Vector3 = p["vel"]
-			vel.y -= gravity * delta
+			vel.y -= gravity * float(p.get("grav_scale", 1.0)) * delta
 			vel *= maxf(0.0, 1.0 - delta * 0.85)
 			var pos: Vector3 = p["pos"] + vel * delta
 			var wy: float = _ocean_y + sample_wave_height(pos.x, pos.z, sim_time, _is_storm)
@@ -880,10 +1060,12 @@ func _update_spray_pool(delta: float, freeze_motion: bool) -> void:
 func _spawn_rooster_tail_burst(contact_pos: Vector3, ship_fwd: Vector3, out_dir: Vector3, ship_spd: float, skim_k: float) -> void:
 	var spray_base_col := Color(0.76, 0.88, 0.98, 1.0) if _is_storm else Color(0.95, 0.99, 1.0, 1.0)
 	var mist_col := Color(0.68, 0.82, 0.94, 0.92) if _is_storm else Color(0.84, 0.97, 1.0, 0.95)
-	var count: int = 3 if skim_k < 0.55 else 5
+	var storm_h: float = 1.25 if _is_storm else 1.0
+	var storm_sz: float = 1.24 if _is_storm else 1.0
+	var count: int = (4 if _is_storm else 3) if skim_k < 0.55 else (6 if _is_storm else 5)
 	for _i in range(count):
 		var back_spd: float = ship_spd * _rng.randf_range(0.18, 0.42)
-		var up_spd: float = _rng.randf_range(12.0, 26.0) * (0.65 + skim_k * 0.65)
+		var up_spd: float = _rng.randf_range(12.0, 26.0) * (0.65 + skim_k * 0.65) * storm_h
 		var side_spd: float = _rng.randf_range(4.0, 14.0) * (0.7 + skim_k * 0.5)
 		var jitter := Vector3(_rng.randf_range(-1.6, 1.6), _rng.randf_range(0.0, 1.2), _rng.randf_range(-1.6, 1.6))
 		var vel: Vector3 = -ship_fwd * back_spd + Vector3.UP * up_spd + out_dir * side_spd + jitter * 2.2
@@ -891,8 +1073,8 @@ func _spawn_rooster_tail_burst(contact_pos: Vector3, ship_fwd: Vector3, out_dir:
 		_spawn_spray_particle(
 			contact_pos + Vector3(0.0, 0.8, 0.0) + jitter * 0.65,
 			vel,
-			_rng.randf_range(1.0, 2.4) if is_core else _rng.randf_range(1.8, 3.4),
-			_rng.randf_range(3.2, 6.2) if is_core else _rng.randf_range(4.8, 8.5),
+			(_rng.randf_range(1.0, 2.4) if is_core else _rng.randf_range(1.8, 3.4)) * storm_sz,
+			(_rng.randf_range(3.2, 6.2) if is_core else _rng.randf_range(4.8, 8.5)) * storm_sz,
 			_rng.randf_range(0.72, 1.15) if is_core else _rng.randf_range(1.05, 1.65),
 			_rng.randf_range(0.46, 0.62) if is_core else _rng.randf_range(0.36, 0.50),
 			spray_base_col if is_core else mist_col,
@@ -938,8 +1120,10 @@ func update_water_physics(delta: float, players: Array, _vfx: Node3D, _hud_map: 
 	_splash_sfx_cd = maxf(0.0, _splash_sfx_cd - dt)
 
 	var anchor_set: bool = false
+	var primary_pos: Vector3 = Vector3.ZERO
 	var any_skim: bool = false
 	var max_skim_k: float = 0.0
+	var skim_clr: float = SKIM_CLEARANCE_STORM if _is_storm else SKIM_CLEARANCE_CALM
 
 	for raw_pl in players:
 		if raw_pl == null or not is_instance_valid(raw_pl) or not (raw_pl is Node3D):
@@ -949,6 +1133,7 @@ func update_water_physics(delta: float, players: Array, _vfx: Node3D, _hud_map: 
 			continue
 		if not anchor_set:
 			_snap_ocean_to(pl.global_position)
+			primary_pos = pl.global_position
 			anchor_set = true
 		var in_prev: bool = ("_in_preview" in pl and bool(pl.get("_in_preview")))
 		var extent: float = 12.0
@@ -986,11 +1171,11 @@ func update_water_physics(delta: float, players: Array, _vfx: Node3D, _hud_map: 
 					_play_sfx_safe("shield_break", -15.5)
 			continue
 
-		var left_skim: bool = (cl_l <= SKIM_CLEARANCE and cl_b > BELLY_SKIM_MIN)
-		var right_skim: bool = (cl_r <= SKIM_CLEARANCE and cl_b > BELLY_SKIM_MIN)
+		var left_skim: bool = (cl_l <= skim_clr and cl_b > BELLY_SKIM_MIN)
+		var right_skim: bool = (cl_r <= skim_clr and cl_b > BELLY_SKIM_MIN)
 		if left_skim or right_skim:
-			var skim_l_k: float = clampf(1.0 - maxf(cl_l, 0.0) / SKIM_CLEARANCE, 0.25, 1.0) if left_skim else 0.0
-			var skim_r_k: float = clampf(1.0 - maxf(cl_r, 0.0) / SKIM_CLEARANCE, 0.25, 1.0) if right_skim else 0.0
+			var skim_l_k: float = clampf(1.0 - maxf(cl_l, 0.0) / skim_clr, 0.25, 1.0) if left_skim else 0.0
+			var skim_r_k: float = clampf(1.0 - maxf(cl_r, 0.0) / skim_clr, 0.25, 1.0) if right_skim else 0.0
 			var skim_k: float = maxf(skim_l_k, skim_r_k)
 			any_skim = true
 			max_skim_k = maxf(max_skim_k, skim_k)
@@ -1019,6 +1204,43 @@ func update_water_physics(delta: float, players: Array, _vfx: Node3D, _hud_map: 
 					pl.global_transform.basis = (roll_rot * pl.global_transform.basis).orthonormalized()
 				if pl.has_method("add_camera_shake"):
 					pl.call("add_camera_shake", 0.14)
+
+	if _is_storm and anchor_set:
+		_spindrift_cd -= dt
+		if _spindrift_cd <= 0.0:
+			var base_cd: float = 0.14 if SquadronState.is_mobile_mode() else 0.075
+			_spindrift_cd = base_cd * (2.0 if any_skim else 1.0)
+			var mist_c := Color(0.68, 0.80, 0.90, 0.90)
+			var wind_dir := Vector3(0.82, 0.22, 0.57)
+			var spawned_crests: int = 0
+			for _probe in range(6):
+				var ang: float = _rng.randf_range(0.0, TAU)
+				var dist: float = _rng.randf_range(68.0, 420.0)
+				var px: float = primary_pos.x + cos(ang) * dist
+				var pz: float = primary_pos.z + sin(ang) * dist
+				var wh: float = sample_wave_height(px, pz, sim_time, true)
+				if wh > 8.5:
+					var puffs: int = 1 if (any_skim or SquadronState.is_mobile_mode()) else _rng.randi_range(1, 2)
+					for _pf in range(puffs):
+						var p_off := Vector3(_rng.randf_range(-6.0, 6.0), _rng.randf_range(0.6, 2.6), _rng.randf_range(-6.0, 6.0))
+						var p_vel := wind_dir * _rng.randf_range(24.0, 32.0) + Vector3(_rng.randf_range(-3.0, 3.0), _rng.randf_range(1.2, 3.8), _rng.randf_range(-3.0, 3.0))
+						_spawn_spray_particle(
+							Vector3(px, _ocean_y + wh, pz) + p_off,
+							p_vel,
+							_rng.randf_range(4.5, 6.8),
+							_rng.randf_range(13.0, 20.0),
+							_rng.randf_range(1.25, 2.05),
+							_rng.randf_range(0.20, 0.32),
+							mist_c,
+							_rng.randf_range(0.0, TAU),
+							_rng.randf_range(-0.6, 0.6),
+							_rng.randf_range(0.0, 99.0),
+							0.0,
+							0.22
+						)
+					spawned_crests += 1
+					if spawned_crests >= 2:
+						break
 
 	if any_skim:
 		_we_drove_atmo_fx = true
@@ -1082,22 +1304,24 @@ func trigger_water_skim_preview(player: Node3D) -> void:
 		_spray_pool[i]["active"] = false
 	_spray_cursor = 0
 
-	var core_col := Color(0.78, 0.90, 0.99, 1.0) if _is_storm else Color(0.96, 1.0, 1.0, 1.0)
+	var core_col := Color(0.80, 0.91, 0.99, 1.0) if _is_storm else Color(0.96, 1.0, 1.0, 1.0)
 	var mist_col := Color(0.68, 0.84, 0.96, 0.92) if _is_storm else Color(0.84, 0.97, 1.0, 0.95)
-	var plume_count: int = mini(95, _spray_pool_size)
+	var st_h_mul: float = 1.32 if _is_storm else 1.0
+	var st_sz_mul: float = 1.24 if _is_storm else 1.0
+	var plume_count: int = mini(110 if _is_storm else 95, _spray_pool_size)
 	for i in range(plume_count):
 		var u: float = float(i) / float(plume_count - 1)
 		var arc: float = sin(clampf(u * 1.15, 0.0, 1.0) * PI * 0.78)
-		var back_d: float = pow(u, 1.08) * 38.0 + local_rng.randf_range(-1.0, 1.0)
-		var height: float = lerpf(0.3, 3.2, minf(1.0, u * 4.0)) * (1.0 - u * 0.25) + arc * 4.2 * local_rng.randf_range(0.5, 1.0)
-		var spread_out: float = 1.4 + pow(u, 0.85) * 3.0 * local_rng.randf_range(0.25, 1.0)
+		var back_d: float = pow(u, 1.08) * (44.0 if _is_storm else 38.0) + local_rng.randf_range(-1.0, 1.0)
+		var height: float = (lerpf(0.3, 3.2, minf(1.0, u * 4.0)) * (1.0 - u * 0.25) + arc * 4.2 * local_rng.randf_range(0.5, 1.0)) * st_h_mul
+		var spread_out: float = (1.4 + pow(u, 0.85) * 3.0 * local_rng.randf_range(0.25, 1.0)) * (1.15 if _is_storm else 1.0)
 		var lateral_jit: float = local_rng.randf_range(-1.0, 1.0) * (0.35 + u * 0.9)
 		var px: Vector3 = contact - fwd_xz * back_d + out_xz * spread_out + side_xz * lateral_jit
 		var base_wy: float = _ocean_y + sample_wave_height(px.x, px.z, sim_time, _is_storm)
 		px.y = base_wy + height
 		var is_core: bool = (i % 3 != 0)
-		var s0: float = lerpf(0.65, 1.5, u) if is_core else lerpf(1.1, 2.2, u)
-		var s1: float = lerpf(1.8, 3.8, u) if is_core else lerpf(2.8, 5.2, u)
+		var s0: float = (lerpf(0.65, 1.5, u) if is_core else lerpf(1.1, 2.2, u)) * st_sz_mul
+		var s1: float = (lerpf(1.8, 3.8, u) if is_core else lerpf(2.8, 5.2, u)) * st_sz_mul
 		var age_frac: float = clampf(u * 0.72, 0.04, 0.78)
 		_spawn_spray_particle(
 			px,
@@ -1105,7 +1329,7 @@ func trigger_water_skim_preview(player: Node3D) -> void:
 			s0,
 			s1,
 			1.2,
-			local_rng.randf_range(0.46, 0.62) if is_core else local_rng.randf_range(0.36, 0.48),
+			local_rng.randf_range(0.48, 0.65) if is_core else local_rng.randf_range(0.38, 0.52),
 			core_col if is_core else mist_col,
 			local_rng.randf_range(0.0, TAU),
 			local_rng.randf_range(-1.2, 1.2),
