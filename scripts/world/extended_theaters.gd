@@ -529,6 +529,171 @@ static func _instantiate_exact_glb(path: String) -> Node3D:
 		_apply_aniso_recursive(inst)
 	return inst
 
+static func _apply_distant_atmo_ship(node: Node, atmo_col: Color, haze_strength: float = 0.52, desat: float = 0.45, brightness_mul: float = 0.68) -> void:
+	if node == null:
+		return
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.mesh != null:
+			for s in range(mi.mesh.get_surface_count()):
+				var mat: Material = mi.get_active_material(s)
+				if mat is StandardMaterial3D:
+					var std := mat as StandardMaterial3D
+					var mlow: String = std.resource_name.to_lower()
+					if std.blend_mode == BaseMaterial3D.BLEND_MODE_ADD:
+						continue
+					if std.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED and (("engine" in mlow) or ("thruster" in mlow) or ("glow" in mlow) or ("flame" in mlow) or ("beam" in mlow) or ("laser" in mlow) or ("flare" in mlow)):
+						continue
+					var atmo_mat: ShaderMaterial = CinemaFX.make_distant_atmo_ship_material(
+						std, atmo_col, haze_strength, desat, brightness_mul
+					)
+					if atmo_mat != null:
+						mi.set_surface_override_material(s, atmo_mat)
+	for ch in node.get_children():
+		_apply_distant_atmo_ship(ch, atmo_col, haze_strength, desat, brightness_mul)
+
+static func _spawn_distant_skybox_fleet(parent: Node3D, prefix: String, specs: Array, atmo_col: Color, haze_strength: float = 0.52, desat: float = 0.45, brightness_mul: float = 0.68) -> void:
+	if parent == null:
+		return
+	for i in range(specs.size()):
+		var sp: Array = specs[i]
+		var glb_path: String = str(sp[0])
+		if not ResourceLoader.exists(glb_path):
+			continue
+		var ship: Node3D = ShipCatalog.instantiate_glb(glb_path, float(sp[1]), 0.0, false)
+		ship.name = "Skybox%s_%d" % [prefix, i]
+		ship.position = sp[2] as Vector3
+		ship.rotation_degrees = sp[3] as Vector3
+		_apply_distant_atmo_ship(ship, atmo_col, haze_strength, desat, brightness_mul)
+		CinemaFX._disable_shadow_recursive(ship)
+		parent.add_child(ship)
+
+static func _build_sculpted_aaa_terrain(
+	node_name: String,
+	size_val: float,
+	subdiv_desktop: int,
+	subdiv_mobile: int,
+	center_xz: Vector2,
+	height_fn: Callable,
+	mat: Material,
+	uv_repeat: float = 32.0
+) -> MeshInstance3D:
+	var subdiv: int = subdiv_mobile if CinemaFX.is_mobile_gfx() else subdiv_desktop
+	var step: float = size_val / float(subdiv)
+	var half: float = size_val * 0.5
+	var grid_n: int = subdiv + 1
+	var heights := PackedFloat32Array()
+	heights.resize(grid_n * grid_n)
+
+	for iz in range(grid_n):
+		var lz: float = -half + float(iz) * step
+		var wz: float = center_xz.y + lz
+		for ix in range(grid_n):
+			var lx: float = -half + float(ix) * step
+			var wx: float = center_xz.x + lx
+			heights[iz * grid_n + ix] = float(height_fn.call(wx, wz))
+
+	var normals: Array[Vector3] = []
+	normals.resize(grid_n * grid_n)
+	for iz in range(grid_n):
+		var izm: int = maxi(0, iz - 1)
+		var izp: int = mini(subdiv, iz + 1)
+		var dz_span: float = float(izp - izm) * step
+		for ix in range(grid_n):
+			var ixm: int = maxi(0, ix - 1)
+			var ixp: int = mini(subdiv, ix + 1)
+			var dx_span: float = float(ixp - ixm) * step
+			var h_l: float = heights[iz * grid_n + ixm]
+			var h_r: float = heights[iz * grid_n + ixp]
+			var h_d: float = heights[izm * grid_n + ix]
+			var h_u: float = heights[izp * grid_n + ix]
+			normals[iz * grid_n + ix] = Vector3(
+				(h_l - h_r) / maxf(0.01, dx_span),
+				1.0,
+				(h_d - h_u) / maxf(0.01, dz_span)
+			).normalized()
+
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for iz in range(subdiv):
+		var z0: float = -half + float(iz) * step
+		var z1: float = z0 + step
+		var v0: float = (float(iz) / float(subdiv)) * uv_repeat
+		var v1: float = (float(iz + 1) / float(subdiv)) * uv_repeat
+		for ix in range(subdiv):
+			var i00: int = iz * grid_n + ix
+			var i10: int = i00 + 1
+			var i01: int = i00 + grid_n
+			var i11: int = i01 + 1
+			var x0: float = -half + float(ix) * step
+			var x1: float = x0 + step
+			var u0: float = (float(ix) / float(subdiv)) * uv_repeat
+			var u1: float = (float(ix + 1) / float(subdiv)) * uv_repeat
+			var p00 := Vector3(x0, heights[i00], z0)
+			var p10 := Vector3(x1, heights[i10], z0)
+			var p01 := Vector3(x0, heights[i01], z1)
+			var p11 := Vector3(x1, heights[i11], z1)
+			st.set_normal(normals[i00]); st.set_uv(Vector2(u0, v0)); st.add_vertex(p00)
+			st.set_normal(normals[i10]); st.set_uv(Vector2(u1, v0)); st.add_vertex(p10)
+			st.set_normal(normals[i11]); st.set_uv(Vector2(u1, v1)); st.add_vertex(p11)
+			st.set_normal(normals[i00]); st.set_uv(Vector2(u0, v0)); st.add_vertex(p00)
+			st.set_normal(normals[i11]); st.set_uv(Vector2(u1, v1)); st.add_vertex(p11)
+			st.set_normal(normals[i01]); st.set_uv(Vector2(u0, v1)); st.add_vertex(p01)
+
+	st.generate_tangents()
+	var mi := MeshInstance3D.new()
+	mi.name = node_name
+	mi.mesh = st.commit()
+	mi.position = Vector3(center_xz.x, 0.0, center_xz.y)
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
+
+func _sample_mustafar_caldera_y(wx: float, wz: float) -> float:
+	var base_y: float = -135.0
+	# Meandering incised molten lava canyon rivers cutting through rugged obsidian-basalt ridges
+	var warp_x: float = (CinemaFX._fbm(wx * 0.0014 + 2.3, wz * 0.0014 - 1.7) - 0.5) * 420.0
+	var warp_z: float = (CinemaFX._fbm(wx * 0.0014 - 3.9, wz * 0.0014 + 4.1) - 0.5) * 420.0
+	var vein_n: float = absf(CinemaFX._fbm((wx + warp_x) * 0.0021, (wz + warp_z) * 0.0021) - 0.50)
+	var bank_t: float = smoothstep(0.055, 0.165, vein_n)
+	var ridge: float = 1.0 - absf(CinemaFX._fbm(wx * 0.0034 + 1.5, wz * 0.0034 - 2.6) * 2.0 - 1.0)
+	var strata_raw: float = CinemaFX._fbm(wx * 0.0018 - 4.2, wz * 0.0018 + 3.1)
+	var strata: float = (floorf(strata_raw * 4.0) + smoothstep(0.30, 0.76, fposmod(strata_raw * 4.0, 1.0))) * 0.25
+	var detail: float = (CinemaFX._fbm(wx * 0.0092 + 6.1, wz * 0.0092 - 3.4) - 0.5) * 14.0
+	var outer_t: float = clampf((Vector2(wx, wz + 900.0).length() - 1450.0) / 2400.0, 0.0, 1.0)
+	var h: float = lerpf(-5.5, 16.0 + strata * 44.0 + ridge * ridge * 38.0 + detail, bank_t) + outer_t * outer_t * 115.0
+	# Keep central Klegger Corp Mining Complex apron (-180, -680) cleanly seated near base_y
+	var mine_d: float = Vector2(wx + 180.0, wz + 680.0).length()
+	if mine_d < 340.0:
+		var mt: float = 1.0 - clampf((mine_d - 165.0) / 175.0, 0.0, 1.0)
+		mt = mt * mt * (3.0 - 2.0 * mt)
+		h = lerpf(h, -1.5, mt)
+	return base_y + h
+
+func _sample_starkiller_y(wx: float, wz: float) -> float:
+	var terrain_size: float = 5600.0
+	var terrain_amp: float = 74.0
+	var terrain_base_y: float = -125.0
+	var h: float = _sample_terrain_y(wx, wz, terrain_size, terrain_amp, terrain_base_y) - terrain_base_y
+	# Sculpted Ilum alpine snowbanks & dramatic valley slopes flanking the Thermal Oscillator corridor
+	var drift_u: float = wx * 0.82 + wz * 0.57
+	var drift_v: float = -wx * 0.57 + wz * 0.82
+	var warp: float = CinemaFX._fbm(wx * 0.0015 - 2.2, wz * 0.0015 + 1.9) * 2.2
+	var snowbank: float = (1.0 - absf(sin(drift_u * 0.0085 + warp))) * 12.0
+	var ridge: float = 1.0 - absf(CinemaFX._fbm(drift_u * 0.0034 + 2.8, drift_v * 0.0024 - 1.6) * 2.0 - 1.0)
+	var corr_t: float = clampf((absf(wx) - 210.0) / 340.0, 0.0, 1.0)
+	corr_t = corr_t * corr_t * (3.0 - 2.0 * corr_t)
+	h += snowbank * (0.35 + 0.65 * corr_t) + ridge * ridge * 46.0 * corr_t
+	# Level the Thermal Oscillator concrete apron (x in [-300..300], z in [-840..-440]) so fortress seats cleanly
+	var osc_dx: float = maxf(0.0, absf(wx) - 260.0)
+	var osc_dz: float = maxf(0.0, absf(wz + 640.0) - 160.0)
+	var osc_d: float = Vector2(osc_dx, osc_dz).length()
+	if osc_d < 160.0:
+		var ot: float = 1.0 - clampf(osc_d / 160.0, 0.0, 1.0)
+		ot = ot * ot * (3.0 - 2.0 * ot)
+		h = lerpf(h, 4.0, ot)
+	return terrain_base_y + h
+
 static func _orient_cyl_local(mi: MeshInstance3D, p0: Vector3, p1: Vector3) -> void:
 	var diff := p1 - p0
 	var dlen := diff.length()
@@ -947,6 +1112,11 @@ func _build_lucrehulk_dock(
 			CinemaFX._disable_shadow_recursive(ship)
 			root.add_child(ship)
 			CollisionBaker.attach_mesh_colliders(ship, 2, false, 3.0)
+	_spawn_distant_skybox_fleet(root, "LucrehulkFleet", [
+		["res://assets/fotg/lucrehulk.glb", 1680.0, Vector3(-2350.0, 620.0, -3650.0), Vector3(3.0, 26.0, -4.0)],
+		["res://assets/fotg/munificent.glb", 1040.0, Vector3(2180.0, 480.0, -3420.0), Vector3(-2.0, -34.0, 5.0)],
+		["res://assets/fotg/lucrehulk.glb", 1560.0, Vector3(-420.0, 880.0, -4450.0), Vector3(4.0, -14.0, -2.0)],
+	], Color(0.18, 0.22, 0.30), 0.46, 0.44, 0.66)
 	vfx.spawn_explosion(Vector3(-420.0, 260.0, -1180.0), 5.2, Color(1.0, 0.56, 0.14))
 	vfx.spawn_explosion(Vector3(490.0, 185.0, -1090.0), 4.8, Color(1.0, 0.48, 0.12))
 
@@ -1005,6 +1175,11 @@ func _build_fondor(root: Node3D, vfx: SpaceVFX) -> void:
 			CinemaFX._disable_shadow_recursive(sn)
 			root.add_child(sn)
 			CollisionBaker.attach_mesh_colliders(sn, 2, false, 2.5)
+	_spawn_distant_skybox_fleet(root, "FondorFleet", [
+		["res://assets/fotg/isd.glb", 1520.0, Vector3(-1980.0, 540.0, -3250.0), Vector3(4.0, 30.0, -4.0)],
+		["res://assets/fotg/isd.glb", 1640.0, Vector3(2120.0, 620.0, -3780.0), Vector3(3.0, -36.0, 5.0)],
+		["res://assets/fotg/isd.glb", 1280.0, Vector3(180.0, 840.0, -4180.0), Vector3(2.0, -18.0, -3.0)],
+	], Color(0.24, 0.22, 0.28), 0.46, 0.44, 0.66)
 	vfx.spawn_explosion(Vector3(165.0, 185.0, -520.0), 4.6, Color(1.0, 0.56, 0.14))
 
 func _build_star_forge(root: Node3D, vfx: SpaceVFX) -> void:
@@ -1085,6 +1260,11 @@ func _build_star_forge(root: Node3D, vfx: SpaceVFX) -> void:
 			CinemaFX._disable_shadow_recursive(s)
 			root.add_child(s)
 			CollisionBaker.attach_mesh_colliders(s, 2, false, 2.5)
+	_spawn_distant_skybox_fleet(root, "StarForgeFleet", [
+		["res://assets/og/sith_battlecruiser.glb", 1480.0, Vector3(-2120.0, 620.0, -3420.0), Vector3(4.0, 26.0, -5.0)],
+		["res://assets/og/sith_destroyer.glb", 1180.0, Vector3(2040.0, 540.0, -3650.0), Vector3(3.0, -34.0, 4.0)],
+		["res://assets/og/sith_battlecruiser.glb", 1360.0, Vector3(720.0, 880.0, -4250.0), Vector3(2.0, -22.0, -3.0)],
+	], Color(0.42, 0.22, 0.10), 0.50, 0.42, 0.68)
 	vfx.spawn_explosion(Vector3(-220.0, 220.0, -680.0), 5.4, Color(1.0, 0.56, 0.14))
 
 func _build_geonosis_rings(root: Node3D, vfx: SpaceVFX, tumbling_asteroids: Array, perch_ctrl: VulturePerchController = null) -> void:
@@ -1139,26 +1319,46 @@ func _build_geonosis_rings(root: Node3D, vfx: SpaceVFX, tumbling_asteroids: Arra
 		CollisionBaker.attach_mesh_colliders(an, 2, true, 3.0)
 		tumbling_asteroids.append({"node": an, "spin": Vector3(rng.randf_range(-0.18, 0.18), rng.randf_range(-0.22, 0.22), rng.randf_range(-0.15, 0.15))})
 
+	_spawn_distant_skybox_fleet(root, "GeoRingsCIS", [
+		["res://assets/fotg/lucrehulk.glb", 1560.0, Vector3(-1920.0, 540.0, -3280.0), Vector3(5.0, 22.0, -4.0)],
+		["res://assets/fotg/munificent.glb", 1040.0, Vector3(1780.0, 460.0, -3560.0), Vector3(3.0, -36.0, 5.0)],
+	], Color(0.46, 0.34, 0.18), 0.50, 0.42, 0.68)
 	vfx.spawn_seismic_charge(Vector3(64.0, 118.0, -280.0), Vector3.ZERO, "empire", true, true)
 
 func _build_mustafar(surface_root: Node3D, vfx: SpaceVFX, perch_ctrl: VulturePerchController = null) -> void:
-	# Seamless world-space lava caldera sea (78% dark scorched basalt + 22% fiery magma rivers!)
+	# Sculpted 3D photogrammetry volcanic basalt caldera terrain with incised glowing magma river channels!
+	var volc_mat: ShaderMaterial = CinemaFX.make_aaa_terrain_material(
+		"volcanic", Color(0.042, 0.032, 0.032), Color(0.095, 0.064, 0.052), Color(1.0, 0.34, 0.05), 0.0055
+	)
+	var caldera: MeshInstance3D = _build_sculpted_aaa_terrain(
+		"MustafarLavaCaldera",
+		9600.0,
+		104,
+		56,
+		Vector2(0.0, -1200.0),
+		Callable(self, "_sample_mustafar_caldera_y"),
+		volc_mat,
+		40.0
+	)
+	surface_root.add_child(caldera)
+	CollisionBaker.attach_mesh_colliders(caldera, 2, false, 2.5)
+
+	# Recessed glowing animated magma river plane pooling strictly inside the carved volcanic canyon channels
 	var lava_sh := Shader.new()
 	lava_sh.code = MUSTAFAR_LAVA_SHADER
 	var lmat := ShaderMaterial.new()
 	lmat.shader = lava_sh
-	var sea := MeshInstance3D.new()
-	sea.name = "MustafarLavaCaldera"
+	var magma_sea := MeshInstance3D.new()
+	magma_sea.name = "MustafarMagmaGlow"
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(9600.0, 9600.0)
-	sea.mesh = pm
-	sea.material_override = lmat
-	sea.position = Vector3(0.0, -135.0, -1200.0)
-	sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	surface_root.add_child(sea)
-	CollisionBaker.attach_mesh_colliders(sea, 2, false, 2.5)
+	magma_sea.mesh = pm
+	magma_sea.material_override = lmat
+	magma_sea.position = Vector3(0.0, -135.4, -1200.0)
+	magma_sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	surface_root.add_child(magma_sea)
 
-	# Sculpted obsidian-basalt volcanic crag clusters anchored cleanly into the lava caldera
+	# Sculpted obsidian-basalt volcanic crag clusters seated cleanly onto the sculpted caldera heightfield
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1919
 	var mine_xz := Vector2(-180.0, -680.0)
@@ -1172,7 +1372,8 @@ func _build_mustafar(surface_root: Node3D, vfx: SpaceVFX, perch_ctrl: VulturePer
 			var hext: float = float(hcr[1])
 			var hcrag := ShipCatalog.instantiate_glb("res://assets/env/mustafar_volcanic_crags.glb", hext, float(hcr[2]), false)
 			var hcaabb := ShipCatalog._calc_aabb(hcrag)
-			var hcy := -135.0 - 0.05 * hext - (hcaabb.position.y if hcaabb.size.length_squared() > 0.01 else -hext * 0.45)
+			var hty: float = _sample_mustafar_caldera_y(hp.x, hp.y)
+			var hcy := hty - 0.08 * hext - (hcaabb.position.y if hcaabb.size.length_squared() > 0.01 else -hext * 0.45)
 			hcrag.position = Vector3(hp.x, hcy, hp.y)
 			CinemaFX._disable_shadow_recursive(hcrag)
 			surface_root.add_child(hcrag)
@@ -1186,7 +1387,8 @@ func _build_mustafar(surface_root: Node3D, vfx: SpaceVFX, perch_ctrl: VulturePer
 			var ext := rng.randf_range(145.0, 310.0)
 			var crag := ShipCatalog.instantiate_glb("res://assets/env/mustafar_volcanic_crags.glb", ext, rng.randf_range(0.0, 360.0), false)
 			var caabb := ShipCatalog._calc_aabb(crag)
-			var cy_off := -135.0 - 0.05 * ext - (caabb.position.y if caabb.size.length_squared() > 0.01 else -ext * 0.45)
+			var cty: float = _sample_mustafar_caldera_y(bx, bz)
+			var cy_off := cty - 0.08 * ext - (caabb.position.y if caabb.size.length_squared() > 0.01 else -ext * 0.45)
 			crag.position = Vector3(bx, cy_off, bz)
 			CinemaFX._disable_shadow_recursive(crag)
 			surface_root.add_child(crag)
@@ -1197,7 +1399,8 @@ func _build_mustafar(surface_root: Node3D, vfx: SpaceVFX, perch_ctrl: VulturePer
 		var mine := ShipCatalog.instantiate_glb("res://assets/env/mustafar_mining_complex.glb", 320.0, -14.0, false)
 		mine.name = "MustafarMiningComplex"
 		var maabb := ShipCatalog._calc_aabb(mine)
-		var mine_y := -135.0 - 9.0 - (maabb.position.y if maabb.size.length_squared() > 0.01 else -80.0)
+		var mty: float = _sample_mustafar_caldera_y(mine_xz.x, mine_xz.y)
+		var mine_y := mty - 7.5 - (maabb.position.y if maabb.size.length_squared() > 0.01 else -80.0)
 		mine.position = Vector3(mine_xz.x, mine_y, mine_xz.y)
 		CinemaFX._disable_shadow_recursive(mine)
 		surface_root.add_child(mine)
@@ -1220,11 +1423,16 @@ func _build_mustafar(surface_root: Node3D, vfx: SpaceVFX, perch_ctrl: VulturePer
 	if ResourceLoader.exists(mustafar_dread_glb):
 		var mdread: Node3D = ShipCatalog.instantiate_glb(mustafar_dread_glb, 580.0, 26.0)
 		mdread.position = Vector3(-480.0, 390.0, -1080.0)
+		_apply_distant_atmo_ship(mdread, Color(0.32, 0.12, 0.06), 0.48, 0.44, 0.70)
 		CinemaFX._disable_shadow_recursive(mdread)
 		surface_root.add_child(mdread)
 		CollisionBaker.attach_mesh_colliders(mdread, 2, false, 3.0)
 		if perch_ctrl != null:
 			perch_ctrl.populate_cis_capital(mdread, mustafar_dread_glb, 580.0, "vulture", 440.0)
+	_spawn_distant_skybox_fleet(surface_root, "MustafarCIS", [
+		["res://assets/fotg/munificent.glb", 1180.0, Vector3(-1640.0, 780.0, -3280.0), Vector3(4.0, 28.0, -4.0)],
+		["res://assets/fotg/lucrehulk.glb", 1680.0, Vector3(1580.0, 880.0, -3920.0), Vector3(3.0, -32.0, 4.0)],
+	], Color(0.34, 0.12, 0.06), 0.58, 0.50, 0.62)
 	vfx.spawn_explosion(Vector3(145.0, 85.0, -540.0), 4.8, Color(1.0, 0.48, 0.10))
 
 func _build_ds2_reactor(root: Node3D, vfx: SpaceVFX, radar_contacts: Array, enemy_units: Array[Node3D], extra_subs: Array) -> void:
@@ -1301,10 +1509,17 @@ func _build_vong_coruscant(root: Node3D, vfx: SpaceVFX) -> void:
 	]:
 		if ResourceLoader.exists(str(ar[0])):
 			var sn := ShipCatalog.instantiate_glb(str(ar[0]), float(ar[1]), float(ar[3]))
-			sn.position = ar[2]
+			var spos: Vector3 = ar[2] as Vector3
+			sn.position = spos
+			if spos.z <= -1520.0:
+				_apply_distant_atmo_ship(sn, Color(0.28, 0.18, 0.16), 0.36, 0.34, 0.76)
 			CinemaFX._disable_shadow_recursive(sn)
 			root.add_child(sn)
 			CollisionBaker.attach_mesh_colliders(sn, 2, false, 3.0)
+	_spawn_distant_skybox_fleet(root, "VongFleet", [
+		["res://assets/og/vong_dreadnought.glb", 1420.0, Vector3(-2080.0, 560.0, -3450.0), Vector3(3.0, 24.0, -4.0)],
+		["res://assets/og/vong_miid_roik.glb", 1240.0, Vector3(2120.0, 640.0, -3820.0), Vector3(-2.0, -32.0, 4.0)],
+	], Color(0.28, 0.18, 0.16), 0.48, 0.44, 0.66)
 	vfx.spawn_explosion(Vector3(-190.0, 145.0, -580.0), 5.6, Color(1.0, 0.42, 0.14))
 	vfx.spawn_explosion(Vector3(280.0, 110.0, -720.0), 4.6, Color(1.0, 0.52, 0.18))
 
@@ -1483,16 +1698,27 @@ func _build_starkiller_base(
 	_starkiller_vent_cores.clear()
 	_starkiller_vents_alive = 0
 
-	# 1. Pure Ground Battle Snowy Ilum Alpine Valley Terrain
-	var terrain_size: float = 5600.0
-	var terrain_amp: float = 74.0
-	var terrain_base_y: float = -125.0
-	var snow_terrain: Node3D = CinemaFX.build_textured_terrain(
-		"res://assets/terrain/hoth_snow", Color(0.68, 0.78, 0.90), Color(0.96, 0.98, 1.0), terrain_size, terrain_amp, 96, -9999.0, 26.0
+	# 1. Pure Ground Battle Sculpted Snowy Ilum Alpine Valley Terrain (photogrammetry AAA snow shader)
+	var sk_snow_mat: ShaderMaterial = CinemaFX.make_aaa_terrain_material(
+		"snow", Color(0.84, 0.90, 0.97), Color(0.28, 0.34, 0.44), Color(0.56, 0.74, 0.92), 0.0055
 	)
-	snow_terrain.name = "StarkillerSnowTerrain"
-	snow_terrain.position.y = terrain_base_y
+	var snow_terrain: MeshInstance3D = _build_sculpted_aaa_terrain(
+		"StarkillerSnowTerrain",
+		5600.0,
+		104,
+		56,
+		Vector2.ZERO,
+		Callable(self, "_sample_starkiller_y"),
+		sk_snow_mat,
+		32.0
+	)
 	surface_root.add_child(snow_terrain)
+
+	# 1b. Distant First Order Finalizer Orbital Guard Silhouettes in the Ilum Alpine Sky
+	_spawn_distant_skybox_fleet(surface_root, "StarkillerFO", [
+		["res://assets/og/finalizer.glb", 1680.0, Vector3(-1860.0, 920.0, -3450.0), Vector3(5.0, 26.0, -4.0)],
+		["res://assets/og/finalizer.glb", 1740.0, Vector3(1780.0, 1080.0, -4020.0), Vector3(4.0, -32.0, 4.0)],
+	], Color(0.46, 0.56, 0.72), 0.56, 0.48, 0.66)
 
 	# 2. Five Towering Snow-Capped Alpine Mountain Peaks Seated Cleanly Into the Ilum Horizon
 	var peak_specs: Array = [
@@ -1509,7 +1735,7 @@ func _build_starkiller_base(
 			var peak: Node3D = ShipCatalog.instantiate_glb("res://assets/env/alpine_glarus.glb", pext, float(ps[2]), false)
 			ShipCatalog.apply_albedo_skin(peak, "res://assets/terrain/hoth_snow.jpg", Color(0.62, 0.70, 0.82))
 			var paabb: AABB = ShipCatalog._calc_aabb(peak)
-			var pty: float = _sample_terrain_y(pp.x, pp.z, terrain_size, terrain_amp, terrain_base_y)
+			var pty: float = _sample_starkiller_y(pp.x, pp.z)
 			var py_base: float = paabb.position.y if paabb.size.length_squared() > 0.01 else -pext * 0.20
 			peak.position = Vector3(pp.x, pty - 0.14 * pext - py_base, pp.z)
 			CinemaFX._disable_shadow_recursive(peak)
@@ -1534,7 +1760,7 @@ func _build_starkiller_base(
 		# Keep the Thermal Oscillator concrete apron and central valley combat trench clear
 		if absf(px) < 335.0 and pz < -430.0 and pz > -900.0:
 			continue
-		var ty: float = _sample_terrain_y(px, pz, terrain_size, terrain_amp, terrain_base_y)
+		var ty: float = _sample_starkiller_y(px, pz)
 		var sc: float = rng.randf_range(0.95, 1.65) * (30.0 / pine_h)
 		var b: Basis = Basis.from_euler(Vector3(rng.randf_range(-0.05, 0.05), rng.randf() * TAU, rng.randf_range(-0.05, 0.05)))
 		b = b.scaled(Vector3(sc * rng.randf_range(0.92, 1.10), sc, sc * rng.randf_range(0.92, 1.10)))
@@ -1737,6 +1963,11 @@ func _build_supremacy_dqar(root: Node3D, vfx: SpaceVFX) -> void:
 			CinemaFX._disable_shadow_recursive(fn)
 			root.add_child(fn)
 			CollisionBaker.attach_mesh_colliders(fn, 2, false, 3.0)
+	_spawn_distant_skybox_fleet(root, "SupremacyFleet", [
+		["res://assets/og/finalizer.glb", 1580.0, Vector3(-2240.0, 560.0, -3420.0), Vector3(3.0, 24.0, -4.0)],
+		["res://assets/og/finalizer.glb", 1620.0, Vector3(2280.0, 520.0, -3680.0), Vector3(4.0, -28.0, 5.0)],
+		["res://assets/og/finalizer.glb", 1320.0, Vector3(120.0, 820.0, -4250.0), Vector3(2.0, -14.0, -3.0)],
+	], Color(0.16, 0.20, 0.28), 0.46, 0.44, 0.66)
 	vfx.spawn_explosion(Vector3(-260.0, 145.0, -680.0), 5.2, Color(1.0, 0.56, 0.14))
 
 func _build_exegol(surface_root: Node3D, vfx: SpaceVFX) -> void:
@@ -1775,6 +2006,8 @@ func _build_exegol(surface_root: Node3D, vfx: SpaceVFX) -> void:
 		if ResourceLoader.exists(glb):
 			var sd := ShipCatalog.instantiate_glb(glb, 640.0, 0.0)
 			sd.position = Vector3(xp, yp, zp)
+			if row_i >= 1:
+				_apply_distant_atmo_ship(sd, Color(0.06, 0.12, 0.26), 0.36 + float(row_i) * 0.14, 0.46, 0.70 - float(row_i) * 0.08)
 			CinemaFX._disable_shadow_recursive(sd)
 			surface_root.add_child(sd)
 			var cannon := _instantiate_exact_glb("res://assets/env/xyston_axial_cannon.glb")

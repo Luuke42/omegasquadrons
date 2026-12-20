@@ -13,6 +13,7 @@ const WINGMAN_HOLD_TIME: float = 4.20
 const WINGMAN_TOTAL_TIME: float = 4.80
 const SNAP_DURATION_FIGHTER: float = 0.20
 const SNAP_DURATION_CAP: float = 0.22
+const ARRIVAL_WARMUP_FRAMES: int = 3
 
 const EXIT_STARLINES_SHADER := """
 shader_type spatial;
@@ -127,6 +128,8 @@ var _active: bool = false
 var _preview_mode: bool = false
 var _elapsed: float = 0.0
 var _use_cam_ease: bool = false
+var _warmup_frames_left: int = 0
+var _fade_released: bool = false
 
 var _origin_pos: Vector3 = Vector3.ZERO
 var _flat_fwd: Vector3 = Vector3.FORWARD
@@ -168,10 +171,39 @@ func start_arrival(player: Node3D, theater_id: String, faction: String, era: Str
 	_set_player_wings_fold_state(1.0, false, true)
 
 	_use_cam_ease = _can_ease_camera()
+	_warmup_frames_left = ARRIVAL_WARMUP_FRAMES
+	_fade_released = false
+	if SquadronState.has_method("begin_scene_fade"):
+		SquadronState.begin_scene_fade(Color(0.88, 0.95, 1.0), 1.0)
+	_lock_hero_camera_frame0()
 	_build_exit_dome_and_light()
 	_play_exit_sfx(-6.0)
 	_spawn_escort_wingmen(false)
 	_queue_capital_reinforcements()
+
+func _exit_tree() -> void:
+	if _active and not _fade_released and SquadronState.has_method("fade_out_scene_overlay"):
+		_fade_released = true
+		SquadronState.fade_out_scene_overlay(0.0)
+
+func _lock_hero_camera_frame0() -> void:
+	if not _use_cam_ease or _player == null or not is_instance_valid(_player):
+		return
+	var cam := _player.get("camera") as Camera3D
+	if cam == null or not _can_ease_camera():
+		return
+	var hero: Dictionary = _compute_hero_cam()
+	var up_v: Vector3 = _player.global_transform.basis.y.normalized()
+	if up_v.length_squared() < 0.001:
+		up_v = Vector3.UP
+	var hero_pos: Vector3 = hero["pos"] as Vector3
+	var hero_look: Vector3 = hero["look"] as Vector3
+	var look_dir: Vector3 = hero_look - hero_pos
+	if look_dir.length_squared() > 0.001:
+		var hero_xf := Transform3D.IDENTITY.looking_at(look_dir, up_v)
+		hero_xf.origin = hero_pos
+		cam.global_transform = hero_xf
+		cam.fov = float(hero["fov"])
 
 func setup_preview_snapshot(player: Node3D, theater_id: String, faction: String, era: String) -> void:
 	_clear_all()
@@ -185,6 +217,10 @@ func setup_preview_snapshot(player: Node3D, theater_id: String, faction: String,
 	_preview_mode = true
 	_active = false
 	_elapsed = 0.0
+	_warmup_frames_left = 0
+	_fade_released = true
+	if SquadronState.has_method("fade_out_scene_overlay"):
+		SquadronState.fade_out_scene_overlay(0.0)
 	_init_shared_materials()
 	_capture_player_frame()
 
@@ -595,6 +631,14 @@ func _spawn_entry_flash_ring(world_pos: Vector3, basis_dir: Basis, size_m: float
 
 func _process(raw_delta: float) -> void:
 	if _preview_mode or not _active:
+		return
+	if _warmup_frames_left > 0:
+		_warmup_frames_left -= 1
+		_lock_hero_camera_frame0()
+		if _warmup_frames_left <= 0 and not _fade_released:
+			_fade_released = true
+			if SquadronState.has_method("fade_out_scene_overlay"):
+				SquadronState.fade_out_scene_overlay(0.55)
 		return
 	var delta: float = minf(raw_delta, 0.05)
 	_elapsed += delta

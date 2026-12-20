@@ -1420,9 +1420,9 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		push_error("SELFTEST: missing tools/rebel_voice_filter.py")
 		ok = false
 
-	# 17. v0.10.0 / v0.11.0 / v0.16.6 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
+	# 17. v0.10.0 / v0.11.0 / v0.17.0 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.16.6\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=6"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.17.0\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -2739,7 +2739,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	await process_frame
 	cat.call("clear_scene_cache")
 
-	# 29.3 Mandalore Night of a Thousand Tears (v0.16.6 Sundari Dome, Orbital Bombardment & Volumetric Plumes)
+	# 29.3 Mandalore Night of a Thousand Tears (v0.17.0 3.8km Sundari Dome, AAA Caldera, Discrete Orbital Bolts & Plumes)
 	st.set("selected_era", "gcw")
 	st.set("selected_faction", "alliance")
 	st.set("selected_map_id", "mandalore")
@@ -2748,46 +2748,62 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	root.add_child(b29_m)
 	await process_frame
 	await process_frame
-	var m_dome29: Node = b29_m.find_child("MandoSundariDome", true, false)
+	var m_dome29: Node3D = b29_m.find_child("MandoSundariDome", true, false) as Node3D
+	var m_caldera29: MeshInstance3D = b29_m.find_child("MandoGlassedCaldera", true, false) as MeshInstance3D
 	var m_canopy29: Node = b29_m.find_child("MandoAshCloudCanopy", true, false)
 	var mfs29: Node = b29_m.find_child("MandaloreFirestorm", true, false)
 	var m_bomb29: Node = b29_m.find_child("MandaloreBombardment", true, false)
 	var m_plumes29: Node = b29_m.find_child("VolumetricBillowPlumes", true, false)
 	if m_dome29 == null:
-		push_error("SELFTEST: v0166 Mandalore missing MandoSundariDome")
+		push_error("SELFTEST: v0170 Mandalore missing MandoSundariDome")
 		ok = false
 	else:
+		var dome_aabb29: AABB = cat.call("_calc_aabb", m_dome29) as AABB
+		var dome_ext29: float = maxf(dome_aabb29.size.x, dome_aabb29.size.z)
+		if dome_ext29 < 3400.0 or dome_ext29 > 4300.0:
+			push_error("SELFTEST: v0170 MandoSundariDome extent expected ~3800m, got %.1fm" % dome_ext29)
+			ok = false
 		var dome_col29: Dictionary = _count_colliders_recursive(m_dome29)
 		if int(dome_col29.get("trimesh", 0)) < 1:
-			push_error("SELFTEST: v0166 MandoSundariDome missing trimesh collider (%s)" % str(dome_col29))
+			push_error("SELFTEST: v0170 MandoSundariDome missing trimesh collider (%s)" % str(dome_col29))
 			ok = false
+	if m_caldera29 == null or not (m_caldera29.material_override is ShaderMaterial):
+		push_error("SELFTEST: v0170 MandoGlassedCaldera missing or not using ShaderMaterial (%s)" % str(m_caldera29))
+		ok = false
 	if m_canopy29 != null or mfs29 != null:
-		push_error("SELFTEST: v0166 Mandalore still has deleted legacy node (canopy=%s firestorm=%s)" % [str(m_canopy29), str(mfs29)])
+		push_error("SELFTEST: v0170 Mandalore still has deleted legacy node (canopy=%s firestorm=%s)" % [str(m_canopy29), str(mfs29)])
 		ok = false
 	if m_bomb29 == null:
-		push_error("SELFTEST: v0166 Mandalore missing MandaloreBombardment")
+		push_error("SELFTEST: v0170 Mandalore missing MandaloreBombardment")
 		ok = false
 	else:
 		var isd_cnt29: int = int(m_bomb29.call("get_orbital_isd_count"))
 		var bmb_arr29: Array = m_bomb29.call("get_bomber_units") as Array
 		var exp_cnt29: int = int(m_bomb29.call("get_active_explosion_count"))
+		var bolt_pool29: Node = m_bomb29.find_child("OrbitalTurbolaserBoltPool", true, false)
+		var bad_beam29: Node = m_bomb29.find_child("*Beam*", true, false)
 		if isd_cnt29 != 4 or bmb_arr29.size() < 9 or exp_cnt29 < 3:
-			push_error("SELFTEST: v0166 MandaloreBombardment counts invalid (isds=%d bombers=%d explosions=%d)" % [isd_cnt29, bmb_arr29.size(), exp_cnt29])
+			push_error("SELFTEST: v0170 MandaloreBombardment counts invalid (isds=%d bombers=%d explosions=%d)" % [isd_cnt29, bmb_arr29.size(), exp_cnt29])
+			ok = false
+		if bolt_pool29 == null or bolt_pool29.get_child_count() < 12 or bad_beam29 != null:
+			push_error("SELFTEST: v0170 Mandalore discrete bolt pool invalid (pool=%s bolts=%d beam=%s)" % [
+				str(bolt_pool29), bolt_pool29.get_child_count() if bolt_pool29 != null else 0, str(bad_beam29)
+			])
 			ok = false
 	if m_plumes29 == null:
-		push_error("SELFTEST: v0166 Mandalore missing VolumetricBillowPlumes")
+		push_error("SELFTEST: v0170 Mandalore missing VolumetricBillowPlumes")
 		ok = false
 	else:
 		var plm_col29: Dictionary = _count_colliders_recursive(m_plumes29)
 		if int(plm_col29.get("bodies", 0)) > 0 or int(plm_col29.get("trimesh", 0)) > 0:
-			push_error("SELFTEST: v0166 Mandalore VolumetricBillowPlumes unexpectedly has solid colliders (%s)" % str(plm_col29))
+			push_error("SELFTEST: v0170 Mandalore VolumetricBillowPlumes unexpectedly has solid colliders (%s)" % str(plm_col29))
 			ok = false
 	b29_m.queue_free()
 	await process_frame
 	await process_frame
 	cat.call("clear_scene_cache")
 
-	# 29.4 Jakku Overhaul (sky_jakku.jpg, JakkuInflictorISD, JakkuWreckRibs_0..2, wide Ravager separation, plumes & dust wisps)
+	# 29.4 Jakku Overhaul (v0.17.0 jakku_crashed_isd.glb Inflictor, AAA Desert Dunes, >=2000m Ravager, Ribs, Plumes & Wisps)
 	st.set("selected_era", "gcw")
 	st.set("selected_faction", "alliance")
 	st.set("selected_map_id", "jakku")
@@ -2804,36 +2820,61 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	var jsky_tex29: Texture2D = sm29_j.get_shader_parameter("atmo_sky_tex") as Texture2D if sm29_j != null else null
 	var jsky_exp29: Texture2D = cfx.call("_load_tex", "res://assets/skyboxes/sky_jakku.jpg") as Texture2D
 	var jinf29: Node3D = b29_j.find_child("JakkuInflictorISD", true, false) as Node3D
+	var jdunes29: MeshInstance3D = b29_j.find_child("JakkuDesertDunes", true, false) as MeshInstance3D
 	var jrav29: Node3D = b29_j.find_child("JakkuRavagerSSD", true, false) as Node3D
 	var jflak29: Node = b29_j.find_child("JakkuAAFlakStreaks", true, false)
 	var jplumes29: Node = b29_j.find_child("VolumetricBillowPlumes", true, false)
 	var jwisps29: Node = b29_j.find_child("DesertSandstormWisps", true, false)
 	if not FileAccess.file_exists("res://assets/skyboxes/sky_jakku.jpg") or jsky_en29 < 0.5 or jsky_tex29 == null or (jsky_tex29.resource_path != "res://assets/skyboxes/sky_jakku.jpg" and jsky_tex29 != jsky_exp29):
-		push_error("SELFTEST: v0163 Jakku sky_jakku.jpg not active (en=%.1f path=%s)" % [jsky_en29, jsky_tex29.resource_path if jsky_tex29 != null else "null"])
+		push_error("SELFTEST: v0170 Jakku sky_jakku.jpg not active (en=%.1f path=%s)" % [jsky_en29, jsky_tex29.resource_path if jsky_tex29 != null else "null"])
+		ok = false
+	if not ResourceLoader.exists("res://assets/env/jakku_crashed_isd.glb"):
+		push_error("SELFTEST: v0170 missing res://assets/env/jakku_crashed_isd.glb")
+		ok = false
+	if jdunes29 == null or not (jdunes29.material_override is ShaderMaterial):
+		push_error("SELFTEST: v0170 JakkuDesertDunes missing or not using ShaderMaterial (%s)" % str(jdunes29))
 		ok = false
 	if jinf29 == null or jrav29 == null:
-		push_error("SELFTEST: v0166 Jakku missing JakkuInflictorISD or JakkuRavagerSSD (inf=%s rav=%s)" % [str(jinf29), str(jrav29)])
+		push_error("SELFTEST: v0170 Jakku missing JakkuInflictorISD or JakkuRavagerSSD (inf=%s rav=%s)" % [str(jinf29), str(jrav29)])
 		ok = false
 	else:
+		var has_crashed_mat29: bool = false
+		var jstack29: Array[Node] = [jinf29]
+		while not jstack29.is_empty():
+			var jcur: Node = jstack29.pop_back()
+			if jcur is MeshInstance3D:
+				var jmi: MeshInstance3D = jcur as MeshInstance3D
+				if jmi.mesh != null:
+					for js in range(jmi.mesh.get_surface_count()):
+						var jmat: Material = jmi.get_active_material(js)
+						var jmn: String = jmat.resource_name if jmat != null else ""
+						var jsn: String = jmi.mesh.surface_get_name(js)
+						if ("JakkuISDHull" in jmn) or ("JakkuSandDrift" in jmn) or ("JakkuISDHull" in jsn) or ("JakkuSandDrift" in jsn):
+							has_crashed_mat29 = true
+			for jch in jcur.get_children():
+				jstack29.append(jch)
+		if not has_crashed_mat29:
+			push_error("SELFTEST: v0170 JakkuInflictorISD was not loaded from jakku_crashed_isd.glb (missing JakkuISDHull/JakkuSandDrift)")
+			ok = false
 		var lat_sep29: float = absf(jrav29.global_position.x - jinf29.global_position.x)
-		if lat_sep29 < 1800.0:
-			push_error("SELFTEST: v0166 JakkuRavagerSSD lateral separation from JakkuInflictorISD too small (%.1f < 1800.0)" % lat_sep29)
+		if lat_sep29 < 2000.0:
+			push_error("SELFTEST: v0170 JakkuRavagerSSD lateral separation from JakkuInflictorISD too small (%.1f < 2000.0)" % lat_sep29)
 			ok = false
 	for rib_i29 in range(3):
 		var jrib29: Node = b29_j.find_child("JakkuWreckRibs_%d" % rib_i29, true, false)
 		if jrib29 == null:
-			push_error("SELFTEST: v0166 Jakku missing JakkuWreckRibs_%d" % rib_i29)
+			push_error("SELFTEST: v0170 Jakku missing JakkuWreckRibs_%d" % rib_i29)
 			ok = false
 	if jplumes29 == null or jwisps29 == null:
-		push_error("SELFTEST: v0166 Jakku missing VolumetricBillowPlumes or DesertSandstormWisps (plumes=%s wisps=%s)" % [str(jplumes29), str(jwisps29)])
+		push_error("SELFTEST: v0170 Jakku missing VolumetricBillowPlumes or DesertSandstormWisps (plumes=%s wisps=%s)" % [str(jplumes29), str(jwisps29)])
 		ok = false
 	else:
 		var jplm_col29: Dictionary = _count_colliders_recursive(jplumes29)
 		if int(jplm_col29.get("bodies", 0)) > 0:
-			push_error("SELFTEST: v0166 Jakku VolumetricBillowPlumes unexpectedly has solid colliders (%s)" % str(jplm_col29))
+			push_error("SELFTEST: v0170 Jakku VolumetricBillowPlumes unexpectedly has solid colliders (%s)" % str(jplm_col29))
 			ok = false
 	if jflak29 != null:
-		push_error("SELFTEST: v0163 Jakku still has JakkuAAFlakStreaks!")
+		push_error("SELFTEST: v0170 Jakku still has JakkuAAFlakStreaks!")
 		ok = false
 	b29_j.queue_free()
 	await process_frame
@@ -2957,7 +2998,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	if upd30 != null and upd30.get_script() is GDScript:
 		upd_fb30 = str((upd30.get_script() as GDScript).get_script_constant_map().get("FALLBACK_VERSION", ""))
 	var th30: Array = cat.get("THEATERS")
-	if str(st.get("app_version")) != "0.16.6" or upd_fb30 != "0.16.6" or all_ships.size() != 77 or th30.size() != 25 or ost_count != 12:
+	if str(st.get("app_version")) != "0.17.0" or upd_fb30 != "0.17.0" or all_ships.size() != 77 or th30.size() != 25 or ost_count != 12:
 		push_error("SELFTEST: v0164 release integrity mismatch (app_ver=%s upd_fb=%s ships=%d theaters=%d ost=%d)" % [
 			str(st.get("app_version")), upd_fb30, all_ships.size(), th30.size(), ost_count
 		])
@@ -3288,7 +3329,189 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		for sk32 in snap_ob32.keys():
 			ob32.set(str(sk32), snap_ob32[sk32])
 
-	print("SELFTEST_STATUS: ok=%s (ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=25, v0131RogueOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0164RogueOrchestralTitleAndReleaseIntegrity, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	# 33. v0.17.0 Mobile Touch, Phantom Gamepad Filter, Boot Splash, Briefing Room, Hyena Walker, Badges & AAA Photogrammetry
+	# 33.1 project.godot orientation=4 & export_presets.cfg [preset.0] exclude_filter check
+	if not ("window/handheld/orientation=4" in pg_txt):
+		push_error("SELFTEST: v0170 project.godot missing window/handheld/orientation=4")
+		ok = false
+	var p0_idx33: int = ep_txt.find("[preset.0]")
+	var p1_idx33: int = ep_txt.find("[preset.1]")
+	var p0_blk33: String = ep_txt.substr(p0_idx33, p1_idx33 - p0_idx33) if (p0_idx33 >= 0 and p1_idx33 > p0_idx33) else ep_txt
+	var excl_line33: String = ""
+	for epln33 in p0_blk33.split("\n"):
+		if epln33.strip_edges().begins_with("exclude_filter="):
+			excl_line33 = epln33.strip_edges()
+			break
+	if excl_line33.is_empty() or ("assets/fotg/*.png" in excl_line33) or ("assets/fotg/*.jpg" in excl_line33):
+		push_error("SELFTEST: v0170 export_presets.cfg [preset.0] exclude_filter invalid or excludes fotg textures (%s)" % excl_line33)
+		ok = false
+
+	# 33.2 SquadronState.is_real_gamepad_name phantom Android sensor rejection & real controller acceptance
+	for phantom33 in ["sec_touchkey", "haptic", "qpnp", "fingerprint", "accelerometer", "virtual-keys"]:
+		if bool(st.call("is_real_gamepad_name", phantom33, false, true)) or bool(st.call("is_real_gamepad_name", phantom33, true, true)):
+			push_error("SELFTEST: v0170 is_real_gamepad_name failed to reject phantom Android device '%s'" % phantom33)
+			ok = false
+	for realpad33 in ["Xbox Wireless Controller", "DualSense Wireless Controller", "8BitDo Pro 2", "Backbone One"]:
+		if not bool(st.call("is_real_gamepad_name", realpad33, false, true)):
+			push_error("SELFTEST: v0170 is_real_gamepad_name rejected real gamepad '%s'" % realpad33)
+			ok = false
+
+	# 33.3 SquadronState.mobile_auto_aim toggle/get & cross-scene fade overlay methods
+	var prev_aa33: bool = bool(st.get("mobile_auto_aim"))
+	var aa_toggled33: bool = bool(st.call("toggle_mobile_auto_aim"))
+	if aa_toggled33 == prev_aa33 or bool(st.get("mobile_auto_aim")) != aa_toggled33:
+		push_error("SELFTEST: v0170 toggle_mobile_auto_aim did not flip state (%s -> %s)" % [str(prev_aa33), str(aa_toggled33)])
+		ok = false
+	var aa_restored33: bool = bool(st.call("toggle_mobile_auto_aim"))
+	if aa_restored33 != prev_aa33:
+		push_error("SELFTEST: v0170 second toggle_mobile_auto_aim did not restore state")
+		ok = false
+	if not (st.has_method("begin_scene_fade") and st.has_method("fade_out_scene_overlay") and st.has_method("is_scene_fade_active")):
+		push_error("SELFTEST: v0170 SquadronState missing cross-scene fade overlay methods")
+		ok = false
+	else:
+		st.call("begin_scene_fade", Color.BLACK, 1.0)
+		if not bool(st.call("is_scene_fade_active")):
+			push_error("SELFTEST: v0170 begin_scene_fade did not activate scene fade overlay")
+			ok = false
+		st.call("fade_out_scene_overlay", 0.0)
+		if bool(st.call("is_scene_fade_active")):
+			push_error("SELFTEST: v0170 fade_out_scene_overlay(0.0) did not clear scene fade overlay")
+			ok = false
+
+	# 33.4 Boot splash A-Wing art & boot_loader.tscn instantiation
+	if not ResourceLoader.exists("res://assets/boot_splash_awing.jpg"):
+		push_error("SELFTEST: v0170 ResourceLoader.exists false for res://assets/boot_splash_awing.jpg")
+		ok = false
+	else:
+		var boot_tex33: Resource = ResourceLoader.load("res://assets/boot_splash_awing.jpg")
+		if boot_tex33 == null or not (boot_tex33 is Texture2D):
+			push_error("SELFTEST: v0170 failed to load res://assets/boot_splash_awing.jpg as Texture2D")
+			ok = false
+	var bl_scn33: PackedScene = ResourceLoader.load("res://scenes/boot_loader.tscn") as PackedScene
+	if bl_scn33 == null:
+		push_error("SELFTEST: v0170 failed to load res://scenes/boot_loader.tscn")
+		ok = false
+	else:
+		var bl_inst33: Control = bl_scn33.instantiate() as Control
+		root.add_child(bl_inst33)
+		bl_inst33.set("_transitioning", true)
+		var bl_art33: TextureRect = bl_inst33.find_child("SplashArt", true, false) as TextureRect
+		var bl_pb33: Variant = bl_inst33.get("_progress_bar")
+		if bl_art33 == null or bl_art33.texture == null or bl_pb33 == null:
+			push_error("SELFTEST: v0170 boot_loader.tscn missing SplashArt texture or progress bar")
+			ok = false
+		bl_inst33.queue_free()
+		await process_frame
+
+	# 33.5 Hyena Droid Bomber 4-legged walker rig, VultureAnimator & VulturePerchController
+	if not ResourceLoader.exists("res://assets/fotg/hyena.glb"):
+		push_error("SELFTEST: v0170 missing res://assets/fotg/hyena.glb")
+		ok = false
+	else:
+		var hy_ps33: PackedScene = ResourceLoader.load("res://assets/fotg/hyena.glb") as PackedScene
+		var va_scr33: GDScript = ResourceLoader.load("res://scripts/vfx/vulture_animator.gd") as GDScript
+		var vp_scr33: GDScript = ResourceLoader.load("res://scripts/flight/vulture_perch_controller.gd") as GDScript
+		if hy_ps33 == null or va_scr33 == null or vp_scr33 == null:
+			push_error("SELFTEST: v0170 failed to load hyena.glb or walker scripts")
+			ok = false
+		else:
+			var hy_inst33: Node3D = hy_ps33.instantiate() as Node3D
+			for hpart33 in ["HyenaFuselage", "HyenaHead", "HyenaLegFL", "HyenaLegFR", "HyenaLegRL", "HyenaLegRR"]:
+				if hy_inst33.find_child(hpart33, true, false) == null:
+					push_error("SELFTEST: v0170 hyena.glb missing required walker part '%s'" % hpart33)
+					ok = false
+			var hy_anim33: RefCounted = va_scr33.new(hy_inst33)
+			if not bool(hy_anim33.call("is_valid")) or not bool(hy_anim33.call("is_hyena")):
+				push_error("SELFTEST: v0170 VultureAnimator invalid for hyena.glb (valid=%s hyena=%s)" % [
+					str(hy_anim33.call("is_valid")), str(hy_anim33.call("is_hyena"))
+				])
+				ok = false
+			else:
+				hy_anim33.call("apply_pose", 1.0, 0.4, 1.0)
+			if not bool(vp_scr33.call("is_walker_ship_id", "hyena")):
+				push_error("SELFTEST: v0170 VulturePerchController.is_walker_ship_id('hyena') returned false")
+				ok = false
+			hy_inst33.free()
+
+	# 33.6 Home One Rebel Briefing Room & all 16 Mission Preview Thumbnails
+	if not ResourceLoader.exists("res://assets/hangars/rebel_briefing_room.glb"):
+		push_error("SELFTEST: v0170 missing res://assets/hangars/rebel_briefing_room.glb")
+		ok = false
+	else:
+		var br_ps33: Resource = ResourceLoader.load("res://assets/hangars/rebel_briefing_room.glb")
+		if br_ps33 == null or not (br_ps33 is PackedScene):
+			push_error("SELFTEST: v0170 failed to load rebel_briefing_room.glb as PackedScene")
+			ok = false
+	var mm33_scn: PackedScene = ResourceLoader.load("res://scenes/main_menu.tscn") as PackedScene
+	if mm33_scn == null:
+		push_error("SELFTEST: v0170 failed to load main_menu.tscn")
+		ok = false
+	else:
+		var mm33: Node3D = mm33_scn.instantiate() as Node3D
+		root.add_child(mm33)
+		await process_frame
+		await process_frame
+		var br_stage33: Node = mm33.find_child("RebelBriefingRoomStage", true, false)
+		if br_stage33 == null:
+			push_error("SELFTEST: v0170 main_menu.tscn missing RebelBriefingRoomStage")
+			ok = false
+		else:
+			mm33.call("set_briefing_room_preview", true)
+			await process_frame
+			if not bool(mm33.get("_in_briefing_room")):
+				push_error("SELFTEST: v0170 set_briefing_room_preview(true) did not enter briefing room")
+				ok = false
+			mm33.call("set_briefing_room_preview", false)
+			await process_frame
+			if bool(mm33.get("_in_briefing_room")):
+				push_error("SELFTEST: v0170 set_briefing_room_preview(false) did not exit briefing room")
+				ok = false
+		mm33.queue_free()
+		await process_frame
+		await process_frame
+	var missions33: Array = cat.get("MISSIONS") as Array
+	if missions33.size() != 16:
+		push_error("SELFTEST: v0170 expected 16 missions, got %d" % missions33.size())
+		ok = false
+	for m33 in missions33:
+		var m_thumb33: String = "res://assets/missions/" + str(m33["id"]) + ".jpg"
+		if not ResourceLoader.exists(m_thumb33):
+			push_error("SELFTEST: v0170 missing mission thumbnail %s" % m_thumb33)
+			ok = false
+
+	# 33.7 Download badge shields.io JSON files
+	for bp33 in ["res://assets/badges/downloads_omega.json", "res://assets/badges/downloads_order42.json"]:
+		if not FileAccess.file_exists(bp33):
+			push_error("SELFTEST: v0170 missing badge JSON %s" % bp33)
+			ok = false
+		else:
+			var btxt33: String = FileAccess.get_file_as_string(bp33)
+			var bpar33: Variant = JSON.parse_string(btxt33)
+			if not (bpar33 is Dictionary):
+				push_error("SELFTEST: v0170 invalid JSON in %s" % bp33)
+				ok = false
+			else:
+				var bd33: Dictionary = bpar33 as Dictionary
+				if int(bd33.get("schemaVersion", 0)) != 1 or str(bd33.get("label", "")).is_empty() or str(bd33.get("message", "")).is_empty() or str(bd33.get("color", "")).is_empty():
+					push_error("SELFTEST: v0170 shields.io badge JSON missing required fields in %s (%s)" % [bp33, str(bd33)])
+					ok = false
+
+	# 33.8 CinemaFX photogrammetry AAA terrain (all 9 biomes) & distant atmo ship shader
+	var biomes33: Array[String] = ["desert", "obsidian", "snow", "volcanic", "tropical", "umbara", "canyon", "urban", "ocean_bed"]
+	for bi33 in range(biomes33.size()):
+		var bname33: String = biomes33[bi33]
+		var bmat33: Variant = cfx.call("make_aaa_terrain_material", bname33, Color(0.5, 0.5, 0.5), Color(0.3, 0.3, 0.3))
+		if not (bmat33 is ShaderMaterial) or (bmat33 as ShaderMaterial).shader == null or int((bmat33 as ShaderMaterial).get_shader_parameter("biome_id")) != bi33:
+			push_error("SELFTEST: v0170 make_aaa_terrain_material failed for biome '%s' (expected id=%d)" % [bname33, bi33])
+			ok = false
+	var atmo_ship_mat33: Variant = cfx.call("make_distant_atmo_ship_material", StandardMaterial3D.new(), Color(0.84, 0.72, 0.52), 0.52, 0.45, 0.68)
+	if not (atmo_ship_mat33 is ShaderMaterial) or (atmo_ship_mat33 as ShaderMaterial).shader == null:
+		push_error("SELFTEST: v0170 make_distant_atmo_ship_material did not return valid ShaderMaterial")
+		ok = false
+	cat.call("clear_scene_cache")
+
+	print("SELFTEST_STATUS: ok=%s (33/33, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=25, v0131RogueOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0164RogueOrchestralTitleAndReleaseIntegrity, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:

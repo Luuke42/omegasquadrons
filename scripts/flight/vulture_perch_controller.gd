@@ -1,8 +1,8 @@
 class_name VulturePerchController
 extends Node3D
 
-# Proximity-scrambling perched Vulture Droid controller for CIS capital ship hulls
-# and Episode I Lucrehulk Hangar Bays (Godot Squadrons v0.14.1).
+# Proximity-scrambling perched Vulture Droid & Hyena Droid Bomber controller for CIS capital ship hulls
+# and Episode I Lucrehulk Hangar Bays (Godot Squadrons v0.17.0).
 # Supports magnetic clamping flush onto curved capital armor, idle head scanning &
 # hangar patrolling, proximity alert eye-flare, smooth walker-to-starfighter takeoff
 # transformation, thruster ignition plumes, and seamless handover to live AiSquadronShip.
@@ -207,6 +207,21 @@ static func _calc_mesh_local_aabb(node: Node3D) -> AABB:
 				stack.append([ch, xf])
 	return res
 
+static func is_walker_ship_id(ship_id: String) -> bool:
+	return ship_id == "vulture" or ship_id == "vulture_tpm" or ship_id == "hyena"
+
+func add_perched_hyena(
+	parent_hull: Node3D,
+	local_pos: Vector3,
+	local_normal: Vector3,
+	yaw_deg: float,
+	trigger_dist: float = 420.0,
+	patrol_amp: float = 0.0,
+	requires_shields_down: bool = false,
+	scale_ext: float = 15.5
+) -> Node3D:
+	return add_perched_vulture(parent_hull, local_pos, local_normal, yaw_deg, "hyena", trigger_dist, patrol_amp, requires_shields_down, scale_ext)
+
 func add_perched_vulture(
 	parent_hull: Node3D,
 	local_pos: Vector3,
@@ -220,13 +235,14 @@ func add_perched_vulture(
 ) -> Node3D:
 	if parent_hull == null or not is_instance_valid(parent_hull):
 		return null
-	if not ResourceLoader.exists("res://assets/fotg/vulture.glb"):
-		return null
 
-	var use_sid := ship_id if (ship_id == "vulture" or ship_id == "vulture_tpm") else "vulture"
+	var use_sid := ship_id if is_walker_ship_id(ship_id) else "vulture"
 	var spec := ShipCatalog.get_ship(use_sid)
+	var glb_path := str(spec.get("glb", "res://assets/fotg/vulture.glb"))
+	if not ResourceLoader.exists(glb_path):
+		return null
 	var holder := Node3D.new()
-	holder.name = "PerchedVulture_%d" % _entries.size()
+	holder.name = ("PerchedHyena_%d" if use_sid == "hyena" else "PerchedVulture_%d") % _entries.size()
 	holder.position = local_pos
 	holder.basis = _basis_align_up_yaw(local_normal, yaw_deg)
 	parent_hull.add_child(holder)
@@ -379,8 +395,12 @@ func _attach_launch_flares(e: Dictionary) -> void:
 		_plume_shader = Shader.new()
 		_plume_shader.code = THRUSTER_PLUME_SHADER
 
-	var is_tpm: bool = (str(e["ship_id"]) == "vulture_tpm")
-	var col := Color(1.0, 0.56, 0.18) if is_tpm else Color(0.76, 0.22, 1.0)
+	var sid := str(e["ship_id"])
+	var col := Color(0.76, 0.22, 1.0)
+	if sid == "vulture_tpm":
+		col = Color(1.0, 0.56, 0.18)
+	elif sid == "hyena":
+		col = Color(0.68, 0.18, 1.0)
 	var ext: float = float(e["scale_ext"])
 
 	var froot := Node3D.new()
@@ -481,7 +501,7 @@ func _handover_to_live_ai(e: Dictionary, engaged_combat: bool) -> void:
 		var ai := AiSquadronShip.new()
 		_battle_root.add_child(ai)
 		var sid := str(e["ship_id"])
-		ai.callsign = "Vulture-%02d" % (_launched_ai_count + 1)
+		ai.callsign = ("Hyena-%02d" if sid == "hyena" else "Vulture-%02d") % (_launched_ai_count + 1)
 		ai.neutral_observer = SquadronState.explorer_mode and not engaged_combat
 		ai._player_target = _player_ref
 		ai.set_floor_limit(_floor_y)

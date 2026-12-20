@@ -184,6 +184,9 @@ jobs:
               if rel_dir == "assets/music/rogue_ost/midi" or rel_dir.startswith("assets/music/rogue_ost/midi/"):
                   dirnames[:] = []
                   continue
+              if rel_dir == "assets/badges" or rel_dir.startswith("assets/badges/"):
+                  dirnames[:] = []
+                  continue
               for fname in sorted(filenames):
                   rel = os.path.join(rel_dir, fname).replace("\\", "/")
                   low = fname.lower()
@@ -387,3 +390,73 @@ jobs:
             sleep 5
           done
           test "${PUBLISHED}" -eq 1
+
+      - name: Update separated GitHub download count badges [skip ci]
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 - <<'PY' || true
+          import json, os, urllib.request
+
+          repo = os.environ.get("REPO", "Luuke42/order42")
+          token = os.environ.get("GH_TOKEN", "")
+          headers = {
+              "User-Agent": "omega-squadrons-badge-updater",
+              "Accept": "application/vnd.github+json",
+          }
+          if token:
+              headers["Authorization"] = f"Bearer {token}"
+
+          omega_dl = 0
+          order42_dl = 0
+          omega_rels = 0
+          order42_rels = 0
+          page = 1
+          while True:
+              url = f"https://api.github.com/repos/{repo}/releases?per_page=100&page={page}"
+              req = urllib.request.Request(url, headers=headers)
+              with urllib.request.urlopen(req, timeout=30) as resp:
+                  data = json.loads(resp.read().decode("utf-8"))
+              if not data:
+                  break
+              for rel in data:
+                  tag = str(rel.get("tag_name", ""))
+                  dl = sum(int(a.get("download_count", 0)) for a in rel.get("assets", []))
+                  if tag.startswith("gs-v"):
+                      omega_rels += 1
+                      omega_dl += dl
+                  else:
+                      order42_rels += 1
+                      order42_dl += dl
+              page += 1
+
+          os.makedirs("assets/badges", exist_ok=True)
+          badges = {
+              "assets/badges/downloads_omega.json": {
+                  "schemaVersion": 1,
+                  "label": "Omega Squadrons Downloads",
+                  "message": str(omega_dl),
+                  "color": "38d4ff",
+              },
+              "assets/badges/downloads_order42.json": {
+                  "schemaVersion": 1,
+                  "label": "Escape Order 42 Downloads",
+                  "message": str(order42_dl),
+                  "color": "7c8da6",
+              },
+          }
+          for path, payload in badges.items():
+              with open(path, "w", encoding="utf-8", newline="\n") as wf:
+                  wf.write(json.dumps(payload, ensure_ascii=True) + "\n")
+          print(f"Refreshed badges: Omega={omega_dl} ({omega_rels} rels), Order42={order42_dl} ({order42_rels} rels)")
+          PY
+          if git diff --quiet -- assets/badges/downloads_omega.json assets/badges/downloads_order42.json && [ -z "$(git status --porcelain -- assets/badges/downloads_omega.json assets/badges/downloads_order42.json)" ]; then
+            echo "Separated download badges unchanged; nothing to commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add assets/badges/downloads_omega.json assets/badges/downloads_order42.json
+          git commit --only assets/badges/downloads_omega.json assets/badges/downloads_order42.json -m "chore(badges): update separated download counts [skip ci]" || true
+          git push origin HEAD:refs/heads/godot-squadrons || true

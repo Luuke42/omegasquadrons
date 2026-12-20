@@ -1008,6 +1008,7 @@ func _enhance_pbr_recursive(node: Node, path_hint: String = "", raw_max_d: float
 				or ("xyston_axial_cannon.glb" in plow) or ("death_star_ii_film.glb" in plow)
 				or ("starkiller_oscillator.glb" in plow) or ("snow_pine.glb" in plow)
 				or ("mandalore_sundari_dome.glb" in plow) or ("jakku_wreck_ribs.glb" in plow)
+				or ("jakku_crashed_isd.glb" in plow) or ("rebel_briefing_room.glb" in plow)
 			)
 			for s in range(mi.mesh.get_surface_count()):
 				var mat := mi.get_active_material(s)
@@ -1084,9 +1085,19 @@ func _enhance_pbr_recursive(node: Node, path_hint: String = "", raw_max_d: float
 					elif "gauntlet.glb" in plow and not is_fx and not is_glass:
 						var dup_g := sm.duplicate() as StandardMaterial3D
 						dup_g.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-						dup_g.albedo_color = Color(0.42, 0.47, 0.54)
-						dup_g.metallic = 0.58
-						dup_g.roughness = 0.46
+						dup_g.albedo_color = Color(0.24, 0.28, 0.34)
+						dup_g.metallic = 0.42
+						dup_g.roughness = 0.62
+						dup_g.metallic_specular = 0.32
+						dup_g.clearcoat_enabled = false
+						if not dup_g.normal_enabled and dup_g.albedo_texture != null:
+							var dn_g := _derive_normal_from_albedo(dup_g.albedo_texture, 2.4)
+							if dn_g != null:
+								dup_g.normal_enabled = true
+								dup_g.normal_texture = dn_g
+								dup_g.normal_scale = 1.15
+						elif dup_g.normal_enabled:
+							dup_g.normal_scale = maxf(dup_g.normal_scale, 1.05)
 						dup_g.cull_mode = BaseMaterial3D.CULL_DISABLED
 						mi.set_surface_override_material(s, dup_g)
 					elif "cloud_car.glb" in plow and not is_fx and not is_glass:

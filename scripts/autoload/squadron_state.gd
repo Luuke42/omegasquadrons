@@ -1,23 +1,41 @@
 extends Node
 
 # Persistent state, flight settings, 2-player splitscreen config & multiplayer room context
-# for Omega Squadrons (v0.16.6). Strictly 7-bit ASCII.
+# for Omega Squadrons (v0.17.0). Strictly 7-bit ASCII.
 
 signal active_input_mode_changed(new_mode: String)
 signal mobile_settings_changed()
 
 const SETTINGS_PATH: String = "user://settings.cfg"
 const INPUT_DEVICE_IDS: Array[String] = ["kbm", "kb2", "pad0", "pad1", "pad2", "pad3"]
+const PHANTOM_JOY_WORDS: Array[String] = [
+	"fingerprint", "sec_touchkey", "haptic", "qpnp", "pmic", "headset",
+	"volume", "keys", "virtual", "pwrkey", "uinput", "gpio", "sensor",
+	"touchscreen", "accelerometer", "gyro", "vibrator", "imu", "lid",
+	"hall", "proximity", "camera", "power", "button",
+]
+const REAL_CONTROLLER_TOKENS: Array[String] = [
+	"xbox", "dualsense", "dualshock", "playstation", "wireless controller",
+	"gamepad", "pro controller", "8bitdo", "backbone", "kishi", "gamesir",
+	"razer", "logitech", "steelseries", "moga", "nimbus", "stadia", "luna",
+	"joy-con", "flydigi", "gulikit", "scuf", "hori", "ps4", "ps5", "switch",
+	"nintendo",
+]
 
-var app_version: String = "0.16.6"
+var app_version: String = "0.17.0"
 var fullscreen_enabled: bool = true
 var mobile_preview_enabled: bool = false
 var mobile_control_mode: String = "auto" # "auto", "touch", "gamepad"
 var mobile_gfx_quality: String = "balanced" # "performance", "balanced", "high"
 var mobile_ui_scale_mode: String = "auto" # "auto", "125", "150", "175", "100"
+var mobile_auto_aim: bool = true
 var active_input_mode: String = "kbm" # "touch", "gamepad", "kbm"
 var _last_gamepad_activity_ms: int = 0
 var _simulated_gamepad_override: int = -1 # -1 = auto real hardware, 0 = force disconnected, 1 = force connected
+var _fade_layer: CanvasLayer = null
+var _fade_rect: ColorRect = null
+var _fade_tween: Tween = null
+var _fade_active: bool = false
 var pending_target_scene: String = ""
 var arriving_from_hyperspace: bool = false
 var hyperspace_wingmen_ids: Array[String] = []
@@ -54,6 +72,8 @@ var mp_map_index: int = 0
 var mp_online_match: bool = false
 
 func _ready() -> void:
+	if (OS.has_feature("android") or OS.has_feature("ios")) and DisplayServer.get_name() != "headless":
+		DisplayServer.screen_set_orientation(DisplayServer.SCREEN_SENSOR_LANDSCAPE)
 	var all_args: PackedStringArray = OS.get_cmdline_args()
 	for ua in OS.get_cmdline_user_args():
 		all_args.append(ua)
@@ -98,14 +118,14 @@ func toggle_fullscreen() -> void:
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventJoypadButton and event.pressed:
-		if _simulated_gamepad_override == 0:
+		if not _is_real_joy_device(event.device):
 			return
 		_last_gamepad_activity_ms = Time.get_ticks_msec()
 		if mobile_control_mode != "touch" and active_input_mode != "gamepad":
 			active_input_mode = "gamepad"
 			active_input_mode_changed.emit(active_input_mode)
 	elif event is InputEventJoypadMotion and absf(event.axis_value) > 0.35:
-		if _simulated_gamepad_override == 0:
+		if not _is_real_joy_device(event.device):
 			return
 		_last_gamepad_activity_ms = Time.get_ticks_msec()
 		if mobile_control_mode != "touch" and active_input_mode != "gamepad":
@@ -143,24 +163,103 @@ func is_mobile_platform() -> bool:
 func is_mobile_mode() -> bool:
 	return is_mobile_platform() or RenderingServer.get_current_rendering_method() == "mobile"
 
+func is_real_gamepad_name(raw_name: String, is_known: bool, is_mobile_os: bool) -> bool:
+	var nm := raw_name.strip_edges().to_lower()
+	for pw in PHANTOM_JOY_WORDS:
+		if pw in nm:
+			return false
+	if is_mobile_os:
+		if is_known:
+			return true
+		for tok in REAL_CONTROLLER_TOKENS:
+			if tok in nm:
+				return true
+		return false
+	return is_known or not nm.is_empty()
+
+func _is_real_joy_device(dev: int) -> bool:
+	if _simulated_gamepad_override == 1:
+		return true
+	if _simulated_gamepad_override == 0:
+		return false
+	if dev < 0:
+		return has_real_gamepad()
+	var is_mob_os: bool = OS.has_feature("android") or OS.has_feature("ios")
+	return is_real_gamepad_name(Input.get_joy_name(dev), Input.is_joy_known(dev), is_mob_os)
+
 func has_real_gamepad() -> bool:
 	if _simulated_gamepad_override == 1:
 		return true
 	if _simulated_gamepad_override == 0:
 		return false
-	var phantom_words := ["fingerprint", "uinput", "gpio", "pwrkey", "sensor", "touchscreen", "accelerometer", "gyro"]
+	var is_mob_os: bool = OS.has_feature("android") or OS.has_feature("ios")
 	for jid in Input.get_connected_joypads():
-		var nm := Input.get_joy_name(jid).strip_edges().to_lower()
-		var is_phantom := false
-		for pw in phantom_words:
-			if pw in nm:
-				is_phantom = true
-				break
-		if is_phantom:
-			continue
-		if Input.is_joy_known(jid) or not nm.is_empty():
+		if is_real_gamepad_name(Input.get_joy_name(jid), Input.is_joy_known(jid), is_mob_os):
 			return true
 	return false
+
+func should_use_touch_auto_aim() -> bool:
+	return mobile_auto_aim and should_show_touch_controls()
+
+func toggle_mobile_auto_aim() -> bool:
+	mobile_auto_aim = not mobile_auto_aim
+	save_settings()
+	mobile_settings_changed.emit()
+	return mobile_auto_aim
+
+func get_mobile_auto_aim_label() -> String:
+	return "AN" if mobile_auto_aim else "AUS"
+
+func _ensure_fade_overlay() -> void:
+	if _fade_layer != null and is_instance_valid(_fade_layer) and _fade_rect != null and is_instance_valid(_fade_rect):
+		return
+	_fade_layer = CanvasLayer.new()
+	_fade_layer.name = "CrossSceneFadeLayer"
+	_fade_layer.layer = 100
+	add_child(_fade_layer)
+	_fade_rect = ColorRect.new()
+	_fade_rect.name = "CrossSceneFadeRect"
+	_fade_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_fade_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fade_rect.color = Color(0.0, 0.0, 0.0, 0.0)
+	_fade_rect.visible = false
+	_fade_layer.add_child(_fade_rect)
+
+func begin_scene_fade(col: Color, alpha: float = 1.0) -> void:
+	_ensure_fade_overlay()
+	if _fade_tween != null and is_instance_valid(_fade_tween):
+		_fade_tween.kill()
+	_fade_tween = null
+	var a: float = clampf(alpha, 0.0, 1.0)
+	_fade_rect.color = Color(col.r, col.g, col.b, a)
+	_fade_rect.visible = a > 0.001
+	_fade_active = _fade_rect.visible
+
+func is_scene_fade_active() -> bool:
+	return _fade_active and _fade_rect != null and is_instance_valid(_fade_rect) and _fade_rect.visible and _fade_rect.color.a > 0.001
+
+func fade_out_scene_overlay(dur: float = 0.55) -> void:
+	if _fade_rect == null or not is_instance_valid(_fade_rect):
+		_fade_active = false
+		return
+	if _fade_tween != null and is_instance_valid(_fade_tween):
+		_fade_tween.kill()
+	_fade_tween = null
+	if dur <= 0.001 or not _fade_rect.visible or _fade_rect.color.a <= 0.001:
+		_fade_rect.color.a = 0.0
+		_fade_rect.visible = false
+		_fade_active = false
+		return
+	var end_col := Color(_fade_rect.color.r, _fade_rect.color.g, _fade_rect.color.b, 0.0)
+	_fade_tween = create_tween()
+	_fade_tween.set_trans(Tween.TRANS_CUBIC)
+	_fade_tween.set_ease(Tween.EASE_OUT)
+	_fade_tween.tween_property(_fade_rect, "color", end_col, dur)
+	_fade_tween.finished.connect(func():
+		if _fade_rect != null and is_instance_valid(_fade_rect):
+			_fade_rect.visible = false
+		_fade_active = false
+	)
 
 func _recompute_active_input_mode(emit_sig: bool = true) -> void:
 	var prev := active_input_mode
@@ -416,6 +515,7 @@ func load_settings() -> void:
 	mobile_gfx_quality = mgfx if (mgfx == "performance" or mgfx == "balanced" or mgfx == "high") else "balanced"
 	var mus := str(cfg.get_value("mobile", "ui_scale_mode", "auto"))
 	mobile_ui_scale_mode = mus if (mus == "auto" or mus == "125" or mus == "150" or mus == "175" or mus == "100") else "auto"
+	mobile_auto_aim = bool(cfg.get_value("mobile", "auto_aim", true))
 	fullscreen_enabled = bool(cfg.get_value("display", "fullscreen_enabled", true))
 
 func save_settings() -> void:
@@ -439,6 +539,7 @@ func save_settings() -> void:
 	cfg.set_value("mobile", "control_mode", mobile_control_mode)
 	cfg.set_value("mobile", "gfx_quality", mobile_gfx_quality)
 	cfg.set_value("mobile", "ui_scale_mode", mobile_ui_scale_mode)
+	cfg.set_value("mobile", "auto_aim", mobile_auto_aim)
 	cfg.save(SETTINGS_PATH)
 
 func go_to(scene_path: String) -> void:

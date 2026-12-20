@@ -163,6 +163,7 @@ var _pad_chord_slot: int = -1
 var _pad_chord_timer: float = 0.0
 var _pad_chord_consumed: bool = false
 const CHORD_WINDOW: float = 0.09
+const TOUCH_AUTO_AIM_CONE_RAD: float = 0.18326 # ~10.5 deg touch auto-aim cone
 var cam_mode: int = 0
 var spawn_pos: Vector3 = Vector3(0.0, 125.0, 420.0)
 var locked_target: Node3D = null
@@ -176,6 +177,7 @@ var touch_roll: float = 0.0
 var touch_throttle: float = -1.0
 var touch_fire: bool = false
 var touch_zoom: bool = false
+var touch_walk_fwd: float = 0.0
 var _touch_orbit_delta: Vector2 = Vector2.ZERO
 var velocity_world: Vector3 = Vector3.ZERO
 var _targets_ref: Array[Node3D] = []
@@ -826,13 +828,14 @@ func has_foldable_wings() -> bool:
 func is_free_orbit_active() -> bool:
 	return _free_orbit_active
 
-func set_touch_inputs(yaw_v: float, pitch_v: float, roll_v: float, thr_v: float, fire_v: bool, zoom_v: bool = false) -> void:
+func set_touch_inputs(yaw_v: float, pitch_v: float, roll_v: float, thr_v: float, fire_v: bool, zoom_v: bool = false, walk_fwd_v: float = 0.0) -> void:
 	touch_yaw = clampf(yaw_v, -1.0, 1.0)
 	touch_pitch = clampf(pitch_v, -1.0, 1.0)
 	touch_roll = clampf(roll_v, -1.0, 1.0)
 	touch_throttle = clampf(thr_v, 0.20, 1.0) if thr_v >= 0.0 else -1.0
 	touch_fire = fire_v
 	touch_zoom = zoom_v
+	touch_walk_fwd = clampf(walk_fwd_v, -1.0, 1.0)
 
 func clear_touch_inputs() -> void:
 	touch_yaw = 0.0
@@ -841,6 +844,7 @@ func clear_touch_inputs() -> void:
 	touch_throttle = -1.0
 	touch_fire = false
 	touch_zoom = false
+	touch_walk_fwd = 0.0
 	_touch_orbit_delta = Vector2.ZERO
 
 func add_touch_orbit(d: Vector2) -> void:
@@ -936,7 +940,7 @@ func _cache_wing_nodes() -> void:
 	if _model == null:
 		return
 	_wing_pivots = ShipCatalog.setup_wing_pivots(_model, ship_id, false)
-	if ship_id == "vulture" or ship_id == "vulture_tpm":
+	if ship_id == "vulture" or ship_id == "vulture_tpm" or ship_id == "hyena":
 		var va: VultureAnimator = VultureAnimator.new(_model)
 		if va.is_valid():
 			_vulture_anim = va
@@ -2115,6 +2119,46 @@ func get_lead_point(bolt_speed: float = 680.0) -> Dictionary:
 	var ang := fwd.angle_to((lead - global_position).normalized())
 	return {"target": locked_target, "point": lead, "dist": dist, "angle": ang}
 
+func _find_touch_auto_aim_lead(bolt_speed: float = 680.0) -> Dictionary:
+	var fwd: Vector3 = -global_transform.basis.z
+	if locked_target != null and is_instance_valid(locked_target) and bool(locked_target.get("alive")) and str(locked_target.get("faction")) != faction:
+		var lp_d: Dictionary = get_lead_point(bolt_speed)
+		if not lp_d.is_empty():
+			var lang: float = float(lp_d["angle"])
+			var ldist: float = float(lp_d["dist"])
+			if lang <= TOUCH_AUTO_AIM_CONE_RAD and ldist >= 20.0 and ldist <= 2400.0:
+				return lp_d
+	var best: Node3D = null
+	var best_lead: Vector3 = Vector3.ZERO
+	var best_ang: float = TOUCH_AUTO_AIM_CONE_RAD + 0.001
+	var best_dist: float = 99999.0
+	for t in _targets_ref:
+		if t == null or not is_instance_valid(t):
+			continue
+		if not bool(t.get("alive")):
+			continue
+		if str(t.get("faction")) == faction:
+			continue
+		var tpos: Vector3 = t.global_position
+		var dist: float = global_position.distance_to(tpos)
+		if dist < 20.0 or dist > 2400.0:
+			continue
+		var vel: Vector3 = Vector3.ZERO
+		if t.get("velocity_world") != null:
+			vel = t.get("velocity_world")
+		var t_flight: float = dist / maxf(120.0, bolt_speed)
+		var lead_pt: Vector3 = tpos + vel * minf(t_flight, 0.85)
+		var to_lead: Vector3 = (lead_pt - global_position).normalized()
+		var ang: float = fwd.angle_to(to_lead)
+		if ang <= TOUCH_AUTO_AIM_CONE_RAD and ang < best_ang:
+			best = t
+			best_lead = lead_pt
+			best_ang = ang
+			best_dist = dist
+	if best == null:
+		return {}
+	return {"target": best, "point": best_lead, "dist": best_dist, "angle": best_ang}
+
 func _update_target_lock(delta: float) -> void:
 	var best: Node3D = null
 	var best_score := 99999.0
@@ -2417,7 +2461,10 @@ func _process(raw_delta: float) -> void:
 				_free_orbit_pitch = clampf(_free_orbit_pitch + _touch_orbit_delta.y * 0.0055, -1.15, 1.25)
 				_touch_orbit_delta = Vector2.ZERO
 		elif _vulture_walking:
-			if absf(touch_pitch) > 0.05:
+			if absf(touch_walk_fwd) > 0.05:
+				walk_fwd_in += clampf(touch_walk_fwd, -1.0, 1.0)
+				_touched_input = true
+			elif absf(touch_pitch) > 0.05:
 				walk_fwd_in += clampf(-touch_pitch, -1.0, 1.0)
 				_touched_input = true
 			if absf(touch_yaw) > 0.05 or absf(touch_roll) > 0.05:
@@ -2497,6 +2544,22 @@ func _process(raw_delta: float) -> void:
 	var y_sign: float = 1.0 if SquadronState.invert_flight_y else -1.0
 	var pitch_cmd := clampf((key_pitch + aim_stick.y * 1.18) * y_sign * zoom_sens, -1.0, 1.0)
 	var yaw_cmd := clampf((key_yaw - aim_stick.x * 1.18) * zoom_sens, -1.0, 1.0)
+	if player_index == 0 and not _vulture_walking and not _free_orbit_active and SquadronState.has_method("should_use_touch_auto_aim") and SquadronState.should_use_touch_auto_aim():
+		var aa_lead: Dictionary = _find_touch_auto_aim_lead(680.0 + speed * 0.45)
+		if not aa_lead.is_empty():
+			var mag_active: bool = touch_fire or absf(touch_yaw) > 0.04 or absf(touch_pitch) > 0.04
+			if mag_active:
+				var aa_pt: Vector3 = aa_lead["point"] as Vector3
+				var aa_ang: float = float(aa_lead["angle"])
+				var loc_dir: Vector3 = global_transform.basis.inverse() * (aa_pt - global_position).normalized()
+				var denom: float = maxf(0.05, sin(TOUCH_AUTO_AIM_CONE_RAD))
+				var err_yaw: float = clampf(-loc_dir.x / denom, -1.0, 1.0)
+				var err_pitch: float = clampf(loc_dir.y / denom, -1.0, 1.0)
+				var cone_w: float = 1.0 - smoothstep(0.0, TOUCH_AUTO_AIM_CONE_RAD, aa_ang) * 0.45
+				var stick_mag: float = clampf(sqrt(touch_yaw * touch_yaw + touch_pitch * touch_pitch), 0.0, 1.0)
+				var pull_gain: float = (0.42 if touch_fire else 0.28) * cone_w * (1.0 - stick_mag * 0.55)
+				yaw_cmd = clampf(yaw_cmd + err_yaw * pull_gain, -1.0, 1.0)
+				pitch_cmd = clampf(pitch_cmd + err_pitch * pull_gain, -1.0, 1.0)
 	_last_yaw_cmd = yaw_cmd
 	_last_pitch_cmd = pitch_cmd
 	_last_roll_in = roll_in
@@ -2644,11 +2707,18 @@ func _process(raw_delta: float) -> void:
 				if is_instance_valid(cm_node):
 					muzzle = cm_node.global_position
 			var shot_dir := fwd
-			if locked_target != null and is_instance_valid(locked_target):
+			var bolt_spd: float = 680.0 + speed * 0.45
+			if player_index == 0 and SquadronState.has_method("should_use_touch_auto_aim") and SquadronState.should_use_touch_auto_aim():
+				var aa_d: Dictionary = _find_touch_auto_aim_lead(bolt_spd)
+				if not aa_d.is_empty():
+					var to_aa: Vector3 = ((aa_d["point"] as Vector3) - muzzle).normalized()
+					if fwd.angle_to(to_aa) <= TOUCH_AUTO_AIM_CONE_RAD + 0.03:
+						shot_dir = to_aa
+			elif locked_target != null and is_instance_valid(locked_target):
 				var lp_d := get_lead_point(680.0)
 				if not lp_d.is_empty() and float(lp_d["angle"]) < 0.09:
 					shot_dir = ((lp_d["point"] as Vector3) - muzzle).normalized()
-			_vfx.fire_bolt(muzzle, shot_dir, 680.0 + speed * 0.45, bolt_col, 1.0, 1.0, faction, 16.0 * (1.0 + 0.15 * float(link_mul - 1.0)), true)
+			_vfx.fire_bolt(muzzle, shot_dir, bolt_spd, bolt_col, 1.0, 1.0, faction, 16.0 * (1.0 + 0.15 * float(link_mul - 1.0)), true)
 			_vfx.spawn_muzzle_flash(cm_node, Vector3.ZERO if cm_node != null else muzzle, bolt_col, clampf(_extent / 12.0, 0.75, 1.45))
 			bolt_emitted.emit(muzzle, shot_dir, bolt_col)
 		_cannon_i += count

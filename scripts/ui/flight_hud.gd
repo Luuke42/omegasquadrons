@@ -80,9 +80,11 @@ var _explorer_bar: HBoxContainer
 var _neutral_lbl: Label
 var _pause_overlay: Control
 var _pause_resume_btn: Button
+var _pause_close_btn: Button = null
 var _pause_invert_btn: Button
 var _pause_sens_lbl: Label
 var _pause_auto_btn: Button
+var _pause_auto_aim_btn: Button = null
 var _pause_cam_btn: Button
 var _pause_fullscreen_btn: Button
 var _pause_next_btn: Button
@@ -101,8 +103,11 @@ var _pause_hint_lbl: Label
 var _pause_btn_node: Button
 var _map_btn_node: Button
 var _scoreboard_overlay: Control
+var _sb_scroll: ScrollContainer = null
 var _sb_list_box: VBoxContainer
 var _sb_title_lbl: Label
+var _sb_close_btn: Button = null
+var _sb_resume_btn: Button = null
 var _intermission_overlay: Control
 var _im_title_lbl: Label
 var _im_sub_lbl: Label
@@ -112,6 +117,9 @@ var _respawn_scroll: ScrollContainer = null
 var _respawn_grid: GridContainer = null
 var _respawn_hdr_lbl: Label = null
 var _respawn_hint_lbl: Label = null
+var _respawn_close_btn: Button = null
+var _respawn_continue_btn: Button = null
+var _respawn_default_sid: String = ""
 var _respawn_open: bool = false
 var _respawn_buttons: Array[Button] = []
 var _respawn_focus_btn: Button = null
@@ -131,6 +139,16 @@ func _ready() -> void:
 	_build_scoreboard_overlay()
 	_build_intermission_overlay()
 	_build_respawn_overlay()
+	if get_viewport() != null and not get_viewport().size_changed.is_connected(_clamp_overlay_scroll_heights):
+		get_viewport().size_changed.connect(_clamp_overlay_scroll_heights)
+
+func _make_scroll_pass_recursive(node: Node) -> void:
+	if node is Control:
+		var c := node as Control
+		if c.mouse_filter != Control.MOUSE_FILTER_IGNORE:
+			c.mouse_filter = Control.MOUSE_FILTER_PASS
+	for ch in node.get_children():
+		_make_scroll_pass_recursive(ch)
 
 func _panel_style(_border_col: Color, alpha: float = 0.86) -> StyleBoxFlat:
 	return SwUiTheme.make_panel_style(SwUiTheme.AMBER_ACCENT, alpha, 0, 0, 2)
@@ -192,12 +210,12 @@ func _build_buttons() -> void:
 	_top_right.theme = th
 	_top_right.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	var is_mob := SquadronState.is_mobile_platform()
-	var btn_h := 38 if is_mob else 24
+	var btn_h := 40 if is_mob else 24
 	var btn_fsz := 13 if is_mob else 10
-	_top_right.offset_left = -396 if is_mob else -460
+	_top_right.offset_left = -422 if is_mob else -460
 	_top_right.offset_top = 8 if is_mob else 12
 	_top_right.offset_right = -10 if is_mob else -16
-	_top_right.offset_bottom = 56 if is_mob else 50
+	_top_right.offset_bottom = 58 if is_mob else 50
 	if is_mob:
 		_top_right.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	var tr_panel_sb := SwUiTheme.make_panel_style(SwUiTheme.AMBER_ACCENT, 0.80, 0, 0, 2)
@@ -236,11 +254,11 @@ func _build_buttons() -> void:
 	var sep1 := _SwTickDivider.new(); sep1.custom_minimum_size = Vector2(sep_w, 20); trh.add_child(sep1)
 
 	var pause_btn := Button.new()
-	pause_btn.text = "MENU" if is_mob else "MENU [ESC]"
-	pause_btn.custom_minimum_size = Vector2(82 if is_mob else 82, btn_h)
+	pause_btn.text = "|| PAUSE" if is_mob else "MENU [ESC]"
+	pause_btn.custom_minimum_size = Vector2(98 if is_mob else 82, btn_h)
 	pause_btn.add_theme_font_size_override("font_size", btn_fsz)
-	SwUiTheme.style_button(pause_btn, false, false)
-	pause_btn.pressed.connect(func(): set_pause_open(not _paused))
+	SwUiTheme.style_button(pause_btn, false, is_mob)
+	pause_btn.pressed.connect(func(): set_pause_open(not is_pause_open()))
 	trh.add_child(pause_btn)
 	_pause_btn_node = pause_btn
 
@@ -304,38 +322,49 @@ func _build_pause_overlay() -> void:
 
 	var panel := PanelContainer.new()
 	var is_mob_p := SquadronState.is_mobile_platform()
-	panel.custom_minimum_size = Vector2(440 if is_mob_p else 430, 0)
-	panel.add_theme_stylebox_override("panel", SwUiTheme.make_panel_style(SwUiTheme.AMBER_ACCENT, 0.90, 0, 0, 2))
+	panel.custom_minimum_size = Vector2(456 if is_mob_p else 448, 0)
+	panel.add_theme_stylebox_override("panel", SwUiTheme.make_panel_style(SwUiTheme.AMBER_ACCENT, 0.92, 0, 0, 2))
 	center.add_child(panel)
+
+	var outer_vb := VBoxContainer.new()
+	outer_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	outer_vb.add_theme_constant_override("separation", 6 if is_mob_p else 8)
+	panel.add_child(outer_vb)
+
+	# PINNED HEADER (always visible outside scroll region)
+	var hdr_row := HBoxContainer.new()
+	hdr_row.add_theme_constant_override("separation", 6)
+	outer_vb.add_child(hdr_row)
+
+	var phdr := _SwOverlayHeader.new()
+	phdr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	phdr.custom_minimum_size = Vector2(360, 44)
+	phdr.aurebesh_text = "PAUSE"
+	phdr.title_text = "F L I G H T   P A U S E D"
+	hdr_row.add_child(phdr)
+
+	_pause_close_btn = Button.new()
+	_pause_close_btn.text = "X"
+	_pause_close_btn.custom_minimum_size = Vector2(44 if is_mob_p else 38, 44 if is_mob_p else 38)
+	_pause_close_btn.add_theme_font_size_override("font_size", 16 if is_mob_p else 14)
+	_pause_close_btn.focus_mode = Control.FOCUS_ALL
+	SwUiTheme.style_button(_pause_close_btn, true, false)
+	_pause_close_btn.pressed.connect(func(): set_pause_open(false))
+	hdr_row.add_child(_pause_close_btn)
+
+	# TOUCH-FRIENDLY SCROLL REGION (scroll_deadzone=12, follow_focus=true, child buttons MOUSE_FILTER_PASS)
+	_pause_scroll = ScrollContainer.new()
+	_pause_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_pause_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_pause_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_pause_scroll.scroll_deadzone = 12
+	_pause_scroll.follow_focus = true
+	outer_vb.add_child(_pause_scroll)
 
 	var vb := VBoxContainer.new()
 	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	vb.add_theme_constant_override("separation", 6 if is_mob_p else 10)
-	if is_mob_p:
-		_pause_scroll = ScrollContainer.new()
-		_pause_scroll.custom_minimum_size = Vector2(416.0, clampf(get_viewport().get_visible_rect().size.y - 56.0, 280.0, 500.0))
-		_pause_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-		panel.add_child(_pause_scroll)
-		_pause_scroll.add_child(vb)
-	else:
-		panel.add_child(vb)
-
-	var phdr := _SwOverlayHeader.new()
-	phdr.custom_minimum_size = Vector2(400, 44)
-	phdr.aurebesh_text = "PAUSE"
-	phdr.title_text = "F L I G H T   P A U S E D"
-	vb.add_child(phdr)
-
-	var res_btn := Button.new()
-	res_btn.text = "RESUME FLIGHT [ESC]"
-	res_btn.custom_minimum_size = Vector2(0, 40 if is_mob_p else 38)
-	if is_mob_p:
-		res_btn.add_theme_font_size_override("font_size", 13)
-	res_btn.focus_mode = Control.FOCUS_ALL
-	SwUiTheme.style_button(res_btn, false, true)
-	res_btn.pressed.connect(func(): set_pause_open(false))
-	vb.add_child(res_btn)
-	_pause_resume_btn = res_btn
+	vb.add_theme_constant_override("separation", 6 if is_mob_p else 8)
+	_pause_scroll.add_child(vb)
 
 	_pause_invert_btn = Button.new()
 	_pause_invert_btn.custom_minimum_size = Vector2(0, 40 if is_mob_p else 36)
@@ -400,6 +429,20 @@ func _build_pause_overlay() -> void:
 		settings_changed.emit()
 	)
 	vb.add_child(_pause_auto_btn)
+
+	_pause_auto_aim_btn = Button.new()
+	_pause_auto_aim_btn.custom_minimum_size = Vector2(0, 40 if is_mob_p else 36)
+	if is_mob_p:
+		_pause_auto_aim_btn.add_theme_font_size_override("font_size", 13)
+		_pause_auto_aim_btn.clip_text = true
+	_pause_auto_aim_btn.focus_mode = Control.FOCUS_ALL
+	_pause_auto_aim_btn.pressed.connect(func():
+		if SquadronState.has_method("toggle_mobile_auto_aim"):
+			SquadronState.toggle_mobile_auto_aim()
+		_refresh_pause_labels()
+		settings_changed.emit()
+	)
+	vb.add_child(_pause_auto_aim_btn)
 
 	_pause_cam_btn = Button.new()
 	_pause_cam_btn.text = "VIEW [C/SEL]: FERN"
@@ -600,12 +643,43 @@ func _build_pause_overlay() -> void:
 	leave_btn.focus_mode = Control.FOCUS_ALL
 	leave_btn.pressed.connect(func(): open_hangar.emit())
 	vb.add_child(leave_btn)
+
+	_make_scroll_pass_recursive(vb)
+
+	# PINNED FOOTER (always visible outside scroll region - player can never get trapped!)
+	var p_foot := HBoxContainer.new()
+	p_foot.add_theme_constant_override("separation", 8)
+	outer_vb.add_child(p_foot)
+
+	var res_btn := Button.new()
+	res_btn.text = "WEITER" if is_mob_p else "WEITER / RESUME [ESC]"
+	res_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	res_btn.custom_minimum_size = Vector2(0, 46 if is_mob_p else 40)
+	res_btn.add_theme_font_size_override("font_size", 15 if is_mob_p else 13)
+	res_btn.focus_mode = Control.FOCUS_ALL
+	SwUiTheme.style_button(res_btn, false, true)
+	res_btn.pressed.connect(func(): set_pause_open(false))
+	p_foot.add_child(res_btn)
+	_pause_resume_btn = res_btn
+
+	_clamp_overlay_scroll_heights()
 	_refresh_pause_labels()
 
 func _clamp_pause_scroll_height() -> void:
-	if _pause_scroll != null and is_instance_valid(_pause_scroll) and get_viewport() != null:
-		var vh: float = get_viewport().get_visible_rect().size.y
-		_pause_scroll.custom_minimum_size = Vector2(416.0, clampf(vh - 56.0, 280.0, 500.0))
+	_clamp_overlay_scroll_heights()
+
+func _clamp_overlay_scroll_heights() -> void:
+	var vh: float = 600.0
+	if get_viewport() != null:
+		vh = maxf(320.0, get_viewport().get_visible_rect().size.y)
+	if _pause_scroll != null and is_instance_valid(_pause_scroll):
+		_pause_scroll.custom_minimum_size = Vector2(420.0, clampf(vh - 164.0, 140.0, 440.0))
+	if _respawn_scroll != null and is_instance_valid(_respawn_scroll):
+		var rw: float = 532.0 if SquadronState.is_mobile_platform() else 656.0
+		_respawn_scroll.custom_minimum_size = Vector2(rw, clampf(vh - 216.0, 130.0, 340.0))
+	if _sb_scroll != null and is_instance_valid(_sb_scroll):
+		var sw: float = 610.0 if SquadronState.is_mobile_platform() else 648.0
+		_sb_scroll.custom_minimum_size = Vector2(sw, clampf(vh - 236.0, 120.0, 340.0))
 
 func _refresh_pause_labels() -> void:
 	_last_fs_state = _is_fullscreen_enabled()
@@ -615,6 +689,9 @@ func _refresh_pause_labels() -> void:
 		_pause_sens_lbl.text = "MOUSE SENS: %.2fx" % SquadronState.mouse_sensitivity
 	if _pause_auto_btn != null:
 		_pause_auto_btn.text = "AUTO-BANK / LEVEL: " + ("ON" if SquadronState.auto_level_roll else "OFF")
+	if _pause_auto_aim_btn != null:
+		var aa_lbl: String = SquadronState.get_mobile_auto_aim_label() if SquadronState.has_method("get_mobile_auto_aim_label") else ("AN" if bool(SquadronState.get("mobile_auto_aim")) else "AUS")
+		_pause_auto_aim_btn.text = "AUTO-AIM: " + aa_lbl
 	if _pause_fullscreen_btn != null:
 		_pause_fullscreen_btn.text = "FULLSCREEN [F11]: " + ("ON" if _last_fs_state else "OFF")
 	if _pause_next_btn != null:
@@ -643,14 +720,16 @@ func _refresh_pause_labels() -> void:
 		_pause_mobile_ui_btn.text = "UI SCALE: " + SquadronState.get_mobile_ui_scale_label()
 	if _pause_hint_lbl != null:
 		if SquadronState.is_mobile_platform():
-			_pause_hint_lbl.text = "Left Thumb=Steer | Left Bar=Throttle | Right=Fire & Skills\nConnect Bluetooth/USB Gamepad to Auto-Switch"
+			_pause_hint_lbl.text = "Left Stick=Throttle+Roll | Right Stick=Aim | Top Buttons=Fire & Skills\nConnect Bluetooth/USB Gamepad to Auto-Switch"
 		else:
 			_pause_hint_lbl.text = "Mouse=Aim | W/S=Throttle | A/D=Roll | I=Invert Y | C/Select=View | F11=Fullscreen\nLMB/Space=Fire | Q/Shift/E=Skills | U/[X]=Link | F/[Y]=Wings | L=Lights | TAB=Scores"
 
 func set_input_hint_mode(mode: String) -> void:
 	_input_hint_mode = mode
 	if _pause_btn_node != null:
-		_pause_btn_node.text = "MENU" if mode == "touch" else ("MENU [ST]" if mode.begins_with("pad") else "MENU [ESC]")
+		var is_mob_h: bool = SquadronState.is_mobile_platform() or mode == "touch"
+		_pause_btn_node.text = "|| PAUSE" if is_mob_h else ("MENU [ST]" if mode.begins_with("pad") else "MENU [ESC]")
+		SwUiTheme.style_button(_pause_btn_node, false, is_mob_h)
 	if _map_btn_node != null:
 		_map_btn_node.text = "MAP" if mode == "touch" else ("MAP" if mode.begins_with("pad") else "MAP [M]")
 	_refresh_pause_labels()
@@ -690,25 +769,42 @@ func _build_scoreboard_overlay() -> void:
 	_scoreboard_overlay.visible = false
 	add_child(_scoreboard_overlay)
 
+	var is_mob_sb: bool = SquadronState.is_mobile_platform()
 	var cc := CenterContainer.new()
 	cc.set_anchors_preset(Control.PRESET_FULL_RECT)
 	cc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_scoreboard_overlay.add_child(cc)
 
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(680, 0)
-	panel.add_theme_stylebox_override("panel", SwUiTheme.make_panel_style(SwUiTheme.AMBER_ACCENT, 0.90, 0, 0, 2))
+	panel.custom_minimum_size = Vector2(640 if is_mob_sb else 680, 0)
+	panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	panel.add_theme_stylebox_override("panel", SwUiTheme.make_panel_style(SwUiTheme.AMBER_ACCENT, 0.92, 0, 0, 2))
 	cc.add_child(panel)
 
 	var vb := VBoxContainer.new()
+	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	vb.add_theme_constant_override("separation", 6)
 	panel.add_child(vb)
 
+	# PINNED HEADER with X close button
+	var sb_top_row := HBoxContainer.new()
+	sb_top_row.add_theme_constant_override("separation", 6)
+	vb.add_child(sb_top_row)
+
 	var sb_hdr := _SwOverlayHeader.new()
-	sb_hdr.custom_minimum_size = Vector2(640, 42)
+	sb_hdr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sb_hdr.custom_minimum_size = Vector2(540, 42)
 	sb_hdr.aurebesh_text = "COMBAT LOG"
 	sb_hdr.title_text = "6 v 6   S T A R F I G H T E R   A S S A U L T"
-	vb.add_child(sb_hdr)
+	sb_top_row.add_child(sb_hdr)
+
+	_sb_close_btn = Button.new()
+	_sb_close_btn.text = "X"
+	_sb_close_btn.custom_minimum_size = Vector2(44 if is_mob_sb else 36, 42 if is_mob_sb else 36)
+	_sb_close_btn.add_theme_font_size_override("font_size", 15 if is_mob_sb else 13)
+	SwUiTheme.style_button(_sb_close_btn, true, false)
+	_sb_close_btn.pressed.connect(func(): set_scoreboard_open(false))
+	sb_top_row.add_child(_sb_close_btn)
 
 	_sb_title_lbl = Label.new()
 	_sb_title_lbl.text = "6v6 STARFIGHTER ASSAULT SCOREBOARD"
@@ -733,9 +829,29 @@ func _build_scoreboard_overlay() -> void:
 	var hsep := HSeparator.new()
 	vb.add_child(hsep)
 
+	_sb_scroll = ScrollContainer.new()
+	_sb_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_sb_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_sb_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_sb_scroll.scroll_deadzone = 12
+	_sb_scroll.follow_focus = true
+	vb.add_child(_sb_scroll)
+
 	_sb_list_box = VBoxContainer.new()
+	_sb_list_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_sb_list_box.mouse_filter = Control.MOUSE_FILTER_PASS
 	_sb_list_box.add_theme_constant_override("separation", 3)
-	vb.add_child(_sb_list_box)
+	_sb_scroll.add_child(_sb_list_box)
+
+	# PINNED FOOTER with WEITER button
+	_sb_resume_btn = Button.new()
+	_sb_resume_btn.text = "WEITER"
+	_sb_resume_btn.custom_minimum_size = Vector2(0, 42 if is_mob_sb else 34)
+	_sb_resume_btn.add_theme_font_size_override("font_size", 14 if is_mob_sb else 12)
+	SwUiTheme.style_button(_sb_resume_btn, false, true)
+	_sb_resume_btn.pressed.connect(func(): set_scoreboard_open(false))
+	vb.add_child(_sb_resume_btn)
+	_clamp_overlay_scroll_heights()
 
 func _build_intermission_overlay() -> void:
 	_intermission_overlay = ColorRect.new()
@@ -821,14 +937,29 @@ func _build_respawn_overlay() -> void:
 
 	var vb := VBoxContainer.new()
 	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	vb.add_theme_constant_override("separation", 10)
+	vb.add_theme_constant_override("separation", 8)
 	panel.add_child(vb)
 
+	# PINNED HEADER with X quick-redeploy close button
+	var rhdr_row := HBoxContainer.new()
+	rhdr_row.add_theme_constant_override("separation", 6)
+	vb.add_child(rhdr_row)
+
 	var rhdr := _SwOverlayHeader.new()
-	rhdr.custom_minimum_size = Vector2(520.0 if is_mob_r else 650.0, 44.0)
+	rhdr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rhdr.custom_minimum_size = Vector2(460.0 if is_mob_r else 580.0, 44.0)
 	rhdr.aurebesh_text = "REDEPLOY"
 	rhdr.title_text = "S E L E C T   S T A R F I G H T E R"
-	vb.add_child(rhdr)
+	rhdr_row.add_child(rhdr)
+
+	_respawn_close_btn = Button.new()
+	_respawn_close_btn.text = "X"
+	_respawn_close_btn.custom_minimum_size = Vector2(44 if is_mob_r else 38, 44 if is_mob_r else 38)
+	_respawn_close_btn.add_theme_font_size_override("font_size", 16 if is_mob_r else 14)
+	_respawn_close_btn.focus_mode = Control.FOCUS_ALL
+	SwUiTheme.style_button(_respawn_close_btn, true, false)
+	_respawn_close_btn.pressed.connect(_confirm_default_respawn)
+	rhdr_row.add_child(_respawn_close_btn)
 
 	_respawn_hdr_lbl = Label.new()
 	_respawn_hdr_lbl.text = "SQUADRON DEPLOYMENT"
@@ -840,24 +971,48 @@ func _build_respawn_overlay() -> void:
 	_respawn_grid = GridContainer.new()
 	_respawn_grid.columns = 3
 	_respawn_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_respawn_grid.mouse_filter = Control.MOUSE_FILTER_PASS
 	_respawn_grid.add_theme_constant_override("h_separation", 8)
 	_respawn_grid.add_theme_constant_override("v_separation", 8)
-	if is_mob_r:
-		_respawn_scroll = ScrollContainer.new()
-		_respawn_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_respawn_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-		_respawn_scroll.custom_minimum_size = Vector2(532.0, clampf(get_viewport().get_visible_rect().size.y - 190.0, 190.0, 340.0))
-		_respawn_scroll.add_child(_respawn_grid)
-		vb.add_child(_respawn_scroll)
-	else:
-		vb.add_child(_respawn_grid)
+
+	_respawn_scroll = ScrollContainer.new()
+	_respawn_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_respawn_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_respawn_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_respawn_scroll.scroll_deadzone = 12
+	_respawn_scroll.follow_focus = true
+	_respawn_scroll.add_child(_respawn_grid)
+	vb.add_child(_respawn_scroll)
+
+	# PINNED FOOTER with unmistakable WEITER quick-deploy action
+	_respawn_continue_btn = Button.new()
+	_respawn_continue_btn.text = "WEITER (REDEPLOY)"
+	_respawn_continue_btn.custom_minimum_size = Vector2(0, 44 if is_mob_r else 38)
+	_respawn_continue_btn.add_theme_font_size_override("font_size", 14 if is_mob_r else 12)
+	_respawn_continue_btn.focus_mode = Control.FOCUS_ALL
+	SwUiTheme.style_button(_respawn_continue_btn, false, true)
+	_respawn_continue_btn.pressed.connect(_confirm_default_respawn)
+	vb.add_child(_respawn_continue_btn)
 
 	_respawn_hint_lbl = Label.new()
-	_respawn_hint_lbl.text = "CLICK OR D-PAD + [A] / [ENTER] TO REDEPLOY  |  HERO CRAFT IN USE ARE LOCKED"
+	_respawn_hint_lbl.text = "TAP SHIP OR WEITER TO REDEPLOY  |  HERO CRAFT IN USE ARE LOCKED"
 	_respawn_hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_respawn_hint_lbl.add_theme_font_size_override("font_size", 10)
 	_respawn_hint_lbl.add_theme_color_override("font_color", SwUiTheme.TEXT_MUTED)
 	vb.add_child(_respawn_hint_lbl)
+	_clamp_overlay_scroll_heights()
+
+func _confirm_default_respawn() -> void:
+	if not _respawn_open:
+		return
+	var sid: String = _respawn_default_sid
+	if sid.is_empty() and _respawn_focus_btn != null and is_instance_valid(_respawn_focus_btn):
+		sid = str(_respawn_focus_btn.get_meta("ship_id", ""))
+	if sid.is_empty():
+		sid = SquadronState.selected_ship_id
+	FlightAudio.play_sfx("ui_click", -8.0)
+	close_respawn_picker()
+	respawn_ship_confirmed.emit(sid)
 
 func open_respawn_picker(available_ships: Array, current_ship_id: String, locked_heroes: Dictionary, faction_label: String) -> void:
 	if _respawn_overlay == null or _respawn_grid == null:
@@ -873,9 +1028,7 @@ func open_respawn_picker(available_ships: Array, current_ship_id: String, locked
 		_respawn_hdr_lbl.text = "%s  |  CHOOSE STARFIGHTER FOR REDEPLOYMENT" % flbl
 
 	var is_mob_r: bool = SquadronState.is_mobile_platform()
-	if _respawn_scroll != null and is_instance_valid(_respawn_scroll) and get_viewport() != null:
-		var rvh: float = get_viewport().get_visible_rect().size.y
-		_respawn_scroll.custom_minimum_size.y = clampf(rvh - 190.0, 190.0, 340.0)
+	_clamp_overlay_scroll_heights()
 	var first_unlocked: Button = null
 	var current_btn: Button = null
 
@@ -891,6 +1044,7 @@ func open_respawn_picker(available_ships: Array, current_ship_id: String, locked
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btn.custom_minimum_size = Vector2(168.0 if is_mob_r else 206.0, 58.0)
 		btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		btn.mouse_filter = Control.MOUSE_FILTER_PASS
 		btn.add_theme_font_size_override("font_size", 13 if is_mob_r else 11)
 		btn.set_meta("ship_id", sid)
 
@@ -944,8 +1098,12 @@ func open_respawn_picker(available_ships: Array, current_ship_id: String, locked
 		_respawn_buttons.append(btn)
 
 	_respawn_focus_btn = current_btn if current_btn != null else first_unlocked
+	_respawn_default_sid = str(_respawn_focus_btn.get_meta("ship_id", current_ship_id)) if _respawn_focus_btn != null else current_ship_id
 	if current_btn == null and first_unlocked != null:
 		SwUiTheme.style_button(first_unlocked, true, false)
+	if _respawn_continue_btn != null:
+		var dspec: Dictionary = ShipCatalog.get_ship(_respawn_default_sid)
+		_respawn_continue_btn.text = "WEITER  (%s)" % str(dspec.get("name", _respawn_default_sid)).to_upper()
 
 	_respawn_open = true
 	_respawn_overlay.visible = true
@@ -998,6 +1156,8 @@ func is_cinematic_hud_hidden() -> bool:
 func set_scoreboard_open(open: bool) -> void:
 	_scoreboard_open = open
 	_scoreboard_overlay.visible = open or _intermission_open
+	if _scoreboard_overlay.visible:
+		_clamp_overlay_scroll_heights()
 	if _scoreboard_overlay.visible and not _intermission_open:
 		_rebuild_scoreboard()
 
@@ -1024,6 +1184,7 @@ func _rebuild_scoreboard() -> void:
 			nm += " [BOT]"
 		var sh: String = str(d.get("ship", "Fighter")).left(20)
 		var row_hb := HBoxContainer.new()
+		row_hb.mouse_filter = Control.MOUSE_FILTER_PASS
 		row_hb.add_theme_constant_override("separation", 6)
 		var col := Color(0.54, 0.90, 1.0) if fac == "alliance" else Color(1.0, 0.56, 0.48)
 		if bool(d.get("is_player", false)):
@@ -1042,6 +1203,7 @@ func _rebuild_scoreboard() -> void:
 			cl.custom_minimum_size = Vector2(float(cv[1]), 0.0)
 			cl.horizontal_alignment = int(cv[2])
 			cl.clip_text = true
+			cl.mouse_filter = Control.MOUSE_FILTER_PASS
 			cl.add_theme_font_size_override("font_size", 11)
 			cl.add_theme_color_override("font_color", col)
 			row_hb.add_child(cl)

@@ -996,6 +996,10 @@ func _process(delta: float) -> void:
 
 		_place_wingmen_at(p * p * 2.4)
 
+		if p >= 0.72 and SquadronState.has_method("begin_scene_fade"):
+			var flash_a: float = smoothstep(0.72, 1.0, p)
+			SquadronState.begin_scene_fade(Color(0.88, 0.95, 1.0), flash_a)
+
 		if p >= 1.0:
 			_finish_transition()
 
@@ -1008,8 +1012,14 @@ func _finish_transition() -> void:
 	if "arriving_from_hyperspace" in SquadronState:
 		SquadronState.set("arriving_from_hyperspace", true)
 	if _packed_target != null:
+		if SquadronState.has_method("begin_scene_fade"):
+			SquadronState.begin_scene_fade(Color(0.88, 0.95, 1.0), 1.0)
 		get_tree().change_scene_to_packed(_packed_target)
 	elif ResourceLoader.exists(_target_scene):
+		if SquadronState.has_method("begin_scene_fade"):
+			SquadronState.begin_scene_fade(Color(0.88, 0.95, 1.0), 1.0)
 		SquadronState.go_to(_target_scene)
 	else:
+		if SquadronState.has_method("fade_out_scene_overlay"):
+			SquadronState.fade_out_scene_overlay(0.35)
 		SquadronState.go_to("res://scenes/main_menu.tscn")

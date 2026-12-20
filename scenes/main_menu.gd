@@ -43,9 +43,39 @@ var _hangar_cockpit_node: Node3D = null
 var _hangar_cockpit_btn: Button = null
 const HANGAR_BASE_CAM_POS: Vector3 = Vector3(-9.5, 4.8, 22.0)
 const HANGAR_BASE_CAM_LOOK: Vector3 = Vector3(-0.6, 3.0, -10.0)
+const BRIEFING_ROOM_ORIGIN: Vector3 = Vector3(58.0, 0.0, 0.0)
+const BRIEFING_CAM_LOCAL_POS: Vector3 = Vector3(0.0, 3.6, 7.6)
+const BRIEFING_CAM_LOCAL_LOOK: Vector3 = Vector3(-1.4, 2.0, -4.0)
+const BRIEFING_CAM_FOV: float = 52.0
 var _hangar_ext_cam_pos: Vector3 = HANGAR_BASE_CAM_POS
 var _hangar_ext_cam_look: Vector3 = HANGAR_BASE_CAM_LOOK
 var _hangar_ext_cam_fov: float = 44.0
+var _briefing_room_root: Node3D = null
+var _briefing_holo_pivot: Node3D = null
+var _briefing_holo_ring: Node3D = null
+var _briefing_holo_moon: Node3D = null
+var _briefing_holo_light: OmniLight3D = null
+var _in_briefing_room: bool = false
+var _cam_cur_pos: Vector3 = HANGAR_BASE_CAM_POS
+var _cam_cur_look: Vector3 = HANGAR_BASE_CAM_LOOK
+var _cam_cur_fov: float = 44.0
+var _cam_target_pos: Vector3 = HANGAR_BASE_CAM_POS
+var _cam_target_look: Vector3 = HANGAR_BASE_CAM_LOOK
+var _cam_target_fov: float = 44.0
+var _cam_glide_active: bool = false
+var _cam_glide_t: float = 1.0
+var _cam_glide_dur: float = 0.90
+var _cam_glide_from_pos: Vector3 = HANGAR_BASE_CAM_POS
+var _cam_glide_from_look: Vector3 = HANGAR_BASE_CAM_LOOK
+var _cam_glide_from_fov: float = 44.0
+var _selected_mission_id: String = ""
+var _mission_preview_tex: TextureRect = null
+var _mission_preview_title: Label = null
+var _mission_preview_meta: Label = null
+var _mission_preview_brief: Label = null
+var _mission_launch_btn: Button = null
+var _mission_row_buttons: Dictionary = {}
+var _mission_thumb_cache: Dictionary = {}
 var _hangar_stage_root: Node3D = null
 var _hangar_kind: String = ""
 var _hangar_env_split: bool = false
@@ -267,6 +297,20 @@ func _apply_hangar_aniso_recursive(node: Node) -> void:
 	for ch in node.get_children():
 		_apply_hangar_aniso_recursive(ch)
 
+func _apply_briefing_room_materials_recursive(node: Node) -> void:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.mesh != null:
+			for s in range(mi.mesh.get_surface_count()):
+				var mat := mi.get_active_material(s)
+				if mat is StandardMaterial3D:
+					var dup := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
+					dup.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+					dup.cull_mode = BaseMaterial3D.CULL_DISABLED
+					mi.set_surface_override_material(s, dup)
+	for ch in node.get_children():
+		_apply_briefing_room_materials_recursive(ch)
+
 func _resolve_hangar_kind() -> String:
 	if SquadronState.selected_faction == "empire":
 		return "imperial"
@@ -368,9 +412,16 @@ func _build_hangar_stage() -> void:
 	SquadronState.selected_ship_id = init_p1
 	var init_p2: String = _validate_p2_ship_for_theater(false)
 	_rebuild_hangar_environment(_resolve_hangar_kind())
+	_build_rebel_briefing_room()
 	_set_showcase_ship(init_p1)
 	_set_showcase_ship_p2(init_p2)
 	_refresh_hangar_layout()
+	_cam_cur_pos = _hangar_ext_cam_pos
+	_cam_cur_look = _hangar_ext_cam_look
+	_cam_cur_fov = _hangar_ext_cam_fov
+	_cam_target_pos = _hangar_ext_cam_pos
+	_cam_target_look = _hangar_ext_cam_look
+	_cam_target_fov = _hangar_ext_cam_fov
 
 	# Subtle screen-space launch flash overlay for cinematic jump cut into hyperspace_jump.tscn
 	var fl_layer := CanvasLayer.new()
@@ -705,7 +756,365 @@ void fragment() {
 	_hangar_stage_root.add_child(motes)
 	_sync_contact_shadows()
 
+func _build_rebel_briefing_room() -> void:
+	if _briefing_room_root != null and is_instance_valid(_briefing_room_root):
+		_briefing_room_root.queue_free()
+		_briefing_room_root = null
+	_briefing_holo_pivot = null
+	_briefing_holo_ring = null
+	_briefing_holo_moon = null
+	_briefing_holo_light = null
+
+	_briefing_room_root = Node3D.new()
+	_briefing_room_root.name = "RebelBriefingRoomStage"
+	_briefing_room_root.position = BRIEFING_ROOM_ORIGIN
+	add_child(_briefing_room_root)
+
+	var br_glb: String = "res://assets/hangars/rebel_briefing_room.glb"
+	if ResourceLoader.exists(br_glb):
+		var br_scn: PackedScene = ResourceLoader.load(br_glb) as PackedScene
+		if br_scn != null:
+			var br_node: Node3D = br_scn.instantiate() as Node3D
+			if br_node != null:
+				br_node.name = "HomeOneBriefingMesh"
+				br_node.position = Vector3.ZERO
+				br_node.scale = Vector3.ONE
+				_apply_briefing_room_materials_recursive(br_node)
+				_briefing_room_root.add_child(br_node)
+
+	# Rotating translucent cyan holographic tactical Death Star II + Endor orbital shield projection
+	_briefing_holo_pivot = Node3D.new()
+	_briefing_holo_pivot.name = "BriefingHoloProjection"
+	_briefing_holo_pivot.position = Vector3(0.0, 2.15, -0.20)
+	_briefing_room_root.add_child(_briefing_holo_pivot)
+
+	var holo_ds_sh := Shader.new()
+	holo_ds_sh.code = """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, fog_disabled;
+uniform vec3 holo_col : source_color = vec3(0.24, 0.86, 1.0);
+uniform vec3 accent_col : source_color = vec3(1.0, 0.68, 0.24);
+varying vec3 v_pos;
+void vertex() {
+	v_pos = VERTEX;
+}
+void fragment() {
+	vec3 p = normalize(v_pos);
+	float ndv = abs(dot(normalize(NORMAL), normalize(VIEW)));
+	float fres = pow(1.0 - clamp(ndv, 0.0, 1.0), 1.85);
+	float scan = 0.55 + 0.45 * sin(v_pos.y * 135.0 - TIME * 4.2);
+	float lat = smoothstep(0.92, 0.99, abs(sin(p.y * 24.0)));
+	float lon = smoothstep(0.94, 0.995, abs(sin(atan(p.x, p.z) * 14.0)));
+	float eq = 1.0 - smoothstep(0.018, 0.058, abs(p.y));
+	vec3 dish_dir = normalize(vec3(0.32, 0.46, 0.82));
+	float dish_d = distance(p, dish_dir);
+	float dish_ring = (1.0 - smoothstep(0.18, 0.22, dish_d)) * smoothstep(0.14, 0.17, dish_d);
+	float dish_core = 1.0 - smoothstep(0.02, 0.055, dish_d);
+	// Unfinished ROTJ Death Star II lattice sector on upper-right hemisphere
+	float unfinished = step(0.10, p.y) * step(0.12, p.x) * step(-0.35, p.z);
+	float lattice = max(smoothstep(0.84, 0.96, abs(sin(v_pos.x * 36.0))), smoothstep(0.84, 0.96, abs(sin(v_pos.y * 36.0))));
+	float shell_mask = mix(1.0, 0.25 + 0.75 * lattice, unfinished);
+	float line_k = max(max(lat, lon) * 0.55, max(eq * 0.95, dish_ring * 1.15));
+	vec3 col = mix(holo_col, vec3(0.82, 0.97, 1.0), clamp(eq * 0.65 + fres * 0.45, 0.0, 1.0));
+	col = mix(col, accent_col, clamp(dish_core + dish_ring * 0.45, 0.0, 1.0));
+	float alpha = (0.14 + fres * 0.62 + line_k * 0.42 + dish_core * 0.55) * scan * shell_mask;
+	ALBEDO = col * (0.85 + fres * 1.15 + line_k * 0.85);
+	ALPHA = clamp(alpha, 0.0, 0.92);
+}
+"""
+	var holo_ds_mat := ShaderMaterial.new()
+	holo_ds_mat.shader = holo_ds_sh
+
+	var ds_sphere := MeshInstance3D.new()
+	ds_sphere.name = "HoloDeathStarII"
+	var dsm := SphereMesh.new()
+	dsm.radius = 0.66
+	dsm.height = 1.32
+	dsm.radial_segments = 40
+	dsm.rings = 24
+	ds_sphere.mesh = dsm
+	ds_sphere.material_override = holo_ds_mat
+	ds_sphere.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_briefing_holo_pivot.add_child(ds_sphere)
+
+	# Glowing tactical reactor core & main attack shaft vector inside Death Star II
+	var core_mat := StandardMaterial3D.new()
+	core_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	core_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	core_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	core_mat.albedo_color = Color(1.0, 0.72, 0.24, 0.88)
+
+	var core_mi := MeshInstance3D.new()
+	core_mi.name = "HoloReactorCore"
+	var cm := SphereMesh.new()
+	cm.radius = 0.13
+	cm.height = 0.26
+	cm.radial_segments = 24
+	cm.rings = 14
+	core_mi.mesh = cm
+	core_mi.material_override = core_mat
+	core_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_briefing_holo_pivot.add_child(core_mi)
+
+	var shaft_mi := MeshInstance3D.new()
+	shaft_mi.name = "HoloAttackShaft"
+	var sfm := CylinderMesh.new()
+	sfm.top_radius = 0.014
+	sfm.bottom_radius = 0.014
+	sfm.height = 0.76
+	sfm.radial_segments = 16
+	shaft_mi.mesh = sfm
+	shaft_mi.position = Vector3(0.0, 0.0, 0.34)
+	shaft_mi.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+	shaft_mi.material_override = core_mat
+	shaft_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_briefing_holo_pivot.add_child(shaft_mi)
+
+	# Tilted orbital deflector shield rings + Endor sanctuary moon hologram
+	_briefing_holo_ring = Node3D.new()
+	_briefing_holo_ring.name = "HoloOrbitalShieldRing"
+	_briefing_holo_ring.rotation_degrees = Vector3(16.0, 0.0, -14.0)
+	_briefing_holo_pivot.add_child(_briefing_holo_ring)
+
+	var ring_sh := Shader.new()
+	ring_sh.code = """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, fog_disabled;
+uniform vec3 ring_col : source_color = vec3(0.26, 0.88, 1.0);
+uniform float dash_freq = 28.0;
+void fragment() {
+	float pulse = 0.65 + 0.35 * sin(UV.x * dash_freq - TIME * 3.0);
+	ALBEDO = ring_col * (0.95 + pulse * 0.65);
+	ALPHA = clamp(0.28 + pulse * 0.42, 0.0, 0.82);
+}
+"""
+	var ring_mat := ShaderMaterial.new()
+	ring_mat.shader = ring_sh
+	ring_mat.set_shader_parameter("ring_col", Color(0.26, 0.90, 1.0))
+	ring_mat.set_shader_parameter("dash_freq", 30.0)
+
+	var inner_ring := MeshInstance3D.new()
+	inner_ring.name = "HoloShieldRingInner"
+	var irm := TorusMesh.new()
+	irm.inner_radius = 0.96
+	irm.outer_radius = 1.02
+	irm.rings = 48
+	irm.ring_segments = 16
+	inner_ring.mesh = irm
+	inner_ring.material_override = ring_mat
+	inner_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_briefing_holo_ring.add_child(inner_ring)
+
+	var outer_ring_mat := ShaderMaterial.new()
+	outer_ring_mat.shader = ring_sh
+	outer_ring_mat.set_shader_parameter("ring_col", Color(0.96, 0.68, 0.24))
+	outer_ring_mat.set_shader_parameter("dash_freq", 44.0)
+
+	var outer_ring := MeshInstance3D.new()
+	outer_ring.name = "HoloFleetOrbitRing"
+	var orm := TorusMesh.new()
+	orm.inner_radius = 1.32
+	orm.outer_radius = 1.355
+	orm.rings = 56
+	orm.ring_segments = 12
+	outer_ring.mesh = orm
+	outer_ring.rotation_degrees = Vector3(-9.0, 0.0, 12.0)
+	outer_ring.material_override = outer_ring_mat
+	outer_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_briefing_holo_ring.add_child(outer_ring)
+
+	_briefing_holo_moon = Node3D.new()
+	_briefing_holo_moon.name = "HoloEndorMoon"
+	_briefing_holo_moon.position = Vector3(-1.12, -0.06, 0.14)
+	_briefing_holo_ring.add_child(_briefing_holo_moon)
+
+	var moon_mi := MeshInstance3D.new()
+	var mm_sh := SphereMesh.new()
+	mm_sh.radius = 0.22
+	mm_sh.height = 0.44
+	mm_sh.radial_segments = 28
+	mm_sh.rings = 16
+	moon_mi.mesh = mm_sh
+	var moon_mat := StandardMaterial3D.new()
+	moon_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	moon_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	moon_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	moon_mat.albedo_color = Color(0.28, 0.92, 0.72, 0.72)
+	moon_mi.material_override = moon_mat
+	moon_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_briefing_holo_moon.add_child(moon_mi)
+
+	# Shield emitter beam cone connecting Endor Forest Moon to Death Star II deflector envelope
+	var beam_mi := MeshInstance3D.new()
+	beam_mi.name = "HoloShieldProjectorBeam"
+	var bm_c := CylinderMesh.new()
+	bm_c.top_radius = 0.34
+	bm_c.bottom_radius = 0.04
+	bm_c.height = 0.92
+	bm_c.radial_segments = 24
+	beam_mi.mesh = bm_c
+	beam_mi.position = Vector3(0.46, 0.02, -0.06)
+	beam_mi.rotation_degrees = Vector3(0.0, 0.0, -90.0)
+	var beam_mat := StandardMaterial3D.new()
+	beam_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	beam_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	beam_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	beam_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	beam_mat.albedo_color = Color(0.22, 0.88, 1.0, 0.22)
+	beam_mi.material_override = beam_mat
+	beam_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_briefing_holo_moon.add_child(beam_mi)
+
+	# Upward light-cone rising cleanly from HoloProjectorPedestal emitter (Y = 1.35m -> 2.15m)
+	var emitter_cone := MeshInstance3D.new()
+	emitter_cone.name = "HoloPedestalUpBeam"
+	var ecm := CylinderMesh.new()
+	ecm.top_radius = 1.18
+	ecm.bottom_radius = 0.56
+	ecm.height = 0.92
+	ecm.radial_segments = 32
+	emitter_cone.mesh = ecm
+	emitter_cone.position = Vector3(0.0, 1.72, -0.20)
+	var cone_sh := Shader.new()
+	cone_sh.code = """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, fog_disabled;
+void fragment() {
+	float fade = pow(1.0 - clamp(UV.y, 0.0, 1.0), 1.45);
+	float rays = 0.72 + 0.28 * sin(UV.x * 96.0 + TIME * 1.4);
+	ALBEDO = vec3(0.20, 0.84, 1.0) * fade * rays * 0.52;
+	ALPHA = clamp(fade * rays * 0.24, 0.0, 0.32);
+}
+"""
+	var cone_mat := ShaderMaterial.new()
+	cone_mat.shader = cone_sh
+	emitter_cone.material_override = cone_mat
+	emitter_cone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_briefing_room_root.add_child(emitter_cone)
+
+	# Warm Mon Calamari architectural overhead & wall alcove lights + cool tactical cyan holo glow
+	var ceil_spot := SpotLight3D.new()
+	ceil_spot.name = "BriefingWarmCeilSpot"
+	ceil_spot.light_color = Color(1.0, 0.87, 0.70)
+	ceil_spot.light_energy = 11.5
+	ceil_spot.spot_range = 24.0
+	ceil_spot.spot_angle = 74.0
+	ceil_spot.spot_attenuation = 0.75
+	ceil_spot.shadow_enabled = false
+	ceil_spot.position = Vector3(0.0, 8.5, 0.6)
+	ceil_spot.look_at_from_position(ceil_spot.position, Vector3(0.0, 0.8, -0.4), Vector3.FORWARD)
+	_briefing_room_root.add_child(ceil_spot)
+
+	var rear_warm := OmniLight3D.new()
+	rear_warm.name = "BriefingRearWarmFill"
+	rear_warm.light_color = Color(1.0, 0.84, 0.62)
+	rear_warm.light_energy = 5.2
+	rear_warm.omni_range = 19.0
+	rear_warm.omni_attenuation = 0.90
+	rear_warm.position = Vector3(0.0, 5.8, 5.4)
+	_briefing_room_root.add_child(rear_warm)
+
+	var left_warm := OmniLight3D.new()
+	left_warm.name = "BriefingLeftWarmAlcove"
+	left_warm.light_color = Color(1.0, 0.80, 0.54)
+	left_warm.light_energy = 4.2
+	left_warm.omni_range = 16.0
+	left_warm.omni_attenuation = 0.95
+	left_warm.position = Vector3(-7.4, 4.6, 0.8)
+	_briefing_room_root.add_child(left_warm)
+
+	var right_warm := OmniLight3D.new()
+	right_warm.name = "BriefingRightWarmAlcove"
+	right_warm.light_color = Color(1.0, 0.80, 0.54)
+	right_warm.light_energy = 4.2
+	right_warm.omni_range = 16.0
+	right_warm.omni_attenuation = 0.95
+	right_warm.position = Vector3(7.4, 4.6, 0.8)
+	_briefing_room_root.add_child(right_warm)
+
+	_briefing_holo_light = OmniLight3D.new()
+	_briefing_holo_light.name = "BriefingHoloCyanGlow"
+	_briefing_holo_light.light_color = Color(0.24, 0.86, 1.0)
+	_briefing_holo_light.light_energy = 6.4
+	_briefing_holo_light.omni_range = 13.0
+	_briefing_holo_light.omni_attenuation = 0.85
+	_briefing_holo_light.position = Vector3(0.0, 2.35, -0.20)
+	_briefing_room_root.add_child(_briefing_holo_light)
+
+	var screen_glow := OmniLight3D.new()
+	screen_glow.name = "BriefingScreenCyanBounce"
+	screen_glow.light_color = Color(0.32, 0.84, 1.0)
+	screen_glow.light_energy = 4.6
+	screen_glow.omni_range = 14.0
+	screen_glow.omni_attenuation = 0.90
+	screen_glow.position = Vector3(0.0, 3.6, -5.8)
+	_briefing_room_root.add_child(screen_glow)
+
+func _get_briefing_cam_pos() -> Vector3:
+	return BRIEFING_ROOM_ORIGIN + BRIEFING_CAM_LOCAL_POS
+
+func _get_briefing_cam_look() -> Vector3:
+	var local_look: Vector3 = BRIEFING_CAM_LOCAL_LOOK
+	if SquadronState.is_mobile_platform():
+		local_look = Vector3(-1.75, 2.0, -4.0)
+	return BRIEFING_ROOM_ORIGIN + local_look
+
+func _get_briefing_cam_fov() -> float:
+	return 56.0 if SquadronState.is_mobile_platform() else BRIEFING_CAM_FOV
+
+func _set_briefing_room_mode(want_briefing: bool, snap: bool = false) -> void:
+	if want_briefing and _hangar_cockpit_preview:
+		_toggle_hangar_cockpit(0)
+	var was_briefing: bool = _in_briefing_room
+	_in_briefing_room = want_briefing
+	if _in_briefing_room:
+		_cam_target_pos = _get_briefing_cam_pos()
+		_cam_target_look = _get_briefing_cam_look()
+		_cam_target_fov = _get_briefing_cam_fov()
+	else:
+		_cam_target_pos = _hangar_ext_cam_pos
+		_cam_target_look = _hangar_ext_cam_look
+		_cam_target_fov = _hangar_ext_cam_fov
+	if snap:
+		_cam_cur_pos = _cam_target_pos
+		_cam_cur_look = _cam_target_look
+		_cam_cur_fov = _cam_target_fov
+		_cam_glide_active = false
+		_cam_glide_t = 1.0
+		if _cam != null and not _hangar_cockpit_preview and not _launch_active and not VRManager.vr_active:
+			_cam.fov = _cam_cur_fov
+			_cam.near = 0.1
+			_cam.look_at_from_position(_cam_cur_pos, _cam_cur_look, Vector3.UP)
+	elif was_briefing != want_briefing:
+		_cam_glide_from_pos = _cam_cur_pos
+		_cam_glide_from_look = _cam_cur_look
+		_cam_glide_from_fov = _cam_cur_fov
+		_cam_glide_t = 0.0
+		_cam_glide_active = true
+
+func set_briefing_room_preview(active: bool) -> void:
+	if _hangar_cockpit_preview:
+		_toggle_hangar_cockpit(0)
+	_launch_active = false
+	_launch_preview_mode = false
+	if _ui_panel != null:
+		_ui_panel.visible = true
+	if _galaxy_overlay != null:
+		_galaxy_overlay.visible = false
+	if _update_overlay != null:
+		_update_overlay.visible = false
+	if active:
+		if _active_tab != "missions":
+			_switch_tab("missions")
+		_set_briefing_room_mode(true, true)
+	else:
+		if _active_tab == "missions":
+			_switch_tab("assault")
+		_set_briefing_room_mode(false, true)
+
 func set_hangar_kind_preview(era: String, faction: String, ship_id: String = "") -> void:
+	_in_briefing_room = false
+	_cam_glide_active = false
 	SquadronState.selected_era = era
 	SquadronState.selected_faction = faction
 	_rebuild_hangar_environment(_resolve_hangar_kind())
@@ -722,6 +1131,8 @@ func set_hangar_kind_preview(era: String, faction: String, ship_id: String = "")
 func set_splitscreen_hangar_preview(p1_sid: String = "xwing", p2_sid: String = "awing") -> void:
 	if _hangar_cockpit_preview:
 		_toggle_hangar_cockpit(0)
+	_in_briefing_room = false
+	_cam_glide_active = false
 	_launch_active = false
 	_launch_preview_mode = false
 	if _ui_panel != null:
@@ -791,6 +1202,11 @@ func _start_hangar_launch(target_scene: String) -> void:
 		return
 	if _hangar_cockpit_preview:
 		_toggle_hangar_cockpit(0)
+	_in_briefing_room = false
+	_cam_glide_active = false
+	_cam_cur_pos = _hangar_ext_cam_pos
+	_cam_cur_look = _hangar_ext_cam_look
+	_cam_cur_fov = _hangar_ext_cam_fov
 	_launch_active = true
 	_launch_preview_mode = false
 	_launch_t = 0.0
@@ -898,6 +1314,8 @@ func _apply_launch_frame(t: float) -> void:
 func set_hangar_launch_preview(t_sec: float = 1.24) -> void:
 	if _hangar_cockpit_preview:
 		_toggle_hangar_cockpit(0)
+	_in_briefing_room = false
+	_cam_glide_active = false
 	_launch_active = true
 	_launch_preview_mode = true
 	_launch_start_yaw = deg_to_rad(_showcase_base_yaw_deg)
@@ -986,21 +1404,33 @@ func _refresh_hangar_layout() -> void:
 			pn.visible = (sid_s != SquadronState.selected_ship_id) and (not is_split or sid_s != SquadronState.p2_ship_id)
 
 	if not is_split:
+		var is_mob_lay: bool = SquadronState.is_mobile_platform()
 		_ship_base_y = 0.0
 		_ship_base_pos = Vector3(2.6, _ship_base_y, 3.5) if _hangar_hero_ext_p1 > 18.0 else Vector3(1.8, _ship_base_y, 3.5)
 		if not _launch_active:
 			_ship_pivot.position = _ship_base_pos
 			_ship_pivot.rotation_degrees = Vector3(0.0, _showcase_base_yaw_deg, 0.0)
 		var cam_mul: float = clampf(_hangar_hero_ext_p1 / 11.5, 0.72, 1.55)
-		var base_off: Vector3 = HANGAR_BASE_CAM_POS - Vector3(1.8, 0.0, 3.5)
-		var base_dir: Vector3 = HANGAR_BASE_CAM_LOOK - HANGAR_BASE_CAM_POS
-		var scaled_cam: Vector3 = _ship_base_pos + base_off * cam_mul
-		scaled_cam.x = clampf(scaled_cam.x, -26.0, -4.5)
-		scaled_cam.y = clampf(scaled_cam.y, 2.8, 12.0)
-		scaled_cam.z = clampf(scaled_cam.z, 14.0, 33.0)
-		_hangar_ext_cam_pos = scaled_cam
-		_hangar_ext_cam_look = _hangar_ext_cam_pos + base_dir
-		_hangar_ext_cam_fov = 44.0
+		if is_mob_lay:
+			# Mobile landscape (368px left menu): shift camera left/back so starfighter sits unobstructed & centered in right 65%
+			var mob_off: Vector3 = Vector3(-11.8, 5.2, 19.6) * cam_mul
+			var mob_cam: Vector3 = _ship_base_pos + mob_off
+			mob_cam.x = clampf(mob_cam.x, -26.0, -5.5)
+			mob_cam.y = clampf(mob_cam.y, 3.0, 12.2)
+			mob_cam.z = clampf(mob_cam.z, 15.5, 34.0)
+			_hangar_ext_cam_pos = mob_cam
+			_hangar_ext_cam_look = _ship_base_pos + Vector3(-2.6, 2.0, -11.5)
+			_hangar_ext_cam_fov = 46.0
+		else:
+			var base_off: Vector3 = HANGAR_BASE_CAM_POS - Vector3(1.8, 0.0, 3.5)
+			var base_dir: Vector3 = HANGAR_BASE_CAM_LOOK - HANGAR_BASE_CAM_POS
+			var scaled_cam: Vector3 = _ship_base_pos + base_off * cam_mul
+			scaled_cam.x = clampf(scaled_cam.x, -26.0, -4.5)
+			scaled_cam.y = clampf(scaled_cam.y, 2.8, 12.0)
+			scaled_cam.z = clampf(scaled_cam.z, 14.0, 33.0)
+			_hangar_ext_cam_pos = scaled_cam
+			_hangar_ext_cam_look = _hangar_ext_cam_pos + base_dir
+			_hangar_ext_cam_fov = 44.0
 	else:
 		var ext1: float = _hangar_hero_ext_p1
 		var ext2: float = _hangar_hero_ext_p2
@@ -1040,10 +1470,18 @@ func _refresh_hangar_layout() -> void:
 		_hangar_ext_cam_fov = fov_deg
 
 	_sync_contact_shadows()
-	if _cam != null and not _hangar_cockpit_preview and not _launch_active:
-		_cam.fov = _hangar_ext_cam_fov
-		_cam.near = 0.1
-		_cam.look_at_from_position(_hangar_ext_cam_pos, _hangar_ext_cam_look, Vector3.UP)
+	if not _in_briefing_room:
+		_cam_target_pos = _hangar_ext_cam_pos
+		_cam_target_look = _hangar_ext_cam_look
+		_cam_target_fov = _hangar_ext_cam_fov
+		if not _cam_glide_active:
+			_cam_cur_pos = _hangar_ext_cam_pos
+			_cam_cur_look = _hangar_ext_cam_look
+			_cam_cur_fov = _hangar_ext_cam_fov
+			if _cam != null and not _hangar_cockpit_preview and not _launch_active and not VRManager.vr_active:
+				_cam.fov = _hangar_ext_cam_fov
+				_cam.near = 0.1
+				_cam.look_at_from_position(_hangar_ext_cam_pos, _hangar_ext_cam_look, Vector3.UP)
 
 func _set_showcase_ship(ship_id: String) -> void:
 	for ch in _ship_pivot.get_children():
@@ -1071,8 +1509,8 @@ func _set_showcase_ship(ship_id: String) -> void:
 	var hb: AABB = ShipCatalog._calc_aabb(hero)
 	if hb.size.length_squared() > 0.0001:
 		hero.position.y += (0.04 - hb.position.y)
-	if ship_id == "vulture" or ship_id == "vulture_tpm":
-		_showcase_base_yaw_deg = -168.0
+	if ship_id == "vulture" or ship_id == "vulture_tpm" or ship_id == "hyena":
+		_showcase_base_yaw_deg = 158.0 if ship_id == "hyena" else -168.0
 		_hangar_vulture_flight_y = hero.position.y
 		var va := VultureAnimator.new(hero)
 		if va.is_valid():
@@ -1125,7 +1563,7 @@ func _set_showcase_ship_p2(ship_id: String) -> void:
 	var hb: AABB = ShipCatalog._calc_aabb(hero)
 	if hb.size.length_squared() > 0.0001:
 		hero.position.y += (0.04 - hb.position.y)
-	if resolved_id == "vulture" or resolved_id == "vulture_tpm":
+	if resolved_id == "vulture" or resolved_id == "vulture_tpm" or resolved_id == "hyena":
 		_showcase_base_yaw_deg_p2 = -162.0
 		_hangar_vulture_flight_y_p2 = hero.position.y
 		var va := VultureAnimator.new(hero)
@@ -1188,6 +1626,8 @@ func _toggle_hangar_cockpit(force_val: int = -1) -> void:
 		return
 	_hangar_cockpit_preview = want
 	if want:
+		_in_briefing_room = false
+		_cam_glide_active = false
 		if _ship_pivot != null:
 			_ship_pivot.visible = false
 		if _ship_pivot_p2 != null:
@@ -1414,15 +1854,15 @@ func _build_ui() -> void:
 	_ui_panel.anchor_right = 0.0
 	_ui_panel.anchor_top = 0.0
 	_ui_panel.anchor_bottom = 1.0
-	_ui_panel.offset_left = 14 if is_mob_ui else 36
-	_ui_panel.offset_top = 10 if is_mob_ui else 28
-	_ui_panel.offset_right = 456 if is_mob_ui else 532
-	_ui_panel.offset_bottom = -10 if is_mob_ui else -28
+	_ui_panel.offset_left = 10 if is_mob_ui else 36
+	_ui_panel.offset_top = 8 if is_mob_ui else 28
+	_ui_panel.offset_right = 368 if is_mob_ui else 532
+	_ui_panel.offset_bottom = -8 if is_mob_ui else -28
 	var ps := SwUiTheme.make_panel_style(SwUiTheme.AMBER_ACCENT, 0.80, 0, 0, 2)
-	ps.content_margin_left = 14 if is_mob_ui else 22
-	ps.content_margin_right = 14 if is_mob_ui else 22
-	ps.content_margin_top = 10 if is_mob_ui else 16
-	ps.content_margin_bottom = 10 if is_mob_ui else 16
+	ps.content_margin_left = 10 if is_mob_ui else 22
+	ps.content_margin_right = 10 if is_mob_ui else 22
+	ps.content_margin_top = 8 if is_mob_ui else 16
+	ps.content_margin_bottom = 8 if is_mob_ui else 16
 	_ui_panel.add_theme_stylebox_override("panel", ps)
 	ui.add_child(_ui_panel)
 
@@ -1461,8 +1901,8 @@ func _build_ui() -> void:
 		var b := Button.new()
 		b.text = tb[1]
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.custom_minimum_size = Vector2(0, 42 if is_mob_ui else 34)
-		b.add_theme_font_size_override("font_size", 13 if is_mob_ui else 10)
+		b.custom_minimum_size = Vector2(0, 38 if is_mob_ui else 34)
+		b.add_theme_font_size_override("font_size", 11 if is_mob_ui else 10)
 		if is_mob_ui:
 			b.clip_text = true
 		b.focus_mode = Control.FOCUS_ALL
@@ -1478,13 +1918,13 @@ func _build_ui() -> void:
 
 	if is_mob_ui:
 		var mob_row := HBoxContainer.new()
-		mob_row.add_theme_constant_override("separation", 6)
+		mob_row.add_theme_constant_override("separation", 4)
 		vb.add_child(mob_row)
 		_mobile_ctrl_btn = Button.new()
 		_mobile_ctrl_btn.text = "IN: " + SquadronState.get_mobile_control_label()
 		_mobile_ctrl_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_mobile_ctrl_btn.custom_minimum_size = Vector2(0, 38)
-		_mobile_ctrl_btn.add_theme_font_size_override("font_size", 11)
+		_mobile_ctrl_btn.custom_minimum_size = Vector2(0, 34)
+		_mobile_ctrl_btn.add_theme_font_size_override("font_size", 10)
 		_mobile_ctrl_btn.clip_text = true
 		SwUiTheme.style_button(_mobile_ctrl_btn, false, false)
 		_mobile_ctrl_btn.pressed.connect(func():
@@ -1497,8 +1937,8 @@ func _build_ui() -> void:
 		_mobile_gfx_btn = Button.new()
 		_mobile_gfx_btn.text = "GFX: " + SquadronState.get_mobile_gfx_label()
 		_mobile_gfx_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_mobile_gfx_btn.custom_minimum_size = Vector2(0, 38)
-		_mobile_gfx_btn.add_theme_font_size_override("font_size", 11)
+		_mobile_gfx_btn.custom_minimum_size = Vector2(0, 34)
+		_mobile_gfx_btn.add_theme_font_size_override("font_size", 10)
 		_mobile_gfx_btn.clip_text = true
 		SwUiTheme.style_button(_mobile_gfx_btn, false, false)
 		_mobile_gfx_btn.pressed.connect(func():
@@ -1511,8 +1951,8 @@ func _build_ui() -> void:
 		_mobile_ui_btn = Button.new()
 		_mobile_ui_btn.text = "UI: " + SquadronState.get_mobile_ui_scale_label()
 		_mobile_ui_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_mobile_ui_btn.custom_minimum_size = Vector2(0, 38)
-		_mobile_ui_btn.add_theme_font_size_override("font_size", 11)
+		_mobile_ui_btn.custom_minimum_size = Vector2(0, 34)
+		_mobile_ui_btn.add_theme_font_size_override("font_size", 10)
 		_mobile_ui_btn.clip_text = true
 		SwUiTheme.style_button(_mobile_ui_btn, false, false)
 		_mobile_ui_btn.pressed.connect(func():
@@ -1525,10 +1965,13 @@ func _build_ui() -> void:
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true
+	scroll.scroll_deadzone = 12
 	vb.add_child(scroll)
 
 	_tab_content = VBoxContainer.new()
 	_tab_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_tab_content.mouse_filter = Control.MOUSE_FILTER_PASS
 	_tab_content.add_theme_constant_override("separation", 5)
 	scroll.add_child(_tab_content)
 
@@ -1582,11 +2025,217 @@ func _build_ui() -> void:
 
 func _style_btn(b: Button) -> void:
 	b.focus_mode = Control.FOCUS_ALL
+	b.mouse_filter = Control.MOUSE_FILTER_PASS
 	SwUiTheme.style_button(b, false, false)
 	b.add_theme_color_override("font_color", SwUiTheme.HOLO_WHITE)
 
+func _configure_touch_scroll_tree(node: Node) -> void:
+	if node == null:
+		return
+	if node is Control and not (node is LineEdit):
+		(node as Control).mouse_filter = Control.MOUSE_FILTER_PASS
+	for ch in node.get_children():
+		_configure_touch_scroll_tree(ch)
+
+func _get_mission_thumb_tex(mid: String, fallback_card: String = "") -> Texture2D:
+	if _mission_thumb_cache.has(mid):
+		return _mission_thumb_cache[mid] as Texture2D
+	var tex: Texture2D = null
+	var p: String = "res://assets/missions/" + mid + ".jpg"
+	if ResourceLoader.exists(p):
+		tex = ResourceLoader.load(p) as Texture2D
+	elif not fallback_card.is_empty() and ResourceLoader.exists(fallback_card):
+		tex = ResourceLoader.load(fallback_card) as Texture2D
+	if tex != null:
+		_mission_thumb_cache[mid] = tex
+	return tex
+
+func _launch_selected_mission(mid: String) -> void:
+	var m: Dictionary = ShipCatalog.get_mission(mid)
+	FlightAudio.play_sfx("ui_confirm", -9.0)
+	SquadronState.explorer_mode = false
+	SquadronState.selected_mission_id = str(m["id"])
+	if not ShipCatalog.SHIPS.has(SquadronState.selected_ship_id):
+		SquadronState.selected_ship_id = str(m.get("ship", "xwing"))
+	_start_hangar_launch("res://scenes/flight_mission.tscn")
+
+func _select_mission_preview(mid: String, play_sfx: bool = false) -> void:
+	if play_sfx and mid != _selected_mission_id:
+		FlightAudio.play_sfx("ui_switch", -11.0)
+	_selected_mission_id = mid
+	SquadronState.selected_mission_id = mid
+	var m: Dictionary = ShipCatalog.get_mission(mid)
+	var m_ship_id: String = str(m.get("ship", "xwing"))
+	var m_ship_name: String = str(ShipCatalog.get_ship(m_ship_id).get("name", m_ship_id))
+	if _mission_preview_tex != null and is_instance_valid(_mission_preview_tex):
+		_mission_preview_tex.texture = _get_mission_thumb_tex(mid, str(m.get("card", "")))
+	if _mission_preview_title != null and is_instance_valid(_mission_preview_title):
+		_mission_preview_title.text = str(m.get("name", mid)).to_upper()
+	if _mission_preview_meta != null and is_instance_valid(_mission_preview_meta):
+		_mission_preview_meta.text = "%s  |  %s  |  %s" % [
+			str(m.get("planet", "")).to_upper(),
+			m_ship_name.to_upper(),
+			str(m.get("duration_hint", "4-5 min")).to_upper(),
+		]
+	if _mission_preview_brief != null and is_instance_valid(_mission_preview_brief):
+		_mission_preview_brief.text = str(m.get("brief", ""))
+	for k in _mission_row_buttons.keys():
+		var rb: Button = _mission_row_buttons[k] as Button
+		if rb != null and is_instance_valid(rb):
+			var is_sel: bool = (str(k) == mid)
+			SwUiTheme.style_button(rb, is_sel, false)
+			rb.add_theme_color_override("font_color", SwUiTheme.HOLO_WHITE if is_sel else SwUiTheme.TEXT_SOFT)
+
+func _build_missions_tab(is_mob_t: bool) -> void:
+	FlightAudio.play_music("hangar", true, 0.9)
+	if _selected_mission_id.is_empty():
+		_selected_mission_id = SquadronState.selected_mission_id
+	var found_m: bool = false
+	for m_chk in ShipCatalog.MISSIONS:
+		if str(m_chk["id"]) == _selected_mission_id:
+			found_m = true
+			break
+	if not found_m and not ShipCatalog.MISSIONS.is_empty():
+		_selected_mission_id = str(ShipCatalog.MISSIONS[0]["id"])
+
+	var hdr := Label.new()
+	hdr.text = "HOME ONE BRIEFING  |  16 FLIGHT MISSIONS"
+	hdr.add_theme_color_override("font_color", SwUiTheme.AUREBESH_SAND)
+	hdr.add_theme_font_size_override("font_size", 12 if is_mob_t else 13)
+	_tab_content.add_child(hdr)
+
+	# Prominent Omega-amber-framed Mission Preview Card
+	var preview_panel := PanelContainer.new()
+	var pps := SwUiTheme.make_panel_style(SwUiTheme.AMBER_ACCENT, 0.90, 0, 0, 2)
+	pps.bg_color = Color(0.044, 0.050, 0.062, 0.92)
+	pps.border_color = SwUiTheme.AMBER_ACCENT
+	pps.border_width_left = 2
+	pps.border_width_right = 2
+	pps.border_width_top = 2
+	pps.border_width_bottom = 2
+	pps.content_margin_left = 6
+	pps.content_margin_right = 6
+	pps.content_margin_top = 6
+	pps.content_margin_bottom = 8
+	preview_panel.add_theme_stylebox_override("panel", pps)
+	_tab_content.add_child(preview_panel)
+
+	var p_vb := VBoxContainer.new()
+	p_vb.add_theme_constant_override("separation", 5)
+	preview_panel.add_child(p_vb)
+
+	_mission_preview_tex = TextureRect.new()
+	_mission_preview_tex.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_mission_preview_tex.custom_minimum_size = Vector2(0, 148 if is_mob_t else 168)
+	_mission_preview_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_mission_preview_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	p_vb.add_child(_mission_preview_tex)
+
+	_mission_preview_title = Label.new()
+	_mission_preview_title.add_theme_color_override("font_color", SwUiTheme.HOLO_WHITE)
+	_mission_preview_title.add_theme_font_size_override("font_size", 14 if is_mob_t else 15)
+	_mission_preview_title.clip_text = true
+	p_vb.add_child(_mission_preview_title)
+
+	_mission_preview_meta = Label.new()
+	_mission_preview_meta.add_theme_color_override("font_color", SwUiTheme.AMBER_SOFT)
+	_mission_preview_meta.add_theme_font_size_override("font_size", 10 if is_mob_t else 11)
+	_mission_preview_meta.clip_text = true
+	p_vb.add_child(_mission_preview_meta)
+
+	_mission_preview_brief = Label.new()
+	_mission_preview_brief.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_mission_preview_brief.add_theme_color_override("font_color", SwUiTheme.TEXT_SOFT)
+	_mission_preview_brief.add_theme_font_size_override("font_size", 11)
+	p_vb.add_child(_mission_preview_brief)
+
+	_mission_launch_btn = Button.new()
+	_mission_launch_btn.text = "MISSION STARTEN"
+	_mission_launch_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_mission_launch_btn.custom_minimum_size = Vector2(0, 42 if is_mob_t else 40)
+	_mission_launch_btn.add_theme_font_size_override("font_size", 14 if is_mob_t else 15)
+	_mission_launch_btn.focus_mode = Control.FOCUS_ALL
+	SwUiTheme.style_button(_mission_launch_btn, false, true)
+	_mission_launch_btn.pressed.connect(func():
+		_launch_selected_mission(_selected_mission_id)
+	)
+	_primary_launch_btn = _mission_launch_btn
+	p_vb.add_child(_mission_launch_btn)
+
+	_add_view_mode_row(_tab_content, "missions")
+
+	var thumb_frame_style := SwUiTheme.make_panel_style(SwUiTheme.AMBER_ACCENT, 0.90, 0, 0, 2)
+	thumb_frame_style.border_color = Color(SwUiTheme.AMBER_ACCENT.r, SwUiTheme.AMBER_ACCENT.g, SwUiTheme.AMBER_ACCENT.b, 0.65)
+	thumb_frame_style.border_width_left = 1
+	thumb_frame_style.border_width_right = 1
+	thumb_frame_style.border_width_top = 1
+	thumb_frame_style.border_width_bottom = 1
+	thumb_frame_style.content_margin_left = 1
+	thumb_frame_style.content_margin_right = 1
+	thumb_frame_style.content_margin_top = 1
+	thumb_frame_style.content_margin_bottom = 1
+
+	var m_idx: int = 0
+	for m in ShipCatalog.MISSIONS:
+		m_idx += 1
+		var mid: String = str(m["id"])
+		var row := HBoxContainer.new()
+		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_theme_constant_override("separation", 6)
+		_tab_content.add_child(row)
+
+		var t_frame := PanelContainer.new()
+		t_frame.add_theme_stylebox_override("panel", thumb_frame_style)
+		row.add_child(t_frame)
+
+		var t_btn := TextureButton.new()
+		t_btn.custom_minimum_size = Vector2(72, 40)
+		t_btn.ignore_texture_size = true
+		t_btn.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_COVERED
+		t_btn.focus_mode = Control.FOCUS_NONE
+		var m_tex := _get_mission_thumb_tex(mid, str(m.get("card", "")))
+		if m_tex != null:
+			t_btn.texture_normal = m_tex
+		t_btn.mouse_entered.connect(func():
+			_select_mission_preview(mid, false)
+		)
+		t_btn.pressed.connect(func():
+			if _selected_mission_id == mid:
+				_launch_selected_mission(mid)
+			else:
+				_select_mission_preview(mid, true)
+		)
+		t_frame.add_child(t_btn)
+
+		var b := Button.new()
+		b.text = "%02d. %s (%s)" % [m_idx, str(m["name"]), str(m["planet"])]
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size = Vector2(0, 44 if is_mob_t else 42)
+		b.add_theme_font_size_override("font_size", 11 if is_mob_t else 12)
+		b.clip_text = true
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.focus_mode = Control.FOCUS_ALL
+		b.mouse_entered.connect(func():
+			_select_mission_preview(mid, false)
+		)
+		b.focus_entered.connect(func():
+			_select_mission_preview(mid, false)
+		)
+		b.pressed.connect(func():
+			if _selected_mission_id == mid:
+				_launch_selected_mission(mid)
+			else:
+				_select_mission_preview(mid, true)
+		)
+		_style_btn(b)
+		_mission_row_buttons[mid] = b
+		row.add_child(b)
+
+	_select_mission_preview(_selected_mission_id, false)
+
 func _switch_tab(tab: String) -> void:
 	_active_tab = tab
+	_set_briefing_room_mode(tab == "missions", false)
 	var is_mob_t: bool = SquadronState.is_mobile_platform()
 	for tk in _tab_buttons.keys():
 		var tbtn: Button = _tab_buttons[tk] as Button
@@ -1598,6 +2247,12 @@ func _switch_tab(tab: String) -> void:
 	_hangar_wings_btn = null
 	_hangar_cockpit_btn = null
 	_primary_launch_btn = null
+	_mission_preview_tex = null
+	_mission_preview_title = null
+	_mission_preview_meta = null
+	_mission_preview_brief = null
+	_mission_launch_btn = null
+	_mission_row_buttons.clear()
 
 	match tab:
 		"assault":
@@ -1606,35 +2261,7 @@ func _switch_tab(tab: String) -> void:
 		"split":
 			_build_splitscreen_tab()
 		"missions":
-			FlightAudio.play_music("hangar", true, 0.9)
-			var hdr := Label.new()
-			hdr.text = "ROGUE & CLASSIC FLIGHT MISSIONS (16)"
-			hdr.add_theme_color_override("font_color", SwUiTheme.AUREBESH_SAND)
-			hdr.add_theme_font_size_override("font_size", 14 if is_mob_t else 13)
-			_tab_content.add_child(hdr)
-			_add_view_mode_row(_tab_content, "missions")
-			for m in ShipCatalog.MISSIONS:
-				var b := Button.new()
-				b.text = "%s  (%s)" % [str(m["name"]), str(m["planet"])]
-				b.custom_minimum_size = Vector2(0, 44 if is_mob_t else 38)
-				if is_mob_t:
-					b.add_theme_font_size_override("font_size", 13)
-					b.clip_text = true
-				b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-				var mid: String = m["id"]
-				var ship_id: String = m["ship"]
-				b.pressed.connect(func():
-					FlightAudio.play_sfx("ui_confirm", -9.0)
-					SquadronState.explorer_mode = false
-					SquadronState.selected_mission_id = mid
-					if not ShipCatalog.SHIPS.has(SquadronState.selected_ship_id):
-						SquadronState.selected_ship_id = ship_id
-					_start_hangar_launch("res://scenes/flight_mission.tscn")
-				)
-				_style_btn(b)
-				if _primary_launch_btn == null:
-					_primary_launch_btn = b
-				_tab_content.add_child(b)
+			_build_missions_tab(is_mob_t)
 		"explorer":
 			FlightAudio.play_music("hangar", true, 0.9)
 			var hdr := Label.new()
@@ -2014,6 +2641,7 @@ func _switch_tab(tab: String) -> void:
 				)
 				_style_btn(rb)
 				_tab_content.add_child(rb)
+	_configure_touch_scroll_tree(_tab_content)
 	call_deferred("_ensure_gamepad_focus")
 
 func _on_mp_welcome(info: Dictionary) -> void:
@@ -2064,28 +2692,42 @@ func _build_galaxy_overlay() -> void:
 	bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	_galaxy_overlay.add_child(bg)
 
+	var is_mob_g: bool = SquadronState.is_mobile_platform()
 	var hdr := PanelContainer.new()
 	hdr.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	hdr.offset_bottom = 64
-	var hs := SwUiTheme.make_panel_style(SwUiTheme.AMBER_ACCENT, 0.88, 0, 0, 0)
+	hdr.offset_bottom = 60 if is_mob_g else 64
+	var hs := SwUiTheme.make_panel_style(SwUiTheme.AMBER_ACCENT, 0.90, 0, 0, 0)
+	hs.content_margin_left = 10
+	hs.content_margin_right = 10
+	hs.content_margin_top = 6
+	hs.content_margin_bottom = 6
 	hdr.add_theme_stylebox_override("panel", hs)
 	_galaxy_overlay.add_child(hdr)
 
 	var hh := HBoxContainer.new()
-	hh.add_theme_constant_override("separation", 18)
+	hh.add_theme_constant_override("separation", 10 if is_mob_g else 18)
 	hdr.add_child(hh)
 	var title := Label.new()
-	title.text = "  OMEGA SQUADRONS  |  GALAXY EXPLORER (18 PLANETS - NEUTRAL UNTIL HIT)"
+	if is_mob_g:
+		title.text = "OMEGA SQUADRONS  |  GALAXY MAP (%d)" % ShipCatalog.GALAXY_PLANETS.size()
+	else:
+		title.text = "  OMEGA SQUADRONS  |  GALAXY EXPLORER (%d DESTINATIONS - NEUTRAL UNTIL HIT)" % ShipCatalog.GALAXY_PLANETS.size()
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.clip_text = true
 	title.add_theme_color_override("font_color", SwUiTheme.AMBER_SOFT)
-	title.add_theme_font_size_override("font_size", 16)
+	title.add_theme_font_size_override("font_size", 14 if is_mob_g else 16)
 	hh.add_child(title)
-	var sp := Control.new(); sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL; hh.add_child(sp)
 	var cls := Button.new()
-	cls.text = "BACK TO HANGAR"
-	cls.custom_minimum_size = Vector2(180, 38)
+	cls.name = "GalaxyCloseBtn"
+	cls.text = "X  SCHLIESSEN"
+	cls.custom_minimum_size = Vector2(148 if is_mob_g else 184, 44 if is_mob_g else 40)
+	cls.add_theme_font_size_override("font_size", 13 if is_mob_g else 12)
 	cls.focus_mode = Control.FOCUS_ALL
 	SwUiTheme.style_button(cls, false, true)
-	cls.pressed.connect(func(): _close_galaxy_map())
+	cls.pressed.connect(func():
+		FlightAudio.play_sfx("ui_click", -10.0)
+		_close_galaxy_map()
+	)
 	hh.add_child(cls)
 
 	# 18 Interactive planet pins across the spiral-arm galaxy (borderless matte + warm amber focus)
@@ -2168,19 +2810,20 @@ func show_galaxy_map(vis: bool) -> void:
 	call_deferred("_ensure_gamepad_focus")
 
 func _make_update_info_row(parent: VBoxContainer, key_text: String) -> Label:
+	var is_mob_r: bool = SquadronState.is_mobile_platform()
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
+	row.add_theme_constant_override("separation", 8 if is_mob_r else 10)
 	parent.add_child(row)
 	var k_lbl := Label.new()
 	k_lbl.text = key_text
-	k_lbl.custom_minimum_size = Vector2(196, 0)
-	k_lbl.add_theme_font_size_override("font_size", 12)
+	k_lbl.custom_minimum_size = Vector2(156 if is_mob_r else 196, 0)
+	k_lbl.add_theme_font_size_override("font_size", 11 if is_mob_r else 12)
 	k_lbl.add_theme_color_override("font_color", SwUiTheme.TEXT_MUTED)
 	row.add_child(k_lbl)
 	var v_lbl := Label.new()
 	v_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	v_lbl.add_theme_font_size_override("font_size", 13)
+	v_lbl.add_theme_font_size_override("font_size", 12 if is_mob_r else 13)
 	v_lbl.add_theme_color_override("font_color", SwUiTheme.TEXT_SOFT)
 	row.add_child(v_lbl)
 	return v_lbl
@@ -2213,36 +2856,68 @@ func _build_update_dialog() -> void:
 	_update_panel.name = "UpdateDialogPanel"
 	_update_panel.custom_minimum_size = Vector2(540, 0) if is_mob_u else Vector2(616, 0)
 	var ps := SwUiTheme.make_panel_style(SwUiTheme.AMBER_ACCENT, 0.94, 0, 0, 2)
-	ps.content_margin_left = 24
-	ps.content_margin_right = 24
-	ps.content_margin_top = 18
-	ps.content_margin_bottom = 20
+	ps.content_margin_left = 16 if is_mob_u else 24
+	ps.content_margin_right = 16 if is_mob_u else 24
+	ps.content_margin_top = 12 if is_mob_u else 18
+	ps.content_margin_bottom = 14 if is_mob_u else 20
 	_update_panel.add_theme_stylebox_override("panel", ps)
 	center.add_child(_update_panel)
 
 	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 12)
+	vb.add_theme_constant_override("separation", 8 if is_mob_u else 12)
 	_update_panel.add_child(vb)
+
+	var hdr_row := HBoxContainer.new()
+	hdr_row.add_theme_constant_override("separation", 8)
+	vb.add_child(hdr_row)
 
 	var hdr := _SwUpdateHeader.new()
 	hdr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hdr.custom_minimum_size = Vector2(0, 62) if is_mob_u else Vector2(568, 62)
-	vb.add_child(hdr)
+	hdr.custom_minimum_size = Vector2(0, 56 if is_mob_u else 62)
+	hdr_row.add_child(hdr)
+
+	var top_close_btn := Button.new()
+	top_close_btn.name = "UpdateTopCloseBtn"
+	top_close_btn.text = "X"
+	top_close_btn.custom_minimum_size = Vector2(50 if is_mob_u else 46, 50 if is_mob_u else 46)
+	top_close_btn.add_theme_font_size_override("font_size", 18)
+	top_close_btn.focus_mode = Control.FOCUS_ALL
+	SwUiTheme.style_button(top_close_btn, false, true)
+	top_close_btn.pressed.connect(func():
+		FlightAudio.play_sfx("ui_click", -10.0)
+		_close_update_dialog()
+	)
+	hdr_row.add_child(top_close_btn)
+
+	var body_parent: VBoxContainer = vb
+	if is_mob_u:
+		var u_scroll := ScrollContainer.new()
+		u_scroll.custom_minimum_size = Vector2(0, 224)
+		u_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		u_scroll.follow_focus = true
+		u_scroll.scroll_deadzone = 12
+		vb.add_child(u_scroll)
+		var u_inner := VBoxContainer.new()
+		u_inner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		u_inner.add_theme_constant_override("separation", 8)
+		u_inner.mouse_filter = Control.MOUSE_FILTER_PASS
+		u_scroll.add_child(u_inner)
+		body_parent = u_inner
 
 	var info_card := PanelContainer.new()
 	var ics := SwUiTheme.make_panel_style(SwUiTheme.AMBER_ACCENT, 0.86, 0, 0, 2)
 	ics.bg_color = Color(0.052, 0.060, 0.074, 0.88)
 	ics.border_color = SwUiTheme.AMBER_ACCENT
 	ics.border_width_left = 2
-	ics.content_margin_left = 14
-	ics.content_margin_right = 14
-	ics.content_margin_top = 10
-	ics.content_margin_bottom = 10
+	ics.content_margin_left = 12 if is_mob_u else 14
+	ics.content_margin_right = 12 if is_mob_u else 14
+	ics.content_margin_top = 8 if is_mob_u else 10
+	ics.content_margin_bottom = 8 if is_mob_u else 10
 	info_card.add_theme_stylebox_override("panel", ics)
-	vb.add_child(info_card)
+	body_parent.add_child(info_card)
 
 	var info_vb := VBoxContainer.new()
-	info_vb.add_theme_constant_override("separation", 7)
+	info_vb.add_theme_constant_override("separation", 5 if is_mob_u else 7)
 	info_card.add_child(info_vb)
 
 	_upd_installed_lbl = _make_update_info_row(info_vb, "INSTALLIERTE VERSION:")
@@ -2254,21 +2929,21 @@ func _build_update_dialog() -> void:
 	var status_card := PanelContainer.new()
 	var scs := SwUiTheme.make_panel_style(SwUiTheme.AMBER_ACCENT, 0.86, 0, 0, 2)
 	scs.bg_color = Color(0.045, 0.052, 0.064, 0.86)
-	scs.content_margin_left = 14
-	scs.content_margin_right = 14
-	scs.content_margin_top = 10
-	scs.content_margin_bottom = 10
+	scs.content_margin_left = 12 if is_mob_u else 14
+	scs.content_margin_right = 12 if is_mob_u else 14
+	scs.content_margin_top = 8 if is_mob_u else 10
+	scs.content_margin_bottom = 8 if is_mob_u else 10
 	status_card.add_theme_stylebox_override("panel", scs)
-	vb.add_child(status_card)
+	body_parent.add_child(status_card)
 
 	var status_vb := VBoxContainer.new()
-	status_vb.add_theme_constant_override("separation", 8)
+	status_vb.add_theme_constant_override("separation", 6 if is_mob_u else 8)
 	status_card.add_child(status_vb)
 
 	_upd_status_lbl = Label.new()
 	_upd_status_lbl.text = "Bereit fuer Update-Pruefung."
 	_upd_status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_upd_status_lbl.add_theme_font_size_override("font_size", 13)
+	_upd_status_lbl.add_theme_font_size_override("font_size", 12 if is_mob_u else 13)
 	_upd_status_lbl.add_theme_color_override("font_color", SwUiTheme.TEXT_SOFT)
 	status_vb.add_child(_upd_status_lbl)
 
@@ -2288,6 +2963,8 @@ func _build_update_dialog() -> void:
 	_upd_progress.custom_minimum_size = Vector2(0, 22)
 	_upd_progress.visible = false
 	status_vb.add_child(_upd_progress)
+	if is_mob_u:
+		_configure_touch_scroll_tree(body_parent)
 
 	var btn_row := HBoxContainer.new()
 	btn_row.add_theme_constant_override("separation", 8)
@@ -2706,16 +3383,16 @@ func _build_battle_selector_tab() -> void:
 	ship_hdr_row.add_theme_constant_override("separation", 6)
 	_tab_content.add_child(ship_hdr_row)
 	var ship_hdr := Label.new()
-	ship_hdr.text = "P1 STARFIGHTER" if SquadronState.splitscreen_enabled else "STARFIGHTER LOADOUT"
+	ship_hdr.text = "P1 STARFIGHTER" if SquadronState.splitscreen_enabled else ("STARFIGHTER" if is_mob_b else "STARFIGHTER LOADOUT")
 	ship_hdr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ship_hdr.add_theme_color_override("font_color", SwUiTheme.AMBER_ACCENT if SquadronState.splitscreen_enabled else SwUiTheme.AMBER_SOFT)
-	ship_hdr.add_theme_font_size_override("font_size", 12 if is_mob_b else 10)
+	ship_hdr.add_theme_font_size_override("font_size", 11 if is_mob_b else 10)
 	if is_mob_b:
 		ship_hdr.clip_text = true
 	ship_hdr_row.add_child(ship_hdr)
 	_hangar_wings_btn = Button.new()
-	_hangar_wings_btn.custom_minimum_size = Vector2(124, 32 if is_mob_b else 22)
-	_hangar_wings_btn.add_theme_font_size_override("font_size", 11 if is_mob_b else 9)
+	_hangar_wings_btn.custom_minimum_size = Vector2(102 if is_mob_b else 124, 30 if is_mob_b else 22)
+	_hangar_wings_btn.add_theme_font_size_override("font_size", 10 if is_mob_b else 9)
 	if is_mob_b:
 		_hangar_wings_btn.clip_text = true
 	SwUiTheme.style_button(_hangar_wings_btn, false, false)
@@ -2723,8 +3400,8 @@ func _build_battle_selector_tab() -> void:
 	_sync_hangar_wings_btn()
 	ship_hdr_row.add_child(_hangar_wings_btn)
 	_hangar_cockpit_btn = Button.new()
-	_hangar_cockpit_btn.custom_minimum_size = Vector2(92 if is_mob_b else 96, 32 if is_mob_b else 22)
-	_hangar_cockpit_btn.add_theme_font_size_override("font_size", 11 if is_mob_b else 9)
+	_hangar_cockpit_btn.custom_minimum_size = Vector2(76 if is_mob_b else 96, 30 if is_mob_b else 22)
+	_hangar_cockpit_btn.add_theme_font_size_override("font_size", 10 if is_mob_b else 9)
 	if is_mob_b:
 		_hangar_cockpit_btn.clip_text = true
 	_hangar_cockpit_btn.pressed.connect(func():
@@ -2977,6 +3654,38 @@ func _process(delta: float) -> void:
 		var nxt := Vector3(cos(ph + 0.08) * rx, by + sin((ph + 0.08) * 2.0) * 14.0, cz + sin(ph + 0.08) * rz)
 		fn.look_at_from_position(pos, nxt, Vector3.UP)
 		fn.rotate_object_local(Vector3.BACK, -0.24)
+	# Animate Home One Rebel Briefing Room holographic Death Star II & orbital shield rings
+	if _briefing_holo_pivot != null and is_instance_valid(_briefing_holo_pivot):
+		_briefing_holo_pivot.rotation.y += delta * 0.34
+		_briefing_holo_pivot.position.y = 2.15 + sin(_menu_t * 1.45) * 0.045
+	if _briefing_holo_ring != null and is_instance_valid(_briefing_holo_ring):
+		_briefing_holo_ring.rotation.y -= delta * 0.24
+	if _briefing_holo_light != null and is_instance_valid(_briefing_holo_light):
+		_briefing_holo_light.light_energy = 6.2 + sin(_menu_t * 2.6) * 0.55
+	# Smooth eased camera glide between Hangar showcase and Home One Rebel Briefing Room
+	if _cam != null and not _hangar_cockpit_preview and not _launch_active and not VRManager.vr_active:
+		if _cam_glide_active:
+			_cam_glide_t = minf(1.0, _cam_glide_t + delta / maxf(0.05, _cam_glide_dur))
+			var e: float = _cam_glide_t * _cam_glide_t * (3.0 - 2.0 * _cam_glide_t)
+			_cam_cur_pos = _cam_glide_from_pos.lerp(_cam_target_pos, e)
+			_cam_cur_look = _cam_glide_from_look.lerp(_cam_target_look, e)
+			_cam_cur_fov = lerpf(_cam_glide_from_fov, _cam_target_fov, e)
+			if _cam_glide_t >= 1.0:
+				_cam_glide_active = false
+				_cam_cur_pos = _cam_target_pos
+				_cam_cur_look = _cam_target_look
+				_cam_cur_fov = _cam_target_fov
+			_cam.fov = _cam_cur_fov
+			_cam.near = 0.1
+			_cam.look_at_from_position(_cam_cur_pos, _cam_cur_look, Vector3.UP)
+		elif _cam_cur_pos.distance_squared_to(_cam_target_pos) > 0.0001 or _cam_cur_look.distance_squared_to(_cam_target_look) > 0.0001 or absf(_cam_cur_fov - _cam_target_fov) > 0.01:
+			var k: float = 1.0 - exp(-delta * 8.0)
+			_cam_cur_pos = _cam_cur_pos.lerp(_cam_target_pos, k)
+			_cam_cur_look = _cam_cur_look.lerp(_cam_target_look, k)
+			_cam_cur_fov = lerpf(_cam_cur_fov, _cam_target_fov, k)
+			_cam.fov = _cam_cur_fov
+			_cam.near = 0.1
+			_cam.look_at_from_position(_cam_cur_pos, _cam_cur_look, Vector3.UP)
 
 
 class _SwMenuHeader extends Control:
@@ -2995,7 +3704,8 @@ class _SwMenuHeader extends Control:
 			# Compact mobile header (h = 72): zero overlap between title, ruler band, and bottom strip
 			SwUiTheme.draw_aurebesh(self, Vector2(10.0, 5.0), "OMEGA SQUADRONS", 6.0, SwUiTheme.AUREBESH_SAND, 1.2)
 			var title_c: String = "O M E G A   S Q U A D R O N S"
-			draw_string(font, Vector2(10.0, 31.0), title_c, HORIZONTAL_ALIGNMENT_LEFT, int(w - 54.0), 17, SwUiTheme.AMBER_SOFT)
+			var title_fs_c: int = 14 if w < 355.0 else 17
+			draw_string(font, Vector2(10.0, 31.0), title_c, HORIZONTAL_ALIGNMENT_LEFT, int(w - 48.0), title_fs_c, SwUiTheme.AMBER_SOFT)
 			SwUiTheme.draw_omega_emblem(self, Vector2(w - 22.0, 19.0), 8.5, SwUiTheme.AMBER_ACCENT, 1.8)
 
 			var band_c: float = (34.0 + div_y) * 0.5

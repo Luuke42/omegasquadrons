@@ -4,14 +4,14 @@ extends Node3D
 # Omega Squadrons v0.16.6 - Mandalore Live Orbital & Atmospheric Bombardment Engine.
 # Features:
 # - 4 looming orbital Imperial Star Destroyers high in the stormy skybox firing
-#   continuous heavy green turbolaser barrages down onto the shattered Sundari caldera.
+#   staggered salvos of discrete emerald-green turbolaser bolts down onto the 3,800m Sundari megacity.
 # - 12 (9 mobile) real, targetable, shootable, looping & respawning TIE/sa Bombers
 #   (AiSquadronShip with custom_flight_controlled = true) sweeping across 3 curved
 #   racetrack bombing corridors with realistic curvature-proportional banking.
 # - Real gravity-accelerated falling proton/thermobaric bomb salvos triggering a
 #   10-slot pre-allocated pool of animated multi-puff camera-facing billboard
 #   mushroom explosions with thermal blackbody cooling & soft radial ground shockwaves.
-# - Low-lying swirling pale ash mist sheets skimming around the Sundari Dome perimeter.
+# - Low-lying swirling pale ash mist sheets skimming around the Sundari Megacity perimeter.
 # Compatible with Desktop Forward+ and Mobile Vulkan. Strictly 7-bit ASCII.
 
 const GROUND_Y: float = -132.0
@@ -23,7 +23,7 @@ const SHOCKWAVE_START_T: float = 0.08
 const SHOCKWAVE_END_T: float = 5.50
 const OMNI_SLOT_COUNT: int = 4
 const DESCENT_DURATION: float = 4.6
-const SUNDARI_CENTER: Vector3 = Vector3(0.0, -130.0, -560.0)
+const SUNDARI_CENTER: Vector3 = Vector3(0.0, -130.0, -1850.0)
 
 const BILLOW_MUSHROOM_SHADER: String = """
 shader_type spatial;
@@ -212,25 +212,33 @@ void fragment() {
 }
 """
 
-const ORBITAL_BEAM_SHADER: String = """
+const ORBITAL_BOLT_SHADER: String = """
 shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, cull_disabled, fog_disabled;
 
-uniform vec3 beam_col : source_color = vec3(0.18, 1.0, 0.34);
-uniform vec3 core_col : source_color = vec3(0.92, 1.0, 0.94);
-uniform float intensity = 6.2;
+uniform vec3 bolt_col : source_color = vec3(0.16, 1.0, 0.34);
+uniform vec3 core_col : source_color = vec3(0.94, 1.0, 0.94);
+uniform float intensity = 8.4;
 uniform float fade = 1.0;
+
+varying float v_along;
+
+void vertex() {
+	// CapsuleMesh height = 14.0 -> local Y in [-7.0..+7.0], +Y is leading bolt nose
+	v_along = clamp((VERTEX.y + 7.0) / 14.0, 0.0, 1.0);
+}
 
 void fragment() {
 	float ndv = clamp(abs(dot(normalize(NORMAL), normalize(VIEW))), 0.0, 1.0);
-	float core = pow(ndv, 3.8);
-	float sheath = pow(ndv, 1.35);
-	float end_taper = smoothstep(0.0, 0.04, UV.y) * (1.0 - smoothstep(0.95, 1.0, UV.y));
-	float pulse = 0.84 + 0.16 * sin(UV.y * 42.0 + TIME * 28.0);
-	vec3 col = mix(beam_col, core_col, core * 0.88);
-	float w = (sheath * 0.58 + core * 1.15) * end_taper * pulse * fade;
+	float tail_taper = smoothstep(0.0, 0.36, v_along);
+	float nose_soft = 1.0 - smoothstep(0.92, 1.0, v_along);
+	float core = pow(ndv, 3.2) * smoothstep(0.16, 0.88, v_along);
+	float sheath = pow(ndv, 1.35) * tail_taper * (0.38 + 0.62 * nose_soft);
+	float pulse = 0.88 + 0.12 * sin(v_along * 18.0 - TIME * 34.0);
+	vec3 col = mix(bolt_col, core_col, clamp(core * 0.92, 0.0, 0.96));
+	float w = (sheath * 0.72 + core * 1.48) * pulse * fade;
 	ALBEDO = col * w * intensity;
-	ALPHA = clamp(sheath * end_taper * fade, 0.0, 1.0);
+	ALPHA = clamp(sheath * fade, 0.0, 1.0);
 }
 """
 
@@ -388,14 +396,15 @@ var _is_mobile: bool = false
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
 var _isd_root: Node3D = null
-var _beam_root: Node3D = null
+var _bolt_root: Node3D = null
+var _flash_root: Node3D = null
 var _bomb_root: Node3D = null
 var _explosion_root: Node3D = null
 var _mist_root: Node3D = null
 
 var _billow_shader: Shader = null
 var _shock_shader: Shader = null
-var _orbital_beam_shader: Shader = null
+var _orbital_bolt_shader: Shader = null
 var _soft_glow_shader: Shader = null
 var _bomb_core_shader: Shader = null
 var _bomb_trail_shader: Shader = null
@@ -403,16 +412,20 @@ var _ash_mist_shader: Shader = null
 
 var _shared_quad_mesh: QuadMesh = null
 var _shared_plane_mesh: PlaneMesh = null
-var _shared_beam_outer_mesh: CylinderMesh = null
-var _shared_beam_core_mesh: CylinderMesh = null
+var _shared_bolt_outer_mesh: CapsuleMesh = null
+var _shared_bolt_core_mesh: CapsuleMesh = null
 var _shared_bomb_sphere_mesh: SphereMesh = null
 var _shared_bomb_trail_mesh: CylinderMesh = null
 
 var _orbital_isds: Array[Dictionary] = []
-var _orbital_beams: Array[Dictionary] = []
-var _orbital_fire_cd: float = 0.48
+var _orbital_bolts: Array[Dictionary] = []
+var _orbital_flashes: Array[Dictionary] = []
+var _orbital_salvo_queue: Array[Dictionary] = []
+var _orbital_fire_cd: float = 0.65
 var _orbital_shot_count: int = 0
+var _orbital_impact_count: int = 0
 var _orbital_rr_idx: int = 0
+var _bolt_sfx_cd: float = 0.0
 
 var _routes: Array[Dictionary] = []
 var _bomber_entries: Array[Dictionary] = []
@@ -446,9 +459,11 @@ func setup(
 	_rng.seed = 420166
 	_sim_t = 0.0
 	_boom_sfx_cd = 0.0
+	_bolt_sfx_cd = 0.0
 	_orbital_shot_count = 0
+	_orbital_impact_count = 0
 	_orbital_rr_idx = 0
-	_orbital_fire_cd = _rng.randf_range(0.38, 0.72)
+	_orbital_fire_cd = _rng.randf_range(0.55, 0.95)
 
 	name = "MandaloreBombardment"
 	position = Vector3.ZERO
@@ -462,9 +477,13 @@ func setup(
 	_isd_root.name = "SkyboxOrbitalISDs"
 	add_child(_isd_root)
 
-	_beam_root = Node3D.new()
-	_beam_root.name = "OrbitalBeamPool"
-	add_child(_beam_root)
+	_bolt_root = Node3D.new()
+	_bolt_root.name = "OrbitalTurbolaserBoltPool"
+	add_child(_bolt_root)
+
+	_flash_root = Node3D.new()
+	_flash_root.name = "OrbitalFlareFlashPool"
+	add_child(_flash_root)
 
 	_bomb_root = Node3D.new()
 	_bomb_root.name = "FallingBombBoltPool"
@@ -479,7 +498,7 @@ func setup(
 	add_child(_mist_root)
 
 	_build_orbital_isds()
-	_build_orbital_beam_pool()
+	_build_orbital_bolt_pool()
 	_build_flight_corridors()
 	_build_bomber_squadrons()
 	_build_bomb_pool()
@@ -497,7 +516,9 @@ func _clear_existing() -> void:
 	_bomber_entries.clear()
 	_bomber_units.clear()
 	_orbital_isds.clear()
-	_orbital_beams.clear()
+	_orbital_bolts.clear()
+	_orbital_flashes.clear()
+	_orbital_salvo_queue.clear()
 	_bomb_pool.clear()
 	_explosion_pool.clear()
 	_mist_mats.clear()
@@ -505,7 +526,8 @@ func _clear_existing() -> void:
 	for ch in get_children():
 		ch.queue_free()
 	_isd_root = null
-	_beam_root = null
+	_bolt_root = null
+	_flash_root = null
 	_bomb_root = null
 	_explosion_root = null
 	_mist_root = null
@@ -518,9 +540,9 @@ func _init_shared_resources() -> void:
 	if _shock_shader == null:
 		_shock_shader = Shader.new()
 		_shock_shader.code = SHOCKWAVE_RING_SHADER
-	if _orbital_beam_shader == null:
-		_orbital_beam_shader = Shader.new()
-		_orbital_beam_shader.code = ORBITAL_BEAM_SHADER
+	if _orbital_bolt_shader == null:
+		_orbital_bolt_shader = Shader.new()
+		_orbital_bolt_shader.code = ORBITAL_BOLT_SHADER
 	if _soft_glow_shader == null:
 		_soft_glow_shader = Shader.new()
 		_soft_glow_shader.code = SOFT_GLOW_BILLBOARD_SHADER
@@ -540,33 +562,29 @@ func _init_shared_resources() -> void:
 	if _shared_plane_mesh == null:
 		_shared_plane_mesh = PlaneMesh.new()
 		_shared_plane_mesh.size = Vector2(2.0, 2.0)
-	if _shared_beam_outer_mesh == null:
-		_shared_beam_outer_mesh = CylinderMesh.new()
-		_shared_beam_outer_mesh.top_radius = 11.5
-		_shared_beam_outer_mesh.bottom_radius = 11.5
-		_shared_beam_outer_mesh.height = 1.0
-		_shared_beam_outer_mesh.radial_segments = 24
-		_shared_beam_outer_mesh.cap_top = false
-		_shared_beam_outer_mesh.cap_bottom = false
-	if _shared_beam_core_mesh == null:
-		_shared_beam_core_mesh = CylinderMesh.new()
-		_shared_beam_core_mesh.top_radius = 4.4
-		_shared_beam_core_mesh.bottom_radius = 4.4
-		_shared_beam_core_mesh.height = 1.0
-		_shared_beam_core_mesh.radial_segments = 24
-		_shared_beam_core_mesh.cap_top = false
-		_shared_beam_core_mesh.cap_bottom = false
+	if _shared_bolt_outer_mesh == null:
+		_shared_bolt_outer_mesh = CapsuleMesh.new()
+		_shared_bolt_outer_mesh.radius = 1.0
+		_shared_bolt_outer_mesh.height = 14.0
+		_shared_bolt_outer_mesh.radial_segments = 24
+		_shared_bolt_outer_mesh.rings = 8
+	if _shared_bolt_core_mesh == null:
+		_shared_bolt_core_mesh = CapsuleMesh.new()
+		_shared_bolt_core_mesh.radius = 0.44
+		_shared_bolt_core_mesh.height = 13.4
+		_shared_bolt_core_mesh.radial_segments = 24
+		_shared_bolt_core_mesh.rings = 6
 	if _shared_bomb_sphere_mesh == null:
 		_shared_bomb_sphere_mesh = SphereMesh.new()
-		_shared_bomb_sphere_mesh.radius = 2.1
-		_shared_bomb_sphere_mesh.height = 4.2
+		_shared_bomb_sphere_mesh.radius = 2.6
+		_shared_bomb_sphere_mesh.height = 5.2
 		_shared_bomb_sphere_mesh.radial_segments = 24
 		_shared_bomb_sphere_mesh.rings = 12
 	if _shared_bomb_trail_mesh == null:
 		_shared_bomb_trail_mesh = CylinderMesh.new()
-		_shared_bomb_trail_mesh.top_radius = 1.45
-		_shared_bomb_trail_mesh.bottom_radius = 0.18
-		_shared_bomb_trail_mesh.height = 24.0
+		_shared_bomb_trail_mesh.top_radius = 1.85
+		_shared_bomb_trail_mesh.bottom_radius = 0.22
+		_shared_bomb_trail_mesh.height = 32.0
 		_shared_bomb_trail_mesh.radial_segments = 24
 		_shared_bomb_trail_mesh.cap_top = false
 		_shared_bomb_trail_mesh.cap_bottom = false
@@ -578,47 +596,39 @@ func _tint_orbital_isd(node: Node, hull_tint: Color) -> void:
 			for s in range(mi.mesh.get_surface_count()):
 				var mat := mi.get_active_material(s)
 				var mlow: String = mat.resource_name.to_lower() if mat != null else ""
-				var is_emissive: bool = false
+				var is_pure_emissive: bool = false
+				var src_std: StandardMaterial3D = null
 				if mat is StandardMaterial3D:
 					var orig := mat as StandardMaterial3D
-					is_emissive = (
+					is_pure_emissive = (
 						orig.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED
-						or (("glow" in mlow) or ("window" in mlow) or ("light" in mlow) or ("engine" in mlow))
-					)
-				var sm := StandardMaterial3D.new()
-				if is_emissive and not (mat is StandardMaterial3D and (mat as StandardMaterial3D).albedo_texture != null):
-					sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-					sm.albedo_color = Color(0.55, 0.88, 1.0)
-					sm.emission_enabled = true
-					sm.emission = Color(0.36, 0.78, 0.98)
-					sm.emission_energy_multiplier = 1.5
+						or (("glow" in mlow) or ("engine" in mlow))
+					) and orig.albedo_texture == null
+					src_std = orig.duplicate() as StandardMaterial3D
 				else:
-					# Matte brooding dark stormy imperial gunmetal: strip mirror metallic/sky blotches,
-					# while preserving hull panel albedo, normal greebles, and pinhole window emission maps.
-					if mat is StandardMaterial3D:
-						var orig_s := mat as StandardMaterial3D
-						if orig_s.albedo_texture != null:
-							sm.albedo_texture = orig_s.albedo_texture
-						if orig_s.normal_enabled and orig_s.normal_texture != null:
-							sm.normal_enabled = true
-							sm.normal_texture = orig_s.normal_texture
-							sm.normal_scale = 0.85
-						if orig_s.emission_enabled and orig_s.emission_texture != null:
-							sm.emission_enabled = true
-							sm.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
-							sm.emission_texture = orig_s.emission_texture
-							sm.emission = Color(0.86, 0.92, 1.0)
-							sm.emission_energy_multiplier = 1.15
-					sm.albedo_color = hull_tint
-					sm.metallic_texture = null
-					sm.roughness_texture = null
-					sm.metallic = 0.12
-					sm.roughness = 0.94
-					sm.metallic_specular = 0.08
-					sm.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
-					sm.clearcoat_enabled = false
-					sm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-				mi.set_surface_override_material(s, sm)
+					src_std = StandardMaterial3D.new()
+					src_std.albedo_color = hull_tint
+					src_std.roughness = 0.92
+					src_std.metallic = 0.14
+				if is_pure_emissive:
+					var em := StandardMaterial3D.new()
+					em.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+					em.albedo_color = Color(0.46, 0.72, 0.88)
+					em.emission_enabled = true
+					em.emission = Color(0.28, 0.62, 0.84)
+					em.emission_energy_multiplier = 1.15
+					mi.set_surface_override_material(s, em)
+				else:
+					src_std.albedo_color = Color(
+						src_std.albedo_color.r * hull_tint.r,
+						src_std.albedo_color.g * hull_tint.g,
+						src_std.albedo_color.b * hull_tint.b,
+						src_std.albedo_color.a
+					)
+					var atmo_mat: ShaderMaterial = CinemaFX.make_distant_atmo_ship_material(
+						src_std, Color(0.24, 0.16, 0.14), 0.56, 0.58, 0.54
+					)
+					mi.set_surface_override_material(s, atmo_mat)
 	for ch in node.get_children():
 		_tint_orbital_isd(ch, hull_tint)
 
@@ -664,33 +674,33 @@ func _make_glow_billboard(parent: Node3D, node_name: String, local_pos: Vector3,
 	return {"node": mi, "mat": mat}
 
 func _build_orbital_isds() -> void:
-	# 4 asymmetric looming Imperial Star Destroyers staggered in depth, altitude, scale & heading
-	# so they hover like a real menacing orbital assault fleet above the shattered Sundari Dome.
+	# 4 asymmetric looming Imperial Star Destroyers staggered high & wide above the 3,800m Sundari megacity
+	# with zero overlap so they dwarf even the colossal ruined metropolis.
 	# isd.glb bow points along +Z; positive rotation_degrees.x pitches nose down toward Sundari.
 	var isd_specs: Array = [
 		{
-			"pos": Vector3(-1150.0, 690.0, -1750.0),
-			"ext": 1420.0,
-			"rot": Vector3(13.0, 26.0, -4.0),
-			"tint": Color(0.34, 0.36, 0.40),
+			"pos": Vector3(-2680.0, 1540.0, -4080.0),
+			"ext": 3050.0,
+			"rot": Vector3(11.0, 24.0, -3.5),
+			"tint": Color(0.76, 0.78, 0.82),
 		},
 		{
-			"pos": Vector3(-240.0, 960.0, -2550.0),
-			"ext": 1180.0,
-			"rot": Vector3(11.0, -14.0, 2.0),
-			"tint": Color(0.30, 0.32, 0.36),
+			"pos": Vector3(-540.0, 1980.0, -5420.0),
+			"ext": 2850.0,
+			"rot": Vector3(10.0, -12.0, 2.0),
+			"tint": Color(0.70, 0.72, 0.76),
 		},
 		{
-			"pos": Vector3(780.0, 740.0, -2080.0),
-			"ext": 1320.0,
-			"rot": Vector3(12.0, -34.0, 5.0),
-			"tint": Color(0.32, 0.34, 0.38),
+			"pos": Vector3(1920.0, 1620.0, -4420.0),
+			"ext": 2950.0,
+			"rot": Vector3(12.0, -32.0, 4.0),
+			"tint": Color(0.74, 0.76, 0.80),
 		},
 		{
-			"pos": Vector3(1880.0, 930.0, -2680.0),
-			"ext": 980.0,
-			"rot": Vector3(10.0, -52.0, -2.0),
-			"tint": Color(0.28, 0.30, 0.34),
+			"pos": Vector3(3920.0, 2040.0, -5720.0),
+			"ext": 2480.0,
+			"rot": Vector3(9.0, -46.0, -2.5),
+			"tint": Color(0.68, 0.70, 0.74),
 		},
 	]
 	var has_isd_glb: bool = ResourceLoader.exists("res://assets/fotg/isd.glb")
@@ -714,16 +724,16 @@ func _build_orbital_isds() -> void:
 			CinemaFX._disable_shadow_recursive(isd_mdl)
 			holder.add_child(isd_mdl)
 
-		# Subtle cyan bridge command deck & stern sublight engine glows (zero hard quad edges)
+		# Subtle atmospheric-toned bridge deck & stern sublight engine glows (zero neon blowout)
 		_make_glow_billboard(
 			holder,
 			"GlowBridge_%d" % i,
 			Vector3(0.0, iext * 0.088, -iext * 0.315),
-			Vector2(iext * 0.056, iext * 0.018),
-			Color(0.82, 0.96, 1.0),
-			Color(0.20, 0.72, 0.96),
-			2.1,
-			0.28
+			Vector2(iext * 0.048, iext * 0.015),
+			Color(0.74, 0.88, 0.96),
+			Color(0.22, 0.56, 0.76),
+			1.35,
+			0.22
 		)
 		for ei in range(3):
 			var ex: float = float(ei - 1) * iext * 0.068
@@ -731,18 +741,19 @@ func _build_orbital_isds() -> void:
 				holder,
 				"GlowEngine_%d_%d" % [i, ei],
 				Vector3(ex, -iext * 0.012, -iext * 0.475),
-				Vector2(iext * 0.048, iext * 0.048),
-				Color(0.84, 0.96, 1.0),
-				Color(0.18, 0.68, 0.96),
-				1.9,
-				0.18
+				Vector2(iext * 0.040, iext * 0.040),
+				Color(0.76, 0.88, 0.96),
+				Color(0.20, 0.54, 0.76),
+				1.25,
+				0.15
 			)
 
-		# Local ventral turbolaser battery hardpoints along hull underside
+		# 4 ventral turbolaser battery hardpoints along hull underside for staggered salvos
 		var muzzle_locals: Array[Vector3] = [
-			Vector3(-iext * 0.095, -iext * 0.048, iext * 0.08),
-			Vector3(iext * 0.095, -iext * 0.048, iext * 0.08),
-			Vector3(0.0, -iext * 0.046, iext * 0.22),
+			Vector3(-iext * 0.105, -iext * 0.048, iext * 0.06),
+			Vector3(iext * 0.105, -iext * 0.048, iext * 0.06),
+			Vector3(-iext * 0.055, -iext * 0.046, iext * 0.21),
+			Vector3(iext * 0.055, -iext * 0.046, iext * 0.21),
 		]
 		_orbital_isds.append({
 			"node": holder,
@@ -751,92 +762,153 @@ func _build_orbital_isds() -> void:
 			"muzzles": muzzle_locals,
 		})
 
-func _build_orbital_beam_pool() -> void:
-	var pool_cnt: int = 6 if _is_mobile else 8
+func _build_orbital_bolt_pool() -> void:
+	# Pre-allocated pool of 16 desktop / 12 mobile discrete emerald-green orbital turbolaser bolts
+	# (NO continuous vertical beams!) plus pooled muzzle & ground impact flash billboards.
+	var pool_cnt: int = 12 if _is_mobile else 16
+	var outer_mat := ShaderMaterial.new()
+	outer_mat.shader = _orbital_bolt_shader
+	outer_mat.set_shader_parameter("bolt_col", Color(0.16, 1.0, 0.34))
+	outer_mat.set_shader_parameter("core_col", Color(0.92, 1.0, 0.94))
+	outer_mat.set_shader_parameter("intensity", 8.2)
+	outer_mat.set_shader_parameter("fade", 1.0)
+
+	var core_mat := ShaderMaterial.new()
+	core_mat.shader = _orbital_bolt_shader
+	core_mat.set_shader_parameter("bolt_col", Color(0.64, 1.0, 0.70))
+	core_mat.set_shader_parameter("core_col", Color(1.0, 1.0, 0.98))
+	core_mat.set_shader_parameter("intensity", 12.4)
+	core_mat.set_shader_parameter("fade", 1.0)
+
 	for i in range(pool_cnt):
 		var root := Node3D.new()
-		root.name = "OrbitalBeamSlot_%d" % i
+		root.name = "OrbitalTurbolaserBolt_%d" % i
 		root.visible = false
-		_beam_root.add_child(root)
-
-		var outer_mat := ShaderMaterial.new()
-		outer_mat.shader = _orbital_beam_shader
-		outer_mat.set_shader_parameter("beam_col", Color(0.18, 1.0, 0.34))
-		outer_mat.set_shader_parameter("core_col", Color(0.90, 1.0, 0.92))
-		outer_mat.set_shader_parameter("intensity", 5.8)
-		outer_mat.set_shader_parameter("fade", 0.0)
-
-		var core_mat := ShaderMaterial.new()
-		core_mat.shader = _orbital_beam_shader
-		core_mat.set_shader_parameter("beam_col", Color(0.62, 1.0, 0.68))
-		core_mat.set_shader_parameter("core_col", Color(1.0, 1.0, 0.98))
-		core_mat.set_shader_parameter("intensity", 9.6)
-		core_mat.set_shader_parameter("fade", 0.0)
+		_bolt_root.add_child(root)
 
 		var outer_mi := MeshInstance3D.new()
-		outer_mi.name = "BeamOuter_%d" % i
-		outer_mi.mesh = _shared_beam_outer_mesh
+		outer_mi.name = "BoltOuter_%d" % i
+		outer_mi.mesh = _shared_bolt_outer_mesh
 		outer_mi.material_override = outer_mat
 		outer_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(outer_mi)
 
 		var core_mi := MeshInstance3D.new()
-		core_mi.name = "BeamCore_%d" % i
-		core_mi.mesh = _shared_beam_core_mesh
+		core_mi.name = "BoltCore_%d" % i
+		core_mi.mesh = _shared_bolt_core_mesh
 		core_mi.material_override = core_mat
 		core_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(core_mi)
 
-		var muzzle_g: Dictionary = _make_glow_billboard(
+		var trail_g: Dictionary = _make_glow_billboard(
 			root,
-			"FlareMuzzle_%d" % i,
-			Vector3.ZERO,
-			Vector2(52.0, 52.0),
-			Color(0.96, 1.0, 0.96),
-			Color(0.24, 1.0, 0.38),
-			7.0,
-			0.75
-		)
-		var impact_g: Dictionary = _make_glow_billboard(
-			root,
-			"FlareImpact_%d" % i,
-			Vector3.ZERO,
-			Vector2(88.0, 88.0),
-			Color(1.0, 0.96, 0.72),
-			Color(0.36, 1.0, 0.34),
-			7.8,
-			0.82
+			"FlareBoltHead_%d" % i,
+			Vector3(0.0, 2.8, 0.0),
+			Vector2(26.0, 26.0),
+			Color(0.96, 1.0, 0.94),
+			Color(0.20, 1.0, 0.36),
+			6.4,
+			0.55
 		)
 
-		_orbital_beams.append({
+		_orbital_bolts.append({
 			"root": root,
 			"outer_mi": outer_mi,
 			"core_mi": core_mi,
-			"outer_mat": outer_mat,
-			"core_mat": core_mat,
-			"muzzle_node": muzzle_g["node"],
-			"muzzle_mat": muzzle_g["mat"],
-			"impact_node": impact_g["node"],
-			"impact_mat": impact_g["mat"],
+			"head_node": trail_g["node"],
+			"active": false,
+			"pos": Vector3.ZERO,
+			"vel": Vector3.DOWN,
+			"bolt_len": 70.0,
+			"bolt_rad": 4.4,
+			"age": 0.0,
+			"allow_sfx": true,
+		})
+
+	var flash_cnt: int = 6 if _is_mobile else 10
+	for fi in range(flash_cnt):
+		var fl_g: Dictionary = _make_glow_billboard(
+			_flash_root,
+			"FlareOrbitalFlash_%d" % fi,
+			Vector3.ZERO,
+			Vector2(80.0, 80.0),
+			Color(0.98, 1.0, 0.90),
+			Color(0.28, 1.0, 0.36),
+			8.0,
+			0.78
+		)
+		var fnode: Node3D = fl_g["node"] as Node3D
+		fnode.visible = false
+		_orbital_flashes.append({
+			"node": fnode,
+			"mat": fl_g["mat"],
 			"active": false,
 			"age": 0.0,
 			"dur": 0.42,
+			"sz0": 60.0,
+			"sz1": 150.0,
 		})
 
-func _orient_beam_cylinder(mi: MeshInstance3D, p0: Vector3, p1: Vector3, width_scale: float) -> void:
-	var diff: Vector3 = p1 - p0
-	var dlen: float = diff.length()
-	if dlen < 0.1:
-		return
-	var d: Vector3 = diff / dlen
+func _orient_bolt_slot(slot: Dictionary) -> void:
+	var b_root: Node3D = slot["root"] as Node3D
+	var pos: Vector3 = slot["pos"] as Vector3
+	var vel: Vector3 = slot["vel"] as Vector3
+	var d: Vector3 = vel.normalized()
+	if d.length_squared() < 0.0001:
+		d = Vector3.DOWN
 	var ref_v: Vector3 = Vector3.UP if absf(d.y) < 0.94 else Vector3.RIGHT
 	var rt: Vector3 = ref_v.cross(d).normalized()
 	var fw: Vector3 = rt.cross(d).normalized()
-	var basis_m := Basis(rt * width_scale, d * dlen, fw * width_scale)
-	mi.transform = Transform3D(basis_m, (p0 + p1) * 0.5)
+	var b_len: float = float(slot["bolt_len"])
+	var b_rad: float = float(slot["bolt_rad"])
+	b_root.transform = Transform3D(Basis(rt, d, fw).orthonormalized(), pos)
+	var len_sc: float = b_len / 14.0
+	(slot["outer_mi"] as MeshInstance3D).scale = Vector3(b_rad, len_sc, b_rad)
+	(slot["core_mi"] as MeshInstance3D).scale = Vector3(b_rad, len_sc, b_rad)
+	var head_n: Node3D = slot["head_node"] as Node3D
+	head_n.position = Vector3(0.0, b_len * 0.36, 0.0)
+	var hsz: float = b_rad * 6.2
+	head_n.scale = Vector3(hsz, hsz, 1.0)
 
-func _fire_orbital_barrage(isd_idx: int = -1, target_override: Vector3 = Vector3(99999.0, 0.0, 0.0), start_age: float = 0.0, allow_sfx: bool = true) -> void:
-	if _orbital_isds.is_empty() or _orbital_beams.is_empty():
+func _spawn_orbital_flash(world_pos: Vector3, sz0: float, sz1: float, dur: float, core_c: Color, halo_c: Color, inten: float) -> void:
+	if _orbital_flashes.is_empty():
+		return
+	var chosen: Dictionary = _orbital_flashes[0]
+	var max_age: float = -1.0
+	for fl in _orbital_flashes:
+		if not bool(fl["active"]):
+			chosen = fl
+			break
+		if float(fl["age"]) > max_age:
+			max_age = float(fl["age"])
+			chosen = fl
+	chosen["active"] = true
+	chosen["age"] = 0.0
+	chosen["dur"] = maxf(0.12, dur)
+	chosen["sz0"] = sz0
+	chosen["sz1"] = sz1
+	var fn: Node3D = chosen["node"] as Node3D
+	var fm: ShaderMaterial = chosen["mat"] as ShaderMaterial
+	fn.visible = true
+	fn.position = world_pos
+	fn.scale = Vector3(sz0, sz0, 1.0)
+	fm.set_shader_parameter("core_col", core_c)
+	fm.set_shader_parameter("halo_col", halo_c)
+	fm.set_shader_parameter("intensity", inten)
+	fm.set_shader_parameter("fade", 1.0)
+
+func _pick_megacity_target(origin_w: Vector3) -> Vector3:
+	var ang: float = _rng.randf_range(0.0, TAU)
+	var rad: float = _rng.randf_range(180.0, 1780.0)
+	var bias_x: float = clampf(origin_w.x * 0.32, -980.0, 980.0)
+	return Vector3(
+		clampf(bias_x + cos(ang) * rad * 0.85, -1820.0, 1820.0),
+		GROUND_Y,
+		clampf(SUNDARI_CENTER.z + sin(ang) * rad * 0.90, -3520.0, -180.0)
+	)
+
+func _queue_orbital_salvo(isd_idx: int = -1, allow_sfx: bool = true) -> void:
+	if _orbital_isds.is_empty():
 		return
 	var chosen_isd_idx: int = isd_idx
 	if chosen_isd_idx < 0 or chosen_isd_idx >= _orbital_isds.size():
@@ -846,111 +918,117 @@ func _fire_orbital_barrage(isd_idx: int = -1, target_override: Vector3 = Vector3
 	var isd_node: Node3D = isd_d["node"] as Node3D
 	if isd_node == null or not is_instance_valid(isd_node):
 		return
+	var base_target: Vector3 = _pick_megacity_target(isd_node.position)
+	var salvo_n: int = _rng.randi_range(3, 4 if _is_mobile else 5)
+	var m_start: int = _rng.randi_range(0, 3)
+	for si in range(salvo_n):
+		var jitter_t := Vector3(_rng.randf_range(-165.0, 165.0), 0.0, _rng.randf_range(-165.0, 165.0))
+		var t_pt := Vector3(
+			clampf(base_target.x + jitter_t.x, -1850.0, 1850.0),
+			GROUND_Y,
+			clampf(base_target.z + jitter_t.z, -3560.0, -140.0)
+		)
+		var delay_s: float = float(si) * _rng.randf_range(0.14, 0.21)
+		if si == 0:
+			_launch_orbital_bolt(chosen_isd_idx, (m_start + si) % 4, t_pt, 0.0, allow_sfx)
+		else:
+			_orbital_salvo_queue.append({
+				"delay": delay_s,
+				"isd_idx": chosen_isd_idx,
+				"muzzle_idx": (m_start + si) % 4,
+				"target": t_pt,
+				"allow_sfx": allow_sfx,
+			})
+
+func _launch_orbital_bolt(isd_idx: int, muzzle_idx: int, target_w: Vector3, pre_frac: float = 0.0, allow_sfx: bool = true) -> void:
+	if _orbital_isds.is_empty() or _orbital_bolts.is_empty():
+		return
+	var isd_d: Dictionary = _orbital_isds[isd_idx % _orbital_isds.size()]
+	var isd_node: Node3D = isd_d["node"] as Node3D
+	if isd_node == null or not is_instance_valid(isd_node):
+		return
 	var muzzles: Array = isd_d["muzzles"] as Array
-	var m_local: Vector3 = muzzles[_rng.randi_range(0, muzzles.size() - 1)] as Vector3
+	var m_local: Vector3 = muzzles[muzzle_idx % muzzles.size()] as Vector3
 	var origin_w: Vector3 = isd_node.transform * m_local
 
-	var target_w: Vector3 = target_override
-	if target_override.x > 90000.0:
-		var ang: float = _rng.randf_range(0.0, TAU)
-		var rad: float = _rng.randf_range(95.0, 620.0)
-		var bias_x: float = clampf(origin_w.x * 0.24, -260.0, 260.0)
-		target_w = Vector3(
-			clampf(bias_x + cos(ang) * rad, -740.0, 740.0),
-			GROUND_Y,
-			clampf(SUNDARI_CENTER.z + sin(ang) * rad * 0.86, -1180.0, -190.0)
-		)
-
-	# Pick an inactive beam slot, or recycle the oldest active slot cleanly
-	var slot: Dictionary = _orbital_beams[0]
+	# Pick an inactive bolt slot, or recycle the oldest active slot cleanly
+	var slot: Dictionary = _orbital_bolts[0]
 	var best_age: float = -1.0
-	var found_free: bool = false
-	for b in _orbital_beams:
+	for b in _orbital_bolts:
 		if not bool(b["active"]):
 			slot = b
-			found_free = true
 			break
 		if float(b["age"]) > best_age:
 			best_age = float(b["age"])
 			slot = b
-	if not found_free:
-		slot["active"] = false
 
-	var b_root: Node3D = slot["root"] as Node3D
-	b_root.visible = true
-	var dur_val: float = _rng.randf_range(0.62, 0.88)
+	var dir_v: Vector3 = (target_w - origin_w).normalized()
+	var spd: float = _rng.randf_range(820.0, 1050.0)
+	var b_len: float = _rng.randf_range(55.0, 85.0)
+	var b_rad: float = _rng.randf_range(4.0, 5.2)
+	var spawn_pos: Vector3 = origin_w.lerp(target_w, clampf(pre_frac, 0.0, 0.88))
+	if spawn_pos.y < GROUND_Y + 45.0:
+		spawn_pos.y = GROUND_Y + 45.0
+
 	slot["active"] = true
-	slot["age"] = clampf(start_age, 0.0, dur_val * 0.85)
-	slot["dur"] = dur_val
-
-	_orient_beam_cylinder(slot["outer_mi"] as MeshInstance3D, origin_w, target_w, 1.0)
-	_orient_beam_cylinder(slot["core_mi"] as MeshInstance3D, origin_w, target_w, 1.0)
-	(slot["muzzle_node"] as Node3D).position = origin_w
-	(slot["impact_node"] as Node3D).position = target_w + Vector3(0.0, 6.0, 0.0)
-	_sync_orbital_beam_visual(slot)
+	slot["pos"] = spawn_pos
+	slot["vel"] = dir_v * spd
+	slot["bolt_len"] = b_len
+	slot["bolt_rad"] = b_rad
+	slot["age"] = pre_frac * 2.0
+	slot["allow_sfx"] = allow_sfx
+	(slot["root"] as Node3D).visible = true
+	_orient_bolt_slot(slot)
 
 	_orbital_shot_count += 1
 
-	var b_dir: Vector3 = (target_w - origin_w).normalized()
-	if _vfx != null and is_instance_valid(_vfx) and start_age <= 0.01:
-		_vfx.fire_bolt(origin_w, b_dir, 1450.0, Color(0.22, 1.0, 0.36), 5.4, 3.0, "empire", 0.0, false)
-		if (_orbital_shot_count % 2) == 0:
-			_vfx.spawn_explosion(target_w + Vector3(0.0, 4.0, 0.0), 1.85, Color(0.54, 1.0, 0.36), false)
-
-	# Every 5th orbital impact ignites a fresh perimeter mushroom burst for living ground devastation
-	if start_age <= 0.01 and (_orbital_shot_count % 5) == 0:
-		_spawn_mushroom_explosion(Vector3(target_w.x, GROUND_Y + 0.5, target_w.z), _rng.randf_range(0.84, 1.06), 0.0, allow_sfx)
-
-	if allow_sfx and start_age <= 0.01 and DisplayServer.get_name() != "headless":
-		FlightAudio.play_sfx_3d(target_w, "turbolaser", -7.5, 1150.0)
-
-func _sync_orbital_beam_visual(slot: Dictionary) -> void:
-	var age: float = float(slot["age"])
-	var dur: float = maxf(0.05, float(slot["dur"]))
-	var u: float = clampf(age / dur, 0.0, 1.0)
-	var env: float = 1.0 if u < 0.25 else pow(1.0 - (u - 0.25) / 0.75, 1.55)
-	(slot["outer_mat"] as ShaderMaterial).set_shader_parameter("fade", env)
-	(slot["core_mat"] as ShaderMaterial).set_shader_parameter("fade", env)
-	(slot["muzzle_mat"] as ShaderMaterial).set_shader_parameter("fade", env)
-	(slot["impact_mat"] as ShaderMaterial).set_shader_parameter("fade", env)
-	var imp_sz: float = lerpf(62.0, 118.0, pow(u, 0.45))
-	(slot["impact_node"] as Node3D).scale = Vector3(imp_sz, imp_sz, 1.0)
+	if pre_frac <= 0.01:
+		_spawn_orbital_flash(
+			origin_w,
+			64.0,
+			112.0,
+			0.24,
+			Color(0.96, 1.0, 0.96),
+			Color(0.20, 1.0, 0.36),
+			7.4
+		)
 
 func _build_flight_corridors() -> void:
-	# 3 sweeping curved oval/racetrack bombing corridors passing directly over Sundari Dome & flanks.
+	# 3 expanded sweeping oval bombing corridors spanning the 3,800m Sundari megacity & broken arches
+	# (radii ~1150-1720m, altitude 260-440m weaving dramatically between/above the ruined skyline!).
 	_routes = [
 		{
-			"center": Vector3(-35.0, 176.0, -520.0),
-			"rx": 465.0,
-			"rz": 430.0,
+			"center": Vector3(-80.0, 305.0, -1520.0),
+			"rx": 1280.0,
+			"rz": 1160.0,
 			"yaw_rad": deg_to_rad(10.0),
-			"alt_amp": 16.0,
+			"alt_amp": 36.0,
 			"alt_phase": 0.0,
 			"dir": 1.0,
-			"speed": 86.0,
-			"start_u": 0.23,
+			"speed": 118.0,
+			"start_u": 0.21,
 		},
 		{
-			"center": Vector3(-285.0, 204.0, -600.0),
-			"rx": 435.0,
-			"rz": 485.0,
+			"center": Vector3(-520.0, 380.0, -1960.0),
+			"rx": 1540.0,
+			"rz": 1460.0,
 			"yaw_rad": deg_to_rad(22.0),
-			"alt_amp": 18.0,
+			"alt_amp": 42.0,
 			"alt_phase": 1.15,
 			"dir": 1.0,
-			"speed": 81.0,
-			"start_u": 0.14,
+			"speed": 112.0,
+			"start_u": 0.16,
 		},
 		{
-			"center": Vector3(265.0, 192.0, -565.0),
-			"rx": 445.0,
-			"rz": 470.0,
+			"center": Vector3(540.0, 345.0, -1820.0),
+			"rx": 1680.0,
+			"rz": 1420.0,
 			"yaw_rad": deg_to_rad(-24.0),
-			"alt_amp": 17.0,
+			"alt_amp": 38.0,
 			"alt_phase": 2.35,
 			"dir": -1.0,
-			"speed": 92.0,
-			"start_u": 0.34,
+			"speed": 124.0,
+			"start_u": 0.33,
 		},
 	]
 	for r in _routes:
@@ -959,7 +1037,7 @@ func _build_flight_corridors() -> void:
 		# Ramanujan ellipse perimeter approximation for accurate m/s speed conversion
 		var h_term: float = pow((rx - rz) / maxf(1.0, rx + rz), 2.0)
 		var perim: float = PI * (rx + rz) * (1.0 + (3.0 * h_term) / (10.0 + sqrt(4.0 - 3.0 * h_term)))
-		r["perim"] = maxf(600.0, perim)
+		r["perim"] = maxf(1200.0, perim)
 
 func _sample_corridor(route_idx: int, u_val: float) -> Vector3:
 	var r: Dictionary = _routes[route_idx % _routes.size()]
@@ -976,7 +1054,7 @@ func _sample_corridor(route_idx: int, u_val: float) -> Vector3:
 	var sy: float = sin(yaw)
 	var wx: float = ctr.x + lx * cy - lz * sy
 	var wz: float = ctr.z + lx * sy + lz * cy
-	var wy: float = clampf(ctr.y + sin(theta * 2.0 + float(r["alt_phase"])) * float(r["alt_amp"]), 155.0, 225.0)
+	var wy: float = clampf(ctr.y + sin(theta * 2.0 + float(r["alt_phase"])) * float(r["alt_amp"]), 260.0, 440.0)
 	return Vector3(wx, wy, wz)
 
 func _compute_bomber_pose(route_idx: int, u_val: float, form_offset: Vector3, descent_t: float) -> Dictionary:
@@ -1033,9 +1111,9 @@ func _build_bomber_squadrons() -> void:
 	var per_wing: int = 3 if _is_mobile else 4
 	var wing_offsets: Array[Vector3] = [
 		Vector3(0.0, 0.0, 0.0),
-		Vector3(-42.0, 6.0, -34.0),
-		Vector3(42.0, 5.0, -34.0),
-		Vector3(82.0, 12.0, -68.0),
+		Vector3(-56.0, 8.0, -46.0),
+		Vector3(56.0, 7.0, -46.0),
+		Vector3(110.0, 15.0, -90.0),
 	]
 	var parent_n: Node3D = _surface_root if (_surface_root != null and is_instance_valid(_surface_root)) else self
 	var player_ref: Node3D = null
@@ -1389,7 +1467,7 @@ func _spawn_mushroom_explosion(world_pos: Vector3, scale_mul: float = 1.0, start
 
 	chosen["active"] = true
 	chosen["age"] = clampf(start_age, 0.0, EXPLOSION_DURATION - 0.1)
-	chosen["scale"] = clampf(scale_mul, 0.65, 1.50)
+	chosen["scale"] = clampf(scale_mul, 0.85, 2.25)
 	chosen["base_pos"] = Vector3(world_pos.x, -131.5, world_pos.z)
 
 	var root: Node3D = chosen["root"] as Node3D
@@ -1534,17 +1612,17 @@ func _update_explosion_slot(slot: Dictionary, dt: float) -> void:
 			omni.light_energy = 0.0
 
 func _build_ash_mist_sheets() -> void:
-	# Wide translucent horizontal soft-noise mist layers skimming around the ruined Sundari perimeter.
+	# Wide translucent horizontal soft-noise mist layers skimming around the 3,800m ruined Sundari perimeter.
 	var mob_flag: float = 1.0 if _is_mobile else 0.0
 	var mist_specs: Array = [
-		[Vector3(-340.0, -108.0, -390.0), 540.0, 0.25, 1.1],
-		[Vector3(360.0, -102.0, -420.0), 580.0, 0.24, 2.7],
-		[Vector3(-420.0, -92.0, -680.0), 620.0, 0.26, 4.3],
-		[Vector3(410.0, -96.0, -720.0), 600.0, 0.25, 5.9],
-		[Vector3(10.0, -114.0, -240.0), 500.0, 0.22, 7.4],
-		[Vector3(-190.0, -84.0, -860.0), 640.0, 0.26, 9.2],
-		[Vector3(220.0, -80.0, -890.0), 640.0, 0.24, 11.5],
-		[Vector3(-85.0, -112.0, -490.0), 440.0, 0.20, 13.8],
+		[Vector3(-920.0, -96.0, -760.0), 1250.0, 0.24, 1.1],
+		[Vector3(960.0, -92.0, -820.0), 1320.0, 0.23, 2.7],
+		[Vector3(-1280.0, -82.0, -1820.0), 1480.0, 0.25, 4.3],
+		[Vector3(1240.0, -86.0, -1960.0), 1450.0, 0.24, 5.9],
+		[Vector3(20.0, -108.0, -360.0), 1150.0, 0.21, 7.4],
+		[Vector3(-680.0, -78.0, -2780.0), 1520.0, 0.25, 9.2],
+		[Vector3(740.0, -76.0, -2840.0), 1520.0, 0.23, 11.5],
+		[Vector3(-240.0, -104.0, -1380.0), 1080.0, 0.19, 13.8],
 	]
 	var cnt: int = 5 if _is_mobile else mist_specs.size()
 	for i in range(cnt):
@@ -1571,20 +1649,31 @@ func _build_ash_mist_sheets() -> void:
 		_mist_root.add_child(mi)
 
 func _prewarm_apocalypse() -> void:
-	# 1. Start 3 staggered live mushroom explosions framing the outer flanks of Sundari Dome (r >= 475..620m)
-	#    so the central geodesic dome silhouette and all 4 orbital ISDs remain crystal clear!
-	_spawn_mushroom_explosion(Vector3(-475.0, -131.5, -520.0), 1.02, 1.6, false)
-	_spawn_mushroom_explosion(Vector3(510.0, -131.5, -595.0), 1.08, 3.8, false)
-	_spawn_mushroom_explosion(Vector3(-390.0, -131.5, -1040.0), 1.15, 6.8, false)
+	# 1. Start 4 staggered live mushroom explosions across the 3,800m Sundari megacity flanks & interior
+	#    while keeping the front breach canyon, Hero Meridian Arch, and all 4 orbital ISDs crystal clear!
+	_spawn_mushroom_explosion(Vector3(-880.0, -131.5, -1080.0), 1.55, 1.6, false)
+	_spawn_mushroom_explosion(Vector3(960.0, -131.5, -1240.0), 1.68, 3.8, false)
+	_spawn_mushroom_explosion(Vector3(-760.0, -131.5, -2420.0), 1.85, 6.4, false)
+	_spawn_mushroom_explosion(Vector3(640.0, -131.5, -2180.0), 1.62, 2.4, false)
 
-	# 2. Start 3 staggered active orbital ISD green turbolaser beams slicing down into Mandalore craters
-	_fire_orbital_barrage(0, Vector3(-340.0, GROUND_Y, -640.0), 0.04, false)
-	_fire_orbital_barrage(1, Vector3(115.0, GROUND_Y, -890.0), 0.18, false)
-	_fire_orbital_barrage(2, Vector3(385.0, GROUND_Y, -680.0), 0.32, false)
+	# 2. Pre-launch 8 discrete emerald-green turbolaser bolts staggered in mid-flight across the stormy sky
+	#    from all 4 orbital Star Destroyers (NO continuous vertical beams!)
+	var pre_bolts: Array = [
+		[0, 0, Vector3(-1120.0, GROUND_Y, -1480.0), 0.22],
+		[0, 2, Vector3(-940.0, GROUND_Y, -1620.0), 0.58],
+		[1, 1, Vector3(-280.0, GROUND_Y, -2140.0), 0.34],
+		[1, 3, Vector3(140.0, GROUND_Y, -2380.0), 0.72],
+		[2, 0, Vector3(720.0, GROUND_Y, -1540.0), 0.28],
+		[2, 2, Vector3(960.0, GROUND_Y, -1760.0), 0.64],
+		[3, 1, Vector3(1480.0, GROUND_Y, -2420.0), 0.42],
+		[3, 3, Vector3(1180.0, GROUND_Y, -2060.0), 0.78],
+	]
+	for pb in pre_bolts:
+		_launch_orbital_bolt(int(pb[0]), int(pb[1]), pb[2] as Vector3, float(pb[3]), false)
 
-	# 3. Start 3 bombers mid-drop with 3 bombs visibly falling down toward Sundari
+	# 3. Start 3 bombers mid-drop with 3 bombs visibly falling down toward the 3,800m megacity
 	var per_wing: int = 3 if _is_mobile else 4
-	var pre_falls: Array[float] = [0.55, 1.25, 1.95]
+	var pre_falls: Array[float] = [0.65, 1.45, 2.25]
 	for wi in range(3):
 		var b_idx: int = wi * per_wing
 		if b_idx < _bomber_entries.size():
@@ -1592,7 +1681,7 @@ func _prewarm_apocalypse() -> void:
 			var bomber: AiSquadronShip = entry["unit"] as AiSquadronShip
 			if bomber != null and is_instance_valid(bomber) and bomber.alive:
 				var drop_origin: Vector3 = bomber.position - Vector3(0.0, 5.5, 0.0)
-				var drop_vel: Vector3 = bomber.velocity_world * 0.58 + Vector3(0.0, -26.0, 0.0)
+				var drop_vel: Vector3 = bomber.velocity_world * 0.58 + Vector3(0.0, -28.0, 0.0)
 				_spawn_falling_bomb(drop_origin, drop_vel, pre_falls[wi])
 				entry["salvo_left"] = 1
 				entry["salvo_cd"] = 0.42 + float(wi) * 0.25
@@ -1603,22 +1692,75 @@ func update_bombardment(delta: float, paused: bool = false) -> void:
 	var dt: float = clampf(delta, 0.0, 0.05)
 	_sim_t += dt
 	_boom_sfx_cd = maxf(0.0, _boom_sfx_cd - dt)
+	_bolt_sfx_cd = maxf(0.0, _bolt_sfx_cd - dt)
 
-	# 1. Orbital Imperial Star Destroyer continuous green turbolaser barrage
+	# 1. Orbital Imperial Star Destroyer staggered discrete emerald turbolaser bolt salvos (3-5 bolts/salvo)
 	_orbital_fire_cd -= dt
 	if _orbital_fire_cd <= 0.0:
-		_orbital_fire_cd = _rng.randf_range(0.28, 0.60)
-		_fire_orbital_barrage(-1, Vector3(99999.0, 0.0, 0.0), 0.0, true)
+		_orbital_fire_cd = _rng.randf_range(0.75, 1.25) if _is_mobile else _rng.randf_range(0.58, 1.05)
+		_queue_orbital_salvo(-1, true)
 
-	for beam in _orbital_beams:
-		if not bool(beam["active"]):
+	var qi: int = _orbital_salvo_queue.size() - 1
+	while qi >= 0:
+		var qitem: Dictionary = _orbital_salvo_queue[qi]
+		qitem["delay"] = float(qitem["delay"]) - dt
+		if float(qitem["delay"]) <= 0.0:
+			_launch_orbital_bolt(
+				int(qitem["isd_idx"]),
+				int(qitem["muzzle_idx"]),
+				qitem["target"] as Vector3,
+				0.0,
+				bool(qitem["allow_sfx"])
+			)
+			_orbital_salvo_queue.remove_at(qi)
+		qi -= 1
+
+	for bolt in _orbital_bolts:
+		if not bool(bolt["active"]):
 			continue
-		beam["age"] = float(beam["age"]) + dt
-		if float(beam["age"]) >= float(beam["dur"]):
-			beam["active"] = false
-			(beam["root"] as Node3D).visible = false
+		var vel: Vector3 = bolt["vel"] as Vector3
+		var pos: Vector3 = (bolt["pos"] as Vector3) + vel * dt
+		bolt["pos"] = pos
+		bolt["age"] = float(bolt["age"]) + dt
+		if pos.y <= GROUND_Y or float(bolt["age"]) > 9.0:
+			bolt["active"] = false
+			(bolt["root"] as Node3D).visible = false
+			var imp_p := Vector3(pos.x, GROUND_Y + 6.0, pos.z)
+			_orbital_impact_count += 1
+			_spawn_orbital_flash(
+				imp_p,
+				78.0,
+				172.0,
+				0.48,
+				Color(1.0, 0.96, 0.72),
+				Color(0.34, 1.0, 0.34),
+				8.6
+			)
+			if _vfx != null and is_instance_valid(_vfx):
+				_vfx.spawn_explosion(imp_p, _rng.randf_range(2.2, 3.4), Color(0.54, 1.0, 0.36), false)
+			var mush_mod: int = 5 if _is_mobile else 4
+			if (_orbital_impact_count % mush_mod) == 0:
+				_spawn_mushroom_explosion(Vector3(pos.x, GROUND_Y + 0.5, pos.z), _rng.randf_range(1.32, 1.85), 0.0, bool(bolt["allow_sfx"]))
+			if bool(bolt["allow_sfx"]) and _bolt_sfx_cd <= 0.0 and DisplayServer.get_name() != "headless":
+				FlightAudio.play_sfx_3d(imp_p, "turbolaser", -7.5, 1650.0)
+				_bolt_sfx_cd = 0.22
 		else:
-			_sync_orbital_beam_visual(beam)
+			_orient_bolt_slot(bolt)
+
+	for fl in _orbital_flashes:
+		if not bool(fl["active"]):
+			continue
+		fl["age"] = float(fl["age"]) + dt
+		var dur: float = maxf(0.05, float(fl["dur"]))
+		var u: float = float(fl["age"]) / dur
+		if u >= 1.0:
+			fl["active"] = false
+			(fl["node"] as Node3D).visible = false
+		else:
+			var env: float = pow(1.0 - u, 1.65)
+			var sz: float = lerpf(float(fl["sz0"]), float(fl["sz1"]), pow(u, 0.45))
+			(fl["node"] as Node3D).scale = Vector3(sz, sz, 1.0)
+			(fl["mat"] as ShaderMaterial).set_shader_parameter("fade", env)
 
 	# 2. Looping & respawning TIE/sa Bomber squadrons + bomb salvo drops
 	for entry in _bomber_entries:
@@ -1714,7 +1856,7 @@ func update_bombardment(delta: float, paused: bool = false) -> void:
 		if pos.y <= BOMB_DETONATE_Y:
 			b["active"] = false
 			bnode.visible = false
-			_spawn_mushroom_explosion(Vector3(pos.x, GROUND_Y + 0.5, pos.z), _rng.randf_range(0.94, 1.22), 0.0, true)
+			_spawn_mushroom_explosion(Vector3(pos.x, GROUND_Y + 0.5, pos.z), _rng.randf_range(1.42, 1.92), 0.0, true)
 		else:
 			_orient_bomb_node(bnode, pos, vel)
 
@@ -1731,7 +1873,7 @@ func update_bombardment(delta: float, paused: bool = false) -> void:
 func _is_in_drop_corridor(pos: Vector3) -> bool:
 	var dx: float = pos.x - SUNDARI_CENTER.x
 	var dz: float = pos.z - SUNDARI_CENTER.z
-	return (dx * dx + dz * dz) <= (580.0 * 580.0) and pos.z > -1080.0 and pos.z < -40.0
+	return (dx * dx + dz * dz) <= (1820.0 * 1820.0) and pos.z > -3620.0 and pos.z < -80.0
 
 func _drop_bomb_from_bomber(bomber: AiSquadronShip) -> bool:
 	var origin: Vector3 = bomber.position - Vector3(0.0, 5.5, 0.0)
@@ -1776,8 +1918,8 @@ func force_trigger_bomb_drop() -> int:
 		if _spawn_falling_bomb(second_origin, second_vel, 0.0):
 			dropped += 1
 		return maxi(1, dropped)
-	# No alive bomber airborne -> spawn a fresh mushroom explosion directly in the Sundari valley
-	var fx: float = _rng.randf_range(-280.0, 280.0)
-	var fz: float = SUNDARI_CENTER.z + _rng.randf_range(-240.0, 220.0)
-	_spawn_mushroom_explosion(Vector3(fx, GROUND_Y + 0.5, fz), _rng.randf_range(1.0, 1.24), 0.0, true)
+	# No alive bomber airborne -> spawn a fresh mushroom explosion directly in the Sundari megacity
+	var fx: float = _rng.randf_range(-860.0, 860.0)
+	var fz: float = SUNDARI_CENTER.z + _rng.randf_range(-780.0, 740.0)
+	_spawn_mushroom_explosion(Vector3(fx, GROUND_Y + 0.5, fz), _rng.randf_range(1.45, 1.92), 0.0, true)
 	return 1

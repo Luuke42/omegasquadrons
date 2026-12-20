@@ -1,6 +1,6 @@
 extends SceneTree
 
-# Dedicated Godot 4.8 Mobile Vulkan renderer verification & screenshot capture (v0.16.6).
+# Dedicated Godot 4.8 Mobile Vulkan renderer verification & screenshot capture (v0.17.0).
 # Run with: --rendering-method mobile --resolution 1280x600 --script res://tools/verify_mobile_vulkan.gd -- --mobile-preview
 # Strictly 7-bit ASCII.
 
