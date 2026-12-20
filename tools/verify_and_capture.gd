@@ -1377,9 +1377,9 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		push_error("SELFTEST: missing tools/rebel_voice_filter.py")
 		ok = false
 
-	# 17. v0.10.0 / v0.11.0 / v0.16.3 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
+	# 17. v0.10.0 / v0.11.0 / v0.16.4 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.16.3\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=6"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.16.4\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=6"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -2842,7 +2842,46 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	st.call("save_settings")
 	cat.call("clear_scene_cache")
 
-	print("SELFTEST_STATUS: ok=%s (ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=25, v0131RogueOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	# 30. v0.16.4 Rogue Squadron 3D Orchestral Main Title Theme & Release Integrity
+	for req30 in [
+		"res://assets/music/rogue_ost/rs_01_main_fanfare_theme.ogg",
+		"res://assets/music/rogue_ost/midi/rs_01_main_fanfare_theme.mid",
+		"res://tools/compose_rogue_title_theme_v0164.py",
+	]:
+		if not FileAccess.file_exists(req30):
+			push_error("SELFTEST: v0164 missing required file: %s" % req30)
+			ok = false
+	if fa == null:
+		push_error("SELFTEST: v0164 missing FlightAudio autoload")
+		ok = false
+	else:
+		var strm30 = fa.call("_load_stream", "res://assets/music/rogue_ost/rs_01_main_fanfare_theme.ogg")
+		if strm30 == null or not (strm30 is AudioStreamOggVorbis):
+			push_error("SELFTEST: v0164 rs_01_main_fanfare_theme.ogg did not load as AudioStreamOggVorbis")
+			ok = false
+		else:
+			var len30: float = (strm30 as AudioStreamOggVorbis).get_length()
+			print("V0164_TITLE_THEME_LENGTH: %.3f s" % len30)
+			if len30 < 90.0 or len30 > 140.0:
+				push_error("SELFTEST: v0164 title theme length out of range [90,140]: %.3f" % len30)
+				ok = false
+			fa.call("play_music", "menu", true, 0.05)
+			var mp30: AudioStreamPlayer = fa.get("_music") as AudioStreamPlayer
+			if mp30 == null or mp30.stream != strm30:
+				push_error("SELFTEST: v0164 play_music('menu') did not bind rs_01_main_fanfare_theme.ogg")
+				ok = false
+	var upd30: Node = root.get_node_or_null("AppUpdater")
+	var upd_fb30: String = ""
+	if upd30 != null and upd30.get_script() is GDScript:
+		upd_fb30 = str((upd30.get_script() as GDScript).get_script_constant_map().get("FALLBACK_VERSION", ""))
+	var th30: Array = cat.get("THEATERS")
+	if str(st.get("app_version")) != "0.16.4" or upd_fb30 != "0.16.4" or all_ships.size() != 77 or th30.size() != 25 or ost_count != 12:
+		push_error("SELFTEST: v0164 release integrity mismatch (app_ver=%s upd_fb=%s ships=%d theaters=%d ost=%d)" % [
+			str(st.get("app_version")), upd_fb30, all_ships.size(), th30.size(), ost_count
+		])
+		ok = false
+
+	print("SELFTEST_STATUS: ok=%s (ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=25, v0131RogueOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0164RogueOrchestralTitleAndReleaseIntegrity, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:
