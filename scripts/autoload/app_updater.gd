@@ -1,8 +1,9 @@
 extends Node
 
-# Auto-Updater Autoload for Omega Squadrons (v0.16.5).
+# Auto-Updater Autoload for Omega Squadrons (v0.16.6).
 # Checks GitHub Releases strictly filtered to gs-v* tags so Escape Order 42 releases are ignored.
-# Supports Android APK browser handoff, Windows standalone atomic ZIP self-update, and Windows Git-Launcher ff-only pull.
+# Supports OmegaSim-style In-App Direct OTA .pck updates (Android + Windows standalone, zero browser/reinstall),
+# legacy Windows standalone atomic ZIP self-update, and Windows Git-Launcher ff-only pull.
 # Strictly 7-bit ASCII.
 
 signal check_finished(info: Dictionary)
@@ -10,7 +11,7 @@ signal progress_changed(state: String, pct: float, message: String)
 
 const RELEASES_API: String = "https://api.github.com/repos/Luuke42/order42/releases?per_page=15"
 const RELEASES_PAGE: String = "https://github.com/Luuke42/order42/releases"
-const FALLBACK_VERSION: String = "0.16.5"
+const FALLBACK_VERSION: String = "0.16.6"
 const USER_AGENT: String = "GodotSquadrons-Updater"
 
 var checking: bool = false
@@ -28,9 +29,22 @@ var status_text: String = "Bereit fuer Update-Pruefung."
 var git_behind_count: int = 0
 
 var _check_http: HTTPRequest = null
+var _manifest_http: HTTPRequest = null
 var _dl_http: HTTPRequest = null
 var _dl_target_path: String = ""
+var _dl_kind: String = ""
 var _last_progress_ms: int = 0
+
+var _pending_best_release: Dictionary = {}
+var _ota_expected_sha256: String = ""
+var _ota_expected_bytes: int = 0
+var _ota_remote_assets_hash: String = ""
+var _ota_mode: String = ""
+var _ota_tier: String = ""
+var _ota_tier_label: String = ""
+var _ota_download_url: String = ""
+var _ota_size_mb: float = 0.0
+var _ota_requires_new_binary: bool = false
 
 func _ready() -> void:
 	_check_http = HTTPRequest.new()
@@ -40,6 +54,14 @@ func _ready() -> void:
 	_check_http.max_redirects = 8
 	add_child(_check_http)
 	_check_http.request_completed.connect(_on_check_completed)
+
+	_manifest_http = HTTPRequest.new()
+	_manifest_http.name = "UpdateManifestHTTP"
+	_manifest_http.timeout = 12.0
+	_manifest_http.use_threads = true
+	_manifest_http.max_redirects = 8
+	add_child(_manifest_http)
+	_manifest_http.request_completed.connect(_on_manifest_completed)
 
 	_dl_http = HTTPRequest.new()
 	_dl_http.name = "UpdateDownloadHTTP"
@@ -59,8 +81,14 @@ func _process(_delta: float) -> void:
 	_last_progress_ms = now_ms
 	var got: int = _dl_http.get_downloaded_bytes()
 	var total: int = _dl_http.get_body_size()
-	if total <= 0 and win_zip_size_mb > 0.01:
-		total = int(win_zip_size_mb * 1048576.0)
+	if _dl_kind == "ota_pck":
+		if total <= 0 and _ota_expected_bytes > 0:
+			total = _ota_expected_bytes
+		elif total <= 0 and _ota_size_mb > 0.01:
+			total = int(_ota_size_mb * 1048576.0)
+	else:
+		if total <= 0 and win_zip_size_mb > 0.01:
+			total = int(win_zip_size_mb * 1048576.0)
 	var pct: float = 0.0
 	if total > 0:
 		pct = clampf((float(got) / float(total)) * 100.0, 0.0, 99.0)
@@ -120,6 +148,17 @@ static func select_best_gs_release(releases_arr: Array, current_ver: String) -> 
 	var best_win_mb: float = 0.0
 	var best_rel_url: String = RELEASES_PAGE
 	var best_notes: String = ""
+	var best_manifest_url: String = ""
+	var best_code_url: String = ""
+	var best_code_mb: float = 0.0
+	var best_code_bytes: int = 0
+	var best_and_ota_url: String = ""
+	var best_and_ota_mb: float = 0.0
+	var best_and_ota_bytes: int = 0
+	var best_win_ota_url: String = ""
+	var best_win_ota_mb: float = 0.0
+	var best_win_ota_bytes: int = 0
+	var best_asset_urls: Dictionary = {}
 
 	for item in releases_arr:
 		if not (item is Dictionary):
@@ -140,6 +179,18 @@ static func select_best_gs_release(releases_arr: Array, current_ver: String) -> 
 		var rel_apk_mb := 0.0
 		var rel_win_url := ""
 		var rel_win_mb := 0.0
+		var rel_manifest_url := ""
+		var rel_code_url := ""
+		var rel_code_mb := 0.0
+		var rel_code_bytes := 0
+		var rel_and_ota_url := ""
+		var rel_and_ota_mb := 0.0
+		var rel_and_ota_bytes := 0
+		var rel_win_ota_url := ""
+		var rel_win_ota_mb := 0.0
+		var rel_win_ota_bytes := 0
+		var rel_asset_urls: Dictionary = {}
+
 		var assets_raw = rel.get("assets", [])
 		if assets_raw is Array:
 			for a_item in assets_raw:
@@ -149,10 +200,30 @@ static func select_best_gs_release(releases_arr: Array, current_ver: String) -> 
 				var aname := str(asset.get("name", "")).strip_edges()
 				var lname := aname.to_lower()
 				var durl := str(asset.get("browser_download_url", "")).strip_edges()
-				var sz_mb := float(asset.get("size", 0)) / 1048576.0
+				var sz_bytes: int = int(asset.get("size", 0))
+				var sz_mb := float(sz_bytes) / 1048576.0
 				if durl.is_empty():
 					continue
-				if lname.begins_with("godot-squadrons") and lname.ends_with(".apk"):
+				rel_asset_urls[lname] = {
+					"url": durl,
+					"bytes": sz_bytes,
+					"size_mb": sz_mb,
+				}
+				if lname == "godot-squadrons-version.json":
+					rel_manifest_url = durl
+				elif lname == "godot-squadrons-patch-code.pck":
+					rel_code_url = durl
+					rel_code_mb = sz_mb
+					rel_code_bytes = sz_bytes
+				elif lname == "godot-squadrons-android-ota.pck":
+					rel_and_ota_url = durl
+					rel_and_ota_mb = sz_mb
+					rel_and_ota_bytes = sz_bytes
+				elif lname == "godot-squadrons-windows-ota.pck":
+					rel_win_ota_url = durl
+					rel_win_ota_mb = sz_mb
+					rel_win_ota_bytes = sz_bytes
+				elif lname.begins_with("godot-squadrons") and lname.ends_with(".apk"):
 					# Prefer tagged APK name when available, else first matching APK
 					if rel_apk_url.is_empty() or ("gs-v" in lname):
 						rel_apk_url = durl
@@ -162,7 +233,7 @@ static func select_best_gs_release(releases_arr: Array, current_ver: String) -> 
 						rel_win_url = durl
 						rel_win_mb = sz_mb
 
-		if rel_apk_url.is_empty() and rel_win_url.is_empty():
+		if rel_apk_url.is_empty() and rel_win_url.is_empty() and rel_code_url.is_empty() and rel_and_ota_url.is_empty() and rel_win_ota_url.is_empty():
 			continue
 
 		if (not best_found) or is_newer_version(ver_clean, best_ver):
@@ -173,6 +244,17 @@ static func select_best_gs_release(releases_arr: Array, current_ver: String) -> 
 			best_apk_mb = rel_apk_mb
 			best_win_url = rel_win_url
 			best_win_mb = rel_win_mb
+			best_manifest_url = rel_manifest_url
+			best_code_url = rel_code_url
+			best_code_mb = rel_code_mb
+			best_code_bytes = rel_code_bytes
+			best_and_ota_url = rel_and_ota_url
+			best_and_ota_mb = rel_and_ota_mb
+			best_and_ota_bytes = rel_and_ota_bytes
+			best_win_ota_url = rel_win_ota_url
+			best_win_ota_mb = rel_win_ota_mb
+			best_win_ota_bytes = rel_win_ota_bytes
+			best_asset_urls = rel_asset_urls
 			var hurl := str(rel.get("html_url", "")).strip_edges()
 			best_rel_url = hurl if not hurl.is_empty() else (RELEASES_PAGE + "/tag/" + tag)
 			best_notes = str(rel.get("body", "")).strip_edges().left(320)
@@ -187,6 +269,138 @@ static func select_best_gs_release(releases_arr: Array, current_ver: String) -> 
 		"win_zip_size_mb": best_win_mb,
 		"release_url": best_rel_url,
 		"notes": best_notes,
+		"manifest_url": best_manifest_url,
+		"code_patch_url": best_code_url,
+		"code_patch_size_mb": best_code_mb,
+		"code_patch_bytes": best_code_bytes,
+		"android_ota_url": best_and_ota_url,
+		"android_ota_size_mb": best_and_ota_mb,
+		"android_ota_bytes": best_and_ota_bytes,
+		"windows_ota_url": best_win_ota_url,
+		"windows_ota_size_mb": best_win_ota_mb,
+		"windows_ota_bytes": best_win_ota_bytes,
+		"asset_urls": best_asset_urls,
+	}
+
+static func _resolve_ota_entry(entry_raw: Variant, release_info: Dictionary, url_key: String, bytes_key: String, mb_key: String) -> Dictionary:
+	var entry: Dictionary = entry_raw if entry_raw is Dictionary else {}
+	var asset_urls: Dictionary = release_info.get("asset_urls", {}) if release_info.get("asset_urls", {}) is Dictionary else {}
+	var resolved_url: String = str(entry.get("url", "")).strip_edges()
+	var resolved_bytes: int = int(entry.get("bytes", 0))
+	var resolved_mb: float = 0.0
+	var fname := str(entry.get("file", "")).strip_edges().to_lower()
+	if resolved_url.is_empty() and not fname.is_empty() and asset_urls.has(fname):
+		var ainfo: Dictionary = asset_urls[fname]
+		resolved_url = str(ainfo.get("url", "")).strip_edges()
+		if resolved_bytes <= 0:
+			resolved_bytes = int(ainfo.get("bytes", 0))
+		resolved_mb = float(ainfo.get("size_mb", 0.0))
+	if resolved_url.is_empty():
+		resolved_url = str(release_info.get(url_key, "")).strip_edges()
+	if resolved_bytes <= 0:
+		resolved_bytes = int(release_info.get(bytes_key, 0))
+	if resolved_bytes > 0:
+		resolved_mb = float(resolved_bytes) / 1048576.0
+	elif resolved_mb <= 0.0:
+		resolved_mb = float(release_info.get(mb_key, 0.0))
+	var sha := str(entry.get("sha256", "")).strip_edges().to_lower()
+	return {
+		"url": resolved_url,
+		"sha256": sha,
+		"bytes": resolved_bytes,
+		"size_mb": resolved_mb,
+	}
+
+static func select_ota_package(manifest: Dictionary, release_info: Dictionary, platform_mode: String, local_assets_hash: String, local_ota_compat: int = 1) -> Dictionary:
+	var remote_ota_compat: int = int(manifest.get("otaCompat", 1))
+	var remote_assets_hash: String = str(manifest.get("assetsHash", "")).strip_edges()
+	var local_hash_clean: String = local_assets_hash.strip_edges()
+	var ota_dict: Dictionary = manifest.get("ota", {}) if manifest.get("ota", {}) is Dictionary else {}
+
+	var code_info := _resolve_ota_entry(ota_dict.get("codePatch", {}), release_info, "code_patch_url", "code_patch_bytes", "code_patch_size_mb")
+	var and_info := _resolve_ota_entry(ota_dict.get("androidFull", {}), release_info, "android_ota_url", "android_ota_bytes", "android_ota_size_mb")
+	var win_info := _resolve_ota_entry(ota_dict.get("windowsFull", {}), release_info, "windows_ota_url", "windows_ota_bytes", "windows_ota_size_mb")
+
+	var rel_url := str(release_info.get("release_url", RELEASES_PAGE)).strip_edges()
+	var rel_apk_url := str(release_info.get("apk_url", "")).strip_edges()
+	var rel_apk_mb: float = float(release_info.get("apk_size_mb", 0.0))
+	var rel_win_zip_url := str(release_info.get("win_zip_url", "")).strip_edges()
+	var rel_win_zip_mb: float = float(release_info.get("win_zip_size_mb", 0.0))
+
+	if remote_ota_compat > local_ota_compat:
+		var bin_url := rel_apk_url if (platform_mode == "android_apk" and not rel_apk_url.is_empty()) else (rel_win_zip_url if (platform_mode == "windows_standalone" and not rel_win_zip_url.is_empty()) else rel_url)
+		var bin_mb := rel_apk_mb if platform_mode == "android_apk" else rel_win_zip_mb
+		return {
+			"mode": "requires_binary",
+			"tier": "",
+			"label": "Neue APK/EXE erforderlich",
+			"url": bin_url,
+			"sha256": "",
+			"size_mb": bin_mb,
+			"bytes": 0,
+			"assets_hash": remote_assets_hash,
+		}
+
+	var code_url := str(code_info.get("url", ""))
+	if not local_hash_clean.is_empty() and local_hash_clean != "dev-local" and not remote_assets_hash.is_empty() and local_hash_clean == remote_assets_hash and not code_url.is_empty():
+		return {
+			"mode": "in_app_ota",
+			"tier": "code_patch",
+			"label": "In-App Schnell-Patch (Code/Szenen)",
+			"url": code_url,
+			"sha256": str(code_info.get("sha256", "")),
+			"size_mb": float(code_info.get("size_mb", 0.0)),
+			"bytes": int(code_info.get("bytes", 0)),
+			"assets_hash": remote_assets_hash,
+		}
+
+	var and_url := str(and_info.get("url", ""))
+	if platform_mode == "android_apk" and not and_url.is_empty():
+		return {
+			"mode": "in_app_ota",
+			"tier": "android_full",
+			"label": "In-App Vollpaket (Android)",
+			"url": and_url,
+			"sha256": str(and_info.get("sha256", "")),
+			"size_mb": float(and_info.get("size_mb", 0.0)),
+			"bytes": int(and_info.get("bytes", 0)),
+			"assets_hash": remote_assets_hash,
+		}
+
+	var win_ota_url := str(win_info.get("url", ""))
+	if platform_mode == "windows_standalone" and not win_ota_url.is_empty():
+		return {
+			"mode": "in_app_ota",
+			"tier": "windows_full",
+			"label": "In-App Vollpaket (Windows)",
+			"url": win_ota_url,
+			"sha256": str(win_info.get("sha256", "")),
+			"size_mb": float(win_info.get("size_mb", 0.0)),
+			"bytes": int(win_info.get("bytes", 0)),
+			"assets_hash": remote_assets_hash,
+		}
+
+	if platform_mode == "windows_standalone" and not rel_win_zip_url.is_empty():
+		return {
+			"mode": "windows_zip_legacy",
+			"tier": "zip",
+			"label": "Windows ZIP",
+			"url": rel_win_zip_url,
+			"sha256": "",
+			"size_mb": rel_win_zip_mb,
+			"bytes": 0,
+			"assets_hash": remote_assets_hash,
+		}
+
+	return {
+		"mode": "manual_release",
+		"tier": "",
+		"label": "Release-Seite",
+		"url": rel_url if not rel_url.is_empty() else RELEASES_PAGE,
+		"sha256": "",
+		"size_mb": rel_apk_mb if platform_mode == "android_apk" else rel_win_zip_mb,
+		"bytes": 0,
+		"assets_hash": remote_assets_hash,
 	}
 
 func _get_git_repo_dir() -> String:
@@ -205,6 +419,11 @@ func _has_git_dir_at_res() -> bool:
 	return DirAccess.dir_exists_absolute(git_path) or FileAccess.file_exists(git_path)
 
 func get_current_version() -> String:
+	var ob := get_node_or_null("/root/OtaBoot")
+	if ob != null and bool(ob.get("ota_active")):
+		var ov := str(ob.get("active_version")).strip_edges()
+		if not ov.is_empty():
+			return ov
 	var st := get_node_or_null("/root/SquadronState")
 	if st != null:
 		var v := str(st.get("app_version")).strip_edges()
@@ -234,7 +453,12 @@ func get_platform_label() -> String:
 
 func get_info() -> Dictionary:
 	var mode := get_platform_mode()
-	var active_sz := apk_size_mb if mode == "android_apk" else win_zip_size_mb
+	var ob := get_node_or_null("/root/OtaBoot")
+	var ota_act: bool = bool(ob.get("ota_active")) if ob != null else false
+	var ota_act_ver: String = str(ob.get("active_version")) if ob != null else ""
+	var ota_rb_ver: String = str(ob.get("rolled_back_version")) if ob != null else ""
+
+	var active_sz := _ota_size_mb if (_ota_mode == "in_app_ota" and _ota_size_mb > 0.01) else (apk_size_mb if mode == "android_apk" else win_zip_size_mb)
 	if active_sz <= 0.0:
 		active_sz = maxf(apk_size_mb, win_zip_size_mb)
 	return {
@@ -255,6 +479,14 @@ func get_info() -> Dictionary:
 		"release_notes": release_notes,
 		"status_text": status_text,
 		"git_behind_count": git_behind_count,
+		"ota_mode": _ota_mode,
+		"ota_tier": _ota_tier,
+		"ota_tier_label": _ota_tier_label,
+		"ota_active": ota_act,
+		"ota_active_version": ota_act_ver,
+		"ota_rolled_back_version": ota_rb_ver,
+		"ota_requires_new_binary": _ota_requires_new_binary,
+		"ota_expected_sha256": _ota_expected_sha256,
 	}
 
 func _check_windows_git_behind() -> int:
@@ -302,8 +534,18 @@ func check_for_updates(manual: bool = false) -> void:
 			progress_changed.emit("error", 0.0, status_text)
 		check_finished.emit(get_info())
 
+func _reset_ota_selection() -> void:
+	_ota_mode = ""
+	_ota_tier = ""
+	_ota_tier_label = ""
+	_ota_download_url = ""
+	_ota_expected_sha256 = ""
+	_ota_expected_bytes = 0
+	_ota_remote_assets_hash = ""
+	_ota_size_mb = 0.0
+	_ota_requires_new_binary = false
+
 func _on_check_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
-	checking = false
 	var cur_ver := get_current_version()
 	var mode := get_platform_mode()
 	if result == HTTPRequest.RESULT_SUCCESS and response_code == 200:
@@ -318,23 +560,30 @@ func _on_check_completed(result: int, response_code: int, _headers: PackedString
 			win_zip_size_mb = float(best.get("win_zip_size_mb", 0.0))
 			release_url = str(best.get("release_url", RELEASES_PAGE))
 			release_notes = str(best.get("notes", ""))
-			var remote_newer: bool = bool(best.get("available", false))
-			var git_newer: bool = (mode == "windows_git" and git_behind_count > 0)
-			update_available = remote_newer or git_newer
-			if remote_newer:
-				status_text = "Update v%s (%s) verfuegbar!" % [latest_version, latest_tag]
-			elif git_newer:
-				status_text = "Git-Update verfuegbar (%d neue Commits auf godot-squadrons)." % git_behind_count
-			elif not latest_version.is_empty():
-				status_text = "Installierte Version v%s ist aktuell (Release: v%s)." % [cur_ver, latest_version]
-			else:
-				status_text = "Installierte Version v%s ist aktuell." % cur_ver
-			progress_changed.emit("ready", 0.0, status_text)
+			_pending_best_release = best
+
+			var manifest_url := str(best.get("manifest_url", "")).strip_edges()
+			if not manifest_url.is_empty() and _manifest_http != null:
+				var m_headers := PackedStringArray([
+					"User-Agent: " + USER_AGENT,
+					"Accept: application/json",
+				])
+				var merr := _manifest_http.request(manifest_url, m_headers)
+				if merr == OK:
+					return
+			_finalize_check_with_manifest({})
+			return
 		else:
+			checking = false
+			_reset_ota_selection()
 			update_available = (mode == "windows_git" and git_behind_count > 0)
 			status_text = "Unerwartete Antwort vom Release-Server."
 			progress_changed.emit("error", 0.0, status_text)
+			check_finished.emit(get_info())
+			return
 	else:
+		checking = false
+		_reset_ota_selection()
 		if mode == "windows_git" and git_behind_count > 0:
 			update_available = true
 			status_text = "Git-Update verfuegbar (%d neue Commits auf godot-squadrons)." % git_behind_count
@@ -342,42 +591,68 @@ func _on_check_completed(result: int, response_code: int, _headers: PackedString
 		else:
 			status_text = "Update-Pruefung fehlgeschlagen (HTTP %d, Code %d)." % [response_code, result]
 			progress_changed.emit("error", 0.0, status_text)
+		check_finished.emit(get_info())
+
+func _on_manifest_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	var manifest_dict: Dictionary = {}
+	if result == HTTPRequest.RESULT_SUCCESS and response_code >= 200 and response_code < 300:
+		var parsed = JSON.parse_string(body.get_string_from_utf8())
+		if parsed is Dictionary:
+			manifest_dict = parsed
+	_finalize_check_with_manifest(manifest_dict)
+
+func _finalize_check_with_manifest(manifest: Dictionary) -> void:
+	checking = false
+	var cur_ver := get_current_version()
+	var mode := get_platform_mode()
+	var ob := get_node_or_null("/root/OtaBoot")
+	var local_hash: String = str(ob.call("get_effective_assets_hash")) if (ob != null and ob.has_method("get_effective_assets_hash")) else ""
+	var local_compat: int = int(ob.get("LOCAL_OTA_COMPAT")) if (ob != null and ob.get("LOCAL_OTA_COMPAT") != null) else 1
+
+	var pkg := select_ota_package(manifest, _pending_best_release, mode, local_hash, local_compat)
+	_ota_mode = str(pkg.get("mode", ""))
+	_ota_tier = str(pkg.get("tier", ""))
+	_ota_tier_label = str(pkg.get("label", ""))
+	_ota_download_url = str(pkg.get("url", ""))
+	_ota_expected_sha256 = str(pkg.get("sha256", ""))
+	_ota_expected_bytes = int(pkg.get("bytes", 0))
+	_ota_size_mb = float(pkg.get("size_mb", 0.0))
+	_ota_remote_assets_hash = str(pkg.get("assets_hash", ""))
+	_ota_requires_new_binary = (_ota_mode == "requires_binary")
+
+	var remote_newer: bool = bool(_pending_best_release.get("available", false))
+	var git_newer: bool = (mode == "windows_git" and git_behind_count > 0)
+	update_available = remote_newer or git_newer
+
+	if remote_newer and _ota_requires_new_binary:
+		status_text = "Update v%s erfordert neue APK/EXE (Kompatibilitaetsstufe)." % latest_version
+	elif remote_newer and _ota_mode == "in_app_ota" and mode != "windows_git":
+		status_text = "In-App Update v%s (%s, %.1f MB) verfuegbar!" % [latest_version, _ota_tier_label, _ota_size_mb]
+	elif remote_newer:
+		status_text = "Update v%s (%s) verfuegbar!" % [latest_version, latest_tag]
+	elif git_newer:
+		status_text = "Git-Update verfuegbar (%d neue Commits auf godot-squadrons)." % git_behind_count
+	elif not latest_version.is_empty():
+		status_text = "Installierte Version v%s ist aktuell (Release: v%s)." % [cur_ver, latest_version]
+	else:
+		status_text = "Installierte Version v%s ist aktuell." % cur_ver
+	progress_changed.emit("ready", 0.0, status_text)
 	check_finished.emit(get_info())
+
+func cancel_update() -> void:
+	if _dl_http != null:
+		_dl_http.cancel_request()
+	if not _dl_target_path.is_empty() and FileAccess.file_exists(_dl_target_path):
+		DirAccess.remove_absolute(_dl_target_path)
+	downloading = false
+	_dl_kind = ""
+	status_text = "Update abgebrochen."
+	progress_changed.emit("cancelled", 0.0, status_text)
 
 func install_update() -> bool:
 	if downloading:
 		return false
 	var mode := get_platform_mode()
-	if mode == "android_apk":
-		var target := apk_url if not apk_url.is_empty() else release_url
-		status_text = "Oeffne Android APK Download..."
-		progress_changed.emit("installing", 100.0, status_text)
-		OS.shell_open(target)
-		return true
-
-	if mode == "windows_standalone":
-		if win_zip_url.is_empty():
-			status_text = "Kein Windows-ZIP im Release - oeffne GitHub Releases..."
-			progress_changed.emit("installing", 100.0, status_text)
-			OS.shell_open(release_url if not release_url.is_empty() else RELEASES_PAGE)
-			return true
-		var upd_dir := ProjectSettings.globalize_path("user://updates")
-		DirAccess.make_dir_recursive_absolute(upd_dir)
-		_dl_target_path = upd_dir.path_join("Godot-Squadrons-Update.zip")
-		if FileAccess.file_exists(_dl_target_path):
-			DirAccess.remove_absolute(_dl_target_path)
-		_dl_http.download_file = _dl_target_path
-		var headers := PackedStringArray(["User-Agent: " + USER_AGENT])
-		var err := _dl_http.request(win_zip_url, headers)
-		if err != OK:
-			status_text = "Download-Start fehlgeschlagen (Err %d)." % err
-			progress_changed.emit("error", 0.0, status_text)
-			return false
-		downloading = true
-		_last_progress_ms = 0
-		status_text = "Lade Windows-Update herunter..."
-		progress_changed.emit("downloading", 0.0, status_text)
-		return true
 
 	if mode == "windows_git":
 		var repo_dir := _get_git_repo_dir()
@@ -411,15 +686,111 @@ func install_update() -> bool:
 		get_tree().quit()
 		return true
 
+	if _ota_mode == "requires_binary":
+		status_text = "Engine-Update erfordert neue APK/EXE (Kompatibilitaetsstufe)."
+		progress_changed.emit("error", 0.0, status_text)
+		return false
+
+	if _ota_mode == "in_app_ota" and (mode == "android_apk" or mode == "windows_standalone"):
+		if _ota_download_url.is_empty() or _dl_http == null:
+			status_text = "OTA-Download-URL fehlt."
+			progress_changed.emit("error", 0.0, status_text)
+			return false
+		var ota_dir := ProjectSettings.globalize_path("user://ota")
+		DirAccess.make_dir_recursive_absolute(ota_dir)
+		_dl_target_path = ota_dir.path_join("staging.pck")
+		if FileAccess.file_exists(_dl_target_path):
+			DirAccess.remove_absolute(_dl_target_path)
+		_dl_http.download_file = _dl_target_path
+		var ota_headers := PackedStringArray(["User-Agent: " + USER_AGENT])
+		var ota_err := _dl_http.request(_ota_download_url, ota_headers)
+		if ota_err != OK:
+			status_text = "OTA-Download-Start fehlgeschlagen (Err %d)." % ota_err
+			progress_changed.emit("error", 0.0, status_text)
+			return false
+		downloading = true
+		_dl_kind = "ota_pck"
+		_last_progress_ms = 0
+		status_text = "Lade %s..." % (_ota_tier_label if not _ota_tier_label.is_empty() else "In-App Update")
+		progress_changed.emit("downloading", 0.0, status_text)
+		return true
+
+	if mode == "windows_standalone" and _ota_mode == "windows_zip_legacy":
+		if win_zip_url.is_empty() or _dl_http == null:
+			status_text = "Kein Windows-ZIP im Release - bitte RELEASES oeffnen."
+			progress_changed.emit("error", 0.0, status_text)
+			return false
+		var upd_dir := ProjectSettings.globalize_path("user://updates")
+		DirAccess.make_dir_recursive_absolute(upd_dir)
+		_dl_target_path = upd_dir.path_join("Godot-Squadrons-Update.zip")
+		if FileAccess.file_exists(_dl_target_path):
+			DirAccess.remove_absolute(_dl_target_path)
+		_dl_http.download_file = _dl_target_path
+		var headers := PackedStringArray(["User-Agent: " + USER_AGENT])
+		var err := _dl_http.request(win_zip_url, headers)
+		if err != OK:
+			status_text = "Download-Start fehlgeschlagen (Err %d)." % err
+			progress_changed.emit("error", 0.0, status_text)
+			return false
+		downloading = true
+		_dl_kind = "win_zip"
+		_last_progress_ms = 0
+		status_text = "Lade Windows-Update herunter..."
+		progress_changed.emit("downloading", 0.0, status_text)
+		return true
+
+	if mode == "android_apk":
+		status_text = "Dieses aeltere Release hat noch kein In-App-Paket - bitte einmalig ueber RELEASES aktualisieren."
+		progress_changed.emit("error", 0.0, status_text)
+		return false
+
 	open_releases_page()
 	return true
 
 func _on_download_completed(result: int, response_code: int, _headers: PackedStringArray, _body: PackedByteArray) -> void:
 	downloading = false
+	var kind := _dl_kind
+	_dl_kind = ""
 	if result != HTTPRequest.RESULT_SUCCESS or response_code < 200 or response_code >= 300:
+		if kind == "ota_pck" and not _dl_target_path.is_empty() and FileAccess.file_exists(_dl_target_path):
+			DirAccess.remove_absolute(_dl_target_path)
 		status_text = "Download fehlgeschlagen (HTTP %d, Code %d)." % [response_code, result]
 		progress_changed.emit("error", 0.0, status_text)
 		return
+
+	if kind == "ota_pck":
+		status_text = "Pruefe SHA-256 Integritaet..."
+		progress_changed.emit("verifying", 99.0, status_text)
+		var ob := get_node_or_null("/root/OtaBoot")
+		if ob == null or not ob.has_method("stage_and_activate_pck"):
+			status_text = "OtaBoot Autoload nicht verfuegbar."
+			progress_changed.emit("error", 0.0, status_text)
+			return
+		var stage_res: Dictionary = ob.call(
+			"stage_and_activate_pck",
+			_dl_target_path,
+			latest_version,
+			latest_tag,
+			_ota_tier,
+			_ota_remote_assets_hash,
+			_ota_expected_sha256
+		)
+		if not bool(stage_res.get("ok", false)):
+			status_text = str(stage_res.get("error", "OTA-Verifikation fehlgeschlagen."))
+			progress_changed.emit("error", 0.0, status_text)
+			return
+		var mount_res: Dictionary = ob.call("mount_active_packs_live")
+		if not bool(mount_res.get("ok", false)):
+			status_text = str(mount_res.get("note", "OTA-Paket konnte nicht aktiviert werden."))
+			progress_changed.emit("error", 0.0, status_text)
+			return
+		ob.set("_hot_reload_pending", true)
+		update_available = false
+		status_text = "Update v%s installiert - lade neu..." % latest_version
+		progress_changed.emit("installing", 100.0, status_text)
+		get_tree().change_scene_to_file("res://scenes/boot_loader.tscn")
+		return
+
 	var fa := FileAccess.open(_dl_target_path, FileAccess.READ)
 	var fsz: int = fa.get_length() if fa != null else 0
 	if fa != null:
@@ -476,6 +847,28 @@ func _on_download_completed(result: int, response_code: int, _headers: PackedStr
 		ps1_win,
 	]), false)
 	get_tree().quit()
+
+func confirm_ota_boot() -> bool:
+	var ob := get_node_or_null("/root/OtaBoot")
+	if ob != null and ob.has_method("confirm_ota_boot"):
+		return bool(ob.call("confirm_ota_boot"))
+	return false
+
+func reset_to_builtin_and_reload() -> bool:
+	var ob := get_node_or_null("/root/OtaBoot")
+	if ob == null or not ob.has_method("reset_to_builtin"):
+		return false
+	ob.call("reset_to_builtin")
+	var st := get_node_or_null("/root/SquadronState")
+	if st != null:
+		var bv := str(ob.get("base_version")).strip_edges()
+		if not bv.is_empty():
+			st.set("app_version", bv)
+	status_text = "Auf eingebaute App-Version zurueckgesetzt - bitte App kurz neu starten."
+	progress_changed.emit("ready", 0.0, status_text)
+	check_finished.emit(get_info())
+	get_tree().change_scene_to_file("res://scenes/boot_loader.tscn")
+	return true
 
 func open_releases_page() -> void:
 	var target := release_url if not release_url.is_empty() else RELEASES_PAGE

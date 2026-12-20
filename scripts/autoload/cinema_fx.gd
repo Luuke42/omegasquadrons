@@ -996,6 +996,135 @@ void fragment() {
 }
 """
 
+const VOLUMETRIC_BILLOW_PLUME_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, fog_disabled;
+
+uniform vec3 dark_col : source_color = vec3(0.10, 0.095, 0.09);
+uniform vec3 ember_col : source_color = vec3(1.0, 0.44, 0.10);
+uniform vec3 wind_dir = vec3(0.94, 0.0, 0.33);
+uniform float mobile_mode = 0.0;
+
+varying float v_t;
+varying float v_seed;
+varying float v_alpha_w;
+varying vec3 v_world;
+
+void vertex() {
+	v_t = INSTANCE_CUSTOM.x;
+	v_seed = INSTANCE_CUSTOM.y * 37.0;
+	float rot_init = INSTANCE_CUSTOM.z * 6.2831853;
+	v_alpha_w = INSTANCE_CUSTOM.w;
+
+	vec3 inst_pos = MODEL_MATRIX[3].xyz;
+	float sx = length(MODEL_MATRIX[0].xyz);
+	float sy = length(MODEL_MATRIX[1].xyz);
+
+	vec3 w_n = normalize(length(wind_dir) > 0.001 ? wind_dir : vec3(1.0, 0.0, 0.35));
+	vec3 w_up = abs(w_n.y) > 0.95 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
+	vec3 w_perp = normalize(cross(w_up, w_n));
+	float sway_amp = (0.08 + v_t * 0.26) * sx;
+	float sway_lat = sin(TIME * 0.62 + v_seed * 1.43 + v_t * 3.6) * sway_amp;
+	float sway_dw = cos(TIME * 0.44 + v_seed * 2.17 - v_t * 2.8) * sway_amp * 0.78;
+	float rise_bob = sin(TIME * 0.88 + v_seed * 2.91 + v_t * 4.2) * sx * (0.04 + v_t * 0.07);
+	inst_pos += w_n * sway_dw + w_perp * sway_lat + vec3(0.0, rise_bob, 0.0);
+
+	float rot_dir = fract(v_seed * 0.37) > 0.5 ? 1.0 : -1.0;
+	float rot_a = rot_init + TIME * (0.14 + v_t * 0.12) * rot_dir;
+
+	vec3 cam_pos_w = MAIN_CAM_INV_VIEW_MATRIX[3].xyz;
+	vec3 to_cam = cam_pos_w - inst_pos;
+	float dist = max(length(to_cam), 0.001);
+	vec3 fwd_w = to_cam / dist;
+	vec3 ref_up = abs(fwd_w.y) > 0.985 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
+	vec3 right_w = normalize(cross(ref_up, fwd_w));
+	vec3 up_w = cross(fwd_w, right_w);
+
+	float c = cos(rot_a);
+	float s = sin(rot_a);
+	vec3 r_rot = (right_w * c + up_w * s) * sx;
+	vec3 u_rot = (-right_w * s + up_w * c) * sy;
+	mat4 bm = mat4(
+		vec4(r_rot, 0.0),
+		vec4(u_rot, 0.0),
+		vec4(fwd_w, 0.0),
+		vec4(inst_pos, 1.0)
+	);
+	MODELVIEW_MATRIX = VIEW_MATRIX * bm;
+	v_world = inst_pos + r_rot * VERTEX.x + u_rot * VERTEX.y;
+}
+
+float vb_h21(vec2 p) {
+	p = fract(p * vec2(127.1, 311.7));
+	p += dot(p, p + 34.23);
+	return fract(p.x * p.y);
+}
+
+float vb_n2(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(
+		mix(vb_h21(i), vb_h21(i + vec2(1.0, 0.0)), f.x),
+		mix(vb_h21(i + vec2(0.0, 1.0)), vb_h21(i + vec2(1.0, 1.0)), f.x),
+		f.y
+	);
+}
+
+float vb_fbm(vec2 p, float is_mob) {
+	float v = 0.0;
+	float a = 0.54;
+	mat2 rot = mat2(vec2(0.80, 0.60), vec2(-0.60, 0.80));
+	v += a * vb_n2(p);
+	p = rot * p * 2.04 + vec2(1.7, -1.3);
+	a *= 0.50;
+	v += a * vb_n2(p);
+	if (is_mob < 0.5) {
+		p = rot * p * 2.06 + vec2(-1.2, 2.1);
+		a *= 0.50;
+		v += a * vb_n2(p);
+	}
+	return v;
+}
+
+void fragment() {
+	vec2 p = UV * 2.0 - vec2(1.0);
+	float r = length(p);
+	if (r >= 0.995) {
+		discard;
+	}
+	vec2 flow = vec2(v_seed * 1.13 + TIME * 0.11, -TIME * 0.36 + v_seed * 0.79);
+	float n1 = vb_fbm(p * 2.35 + flow, mobile_mode);
+	float n2 = vb_fbm(p * 4.55 - flow * 1.28 + vec2(3.17, -2.41), mobile_mode);
+
+	float radial = pow(1.0 - smoothstep(0.14, 1.0, r), 1.6);
+	float outer_guard = 1.0 - smoothstep(0.66, 1.0, r);
+	float billow = clamp(0.34 + n1 * 0.74 + n2 * 0.28, 0.0, 1.32);
+	float cam_fade = smoothstep(14.0, 56.0, length(CAMERA_POSITION_WORLD - v_world));
+	float top_feather = 1.0 - smoothstep(0.68, 1.0, v_t) * 0.52;
+	float base_feather = 0.68 + 0.32 * smoothstep(0.0, 0.08, v_t);
+	float alpha_final = clamp(radial * billow * outer_guard * 1.30, 0.0, 1.0) * v_alpha_w * top_feather * base_feather * cam_fade;
+	if (alpha_final < 0.012) {
+		discard;
+	}
+
+	float lobe_lit = clamp((-p.y * 0.32 + 0.44) + n1 * 0.42 + (n2 - 0.5) * 0.24, 0.0, 1.0);
+	vec3 smoke_lo = dark_col * 0.56;
+	vec3 smoke_hi = mix(dark_col * 1.52 + vec3(0.05, 0.045, 0.04), dark_col * 1.18 + vec3(0.03, 0.028, 0.028), v_t);
+	vec3 col = mix(smoke_lo, smoke_hi, lobe_lit);
+
+	float ember_h = 1.0 - smoothstep(0.0, 0.22, v_t);
+	float ember_core = pow(clamp(1.0 - r * 0.92, 0.0, 1.0), 1.45) * (0.48 + 0.72 * n2) * clamp(-p.y * 0.35 + 0.65, 0.2, 1.0);
+	float ember_k = clamp(ember_h * ember_core * 0.92, 0.0, 0.88);
+	col = mix(col, ember_col * 2.15, ember_k);
+
+	ALBEDO = col;
+	ALPHA = clamp(alpha_final * 0.84, 0.0, 0.84);
+}
+"""
+
+static var _vol_billow_plume_shader: Shader = null
+
 var _unified_sky_shader: Shader
 var _cloud_sea_shader: Shader
 var _cloud_sprite_shader: Shader
@@ -1620,42 +1749,40 @@ func _build_profile(theater: String) -> Dictionary:
 			d["planet_ang_rad"] = 0.64
 			d["planet_atmo_col"] = Color(0.95, 0.44, 0.16)
 			d["orbital_start"] = false
-			d["zenith_col"] = Color(0.08, 0.05, 0.04)
-			d["mid_col"] = Color(0.36, 0.16, 0.06)
-			d["horizon_col"] = Color(0.98, 0.56, 0.16)
-			d["ground_col"] = Color(0.22, 0.09, 0.04)
-			d["cloud_lit_col"] = Color(1.0, 0.68, 0.24)
-			d["cloud_shd_col"] = Color(0.14, 0.07, 0.04)
-			d["sun_dir"] = Vector3(-0.32, 0.18, -0.93)
-			d["sun_col"] = Color(1.0, 0.66, 0.24)
+			d["zenith_col"] = Color(0.04, 0.05, 0.07)
+			d["mid_col"] = Color(0.12, 0.13, 0.16)
+			d["horizon_col"] = Color(0.30, 0.17, 0.11)
+			d["ground_col"] = Color(0.07, 0.06, 0.06)
+			d["cloud_lit_col"] = Color(0.52, 0.36, 0.24)
+			d["cloud_shd_col"] = Color(0.06, 0.07, 0.09)
+			d["sun_dir"] = Vector3(-0.38, 0.22, -0.90)
+			d["sun_col"] = Color(1.0, 0.76, 0.38)
 			d["sun_size"] = 0.010
-			d["sun_gain"] = 0.16
-			d["cloud_cover"] = 0.76
+			d["sun_gain"] = 0.10
+			d["cloud_cover"] = 0.72
 			d["cloud_scale"] = 2.0
-			d["mie_strength"] = 0.35
-			d["sky_gain"] = 0.86
-			d["surf_amb"] = 0.36
-			d["surf_exp"] = 0.94
-			d["fog_col"] = Color(0.46, 0.24, 0.10)
-			d["fog_density"] = 0.00014
-			d["fog_aerial"] = 0.72
-			d["fog_sun_scatter"] = 0.36
-			d["fog_energy"] = 0.92
-			d["fog_height"] = -40.0
-			d["fog_height_density"] = 0.0014
-			d["vol_fog_density"] = 0.0009
-			d["vol_fog_albedo"] = Color(0.56, 0.28, 0.12)
-			d["vol_fog_aniso"] = 0.58
-			d["surf_sun_col"] = Color(1.0, 0.72, 0.34)
+			d["mie_strength"] = 0.12
+			d["sky_gain"] = 1.02
+			d["surf_amb"] = 0.26
+			d["surf_exp"] = 0.96
+			d["fog_col"] = Color(0.14, 0.13, 0.15)
+			d["fog_density"] = 0.00018
+			d["fog_aerial"] = 0.22
+			d["fog_sun_scatter"] = 0.08
+			d["fog_energy"] = 0.72
+			d["fog_height"] = -116.0
+			d["fog_height_density"] = 0.0012
+			d["fog_sky_affect"] = 0.0
+			d["vol_fog_density"] = 0.0
+			d["vol_fog_albedo"] = Color(0.22, 0.18, 0.16)
+			d["vol_fog_aniso"] = 0.45
+			d["vol_fog_sky_affect"] = 0.0
+			d["surf_sun_col"] = Color(1.0, 0.80, 0.46)
 			d["surf_sun_e"] = 3.10
-			d["surf_sun_rot"] = Vector3(-22.0, -40.0, 0.0)
-			d["surf_fill_col"] = Color(0.88, 0.42, 0.14)
-			d["surf_fill_e"] = 0.58
-			d["atmo_moon_enabled"] = 1.0
-			d["atmo_moon_dir"] = Vector3(0.26, 0.31, -0.91).normalized()
-			d["atmo_moon_ang"] = 0.084
-			d["atmo_moon_col"] = Color(0.86, 0.72, 0.62)
-			d["atmo_moon_alpha"] = 0.72
+			d["surf_sun_rot"] = Vector3(-24.0, -36.0, 0.0)
+			d["surf_fill_col"] = Color(0.34, 0.44, 0.58)
+			d["surf_fill_e"] = 0.46
+			d["atmo_moon_enabled"] = 0.0
 		"balmorra":
 			d["tex"] = "res://assets/planets/balmorra_globe.jpg"
 			d["disc_r"] = 0.75
@@ -1792,43 +1919,41 @@ func _build_profile(theater: String) -> Dictionary:
 			d["planet_ang_rad"] = 0.60
 			d["planet_atmo_col"] = Color(0.98, 0.78, 0.46)
 			d["orbital_start"] = false
-			d["zenith_col"] = Color(0.18, 0.44, 0.78)
-			d["mid_col"] = Color(0.56, 0.70, 0.80)
-			d["horizon_col"] = Color(0.96, 0.86, 0.66)
-			d["ground_col"] = Color(0.68, 0.54, 0.34)
+			d["zenith_col"] = Color(0.16, 0.42, 0.78)
+			d["mid_col"] = Color(0.52, 0.68, 0.82)
+			d["horizon_col"] = Color(0.95, 0.84, 0.62)
+			d["ground_col"] = Color(0.72, 0.56, 0.36)
 			d["cloud_lit_col"] = Color(1.0, 0.96, 0.84)
-			d["cloud_shd_col"] = Color(0.58, 0.52, 0.44)
-			d["sun_dir"] = Vector3(-0.36, 0.28, -0.89)
-			d["sun_col"] = Color(1.0, 0.95, 0.78)
-			d["sun_size"] = 0.032
-			d["sun_gain"] = 3.4
-			d["cloud_cover"] = 0.28
+			d["cloud_shd_col"] = Color(0.54, 0.50, 0.44)
+			d["sun_dir"] = Vector3(-0.62, 0.22, -0.75).normalized()
+			d["sun_col"] = Color(1.0, 0.90, 0.68)
+			d["sun_size"] = 0.012
+			d["sun_gain"] = 1.35
+			d["cloud_cover"] = 0.24
 			d["cloud_scale"] = 2.4
 			d["cloud_sharpness"] = 0.26
-			d["mie_strength"] = 0.68
-			d["sky_gain"] = 0.96
-			d["surf_amb"] = 0.38
-			d["surf_exp"] = 0.92
-			d["fog_col"] = Color(0.92, 0.82, 0.64)
-			d["fog_density"] = 0.00028
-			d["fog_aerial"] = 0.86
-			d["fog_sun_scatter"] = 0.54
-			d["fog_energy"] = 1.28
-			d["fog_height"] = -10.0
-			d["fog_height_density"] = 0.0048
-			d["vol_fog_density"] = 0.00055
-			d["vol_fog_albedo"] = Color(0.96, 0.86, 0.66)
-			d["vol_fog_aniso"] = 0.66
-			d["surf_sun_col"] = Color(1.0, 0.94, 0.78)
-			d["surf_sun_e"] = 3.25
-			d["surf_sun_rot"] = Vector3(-22.0, -42.0, 0.0)
-			d["surf_fill_col"] = Color(0.86, 0.80, 0.66)
-			d["surf_fill_e"] = 0.74
-			d["atmo_moon_enabled"] = 1.0
-			d["atmo_moon_dir"] = Vector3(0.28, 0.30, -0.91).normalized()
-			d["atmo_moon_ang"] = 0.082
-			d["atmo_moon_col"] = Color(0.96, 0.91, 0.82)
-			d["atmo_moon_alpha"] = 0.74
+			d["mie_strength"] = 0.34
+			d["sky_gain"] = 0.98
+			d["surf_amb"] = 0.28
+			d["surf_exp"] = 0.90
+			d["fog_col"] = Color(0.94, 0.80, 0.56)
+			d["fog_density"] = 0.00008
+			d["fog_aerial"] = 0.14
+			d["fog_sun_scatter"] = 0.32
+			d["fog_energy"] = 1.05
+			d["fog_height"] = -108.0
+			d["fog_height_density"] = 0.0006
+			d["fog_sky_affect"] = 0.02
+			d["vol_fog_density"] = 0.0
+			d["vol_fog_albedo"] = Color(0.96, 0.84, 0.60)
+			d["vol_fog_aniso"] = 0.58
+			d["vol_fog_sky_affect"] = 0.0
+			d["surf_sun_col"] = Color(1.0, 0.88, 0.64)
+			d["surf_sun_e"] = 2.65
+			d["surf_sun_rot"] = Vector3(-16.0, -48.0, 0.0)
+			d["surf_fill_col"] = Color(0.46, 0.64, 0.88)
+			d["surf_fill_e"] = 0.34
+			d["atmo_moon_enabled"] = 0.0
 		"lucrehulk_dock":
 			d["tex"] = "res://assets/planets/naboo_globe.jpg"
 			d["disc_r"] = 0.84
@@ -2193,12 +2318,14 @@ func apply_theater(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fil
 		env.fog_height_density = float(p["fog_height_density"])
 		env.fog_sky_affect = float(p.get("fog_sky_affect", 0.08))
 		if not is_mob:
-			env.volumetric_fog_enabled = true
-			env.volumetric_fog_density = float(p["vol_fog_density"])
-			env.volumetric_fog_albedo = p["vol_fog_albedo"]
-			env.volumetric_fog_anisotropy = float(p["vol_fog_aniso"])
-			env.volumetric_fog_length = 1550.0
-			env.volumetric_fog_sky_affect = 0.10
+			var vf_d: float = float(p["vol_fog_density"])
+			env.volumetric_fog_enabled = vf_d > 0.00001
+			if env.volumetric_fog_enabled:
+				env.volumetric_fog_density = vf_d
+				env.volumetric_fog_albedo = p["vol_fog_albedo"]
+				env.volumetric_fog_anisotropy = float(p["vol_fog_aniso"])
+				env.volumetric_fog_length = 1550.0
+				env.volumetric_fog_sky_affect = float(p.get("vol_fog_sky_affect", 0.10))
 
 	key_sun.shadow_enabled = true
 	if is_mob:
@@ -2836,77 +2963,86 @@ func build_sky_cumulus_layer(palette: Dictionary, seed_val: int = 31) -> Node3D:
 		root.add_child(_build_sprite_multimesh("CloudCumulusSkyB", "res://assets/vfx/cloud_cumulus_b.png", items_b, params))
 	return root
 
-func build_sandstorm(sun_dir: Vector3, haze_col: Color, seed_val: int = 99) -> Node3D:
+func build_sandstorm(sun_dir: Vector3, haze_col: Color, seed_val: int = 99, wisp_count: int = -1) -> Node3D:
 	var root := Node3D.new()
-	root.name = "GeonosisSandstorm"
+	root.name = "DesertSandstormWisps" if wisp_count > 0 else "GeonosisSandstorm"
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_val
 
 	var is_compact: bool = VRManager.is_vr_or_preview() and VRManager.vr_preset != "ultra_pcvr"
-	var is_mob: bool = is_mobile_gfx()
 	var ref_cam := Vector3(0.0, -35.0, 260.0)
 	var sdir := sun_dir.normalized()
 
+	var is_subtle: bool = wisp_count > 0
+	var b_cnt: int = maxi(1, int(ceil(float(wisp_count) * 0.5))) if is_subtle else (55 if is_compact else 85)
+	var g_cnt: int = maxi(0, wisp_count - b_cnt) if is_subtle else (35 if is_compact else 55)
+
 	var billows: Array = []
-	var b_cnt: int = 55 if is_compact else 85
 	for _i in range(b_cnt):
 		var pos := Vector3(
-			rng.randf_range(-1500.0, 1500.0),
-			rng.randf_range(-118.0, 18.0),
-			rng.randf_range(-1450.0, 380.0)
+			rng.randf_range(-1350.0, 1350.0),
+			rng.randf_range(-130.0, -96.0) if is_subtle else rng.randf_range(-118.0, 18.0),
+			rng.randf_range(-1350.0, 220.0)
 		)
-		var h_frac := clampf((pos.y + 118.0) / 136.0, 0.0, 1.0)
-		var w := rng.randf_range(340.0, 620.0)
-		var h := rng.randf_range(95.0, 185.0)
+		var h_frac := clampf((pos.y + 130.0) / 48.0, 0.0, 1.0) if is_subtle else clampf((pos.y + 118.0) / 136.0, 0.0, 1.0)
+		var w := rng.randf_range(260.0, 440.0) if is_subtle else rng.randf_range(340.0, 620.0)
+		var h := rng.randf_range(34.0, 68.0) if is_subtle else rng.randf_range(95.0, 185.0)
 		var flip := 1.0 if rng.randf() > 0.5 else 0.0
 		billows.append({"dist2": pos.distance_squared_to(ref_cam), "xf": Transform3D(Basis().scaled(Vector3(w, h, 1.0)), pos), "cust": Color(flip, h_frac, rng.randf_range(0.75, 1.0), 0.0)})
 	billows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["dist2"]) > float(b["dist2"]))
 
 	var gusts: Array = []
-	var g_cnt: int = 35 if is_compact else 55
 	for _i in range(g_cnt):
 		var pos := Vector3(
 			rng.randf_range(-1100.0, 1100.0),
-			rng.randf_range(-115.0, -15.0),
-			rng.randf_range(-950.0, 280.0)
+			rng.randf_range(-132.0, -104.0) if is_subtle else rng.randf_range(-115.0, -15.0),
+			rng.randf_range(-950.0, 180.0)
 		)
-		var h_frac := clampf((pos.y + 115.0) / 100.0, 0.0, 1.0)
-		var w := rng.randf_range(180.0, 320.0)
-		var h := rng.randf_range(42.0, 90.0)
+		var h_frac := clampf((pos.y + 132.0) / 36.0, 0.0, 1.0) if is_subtle else clampf((pos.y + 115.0) / 100.0, 0.0, 1.0)
+		var w := rng.randf_range(160.0, 280.0) if is_subtle else rng.randf_range(180.0, 320.0)
+		var h := rng.randf_range(22.0, 44.0) if is_subtle else rng.randf_range(42.0, 90.0)
 		var flip := 1.0 if rng.randf() > 0.5 else 0.0
 		gusts.append({"dist2": pos.distance_squared_to(ref_cam), "xf": Transform3D(Basis().scaled(Vector3(w, h, 1.0)), pos), "cust": Color(flip, h_frac, rng.randf_range(0.70, 1.0), 0.0)})
 	gusts.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["dist2"]) > float(b["dist2"]))
 
-	root.add_child(_build_sprite_multimesh("SandstormMistVeils", "res://assets/vfx/cloud_wisp_bank.png", billows, {
-		"top_col": Color(0.96, 0.82, 0.48),
-		"mid_col": Color(0.80, 0.54, 0.28),
-		"shadow_col": Color(0.56, 0.34, 0.16),
-		"sun_tint": Color(1.0, 0.92, 0.58),
-		"haze_col": haze_col,
-		"sun_dir": sdir,
-		"opacity": 0.32,
-		"wind_speed": 24.0,
-		"wrap_span": 3000.0,
-		"near_start": 45.0,
-		"near_end": 155.0,
-		"far_start": 700.0,
-		"far_end": 2800.0,
-	}))
-	root.add_child(_build_sprite_multimesh("SandstormGusts", "res://assets/vfx/cloud_wisp_bank.png", gusts, {
-		"top_col": Color(0.96, 0.82, 0.48),
-		"mid_col": Color(0.80, 0.54, 0.28),
-		"shadow_col": Color(0.56, 0.34, 0.16),
-		"sun_tint": Color(1.0, 0.92, 0.58),
-		"haze_col": haze_col,
-		"sun_dir": sdir,
-		"opacity": 0.24,
-		"wind_speed": 72.0,
-		"wrap_span": 2200.0,
-		"near_start": 28.0,
-		"near_end": 95.0,
-		"far_start": 560.0,
-		"far_end": 2200.0,
-	}))
+	var top_c := Color(0.98, 0.86, 0.58) if is_subtle else Color(0.96, 0.82, 0.48)
+	var mid_c := Color(0.86, 0.68, 0.40) if is_subtle else Color(0.80, 0.54, 0.28)
+	var shd_c := Color(0.64, 0.46, 0.24) if is_subtle else Color(0.56, 0.34, 0.16)
+	var b_op: float = 0.14 if is_subtle else 0.32
+	var g_op: float = 0.11 if is_subtle else 0.24
+
+	if billows.size() > 0:
+		root.add_child(_build_sprite_multimesh("SandstormMistVeils", "res://assets/vfx/cloud_wisp_bank.png", billows, {
+			"top_col": top_c,
+			"mid_col": mid_c,
+			"shadow_col": shd_c,
+			"sun_tint": Color(1.0, 0.92, 0.58),
+			"haze_col": haze_col,
+			"sun_dir": sdir,
+			"opacity": b_op,
+			"wind_speed": 18.0 if is_subtle else 24.0,
+			"wrap_span": 2800.0 if is_subtle else 3000.0,
+			"near_start": 55.0 if is_subtle else 45.0,
+			"near_end": 165.0 if is_subtle else 155.0,
+			"far_start": 700.0,
+			"far_end": 2800.0,
+		}))
+	if gusts.size() > 0:
+		root.add_child(_build_sprite_multimesh("SandstormGusts", "res://assets/vfx/cloud_wisp_bank.png", gusts, {
+			"top_col": top_c,
+			"mid_col": mid_c,
+			"shadow_col": shd_c,
+			"sun_tint": Color(1.0, 0.92, 0.58),
+			"haze_col": haze_col,
+			"sun_dir": sdir,
+			"opacity": g_op,
+			"wind_speed": 46.0 if is_subtle else 72.0,
+			"wrap_span": 2200.0,
+			"near_start": 38.0 if is_subtle else 28.0,
+			"near_end": 115.0 if is_subtle else 95.0,
+			"far_start": 560.0,
+			"far_end": 2200.0,
+		}))
 	return root
 
 func build_cloud_ring(center: Vector3, top_c: Color, shd_c: Color, sun_t: Color, sun_d: Vector3) -> Node3D:
@@ -3144,6 +3280,115 @@ func build_smoke_plumes(origins: Array, smoke_dark: Color, smoke_lit: Color, fir
 	mmi.material_override = smat
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mmi.custom_aabb = AABB(Vector3(-4000.0, -1200.0, -4000.0), Vector3(8000.0, 2400.0, 8000.0))
+	root.add_child(mmi)
+	return root
+
+static func build_volumetric_billow_plumes(
+	positions: Array,
+	heights: Array,
+	radii: Array,
+	dark_col: Color,
+	ember_col: Color,
+	wind_dir: Vector3 = Vector3(1.0, 0.0, 0.35),
+	seed_val: int = 42
+) -> Node3D:
+	var root := Node3D.new()
+	root.name = "VolumetricBillowPlumes"
+	if positions.is_empty():
+		return root
+
+	var is_mob: bool = OS.has_feature("android") or OS.has_feature("ios")
+	var ml: MainLoop = Engine.get_main_loop()
+	if ml is SceneTree:
+		var sq: Node = (ml as SceneTree).root.get_node_or_null("SquadronState")
+		if sq != null and sq.has_method("is_mobile_mode"):
+			is_mob = bool(sq.call("is_mobile_mode"))
+
+	if _vol_billow_plume_shader == null:
+		_vol_billow_plume_shader = Shader.new()
+		_vol_billow_plume_shader.code = VOLUMETRIC_BILLOW_PLUME_SHADER
+
+	var wdir: Vector3 = wind_dir.normalized() if wind_dir.length_squared() > 0.0001 else Vector3(1.0, 0.0, 0.35).normalized()
+	var w_up: Vector3 = Vector3.FORWARD if absf(wdir.y) > 0.95 else Vector3.UP
+	var w_perp: Vector3 = w_up.cross(wdir).normalized()
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_val
+	var puff_cnt: int = 10 if is_mob else 13
+	var ref_cam := Vector3(0.0, 125.0, 420.0)
+	var items: Array = []
+	var has_bounds: bool = false
+	var bounds := AABB()
+
+	for ci in range(positions.size()):
+		var base_pos: Vector3 = positions[ci] as Vector3
+		var col_h: float = float(heights[ci]) if ci < heights.size() else (float(heights[heights.size() - 1]) if not heights.is_empty() else 240.0)
+		var base_r: float = float(radii[ci]) if ci < radii.size() else (float(radii[radii.size() - 1]) if not radii.is_empty() else 26.0)
+		col_h = maxf(24.0, col_h)
+		base_r = maxf(6.0, base_r)
+		var col_phase: float = rng.randf_range(0.0, TAU)
+		var step_h: float = col_h / float(puff_cnt)
+		var min_d0: float = maxf(base_r * 1.95, step_h * 1.48)
+		var min_d1: float = maxf(base_r * 4.65, step_h * 3.55)
+
+		for pi in range(puff_cnt):
+			var t: float = float(pi) / float(maxi(1, puff_cnt - 1))
+			var y_off: float = lerpf(min_d0 * 0.24, col_h, pow(t, 0.92))
+			var drift_dist: float = col_h * 0.62 * pow(t, 1.52)
+			var meander: float = sin(t * 5.2 + col_phase) * base_r * (0.28 + t * 0.56)
+			var jitter_v := Vector3(
+				rng.randf_range(-0.14, 0.14),
+				rng.randf_range(-0.08, 0.10),
+				rng.randf_range(-0.14, 0.14)
+			) * lerpf(base_r, base_r * 2.1, t)
+			var p_pos: Vector3 = base_pos + Vector3(0.0, y_off, 0.0) + wdir * drift_dist + w_perp * meander + jitter_v
+
+			var diam: float = lerpf(min_d0, min_d1, pow(t, 0.72)) * rng.randf_range(0.88, 1.16)
+			var sx: float = diam * rng.randf_range(0.94, 1.18)
+			var sy: float = diam * rng.randf_range(0.88, 1.08)
+			var p_seed: float = rng.randf_range(0.02, 0.98)
+			var p_rot: float = rng.randf_range(0.0, 1.0)
+			var p_alpha: float = lerpf(0.92, 0.58, pow(t, 1.25)) * rng.randf_range(0.88, 1.0)
+			var puff_box := AABB(p_pos - Vector3(sx, sy, sx) * 0.85, Vector3(sx, sy, sx) * 1.70)
+			if not has_bounds:
+				bounds = puff_box
+				has_bounds = true
+			else:
+				bounds = bounds.merge(puff_box)
+
+			items.append({
+				"dist2": p_pos.distance_squared_to(ref_cam),
+				"xf": Transform3D(Basis().scaled(Vector3(sx, sy, 1.0)), p_pos),
+				"cust": Color(t, p_seed, p_rot, clampf(p_alpha, 0.0, 1.0)),
+			})
+
+	items.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["dist2"]) > float(b["dist2"]))
+
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	var qm := QuadMesh.new()
+	qm.size = Vector2(1.0, 1.0)
+	mm.mesh = qm
+	mm.instance_count = items.size()
+	for i in range(items.size()):
+		var it: Dictionary = items[i]
+		mm.set_instance_transform(i, it["xf"] as Transform3D)
+		mm.set_instance_custom_data(i, it["cust"] as Color)
+
+	var mat := ShaderMaterial.new()
+	mat.shader = _vol_billow_plume_shader
+	mat.set_shader_parameter("dark_col", dark_col)
+	mat.set_shader_parameter("ember_col", ember_col)
+	mat.set_shader_parameter("wind_dir", wdir)
+	mat.set_shader_parameter("mobile_mode", 1.0 if is_mob else 0.0)
+
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = "VolumetricPlumePuffs"
+	mmi.multimesh = mm
+	mmi.material_override = mat
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mmi.custom_aabb = bounds.grow(180.0) if has_bounds else AABB(Vector3(-4000.0, -1200.0, -4000.0), Vector3(8000.0, 2600.0, 8000.0))
 	root.add_child(mmi)
 	return root
 

@@ -55,6 +55,24 @@ func _check_no_res_file_exists_dir(dir_path: String) -> Array[String]:
 	da.list_dir_end()
 	return bad
 
+func _count_colliders_recursive(node: Node) -> Dictionary:
+	var bodies: int = 0
+	var trimesh: int = 0
+	if node == null:
+		return {"bodies": 0, "trimesh": 0}
+	var stack: Array[Node] = [node]
+	while not stack.is_empty():
+		var cur: Node = stack.pop_back()
+		if cur is CollisionObject3D:
+			bodies += 1
+		if cur is CollisionShape3D:
+			var cs: CollisionShape3D = cur as CollisionShape3D
+			if cs.shape is ConcavePolygonShape3D:
+				trimesh += 1
+		for ch in cur.get_children():
+			stack.append(ch)
+	return {"bodies": bodies, "trimesh": trimesh}
+
 func _make_studio_viewport(cell_w: int, cell_h: int) -> Array:
 	var cell := Control.new()
 	cell.custom_minimum_size = Vector2(cell_w, cell_h)
@@ -1402,9 +1420,9 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		push_error("SELFTEST: missing tools/rebel_voice_filter.py")
 		ok = false
 
-	# 17. v0.10.0 / v0.11.0 / v0.16.5 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
+	# 17. v0.10.0 / v0.11.0 / v0.16.6 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.16.5\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=6"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.16.6\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=6"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -2721,7 +2739,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	await process_frame
 	cat.call("clear_scene_cache")
 
-	# 29.3 Mandalore Night of a Thousand Tears Firestorm
+	# 29.3 Mandalore Night of a Thousand Tears (v0.16.6 Sundari Dome, Orbital Bombardment & Volumetric Plumes)
 	st.set("selected_era", "gcw")
 	st.set("selected_faction", "alliance")
 	st.set("selected_map_id", "mandalore")
@@ -2730,28 +2748,46 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	root.add_child(b29_m)
 	await process_frame
 	await process_frame
+	var m_dome29: Node = b29_m.find_child("MandoSundariDome", true, false)
+	var m_canopy29: Node = b29_m.find_child("MandoAshCloudCanopy", true, false)
 	var mfs29: Node = b29_m.find_child("MandaloreFirestorm", true, false)
-	if mfs29 == null:
-		push_error("SELFTEST: v0163 Mandalore missing MandaloreFirestorm node")
+	var m_bomb29: Node = b29_m.find_child("MandaloreBombardment", true, false)
+	var m_plumes29: Node = b29_m.find_child("VolumetricBillowPlumes", true, false)
+	if m_dome29 == null:
+		push_error("SELFTEST: v0166 Mandalore missing MandoSundariDome")
 		ok = false
 	else:
-		var fb_cols29: int = 0
-		var shock_rings29: int = 0
-		for ch_m in mfs29.get_children():
-			if ch_m.name.begins_with("MandoFireballCol_"):
-				fb_cols29 += 1
-				for gch_m in ch_m.get_children():
-					if gch_m.name.begins_with("MandoShockwaveDust_"):
-						shock_rings29 += 1
-		if fb_cols29 < 6 or shock_rings29 < 6:
-			push_error("SELFTEST: v0163 MandaloreFirestorm insufficient columns/rings (cols=%d rings=%d)" % [fb_cols29, shock_rings29])
+		var dome_col29: Dictionary = _count_colliders_recursive(m_dome29)
+		if int(dome_col29.get("trimesh", 0)) < 1:
+			push_error("SELFTEST: v0166 MandoSundariDome missing trimesh collider (%s)" % str(dome_col29))
+			ok = false
+	if m_canopy29 != null or mfs29 != null:
+		push_error("SELFTEST: v0166 Mandalore still has deleted legacy node (canopy=%s firestorm=%s)" % [str(m_canopy29), str(mfs29)])
+		ok = false
+	if m_bomb29 == null:
+		push_error("SELFTEST: v0166 Mandalore missing MandaloreBombardment")
+		ok = false
+	else:
+		var isd_cnt29: int = int(m_bomb29.call("get_orbital_isd_count"))
+		var bmb_arr29: Array = m_bomb29.call("get_bomber_units") as Array
+		var exp_cnt29: int = int(m_bomb29.call("get_active_explosion_count"))
+		if isd_cnt29 != 4 or bmb_arr29.size() < 9 or exp_cnt29 < 3:
+			push_error("SELFTEST: v0166 MandaloreBombardment counts invalid (isds=%d bombers=%d explosions=%d)" % [isd_cnt29, bmb_arr29.size(), exp_cnt29])
+			ok = false
+	if m_plumes29 == null:
+		push_error("SELFTEST: v0166 Mandalore missing VolumetricBillowPlumes")
+		ok = false
+	else:
+		var plm_col29: Dictionary = _count_colliders_recursive(m_plumes29)
+		if int(plm_col29.get("bodies", 0)) > 0 or int(plm_col29.get("trimesh", 0)) > 0:
+			push_error("SELFTEST: v0166 Mandalore VolumetricBillowPlumes unexpectedly has solid colliders (%s)" % str(plm_col29))
 			ok = false
 	b29_m.queue_free()
 	await process_frame
 	await process_frame
 	cat.call("clear_scene_cache")
 
-	# 29.4 Jakku Overhaul (sky_jakku.jpg, JakkuInflictorISD, NO JakkuAAFlakStreaks)
+	# 29.4 Jakku Overhaul (sky_jakku.jpg, JakkuInflictorISD, JakkuWreckRibs_0..2, wide Ravager separation, plumes & dust wisps)
 	st.set("selected_era", "gcw")
 	st.set("selected_faction", "alliance")
 	st.set("selected_map_id", "jakku")
@@ -2767,14 +2803,35 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	var jsky_en29: float = float(sm29_j.get_shader_parameter("atmo_sky_tex_enabled")) if sm29_j != null else 0.0
 	var jsky_tex29: Texture2D = sm29_j.get_shader_parameter("atmo_sky_tex") as Texture2D if sm29_j != null else null
 	var jsky_exp29: Texture2D = cfx.call("_load_tex", "res://assets/skyboxes/sky_jakku.jpg") as Texture2D
-	var jinf29: Node = b29_j.find_child("JakkuInflictorISD", true, false)
+	var jinf29: Node3D = b29_j.find_child("JakkuInflictorISD", true, false) as Node3D
+	var jrav29: Node3D = b29_j.find_child("JakkuRavagerSSD", true, false) as Node3D
 	var jflak29: Node = b29_j.find_child("JakkuAAFlakStreaks", true, false)
+	var jplumes29: Node = b29_j.find_child("VolumetricBillowPlumes", true, false)
+	var jwisps29: Node = b29_j.find_child("DesertSandstormWisps", true, false)
 	if not FileAccess.file_exists("res://assets/skyboxes/sky_jakku.jpg") or jsky_en29 < 0.5 or jsky_tex29 == null or (jsky_tex29.resource_path != "res://assets/skyboxes/sky_jakku.jpg" and jsky_tex29 != jsky_exp29):
 		push_error("SELFTEST: v0163 Jakku sky_jakku.jpg not active (en=%.1f path=%s)" % [jsky_en29, jsky_tex29.resource_path if jsky_tex29 != null else "null"])
 		ok = false
-	if jinf29 == null:
-		push_error("SELFTEST: v0163 Jakku missing JakkuInflictorISD")
+	if jinf29 == null or jrav29 == null:
+		push_error("SELFTEST: v0166 Jakku missing JakkuInflictorISD or JakkuRavagerSSD (inf=%s rav=%s)" % [str(jinf29), str(jrav29)])
 		ok = false
+	else:
+		var lat_sep29: float = absf(jrav29.global_position.x - jinf29.global_position.x)
+		if lat_sep29 < 1800.0:
+			push_error("SELFTEST: v0166 JakkuRavagerSSD lateral separation from JakkuInflictorISD too small (%.1f < 1800.0)" % lat_sep29)
+			ok = false
+	for rib_i29 in range(3):
+		var jrib29: Node = b29_j.find_child("JakkuWreckRibs_%d" % rib_i29, true, false)
+		if jrib29 == null:
+			push_error("SELFTEST: v0166 Jakku missing JakkuWreckRibs_%d" % rib_i29)
+			ok = false
+	if jplumes29 == null or jwisps29 == null:
+		push_error("SELFTEST: v0166 Jakku missing VolumetricBillowPlumes or DesertSandstormWisps (plumes=%s wisps=%s)" % [str(jplumes29), str(jwisps29)])
+		ok = false
+	else:
+		var jplm_col29: Dictionary = _count_colliders_recursive(jplumes29)
+		if int(jplm_col29.get("bodies", 0)) > 0:
+			push_error("SELFTEST: v0166 Jakku VolumetricBillowPlumes unexpectedly has solid colliders (%s)" % str(jplm_col29))
+			ok = false
 	if jflak29 != null:
 		push_error("SELFTEST: v0163 Jakku still has JakkuAAFlakStreaks!")
 		ok = false
@@ -2900,7 +2957,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	if upd30 != null and upd30.get_script() is GDScript:
 		upd_fb30 = str((upd30.get_script() as GDScript).get_script_constant_map().get("FALLBACK_VERSION", ""))
 	var th30: Array = cat.get("THEATERS")
-	if str(st.get("app_version")) != "0.16.5" or upd_fb30 != "0.16.5" or all_ships.size() != 77 or th30.size() != 25 or ost_count != 12:
+	if str(st.get("app_version")) != "0.16.6" or upd_fb30 != "0.16.6" or all_ships.size() != 77 or th30.size() != 25 or ost_count != 12:
 		push_error("SELFTEST: v0164 release integrity mismatch (app_ver=%s upd_fb=%s ships=%d theaters=%d ost=%d)" % [
 			str(st.get("app_version")), upd_fb30, all_ships.size(), th30.size(), ost_count
 		])
@@ -2951,7 +3008,287 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	st.call("apply_mobile_ui_scale")
 	st.call("save_settings")
 
-	print("SELFTEST_STATUS: ok=%s (ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=25, v0131RogueOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0164RogueOrchestralTitleAndReleaseIntegrity, v0165ExportedResourceLoaderAndMobileUIScale, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	# 32. v0.16.6 Mandalore & Jakku Live Motion Assets + Full Deterministic In-App OTA .pck Updater Proof
+	# 32.1 Verify ResourceLoader.exists + load on new Blender hero GLBs
+	for glb32 in [
+		"res://assets/env/mandalore_sundari_dome.glb",
+		"res://assets/env/jakku_wreck_ribs.glb",
+	]:
+		if not ResourceLoader.exists(glb32):
+			push_error("SELFTEST: v0166 ResourceLoader.exists returned false for %s" % glb32)
+			ok = false
+		else:
+			var loaded32: Resource = ResourceLoader.load(glb32)
+			if loaded32 == null or not (loaded32 is PackedScene):
+				push_error("SELFTEST: v0166 ResourceLoader.load failed for %s" % glb32)
+				ok = false
+
+	# 32.2 Live Mandalore orbital barrage, TIE Bomber corridor flight, bomb drops, kill & respawn
+	var prev_map32: String = str(st.get("selected_map_id"))
+	var prev_ship32: String = str(st.get("selected_ship_id"))
+	var prev_era32: String = str(st.get("selected_era"))
+	var prev_fac32: String = str(st.get("selected_faction"))
+	var prev_hyp32: bool = bool(st.get("arriving_from_hyperspace"))
+	var prev_split32: bool = bool(st.get("splitscreen_enabled"))
+	var prev_exp32: bool = bool(st.get("explorer_mode"))
+	st.set("selected_era", "gcw")
+	st.set("selected_faction", "alliance")
+	st.set("selected_map_id", "mandalore")
+	st.set("selected_ship_id", "xwing")
+	st.set("arriving_from_hyperspace", false)
+	st.set("splitscreen_enabled", false)
+	st.set("explorer_mode", false)
+	var b32_m: Node3D = bat19_scn.instantiate() as Node3D
+	root.add_child(b32_m)
+	await process_frame
+	await process_frame
+	var bomb32: Node = b32_m.find_child("MandaloreBombardment", true, false)
+	if bomb32 == null:
+		push_error("SELFTEST: v0166 Mandalore missing MandaloreBombardment in Section 32")
+		ok = false
+	else:
+		var shots_before32: int = int(bomb32.call("get_orbital_shot_count"))
+		for _sm32 in range(36):
+			bomb32.call("update_bombardment", 0.05, false)
+		var shots_after32: int = int(bomb32.call("get_orbital_shot_count"))
+		var forced_drops32: int = int(bomb32.call("force_trigger_bomb_drop"))
+		if shots_after32 <= shots_before32 or forced_drops32 <= 0:
+			push_error("SELFTEST: v0166 Mandalore orbital shots/bomb drop failed (shots=%d->%d drops=%d)" % [shots_before32, shots_after32, forced_drops32])
+			ok = false
+		var bombers32: Array = bomb32.call("get_bomber_units") as Array
+		if bombers32.size() < 9:
+			push_error("SELFTEST: v0166 expected >=9 Mandalore TIE Bombers, got %d" % bombers32.size())
+			ok = false
+		else:
+			var bad_ctrl32: int = 0
+			for bm32 in bombers32:
+				if not is_instance_valid(bm32) or not bool(bm32.get("custom_flight_controlled")):
+					bad_ctrl32 += 1
+			if bad_ctrl32 > 0:
+				push_error("SELFTEST: v0166 %d Mandalore TIE Bombers missing custom_flight_controlled == true" % bad_ctrl32)
+				ok = false
+			var victim32: Node = bombers32[0]
+			victim32.call("apply_hit", 9999.0, true)
+			if bool(victim32.get("alive")):
+				push_error("SELFTEST: v0166 Mandalore TIE Bomber did not die on lethal hit")
+				ok = false
+			# Step 15.0s in 0.05s increments to verify dead transition & clean respawn
+			for _rs32 in range(300):
+				bomb32.call("update_bombardment", 0.05, false)
+			if not bool(victim32.get("alive")):
+				push_error("SELFTEST: v0166 killed Mandalore TIE Bomber did not respawn cleanly within 15s")
+				ok = false
+	b32_m.queue_free()
+	await process_frame
+	await process_frame
+	cat.call("clear_scene_cache")
+	st.set("selected_map_id", prev_map32)
+	st.set("selected_ship_id", prev_ship32)
+	st.set("selected_era", prev_era32)
+	st.set("selected_faction", prev_fac32)
+	st.set("arriving_from_hyperspace", prev_hyp32)
+	st.set("splitscreen_enabled", prev_split32)
+	st.set("explorer_mode", prev_exp32)
+	st.call("save_settings")
+
+	# 32.3 Full Deterministic In-App OTA .pck Updater Proof (strictly isolated in user://ota_selftest/)
+	var al_pos32: int = pg_txt.find("[autoload]")
+	var ota_pos32: int = pg_txt.find("OtaBoot=\"*res://scripts/autoload/ota_boot.gd\"")
+	var st_pos32: int = pg_txt.find("SquadronState=\"*res://scripts/autoload/squadron_state.gd\"")
+	if al_pos32 < 0 or ota_pos32 <= al_pos32 or st_pos32 <= ota_pos32 or not ("run/main_scene=\"res://scenes/boot_loader.tscn\"" in pg_txt):
+		push_error("SELFTEST: v0166 project.godot OtaBoot autoload order or boot_loader main_scene invalid")
+		ok = false
+	else:
+		var between_al32: String = pg_txt.substr(al_pos32 + 10, ota_pos32 - (al_pos32 + 10))
+		if "=" in between_al32:
+			push_error("SELFTEST: v0166 OtaBoot must be the FIRST autoload in project.godot")
+			ok = false
+
+	var ob32: Node = root.get_node_or_null("OtaBoot")
+	var ob32_scr: GDScript = ResourceLoader.load("res://scripts/autoload/ota_boot.gd") as GDScript
+	var upd32_scr: GDScript = ResourceLoader.load("res://scripts/autoload/app_updater.gd") as GDScript
+	if ob32 == null or ob32_scr == null or upd32_scr == null:
+		push_error("SELFTEST: v0166 missing OtaBoot autoload or OTA scripts")
+		ok = false
+	else:
+		# Snapshot OtaBoot runtime state so isolated selftest leaves runtime pristine
+		var snap_ob32: Dictionary = {
+			"ota_active": ob32.get("ota_active"),
+			"active_version": ob32.get("active_version"),
+			"active_tag": ob32.get("active_tag"),
+			"active_tier": ob32.get("active_tier"),
+			"active_assets_hash": ob32.get("active_assets_hash"),
+			"active_assets_pck": ob32.get("active_assets_pck"),
+			"active_code_pck": ob32.get("active_code_pck"),
+			"ota_pending": ob32.get("ota_pending"),
+			"rolled_back_version": ob32.get("rolled_back_version"),
+			"last_boot_note": ob32.get("last_boot_note"),
+			"mounted_packs": ob32.get("mounted_packs"),
+		}
+		var ota_test_dir: String = "user://ota_selftest"
+		var ota_test_state: String = "user://ota_selftest/ota_state.cfg"
+		var ota_test_abs: String = ProjectSettings.globalize_path(ota_test_dir)
+		DirAccess.make_dir_recursive_absolute(ota_test_abs)
+		ob32.call("reset_to_builtin", ota_test_state, ota_test_dir)
+
+		# a) SHA-256 known FIPS 180-4 vector ("abc")
+		var sha_f32: String = ota_test_abs.path_join("sha_vec.bin")
+		var wf_sha32 := FileAccess.open(sha_f32, FileAccess.WRITE)
+		if wf_sha32 != null:
+			wf_sha32.store_buffer("abc".to_utf8_buffer())
+			wf_sha32.close()
+		var got_sha32: String = str(ob32_scr.call("compute_file_sha256", sha_f32))
+		var exp_sha32: String = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+		if got_sha32 != exp_sha32:
+			push_error("SELFTEST: v0166 OtaBoot.compute_file_sha256 mismatch (got=%s exp=%s)" % [got_sha32, exp_sha32])
+			ok = false
+		DirAccess.remove_absolute(sha_f32)
+
+		# b) AppUpdater.select_ota_package tier & compat matrix
+		var mock_manifest32: Dictionary = {
+			"version": "0.16.7",
+			"otaCompat": 1,
+			"assetsHash": "hash_aaa_111",
+			"ota": {
+				"codePatch": {"file": "Godot-Squadrons-Patch-Code.pck", "url": "https://example.com/code.pck", "sha256": "1111", "bytes": 1500000},
+				"androidFull": {"file": "Godot-Squadrons-Android-OTA.pck", "url": "https://example.com/and.pck", "sha256": "2222", "bytes": 140000000},
+				"windowsFull": {"file": "Godot-Squadrons-Windows-OTA.pck", "url": "https://example.com/win.pck", "sha256": "3333", "bytes": 190000000},
+			},
+		}
+		var mock_rel32: Dictionary = {
+			"release_url": "https://example.com/rel",
+			"apk_url": "https://example.com/app.apk",
+			"apk_size_mb": 150.0,
+			"win_zip_url": "https://example.com/win.zip",
+			"win_zip_size_mb": 200.0,
+		}
+		var p_and_code: Dictionary = upd32_scr.call("select_ota_package", mock_manifest32, mock_rel32, "android_apk", "hash_aaa_111", 1) as Dictionary
+		var p_win_code: Dictionary = upd32_scr.call("select_ota_package", mock_manifest32, mock_rel32, "windows_standalone", "hash_aaa_111", 1) as Dictionary
+		var p_and_full: Dictionary = upd32_scr.call("select_ota_package", mock_manifest32, mock_rel32, "android_apk", "hash_diff_999", 1) as Dictionary
+		var p_win_full: Dictionary = upd32_scr.call("select_ota_package", mock_manifest32, mock_rel32, "windows_standalone", "hash_diff_999", 1) as Dictionary
+		var mock_compat32: Dictionary = mock_manifest32.duplicate(true)
+		mock_compat32["otaCompat"] = 2
+		var p_req_bin: Dictionary = upd32_scr.call("select_ota_package", mock_compat32, mock_rel32, "android_apk", "hash_aaa_111", 1) as Dictionary
+		if str(p_and_code.get("mode", "")) != "in_app_ota" or str(p_and_code.get("tier", "")) != "code_patch":
+			push_error("SELFTEST: v0166 select_ota_package android code_patch failed (%s)" % str(p_and_code))
+			ok = false
+		if str(p_win_code.get("mode", "")) != "in_app_ota" or str(p_win_code.get("tier", "")) != "code_patch":
+			push_error("SELFTEST: v0166 select_ota_package windows code_patch failed (%s)" % str(p_win_code))
+			ok = false
+		if str(p_and_full.get("mode", "")) != "in_app_ota" or str(p_and_full.get("tier", "")) != "android_full":
+			push_error("SELFTEST: v0166 select_ota_package android_full failed (%s)" % str(p_and_full))
+			ok = false
+		if str(p_win_full.get("mode", "")) != "in_app_ota" or str(p_win_full.get("tier", "")) != "windows_full":
+			push_error("SELFTEST: v0166 select_ota_package windows_full failed (%s)" % str(p_win_full))
+			ok = false
+		if str(p_req_bin.get("mode", "")) != "requires_binary":
+			push_error("SELFTEST: v0166 select_ota_package requires_binary failed (%s)" % str(p_req_bin))
+			ok = false
+
+		# c) Bad SHA-256 rejection removes staging file
+		var bad_stg32: String = ota_test_abs.path_join("staging_bad.pck")
+		var dummy_buf32 := PackedByteArray()
+		dummy_buf32.resize(2048)
+		for bi32 in range(dummy_buf32.size()):
+			dummy_buf32[bi32] = (bi32 * 37 + 13) % 256
+		var wf_bad32 := FileAccess.open(bad_stg32, FileAccess.WRITE)
+		if wf_bad32 != null:
+			wf_bad32.store_buffer(dummy_buf32)
+			wf_bad32.close()
+		var bad_res32: Dictionary = ob32.call("stage_and_activate_pck", bad_stg32, "0.16.7", "gs-v0.16.7", "code_patch", "hash_aaa_111", "0000000000000000000000000000000000000000000000000000000000000000", ota_test_state, ota_test_dir) as Dictionary
+		if bool(bad_res32.get("ok", true)) or FileAccess.open(bad_stg32, FileAccess.READ) != null:
+			push_error("SELFTEST: v0166 stage_and_activate_pck failed to reject bad SHA-256 or remove staging file (%s)" % str(bad_res32))
+			ok = false
+
+		# d) Good SHA-256 staging (v0.16.7 confirmed -> v0.16.8 pending) + Watchdog (Wachhund) Rollback
+		var stg1_32: String = ota_test_abs.path_join("staging_v167.pck")
+		var wf_s1 := FileAccess.open(stg1_32, FileAccess.WRITE)
+		if wf_s1 != null:
+			wf_s1.store_buffer(dummy_buf32)
+			wf_s1.close()
+		var sha1_32: String = str(ob32_scr.call("compute_file_sha256", stg1_32))
+		var stg1_res: Dictionary = ob32.call("stage_and_activate_pck", stg1_32, "0.16.7", "gs-v0.16.7", "code_patch", "hash_aaa_111", sha1_32, ota_test_state, ota_test_dir) as Dictionary
+		if not bool(stg1_res.get("ok", false)):
+			push_error("SELFTEST: v0166 stage_and_activate_pck good SHA-256 v0.16.7 failed (%s)" % str(stg1_res))
+			ok = false
+		var obs_pck32: String = ota_test_abs.path_join("obsolete_0160.pck")
+		var wf_obs32 := FileAccess.open(obs_pck32, FileAccess.WRITE)
+		if wf_obs32 != null:
+			wf_obs32.store_buffer(dummy_buf32)
+			wf_obs32.close()
+		var conf_ok32: bool = bool(ob32.call("confirm_ota_boot", ota_test_state, ota_test_dir))
+		var obs_still_there32: bool = (FileAccess.open(obs_pck32, FileAccess.READ) != null)
+		var cfg_c32 := ConfigFile.new()
+		var cfg_c32_ok: bool = (cfg_c32.load(ota_test_state) == OK and not bool(cfg_c32.get_value("ota", "pending", true)))
+		if not conf_ok32 or obs_still_there32 or not cfg_c32_ok:
+			push_error("SELFTEST: v0166 confirm_ota_boot failed to clear pending or prune obsolete pck (conf=%s obs=%s cfg_ok=%s)" % [str(conf_ok32), str(obs_still_there32), str(cfg_c32_ok)])
+			ok = false
+
+		# Stage v0.16.8 on top of v0.16.7, simulate pending=true & boot_attempts=1 -> Watchdog rollback to 0.16.7
+		var stg2_32: String = ota_test_abs.path_join("staging_v168.pck")
+		var dummy_buf2 := dummy_buf32.duplicate()
+		dummy_buf2[0] = (dummy_buf2[0] + 1) % 256
+		var wf_s2 := FileAccess.open(stg2_32, FileAccess.WRITE)
+		if wf_s2 != null:
+			wf_s2.store_buffer(dummy_buf2)
+			wf_s2.close()
+		var sha2_32: String = str(ob32_scr.call("compute_file_sha256", stg2_32))
+		var stg2_res: Dictionary = ob32.call("stage_and_activate_pck", stg2_32, "0.16.8", "gs-v0.16.8", "code_patch", "hash_aaa_111", sha2_32, ota_test_state, ota_test_dir) as Dictionary
+		if not bool(stg2_res.get("ok", false)):
+			push_error("SELFTEST: v0166 stage_and_activate_pck v0.16.8 failed (%s)" % str(stg2_res))
+			ok = false
+		var boot1_32: Dictionary = ob32.call("boot_mount_if_configured", ota_test_state, ota_test_dir, true, "0.16.6") as Dictionary
+		var boot2_32: Dictionary = ob32.call("boot_mount_if_configured", ota_test_state, ota_test_dir, true, "0.16.6") as Dictionary
+		if str(boot1_32.get("active_version", "")) != "0.16.8" or str(boot2_32.get("active_version", "")) != "0.16.7" or str(boot2_32.get("rolled_back_version", "")) != "0.16.8":
+			push_error("SELFTEST: v0166 Watchdog rollback mismatch (boot1=%s boot2=%s)" % [str(boot1_32), str(boot2_32)])
+			ok = false
+
+		# e) reset_to_builtin clears OTA state & files cleanly
+		var rst_ok32: bool = bool(ob32.call("reset_to_builtin", ota_test_state, ota_test_dir))
+		var st_exists32: bool = (FileAccess.open(ProjectSettings.globalize_path(ota_test_state), FileAccess.READ) != null)
+		if not rst_ok32 or st_exists32 or bool(ob32.get("ota_active")):
+			push_error("SELFTEST: v0166 reset_to_builtin did not clear OTA state (rst=%s exists=%s active=%s)" % [str(rst_ok32), str(st_exists32), str(ob32.get("ota_active"))])
+			ok = false
+
+		# f) REAL ProjectSettings.load_resource_pack(...) proof against exported OTA code patch .pck
+		var smoke_pck_path: String = ""
+		for ua32 in OS.get_cmdline_user_args():
+			if ua32.begins_with("--ota-pck="):
+				smoke_pck_path = ua32.substr(10)
+		if smoke_pck_path.is_empty():
+			smoke_pck_path = OS.get_environment("OTA_SMOKE_PCK").strip_edges()
+		if smoke_pck_path.is_empty():
+			smoke_pck_path = ProjectSettings.globalize_path("res://release-out/Godot-Squadrons-Patch-Code.pck")
+		var f_smoke32 := FileAccess.open(smoke_pck_path, FileAccess.READ) if not smoke_pck_path.is_empty() else null
+		if f_smoke32 != null:
+			var smoke_bytes32: int = f_smoke32.get_length()
+			f_smoke32.close()
+			var smoke_sha32: String = str(ob32_scr.call("compute_file_sha256", smoke_pck_path))
+			var mount_ok32: bool = ProjectSettings.load_resource_pack(smoke_pck_path, true)
+			if not mount_ok32 or smoke_bytes32 < 65536 or smoke_sha32.length() != 64:
+				push_error("SELFTEST: v0166 real ProjectSettings.load_resource_pack failed (mount=%s bytes=%d sha=%s)" % [str(mount_ok32), smoke_bytes32, smoke_sha32])
+				ok = false
+			else:
+				print("SELFTEST_V0166_REAL_PCK_MOUNT: ok=true bytes=%d mb=%.2f sha256=%s" % [smoke_bytes32, float(smoke_bytes32) / 1048576.0, smoke_sha32.left(16)])
+		else:
+			print("SELFTEST_V0166_REAL_PCK_MOUNT: skipped (no smoke pck at %s)" % smoke_pck_path)
+
+		# Clean up user://ota_selftest/ completely and restore OtaBoot snapshot
+		ob32.call("reset_to_builtin", ota_test_state, ota_test_dir)
+		var da32 := DirAccess.open(ota_test_abs)
+		if da32 != null:
+			da32.list_dir_begin()
+			var rem32 := da32.get_next()
+			while not rem32.is_empty():
+				if not da32.current_is_dir():
+					DirAccess.remove_absolute(ota_test_abs.path_join(rem32))
+				rem32 = da32.get_next()
+			da32.list_dir_end()
+		DirAccess.remove_absolute(ota_test_abs)
+		for sk32 in snap_ob32.keys():
+			ob32.set(str(sk32), snap_ob32[sk32])
+
+	print("SELFTEST_STATUS: ok=%s (ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=25, v0131RogueOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0164RogueOrchestralTitleAndReleaseIntegrity, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:

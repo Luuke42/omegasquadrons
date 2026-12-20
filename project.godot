@@ -11,13 +11,14 @@ config_version=5
 [application]
 
 config/name="Omega Squadrons"
-config/version="0.16.5"
-run/main_scene="res://scenes/main_menu.tscn"
+config/version="0.16.6"
+run/main_scene="res://scenes/boot_loader.tscn"
 config/features=PackedStringArray("4.8", "Forward Plus")
 config/icon="res://assets/icon.png"
 
 [autoload]
 
+OtaBoot="*res://scripts/autoload/ota_boot.gd"
 SquadronState="*res://scripts/autoload/squadron_state.gd"
 VRManager="*res://scripts/autoload/vr_manager.gd"
 ShipCatalog="*res://scripts/autoload/ship_catalog.gd"

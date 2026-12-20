@@ -1007,6 +1007,7 @@ func _enhance_pbr_recursive(node: Node, path_hint: String = "", raw_max_d: float
 				or ("ds2_shaft_module.glb" in plow) or ("cis_shield_generator.glb" in plow)
 				or ("xyston_axial_cannon.glb" in plow) or ("death_star_ii_film.glb" in plow)
 				or ("starkiller_oscillator.glb" in plow) or ("snow_pine.glb" in plow)
+				or ("mandalore_sundari_dome.glb" in plow) or ("jakku_wreck_ribs.glb" in plow)
 			)
 			for s in range(mi.mesh.get_surface_count()):
 				var mat := mi.get_active_material(s)

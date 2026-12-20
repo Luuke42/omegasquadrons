@@ -18,6 +18,7 @@ var max_hp: float = 65.0
 var alive: bool = true
 var is_hyperspace_exiting: bool = false
 var neutral_observer: bool = false
+var custom_flight_controlled: bool = false
 var velocity_world: Vector3 = Vector3.ZERO
 var kills: int = 0
 var deaths: int = 0
@@ -437,6 +438,41 @@ func _pick_target() -> Node3D:
 				best = _player_target
 	return best
 
+func _update_spatial_audio(delta: float) -> Camera3D:
+	var pos_now: Vector3 = global_position if is_inside_tree() else position
+	var cur_spd: float = velocity_world.length() if custom_flight_controlled else _speed
+	# 3D Spatial Engine Hum pitch & chase-boosted volume
+	if _spatial_eng_on and _eng_3d != null and is_instance_valid(_eng_3d) and _eng_3d.is_inside_tree() and _eng_3d.stream != null and DisplayServer.get_name() != "headless":
+		if not _eng_3d.playing:
+			_eng_3d.play()
+		var spd_ratio: float = clampf(cur_spd / maxf(1.0, _cruise_speed), 0.65, 1.45)
+		var eng_pitch: float = clampf(0.86 + (spd_ratio - 0.85) * 0.42, 0.78, 1.32)
+		var eng_vol: float = -9.5 if _state == "chase" else -12.5
+		_eng_3d.pitch_scale = lerpf(_eng_3d.pitch_scale, eng_pitch, clampf(delta * 4.0, 0.0, 1.0))
+		_eng_3d.volume_db = lerpf(_eng_3d.volume_db, eng_vol, clampf(delta * 4.0, 0.0, 1.0))
+
+	# 3D Doppler Flyby Whoosh on closest approach past active camera
+	var vp_a: Viewport = get_viewport()
+	var cam_a: Camera3D = vp_a.get_camera_3d() if vp_a != null else null
+	if cam_a != null and is_instance_valid(cam_a):
+		var cam_dist: float = pos_now.distance_to(cam_a.global_position)
+		if _prev_cam_dist < 9000.0:
+			var is_closing: bool = cam_dist < _prev_cam_dist
+			if _prev_closing and not is_closing and cam_dist < 85.0 and _flyby_cd <= 0.0:
+				var rel_vel: Vector3 = velocity_world
+				if _player_target != null and is_instance_valid(_player_target) and _player_target.get("velocity_world") != null:
+					var p_vel: Vector3 = _player_target.get("velocity_world")
+					rel_vel = velocity_world - p_vel
+				var rel_speed: float = maxf(rel_vel.length(), cur_spd)
+				if rel_speed > 55.0:
+					FlightAudio.play_flyby_3d(pos_now, ship_id, -2.5, clampf(rel_speed / 145.0, 0.85, 1.35))
+					_flyby_cd = 3.2
+			_prev_closing = is_closing
+		else:
+			_prev_closing = false
+		_prev_cam_dist = cam_dist
+	return cam_a
+
 func _process(delta: float) -> void:
 	if is_hyperspace_exiting:
 		_process_hyperspace_exit(delta)
@@ -446,6 +482,13 @@ func _process(delta: float) -> void:
 	_damage_cooldown = maxf(0.0, _damage_cooldown - delta)
 	_flyby_cd = maxf(0.0, _flyby_cd - delta)
 	_laser_sfx_cd = maxf(0.0, _laser_sfx_cd - delta)
+	if custom_flight_controlled:
+		if is_inside_tree():
+			var cur_gpos: Vector3 = global_position
+			velocity_world = (cur_gpos - _last_pos) / maxf(delta, 0.001)
+			_last_pos = cur_gpos
+		_update_spatial_audio(delta)
+		return
 	_target_pick_t -= delta
 	_state_t -= delta
 	_chase_t = maxf(0.0, _chase_t - delta)
@@ -556,36 +599,7 @@ func _process(delta: float) -> void:
 	velocity_world = (nxt_pos - _last_pos) / maxf(0.001, delta)
 	_last_pos = nxt_pos
 
-	# 3D Spatial Engine Hum pitch & chase-boosted volume
-	if _spatial_eng_on and _eng_3d != null and is_instance_valid(_eng_3d) and _eng_3d.is_inside_tree() and _eng_3d.stream != null and DisplayServer.get_name() != "headless":
-		if not _eng_3d.playing:
-			_eng_3d.play()
-		var spd_ratio: float = clampf(_speed / maxf(1.0, _cruise_speed), 0.65, 1.45)
-		var eng_pitch: float = clampf(0.86 + (spd_ratio - 0.85) * 0.42, 0.78, 1.32)
-		var eng_vol: float = -9.5 if _state == "chase" else -12.5
-		_eng_3d.pitch_scale = lerpf(_eng_3d.pitch_scale, eng_pitch, clampf(delta * 4.0, 0.0, 1.0))
-		_eng_3d.volume_db = lerpf(_eng_3d.volume_db, eng_vol, clampf(delta * 4.0, 0.0, 1.0))
-
-	# 3D Doppler Flyby Whoosh on closest approach past active camera
-	var vp_a: Viewport = get_viewport()
-	var cam_a: Camera3D = vp_a.get_camera_3d() if vp_a != null else null
-	if cam_a != null and is_instance_valid(cam_a):
-		var cam_dist: float = nxt_pos.distance_to(cam_a.global_position)
-		if _prev_cam_dist < 9000.0:
-			var is_closing: bool = cam_dist < _prev_cam_dist
-			if _prev_closing and not is_closing and cam_dist < 85.0 and _flyby_cd <= 0.0:
-				var rel_vel: Vector3 = velocity_world
-				if _player_target != null and is_instance_valid(_player_target) and _player_target.get("velocity_world") != null:
-					var p_vel: Vector3 = _player_target.get("velocity_world")
-					rel_vel = velocity_world - p_vel
-				var rel_speed: float = maxf(rel_vel.length(), _speed)
-				if rel_speed > 55.0:
-					FlightAudio.play_flyby_3d(global_position, ship_id, -2.5, clampf(rel_speed / 145.0, 0.85, 1.35))
-					_flyby_cd = 3.2
-			_prev_closing = is_closing
-		else:
-			_prev_closing = false
-		_prev_cam_dist = cam_dist
+	var cam_a: Camera3D = _update_spatial_audio(delta)
 
 	_fire_cd -= delta
 	if _fire_cd <= 0.0 and _vfx != null and _current_target != null and is_instance_valid(_current_target) and bool(_current_target.get("alive")):

@@ -70,9 +70,7 @@ var _jakku_fire_lights: Array[Dictionary] = []
 var _jakku_aa_origins: Array[Vector3] = []
 var _jakku_aa_cd: float = 0.35
 var _jakku_t: float = 0.0
-var _mando_bombers: Array[Dictionary] = []
-var _mando_t: float = 0.0
-var _mando_shock_mats: Array[ShaderMaterial] = []
+var _mandalore_bombardment: MandaloreBombardment = null
 var _starkiller_drain_t: float = 0.0
 var _starkiller_drain_stage: int = 0
 var _starkiller_preview_locked: bool = false
@@ -365,198 +363,89 @@ void fragment() {
 }
 """
 
-const MANDO_FIREBALL_SHADER := """
+const MANDALORE_GLASSED_TERRAIN_SHADER := """
 shader_type spatial;
-render_mode unshaded, blend_mix, depth_draw_never, cull_disabled;
-
-uniform float mode = 0.0;
-uniform float seed = 0.0;
-uniform float heat_gain = 1.2;
-uniform float mobile_mode = 0.0;
+render_mode specular_schlick_ggx;
 
 varying vec3 v_world;
+varying vec3 v_world_n;
 
-float mf_h21(vec2 p) {
+float mg_h21(vec2 p) {
 	p = fract(p * vec2(127.1, 311.7));
-	p += dot(p, p + 43.17);
+	p += dot(p, p + 34.23);
 	return fract(p.x * p.y);
 }
 
-float mf_n2(vec2 p) {
+float mg_n2(vec2 p) {
 	vec2 i = floor(p);
 	vec2 f = fract(p);
 	f = f * f * (3.0 - 2.0 * f);
 	return mix(
-		mix(mf_h21(i), mf_h21(i + vec2(1.0, 0.0)), f.x),
-		mix(mf_h21(i + vec2(0.0, 1.0)), mf_h21(i + vec2(1.0, 1.0)), f.x),
+		mix(mg_h21(i), mg_h21(i + vec2(1.0, 0.0)), f.x),
+		mix(mg_h21(i + vec2(0.0, 1.0)), mg_h21(i + vec2(1.0, 1.0)), f.x),
 		f.y
 	);
 }
 
-float mf_fbm(vec2 p) {
-	float v = 0.0;
-	float a = 0.56;
-	mat2 r = mat2(vec2(0.80, 0.60), vec2(-0.60, 0.80));
-	int octs = mobile_mode > 0.5 ? 2 : 3;
-	for (int i = 0; i < octs; i++) {
-		v += a * mf_n2(p);
-		p = r * p * 2.08 + vec2(3.1, -2.7);
-		a *= 0.48;
-	}
-	return v;
+float mg_obs_h(vec2 wp) {
+	mat2 r1 = mat2(vec2(0.80, 0.60), vec2(-0.60, 0.80));
+	mat2 r2 = mat2(vec2(0.54, -0.84), vec2(0.84, 0.54));
+	mat2 r3 = mat2(vec2(-0.72, 0.69), vec2(-0.69, -0.72));
+	vec2 p1 = (r1 * wp) * 0.013 + vec2(2.3, -4.1);
+	vec2 p2 = (r2 * wp) * 0.037 - vec2(5.1, 3.7);
+	vec2 p3 = (r3 * wp) * 0.095 + vec2(-8.2, 6.4);
+	float n1 = mg_n2(p1);
+	float n2 = mg_n2(p2 + vec2(n1 * 0.8, -n1 * 0.6));
+	float n3 = mg_n2(p3 + vec2(n2 * 0.6, n1 * 0.5));
+	float crag = 1.0 - abs(n2 * 2.0 - 1.0);
+	return n1 * 0.48 + n2 * 0.26 + crag * 0.14 + n3 * 0.12;
 }
 
 void vertex() {
 	v_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	v_world_n = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 }
 
 void fragment() {
-	float cam_fade = smoothstep(22.0, 88.0, length(CAMERA_POSITION_WORLD - v_world));
-	float t = TIME * 0.22;
-	vec3 c_soot = vec3(0.042, 0.018, 0.012);
-	vec3 c_char = vec3(0.16, 0.060, 0.022);
-	vec3 c_amber = vec3(1.0, 0.42, 0.06);
-	vec3 c_gold = vec3(1.0, 0.78, 0.24);
-	vec3 c_white = vec3(1.0, 0.96, 0.80);
+	vec2 wp = v_world.xz;
+	mat2 rot_u = mat2(vec2(0.80, 0.60), vec2(-0.60, 0.80));
+	float ridge_t = clamp((v_world.y + 132.0) / 95.0, 0.0, 1.0);
 
-	if (mode < 0.5) {
-		// Thick billowing dark-soot mushroom stem column with glowing amber base & throat
-		float along = clamp(1.0 - UV.y, 0.0, 1.0);
-		float across = abs(UV.x * 2.0 - 1.0);
-		vec2 p_uv = vec2(UV.x * 3.2 + seed, along * 4.2 - t * 1.10);
-		float w1 = mf_fbm(p_uv);
-		float w2 = mf_fbm(p_uv * 2.10 + vec2(w1 * 0.85, -w1 * 0.65) - vec2(0.0, t * 0.55));
-		float billow = w1 * 0.56 + w2 * 0.44;
-		float ridge = 1.0 - abs(w2 * 2.0 - 1.0);
+	// 100% seamless multi-scale domain-warped volcanic obsidian basalt (ZERO tile grid seams!)
+	float h0 = mg_obs_h(wp);
+	float hx = mg_obs_h(wp + vec2(1.6, 0.0));
+	float hz = mg_obs_h(wp + vec2(0.0, 1.6));
+	float cam_d = length(CAMERA_POSITION_WORLD.xz - wp);
+	float norm_atten = exp(-cam_d * 0.00055);
+	vec3 base_wn = normalize(v_world_n);
+	vec3 world_n = normalize(base_wn + vec3((h0 - hx) * 2.4 * norm_atten, 0.0, (h0 - hz) * 2.4 * norm_atten));
+	NORMAL = normalize((VIEW_MATRIX * vec4(world_n, 0.0)).xyz);
 
-		float base_flare = (1.0 - smoothstep(0.0, 0.26, along)) * 0.36;
-		float top_flare = smoothstep(0.58, 1.0, along) * 0.34;
-		float half_w = 0.54 + base_flare + top_flare;
-		float d_edge = across + (billow - 0.5) * 0.44;
-		float shape = (1.0 - smoothstep(half_w * 0.36, half_w, d_edge));
-		shape *= smoothstep(0.0, 0.04, along) * (1.0 - smoothstep(0.86, 1.0, along));
-		float dens = shape * smoothstep(0.14, 0.58, billow + (1.0 - across) * 0.40);
-		if (dens < 0.02) discard;
+	// Vitrified beskar-obsidian / dark charcoal glassed surface (cool dark slate, ZERO brown clay!)
+	float macro_v = mg_n2((rot_u * wp) * 0.0044 + vec2(3.7, -6.1));
+	float fine_g = mg_n2((rot_u * wp) * 0.18 + vec2(h0 * 1.4, -macro_v * 1.2));
+	float glass_patch = smoothstep(0.48, 0.80, h0 * 0.56 + macro_v * 0.44);
+	vec3 obs_deep = vec3(0.016, 0.020, 0.028);
+	vec3 obs_slate = vec3(0.052, 0.058, 0.072);
+	vec3 obs_glint = vec3(0.078, 0.088, 0.106);
+	vec3 base_c = mix(obs_deep, obs_slate, clamp(h0 * 0.82 + fine_g * 0.28, 0.0, 1.0));
+	base_c = mix(base_c, obs_glint, glass_patch * 0.34 * (1.0 - ridge_t * 0.50));
 
-		float core_m = (1.0 - smoothstep(0.0, half_w * 0.58, across));
-		float base_fire = (1.0 - smoothstep(0.0, 0.22, along)) * core_m * 0.82;
-		float throat_fire = smoothstep(0.60, 0.96, along) * core_m * 0.72;
-		float heat = clamp((base_fire + throat_fire + core_m * 0.16) * (0.40 + ridge * 0.78) * heat_gain, 0.0, 1.05);
+	// Thin jagged recessed molten ember veins inside the glassed fissures
+	vec2 warp_p = (rot_u * wp) * 0.0085 + vec2(mg_n2(wp * 0.019) - 0.5, mg_n2(wp * 0.019 + vec2(7.3, -4.2)) - 0.5) * 0.72;
+	float r1 = 1.0 - abs(mg_n2(warp_p) * 2.0 - 1.0);
+	float r2 = 1.0 - abs(mg_n2(warp_p * 2.35 + vec2(4.7, -3.1)) * 2.0 - 1.0);
+	float patch_m = smoothstep(0.48, 0.80, mg_n2(wp * 0.0026 + vec2(11.2, 5.8)));
+	float dist_c = length(wp - vec2(0.0, -560.0));
+	float caldera_k = 1.0 - smoothstep(240.0, 1320.0, dist_c);
+	float seam_raw = pow(clamp(r1 * 0.66 + r2 * 0.34, 0.0, 1.0), 15.0) * (0.28 + 0.72 * patch_m) * (0.30 + 0.70 * caldera_k);
+	float seam_mask = smoothstep(0.20, 0.86, seam_raw);
 
-		vec3 col = mix(c_soot, c_char, smoothstep(0.14, 0.52, billow));
-		col = mix(col, c_amber * 1.45, smoothstep(0.30, 0.66, heat));
-		col = mix(col, c_gold * 1.95, smoothstep(0.62, 0.90, heat));
-		col = mix(col, c_white * 2.35, smoothstep(0.88, 1.10, heat));
-		ALBEDO = col;
-		ALPHA = clamp(dens * 0.92 * cam_fade, 0.0, 0.94);
-	} else {
-		// Incandescent boiling cauliflower mushroom cap with dark charred soot fissures (ZERO solid spheres!)
-		vec2 p = UV * 2.0 - vec2(1.0);
-		p.y = -p.y;
-		float y_shaped = p.y < 0.0 ? (p.y * 1.38) : (p.y * 0.92);
-		vec2 q = vec2(p.x * 0.94, y_shaped + 0.06);
-		float r = length(q);
-		if (r > 1.02) discard;
-
-		vec2 swirl = vec2(q.x * 2.5 + seed, q.y * 2.5 - t * 0.72);
-		float f1 = mf_fbm(swirl);
-		float f2 = mf_fbm(swirl * 2.35 + vec2(f1 * 1.15, -f1 * 0.95) - vec2(0.0, t * 0.50));
-		float cauli = f1 * 0.48 + f2 * 0.52;
-		float crevice = smoothstep(0.22, 0.68, f2);
-
-		float r_lobe = r + (cauli - 0.50) * 0.36;
-		float mask = 1.0 - smoothstep(0.56, 0.90, r_lobe);
-		if (mask < 0.02) discard;
-
-		float center_h = 1.0 - smoothstep(0.08, 0.86, r_lobe);
-		float top_lit = smoothstep(-0.35, 0.65, q.y) * 0.22;
-		float heat = clamp((center_h * 0.92 + top_lit) * (0.34 + crevice * 0.98) * heat_gain, 0.0, 1.38);
-		float soot_edge = smoothstep(0.42, 0.88, r_lobe) * (1.0 - crevice * 0.72);
-
-		vec3 col = mix(c_soot, c_char, smoothstep(0.14, 0.48, cauli));
-		col = mix(col, c_amber * 1.65, smoothstep(0.24, 0.56, heat));
-		col = mix(col, c_gold * 2.20, smoothstep(0.54, 0.84, heat));
-		col = mix(col, c_white * 2.85, smoothstep(0.84, 1.14, heat));
-		col = mix(col, c_soot * 1.10, clamp(soot_edge * 0.88, 0.0, 0.90));
-
-		ALBEDO = col;
-		ALPHA = clamp(mask * (0.78 + cauli * 0.22) * cam_fade, 0.0, 0.95);
-	}
-}
-"""
-
-const MANDO_SHOCKWAVE_RING_SHADER := """
-shader_type spatial;
-render_mode unshaded, blend_mix, depth_draw_never, cull_disabled;
-
-uniform float phase_offset = 0.0;
-uniform float cycle_speed = 0.12;
-uniform float anim_t = 0.0;
-uniform vec3 dust_col : source_color = vec3(0.24, 0.14, 0.09);
-uniform vec3 fire_col : source_color = vec3(1.0, 0.52, 0.12);
-uniform vec3 hot_col : source_color = vec3(1.0, 0.92, 0.64);
-uniform float ring_opacity = 0.84;
-uniform float mobile_mode = 0.0;
-
-float ms_h21(vec2 p) {
-	p = fract(p * vec2(127.1, 311.7));
-	p += dot(p, p + 39.21);
-	return fract(p.x * p.y);
-}
-
-float ms_n2(vec2 p) {
-	vec2 i = floor(p);
-	vec2 f = fract(p);
-	f = f * f * (3.0 - 2.0 * f);
-	return mix(
-		mix(ms_h21(i), ms_h21(i + vec2(1.0, 0.0)), f.x),
-		mix(ms_h21(i + vec2(0.0, 1.0)), ms_h21(i + vec2(1.0, 1.0)), f.x),
-		f.y
-	);
-}
-
-float ms_fbm(vec2 p) {
-	float v = 0.0;
-	float a = 0.56;
-	int octs = mobile_mode > 0.5 ? 2 : 3;
-	for (int i = 0; i < octs; i++) {
-		v += a * ms_n2(p);
-		p = p * 2.08 + vec2(2.3, -4.1);
-		a *= 0.48;
-	}
-	return v;
-}
-
-void fragment() {
-	vec2 p = UV * 2.0 - vec2(1.0);
-	float r = length(p);
-	if (r > 0.99) discard;
-
-	float ang = atan(p.y, p.x);
-	float prog = fract(anim_t * cycle_speed + phase_offset);
-	float t_rad = mix(0.26, 0.86, pow(prog, 0.72));
-	float turb = ms_fbm(vec2(cos(ang) * 3.2 + sin(ang) * 1.4, r * 6.5 - prog * 3.8 + phase_offset * 9.0));
-	float r_w = r + (turb - 0.5) * 0.14;
-
-	// Primary expanding outer dust-and-fire shockwave torus
-	float ring_w = mix(0.11, 0.19, prog);
-	float outer_ring = exp(-pow((r_w - t_rad) / ring_w, 2.0));
-	// Inner fiery ground blast skirt hugging the stem base
-	float inner_ring = exp(-pow((r_w - 0.24) / 0.15, 2.0)) * (0.72 + turb * 0.35);
-	float edge_cut = 1.0 - smoothstep(0.84, 0.99, r);
-	float life_fade = smoothstep(0.0, 0.12, prog) * (1.0 - smoothstep(0.76, 1.0, prog));
-
-	float outer_a = outer_ring * life_fade * (0.60 + turb * 0.52);
-	float inner_a = inner_ring * 0.68;
-	float alpha = clamp((outer_a * 0.82 + inner_a * 0.75) * edge_cut * ring_opacity, 0.0, 0.90);
-	if (alpha < 0.015) discard;
-
-	float fire_k = clamp(inner_ring * 0.85 + outer_ring * (1.0 - prog * 0.65) * (0.35 + turb * 0.65), 0.0, 1.0);
-	float hot_k = clamp(inner_ring * (1.0 - smoothstep(0.08, 0.36, r_w)) * 0.88, 0.0, 1.0);
-	vec3 col = mix(dust_col * (0.72 + turb * 0.65), fire_col * 1.85, fire_k);
-	col = mix(col, hot_col * 2.45, hot_k);
-	ALBEDO = col;
-	ALPHA = alpha;
+	ALBEDO = mix(base_c, vec3(0.22, 0.055, 0.015), seam_mask * 0.75);
+	EMISSION = vec3(1.0, 0.32, 0.04) * seam_mask * 2.25;
+	METALLIC = mix(0.20, 0.06, clamp(ridge_t * 0.65 + (1.0 - glass_patch) * 0.55, 0.0, 1.0));
+	ROUGHNESS = mix(0.32, 0.84, clamp(1.0 - glass_patch * 0.72 + ridge_t * 0.22, 0.0, 1.0));
+	SPECULAR = 0.68;
 }
 """
 
@@ -667,6 +556,14 @@ func _ready() -> void:
 	elif tid_m == "lucrehulk_dock" or tid_m == "naboo":
 		_player.spawn_pos = Vector3(0.0, 118.0, 320.0)
 		_player.position = _player.spawn_pos
+	elif tid_m == "mandalore":
+		_player.spawn_pos = Vector3(0.0, 6.0, 135.0)
+		_player.position = _player.spawn_pos
+		_player.rotation_degrees = Vector3(-4.5, 0.0, 0.0)
+	elif tid_m == "jakku":
+		_player.spawn_pos = Vector3(0.0, 108.0, 410.0)
+		_player.position = _player.spawn_pos
+		_player.rotation_degrees = Vector3(-3.5, 0.0, 0.0)
 	else:
 		_player.spawn_pos = Vector3(0.0, 125.0, 420.0)
 		_player.position = _player.spawn_pos
@@ -674,7 +571,7 @@ func _ready() -> void:
 	_player.setup(SquadronState.selected_ship_id, SquadronState.selected_faction, _vfx)
 	var is_orb_t: bool = bool(_theater.get("orbital", false))
 	var is_wat_t: bool = (tid_m == "kamino" or tid_m == "scarif")
-	var flr_y_t: float = -175.0 if tid_m == "kamino" else (-171.0 if tid_m == "scarif" else -135.0)
+	var flr_y_t: float = -175.0 if tid_m == "kamino" else (-171.0 if tid_m == "scarif" else (-132.0 if tid_m == "mandalore" else -135.0))
 	_player.set_crash_fx(_crash_fx, is_orb_t, flr_y_t, is_wat_t)
 	_player.set_atmo_bank_enabled(not is_orb_t)
 	_player.await_external_respawn = (not SquadronState.explorer_mode)
@@ -1832,56 +1729,24 @@ func _build_theater_world() -> void:
 			_vfx.spawn_explosion(Vector3(24.0, 48.0, -420.0), 3.0, Color(1.0, 0.54, 0.14))
 			_vfx.spawn_explosion(Vector3(-32.0, 96.0, -640.0), 4.6, Color(1.0, 0.46, 0.10))
 		"mandalore":
-			# Night of a Thousand Tears: apocalyptic mushroom firestorm, TIE Bomber V-formations, shattered Sundari dome.
-			var ash_ground := CinemaFX.build_textured_terrain(
-				"res://assets/terrain/sullust_basalt", Color(0.20, 0.14, 0.12), Color(0.42, 0.28, 0.20), 4800.0, 68.0, 96, -9999.0, 26.0
-			)
-			ash_ground.position.y = -135.0
-			_surface_root.add_child(ash_ground)
-			# 4 jagged charred volcanic mesas framing the shattered Sundari caldera
-			for mesa in [
-				[Vector3(-680.0, -108.0, -820.0), 460.0, 32.0],
-				[Vector3(690.0, -102.0, -890.0), 520.0, -48.0],
-				[Vector3(-420.0, -112.0, -1240.0), 420.0, 128.0],
-				[Vector3(440.0, -110.0, -1320.0), 380.0, -115.0],
-			]:
-				var m_rock := ShipCatalog.instantiate_glb("res://assets/env/desert_rocks.glb", float(mesa[1]), float(mesa[2]))
-				ShipCatalog.apply_albedo_skin(m_rock, "res://assets/env/skins/desert_rocks_sullust_basalt_albedo.jpg")
-				m_rock.position = mesa[0]
-				_surface_root.add_child(m_rock)
-			# 3 warm burning wreckage firelights lighting the dome, spires & basalt ground
-			for fl_pos in [Vector3(-120.0, -35.0, -490.0), Vector3(135.0, -35.0, -560.0), Vector3(0.0, -35.0, -640.0)]:
-				var fl := OmniLight3D.new()
-				fl.light_color = Color(1.0, 0.44, 0.12)
-				fl.light_energy = 26.0
-				fl.omni_range = 580.0
-				fl.light_volumetric_fog_energy = 0.0
-				fl.position = fl_pos
-				_surface_root.add_child(fl)
+			# Night of a Thousand Tears (v0.16.6): glassed obsidian caldera, film-reference shattered Sundari Biodome,
+			# clear dark storm sky, live orbital ISD green turbolaser barrages, targetable looping TIE/sa Bombers,
+			# gravity-falling bombs & animated multi-puff mushroom explosions via MandaloreBombardment.
 			_build_mandalore_sundari()
-			_build_mandalore_firestorm()
-			# 3 looming Imperial Star Destroyers descending just beneath the fiery ash cloud canopy
-			var mando_isds: Array = [
-				[Vector3(-560.0, 325.0, -1380.0), 860.0, 12.0, Vector3(8.0, 18.0, -4.0)],
-				[Vector3(540.0, 340.0, -1520.0), 900.0, -16.0, Vector3(10.0, -14.0, 5.0)],
-				[Vector3(-20.0, 355.0, -1840.0), 880.0, 4.0, Vector3(6.0, 2.0, 0.0)],
-			]
-			for mi_s in mando_isds:
-				var isd_m := ShipCatalog.instantiate_glb("res://assets/fotg/isd.glb", float(mi_s[1]), float(mi_s[2]))
-				isd_m.position = mi_s[0]
-				isd_m.rotation_degrees = mi_s[3]
-				CinemaFX._disable_shadow_recursive(isd_m)
-				_surface_root.add_child(isd_m)
-				var ip: Vector3 = mi_s[0]
-				# Orbital green turbolaser bombardment hammering Sundari ruins
-				for bi in range(3):
-					var b_orig := ip + Vector3(float(bi - 1) * 95.0, -45.0, 110.0)
-					var b_tgt := Vector3(float(bi - 1) * 140.0 + ip.x * 0.25, -120.0, -540.0 + float(bi) * 65.0)
-					var b_dir := (b_tgt - b_orig).normalized()
-					_vfx.fire_bolt(b_orig, b_dir, 260.0, Color(0.24, 1.0, 0.36), 3.6, 2.4, "empire", 0.0, false)
-			# Hero Mandalorian wingmen weaving through the shattered dome
-			_add_hero_wingman("gauntlet", Vector3(-68.0, 134.0, 245.0), Vector3(-6.0, 16.0, -22.0), 1.0, _surface_root)
-			_add_hero_wingman("firespray", Vector3(76.0, 128.0, 225.0), Vector3(6.0, -18.0, 24.0), 1.0, _surface_root)
+			_mandalore_bombardment = MandaloreBombardment.new()
+			_surface_root.add_child(_mandalore_bombardment)
+			_mandalore_bombardment.setup(
+				self,
+				_surface_root,
+				_vfx,
+				_crash_fx,
+				_enemy_units,
+				_radar_contacts,
+				CinemaFX.is_mobile_gfx()
+			)
+			# Hero Mandalorian wingmen flanking the iconic approach into the shattered Sundari breach
+			_add_hero_wingman("gauntlet", Vector3(-92.0, 14.0, -8.0), Vector3(-3.0, 14.0, -18.0), 1.0, _surface_root)
+			_add_hero_wingman("firespray", Vector3(98.0, 12.0, -22.0), Vector3(3.0, -16.0, 20.0), 1.0, _surface_root)
 			_weather_gpu = CinemaFX.build_weather_particles("embers")
 			_surface_root.add_child(_weather_gpu)
 		"kamino":
@@ -1906,405 +1771,146 @@ func _build_theater_world() -> void:
 				_surface_root.add_child(_weather_gpu)
 				_apply_starkiller_drain_state(0.0)
 
+func _sample_mandalore_caldera_y(wx: float, wz: float) -> float:
+	var base_y: float = MandaloreBombardment.GROUND_Y
+	var dist_s: float = Vector2(wx, wz + 560.0).length()
+	if dist_s <= 325.0:
+		return base_y
+	var rim_t: float = clampf((dist_s - 325.0) / 360.0, 0.0, 1.0)
+	rim_t = rim_t * rim_t * rim_t * (rim_t * (rim_t * 6.0 - 15.0) + 10.0)
+	var rough_h: float = CinemaFX._fbm(wx * 0.0020 + 1.3, wz * 0.0020 - 2.1) * 86.0
+	rough_h += (CinemaFX._fbm(wx * 0.0068 - 3.4, wz * 0.0068 + 1.9) - 0.45) * 34.0
+	var outer_t: float = clampf((Vector2(wx, wz).length() - 1250.0) / 1350.0, 0.0, 1.0)
+	var ridge_h: float = maxf(0.0, rough_h) * rim_t + outer_t * outer_t * 125.0
+	return base_y + ridge_h
+
+func _build_mandalore_caldera_terrain() -> MeshInstance3D:
+	var size_val: float = 5200.0
+	var subdiv: int = 56 if CinemaFX.is_mobile_gfx() else 96
+	var step: float = size_val / float(subdiv)
+	var half: float = size_val * 0.5
+	var heights := PackedFloat32Array()
+	heights.resize((subdiv + 1) * (subdiv + 1))
+
+	for iz in range(subdiv + 1):
+		for ix in range(subdiv + 1):
+			var wx: float = -half + float(ix) * step
+			var wz: float = -half + float(iz) * step
+			heights[iz * (subdiv + 1) + ix] = _sample_mandalore_caldera_y(wx, wz)
+
+	var normals: Array[Vector3] = []
+	normals.resize((subdiv + 1) * (subdiv + 1))
+	for iz in range(subdiv + 1):
+		var izm: int = maxi(0, iz - 1)
+		var izp: int = mini(subdiv, iz + 1)
+		var dz_span: float = float(izp - izm) * step
+		for ix in range(subdiv + 1):
+			var ixm: int = maxi(0, ix - 1)
+			var ixp: int = mini(subdiv, ix + 1)
+			var dx_span: float = float(ixp - ixm) * step
+			var h_l: float = heights[iz * (subdiv + 1) + ixm]
+			var h_r: float = heights[iz * (subdiv + 1) + ixp]
+			var h_d: float = heights[izm * (subdiv + 1) + ix]
+			var h_u: float = heights[izp * (subdiv + 1) + ix]
+			normals[iz * (subdiv + 1) + ix] = Vector3((h_l - h_r) / maxf(0.01, dx_span), 1.0, (h_d - h_u) / maxf(0.01, dz_span)).normalized()
+
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for iz in range(subdiv):
+		for ix in range(subdiv):
+			var i00: int = iz * (subdiv + 1) + ix
+			var i10: int = i00 + 1
+			var i01: int = i00 + (subdiv + 1)
+			var i11: int = i01 + 1
+			var x0: float = -half + float(ix) * step
+			var z0: float = -half + float(iz) * step
+			var p00 := Vector3(x0, heights[i00], z0)
+			var p10 := Vector3(x0 + step, heights[i10], z0)
+			var p01 := Vector3(x0, heights[i01], z0 + step)
+			var p11 := Vector3(x0 + step, heights[i11], z0 + step)
+			var uv00 := Vector2(float(ix) / float(subdiv), float(iz) / float(subdiv)) * 28.0
+			var uv10 := Vector2(float(ix + 1) / float(subdiv), float(iz) / float(subdiv)) * 28.0
+			var uv01 := Vector2(float(ix) / float(subdiv), float(iz + 1) / float(subdiv)) * 28.0
+			var uv11 := Vector2(float(ix + 1) / float(subdiv), float(iz + 1) / float(subdiv)) * 28.0
+			st.set_normal(normals[i00]); st.set_uv(uv00); st.add_vertex(p00)
+			st.set_normal(normals[i10]); st.set_uv(uv10); st.add_vertex(p10)
+			st.set_normal(normals[i11]); st.set_uv(uv11); st.add_vertex(p11)
+			st.set_normal(normals[i00]); st.set_uv(uv00); st.add_vertex(p00)
+			st.set_normal(normals[i11]); st.set_uv(uv11); st.add_vertex(p11)
+			st.set_normal(normals[i01]); st.set_uv(uv01); st.add_vertex(p01)
+
+	st.generate_tangents()
+	var mi := MeshInstance3D.new()
+	mi.name = "MandoGlassedCaldera"
+	mi.mesh = st.commit()
+	var tsh := Shader.new()
+	tsh.code = MANDALORE_GLASSED_TERRAIN_SHADER
+	var tmat := ShaderMaterial.new()
+	tmat.shader = tsh
+	mi.material_override = tmat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
+
 func _build_mandalore_sundari() -> void:
-	# Shattered Sundari geodesic biodome arches, perimeter foundation ring & cubist durasteel spires
-	var center := Vector3(0.0, -130.0, -560.0)
-	var hull_mat := ShipCatalog.make_triplanar_pbr("res://assets/textures/imperial_hull", Color(0.38, 0.42, 0.48), 0.018, true, 0.58, 0.56, 1.55, Color(1.0, 0.46, 0.14), 0.35)
-	var arch_mat := ShipCatalog.make_triplanar_pbr("res://assets/textures/deathstar_hull", Color(0.46, 0.50, 0.56), 0.015, true, 0.72, 0.42, 1.60, Color(1.0, 0.48, 0.16), 0.30)
-	var fire_mat := StandardMaterial3D.new()
-	fire_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	fire_mat.albedo_color = Color(1.0, 0.56, 0.18)
-	fire_mat.emission_enabled = true
-	fire_mat.emission = Color(1.0, 0.42, 0.10)
-	fire_mat.emission_energy_multiplier = 4.2
+	# 1. Glassed obsidian / beskar-slate caldera floor aligned cleanly to MandaloreBombardment.GROUND_Y = -132.0
+	var caldera: MeshInstance3D = _build_mandalore_caldera_terrain()
+	_surface_root.add_child(caldera)
 
-	var dome_r: float = 360.0
-	# 16 armored perimeter foundation ring segments anchoring the shattered biodome
-	var ring_cnt: int = 16
-	for pi in range(ring_cnt):
-		var a0: float = float(pi) * TAU / float(ring_cnt)
-		var a1: float = float(pi + 1) * TAU / float(ring_cnt)
-		var rp0 := center + Vector3(cos(a0) * dome_r, 16.0, sin(a0) * dome_r)
-		var rp1 := center + Vector3(cos(a1) * dome_r, 16.0, sin(a1) * dome_r)
-		var rseg := MeshInstance3D.new()
-		var rsm := BoxMesh.new()
-		rsm.size = Vector3(18.0, rp0.distance_to(rp1) * 1.04, 24.0)
-		rseg.mesh = rsm
-		rseg.material_override = arch_mat
-		_surface_root.add_child(rseg)
-		_orient_cylinder_between(rseg, rp0, rp1)
-
-	# 12 slender curved geodesic Sundari biodome ribs with jagged blown-out upper gaps
-	var rib_cnt: int = 12
-	for ri in range(rib_cnt):
-		var az: float = float(ri) * TAU / float(rib_cnt) + 0.12
-		var seg_max: int = 4 if (ri % 3 == 0) else (6 if (ri % 2 == 0) else 5)
-		for si in range(seg_max):
-			if ri == 1 and si == 2:
-				continue
-			if ri == 5 and si == 3:
-				continue
-			if ri == 9 and si == 2:
-				continue
-			var el0: float = float(si) * 0.22
-			var el1: float = el0 + 0.20
-			var p0 := center + Vector3(cos(az) * cos(el0) * dome_r, sin(el0) * dome_r * 0.82, sin(az) * cos(el0) * dome_r)
-			var p1 := center + Vector3(cos(az) * cos(el1) * dome_r, sin(el1) * dome_r * 0.82, sin(az) * cos(el1) * dome_r)
-			var rib := MeshInstance3D.new()
-			var rbm := BoxMesh.new()
-			rbm.size = Vector3(6.5, p0.distance_to(p1) * 1.04, 10.5)
-			rib.mesh = rbm
-			rib.material_override = arch_mat
-			_surface_root.add_child(rib)
-			_orient_cylinder_between(rib, p0, p1)
-
-		# Broken horizontal geodesic ring struts linking neighboring ribs at el = 0.22 and 0.44
-		var az_next: float = float(ri + 1) * TAU / float(rib_cnt) + 0.12
-		for h_idx in range(2):
-			if (ri + h_idx) % 4 == 1 or (ri == 7 and h_idx == 1):
-				continue
-			var el_h: float = 0.22 if h_idx == 0 else 0.44
-			if h_idx == 1 and seg_max < 3:
-				continue
-			var hp0 := center + Vector3(cos(az) * cos(el_h) * dome_r, sin(el_h) * dome_r * 0.82, sin(az) * cos(el_h) * dome_r)
-			var hp1 := center + Vector3(cos(az_next) * cos(el_h) * dome_r, sin(el_h) * dome_r * 0.82, sin(az_next) * cos(el_h) * dome_r)
-			var strut := MeshInstance3D.new()
-			var stm := BoxMesh.new()
-			stm.size = Vector3(4.5, hp0.distance_to(hp1) * 1.02, 7.0)
-			strut.mesh = stm
-			strut.material_override = arch_mat
-			_surface_root.add_child(strut)
-			_orient_cylinder_between(strut, hp0, hp1)
-
-	# 4 Coruscant city kitbash clusters dressed as darkened Sundari ruins
-	for cl in [
-		[Vector3(-175.0, -108.0, -520.0), 320.0, 22.0],
-		[Vector3(195.0, -106.0, -580.0), 340.0, -34.0],
-		[Vector3(-45.0, -110.0, -685.0), 295.0, 118.0],
-		[Vector3(48.0, -108.0, -455.0), 270.0, -142.0],
-	]:
-		var cb := ShipCatalog.instantiate_glb("res://assets/fotg/coruscant_buildings.glb", float(cl[1]), float(cl[2]))
-		cb.position = cl[0]
-		_surface_root.add_child(cb)
-
-	# 22 stepped cubist Mandalorian durasteel towers with slender amber window bands
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 2023
-	for ti in range(22):
-		var ang := float(ti) * 2.39996
-		var rad := rng.randf_range(45.0, 315.0)
-		var px := center.x + cos(ang) * rad
-		var pz := center.z + sin(ang) * rad
-		var w := rng.randf_range(26.0, 56.0)
-		var h := rng.randf_range(85.0, 245.0)
-		var tw := MeshInstance3D.new()
-		var bm := BoxMesh.new(); bm.size = Vector3(w, h, w * rng.randf_range(0.75, 1.15))
-		tw.mesh = bm; tw.position = Vector3(px, center.y + h * 0.42, pz)
-		tw.rotation_degrees = Vector3(rng.randf_range(-4.0, 4.0), rng.randf() * 90.0, rng.randf_range(-5.0, 5.0))
-		tw.material_override = hull_mat
-		_surface_root.add_child(tw)
-		if ti % 2 == 0:
-			var slit := MeshInstance3D.new()
-			var slm := BoxMesh.new(); slm.size = Vector3(w * 1.03, 2.2, w * 0.90)
-			slit.mesh = slm; slit.position = Vector3(px, center.y + h * rng.randf_range(0.32, 0.72), pz)
-			slit.rotation_degrees = tw.rotation_degrees
-			slit.material_override = fire_mat
-			slit.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			_surface_root.add_child(slit)
-
-func _build_mandalore_firestorm() -> void:
-	_mando_bombers.clear()
-	_mando_shock_mats.clear()
-	_mando_t = 0.0
-
-	var firestorm := Node3D.new()
-	firestorm.name = "MandaloreFirestorm"
-	_surface_root.add_child(firestorm)
-
-	var fb_sh := Shader.new()
-	fb_sh.code = MANDO_FIREBALL_SHADER
-	var shock_sh := Shader.new()
-	shock_sh.code = MANDO_SHOCKWAVE_RING_SHADER
-	var is_mob_mando: bool = CinemaFX.is_mobile_gfx()
-	var mob_flag: float = 1.0 if is_mob_mando else 0.0
-	var plane_cnt: int = 2 if is_mob_mando else 3
-
-	# 1. Eight Monumental Multi-Layered Mushroom Fireball Columns + Concentric Ground Shockwave Rings
-	#    Each entry: [pos, height, cap_radius, ring_radius, phase_offset, heat_gain]
-	var col_specs: Array = [
-		[Vector3(-310.0, -132.0, -290.0), 310.0, 165.0, 320.0, 0.22, 1.18],
-		[Vector3(15.0, -132.0, -560.0), 245.0, 138.0, 285.0, 0.08, 1.48],
-		[Vector3(385.0, -132.0, -440.0), 335.0, 175.0, 350.0, 0.45, 1.14],
-		[Vector3(-560.0, -132.0, -760.0), 290.0, 155.0, 310.0, 0.62, 1.26],
-		[Vector3(680.0, -132.0, -880.0), 360.0, 190.0, 380.0, 0.33, 1.22],
-		[Vector3(-260.0, -132.0, -1120.0), 345.0, 185.0, 360.0, 0.78, 1.10],
-		[Vector3(240.0, -132.0, -1240.0), 320.0, 170.0, 340.0, 0.16, 1.32],
-		[Vector3(280.0, -132.0, -140.0), 185.0, 108.0, 235.0, 0.54, 1.36],
+	# 2. Four jagged charred obsidian mesas framing the outer Sundari crater rim
+	var mesa_specs: Array = [
+		[Vector2(-860.0, -860.0), 480.0, 32.0],
+		[Vector2(880.0, -920.0), 520.0, -48.0],
+		[Vector2(-520.0, -1380.0), 460.0, 128.0],
+		[Vector2(560.0, -1420.0), 440.0, -115.0],
 	]
-	for ci in range(col_specs.size()):
-		var cs: Array = col_specs[ci]
-		var base_p: Vector3 = cs[0] as Vector3
-		var col_h: float = float(cs[1])
-		var cap_r: float = float(cs[2])
-		var ring_r: float = float(cs[3])
-		var ph: float = float(cs[4])
-		var h_gain: float = float(cs[5])
+	for ms in mesa_specs:
+		var mxz: Vector2 = ms[0] as Vector2
+		var mext: float = float(ms[1])
+		var m_rock: Node3D = ShipCatalog.instantiate_glb("res://assets/env/desert_rocks.glb", mext, float(ms[2]), false)
+		ShipCatalog.apply_albedo_skin(m_rock, "res://assets/env/skins/desert_rocks_sullust_basalt_albedo.jpg", Color(0.24, 0.26, 0.30))
+		var maabb: AABB = ShipCatalog._calc_aabb(m_rock)
+		var mty: float = _sample_mandalore_caldera_y(mxz.x, mxz.y)
+		m_rock.position = Vector3(mxz.x, mty - 0.14 * mext - (maabb.position.y if maabb.size.length_squared() > 0.01 else -mext * 0.35), mxz.y)
+		_surface_root.add_child(m_rock)
 
-		var col_grp := Node3D.new()
-		col_grp.name = "MandoFireballCol_%d" % ci
-		col_grp.position = base_p
-		firestorm.add_child(col_grp)
+	# 3. Film-reference shattered Sundari Geodesic Biodome (mandalore_sundari_dome.glb, 2048px PBR preserved untouched!)
+	#    rot_y = -18.0 aligns the wide-open front-right breach, sweeping Hero Meridian Arch, jagged left carapace,
+	#    58 gutted cubist towers & right horizon spire straight toward the player's iconic approach camera.
+	if ResourceLoader.exists("res://assets/env/mandalore_sundari_dome.glb"):
+		var dome: Node3D = ShipCatalog.instantiate_glb("res://assets/env/mandalore_sundari_dome.glb", 700.0, -18.0, false)
+		dome.name = "MandoSundariDome"
+		var daabb: AABB = ShipCatalog._calc_aabb(dome)
+		var skirt_embed: float = 0.014 * (daabb.size.y / 0.718) if daabb.size.y > 0.1 else 4.5
+		var dome_y: float = MandaloreBombardment.GROUND_Y - daabb.position.y - skirt_embed
+		dome.position = Vector3(0.0, dome_y, -560.0)
+		_surface_root.add_child(dome)
 
-		# Crossed billowing vertical plume quads (3 intersecting planes on desktop, 2 on mobile)
-		var stem_mat := ShaderMaterial.new()
-		stem_mat.shader = fb_sh
-		stem_mat.set_shader_parameter("mode", 0.0)
-		stem_mat.set_shader_parameter("seed", float(ci) * 3.7 + 0.5)
-		stem_mat.set_shader_parameter("heat_gain", h_gain)
-		stem_mat.set_shader_parameter("mobile_mode", mob_flag)
-		var stem_qm := QuadMesh.new()
-		stem_qm.size = Vector2(col_h * 0.64, col_h * 0.90)
-		for si in range(plane_cnt):
-			var smi := MeshInstance3D.new()
-			smi.name = "MandoFireballStem_%d_%d" % [ci, si]
-			smi.mesh = stem_qm
-			smi.material_override = stem_mat
-			smi.position = Vector3(0.0, col_h * 0.43, 0.0)
-			smi.rotation_degrees = Vector3(0.0, float(si) * (180.0 / float(plane_cnt)) + float(ci) * 19.0, 0.0)
-			smi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			col_grp.add_child(smi)
+	# 4. Subtle smoldering interior ruin glow lights accentuating the shattered Sundari towers
+	for fl_pos in [Vector3(-120.0, -68.0, -490.0), Vector3(135.0, -68.0, -565.0), Vector3(0.0, -72.0, -645.0)]:
+		var fl := OmniLight3D.new()
+		fl.light_color = Color(1.0, 0.44, 0.12)
+		fl.light_energy = 18.0
+		fl.omni_range = 420.0
+		fl.light_volumetric_fog_energy = 0.0
+		fl.shadow_enabled = false
+		fl.position = fl_pos
+		_surface_root.add_child(fl)
 
-		# Rounded mushroom cap cauliflower shader billows (crossed vertical + tilted crown quads, ZERO solid spheres!)
-		var cap_mat := ShaderMaterial.new()
-		cap_mat.shader = fb_sh
-		cap_mat.set_shader_parameter("mode", 1.0)
-		cap_mat.set_shader_parameter("seed", float(ci) * 5.3 + 1.9)
-		cap_mat.set_shader_parameter("heat_gain", h_gain * 1.08)
-		cap_mat.set_shader_parameter("mobile_mode", mob_flag)
-		var cap_qm := QuadMesh.new()
-		cap_qm.size = Vector2(cap_r * 2.25, cap_r * 1.68)
-		for ki in range(plane_cnt):
-			var cmi := MeshInstance3D.new()
-			cmi.name = "MandoFireballCap_%d_%d" % [ci, ki]
-			cmi.mesh = cap_qm
-			cmi.material_override = cap_mat
-			cmi.position = Vector3(0.0, col_h * 0.85, 0.0)
-			cmi.rotation_degrees = Vector3(0.0, float(ki) * (180.0 / float(plane_cnt)) + float(ci) * 13.0, 0.0)
-			cmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			col_grp.add_child(cmi)
-		# Upper crown cross-billows tilted so overhead fly-bys see full boiling cauliflower dome (desktop only for high mobile FPS)
-		if not is_mob_mando:
-			var crown_qm := QuadMesh.new()
-			crown_qm.size = Vector2(cap_r * 2.05, cap_r * 1.80)
-			for ti in range(2):
-				var tmi := MeshInstance3D.new()
-				tmi.name = "MandoFireballCrown_%d_%d" % [ci, ti]
-				tmi.mesh = crown_qm
-				tmi.material_override = cap_mat
-				tmi.position = Vector3(0.0, col_h * 0.90, 0.0)
-				tmi.rotation_degrees = Vector3(42.0 if ti == 0 else -42.0, float(ti) * 90.0 + float(ci) * 25.0, 0.0)
-				tmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				col_grp.add_child(tmi)
-
-		# Ground-hugging expanding radial shockwave blast ring seated near y=-132m
-		var rmat := ShaderMaterial.new()
-		rmat.shader = shock_sh
-		rmat.set_shader_parameter("phase_offset", ph)
-		rmat.set_shader_parameter("cycle_speed", 0.11 + float(ci % 3) * 0.02)
-		rmat.set_shader_parameter("anim_t", 0.0)
-		rmat.set_shader_parameter("dust_col", Color(0.24, 0.14, 0.09))
-		rmat.set_shader_parameter("fire_col", Color(1.0, 0.52, 0.12))
-		rmat.set_shader_parameter("hot_col", Color(1.0, 0.92, 0.64))
-		rmat.set_shader_parameter("ring_opacity", 0.86)
-		rmat.set_shader_parameter("mobile_mode", mob_flag)
-		_mando_shock_mats.append(rmat)
-
-		var ring_pm := PlaneMesh.new()
-		ring_pm.size = Vector2(2.0, 2.0)
-		var rmi := MeshInstance3D.new()
-		rmi.name = "MandoShockwaveDust_%d" % ci
-		rmi.mesh = ring_pm
-		rmi.material_override = rmat
-		rmi.position = Vector3(0.0, 0.8 + float(ci % 3) * 0.4, 0.0)
-		rmi.scale = Vector3(ring_r, 1.0, ring_r)
-		rmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		col_grp.add_child(rmi)
-
-		# Mid-stem turbulent dust collar ring billowing around lower stem throat (desktop only to keep mobile >= 75 FPS)
-		if not is_mob_mando:
-			var c_rmat := ShaderMaterial.new()
-			c_rmat.shader = shock_sh
-			c_rmat.set_shader_parameter("phase_offset", fmod(ph + 0.45, 1.0))
-			c_rmat.set_shader_parameter("cycle_speed", 0.09)
-			c_rmat.set_shader_parameter("anim_t", 0.0)
-			c_rmat.set_shader_parameter("dust_col", Color(0.18, 0.11, 0.08))
-			c_rmat.set_shader_parameter("fire_col", Color(0.95, 0.42, 0.10))
-			c_rmat.set_shader_parameter("hot_col", Color(1.0, 0.78, 0.36))
-			c_rmat.set_shader_parameter("ring_opacity", 0.64)
-			c_rmat.set_shader_parameter("mobile_mode", mob_flag)
-			_mando_shock_mats.append(c_rmat)
-
-			var c_rmi := MeshInstance3D.new()
-			c_rmi.name = "MandoShockwaveCollarDust_%d" % ci
-			c_rmi.mesh = ring_pm
-			c_rmi.material_override = c_rmat
-			c_rmi.position = Vector3(0.0, col_h * 0.34, 0.0)
-			c_rmi.scale = Vector3(ring_r * 0.56, 1.0, ring_r * 0.56)
-			c_rmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			col_grp.add_child(c_rmi)
-
-		if ci < 4:
-			var blt := OmniLight3D.new()
-			blt.light_color = Color(1.0, 0.50, 0.14)
-			blt.light_energy = 32.0 if ci == 1 else 26.0
-			blt.omni_range = 640.0
-			blt.light_volumetric_fog_energy = 0.0
-			blt.shadow_enabled = false
-			blt.position = Vector3(0.0, col_h * 0.65, 0.0)
-			col_grp.add_child(blt)
-
-	# 2. Overhead Fiery Under-Lit Ash Cloud Canopy (hides skybox zenith while letting amber horizons glow!)
-	var ash_canopy: MeshInstance3D = CinemaFX.build_cloud_sea(
-		11800.0,
-		Color(0.98, 0.48, 0.12),
-		Color(0.32, 0.14, 0.07),
-		Color(0.055, 0.026, 0.022),
-		Color(1.0, 0.72, 0.28),
-		Vector3(-0.32, -0.42, -0.85)
-	)
-	ash_canopy.name = "MandoAshCloudCanopy"
-	ash_canopy.position = Vector3(0.0, 405.0, -640.0)
-	ash_canopy.rotation_degrees = Vector3(180.0, 0.0, 0.0)
-	if ash_canopy.material_override is ShaderMaterial:
-		var ac_sm: ShaderMaterial = ash_canopy.material_override as ShaderMaterial
-		ac_sm.set_shader_parameter("layer_opacity", 0.90)
-		ac_sm.set_shader_parameter("haze_col", Color(0.68, 0.28, 0.08))
-	firestorm.add_child(ash_canopy)
-
-	if not is_mob_mando:
-		var ash_top: MeshInstance3D = CinemaFX.build_cloud_sea(
-			11800.0,
-			Color(0.36, 0.18, 0.10),
-			Color(0.14, 0.07, 0.05),
-			Color(0.04, 0.02, 0.02),
-			Color(0.95, 0.46, 0.14),
-			Vector3(-0.32, 0.18, -0.93)
-		)
-		ash_top.name = "MandoAshCloudCanopyTop"
-		ash_top.position = Vector3(0.0, 440.0, -640.0)
-		if ash_top.material_override is ShaderMaterial:
-			(ash_top.material_override as ShaderMaterial).set_shader_parameter("layer_opacity", 0.80)
-		firestorm.add_child(ash_top)
-
-	# Supporting dark oil-smoke plumes rising between the fiery mushroom stems
-	firestorm.add_child(CinemaFX.build_smoke_plumes(
+	# 5. Billowing volumetric dark smoke plumes rising from outer Sundari crater ruins
+	_surface_root.add_child(CinemaFX.build_volumetric_billow_plumes(
 		[
-			Vector3(-190.0, -108.0, -470.0), Vector3(195.0, -104.0, -580.0),
-			Vector3(-420.0, -106.0, -640.0), Vector3(470.0, -102.0, -720.0),
+			Vector3(-420.0, MandaloreBombardment.GROUND_Y, -680.0),
+			Vector3(445.0, MandaloreBombardment.GROUND_Y, -760.0),
+			Vector3(-190.0, MandaloreBombardment.GROUND_Y, -960.0),
+			Vector3(210.0, MandaloreBombardment.GROUND_Y, -1040.0),
 		],
-		Color(0.06, 0.04, 0.04), Color(0.24, 0.14, 0.10), Color(1.0, 0.46, 0.10), 420.0, 1.3
+		[310.0, 330.0, 360.0, 340.0],
+		[34.0, 36.0, 40.0, 38.0],
+		Color(0.075, 0.072, 0.078),
+		Color(1.0, 0.42, 0.08),
+		Vector3(1.0, 0.0, 0.25),
+		1661
 	))
-
-	# 3. Twelve Animated Imperial TIE/sa Bombers in 3 Sweeping V-Formations + Cyan Fusion Bomb Drops
-	var bomb_mat := StandardMaterial3D.new()
-	bomb_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	bomb_mat.albedo_color = Color(0.56, 0.96, 1.0)
-	bomb_mat.emission_enabled = true
-	bomb_mat.emission = Color(0.24, 0.88, 1.0)
-	bomb_mat.emission_energy_multiplier = 7.2
-	var bomb_mesh := CylinderMesh.new()
-	bomb_mesh.top_radius = 0.85
-	bomb_mesh.bottom_radius = 1.65
-	bomb_mesh.height = 9.5
-	bomb_mesh.radial_segments = 10
-
-	# 3 V-formations x 4 bombers = 12 animated bombers sweeping across the firestorm valley
-	var v_leaders: Array = [
-		[Vector3(-12.0, 175.0, -210.0), 44.0, 0.0],
-		[Vector3(-235.0, 205.0, -370.0), 40.0, 1.8],
-		[Vector3(245.0, 195.0, -310.0), 42.0, 3.4],
-	]
-	var v_offsets: Array[Vector3] = [
-		Vector3(0.0, 0.0, 0.0),
-		Vector3(-56.0, 10.0, -48.0),
-		Vector3(58.0, 8.0, -46.0),
-		Vector3(114.0, 16.0, -94.0),
-	]
-	var tb_spec: Dictionary = ShipCatalog.get_ship("tie_bomber")
-	var b_idx: int = 0
-	for vl in v_leaders:
-		var lead_p: Vector3 = vl[0] as Vector3
-		var spd: float = float(vl[1])
-		var l_ph: float = float(vl[2])
-		for oi in range(v_offsets.size()):
-			var bpos: Vector3 = lead_p + v_offsets[oi]
-			var bomber: Node3D = ShipCatalog.instantiate_glb(
-				str(tb_spec["glb"]), float(tb_spec["extent"]) * 1.48, float(tb_spec.get("rot_y", 180.0)), true, tb_spec, true
-			)
-			bomber.name = "HeroWingman_MandoBomber_%d" % b_idx
-			bomber.position = bpos
-			bomber.rotation_degrees = Vector3(3.0, 180.0, -4.0 if oi % 2 == 0 else 4.0)
-			# Dark charcoal silhouette so bombers pop dramatically against the golden mushroom clouds
-			_tint_hull_materials(bomber, Color(0.22, 0.23, 0.26), 0.78, 0.40)
-			CinemaFX._disable_shadow_recursive(bomber)
-			firestorm.add_child(bomber)
-
-			var bombs: Array[MeshInstance3D] = []
-			for di in range(2):
-				var bmi := MeshInstance3D.new()
-				bmi.name = "MandoBombBolt_%d_%d" % [b_idx, di]
-				bmi.mesh = bomb_mesh
-				bmi.material_override = bomb_mat
-				bmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				firestorm.add_child(bmi)
-				bombs.append(bmi)
-
-			_mando_bombers.append({
-				"node": bomber,
-				"base_pos": bpos,
-				"speed": spd,
-				"phase": l_ph + float(oi) * 0.65,
-				"bombs": bombs,
-				"z_min": -880.0,
-				"z_max": 280.0,
-			})
-			b_idx += 1
-
-	_update_mandalore_firestorm(0.0)
-
-func _update_mandalore_firestorm(delta: float) -> void:
-	_mando_t += minf(delta, 0.05)
-	for sm in _mando_shock_mats:
-		if sm != null:
-			sm.set_shader_parameter("anim_t", _mando_t)
-	for bd in _mando_bombers:
-		var bn: Node3D = bd["node"] as Node3D
-		if bn == null or not is_instance_valid(bn):
-			continue
-		var bp: Vector3 = bd["base_pos"] as Vector3
-		var spd: float = float(bd["speed"])
-		var ph: float = float(bd["phase"])
-		var z_min: float = float(bd["z_min"])
-		var z_max: float = float(bd["z_max"])
-		var span: float = z_max - z_min
-		# Smoothly sweep forward (+Z toward player / across Sundari valley) and wrap cleanly
-		var cur_z: float = z_min + fposmod((bp.z - z_min) + _mando_t * spd, span)
-		var sway_x: float = sin(_mando_t * 0.55 + ph) * 18.0
-		var bob_y: float = cos(_mando_t * 0.85 + ph * 1.3) * 5.5
-		bn.position = Vector3(bp.x + sway_x, bp.y + bob_y, cur_z)
-		bn.rotation_degrees = Vector3(3.0, 180.0 + sin(_mando_t * 0.55 + ph) * 4.5, cos(_mando_t * 0.55 + ph) * 7.0)
-
-		var bombs: Array = bd["bombs"] as Array
-		for di in range(bombs.size()):
-			var bmi: MeshInstance3D = bombs[di] as MeshInstance3D
-			if bmi == null or not is_instance_valid(bmi):
-				continue
-			var drop_u: float = fposmod(_mando_t * 0.42 + ph * 0.37 + float(di) * 0.50, 1.0)
-			var drop_y: float = bn.position.y - 14.0 - drop_u * drop_u * 290.0
-			var drop_z: float = bn.position.z - drop_u * 55.0
-			var side_x: float = -3.8 if di == 0 else 3.8
-			bmi.position = Vector3(bn.position.x + side_x, drop_y, drop_z)
-			bmi.visible = (drop_y > -128.0)
 
 func _build_death_star_trench_greebles() -> void:
 	var trench_mat := ShipCatalog.get_ds_trench_mat()
@@ -2597,6 +2203,12 @@ func _tint_hull_materials(node: Node, tint: Color, rough_override: float = -1.0,
 					mi.set_surface_override_material(s, sm)
 	for ch in node.get_children():
 		_tint_hull_materials(ch, tint, rough_override, metal_override)
+
+func _apply_mat_override_recursive(node: Node, mat: Material) -> void:
+	if node is MeshInstance3D:
+		(node as MeshInstance3D).material_override = mat
+	for ch in node.get_children():
+		_apply_mat_override_recursive(ch, mat)
 
 func _make_cloud_platform(radius: float, stem_h: float, tint: Color, is_hero: bool = true) -> Node3D:
 	var glb_path := "res://assets/env/cloud_city.glb" if is_hero else "res://assets/env/bespin_platform.glb"
@@ -3495,12 +3107,14 @@ func _build_jakku_contrail(p_top: Vector3, c1: Vector3, c2: Vector3, p_tip: Vect
 	cmat.set_shader_parameter("haze_col", Color(0.92, 0.78, 0.56))
 	mi.material_override = cmat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mi.custom_aabb = AABB(Vector3(-1200.0, 100.0, -2800.0), Vector3(2600.0, 1600.0, 2000.0))
+	mi.custom_aabb = AABB(Vector3(-1200.0, 100.0, -3600.0), Vector3(3600.0, 2000.0, 2800.0))
 	return mi
 
 func _build_jakku_world() -> void:
-	# Battlefront / TFA Graveyard of Giants: sweeping sunlit golden dunes, half-buried ISD Inflictor,
-	# distant SSD Ravager silhouette, grounded wrecks & CR90/AT-AT hulks, live AA fire & plunging ISD contrail.
+	# Battlefront / TFA Graveyard of Giants (v0.16.6): spacious crisp golden dunes, widely separated
+	# capital silhouettes (Inflictor foreground-left, distant Ravager far-right, off-axis plunging ISD),
+	# 3 sculpted film-reference curved hull wreck ribs with KDY engine bells, billowing downwind smoke plumes,
+	# subtle low ground-hugging golden dust wisps & live upward AA fire.
 	_jakku_fire_lights.clear()
 	_jakku_aa_origins.clear()
 	_jakku_aa_cd = 0.25
@@ -3510,50 +3124,67 @@ func _build_jakku_world() -> void:
 	var dune_amp: float = 64.0
 	var dune_y: float = -135.0
 	var dunes: Node3D = CinemaFX.build_textured_terrain(
-		"res://assets/terrain/tatooine_sand", Color(0.74, 0.56, 0.34), Color(0.96, 0.84, 0.60), dune_size, dune_amp, 96, -9999.0, 36.0
+		"res://assets/terrain/tatooine_sand", Color(0.75, 0.56, 0.33), Color(0.98, 0.84, 0.58), dune_size, dune_amp, 96, -9999.0, 22.0
 	)
 	dunes.name = "JakkuDesertDunes"
 	dunes.position.y = dune_y
 	_surface_root.add_child(dunes)
 
 	var j_prof: Dictionary = CinemaFX.get_theater_profile("jakku")
-	var j_sun: Vector3 = (j_prof.get("sun_dir", Vector3(-0.36, 0.28, -0.89)) as Vector3).normalized()
-	var j_fog: Color = j_prof.get("fog_col", Color(0.92, 0.80, 0.56))
-	_surface_root.add_child(CinemaFX.build_skybox_battle("jakku", "gcw", j_sun, j_fog))
-	# Gentle pale golden desert sandstorm dust veils drifting across the dunes
-	_surface_root.add_child(CinemaFX.build_sandstorm(j_sun, Color(0.92, 0.80, 0.56), 44))
+	var j_sun: Vector3 = (j_prof.get("sun_dir", Vector3(-0.62, 0.22, -0.75)) as Vector3).normalized()
+	# 12 low, subtle ground-hugging golden dust wisps so visibility stays crystal-clear in stills & motion
+	_surface_root.add_child(CinemaFX.build_sandstorm(j_sun, Color(0.94, 0.80, 0.56), 44, 12))
 
-	# Distant wind-carved desert rock ridges seated cleanly into the sand
+	# Distant wind-carved desert rock ridges framing outer margins well clear of the central graveyard vista
 	for jr in [
-		[Vector3(880.0, 0.0, -920.0), 540.0, 38.0],
-		[Vector3(1240.0, 0.0, -1240.0), 680.0, -24.0],
-		[Vector3(-960.0, 0.0, -1040.0), 580.0, 112.0],
+		[Vector3(1180.0, 0.0, -1080.0), 560.0, 38.0],
+		[Vector3(-1180.0, 0.0, -1120.0), 580.0, 112.0],
 	]:
 		var jp: Vector3 = jr[0] as Vector3
 		var jext: float = float(jr[1])
 		var jrock: Node3D = ShipCatalog.instantiate_glb("res://assets/env/desert_rocks.glb", jext, float(jr[2]), false)
-		ShipCatalog.apply_albedo_skin(jrock, "res://assets/terrain/tatooine_sand.jpg", Color(0.96, 0.84, 0.64))
+		ShipCatalog.apply_albedo_skin(jrock, "res://assets/terrain/tatooine_sand.jpg", Color(0.96, 0.82, 0.58))
 		var jaabb: AABB = ShipCatalog._calc_aabb(jrock)
 		var jty: float = _sample_terrain_y(jp.x, jp.z, dune_size, dune_amp, dune_y)
 		jrock.position = Vector3(jp.x, jty - 0.14 * jext - (jaabb.position.y if jaabb.size.length_squared() > 0.01 else -jext * 0.4), jp.z)
 		_surface_root.add_child(jrock)
 
-	# 1. Colossal Half-Buried ISD Inflictor Plunged Nose-Down Into Foreground-Left Dunes
+	# 1. Hero Foreground-Left ISD Inflictor Diagonally Pitched Nose-Down Into Golden Dune Ridge
 	if ResourceLoader.exists("res://assets/fotg/isd.glb"):
-		var inflictor: Node3D = ShipCatalog.instantiate_glb("res://assets/fotg/isd.glb", 1150.0, 0.0, false)
+		var inflictor: Node3D = ShipCatalog.instantiate_glb("res://assets/fotg/isd.glb", 1080.0, 0.0, false)
 		inflictor.name = "JakkuInflictorISD"
-		inflictor.position = Vector3(-320.0, -28.0, -680.0)
-		inflictor.rotation_degrees = Vector3(24.0, 34.0, -12.0)
-		_tint_hull_materials(inflictor, Color(0.76, 0.70, 0.62), 0.78, 0.34)
+		inflictor.position = Vector3(-480.0, -34.0, -640.0)
+		inflictor.rotation_degrees = Vector3(26.0, 38.0, -14.0)
+		_tint_hull_materials(inflictor, Color(0.76, 0.69, 0.60), 0.78, 0.34)
 		_surface_root.add_child(inflictor)
 
-		# Raised wind-blown dune sand-ridge mounds piled organically around the crashed bow so ZERO floating occurs!
+		# Wind-blown golden sand-drift mounds using world-space triplanar tatooine_sand PBR matching JakkuDesertDunes
+		var drift_mat := StandardMaterial3D.new()
+		drift_mat.albedo_color = Color(0.92, 0.77, 0.52)
+		drift_mat.roughness = 0.84
+		drift_mat.metallic = 0.03
+		var j_sand_alb := CinemaFX._load_tex("res://assets/terrain/tatooine_sand.jpg")
+		var j_sand_nrm := CinemaFX._load_tex("res://assets/terrain/tatooine_sand_n.jpg")
+		var j_sand_rgh := CinemaFX._load_tex("res://assets/terrain/tatooine_sand_r.jpg")
+		if j_sand_alb != null:
+			drift_mat.albedo_texture = j_sand_alb
+			drift_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		if j_sand_nrm != null:
+			drift_mat.normal_enabled = true
+			drift_mat.normal_texture = j_sand_nrm
+			drift_mat.normal_scale = 1.25
+		if j_sand_rgh != null:
+			drift_mat.roughness_texture = j_sand_rgh
+		drift_mat.uv1_triplanar = true
+		drift_mat.uv1_world_triplanar = true
+		drift_mat.uv1_triplanar_sharpness = 4.0
+		drift_mat.uv1_scale = Vector3(0.0030, 0.0030, 0.0030)
+
 		var mound_specs: Array = [
-			[Vector3(-195.0, 0.0, -490.0), 260.0, 22.0, Vector3(1.45, 0.34, 1.30)],
-			[Vector3(-280.0, 0.0, -565.0), 240.0, -48.0, Vector3(1.38, 0.32, 1.25)],
-			[Vector3(-140.0, 0.0, -415.0), 210.0, 84.0, Vector3(1.35, 0.30, 1.20)],
-			[Vector3(-375.0, 0.0, -635.0), 280.0, 145.0, Vector3(1.40, 0.36, 1.28)],
-			[Vector3(-245.0, 0.0, -445.0), 195.0, -118.0, Vector3(1.30, 0.28, 1.20)],
+			[Vector3(-345.0, 0.0, -470.0), 255.0, 22.0, Vector3(1.45, 0.34, 1.30)],
+			[Vector3(-430.0, 0.0, -545.0), 240.0, -48.0, Vector3(1.38, 0.32, 1.25)],
+			[Vector3(-295.0, 0.0, -395.0), 205.0, 84.0, Vector3(1.35, 0.30, 1.20)],
+			[Vector3(-525.0, 0.0, -610.0), 275.0, 145.0, Vector3(1.40, 0.36, 1.28)],
 		]
 		for mi in range(mound_specs.size()):
 			var ms: Array = mound_specs[mi]
@@ -3561,7 +3192,7 @@ func _build_jakku_world() -> void:
 			var mext: float = float(ms[1])
 			var mound: Node3D = ShipCatalog.instantiate_glb("res://assets/env/desert_rocks.glb", mext, float(ms[2]), false)
 			mound.name = "JakkuSandDriftMound_%d" % mi
-			ShipCatalog.apply_albedo_skin(mound, "res://assets/terrain/tatooine_sand.jpg", Color(0.95, 0.82, 0.58))
+			_apply_mat_override_recursive(mound, drift_mat)
 			mound.scale = ms[3] as Vector3
 			var mty: float = _sample_terrain_y(mp.x, mp.z, dune_size, dune_amp, dune_y)
 			mound.position = Vector3(mp.x, mty + 4.0, mp.z)
@@ -3570,61 +3201,68 @@ func _build_jakku_world() -> void:
 		var inf_lt := OmniLight3D.new()
 		inf_lt.name = "JakkuInflictorFireLight"
 		inf_lt.light_color = Color(1.0, 0.46, 0.12)
-		inf_lt.light_energy = 48.0
-		inf_lt.omni_range = 420.0
-		inf_lt.light_volumetric_fog_energy = 1.6
-		inf_lt.position = Vector3(-255.0, 22.0, -610.0)
+		inf_lt.light_energy = 14.0
+		inf_lt.omni_range = 170.0
+		inf_lt.light_volumetric_fog_energy = 0.0
+		inf_lt.position = Vector3(-420.0, 12.0, -580.0)
 		_surface_root.add_child(inf_lt)
-		_jakku_fire_lights.append({"light": inf_lt, "base": 48.0, "phase": 0.4})
+		_jakku_fire_lights.append({"light": inf_lt, "base": 14.0, "phase": 0.4})
 
-	# 2. Monumental Distant SSD Ravager Silhouette Tilted Nose-Down Into Far-Right Horizon Dunes
+	# 2. Monumental Distant SSD Ravager Silhouette Far Right-Background (2200m lateral separation from Inflictor!)
 	if ResourceLoader.exists("res://assets/fotg/executor.glb"):
-		var ravager: Node3D = ShipCatalog.instantiate_glb("res://assets/fotg/executor.glb", 2200.0, 0.0, false)
+		var ravager: Node3D = ShipCatalog.instantiate_glb("res://assets/fotg/executor.glb", 2400.0, 0.0, false)
 		ravager.name = "JakkuRavagerSSD"
-		ravager.position = Vector3(1350.0, 145.0, -2250.0)
-		ravager.rotation_degrees = Vector3(26.0, -48.0, 14.0)
-		_tint_hull_materials(ravager, Color(0.72, 0.65, 0.56), 0.80, 0.32)
+		ravager.position = Vector3(1720.0, -78.0, -2380.0)
+		ravager.rotation_degrees = Vector3(14.0, -68.0, 6.0)
+		_tint_hull_materials(ravager, Color(0.72, 0.64, 0.54), 0.80, 0.32)
 		CinemaFX._disable_shadow_recursive(ravager)
 		_surface_root.add_child(ravager)
 
-	# 3. Grounded ISD Debris, Crashed CR90 Corvette & Weathered Dark AT-AT Hulks Seated Flush in Dune Troughs
-	var wrecks: Array = [
-		["res://assets/og/isd_debris_bow.glb", 380.0, Vector2(215.0, -560.0), Vector3(-14.0, 42.0, -18.0), 0.24],
-		["res://assets/og/isd_debris_bridge.glb", 340.0, Vector2(420.0, -760.0), Vector3(12.0, -48.0, 16.0), 0.22],
-		["res://assets/og/isd_debris_mid.glb", 360.0, Vector2(-30.0, -980.0), Vector3(8.0, 18.0, -14.0), 0.24],
-		["res://assets/og/isd_debris_stern.glb", 320.0, Vector2(560.0, -440.0), Vector3(-10.0, -112.0, 14.0), 0.22],
-		["res://assets/fotg/cr90.glb", 185.0, Vector2(185.0, -290.0), Vector3(16.0, -64.0, 22.0), 0.26],
+	# 3. Three Well-Spaced Film-Reference Curved Hull Wreck Ribs & KDY Engine Bells (jakku_wreck_ribs.glb)
+	#    Seated strictly flush on exact sculpted dune height with subtle local slope conformance.
+	var rib_specs: Array = [
+		[Vector2(290.0, -410.0), 170.0, 28.0],
+		[Vector2(660.0, -900.0), 165.0, -46.0],
+		[Vector2(-115.0, -980.0), 135.0, 142.0],
 	]
-	for wi in range(wrecks.size()):
-		var wspec: Array = wrecks[wi]
-		var wpath: String = str(wspec[0])
-		if not ResourceLoader.exists(wpath):
-			continue
-		var wext: float = float(wspec[1])
-		var wxz: Vector2 = wspec[2] as Vector2
-		var wr: Node3D = ShipCatalog.instantiate_glb(wpath, wext, 0.0, false)
-		wr.rotation_degrees = wspec[3] as Vector3
-		_tint_hull_materials(wr, Color(0.76, 0.70, 0.62), 0.78, 0.30)
-		var waabb: AABB = ShipCatalog._calc_aabb(wr)
-		var wty: float = _sample_terrain_y(wxz.x, wxz.y, dune_size, dune_amp, dune_y)
-		var wy_pos: float = wty - float(wspec[4]) * wext - (waabb.position.y if waabb.size.length_squared() > 0.01 else -wext * 0.25)
-		wr.position = Vector3(wxz.x, wy_pos, wxz.y)
-		_surface_root.add_child(wr)
-		_jakku_aa_origins.append(Vector3(wxz.x, wty + 24.0, wxz.y))
-		var wlt := OmniLight3D.new()
-		wlt.name = "JakkuWreckFireLight_%d" % wi
-		wlt.light_color = Color(1.0, 0.46, 0.12)
-		wlt.light_energy = 38.0
-		wlt.omni_range = 320.0
-		wlt.light_volumetric_fog_energy = 1.5
-		wlt.position = Vector3(wxz.x, wty + 28.0, wxz.y + 14.0)
-		_surface_root.add_child(wlt)
-		_jakku_fire_lights.append({"light": wlt, "base": 38.0, "phase": float(wi) * 1.7 + 1.1})
+	if ResourceLoader.exists("res://assets/env/jakku_wreck_ribs.glb"):
+		for ri in range(rib_specs.size()):
+			var rsp: Array = rib_specs[ri]
+			var rxz: Vector2 = rsp[0] as Vector2
+			var rext: float = float(rsp[1])
+			var ryaw: float = float(rsp[2])
+			var ribs: Node3D = ShipCatalog.instantiate_glb("res://assets/env/jakku_wreck_ribs.glb", rext, ryaw, false)
+			ribs.name = "JakkuWreckRibs_%d" % ri
+			var raabb: AABB = ShipCatalog._calc_aabb(ribs)
+			var rty: float = _sample_terrain_y(rxz.x, rxz.y, dune_size, dune_amp, dune_y)
+			var eps: float = rext * 0.24
+			var hy_px: float = _sample_terrain_y(rxz.x + eps, rxz.y, dune_size, dune_amp, dune_y)
+			var hy_nx: float = _sample_terrain_y(rxz.x - eps, rxz.y, dune_size, dune_amp, dune_y)
+			var hy_pz: float = _sample_terrain_y(rxz.x, rxz.y + eps, dune_size, dune_amp, dune_y)
+			var hy_nz: float = _sample_terrain_y(rxz.x, rxz.y - eps, dune_size, dune_amp, dune_y)
+			var slope_roll: float = clampf(rad_to_deg(atan2(hy_px - hy_nx, 2.0 * eps)), -6.5, 6.5)
+			var slope_pitch: float = clampf(rad_to_deg(atan2(hy_nz - hy_pz, 2.0 * eps)), -6.5, 6.5)
+			ribs.rotation_degrees = Vector3(slope_pitch, 0.0, slope_roll)
+			var min_edge_y: float = minf(rty, minf(minf(hy_px, hy_nx), minf(hy_pz, hy_nz)))
+			var seat_y: float = lerpf(rty, min_edge_y, 0.35) - raabb.position.y - 1.8
+			ribs.position = Vector3(rxz.x, seat_y, rxz.y)
+			_surface_root.add_child(ribs)
 
-	# Two weathered dark AT-AT hulks seated cleanly on the dune troughs/ridges
+			_jakku_aa_origins.append(Vector3(rxz.x, rty + 26.0, rxz.y))
+			var wlt := OmniLight3D.new()
+			wlt.name = "JakkuWreckFireLight_%d" % ri
+			wlt.light_color = Color(1.0, 0.46, 0.12)
+			wlt.light_energy = 12.0
+			wlt.omni_range = 140.0
+			wlt.light_volumetric_fog_energy = 0.0
+			wlt.position = Vector3(rxz.x, rty + 22.0, rxz.y + 12.0)
+			_surface_root.add_child(wlt)
+			_jakku_fire_lights.append({"light": wlt, "base": 12.0, "phase": float(ri) * 1.7 + 1.1})
+
+	# Two weathered dark AT-AT hulks widely spaced on outer desert flanks
 	var atat_specs: Array = [
-		[Vector2(-470.0, -820.0), 178.0, Vector3(6.0, 128.0, -10.0)],
-		[Vector2(610.0, -900.0), 184.0, Vector3(-4.0, -138.0, 8.0)],
+		[Vector2(-840.0, -960.0), 178.0, Vector3(6.0, 128.0, -10.0)],
+		[Vector2(1160.0, -760.0), 184.0, Vector3(-4.0, -138.0, 8.0)],
 	]
 	for j_at in atat_specs:
 		var axz: Vector2 = j_at[0] as Vector2
@@ -3638,56 +3276,63 @@ func _build_jakku_world() -> void:
 		_surface_root.add_child(jat)
 		_jakku_aa_origins.append(Vector3(axz.x, aty + 42.0, axz.y))
 
-	_jakku_aa_origins.append(Vector3(-270.0, 28.0, -620.0))
+	_jakku_aa_origins.append(Vector3(-420.0, 18.0, -580.0))
 
-	# 4. Huge Plunging Burning Star Destroyer in Upper Sky Trailing Volumetric Curving Smoke Contrail
-	var fall_pos := Vector3(140.0, 405.0, -1440.0)
-	var falling: Node3D = ShipCatalog.instantiate_glb("res://assets/fotg/isd.glb", 920.0, -14.0, false)
+	# 4. Plunging Burning Star Destroyer High Off-Axis in Upper-Right Golden Sky Trailing Curving Smoke Contrail
+	var fall_pos := Vector3(1080.0, 620.0, -1820.0)
+	var falling: Node3D = ShipCatalog.instantiate_glb("res://assets/fotg/isd.glb", 760.0, -14.0, false)
 	falling.name = "JakkuPlungingISD"
 	falling.position = fall_pos
-	falling.rotation_degrees = Vector3(28.0, -24.0, -18.0)
+	falling.rotation_degrees = Vector3(34.0, -32.0, -22.0)
 	CinemaFX._disable_shadow_recursive(falling)
 	_surface_root.add_child(falling)
 	_surface_root.add_child(_build_jakku_contrail(
-		Vector3(640.0, 1340.0, -2480.0),
-		Vector3(460.0, 990.0, -2060.0),
-		Vector3(285.0, 675.0, -1720.0),
-		fall_pos + Vector3(18.0, -12.0, 35.0)
+		Vector3(1820.0, 1480.0, -2980.0),
+		Vector3(1520.0, 1140.0, -2520.0),
+		Vector3(1270.0, 845.0, -2140.0),
+		fall_pos + Vector3(16.0, -10.0, 28.0)
 	))
 	var flt_isd := OmniLight3D.new()
 	flt_isd.light_color = Color(1.0, 0.48, 0.12)
-	flt_isd.light_energy = 64.0
-	flt_isd.omni_range = 540.0
-	flt_isd.light_volumetric_fog_energy = 1.8
-	flt_isd.position = Vector3(165.0, 325.0, -1240.0)
+	flt_isd.light_energy = 56.0
+	flt_isd.omni_range = 480.0
+	flt_isd.light_volumetric_fog_energy = 0.0
+	flt_isd.position = fall_pos + Vector3(24.0, -38.0, 85.0)
 	_surface_root.add_child(flt_isd)
-	_jakku_fire_lights.append({"light": flt_isd, "base": 64.0, "phase": 5.2})
+	_jakku_fire_lights.append({"light": flt_isd, "base": 56.0, "phase": 5.2})
 
-	# Initial live upward AA orange-red blaster bolts fired from ground wreck sites (NO static BoxMesh sticks!)
+	# Initial live upward AA orange-red blaster bolts fired from ground wreck sites
 	for ai in range(_jakku_aa_origins.size()):
 		var ao: Vector3 = _jakku_aa_origins[ai]
 		var aim_x: float = 0.36 if ao.x < 0.0 else -0.36
 		var ad: Vector3 = Vector3(aim_x + sin(float(ai) * 2.1) * 0.14, 0.84, -0.34).normalized()
 		_vfx.fire_bolt(ao + ad * (35.0 + float(ai % 3) * 40.0), ad, 360.0, Color(1.0, 0.34, 0.10), 2.8, 2.2, "empire", 0.0, false)
 
-	# Billowing dark oil-fire smoke plumes rising from Inflictor, grounded wrecks, CR90 & plunging ISD
-	_surface_root.add_child(CinemaFX.build_smoke_plumes(
+	# 5. Volumetric multi-puff smoke plumes drifting dramatically downwind across the golden dunes
+	var rib0_y: float = _sample_terrain_y(270.0, -410.0, dune_size, dune_amp, dune_y)
+	var rib1_y: float = _sample_terrain_y(640.0, -900.0, dune_size, dune_amp, dune_y)
+	var rav_y: float = _sample_terrain_y(1520.0, -2160.0, dune_size, dune_amp, dune_y)
+	_surface_root.add_child(CinemaFX.build_volumetric_billow_plumes(
 		[
-			Vector3(-265.0, -48.0, -615.0),
-			Vector3(220.0, -82.0, -555.0),
-			Vector3(185.0, -96.0, -290.0),
-			Vector3(415.0, -78.0, -750.0),
-			Vector3(145.0, 315.0, -1280.0),
+			Vector3(-425.0, -52.0, -585.0),
+			Vector3(270.0, rib0_y + 10.0, -410.0),
+			Vector3(640.0, rib1_y + 12.0, -900.0),
+			Vector3(1520.0, rav_y + 20.0, -2160.0),
 		],
-		Color(0.08, 0.07, 0.06), Color(0.36, 0.28, 0.20), Color(1.0, 0.50, 0.12), 510.0, 1.55
+		[380.0, 245.0, 310.0, 560.0],
+		[34.0, 22.0, 28.0, 54.0],
+		Color(0.11, 0.10, 0.095),
+		Color(1.0, 0.46, 0.10),
+		Vector3(1.0, 0.0, 0.35),
+		1662
 	))
 	_weather_gpu = CinemaFX.build_weather_particles("embers")
 	_surface_root.add_child(_weather_gpu)
-	_vfx.spawn_explosion(Vector3(165.0, 325.0, -1260.0), 7.2, Color(1.0, 0.52, 0.14))
-	_vfx.spawn_explosion(Vector3(-255.0, -18.0, -600.0), 5.0, Color(1.0, 0.46, 0.10))
-	_vfx.spawn_explosion(Vector3(215.0, -56.0, -545.0), 4.2, Color(1.0, 0.44, 0.10))
-	_add_hero_wingman("xwing", Vector3(-62.0, 118.0, 245.0), Vector3(-5.0, 16.0, -24.0), 1.0, _surface_root)
-	_add_hero_wingman("tie_interceptor", Vector3(68.0, 146.0, 175.0), Vector3(8.0, 158.0, -26.0), 1.0, _surface_root)
+	_vfx.spawn_explosion(fall_pos + Vector3(20.0, -34.0, 75.0), 6.8, Color(1.0, 0.52, 0.14))
+	_vfx.spawn_explosion(Vector3(-420.0, -18.0, -580.0), 4.8, Color(1.0, 0.46, 0.10))
+	_vfx.spawn_explosion(Vector3(280.0, rib0_y + 22.0, -405.0), 3.6, Color(1.0, 0.44, 0.10))
+	_add_hero_wingman("xwing", Vector3(-72.0, 106.0, 225.0), Vector3(-5.0, 14.0, -22.0), 1.0, _surface_root)
+	_add_hero_wingman("tie_interceptor", Vector3(78.0, 132.0, 180.0), Vector3(7.0, 158.0, -24.0), 1.0, _surface_root)
 
 func _make_geonosis_spire(height: float, base_r: float) -> Node3D:
 	var sp := Node3D.new()
@@ -3843,7 +3488,7 @@ func _spawn_fleet() -> void:
 	elif tid == "endor_executor":
 		ally.position = Vector3(-780.0, 95.0, 80.0)
 	elif tid == "jakku":
-		ally.position = Vector3(-820.0, 230.0, -180.0)
+		ally.position = Vector3(-1520.0, 320.0, 140.0)
 	elif tid == "vong_coruscant" or tid == "supremacy_dqar":
 		ally.position = Vector3(-780.0, 130.0, -40.0)
 	elif tid == "exegol":
@@ -3897,7 +3542,7 @@ func _spawn_fleet() -> void:
 		e_ext = 275.0
 		e_rot = -22.0
 	elif tid == "mandalore":
-		enemy.position = Vector3(380.0, 265.0, -760.0)
+		enemy.position = Vector3(540.0, 245.0, -860.0)
 		e_ext = 300.0
 		e_rot = -24.0
 	elif tid == "fondor":
@@ -3933,8 +3578,9 @@ func _spawn_fleet() -> void:
 		enemy.position = Vector3(460.0, 260.0, -860.0)
 		e_ext = 920.0
 	elif tid == "jakku":
-		enemy.position = Vector3(520.0, 275.0, -820.0)
-		e_ext = 920.0
+		enemy.position = Vector3(-1480.0, 540.0, -1720.0)
+		e_ext = 640.0
+		e_rot = 34.0
 	elif tid == "vong_coruscant":
 		enemy.position = Vector3(360.0, 210.0, -760.0)
 		e_ext = 880.0
@@ -3968,7 +3614,7 @@ func _spawn_fleet() -> void:
 	_fleet_parent = fleet_parent
 	_sq_center_e = Vector3(40.0, 1665.0, -240.0) if tid == "scarif" else Vector3(40.0, 130.0, -180.0)
 	_sq_center_a = Vector3(-60.0, 1675.0, -160.0) if tid == "scarif" else Vector3(-60.0, 135.0, -100.0)
-	_min_floor_y = 1320.0 if tid == "scarif" else (-85.0 if tid == "bespin_sunset" or tid == "bespin_day" or tid == "geonosis" or tid == "kamino" or tid == "umbara" or tid == "jakku" or tid == "starkiller_base" else -160.0)
+	_min_floor_y = 1320.0 if tid == "scarif" else (-85.0 if tid == "bespin_sunset" or tid == "bespin_day" or tid == "geonosis" or tid == "kamino" or tid == "umbara" or tid == "jakku" or tid == "mandalore" or tid == "starkiller_base" else -160.0)
 	var is_mp: bool = SquadronState.mp_rotating_mode or SquadronState.mp_online_match
 	var emp_cnt: int = (5 if player_fac == "empire" else 6) if is_mp else 6
 	var ally_cnt: int = (5 if player_fac == "alliance" else 6) if is_mp else 5
@@ -4085,7 +3731,7 @@ func _spawn_single_bot(fac: String, slot_idx: int) -> AiSquadronShip:
 	bot.neutral_observer = SquadronState.explorer_mode and not _engaged
 	bot._player_target = _player
 	bot.set_floor_limit(_min_floor_y)
-	var crash_flr: float = -175.0 if tid == "kamino" else (-171.0 if tid == "scarif" else -135.0)
+	var crash_flr: float = -175.0 if tid == "kamino" else (-171.0 if tid == "scarif" else (-132.0 if tid == "mandalore" else -135.0))
 	bot.set_crash_fx(_crash_fx, bool(_theater.get("orbital", false)), crash_flr, tid == "kamino" or tid == "scarif")
 	var sq_ctr: Vector3 = _sq_center_e if fac == "empire" else _sq_center_a
 	var r_lo: float = 190.0 if fac == "empire" else 160.0
@@ -5959,7 +5605,8 @@ func _process(delta: float) -> void:
 			if is_instance_valid(pv):
 				pv.rotation.y = sin(_umbara_t * 0.42 + ph) * 0.78
 	elif tid == "mandalore":
-		_update_mandalore_firestorm(delta)
+		if _mandalore_bombardment != null and is_instance_valid(_mandalore_bombardment):
+			_mandalore_bombardment.update_bombardment(delta, _paused or _round_over)
 	elif tid == "jakku":
 		_jakku_t += delta
 		for fl_d in _jakku_fire_lights:

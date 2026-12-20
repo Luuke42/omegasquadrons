@@ -99,6 +99,9 @@ var _upd_notes_lbl: Label = null
 var _upd_progress: ProgressBar = null
 var _upd_check_btn: Button = null
 var _upd_install_btn: Button = null
+var _upd_cancel_btn: Button = null
+var _upd_reset_btn: Button = null
+var _upd_aux_row: HBoxContainer = null
 var _update_dialog_preview: bool = false
 
 func _ready() -> void:
@@ -123,6 +126,8 @@ func _ready() -> void:
 			upd.progress_changed.connect(_on_update_progress)
 		_sync_update_ui(upd.get_info())
 		if not _is_automated_run():
+			var t_ota := get_tree().create_timer(0.25)
+			t_ota.timeout.connect(_on_confirm_ota_boot_timer)
 			var t := get_tree().create_timer(1.2)
 			t.timeout.connect(_on_auto_update_timer)
 	if VRManager.vr_active:
@@ -155,6 +160,13 @@ func _is_automated_run() -> bool:
 		if ua == "--selftest-only" or ua == "--selftest" or ua.begins_with("--out="):
 			return true
 	return false
+
+func _on_confirm_ota_boot_timer() -> void:
+	if not is_inside_tree():
+		return
+	var upd := get_node_or_null("/root/AppUpdater")
+	if upd != null and upd.has_method("confirm_ota_boot"):
+		upd.call("confirm_ota_boot")
 
 func _on_auto_update_timer() -> void:
 	if not is_inside_tree() or _update_dialog_preview:
@@ -2345,6 +2357,45 @@ func _build_update_dialog() -> void:
 	)
 	btn_row.add_child(close_btn)
 
+	_upd_aux_row = HBoxContainer.new()
+	_upd_aux_row.add_theme_constant_override("separation", 8)
+	_upd_aux_row.visible = false
+	vb.add_child(_upd_aux_row)
+
+	_upd_cancel_btn = Button.new()
+	_upd_cancel_btn.text = "ABBRECHEN"
+	_upd_cancel_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_upd_cancel_btn.custom_minimum_size = Vector2(120 if is_mob_u else 140, 38 if is_mob_u else 34)
+	_upd_cancel_btn.add_theme_font_size_override("font_size", 12)
+	if is_mob_u:
+		_upd_cancel_btn.clip_text = true
+	_upd_cancel_btn.visible = false
+	SwUiTheme.style_button(_upd_cancel_btn, false, false)
+	_upd_cancel_btn.pressed.connect(func():
+		FlightAudio.play_sfx("ui_click", -10.0)
+		var upd := get_node_or_null("/root/AppUpdater")
+		if upd != null and upd.has_method("cancel_update"):
+			upd.call("cancel_update")
+	)
+	_upd_aux_row.add_child(_upd_cancel_btn)
+
+	_upd_reset_btn = Button.new()
+	_upd_reset_btn.text = "WERKSZUSTAND"
+	_upd_reset_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_upd_reset_btn.custom_minimum_size = Vector2(140 if is_mob_u else 160, 38 if is_mob_u else 34)
+	_upd_reset_btn.add_theme_font_size_override("font_size", 12)
+	if is_mob_u:
+		_upd_reset_btn.clip_text = true
+	_upd_reset_btn.visible = false
+	SwUiTheme.style_button(_upd_reset_btn, false, false)
+	_upd_reset_btn.pressed.connect(func():
+		FlightAudio.play_sfx("ui_switch", -9.5)
+		var upd := get_node_or_null("/root/AppUpdater")
+		if upd != null and upd.has_method("reset_to_builtin_and_reload"):
+			upd.call("reset_to_builtin_and_reload")
+	)
+	_upd_aux_row.add_child(_upd_reset_btn)
+
 func _open_update_dialog(auto_check: bool = true) -> void:
 	if _update_overlay == null:
 		return
@@ -2383,9 +2434,16 @@ func set_update_dialog_preview(on: bool, sim_latest: String = "0.15.0") -> void:
 		"latest_tag": "gs-v" + sim_latest,
 		"apk_size_mb": 146.8,
 		"win_zip_size_mb": 182.4,
-		"asset_size_mb": 146.8 if plat_mode == "android_apk" else 182.4,
-		"status_text": "Neues Update v%s (gs-v%s) verfuegbar! Bereit zur Installation." % [sim_latest, sim_latest],
-		"release_notes": "Release gs-v%s: Android Mobile Vulkan APK + Standalone Windows x64 PC App." % sim_latest,
+		"asset_size_mb": 1.4,
+		"ota_mode": "in_app_ota",
+		"ota_tier": "code_patch",
+		"ota_tier_label": "In-App Schnell-Patch (Code/Szenen)",
+		"ota_active": false,
+		"ota_active_version": "",
+		"ota_rolled_back_version": "",
+		"ota_requires_new_binary": false,
+		"status_text": "Neues Update v%s (gs-v%s) verfuegbar! Bereit zur In-App Installation." % [sim_latest, sim_latest],
+		"release_notes": "Release gs-v%s: In-App Direct OTA Patch + Android Mobile Vulkan & Windows x64." % sim_latest,
 		"git_behind_count": 0,
 	}
 	_open_update_dialog(false)
@@ -2408,6 +2466,10 @@ func _sync_update_ui(info: Dictionary) -> void:
 	var st_txt := str(info.get("status_text", "Bereit fuer Update-Pruefung."))
 	var notes_txt := str(info.get("release_notes", "")).strip_edges()
 	var git_behind: int = int(info.get("git_behind_count", 0))
+	var ota_mode := str(info.get("ota_mode", ""))
+	var ota_tier_lbl := str(info.get("ota_tier_label", ""))
+	var ota_active: bool = bool(info.get("ota_active", false))
+	var ota_rb_ver := str(info.get("ota_rolled_back_version", "")).strip_edges()
 
 	if _update_btn != null and is_instance_valid(_update_btn):
 		if avail:
@@ -2419,7 +2481,7 @@ func _sync_update_ui(info: Dictionary) -> void:
 			SwUiTheme.style_button(_update_btn, false, false)
 
 	if _upd_installed_lbl != null:
-		_upd_installed_lbl.text = "v%s" % inst_ver
+		_upd_installed_lbl.text = ("v%s  (OTA aktiv)" % inst_ver) if ota_active else ("v%s" % inst_ver)
 	if _upd_platform_lbl != null:
 		_upd_platform_lbl.text = plat_lbl
 	if _upd_latest_lbl != null:
@@ -2433,7 +2495,10 @@ func _sync_update_ui(info: Dictionary) -> void:
 			_upd_latest_lbl.text = "Noch nicht geprueft" if not is_chk else "Pruefe..."
 			_upd_latest_lbl.add_theme_color_override("font_color", SwUiTheme.HOLO_MUTED)
 	if _upd_size_lbl != null:
-		if apk_mb > 0.05 and win_mb > 0.05:
+		if ota_mode == "in_app_ota" and sz_mb > 0.01:
+			var tier_txt := ota_tier_lbl if not ota_tier_lbl.is_empty() else "In-App OTA"
+			_upd_size_lbl.text = "%.1f MB (%s)" % [sz_mb, tier_txt]
+		elif apk_mb > 0.05 and win_mb > 0.05:
 			_upd_size_lbl.text = "%.1f MB (Windows ZIP)  |  %.1f MB (Android APK)" % [win_mb, apk_mb]
 		elif sz_mb > 0.05:
 			_upd_size_lbl.text = "%.1f MB" % sz_mb
@@ -2443,13 +2508,23 @@ func _sync_update_ui(info: Dictionary) -> void:
 		_upd_status_lbl.text = st_txt
 		_upd_status_lbl.add_theme_color_override("font_color", SwUiTheme.AMBER_SOFT if avail else SwUiTheme.TEXT_SOFT)
 	if _upd_notes_lbl != null:
-		_upd_notes_lbl.text = notes_txt.left(220)
-		_upd_notes_lbl.visible = not notes_txt.is_empty()
+		var combined_notes := notes_txt
+		if not ota_rb_ver.is_empty():
+			var rb_notice := "Wachhund-Rollback von v%s ausgefuehrt." % ota_rb_ver
+			combined_notes = rb_notice if combined_notes.is_empty() else (rb_notice + "  " + combined_notes)
+		_upd_notes_lbl.text = combined_notes.left(240)
+		_upd_notes_lbl.visible = not combined_notes.is_empty()
 	if _upd_check_btn != null:
 		_upd_check_btn.disabled = is_chk or is_dl
 	if _upd_install_btn != null:
 		_upd_install_btn.disabled = (not avail) or is_chk or is_dl
 		SwUiTheme.style_button(_upd_install_btn, false, avail and not is_dl)
+	if _upd_cancel_btn != null:
+		_upd_cancel_btn.visible = is_dl
+	if _upd_reset_btn != null:
+		_upd_reset_btn.visible = ota_active and not is_dl
+	if _upd_aux_row != null:
+		_upd_aux_row.visible = (_upd_cancel_btn != null and _upd_cancel_btn.visible) or (_upd_reset_btn != null and _upd_reset_btn.visible)
 	if _upd_progress != null and not is_dl:
 		_upd_progress.visible = false
 
@@ -2461,27 +2536,35 @@ func _on_update_check_finished(info: Dictionary) -> void:
 func _on_update_progress(state: String, pct: float, message: String) -> void:
 	if _update_dialog_preview:
 		return
+	var is_busy: bool = (state == "downloading" or state == "verifying" or state == "installing")
 	if _upd_status_lbl != null:
 		_upd_status_lbl.text = message
 		if state == "error":
 			_upd_status_lbl.add_theme_color_override("font_color", SwUiTheme.ALERT_RED.lerp(SwUiTheme.HOLO_WHITE, 0.35))
-		elif state == "downloading" or state == "installing":
+		elif is_busy:
 			_upd_status_lbl.add_theme_color_override("font_color", SwUiTheme.AUREBESH_SAND.lerp(SwUiTheme.HOLO_WHITE, 0.45))
 		else:
 			_upd_status_lbl.add_theme_color_override("font_color", SwUiTheme.TEXT_SOFT)
 	if _upd_progress != null:
-		var show_bar := (state == "downloading" or state == "installing")
-		_upd_progress.visible = show_bar
-		if show_bar:
+		_upd_progress.visible = is_busy
+		if is_busy:
 			_upd_progress.value = clampf(pct, 0.0, 100.0)
 	if _upd_check_btn != null:
-		_upd_check_btn.disabled = (state == "checking" or state == "downloading" or state == "installing")
+		_upd_check_btn.disabled = (state == "checking" or is_busy)
 	if _upd_install_btn != null:
-		if state == "downloading" or state == "installing" or state == "checking":
+		if state == "checking" or is_busy:
 			_upd_install_btn.disabled = true
 		else:
 			var upd := get_node_or_null("/root/AppUpdater")
 			_upd_install_btn.disabled = not (upd != null and bool(upd.get("update_available")))
+	var ob := get_node_or_null("/root/OtaBoot")
+	var ota_act: bool = (ob != null and bool(ob.get("ota_active")))
+	if _upd_cancel_btn != null:
+		_upd_cancel_btn.visible = (state == "downloading")
+	if _upd_reset_btn != null:
+		_upd_reset_btn.visible = ota_act and not is_busy
+	if _upd_aux_row != null:
+		_upd_aux_row.visible = (_upd_cancel_btn != null and _upd_cancel_btn.visible) or (_upd_reset_btn != null and _upd_reset_btn.visible)
 
 func _build_battle_selector_tab() -> void:
 	if _selected_battle_idx < 0 or _selected_battle_idx >= ShipCatalog.THEATERS.size():
