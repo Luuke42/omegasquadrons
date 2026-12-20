@@ -487,7 +487,19 @@ def _classify_glb_images(gltf: dict):
     return albedo_imgs, secondary_imgs
 
 
-def _reencode_glb_image(raw: bytes, max_dim: int):
+HERO_PLAYABLE_SHIP_GLBS = {
+    "laat.glb", "x-wing.glb", "a-wing.glb", "y-wing.glb", "b-wing.glb", "u-wing.glb",
+    "n-1.glb", "snowspeeder.glb", "delta7.glb", "delta7b.glb", "arc170.glb",
+    "yt1300.glb", "ghost_vcx100.glb", "tie-fighter.glb", "tie-interceptor.glb",
+    "tie-bomber.glb", "tie-defender.glb", "tie_advanced.glb", "tie-avenger.glb",
+    "tie-phantom.glb", "vulture.glb", "hyena.glb", "tridroid.glb", "lambda.glb",
+    "v-wing.glb", "v19.glb", "firespray.glb", "gauntlet.glb", "eta2_anakin.glb",
+    "eta2_obiwan.glb", "eta2_yoda.glb", "cloud_car.glb", "z-95.glb", "e-wing.glb",
+    "nantex.glb", "belbullab22.glb", "scimitar.glb", "btlb_ywing.glb",
+}
+
+
+def _reencode_glb_image(raw: bytes, max_dim: int, jpeg_quality: int = 72):
     with Image.open(BytesIO(raw)) as im:
         ow, oh = im.size
         resized = max(ow, oh) > max_dim
@@ -512,7 +524,7 @@ def _reencode_glb_image(raw: bytes, max_dim: int):
         if work.mode != "RGB":
             work = work.convert("RGB")
         jbuf = BytesIO()
-        work.save(jbuf, format="JPEG", quality=72, optimize=True)
+        work.save(jbuf, format="JPEG", quality=jpeg_quality, optimize=True)
         jout = jbuf.getvalue()
 
         if resized and len(jout) >= len(raw):
@@ -614,19 +626,27 @@ def process_single_glb(path: str, rel: str, apply_changes: bool) -> dict:
             return res
 
     albedo_imgs, secondary_imgs = _classify_glb_images(gltf)
-    base_max = 384 if orig_sz > 8 * 1024 * 1024 else 512
+    is_hero_ship = os.path.basename(path).lower() in HERO_PLAYABLE_SHIP_GLBS
+    if is_hero_ship:
+        base_max = 1024
+        sec_max = 512
+        jpeg_q = 86
+    else:
+        base_max = 384 if orig_sz > 8 * 1024 * 1024 else 512
+        sec_max = 256
+        jpeg_q = 72
 
     replacements = {}
     for bvi, img_indices in bv_to_imgs.items():
         # Choose highest required resolution among images referencing this bufferView
-        target_dim = 256
+        target_dim = sec_max
         for ii in img_indices:
             if ii in albedo_imgs:
                 cand = base_max
             elif ii in secondary_imgs:
-                cand = 256
+                cand = sec_max
             elif is_secondary_pbr_name(images[ii].get("name", "")):
-                cand = 256
+                cand = sec_max
             else:
                 cand = base_max
             if cand > target_dim:
@@ -637,7 +657,7 @@ def process_single_glb(path: str, rel: str, apply_changes: bool) -> dict:
         blen = int(bv.get("byteLength", 0))
         raw = bin_data[off : off + blen]
         try:
-            new_img_bytes, new_mime, (ow, oh), (nw, nh), _resized = _reencode_glb_image(raw, target_dim)
+            new_img_bytes, new_mime, (ow, oh), (nw, nh), _resized = _reencode_glb_image(raw, target_dim, jpeg_q)
             res["orig_etc2_est"] += est_etc2_bytes(ow, oh)
             if new_img_bytes is not None:
                 replacements[bvi] = (new_img_bytes, new_mime)

@@ -138,6 +138,13 @@ var _boot_fade_frames: int = 0
 var _boot_fade_smooth: int = 0
 
 func _ready() -> void:
+	if SquadronState.has_method("is_scene_fade_active") and SquadronState.is_scene_fade_active():
+		if _is_automated_run():
+			SquadronState.fade_out_scene_overlay(0.0)
+		else:
+			_boot_fade_waiting = true
+			_boot_fade_frames = 0
+			_boot_fade_smooth = 0
 	_hangar_astro_rng.randomize()
 	FlightAudio.stop_engine()
 	FlightAudio.play_music("menu")
@@ -166,15 +173,11 @@ func _ready() -> void:
 	if VRManager.vr_active:
 		_setup_hangar_vr()
 	call_deferred("_ensure_gamepad_focus")
-	if SquadronState.has_method("is_scene_fade_active") and SquadronState.is_scene_fade_active():
-		if _is_automated_run():
-			SquadronState.fade_out_scene_overlay(0.0)
-		else:
-			_boot_fade_waiting = true
-			_boot_fade_frames = 0
-			_boot_fade_smooth = 0
 
 func _exit_tree() -> void:
+	if _boot_fade_waiting and SquadronState.has_method("fade_out_scene_overlay"):
+		_boot_fade_waiting = false
+		SquadronState.fade_out_scene_overlay(0.0)
 	if NetClient.servers_updated.is_connected(_on_servers_updated):
 		NetClient.servers_updated.disconnect(_on_servers_updated)
 	if VRManager.vr_state_changed.is_connected(_on_vr_state_changed):
@@ -3601,7 +3604,7 @@ func _process(raw_delta: float) -> void:
 			_boot_fade_smooth += 1
 		else:
 			_boot_fade_smooth = 0
-		if (_boot_fade_frames >= 4 and _boot_fade_smooth >= 2) or _boot_fade_frames >= 16:
+		if (_boot_fade_frames >= 3 and _boot_fade_smooth >= 2) or _boot_fade_frames >= 10:
 			_boot_fade_waiting = false
 			SquadronState.fade_out_scene_overlay(0.45)
 	_menu_t += delta

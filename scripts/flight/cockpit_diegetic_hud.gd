@@ -652,7 +652,7 @@ static func _short_ability_code(lbl: String) -> String:
 
 
 class _DiegeticCanvas extends Control:
-	var owner_hud: CockpitDiegeticHUD = null
+	var owner_hud: Node3D = null
 
 	const BG_DARK := Color(0.014, 0.030, 0.048, 1.0)
 	const BG_SCAN := Color(0.008, 0.018, 0.032, 1.0)
@@ -1057,7 +1057,7 @@ class _DiegeticCanvas extends Control:
 			var ready: bool = cd_v <= 0.05
 			var act: bool = bool(sp_d.get("active", false))
 			var acc: Color = sp_d.get("accent", CYAN_HI)
-			var code: String = CockpitDiegeticHUD._short_ability_code(str(sp_d.get("label", "SYS")))
+			var code: String = owner_hud._short_ability_code(str(sp_d.get("label", "SYS")))
 			var fill_f: float = 1.0 if ready else clampf(1.0 - cd_v / max_cd, 0.0, 1.0)
 
 			var bg: Color = Color(0.24, 0.16, 0.05, 0.94) if act else (Color(0.03, 0.09, 0.13, 0.92) if ready else Color(0.02, 0.04, 0.06, 0.88))
@@ -1089,7 +1089,7 @@ class _DiegeticCanvas extends Control:
 			var act: bool = bool(sp_d.get("active", false))
 			var acc: Color = sp_d.get("accent", CYAN_HI)
 			var raw_lbl: String = str(sp_d.get("label", "SYS")).to_upper()
-			var lbl: String = raw_lbl.left(8) if use_full_name else CockpitDiegeticHUD._short_ability_code(raw_lbl)
+			var lbl: String = raw_lbl.left(8) if use_full_name else owner_hud._short_ability_code(raw_lbl)
 			var fill_f: float = 1.0 if ready else clampf(1.0 - cd_v / max_cd, 0.0, 1.0)
 
 			var bg: Color = Color(0.24, 0.15, 0.05, 0.94) if act else (Color(0.03, 0.09, 0.13, 0.92) if ready else Color(0.02, 0.04, 0.06, 0.90))

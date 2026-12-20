@@ -1448,13 +1448,13 @@ func _build_theater_world() -> void:
 			cs_hero.rotation_degrees = Vector3(4.0, -22.0, -9.0)
 			_surface_root.add_child(cs_hero)
 			_geo_core_ship = cs_hero
-			var cs_far := ShipCatalog.instantiate_glb("res://assets/fotg/core_ship.glb", 540.0, 35.0)
-			cs_far.position = Vector3(-440.0, 42.0, -1180.0)
+			var cs_far := ShipCatalog.instantiate_glb("res://assets/fotg/core_ship.glb", 680.0, 35.0)
+			cs_far.position = Vector3(-1120.0, 72.0, -1480.0)
 			_apply_distant_atmo_ship(cs_far, Color(0.84, 0.66, 0.36), 0.44, 0.38, 0.76)
 			_surface_root.add_child(cs_far)
 			if _vulture_perches != null:
 				_vulture_perches.populate_cis_capital(cs_hero, "res://assets/fotg/core_ship.glb", 680.0, "vulture", 440.0)
-				_vulture_perches.populate_cis_capital(cs_far, "res://assets/fotg/core_ship.glb", 540.0, "vulture", 440.0)
+				_vulture_perches.populate_cis_capital(cs_far, "res://assets/fotg/core_ship.glb", 680.0, "vulture", 440.0)
 
 			# Real destructible Core Ship Stabilizer objective (SPHA-T beams + player damage trigger crash!)
 			var core_tgt := ExtendedTheaters.ReactorCoreTarget.new()
@@ -1472,11 +1472,11 @@ func _build_theater_world() -> void:
 
 			# Low-hovering Republic Acclamator assault ship silhouetted behind the dust line
 			var acc_low := ShipCatalog.instantiate_glb("res://assets/og/acclamator.glb", 620.0, 148.0)
-			acc_low.position = Vector3(-340.0, 18.0, -1020.0)
+			acc_low.position = Vector3(-1180.0, 185.0, -580.0)
 			_apply_distant_atmo_ship(acc_low, Color(0.84, 0.66, 0.36), 0.46, 0.40, 0.74)
 			_surface_root.add_child(acc_low)
 			var acc := ShipCatalog.instantiate_glb("res://assets/og/acclamator.glb", 620.0, 165.0)
-			acc.position = Vector3(620.0, 360.0, -1060.0)
+			acc.position = Vector3(960.0, 390.0, -180.0)
 			_apply_distant_atmo_ship(acc, Color(0.84, 0.66, 0.36), 0.48, 0.40, 0.74)
 			_surface_root.add_child(acc)
 
@@ -3776,7 +3776,7 @@ func _spawn_fleet() -> void:
 	elif tid == "kamino":
 		ally.position = Vector3(-740.0, 310.0, -140.0)
 	elif tid == "geonosis":
-		ally.position = Vector3(-560.0, 165.0, 80.0)
+		ally.position = Vector3(-760.0, 195.0, 120.0)
 	elif tid == "geonosis_rings":
 		ally.position = Vector3(-580.0, 120.0, 100.0)
 	elif tid == "lucrehulk_dock":
@@ -3863,8 +3863,8 @@ func _spawn_fleet() -> void:
 		enemy.position = Vector3(260.0, 340.0, -620.0)
 		e_ext = 680.0
 	elif tid == "geonosis":
-		enemy.position = Vector3(360.0, 260.0, -640.0)
-		e_ext = 640.0
+		enemy.position = Vector3(1180.0, 240.0, -1080.0)
+		e_ext = 680.0
 	elif tid == "geonosis_rings":
 		enemy.position = Vector3(220.0, 185.0, -620.0)
 		e_ext = 680.0

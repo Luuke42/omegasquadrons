@@ -1,7 +1,7 @@
 extends Node
 
 # Persistent state, flight settings, 2-player splitscreen config & multiplayer room context
-# for Omega Squadrons (v0.17.1). Strictly 7-bit ASCII.
+# for Omega Squadrons (v0.17.2). Strictly 7-bit ASCII.
 
 signal active_input_mode_changed(new_mode: String)
 signal mobile_settings_changed()
@@ -22,7 +22,7 @@ const REAL_CONTROLLER_TOKENS: Array[String] = [
 	"nintendo",
 ]
 
-var app_version: String = "0.17.1"
+var app_version: String = "0.17.2"
 var fullscreen_enabled: bool = true
 var mobile_preview_enabled: bool = false
 var mobile_control_mode: String = "auto" # "auto", "touch", "gamepad"
@@ -36,6 +36,9 @@ var _fade_layer: CanvasLayer = null
 var _fade_rect: ColorRect = null
 var _fade_tween: Tween = null
 var _fade_active: bool = false
+var _fade_hold_elapsed: float = 0.0
+var _fade_fallback_limit: float = 2.0
+var _fade_fallback_dur: float = 0.42
 var pending_target_scene: String = ""
 var arriving_from_hyperspace: bool = false
 var hyperspace_wingmen_ids: Array[String] = []
@@ -234,6 +237,30 @@ func begin_scene_fade(col: Color, alpha: float = 1.0) -> void:
 	_fade_rect.color = Color(col.r, col.g, col.b, a)
 	_fade_rect.visible = a > 0.001
 	_fade_active = _fade_rect.visible
+	_fade_hold_elapsed = 0.0
+	_fade_fallback_limit = 2.0
+
+func schedule_scene_fade_fallback(wait_sec: float = 1.20, fade_dur: float = 0.42) -> void:
+	_fade_hold_elapsed = 0.0
+	_fade_fallback_limit = maxf(0.25, wait_sec)
+	_fade_fallback_dur = maxf(0.10, fade_dur)
+
+func _process(delta: float) -> void:
+	if not _fade_active or _fade_rect == null or not is_instance_valid(_fade_rect):
+		return
+	if not _fade_rect.visible or _fade_rect.color.a <= 0.05:
+		return
+	if _fade_tween != null and is_instance_valid(_fade_tween) and _fade_tween.is_running():
+		_fade_hold_elapsed = 0.0
+		return
+	var cs: Node = get_tree().current_scene if get_tree() != null else null
+	if cs != null and str(cs.name).to_lower().contains("hyperspace"):
+		_fade_hold_elapsed = 0.0
+		return
+	_fade_hold_elapsed += minf(delta, 0.10)
+	if _fade_hold_elapsed >= _fade_fallback_limit:
+		_fade_hold_elapsed = 0.0
+		fade_out_scene_overlay(_fade_fallback_dur)
 
 func is_scene_fade_active() -> bool:
 	return _fade_active and _fade_rect != null and is_instance_valid(_fade_rect) and _fade_rect.visible and _fade_rect.color.a > 0.001
@@ -249,6 +276,7 @@ func fade_out_scene_overlay(dur: float = 0.55) -> void:
 		_fade_rect.color.a = 0.0
 		_fade_rect.visible = false
 		_fade_active = false
+		_fade_hold_elapsed = 0.0
 		return
 	var end_col := Color(_fade_rect.color.r, _fade_rect.color.g, _fade_rect.color.b, 0.0)
 	_fade_tween = create_tween()

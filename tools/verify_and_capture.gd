@@ -1422,7 +1422,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 
 	# 17. v0.10.0 / v0.11.0 / v0.17.0 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.17.1\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.17.2\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -2998,7 +2998,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	if upd30 != null and upd30.get_script() is GDScript:
 		upd_fb30 = str((upd30.get_script() as GDScript).get_script_constant_map().get("FALLBACK_VERSION", ""))
 	var th30: Array = cat.get("THEATERS")
-	if str(st.get("app_version")) != "0.17.1" or upd_fb30 != "0.17.1" or all_ships.size() != 77 or th30.size() != 25 or ost_count != 12:
+	if str(st.get("app_version")) != "0.17.2" or upd_fb30 != "0.17.2" or all_ships.size() != 77 or th30.size() != 25 or ost_count != 12:
 		push_error("SELFTEST: v0164 release integrity mismatch (app_ver=%s upd_fb=%s ships=%d theaters=%d ost=%d)" % [
 			str(st.get("app_version")), upd_fb30, all_ships.size(), th30.size(), ost_count
 		])
@@ -3840,6 +3840,32 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	st.call("_recompute_active_input_mode", false)
 	st.call("fade_out_scene_overlay", 0.0)
 	cat.call("clear_scene_cache")
+
+	# 34.6 v0.17.2 P0 Mobile Blackscreen hotfix, LAAT/i crisp textures & Geonosis uniform Core Ships
+	var bl34_txt := FileAccess.get_file_as_string("res://scripts/boot_loader.gd")
+	if not ("CACHE_MODE_REPLACE_DEEP" in bl34_txt) or not ("schedule_scene_fade_fallback" in bl34_txt) or not ("fade_out_scene_overlay" in bl34_txt):
+		push_error("SELFTEST: v0172 boot_loader.gd missing CACHE_MODE_REPLACE_DEEP or fade fallback safety")
+		ok = false
+	var ps34_txt := FileAccess.get_file_as_string("res://scripts/flight/player_starfighter.gd")
+	if ("CockpitDiegeticHUD.new" in ps34_txt) or (": CockpitDiegeticHUD" in ps34_txt):
+		push_error("SELFTEST: v0172 player_starfighter.gd still has bare CockpitDiegeticHUD global class reference")
+		ok = false
+	var sb34_txt := FileAccess.get_file_as_string("res://scenes/starfighter_battle.gd")
+	if not ("Vector3(-1120.0, 72.0, -1480.0)" in sb34_txt) or not ("Vector3(1180.0, 240.0, -1080.0)" in sb34_txt) or not ("Vector3(-1180.0, 185.0, -580.0)" in sb34_txt):
+		push_error("SELFTEST: v0172 starfighter_battle.gd Geonosis ship spacing not updated")
+		ok = false
+	var sh34_txt := FileAccess.get_file_as_string("res://tools/shrink_android_assets.py")
+	if not ("HERO_PLAYABLE_SHIP_GLBS" in sh34_txt) or not ("\"laat.glb\"" in sh34_txt) or not ("base_max = 1024" in sh34_txt):
+		push_error("SELFTEST: v0172 shrink_android_assets.py missing HERO_PLAYABLE_SHIP_GLBS 1024px preservation")
+		ok = false
+	# Verify SquadronState fade watchdog clears a stuck opaque overlay automatically
+	st.call("begin_scene_fade", Color(0.02, 0.03, 0.05, 1.0), 1.0)
+	st.call("schedule_scene_fade_fallback", 0.05, 0.05)
+	await create_timer(0.85).timeout
+	if bool(st.call("is_scene_fade_active")):
+		push_error("SELFTEST: v0172 SquadronState fade watchdog failed to clear stuck opaque overlay")
+		st.call("fade_out_scene_overlay", 0.0)
+		ok = false
 
 	print("SELFTEST_STATUS: ok=%s (34/34, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=25, v0131RogueOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0164RogueOrchestralTitleAndReleaseIntegrity, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok

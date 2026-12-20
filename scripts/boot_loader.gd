@@ -215,6 +215,8 @@ func _begin_boot_sequence() -> void:
 		_clear_runtime_caches()
 		await get_tree().process_frame
 		await get_tree().process_frame
+		if ResourceLoader.exists("res://scenes/main_menu.gd"):
+			ResourceLoader.load("res://scenes/main_menu.gd", "", ResourceLoader.CACHE_MODE_REPLACE)
 	else:
 		await get_tree().process_frame
 	if not is_inside_tree():
@@ -223,7 +225,7 @@ func _begin_boot_sequence() -> void:
 		_load_failed = true
 		_load_done = true
 		return
-	var err: Error = ResourceLoader.load_threaded_request(TARGET_MENU_SCENE, "", false, ResourceLoader.CACHE_MODE_REPLACE)
+	var err: Error = ResourceLoader.load_threaded_request(TARGET_MENU_SCENE, "", false, ResourceLoader.CACHE_MODE_REPLACE_DEEP)
 	if err != OK:
 		_load_failed = true
 		_load_done = true
@@ -282,8 +284,12 @@ func _enter_main_menu() -> void:
 		return
 	if st != null and st.has_method("begin_scene_fade") and not _is_automated_run():
 		st.call("begin_scene_fade", BG_SPACE, 1.0)
+		if st.has_method("schedule_scene_fade_fallback"):
+			st.call("schedule_scene_fade_fallback", 1.15, 0.42)
+		elif st.has_method("fade_out_scene_overlay"):
+			st.call_deferred("fade_out_scene_overlay", 0.42)
 	if _packed_menu == null and _load_failed:
-		_packed_menu = ResourceLoader.load(TARGET_MENU_SCENE, "", ResourceLoader.CACHE_MODE_REPLACE) as PackedScene
+		_packed_menu = ResourceLoader.load(TARGET_MENU_SCENE, "", ResourceLoader.CACHE_MODE_REPLACE_DEEP) as PackedScene
 	if _packed_menu != null:
 		get_tree().change_scene_to_packed(_packed_menu)
 	else:

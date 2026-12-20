@@ -26,6 +26,7 @@ const REAR_TURRET_SHIPS: Array[String] = [
 	"punishing_one", "mist_hunter"
 ]
 
+const DIEGETIC_HUD_SCR := preload("res://scripts/flight/cockpit_diegetic_hud.gd")
 const LAYER_WORLD: int = 1
 const LAYER_P1_COCKPIT: int = 2
 const LAYER_P2_COCKPIT: int = 4
@@ -102,7 +103,7 @@ var _collision_cd: float = 0.0
 var _rear_turret_cd: float = 0.65
 var _wing_trails: WingtipTrails = null
 var _desktop_cockpit: Node3D = null
-var _diegetic_hud: CockpitDiegeticHUD = null
+var _diegetic_hud: Node3D = null
 var _ck_dash_light: OmniLight3D = null
 var _ck_muzzle_light: OmniLight3D = null
 var _ck_alert_light: OmniLight3D = null
@@ -1680,7 +1681,7 @@ func _ensure_desktop_cockpit() -> void:
 	add_child(_desktop_cockpit)
 	var sp := ShipCatalog.get_cockpit_spec(ship_id)
 	_desktop_cockpit.position = -(sp.get("eye", Vector3(0.0, 0.02, 0.12)) as Vector3)
-	_diegetic_hud = CockpitDiegeticHUD.new()
+	_diegetic_hud = DIEGETIC_HUD_SCR.new() as Node3D
 	_diegetic_hud.name = "CockpitDiegeticHUD"
 	_desktop_cockpit.add_child(_diegetic_hud)
 	_diegetic_hud.setup(ship_id, _desktop_cockpit, sp)
