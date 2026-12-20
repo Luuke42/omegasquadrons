@@ -1779,13 +1779,13 @@ func _build_profile(theater: String) -> Dictionary:
 			d["nebula_a"] = Color(0.06, 0.12, 0.26)
 			d["nebula_b"] = Color(0.22, 0.10, 0.12)
 			d["nebula_strength"] = 0.54
-			d["orb_amb"] = 0.09
-			d["orb_exp"] = 0.98
+			d["orb_amb"] = 0.16
+			d["orb_exp"] = 0.96
 			d["orb_sun_col"] = Color(0.99, 0.99, 1.0)
-			d["orb_sun_e"] = 4.10
+			d["orb_sun_e"] = 2.75
 			d["orb_sun_rot"] = Vector3(-26.0, 62.0, 0.0)
 			d["orb_fill_col"] = Color(0.66, 0.74, 0.86)
-			d["orb_fill_e"] = 0.16
+			d["orb_fill_e"] = 0.42
 		"naboo":
 			d["tex"] = "res://assets/planets/naboo_globe.jpg"
 			d["disc_r"] = 0.92

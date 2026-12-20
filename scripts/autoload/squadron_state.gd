@@ -1,10 +1,11 @@
 extends Node
 
 # Persistent state, flight settings, 2-player splitscreen config & multiplayer room context
-# for Omega Squadrons (v0.17.6). Strictly 7-bit ASCII.
+# for Omega Squadrons (v0.17.7). Strictly 7-bit ASCII.
 
 signal active_input_mode_changed(new_mode: String)
 signal mobile_settings_changed()
+signal music_muted_changed(muted: bool)
 
 const SETTINGS_PATH: String = "user://settings.cfg"
 const INPUT_DEVICE_IDS: Array[String] = ["kbm", "kb2", "pad0", "pad1", "pad2", "pad3"]
@@ -26,7 +27,8 @@ const REAL_CONTROLLER_TOKENS: Array[String] = [
 	"nintendo",
 ]
 
-var app_version: String = "0.17.6"
+var app_version: String = "0.17.7"
+var music_muted: bool = false
 var fullscreen_enabled: bool = true
 var mobile_preview_enabled: bool = false
 var mobile_control_mode: String = "auto" # "auto", "touch", "gamepad"
@@ -570,6 +572,7 @@ func load_settings() -> void:
 	var mus := str(cfg.get_value("mobile", "ui_scale_mode", "auto"))
 	mobile_ui_scale_mode = mus if (mus == "auto" or mus == "125" or mus == "150" or mus == "175" or mus == "100") else "auto"
 	mobile_auto_aim = bool(cfg.get_value("mobile", "auto_aim", true))
+	music_muted = bool(cfg.get_value("audio", "music_muted", false))
 	fullscreen_enabled = bool(cfg.get_value("display", "fullscreen_enabled", true))
 
 func save_settings() -> void:
@@ -594,7 +597,26 @@ func save_settings() -> void:
 	cfg.set_value("mobile", "gfx_quality", mobile_gfx_quality)
 	cfg.set_value("mobile", "ui_scale_mode", mobile_ui_scale_mode)
 	cfg.set_value("mobile", "auto_aim", mobile_auto_aim)
+	cfg.set_value("audio", "music_muted", music_muted)
 	cfg.save(SETTINGS_PATH)
+
+func set_music_muted(muted: bool, save: bool = true) -> void:
+	if music_muted == muted:
+		var fa0 := get_node_or_null("/root/FlightAudio")
+		if fa0 != null and fa0.has_method("set_music_muted"):
+			fa0.call("set_music_muted", music_muted)
+		return
+	music_muted = muted
+	var fa := get_node_or_null("/root/FlightAudio")
+	if fa != null and fa.has_method("set_music_muted"):
+		fa.call("set_music_muted", music_muted)
+	music_muted_changed.emit(music_muted)
+	if save:
+		save_settings()
+
+func toggle_music_muted() -> bool:
+	set_music_muted(not music_muted, true)
+	return music_muted
 
 func go_to(scene_path: String) -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE

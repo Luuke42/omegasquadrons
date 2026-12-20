@@ -28,6 +28,7 @@ var _ally_units: Array[Node3D] = []
 var _all_bots: Array[AiSquadronShip] = []
 var _bot_respawn_queue: Array[Dictionary] = []
 var _enemy_caps: Array[SquadronCapital] = []
+var _ds_turbolasers: Array = []
 var _radar_contacts: Array = []
 var _ally_tickets: int = 100
 var _enemy_tickets: int = 100
@@ -1023,29 +1024,32 @@ func _build_theater_world() -> void:
 	var tid: String = str(_theater["id"])
 	match tid:
 		"coruscant":
-			# Episode III Battle over Coruscant: sprawling 11-ship armada above golden city rings.
+			# Episode III Battle over Coruscant: wide spaced 13-ship armada (>= 280m clear corridor between every pair).
 			var cor_armada: Array = [
-				["res://assets/fotg/venator.glb", 820.0, 166.0, Vector3(-185.0, 6.0, 140.0), Vector3(0.0, 0.0, -10.0), true],
-				["res://assets/fotg/venator.glb", 740.0, 148.0, Vector3(245.0, 18.0, -295.0), Vector3(0.0, 0.0, 8.0), true],
-				["res://assets/fotg/lucrehulk.glb", 1120.0, 28.0, Vector3(-55.0, 42.0, -980.0), Vector3(0.0, 0.0, 0.0), false],
-				["res://assets/fotg/lucrehulk.glb", 1160.0, -42.0, Vector3(585.0, 92.0, -790.0), Vector3(0.0, 0.0, 0.0), false],
-				["res://assets/fotg/munificent.glb", 640.0, -62.0, Vector3(-415.0, 215.0, -780.0), Vector3(0.0, 0.0, 0.0), false],
-				["res://assets/fotg/munificent.glb", 620.0, -48.0, Vector3(-840.0, 248.0, -1120.0), Vector3(0.0, 0.0, 0.0), false],
-				["res://assets/og/recusant.glb", 640.0, 112.0, Vector3(460.0, 245.0, -1020.0), Vector3(0.0, 0.0, 0.0), false],
-				["res://assets/og/cis_missile_frigate.glb", 480.0, -34.0, Vector3(165.0, 265.0, -520.0), Vector3(0.0, 0.0, 0.0), false],
-				["res://assets/fotg/dreadnaught.glb", 600.0, 26.0, Vector3(-540.0, 340.0, -520.0), Vector3(0.0, 0.0, 0.0), false],
-				["res://assets/fotg/venator.glb", 780.0, 124.0, Vector3(55.0, 380.0, -1380.0), Vector3(0.0, 0.0, 0.0), false],
-				["res://assets/og/acclamator.glb", 620.0, 152.0, Vector3(-560.0, 32.0, -460.0), Vector3(0.0, 0.0, 0.0), true],
+				["res://assets/fotg/venator.glb", 780.0, 156.0, Vector3(640.0, -110.0, 120.0), Vector3(0.0, 0.0, 8.0), true],
+				["res://assets/fotg/venator.glb", 800.0, 166.0, Vector3(-420.0, -210.0, 480.0), Vector3(0.0, 0.0, -10.0), true],
+				["res://assets/fotg/lucrehulk.glb", 1080.0, -32.0, Vector3(1060.0, 140.0, -1120.0), Vector3(0.0, 0.0, 0.0), false],
+				["res://assets/fotg/lucrehulk.glb", 1120.0, 28.0, Vector3(-1020.0, 320.0, -2060.0), Vector3(0.0, 0.0, 0.0), false],
+				["res://assets/fotg/munificent.glb", 620.0, -56.0, Vector3(-1580.0, 420.0, -1060.0), Vector3(0.0, 0.0, 0.0), false],
+				["res://assets/fotg/munificent.glb", 600.0, -44.0, Vector3(-2360.0, 460.0, -1840.0), Vector3(0.0, 0.0, 0.0), false],
+				["res://assets/og/recusant.glb", 620.0, 116.0, Vector3(1280.0, 510.0, -2220.0), Vector3(0.0, 0.0, 0.0), false],
+				["res://assets/og/cis_missile_frigate.glb", 440.0, -36.0, Vector3(1480.0, 320.0, -120.0), Vector3(0.0, 0.0, 0.0), false],
+				["res://assets/fotg/dreadnaught.glb", 580.0, 24.0, Vector3(-2240.0, 480.0, -340.0), Vector3(0.0, 0.0, 0.0), false],
+				["res://assets/fotg/venator.glb", 760.0, 132.0, Vector3(180.0, 620.0, -2400.0), Vector3(0.0, 0.0, 0.0), false],
+				["res://assets/og/acclamator.glb", 600.0, 154.0, Vector3(-1140.0, -390.0, -980.0), Vector3(0.0, 0.0, 0.0), true],
 			]
-			for cs in cor_armada:
+			for ci in range(cor_armada.size()):
+				var cs: Array = cor_armada[ci]
 				var c_glb := str(cs[0])
 				var cship := ShipCatalog.instantiate_glb(c_glb, float(cs[1]), float(cs[2]))
+				cship.name = "CoruscantArmada_%d" % ci
+				cship.set_meta("coruscant_extent", float(cs[1]))
 				var cpos: Vector3 = cs[3] as Vector3
 				cship.position = cpos
 				cship.rotation_degrees = cs[4]
 				if not bool(cs[5]):
 					CinemaFX._disable_shadow_recursive(cship)
-				if cpos.z <= -980.0:
+				if cpos.z <= -1950.0:
 					_apply_distant_atmo_ship(cship, Color(0.26, 0.26, 0.34), 0.34, 0.34, 0.78)
 				add_child(cship)
 				if _vulture_perches != null:
@@ -1062,29 +1066,29 @@ func _build_theater_world() -> void:
 			_add_hero_wingman("arc170", Vector3(-76.0, 118.0, 200.0), Vector3(-5.0, 14.0, -20.0))
 			_add_hero_wingman("vulture", Vector3(32.0, 156.0, 130.0), Vector3(12.0, 162.0, 28.0))
 			_add_hero_wingman("tridroid", Vector3(-28.0, 162.0, 95.0), Vector3(8.0, -168.0, -22.0))
-			# 6 crisp hull impact explosions across the clashing capital flanks
-			_vfx.spawn_explosion(Vector3(-195.0, 156.0, -460.0), 5.6, Color(1.0, 0.56, 0.14))
-			_vfx.spawn_explosion(Vector3(-35.0, 74.0, -720.0), 5.2, Color(1.0, 0.48, 0.12))
-			_vfx.spawn_explosion(Vector3(410.0, 96.0, -580.0), 4.8, Color(1.0, 0.54, 0.14))
-			_vfx.spawn_explosion(Vector3(215.0, 54.0, -265.0), 4.4, Color(1.0, 0.42, 0.10))
-			_vfx.spawn_explosion(Vector3(-335.0, 208.0, -710.0), 4.2, Color(1.0, 0.52, 0.12))
-			_vfx.spawn_explosion(Vector3(85.0, 326.0, -1120.0), 5.0, Color(1.0, 0.48, 0.12))
+			# 6 crisp hull impact explosions across the wide clashing capital battle corridors
+			_vfx.spawn_explosion(Vector3(-420.0, 185.0, -520.0), 5.6, Color(1.0, 0.56, 0.14))
+			_vfx.spawn_explosion(Vector3(640.0, 145.0, -820.0), 5.2, Color(1.0, 0.48, 0.12))
+			_vfx.spawn_explosion(Vector3(980.0, 240.0, -340.0), 4.8, Color(1.0, 0.54, 0.14))
+			_vfx.spawn_explosion(Vector3(240.0, 62.0, -240.0), 4.4, Color(1.0, 0.42, 0.10))
+			_vfx.spawn_explosion(Vector3(-960.0, 290.0, -980.0), 4.2, Color(1.0, 0.52, 0.12))
+			_vfx.spawn_explosion(Vector3(-340.0, 390.0, -1580.0), 5.0, Color(1.0, 0.48, 0.12))
 			# 24 criss-crossing crimson CIS vs blue/emerald Republic capital broadsides
 			for bi in range(24):
 				var from_cis := (bi % 2 == 0)
-				var b_orig := Vector3(-340.0 + float(bi % 12) * 64.0, 52.0 + float(bi % 5) * 44.0, -210.0 - float(bi % 6) * 145.0)
+				var b_orig := Vector3(-1180.0 + float(bi % 12) * 210.0, 48.0 + float(bi % 5) * 86.0, -180.0 - float(bi % 6) * 255.0)
 				var b_dir := Vector3(0.84 if from_cis else -0.82, rng_cor_y(bi), -0.32 if from_cis else 0.36).normalized()
 				var b_col := Color(1.0, 0.18, 0.14) if from_cis else (Color(0.24, 0.78, 1.0) if (bi % 4 != 3) else Color(0.24, 1.0, 0.36))
 				_vfx.fire_bolt(b_orig, b_dir, 460.0, b_col, 3.0, 2.2, "empire" if from_cis else "alliance", 0.0, false)
-			# 12 dark smoky flak clouds dotting the Coruscant upper & mid capital battle corridors
+			# 12 dark smoky flak clouds dotting the wide Coruscant capital battle corridors
 			add_child(CinemaFX.build_smoke_plumes(
 				[
-					Vector3(-560.0, 260.0, -920.0), Vector3(-420.0, 285.0, -880.0),
-					Vector3(-280.0, 300.0, -960.0), Vector3(-690.0, 240.0, -1080.0),
-					Vector3(-190.0, 255.0, -840.0), Vector3(-510.0, 215.0, -820.0),
-					Vector3(165.0, 275.0, -940.0), Vector3(310.0, 245.0, -820.0),
-					Vector3(460.0, 210.0, -760.0), Vector3(-95.0, 195.0, -680.0),
-					Vector3(85.0, 235.0, -790.0), Vector3(240.0, 165.0, -560.0),
+					Vector3(-1240.0, 260.0, -1380.0), Vector3(-760.0, 310.0, -1240.0),
+					Vector3(-320.0, 280.0, -1480.0), Vector3(-1480.0, 340.0, -680.0),
+					Vector3(-140.0, 220.0, -960.0), Vector3(-920.0, 180.0, -640.0),
+					Vector3(460.0, 260.0, -1320.0), Vector3(720.0, 240.0, -680.0),
+					Vector3(1060.0, 285.0, -580.0), Vector3(180.0, 175.0, -480.0),
+					Vector3(420.0, 320.0, -1680.0), Vector3(920.0, 140.0, -240.0),
 				],
 				Color(0.06, 0.06, 0.08), Color(0.16, 0.16, 0.20), Color(0.65, 0.28, 0.08), 92.0, 0.88
 			))
@@ -2289,7 +2293,7 @@ func _build_death_star_horizon_shell() -> void:
 	var base_mat := ShipCatalog.get_ds_trench_mat()
 	var shell_mat := base_mat.duplicate() as StandardMaterial3D
 	shell_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	shell_mat.albedo_color = Color(0.68, 0.72, 0.78)
+	shell_mat.albedo_color = Color(0.92, 0.96, 1.02)
 
 	# 1. Solid trench sub-floor slab sealing underside against space/void
 	var sub_floor := MeshInstance3D.new()
@@ -2453,45 +2457,45 @@ func _build_death_star_trench_greebles() -> void:
 	rim_mmi.custom_aabb = AABB(Vector3(-320.0, 90.0, -2600.0), Vector3(640.0, 120.0, 3550.0))
 	add_child(rim_mmi)
 
-	# 4. Iconic tapered 4-sided Death Star turbolaser towers (42 instances, 1 draw call)
-	var tow_m := CylinderMesh.new()
-	tow_m.top_radius = 3.2
-	tow_m.bottom_radius = 9.5
-	tow_m.height = 34.0
-	tow_m.radial_segments = 4
-	var tow_mm := MultiMesh.new()
-	tow_mm.transform_format = MultiMesh.TRANSFORM_3D
-	var tow_xfs: Array[Transform3D] = []
-	var flak_origins: Array[Vector3] = []
-	for i in range(30):
+	# 4. Film-reference articulated Episode IV XX-9 Heavy Turbolaser emplacements (30 live towers)
+	var tb_root := Node3D.new()
+	tb_root.name = "DeathStarTurbolasers"
+	add_child(tb_root)
+	_ds_turbolasers.clear()
+	var is_mob_ds: bool = SquadronState.is_mobile_mode()
+	var tower_specs: Array = []
+	# 18 rim towers flanking both sides of the trench canyon (sunk 4m into rim superstructure)
+	for i in range(18):
 		var side := -1.0 if (i % 2 == 0) else 1.0
-		var px := side * rng.randf_range(66.0, 118.0)
-		var pz := 390.0 - float(i) * 78.0 + rng.randf_range(-18.0, 18.0)
-		var p := Vector3(px, 134.0, pz)
-		tow_xfs.append(Transform3D(Basis().rotated(Vector3.UP, PI * 0.25), p))
-		if i % 4 == 0 and flak_origins.size() < 8:
-			flak_origins.append(p + Vector3(0.0, 18.0, 0.0))
-	for i in range(12):
+		var px := side * rng.randf_range(68.0, 118.0)
+		var pz := 390.0 - float(i) * 136.0 + rng.randf_range(-18.0, 18.0)
+		tower_specs.append({"pos": Vector3(px, 128.0, pz), "h": 34.0, "yaw": -90.0 * side, "shadow": (not is_mob_ds) and i < 6})
+	# 6 outer surface deck towers across flanking Death Star plateaus
+	var outer_pts: Array = [
+		Vector3(-240.0, 136.0, 140.0),
+		Vector3(265.0, 136.0, 40.0),
+		Vector3(-340.0, 136.0, -480.0),
+		Vector3(380.0, 136.0, -680.0),
+		Vector3(-280.0, 136.0, -1240.0),
+		Vector3(310.0, 136.0, -1480.0),
+	]
+	for oi in range(outer_pts.size()):
+		var op: Vector3 = outer_pts[oi] as Vector3
+		tower_specs.append({"pos": op, "h": 38.0, "yaw": 18.0 if op.x < 0.0 else -18.0, "shadow": false})
+	# 6 lower trench defense batteries (inner shelves at |x|=42, leaving central lane |x|<32 clean)
+	for i in range(6):
 		var side := -1.0 if (i % 2 == 0) else 1.0
-		var px := side * 40.5
-		var pz := 260.0 - float(i) * 185.0
-		tow_xfs.append(Transform3D(Basis().rotated(Vector3.UP, PI * 0.25).scaled(Vector3(0.65, 0.72, 0.65)), Vector3(px, 4.0, pz)))
-	tow_mm.mesh = tow_m
-	tow_mm.instance_count = tow_xfs.size()
-	for i in range(tow_xfs.size()):
-		tow_mm.set_instance_transform(i, tow_xfs[i])
-	var tow_mmi := MultiMeshInstance3D.new()
-	tow_mmi.name = "TrenchTurbolaserTowers"
-	tow_mmi.multimesh = tow_mm
-	tow_mmi.material_override = trench_mat
-	tow_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	tow_mmi.custom_aabb = AABB(Vector3(-180.0, -40.0, -2200.0), Vector3(360.0, 220.0, 2800.0))
-	add_child(tow_mmi)
-
-	# 8 crisp emerald-green flak bolts firing up from the rim turbolaser towers
-	for fo in flak_origins:
-		var fdir := Vector3(-signf(fo.x) * rng.randf_range(0.18, 0.42), rng.randf_range(0.32, 0.68), rng.randf_range(0.42, 0.75)).normalized()
-		_vfx.fire_bolt(fo, fdir, 340.0, Color(0.24, 1.0, 0.36), 2.4, 1.6, "empire", 0.0, false)
+		var pz := 220.0 - float(i) * 340.0
+		tower_specs.append({"pos": Vector3(side * 42.0, 2.0, pz), "h": 18.0, "yaw": -90.0 * side, "shadow": false})
+	for ti in range(tower_specs.size()):
+		var spec: Dictionary = tower_specs[ti]
+		var tw := DSTurbolaserTower.new()
+		tw.name = "XX9Turbolaser_%d" % ti
+		tw.position = spec["pos"] as Vector3
+		tb_root.add_child(tw)
+		tw.setup(_vfx, float(spec["h"]), float(spec["yaw"]), [], bool(spec["shadow"]))
+		tw.neutral_observer = SquadronState.explorer_mode
+		_ds_turbolasers.append(tw)
 
 	# 6 overhead cross-trench catwalk girders spanning high canyon walls
 	var g_bm := BoxMesh.new()
@@ -4242,7 +4246,7 @@ func _spawn_fleet() -> void:
 	if tid == "scarif":
 		ally.position = Vector3(-940.0, 1780.0, -280.0)
 	elif tid == "coruscant":
-		ally.position = Vector3(-660.0, 145.0, -180.0)
+		ally.position = Vector3(-1280.0, 135.0, -140.0)
 	elif tid == "naboo":
 		ally.position = Vector3(-290.0, 82.0, 40.0)
 	elif tid == "bespin_sunset" or tid == "bespin_day":
@@ -4264,7 +4268,8 @@ func _spawn_fleet() -> void:
 	elif tid == "mustafar":
 		ally.position = Vector3(-680.0, 240.0, -120.0)
 	elif tid == "death_star":
-		ally.position = Vector3(-340.0, 220.0, 160.0)
+		ally.position = Vector3(-420.0, 380.0, 120.0)
+		ally.set("min_sink_y", 230.0)
 	elif tid == "fondor":
 		ally.position = Vector3(-480.0, 110.0, 140.0)
 	elif tid == "starkiller_base":
@@ -4298,9 +4303,9 @@ func _spawn_fleet() -> void:
 		e_ext = 2450.0
 		e_rot = -28.0
 	elif tid == "coruscant":
-		enemy.position = Vector3(-320.0, 190.0, -760.0)
+		enemy.position = Vector3(-260.0, 165.0, -640.0)
 		e_ext = 880.0
-		e_rot = -58.0
+		e_rot = -48.0
 	elif tid == "naboo":
 		enemy.position = Vector3(1280.0, 290.0, -1950.0)
 		e_ext = 1180.0
@@ -4315,6 +4320,7 @@ func _spawn_fleet() -> void:
 		e_rot = 0.0
 	elif tid == "death_star":
 		enemy.position = Vector3(-640.0, 420.0, -1120.0)
+		enemy.set("min_sink_y", 300.0)
 		e_ext = 920.0
 		e_rot = 26.0
 	elif tid == "hoth" or tid == "bespin_sunset" or tid == "bespin_day":
@@ -4423,6 +4429,13 @@ func _spawn_fleet() -> void:
 		_enemy_units.append_array(enemy.get_alive_subsystems())
 	else:
 		_enemy_units.append_array(ally.get_alive_subsystems())
+	if tid == "death_star" and not _ds_turbolasers.is_empty():
+		var ds_tb_tgts: Array = _ally_units if player_fac == "alliance" else _enemy_units
+		for tw_any in _ds_turbolasers:
+			if tw_any != null and is_instance_valid(tw_any):
+				tw_any.call("set_targets", ds_tb_tgts)
+				if player_fac == "alliance":
+					_enemy_units.append(tw_any as Node3D)
 	if _vulture_perches != null:
 		var cis_enemy_pool: Array[Node3D] = _ally_units if player_fac == "alliance" else _enemy_units
 		var cis_list: Array[Node3D] = _enemy_units if player_fac != "empire" else _ally_units

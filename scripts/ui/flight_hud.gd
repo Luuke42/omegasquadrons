@@ -76,7 +76,7 @@ var _cinematic_hud_hidden: bool = false
 var _cockpit_mode: bool = false
 
 var _top_right: PanelContainer
-var _cam_btn: Button
+var _cam_btn: _SwHudIconBtn
 var _explorer_bar: HBoxContainer
 var _neutral_lbl: Label
 var _pause_overlay: Control
@@ -87,6 +87,7 @@ var _pause_sens_lbl: Label
 var _pause_auto_btn: Button
 var _pause_auto_aim_btn: Button = null
 var _pause_cam_btn: Button
+var _pause_music_btn: Button = null
 var _pause_fullscreen_btn: Button
 var _pause_next_btn: Button
 var _pause_split_box: VBoxContainer
@@ -101,8 +102,9 @@ var _pause_mobile_ctrl_btn: Button
 var _pause_mobile_gfx_btn: Button
 var _pause_mobile_ui_btn: Button = null
 var _pause_hint_lbl: Label
-var _pause_btn_node: Button
-var _map_btn_node: Button
+var _pause_btn_node: _SwHudIconBtn
+var _map_btn_node: _SwHudIconBtn
+var _hangar_btn_node: _SwHudIconBtn
 var _scoreboard_overlay: Control
 var _sb_scroll: ScrollContainer = null
 var _sb_list_box: VBoxContainer
@@ -211,64 +213,60 @@ func _build_buttons() -> void:
 	_top_right.theme = th
 	_top_right.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	var is_mob := SquadronState.is_mobile_platform()
-	var btn_h := 40 if is_mob else 24
-	var btn_fsz := 13 if is_mob else 10
-	_top_right.offset_left = -422 if is_mob else -460
+	var btn_w := 44 if is_mob else 34
+	var btn_h := 40 if is_mob else 28
+	var sep_w := 3 if is_mob else 4
+	_top_right.offset_left = -212 if is_mob else -184
 	_top_right.offset_top = 8 if is_mob else 12
 	_top_right.offset_right = -10 if is_mob else -16
-	_top_right.offset_bottom = 58 if is_mob else 50
+	_top_right.offset_bottom = 56 if is_mob else 48
 	if is_mob:
 		_top_right.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	var tr_panel_sb := SwUiTheme.make_panel_style(SwUiTheme.AMBER_ACCENT, 0.80, 0, 0, 2)
-	if is_mob:
-		tr_panel_sb.content_margin_left = 6
-		tr_panel_sb.content_margin_right = 6
-		tr_panel_sb.content_margin_top = 4
-		tr_panel_sb.content_margin_bottom = 4
+	tr_panel_sb.content_margin_left = 5 if is_mob else 6
+	tr_panel_sb.content_margin_right = 5 if is_mob else 6
+	tr_panel_sb.content_margin_top = 4
+	tr_panel_sb.content_margin_bottom = 4
 	_top_right.add_theme_stylebox_override("panel", tr_panel_sb)
 	add_child(_top_right)
 
 	var trh := HBoxContainer.new()
 	trh.alignment = BoxContainer.ALIGNMENT_END
-	trh.add_theme_constant_override("separation", 3 if is_mob else 6)
+	trh.add_theme_constant_override("separation", 3 if is_mob else 4)
 	_top_right.add_child(trh)
 
-	if not is_mob:
-		var ver := Label.new()
-		ver.text = SquadronState.get_display_version()
-		ver.add_theme_color_override("font_color", SwUiTheme.AUREBESH_SAND)
-		ver.add_theme_font_size_override("font_size", 11)
-		trh.add_child(ver)
-
-		var sep0 := _SwTickDivider.new(); sep0.custom_minimum_size = Vector2(6, 20); trh.add_child(sep0)
-
-	var sep_w := 4 if is_mob else 6
-
-	_cam_btn = Button.new()
-	_cam_btn.text = "FERN" if is_mob else "FERN [C]"
-	_cam_btn.custom_minimum_size = Vector2(84 if is_mob else 94, btn_h)
-	_cam_btn.add_theme_font_size_override("font_size", btn_fsz)
+	_cam_btn = _SwHudIconBtn.new()
+	_cam_btn.icon_kind = "cam_far"
+	_cam_btn.icon_state = 0
+	_cam_btn.icon_radius = 10.5 if is_mob else 8.5
+	_cam_btn.text = ""
+	_cam_btn.tooltip_text = "Camera [C]"
+	_cam_btn.custom_minimum_size = Vector2(btn_w, btn_h)
 	SwUiTheme.style_button(_cam_btn, false, false)
 	_cam_btn.pressed.connect(func(): camera_toggle_requested.emit())
 	trh.add_child(_cam_btn)
 
-	var sep1 := _SwTickDivider.new(); sep1.custom_minimum_size = Vector2(sep_w, 20); trh.add_child(sep1)
+	var sep1 := _SwTickDivider.new(); sep1.custom_minimum_size = Vector2(sep_w, 18); trh.add_child(sep1)
 
-	var pause_btn := Button.new()
-	pause_btn.text = "|| PAUSE" if is_mob else "MENU [ESC]"
-	pause_btn.custom_minimum_size = Vector2(98 if is_mob else 82, btn_h)
-	pause_btn.add_theme_font_size_override("font_size", btn_fsz)
+	var pause_btn := _SwHudIconBtn.new()
+	pause_btn.icon_kind = "pause"
+	pause_btn.icon_radius = 10.0 if is_mob else 8.0
+	pause_btn.text = ""
+	pause_btn.tooltip_text = "Pause [ESC]"
+	pause_btn.custom_minimum_size = Vector2(btn_w, btn_h)
 	SwUiTheme.style_button(pause_btn, false, is_mob)
 	pause_btn.pressed.connect(func(): set_pause_open(not is_pause_open()))
 	trh.add_child(pause_btn)
 	_pause_btn_node = pause_btn
 
-	var sep2 := _SwTickDivider.new(); sep2.custom_minimum_size = Vector2(sep_w, 20); trh.add_child(sep2)
+	var sep2 := _SwTickDivider.new(); sep2.custom_minimum_size = Vector2(sep_w, 18); trh.add_child(sep2)
 
-	var map_btn := Button.new()
-	map_btn.text = "MAP" if is_mob else "MAP [M]"
-	map_btn.custom_minimum_size = Vector2(74 if is_mob else 68, btn_h)
-	map_btn.add_theme_font_size_override("font_size", btn_fsz)
+	var map_btn := _SwHudIconBtn.new()
+	map_btn.icon_kind = "map"
+	map_btn.icon_radius = 10.5 if is_mob else 8.5
+	map_btn.text = ""
+	map_btn.tooltip_text = "Map [M]"
+	map_btn.custom_minimum_size = Vector2(btn_w, btn_h)
 	SwUiTheme.style_button(map_btn, false, false)
 	map_btn.pressed.connect(func():
 		FlightAudio.play_sfx("ui_click", -10.0)
@@ -277,18 +275,21 @@ func _build_buttons() -> void:
 	trh.add_child(map_btn)
 	_map_btn_node = map_btn
 
-	var sep3 := _SwTickDivider.new(); sep3.custom_minimum_size = Vector2(sep_w, 20); trh.add_child(sep3)
+	var sep3 := _SwTickDivider.new(); sep3.custom_minimum_size = Vector2(sep_w, 18); trh.add_child(sep3)
 
-	var h_btn := Button.new()
-	h_btn.text = "HANGAR"
-	h_btn.custom_minimum_size = Vector2(92 if is_mob else 66, btn_h)
-	h_btn.add_theme_font_size_override("font_size", btn_fsz)
+	var h_btn := _SwHudIconBtn.new()
+	h_btn.icon_kind = "hangar"
+	h_btn.icon_radius = 10.5 if is_mob else 8.5
+	h_btn.text = ""
+	h_btn.tooltip_text = "Hangar"
+	h_btn.custom_minimum_size = Vector2(btn_w, btn_h)
 	SwUiTheme.style_button(h_btn, false, false)
 	h_btn.pressed.connect(func():
 		FlightAudio.play_sfx("ui_click", -10.0)
 		open_hangar.emit()
 	)
 	trh.add_child(h_btn)
+	_hangar_btn_node = h_btn
 
 	_explorer_bar = HBoxContainer.new()
 	_explorer_bar.theme = th
@@ -458,6 +459,19 @@ func _build_pause_overlay() -> void:
 			_refresh_pause_labels()
 	)
 	vb.add_child(_pause_cam_btn)
+
+	_pause_music_btn = Button.new()
+	_pause_music_btn.text = "MUSIC [M]: ON"
+	_pause_music_btn.custom_minimum_size = Vector2(0, 40 if is_mob_p else 36)
+	if is_mob_p:
+		_pause_music_btn.add_theme_font_size_override("font_size", 13)
+	_pause_music_btn.focus_mode = Control.FOCUS_ALL
+	_pause_music_btn.pressed.connect(func():
+		FlightAudio.play_sfx("ui_click", -10.0)
+		SquadronState.toggle_music_muted()
+		_refresh_pause_labels()
+	)
+	vb.add_child(_pause_music_btn)
 
 	if not is_mob_p:
 		_pause_fullscreen_btn = Button.new()
@@ -693,6 +707,8 @@ func _refresh_pause_labels() -> void:
 	if _pause_auto_aim_btn != null:
 		var aa_lbl: String = SquadronState.get_mobile_auto_aim_label() if SquadronState.has_method("get_mobile_auto_aim_label") else ("AN" if bool(SquadronState.get("mobile_auto_aim")) else "AUS")
 		_pause_auto_aim_btn.text = "AUTO-AIM: " + aa_lbl
+	if _pause_music_btn != null:
+		_pause_music_btn.text = "MUSIC [M]: OFF" if SquadronState.music_muted else "MUSIC [M]: ON"
 	if _pause_fullscreen_btn != null:
 		_pause_fullscreen_btn.text = "FULLSCREEN [F11]: " + ("ON" if _last_fs_state else "OFF")
 	if _pause_next_btn != null:
@@ -729,10 +745,10 @@ func set_input_hint_mode(mode: String) -> void:
 	_input_hint_mode = mode
 	if _pause_btn_node != null:
 		var is_mob_h: bool = SquadronState.is_mobile_platform() or mode == "touch"
-		_pause_btn_node.text = "|| PAUSE" if is_mob_h else ("MENU [ST]" if mode.begins_with("pad") else "MENU [ESC]")
 		SwUiTheme.style_button(_pause_btn_node, false, is_mob_h)
+		_pause_btn_node.queue_redraw()
 	if _map_btn_node != null:
-		_map_btn_node.text = "MAP" if mode == "touch" else ("MAP" if mode.begins_with("pad") else "MAP [M]")
+		_map_btn_node.queue_redraw()
 	_refresh_pause_labels()
 
 func set_split_pane(idx: int, tag_text: String, inp_dev: String, show_top_buttons: bool) -> void:
@@ -1265,11 +1281,11 @@ func set_tactical(cam: Camera3D, player: Node3D, contacts: Array, lead: Dictiona
 	_fire_link_lbl = link_lbl
 	if _cam_btn != null and player != null and is_instance_valid(player):
 		var cm := int(player.get("cam_mode"))
-		if _input_hint_mode == "touch":
-			_cam_btn.text = SquadronState.get_cam_mode_label(cm)
-		else:
-			var key_tag := "SEL" if _input_hint_mode.begins_with("pad") else "C"
-			_cam_btn.text = "%s [%s]" % [SquadronState.get_cam_mode_label(cm), key_tag]
+		var new_k: String = "cam_far" if cm == 0 else ("cam_near" if cm == 1 else "cam_cockpit")
+		if _cam_btn.icon_kind != new_k or _cam_btn.icon_state != cm:
+			_cam_btn.icon_kind = new_k
+			_cam_btn.icon_state = cm
+			_cam_btn.queue_redraw()
 
 func set_tickets(ally_t: int, enemy_t: int, max_t: int) -> void:
 	_ally_tickets = ally_t
@@ -1341,6 +1357,23 @@ class _SwTickDivider extends Control:
 		draw_line(Vector2(size.x * 0.5, 4.0), Vector2(size.x * 0.5, size.y - 4.0), Color(1.0, 1.0, 1.0, 0.18), 1.0)
 
 
+class _SwHudIconBtn extends Button:
+	var icon_kind: String = "pause"
+	var icon_state: int = 0
+	var icon_radius: float = 9.0
+	var icon_accent: Color = SwUiTheme.HOLO_WHITE
+
+	func _draw() -> void:
+		var col: Color = icon_accent
+		if disabled:
+			col = SwUiTheme.TEXT_MUTED
+		elif is_hovered() or has_focus():
+			col = SwUiTheme.HOLO_WHITE
+		elif icon_kind != "pause":
+			col = SwUiTheme.TEXT_SOFT
+		SwUiTheme.draw_hud_icon(self, icon_kind, size * 0.5, icon_radius, col, icon_state)
+
+
 class _SwOverlayHeader extends Control:
 	var aurebesh_text: String = "SYSTEM"
 	var title_text: String = "STAR WARS"
@@ -1374,7 +1407,21 @@ class _Order42Canvas extends Control:
 			var col := lit_col if i < lit_n else dim_col
 			draw_arc(Vector2(cx, cy), radius, minf(a0, a1), maxf(a0, a1), 4, col, lw, true)
 
-	func _draw_chamfer_tile(tx: float, ty: float, tw: float, th: float, key_lbl: String, lbl: String, fill_f: float, ready: bool, active: bool, accent: Color, font: Font) -> void:
+	func _resolve_tile_icon(lbl: String) -> String:
+		var up: String = lbl.to_upper()
+		if "BEAM" in up:
+			return "beam"
+		if "SEISM" in up:
+			return "seismic"
+		if "RAPID" in up:
+			return "rapid"
+		if "BOOST" in up:
+			return "boost"
+		if "REPAIR" in up or "HEAL" in up:
+			return "repair"
+		return "torp"
+
+	func _draw_chamfer_tile(tx: float, ty: float, tw: float, th: float, key_lbl: String, lbl: String, fill_f: float, ready: bool, active: bool, accent: Color, font: Font, cd_secs: float = 0.0) -> void:
 		var x0 := tx - tw * 0.5
 		var y0 := ty
 		var pts := PackedVector2Array([
@@ -1387,12 +1434,16 @@ class _Order42Canvas extends Control:
 		if active:
 			draw_rect(Rect2(x0, y0 + 4.0, 2.5, th - 4.0), SwUiTheme.AMBER_ACCENT, true)
 			draw_rect(Rect2(x0 + 2.5, y0 + 2.0, tw - 4.5, th - 6.0), Color(SwUiTheme.AMBER_ACCENT.r, SwUiTheme.AMBER_ACCENT.g, SwUiTheme.AMBER_ACCENT.b, 0.14), true)
-		var kw := 30.0 if tw < 106.0 else 44.0
-		var div_x := x0 + (34.0 if tw < 106.0 else 50.0)
-		var lbl_x := div_x + 4.0
-		draw_string(font, Vector2(x0 + 3, y0 + (15 if tw < 106.0 else 17)), key_lbl, HORIZONTAL_ALIGNMENT_CENTER, int(kw), 7 if tw < 106.0 else 8, SwUiTheme.HOLO_WHITE if active else SwUiTheme.AMBER_SOFT)
+		var kw := 30.0 if tw < 106.0 else 36.0
+		var div_x := x0 + (34.0 if tw < 106.0 else 40.0)
+		draw_string(font, Vector2(x0 + 2, y0 + (16 if tw < 106.0 else 18)), key_lbl, HORIZONTAL_ALIGNMENT_CENTER, int(kw), 7 if tw < 106.0 else 8, SwUiTheme.HOLO_WHITE if active else SwUiTheme.AMBER_SOFT)
 		draw_line(Vector2(div_x, y0 + 5.0), Vector2(div_x, y0 + th - 6.0), Color(1.0, 1.0, 1.0, 0.22), 1.0)
-		draw_string(font, Vector2(lbl_x, y0 + (16 if tw < 106.0 else 18)), lbl, HORIZONTAL_ALIGNMENT_LEFT, int(tw - (lbl_x - x0) - 3.0), 9 if tw < 106.0 else 10, SwUiTheme.HOLO_WHITE if ready else SwUiTheme.TEXT_MUTED)
+		var ic_c := Vector2(div_x + (x0 + tw - div_x) * 0.5, y0 + (th - 3.0) * 0.5)
+		var ic_k: String = _resolve_tile_icon(lbl)
+		var ic_col: Color = SwUiTheme.HOLO_WHITE if (ready or active) else SwUiTheme.TEXT_MUTED
+		SwUiTheme.draw_hud_icon(self, ic_k, ic_c, minf(th * 0.28, 8.5), ic_col, 0)
+		if not ready and not active and cd_secs > 0.05:
+			draw_string(font, Vector2(x0 + tw - 22.0, y0 + 14.0), "%d" % int(ceilf(cd_secs)), HORIZONTAL_ALIGNMENT_RIGHT, 17, 9, SwUiTheme.HOLO_WHITE)
 		var bw := tw - 10.0
 		draw_rect(Rect2(x0 + 5.0, y0 + th - 3.0, bw, 2.0), Color(1.0, 1.0, 1.0, 0.12), true)
 		var bar_col: Color = SwUiTheme.AMBER_SOFT if active else (accent if ready else SwUiTheme.AMBER_ACCENT)
@@ -1429,43 +1480,34 @@ class _Order42Canvas extends Control:
 				var sw := w * (0.35 + 0.55 * absf(cos(float(ei) * 2.7 + hud._time * 23.0)))
 				draw_rect(Rect2(sx, sy, sw, sh), Color(0.76, 0.94, 1.0, flash_a * 0.72), true)
 
-		# 1. TOP-LEFT BORDERLESS OPERATION SKYHOOK SHIP HEADER (radar/minimap hidden)
+		# 1. TOP-LEFT MINIMAL OMEGA EMBLEM (+ P1/P2 splitscreen tag when active; no redundant ship name text)
 		var is_mob_hud: bool = SquadronState.is_mobile_platform()
 		var mob_f: int = 2 if is_mob_hud else 0
 		var compact: bool = (hud.split_pane_index >= 0) or (w < 980.0) or (h < 560.0)
 		var narrow: bool = (w < 960.0)
 		var hx: float = 14.0 if compact else 22.0
 		var hy: float = 12.0 if compact else 18.0
-		var line_y := hy + (28.0 if compact else 34.0)
 		if not hud._cockpit_mode:
-			SwUiTheme.draw_aurebesh(self, Vector2(hx, hy), hud._ship_name.left(8), 5.6 if compact else 6.4, SwUiTheme.AUREBESH_SAND, 1.1)
-			var ship_txt := hud._ship_name.to_upper()
-			var ship_fsz := (13 if compact else 16) + mob_f
-			var ship_y := hy + (22.0 if compact else 27.0)
-			var ship_max_w := 280 if is_mob_hud else 240
-			draw_string(font, Vector2(hx + 1.0, ship_y + 1.0), ship_txt, HORIZONTAL_ALIGNMENT_LEFT, ship_max_w, ship_fsz, Color(0.0, 0.0, 0.0, 0.65))
-			draw_string(font, Vector2(hx, ship_y), ship_txt, HORIZONTAL_ALIGNMENT_LEFT, ship_max_w, ship_fsz, SwUiTheme.AMBER_SOFT)
-			var line_w := 112.0 if compact else 156.0
-			draw_line(Vector2(hx, line_y), Vector2(hx + line_w, line_y), Color(1.0, 1.0, 1.0, 0.24), 1.0)
+			SwUiTheme.draw_omega_emblem(self, Vector2(hx + 12.0, hy + 12.0), 10.5 if compact else 12.0, SwUiTheme.AMBER_ACCENT, 1.9)
 		if hud.split_pane_index >= 0 and not hud._pane_tag.is_empty():
 			var pcol: Color = SwUiTheme.AMBER_ACCENT if hud.split_pane_index == 0 else SwUiTheme.AMBER_SOFT
-			var pby := hy if hud._cockpit_mode else (line_y + 6.0)
+			var pby := hy if hud._cockpit_mode else (hy + 32.0)
 			var pbw := 136.0 if narrow else 162.0
 			draw_rect(Rect2(hx, pby, pbw, 20.0), SwUiTheme.BG_MATTE, true)
 			draw_rect(Rect2(hx, pby, 2.5, 20.0), pcol, true)
 			draw_string(font, Vector2(hx + 7.0, pby + 14.0), hud._pane_tag, HORIZONTAL_ALIGNMENT_LEFT, int(pbw - 11.0), 9 if narrow else 10, SwUiTheme.HOLO_WHITE)
 
-		# 2. TOP-CENTER BORDERLESS TICKET & OBJECTIVE STRIP (+ COMPASS RULER TICKS)
-		var tw_top := clampf(w - 260.0, 260.0, 420.0) if narrow else 516.0
+		# 2. TOP-CENTER SLIM TICKET & OBJECTIVE STRIP (subtitle text removed for clean HUD)
+		var tw_top := clampf(w - 260.0, 260.0, 420.0) if narrow else 496.0
 		var tx0 := cx - tw_top * 0.5
 		if is_mob_hud:
-			tw_top = clampf(w - 620.0, 260.0, 440.0)
-			var mob_max_tx0: float = maxf(12.0, w - 404.0 - tw_top)
-			var mob_min_tx0: float = minf(hx + 164.0, mob_max_tx0)
+			tw_top = clampf(w - 420.0, 260.0, 460.0)
+			var mob_max_tx0: float = maxf(12.0, w - 224.0 - tw_top)
+			var mob_min_tx0: float = minf(hx + 44.0, mob_max_tx0)
 			tx0 = clampf(cx - tw_top * 0.5, mob_min_tx0, mob_max_tx0)
 		var bar_cx := tx0 + tw_top * 0.5
 		var bar_w := (tw_top - 64.0) * 0.5
-		var top_h := (78.0 if is_mob_hud else 74.0) if not hud._mp_timer_text.is_empty() else (62.0 if is_mob_hud else 58.0)
+		var top_h := (62.0 if is_mob_hud else 58.0) if not hud._mp_timer_text.is_empty() else (46.0 if is_mob_hud else 44.0)
 		draw_rect(Rect2(tx0, 10, tw_top, top_h), SwUiTheme.BG_MATTE, true)
 		var tick_n := 24
 		for ti in range(tick_n + 1):
@@ -1477,16 +1519,15 @@ class _Order42Canvas extends Control:
 		draw_string(font, Vector2(tx0 + 8, 30 if is_mob_hud else 29), hud._title_text, HORIZONTAL_ALIGNMENT_CENTER, int(tw_top - 16), (11 if narrow else 12) + mob_f, SwUiTheme.AMBER_SOFT)
 		var ally_p := float(hud._ally_tickets) / float(max(1, hud._max_tickets))
 		var emp_p := float(hud._enemy_tickets) / float(max(1, hud._max_tickets))
-		var bar_y := 40.0 if is_mob_hud else 39.0
+		var bar_y := 42.0 if is_mob_hud else 40.0
 		draw_rect(Rect2(tx0 + 24.0, bar_y, bar_w, 4.5), Color(1.0, 1.0, 1.0, 0.12), true)
 		draw_rect(Rect2(tx0 + 24.0 + bar_w * (1.0 - ally_p), bar_y, bar_w * ally_p, 4.5), Color(0.92, 0.94, 0.96, 0.92), true)
 		draw_line(Vector2(bar_cx, bar_y - 4.0), Vector2(bar_cx, bar_y + 8.0), SwUiTheme.HOLO_WHITE, 1.5)
 		draw_rect(Rect2(bar_cx + 8.0, bar_y, bar_w, 4.5), Color(SwUiTheme.ALERT_RED.r, SwUiTheme.ALERT_RED.g, SwUiTheme.ALERT_RED.b, 0.16), true)
 		draw_rect(Rect2(bar_cx + 8.0, bar_y, bar_w * emp_p, 4.5), SwUiTheme.ALERT_RED, true)
-		draw_string(font, Vector2(tx0 + 8, 62 if is_mob_hud else 60), hud._sub_text, HORIZONTAL_ALIGNMENT_CENTER, int(tw_top - 16), (9 if narrow else 10) + mob_f, SwUiTheme.TEXT_SOFT)
 		if not hud._mp_timer_text.is_empty():
-			var mp_line := "%s  |  %s  |  NEXT: %s  [TAB=SCORES]" % [hud._mp_mode_label, hud._mp_timer_text, hud._mp_next_map]
-			draw_string(font, Vector2(tx0 + 8, 79 if is_mob_hud else 76), mp_line, HORIZONTAL_ALIGNMENT_CENTER, int(tw_top - 16), 9 + mob_f, SwUiTheme.AUREBESH_SAND)
+			var mp_line := "%s  |  %s  |  %s" % [hud._mp_mode_label, hud._mp_timer_text, hud._mp_next_map]
+			draw_string(font, Vector2(tx0 + 8, 63 if is_mob_hud else 60), mp_line, HORIZONTAL_ALIGNMENT_CENTER, int(tw_top - 16), 9 + mob_f, SwUiTheme.AUREBESH_SAND)
 
 		# 3. CENTER CURVED COCKPIT ARCS (hidden in cockpit camera; rendered diegetically inside cockpit)
 		if not hud._cockpit_mode:
@@ -1573,7 +1614,7 @@ class _Order42Canvas extends Control:
 					draw_polyline(PackedVector2Array([sp + Vector2(-szb, szb - b), sp + Vector2(-szb, szb), sp + Vector2(-szb + b, szb)]), lc, 2.0)
 					draw_polyline(PackedVector2Array([sp + Vector2(szb - b, szb), sp + Vector2(szb, szb), sp + Vector2(szb, szb - b)]), lc, 2.0)
 					if locked:
-						draw_string(font, sp + Vector2(-28 if is_mob_hud else -24, -szb - 6), "LOCK", HORIZONTAL_ALIGNMENT_CENTER, 56 if is_mob_hud else 48, 10 + mob_f, Color(1.0, 0.45, 0.38))
+						SwUiTheme.draw_hud_icon(self, "lock", sp + Vector2(0.0, -szb - 10.0), 6.0, Color(1.0, 0.36, 0.30), 0)
 
 			for c in hud._contacts:
 				if not (c is Dictionary) or str(c.get("team", "")) != "enemy":
@@ -1627,17 +1668,15 @@ class _Order42Canvas extends Control:
 			draw_line(Vector2(cx - ro, cy + ro), Vector2(cx - ri, cy + ri), hc, 2.2)
 			draw_line(Vector2(cx + ro, cy + ro), Vector2(cx + ri, cy + ri), hc, 2.2)
 
-		# Pull-Up altitude warning (borderless matte strip + crimson accent bar)
+		# Pull-Up altitude warning (compact icon-only chevron badge)
 		if hud._alt_warning:
 			var wp := 0.55 + 0.45 * sin(hud._time * 14.0)
-			var pu_w := 148.0 if is_mob_hud else 128.0
-			var pu_h := 24.0 if is_mob_hud else 20.0
+			var pu_w := 46.0 if is_mob_hud else 40.0
+			var pu_h := 28.0 if is_mob_hud else 24.0
 			var pu_x := cx - pu_w * 0.5
 			draw_rect(Rect2(pu_x, cy + 44, pu_w, pu_h), SwUiTheme.BG_MATTE, true)
-			draw_rect(Rect2(pu_x, cy + 44, 2.5, pu_h), Color(SwUiTheme.ALERT_RED.r, SwUiTheme.ALERT_RED.g, SwUiTheme.ALERT_RED.b, wp), true)
 			draw_rect(Rect2(pu_x, cy + 44 + pu_h - 2.0, pu_w, 2.0), Color(SwUiTheme.ALERT_RED.r, SwUiTheme.ALERT_RED.g, SwUiTheme.ALERT_RED.b, wp), true)
-			SwUiTheme.draw_crimson_glyph(self, Vector2(pu_x + 16.0, cy + 44 + pu_h * 0.5), 5.6)
-			draw_string(font, Vector2(pu_x + 26.0, cy + 44 + (16.5 if is_mob_hud else 14.0)), "PULL UP!", HORIZONTAL_ALIGNMENT_CENTER, int(pu_w - 32.0), 11 + mob_f, SwUiTheme.HOLO_WHITE)
+			SwUiTheme.draw_hud_icon(self, "pull_up", Vector2(cx, cy + 44 + pu_h * 0.46), 11.0 if is_mob_hud else 9.5, Color(SwUiTheme.ALERT_RED.r, SwUiTheme.ALERT_RED.g, SwUiTheme.ALERT_RED.b, 0.72 + wp * 0.28), 0)
 
 		# Compact top-right combat killfeed (strictly NO trick/combo overlays!)
 		var kf_w := 334.0 if is_mob_hud else 302.0
@@ -1681,30 +1720,34 @@ class _Order42Canvas extends Control:
 			SwUiTheme.draw_crimson_glyph(self, Vector2(cx - bw_pill * 0.5 + 13.0, by_pill + bh_pill * 0.5), 4.8)
 			draw_string(font, Vector2(cx - bw_pill * 0.5 + 22.0, by_pill + (14.5 if is_mob_hud else 11.5)), alert_txt, HORIZONTAL_ALIGNMENT_CENTER, int(bw_pill - 26.0), 8 + mob_f, SwUiTheme.HOLO_WHITE)
 		if not hud._cockpit_mode:
-			var link_prefix := "[U] LINK "
 			var key_badges: Array[String] = ["L1/Q", "L+R/SHF", "R1/E"]
-			var extra_wing_hint := ""
 			var has_fold_wings := (hud._player != null and is_instance_valid(hud._player) and hud._player.has_method("has_foldable_wings") and bool(hud._player.call("has_foldable_wings")))
-			if hud._input_hint_mode == "touch":
-				link_prefix = "LINK "
-			elif hud._input_hint_mode.begins_with("pad"):
-				link_prefix = "[X] LINK "
+			var show_wing_icon: bool = has_fold_wings and (hud._input_hint_mode.begins_with("pad") or hud._input_hint_mode == "kb2")
+			if hud._input_hint_mode.begins_with("pad"):
 				key_badges = ["L1", "L+R", "R1"]
-				if has_fold_wings:
-					extra_wing_hint = "  |  [Y] WINGS"
 			elif hud._input_hint_mode == "kb2":
-				link_prefix = "[P] WINGS "
 				key_badges = ["KP1", "KP2", "KP3"]
 			elif hud._input_hint_mode == "kbm":
-				link_prefix = "[U] LINK "
 				key_badges = ["Q", "SHF", "E"]
-			var pill_txt := link_prefix + hud._fire_link_lbl + extra_wing_hint
-			var pw := (226.0 if is_mob_hud else 192.0) if not extra_wing_hint.is_empty() else (136.0 if is_mob_hud else 112.0)
-			var ph := 19.0 if is_mob_hud else 15.0
-			var pill_y := (h - (28.0 if is_mob_hud else 24.0)) if hud._input_hint_mode == "touch" else (tile_y - (21.0 if is_mob_hud else 18.0))
+			var link_state: int = 0
+			if hud._player != null and is_instance_valid(hud._player):
+				link_state = int(hud._player.get("fire_link_mode"))
+			elif "QUAD" in hud._fire_link_lbl.to_upper():
+				link_state = 2
+			elif "DUAL" in hud._fire_link_lbl.to_upper():
+				link_state = 1
+			var pw := (84.0 if is_mob_hud else 72.0) if show_wing_icon else (64.0 if is_mob_hud else 56.0)
+			var ph := 22.0 if is_mob_hud else 20.0
+			var pill_y := (h - (30.0 if is_mob_hud else 26.0)) if hud._input_hint_mode == "touch" else (tile_y - (25.0 if is_mob_hud else 23.0))
 			draw_rect(Rect2(cx - pw * 0.5, pill_y, pw, ph), SwUiTheme.BG_MATTE, true)
 			draw_rect(Rect2(cx - pw * 0.5, pill_y + ph - 1.5, pw, 1.5), SwUiTheme.AMBER_ACCENT, true)
-			draw_string(font, Vector2(cx - pw * 0.5, pill_y + (13.5 if is_mob_hud else 11.0)), pill_txt, HORIZONTAL_ALIGNMENT_CENTER, int(pw), 9 + mob_f, SwUiTheme.AMBER_SOFT)
+			if show_wing_icon:
+				SwUiTheme.draw_hud_icon(self, "link", Vector2(cx - pw * 0.24, pill_y + ph * 0.48), 7.5 if is_mob_hud else 6.8, SwUiTheme.AMBER_SOFT, link_state)
+				draw_line(Vector2(cx, pill_y + 4.0), Vector2(cx, pill_y + ph - 5.0), Color(1.0, 1.0, 1.0, 0.20), 1.0)
+				var wf_st: int = 1 if (hud._player != null and is_instance_valid(hud._player) and bool(hud._player.get("_wings_folded"))) else 0
+				SwUiTheme.draw_hud_icon(self, "wings", Vector2(cx + pw * 0.24, pill_y + ph * 0.48), 7.2 if is_mob_hud else 6.5, SwUiTheme.AMBER_SOFT, wf_st)
+			else:
+				SwUiTheme.draw_hud_icon(self, "link", Vector2(cx, pill_y + ph * 0.48), 7.8 if is_mob_hud else 7.0, SwUiTheme.AMBER_SOFT, link_state)
 			if hud._input_hint_mode != "touch":
 				for si in range(3):
 					var sp_d: Dictionary = hud._ability_specs[si]
@@ -1712,7 +1755,7 @@ class _Order42Canvas extends Control:
 					var max_cd: float = maxf(0.1, float(sp_d.get("max_cd", 8.0)))
 					var ready: bool = cd_v <= 0.05
 					var act: bool = bool(sp_d.get("active", false))
-					var lbl_s: String = str(sp_d.get("label", "SKILL")) if ready else "%.1fs" % cd_v
+					var lbl_s: String = str(sp_d.get("label", "SKILL"))
 					var acc: Color = sp_d.get("accent", Color(0.36, 0.88, 1.0))
 					var fill_f: float = 1.0 if ready else clampf(1.0 - cd_v / max_cd, 0.0, 1.0)
-					_draw_chamfer_tile(cx + float(si - 1) * stride, tile_y, tw, th, key_badges[si], lbl_s, fill_f, ready, act, acc, font)
+					_draw_chamfer_tile(cx + float(si - 1) * stride, tile_y, tw, th, key_badges[si], lbl_s, fill_f, ready, act, acc, font, cd_v)

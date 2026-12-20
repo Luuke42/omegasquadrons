@@ -18,6 +18,8 @@ var _active_tab: String = "assault"
 var _primary_launch_btn: Button = null
 var _launch_dock: PanelContainer = null
 var _floating_launch_btn: Button = null
+var _music_dock: PanelContainer = null
+var _music_mute_btn: _SwMenuIconBtn = null
 var _floating_launch_cb: Callable = Callable()
 var _display_btn: Button = null
 var _last_fs_state: bool = false
@@ -172,6 +174,7 @@ func _ready() -> void:
 	VRManager.vr_state_changed.connect(_on_vr_state_changed)
 	SquadronState.active_input_mode_changed.connect(_on_mobile_state_changed)
 	SquadronState.mobile_settings_changed.connect(_on_mobile_settings_changed)
+	SquadronState.music_muted_changed.connect(_sync_music_mute_btn)
 	var upd := get_node_or_null("/root/AppUpdater")
 	if upd != null:
 		if not upd.check_finished.is_connected(_on_update_check_finished):
@@ -200,6 +203,8 @@ func _exit_tree() -> void:
 		SquadronState.active_input_mode_changed.disconnect(_on_mobile_state_changed)
 	if SquadronState.mobile_settings_changed.is_connected(_on_mobile_settings_changed):
 		SquadronState.mobile_settings_changed.disconnect(_on_mobile_settings_changed)
+	if SquadronState.music_muted_changed.is_connected(_sync_music_mute_btn):
+		SquadronState.music_muted_changed.disconnect(_sync_music_mute_btn)
 	var upd := get_node_or_null("/root/AppUpdater")
 	if upd != null:
 		if upd.check_finished.is_connected(_on_update_check_finished):
@@ -1875,7 +1880,7 @@ func _ensure_gamepad_focus() -> void:
 				if _is_descendant_of(cur, active_modal):
 					return
 			else:
-				if _is_descendant_of(cur, _ui_panel) or (_launch_dock != null and _is_descendant_of(cur, _launch_dock)):
+				if _is_descendant_of(cur, _ui_panel) or (_launch_dock != null and _is_descendant_of(cur, _launch_dock)) or (_music_dock != null and _is_descendant_of(cur, _music_dock)):
 					return
 
 	var target: Control = null
@@ -1967,6 +1972,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event.physical_keycode == KEY_V:
 			FlightAudio.play_sfx("ui_switch", -10.0)
 			_toggle_hangar_cockpit()
+		elif event.physical_keycode == KEY_M:
+			if not (get_viewport().gui_get_focus_owner() is LineEdit):
+				FlightAudio.play_sfx("ui_click", -10.0)
+				SquadronState.toggle_music_muted()
+				_sync_music_mute_btn()
 
 func _build_ui() -> void:
 	_ui_layer = CanvasLayer.new()
@@ -2028,6 +2038,40 @@ func _build_ui() -> void:
 	_launch_dock.add_child(_floating_launch_btn)
 	ui.add_child(_launch_dock)
 	_primary_launch_btn = _floating_launch_btn
+
+	# Top-right floating Music Mute toggle (stays reachable without scrolling)
+	_music_dock = PanelContainer.new()
+	_music_dock.name = "MenuMusicMuteDock"
+	_music_dock.theme = SwUiTheme.build_theme()
+	_music_dock.anchor_left = 1.0
+	_music_dock.anchor_right = 1.0
+	_music_dock.anchor_top = 0.0
+	_music_dock.anchor_bottom = 0.0
+	_music_dock.offset_left = -64 if is_mob_ui else -84
+	_music_dock.offset_right = -12 if is_mob_ui else -36
+	_music_dock.offset_top = 8 if is_mob_ui else 28
+	_music_dock.offset_bottom = 60 if is_mob_ui else 76
+	var mps := SwUiTheme.make_panel_style(SwUiTheme.AMBER_ACCENT, 0.84, 0, 0, 2)
+	mps.content_margin_left = 4
+	mps.content_margin_right = 4
+	mps.content_margin_top = 4
+	mps.content_margin_bottom = 4
+	_music_dock.add_theme_stylebox_override("panel", mps)
+	_music_mute_btn = _SwMenuIconBtn.new()
+	_music_mute_btn.name = "MenuMusicMuteButton"
+	_music_mute_btn.text = ""
+	_music_mute_btn.icon_radius = 12.0 if is_mob_ui else 11.0
+	_music_mute_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_music_mute_btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_music_mute_btn.focus_mode = Control.FOCUS_ALL
+	_music_mute_btn.pressed.connect(func():
+		FlightAudio.play_sfx("ui_click", -10.0)
+		SquadronState.toggle_music_muted()
+		_sync_music_mute_btn()
+	)
+	_music_dock.add_child(_music_mute_btn)
+	ui.add_child(_music_dock)
+	_sync_music_mute_btn()
 
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 6 if is_mob_ui else 7)
@@ -2189,9 +2233,20 @@ func _build_ui() -> void:
 func _want_launch_dock_visible() -> bool:
 	return not _launch_active and _ui_panel != null and _ui_panel.visible and (_galaxy_overlay == null or not _galaxy_overlay.visible) and (_update_overlay == null or not _update_overlay.visible)
 
+func _sync_music_mute_btn(_muted_arg: bool = false) -> void:
+	if _music_mute_btn == null or not is_instance_valid(_music_mute_btn):
+		return
+	var muted: bool = bool(SquadronState.music_muted)
+	_music_mute_btn.icon_kind = "music_off" if muted else "music_on"
+	_music_mute_btn.tooltip_text = "Musik aktivieren [M]" if muted else "Musik stummschalten [M]"
+	SwUiTheme.style_button(_music_mute_btn, muted, false)
+	_music_mute_btn.queue_redraw()
+
 func _sync_launch_dock_visibility() -> void:
 	if _launch_dock != null:
 		_launch_dock.visible = _want_launch_dock_visible()
+	if _music_dock != null:
+		_music_dock.visible = not _launch_active and _ui_panel != null and _ui_panel.visible
 
 func _set_hangar_launch_action(label_text: String, cb: Callable, active_style: bool = false) -> void:
 	if _floating_launch_btn == null:
@@ -3875,68 +3930,51 @@ class _SwMenuHeader extends Control:
 			SwUiTheme.draw_aurebesh(self, Vector2(10.0, 5.0), "OMEGA SQUADRONS", 6.0, SwUiTheme.AUREBESH_SAND, 1.2)
 			var title_c: String = "O M E G A   S Q U A D R O N S"
 			var title_fs_c: int = 14 if w < 355.0 else 17
-			draw_string(font, Vector2(10.0, 31.0), title_c, HORIZONTAL_ALIGNMENT_LEFT, int(w - 48.0), title_fs_c, SwUiTheme.AMBER_SOFT)
-			SwUiTheme.draw_omega_emblem(self, Vector2(w - 22.0, 19.0), 8.5, SwUiTheme.AMBER_ACCENT, 1.8)
+			draw_string(font, Vector2(10.0, 31.0), title_c, HORIZONTAL_ALIGNMENT_LEFT, int(w - 20.0), title_fs_c, SwUiTheme.AMBER_SOFT)
 
 			var band_c: float = (34.0 + div_y) * 0.5
 			var ruler_x0_c: float = 12.0
-			var ruler_x1_c: float = w - 134.0
+			var ruler_x1_c: float = w - 42.0
 			if ruler_x1_c > ruler_x0_c + 24.0:
 				draw_line(Vector2(ruler_x0_c, band_c), Vector2(ruler_x1_c, band_c), Color(1.0, 1.0, 1.0, 0.16), 1.0)
-				var ticks_c := 16
+				var ticks_c := 20
 				for ti in range(ticks_c + 1):
 					var tx_c := lerpf(ruler_x0_c, ruler_x1_c, float(ti) / float(ticks_c))
 					var maj_c := (ti % 4 == 0)
 					draw_line(Vector2(tx_c, band_c - (3.0 if maj_c else 1.5)), Vector2(tx_c, band_c + (3.0 if maj_c else 1.5)), Color(1.0, 1.0, 1.0, 0.42 if maj_c else 0.18), 1.0)
-			var emb_cols_c: Array[Color] = [SwUiTheme.AMBER_ACCENT, SwUiTheme.AMBER_SOFT, SwUiTheme.HOLO_WHITE]
-			for ei in range(3):
-				var ecx_c: float = w - 110.0 + float(ei) * 26.0
-				SwUiTheme.draw_omega_emblem(self, Vector2(ecx_c, band_c), 4.6, emb_cols_c[ei], 1.4)
-			SwUiTheme.draw_scanline_disc(self, Vector2(w - 24.0, band_c), 5.5, SwUiTheme.AMBER_ACCENT, Color(0.45, 0.24, 0.08, 0.85), 2.4, 0.28, 1.0)
+			SwUiTheme.draw_scanline_disc(self, Vector2(w - 22.0, band_c), 5.5, SwUiTheme.AMBER_ACCENT, Color(0.45, 0.24, 0.08, 0.85), 2.4, 0.28, 1.0)
 
 			draw_line(Vector2(8.0, div_y), Vector2(w - 8.0, div_y), Color(1.0, 1.0, 1.0, 0.16), 1.0)
 			SwUiTheme.draw_crimson_glyph(self, Vector2(20.0, h - 10.5), 5.5)
 			draw_line(Vector2(34.0, h - 16.0), Vector2(34.0, h - 5.5), Color(1.0, 1.0, 1.0, 0.24), 1.0)
-			draw_string(font, Vector2(44.0, h - 6.5), "SECTOR HANGAR  |  " + version_text, HORIZONTAL_ALIGNMENT_LEFT, int(w - 86.0), 11, SwUiTheme.TEXT_SOFT)
-			draw_line(Vector2(w - 36.0, h - 16.0), Vector2(w - 36.0, h - 5.5), Color(1.0, 1.0, 1.0, 0.24), 1.0)
-			SwUiTheme.draw_omega_emblem(self, Vector2(w - 19.0, h - 11.0), 5.0, SwUiTheme.AMBER_SOFT, 1.3)
+			draw_string(font, Vector2(44.0, h - 6.5), "SECTOR HANGAR  |  " + version_text, HORIZONTAL_ALIGNMENT_LEFT, int(w - 54.0), 11, SwUiTheme.TEXT_SOFT)
 			return
 
 		# Micro Aurebesh script above warm-amber wide-spaced OMEGA SQUADRONS title
 		SwUiTheme.draw_aurebesh(self, Vector2(10.0, 6.0), "OMEGA SQUADRONS", 7.0, SwUiTheme.AUREBESH_SAND, 1.3)
 		var title_str: String = "O M E G A   S Q U A D R O N S"
-		draw_string(font, Vector2(10.0, 36.0), title_str, HORIZONTAL_ALIGNMENT_LEFT, int(w - 58.0), 18, SwUiTheme.AMBER_SOFT)
+		draw_string(font, Vector2(10.0, 36.0), title_str, HORIZONTAL_ALIGNMENT_LEFT, int(w - 20.0), 18, SwUiTheme.AMBER_SOFT)
 
-		# Top-right crisp Omega emblem badge
-		SwUiTheme.draw_omega_emblem(self, Vector2(w - 22.0, 20.0), 9.5, SwUiTheme.AMBER_ACCENT, 1.9)
-
-		# Mid-band Operation Skyhook compass tick ruler + 3 sleek spaced Omega emblems (no overlapping blue circles!)
+		# Mid-band Operation Skyhook compass tick ruler + amber scanline disc
 		var band_y: float = minf(61.0, (37.0 + div_y) * 0.5)
 		var avail_half: float = maxf(7.0, (div_y - band_y) - 3.0)
-		var emb_r: float = minf(11.5, avail_half * 0.86)
 		var disc_r: float = minf(14.5, avail_half)
 		var ruler_x0: float = 12.0
-		var ruler_x1: float = w - 188.0
+		var ruler_x1: float = w - 58.0
 		if ruler_x1 > ruler_x0 + 24.0:
 			draw_line(Vector2(ruler_x0, band_y), Vector2(ruler_x1, band_y), Color(1.0, 1.0, 1.0, 0.16), 1.0)
-			var ticks := 16
+			var ticks := 24
 			for ti in range(ticks + 1):
 				var tx := lerpf(ruler_x0, ruler_x1, float(ti) / float(ticks))
 				var maj := (ti % 4 == 0)
 				draw_line(Vector2(tx, band_y - (4.5 if maj else 2.2)), Vector2(tx, band_y + (4.5 if maj else 2.2)), Color(1.0, 1.0, 1.0, 0.42 if maj else 0.18), 1.0)
-		var emblem_cols: Array[Color] = [SwUiTheme.AMBER_ACCENT, SwUiTheme.AMBER_SOFT, SwUiTheme.HOLO_WHITE]
-		for ei in range(3):
-			var ecx: float = w - 152.0 + float(ei) * 38.0
-			SwUiTheme.draw_omega_emblem(self, Vector2(ecx, band_y), emb_r, emblem_cols[ei], 1.8)
-		SwUiTheme.draw_scanline_disc(self, Vector2(w - 32.0, band_y), disc_r, SwUiTheme.AMBER_ACCENT, Color(0.45, 0.24, 0.08, 0.85), 3.5, 0.28, 1.0)
+		SwUiTheme.draw_scanline_disc(self, Vector2(w - 28.0, band_y), disc_r, SwUiTheme.AMBER_ACCENT, Color(0.45, 0.24, 0.08, 0.85), 3.5, 0.28, 1.0)
 
 		# Bottom translucent white hairline divider with crimson glyph and sector/version readout
 		draw_line(Vector2(8.0, div_y), Vector2(w - 8.0, div_y), Color(1.0, 1.0, 1.0, 0.16), 1.0)
 		SwUiTheme.draw_crimson_glyph(self, Vector2(20.0, h - 10.5), 5.8)
 		draw_line(Vector2(34.0, h - 16.0), Vector2(34.0, h - 5.5), Color(1.0, 1.0, 1.0, 0.24), 1.0)
-		draw_string(font, Vector2(44.0, h - 6.5), "SECTOR HANGAR  |  " + version_text, HORIZONTAL_ALIGNMENT_LEFT, int(w - 86.0), 10, SwUiTheme.TEXT_SOFT)
-		draw_line(Vector2(w - 36.0, h - 16.0), Vector2(w - 36.0, h - 5.5), Color(1.0, 1.0, 1.0, 0.24), 1.0)
-		SwUiTheme.draw_omega_emblem(self, Vector2(w - 19.0, h - 11.0), 5.0, SwUiTheme.AMBER_SOFT, 1.3)
+		draw_string(font, Vector2(44.0, h - 6.5), "SECTOR HANGAR  |  " + version_text, HORIZONTAL_ALIGNMENT_LEFT, int(w - 54.0), 10, SwUiTheme.TEXT_SOFT)
 
 
 class _ChronoTimelineBar extends Control:
@@ -3998,14 +4036,15 @@ class _ChronoTimelineBar extends Control:
 		# Clean translucent white timeline spine
 		draw_line(Vector2(18.0, track_y), Vector2(w - 18.0, track_y), Color(1.0, 1.0, 1.0, 0.24), 1.4)
 
-		# Chronological node markers (active node renders sleek warm-amber Omega emblem!)
+		# Chronological node markers (active node renders crisp warm-amber target marker)
 		for i in range(n_th):
 			var nx: float = _node_x(i, w)
 			var is_sel: bool = (i == selected_idx)
 			var e_k: String = str(theaters[i].get("era", "gcw"))
 			var col: Color = SwUiTheme.AMBER_SOFT if e_k == "old_republic" else (SwUiTheme.HOLO_WHITE if e_k == "clone_wars" else (SwUiTheme.ALERT_RED if e_k == "sequel" else SwUiTheme.AUREBESH_SAND))
 			if is_sel:
-				SwUiTheme.draw_omega_emblem(self, Vector2(nx, track_y - 1.0), 8.5, SwUiTheme.AMBER_ACCENT, 1.8)
+				draw_arc(Vector2(nx, track_y), 6.5, 0.0, TAU, 20, SwUiTheme.AMBER_ACCENT, 1.8, true)
+				draw_circle(Vector2(nx, track_y), 3.4, SwUiTheme.AMBER_SOFT)
 			else:
 				draw_circle(Vector2(nx, track_y), 3.0, col)
 
@@ -4340,11 +4379,22 @@ class _SwUpdateHeader extends Control:
 		draw_rect(Rect2(0.0, 0.0, w, h), SwUiTheme.BG_MATTE, true)
 		draw_rect(Rect2(0.0, 0.0, 2.5, h), SwUiTheme.AMBER_ACCENT, true)
 		SwUiTheme.draw_aurebesh(self, Vector2(12.0, 6.0), "HOLONET UPDATE", 6.5, SwUiTheme.AUREBESH_SAND, 1.2)
-		draw_string(font, Vector2(12.0, 34.0), "SYSTEM UPDATE  |  OMEGA SQUADRONS", HORIZONTAL_ALIGNMENT_LEFT, int(w - 64.0), 16, SwUiTheme.AMBER_SOFT)
-		SwUiTheme.draw_omega_emblem(self, Vector2(w - 22.0, 22.0), 9.5, SwUiTheme.AMBER_ACCENT, 1.8)
+		draw_string(font, Vector2(12.0, 34.0), "SYSTEM UPDATE  |  OMEGA SQUADRONS", HORIZONTAL_ALIGNMENT_LEFT, int(w - 24.0), 16, SwUiTheme.AMBER_SOFT)
 		var div_y: float = h - 18.0
 		draw_line(Vector2(8.0, div_y), Vector2(w - 8.0, div_y), Color(1.0, 1.0, 1.0, 0.16), 1.0)
 		SwUiTheme.draw_crimson_glyph(self, Vector2(20.0, h - 9.0), 5.2)
 		draw_line(Vector2(34.0, h - 14.0), Vector2(34.0, h - 4.0), Color(1.0, 1.0, 1.0, 0.24), 1.0)
-		draw_string(font, Vector2(44.0, h - 5.5), "AUTOMATED RELEASE DISTRIBUTION  |  GS-V* CHANNEL", HORIZONTAL_ALIGNMENT_LEFT, int(w - 86.0), 10, SwUiTheme.TEXT_SOFT)
-		SwUiTheme.draw_omega_emblem(self, Vector2(w - 20.0, h - 9.5), 4.8, SwUiTheme.AMBER_SOFT, 1.3)
+		draw_string(font, Vector2(44.0, h - 5.5), "AUTOMATED RELEASE DISTRIBUTION  |  GS-V* CHANNEL", HORIZONTAL_ALIGNMENT_LEFT, int(w - 54.0), 10, SwUiTheme.TEXT_SOFT)
+
+
+class _SwMenuIconBtn extends Button:
+	var icon_kind: String = "music_on"
+	var icon_radius: float = 11.0
+
+	func _draw() -> void:
+		var col: Color = SwUiTheme.HOLO_WHITE
+		if is_hovered() or has_focus():
+			col = SwUiTheme.AMBER_SOFT
+		if icon_kind == "music_off":
+			col = SwUiTheme.AMBER_SOFT if (is_hovered() or has_focus()) else SwUiTheme.HOLO_WHITE
+		SwUiTheme.draw_hud_icon(self, icon_kind, size * 0.5, icon_radius, col, 0)

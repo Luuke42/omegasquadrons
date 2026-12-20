@@ -1,5 +1,5 @@
 {
-  "baseVersion": "0.17.6",
+  "baseVersion": "0.17.7",
   "otaCompat": 1,
   "assetsHash": "dev-local"
 }

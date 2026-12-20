@@ -573,6 +573,9 @@ func _spawn_mission_forces() -> void:
 		ally_cap.position = Vector3(-560.0, 115.0, 60.0)
 	else:
 		ally_cap.position = Vector3(-420.0, 95.0, 60.0)
+	if _planet_key == "death_star":
+		ally_cap.position = Vector3(-420.0, 360.0, 60.0)
+		ally_cap.set("min_sink_y", 230.0)
 	add_child(ally_cap)
 	ally_cap.setup("Allied Escort", a_glb, "alliance", a_ext, _vfx, 155.0)
 	_radar_contacts.append({"node": ally_cap, "team": "capital"})

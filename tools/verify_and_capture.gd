@@ -1422,7 +1422,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 
 	# 17. v0.10.0 / v0.11.0 / v0.17.0 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.17.6\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.17.7\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -2995,7 +2995,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	if upd30 != null and upd30.get_script() is GDScript:
 		upd_fb30 = str((upd30.get_script() as GDScript).get_script_constant_map().get("FALLBACK_VERSION", ""))
 	var th30: Array = cat.get("THEATERS")
-	if str(st.get("app_version")) != "0.17.6" or upd_fb30 != "0.17.6" or all_ships.size() != 77 or th30.size() != 24 or ost_count != 12:
+	if str(st.get("app_version")) != "0.17.7" or upd_fb30 != "0.17.7" or all_ships.size() != 77 or th30.size() != 24 or ost_count != 12:
 		push_error("SELFTEST: v0164 release integrity mismatch (app_ver=%s upd_fb=%s ships=%d theaters=%d ost=%d)" % [
 			str(st.get("app_version")), upd_fb30, all_ships.size(), th30.size(), ost_count
 		])
@@ -4414,7 +4414,333 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	st.set("arriving_from_hyperspace", prev_arr349)
 	cat.call("clear_scene_cache")
 
-	print("SELFTEST_STATUS: ok=%s (34/34, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=24, v0131RogueOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0164RogueOrchestralTitleAndReleaseIntegrity, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	# 34.10 v0.17.7 Coruscant Fleet Spacing, Bogus Self-Emissive Fix, Remastered Lucrehulk Mobile PBR,
+	# Symbol-Only Gameplay HUD & All-77 Engine Glow Alignment
+	var prev_map3410: String = str(st.get("selected_map_id"))
+	var prev_era3410: String = str(st.get("selected_era"))
+	var prev_fac3410: String = str(st.get("selected_faction"))
+	var prev_ship3410: String = str(st.get("selected_ship_id"))
+	var prev_arr3410: bool = bool(st.get("arriving_from_hyperspace"))
+	var prev_mob3410: bool = bool(st.get("mobile_preview_enabled"))
+	st.set("selected_map_id", "coruscant")
+	st.set("selected_era", "clone_wars")
+	st.set("selected_faction", "alliance")
+	st.set("selected_ship_id", "eta2_anakin")
+	st.set("arriving_from_hyperspace", false)
+	st.set("mobile_preview_enabled", false)
+	var b3410 := (ResourceLoader.load("res://scenes/starfighter_battle.tscn") as PackedScene).instantiate() as Node3D
+	root.add_child(b3410)
+	await process_frame
+	await process_frame
+	await process_frame
+	var caps3410: Array = []
+	var queue3410: Array = [b3410]
+	while not queue3410.is_empty():
+		var cur3410: Node = queue3410.pop_back()
+		if cur3410 is Node3D:
+			var n3410 := cur3410 as Node3D
+			if str(n3410.name).begins_with("CoruscantArmada_") and n3410.has_meta("coruscant_extent"):
+				caps3410.append({"name": str(n3410.name), "pos": n3410.global_position, "ext": float(n3410.get_meta("coruscant_extent"))})
+			elif n3410.get_script() != null and str((n3410.get_script() as Script).resource_path).ends_with("capital_ship.gd"):
+				caps3410.append({"name": str(n3410.name), "pos": n3410.global_position, "ext": float(n3410.get("_extent"))})
+		for ch3410 in cur3410.get_children():
+			queue3410.append(ch3410)
+	if caps3410.size() < 13:
+		push_error("SELFTEST: v0177 Coruscant fleet count low (got=%d, expected>=13)" % caps3410.size())
+		ok = false
+	var min_clr3410: float = 999999.0
+	for ci3410 in range(caps3410.size()):
+		for cj3410 in range(ci3410 + 1, caps3410.size()):
+			var a3410: Dictionary = caps3410[ci3410]
+			var d3410: Dictionary = caps3410[cj3410]
+			var clr3410: float = (a3410["pos"] as Vector3).distance_to(d3410["pos"] as Vector3) - 0.5 * (float(a3410["ext"]) + float(d3410["ext"]))
+			if clr3410 < min_clr3410:
+				min_clr3410 = clr3410
+			if clr3410 < 200.0:
+				push_error("SELFTEST: v0177 Coruscant ships too close (%s vs %s, clearance=%.1fm)" % [str(a3410["name"]), str(d3410["name"]), clr3410])
+				ok = false
+
+	# Symbol-only gameplay HUD checks
+	var hud3410: Node = b3410.get("_hud")
+	if hud3410 == null:
+		push_error("SELFTEST: v0177 Coruscant _hud missing")
+		ok = false
+	else:
+		for bk3410 in ["_cam_btn", "_pause_btn_node", "_map_btn_node", "_hangar_btn_node"]:
+			var btn3410: Button = hud3410.get(bk3410) as Button
+			if btn3410 == null or btn3410.text != "" or str(btn3410.get("icon_kind")).is_empty():
+				push_error("SELFTEST: v0177 HUD button %s is not icon-only (exists=%s text='%s' icon='%s')" % [
+					bk3410, str(btn3410 != null), "" if btn3410 == null else btn3410.text, "" if btn3410 == null else str(btn3410.get("icon_kind"))
+				])
+				ok = false
+	var sw_src3410 := FileAccess.get_file_as_string("res://scripts/ui/sw_ui_theme.gd")
+	if not ("static func draw_hud_icon(" in sw_src3410):
+		push_error("SELFTEST: v0177 SwUiTheme.draw_hud_icon missing")
+		ok = false
+	var mtc_src3410 := FileAccess.get_file_as_string("res://scripts/ui/mobile_touch_controls.gd")
+	if not ("draw_hud_icon" in mtc_src3410):
+		push_error("SELFTEST: v0177 MobileTouchControls missing draw_hud_icon usage")
+		ok = false
+	for bad_tok3410 in ["\"FIRE\"", "\"LNK \"", "\"AIM [AUTO]\"", "\"THR %d%%\"", "\"|| PAUSE\""]:
+		if bad_tok3410 in mtc_src3410:
+			push_error("SELFTEST: v0177 MobileTouchControls retains legacy text label %s" % bad_tok3410)
+			ok = false
+	b3410.queue_free()
+	await process_frame
+	await process_frame
+
+	# No bogus self-emissive on CIS capitals
+	for e_glb3410 in ["res://assets/og/cis_missile_frigate.glb", "res://assets/og/providence.glb", "res://assets/og/recusant.glb"]:
+		var em_node3410 := cat.call("instantiate_glb", e_glb3410, 400.0, 0.0, false) as Node3D
+		if em_node3410 == null:
+			push_error("SELFTEST: v0177 failed to instantiate %s" % e_glb3410)
+			ok = false
+		else:
+			var mis3410 := em_node3410.find_children("*", "MeshInstance3D", true, false)
+			for mi3410_n in mis3410:
+				var mi3410 := mi3410_n as MeshInstance3D
+				if mi3410.mesh == null:
+					continue
+				var mname3410 := str(mi3410.name).to_lower()
+				for si3410 in range(mi3410.mesh.get_surface_count()):
+					var mat3410: Material = mi3410.get_surface_override_material(si3410)
+					if mat3410 == null:
+						mat3410 = mi3410.mesh.surface_get_material(si3410)
+					if mat3410 is StandardMaterial3D:
+						var sm3410 := mat3410 as StandardMaterial3D
+						var low3410 := (str(sm3410.resource_name) + " " + mname3410).to_lower()
+						var is_fx3410: bool = ("engine" in low3410) or ("glow" in low3410) or ("thruster" in low3410) or ("light" in low3410) or ("magma" in low3410) or ("bl_mat" in low3410)
+						if (not is_fx3410) and sm3410.emission_enabled:
+							push_error("SELFTEST: v0177 bogus emission still enabled on %s mesh=%s mat=%s" % [e_glb3410, str(mi3410.name), str(sm3410.resource_name)])
+							ok = false
+			em_node3410.queue_free()
+
+	# Lucrehulk Mobile PBR & shrink retention check
+	st.set("mobile_preview_enabled", true)
+	var lh3410 := cat.call("instantiate_glb", "res://assets/fotg/lucrehulk.glb", 1080.0, 0.0, false) as Node3D
+	var lh_ok3410: bool = false
+	if lh3410 != null:
+		var lh_mis3410 := lh3410.find_children("*", "MeshInstance3D", true, false)
+		for lmn3410 in lh_mis3410:
+			var lmi3410 := lmn3410 as MeshInstance3D
+			if lmi3410.mesh == null:
+				continue
+			for lsi3410 in range(lmi3410.mesh.get_surface_count()):
+				var lm3410: Material = lmi3410.get_surface_override_material(lsi3410)
+				if lm3410 == null:
+					lm3410 = lmi3410.mesh.surface_get_material(lsi3410)
+				if lm3410 is StandardMaterial3D:
+					var lsm3410 := lm3410 as StandardMaterial3D
+					if lsm3410.detail_enabled and lsm3410.detail_uv_layer == BaseMaterial3D.DETAIL_UV_2 and lsm3410.uv2_triplanar:
+						lh_ok3410 = true
+		lh3410.queue_free()
+	st.set("mobile_preview_enabled", false)
+	if not lh_ok3410:
+		push_error("SELFTEST: v0177 lucrehulk.glb missing mobile DETAIL_UV_2 triplanar micro-metal")
+		ok = false
+	var shk_src3410 := FileAccess.get_file_as_string("res://tools/shrink_android_assets.py")
+	if not ("is_lucrehulk" in shk_src3410 and "1536" in shk_src3410 and "\"cr90.glb\"" in shk_src3410):
+		push_error("SELFTEST: v0177 shrink_android_assets.py missing Lucrehulk/CR90 1536 retention rule")
+		ok = false
+
+	# CR90 Mobile PBR + Death Star clearance & no-sink-through check
+	st.set("mobile_preview_enabled", true)
+	var cr3410 := cat.call("instantiate_glb", "res://assets/fotg/cr90.glb", 220.0, 0.0, false) as Node3D
+	var cr_ok3410: bool = false
+	if cr3410 != null:
+		var cr_mis3410 := cr3410.find_children("*", "MeshInstance3D", true, false)
+		for cmn3410 in cr_mis3410:
+			var cmi3410 := cmn3410 as MeshInstance3D
+			if cmi3410.mesh == null:
+				continue
+			for csi3410 in range(cmi3410.mesh.get_surface_count()):
+				var cm3410: Material = cmi3410.get_surface_override_material(csi3410)
+				if cm3410 == null:
+					cm3410 = cmi3410.mesh.surface_get_material(csi3410)
+				if cm3410 is StandardMaterial3D:
+					var csm3410 := cm3410 as StandardMaterial3D
+					if csm3410.detail_enabled and csm3410.detail_uv_layer == BaseMaterial3D.DETAIL_UV_2 and csm3410.uv2_triplanar and csm3410.albedo_color.r < 0.92:
+						cr_ok3410 = true
+		cr3410.queue_free()
+	st.set("mobile_preview_enabled", false)
+	if not cr_ok3410:
+		push_error("SELFTEST: v0177 cr90.glb missing mobile DETAIL_UV_2 triplanar micro-metal or albedo calibration")
+		ok = false
+	st.set("selected_map_id", "death_star")
+	st.set("selected_era", "gcw")
+	st.set("selected_faction", "empire")
+	st.set("selected_ship_id", "tie_interceptor")
+	st.set("arriving_from_hyperspace", false)
+	var ds3410 := (ResourceLoader.load("res://scenes/starfighter_battle.tscn") as PackedScene).instantiate() as Node3D
+	root.add_child(ds3410)
+	await process_frame
+	await process_frame
+	var ds_cr_ok3410: bool = false
+	for dch3410 in ds3410.get_children():
+		if dch3410 is Node3D and str((dch3410 as Node3D).get("display_name")) == "Allied Flagship":
+			var dn3410 := dch3410 as Node3D
+			var dbb3410: AABB = cat.call("_calc_aabb", dn3410)
+			var msink3410: float = float(dn3410.get("min_sink_y"))
+			if dbb3410.position.y >= 260.0 and msink3410 >= 200.0:
+				ds_cr_ok3410 = true
+			else:
+				push_error("SELFTEST: v0177 Death Star CR90 clearance/sink low (min_y=%.1f min_sink_y=%.1f)" % [dbb3410.position.y, msink3410])
+				ok = false
+	if not ds_cr_ok3410:
+		push_error("SELFTEST: v0177 Death Star Allied Flagship CR90 check failed")
+		ok = false
+	# XX-9 Heavy Turbolaser towers + brighter Order 42 Death Star surface
+	var ds_mat3410: StandardMaterial3D = cat.call("get_ds_trench_mat") as StandardMaterial3D
+	if ds_mat3410 == null or ds_mat3410.albedo_color.r < 1.10:
+		push_error("SELFTEST: v0177 Death Star surface mat not brightened (r=%.2f)" % (0.0 if ds_mat3410 == null else ds_mat3410.albedo_color.r))
+		ok = false
+	var tb_root3410 := ds3410.find_child("DeathStarTurbolasers", true, false) as Node3D
+	if tb_root3410 == null or tb_root3410.get_child_count() < 24:
+		push_error("SELFTEST: v0177 Death Star XX-9 turbolaser count low (got=%d)" % (0 if tb_root3410 == null else tb_root3410.get_child_count()))
+		ok = false
+	else:
+		var tw0 := tb_root3410.get_child(0) as Node3D
+		var hd0 := tw0.find_child("TurretHead", true, false) as Node3D
+		var gp0 := tw0.find_child("GunPivot", true, false) as Node3D
+		var ml0 := tw0.find_child("MuzzleL", true, false) as Node3D
+		var mr0 := tw0.find_child("MuzzleR", true, false) as Node3D
+		if hd0 == null or gp0 == null or ml0 == null or mr0 == null:
+			push_error("SELFTEST: v0177 XX-9 tower missing articulated parts")
+			ok = false
+		else:
+			var vfx3410: Node = ds3410.get("_vfx")
+			var b0_cnt: int = (vfx3410.get("_bolts") as Array).size() if vfx3410 != null else 0
+			var yaw_before: float = hd0.rotation.y
+			tw0.set("_fire_cd", 0.05)
+			tw0.call("step_for_test", 0.25, tw0.global_position + Vector3(80.0, 95.0, -140.0))
+			var b1_cnt: int = (vfx3410.get("_bolts") as Array).size() if vfx3410 != null else 0
+			if absf(hd0.rotation.y - yaw_before) < 0.005 or b1_cnt <= b0_cnt:
+				push_error("SELFTEST: v0177 XX-9 tower failed to track/fire (dyaw=%.4f b0=%d b1=%d)" % [absf(hd0.rotation.y - yaw_before), b0_cnt, b1_cnt])
+				ok = false
+			tw0.call("apply_hit", 999.0, true)
+			if bool(tw0.get("alive")) or hd0.visible:
+				push_error("SELFTEST: v0177 XX-9 tower failed to destroy head cleanly")
+				ok = false
+	ds3410.queue_free()
+	await process_frame
+	await process_frame
+
+	# All 77 ships engine-glow alignment envelope + shared-GLB parity
+	var tested_eg3410: int = 0
+	for sid3410_k in all_ships.keys():
+		var sid3410 := str(sid3410_k)
+		var sp3410: Dictionary = all_ships[sid3410] as Dictionary
+		var snode3410 := cat.call("instantiate_glb", str(sp3410["glb"]), 20.0, float(sp3410.get("rot_y", 0.0)), true, sp3410, true) as Node3D
+		if snode3410 == null:
+			push_error("SELFTEST: v0177 failed to instantiate ship '%s'" % sid3410)
+			ok = false
+			continue
+		var eg0_3410 := snode3410.find_child("EngineGlow_0", true, false) as Node3D
+		if eg0_3410 == null:
+			push_error("SELFTEST: v0177 ship '%s' missing EngineGlow_0" % sid3410)
+			ok = false
+		var eg_nodes3410 := snode3410.find_children("EngineGlow_*", "Node3D", true, false)
+		for egn3410 in eg_nodes3410:
+			var eg3410 := egn3410 as Node3D
+			var p3410 := Vector3.ZERO
+			var walker3410: Node = eg3410
+			var xform3410 := Transform3D.IDENTITY
+			while walker3410 != null and walker3410 != snode3410:
+				if walker3410 is Node3D:
+					xform3410 = (walker3410 as Node3D).transform * xform3410
+				walker3410 = walker3410.get_parent()
+			p3410 = xform3410.origin
+			if absf(p3410.x) > 10.4 or p3410.z < -7.0 or p3410.z > 11.2:
+				push_error("SELFTEST: v0177 ship '%s' %s out of envelope (pos=%s)" % [sid3410, str(eg3410.name), str(p3410)])
+				ok = false
+		tested_eg3410 += 1
+		snode3410.queue_free()
+	if tested_eg3410 != 77:
+		push_error("SELFTEST: v0177 expected 77 ships tested for engine glow, got %d" % tested_eg3410)
+		ok = false
+	for pair3410 in [["eta2_anakin", "eta2_mace"], ["eta2_obiwan", "eta2_ahsoka"], ["eta2_obiwan", "eta2_mustafar"], ["eta2_obiwan", "eta2_utapau"], ["vulture", "vulture_tpm"]]:
+		var sa3410: Dictionary = all_ships[pair3410[0]] as Dictionary
+		var sb3410: Dictionary = all_ships[pair3410[1]] as Dictionary
+		var pts_a3410: Array[Vector3] = []
+		var pts_b3410: Array[Vector3] = []
+		if sa3410.has("engines3d"):
+			for e3a in (sa3410["engines3d"] as Array):
+				pts_a3410.append(Vector3(float(e3a[0]), float(e3a[1]), float(e3a[2])))
+		else:
+			var za3410: float = float(sa3410.get("eng_z", 0.0))
+			for e2a in (sa3410.get("engines", []) as Array):
+				pts_a3410.append(Vector3(float(e2a[0]), float(e2a[1]), za3410))
+		if sb3410.has("engines3d"):
+			for e3b in (sb3410["engines3d"] as Array):
+				pts_b3410.append(Vector3(float(e3b[0]), float(e3b[1]), float(e3b[2])))
+		else:
+			var zb3410: float = float(sb3410.get("eng_z", 0.0))
+			for e2b in (sb3410.get("engines", []) as Array):
+				pts_b3410.append(Vector3(float(e2b[0]), float(e2b[1]), zb3410))
+		pts_a3410.sort_custom(func(u: Vector3, v: Vector3) -> bool: return u.x < v.x or (absf(u.x - v.x) < 0.0001 and u.y < v.y))
+		pts_b3410.sort_custom(func(u: Vector3, v: Vector3) -> bool: return u.x < v.x or (absf(u.x - v.x) < 0.0001 and u.y < v.y))
+		var pair_ok3410: bool = (str(sa3410.get("eng_shape", "round")) == str(sb3410.get("eng_shape", "round"))) and (pts_a3410.size() == pts_b3410.size())
+		if pair_ok3410:
+			for pi3410 in range(pts_a3410.size()):
+				if pts_a3410[pi3410].distance_to(pts_b3410[pi3410]) > 0.001:
+					pair_ok3410 = false
+		if not pair_ok3410:
+			push_error("SELFTEST: v0177 shared-GLB engine mismatch %s (%s) vs %s (%s)" % [pair3410[0], str(pts_a3410), pair3410[1], str(pts_b3410)])
+			ok = false
+
+	# Menu top-right music mute button & local user://music override
+	var mm_src3410 := FileAccess.get_file_as_string("res://scenes/main_menu.gd")
+	if "draw_omega_emblem" in mm_src3410:
+		push_error("SELFTEST: v0177 main_menu.gd still contains draw_omega_emblem")
+		ok = false
+	var fa3410: Node = root.get_node_or_null("FlightAudio")
+	if fa3410 == null or not fa3410.has_method("get_custom_music_dir") or not fa3410.has_method("reload_custom_music"):
+		push_error("SELFTEST: v0177 FlightAudio custom music loader missing")
+		ok = false
+	var prev_mute3410: bool = bool(st.get("music_muted"))
+	st.call("set_music_muted", false, false)
+	var menu3410 := (ResourceLoader.load("res://scenes/main_menu.tscn") as PackedScene).instantiate() as Node3D
+	root.add_child(menu3410)
+	await process_frame
+	await process_frame
+	await process_frame
+	var mdock3410 := menu3410.find_child("MenuMusicMuteDock", true, false) as PanelContainer
+	var mbtn3410 := menu3410.find_child("MenuMusicMuteButton", true, false) as Button
+	if mdock3410 == null or mbtn3410 == null:
+		push_error("SELFTEST: v0177 MenuMusicMuteDock/Button missing in main_menu")
+		ok = false
+	else:
+		if mdock3410.anchor_left != 1.0 or mdock3410.anchor_top != 0.0 or not mdock3410.visible:
+			push_error("SELFTEST: v0177 MenuMusicMuteDock not visible top-right (al=%.1f at=%.1f vis=%s)" % [mdock3410.anchor_left, mdock3410.anchor_top, str(mdock3410.visible)])
+			ok = false
+		if mbtn3410.text != "" or str(mbtn3410.get("icon_kind")) != "music_on" or bool(fa3410.call("is_music_muted")):
+			push_error("SELFTEST: v0177 MenuMusicMuteButton initial state wrong (text='%s' icon='%s' muted=%s)" % [mbtn3410.text, str(mbtn3410.get("icon_kind")), str(fa3410.call("is_music_muted"))])
+			ok = false
+		mbtn3410.emit_signal("pressed")
+		await process_frame
+		var mp3410: AudioStreamPlayer = fa3410.get("_music") as AudioStreamPlayer
+		if (not bool(st.get("music_muted"))) or (not bool(fa3410.call("is_music_muted"))) or str(mbtn3410.get("icon_kind")) != "music_off" or mp3410 == null or (not mp3410.stream_paused):
+			push_error("SELFTEST: v0177 MenuMusicMuteButton failed to mute music")
+			ok = false
+		mbtn3410.emit_signal("pressed")
+		await process_frame
+		if bool(st.get("music_muted")) or bool(fa3410.call("is_music_muted")) or str(mbtn3410.get("icon_kind")) != "music_on" or mp3410 == null or mp3410.stream_paused:
+			push_error("SELFTEST: v0177 MenuMusicMuteButton failed to unmute music")
+			ok = false
+	menu3410.queue_free()
+	await process_frame
+	await process_frame
+	st.call("set_music_muted", prev_mute3410, false)
+	st.set("selected_map_id", prev_map3410)
+	st.set("selected_era", prev_era3410)
+	st.set("selected_faction", prev_fac3410)
+	st.set("selected_ship_id", prev_ship3410)
+	st.set("arriving_from_hyperspace", prev_arr3410)
+	st.set("mobile_preview_enabled", prev_mob3410)
+	cat.call("clear_scene_cache")
+	await process_frame
+
+	print("SELFTEST_STATUS: ok=%s (34/34, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=24, v0131RogueOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0164RogueOrchestralTitleAndReleaseIntegrity, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll77Engines, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:

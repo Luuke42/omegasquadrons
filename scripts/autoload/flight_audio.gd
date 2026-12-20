@@ -25,6 +25,10 @@ var _cur_engine_ship: String = ""
 var _rng := RandomNumberGenerator.new()
 
 const MUSIC_BASE_DB: float = -9.5
+const CUSTOM_MUSIC_DIR: String = "user://music"
+
+var _music_muted: bool = false
+var _custom_music_files: Dictionary = {}
 
 const MUSIC_MAP: Dictionary = {
 	"menu": ["res://assets/music/rogue_ost/rs_01_main_fanfare_theme.ogg"],
@@ -120,13 +124,22 @@ const LASER_MAP: Dictionary = {
 
 func _ready() -> void:
 	_rng.randomize()
+	reload_custom_music()
 	_music = AudioStreamPlayer.new()
 	_music.volume_db = MUSIC_BASE_DB
 	add_child(_music)
 	_music.finished.connect(func():
-		if _music_should_loop and _music.stream != null:
+		if _music_should_loop and _music.stream != null and not _music_muted:
 			_music.play()
 	)
+	var st_init := get_node_or_null("/root/SquadronState")
+	if st_init != null:
+		_music_muted = bool(st_init.get("music_muted"))
+		if st_init.has_signal("music_muted_changed") and not st_init.is_connected("music_muted_changed", set_music_muted):
+			st_init.connect("music_muted_changed", set_music_muted)
+	if _music_muted:
+		_music.volume_db = -80.0
+		_music.stream_paused = true
 
 	_music_fade = AudioStreamPlayer.new()
 	_music_fade.volume_db = -60.0
@@ -279,23 +292,106 @@ func get_music_catalog() -> Dictionary:
 		"stingers": STINGER_MAP,
 	}
 
+func get_custom_music_dir() -> String:
+	return ProjectSettings.globalize_path(CUSTOM_MUSIC_DIR)
+
+func reload_custom_music() -> void:
+	_custom_music_files.clear()
+	var da := DirAccess.open(CUSTOM_MUSIC_DIR)
+	if da == null:
+		return
+	da.list_dir_begin()
+	var fname := da.get_next()
+	while not fname.is_empty():
+		if not fname.begins_with(".") and not da.current_is_dir():
+			var low := fname.to_lower()
+			if low.ends_with(".ogg") or low.ends_with(".mp3") or low.ends_with(".wav"):
+				_custom_music_files[low] = CUSTOM_MUSIC_DIR.path_join(fname)
+		fname = da.get_next()
+	da.list_dir_end()
+
+func _load_custom_stream(track: String, fallback_paths: Array) -> AudioStream:
+	if _custom_music_files.is_empty():
+		return null
+	var candidates: Array[String] = []
+	var tk := track.to_lower()
+	for ext in [".ogg", ".mp3", ".wav"]:
+		candidates.append(tk + ext)
+	for p_any in fallback_paths:
+		var fn := str(p_any).get_file().to_lower()
+		if not fn.is_empty():
+			candidates.append(fn)
+			var stem := fn.get_basename()
+			for ext in [".ogg", ".mp3", ".wav"]:
+				candidates.append(stem + ext)
+	var chosen_key: String = ""
+	for c in candidates:
+		if _custom_music_files.has(c):
+			chosen_key = c
+			break
+	if chosen_key.is_empty():
+		return null
+	var full: String = str(_custom_music_files[chosen_key])
+	if _cache.has(full):
+		return _cache[full] as AudioStream
+	var strm: AudioStream = null
+	if chosen_key.ends_with(".ogg"):
+		strm = AudioStreamOggVorbis.load_from_file(full)
+	elif chosen_key.ends_with(".mp3"):
+		strm = AudioStreamMP3.load_from_file(full)
+	elif chosen_key.ends_with(".wav"):
+		strm = AudioStreamWAV.load_from_file(full)
+	if strm != null:
+		_cache[full] = strm
+	return strm
+
+func is_music_muted() -> bool:
+	return _music_muted
+
+func set_music_muted(muted: bool) -> void:
+	_music_muted = muted
+	if _music_tween != null and _music_tween.is_running():
+		_music_tween.kill()
+	if _music_muted:
+		_music_fade.stop()
+		_music_fade.volume_db = -80.0
+		_stinger.stop()
+		_stinger.volume_db = -80.0
+		_music.volume_db = -80.0
+		_music.stream_paused = true
+	else:
+		_music.volume_db = MUSIC_BASE_DB
+		_music.stream_paused = false
+		if _music.stream != null and not _music.playing:
+			_music.play()
+
 func play_music(track: String, loop_track: bool = true, fade_sec: float = 0.85) -> void:
-	if _cur_track == track and _music_should_loop == loop_track and _music.playing:
+	if _cur_track == track and _music_should_loop == loop_track and (_music.playing or (_music_muted and _music.stream != null)):
 		return
 	var list: Array = MUSIC_MAP.get(track, MUSIC_MAP["space"])
-	var s: AudioStream = null
-	for p in list:
-		s = _load_stream(str(p))
-		if s != null:
-			break
+	var s: AudioStream = _load_custom_stream(track, list)
+	if s == null:
+		for p in list:
+			s = _load_stream(str(p))
+			if s != null:
+				break
 	if s == null:
 		return
 	if s is AudioStreamOggVorbis:
 		(s as AudioStreamOggVorbis).loop = loop_track
+	elif s is AudioStreamMP3:
+		(s as AudioStreamMP3).loop = loop_track
 	if _music_tween != null and _music_tween.is_running():
 		_music_tween.kill()
 	_cur_track = track
 	_music_should_loop = loop_track
+	if _music_muted:
+		_music_fade.stop()
+		_music.stream = s
+		_music.volume_db = -80.0
+		_music.play()
+		_music.stream_paused = true
+		return
 
 	var do_fade: bool = fade_sec > 0.05 and _music.playing and _music.stream != null
 	if do_fade:
@@ -321,6 +417,8 @@ func play_music(track: String, loop_track: bool = true, fade_sec: float = 0.85) 
 		_music.play()
 
 func play_stinger(kind: String, vol_db: float = -5.5) -> void:
+	if _music_muted:
+		return
 	var p: String = str(STINGER_MAP.get(kind, ""))
 	if p.is_empty():
 		return

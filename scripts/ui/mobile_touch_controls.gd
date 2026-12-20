@@ -242,12 +242,12 @@ func _compute_layout() -> Dictionary:
 	var boost_rect := Rect2(right_x0, main_y, boost_w, main_h)
 	var repair_rect := Rect2(right_x0 + boost_w + gap, main_y, repair_w, main_h)
 
-	# Compact utility pills directly above both main rows
+	# Compact utility pills directly above both main rows (icon-only vector HUD)
 	var l_pill_w: float = (col_w - gap * 2.0) / 3.0
 	var left_utils: Array[Dictionary] = [
-		{"id": "orbit", "label": "ORBIT", "rect": Rect2(left_x0, util_y, l_pill_w, util_h)},
-		{"id": "lights", "label": "LIGHT", "rect": Rect2(left_x0 + l_pill_w + gap, util_y, l_pill_w, util_h)},
-		{"id": "zoom", "label": "ZOOM", "rect": Rect2(left_x0 + (l_pill_w + gap) * 2.0, util_y, l_pill_w, util_h)},
+		{"id": "orbit", "rect": Rect2(left_x0, util_y, l_pill_w, util_h)},
+		{"id": "lights", "rect": Rect2(left_x0 + l_pill_w + gap, util_y, l_pill_w, util_h)},
+		{"id": "zoom", "rect": Rect2(left_x0 + (l_pill_w + gap) * 2.0, util_y, l_pill_w, util_h)},
 	]
 
 	var has_wings: bool = (_player != null and is_instance_valid(_player) and _player.has_foldable_wings())
@@ -255,20 +255,19 @@ func _compute_layout() -> Dictionary:
 	if has_wings:
 		var r_pill_w: float = (col_w - gap * 2.0) / 3.0
 		right_utils = [
-			{"id": "cam", "label": "CAM", "rect": Rect2(right_x0, util_y, r_pill_w, util_h)},
-			{"id": "link", "label": "LINK", "rect": Rect2(right_x0 + r_pill_w + gap, util_y, r_pill_w, util_h)},
-			{"id": "wings", "label": "WINGS", "rect": Rect2(right_x0 + (r_pill_w + gap) * 2.0, util_y, r_pill_w, util_h)},
+			{"id": "cam", "rect": Rect2(right_x0, util_y, r_pill_w, util_h)},
+			{"id": "link", "rect": Rect2(right_x0 + r_pill_w + gap, util_y, r_pill_w, util_h)},
+			{"id": "wings", "rect": Rect2(right_x0 + (r_pill_w + gap) * 2.0, util_y, r_pill_w, util_h)},
 		]
 	else:
 		var r_pill_w2: float = (col_w - gap) * 0.5
 		right_utils = [
-			{"id": "cam", "label": "CAM", "rect": Rect2(right_x0, util_y, r_pill_w2, util_h)},
-			{"id": "link", "label": "LINK", "rect": Rect2(right_x0 + r_pill_w2 + gap, util_y, r_pill_w2, util_h)},
+			{"id": "cam", "rect": Rect2(right_x0, util_y, r_pill_w2, util_h)},
+			{"id": "link", "rect": Rect2(right_x0 + r_pill_w2 + gap, util_y, r_pill_w2, util_h)},
 		]
 
-	# Top-bar pause button geometry (drawn by MobileTouchControls when standalone without FlightHUD;
-	# when FlightHUD is present, FlightHUD owns the pinned || PAUSE top-bar button and _in_excluded_hud_zone protects it)
-	var pause_rect := Rect2(w - 118.0, 10.0, 102.0, 38.0)
+	# Standalone compact icon pause button (when FlightHUD is absent)
+	var pause_rect := Rect2(w - 60.0, 10.0, 46.0, 40.0)
 
 	return {
 		"w": w,
@@ -631,29 +630,38 @@ class _TouchOverlayCanvas extends Control:
 		draw_circle(knob_c - Vector2(knob_r * 0.26, knob_r * 0.26), knob_r * 0.30, Color(1.0, 1.0, 1.0, 0.38 if active else 0.24))
 		draw_arc(knob_c, knob_r, 0.0, TAU, 32, Color(1.0, 1.0, 1.0, 0.78 if active else 0.52), 1.6, true)
 
-		# Bottom tag label inside ring
-		var tag_y: float = center.y + rad - 10.0
-		draw_string(font, Vector2(center.x - rad, tag_y), tag_text, HORIZONTAL_ALIGNMENT_CENTER, int(rad * 2.0), 10, Color(rim_col.r, rim_col.g, rim_col.b, 0.74))
+		# Bottom icon + numeric badge inside ring (zero text labels)
+		var tag_y: float = center.y + rad - 13.0
+		var rim_dim := Color(rim_col.r, rim_col.g, rim_col.b, 0.80)
+		if show_thr_arc:
+			if tag_text == "walker":
+				SwUiTheme.draw_hud_icon(self, "walker", Vector2(center.x, tag_y), 6.5, rim_dim, 0)
+			else:
+				SwUiTheme.draw_hud_icon(self, "throttle", Vector2(center.x - 18.0, tag_y), 5.0, rim_dim, 0)
+				draw_string(font, Vector2(center.x - 10.0, tag_y + 4.0), tag_text, HORIZONTAL_ALIGNMENT_LEFT, 48, 10, rim_dim)
+		else:
+			if tag_text == "orbit":
+				SwUiTheme.draw_hud_icon(self, "orbit", Vector2(center.x, tag_y), 6.5, rim_dim, 0)
+			else:
+				SwUiTheme.draw_hud_icon(self, "aim", Vector2(center.x, tag_y), 6.5, rim_dim, 1 if tag_text == "1" else 0)
 
-	func _draw_glyph_fire(c: Vector2, col: Color) -> void:
-		draw_arc(c, 7.0, 0.0, TAU, 20, col, 1.5, true)
-		draw_line(c + Vector2(-10.0, 0.0), c + Vector2(-4.0, 0.0), col, 1.6)
-		draw_line(c + Vector2(4.0, 0.0), c + Vector2(10.0, 0.0), col, 1.6)
-		draw_line(c + Vector2(0.0, -10.0), c + Vector2(0.0, -4.0), col, 1.6)
-		draw_line(c + Vector2(0.0, 4.0), c + Vector2(0.0, 10.0), col, 1.6)
-		draw_circle(c, 2.0, col)
-
-	func _draw_glyph_boost(c: Vector2, col: Color) -> void:
-		draw_polyline(PackedVector2Array([c + Vector2(-6.0, 3.0), c + Vector2(0.0, -4.0), c + Vector2(6.0, 3.0)]), col, 1.8, true)
-		draw_polyline(PackedVector2Array([c + Vector2(-6.0, 8.0), c + Vector2(0.0, 1.0), c + Vector2(6.0, 8.0)]), col, 1.6, true)
-
-	func _draw_glyph_torp(c: Vector2, col: Color) -> void:
-		draw_polyline(PackedVector2Array([c + Vector2(0.0, -8.0), c + Vector2(5.5, 1.0), c + Vector2(2.5, 6.5), c + Vector2(-2.5, 6.5), c + Vector2(-5.5, 1.0), c + Vector2(0.0, -8.0)]), col, 1.6, true)
-		draw_circle(c + Vector2(0.0, -1.0), 1.8, col)
-
-	func _draw_glyph_repair(c: Vector2, col: Color) -> void:
-		draw_rect(Rect2(c.x - 2.0, c.y - 7.0, 4.0, 14.0), col, true)
-		draw_rect(Rect2(c.x - 7.0, c.y - 2.0, 14.0, 4.0), col, true)
+	func _resolve_ability_icon(raw_lbl: String, fallback_key: String) -> String:
+		var up: String = raw_lbl.to_upper()
+		if "BEAM" in up:
+			return "beam"
+		if "SEISM" in up:
+			return "seismic"
+		if "RAPID" in up:
+			return "rapid"
+		if "BOOST" in up:
+			return "boost"
+		if "REPAIR" in up or "HEAL" in up:
+			return "repair"
+		if "TORP" in up or "MISSILE" in up:
+			return "torp"
+		if fallback_key == "torpedo":
+			return "torp"
+		return fallback_key
 
 	func _draw() -> void:
 		if ctrl == null or not ctrl.visible:
@@ -663,9 +671,10 @@ class _TouchOverlayCanvas extends Control:
 		var g := ctrl._compute_layout()
 		var s_rad: float = float(g["stick_rad"])
 
-		# 1. Left Dual Stick (Cyan: Throttle + Roll)
+		# 1. Left Dual Stick (Cyan: Throttle + Roll) - icon + numeric percent only
 		var left_c: Vector2 = g["left_c"]
-		var thr_tag: String = "WALK" if (p != null and is_instance_valid(p) and p.is_vulture_walking()) else ("THR %d%%" % int(round(ctrl._out_throttle * 100.0)))
+		var is_walking: bool = (p != null and is_instance_valid(p) and p.is_vulture_walking())
+		var thr_tag: String = "walker" if is_walking else ("%d%%" % int(round(ctrl._out_throttle * 100.0)))
 		_draw_vector_stick(
 			left_c, s_rad, ctrl._left_raw, ctrl._left_finger != -1,
 			Color(0.569, 0.878, 1.0, 1.0),
@@ -674,11 +683,11 @@ class _TouchOverlayCanvas extends Control:
 			thr_tag, font, true, ctrl._out_throttle
 		)
 
-		# 2. Right Dual Stick (Amber-Gold: Precision Aim / Free Orbit)
+		# 2. Right Dual Stick (Amber-Gold: Precision Aim / Free Orbit) - icon only
 		var right_c: Vector2 = g["right_c"]
 		var is_orb: bool = (p != null and is_instance_valid(p) and p.is_free_orbit_active())
 		var aa_on: bool = SquadronState.has_method("should_use_touch_auto_aim") and SquadronState.should_use_touch_auto_aim()
-		var aim_tag: String = "ORBIT" if is_orb else ("AIM [AUTO]" if aa_on else "AIM")
+		var aim_tag: String = "orbit" if is_orb else ("1" if aa_on else "0")
 		_draw_vector_stick(
 			right_c, s_rad, ctrl._right_raw, ctrl._right_finger != -1,
 			Color(1.0, 0.847, 0.451, 1.0),
@@ -700,7 +709,7 @@ class _TouchOverlayCanvas extends Control:
 			heat_f = clampf(float(p.weapon_heat), 0.0, 1.0)
 			overh = bool(p.overheated)
 
-		# 3. Primary FIRE Button (Crimson Order42 chamfered button with live heat bar)
+		# 3. Primary Fire Button (icon-only crosshair / overheat emblem + live heat bar)
 		var fire_r: Rect2 = g["fire_rect"]
 		var f_on: bool = ctrl._fire_finger != -1
 		var heat_col: Color = Color(1.0, 0.22, 0.18) if overh else (Color(1.0, 0.72, 0.24) if heat_f > 0.65 else Color(1.0, 0.48, 0.44))
@@ -711,21 +720,19 @@ class _TouchOverlayCanvas extends Control:
 			f_on, overh,
 			heat_f, heat_col, 7.0
 		)
-		var f_icon_c := Vector2(fire_r.position.x + 20.0, fire_r.position.y + fire_r.size.y * 0.48)
-		_draw_glyph_fire(f_icon_c, Color.WHITE)
-		var f_lbl: String = "HEAT" if overh else "FIRE"
-		draw_string(font, Vector2(fire_r.position.x + 30.0, fire_r.position.y + fire_r.size.y * 0.58), f_lbl, HORIZONTAL_ALIGNMENT_CENTER, int(fire_r.size.x - 36.0), 14, Color.WHITE)
+		var f_center := fire_r.position + Vector2(fire_r.size.x * 0.5, fire_r.size.y * 0.45)
+		SwUiTheme.draw_hud_icon(self, "overheat" if overh else "fire", f_center, minf(fire_r.size.y * 0.30, 13.0), Color.WHITE, 0)
 
-		# 4. Ability Buttons: TORPEDO (amber), BOOST (cyan gradient), REPAIR/AUX (emerald/gold)
+		# 4. Ability Buttons: icon-only + cooldown bar (+ compact numeric seconds only when cooling)
 		var ab_defs: Array[Dictionary] = [
-			{"key": "torpedo", "slot": int(ab_map["torpedo"]), "rect": g["torp_rect"], "bg": Color(0.72, 0.49, 0.10, 0.58), "bdr": Color(1.0, 0.86, 0.37, 0.82), "glyph": "torp"},
-			{"key": "boost", "slot": int(ab_map["boost"]), "rect": g["boost_rect"], "bg": Color(0.08, 0.48, 0.72, 0.68), "bdr": Color(0.44, 0.96, 1.0, 0.90), "glyph": "boost"},
-			{"key": "repair", "slot": int(ab_map["repair"]), "rect": g["repair_rect"], "bg": Color(0.09, 0.46, 0.30, 0.60), "bdr": Color(0.32, 0.95, 0.58, 0.84), "glyph": "repair"},
+			{"key": "torpedo", "slot": int(ab_map["torpedo"]), "rect": g["torp_rect"], "bg": Color(0.72, 0.49, 0.10, 0.58), "bdr": Color(1.0, 0.86, 0.37, 0.82)},
+			{"key": "boost", "slot": int(ab_map["boost"]), "rect": g["boost_rect"], "bg": Color(0.08, 0.48, 0.72, 0.68), "bdr": Color(0.44, 0.96, 1.0, 0.90)},
+			{"key": "repair", "slot": int(ab_map["repair"]), "rect": g["repair_rect"], "bg": Color(0.09, 0.46, 0.30, 0.60), "bdr": Color(0.32, 0.95, 0.58, 0.84)},
 		]
 		for ad in ab_defs:
 			var slot: int = int(ad["slot"])
 			var rect_a: Rect2 = ad["rect"]
-			var sp: Dictionary = specs[slot] if slot < specs.size() else {"label": str(ad["key"]).to_upper(), "max_cd": 8.0, "active": false}
+			var sp: Dictionary = specs[slot] if slot < specs.size() else {"label": str(ad["key"]), "max_cd": 8.0, "active": false}
 			var cd_v: float = float(cds[slot]) if slot < cds.size() else 0.0
 			var max_cd: float = maxf(0.1, float(sp.get("max_cd", 8.0)))
 			var ready: bool = cd_v <= 0.05
@@ -734,64 +741,62 @@ class _TouchOverlayCanvas extends Control:
 			var fill_f: float = 1.0 if ready else clampf(1.0 - cd_v / max_cd, 0.0, 1.0)
 			var bg_c: Color = ad["bg"]
 			var bd_c: Color = ad["bdr"]
-			if str(sp.get("label", "")) == "RAPID":
+			var raw_lbl: String = str(sp.get("label", ""))
+			if raw_lbl.to_upper() == "RAPID":
 				bg_c = Color(0.68, 0.50, 0.10, 0.62)
 				bd_c = Color(1.0, 0.86, 0.34, 0.86)
 			_draw_chamfer_btn(rect_a, bg_c, bd_c, act or pressed_a, not ready and not act, fill_f, bd_c, 6.0)
-			var g_kind: String = str(ad["glyph"])
-			var ic := Vector2(rect_a.position.x + 16.0, rect_a.position.y + rect_a.size.y * 0.47)
-			if g_kind == "boost":
-				_draw_glyph_boost(ic, Color.WHITE if ready or act else SwUiTheme.TEXT_MUTED)
-			elif g_kind == "torp":
-				_draw_glyph_torp(ic, Color.WHITE if ready or act else SwUiTheme.TEXT_MUTED)
-			else:
-				_draw_glyph_repair(ic, Color.WHITE if ready or act else SwUiTheme.TEXT_MUTED)
-			var raw_lbl: String = str(sp.get("label", "SKL")).to_upper()
-			if raw_lbl == "TORPEDO":
-				raw_lbl = "TORP"
-			elif raw_lbl == "SEISMIC":
-				raw_lbl = "SEISM"
-			var disp_lbl: String = raw_lbl if (ready or act) else ("%.0fs" % ceilf(cd_v))
-			draw_string(font, Vector2(rect_a.position.x + 24.0, rect_a.position.y + rect_a.size.y * 0.56), disp_lbl, HORIZONTAL_ALIGNMENT_CENTER, int(rect_a.size.x - 28.0), 11, Color.WHITE if (ready or act) else SwUiTheme.TEXT_MUTED)
+			var ic_kind: String = _resolve_ability_icon(raw_lbl, str(ad["key"]))
+			var ic_col: Color = Color.WHITE if (ready or act) else SwUiTheme.TEXT_MUTED
+			var ic_center := rect_a.position + Vector2(rect_a.size.x * 0.5, rect_a.size.y * 0.45)
+			SwUiTheme.draw_hud_icon(self, ic_kind, ic_center, minf(rect_a.size.y * 0.28, 12.0), ic_col, 0)
+			if not ready and not act:
+				draw_string(font, Vector2(rect_a.position.x + rect_a.size.x - 22.0, rect_a.position.y + 13.0), "%d" % int(ceilf(cd_v)), HORIZONTAL_ALIGNMENT_RIGHT, 17, 11, SwUiTheme.HOLO_WHITE)
 
-		# 5. Compact Utility Pills (LINK, LIGHT, ZOOM, CAM, ORBIT, WINGS/WALKER)
+		# 5. Compact Utility Pills (pure vector icons reflecting live state)
 		for plist in [g["left_utils"], g["right_utils"]]:
 			for u in (plist as Array):
 				var uid: String = str(u["id"])
 				var ur: Rect2 = u["rect"]
 				var active_u: bool = (uid in ctrl._pressed_btns.values())
-				var lbl: String = str(u["label"])
+				var ic_k: String = uid
+				var ic_state: int = 0
 				if p != null and is_instance_valid(p):
 					if uid == "zoom":
 						active_u = ctrl._out_zoom
 					elif uid == "link":
 						var lm: int = int(p.fire_link_mode)
-						lbl = "1X" if lm == 0 else ("2X" if lm == 1 else "4X")
-						lbl = "LNK " + lbl
+						ic_state = lm
 						active_u = lm > 0
 					elif uid == "lights":
 						active_u = bool(p.get("headlights_enabled"))
+						ic_state = 1 if active_u else 0
 					elif uid == "cam":
-						lbl = SquadronState.get_cam_mode_label(int(p.cam_mode)).left(4)
+						var cm_i: int = int(p.cam_mode)
+						ic_k = "cam_far" if cm_i == 0 else ("cam_near" if cm_i == 1 else "cam_cockpit")
+						ic_state = cm_i
 					elif uid == "orbit":
 						active_u = p.is_free_orbit_active()
 					elif uid == "wings":
 						if p.is_vulture_walking():
-							lbl = "FLY"
+							ic_k = "walker"
+							ic_state = 1
 							active_u = true
 						elif p.ship_id == "vulture" or p.ship_id == "vulture_tpm":
-							lbl = "WALK"
+							ic_k = "walker"
+							ic_state = 0
 							active_u = bool(p.get("_wings_folded"))
 						else:
-							lbl = "WING"
+							ic_k = "wings"
+							ic_state = 1 if bool(p.get("_wings_folded")) else 0
 							active_u = bool(p.get("_wings_folded"))
 				var pill_bdr := Color(0.37, 0.85, 1.0, 0.72) if active_u else Color(0.37, 0.85, 1.0, 0.36)
 				_draw_chamfer_btn(ur, Color(0.039, 0.063, 0.102, 0.72), pill_bdr, active_u, false, -1.0, pill_bdr, 4.5)
-				draw_string(font, Vector2(ur.position.x + 2.0, ur.position.y + ur.size.y * 0.64), lbl, HORIZONTAL_ALIGNMENT_CENTER, int(ur.size.x - 4.0), 10, Color.WHITE if active_u else SwUiTheme.TEXT_SOFT)
+				SwUiTheme.draw_hud_icon(self, ic_k, ur.position + ur.size * 0.5, minf(ur.size.y * 0.34, 10.5), Color.WHITE if active_u else SwUiTheme.TEXT_SOFT, ic_state)
 
-		# 6. Standalone top-bar || PAUSE button when rendered without FlightHUD
+		# 6. Standalone compact icon pause button when rendered without FlightHUD
 		if bool(g["show_local_pause"]):
 			var pr: Rect2 = g["pause_rect"]
 			var p_act: bool = "pause" in ctrl._pressed_btns.values()
 			_draw_chamfer_btn(pr, Color(0.76, 0.46, 0.12, 0.88), SwUiTheme.AMBER_SOFT, p_act, false, -1.0, SwUiTheme.AMBER_SOFT, 5.0)
-			draw_string(font, Vector2(pr.position.x + 2.0, pr.position.y + pr.size.y * 0.64), "|| PAUSE", HORIZONTAL_ALIGNMENT_CENTER, int(pr.size.x - 4.0), 12, Color.WHITE)
+			SwUiTheme.draw_hud_icon(self, "pause", pr.position + pr.size * 0.5, 10.5, Color.WHITE, 0)

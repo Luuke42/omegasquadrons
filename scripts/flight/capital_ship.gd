@@ -75,7 +75,7 @@ const CAPITAL_HARDPOINTS: Dictionary = {
 	],
 	"cr90.glb": [
 		{"name": "DORSAL TURRET", "part_glb": "res://assets/og/turret_2.glb", "tint": Color(0.58, 0.62, 0.66), "pos": Vector3(0.0, 0.036, 0.0), "part_ext": 0.052, "y_embed": 0.18, "hp": 180.0, "shield_gen": false},
-		{"name": "COMMS ARRAY", "part_kind": "blister_gen", "tint": Color(0.58, 0.62, 0.66), "pos": Vector3(0.0, 0.114, 0.25), "part_ext": 0.048, "y_embed": 0.18, "hp": 180.0, "shield_gen": true},
+		{"name": "COMMS ARRAY", "part_kind": "blister_gen", "tint": Color(0.58, 0.62, 0.66), "pos": Vector3(0.0, 0.044, 0.22), "part_ext": 0.048, "y_embed": 0.22, "hp": 180.0, "shield_gen": true},
 	],
 	"nebulon-b.glb": [
 		{"name": "FWD SHIELD GEN", "part_kind": "blister_gen", "tint": Color(0.56, 0.60, 0.66), "pos": Vector3(0.0, 0.175, 0.25), "part_ext": 0.048, "y_embed": 0.18, "hp": 200.0, "shield_gen": true},
@@ -167,6 +167,7 @@ var _dying: bool = false
 var _death_t: float = 0.0
 var _death_boom_cd: float = 0.0
 var _extent: float = 400.0
+var min_sink_y: float = -99999.0
 var _glb_path: String = ""
 var _hull_root: Node3D = null
 var _model_root: Node3D = null
@@ -493,7 +494,8 @@ func _process(delta: float) -> void:
 		_death_t += delta
 		_death_boom_cd -= delta
 		rotation.z += delta * 0.08
-		position.y -= delta * 18.0
+		if position.y > min_sink_y:
+			position.y = maxf(min_sink_y, position.y - delta * 18.0)
 		if _death_boom_cd <= 0.0 and _vfx != null:
 			_death_boom_cd = randf_range(0.35, 0.72)
 			var off := Vector3(randf_range(-_extent * 0.28, _extent * 0.28), randf_range(-_extent * 0.08, _extent * 0.12), randf_range(-_extent * 0.30, _extent * 0.30))

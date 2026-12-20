@@ -505,6 +505,8 @@ HERO_CAPITAL_GLBS = {
     "shield-gate.glb", "atact.glb", "atst.glb", "scarif_citadel.glb",
     "scarif_citadel_podium.glb", "scarif_landing_pad.glb", "scarif_transit_bunker.glb",
     "scarif_shore_turret.glb", "scarif_coastal_spire.glb", "scarif_causeway_seg.glb",
+    "cr90.glb", "nebulon-b.glb", "mc40.glb", "hammerhead.glb", "gr75.glb",
+    "ds_turbolaser_xx9.glb",
 }
 
 
@@ -638,7 +640,12 @@ def process_single_glb(path: str, rel: str, apply_changes: bool) -> dict:
     fname_low = os.path.basename(path).lower()
     is_hero_ship = fname_low in HERO_PLAYABLE_SHIP_GLBS
     is_hero_cap = fname_low in HERO_CAPITAL_GLBS
-    if is_hero_ship:
+    is_lucrehulk = fname_low in ("lucrehulk.glb", "lucrehulk_ep1_flyable.glb", "cr90.glb")
+    if is_lucrehulk:
+        base_max = 1536
+        sec_max = 1024
+        jpeg_q = 86
+    elif is_hero_ship:
         base_max = 1024
         sec_max = 512
         jpeg_q = 86
