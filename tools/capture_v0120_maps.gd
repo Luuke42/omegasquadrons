@@ -74,7 +74,6 @@ func _run() -> void:
 		["star_forge", "old_republic", "alliance", "aurek", "v0120_04_star_forge.png", Vector3(-60.0, 140.0, 320.0), Vector3(0.0, 20.0, -2100.0), 68.0],
 		["geonosis_rings", "clone_wars", "alliance", "delta7", "v0120_05_geonosis_rings.png", Vector3(-35.0, 145.0, 280.0), Vector3(45.0, 112.0, -320.0), 66.0],
 		["mustafar", "clone_wars", "alliance", "eta2_mustafar", "v0120_06_mustafar.png", Vector3(40.0, 82.0, 260.0), Vector3(-110.0, -65.0, -680.0), 68.0],
-		["ds2_reactor", "gcw", "alliance", "falcon", "v0120_07_ds2_reactor_core.png", Vector3(0.0, 128.0, 360.0), Vector3(0.0, 120.0, -60.0), 76.0],
 		["vong_coruscant", "sequel", "alliance", "xj_wing", "v0120_08_vong_worldship.png", Vector3(-45.0, 160.0, 260.0), Vector3(0.0, 180.0, -1550.0), 68.0],
 		["starkiller_base", "sequel", "alliance", "xwing_t70", "v0120_09_starkiller_base.png", Vector3(-45.0, 175.0, 340.0), Vector3(0.0, 120.0, -1960.0), 68.0],
 		["supremacy_dqar", "sequel", "alliance", "xwing_t70", "v0120_10_supremacy_dqar.png", Vector3(-80.0, 220.0, 320.0), Vector3(0.0, 125.0, -1420.0), 68.0],

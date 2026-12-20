@@ -16,6 +16,9 @@ var _tab_buttons: Dictionary = {}
 var _tab_order: Array[String] = []
 var _active_tab: String = "assault"
 var _primary_launch_btn: Button = null
+var _launch_dock: PanelContainer = null
+var _floating_launch_btn: Button = null
+var _floating_launch_cb: Callable = Callable()
 var _display_btn: Button = null
 var _last_fs_state: bool = false
 var _selected_battle_idx: int = 4
@@ -95,6 +98,8 @@ var _launch_preview_mode: bool = false
 var _ship_base_y: float = 0.0
 var _ship_base_pos: Vector3 = Vector3(1.8, 0.0, 3.5)
 var _hangar_hero_node: Node3D = null
+var _hangar_landed_rot_p1: Vector3 = Vector3.ZERO
+var _hangar_landed_y_p1: float = 0.0
 var _hangar_hero_ext_p1: float = 12.5
 var _hangar_hero_top_p1: float = 3.2
 var _hangar_astromech: Node3D = null
@@ -103,6 +108,8 @@ var _hangar_astro_target: float = 0.0
 var _hangar_astro_rng := RandomNumberGenerator.new()
 var _ship_pivot_p2: Node3D = null
 var _hangar_hero_p2: Node3D = null
+var _hangar_landed_rot_p2: Vector3 = Vector3.ZERO
+var _hangar_landed_y_p2: float = 0.0
 var _hangar_ship_id_p2: String = ""
 var _hangar_hero_ext_p2: float = 12.5
 var _hangar_hero_top_p2: float = 3.2
@@ -1299,6 +1306,7 @@ func _start_hangar_launch(target_scene: String) -> void:
 		_galaxy_overlay.visible = false
 	if _update_overlay != null:
 		_update_overlay.visible = false
+	_sync_launch_dock_visibility()
 	FlightAudio.set_hangar_ambience(false)
 	FlightAudio.play_sfx("sfoils", -9.0)
 	FlightAudio.play_sfx("afterburner", -6.5)
@@ -1335,14 +1343,20 @@ func _apply_launch_frame(t: float) -> void:
 	var yaw_u: float = clampf(t / 1.05, 0.0, 1.0)
 	var yaw_e: float = yaw_u * yaw_u * (3.0 - 2.0 * yaw_u)
 	var acc_u: float = clampf((t - 0.78) / 2.07, 0.0, 1.0)
+	var rot_u: float = clampf((t - 0.55) / 1.25, 0.0, 1.0)
+	var rot_e: float = rot_u * rot_u * (3.0 - 2.0 * rot_u)
+	var extra_lift1: float = 3.8 if _hangar_landed_rot_p1 != Vector3.ZERO else 0.0
+	var extra_lift2: float = 3.8 if _hangar_landed_rot_p2 != Vector3.ZERO else 0.0
 	var form_half_x: float = clampf((_hangar_hero_ext_p1 + _hangar_hero_ext_p2) * 0.22, 3.6, 8.0)
 	var ship_x: float = lerpf(_ship_base_pos.x, -form_half_x if is_dual else 0.0, cx_e)
 	var ship_z: float = _ship_base_pos.z - pow(acc_u, 2.45) * 95.5
-	var ship_y: float = _ship_base_y + lift_e * 3.8 + acc_u * 1.4
+	var ship_y: float = _ship_base_y + lift_e * (3.8 + extra_lift1) + acc_u * 1.4
 	_ship_pivot.position = Vector3(ship_x, ship_y, ship_z)
 	_ship_pivot.rotation.y = lerp_angle(_launch_start_yaw, 0.0, yaw_e)
 	_ship_pivot.rotation.x = clampf(acc_u * 0.08, 0.0, 0.08)
 	_ship_pivot.rotation.z = sin(t * 20.0) * 0.012 * acc_u
+	if _hangar_hero_node != null and is_instance_valid(_hangar_hero_node) and _hangar_landed_rot_p1 != Vector3.ZERO:
+		_hangar_hero_node.rotation_degrees = _hangar_landed_rot_p1.lerp(Vector3.ZERO, rot_e)
 	if _hangar_wing_pivots.size() > 0:
 		if ShipCatalog.is_landing_only_wing_ship(SquadronState.selected_ship_id):
 			var uf1: float = 1.0 - clampf((t - 1.55) / 1.00, 0.0, 1.0)
@@ -1364,11 +1378,13 @@ func _apply_launch_frame(t: float) -> void:
 	if is_dual:
 		var p2_x: float = lerpf(_ship_base_pos_p2.x, form_half_x, cx_e)
 		var p2_z: float = lerpf(_ship_base_pos_p2.z, _ship_base_pos.z + 0.5, cx_e) - pow(acc_u, 2.45) * 95.5
-		var p2_y: float = _ship_base_y_p2 + lift_e * 3.9 + acc_u * 1.4
+		var p2_y: float = _ship_base_y_p2 + lift_e * (3.9 + extra_lift2) + acc_u * 1.4
 		_ship_pivot_p2.position = Vector3(p2_x, p2_y, p2_z)
 		_ship_pivot_p2.rotation.y = lerp_angle(_launch_start_yaw_p2, 0.0, yaw_e)
 		_ship_pivot_p2.rotation.x = clampf(acc_u * 0.08, 0.0, 0.08)
 		_ship_pivot_p2.rotation.z = sin(t * 20.0 + 1.1) * 0.012 * acc_u
+		if _hangar_hero_p2 != null and is_instance_valid(_hangar_hero_p2) and _hangar_landed_rot_p2 != Vector3.ZERO:
+			_hangar_hero_p2.rotation_degrees = _hangar_landed_rot_p2.lerp(Vector3.ZERO, rot_e)
 		if _hangar_wing_pivots_p2.size() > 0:
 			if ShipCatalog.is_landing_only_wing_ship(_hangar_ship_id_p2):
 				var uf2: float = 1.0 - clampf((t - 1.55) / 1.00, 0.0, 1.0)
@@ -1422,6 +1438,7 @@ func set_hangar_launch_preview(t_sec: float = 1.85) -> void:
 		_galaxy_overlay.visible = false
 	if _update_overlay != null:
 		_update_overlay.visible = false
+	_sync_launch_dock_visibility()
 	if _launch_engine_light == null:
 		_launch_engine_light = OmniLight3D.new()
 		_launch_engine_light.light_color = Color(0.54, 0.86, 1.0)
@@ -1578,6 +1595,15 @@ func _refresh_hangar_layout() -> void:
 				_cam.near = 0.1
 				_cam.look_at_from_position(_hangar_ext_cam_pos, _hangar_ext_cam_look, Vector3.UP)
 
+func _get_hangar_landed_rot_deg(ship_id: String) -> Vector3:
+	match ship_id:
+		"bwing":
+			return Vector3(0.0, 0.0, -90.0)
+		"firespray":
+			return Vector3(90.0, 0.0, 0.0)
+		_:
+			return Vector3.ZERO
+
 func _set_showcase_ship(ship_id: String) -> void:
 	for ch in _ship_pivot.get_children():
 		if ch != _launch_engine_light and ch != _p1_badge:
@@ -1593,6 +1619,8 @@ func _set_showcase_ship(ship_id: String) -> void:
 	_hangar_wings_folded = true
 	_hangar_fold_t = 1.0
 	_ship_pivot.add_child(hero)
+	_hangar_landed_rot_p1 = _get_hangar_landed_rot_deg(ship_id)
+	hero.rotation_degrees = _hangar_landed_rot_p1
 	_hangar_astromech = hero.find_child("AstromechDome", true, false) as Node3D
 	_hangar_astro_t = 1.6
 	_hangar_astro_target = 0.0
@@ -1604,6 +1632,7 @@ func _set_showcase_ship(ship_id: String) -> void:
 	var hb: AABB = ShipCatalog._calc_aabb(hero)
 	if hb.size.length_squared() > 0.0001:
 		hero.position.y += (0.04 - hb.position.y)
+	_hangar_landed_y_p1 = hero.position.y
 	if ship_id == "vulture" or ship_id == "vulture_tpm" or ship_id == "hyena":
 		_showcase_base_yaw_deg = 158.0 if ship_id == "hyena" else -168.0
 		_hangar_vulture_flight_y = hero.position.y
@@ -1647,6 +1676,8 @@ func _set_showcase_ship_p2(ship_id: String) -> void:
 	if not _hangar_wings_folded and not _hangar_wing_pivots_p2.is_empty():
 		ShipCatalog.set_wing_fold_amount(_hangar_wing_pivots_p2, _hangar_fold_t)
 	_ship_pivot_p2.add_child(hero)
+	_hangar_landed_rot_p2 = _get_hangar_landed_rot_deg(resolved_id)
+	hero.rotation_degrees = _hangar_landed_rot_p2
 	_hangar_astromech_p2 = hero.find_child("AstromechDome", true, false) as Node3D
 	_hangar_astro_t_p2 = 2.1
 	_hangar_astro_target_p2 = 0.0
@@ -1658,6 +1689,7 @@ func _set_showcase_ship_p2(ship_id: String) -> void:
 	var hb: AABB = ShipCatalog._calc_aabb(hero)
 	if hb.size.length_squared() > 0.0001:
 		hero.position.y += (0.04 - hb.position.y)
+	_hangar_landed_y_p2 = hero.position.y
 	if resolved_id == "vulture" or resolved_id == "vulture_tpm" or resolved_id == "hyena":
 		_showcase_base_yaw_deg_p2 = -162.0
 		_hangar_vulture_flight_y_p2 = hero.position.y
@@ -1843,7 +1875,7 @@ func _ensure_gamepad_focus() -> void:
 				if _is_descendant_of(cur, active_modal):
 					return
 			else:
-				if _is_descendant_of(cur, _ui_panel):
+				if _is_descendant_of(cur, _ui_panel) or (_launch_dock != null and _is_descendant_of(cur, _launch_dock)):
 					return
 
 	var target: Control = null
@@ -1960,6 +1992,42 @@ func _build_ui() -> void:
 	ps.content_margin_bottom = 8 if is_mob_ui else 16
 	_ui_panel.add_theme_stylebox_override("panel", ps)
 	ui.add_child(_ui_panel)
+
+	# Bottom-right floating Launch button (outside left scroll sidebar so zero scrolling needed)
+	_launch_dock = PanelContainer.new()
+	_launch_dock.name = "HangarLaunchDock"
+	_launch_dock.theme = SwUiTheme.build_theme()
+	_launch_dock.anchor_left = 1.0
+	_launch_dock.anchor_right = 1.0
+	_launch_dock.anchor_top = 1.0
+	_launch_dock.anchor_bottom = 1.0
+	_launch_dock.offset_left = -266 if is_mob_ui else -316
+	_launch_dock.offset_right = -12 if is_mob_ui else -36
+	_launch_dock.offset_top = -64 if is_mob_ui else -86
+	_launch_dock.offset_bottom = -10 if is_mob_ui else -28
+	var lps := SwUiTheme.make_panel_style(SwUiTheme.AMBER_ACCENT, 0.84, 0, 0, 2)
+	lps.content_margin_left = 4
+	lps.content_margin_right = 4
+	lps.content_margin_top = 4
+	lps.content_margin_bottom = 4
+	_launch_dock.add_theme_stylebox_override("panel", lps)
+	_floating_launch_btn = Button.new()
+	_floating_launch_btn.name = "HangarLaunchButton"
+	_floating_launch_btn.text = "DEPLOY TO BATTLE"
+	_floating_launch_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_floating_launch_btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_floating_launch_btn.custom_minimum_size = Vector2(0, 46 if is_mob_ui else 50)
+	_floating_launch_btn.clip_text = true
+	_floating_launch_btn.focus_mode = Control.FOCUS_ALL
+	_floating_launch_btn.add_theme_font_size_override("font_size", 16 if is_mob_ui else 17)
+	SwUiTheme.style_button(_floating_launch_btn, false, true)
+	_floating_launch_btn.pressed.connect(func():
+		if _floating_launch_cb.is_valid():
+			_floating_launch_cb.call()
+	)
+	_launch_dock.add_child(_floating_launch_btn)
+	ui.add_child(_launch_dock)
+	_primary_launch_btn = _floating_launch_btn
 
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 6 if is_mob_ui else 7)
@@ -2118,6 +2186,23 @@ func _build_ui() -> void:
 
 	_switch_tab("assault")
 
+func _want_launch_dock_visible() -> bool:
+	return not _launch_active and _ui_panel != null and _ui_panel.visible and (_galaxy_overlay == null or not _galaxy_overlay.visible) and (_update_overlay == null or not _update_overlay.visible)
+
+func _sync_launch_dock_visibility() -> void:
+	if _launch_dock != null:
+		_launch_dock.visible = _want_launch_dock_visible()
+
+func _set_hangar_launch_action(label_text: String, cb: Callable, active_style: bool = false) -> void:
+	if _floating_launch_btn == null:
+		return
+	_floating_launch_btn.text = label_text
+	_floating_launch_cb = cb
+	_floating_launch_btn.disabled = false
+	SwUiTheme.style_button(_floating_launch_btn, active_style, true)
+	_primary_launch_btn = _floating_launch_btn
+	_sync_launch_dock_visibility()
+
 func _style_btn(b: Button) -> void:
 	b.focus_mode = Control.FOCUS_ALL
 	b.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -2244,18 +2329,10 @@ func _build_missions_tab(is_mob_t: bool) -> void:
 	_mission_preview_brief.add_theme_font_size_override("font_size", 11)
 	p_vb.add_child(_mission_preview_brief)
 
-	_mission_launch_btn = Button.new()
-	_mission_launch_btn.text = "MISSION STARTEN"
-	_mission_launch_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_mission_launch_btn.custom_minimum_size = Vector2(0, 42 if is_mob_t else 40)
-	_mission_launch_btn.add_theme_font_size_override("font_size", 14 if is_mob_t else 15)
-	_mission_launch_btn.focus_mode = Control.FOCUS_ALL
-	SwUiTheme.style_button(_mission_launch_btn, false, true)
-	_mission_launch_btn.pressed.connect(func():
+	_set_hangar_launch_action("MISSION STARTEN", func():
 		_launch_selected_mission(_selected_mission_id)
 	)
-	_primary_launch_btn = _mission_launch_btn
-	p_vb.add_child(_mission_launch_btn)
+	_mission_launch_btn = _floating_launch_btn
 
 	_add_view_mode_row(_tab_content, "missions")
 
@@ -2402,17 +2479,9 @@ func _switch_tab(tab: String) -> void:
 					_switch_tab("explorer")
 				)
 				fac_row.add_child(fb)
-			var open_btn := Button.new()
-			open_btn.text = "OPEN GALAXY MAP (%d DESTINATIONS)" % ShipCatalog.GALAXY_PLANETS.size()
-			open_btn.custom_minimum_size = Vector2(0, 44)
-			if is_mob_t:
-				open_btn.add_theme_font_size_override("font_size", 13)
-				open_btn.clip_text = true
-			open_btn.focus_mode = Control.FOCUS_ALL
-			SwUiTheme.style_button(open_btn, false, true)
-			open_btn.pressed.connect(func(): _open_galaxy_map())
-			_primary_launch_btn = open_btn
-			_tab_content.add_child(open_btn)
+			_set_hangar_launch_action("OPEN GALAXY MAP (%d)" % ShipCatalog.GALAXY_PLANETS.size(), func():
+				_open_galaxy_map()
+			)
 			var sh_hdr := Label.new()
 			sh_hdr.text = "HANGAR STARSHIP SWITCHER (%d SHIPS)" % ShipCatalog.SHIPS.size()
 			sh_hdr.add_theme_color_override("font_color", SwUiTheme.AMBER_SOFT)
@@ -2509,21 +2578,14 @@ func _switch_tab(tab: String) -> void:
 			st_lbl.add_theme_font_size_override("font_size", 12)
 			_tab_content.add_child(st_lbl)
 
-			var xr_btn := Button.new()
-			xr_btn.text = "EXIT VR" if VRManager.vr_active else "START OPENXR VR (META QUEST)"
-			xr_btn.custom_minimum_size = Vector2(0, 44)
-			xr_btn.focus_mode = Control.FOCUS_ALL
-			xr_btn.pressed.connect(func():
+			_set_hangar_launch_action("EXIT VR" if VRManager.vr_active else "START OPENXR VR", func():
 				FlightAudio.play_sfx("ui_confirm", -9.0)
 				if VRManager.vr_active:
 					VRManager.disable_vr()
 				else:
 					VRManager.enable_openxr()
 				_switch_tab("vr")
-			)
-			SwUiTheme.style_button(xr_btn, VRManager.vr_active, true)
-			_primary_launch_btn = xr_btn
-			_tab_content.add_child(xr_btn)
+			, VRManager.vr_active)
 
 			var prev_btn := Button.new()
 			prev_btn.text = ("DISABLE " if VRManager.vr_cockpit_preview else "ENABLE ") + "VR COCKPIT PREVIEW (DESKTOP 6DOF)"
@@ -2664,14 +2726,7 @@ func _switch_tab(tab: String) -> void:
 			q_lbl.add_theme_color_override("font_color", Color(0.80, 0.90, 0.98))
 			_tab_content.add_child(q_lbl)
 
-			var launch_rot := Button.new()
-			launch_rot.text = "START 6v6 ROTATING ROOM (BOT BACKFILL)"
-			launch_rot.custom_minimum_size = Vector2(0, 44)
-			if is_mob_t:
-				launch_rot.add_theme_font_size_override("font_size", 13)
-				launch_rot.clip_text = true
-			launch_rot.focus_mode = Control.FOCUS_ALL
-			launch_rot.pressed.connect(func():
+			_set_hangar_launch_action("START 6v6 BATTLE", func():
 				FlightAudio.play_sfx("ui_confirm", -8.0)
 				SquadronState.mp_rotating_mode = true
 				SquadronState.mp_online_match = false
@@ -2685,9 +2740,6 @@ func _switch_tab(tab: String) -> void:
 					SquadronState.selected_ship_id = str(first_t["ship"])
 				_start_hangar_launch("res://scenes/starfighter_battle.tscn")
 			)
-			SwUiTheme.style_button(launch_rot, false, true)
-			_primary_launch_btn = launch_rot
-			_tab_content.add_child(launch_rot)
 
 			var url_edit := LineEdit.new()
 			url_edit.text = SquadronState.mp_server_url
@@ -2902,6 +2954,7 @@ func _close_galaxy_map() -> void:
 func show_galaxy_map(vis: bool) -> void:
 	_galaxy_overlay.visible = vis
 	_ui_panel.visible = not vis
+	_sync_launch_dock_visibility()
 	call_deferred("_ensure_gamepad_focus")
 
 func _make_update_info_row(parent: VBoxContainer, key_text: String) -> Label:
@@ -3172,6 +3225,7 @@ func _open_update_dialog(auto_check: bool = true) -> void:
 	if _update_overlay == null:
 		return
 	_update_overlay.visible = true
+	_sync_launch_dock_visibility()
 	var upd := get_node_or_null("/root/AppUpdater")
 	if upd != null:
 		_sync_update_ui(upd.get_info())
@@ -3182,6 +3236,7 @@ func _open_update_dialog(auto_check: bool = true) -> void:
 func _close_update_dialog() -> void:
 	if _update_overlay != null:
 		_update_overlay.visible = false
+	_sync_launch_dock_visibility()
 	call_deferred("_ensure_gamepad_focus")
 
 func set_update_dialog_preview(on: bool, sim_latest: String = "0.15.0") -> void:
@@ -3639,21 +3694,13 @@ func _build_battle_selector_tab() -> void:
 	sp_row.add_child(sp_setup)
 	_add_view_mode_row(_tab_content, "assault")
 
-	# 7. Primary Deploy Button
-	var deploy_btn := Button.new()
-	deploy_btn.text = "DEPLOY 2P SPLITSCREEN" if SquadronState.splitscreen_enabled else "DEPLOY TO BATTLE"
-	deploy_btn.custom_minimum_size = Vector2(0, 46 if is_mob_b else 38)
-	deploy_btn.focus_mode = Control.FOCUS_ALL
-	SwUiTheme.style_button(deploy_btn, false, true)
-	deploy_btn.add_theme_font_size_override("font_size", 17 if is_mob_b else 15)
-	deploy_btn.pressed.connect(func():
+	# 7. Primary Deploy Button (anchored bottom-right outside scroll sidebar)
+	_set_hangar_launch_action("DEPLOY 2P SPLITSCREEN" if SquadronState.splitscreen_enabled else "DEPLOY TO BATTLE", func():
 		FlightAudio.play_sfx("ui_confirm", -9.0)
 		SquadronState.explorer_mode = false
 		SquadronState.selected_map_id = str(th["id"])
 		_start_hangar_launch("res://scenes/starfighter_battle.tscn")
 	)
-	_primary_launch_btn = deploy_btn
-	_tab_content.add_child(deploy_btn)
 
 func _style_faction_btn(b: Button, active: bool, accent: Color) -> void:
 	var bg_col: Color = Color(accent.r * 0.26, accent.g * 0.18, accent.b * 0.12, 0.92) if active else SwUiTheme.BG_MATTE
@@ -3701,6 +3748,7 @@ func _process(raw_delta: float) -> void:
 		var fs_now: bool = _is_fullscreen_enabled()
 		if fs_now != _last_fs_state:
 			_sync_display_btn()
+	_sync_launch_dock_visibility()
 	if _launch_active:
 		if not _launch_preview_mode:
 			_launch_t += delta
@@ -3722,6 +3770,8 @@ func _process(raw_delta: float) -> void:
 			ShipCatalog.set_landing_gear_state(_hangar_hero_node, _hangar_fold_t)
 		if not _hangar_wing_pivots.is_empty():
 			ShipCatalog.set_wing_fold_amount(_hangar_wing_pivots, _hangar_fold_t)
+			if SquadronState.selected_ship_id == "bwing" and _hangar_hero_node != null and is_instance_valid(_hangar_hero_node):
+				_hangar_hero_node.position.y = _hangar_landed_y_p1 + (1.0 - _hangar_fold_t) * 4.4
 		elif _hangar_vulture_anim != null:
 			_hangar_vulture_anim.apply_pose(_hangar_fold_t, _menu_t, 0.0)
 			if _hangar_hero_node != null and is_instance_valid(_hangar_hero_node):
@@ -3731,6 +3781,8 @@ func _process(raw_delta: float) -> void:
 				ShipCatalog.set_landing_gear_state(_hangar_hero_p2, _hangar_fold_t)
 			if not _hangar_wing_pivots_p2.is_empty():
 				ShipCatalog.set_wing_fold_amount(_hangar_wing_pivots_p2, _hangar_fold_t)
+				if _hangar_ship_id_p2 == "bwing" and _hangar_hero_p2 != null and is_instance_valid(_hangar_hero_p2):
+					_hangar_hero_p2.position.y = _hangar_landed_y_p2 + (1.0 - _hangar_fold_t) * 4.4
 			elif _hangar_vulture_anim_p2 != null:
 				_hangar_vulture_anim_p2.apply_pose(_hangar_fold_t, _menu_t + 0.7, 0.0)
 				if _hangar_hero_p2 != null and is_instance_valid(_hangar_hero_p2):
@@ -4232,13 +4284,7 @@ func _build_splitscreen_tab() -> void:
 		)
 		s2_grid.add_child(sb)
 
-	var launch_2p := Button.new()
-	launch_2p.text = "START 2P SPLITSCREEN BATTLE"
-	launch_2p.custom_minimum_size = Vector2(0, 42)
-	launch_2p.add_theme_font_size_override("font_size", 13)
-	launch_2p.focus_mode = Control.FOCUS_ALL
-	SwUiTheme.style_button(launch_2p, false, true)
-	launch_2p.pressed.connect(func():
+	_set_hangar_launch_action("START 2P SPLITSCREEN", func():
 		FlightAudio.play_sfx("ui_confirm", -8.0)
 		FlightAudio.set_hangar_ambience(false)
 		SquadronState.splitscreen_enabled = true
@@ -4255,8 +4301,6 @@ func _build_splitscreen_tab() -> void:
 		_refresh_hangar_layout()
 		_start_hangar_launch("res://scenes/starfighter_battle.tscn")
 	)
-	_primary_launch_btn = launch_2p
-	_tab_content.add_child(launch_2p)
 
 
 class _SplitPreviewWidget extends Control:

@@ -171,7 +171,7 @@ func _release_all_touches() -> void:
 		_player.clear_touch_inputs()
 
 func _resolve_ability_mapping() -> Dictionary:
-	# Maps player's 3 ship-specific abilities onto BOOST (left primary), AUX/REPAIR (left secondary), and HVY/TORPEDO (right secondary)
+	# Maps player's 3 ship-specific abilities onto HVY/TORPEDO (left secondary), BOOST (right primary), and AUX/REPAIR (right secondary)
 	var slots: Array[String] = ["repair", "boost", "torpedo"]
 	if _player != null and is_instance_valid(_player):
 		slots = _player.ability_slots
@@ -230,22 +230,22 @@ func _compute_layout() -> Dictionary:
 	var main_y: float = left_c.y - s_rad - 10.0 - main_h
 	var util_y: float = main_y - row_gap - util_h
 
-	# Above Right Stick: Large crimson FIRE + amber TORPEDO/HVY
+	# Above Left Stick: Large crimson FIRE + amber TORPEDO/HVY
 	var fire_w: float = floorf((col_w - gap) * 0.58)
 	var torp_w: float = col_w - gap - fire_w
-	var fire_rect := Rect2(right_x0, main_y, fire_w, main_h)
-	var torp_rect := Rect2(right_x0 + fire_w + gap, main_y, torp_w, main_h)
+	var fire_rect := Rect2(left_x0, main_y, fire_w, main_h)
+	var torp_rect := Rect2(left_x0 + fire_w + gap, main_y, torp_w, main_h)
 
-	# Above Left Stick: Cyan BOOST + emerald REPAIR/AUX
+	# Above Right Stick: Cyan BOOST + emerald REPAIR/AUX
 	var boost_w: float = floorf((col_w - gap) * 0.54)
 	var repair_w: float = col_w - gap - boost_w
-	var boost_rect := Rect2(left_x0, main_y, boost_w, main_h)
-	var repair_rect := Rect2(left_x0 + boost_w + gap, main_y, repair_w, main_h)
+	var boost_rect := Rect2(right_x0, main_y, boost_w, main_h)
+	var repair_rect := Rect2(right_x0 + boost_w + gap, main_y, repair_w, main_h)
 
 	# Compact utility pills directly above both main rows
 	var l_pill_w: float = (col_w - gap * 2.0) / 3.0
 	var left_utils: Array[Dictionary] = [
-		{"id": "link", "label": "LINK", "rect": Rect2(left_x0, util_y, l_pill_w, util_h)},
+		{"id": "orbit", "label": "ORBIT", "rect": Rect2(left_x0, util_y, l_pill_w, util_h)},
 		{"id": "lights", "label": "LIGHT", "rect": Rect2(left_x0 + l_pill_w + gap, util_y, l_pill_w, util_h)},
 		{"id": "zoom", "label": "ZOOM", "rect": Rect2(left_x0 + (l_pill_w + gap) * 2.0, util_y, l_pill_w, util_h)},
 	]
@@ -256,14 +256,14 @@ func _compute_layout() -> Dictionary:
 		var r_pill_w: float = (col_w - gap * 2.0) / 3.0
 		right_utils = [
 			{"id": "cam", "label": "CAM", "rect": Rect2(right_x0, util_y, r_pill_w, util_h)},
-			{"id": "orbit", "label": "ORBIT", "rect": Rect2(right_x0 + r_pill_w + gap, util_y, r_pill_w, util_h)},
+			{"id": "link", "label": "LINK", "rect": Rect2(right_x0 + r_pill_w + gap, util_y, r_pill_w, util_h)},
 			{"id": "wings", "label": "WINGS", "rect": Rect2(right_x0 + (r_pill_w + gap) * 2.0, util_y, r_pill_w, util_h)},
 		]
 	else:
 		var r_pill_w2: float = (col_w - gap) * 0.5
 		right_utils = [
 			{"id": "cam", "label": "CAM", "rect": Rect2(right_x0, util_y, r_pill_w2, util_h)},
-			{"id": "orbit", "label": "ORBIT", "rect": Rect2(right_x0 + r_pill_w2 + gap, util_y, r_pill_w2, util_h)},
+			{"id": "link", "label": "LINK", "rect": Rect2(right_x0 + r_pill_w2 + gap, util_y, r_pill_w2, util_h)},
 		]
 
 	# Top-bar pause button geometry (drawn by MobileTouchControls when standalone without FlightHUD;

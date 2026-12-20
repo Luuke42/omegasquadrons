@@ -84,11 +84,12 @@ def strip_unused_materials(obj):
         if old_i < len(old_mats):
             remap[old_i] = len(new_mats)
             new_mats.append(old_mats[old_i])
-    for p in mesh.polygons:
-        p.material_index = remap.get(p.material_index, 0)
+    remapped = [remap.get(p.material_index, 0) for p in mesh.polygons]
     mesh.materials.clear()
     for m in new_mats:
         mesh.materials.append(m)
+    mesh.polygons.foreach_set("material_index", remapped)
+    mesh.update()
 
 
 def separate_dome_polygons(src_obj, poly_pred, pivot_gltf, parent_to_src=True):

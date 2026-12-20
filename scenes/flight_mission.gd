@@ -70,7 +70,7 @@ func _ready() -> void:
 	var m_key := "rogue"
 	if _planet_key == "hoth":
 		m_key = "hoth"
-	elif _planet_key == "death_star" or _planet_key == "ds2_reactor":
+	elif _planet_key == "death_star":
 		m_key = "death_star"
 	elif _planet_key == "umbara" or _planet_key == "mustafar" or _planet_key == "sullust":
 		m_key = "dark_armada"

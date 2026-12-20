@@ -120,6 +120,12 @@ var _crash_fx: StarshipCrashFX = null
 var _crash_in_space: bool = false
 var _crash_floor_y: float = -135.0
 var _crash_is_water: bool = false
+var _map_bounds_enabled: bool = false
+var _map_bounds_min: Vector3 = Vector3(-2600.0, -600.0, -3000.0)
+var _map_bounds_max: Vector3 = Vector3(2600.0, 4600.0, 2200.0)
+var _map_bounds_center: Vector3 = Vector3(0.0, 130.0, -600.0)
+var _map_turnback_t: float = 0.0
+var _map_turnback_notice_cd: float = 0.0
 var _death_wreck: Node3D = null
 var _cockpit_sway_x: float = 0.0
 var _cockpit_sway_y: float = 0.0
@@ -1638,6 +1644,44 @@ func apply_collision_bounce(push_normal: Vector3, dmg: float, notice_msg: String
 	if not notice_msg.is_empty():
 		hud_notice.emit(notice_msg, Color(1.0, 0.44, 0.24), 1.8)
 
+func set_map_bounds(b_min: Vector3, b_max: Vector3, center: Vector3) -> void:
+	_map_bounds_enabled = true
+	_map_bounds_min = b_min
+	_map_bounds_max = b_max
+	_map_bounds_center = center
+
+func _apply_map_boundary_turnback(delta: float) -> void:
+	if not _map_bounds_enabled or not alive or _in_preview or _vulture_walking:
+		return
+	_map_turnback_notice_cd = maxf(0.0, _map_turnback_notice_cd - delta)
+	var pos: Vector3 = global_position
+	var out_x: bool = pos.x < _map_bounds_min.x or pos.x > _map_bounds_max.x
+	var out_z: bool = pos.z < _map_bounds_min.z or pos.z > _map_bounds_max.z
+	var out_y: bool = pos.y < _map_bounds_min.y or pos.y > _map_bounds_max.y
+	if out_x or out_z or out_y:
+		_map_turnback_t = maxf(_map_turnback_t, 1.35)
+		if _map_turnback_notice_cd <= 0.0:
+			_map_turnback_notice_cd = 3.0
+			hud_notice.emit("SECTOR BOUNDARY - RETURNING TO COMBAT ZONE", Color(1.0, 0.72, 0.24), 2.4)
+	if _map_turnback_t > 0.0:
+		_map_turnback_t = maxf(0.0, _map_turnback_t - delta)
+		var tgt_y: float = clampf(_map_bounds_center.y, _map_bounds_min.y + 70.0, _map_bounds_max.y - 70.0)
+		var to_c: Vector3 = Vector3(_map_bounds_center.x - global_position.x, tgt_y - global_position.y, _map_bounds_center.z - global_position.z)
+		if to_c.length_squared() > 1.0:
+			var want_dir: Vector3 = to_c.normalized()
+			var cur_fwd: Vector3 = (-global_transform.basis.z).normalized()
+			var side_dot: float = global_transform.basis.x.dot(want_dir)
+			var up_ref: Vector3 = Vector3.UP if absf(want_dir.y) < 0.94 else Vector3.RIGHT
+			var tgt_b: Basis = Basis.looking_at(want_dir, up_ref).orthonormalized() * Basis(Vector3.BACK, clampf(-side_dot * 0.65, -0.65, 0.65))
+			global_transform.basis = global_transform.basis.orthonormalized().slerp(tgt_b, 1.0 - exp(-3.4 * delta)).orthonormalized()
+			_vel_dir = _vel_dir.lerp(want_dir, 1.0 - exp(-4.2 * delta)).normalized()
+			_ang_vel *= exp(-6.0 * delta)
+			if not (out_x or out_z or out_y) and cur_fwd.dot(want_dir) > 0.76:
+				_map_turnback_t = 0.0
+		global_position.x = clampf(global_position.x, _map_bounds_min.x - 210.0, _map_bounds_max.x + 210.0)
+		global_position.z = clampf(global_position.z, _map_bounds_min.z - 210.0, _map_bounds_max.z + 210.0)
+		global_position.y = clampf(global_position.y, _map_bounds_min.y - 6.0, _map_bounds_max.y + 180.0)
+
 func set_atmo_bank_enabled(v: bool) -> void:
 	_atmo_bank_enabled = v
 	if _wing_trails != null:
@@ -2803,6 +2847,7 @@ func _process(raw_delta: float) -> void:
 		speed = lerpf(speed, tgt_spd, 1.0 - exp(-4.2 * delta))
 		velocity_world = _vel_dir * speed
 		global_position += velocity_world * delta
+		_apply_map_boundary_turnback(delta)
 
 		if enable_engine_audio:
 			FlightAudio.update_engine(speed / maxf(1.0, base_speed), boost_t > 0.0)

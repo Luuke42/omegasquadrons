@@ -1422,7 +1422,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 
 	# 17. v0.10.0 / v0.11.0 / v0.17.0 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.17.4\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.17.5\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -1651,10 +1651,10 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	st.set("splitscreen_enabled", prev_split19)
 	st.call("save_settings")
 
-	# 20. v0.12.0 Extended Theaters (25 total) & Flyable Lucrehulk / DS2 Reactor Interiors
+	# 20. v0.12.0 Extended Theaters (24 total; DS2 Reactor Run removed in v0.17.5) & Flyable Lucrehulk Interior
 	var th_all: Array = cat.get("THEATERS")
-	if th_all.size() != 25:
-		push_error("SELFTEST: expected 25 chronological theaters, got %d" % th_all.size())
+	if th_all.size() != 24:
+		push_error("SELFTEST: expected 24 chronological theaters, got %d" % th_all.size())
 		ok = false
 	for th_d in th_all:
 		var th_id := str(th_d.get("id", ""))
@@ -1677,7 +1677,6 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	var core_checks := [
 		["lucrehulk_dock", "clone_wars", "arc170", "LUCREHULK MAIN REACTOR"],
 		["naboo", "clone_wars", "n1", "LUCREHULK MAIN REACTOR"],
-		["ds2_reactor", "gcw", "falcon", "DS2 MAIN REACTOR"],
 	]
 	for cc in core_checks:
 		st.set("selected_map_id", str(cc[0]))
@@ -1701,8 +1700,6 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 			ok = false
 		for aaa_glb in [
 			"res://assets/env/cis_shield_generator.glb",
-			"res://assets/env/ds2_reactor_chamber.glb",
-			"res://assets/env/ds2_shaft_module.glb",
 			"res://assets/og/starkiller_base.glb",
 			"res://assets/env/fondor_drydock.glb",
 			"res://assets/env/lucrehulk_docking_spire.glb",
@@ -2998,7 +2995,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	if upd30 != null and upd30.get_script() is GDScript:
 		upd_fb30 = str((upd30.get_script() as GDScript).get_script_constant_map().get("FALLBACK_VERSION", ""))
 	var th30: Array = cat.get("THEATERS")
-	if str(st.get("app_version")) != "0.17.4" or upd_fb30 != "0.17.4" or all_ships.size() != 77 or th30.size() != 25 or ost_count != 12:
+	if str(st.get("app_version")) != "0.17.5" or upd_fb30 != "0.17.5" or all_ships.size() != 77 or th30.size() != 24 or ost_count != 12:
 		push_error("SELFTEST: v0164 release integrity mismatch (app_ver=%s upd_fb=%s ships=%d theaters=%d ost=%d)" % [
 			str(st.get("app_version")), upd_fb30, all_ships.size(), th30.size(), ost_count
 		])
@@ -3514,57 +3511,45 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		ok = false
 	cat.call("clear_scene_cache")
 
-	# 34. v0.17.1 Film-Reference AAA RZ-1 A-Wing & Canopy Glass (Exterior + Cockpit MFD)
+	# 34. v0.17.1/v0.17.5 Original FOTG RZ-1 A-Wing Exterior + First-Person Curved Canopy & MFD
 	var aw_sp34: Dictionary = cat.call("get_ship", "awing")
 	var aw_mdl34: Node3D = cat.call("instantiate_glb", str(aw_sp34["glb"]), float(aw_sp34["extent"]), float(aw_sp34.get("rot_y", 180.0)), false, aw_sp34, false)
 	if aw_mdl34 == null:
-		push_error("SELFTEST: v0171 instantiate_glb(awing) returned null")
+		push_error("SELFTEST: v0175 instantiate_glb(awing) returned null")
 		ok = false
 	else:
 		var aw_verts34 := 0
-		var aw_glass_shader34 := false
-		var aw_hull_pbr34 := false
-		var aw_min34 := Vector3(1e9, 1e9, 1e9)
-		var aw_max34 := Vector3(-1e9, -1e9, -1e9)
+		var aw_hull_tex34 := false
 		var aw_stk34: Array[Node] = [aw_mdl34]
 		while not aw_stk34.is_empty():
 			var an34: Node = aw_stk34.pop_back()
 			if an34 is MeshInstance3D:
 				var ami34 := an34 as MeshInstance3D
 				if ami34.mesh != null:
-					var ab34: AABB = ami34.get_aabb()
-					var axf34: Transform3D = aw_mdl34.global_transform.affine_inverse() * ami34.global_transform if ami34.is_inside_tree() else ami34.transform
-					for ci34 in range(8):
-						var cp34: Vector3 = axf34 * ab34.get_endpoint(ci34)
-						aw_min34 = aw_min34.min(cp34)
-						aw_max34 = aw_max34.max(cp34)
 					for si34 in range(ami34.mesh.get_surface_count()):
 						var sar34 := ami34.mesh.surface_get_arrays(si34)
 						if sar34.size() > Mesh.ARRAY_VERTEX and sar34[Mesh.ARRAY_VERTEX] != null:
 							aw_verts34 += (sar34[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
 						var amat34 := ami34.get_active_material(si34)
-						var amlo34: String = (amat34.resource_name.to_lower() if amat34 != null else "")
-						if ("glass" in amlo34 or "canopy_glass" in ami34.name.to_lower()) and ((amat34 is ShaderMaterial) or (bool(st.call("is_mobile_mode")) and amat34 is StandardMaterial3D and (amat34 as StandardMaterial3D).transparency == BaseMaterial3D.TRANSPARENCY_ALPHA)):
-							aw_glass_shader34 = true
-						elif amat34 is StandardMaterial3D:
+						if amat34 is StandardMaterial3D:
 							var asm34 := amat34 as StandardMaterial3D
-							if asm34.albedo_texture != null and asm34.normal_texture != null:
-								aw_hull_pbr34 = true
+							if asm34.albedo_texture != null:
+								aw_hull_tex34 = true
 			for ach34 in an34.get_children():
 				aw_stk34.append(ach34)
 		var aw_box34: AABB = cat.call("_calc_aabb", aw_mdl34)
 		var aw_ratio34: float = aw_box34.size.x / maxf(0.01, aw_box34.size.z)
-		if aw_verts34 < 5000:
-			push_error("SELFTEST: v0171 awing verts too low (%d < 5000)" % aw_verts34)
+		if float(aw_sp34.get("extent", 0.0)) != 9.6:
+			push_error("SELFTEST: v0175 awing extent must be restored to 9.6 (got %.2f)" % float(aw_sp34.get("extent", 0.0)))
 			ok = false
-		if not aw_glass_shader34:
-			push_error("SELFTEST: v0171 awing exterior canopy glass missing ShaderMaterial")
+		if aw_verts34 < 3000 or aw_verts34 > 4500:
+			push_error("SELFTEST: v0175 original awing verts out of range [3000,4500] (%d)" % aw_verts34)
 			ok = false
-		if not aw_hull_pbr34:
-			push_error("SELFTEST: v0171 awing hull missing 2K albedo/normal PBR textures")
+		if not aw_hull_tex34:
+			push_error("SELFTEST: v0175 original awing missing textured awing material")
 			ok = false
-		if aw_ratio34 < 0.60 or aw_ratio34 > 0.72:
-			push_error("SELFTEST: v0171 awing width/length aspect ratio out of ROTJ bounds (%.3f)" % aw_ratio34)
+		if aw_ratio34 < 0.55 or aw_ratio34 > 0.78:
+			push_error("SELFTEST: v0175 awing width/length aspect ratio out of bounds (%.3f)" % aw_ratio34)
 			ok = false
 		aw_mdl34.free()
 
@@ -3735,10 +3720,10 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	var prev_mcm34: String = str(st.get("mobile_control_mode"))
 	var prev_mob34: bool = bool(st.get("mobile_preview_enabled"))
 
-	# 34.5a A-Wing canon extent and Rebel Hangar parked scales
+	# 34.5a A-Wing canon extent (restored FOTG 9.6) and Rebel Hangar parked scales
 	var aw_ext34: float = float(cat.call("get_ship", "awing").get("extent", 0.0))
-	if absf(aw_ext34 - 7.6) > 0.05:
-		push_error("SELFTEST: v0171 awing extent mismatch (got=%.2f exp=7.6)" % aw_ext34)
+	if absf(aw_ext34 - 9.6) > 0.05:
+		push_error("SELFTEST: v0175 awing extent mismatch (got=%.2f exp=9.6)" % aw_ext34)
 		ok = false
 	var mm34_txt := FileAccess.get_file_as_string("res://scenes/main_menu.gd")
 	for req_pk34 in ["[\"falcon\", Vector3(20.5, 0.0, -25.5), -38.0, 21.5]", "[\"uwing\", Vector3(-21.0, 0.0, -21.5), 24.0, 19.5]", "16.2", "7.6"]:
@@ -4058,7 +4043,233 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		push_error("SELFTEST: v0174 main_menu.gd missing static showcase pivot or slowed HANGAR_LAUNCH_DURATION=3.15")
 		ok = false
 
-	print("SELFTEST_STATUS: ok=%s (34/34, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=25, v0131RogueOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0164RogueOrchestralTitleAndReleaseIntegrity, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	# 34.8 v0.17.5 Orig A-Wing, Bespin A-Wings, DS2 Removal, Delta-7 Dome Mats, Leveled Ghost,
+	# B-Wing/Firespray Hangar Landed Poses, Sluggish Post-Hyperspace Escort Inertia
+	if FileAccess.file_exists("res://tools/build_aaa_awing.py"):
+		push_error("SELFTEST: v0175 tools/build_aaa_awing.py should be removed")
+		ok = false
+	for b_id348 in ["bespin_day", "bespin_sunset"]:
+		var bt348: Dictionary = cat.call("get_theater", b_id348)
+		var bally348: Array = bt348.get("ally_ships", []) as Array
+		if not ("awing" in bally348):
+			push_error("SELFTEST: v0175 %s ally_ships missing awing (%s)" % [b_id348, str(bally348)])
+			ok = false
+	for th348 in cat.get("THEATERS"):
+		if str(th348.get("id", "")) == "ds2_reactor":
+			push_error("SELFTEST: v0175 ds2_reactor still present in THEATERS")
+			ok = false
+	for gn348 in cat.get("GALAXY_PLANETS"):
+		if str(gn348.get("id", "")) == "ds2_reactor":
+			push_error("SELFTEST: v0175 ds2_reactor still present in GALAXY_PLANETS")
+			ok = false
+	if ResourceLoader.exists("res://assets/env/ds2_reactor_chamber.glb"):
+		push_error("SELFTEST: v0175 assets/env/ds2_reactor_chamber.glb still exists")
+		ok = false
+
+	# Verify Delta-7 AstromechDome restored Astromech_VW & R2D2_eye materials (not single BlueGlow!)
+	var d7_sp348: Dictionary = all_ships.get("delta7", {}) as Dictionary
+	var d7_m348: Node3D = cat.call("instantiate_glb", str(d7_sp348["glb"]), float(d7_sp348.get("extent", 8.2)), float(d7_sp348.get("rot_y", 180.0)), false, d7_sp348, true)
+	var d7_dome348 := d7_m348.find_child("AstromechDome", true, false) as MeshInstance3D
+	var has_vw348 := false
+	var has_eye348 := false
+	var mat_names348: Array[String] = []
+	if d7_dome348 != null and d7_dome348.mesh != null:
+		for si348 in range(d7_dome348.mesh.get_surface_count()):
+			var dm348 := d7_dome348.get_active_material(si348)
+			var dmn348: String = dm348.resource_name if dm348 != null else ""
+			mat_names348.append(dmn348)
+			if "astromech_vw" in dmn348.to_lower():
+				has_vw348 = (dm348 is StandardMaterial3D and (dm348 as StandardMaterial3D).albedo_texture != null)
+			if "r2d2_eye" in dmn348.to_lower():
+				has_eye348 = true
+	if not has_vw348 or not has_eye348 or mat_names348.size() < 4:
+		push_error("SELFTEST: v0175 delta7 AstromechDome missing textured materials (%s)" % str(mat_names348))
+		ok = false
+	d7_m348.free()
+
+	# Verify Ghost VCX-100 mesh leveled (height/length ratio < 0.36 vs crooked 0.370+)
+	var gh_sp348: Dictionary = all_ships.get("ghost", {}) as Dictionary
+	var gh_m348: Node3D = cat.call("instantiate_glb", str(gh_sp348["glb"]), float(gh_sp348.get("extent", 28.0)), float(gh_sp348.get("rot_y", 180.0)), false, gh_sp348, false)
+	var gh_bb348: AABB = cat.call("_calc_aabb", gh_m348)
+	var gh_hl348: float = gh_bb348.size.y / maxf(0.01, gh_bb348.size.z)
+	if gh_hl348 >= 0.36:
+		push_error("SELFTEST: v0175 ghost_vcx100.glb still tilted (height/length=%.3f)" % gh_hl348)
+		ok = false
+	gh_m348.free()
+
+	# Verify B-Wing (side) & Firespray (back) hangar poses clear ceiling (< 10.0m)
+	var mm_scn348 := ResourceLoader.load("res://scenes/main_menu.tscn") as PackedScene
+	var mm348 := mm_scn348.instantiate() as Node3D
+	var prev_ss348: bool = bool(st.get("splitscreen_enabled"))
+	st.set("splitscreen_enabled", false)
+	root.add_child(mm348)
+	await process_frame
+	for pose_check348 in [["bwing", Vector3(0.0, 0.0, -90.0)], ["firespray", Vector3(90.0, 0.0, 0.0)]]:
+		var psid348: String = str(pose_check348[0])
+		var want_rot348: Vector3 = pose_check348[1] as Vector3
+		mm348.call("_set_showcase_ship", psid348)
+		await process_frame
+		var hn348 := mm348.get("_hangar_hero_node") as Node3D
+		if hn348 == null or hn348.rotation_degrees.distance_to(want_rot348) > 0.5:
+			push_error("SELFTEST: v0175 %s hangar rotation mismatch (got=%s exp=%s)" % [psid348, str(hn348.rotation_degrees if hn348 != null else Vector3.ZERO), str(want_rot348)])
+			ok = false
+		if hn348 != null:
+			var top_y348: float = float(mm348.get("_hangar_hero_top_p1"))
+			if top_y348 >= 10.0:
+				push_error("SELFTEST: v0175 %s hangar top Y too tall (%.2f >= 10.0)" % [psid348, top_y348])
+				ok = false
+	var ld348 := mm348.get("_launch_dock") as Control
+	var flb348 := mm348.get("_floating_launch_btn") as Button
+	if ld348 == null or flb348 == null or not ld348.visible:
+		push_error("SELFTEST: v0175 bottom-right HangarLaunchDock or button missing/hidden")
+		ok = false
+	elif ld348.anchor_left < 0.99 or ld348.anchor_top < 0.99:
+		push_error("SELFTEST: v0175 HangarLaunchDock not anchored bottom-right (l=%.2f t=%.2f)" % [ld348.anchor_left, ld348.anchor_top])
+		ok = false
+	elif mm348.get("_primary_launch_btn") != flb348 or bool(mm348.call("_is_descendant_of", flb348, mm348.get("_tab_content"))):
+		push_error("SELFTEST: v0175 floating launch button not decoupled from scroll sidebar")
+		ok = false
+	mm348.queue_free()
+	await process_frame
+	st.set("splitscreen_enabled", prev_ss348)
+
+	# Verify post-hyperspace escort wingmen lag behind abrupt player turns/rolls (not lockstep!)
+	var dp348 := Node3D.new()
+	root.add_child(dp348)
+	dp348.global_position = Vector3(0.0, 120.0, 0.0)
+	dp348.rotation_degrees = Vector3.ZERO
+	var ha_scr348 := ResourceLoader.load("res://scripts/vfx/hyperspace_arrival.gd") as GDScript
+	var ha348 := Node3D.new()
+	ha348.set_script(ha_scr348)
+	root.add_child(ha348)
+	ha348.call("start_arrival", dp348, "scarif", "alliance", "gcw", true)
+	ha348.set("_warmup_frames_left", 0)
+	ha348.set("_fade_released", true)
+	ha348.set("_elapsed", 0.65)
+	st.call("fade_out_scene_overlay", 0.0)
+	ha348.call("_process", 0.033)
+	dp348.rotation_degrees = Vector3(0.0, 45.0, 55.0)
+	ha348.call("_process", 0.033)
+	var esc348: Array = ha348.get("_escorts") as Array
+	if esc348.is_empty():
+		push_error("SELFTEST: v0175 HyperspaceArrival spawned zero escorts")
+		ok = false
+	else:
+		var en348 := (esc348[0] as Dictionary).get("node", null) as Node3D
+		if en348 == null:
+			push_error("SELFTEST: v0175 HyperspaceArrival escort node null")
+			ok = false
+		else:
+			var q_p348: Quaternion = dp348.global_transform.basis.orthonormalized().get_rotation_quaternion()
+			var q_e348: Quaternion = en348.global_transform.basis.orthonormalized().get_rotation_quaternion()
+			var ang_diff348: float = q_p348.angle_to(q_e348)
+			if ang_diff348 < 0.35:
+				push_error("SELFTEST: v0175 escort wingman mirrored player too rigidly (angle_diff=%.3f rad)" % ang_diff348)
+				ok = false
+	ha348.queue_free()
+	dp348.queue_free()
+	await process_frame
+
+	# Verify elongated crossed-quad blaster bolts (never dot-shaped!)
+	var vfx_scr348 := ResourceLoader.load("res://scripts/vfx/space_vfx.gd") as GDScript
+	var vfx_src348 := FileAccess.get_file_as_string("res://scripts/vfx/space_vfx.gd")
+	if not ("float across = abs(UV.x * 2.0 - 1.0);" in vfx_src348) or ("pow(ndv, core_pow)" in vfx_src348):
+		push_error("SELFTEST: v0175 LASER_BOLT_SHADER still using grazing-angle pow(ndv) dot shader")
+		ok = false
+	var vfx348 := Node3D.new()
+	vfx348.set_script(vfx_scr348)
+	root.add_child(vfx348)
+	await process_frame
+	vfx348.call("fire_bolt", Vector3.ZERO, Vector3.FORWARD, 680.0, Color(1.0, 0.22, 0.16), 1.0, 1.0, "alliance", 18.0, true)
+	var bolts348: Array = vfx348.get("_bolts") as Array
+	if bolts348.is_empty():
+		push_error("SELFTEST: v0175 SpaceVFX.fire_bolt did not create bolt")
+		ok = false
+	else:
+		var bn348 := (bolts348[0] as Dictionary).get("node", null) as Node3D
+		var ob348: MeshInstance3D = (bn348.get_child(0) as MeshInstance3D) if (bn348 != null and bn348.get_child_count() > 0) else null
+		if ob348 == null or ob348.mesh == null:
+			push_error("SELFTEST: v0175 blaster bolt outer mesh missing")
+			ok = false
+		else:
+			var bbb348: AABB = ob348.get_aabb()
+			var bratio348: float = bbb348.size.z / maxf(0.01, bbb348.size.x)
+			if bbb348.size.z < 30.0 or bratio348 < 18.0:
+				push_error("SELFTEST: v0175 blaster bolt not elongated (size=%s ratio=%.2f)" % [str(bbb348.size), bratio348])
+				ok = false
+	vfx348.queue_free()
+	await process_frame
+
+	# Verify Death Star seamless horizon shell, sub-floor & automatic map-edge turnaround
+	var prev_map_ds := str(st.get("selected_map_id"))
+	var prev_era_ds := str(st.get("selected_era"))
+	var prev_fac_ds := str(st.get("selected_faction"))
+	var prev_ship_ds := str(st.get("selected_ship_id"))
+	var prev_arr_ds := bool(st.get("arriving_from_hyperspace"))
+	st.set("selected_map_id", "death_star")
+	st.set("selected_era", "gcw")
+	st.set("selected_faction", "alliance")
+	st.set("selected_ship_id", "xwing")
+	st.set("arriving_from_hyperspace", false)
+	var bds348 := (ResourceLoader.load("res://scenes/starfighter_battle.tscn") as PackedScene).instantiate() as Node3D
+	root.add_child(bds348)
+	await process_frame
+	await process_frame
+	if bds348.find_child("DeathStarHorizonCurvedShell", true, false) == null or bds348.find_child("DeathStarTrenchSubFloor", true, false) == null:
+		push_error("SELFTEST: v0175 death_star missing DeathStarHorizonCurvedShell or DeathStarTrenchSubFloor")
+		ok = false
+	var pds348 := bds348.get("_player") as Node3D
+	if pds348 == null:
+		push_error("SELFTEST: v0175 death_star player missing")
+		ok = false
+	else:
+		# Spawn must start cleanly inside map bounds (no instant turnback banner!)
+		var bmax_ds348: Vector3 = pds348.get("_map_bounds_max") as Vector3
+		var bmin_ds348: Vector3 = pds348.get("_map_bounds_min") as Vector3
+		var sp_ds348: Vector3 = pds348.global_position
+		if sp_ds348.z >= bmax_ds348.z or sp_ds348.z <= bmin_ds348.z or absf(sp_ds348.x) >= bmax_ds348.x:
+			push_error("SELFTEST: v0175 death_star spawn %s outside bounds [%s..%s]" % [str(sp_ds348), str(bmin_ds348), str(bmax_ds348)])
+			ok = false
+		pds348.global_position = Vector3(960.0, 120.0, -700.0)
+		pds348.rotation_degrees = Vector3(0.0, -90.0, 0.0)
+		for _ti in range(25):
+			pds348.call("_apply_map_boundary_turnback", 0.033)
+		var turn_fwd348: Vector3 = -pds348.global_transform.basis.z
+		if float(pds348.get("_map_turnback_t")) <= 0.0 or turn_fwd348.x >= 0.0 or pds348.global_position.x > 1095.0:
+			push_error("SELFTEST: v0175 death_star map-edge turnaround failed (t=%.2f fwd=%s pos=%s)" % [float(pds348.get("_map_turnback_t")), str(turn_fwd348), str(pds348.global_position)])
+			ok = false
+		# Verify swapped mobile touch layout: FIRE left, BOOST/CAM/LINK/WINGS right
+		var mtc348 := (ResourceLoader.load("res://scripts/ui/mobile_touch_controls.gd") as GDScript).new() as CanvasLayer
+		root.add_child(mtc348)
+		mtc348.call("setup", pds348, null)
+		var lay348: Dictionary = mtc348.call("_compute_layout")
+		var hw348: float = float(lay348["w"]) * 0.5
+		if (lay348["fire_rect"] as Rect2).position.x >= hw348:
+			push_error("SELFTEST: v0175 touch FIRE button must be on left side")
+			ok = false
+		if (lay348["boost_rect"] as Rect2).position.x <= hw348:
+			push_error("SELFTEST: v0175 touch BOOST button must be on right side")
+			ok = false
+		var rids348: Dictionary = {}
+		for ru348 in (lay348["right_utils"] as Array):
+			var rid348: String = str((ru348 as Dictionary)["id"])
+			rids348[rid348] = ((ru348 as Dictionary)["rect"] as Rect2).position.x > hw348
+		for req_ru in ["cam", "link", "wings"]:
+			if not bool(rids348.get(req_ru, false)):
+				push_error("SELFTEST: v0175 touch right_utils missing or misplaced '%s' (%s)" % [req_ru, str(rids348)])
+				ok = false
+		mtc348.queue_free()
+	bds348.queue_free()
+	await process_frame
+	await process_frame
+	st.set("selected_map_id", prev_map_ds)
+	st.set("selected_era", prev_era_ds)
+	st.set("selected_faction", prev_fac_ds)
+	st.set("selected_ship_id", prev_ship_ds)
+	st.set("arriving_from_hyperspace", prev_arr_ds)
+	cat.call("clear_scene_cache")
+
+	print("SELFTEST_STATUS: ok=%s (34/34, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=24, v0131RogueOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0164RogueOrchestralTitleAndReleaseIntegrity, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:

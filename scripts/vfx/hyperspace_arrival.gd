@@ -485,6 +485,18 @@ func _spawn_escort_wingmen(is_preview: bool) -> void:
 			"snap_t": 0.0,
 			"boost_offset": 0.0,
 			"landing_only": land_only_w,
+			"cur_pos": wnode.global_position,
+			"cur_vel": _flat_fwd * 120.0,
+			"cur_basis": _spawn_basis,
+			"form_basis": _spawn_basis,
+			"pos_lag": 1.65 + float(i % 4) * 0.22,
+			"rot_lag": 1.35 + float(i % 4) * 0.18,
+			"sway_phase": float(i) * 1.73 + 0.4,
+			"peel_delay": float(i) * 0.22,
+			"peeling": false,
+			"peel_fwd": _flat_fwd,
+			"peel_right": _flat_right,
+			"peel_up": Vector3.UP,
 		})
 
 func _resolve_cap_glb(filename: String) -> String:
@@ -748,13 +760,20 @@ func _process(raw_delta: float) -> void:
 			var wp_fwd := -wp_basis.z
 			var wp_right := wp_basis.x
 			var wp_up := wp_basis.y
-			for ed in _escorts:
+			for i in range(_escorts.size()):
+				var ed: Dictionary = _escorts[i]
 				var wn: Node3D = ed.get("node", null) as Node3D
 				if wn == null or not is_instance_valid(wn):
 					continue
 				var off: Vector3 = ed["offset"] as Vector3
-				wn.global_position = wp_pos + wp_right * off.x + wp_up * off.y + wp_fwd * (-off.z)
+				var wp_wn: Vector3 = wp_pos + wp_right * off.x + wp_up * off.y + wp_fwd * (-off.z)
+				wn.global_position = wp_wn
 				wn.global_transform.basis = wp_basis
+				ed["cur_pos"] = wp_wn
+				ed["cur_basis"] = wp_basis
+				ed["form_basis"] = wp_basis
+				ed["cur_vel"] = wp_fwd * 125.0
+				_escorts[i] = ed
 		if (_warmup_total_frames >= ARRIVAL_WARMUP_FRAMES and _warmup_smooth_frames >= 2) or _warmup_total_frames >= 18:
 			_warmup_frames_left = 0
 			if not _fade_released:
@@ -800,13 +819,21 @@ func _process(raw_delta: float) -> void:
 		else:
 			_use_cam_ease = false
 
-	# Update allied escort wingmen (Z-stretch snap -> cruise beside player -> peel off & despawn)
+	# Update allied escort wingmen (Z-stretch snap -> sluggish inertial follow -> staggered independent peel-off)
 	if _player != null and is_instance_valid(_player):
 		var p_pos := _player.global_position
 		var p_basis := _player.global_transform.basis.orthonormalized()
 		var p_fwd := -p_basis.z
-		var p_right := p_basis.x
-		var p_up := p_basis.y
+		var p_spd_v = _player.get("speed")
+		var p_spd: float = maxf(90.0, float(p_spd_v)) if p_spd_v != null else 125.0
+		var up_blend: Vector3 = Vector3.UP.lerp(p_basis.y, 0.25)
+		if up_blend.length_squared() < 0.001:
+			up_blend = p_basis.y
+		else:
+			up_blend = up_blend.normalized()
+		if absf(p_fwd.dot(up_blend)) > 0.94:
+			up_blend = p_basis.y
+		var level_target_basis := Basis.looking_at(p_fwd, up_blend).orthonormalized()
 		for i in range(_escorts.size() - 1, -1, -1):
 			var ed: Dictionary = _escorts[i]
 			var wn: Node3D = ed["node"] as Node3D
@@ -819,16 +846,70 @@ func _process(raw_delta: float) -> void:
 			var z_scale := lerpf(6.5, 1.0, 1.0 - pow(1.0 - snap_p, 3.0))
 
 			var off: Vector3 = ed["offset"] as Vector3
+			var sway_ph: float = float(ed.get("sway_phase", 0.0))
+			var pos_lag: float = float(ed.get("pos_lag", 1.85))
+			var rot_lag: float = float(ed.get("rot_lag", 1.50))
+			var peel_delay: float = float(ed.get("peel_delay", 0.0))
+			var hold_end: float = WINGMAN_HOLD_TIME + peel_delay
+			var total_end: float = WINGMAN_TOTAL_TIME + peel_delay + 0.45
+
+			var cur_pos: Vector3 = ed.get("cur_pos", wn.global_position) as Vector3
+			var cur_vel: Vector3 = ed.get("cur_vel", p_fwd * p_spd) as Vector3
+			var cur_basis: Basis = (ed.get("cur_basis", p_basis) as Basis).orthonormalized()
+			var form_basis: Basis = (ed.get("form_basis", level_target_basis) as Basis).orthonormalized()
+			form_basis = form_basis.slerp(level_target_basis, 1.0 - exp(-delta * 1.45)).orthonormalized()
+
 			var peel_f := 0.0
-			var boost_off: float = float(ed["boost_offset"])
-			if _elapsed > WINGMAN_HOLD_TIME:
-				peel_f = clampf((_elapsed - WINGMAN_HOLD_TIME) / (WINGMAN_TOTAL_TIME - WINGMAN_HOLD_TIME), 0.0, 1.0)
-				boost_off += delta * 420.0 * (0.4 + peel_f * 1.4)
-				ed["boost_offset"] = boost_off
-			var lat_peel := float(ed["peel_dir"]) * peel_f * peel_f * 95.0
-			var up_peel := peel_f * 26.0
-			wn.global_position = p_pos + p_right * (off.x + lat_peel) + p_up * (off.y + up_peel) + p_fwd * (-off.z + boost_off)
-			wn.global_transform.basis = p_basis * Basis(Vector3.BACK, float(ed["peel_dir"]) * peel_f * 0.45)
+			if _elapsed <= hold_end:
+				var sway_x: float = sin(_elapsed * 1.15 + sway_ph) * 2.4
+				var sway_y: float = cos(_elapsed * 0.92 + sway_ph * 1.3) * 1.4
+				var sway_z: float = sin(_elapsed * 0.78 + sway_ph * 0.7) * 2.0
+				var target_pos: Vector3 = p_pos + form_basis.x * (off.x + sway_x) + form_basis.y * (off.y + sway_y) + (-form_basis.z) * (-off.z + sway_z)
+				if snap_p < 1.0:
+					cur_pos = cur_pos.lerp(target_pos, 1.0 - exp(-delta * 14.0))
+					cur_vel = p_fwd * p_spd
+				else:
+					var err: Vector3 = target_pos - cur_pos
+					var corr: Vector3 = err * pos_lag
+					var max_corr: float = p_spd * 0.75
+					if corr.length() > max_corr:
+						corr = corr.normalized() * max_corr
+					var desired_vel: Vector3 = p_fwd * p_spd + corr
+					cur_vel = cur_vel.lerp(desired_vel, 1.0 - exp(-delta * (pos_lag * 1.35)))
+					cur_pos += cur_vel * delta
+				var vel_dir: Vector3 = cur_vel.normalized() if cur_vel.length_squared() > 1.0 else p_fwd
+				var lat_err: float = (target_pos - cur_pos).dot(form_basis.x)
+				var bank_rad: float = clampf(-lat_err * 0.018 + sin(_elapsed * 1.1 + sway_ph) * 0.055, -0.55, 0.55)
+				var ref_up: Vector3 = Vector3.UP if absf(vel_dir.dot(Vector3.UP)) < 0.94 else form_basis.y
+				var des_basis: Basis = Basis.looking_at(vel_dir, ref_up).orthonormalized() * Basis(Vector3.BACK, bank_rad)
+				cur_basis = cur_basis.slerp(des_basis, 1.0 - exp(-delta * rot_lag)).orthonormalized()
+			else:
+				if not bool(ed.get("peeling", false)):
+					ed["peeling"] = true
+					ed["peel_fwd"] = (-cur_basis.z).normalized()
+					ed["peel_right"] = cur_basis.x.normalized()
+					ed["peel_up"] = cur_basis.y.normalized()
+				peel_f = clampf((_elapsed - hold_end) / maxf(0.35, total_end - hold_end), 0.0, 1.0)
+				var pfwd: Vector3 = ed["peel_fwd"] as Vector3
+				var pright: Vector3 = ed["peel_right"] as Vector3
+				var pup: Vector3 = ed["peel_up"] as Vector3
+				var pdir: float = float(ed["peel_dir"])
+				var peel_spd: float = p_spd * (1.2 + peel_f * 2.8)
+				var peel_vel: Vector3 = pfwd * peel_spd + pright * (pdir * peel_f * 165.0) + pup * (peel_f * 52.0)
+				cur_vel = cur_vel.lerp(peel_vel, 1.0 - exp(-delta * 4.5))
+				cur_pos += cur_vel * delta
+				var p_vdir: Vector3 = cur_vel.normalized() if cur_vel.length_squared() > 1.0 else pfwd
+				var p_up: Vector3 = pup if absf(p_vdir.dot(pup)) < 0.94 else Vector3.UP
+				var peel_basis: Basis = Basis.looking_at(p_vdir, p_up).orthonormalized() * Basis(Vector3.BACK, pdir * peel_f * 0.65)
+				cur_basis = cur_basis.slerp(peel_basis, 1.0 - exp(-delta * 3.8)).orthonormalized()
+
+			ed["cur_pos"] = cur_pos
+			ed["cur_vel"] = cur_vel
+			ed["cur_basis"] = cur_basis
+			ed["form_basis"] = form_basis
+
+			wn.global_position = cur_pos
+			wn.global_transform.basis = cur_basis
 			var fade_s := 1.0 - smoothstep(0.68, 1.0, peel_f)
 			wn.scale = Vector3(fade_s, fade_s, z_scale * fade_s)
 
@@ -838,7 +919,7 @@ func _process(raw_delta: float) -> void:
 				ShipCatalog.set_wing_fold_amount(pivots, fold_t)
 
 			_escorts[i] = ed
-			if _elapsed >= WINGMAN_TOTAL_TIME:
+			if _elapsed >= total_end:
 				wn.queue_free()
 				_escorts.remove_at(i)
 

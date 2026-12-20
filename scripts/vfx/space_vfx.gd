@@ -31,24 +31,24 @@ void fragment() {
 
 const LASER_BOLT_SHADER := """
 shader_type spatial;
-render_mode unshaded, blend_add, depth_draw_never, fog_disabled;
+render_mode unshaded, blend_add, cull_disabled, depth_draw_never, fog_disabled;
 
 uniform vec3 bolt_col : source_color = vec3(1.0, 0.22, 0.16);
 uniform vec3 core_col : source_color = vec3(1.0, 0.98, 0.94);
-uniform float gain = 6.4;
-uniform float core_pow = 4.6;
-uniform float sheath_pow = 1.45;
+uniform float gain = 4.6;
+uniform float core_pow = 14.0;
+uniform float sheath_pow = 3.2;
 
 void fragment() {
-	float ndv = clamp(abs(dot(normalize(NORMAL), normalize(VIEW))), 0.0, 1.0);
+	float across = abs(UV.x * 2.0 - 1.0);
 	float along = clamp(UV.y, 0.0, 1.0);
-	float end_taper = smoothstep(0.0, 0.14, along) * (1.0 - smoothstep(0.84, 1.0, along));
-	float ripple = 0.92 + 0.08 * sin(along * 26.0 - TIME * 42.0);
-	float core = pow(ndv, core_pow);
-	float sheath = pow(ndv, sheath_pow);
-	vec3 col = mix(bolt_col, core_col, core * 0.90);
-	ALBEDO = col * (sheath * 0.58 + core * 1.15) * gain * end_taper * ripple;
-	ALPHA = clamp(sheath * end_taper, 0.0, 1.0);
+	float end_taper = smoothstep(0.0, 0.10, along) * (1.0 - smoothstep(0.88, 1.0, along));
+	float core = exp(-across * across * core_pow);
+	float sheath = exp(-across * across * sheath_pow);
+	float ripple = 0.94 + 0.06 * sin(along * 22.0 - TIME * 40.0);
+	vec3 col = mix(bolt_col, core_col, core * 0.92);
+	ALBEDO = col * (sheath * 0.56 + core * 1.25) * gain * end_taper * ripple;
+	ALPHA = clamp((sheath * 0.82 + core * 0.55) * end_taper, 0.0, 1.0);
 }
 """
 
@@ -309,8 +309,8 @@ var _muzzle_mat_cache: Dictionary = {}
 var _torp_orb_cache: Dictionary = {}
 var _torp_plume_cache: Dictionary = {}
 var _torp_trail_mat: StandardMaterial3D
-var _bolt_outer_mesh: CapsuleMesh
-var _bolt_core_mesh: CapsuleMesh
+var _bolt_outer_mesh: ArrayMesh
+var _bolt_core_mesh: ArrayMesh
 var _muzzle_sphere_mesh: SphereMesh
 var _muzzle_ray_mesh: QuadMesh
 var _torp_inner_mesh: SphereMesh
@@ -328,17 +328,31 @@ var _pyro_tex: Texture2D = null
 var _puff_tex: Texture2D = null
 const TORPEDO_TRAIL_MAX: int = 24
 
+func _build_crossed_bolt_mesh(bolt_len: float, bolt_w: float, z_start: float = 0.0) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var hw := bolt_w * 0.5
+	var z_end := z_start - bolt_len
+	for deg in [0.0, 60.0, 120.0]:
+		var ang := deg_to_rad(deg)
+		var rx := cos(ang) * hw
+		var ry := sin(ang) * hw
+		var p00 := Vector3(-rx, -ry, z_start)
+		var p10 := Vector3(rx, ry, z_start)
+		var p01 := Vector3(-rx, -ry, z_end)
+		var p11 := Vector3(rx, ry, z_end)
+		var n := Vector3(-sin(ang), cos(ang), 0.0)
+		st.set_normal(n); st.set_uv(Vector2(0.0, 0.0)); st.add_vertex(p00)
+		st.set_normal(n); st.set_uv(Vector2(1.0, 0.0)); st.add_vertex(p10)
+		st.set_normal(n); st.set_uv(Vector2(1.0, 1.0)); st.add_vertex(p11)
+		st.set_normal(n); st.set_uv(Vector2(0.0, 0.0)); st.add_vertex(p00)
+		st.set_normal(n); st.set_uv(Vector2(1.0, 1.0)); st.add_vertex(p11)
+		st.set_normal(n); st.set_uv(Vector2(0.0, 1.0)); st.add_vertex(p01)
+	return st.commit()
+
 func _ready() -> void:
-	_bolt_outer_mesh = CapsuleMesh.new()
-	_bolt_outer_mesh.radius = 0.44
-	_bolt_outer_mesh.height = 22.0
-	_bolt_outer_mesh.radial_segments = 12
-	_bolt_outer_mesh.rings = 4
-	_bolt_core_mesh = CapsuleMesh.new()
-	_bolt_core_mesh.radius = 0.18
-	_bolt_core_mesh.height = 21.2
-	_bolt_core_mesh.radial_segments = 10
-	_bolt_core_mesh.rings = 3
+	_bolt_outer_mesh = _build_crossed_bolt_mesh(36.0, 1.22, 0.0)
+	_bolt_core_mesh = _build_crossed_bolt_mesh(34.0, 0.46, -1.0)
 	_muzzle_sphere_mesh = SphereMesh.new()
 	_muzzle_sphere_mesh.radius = 0.42
 	_muzzle_sphere_mesh.height = 0.84
@@ -422,18 +436,18 @@ func _get_bolt_mats(col: Color) -> Array[ShaderMaterial]:
 		om.shader = _bolt_shader
 		om.set_shader_parameter("bolt_col", col)
 		om.set_shader_parameter("core_col", col.lerp(Color(1.0, 0.99, 0.96), 0.72))
-		om.set_shader_parameter("gain", 7.8)
-		om.set_shader_parameter("core_pow", 3.4)
-		om.set_shader_parameter("sheath_pow", 1.12)
+		om.set_shader_parameter("gain", 4.6)
+		om.set_shader_parameter("core_pow", 14.0)
+		om.set_shader_parameter("sheath_pow", 3.2)
 		_bolt_mat_cache[key] = om
 
 		var cm := ShaderMaterial.new()
 		cm.shader = _bolt_shader
 		cm.set_shader_parameter("bolt_col", col.lerp(Color(1.0, 0.98, 0.94), 0.85))
 		cm.set_shader_parameter("core_col", Color(1.0, 1.0, 0.98))
-		cm.set_shader_parameter("gain", 11.5)
-		cm.set_shader_parameter("core_pow", 4.8)
-		cm.set_shader_parameter("sheath_pow", 1.65)
+		cm.set_shader_parameter("gain", 6.8)
+		cm.set_shader_parameter("core_pow", 22.0)
+		cm.set_shader_parameter("sheath_pow", 5.5)
 		_bolt_core_mat_cache[key] = cm
 	return [_bolt_mat_cache[key] as ShaderMaterial, _bolt_core_mat_cache[key] as ShaderMaterial]
 
@@ -456,22 +470,21 @@ func fire_bolt(origin: Vector3, dir: Vector3, speed: float, col: Color, length_m
 	holder.look_at_from_position(origin, origin + n_dir, ref_up)
 
 	var mats := _get_bolt_mats(col)
-	var half_len: float = 11.0 * length_mul
 
 	var outer := MeshInstance3D.new()
 	outer.mesh = _bolt_outer_mesh
-	outer.rotation_degrees.x = 90.0
-	outer.scale = Vector3(width_mul, length_mul, width_mul)
-	outer.position.z = -half_len
+	outer.rotation_degrees = Vector3.ZERO
+	outer.scale = Vector3(width_mul, width_mul, length_mul)
+	outer.position = Vector3.ZERO
 	outer.material_override = mats[0]
 	outer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	holder.add_child(outer)
 
 	var core := MeshInstance3D.new()
 	core.mesh = _bolt_core_mesh
-	core.rotation_degrees.x = 90.0
-	core.scale = Vector3(width_mul, length_mul, width_mul)
-	core.position.z = -half_len
+	core.rotation_degrees = Vector3.ZERO
+	core.scale = Vector3(width_mul, width_mul, length_mul)
+	core.position = Vector3.ZERO
 	core.material_override = mats[1]
 	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	holder.add_child(core)

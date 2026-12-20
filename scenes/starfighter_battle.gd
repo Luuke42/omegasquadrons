@@ -465,10 +465,6 @@ func _ready() -> void:
 		_player.spawn_pos = Vector3(0.0, 96.0, 420.0)
 		_player.position = _player.spawn_pos
 		_player.rotation_degrees = Vector3(-4.0, 0.0, 0.0)
-	elif tid_m == "ds2_reactor":
-		_player.spawn_pos = Vector3(0.0, 120.0, 480.0)
-		_player.position = _player.spawn_pos
-		_player.rotation_degrees = Vector3.ZERO
 	elif tid_m == "lucrehulk_dock" or tid_m == "naboo":
 		_player.spawn_pos = Vector3(0.0, 118.0, 320.0)
 		_player.position = _player.spawn_pos
@@ -487,8 +483,9 @@ func _ready() -> void:
 	_player.setup(SquadronState.selected_ship_id, SquadronState.selected_faction, _vfx)
 	var is_orb_t: bool = bool(_theater.get("orbital", false))
 	var is_wat_t: bool = (tid_m == "kamino" or tid_m == "scarif")
-	var flr_y_t: float = -175.0 if tid_m == "kamino" else (-171.0 if tid_m == "scarif" else (-132.0 if tid_m == "mandalore" else -135.0))
+	var flr_y_t: float = -175.0 if tid_m == "kamino" else (-171.0 if tid_m == "scarif" else (-14.0 if tid_m == "death_star" else (-132.0 if tid_m == "mandalore" else -135.0)))
 	_player.set_crash_fx(_crash_fx, is_orb_t, flr_y_t, is_wat_t)
+	_apply_theater_map_bounds(_player, tid_m, flr_y_t)
 	_player.set_atmo_bank_enabled(not is_orb_t)
 	_player.await_external_respawn = (not SquadronState.explorer_mode)
 	_player.player_damaged.connect(func(_d: float): _hud.notify_damage())
@@ -543,6 +540,14 @@ func _ready() -> void:
 		else:
 			_hud.show_notice("CLICK TO LOCK MOUSE  |  Y INVERTED: " + ("ON" if SquadronState.invert_flight_y else "OFF") + " [I]", Color(0.70, 0.94, 1.0), 3.4)
 
+func _apply_theater_map_bounds(pl: PlayerStarfighter, tid_m: String, flr_y: float) -> void:
+	if pl == null:
+		return
+	if tid_m == "death_star":
+		pl.set_map_bounds(Vector3(-880.0, -4.0, -1760.0), Vector3(880.0, 680.0, 560.0), Vector3(0.0, 125.0, -700.0))
+	else:
+		pl.set_map_bounds(Vector3(-2800.0, flr_y + 10.0, -3400.0), Vector3(2800.0, 4800.0, 2400.0), Vector3(0.0, 160.0, -500.0))
+
 func _setup_splitscreen_player2_and_viewports(tid_m: String) -> void:
 	var p1_fac: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
 	var is_vs: bool = (SquadronState.splitscreen_mode == "versus")
@@ -568,6 +573,8 @@ func _setup_splitscreen_player2_and_viewports(tid_m: String) -> void:
 		_player2.rotation_degrees = _player.rotation_degrees
 	add_child(_player2)
 	_player2.setup(p2_ship, p2_fac, _vfx)
+	var flr_y_p2: float = -175.0 if tid_m == "kamino" else (-171.0 if tid_m == "scarif" else (-14.0 if tid_m == "death_star" else (-132.0 if tid_m == "mandalore" else -135.0)))
+	_apply_theater_map_bounds(_player2, tid_m, flr_y_p2)
 	_player2.set_atmo_bank_enabled(not bool(_theater.get("orbital", false)))
 	_player2.player_damaged.connect(func(_d: float):
 		if _hud2 != null: _hud2.notify_damage()
@@ -757,7 +764,7 @@ func _pick_theater_music_key(tid_m: String) -> String:
 		return "endor"
 	elif tid_m == "hoth":
 		return "hoth"
-	elif tid_m == "death_star" or tid_m == "ds2_reactor" or tid_m == "starkiller_base":
+	elif tid_m == "death_star" or tid_m == "starkiller_base":
 		return "death_star"
 	elif tid_m == "scarif" or tid_m == "supremacy_dqar":
 		return "scarif"
@@ -1680,11 +1687,11 @@ func _build_theater_world() -> void:
 			))
 		"death_star":
 			# Photorealistic AI Yavin Prime + Yavin IV moon render in the skybox above a sprawling ILM-lit trench canyon.
-			for i in range(8):
+			for i in range(-2, 11):
 				var tr := ShipCatalog.instantiate_glb("res://assets/og/ds_trench01.glb", 380.0, 0.0)
 				tr.position = Vector3(0.0, 56.0, 380.0 - float(i) * 345.0)
 				add_child(tr)
-			for row in range(7):
+			for row in range(-1, 9):
 				var rz := 260.0 - float(row) * 355.0
 				for lane_x_v in [-1095.0, -730.0, -365.0, 365.0, 730.0, 1095.0]:
 					var lane_x: float = float(lane_x_v)
@@ -1693,6 +1700,7 @@ func _build_theater_world() -> void:
 					plate.position = Vector3(lane_x, 68.0, rz)
 					add_child(plate)
 			_build_death_star_trench_greebles()
+			_build_death_star_horizon_shell()
 			_spawn_distant_skybox_fleet(self, "DeathStarISD", [
 				["res://assets/fotg/isd.glb", 1320.0, Vector3(-1950.0, 1180.0, -3420.0), Vector3(6.0, 34.0, -6.0)],
 				["res://assets/fotg/isd.glb", 1240.0, Vector3(2120.0, 1040.0, -3780.0), Vector3(4.0, -28.0, 5.0)],
@@ -1733,7 +1741,7 @@ func _build_theater_world() -> void:
 			_build_hoth_asteroids_world()
 		"jakku":
 			_build_jakku_world()
-		"lucrehulk_dock", "fondor", "star_forge", "geonosis_rings", "mustafar", "ds2_reactor", "vong_coruscant", "starkiller_base", "supremacy_dqar", "exegol":
+		"lucrehulk_dock", "fondor", "star_forge", "geonosis_rings", "mustafar", "vong_coruscant", "starkiller_base", "supremacy_dqar", "exegol":
 			if _ext_theater != null:
 				_ext_theater.call("build_theater", tid, self, _surface_root, _vfx, _radar_contacts, _enemy_units, _extra_subsystems, _tumbling_asteroids, _collision_spheres, _vulture_perches)
 			if tid == "starkiller_base":
@@ -2158,6 +2166,93 @@ func _build_mandalore_sundari() -> void:
 		1661
 	))
 
+func _build_death_star_horizon_shell() -> void:
+	var base_mat := ShipCatalog.get_ds_trench_mat()
+	var shell_mat := base_mat.duplicate() as StandardMaterial3D
+	shell_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	shell_mat.albedo_color = Color(0.68, 0.72, 0.78)
+
+	# 1. Solid trench sub-floor slab sealing underside against space/void
+	var sub_floor := MeshInstance3D.new()
+	sub_floor.name = "DeathStarTrenchSubFloor"
+	var sf_box := BoxMesh.new()
+	sf_box.size = Vector3(170.0, 18.0, 5200.0)
+	sub_floor.mesh = sf_box
+	sub_floor.position = Vector3(0.0, -22.0, -900.0)
+	sub_floor.material_override = base_mat
+	sub_floor.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(sub_floor)
+
+	# 2. Curved moon-sized Death Star horizon shell (48 azimuth x 12 radial rings)
+	var center_pt := Vector3(0.0, 0.0, -750.0)
+	var r_inner := 1050.0
+	var r_outer := 7600.0
+	var az_segs := 48
+	var rad_rings := 12
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for ri in range(rad_rings):
+		var t0 := float(ri) / float(rad_rings)
+		var t1 := float(ri + 1) / float(rad_rings)
+		var r0 := lerpf(r_inner, r_outer, t0 * t0 * 0.55 + t0 * 0.45)
+		var r1 := lerpf(r_inner, r_outer, t1 * t1 * 0.55 + t1 * 0.45)
+		var y0 := 34.0 - pow(maxf(0.0, r0 - 950.0), 2.0) / 48000.0
+		var y1 := 34.0 - pow(maxf(0.0, r1 - 950.0), 2.0) / 48000.0
+		for ai in range(az_segs):
+			var a0 := float(ai) / float(az_segs) * TAU
+			var a1 := float(ai + 1) / float(az_segs) * TAU
+			var p00 := Vector3(center_pt.x + cos(a0) * r0, y0, center_pt.z + sin(a0) * r0)
+			var p10 := Vector3(center_pt.x + cos(a0) * r1, y1, center_pt.z + sin(a0) * r1)
+			var p01 := Vector3(center_pt.x + cos(a1) * r0, y0, center_pt.z + sin(a1) * r0)
+			var p11 := Vector3(center_pt.x + cos(a1) * r1, y1, center_pt.z + sin(a1) * r1)
+			st.set_uv(Vector2(p00.x, p00.z) * 0.01); st.add_vertex(p00)
+			st.set_uv(Vector2(p11.x, p11.z) * 0.01); st.add_vertex(p11)
+			st.set_uv(Vector2(p10.x, p10.z) * 0.01); st.add_vertex(p10)
+			st.set_uv(Vector2(p00.x, p00.z) * 0.01); st.add_vertex(p00)
+			st.set_uv(Vector2(p01.x, p01.z) * 0.01); st.add_vertex(p01)
+			st.set_uv(Vector2(p11.x, p11.z) * 0.01); st.add_vertex(p11)
+	st.generate_normals()
+	var shell_mi := MeshInstance3D.new()
+	shell_mi.name = "DeathStarHorizonCurvedShell"
+	shell_mi.mesh = st.commit()
+	shell_mi.material_override = shell_mat
+	shell_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(shell_mi)
+
+	# 3. 320 distant stepped surface towers curving around the horizon (1 draw call)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1978
+	var t_box := BoxMesh.new()
+	t_box.size = Vector3(1.0, 1.0, 1.0)
+	var htow_xfs: Array[Transform3D] = []
+	var tries := 0
+	while htow_xfs.size() < 320 and tries < 900:
+		tries += 1
+		var ang := rng.randf_range(0.0, TAU)
+		var r := rng.randf_range(1220.0, 4600.0)
+		var tx := center_pt.x + cos(ang) * r
+		var tz := center_pt.z + sin(ang) * r
+		if absf(tx) < 180.0:
+			continue
+		var ty := 34.0 - pow(maxf(0.0, r - 950.0), 2.0) / 48000.0
+		var w := rng.randf_range(42.0, 145.0)
+		var h := rng.randf_range(38.0, 165.0)
+		var d := rng.randf_range(42.0, 145.0)
+		htow_xfs.append(Transform3D(Basis().scaled(Vector3(w, h, d)), Vector3(tx, ty + h * 0.45, tz)))
+	var htow_mm := MultiMesh.new()
+	htow_mm.transform_format = MultiMesh.TRANSFORM_3D
+	htow_mm.mesh = t_box
+	htow_mm.instance_count = htow_xfs.size()
+	for i in range(htow_xfs.size()):
+		htow_mm.set_instance_transform(i, htow_xfs[i])
+	var htow_mmi := MultiMeshInstance3D.new()
+	htow_mmi.name = "DeathStarHorizonTowers"
+	htow_mmi.multimesh = htow_mm
+	htow_mmi.material_override = shell_mat
+	htow_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	htow_mmi.custom_aabb = AABB(Vector3(-5000.0, -500.0, -5800.0), Vector3(10000.0, 800.0, 10000.0))
+	add_child(htow_mmi)
+
 func _build_death_star_trench_greebles() -> void:
 	var trench_mat := ShipCatalog.get_ds_trench_mat()
 	var rng := RandomNumberGenerator.new()
@@ -2166,19 +2261,19 @@ func _build_death_star_trench_greebles() -> void:
 	var box_m := BoxMesh.new()
 	box_m.size = Vector3(1.0, 1.0, 1.0)
 
-	# 1. Vertical stepped wall buttresses along both inner canyon walls (340 instances, 1 draw call)
+	# 1. Vertical stepped wall buttresses along both inner canyon walls (390 instances, 1 draw call)
 	#    Inner face stays strictly at |x| >= 45.0 so central flight lane x in [-34..+34] is clear.
 	var wall_mm := MultiMesh.new()
 	wall_mm.transform_format = MultiMesh.TRANSFORM_3D
 	wall_mm.mesh = box_m
 	var wall_xfs: Array[Transform3D] = []
-	for i in range(170):
+	for i in range(195):
 		for side in [-1, 1]:
 			var w := rng.randf_range(5.0, 12.0)
 			var h := rng.randf_range(28.0, 115.0)
 			var d := rng.randf_range(6.0, 18.0)
 			var px := float(side) * rng.randf_range(45.0 + w * 0.5, 58.0 + w * 0.25)
-			var z := 450.0 - float(i) * 14.7 + rng.randf_range(-4.0, 4.0)
+			var z := 760.0 - float(i) * 16.5 + rng.randf_range(-4.0, 4.0)
 			var y_min := -14.0 + h * 0.5
 			var y_max := maxf(y_min, 120.0 - h * 0.5)
 			var py := rng.randf_range(y_min, y_max)
@@ -2191,7 +2286,7 @@ func _build_death_star_trench_greebles() -> void:
 	wall_mmi.multimesh = wall_mm
 	wall_mmi.material_override = trench_mat
 	wall_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	wall_mmi.custom_aabb = AABB(Vector3(-120.0, -40.0, -2200.0), Vector3(240.0, 220.0, 2800.0))
+	wall_mmi.custom_aabb = AABB(Vector3(-120.0, -40.0, -2600.0), Vector3(240.0, 220.0, 3550.0))
 	add_child(wall_mmi)
 
 	# 2. Dense stepped floor greebles & conduit vaults filling the shadowed trench floor (520 instances, 1 draw call)
@@ -2207,14 +2302,14 @@ func _build_death_star_trench_greebles() -> void:
 		var px := rng.randf_range(-38.0, 38.0)
 		var py_top_lim := 18.0 - h * 0.5
 		var py := rng.randf_range(minf(-18.0, py_top_lim), py_top_lim)
-		var pz := rng.randf_range(-2050.0, 450.0)
+		var pz := rng.randf_range(-2450.0, 760.0)
 		flr_mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3(w, h, d)), Vector3(px, py, pz)))
 	var flr_mmi := MultiMeshInstance3D.new()
 	flr_mmi.name = "TrenchFloorGreebles"
 	flr_mmi.multimesh = flr_mm
 	flr_mmi.material_override = trench_mat
 	flr_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	flr_mmi.custom_aabb = AABB(Vector3(-80.0, -40.0, -2200.0), Vector3(160.0, 100.0, 2800.0))
+	flr_mmi.custom_aabb = AABB(Vector3(-80.0, -40.0, -2600.0), Vector3(160.0, 100.0, 3550.0))
 	add_child(flr_mmi)
 
 	# 3. Layered upper canyon rim superstructure clusters (560 instances, 1 draw call)
@@ -2229,14 +2324,14 @@ func _build_death_star_trench_greebles() -> void:
 		var d := rng.randf_range(14.0, 46.0)
 		var px := side * rng.randf_range(62.0, 260.0)
 		var py := rng.randf_range(118.0, 148.0)
-		var pz := rng.randf_range(-1950.0, 450.0)
+		var pz := rng.randf_range(-2450.0, 760.0)
 		rim_mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3(w, h, d)), Vector3(px, py, pz)))
 	var rim_mmi := MultiMeshInstance3D.new()
 	rim_mmi.name = "TrenchRimSuperstructure"
 	rim_mmi.multimesh = rim_mm
 	rim_mmi.material_override = trench_mat
 	rim_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	rim_mmi.custom_aabb = AABB(Vector3(-320.0, 90.0, -2200.0), Vector3(640.0, 120.0, 2800.0))
+	rim_mmi.custom_aabb = AABB(Vector3(-320.0, 90.0, -2600.0), Vector3(640.0, 120.0, 3550.0))
 	add_child(rim_mmi)
 
 	# 4. Iconic tapered 4-sided Death Star turbolaser towers (42 instances, 1 draw call)
@@ -3790,8 +3885,6 @@ func _spawn_fleet() -> void:
 		ally.position = Vector3(-680.0, 240.0, -120.0)
 	elif tid == "death_star":
 		ally.position = Vector3(-340.0, 220.0, 160.0)
-	elif tid == "ds2_reactor":
-		ally.position = Vector3(-560.0, 120.0, 220.0)
 	elif tid == "fondor":
 		ally.position = Vector3(-480.0, 110.0, 140.0)
 	elif tid == "starkiller_base":
@@ -3836,10 +3929,6 @@ func _spawn_fleet() -> void:
 		enemy.position = Vector3(-760.0, 320.0, -980.0)
 		e_ext = 680.0
 		e_rot = -32.0
-	elif tid == "ds2_reactor":
-		enemy.position = Vector3(680.0, 120.0, -980.0)
-		e_ext = 275.0
-		e_rot = -18.0
 	elif tid == "scarif":
 		enemy.position = Vector3(0.0, 1410.0, -520.0)
 		e_ext = 640.0
@@ -6099,7 +6188,7 @@ func _process(delta: float) -> void:
 		sub_txt = "REPUBLIC SECTOR"
 	elif tid == "hoth" or tid == "hoth_asteroids" or tid == "bespin_sunset" or tid == "bespin_day" or tid == "atollon" or tid == "jakku" or tid == "fondor":
 		sub_txt = "OUTER RIM SECTOR"
-	elif tid == "endor_executor" or tid == "ds2_reactor":
+	elif tid == "endor_executor":
 		sub_txt = "ENDOR SECTOR"
 	elif tid == "star_forge":
 		sub_txt = "OLD REPUBLIC SECTOR - 3956 BBY"

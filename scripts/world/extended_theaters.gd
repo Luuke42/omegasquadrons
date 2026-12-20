@@ -1054,8 +1054,6 @@ func build_theater(
 			_build_geonosis_rings(battle_root, vfx, tumbling_asteroids, perch_ctrl)
 		"mustafar":
 			_build_mustafar(surface_root, vfx, perch_ctrl)
-		"ds2_reactor":
-			_build_ds2_reactor(battle_root, vfx, radar_contacts, enemy_units, extra_subs)
 		"vong_coruscant":
 			_build_vong_coruscant(battle_root, vfx)
 		"starkiller_base":
@@ -1434,68 +1432,6 @@ func _build_mustafar(surface_root: Node3D, vfx: SpaceVFX, perch_ctrl: VulturePer
 		["res://assets/fotg/lucrehulk.glb", 1680.0, Vector3(1580.0, 880.0, -3920.0), Vector3(3.0, -32.0, 4.0)],
 	], Color(0.34, 0.12, 0.06), 0.58, 0.50, 0.62)
 	vfx.spawn_explosion(Vector3(145.0, 85.0, -540.0), 4.8, Color(1.0, 0.48, 0.10))
-
-func _build_ds2_reactor(root: Node3D, vfx: SpaceVFX, radar_contacts: Array, enemy_units: Array[Node3D], extra_subs: Array) -> void:
-	var cy := 120.0
-	_reactor_core_pos = Vector3(0.0, cy, -60.0)
-
-	# 1. Sculpted ROTJ Death Star II Main Reactor Chamber (1:1 meters, BBox Z [-211..+211], Polar Column + North Power Tower)
-	var chamber := _instantiate_exact_glb("res://assets/env/ds2_reactor_chamber.glb")
-	if chamber != null:
-		chamber.name = "DS2ReactorChamber"
-		chamber.position = _reactor_core_pos
-		chamber.scale = Vector3.ONE
-		root.add_child(chamber)
-		CollisionBaker.attach_mesh_colliders(chamber, 2, false, 2.5)
-
-	# 2. Seamless 145.0m Chamfered Octagonal Superstructure Access Shafts tiled along entry (+Z) & escape (-Z)
-	var shaft_offsets: Array[float] = [283.5, 428.5, 573.5, 718.5, -283.5, -428.5, -573.5, -718.5, -863.5, -1008.5]
-	for si in range(shaft_offsets.size()):
-		var tz := _reactor_core_pos.z + shaft_offsets[si]
-		var tile := _instantiate_exact_glb("res://assets/env/ds2_shaft_module.glb")
-		if tile != null:
-			tile.name = "DS2ShaftModule_%d" % si
-			tile.position = Vector3(0.0, cy, tz)
-			tile.scale = Vector3.ONE
-			root.add_child(tile)
-			CollisionBaker.attach_mesh_colliders(tile, 2, false, 2.5)
-		if si % 2 == 0:
-			var lgt := OmniLight3D.new()
-			lgt.light_color = Color(0.45, 0.80, 1.0)
-			lgt.light_energy = 8.0
-			lgt.omni_range = 250.0
-			lgt.light_volumetric_fog_energy = 0.0
-			lgt.shadow_enabled = false
-			lgt.position = Vector3(0.0, cy + 32.0, tz)
-			root.add_child(lgt)
-
-	# Dramatic ROTJ chamber fill lighting (upper North Power Tower warm amber + mid hypermatter cyan + lower polar steel)
-	for cl in [
-		[Vector3(0.0, 95.0, 55.0), Color(1.0, 0.72, 0.34), 10.5, 340.0],
-		[Vector3(0.0, -90.0, 65.0), Color(0.42, 0.76, 1.0), 8.5, 340.0],
-		[Vector3(0.0, 18.0, 140.0), Color(0.55, 0.86, 1.0), 9.0, 320.0],
-	]:
-		var clgt := OmniLight3D.new()
-		clgt.light_color = cl[1] as Color
-		clgt.light_energy = float(cl[2])
-		clgt.omni_range = float(cl[3])
-		clgt.light_volumetric_fog_energy = 0.0
-		clgt.shadow_enabled = false
-		clgt.position = _reactor_core_pos + (cl[0] as Vector3)
-		root.add_child(clgt)
-
-	var core := ReactorCoreTarget.new()
-	core.name = "DS2MainReactor"
-	root.add_child(core)
-	core.position = _reactor_core_pos
-	core.setup_core("DS2 MAIN REACTOR", "empire", 480.0, 42.0, Color(0.36, 0.88, 1.0), vfx, false, true)
-	core.core_destroyed.connect(func(c_name: String, _wp: Vector3):
-		_reactor_chase_t = 0.0
-		reactor_destroyed_notice.emit(c_name + " DESTROYED - ESCAPE!", Color(0.45, 0.92, 1.0))
-	)
-	enemy_units.append(core)
-	extra_subs.append(core)
-	radar_contacts.append({"node": core, "team": "capital"})
 
 func _build_vong_coruscant(root: Node3D, vfx: SpaceVFX) -> void:
 	for ar in [
@@ -2114,7 +2050,3 @@ func update_effects(delta: float, vfx: SpaceVFX, lens_fx: CockpitLensFX, player:
 				lens_fx.trigger_flare(Color(0.42, 0.80, 1.0), 0.34, Vector2(randf_range(0.25, 0.75), 0.24), 0.28)
 		elif _exegol_light != null:
 			_exegol_light.light_energy = lerpf(_exegol_light.light_energy, 1.5, 1.0 - exp(-6.0 * dt))
-	if _tid == "ds2_reactor" and _reactor_chase_t >= 0.0 and vfx != null:
-		_reactor_chase_t += dt
-		if _reactor_chase_t < 6.0 and fmod(_reactor_chase_t, 0.45) < dt:
-			vfx.spawn_explosion(_reactor_core_pos + Vector3(randf_range(-45.0, 45.0), randf_range(-30.0, 30.0), _reactor_chase_t * 95.0), 6.5, Color(1.0, 0.56, 0.14), true)

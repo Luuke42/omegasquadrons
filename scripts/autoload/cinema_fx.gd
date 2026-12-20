@@ -2521,20 +2521,6 @@ func _build_profile(theater: String) -> Dictionary:
 			d["surf_sun_rot"] = Vector3(-24.0, -38.0, 0.0)
 			d["surf_fill_col"] = Color(1.0, 0.30, 0.06)
 			d["surf_fill_e"] = 0.85
-		"ds2_reactor":
-			d["tex"] = ""
-			d["disc_r"] = 0.80
-			d["planet_enabled"] = 0.0
-			d["nebula_a"] = Color(0.006, 0.014, 0.036)
-			d["nebula_b"] = Color(0.012, 0.032, 0.068)
-			d["nebula_strength"] = 0.14
-			d["orb_amb"] = 0.18
-			d["orb_exp"] = 1.00
-			d["orb_sun_col"] = Color(0.62, 0.84, 1.0)
-			d["orb_sun_e"] = 2.6
-			d["orb_sun_rot"] = Vector3(-26.0, 32.0, 0.0)
-			d["orb_fill_col"] = Color(0.24, 0.56, 0.92)
-			d["orb_fill_e"] = 0.52
 		"vong_coruscant":
 			d["tex"] = "res://assets/planets/coruscant_globe.jpg"
 			d["disc_r"] = 0.80
