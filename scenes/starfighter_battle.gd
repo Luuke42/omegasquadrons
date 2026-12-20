@@ -527,7 +527,7 @@ func _ready() -> void:
 
 	_hud.set_explorer_status(SquadronState.explorer_mode, _engaged)
 	_hud.visible = not VRManager.is_vr_or_preview()
-	if SquadronState.is_mobile_platform() and not VRManager.is_vr_or_preview():
+	if not VRManager.is_vr_or_preview() and not SquadronState.splitscreen_enabled:
 		_touch_controls = MOBILE_TOUCH_SCR.new()
 		add_child(_touch_controls)
 		_touch_controls.setup(_player, _hud)
@@ -535,10 +535,11 @@ func _ready() -> void:
 			SquadronState.active_input_mode_changed.connect(_on_mobile_input_mode_changed)
 		if not SquadronState.mobile_settings_changed.is_connected(_on_mobile_settings_changed):
 			SquadronState.mobile_settings_changed.connect(_on_mobile_settings_changed)
-		var mob_msg := "TOUCH CONTROLS ACTIVE  |  GAMEPAD AUTO-DETECT ON" if SquadronState.should_show_touch_controls() else "GAMEPAD ACTIVE  |  TOUCH HUD HIDDEN"
-		_hud.show_notice(mob_msg, Color(0.70, 0.94, 1.0), 3.4)
-	elif not VRManager.is_vr_or_preview() and not SquadronState.splitscreen_enabled:
-		_hud.show_notice("CLICK TO LOCK MOUSE  |  Y INVERTED: " + ("ON" if SquadronState.invert_flight_y else "OFF") + " [I]", Color(0.70, 0.94, 1.0), 3.4)
+		if SquadronState.is_mobile_platform() or SquadronState.should_show_touch_controls():
+			var mob_msg := "TOUCH CONTROLS ACTIVE  |  GAMEPAD AUTO-DETECT ON" if SquadronState.should_show_touch_controls() else "GAMEPAD ACTIVE  |  TOUCH HUD HIDDEN"
+			_hud.show_notice(mob_msg, Color(0.70, 0.94, 1.0), 3.4)
+		else:
+			_hud.show_notice("CLICK TO LOCK MOUSE  |  Y INVERTED: " + ("ON" if SquadronState.invert_flight_y else "OFF") + " [I]", Color(0.70, 0.94, 1.0), 3.4)
 
 func _setup_splitscreen_player2_and_viewports(tid_m: String) -> void:
 	var p1_fac: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
@@ -779,6 +780,18 @@ func _on_player_intervened() -> void:
 	FlightAudio.play_music(_pick_theater_music_key(str(_theater["id"])), true, 1.0)
 
 func _add_hero_wingman(ship_id: String, pos: Vector3, rot_deg: Vector3, extent_mul: float = 1.0, parent_node: Node3D = null) -> Node3D:
+	if ShipCatalog.is_unique_hero_ship(ship_id):
+		var p1_match: bool = (ship_id == SquadronState.selected_ship_id)
+		var p2_match: bool = (SquadronState.splitscreen_enabled and ship_id == SquadronState.p2_ship_id)
+		if p1_match or p2_match:
+			var sp_orig := ShipCatalog.get_ship(ship_id)
+			var is_emp: bool = (str(sp_orig.get("faction", "alliance")) == "empire")
+			var era_s: String = str(_theater.get("era", SquadronState.selected_era))
+			if is_emp:
+				ship_id = "vulture" if era_s == "clone_wars" else "tie_fighter"
+			else:
+				ship_id = "arc170" if era_s == "clone_wars" else "xwing"
+			extent_mul = 1.0
 	var sp := ShipCatalog.get_ship(ship_id)
 	var m := ShipCatalog.instantiate_glb(str(sp["glb"]), float(sp["extent"]) * extent_mul, float(sp.get("rot_y", 180.0)), true, sp, true)
 	m.name = "HeroWingman_" + ship_id
@@ -5201,7 +5214,7 @@ func _update_physical_collisions_for(pl: PlayerStarfighter, hud: FlightHUD) -> v
 	if pl == null:
 		return
 	var iid: int = pl.get_instance_id()
-	if not pl.alive or bool(pl.get("_in_preview")) or pl.is_vulture_walking() or (_hyperspace_arrival != null and is_instance_valid(_hyperspace_arrival)):
+	if not pl.alive or bool(pl.get("_in_preview")) or pl.is_vulture_walking() or (_hyperspace_arrival != null and is_instance_valid(_hyperspace_arrival) and bool(_hyperspace_arrival.call("is_blocking_collisions"))):
 		_prev_collision_pos.erase(iid)
 		if hud != null:
 			hud.set_altitude_warning(false)
@@ -5867,7 +5880,7 @@ func _process(delta: float) -> void:
 	_update_mobile_drs(delta)
 	_update_spatial_bot_audio(delta)
 	if _touch_controls != null and _player != null:
-		var sup_t: bool = _paused or _round_over or (_hud != null and (_hud.is_cinematic_hud_hidden() or _hud.is_respawn_picker_open())) or (not _player.alive) or (_hyperspace_arrival != null and is_instance_valid(_hyperspace_arrival))
+		var sup_t: bool = _paused or _round_over or (_hud != null and (_hud.is_cinematic_hud_hidden() or _hud.is_respawn_picker_open())) or (not _player.alive) or (_hyperspace_arrival != null and is_instance_valid(_hyperspace_arrival) and bool(_hyperspace_arrival.call("is_blocking_controls")))
 		_touch_controls.set_suppressed(sup_t)
 	var tid: String = str(_theater["id"])
 	if _lens_fx != null and _player != null:
@@ -6131,6 +6144,7 @@ func _sync_player_hud(pl: PlayerStarfighter, hud: FlightHUD, sub_txt: String, al
 		pl.boost_t > 0.0,
 		pl.get_fire_link_label()
 	)
+	pl.update_cockpit_diegetic_hud(_radar_contacts, spd_f, alt_lbl)
 	if pl.vr_rig != null:
 		pl.vr_rig.update_telemetry(
 			pl,

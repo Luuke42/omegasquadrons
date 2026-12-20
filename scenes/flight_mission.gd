@@ -171,7 +171,7 @@ func _ready() -> void:
 
 	_hud.set_explorer_status(SquadronState.explorer_mode, _engaged)
 	_hud.visible = not VRManager.is_vr_or_preview()
-	if SquadronState.is_mobile_platform() and not VRManager.is_vr_or_preview():
+	if not VRManager.is_vr_or_preview() and not SquadronState.splitscreen_enabled:
 		_touch_controls = MOBILE_TOUCH_SCR.new()
 		add_child(_touch_controls)
 		_touch_controls.setup(_player, _hud)
@@ -641,7 +641,7 @@ func _process(delta: float) -> void:
 	_elapsed += delta
 	_update_mobile_drs(delta)
 	if _touch_controls != null and _player != null:
-		var sup_t: bool = _mission_paused or _complete or (_hud != null and _hud.is_cinematic_hud_hidden()) or (not _player.alive) or (_hyperspace_arrival != null and is_instance_valid(_hyperspace_arrival))
+		var sup_t: bool = _mission_paused or _complete or (_hud != null and _hud.is_cinematic_hud_hidden()) or (not _player.alive) or (_hyperspace_arrival != null and is_instance_valid(_hyperspace_arrival) and bool(_hyperspace_arrival.call("is_blocking_controls")))
 		_touch_controls.set_suppressed(sup_t)
 	if _lens_fx != null and _player != null:
 		var rain_t := 0.84 if _planet_key == "kamino" else 0.0
@@ -697,7 +697,7 @@ func _update_mission_collisions_for(pl: PlayerStarfighter, hud: FlightHUD) -> vo
 	if pl == null:
 		return
 	var iid: int = pl.get_instance_id()
-	if _mission_paused or not pl.alive or bool(pl.get("_in_preview")) or (_hyperspace_arrival != null and is_instance_valid(_hyperspace_arrival)):
+	if _mission_paused or not pl.alive or bool(pl.get("_in_preview")) or (_hyperspace_arrival != null and is_instance_valid(_hyperspace_arrival) and bool(_hyperspace_arrival.call("is_blocking_collisions"))):
 		_prev_collision_pos.erase(iid)
 		if hud != null:
 			hud.set_altitude_warning(false)
@@ -766,6 +766,7 @@ func _sync_mission_hud(pl: PlayerStarfighter, hud: FlightHUD, status: String, al
 		pl.boost_t > 0.0,
 		pl.get_fire_link_label()
 	)
+	pl.update_cockpit_diegetic_hud(_radar_contacts, spd_f, alt_lbl)
 	if pl.vr_rig != null:
 		pl.vr_rig.update_telemetry(
 			pl,

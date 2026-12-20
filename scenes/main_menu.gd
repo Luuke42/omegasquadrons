@@ -133,6 +133,9 @@ var _upd_cancel_btn: Button = null
 var _upd_reset_btn: Button = null
 var _upd_aux_row: HBoxContainer = null
 var _update_dialog_preview: bool = false
+var _boot_fade_waiting: bool = false
+var _boot_fade_frames: int = 0
+var _boot_fade_smooth: int = 0
 
 func _ready() -> void:
 	_hangar_astro_rng.randomize()
@@ -163,6 +166,13 @@ func _ready() -> void:
 	if VRManager.vr_active:
 		_setup_hangar_vr()
 	call_deferred("_ensure_gamepad_focus")
+	if SquadronState.has_method("is_scene_fade_active") and SquadronState.is_scene_fade_active():
+		if _is_automated_run():
+			SquadronState.fade_out_scene_overlay(0.0)
+		else:
+			_boot_fade_waiting = true
+			_boot_fade_frames = 0
+			_boot_fade_smooth = 0
 
 func _exit_tree() -> void:
 	if NetClient.servers_updated.is_connected(_on_servers_updated):
@@ -540,10 +550,10 @@ void fragment() {
 	var props: Array = []
 	if kind == "venator":
 		parked = [
-			["laat", Vector3(-19.0, 0.0, -17.5), 18.0, 15.5],
-			["arc170", Vector3(19.5, 0.0, -15.5), -24.0, 14.5],
+			["laat", Vector3(-20.5, 0.0, -20.0), 18.0, 17.5],
+			["arc170", Vector3(20.5, 0.0, -18.5), -24.0, 16.5],
 			["eta2_obiwan", Vector3(-21.0, 0.0, 5.2) if is_split_env else Vector3(-17.0, 0.0, 3.5), 26.0, 5.8],
-			["vwing", Vector3(21.6, 0.0, 8.8) if is_split_env else Vector3(18.5, 0.0, 7.0), -28.0, 7.6],
+			["vwing", Vector3(21.6, 0.0, 8.8) if is_split_env else Vector3(18.5, 0.0, 7.0), -28.0, 7.9],
 		]
 		if is_split_env:
 			props = [
@@ -563,10 +573,10 @@ void fragment() {
 			]
 	elif kind == "imperial":
 		parked = [
-			["lambda", Vector3(-19.5, 0.0, -18.5), 22.0, 17.5],
-			["tie_interceptor", Vector3(18.5, 0.0, -14.5), -26.0, 9.2],
+			["lambda", Vector3(-20.5, 0.0, -20.5), 22.0, 20.0],
+			["tie_interceptor", Vector3(18.5, 0.0, -14.5), -26.0, 9.6],
 			["tie_fighter", Vector3(-21.2, 0.0, 5.8) if is_split_env else Vector3(-17.5, 0.0, 4.0), 18.0, 7.4],
-			["tie_bomber", Vector3(21.6, 0.0, 9.2) if is_split_env else Vector3(18.5, 0.0, 7.5), -16.0, 9.2],
+			["tie_bomber", Vector3(21.6, 0.0, 9.2) if is_split_env else Vector3(18.5, 0.0, 7.5), -16.0, 9.8],
 		]
 		if is_split_env:
 			props = [
@@ -582,10 +592,10 @@ void fragment() {
 			]
 	else:
 		parked = [
-			["falcon", Vector3(21.5, 0.0, -23.5), -38.0, 15.5],
-			["uwing", Vector3(-20.0, 0.0, -18.0), 22.0, 16.5],
-			["ywing", Vector3(-21.2, 0.0, -3.5) if is_split_env else Vector3(-17.2, 0.0, -1.5), 16.0, 14.5],
-			["awing", Vector3(21.5, 0.0, 9.5) if is_split_env else Vector3(16.8, 0.0, 7.5), -28.0, 9.2],
+			["falcon", Vector3(20.5, 0.0, -25.5), -38.0, 21.5],
+			["uwing", Vector3(-21.0, 0.0, -21.5), 24.0, 19.5],
+			["ywing", Vector3(-23.5, 0.0, -1.5) if is_split_env else Vector3(-22.5, 0.0, 2.5), 16.0, 16.2],
+			["awing", Vector3(24.0, 0.0, 11.5) if is_split_env else Vector3(22.5, 0.0, 10.5), -32.0, 7.6],
 		]
 		if is_split_env:
 			props = [
@@ -1410,7 +1420,7 @@ func _refresh_hangar_layout() -> void:
 		if not _launch_active:
 			_ship_pivot.position = _ship_base_pos
 			_ship_pivot.rotation_degrees = Vector3(0.0, _showcase_base_yaw_deg, 0.0)
-		var cam_mul: float = clampf(_hangar_hero_ext_p1 / 11.5, 0.72, 1.55)
+		var cam_mul: float = clampf(_hangar_hero_ext_p1 / 12.5, 0.94, 1.48)
 		if is_mob_lay:
 			# Mobile landscape (368px left menu): shift camera left/back so starfighter sits unobstructed & centered in right 65%
 			var mob_off: Vector3 = Vector3(-11.8, 5.2, 19.6) * cam_mul
@@ -3583,7 +3593,17 @@ func _select_battle_index(idx: int) -> void:
 	_set_showcase_ship_p2(p2_sid)
 	_switch_tab("assault")
 
-func _process(delta: float) -> void:
+func _process(raw_delta: float) -> void:
+	var delta: float = minf(raw_delta, 0.05)
+	if _boot_fade_waiting:
+		_boot_fade_frames += 1
+		if raw_delta < 0.05:
+			_boot_fade_smooth += 1
+		else:
+			_boot_fade_smooth = 0
+		if (_boot_fade_frames >= 4 and _boot_fade_smooth >= 2) or _boot_fade_frames >= 16:
+			_boot_fade_waiting = false
+			SquadronState.fade_out_scene_overlay(0.45)
 	_menu_t += delta
 	if _display_btn != null and is_instance_valid(_display_btn):
 		var fs_now: bool = _is_fullscreen_enabled()

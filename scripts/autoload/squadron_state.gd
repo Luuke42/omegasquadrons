@@ -1,7 +1,7 @@
 extends Node
 
 # Persistent state, flight settings, 2-player splitscreen config & multiplayer room context
-# for Omega Squadrons (v0.17.0). Strictly 7-bit ASCII.
+# for Omega Squadrons (v0.17.1). Strictly 7-bit ASCII.
 
 signal active_input_mode_changed(new_mode: String)
 signal mobile_settings_changed()
@@ -22,7 +22,7 @@ const REAL_CONTROLLER_TOKENS: Array[String] = [
 	"nintendo",
 ]
 
-var app_version: String = "0.17.0"
+var app_version: String = "0.17.1"
 var fullscreen_enabled: bool = true
 var mobile_preview_enabled: bool = false
 var mobile_control_mode: String = "auto" # "auto", "touch", "gamepad"
@@ -263,7 +263,7 @@ func fade_out_scene_overlay(dur: float = 0.55) -> void:
 
 func _recompute_active_input_mode(emit_sig: bool = true) -> void:
 	var prev := active_input_mode
-	if mobile_control_mode == "touch" and is_mobile_platform():
+	if mobile_control_mode == "touch":
 		active_input_mode = "touch"
 	elif mobile_control_mode == "gamepad":
 		active_input_mode = "gamepad"
@@ -277,18 +277,22 @@ func _recompute_active_input_mode(emit_sig: bool = true) -> void:
 		active_input_mode_changed.emit(active_input_mode)
 
 func should_show_touch_controls() -> bool:
-	if VRManager.is_vr_or_preview() or splitscreen_enabled or not is_mobile_platform():
+	if VRManager.is_vr_or_preview() or splitscreen_enabled:
 		return false
 	if mobile_control_mode == "touch":
 		return true
+	if not is_mobile_platform():
+		return false
 	if mobile_control_mode == "gamepad":
 		return false
 	return active_input_mode == "touch"
 
 func get_active_hud_input_hint() -> String:
-	if is_mobile_platform():
-		return "touch" if should_show_touch_controls() else "pad0"
-	return "pad0" if active_input_mode == "gamepad" else "auto"
+	if should_show_touch_controls():
+		return "touch"
+	if is_mobile_platform() or active_input_mode == "gamepad":
+		return "pad0"
+	return "auto"
 
 func get_mobile_control_label() -> String:
 	if mobile_control_mode == "touch":

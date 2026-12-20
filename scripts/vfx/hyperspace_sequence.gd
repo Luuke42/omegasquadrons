@@ -404,6 +404,7 @@ var _bursting: bool = false
 var _burst_t: float = 0.0
 var _exit_sfx_played: bool = false
 var _transitioned: bool = false
+var _post_load_settle_frames: int = 0
 
 var _preview_mode: bool = false
 var _preview_phase: String = ""
@@ -753,6 +754,19 @@ func _pick_wingmen_ids() -> Array[String]:
 	var tid: String = str(SquadronState.selected_map_id)
 	var fac: String = str(SquadronState.selected_faction)
 	var era: String = str(ShipCatalog.get_theater(tid).get("era", SquadronState.selected_era))
+	var excl_unique: Dictionary = {}
+	var p1_sid: String = _selected_ship_id if not _selected_ship_id.is_empty() else str(SquadronState.selected_ship_id)
+	if ShipCatalog.is_unique_hero_ship(p1_sid):
+		excl_unique[p1_sid] = true
+	if SquadronState.splitscreen_enabled:
+		var p2_sid: String = str(SquadronState.p2_ship_id)
+		if ShipCatalog.is_unique_hero_ship(p2_sid):
+			excl_unique[p2_sid] = true
+	var fallback_regs: Array[String] = []
+	if fac == "empire":
+		fallback_regs.assign(["vulture", "tridroid", "hyena"] if era == "clone_wars" else ["tie_fighter", "tie_interceptor", "tie_bomber"])
+	else:
+		fallback_regs.assign(["arc170", "vwing", "btlb_ywing"] if era == "clone_wars" else ["xwing", "awing", "ywing"])
 	var pool: Array[String] = []
 	if tid == "scarif" and fac != "empire":
 		pool = ["xwing", "uwing", "ywing"]
@@ -775,11 +789,37 @@ func _pick_wingmen_ids() -> Array[String]:
 				if (fac == "empire" and ef == "empire") or (fac != "empire" and ef != "empire"):
 					pool.append(eid)
 	if pool.is_empty():
-		pool = ["xwing", "ywing", "awing"]
+		pool.assign(fallback_regs)
+	var filtered: Array[String] = []
+	var reg_pool: Array[String] = []
+	var seen_unique: Dictionary = {}
+	for pid in pool:
+		if ShipCatalog.is_unique_hero_ship(pid):
+			if excl_unique.has(pid) or seen_unique.has(pid):
+				continue
+			seen_unique[pid] = true
+			filtered.append(pid)
+		else:
+			filtered.append(pid)
+			reg_pool.append(pid)
+	if reg_pool.is_empty():
+		reg_pool.assign(fallback_regs)
 	var count: int = 3 if (tid in ["scarif", "endor_executor", "coruscant"] or _preview_mode) else _rng.randi_range(2, 3)
 	var ids: Array[String] = []
-	for i in range(count):
-		ids.append(pool[i % pool.size()])
+	var used_unique: Dictionary = {}
+	for i in range(filtered.size()):
+		if ids.size() >= count:
+			break
+		var wid_c: String = filtered[i]
+		if ShipCatalog.is_unique_hero_ship(wid_c):
+			if used_unique.has(wid_c):
+				continue
+			used_unique[wid_c] = true
+		ids.append(wid_c)
+	var fill_i: int = 0
+	while ids.size() < count and not reg_pool.is_empty():
+		ids.append(reg_pool[fill_i % reg_pool.size()])
+		fill_i += 1
 	return ids
 
 func _build_wingmen() -> void:
@@ -937,7 +977,8 @@ func _poll_threaded_load() -> void:
 		_load_failed = true
 		_load_done = true
 
-func _process(delta: float) -> void:
+func _process(raw_delta: float) -> void:
+	var delta: float = minf(raw_delta, 0.033)
 	_elapsed += delta
 	if _preview_mode:
 		if _preview_phase == "starlines":
@@ -965,12 +1006,17 @@ func _process(delta: float) -> void:
 	if not _bursting:
 		_place_wingmen_at(0.0)
 		if _elapsed >= MIN_CINEMATIC_TIME and _load_done:
-			_bursting = true
-			_burst_t = 0.0
-			if not _exit_sfx_played:
-				_exit_sfx_played = true
-				if ResourceLoader.exists(EXIT_SFX_PATH):
-					FlightAudio.play_sfx("hyperspace_exit", -6.5)
+			if raw_delta < 0.045:
+				_post_load_settle_frames += 1
+			else:
+				_post_load_settle_frames = 0
+			if _post_load_settle_frames >= 2 or _elapsed >= MIN_CINEMATIC_TIME + 0.85:
+				_bursting = true
+				_burst_t = 0.0
+				if not _exit_sfx_played:
+					_exit_sfx_played = true
+					if ResourceLoader.exists(EXIT_SFX_PATH):
+						FlightAudio.play_sfx("hyperspace_exit", -6.5)
 	else:
 		_burst_t += delta
 		var p := clampf(_burst_t / EXIT_BURST_DURATION, 0.0, 1.0)

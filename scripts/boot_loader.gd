@@ -284,8 +284,6 @@ func _enter_main_menu() -> void:
 		st.call("begin_scene_fade", BG_SPACE, 1.0)
 	if _packed_menu == null and _load_failed:
 		_packed_menu = ResourceLoader.load(TARGET_MENU_SCENE, "", ResourceLoader.CACHE_MODE_REPLACE) as PackedScene
-	if st != null and st.has_method("fade_out_scene_overlay") and not _is_automated_run():
-		st.call_deferred("fade_out_scene_overlay", 0.40)
 	if _packed_menu != null:
 		get_tree().change_scene_to_packed(_packed_menu)
 	else:

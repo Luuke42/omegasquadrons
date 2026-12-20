@@ -108,7 +108,7 @@ const LASER_MAP: Dictionary = {
 	"tie_defender": ["res://assets/fotg/sfx/tie_laser2.mp3"],
 	"vulture": ["res://assets/fotg/sfx/blaster2.mp3", "res://assets/fotg/sfx/blaster1.mp3"],
 	"tridroid": ["res://assets/fotg/sfx/blaster2.mp3"],
-	"arc170": ["res://assets/fotg/sfx/heavy_laser.mp3", "res://assets/fotg/sfx/xwing_laser.mp3"],
+	"arc170": ["res://assets/fotg/sfx/tie_laser.mp3", "res://assets/fotg/sfx/tie_laser2.mp3", "res://assets/og/audio/weapon01_tiefighterlaser.wav"],
 	"laat": ["res://assets/fotg/sfx/heavy_laser.mp3"],
 	"turbolaser": ["res://assets/fotg/sfx/turbolaser.mp3", "res://assets/og/audio/Turbolaser.wav"],
 	"atat": ["res://assets/fotg/sfx/atat_laser.mp3"],

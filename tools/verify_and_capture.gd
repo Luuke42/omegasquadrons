@@ -1422,7 +1422,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 
 	# 17. v0.10.0 / v0.11.0 / v0.17.0 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.17.0\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.17.1\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -2334,10 +2334,10 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 			var c_idx := ml.rfind(",", b_idx) if b_idx > 0 else -1
 			if c_idx > 0 and b_idx > c_idx:
 				var f_sc := float(ml.substr(c_idx + 1, b_idx - c_idx - 1).strip_edges())
-				if f_sc > 0.0 and f_sc <= 16.0:
+				if f_sc >= 20.0 and f_sc <= 22.5:
 					falcon_scale_ok = true
 	if not falcon_scale_ok:
-		push_error("SELFTEST: v0161 main_menu.gd parked falcon scale missing or > 16.0")
+		push_error("SELFTEST: v0161/v0171 main_menu.gd parked falcon scale missing or outside [20.0, 22.5]")
 		ok = false
 
 	var aw_ck: Node3D = cat.call("instantiate_cockpit", "awing")
@@ -2998,7 +2998,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	if upd30 != null and upd30.get_script() is GDScript:
 		upd_fb30 = str((upd30.get_script() as GDScript).get_script_constant_map().get("FALLBACK_VERSION", ""))
 	var th30: Array = cat.get("THEATERS")
-	if str(st.get("app_version")) != "0.17.0" or upd_fb30 != "0.17.0" or all_ships.size() != 77 or th30.size() != 25 or ost_count != 12:
+	if str(st.get("app_version")) != "0.17.1" or upd_fb30 != "0.17.1" or all_ships.size() != 77 or th30.size() != 25 or ost_count != 12:
 		push_error("SELFTEST: v0164 release integrity mismatch (app_ver=%s upd_fb=%s ships=%d theaters=%d ost=%d)" % [
 			str(st.get("app_version")), upd_fb30, all_ships.size(), th30.size(), ost_count
 		])
@@ -3511,7 +3511,337 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		ok = false
 	cat.call("clear_scene_cache")
 
-	print("SELFTEST_STATUS: ok=%s (33/33, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=25, v0131RogueOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0164RogueOrchestralTitleAndReleaseIntegrity, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	# 34. v0.17.1 Film-Reference AAA RZ-1 A-Wing & Canopy Glass (Exterior + Cockpit MFD)
+	var aw_sp34: Dictionary = cat.call("get_ship", "awing")
+	var aw_mdl34: Node3D = cat.call("instantiate_glb", str(aw_sp34["glb"]), float(aw_sp34["extent"]), float(aw_sp34.get("rot_y", 180.0)), false, aw_sp34, false)
+	if aw_mdl34 == null:
+		push_error("SELFTEST: v0171 instantiate_glb(awing) returned null")
+		ok = false
+	else:
+		var aw_verts34 := 0
+		var aw_glass_shader34 := false
+		var aw_hull_pbr34 := false
+		var aw_min34 := Vector3(1e9, 1e9, 1e9)
+		var aw_max34 := Vector3(-1e9, -1e9, -1e9)
+		var aw_stk34: Array[Node] = [aw_mdl34]
+		while not aw_stk34.is_empty():
+			var an34: Node = aw_stk34.pop_back()
+			if an34 is MeshInstance3D:
+				var ami34 := an34 as MeshInstance3D
+				if ami34.mesh != null:
+					var ab34: AABB = ami34.get_aabb()
+					var axf34: Transform3D = aw_mdl34.global_transform.affine_inverse() * ami34.global_transform if ami34.is_inside_tree() else ami34.transform
+					for ci34 in range(8):
+						var cp34: Vector3 = axf34 * ab34.get_endpoint(ci34)
+						aw_min34 = aw_min34.min(cp34)
+						aw_max34 = aw_max34.max(cp34)
+					for si34 in range(ami34.mesh.get_surface_count()):
+						var sar34 := ami34.mesh.surface_get_arrays(si34)
+						if sar34.size() > Mesh.ARRAY_VERTEX and sar34[Mesh.ARRAY_VERTEX] != null:
+							aw_verts34 += (sar34[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+						var amat34 := ami34.get_active_material(si34)
+						var amlo34: String = (amat34.resource_name.to_lower() if amat34 != null else "")
+						if ("glass" in amlo34 or "canopy_glass" in ami34.name.to_lower()) and amat34 is ShaderMaterial:
+							aw_glass_shader34 = true
+						elif amat34 is StandardMaterial3D:
+							var asm34 := amat34 as StandardMaterial3D
+							if asm34.albedo_texture != null and asm34.normal_texture != null:
+								aw_hull_pbr34 = true
+			for ach34 in an34.get_children():
+				aw_stk34.append(ach34)
+		var aw_box34: AABB = cat.call("_calc_aabb", aw_mdl34)
+		var aw_ratio34: float = aw_box34.size.x / maxf(0.01, aw_box34.size.z)
+		if aw_verts34 < 5000:
+			push_error("SELFTEST: v0171 awing verts too low (%d < 5000)" % aw_verts34)
+			ok = false
+		if not aw_glass_shader34:
+			push_error("SELFTEST: v0171 awing exterior canopy glass missing ShaderMaterial")
+			ok = false
+		if not aw_hull_pbr34:
+			push_error("SELFTEST: v0171 awing hull missing 2K albedo/normal PBR textures")
+			ok = false
+		if aw_ratio34 < 0.60 or aw_ratio34 > 0.72:
+			push_error("SELFTEST: v0171 awing width/length aspect ratio out of ROTJ bounds (%.3f)" % aw_ratio34)
+			ok = false
+		aw_mdl34.free()
+
+	var aw_ck34: Node3D = cat.call("instantiate_cockpit", "awing")
+	if aw_ck34 == null:
+		push_error("SELFTEST: v0171 instantiate_cockpit(awing) returned null")
+		ok = false
+	else:
+		var ck_gl34: Node = aw_ck34.find_child("AWingCurvedCanopyGlass", true, false)
+		var ck_mat_meta34: Variant = aw_ck34.get_meta("curved_canopy_mat", null)
+		if not (ck_gl34 is MeshInstance3D) or not ((ck_gl34 as MeshInstance3D).get_active_material(0) is ShaderMaterial) or not (ck_mat_meta34 is ShaderMaterial):
+			push_error("SELFTEST: v0171 awing cockpit missing AWingCurvedCanopyGlass ShaderMaterial or curved_canopy_mat meta")
+			ok = false
+		var hud_tex_ok34 := false
+		var cstk34: Array[Node] = [aw_ck34]
+		while not cstk34.is_empty():
+			var cn34: Node = cstk34.pop_back()
+			if cn34 is MeshInstance3D:
+				var cmi34 := cn34 as MeshInstance3D
+				if cmi34.mesh != null:
+					for cs34 in range(cmi34.mesh.get_surface_count()):
+						var cmat34 := cmi34.get_active_material(cs34)
+						if cmat34 is StandardMaterial3D and "hud" in cmat34.resource_name.to_lower():
+							var hsm34 := cmat34 as StandardMaterial3D
+							if hsm34.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED and hsm34.albedo_texture != null:
+								hud_tex_ok34 = true
+			for cch34 in cn34.get_children():
+				cstk34.append(cch34)
+		if not hud_tex_ok34:
+			push_error("SELFTEST: v0171 A-wing_cockpit-HUD must be opaque with non-null procedural MFD albedo_texture")
+			ok = false
+		aw_ck34.free()
+
+	var ep_txt34: String = FileAccess.get_file_as_string("res://export_presets.cfg")
+	var ep_p0_34: int = ep_txt34.find("[preset.0]")
+	var ep_p1_34: int = ep_txt34.find("[preset.1]")
+	var ep_sec34: String = ep_txt34.substr(ep_p0_34, ep_p1_34 - ep_p0_34) if (ep_p0_34 >= 0 and ep_p1_34 > ep_p0_34) else ""
+	for ep_line34 in ep_sec34.split("\n"):
+		if ep_line34.strip_edges().begins_with("exclude_filter="):
+			if ("a-wing" in ep_line34.to_lower()) or ("assets/fotg/*.jpg" in ep_line34.to_lower()) or ("assets/fotg/*.png" in ep_line34.to_lower()):
+				push_error("SELFTEST: v0171 export_presets.cfg [preset.0] exclude_filter blocks a-wing extracted textures: %s" % ep_line34)
+				ok = false
+
+	# 34.4 ARC-170 cannon laser SFX uses TIE Fighter laser pool (player, AI & rear turret)
+	var fa34: Node = root.get_node_or_null("FlightAudio")
+	if fa34 == null:
+		push_error("SELFTEST: v0171 FlightAudio autoload missing")
+		ok = false
+	else:
+		var arc_lp34: Array = fa34.call("_resolve_laser_paths", "arc170") as Array
+		var tie_lp34: Array = fa34.call("_resolve_laser_paths", "tie_fighter") as Array
+		if arc_lp34 != tie_lp34 or not arc_lp34.has("res://assets/fotg/sfx/tie_laser.mp3"):
+			push_error("SELFTEST: v0171 ARC-170 laser paths mismatch TIE Fighter (%s vs %s)" % [str(arc_lp34), str(tie_lp34)])
+			ok = false
+
+	# 34.5 Per-cockpit unique diegetic HUDs (6 native *-HUD modes + 8 bespoke layouts) & FlightHUD 2D hiding
+	var pl34_a := pl26_scr.new() as Node3D
+	root.add_child(pl34_a)
+	pl34_a.call("setup", "awing", "alliance", null)
+	pl34_a.call("set_camera_mode", 2, false)
+	await process_frame
+	var hud34_scr: GDScript = ResourceLoader.load("res://scripts/ui/flight_hud.gd") as GDScript
+	var hud34 := hud34_scr.new() as CanvasLayer
+	root.add_child(hud34)
+	hud34.call("set_tactical", pl34_a.call("get_active_camera"), pl34_a, [], {}, null, 0.0, 0.5, 0.0, false, false, "DUAL")
+	if not bool(hud34.call("is_cockpit_hud_mode")):
+		push_error("SELFTEST: v0171 FlightHUD.is_cockpit_hud_mode() should be true in cam_mode=2")
+		ok = false
+	pl34_a.call("set_camera_mode", 0, false)
+	hud34.call("set_tactical", pl34_a.call("get_active_camera"), pl34_a, [], {}, null, 0.0, 0.5, 0.0, false, false, "DUAL")
+	if bool(hud34.call("is_cockpit_hud_mode")):
+		push_error("SELFTEST: v0171 FlightHUD.is_cockpit_hud_mode() should be false in cam_mode=0")
+		ok = false
+	var native_cases34: Array = [
+		["awing", "awing_native"],
+		["vwing", "awing_native"],
+		["n1", "n1_native"],
+		["xwing", "xwing_native"],
+		["arc170", "xwing_native"],
+		["tie_interceptor", "tie_native"],
+		["tie_bomber", "tie_native"],
+		["ywing", "ywing_native"],
+		["firespray", "bwing_native"],
+	]
+	for nc34 in native_cases34:
+		var sid34: String = str(nc34[0])
+		var exp_mode34: String = str(nc34[1])
+		pl34_a.call("respawn_as_ship", sid34)
+		pl34_a.call("set_camera_mode", 2, false)
+		await process_frame
+		var dh34 := pl34_a.get("_diegetic_hud") as Node3D
+		var dck34 := pl34_a.get("_desktop_cockpit") as Node3D
+		var got_mode34: String = str(dh34.call("get_mode")) if dh34 != null else "null"
+		if dh34 == null or got_mode34 != exp_mode34 or not bool(dh34.call("is_active")):
+			push_error("SELFTEST: v0171 %s native HUD mismatch (got=%s exp=%s)" % [sid34, got_mode34, exp_mode34])
+			ok = false
+		var holo_cnt34 := 0
+		if dh34 != null:
+			for ch34 in dh34.get_children():
+				if ch34 is MeshInstance3D and (str(ch34.name).begins_with("CockpitPanel") or str(ch34.name).begins_with("HoloPanel")):
+					holo_cnt34 += 1
+		if holo_cnt34 != 0:
+			push_error("SELFTEST: v0171 %s native mode must have 0 floating panels (found=%d)" % [sid34, holo_cnt34])
+			ok = false
+		var vp_tex_ok34 := false
+		var transp_bad34 := false
+		if dck34 != null:
+			var st34: Array[Node] = [dck34]
+			while not st34.is_empty():
+				var nn34: Node = st34.pop_back()
+				if nn34 is MeshInstance3D and (nn34 as MeshInstance3D).mesh != null:
+					var mi34 := nn34 as MeshInstance3D
+					for si34 in range(mi34.mesh.get_surface_count()):
+						var m34 := mi34.get_active_material(si34)
+						if m34 is StandardMaterial3D and "hud" in m34.resource_name.to_lower() and not ("glass" in m34.resource_name.to_lower()):
+							var sm34 := m34 as StandardMaterial3D
+							if sm34.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+								transp_bad34 = true
+							if sm34.albedo_texture is ViewportTexture:
+								vp_tex_ok34 = true
+				for ch34 in nn34.get_children():
+					st34.append(ch34)
+		if not vp_tex_ok34 or transp_bad34:
+			push_error("SELFTEST: v0171 %s native *-HUD binding bad (vp_tex=%s transp_bad=%s)" % [sid34, str(vp_tex_ok34), str(transp_bad34)])
+			ok = false
+	var custom_cases34: Array = [
+		["falcon", "falcon", 3],
+		["cloud_car", "cloud_car", 1],
+		["v19", "v19", 1],
+		["snowspeeder", "snowspeeder", 3],
+		["eta2_anakin", "eta2", 3],
+		["bwing", "bwing", 3],
+		["lambda", "lambda", 3],
+		["delta7", "delta7", 3],
+	]
+	for cc34 in custom_cases34:
+		var sid34: String = str(cc34[0])
+		var exp_lid34: String = str(cc34[1])
+		var exp_pc34: int = int(cc34[2])
+		pl34_a.call("respawn_as_ship", sid34)
+		pl34_a.call("set_camera_mode", 2, false)
+		await process_frame
+		var dh34_c := pl34_a.get("_diegetic_hud") as Node3D
+		var pc34 := 0
+		if dh34_c != null:
+			for ch34 in dh34_c.get_children():
+				if ch34 is MeshInstance3D and str(ch34.name).begins_with("CockpitPanel"):
+					pc34 += 1
+		if dh34_c == null or str(dh34_c.call("get_mode")) != "cockpit_custom" or str(dh34_c.call("get_layout_id")) != exp_lid34 or pc34 != exp_pc34:
+			push_error("SELFTEST: v0171 %s custom console mismatch (mode=%s lid=%s panels=%d exp=%s/%d)" % [
+				sid34,
+				str(dh34_c.call("get_mode")) if dh34_c != null else "null",
+				str(dh34_c.call("get_layout_id")) if dh34_c != null else "null",
+				pc34, exp_lid34, exp_pc34
+			])
+			ok = false
+	hud34.queue_free()
+	pl34_a.queue_free()
+	await process_frame
+	cat.call("clear_scene_cache")
+
+	# 34.5 Part-D fixes: HyperspaceArrival phase blocks, touch controls after arrival, unique hero dedup, hangar scales
+	var prev_map34: String = str(st.get("selected_map_id"))
+	var prev_ship34: String = str(st.get("selected_ship_id"))
+	var prev_fac34: String = str(st.get("selected_faction"))
+	var prev_era34: String = str(st.get("selected_era"))
+	var prev_arr34: bool = bool(st.get("arriving_from_hyperspace"))
+	var prev_mcm34: String = str(st.get("mobile_control_mode"))
+	var prev_mob34: bool = bool(st.get("mobile_preview_enabled"))
+
+	# 34.5a A-Wing canon extent and Rebel Hangar parked scales
+	var aw_ext34: float = float(cat.call("get_ship", "awing").get("extent", 0.0))
+	if absf(aw_ext34 - 7.6) > 0.05:
+		push_error("SELFTEST: v0171 awing extent mismatch (got=%.2f exp=7.6)" % aw_ext34)
+		ok = false
+	var mm34_txt := FileAccess.get_file_as_string("res://scenes/main_menu.gd")
+	for req_pk34 in ["[\"falcon\", Vector3(20.5, 0.0, -25.5), -38.0, 21.5]", "[\"uwing\", Vector3(-21.0, 0.0, -21.5), 24.0, 19.5]", "16.2", "7.6"]:
+		if not (req_pk34 in mm34_txt):
+			push_error("SELFTEST: v0171 main_menu.gd missing rebel hangar scale entry: %s" % req_pk34)
+			ok = false
+
+	# 34.5b Hyperspace sequence with Falcon selected in hoth_asteroids must NOT spawn duplicate Falcon
+	st.set("selected_map_id", "hoth_asteroids")
+	st.set("selected_ship_id", "falcon")
+	st.set("selected_faction", "alliance")
+	st.set("selected_era", "gcw")
+	var hs34_scr := ResourceLoader.load("res://scripts/vfx/hyperspace_sequence.gd") as GDScript
+	if hs34_scr != null:
+		var hs34 := hs34_scr.new() as Node3D
+		hs34.call("set_preview_state", "tunnel")
+		root.add_child(hs34)
+		await process_frame
+		var wm34_v: Variant = st.get("hyperspace_wingmen_ids")
+		if wm34_v is Array:
+			for wid34 in (wm34_v as Array):
+				if str(wid34) == "falcon":
+					push_error("SELFTEST: v0171 hyperspace_sequence spawned duplicate falcon wingman")
+					ok = false
+		hs34.queue_free()
+		await process_frame
+
+	# 34.5c Touch controls enabled on non-mobile when mobile_control_mode == "touch"
+	st.set("mobile_preview_enabled", false)
+	st.set("mobile_control_mode", "touch")
+	st.call("_recompute_active_input_mode", false)
+	if not bool(st.call("should_show_touch_controls")):
+		push_error("SELFTEST: v0171 should_show_touch_controls() returned false when mobile_control_mode==touch")
+		ok = false
+
+	# 34.5d HyperspaceArrival pre-instantiates hidden capitals and clears control/collision blocks cleanly
+	st.set("arriving_from_hyperspace", true)
+	var b34_pk := ResourceLoader.load("res://scenes/starfighter_battle.tscn") as PackedScene
+	if b34_pk != null:
+		var b34 := b34_pk.instantiate() as Node3D
+		root.add_child(b34)
+		await process_frame
+		await process_frame
+		var ha34 := b34.get("_hyperspace_arrival") as Node3D
+		if ha34 == null or not is_instance_valid(ha34):
+			push_error("SELFTEST: v0171 starfighter_battle failed to create HyperspaceArrival")
+			ok = false
+		else:
+			var cq34: Array = ha34.get("_cap_queue") as Array
+			if cq34.is_empty() or not (cq34[0] is Dictionary) or not (cq34[0] as Dictionary).has("node"):
+				push_error("SELFTEST: v0171 HyperspaceArrival did not pre-instantiate hidden capital nodes")
+				ok = false
+			ha34.set("_warmup_frames_left", 0)
+			ha34.set("_fade_released", true)
+			ha34.set("_elapsed", 1.0)
+			if bool(ha34.call("is_blocking_controls")) or bool(ha34.call("is_blocking_collisions")):
+				push_error("SELFTEST: v0171 HyperspaceArrival still blocking controls/collisions at t=1.0s")
+				ok = false
+			st.call("fade_out_scene_overlay", 0.0)
+		await process_frame
+		await process_frame
+		var tc34 := b34.get("_touch_controls") as CanvasLayer
+		if tc34 == null or not tc34.visible:
+			push_error("SELFTEST: v0171 MobileTouchControls hidden after HyperspaceArrival with touch mode")
+			ok = false
+		if b34.find_child("HeroWingman_falcon", true, false) != null:
+			push_error("SELFTEST: v0171 hoth_asteroids spawned HeroWingman_falcon while player flew falcon")
+			ok = false
+		# Confirm solid asteroid trimesh collider exists & raycast + short sweep hits it
+		await physics_frame
+		await physics_frame
+		var ta34: Array = b34.get("_tumbling_asteroids") as Array
+		var ast_hit34 := false
+		if not ta34.is_empty():
+			var first_ast := (ta34[0] as Dictionary).get("node", null) as Node3D
+			if first_ast != null:
+				var w34 := b34.get_world_3d()
+				if w34 != null and w34.direct_space_state != null:
+					var ap34 := first_ast.global_position
+					var rq34 := PhysicsRayQueryParameters3D.create(ap34 + Vector3(0.0, 0.0, 360.0), ap34, 2)
+					rq34.collide_with_bodies = true
+					rq34.collide_with_areas = false
+					var rhit34: Dictionary = w34.direct_space_state.intersect_ray(rq34)
+					if not rhit34.is_empty():
+						var hp34: Vector3 = rhit34["position"] as Vector3
+						var sw34: Dictionary = CollisionBaker.sweep_player_collision(w34, hp34 + Vector3(0.0, 0.0, 45.0), hp34 - Vector3(0.0, 0.0, 45.0), 4.0, 2)
+						ast_hit34 = bool(sw34.get("hit", false))
+		if not ast_hit34:
+			push_error("SELFTEST: v0171 hoth_asteroids asteroid sweep failed to hit AnimatableBody3D collider")
+			ok = false
+		b34.queue_free()
+		await process_frame
+		await process_frame
+
+	st.set("selected_map_id", prev_map34)
+	st.set("selected_ship_id", prev_ship34)
+	st.set("selected_faction", prev_fac34)
+	st.set("selected_era", prev_era34)
+	st.set("arriving_from_hyperspace", prev_arr34)
+	st.set("mobile_control_mode", prev_mcm34)
+	st.set("mobile_preview_enabled", prev_mob34)
+	st.call("_recompute_active_input_mode", false)
+	st.call("fade_out_scene_overlay", 0.0)
+	cat.call("clear_scene_cache")
+
+	print("SELFTEST_STATUS: ok=%s (34/34, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=25, v0131RogueOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0164RogueOrchestralTitleAndReleaseIntegrity, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:

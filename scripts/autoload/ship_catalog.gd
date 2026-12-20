@@ -50,6 +50,114 @@ void fragment() {
 }
 """
 
+const EXT_CANOPY_GLASS_SHADER := """
+shader_type spatial;
+render_mode blend_mix, depth_draw_opaque, cull_disabled, specular_schlick_ggx;
+
+varying vec3 v_world_pos;
+varying vec3 v_world_norm;
+
+void vertex() {
+	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	v_world_norm = normalize(mat3(MODEL_MATRIX) * NORMAL);
+}
+
+void fragment() {
+	vec3 wn = normalize(v_world_norm);
+	vec3 cam_w = (INV_VIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+	vec3 wv = normalize(cam_w - v_world_pos);
+	vec3 wnf = dot(wn, wv) >= 0.0 ? wn : -wn;
+	float ndv = clamp(abs(dot(wn, wv)), 0.0, 1.0);
+	vec3 wr = reflect(-wv, wnf);
+
+	float fres = pow(1.0 - ndv, 2.4);
+
+	float overhead_band = smoothstep(0.16, 0.78, wr.y) * (0.62 + 0.38 * smoothstep(0.22, 0.86, abs(sin(wr.x * 3.2 + wr.z * 2.1))));
+	vec3 strip_col = vec3(0.78, 0.90, 1.0) * (overhead_band * (0.18 + 0.56 * fres));
+
+	vec3 key_dir = normalize(vec3(0.45, 0.78, 0.42));
+	vec3 hvec = normalize(key_dir + wv);
+	float hdn = max(dot(wnf, hvec), 0.0);
+	float spec_tight = pow(hdn, 140.0) * 1.10;
+	float spec_broad = pow(hdn, 20.0) * 0.24;
+	vec3 spec_col = vec3(1.0, 0.97, 0.92) * (spec_tight + spec_broad) * (0.42 + 0.58 * fres);
+
+	float horizon_rim = pow(1.0 - abs(wr.y), 3.0) * 0.18 * (0.30 + 0.70 * fres);
+	vec3 rim_col = vec3(0.52, 0.78, 1.0) * horizon_rim;
+
+	ALBEDO = mix(vec3(0.06, 0.15, 0.23), vec3(0.24, 0.44, 0.62), fres * 0.65);
+	EMISSION = strip_col + spec_col + rim_col + vec3(0.04, 0.10, 0.16) * fres;
+	ROUGHNESS = 0.04;
+	METALLIC = 0.18;
+	SPECULAR = 0.90;
+	CLEARCOAT = 1.0;
+	CLEARCOAT_ROUGHNESS = 0.03;
+	ALPHA = clamp(0.24 + fres * 0.44, 0.22, 0.72);
+}
+"""
+
+const CURVED_COCKPIT_GLASS_SHADER := """
+shader_type spatial;
+render_mode blend_mix, depth_draw_never, cull_disabled, unshaded, shadows_disabled;
+
+uniform vec4 tint_col : source_color = vec4(0.49, 0.72, 0.92, 1.0);
+uniform vec3 sun_dir_local = vec3(0.42, 0.72, -0.52);
+uniform vec4 sun_col : source_color = vec4(1.0, 0.95, 0.86, 1.0);
+uniform vec4 sky_col : source_color = vec4(0.49, 0.72, 0.92, 1.0);
+uniform vec4 dash_col : source_color = vec4(0.32, 0.88, 1.0, 1.0);
+uniform vec4 muzzle_col : source_color = vec4(1.0, 0.24, 0.18, 1.0);
+uniform float muzzle_int = 0.0;
+
+varying vec3 v_pos;
+varying vec3 v_norm;
+varying vec3 v_view;
+
+void vertex() {
+	v_pos = VERTEX;
+	v_norm = normalize(NORMAL);
+	vec3 w_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	vec3 w_cam = (INV_VIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+	vec3 loc_vd = transpose(mat3(MODEL_MATRIX)) * (w_cam - w_pos);
+	v_view = length(loc_vd) > 0.0001 ? normalize(loc_vd) : vec3(0.0, 0.0, -1.0);
+}
+
+void fragment() {
+	vec3 N = normalize(v_norm);
+	vec3 V = normalize(v_view);
+	vec3 Nf = dot(N, V) >= 0.0 ? N : -N;
+	float ndv = clamp(abs(dot(N, V)), 0.0, 1.0);
+	vec3 R = reflect(-V, Nf);
+	vec3 L = normalize(sun_dir_local);
+	float sun_above = smoothstep(-0.30, 0.16, L.y);
+
+	float fres = pow(1.0 - ndv, 2.55);
+	vec2 eye_xy = v_pos.xy - vec2(0.0, 0.015);
+	float fwd_proj = length(eye_xy / max(0.32, abs(v_pos.z + 0.08) + 0.30));
+	float reticle_clear = mix(0.28, 1.0, smoothstep(0.10, 0.44, fwd_proj));
+
+	float sky_grad = smoothstep(-0.35, 0.58, R.y);
+	float curve_sweep = 0.72 + 0.28 * sin(v_pos.x * 6.4 - v_pos.z * 2.8 + R.x * 2.2);
+	vec3 sky_refl = mix(sky_col.rgb * 0.22 + vec3(0.04, 0.06, 0.09), sky_col.rgb * 1.18, sky_grad) * curve_sweep;
+
+	float sun_align = max(dot(R, L), 0.0);
+	float tight_glint = pow(sun_align, 46.0) * 0.92;
+	float curve_streak = pow(sun_align, 8.0) * 0.44;
+	vec3 sun_refl = sun_col.rgb * (tight_glint + curve_streak) * (0.32 + 0.68 * fres) * sun_above;
+
+	float dash_band = (1.0 - smoothstep(-0.18, 0.14, v_pos.y)) * smoothstep(0.12, 0.58, v_pos.z);
+	float gauge_bars = 0.52 + 0.48 * sin(v_pos.x * 28.0) * cos(v_pos.y * 22.0 + v_pos.z * 11.0);
+	vec3 dash_ghost = dash_col.rgb * (0.14 * dash_band * (0.32 + 0.68 * fres) * gauge_bars);
+
+	float fwd_mask = smoothstep(-0.15, 0.72, v_pos.z);
+	vec3 muzzle_refl = muzzle_col.rgb * (muzzle_int * (0.10 + 0.42 * fres) * fwd_mask);
+
+	vec3 col = tint_col.rgb * (0.14 + 0.38 * fres) + sky_refl * (0.16 + 0.58 * fres) + sun_refl + dash_ghost + muzzle_refl;
+	float alpha = clamp((0.032 + fres * 0.19 + (tight_glint * 0.34 + curve_streak * 0.24) * sun_above + muzzle_int * 0.08 * fwd_mask) * reticle_clear, 0.018, 0.36);
+	ALBEDO = col;
+	ALPHA = alpha;
+}
+"""
+
 var _scene_cache: Dictionary = {}
 var _pbr_tex_cache: Dictionary = {}
 var _derived_norm_cache: Dictionary = {}
@@ -58,6 +166,10 @@ var _ds_trench_shared_mat: StandardMaterial3D = null
 var _plasma_shader: Shader = null
 var _plume_shader: Shader = null
 var _arc_vent_shader: Shader = null
+var _ext_canopy_glass_shader: Shader = null
+var _curved_cockpit_glass_shader: Shader = null
+var _ext_canopy_glass_mat: ShaderMaterial = null
+var _awing_mfd_tex: Texture2D = null
 
 const HERO_SHIPS: Array[String] = [
 	"falcon", "ghost", "eta2_anakin", "eta2_obiwan", "eta2_ahsoka",
@@ -70,7 +182,7 @@ const HERO_SHIPS: Array[String] = [
 const SHIPS: Dictionary = {
 	"xwing": {"name": "T-65B X-Wing", "glb": "res://assets/fotg/x-wing.glb", "faction": "alliance", "speed": 124.0, "boost_speed": 228.0, "agility": 1.18, "roll_speed": 3.4, "fire_cd": 0.092, "heat_per_shot": 0.044, "barrels": 4, "hull": 140.0, "shield": 110.0, "laser": Color(1.0, 0.22, 0.16), "engine": Color(1.0, 0.18, 0.44), "extent": 12.5, "rot_y": 180.0, "eng_z": 0.478, "eng_r": 0.022, "eng_gain": 0.72, "engines": [[-0.102, 0.101], [0.102, 0.101], [-0.102, -0.101], [0.102, -0.101]], "era": "gcw", "pbr_profile": "weathered", "cannons": [[-0.414, 0.1353, -0.1845], [0.414, 0.1353, -0.1845], [-0.414, -0.1353, -0.1845], [0.414, -0.1353, -0.1845]]},
 	"ywing": {"name": "BTL-A4 Y-Wing", "glb": "res://assets/fotg/y-wing.glb", "faction": "alliance", "speed": 104.0, "boost_speed": 188.0, "agility": 0.92, "roll_speed": 2.6, "fire_cd": 0.125, "heat_per_shot": 0.052, "barrels": 2, "hull": 210.0, "shield": 140.0, "laser": Color(1.0, 0.22, 0.16), "engine": Color(1.0, 0.46, 0.20), "extent": 16.2, "rot_y": 180.0, "eng_z": 0.282, "eng_r": 0.026, "engines": [[-0.214, -0.016], [0.214, -0.016]], "era": "gcw", "pbr_profile": "weathered", "cannons": [[0.0399, -0.0109, -0.4493], [-0.0399, -0.0109, -0.4493]]},
-	"awing": {"name": "RZ-1 A-Wing", "glb": "res://assets/fotg/a-wing.glb", "faction": "alliance", "speed": 154.0, "boost_speed": 268.0, "agility": 1.48, "roll_speed": 4.2, "fire_cd": 0.078, "heat_per_shot": 0.040, "barrels": 2, "hull": 100.0, "shield": 85.0, "laser": Color(1.0, 0.24, 0.18), "engine": Color(1.0, 0.34, 0.24), "extent": 9.6, "rot_y": 180.0, "eng_z": 0.486, "eng_r": 0.044, "engines": [[-0.157, -0.022], [0.157, -0.022]], "abilities": ["boost", "rapid_fire", "torpedo"], "era": "gcw", "pbr_profile": "alloy", "cannons": [[0.3073, -0.0229, -0.1615], [-0.3073, -0.0229, -0.1615]]},
+	"awing": {"name": "RZ-1 A-Wing", "glb": "res://assets/fotg/a-wing.glb", "faction": "alliance", "speed": 154.0, "boost_speed": 268.0, "agility": 1.48, "roll_speed": 4.2, "fire_cd": 0.078, "heat_per_shot": 0.040, "barrels": 2, "hull": 100.0, "shield": 85.0, "laser": Color(1.0, 0.24, 0.18), "engine": Color(1.0, 0.34, 0.24), "extent": 7.6, "rot_y": 180.0, "eng_z": 0.486, "eng_r": 0.044, "engines": [[-0.157, -0.022], [0.157, -0.022]], "abilities": ["boost", "rapid_fire", "torpedo"], "era": "gcw", "pbr_profile": "alloy", "cannons": [[0.3073, -0.0229, -0.1615], [-0.3073, -0.0229, -0.1615]]},
 	"snowspeeder": {"name": "T-47 Snowspeeder", "glb": "res://assets/fotg/snowspeeder.glb", "faction": "alliance", "speed": 116.0, "boost_speed": 208.0, "agility": 1.24, "roll_speed": 3.5, "fire_cd": 0.095, "heat_per_shot": 0.040, "barrels": 2, "hull": 115.0, "shield": 55.0, "laser": Color(1.0, 0.24, 0.16), "engine": Color(1.0, 0.56, 0.22), "extent": 5.4, "rot_y": 180.0, "eng_z": 0.465, "eng_r": 0.010, "subtle_plume": true, "eng_gain": 0.16, "engines": [[-0.265, 0.012], [0.265, 0.012]], "era": "gcw", "pbr_profile": "alloy", "cannons": [[0.2005, 0.0083, -0.5078], [-0.2006, 0.0083, -0.5078]]},
 	"cloud_car": {"name": "Bespin Cloud Car", "glb": "res://assets/fotg/cloud_car.glb", "faction": "alliance", "speed": 122.0, "boost_speed": 218.0, "agility": 1.26, "roll_speed": 3.6, "fire_cd": 0.096, "heat_per_shot": 0.042, "barrels": 2, "hull": 125.0, "shield": 75.0, "laser": Color(1.0, 0.42, 0.18), "engine": Color(0.14, 0.76, 1.0), "extent": 8.0, "rot_y": 180.0, "eng_shape": "bar", "eng_z": 0.214, "eng_w": 0.132, "eng_h": 0.017, "subtle_plume": true, "eng_gain": 0.45, "engines": [[0.0, -0.078], [0.0, -0.118]], "era": "gcw", "pbr_profile": "alloy", "cannons": [[0.3452, -0.0869, -0.4785], [-0.3452, -0.0869, -0.4785]]},
 	"arc170": {"name": "ARC-170 Starfighter", "glb": "res://assets/fotg/arc170.glb", "faction": "alliance", "speed": 122.0, "boost_speed": 222.0, "agility": 1.08, "roll_speed": 3.1, "fire_cd": 0.102, "heat_per_shot": 0.045, "barrels": 2, "hull": 185.0, "shield": 130.0, "laser": Color(0.22, 0.74, 1.0), "engine": Color(1.0, 0.16, 0.48), "extent": 16.5, "rot_y": 180.0, "eng_z": 0.262, "eng_r": 0.020, "subtle_plume": true, "eng_gain": 0.56, "engines": [[-0.092, -0.018], [0.092, -0.018]], "era": "clone_wars", "pbr_profile": "alloy", "cannons": [[-0.4274, -0.0168, -0.0922], [0.4274, -0.0168, -0.0922]]},
@@ -342,6 +454,9 @@ func has_foldable_wings(ship_id: String) -> bool:
 static func is_hero_ship(ship_id: String) -> bool:
 	return HERO_SHIPS.has(ship_id)
 
+static func is_unique_hero_ship(ship_id: String) -> bool:
+	return HERO_SHIPS.has(ship_id) or ship_id in ["eta2_mustafar", "eta2_utapau"]
+
 static func get_pool_heroes(pool: Array) -> Array[String]:
 	var out: Array[String] = []
 	for item in pool:
@@ -562,7 +677,9 @@ func instantiate_cockpit(ship_id: String) -> Node3D:
 		var ck := packed.instantiate() as Node3D
 		ck.rotation_degrees.y = float(spec.get("rot_y", 180.0))
 		root.add_child(ck)
-		_tune_cockpit_mats(ck, accent)
+		_tune_cockpit_mats(ck, accent, path)
+		if "cockpits/awing.glb" in path:
+			_attach_awing_cockpit_canopy(ck, root, accent)
 	var eye_pos: Vector3 = spec.get("eye", Vector3(0.0, 0.02, 0.12)) as Vector3
 	var il := OmniLight3D.new()
 	il.light_color = accent.lerp(Color(1.0, 0.85, 0.68), 0.35)
@@ -573,6 +690,373 @@ func instantiate_cockpit(ship_id: String) -> Node3D:
 	il.position = eye_pos + Vector3(0.0, 0.10, -0.22)
 	root.add_child(il)
 	return root
+
+func _get_ext_canopy_glass_mat() -> ShaderMaterial:
+	if _ext_canopy_glass_shader == null:
+		_ext_canopy_glass_shader = Shader.new()
+		_ext_canopy_glass_shader.code = EXT_CANOPY_GLASS_SHADER
+	if _ext_canopy_glass_mat == null:
+		_ext_canopy_glass_mat = ShaderMaterial.new()
+		_ext_canopy_glass_mat.shader = _ext_canopy_glass_shader
+	return _ext_canopy_glass_mat
+
+func _mfd_px(img: Image, x: int, y: int, col: Color) -> void:
+	if x >= 0 and x < 512 and y >= 0 and y < 512:
+		img.set_pixel(x, y, col)
+
+func _mfd_line(img: Image, x0: int, y0: int, x1: int, y1: int, col: Color, thick: int = 1) -> void:
+	var dx: int = absi(x1 - x0)
+	var dy: int = absi(y1 - y0)
+	var sx: int = 1 if x0 < x1 else -1
+	var sy: int = 1 if y0 < y1 else -1
+	var err: int = dx - dy
+	var cx: int = x0
+	var cy: int = y0
+	var steps: int = dx + dy + 2
+	for _i in range(steps):
+		if thick <= 1:
+			_mfd_px(img, cx, cy, col)
+		else:
+			for oy in range(-thick + 1, thick):
+				for ox in range(-thick + 1, thick):
+					_mfd_px(img, cx + ox, cy + oy, col)
+		if cx == x1 and cy == y1:
+			break
+		var e2: int = err * 2
+		if e2 > -dy:
+			err -= dy
+			cx += sx
+		if e2 < dx:
+			err += dx
+			cy += sy
+
+func _mfd_frame(img: Image, x0: int, y0: int, x1: int, y1: int, border: Color, corner: Color, tick: int = 10) -> void:
+	img.fill_rect(Rect2i(x0, y0, x1 - x0 + 1, 2), border)
+	img.fill_rect(Rect2i(x0, y1 - 1, x1 - x0 + 1, 2), border)
+	img.fill_rect(Rect2i(x0, y0, 2, y1 - y0 + 1), border)
+	img.fill_rect(Rect2i(x1 - 1, y0, 2, y1 - y0 + 1), border)
+	# Crisp illuminated corner brackets
+	img.fill_rect(Rect2i(x0, y0, tick, 3), corner)
+	img.fill_rect(Rect2i(x0, y0, 3, tick), corner)
+	img.fill_rect(Rect2i(x1 - tick + 1, y0, tick, 3), corner)
+	img.fill_rect(Rect2i(x1 - 2, y0, 3, tick), corner)
+	img.fill_rect(Rect2i(x0, y1 - 2, tick, 3), corner)
+	img.fill_rect(Rect2i(x0, y1 - tick + 1, 3, tick), corner)
+	img.fill_rect(Rect2i(x1 - tick + 1, y1 - 2, tick, 3), corner)
+	img.fill_rect(Rect2i(x1 - 2, y1 - tick + 1, 3, tick), corner)
+
+func _mfd_ring(img: Image, cx: int, cy: int, r: float, col: Color, a0: float = 0.0, a1: float = TAU, thick: int = 1) -> void:
+	var segs: int = maxi(24, int(r * 3.0))
+	var prev_x: int = cx + int(roundf(cos(a0) * r))
+	var prev_y: int = cy + int(roundf(sin(a0) * r))
+	for i in range(1, segs + 1):
+		var a: float = lerpf(a0, a1, float(i) / float(segs))
+		var nx: int = cx + int(roundf(cos(a) * r))
+		var ny: int = cy + int(roundf(sin(a) * r))
+		_mfd_line(img, prev_x, prev_y, nx, ny, col, thick)
+		prev_x = nx
+		prev_y = ny
+
+func _get_awing_mfd_tex() -> Texture2D:
+	if _awing_mfd_tex != null:
+		return _awing_mfd_tex
+	var img := Image.create(512, 512, false, Image.FORMAT_RGB8)
+	var bg_dark := Color(0.014, 0.042, 0.068)
+	var bg_scan := Color(0.008, 0.026, 0.044)
+	var grid_col := Color(0.05, 0.22, 0.30)
+	var frame_dim := Color(0.10, 0.44, 0.58)
+	var cyan_hi := Color(0.28, 0.96, 1.0)
+	var cyan_mid := Color(0.14, 0.68, 0.84)
+	var green_hi := Color(0.26, 0.98, 0.56)
+	var green_dim := Color(0.08, 0.40, 0.22)
+	var amber_hi := Color(1.0, 0.72, 0.20)
+	var red_hi := Color(1.0, 0.26, 0.18)
+
+	img.fill(bg_dark)
+	for sy in range(0, 512, 3):
+		img.fill_rect(Rect2i(0, sy, 512, 1), bg_scan)
+
+	# 1. Left Main MFD (Island 10: U=[0.016,0.424], V=[0.191,0.692] -> x=10..215, y=100..352)
+	# Top-down RZ-1 A-Wing shield & hull status wireframe + shield bars
+	img.fill_rect(Rect2i(10, 100, 206, 252), Color(0.012, 0.036, 0.058))
+	for gx in range(30, 210, 24):
+		img.fill_rect(Rect2i(gx, 106, 1, 240), grid_col)
+	for gy in range(118, 346, 24):
+		img.fill_rect(Rect2i(14, gy, 198, 1), grid_col)
+	_mfd_frame(img, 12, 102, 214, 350, frame_dim, cyan_hi, 12)
+	# Header status blocks
+	img.fill_rect(Rect2i(22, 110, 44, 6), cyan_hi)
+	img.fill_rect(Rect2i(72, 110, 26, 6), green_hi)
+	img.fill_rect(Rect2i(152, 110, 52, 6), amber_hi)
+	# Elliptical fore/aft shield status arcs around A-Wing wireframe
+	var aw_cx: int = 113
+	var aw_cy: int = 222
+	_mfd_ring(img, aw_cx, aw_cy, 68.0, cyan_mid, 0.0, TAU, 1)
+	_mfd_ring(img, aw_cx, aw_cy, 76.0, cyan_hi, -PI * 0.82, -PI * 0.18, 2)
+	_mfd_ring(img, aw_cx, aw_cy, 76.0, green_hi, PI * 0.18, PI * 0.82, 2)
+	# Top-down RZ-1 A-Wing arrowhead silhouette wireframe
+	var nose := Vector2i(aw_cx, aw_cy - 54)
+	var mid_l := Vector2i(aw_cx - 24, aw_cy - 10)
+	var mid_r := Vector2i(aw_cx + 24, aw_cy - 10)
+	var wing_l := Vector2i(aw_cx - 46, aw_cy + 34)
+	var wing_r := Vector2i(aw_cx + 46, aw_cy + 34)
+	var tail_l := Vector2i(aw_cx - 28, aw_cy + 48)
+	var tail_r := Vector2i(aw_cx + 28, aw_cy + 48)
+	var notch := Vector2i(aw_cx, aw_cy + 34)
+	_mfd_line(img, nose.x, nose.y, mid_l.x, mid_l.y, green_hi, 2)
+	_mfd_line(img, nose.x, nose.y, mid_r.x, mid_r.y, green_hi, 2)
+	_mfd_line(img, mid_l.x, mid_l.y, wing_l.x, wing_l.y, green_hi, 2)
+	_mfd_line(img, mid_r.x, mid_r.y, wing_r.x, wing_r.y, green_hi, 2)
+	_mfd_line(img, wing_l.x, wing_l.y, tail_l.x, tail_l.y, green_hi, 2)
+	_mfd_line(img, wing_r.x, wing_r.y, tail_r.x, tail_r.y, green_hi, 2)
+	_mfd_line(img, tail_l.x, tail_l.y, notch.x, notch.y, green_hi, 2)
+	_mfd_line(img, tail_r.x, tail_r.y, notch.x, notch.y, green_hi, 2)
+	# Twin wingtip blaster pods & central canopy ellipse
+	_mfd_line(img, wing_l.x - 4, wing_l.y - 26, wing_l.x - 4, wing_l.y + 8, cyan_hi, 2)
+	_mfd_line(img, wing_r.x + 4, wing_r.y - 26, wing_r.x + 4, wing_r.y + 8, cyan_hi, 2)
+	_mfd_ring(img, aw_cx, aw_cy + 4, 14.0, cyan_hi, 0.0, TAU, 1)
+	_mfd_line(img, aw_cx, aw_cy - 54, aw_cx, aw_cy + 34, frame_dim, 1)
+	# Bottom segmented SHIELD & HULL bars
+	for bi in range(10):
+		var bx: int = 24 + bi * 18
+		img.fill_rect(Rect2i(bx, 314, 14, 9), cyan_hi if bi < 8 else grid_col)
+		img.fill_rect(Rect2i(bx, 330, 14, 9), green_hi if bi < 9 else grid_col)
+
+	# 2. Center Main Circular Targeting Radar Scope (Islands 6,8,9,12,26,27: center (296,417), r=86)
+	var r_cx: int = 296
+	var r_cy: int = 417
+	_mfd_ring(img, r_cx, r_cy, 82.0, cyan_hi, 0.0, TAU, 2)
+	_mfd_ring(img, r_cx, r_cy, 60.0, frame_dim, 0.0, TAU, 1)
+	_mfd_ring(img, r_cx, r_cy, 38.0, cyan_mid, 0.0, TAU, 1)
+	_mfd_ring(img, r_cx, r_cy, 16.0, green_hi, 0.0, TAU, 1)
+	_mfd_line(img, r_cx - 82, r_cy, r_cx + 82, r_cy, frame_dim, 1)
+	_mfd_line(img, r_cx, r_cy - 82, r_cx, r_cy + 82, frame_dim, 1)
+	for ti in range(-3, 4):
+		if ti == 0:
+			continue
+		img.fill_rect(Rect2i(r_cx + ti * 20, r_cy - 4, 2, 9), cyan_mid)
+		img.fill_rect(Rect2i(r_cx - 4, r_cy + ti * 20, 9, 2), cyan_mid)
+	# Radar sweep beam & tactical contacts
+	_mfd_line(img, r_cx, r_cy, r_cx + 54, r_cy - 58, green_hi, 2)
+	_mfd_line(img, r_cx, r_cy, r_cx + 42, r_cy - 66, green_dim, 1)
+	img.fill_rect(Rect2i(r_cx + 26, r_cy - 34, 7, 7), red_hi)
+	_mfd_frame(img, r_cx + 22, r_cy - 38, r_cx + 36, r_cy - 24, red_hi, amber_hi, 4)
+	img.fill_rect(Rect2i(r_cx - 44, r_cy - 22, 6, 6), red_hi)
+	img.fill_rect(Rect2i(r_cx + 38, r_cy + 24, 6, 6), cyan_hi)
+	img.fill_rect(Rect2i(r_cx - 22, r_cy + 36, 6, 6), green_hi)
+
+	# 3. Center Upper Wide Display (Island 7: U=[0.567,0.982], V=[0.017,0.192] -> x=292..502, y=10..96)
+	img.fill_rect(Rect2i(292, 10, 210, 86), Color(0.012, 0.038, 0.062))
+	_mfd_frame(img, 293, 11, 501, 95, frame_dim, cyan_hi, 10)
+	img.fill_rect(Rect2i(302, 52, 190, 2), frame_dim)
+	for tx in range(304, 496, 16):
+		img.fill_rect(Rect2i(tx, 18, 2, 7), cyan_mid)
+		img.fill_rect(Rect2i(tx, 82, 2, 6), frame_dim)
+	# Dual scrolling-style telemetry waveform traces
+	var w_px: int = 304
+	var w_py1: int = 52
+	var w_py2: int = 58
+	for wx in range(304, 492, 3):
+		var ph: float = float(wx - 304) * 0.085
+		var wy1: int = 48 + int(roundf(sin(ph) * 14.0 + sin(ph * 2.7) * 6.0))
+		var wy2: int = 56 + int(roundf(cos(ph * 1.35) * 10.0))
+		if wx > 304:
+			_mfd_line(img, w_px, w_py1, wx, wy1, cyan_hi, 1)
+			_mfd_line(img, w_px, w_py2, wx, wy2, green_hi, 1)
+		w_px = wx
+		w_py1 = wy1
+		w_py2 = wy2
+	# Center amber gunsight bracket
+	_mfd_frame(img, 384, 34, 412, 70, amber_hi, amber_hi, 6)
+
+	# 4. Right Main Tactical Screen (Island 1: U=[0.639,0.924], V=[0.231,0.479] -> x=328..472, y=120..244)
+	img.fill_rect(Rect2i(328, 120, 144, 124), Color(0.012, 0.038, 0.060))
+	for gx in range(344, 466, 20):
+		img.fill_rect(Rect2i(gx, 124, 1, 116), grid_col)
+	for gy in range(136, 240, 20):
+		img.fill_rect(Rect2i(332, gy, 136, 1), grid_col)
+	_mfd_frame(img, 329, 121, 471, 243, frame_dim, cyan_hi, 10)
+	_mfd_ring(img, 400, 174, 32.0, cyan_hi, 0.0, TAU, 1)
+	_mfd_ring(img, 400, 174, 14.0, amber_hi, 0.0, TAU, 1)
+	_mfd_line(img, 358, 174, 382, 174, cyan_hi, 1)
+	_mfd_line(img, 418, 174, 442, 174, cyan_hi, 1)
+	_mfd_line(img, 400, 134, 400, 156, cyan_hi, 1)
+	_mfd_line(img, 400, 192, 400, 212, cyan_hi, 1)
+	# Bottom waveform + 3 status indicators
+	var rx_p: int = 338
+	var ry_p: int = 224
+	for rx in range(338, 462, 4):
+		var ry: int = 224 + int(roundf(sin(float(rx) * 0.14) * 7.0))
+		if rx > 338:
+			_mfd_line(img, rx_p, ry_p, rx, ry, green_hi, 1)
+		rx_p = rx
+		ry_p = ry
+	img.fill_rect(Rect2i(338, 129, 14, 5), green_hi)
+	img.fill_rect(Rect2i(356, 129, 14, 5), cyan_hi)
+	img.fill_rect(Rect2i(374, 129, 14, 5), amber_hi)
+
+	# 5. Far-Right 3 Vertical Thrust & Capacitor Bars (Islands 5,4,3: y=262..375)
+	var bar_xs: Array[int] = [388, 431, 474]
+	var bar_fills: Array[int] = [9, 9, 7]
+	var bar_cols: Array[Color] = [cyan_hi, cyan_hi, amber_hi]
+	for bi in range(3):
+		var bx0: int = bar_xs[bi]
+		img.fill_rect(Rect2i(bx0, 262, 30, 113), Color(0.010, 0.030, 0.048))
+		_mfd_frame(img, bx0, 262, bx0 + 29, 374, frame_dim, cyan_hi, 5)
+		for seg in range(11):
+			var sy: int = 362 - seg * 9
+			var filled: bool = seg < bar_fills[bi]
+			var scol: Color = bar_cols[bi] if filled else grid_col
+			if filled and seg >= 8:
+				scol = green_hi if bi < 2 else red_hi
+			img.fill_rect(Rect2i(bx0 + 4, sy, 22, 6), scol)
+
+	# 6. Right-Center Vertical Throttle Bar (Island 2: U=[0.278,0.371], V=[0.728,0.976] -> x=144..188, y=374..498)
+	img.fill_rect(Rect2i(144, 374, 44, 124), Color(0.010, 0.032, 0.052))
+	_mfd_frame(img, 144, 374, 188, 498, frame_dim, cyan_hi, 7)
+	for seg in range(12):
+		var sy: int = 484 - seg * 9
+		var scol: Color = cyan_hi if seg < 8 else (amber_hi if seg < 10 else grid_col)
+		img.fill_rect(Rect2i(151, sy, 30, 6), scol)
+
+	# 7. Far-Left & Right-Center Lower Circular Dials (centers (68,446) and (447,446), r=52)
+	for di in range(2):
+		var dcx: int = 68 if di == 0 else 447
+		var dcy: int = 446
+		var dcol: Color = cyan_hi if di == 0 else green_hi
+		_mfd_ring(img, dcx, dcy, 49.0, frame_dim, 0.0, TAU, 2)
+		_mfd_ring(img, dcx, dcy, 38.0, dcol, -PI * 0.78, PI * 0.45, 2)
+		_mfd_ring(img, dcx, dcy, 18.0, cyan_mid, 0.0, TAU, 1)
+		for k in range(12):
+			var a: float = float(k) * TAU / 12.0
+			_mfd_line(img, dcx + int(cos(a) * 39.0), dcy + int(sin(a) * 39.0), dcx + int(cos(a) * 48.0), dcy + int(sin(a) * 48.0), cyan_hi, 1)
+		_mfd_line(img, dcx, dcy, dcx + (24 if di == 0 else -20), dcy - 22, amber_hi, 2)
+
+	# 8. Far-Left Small Upper Status Block (Island 11: U=[0.020,0.131], V=[0.020,0.159] -> x=11..66, y=11..80)
+	img.fill_rect(Rect2i(11, 11, 55, 69), Color(0.012, 0.036, 0.056))
+	_mfd_frame(img, 11, 11, 66, 80, frame_dim, cyan_hi, 6)
+	img.fill_rect(Rect2i(18, 22, 40, 6), green_hi)
+	img.fill_rect(Rect2i(18, 34, 30, 6), cyan_hi)
+	img.fill_rect(Rect2i(18, 46, 36, 6), cyan_mid)
+	img.fill_rect(Rect2i(18, 58, 22, 6), amber_hi)
+
+	# 9. Upper-Left Coaming Visor Strip (Island 0: U=[0.464,0.547], V=[0.214,0.614] -> x=238..280, y=112..312, rotated 90 deg)
+	img.fill_rect(Rect2i(238, 112, 42, 200), Color(0.012, 0.038, 0.060))
+	_mfd_frame(img, 239, 113, 279, 311, frame_dim, cyan_hi, 7)
+	for vi in range(12):
+		var vy: int = 124 + vi * 15
+		var vcol: Color = green_hi if vi < 4 else (cyan_hi if vi < 9 else amber_hi)
+		img.fill_rect(Rect2i(247, vy, 24, 8), vcol)
+
+	img.generate_mipmaps()
+	_awing_mfd_tex = ImageTexture.create_from_image(img)
+	return _awing_mfd_tex
+
+func _attach_awing_cockpit_canopy(ck_node: Node3D, root: Node3D, accent: Color) -> void:
+	if _curved_cockpit_glass_shader == null:
+		_curved_cockpit_glass_shader = Shader.new()
+		_curved_cockpit_glass_shader.code = CURVED_COCKPIT_GLASS_SHADER
+	# Blender-measured local glTF stations for assets/fotg/cockpits/awing.glb (before ck's rot_y=180.0):
+	# [z_base, z_crown, half_width, sill_y, top_y, arch_exp]
+	# Seats millimeter-flush inside front sculpted hoop arch (Z=+0.258..+0.282, hw=0.338, sy=-0.224, ty=+0.202)
+	# from rear bulkhead arch (Z=-0.44..-0.40) forward over dashboard/coaming down to nose lip (Z=+1.205).
+	var stations: Array = [
+		[-0.44, -0.40, 0.340, -0.224,  0.208, 0.98],
+		[-0.18, -0.15, 0.344, -0.224,  0.214, 0.97],
+		[ 0.06,  0.09, 0.342, -0.224,  0.211, 0.97],
+		[ 0.258, 0.282, 0.338, -0.224,  0.202, 0.98],
+		[ 0.48,  0.50, 0.326, -0.236,  0.142, 0.96],
+		[ 0.72,  0.74, 0.300, -0.256,  0.048, 0.94],
+		[ 0.95,  0.96, 0.252, -0.286, -0.056, 0.92],
+		[ 1.10,  1.10, 0.195, -0.326, -0.132, 0.90],
+		[ 1.205, 1.205, 0.148, -0.336, -0.178, 0.88],
+	]
+	var nz: int = 18
+	var nx: int = 20
+	var grid_pts: Array = []
+	var grid_sy: PackedFloat32Array = PackedFloat32Array()
+	grid_sy.resize(nz + 1)
+	for iz in range(nz + 1):
+		var f: float = (float(iz) / float(nz)) * float(stations.size() - 1)
+		var i0: int = mini(stations.size() - 2, int(floor(f)))
+		var t: float = f - float(i0)
+		var a: Array = stations[i0]
+		var b: Array = stations[i0 + 1]
+		var zb: float = lerpf(float(a[0]), float(b[0]), t)
+		var zc: float = lerpf(float(a[1]), float(b[1]), t)
+		var hw: float = lerpf(float(a[2]), float(b[2]), t)
+		var sy: float = lerpf(float(a[3]), float(b[3]), t)
+		var ty: float = lerpf(float(a[4]), float(b[4]), t)
+		var ep: float = lerpf(float(a[5]), float(b[5]), t)
+		grid_sy[iz] = sy
+		var row: Array[Vector3] = []
+		for ix in range(nx + 1):
+			var th: float = ((float(ix) / float(nx)) * 2.0 - 1.0) * (PI * 0.5)
+			var ct: float = maxf(0.0, cos(th))
+			var gx: float = sin(th) * hw
+			var gy: float = sy + maxf(0.004, ty - sy) * pow(ct, ep)
+			var gz: float = zb + (zc - zb) * ct
+			row.append(Vector3(gx, gy, gz))
+		grid_pts.append(row)
+
+	var grid_nrm: Array = []
+	for iz in range(nz + 1):
+		var iz0: int = maxi(0, iz - 1)
+		var iz1: int = mini(nz, iz + 1)
+		var nrow: Array[Vector3] = []
+		for ix in range(nx + 1):
+			var ix0: int = maxi(0, ix - 1)
+			var ix1: int = mini(nx, ix + 1)
+			var p: Vector3 = grid_pts[iz][ix]
+			var tx_v: Vector3 = grid_pts[iz][ix1] - grid_pts[iz][ix0]
+			var tz_v: Vector3 = grid_pts[iz1][ix] - grid_pts[iz0][ix]
+			var n: Vector3 = tz_v.cross(tx_v)
+			if n.length_squared() < 1e-10:
+				n = Vector3(0.0, -1.0, 0.0)
+			else:
+				n = n.normalized()
+			var inward_ref: Vector3 = Vector3(0.0, grid_sy[iz] - 0.12, p.z) - p
+			if n.dot(inward_ref) < 0.0:
+				n = -n
+			nrow.append(n)
+		grid_nrm.append(nrow)
+
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for iz in range(nz):
+		var v0: float = float(iz) / float(nz)
+		var v1: float = float(iz + 1) / float(nz)
+		for ix in range(nx):
+			var u0: float = float(ix) / float(nx)
+			var u1: float = float(ix + 1) / float(nx)
+			var pa: Vector3 = grid_pts[iz][ix]
+			var pb: Vector3 = grid_pts[iz][ix + 1]
+			var pc: Vector3 = grid_pts[iz + 1][ix]
+			var pd: Vector3 = grid_pts[iz + 1][ix + 1]
+			var na: Vector3 = grid_nrm[iz][ix]
+			var nb: Vector3 = grid_nrm[iz][ix + 1]
+			var nc: Vector3 = grid_nrm[iz + 1][ix]
+			var nd: Vector3 = grid_nrm[iz + 1][ix + 1]
+			# Inward-facing CW triangles viewed from pilot eye inside canopy
+			st.set_normal(na); st.set_uv(Vector2(u0, v0)); st.add_vertex(pa)
+			st.set_normal(nc); st.set_uv(Vector2(u0, v1)); st.add_vertex(pc)
+			st.set_normal(nd); st.set_uv(Vector2(u1, v1)); st.add_vertex(pd)
+			st.set_normal(na); st.set_uv(Vector2(u0, v0)); st.add_vertex(pa)
+			st.set_normal(nd); st.set_uv(Vector2(u1, v1)); st.add_vertex(pd)
+			st.set_normal(nb); st.set_uv(Vector2(u1, v0)); st.add_vertex(pb)
+
+	var glass_mi := MeshInstance3D.new()
+	glass_mi.name = "AWingCurvedCanopyGlass"
+	glass_mi.mesh = st.commit()
+	glass_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var mat := ShaderMaterial.new()
+	mat.shader = _curved_cockpit_glass_shader
+	mat.render_priority = 2
+	mat.set_shader_parameter("dash_col", accent)
+	glass_mi.material_override = mat
+	ck_node.add_child(glass_mi)
+	root.set_meta("curved_canopy_mat", mat)
+	root.set_meta("curved_canopy_mesh", glass_mi)
 
 func clear_scene_cache() -> void:
 	_scene_cache.clear()
@@ -697,7 +1181,7 @@ func make_triplanar_pbr(prefix: String, tint: Color, tri_scale: float, world_spa
 			m.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
 	return m
 
-func _tune_cockpit_mats(node: Node, accent: Color = Color(0.32, 0.88, 1.0)) -> void:
+func _tune_cockpit_mats(node: Node, accent: Color = Color(0.32, 0.88, 1.0), glb_path: String = "") -> void:
 	if node is MeshInstance3D:
 		var mi := node as MeshInstance3D
 		var nlow: String = mi.name.to_lower()
@@ -711,8 +1195,7 @@ func _tune_cockpit_mats(node: Node, accent: Color = Color(0.32, 0.88, 1.0)) -> v
 					dup.cull_mode = BaseMaterial3D.CULL_DISABLED
 					var is_canopy_glass: bool = ("glass" in mlow) or ("canopy" in mlow) or ("window" in mlow) or ("glass" in nlow) or ("canopy" in nlow)
 					var is_hud: bool = ("hud" in mlow) or ("hud" in nlow)
-					var was_transparent: bool = (dup.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED) or (dup.albedo_color.a < 0.95)
-					if is_canopy_glass or (is_hud and was_transparent):
+					if is_canopy_glass and not is_hud:
 						dup.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 						dup.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 						dup.albedo_texture = null
@@ -731,12 +1214,22 @@ func _tune_cockpit_mats(node: Node, accent: Color = Color(0.32, 0.88, 1.0)) -> v
 						# keep them solid opaque backlit tactical glass so they never punch see-through holes in the console.
 						dup.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
 						dup.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_OPAQUE_ONLY
-						dup.albedo_texture = null
-						dup.albedo_color = Color(0.03, 0.07, 0.11, 1.0)
-						dup.emission_enabled = true
-						dup.emission_texture = null
-						dup.emission = accent.lerp(Color(0.06, 0.22, 0.30), 0.52)
-						dup.emission_energy_multiplier = 0.48
+						if (("a-wing" in mlow) or ("awing" in mlow)) and not ("n1.glb" in glb_path.to_lower()):
+							var mfd_tex := _get_awing_mfd_tex()
+							dup.albedo_texture = mfd_tex
+							dup.albedo_color = Color(0.85, 0.95, 1.0, 1.0)
+							dup.emission_enabled = true
+							dup.emission_texture = mfd_tex
+							dup.emission = Color.WHITE
+							dup.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
+							dup.emission_energy_multiplier = 1.15
+						else:
+							dup.albedo_texture = null
+							dup.albedo_color = Color(0.03, 0.07, 0.11, 1.0)
+							dup.emission_enabled = true
+							dup.emission_texture = null
+							dup.emission = accent.lerp(Color(0.06, 0.22, 0.30), 0.52)
+							dup.emission_energy_multiplier = 0.48
 						dup.roughness = 0.14
 						dup.metallic = 0.12
 						dup.clearcoat_enabled = true
@@ -758,15 +1251,26 @@ func _tune_cockpit_mats(node: Node, accent: Color = Color(0.32, 0.88, 1.0)) -> v
 								dup.normal_scale = 1.10
 						elif dup.normal_enabled:
 							dup.normal_scale = maxf(dup.normal_scale, 1.10)
-						if dup.roughness_texture != null:
-							dup.roughness = 1.0
+						if (("a-wing" in mlow) or ("awing" in mlow)) and not ("n1.glb" in glb_path.to_lower()):
+							# Lift ultra-dark charcoal cockpit metal (avg 0.12 sRGB) into matte sculpted ROTJ gunmetal
+							dup.albedo_color = Color(1.12, 1.15, 1.22, 1.0)
+							dup.roughness = 0.74
+							dup.metallic = 0.48
+							dup.clearcoat_enabled = true
+							dup.clearcoat = 0.10
+							dup.clearcoat_roughness = 0.40
+							if dup.normal_enabled:
+								dup.normal_scale = maxf(dup.normal_scale, 1.25)
 						else:
-							dup.roughness = clampf(dup.roughness, 0.52, 0.78)
-						if dup.metallic_texture != null:
-							dup.metallic = 1.0
+							if dup.roughness_texture != null:
+								dup.roughness = 1.0
+							else:
+								dup.roughness = clampf(dup.roughness, 0.52, 0.78)
+							if dup.metallic_texture != null:
+								dup.metallic = 1.0
 					mi.set_surface_override_material(s, dup)
 	for ch in node.get_children():
-		_tune_cockpit_mats(ch, accent)
+		_tune_cockpit_mats(ch, accent, glb_path)
 
 func instantiate_glb(path: String, extent: float, rot_y_deg: float = 0.0, with_engine_glow: bool = false, engine_spec: Dictionary = {}, in_flight: bool = true) -> Node3D:
 	var root := Node3D.new()
@@ -1025,6 +1529,22 @@ func _enhance_pbr_recursive(node: Node, path_hint: String = "", raw_max_d: float
 					var force_double: bool = ("tie-interceptor.glb" in plow) or ("tie-fighter.glb" in plow) or ("tie-bomber.glb" in plow) or ("gauntlet.glb" in plow) or ("firespray.glb" in plow)
 					if "ds_trench01.glb" in plow:
 						mi.set_surface_override_material(s, get_ds_trench_mat())
+					elif "a-wing.glb" in plow:
+						if ("glass" in mlow) or ("canopy_glass" in mlow):
+							mi.set_surface_override_material(s, _get_ext_canopy_glass_mat())
+						else:
+							var dup_aw := sm.duplicate() as StandardMaterial3D
+							dup_aw.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+							dup_aw.cull_mode = BaseMaterial3D.CULL_BACK
+							if dup_aw.roughness_texture != null:
+								dup_aw.roughness = 1.0
+							if dup_aw.metallic_texture != null:
+								dup_aw.metallic = 1.0
+							if dup_aw.normal_enabled:
+								dup_aw.normal_scale = maxf(dup_aw.normal_scale, 1.05)
+							if dup_aw.emission_enabled and dup_aw.emission_texture != null:
+								dup_aw.emission_energy_multiplier = maxf(dup_aw.emission_energy_multiplier, 1.25)
+							mi.set_surface_override_material(s, dup_aw)
 					elif is_glass:
 						var gmat := sm.duplicate() as StandardMaterial3D
 						gmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA

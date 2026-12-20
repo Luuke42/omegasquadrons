@@ -73,6 +73,7 @@ var _intermission_title: String = ""
 var _intermission_sub: String = ""
 var _paused: bool = false
 var _cinematic_hud_hidden: bool = false
+var _cockpit_mode: bool = false
 
 var _top_right: PanelContainer
 var _cam_btn: Button
@@ -579,7 +580,7 @@ func _build_pause_overlay() -> void:
 
 	_pause_mobile_box = VBoxContainer.new()
 	_pause_mobile_box.add_theme_constant_override("separation", 6)
-	_pause_mobile_box.visible = SquadronState.is_mobile_platform()
+	_pause_mobile_box.visible = SquadronState.is_mobile_platform() or SquadronState.mobile_control_mode == "touch"
 	vb.add_child(_pause_mobile_box)
 
 	var mob_hdr := Label.new()
@@ -711,7 +712,7 @@ func _refresh_pause_labels() -> void:
 	if _pause_p2_view_btn != null:
 		_pause_p2_view_btn.text = "P2 VIEW: " + SquadronState.get_cam_mode_label(SquadronState.p2_cam_mode)
 	if _pause_mobile_box != null:
-		_pause_mobile_box.visible = SquadronState.is_mobile_platform()
+		_pause_mobile_box.visible = SquadronState.is_mobile_platform() or SquadronState.mobile_control_mode == "touch"
 	if _pause_mobile_ctrl_btn != null:
 		_pause_mobile_ctrl_btn.text = "INPUT: " + SquadronState.get_mobile_control_label()
 	if _pause_mobile_gfx_btn != null:
@@ -1246,9 +1247,13 @@ func set_subsystems(subs: Array) -> void:
 func set_aim_stick(v: Vector2) -> void:
 	_aim_stick = v
 
+func is_cockpit_hud_mode() -> bool:
+	return _cockpit_mode
+
 func set_tactical(cam: Camera3D, player: Node3D, contacts: Array, lead: Dictionary, lock_tgt: Node3D, lock_p: float, speed_f: float, heat_f: float, overheated: bool, boosting: bool, link_lbl: String) -> void:
 	_cam = cam
 	_player = player
+	_cockpit_mode = (player != null and is_instance_valid(player) and player.has_method("is_in_cockpit_view") and bool(player.call("is_in_cockpit_view")))
 	_contacts = contacts
 	_lead_info = lead
 	_lock_target = lock_tgt
@@ -1431,19 +1436,20 @@ class _Order42Canvas extends Control:
 		var narrow: bool = (w < 960.0)
 		var hx: float = 14.0 if compact else 22.0
 		var hy: float = 12.0 if compact else 18.0
-		SwUiTheme.draw_aurebesh(self, Vector2(hx, hy), hud._ship_name.left(8), 5.6 if compact else 6.4, SwUiTheme.AUREBESH_SAND, 1.1)
-		var ship_txt := hud._ship_name.to_upper()
-		var ship_fsz := (13 if compact else 16) + mob_f
-		var ship_y := hy + (22.0 if compact else 27.0)
-		var ship_max_w := 280 if is_mob_hud else 240
-		draw_string(font, Vector2(hx + 1.0, ship_y + 1.0), ship_txt, HORIZONTAL_ALIGNMENT_LEFT, ship_max_w, ship_fsz, Color(0.0, 0.0, 0.0, 0.65))
-		draw_string(font, Vector2(hx, ship_y), ship_txt, HORIZONTAL_ALIGNMENT_LEFT, ship_max_w, ship_fsz, SwUiTheme.AMBER_SOFT)
 		var line_y := hy + (28.0 if compact else 34.0)
-		var line_w := 112.0 if compact else 156.0
-		draw_line(Vector2(hx, line_y), Vector2(hx + line_w, line_y), Color(1.0, 1.0, 1.0, 0.24), 1.0)
+		if not hud._cockpit_mode:
+			SwUiTheme.draw_aurebesh(self, Vector2(hx, hy), hud._ship_name.left(8), 5.6 if compact else 6.4, SwUiTheme.AUREBESH_SAND, 1.1)
+			var ship_txt := hud._ship_name.to_upper()
+			var ship_fsz := (13 if compact else 16) + mob_f
+			var ship_y := hy + (22.0 if compact else 27.0)
+			var ship_max_w := 280 if is_mob_hud else 240
+			draw_string(font, Vector2(hx + 1.0, ship_y + 1.0), ship_txt, HORIZONTAL_ALIGNMENT_LEFT, ship_max_w, ship_fsz, Color(0.0, 0.0, 0.0, 0.65))
+			draw_string(font, Vector2(hx, ship_y), ship_txt, HORIZONTAL_ALIGNMENT_LEFT, ship_max_w, ship_fsz, SwUiTheme.AMBER_SOFT)
+			var line_w := 112.0 if compact else 156.0
+			draw_line(Vector2(hx, line_y), Vector2(hx + line_w, line_y), Color(1.0, 1.0, 1.0, 0.24), 1.0)
 		if hud.split_pane_index >= 0 and not hud._pane_tag.is_empty():
 			var pcol: Color = SwUiTheme.AMBER_ACCENT if hud.split_pane_index == 0 else SwUiTheme.AMBER_SOFT
-			var pby := line_y + 6.0
+			var pby := hy if hud._cockpit_mode else (line_y + 6.0)
 			var pbw := 136.0 if narrow else 162.0
 			draw_rect(Rect2(hx, pby, pbw, 20.0), SwUiTheme.BG_MATTE, true)
 			draw_rect(Rect2(hx, pby, 2.5, 20.0), pcol, true)
@@ -1482,23 +1488,24 @@ class _Order42Canvas extends Control:
 			var mp_line := "%s  |  %s  |  NEXT: %s  [TAB=SCORES]" % [hud._mp_mode_label, hud._mp_timer_text, hud._mp_next_map]
 			draw_string(font, Vector2(tx0 + 8, 79 if is_mob_hud else 76), mp_line, HORIZONTAL_ALIGNMENT_CENTER, int(tw_top - 16), 9 + mob_f, SwUiTheme.AUREBESH_SAND)
 
-		# 3. CENTER CURVED COCKPIT ARCS
-		var arc_r := minf(126.0, h * 0.19)
-		var gap := 8.5
-		var sh_col := Color(0.26, 0.60, 0.80) if hud._shield_frac < 0.2 else Color(0.39, 0.92, 1.0)
-		var hull_col := Color(0.22, 0.92, 0.47) if hud._hull_frac > 0.5 else (Color(1.0, 0.73, 0.22) if hud._hull_frac > 0.25 else Color(1.0, 0.24, 0.22))
-		_draw_seg_arc(cx, cy, arc_r, PI * 0.80, PI * 1.20, 12, hud._shield_frac, sh_col, Color(0.36, 0.85, 1.0, 0.16), 4.0)
-		_draw_seg_arc(cx, cy, arc_r - gap, PI * 0.83, PI * 1.17, 10, hud._hull_frac, hull_col, Color(0.36, 0.85, 1.0, 0.12), 3.4)
-		var spd_col := Color(0.90, 0.99, 1.0) if hud._boosting else Color(0.48, 0.91, 1.0)
-		var heat_col := Color(1.0, 0.22, 0.18) if hud._overheated else (Color(1.0, 0.66, 0.20) if hud._heat_frac > 0.65 else Color(0.35, 0.86, 1.0))
-		_draw_seg_arc(cx, cy, arc_r, PI * 0.20, -PI * 0.20, 12, hud._speed_frac, spd_col, Color(0.36, 0.85, 1.0, 0.16), 4.0)
-		_draw_seg_arc(cx, cy, arc_r - gap, PI * 0.17, -PI * 0.17, 10, hud._heat_frac, heat_col, Color(0.36, 0.85, 1.0, 0.12), 3.4)
-		if not hud._alt_text.is_empty():
-			var ax := cx + arc_r * 0.72 - 12.0
-			var ay := cy + arc_r * 0.68 + 18.0
-			var alt_w := 148 if is_mob_hud else 120
-			draw_string(font, Vector2(ax + 1.0, ay + 1.0), hud._alt_text, HORIZONTAL_ALIGNMENT_CENTER, alt_w, 10 + mob_f, Color(0.01, 0.04, 0.10, 0.86))
-			draw_string(font, Vector2(ax, ay), hud._alt_text, HORIZONTAL_ALIGNMENT_CENTER, alt_w, 10 + mob_f, Color(0.68, 0.94, 1.0, 0.92))
+		# 3. CENTER CURVED COCKPIT ARCS (hidden in cockpit camera; rendered diegetically inside cockpit)
+		if not hud._cockpit_mode:
+			var arc_r := minf(126.0, h * 0.19)
+			var gap := 8.5
+			var sh_col := Color(0.26, 0.60, 0.80) if hud._shield_frac < 0.2 else Color(0.39, 0.92, 1.0)
+			var hull_col := Color(0.22, 0.92, 0.47) if hud._hull_frac > 0.5 else (Color(1.0, 0.73, 0.22) if hud._hull_frac > 0.25 else Color(1.0, 0.24, 0.22))
+			_draw_seg_arc(cx, cy, arc_r, PI * 0.80, PI * 1.20, 12, hud._shield_frac, sh_col, Color(0.36, 0.85, 1.0, 0.16), 4.0)
+			_draw_seg_arc(cx, cy, arc_r - gap, PI * 0.83, PI * 1.17, 10, hud._hull_frac, hull_col, Color(0.36, 0.85, 1.0, 0.12), 3.4)
+			var spd_col := Color(0.90, 0.99, 1.0) if hud._boosting else Color(0.48, 0.91, 1.0)
+			var heat_col := Color(1.0, 0.22, 0.18) if hud._overheated else (Color(1.0, 0.66, 0.20) if hud._heat_frac > 0.65 else Color(0.35, 0.86, 1.0))
+			_draw_seg_arc(cx, cy, arc_r, PI * 0.20, -PI * 0.20, 12, hud._speed_frac, spd_col, Color(0.36, 0.85, 1.0, 0.16), 4.0)
+			_draw_seg_arc(cx, cy, arc_r - gap, PI * 0.17, -PI * 0.17, 10, hud._heat_frac, heat_col, Color(0.36, 0.85, 1.0, 0.12), 3.4)
+			if not hud._alt_text.is_empty():
+				var ax := cx + arc_r * 0.72 - 12.0
+				var ay := cy + arc_r * 0.68 + 18.0
+				var alt_w := 148 if is_mob_hud else 120
+				draw_string(font, Vector2(ax + 1.0, ay + 1.0), hud._alt_text, HORIZONTAL_ALIGNMENT_CENTER, alt_w, 10 + mob_f, Color(0.01, 0.04, 0.10, 0.86))
+				draw_string(font, Vector2(ax, ay), hud._alt_text, HORIZONTAL_ALIGNMENT_CENTER, alt_w, 10 + mob_f, Color(0.68, 0.94, 1.0, 0.92))
 
 		# 4. SUBSYSTEM DIAMONDS + LEAD PIP + LOCK BRACKET + VIRTUAL STICK RETICLE
 		var on_tgt := false
@@ -1651,19 +1658,20 @@ class _Order42Canvas extends Control:
 		var th := 26.0 if compact else 30.0
 		var tile_y := h - th - (10.0 if compact else 16.0)
 		var stride := tw + (6.0 if compact else 8.0)
+		var has_emerg: bool = (hud._buzz_count > 0 or hud._overheated)
 		if hud._notice_t > 0.0 and not hud._notice_text.is_empty():
 			var np := clampf(hud._notice_t / 0.4, 0.0, 1.0)
 			var nh := 22.0 if is_mob_hud else 18.0
-			var ny := tile_y - ((64.0 if is_mob_hud else 58.0) if hud._buzz_count > 0 else (44.0 if is_mob_hud else 40.0))
+			var ny: float = (h - ((74.0 if is_mob_hud else 68.0) if has_emerg else (48.0 if is_mob_hud else 46.0))) if hud._cockpit_mode else (tile_y - ((64.0 if is_mob_hud else 58.0) if hud._buzz_count > 0 else (44.0 if is_mob_hud else 40.0)))
 			var nw := minf(380.0 if is_mob_hud else 320.0, w - 40.0)
 			draw_rect(Rect2(cx - nw * 0.5, ny, nw, nh), Color(SwUiTheme.BG_MATTE.r, SwUiTheme.BG_MATTE.g, SwUiTheme.BG_MATTE.b, 0.86 * np), true)
 			draw_rect(Rect2(cx - nw * 0.5, ny, 2.5, nh), Color(SwUiTheme.AMBER_ACCENT.r, SwUiTheme.AMBER_ACCENT.g, SwUiTheme.AMBER_ACCENT.b, 0.90 * np), true)
 			draw_string(font, Vector2(cx - nw * 0.5 + 4.0, ny + (15.5 if is_mob_hud else 13.0)), hud._notice_text, HORIZONTAL_ALIGNMENT_CENTER, int(nw - 8.0), 10 + mob_f, Color(hud._notice_col.r, hud._notice_col.g, hud._notice_col.b, np))
-		if hud._buzz_count > 0 or hud._overheated:
+		if has_emerg:
 			var bpulse := 0.55 + 0.45 * sin(hud._time * 12.0)
 			var bw_pill := 296.0 if is_mob_hud else 248.0
 			var bh_pill := 20.0 if is_mob_hud else 16.0
-			var by_pill := tile_y - (42.0 if is_mob_hud else 38.0)
+			var by_pill: float = (h - (48.0 if is_mob_hud else 46.0)) if hud._cockpit_mode else (tile_y - (42.0 if is_mob_hud else 38.0))
 			var wing_key := "[Y]" if hud._input_hint_mode.begins_with("pad") else "[F]"
 			var alert_txt: String = ("BUZZ DROIDS (%d) - BOOST / %s WINGS" % [hud._buzz_count, wing_key]) if hud._buzz_count > 0 else "WEAPONS OVERHEATED"
 			draw_rect(Rect2(cx - bw_pill * 0.5, by_pill, bw_pill, bh_pill), SwUiTheme.BG_MATTE, true)
@@ -1672,38 +1680,39 @@ class _Order42Canvas extends Control:
 			draw_rect(Rect2(cx - bw_pill * 0.5, by_pill + bh_pill - 2.0, bw_pill, 2.0), Color(SwUiTheme.ALERT_RED.r, SwUiTheme.ALERT_RED.g, SwUiTheme.ALERT_RED.b, red_a), true)
 			SwUiTheme.draw_crimson_glyph(self, Vector2(cx - bw_pill * 0.5 + 13.0, by_pill + bh_pill * 0.5), 4.8)
 			draw_string(font, Vector2(cx - bw_pill * 0.5 + 22.0, by_pill + (14.5 if is_mob_hud else 11.5)), alert_txt, HORIZONTAL_ALIGNMENT_CENTER, int(bw_pill - 26.0), 8 + mob_f, SwUiTheme.HOLO_WHITE)
-		var link_prefix := "[U] LINK "
-		var key_badges: Array[String] = ["L1/Q", "L+R/SHF", "R1/E"]
-		var extra_wing_hint := ""
-		var has_fold_wings := (hud._player != null and is_instance_valid(hud._player) and hud._player.has_method("has_foldable_wings") and bool(hud._player.call("has_foldable_wings")))
-		if hud._input_hint_mode == "touch":
-			link_prefix = "LINK "
-		elif hud._input_hint_mode.begins_with("pad"):
-			link_prefix = "[X] LINK "
-			key_badges = ["L1", "L+R", "R1"]
-			if has_fold_wings:
-				extra_wing_hint = "  |  [Y] WINGS"
-		elif hud._input_hint_mode == "kb2":
-			link_prefix = "[P] WINGS "
-			key_badges = ["KP1", "KP2", "KP3"]
-		elif hud._input_hint_mode == "kbm":
-			link_prefix = "[U] LINK "
-			key_badges = ["Q", "SHF", "E"]
-		var pill_txt := link_prefix + hud._fire_link_lbl + extra_wing_hint
-		var pw := (226.0 if is_mob_hud else 192.0) if not extra_wing_hint.is_empty() else (136.0 if is_mob_hud else 112.0)
-		var ph := 19.0 if is_mob_hud else 15.0
-		var pill_y := (h - (28.0 if is_mob_hud else 24.0)) if hud._input_hint_mode == "touch" else (tile_y - (21.0 if is_mob_hud else 18.0))
-		draw_rect(Rect2(cx - pw * 0.5, pill_y, pw, ph), SwUiTheme.BG_MATTE, true)
-		draw_rect(Rect2(cx - pw * 0.5, pill_y + ph - 1.5, pw, 1.5), SwUiTheme.AMBER_ACCENT, true)
-		draw_string(font, Vector2(cx - pw * 0.5, pill_y + (13.5 if is_mob_hud else 11.0)), pill_txt, HORIZONTAL_ALIGNMENT_CENTER, int(pw), 9 + mob_f, SwUiTheme.AMBER_SOFT)
-		if hud._input_hint_mode != "touch":
-			for si in range(3):
-				var sp_d: Dictionary = hud._ability_specs[si]
-				var cd_v: float = hud._cds[si]
-				var max_cd: float = maxf(0.1, float(sp_d.get("max_cd", 8.0)))
-				var ready: bool = cd_v <= 0.05
-				var act: bool = bool(sp_d.get("active", false))
-				var lbl_s: String = str(sp_d.get("label", "SKILL")) if ready else "%.1fs" % cd_v
-				var acc: Color = sp_d.get("accent", Color(0.36, 0.88, 1.0))
-				var fill_f: float = 1.0 if ready else clampf(1.0 - cd_v / max_cd, 0.0, 1.0)
-				_draw_chamfer_tile(cx + float(si - 1) * stride, tile_y, tw, th, key_badges[si], lbl_s, fill_f, ready, act, acc, font)
+		if not hud._cockpit_mode:
+			var link_prefix := "[U] LINK "
+			var key_badges: Array[String] = ["L1/Q", "L+R/SHF", "R1/E"]
+			var extra_wing_hint := ""
+			var has_fold_wings := (hud._player != null and is_instance_valid(hud._player) and hud._player.has_method("has_foldable_wings") and bool(hud._player.call("has_foldable_wings")))
+			if hud._input_hint_mode == "touch":
+				link_prefix = "LINK "
+			elif hud._input_hint_mode.begins_with("pad"):
+				link_prefix = "[X] LINK "
+				key_badges = ["L1", "L+R", "R1"]
+				if has_fold_wings:
+					extra_wing_hint = "  |  [Y] WINGS"
+			elif hud._input_hint_mode == "kb2":
+				link_prefix = "[P] WINGS "
+				key_badges = ["KP1", "KP2", "KP3"]
+			elif hud._input_hint_mode == "kbm":
+				link_prefix = "[U] LINK "
+				key_badges = ["Q", "SHF", "E"]
+			var pill_txt := link_prefix + hud._fire_link_lbl + extra_wing_hint
+			var pw := (226.0 if is_mob_hud else 192.0) if not extra_wing_hint.is_empty() else (136.0 if is_mob_hud else 112.0)
+			var ph := 19.0 if is_mob_hud else 15.0
+			var pill_y := (h - (28.0 if is_mob_hud else 24.0)) if hud._input_hint_mode == "touch" else (tile_y - (21.0 if is_mob_hud else 18.0))
+			draw_rect(Rect2(cx - pw * 0.5, pill_y, pw, ph), SwUiTheme.BG_MATTE, true)
+			draw_rect(Rect2(cx - pw * 0.5, pill_y + ph - 1.5, pw, 1.5), SwUiTheme.AMBER_ACCENT, true)
+			draw_string(font, Vector2(cx - pw * 0.5, pill_y + (13.5 if is_mob_hud else 11.0)), pill_txt, HORIZONTAL_ALIGNMENT_CENTER, int(pw), 9 + mob_f, SwUiTheme.AMBER_SOFT)
+			if hud._input_hint_mode != "touch":
+				for si in range(3):
+					var sp_d: Dictionary = hud._ability_specs[si]
+					var cd_v: float = hud._cds[si]
+					var max_cd: float = maxf(0.1, float(sp_d.get("max_cd", 8.0)))
+					var ready: bool = cd_v <= 0.05
+					var act: bool = bool(sp_d.get("active", false))
+					var lbl_s: String = str(sp_d.get("label", "SKILL")) if ready else "%.1fs" % cd_v
+					var acc: Color = sp_d.get("accent", Color(0.36, 0.88, 1.0))
+					var fill_f: float = 1.0 if ready else clampf(1.0 - cd_v / max_cd, 0.0, 1.0)
+					_draw_chamfer_tile(cx + float(si - 1) * stride, tile_y, tw, th, key_badges[si], lbl_s, fill_f, ready, act, acc, font)

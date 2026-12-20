@@ -13,7 +13,7 @@ const WINGMAN_HOLD_TIME: float = 4.20
 const WINGMAN_TOTAL_TIME: float = 4.80
 const SNAP_DURATION_FIGHTER: float = 0.20
 const SNAP_DURATION_CAP: float = 0.22
-const ARRIVAL_WARMUP_FRAMES: int = 3
+const ARRIVAL_WARMUP_FRAMES: int = 5
 
 const EXIT_STARLINES_SHADER := """
 shader_type spatial;
@@ -129,6 +129,8 @@ var _preview_mode: bool = false
 var _elapsed: float = 0.0
 var _use_cam_ease: bool = false
 var _warmup_frames_left: int = 0
+var _warmup_smooth_frames: int = 0
+var _warmup_total_frames: int = 0
 var _fade_released: bool = false
 
 var _origin_pos: Vector3 = Vector3.ZERO
@@ -172,6 +174,8 @@ func start_arrival(player: Node3D, theater_id: String, faction: String, era: Str
 
 	_use_cam_ease = _can_ease_camera()
 	_warmup_frames_left = ARRIVAL_WARMUP_FRAMES
+	_warmup_smooth_frames = 0
+	_warmup_total_frames = 0
 	_fade_released = false
 	if SquadronState.has_method("begin_scene_fade"):
 		SquadronState.begin_scene_fade(Color(0.88, 0.95, 1.0), 1.0)
@@ -180,6 +184,12 @@ func start_arrival(player: Node3D, theater_id: String, faction: String, era: Str
 	_play_exit_sfx(-6.0)
 	_spawn_escort_wingmen(false)
 	_queue_capital_reinforcements()
+
+func is_blocking_controls() -> bool:
+	return _active and (_warmup_frames_left > 0 or _elapsed < STARLINES_DURATION)
+
+func is_blocking_collisions() -> bool:
+	return _active and (_warmup_frames_left > 0 or _elapsed < 0.75)
 
 func _exit_tree() -> void:
 	if _active and not _fade_released and SquadronState.has_method("fade_out_scene_overlay"):
@@ -345,20 +355,33 @@ func _play_exit_sfx(vol_db: float) -> void:
 	FlightAudio.play_stinger("hyperspace_arrival", -5.5)
 
 func _pick_escort_ids(is_preview: bool) -> Array[String]:
-	var ids: Array[String] = []
+	var excl_unique: Dictionary = {}
+	var p1_sid: String = str(SquadronState.selected_ship_id)
+	if ShipCatalog.is_unique_hero_ship(p1_sid):
+		excl_unique[p1_sid] = true
+	if SquadronState.splitscreen_enabled:
+		var p2_sid: String = str(SquadronState.p2_ship_id)
+		if ShipCatalog.is_unique_hero_ship(p2_sid):
+			excl_unique[p2_sid] = true
+	var fallback_regs: Array[String] = []
+	if _faction == "empire":
+		fallback_regs.assign(["vulture", "tridroid", "hyena"] if _era == "clone_wars" else ["tie_fighter", "tie_interceptor", "tie_bomber"])
+	else:
+		fallback_regs.assign(["arc170", "vwing", "btlb_ywing"] if _era == "clone_wars" else ["xwing", "awing", "ywing"])
+	var candidates: Array[String] = []
 	var raw_saved = SquadronState.get("hyperspace_wingmen_ids")
 	if raw_saved is Array and not is_preview:
 		for s in (raw_saved as Array):
 			var sid: String = str(s)
 			if ShipCatalog.SHIPS.has(sid):
-				ids.append(sid)
-	if ids.is_empty():
+				candidates.append(sid)
+	if candidates.is_empty():
 		if _theater_id == "scarif" and _faction != "empire":
-			ids.assign(["uwing", "xwing", "ywing", "xwing"] if is_preview else ["xwing", "uwing", "ywing"])
+			candidates.assign(["uwing", "xwing", "ywing", "xwing"] if is_preview else ["xwing", "uwing", "ywing"])
 		elif _theater_id == "endor_executor" and _faction != "empire":
-			ids.assign(["xwing", "awing", "bwing"])
+			candidates.assign(["xwing", "awing", "bwing"])
 		elif _theater_id == "coruscant" and _faction != "empire":
-			ids.assign(["arc170", "vwing", "btlb_ywing"])
+			candidates.assign(["arc170", "vwing", "btlb_ywing"])
 		else:
 			var theater: Dictionary = ShipCatalog.get_theater(_theater_id)
 			var key: String = "enemy_ships" if _faction == "empire" else "ally_ships"
@@ -366,18 +389,45 @@ func _pick_escort_ids(is_preview: bool) -> Array[String]:
 			for r in pool:
 				var rid: String = str(r)
 				if ShipCatalog.SHIPS.has(rid):
-					ids.append(rid)
-			if ids.is_empty():
+					candidates.append(rid)
+			if candidates.is_empty():
 				for eid in ShipCatalog.get_ships_for_era(_era):
 					var ef: String = str(ShipCatalog.get_ship(eid).get("faction", "alliance"))
 					if (_faction == "empire" and ef == "empire") or (_faction != "empire" and ef != "empire"):
-						ids.append(eid)
-			if ids.is_empty():
-				ids.assign(["xwing", "ywing", "awing"])
-	var want_cnt: int = 4 if is_preview else clampi(ids.size(), 2, 3)
+						candidates.append(eid)
+			if candidates.is_empty():
+				candidates.assign(fallback_regs)
+	var filtered: Array[String] = []
+	var reg_pool: Array[String] = []
+	var seen_unique: Dictionary = {}
+	for cid in candidates:
+		if ShipCatalog.is_unique_hero_ship(cid):
+			if excl_unique.has(cid) or seen_unique.has(cid):
+				continue
+			seen_unique[cid] = true
+			filtered.append(cid)
+		else:
+			filtered.append(cid)
+			reg_pool.append(cid)
+	if reg_pool.is_empty():
+		reg_pool.assign(fallback_regs)
+	var want_cnt: int = 4 if is_preview else clampi(candidates.size(), 2, 3)
 	var out: Array[String] = []
-	for i in range(want_cnt):
-		out.append(ids[i % ids.size()])
+	var used_unique: Dictionary = {}
+	for i in range(filtered.size()):
+		if out.size() >= want_cnt:
+			break
+		var fid: String = filtered[i]
+		if ShipCatalog.is_unique_hero_ship(fid):
+			if used_unique.has(fid):
+				continue
+			used_unique[fid] = true
+		out.append(fid)
+	var fill_i: int = 0
+	while out.size() < want_cnt and not reg_pool.is_empty():
+		var rid_f: String = reg_pool[fill_i % reg_pool.size()]
+		out.append(rid_f)
+		fill_i += 1
 	return out
 
 func _spawn_escort_wingmen(is_preview: bool) -> void:
@@ -489,7 +539,57 @@ func _get_capital_specs() -> Array[Dictionary]:
 	return specs
 
 func _queue_capital_reinforcements() -> void:
-	_cap_queue = _get_capital_specs()
+	_cap_queue.clear()
+	var specs: Array[Dictionary] = _get_capital_specs()
+	for sp in specs:
+		var prep: Dictionary = _prepare_capital_ship_hidden(sp)
+		if not prep.is_empty():
+			_cap_queue.append(prep)
+
+func _prepare_capital_ship_hidden(sp: Dictionary) -> Dictionary:
+	var glb_path: String = _resolve_cap_glb(str(sp["glb"]))
+	if glb_path.is_empty():
+		return {}
+	var ext: float = float(sp["extent"])
+	var off: Vector3 = sp["offset"] as Vector3
+	var yaw_deg: float = float(sp["yaw"])
+	var eng_col: Color = sp.get("eng_col", Color(0.45, 0.84, 1.0)) as Color
+	var cap := ShipCatalog.instantiate_glb(glb_path, ext, 180.0, false)
+	cap.name = "ArrivalCap_%s" % str(sp["glb"]).get_basename()
+	add_child(cap)
+	cap.global_position = _origin_pos + _flat_right * off.x + Vector3.UP * off.y + _flat_fwd * off.z
+	var yaw_basis := Basis(Vector3.UP, atan2(-_flat_fwd.x, -_flat_fwd.z) + deg_to_rad(yaw_deg))
+	cap.global_transform.basis = yaw_basis
+	_attach_capital_engine_glow(cap, str(sp["glb"]), ext, eng_col)
+	cap.visible = false
+	var stern_pos := cap.global_position + yaw_basis.z * (ext * 0.42)
+	return {
+		"node": cap,
+		"yaw_basis": yaw_basis,
+		"stern_pos": stern_pos,
+		"ext": ext,
+		"delay": float(sp["delay"]),
+	}
+
+func _reveal_capital_ship(prep: Dictionary) -> void:
+	var cap: Node3D = prep.get("node", null) as Node3D
+	if cap == null or not is_instance_valid(cap):
+		return
+	var yaw_basis: Basis = prep["yaw_basis"] as Basis
+	var stern_pos: Vector3 = prep["stern_pos"] as Vector3
+	var ext: float = float(prep["ext"])
+	cap.visible = true
+	cap.scale = Vector3(1.0, 1.0, 6.5)
+	var ring := _spawn_entry_flash_ring(stern_pos, yaw_basis, ext * 0.56, false)
+	_spawn_entry_flash_sphere(stern_pos, ext * 0.24, false)
+	_play_exit_sfx(-8.0)
+	_caps_live.append({
+		"node": cap,
+		"snap_t": 0.0,
+		"drift_dir": -yaw_basis.z.normalized(),
+		"drift_spd": 5.5,
+		"ring": ring,
+	})
 
 func _spawn_preview_capitals() -> void:
 	var specs: Array[Dictionary] = _get_capital_specs()
@@ -633,14 +733,34 @@ func _process(raw_delta: float) -> void:
 	if _preview_mode or not _active:
 		return
 	if _warmup_frames_left > 0:
-		_warmup_frames_left -= 1
-		_lock_hero_camera_frame0()
-		if _warmup_frames_left <= 0 and not _fade_released:
-			_fade_released = true
-			if SquadronState.has_method("fade_out_scene_overlay"):
-				SquadronState.fade_out_scene_overlay(0.55)
+		_warmup_total_frames += 1
+		if raw_delta < 0.045:
+			_warmup_smooth_frames += 1
+		else:
+			_warmup_smooth_frames = 0
+		if _player != null and is_instance_valid(_player):
+			_capture_player_frame()
+			_lock_hero_camera_frame0()
+			var wp_pos := _player.global_position
+			var wp_basis := _player.global_transform.basis.orthonormalized()
+			var wp_fwd := -wp_basis.z
+			var wp_right := wp_basis.x
+			var wp_up := wp_basis.y
+			for ed in _escorts:
+				var wn: Node3D = ed.get("node", null) as Node3D
+				if wn == null or not is_instance_valid(wn):
+					continue
+				var off: Vector3 = ed["offset"] as Vector3
+				wn.global_position = wp_pos + wp_right * off.x + wp_up * off.y + wp_fwd * (-off.z)
+				wn.global_transform.basis = wp_basis
+		if (_warmup_total_frames >= ARRIVAL_WARMUP_FRAMES and _warmup_smooth_frames >= 2) or _warmup_total_frames >= 18:
+			_warmup_frames_left = 0
+			if not _fade_released:
+				_fade_released = true
+				if SquadronState.has_method("fade_out_scene_overlay"):
+					SquadronState.fade_out_scene_overlay(0.50)
 		return
-	var delta: float = minf(raw_delta, 0.05)
+	var delta: float = minf(raw_delta, 0.033)
 	_elapsed += delta
 
 	# Phase 0: Brief fading radial starlines exit dome + cobalt flash light
@@ -671,7 +791,7 @@ func _process(raw_delta: float) -> void:
 				var hero_xf := Transform3D.IDENTITY.looking_at((hero["look"] as Vector3) - (hero["pos"] as Vector3), _player.global_transform.basis.y.normalized())
 				hero_xf.origin = hero["pos"] as Vector3
 				var chase_xf := cam.global_transform
-				var chase_fov := cam.fov
+				var chase_fov: float = 64.0
 				var e := smoothstep(0.0, 1.0, clampf(_elapsed / CAM_EASE_DURATION, 0.0, 1.0))
 				cam.global_transform = hero_xf.interpolate_with(chase_xf, e)
 				cam.fov = lerpf(float(hero["fov"]), chase_fov, e)
@@ -720,11 +840,14 @@ func _process(raw_delta: float) -> void:
 				wn.queue_free()
 				_escorts.remove_at(i)
 
-	# Staggered capital ship hyperspace snap-ins
+	# Staggered capital ship hyperspace snap-ins (pre-instantiated hidden during opaque fade)
 	for i in range(_cap_queue.size() - 1, -1, -1):
 		var sp: Dictionary = _cap_queue[i]
 		if _elapsed >= float(sp["delay"]):
-			_spawn_capital_ship(sp, false)
+			if sp.has("node"):
+				_reveal_capital_ship(sp)
+			else:
+				_spawn_capital_ship(sp, false)
 			_cap_queue.remove_at(i)
 
 	# Animate live capital ship snap-in scale & slow forward drift
@@ -788,4 +911,8 @@ func _clear_all() -> void:
 		if fn != null and is_instance_valid(fn):
 			fn.queue_free()
 	_flashes.clear()
+	for qd in _cap_queue:
+		var qn: Node3D = qd.get("node", null) as Node3D
+		if qn != null and is_instance_valid(qn):
+			qn.queue_free()
 	_cap_queue.clear()

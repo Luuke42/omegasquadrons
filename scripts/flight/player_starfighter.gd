@@ -102,6 +102,7 @@ var _collision_cd: float = 0.0
 var _rear_turret_cd: float = 0.65
 var _wing_trails: WingtipTrails = null
 var _desktop_cockpit: Node3D = null
+var _diegetic_hud: CockpitDiegeticHUD = null
 var _ck_dash_light: OmniLight3D = null
 var _ck_muzzle_light: OmniLight3D = null
 var _ck_alert_light: OmniLight3D = null
@@ -109,6 +110,8 @@ var _ck_muzzle_flash: float = 0.0
 var _ck_muzzle_col: Color = Color(1.0, 0.24, 0.18)
 var _ck_alert_flash: float = 0.0
 var _ck_alert_col: Color = Color(0.24, 0.88, 1.0)
+var _cached_sun_light: DirectionalLight3D = null
+var _sun_lookup_done: bool = false
 var _crash_fx: StarshipCrashFX = null
 var _crash_in_space: bool = false
 var _crash_floor_y: float = -135.0
@@ -1647,6 +1650,29 @@ func get_camera_mode_label() -> String:
 		return "COCKPIT"
 	return "FERN"
 
+func is_in_cockpit_view() -> bool:
+	return (vr_rig != null) or (cam_mode == 2 and not _free_orbit_active and _cam_look_mode == "normal" and alive)
+
+func update_cockpit_diegetic_hud(contacts: Array, speed_f: float, alt_text: String) -> void:
+	if _diegetic_hud == null or not is_instance_valid(_diegetic_hud) or _desktop_cockpit == null or not is_instance_valid(_desktop_cockpit) or not _desktop_cockpit.visible:
+		return
+	_diegetic_hud.update_telemetry(
+		self,
+		contacts,
+		hull / maxf(1.0, max_hull),
+		shield / maxf(1.0, max_shield),
+		speed_f,
+		weapon_heat,
+		overheated,
+		boost_t > 0.0,
+		ability_cd,
+		get_ability_hud_specs(),
+		get_fire_link_label(),
+		lock_progress,
+		alt_text,
+		_buzz_droids.size()
+	)
+
 func _ensure_desktop_cockpit() -> void:
 	if _desktop_cockpit != null or vr_rig != null:
 		return
@@ -1654,6 +1680,10 @@ func _ensure_desktop_cockpit() -> void:
 	add_child(_desktop_cockpit)
 	var sp := ShipCatalog.get_cockpit_spec(ship_id)
 	_desktop_cockpit.position = -(sp.get("eye", Vector3(0.0, 0.02, 0.12)) as Vector3)
+	_diegetic_hud = CockpitDiegeticHUD.new()
+	_diegetic_hud.name = "CockpitDiegeticHUD"
+	_desktop_cockpit.add_child(_diegetic_hud)
+	_diegetic_hud.setup(ship_id, _desktop_cockpit, sp)
 	_set_visual_layers(_desktop_cockpit, _cockpit_layer())
 	_setup_desktop_cockpit_lights()
 
@@ -1716,8 +1746,53 @@ func set_cockpit_fire_preview(col: Color) -> void:
 	if _ck_muzzle_light != null:
 		_ck_muzzle_light.light_color = col
 		_ck_muzzle_light.light_energy = 7.2
+	if _desktop_cockpit != null and _desktop_cockpit.visible:
+		_sync_curved_cockpit_glass(_desktop_cockpit)
 	if vr_rig != null:
 		vr_rig.trigger_muzzle_flash(col)
+		var vr_ck := vr_rig.get_node_or_null("VrCockpitModel") as Node3D
+		if vr_ck != null:
+			_sync_curved_cockpit_glass(vr_ck)
+
+func _sync_curved_cockpit_glass(ck_root: Node3D) -> void:
+	if ck_root == null or not is_instance_valid(ck_root) or not ck_root.has_meta("curved_canopy_mat"):
+		return
+	var mat := ck_root.get_meta("curved_canopy_mat") as ShaderMaterial
+	if mat == null:
+		return
+	if not _sun_lookup_done or (_cached_sun_light != null and not is_instance_valid(_cached_sun_light)):
+		_cached_sun_light = null
+		var tree := get_tree()
+		var cur_scene := tree.current_scene if tree != null else null
+		if cur_scene != null:
+			_sun_lookup_done = true
+			var best_e: float = -1.0
+			for ch in cur_scene.get_children():
+				if ch is DirectionalLight3D:
+					var dl := ch as DirectionalLight3D
+					if dl.visible and dl.light_energy > best_e:
+						best_e = dl.light_energy
+						_cached_sun_light = dl
+			if _cached_sun_light == null:
+				for n in cur_scene.find_children("*", "DirectionalLight3D", true, false):
+					if n is DirectionalLight3D:
+						var dl2 := n as DirectionalLight3D
+						if dl2.visible and dl2.light_energy > best_e:
+							best_e = dl2.light_energy
+							_cached_sun_light = dl2
+	var world_sun_dir := Vector3(0.45, 0.72, -0.52).normalized()
+	if _cached_sun_light != null and is_instance_valid(_cached_sun_light):
+		world_sun_dir = _cached_sun_light.global_transform.basis.z.normalized()
+		mat.set_shader_parameter("sun_col", _cached_sun_light.light_color)
+	var ref_node: Node3D = ck_root.get_meta("curved_canopy_mesh", null) as Node3D
+	if ref_node == null or not is_instance_valid(ref_node):
+		ref_node = ck_root.find_child("AWingCurvedCanopyGlass", true, false) as Node3D
+	if ref_node == null:
+		ref_node = ck_root
+	var local_sun: Vector3 = (ref_node.global_transform.basis.orthonormalized().inverse() * world_sun_dir).normalized()
+	mat.set_shader_parameter("sun_dir_local", local_sun)
+	mat.set_shader_parameter("muzzle_int", _ck_muzzle_flash * 0.72)
+	mat.set_shader_parameter("muzzle_col", _ck_muzzle_col)
 
 func _apply_cockpit_camera_now() -> void:
 	if camera == null:
@@ -1953,6 +2028,7 @@ func respawn_as_ship(new_ship_id: String) -> void:
 				_desktop_cockpit.get_parent().remove_child(_desktop_cockpit)
 			_desktop_cockpit.queue_free()
 		_desktop_cockpit = null
+		_diegetic_hud = null
 		for ck_l in [_ck_dash_light, _ck_muzzle_light, _ck_alert_light]:
 			var ck_node: OmniLight3D = ck_l as OmniLight3D
 			if ck_node != null and is_instance_valid(ck_node):
@@ -2319,6 +2395,12 @@ func _process(raw_delta: float) -> void:
 		_ck_alert_light.visible = show_ck_l
 		_ck_alert_light.light_color = _ck_alert_col
 		_ck_alert_light.light_energy = _ck_alert_flash * 4.2
+	if show_ck_l:
+		_sync_curved_cockpit_glass(_desktop_cockpit)
+	if vr_rig != null and is_instance_valid(vr_rig):
+		var vr_ck := vr_rig.get_node_or_null("VrCockpitModel") as Node3D
+		if vr_ck != null and vr_ck.visible:
+			_sync_curved_cockpit_glass(vr_ck)
 
 	for i in range(3):
 		ability_cd[i] = maxf(0.0, ability_cd[i] - delta)
