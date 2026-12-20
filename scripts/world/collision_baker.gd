@@ -52,7 +52,6 @@ const NON_SOLID_TOKENS: Array[String] = [
 	"herowingman",
 	"flakstreak",
 	"searchlight",
-	"wreckage",
 	"thornforest",
 	"violetspines",
 	"geodynamic",
@@ -72,7 +71,7 @@ const SKIPPED_SCRIPT_FILES: Array[String] = [
 	"vr_cockpit_rig.gd",
 ]
 
-const MAX_SWEEP_DIST_SQ: float = 140.0 * 140.0
+const MAX_SWEEP_DIST_SQ: float = 260.0 * 260.0
 
 static var _trimesh_cache: Dictionary = {}
 static var _sphere_pool: Dictionary = {}
@@ -96,11 +95,14 @@ static func is_non_solid_node(node: Node) -> bool:
 	if lo.is_empty():
 		return false
 
-	# Always skip skybox backdrops first (e.g. SkyboxScarifShieldGate, SkyboxDeathStarII).
-	if "skybox" in lo:
+	# Always skip skybox backdrops & explicit VFX volumes first.
+	if ("skybox" in lo) or ("groundmist" in lo) or ("groundfog" in lo) or ("sandstorm" in lo) or ("shieldmembrane" in lo) or ("clouddeck" in lo) or ("ocean" in lo) or ("water" in lo) or ("smokeplume" in lo) or ("contrail" in lo):
 		return true
 
-	# Structural solid-geometry whitelists whose names happen to contain VFX substrings.
+	# Structural solid-geometry whitelists whose names happen to contain VFX substrings
+	# (e.g. "rain" inside "Terrain", "wreck" inside "wreckage").
+	if ("terrain" in lo) or ("canyon" in lo) or ("mesa" in lo) or ("dune" in lo) or ("trench" in lo) or ("citadel" in lo) or ("inflictor" in lo) or ("ravager" in lo) or ("wreck" in lo) or ("spire" in lo) or ("industrial" in lo) or ("bunker" in lo) or ("hangar" in lo) or ("ruin" in lo) or ("archipelago" in lo):
+		return false
 	if ("cloudcity" in lo) or ("cloud_city" in lo):
 		return false
 	if (("shield-gate" in lo) or ("shield_gate" in lo) or ("shieldgen" in lo) or ("shield_gen" in lo)) and not ("membrane" in lo) and not ("barrier" in lo) and not ("shell" in lo):
@@ -444,6 +446,22 @@ static func sweep_player_collision(world: World3D, prev_pos: Vector3, cur_pos: V
 					var pen0: float = clampf(eff_r - (hit_origin - pt0).dot(nrm), 0.0, eff_r * 2.0)
 					safe_pos = hit_origin + nrm * pen0
 				return {"hit": true, "safe_pos": safe_pos, "normal": nrm, "collider": col}
+		# Backup thin-wall raycast sweep prevents single-frame tunneling through double-sided trimeshes at low mobile FPS.
+		var m_dir_b: Vector3 = motion.normalized()
+		var rq_b := PhysicsRayQueryParameters3D.create(prev_pos, cur_pos + m_dir_b * eff_r, layer_mask, exclude_rids)
+		rq_b.collide_with_bodies = true
+		rq_b.collide_with_areas = false
+		var rhit_b: Dictionary = space.intersect_ray(rq_b)
+		if not rhit_b.is_empty():
+			var rn_b: Vector3 = (rhit_b.get("normal", -m_dir_b) as Vector3)
+			if rn_b.length_squared() < 0.0001:
+				rn_b = -m_dir_b
+			else:
+				rn_b = rn_b.normalized()
+				if rn_b.dot(motion) > 0.0:
+					rn_b = -rn_b
+			var rpt_b: Vector3 = rhit_b.get("position", prev_pos) as Vector3
+			return {"hit": true, "safe_pos": rpt_b + rn_b * eff_r, "normal": rn_b, "collider": rhit_b.get("collider", null)}
 
 	# Overlap / grazing fallback at current position (handles tiny motion or moving hulls).
 	q.transform = Transform3D(Basis.IDENTITY, cur_pos)

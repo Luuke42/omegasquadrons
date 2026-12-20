@@ -1084,7 +1084,7 @@ func _build_lucrehulk_dock(
 
 	var docked_specs: Array = [
 		["res://assets/fotg/lucrehulk.glb", 1120.0, Vector3(-760.0, 520.0, -1480.0), 18.0],
-		["res://assets/og/bblucrehulk.glb", 1100.0, Vector3(960.0, 210.0, -1520.0), -26.0],
+		["res://assets/fotg/lucrehulk.glb", 1100.0, Vector3(960.0, 210.0, -1520.0), -26.0],
 		["res://assets/fotg/lucrehulk.glb", 1100.0, Vector3(860.0, -440.0, -1420.0), -14.0],
 		["res://assets/fotg/dreadnaught.glb", 600.0, Vector3(-820.0, -160.0, -760.0), 22.0],
 		["res://assets/og/cis_missile_frigate.glb", 480.0, Vector3(760.0, 310.0, -780.0), -28.0],

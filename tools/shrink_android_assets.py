@@ -498,6 +498,13 @@ HERO_PLAYABLE_SHIP_GLBS = {
     "nantex.glb", "belbullab22.glb", "scimitar.glb", "btlb_ywing.glb",
 }
 
+HERO_CAPITAL_GLBS = {
+    "lucrehulk.glb", "lucrehulk_ep1_flyable.glb", "lucrehulk_docking_spire.glb",
+    "core_ship.glb", "isd.glb", "venator.glb", "homeone.glb", "providence.glb",
+    "munificent.glb", "acclamator.glb", "executor.glb", "interdictor.glb",
+    "shield-gate.glb",
+}
+
 
 def _reencode_glb_image(raw: bytes, max_dim: int, jpeg_quality: int = 72):
     with Image.open(BytesIO(raw)) as im:
@@ -626,11 +633,17 @@ def process_single_glb(path: str, rel: str, apply_changes: bool) -> dict:
             return res
 
     albedo_imgs, secondary_imgs = _classify_glb_images(gltf)
-    is_hero_ship = os.path.basename(path).lower() in HERO_PLAYABLE_SHIP_GLBS
+    fname_low = os.path.basename(path).lower()
+    is_hero_ship = fname_low in HERO_PLAYABLE_SHIP_GLBS
+    is_hero_cap = fname_low in HERO_CAPITAL_GLBS
     if is_hero_ship:
         base_max = 1024
         sec_max = 512
         jpeg_q = 86
+    elif is_hero_cap:
+        base_max = 1024
+        sec_max = 512
+        jpeg_q = 84
     else:
         base_max = 384 if orig_sz > 8 * 1024 * 1024 else 512
         sec_max = 256

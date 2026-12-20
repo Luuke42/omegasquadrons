@@ -52,6 +52,7 @@ var _radar_contacts: Array = []
 var _complete: bool = false
 var _elapsed: float = 0.0
 var _prev_collision_pos: Dictionary = {}
+var _scene_unique_heroes: Dictionary = {}
 
 func _ready() -> void:
 	process_priority = 5
@@ -147,6 +148,12 @@ func _ready() -> void:
 	_spawn_mission_forces()
 	if _surface_root != null:
 		CollisionBaker.attach_mesh_colliders(_surface_root, 2, false, 2.5)
+	for ch_m in get_children():
+		if not (ch_m is Node3D) or ch_m == _surface_root or ch_m is SquadronCapital:
+			continue
+		if CollisionBaker.is_non_solid_node(ch_m):
+			continue
+		CollisionBaker.attach_mesh_colliders(ch_m as Node3D, 2, false, 2.5)
 	if SquadronState.splitscreen_enabled and not VRManager.is_vr_or_preview() and not SquadronState.is_mobile_platform():
 		_setup_mission_splitscreen()
 	_player.set_enemy_targets(_enemy_units)
@@ -171,7 +178,7 @@ func _ready() -> void:
 
 	_hud.set_explorer_status(SquadronState.explorer_mode, _engaged)
 	_hud.visible = not VRManager.is_vr_or_preview()
-	if not VRManager.is_vr_or_preview() and not SquadronState.splitscreen_enabled:
+	if not VRManager.is_vr_or_preview() and (SquadronState.is_mobile_platform() or not SquadronState.splitscreen_enabled):
 		_touch_controls = MOBILE_TOUCH_SCR.new()
 		add_child(_touch_controls)
 		_touch_controls.setup(_player, _hud)
@@ -355,12 +362,20 @@ func _on_player_intervened() -> void:
 	_hud.set_explorer_status(true, true)
 
 func _add_wingman(ship_id: String, pos: Vector3, rot_deg: Vector3) -> void:
+	if ShipCatalog.is_unique_hero_ship(ship_id):
+		var p1_m: bool = (ship_id == SquadronState.selected_ship_id)
+		var p2_m: bool = (SquadronState.splitscreen_enabled and ship_id == SquadronState.p2_ship_id)
+		if p1_m or p2_m or _scene_unique_heroes.has(ship_id):
+			var sp_o := ShipCatalog.get_ship(ship_id)
+			ship_id = "tie_fighter" if str(sp_o.get("faction", "alliance")) == "empire" else "xwing"
 	var sp := ShipCatalog.get_ship(ship_id)
 	var m := ShipCatalog.instantiate_glb(str(sp["glb"]), float(sp["extent"]), float(sp.get("rot_y", 180.0)), true, sp, true)
 	m.name = "HeroWingman_" + ship_id
 	m.position = pos
 	m.rotation_degrees = rot_deg
 	_surface_root.add_child(m)
+	if ShipCatalog.is_unique_hero_ship(ship_id):
+		_scene_unique_heroes[ship_id] = m
 
 func _build_mission_world() -> void:
 	var env_id: String = str(_mission.get("theater_env", "tatooine"))
@@ -583,19 +598,40 @@ func _spawn_mission_forces() -> void:
 	_radar_contacts.append({"node": enemy_cap, "team": "capital"})
 
 	var enemy_ship: String = str(_mission.get("enemy_ship", "tie_fighter"))
+	var used_unique_m: Dictionary = {}
+	if _player != null and ShipCatalog.is_unique_hero_ship(_player.ship_id):
+		used_unique_m[_player.ship_id] = true
+	if _player2 != null and ShipCatalog.is_unique_hero_ship(_player2.ship_id):
+		used_unique_m[_player2.ship_id] = true
+	for hk in _scene_unique_heroes.keys():
+		if is_instance_valid(_scene_unique_heroes[hk]):
+			used_unique_m[str(hk)] = true
 	for i in range(7):
+		var es_sid: String = enemy_ship
+		if ShipCatalog.is_unique_hero_ship(es_sid):
+			if used_unique_m.has(es_sid):
+				es_sid = "tie_fighter"
+			else:
+				used_unique_m[es_sid] = true
 		var es := AiSquadronShip.new()
 		add_child(es)
 		es.neutral_observer = SquadronState.explorer_mode
 		es._player_target = _player
-		es.setup(enemy_ship, "empire", Vector3(20.0, 105.0, -200.0), randf_range(160.0, 360.0), float(i) * 0.92, _vfx)
+		es.setup(es_sid, "empire", Vector3(20.0, 105.0, -200.0), randf_range(160.0, 360.0), float(i) * 0.92, _vfx)
 		es.set_crash_fx(_crash_fx, _planet_key in ["coruscant", "death_star", "endor_executor"], -148.0 if _planet_key == "scarif" else -135.0, _planet_key == "scarif" or _planet_key == "kamino")
 		_enemy_units.append(es)
 		_radar_contacts.append({"node": es, "team": "enemy"})
+	var ally_ship: String = str(_mission.get("ship", "xwing"))
 	for i in range(3):
+		var als_sid: String = ally_ship
+		if ShipCatalog.is_unique_hero_ship(als_sid):
+			if used_unique_m.has(als_sid):
+				als_sid = "xwing"
+			else:
+				used_unique_m[als_sid] = true
 		var als := AiSquadronShip.new()
 		add_child(als)
-		als.setup(str(_mission.get("ship", "xwing")), "alliance", Vector3(-80.0, 118.0, -140.0), randf_range(150.0, 310.0), float(i) * 2.0, _vfx)
+		als.setup(als_sid, "alliance", Vector3(-80.0, 118.0, -140.0), randf_range(150.0, 310.0), float(i) * 2.0, _vfx)
 		als.set_crash_fx(_crash_fx, _planet_key in ["coruscant", "death_star", "endor_executor"], -148.0 if _planet_key == "scarif" else -135.0, _planet_key == "scarif" or _planet_key == "kamino")
 		_radar_contacts.append({"node": als, "team": "ally"})
 
@@ -730,9 +766,10 @@ func _update_mission_collisions_for(pl: PlayerStarfighter, hud: FlightHUD) -> vo
 		if bool(col_hit["hit"]):
 			var hit_n: Vector3 = col_hit["normal"] as Vector3
 			var safe_p: Vector3 = col_hit["safe_pos"] as Vector3
-			pl.global_position = safe_p + hit_n * 1.4
+			pl.global_position = safe_p + hit_n * maxf(1.8, sweep_r * 0.55)
+			pl.deflect_velocity_from_normal(hit_n)
 			var impact_k: float = clampf(absf((-pl.global_transform.basis.z).dot(hit_n)), 0.35, 1.0)
-			pl.apply_collision_bounce(hit_n, 24.0 * impact_k, "HULL COLLISION!")
+			pl.apply_collision_bounce(hit_n, 55.0 * impact_k, "HULL COLLISION!")
 	_prev_collision_pos[iid] = pl.global_position
 
 func _sync_mission_hud(pl: PlayerStarfighter, hud: FlightHUD, status: String, alive_enemies: int) -> void:

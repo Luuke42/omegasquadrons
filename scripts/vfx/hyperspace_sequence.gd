@@ -557,7 +557,7 @@ func _build_player_ship() -> void:
 	)
 	_player_ship.name = "HyperspacePlayerShip"
 	add_child(_player_ship)
-	ShipCatalog.setup_wing_pivots(_player_ship, sid, true)
+	ShipCatalog.setup_wing_pivots(_player_ship, sid, not ShipCatalog.is_landing_only_wing_ship(sid))
 
 	var eng_fill := OmniLight3D.new()
 	var ecol: Color = spec.get("engine", Color(0.32, 0.80, 1.0))
@@ -795,11 +795,8 @@ func _pick_wingmen_ids() -> Array[String]:
 	var seen_unique: Dictionary = {}
 	for pid in pool:
 		if ShipCatalog.is_unique_hero_ship(pid):
-			if excl_unique.has(pid) or seen_unique.has(pid):
-				continue
-			seen_unique[pid] = true
-			filtered.append(pid)
-		else:
+			continue
+		if not (pid in filtered):
 			filtered.append(pid)
 			reg_pool.append(pid)
 	if reg_pool.is_empty():
@@ -861,7 +858,7 @@ func _spawn_wingmen_now(do_spawn: bool) -> void:
 		)
 		wnode.name = "HyperspaceWingman_%d" % i
 		add_child(wnode)
-		ShipCatalog.setup_wing_pivots(wnode, wid, true)
+		ShipCatalog.setup_wing_pivots(wnode, wid, not ShipCatalog.is_landing_only_wing_ship(wid))
 		wnode.position = slots[i]
 		_wingmen.append({
 			"node": wnode,

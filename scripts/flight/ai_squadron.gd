@@ -592,7 +592,7 @@ func _process(delta: float) -> void:
 	if _model != null:
 		_model.rotation.z = _bank_vis
 	if not _wing_pivots.is_empty():
-		var want_f: float = 1.0 if (_state == "evade") else 0.0
+		var want_f: float = 0.0 if ShipCatalog.is_landing_only_wing_ship(ship_id) else (1.0 if (_state == "evade") else 0.0)
 		_wings_fold_t = lerpf(_wings_fold_t, want_f, clampf(delta * 4.5, 0.0, 1.0))
 		ShipCatalog.set_wing_fold_amount(_wing_pivots, _wings_fold_t)
 

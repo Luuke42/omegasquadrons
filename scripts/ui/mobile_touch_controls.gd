@@ -85,7 +85,13 @@ func _ready() -> void:
 	_canvas.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_canvas)
+	if get_viewport() != null and not get_viewport().size_changed.is_connected(_on_viewport_resized):
+		get_viewport().size_changed.connect(_on_viewport_resized)
 	sync_visibility(false)
+
+func _on_viewport_resized() -> void:
+	if _canvas != null and is_instance_valid(_canvas):
+		_canvas.queue_redraw()
 
 func setup(player: PlayerStarfighter, hud: FlightHUD) -> void:
 	_player = player
@@ -107,6 +113,8 @@ func sync_visibility(notify_hud: bool = false) -> void:
 	visible = want_show
 	if _canvas != null:
 		_canvas.visible = want_show
+		if want_show:
+			_canvas.queue_redraw()
 	if not want_show:
 		_release_all_touches()
 	if _hud != null and is_instance_valid(_hud):

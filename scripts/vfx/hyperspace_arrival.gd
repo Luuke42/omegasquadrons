@@ -170,7 +170,10 @@ func start_arrival(player: Node3D, theater_id: String, faction: String, era: Str
 	_capture_player_frame()
 
 	# Fold player wings instantaneously so PlayerStarfighter smoothly unfolds them to attack mode
-	_set_player_wings_fold_state(1.0, false, true)
+	# (V-19 Torrent & Lambda Shuttle fold wings ONLY when landing / parked in hangar).
+	var p_sid_arr := str(_player.get("ship_id"))
+	var p_fold_arr: float = 0.0 if ShipCatalog.is_landing_only_wing_ship(p_sid_arr) else 1.0
+	_set_player_wings_fold_state(p_fold_arr, false, p_fold_arr > 0.5)
 
 	_use_cam_ease = _can_ease_camera()
 	_warmup_frames_left = ARRIVAL_WARMUP_FRAMES
@@ -234,8 +237,9 @@ func setup_preview_snapshot(player: Node3D, theater_id: String, faction: String,
 	_init_shared_materials()
 	_capture_player_frame()
 
-	# Slightly opening S-foils right after hyperspace exit
-	_set_player_wings_fold_state(0.55, false, false)
+	# Slightly opening S-foils right after hyperspace exit (keep landing-only wings deployed)
+	var p_sid_prv := str(_player.get("ship_id"))
+	_set_player_wings_fold_state(0.0 if ShipCatalog.is_landing_only_wing_ship(p_sid_prv) else 0.55, false, false)
 
 	# Lock player camera into exact Rogue One low-rear hero framing (matching f_2_40 / f_3_59)
 	if _player.has_method("set_preview_camera"):
@@ -402,13 +406,9 @@ func _pick_escort_ids(is_preview: bool) -> Array[String]:
 	var seen_unique: Dictionary = {}
 	for cid in candidates:
 		if ShipCatalog.is_unique_hero_ship(cid):
-			if excl_unique.has(cid) or seen_unique.has(cid):
-				continue
-			seen_unique[cid] = true
-			filtered.append(cid)
-		else:
-			filtered.append(cid)
-			reg_pool.append(cid)
+			continue
+		filtered.append(cid)
+		reg_pool.append(cid)
 	if reg_pool.is_empty():
 		reg_pool.assign(fallback_regs)
 	var want_cnt: int = 4 if is_preview else clampi(candidates.size(), 2, 3)
@@ -461,8 +461,9 @@ func _spawn_escort_wingmen(is_preview: bool) -> void:
 		)
 		wnode.name = "ArrivalWingman_%d" % i
 		add_child(wnode)
-		var pivots: Array[Dictionary] = ShipCatalog.setup_wing_pivots(wnode, wid, true)
-		if is_preview:
+		var land_only_w: bool = ShipCatalog.is_landing_only_wing_ship(wid)
+		var pivots: Array[Dictionary] = ShipCatalog.setup_wing_pivots(wnode, wid, not land_only_w)
+		if is_preview and not land_only_w:
 			ShipCatalog.set_wing_fold_amount(pivots, 0.55)
 		var off: Vector3 = slots[i]
 		wnode.global_position = _origin_pos + _flat_right * off.x + Vector3.UP * off.y - _flat_fwd * off.z
@@ -483,6 +484,7 @@ func _spawn_escort_wingmen(is_preview: bool) -> void:
 			"peel_dir": -1.0 if off.x < 0.0 else 1.0,
 			"snap_t": 0.0,
 			"boost_offset": 0.0,
+			"landing_only": land_only_w,
 		})
 
 func _resolve_cap_glb(filename: String) -> String:
@@ -831,7 +833,7 @@ func _process(raw_delta: float) -> void:
 			wn.scale = Vector3(fade_s, fade_s, z_scale * fade_s)
 
 			var pivots: Array = ed["pivots"] as Array
-			if not pivots.is_empty():
+			if not pivots.is_empty() and not bool(ed.get("landing_only", false)):
 				var fold_t := 1.0 - clampf((_elapsed - 0.35) / 1.4, 0.0, 1.0)
 				ShipCatalog.set_wing_fold_amount(pivots, fold_t)
 
@@ -860,6 +862,9 @@ func _process(raw_delta: float) -> void:
 		cd["snap_t"] = st_c
 		var z_sc := lerpf(6.5, 1.0, 1.0 - pow(1.0 - st_c, 3.0))
 		cn.scale = Vector3(1.0, 1.0, z_sc)
+		if st_c >= 1.0 and not bool(cd.get("col_baked", false)):
+			cd["col_baked"] = true
+			CollisionBaker.attach_mesh_colliders(cn, 2, true, 4.0)
 		cn.global_position += (cd["drift_dir"] as Vector3) * float(cd["drift_spd"]) * delta
 		_caps_live[i] = cd
 

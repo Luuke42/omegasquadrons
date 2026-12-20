@@ -1,7 +1,7 @@
 extends Node
 
 # Persistent state, flight settings, 2-player splitscreen config & multiplayer room context
-# for Omega Squadrons (v0.17.3). Strictly 7-bit ASCII.
+# for Omega Squadrons (v0.17.4). Strictly 7-bit ASCII.
 
 signal active_input_mode_changed(new_mode: String)
 signal mobile_settings_changed()
@@ -13,6 +13,10 @@ const PHANTOM_JOY_WORDS: Array[String] = [
 	"volume", "keys", "virtual", "pwrkey", "uinput", "gpio", "sensor",
 	"touchscreen", "accelerometer", "gyro", "vibrator", "imu", "lid",
 	"hall", "proximity", "camera", "power", "button",
+	"kpd", "keypad", "accdet", "earjack", "headphone", "jack", "pen",
+	"stylus", "touch", "keyboard", "mouse", "trackpad", "cec", "hdmi",
+	"avrcp", "remote", "sec_", "mtk", "exynos", "qcom", "adc", "codec",
+	"s2mpu", "key",
 ]
 const REAL_CONTROLLER_TOKENS: Array[String] = [
 	"xbox", "dualsense", "dualshock", "playstation", "wireless controller",
@@ -22,7 +26,7 @@ const REAL_CONTROLLER_TOKENS: Array[String] = [
 	"nintendo",
 ]
 
-var app_version: String = "0.17.3"
+var app_version: String = "0.17.4"
 var fullscreen_enabled: bool = true
 var mobile_preview_enabled: bool = false
 var mobile_control_mode: String = "auto" # "auto", "touch", "gamepad"
@@ -31,6 +35,7 @@ var mobile_ui_scale_mode: String = "auto" # "auto", "125", "150", "175", "100"
 var mobile_auto_aim: bool = true
 var active_input_mode: String = "kbm" # "touch", "gamepad", "kbm"
 var _last_gamepad_activity_ms: int = 0
+var _gamepad_used_this_session: bool = false
 var _simulated_gamepad_override: int = -1 # -1 = auto real hardware, 0 = force disconnected, 1 = force connected
 var _fade_layer: CanvasLayer = null
 var _fade_rect: ColorRect = null
@@ -121,22 +126,28 @@ func toggle_fullscreen() -> void:
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventJoypadButton and event.pressed:
+		if event.button_index < 0 or event.button_index > 16:
+			return
 		if not _is_real_joy_device(event.device):
 			return
+		_gamepad_used_this_session = true
 		_last_gamepad_activity_ms = Time.get_ticks_msec()
 		if mobile_control_mode != "touch" and active_input_mode != "gamepad":
 			active_input_mode = "gamepad"
 			active_input_mode_changed.emit(active_input_mode)
 	elif event is InputEventJoypadMotion and absf(event.axis_value) > 0.35:
+		if event.axis < 0 or event.axis > 5:
+			return
 		if not _is_real_joy_device(event.device):
 			return
+		_gamepad_used_this_session = true
 		_last_gamepad_activity_ms = Time.get_ticks_msec()
 		if mobile_control_mode != "touch" and active_input_mode != "gamepad":
 			active_input_mode = "gamepad"
 			active_input_mode_changed.emit(active_input_mode)
 	elif event is InputEventScreenTouch and event.pressed:
 		if is_mobile_platform() and mobile_control_mode == "auto":
-			if Time.get_ticks_msec() - _last_gamepad_activity_ms > 2000 and active_input_mode != "touch":
+			if Time.get_ticks_msec() - _last_gamepad_activity_ms > 400 and active_input_mode != "touch":
 				active_input_mode = "touch"
 				active_input_mode_changed.emit(active_input_mode)
 	elif event is InputEventKey and event.pressed and not event.echo:
@@ -151,6 +162,9 @@ func _input(event: InputEvent) -> void:
 
 func _on_joy_connection_changed(_dev: int, connected: bool) -> void:
 	if connected and has_real_gamepad():
+		var is_real_mob_os: bool = OS.has_feature("android") or OS.has_feature("ios")
+		if is_real_mob_os and (not _gamepad_used_this_session) and _simulated_gamepad_override == -1:
+			return
 		_last_gamepad_activity_ms = Time.get_ticks_msec()
 		if mobile_control_mode != "touch":
 			var prev := active_input_mode
@@ -172,11 +186,14 @@ func is_real_gamepad_name(raw_name: String, is_known: bool, is_mobile_os: bool) 
 		if pw in nm:
 			return false
 	if is_mobile_os:
-		if is_known:
-			return true
 		for tok in REAL_CONTROLLER_TOKENS:
 			if tok in nm:
 				return true
+		if is_known and not nm.is_empty():
+			for stub in ["generic", "android", "samsung", "google", "input", "default", "device"]:
+				if nm == stub:
+					return false
+			return true
 		return false
 	return is_known or not nm.is_empty()
 
@@ -295,17 +312,20 @@ func _recompute_active_input_mode(emit_sig: bool = true) -> void:
 		active_input_mode = "touch"
 	elif mobile_control_mode == "gamepad":
 		active_input_mode = "gamepad"
+	elif is_mobile_platform():
+		if _simulated_gamepad_override == 1 or (_gamepad_used_this_session and has_real_gamepad()):
+			active_input_mode = "gamepad"
+		else:
+			active_input_mode = "touch"
 	elif has_real_gamepad():
 		active_input_mode = "gamepad"
-	elif is_mobile_platform():
-		active_input_mode = "touch"
 	else:
 		active_input_mode = "kbm"
 	if emit_sig and prev != active_input_mode:
 		active_input_mode_changed.emit(active_input_mode)
 
 func should_show_touch_controls() -> bool:
-	if VRManager.is_vr_or_preview() or splitscreen_enabled:
+	if VRManager.is_vr_or_preview() or (splitscreen_enabled and not is_mobile_platform()):
 		return false
 	if mobile_control_mode == "touch":
 		return true
@@ -519,6 +539,8 @@ func load_settings() -> void:
 	auto_level_roll = bool(cfg.get_value("flight", "auto_level_roll", true))
 	default_cam_mode = clampi(int(cfg.get_value("flight", "default_cam_mode", 0)), 0, 2)
 	splitscreen_enabled = bool(cfg.get_value("splitscreen", "enabled", false))
+	if OS.has_feature("android") or OS.has_feature("ios"):
+		splitscreen_enabled = false
 	var sl := str(cfg.get_value("splitscreen", "layout", "horizontal"))
 	splitscreen_layout = sl if (sl == "horizontal" or sl == "vertical") else "horizontal"
 	var sm := str(cfg.get_value("splitscreen", "mode", "coop"))

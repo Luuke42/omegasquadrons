@@ -84,6 +84,7 @@ var _hangar_stage_root: Node3D = null
 var _hangar_kind: String = ""
 var _hangar_env_split: bool = false
 var _hangar_parked_nodes: Dictionary = {}
+const HANGAR_LAUNCH_DURATION: float = 3.15
 var _launch_active: bool = false
 var _launch_t: float = 0.0
 var _launch_target_scene: String = ""
@@ -1322,52 +1323,68 @@ func _start_hangar_launch(target_scene: String) -> void:
 		_launch_engine_light_p2.light_energy = 0.0
 
 func _apply_launch_frame(t: float) -> void:
-	# Film-directed 2.15s launch sequence:
-	# 0.00..0.55s: repulsor lift-off, pivot aligns to -Z bay aperture
-	# 0.55..1.75s: full afterburner rocket straight through forcefield out into space
-	# 1.65..2.15s: cobalt-white hyperspace stretch flash -> jump to hyperspace_jump.tscn
+	# Film-directed 3.15s launch sequence (slower, weightier liftoff & acceleration):
+	# 0.00..1.05s: repulsor lift-off, pivot aligns smoothly to -Z bay aperture
+	# 0.78..2.85s: full afterburner accelerate straight through forcefield out into space
+	# 2.48..3.15s: cobalt-white hyperspace stretch flash -> jump to hyperspace_jump.tscn
 	var is_dual: bool = SquadronState.splitscreen_enabled and (_ship_pivot_p2 != null) and _ship_pivot_p2.visible
-	var lift_u: float = clampf(t / 0.65, 0.0, 1.0)
+	var lift_u: float = clampf(t / 1.05, 0.0, 1.0)
 	var lift_e: float = lift_u * lift_u * (3.0 - 2.0 * lift_u)
-	var cx_u: float = clampf(t / 0.60, 0.0, 1.0)
+	var cx_u: float = clampf(t / 1.00, 0.0, 1.0)
 	var cx_e: float = cx_u * cx_u * (3.0 - 2.0 * cx_u)
-	var acc_u: float = clampf((t - 0.45) / 1.45, 0.0, 1.0)
+	var yaw_u: float = clampf(t / 1.05, 0.0, 1.0)
+	var yaw_e: float = yaw_u * yaw_u * (3.0 - 2.0 * yaw_u)
+	var acc_u: float = clampf((t - 0.78) / 2.07, 0.0, 1.0)
 	var form_half_x: float = clampf((_hangar_hero_ext_p1 + _hangar_hero_ext_p2) * 0.22, 3.6, 8.0)
 	var ship_x: float = lerpf(_ship_base_pos.x, -form_half_x if is_dual else 0.0, cx_e)
-	var ship_z: float = _ship_base_pos.z - pow(acc_u, 2.5) * 95.5
+	var ship_z: float = _ship_base_pos.z - pow(acc_u, 2.45) * 95.5
 	var ship_y: float = _ship_base_y + lift_e * 3.8 + acc_u * 1.4
 	_ship_pivot.position = Vector3(ship_x, ship_y, ship_z)
-	_ship_pivot.rotation.y = lerp_angle(_launch_start_yaw, 0.0, clampf(t / 0.55, 0.0, 1.0))
+	_ship_pivot.rotation.y = lerp_angle(_launch_start_yaw, 0.0, yaw_e)
 	_ship_pivot.rotation.x = clampf(acc_u * 0.08, 0.0, 0.08)
-	_ship_pivot.rotation.z = sin(t * 24.0) * 0.015 * acc_u
+	_ship_pivot.rotation.z = sin(t * 20.0) * 0.012 * acc_u
 	if _hangar_wing_pivots.size() > 0:
-		_hangar_wings_folded = true
-		_hangar_fold_t = 1.0
-		ShipCatalog.set_wing_fold_amount(_hangar_wing_pivots, 1.0)
+		if ShipCatalog.is_landing_only_wing_ship(SquadronState.selected_ship_id):
+			var uf1: float = 1.0 - clampf((t - 1.55) / 1.00, 0.0, 1.0)
+			_hangar_wings_folded = uf1 > 0.5
+			_hangar_fold_t = uf1
+			ShipCatalog.set_wing_fold_amount(_hangar_wing_pivots, uf1)
+		else:
+			_hangar_wings_folded = true
+			_hangar_fold_t = 1.0
+			ShipCatalog.set_wing_fold_amount(_hangar_wing_pivots, 1.0)
+	if _hangar_hero_node != null and is_instance_valid(_hangar_hero_node) and ShipCatalog.has_landing_gear(_hangar_hero_node):
+		ShipCatalog.set_landing_gear_state(_hangar_hero_node, 1.0 - clampf((t - 0.18) / 0.90, 0.0, 1.0))
 	if _hangar_vulture_anim != null and _hangar_hero_node != null:
-		var vb: float = 1.0 - clampf(t / 0.52, 0.0, 1.0)
+		var vb: float = 1.0 - clampf(t / 0.90, 0.0, 1.0)
 		_hangar_vulture_anim.apply_pose(vb, t, 0.0)
 		_hangar_hero_node.position.y = lerpf(_hangar_vulture_flight_y, _hangar_vulture_walker_y, vb)
 	if _launch_engine_light != null:
 		_launch_engine_light.light_energy = 10.0 + acc_u * 38.0
 	if is_dual:
 		var p2_x: float = lerpf(_ship_base_pos_p2.x, form_half_x, cx_e)
-		var p2_z: float = lerpf(_ship_base_pos_p2.z, _ship_base_pos.z + 0.5, cx_e) - pow(acc_u, 2.5) * 95.5
+		var p2_z: float = lerpf(_ship_base_pos_p2.z, _ship_base_pos.z + 0.5, cx_e) - pow(acc_u, 2.45) * 95.5
 		var p2_y: float = _ship_base_y_p2 + lift_e * 3.9 + acc_u * 1.4
 		_ship_pivot_p2.position = Vector3(p2_x, p2_y, p2_z)
-		_ship_pivot_p2.rotation.y = lerp_angle(_launch_start_yaw_p2, 0.0, clampf(t / 0.55, 0.0, 1.0))
+		_ship_pivot_p2.rotation.y = lerp_angle(_launch_start_yaw_p2, 0.0, yaw_e)
 		_ship_pivot_p2.rotation.x = clampf(acc_u * 0.08, 0.0, 0.08)
-		_ship_pivot_p2.rotation.z = sin(t * 24.0 + 1.1) * 0.015 * acc_u
+		_ship_pivot_p2.rotation.z = sin(t * 20.0 + 1.1) * 0.012 * acc_u
 		if _hangar_wing_pivots_p2.size() > 0:
-			ShipCatalog.set_wing_fold_amount(_hangar_wing_pivots_p2, 1.0)
+			if ShipCatalog.is_landing_only_wing_ship(_hangar_ship_id_p2):
+				var uf2: float = 1.0 - clampf((t - 1.55) / 1.00, 0.0, 1.0)
+				ShipCatalog.set_wing_fold_amount(_hangar_wing_pivots_p2, uf2)
+			else:
+				ShipCatalog.set_wing_fold_amount(_hangar_wing_pivots_p2, 1.0)
+		if _hangar_hero_p2 != null and is_instance_valid(_hangar_hero_p2) and ShipCatalog.has_landing_gear(_hangar_hero_p2):
+			ShipCatalog.set_landing_gear_state(_hangar_hero_p2, 1.0 - clampf((t - 0.18) / 0.90, 0.0, 1.0))
 		if _hangar_vulture_anim_p2 != null and _hangar_hero_p2 != null:
-			var vb2: float = 1.0 - clampf(t / 0.52, 0.0, 1.0)
+			var vb2: float = 1.0 - clampf(t / 0.90, 0.0, 1.0)
 			_hangar_vulture_anim_p2.apply_pose(vb2, t, 0.0)
 			_hangar_hero_p2.position.y = lerpf(_hangar_vulture_flight_y_p2, _hangar_vulture_walker_y_p2, vb2)
 		if _launch_engine_light_p2 != null:
 			_launch_engine_light_p2.light_energy = 10.0 + acc_u * 38.0
 	if _cam != null:
-		var cu: float = clampf(t / 1.85, 0.0, 1.0)
+		var cu: float = clampf(t / 2.75, 0.0, 1.0)
 		var ce: float = cu * cu * (3.0 - 2.0 * cu)
 		if is_dual:
 			var cam_p: Vector3 = _hangar_ext_cam_pos.lerp(Vector3(0.0, ship_y + 2.1, maxf(-28.0, ship_z + 15.5)), ce)
@@ -1384,10 +1401,10 @@ func _apply_launch_frame(t: float) -> void:
 			_cam.fov = lerpf(44.0, 72.0, pow(acc_u, 1.6))
 			_cam.look_at_from_position(cam_p, look_p, Vector3.UP)
 	if _launch_flash_rect != null:
-		var fl_u: float = clampf((t - 1.68) / 0.44, 0.0, 1.0)
+		var fl_u: float = clampf((t - 2.48) / 0.64, 0.0, 1.0)
 		_launch_flash_rect.color = Color(0.82, 0.94, 1.0, fl_u * fl_u)
 
-func set_hangar_launch_preview(t_sec: float = 1.24) -> void:
+func set_hangar_launch_preview(t_sec: float = 1.85) -> void:
 	if _hangar_cockpit_preview:
 		_toggle_hangar_cockpit(0)
 	_in_briefing_room = false
@@ -1666,8 +1683,8 @@ func _set_showcase_ship_p2(ship_id: String) -> void:
 	_sync_hangar_wings_btn()
 
 func _has_any_hangar_wings() -> bool:
-	var p1_has: bool = (not _hangar_wing_pivots.is_empty()) or (_hangar_vulture_anim != null)
-	var p2_has: bool = SquadronState.splitscreen_enabled and ((not _hangar_wing_pivots_p2.is_empty()) or (_hangar_vulture_anim_p2 != null))
+	var p1_has: bool = (not _hangar_wing_pivots.is_empty()) or (_hangar_vulture_anim != null) or (_hangar_hero_node != null and is_instance_valid(_hangar_hero_node) and ShipCatalog.has_landing_gear(_hangar_hero_node))
+	var p2_has: bool = SquadronState.splitscreen_enabled and ((not _hangar_wing_pivots_p2.is_empty()) or (_hangar_vulture_anim_p2 != null) or (_hangar_hero_p2 != null and is_instance_valid(_hangar_hero_p2) and ShipCatalog.has_landing_gear(_hangar_hero_p2)))
 	return p1_has or p2_has
 
 func _toggle_hangar_wings() -> void:
@@ -3688,19 +3705,21 @@ func _process(raw_delta: float) -> void:
 		if not _launch_preview_mode:
 			_launch_t += delta
 			_apply_launch_frame(_launch_t)
-			if _launch_t >= 2.15:
+			if _launch_t >= HANGAR_LAUNCH_DURATION:
 				_launch_active = false
 				SquadronState.launch_via_hyperspace(_launch_target_scene)
 				return
 	elif _ship_pivot != null:
-		_ship_pivot.rotation.y = deg_to_rad(_showcase_base_yaw_deg) + sin(_menu_t * 0.42) * 0.12
+		_ship_pivot.rotation.y = deg_to_rad(_showcase_base_yaw_deg)
 		_ship_pivot.position.y = _ship_base_y
 		if _ship_pivot_p2 != null and _ship_pivot_p2.visible:
-			_ship_pivot_p2.rotation.y = deg_to_rad(_showcase_base_yaw_deg_p2) + sin(_menu_t * 0.42 + 0.85) * 0.11
+			_ship_pivot_p2.rotation.y = deg_to_rad(_showcase_base_yaw_deg_p2)
 			_ship_pivot_p2.position.y = _ship_base_y_p2
 	if _has_any_hangar_wings() and not _launch_active:
 		var want_hf: float = 1.0 if _hangar_wings_folded else 0.0
 		_hangar_fold_t = lerpf(_hangar_fold_t, want_hf, clampf(delta * 5.2, 0.0, 1.0))
+		if _hangar_hero_node != null and is_instance_valid(_hangar_hero_node) and ShipCatalog.has_landing_gear(_hangar_hero_node):
+			ShipCatalog.set_landing_gear_state(_hangar_hero_node, _hangar_fold_t)
 		if not _hangar_wing_pivots.is_empty():
 			ShipCatalog.set_wing_fold_amount(_hangar_wing_pivots, _hangar_fold_t)
 		elif _hangar_vulture_anim != null:
@@ -3708,6 +3727,8 @@ func _process(raw_delta: float) -> void:
 			if _hangar_hero_node != null and is_instance_valid(_hangar_hero_node):
 				_hangar_hero_node.position.y = lerpf(_hangar_vulture_flight_y, _hangar_vulture_walker_y, _hangar_fold_t)
 		if SquadronState.splitscreen_enabled:
+			if _hangar_hero_p2 != null and is_instance_valid(_hangar_hero_p2) and ShipCatalog.has_landing_gear(_hangar_hero_p2):
+				ShipCatalog.set_landing_gear_state(_hangar_hero_p2, _hangar_fold_t)
 			if not _hangar_wing_pivots_p2.is_empty():
 				ShipCatalog.set_wing_fold_amount(_hangar_wing_pivots_p2, _hangar_fold_t)
 			elif _hangar_vulture_anim_p2 != null:

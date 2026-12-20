@@ -1422,7 +1422,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 
 	# 17. v0.10.0 / v0.11.0 / v0.17.0 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.17.3\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.17.4\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -2998,7 +2998,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	if upd30 != null and upd30.get_script() is GDScript:
 		upd_fb30 = str((upd30.get_script() as GDScript).get_script_constant_map().get("FALLBACK_VERSION", ""))
 	var th30: Array = cat.get("THEATERS")
-	if str(st.get("app_version")) != "0.17.3" or upd_fb30 != "0.17.3" or all_ships.size() != 77 or th30.size() != 25 or ost_count != 12:
+	if str(st.get("app_version")) != "0.17.4" or upd_fb30 != "0.17.4" or all_ships.size() != 77 or th30.size() != 25 or ost_count != 12:
 		push_error("SELFTEST: v0164 release integrity mismatch (app_ver=%s upd_fb=%s ships=%d theaters=%d ost=%d)" % [
 			str(st.get("app_version")), upd_fb30, all_ships.size(), th30.size(), ost_count
 		])
@@ -3889,7 +3889,176 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		st.call("fade_out_scene_overlay", 0.0)
 		ok = false
 
-	print("SELFTEST_STATUS: ok=%s (34/34, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=25, v0131RogueOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0164RogueOrchestralTitleAndReleaseIntegrity, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	# 34.7 v0.17.4 Mobile touch default/splitscreen, Terrain/hull collisions, CoreShip/Lucrehulk caps,
+	# landing-only wings (v19/lambda), X-Wing EngineGlow wing-pivot reparenting, Delta-7 gear+glows, Ghost <= 1x
+	var solid_names347: Array[String] = [
+		"GeonosisCanyonTerrain", "ScarifArchipelagoTerrain",
+		"UmbaraShadowTerrain", "StarkillerSnowTerrain", "JakkuCrashedISD",
+	]
+	for sn347 in solid_names347:
+		var tmp_s347 := MeshInstance3D.new()
+		tmp_s347.name = sn347
+		if bool(CollisionBaker.is_non_solid_node(tmp_s347)):
+			push_error("SELFTEST: v0174 CollisionBaker falsely skipped solid node %s" % sn347)
+			ok = false
+		tmp_s347.free()
+	var skip_names347: Array[String] = [
+		"SkyboxDeathStarII", "UmbaraGroundMist_0", "RainParticles",
+	]
+	for xn347 in skip_names347:
+		var tmp_x347 := MeshInstance3D.new()
+		tmp_x347.name = xn347
+		if not bool(CollisionBaker.is_non_solid_node(tmp_x347)):
+			push_error("SELFTEST: v0174 CollisionBaker failed to skip non-solid node %s" % xn347)
+			ok = false
+		tmp_x347.free()
+
+	var phantom_a14_347: Array[String] = ["mtk-kpd", "s2mpu13-power-keys", "ACCDET"]
+	for pn347 in phantom_a14_347:
+		if bool(st.call("is_real_gamepad_name", pn347, false, true)) or bool(st.call("is_real_gamepad_name", pn347, true, true)):
+			push_error("SELFTEST: v0174 is_real_gamepad_name accepted phantom Android input %s" % pn347)
+			ok = false
+	var prev_ss347: bool = bool(st.get("splitscreen_enabled"))
+	var prev_mp347: bool = bool(st.get("mobile_preview_enabled"))
+	var prev_mc347: String = str(st.get("mobile_control_mode"))
+	var prev_gused347: bool = bool(st.get("_gamepad_used_this_session"))
+	st.set("mobile_preview_enabled", true)
+	st.set("mobile_control_mode", "auto")
+	st.set("splitscreen_enabled", true)
+	st.set("_gamepad_used_this_session", false)
+	st.call("set_simulated_gamepad", false)
+	st.call("_recompute_active_input_mode", false)
+	if str(st.get("active_input_mode")) != "touch" or not bool(st.call("should_show_touch_controls")):
+		push_error("SELFTEST: v0174 mobile auto mode with splitscreen_enabled=true must default to touch (mode=%s show=%s)" % [
+			str(st.get("active_input_mode")), str(st.call("should_show_touch_controls"))
+		])
+		ok = false
+	st.set("_gamepad_used_this_session", prev_gused347)
+	st.set("splitscreen_enabled", prev_ss347)
+	st.set("mobile_control_mode", prev_mc347)
+	st.set("mobile_preview_enabled", prev_mp347)
+	st.call("_recompute_active_input_mode", false)
+
+	if not bool(cat.call("is_landing_only_wing_ship", "v19")) or not bool(cat.call("is_landing_only_wing_ship", "lambda")) or bool(cat.call("is_landing_only_wing_ship", "xwing")):
+		push_error("SELFTEST: v0174 is_landing_only_wing_ship failed for v19/lambda/xwing")
+		ok = false
+
+	var xw_piv_map347: Dictionary = {
+		"EngineGlow_0": "WingTopLeft",
+		"EngineGlow_1": "WingTopRight",
+		"EngineGlow_2": "WingBottomLeft",
+		"EngineGlow_3": "WingBottomRight",
+	}
+	for xsid347 in ["xwing", "xwing_t70", "xj_wing"]:
+		var xsp347: Dictionary = all_ships.get(xsid347, {}) as Dictionary
+		if xsp347.is_empty():
+			push_error("SELFTEST: v0174 missing ship spec for %s" % xsid347)
+			ok = false
+			continue
+		var xmdl347: Node3D = cat.call("instantiate_glb", str(xsp347["glb"]), float(xsp347.get("extent", 12.5)), float(xsp347.get("rot_y", 180.0)), true, xsp347, true)
+		root.add_child(xmdl347)
+		var xpivs347: Array = cat.call("setup_wing_pivots", xmdl347, xsid347, false)
+		var open_y347: Dictionary = {}
+		var reparent_ok347 := true
+		for eg_name347 in xw_piv_map347.keys():
+			var eg_node347 := xmdl347.find_child(eg_name347, true, false) as Node3D
+			var want_parent347: String = str(xw_piv_map347[eg_name347])
+			if eg_node347 == null or eg_node347.get_parent() == null or str(eg_node347.get_parent().name) != want_parent347:
+				push_error("SELFTEST: v0174 %s %s not reparented under %s" % [xsid347, eg_name347, want_parent347])
+				ok = false
+				reparent_ok347 = false
+				continue
+			open_y347[eg_name347] = eg_node347.global_position.y
+		cat.call("set_wing_fold_amount", xpivs347, 1.0)
+		if reparent_ok347:
+			for eg_name347 in xw_piv_map347.keys():
+				var eg_node347 := xmdl347.find_child(eg_name347, true, false) as Node3D
+				if eg_node347 != null and absf(eg_node347.global_position.y - float(open_y347[eg_name347])) < 0.02:
+					push_error("SELFTEST: v0174 %s %s did not move vertically with S-foil fold" % [xsid347, eg_name347])
+					ok = false
+		root.remove_child(xmdl347)
+		xmdl347.free()
+
+	var d7_sp347: Dictionary = all_ships.get("delta7", {}) as Dictionary
+	var d7_fl347: Node3D = cat.call("instantiate_glb", str(d7_sp347["glb"]), float(d7_sp347.get("extent", 8.2)), float(d7_sp347.get("rot_y", 180.0)), true, d7_sp347, true)
+	var d7_hg347: Node3D = cat.call("instantiate_glb", str(d7_sp347["glb"]), float(d7_sp347.get("extent", 8.2)), float(d7_sp347.get("rot_y", 180.0)), true, d7_sp347, false)
+	var gear_fl347 := d7_fl347.find_child("gear", true, false) as Node3D
+	var gear_hg347 := d7_hg347.find_child("gear", true, false) as Node3D
+	if gear_fl347 == null or gear_fl347.visible:
+		push_error("SELFTEST: v0174 delta7 gear must be hidden when in_flight=true")
+		ok = false
+	if gear_hg347 == null or not gear_hg347.visible:
+		push_error("SELFTEST: v0174 delta7 gear must be visible when in_flight=false")
+		ok = false
+	var d7_ext347: float = float(d7_sp347.get("extent", 8.2))
+	var d7_eng_ok347 := true
+	for eg_i347 in range(2):
+		var eg_d7 := d7_fl347.find_child("EngineGlow_%d" % eg_i347, true, false) as Node3D
+		if eg_d7 == null:
+			d7_eng_ok347 = false
+			break
+		var lp_d7: Vector3 = eg_d7.position / maxf(0.01, d7_ext347)
+		if lp_d7.y >= -0.02 or lp_d7.z < 0.32 or lp_d7.z > 0.38:
+			push_error("SELFTEST: v0174 delta7 EngineGlow_%d out of expected underslung coords (%s)" % [eg_i347, str(lp_d7)])
+			d7_eng_ok347 = false
+	if not d7_eng_ok347:
+		ok = false
+	d7_fl347.free()
+	d7_hg347.free()
+
+	if not ("HERO_CAPITAL_GLBS" in sh34_txt) or not ("\"lucrehulk.glb\"" in sh34_txt) or not ("\"core_ship.glb\"" in sh34_txt) or not ("\"lucrehulk_ep1_flyable.glb\"" in sh34_txt):
+		push_error("SELFTEST: v0174 shrink_android_assets.py missing HERO_CAPITAL_GLBS entries")
+		ok = false
+
+	# Verify Ghost uniqueness (<= 1x per battle) on atollon when player flies ghost and xwing
+	var prev_map347: String = str(st.get("selected_map_id"))
+	var prev_ship347: String = str(st.get("selected_ship_id"))
+	var prev_fac347: String = str(st.get("selected_faction"))
+	var prev_era347: String = str(st.get("selected_era"))
+	var prev_arr347: bool = bool(st.get("arriving_from_hyperspace"))
+	var bscn347 := ResourceLoader.load("res://scenes/starfighter_battle.tscn") as PackedScene
+	for psid347 in ["ghost", "xwing"]:
+		st.set("selected_map_id", "atollon")
+		st.set("selected_era", "gcw")
+		st.set("selected_faction", "alliance")
+		st.set("selected_ship_id", psid347)
+		st.set("arriving_from_hyperspace", false)
+		var b347 := bscn347.instantiate() as Node3D
+		root.add_child(b347)
+		await process_frame
+		await process_frame
+		var ghost_cnt347 := 1 if psid347 == "ghost" else 0
+		if b347.find_child("HeroWingman_ghost", true, false) != null:
+			ghost_cnt347 += 1
+		var p347 := b347.get("_player") as Node
+		for arr_name347 in ["_ally_units", "_enemy_units"]:
+			var uarr347 := b347.get(arr_name347) as Array
+			if uarr347 == null:
+				continue
+			for u347 in uarr347:
+				if u347 == null or u347 == p347 or not (u347 is Node):
+					continue
+				var usid347 := str(u347.get("ship_id"))
+				if usid347 == "ghost":
+					ghost_cnt347 += 1
+		if ghost_cnt347 > 1:
+			push_error("SELFTEST: v0174 atollon spawned %d ghost instances for player ship %s" % [ghost_cnt347, psid347])
+			ok = false
+		b347.queue_free()
+		await process_frame
+		await process_frame
+	st.set("selected_map_id", prev_map347)
+	st.set("selected_ship_id", prev_ship347)
+	st.set("selected_faction", prev_fac347)
+	st.set("selected_era", prev_era347)
+	st.set("arriving_from_hyperspace", prev_arr347)
+	cat.call("clear_scene_cache")
+
+	if not ("HANGAR_LAUNCH_DURATION: float = 3.15" in mm346_txt) or ("+ sin(_menu_t * 0.42)" in mm346_txt):
+		push_error("SELFTEST: v0174 main_menu.gd missing static showcase pivot or slowed HANGAR_LAUNCH_DURATION=3.15")
+		ok = false
+
+	print("SELFTEST_STATUS: ok=%s (34/34, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=25, v0131RogueOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0164RogueOrchestralTitleAndReleaseIntegrity, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:

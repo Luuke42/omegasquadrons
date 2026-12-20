@@ -100,6 +100,9 @@ var _shake_time: float = 0.0
 var _fov_punch: float = 0.0
 var _smoke_cd: float = 0.0
 var _collision_cd: float = 0.0
+var _gear_deploy_t: float = 0.0
+var _gear_retract_delay: float = 0.0
+var _gear_sfx_played: bool = false
 var _rear_turret_cd: float = 0.65
 var _wing_trails: WingtipTrails = null
 var _desktop_cockpit: Node3D = null
@@ -312,6 +315,21 @@ func setup(p_ship_id: String, p_faction: String, p_vfx: SpaceVFX) -> void:
 	_wings_folded = false
 	_wings_want_prev = false
 	_wings_fold_t = 0.0
+	if ShipCatalog.has_landing_gear(_model):
+		if not SquadronState.arriving_from_hyperspace:
+			_gear_deploy_t = 1.0
+			_gear_retract_delay = 0.25
+			_gear_sfx_played = false
+			ShipCatalog.set_landing_gear_state(_model, 1.0)
+		else:
+			_gear_deploy_t = 0.0
+			_gear_retract_delay = 0.0
+			_gear_sfx_played = true
+			ShipCatalog.set_landing_gear_state(_model, 0.0)
+	else:
+		_gear_deploy_t = 0.0
+		_gear_retract_delay = 0.0
+		_gear_sfx_played = true
 	_astro_rng.randomize()
 	_astromech_dome = ShipCatalog.find_astromech_dome(_model)
 	if _astromech_dome != null:
@@ -586,6 +604,9 @@ func toggle_wings_fold() -> void:
 		if _buzz_droids.size() > 0 or _buzz_missile_active:
 			shake_off_buzz_droids("wings")
 		return
+	if ShipCatalog.is_landing_only_wing_ship(ship_id):
+		hud_notice.emit("WINGS FOLD ONLY WHEN LANDING", Color(0.84, 0.92, 1.0), 1.6)
+		return
 	if _wing_pivots.is_empty():
 		return
 	_wings_folded = not _wings_folded
@@ -827,6 +848,8 @@ func set_wings_folded_instant(folded: bool) -> void:
 		_vulture_anim.apply_pose(_wings_fold_t, _vulture_t, 0.0)
 
 func has_foldable_wings() -> bool:
+	if ShipCatalog.is_landing_only_wing_ship(ship_id):
+		return false
 	return (not _wing_pivots.is_empty()) or (_vulture_anim != null)
 
 func is_free_orbit_active() -> bool:
@@ -969,7 +992,7 @@ func _update_wing_fold(delta: float) -> void:
 		return
 	if _wing_pivots.is_empty():
 		return
-	var want_fold: bool = _wings_folded or (boost_t > 0.0)
+	var want_fold: bool = false if ShipCatalog.is_landing_only_wing_ship(ship_id) else (_wings_folded or (boost_t > 0.0))
 	if want_fold != _wings_want_prev:
 		_wings_want_prev = want_fold
 		FlightAudio.play_sfx("sfoils", -9.5)
@@ -1558,21 +1581,60 @@ func trigger_ability(slot: int) -> void:
 			FlightAudio.play_sfx("torpedo", -6.0)
 			hud_notice.emit("COMPOSITE BEAM ENGAGED", Color(0.30, 1.0, 0.46), 2.0)
 
-func apply_collision_bounce(push_normal: Vector3, dmg: float, notice_msg: String) -> void:
-	if not alive or _collision_cd > 0.0 or _vulture_walking:
+func deflect_velocity_from_normal(push_normal: Vector3) -> void:
+	if not alive or _vulture_walking:
 		return
-	_collision_cd = 0.65
 	var n := push_normal.normalized()
 	if n.length_squared() < 0.01:
 		n = Vector3.UP
-	global_position += n * maxf(6.0, _extent * 0.55)
+	var vn: float = _vel_dir.dot(n)
+	if vn < 0.12:
+		_vel_dir = (_vel_dir - n * (vn - 0.25)).normalized()
+	var fwd := -global_transform.basis.z
+	var fn: float = fwd.dot(n)
+	if fn < 0.18:
+		var target_fwd := (fwd - n * (fn - 0.30)).normalized()
+		if target_fwd.length_squared() > 0.01:
+			var ref_up := global_transform.basis.y.normalized()
+			if absf(target_fwd.dot(ref_up)) > 0.94:
+				ref_up = Vector3.RIGHT if absf(target_fwd.dot(Vector3.RIGHT)) < 0.85 else Vector3.UP
+			var target_b := _build_look_xf(global_position, global_position + target_fwd * 40.0, ref_up).basis.orthonormalized()
+			global_transform.basis = global_transform.basis.orthonormalized().slerp(target_b, 0.42).orthonormalized()
+
+func apply_collision_bounce(push_normal: Vector3, dmg: float, notice_msg: String) -> void:
+	if not alive or _vulture_walking:
+		return
+	var n := push_normal.normalized()
+	if n.length_squared() < 0.01:
+		n = Vector3.UP
+	deflect_velocity_from_normal(n)
+	if _collision_cd > 0.0:
+		return
+	_collision_cd = 0.50
+	global_position += n * maxf(4.5, _extent * 0.42)
 	_vel_dir = (_vel_dir - n * (1.85 * minf(0.0, _vel_dir.dot(n)))).normalized()
-	if _vel_dir.dot(n) < 0.15:
+	if _vel_dir.dot(n) < 0.18:
 		_vel_dir = (_vel_dir + n * 0.65).normalized()
+	var fwd := -global_transform.basis.z
+	if fwd.dot(n) < 0.25:
+		var target_fwd := (fwd - n * (fwd.dot(n) - 0.38)).normalized()
+		if target_fwd.length_squared() > 0.01:
+			var ref_up := global_transform.basis.y.normalized()
+			if absf(target_fwd.dot(ref_up)) > 0.94:
+				ref_up = Vector3.RIGHT if absf(target_fwd.dot(Vector3.RIGHT)) < 0.85 else Vector3.UP
+			var target_b := _build_look_xf(global_position, global_position + target_fwd * 40.0, ref_up).basis.orthonormalized()
+			global_transform.basis = global_transform.basis.orthonormalized().slerp(target_b, 0.55).orthonormalized()
+	speed = maxf(base_speed * 0.38, speed * 0.58)
 	add_camera_shake(0.62)
 	if _vfx != null:
 		_vfx.spawn_explosion(global_position - n * (_extent * 0.35), 1.1, Color(1.0, 0.66, 0.24), false)
-	apply_damage(dmg)
+	if dmg > 0.0:
+		var saved_inv: float = spawn_invuln_t
+		if saved_inv > 0.0 and _elapsed >= 1.2:
+			spawn_invuln_t = 0.0
+		apply_damage(dmg)
+		if saved_inv > 0.0 and _elapsed >= 1.2 and alive:
+			spawn_invuln_t = saved_inv
 	if not notice_msg.is_empty():
 		hud_notice.emit(notice_msg, Color(1.0, 0.44, 0.24), 1.8)
 
@@ -2091,6 +2153,15 @@ func respawn_as_ship(new_ship_id: String) -> void:
 		_wings_folded = false
 		_wings_want_prev = false
 		_wings_fold_t = 0.0
+		if ShipCatalog.has_landing_gear(_model):
+			_gear_deploy_t = 1.0
+			_gear_retract_delay = 0.25
+			_gear_sfx_played = false
+			ShipCatalog.set_landing_gear_state(_model, 1.0)
+		else:
+			_gear_deploy_t = 0.0
+			_gear_retract_delay = 0.0
+			_gear_sfx_played = true
 		_astromech_dome = ShipCatalog.find_astromech_dome(_model)
 		if _astromech_dome != null:
 			_astro_base_yaw = _astromech_dome.rotation.y
@@ -2137,6 +2208,21 @@ func _do_respawn() -> void:
 	_wings_folded = false
 	_wings_want_prev = false
 	_wings_fold_t = 0.0
+	if ShipCatalog.has_landing_gear(_model):
+		if not SquadronState.arriving_from_hyperspace:
+			_gear_deploy_t = 1.0
+			_gear_retract_delay = 0.25
+			_gear_sfx_played = false
+			ShipCatalog.set_landing_gear_state(_model, 1.0)
+		else:
+			_gear_deploy_t = 0.0
+			_gear_retract_delay = 0.0
+			_gear_sfx_played = true
+			ShipCatalog.set_landing_gear_state(_model, 0.0)
+	else:
+		_gear_deploy_t = 0.0
+		_gear_retract_delay = 0.0
+		_gear_sfx_played = true
 	hull = max_hull
 	shield = max_shield
 	weapon_heat = 0.0
@@ -2721,6 +2807,15 @@ func _process(raw_delta: float) -> void:
 		if enable_engine_audio:
 			FlightAudio.update_engine(speed / maxf(1.0, base_speed), boost_t > 0.0)
 		_update_wing_fold(delta)
+		if _gear_deploy_t > 0.0 and _model != null:
+			if _gear_retract_delay > 0.0:
+				_gear_retract_delay = maxf(0.0, _gear_retract_delay - delta)
+			else:
+				if not _gear_sfx_played:
+					_gear_sfx_played = true
+					FlightAudio.play_sfx("sfoils", -12.0)
+				_gear_deploy_t = maxf(0.0, _gear_deploy_t - delta / 1.15)
+				ShipCatalog.set_landing_gear_state(_model, _gear_deploy_t)
 
 		# Auto-clamp Vulture Droid onto nearby hull or ground when wings are folded at low throttle
 		if _vulture_anim != null and not _vulture_walking and _wings_folded and throttle <= 0.45:

@@ -163,6 +163,7 @@ var _geo_bolt_cd: float = 0.0
 var _geo_expl_cd: float = 0.0
 var _geo_missile_mat: StandardMaterial3D = null
 var _geo_rocket_mat: StandardMaterial3D = null
+var _scene_unique_heroes: Dictionary = {}
 
 const GEO_DUST_WAVE_SHADER := """
 shader_type spatial;
@@ -365,6 +366,7 @@ void fragment() {
 
 func _ready() -> void:
 	process_priority = 5
+	_scene_unique_heroes.clear()
 	_theater = ShipCatalog.get_theater(SquadronState.selected_map_id)
 	var tid_m: String = str(_theater["id"])
 	var music_k: String = _pick_theater_music_key(tid_m)
@@ -527,7 +529,7 @@ func _ready() -> void:
 
 	_hud.set_explorer_status(SquadronState.explorer_mode, _engaged)
 	_hud.visible = not VRManager.is_vr_or_preview()
-	if not VRManager.is_vr_or_preview() and not SquadronState.splitscreen_enabled:
+	if not VRManager.is_vr_or_preview() and (SquadronState.is_mobile_platform() or not SquadronState.splitscreen_enabled):
 		_touch_controls = MOBILE_TOUCH_SCR.new()
 		add_child(_touch_controls)
 		_touch_controls.setup(_player, _hud)
@@ -783,7 +785,8 @@ func _add_hero_wingman(ship_id: String, pos: Vector3, rot_deg: Vector3, extent_m
 	if ShipCatalog.is_unique_hero_ship(ship_id):
 		var p1_match: bool = (ship_id == SquadronState.selected_ship_id)
 		var p2_match: bool = (SquadronState.splitscreen_enabled and ship_id == SquadronState.p2_ship_id)
-		if p1_match or p2_match:
+		var scene_match: bool = _scene_unique_heroes.has(ship_id) and is_instance_valid(_scene_unique_heroes[ship_id])
+		if p1_match or p2_match or scene_match:
 			var sp_orig := ShipCatalog.get_ship(ship_id)
 			var is_emp: bool = (str(sp_orig.get("faction", "alliance")) == "empire")
 			var era_s: String = str(_theater.get("era", SquadronState.selected_era))
@@ -801,6 +804,8 @@ func _add_hero_wingman(ship_id: String, pos: Vector3, rot_deg: Vector3, extent_m
 		parent_node.add_child(m)
 	else:
 		add_child(m)
+	if ShipCatalog.is_unique_hero_ship(ship_id):
+		_scene_unique_heroes[ship_id] = m
 	return m
 
 func _get_scarif_shield_y(wx: float, wz: float) -> float:
@@ -4004,7 +4009,8 @@ func _pick_bot_ship_id(pool: Array, fac: String, player_fac: String, exclude_ids
 		excl.append(_player2.ship_id)
 	var free_heroes: Array[String] = []
 	for hid in pool_heroes:
-		if not occupied.has(hid) and not excl.has(hid):
+		var scene_taken: bool = _scene_unique_heroes.has(hid) and is_instance_valid(_scene_unique_heroes[hid])
+		if not occupied.has(hid) and not excl.has(hid) and not scene_taken:
 			free_heroes.append(hid)
 	if occupied.size() < max_h and not free_heroes.is_empty() and (rng_idx % 2 == 1 or pool_regs.is_empty()):
 		return free_heroes[rng_idx % free_heroes.size()]
@@ -4068,7 +4074,7 @@ func _bake_world_collisions(_tid: String) -> void:
 	if _surface_root != null:
 		CollisionBaker.attach_mesh_colliders(_surface_root, 2, false, 2.5)
 	# Bake solid scene-level structures (Death Star trench, Coruscant armada, Endor Liberty,
-	# Atollon fleet, Asteroid Cove, etc.) while skipping _orbital_root skybox/shield dome.
+	# Atollon fleet, Asteroid Cove, etc.) and solid non-skybox props under _orbital_root.
 	for ch in get_children():
 		if not (ch is Node3D):
 			continue
@@ -4077,6 +4083,13 @@ func _bake_world_collisions(_tid: String) -> void:
 		if CollisionBaker.is_non_solid_node(ch):
 			continue
 		CollisionBaker.attach_mesh_colliders(ch as Node3D, 2, false, 2.5)
+	if _orbital_root != null:
+		for och in _orbital_root.get_children():
+			if not (och is Node3D) or och is SquadronCapital:
+				continue
+			if CollisionBaker.is_non_solid_node(och):
+				continue
+			CollisionBaker.attach_mesh_colliders(och as Node3D, 2, false, 2.5)
 
 func _seed_cinematic_laser_fire() -> void:
 	var tid: String = str(_theater["id"])
@@ -4788,6 +4801,11 @@ func _on_respawn_ship_confirmed(sid: String) -> void:
 		_hud.show_notice("HERO CRAFT IN USE BY %s" % str(locked[sid]), Color(1.0, 0.52, 0.28), 2.0)
 		_on_player_respawn_choice_needed()
 		return
+	if _scene_unique_heroes.has(sid):
+		var old_hw: Node3D = _scene_unique_heroes[sid] as Node3D
+		if old_hw != null and is_instance_valid(old_hw):
+			old_hw.queue_free()
+		_scene_unique_heroes.erase(sid)
 	_player.respawn_as_ship(sid)
 	SquadronState.selected_ship_id = sid
 	if _touch_controls != null:
@@ -5257,9 +5275,10 @@ func _update_physical_collisions_for(pl: PlayerStarfighter, hud: FlightHUD) -> v
 		if bool(col_hit["hit"]):
 			var hit_n: Vector3 = col_hit["normal"] as Vector3
 			var safe_p: Vector3 = col_hit["safe_pos"] as Vector3
-			pl.global_position = safe_p + hit_n * 1.4
+			pl.global_position = safe_p + hit_n * maxf(1.8, sweep_r * 0.55)
+			pl.deflect_velocity_from_normal(hit_n)
 			var impact_k: float = clampf(absf((-pl.global_transform.basis.z).dot(hit_n)), 0.35, 1.0)
-			pl.apply_collision_bounce(hit_n, 24.0 * impact_k, "HULL COLLISION!")
+			pl.apply_collision_bounce(hit_n, 55.0 * impact_k, "HULL COLLISION!")
 	_prev_collision_pos[iid] = pl.global_position
 
 class _RemotePeerShip extends Node3D:
@@ -5990,6 +6009,8 @@ func _process(delta: float) -> void:
 					var occ: Dictionary = get_npc_occupied_heroes(bu.faction)
 					var max_h: int = get_max_npc_heroes_for_faction(bu.faction)
 					if occ.has(bu.ship_id) or occ.size() >= max_h:
+						hero_conflict = true
+					elif _scene_unique_heroes.has(bu.ship_id) and is_instance_valid(_scene_unique_heroes[bu.ship_id]):
 						hero_conflict = true
 					elif bu.faction == player_fac_rq and _player != null and is_instance_valid(_player) and _player.ship_id == bu.ship_id:
 						hero_conflict = true
