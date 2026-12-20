@@ -43,11 +43,11 @@ func _ready() -> void:
 
 	if _subtitle_lbl != null:
 		if _hot_reload and not act_ver.is_empty():
-			_subtitle_lbl.text = "Aktiviere Update v%s..." % act_ver
+			_subtitle_lbl.text = "Activating update v%s..." % act_ver
 		elif _hot_reload:
-			_subtitle_lbl.text = "Lade Hangar neu..."
+			_subtitle_lbl.text = "Reloading Hangar..."
 		else:
-			_subtitle_lbl.text = "Lade Omega Squadrons..."
+			_subtitle_lbl.text = "Loading Omega Squadrons..."
 
 	var st := get_node_or_null("/root/SquadronState")
 	if ob != null and bool(ob.get("ota_active")) and not act_ver.is_empty() and st != null:
@@ -152,7 +152,7 @@ func _build_splash_ui() -> void:
 	vb.add_child(_progress_bar)
 
 	_subtitle_lbl = Label.new()
-	_subtitle_lbl.text = "Lade Omega Squadrons..."
+	_subtitle_lbl.text = "Loading Omega Squadrons..."
 	_subtitle_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_subtitle_lbl.add_theme_font_size_override("font_size", 14)
 	_subtitle_lbl.add_theme_color_override("font_color", TEXT_SUB)
@@ -287,7 +287,7 @@ func _enter_main_menu() -> void:
 		while _audio_warm_idx < _audio_warm_paths.size():
 			_warm_next_audio_stream()
 	if _subtitle_lbl != null:
-		_subtitle_lbl.text = "Starte Hangar..."
+		_subtitle_lbl.text = "Launching Hangar..."
 	if _progress_bar != null:
 		_progress_bar.value = 100.0
 	var st := get_node_or_null("/root/SquadronState")
@@ -327,7 +327,7 @@ func _enter_main_menu() -> void:
 		if st != null and st.has_method("fade_out_scene_overlay"):
 			st.call("fade_out_scene_overlay", 0.0)
 		if _subtitle_lbl != null:
-			_subtitle_lbl.text = "Hangar-Ladefehler (Err %d) - bitte App neu starten" % int(ch_err)
+			_subtitle_lbl.text = "Hangar load error (Err %d) - please restart the app" % int(ch_err)
 
 
 class _BootVignetteScrim extends Control:

@@ -513,36 +513,36 @@ func _get_capital_specs() -> Array[Dictionary]:
 	if _faction == "empire":
 		if _era == "clone_wars":
 			specs = [
-				{"glb": "munificent.glb", "extent": 360.0, "offset": Vector3(-340.0, 48.0, 560.0), "yaw": 20.0, "delay": 0.55, "eng_col": Color(0.28, 0.80, 1.0)},
-				{"glb": "arquitens.glb", "extent": 220.0, "offset": Vector3(310.0, 22.0, 490.0), "yaw": -24.0, "delay": 1.25, "eng_col": Color(0.28, 0.80, 1.0)},
+				{"glb": "munificent.glb", "extent": 360.0, "offset": Vector3(-340.0, 48.0, 560.0), "yaw": 20.0, "delay": 0.55, "eng_col": Color(0.24, 0.86, 1.0)},
+				{"glb": "arquitens.glb", "extent": 220.0, "offset": Vector3(310.0, 22.0, 490.0), "yaw": -24.0, "delay": 1.25, "eng_col": Color(0.24, 0.86, 1.0)},
 			]
 		else:
 			specs = [
-				{"glb": "isd.glb", "extent": 520.0, "offset": Vector3(-360.0, 62.0, 660.0), "yaw": 20.0, "delay": 0.55, "eng_col": Color(0.45, 0.84, 1.0)},
-				{"glb": "arquitens.glb", "extent": 220.0, "offset": Vector3(330.0, 18.0, 500.0), "yaw": -24.0, "delay": 1.30, "eng_col": Color(0.45, 0.84, 1.0)},
+				{"glb": "isd.glb", "extent": 520.0, "offset": Vector3(-360.0, 62.0, 660.0), "yaw": 20.0, "delay": 0.55, "eng_col": Color(0.40, 0.80, 1.0)},
+				{"glb": "arquitens.glb", "extent": 220.0, "offset": Vector3(330.0, 18.0, 500.0), "yaw": -24.0, "delay": 1.30, "eng_col": Color(0.40, 0.80, 1.0)},
 			]
 	elif _theater_id == "scarif":
 		# Framed around Scarif Shield Gate & ISDs matching f_2_40.png & f_3_59.png
 		specs = [
-			{"glb": "cr90.glb", "extent": 190.0, "offset": Vector3(330.0, 24.0, 520.0), "yaw": -26.0, "delay": 0.55, "eng_col": Color(1.0, 0.56, 0.18)},
-			{"glb": "gr75.glb", "extent": 110.0, "offset": Vector3(-270.0, 92.0, 540.0), "yaw": 26.0, "delay": 1.05, "eng_col": Color(0.38, 0.82, 1.0)},
-			{"glb": "nebulon-b.glb", "extent": 280.0, "offset": Vector3(320.0, -108.0, 460.0), "yaw": -28.0, "delay": 1.75, "eng_col": Color(1.0, 0.62, 0.24)},
+			{"glb": "cr90.glb", "extent": 190.0, "offset": Vector3(330.0, 24.0, 520.0), "yaw": -26.0, "delay": 0.55, "eng_col": Color(1.0, 0.60, 0.26)},
+			{"glb": "gr75.glb", "extent": 110.0, "offset": Vector3(-270.0, 92.0, 540.0), "yaw": 26.0, "delay": 1.05, "eng_col": Color(1.0, 0.60, 0.26)},
+			{"glb": "nebulon-b.glb", "extent": 280.0, "offset": Vector3(320.0, -108.0, 460.0), "yaw": -28.0, "delay": 1.75, "eng_col": Color(1.0, 0.60, 0.26)},
 		]
 	elif _theater_id == "endor_executor":
 		specs = [
-			{"glb": "mc40.glb", "extent": 320.0, "offset": Vector3(-380.0, 42.0, 600.0), "yaw": 22.0, "delay": 0.55, "eng_col": Color(0.32, 0.86, 1.0)},
-			{"glb": "nebulon-b.glb", "extent": 290.0, "offset": Vector3(350.0, -18.0, 560.0), "yaw": -24.0, "delay": 1.15, "eng_col": Color(1.0, 0.62, 0.24)},
-			{"glb": "cr90.glb", "extent": 180.0, "offset": Vector3(240.0, 88.0, 470.0), "yaw": -20.0, "delay": 1.85, "eng_col": Color(1.0, 0.56, 0.18)},
+			{"glb": "mc40.glb", "extent": 320.0, "offset": Vector3(-380.0, 42.0, 600.0), "yaw": 22.0, "delay": 0.55, "eng_col": Color(1.0, 0.60, 0.26)},
+			{"glb": "nebulon-b.glb", "extent": 290.0, "offset": Vector3(350.0, -18.0, 560.0), "yaw": -24.0, "delay": 1.15, "eng_col": Color(1.0, 0.60, 0.26)},
+			{"glb": "cr90.glb", "extent": 180.0, "offset": Vector3(240.0, 88.0, 470.0), "yaw": -20.0, "delay": 1.85, "eng_col": Color(1.0, 0.60, 0.26)},
 		]
 	elif _theater_id == "coruscant":
 		specs = [
-			{"glb": "venator.glb", "extent": 540.0, "offset": Vector3(-420.0, 56.0, 740.0), "yaw": 22.0, "delay": 0.55, "eng_col": Color(0.28, 0.80, 1.0)},
-			{"glb": "acclamator.glb", "extent": 340.0, "offset": Vector3(390.0, -12.0, 620.0), "yaw": -24.0, "delay": 1.35, "eng_col": Color(0.28, 0.80, 1.0)},
+			{"glb": "venator.glb", "extent": 540.0, "offset": Vector3(-420.0, 56.0, 740.0), "yaw": 22.0, "delay": 0.55, "eng_col": Color(0.33, 0.78, 1.0)},
+			{"glb": "acclamator.glb", "extent": 340.0, "offset": Vector3(390.0, -12.0, 620.0), "yaw": -24.0, "delay": 1.35, "eng_col": Color(0.33, 0.78, 1.0)},
 		]
 	else:
 		specs = [
-			{"glb": "cr90.glb", "extent": 190.0, "offset": Vector3(310.0, 40.0, 520.0), "yaw": -24.0, "delay": 0.60, "eng_col": Color(1.0, 0.56, 0.18)},
-			{"glb": "nebulon-b.glb", "extent": 270.0, "offset": Vector3(-340.0, 24.0, 640.0), "yaw": 20.0, "delay": 1.40, "eng_col": Color(1.0, 0.62, 0.24)},
+			{"glb": "cr90.glb", "extent": 190.0, "offset": Vector3(310.0, 40.0, 520.0), "yaw": -24.0, "delay": 0.60, "eng_col": Color(1.0, 0.60, 0.26)},
+			{"glb": "nebulon-b.glb", "extent": 270.0, "offset": Vector3(-340.0, 24.0, 640.0), "yaw": 20.0, "delay": 1.40, "eng_col": Color(1.0, 0.60, 0.26)},
 		]
 
 	if not _is_orbital:
@@ -567,14 +567,19 @@ func _prepare_capital_ship_hidden(sp: Dictionary) -> Dictionary:
 	var ext: float = float(sp["extent"])
 	var off: Vector3 = sp["offset"] as Vector3
 	var yaw_deg: float = float(sp["yaw"])
-	var eng_col: Color = sp.get("eng_col", Color(0.45, 0.84, 1.0)) as Color
-	var cap := ShipCatalog.instantiate_glb(glb_path, ext, 180.0, false)
+	var eng_col: Color = sp.get("eng_col", Color(0.40, 0.80, 1.0)) as Color
+	# Mount normalized GLB (bow=+Z, stern=-Z) inside a 180-deg rotated child so shared
+	# ShipCatalog.attach_capital_engine_glows coordinates match capital_ship.gd 1-to-1!
+	var cap := Node3D.new()
 	cap.name = "ArrivalCap_%s" % str(sp["glb"]).get_basename()
 	add_child(cap)
+	var mdl: Node3D = ShipCatalog.instantiate_glb(glb_path, ext, 0.0, false)
+	mdl.rotation_degrees.y = 180.0
+	cap.add_child(mdl)
 	cap.global_position = _origin_pos + _flat_right * off.x + Vector3.UP * off.y + _flat_fwd * off.z
 	var yaw_basis := Basis(Vector3.UP, atan2(-_flat_fwd.x, -_flat_fwd.z) + deg_to_rad(yaw_deg))
 	cap.global_transform.basis = yaw_basis
-	_attach_capital_engine_glow(cap, str(sp["glb"]), ext, eng_col)
+	_attach_capital_engine_glow(mdl, glb_path, ext, eng_col)
 	cap.visible = false
 	var stern_pos := cap.global_position + yaw_basis.z * (ext * 0.42)
 	return {
@@ -619,15 +624,19 @@ func _spawn_capital_ship(sp: Dictionary, is_preview: bool) -> void:
 	var yaw_deg: float = float(sp["yaw"])
 	var eng_col: Color = sp.get("eng_col", Color(0.45, 0.84, 1.0)) as Color
 
-	# Capital GLBs in this repo have bow=+Z, stern=-Z; passing rot_y=180 aligns bow to -Z
-	var cap := ShipCatalog.instantiate_glb(glb_path, ext, 180.0, false)
+	# Capital GLBs in this repo have bow=+Z, stern=-Z; rotating child model 180 aligns bow to -Z
+	# while keeping model-space stern engine attachments identical to capital_ship.gd.
+	var cap := Node3D.new()
 	cap.name = "ArrivalCap_%s" % str(sp["glb"]).get_basename()
 	add_child(cap)
+	var mdl: Node3D = ShipCatalog.instantiate_glb(glb_path, ext, 0.0, false)
+	mdl.rotation_degrees.y = 180.0
+	cap.add_child(mdl)
 	cap.global_position = _origin_pos + _flat_right * off.x + Vector3.UP * off.y + _flat_fwd * off.z
 	var yaw_basis := Basis(Vector3.UP, atan2(-_flat_fwd.x, -_flat_fwd.z) + deg_to_rad(yaw_deg))
 	cap.global_transform.basis = yaw_basis
 
-	_attach_capital_engine_glow(cap, str(sp["glb"]), ext, eng_col)
+	_attach_capital_engine_glow(mdl, glb_path, ext, eng_col)
 
 	var stern_pos := cap.global_position + yaw_basis.z * (ext * 0.42)
 	var ring := _spawn_entry_flash_ring(stern_pos, yaw_basis, ext * 0.56, is_preview)
@@ -645,49 +654,66 @@ func _spawn_capital_ship(sp: Dictionary, is_preview: bool) -> void:
 		"ring": ring,
 	})
 
-func _attach_capital_engine_glow(cap: Node3D, glb_name: String, ext: float, col: Color) -> void:
+func _attach_capital_engine_glow(cap_mdl: Node3D, glb_path: String, ext: float, col: Color) -> void:
+	if ShipCatalog.has_method("attach_capital_engine_glows"):
+		ShipCatalog.call("attach_capital_engine_glows", cap_mdl, glb_path, ext, _faction)
+		return
+	var glb_name: String = glb_path.get_file().to_lower()
+	var eff_col: Color = col
+	if "executor" in glb_name:
+		eff_col = Color(1.0, 0.28, 0.09)
+	elif ("venator" in glb_name) or ("acclamator" in glb_name):
+		eff_col = Color(0.33, 0.78, 1.0)
+	elif ("munificent" in glb_name) or ("providence" in glb_name) or ("recusant" in glb_name) or ("lucrehulk" in glb_name):
+		eff_col = Color(0.24, 0.86, 1.0)
+	elif ("homeone" in glb_name) or ("mc40" in glb_name) or ("cr90" in glb_name) or ("nebulon" in glb_name) or ("gr75" in glb_name):
+		eff_col = Color(1.0, 0.60, 0.26)
+	elif _faction == "empire":
+		eff_col = Color(0.40, 0.80, 1.0)
+
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-	mat.albedo_color = col.lerp(Color.WHITE, 0.28)
+	mat.albedo_color = eff_col.lerp(Color.WHITE, 0.28)
 	mat.emission_enabled = true
-	mat.emission = col
-	mat.emission_energy_multiplier = 4.5
+	mat.emission = eff_col
+	mat.emission_energy_multiplier = 4.2
 
+	# Model space has bow=+Z, stern=-Z
 	var pts: Array[Vector3] = []
 	var r: float = ext * 0.022
 	if glb_name == "cr90.glb":
 		r = ext * 0.020
 		for row in range(2):
 			for col_i in range(4):
-				pts.append(Vector3((float(col_i) - 1.5) * ext * 0.044, (float(row) - 0.5) * ext * 0.040, ext * 0.465))
+				pts.append(Vector3((float(col_i) - 1.5) * ext * 0.044, (float(row) - 0.5) * ext * 0.040, -ext * 0.465))
 		for col_j in range(3):
-			pts.append(Vector3((float(col_j) - 1.0) * ext * 0.052, ext * 0.055, ext * 0.465))
+			pts.append(Vector3((float(col_j) - 1.0) * ext * 0.052, ext * 0.055, -ext * 0.465))
 	elif glb_name == "gr75.glb":
 		r = ext * 0.028
-		pts = [Vector3(-ext * 0.07, 0.0, ext * 0.45), Vector3(ext * 0.07, 0.0, ext * 0.45)]
+		pts = [Vector3(-ext * 0.07, 0.0, -ext * 0.45), Vector3(ext * 0.07, 0.0, -ext * 0.45)]
 	elif glb_name == "nebulon-b.glb":
 		r = ext * 0.024
-		pts = [Vector3(-ext * 0.04, ext * 0.02, ext * 0.46), Vector3(ext * 0.04, ext * 0.02, ext * 0.46), Vector3(0.0, -ext * 0.04, ext * 0.46)]
+		pts = [Vector3(-ext * 0.04, ext * 0.02, -ext * 0.46), Vector3(ext * 0.04, ext * 0.02, -ext * 0.46), Vector3(0.0, -ext * 0.04, -ext * 0.46)]
 	else:
 		r = ext * 0.024
-		pts = [Vector3(-ext * 0.08, 0.0, ext * 0.46), Vector3(0.0, 0.0, ext * 0.46), Vector3(ext * 0.08, 0.0, ext * 0.46)]
+		pts = [Vector3(-ext * 0.08, 0.0, -ext * 0.46), Vector3(0.0, 0.0, -ext * 0.46), Vector3(ext * 0.08, 0.0, -ext * 0.46)]
 
 	var sm := SphereMesh.new()
 	sm.radius = r
 	sm.height = r * 2.0
-	sm.radial_segments = 10
-	sm.rings = 6
+	sm.radial_segments = 24
+	sm.rings = 12
 	for pt in pts:
 		var mi := MeshInstance3D.new()
 		mi.mesh = sm
 		mi.material_override = mat
 		mi.position = pt
-		mi.scale = Vector3(1.0, 1.0, 0.55)
+		mi.scale = Vector3(1.0, 1.0, 0.45)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		cap.add_child(mi)
+		cap_mdl.add_child(mi)
 
 func _spawn_entry_flash_sphere(world_pos: Vector3, radius: float, persistent: bool) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()

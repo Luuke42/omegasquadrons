@@ -9,6 +9,112 @@ extends Node3D
 signal subsystem_destroyed(cap_name: String, sub_name: String, faction: String, by_player: bool)
 signal capital_destroyed(cap_name: String, faction: String, by_player: bool)
 
+const BREACH_FURNACE_SHADER: String = """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, fog_disabled;
+
+uniform float pulse_t = 0.0;
+uniform float seed = 0.0;
+uniform float gain = 3.8;
+uniform float billboard = 1.0;
+
+void vertex() {
+	if (billboard > 0.5) {
+		float sx = length(MODEL_MATRIX[0].xyz);
+		float sy = length(MODEL_MATRIX[1].xyz);
+		vec3 right_w = INV_VIEW_MATRIX[0].xyz;
+		vec3 up_w = INV_VIEW_MATRIX[1].xyz;
+		vec3 back_w = INV_VIEW_MATRIX[2].xyz;
+		vec3 inst_pos = MODEL_MATRIX[3].xyz;
+		mat4 bm = mat4(
+			vec4(right_w * sx, 0.0),
+			vec4(up_w * sy, 0.0),
+			vec4(back_w, 0.0),
+			vec4(inst_pos, 1.0)
+		);
+		MODELVIEW_MATRIX = VIEW_MATRIX * bm;
+	}
+}
+
+void fragment() {
+	vec2 p = UV * 2.0 - vec2(1.0);
+	float r = length(p);
+	if (r >= 0.98) {
+		discard;
+	}
+	float ang = atan(p.y, p.x);
+	float turb = 0.5 + 0.28 * sin(ang * 5.0 + pulse_t * 3.4 + seed) + 0.22 * cos(r * 9.0 - pulse_t * 5.2 + seed * 1.7);
+	float core = exp(-r * r * 6.8) * (0.72 + 0.36 * turb);
+	float mantle = (1.0 - smoothstep(0.18, 0.94, r)) * (0.45 + 0.55 * turb);
+	float flicker = 0.80 + 0.20 * sin(pulse_t * 7.5 + seed * 4.3);
+	float e = (core * 1.35 + mantle * 0.65) * flicker;
+	if (e < 0.008) {
+		discard;
+	}
+	vec3 c_deep = vec3(0.95, 0.22, 0.03);
+	vec3 c_hot = vec3(1.0, 0.72, 0.22);
+	vec3 c_white = vec3(1.0, 0.96, 0.82);
+	vec3 col = mix(c_deep, c_hot, smoothstep(0.18, 0.65, core + mantle * 0.4));
+	col = mix(col, c_white, smoothstep(0.62, 1.05, core));
+	ALBEDO = col * e * gain;
+	ALPHA = clamp(e, 0.0, 0.92);
+}
+"""
+
+const BREACH_ARC_SHADER: String = """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, fog_disabled;
+
+uniform float intensity = 0.0;
+
+void fragment() {
+	float across = abs(UV.x * 2.0 - 1.0);
+	float along = clamp(UV.y, 0.0, 1.0);
+	float core = exp(-across * across * 14.0);
+	float halo = exp(-across * across * 3.6);
+	float ends = smoothstep(0.0, 0.08, along) * (1.0 - smoothstep(0.84, 1.0, along));
+	float e = (core * 1.55 + halo * 0.65) * ends * intensity;
+	if (e < 0.005) {
+		discard;
+	}
+	vec3 col = mix(vec3(0.24, 0.76, 1.0), vec3(0.94, 0.98, 1.0), clamp(core * 0.88, 0.0, 0.96));
+	ALBEDO = col * e * 5.8;
+	ALPHA = clamp(e, 0.0, 0.96);
+}
+"""
+
+const CAP_FALLBACK_ENGINE_SHADER: String = """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, fog_disabled;
+
+uniform vec3 eng_col : source_color = vec3(0.40, 0.80, 1.0);
+uniform float gain = 2.6;
+
+void fragment() {
+	vec2 p = UV * 2.0 - vec2(1.0);
+	float r = length(p);
+	if (r > 1.0) {
+		discard;
+	}
+	float ang = atan(p.y, p.x);
+	float outer_fade = 1.0 - smoothstep(0.68, 1.0, r);
+	float hub = exp(-r * r * 11.0);
+	float ring_band = smoothstep(0.24, 0.34, r) * (1.0 - smoothstep(0.76, 0.88, r));
+	float vanes = 0.42 + 0.58 * smoothstep(-0.25, 0.45, sin(ang * 16.0));
+	float e = clamp(hub * 1.15 + ring_band * vanes * 0.82, 0.0, 1.5) * outer_fade;
+	vec3 col = mix(eng_col, vec3(1.0), clamp(hub * 0.82, 0.0, 0.88));
+	float pulse = 0.94 + 0.06 * sin(TIME * 24.0 + r * 8.0);
+	ALBEDO = col * e * gain * pulse;
+	ALPHA = clamp(e, 0.0, 1.0);
+}
+"""
+
+static var _furnace_shader: Shader = null
+static var _arc_shader: Shader = null
+static var _fallback_eng_shader: Shader = null
+static var _shared_arc_mesh: ArrayMesh = null
+static var _shared_pit_disc_mesh: ArrayMesh = null
+
 const CAPITAL_HARDPOINTS: Dictionary = {
 	"isd.glb": [
 		{"name": "PORT SHIELD DOME", "mesh_node": "Sub_ShieldGen_L", "part_kind": "geodesic_dome", "tint": Color(0.68, 0.72, 0.78), "pos": Vector3(-0.045, 0.105, -0.352), "part_ext": 0.046, "y_embed": 0.30, "hp": 240.0, "shield_gen": true},
@@ -171,6 +277,306 @@ var min_sink_y: float = -99999.0
 var _glb_path: String = ""
 var _hull_root: Node3D = null
 var _model_root: Node3D = null
+var _breach_anchors: Array[Vector3] = []
+var _breach_sites: Array[Dictionary] = []
+var _breach_t: float = 0.0
+var _last_dmg_frac: float = -1.0
+
+static func _ensure_breach_resources() -> void:
+	if _furnace_shader == null:
+		_furnace_shader = Shader.new()
+		_furnace_shader.code = BREACH_FURNACE_SHADER
+	if _arc_shader == null:
+		_arc_shader = Shader.new()
+		_arc_shader.code = BREACH_ARC_SHADER
+	if _fallback_eng_shader == null:
+		_fallback_eng_shader = Shader.new()
+		_fallback_eng_shader.code = CAP_FALLBACK_ENGINE_SHADER
+	if _shared_arc_mesh == null:
+		_shared_arc_mesh = _build_arc_spark_mesh()
+	if _shared_pit_disc_mesh == null:
+		_shared_pit_disc_mesh = _build_radial_disc_mesh(24)
+
+static func _build_radial_disc_mesh(segs: int) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var center := Vector3.ZERO
+	for i in range(segs):
+		var a0: float = float(i) * TAU / float(segs)
+		var a1: float = float(i + 1) * TAU / float(segs)
+		var p0 := Vector3(cos(a0), 0.0, sin(a0))
+		var p1 := Vector3(cos(a1), 0.0, sin(a1))
+		st.set_normal(Vector3.UP); st.set_uv(Vector2(0.5, 0.5)); st.add_vertex(center)
+		st.set_normal(Vector3.UP); st.set_uv(Vector2(0.5 + cos(a0) * 0.5, 0.5 + sin(a0) * 0.5)); st.add_vertex(p0)
+		st.set_normal(Vector3.UP); st.set_uv(Vector2(0.5 + cos(a1) * 0.5, 0.5 + sin(a1) * 0.5)); st.add_vertex(p1)
+	return st.commit()
+
+static func _build_arc_spark_mesh() -> ArrayMesh:
+	# Multi-fork jagged hairline electrical short-circuit arc ribbons (2 crossed planes per segment)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var forks: Array = [
+		[Vector3(0.0, 0.0, 0.0), Vector3(0.18, 0.34, 0.10), Vector3(-0.14, 0.72, 0.24), Vector3(0.26, 1.12, -0.08), Vector3(0.06, 1.48, 0.16)],
+		[Vector3(0.0, 0.0, 0.0), Vector3(-0.26, 0.28, -0.18), Vector3(-0.54, 0.62, 0.10), Vector3(-0.32, 0.96, -0.22)],
+		[Vector3(0.18, 0.34, 0.10), Vector3(0.52, 0.56, 0.34), Vector3(0.76, 0.88, 0.16)],
+	]
+	for fork in forks:
+		var pts: Array = fork as Array
+		var seg_cnt: int = pts.size() - 1
+		for si in range(seg_cnt):
+			var p0: Vector3 = pts[si] as Vector3
+			var p1: Vector3 = pts[si + 1] as Vector3
+			var d: Vector3 = (p1 - p0).normalized()
+			if d.length_squared() < 0.0001:
+				continue
+			var ref_v: Vector3 = Vector3.UP if absf(d.y) < 0.92 else Vector3.RIGHT
+			var s1: Vector3 = d.cross(ref_v).normalized()
+			var s2: Vector3 = d.cross(s1).normalized()
+			var w0: float = lerpf(0.085, 0.032, float(si) / float(maxi(1, seg_cnt)))
+			var w1: float = lerpf(0.085, 0.025, float(si + 1) / float(maxi(1, seg_cnt)))
+			var v0: float = float(si) / float(maxi(1, seg_cnt))
+			var v1: float = float(si + 1) / float(maxi(1, seg_cnt))
+			for side_v in [s1, s2]:
+				var sv: Vector3 = side_v as Vector3
+				var n: Vector3 = d.cross(sv).normalized()
+				st.set_normal(n); st.set_uv(Vector2(0.0, v0)); st.add_vertex(p0 - sv * w0)
+				st.set_normal(n); st.set_uv(Vector2(1.0, v0)); st.add_vertex(p0 + sv * w0)
+				st.set_normal(n); st.set_uv(Vector2(1.0, v1)); st.add_vertex(p1 + sv * w1)
+				st.set_normal(n); st.set_uv(Vector2(0.0, v0)); st.add_vertex(p0 - sv * w0)
+				st.set_normal(n); st.set_uv(Vector2(1.0, v1)); st.add_vertex(p1 + sv * w1)
+				st.set_normal(n); st.set_uv(Vector2(0.0, v1)); st.add_vertex(p1 - sv * w1)
+	return st.commit()
+
+static func _get_faction_thruster_color(glb_path: String, p_faction: String) -> Color:
+	var low: String = glb_path.get_file().to_lower()
+	if "executor" in low:
+		return Color(1.0, 0.28, 0.09)
+	if ("venator" in low) or ("acclamator" in low):
+		return Color(0.33, 0.78, 1.0)
+	if ("munificent" in low) or ("providence" in low) or ("recusant" in low) or ("lucrehulk" in low) or ("core_ship" in low):
+		return Color(0.24, 0.86, 1.0)
+	if ("homeone" in low) or ("mc40" in low) or ("cr90" in low) or ("nebulon" in low) or ("hammerhead" in low) or ("gr75" in low) or ("pelta" in low):
+		return Color(1.0, 0.60, 0.26)
+	if p_faction == "alliance":
+		return Color(1.0, 0.60, 0.26)
+	return Color(0.40, 0.80, 1.0)
+
+func _attach_fallback_capital_engine_banks() -> void:
+	if _model_root == null:
+		return
+	_ensure_breach_resources()
+	var eng_col: Color = _get_faction_thruster_color(_glb_path, faction)
+	var ab: AABB = _calc_aabb_in_ancestor(_model_root, _hull_root)
+	if ab.size.length_squared() < 1.0:
+		return
+	var stern_z: float = ab.position.z + 0.5
+	var ctr_x: float = ab.get_center().x
+	var ctr_y: float = ab.position.y + ab.size.y * 0.42
+	var half_w: float = ab.size.x * 0.22
+	var r_main: float = clampf(_extent * 0.024, 2.2, 26.0)
+	var pts: Array[Vector3] = [
+		Vector3(ctr_x - half_w * 0.55, ctr_y, stern_z),
+		Vector3(ctr_x, ctr_y, stern_z),
+		Vector3(ctr_x + half_w * 0.55, ctr_y, stern_z),
+	]
+	var low: String = _glb_path.get_file().to_lower()
+	if "executor" in low:
+		pts = []
+		for i in range(-3, 4):
+			pts.append(Vector3(ctr_x + float(i) * half_w * 0.26, ctr_y, stern_z + absf(float(i)) * _extent * 0.02))
+		r_main = clampf(_extent * 0.011, 2.5, 18.0)
+
+	var disc_mat := ShaderMaterial.new()
+	disc_mat.shader = _fallback_eng_shader
+	disc_mat.set_shader_parameter("eng_col", eng_col)
+	disc_mat.set_shader_parameter("gain", 2.8)
+
+	var eng_root := Node3D.new()
+	eng_root.name = "CapitalEngineBanks"
+	_model_root.add_child(eng_root)
+	var qm := QuadMesh.new()
+	qm.size = Vector2(r_main * 2.0, r_main * 2.0)
+	for pt in pts:
+		var disc := MeshInstance3D.new()
+		disc.mesh = qm
+		disc.material_override = disc_mat
+		disc.position = pt
+		disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		eng_root.add_child(disc)
+
+func _compute_breach_anchors() -> void:
+	_breach_anchors.clear()
+	if _model_root == null or _hull_root == null:
+		return
+	var ab: AABB = _calc_aabb_in_ancestor(_model_root, _hull_root)
+	if ab.size.length_squared() < 1.0:
+		return
+	var fracs: Array[Vector3] = [
+		Vector3(-0.22, 0.42, 0.10),
+		Vector3(0.24, 0.36, -0.14),
+		Vector3(0.05, 0.45, 0.24),
+		Vector3(-0.28, 0.26, -0.22),
+		Vector3(0.26, 0.28, 0.06),
+		Vector3(-0.12, 0.46, -0.26),
+	]
+	var ctr: Vector3 = ab.get_center()
+	for f in fracs:
+		_breach_anchors.append(Vector3(
+			ctr.x + ab.size.x * f.x,
+			ctr.y + ab.size.y * f.y,
+			ctr.z + ab.size.z * f.z
+		))
+
+func _update_progressive_damage_sites() -> void:
+	if _hull_root == null or _breach_anchors.is_empty():
+		return
+	var hp_frac: float = clampf(hp / maxf(1.0, max_hp), 0.0, 1.0)
+	var max_sites: int = 4 if SquadronState.is_mobile_mode() else 6
+	var want_sites: int = 0
+	if hp_frac < 0.40:
+		want_sites = mini(max_sites, _breach_anchors.size())
+	elif hp_frac < 0.70:
+		want_sites = mini(2, _breach_anchors.size())
+	while _breach_sites.size() < want_sites:
+		var idx: int = _breach_sites.size()
+		_spawn_hull_breach_site(_breach_anchors[idx], idx)
+
+func _spawn_hull_breach_site(local_pos: Vector3, idx: int) -> void:
+	_ensure_breach_resources()
+	var site_root := Node3D.new()
+	site_root.name = "HullBattleBreach_%d" % idx
+	site_root.position = local_pos
+	_hull_root.add_child(site_root)
+
+	var sc: float = clampf(_extent * 0.042, 6.0, 26.0)
+
+	# Pulsing molten orange furnace glow at hull breach point
+	var f_mat := ShaderMaterial.new()
+	f_mat.shader = _furnace_shader
+	f_mat.set_shader_parameter("pulse_t", 0.0)
+	f_mat.set_shader_parameter("seed", float(idx) * 2.71 + 0.5)
+	f_mat.set_shader_parameter("gain", 3.6)
+	f_mat.set_shader_parameter("billboard", 1.0)
+	var f_node := MeshInstance3D.new()
+	var f_quad := QuadMesh.new()
+	f_quad.size = Vector2(sc * 1.45, sc * 1.45)
+	f_node.mesh = f_quad
+	f_node.position = Vector3(0.0, sc * 0.14, 0.0)
+	f_node.material_override = f_mat
+	f_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	site_root.add_child(f_node)
+
+	# Intermittent 120ms blue-white electrical short-circuit arc sparks
+	var arc_mat := ShaderMaterial.new()
+	arc_mat.shader = _arc_shader
+	arc_mat.set_shader_parameter("intensity", 0.0)
+	var arc_node := MeshInstance3D.new()
+	arc_node.mesh = _shared_arc_mesh
+	arc_node.scale = Vector3.ONE * sc * 0.85
+	arc_node.material_override = arc_mat
+	arc_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	arc_node.visible = false
+	site_root.add_child(arc_node)
+
+	# 3 staggered overlapping feathered volumetric smoke & ember puffs (zero bead stacks!)
+	var smoke_nodes: Array[MeshInstance3D] = []
+	var smoke_mats: Array[ShaderMaterial] = []
+	if _vfx != null:
+		_vfx._ensure_vfx_textures()
+		var soot_sh: Shader = _vfx._soot_shader
+		var puff_t: Texture2D = _vfx._puff_tex
+		if soot_sh != null:
+			for si in range(3):
+				var sn := MeshInstance3D.new()
+				sn.mesh = _vfx._quad_mesh
+				sn.scale = Vector3.ONE * sc * 1.8
+				var smat := ShaderMaterial.new()
+				smat.shader = soot_sh
+				if puff_t != null:
+					smat.set_shader_parameter("puff_tex", puff_t)
+				smat.set_shader_parameter("ember_col", Color(1.0, 0.44, 0.09))
+				smat.set_shader_parameter("ember_amt", 0.45)
+				smat.set_shader_parameter("opacity", 0.0)
+				sn.material_override = smat
+				sn.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				site_root.add_child(sn)
+				smoke_nodes.append(sn)
+				smoke_mats.append(smat)
+
+	var wind_dir := Vector3(randf_range(-0.35, 0.35), 1.0, randf_range(-0.55, -0.15)).normalized()
+	_breach_sites.append({
+		"root": site_root,
+		"sc": sc,
+		"furnace_mat": f_mat,
+		"arc_node": arc_node,
+		"arc_mat": arc_mat,
+		"arc_cd": randf_range(0.6, 2.4),
+		"arc_t": 0.0,
+		"smoke_nodes": smoke_nodes,
+		"smoke_mats": smoke_mats,
+		"wind_dir": wind_dir,
+		"phase_off": float(idx) * 0.27,
+	})
+
+func _update_breach_sites(delta: float) -> void:
+	if _breach_sites.is_empty():
+		return
+	_breach_t += delta
+	for bs in _breach_sites:
+		var sc: float = float(bs["sc"])
+		var f_mat: ShaderMaterial = bs["furnace_mat"] as ShaderMaterial
+		f_mat.set_shader_parameter("pulse_t", _breach_t)
+
+		# Intermittent 120ms blue-white electrical short-circuit arc sparks
+		var arc_n: MeshInstance3D = bs["arc_node"] as MeshInstance3D
+		var arc_m: ShaderMaterial = bs["arc_mat"] as ShaderMaterial
+		var arc_t: float = float(bs["arc_t"])
+		if arc_t > 0.0:
+			arc_t -= delta
+			bs["arc_t"] = arc_t
+			if arc_t <= 0.0:
+				arc_n.visible = false
+				arc_m.set_shader_parameter("intensity", 0.0)
+			else:
+				var arc_u: float = clampf(arc_t / 0.12, 0.0, 1.0)
+				arc_n.rotation.y += delta * 18.0
+				arc_m.set_shader_parameter("intensity", sin(arc_u * PI) * randf_range(0.85, 1.35))
+		else:
+			var arc_cd: float = float(bs["arc_cd"]) - delta
+			if arc_cd <= 0.0:
+				bs["arc_cd"] = randf_range(1.4, 3.6)
+				bs["arc_t"] = 0.12
+				arc_n.visible = true
+				arc_n.rotation = Vector3(randf_range(-0.4, 0.4), randf() * TAU, randf_range(-0.4, 0.4))
+				arc_n.scale = Vector3.ONE * sc * randf_range(0.75, 1.25)
+				arc_m.set_shader_parameter("intensity", 1.2)
+			else:
+				bs["arc_cd"] = arc_cd
+
+		# Overlapping drifting volumetric soot & ember puffs
+		var snodes: Array = bs["smoke_nodes"]
+		var smats: Array = bs["smoke_mats"]
+		var wdir: Vector3 = bs["wind_dir"] as Vector3
+		var poff: float = float(bs["phase_off"])
+		var cnt: int = snodes.size()
+		for si in range(cnt):
+			var ph: float = fposmod(_breach_t * 0.28 + poff + float(si) / float(maxi(1, cnt)), 1.0)
+			var sn: MeshInstance3D = snodes[si] as MeshInstance3D
+			var sm: ShaderMaterial = smats[si] as ShaderMaterial
+			var rise: float = lerpf(sc * 0.18, sc * 3.2, ph)
+			var shear: float = ph * ph * sc * 1.45
+			sn.position = Vector3(wdir.x * shear, rise, wdir.z * shear)
+			sn.scale = Vector3.ONE * sc * lerpf(1.35, 3.35, ph)
+			sm.set_shader_parameter("opacity", sin(ph * PI) * 0.72)
+			sm.set_shader_parameter("ember_amt", pow(1.0 - ph, 1.65) * 0.62)
+
+func _sync_hull_damage_shader() -> void:
+	if _model_root == null or not ShipCatalog.has_method("set_hull_damage_frac"):
+		return
+	var frac: float = clampf(1.0 - hp / maxf(1.0, max_hp), 0.0, 1.0)
+	if absf(frac - _last_dmg_frac) >= 0.015:
+		_last_dmg_frac = frac
+		ShipCatalog.call("set_hull_damage_frac", _model_root, frac)
 
 func setup(p_name: String, glb: String, p_faction: String, extent: float, p_vfx: SpaceVFX, rot_y_deg: float = 0.0, custom_subsystems: Array = []) -> void:
 	display_name = p_name
@@ -181,6 +587,7 @@ func setup(p_name: String, glb: String, p_faction: String, extent: float, p_vfx:
 	hit_radius = extent * 0.28
 	max_hp = maxf(1800.0, extent * 5.2)
 	hp = max_hp
+	_last_dmg_frac = -1.0
 
 	# Rotate HullRoot (not model) so normalized GLB coordinates match model space 1-to-1.
 	_hull_root = Node3D.new()
@@ -191,9 +598,16 @@ func setup(p_name: String, glb: String, p_faction: String, extent: float, p_vfx:
 	_model_root = ShipCatalog.instantiate_glb(glb, extent, 0.0, false)
 	_hull_root.add_child(_model_root)
 
+	if ShipCatalog.has_method("attach_capital_engine_glows"):
+		ShipCatalog.call("attach_capital_engine_glows", _model_root, _glb_path, _extent, faction)
+	else:
+		_attach_fallback_capital_engine_banks()
+
 	if _vfx != null:
 		_vfx.register_target(self)
 	_build_subsystems(custom_subsystems)
+	_compute_breach_anchors()
+	_sync_hull_damage_shader()
 	CollisionBaker.attach_mesh_colliders(self, 2, true, 4.0)
 
 func set_colliders_enabled(enabled: bool) -> void:
@@ -294,7 +708,7 @@ func _make_geodesic_shield_dome(ext: float, tint: Color) -> Node3D:
 	bm.top_radius = ext * 0.24
 	bm.bottom_radius = ext * 0.34
 	bm.height = ext * 0.26
-	bm.radial_segments = 10
+	bm.radial_segments = 24
 	base.mesh = bm
 	base.position.y = -ext * 0.14
 	base.material_override = neck_mat
@@ -305,7 +719,7 @@ func _make_geodesic_shield_dome(ext: float, tint: Color) -> Node3D:
 	nm.top_radius = ext * 0.18
 	nm.bottom_radius = ext * 0.22
 	nm.height = ext * 0.24
-	nm.radial_segments = 8
+	nm.radial_segments = 24
 	neck.mesh = nm
 	neck.position.y = ext * 0.04
 	neck.material_override = neck_mat
@@ -315,8 +729,8 @@ func _make_geodesic_shield_dome(ext: float, tint: Color) -> Node3D:
 	var sm := SphereMesh.new()
 	sm.radius = ext * 0.36
 	sm.height = ext * 0.68
-	sm.radial_segments = 12
-	sm.rings = 6
+	sm.radial_segments = 24
+	sm.rings = 12
 	dome.mesh = sm
 	dome.position.y = ext * 0.28
 	dome.material_override = hull_mat
@@ -327,7 +741,7 @@ func _make_geodesic_shield_dome(ext: float, tint: Color) -> Node3D:
 	cm.top_radius = ext * 0.38
 	cm.bottom_radius = ext * 0.38
 	cm.height = ext * 0.07
-	cm.radial_segments = 12
+	cm.radial_segments = 24
 	collar.mesh = cm
 	collar.position.y = ext * 0.28
 	collar.material_override = neck_mat
@@ -346,7 +760,7 @@ func _make_hull_blister(ext: float, tint: Color) -> Node3D:
 	sk.top_radius = ext * 0.44
 	sk.bottom_radius = ext * 0.56
 	sk.height = ext * 0.18
-	sk.radial_segments = 14
+	sk.radial_segments = 24
 	skirt.mesh = sk
 	skirt.scale = Vector3(0.86, 1.0, 1.24)
 	skirt.position.y = -ext * 0.06
@@ -358,8 +772,8 @@ func _make_hull_blister(ext: float, tint: Color) -> Node3D:
 	dm.radius = ext * 0.42
 	dm.height = ext * 0.36
 	dm.is_hemisphere = true
-	dm.radial_segments = 14
-	dm.rings = 6
+	dm.radial_segments = 24
+	dm.rings = 12
 	dome.mesh = dm
 	dome.scale = Vector3(0.86, 0.72, 1.24)
 	dome.position.y = ext * 0.02
@@ -462,17 +876,43 @@ func _on_sub_destroyed(sub: Node3D, by_player: bool) -> void:
 	if get_shield_gens_alive() == 0:
 		shields_up = false
 	hp -= max_hp * 0.20
+	_sync_hull_damage_shader()
+	_update_progressive_damage_sites()
 	subsystem_destroyed.emit(display_name, str(sub.get("display_name")), faction, by_player)
 	if hp <= 0.0 and alive and not _dying:
 		_start_death(by_player)
 
-func apply_hit(dmg: float, from_player: bool) -> void:
+func apply_hit_at(dmg: float, from_player: bool, hit_pos: Vector3, hit_normal: Vector3 = Vector3.ZERO) -> void:
 	if not alive or _dying:
 		return
-	var eff_dmg := dmg * (0.45 if shields_up else 1.15)
+	var shields_active: bool = get_shield_gens_alive() > 0
+	shields_up = shields_active
+	if shields_active and _vfx != null and _vfx.has_method("spawn_shield_ripple"):
+		var imp_n: Vector3 = hit_normal.normalized()
+		if imp_n.length_squared() < 0.001:
+			imp_n = (hit_pos - global_position).normalized()
+		if imp_n.length_squared() < 0.001:
+			imp_n = Vector3.UP
+		var rip_r: float = clampf(_extent * 0.095, 16.0, 56.0)
+		var rip_col: Color = Color(0.22, 0.78, 1.0) if faction == "empire" else Color(0.32, 0.88, 1.0)
+		_vfx.spawn_shield_ripple(hit_pos, imp_n, rip_r, rip_col)
+	var eff_dmg: float = dmg * (0.45 if shields_active else 1.15)
 	hp -= eff_dmg
+	_sync_hull_damage_shader()
+	_update_progressive_damage_sites()
 	if hp <= 0.0:
 		_start_death(from_player)
+
+func apply_hit(dmg: float, from_player: bool) -> void:
+	var fallback_n: Vector3 = Vector3.UP
+	var vp: Viewport = get_viewport()
+	var cam: Camera3D = vp.get_camera_3d() if vp != null else null
+	if cam != null and is_instance_valid(cam):
+		fallback_n = (cam.global_position - global_position).normalized()
+	if fallback_n.length_squared() < 0.001:
+		fallback_n = Vector3.UP
+	var fallback_pos: Vector3 = global_position + fallback_n * (hit_radius * 0.72)
+	apply_hit_at(dmg, from_player, fallback_pos, fallback_n)
 
 func _start_death(by_player: bool) -> void:
 	if _dying:
@@ -481,6 +921,8 @@ func _start_death(by_player: bool) -> void:
 	_death_t = 0.0
 	_death_boom_cd = 0.1
 	hp = 0.0
+	_sync_hull_damage_shader()
+	_update_progressive_damage_sites()
 	capital_destroyed.emit(display_name, faction, by_player)
 	if _vfx != null:
 		_vfx.spawn_explosion(global_position, 9.0, Color(1.0, 0.56, 0.14), true)
@@ -488,6 +930,7 @@ func _start_death(by_player: bool) -> void:
 func _process(delta: float) -> void:
 	if not alive:
 		return
+	_update_breach_sites(delta)
 	if _dying:
 		if scripted_cinema:
 			return
@@ -540,7 +983,12 @@ class _CapitalSubsystem extends Node3D:
 	var _wreck_root: Node3D = null
 	var _smoke_nodes: Array[MeshInstance3D] = []
 	var _smoke_mats: Array[ShaderMaterial] = []
-	var _ember_mats: Array[StandardMaterial3D] = []
+	var _furnace_mats: Array[ShaderMaterial] = []
+	var _arc_node: MeshInstance3D = null
+	var _arc_mat: ShaderMaterial = null
+	var _arc_cd: float = 0.9
+	var _arc_t: float = 0.0
+	var _wind_dir: Vector3 = Vector3(0.22, 1.0, -0.38)
 	var _wreck_t: float = 0.0
 
 	func apply_hit(dmg: float, from_player: bool) -> void:
@@ -564,83 +1012,204 @@ class _CapitalSubsystem extends Node3D:
 		if parent_cap != null and is_instance_valid(parent_cap):
 			parent_cap._on_sub_destroyed(self, from_player)
 
+	func _build_beveled_breach_collar(sc: float) -> ArrayMesh:
+		# 32-segment beveled scorched hull breach collar ring + deep recessed dark bulkhead pit
+		var segs: int = 32
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		# Radial profile: (radius_mul, y_mul) from outer scorched skirt -> raised bent rim -> recessed pit
+		var prof: Array = [
+			[0.64, -0.26],
+			[0.54, -0.18],
+			[0.44, -0.09],
+			[0.37, -0.11],
+			[0.32, -0.24],
+			[0.24, -0.34],
+		]
+		var rings: Array = []
+		for pi in range(prof.size()):
+			var rm: float = float((prof[pi] as Array)[0])
+			var ym: float = float((prof[pi] as Array)[1])
+			var ring_pts: Array[Vector3] = []
+			for i in range(segs):
+				var ang: float = float(i) * TAU / float(segs)
+				var jag: float = 1.0 + 0.09 * sin(ang * 5.0 + 0.7) + 0.06 * cos(ang * 9.0 - 1.1)
+				var lift: float = (0.045 * sin(ang * 7.0) + 0.03 * cos(ang * 11.0)) if (pi == 2 or pi == 3) else 0.0
+				var rad: float = sc * rm * jag
+				ring_pts.append(Vector3(cos(ang) * rad, sc * (ym + lift), sin(ang) * rad))
+			rings.append(ring_pts)
+
+		for pi in range(prof.size() - 1):
+			var r0: Array = rings[pi] as Array
+			var r1: Array = rings[pi + 1] as Array
+			var v0: float = float(pi) / float(prof.size() - 1)
+			var v1: float = float(pi + 1) / float(prof.size() - 1)
+			for i in range(segs):
+				var nxt: int = (i + 1) % segs
+				var u0: float = float(i) / float(segs)
+				var u1: float = float(i + 1) / float(segs)
+				var p00: Vector3 = r0[i] as Vector3
+				var p10: Vector3 = r0[nxt] as Vector3
+				var p01: Vector3 = r1[i] as Vector3
+				var p11: Vector3 = r1[nxt] as Vector3
+				st.set_uv(Vector2(u0, v0)); st.add_vertex(p00)
+				st.set_uv(Vector2(u1, v0)); st.add_vertex(p10)
+				st.set_uv(Vector2(u1, v1)); st.add_vertex(p11)
+				st.set_uv(Vector2(u0, v0)); st.add_vertex(p00)
+				st.set_uv(Vector2(u1, v1)); st.add_vertex(p11)
+				st.set_uv(Vector2(u0, v1)); st.add_vertex(p01)
+
+		# Recessed dark bulkhead floor cap inside the pit
+		var pit_ring: Array = rings[prof.size() - 1] as Array
+		var pit_ctr := Vector3(0.0, -sc * 0.35, 0.0)
+		for i in range(segs):
+			var nxt: int = (i + 1) % segs
+			st.set_uv(Vector2(0.5, 0.5)); st.add_vertex(pit_ctr)
+			st.set_uv(Vector2(0.0, 1.0)); st.add_vertex(pit_ring[i] as Vector3)
+			st.set_uv(Vector2(1.0, 1.0)); st.add_vertex(pit_ring[nxt] as Vector3)
+
+		st.generate_normals()
+		return st.commit()
+
+	func _build_jagged_armor_shard(sc: float, seed_v: float) -> ArrayMesh:
+		# Beveled tapered torn hull armor shard (zero primitive boxes)
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var w_base: float = sc * (0.14 + 0.04 * sin(seed_v * 3.1))
+		var w_tip: float = sc * (0.04 + 0.02 * cos(seed_v * 5.7))
+		var h_len: float = sc * (0.38 + 0.14 * sin(seed_v * 2.3))
+		var thick: float = sc * 0.045
+		var bend_z: float = sc * (0.08 + 0.06 * sin(seed_v * 4.1))
+
+		var b0 := Vector3(-w_base, 0.0, -thick)
+		var b1 := Vector3(w_base, 0.0, -thick)
+		var b2 := Vector3(w_base * 0.85, 0.0, thick)
+		var b3 := Vector3(-w_base * 0.85, 0.0, thick)
+		var m0 := Vector3(-w_base * 0.72, h_len * 0.55, bend_z * 0.45 - thick * 0.7)
+		var m1 := Vector3(w_base * 0.62, h_len * 0.58, bend_z * 0.45 - thick * 0.7)
+		var m2 := Vector3(w_base * 0.52, h_len * 0.58, bend_z * 0.45 + thick * 0.7)
+		var m3 := Vector3(-w_base * 0.60, h_len * 0.55, bend_z * 0.45 + thick * 0.7)
+		var tip := Vector3(w_tip * 0.4, h_len, bend_z)
+
+		var quads: Array = [
+			[b0, b1, m1, m0], [b1, b2, m2, m1], [b2, b3, m3, m2], [b3, b0, m0, m3],
+		]
+		for q in quads:
+			var qa: Array = q as Array
+			st.add_vertex(qa[0] as Vector3); st.add_vertex(qa[1] as Vector3); st.add_vertex(qa[2] as Vector3)
+			st.add_vertex(qa[0] as Vector3); st.add_vertex(qa[2] as Vector3); st.add_vertex(qa[3] as Vector3)
+		st.add_vertex(m0); st.add_vertex(m1); st.add_vertex(tip)
+		st.add_vertex(m1); st.add_vertex(m2); st.add_vertex(tip)
+		st.add_vertex(m2); st.add_vertex(m3); st.add_vertex(tip)
+		st.add_vertex(m3); st.add_vertex(m0); st.add_vertex(tip)
+		st.generate_normals()
+		return st.commit()
+
 	func _spawn_wreckage() -> void:
 		if _wreck_root != null:
 			return
+		SquadronCapital._ensure_breach_resources()
 		_wreck_root = Node3D.new()
 		_wreck_root.name = "DestroyedBreachWreckage"
 		add_child(_wreck_root)
 
-		var sc := maxf(4.0, wreck_scale)
+		var sc: float = maxf(4.0, wreck_scale)
+		_wind_dir = Vector3(randf_range(-0.38, 0.38), 1.0, randf_range(-0.55, -0.15)).normalized()
 
-		# Tight charred scorched crater seated cleanly inside the destroyed dome/turret socket.
+		# PBR charred durasteel scorched material for beveled collar & torn armor shards
 		var char_mat := StandardMaterial3D.new()
-		char_mat.albedo_color = Color(0.055, 0.05, 0.05)
-		char_mat.metallic = 0.45
-		char_mat.roughness = 0.90
+		char_mat.albedo_color = Color(0.08, 0.075, 0.075)
+		char_mat.metallic = 0.54
+		char_mat.roughness = 0.84
+		var alb: Texture2D = ShipCatalog._load_pbr_tex("res://assets/textures/imperial_hull_albedo.jpg")
+		var nrm: Texture2D = ShipCatalog._load_pbr_tex("res://assets/textures/imperial_hull_normal.jpg")
+		if alb != null:
+			char_mat.albedo_texture = alb
+		if nrm != null:
+			char_mat.normal_enabled = true
+			char_mat.normal_texture = nrm
+			char_mat.normal_scale = 1.1
+		char_mat.uv1_triplanar = true
+		char_mat.uv1_scale = Vector3(1.8, 1.8, 1.8)
 
-		var crater := MeshInstance3D.new()
-		var cm := CylinderMesh.new()
-		cm.top_radius = sc * 0.36
-		cm.bottom_radius = sc * 0.48
-		cm.height = sc * 0.14
-		cm.radial_segments = 12
-		crater.mesh = cm
-		crater.position.y = -sc * 0.24
-		crater.material_override = char_mat
-		_wreck_root.add_child(crater)
+		# 32-segment beveled scorched breach collar ring + recessed dark bulkhead pit
+		var collar_mi := MeshInstance3D.new()
+		collar_mi.mesh = _build_beveled_breach_collar(sc)
+		collar_mi.material_override = char_mat
+		_wreck_root.add_child(collar_mi)
 
-		# Jagged bent hull armor ribs poking out of the breach socket.
-		for ri in range(3):
-			var rib := MeshInstance3D.new()
-			var bm := BoxMesh.new()
-			bm.size = Vector3(sc * 0.14, sc * 0.44, sc * 0.10)
-			rib.mesh = bm
-			var ang := float(ri) * 2.09 + 0.4
-			rib.position = Vector3(cos(ang) * sc * 0.24, -sc * 0.10, sin(ang) * sc * 0.24)
-			rib.rotation_degrees = Vector3(randf_range(-28.0, 28.0), rad_to_deg(ang), randf_range(-34.0, 34.0))
-			rib.material_override = char_mat
-			_wreck_root.add_child(rib)
+		# 6 jagged beveled tapered armor shards flared outward around breach lip
+		for ri in range(6):
+			var shard_mi := MeshInstance3D.new()
+			shard_mi.mesh = _build_jagged_armor_shard(sc, float(ri) * 1.37 + 0.4)
+			var ang: float = float(ri) * TAU / 6.0 + randf_range(-0.22, 0.22)
+			shard_mi.position = Vector3(cos(ang) * sc * 0.34, -sc * 0.16, sin(ang) * sc * 0.34)
+			shard_mi.rotation = Vector3(randf_range(-0.42, 0.24), -ang + PI * 0.5, randf_range(-0.38, 0.38))
+			shard_mi.material_override = char_mat
+			_wreck_root.add_child(shard_mi)
 
-		# Glowing molten orange hull embers inside the scorched crater.
-		for ei in range(2):
-			var emb := MeshInstance3D.new()
-			var em_m := SphereMesh.new()
-			em_m.radius = sc * (0.16 if ei == 0 else 0.11)
-			em_m.height = em_m.radius * 1.15
-			em_m.radial_segments = 10
-			em_m.rings = 6
-			var emat := StandardMaterial3D.new()
-			emat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-			emat.albedo_color = Color(1.0, 0.48, 0.12)
-			emat.emission_enabled = true
-			emat.emission = Color(1.0, 0.38, 0.06)
-			emat.emission_energy_multiplier = 3.6 if ei == 0 else 2.8
-			emb.mesh = em_m
-			emb.material_override = emat
-			emb.position = Vector3((-0.10 if ei == 0 else 0.12) * sc, -sc * 0.14, (0.06 if ei == 0 else -0.10) * sc)
-			emb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			_wreck_root.add_child(emb)
-			_ember_mats.append(emat)
+		# Volumetric pulsing furnace glow inside recessed pit (horizontal pit bed + soft volumetric core)
+		var pit_mat := ShaderMaterial.new()
+		pit_mat.shader = SquadronCapital._furnace_shader
+		pit_mat.set_shader_parameter("pulse_t", 0.0)
+		pit_mat.set_shader_parameter("seed", 1.3)
+		pit_mat.set_shader_parameter("gain", 4.2)
+		pit_mat.set_shader_parameter("billboard", 0.0)
+		var pit_mi := MeshInstance3D.new()
+		pit_mi.mesh = SquadronCapital._shared_pit_disc_mesh
+		pit_mi.scale = Vector3.ONE * sc * 0.36
+		pit_mi.position = Vector3(0.0, -sc * 0.24, 0.0)
+		pit_mi.material_override = pit_mat
+		pit_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_wreck_root.add_child(pit_mi)
+		_furnace_mats.append(pit_mat)
 
-		# Billowing dark soot smoke billboards rising above the hull breach.
+		var core_mat := ShaderMaterial.new()
+		core_mat.shader = SquadronCapital._furnace_shader
+		core_mat.set_shader_parameter("pulse_t", 0.0)
+		core_mat.set_shader_parameter("seed", 4.7)
+		core_mat.set_shader_parameter("gain", 3.4)
+		core_mat.set_shader_parameter("billboard", 1.0)
+		var core_mi := MeshInstance3D.new()
+		var core_q := QuadMesh.new()
+		core_q.size = Vector2(sc * 0.85, sc * 0.85)
+		core_mi.mesh = core_q
+		core_mi.position = Vector3(0.0, -sc * 0.06, 0.0)
+		core_mi.material_override = core_mat
+		core_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_wreck_root.add_child(core_mi)
+		_furnace_mats.append(core_mat)
+
+		# Intermittent 120ms blue-white electrical plasma-arc bursts out of damaged conduit
+		_arc_mat = ShaderMaterial.new()
+		_arc_mat.shader = SquadronCapital._arc_shader
+		_arc_mat.set_shader_parameter("intensity", 0.0)
+		_arc_node = MeshInstance3D.new()
+		_arc_node.mesh = SquadronCapital._shared_arc_mesh
+		_arc_node.scale = Vector3.ONE * sc * 0.65
+		_arc_node.position = Vector3(0.0, -sc * 0.14, 0.0)
+		_arc_node.material_override = _arc_mat
+		_arc_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_arc_node.visible = false
+		_wreck_root.add_child(_arc_node)
+
+		# 4 staggered wind-sheared rising soot-and-ember plumes (zero bead stacks or looping!)
 		if vfx != null:
 			vfx._ensure_vfx_textures()
 			var soot_sh: Shader = vfx._soot_shader
 			var puff_t: Texture2D = vfx._puff_tex
 			if soot_sh != null:
-				for si in range(2):
+				for si in range(4):
 					var sn := MeshInstance3D.new()
 					sn.mesh = vfx._quad_mesh
-					sn.scale = Vector3.ONE * sc * (1.8 if si == 0 else 2.2)
-					sn.position = Vector3((si - 0.5) * sc * 0.32, sc * (0.42 + float(si) * 0.55), 0.0)
+					sn.scale = Vector3.ONE * sc * 1.6
 					var smat := ShaderMaterial.new()
 					smat.shader = soot_sh
 					if puff_t != null:
 						smat.set_shader_parameter("puff_tex", puff_t)
-					smat.set_shader_parameter("ember_col", Color(1.0, 0.40, 0.08))
-					smat.set_shader_parameter("ember_amt", 0.52 if si == 0 else 0.20)
-					smat.set_shader_parameter("opacity", 0.80 if si == 0 else 0.58)
+					smat.set_shader_parameter("ember_col", Color(1.0, 0.42, 0.08))
+					smat.set_shader_parameter("ember_amt", 0.56)
+					smat.set_shader_parameter("opacity", 0.0)
 					sn.material_override = smat
 					sn.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 					_wreck_root.add_child(sn)
@@ -651,13 +1220,36 @@ class _CapitalSubsystem extends Node3D:
 		if alive or _wreck_root == null:
 			return
 		_wreck_t += delta
-		for ei in range(_ember_mats.size()):
-			var pulse := 2.4 + 1.4 * sin(_wreck_t * (5.2 + float(ei) * 1.9))
-			_ember_mats[ei].emission_energy_multiplier = pulse
-		var sc := maxf(4.0, wreck_scale)
-		for si in range(_smoke_nodes.size()):
-			var ph := fmod(_wreck_t * 0.34 + float(si) * 0.5, 1.0)
-			_smoke_nodes[si].position.y = lerpf(sc * 0.12, sc * 2.15, ph)
-			_smoke_nodes[si].scale = Vector3.ONE * sc * lerpf(1.2, 2.8, ph)
-			_smoke_mats[si].set_shader_parameter("opacity", sin(ph * PI) * 0.78)
-			_smoke_mats[si].set_shader_parameter("ember_amt", (1.0 - ph) * 0.62)
+		for fm in _furnace_mats:
+			fm.set_shader_parameter("pulse_t", _wreck_t)
+
+		var sc: float = maxf(4.0, wreck_scale)
+		if _arc_node != null and _arc_mat != null:
+			if _arc_t > 0.0:
+				_arc_t -= delta
+				if _arc_t <= 0.0:
+					_arc_node.visible = false
+					_arc_mat.set_shader_parameter("intensity", 0.0)
+				else:
+					var au: float = clampf(_arc_t / 0.12, 0.0, 1.0)
+					_arc_node.rotation.y += delta * 20.0
+					_arc_mat.set_shader_parameter("intensity", sin(au * PI) * randf_range(0.85, 1.35))
+			else:
+				_arc_cd -= delta
+				if _arc_cd <= 0.0:
+					_arc_cd = randf_range(1.2, 3.2)
+					_arc_t = 0.12
+					_arc_node.visible = true
+					_arc_node.rotation = Vector3(randf_range(-0.35, 0.35), randf() * TAU, randf_range(-0.35, 0.35))
+					_arc_node.scale = Vector3.ONE * sc * randf_range(0.55, 0.95)
+					_arc_mat.set_shader_parameter("intensity", 1.25)
+
+		var scnt: int = _smoke_nodes.size()
+		for si in range(scnt):
+			var ph: float = fposmod(_wreck_t * 0.28 + float(si) / float(maxi(1, scnt)), 1.0)
+			var rise: float = lerpf(sc * 0.10, sc * 2.95, ph)
+			var shear: float = ph * ph * sc * 1.35
+			_smoke_nodes[si].position = Vector3(_wind_dir.x * shear, rise, _wind_dir.z * shear)
+			_smoke_nodes[si].scale = Vector3.ONE * sc * lerpf(1.20, 3.10, ph)
+			_smoke_mats[si].set_shader_parameter("opacity", sin(ph * PI) * 0.76)
+			_smoke_mats[si].set_shader_parameter("ember_amt", pow(1.0 - ph, 1.55) * 0.68)

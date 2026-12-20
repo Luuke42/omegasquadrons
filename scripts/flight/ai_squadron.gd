@@ -72,6 +72,16 @@ var _hs_streak_mat: ShaderMaterial = null
 var _hs_base_scale: Vector3 = Vector3.ONE
 var _hs_done: bool = false
 
+const FIGHTER_ION_STREAK_SCR: GDScript = preload("res://scripts/vfx/fighter_ion_streak.gd")
+
+var _ion_streak: MeshInstance3D = null
+var _stern_local: Vector3 = Vector3(0.0, 0.0, 4.0)
+var _streak_allowed: bool = false
+var _cam_dist_sq: float = 99999999.0
+
+static var _active_units: Array[AiSquadronShip] = []
+static var _streak_rank_frame: int = -10
+
 const HS_STARFLASH_SHADER: String = """
 shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, cull_disabled;
@@ -83,9 +93,9 @@ uniform float intensity = 4.5;
 void fragment() {
 	vec2 p = UV * 2.0 - vec2(1.0);
 	float r = length(p);
-	float radial = exp(-r * r * 6.5) * smoothstep(1.0, 0.22, r);
-	float h_spike = exp(-abs(p.y) * 14.0) * exp(-abs(p.x) * 2.4) * smoothstep(1.0, 0.15, abs(p.x));
-	float v_spike = exp(-abs(p.x) * 18.0) * exp(-abs(p.y) * 3.6) * smoothstep(1.0, 0.15, abs(p.y));
+	float radial = exp(-r * r * 6.5) * (1.0 - smoothstep(0.22, 1.0, r));
+	float h_spike = exp(-abs(p.y) * 14.0) * exp(-abs(p.x) * 2.4) * (1.0 - smoothstep(0.15, 1.0, abs(p.x)));
+	float v_spike = exp(-abs(p.x) * 18.0) * exp(-abs(p.y) * 3.6) * (1.0 - smoothstep(0.15, 1.0, abs(p.y)));
 	float core = exp(-r * r * 26.0);
 	float w = radial * 0.85 + h_spike * 0.72 + v_spike * 0.36 + core * 1.15;
 	vec3 col = mix(halo_col, core_col, clamp(core * 0.85 + radial * 0.35, 0.0, 1.0));
@@ -122,6 +132,52 @@ void fragment() {
 
 func _ready() -> void:
 	process_priority = -8
+	if not _active_units.has(self):
+		_active_units.append(self)
+
+func _exit_tree() -> void:
+	var idx: int = _active_units.find(self)
+	if idx >= 0:
+		_active_units.remove_at(idx)
+
+static func _refresh_streak_budget(cam_pos: Vector3) -> void:
+	var cur_frame: int = Engine.get_process_frames()
+	if cur_frame - _streak_rank_frame < 4:
+		return
+	_streak_rank_frame = cur_frame
+	var cap: int = 12 if SquadronState.is_mobile_mode() else 28
+
+	# Clean invalid references in-place (zero allocations)
+	for i in range(_active_units.size() - 1, -1, -1):
+		var u: AiSquadronShip = _active_units[i]
+		if u == null or not is_instance_valid(u) or not u.is_inside_tree():
+			_active_units.remove_at(i)
+			continue
+		if u.alive and not u.is_hyperspace_exiting and u.visible:
+			u._cam_dist_sq = u.global_position.distance_squared_to(cam_pos)
+		else:
+			u._cam_dist_sq = 1.0e12
+			u._streak_allowed = false
+
+	# In-place insertion sort on small active squadron list (zero heap allocations)
+	var cnt: int = _active_units.size()
+	for i in range(1, cnt):
+		var key_u: AiSquadronShip = _active_units[i]
+		var key_d: float = key_u._cam_dist_sq
+		var j: int = i - 1
+		while j >= 0 and _active_units[j]._cam_dist_sq > key_d:
+			_active_units[j + 1] = _active_units[j]
+			j -= 1
+		_active_units[j + 1] = key_u
+
+	var granted: int = 0
+	for i in range(cnt):
+		var u2: AiSquadronShip = _active_units[i]
+		if u2.alive and not u2.is_hyperspace_exiting and u2.visible and granted < cap:
+			u2._streak_allowed = true
+			granted += 1
+		else:
+			u2._streak_allowed = false
 
 func set_crash_fx(cfx: StarshipCrashFX, in_space: bool, floor_y: float, is_water: bool) -> void:
 	_crash_fx = cfx
@@ -169,8 +225,53 @@ func setup(p_ship_id: String, p_faction: String, center: Vector3, orbit_r: float
 		_eng_3d.stream = eng_stream
 	add_child(_eng_3d)
 	_eng_3d.finished.connect(_on_eng_3d_finished)
+	_setup_ion_streak(spec)
 	if _vfx != null:
 		_vfx.register_target(self)
+
+func _setup_ion_streak(spec: Dictionary) -> void:
+	if _ion_streak != null and is_instance_valid(_ion_streak):
+		_ion_streak.queue_free()
+	var eng_col: Color = Color(0.38, 0.78, 1.0)
+	if spec.has("engine") and spec["engine"] is Color:
+		eng_col = spec["engine"] as Color
+	elif faction == "alliance":
+		eng_col = Color(1.0, 0.42, 0.24)
+	var ez_frac: float = float(spec.get("eng_z", 0.42))
+	var ey_frac: float = 0.0
+	if spec.has("engines3d") and spec["engines3d"] is Array:
+		var e3: Array = spec["engines3d"] as Array
+		if not e3.is_empty():
+			var sum_y: float = 0.0
+			var sum_z: float = 0.0
+			for pt in e3:
+				if pt is Array and (pt as Array).size() >= 3:
+					sum_y += float((pt as Array)[1])
+					sum_z += float((pt as Array)[2])
+			ey_frac = sum_y / float(e3.size())
+			ez_frac = sum_z / float(e3.size())
+	_stern_local = Vector3(0.0, ey_frac * _extent, ez_frac * _extent)
+	_ion_streak = FIGHTER_ION_STREAK_SCR.new() as MeshInstance3D
+	_ion_streak.name = "FighterIonStreak"
+	add_child(_ion_streak)
+	_ion_streak.call("setup", eng_col, 0.24, clampf(_extent / 10.5, 0.72, 1.55))
+	var start_w: Vector3 = to_global(_stern_local) if is_inside_tree() else (position + _stern_local)
+	_ion_streak.call("reset", start_w)
+
+func _update_ion_streak(delta: float, cam_a: Camera3D) -> void:
+	if _ion_streak == null or not is_instance_valid(_ion_streak):
+		return
+	if cam_a == null or not is_instance_valid(cam_a) or not alive or is_hyperspace_exiting or not visible:
+		_ion_streak.call("set_streak_active", false)
+		return
+	var cam_pos: Vector3 = cam_a.global_position
+	_refresh_streak_budget(cam_pos)
+	if not _streak_allowed:
+		_ion_streak.call("set_streak_active", false)
+		return
+	_ion_streak.call("set_streak_active", true)
+	var stern_w: Vector3 = _model.to_global(_stern_local) if (_model != null and is_instance_valid(_model)) else to_global(_stern_local)
+	_ion_streak.call("update_streak", delta, stern_w, cam_pos)
 
 func _on_eng_3d_finished() -> void:
 	if _eng_3d == null or not is_instance_valid(_eng_3d):
@@ -273,6 +374,8 @@ func jump_to_hyperspace_and_despawn() -> void:
 	_chase_t = 0.0
 	_hs_done = false
 	set_spatial_engine_active(false)
+	if _ion_streak != null and is_instance_valid(_ion_streak):
+		_ion_streak.call("set_streak_active", false)
 	_hs_start_pos = global_position if is_inside_tree() else position
 	var raw_fwd: Vector3 = -global_transform.basis.z if is_inside_tree() else Vector3.FORWARD
 	if raw_fwd.length_squared() < 0.001:
@@ -388,6 +491,10 @@ func respawn_at(pos: Vector3) -> void:
 	look_at_from_position(pos, pos + to_center * 80.0, Vector3.UP)
 	_last_pos = pos
 	velocity_world = to_center * _cruise_speed
+	if _ion_streak != null and is_instance_valid(_ion_streak):
+		_ion_streak.call("reset", to_global(_stern_local))
+	if _model != null and ShipCatalog.has_method("set_hull_damage_frac"):
+		ShipCatalog.call("set_hull_damage_frac", _model, 0.0)
 	if _spatial_eng_on:
 		set_spatial_engine_active(true)
 
@@ -395,6 +502,8 @@ func apply_hit(dmg: float, from_player: bool) -> void:
 	if not alive:
 		return
 	hp -= dmg
+	if _model != null and ShipCatalog.has_method("set_hull_damage_frac"):
+		ShipCatalog.call("set_hull_damage_frac", _model, clampf(1.0 - hp / maxf(1.0, max_hp), 0.0, 1.0))
 	if _damage_cooldown <= 0.0 and (randf() < 0.65 or (_state == "chase" and hp < max_hp * 0.55)):
 		_state = "evade"
 		_chase_t = 0.0
@@ -405,6 +514,8 @@ func apply_hit(dmg: float, from_player: bool) -> void:
 		alive = false
 		deaths += 1
 		visible = false
+		if _ion_streak != null and is_instance_valid(_ion_streak):
+			_ion_streak.call("set_streak_active", false)
 		if _eng_3d != null and is_instance_valid(_eng_3d) and _eng_3d.playing:
 			_eng_3d.stop()
 		if _vfx != null:
@@ -487,7 +598,8 @@ func _process(delta: float) -> void:
 			var cur_gpos: Vector3 = global_position
 			velocity_world = (cur_gpos - _last_pos) / maxf(delta, 0.001)
 			_last_pos = cur_gpos
-		_update_spatial_audio(delta)
+		var cam_cf: Camera3D = _update_spatial_audio(delta)
+		_update_ion_streak(delta, cam_cf)
 		return
 	_target_pick_t -= delta
 	_state_t -= delta
@@ -600,6 +712,7 @@ func _process(delta: float) -> void:
 	_last_pos = nxt_pos
 
 	var cam_a: Camera3D = _update_spatial_audio(delta)
+	_update_ion_streak(delta, cam_a)
 
 	_fire_cd -= delta
 	if _fire_cd <= 0.0 and _vfx != null and _current_target != null and is_instance_valid(_current_target) and bool(_current_target.get("alive")):

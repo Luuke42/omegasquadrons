@@ -9,7 +9,7 @@ signal recenter_requested()
 var vr_active: bool = false
 var vr_cockpit_preview: bool = false
 var vr_preset: String = "gtx1650_ssw"
-var last_status: String = "Bereit (OpenXR - Virtual Desktop / Steam Link / ALVR)"
+var last_status: String = "Ready (OpenXR - Virtual Desktop / Steam Link / ALVR)"
 var xr_interface: XRInterface = null
 
 # Polled live from XRController3D nodes inside VrCockpitRig
@@ -136,24 +136,24 @@ func set_preset(preset_id: String) -> void:
 
 func check_openxr_available() -> bool:
 	if OS.has_feature("android"):
-		last_status = "Android Mobile Modus - PCVR OpenXR deaktiviert"
+		last_status = "Android Mobile Mode - PCVR OpenXR disabled"
 		return false
 	var iface: XRInterface = XRServer.find_interface("OpenXR")
 	return iface != null
 
 func enable_openxr() -> bool:
 	if OS.has_feature("android"):
-		last_status = "Android Mobile Modus - PCVR OpenXR deaktiviert"
+		last_status = "Android Mobile Mode - PCVR OpenXR disabled"
 		return false
 	xr_interface = XRServer.find_interface("OpenXR")
 	if xr_interface == null:
-		last_status = "Desktop-Modus: Starte launch_vr.bat (--xr-mode on) fuer Meta Quest OpenXR oder nutze VR Cockpit Preview"
+		last_status = "Desktop Mode: Launch launch_vr.bat (--xr-mode on) for Meta Quest OpenXR or use VR Cockpit Preview"
 		return false
 	var ok: bool = xr_interface.is_initialized()
 	if not ok:
 		ok = xr_interface.initialize()
 	if not ok:
-		last_status = "OpenXR Runtime nicht gefunden - starte Virtual Desktop / Steam Link / ALVR"
+		last_status = "OpenXR runtime not found - start Virtual Desktop / Steam Link / ALVR"
 		return false
 	var vp: Viewport = get_viewport()
 	if vp != null:
@@ -165,7 +165,7 @@ func enable_openxr() -> bool:
 	vr_cockpit_preview = false
 	recenter()
 	var spec: Dictionary = get_preset_spec()
-	last_status = "OpenXR AKTIV (6DOF 90Hz) - " + str(spec["label"])
+	last_status = "OpenXR ACTIVE (6DOF 90Hz) - " + str(spec["label"])
 	vr_state_changed.emit(true, false)
 	return true
 
@@ -183,7 +183,7 @@ func set_cockpit_preview(on: bool) -> void:
 		var spec: Dictionary = get_preset_spec()
 		last_status = "VR Cockpit Preview (Desktop) - " + str(spec["label"])
 	else:
-		last_status = "Bereit (OpenXR - Virtual Desktop / Steam Link / ALVR)"
+		last_status = "Ready (OpenXR - Virtual Desktop / Steam Link / ALVR)"
 	vr_state_changed.emit(vr_active, vr_cockpit_preview)
 
 func disable_vr() -> void:
@@ -195,7 +195,7 @@ func disable_vr() -> void:
 	vr_active = false
 	vr_cockpit_preview = false
 	clear_ctrl_inputs()
-	last_status = "VR beendet - Desktop Forward+ aktiv"
+	last_status = "VR exited - Desktop Forward+ active"
 	vr_state_changed.emit(false, false)
 
 func recenter() -> void:

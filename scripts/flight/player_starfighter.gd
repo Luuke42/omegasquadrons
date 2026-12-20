@@ -115,7 +115,10 @@ var _ck_muzzle_col: Color = Color(1.0, 0.24, 0.18)
 var _ck_alert_flash: float = 0.0
 var _ck_alert_col: Color = Color(0.24, 0.88, 1.0)
 var _cached_sun_light: DirectionalLight3D = null
+var _cached_world_env: WorldEnvironment = null
+var _cached_sky_col: Color = Color(0.49, 0.72, 0.92)
 var _sun_lookup_done: bool = false
+var _last_hull_dmg_frac: float = -1.0
 var _crash_fx: StarshipCrashFX = null
 var _crash_in_space: bool = false
 var _crash_floor_y: float = -135.0
@@ -307,6 +310,7 @@ func setup(p_ship_id: String, p_faction: String, p_vfx: SpaceVFX) -> void:
 	_model = ShipCatalog.instantiate_glb(str(spec["glb"]), _extent, float(spec.get("rot_y", 180.0)), true, spec, true)
 	add_child(_model)
 	_set_visual_layers(_model, _ext_layer())
+	_sync_hull_damage_visual(true)
 	_cache_wing_nodes()
 	var m_dict: Dictionary = ShipCatalog.attach_muzzle_markers(_model, _wing_pivots, ship_id, _extent)
 	_cannon_markers.clear()
@@ -1496,6 +1500,7 @@ func _update_buzz_visuals_and_debris(delta: float, apply_dmg: bool) -> void:
 				shake_off_buzz_droids("boost")
 				return
 			hull -= max_hull * 0.10 * delta
+			_sync_hull_damage_visual(false)
 			_buzz_sfx_cd -= delta
 			if _buzz_sfx_cd <= 0.0:
 				_buzz_sfx_cd = 0.75
@@ -1560,6 +1565,7 @@ func trigger_ability(slot: int) -> void:
 			FlightAudio.play_sfx("torpedo", -7.5)
 	elif ab == "repair":
 		hull = minf(max_hull, hull + max_hull * 0.50)
+		_sync_hull_damage_visual(true)
 		shield = max_shield
 		overheated = false
 		weapon_heat = 0.0
@@ -1752,10 +1758,10 @@ func get_camera_mode_label() -> String:
 	if _cam_look_mode == "top":
 		return "TOP VIEW"
 	if cam_mode == 1:
-		return "NAH"
+		return "NEAR"
 	if cam_mode == 2:
 		return "COCKPIT"
-	return "FERN"
+	return "FAR"
 
 func is_in_cockpit_view() -> bool:
 	return (vr_rig != null) or (cam_mode == 2 and not _free_orbit_active and _cam_look_mode == "normal" and alive)
@@ -1861,14 +1867,25 @@ func set_cockpit_fire_preview(col: Color) -> void:
 		if vr_ck != null:
 			_sync_curved_cockpit_glass(vr_ck)
 
-func _sync_curved_cockpit_glass(ck_root: Node3D) -> void:
-	if ck_root == null or not is_instance_valid(ck_root) or not ck_root.has_meta("curved_canopy_mat"):
+func _sync_hull_damage_visual(force: bool = false) -> void:
+	if _model == null or not is_instance_valid(_model):
 		return
-	var mat := ck_root.get_meta("curved_canopy_mat") as ShaderMaterial
-	if mat == null:
+	var frac: float = 1.0 - clampf(hull / maxf(1.0, max_hull), 0.0, 1.0)
+	if force or absf(frac - _last_hull_dmg_frac) >= 0.025 or (frac <= 0.001 and _last_hull_dmg_frac > 0.001):
+		_last_hull_dmg_frac = frac
+		ShipCatalog.set_hull_damage_frac(_model, frac)
+
+func _sync_curved_cockpit_glass(ck_root: Node3D) -> void:
+	if ck_root == null or not is_instance_valid(ck_root):
+		return
+	var synced_v: Variant = ck_root.get_meta("cockpit_synced_mats") if ck_root.has_meta("cockpit_synced_mats") else null
+	var fallback_mat: ShaderMaterial = (ck_root.get_meta("curved_canopy_mat") as ShaderMaterial) if ck_root.has_meta("curved_canopy_mat") else null
+	var has_list: bool = (synced_v is Array) and not (synced_v as Array).is_empty()
+	if not has_list and fallback_mat == null:
 		return
 	if not _sun_lookup_done or (_cached_sun_light != null and not is_instance_valid(_cached_sun_light)):
 		_cached_sun_light = null
+		_cached_world_env = null
 		var tree := get_tree()
 		var cur_scene := tree.current_scene if tree != null else null
 		if cur_scene != null:
@@ -1880,6 +1897,8 @@ func _sync_curved_cockpit_glass(ck_root: Node3D) -> void:
 					if dl.visible and dl.light_energy > best_e:
 						best_e = dl.light_energy
 						_cached_sun_light = dl
+				elif ch is WorldEnvironment and _cached_world_env == null:
+					_cached_world_env = ch as WorldEnvironment
 			if _cached_sun_light == null:
 				for n in cur_scene.find_children("*", "DirectionalLight3D", true, false):
 					if n is DirectionalLight3D:
@@ -1887,19 +1906,47 @@ func _sync_curved_cockpit_glass(ck_root: Node3D) -> void:
 						if dl2.visible and dl2.light_energy > best_e:
 							best_e = dl2.light_energy
 							_cached_sun_light = dl2
+			if _cached_world_env != null and _cached_world_env.environment != null:
+				var env := _cached_world_env.environment
+				var sc_c: Color = env.ambient_light_color
+				if env.sky != null and env.sky.sky_material is ShaderMaterial:
+					var sky_sm := env.sky.sky_material as ShaderMaterial
+					var hc_v: Variant = sky_sm.get_shader_parameter("horizon_col")
+					if hc_v is Color:
+						sc_c = (hc_v as Color).lerp(Color(0.49, 0.72, 0.92), 0.35)
+				if (sc_c.r + sc_c.g + sc_c.b) > 0.08:
+					_cached_sky_col = sc_c
 	var world_sun_dir := Vector3(0.45, 0.72, -0.52).normalized()
+	var sun_col_v := Color(1.0, 0.95, 0.86)
 	if _cached_sun_light != null and is_instance_valid(_cached_sun_light):
 		world_sun_dir = _cached_sun_light.global_transform.basis.z.normalized()
-		mat.set_shader_parameter("sun_col", _cached_sun_light.light_color)
-	var ref_node: Node3D = ck_root.get_meta("curved_canopy_mesh", null) as Node3D
+		sun_col_v = _cached_sun_light.light_color
+	var ref_node: Node3D = ck_root.get_meta("cockpit_ref_node", null) as Node3D
 	if ref_node == null or not is_instance_valid(ref_node):
-		ref_node = ck_root.find_child("AWingCurvedCanopyGlass", true, false) as Node3D
-	if ref_node == null:
+		ref_node = ck_root.get_meta("curved_canopy_mesh", null) as Node3D
+	if ref_node == null or not is_instance_valid(ref_node):
 		ref_node = ck_root
 	var local_sun: Vector3 = (ref_node.global_transform.basis.orthonormalized().inverse() * world_sun_dir).normalized()
-	mat.set_shader_parameter("sun_dir_local", local_sun)
-	mat.set_shader_parameter("muzzle_int", _ck_muzzle_flash * 0.72)
-	mat.set_shader_parameter("muzzle_col", _ck_muzzle_col)
+	var dash_col_v: Color = _ck_dash_light.light_color if (_ck_dash_light != null and is_instance_valid(_ck_dash_light)) else (ck_root.get_meta("cockpit_accent", Color(0.32, 0.88, 1.0)) as Color)
+	var m_int: float = _ck_muzzle_flash * 0.72
+	if has_list:
+		var mats_arr: Array = synced_v as Array
+		for i in range(mats_arr.size()):
+			var sm: ShaderMaterial = mats_arr[i] as ShaderMaterial
+			if sm != null:
+				sm.set_shader_parameter("ck_sun_dir", local_sun)
+				sm.set_shader_parameter("ck_sun_col", sun_col_v)
+				sm.set_shader_parameter("ck_sky_col", _cached_sky_col)
+				sm.set_shader_parameter("ck_dash_col", dash_col_v)
+				sm.set_shader_parameter("ck_muzzle_col", _ck_muzzle_col)
+				sm.set_shader_parameter("ck_muzzle_int", m_int)
+	elif fallback_mat != null:
+		fallback_mat.set_shader_parameter("ck_sun_dir", local_sun)
+		fallback_mat.set_shader_parameter("ck_sun_col", sun_col_v)
+		fallback_mat.set_shader_parameter("ck_sky_col", _cached_sky_col)
+		fallback_mat.set_shader_parameter("ck_dash_col", dash_col_v)
+		fallback_mat.set_shader_parameter("ck_muzzle_col", _ck_muzzle_col)
+		fallback_mat.set_shader_parameter("ck_muzzle_int", m_int)
 
 func _apply_cockpit_camera_now() -> void:
 	if camera == null:
@@ -2033,6 +2080,7 @@ func apply_damage(dmg: float) -> void:
 		add_camera_shake(0.24)
 	if dmg > 0.0:
 		hull -= dmg
+		_sync_hull_damage_visual(false)
 		FlightAudio.play_sfx("hull_hit", -10.0)
 		add_camera_shake(0.45)
 	_ck_alert_flash = 1.0
@@ -2186,6 +2234,7 @@ func respawn_as_ship(new_ship_id: String) -> void:
 		_model = ShipCatalog.instantiate_glb(str(spec["glb"]), _extent, float(spec.get("rot_y", 180.0)), true, spec, true)
 		add_child(_model)
 		_set_visual_layers(_model, _ext_layer())
+		_last_hull_dmg_frac = -1.0
 		_cache_wing_nodes()
 		var m_dict: Dictionary = ShipCatalog.attach_muzzle_markers(_model, _wing_pivots, ship_id, _extent)
 		for cm in m_dict.get("cannons", []):
@@ -2268,6 +2317,7 @@ func _do_respawn() -> void:
 		_gear_retract_delay = 0.0
 		_gear_sfx_played = true
 	hull = max_hull
+	_sync_hull_damage_visual(true)
 	shield = max_shield
 	weapon_heat = 0.0
 	overheated = false
@@ -3089,30 +3139,63 @@ func _build_speed_dust() -> void:
 		return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1138
-	var cnt := 36
+	var is_mob := SquadronState.is_mobile_mode()
+	var cnt := 28 if is_mob else 52
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
 	var qm := BoxMesh.new()
-	qm.size = Vector3(0.045, 0.045, 1.0)
+	qm.size = Vector3(0.052, 0.052, 1.0)
 	mm.mesh = qm
 	mm.instance_count = cnt
 	_dust_offsets.clear()
 	for i in range(cnt):
-		var p := Vector3(rng.randf_range(-52.0, 52.0), rng.randf_range(-28.0, 28.0), rng.randf_range(-110.0, 28.0))
+		var p := Vector3(rng.randf_range(-56.0, 56.0), rng.randf_range(-30.0, 30.0), rng.randf_range(-115.0, 28.0))
 		_dust_offsets.append(p)
 		mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3(1.0, 1.0, 2.2)), p))
-	var dmat := StandardMaterial3D.new()
-	dmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	dmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	dmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	dmat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-	dmat.albedo_color = Color(0.76, 0.90, 1.0, 0.20)
+		mm.set_instance_color(i, Color(1.0, 1.0, 1.0, rng.randf_range(0.28, 0.88)))
+	var map_id: String = str(SquadronState.selected_map_id).to_lower()
+	var dust_col := Color(0.76, 0.88, 1.0, 0.28)
+	if map_id in ["jakku", "geonosis", "bespin_sunset", "tatooine", "kessel"]:
+		dust_col = Color(1.0, 0.82, 0.56, 0.24)
+	elif map_id in ["hoth", "starkiller_base"]:
+		dust_col = Color(0.88, 0.94, 1.0, 0.30)
+	elif map_id in ["mandalore", "mustafar", "sullust"]:
+		dust_col = Color(1.0, 0.52, 0.22, 0.34)
+	elif map_id in ["kamino", "exegol"]:
+		dust_col = Color(0.68, 0.82, 0.98, 0.24)
+	var dsh := Shader.new()
+	dsh.code = """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, fog_disabled;
+uniform vec4 tint_col : source_color = vec4(0.76, 0.88, 1.0, 0.28);
+varying float v_inst_a;
+varying float v_cam_d;
+varying float v_along;
+void vertex() {
+	v_inst_a = COLOR.a;
+	vec3 inst_pos = MODEL_MATRIX[3].xyz;
+	v_cam_d = length(inst_pos - CAMERA_POSITION_WORLD);
+	v_along = clamp(VERTEX.z + 0.5, 0.0, 1.0);
+}
+void fragment() {
+	float tail = pow(v_along, 2.0);
+	float head = 1.0 - smoothstep(0.86, 1.0, v_along);
+	float d_env = smoothstep(5.0, 16.0, v_cam_d) * (1.0 - smoothstep(78.0, 118.0, v_cam_d));
+	float a = tint_col.a * v_inst_a * tail * head * d_env;
+	ALBEDO = tint_col.rgb * (1.25 + 0.85 * tail);
+	ALPHA = clamp(a, 0.0, 0.85);
+}
+"""
+	var dmat := ShaderMaterial.new()
+	dmat.shader = dsh
+	dmat.set_shader_parameter("tint_col", dust_col)
 	_dust_mm = MultiMeshInstance3D.new()
 	_dust_mm.name = "SpeedDustStreaks"
 	_dust_mm.multimesh = mm
 	_dust_mm.material_override = dmat
 	_dust_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_dust_mm.custom_aabb = AABB(Vector3(-80.0, -50.0, -140.0), Vector3(160.0, 100.0, 190.0))
+	_dust_mm.custom_aabb = AABB(Vector3(-85.0, -55.0, -145.0), Vector3(170.0, 110.0, 195.0))
 	add_child(_dust_mm)
 
 func _update_speed_dust(delta: float) -> void:
@@ -3123,11 +3206,11 @@ func _update_speed_dust(delta: float) -> void:
 	if in_vr:
 		return
 	var mm := _dust_mm.multimesh
-	var streak_len := clampf(speed / 58.0, 1.2, 5.2)
+	var streak_len := clampf(speed / 50.0, 1.2, 6.2)
 	for i in range(_dust_offsets.size()):
 		var p := _dust_offsets[i]
-		p.z += speed * delta * 1.15
+		p.z += speed * delta * 1.22
 		if p.z > 28.0:
-			p.z -= 138.0
+			p.z -= 143.0
 		_dust_offsets[i] = p
 		mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3(1.0, 1.0, streak_len)), p))

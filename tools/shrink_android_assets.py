@@ -496,17 +496,19 @@ HERO_PLAYABLE_SHIP_GLBS = {
     "v-wing.glb", "v19.glb", "firespray.glb", "gauntlet.glb", "eta2_anakin.glb",
     "eta2_obiwan.glb", "eta2_yoda.glb", "cloud_car.glb", "z-95.glb", "e-wing.glb",
     "nantex.glb", "belbullab22.glb", "scimitar.glb", "btlb_ywing.glb",
+    "sentinel_shuttle.glb", "cis-shuttle.glb", "fo_tie.glb", "fo_tie_interceptor.glb",
+    "fo_tie_sf.glb", "t6_shuttle.glb", "tie_interceptor_royal.glb",
 }
 
 HERO_CAPITAL_GLBS = {
     "lucrehulk.glb", "lucrehulk_ep1_flyable.glb", "lucrehulk_docking_spire.glb",
     "core_ship.glb", "isd.glb", "venator.glb", "homeone.glb", "providence.glb",
     "munificent.glb", "acclamator.glb", "executor.glb", "interdictor.glb",
-    "shield-gate.glb", "atact.glb", "atst.glb", "scarif_citadel.glb",
-    "scarif_citadel_podium.glb", "scarif_landing_pad.glb", "scarif_transit_bunker.glb",
-    "scarif_shore_turret.glb", "scarif_coastal_spire.glb", "scarif_causeway_seg.glb",
-    "cr90.glb", "nebulon-b.glb", "mc40.glb", "hammerhead.glb", "gr75.glb",
-    "ds_turbolaser_xx9.glb",
+    "shield-gate.glb", "atact.glb", "atst.glb", "atat.glb", "death_star_ii.glb",
+    "scarif_citadel.glb", "scarif_citadel_podium.glb", "scarif_landing_pad.glb",
+    "scarif_transit_bunker.glb", "scarif_shore_turret.glb", "scarif_coastal_spire.glb",
+    "scarif_causeway_seg.glb", "cr90.glb", "nebulon-b.glb", "mc40.glb",
+    "hammerhead.glb", "gr75.glb", "ds_turbolaser_xx9.glb",
 }
 
 

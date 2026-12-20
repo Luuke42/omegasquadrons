@@ -173,6 +173,7 @@ var surface_clear_y: float = 520.0
 var _world_env: WorldEnvironment = null
 var _key_sun: DirectionalLight3D = null
 var _fill: DirectionalLight3D = null
+var _rim: DirectionalLight3D = null
 var _player: Node3D = null
 var _surface_root: Node3D = null
 var _orbital_root: Node3D = null
@@ -210,6 +211,9 @@ func setup(p_world_env: WorldEnvironment, p_key_sun: DirectionalLight3D, p_fill:
 	_world_env = p_world_env
 	_key_sun = p_key_sun
 	_fill = p_fill
+	_rim = null
+	if _key_sun != null and _key_sun.get_parent() != null:
+		_rim = _key_sun.get_parent().get_node_or_null("CinemaRimLight") as DirectionalLight3D
 	_player = p_player
 	_surface_root = p_surface_root
 	_orbital_root = p_orbital_root
@@ -466,6 +470,7 @@ func _apply_altitude(delta: float, instant: bool) -> void:
 		_sky_mat.set_shader_parameter("planet_alpha", p_alpha)
 		_sky_mat.set_shader_parameter("cloud_veil", _cloud_passage * 0.24)
 		_sky_mat.set_shader_parameter("planet_shield_strength", _shield_val * shield_alt_fade)
+		_sky_mat.set_shader_parameter("ibl_intensity", lerpf(1.0, 0.35, atmo_blend))
 
 	if _surface_root != null and is_instance_valid(_surface_root):
 		_surface_root.visible = (y < 940.0)
@@ -532,45 +537,71 @@ func _apply_altitude(delta: float, instant: bool) -> void:
 		var orb_exp: float = float(_profile.get("orb_exp", 1.02))
 		env.tonemap_exposure = lerpf(orb_exp, surf_exp, atmo_blend)
 
-		var fog_on := atmo_blend > 0.14 or _cloud_passage > 0.05
+		var fog_on: bool = atmo_blend > 0.14 or _cloud_passage > 0.05
 		env.fog_enabled = fog_on
 		if fog_on:
-			var f_col: Color = _profile.get("fog_col", Color(0.76, 0.92, 1.0))
+			env.fog_mode = Environment.FOG_MODE_DEPTH
+			var f_col: Color = _profile.get("fog_col", Color(0.76, 0.92, 1.0)) as Color
 			env.fog_light_color = f_col.lerp(Color(0.94, 0.98, 1.0), _cloud_passage * 0.25)
-			env.fog_light_energy = float(_profile.get("fog_energy", 1.30))
-			env.fog_sun_scatter = float(_profile.get("fog_sun_scatter", 0.45))
-			var base_fd: float = float(_profile.get("fog_density", 0.00018))
-			env.fog_density = lerpf(0.0, base_fd, _smoothstep(0.14, 0.88, atmo_blend)) + _cloud_passage * 0.00012
+			env.fog_light_energy = float(_profile.get("fog_energy", 1.12))
+			env.fog_sun_scatter = float(_profile.get("fog_sun_scatter", 0.42))
+			var fog_t: float = _smoothstep(0.14, 0.88, atmo_blend)
+			var tgt_begin: float = float(_profile.get("fog_begin", 115.0))
+			var tgt_end: float = float(_profile.get("fog_end", 3200.0))
+			var tgt_max: float = float(_profile.get("fog_depth_max", 0.80))
+			env.fog_depth_begin = lerpf(1600.0, tgt_begin, fog_t)
+			env.fog_depth_end = lerpf(9000.0, tgt_end, fog_t)
+			env.fog_depth_curve = float(_profile.get("fog_curve", 1.15))
+			env.fog_density = clampf(lerpf(0.0, tgt_max, fog_t) + _cloud_passage * 0.14, 0.0, 0.95)
 			env.fog_sky_affect = lerpf(0.0, float(_profile.get("fog_sky_affect", 0.08)), atmo_blend) + _cloud_passage * 0.06
-			env.fog_aerial_perspective = float(_profile.get("fog_aerial", 0.84))
-			env.fog_height = float(_profile.get("fog_height", -40.0))
-			env.fog_height_density = float(_profile.get("fog_height_density", 0.0032)) * _smoothstep(0.25, 0.95, atmo_blend)
+			env.fog_aerial_perspective = float(_profile.get("fog_aerial", 0.36))
+			env.fog_height = float(_profile.get("fog_height", -55.0))
+			env.fog_height_density = float(_profile.get("fog_height_density", 0.0014)) * _smoothstep(0.25, 0.95, atmo_blend)
 
 		if not SquadronState.is_mobile_mode():
-			var vf_base: float = float(_profile.get("vol_fog_density", 0.00045))
-			var vf_on := (atmo_blend > 0.28 or _cloud_passage > 0.08) and not VRManager.should_disable_volumetric_fog()
+			var vf_base: float = float(_profile.get("vol_fog_density", 0.00022))
+			var vf_on: bool = (atmo_blend > 0.28 or _cloud_passage > 0.08) and vf_base > 0.00001 and not VRManager.should_disable_volumetric_fog()
 			env.volumetric_fog_enabled = vf_on
 			if vf_on:
-				env.volumetric_fog_density = vf_base * _smoothstep(0.28, 0.95, atmo_blend) + _cloud_passage * 0.00018
-				env.volumetric_fog_albedo = _profile.get("vol_fog_albedo", Color(0.76, 0.92, 1.0))
-				env.volumetric_fog_anisotropy = float(_profile.get("vol_fog_aniso", 0.50))
-				env.volumetric_fog_length = 1600.0
-				env.volumetric_fog_sky_affect = 0.08 + _cloud_passage * 0.10
+				env.volumetric_fog_density = vf_base * _smoothstep(0.28, 0.95, atmo_blend) + _cloud_passage * 0.00012
+				env.volumetric_fog_albedo = _profile.get("vol_fog_albedo", Color(0.76, 0.92, 1.0)) as Color
+				env.volumetric_fog_anisotropy = float(_profile.get("vol_fog_aniso", 0.52))
+				env.volumetric_fog_detail_spread = 3.2
+				env.volumetric_fog_length = 2400.0
+				env.volumetric_fog_sky_affect = 0.08 + _cloud_passage * 0.08
 
 	if _key_sun != null:
-		var o_col: Color = _profile.get("orb_sun_col", Color(1.0, 0.94, 0.84))
-		var s_col: Color = _profile.get("surf_sun_col", Color(1.0, 0.94, 0.82))
+		var o_col: Color = _profile.get("orb_sun_col", Color(1.0, 0.94, 0.84)) as Color
+		var s_col: Color = _profile.get("surf_sun_col", Color(1.0, 0.94, 0.82)) as Color
 		_key_sun.light_color = o_col.lerp(s_col, atmo_blend)
-		_key_sun.light_energy = lerpf(float(_profile.get("orb_sun_e", 3.15)), float(_profile.get("surf_sun_e", 2.85)), atmo_blend)
-		var o_rot: Vector3 = _profile.get("orb_sun_rot", Vector3(-24.0, -48.0, 0.0))
-		var s_rot: Vector3 = _profile.get("surf_sun_rot", Vector3(-32.0, -42.0, 0.0))
+		_key_sun.light_energy = lerpf(float(_profile.get("orb_sun_e", 2.95)), float(_profile.get("surf_sun_e", 2.55)), atmo_blend)
+		var o_rot: Vector3 = _profile.get("orb_sun_rot", Vector3(-24.0, -48.0, 0.0)) as Vector3
+		var s_rot: Vector3 = _profile.get("surf_sun_rot", Vector3(-32.0, -42.0, 0.0)) as Vector3
 		_key_sun.rotation_degrees = o_rot.lerp(s_rot, atmo_blend)
 
 	if _fill != null:
-		var of_col: Color = _profile.get("orb_fill_col", Color(0.32, 0.78, 1.0))
-		var sf_col: Color = _profile.get("surf_fill_col", Color(0.38, 0.80, 0.96))
+		var of_col: Color = _profile.get("orb_fill_col", Color(0.32, 0.78, 1.0)) as Color
+		var sf_col: Color = _profile.get("surf_fill_col", Color(0.38, 0.80, 0.96)) as Color
 		_fill.light_color = of_col.lerp(sf_col, atmo_blend)
-		_fill.light_energy = lerpf(float(_profile.get("orb_fill_e", 0.44)), float(_profile.get("surf_fill_e", 0.48)), atmo_blend)
+		_fill.light_energy = lerpf(float(_profile.get("orb_fill_e", 0.26)), float(_profile.get("surf_fill_e", 0.32)), atmo_blend)
+		var of_rot: Vector3 = _profile.get("orb_fill_rot", Vector3(24.0, 128.0, 0.0)) as Vector3
+		var sf_rot: Vector3 = _profile.get("surf_fill_rot", Vector3(16.0, 134.0, 0.0)) as Vector3
+		_fill.rotation_degrees = of_rot.lerp(sf_rot, atmo_blend)
+
+	if _rim == null and _key_sun != null and _key_sun.get_parent() != null:
+		_rim = _key_sun.get_parent().get_node_or_null("CinemaRimLight") as DirectionalLight3D
+	if _rim != null and is_instance_valid(_rim):
+		var or_col: Color = _profile.get("orb_rim_col", Color(0.76, 0.88, 1.0)) as Color
+		var sr_col: Color = _profile.get("surf_rim_col", Color(0.84, 0.90, 1.0)) as Color
+		_rim.light_color = or_col.lerp(sr_col, atmo_blend)
+		_rim.light_energy = lerpf(float(_profile.get("orb_rim_e", 0.54)), float(_profile.get("surf_rim_e", 0.44)), atmo_blend)
+		var o_sr: Vector3 = _profile.get("orb_sun_rot", Vector3(-24.0, -48.0, 0.0)) as Vector3
+		var s_sr: Vector3 = _profile.get("surf_sun_rot", Vector3(-32.0, -42.0, 0.0)) as Vector3
+		var o_rim_def := Vector3(-18.0, wrapf(o_sr.y + 150.0, -180.0, 180.0), 0.0)
+		var s_rim_def := Vector3(-18.0, wrapf(s_sr.y + 150.0, -180.0, 180.0), 0.0)
+		var or_rot: Vector3 = _profile.get("orb_rim_rot", o_rim_def) as Vector3
+		var sr_rot: Vector3 = _profile.get("surf_rim_rot", s_rim_def) as Vector3
+		_rim.rotation_degrees = or_rot.lerp(sr_rot, atmo_blend)
 
 	var slip: float = clampf(_reentry_heat * 0.72 + _cloud_passage * 0.25, 0.0, 1.0)
 	if _player.has_method("set_atmosphere_feel"):

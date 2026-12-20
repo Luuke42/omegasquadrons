@@ -10,7 +10,7 @@ const STATE_FILE: String = "user://ota/ota_state.cfg"
 const LOCAL_OTA_COMPAT: int = 1
 const STREAM_CHUNK_BYTES: int = 262144
 
-var base_version: String = "0.17.7"
+var base_version: String = "0.18.0"
 var base_assets_hash: String = ""
 var ota_active: bool = false
 var active_version: String = ""
@@ -272,7 +272,7 @@ func boot_mount_if_configured(state_path: String = STATE_FILE, ota_dir_path: Str
 		if not dry_run:
 			_delete_pck_files_in_dir(ota_dir_path)
 		_reset_runtime_vars()
-		last_boot_note = "Neue App-Version erkannt - OTA zurueckgesetzt."
+		last_boot_note = "New app version detected - OTA reset."
 		return {
 			"ok": true,
 			"ota_active": false,
@@ -311,7 +311,7 @@ func boot_mount_if_configured(state_path: String = STATE_FILE, ota_dir_path: Str
 		cfg.set_value("ota", "boot_attempts", 0)
 		cfg.set_value("ota", "rolled_back_version", rolled_back_version)
 		_save_cfg(cfg, state_path)
-		last_boot_note = "Wachhund-Rollback von v%s ausgefuehrt." % rolled_back_version
+		last_boot_note = "Watchdog rollback from v%s completed." % rolled_back_version
 	elif pending:
 		attempts += 1
 		cfg.set_value("ota", "boot_attempts", attempts)
@@ -342,7 +342,7 @@ func boot_mount_if_configured(state_path: String = STATE_FILE, ota_dir_path: Str
 			cpck = prev_cpck
 			pending = false
 			attempts = 0
-			last_boot_note = "OTA-Paket fehlte - auf v%s zurueckgesetzt." % ver
+			last_boot_note = "OTA package missing - rolled back to v%s." % ver
 		else:
 			ver = ""
 			tag = ""
@@ -352,7 +352,7 @@ func boot_mount_if_configured(state_path: String = STATE_FILE, ota_dir_path: Str
 			cpck = ""
 			pending = false
 			attempts = 0
-			last_boot_note = "OTA-Paket fehlte - auf eingebaute App-Version zurueckgesetzt."
+			last_boot_note = "OTA package missing - reset to built-in app version."
 		cfg.set_value("ota", "version", ver)
 		cfg.set_value("ota", "tag", tag)
 		cfg.set_value("ota", "tier", tier)
@@ -388,7 +388,7 @@ func boot_mount_if_configured(state_path: String = STATE_FILE, ota_dir_path: Str
 				mount_ok = false
 				push_error("OtaBoot: failed to load resource pack: %s" % abs_p)
 		if not mount_ok:
-			last_boot_note = "OTA-Paket konnte nicht gemountet werden."
+			last_boot_note = "Failed to mount OTA package."
 
 	ota_active = not active_version.is_empty() and (not mounted_packs.is_empty() or (dry_run and (not active_assets_pck.is_empty() or not active_code_pck.is_empty())))
 	return {
@@ -409,22 +409,22 @@ func get_effective_assets_hash() -> String:
 func stage_and_activate_pck(staging_abs_path: String, new_version: String, new_tag: String, tier: String, new_assets_hash: String, expected_sha256: String, state_path: String = STATE_FILE, ota_dir_path: String = OTA_DIR) -> Dictionary:
 	var src_abs := _resolve_disk_path(staging_abs_path)
 	if src_abs.is_empty() or not _disk_file_exists(src_abs):
-		return {"ok": false, "error": "Staging-Paket nicht gefunden."}
+		return {"ok": false, "error": "Staging package not found."}
 	var fa := FileAccess.open(src_abs, FileAccess.READ)
 	if fa == null:
-		return {"ok": false, "error": "Staging-Paket konnte nicht geoeffnet werden."}
+		return {"ok": false, "error": "Failed to open staging package."}
 	var flen: int = fa.get_length()
 	fa.close()
 	if flen < 1024:
 		DirAccess.remove_absolute(src_abs)
-		return {"ok": false, "error": "OTA-Paket ist zu klein oder beschaedigt."}
+		return {"ok": false, "error": "OTA package is too small or corrupted."}
 
 	var actual_sha := compute_file_sha256(src_abs)
 	var exp_clean := expected_sha256.strip_edges().to_lower()
 	if not exp_clean.is_empty():
 		if actual_sha.is_empty() or actual_sha != exp_clean:
 			DirAccess.remove_absolute(src_abs)
-			return {"ok": false, "error": "SHA-256 Pruefsumme stimmt nicht ueberein."}
+			return {"ok": false, "error": "SHA-256 checksum mismatch."}
 
 	var ota_abs_dir := _resolve_disk_path(ota_dir_path)
 	DirAccess.make_dir_recursive_absolute(ota_abs_dir)
@@ -442,7 +442,7 @@ func stage_and_activate_pck(staging_abs_path: String, new_version: String, new_t
 		if mv_err != OK:
 			if not _copy_file_streaming(src_abs, final_abs):
 				DirAccess.remove_absolute(final_abs)
-				return {"ok": false, "error": "Konnte OTA-Paket nicht ins Zielverzeichnis verschieben."}
+				return {"ok": false, "error": "Failed to move OTA package to target directory."}
 			DirAccess.remove_absolute(src_abs)
 
 	var cfg := ConfigFile.new()
@@ -485,7 +485,7 @@ func stage_and_activate_pck(staging_abs_path: String, new_version: String, new_t
 
 	var save_err := _save_cfg(cfg, state_path)
 	if save_err != OK:
-		return {"ok": false, "error": "Konnte OTA-Status nicht speichern (Err %d)." % save_err}
+		return {"ok": false, "error": "Failed to save OTA state (Err %d)." % save_err}
 	ota_pending = true
 	return {"ok": true, "path": final_path, "sha256": actual_sha}
 
@@ -544,5 +544,5 @@ func reset_to_builtin(state_path: String = STATE_FILE, ota_dir_path: String = OT
 			_save_cfg(cfg, state_path)
 	_delete_pck_files_in_dir(ota_dir_path)
 	_reset_runtime_vars()
-	last_boot_note = "Auf eingebaute App-Version zurueckgesetzt."
+	last_boot_note = "Reset to built-in app version."
 	return true

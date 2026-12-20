@@ -2,15 +2,12 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b74l13ocga566"
+uid="uid://borf2e48v0m1b"
 path.s3tc="res://.godot/imported/ds_turbolaser_xx9_ds_xx9_armor_nrm.jpg-558bac0d5f7d613f20dbff35db4cfc2e.s3tc.ctex"
 path.etc2="res://.godot/imported/ds_turbolaser_xx9_ds_xx9_armor_nrm.jpg-558bac0d5f7d613f20dbff35db4cfc2e.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
-}
-generator_parameters={
-"md5": "da8daa29a906fa27617df7b1225c9d5f"
 }
 
 [deps]
@@ -29,7 +26,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=true
+mipmaps/generate=false
 mipmaps/limit=-1
 mipmaps/preserve_alpha_test_coverage=false
 mipmaps/alpha_test_threshold=0.5

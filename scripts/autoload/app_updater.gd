@@ -1,6 +1,6 @@
 extends Node
 
-# Auto-Updater Autoload for Omega Squadrons (v0.17.7).
+# Auto-Updater Autoload for Omega Squadrons (v0.18.0).
 # Checks GitHub Releases strictly filtered to gs-v* tags so Escape Order 42 releases are ignored.
 # Supports OmegaSim-style In-App Direct OTA .pck updates (Android + Windows standalone, zero browser/reinstall),
 # legacy Windows standalone atomic ZIP self-update, and Windows Git-Launcher ff-only pull.
@@ -11,7 +11,7 @@ signal progress_changed(state: String, pct: float, message: String)
 
 const RELEASES_API: String = "https://api.github.com/repos/Luuke42/order42/releases?per_page=15"
 const RELEASES_PAGE: String = "https://github.com/Luuke42/order42/releases"
-const FALLBACK_VERSION: String = "0.17.7"
+const FALLBACK_VERSION: String = "0.18.0"
 const USER_AGENT: String = "GodotSquadrons-Updater"
 
 var checking: bool = false
@@ -25,7 +25,7 @@ var win_zip_url: String = ""
 var win_zip_size_mb: float = 0.0
 var release_url: String = RELEASES_PAGE
 var release_notes: String = ""
-var status_text: String = "Bereit fuer Update-Pruefung."
+var status_text: String = "Ready to check for updates."
 var git_behind_count: int = 0
 
 var _check_http: HTTPRequest = null
@@ -333,7 +333,7 @@ static func select_ota_package(manifest: Dictionary, release_info: Dictionary, p
 		return {
 			"mode": "requires_binary",
 			"tier": "",
-			"label": "Neue APK/EXE erforderlich",
+			"label": "New APK/EXE required",
 			"url": bin_url,
 			"sha256": "",
 			"size_mb": bin_mb,
@@ -346,7 +346,7 @@ static func select_ota_package(manifest: Dictionary, release_info: Dictionary, p
 		return {
 			"mode": "in_app_ota",
 			"tier": "code_patch",
-			"label": "In-App Schnell-Patch (Code/Szenen)",
+			"label": "In-App Quick Patch (Code/Scenes)",
 			"url": code_url,
 			"sha256": str(code_info.get("sha256", "")),
 			"size_mb": float(code_info.get("size_mb", 0.0)),
@@ -359,7 +359,7 @@ static func select_ota_package(manifest: Dictionary, release_info: Dictionary, p
 		return {
 			"mode": "in_app_ota",
 			"tier": "android_full",
-			"label": "In-App Vollpaket (Android)",
+			"label": "In-App Full Package (Android)",
 			"url": and_url,
 			"sha256": str(and_info.get("sha256", "")),
 			"size_mb": float(and_info.get("size_mb", 0.0)),
@@ -372,7 +372,7 @@ static func select_ota_package(manifest: Dictionary, release_info: Dictionary, p
 		return {
 			"mode": "in_app_ota",
 			"tier": "windows_full",
-			"label": "In-App Vollpaket (Windows)",
+			"label": "In-App Full Package (Windows)",
 			"url": win_ota_url,
 			"sha256": str(win_info.get("sha256", "")),
 			"size_mb": float(win_info.get("size_mb", 0.0)),
@@ -395,7 +395,7 @@ static func select_ota_package(manifest: Dictionary, release_info: Dictionary, p
 	return {
 		"mode": "manual_release",
 		"tier": "",
-		"label": "Release-Seite",
+		"label": "Releases Page",
 		"url": rel_url if not rel_url.is_empty() else RELEASES_PAGE,
 		"sha256": "",
 		"size_mb": rel_apk_mb if platform_mode == "android_apk" else rel_win_zip_mb,
@@ -505,7 +505,7 @@ func check_for_updates(manual: bool = false) -> void:
 	if checking or downloading:
 		return
 	checking = true
-	status_text = "Suche nach Omega Squadrons Updates..."
+	status_text = "Checking for Omega Squadrons updates..."
 	progress_changed.emit("checking", 0.0, status_text)
 
 	if get_platform_mode() == "windows_git" and manual:
@@ -513,7 +513,7 @@ func check_for_updates(manual: bool = false) -> void:
 
 	if _check_http == null:
 		checking = false
-		status_text = "HTTP-Updater nicht initialisiert."
+		status_text = "HTTP updater not initialized."
 		progress_changed.emit("error", 0.0, status_text)
 		check_finished.emit(get_info())
 		return
@@ -527,10 +527,10 @@ func check_for_updates(manual: bool = false) -> void:
 		checking = false
 		if get_platform_mode() == "windows_git" and git_behind_count > 0:
 			update_available = true
-			status_text = "Git-Update verfuegbar (%d Commits hinter origin/godot-squadrons)." % git_behind_count
+			status_text = "Git update available (%d commits behind origin/godot-squadrons)." % git_behind_count
 			progress_changed.emit("ready", 0.0, status_text)
 		else:
-			status_text = "Update-Anfrage fehlgeschlagen (Err %d)." % err
+			status_text = "Update request failed (Err %d)." % err
 			progress_changed.emit("error", 0.0, status_text)
 		check_finished.emit(get_info())
 
@@ -577,7 +577,7 @@ func _on_check_completed(result: int, response_code: int, _headers: PackedString
 			checking = false
 			_reset_ota_selection()
 			update_available = (mode == "windows_git" and git_behind_count > 0)
-			status_text = "Unerwartete Antwort vom Release-Server."
+			status_text = "Unexpected response from release server."
 			progress_changed.emit("error", 0.0, status_text)
 			check_finished.emit(get_info())
 			return
@@ -586,10 +586,10 @@ func _on_check_completed(result: int, response_code: int, _headers: PackedString
 		_reset_ota_selection()
 		if mode == "windows_git" and git_behind_count > 0:
 			update_available = true
-			status_text = "Git-Update verfuegbar (%d neue Commits auf godot-squadrons)." % git_behind_count
+			status_text = "Git update available (%d new commits on godot-squadrons)." % git_behind_count
 			progress_changed.emit("ready", 0.0, status_text)
 		else:
-			status_text = "Update-Pruefung fehlgeschlagen (HTTP %d, Code %d)." % [response_code, result]
+			status_text = "Update check failed (HTTP %d, Code %d)." % [response_code, result]
 			progress_changed.emit("error", 0.0, status_text)
 		check_finished.emit(get_info())
 
@@ -625,17 +625,17 @@ func _finalize_check_with_manifest(manifest: Dictionary) -> void:
 	update_available = remote_newer or git_newer
 
 	if remote_newer and _ota_requires_new_binary:
-		status_text = "Update v%s erfordert neue APK/EXE (Kompatibilitaetsstufe)." % latest_version
+		status_text = "Update v%s requires a new APK/EXE (compatibility level)." % latest_version
 	elif remote_newer and _ota_mode == "in_app_ota" and mode != "windows_git":
-		status_text = "In-App Update v%s (%s, %.1f MB) verfuegbar!" % [latest_version, _ota_tier_label, _ota_size_mb]
+		status_text = "In-App Update v%s (%s, %.1f MB) available!" % [latest_version, _ota_tier_label, _ota_size_mb]
 	elif remote_newer:
-		status_text = "Update v%s (%s) verfuegbar!" % [latest_version, latest_tag]
+		status_text = "Update v%s (%s) available!" % [latest_version, latest_tag]
 	elif git_newer:
-		status_text = "Git-Update verfuegbar (%d neue Commits auf godot-squadrons)." % git_behind_count
+		status_text = "Git update available (%d new commits on godot-squadrons)." % git_behind_count
 	elif not latest_version.is_empty():
-		status_text = "Installierte Version v%s ist aktuell (Release: v%s)." % [cur_ver, latest_version]
+		status_text = "Installed version v%s is up to date (Release: v%s)." % [cur_ver, latest_version]
 	else:
-		status_text = "Installierte Version v%s ist aktuell." % cur_ver
+		status_text = "Installed version v%s is up to date." % cur_ver
 	progress_changed.emit("ready", 0.0, status_text)
 	check_finished.emit(get_info())
 
@@ -646,7 +646,7 @@ func cancel_update() -> void:
 		DirAccess.remove_absolute(_dl_target_path)
 	downloading = false
 	_dl_kind = ""
-	status_text = "Update abgebrochen."
+	status_text = "Update cancelled."
 	progress_changed.emit("cancelled", 0.0, status_text)
 
 func install_update() -> bool:
@@ -660,15 +660,15 @@ func install_update() -> bool:
 		var st_rc: int = OS.execute("git", PackedStringArray(["-C", repo_dir, "status", "--porcelain"]), st_out, true)
 		var dirty_txt := str(st_out[0]).strip_edges() if not st_out.is_empty() else ""
 		if st_rc != 0 or not dirty_txt.is_empty():
-			status_text = "Lokale Aenderungen gefunden - bitte zuerst sichern oder Release oeffnen"
+			status_text = "Local changes detected - please back up first or open Releases."
 			progress_changed.emit("error", 0.0, status_text)
 			return false
-		status_text = "Lade Updates via git pull --ff-only..."
+		status_text = "Downloading updates via git pull --ff-only..."
 		progress_changed.emit("installing", 40.0, status_text)
 		var pull_out: Array = []
 		var pull_rc: int = OS.execute("git", PackedStringArray(["-C", repo_dir, "pull", "--ff-only", "origin", "godot-squadrons"]), pull_out, true)
 		if pull_rc != 0:
-			status_text = "Git-Update fehlgeschlagen - bitte Release oeffnen oder manuell pullen."
+			status_text = "Git update failed - please open Releases or pull manually."
 			progress_changed.emit("error", 0.0, status_text)
 			return false
 		var exe_path := OS.get_executable_path()
@@ -680,20 +680,20 @@ func install_update() -> bool:
 			cli_args.append("--")
 			for ua in user_args:
 				cli_args.append(ua)
-		status_text = "Update installiert - starte Omega Squadrons neu..."
+		status_text = "Update installed - restarting Omega Squadrons..."
 		progress_changed.emit("installing", 100.0, status_text)
 		OS.create_process(exe_path, cli_args, false)
 		get_tree().quit()
 		return true
 
 	if _ota_mode == "requires_binary":
-		status_text = "Engine-Update erfordert neue APK/EXE (Kompatibilitaetsstufe)."
+		status_text = "Engine update requires a new APK/EXE (compatibility level)."
 		progress_changed.emit("error", 0.0, status_text)
 		return false
 
 	if _ota_mode == "in_app_ota" and (mode == "android_apk" or mode == "windows_standalone"):
 		if _ota_download_url.is_empty() or _dl_http == null:
-			status_text = "OTA-Download-URL fehlt."
+			status_text = "OTA download URL missing."
 			progress_changed.emit("error", 0.0, status_text)
 			return false
 		var ota_dir := ProjectSettings.globalize_path("user://ota")
@@ -705,19 +705,19 @@ func install_update() -> bool:
 		var ota_headers := PackedStringArray(["User-Agent: " + USER_AGENT])
 		var ota_err := _dl_http.request(_ota_download_url, ota_headers)
 		if ota_err != OK:
-			status_text = "OTA-Download-Start fehlgeschlagen (Err %d)." % ota_err
+			status_text = "Failed to start OTA download (Err %d)." % ota_err
 			progress_changed.emit("error", 0.0, status_text)
 			return false
 		downloading = true
 		_dl_kind = "ota_pck"
 		_last_progress_ms = 0
-		status_text = "Lade %s..." % (_ota_tier_label if not _ota_tier_label.is_empty() else "In-App Update")
+		status_text = "Downloading %s..." % (_ota_tier_label if not _ota_tier_label.is_empty() else "In-App Update")
 		progress_changed.emit("downloading", 0.0, status_text)
 		return true
 
 	if mode == "windows_standalone" and _ota_mode == "windows_zip_legacy":
 		if win_zip_url.is_empty() or _dl_http == null:
-			status_text = "Kein Windows-ZIP im Release - bitte RELEASES oeffnen."
+			status_text = "No Windows ZIP in release - please open RELEASES."
 			progress_changed.emit("error", 0.0, status_text)
 			return false
 		var upd_dir := ProjectSettings.globalize_path("user://updates")
@@ -729,18 +729,18 @@ func install_update() -> bool:
 		var headers := PackedStringArray(["User-Agent: " + USER_AGENT])
 		var err := _dl_http.request(win_zip_url, headers)
 		if err != OK:
-			status_text = "Download-Start fehlgeschlagen (Err %d)." % err
+			status_text = "Failed to start download (Err %d)." % err
 			progress_changed.emit("error", 0.0, status_text)
 			return false
 		downloading = true
 		_dl_kind = "win_zip"
 		_last_progress_ms = 0
-		status_text = "Lade Windows-Update herunter..."
+		status_text = "Downloading Windows update..."
 		progress_changed.emit("downloading", 0.0, status_text)
 		return true
 
 	if mode == "android_apk":
-		status_text = "Dieses aeltere Release hat noch kein In-App-Paket - bitte einmalig ueber RELEASES aktualisieren."
+		status_text = "This older release has no in-app package yet - please update once via RELEASES."
 		progress_changed.emit("error", 0.0, status_text)
 		return false
 
@@ -754,16 +754,16 @@ func _on_download_completed(result: int, response_code: int, _headers: PackedStr
 	if result != HTTPRequest.RESULT_SUCCESS or response_code < 200 or response_code >= 300:
 		if kind == "ota_pck" and not _dl_target_path.is_empty() and FileAccess.file_exists(_dl_target_path):
 			DirAccess.remove_absolute(_dl_target_path)
-		status_text = "Download fehlgeschlagen (HTTP %d, Code %d)." % [response_code, result]
+		status_text = "Download failed (HTTP %d, Code %d)." % [response_code, result]
 		progress_changed.emit("error", 0.0, status_text)
 		return
 
 	if kind == "ota_pck":
-		status_text = "Pruefe SHA-256 Integritaet..."
+		status_text = "Verifying SHA-256 integrity..."
 		progress_changed.emit("verifying", 99.0, status_text)
 		var ob := get_node_or_null("/root/OtaBoot")
 		if ob == null or not ob.has_method("stage_and_activate_pck"):
-			status_text = "OtaBoot Autoload nicht verfuegbar."
+			status_text = "OtaBoot autoload unavailable."
 			progress_changed.emit("error", 0.0, status_text)
 			return
 		var stage_res: Dictionary = ob.call(
@@ -776,17 +776,17 @@ func _on_download_completed(result: int, response_code: int, _headers: PackedStr
 			_ota_expected_sha256
 		)
 		if not bool(stage_res.get("ok", false)):
-			status_text = str(stage_res.get("error", "OTA-Verifikation fehlgeschlagen."))
+			status_text = str(stage_res.get("error", "OTA verification failed."))
 			progress_changed.emit("error", 0.0, status_text)
 			return
 		var mount_res: Dictionary = ob.call("mount_active_packs_live")
 		if not bool(mount_res.get("ok", false)):
-			status_text = str(mount_res.get("note", "OTA-Paket konnte nicht aktiviert werden."))
+			status_text = str(mount_res.get("note", "Failed to activate OTA package."))
 			progress_changed.emit("error", 0.0, status_text)
 			return
 		ob.set("_hot_reload_pending", true)
 		update_available = false
-		status_text = "Update v%s installiert - lade neu..." % latest_version
+		status_text = "Update v%s installed - reloading..." % latest_version
 		progress_changed.emit("installing", 100.0, status_text)
 		get_tree().change_scene_to_file("res://scenes/boot_loader.tscn")
 		return
@@ -796,7 +796,7 @@ func _on_download_completed(result: int, response_code: int, _headers: PackedStr
 	if fa != null:
 		fa.close()
 	if fsz < 65536:
-		status_text = "Heruntergeladene ZIP-Datei unvollstaendig."
+		status_text = "Downloaded ZIP file is incomplete."
 		progress_changed.emit("error", 0.0, status_text)
 		return
 
@@ -829,13 +829,13 @@ func _on_download_completed(result: int, response_code: int, _headers: PackedStr
 	])
 	var wf := FileAccess.open(ps1_path, FileAccess.WRITE)
 	if wf == null:
-		status_text = "Konnte Update-Skript nicht schreiben."
+		status_text = "Failed to write update script."
 		progress_changed.emit("error", 0.0, status_text)
 		return
 	wf.store_string("\r\n".join(script_lines) + "\r\n")
 	wf.close()
 
-	status_text = "Installiere Update und starte neu..."
+	status_text = "Installing update and restarting..."
 	progress_changed.emit("installing", 100.0, status_text)
 	OS.create_process("powershell.exe", PackedStringArray([
 		"-NoProfile",
@@ -864,7 +864,7 @@ func reset_to_builtin_and_reload() -> bool:
 		var bv := str(ob.get("base_version")).strip_edges()
 		if not bv.is_empty():
 			st.set("app_version", bv)
-	status_text = "Auf eingebaute App-Version zurueckgesetzt - bitte App kurz neu starten."
+	status_text = "Reset to built-in app version - please restart the app."
 	progress_changed.emit("ready", 0.0, status_text)
 	check_finished.emit(get_info())
 	get_tree().change_scene_to_file("res://scenes/boot_loader.tscn")

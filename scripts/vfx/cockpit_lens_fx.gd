@@ -68,7 +68,7 @@ vec4 drop_layer(vec2 uv_a, vec2 uv01, float grid_scale, float time_val, float sp
 	vec2 st = uv_a * grid_scale;
 	vec2 radial_shift = dir_out * (r_phase * (0.14 + dist_c * 0.34));
 	vec2 roll_shift = vec2(-centered.y, centered.x) * (s_roll * 0.32);
-	vec2 gv_base = st - f_off * (0.55 * (grid_scale / 7.2)) - radial_shift - roll_shift;
+	vec2 gv_base = st - f_off * (0.55 * (grid_scale / 11.5)) - radial_shift - roll_shift;
 	// Add gentle organic per-column wobble
 	float col_id = floor(gv_base.x + seed * 17.3);
 	float col_phase = h11(col_id * 3.17 + seed) * 6.2831;
@@ -98,11 +98,11 @@ vec4 drop_layer(vec2 uv_a, vec2 uv01, float grid_scale, float time_val, float sp
 	float along = dot(q, up_dir);
 	float across = dot(q, side_dir);
 
-	// Teardrop / pear shape: plump leading head (along < 0), softly tapered trailing tail (along > 0)
-	float r_base = mix(0.11, 0.19, rnd.y);
+	// Teardrop / pear shape: 40% finer droplet radii for crisp wet Frostbite canopy glass
+	float r_base = mix(0.066, 0.114, rnd.y);
 	float flow_k = clamp(flow_mag * 0.72, 0.0, 1.0);
-	float stretch = mix(1.18, 2.25, flow_k);
-	float taper = 1.0 + clamp(along / max(0.08, r_base * stretch), -0.5, 1.0) * 0.55;
+	float stretch = mix(1.16, 2.20, flow_k);
+	float taper = 1.0 + clamp(along / max(0.06, r_base * stretch), -0.5, 1.0) * 0.55;
 	vec2 pq = vec2(across * taper, along / stretch);
 	float d = length(pq);
 
@@ -114,34 +114,35 @@ vec4 drop_layer(vec2 uv_a, vec2 uv01, float grid_scale, float time_val, float sp
 
 	// Internal dome normal approximation for physically plausible refraction meniscus
 	vec2 n_xy = pq / max(r_base, 0.001);
-	float rim_ring = smoothstep(r_base * 0.56, r_base * 0.88, d) * (1.0 - smoothstep(r_base * 0.88, r_base * 1.08, d));
-	// Lower-right subtle dark shadow crescent + upper-left bright sky meniscus
+	float rim_ring = smoothstep(r_base * 0.58, r_base * 0.88, d) * (1.0 - smoothstep(r_base * 0.88, r_base * 1.06, d));
+	// Lower-right crisp refraction shadow crescent + upper-left bright sky meniscus
 	float light_dot = dot(normalize(n_xy + vec2(0.0001)), normalize(vec2(-0.55, -0.78)));
-	float dark_crescent = rim_ring * smoothstep(0.05, 0.85, -light_dot) * 0.65;
-	float bright_crescent = rim_ring * smoothstep(0.10, 0.90, light_dot) * 0.58;
+	float dark_crescent = rim_ring * smoothstep(0.08, 0.86, -light_dot) * 0.52;
+	float bright_crescent = rim_ring * smoothstep(0.08, 0.88, light_dot) * 0.82;
 
 	// Tiny crisp specular highlight on upper-left quadrant of droplet
 	vec2 sp_off = pq - vec2(-r_base * 0.28, -r_base * 0.22);
-	float spec = exp(-dot(sp_off, sp_off) / max(0.00012, r_base * r_base * 0.045));
+	float spec = exp(-dot(sp_off, sp_off) / max(0.00008, r_base * r_base * 0.038));
 
 	// Soft lower internal caustic glow (sky light exiting bottom of water bead)
-	vec2 ca_off = pq - vec2(r_base * 0.14, r_base * 0.30);
-	float caustic = exp(-dot(ca_off, ca_off) / max(0.0005, r_base * r_base * 0.30)) * body * 0.35;
+	vec2 ca_off = pq - vec2(r_base * 0.16, r_base * 0.30);
+	float caustic = exp(-dot(ca_off, ca_off) / max(0.0003, r_base * r_base * 0.26)) * body * 0.54;
 
 	// Soft tapered wet moisture wake trail behind the drop (zero hard sticks!)
-	float trail_len = mix(0.16, 0.50, flow_k) * (0.65 + 0.55 * rnd.y);
+	float trail_len = mix(0.14, 0.44, flow_k) * (0.65 + 0.55 * rnd.y);
 	float trail_along = smoothstep(0.0, r_base * 0.55, along) * (1.0 - smoothstep(r_base * 0.55, trail_len, along));
-	float trail_w = r_base * mix(0.36, 0.14, clamp(along / max(0.05, trail_len), 0.0, 1.0));
-	float trail_x = exp(- (across * across) / max(0.00025, trail_w * trail_w));
+	float trail_w = r_base * mix(0.32, 0.12, clamp(along / max(0.05, trail_len), 0.0, 1.0));
+	float trail_x = exp(-(across * across) / max(0.00016, trail_w * trail_w));
 	// Break trail softly into micro-beads
-	float bead_mod = 0.45 + 0.55 * smoothstep(0.25, 0.85, sin(along * 46.0 + rnd.x * 12.0));
-	float trail = trail_along * trail_x * bead_mod * (0.42 + 0.52 * flow_k);
+	float bead_mod = 0.45 + 0.55 * smoothstep(0.25, 0.85, sin(along * 52.0 + rnd.x * 12.0));
+	float trail = trail_along * trail_x * bead_mod * (0.38 + 0.52 * flow_k);
 
 	float mask = rim_keep * life_fade;
-	float shade = (body * 0.17 + dark_crescent * 0.54) * mask;
-	float sheen = (body * 0.13 + bright_crescent * 0.62 + caustic) * mask;
-	float spec_o = (spec * 0.85 + bright_crescent * 0.32) * mask;
-	return vec4(shade, sheen, spec_o, trail * mask * 0.52);
+	// Favor crisp refraction meniscus & specular glint rims over opaque grey body fill
+	float shade = (body * 0.055 + dark_crescent * 0.44) * mask;
+	float sheen = (body * 0.045 + bright_crescent * 0.74 + caustic) * mask;
+	float spec_o = (spec * 1.12 + bright_crescent * 0.46) * mask;
+	return vec4(shade, sheen, spec_o, trail * mask * 0.44);
 }
 
 // Soft radial high-speed wind-sheared rain streaks radiating from steering-shifted vanishing point
@@ -190,36 +191,41 @@ void fragment() {
 		accum_a = mist_a;
 	}
 
-	// 2. Three multi-scale organic glass raindrop layers + soft radial wind streaks
+	// 2. Three fine multi-scale glass raindrop layers + peripheral 3rd-person mask
 	if (rain_amount > 0.01) {
-		float ck_mul = mix(0.72, 1.0, in_cockpit);
-		vec4 d1 = drop_layer(uv_a, uv01, 7.2, sim_time, speed_factor, 1.0, 0.82, flow_offset, radial_phase, steer_g, steer_roll);
-		vec4 d2 = drop_layer(uv_a, uv01, 9.4, sim_time * 1.18 + 3.1, speed_factor * 1.05, 2.0, 0.68, flow_offset * 1.12, radial_phase * 1.08, steer_g, steer_roll);
-		vec4 d3 = drop_layer(uv_a, uv01, 15.8, sim_time * 0.92 + 7.4, speed_factor * 0.85, 3.0, 0.55, flow_offset * 0.88, radial_phase * 0.82, steer_g, steer_roll);
+		float periph_3p = smoothstep(0.42, 0.92, length((uv01 - vec2(0.5)) * vec2(1.4, 1.0)));
+		float rain_area_mask = mix(periph_3p, 1.0, in_cockpit);
+		float ck_mul = mix(0.16, 1.0, in_cockpit) * rain_area_mask;
+		if (ck_mul > 0.003) {
+			vec4 d1 = drop_layer(uv_a, uv01, 11.5, sim_time, speed_factor, 1.0, 0.86, flow_offset, radial_phase, steer_g, steer_roll);
+			vec4 d2 = drop_layer(uv_a, uv01, 16.0, sim_time * 1.18 + 3.1, speed_factor * 1.05, 2.0, 0.72, flow_offset * 1.12, radial_phase * 1.08, steer_g, steer_roll);
+			vec4 d3 = drop_layer(uv_a, uv01, 24.0, sim_time * 0.92 + 7.4, speed_factor * 0.85, 3.0, 0.58, flow_offset * 0.88, radial_phase * 0.82, steer_g, steer_roll);
 
-		float shade = (d1.x * 0.95 + d2.x * 0.72 + d3.x * 0.48) * rain_amount * ck_mul;
-		float sheen = (d1.y * 0.92 + d2.y * 0.72 + d3.y * 0.48) * rain_amount * ck_mul;
-		float spec = (d1.z * 1.0 + d2.z * 0.75 + d3.z * 0.52) * rain_amount * ck_mul;
-		float trail = (d1.w * 0.90 + d2.w * 0.65 + d3.w * 0.40) * rain_amount * ck_mul;
+			float body_3p_cut = mix(0.18, 1.0, in_cockpit);
+			float shade = (d1.x * 0.88 + d2.x * 0.66 + d3.x * 0.44) * rain_amount * ck_mul * body_3p_cut;
+			float sheen = (d1.y * 0.92 + d2.y * 0.72 + d3.y * 0.48) * rain_amount * ck_mul * mix(0.32, 1.0, in_cockpit);
+			float spec = (d1.z * 1.08 + d2.z * 0.82 + d3.z * 0.58) * rain_amount * ck_mul;
+			float trail = (d1.w * 0.84 + d2.w * 0.60 + d3.w * 0.36) * rain_amount * ck_mul * mix(0.45, 1.0, in_cockpit);
 
-		float r_streak = radial_streak_layer(uv01, radial_phase, speed_factor, steer_g) * rain_amount * ck_mul * 0.24;
+			float r_streak = radial_streak_layer(uv01, radial_phase, speed_factor, steer_g) * rain_amount * ck_mul * 0.24;
 
-		// Composite refractive dark crescent shadow + cool translucent glass bead + crisp specular glint
-		vec3 dark_tint = vec3(0.03, 0.07, 0.14);
-		vec3 water_tint = mix(vec3(0.42, 0.64, 0.84), vec3(0.76, 0.90, 1.0), lightning_flash * 0.65);
-		vec3 spec_tint = mix(vec3(0.84, 0.94, 1.0), vec3(1.0, 1.0, 1.0), lightning_flash);
+			// Composite crisp refractive meniscus + specular glint rims without grey blobs
+			vec3 dark_tint = vec3(0.02, 0.05, 0.11);
+			vec3 water_tint = mix(vec3(0.50, 0.72, 0.92), vec3(0.84, 0.94, 1.0), lightning_flash * 0.65);
+			vec3 spec_tint = mix(vec3(0.88, 0.96, 1.0), vec3(1.0, 1.0, 1.0), lightning_flash);
 
-		float sh_a = clamp(shade * 0.48, 0.0, 0.36);
-		accum_col = mix(accum_col, dark_tint * sh_a, sh_a);
-		accum_a = clamp(accum_a + sh_a * (1.0 - accum_a), 0.0, 1.0);
+			float sh_a = clamp(shade * 0.36, 0.0, 0.24);
+			accum_col = mix(accum_col, dark_tint * sh_a, sh_a);
+			accum_a = clamp(accum_a + sh_a * (1.0 - accum_a), 0.0, 1.0);
 
-		float wt_a = clamp(sheen * 0.38 + trail * 0.28 + r_streak * 0.65, 0.0, 0.42);
-		accum_col += water_tint * wt_a;
-		accum_a = clamp(accum_a + wt_a * (1.0 - accum_a), 0.0, 1.0);
+			float wt_a = clamp(sheen * 0.34 + trail * 0.22 + r_streak * 0.58, 0.0, 0.36);
+			accum_col += water_tint * wt_a;
+			accum_a = clamp(accum_a + wt_a * (1.0 - accum_a), 0.0, 1.0);
 
-		float sp_a = clamp(spec * (0.48 + lightning_flash * 0.42), 0.0, 0.78);
-		accum_col += spec_tint * sp_a;
-		accum_a = clamp(accum_a + sp_a * (1.0 - accum_a), 0.0, 1.0);
+			float sp_a = clamp(spec * (0.58 + lightning_flash * 0.44), 0.0, 0.82);
+			accum_col += spec_tint * sp_a;
+			accum_a = clamp(accum_a + sp_a * (1.0 - accum_a), 0.0, 1.0);
+		}
 	}
 
 	// 3. Smooth radial cyan-blue peripheral boost slipstream (zero box edges!)
@@ -231,14 +237,17 @@ void fragment() {
 		accum_a = clamp(accum_a + b_a * (1.0 - accum_a), 0.0, 1.0);
 	}
 
-	// 4. Silky horizontal anamorphic lens flare + soft bloom halo
+	// 4. Silky Panavision horizontal sapphire anamorphic lens flare + explosion pulse
 	if (flare_intensity > 0.002) {
 		vec2 fp = (uv01 - flare_pos) * vec2(aspect, 1.0);
-		float streak = exp(-abs(fp.y) * 72.0) * exp(-abs(fp.x) * 3.4);
+		float anam_pulse = 0.90 + 0.10 * sin(sim_time * 22.0);
+		float streak_wide = exp(-abs(fp.y) * 92.0) * exp(-abs(fp.x) * 1.95) * anam_pulse;
+		float streak_core = exp(-abs(fp.y) * 58.0) * exp(-abs(fp.x) * 3.8);
 		float core_h = exp(-dot(fp, fp) * 28.0);
-		float halo = exp(-dot(fp, fp) * 7.5) * 0.26;
-		vec3 f_rgb = flare_col * (streak * 0.72 + halo) + vec3(1.0, 0.98, 0.94) * (core_h * 0.82 + streak * 0.25);
-		float f_a = clamp((streak * 0.46 + core_h * 0.44 + halo * 0.32) * flare_intensity, 0.0, 0.68);
+		float halo = exp(-dot(fp, fp) * 7.5) * 0.22;
+		vec3 sapphire = vec3(0.42, 0.78, 1.0);
+		vec3 f_rgb = sapphire * (streak_wide * 0.86) + flare_col * (streak_core * 0.56 + halo) + vec3(1.0, 0.98, 0.94) * (core_h * 0.76 + streak_core * 0.26);
+		float f_a = clamp((streak_wide * 0.42 + streak_core * 0.36 + core_h * 0.40 + halo * 0.26) * flare_intensity, 0.0, 0.68);
 		accum_col += f_rgb * flare_intensity * 0.62;
 		accum_a = clamp(accum_a + f_a * (1.0 - accum_a), 0.0, 1.0);
 	}
@@ -283,13 +292,18 @@ func _ready() -> void:
 func trigger_flare(col: Color, intensity: float = 0.55, norm_pos: Vector2 = Vector2(0.5, 0.48), life: float = 0.36) -> void:
 	if _flares.size() >= 6:
 		_flares.remove_at(0)
+	var sapphire: Color = Color(0.42, 0.78, 1.0)
+	var blended_col: Color = col.lerp(sapphire, 0.28)
 	_flares.append({
-		"col": col,
+		"col": blended_col,
 		"pos": Vector2(clampf(norm_pos.x, 0.05, 0.95), clampf(norm_pos.y, 0.05, 0.95)),
 		"intensity": clampf(intensity, 0.0, 1.0),
 		"age": 0.0,
 		"life": maxf(0.10, life),
 	})
+
+func trigger_explosion_glint(intensity: float = 0.48, norm_pos: Vector2 = Vector2(0.5, 0.48), col: Color = Color(0.42, 0.78, 1.0)) -> void:
+	trigger_flare(col.lerp(Color(0.42, 0.78, 1.0), 0.55), clampf(intensity, 0.0, 0.85), norm_pos, 0.46)
 
 func trigger_rain_preview(cockpit_mode: bool = true, lightning: float = 0.65, steer_yaw: float = 0.55, steer_pitch: float = -0.22, steer_roll: float = 0.28) -> void:
 	_preview_locked = true

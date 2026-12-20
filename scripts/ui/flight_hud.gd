@@ -447,7 +447,7 @@ func _build_pause_overlay() -> void:
 	vb.add_child(_pause_auto_aim_btn)
 
 	_pause_cam_btn = Button.new()
-	_pause_cam_btn.text = "VIEW [C/SEL]: FERN"
+	_pause_cam_btn.text = "VIEW [C/SEL]: FAR"
 	_pause_cam_btn.custom_minimum_size = Vector2(0, 40 if is_mob_p else 36)
 	if is_mob_p:
 		_pause_cam_btn.add_theme_font_size_override("font_size", 13)
@@ -667,7 +667,7 @@ func _build_pause_overlay() -> void:
 	outer_vb.add_child(p_foot)
 
 	var res_btn := Button.new()
-	res_btn.text = "WEITER" if is_mob_p else "WEITER / RESUME [ESC]"
+	res_btn.text = "RESUME" if is_mob_p else "RESUME [ESC]"
 	res_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	res_btn.custom_minimum_size = Vector2(0, 46 if is_mob_p else 40)
 	res_btn.add_theme_font_size_override("font_size", 15 if is_mob_p else 13)
@@ -705,7 +705,7 @@ func _refresh_pause_labels() -> void:
 	if _pause_auto_btn != null:
 		_pause_auto_btn.text = "AUTO-BANK / LEVEL: " + ("ON" if SquadronState.auto_level_roll else "OFF")
 	if _pause_auto_aim_btn != null:
-		var aa_lbl: String = SquadronState.get_mobile_auto_aim_label() if SquadronState.has_method("get_mobile_auto_aim_label") else ("AN" if bool(SquadronState.get("mobile_auto_aim")) else "AUS")
+		var aa_lbl: String = SquadronState.get_mobile_auto_aim_label() if SquadronState.has_method("get_mobile_auto_aim_label") else ("ON" if bool(SquadronState.get("mobile_auto_aim")) else "OFF")
 		_pause_auto_aim_btn.text = "AUTO-AIM: " + aa_lbl
 	if _pause_music_btn != null:
 		_pause_music_btn.text = "MUSIC [M]: OFF" if SquadronState.music_muted else "MUSIC [M]: ON"
@@ -718,7 +718,7 @@ func _refresh_pause_labels() -> void:
 	if _pause_split_layout_btn != null:
 		_pause_split_layout_btn.text = "SPLIT: HORIZONTAL (TOP/BOT)" if SquadronState.splitscreen_layout == "horizontal" else "SPLIT: VERTICAL (LEFT/RIGHT)"
 	if _pause_cam_btn != null:
-		_pause_cam_btn.text = "VIEW [C/SEL]: " + SquadronState.get_cam_mode_label(SquadronState.default_cam_mode) + "  (FERN/NAH/COCKPIT)"
+		_pause_cam_btn.text = "VIEW [C/SEL]: " + SquadronState.get_cam_mode_label(SquadronState.default_cam_mode) + "  (FAR/NEAR/COCKPIT)"
 	if _pause_p1_ctrl_btn != null:
 		_pause_p1_ctrl_btn.text = "P1: " + SquadronState.get_input_device_label(SquadronState.p1_input_device, true)
 	if _pause_p2_ctrl_btn != null:
@@ -862,7 +862,7 @@ func _build_scoreboard_overlay() -> void:
 
 	# PINNED FOOTER with WEITER button
 	_sb_resume_btn = Button.new()
-	_sb_resume_btn.text = "WEITER"
+	_sb_resume_btn.text = "CONTINUE"
 	_sb_resume_btn.custom_minimum_size = Vector2(0, 42 if is_mob_sb else 34)
 	_sb_resume_btn.add_theme_font_size_override("font_size", 14 if is_mob_sb else 12)
 	SwUiTheme.style_button(_sb_resume_btn, false, true)
@@ -1003,7 +1003,7 @@ func _build_respawn_overlay() -> void:
 
 	# PINNED FOOTER with unmistakable WEITER quick-deploy action
 	_respawn_continue_btn = Button.new()
-	_respawn_continue_btn.text = "WEITER (REDEPLOY)"
+	_respawn_continue_btn.text = "CONTINUE (REDEPLOY)"
 	_respawn_continue_btn.custom_minimum_size = Vector2(0, 44 if is_mob_r else 38)
 	_respawn_continue_btn.add_theme_font_size_override("font_size", 14 if is_mob_r else 12)
 	_respawn_continue_btn.focus_mode = Control.FOCUS_ALL
@@ -1012,7 +1012,7 @@ func _build_respawn_overlay() -> void:
 	vb.add_child(_respawn_continue_btn)
 
 	_respawn_hint_lbl = Label.new()
-	_respawn_hint_lbl.text = "TAP SHIP OR WEITER TO REDEPLOY  |  HERO CRAFT IN USE ARE LOCKED"
+	_respawn_hint_lbl.text = "TAP SHIP OR CONTINUE TO REDEPLOY  |  HERO CRAFT IN USE ARE LOCKED"
 	_respawn_hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_respawn_hint_lbl.add_theme_font_size_override("font_size", 10)
 	_respawn_hint_lbl.add_theme_color_override("font_color", SwUiTheme.TEXT_MUTED)
@@ -1120,7 +1120,7 @@ func open_respawn_picker(available_ships: Array, current_ship_id: String, locked
 		SwUiTheme.style_button(first_unlocked, true, false)
 	if _respawn_continue_btn != null:
 		var dspec: Dictionary = ShipCatalog.get_ship(_respawn_default_sid)
-		_respawn_continue_btn.text = "WEITER  (%s)" % str(dspec.get("name", _respawn_default_sid)).to_upper()
+		_respawn_continue_btn.text = "CONTINUE  (%s)" % str(dspec.get("name", _respawn_default_sid)).to_upper()
 
 	_respawn_open = true
 	_respawn_overlay.visible = true

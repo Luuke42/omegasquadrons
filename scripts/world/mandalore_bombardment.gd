@@ -103,8 +103,8 @@ void fragment() {
 	float n2_val = fbm_billow(p_n * 4.90 + vec2(n1 * 0.85, -n1 * 0.65) - flow * 1.15 + vec2(3.7, -2.1), mobile_mode);
 	// Ridged cellular fissures tearing through boiling volcanic soot crust
 	float ridge = 1.0 - abs(n2_val * 2.0 - 1.0);
-	float fissure = pow(max(ridge, 0.0), 2.15) * (0.42 + 0.58 * n1);
-	float billow_lobe = clamp(0.54 + n1 * 0.68 + (n2_val - 0.5) * 0.42, 0.0, 1.38);
+	float fissure = pow(max(ridge, 0.0), 3.10) * (0.38 + 0.62 * n1);
+	float billow_lobe = clamp(0.56 + n1 * 0.66 + (n2_val - 0.5) * 0.42, 0.0, 1.38);
 
 	// Strictly ascending smoothstep bounds hitting 0.0 well before r = 0.85 (zero quad edges!)
 	float r_turb = r + (0.5 - n1) * 0.14 + (0.5 - n2_val) * 0.07;
@@ -117,32 +117,29 @@ void fragment() {
 	}
 
 	// Photorealistic Night of a Thousand Tears contrast:
-	// Dark opaque charcoal soot wraps outer rims/tops while blinding plasma fissures blaze inside & underneath.
-	float inner_mask = 1.0 - smoothstep(0.10, 0.64, r_turb);
-	float under_glow = clamp(-p.y * 0.62 + 0.38, 0.0, 1.0) * (1.0 - smoothstep(0.22, 0.78, r));
-	float top_cool = clamp(p.y * 0.55 + 0.45, 0.0, 1.0);
-	float kind_heat_mul = puff_kind < 0.5 ? 0.62 : (puff_kind > 1.5 ? 0.78 : 1.0);
-	float t_local = clamp(
-		heat * kind_heat_mul * (inner_mask * 0.76 + under_glow * 0.44 + fissure * 0.74)
-		- (1.0 - inner_mask) * 0.44
-		- top_cool * 0.22,
-		0.0,
-		1.25
-	);
+	// Deep dark-charcoal volcanic soot crust wraps outer billowing lobes while incandescent
+	// white-orange furnace vents blaze tightly through fissures at the stem and cap underside.
+	float inner_mask = 1.0 - smoothstep(0.08, 0.56, r_turb);
+	float under_glow = clamp(-p.y * 0.78 + 0.28, 0.0, 1.0) * (1.0 - smoothstep(0.18, 0.72, r));
+	float top_cool = clamp(p.y * 0.65 + 0.42, 0.0, 1.0);
+	float vent_bias = puff_kind < 0.5 ? 1.05 : (puff_kind > 1.5 ? 0.48 : 0.86);
+	float furnace_core = inner_mask * 0.58 + under_glow * (puff_kind > 1.5 ? 0.24 : 0.66) + fissure * 0.96;
+	float soot_crust = (1.0 - inner_mask) * 0.62 + top_cool * 0.36;
+	float t_local = clamp(heat * vent_bias * furnace_core - soot_crust, 0.0, 1.32);
 
-	vec3 c_soot_dark = vec3(0.06, 0.052, 0.052);
-	vec3 c_soot_rim = vec3(0.15, 0.125, 0.115);
-	vec3 c_crimson = vec3(0.46, 0.092, 0.022);
-	vec3 c_molten = vec3(1.50, 0.48, 0.08);
-	vec3 c_plasma = vec3(2.40, 1.90, 1.05);
+	vec3 c_soot_dark = vec3(0.05, 0.04, 0.04);
+	vec3 c_soot_rim = vec3(0.11, 0.092, 0.085);
+	vec3 c_crimson = vec3(0.52, 0.075, 0.015);
+	vec3 c_molten = vec3(1.68, 0.46, 0.05);
+	vec3 c_plasma = vec3(2.85, 2.24, 1.32);
 
-	vec3 soot = mix(c_soot_dark, c_soot_rim, clamp(n1 * 0.72 + top_cool * 0.28, 0.0, 1.0));
-	vec3 col = mix(soot, c_crimson, smoothstep(0.10, 0.34, t_local));
-	col = mix(col, c_molten, smoothstep(0.34, 0.64, t_local));
-	col = mix(col, c_plasma, smoothstep(0.64, 0.96, t_local));
+	vec3 soot = mix(c_soot_dark, c_soot_rim, clamp(n1 * 0.62 + top_cool * 0.22, 0.0, 1.0));
+	vec3 col = mix(soot, c_crimson, smoothstep(0.22, 0.44, t_local));
+	col = mix(col, c_molten, smoothstep(0.44, 0.68, t_local));
+	col = mix(col, c_plasma, smoothstep(0.68, 0.98, t_local));
 
-	// Keep outer soot dark & brooding (1.0x); push only hot fissures into crisp HDR bloom
-	float hdr_gain = 1.0 + smoothstep(0.56, 1.06, t_local) * 1.15;
+	// Keep outer charcoal soot brooding & dense (1.0x); push incandescent furnace vents into crisp HDR bloom
+	float hdr_gain = 1.0 + smoothstep(0.58, 1.04, t_local) * 1.28;
 	ALBEDO = col * hdr_gain;
 	ALPHA = clamp(alpha_final, 0.0, 0.96);
 }
@@ -438,6 +435,8 @@ var _mist_mats: Array[ShaderMaterial] = []
 var _sim_t: float = 0.0
 var _boom_sfx_cd: float = 0.0
 var _is_setup: bool = false
+var _distant_uniform_cache: Dictionary = {}
+var _distant_uniform_cached_shader: Shader = null
 
 func setup(
 	battle_scene: Node,
@@ -589,6 +588,21 @@ func _init_shared_resources() -> void:
 		_shared_bomb_trail_mesh.cap_top = false
 		_shared_bomb_trail_mesh.cap_bottom = false
 
+func _set_distant_param_safe(mat: ShaderMaterial, param_name: String, val: Variant) -> void:
+	if mat == null or mat.shader == null:
+		return
+	if _distant_uniform_cached_shader != mat.shader:
+		_distant_uniform_cached_shader = mat.shader
+		_distant_uniform_cache.clear()
+		var ulist: Array = mat.shader.get_shader_uniform_list()
+		for u in ulist:
+			if u is Dictionary:
+				var uname: String = str((u as Dictionary).get("name", ""))
+				if not uname.is_empty():
+					_distant_uniform_cache[uname] = true
+	if _distant_uniform_cache.has(param_name):
+		mat.set_shader_parameter(param_name, val)
+
 func _tint_orbital_isd(node: Node, hull_tint: Color) -> void:
 	if node is MeshInstance3D:
 		var mi := node as MeshInstance3D
@@ -628,6 +642,10 @@ func _tint_orbital_isd(node: Node, hull_tint: Color) -> void:
 					var atmo_mat: ShaderMaterial = CinemaFX.make_distant_atmo_ship_material(
 						src_std, Color(0.24, 0.16, 0.14), 0.56, 0.58, 0.54
 					)
+					_set_distant_param_safe(atmo_mat, "under_bounce_col", Color(1.0, 0.42, 0.12))
+					_set_distant_param_safe(atmo_mat, "under_bounce_e", 1.15)
+					_set_distant_param_safe(atmo_mat, "win_col", Color(1.0, 0.88, 0.65))
+					_set_distant_param_safe(atmo_mat, "win_strength", 0.85)
 					mi.set_surface_override_material(s, atmo_mat)
 	for ch in node.get_children():
 		_tint_orbital_isd(ch, hull_tint)

@@ -1,7 +1,7 @@
 extends Node
 
 # Persistent state, flight settings, 2-player splitscreen config & multiplayer room context
-# for Omega Squadrons (v0.17.7). Strictly 7-bit ASCII.
+# for Omega Squadrons (v0.18.0). Strictly 7-bit ASCII.
 
 signal active_input_mode_changed(new_mode: String)
 signal mobile_settings_changed()
@@ -27,7 +27,7 @@ const REAL_CONTROLLER_TOKENS: Array[String] = [
 	"nintendo",
 ]
 
-var app_version: String = "0.17.7"
+var app_version: String = "0.18.0"
 var music_muted: bool = false
 var fullscreen_enabled: bool = true
 var mobile_preview_enabled: bool = false
@@ -230,7 +230,7 @@ func toggle_mobile_auto_aim() -> bool:
 	return mobile_auto_aim
 
 func get_mobile_auto_aim_label() -> String:
-	return "AN" if mobile_auto_aim else "AUS"
+	return "ON" if mobile_auto_aim else "OFF"
 
 func _ensure_fade_overlay() -> void:
 	if _fade_layer != null and is_instance_valid(_fade_layer) and _fade_rect != null and is_instance_valid(_fade_rect):
@@ -460,8 +460,8 @@ func get_display_version() -> String:
 func get_input_device_options() -> Array[Dictionary]:
 	var connected := Input.get_connected_joypads()
 	var opts: Array[Dictionary] = [
-		{"id": "kbm", "short_label": "KB + MAUS", "full_label": "Keyboard + Maus (WASD)", "connected": true},
-		{"id": "kb2", "short_label": "KB 2 (IJKL)", "full_label": "Tastatur 2 (IJKL / Num)", "connected": true},
+		{"id": "kbm", "short_label": "KB + MOUSE", "full_label": "Keyboard + Mouse (WASD)", "connected": true},
+		{"id": "kb2", "short_label": "KB 2 (IJKL)", "full_label": "Keyboard 2 (IJKL / Num)", "connected": true},
 	]
 	for jid in range(4):
 		var is_conn: bool = (jid in connected)
@@ -478,7 +478,7 @@ func get_input_device_options() -> Array[Dictionary]:
 				short_l = "PAD %d (SW)" % (jid + 1)
 			else:
 				short_l = "PAD %d*" % (jid + 1)
-		var full_l := ("Controller %d: %s" % [jid + 1, raw_name]) if is_conn else ("Controller %d (frei)" % (jid + 1))
+		var full_l := ("Controller %d: %s" % [jid + 1, raw_name]) if is_conn else ("Controller %d (free)" % (jid + 1))
 		opts.append({"id": "pad%d" % jid, "short_label": short_l, "full_label": full_l, "connected": is_conn})
 	return opts
 
@@ -511,8 +511,8 @@ func get_cam_mode_label(mode: int) -> String:
 	if mode == 2:
 		return "COCKPIT"
 	if mode == 1:
-		return "NAH"
-	return "FERN"
+		return "NEAR"
+	return "FAR"
 
 func cycle_default_cam_mode(player_idx: int = 0) -> int:
 	var cur := p2_cam_mode if player_idx == 1 else default_cam_mode

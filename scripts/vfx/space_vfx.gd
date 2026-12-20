@@ -13,19 +13,113 @@ shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, cull_disabled, fog_disabled;
 
 uniform float progress = 0.0;
+uniform float intensity = 1.0;
 uniform vec3 ring_col : source_color = vec3(1.0, 0.72, 0.34);
 
 void fragment() {
 	vec2 p = UV * 2.0 - vec2(1.0);
 	float r = length(p);
-	float band = exp(-pow((r - 0.80) / 0.085, 2.0));
-	float inner = exp(-pow((r - 0.68) / 0.12, 2.0)) * 0.35;
+	float band = exp(-pow((r - 0.84) / 0.062, 2.0));
+	float inner = exp(-pow((r - 0.73) / 0.105, 2.0)) * 0.32;
 	float edge_cut = 1.0 - smoothstep(0.92, 1.0, r);
-	float fade_out = pow(1.0 - clamp(progress, 0.0, 1.0), 1.65);
-	float e = (band * 1.45 + inner) * edge_cut * fade_out;
-	vec3 col = mix(ring_col, vec3(1.0, 0.96, 0.86), clamp(band * 0.62, 0.0, 0.88));
-	ALBEDO = col * e * 2.8;
-	ALPHA = clamp(e, 0.0, 0.85);
+	float fade_out = pow(max(0.0, 1.0 - clamp(progress, 0.0, 1.0)), 1.55);
+	float e = (band * 1.55 + inner) * edge_cut * fade_out * intensity;
+	if (e < 0.003) {
+		discard;
+	}
+	vec3 col = mix(ring_col, vec3(1.0, 0.96, 0.86), clamp(band * 0.65, 0.0, 0.88));
+	ALBEDO = col * e * 3.0;
+	ALPHA = clamp(e, 0.0, 0.88);
+}
+"""
+
+const ANAMORPHIC_GLINT_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, fog_disabled;
+
+uniform vec3 glint_col : source_color = vec3(1.0, 0.92, 0.74);
+uniform float gain = 4.5;
+uniform float fade = 1.0;
+
+void vertex() {
+	float sx = length(MODEL_MATRIX[0].xyz);
+	float sy = length(MODEL_MATRIX[1].xyz);
+	vec3 right_w = INV_VIEW_MATRIX[0].xyz;
+	vec3 up_w = INV_VIEW_MATRIX[1].xyz;
+	vec3 back_w = INV_VIEW_MATRIX[2].xyz;
+	vec3 inst_pos = MODEL_MATRIX[3].xyz;
+	mat4 bm = mat4(
+		vec4(right_w * sx, 0.0),
+		vec4(up_w * sy, 0.0),
+		vec4(back_w, 0.0),
+		vec4(inst_pos, 1.0)
+	);
+	MODELVIEW_MATRIX = VIEW_MATRIX * bm;
+}
+
+void fragment() {
+	vec2 p = UV * 2.0 - vec2(1.0);
+	float r = length(p);
+	float h_bar = exp(-abs(p.y) * 7.8) * exp(-abs(p.x) * 2.25);
+	float core = exp(-p.x * p.x * 26.0 - p.y * p.y * 12.0);
+	float edge = (1.0 - smoothstep(0.68, 0.99, abs(p.x))) * (1.0 - smoothstep(0.55, 0.98, abs(p.y)));
+	float e = (h_bar * 1.35 + core * 1.65) * edge * fade;
+	if (e < 0.004) {
+		discard;
+	}
+	vec3 col = mix(glint_col, vec3(1.0, 0.99, 0.96), clamp(core * 0.88 + h_bar * 0.35, 0.0, 0.95));
+	ALBEDO = col * e * gain;
+	ALPHA = clamp(e, 0.0, 0.96);
+}
+"""
+
+const SPARK_NEEDLE_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, fog_disabled;
+
+uniform float heat = 1.0;
+uniform float gain = 6.2;
+
+void fragment() {
+	float across = abs(UV.x * 2.0 - 1.0);
+	float along = clamp(UV.y, 0.0, 1.0);
+	float head_tip = smoothstep(0.0, 0.14, along);
+	float tail_fade = pow(max(0.0, 1.0 - along), 1.65);
+	float cross_g = exp(-across * across * 6.5);
+	float e = head_tip * tail_fade * cross_g * clamp(heat * 1.25, 0.0, 1.0);
+	if (e < 0.004) {
+		discard;
+	}
+	vec3 c_red = vec3(1.0, 0.24, 0.04);
+	vec3 c_amb = vec3(1.0, 0.68, 0.18);
+	vec3 c_wht = vec3(1.0, 0.97, 0.88);
+	vec3 col = mix(c_red, c_amb, smoothstep(0.12, 0.55, heat));
+	col = mix(col, c_wht, smoothstep(0.55, 0.95, heat) * (1.0 - along * 0.55));
+	ALBEDO = col * e * gain;
+	ALPHA = clamp(e, 0.0, 0.96);
+}
+"""
+
+const SHARD_MOLTEN_SHADER := """
+shader_type spatial;
+render_mode blend_mix, depth_draw_opaque, cull_disabled;
+
+uniform float molten_heat = 1.0;
+
+varying float v_edge_k;
+
+void vertex() {
+	v_edge_k = clamp(length(VERTEX.xz) * 1.85, 0.0, 1.0);
+}
+
+void fragment() {
+	float edge_m = smoothstep(0.42, 0.92, v_edge_k);
+	float glow = edge_m * clamp(molten_heat, 0.0, 1.0);
+	ALBEDO = vec3(0.09, 0.085, 0.085);
+	METALLIC = 0.68;
+	ROUGHNESS = mix(0.52, 0.28, glow);
+	vec3 edge_col = mix(vec3(0.95, 0.20, 0.03), vec3(1.0, 0.64, 0.14), smoothstep(0.35, 0.95, molten_heat));
+	EMISSION = edge_col * glow * (3.6 * molten_heat);
 }
 """
 
@@ -34,21 +128,33 @@ shader_type spatial;
 render_mode unshaded, blend_add, cull_disabled, depth_draw_never, fog_disabled;
 
 uniform vec3 bolt_col : source_color = vec3(1.0, 0.22, 0.16);
-uniform vec3 core_col : source_color = vec3(1.0, 0.98, 0.94);
+uniform vec3 core_col : source_color = vec3(1.0, 0.99, 0.96);
 uniform float gain = 4.6;
-uniform float core_pow = 14.0;
-uniform float sheath_pow = 3.2;
+uniform float core_scale = 8.4;
+uniform float sheath_scale = 3.6;
+
+void vertex() {
+	vec3 world_v = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	float cam_d = length(world_v - CAMERA_POSITION_WORLD);
+	float min_expand = clamp(cam_d * 0.0018, 0.0, 1.6);
+	float xy_len = length(VERTEX.xy);
+	if (xy_len > 0.0001) {
+		vec2 rad_dir = VERTEX.xy / xy_len;
+		float sx = max(length(MODEL_MATRIX[0].xyz), 0.01);
+		VERTEX.xy += rad_dir * (min_expand / sx);
+	}
+}
 
 void fragment() {
-	float across = abs(UV.x * 2.0 - 1.0);
+	float across = abs(UV.x - 0.5);
 	float along = clamp(UV.y, 0.0, 1.0);
-	float end_taper = smoothstep(0.0, 0.10, along) * (1.0 - smoothstep(0.88, 1.0, along));
-	float core = exp(-across * across * core_pow);
-	float sheath = exp(-across * across * sheath_pow);
-	float ripple = 0.94 + 0.06 * sin(along * 22.0 - TIME * 40.0);
-	vec3 col = mix(bolt_col, core_col, core * 0.92);
-	ALBEDO = col * (sheath * 0.56 + core * 1.25) * gain * end_taper * ripple;
-	ALPHA = clamp((sheath * 0.82 + core * 0.55) * end_taper, 0.0, 1.0);
+	float end_taper = smoothstep(0.0, 0.09, along) * (1.0 - smoothstep(0.88, 1.0, along));
+	float core_mask = exp(-pow(across * core_scale, 2.0));
+	float sheath = exp(-pow(across * sheath_scale, 2.0));
+	float shimmer = 0.96 + 0.04 * sin(along * 16.0 - TIME * 34.0);
+	vec3 col = mix(bolt_col, core_col, clamp(core_mask * 0.72, 0.0, 0.92));
+	ALBEDO = col * (sheath * 0.62 + core_mask * 1.32) * gain * end_taper * shimmer;
+	ALPHA = clamp((sheath * 0.85 + core_mask * 0.55) * end_taper, 0.0, 1.0);
 }
 """
 
@@ -151,6 +257,7 @@ uniform sampler2D pyro_tex : source_color, filter_linear_mipmap, repeat_disable;
 uniform float frame_f = 0.0;
 uniform float emission_gain = 4.2;
 uniform float opacity = 1.0;
+uniform float cool_t = 0.0;
 uniform vec3 tint_col : source_color = vec3(1.0, 0.72, 0.36);
 
 void vertex() {
@@ -192,9 +299,16 @@ void fragment() {
 	vec4 s1 = texture(pyro_tex, uv1);
 	vec4 tex = mix(s0, s1, blend_t);
 	float lum = dot(tex.rgb, vec3(0.35, 0.50, 0.15));
-	float hot = smoothstep(0.18, 0.78, lum);
-	vec3 col = mix(tex.rgb * 0.65, tex.rgb * tint_col * emission_gain, hot);
-	ALBEDO = col;
+	float r_c = length(UV * 2.0 - vec2(1.0));
+	float radial_cool = smoothstep(0.20, 0.86, r_c);
+	float crack = clamp(lum * (1.22 - radial_cool * 0.62) - cool_t * 0.46, 0.0, 1.0);
+	vec3 soot_crust = vec3(0.06, 0.05, 0.05);
+	vec3 mid_ember = mix(vec3(0.92, 0.26, 0.04), tint_col * 1.35, 0.45);
+	vec3 hot_core = mix(vec3(1.0, 0.84, 0.36), tint_col * 1.2 + vec3(0.42), 0.24) * 3.2;
+	vec3 col = mix(soot_crust, mid_ember, smoothstep(0.14, 0.46, crack));
+	col = mix(col, hot_core, smoothstep(0.46, 0.80, crack));
+	float hdr_scale = 0.85 + smoothstep(0.40, 0.85, crack) * clamp(emission_gain * 0.26, 0.0, 1.15);
+	ALBEDO = col * hdr_scale;
 	ALPHA = clamp(tex.a * opacity, 0.0, 0.96);
 }
 """
@@ -316,17 +430,88 @@ var _muzzle_ray_mesh: QuadMesh
 var _torp_inner_mesh: SphereMesh
 var _torp_halo_mesh: SphereMesh
 var _torp_plume_mesh: CylinderMesh
-var _spark_mesh: BoxMesh
-var _shard_mesh: BoxMesh
+var _spark_mesh: ArrayMesh
+var _shard_mesh: ArrayMesh
 var _quad_mesh: QuadMesh
-var _spark_mat: StandardMaterial3D
-var _shard_mat: StandardMaterial3D
+var _shock_plane_mesh: PlaneMesh
 var _pyro_shader: Shader
 var _soot_shader: Shader
 var _shock_shader: Shader = null
+var _anam_glint_shader: Shader = null
+var _spark_shader: Shader = null
+var _shard_shader: Shader = null
+var _shield_ripple_shader: Shader = null
+var _shield_ripples: Array[Dictionary] = []
+var _shield_ripple_cursor: int = 0
 var _pyro_tex: Texture2D = null
 var _puff_tex: Texture2D = null
 const TORPEDO_TRAIL_MAX: int = 24
+const SHIELD_RIPPLE_POOL_SIZE: int = 16
+const SHIELD_RIPPLE_SHADER_PATH: String = "res://assets/shaders/capital_shield_ripple.gdshader"
+
+func _build_spark_needle_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var hw: float = 0.14
+	var tail_w: float = 0.03
+	for deg in [0.0, 90.0]:
+		var ang: float = deg_to_rad(deg)
+		var rx: float = cos(ang)
+		var ry: float = sin(ang)
+		var p_h0 := Vector3(-rx * hw, -ry * hw, 0.0)
+		var p_h1 := Vector3(rx * hw, ry * hw, 0.0)
+		var p_t0 := Vector3(-rx * tail_w, -ry * tail_w, 1.0)
+		var p_t1 := Vector3(rx * tail_w, ry * tail_w, 1.0)
+		var n := Vector3(-ry, rx, 0.0)
+		st.set_normal(n); st.set_uv(Vector2(0.0, 0.0)); st.add_vertex(p_h0)
+		st.set_normal(n); st.set_uv(Vector2(1.0, 0.0)); st.add_vertex(p_h1)
+		st.set_normal(n); st.set_uv(Vector2(1.0, 1.0)); st.add_vertex(p_t1)
+		st.set_normal(n); st.set_uv(Vector2(0.0, 0.0)); st.add_vertex(p_h0)
+		st.set_normal(n); st.set_uv(Vector2(1.0, 1.0)); st.add_vertex(p_t1)
+		st.set_normal(n); st.set_uv(Vector2(0.0, 1.0)); st.add_vertex(p_t0)
+	return st.commit()
+
+func _build_torn_shard_mesh() -> ArrayMesh:
+	# Irregular beveled armor hull shard (torn trapezoidal plate, zero plain boxes)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var ring: Array[Vector2] = [
+		Vector2(-0.42, -0.48),
+		Vector2(0.36, -0.52),
+		Vector2(0.54, 0.08),
+		Vector2(0.22, 0.56),
+		Vector2(-0.34, 0.42),
+		Vector2(-0.52, -0.06),
+	]
+	var cnt: int = ring.size()
+	var top_c := Vector3(0.0, 0.11, 0.0)
+	var bot_c := Vector3(0.0, -0.11, 0.0)
+	var bevel_top: float = 0.065
+	var bevel_bot: float = -0.065
+	for i in range(cnt):
+		var a2: Vector2 = ring[i]
+		var b2: Vector2 = ring[(i + 1) % cnt]
+		var t_a := Vector3(a2.x * 0.78, 0.11, a2.y * 0.78)
+		var t_b := Vector3(b2.x * 0.78, 0.11, b2.y * 0.78)
+		var e_at := Vector3(a2.x, bevel_top, a2.y)
+		var e_bt := Vector3(b2.x, bevel_top, b2.y)
+		var e_ab := Vector3(a2.x, bevel_bot, a2.y)
+		var e_bb := Vector3(b2.x, bevel_bot, b2.y)
+		var b_a := Vector3(a2.x * 0.78, -0.11, a2.y * 0.78)
+		var b_b := Vector3(b2.x * 0.78, -0.11, b2.y * 0.78)
+		# Top cap & bevel
+		st.add_vertex(top_c); st.add_vertex(t_a); st.add_vertex(t_b)
+		st.add_vertex(t_a); st.add_vertex(e_at); st.add_vertex(e_bt)
+		st.add_vertex(t_a); st.add_vertex(e_bt); st.add_vertex(t_b)
+		# Torn rim
+		st.add_vertex(e_at); st.add_vertex(e_ab); st.add_vertex(e_bb)
+		st.add_vertex(e_at); st.add_vertex(e_bb); st.add_vertex(e_bt)
+		# Bottom bevel & cap
+		st.add_vertex(e_ab); st.add_vertex(b_a); st.add_vertex(b_b)
+		st.add_vertex(e_ab); st.add_vertex(b_b); st.add_vertex(e_bb)
+		st.add_vertex(bot_c); st.add_vertex(b_b); st.add_vertex(b_a)
+	st.generate_normals()
+	return st.commit()
 
 func _build_crossed_bolt_mesh(bolt_len: float, bolt_w: float, z_start: float = 0.0) -> ArrayMesh:
 	var st := SurfaceTool.new()
@@ -351,38 +536,38 @@ func _build_crossed_bolt_mesh(bolt_len: float, bolt_w: float, z_start: float = 0
 	return st.commit()
 
 func _ready() -> void:
-	_bolt_outer_mesh = _build_crossed_bolt_mesh(36.0, 1.22, 0.0)
-	_bolt_core_mesh = _build_crossed_bolt_mesh(34.0, 0.46, -1.0)
+	_bolt_outer_mesh = _build_crossed_bolt_mesh(36.0, 1.89, 0.0)
+	_bolt_core_mesh = _build_crossed_bolt_mesh(34.0, 0.68, -1.0)
 	_muzzle_sphere_mesh = SphereMesh.new()
 	_muzzle_sphere_mesh.radius = 0.42
 	_muzzle_sphere_mesh.height = 0.84
-	_muzzle_sphere_mesh.radial_segments = 10
-	_muzzle_sphere_mesh.rings = 6
+	_muzzle_sphere_mesh.radial_segments = 16
+	_muzzle_sphere_mesh.rings = 8
 	_muzzle_ray_mesh = QuadMesh.new()
 	_muzzle_ray_mesh.size = Vector2(2.6, 2.6)
 	_torp_inner_mesh = SphereMesh.new()
 	_torp_inner_mesh.radius = 0.85
 	_torp_inner_mesh.height = 1.70
-	_torp_inner_mesh.radial_segments = 14
+	_torp_inner_mesh.radial_segments = 16
 	_torp_inner_mesh.rings = 10
 	_torp_halo_mesh = SphereMesh.new()
 	_torp_halo_mesh.radius = 2.15
 	_torp_halo_mesh.height = 4.30
-	_torp_halo_mesh.radial_segments = 14
+	_torp_halo_mesh.radial_segments = 16
 	_torp_halo_mesh.rings = 10
 	_torp_plume_mesh = CylinderMesh.new()
 	_torp_plume_mesh.top_radius = 0.04
 	_torp_plume_mesh.bottom_radius = 0.56
 	_torp_plume_mesh.height = 8.5
-	_torp_plume_mesh.radial_segments = 12
+	_torp_plume_mesh.radial_segments = 16
 	_torp_plume_mesh.cap_top = false
 	_torp_plume_mesh.cap_bottom = false
-	_spark_mesh = BoxMesh.new()
-	_spark_mesh.size = Vector3(0.12, 0.12, 2.8)
-	_shard_mesh = BoxMesh.new()
-	_shard_mesh.size = Vector3(0.65, 0.18, 0.85)
+	_spark_mesh = _build_spark_needle_mesh()
+	_shard_mesh = _build_torn_shard_mesh()
 	_quad_mesh = QuadMesh.new()
 	_quad_mesh.size = Vector2(1.0, 1.0)
+	_shock_plane_mesh = PlaneMesh.new()
+	_shock_plane_mesh.size = Vector2(2.0, 2.0)
 
 	_torp_trail_mat = StandardMaterial3D.new()
 	_torp_trail_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -392,21 +577,6 @@ func _ready() -> void:
 	_torp_trail_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_torp_trail_mat.vertex_color_use_as_albedo = true
 	_torp_trail_mat.disable_fog = true
-
-	_spark_mat = StandardMaterial3D.new()
-	_spark_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_spark_mat.albedo_color = Color(1.0, 0.86, 0.44)
-	_spark_mat.emission_enabled = true
-	_spark_mat.emission = Color(1.0, 0.72, 0.24)
-	_spark_mat.emission_energy_multiplier = 6.2
-
-	_shard_mat = StandardMaterial3D.new()
-	_shard_mat.albedo_color = Color(0.10, 0.09, 0.09)
-	_shard_mat.metallic = 0.72
-	_shard_mat.roughness = 0.48
-	_shard_mat.emission_enabled = true
-	_shard_mat.emission = Color(1.0, 0.36, 0.08)
-	_shard_mat.emission_energy_multiplier = 1.6
 
 	_bolt_shader = Shader.new()
 	_bolt_shader.code = LASER_BOLT_SHADER
@@ -420,11 +590,82 @@ func _ready() -> void:
 	_pyro_shader.code = PYRO_FLIPBOOK_SHADER
 	_soot_shader = Shader.new()
 	_soot_shader.code = SOOT_BILLBOARD_SHADER
+	_shock_shader = Shader.new()
+	_shock_shader.code = EXPLOSION_SHOCK_SHADER
+	_anam_glint_shader = Shader.new()
+	_anam_glint_shader.code = ANAMORPHIC_GLINT_SHADER
+	_spark_shader = Shader.new()
+	_spark_shader.code = SPARK_NEEDLE_SHADER
+	_shard_shader = Shader.new()
+	_shard_shader.code = SHARD_MOLTEN_SHADER
 	_seismic_shader = Shader.new()
 	_seismic_shader.code = SEISMIC_RING_SHADER
 	_comp_beam_shader = Shader.new()
 	_comp_beam_shader.code = COMP_BEAM_SHADER
+	_init_shield_ripple_pool()
 	_ensure_vfx_textures()
+
+func _init_shield_ripple_pool() -> void:
+	if _shield_ripple_shader == null:
+		if ResourceLoader.exists(SHIELD_RIPPLE_SHADER_PATH):
+			var loaded_sh: Resource = ResourceLoader.load(SHIELD_RIPPLE_SHADER_PATH)
+			if loaded_sh is Shader:
+				_shield_ripple_shader = loaded_sh as Shader
+		if _shield_ripple_shader == null:
+			_shield_ripple_shader = _shock_shader
+	_shield_ripples.clear()
+	_shield_ripple_cursor = 0
+	for i in range(SHIELD_RIPPLE_POOL_SIZE):
+		var mi: MeshInstance3D = MeshInstance3D.new()
+		mi.name = "CapitalShieldRipple_%d" % i
+		mi.mesh = _quad_mesh
+		var smat: ShaderMaterial = ShaderMaterial.new()
+		smat.shader = _shield_ripple_shader
+		smat.set_shader_parameter("progress", 0.0)
+		smat.set_shader_parameter("shield_col", Color(0.22, 0.78, 1.0))
+		mi.material_override = smat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.visible = false
+		add_child(mi)
+		_shield_ripples.append({
+			"node": mi,
+			"mat": smat,
+			"active": false,
+			"t": 0.0,
+			"dur": 0.42,
+			"radius": 24.0,
+		})
+
+func spawn_shield_ripple(pos: Vector3, normal: Vector3, radius: float, col: Color = Color(0.22, 0.78, 1.0)) -> void:
+	if _shield_ripples.is_empty():
+		_init_shield_ripple_pool()
+	if _shield_ripples.is_empty():
+		return
+	var slot: Dictionary = _shield_ripples[_shield_ripple_cursor]
+	_shield_ripple_cursor = (_shield_ripple_cursor + 1) % _shield_ripples.size()
+
+	var n_dir: Vector3 = normal.normalized()
+	if n_dir.length_squared() < 0.0001:
+		n_dir = Vector3.UP
+	var ref_up: Vector3 = Vector3.UP if absf(n_dir.y) < 0.96 else Vector3.RIGHT
+	var right_v: Vector3 = ref_up.cross(n_dir).normalized()
+	var up_v: Vector3 = n_dir.cross(right_v).normalized()
+	var b: Basis = Basis(right_v, up_v, n_dir).orthonormalized()
+
+	var mi: MeshInstance3D = slot["node"] as MeshInstance3D
+	var smat: ShaderMaterial = slot["mat"] as ShaderMaterial
+	var eff_r: float = clampf(radius, 6.0, 95.0)
+	mi.global_transform = Transform3D(b, pos + n_dir * 1.15)
+	var init_s: float = eff_r * 0.35 * 2.0
+	mi.scale = Vector3(init_s, init_s, 1.0)
+	mi.visible = true
+	smat.set_shader_parameter("progress", 0.0)
+	smat.set_shader_parameter("shield_col", col)
+
+	slot["active"] = true
+	slot["t"] = 0.0
+	slot["dur"] = 0.42
+	slot["radius"] = eff_r
 
 func _col_key(col: Color) -> String:
 	return "%d_%d_%d" % [int(roundf(col.r * 20.0)), int(roundf(col.g * 20.0)), int(roundf(col.b * 20.0))]
@@ -435,10 +676,10 @@ func _get_bolt_mats(col: Color) -> Array[ShaderMaterial]:
 		var om := ShaderMaterial.new()
 		om.shader = _bolt_shader
 		om.set_shader_parameter("bolt_col", col)
-		om.set_shader_parameter("core_col", col.lerp(Color(1.0, 0.99, 0.96), 0.72))
+		om.set_shader_parameter("core_col", col.lerp(Color(1.0, 0.99, 0.96), 0.80))
 		om.set_shader_parameter("gain", 4.6)
-		om.set_shader_parameter("core_pow", 14.0)
-		om.set_shader_parameter("sheath_pow", 3.2)
+		om.set_shader_parameter("core_scale", 8.2)
+		om.set_shader_parameter("sheath_scale", 3.6)
 		_bolt_mat_cache[key] = om
 
 		var cm := ShaderMaterial.new()
@@ -446,8 +687,8 @@ func _get_bolt_mats(col: Color) -> Array[ShaderMaterial]:
 		cm.set_shader_parameter("bolt_col", col.lerp(Color(1.0, 0.98, 0.94), 0.85))
 		cm.set_shader_parameter("core_col", Color(1.0, 1.0, 0.98))
 		cm.set_shader_parameter("gain", 6.8)
-		cm.set_shader_parameter("core_pow", 22.0)
-		cm.set_shader_parameter("sheath_pow", 5.5)
+		cm.set_shader_parameter("core_scale", 11.2)
+		cm.set_shader_parameter("sheath_scale", 5.0)
 		_bolt_core_mat_cache[key] = cm
 	return [_bolt_mat_cache[key] as ShaderMaterial, _bolt_core_mat_cache[key] as ShaderMaterial]
 
@@ -673,37 +914,41 @@ func spawn_explosion(pos: Vector3, scale_val: float = 1.0, col: Color = Color(1.
 	_ensure_vfx_textures()
 	var root := Node3D.new()
 	root.position = pos
+	var is_ion_blast: bool = col.b > col.r * 1.15
 
-	# Layer 1: 2 offset billowing dark-charcoal soot smoke quads behind the fireball
+	# Layer 5 (rendered behind core): 3 staggered lingering volumetric soot & ember puffs (2.75s)
 	var smoke_mats: Array[ShaderMaterial] = []
 	var smoke_nodes: Array[MeshInstance3D] = []
-	var smoke_offs := [
-		Vector3(-2.2, 1.8, -1.5), Vector3(2.5, -1.1, -1.2),
+	var smoke_delays: PackedFloat32Array = PackedFloat32Array([0.0, 0.14, 0.28])
+	var smoke_offs: Array[Vector3] = [
+		Vector3(-2.1, 1.6, -1.4),
+		Vector3(2.4, -0.9, -1.1),
+		Vector3(0.3, 2.4, 1.3),
 	]
 	for si in range(smoke_offs.size()):
 		var sn := MeshInstance3D.new()
 		sn.mesh = _quad_mesh
-		sn.scale = Vector3.ONE * (15.0 * scale_val)
-		sn.position = (smoke_offs[si] as Vector3) * scale_val
+		sn.scale = Vector3.ONE * (14.0 * scale_val)
+		sn.position = smoke_offs[si] * scale_val
 		var smat := ShaderMaterial.new()
 		smat.shader = _soot_shader
 		if _puff_tex != null:
 			smat.set_shader_parameter("puff_tex", _puff_tex)
 		smat.set_shader_parameter("ember_col", col)
-		smat.set_shader_parameter("ember_amt", 0.34 if si == 0 else 0.22)
-		smat.set_shader_parameter("opacity", 0.74)
+		smat.set_shader_parameter("ember_amt", 0.38 if si == 0 else (0.28 if si == 1 else 0.20))
+		smat.set_shader_parameter("opacity", 0.78)
 		sn.material_override = smat
 		sn.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(sn)
 		smoke_mats.append(smat)
 		smoke_nodes.append(sn)
 
-	# Layer 2: 2 overlapping animated 4x4 turbulent pyro flipbook billboards (zero hard spheres or Saturn rings!)
+	# Layer 2: High-contrast blackbody fireball (dark charcoal soot crust + yellow-white core cracks)
 	var pyro_mats: Array[ShaderMaterial] = []
 	var pyro_nodes: Array[MeshInstance3D] = []
-	var pyro_cfg := [
-		[Vector3.ZERO, 14.5, 2.2, 4.4],
-		[Vector3(1.8, 1.0, -0.7), 11.4, 4.0, 3.7],
+	var pyro_cfg: Array = [
+		[Vector3.ZERO, 14.5, 2.0, 4.6],
+		[Vector3(1.8, 1.0, -0.7), 11.4, 3.8, 3.9],
 	]
 	for pc in pyro_cfg:
 		var pn := MeshInstance3D.new()
@@ -717,33 +962,46 @@ func spawn_explosion(pos: Vector3, scale_val: float = 1.0, col: Color = Color(1.
 		pmat.set_shader_parameter("frame_f", float(pc[2]))
 		pmat.set_shader_parameter("emission_gain", float(pc[3]))
 		pmat.set_shader_parameter("opacity", 0.95)
-		pmat.set_shader_parameter("tint_col", col.lerp(Color(1.0, 0.88, 0.56), 0.48))
+		pmat.set_shader_parameter("cool_t", 0.0)
+		pmat.set_shader_parameter("tint_col", col.lerp(Color(1.0, 0.88, 0.56), 0.45))
 		pn.material_override = pmat
 		pn.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(pn)
 		pyro_mats.append(pmat)
 		pyro_nodes.append(pn)
 
-	# Layer 3: 12 thin blazing HDR debris spark streaks
+	# Layer 4A: 12 velocity-stretched HDR tapered spark needles with drag & blackbody cooling
+	var spark_mat := ShaderMaterial.new()
+	spark_mat.shader = _spark_shader
+	spark_mat.set_shader_parameter("heat", 1.0)
+	spark_mat.set_shader_parameter("gain", 6.4)
 	var sparks: Array[Dictionary] = []
 	for si in range(12):
 		var sp := MeshInstance3D.new()
 		sp.mesh = _spark_mesh
-		sp.scale = Vector3.ONE * scale_val * randf_range(0.55, 1.15)
-		sp.material_override = _spark_mat
-		sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var s_w: float = scale_val * randf_range(0.65, 1.25)
 		var dir := Vector3(randf_range(-1.0, 1.0), randf_range(-0.7, 1.0), randf_range(-1.0, 1.0)).normalized()
-		sp.look_at_from_position(dir * scale_val * 3.8, dir * scale_val * 12.0, Vector3.UP)
+		var spd: float = scale_val * randf_range(34.0, 68.0)
+		var vel: Vector3 = dir * spd
+		var init_len: float = clampf(spd * 0.085, 1.2 * scale_val, 7.5 * scale_val)
+		sp.material_override = spark_mat
+		sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var ref_u: Vector3 = Vector3.UP if absf(dir.y) < 0.96 else Vector3.RIGHT
+		sp.look_at_from_position(dir * scale_val * 3.4, dir * scale_val * 12.0, ref_u)
+		sp.scale = Vector3(s_w, s_w, init_len)
 		root.add_child(sp)
-		sparks.append({"node": sp, "vel": dir * scale_val * randf_range(28.0, 58.0)})
+		sparks.append({"node": sp, "vel": vel, "w": s_w})
 
-	# Layer 4: 6 tumbling dark glowing metal hull shards
+	# Layer 4B: 6 tumbling torn armor hull shards with cooling molten orange edges (1.8s)
+	var shard_mat := ShaderMaterial.new()
+	shard_mat.shader = _shard_shader
+	shard_mat.set_shader_parameter("molten_heat", 1.0)
 	var shards: Array[Dictionary] = []
 	for di in range(6):
 		var sh := MeshInstance3D.new()
 		sh.mesh = _shard_mesh
-		sh.scale = Vector3.ONE * scale_val * randf_range(0.65, 1.35)
-		sh.material_override = _shard_mat
+		sh.scale = Vector3.ONE * scale_val * randf_range(0.85, 1.65)
+		sh.material_override = shard_mat
 		sh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var ddir := Vector3(randf_range(-1.0, 1.0), randf_range(-0.5, 1.0), randf_range(-1.0, 1.0)).normalized()
 		sh.position = ddir * scale_val * 2.5
@@ -751,37 +1009,64 @@ func spawn_explosion(pos: Vector3, scale_val: float = 1.0, col: Color = Color(1.
 		root.add_child(sh)
 		shards.append({
 			"node": sh,
-			"vel": ddir * scale_val * randf_range(16.0, 34.0),
-			"spin": Vector3(randf_range(-6, 6), randf_range(-6, 6), randf_range(-6, 6)),
+			"vel": ddir * scale_val * randf_range(16.0, 36.0),
+			"spin": Vector3(randf_range(-6.0, 6.0), randf_range(-6.0, 6.0), randf_range(-6.0, 6.0)),
 		})
 
-	# Layer 5: Expanding tilted additive pressure shockwave ring & brief blazing flash core
+	# Layer 3: Pressure/heat shockwave ring (threshold >= 0.95) + secondary perpendicular disc (>= 2.2)
 	var shock_node: MeshInstance3D = null
 	var shock_mat: ShaderMaterial = null
-	if scale_val >= 1.55:
-		if _shock_shader == null:
-			_shock_shader = Shader.new()
-			_shock_shader.code = EXPLOSION_SHOCK_SHADER
+	var shock_node_2: MeshInstance3D = null
+	var shock_mat_2: ShaderMaterial = null
+	if scale_val >= 0.95:
 		shock_node = MeshInstance3D.new()
-		var spm := PlaneMesh.new()
-		spm.size = Vector2(2.0, 2.0)
-		shock_node.mesh = spm
-		shock_node.rotation = Vector3(randf_range(-0.9, 0.9), randf() * TAU, randf_range(-0.9, 0.9))
+		shock_node.mesh = _shock_plane_mesh
+		var base_rot := Vector3(randf_range(-0.85, 0.85), randf() * TAU, randf_range(-0.85, 0.85))
+		shock_node.rotation = base_rot
 		shock_mat = ShaderMaterial.new()
 		shock_mat.shader = _shock_shader
 		shock_mat.set_shader_parameter("progress", 0.0)
-		shock_mat.set_shader_parameter("ring_col", col.lerp(Color(1.0, 0.82, 0.48), 0.45))
+		shock_mat.set_shader_parameter("intensity", 1.05)
+		shock_mat.set_shader_parameter("ring_col", col.lerp(Color(1.0, 0.84, 0.50), 0.45))
 		shock_node.material_override = shock_mat
 		shock_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(shock_node)
+
+		if scale_val >= 2.2:
+			shock_node_2 = MeshInstance3D.new()
+			shock_node_2.mesh = _shock_plane_mesh
+			shock_node_2.rotation = Vector3(base_rot.x + PI * 0.5, base_rot.y, base_rot.z)
+			shock_mat_2 = ShaderMaterial.new()
+			shock_mat_2.shader = _shock_shader
+			shock_mat_2.set_shader_parameter("progress", 0.0)
+			shock_mat_2.set_shader_parameter("intensity", 0.68)
+			shock_mat_2.set_shader_parameter("ring_col", col.lerp(Color(1.0, 0.90, 0.62), 0.35))
+			shock_node_2.material_override = shock_mat_2
+			shock_node_2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			root.add_child(shock_node_2)
+
+	# Layer 1: 85ms Incandescent Plasma Flash + Wide Horizontal Anamorphic Glint (4.8x wide x 0.42x tall)
+	var glint_col: Color = Color(0.74, 0.95, 1.0) if is_ion_blast else Color(1.0, 0.92, 0.74)
+	var glint_node := MeshInstance3D.new()
+	glint_node.mesh = _quad_mesh
+	var glint_unit: float = scale_val * 5.2
+	glint_node.scale = Vector3(glint_unit * 4.8, glint_unit * 0.42, 1.0)
+	var glint_mat := ShaderMaterial.new()
+	glint_mat.shader = _anam_glint_shader
+	glint_mat.set_shader_parameter("glint_col", glint_col)
+	glint_mat.set_shader_parameter("gain", 4.5)
+	glint_mat.set_shader_parameter("fade", 1.0)
+	glint_node.material_override = glint_mat
+	glint_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(glint_node)
 
 	var core_node := MeshInstance3D.new()
 	core_node.mesh = _muzzle_ray_mesh
 	core_node.scale = Vector3.ONE * (11.5 * scale_val)
 	var core_mat := ShaderMaterial.new()
 	core_mat.shader = _muzzle_shader
-	core_mat.set_shader_parameter("flash_col", col.lerp(Color(1.0, 0.92, 0.68), 0.55))
-	core_mat.set_shader_parameter("gain", 5.8)
+	core_mat.set_shader_parameter("flash_col", glint_col)
+	core_mat.set_shader_parameter("gain", 6.2)
 	core_mat.set_shader_parameter("fade", 1.0)
 	core_node.material_override = core_mat
 	core_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -790,8 +1075,8 @@ func spawn_explosion(pos: Vector3, scale_val: float = 1.0, col: Color = Color(1.
 	# Dynamic warm flash illuminating nearby hulls (ZERO volumetric fog blowout!)
 	var flash := OmniLight3D.new()
 	flash.light_color = col.lerp(Color(1.0, 0.85, 0.52), 0.35)
-	flash.light_energy = 4.2 * scale_val
-	flash.omni_range = 34.0 * scale_val
+	flash.light_energy = 4.6 * scale_val
+	flash.omni_range = 36.0 * scale_val
 	flash.light_volumetric_fog_energy = 0.0
 	root.add_child(flash)
 
@@ -802,17 +1087,25 @@ func spawn_explosion(pos: Vector3, scale_val: float = 1.0, col: Color = Color(1.
 		"pyro_mats": pyro_mats,
 		"smoke_mats": smoke_mats,
 		"smoke_nodes": smoke_nodes,
+		"smoke_delays": smoke_delays,
 		"sparks": sparks,
+		"spark_mat": spark_mat,
 		"shards": shards,
+		"shard_mat": shard_mat,
 		"shock_node": shock_node,
 		"shock_mat": shock_mat,
+		"shock_node_2": shock_node_2,
+		"shock_mat_2": shock_mat_2,
+		"glint_node": glint_node,
+		"glint_mat": glint_mat,
+		"glint_unit": glint_unit,
 		"core_node": core_node,
 		"core_mat": core_mat,
 		"flash": flash,
-		"flash_e": 4.2 * scale_val,
+		"flash_e": 4.6 * scale_val,
 		"base_s": scale_val,
 		"t": 0.0,
-		"dur": 1.85,
+		"dur": 2.75,
 	})
 	explosion_spawned.emit(pos, scale_val, col)
 
@@ -969,9 +1262,10 @@ uniform vec3 glow_col : source_color = vec3(0.24, 1.0, 0.44);
 uniform float gain = 4.2;
 void fragment() {
 	float ndv = clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0);
-	float f = pow(ndv, 2.8);
-	ALBEDO = mix(glow_col, vec3(0.94, 1.0, 0.95), f * 0.6) * f * gain;
-	ALPHA = f;
+	float f = pow(ndv, 2.4);
+	float fil = 0.72 + 0.28 * sin(UV.x * 24.0 + TIME * 16.0) * cos(UV.y * 18.0 - TIME * 12.0);
+	ALBEDO = mix(glow_col, vec3(0.94, 1.0, 0.95), f * 0.65) * f * fil * gain;
+	ALPHA = clamp(f * fil, 0.0, 1.0);
 }
 """
 	var foc_core_mat := ShaderMaterial.new()
@@ -979,7 +1273,7 @@ void fragment() {
 	foc_core_mat.set_shader_parameter("glow_col", Color(0.26, 1.0, 0.46))
 	foc_core_mat.set_shader_parameter("gain", 5.2)
 	var foc := MeshInstance3D.new()
-	var fsm := SphereMesh.new(); fsm.radius = 2.2; fsm.height = 4.4; fsm.radial_segments = 16; fsm.rings = 10
+	var fsm := SphereMesh.new(); fsm.radius = 2.2; fsm.height = 4.4; fsm.radial_segments = 24; fsm.rings = 12
 	foc.mesh = fsm; foc.position.z = -22.0; foc.material_override = foc_core_mat; foc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(foc)
 
@@ -988,9 +1282,22 @@ void fragment() {
 	foc_halo_mat.set_shader_parameter("glow_col", Color(0.14, 0.96, 0.38))
 	foc_halo_mat.set_shader_parameter("gain", 2.0)
 	var foc_h := MeshInstance3D.new()
-	var fhm := SphereMesh.new(); fhm.radius = 5.2; fhm.height = 10.4; fhm.radial_segments = 16; fhm.rings = 10
+	var fhm := SphereMesh.new(); fhm.radius = 5.2; fhm.height = 10.4; fhm.radial_segments = 24; fhm.rings = 12
 	foc_h.mesh = fhm; foc_h.position.z = -22.0; foc_h.material_override = foc_halo_mat; foc_h.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(foc_h)
+
+	var foc_glint_mat := ShaderMaterial.new()
+	foc_glint_mat.shader = _anam_glint_shader
+	foc_glint_mat.set_shader_parameter("glint_col", Color(0.32, 1.0, 0.52))
+	foc_glint_mat.set_shader_parameter("gain", 4.4)
+	foc_glint_mat.set_shader_parameter("fade", 1.0)
+	var foc_glint := MeshInstance3D.new()
+	foc_glint.mesh = _quad_mesh
+	foc_glint.position.z = -22.0
+	foc_glint.scale = Vector3(26.0, 3.2, 1.0)
+	foc_glint.material_override = foc_glint_mat
+	foc_glint.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(foc_glint)
 
 	var fl := OmniLight3D.new()
 	fl.light_color = Color(0.24, 1.0, 0.42)
@@ -1006,6 +1313,7 @@ void fragment() {
 		"origin_node": origin_node,
 		"core_mat": core_mat,
 		"sheath_mat": sheath_mat,
+		"foc_glint_mat": foc_glint_mat,
 		"light": fl,
 		"t": 0.0,
 		"dur": duration,
@@ -1045,8 +1353,12 @@ func _process(delta: float) -> void:
 				continue
 			var rad := float(t.get("hit_radius")) if t.get("hit_radius") != null else 10.0
 			if n.global_position.distance_to(t.global_position) <= rad:
+				var hit_n: Vector3 = -(b["vel"] as Vector3).normalized()
 				if is_p:
-					t.call("apply_hit", float(b["damage"]), true)
+					if t.has_method("apply_hit_at"):
+						t.call("apply_hit_at", float(b["damage"]), true, n.global_position, hit_n)
+					else:
+						t.call("apply_hit", float(b["damage"]), true)
 					player_landed_hit.emit()
 					spawn_explosion(n.global_position, 0.65, Color(1.0, 0.62, 0.18), true)
 					hit = true
@@ -1059,7 +1371,10 @@ func _process(delta: float) -> void:
 					if float(t.get("hit_radius")) < 60.0 and randf() < 0.25:
 						spawn_explosion(n.global_position, 0.48, Color(1.0, 0.66, 0.22), false)
 					else:
-						t.call("apply_hit", float(b["damage"]) * 0.25, false)
+						if t.has_method("apply_hit_at"):
+							t.call("apply_hit_at", float(b["damage"]) * 0.25, false, n.global_position, hit_n)
+						else:
+							t.call("apply_hit", float(b["damage"]) * 0.25, false)
 					hit = true
 					break
 		if hit or float(b["life"]) <= 0.0:
@@ -1164,7 +1479,10 @@ func _process(delta: float) -> void:
 				continue
 			var rad := (float(t.get("hit_radius")) if t.get("hit_radius") != null else 10.0) + 4.0
 			if hit_pos.distance_to(t.global_position) <= rad:
-				t.call("apply_hit", t_dmg, t_isp)
+				if t.has_method("apply_hit_at"):
+					t.call("apply_hit_at", t_dmg, t_isp, hit_pos, -(tp["vel"] as Vector3).normalized())
+				else:
+					t.call("apply_hit", t_dmg, t_isp)
 				if t_isp:
 					player_landed_hit.emit()
 				t_hit = true
@@ -1186,52 +1504,135 @@ func _process(delta: float) -> void:
 			t_mi.queue_free()
 			_torpedoes.remove_at(i)
 
+	# Update pooled capital deflector shield impact ripples (zero per-frame allocations)
+	for ri in range(_shield_ripples.size()):
+		var sr_slot: Dictionary = _shield_ripples[ri]
+		if not bool(sr_slot["active"]):
+			continue
+		var st_r: float = float(sr_slot["t"]) + delta
+		sr_slot["t"] = st_r
+		var dur_r: float = float(sr_slot["dur"])
+		var u_r: float = clampf(st_r / maxf(0.05, dur_r), 0.0, 1.0)
+		var sr_mi: MeshInstance3D = sr_slot["node"] as MeshInstance3D
+		if u_r >= 1.0:
+			sr_slot["active"] = false
+			sr_mi.visible = false
+			continue
+		var base_r: float = float(sr_slot["radius"])
+		var cur_s: float = base_r * lerpf(0.35, 1.45, pow(u_r, 0.68)) * 2.0
+		sr_mi.scale = Vector3(cur_s, cur_s, 1.0)
+		(sr_slot["mat"] as ShaderMaterial).set_shader_parameter("progress", u_r)
+
 	for i in range(_explosions.size() - 1, -1, -1):
 		var e: Dictionary = _explosions[i]
-		e["t"] = float(e["t"]) + delta
-		var u := clampf(float(e["t"]) / float(e["dur"]), 0.0, 1.0)
-		var bs := float(e["base_s"])
+		var t_now: float = float(e["t"]) + delta
+		e["t"] = t_now
+		var dur_e: float = float(e["dur"])
+		var u: float = clampf(t_now / dur_e, 0.0, 1.0)
+		var bs: float = float(e["base_s"])
+
+		# Layer 2: High-contrast blackbody fireball cooling smoothly over first 1.55s
+		var pyro_u: float = clampf(t_now / 1.65, 0.0, 1.0)
 		var pnodes: Array = e["pyro_nodes"]
 		var pmats: Array = e["pyro_mats"]
 		for pi in range(pnodes.size()):
-			var pn: MeshInstance3D = pnodes[pi]
-			var pm: ShaderMaterial = pmats[pi]
-			pn.scale = Vector3.ONE * bs * (11.5 + float(2 - pi) * 1.6) * (0.85 + u * 1.15)
-			pm.set_shader_parameter("frame_f", clampf(2.0 + float(pi) * 1.2 + u * 12.0, 0.0, 15.0))
-			pm.set_shader_parameter("opacity", clampf((1.0 - u * 0.72), 0.0, 0.96))
-			pm.set_shader_parameter("emission_gain", lerpf(4.4, 0.8, u))
-		for sn in e["smoke_nodes"]:
-			(sn as MeshInstance3D).scale = Vector3.ONE * bs * (13.0 + u * 16.0)
-		for smat in e["smoke_mats"]:
-			(smat as ShaderMaterial).set_shader_parameter("opacity", clampf(0.74 * (1.0 - u * 0.65), 0.0, 0.82))
-			(smat as ShaderMaterial).set_shader_parameter("ember_amt", 0.34 * pow(1.0 - u, 1.8))
+			var pn: MeshInstance3D = pnodes[pi] as MeshInstance3D
+			var pm: ShaderMaterial = pmats[pi] as ShaderMaterial
+			pn.visible = pyro_u < 1.0
+			if pyro_u < 1.0:
+				pn.scale = Vector3.ONE * bs * (11.5 + float(2 - pi) * 1.6) * (0.85 + pyro_u * 1.18)
+				pm.set_shader_parameter("frame_f", clampf(2.0 + float(pi) * 1.2 + pyro_u * 12.5, 0.0, 15.0))
+				pm.set_shader_parameter("opacity", clampf(1.0 - pyro_u * pyro_u * 0.92, 0.0, 0.96))
+				pm.set_shader_parameter("emission_gain", lerpf(4.6, 0.55, pyro_u))
+				pm.set_shader_parameter("cool_t", pyro_u)
+
+		# Layer 5: 3 staggered lingering volumetric soot & ember clouds (2.75s, ember decays over 1.2s)
+		var snodes: Array = e["smoke_nodes"]
+		var smats: Array = e["smoke_mats"]
+		var sdelays: PackedFloat32Array = e["smoke_delays"]
+		var ember_decay: float = pow(maxf(0.0, 1.0 - t_now / 1.2), 1.6)
+		for si in range(snodes.size()):
+			var s_del: float = sdelays[si] if si < sdelays.size() else 0.0
+			var su_l: float = clampf((t_now - s_del) / maxf(0.4, dur_e - s_del), 0.0, 1.0)
+			var sn: MeshInstance3D = snodes[si] as MeshInstance3D
+			var smat: ShaderMaterial = smats[si] as ShaderMaterial
+			sn.visible = t_now >= s_del
+			if t_now >= s_del:
+				sn.scale = Vector3.ONE * bs * (12.5 + su_l * 18.5)
+				var s_in: float = clampf(su_l * 5.0, 0.0, 1.0)
+				var s_out: float = 1.0 - smoothstep(0.45, 1.0, su_l)
+				smat.set_shader_parameter("opacity", clampf(0.76 * s_in * s_out, 0.0, 0.84))
+				smat.set_shader_parameter("ember_amt", (0.38 - float(si) * 0.08) * ember_decay)
+
+		# Layer 4A: Velocity-stretched HDR spark needles with organic drag & blackbody cooling
+		var drag_k: float = exp(-delta * 1.55)
+		var sp_heat: float = pow(maxf(0.0, 1.0 - clampf(t_now / 1.35, 0.0, 1.0)), 1.35)
+		var sp_mat: ShaderMaterial = e.get("spark_mat", null) as ShaderMaterial
+		if sp_mat != null:
+			sp_mat.set_shader_parameter("heat", sp_heat)
 		for sp_d in e["sparks"]:
-			var spn: MeshInstance3D = sp_d["node"]
-			spn.position += (sp_d["vel"] as Vector3) * delta
+			var spn: MeshInstance3D = sp_d["node"] as MeshInstance3D
+			var vel_s: Vector3 = (sp_d["vel"] as Vector3) * drag_k
+			sp_d["vel"] = vel_s
+			spn.position += vel_s * delta
+			var spd_now: float = vel_s.length()
+			if spd_now > 0.25:
+				var w_s: float = float(sp_d["w"])
+				var len_s: float = clampf(spd_now * 0.085, 0.35 * bs, 7.5 * bs)
+				spn.scale = Vector3(w_s, w_s, len_s)
+			spn.visible = sp_heat > 0.01
+
+		# Layer 4B: Tumbling armor shards with molten orange edge cooling over 1.8s
+		var sh_mat_m: ShaderMaterial = e.get("shard_mat", null) as ShaderMaterial
+		if sh_mat_m != null:
+			sh_mat_m.set_shader_parameter("molten_heat", pow(maxf(0.0, 1.0 - t_now / 1.8), 1.4))
 		for sh_d in e["shards"]:
-			var shn: MeshInstance3D = sh_d["node"]
-			var spv: Vector3 = sh_d["spin"]
+			var shn: MeshInstance3D = sh_d["node"] as MeshInstance3D
+			var spv: Vector3 = sh_d["spin"] as Vector3
 			shn.position += (sh_d["vel"] as Vector3) * delta
 			shn.rotate_x(spv.x * delta)
 			shn.rotate_y(spv.y * delta)
 			shn.rotate_z(spv.z * delta)
-		var sh_n: MeshInstance3D = e.get("shock_node", null)
-		var sh_m: ShaderMaterial = e.get("shock_mat", null)
+
+		# Layer 3: Expanding shockwave ring(s) (faster t^0.55)
+		var sh_n: MeshInstance3D = e.get("shock_node", null) as MeshInstance3D
+		var sh_m: ShaderMaterial = e.get("shock_mat", null) as ShaderMaterial
 		if sh_n != null and sh_m != null:
-			var su := clampf(float(e["t"]) / 0.58, 0.0, 1.0)
+			var su: float = clampf(t_now / 0.52, 0.0, 1.0)
 			sh_n.visible = (su < 1.0)
-			var sr := lerpf(1.2, 18.5, pow(su, 0.62)) * bs
+			var sr: float = lerpf(1.2, 20.5, pow(su, 0.55)) * bs
 			sh_n.scale = Vector3(sr, 1.0, sr)
 			sh_m.set_shader_parameter("progress", su)
-		var cr_n: MeshInstance3D = e.get("core_node", null)
-		var cr_m: ShaderMaterial = e.get("core_mat", null)
+		var sh_n2: MeshInstance3D = e.get("shock_node_2", null) as MeshInstance3D
+		var sh_m2: ShaderMaterial = e.get("shock_mat_2", null) as ShaderMaterial
+		if sh_n2 != null and sh_m2 != null:
+			var su2: float = clampf(t_now / 0.58, 0.0, 1.0)
+			sh_n2.visible = (su2 < 1.0)
+			var sr2: float = lerpf(1.0, 18.0, pow(su2, 0.55)) * bs
+			sh_n2.scale = Vector3(sr2, 1.0, sr2)
+			sh_m2.set_shader_parameter("progress", su2)
+
+		# Layer 1: 85ms Incandescent Plasma Flash + Wide Horizontal Anamorphic Glint
+		var gl_n: MeshInstance3D = e.get("glint_node", null) as MeshInstance3D
+		var gl_m: ShaderMaterial = e.get("glint_mat", null) as ShaderMaterial
+		if gl_n != null and gl_m != null:
+			var gl_fade: float = 1.0 if t_now < 0.085 else exp(-(t_now - 0.085) * 14.0)
+			gl_n.visible = gl_fade > 0.008
+			if gl_n.visible:
+				var gu: float = float(e["glint_unit"]) * (1.0 + minf(t_now * 4.5, 0.45))
+				gl_n.scale = Vector3(gu * 4.8, gu * 0.42, 1.0)
+				gl_m.set_shader_parameter("fade", gl_fade)
+
+		var cr_n: MeshInstance3D = e.get("core_node", null) as MeshInstance3D
+		var cr_m: ShaderMaterial = e.get("core_mat", null) as ShaderMaterial
 		if cr_n != null and cr_m != null:
-			var cu := clampf(float(e["t"]) / 0.24, 0.0, 1.0)
+			var cu: float = clampf(t_now / 0.24, 0.0, 1.0)
 			cr_n.visible = (cu < 1.0)
 			cr_n.scale = Vector3.ONE * bs * lerpf(10.5, 22.0, cu)
 			cr_m.set_shader_parameter("fade", pow(1.0 - cu, 2.1))
-		var fl: OmniLight3D = e["flash"]
-		fl.light_energy = float(e["flash_e"]) * pow(1.0 - u, 2.0)
+
+		var fl: OmniLight3D = e["flash"] as OmniLight3D
+		fl.light_energy = float(e["flash_e"]) * pow(maxf(0.0, 1.0 - clampf(t_now / 1.4, 0.0, 1.0)), 2.2)
 		if u >= 1.0:
 			(e["node"] as Node3D).queue_free()
 			_explosions.remove_at(i)
@@ -1275,6 +1676,9 @@ func _process(delta: float) -> void:
 		var env_f := clampf(sin(u * PI) * 1.4, 0.0, 1.0)
 		(cb["core_mat"] as ShaderMaterial).set_shader_parameter("intensity", 6.2 * env_f)
 		(cb["sheath_mat"] as ShaderMaterial).set_shader_parameter("intensity", 2.8 * env_f)
+		var fgm: ShaderMaterial = cb.get("foc_glint_mat", null) as ShaderMaterial
+		if fgm != null:
+			fgm.set_shader_parameter("fade", env_f)
 		(cb["light"] as OmniLight3D).light_energy = 8.0 * env_f
 		cb["hit_cd"] = float(cb["hit_cd"]) - delta
 		if float(cb["hit_cd"]) <= 0.0:

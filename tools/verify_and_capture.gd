@@ -1325,12 +1325,12 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	if not z95_ck.ends_with("z95.glb"):
 		push_error("SELFTEST: z95 not mapped to z95.glb (%s)" % z95_ck)
 		ok = false
-	# Verify SquadronState view cycle order: 0 (FERN) -> 1 (NAH) -> 2 (COCKPIT) -> 0 (FERN)
+	# Verify SquadronState view cycle order: 0 (FAR) -> 1 (NEAR) -> 2 (COCKPIT) -> 0 (FAR)
 	st.default_cam_mode = 0
 	var cyc_1: int = int(st.call("cycle_default_cam_mode", 0))
 	var cyc_2: int = int(st.call("cycle_default_cam_mode", 0))
 	var cyc_3: int = int(st.call("cycle_default_cam_mode", 0))
-	if cyc_1 != 1 or str(st.call("get_cam_mode_label", cyc_1)) != "NAH" or cyc_2 != 2 or str(st.call("get_cam_mode_label", cyc_2)) != "COCKPIT" or cyc_3 != 0 or str(st.call("get_cam_mode_label", cyc_3)) != "FERN":
+	if cyc_1 != 1 or str(st.call("get_cam_mode_label", cyc_1)) != "NEAR" or cyc_2 != 2 or str(st.call("get_cam_mode_label", cyc_2)) != "COCKPIT" or cyc_3 != 0 or str(st.call("get_cam_mode_label", cyc_3)) != "FAR":
 		push_error("SELFTEST: default_cam_mode cycle mismatch (%d/%s, %d/%s, %d/%s)" % [cyc_1, str(st.call("get_cam_mode_label", cyc_1)), cyc_2, str(st.call("get_cam_mode_label", cyc_2)), cyc_3, str(st.call("get_cam_mode_label", cyc_3))])
 		ok = false
 	var ps_src := FileAccess.get_file_as_string("res://scripts/flight/player_starfighter.gd")
@@ -1365,13 +1365,13 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		if c1.cull_mask != (1 | 2 | 16) or c2.cull_mask != (1 | 4 | 8):
 			push_error("SELFTEST: cockpit cull_mask mismatch (p1=%d, p2=%d)" % [c1.cull_mask, c2.cull_mask])
 			ok = false
-		# Verify in-flight cycle_camera() order: 2 (COCKPIT) -> 0 (FERN) -> 1 (NAH) -> 2 (COCKPIT)
+		# Verify in-flight cycle_camera() order: 2 (COCKPIT) -> 0 (FAR) -> 1 (NEAR) -> 2 (COCKPIT)
 		cp1.call("cycle_camera")
-		if int(cp1.get("cam_mode")) != 0 or str(cp1.call("get_camera_mode_label")) != "FERN":
+		if int(cp1.get("cam_mode")) != 0 or str(cp1.call("get_camera_mode_label")) != "FAR":
 			push_error("SELFTEST: cycle_camera 2->0 failed (%d/%s)" % [int(cp1.get("cam_mode")), str(cp1.call("get_camera_mode_label"))])
 			ok = false
 		cp1.call("cycle_camera")
-		if int(cp1.get("cam_mode")) != 1 or str(cp1.call("get_camera_mode_label")) != "NAH":
+		if int(cp1.get("cam_mode")) != 1 or str(cp1.call("get_camera_mode_label")) != "NEAR":
 			push_error("SELFTEST: cycle_camera 0->1 failed (%d/%s)" % [int(cp1.get("cam_mode")), str(cp1.call("get_camera_mode_label"))])
 			ok = false
 		cp1.call("cycle_camera")
@@ -1422,7 +1422,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 
 	# 17. v0.10.0 / v0.11.0 / v0.17.0 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.17.7\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.18.0\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -1582,24 +1582,24 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		var cam19: Camera3D = pl19.get("camera") as Camera3D
 		var ext19: float = float(pl19.get("_extent"))
 		if cam19 == null or not cam19.top_level:
-			push_error("SELFTEST: camera.top_level should be true in FERN")
+			push_error("SELFTEST: camera.top_level should be true in FAR")
 			ok = false
 		else:
-			# FERN -> NAH smooth ship-local blend (zero single-frame jump)
+			# FAR -> NEAR smooth ship-local blend (zero single-frame jump)
 			var pre_loc := pl19.global_transform.affine_inverse() * cam19.global_position
 			pl19.call("cycle_camera")
 			if float(pl19.get("_cam_blend_t")) >= 1.0:
-				push_error("SELFTEST: FERN->NAH did not trigger smooth blend")
+				push_error("SELFTEST: FAR->NEAR did not trigger smooth blend")
 				ok = false
 			await process_frame
 			var post_loc := pl19.global_transform.affine_inverse() * cam19.global_position
 			if pre_loc.distance_to(post_loc) > ext19 * 0.6:
-				push_error("SELFTEST: FERN->NAH single-frame jump too large (%.2f)" % pre_loc.distance_to(post_loc))
+				push_error("SELFTEST: FAR->NEAR single-frame jump too large (%.2f)" % pre_loc.distance_to(post_loc))
 				ok = false
 			if not cam19.top_level:
-				push_error("SELFTEST: camera.top_level flipped in NAH")
+				push_error("SELFTEST: camera.top_level flipped in NEAR")
 				ok = false
-			# NAH -> COCKPIT: top_level stays true AND boost FOV rises monotonically above 85.0
+			# NEAR -> COCKPIT: top_level stays true AND boost FOV rises monotonically above 85.0
 			pl19.call("cycle_camera")
 			if not cam19.top_level:
 				push_error("SELFTEST: camera.top_level toggled off when entering COCKPIT")
@@ -1615,7 +1615,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 			if cam19.fov <= 85.0:
 				push_error("SELFTEST: cockpit FOV stayed pinned near 84 (got %.2f)" % cam19.fov)
 				ok = false
-			# Rotate 110 deg inside Cockpit, then exit to FERN -> zero stale-heading whip
+			# Rotate 110 deg inside Cockpit, then exit to FAR -> zero stale-heading whip
 			pl19.rotate_y(deg_to_rad(110.0))
 			await process_frame
 			await process_frame
@@ -2995,7 +2995,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	if upd30 != null and upd30.get_script() is GDScript:
 		upd_fb30 = str((upd30.get_script() as GDScript).get_script_constant_map().get("FALLBACK_VERSION", ""))
 	var th30: Array = cat.get("THEATERS")
-	if str(st.get("app_version")) != "0.17.7" or upd_fb30 != "0.17.7" or all_ships.size() != 77 or th30.size() != 24 or ost_count != 12:
+	if str(st.get("app_version")) != "0.18.0" or upd_fb30 != "0.18.0" or all_ships.size() != 77 or th30.size() != 24 or ost_count != 12:
 		push_error("SELFTEST: v0164 release integrity mismatch (app_ver=%s upd_fb=%s ships=%d theaters=%d ost=%d)" % [
 			str(st.get("app_version")), upd_fb30, all_ships.size(), th30.size(), ost_count
 		])
@@ -3534,6 +3534,11 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 						if amat34 is StandardMaterial3D:
 							var asm34 := amat34 as StandardMaterial3D
 							if asm34.albedo_texture != null:
+								aw_hull_tex34 = true
+						elif amat34 is ShaderMaterial:
+							var shm34 := amat34 as ShaderMaterial
+							var atx34: Variant = shm34.get_shader_parameter("albedo_tex")
+							if atx34 != null and float(shm34.get_shader_parameter("has_albedo_tex")) > 0.5:
 								aw_hull_tex34 = true
 			for ach34 in an34.get_children():
 				aw_stk34.append(ach34)
@@ -4740,7 +4745,195 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	cat.call("clear_scene_cache")
 	await process_frame
 
-	print("SELFTEST_STATUS: ok=%s (34/34, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=24, v0131RogueOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0164RogueOrchestralTitleAndReleaseIntegrity, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll77Engines, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	# 34.11 v0.18.0 Order 42 vs Omega Squadrons & Battlefront II (2017) Film Parity Audit
+	var req_shaders3411: Array[String] = [
+		"res://assets/shaders/starship_aerospace_metal.gdshader",
+		"res://assets/shaders/starship_aerospace_metal_dbl.gdshader",
+		"res://assets/shaders/ext_canopy_glass.gdshader",
+		"res://assets/shaders/cockpit_interior_glass.gdshader",
+		"res://assets/shaders/capital_aztec_hull.gdshader",
+		"res://assets/shaders/capital_aztec_hull_dbl.gdshader",
+		"res://assets/shaders/executor_ilm_hull.gdshader",
+		"res://assets/shaders/ds_trench_hull.gdshader",
+		"res://assets/shaders/turbine_stator_disc.gdshader",
+		"res://assets/shaders/capital_shield_ripple.gdshader",
+		"res://assets/shaders/fighter_ion_streak.gdshader",
+	]
+	for sp3411 in req_shaders3411:
+		if not ResourceLoader.exists(sp3411):
+			push_error("SELFTEST: v0180 missing shader %s" % sp3411)
+			ok = false
+			continue
+		var sh_src3411 := FileAccess.get_file_as_string(sp3411)
+		if "hint_screen_texture" in sh_src3411:
+			push_error("SELFTEST: v0180 shader %s uses Mobile-unsafe hint_screen_texture" % sp3411)
+			ok = false
+		var sh_obj3411 := ResourceLoader.load(sp3411) as Shader
+		if sh_obj3411 == null:
+			push_error("SELFTEST: v0180 shader %s failed to load" % sp3411)
+			ok = false
+	for cat_fn3411 in ["attach_capital_engine_glows", "set_hull_damage_frac", "get_ds_trench_shader_mat", "_get_brushed_metal_tex", "_get_aztec_detail_tex", "_get_eta2_interior_tex"]:
+		if not cat.has_method(cat_fn3411):
+			push_error("SELFTEST: v0180 ShipCatalog missing method %s" % cat_fn3411)
+			ok = false
+	var remastered_glbs3411: Array[String] = [
+		"res://assets/og/gauntlet.glb",
+		"res://assets/fotg/yt1300.glb",
+		"res://assets/fotg/interdictor.glb",
+		"res://assets/fotg/munificent.glb",
+		"res://assets/fotg/hammerhead.glb",
+		"res://assets/fotg/atst.glb",
+		"res://assets/og/btlb_ywing.glb",
+		"res://assets/og/t6_shuttle.glb",
+		"res://assets/og/tie_interceptor_royal.glb",
+		"res://assets/og/fo_tie.glb",
+		"res://assets/fotg/death_star_ii.glb",
+		"res://assets/fotg/shield-gate.glb",
+		"res://assets/fotg/cis-shuttle.glb",
+	]
+	for gp3411 in remastered_glbs3411:
+		var inst3411: Node3D = cat.call("instantiate_glb", gp3411, 10.0, 180.0, false, {}, true) as Node3D
+		if inst3411 == null or inst3411.get_child_count() == 0:
+			push_error("SELFTEST: v0180 failed to instantiate remastered GLB %s" % gp3411)
+			ok = false
+		else:
+			if "gauntlet.glb" in gp3411:
+				var g_stk3411: Array[Node] = [inst3411]
+				while not g_stk3411.is_empty():
+					var gn3411: Node = g_stk3411.pop_back()
+					if gn3411 is MeshInstance3D:
+						var gmi3411 := gn3411 as MeshInstance3D
+						if gmi3411.mesh != null:
+							for gs3411 in range(gmi3411.mesh.get_surface_count()):
+								var gm3411 := gmi3411.get_active_material(gs3411)
+								if gm3411 is ShaderMaterial and not ("light" in str(gm3411.resource_name).to_lower()):
+									var ge3411: Variant = (gm3411 as ShaderMaterial).get_shader_parameter("emission_energy")
+									if ge3411 != null and float(ge3411) > 0.05:
+										push_error("SELFTEST: v0180 gauntlet non-light surface still emissive (%.2f)" % float(ge3411))
+										ok = false
+					for gch3411 in gn3411.get_children():
+						g_stk3411.append(gch3411)
+			inst3411.queue_free()
+	var cfx3411: Node = root.get_node_or_null("CinemaFX")
+	if cfx3411 == null or not cfx3411.has_method("set_storm_flash"):
+		push_error("SELFTEST: v0180 CinemaFX missing set_storm_flash")
+		ok = false
+	else:
+		var tw_e3411 := WorldEnvironment.new()
+		var tw_s3411 := DirectionalLight3D.new()
+		var tw_f3411 := DirectionalLight3D.new()
+		var tw_h3411 := Node3D.new()
+		tw_h3411.add_child(tw_e3411)
+		tw_h3411.add_child(tw_s3411)
+		tw_h3411.add_child(tw_f3411)
+		root.add_child(tw_h3411)
+		for atmo_tid3411 in ["jakku", "bespin_sunset", "starkiller_base", "exegol", "mandalore", "kamino", "geonosis", "hoth"]:
+			cfx3411.call("apply_theater", tw_e3411, tw_s3411, tw_f3411, atmo_tid3411)
+			if tw_e3411.environment == null or tw_e3411.environment.fog_mode != Environment.FOG_MODE_DEPTH or tw_e3411.environment.fog_depth_begin < 100.0:
+				push_error("SELFTEST: v0180 theater %s missing FOG_MODE_DEPTH near-ship clear zone" % atmo_tid3411)
+				ok = false
+		tw_h3411.queue_free()
+	var vfx_scr3411 := ResourceLoader.load("res://scripts/vfx/space_vfx.gd") as Script
+	if vfx_scr3411 == null:
+		push_error("SELFTEST: v0180 SpaceVFX script failed to load")
+		ok = false
+	else:
+		var vfx_i3411 := vfx_scr3411.new() as Node
+		if vfx_i3411 == null or not vfx_i3411.has_method("spawn_shield_ripple"):
+			push_error("SELFTEST: v0180 SpaceVFX missing spawn_shield_ripple")
+			ok = false
+		if vfx_i3411 != null:
+			vfx_i3411.free()
+	var fis_scr3411 := ResourceLoader.load("res://scripts/vfx/fighter_ion_streak.gd") as Script
+	if fis_scr3411 == null:
+		push_error("SELFTEST: v0180 FighterIonStreak script failed to load")
+		ok = false
+	for ckid3411 in ["xwing", "awing", "tie_fighter", "eta2_anakin", "bwing"]:
+		var ck3411: Node3D = cat.call("instantiate_cockpit", ckid3411) as Node3D
+		if ck3411 == null or not ck3411.has_meta("cockpit_synced_mats"):
+			push_error("SELFTEST: v0180 cockpit '%s' missing cockpit_synced_mats meta" % ckid3411)
+			ok = false
+		if ck3411 != null:
+			ck3411.queue_free()
+	var ds_sh3411: Material = cat.call("get_ds_trench_shader_mat") as Material
+	if ds_sh3411 == null or not (ds_sh3411 is ShaderMaterial):
+		push_error("SELFTEST: v0180 get_ds_trench_shader_mat did not return ShaderMaterial")
+		ok = false
+	# Tailfin 3D volumetric cloud regression guard (zero 2D billboard clouds!)
+	for cld_p3411 in [
+		"res://assets/shaders/volumetric_clouds_3d.gdshader",
+		"res://assets/vfx/cloud_shape_64.png",
+		"res://assets/vfx/cloud_detail_32.png",
+		"res://assets/vfx/cloud_weather_256.png",
+	]:
+		if not FileAccess.file_exists(cld_p3411):
+			push_error("SELFTEST: v0180 missing Tailfin cloud asset: %s" % cld_p3411)
+			ok = false
+	var t_banks3411: Node3D = cfx3411.call("build_volumetric_cloud_banks", {}) as Node3D
+	var t_sky3411: Node3D = cfx3411.call("build_sky_cumulus_layer", {}) as Node3D
+	var t_ring3411: Node3D = cfx3411.call("build_cloud_ring", Vector3.ZERO, Color.WHITE, Color.GRAY, Color.WHITE, Vector3.UP) as Node3D
+	var cld_nodes3411: Array = [t_banks3411, t_sky3411, t_ring3411]
+	var banned_2d3411: Array[String] = ["CloudBanksA", "CloudBanksB", "CloudCumulusSkyA", "CloudCumulusSkyB", "CloudRingPuffs"]
+	for cn3411 in cld_nodes3411:
+		if cn3411 == null or not cn3411.has_meta("volumetric_cloud_mat"):
+			push_error("SELFTEST: v0180 volumetric cloud builder missing volumetric_cloud_mat meta")
+			ok = false
+		else:
+			var vm3411 := cn3411.get_meta("volumetric_cloud_mat") as ShaderMaterial
+			if vm3411 == null or vm3411.shader == null or not str(vm3411.shader.resource_path).ends_with("volumetric_clouds_3d.gdshader"):
+				push_error("SELFTEST: v0180 volumetric cloud material not using volumetric_clouds_3d.gdshader")
+				ok = false
+			elif not (vm3411.get_shader_parameter("shape_3d") is ImageTexture3D) or not (vm3411.get_shader_parameter("detail_3d") is ImageTexture3D):
+				push_error("SELFTEST: v0180 volumetric cloud material missing ImageTexture3D shape_3d/detail_3d")
+				ok = false
+			for bname3411 in banned_2d3411:
+				if cn3411.find_child(bname3411, true, false) != null:
+					push_error("SELFTEST: v0180 legacy 2D billboard node still present: %s" % bname3411)
+					ok = false
+			var found_box3411 := false
+			for ch3411 in cn3411.get_children():
+				if ch3411 is MeshInstance3D and (ch3411 as MeshInstance3D).mesh is BoxMesh:
+					found_box3411 = true
+			if not found_box3411:
+				push_error("SELFTEST: v0180 volumetric cloud node missing 3D BoxMesh volume")
+				ok = false
+		if cn3411 != null:
+			cn3411.free()
+	# English-only UI regression guard
+	if str(st.call("get_cam_mode_label", 0)) != "FAR" or str(st.call("get_cam_mode_label", 1)) != "NEAR" or str(st.call("get_cam_mode_label", 2)) != "COCKPIT":
+		push_error("SELFTEST: v0180 cam mode labels must be FAR/NEAR/COCKPIT")
+		ok = false
+	var aa_lbl3411: String = str(st.call("get_mobile_auto_aim_label"))
+	if aa_lbl3411 != "ON" and aa_lbl3411 != "OFF":
+		push_error("SELFTEST: v0180 mobile auto-aim label must be ON/OFF (got %s)" % aa_lbl3411)
+		ok = false
+	if str(st.call("get_input_device_label", "kbm", true)) != "KB + MOUSE":
+		push_error("SELFTEST: v0180 kbm label must be KB + MOUSE")
+		ok = false
+	var banned_de3411: Array[String] = [
+		"\"FERN\"", "\"NAH\"", "\"WEITER\"", "ANSICHT:", "SCHLIESSEN", "PRUEFEN",
+		"JETZT UPDATEN", "ABBRECHEN", "WERKSZUSTAND", "MISSION STARTEN", "SPIELER ",
+		"RAUMSCHIFF", "Musik aktivieren", "Musik stummschalten", "Lade Omega Squadrons",
+		"Bereit fuer Update", "Wachhund-Rollback", "Android Mobile Modus", "Tastatur 2",
+	]
+	for ui_fp3411 in [
+		"res://scripts/autoload/squadron_state.gd",
+		"res://scripts/flight/player_starfighter.gd",
+		"res://scripts/ui/flight_hud.gd",
+		"res://scenes/main_menu.gd",
+		"res://scripts/boot_loader.gd",
+		"res://scripts/autoload/vr_manager.gd",
+		"res://scripts/autoload/ota_boot.gd",
+		"res://scripts/autoload/app_updater.gd",
+	]:
+		var ui_src3411 := FileAccess.get_file_as_string(ui_fp3411)
+		for tok3411 in banned_de3411:
+			if ui_src3411.contains(tok3411):
+				push_error("SELFTEST: v0180 English-only violation '%s' in %s" % [tok3411, ui_fp3411])
+				ok = false
+	await process_frame
+
+	print("SELFTEST_STATUS: ok=%s (34/34, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=24, v0131RogueOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0164RogueOrchestralTitleAndReleaseIntegrity, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll77Engines, v0180Order42AndBF2FilmParityAudit, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:

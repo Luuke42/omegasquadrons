@@ -1804,12 +1804,12 @@ func _add_view_mode_row(parent: VBoxContainer, tab_to_refresh: String) -> void:
 	row.add_theme_constant_override("separation", 5)
 	parent.add_child(row)
 	var lbl := Label.new()
-	lbl.text = "ANSICHT:"
+	lbl.text = "VIEW:"
 	lbl.custom_minimum_size = Vector2(68 if is_mob_v else 58, 0)
 	lbl.add_theme_font_size_override("font_size", 11 if is_mob_v else 10)
 	lbl.add_theme_color_override("font_color", SwUiTheme.AMBER_SOFT)
 	row.add_child(lbl)
-	for md in [[0, "FERN"], [1, "NAH"], [2, "COCKPIT"]]:
+	for md in [[0, "FAR"], [1, "NEAR"], [2, "COCKPIT"]]:
 		var mid: int = int(md[0])
 		var mb := Button.new()
 		mb.text = str(md[1])
@@ -2238,7 +2238,7 @@ func _sync_music_mute_btn(_muted_arg: bool = false) -> void:
 		return
 	var muted: bool = bool(SquadronState.music_muted)
 	_music_mute_btn.icon_kind = "music_off" if muted else "music_on"
-	_music_mute_btn.tooltip_text = "Musik aktivieren [M]" if muted else "Musik stummschalten [M]"
+	_music_mute_btn.tooltip_text = "Unmute music [M]" if muted else "Mute music [M]"
 	SwUiTheme.style_button(_music_mute_btn, muted, false)
 	_music_mute_btn.queue_redraw()
 
@@ -2384,7 +2384,7 @@ func _build_missions_tab(is_mob_t: bool) -> void:
 	_mission_preview_brief.add_theme_font_size_override("font_size", 11)
 	p_vb.add_child(_mission_preview_brief)
 
-	_set_hangar_launch_action("MISSION STARTEN", func():
+	_set_hangar_launch_action("LAUNCH MISSION", func():
 		_launch_selected_mission(_selected_mission_id)
 	)
 	_mission_launch_btn = _floating_launch_btn
@@ -2689,7 +2689,7 @@ func _switch_tab(tab: String) -> void:
 			_tab_content.add_child(rec_btn)
 
 			var hint := Label.new()
-			hint.text = "Meta Quest + GTX 1650: Virtual Desktop, Steam Link oder ALVR starten -> dann OPENXR VR klicken. F8 = Recenter, F9 = VR Toggle. Steuerung: Quest-Sticks, Gamepad, HOTAS oder Maus+WASD."
+			hint.text = "Meta Quest + GTX 1650: Launch Virtual Desktop, Steam Link, or ALVR -> then click START OPENXR VR. F8 = Recenter, F9 = VR Toggle. Controls: Quest Sticks, Gamepad, HOTAS, or Mouse+WASD."
 			hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			hint.add_theme_color_override("font_color", Color(0.80, 0.88, 0.96))
 			hint.add_theme_font_size_override("font_size", 11)
@@ -2921,7 +2921,7 @@ func _build_galaxy_overlay() -> void:
 	hh.add_child(title)
 	var cls := Button.new()
 	cls.name = "GalaxyCloseBtn"
-	cls.text = "X  SCHLIESSEN"
+	cls.text = "X  CLOSE"
 	cls.custom_minimum_size = Vector2(148 if is_mob_g else 184, 44 if is_mob_g else 40)
 	cls.add_theme_font_size_override("font_size", 13 if is_mob_g else 12)
 	cls.focus_mode = Control.FOCUS_ALL
@@ -3123,11 +3123,11 @@ func _build_update_dialog() -> void:
 	info_vb.add_theme_constant_override("separation", 5 if is_mob_u else 7)
 	info_card.add_child(info_vb)
 
-	_upd_installed_lbl = _make_update_info_row(info_vb, "INSTALLIERTE VERSION:")
+	_upd_installed_lbl = _make_update_info_row(info_vb, "INSTALLED VERSION:")
 	_upd_installed_lbl.add_theme_color_override("font_color", SwUiTheme.HOLO_WHITE)
-	_upd_platform_lbl = _make_update_info_row(info_vb, "PLATTFORM-MODUS:")
-	_upd_latest_lbl = _make_update_info_row(info_vb, "NEUESTES RELEASE:")
-	_upd_size_lbl = _make_update_info_row(info_vb, "PAKETGROESSE:")
+	_upd_platform_lbl = _make_update_info_row(info_vb, "PLATFORM MODE:")
+	_upd_latest_lbl = _make_update_info_row(info_vb, "LATEST RELEASE:")
+	_upd_size_lbl = _make_update_info_row(info_vb, "PACKAGE SIZE:")
 
 	var status_card := PanelContainer.new()
 	var scs := SwUiTheme.make_panel_style(SwUiTheme.AMBER_ACCENT, 0.86, 0, 0, 2)
@@ -3144,7 +3144,7 @@ func _build_update_dialog() -> void:
 	status_card.add_child(status_vb)
 
 	_upd_status_lbl = Label.new()
-	_upd_status_lbl.text = "Bereit fuer Update-Pruefung."
+	_upd_status_lbl.text = "Ready to check for updates."
 	_upd_status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_upd_status_lbl.add_theme_font_size_override("font_size", 12 if is_mob_u else 13)
 	_upd_status_lbl.add_theme_color_override("font_color", SwUiTheme.TEXT_SOFT)
@@ -3174,7 +3174,7 @@ func _build_update_dialog() -> void:
 	vb.add_child(btn_row)
 
 	_upd_check_btn = Button.new()
-	_upd_check_btn.text = "PRUEFEN"
+	_upd_check_btn.text = "CHECK"
 	_upd_check_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_upd_check_btn.custom_minimum_size = Vector2(90 if is_mob_u else 110, 40 if is_mob_u else 38)
 	_upd_check_btn.add_theme_font_size_override("font_size", 12)
@@ -3191,7 +3191,7 @@ func _build_update_dialog() -> void:
 	btn_row.add_child(_upd_check_btn)
 
 	_upd_install_btn = Button.new()
-	_upd_install_btn.text = "JETZT UPDATEN"
+	_upd_install_btn.text = "UPDATE NOW"
 	_upd_install_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_upd_install_btn.custom_minimum_size = Vector2(130 if is_mob_u else 156, 40 if is_mob_u else 38)
 	_upd_install_btn.add_theme_font_size_override("font_size", 12)
@@ -3224,7 +3224,7 @@ func _build_update_dialog() -> void:
 	btn_row.add_child(rel_btn)
 
 	var close_btn := Button.new()
-	close_btn.text = "SCHLIESSEN"
+	close_btn.text = "CLOSE"
 	close_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	close_btn.custom_minimum_size = Vector2(104 if is_mob_u else 124, 40 if is_mob_u else 38)
 	close_btn.add_theme_font_size_override("font_size", 12)
@@ -3243,7 +3243,7 @@ func _build_update_dialog() -> void:
 	vb.add_child(_upd_aux_row)
 
 	_upd_cancel_btn = Button.new()
-	_upd_cancel_btn.text = "ABBRECHEN"
+	_upd_cancel_btn.text = "CANCEL"
 	_upd_cancel_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_upd_cancel_btn.custom_minimum_size = Vector2(120 if is_mob_u else 140, 38 if is_mob_u else 34)
 	_upd_cancel_btn.add_theme_font_size_override("font_size", 12)
@@ -3260,7 +3260,7 @@ func _build_update_dialog() -> void:
 	_upd_aux_row.add_child(_upd_cancel_btn)
 
 	_upd_reset_btn = Button.new()
-	_upd_reset_btn.text = "WERKSZUSTAND"
+	_upd_reset_btn.text = "FACTORY RESET"
 	_upd_reset_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_upd_reset_btn.custom_minimum_size = Vector2(140 if is_mob_u else 160, 38 if is_mob_u else 34)
 	_upd_reset_btn.add_theme_font_size_override("font_size", 12)
@@ -3319,12 +3319,12 @@ func set_update_dialog_preview(on: bool, sim_latest: String = "0.15.0") -> void:
 		"asset_size_mb": 1.4,
 		"ota_mode": "in_app_ota",
 		"ota_tier": "code_patch",
-		"ota_tier_label": "In-App Schnell-Patch (Code/Szenen)",
+		"ota_tier_label": "In-App Quick Patch (Code/Scenes)",
 		"ota_active": false,
 		"ota_active_version": "",
 		"ota_rolled_back_version": "",
 		"ota_requires_new_binary": false,
-		"status_text": "Neues Update v%s (gs-v%s) verfuegbar! Bereit zur In-App Installation." % [sim_latest, sim_latest],
+		"status_text": "New update v%s (gs-v%s) available! Ready for in-app installation." % [sim_latest, sim_latest],
 		"release_notes": "Release gs-v%s: In-App Direct OTA Patch + Android Mobile Vulkan & Windows x64." % sim_latest,
 		"git_behind_count": 0,
 	}
@@ -3345,7 +3345,7 @@ func _sync_update_ui(info: Dictionary) -> void:
 	var sz_mb: float = float(info.get("asset_size_mb", 0.0))
 	var apk_mb: float = float(info.get("apk_size_mb", 0.0))
 	var win_mb: float = float(info.get("win_zip_size_mb", 0.0))
-	var st_txt := str(info.get("status_text", "Bereit fuer Update-Pruefung."))
+	var st_txt := str(info.get("status_text", "Ready to check for updates."))
 	var notes_txt := str(info.get("release_notes", "")).strip_edges()
 	var git_behind: int = int(info.get("git_behind_count", 0))
 	var ota_mode := str(info.get("ota_mode", ""))
@@ -3355,7 +3355,7 @@ func _sync_update_ui(info: Dictionary) -> void:
 
 	if _update_btn != null and is_instance_valid(_update_btn):
 		if avail:
-			_update_btn.text = ("UPDATE v%s" % latest_ver) if not latest_ver.is_empty() else "UPDATE VERFUEGBAR"
+			_update_btn.text = ("UPDATE v%s" % latest_ver) if not latest_ver.is_empty() else "UPDATE AVAILABLE"
 			SwUiTheme.style_button(_update_btn, false, true)
 			_update_btn.add_theme_color_override("font_color", SwUiTheme.AUREBESH_SAND.lerp(SwUiTheme.HOLO_WHITE, 0.55))
 		else:
@@ -3363,7 +3363,7 @@ func _sync_update_ui(info: Dictionary) -> void:
 			SwUiTheme.style_button(_update_btn, false, false)
 
 	if _upd_installed_lbl != null:
-		_upd_installed_lbl.text = ("v%s  (OTA aktiv)" % inst_ver) if ota_active else ("v%s" % inst_ver)
+		_upd_installed_lbl.text = ("v%s  (OTA active)" % inst_ver) if ota_active else ("v%s" % inst_ver)
 	if _upd_platform_lbl != null:
 		_upd_platform_lbl.text = plat_lbl
 	if _upd_latest_lbl != null:
@@ -3374,7 +3374,7 @@ func _sync_update_ui(info: Dictionary) -> void:
 			_upd_latest_lbl.text = "origin/godot-squadrons (+%d Commits)" % git_behind
 			_upd_latest_lbl.add_theme_color_override("font_color", SwUiTheme.AUREBESH_SAND.lerp(SwUiTheme.HOLO_WHITE, 0.35))
 		else:
-			_upd_latest_lbl.text = "Noch nicht geprueft" if not is_chk else "Pruefe..."
+			_upd_latest_lbl.text = "Not checked yet" if not is_chk else "Checking..."
 			_upd_latest_lbl.add_theme_color_override("font_color", SwUiTheme.HOLO_MUTED)
 	if _upd_size_lbl != null:
 		if ota_mode == "in_app_ota" and sz_mb > 0.01:
@@ -3392,7 +3392,7 @@ func _sync_update_ui(info: Dictionary) -> void:
 	if _upd_notes_lbl != null:
 		var combined_notes := notes_txt
 		if not ota_rb_ver.is_empty():
-			var rb_notice := "Wachhund-Rollback von v%s ausgefuehrt." % ota_rb_ver
+			var rb_notice := "Watchdog rollback from v%s completed." % ota_rb_ver
 			combined_notes = rb_notice if combined_notes.is_empty() else (rb_notice + "  " + combined_notes)
 		_upd_notes_lbl.text = combined_notes.left(240)
 		_upd_notes_lbl.visible = not combined_notes.is_empty()
@@ -4093,7 +4093,7 @@ func _build_splitscreen_tab() -> void:
 
 	# Split Layout Selector + live matte preview
 	var lay_hdr := Label.new()
-	lay_hdr.text = "SPLIT-MODUS / BILDSCHIRMTEILUNG"
+	lay_hdr.text = "SPLIT LAYOUT / SCREEN DIVISION"
 	lay_hdr.add_theme_color_override("font_color", SwUiTheme.AMBER_SOFT)
 	lay_hdr.add_theme_font_size_override("font_size", 11)
 	_tab_content.add_child(lay_hdr)
@@ -4101,7 +4101,7 @@ func _build_splitscreen_tab() -> void:
 	var lay_row := HBoxContainer.new()
 	lay_row.add_theme_constant_override("separation", 6)
 	_tab_content.add_child(lay_row)
-	for ld in [["horizontal", "HORIZONTAL (OBEN / UNTEN)"], ["vertical", "VERTIKAL (LINKS / RECHTS)"]]:
+	for ld in [["horizontal", "HORIZONTAL (TOP / BOTTOM)"], ["vertical", "VERTICAL (LEFT / RIGHT)"]]:
 		var lid: String = str(ld[0])
 		var lb := Button.new()
 		lb.text = str(ld[1])
@@ -4131,7 +4131,7 @@ func _build_splitscreen_tab() -> void:
 
 	# Team Mode
 	var tm_hdr := Label.new()
-	tm_hdr.text = "TEAM-MODUS & START-ANSICHT"
+	tm_hdr.text = "TEAM MODE & STARTING VIEW"
 	tm_hdr.add_theme_color_override("font_color", SwUiTheme.AMBER_SOFT)
 	tm_hdr.add_theme_font_size_override("font_size", 11)
 	_tab_content.add_child(tm_hdr)
@@ -4139,7 +4139,7 @@ func _build_splitscreen_tab() -> void:
 	var tm_row := HBoxContainer.new()
 	tm_row.add_theme_constant_override("separation", 6)
 	_tab_content.add_child(tm_row)
-	for td in [["coop", "CO-OP (GEMEINSAM)"], ["versus", "VERSUS (P1 vs P2)"]]:
+	for td in [["coop", "CO-OP (ALLIED)"], ["versus", "VERSUS (P1 vs P2)"]]:
 		var tid: String = str(td[0])
 		var tb := Button.new()
 		tb.text = str(td[1])
@@ -4191,7 +4191,7 @@ func _build_splitscreen_tab() -> void:
 	pad_hdr_row.add_theme_constant_override("separation", 6)
 	_tab_content.add_child(pad_hdr_row)
 	var ctrl_hdr := Label.new()
-	ctrl_hdr.text = "CONTROLLER-ZUWEISUNG"
+	ctrl_hdr.text = "CONTROLLER ASSIGNMENT"
 	ctrl_hdr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ctrl_hdr.add_theme_color_override("font_color", SwUiTheme.AUREBESH_SAND)
 	ctrl_hdr.add_theme_font_size_override("font_size", 11)
@@ -4209,7 +4209,7 @@ func _build_splitscreen_tab() -> void:
 	for jid in conn_pads:
 		pad_names.append("Pad %d: %s" % [int(jid) + 1, Input.get_joy_name(int(jid)).left(22)])
 	var conn_lbl := Label.new()
-	conn_lbl.text = "GEFUNDENE GAMEPADS: " + (", ".join(pad_names) if not pad_names.is_empty() else "keine (KB+MAUS / KB 2 bereit)")
+	conn_lbl.text = "DETECTED GAMEPADS: " + (", ".join(pad_names) if not pad_names.is_empty() else "none (KB+MOUSE / KB 2 ready)")
 	conn_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	conn_lbl.add_theme_color_override("font_color", SwUiTheme.TEXT_SOFT)
 	conn_lbl.add_theme_font_size_override("font_size", 10)
@@ -4218,8 +4218,8 @@ func _build_splitscreen_tab() -> void:
 	var opts := SquadronState.get_input_device_options()
 	for pidx in range(2):
 		var pl_lbl := Label.new()
-		var side_txt := ("OBEN" if SquadronState.splitscreen_layout == "horizontal" else "LINKS") if pidx == 0 else ("UNTEN" if SquadronState.splitscreen_layout == "horizontal" else "RECHTS")
-		pl_lbl.text = "SPIELER %d (P%d - %s)" % [pidx + 1, pidx + 1, side_txt]
+		var side_txt := ("TOP" if SquadronState.splitscreen_layout == "horizontal" else "LEFT") if pidx == 0 else ("BOTTOM" if SquadronState.splitscreen_layout == "horizontal" else "RIGHT")
+		pl_lbl.text = "PLAYER %d (P%d - %s)" % [pidx + 1, pidx + 1, side_txt]
 		pl_lbl.add_theme_color_override("font_color", SwUiTheme.AMBER_ACCENT if pidx == 0 else SwUiTheme.AMBER_SOFT)
 		pl_lbl.add_theme_font_size_override("font_size", 10)
 		_tab_content.add_child(pl_lbl)
@@ -4248,7 +4248,7 @@ func _build_splitscreen_tab() -> void:
 			g.add_child(ob)
 
 	var swap_btn := Button.new()
-	swap_btn.text = "CONTROLLER TAUSCHEN (P1 <-> P2)"
+	swap_btn.text = "SWAP CONTROLLERS (P1 <-> P2)"
 	swap_btn.custom_minimum_size = Vector2(0, 30)
 	swap_btn.add_theme_font_size_override("font_size", 10)
 	SwUiTheme.style_button(swap_btn, false, false)
@@ -4267,7 +4267,7 @@ func _build_splitscreen_tab() -> void:
 	var p2_pool: Array = _get_p2_ship_pool()
 
 	var s1_hdr := Label.new()
-	s1_hdr.text = "SPIELER 1 RAUMSCHIFF (%s)" % ("IMPERIUM / CIS" if p1_is_emp else "ALLIANZ / REPUBLIK")
+	s1_hdr.text = "PLAYER 1 STARFIGHTER (%s)" % ("EMPIRE / CIS" if p1_is_emp else "ALLIANCE / REPUBLIC")
 	s1_hdr.add_theme_color_override("font_color", SwUiTheme.AMBER_ACCENT)
 	s1_hdr.add_theme_font_size_override("font_size", 10)
 	_tab_content.add_child(s1_hdr)
@@ -4295,7 +4295,7 @@ func _build_splitscreen_tab() -> void:
 		s1_grid.add_child(sb1)
 
 	var s2_hdr := Label.new()
-	s2_hdr.text = "SPIELER 2 RAUMSCHIFF (%s)" % ("IMPERIUM / CIS" if p2_is_emp else "ALLIANZ / REPUBLIK")
+	s2_hdr.text = "PLAYER 2 STARFIGHTER (%s)" % ("EMPIRE / CIS" if p2_is_emp else "ALLIANCE / REPUBLIC")
 	s2_hdr.add_theme_color_override("font_color", SwUiTheme.AMBER_SOFT)
 	s2_hdr.add_theme_font_size_override("font_size", 10)
 	_tab_content.add_child(s2_hdr)

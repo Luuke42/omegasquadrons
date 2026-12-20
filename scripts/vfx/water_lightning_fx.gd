@@ -51,8 +51,8 @@ render_mode unshaded, fog_disabled;
 uniform vec3 deep_col : source_color = vec3(0.010, 0.026, 0.040);
 uniform vec3 shallow_col : source_color = vec3(0.034, 0.078, 0.100);
 uniform vec3 reef_col : source_color = vec3(0.14, 0.78, 0.74);
-uniform vec3 foam_col : source_color = vec3(0.70, 0.80, 0.88);
-uniform vec3 haze_col : source_color = vec3(0.100, 0.160, 0.190);
+uniform vec3 foam_col : source_color = vec3(0.68, 0.78, 0.84);
+uniform vec3 haze_col : source_color = vec3(0.24, 0.34, 0.44);
 uniform vec3 sun_dir = vec3(-0.34, 0.30, -0.89);
 uniform float world_size = 5600.0;
 uniform float is_storm = 1.0;
@@ -294,24 +294,24 @@ void fragment() {
 		float sss_view = pow(clamp(dot(vw_s, -ld_s + wave_n * 0.58), 0.0, 1.0), 2.2);
 		float sss_rim = pow(clamp(1.0 - max(dot(wave_n, vw_s), 0.0), 0.0, 1.0), 1.8) * 0.44;
 		float sss = (sss_view * 0.92 + sss_rim) * clamp(sss_h * 0.95 + px_crest * 0.42, 0.0, 1.2) * v_edge_taper;
-		base += vec3(0.04, 0.30, 0.36) * sss * (1.0 + lightning_boost * 1.45);
+		base += vec3(0.03, 0.18, 0.24) * sss * (1.0 + lightning_boost * 1.45);
 
-		// Breaking lacy whitecap crests + downwind Langmuir foam streaks.
+		// Breaking lacy Atlantic slate-white whitecap crests + subtle downwind streaks.
 		float foam_micro = oc_noise(wp * 0.52 + vec2(u_wave_time * 0.62, -u_wave_time * 0.48));
 		float lacy = foam_tex * 0.48 + foam_fine * 0.32 + foam_micro * 0.20;
 		float crest_energy = px_crest * 0.48 + smoothstep(0.68, 0.98, h_norm) * 0.46;
-		float foam_veins = smoothstep(0.40, 0.78, lacy);
-		float whitecap = smoothstep(0.56, 0.96, crest_energy + lacy * 0.34) * (0.22 + 0.78 * foam_veins);
+		float foam_veins = smoothstep(0.46, 0.82, lacy);
+		float whitecap = smoothstep(0.58, 0.88, crest_energy + lacy * 0.24) * (0.18 + 0.82 * foam_veins);
 		float streaks = 0.0;
 		if (v_edge_taper > 0.02 && detail_atten > 0.03) {
 			vec2 wind_d = vec2(0.82, 0.57);
 			vec2 wind_p = vec2(-0.57, 0.82);
 			vec2 streak_uv = vec2(dot(wp, wind_d) * 0.012 - u_wave_time * 0.14, dot(wp, wind_p) * 0.068);
 			float st_n = mobile_mode > 0.5 ? oc_fbm2(streak_uv) : oc_fbm(streak_uv);
-			streaks = smoothstep(0.64, 0.90, st_n + h_norm * 0.20) * 0.32 * smoothstep(0.03, 0.18, detail_atten);
+			streaks = smoothstep(0.66, 0.90, st_n + h_norm * 0.18) * 0.22 * smoothstep(0.03, 0.18, detail_atten);
 		}
 		float near_foam = clamp(whitecap + streaks, 0.0, 1.0);
-		float far_whitecap = smoothstep(0.62, 0.96, far_crest * 0.52 + smoothstep(0.68, 0.96, h_norm) * 0.42) * 0.30 * far_atten;
+		float far_whitecap = smoothstep(0.58, 0.88, far_crest * 0.46 + smoothstep(0.68, 0.96, h_norm) * 0.38) * 0.21 * far_atten;
 		crest_foam = mix(far_whitecap, near_foam, v_edge_taper);
 
 		// Tipoca City stilt surge foam around the 3 cloning complexes.
@@ -335,7 +335,7 @@ void fragment() {
 			}
 		}
 		crest_foam = clamp(crest_foam + pier_foam * 0.95 * v_edge_taper, 0.0, 1.0);
-		base = mix(base, foam_col, crest_foam * 0.80);
+		base = mix(base, foam_col * 0.70, crest_foam * 0.72);
 	} else {
 		vec3 water_col = deep_col;
 		float shore_foam = 0.0;
@@ -409,10 +409,12 @@ void fragment() {
 	base = mix(base, sky_refl, fres * fres_w * (1.0 - foam_mask * 0.55));
 	base += sun_tint * (spec + spec_broad) * (1.0 - wake_foam * 0.5) + lt_glint;
 
-	float exp_fog = is_storm > 0.5 ? (1.0 - exp(-cam_dist * 0.00044)) : smoothstep(950.0, 4200.0, cam_dist);
-	float sun_mie = is_storm > 0.5 ? pow(max(dot(-view_w, ld), 0.0), 3.6) * 0.065 : 0.0;
+	float horiz_blend = smoothstep(900.0, 3200.0, cam_dist);
+	float near_mist = (1.0 - exp(-cam_dist * 0.00024)) * 0.42;
+	float exp_fog = is_storm > 0.5 ? clamp(mix(near_mist, 1.0, horiz_blend), 0.0, 1.0) : smoothstep(950.0, 4200.0, cam_dist);
+	float sun_mie = is_storm > 0.5 ? pow(max(dot(-view_w, ld), 0.0), 3.6) * 0.065 * (1.0 - horiz_blend * 0.75) : 0.0;
 	vec3 fog_c = haze_col * (1.0 + lightning_boost * 0.18) + sun_tint * sun_mie;
-	ALBEDO = mix(base, fog_c, clamp(exp_fog, 0.0, 0.99));
+	ALBEDO = mix(base, fog_c, clamp(exp_fog, 0.0, 1.0));
 }
 """
 
@@ -423,8 +425,8 @@ render_mode unshaded, fog_disabled;
 uniform vec3 deep_col : source_color = vec3(0.010, 0.026, 0.040);
 uniform vec3 shallow_col : source_color = vec3(0.034, 0.078, 0.100);
 uniform vec3 reef_col : source_color = vec3(0.14, 0.78, 0.74);
-uniform vec3 foam_col : source_color = vec3(0.70, 0.80, 0.88);
-uniform vec3 haze_col : source_color = vec3(0.100, 0.160, 0.190);
+uniform vec3 foam_col : source_color = vec3(0.68, 0.78, 0.84);
+uniform vec3 haze_col : source_color = vec3(0.24, 0.34, 0.44);
 uniform vec3 sun_dir = vec3(-0.34, 0.30, -0.89);
 uniform float world_size = 5600.0;
 uniform float is_storm = 1.0;
@@ -483,8 +485,8 @@ void fragment() {
 		float h_norm = clamp((f_disp.y * far_atten + 15.0) / 30.0, 0.0, 1.0);
 		base = mix(deep_col * 0.38, deep_col, smoothstep(0.06, 0.44, h_norm));
 		base = mix(base, shallow_col, smoothstep(0.40, 0.88, h_norm));
-		crest_foam = smoothstep(0.60, 0.95, f_crest * 0.56 + smoothstep(0.66, 0.94, h_norm) * 0.46) * 0.34 * far_atten;
-		base = mix(base, foam_col, crest_foam * 0.80);
+		crest_foam = smoothstep(0.58, 0.88, f_crest * 0.48 + smoothstep(0.66, 0.94, h_norm) * 0.40) * 0.24 * far_atten;
+		base = mix(base, foam_col * 0.70, crest_foam * 0.72);
 	} else {
 		float atten = exp(-cam_dist * 0.00055);
 		float s1 = sin(wp.x * 0.014 + wp.y * 0.009 + u_wave_time * 0.7);
@@ -520,10 +522,12 @@ void fragment() {
 		base += vec3(0.62, 0.84, 1.0) * lt_sheen * lightning_boost;
 	}
 
-	float exp_fog = is_storm > 0.5 ? (1.0 - exp(-cam_dist * 0.00044)) : smoothstep(950.0, 4200.0, cam_dist);
-	float sun_mie = is_storm > 0.5 ? pow(max(dot(-view_w, ld), 0.0), 3.6) * 0.065 : 0.0;
+	float horiz_blend = smoothstep(900.0, 3200.0, cam_dist);
+	float near_mist = (1.0 - exp(-cam_dist * 0.00024)) * 0.42;
+	float exp_fog = is_storm > 0.5 ? clamp(mix(near_mist, 1.0, horiz_blend), 0.0, 1.0) : smoothstep(950.0, 4200.0, cam_dist);
+	float sun_mie = is_storm > 0.5 ? pow(max(dot(-view_w, ld), 0.0), 3.6) * 0.065 * (1.0 - horiz_blend * 0.75) : 0.0;
 	vec3 fog_c = haze_col * (1.0 + lightning_boost * 0.18) + sun_tint * sun_mie;
-	ALBEDO = mix(base, fog_c, clamp(exp_fog, 0.0, 0.99));
+	ALBEDO = mix(base, fog_c, clamp(exp_fog, 0.0, 1.0));
 }
 """
 
@@ -790,6 +794,40 @@ var _precharge_hud = null
 var _preview_hold: bool = false
 var _current_lt_boost: float = 0.0
 var _current_lt_pos: Vector3 = Vector3.ZERO
+var _cached_world_env: WorldEnvironment = null
+var _kamino_haze_col: Color = Color(0.24, 0.34, 0.44)
+
+func _find_world_env() -> WorldEnvironment:
+	if _cached_world_env != null and is_instance_valid(_cached_world_env):
+		return _cached_world_env
+	var starts: Array[Node] = [self, _lt_root, _ocean_root]
+	for st_n in starts:
+		if st_n == null or not is_instance_valid(st_n):
+			continue
+		var cur: Node = st_n.get_parent()
+		while cur != null:
+			for ch in cur.get_children():
+				if ch is WorldEnvironment:
+					_cached_world_env = ch as WorldEnvironment
+					return _cached_world_env
+			cur = cur.get_parent()
+	return null
+
+func _sync_sky_storm_flash(strength: float, flash_dir: Vector3, flash_col: Color) -> void:
+	var wenv: WorldEnvironment = _find_world_env()
+	if wenv == null:
+		return
+	var s_val: float = clampf(strength, 0.0, 2.2)
+	var f_dir: Vector3 = flash_dir.normalized() if flash_dir.length_squared() > 0.0001 else Vector3(0.22, 0.36, -0.90).normalized()
+	if CinemaFX.has_method("set_storm_flash"):
+		CinemaFX.call("set_storm_flash", wenv, f_dir, s_val, flash_col)
+		return
+	if wenv.environment != null and wenv.environment.sky != null:
+		var sm: ShaderMaterial = wenv.environment.sky.sky_material as ShaderMaterial
+		if sm != null:
+			sm.set_shader_parameter("storm_flash_dir", f_dir)
+			sm.set_shader_parameter("storm_flash_strength", s_val)
+			sm.set_shader_parameter("storm_flash_col", Color(flash_col.r, flash_col.g, flash_col.b))
 
 func _init() -> void:
 	_rng.randomize()
@@ -886,10 +924,14 @@ func setup_ocean(parent_root: Node3D, mode: String, ocean_y: float, sun_dir: Vec
 	var deep_c: Color = Color(0.010, 0.026, 0.040) if _is_storm else Color(0.01, 0.16, 0.34)
 	var shallow_c: Color = Color(0.034, 0.078, 0.100) if _is_storm else Color(0.04, 0.62, 0.68)
 	var reef_c: Color = Color(0.14, 0.78, 0.74)
-	var foam_c: Color = Color(0.70, 0.80, 0.88) if _is_storm else Color(0.94, 0.98, 1.0)
-	var haz_c: Color = Color(0.24, 0.34, 0.40) if _is_storm else (
+	var foam_c: Color = Color(0.68, 0.78, 0.84) if _is_storm else Color(0.94, 0.98, 1.0)
+	var haz_c: Color = (
+		haze_col if (haze_col.r + haze_col.g + haze_col.b) > 0.45 else Color(0.24, 0.34, 0.44)
+	) if _is_storm else (
 		haze_col if (haze_col.r + haze_col.g + haze_col.b) > 0.01 else Color(0.62, 0.86, 0.96)
 	)
+	if _is_storm:
+		_kamino_haze_col = haz_c
 	var pier_zones: Array[Vector4] = []
 	if _is_storm:
 		pier_zones.append(Vector4(0.0, -900.0, 155.0, 1.0))
@@ -1028,6 +1070,22 @@ func _snap_ocean_to(pos: Vector3) -> void:
 		_far_mat.set_shader_parameter("near_center_xz", Vector2(sx, sz))
 
 func _push_ocean_uniforms() -> void:
+	if _is_storm:
+		var target_haze: Color = Color(0.24, 0.34, 0.44)
+		var wenv: WorldEnvironment = _find_world_env()
+		if wenv != null and wenv.environment != null:
+			var env: Environment = wenv.environment
+			if env.sky != null:
+				var sky_sm: ShaderMaterial = env.sky.sky_material as ShaderMaterial
+				if sky_sm != null:
+					var h_var: Variant = sky_sm.get_shader_parameter("horizon_col")
+					if h_var is Color:
+						var hc: Color = h_var as Color
+						if (hc.r + hc.g + hc.b) > 0.35:
+							target_haze = hc
+			elif (env.fog_light_color.r + env.fog_light_color.g + env.fog_light_color.b) > 0.35:
+				target_haze = env.fog_light_color
+		_kamino_haze_col = target_haze
 	if _near_mat != null:
 		var wake_on: float = 0.0
 		for i in range(MAX_WAKE_POINTS):
@@ -1039,9 +1097,13 @@ func _push_ocean_uniforms() -> void:
 		_near_mat.set_shader_parameter("wake_points", _wake_points)
 		_near_mat.set_shader_parameter("lightning_boost", _current_lt_boost)
 		_near_mat.set_shader_parameter("lightning_pos", _current_lt_pos)
+		if _is_storm:
+			_near_mat.set_shader_parameter("haze_col", _kamino_haze_col)
 	if _far_mat != null:
 		_far_mat.set_shader_parameter("u_wave_time", sim_time)
 		_far_mat.set_shader_parameter("lightning_boost", _current_lt_boost)
+		if _is_storm:
+			_far_mat.set_shader_parameter("haze_col", _kamino_haze_col)
 
 func _push_wake_point(wx: float, wy: float, wz: float, strength: float = 1.0) -> void:
 	_wake_points[_wake_write_idx] = Vector4(wx, wy, wz, clampf(strength, 0.0, 1.0))
@@ -2263,6 +2325,8 @@ func trigger_player_strike(player: Node3D, hud = null, preview_hold: bool = fals
 				_flash_light.position = fl_pos
 			_flash_light.light_color = _hero_flash_color
 			_flash_light.light_energy = _hero_peak_light
+		var prev_dir: Vector3 = (cloud_pt - pl_pos).normalized()
+		_sync_sky_storm_flash(1.35, prev_dir, _hero_flash_color)
 		_push_ocean_uniforms()
 	else:
 		var init_env: float = _eval_return_envelope(0.0, _hero_env_prof)
@@ -2468,5 +2532,12 @@ func update_kamino_lightning(delta: float, players: Array, hud_map: Dictionary) 
 			_flash_light.light_energy = 0.75 * (0.4 + 0.6 * _rng.randf())
 		else:
 			_flash_light.light_energy = 0.0
+
+	# Sync CinemaFX storm cloud sheet-lightning in lockstep with active Kamino bolts.
+	var sky_flash_e: float = clampf(maxf(hero_env * 1.45, dom_amb_env * 1.25), 0.0, 2.0)
+	var sky_flash_col: Color = _hero_flash_color if (hero_env >= dom_amb_env and hero_env > 0.01) else dom_amb_col
+	var sky_flash_src: Vector3 = (hero_disp_pos + Vector3(0.0, 380.0, 0.0)) if (hero_env >= dom_amb_env and hero_env > 0.01) else (dom_amb_pos + Vector3(0.0, 420.0, 0.0))
+	var sky_flash_dir: Vector3 = (sky_flash_src - anchor).normalized()
+	_sync_sky_storm_flash(sky_flash_e, sky_flash_dir, sky_flash_col)
 
 	_push_ocean_uniforms()

@@ -162,14 +162,198 @@ var _scene_cache: Dictionary = {}
 var _pbr_tex_cache: Dictionary = {}
 var _derived_norm_cache: Dictionary = {}
 var _r7_a7_fallback_tex: Texture2D = null
+var _brushed_metal_tex: Texture2D = null
+var _aztec_detail_tex: Texture2D = null
+var _eta2_interior_tex: Texture2D = null
 var _ds_trench_shared_mat: StandardMaterial3D = null
+var _ds_trench_shader_mat: ShaderMaterial = null
 var _plasma_shader: Shader = null
 var _plume_shader: Shader = null
 var _arc_vent_shader: Shader = null
 var _ext_canopy_glass_shader: Shader = null
 var _curved_cockpit_glass_shader: Shader = null
+var _metal_shader: Shader = null
+var _metal_dbl_shader: Shader = null
+var _aztec_shader: Shader = null
+var _aztec_dbl_shader: Shader = null
+var _executor_shader: Shader = null
+var _ds_trench_shader: Shader = null
+var _turbine_stator_shader: Shader = null
 var _ext_canopy_glass_mat: Material = null
 var _awing_mfd_tex: Texture2D = null
+
+# Measured stern capital engine nozzle layouts from FOTG_CAPITAL_ENGINES:
+# Each entry: {"canon_m": float, "nozzles": Array[[x, y, z, r, inset]]} (inset = NAN uses r * 0.18).
+const CAPITAL_ENGINE_NOZZLES: Dictionary = {
+	"isd": {
+		"canon_m": 360.0,
+		"nozzles": [
+			[0.0, -22.66, -168.8, 9.5, NAN],
+			[-47.89, -22.66, -168.8, 9.5, NAN],
+			[47.89, -22.66, -168.8, 9.5, NAN],
+			[-24.63, -15.6, -166.2, 4.8, NAN],
+			[24.63, -15.6, -166.2, 4.8, NAN],
+			[-24.63, -29.72, -166.2, 4.8, NAN],
+			[24.63, -29.72, -166.2, 4.8, NAN],
+		],
+	},
+	"venator": {
+		"canon_m": 350.0,
+		"nozzles": [
+			[-18.29, -27.46, -172.9, 6.5, NAN],
+			[18.29, -27.46, -172.9, 6.5, NAN],
+			[0.0, -21.2, -174.6, 1.9, NAN],
+		],
+	},
+	"dreadnaught": {
+		"canon_m": 245.0,
+		"nozzles": [
+			[-18.73, 3.35, -118.6, 5.0, NAN],
+			[18.73, 3.35, -118.6, 5.0, NAN],
+			[0.0, -15.77, -118.6, 3.15, NAN],
+			[-10.81, -11.97, -118.6, 3.15, NAN],
+			[10.81, -11.97, -118.6, 3.15, NAN],
+		],
+	},
+	"homeone": {
+		"canon_m": 300.0,
+		"nozzles": [
+			[11.08, -5.53, -145.0, 2.2, NAN],
+			[-8.87, -5.53, -145.0, 2.2, NAN],
+			[9.56, 4.95, -139.6, 2.4, NAN],
+			[-7.35, 4.95, -139.6, 2.4, NAN],
+		],
+	},
+	"mc40": {
+		"canon_m": 260.0,
+		"nozzles": [
+			[0.26, 1.2, -118.7, 3.4, NAN],
+			[-8.5, -3.75, -117.1, 4.2, NAN],
+			[8.5, -3.75, -117.1, 4.2, NAN],
+			[-20.14, -2.8, -107.5, 2.9, NAN],
+			[20.14, -2.8, -107.5, 2.9, NAN],
+		],
+	},
+	"interdictor": {
+		"canon_m": 310.0,
+		"nozzles": [
+			[0.0, -11.81, -154.9, 9.6, NAN],
+			[-24.92, -11.78, -150.7, 5.3, NAN],
+			[24.92, -11.78, -150.7, 5.3, NAN],
+			[-46.6, -11.78, -150.2, 5.3, NAN],
+			[46.6, -11.78, -150.2, 5.3, NAN],
+		],
+	},
+	"arquitens": {
+		"canon_m": 135.0,
+		"nozzles": [
+			[0.0, -2.91, -67.3, 4.3, NAN],
+			[-19.82, -2.91, -67.3, 4.3, NAN],
+			[19.82, -2.91, -67.3, 4.3, NAN],
+		],
+	},
+	"nebulonb": {
+		"canon_m": 175.0,
+		"nozzles": [
+			[-6.73, -0.67, -84.0, 2.6, NAN],
+			[6.73, -0.67, -84.0, 2.6, NAN],
+			[0.0, -4.79, -81.0, 2.4, NAN],
+			[-8.0, 9.62, -86.0, 2.6, NAN],
+			[8.0, 9.62, -86.0, 2.6, NAN],
+			[-14.9, 9.62, -86.0, 2.6, NAN],
+			[14.9, 9.62, -86.0, 2.6, NAN],
+		],
+	},
+	"cr90": {
+		"canon_m": 78.0,
+		"nozzles": [
+			[0.0, -0.6, -39.0, 1.9, -0.1],
+			[-6.13, -0.6, -39.0, 1.9, -0.1],
+			[6.13, -0.6, -39.0, 1.9, -0.1],
+			[-3.04, 4.46, -39.0, 1.9, -0.1],
+			[3.04, 4.46, -39.0, 1.9, -0.1],
+			[-9.24, 4.46, -39.0, 1.9, -0.1],
+			[9.24, 4.46, -39.0, 1.9, -0.1],
+			[-3.04, -5.67, -39.0, 1.9, -0.1],
+			[3.04, -5.67, -39.0, 1.9, -0.1],
+			[-9.24, -5.67, -39.0, 1.9, -0.1],
+			[9.24, -5.67, -39.0, 1.9, -0.1],
+		],
+	},
+	"gr75": {
+		"canon_m": 76.0,
+		"nozzles": [
+			[0.0, -4.4, -37.9, 1.2, NAN],
+			[-3.78, -3.67, -36.9, 1.15, NAN],
+			[3.78, -3.67, -36.9, 1.15, NAN],
+		],
+	},
+	"munificent": {
+		"canon_m": 260.0,
+		"nozzles": [
+			[-16.0, -2.0, -100.0, 6.2, NAN],
+			[16.0, -2.0, -100.0, 6.2, NAN],
+			[-30.0, -4.0, -96.0, 3.6, NAN],
+			[30.0, -4.0, -96.0, 3.6, NAN],
+		],
+	},
+	"gozanti": {
+		"canon_m": 64.0,
+		"nozzles": [
+			[0.0, 0.2, -31.8, 2.3, NAN],
+			[-6.2, -0.4, -31.6, 2.1, NAN],
+			[6.2, -0.4, -31.6, 2.1, NAN],
+		],
+	},
+	"executor": {
+		"canon_m": 720.0,
+		"nozzles": [
+			[0.0, -7.0, -332.0, 4.0, NAN],
+			[-15.5, -7.0, -330.0, 3.8, NAN],
+			[15.5, -7.0, -330.0, 3.8, NAN],
+			[-19.0, -9.8, -292.0, 3.8, NAN],
+			[19.0, -9.8, -292.0, 3.8, NAN],
+			[-33.5, -8.8, -292.0, 4.0, NAN],
+			[33.5, -8.8, -292.0, 4.0, NAN],
+			[-16.0, -14.2, -248.0, 3.6, NAN],
+			[16.0, -14.2, -248.0, 3.6, NAN],
+			[-31.5, -13.5, -248.0, 4.4, NAN],
+			[31.5, -13.5, -248.0, 4.4, NAN],
+			[-47.0, -12.8, -248.0, 3.8, NAN],
+			[47.0, -12.8, -248.0, 3.8, NAN],
+		],
+	},
+	"venator_republic": {
+		"canon_m": 420.0,
+		"nozzles": [
+			[-23.1, -33.8, -201.0, 8.2, NAN],
+			[23.1, -33.8, -201.0, 8.2, NAN],
+			[-43.0, -25.7, -171.6, 6.2, NAN],
+			[43.0, -25.7, -171.6, 6.2, NAN],
+			[-19.2, -14.4, -165.0, 3.6, NAN],
+			[19.2, -14.4, -165.0, 3.6, NAN],
+			[-10.1, -29.0, -150.5, 3.6, NAN],
+			[10.1, -29.0, -150.5, 3.6, NAN],
+		],
+	},
+	"lucrehulk": {
+		"canon_m": 400.0,
+		"nozzles": [
+			[0.0, -2.0, -199.0, 11.5, NAN],
+			[-28.0, -2.0, -197.5, 9.8, NAN],
+			[28.0, -2.0, -197.5, 9.8, NAN],
+			[-52.0, -2.0, -194.5, 8.2, NAN],
+			[52.0, -2.0, -194.5, 8.2, NAN],
+		],
+	},
+	"sentinel_shuttle": {
+		"canon_m": 38.0,
+		"nozzles": [
+			[-4.6, -5.3, -17.1, 1.85, NAN],
+			[4.6, -5.3, -17.1, 1.85, NAN],
+		],
+	},
+}
 
 const HERO_SHIPS: Array[String] = [
 	"falcon", "ghost", "eta2_anakin", "eta2_obiwan", "eta2_ahsoka",
@@ -182,15 +366,15 @@ const HERO_SHIPS: Array[String] = [
 const SHIPS: Dictionary = {
 	"xwing": {"name": "T-65B X-Wing", "glb": "res://assets/fotg/x-wing.glb", "faction": "alliance", "speed": 124.0, "boost_speed": 228.0, "agility": 1.18, "roll_speed": 3.4, "fire_cd": 0.092, "heat_per_shot": 0.044, "barrels": 4, "hull": 140.0, "shield": 110.0, "laser": Color(1.0, 0.22, 0.16), "engine": Color(1.0, 0.18, 0.44), "extent": 12.5, "rot_y": 180.0, "eng_z": 0.506, "eng_r": 0.022, "eng_gain": 0.72, "engines": [[-0.102, 0.101], [0.102, 0.101], [-0.102, -0.101], [0.102, -0.101]], "era": "gcw", "pbr_profile": "weathered", "cannons": [[-0.414, 0.1353, -0.1845], [0.414, 0.1353, -0.1845], [-0.414, -0.1353, -0.1845], [0.414, -0.1353, -0.1845]]},
 	"ywing": {"name": "BTL-A4 Y-Wing", "glb": "res://assets/fotg/y-wing.glb", "faction": "alliance", "speed": 104.0, "boost_speed": 188.0, "agility": 0.92, "roll_speed": 2.6, "fire_cd": 0.125, "heat_per_shot": 0.052, "barrels": 2, "hull": 210.0, "shield": 140.0, "laser": Color(1.0, 0.22, 0.16), "engine": Color(1.0, 0.46, 0.20), "extent": 16.2, "rot_y": 180.0, "eng_z": 0.500, "eng_r": 0.032, "engines": [[-0.210, -0.010], [0.210, -0.010]], "era": "gcw", "pbr_profile": "weathered", "cannons": [[0.0399, -0.0109, -0.4493], [-0.0399, -0.0109, -0.4493]]},
-	"awing": {"name": "RZ-1 A-Wing", "glb": "res://assets/fotg/a-wing.glb", "faction": "alliance", "speed": 154.0, "boost_speed": 268.0, "agility": 1.48, "roll_speed": 4.2, "fire_cd": 0.078, "heat_per_shot": 0.040, "barrels": 2, "hull": 100.0, "shield": 85.0, "laser": Color(1.0, 0.24, 0.18), "engine": Color(1.0, 0.34, 0.24), "extent": 9.6, "rot_y": 180.0, "eng_z": 0.486, "eng_r": 0.044, "engines": [[-0.157, -0.022], [0.157, -0.022]], "abilities": ["boost", "rapid_fire", "torpedo"], "era": "gcw", "pbr_profile": "alloy", "cannons": [[0.3073, -0.0229, -0.1615], [-0.3073, -0.0229, -0.1615]]},
+	"awing": {"name": "RZ-1 A-Wing", "glb": "res://assets/fotg/a-wing.glb", "faction": "alliance", "speed": 154.0, "boost_speed": 268.0, "agility": 1.48, "roll_speed": 4.2, "fire_cd": 0.078, "heat_per_shot": 0.040, "barrels": 2, "hull": 100.0, "shield": 85.0, "laser": Color(1.0, 0.24, 0.18), "engine": Color(1.0, 0.34, 0.24), "extent": 9.6, "rot_y": 180.0, "eng_z": 0.486, "eng_r": 0.044, "engines": [[-0.157, -0.022], [0.157, -0.022]], "abilities": ["boost", "rapid_fire", "torpedo"], "era": "gcw", "pbr_profile": "weathered", "cannons": [[0.3073, -0.0229, -0.1615], [-0.3073, -0.0229, -0.1615]]},
 	"snowspeeder": {"name": "T-47 Snowspeeder", "glb": "res://assets/fotg/snowspeeder.glb", "faction": "alliance", "speed": 116.0, "boost_speed": 208.0, "agility": 1.24, "roll_speed": 3.5, "fire_cd": 0.095, "heat_per_shot": 0.040, "barrels": 2, "hull": 115.0, "shield": 55.0, "laser": Color(1.0, 0.24, 0.16), "engine": Color(1.0, 0.56, 0.22), "extent": 5.4, "rot_y": 180.0, "eng_z": 0.465, "eng_r": 0.010, "subtle_plume": true, "eng_gain": 0.16, "engines": [[-0.265, 0.012], [0.265, 0.012]], "era": "gcw", "pbr_profile": "alloy", "cannons": [[0.2005, 0.0083, -0.5078], [-0.2006, 0.0083, -0.5078]]},
 	"cloud_car": {"name": "Bespin Cloud Car", "glb": "res://assets/fotg/cloud_car.glb", "faction": "alliance", "speed": 122.0, "boost_speed": 218.0, "agility": 1.26, "roll_speed": 3.6, "fire_cd": 0.096, "heat_per_shot": 0.042, "barrels": 2, "hull": 125.0, "shield": 75.0, "laser": Color(1.0, 0.42, 0.18), "engine": Color(0.14, 0.76, 1.0), "extent": 8.0, "rot_y": 180.0, "eng_shape": "bar", "eng_z": 0.232, "eng_w": 0.132, "eng_h": 0.017, "subtle_plume": true, "eng_gain": 0.58, "engines": [[0.0, -0.088], [0.0, -0.118]], "era": "gcw", "pbr_profile": "alloy", "cannons": [[0.3452, -0.0869, -0.4785], [-0.3452, -0.0869, -0.4785]]},
 	"arc170": {"name": "ARC-170 Starfighter", "glb": "res://assets/fotg/arc170.glb", "faction": "alliance", "speed": 122.0, "boost_speed": 222.0, "agility": 1.08, "roll_speed": 3.1, "fire_cd": 0.102, "heat_per_shot": 0.045, "barrels": 2, "hull": 185.0, "shield": 130.0, "laser": Color(0.22, 0.74, 1.0), "engine": Color(1.0, 0.16, 0.48), "extent": 16.5, "rot_y": 180.0, "eng_z": 0.262, "eng_r": 0.020, "subtle_plume": true, "eng_gain": 0.56, "engines": [[-0.092, -0.018], [0.092, -0.018]], "era": "clone_wars", "pbr_profile": "alloy", "cannons": [[-0.4274, -0.0168, -0.0922], [0.4274, -0.0168, -0.0922]]},
 	"n1": {"name": "Naboo N-1 Starfighter", "glb": "res://assets/fotg/n-1.glb", "faction": "alliance", "speed": 146.0, "boost_speed": 264.0, "agility": 1.50, "roll_speed": 4.2, "fire_cd": 0.076, "heat_per_shot": 0.038, "barrels": 2, "hull": 120.0, "shield": 95.0, "laser": Color(0.24, 1.0, 0.42), "engine": Color(0.28, 0.84, 1.0), "extent": 11.0, "rot_y": 180.0, "eng_z": -0.188, "eng_r": 0.016, "subtle_plume": true, "eng_gain": 0.58, "engines": [[-0.250, -0.029], [0.250, -0.029]], "era": "clone_wars", "pbr_profile": "chrome", "cannons": [[0.0321, 0.0028, -0.3472], [-0.0321, 0.0028, -0.3472]]},
 	"laat": {"name": "LAAT/i Gunship", "glb": "res://assets/fotg/laat.glb", "faction": "alliance", "speed": 106.0, "boost_speed": 196.0, "agility": 0.96, "roll_speed": 2.6, "fire_cd": 0.105, "heat_per_shot": 0.040, "barrels": 2, "hull": 265.0, "shield": 135.0, "laser": Color(0.24, 1.0, 0.36), "engine": Color(0.36, 0.88, 1.0), "extent": 17.5, "rot_y": 180.0, "eng_z": 0.415, "eng_r": 0.025, "subtle_plume": true, "eng_gain": 0.65, "engines": [[-0.084, 0.148], [0.084, 0.148]], "abilities": ["repair", "boost", "beam"], "era": "clone_wars", "pbr_profile": "alloy", "cannons": [[0.0397, -0.1182, -0.4504], [-0.0397, -0.1182, -0.4504], [0.4892, -0.0784, 0.1354], [-0.4892, -0.0784, 0.1354]]},
-	"eta2_anakin": {"name": "Eta-2 Anakin", "glb": "res://assets/fotg/eta2_anakin.glb", "faction": "alliance", "speed": 148.0, "hull": 115.0, "shield": 95.0, "laser": Color(0.24, 1.0, 0.42), "engine": Color(0.32, 0.86, 1.0), "extent": 5.8, "rot_y": 180.0, "eng_z": 0.495, "eng_r": 0.020, "subtle_plume": true, "eng_gain": 0.62, "engines": [[-0.056, 0.046], [0.056, 0.046]], "barrels": 4, "era": "clone_wars", "pbr_profile": "alloy", "cannons": [[0.1747, 0.0342, -0.3998], [-0.1746, 0.0342, -0.3998], [0.3812, 0.0368, -0.0915], [-0.3811, 0.0368, -0.0915]]},
-	"tie_fighter": {"name": "TIE/ln Fighter", "glb": "res://assets/fotg/tie-fighter.glb", "faction": "empire", "speed": 128.0, "hull": 95.0, "shield": 45.0, "laser": Color(0.24, 1.0, 0.28), "engine": Color(0.76, 0.90, 1.0), "extent": 7.4, "rot_y": 180.0, "eng_z": 0.152, "eng_r": 0.013, "subtle_plume": true, "eng_gain": 0.55, "engines": [[-0.044, 0.004], [0.044, 0.004]], "barrels": 2, "era": "gcw", "pbr_profile": "alloy", "cannons": [[0.0559, -0.0808, -0.2735], [-0.0559, -0.0808, -0.2735]]},
-	"tie_interceptor": {"name": "TIE/in Interceptor", "glb": "res://assets/fotg/tie-interceptor.glb", "faction": "empire", "speed": 144.0, "hull": 95.0, "shield": 55.0, "laser": Color(0.24, 1.0, 0.28), "engine": Color(0.28, 0.78, 1.0), "extent": 9.6, "rot_y": 180.0, "eng_z": 0.348, "eng_r": 0.010, "subtle_plume": true, "eng_gain": 0.44, "engines": [[-0.042, 0.005], [0.042, 0.005]], "barrels": 4, "era": "gcw", "pbr_profile": "alloy", "cannons": [[-0.314, 0.107, -0.50], [0.314, -0.107, -0.50], [0.314, 0.107, -0.50], [-0.314, -0.107, -0.50]]},
+	"eta2_anakin": {"name": "Eta-2 Anakin", "glb": "res://assets/fotg/eta2_anakin.glb", "faction": "alliance", "speed": 148.0, "hull": 115.0, "shield": 95.0, "laser": Color(0.24, 1.0, 0.42), "engine": Color(0.32, 0.86, 1.0), "extent": 5.8, "rot_y": 180.0, "eng_z": 0.495, "eng_r": 0.020, "subtle_plume": true, "eng_gain": 0.62, "engines": [[-0.056, 0.046], [0.056, 0.046]], "barrels": 4, "era": "clone_wars", "pbr_profile": "jedi_pbr", "cannons": [[0.1747, 0.0342, -0.3998], [-0.1746, 0.0342, -0.3998], [0.3812, 0.0368, -0.0915], [-0.3811, 0.0368, -0.0915]]},
+	"tie_fighter": {"name": "TIE/ln Fighter", "glb": "res://assets/fotg/tie-fighter.glb", "faction": "empire", "speed": 128.0, "hull": 95.0, "shield": 45.0, "laser": Color(0.24, 1.0, 0.28), "engine": Color(0.76, 0.90, 1.0), "extent": 7.4, "rot_y": 180.0, "eng_z": 0.152, "eng_r": 0.013, "subtle_plume": true, "eng_gain": 0.55, "engines": [[-0.044, 0.004], [0.044, 0.004]], "barrels": 2, "era": "gcw", "pbr_profile": "anodized", "cannons": [[0.0559, -0.0808, -0.2735], [-0.0559, -0.0808, -0.2735]]},
+	"tie_interceptor": {"name": "TIE/in Interceptor", "glb": "res://assets/fotg/tie-interceptor.glb", "faction": "empire", "speed": 144.0, "hull": 95.0, "shield": 55.0, "laser": Color(0.24, 1.0, 0.28), "engine": Color(0.28, 0.78, 1.0), "extent": 9.6, "rot_y": 180.0, "eng_z": 0.348, "eng_r": 0.010, "subtle_plume": true, "eng_gain": 0.44, "engines": [[-0.042, 0.005], [0.042, 0.005]], "barrels": 4, "era": "gcw", "pbr_profile": "anodized", "cannons": [[-0.314, 0.107, -0.50], [0.314, -0.107, -0.50], [0.314, 0.107, -0.50], [-0.314, -0.107, -0.50]]},
 	"vulture": {"name": "Vulture Droid", "glb": "res://assets/fotg/vulture.glb", "faction": "empire", "speed": 130.0, "hull": 95.0, "shield": 40.0, "laser": Color(1.0, 0.18, 0.14), "engine": Color(0.62, 0.10, 1.0), "extent": 6.9, "rot_y": 180.0, "eng_shape": "bar", "eng_z": 0.318, "eng_w": 0.054, "eng_h": 0.016, "subtle_plume": true, "eng_gain": 0.65, "engines": [[-0.124, 0.002], [0.124, 0.002]], "barrels": 2, "era": "clone_wars", "pbr_profile": "alloy", "cannons": [[0.25, 0.0, -0.3333], [-0.25, 0.0, -0.3333]]},
 	"tridroid": {"name": "Droid Tri-Fighter", "glb": "res://assets/fotg/tridroid.glb", "faction": "empire", "speed": 140.0, "hull": 105.0, "shield": 55.0, "laser": Color(1.0, 0.18, 0.14), "engine": Color(1.0, 0.42, 0.20), "extent": 5.8, "rot_y": 180.0, "eng_z": 0.428, "eng_r": 0.024, "engines": [[0.0, 0.021], [-0.088, -0.132], [0.088, -0.132]], "barrels": 4, "era": "clone_wars", "pbr_profile": "alloy", "cannons": [[0.0, -0.0811, -0.4993], [0.0, 0.2065, -0.3067], [0.2528, -0.23, -0.3067], [-0.2528, -0.23, -0.3067]]},
 	"bwing": {"name": "A/SF-01 B-Wing", "glb": "res://assets/fotg/b-wing.glb", "faction": "alliance", "speed": 104.0, "hull": 195.0, "shield": 130.0, "laser": Color(1.0, 0.22, 0.16), "engine": Color(1.0, 0.36, 0.44), "extent": 16.9, "rot_y": 180.0, "eng_z": 0.194, "eng_r": 0.038, "engines": [[0.0, 0.215]], "abilities": ["repair", "boost", "beam"], "barrels": 3, "era": "gcw", "pbr_profile": "weathered", "cannons": [[0.0, -0.4671, -0.1023], [0.3142, 0.1403, -0.1908], [-0.3142, 0.1403, -0.1908]]},
@@ -198,9 +382,9 @@ const SHIPS: Dictionary = {
 	"falcon": {"name": "Millennium Falcon", "glb": "res://assets/fotg/yt1300.glb", "faction": "alliance", "speed": 126.0, "hull": 290.0, "shield": 180.0, "laser": Color(1.0, 0.22, 0.16), "engine": Color(0.10, 0.72, 1.0), "extent": 26.0, "rot_y": 180.0, "eng_shape": "arc", "arc_radius": 0.365, "arc_center_z": 0.133, "arc_y": -0.016, "arc_half_deg": 48.0, "arc_h": 0.032, "eng_gain": 0.62, "barrels": 2, "era": "gcw", "pbr_profile": "weathered", "cannons": [[-0.0, 0.1128, -0.0923], [-0.0, -0.0923, -0.0923]]},
 	"v19": {"name": "V-19 Torrent", "glb": "res://assets/fotg/v19.glb", "faction": "alliance", "speed": 124.0, "hull": 125.0, "shield": 75.0, "laser": Color(0.24, 0.76, 1.0), "engine": Color(0.30, 0.82, 1.0), "extent": 11.5, "rot_y": 180.0, "eng_z": 0.296, "eng_r": 0.026, "engines": [[-0.161, 0.175], [0.161, 0.175]], "barrels": 2, "era": "clone_wars", "pbr_profile": "alloy", "cannons": [[-0.4845, -0.0848, -0.2861], [0.489, -0.0848, -0.2861]]},
 	"vwing": {"name": "Alpha-3 V-Wing", "glb": "res://assets/fotg/v-wing.glb", "faction": "alliance", "speed": 140.0, "hull": 105.0, "shield": 75.0, "laser": Color(0.26, 0.78, 1.0), "engine": Color(0.32, 0.84, 1.0), "extent": 7.9, "rot_y": 180.0, "eng_z": 0.468, "eng_r": 0.025, "engines": [[0.0, -0.002], [0.0, 0.101]], "barrels": 2, "era": "clone_wars", "pbr_profile": "alloy", "cannons": [[0.2073, 0.0183, -0.2683], [-0.2073, 0.0183, -0.2683]]},
-	"eta2_obiwan": {"name": "Eta-2 Obi-Wan", "glb": "res://assets/fotg/eta2_obiwan.glb", "faction": "alliance", "speed": 146.0, "hull": 115.0, "shield": 95.0, "laser": Color(0.24, 1.0, 0.42), "engine": Color(0.32, 0.86, 1.0), "extent": 5.8, "rot_y": 180.0, "eng_z": 0.495, "eng_r": 0.020, "subtle_plume": true, "eng_gain": 0.62, "engines": [[-0.056, 0.046], [0.056, 0.046]], "barrels": 4, "era": "clone_wars", "pbr_profile": "alloy", "cannons": [[0.1747, 0.0342, -0.3998], [-0.1747, 0.0342, -0.3998], [0.3811, 0.0368, -0.0915], [-0.3811, 0.0368, -0.0915]]},
-	"tie_bomber": {"name": "TIE/sa Bomber", "glb": "res://assets/fotg/tie-bomber.glb", "faction": "empire", "speed": 98.0, "hull": 185.0, "shield": 55.0, "laser": Color(0.24, 1.0, 0.28), "engine": Color(0.76, 0.90, 1.0), "extent": 9.8, "rot_y": 180.0, "eng_z": 0.222, "eng_r": 0.022, "subtle_plume": true, "eng_gain": 0.68, "engines": [[-0.170, 0.0], [0.170, 0.0]], "barrels": 2, "era": "gcw", "pbr_profile": "alloy", "cannons": [[0.1173, -0.0217, -0.2955], [-0.1173, -0.0217, -0.2955]]},
-	"tie_defender": {"name": "TIE/d Defender", "glb": "res://assets/fotg/tie-defender.glb", "faction": "empire", "speed": 152.0, "hull": 145.0, "shield": 115.0, "laser": Color(0.24, 1.0, 0.28), "engine": Color(0.76, 0.90, 1.0), "extent": 9.6, "rot_y": 180.0, "eng_z": 0.272, "eng_r": 0.015, "subtle_plume": true, "eng_gain": 0.60, "engines": [[-0.038, 0.010], [0.038, 0.010]], "barrels": 4, "era": "gcw", "pbr_profile": "alloy", "cannons": [[-0.0, 0.2723, -0.4774], [0.2338, -0.1277, -0.4774], [-0.2338, -0.1277, -0.4774], [-0.0, -0.0529, -0.1553]]},
+	"eta2_obiwan": {"name": "Eta-2 Obi-Wan", "glb": "res://assets/fotg/eta2_obiwan.glb", "faction": "alliance", "speed": 146.0, "hull": 115.0, "shield": 95.0, "laser": Color(0.24, 1.0, 0.42), "engine": Color(0.32, 0.86, 1.0), "extent": 5.8, "rot_y": 180.0, "eng_z": 0.495, "eng_r": 0.020, "subtle_plume": true, "eng_gain": 0.62, "engines": [[-0.056, 0.046], [0.056, 0.046]], "barrels": 4, "era": "clone_wars", "pbr_profile": "jedi_pbr", "cannons": [[0.1747, 0.0342, -0.3998], [-0.1747, 0.0342, -0.3998], [0.3811, 0.0368, -0.0915], [-0.3811, 0.0368, -0.0915]]},
+	"tie_bomber": {"name": "TIE/sa Bomber", "glb": "res://assets/fotg/tie-bomber.glb", "faction": "empire", "speed": 98.0, "hull": 185.0, "shield": 55.0, "laser": Color(0.24, 1.0, 0.28), "engine": Color(0.76, 0.90, 1.0), "extent": 9.8, "rot_y": 180.0, "eng_z": 0.222, "eng_r": 0.022, "subtle_plume": true, "eng_gain": 0.68, "engines": [[-0.170, 0.0], [0.170, 0.0]], "barrels": 2, "era": "gcw", "pbr_profile": "anodized", "cannons": [[0.1173, -0.0217, -0.2955], [-0.1173, -0.0217, -0.2955]]},
+	"tie_defender": {"name": "TIE/d Defender", "glb": "res://assets/fotg/tie-defender.glb", "faction": "empire", "speed": 152.0, "hull": 145.0, "shield": 115.0, "laser": Color(0.24, 1.0, 0.28), "engine": Color(0.76, 0.90, 1.0), "extent": 9.6, "rot_y": 180.0, "eng_z": 0.272, "eng_r": 0.015, "subtle_plume": true, "eng_gain": 0.60, "engines": [[-0.038, 0.010], [0.038, 0.010]], "barrels": 4, "era": "gcw", "pbr_profile": "anodized", "cannons": [[-0.0, 0.2723, -0.4774], [0.2338, -0.1277, -0.4774], [-0.2338, -0.1277, -0.4774], [-0.0, -0.0529, -0.1553]]},
 	"gauntlet": {"name": "Mandalorian Gauntlet", "glb": "res://assets/og/gauntlet.glb", "faction": "alliance", "speed": 134.0, "boost_speed": 244.0, "agility": 1.32, "roll_speed": 3.8, "fire_cd": 0.088, "heat_per_shot": 0.042, "barrels": 2, "hull": 175.0, "shield": 115.0, "laser": Color(0.24, 0.82, 1.0), "engine": Color(0.26, 0.84, 1.0), "extent": 16.5, "rot_y": 180.0, "eng_shape": "bar", "eng_z": 0.44, "eng_w": 0.11, "eng_h": 0.022, "subtle_plume": true, "eng_gain": 0.56, "engines": [[-0.14, 0.0], [0.14, 0.0]], "era": "clone_wars", "pbr_profile": "alloy", "cannons": [[0.193, -0.0008, -0.2138], [-0.193, -0.0045, -0.2138]]},
 	"firespray": {"name": "Mandalorian Firespray", "glb": "res://assets/fotg/firespray.glb", "faction": "alliance", "speed": 124.0, "boost_speed": 224.0, "agility": 1.18, "roll_speed": 3.3, "fire_cd": 0.095, "heat_per_shot": 0.042, "barrels": 2, "hull": 215.0, "shield": 135.0, "laser": Color(0.24, 1.0, 0.38), "engine": Color(0.28, 0.86, 1.0), "extent": 21.5, "rot_y": 180.0, "eng_shape": "round", "eng_r": 0.034, "subtle_plume": true, "eng_gain": 0.62, "engines3d": [[-0.055, 0.165, 0.168], [0.055, 0.165, 0.168]], "abilities": ["repair", "boost", "seismic"], "era": "clone_wars", "pbr_profile": "alloy", "cannons": [[0.037, -0.3826, -0.1358], [-0.037, -0.3826, -0.1358]]},
 	"delta7": {"name": "Delta-7 Aethersprite", "glb": "res://assets/fotg/delta7.glb", "faction": "alliance", "speed": 146.0, "boost_speed": 262.0, "agility": 1.48, "roll_speed": 4.2, "fire_cd": 0.078, "heat_per_shot": 0.038, "barrels": 2, "hull": 115.0, "shield": 95.0, "laser": Color(0.24, 1.0, 0.42), "engine": Color(0.32, 0.86, 1.0), "extent": 8.2, "rot_y": 180.0, "eng_z": 0.348, "eng_r": 0.026, "subtle_plume": true, "eng_gain": 0.62, "engines": [[-0.072, -0.044], [0.072, -0.044]], "era": "clone_wars", "pbr_profile": "alloy", "cannons": [[0.1129, -0.0262, -0.1551], [-0.1129, -0.0262, -0.1551]]},
@@ -217,12 +401,12 @@ const SHIPS: Dictionary = {
 	"tie_avenger": {"name": "TIE/ad Avenger", "glb": "res://assets/fotg/tie-avenger.glb", "faction": "empire", "era": "gcw", "speed": 148.2, "boost_speed": 284.0, "agility": 1.48, "roll_speed": 3.15, "fire_cd": 0.072, "heat_per_shot": 0.035, "barrels": 4, "hull": 131.1, "shield": 112.0, "laser": Color(0.24, 1.00, 0.36), "engine": Color(0.76, 0.90, 1.0), "extent": 9.6, "rot_y": 180.0, "eng_r": 0.0179, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[0.0674, 0.0053, 0.3904], [-0.0674, 0.0053, 0.3904]], "cannons": [[0.216, 0.1528, -0.482], [-0.216, 0.1528, -0.482], [0.216, -0.1528, -0.482], [-0.216, -0.1528, -0.482]], "pbr_profile": "anodized", "abilities": ["boost", "rapid_fire", "torpedo"]},
 	"tie_advanced": {"name": "TIE/x1 Advanced", "glb": "res://assets/fotg/tie_advanced.glb", "faction": "empire", "era": "gcw", "speed": 143.2, "boost_speed": 274.0, "agility": 1.4, "roll_speed": 3.4, "fire_cd": 0.07, "heat_per_shot": 0.034, "barrels": 2, "hull": 120.7, "shield": 60.0, "laser": Color(0.24, 1.00, 0.36), "engine": Color(0.76, 0.90, 1.0), "extent": 9.2, "rot_y": 180.0, "eng_r": 0.021, "subtle_plume": true, "eng_gain": 0.64, "engines3d": [[0.056, 0.0, 0.358], [-0.056, 0.0, 0.358]], "cannons": [[0.0598, -0.0565, -0.2826], [-0.0598, -0.0565, -0.2826]], "pbr_profile": "anodized", "abilities": ["repair", "boost", "torpedo"]},
 	"sentinel_shuttle": {"name": "Sentinel Shuttle", "glb": "res://assets/fotg/sentinel_shuttle.glb", "faction": "empire", "era": "gcw", "speed": 98.6, "boost_speed": 198.0, "agility": 0.8, "roll_speed": 3.4, "fire_cd": 0.118, "heat_per_shot": 0.042, "barrels": 2, "hull": 235.7, "shield": 180.0, "laser": Color(0.24, 1.00, 0.36), "engine": Color(0.26, 0.84, 1.0), "extent": 25.0, "rot_y": 180.0, "eng_r": 0.024, "subtle_plume": true, "eng_gain": 0.72, "engines3d": [[0.068, -0.124, 0.398], [-0.068, -0.124, 0.398]], "cannons": [[0.1194, -0.0505, -0.1034], [-0.1194, -0.0505, -0.1034]], "pbr_profile": "alloy", "abilities": ["repair", "boost", "torpedo"]},
-	"delta7b": {"name": "Delta-7B Aethersprite", "glb": "res://assets/fotg/delta7b.glb", "faction": "alliance", "era": "clone_wars", "speed": 153.0, "boost_speed": 290.0, "agility": 1.78, "roll_speed": 4.55, "fire_cd": 0.072, "heat_per_shot": 0.035, "barrels": 2, "hull": 126.5, "shield": 118.0, "laser": Color(0.28, 1.00, 0.45), "engine": Color(0.32, 0.86, 1.0), "extent": 8.2, "rot_y": 180.0, "eng_r": 0.026, "subtle_plume": true, "eng_gain": 0.64, "engines3d": [[-0.086, -0.044, 0.402], [0.086, -0.044, 0.402]], "cannons": [[0.09, -0.0362, -0.075], [-0.09, -0.0362, -0.075]], "pbr_profile": "alloy", "abilities": ["repair", "boost", "torpedo"]},
-	"eta2_yoda": {"name": "Eta-2 Yoda", "glb": "res://assets/fotg/eta2_yoda.glb", "faction": "alliance", "era": "clone_wars", "speed": 156.4, "boost_speed": 290.0, "agility": 2.02, "roll_speed": 5.2, "fire_cd": 0.068, "heat_per_shot": 0.032, "barrels": 2, "hull": 124.2, "shield": 132.0, "laser": Color(0.24, 1.00, 0.41), "engine": Color(0.34, 0.92, 0.68), "extent": 5.2, "rot_y": 180.0, "eng_r": 0.040, "subtle_plume": true, "eng_gain": 0.56, "engines3d": [[0.086, -0.046, 0.474], [-0.086, -0.046, 0.474]], "cannons": [[0.2092, 0.0042, -0.5], [-0.2167, -0.0027, -0.4992]], "pbr_profile": "alloy", "abilities": ["repair", "boost", "rapid_fire"]},
-	"eta2_ahsoka": {"name": "Eta-2 Ahsoka", "glb": "res://assets/fotg/eta2_obiwan.glb", "faction": "alliance", "era": "clone_wars", "speed": 156.4, "boost_speed": 290.0, "agility": 1.9, "roll_speed": 4.95, "fire_cd": 0.07, "heat_per_shot": 0.034, "barrels": 4, "hull": 124.2, "shield": 112.0, "laser": Color(0.28, 1.00, 0.45), "engine": Color(0.32, 0.86, 1.0), "extent": 5.8, "rot_y": 180.0, "eng_r": 0.020, "subtle_plume": true, "eng_gain": 0.62, "engines3d": [[-0.056, 0.046, 0.495], [0.056, 0.046, 0.495]], "cannons": [[0.1747, 0.0342, -0.3998], [-0.1747, 0.0342, -0.3998], [0.3811, 0.0368, -0.0915], [-0.3811, 0.0368, -0.0915]], "pbr_profile": "alloy", "abilities": ["repair", "boost", "torpedo"], "livery_tex": "eta2_ahsoka"},
-	"eta2_mace": {"name": "Eta-2 Mace Windu", "glb": "res://assets/fotg/eta2_anakin.glb", "faction": "alliance", "era": "clone_wars", "speed": 158.0, "boost_speed": 290.0, "agility": 1.92, "roll_speed": 4.95, "fire_cd": 0.068, "heat_per_shot": 0.033, "barrels": 4, "hull": 135.7, "shield": 120.0, "laser": Color(0.71, 0.31, 1.00), "engine": Color(0.68, 0.44, 1.0), "extent": 5.8, "rot_y": 180.0, "eng_r": 0.020, "subtle_plume": true, "eng_gain": 0.62, "engines3d": [[-0.056, 0.046, 0.495], [0.056, 0.046, 0.495]], "cannons": [[0.1747, 0.0342, -0.3998], [-0.1746, 0.0342, -0.3998], [0.3812, 0.0368, -0.0915], [-0.3811, 0.0368, -0.0915]], "pbr_profile": "alloy", "abilities": ["repair", "boost", "torpedo"], "livery_tex": "eta2_mace"},
-	"eta2_mustafar": {"name": "Eta-2 Mustafar Green", "glb": "res://assets/fotg/eta2_obiwan.glb", "faction": "alliance", "era": "clone_wars", "speed": 157.2, "boost_speed": 290.0, "agility": 1.88, "roll_speed": 4.88, "fire_cd": 0.069, "heat_per_shot": 0.034, "barrels": 4, "hull": 131.1, "shield": 110.0, "laser": Color(0.28, 1.00, 0.45), "engine": Color(0.32, 0.86, 1.0), "extent": 5.8, "rot_y": 180.0, "eng_r": 0.020, "subtle_plume": true, "eng_gain": 0.62, "engines3d": [[-0.056, 0.046, 0.495], [0.056, 0.046, 0.495]], "cannons": [[0.1747, 0.0342, -0.3998], [-0.1747, 0.0342, -0.3998], [0.3811, 0.0368, -0.0915], [-0.3811, 0.0368, -0.0915]], "pbr_profile": "alloy", "abilities": ["repair", "boost", "torpedo"], "livery_tex": "eta2_mustafar"},
-	"eta2_utapau": {"name": "Eta-2 Utapau Blue", "glb": "res://assets/fotg/eta2_obiwan.glb", "faction": "alliance", "era": "clone_wars", "speed": 154.0, "boost_speed": 290.0, "agility": 1.82, "roll_speed": 4.7, "fire_cd": 0.073, "heat_per_shot": 0.034, "barrels": 4, "hull": 133.4, "shield": 124.0, "laser": Color(0.28, 1.00, 0.45), "engine": Color(0.32, 0.86, 1.0), "extent": 5.8, "rot_y": 180.0, "eng_r": 0.020, "subtle_plume": true, "eng_gain": 0.62, "engines3d": [[-0.056, 0.046, 0.495], [0.056, 0.046, 0.495]], "cannons": [[0.1747, 0.0342, -0.3998], [-0.1747, 0.0342, -0.3998], [0.3811, 0.0368, -0.0915], [-0.3811, 0.0368, -0.0915]], "pbr_profile": "alloy", "abilities": ["repair", "boost", "torpedo"], "livery_tex": "eta2_utapau"},
+	"delta7b": {"name": "Delta-7B Aethersprite", "glb": "res://assets/fotg/delta7b.glb", "faction": "alliance", "era": "clone_wars", "speed": 153.0, "boost_speed": 290.0, "agility": 1.78, "roll_speed": 4.55, "fire_cd": 0.072, "heat_per_shot": 0.035, "barrels": 2, "hull": 126.5, "shield": 118.0, "laser": Color(0.28, 1.00, 0.45), "engine": Color(0.32, 0.86, 1.0), "extent": 8.2, "rot_y": 180.0, "eng_r": 0.026, "subtle_plume": true, "eng_gain": 0.64, "engines3d": [[-0.086, -0.044, 0.402], [0.086, -0.044, 0.402]], "cannons": [[0.09, -0.0362, -0.075], [-0.09, -0.0362, -0.075]], "pbr_profile": "jedi_pbr", "abilities": ["repair", "boost", "torpedo"]},
+	"eta2_yoda": {"name": "Eta-2 Yoda", "glb": "res://assets/fotg/eta2_yoda.glb", "faction": "alliance", "era": "clone_wars", "speed": 156.4, "boost_speed": 290.0, "agility": 2.02, "roll_speed": 5.2, "fire_cd": 0.068, "heat_per_shot": 0.032, "barrels": 2, "hull": 124.2, "shield": 132.0, "laser": Color(0.24, 1.00, 0.41), "engine": Color(0.34, 0.92, 0.68), "extent": 5.2, "rot_y": 180.0, "eng_r": 0.040, "subtle_plume": true, "eng_gain": 0.56, "engines3d": [[0.086, -0.046, 0.474], [-0.086, -0.046, 0.474]], "cannons": [[0.2092, 0.0042, -0.5], [-0.2167, -0.0027, -0.4992]], "pbr_profile": "jedi_pbr", "abilities": ["repair", "boost", "rapid_fire"]},
+	"eta2_ahsoka": {"name": "Eta-2 Ahsoka", "glb": "res://assets/fotg/eta2_obiwan.glb", "faction": "alliance", "era": "clone_wars", "speed": 156.4, "boost_speed": 290.0, "agility": 1.9, "roll_speed": 4.95, "fire_cd": 0.07, "heat_per_shot": 0.034, "barrels": 4, "hull": 124.2, "shield": 112.0, "laser": Color(0.28, 1.00, 0.45), "engine": Color(0.32, 0.86, 1.0), "extent": 5.8, "rot_y": 180.0, "eng_r": 0.020, "subtle_plume": true, "eng_gain": 0.62, "engines3d": [[-0.056, 0.046, 0.495], [0.056, 0.046, 0.495]], "cannons": [[0.1747, 0.0342, -0.3998], [-0.1747, 0.0342, -0.3998], [0.3811, 0.0368, -0.0915], [-0.3811, 0.0368, -0.0915]], "pbr_profile": "jedi_pbr", "abilities": ["repair", "boost", "torpedo"], "livery_tex": "eta2_ahsoka"},
+	"eta2_mace": {"name": "Eta-2 Mace Windu", "glb": "res://assets/fotg/eta2_anakin.glb", "faction": "alliance", "era": "clone_wars", "speed": 158.0, "boost_speed": 290.0, "agility": 1.92, "roll_speed": 4.95, "fire_cd": 0.068, "heat_per_shot": 0.033, "barrels": 4, "hull": 135.7, "shield": 120.0, "laser": Color(0.71, 0.31, 1.00), "engine": Color(0.68, 0.44, 1.0), "extent": 5.8, "rot_y": 180.0, "eng_r": 0.020, "subtle_plume": true, "eng_gain": 0.62, "engines3d": [[-0.056, 0.046, 0.495], [0.056, 0.046, 0.495]], "cannons": [[0.1747, 0.0342, -0.3998], [-0.1746, 0.0342, -0.3998], [0.3812, 0.0368, -0.0915], [-0.3811, 0.0368, -0.0915]], "pbr_profile": "jedi_pbr", "abilities": ["repair", "boost", "torpedo"], "livery_tex": "eta2_mace"},
+	"eta2_mustafar": {"name": "Eta-2 Mustafar Green", "glb": "res://assets/fotg/eta2_obiwan.glb", "faction": "alliance", "era": "clone_wars", "speed": 157.2, "boost_speed": 290.0, "agility": 1.88, "roll_speed": 4.88, "fire_cd": 0.069, "heat_per_shot": 0.034, "barrels": 4, "hull": 131.1, "shield": 110.0, "laser": Color(0.28, 1.00, 0.45), "engine": Color(0.32, 0.86, 1.0), "extent": 5.8, "rot_y": 180.0, "eng_r": 0.020, "subtle_plume": true, "eng_gain": 0.62, "engines3d": [[-0.056, 0.046, 0.495], [0.056, 0.046, 0.495]], "cannons": [[0.1747, 0.0342, -0.3998], [-0.1747, 0.0342, -0.3998], [0.3811, 0.0368, -0.0915], [-0.3811, 0.0368, -0.0915]], "pbr_profile": "jedi_pbr", "abilities": ["repair", "boost", "torpedo"], "livery_tex": "eta2_mustafar"},
+	"eta2_utapau": {"name": "Eta-2 Utapau Blue", "glb": "res://assets/fotg/eta2_obiwan.glb", "faction": "alliance", "era": "clone_wars", "speed": 154.0, "boost_speed": 290.0, "agility": 1.82, "roll_speed": 4.7, "fire_cd": 0.073, "heat_per_shot": 0.034, "barrels": 4, "hull": 133.4, "shield": 124.0, "laser": Color(0.28, 1.00, 0.45), "engine": Color(0.32, 0.86, 1.0), "extent": 5.8, "rot_y": 180.0, "eng_r": 0.020, "subtle_plume": true, "eng_gain": 0.62, "engines3d": [[-0.056, 0.046, 0.495], [0.056, 0.046, 0.495]], "cannons": [[0.1747, 0.0342, -0.3998], [-0.1747, 0.0342, -0.3998], [0.3811, 0.0368, -0.0915], [-0.3811, 0.0368, -0.0915]], "pbr_profile": "jedi_pbr", "abilities": ["repair", "boost", "torpedo"], "livery_tex": "eta2_utapau"},
 	"vulture_tpm": {"name": "Vulture Droid (TPM)", "glb": "res://assets/fotg/vulture.glb", "faction": "empire", "era": "clone_wars", "speed": 141.6, "boost_speed": 270.0, "agility": 1.46, "roll_speed": 3.4, "fire_cd": 0.074, "heat_per_shot": 0.036, "barrels": 2, "hull": 105.8, "shield": 52.0, "laser": Color(1.00, 0.27, 0.17), "engine": Color(1.0, 0.56, 0.24), "extent": 6.9, "rot_y": 180.0, "eng_shape": "bar", "eng_z": 0.318, "eng_w": 0.054, "eng_h": 0.016, "subtle_plume": true, "eng_gain": 0.65, "engines": [[-0.124, 0.002], [0.124, 0.002]], "cannons": [[0.25, 0.0, -0.3333], [-0.25, 0.0, -0.3333]], "pbr_profile": "weathered", "abilities": ["repair", "boost", "torpedo"], "livery_tex": "vulture_tpm"},
 	"nantex": {"name": "Nantex Starfighter", "glb": "res://assets/fotg/nantex.glb", "faction": "empire", "era": "clone_wars", "speed": 153.2, "boost_speed": 290.0, "agility": 1.82, "roll_speed": 4.45, "fire_cd": 0.072, "heat_per_shot": 0.035, "barrels": 2, "hull": 105.8, "shield": 74.0, "laser": Color(1.00, 0.38, 0.16), "engine": Color(0.36, 0.96, 0.42), "extent": 9.8, "rot_y": 180.0, "eng_r": 0.0209, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[0.0, -0.0141, 0.5001]], "cannons": [[0.0076, -0.0141, -0.4946], [-0.0076, -0.0141, -0.4946]], "pbr_profile": "alloy", "abilities": ["boost", "rapid_fire", "torpedo"]},
 	"cis_shuttle": {"name": "Sheathipede Shuttle", "glb": "res://assets/fotg/cis-shuttle.glb", "faction": "empire", "era": "clone_wars", "speed": 101.2, "boost_speed": 204.0, "agility": 0.84, "roll_speed": 3.4, "fire_cd": 0.116, "heat_per_shot": 0.042, "barrels": 2, "hull": 230.0, "shield": 175.0, "laser": Color(1.00, 0.23, 0.17), "engine": Color(0.34, 0.86, 1.0), "extent": 18.0, "rot_y": 180.0, "eng_r": 0.0196, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[0.1994, -0.3215, 0.4821], [0.0806, -0.3215, 0.4821], [-0.0796, -0.3215, 0.4821], [-0.1984, -0.3215, 0.4821]], "cannons": [[0.1374, -0.3231, -0.3425], [-0.1364, -0.3231, -0.3425]], "pbr_profile": "alloy", "abilities": ["repair", "boost", "torpedo"]},
@@ -235,10 +419,10 @@ const SHIPS: Dictionary = {
 	"yt2400": {"name": "YT-2400 Outrider", "glb": "res://assets/og/yt2400.glb", "faction": "alliance", "era": "gcw", "speed": 134.8, "boost_speed": 274.0, "agility": 1.24, "roll_speed": 3.3, "fire_cd": 0.092, "heat_per_shot": 0.038, "barrels": 2, "hull": 235.7, "shield": 190.0, "laser": Color(1.00, 0.22, 0.22), "engine": Color(0.32, 0.84, 1.0), "extent": 22.0, "rot_y": 180.0, "eng_r": 0.015, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[0.0138, -0.0339, 0.3222], [0.0154, 0.0334, 0.3244], [-0.0138, -0.0339, 0.3222], [-0.0154, 0.0334, 0.3244]], "cannons": [[0.44, -0.0078, -0.1683], [-0.4357, 0.0, -0.1683]], "pbr_profile": "weathered", "abilities": ["repair", "boost", "torpedo"]},
 	"xj_wing": {"name": "XJ3 X-Wing", "glb": "res://assets/og/xj_wing.glb", "faction": "alliance", "era": "gcw", "speed": 149.6, "boost_speed": 290.0, "agility": 1.54, "roll_speed": 3.9, "fire_cd": 0.076, "heat_per_shot": 0.036, "barrels": 4, "hull": 161.0, "shield": 142.0, "laser": Color(1.00, 0.22, 0.22), "engine": Color(1.0, 0.26, 0.42), "extent": 12.8, "rot_y": 180.0, "eng_r": 0.0279, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[-0.1022, 0.1016, 0.5033], [0.1022, 0.1016, 0.5033], [-0.1025, -0.1016, 0.5033], [0.1025, -0.1016, 0.5033]], "cannons": [[-0.4164, 0.1419, -0.1946], [0.4164, 0.1419, -0.1947], [-0.4166, -0.1419, -0.1947], [0.4166, -0.1419, -0.1946]], "pbr_profile": "weathered", "abilities": ["repair", "boost", "torpedo"]},
 	"clawcraft": {"name": "Chiss Clawcraft", "glb": "res://assets/og/clawcraft.glb", "faction": "empire", "era": "gcw", "speed": 159.6, "boost_speed": 290.0, "agility": 1.76, "roll_speed": 4.35, "fire_cd": 0.07, "heat_per_shot": 0.034, "barrels": 2, "hull": 126.5, "shield": 115.0, "laser": Color(0.22, 1.00, 0.36), "engine": Color(1.0, 0.36, 0.24), "extent": 9.0, "rot_y": 180.0, "eng_r": 0.0284, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[-0.0, 0.0, 0.4866]], "cannons": [[0.2031, 0.0942, -0.225], [-0.2031, 0.0942, -0.225]], "pbr_profile": "alloy", "abilities": ["boost", "rapid_fire", "torpedo"]},
-	"tie_interceptor_181": {"name": "181st TIE Interceptor", "glb": "res://assets/og/tie_interceptor_181.glb", "faction": "empire", "era": "gcw", "speed": 163.8, "boost_speed": 290.0, "agility": 1.82, "roll_speed": 4.5, "fire_cd": 0.068, "heat_per_shot": 0.032, "barrels": 4, "hull": 117.3, "shield": 78.0, "laser": Color(0.22, 1.00, 0.36), "engine": Color(0.34, 0.80, 1.0), "extent": 9.6, "rot_y": 180.0, "eng_r": 0.0219, "subtle_plume": true, "eng_gain": 0.36, "engines3d": [[0.1056, 0.0002, 0.3749], [-0.1056, 0.0002, 0.3749]], "cannons": [[0.326, 0.107, -0.39], [-0.326, 0.107, -0.39], [0.326, -0.107, -0.39], [-0.326, -0.107, -0.39]], "pbr_profile": "alloy", "abilities": ["boost", "rapid_fire", "torpedo"]},
-	"tie_interceptor_royal": {"name": "Royal Guard TIE/in", "glb": "res://assets/og/tie_interceptor_royal.glb", "faction": "empire", "era": "gcw", "speed": 165.4, "boost_speed": 290.0, "agility": 1.84, "roll_speed": 4.55, "fire_cd": 0.066, "heat_per_shot": 0.032, "barrels": 4, "hull": 132.2, "shield": 118.0, "laser": Color(0.22, 1.00, 0.36), "engine": Color(1.0, 0.26, 0.24), "extent": 9.6, "rot_y": 180.0, "eng_r": 0.0219, "subtle_plume": true, "eng_gain": 0.36, "engines3d": [[0.1056, 0.0002, 0.3749], [-0.1056, 0.0002, 0.3749]], "cannons": [[0.326, 0.107, -0.39], [-0.326, 0.107, -0.39], [0.326, -0.107, -0.39], [-0.326, -0.107, -0.39]], "pbr_profile": "alloy", "abilities": ["boost", "rapid_fire", "torpedo"]},
-	"tie_hunter": {"name": "TIE Hunter", "glb": "res://assets/og/tie_hunter.glb", "faction": "empire", "era": "gcw", "speed": 153.8, "boost_speed": 290.0, "agility": 1.66, "roll_speed": 4.15, "fire_cd": 0.074, "heat_per_shot": 0.036, "barrels": 4, "hull": 142.6, "shield": 128.0, "laser": Color(0.22, 1.00, 0.36), "engine": Color(0.32, 0.82, 1.0), "extent": 10.2, "rot_y": 180.0, "eng_r": 0.0235, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[0.0784, 0.0, 0.4322], [-0.0784, 0.0, 0.4322]], "cannons": [[0.3663, -0.1559, -0.225], [-0.3663, 0.1559, -0.225], [0.3663, 0.1559, -0.225], [-0.3663, -0.1559, -0.225]], "pbr_profile": "alloy", "abilities": ["repair", "boost", "torpedo"]},
-	"tie_reaper": {"name": "TIE Reaper", "glb": "res://assets/og/tie_reaper.glb", "faction": "empire", "era": "gcw", "speed": 120.0, "boost_speed": 242.0, "agility": 1.06, "roll_speed": 2.8, "fire_cd": 0.095, "heat_per_shot": 0.04, "barrels": 2, "hull": 241.5, "shield": 180.0, "laser": Color(0.22, 1.00, 0.36), "engine": Color(1.0, 0.38, 0.26), "extent": 20.0, "rot_y": 180.0, "eng_r": 0.020, "subtle_plume": true, "eng_gain": 0.65, "engines3d": [[0.080, 0.0, 0.180], [-0.080, 0.0, 0.180]], "cannons": [[0.2903, -0.145, -0.225], [-0.2903, 0.145, -0.225]], "pbr_profile": "alloy", "abilities": ["repair", "boost", "torpedo"]},
+	"tie_interceptor_181": {"name": "181st TIE Interceptor", "glb": "res://assets/og/tie_interceptor_181.glb", "faction": "empire", "era": "gcw", "speed": 163.8, "boost_speed": 290.0, "agility": 1.82, "roll_speed": 4.5, "fire_cd": 0.068, "heat_per_shot": 0.032, "barrels": 4, "hull": 117.3, "shield": 78.0, "laser": Color(0.22, 1.00, 0.36), "engine": Color(0.34, 0.80, 1.0), "extent": 9.6, "rot_y": 180.0, "eng_r": 0.0219, "subtle_plume": true, "eng_gain": 0.36, "engines3d": [[0.1056, 0.0002, 0.3749], [-0.1056, 0.0002, 0.3749]], "cannons": [[0.326, 0.107, -0.39], [-0.326, 0.107, -0.39], [0.326, -0.107, -0.39], [-0.326, -0.107, -0.39]], "pbr_profile": "anodized", "abilities": ["boost", "rapid_fire", "torpedo"]},
+	"tie_interceptor_royal": {"name": "Royal Guard TIE/in", "glb": "res://assets/og/tie_interceptor_royal.glb", "faction": "empire", "era": "gcw", "speed": 165.4, "boost_speed": 290.0, "agility": 1.84, "roll_speed": 4.55, "fire_cd": 0.066, "heat_per_shot": 0.032, "barrels": 4, "hull": 132.2, "shield": 118.0, "laser": Color(0.22, 1.00, 0.36), "engine": Color(1.0, 0.26, 0.24), "extent": 9.6, "rot_y": 180.0, "eng_r": 0.0219, "subtle_plume": true, "eng_gain": 0.36, "engines3d": [[0.1056, 0.0002, 0.3749], [-0.1056, 0.0002, 0.3749]], "cannons": [[0.326, 0.107, -0.39], [-0.326, 0.107, -0.39], [0.326, -0.107, -0.39], [-0.326, -0.107, -0.39]], "pbr_profile": "anodized", "abilities": ["boost", "rapid_fire", "torpedo"]},
+	"tie_hunter": {"name": "TIE Hunter", "glb": "res://assets/og/tie_hunter.glb", "faction": "empire", "era": "gcw", "speed": 153.8, "boost_speed": 290.0, "agility": 1.66, "roll_speed": 4.15, "fire_cd": 0.074, "heat_per_shot": 0.036, "barrels": 4, "hull": 142.6, "shield": 128.0, "laser": Color(0.22, 1.00, 0.36), "engine": Color(0.32, 0.82, 1.0), "extent": 10.2, "rot_y": 180.0, "eng_r": 0.0235, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[0.0784, 0.0, 0.4322], [-0.0784, 0.0, 0.4322]], "cannons": [[0.3663, -0.1559, -0.225], [-0.3663, 0.1559, -0.225], [0.3663, 0.1559, -0.225], [-0.3663, -0.1559, -0.225]], "pbr_profile": "anodized", "abilities": ["repair", "boost", "torpedo"]},
+	"tie_reaper": {"name": "TIE Reaper", "glb": "res://assets/og/tie_reaper.glb", "faction": "empire", "era": "gcw", "speed": 120.0, "boost_speed": 242.0, "agility": 1.06, "roll_speed": 2.8, "fire_cd": 0.095, "heat_per_shot": 0.04, "barrels": 2, "hull": 241.5, "shield": 180.0, "laser": Color(0.22, 1.00, 0.36), "engine": Color(1.0, 0.38, 0.26), "extent": 20.0, "rot_y": 180.0, "eng_r": 0.020, "subtle_plume": true, "eng_gain": 0.65, "engines3d": [[0.080, 0.0, 0.180], [-0.080, 0.0, 0.180]], "cannons": [[0.2903, -0.145, -0.225], [-0.2903, 0.145, -0.225]], "pbr_profile": "anodized", "abilities": ["repair", "boost", "torpedo"]},
 	"assault_gunboat": {"name": "Alpha XG-1 Gunboat", "glb": "res://assets/og/assault_gunboat.glb", "faction": "empire", "era": "gcw", "speed": 136.4, "boost_speed": 276.0, "agility": 1.24, "roll_speed": 3.25, "fire_cd": 0.092, "heat_per_shot": 0.04, "barrels": 4, "hull": 218.5, "shield": 175.0, "laser": Color(0.22, 1.00, 0.36), "engine": Color(1.0, 0.44, 0.24), "extent": 14.0, "rot_y": 180.0, "eng_r": 0.0186, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[0.0974, -0.1262, 0.3264], [-0.0973, -0.1262, 0.3264]], "cannons": [[0.1467, -0.1661, -0.1562], [-0.1466, -0.1661, -0.1562], [0.075, -0.0857, -0.1562], [-0.075, -0.0857, -0.1562]], "pbr_profile": "alloy", "abilities": ["repair", "boost", "torpedo"]},
 	"missile_boat": {"name": "Missile Boat", "glb": "res://assets/og/missile_boat.glb", "faction": "empire", "era": "gcw", "speed": 151.2, "boost_speed": 290.0, "agility": 1.38, "roll_speed": 3.6, "fire_cd": 0.096, "heat_per_shot": 0.042, "barrels": 4, "hull": 212.7, "shield": 168.0, "laser": Color(0.22, 1.00, 0.36), "engine": Color(1.0, 0.46, 0.22), "extent": 14.0, "rot_y": 180.0, "eng_r": 0.0214, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[0.1051, -0.0801, 0.4321], [-0.1051, -0.0801, 0.4374]], "cannons": [[0.44, -0.1611, -0.2101], [-0.44, -0.1611, -0.2101], [0.1786, -0.0857, -0.2101], [-0.1786, -0.0857, -0.2101]], "pbr_profile": "alloy", "abilities": ["repair", "boost", "torpedo"]},
 	"vt49": {"name": "VT-49 Decimator", "glb": "res://assets/og/vt49.glb", "faction": "empire", "era": "gcw", "speed": 114.2, "boost_speed": 230.0, "agility": 0.96, "roll_speed": 2.55, "fire_cd": 0.105, "heat_per_shot": 0.042, "barrels": 2, "hull": 304.8, "shield": 230.0, "laser": Color(0.22, 1.00, 0.36), "engine": Color(1.0, 0.40, 0.24), "extent": 24.0, "rot_y": 180.0, "eng_r": 0.015, "subtle_plume": true, "eng_gain": 0.54, "engines3d": [[0.1111, 0.0208, 0.4734], [-0.111, 0.021, 0.4734]], "cannons": [[0.2388, -0.0364, -0.225], [-0.2388, -0.0464, -0.225]], "pbr_profile": "alloy", "abilities": ["repair", "boost", "torpedo"]},
@@ -713,17 +897,30 @@ func find_astromech_dome(root: Node) -> Node3D:
 func get_cockpit_spec(ship_id: String) -> Dictionary:
 	return COCKPITS.get(ship_id, COCKPITS["xwing"])
 
+func get_cockpit_style(ship_key: String, glb_path: String = "") -> int:
+	var sk: String = ship_key.to_lower()
+	var gp: String = glb_path.to_lower()
+	if sk.begins_with("tie_") or sk.begins_with("fo_tie") or ("vader_tie" in sk) or ("interdictor" in sk) or ("clawcraft" in sk) or ("scimitar" in sk):
+		return 2
+	if ("cockpits/tie_" in gp):
+		return 2
+	if sk == "awing" or sk == "rz2_awing" or sk == "n1" or sk == "delta7" or sk == "delta7b" or sk.begins_with("eta2_") or sk == "vwing" or sk == "z95" or sk == "t47" or sk == "snowspeeder" or sk == "cloud_car" or sk == "nantex" or sk.begins_with("naboo_") or sk == "aurek":
+		return 0
+	return 1
+
 func instantiate_cockpit(ship_id: String) -> Node3D:
 	var root := Node3D.new()
 	root.name = "VrCockpitModel"
 	var spec: Dictionary = get_cockpit_spec(ship_id)
 	var path: String = str(spec.get("glb", "res://assets/fotg/cockpits/starfighter.glb"))
-	var accent: Color = spec.get("accent", Color(0.32, 0.88, 1.0))
+	var accent: Color = spec.get("accent", Color(0.32, 0.88, 1.0)) as Color
+	var ck_style: int = get_cockpit_style(ship_id, path)
+	var synced_mats: Array[ShaderMaterial] = []
 	var packed: PackedScene = null
 	if _scene_cache.has(path):
 		packed = _scene_cache[path] as PackedScene
 	elif ResourceLoader.exists(path):
-		var res = ResourceLoader.load(path)
+		var res: Variant = ResourceLoader.load(path)
 		if res is PackedScene:
 			packed = res as PackedScene
 			_scene_cache[path] = packed
@@ -731,9 +928,13 @@ func instantiate_cockpit(ship_id: String) -> Node3D:
 		var ck := packed.instantiate() as Node3D
 		ck.rotation_degrees.y = float(spec.get("rot_y", 180.0))
 		root.add_child(ck)
-		_tune_cockpit_mats(ck, accent, path)
+		root.set_meta("cockpit_ref_node", ck)
+		_tune_cockpit_mats(ck, accent, path, ck_style, synced_mats)
 		if "cockpits/awing.glb" in path:
-			_attach_awing_cockpit_canopy(ck, root, accent)
+			_attach_awing_cockpit_canopy(ck, root, accent, synced_mats)
+	root.set_meta("cockpit_synced_mats", synced_mats)
+	root.set_meta("cockpit_style", ck_style)
+	root.set_meta("cockpit_accent", accent)
 	var eye_pos: Vector3 = spec.get("eye", Vector3(0.0, 0.02, 0.12)) as Vector3
 	var il := OmniLight3D.new()
 	il.light_color = accent.lerp(Color(1.0, 0.85, 0.68), 0.35)
@@ -746,25 +947,705 @@ func instantiate_cockpit(ship_id: String) -> Node3D:
 	return root
 
 func _get_ext_canopy_glass_mat() -> Material:
-	if _ext_canopy_glass_mat != null:
-		return _ext_canopy_glass_mat
 	if SquadronState.is_mobile_mode():
 		var gm := StandardMaterial3D.new()
-		gm.resource_name = "awing_canopy_glass_mobile"
+		gm.resource_name = "ext_canopy_glass_mobile"
 		gm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		gm.albedo_color = Color(0.14, 0.28, 0.42, 0.44)
-		gm.metallic = 0.35
-		gm.roughness = 0.08
-		gm.cull_mode = BaseMaterial3D.CULL_DISABLED
-		_ext_canopy_glass_mat = gm
+		gm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		gm.albedo_color = Color(0.05, 0.09, 0.14, 0.56)
+		gm.metallic = 0.22
+		gm.roughness = 0.05
+		gm.clearcoat_enabled = true
+		gm.clearcoat = 0.90
+		gm.clearcoat_roughness = 0.04
+		return gm
+	if _ext_canopy_glass_mat != null:
 		return _ext_canopy_glass_mat
-	if _ext_canopy_glass_shader == null:
-		_ext_canopy_glass_shader = Shader.new()
-		_ext_canopy_glass_shader.code = EXT_CANOPY_GLASS_SHADER
+	var sh := _get_shader_ext_canopy_glass()
 	var sm := ShaderMaterial.new()
-	sm.shader = _ext_canopy_glass_shader
+	sm.shader = sh
+	sm.render_priority = 1
 	_ext_canopy_glass_mat = sm
 	return _ext_canopy_glass_mat
+
+func _load_shader_res(path: String, fallback_code: String = "") -> Shader:
+	if ResourceLoader.exists(path):
+		var res: Variant = ResourceLoader.load(path)
+		if res is Shader:
+			return res as Shader
+	var sh := Shader.new()
+	if not fallback_code.is_empty():
+		sh.code = fallback_code
+	return sh
+
+func _get_shader_ext_canopy_glass() -> Shader:
+	if _ext_canopy_glass_shader == null:
+		_ext_canopy_glass_shader = _load_shader_res("res://assets/shaders/ext_canopy_glass.gdshader", EXT_CANOPY_GLASS_SHADER)
+	return _ext_canopy_glass_shader
+
+func _get_shader_cockpit_interior_glass() -> Shader:
+	if _curved_cockpit_glass_shader == null:
+		_curved_cockpit_glass_shader = _load_shader_res("res://assets/shaders/cockpit_interior_glass.gdshader", CURVED_COCKPIT_GLASS_SHADER)
+	return _curved_cockpit_glass_shader
+
+func _get_shader_starship_metal(dbl: bool) -> Shader:
+	if dbl:
+		if _metal_dbl_shader == null:
+			_metal_dbl_shader = _load_shader_res("res://assets/shaders/starship_aerospace_metal_dbl.gdshader")
+		return _metal_dbl_shader
+	if _metal_shader == null:
+		_metal_shader = _load_shader_res("res://assets/shaders/starship_aerospace_metal.gdshader")
+	return _metal_shader
+
+func _get_shader_capital_aztec(dbl: bool) -> Shader:
+	if dbl:
+		if _aztec_dbl_shader == null:
+			_aztec_dbl_shader = _load_shader_res("res://assets/shaders/capital_aztec_hull_dbl.gdshader")
+		return _aztec_dbl_shader
+	if _aztec_shader == null:
+		_aztec_shader = _load_shader_res("res://assets/shaders/capital_aztec_hull.gdshader")
+	return _aztec_shader
+
+func _get_shader_executor_hull() -> Shader:
+	if _executor_shader == null:
+		_executor_shader = _load_shader_res("res://assets/shaders/executor_ilm_hull.gdshader")
+	return _executor_shader
+
+func _get_shader_ds_trench() -> Shader:
+	if _ds_trench_shader == null:
+		_ds_trench_shader = _load_shader_res("res://assets/shaders/ds_trench_hull.gdshader")
+	return _ds_trench_shader
+
+func _get_shader_turbine_stator() -> Shader:
+	if _turbine_stator_shader == null:
+		_turbine_stator_shader = _load_shader_res("res://assets/shaders/turbine_stator_disc.gdshader")
+	return _turbine_stator_shader
+
+func _proc_hash2(ix: int, iy: int, seed_v: int, mod_n: int = 512) -> float:
+	var x: int = ((ix % mod_n) + mod_n) % mod_n
+	var y: int = ((iy % mod_n) + mod_n) % mod_n
+	var h: int = (x * 374761393 + y * 668265263 + seed_v * 1442695041) & 0x7fffffff
+	h = ((h ^ (h >> 13)) * 1274126177) & 0x7fffffff
+	return float((h ^ (h >> 16)) & 0xffff) / 65535.0
+
+func _build_periodic_bilerp_table(period: int, seed_v: int) -> PackedFloat32Array:
+	var tbl := PackedFloat32Array()
+	tbl.resize(period * period)
+	for j in range(period):
+		var row_off: int = j * period
+		for i in range(period):
+			tbl[row_off + i] = _proc_hash2(i, j, seed_v, period)
+	return tbl
+
+func _get_brushed_metal_tex() -> Texture2D:
+	if _brushed_metal_tex != null:
+		return _brushed_metal_tex
+	const N: int = 512
+	var t_s1 := _build_periodic_bilerp_table(96, 17)
+	var t_s2 := _build_periodic_bilerp_table(192, 43)
+	var t_cl := _build_periodic_bilerp_table(64, 71)
+	var t_pa := _build_periodic_bilerp_table(8, 97)
+	var t_pb := _build_periodic_bilerp_table(20, 131)
+
+	# Precompute X coordinates and smoothstep weights per pixel column
+	var s1_i0 := PackedInt32Array(); var s1_i1 := PackedInt32Array(); var s1_ux := PackedFloat32Array()
+	var s2_i0 := PackedInt32Array(); var s2_i1 := PackedInt32Array(); var s2_ux := PackedFloat32Array()
+	var cl_i0 := PackedInt32Array(); var cl_i1 := PackedInt32Array(); var cl_ux := PackedFloat32Array()
+	var pa_i0 := PackedInt32Array(); var pa_i1 := PackedInt32Array(); var pa_ux := PackedFloat32Array()
+	var pb_i0 := PackedInt32Array(); var pb_i1 := PackedInt32Array(); var pb_ux := PackedFloat32Array()
+	s1_i0.resize(N); s1_i1.resize(N); s1_ux.resize(N)
+	s2_i0.resize(N); s2_i1.resize(N); s2_ux.resize(N)
+	cl_i0.resize(N); cl_i1.resize(N); cl_ux.resize(N)
+	pa_i0.resize(N); pa_i1.resize(N); pa_ux.resize(N)
+	pb_i0.resize(N); pb_i1.resize(N); pb_ux.resize(N)
+	var inv_n: float = 1.0 / float(N)
+	for x in range(N):
+		var u: float = float(x) * inv_n
+		var f1: float = u * 96.0; var i0_1: int = int(floor(f1)); var tx1: float = f1 - float(i0_1)
+		s1_i0[x] = i0_1 % 96; s1_i1[x] = (i0_1 + 1) % 96; s1_ux[x] = tx1 * tx1 * (3.0 - 2.0 * tx1)
+		var f2: float = u * 192.0; var i0_2: int = int(floor(f2)); var tx2: float = f2 - float(i0_2)
+		s2_i0[x] = i0_2 % 192; s2_i1[x] = (i0_2 + 1) % 192; s2_ux[x] = tx2 * tx2 * (3.0 - 2.0 * tx2)
+		var fc: float = u * 16.0; var i0_c: int = int(floor(fc)); var txc: float = fc - float(i0_c)
+		cl_i0[x] = i0_c % 64; cl_i1[x] = (i0_c + 1) % 64; cl_ux[x] = txc * txc * (3.0 - 2.0 * txc)
+		var fa: float = u * 8.0; var i0_a: int = int(floor(fa)); var txa: float = fa - float(i0_a)
+		pa_i0[x] = i0_a % 8; pa_i1[x] = (i0_a + 1) % 8; pa_ux[x] = txa * txa * (3.0 - 2.0 * txa)
+		var fb: float = u * 20.0; var i0_b: int = int(floor(fb)); var txb: float = fb - float(i0_b)
+		pb_i0[x] = i0_b % 20; pb_i1[x] = (i0_b + 1) % 20; pb_ux[x] = txb * txb * (3.0 - 2.0 * txb)
+
+	var data := PackedByteArray()
+	data.resize(N * N * 4)
+	for y in range(N):
+		var v: float = float(y) * inv_n
+		var fy1: float = v * 10.0; var j0_1: int = int(floor(fy1)); var ty1: float = fy1 - float(j0_1)
+		var uy1: float = ty1 * ty1 * (3.0 - 2.0 * ty1)
+		var r1a: int = (j0_1 % 96) * 96; var r1b: int = ((j0_1 + 1) % 96) * 96
+
+		var fy2: float = v * 20.0; var j0_2: int = int(floor(fy2)); var ty2: float = fy2 - float(j0_2)
+		var uy2: float = ty2 * ty2 * (3.0 - 2.0 * ty2)
+		var r2a: int = (j0_2 % 192) * 192; var r2b: int = ((j0_2 + 1) % 192) * 192
+
+		var fyc: float = v * 64.0; var j0_c: int = int(floor(fyc)); var tyc: float = fyc - float(j0_c)
+		var uyc: float = tyc * tyc * (3.0 - 2.0 * tyc)
+		var rca: int = (j0_c % 64) * 64; var rcb: int = ((j0_c + 1) % 64) * 64
+
+		var fya: float = v * 8.0; var j0_a: int = int(floor(fya)); var tya: float = fya - float(j0_a)
+		var uya: float = tya * tya * (3.0 - 2.0 * tya)
+		var raa: int = (j0_a % 8) * 8; var rab: int = ((j0_a + 1) % 8) * 8
+
+		var fyb: float = v * 20.0; var j0_b: int = int(floor(fyb)); var tyb: float = fyb - float(j0_b)
+		var uyb: float = tyb * tyb * (3.0 - 2.0 * tyb)
+		var rba: int = (j0_b % 20) * 20; var rbb: int = ((j0_b + 1) % 20) * 20
+
+		var row_base: int = y * N * 4
+		for x in range(N):
+			var ux1: float = s1_ux[x]
+			var i1a: int = s1_i0[x]; var i1b: int = s1_i1[x]
+			var st1: float = lerpf(lerpf(t_s1[r1a + i1a], t_s1[r1a + i1b], ux1), lerpf(t_s1[r1b + i1a], t_s1[r1b + i1b], ux1), uy1)
+
+			var ux2: float = s2_ux[x]
+			var i2a: int = s2_i0[x]; var i2b: int = s2_i1[x]
+			var st2: float = lerpf(lerpf(t_s2[r2a + i2a], t_s2[r2a + i2b], ux2), lerpf(t_s2[r2b + i2a], t_s2[r2b + i2b], ux2), uy2)
+
+			var uxc: float = cl_ux[x]
+			var ica: int = cl_i0[x]; var icb: int = cl_i1[x]
+			var clp: float = lerpf(lerpf(t_cl[rca + ica], t_cl[rca + icb], uxc), lerpf(t_cl[rcb + ica], t_cl[rcb + icb], uxc), uyc)
+
+			var uxa: float = pa_ux[x]
+			var iaa: int = pa_i0[x]; var iab: int = pa_i1[x]
+			var pta: float = lerpf(lerpf(t_pa[raa + iaa], t_pa[raa + iab], uxa), lerpf(t_pa[rab + iaa], t_pa[rab + iab], uxa), uya)
+
+			var uxb: float = pb_ux[x]
+			var iba: int = pb_i0[x]; var ibb: int = pb_i1[x]
+			var ptb: float = lerpf(lerpf(t_pb[rba + iba], t_pb[rba + ibb], uxb), lerpf(t_pb[rbb + iba], t_pb[rbb + ibb], uxb), uyb)
+
+			var brush: float = clampf(0.5 + (st1 - 0.5) * 0.48 + (st2 - 0.5) * 0.28 + (clp - 0.5) * 0.14, 0.0, 1.0)
+			var sheen: float = clampf(0.5 + (pta - 0.5) * 0.52 + (ptb - 0.5) * 0.30, 0.0, 1.0)
+			var h_val: float = clampf(brush * 0.58 + sheen * 0.42, 0.0, 1.0)
+			var o: int = row_base + x * 4
+			data[o] = int(roundf(brush * 255.0))
+			data[o + 1] = int(roundf(sheen * 255.0))
+			data[o + 2] = int(roundf(h_val * 255.0))
+			data[o + 3] = 255
+
+	var img := Image.create_from_data(N, N, false, Image.FORMAT_RGBA8, data)
+	img.generate_mipmaps()
+	_brushed_metal_tex = ImageTexture.create_from_image(img)
+	return _brushed_metal_tex
+
+func _get_aztec_detail_tex() -> Texture2D:
+	if _aztec_detail_tex != null:
+		return _aztec_detail_tex
+	const N: int = 512
+	var h1_tbl := _build_periodic_bilerp_table(16, 11)
+	var h2_tbl := _build_periodic_bilerp_table(32, 37)
+	var h3_tbl := _build_periodic_bilerp_table(64, 73)
+	var data := PackedByteArray()
+	data.resize(N * N * 4)
+
+	for y in range(N):
+		var row1: int = (y >> 5) & 15
+		var ly1: int = y & 31
+		var row1_off: int = row1 * 16
+		var r1_shift: int = (row1 & 1) * 16
+		var row2: int = (y >> 4) & 31
+		var ly2: int = y & 15
+		var row2_off: int = row2 * 32
+		var row3: int = (y >> 3) & 63
+		var ly3: int = y & 7
+		var row3_off: int = row3 * 64
+		var row_base: int = y * N * 4
+		var ly1_seam: bool = (ly1 == 0 or ly1 == 31)
+		var ly1_bev: bool = (ly1 == 1 or ly1 == 30)
+		var ly1_riv: bool = (ly1 == 3 or ly1 == 28)
+		var ly2_bay: bool = (ly2 >= 2 and ly2 <= 13)
+		var ly2_bay_edge: bool = (ly2 == 2 or ly2 == 13)
+		for x in range(N):
+			var x_shift1: int = (x + r1_shift) & 511
+			var col1: int = (x_shift1 >> 5) & 15
+			var h1: float = h1_tbl[row1_off + col1]
+			var lx1: int = x_shift1 & 31
+			var seam1: bool = lx1 == 0 or lx1 == 31 or ly1_seam
+
+			var sub_split: bool = h1 > 0.36
+			var sub_shift: int = 8 if (sub_split and h1 > 0.68) else 0
+			var x_shift2: int = (x + sub_shift) & 511
+			var col2: int = (x_shift2 >> 4) & 31
+			var h2: float = h2_tbl[row2_off + col2]
+			var lx2: int = x_shift2 & 15
+			var seam2: bool = sub_split and (lx2 == 0 or ly2 == 0)
+
+			var fine_split: bool = h2 > 0.64
+			var col3: int = (x >> 3) & 63
+			var h3: float = h3_tbl[row3_off + col3]
+			var lx3: int = x & 7
+			var seam3: bool = fine_split and (lx3 == 0 or ly3 == 0)
+
+			var gh: int = (x * 374761393 + y * 668265263 + 157253759) & 0x7fffffff
+			gh = ((gh ^ (gh >> 13)) * 1274126177) & 0x7fffffff
+			var grain: float = (float((gh ^ (gh >> 16)) & 0xffff) / 65535.0) * 0.04 - 0.02
+
+			var recessed_bay: bool = sub_split and h2 < 0.16 and lx2 >= 2 and lx2 <= 13 and ly2_bay
+			var plate_tone: float = 0.66 + (h1 - 0.5) * 0.44 + ((h2 - 0.5) * 0.30 if sub_split else 0.0) + ((h3 - 0.5) * 0.18 if fine_split else 0.0) + grain
+			if recessed_bay:
+				plate_tone -= 0.24
+			plate_tone = clampf(plate_tone, 0.22, 1.0)
+
+			var cavity: float = 1.0
+			if seam1:
+				cavity = 0.50
+			elif lx1 == 1 or lx1 == 30 or ly1_bev:
+				cavity = 0.82
+			elif seam2:
+				cavity = 0.64
+			elif sub_split and (lx2 == 1 or ly2 == 1):
+				cavity = 0.88
+			elif seam3:
+				cavity = 0.76
+
+			if recessed_bay and (lx2 == 2 or lx2 == 13 or ly2_bay_edge):
+				cavity = minf(cavity, 0.56)
+			elif (not seam1) and (lx1 == 3 or lx1 == 28) and ly1_riv and h1 > 0.48:
+				cavity = minf(cavity, 0.68)
+
+			var o: int = row_base + x * 4
+			data[o] = int(roundf(plate_tone * 255.0))
+			data[o + 1] = int(roundf(cavity * 255.0))
+			data[o + 2] = int(roundf(clampf(0.5 + grain * 4.0, 0.0, 1.0) * 255.0))
+			data[o + 3] = 255
+
+	var img := Image.create_from_data(N, N, false, Image.FORMAT_RGBA8, data)
+	img.generate_mipmaps()
+	_aztec_detail_tex = ImageTexture.create_from_image(img)
+	return _aztec_detail_tex
+
+func _get_eta2_interior_tex() -> Texture2D:
+	if _eta2_interior_tex != null:
+		return _eta2_interior_tex
+	const N: int = 512
+	var cell_tbl := _build_periodic_bilerp_table(8, 41)
+	var data := PackedByteArray()
+	data.resize(N * N * 4)
+	for y in range(N):
+		var cell_y: int = (y >> 6) & 7
+		var ly: int = y & 63
+		var cy_off: int = cell_y * 8
+		var ly_seam: bool = (ly <= 1 or ly >= 62)
+		var ly_riv_a: bool = (ly == 5 or ly == 58 or ly == 32)
+		var ly_riv_b: bool = (ly == 5 or ly == 58)
+		var row_base: int = y * N * 4
+		for x in range(N):
+			var cell_x: int = (x >> 6) & 7
+			var lx: int = x & 63
+			var h_cell: float = cell_tbl[cy_off + cell_x]
+			var seam: bool = lx <= 1 or lx >= 62 or ly_seam
+			var rivet: bool = ((lx == 5 or lx == 58) and ly_riv_a) or (ly_riv_b and lx == 32)
+			var bh: int = ((x >> 1) * 374761393 + (y >> 3) * 668265263 + 119743688) & 0x7fffffff
+			bh = ((bh ^ (bh >> 13)) * 1274126177) & 0x7fffffff
+			var brush: float = float((bh ^ (bh >> 16)) & 0xffff) / 65535.0
+			var base_tone: float = 0.18 + (h_cell - 0.5) * 0.055 + (brush - 0.5) * 0.028
+			var r: float = base_tone * 0.94
+			var g: float = base_tone * 1.00
+			var b: float = base_tone * 1.12
+			if cell_x == 1 and cell_y == 1 and lx >= 12 and lx <= 52 and (ly & 7) < 4:
+				r *= 0.74
+				g *= 0.76
+				b *= 0.78
+			elif cell_x == 3 and cell_y == 2 and ly >= 26 and ly <= 34 and lx >= 14 and lx <= 48 and (lx & 7) < 4:
+				r = 0.18
+				g = 0.46
+				b = 0.64
+			if seam:
+				r *= 0.55
+				g *= 0.55
+				b *= 0.55
+			elif rivet:
+				r *= 1.18
+				g *= 1.18
+				b *= 1.18
+			var o: int = row_base + x * 4
+			data[o] = int(roundf(clampf(r * 255.0, 0.0, 255.0)))
+			data[o + 1] = int(roundf(clampf(g * 255.0, 0.0, 255.0)))
+			data[o + 2] = int(roundf(clampf(b * 255.0, 0.0, 255.0)))
+			data[o + 3] = 255
+	var img := Image.create_from_data(N, N, false, Image.FORMAT_RGBA8, data)
+	img.generate_mipmaps()
+	_eta2_interior_tex = ImageTexture.create_from_image(img)
+	return _eta2_interior_tex
+
+func _channel_mask(ch: BaseMaterial3D.TextureChannel) -> Vector4:
+	match ch:
+		BaseMaterial3D.TEXTURE_CHANNEL_RED:
+			return Vector4(1.0, 0.0, 0.0, 0.0)
+		BaseMaterial3D.TEXTURE_CHANNEL_GREEN:
+			return Vector4(0.0, 1.0, 0.0, 0.0)
+		BaseMaterial3D.TEXTURE_CHANNEL_BLUE:
+			return Vector4(0.0, 0.0, 1.0, 0.0)
+		BaseMaterial3D.TEXTURE_CHANNEL_ALPHA:
+			return Vector4(0.0, 0.0, 0.0, 1.0)
+		_:
+			return Vector4(0.3333, 0.3333, 0.3334, 0.0)
+
+func _copy_std_pbr_to_shader(sm: StandardMaterial3D, sh_mat: ShaderMaterial, tint_override: Color, use_tint_override: bool, norm_scale_val: float, strip_emission: bool, allow_derive_norm: bool, derive_str: float) -> void:
+	sh_mat.resource_name = sm.resource_name
+	if sm.albedo_texture != null:
+		sh_mat.set_shader_parameter("albedo_tex", sm.albedo_texture)
+		sh_mat.set_shader_parameter("has_albedo_tex", 1.0)
+	else:
+		sh_mat.set_shader_parameter("has_albedo_tex", 0.0)
+	sh_mat.set_shader_parameter("albedo_tint", tint_override if use_tint_override else sm.albedo_color)
+
+	var n_tex: Texture2D = sm.normal_texture if sm.normal_enabled else null
+	if n_tex == null and allow_derive_norm and sm.albedo_texture != null:
+		n_tex = _derive_normal_from_albedo(sm.albedo_texture, derive_str)
+	if n_tex != null:
+		sh_mat.set_shader_parameter("normal_tex", n_tex)
+		sh_mat.set_shader_parameter("has_normal_tex", 1.0)
+		sh_mat.set_shader_parameter("normal_scale", maxf(sm.normal_scale if sm.normal_enabled else 0.0, norm_scale_val))
+	else:
+		sh_mat.set_shader_parameter("has_normal_tex", 0.0)
+		sh_mat.set_shader_parameter("normal_scale", norm_scale_val)
+
+	if sm.roughness_texture != null:
+		sh_mat.set_shader_parameter("rough_tex", sm.roughness_texture)
+		sh_mat.set_shader_parameter("has_rough_tex", 1.0)
+		sh_mat.set_shader_parameter("rough_channel_mask", _channel_mask(sm.roughness_texture_channel))
+		sh_mat.set_shader_parameter("base_roughness", sm.roughness if sm.roughness > 0.05 else 1.0)
+	else:
+		sh_mat.set_shader_parameter("has_rough_tex", 0.0)
+		sh_mat.set_shader_parameter("base_roughness", clampf(sm.roughness, 0.08, 0.96))
+
+	if sm.metallic_texture != null:
+		sh_mat.set_shader_parameter("metal_tex", sm.metallic_texture)
+		sh_mat.set_shader_parameter("has_metal_tex", 1.0)
+		sh_mat.set_shader_parameter("metal_channel_mask", _channel_mask(sm.metallic_texture_channel))
+		sh_mat.set_shader_parameter("base_metallic", sm.metallic if sm.metallic > 0.05 else 1.0)
+	else:
+		sh_mat.set_shader_parameter("has_metal_tex", 0.0)
+		sh_mat.set_shader_parameter("base_metallic", clampf(sm.metallic, 0.0, 1.0))
+
+	if sm.ao_enabled and sm.ao_texture != null:
+		sh_mat.set_shader_parameter("ao_tex", sm.ao_texture)
+		sh_mat.set_shader_parameter("has_ao_tex", 1.0)
+		sh_mat.set_shader_parameter("ao_channel_mask", _channel_mask(sm.ao_texture_channel))
+		sh_mat.set_shader_parameter("ao_strength", clampf(sm.ao_light_affect, 0.35, 1.0))
+	else:
+		sh_mat.set_shader_parameter("has_ao_tex", 0.0)
+
+	var bogus_em: bool = strip_emission or (sm.emission_enabled and sm.albedo_texture != null and sm.emission_texture == sm.albedo_texture)
+	if (not bogus_em) and sm.emission_enabled and sm.emission_texture != null:
+		sh_mat.set_shader_parameter("emission_tex", sm.emission_texture)
+		sh_mat.set_shader_parameter("has_emission_tex", 1.0)
+		var em_t: Color = sm.emission if (sm.emission_operator == BaseMaterial3D.EMISSION_OP_MULTIPLY and (sm.emission.r + sm.emission.g + sm.emission.b) > 0.01) else Color.WHITE
+		sh_mat.set_shader_parameter("emission_tint", em_t)
+		sh_mat.set_shader_parameter("emission_energy", maxf(sm.emission_energy_multiplier, 1.0))
+	elif (not bogus_em) and sm.emission_enabled and (sm.emission.r + sm.emission.g + sm.emission.b) > 0.02 and sm.emission_energy_multiplier > 0.01:
+		sh_mat.set_shader_parameter("has_emission_tex", 0.0)
+		sh_mat.set_shader_parameter("emission_tint", sm.emission)
+		sh_mat.set_shader_parameter("emission_energy", sm.emission_energy_multiplier)
+	else:
+		sh_mat.set_shader_parameter("has_emission_tex", 0.0)
+		sh_mat.set_shader_parameter("emission_energy", 0.0)
+
+func _make_starship_metal_mat(sm: StandardMaterial3D, raw_max_d: float, prof: String, dbl: bool, tint_override: Color = Color.WHITE, use_tint_override: bool = false, ck_style: int = -1, ck_dash: Color = Color(0.32, 0.88, 1.0), suppress_blue_em: bool = false, em_boost: float = 0.0, grain_mul: float = 2.6) -> ShaderMaterial:
+	var sh_mat := ShaderMaterial.new()
+	sh_mat.shader = _get_shader_starship_metal(dbl)
+	var is_jedi: bool = (prof == "jedi_pbr")
+	var is_chrome: bool = (prof == "chrome")
+	var rough_p: float = 1.0 if prof == "weathered" else (0.55 if prof == "anodized" else 0.0)
+	var n_sc: float = 1.25 if prof == "weathered" else (1.12 if is_jedi else 1.16)
+	var d_str: float = 2.5 if prof == "weathered" else 2.2
+	_copy_std_pbr_to_shader(sm, sh_mat, tint_override, use_tint_override, n_sc, false, not is_chrome, d_str)
+	sh_mat.set_shader_parameter("brushed_metal_tex", _get_brushed_metal_tex())
+	sh_mat.set_shader_parameter("grain_scale", grain_mul / maxf(0.05, raw_max_d))
+	sh_mat.set_shader_parameter("metal_strength", 1.0)
+	sh_mat.set_shader_parameter("rough_profile", rough_p)
+	sh_mat.set_shader_parameter("is_chrome_craft", 1.0 if is_chrome else 0.0)
+	sh_mat.set_shader_parameter("is_jedi_pbr", 1.0 if is_jedi else 0.0)
+	sh_mat.set_shader_parameter("damage_frac", 0.0)
+	sh_mat.set_shader_parameter("mobile_mode", 1.0 if SquadronState.is_mobile_mode() else 0.0)
+	sh_mat.set_shader_parameter("cockpit_style", ck_style)
+	sh_mat.set_shader_parameter("ck_dash_col", ck_dash)
+	sh_mat.set_shader_parameter("suppress_blue_emission", 1.0 if suppress_blue_em else 0.0)
+	if em_boost > 0.01 and float(sh_mat.get_shader_parameter("emission_energy")) > 0.01:
+		sh_mat.set_shader_parameter("emission_energy", em_boost)
+	return sh_mat
+
+func _make_capital_aztec_mat(sm: StandardMaterial3D, raw_max_d: float, dbl: bool, tint_override: Color = Color.WHITE, use_tint_override: bool = false, strip_emission: bool = false, cap_em_max: float = 99.0) -> ShaderMaterial:
+	var sh_mat := ShaderMaterial.new()
+	sh_mat.shader = _get_shader_capital_aztec(dbl)
+	_copy_std_pbr_to_shader(sm, sh_mat, tint_override, use_tint_override, 1.35, strip_emission, true, 2.4)
+	if cap_em_max < 90.0:
+		var cur_em: float = float(sh_mat.get_shader_parameter("emission_energy"))
+		if cur_em > cap_em_max:
+			sh_mat.set_shader_parameter("emission_energy", cap_em_max)
+	sh_mat.set_shader_parameter("aztec_tex", _get_aztec_detail_tex())
+	sh_mat.set_shader_parameter("aztec_scale", 18.0 / maxf(0.1, raw_max_d))
+	sh_mat.set_shader_parameter("aztec_strength", 1.0)
+	sh_mat.set_shader_parameter("metal_strength", 1.0)
+	sh_mat.set_shader_parameter("damage_frac", 0.0)
+	sh_mat.set_shader_parameter("mobile_mode", 1.0 if SquadronState.is_mobile_mode() else 0.0)
+	return sh_mat
+
+func _make_executor_role_mat(role_id: int, raw_max_d: float, res_name: String) -> ShaderMaterial:
+	var sh_mat := ShaderMaterial.new()
+	sh_mat.shader = _get_shader_executor_hull()
+	sh_mat.resource_name = res_name
+	var ps: float = 1.0
+	if raw_max_d > 0.01 and absf(raw_max_d - 720.0) / 720.0 > 0.12:
+		ps = 720.0 / raw_max_d
+	sh_mat.set_shader_parameter("exec_role", role_id)
+	sh_mat.set_shader_parameter("pos_scale", ps)
+	sh_mat.set_shader_parameter("damage_frac", 0.0)
+	sh_mat.set_shader_parameter("mobile_mode", 1.0 if SquadronState.is_mobile_mode() else 0.0)
+	return sh_mat
+
+func _is_capital_hull_glb(plow: String) -> bool:
+	return (
+		("isd.glb" in plow) or ("venator.glb" in plow) or ("venator_republic.glb" in plow)
+		or ("homeone.glb" in plow) or ("mc40.glb" in plow) or ("interdictor.glb" in plow)
+		or ("munificent.glb" in plow) or ("arquitens.glb" in plow) or ("nebulon-b.glb" in plow)
+		or ("dreadnaught.glb" in plow) or ("cr90.glb" in plow) or ("cr90_hq.glb" in plow)
+		or ("gr75.glb" in plow) or ("gozanti.glb" in plow) or ("lucrehulk.glb" in plow)
+		or ("bblucrehulk.glb" in plow) or ("victory1.glb" in plow) or ("victory2.glb" in plow)
+		or ("providence.glb" in plow) or ("recusant.glb" in plow) or ("acclamator.glb" in plow)
+		or ("pelta_phoenix.glb" in plow) or ("pelta_republic.glb" in plow) or ("finalizer.glb" in plow)
+		or ("supremacy.glb" in plow) or ("shield-gate.glb" in plow) or ("death_star_ii.glb" in plow)
+		or ("core_ship.glb" in plow) or ("cis_missile_frigate.glb" in plow) or ("hammerhead.glb" in plow)
+		or ("sith_battlecruiser.glb" in plow) or ("sith_destroyer.glb" in plow)
+		or ("immobilizer418.glb" in plow) or ("lancer.glb" in plow) or ("quasar_fire.glb" in plow)
+		or ("raider_corvette.glb" in plow) or ("centurion.glb" in plow) or ("arc_hammer.glb" in plow)
+	)
+
+func _is_walker_glb(plow: String) -> bool:
+	return (
+		("atat.glb" in plow) or ("atst.glb" in plow) or ("atte.glb" in plow)
+		or ("atact.glb" in plow) or ("atpt.glb" in plow) or ("aat.glb" in plow)
+		or ("hailfire.glb" in plow) or ("dwarf_spider.glb" in plow)
+		or ("homing_spider.glb" in plow) or ("probe.glb" in plow)
+	)
+
+func set_hull_damage_frac(root_node: Node, frac: float) -> void:
+	if root_node == null or not is_instance_valid(root_node):
+		return
+	var df: float = clampf(frac, 0.0, 1.0)
+	var mats: Array[ShaderMaterial] = []
+	if root_node.has_meta("_damage_hull_mats"):
+		var cached_v: Variant = root_node.get_meta("_damage_hull_mats")
+		if cached_v is Array:
+			for it in (cached_v as Array):
+				if it is ShaderMaterial:
+					mats.append(it as ShaderMaterial)
+	else:
+		var stk: Array[Node] = [root_node]
+		while not stk.is_empty():
+			var cur: Node = stk.pop_back()
+			if cur is MeshInstance3D:
+				var mi := cur as MeshInstance3D
+				if mi.mesh != null:
+					for s in range(mi.mesh.get_surface_count()):
+						var m: Material = mi.get_active_material(s)
+						if m is ShaderMaterial:
+							var sm := m as ShaderMaterial
+							var is_hull_sh: bool = (sm.shader != null) and (
+								sm.shader == _metal_shader or sm.shader == _metal_dbl_shader
+								or sm.shader == _aztec_shader or sm.shader == _aztec_dbl_shader
+								or sm.shader == _executor_shader
+								or sm.get_shader_parameter("damage_frac") != null
+							)
+							if is_hull_sh and not mats.has(sm):
+								mats.append(sm)
+			for ch in cur.get_children():
+				stk.append(ch)
+		root_node.set_meta("_damage_hull_mats", mats)
+	for sm_i in mats:
+		sm_i.set_shader_parameter("damage_frac", df)
+
+func _resolve_capital_engine_key(glb_path: String) -> String:
+	var fn: String = glb_path.get_file().get_basename().to_lower()
+	if fn == "nebulon-b":
+		return "nebulonb"
+	if fn == "cr90_hq":
+		return "cr90"
+	if CAPITAL_ENGINE_NOZZLES.has(fn):
+		return fn
+	return ""
+
+func _resolve_capital_engine_color(cap_key: String, faction: String) -> Color:
+	if cap_key == "executor":
+		return Color(1.0, 0.282, 0.094)
+	if cap_key == "cr90":
+		return Color(1.0, 0.667, 0.333)
+	if cap_key == "venator" or cap_key == "venator_republic":
+		return Color(0.333, 0.784, 1.0)
+	if cap_key == "lucrehulk" or cap_key == "munificent":
+		return Color(0.267, 0.847, 1.0)
+	if cap_key == "homeone" or cap_key == "mc40" or cap_key == "nebulonb" or cap_key == "gr75":
+		return Color(1.0, 0.596, 0.282)
+	if cap_key == "dreadnaught":
+		return Color(1.0, 0.596, 0.282) if faction.to_lower() == "alliance" else Color(0.267, 0.847, 1.0)
+	if faction.to_lower() == "alliance":
+		return Color(1.0, 0.596, 0.282)
+	return Color(0.40, 0.80, 1.0)
+
+func attach_capital_engine_glows(cap_root: Node3D, glb_path: String, extent: float, faction: String = "") -> Node3D:
+	if cap_root == null or not is_instance_valid(cap_root):
+		return null
+	var cap_key: String = _resolve_capital_engine_key(glb_path)
+	if cap_key.is_empty():
+		return null
+	var spec: Dictionary = CAPITAL_ENGINE_NOZZLES[cap_key] as Dictionary
+	var nozzles: Array = spec.get("nozzles", []) as Array
+	if nozzles.is_empty():
+		return null
+	var canon_m: float = float(spec.get("canon_m", 300.0))
+
+	var target_parent: Node3D = cap_root
+	var s_to_local: float = extent / maxf(1.0, canon_m)
+	var meta_owner: Node3D = null
+	if cap_root.has_meta("model_node"):
+		meta_owner = cap_root
+	else:
+		var search_q: Array[Node] = [cap_root]
+		var depth_lim: int = 0
+		while not search_q.is_empty() and depth_lim < 12 and meta_owner == null:
+			depth_lim += 1
+			var cur_n: Node = search_q.pop_front()
+			for ch_n in cur_n.get_children():
+				if ch_n is Node3D and (ch_n as Node3D).has_meta("model_node"):
+					meta_owner = ch_n as Node3D
+					break
+				if ch_n is Node3D:
+					search_q.append(ch_n)
+	if meta_owner != null:
+		var mdl_v: Variant = meta_owner.get_meta("model_node", null)
+		if mdl_v is Node3D and is_instance_valid(mdl_v as Node3D):
+			target_parent = mdl_v as Node3D
+			var raw_sz: Vector3 = meta_owner.get_meta("raw_size", Vector3.ZERO) as Vector3
+			var raw_z: float = raw_sz.z if raw_sz.z > 0.001 else float(meta_owner.get_meta("raw_max_d", canon_m))
+			if raw_z > 0.001 and absf(raw_z - canon_m) / canon_m > 0.12:
+				s_to_local = raw_z / canon_m
+			else:
+				s_to_local = 1.0
+
+	var col: Color = _resolve_capital_engine_color(cap_key, faction)
+	var is_lite: bool = SquadronState.is_mobile_mode()
+	var plume_len_mul: float = 0.0 if is_lite else 3.2
+
+	var grp := Node3D.new()
+	grp.name = "CapitalEngineGlows_%s" % cap_key
+
+	var st_disc := SurfaceTool.new()
+	st_disc.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var st_core := SurfaceTool.new()
+	st_core.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var st_plume := SurfaceTool.new()
+	if plume_len_mul > 0.01:
+		st_plume.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	for nz_v in nozzles:
+		var nz: Array = nz_v as Array
+		var nx: float = float(nz[0]) * s_to_local
+		var ny: float = float(nz[1]) * s_to_local
+		var nr: float = float(nz[3]) * s_to_local
+		var raw_ins: float = float(nz[4])
+		var inset: float = (raw_ins * s_to_local) if not is_nan(raw_ins) else (nr * 0.18)
+		var nz_pos: float = float(nz[2]) * s_to_local + inset
+
+		# 1. 16-vane turbine stator disc quad (recessed at bell exit facing -Z)
+		var dr: float = nr * 1.02
+		var p00 := Vector3(nx - dr, ny - dr, nz_pos)
+		var p10 := Vector3(nx + dr, ny - dr, nz_pos)
+		var p11 := Vector3(nx + dr, ny + dr, nz_pos)
+		var p01 := Vector3(nx - dr, ny + dr, nz_pos)
+		st_disc.set_normal(Vector3(0.0, 0.0, -1.0))
+		st_disc.set_uv(Vector2(0.0, 0.0)); st_disc.add_vertex(p00)
+		st_disc.set_uv(Vector2(1.0, 0.0)); st_disc.add_vertex(p10)
+		st_disc.set_uv(Vector2(1.0, 1.0)); st_disc.add_vertex(p11)
+		st_disc.set_uv(Vector2(0.0, 0.0)); st_disc.add_vertex(p00)
+		st_disc.set_uv(Vector2(1.0, 1.0)); st_disc.add_vertex(p11)
+		st_disc.set_uv(Vector2(0.0, 1.0)); st_disc.add_vertex(p01)
+
+		# 2. Hot inner turbine core quad slightly aft (-Z)
+		var cr: float = nr * 0.52
+		var cz: float = nz_pos - nr * 0.08
+		var c00 := Vector3(nx - cr, ny - cr, cz)
+		var c10 := Vector3(nx + cr, ny - cr, cz)
+		var c11 := Vector3(nx + cr, ny + cr, cz)
+		var c01 := Vector3(nx - cr, ny + cr, cz)
+		st_core.set_normal(Vector3(0.0, 0.0, -1.0))
+		st_core.set_uv(Vector2(0.0, 0.0)); st_core.add_vertex(c00)
+		st_core.set_uv(Vector2(1.0, 0.0)); st_core.add_vertex(c10)
+		st_core.set_uv(Vector2(1.0, 1.0)); st_core.add_vertex(c11)
+		st_core.set_uv(Vector2(0.0, 0.0)); st_core.add_vertex(c00)
+		st_core.set_uv(Vector2(1.0, 1.0)); st_core.add_vertex(c11)
+		st_core.set_uv(Vector2(0.0, 1.0)); st_core.add_vertex(c01)
+
+		# 3. Tapered aft volumetric ion plume cone along -Z (Desktop only)
+		if plume_len_mul > 0.01:
+			var plen: float = nr * plume_len_mul
+			var r_base: float = nr * 0.84
+			var r_tip: float = nr * 0.12
+			var segs: int = 12
+			for si in range(segs):
+				var a0: float = float(si) / float(segs) * TAU
+				var a1: float = float(si + 1) / float(segs) * TAU
+				var ca0: float = cos(a0); var sa0: float = sin(a0)
+				var ca1: float = cos(a1); var sa1: float = sin(a1)
+				var n0 := Vector3(ca0, sa0, 0.0)
+				var n1 := Vector3(ca1, sa1, 0.0)
+				var b0 := Vector3(nx + ca0 * r_base, ny + sa0 * r_base, nz_pos)
+				var b1 := Vector3(nx + ca1 * r_base, ny + sa1 * r_base, nz_pos)
+				var t0 := Vector3(nx + ca0 * r_tip, ny + sa0 * r_tip, nz_pos - plen)
+				var t1 := Vector3(nx + ca1 * r_tip, ny + sa1 * r_tip, nz_pos - plen)
+				st_plume.set_normal(n0); st_plume.set_uv(Vector2(0.0, 0.0)); st_plume.add_vertex(b0)
+				st_plume.set_normal(n1); st_plume.set_uv(Vector2(1.0, 0.0)); st_plume.add_vertex(b1)
+				st_plume.set_normal(n1); st_plume.set_uv(Vector2(1.0, 1.0)); st_plume.add_vertex(t1)
+				st_plume.set_normal(n0); st_plume.set_uv(Vector2(0.0, 0.0)); st_plume.add_vertex(b0)
+				st_plume.set_normal(n1); st_plume.set_uv(Vector2(1.0, 1.0)); st_plume.add_vertex(t1)
+				st_plume.set_normal(n0); st_plume.set_uv(Vector2(0.0, 1.0)); st_plume.add_vertex(t0)
+
+	var stator_sh := _get_shader_turbine_stator()
+	var disc_mat := ShaderMaterial.new()
+	disc_mat.shader = stator_sh
+	disc_mat.set_shader_parameter("glow_col", col)
+	disc_mat.set_shader_parameter("throttle", 1.0)
+	disc_mat.set_shader_parameter("gain", 2.1)
+	var disc_mi := MeshInstance3D.new()
+	disc_mi.name = "TurbineStatorDiscs"
+	disc_mi.mesh = st_disc.commit()
+	disc_mi.material_override = disc_mat
+	disc_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	grp.add_child(disc_mi)
+
+	var core_mat := ShaderMaterial.new()
+	core_mat.shader = stator_sh
+	core_mat.set_shader_parameter("glow_col", col.lerp(Color.WHITE, 0.65))
+	core_mat.set_shader_parameter("throttle", 1.0)
+	core_mat.set_shader_parameter("gain", 2.8)
+	var core_mi := MeshInstance3D.new()
+	core_mi.name = "TurbineHotCores"
+	core_mi.mesh = st_core.commit()
+	core_mi.material_override = core_mat
+	core_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	grp.add_child(core_mi)
+
+	if plume_len_mul > 0.01:
+		if _plume_shader == null:
+			_plume_shader = Shader.new()
+			_plume_shader.code = PLUME_SHADER
+		var plume_mat := ShaderMaterial.new()
+		plume_mat.shader = _plume_shader
+		plume_mat.set_shader_parameter("glow_col", col)
+		plume_mat.set_shader_parameter("gain", 1.85)
+		var plume_mi := MeshInstance3D.new()
+		plume_mi.name = "TurbinePlumes"
+		plume_mi.mesh = st_plume.commit()
+		plume_mi.material_override = plume_mat
+		plume_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		grp.add_child(plume_mi)
+
+	target_parent.add_child(grp)
+	return grp
 
 func _mfd_px(img: Image, x: int, y: int, col: Color) -> void:
 	if x >= 0 and x < 512 and y >= 0 and y < 512:
@@ -1018,10 +1899,8 @@ func _get_awing_mfd_tex() -> Texture2D:
 	_awing_mfd_tex = ImageTexture.create_from_image(img)
 	return _awing_mfd_tex
 
-func _attach_awing_cockpit_canopy(ck_node: Node3D, root: Node3D, accent: Color) -> void:
-	if _curved_cockpit_glass_shader == null:
-		_curved_cockpit_glass_shader = Shader.new()
-		_curved_cockpit_glass_shader.code = CURVED_COCKPIT_GLASS_SHADER
+func _attach_awing_cockpit_canopy(ck_node: Node3D, root: Node3D, accent: Color, synced_mats: Array[ShaderMaterial] = []) -> void:
+	var glass_sh := _get_shader_cockpit_interior_glass()
 	# Blender-measured local glTF stations for assets/fotg/cockpits/awing.glb (before ck's rot_y=180.0):
 	# [z_base, z_crown, half_width, sill_y, top_y, arch_exp]
 	# Seats millimeter-flush inside front sculpted hoop arch (Z=+0.258..+0.282, hw=0.338, sy=-0.224, ty=+0.202)
@@ -1116,13 +1995,16 @@ func _attach_awing_cockpit_canopy(ck_node: Node3D, root: Node3D, accent: Color) 
 	glass_mi.mesh = st.commit()
 	glass_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var mat := ShaderMaterial.new()
-	mat.shader = _curved_cockpit_glass_shader
+	mat.shader = glass_sh
+	mat.resource_name = "AWingCurvedCanopyGlassMat"
 	mat.render_priority = 2
-	mat.set_shader_parameter("dash_col", accent)
+	mat.set_shader_parameter("cockpit_style", 0)
+	mat.set_shader_parameter("ck_dash_col", accent)
 	glass_mi.material_override = mat
 	ck_node.add_child(glass_mi)
 	root.set_meta("curved_canopy_mat", mat)
 	root.set_meta("curved_canopy_mesh", glass_mi)
+	synced_mats.append(mat)
 
 func clear_scene_cache() -> void:
 	_scene_cache.clear()
@@ -1247,40 +2129,38 @@ func make_triplanar_pbr(prefix: String, tint: Color, tri_scale: float, world_spa
 			m.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
 	return m
 
-func _tune_cockpit_mats(node: Node, accent: Color = Color(0.32, 0.88, 1.0), glb_path: String = "") -> void:
+func _tune_cockpit_mats(node: Node, accent: Color = Color(0.32, 0.88, 1.0), glb_path: String = "", ck_style: int = 1, synced_mats: Array[ShaderMaterial] = []) -> void:
 	if node is MeshInstance3D:
 		var mi := node as MeshInstance3D
 		var nlow: String = mi.name.to_lower()
+		var plow: String = glb_path.to_lower()
 		if mi.mesh != null:
 			for s in range(mi.mesh.get_surface_count()):
-				var mat := mi.get_active_material(s)
+				var mat: Material = mi.get_active_material(s)
 				if mat is StandardMaterial3D:
-					var dup := mat.duplicate() as StandardMaterial3D
-					var mlow: String = dup.resource_name.to_lower()
-					dup.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-					dup.cull_mode = BaseMaterial3D.CULL_DISABLED
+					var sm := mat as StandardMaterial3D
+					var mlow: String = sm.resource_name.to_lower()
 					var is_canopy_glass: bool = ("glass" in mlow) or ("canopy" in mlow) or ("window" in mlow) or ("glass" in nlow) or ("canopy" in nlow)
 					var is_hud: bool = ("hud" in mlow) or ("hud" in nlow)
+					var is_fx_or_droid: bool = (sm.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED) or ("glow" in mlow) or ("astromech" in mlow) or ("r2d2_eye" in mlow) or ("r2_dome" in mlow)
 					if is_canopy_glass and not is_hud:
-						dup.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-						dup.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-						dup.albedo_texture = null
-						dup.emission_enabled = false
-						dup.emission_texture = null
-						dup.albedo_color = Color(0.08, 0.16, 0.22, 0.10)
-						dup.roughness = 0.06
-						dup.metallic = 0.06
-						dup.clearcoat_enabled = true
-						dup.clearcoat = 0.85
-						dup.clearcoat_roughness = 0.04
-						dup.normal_enabled = false
-						dup.detail_enabled = false
+						var gmat := ShaderMaterial.new()
+						gmat.shader = _get_shader_cockpit_interior_glass()
+						gmat.resource_name = sm.resource_name
+						gmat.render_priority = 2
+						gmat.set_shader_parameter("cockpit_style", ck_style)
+						gmat.set_shader_parameter("ck_dash_col", accent)
+						mi.set_surface_override_material(s, gmat)
+						synced_mats.append(gmat)
 					elif is_hud:
 						# Opaque instrument displays (e.g. A-wing_cockpit-HUD, Y-wing_cockpit-HUD) have no backing mesh:
 						# keep them solid opaque backlit tactical glass so they never punch see-through holes in the console.
+						var dup := sm.duplicate() as StandardMaterial3D
+						dup.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+						dup.cull_mode = BaseMaterial3D.CULL_DISABLED
 						dup.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
 						dup.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_OPAQUE_ONLY
-						if (("a-wing" in mlow) or ("awing" in mlow)) and not ("n1.glb" in glb_path.to_lower()):
+						if (("a-wing" in mlow) or ("awing" in mlow)) and not ("n1.glb" in plow):
 							var mfd_tex := _get_awing_mfd_tex()
 							dup.albedo_texture = mfd_tex
 							dup.albedo_color = Color(0.85, 0.95, 1.0, 1.0)
@@ -1303,50 +2183,43 @@ func _tune_cockpit_mats(node: Node, accent: Color = Color(0.32, 0.88, 1.0), glb_
 						dup.clearcoat_roughness = 0.05
 						dup.normal_enabled = false
 						dup.detail_enabled = false
+						mi.set_surface_override_material(s, dup)
+					elif is_fx_or_droid:
+						var dup_fx := sm.duplicate() as StandardMaterial3D
+						dup_fx.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+						dup_fx.cull_mode = BaseMaterial3D.CULL_DISABLED
+						mi.set_surface_override_material(s, dup_fx)
 					else:
-						if dup.emission_texture != null:
-							dup.emission_enabled = true
-							dup.emission = Color.WHITE
-							dup.emission_energy_multiplier = 2.1
-							dup.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
-						if not dup.normal_enabled and dup.albedo_texture != null:
-							var dn := _derive_normal_from_albedo(dup.albedo_texture, 2.0)
-							if dn != null:
-								dup.normal_enabled = true
-								dup.normal_texture = dn
-								dup.normal_scale = 1.10
-						elif dup.normal_enabled:
-							dup.normal_scale = maxf(dup.normal_scale, 1.10)
-						if (("a-wing" in mlow) or ("awing" in mlow)) and not ("n1.glb" in glb_path.to_lower()):
-							# Lift ultra-dark charcoal cockpit metal (avg 0.12 sRGB) into matte sculpted ROTJ gunmetal
-							dup.albedo_color = Color(1.12, 1.15, 1.22, 1.0)
-							dup.roughness = 0.74
-							dup.metallic = 0.48
-							dup.clearcoat_enabled = true
-							dup.clearcoat = 0.10
-							dup.clearcoat_roughness = 0.40
-							if dup.normal_enabled:
-								dup.normal_scale = maxf(dup.normal_scale, 1.25)
-						else:
-							if dup.roughness_texture != null:
-								dup.roughness = 1.0
-							else:
-								dup.roughness = clampf(dup.roughness, 0.52, 0.78)
-							if dup.metallic_texture != null:
-								dup.metallic = 1.0
-					mi.set_surface_override_material(s, dup)
+						var is_awing_body: bool = (("a-wing" in mlow) or ("awing" in mlow)) and not ("n1.glb" in plow)
+						var ck_prof: String = "anodized" if ck_style == 2 else ("alloy" if ("n1.glb" in plow or "eta2_" in plow or "delta7" in plow) else "weathered")
+						var tint_c: Color = Color(1.12, 1.15, 1.22, 1.0) if is_awing_body else sm.albedo_color
+						var ck_mat := _make_starship_metal_mat(sm, 1.6, ck_prof, true, tint_c, is_awing_body, ck_style, accent, false, 0.0, 3.6)
+						if is_awing_body:
+							if sm.roughness_texture == null:
+								ck_mat.set_shader_parameter("base_roughness", 0.74)
+							if sm.metallic_texture == null:
+								ck_mat.set_shader_parameter("base_metallic", 0.48)
+						elif sm.roughness_texture == null:
+							ck_mat.set_shader_parameter("base_roughness", clampf(sm.roughness, 0.52, 0.78))
+						if sm.emission_texture != null and sm.emission_texture != sm.albedo_texture:
+							ck_mat.set_shader_parameter("emission_tex", sm.emission_texture)
+							ck_mat.set_shader_parameter("has_emission_tex", 1.0)
+							ck_mat.set_shader_parameter("emission_tint", Color.WHITE)
+							ck_mat.set_shader_parameter("emission_energy", 2.1)
+						mi.set_surface_override_material(s, ck_mat)
+						synced_mats.append(ck_mat)
 	for ch in node.get_children():
-		_tune_cockpit_mats(ch, accent, glb_path)
+		_tune_cockpit_mats(ch, accent, glb_path, ck_style, synced_mats)
 
 func instantiate_glb(path: String, extent: float, rot_y_deg: float = 0.0, with_engine_glow: bool = false, engine_spec: Dictionary = {}, in_flight: bool = true) -> Node3D:
 	var root := Node3D.new()
 	var packed: PackedScene = null
 	if _scene_cache.has(path):
-		packed = _scene_cache[path]
+		packed = _scene_cache[path] as PackedScene
 	elif ResourceLoader.exists(path):
-		var res = ResourceLoader.load(path)
+		var res: Variant = ResourceLoader.load(path)
 		if res is PackedScene:
-			packed = res
+			packed = res as PackedScene
 			_scene_cache[path] = packed
 
 	if packed == null:
@@ -1357,11 +2230,15 @@ func instantiate_glb(path: String, extent: float, rot_y_deg: float = 0.0, with_e
 	var raw_aabb := _calc_aabb(root)
 	var raw_max_d: float = maxf(0.01, maxf(raw_aabb.size.x, maxf(raw_aabb.size.y, raw_aabb.size.z)))
 	root.set_meta("raw_max_d", raw_max_d)
+	root.set_meta("raw_size", raw_aabb.size)
+	root.set_meta("raw_center", raw_aabb.get_center())
+	root.set_meta("rot_y_deg", rot_y_deg)
+	root.set_meta("model_node", model)
 	var pbr_prof: String = str(engine_spec.get("pbr_profile", ""))
 	var liv_id: String = str(engine_spec.get("livery_tex", ""))
 	if not liv_id.is_empty():
 		_apply_livery_textures(model, liv_id)
-	_enhance_pbr_recursive(model, path, raw_max_d, pbr_prof)
+	_enhance_pbr_recursive(model, path, raw_max_d, pbr_prof, liv_id)
 	if absf(rot_y_deg) > 0.01:
 		model.rotation_degrees.y += rot_y_deg
 
@@ -1419,9 +2296,30 @@ func apply_gunmetal_ds2(node: Node) -> void:
 
 func get_ds_trench_mat() -> StandardMaterial3D:
 	if _ds_trench_shared_mat == null:
-		_ds_trench_shared_mat = make_triplanar_pbr("res://assets/textures/deathstar_hull", Color(1.16, 1.20, 1.26), 0.010, true, 0.24, 0.80, 1.18, Color(0.96, 0.98, 1.0), 0.78)
+		_ds_trench_shared_mat = make_triplanar_pbr("res://assets/textures/deathstar_hull", Color(1.18, 1.19, 1.21), 0.010, true, 0.24, 0.80, 1.18, Color(0.98, 0.96, 0.92), 0.72)
 		_ds_trench_shared_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	return _ds_trench_shared_mat
+
+func get_ds_trench_shader_mat() -> ShaderMaterial:
+	if _ds_trench_shader_mat == null:
+		_ds_trench_shader_mat = ShaderMaterial.new()
+		_ds_trench_shader_mat.shader = _get_shader_ds_trench()
+		_ds_trench_shader_mat.resource_name = "ds_trench_ilm_hull"
+		var det_alb := _load_pbr_tex("res://assets/textures/deathstar_hull_albedo.jpg")
+		if det_alb != null:
+			_ds_trench_shader_mat.set_shader_parameter("detail_albedo_tex", det_alb)
+			_ds_trench_shader_mat.set_shader_parameter("has_detail_tex", 1.0)
+		else:
+			_ds_trench_shader_mat.set_shader_parameter("has_detail_tex", 0.0)
+		_ds_trench_shader_mat.set_shader_parameter("base_tint", Color(0.84, 0.84, 0.82))
+		_ds_trench_shader_mat.set_shader_parameter("brightness_gain", 1.02)
+		_ds_trench_shader_mat.set_shader_parameter("detail_tex_blend", 0.88)
+		_ds_trench_shader_mat.set_shader_parameter("deck_y", 118.0)
+		_ds_trench_shader_mat.set_shader_parameter("trench_floor_y", 0.0)
+		_ds_trench_shader_mat.set_shader_parameter("trench_half_w", 52.0)
+		_ds_trench_shader_mat.set_shader_parameter("allow_micro_windows", 1.0)
+	_ds_trench_shader_mat.set_shader_parameter("mobile_mode", 1.0 if SquadronState.is_mobile_mode() else 0.0)
+	return _ds_trench_shader_mat
 
 func _ds2_mat_recursive(node: Node, raw_max_d: float) -> void:
 	if node is MeshInstance3D:
@@ -1522,6 +2420,23 @@ func _apply_ahsoka_r7_rec(node: Node, r7_tex: Texture2D, under_dome: bool = fals
 	for ch in node.get_children():
 		_apply_ahsoka_r7_rec(ch, r7_tex, is_dome_node)
 
+func _apply_jedi_r2_dome_tint_rec(node: Node, dome_tint: Color) -> void:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.mesh != null:
+			for s in range(mi.mesh.get_surface_count()):
+				var mat: Material = mi.get_active_material(s)
+				if mat is StandardMaterial3D:
+					var sm := mat as StandardMaterial3D
+					var mlow: String = sm.resource_name.to_lower()
+					if ("r2_dome" in mlow) and not sm.has_meta("r7_a7_ceramic"):
+						var dmat := sm.duplicate() as StandardMaterial3D
+						dmat.albedo_color = dome_tint
+						dmat.set_meta("jedi_r2_tinted", true)
+						mi.set_surface_override_material(s, dmat)
+	for ch in node.get_children():
+		_apply_jedi_r2_dome_tint_rec(ch, dome_tint)
+
 func _apply_livery_textures(node: Node, liv_id: String) -> void:
 	var single_p := "res://assets/liveries/%s.png" % liv_id
 	var hull_p := "res://assets/liveries/%s_hull.png" % liv_id
@@ -1534,6 +2449,12 @@ func _apply_livery_textures(node: Node, liv_id: String) -> void:
 		var r7_p := "res://assets/liveries/eta2_ahsoka_r7.png"
 		var t_r7 := _load_pbr_tex(r7_p) if ResourceLoader.exists(r7_p) else null
 		_apply_ahsoka_r7_rec(node, t_r7, false)
+	elif liv_id == "eta2_mustafar":
+		_apply_jedi_r2_dome_tint_rec(node, Color(0.24, 0.44, 0.92))
+	elif liv_id == "eta2_utapau":
+		_apply_jedi_r2_dome_tint_rec(node, Color(0.68, 0.37, 0.20))
+	elif liv_id == "eta2_mace":
+		_apply_jedi_r2_dome_tint_rec(node, Color(0.68, 0.54, 0.88))
 
 func _apply_livery_rec(node: Node, t_single: Texture2D, t_hull: Texture2D, t_wing: Texture2D) -> void:
 	var nlow: String = node.name.to_lower()
@@ -1567,7 +2488,19 @@ func _apply_livery_rec(node: Node, t_single: Texture2D, t_hull: Texture2D, t_win
 	for ch in node.get_children():
 		_apply_livery_rec(ch, t_single, t_hull, t_wing)
 
-func _enhance_pbr_recursive(node: Node, path_hint: String = "", raw_max_d: float = 1.0, pbr_prof: String = "") -> void:
+func _is_non_vehicle_prop_glb(plow: String) -> bool:
+	return (
+		("assets/env/" in plow) or ("assets/hangars/" in plow) or ("/hangar/" in plow)
+		or ("droid_" in plow) or ("asteroid" in plow) or ("debris" in plow)
+		or ("container_" in plow) or ("turret_" in plow) or ("ord_" in plow)
+		or ("mace_" in plow) or ("clone_" in plow) or ("coruscant_buildings" in plow)
+		or ("spacebeacon" in plow) or ("planet_rings" in plow) or ("hyperspace-tunnel" in plow)
+		or ("escape_pod" in plow) or ("imp_gun_turret" in plow) or ("imp_shield_gen" in plow)
+		or ("golan" in plow) or ("starforge" in plow) or ("vong_" in plow)
+		or ("ds_globe" in plow) or ("ds_hangar" in plow) or ("ds_tile" in plow) or ("ds_tower" in plow)
+	)
+
+func _enhance_pbr_recursive(node: Node, path_hint: String = "", raw_max_d: float = 1.0, pbr_prof: String = "", liv_id: String = "") -> void:
 	if node is MeshInstance3D:
 		var mi := node as MeshInstance3D
 		if mi.mesh != null:
@@ -1583,8 +2516,11 @@ func _enhance_pbr_recursive(node: Node, path_hint: String = "", raw_max_d: float
 				or ("jakku_crashed_isd.glb" in plow) or ("rebel_briefing_room.glb" in plow)
 				or ("ds_turbolaser_xx9.glb" in plow)
 			)
+			var is_cap_hull: bool = _is_capital_hull_glb(plow)
+			var is_walker: bool = _is_walker_glb(plow)
+			var is_mobile: bool = SquadronState.is_mobile_mode()
 			for s in range(mi.mesh.get_surface_count()):
-				var mat := mi.get_active_material(s)
+				var mat: Material = mi.get_active_material(s)
 				if mat is StandardMaterial3D:
 					var sm := mat as StandardMaterial3D
 					if is_custom_landmark:
@@ -1596,199 +2532,161 @@ func _enhance_pbr_recursive(node: Node, path_hint: String = "", raw_max_d: float
 					var is_glass: bool = (("glass" in mlow) or ("canopy" in mlow) or ("window" in mlow) or (sm.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED and not ("glow" in mlow) and not ("engine" in mlow) and not ("laser" in mlow) and not ("plasma" in mlow))) and not sm.emission_enabled
 					var is_fx: bool = (sm.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED) or ("hud" in mlow) or ("glow" in mlow) or ("engine" in mlow) or ("laser" in mlow) or ("plasma" in mlow) or ("light" in mlow) or ("magma" in mlow) or ("bl_mat" in mlow)
 					var force_double: bool = ("tie-interceptor.glb" in plow) or ("tie-fighter.glb" in plow) or ("tie-bomber.glb" in plow) or ("gauntlet.glb" in plow) or ("firespray.glb" in plow)
-					if "ds_trench01.glb" in plow:
-						mi.set_surface_override_material(s, get_ds_trench_mat())
-					elif is_glass:
-						var gmat := sm.duplicate() as StandardMaterial3D
-						gmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-						gmat.metallic = 0.08
-						gmat.roughness = 0.06
-						gmat.clearcoat_enabled = true
-						gmat.clearcoat = 0.92
-						gmat.clearcoat_roughness = 0.04
-						gmat.normal_enabled = false
-						gmat.detail_enabled = false
-						var ga: float = clampf(gmat.albedo_color.a, 0.25, 0.50)
-						gmat.albedo_color = Color(clampf(gmat.albedo_color.r, 0.04, 0.18), clampf(gmat.albedo_color.g, 0.07, 0.26), clampf(gmat.albedo_color.b, 0.12, 0.34), ga)
-						mi.set_surface_override_material(s, gmat)
+					if ("ds_trench0" in plow) or ("ds_subtrench0" in plow):
+						mi.set_surface_override_material(s, get_ds_trench_shader_mat())
 					elif "executor.glb" in plow:
-						var es: float = 12.0 / maxf(0.01, raw_max_d)
-						var ex_tint: Color = sm.albedo_color.lerp(Color(0.86, 0.90, 0.96), 0.74)
-						var ex_mat := make_triplanar_pbr("res://assets/textures/imperial_hull", ex_tint, es, false, 0.44, 0.88, 1.85, Color(0.84, 0.94, 1.0), 1.85)
-						ex_mat.clearcoat_enabled = true
-						ex_mat.clearcoat = 0.26
-						ex_mat.clearcoat_roughness = 0.32
-						mi.set_surface_override_material(s, ex_mat)
-					elif "n-1.glb" in plow and "n-1" in mlow:
-						var dup_n1 := sm.duplicate() as StandardMaterial3D
-						dup_n1.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-						if dup_n1.roughness_texture != null:
-							dup_n1.roughness = 1.0
+						if "redengine" in mlow:
+							var dup_re := sm.duplicate() as StandardMaterial3D
+							dup_re.albedo_color = Color(1.0, 0.353, 0.196)
+							dup_re.emission_enabled = true
+							dup_re.emission = Color(1.0, 0.259, 0.110)
+							dup_re.emission_energy_multiplier = 3.0
+							mi.set_surface_override_material(s, dup_re)
+						elif "bluelight" in mlow:
+							var dup_bl := sm.duplicate() as StandardMaterial3D
+							dup_bl.albedo_color = Color(0.541, 0.847, 1.0)
+							dup_bl.emission_enabled = true
+							dup_bl.emission = Color(0.635, 0.910, 1.0)
+							dup_bl.emission_energy_multiplier = 1.95
+							mi.set_surface_override_material(s, dup_bl)
+						elif "warmlight" in mlow:
+							var dup_wl := sm.duplicate() as StandardMaterial3D
+							dup_wl.albedo_color = Color(1.0, 0.812, 0.533)
+							dup_wl.emission_enabled = true
+							dup_wl.emission = Color(1.0, 0.722, 0.345)
+							dup_wl.emission_energy_multiplier = 1.65
+							mi.set_surface_override_material(s, dup_wl)
+						elif "glass" in mlow:
+							var dup_eg := sm.duplicate() as StandardMaterial3D
+							dup_eg.albedo_color = Color(0.141, 0.220, 0.306)
+							dup_eg.emission_enabled = true
+							dup_eg.emission = Color(0.431, 0.769, 0.980)
+							dup_eg.emission_energy_multiplier = 0.85
+							dup_eg.roughness = 0.16
+							dup_eg.metallic = 0.62
+							mi.set_surface_override_material(s, dup_eg)
+						elif "executorarmordark" in mlow:
+							mi.set_surface_override_material(s, _make_executor_role_mat(3, raw_max_d, sm.resource_name))
+						elif "executorarmor" in mlow:
+							mi.set_surface_override_material(s, _make_executor_role_mat(0, raw_max_d, sm.resource_name))
+						elif "executorcityscape" in mlow:
+							mi.set_surface_override_material(s, _make_executor_role_mat(1, raw_max_d, sm.resource_name))
 						else:
-							dup_n1.roughness = 0.16
-						if dup_n1.metallic_texture != null:
-							dup_n1.metallic = 1.0
+							mi.set_surface_override_material(s, _make_executor_role_mat(2, raw_max_d, sm.resource_name))
+					elif is_glass:
+						mi.set_surface_override_material(s, _get_ext_canopy_glass_mat())
+					elif is_fx:
+						if pbr_prof == "organic" and sm.emission_enabled:
+							var dup_ofx := sm.duplicate() as StandardMaterial3D
+							dup_ofx.emission_energy_multiplier = maxf(dup_ofx.emission_energy_multiplier, 3.2)
+							mi.set_surface_override_material(s, dup_ofx)
+					elif sm.has_meta("r7_a7_ceramic") or (("delta7.glb" in plow) and ("astromech_vw" in mlow)):
+						var dup_cer := sm.duplicate() as StandardMaterial3D
+						dup_cer.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+						dup_cer.metallic = 0.24
+						dup_cer.roughness = 0.24
+						dup_cer.clearcoat_enabled = true
+						dup_cer.clearcoat = 0.68
+						dup_cer.clearcoat_roughness = 0.14
+						mi.set_surface_override_material(s, dup_cer)
+					elif is_cap_hull:
+						if is_mobile and ("lucrehulk.glb" in plow) and not ("bblucrehulk" in plow):
+							var dup_lh := sm.duplicate() as StandardMaterial3D
+							dup_lh.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+							dup_lh.cull_mode = BaseMaterial3D.CULL_DISABLED
+							dup_lh.albedo_color = Color(0.84, 0.86, 0.90)
+							if dup_lh.roughness_texture != null:
+								dup_lh.roughness = 1.0
+							if dup_lh.metallic_texture != null:
+								dup_lh.metallic = 1.0
+							if dup_lh.normal_enabled:
+								dup_lh.normal_scale = maxf(dup_lh.normal_scale, 1.35)
+							var d_alb_lh := _load_pbr_tex("res://assets/textures/micro_metal_albedo.jpg")
+							var d_nrm_lh := _load_pbr_tex("res://assets/textures/micro_metal_normal.jpg")
+							if d_alb_lh != null or d_nrm_lh != null:
+								var ts_lh: float = 22.0 / maxf(0.01, raw_max_d)
+								dup_lh.uv2_triplanar = true
+								dup_lh.uv2_world_triplanar = false
+								dup_lh.uv2_triplanar_sharpness = 4.0
+								dup_lh.uv2_scale = Vector3(ts_lh, ts_lh, ts_lh)
+								dup_lh.detail_enabled = true
+								dup_lh.detail_uv_layer = BaseMaterial3D.DETAIL_UV_2
+								dup_lh.detail_blend_mode = BaseMaterial3D.BLEND_MODE_MUL
+								if d_alb_lh != null:
+									dup_lh.detail_albedo = d_alb_lh
+								if d_nrm_lh != null:
+									dup_lh.detail_normal = d_nrm_lh
+							mi.set_surface_override_material(s, dup_lh)
+						elif is_mobile and ("cr90.glb" in plow):
+							var dup_cr := sm.duplicate() as StandardMaterial3D
+							dup_cr.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+							dup_cr.albedo_color = Color(0.84, 0.86, 0.89)
+							if dup_cr.roughness_texture != null:
+								dup_cr.roughness = 1.0
+							else:
+								dup_cr.roughness = clampf(dup_cr.roughness, 0.58, 0.82)
+							if dup_cr.metallic_texture != null:
+								dup_cr.metallic = 1.0
+							if dup_cr.normal_enabled:
+								dup_cr.normal_scale = maxf(dup_cr.normal_scale, 1.30)
+							dup_cr.emission_energy_multiplier = minf(dup_cr.emission_energy_multiplier, 1.0)
+							var d_alb_cr := _load_pbr_tex("res://assets/textures/micro_metal_albedo.jpg")
+							var d_nrm_cr := _load_pbr_tex("res://assets/textures/micro_metal_normal.jpg")
+							if d_alb_cr != null or d_nrm_cr != null:
+								var ts_cr: float = 18.0 / maxf(0.01, raw_max_d)
+								dup_cr.uv2_triplanar = true
+								dup_cr.uv2_world_triplanar = false
+								dup_cr.uv2_triplanar_sharpness = 4.0
+								dup_cr.uv2_scale = Vector3(ts_cr, ts_cr, ts_cr)
+								dup_cr.detail_enabled = true
+								dup_cr.detail_uv_layer = BaseMaterial3D.DETAIL_UV_2
+								dup_cr.detail_blend_mode = BaseMaterial3D.BLEND_MODE_MUL
+								if d_alb_cr != null:
+									dup_cr.detail_albedo = d_alb_cr
+								if d_nrm_cr != null:
+									dup_cr.detail_normal = d_nrm_cr
+							mi.set_surface_override_material(s, dup_cr)
 						else:
-							dup_n1.metallic = 0.82
-						dup_n1.clearcoat_enabled = true
-						dup_n1.clearcoat = 0.72
-						dup_n1.clearcoat_roughness = 0.08
-						dup_n1.albedo_color = Color(1.08, 1.05, 1.02)
-						if dup_n1.normal_enabled:
-							dup_n1.normal_scale = maxf(dup_n1.normal_scale, 1.05)
-						mi.set_surface_override_material(s, dup_n1)
-					elif "naboo_cruiser.glb" in plow:
-						var dup_nc := sm.duplicate() as StandardMaterial3D
-						dup_nc.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
-						dup_nc.emission_enabled = false
-						dup_nc.albedo_texture = null
-						dup_nc.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-						if "mat2" in mlow:
-							dup_nc.metallic = 0.82
-							dup_nc.roughness = 0.32
-							dup_nc.albedo_color = Color(0.18, 0.24, 0.30)
-						else:
-							dup_nc.metallic = 0.94
-							dup_nc.roughness = 0.13
-							dup_nc.clearcoat_enabled = true
-							dup_nc.clearcoat = 1.0
-							dup_nc.clearcoat_roughness = 0.08
-							dup_nc.albedo_color = Color(0.86, 0.90, 0.96)
-						mi.set_surface_override_material(s, dup_nc)
-					elif "gauntlet.glb" in plow and not is_fx and not is_glass:
-						var dup_g := sm.duplicate() as StandardMaterial3D
-						dup_g.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-						dup_g.albedo_color = Color(0.24, 0.28, 0.34)
-						dup_g.metallic = 0.42
-						dup_g.roughness = 0.62
-						dup_g.metallic_specular = 0.32
-						dup_g.clearcoat_enabled = false
-						if not dup_g.normal_enabled and dup_g.albedo_texture != null:
-							var dn_g := _derive_normal_from_albedo(dup_g.albedo_texture, 2.4)
-							if dn_g != null:
-								dup_g.normal_enabled = true
-								dup_g.normal_texture = dn_g
-								dup_g.normal_scale = 1.15
-						elif dup_g.normal_enabled:
-							dup_g.normal_scale = maxf(dup_g.normal_scale, 1.05)
-						dup_g.cull_mode = BaseMaterial3D.CULL_DISABLED
-						mi.set_surface_override_material(s, dup_g)
-					elif "cloud_car.glb" in plow and not is_fx and not is_glass:
-						var dup_cc := sm.duplicate() as StandardMaterial3D
-						dup_cc.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-						dup_cc.metallic = 0.22
-						dup_cc.roughness = 1.0 if dup_cc.roughness_texture != null else clampf(dup_cc.roughness, 0.52, 0.72)
-						mi.set_surface_override_material(s, dup_cc)
-					elif ("isd.glb" in plow or "venator.glb" in plow) and not is_fx and not is_glass:
-						var dup_cv := sm.duplicate() as StandardMaterial3D
-						dup_cv.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-						dup_cv.albedo_color = Color(0.76, 0.79, 0.84)
-						dup_cv.roughness = 1.0 if dup_cv.roughness_texture != null else clampf(dup_cv.roughness, 0.60, 0.82)
-						if dup_cv.metallic_texture != null:
-							dup_cv.metallic = 1.0
-						mi.set_surface_override_material(s, dup_cv)
-					elif "cis_missile_frigate.glb" in plow and not is_fx and not is_glass:
-						var dup_cmf := sm.duplicate() as StandardMaterial3D
-						dup_cmf.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-						dup_cmf.albedo_color = Color(0.66, 0.68, 0.72)
-						dup_cmf.roughness = 0.72
-						dup_cmf.metallic = 0.34
-						dup_cmf.emission_enabled = false
-						dup_cmf.emission_texture = null
-						mi.set_surface_override_material(s, dup_cmf)
-					elif "dreadnaught.glb" in plow and not is_fx and not is_glass:
-						var dup_dr := sm.duplicate() as StandardMaterial3D
-						dup_dr.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-						dup_dr.albedo_color = Color(0.74, 0.77, 0.82)
-						dup_dr.roughness = 1.0 if dup_dr.roughness_texture != null else 0.68
-						dup_dr.metallic = 1.0 if dup_dr.metallic_texture != null else 0.36
-						mi.set_surface_override_material(s, dup_dr)
-					elif "bblucrehulk.glb" in plow and not is_fx and not is_glass:
-						var dup_bb := sm.duplicate() as StandardMaterial3D
-						dup_bb.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-						dup_bb.emission_enabled = false
-						dup_bb.albedo_color = Color(0.76, 0.78, 0.82)
-						dup_bb.roughness = 0.62
-						dup_bb.metallic = 0.34
-						dup_bb.cull_mode = BaseMaterial3D.CULL_DISABLED
-						mi.set_surface_override_material(s, dup_bb)
-					elif "lucrehulk.glb" in plow and not ("bblucrehulk" in plow) and not is_fx and not is_glass:
-						var dup_lh := sm.duplicate() as StandardMaterial3D
-						dup_lh.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-						dup_lh.cull_mode = BaseMaterial3D.CULL_DISABLED
-						dup_lh.albedo_color = Color(0.84, 0.86, 0.90)
-						if dup_lh.roughness_texture != null:
-							dup_lh.roughness = 1.0
-						if dup_lh.metallic_texture != null:
-							dup_lh.metallic = 1.0
-						if dup_lh.normal_enabled:
-							dup_lh.normal_scale = maxf(dup_lh.normal_scale, 1.35)
-						var d_alb_lh := _load_pbr_tex("res://assets/textures/micro_metal_albedo.jpg")
-						var d_nrm_lh := _load_pbr_tex("res://assets/textures/micro_metal_normal.jpg")
-						if d_alb_lh != null or d_nrm_lh != null:
-							var ts_lh: float = 22.0 / maxf(0.01, raw_max_d)
-							dup_lh.uv2_triplanar = true
-							dup_lh.uv2_world_triplanar = false
-							dup_lh.uv2_triplanar_sharpness = 4.0
-							dup_lh.uv2_scale = Vector3(ts_lh, ts_lh, ts_lh)
-							dup_lh.detail_enabled = true
-							dup_lh.detail_uv_layer = BaseMaterial3D.DETAIL_UV_2
-							dup_lh.detail_blend_mode = BaseMaterial3D.BLEND_MODE_MUL
-							if d_alb_lh != null:
-								dup_lh.detail_albedo = d_alb_lh
-							if d_nrm_lh != null:
-								dup_lh.detail_normal = d_nrm_lh
-						mi.set_surface_override_material(s, dup_lh)
-					elif "cr90.glb" in plow and not is_fx and not is_glass:
-						var dup_cr := sm.duplicate() as StandardMaterial3D
-						dup_cr.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-						dup_cr.albedo_color = Color(0.84, 0.86, 0.89)
-						if dup_cr.roughness_texture != null:
-							dup_cr.roughness = 1.0
-						else:
-							dup_cr.roughness = clampf(dup_cr.roughness, 0.58, 0.82)
-						if dup_cr.metallic_texture != null:
-							dup_cr.metallic = 1.0
-						if dup_cr.normal_enabled:
-							dup_cr.normal_scale = maxf(dup_cr.normal_scale, 1.30)
-						dup_cr.emission_energy_multiplier = minf(dup_cr.emission_energy_multiplier, 1.0)
-						var d_alb_cr := _load_pbr_tex("res://assets/textures/micro_metal_albedo.jpg")
-						var d_nrm_cr := _load_pbr_tex("res://assets/textures/micro_metal_normal.jpg")
-						if d_alb_cr != null or d_nrm_cr != null:
-							var ts_cr: float = 18.0 / maxf(0.01, raw_max_d)
-							dup_cr.uv2_triplanar = true
-							dup_cr.uv2_world_triplanar = false
-							dup_cr.uv2_triplanar_sharpness = 4.0
-							dup_cr.uv2_scale = Vector3(ts_cr, ts_cr, ts_cr)
-							dup_cr.detail_enabled = true
-							dup_cr.detail_uv_layer = BaseMaterial3D.DETAIL_UV_2
-							dup_cr.detail_blend_mode = BaseMaterial3D.BLEND_MODE_MUL
-							if d_alb_cr != null:
-								dup_cr.detail_albedo = d_alb_cr
-							if d_nrm_cr != null:
-								dup_cr.detail_normal = d_nrm_cr
-						mi.set_surface_override_material(s, dup_cr)
-					elif "clawcraft.glb" in plow and not is_fx and not is_glass:
-						var dup_cl := sm.duplicate() as StandardMaterial3D
-						dup_cl.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-						dup_cl.albedo_color = Color(0.72, 0.76, 0.82)
-						dup_cl.metallic = 0.52
-						dup_cl.roughness = 0.44
-						mi.set_surface_override_material(s, dup_cl)
-					elif "eta2_" in plow or "arc170.glb" in plow:
-						if sm.has_meta("r7_a7_ceramic"):
-							continue
-						var dup_ea := sm.duplicate() as StandardMaterial3D
-						dup_ea.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-						if dup_ea.roughness_texture != null:
-							dup_ea.roughness = 1.0
-						else:
-							dup_ea.roughness = clampf(dup_ea.roughness, 0.50, 0.74)
-						if dup_ea.metallic_texture != null:
-							dup_ea.metallic = 1.0
-						if dup_ea.normal_enabled:
-							dup_ea.normal_scale = maxf(dup_ea.normal_scale, 1.05)
-						mi.set_surface_override_material(s, dup_ea)
+							var is_dbl_cap: bool = ("lucrehulk.glb" in plow) or ("bblucrehulk.glb" in plow)
+							var cap_tint: Color = sm.albedo_color
+							var use_cap_tint: bool = false
+							var strip_cap_em: bool = false
+							var cap_em_max: float = 99.0
+							if ("venator.glb" in plow) or ("venator_republic.glb" in plow):
+								cap_tint = Color(0.92, 0.94, 0.97)
+								use_cap_tint = true
+							elif "isd.glb" in plow:
+								cap_tint = Color(0.74, 0.77, 0.82)
+								use_cap_tint = true
+							elif "supremacy.glb" in plow:
+								cap_tint = Color(0.46, 0.49, 0.54)
+								use_cap_tint = true
+								strip_cap_em = not ("light" in mlow)
+								cap_em_max = 0.85
+							elif "shield-gate.glb" in plow:
+								cap_tint = Color(0.68, 0.72, 0.78)
+								use_cap_tint = true
+							elif "bblucrehulk.glb" in plow:
+								cap_tint = Color(0.82, 0.84, 0.88)
+								use_cap_tint = true
+								strip_cap_em = true
+							elif "lucrehulk.glb" in plow:
+								cap_tint = Color(0.88, 0.90, 0.94)
+								use_cap_tint = true
+							elif ("cr90.glb" in plow) or ("cr90_hq.glb" in plow):
+								cap_tint = Color(0.88, 0.90, 0.93)
+								use_cap_tint = true
+								cap_em_max = 1.0
+							elif "dreadnaught.glb" in plow:
+								cap_tint = Color(0.80, 0.83, 0.88)
+								use_cap_tint = true
+							elif "cis_missile_frigate.glb" in plow:
+								cap_tint = Color(0.76, 0.78, 0.82)
+								use_cap_tint = true
+								strip_cap_em = true
+							elif ("providence.glb" in plow) or ("recusant.glb" in plow):
+								strip_cap_em = true
+							mi.set_surface_override_material(s, _make_capital_aztec_mat(sm, raw_max_d, is_dbl_cap, cap_tint, use_cap_tint, strip_cap_em, cap_em_max))
 					elif "ds_globe.glb" in plow:
 						if not sm.has_meta("aaa_enhanced"):
 							sm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
@@ -1804,75 +2702,127 @@ func _enhance_pbr_recursive(node: Node, path_hint: String = "", raw_max_d: float
 								sm.normal_scale = maxf(sm.normal_scale, 1.65)
 							_apply_micro_detail(sm, false)
 							sm.set_meta("aaa_enhanced", true)
-					else:
-						if not sm.has_meta("aaa_enhanced") or not pbr_prof.is_empty():
-							var tmat: StandardMaterial3D = sm if pbr_prof.is_empty() else (sm.duplicate() as StandardMaterial3D)
-							tmat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-							var force_dbl2: bool = force_double or ("tie_" in plow) or ("fo_tie" in plow) or ("clawcraft" in plow) or ("sith_" in plow) or ("aurek" in plow)
-							if force_dbl2:
-								tmat.cull_mode = BaseMaterial3D.CULL_DISABLED
-							if is_fx:
-								if pbr_prof == "organic" and tmat.emission_enabled:
-									tmat.emission_energy_multiplier = maxf(tmat.emission_energy_multiplier, 3.2)
+					elif pbr_prof == "organic":
+						var dup_org := sm.duplicate() as StandardMaterial3D
+						dup_org.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+						if dup_org.emission_enabled and dup_org.albedo_texture != null and dup_org.emission_texture == dup_org.albedo_texture:
+							dup_org.emission_enabled = false
+							dup_org.emission_texture = null
+							dup_org.emission_energy_multiplier = 0.0
+						if not dup_org.normal_enabled and dup_org.albedo_texture != null:
+							var dn_o := _derive_normal_from_albedo(dup_org.albedo_texture, 3.0)
+							if dn_o != null:
+								dup_org.normal_enabled = true
+								dup_org.normal_texture = dn_o
+								dup_org.normal_scale = 1.65
+						elif dup_org.normal_enabled:
+							dup_org.normal_scale = maxf(dup_org.normal_scale, 1.65)
+						dup_org.metallic = 0.06
+						dup_org.roughness = 1.0 if dup_org.roughness_texture != null else 0.66
+						dup_org.clearcoat_enabled = true
+						dup_org.clearcoat = 0.28
+						dup_org.clearcoat_roughness = 0.48
+						mi.set_surface_override_material(s, dup_org)
+					elif "naboo_cruiser.glb" in plow:
+						var is_nc_trim: bool = "mat2" in mlow
+						var nc_prof: String = "anodized" if is_nc_trim else "chrome"
+						var nc_tint: Color = Color(0.24, 0.30, 0.38) if is_nc_trim else Color(0.86, 0.90, 0.96)
+						var nc_mat := _make_starship_metal_mat(sm, raw_max_d, nc_prof, false, nc_tint, true)
+						nc_mat.set_shader_parameter("has_albedo_tex", 0.0)
+						nc_mat.set_shader_parameter("emission_energy", 0.0)
+						nc_mat.set_shader_parameter("base_metallic", 0.82 if is_nc_trim else 0.95)
+						nc_mat.set_shader_parameter("base_roughness", 0.30 if is_nc_trim else 0.10)
+						mi.set_surface_override_material(s, nc_mat)
+					elif "n-1.glb" in plow:
+						var is_n1_body: bool = "n-1" in mlow
+						var n1_prof: String = "chrome" if is_n1_body else "alloy"
+						var n1_tint: Color = Color(1.08, 1.05, 1.02) if is_n1_body else sm.albedo_color
+						mi.set_surface_override_material(s, _make_starship_metal_mat(sm, raw_max_d, n1_prof, false, n1_tint, is_n1_body))
+					elif ("eta2_" in plow) or ("delta7b.glb" in plow):
+						if "eta2_interior" in mlow:
+							var int_mat := _make_starship_metal_mat(sm, raw_max_d, "jedi_pbr", false, Color.WHITE, true)
+							int_mat.set_shader_parameter("albedo_tex", _get_eta2_interior_tex())
+							int_mat.set_shader_parameter("has_albedo_tex", 1.0)
+							int_mat.set_shader_parameter("base_metallic", 0.70)
+							int_mat.set_shader_parameter("base_roughness", 0.36)
+							mi.set_surface_override_material(s, int_mat)
+						elif "r2_dome" in mlow:
+							mi.set_surface_override_material(s, _make_starship_metal_mat(sm, raw_max_d, "alloy", false))
+						else:
+							mi.set_surface_override_material(s, _make_starship_metal_mat(sm, raw_max_d, "jedi_pbr", false))
+					elif not _is_non_vehicle_prop_glb(plow):
+						var force_dbl2: bool = force_double or ("tie_" in plow) or ("tie-" in plow) or ("fo_tie" in plow) or ("clawcraft" in plow) or ("sith_" in plow) or ("aurek" in plow)
+						var eff_prof: String = pbr_prof
+						var v_tint: Color = sm.albedo_color
+						var use_v_tint: bool = false
+						var v_grain_mul: float = 2.6
+						if "gauntlet.glb" in plow:
+							eff_prof = "alloy"
+							v_tint = Color(0.92, 0.94, 0.98)
+							use_v_tint = true
+						elif "tie_interceptor_royal.glb" in plow:
+							eff_prof = "alloy"
+						elif "clawcraft.glb" in plow:
+							eff_prof = "anodized"
+							v_tint = Color(0.76, 0.80, 0.86)
+							use_v_tint = true
+						elif is_walker:
+							eff_prof = "anodized"
+							v_grain_mul = 16.0
+						elif eff_prof.is_empty():
+							if ("tie-" in plow) or ("tie_" in plow) or ("fo_tie" in plow) or ("sith_" in plow) or ("scimitar" in plow) or ("vulture" in plow) or ("hyena" in plow) or ("tridroid" in plow):
+								eff_prof = "anodized"
+							elif ("x-wing" in plow) or ("xwing" in plow) or ("y-wing" in plow) or ("btlb_ywing" in plow) or ("a-wing" in plow) or ("b-wing" in plow) or ("u-wing" in plow) or ("yt1300" in plow) or ("ghost" in plow) or ("z-95" in plow):
+								eff_prof = "weathered"
 							else:
-								if tmat.emission_enabled and tmat.albedo_texture != null and tmat.emission_texture == tmat.albedo_texture:
-									tmat.emission_enabled = false
-									tmat.emission_texture = null
-									tmat.emission_energy_multiplier = 0.0
-								var is_env: bool = "assets/env/" in plow
-								var n_str: float = 2.6 if pbr_prof == "weathered" else (3.0 if pbr_prof == "organic" else 2.4)
-								var n_sc: float = 1.45 if pbr_prof == "organic" else (1.25 if pbr_prof == "weathered" else 1.18)
-								if not tmat.normal_enabled and tmat.albedo_texture != null:
-									var dn := _derive_normal_from_albedo(tmat.albedo_texture, n_str)
-									if dn != null:
-										tmat.normal_enabled = true
-										tmat.normal_texture = dn
-										tmat.normal_scale = n_sc
-								elif tmat.normal_enabled:
-									tmat.normal_scale = maxf(tmat.normal_scale, n_sc)
-								if pbr_prof == "chrome":
-									tmat.metallic = 0.94
-									tmat.roughness = 0.13
-									tmat.clearcoat_enabled = true
-									tmat.clearcoat = 1.0
-									tmat.clearcoat_roughness = 0.06
-								elif pbr_prof == "anodized":
-									tmat.metallic = 1.0 if tmat.metallic_texture != null else maxf(tmat.metallic, 0.64)
-									tmat.roughness = 1.0 if tmat.roughness_texture != null else clampf(tmat.roughness, 0.28, 0.42)
-									tmat.clearcoat_enabled = true
-									tmat.clearcoat = 0.45
-									tmat.clearcoat_roughness = 0.22
-								elif pbr_prof == "organic":
-									tmat.metallic = 0.06
-									tmat.roughness = 1.0 if tmat.roughness_texture != null else 0.68
-									tmat.clearcoat_enabled = true
-									tmat.clearcoat = 0.14
-									tmat.clearcoat_roughness = 0.62
-									if tmat.normal_enabled:
-										tmat.normal_scale = maxf(tmat.normal_scale, 1.65)
-								elif pbr_prof == "weathered":
-									tmat.metallic = 1.0 if tmat.metallic_texture != null else maxf(tmat.metallic, 0.34)
-									tmat.roughness = 1.0 if tmat.roughness_texture != null else clampf(tmat.roughness, 0.48, 0.72)
-								elif pbr_prof == "alloy":
-									tmat.metallic = 1.0 if tmat.metallic_texture != null else maxf(tmat.metallic, 0.50)
-									tmat.roughness = 1.0 if tmat.roughness_texture != null else clampf(tmat.roughness, 0.38, 0.52)
-									tmat.clearcoat_enabled = true
-									tmat.clearcoat = 0.18
-									tmat.clearcoat_roughness = 0.28
-								else:
-									if tmat.roughness_texture != null:
-										tmat.roughness = 1.0
-									else:
-										tmat.roughness = clampf(tmat.roughness, 0.42, 0.78)
-									if tmat.metallic_texture != null:
-										tmat.metallic = 1.0
-								if is_env and not ("landing_platform.glb" in plow):
-									_apply_micro_detail(tmat, true)
-							tmat.set_meta("aaa_enhanced", true)
-							if not pbr_prof.is_empty():
-								mi.set_surface_override_material(s, tmat)
+								eff_prof = "alloy"
+						var suppress_blue: bool = (liv_id == "vulture_tpm")
+						var em_boost: float = 2.6 if ("vulture.glb" in plow) else (2.25 if ("tridroid.glb" in plow) else 0.0)
+						var v_mat := _make_starship_metal_mat(sm, raw_max_d, eff_prof, force_dbl2, v_tint, use_v_tint, -1, Color(0.32, 0.88, 1.0), suppress_blue, em_boost, v_grain_mul)
+						if "gauntlet.glb" in plow and not ("light" in mlow):
+							v_mat.set_shader_parameter("has_emission_tex", 0.0)
+							v_mat.set_shader_parameter("emission_energy", 0.0)
+							v_mat.set_shader_parameter("base_metallic", 0.46)
+							v_mat.set_shader_parameter("base_roughness", 0.48)
+						elif "delta7.glb" in plow and not ("delta7b" in plow) and sm.metallic_texture != null:
+							v_mat.set_shader_parameter("base_metallic", 0.36)
+						elif "x-wing.glb" in plow and liv_id.is_empty():
+							v_mat.set_shader_parameter("albedo_tint", Color(0.88, 0.87, 0.85))
+						elif "tie_interceptor_royal.glb" in plow:
+							v_mat.set_shader_parameter("base_roughness", 1.0)
+							v_mat.set_shader_parameter("base_metallic", 0.55)
+							v_mat.set_shader_parameter("metal_strength", 0.28)
+						elif "tie_advanced.glb" in plow:
+							v_mat.set_shader_parameter("rough_profile", 0.78)
+						elif "cloud_car.glb" in plow and sm.metallic_texture == null:
+							v_mat.set_shader_parameter("base_metallic", 0.24)
+						mi.set_surface_override_material(s, v_mat)
+					else:
+						if not sm.has_meta("aaa_enhanced"):
+							sm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+							if sm.emission_enabled and sm.albedo_texture != null and sm.emission_texture == sm.albedo_texture:
+								sm.emission_enabled = false
+								sm.emission_texture = null
+								sm.emission_energy_multiplier = 0.0
+							if not sm.normal_enabled and sm.albedo_texture != null:
+								var dn_p := _derive_normal_from_albedo(sm.albedo_texture, 2.4)
+								if dn_p != null:
+									sm.normal_enabled = true
+									sm.normal_texture = dn_p
+									sm.normal_scale = 1.18
+							elif sm.normal_enabled:
+								sm.normal_scale = maxf(sm.normal_scale, 1.18)
+							if sm.roughness_texture != null:
+								sm.roughness = 1.0
+							else:
+								sm.roughness = clampf(sm.roughness, 0.42, 0.78)
+							if sm.metallic_texture != null:
+								sm.metallic = 1.0
+							if ("assets/env/" in plow) and not ("landing_platform.glb" in plow):
+								_apply_micro_detail(sm, true)
+							sm.set_meta("aaa_enhanced", true)
 	for ch in node.get_children():
-		_enhance_pbr_recursive(ch, path_hint, raw_max_d, pbr_prof)
+		_enhance_pbr_recursive(ch, path_hint, raw_max_d, pbr_prof, liv_id)
 
 func _build_arc_ribbon(radius: float, center_z: float, y_pos: float, half_deg: float, band_h: float, segs: int = 24) -> ArrayMesh:
 	var st := SurfaceTool.new()
@@ -2033,7 +2983,14 @@ func _attach_engine_glows(root: Node3D, extent: float, spec: Dictionary, in_flig
 				bar_pivot.add_child(wash)
 		return
 
-	var er := float(spec.get("eng_r", 0.028)) * extent
+	var er: float = float(spec.get("eng_r", 0.028)) * extent
+	var stator_mat := ShaderMaterial.new()
+	stator_mat.shader = _get_shader_turbine_stator()
+	stator_mat.set_shader_parameter("glow_col", ecol)
+	stator_mat.set_shader_parameter("throttle", 1.0 if in_flight else 0.38)
+	stator_mat.set_shader_parameter("gain", (1.95 if in_flight else 0.72) * gmul)
+	var stator_qm := QuadMesh.new()
+	stator_qm.size = Vector2(er * 2.15, er * 2.15)
 	for eng_idx in range(offsets.size()):
 		var off: Array = offsets[eng_idx]
 		var ox := float(off[0]) * extent
@@ -2043,6 +3000,14 @@ func _attach_engine_glows(root: Node3D, extent: float, spec: Dictionary, in_flig
 		eng_pivot.name = "EngineGlow_%d" % eng_idx
 		eng_pivot.position = Vector3(ox, oy, oez)
 		root.add_child(eng_pivot)
+
+		var stator := MeshInstance3D.new()
+		stator.name = "TurbineStator"
+		stator.mesh = stator_qm
+		stator.material_override = stator_mat
+		stator.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		stator.position = Vector3(0.0, 0.0, er * 0.12)
+		eng_pivot.add_child(stator)
 
 		var core := MeshInstance3D.new()
 		var sm := SphereMesh.new()

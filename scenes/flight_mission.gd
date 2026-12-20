@@ -456,7 +456,7 @@ func _build_mission_world() -> void:
 			var clouds := CinemaFX.build_cloud_sea(
 				9600.0, Color(1.0, 0.80, 0.46), Color(0.84, 0.46, 0.20), Color(0.28, 0.14, 0.14), Color(1.0, 0.90, 0.60)
 			)
-			clouds.position = Vector3(0.0, -160.0, -800.0)
+			clouds.position = Vector3(0.0, -345.0, -800.0)
 			_surface_root.add_child(clouds)
 			var vol_t := CinemaFX.build_volumetric_cloud_banks({
 				"top": Color(1.0, 0.91, 0.62),

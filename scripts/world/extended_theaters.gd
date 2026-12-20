@@ -179,14 +179,82 @@ void fragment() {
 
 const FORCE_BOLT_SHADER := """
 shader_type spatial;
-render_mode unshaded, blend_add, depth_draw_never, cull_disabled;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, fog_disabled;
 
-uniform vec3 bolt_col : source_color = vec3(0.36, 0.78, 1.0);
+uniform vec3 bolt_col : source_color = vec3(0.35, 0.65, 1.0);
+uniform vec3 core_col : source_color = vec3(1.0, 0.99, 1.0);
+uniform vec3 violet_col : source_color = vec3(0.52, 0.34, 1.0);
+uniform float is_core = 1.0;
 uniform float intensity = 3.6;
 
 void fragment() {
-	ALBEDO = bolt_col * intensity;
-	ALPHA = 0.92;
+	float gx = exp(-pow((UV.x - 0.5) * 4.2, 2.0));
+	float end_cap = smoothstep(0.0, 0.06, UV.y) * (1.0 - smoothstep(0.88, 1.0, UV.y));
+	float seg_b = max(COLOR.r, 0.08);
+	float crackle = 0.88 + 0.12 * sin(UV.y * 54.0 - TIME * 46.0);
+	if (is_core > 0.5) {
+		float hot = exp(-pow((UV.x - 0.5) * 6.8, 2.0));
+		vec3 halo_mix = mix(violet_col, bolt_col, clamp(gx * 1.15, 0.0, 1.0));
+		vec3 col = mix(halo_mix, core_col, clamp(hot * 1.25, 0.0, 1.0));
+		float e = (gx * 0.72 + hot * 1.38) * end_cap * seg_b * crackle;
+		ALBEDO = col * intensity * e;
+		ALPHA = clamp(gx * end_cap * seg_b, 0.0, 1.0);
+	} else {
+		float outer = exp(-pow((UV.x - 0.5) * 2.5, 2.0));
+		vec3 col = mix(violet_col, bolt_col, clamp(gx * 1.10, 0.0, 1.0));
+		float e = (gx * 0.86 + outer * 0.32) * end_cap * seg_b * crackle;
+		ALBEDO = col * intensity * e;
+		ALPHA = clamp(outer * end_cap * seg_b * 0.85, 0.0, 1.0);
+	}
+}
+"""
+
+const WELD_FLARE_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, fog_disabled;
+
+uniform vec3 flare_col : source_color = vec3(0.76, 0.92, 1.0);
+uniform vec3 warm_col : source_color = vec3(1.0, 0.66, 0.24);
+uniform float intensity = 1.0;
+
+void vertex() {
+	float sx = length(MODEL_MATRIX[0].xyz);
+	float sy = length(MODEL_MATRIX[1].xyz);
+	float sz = length(MODEL_MATRIX[2].xyz);
+	vec3 inst_pos = MODEL_MATRIX[3].xyz;
+	vec3 cam_pos_w = MAIN_CAM_INV_VIEW_MATRIX[3].xyz;
+	vec3 to_cam = cam_pos_w - inst_pos;
+	float dist = max(length(to_cam), 0.001);
+	vec3 fwd_w = to_cam / dist;
+	vec3 ref_up = abs(fwd_w.y) > 0.985 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
+	vec3 right_w = normalize(cross(ref_up, fwd_w));
+	vec3 up_w = cross(fwd_w, right_w);
+	mat4 bm = mat4(
+		vec4(right_w, 0.0),
+		vec4(up_w, 0.0),
+		vec4(fwd_w, 0.0),
+		vec4(inst_pos, 1.0)
+	);
+	MODELVIEW_MATRIX = VIEW_MATRIX * bm * mat4(
+		vec4(sx, 0.0, 0.0, 0.0),
+		vec4(0.0, sy, 0.0, 0.0),
+		vec4(0.0, 0.0, sz, 0.0),
+		vec4(0.0, 0.0, 0.0, 1.0)
+	);
+}
+
+void fragment() {
+	vec2 p = UV * 2.0 - vec2(1.0);
+	float r = length(p);
+	float core = exp(-r * r * 18.0);
+	float halo = exp(-r * r * 3.8);
+	float cross_h = exp(-abs(p.y) * 14.0) * exp(-abs(p.x) * 2.4) * 0.65;
+	float edge = 1.0 - smoothstep(0.32, 0.96, r);
+	vec3 col = mix(warm_col, flare_col, clamp(halo * 1.1, 0.0, 1.0));
+	col = mix(col, vec3(1.0, 1.0, 1.0), clamp(core * 1.2, 0.0, 1.0));
+	float e = (core * 1.45 + halo * 0.55 + cross_h) * edge * intensity;
+	ALBEDO = col * e * 3.8;
+	ALPHA = clamp(e, 0.0, 1.0);
 }
 """
 
@@ -454,8 +522,18 @@ var _anim_t: float = 0.0
 var _seismic_cd: float = 3.2
 var _lightning_cd: float = 1.4
 var _welding_lights: Array[OmniLight3D] = []
+var _welding_arcs: Array[Dictionary] = []
 var _exegol_bolts: Array[Node3D] = []
 var _exegol_light: OmniLight3D = null
+var _exegol_core_mat: ShaderMaterial = null
+var _exegol_glow_mat: ShaderMaterial = null
+var _exegol_flash_e: float = 0.0
+var _exegol_flash_dir: Vector3 = Vector3(0.18, 0.36, -0.92)
+var _exegol_active_idx: int = 0
+
+static var _shader_param_cache: Dictionary = {}
+static var _storm_flash_checked: bool = false
+static var _storm_flash_args: Array = []
 var _star_forge_beam: MeshInstance3D = null
 var _starkiller_beam: MeshInstance3D = null
 var _starkiller_beam_mat: ShaderMaterial = null
@@ -529,7 +607,144 @@ static func _instantiate_exact_glb(path: String) -> Node3D:
 		_apply_aniso_recursive(inst)
 	return inst
 
-static func _apply_distant_atmo_ship(node: Node, atmo_col: Color, haze_strength: float = 0.52, desat: float = 0.45, brightness_mul: float = 0.68) -> void:
+static func _shader_has_param(sh: Shader, pname: String) -> bool:
+	if sh == null:
+		return false
+	var sid: int = sh.get_instance_id()
+	if not _shader_param_cache.has(sid):
+		var names: Dictionary = {}
+		var ulist: Array = sh.get_shader_uniform_list()
+		for u in ulist:
+			if u is Dictionary:
+				var uname: String = str((u as Dictionary).get("name", ""))
+				if not uname.is_empty():
+					names[uname] = true
+		_shader_param_cache[sid] = names
+	var cached: Dictionary = _shader_param_cache[sid] as Dictionary
+	return cached.has(pname)
+
+func _find_world_env() -> WorldEnvironment:
+	var p: Node = get_parent()
+	while p != null:
+		for ch in p.get_children():
+			if ch is WorldEnvironment:
+				return ch as WorldEnvironment
+		p = p.get_parent()
+	return null
+
+func _push_storm_flash(strength: float, flash_dir: Vector3, flash_col: Color) -> void:
+	var s_val: float = clampf(strength, 0.0, 2.0)
+	var f_dir: Vector3 = flash_dir.normalized() if flash_dir.length_squared() > 0.0001 else Vector3(0.20, 0.34, -0.92).normalized()
+	var wenv: WorldEnvironment = _find_world_env()
+	if CinemaFX.has_method("set_storm_flash"):
+		if not _storm_flash_checked:
+			_storm_flash_checked = true
+			_storm_flash_args.clear()
+			var mlist: Array = CinemaFX.get_method_list()
+			for m_any in mlist:
+				if m_any is Dictionary and str((m_any as Dictionary).get("name", "")) == "set_storm_flash":
+					var m_args: Variant = (m_any as Dictionary).get("args", [])
+					if m_args is Array:
+						_storm_flash_args = m_args as Array
+					break
+		var call_args: Array = []
+		for a_any in _storm_flash_args:
+			var a_dict: Dictionary = a_any as Dictionary
+			var a_type: int = int(a_dict.get("type", TYPE_NIL))
+			if a_type == TYPE_OBJECT:
+				call_args.append(wenv)
+			elif a_type == TYPE_VECTOR3:
+				call_args.append(f_dir)
+			elif a_type == TYPE_COLOR:
+				call_args.append(flash_col)
+			else:
+				call_args.append(s_val)
+		if call_args.is_empty():
+			CinemaFX.call("set_storm_flash", s_val)
+		else:
+			CinemaFX.callv("set_storm_flash", call_args)
+		return
+	if wenv != null and wenv.environment != null and wenv.environment.sky != null:
+		var sm: ShaderMaterial = wenv.environment.sky.sky_material as ShaderMaterial
+		if sm != null and sm.shader != null:
+			if _shader_has_param(sm.shader, "storm_flash_strength"):
+				sm.set_shader_parameter("storm_flash_strength", s_val)
+			if _shader_has_param(sm.shader, "storm_flash_dir"):
+				sm.set_shader_parameter("storm_flash_dir", f_dir)
+			if _shader_has_param(sm.shader, "storm_flash_col"):
+				sm.set_shader_parameter("storm_flash_col", flash_col)
+
+static func _boost_xyston_cannon_glow(cannon: Node3D) -> void:
+	if cannon == null:
+		return
+	var stack: Array[Node] = [cannon]
+	while not stack.is_empty():
+		var cur: Node = stack.pop_back()
+		if cur is MeshInstance3D:
+			var mi: MeshInstance3D = cur as MeshInstance3D
+			if mi.mesh != null:
+				for s in range(mi.mesh.get_surface_count()):
+					var mat: Material = mi.get_active_material(s)
+					if mat is StandardMaterial3D:
+						var std: StandardMaterial3D = (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
+						var mlow: String = std.resource_name.to_lower()
+						if ("plasma" in mlow) or ("glow" in mlow):
+							std.albedo_color = Color(1.0, 0.24, 0.16)
+							std.emission_enabled = true
+							std.emission = Color(1.0, 0.14, 0.08)
+							std.emission_energy_multiplier = 7.2
+							mi.set_surface_override_material(s, std)
+						elif ("red" in mlow) or ("trim" in mlow):
+							std.albedo_color = Color(0.72, 0.10, 0.08)
+							std.emission_enabled = true
+							std.emission = Color(0.95, 0.14, 0.08)
+							std.emission_energy_multiplier = 1.8
+							mi.set_surface_override_material(s, std)
+		for ch in cur.get_children():
+			stack.append(ch)
+	# Recessed crimson axial superlaser emitter lens & soft halo glow pod
+	var core_mi := MeshInstance3D.new()
+	core_mi.name = "XystonLaserEmitterCore"
+	var csm := SphereMesh.new()
+	csm.radius = 2.6
+	csm.height = 5.2
+	csm.radial_segments = 24
+	csm.rings = 14
+	core_mi.mesh = csm
+	var cmat := StandardMaterial3D.new()
+	cmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	cmat.albedo_color = Color(1.0, 0.42, 0.28)
+	cmat.emission_enabled = true
+	cmat.emission = Color(1.0, 0.16, 0.08)
+	cmat.emission_energy_multiplier = 6.8
+	core_mi.material_override = cmat
+	core_mi.position = Vector3(0.0, -3.2, 26.0)
+	core_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	cannon.add_child(core_mi)
+
+	var halo_mi := MeshInstance3D.new()
+	halo_mi.name = "XystonLaserEmitterHalo"
+	var hsm := SphereMesh.new()
+	hsm.radius = 6.4
+	hsm.height = 12.8
+	hsm.radial_segments = 24
+	hsm.rings = 14
+	halo_mi.mesh = hsm
+	var hmat := StandardMaterial3D.new()
+	hmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	hmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	hmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	hmat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	hmat.albedo_color = Color(1.0, 0.18, 0.10, 0.44)
+	hmat.emission_enabled = true
+	hmat.emission = Color(1.0, 0.12, 0.06)
+	hmat.emission_energy_multiplier = 3.6
+	halo_mi.material_override = hmat
+	halo_mi.position = Vector3(0.0, -3.2, 26.0)
+	halo_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	cannon.add_child(halo_mi)
+
+static func _apply_distant_atmo_ship(node: Node, atmo_col: Color, haze_strength: float = 0.52, desat: float = 0.45, brightness_mul: float = 0.68, extra_params: Dictionary = {}) -> void:
 	if node == null:
 		return
 	if node is MeshInstance3D:
@@ -548,9 +763,14 @@ static func _apply_distant_atmo_ship(node: Node, atmo_col: Color, haze_strength:
 						std, atmo_col, haze_strength, desat, brightness_mul
 					)
 					if atmo_mat != null:
+						if not extra_params.is_empty() and atmo_mat.shader != null:
+							for pk_any in extra_params.keys():
+								var pk: String = str(pk_any)
+								if _shader_has_param(atmo_mat.shader, pk):
+									atmo_mat.set_shader_parameter(pk, extra_params[pk_any])
 						mi.set_surface_override_material(s, atmo_mat)
 	for ch in node.get_children():
-		_apply_distant_atmo_ship(ch, atmo_col, haze_strength, desat, brightness_mul)
+		_apply_distant_atmo_ship(ch, atmo_col, haze_strength, desat, brightness_mul, extra_params)
 
 static func _spawn_distant_skybox_fleet(parent: Node3D, prefix: String, specs: Array, atmo_col: Color, haze_strength: float = 0.52, desat: float = 0.45, brightness_mul: float = 0.68) -> void:
 	if parent == null:
@@ -718,38 +938,54 @@ static func _orient_cyl(mi: MeshInstance3D, p0: Vector3, p1: Vector3) -> void:
 
 static func _subdivide_bolt_pts(a: Vector3, b: Vector3, depth: int, jitter: float, rng: RandomNumberGenerator) -> Array[Vector3]:
 	var pts: Array[Vector3] = [a, b]
-	var cur_j := jitter
+	var cur_j: float = jitter
 	for _d in range(depth):
 		var nxt: Array[Vector3] = []
 		for i in range(pts.size() - 1):
 			var p0: Vector3 = pts[i]
 			var p1: Vector3 = pts[i + 1]
 			var mid: Vector3 = (p0 + p1) * 0.5
-			var seg_l := p0.distance_to(p1)
-			mid += Vector3(rng.randf_range(-1.0, 1.0), rng.randf_range(-0.35, 0.35), rng.randf_range(-0.6, 0.6)) * (seg_l * cur_j)
+			var seg_l: float = p0.distance_to(p1)
+			mid += Vector3(rng.randf_range(-1.0, 1.0), rng.randf_range(-0.28, 0.28), rng.randf_range(-0.72, 0.72)) * (seg_l * cur_j)
 			nxt.append(p0)
 			nxt.append(mid)
 		nxt.append(pts[pts.size() - 1])
 		pts = nxt
-		cur_j *= 0.62
+		cur_j *= 0.60
 	return pts
 
-static func _emit_ribbon_strip(im: ImmediateMesh, pts: Array[Vector3], w0: float, w1: float) -> void:
-	if pts.size() < 2:
+static func _emit_ribbon_strip(im: ImmediateMesh, pts: Array, w0: float, w1: float, bright: float = 1.0) -> void:
+	var n: int = pts.size()
+	if n < 2:
 		return
-	im.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
-	for i in range(pts.size()):
-		var t := float(i) / float(pts.size() - 1)
-		var w := lerpf(w0, w1, t)
-		var p := pts[i]
-		var dir := (pts[mini(i + 1, pts.size() - 1)] - pts[maxi(i - 1, 0)]).normalized()
-		var side := dir.cross(Vector3.FORWARD)
-		if side.length_squared() < 0.01:
-			side = Vector3.RIGHT
-		side = side.normalized() * w
-		im.surface_add_vertex(p - side)
-		im.surface_add_vertex(p + side)
-	im.surface_end()
+	var col_v := Color(bright, bright, bright, 1.0)
+	im.surface_set_color(col_v)
+	var inv_n: float = 1.0 / float(n - 1)
+	for plane_i in range(2):
+		for i in range(n - 1):
+			var t0: float = float(i) * inv_n
+			var t1: float = float(i + 1) * inv_n
+			var p0: Vector3 = pts[i]
+			var p1: Vector3 = pts[i + 1]
+			var dir: Vector3 = p1 - p0
+			if dir.length_squared() < 0.0001:
+				continue
+			dir = dir.normalized()
+			var ref_v: Vector3 = Vector3.FORWARD if absf(dir.z) < 0.90 else Vector3.RIGHT
+			var s0: Vector3 = dir.cross(ref_v).normalized()
+			var side: Vector3 = s0 if plane_i == 0 else dir.cross(s0).normalized()
+			var hw0: float = lerpf(w0, w1, t0)
+			var hw1: float = lerpf(w0, w1, t1)
+			var l0: Vector3 = p0 - side * hw0
+			var r0: Vector3 = p0 + side * hw0
+			var l1: Vector3 = p1 - side * hw1
+			var r1: Vector3 = p1 + side * hw1
+			im.surface_set_uv(Vector2(0.0, t0)); im.surface_add_vertex(l0)
+			im.surface_set_uv(Vector2(1.0, t0)); im.surface_add_vertex(r0)
+			im.surface_set_uv(Vector2(1.0, t1)); im.surface_add_vertex(r1)
+			im.surface_set_uv(Vector2(0.0, t0)); im.surface_add_vertex(l0)
+			im.surface_set_uv(Vector2(1.0, t1)); im.surface_add_vertex(r1)
+			im.surface_set_uv(Vector2(0.0, t1)); im.surface_add_vertex(l1)
 
 static func _build_jagged_force_bolt(seed_val: int, height_m: float, core_mat: ShaderMaterial, glow_mat: ShaderMaterial) -> Node3D:
 	var rng := RandomNumberGenerator.new()
@@ -757,31 +993,86 @@ static func _build_jagged_force_bolt(seed_val: int, height_m: float, core_mat: S
 	var grp := Node3D.new()
 	var core_im := ImmediateMesh.new()
 	var glow_im := ImmediateMesh.new()
+	var is_mob: bool = CinemaFX.is_mobile_gfx()
 
-	var trunk := _subdivide_bolt_pts(Vector3(0.0, height_m * 0.5, 0.0), Vector3(rng.randf_range(-85.0, 85.0), -height_m * 0.5, rng.randf_range(-40.0, 40.0)), 4, 0.34, rng)
-	_emit_ribbon_strip(core_im, trunk, 3.8, 1.4)
-	_emit_ribbon_strip(glow_im, trunk, 12.5, 4.8)
+	# Tier 1: Subdivision depth 6 main trunk spanning upper storm ceiling to lower cloud sea
+	var trunk: Array[Vector3] = _subdivide_bolt_pts(
+		Vector3(0.0, height_m * 0.5, 0.0),
+		Vector3(rng.randf_range(-135.0, 135.0), -height_m * 0.5, rng.randf_range(-85.0, 85.0)),
+		6,
+		0.28,
+		rng
+	)
 
-	# 4 jagged forked branches splitting off the main trunk
-	for bi in range(4):
-		var idx := clampi(2 + bi * 3, 1, trunk.size() - 2)
-		var start_p := trunk[idx]
-		var side_x := -1.0 if (bi % 2 == 0) else 1.0
-		var end_p := start_p + Vector3(side_x * rng.randf_range(95.0, 210.0), -rng.randf_range(160.0, 320.0), rng.randf_range(-65.0, 65.0))
-		var branch := _subdivide_bolt_pts(start_p, end_p, 3, 0.38, rng)
-		_emit_ribbon_strip(core_im, branch, 2.2, 0.5)
-		_emit_ribbon_strip(glow_im, branch, 7.2, 1.8)
+	# Tier 2: 5 jagged secondary forks (depth 4) + Tier 3: 8-10 hairline tertiary tendrils (depth 3)
+	var secondary_branches: Array = []
+	var tertiary_branches: Array = []
+	var sec_count: int = 5
+	for bi in range(sec_count):
+		var frac: float = lerpf(0.14, 0.78, (float(bi) + rng.randf_range(0.15, 0.85)) / float(sec_count))
+		var idx: int = clampi(int(roundf(frac * float(trunk.size() - 1))), 2, trunk.size() - 3)
+		var start_p: Vector3 = trunk[idx]
+		var side_x: float = -1.0 if (bi % 2 == 0) else 1.0
+		var b_len_x: float = side_x * rng.randf_range(160.0, 340.0)
+		var b_len_y: float = -rng.randf_range(260.0, 480.0)
+		var b_len_z: float = rng.randf_range(-140.0, 140.0)
+		var end_p: Vector3 = start_p + Vector3(b_len_x, b_len_y, b_len_z)
+		end_p.y = maxf(end_p.y, -height_m * 0.5)
+		var sec_pts: Array[Vector3] = _subdivide_bolt_pts(start_p, end_p, 4, 0.31, rng)
+		var sec_b: float = rng.randf_range(0.70, 0.88)
+		secondary_branches.append({"pts": sec_pts, "bright": sec_b})
+
+		var twig_n: int = (1 if (bi >= 3) else 2) if is_mob else 2
+		for ti in range(twig_n):
+			var t_frac: float = lerpf(0.24, 0.76, (float(ti) + rng.randf_range(0.15, 0.85)) / float(twig_n))
+			var t_idx: int = clampi(int(roundf(t_frac * float(sec_pts.size() - 1))), 1, sec_pts.size() - 2)
+			var tw_start: Vector3 = sec_pts[t_idx]
+			var tw_dir_x: float = side_x * rng.randf_range(0.35, 1.0) + rng.randf_range(-0.45, 0.45)
+			var tw_end: Vector3 = tw_start + Vector3(
+				tw_dir_x * rng.randf_range(75.0, 175.0),
+				-rng.randf_range(95.0, 220.0),
+				rng.randf_range(-85.0, 85.0)
+			)
+			tw_end.y = maxf(tw_end.y, -height_m * 0.5)
+			var tw_pts: Array[Vector3] = _subdivide_bolt_pts(tw_start, tw_end, 3, 0.34, rng)
+			tertiary_branches.append({"pts": tw_pts, "bright": rng.randf_range(0.42, 0.64)})
+
+	core_im.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	_emit_ribbon_strip(core_im, trunk, 0.85, 0.30, 1.0)
+	for sb_any in secondary_branches:
+		var sb: Dictionary = sb_any as Dictionary
+		var sb_pts: Array = sb["pts"] as Array
+		_emit_ribbon_strip(core_im, sb_pts, 0.48, 0.14, float(sb["bright"]))
+	for tb_any in tertiary_branches:
+		var tb: Dictionary = tb_any as Dictionary
+		var tb_pts: Array = tb["pts"] as Array
+		_emit_ribbon_strip(core_im, tb_pts, 0.22, 0.06, float(tb["bright"]))
+	core_im.surface_end()
+
+	glow_im.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	_emit_ribbon_strip(glow_im, trunk, 4.6, 1.6, 1.0)
+	for sb_any in secondary_branches:
+		var sb: Dictionary = sb_any as Dictionary
+		var sb_pts: Array = sb["pts"] as Array
+		_emit_ribbon_strip(glow_im, sb_pts, 2.4, 0.65, float(sb["bright"]) * 0.90)
+	for tb_any in tertiary_branches:
+		var tb: Dictionary = tb_any as Dictionary
+		var tb_pts: Array = tb["pts"] as Array
+		_emit_ribbon_strip(glow_im, tb_pts, 1.1, 0.28, float(tb["bright"]) * 0.82)
+	glow_im.surface_end()
 
 	var core_mi := MeshInstance3D.new()
 	core_mi.mesh = core_im
 	core_mi.material_override = core_mat
 	core_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	core_mi.extra_cull_margin = 1200.0
 	grp.add_child(core_mi)
 
 	var glow_mi := MeshInstance3D.new()
 	glow_mi.mesh = glow_im
 	glow_mi.material_override = glow_mat
 	glow_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	glow_mi.extra_cull_margin = 1200.0
 	grp.add_child(glow_mi)
 	return grp
 
@@ -867,6 +1158,21 @@ func build_flyable_lucrehulk(
 	core_rim.shadow_enabled = false
 	core_rim.position = Vector3(0.0, 24.0, -48.0)
 	root.add_child(core_rim)
+
+	# Warm golden-amber interior bounce lights illuminating the central sphere docking jaws
+	for jaw_spec in [
+		[Vector3(0.0, -34.0, 235.0), Color(1.0, 0.72, 0.30), 11.0, 420.0],
+		[Vector3(-165.0, -24.0, 415.0), Color(1.0, 0.68, 0.26), 9.5, 340.0],
+		[Vector3(165.0, -24.0, 415.0), Color(1.0, 0.68, 0.26), 9.5, 340.0],
+	]:
+		var jl := OmniLight3D.new()
+		jl.light_color = jaw_spec[1] as Color
+		jl.light_energy = float(jaw_spec[2])
+		jl.omni_range = float(jaw_spec[3])
+		jl.light_volumetric_fog_energy = 0.0
+		jl.shadow_enabled = false
+		jl.position = jaw_spec[0] as Vector3
+		root.add_child(jl)
 
 	for s_i in [-1.0, 1.0]:
 		var sf := float(s_i)
@@ -1126,10 +1432,32 @@ func _build_fondor(root: Node3D, vfx: SpaceVFX) -> void:
 	root.add_child(dock)
 
 	# Sculpted AAA Battlefront II Fondor Imperial Orbital Drydock (1:1 meters, 960m long, clear bay |X|<210.4, |Y|<140.7)
+	_welding_lights.clear()
+	_welding_arcs.clear()
 	var drydock := _instantiate_exact_glb("res://assets/env/fondor_drydock.glb")
 	if drydock != null:
 		drydock.name = "FondorDrydockMesh"
 		drydock.scale = Vector3.ONE
+		# Boost built-in drydock work-lamp & bridge gallery glow fixtures
+		var fd_stack: Array[Node] = [drydock]
+		while not fd_stack.is_empty():
+			var f_cur: Node = fd_stack.pop_back()
+			if f_cur is MeshInstance3D:
+				var fmi: MeshInstance3D = f_cur as MeshInstance3D
+				if fmi.mesh != null:
+					for s in range(fmi.mesh.get_surface_count()):
+						var fmat: Material = fmi.get_active_material(s)
+						if fmat is StandardMaterial3D:
+							var fstd: StandardMaterial3D = fmat as StandardMaterial3D
+							var fnm: String = fstd.resource_name.to_lower()
+							if "worklamp" in fnm or "bridgegallery" in fnm:
+								var fdup: StandardMaterial3D = fstd.duplicate() as StandardMaterial3D
+								fdup.emission_enabled = true
+								fdup.emission = Color(1.0, 0.64, 0.22) if ("worklamp" in fnm) else Color(1.0, 0.82, 0.46)
+								fdup.emission_energy_multiplier = maxf(fdup.emission_energy_multiplier * 1.45, 3.8)
+								fmi.set_surface_override_material(s, fdup)
+			for fch in f_cur.get_children():
+				fd_stack.append(fch)
 		dock.add_child(drydock)
 
 	for sx in [-1.0, 1.0]:
@@ -1143,17 +1471,110 @@ func _build_fondor(root: Node3D, vfx: SpaceVFX) -> void:
 				CinemaFX._disable_shadow_recursive(cpod)
 				dock.add_child(cpod)
 
-	for zi in [1, 3, 5]:
-		var zc := -420.0 + float(zi) * 168.0
+	# 8 warm amber-orange industrial work-light strips tucked cleanly along inner drydock frame ribs
+	var work_housing_mat: StandardMaterial3D = _make_pbr_mat(Color(0.20, 0.22, 0.26), 0.72, 0.42)
+	var work_strip_mat := StandardMaterial3D.new()
+	work_strip_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	work_strip_mat.albedo_color = Color(1.0, 0.74, 0.34)
+	work_strip_mat.emission_enabled = true
+	work_strip_mat.emission = Color(1.0, 0.56, 0.16)
+	work_strip_mat.emission_energy_multiplier = 3.8
+	for wi in range(4):
+		var wz: float = -315.0 + float(wi) * 210.0
+		var wy: float = 82.0 if (wi % 2 == 0) else -68.0
+		for sx_w in [-1.0, 1.0]:
+			var sxf: float = float(sx_w)
+			var wpos := Vector3(sxf * 204.0, wy, wz)
+			_make_box(dock, Vector3(3.6, 5.2, 54.0), wpos + Vector3(sxf * 1.4, 0.0, 0.0), work_housing_mat)
+			_make_box(dock, Vector3(1.6, 2.6, 48.0), wpos, work_strip_mat)
+			if wi == 1 or wi == 2:
+				var al := OmniLight3D.new()
+				al.light_color = Color(1.0, 0.60, 0.18)
+				al.light_energy = 11.5
+				al.omni_range = 310.0
+				al.light_volumetric_fog_energy = 0.0
+				al.shadow_enabled = false
+				al.position = wpos + Vector3(-sxf * 26.0, 0.0, 0.0)
+				dock.add_child(al)
+
+	# 6 pulsing blue-white industrial welding-arc spark glows along drydock gantry ribs
+	var weld_sh := Shader.new()
+	weld_sh.code = WELD_FLARE_SHADER
+	var spark_mat := StandardMaterial3D.new()
+	spark_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	spark_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	spark_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	spark_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	spark_mat.albedo_color = Color(1.0, 0.82, 0.42, 0.88)
+	spark_mat.emission_enabled = true
+	spark_mat.emission = Color(1.0, 0.68, 0.24)
+	spark_mat.emission_energy_multiplier = 5.4
+	var weld_rng := RandomNumberGenerator.new()
+	weld_rng.seed = 4077
+	var weld_specs: Array = [
+		Vector3(-192.0, 56.0, -252.0),
+		Vector3(192.0, 44.0, -84.0),
+		Vector3(-192.0, -48.0, 84.0),
+		Vector3(192.0, -52.0, 252.0),
+		Vector3(-188.0, 32.0, 268.0),
+		Vector3(188.0, 62.0, -268.0),
+	]
+	for w_idx in range(weld_specs.size()):
+		var wp: Vector3 = weld_specs[w_idx] as Vector3
+		var wmat := ShaderMaterial.new()
+		wmat.shader = weld_sh
+		wmat.set_shader_parameter("flare_col", Color(0.76, 0.94, 1.0))
+		wmat.set_shader_parameter("warm_col", Color(1.0, 0.66, 0.22))
+		wmat.set_shader_parameter("intensity", 1.15)
+		var fquad := QuadMesh.new()
+		fquad.size = Vector2(26.0, 26.0)
+		var fmi := MeshInstance3D.new()
+		fmi.name = "FondorWeldArc_%d" % w_idx
+		fmi.mesh = fquad
+		fmi.material_override = wmat
+		fmi.position = wp
+		fmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		dock.add_child(fmi)
+
+		# Radiating welding spark needle cluster (1 MultiMesh per arc)
+		var sp_mm := MultiMesh.new()
+		sp_mm.transform_format = MultiMesh.TRANSFORM_3D
+		var sp_bm := BoxMesh.new()
+		sp_bm.size = Vector3(0.32, 0.32, 7.5)
+		sp_mm.mesh = sp_bm
+		sp_mm.instance_count = 8
+		var inward_x: float = -signf(wp.x)
+		for si in range(8):
+			var sdir := Vector3(
+				inward_x * weld_rng.randf_range(0.35, 1.0),
+				weld_rng.randf_range(-0.85, 0.65),
+				weld_rng.randf_range(-0.75, 0.75)
+			).normalized()
+			var sb := Basis().looking_at(sdir, Vector3.UP)
+			sp_mm.set_instance_transform(si, Transform3D(sb, sdir * weld_rng.randf_range(4.0, 14.0)))
+		var sp_mmi := MultiMeshInstance3D.new()
+		sp_mmi.multimesh = sp_mm
+		sp_mmi.material_override = spark_mat
+		sp_mmi.position = wp
+		sp_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		dock.add_child(sp_mmi)
+
 		var wl := OmniLight3D.new()
-		wl.light_color = Color(1.0, 0.68, 0.24)
+		wl.light_color = Color(0.84, 0.92, 1.0) if (w_idx % 2 == 0) else Color(1.0, 0.70, 0.28)
 		wl.light_energy = 10.0
 		wl.omni_range = 260.0
 		wl.light_volumetric_fog_energy = 0.0
 		wl.shadow_enabled = false
-		wl.position = Vector3(145.0 if zi == 3 else -145.0, 40.0, zc)
+		wl.position = wp + Vector3(inward_x * 24.0, 0.0, 0.0)
 		dock.add_child(wl)
 		_welding_lights.append(wl)
+		_welding_arcs.append({
+			"mat": wmat,
+			"sparks": sp_mmi,
+			"light": wl,
+			"phase": float(w_idx) * 1.93 + 0.4,
+			"freq": 15.0 + float(w_idx) * 4.7,
+		})
 
 	var isd_dock := ShipCatalog.instantiate_glb("res://assets/fotg/isd.glb", 780.0, 180.0)
 	isd_dock.position = Vector3(0.0, -10.0, 0.0)
@@ -1532,7 +1953,7 @@ static func _build_fallback_snow_pine_mesh() -> ArrayMesh:
 	var out := ArrayMesh.new()
 	var trunk_st := SurfaceTool.new()
 	trunk_st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var t_segs: int = 12
+	var t_segs: int = 24
 	for si in range(t_segs):
 		var a0: float = float(si) * TAU / float(t_segs)
 		var a1: float = float(si + 1) * TAU / float(t_segs)
@@ -1545,7 +1966,7 @@ static func _build_fallback_snow_pine_mesh() -> ArrayMesh:
 	trunk_st.generate_normals()
 	trunk_st.commit(out)
 	var bark_mat := StandardMaterial3D.new()
-	bark_mat.albedo_color = Color(0.18, 0.13, 0.10)
+	bark_mat.albedo_color = Color(0.16, 0.12, 0.10)
 	bark_mat.roughness = 0.92
 	out.surface_set_material(0, bark_mat)
 
@@ -1554,44 +1975,47 @@ static func _build_fallback_snow_pine_mesh() -> ArrayMesh:
 	var snow_st := SurfaceTool.new()
 	snow_st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var tiers: Array = [
-		[4.2, 10.5, 6.2, 0.0],
-		[8.6, 14.8, 5.1, 0.28],
-		[13.0, 18.8, 3.8, 0.56],
-		[17.2, 22.0, 2.5, 0.84],
-		[20.4, 24.4, 1.3, 1.12],
+		[3.8, 10.6, 6.4, 0.0],
+		[7.8, 14.4, 5.4, 0.26],
+		[11.6, 17.8, 4.3, 0.52],
+		[15.2, 20.6, 3.1, 0.78],
+		[18.4, 22.8, 2.0, 1.04],
+		[21.0, 24.6, 1.1, 1.30],
 	]
-	var f_segs: int = 14
+	var f_segs: int = 24
 	for td in tiers:
 		var y_bot: float = float(td[0])
 		var y_top: float = float(td[1])
 		var rad: float = float(td[2])
 		var rot_o: float = float(td[3])
 		var apex := Vector3(0.0, y_top, 0.0)
-		var snow_y: float = lerpf(y_bot, y_top, 0.36)
-		var snow_r: float = rad * 0.78
+		var snow_y: float = lerpf(y_bot, y_top, 0.34)
+		var snow_r: float = rad * 0.80
 		for si in range(f_segs):
 			var a0: float = float(si) * TAU / float(f_segs) + rot_o
 			var a1: float = float(si + 1) * TAU / float(f_segs) + rot_o
-			var sc0: float = 0.88 + 0.18 * sin(float(si) * 3.0)
-			var sc1: float = 0.88 + 0.18 * sin(float(si + 1) * 3.0)
-			var p0 := Vector3(cos(a0) * rad * sc0, y_bot, sin(a0) * rad * sc0)
-			var p1 := Vector3(cos(a1) * rad * sc1, y_bot, sin(a1) * rad * sc1)
+			var sc0: float = 0.84 + 0.22 * sin(float(si) * 2.5 + rot_o * 3.0) + 0.08 * cos(float(si) * 5.0)
+			var sc1: float = 0.84 + 0.22 * sin(float(si + 1) * 2.5 + rot_o * 3.0) + 0.08 * cos(float(si + 1) * 5.0)
+			var droop0: float = -0.55 * maxf(0.0, sc0 - 0.86)
+			var droop1: float = -0.55 * maxf(0.0, sc1 - 0.86)
+			var p0 := Vector3(cos(a0) * rad * sc0, y_bot + droop0, sin(a0) * rad * sc0)
+			var p1 := Vector3(cos(a1) * rad * sc1, y_bot + droop1, sin(a1) * rad * sc1)
 			pine_st.add_vertex(p0); pine_st.add_vertex(p1); pine_st.add_vertex(apex)
-			var s0 := Vector3(cos(a0) * snow_r * sc0, snow_y, sin(a0) * snow_r * sc0)
-			var s1 := Vector3(cos(a1) * snow_r * sc1, snow_y, sin(a1) * snow_r * sc1)
-			snow_st.add_vertex(s0); snow_st.add_vertex(s1); snow_st.add_vertex(apex + Vector3(0.0, 0.22, 0.0))
+			var s0 := Vector3(cos(a0) * snow_r * sc0, snow_y + droop0 * 0.5, sin(a0) * snow_r * sc0)
+			var s1 := Vector3(cos(a1) * snow_r * sc1, snow_y + droop1 * 0.5, sin(a1) * snow_r * sc1)
+			snow_st.add_vertex(s0); snow_st.add_vertex(s1); snow_st.add_vertex(apex + Vector3(0.0, 0.24, 0.0))
 	pine_st.generate_normals()
 	pine_st.commit(out)
 	var pine_mat := StandardMaterial3D.new()
-	pine_mat.albedo_color = Color(0.11, 0.22, 0.16)
-	pine_mat.roughness = 0.86
+	pine_mat.albedo_color = Color(0.26, 0.34, 0.32)
+	pine_mat.roughness = 0.88
 	pine_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	out.surface_set_material(1, pine_mat)
 
 	snow_st.generate_normals()
 	snow_st.commit(out)
 	var snow_mat := StandardMaterial3D.new()
-	snow_mat.albedo_color = Color(0.86, 0.92, 0.98)
+	snow_mat.albedo_color = Color(0.84, 0.90, 0.96)
 	snow_mat.roughness = 0.56
 	snow_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	out.surface_set_material(2, snow_mat)
@@ -1677,45 +2101,156 @@ func _build_starkiller_base(
 			CinemaFX._disable_shadow_recursive(peak)
 			surface_root.add_child(peak)
 
-	# 3. 260 Snow-Laden Conifers in 1 MultiMeshInstance3D Draw Call (Central |x| < 165m Clear!)
+	# 3. Dense Organic Clumped Boreal Pine Forest in 1 MultiMeshInstance3D Draw Call
+	#    (1250 desktop / 480 mobile across 22 valley-flank groves; central |x| <= 155m combat trench clear!)
 	var pine_info: Dictionary = _extract_pine_mesh_info("res://assets/env/snow_pine.glb")
 	var pine_mesh: Mesh = pine_info["mesh"] as Mesh
 	var pine_base_y: float = float(pine_info["base_y"])
 	var pine_h: float = float(pine_info["height"])
+	if pine_mesh is ArrayMesh:
+		var am_p: ArrayMesh = pine_mesh as ArrayMesh
+		for s_i in range(am_p.get_surface_count()):
+			var sm_p: Material = am_p.surface_get_material(s_i)
+			if sm_p is StandardMaterial3D:
+				var pdup: StandardMaterial3D = (sm_p as StandardMaterial3D).duplicate() as StandardMaterial3D
+				pdup.vertex_color_use_as_albedo = true
+				pdup.roughness = maxf(pdup.roughness, 0.78)
+				if pdup.albedo_texture != null:
+					pdup.albedo_color = Color(0.76, 0.84, 0.84)
+				am_p.surface_set_material(s_i, pdup)
+
+	var target_pines: int = 480 if CinemaFX.is_mobile_gfx() else 1250
 	var pine_xfs: Array[Transform3D] = []
+	var pine_cols: Array[Color] = []
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 2015
+
+	# 22 organic grove cluster centers flanking the snowy Ilum valley & ridges
+	var groves: Array[Dictionary] = [
+		{"c": Vector2(-245.0, 210.0), "r": 120.0, "h": 42.0},
+		{"c": Vector2(255.0, 190.0), "r": 125.0, "h": 41.0},
+		{"c": Vector2(-280.0, -70.0), "r": 135.0, "h": 44.0},
+		{"c": Vector2(275.0, -95.0), "r": 130.0, "h": 43.0},
+		{"c": Vector2(-415.0, -340.0), "r": 155.0, "h": 45.0},
+		{"c": Vector2(420.0, -320.0), "r": 150.0, "h": 46.0},
+		{"c": Vector2(-560.0, -640.0), "r": 185.0, "h": 44.0},
+		{"c": Vector2(565.0, -660.0), "r": 180.0, "h": 45.0},
+		{"c": Vector2(-460.0, -1040.0), "r": 195.0, "h": 43.0},
+		{"c": Vector2(475.0, -1060.0), "r": 195.0, "h": 44.0},
+		{"c": Vector2(-620.0, 140.0), "r": 190.0, "h": 41.0},
+		{"c": Vector2(615.0, 165.0), "r": 185.0, "h": 40.0},
+		{"c": Vector2(-740.0, -240.0), "r": 210.0, "h": 42.0},
+		{"c": Vector2(755.0, -260.0), "r": 215.0, "h": 43.0},
+		{"c": Vector2(-940.0, -540.0), "r": 220.0, "h": 40.0},
+		{"c": Vector2(950.0, -510.0), "r": 220.0, "h": 41.0},
+		{"c": Vector2(-880.0, -960.0), "r": 210.0, "h": 39.0},
+		{"c": Vector2(890.0, -980.0), "r": 215.0, "h": 40.0},
+		{"c": Vector2(-340.0, 360.0), "r": 135.0, "h": 38.0},
+		{"c": Vector2(360.0, 345.0), "r": 140.0, "h": 39.0},
+		{"c": Vector2(-1080.0, -110.0), "r": 205.0, "h": 38.0},
+		{"c": Vector2(1090.0, -140.0), "r": 210.0, "h": 38.0},
+	]
+	var grove_quota: int = int(float(target_pines) * 0.88)
 	var attempts: int = 0
-	while pine_xfs.size() < 260 and attempts < 2400:
+	while pine_xfs.size() < target_pines and attempts < target_pines * 12:
 		attempts += 1
-		var side: float = -1.0 if (pine_xfs.size() % 2 == 0) else 1.0
-		var px: float = side * rng.randf_range(168.0, 1260.0)
-		var pz: float = rng.randf_range(-1320.0, 420.0)
-		if absf(px) < 165.0:
+		var px: float = 0.0
+		var pz: float = 0.0
+		var target_h: float = 26.0
+		var r_norm: float = 0.5
+		if pine_xfs.size() < grove_quota:
+			var g: Dictionary = groves[rng.randi() % groves.size()]
+			var gc: Vector2 = g["c"] as Vector2
+			var gr: float = float(g["r"])
+			var gh: float = float(g["h"])
+			r_norm = pow(rng.randf(), 0.72)
+			var ang: float = rng.randf() * TAU
+			px = gc.x + cos(ang) * gr * r_norm
+			pz = gc.y + sin(ang) * gr * r_norm
+			# Old-growth tall pines in grove interior (34-46m), shorter saplings on edges (14-24m)
+			var core_h: float = lerpf(gh, 15.5, r_norm * r_norm)
+			target_h = clampf(core_h * rng.randf_range(0.84, 1.12), 14.0, 46.0)
+		else:
+			var side: float = -1.0 if (pine_xfs.size() % 2 == 0) else 1.0
+			px = side * rng.randf_range(162.0, 1240.0)
+			pz = rng.randf_range(-1320.0, 420.0)
+			if CinemaFX._fbm(px * 0.0038 + 1.4, pz * 0.0038 - 2.1) < 0.44:
+				continue
+			r_norm = rng.randf_range(0.35, 0.95)
+			target_h = rng.randf_range(14.5, 34.0)
+
+		if absf(px) <= 155.0:
 			continue
 		# Keep the Thermal Oscillator concrete apron and central valley combat trench clear
-		if absf(px) < 335.0 and pz < -430.0 and pz > -900.0:
+		if absf(px) < 335.0 and pz < -420.0 and pz > -900.0:
 			continue
 		var ty: float = _sample_starkiller_y(px, pz)
-		var sc: float = rng.randf_range(0.95, 1.65) * (30.0 / pine_h)
-		var b: Basis = Basis.from_euler(Vector3(rng.randf_range(-0.05, 0.05), rng.randf() * TAU, rng.randf_range(-0.05, 0.05)))
-		b = b.scaled(Vector3(sc * rng.randf_range(0.92, 1.10), sc, sc * rng.randf_range(0.92, 1.10)))
-		var py: float = ty - 1.6 - pine_base_y * sc
+		var sc: float = target_h / pine_h
+		var lean_x: float = rng.randf_range(-0.08, 0.08)
+		var lean_z: float = rng.randf_range(-0.08, 0.08)
+		var b: Basis = Basis.from_euler(Vector3(lean_x, rng.randf() * TAU, lean_z))
+		var w_var: float = rng.randf_range(0.86, 1.14)
+		b = b.scaled(Vector3(sc * w_var, sc, sc * w_var))
+		var py: float = ty - 1.8 - pine_base_y * sc
 		pine_xfs.append(Transform3D(b, Vector3(px, py, pz)))
+		var frost_k: float = clampf(0.35 + (1.0 - r_norm) * 0.35 + rng.randf_range(-0.18, 0.18), 0.0, 1.0)
+		var pcol: Color = Color(0.56, 0.68, 0.66).lerp(Color(0.82, 0.90, 0.92), frost_k)
+		pine_cols.append(pcol)
 
 	if pine_xfs.size() > 0:
 		var pine_mm := MultiMesh.new()
 		pine_mm.transform_format = MultiMesh.TRANSFORM_3D
+		pine_mm.use_colors = true
 		pine_mm.mesh = pine_mesh
 		pine_mm.instance_count = pine_xfs.size()
 		for pi in range(pine_xfs.size()):
 			pine_mm.set_instance_transform(pi, pine_xfs[pi])
+			pine_mm.set_instance_color(pi, pine_cols[pi])
 		var pine_mmi := MultiMeshInstance3D.new()
 		pine_mmi.name = "SnowPineForest"
 		pine_mmi.multimesh = pine_mm
 		pine_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		pine_mmi.custom_aabb = AABB(Vector3(-1600.0, -320.0, -1600.0), Vector3(3200.0, 640.0, 2200.0))
 		surface_root.add_child(pine_mmi)
+
+	# 3b. Snow-Dusted Dark Granite Cliff Crags Framing the Thermal Oscillator Trench Chasm
+	var cliff_glb: String = "res://assets/env/mustafar_volcanic_crags.glb" if ResourceLoader.exists("res://assets/env/mustafar_volcanic_crags.glb") else "res://assets/env/alpine_glarus.glb"
+	if ResourceLoader.exists(cliff_glb):
+		var sk_granite_mat: ShaderMaterial = CinemaFX.make_aaa_terrain_material(
+			"snow", Color(0.76, 0.82, 0.90), Color(0.14, 0.16, 0.21), Color(0.46, 0.62, 0.80), 0.0085
+		)
+		var cliff_specs: Array = [
+			[Vector2(-355.0, -560.0), 215.0, 24.0],
+			[Vector2(360.0, -550.0), 220.0, -42.0],
+			[Vector2(-375.0, -760.0), 245.0, 118.0],
+			[Vector2(385.0, -775.0), 240.0, -132.0],
+			[Vector2(-465.0, -420.0), 185.0, 64.0],
+			[Vector2(470.0, -405.0), 190.0, -78.0],
+			[Vector2(-305.0, -285.0), 155.0, 16.0],
+			[Vector2(315.0, -270.0), 160.0, -28.0],
+			[Vector2(-410.0, -940.0), 260.0, 145.0],
+			[Vector2(420.0, -960.0), 265.0, -154.0],
+		]
+		for cs_any in cliff_specs:
+			var csp: Array = cs_any as Array
+			var cxz: Vector2 = csp[0] as Vector2
+			var cext: float = float(csp[1])
+			var crag: Node3D = ShipCatalog.instantiate_glb(cliff_glb, cext, float(csp[2]), false)
+			var c_stack: Array[Node] = [crag]
+			while not c_stack.is_empty():
+				var c_cur: Node = c_stack.pop_back()
+				if c_cur is MeshInstance3D:
+					(c_cur as MeshInstance3D).material_override = sk_granite_mat
+				for c_ch in c_cur.get_children():
+					c_stack.append(c_ch)
+			var caabb: AABB = ShipCatalog._calc_aabb(crag)
+			var cty: float = _sample_starkiller_y(cxz.x, cxz.y)
+			var cy_base: float = caabb.position.y if caabb.size.length_squared() > 0.01 else -cext * 0.40
+			crag.position = Vector3(cxz.x, cty - 0.14 * cext - cy_base, cxz.y)
+			CinemaFX._disable_shadow_recursive(crag)
+			surface_root.add_child(crag)
+			if absf(cxz.x) < 420.0:
+				CollisionBaker.attach_mesh_colliders(crag, 2, false, 3.0)
 
 	# 4. Sculpted Thermal Oscillator Fortress Grounded Cleanly in the Snowy Trench Valley
 	var osc: Node3D = _instantiate_exact_glb("res://assets/env/starkiller_oscillator.glb")
@@ -1836,16 +2371,18 @@ func _build_starkiller_base(
 	surface_root.add_child(core_beam)
 	_orient_cyl_local(core_beam, pit_pos, sky_origin)
 
-	# Intense Crimson Snow-Bounce Lighting Around Solar Collector Pit & Trench Valley
+	# Intense Crimson Snow-Bounce Lighting Around Solar Collector Pit, Trench Valley & Cooling Vents
 	for cl_spec in [
 		[Vector3(0.0, 38.0, -1420.0), 36.0, 1450.0],
 		[Vector3(0.0, 72.0, -980.0), 22.0, 1100.0],
+		[Vector3(-235.0, -72.0, -555.0), 24.0, 540.0],
+		[Vector3(235.0, -72.0, -555.0), 24.0, 540.0],
 	]:
 		var pl := OmniLight3D.new()
 		pl.light_color = Color(1.0, 0.24, 0.08)
 		pl.light_energy = float(cl_spec[1])
 		pl.omni_range = float(cl_spec[2])
-		pl.light_volumetric_fog_energy = 1.8
+		pl.light_volumetric_fog_energy = 1.6
 		pl.shadow_enabled = false
 		pl.position = cl_spec[0] as Vector3
 		surface_root.add_child(pl)
@@ -1858,6 +2395,8 @@ func _build_starkiller_base(
 	if vfx != null:
 		vfx.spawn_explosion(Vector3(120.0, 28.0, -540.0), 4.6, Color(1.0, 0.38, 0.12))
 		vfx.spawn_explosion(Vector3(-135.0, 18.0, -590.0), 4.2, Color(1.0, 0.34, 0.10))
+	# Initialize Starkiller Base immediately in dramatic TFA dying-sun twilight (baseline 0.32)
+	set_starkiller_drain_fx(0.32)
 
 func set_starkiller_drain_fx(drain_t: float) -> void:
 	var t: float = clampf(drain_t, 0.0, 1.0)
@@ -1884,6 +2423,7 @@ func _build_supremacy_dqar(root: Node3D, vfx: SpaceVFX) -> void:
 	if ResourceLoader.exists("res://assets/og/supremacy.glb"):
 		var sup := ShipCatalog.instantiate_glb("res://assets/og/supremacy.glb", 2900.0, -12.0)
 		sup.position = Vector3(0.0, 125.0, -1560.0)
+		sup.rotation_degrees = Vector3(7.5, 0.0, -2.0)
 		CinemaFX._disable_shadow_recursive(sup)
 		root.add_child(sup)
 		CollisionBaker.attach_mesh_colliders(sup, 2, false, 4.0)
@@ -1917,7 +2457,7 @@ func _build_exegol(surface_root: Node3D, vfx: SpaceVFX) -> void:
 		Color(0.32, 0.56, 0.92),
 		esun
 	)
-	cloud_sea.position = Vector3(0.0, -195.0, -900.0)
+	cloud_sea.position = Vector3(0.0, -345.0, -900.0)
 	surface_root.add_child(cloud_sea)
 	var vol_banks := CinemaFX.build_volumetric_cloud_banks({
 		"top": Color(0.18, 0.30, 0.52),
@@ -1926,53 +2466,87 @@ func _build_exegol(surface_root: Node3D, vfx: SpaceVFX) -> void:
 		"sun_tint": Color(0.38, 0.68, 1.0),
 		"haze": Color(0.08, 0.15, 0.32),
 		"sun_dir": esun,
+		"storm_darkening": 0.68,
+		"coverage": 0.66,
+		"hero_clear_pos": Vector3(0.0, 140.0, -900.0),
+		"hero_clear_radius": 720.0,
 	}, 6)
 	surface_root.add_child(vol_banks)
 
-	# 12 Xyston-class Star Destroyers with sculpted ventral axial superlaser cannons
+	# 12 Xyston-class Star Destroyers with crimson ventral axial superlaser glow & storm rim highlights
+	var xyston_extra: Dictionary = {
+		"under_bounce_col": Color(0.28, 0.56, 0.95),
+		"under_bounce_e": 0.42,
+		"win_col": Color(0.95, 0.28, 0.22),
+		"win_strength": 0.95,
+	}
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 3535
 	for i in range(12):
-		var col_i := i % 4
-		var row_i := i / 4
-		var xp := -900.0 + float(col_i) * 600.0 + rng.randf_range(-55.0, 55.0)
-		var yp := 80.0 + float(row_i) * 165.0 + rng.randf_range(-28.0, 28.0)
-		var zp := -780.0 - float(row_i) * 620.0 - rng.randf_range(0.0, 120.0)
-		var glb := "res://assets/fotg/isd.glb" if i % 2 == 0 else "res://assets/og/finalizer.glb"
+		var col_i: int = i % 4
+		var row_i: int = i / 4
+		var xp: float = -900.0 + float(col_i) * 600.0 + rng.randf_range(-55.0, 55.0)
+		var yp: float = 80.0 + float(row_i) * 165.0 + rng.randf_range(-28.0, 28.0)
+		var zp: float = -780.0 - float(row_i) * 620.0 - rng.randf_range(0.0, 120.0)
+		var glb: String = "res://assets/fotg/isd.glb" if i % 2 == 0 else "res://assets/og/finalizer.glb"
 		if ResourceLoader.exists(glb):
-			var sd := ShipCatalog.instantiate_glb(glb, 640.0, 0.0)
+			var sd: Node3D = ShipCatalog.instantiate_glb(glb, 640.0, 0.0)
 			sd.position = Vector3(xp, yp, zp)
-			if row_i >= 1:
-				_apply_distant_atmo_ship(sd, Color(0.06, 0.12, 0.26), 0.36 + float(row_i) * 0.14, 0.46, 0.70 - float(row_i) * 0.08)
+			var h_str: float = 0.20 if row_i == 0 else (0.36 + float(row_i) * 0.14)
+			var d_sat: float = 0.34 if row_i == 0 else 0.46
+			var b_mul: float = 0.72 if row_i == 0 else (0.70 - float(row_i) * 0.08)
+			_apply_distant_atmo_ship(sd, Color(0.06, 0.12, 0.26), h_str, d_sat, b_mul, xyston_extra)
 			CinemaFX._disable_shadow_recursive(sd)
 			surface_root.add_child(sd)
-			var cannon := _instantiate_exact_glb("res://assets/env/xyston_axial_cannon.glb")
+			var cannon: Node3D = _instantiate_exact_glb("res://assets/env/xyston_axial_cannon.glb")
 			if cannon != null:
 				cannon.name = "XystonAxialCannon"
 				cannon.position = Vector3(0.0, -39.0, 86.0)
 				cannon.scale = Vector3.ONE * 1.39
+				_boost_xyston_cannon_glow(cannon)
 				sd.add_child(cannon)
 			CollisionBaker.attach_mesh_colliders(sd, 2, false, 3.0)
 
-	# Real jagged branching electric-blue Force Lightning ribbons!
+	# 3-tier fractal hairline Sith lightning anchored from upper storm deck (+1450m) into cloud sea (-240m)
+	_exegol_bolts.clear()
 	var bsh := Shader.new()
 	bsh.code = FORCE_BOLT_SHADER
-	var core_mat := ShaderMaterial.new()
-	core_mat.shader = bsh
-	core_mat.set_shader_parameter("bolt_col", Color(0.84, 0.96, 1.0))
-	core_mat.set_shader_parameter("intensity", 5.8)
-	var glow_mat := ShaderMaterial.new()
-	glow_mat.shader = bsh
-	glow_mat.set_shader_parameter("bolt_col", Color(0.28, 0.64, 1.0))
-	glow_mat.set_shader_parameter("intensity", 2.2)
+	_exegol_core_mat = ShaderMaterial.new()
+	_exegol_core_mat.shader = bsh
+	_exegol_core_mat.set_shader_parameter("core_col", Color(1.0, 0.99, 1.0))
+	_exegol_core_mat.set_shader_parameter("bolt_col", Color(0.35, 0.65, 1.0))
+	_exegol_core_mat.set_shader_parameter("violet_col", Color(0.56, 0.34, 1.0))
+	_exegol_core_mat.set_shader_parameter("is_core", 1.0)
+	_exegol_core_mat.set_shader_parameter("intensity", 5.2)
+	_exegol_glow_mat = ShaderMaterial.new()
+	_exegol_glow_mat.shader = bsh
+	_exegol_glow_mat.set_shader_parameter("core_col", Color(0.86, 0.95, 1.0))
+	_exegol_glow_mat.set_shader_parameter("bolt_col", Color(0.35, 0.65, 1.0))
+	_exegol_glow_mat.set_shader_parameter("violet_col", Color(0.52, 0.30, 1.0))
+	_exegol_glow_mat.set_shader_parameter("is_core", 0.0)
+	_exegol_glow_mat.set_shader_parameter("intensity", 2.1)
 
-	for bi in range(4):
-		var bolt := _build_jagged_force_bolt(900 + bi * 31, 980.0, core_mat, glow_mat)
+	# Span y = +1450m down to y = -240m -> height = 1690m, center y = +605m (zero mid-air cutoffs!)
+	var bolt_positions: Array[Vector3] = [
+		Vector3(-680.0, 605.0, -1120.0),
+		Vector3(-240.0, 605.0, -1380.0),
+		Vector3(180.0, 605.0, -1060.0),
+		Vector3(560.0, 605.0, -1340.0),
+		Vector3(-420.0, 605.0, -1580.0),
+		Vector3(410.0, 605.0, -1620.0),
+	]
+	for bi in range(bolt_positions.size()):
+		var bolt: Node3D = _build_jagged_force_bolt(900 + bi * 37, 1690.0, _exegol_core_mat, _exegol_glow_mat)
 		bolt.name = "ExegolLightningBolt_%d" % bi
-		bolt.position = Vector3(-520.0 + float(bi) * 350.0, 340.0, -1040.0 - float(bi % 2) * 320.0)
-		bolt.visible = (bi % 2 == 0)
+		bolt.position = bolt_positions[bi]
+		bolt.visible = (bi == 0 or bi == 2)
 		surface_root.add_child(bolt)
 		_exegol_bolts.append(bolt)
+
+	_exegol_active_idx = 0
+	_exegol_flash_e = 0.85
+	_exegol_flash_dir = Vector3(bolt_positions[0].x, 920.0, bolt_positions[0].z).normalized()
+	_push_storm_flash(_exegol_flash_e, _exegol_flash_dir, Color(0.42, 0.68, 1.0))
 
 	_exegol_light = OmniLight3D.new()
 	_exegol_light.light_color = Color(0.38, 0.76, 1.0)
@@ -2026,7 +2600,25 @@ func update_effects(delta: float, vfx: SpaceVFX, lens_fx: CockpitLensFX, player:
 			for s_i in [-1.0, 1.0]:
 				var loc_e := Vector3(sin(ar) * 475.0 * float(s_i), randf_range(-38.0, -4.0), cos(ar) * 475.0)
 				vfx.spawn_explosion(_lucrehulk_root.global_transform * loc_e, 7.2, Color(1.0, 0.54, 0.14), true)
-	if not _welding_lights.is_empty():
+	if not _welding_arcs.is_empty():
+		for wa_any in _welding_arcs:
+			var wa: Dictionary = wa_any as Dictionary
+			var ph: float = float(wa.get("phase", 0.0))
+			var fq: float = float(wa.get("freq", 18.0))
+			var burst: float = maxf(0.0, sin(_anim_t * 2.4 + ph))
+			var crackle: float = pow(0.5 + 0.5 * sin(_anim_t * fq + ph * 2.1), 3.0)
+			var arc_k: float = clampf(0.18 + burst * crackle * 1.45, 0.08, 1.65)
+			var wmat: ShaderMaterial = wa.get("mat") as ShaderMaterial
+			if wmat != null:
+				wmat.set_shader_parameter("intensity", arc_k)
+			var sp_n: Node3D = wa.get("sparks") as Node3D
+			if sp_n != null and is_instance_valid(sp_n):
+				sp_n.visible = (arc_k > 0.36)
+				sp_n.rotation_degrees.z = fmod(_anim_t * 140.0 + ph * 57.0, 360.0)
+			var wl_a: OmniLight3D = wa.get("light") as OmniLight3D
+			if wl_a != null and is_instance_valid(wl_a):
+				wl_a.light_energy = 2.5 + arc_k * 12.5
+	elif not _welding_lights.is_empty():
 		for i in range(_welding_lights.size()):
 			var wl := _welding_lights[i]
 			if is_instance_valid(wl):
@@ -2040,13 +2632,27 @@ func update_effects(delta: float, vfx: SpaceVFX, lens_fx: CockpitLensFX, player:
 	if _tid == "exegol" and not _exegol_bolts.is_empty():
 		_lightning_cd -= dt
 		if _lightning_cd <= 0.0:
-			_lightning_cd = randf_range(0.45, 1.35)
-			var active_i := randi() % _exegol_bolts.size()
+			_lightning_cd = randf_range(0.55, 1.45)
+			_exegol_active_idx = randi() % _exegol_bolts.size()
+			var sec_idx: int = (_exegol_active_idx + 2) % _exegol_bolts.size()
+			var dual_bolt: bool = (randf() < 0.38)
 			for i in range(_exegol_bolts.size()):
-				_exegol_bolts[i].visible = (i == active_i)
+				_exegol_bolts[i].visible = (i == _exegol_active_idx) or (dual_bolt and i == sec_idx)
+			var act_b: Node3D = _exegol_bolts[_exegol_active_idx]
+			_exegol_flash_e = 1.25
+			_exegol_flash_dir = Vector3(act_b.position.x, 920.0, act_b.position.z).normalized()
 			if _exegol_light != null:
-				_exegol_light.light_energy = 16.0
+				_exegol_light.position = Vector3(act_b.position.x * 0.6, 560.0, act_b.position.z * 0.85)
+				_exegol_light.light_energy = 18.0
 			if lens_fx != null:
 				lens_fx.trigger_flare(Color(0.42, 0.80, 1.0), 0.34, Vector2(randf_range(0.25, 0.75), 0.24), 0.28)
-		elif _exegol_light != null:
-			_exegol_light.light_energy = lerpf(_exegol_light.light_energy, 1.5, 1.0 - exp(-6.0 * dt))
+		else:
+			_exegol_flash_e = lerpf(_exegol_flash_e, 0.0, 1.0 - exp(-6.8 * dt))
+			if _exegol_light != null:
+				_exegol_light.light_energy = lerpf(_exegol_light.light_energy, 1.6, 1.0 - exp(-6.0 * dt))
+		var bolt_vis_k: float = clampf(0.32 + _exegol_flash_e * 0.95, 0.15, 1.50)
+		if _exegol_core_mat != null:
+			_exegol_core_mat.set_shader_parameter("intensity", 5.2 * bolt_vis_k)
+		if _exegol_glow_mat != null:
+			_exegol_glow_mat.set_shader_parameter("intensity", 2.1 * bolt_vis_k)
+		_push_storm_flash(_exegol_flash_e, _exegol_flash_dir, Color(0.42, 0.68, 1.0))
