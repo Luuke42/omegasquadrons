@@ -91,6 +91,8 @@ const SFX_MAP: Dictionary = {
 	"flyby_vulture": ["res://assets/fotg/sfx/vulture_flyby.mp3"],
 	"turbolaser": ["res://assets/fotg/sfx/turbolaser.mp3", "res://assets/og/audio/Turbolaser.wav"],
 	"atat": ["res://assets/fotg/sfx/atat_laser.mp3"],
+	"atat_step": ["res://assets/fotg/sfx/atat_step.mp3"],
+	"atst_step": ["res://assets/fotg/sfx/atst_step.mp3"],
 	"shield_break": ["res://assets/fotg/sfx/exp_shockwave.mp3"],
 	"thunder": ["res://assets/fotg/sfx/thunder_strike.mp3"],
 }

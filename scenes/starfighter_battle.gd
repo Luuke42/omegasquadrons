@@ -128,6 +128,55 @@ var _scarif_ram_boom_cd: float = 0.0
 var _scarif_preview_locked: bool = false
 var _scarif_ds_alpha: float = 0.0
 var _scarif_ds_announced: bool = false
+var _scarif_walkers: Array[Node3D] = []
+const SCARIF_WATER_Y: float = -171.0
+const SCARIF_CITADEL_XZ := Vector2(0.0, -340.0)
+const SCARIF_TERRAIN_CENTER := Vector2(0.0, -80.0)
+const SCARIF_TERRAIN_SIZE: float = 4200.0
+const SCARIF_RIBBONS: Array = [
+	# 1. South Landing Pad (SW-0608) foreground peninsula & curving eastern jungle spit
+	[-230.0, 515.0, 0.0, 488.0, 62.0, 6.2],
+	[0.0, 488.0, 210.0, 455.0, 64.0, 6.4],
+	[210.0, 455.0, 390.0, 275.0, 46.0, 6.8],
+	[390.0, 275.0, 305.0, 65.0, 42.0, 6.3],
+	[305.0, 65.0, 520.0, -55.0, 44.0, 6.7],
+	# 2. Mid-South causeway stepping-stone cay & flanking lagoon islets
+	[-150.0, 145.0, 115.0, 118.0, 38.0, 5.6],
+	[-330.0, 260.0, -210.0, 225.0, 34.0, 5.1],
+	[145.0, 255.0, 275.0, 285.0, 30.0, 4.9],
+	# 3. West-Southwest Landing Pad (SW-0614) ribbon network
+	[-990.0, 245.0, -760.0, 138.0, 66.0, 7.0],
+	[-760.0, 138.0, -560.0, 235.0, 48.0, 6.7],
+	[-560.0, 235.0, -450.0, 455.0, 46.0, 6.8],
+	[-760.0, 138.0, -860.0, -150.0, 44.0, 6.6],
+	# 4. Detached Northwest Imperial Outpost & Coastal Spire cay
+	[-725.0, -460.0, -520.0, -390.0, 62.0, 6.8],
+	# 5. East-Southeast Landing Pad (SE-0602) ribbon network
+	[520.0, -55.0, 762.0, 128.0, 64.0, 7.0],
+	[762.0, 128.0, 1005.0, -65.0, 50.0, 7.2],
+	[1005.0, -65.0, 915.0, -370.0, 46.0, 7.0],
+	[762.0, 128.0, 885.0, 435.0, 44.0, 6.8],
+	# 6. Northeast Archive Pad (NE-0519) & northern barrier ribbons
+	[505.0, -800.0, 675.0, -920.0, 64.0, 7.0],
+	[675.0, -920.0, 1055.0, -765.0, 46.0, 7.2],
+	[-500.0, -870.0, -115.0, -965.0, 52.0, 7.2],
+	[-115.0, -965.0, 285.0, -895.0, 48.0, 7.0],
+	[-1130.0, -640.0, -800.0, -775.0, 52.0, 7.4],
+	# 7. Outer curving barrier ribbons framing distant lagoon horizon
+	[-450.0, 455.0, -315.0, 518.0, 42.0, 6.5],
+	[-315.0, 518.0, -210.0, 515.0, 44.0, 6.2],
+	[390.0, 275.0, 540.0, 525.0, 44.0, 6.6],
+	[540.0, 525.0, 665.0, 775.0, 48.0, 7.0],
+	[-1440.0, -110.0, -1210.0, 320.0, 56.0, 7.4],
+	[665.0, 775.0, 1185.0, 610.0, 52.0, 7.2],
+]
+const SCARIF_CARGO_PADS: Array = [
+	{"id": "SW-0608", "cx0": 0.0, "cz0": -185.0, "cx1": 0.0, "cz1": 404.0, "px": 0.0, "pz": 480.0, "pw": 92.0, "pd": 78.0},
+	{"id": "SW-0614", "cx0": -118.0, "cz0": -278.0, "cx1": -700.0, "cz1": 100.0, "px": -760.0, "pz": 138.0, "pw": 92.0, "pd": 78.0},
+	{"id": "SE-0602", "cx0": 118.0, "cz0": -278.0, "cx1": 702.0, "cz1": 90.0, "px": 762.0, "pz": 128.0, "pw": 92.0, "pd": 78.0},
+	{"id": "NE-0519", "cx0": 98.0, "cz0": -432.0, "cx1": 558.0, "cz1": -836.0, "px": 612.0, "pz": -884.0, "pw": 92.0, "pd": 78.0},
+]
+const SCARIF_WALKER_SCR := preload("res://scripts/world/scarif_walker.gd")
 var _scarif_act_labels: Array[String] = [
 	"Act 1/6: Disable ISD Persecutor Shield Domes",
 	"Act 2/6: ISD Persecutor Disabled - Calling Hammerhead Corvette",
@@ -1262,32 +1311,32 @@ func _build_theater_world() -> void:
 			))
 			_add_hero_wingman("snowspeeder", Vector3(68.0, 148.0, 210.0), Vector3(-6.0, -18.0, 26.0), 1.0, _surface_root)
 		"scarif":
-			# --- SURFACE WORLD (hidden in high orbit, revealed seamlessly through the cloud deck eye) ---
+			# --- SURFACE WORLD (Rogue One Archipelago, Bathymetry Lagoons, AT-ACT & AT-ST Walkers) ---
+			_scarif_walkers.clear()
 			var trop_mat: ShaderMaterial = CinemaFX.make_aaa_terrain_material(
-				"tropical", Color(0.14, 0.44, 0.16), Color(0.42, 0.36, 0.26), Color(0.94, 0.88, 0.68), 0.0065
+				"tropical", Color(0.11, 0.36, 0.13), Color(0.46, 0.44, 0.38), Color(0.93, 0.90, 0.79), 0.0085
 			)
 			var trop: MeshInstance3D = _build_sculpted_aaa_terrain(
-				"ScarifArchipelagoTerrain", 5600.0, 104, 56, Vector2.ZERO, Callable(self, "_sample_scarif_island_y"), trop_mat, 32.0
+				"ScarifArchipelagoTerrain", SCARIF_TERRAIN_SIZE, 180, 96, SCARIF_TERRAIN_CENTER, Callable(self, "_sample_scarif_island_y"), trop_mat, 38.0
 			)
 			_surface_root.add_child(trop)
 			var scar_prof := CinemaFX.get_theater_profile("scarif")
 			_water_lightning = WATER_LIGHTNING_SCR.new()
 			_surface_root.add_child(_water_lightning)
-			_water_lightning.call("setup_ocean", _surface_root, "scarif", -171.0, (scar_prof.get("sun_dir", Vector3(-0.32, 0.44, -0.84)) as Vector3).normalized(), scar_prof.get("fog_col", Color(0.68, 0.88, 0.98)))
+			_water_lightning.call("setup_ocean", _surface_root, "scarif", SCARIF_WATER_Y, (scar_prof.get("sun_dir", Vector3(-0.32, 0.44, -0.84)) as Vector3).normalized(), scar_prof.get("fog_col", Color(0.68, 0.88, 0.98)))
+			var bathy_tex := _bake_scarif_bathymetry_texture()
+			if bathy_tex != null and _water_lightning.has_method("set_scarif_bathymetry"):
+				_water_lightning.call("set_scarif_bathymetry", bathy_tex, SCARIF_TERRAIN_CENTER, SCARIF_TERRAIN_SIZE)
 			var sky_bat_scar := CinemaFX.build_skybox_battle("scarif", "gcw", scar_prof.get("sun_dir", Vector3(-0.32, 0.44, -0.84)), scar_prof.get("fog_col", Color(0.68, 0.88, 0.98)))
 			_surface_root.add_child(sky_bat_scar)
 			_scarif_skybox_gate = sky_bat_scar.find_child("SkyboxScarifShieldGate", true, false) as Node3D
-			_build_scarif_tropical_foliage()
 
-			var cit := ShipCatalog.instantiate_glb("res://assets/env/scarif_citadel.glb", 460.0, 24.0, false)
-			var cit_aabb := ShipCatalog._calc_aabb(cit)
-			var cit_y := -165.0 - 2.0 - (cit_aabb.position.y if cit_aabb.size.length_squared() > 0.01 else -230.0)
-			cit.position = Vector3(-310.0, cit_y, -520.0)
-			CinemaFX._disable_shadow_recursive(cit)
-			_surface_root.add_child(cit)
+			_build_scarif_architecture()
+			_build_scarif_tropical_foliage()
 
 			_add_hero_wingman("uwing", Vector3(-68.0, 148.0, 220.0), Vector3(-6.0, 16.0, -18.0), 1.0, _surface_root)
 			_add_hero_wingman("xwing", Vector3(68.0, 140.0, 245.0), Vector3(5.0, -14.0, 22.0), 1.0, _surface_root)
+			var surf_ties: Array[Node3D] = []
 			for i in range(3):
 				var tie_surf := AiSquadronShip.new()
 				_surface_root.add_child(tie_surf)
@@ -1296,11 +1345,15 @@ func _build_theater_world() -> void:
 				tie_surf.setup("tie_interceptor", "empire", Vector3(-80.0, 145.0, -320.0), randf_range(160.0, 320.0), float(i) * 2.1, _vfx)
 				_enemy_units.append(tie_surf)
 				_radar_contacts.append({"node": tie_surf, "team": "enemy"})
+				surf_ties.append(tie_surf)
+			var surf_allies: Array[Node3D] = []
 			for i in range(2):
 				var xw_surf := AiSquadronShip.new()
 				_surface_root.add_child(xw_surf)
 				xw_surf.setup("xwing", "alliance", Vector3(-120.0, 165.0, -240.0), randf_range(180.0, 300.0), float(i) * 3.1, _vfx)
 				_radar_contacts.append({"node": xw_surf, "team": "ally"})
+				surf_allies.append(xw_surf)
+			_spawn_scarif_walkers(surf_allies, surf_ties)
 
 			# --- ORBITAL WORLD (Curved Parallel Planetary Shield, Shield Gate, Twin ISDs & Hammerhead) ---
 			_scarif_act = 1
@@ -1961,18 +2014,84 @@ func _sample_hoth_snow_y(wx: float, wz: float) -> float:
 	return base_y + h
 
 func _sample_scarif_island_y(wx: float, wz: float) -> float:
-	var size_val: float = 5600.0
-	var r: float = Vector2(wx, wz).length()
-	var ang_i: float = atan2(wz, wx)
-	var warp: float = sin(ang_i * 3.0 + 0.6) * 240.0 + cos(ang_i * 5.0 - 0.9) * 150.0 + _fbm_warp(wx, wz)
-	var r_w: float = r + warp
-	var island: float = clampf(1.0 - r_w / (size_val * 0.22), 0.0, 1.0)
-	var atoll: float = clampf(1.0 - absf(r_w - size_val * 0.30) / (size_val * 0.090), 0.0, 1.0)
-	var h_loc: float = -22.0 + (island * 0.95 + atoll * 0.72) * (28.0 + CinemaFX._fbm(wx * 0.004, wz * 0.004) * 32.0)
-	if h_loc > 6.0:
-		var inland_t: float = clampf((h_loc - 6.0) / 18.0, 0.0, 1.0)
-		h_loc += (CinemaFX._fbm(wx * 0.011 + 2.7, wz * 0.011 - 1.9) - 0.45) * 6.5 * inland_t
-	return -165.0 + h_loc
+	var max_h: float = -6.2
+
+	# 1. Central Citadel Fortress Island Podium around SCARIF_CITADEL_XZ
+	var d_cit: float = Vector2(wx - SCARIF_CITADEL_XZ.x, wz - SCARIF_CITADEL_XZ.y).length()
+	if d_cit < 235.0:
+		var cit_t: float = 1.0 - smoothstep(105.0, 225.0, d_cit)
+		max_h = maxf(max_h, -2.8 + 8.6 * cit_t)
+
+	# Attenuate domain warp near Citadel & 4 Cargo Pads so straight causeways dock cleanly
+	var warp_scale: float = smoothstep(170.0, 330.0, d_cit)
+	for pad_d in SCARIF_CARGO_PADS:
+		var dp_w: float = Vector2(wx - float(pad_d["px"]), wz - float(pad_d["pz"])).length()
+		warp_scale = minf(warp_scale, 0.14 + 0.86 * smoothstep(70.0, 180.0, dp_w))
+
+	var n1: float = CinemaFX._fbm(wx * 0.0044 + 4.1, wz * 0.0044 - 2.3)
+	var n2: float = CinemaFX._fbm(wx * 0.0044 - 3.4, wz * 0.0044 + 5.1)
+	var n_fine: float = CinemaFX._fbm(wx * 0.0155 + 1.3, wz * 0.0155 - 2.7)
+	var qx: float = wx + (n1 - 0.5) * 92.0 * warp_scale
+	var qz: float = wz + (n2 - 0.5) * 92.0 * warp_scale
+
+	# 2. Winding sinuous tropical jungle & coral-sand ribbon peninsulas (Order 42 layout)
+	for r in SCARIF_RIBBONS:
+		var ax: float = float(r[0])
+		var az: float = float(r[1])
+		var abx: float = float(r[2]) - ax
+		var abz: float = float(r[3]) - az
+		var len_sq: float = abx * abx + abz * abz
+		var t_proj: float = clampf(((qx - ax) * abx + (qz - az) * abz) / len_sq, 0.0, 1.0) if len_sq > 0.001 else 0.0
+		var dx: float = qx - (ax + abx * t_proj)
+		var dz: float = qz - (az + abz * t_proj)
+		var dist: float = sqrt(dx * dx + dz * dz)
+		var tip_taper: float = 0.74 + 0.26 * sin(PI * clampf(t_proj * 0.84 + 0.08, 0.0, 1.0))
+		var eff_w: float = float(r[4]) * tip_taper * (0.78 + n1 * 0.40 + (n_fine - 0.5) * 0.18)
+		if dist < eff_w * 1.48:
+			var u: float = 1.0 - smoothstep(0.0, eff_w * 1.18, dist)
+			var h_r: float = -2.8 + (float(r[5]) + 2.8) * smoothstep(0.0, 0.74, u) + (n_fine - 0.5) * 1.55 * u
+			if h_r > max_h:
+				max_h = h_r
+
+	# 3. Level dry coral-sand shelves directly underneath the 4 Cargo Landing Pads
+	for pad_d in SCARIF_CARGO_PADS:
+		var px: float = float(pad_d["px"])
+		var pz: float = float(pad_d["pz"])
+		var hw: float = float(pad_d["pw"]) * 0.52
+		var hd: float = float(pad_d["pd"]) * 0.52
+		var dp: float = maxf(absf(wx - px) - hw, absf(wz - pz) - hd)
+		if dp < 42.0:
+			var flat_w: float = 1.0 - smoothstep(0.0, 38.0, maxf(0.0, dp))
+			max_h = lerpf(max_h, 2.2, flat_w)
+
+	# 4. Small lagoon islets anchoring coastal shore turret bunkers (foreground right & left reef)
+	for islet in [Vector3(165.0, 415.0, 46.0), Vector3(-260.0, 245.0, 36.0), Vector3(420.0, -130.0, 42.0)]:
+		var di: float = Vector2(wx - islet.x, wz - islet.y).length()
+		if di < islet.z * 1.4:
+			var it: float = 1.0 - smoothstep(islet.z * 0.35, islet.z * 1.35, di)
+			max_h = maxf(max_h, lerpf(-3.2, 3.1, it))
+
+	# 5. Guarantee knee-deep shallow turquoise wading flats along the 3 AT-ACT reef patrol corridors
+	for seg_act in [
+		[Vector2(-205.0, 215.0), Vector2(-175.0, 45.0)],
+		[Vector2(215.0, 195.0), Vector2(180.0, 25.0)],
+		[Vector2(355.0, -180.0), Vector2(475.0, -310.0)],
+	]:
+		var sa: Vector2 = seg_act[0] as Vector2
+		var sb: Vector2 = seg_act[1] as Vector2
+		var sab: Vector2 = sb - sa
+		var sl2: float = maxf(0.001, sab.length_squared())
+		var tp_a: float = clampf((Vector2(wx, wz) - sa).dot(sab) / sl2, 0.0, 1.0)
+		var da: float = Vector2(wx, wz).distance_to(sa + sab * tp_a)
+		if da < 68.0:
+			max_h = lerpf(-2.4, max_h, smoothstep(38.0, 68.0, da))
+
+	# 6. Keep water-skim preview point (640, 280) strictly open turquoise lagoon
+	var d_skim: float = Vector2(wx - 640.0, wz - 280.0).length()
+	if d_skim < 145.0:
+		max_h = lerpf(-5.6, max_h, smoothstep(95.0, 145.0, d_skim))
+
+	return SCARIF_WATER_Y + max_h
 
 func _sample_geonosis_canyon_y(wx: float, wz: float) -> float:
 	var base_y: float = -135.0
@@ -2386,23 +2505,266 @@ func _build_death_star_trench_greebles() -> void:
 		gm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		add_child(gm)
 
+func _bake_scarif_bathymetry_texture() -> ImageTexture:
+	var res: int = 256
+	var img := Image.create(res, res, false, Image.FORMAT_R8)
+	var half: float = SCARIF_TERRAIN_SIZE * 0.5
+	for iz in range(res):
+		var wz: float = SCARIF_TERRAIN_CENTER.y - half + (float(iz) / float(res - 1)) * SCARIF_TERRAIN_SIZE
+		for ix in range(res):
+			var wx: float = SCARIF_TERRAIN_CENTER.x - half + (float(ix) / float(res - 1)) * SCARIF_TERRAIN_SIZE
+			var rel_h: float = _sample_scarif_island_y(wx, wz) - SCARIF_WATER_Y
+			var norm_v: float = clampf((rel_h + 9.0) / 18.0, 0.0, 1.0)
+			img.set_pixel(ix, iz, Color(norm_v, norm_v, norm_v, 1.0))
+	return ImageTexture.create_from_image(img)
+
+func _is_clear_of_scarif_structures(wx: float, wz: float) -> bool:
+	if Vector2(wx - SCARIF_CITADEL_XZ.x, wz - SCARIF_CITADEL_XZ.y).length() < 215.0:
+		return false
+	if Vector2(wx + 640.0, wz + 430.0).length() < 86.0:
+		return false
+	for pad_d in SCARIF_CARGO_PADS:
+		var px: float = float(pad_d["px"])
+		var pz: float = float(pad_d["pz"])
+		if absf(wx - px) < float(pad_d["pw"]) * 0.72 and absf(wz - pz) < float(pad_d["pd"]) * 0.72:
+			return false
+		var p0 := Vector2(float(pad_d["cx0"]), float(pad_d["cz0"]))
+		var p1 := Vector2(float(pad_d["cx1"]), float(pad_d["cz1"]))
+		var dv := p1 - p0
+		var l2: float = maxf(1.0, dv.length_squared())
+		var t: float = clampf((Vector2(wx, wz) - p0).dot(dv) / l2, 0.0, 1.0)
+		if Vector2(wx, wz).distance_to(p0 + dv * t) < 34.0:
+			return false
+	for tp in [
+		Vector2(165.0, 415.0), Vector2(-260.0, 245.0), Vector2(-580.0, -255.0),
+		Vector2(420.0, -130.0), Vector2(-390.0, 475.0), Vector2(380.0, 495.0),
+	]:
+		if Vector2(wx, wz).distance_to(tp) < 32.0:
+			return false
+	# Keep AT-ACT & AT-ST patrol corridors unobstructed
+	for wp_pair in [
+		[Vector2(-205.0, 215.0), Vector2(-175.0, 45.0), 42.0],
+		[Vector2(215.0, 195.0), Vector2(180.0, 25.0), 42.0],
+		[Vector2(355.0, -180.0), Vector2(475.0, -310.0), 42.0],
+		[Vector2(-95.0, 140.0), Vector2(90.0, 120.0), 22.0],
+		[Vector2(110.0, 468.0), Vector2(225.0, 405.0), 22.0],
+		[Vector2(-620.0, 148.0), Vector2(-505.0, 225.0), 22.0],
+		[Vector2(565.0, 95.0), Vector2(685.0, 155.0), 22.0],
+		[Vector2(-570.0, -390.0), Vector2(-465.0, -345.0), 22.0],
+	]:
+		var pa: Vector2 = wp_pair[0] as Vector2
+		var pb: Vector2 = wp_pair[1] as Vector2
+		var dv2 := pb - pa
+		var t2: float = clampf((Vector2(wx, wz) - pa).dot(dv2) / maxf(1.0, dv2.length_squared()), 0.0, 1.0)
+		if Vector2(wx, wz).distance_to(pa + dv2 * t2) < float(wp_pair[2]):
+			return false
+	return true
+
+func _build_scarif_architecture() -> void:
+	var is_mob: bool = CinemaFX.is_mobile_gfx()
+	var arch_root := Node3D.new()
+	arch_root.name = "ScarifArchitecture"
+	_surface_root.add_child(arch_root)
+
+	# 1. Central 8-Pronged Imperial Citadel Fortress Podium + 480m Citadel Tower
+	if ResourceLoader.exists("res://assets/env/scarif_citadel_podium.glb"):
+		var pod := ShipCatalog.instantiate_glb("res://assets/env/scarif_citadel_podium.glb", 386.0, 0.0, false)
+		pod.name = "ScarifCitadelPodium"
+		var pod_aabb := ShipCatalog._calc_aabb(pod)
+		var pod_y := (SCARIF_WATER_Y + 7.5) - pod_aabb.size.y * 0.443 - pod_aabb.position.y
+		pod.position = Vector3(SCARIF_CITADEL_XZ.x, pod_y, SCARIF_CITADEL_XZ.y)
+		if is_mob:
+			CinemaFX._disable_shadow_recursive(pod)
+		arch_root.add_child(pod)
+
+	var cit := ShipCatalog.instantiate_glb("res://assets/env/scarif_citadel.glb", 480.0, 24.0, false)
+	cit.name = "ScarifCitadelTower"
+	var cit_aabb := ShipCatalog._calc_aabb(cit)
+	var cit_y := (SCARIF_WATER_Y + 18.0) - (cit_aabb.position.y if cit_aabb.size.length_squared() > 0.01 else 0.0)
+	cit.position = Vector3(SCARIF_CITADEL_XZ.x, cit_y, SCARIF_CITADEL_XZ.y)
+	CinemaFX._disable_shadow_recursive(cit)
+	arch_root.add_child(cit)
+
+	# 2. Four Rogue One Landing Pads, Elevated Lagoon Transit Causeways & Beach Transit Bunkers
+	var has_cw := ResourceLoader.exists("res://assets/env/scarif_causeway_seg.glb")
+	var has_bk := ResourceLoader.exists("res://assets/env/scarif_transit_bunker.glb")
+	var has_pd := ResourceLoader.exists("res://assets/env/scarif_landing_pad.glb")
+	for pad_d in SCARIF_CARGO_PADS:
+		var pid: String = str(pad_d["id"])
+		var p0 := Vector2(float(pad_d["cx0"]), float(pad_d["cz0"]))
+		var p1 := Vector2(float(pad_d["cx1"]), float(pad_d["cz1"]))
+		var px: float = float(pad_d["px"])
+		var pz: float = float(pad_d["pz"])
+		var dv := p1 - p0
+		var cw_len: float = dv.length()
+		var yaw_rad: float = atan2(dv.x, dv.y)
+		var yaw_deg: float = rad_to_deg(yaw_rad)
+
+		if has_cw and cw_len > 10.0:
+			var seg_cnt: int = maxi(1, int(ceilf(cw_len / 60.0)))
+			var seg_len: float = cw_len / float(seg_cnt)
+			var cw_grp := Node3D.new()
+			cw_grp.name = "ScarifCauseway_%s" % pid
+			arch_root.add_child(cw_grp)
+			for si in range(seg_cnt):
+				var frac: float = (float(si) + 0.5) / float(seg_cnt)
+				var sp: Vector2 = p0.lerp(p1, frac)
+				var seg := ShipCatalog.instantiate_glb("res://assets/env/scarif_causeway_seg.glb", 60.0, 0.0, false)
+				seg.name = "ScarifCausewaySeg_%s_%d" % [pid, si]
+				var seg_aabb := ShipCatalog._calc_aabb(seg)
+				var seg_y := (SCARIF_WATER_Y + 5.8) - seg_aabb.size.y * 0.922 - seg_aabb.position.y
+				seg.scale = Vector3(1.0, 1.0, seg_len / 60.0)
+				seg.rotation.y = yaw_rad
+				seg.position = Vector3(sp.x, seg_y, sp.y)
+				CinemaFX._disable_shadow_recursive(seg)
+				cw_grp.add_child(seg)
+
+		if has_bk:
+			var bk := ShipCatalog.instantiate_glb("res://assets/env/scarif_transit_bunker.glb", 54.0, yaw_deg, false)
+			bk.name = "ScarifTransitBunker_%s" % pid
+			var bk_aabb := ShipCatalog._calc_aabb(bk)
+			var bky: float = (SCARIF_WATER_Y + 3.6) - bk_aabb.size.y * 0.297 - bk_aabb.position.y
+			bk.position = Vector3(p1.x, bky, p1.y)
+			if is_mob:
+				CinemaFX._disable_shadow_recursive(bk)
+			arch_root.add_child(bk)
+
+		if has_pd:
+			var pd := ShipCatalog.instantiate_glb("res://assets/env/scarif_landing_pad.glb", 92.0, yaw_deg, false)
+			pd.name = "ScarifLandingPad_%s" % pid
+			var pd_aabb := ShipCatalog._calc_aabb(pd)
+			var pdy: float = (SCARIF_WATER_Y + 3.8) - pd_aabb.size.y * 0.3327 - pd_aabb.position.y
+			pd.position = Vector3(px, pdy, pz)
+			if is_mob:
+				CinemaFX._disable_shadow_recursive(pd)
+			arch_root.add_child(pd)
+
+	# 3. Hero Secondary Coastal Spire (NW island) + 7 distant misty horizon spires
+	if ResourceLoader.exists("res://assets/env/scarif_coastal_spire.glb"):
+		var hero_sp := ShipCatalog.instantiate_glb("res://assets/env/scarif_coastal_spire.glb", 275.0, 28.0, false)
+		hero_sp.name = "ScarifCoastalSpire_Hero"
+		var hsp_aabb := ShipCatalog._calc_aabb(hero_sp)
+		var hsy: float = maxf(SCARIF_WATER_Y + 1.5, _sample_scarif_island_y(-640.0, -430.0))
+		hero_sp.position = Vector3(-640.0, hsy - hsp_aabb.size.y * 0.0649 - hsp_aabb.position.y, -430.0)
+		_apply_distant_atmo_ship(hero_sp, Color(0.68, 0.87, 0.96), 0.24, 0.18, 0.95)
+		CinemaFX._disable_shadow_recursive(hero_sp)
+		arch_root.add_child(hero_sp)
+
+		var dist_spires: Array = [
+			[Vector2(-1280.0, -860.0), 215.0, 18.0],
+			[Vector2(-1480.0, -160.0), 175.0, -32.0],
+			[Vector2(-820.0, -1380.0), 190.0, 48.0],
+			[Vector2(-160.0, -1680.0), 155.0, 82.0],
+			[Vector2(880.0, -1420.0), 205.0, -54.0],
+			[Vector2(1460.0, -740.0), 165.0, -112.0],
+			[Vector2(1420.0, 480.0), 145.0, 134.0],
+		]
+		for si in range(dist_spires.size()):
+			var dsp: Array = dist_spires[si]
+			var sxz: Vector2 = dsp[0] as Vector2
+			var sp := ShipCatalog.instantiate_glb("res://assets/env/scarif_coastal_spire.glb", float(dsp[1]), float(dsp[2]), false)
+			sp.name = "ScarifHorizonSpire_%d" % si
+			var sp_aabb := ShipCatalog._calc_aabb(sp)
+			sp.position = Vector3(sxz.x, (SCARIF_WATER_Y + 0.5) - sp_aabb.size.y * 0.0649 - sp_aabb.position.y, sxz.y)
+			_apply_distant_atmo_ship(sp, Color(0.68, 0.87, 0.96), 0.56, 0.42, 0.86)
+			CinemaFX._disable_shadow_recursive(sp)
+			arch_root.add_child(sp)
+
+	# 4. Six Armored Shore Turret Bunkers (foreground beach spit, lagoon islets & island approaches)
+	if ResourceLoader.exists("res://assets/env/scarif_shore_turret.glb"):
+		var turret_specs: Array = [
+			[Vector2(165.0, 415.0), -25.0],
+			[Vector2(-260.0, 245.0), 14.0],
+			[Vector2(-580.0, -255.0), 42.0],
+			[Vector2(420.0, -130.0), -64.0],
+			[Vector2(-390.0, 475.0), 12.0],
+			[Vector2(380.0, 495.0), -38.0],
+		]
+		for ti in range(turret_specs.size()):
+			var ts: Array = turret_specs[ti]
+			var txz: Vector2 = ts[0] as Vector2
+			var tur := ShipCatalog.instantiate_glb("res://assets/env/scarif_shore_turret.glb", 28.0, float(ts[1]), false)
+			tur.name = "ScarifShoreTurret_%d" % ti
+			var tur_aabb := ShipCatalog._calc_aabb(tur)
+			var ty: float = maxf(SCARIF_WATER_Y + 0.2, _sample_scarif_island_y(txz.x, txz.y))
+			tur.position = Vector3(txz.x, ty - tur_aabb.size.y * 0.3846 - tur_aabb.position.y, txz.y)
+			CinemaFX._disable_shadow_recursive(tur)
+			arch_root.add_child(tur)
+
+func _spawn_scarif_walkers(surf_allies: Array[Node3D], surf_ties: Array[Node3D]) -> void:
+	var p_fac: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
+	var tgt_pool: Array[Node3D] = surf_allies if p_fac != "empire" else surf_ties
+	var shield_cb := func() -> bool: return not _planetary_shield_broken
+	var ground_cb := Callable(self, "_sample_scarif_island_y")
+
+	var atact_routes: Array = [
+		["AT-ACT Reef Cargo 1", [Vector3(-205.0, 0.0, 215.0), Vector3(-175.0, 0.0, 45.0)], 162.0],
+		["AT-ACT Reef Cargo 2", [Vector3(215.0, 0.0, 195.0), Vector3(180.0, 0.0, 25.0)], -164.0],
+		["AT-ACT Citadel Guard 3", [Vector3(355.0, 0.0, -180.0), Vector3(475.0, 0.0, -310.0)], 135.0],
+	]
+	for i in range(atact_routes.size()):
+		var ar: Array = atact_routes[i]
+		var w := SCARIF_WALKER_SCR.new() as Node3D
+		var wps: Array[Vector3] = []
+		for pt in (ar[1] as Array):
+			wps.append(pt as Vector3)
+		_surface_root.add_child(w)
+		w.call("setup", "atact", str(ar[0]), "empire", wps, deg_to_rad(float(ar[2])), i, _vfx, ground_cb, SCARIF_WATER_Y, shield_cb, tgt_pool, _player, SquadronState.explorer_mode)
+		w.connect("destroyed", Callable(self, "_on_ground_unit_destroyed"))
+		_vfx.register_target(w)
+		_scarif_walkers.append(w)
+		if p_fac != "empire":
+			_enemy_units.append(w)
+			_radar_contacts.append({"node": w, "team": "enemy"})
+		else:
+			_ally_units.append(w)
+			_radar_contacts.append({"node": w, "team": "ally"})
+
+	var atst_routes: Array = [
+		["AT-ST Beach Scout 1", [Vector3(-95.0, 0.0, 140.0), Vector3(90.0, 0.0, 120.0)], 95.0],
+		["AT-ST Beach Scout 2", [Vector3(110.0, 0.0, 468.0), Vector3(225.0, 0.0, 405.0)], 120.0],
+		["AT-ST Beach Scout 3", [Vector3(-620.0, 0.0, 148.0), Vector3(-505.0, 0.0, 225.0)], 56.0],
+		["AT-ST Beach Scout 4", [Vector3(565.0, 0.0, 95.0), Vector3(685.0, 0.0, 155.0)], 64.0],
+		["AT-ST Citadel Scout 5", [Vector3(-570.0, 0.0, -390.0), Vector3(-465.0, 0.0, -345.0)], 68.0],
+	]
+	for i in range(atst_routes.size()):
+		var sr: Array = atst_routes[i]
+		var sw := SCARIF_WALKER_SCR.new() as Node3D
+		var swps: Array[Vector3] = []
+		for pt in (sr[1] as Array):
+			swps.append(pt as Vector3)
+		_surface_root.add_child(sw)
+		sw.call("setup", "atst", str(sr[0]), "empire", swps, deg_to_rad(float(sr[2])), i + 10, _vfx, ground_cb, SCARIF_WATER_Y, shield_cb, tgt_pool, _player, SquadronState.explorer_mode)
+		sw.connect("destroyed", Callable(self, "_on_ground_unit_destroyed"))
+		_vfx.register_target(sw)
+		_scarif_walkers.append(sw)
+		if p_fac != "empire":
+			_enemy_units.append(sw)
+			_radar_contacts.append({"node": sw, "team": "enemy"})
+		else:
+			_ally_units.append(sw)
+			_radar_contacts.append({"node": sw, "team": "ally"})
+
 func _build_scarif_tropical_foliage() -> void:
-	# 720 curved multi-segment 2-tier palms + 480 emerald jungle undergrowth clusters (3 MultiMesh draw calls)
+	# Ported curved ringed coconut palms + 9-frond V-folded pinnate crowns + multi-lobe jungle bushes (3 MultiMesh draw calls)
+	var is_mob: bool = CinemaFX.is_mobile_gfx()
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 2016
+	rng.seed = 201612
+
+	# 1. Gracefully curved tapering ringed trunk (height 12.2m, base at Y=0.0)
 	var trunk_st := SurfaceTool.new()
 	trunk_st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var t_segs: int = 8
-	var t_rings: int = 5
+	var t_rings: int = 8
 	for ri in range(t_rings - 1):
 		var t0: float = float(ri) / float(t_rings - 1)
 		var t1: float = float(ri + 1) / float(t_rings - 1)
-		var r0: float = lerpf(1.55, 0.62, t0)
-		var r1: float = lerpf(1.55, 0.62, t1)
-		var y0: float = -11.0 + t0 * 24.0
-		var y1: float = -11.0 + t1 * 24.0
-		var x0: float = sin(t0 * 1.4) * 2.1
-		var x1: float = sin(t1 * 1.4) * 2.1
+		var y0: float = t0 * 12.2
+		var y1: float = t1 * 12.2
+		var r0: float = lerpf(0.62, 0.26, t0) * (1.0 + sin(y0 * 5.2) * 0.06)
+		var r1: float = lerpf(0.62, 0.26, t1) * (1.0 + sin(y1 * 5.2) * 0.06)
+		var x0: float = t0 * t0 * 1.45
+		var x1: float = t1 * t1 * 1.45
 		for si in range(t_segs):
 			var a0: float = float(si) * TAU / float(t_segs)
 			var a1: float = float(si + 1) * TAU / float(t_segs)
@@ -2415,107 +2777,125 @@ func _build_scarif_tropical_foliage() -> void:
 	trunk_st.generate_normals()
 	var trunk_m: ArrayMesh = trunk_st.commit()
 
+	# 2. 9 Arching V-folded pinnate palm fronds radiating from crown tip (1.45, 12.1, 0)
 	var frond_st := SurfaceTool.new()
 	frond_st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var crown_origin := Vector3(sin(1.4) * 2.1, 13.0, 0.0)
-	for tier in range(2):
-		var f_cnt: int = 5
-		var tilt_up: float = 4.2 if tier == 0 else 1.2
-		var reach: float = 10.5 if tier == 0 else 14.5
-		var droop: float = -2.2 if tier == 0 else -5.4
-		var rot_off: float = 0.0 if tier == 0 else 0.628
-		for fi in range(f_cnt):
-			var ang: float = float(fi) * TAU / float(f_cnt) + rot_off
-			var dir := Vector3(cos(ang), 0.0, sin(ang))
-			var perp := Vector3(-dir.z, 0.0, dir.x)
-			var p0 := crown_origin
-			var p1 := crown_origin + dir * (reach * 0.45) + Vector3(0.0, tilt_up, 0.0)
-			var p2 := crown_origin + dir * (reach * 0.80) + Vector3(0.0, tilt_up * 0.35 + droop * 0.35, 0.0)
-			var p3 := crown_origin + dir * reach + Vector3(0.0, droop, 0.0)
-			frond_st.add_vertex(p0 - perp * 0.55); frond_st.add_vertex(p1 + perp * 2.25); frond_st.add_vertex(p1 - perp * 2.25)
-			frond_st.add_vertex(p0 - perp * 0.55); frond_st.add_vertex(p0 + perp * 0.55); frond_st.add_vertex(p1 + perp * 2.25)
-			frond_st.add_vertex(p1 - perp * 2.25); frond_st.add_vertex(p1 + perp * 2.25); frond_st.add_vertex(p2 + perp * 1.65)
-			frond_st.add_vertex(p1 - perp * 2.25); frond_st.add_vertex(p2 + perp * 1.65); frond_st.add_vertex(p2 - perp * 1.65)
-			frond_st.add_vertex(p2 - perp * 1.65); frond_st.add_vertex(p2 + perp * 1.65); frond_st.add_vertex(p3)
+	var segs_along: int = 6
+	for fi in range(9):
+		var tier: int = 0 if fi < 5 else 1
+		var cnt_t: float = 5.0 if tier == 0 else 4.0
+		var azim: float = (float(fi if tier == 0 else fi - 5) / cnt_t) * TAU + float(tier) * 0.42
+		var f_len: float = 6.2 if tier == 0 else 4.9
+		var rise: float = 0.34 if tier == 0 else 0.68
+		var droop: float = 2.75 if tier == 0 else 1.70
+		var ca: float = cos(azim); var sa: float = sin(azim)
+		var px: float = -sa; var pz: float = ca
+		for si in range(segs_along):
+			var u0: float = float(si) / float(segs_along)
+			var u1: float = float(si + 1) / float(segs_along)
+			var r0: float = u0 * f_len; var r1: float = u1 * f_len
+			var y0: float = 12.1 + r0 * rise - u0 * u0 * droop
+			var y1: float = 12.1 + r1 * rise - u1 * u1 * droop
+			var cx0: float = 1.45 + ca * r0; var cz0: float = sa * r0
+			var cx1: float = 1.45 + ca * r1; var cz1: float = sa * r1
+			var hw0: float = sin(pow(maxf(0.001, u0), 0.65) * PI) * (1.02 if tier == 0 else 0.82) + 0.05
+			var hw1: float = sin(pow(maxf(0.001, u1), 0.65) * PI) * (1.02 if tier == 0 else 0.82) + 0.05
+			var vd0: float = hw0 * 0.34; var vd1: float = hw1 * 0.34
+			var l0 := Vector3(cx0 - px * hw0, y0 - vd0, cz0 - pz * hw0)
+			var m0 := Vector3(cx0, y0 + 0.06, cz0)
+			var rg0 := Vector3(cx0 + px * hw0, y0 - vd0, cz0 + pz * hw0)
+			var l1 := Vector3(cx1 - px * hw1, y1 - vd1, cz1 - pz * hw1)
+			var m1 := Vector3(cx1, y1 + 0.06, cz1)
+			var rg1 := Vector3(cx1 + px * hw1, y1 - vd1, cz1 + pz * hw1)
+			frond_st.add_vertex(l0); frond_st.add_vertex(m0); frond_st.add_vertex(l1)
+			frond_st.add_vertex(m0); frond_st.add_vertex(m1); frond_st.add_vertex(l1)
+			frond_st.add_vertex(m0); frond_st.add_vertex(rg0); frond_st.add_vertex(m1)
+			frond_st.add_vertex(rg0); frond_st.add_vertex(rg1); frond_st.add_vertex(m1)
 	frond_st.generate_normals()
 	var crown_m: ArrayMesh = frond_st.commit()
 
-	var fern_st := SurfaceTool.new()
-	fern_st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for fi in range(6):
-		var fa: float = float(fi) * TAU / 6.0
-		var fdir := Vector3(cos(fa), 0.0, sin(fa))
-		var fperp := Vector3(-fdir.z, 0.0, fdir.x)
-		var b0 := Vector3(0.0, -1.0, 0.0)
-		var b1 := fdir * 5.8 + Vector3(0.0, 4.6, 0.0)
-		var b2 := fdir * 11.4 + Vector3(0.0, 1.2, 0.0)
-		fern_st.add_vertex(b0 - fperp * 0.8); fern_st.add_vertex(b1 + fperp * 2.4); fern_st.add_vertex(b1 - fperp * 2.4)
-		fern_st.add_vertex(b0 - fperp * 0.8); fern_st.add_vertex(b0 + fperp * 0.8); fern_st.add_vertex(b1 + fperp * 2.4)
-		fern_st.add_vertex(b1 - fperp * 2.4); fern_st.add_vertex(b1 + fperp * 2.4); fern_st.add_vertex(b2)
-	fern_st.generate_normals()
-	var bush_m: ArrayMesh = fern_st.commit()
+	# 3. Organic lobed jungle undergrowth cluster
+	var bush_st := SurfaceTool.new()
+	var sph := SphereMesh.new()
+	sph.radius = 1.0; sph.height = 1.4; sph.radial_segments = 10; sph.rings = 6
+	var mdt := MeshDataTool.new()
+	var sm_arr := ArrayMesh.new()
+	sm_arr.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, sph.get_mesh_arrays())
+	mdt.create_from_surface(sm_arr, 0)
+	for vi in range(mdt.get_vertex_count()):
+		var v := mdt.get_vertex(vi)
+		var lobe: float = 0.78 + 0.24 * sin(v.x * 4.3 + v.z * 3.7) + 0.16 * cos(v.y * 5.1 - v.x * 3.2)
+		mdt.set_vertex(vi, Vector3(v.x * lobe, maxf(-0.22, v.y * lobe * 0.78), v.z * lobe))
+	var bush_m := ArrayMesh.new()
+	mdt.commit_to_surface(bush_m)
+	var b_st := SurfaceTool.new(); b_st.create_from(bush_m, 0); b_st.generate_normals()
+	bush_m = b_st.commit()
 
 	var trunk_mat := StandardMaterial3D.new()
-	trunk_mat.albedo_color = Color(0.32, 0.24, 0.16)
+	trunk_mat.albedo_color = Color(0.38, 0.30, 0.22)
 	trunk_mat.roughness = 0.90
 	var leaf_mat := StandardMaterial3D.new()
-	leaf_mat.albedo_color = Color(0.16, 0.52, 0.16)
-	leaf_mat.roughness = 0.68
+	leaf_mat.vertex_color_use_as_albedo = true
+	leaf_mat.albedo_color = Color(1.0, 1.0, 1.0)
+	leaf_mat.roughness = 0.78
 	leaf_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	var bush_mat := StandardMaterial3D.new()
-	bush_mat.albedo_color = Color(0.11, 0.38, 0.14)
-	bush_mat.roughness = 0.86
-	bush_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	bush_mat.vertex_color_use_as_albedo = true
+	bush_mat.albedo_color = Color(1.0, 1.0, 1.0)
+	bush_mat.roughness = 0.90
 
 	var xfs: Array[Transform3D] = []
+	var leaf_cols: Array[Color] = []
 	var bush_xfs: Array[Transform3D] = []
-	var size_val: float = 5600.0
-	for _i in range(720):
-		var on_atoll: bool = rng.randf() < 0.48
-		var ang := rng.randf() * TAU
-		var warp := sin(ang * 3.0 + 0.6) * 240.0 + cos(ang * 5.0 - 0.9) * 150.0
-		var rad: float = (rng.randf_range(size_val * 0.26, size_val * 0.34) if on_atoll else rng.randf_range(110.0, size_val * 0.19)) - warp * 0.65
-		if rad < 60.0:
-			continue
-		var wx := cos(ang) * rad
-		var wz := sin(ang) * rad
-		if Vector2(wx + 310.0, wz + 520.0).length() < 185.0:
-			continue
-		var f_w := (_fbm_warp(wx, wz))
-		var r_w := Vector2(wx, wz).length() + sin(ang * 3.0 + 0.6) * 240.0 + cos(ang * 5.0 - 0.9) * 150.0 + f_w
-		var isl := clampf(1.0 - r_w / (size_val * 0.22), 0.0, 1.0)
-		var atoll := clampf(1.0 - absf(r_w - size_val * 0.30) / (size_val * 0.090), 0.0, 1.0)
-		var h_loc: float = -22.0 + (isl * 0.95 + atoll * 0.72) * (28.0 + CinemaFX._fbm(wx * 0.004, wz * 0.004) * 32.0)
-		if h_loc < 1.5:
-			continue
-		var sc := rng.randf_range(0.85, 1.75)
-		var b := Basis().rotated(Vector3.UP, rng.randf() * TAU).rotated(Vector3.RIGHT, rng.randf_range(-0.16, 0.16)).scaled(Vector3.ONE * sc)
-		xfs.append(Transform3D(b, Vector3(wx, -165.0 + h_loc + 8.5 * sc, wz)))
-		if bush_xfs.size() < 480 and h_loc > 4.5:
-			var bsc := rng.randf_range(0.95, 2.25)
-			bush_xfs.append(Transform3D(Basis().scaled(Vector3(bsc, bsc * 0.62, bsc)), Vector3(wx + rng.randf_range(-16, 16), -165.0 + h_loc + 1.2, wz + rng.randf_range(-16, 16))))
+	var bush_cols: Array[Color] = []
+	var palms_per_rib: int = 44 if is_mob else 76
+	for r in SCARIF_RIBBONS:
+		var ax: float = float(r[0]); var az: float = float(r[1])
+		var abx: float = float(r[2]) - ax; var abz: float = float(r[3]) - az
+		var hw: float = float(r[4])
+		var seg_l: float = maxf(1.0, sqrt(abx * abx + abz * abz))
+		var nx: float = -abz / seg_l; var nz: float = abx / seg_l
+		for k in range(palms_per_rib):
+			var u: float = rng.randf()
+			var perp: float = (rng.randf() - 0.5) * 2.0 * hw * 1.12
+			var wx: float = ax + abx * u + nx * perp + rng.randf_range(-16.0, 16.0)
+			var wz: float = az + abz * u + nz * perp + rng.randf_range(-16.0, 16.0)
+			if not _is_clear_of_scarif_structures(wx, wz):
+				continue
+			var wy: float = _sample_scarif_island_y(wx, wz)
+			if wy < SCARIF_WATER_Y + 2.0:
+				continue
+			var sc: float = rng.randf_range(1.25, 2.25)
+			var b := Basis().rotated(Vector3.UP, rng.randf() * TAU).rotated(Vector3.RIGHT, rng.randf_range(0.04, 0.16)).scaled(Vector3.ONE * sc)
+			xfs.append(Transform3D(b, Vector3(wx, wy - 0.35, wz)))
+			leaf_cols.append(Color(rng.randf_range(0.08, 0.14), rng.randf_range(0.22, 0.34), rng.randf_range(0.06, 0.11)))
+			if wy > SCARIF_WATER_Y + 2.4 and k % 2 == 0:
+				var bx: float = wx + rng.randf_range(-10.0, 10.0)
+				var bz: float = wz + rng.randf_range(-10.0, 10.0)
+				if _is_clear_of_scarif_structures(bx, bz):
+					var by: float = _sample_scarif_island_y(bx, bz)
+					if by > SCARIF_WATER_Y + 2.1:
+						var bsx: float = rng.randf_range(8.5, 16.0)
+						var bsy: float = rng.randf_range(5.2, 10.2)
+						bush_xfs.append(Transform3D(Basis().rotated(Vector3.UP, rng.randf() * TAU).scaled(Vector3(bsx, bsy, bsx)), Vector3(bx, by + 0.4, bz)))
+						bush_cols.append(Color(rng.randf_range(0.05, 0.10), rng.randf_range(0.14, 0.23), rng.randf_range(0.04, 0.08)))
 
 	if xfs.size() > 0:
 		var t_mm := MultiMesh.new(); t_mm.transform_format = MultiMesh.TRANSFORM_3D; t_mm.mesh = trunk_m; t_mm.instance_count = xfs.size()
-		var c_mm := MultiMesh.new(); c_mm.transform_format = MultiMesh.TRANSFORM_3D; c_mm.mesh = crown_m; c_mm.instance_count = xfs.size()
+		var c_mm := MultiMesh.new(); c_mm.transform_format = MultiMesh.TRANSFORM_3D; c_mm.use_colors = true; c_mm.mesh = crown_m; c_mm.instance_count = xfs.size()
 		for i in range(xfs.size()):
 			t_mm.set_instance_transform(i, xfs[i])
 			c_mm.set_instance_transform(i, xfs[i])
-		var tmmi := MultiMeshInstance3D.new(); tmmi.name = "ScarifPalmTrunks"; tmmi.multimesh = t_mm; tmmi.material_override = trunk_mat; tmmi.custom_aabb = AABB(Vector3(-3000, -250, -3000), Vector3(6000, 500, 6000)); _surface_root.add_child(tmmi)
-		var cmmi := MultiMeshInstance3D.new(); cmmi.name = "ScarifPalmFoliage"; cmmi.multimesh = c_mm; cmmi.material_override = leaf_mat; cmmi.custom_aabb = AABB(Vector3(-3000, -250, -3000), Vector3(6000, 500, 6000)); _surface_root.add_child(cmmi)
+			c_mm.set_instance_color(i, leaf_cols[i])
+		var tmmi := MultiMeshInstance3D.new(); tmmi.name = "ScarifPalmTrunks"; tmmi.multimesh = t_mm; tmmi.material_override = trunk_mat; tmmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; tmmi.custom_aabb = AABB(Vector3(-2400, -250, -2400), Vector3(4800, 400, 4800)); _surface_root.add_child(tmmi)
+		var cmmi := MultiMeshInstance3D.new(); cmmi.name = "ScarifPalmFoliage"; cmmi.multimesh = c_mm; cmmi.material_override = leaf_mat; cmmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; cmmi.custom_aabb = AABB(Vector3(-2400, -250, -2400), Vector3(4800, 400, 4800)); _surface_root.add_child(cmmi)
 
 	if bush_xfs.size() > 0:
-		var b_mm := MultiMesh.new(); b_mm.transform_format = MultiMesh.TRANSFORM_3D; b_mm.mesh = bush_m; b_mm.instance_count = bush_xfs.size()
+		var b_mm := MultiMesh.new(); b_mm.transform_format = MultiMesh.TRANSFORM_3D; b_mm.use_colors = true; b_mm.mesh = bush_m; b_mm.instance_count = bush_xfs.size()
 		for i in range(bush_xfs.size()):
 			b_mm.set_instance_transform(i, bush_xfs[i])
-		var bmmi := MultiMeshInstance3D.new(); bmmi.name = "ScarifJungleFoliage"; bmmi.multimesh = b_mm; bmmi.material_override = bush_mat; bmmi.custom_aabb = AABB(Vector3(-3000, -250, -3000), Vector3(6000, 500, 6000)); _surface_root.add_child(bmmi)
-
-	var pad_mat := ShipCatalog.make_triplanar_pbr("res://assets/textures/imperial_hull", Color(0.48, 0.50, 0.54), 0.03, true, 0.52, 0.78, 1.35)
-	for pp in [Vector3(-120.0, -158.0, -290.0), Vector3(140.0, -160.0, -340.0), Vector3(-440.0, -159.0, -240.0), Vector3(260.0, -158.0, -560.0)]:
-		var pm := MeshInstance3D.new()
-		var cyl := CylinderMesh.new(); cyl.top_radius = 44.0; cyl.bottom_radius = 48.0; cyl.height = 14.0; cyl.radial_segments = 8
-		pm.mesh = cyl; pm.position = pp; pm.material_override = pad_mat
-		_surface_root.add_child(pm)
+			b_mm.set_instance_color(i, bush_cols[i])
+		var bmmi := MultiMeshInstance3D.new(); bmmi.name = "ScarifJungleFoliage"; bmmi.multimesh = b_mm; bmmi.material_override = bush_mat; bmmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; bmmi.custom_aabb = AABB(Vector3(-2400, -250, -2400), Vector3(4800, 400, 4800)); _surface_root.add_child(bmmi)
 
 func _fbm_warp(wx: float, wz: float) -> float:
 	return (CinemaFX._fbm(wx * 0.0012, wz * 0.0012) - 0.5) * 420.0
@@ -4526,7 +4906,7 @@ func _update_scarif_sequence(delta: float) -> void:
 			if _scarif_ds_alpha > 0.5:
 				if _scarif_beam == null:
 					var ds_dir: Vector3 = Vector3(-0.22, 0.24, -0.94).normalized()
-					var target_p := Vector3(-310.0, -165.0, -520.0)
+					var target_p := Vector3(SCARIF_CITADEL_XZ.x, -165.0, SCARIF_CITADEL_XZ.y)
 					var beam_orig: Vector3 = target_p + ds_dir * 4200.0
 					_scarif_beam = MeshInstance3D.new()
 					_scarif_beam.name = "ScarifSuperlaserBeam"
@@ -4590,6 +4970,27 @@ func setup_scarif_surface_ds_preview() -> void:
 	_player.set_preview_camera(cam_w, cam_w + look_dir * 1200.0, Vector3.UP, 60.0)
 	if _hud != null:
 		_hud.show_notice("DEATH STAR DETECTED IN SCARIF SKY!", Color(0.76, 0.90, 1.0), 4.5)
+
+func setup_scarif_ground_battle_preview(cam_pos: Vector3, look_pos: Vector3, advance_t: float = 0.0, fov: float = 58.0) -> void:
+	if _player == null or str(_theater["id"]) != "scarif":
+		return
+	_break_scarif_shield_immediate(false)
+	_scarif_preview_locked = true
+	_player.set_process(false)
+	_player.visible = false
+	_player.global_position = Vector3(cam_pos.x, minf(cam_pos.y, -40.0), cam_pos.z)
+	if _atmo_transition != null:
+		_atmo_transition.set_preview_state(0.0, 0.0)
+		_atmo_transition.update_now()
+	if _surface_root != null:
+		_surface_root.visible = true
+	if _water_lightning != null:
+		_water_lightning.call("_snap_ocean_to", cam_pos)
+	if advance_t > 0.0:
+		for w in _scarif_walkers:
+			if is_instance_valid(w) and w.has_method("step_for_test"):
+				w.call("step_for_test", advance_t, true)
+	_player.set_preview_camera(cam_pos, look_pos, Vector3.UP, fov)
 
 func _apply_starkiller_drain_state(drain_t: float) -> void:
 	var dt_clamped: float = clampf(drain_t, 0.0, 1.0)

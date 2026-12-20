@@ -69,6 +69,7 @@ const SKIPPED_SCRIPT_FILES: Array[String] = [
 	"cockpit_lens_fx.gd",
 	"wingtip_trails.gd",
 	"vr_cockpit_rig.gd",
+	"scarif_walker.gd",
 ]
 
 const MAX_SWEEP_DIST_SQ: float = 260.0 * 260.0

@@ -61,6 +61,10 @@ uniform float lightning_boost = 0.0;
 uniform vec3 lightning_pos = vec3(0.0, 0.0, 0.0);
 uniform float has_wake = 0.0;
 uniform float mobile_mode = 0.0;
+uniform sampler2D scarif_bathymetry_tex : filter_linear, repeat_disable;
+uniform float has_bathymetry = 0.0;
+uniform vec2 bathy_center_xz = vec2(0.0, -80.0);
+uniform float bathy_size = 4200.0;
 uniform vec4 wake_points[10];
 uniform vec4 pier_zones[3];
 
@@ -333,19 +337,36 @@ void fragment() {
 		crest_foam = clamp(crest_foam + pier_foam * 0.95 * v_edge_taper, 0.0, 1.0);
 		base = mix(base, foam_col, crest_foam * 0.80);
 	} else {
-		float r = length(wp);
-		float isl = clamp(1.0 - r / (world_size * 0.235), 0.0, 1.0);
-		float atoll = clamp(1.0 - abs(r - world_size * 0.30) / (world_size * 0.105), 0.0, 1.0);
-		float reef = clamp(isl * 1.25 + atoll * 0.95, 0.0, 1.0);
-		vec3 water_col = mix(deep_col, shallow_col, smoothstep(0.08, 0.62, reef));
-		water_col = mix(water_col, reef_col, smoothstep(0.55, 0.95, reef) * 0.78);
-		float shore_foam = smoothstep(0.66, 0.90, reef + foam_tex * 0.18) * (1.0 - smoothstep(0.92, 0.99, reef));
-		crest_foam = smoothstep(0.42, 0.82, px_crest * 0.64 + foam_tex * 0.36) * 0.46 * v_edge_taper;
+		vec3 water_col = deep_col;
+		float shore_foam = 0.0;
+		if (has_bathymetry > 0.5) {
+			vec2 buv = (wp - bathy_center_xz) / max(1.0, bathy_size) + vec2(0.5);
+			float in_map = step(0.002, buv.x) * step(buv.x, 0.998) * step(0.002, buv.y) * step(buv.y, 0.998);
+			float b_norm = texture(scarif_bathymetry_tex, clamp(buv, vec2(0.002), vec2(0.998))).r;
+			float rel_h = b_norm * 18.0 - 9.0;
+			float depth = max(0.0, -rel_h);
+			float mid_shelf = (1.0 - smoothstep(2.4, 9.8, depth)) * in_map;
+			float lagoon_t = (1.0 - smoothstep(0.25, 5.45, depth + (foam_tex - 0.5) * 0.45)) * in_map;
+			water_col = mix(deep_col, shallow_col, mid_shelf);
+			water_col = mix(water_col, vec3(0.22, 0.90, 0.82), lagoon_t * 0.88);
+			water_col = mix(water_col, vec3(0.52, 0.95, 0.88), (1.0 - smoothstep(0.0, 1.35, depth)) * in_map * 0.48);
+			float lacy_s = smoothstep(0.30, 0.78, foam_tex + (1.0 - smoothstep(0.0, 0.65, depth)) * 0.42);
+			shore_foam = (1.0 - smoothstep(0.05, 1.45, depth + (foam_tex - 0.5) * 0.55)) * lacy_s * in_map;
+		} else {
+			float r = length(wp);
+			float isl = clamp(1.0 - r / (world_size * 0.235), 0.0, 1.0);
+			float atoll = clamp(1.0 - abs(r - world_size * 0.30) / (world_size * 0.105), 0.0, 1.0);
+			float reef = clamp(isl * 1.25 + atoll * 0.95, 0.0, 1.0);
+			water_col = mix(deep_col, shallow_col, smoothstep(0.08, 0.62, reef));
+			water_col = mix(water_col, reef_col, smoothstep(0.55, 0.95, reef) * 0.78);
+			shore_foam = smoothstep(0.66, 0.90, reef + foam_tex * 0.18) * (1.0 - smoothstep(0.92, 0.99, reef));
+		}
+		crest_foam = smoothstep(0.42, 0.82, px_crest * 0.64 + foam_tex * 0.36) * (has_bathymetry > 0.5 ? 0.28 : 0.46) * v_edge_taper;
 		vec3 ld_t = normalize(sun_dir);
 		vec3 vw_t = normalize(CAMERA_POSITION_WORLD - v_world);
 		float sss_t = pow(clamp(dot(vw_t, -ld_t + wave_n * 0.6), 0.0, 1.0), 2.8) * clamp(px_crest * 0.85, 0.0, 1.0);
 		base = water_col + vec3(0.06, 0.42, 0.46) * sss_t * 0.52;
-		base = mix(base, foam_col, clamp(shore_foam * 0.82 + crest_foam, 0.0, 0.95));
+		base = mix(base, foam_col, clamp(shore_foam * 0.86 + crest_foam, 0.0, 0.95));
 	}
 
 	// Blend bright churning white wingtip wake foam over the water surface.
@@ -380,7 +401,7 @@ void fragment() {
 		lt_glint = vec3(0.62, 0.84, 1.0) * (lt_spec + lt_sheen + lt_pool) * lightning_boost;
 	}
 
-	float fres_w = is_storm > 0.5 ? 0.58 : 0.44;
+	float fres_w = is_storm > 0.5 ? 0.58 : (has_bathymetry > 0.5 ? 0.54 : 0.44);
 	vec3 sky_refl = haze_col * (1.0 + lightning_boost * (is_storm > 0.5 ? 0.52 : 0.0));
 	float foam_mask = clamp(crest_foam + wake_foam, 0.0, 1.0);
 	float slope_lit = is_storm > 0.5 ? (0.48 + 0.64 * clamp(dot(wave_n, ld) * 0.5 + 0.5, 0.0, 1.0)) : (0.68 + 0.42 * clamp(dot(wave_n, ld), 0.0, 1.0));
@@ -833,6 +854,13 @@ static func sample_wave_height(wx: float, wz: float, t: float, is_storm: bool) -
 		z0 = wz - d.z
 	return _eval_gerstner_disp(x0, z0, t, is_storm).y
 
+func set_scarif_bathymetry(tex: ImageTexture, center_xz: Vector2, size_val: float) -> void:
+	if _near_mat != null and tex != null:
+		_near_mat.set_shader_parameter("scarif_bathymetry_tex", tex)
+		_near_mat.set_shader_parameter("has_bathymetry", 1.0)
+		_near_mat.set_shader_parameter("bathy_center_xz", center_xz)
+		_near_mat.set_shader_parameter("bathy_size", maxf(100.0, size_val))
+
 func setup_ocean(parent_root: Node3D, mode: String, ocean_y: float, sun_dir: Vector3, haze_col: Color) -> void:
 	if _ocean_root != null and is_instance_valid(_ocean_root):
 		_ocean_root.queue_free()
@@ -888,6 +916,7 @@ func setup_ocean(parent_root: Node3D, mode: String, ocean_y: float, sun_dir: Vec
 	_near_mat.set_shader_parameter("lightning_boost", 0.0)
 	_near_mat.set_shader_parameter("lightning_pos", Vector3(0.0, _ocean_y, 0.0))
 	_near_mat.set_shader_parameter("has_wake", 0.0)
+	_near_mat.set_shader_parameter("has_bathymetry", 0.0)
 	_near_mat.set_shader_parameter("mobile_mode", 1.0 if SquadronState.is_mobile_mode() else 0.0)
 	_near_mat.set_shader_parameter("wake_points", _wake_points)
 	_near_mat.set_shader_parameter("pier_zones", pier_zones)

@@ -10,7 +10,7 @@ const STATE_FILE: String = "user://ota/ota_state.cfg"
 const LOCAL_OTA_COMPAT: int = 1
 const STREAM_CHUNK_BYTES: int = 262144
 
-var base_version: String = "0.17.5"
+var base_version: String = "0.17.6"
 var base_assets_hash: String = ""
 var ota_active: bool = false
 var active_version: String = ""
@@ -149,8 +149,8 @@ static func compute_file_sha256(abs_path: String) -> String:
 	return ctx.finish().hex_encode().to_lower()
 
 func _load_base_manifest() -> void:
-	var cfg_ver := str(ProjectSettings.get_setting("application/config/version", "0.17.5")).strip_edges()
-	base_version = cfg_ver if not cfg_ver.is_empty() else "0.17.5"
+	var cfg_ver := str(ProjectSettings.get_setting("application/config/version", "0.17.6")).strip_edges()
+	base_version = cfg_ver if not cfg_ver.is_empty() else "0.17.6"
 	base_assets_hash = ""
 	var parsed: Variant = null
 	var f := FileAccess.open("res://ota_manifest.json", FileAccess.READ)

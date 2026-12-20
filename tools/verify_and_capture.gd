@@ -1422,7 +1422,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 
 	# 17. v0.10.0 / v0.11.0 / v0.17.0 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.17.5\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.17.6\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -2995,7 +2995,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	if upd30 != null and upd30.get_script() is GDScript:
 		upd_fb30 = str((upd30.get_script() as GDScript).get_script_constant_map().get("FALLBACK_VERSION", ""))
 	var th30: Array = cat.get("THEATERS")
-	if str(st.get("app_version")) != "0.17.5" or upd_fb30 != "0.17.5" or all_ships.size() != 77 or th30.size() != 24 or ost_count != 12:
+	if str(st.get("app_version")) != "0.17.6" or upd_fb30 != "0.17.6" or all_ships.size() != 77 or th30.size() != 24 or ost_count != 12:
 		push_error("SELFTEST: v0164 release integrity mismatch (app_ver=%s upd_fb=%s ships=%d theaters=%d ost=%d)" % [
 			str(st.get("app_version")), upd_fb30, all_ships.size(), th30.size(), ost_count
 		])
@@ -4269,7 +4269,152 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	st.set("arriving_from_hyperspace", prev_arr_ds)
 	cat.call("clear_scene_cache")
 
-	print("SELFTEST_STATUS: ok=%s (34/34, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=24, v0131RogueOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0164RogueOrchestralTitleAndReleaseIntegrity, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	# 34.9 v0.17.6 Scarif AT-ACT (14-bone GPU rig) & AT-ST walkers (Order 42 port) + Rogue One archipelago layout
+	for s_glb in [
+		"res://assets/fotg/atact.glb",
+		"res://assets/env/scarif_citadel_podium.glb",
+		"res://assets/env/scarif_landing_pad.glb",
+		"res://assets/env/scarif_transit_bunker.glb",
+		"res://assets/env/scarif_shore_turret.glb",
+		"res://assets/env/scarif_coastal_spire.glb",
+		"res://assets/env/scarif_causeway_seg.glb",
+	]:
+		if not ResourceLoader.exists(s_glb):
+			push_error("SELFTEST: v0176 missing required Scarif asset '%s'" % s_glb)
+			ok = false
+	var atact_ps := ResourceLoader.load("res://assets/fotg/atact.glb") as PackedScene
+	if atact_ps == null:
+		push_error("SELFTEST: v0176 failed to load atact.glb")
+		ok = false
+	else:
+		var atact_probe := atact_ps.instantiate() as Node3D
+		var skels349: Array[Node] = atact_probe.find_children("*", "Skeleton3D", true, false)
+		if skels349.is_empty() or (skels349[0] as Skeleton3D).get_bone_count() != 14:
+			push_error("SELFTEST: v0176 atact.glb Skeleton3D bone count invalid (found=%d)" % skels349.size())
+			ok = false
+		else:
+			var sk349 := skels349[0] as Skeleton3D
+			for bi349 in range(14):
+				if not sk349.get_bone_rest(bi349).basis.is_equal_approx(Basis.IDENTITY):
+					push_error("SELFTEST: v0176 atact.glb bone %d rest basis not identity" % bi349)
+					ok = false
+		atact_probe.free()
+	var prev_map349 := str(st.get("selected_map_id"))
+	var prev_era349 := str(st.get("selected_era"))
+	var prev_fac349 := str(st.get("selected_faction"))
+	var prev_ship349 := str(st.get("selected_ship_id"))
+	var prev_arr349 := bool(st.get("arriving_from_hyperspace"))
+	st.set("selected_map_id", "scarif")
+	st.set("selected_era", "gcw")
+	st.set("selected_faction", "alliance")
+	st.set("selected_ship_id", "xwing")
+	st.set("arriving_from_hyperspace", false)
+	var b349 := (ResourceLoader.load("res://scenes/starfighter_battle.tscn") as PackedScene).instantiate() as Node3D
+	root.add_child(b349)
+	await process_frame
+	await process_frame
+	b349.call("_break_scarif_shield_immediate", false)
+	var sr349: Node3D = b349.get("_surface_root") as Node3D
+	var walkers349: Array = b349.get("_scarif_walkers")
+	var enemy_u349: Array = b349.get("_enemy_units")
+	var act_list349: Array = []
+	var st_list349: Array = []
+	for wk in walkers349:
+		if is_instance_valid(wk):
+			if str(wk.get("walker_kind")) == "atact":
+				act_list349.append(wk)
+			elif str(wk.get("walker_kind")) == "atst":
+				st_list349.append(wk)
+			if not (wk in enemy_u349):
+				push_error("SELFTEST: v0176 walker '%s' not registered in _enemy_units" % str(wk.name))
+				ok = false
+	if act_list349.size() < 3 or st_list349.size() < 5:
+		push_error("SELFTEST: v0176 Scarif walker count low (atact=%d atst=%d)" % [act_list349.size(), st_list349.size()])
+		ok = false
+	else:
+		var a0 := act_list349[0] as Node3D
+		var s0 := st_list349[0] as Node3D
+		var a0_d0: Dictionary = a0.call("get_debug_state")
+		var s0_d0: Dictionary = s0.call("get_debug_state")
+		var a0_p0: Vector3 = a0_d0["ground_pos"]
+		var s0_p0: Vector3 = s0_d0["ground_pos"]
+		var a0_q0: Quaternion = a0_d0["fl_upper_rot"]
+		a0.call("step_for_test", 1.8, false)
+		s0.call("step_for_test", 1.8, false)
+		var a0_d1: Dictionary = a0.call("get_debug_state")
+		var s0_d1: Dictionary = s0.call("get_debug_state")
+		var a0_move: float = Vector2((a0_d1["ground_pos"] as Vector3).x - a0_p0.x, (a0_d1["ground_pos"] as Vector3).z - a0_p0.z).length()
+		var s0_move: float = Vector2((s0_d1["ground_pos"] as Vector3).x - s0_p0.x, (s0_d1["ground_pos"] as Vector3).z - s0_p0.z).length()
+		var a0_qang: float = a0_q0.angle_to(a0_d1["fl_upper_rot"] as Quaternion)
+		var s0_lrot: float = absf(float(s0_d1["atst_leg_l_rx"]) - float(s0_d0["atst_leg_l_rx"]))
+		if a0_move < 3.0 or a0_qang < 0.04:
+			push_error("SELFTEST: v0176 AT-ACT did not walk/articulate (move=%.2f qang=%.4f)" % [a0_move, a0_qang])
+			ok = false
+		if s0_move < 4.0 or s0_lrot < 0.08:
+			push_error("SELFTEST: v0176 AT-ST did not walk/articulate (move=%.2f lrot=%.4f)" % [s0_move, s0_lrot])
+			ok = false
+		# Combat fire test with target positioned directly in front of both walkers
+		var vfx349 := b349.get("_vfx") as Node3D
+		var bolts_before: int = (vfx349.get("_bolts") as Array).size() if vfx349 != null else 0
+		var pl349 := b349.get("_player") as Node3D
+		if pl349 != null:
+			var d_a: Dictionary = a0.call("get_debug_state")
+			var yaw_a: float = float(d_a["yaw"])
+			pl349.global_position = (d_a["ground_pos"] as Vector3) + Vector3(sin(yaw_a) * 180.0, 72.0, cos(yaw_a) * 180.0)
+			a0.set("_fire_cd", 0.01)
+			a0.call("step_for_test", 0.25, true)
+			var d_s: Dictionary = s0.call("get_debug_state")
+			var yaw_s: float = float(d_s["yaw"])
+			pl349.global_position = (d_s["ground_pos"] as Vector3) + Vector3(sin(yaw_s) * 120.0, 32.0, cos(yaw_s) * 120.0)
+			s0.set("_fire_cd", 0.01)
+			s0.call("step_for_test", 0.25, true)
+		var bolts_after: int = (vfx349.get("_bolts") as Array).size() if vfx349 != null else 0
+		if bolts_after <= bolts_before:
+			push_error("SELFTEST: v0176 Scarif walkers did not fire chin blasters (before=%d after=%d)" % [bolts_before, bolts_after])
+			ok = false
+		# Collapse tests
+		var a1 := act_list349[1] as Node3D
+		var s1 := st_list349[1] as Node3D
+		a1.call("apply_hit", 999.0, true)
+		s1.call("apply_hit", 999.0, true)
+		a1.call("step_for_test", 2.2, false)
+		s1.call("step_for_test", 1.5, false)
+		var a1d: Dictionary = a1.call("get_debug_state")
+		var s1d: Dictionary = s1.call("get_debug_state")
+		if bool(a1d["alive"]) or float(a1d["collapse_t"]) < 0.6 or bool(s1d["alive"]) or float(s1d["collapse_t"]) < 0.6:
+			push_error("SELFTEST: v0176 walker collapse failed (atact_t=%.2f atst_t=%.2f)" % [float(a1d["collapse_t"]), float(s1d["collapse_t"])])
+			ok = false
+		if (a1d["world_pos"] as Vector3).y < (a1d["ground_pos"] as Vector3).y - 4.0:
+			push_error("SELFTEST: v0176 AT-ACT collapsed below ground!")
+			ok = false
+	for req_n in ["ScarifCitadelPodium", "ScarifCitadelTower", "ScarifLandingPad_SW-0608", "ScarifTransitBunker_SW-0608", "ScarifCauseway_SW-0608", "ScarifCoastalSpire_Hero", "ScarifShoreTurret_0"]:
+		if sr349 == null or sr349.find_child(req_n, true, false) == null:
+			push_error("SELFTEST: v0176 Scarif architecture missing node '%s'" % req_n)
+			ok = false
+	var skim_y349: float = float(b349.call("_sample_scarif_island_y", 640.0, 280.0))
+	if skim_y349 > -174.5:
+		push_error("SELFTEST: v0176 water-skim preview point (640, 280) is not open lagoon (y=%.2f)" % skim_y349)
+		ok = false
+	var wl349 := b349.get("_water_lightning") as Node3D
+	var nmat349 := wl349.get("_near_mat") as ShaderMaterial if wl349 != null else null
+	if nmat349 == null or float(nmat349.get_shader_parameter("has_bathymetry")) < 0.5:
+		push_error("SELFTEST: v0176 Scarif ocean bathymetry texture not bound")
+		ok = false
+	var bphys_bodies := sr349.find_children("*", "StaticBody3D", true, false) if sr349 != null else []
+	if bphys_bodies.size() < 6:
+		push_error("SELFTEST: v0176 Scarif solid architecture colliders missing (count=%d)" % bphys_bodies.size())
+		ok = false
+	b349.queue_free()
+	await process_frame
+	await process_frame
+	st.set("selected_map_id", prev_map349)
+	st.set("selected_era", prev_era349)
+	st.set("selected_faction", prev_fac349)
+	st.set("selected_ship_id", prev_ship349)
+	st.set("arriving_from_hyperspace", prev_arr349)
+	cat.call("clear_scene_cache")
+
+	print("SELFTEST_STATUS: ok=%s (34/34, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=24, v0131RogueOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0164RogueOrchestralTitleAndReleaseIntegrity, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:

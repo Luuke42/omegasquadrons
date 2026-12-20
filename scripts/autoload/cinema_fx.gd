@@ -1361,24 +1361,28 @@ void fragment() {
 			rough = mix(rough, 0.34, magma * 0.65);
 		}
 	} else if (biome_id == 4) {
-		// Tropical: wet coral sand flats near waterline + mossy coastal jungle + weathered limestone cliffs
+		// Tropical: turquoise submerged coral reef, glossy wet shoreline, bright ivory Rogue One sand & lush jungle canopy
 		float above_w = wy - waterline_y;
 		float has_water = smoothstep(-5000.0, -4000.0, waterline_y);
-		float beach_k = (1.0 - smoothstep(4.0, 14.5, above_w + (macro - 0.5) * 4.5)) * has_water;
-		float wet_k = (1.0 - smoothstep(-1.5, 4.2, above_w + (macro - 0.5) * 1.8)) * has_water;
-		vec3 sand_c = (accent_lum > 0.005 ? accent_col : vec3(0.90, 0.83, 0.62)) * (0.90 + 0.16 * h0 + (micro - 0.5) * 0.08);
-		sand_c = mix(sand_c, sand_c * vec3(0.64, 0.60, 0.54), wet_k * 0.72);
-		vec3 moss_lo = base_col * vec3(0.76, 0.84, 0.72);
-		vec3 moss_hi = base_col * vec3(1.18, 1.16, 0.92);
-		vec3 foliage_floor = mix(moss_lo, moss_hi, clamp(macro * 0.58 + h0 * 0.42, 0.0, 1.0)) * (0.90 + 0.20 * micro);
+		float sub_k = (1.0 - smoothstep(-0.35, 0.35, above_w)) * has_water;
+		float beach_k = (1.0 - smoothstep(1.8, 3.8, above_w + (macro - 0.5) * 1.15)) * has_water;
+		float wet_k = (1.0 - smoothstep(-0.2, 1.35, above_w + (macro - 0.5) * 0.45)) * has_water;
+		vec3 sand_base = (accent_lum > 0.005 ? accent_col : vec3(0.93, 0.90, 0.79)) * (0.93 + 0.10 * h0 + (micro - 0.5) * 0.06);
+		float ripple_n = sin(dot(wp, vec2(0.76, 0.65)) * 1.4 + macro * 5.2) * 0.025;
+		vec3 sand_c = clamp(sand_base * (1.0 + ripple_n), vec3(0.0), vec3(1.0));
+		sand_c = mix(sand_c, sand_c * vec3(0.62, 0.58, 0.51), wet_k * 0.68);
+		sand_c = mix(sand_c, vec3(0.30, 0.68, 0.62) * (0.88 + 0.20 * micro), sub_k * 0.85);
+		vec3 moss_lo = base_col * vec3(0.68, 0.82, 0.62);
+		vec3 moss_hi = base_col * vec3(1.22, 1.24, 0.86);
+		vec3 foliage_floor = mix(moss_lo, moss_hi, clamp(macro * 0.58 + h0 * 0.42, 0.0, 1.0)) * (0.88 + 0.22 * micro);
 		vec3 land = mix(foliage_floor, sand_c, beach_k);
-		float lime_m = smoothstep(0.22, 0.54, slope + (macro - 0.5) * 0.14);
-		float lime_band = 0.74 + 0.42 * strata_v0;
-		vec3 limestone = cliff_col * lime_band * (0.88 + 0.24 * micro);
+		float lime_m = smoothstep(0.28, 0.58, slope + (macro - 0.5) * 0.12) * (1.0 - sub_k);
+		float lime_band = 0.76 + 0.38 * strata_v0;
+		vec3 limestone = cliff_col * lime_band * (0.90 + 0.20 * micro);
 		alb = mix(land, limestone, lime_m);
-		rough = mix(mix(0.84, mix(0.78, 0.24, wet_k), beach_k), 0.86, lime_m);
-		metal = 0.03;
-		spec = mix(0.42, 0.68, wet_k * (1.0 - lime_m));
+		rough = mix(mix(0.86, mix(0.80, 0.22, wet_k), beach_k), 0.86, lime_m);
+		metal = 0.02;
+		spec = mix(0.40, 0.72, wet_k * (1.0 - lime_m));
 	} else if (biome_id == 5) {
 		// Umbara: dark wet volcanic slate ground + subtle recessed teal-violet bioluminescent veins/spores
 		float wet_p = smoothstep(0.36, 0.76, macro * 0.58 + (1.0 - h0) * 0.42) * (1.0 - cliff_blend);
