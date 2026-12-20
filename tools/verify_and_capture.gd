@@ -30,6 +30,31 @@ func _check_ascii_dir(dir_path: String) -> int:
 	da.list_dir_end()
 	return bad
 
+func _check_no_res_file_exists_dir(dir_path: String) -> Array[String]:
+	var bad: Array[String] = []
+	var da := DirAccess.open(dir_path)
+	if da == null:
+		return bad
+	da.list_dir_begin()
+	var fname := da.get_next()
+	while not fname.is_empty():
+		if not fname.begins_with("."):
+			var full := dir_path.path_join(fname)
+			if da.current_is_dir():
+				bad.append_array(_check_no_res_file_exists_dir(full))
+			elif fname.ends_with(".gd") and fname != "app_updater.gd":
+				var txt := FileAccess.get_file_as_string(full)
+				var lines := txt.split("\n")
+				for li in range(lines.size()):
+					var ln := lines[li]
+					if "FileAccess.file_exists(" in ln:
+						var allow_abs: bool = (fname == "cinema_fx.gd" or fname == "ship_catalog.gd") and ("FileAccess.file_exists(abs_p)" in ln)
+						if not allow_abs:
+							bad.append("%s:%d: %s" % [full, li + 1, ln.strip_edges()])
+		fname = da.get_next()
+	da.list_dir_end()
+	return bad
+
 func _make_studio_viewport(cell_w: int, cell_h: int) -> Array:
 	var cell := Control.new()
 	cell.custom_minimum_size = Vector2(cell_w, cell_h)
@@ -1377,9 +1402,9 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		push_error("SELFTEST: missing tools/rebel_voice_filter.py")
 		ok = false
 
-	# 17. v0.10.0 / v0.11.0 / v0.16.4 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
+	# 17. v0.10.0 / v0.11.0 / v0.16.5 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.16.4\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=6"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.16.5\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=6"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -2875,13 +2900,58 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	if upd30 != null and upd30.get_script() is GDScript:
 		upd_fb30 = str((upd30.get_script() as GDScript).get_script_constant_map().get("FALLBACK_VERSION", ""))
 	var th30: Array = cat.get("THEATERS")
-	if str(st.get("app_version")) != "0.16.4" or upd_fb30 != "0.16.4" or all_ships.size() != 77 or th30.size() != 25 or ost_count != 12:
+	if str(st.get("app_version")) != "0.16.5" or upd_fb30 != "0.16.5" or all_ships.size() != 77 or th30.size() != 25 or ost_count != 12:
 		push_error("SELFTEST: v0164 release integrity mismatch (app_ver=%s upd_fb=%s ships=%d theaters=%d ost=%d)" % [
 			str(st.get("app_version")), upd_fb30, all_ships.size(), th30.size(), ost_count
 		])
 		ok = false
 
-	print("SELFTEST_STATUS: ok=%s (ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=25, v0131RogueOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0164RogueOrchestralTitleAndReleaseIntegrity, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	# 31. v0.16.5 Exported APK/PCK ResourceLoader.exists Compliance & Mobile UI Scaling
+	var bad_fa31: Array[String] = _check_no_res_file_exists_dir("res://scenes")
+	bad_fa31.append_array(_check_no_res_file_exists_dir("res://scripts"))
+	if not bad_fa31.is_empty():
+		for bf31 in bad_fa31:
+			push_error("SELFTEST: v0165 forbidden FileAccess.file_exists on res:// path: %s" % bf31)
+		ok = false
+	for res31 in [
+		"res://assets/fotg/x-wing.glb",
+		"res://assets/fotg/tie-fighter.glb",
+		"res://assets/hangars/rebel_home_one_hangar.glb",
+		"res://assets/fotg/hangar/droid_r2.glb",
+		"res://assets/skyboxes/sky_jakku.jpg",
+		"res://assets/planets/death_star_1_globe.png",
+		"res://assets/music/rogue_ost/rs_01_main_fanfare_theme.ogg",
+	]:
+		if not ResourceLoader.exists(res31):
+			push_error("SELFTEST: v0165 ResourceLoader.exists returned false for %s" % res31)
+			ok = false
+	var prev_mob31: bool = bool(st.get("mobile_preview_enabled"))
+	var prev_ui_mode31: String = str(st.get("mobile_ui_scale_mode"))
+	st.set("mobile_preview_enabled", false)
+	var desk_scale31: float = float(st.call("get_effective_mobile_ui_scale"))
+	if absf(desk_scale31 - 1.0) > 0.001:
+		push_error("SELFTEST: v0165 desktop get_effective_mobile_ui_scale expected 1.0, got %.3f" % desk_scale31)
+		ok = false
+	st.set("mobile_preview_enabled", true)
+	st.set("mobile_ui_scale_mode", "auto")
+	st.call("apply_mobile_ui_scale")
+	var mob_auto_scale31: float = float(st.call("get_effective_mobile_ui_scale"))
+	if mob_auto_scale31 < 1.40 or mob_auto_scale31 > 1.65:
+		push_error("SELFTEST: v0165 mobile auto UI scale out of [1.40, 1.65]: %.3f" % mob_auto_scale31)
+		ok = false
+	var expected_cycle31: Array[String] = ["125", "150", "175", "100", "auto"]
+	var got_cycle31: Array[String] = []
+	for _ci31 in range(expected_cycle31.size()):
+		got_cycle31.append(str(st.call("cycle_mobile_ui_scale_mode")))
+	if got_cycle31 != expected_cycle31:
+		push_error("SELFTEST: v0165 cycle_mobile_ui_scale_mode mismatch (got=%s exp=%s)" % [str(got_cycle31), str(expected_cycle31)])
+		ok = false
+	st.set("mobile_preview_enabled", prev_mob31)
+	st.set("mobile_ui_scale_mode", prev_ui_mode31)
+	st.call("apply_mobile_ui_scale")
+	st.call("save_settings")
+
+	print("SELFTEST_STATUS: ok=%s (ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=25, v0131RogueOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0164RogueOrchestralTitleAndReleaseIntegrity, v0165ExportedResourceLoaderAndMobileUIScale, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:

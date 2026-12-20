@@ -1197,7 +1197,7 @@ func _build_theater_world() -> void:
 		"endor_executor":
 			# Photorealistic AI Endor + monumental ROTJ film Death Star II + 4 distant ISD silhouettes over Endor limb.
 			var ds2_film_path: String = "res://assets/env/death_star_ii_film.glb"
-			var use_film_ds2: bool = FileAccess.file_exists(ds2_film_path)
+			var use_film_ds2: bool = ResourceLoader.exists(ds2_film_path)
 			var ds2_path: String = ds2_film_path if use_film_ds2 else "res://assets/fotg/death_star_ii.glb"
 			var ds2: Node3D = ShipCatalog.instantiate_glb(ds2_path, 8800.0, 0.0 if use_film_ds2 else -24.0, false)
 			ds2.name = "SkyboxDeathStarII"
@@ -1216,7 +1216,7 @@ func _build_theater_world() -> void:
 			]
 			for esi in range(endor_sil_specs.size()):
 				var esp: Array = endor_sil_specs[esi]
-				if FileAccess.file_exists("res://assets/fotg/isd.glb"):
+				if ResourceLoader.exists("res://assets/fotg/isd.glb"):
 					var sil_isd: Node3D = ShipCatalog.instantiate_glb("res://assets/fotg/isd.glb", float(esp[1]), 0.0, false)
 					sil_isd.name = "SkyboxEndorISD_%d" % esi
 					sil_isd.position = esp[0] as Vector3
@@ -2691,7 +2691,7 @@ func _build_kamino_world() -> void:
 	_surface_root.add_child(rec)
 	if _vulture_perches != null:
 		_vulture_perches.populate_cis_capital(rec, "res://assets/og/recusant.glb", 620.0, "vulture", 440.0)
-	if FileAccess.file_exists("res://assets/og/cis_missile_frigate.glb"):
+	if ResourceLoader.exists("res://assets/og/cis_missile_frigate.glb"):
 		var kam_mf: Node3D = ShipCatalog.instantiate_glb("res://assets/og/cis_missile_frigate.glb", 460.0, 28.0)
 		kam_mf.position = Vector3(-560.0, 440.0, -1380.0)
 		CinemaFX._disable_shadow_recursive(kam_mf)
@@ -3109,7 +3109,7 @@ func _build_umbara_world() -> void:
 		_surface_root.add_child(sp)
 
 	# 2b. Sculpted AAA Umbaran Bioluminescent Arched Flora & Spore Pods framing the Airbase & canyon ridges
-	if FileAccess.file_exists("res://assets/env/umbara_flora.glb"):
+	if ResourceLoader.exists("res://assets/env/umbara_flora.glb"):
 		var flora_specs: Array = [
 			[Vector3(-325.0, -132.0, -355.0), 96.0, 28.0],
 			[Vector3(85.0, -132.0, -365.0), 104.0, -42.0],
@@ -3250,7 +3250,7 @@ func _build_umbara_world() -> void:
 	}))
 
 	# 7. Sculpted AAA Umbaran Circular Airbase (cyan runway arena + 4 curved dome hangars + needle beacon spire)
-	if FileAccess.file_exists("res://assets/env/umbara_airbase.glb"):
+	if ResourceLoader.exists("res://assets/env/umbara_airbase.glb"):
 		var airbase := ShipCatalog.instantiate_glb("res://assets/env/umbara_airbase.glb", 340.0, 0.0, false)
 		airbase.name = "UmbaraAirbase"
 		var ab_aabb := ShipCatalog._calc_aabb(airbase)
@@ -3375,7 +3375,7 @@ void fragment() {
 		_umbara_searchlights.append({"pivot": piv, "phase": float(sld[2])})
 
 	# 10. Hero Clone Wars Air Action: 2 BTL-B Y-Wing bombers, LAAT gunship, Z-95, Umbaran fighter + AA tracers
-	if FileAccess.file_exists("res://assets/og/cis_missile_frigate.glb"):
+	if ResourceLoader.exists("res://assets/og/cis_missile_frigate.glb"):
 		var umb_mf: Node3D = ShipCatalog.instantiate_glb("res://assets/og/cis_missile_frigate.glb", 460.0, 22.0)
 		umb_mf.position = Vector3(-420.0, 520.0, -1180.0)
 		CinemaFX._disable_shadow_recursive(umb_mf)
@@ -3539,7 +3539,7 @@ func _build_jakku_world() -> void:
 		_surface_root.add_child(jrock)
 
 	# 1. Colossal Half-Buried ISD Inflictor Plunged Nose-Down Into Foreground-Left Dunes
-	if FileAccess.file_exists("res://assets/fotg/isd.glb"):
+	if ResourceLoader.exists("res://assets/fotg/isd.glb"):
 		var inflictor: Node3D = ShipCatalog.instantiate_glb("res://assets/fotg/isd.glb", 1150.0, 0.0, false)
 		inflictor.name = "JakkuInflictorISD"
 		inflictor.position = Vector3(-320.0, -28.0, -680.0)
@@ -3578,7 +3578,7 @@ func _build_jakku_world() -> void:
 		_jakku_fire_lights.append({"light": inf_lt, "base": 48.0, "phase": 0.4})
 
 	# 2. Monumental Distant SSD Ravager Silhouette Tilted Nose-Down Into Far-Right Horizon Dunes
-	if FileAccess.file_exists("res://assets/fotg/executor.glb"):
+	if ResourceLoader.exists("res://assets/fotg/executor.glb"):
 		var ravager: Node3D = ShipCatalog.instantiate_glb("res://assets/fotg/executor.glb", 2200.0, 0.0, false)
 		ravager.name = "JakkuRavagerSSD"
 		ravager.position = Vector3(1350.0, 145.0, -2250.0)
@@ -3598,7 +3598,7 @@ func _build_jakku_world() -> void:
 	for wi in range(wrecks.size()):
 		var wspec: Array = wrecks[wi]
 		var wpath: String = str(wspec[0])
-		if not FileAccess.file_exists(wpath):
+		if not ResourceLoader.exists(wpath):
 			continue
 		var wext: float = float(wspec[1])
 		var wxz: Vector2 = wspec[2] as Vector2
@@ -4167,7 +4167,7 @@ func _set_scarif_hh_thrust(mult: float) -> void:
 		_scarif_hh_light.light_energy = 14.0 * m
 
 func _spawn_scarif_debris_piece(glb_path: String, ext: float, pos: Vector3, vel: Vector3, spin: Vector3, spawn_t: float) -> void:
-	if _orbital_root == null or not FileAccess.file_exists(glb_path):
+	if _orbital_root == null or not ResourceLoader.exists(glb_path):
 		return
 	var d := ShipCatalog.instantiate_glb(glb_path, ext, randf() * 360.0, false)
 	d.position = pos

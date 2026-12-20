@@ -168,7 +168,7 @@ func _load_stream(path: String) -> AudioStream:
 		return null
 	if _cache.has(path):
 		return _cache[path]
-	if not FileAccess.file_exists(path):
+	if not ResourceLoader.exists(path):
 		return null
 	var res = ResourceLoader.load(path)
 	if res is AudioStream:

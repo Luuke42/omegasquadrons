@@ -1,6 +1,6 @@
 extends Node
 
-# Auto-Updater Autoload for Omega Squadrons (v0.16.4).
+# Auto-Updater Autoload for Omega Squadrons (v0.16.5).
 # Checks GitHub Releases strictly filtered to gs-v* tags so Escape Order 42 releases are ignored.
 # Supports Android APK browser handoff, Windows standalone atomic ZIP self-update, and Windows Git-Launcher ff-only pull.
 # Strictly 7-bit ASCII.
@@ -10,7 +10,7 @@ signal progress_changed(state: String, pct: float, message: String)
 
 const RELEASES_API: String = "https://api.github.com/repos/Luuke42/order42/releases?per_page=15"
 const RELEASES_PAGE: String = "https://github.com/Luuke42/order42/releases"
-const FALLBACK_VERSION: String = "0.16.4"
+const FALLBACK_VERSION: String = "0.16.5"
 const USER_AGENT: String = "GodotSquadrons-Updater"
 
 var checking: bool = false

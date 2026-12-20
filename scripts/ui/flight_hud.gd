@@ -92,9 +92,11 @@ var _pause_p1_ctrl_btn: Button
 var _pause_p2_ctrl_btn: Button
 var _pause_p1_view_btn: Button
 var _pause_p2_view_btn: Button
+var _pause_scroll: ScrollContainer = null
 var _pause_mobile_box: VBoxContainer
 var _pause_mobile_ctrl_btn: Button
 var _pause_mobile_gfx_btn: Button
+var _pause_mobile_ui_btn: Button = null
 var _pause_hint_lbl: Label
 var _pause_btn_node: Button
 var _map_btn_node: Button
@@ -106,6 +108,7 @@ var _im_title_lbl: Label
 var _im_sub_lbl: Label
 var _im_next_btn: Button
 var _respawn_overlay: Control = null
+var _respawn_scroll: ScrollContainer = null
 var _respawn_grid: GridContainer = null
 var _respawn_hdr_lbl: Label = null
 var _respawn_hint_lbl: Label = null
@@ -189,52 +192,64 @@ func _build_buttons() -> void:
 	_top_right.theme = th
 	_top_right.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	var is_mob := SquadronState.is_mobile_platform()
-	var btn_h := 32 if is_mob else 24
-	_top_right.offset_left = -430 if is_mob else -460
-	_top_right.offset_top = 10 if is_mob else 12
-	_top_right.offset_right = -12 if is_mob else -16
-	_top_right.offset_bottom = 54 if is_mob else 50
-	_top_right.add_theme_stylebox_override("panel", SwUiTheme.make_panel_style(SwUiTheme.AMBER_ACCENT, 0.80, 0, 0, 2))
+	var btn_h := 38 if is_mob else 24
+	var btn_fsz := 13 if is_mob else 10
+	_top_right.offset_left = -396 if is_mob else -460
+	_top_right.offset_top = 8 if is_mob else 12
+	_top_right.offset_right = -10 if is_mob else -16
+	_top_right.offset_bottom = 56 if is_mob else 50
+	if is_mob:
+		_top_right.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	var tr_panel_sb := SwUiTheme.make_panel_style(SwUiTheme.AMBER_ACCENT, 0.80, 0, 0, 2)
+	if is_mob:
+		tr_panel_sb.content_margin_left = 6
+		tr_panel_sb.content_margin_right = 6
+		tr_panel_sb.content_margin_top = 4
+		tr_panel_sb.content_margin_bottom = 4
+	_top_right.add_theme_stylebox_override("panel", tr_panel_sb)
 	add_child(_top_right)
 
 	var trh := HBoxContainer.new()
 	trh.alignment = BoxContainer.ALIGNMENT_END
-	trh.add_theme_constant_override("separation", 6)
+	trh.add_theme_constant_override("separation", 3 if is_mob else 6)
 	_top_right.add_child(trh)
 
-	var ver := Label.new()
-	ver.text = SquadronState.get_display_version()
-	ver.add_theme_color_override("font_color", SwUiTheme.AUREBESH_SAND)
-	ver.add_theme_font_size_override("font_size", 11)
-	trh.add_child(ver)
+	if not is_mob:
+		var ver := Label.new()
+		ver.text = SquadronState.get_display_version()
+		ver.add_theme_color_override("font_color", SwUiTheme.AUREBESH_SAND)
+		ver.add_theme_font_size_override("font_size", 11)
+		trh.add_child(ver)
 
-	var sep0 := _SwTickDivider.new(); sep0.custom_minimum_size = Vector2(6, 20); trh.add_child(sep0)
+		var sep0 := _SwTickDivider.new(); sep0.custom_minimum_size = Vector2(6, 20); trh.add_child(sep0)
+
+	var sep_w := 4 if is_mob else 6
 
 	_cam_btn = Button.new()
 	_cam_btn.text = "FERN" if is_mob else "FERN [C]"
-	_cam_btn.custom_minimum_size = Vector2(80 if is_mob else 94, btn_h)
-	_cam_btn.add_theme_font_size_override("font_size", 10)
+	_cam_btn.custom_minimum_size = Vector2(84 if is_mob else 94, btn_h)
+	_cam_btn.add_theme_font_size_override("font_size", btn_fsz)
 	SwUiTheme.style_button(_cam_btn, false, false)
 	_cam_btn.pressed.connect(func(): camera_toggle_requested.emit())
 	trh.add_child(_cam_btn)
 
-	var sep1 := _SwTickDivider.new(); sep1.custom_minimum_size = Vector2(6, 20); trh.add_child(sep1)
+	var sep1 := _SwTickDivider.new(); sep1.custom_minimum_size = Vector2(sep_w, 20); trh.add_child(sep1)
 
 	var pause_btn := Button.new()
 	pause_btn.text = "MENU" if is_mob else "MENU [ESC]"
-	pause_btn.custom_minimum_size = Vector2(68 if is_mob else 82, btn_h)
-	pause_btn.add_theme_font_size_override("font_size", 10)
+	pause_btn.custom_minimum_size = Vector2(82 if is_mob else 82, btn_h)
+	pause_btn.add_theme_font_size_override("font_size", btn_fsz)
 	SwUiTheme.style_button(pause_btn, false, false)
 	pause_btn.pressed.connect(func(): set_pause_open(not _paused))
 	trh.add_child(pause_btn)
 	_pause_btn_node = pause_btn
 
-	var sep2 := _SwTickDivider.new(); sep2.custom_minimum_size = Vector2(6, 20); trh.add_child(sep2)
+	var sep2 := _SwTickDivider.new(); sep2.custom_minimum_size = Vector2(sep_w, 20); trh.add_child(sep2)
 
 	var map_btn := Button.new()
 	map_btn.text = "MAP" if is_mob else "MAP [M]"
-	map_btn.custom_minimum_size = Vector2(54 if is_mob else 68, btn_h)
-	map_btn.add_theme_font_size_override("font_size", 10)
+	map_btn.custom_minimum_size = Vector2(74 if is_mob else 68, btn_h)
+	map_btn.add_theme_font_size_override("font_size", btn_fsz)
 	SwUiTheme.style_button(map_btn, false, false)
 	map_btn.pressed.connect(func():
 		FlightAudio.play_sfx("ui_click", -10.0)
@@ -243,12 +258,12 @@ func _build_buttons() -> void:
 	trh.add_child(map_btn)
 	_map_btn_node = map_btn
 
-	var sep3 := _SwTickDivider.new(); sep3.custom_minimum_size = Vector2(6, 20); trh.add_child(sep3)
+	var sep3 := _SwTickDivider.new(); sep3.custom_minimum_size = Vector2(sep_w, 20); trh.add_child(sep3)
 
 	var h_btn := Button.new()
 	h_btn.text = "HANGAR"
-	h_btn.custom_minimum_size = Vector2(66, btn_h)
-	h_btn.add_theme_font_size_override("font_size", 10)
+	h_btn.custom_minimum_size = Vector2(92 if is_mob else 66, btn_h)
+	h_btn.add_theme_font_size_override("font_size", btn_fsz)
 	SwUiTheme.style_button(h_btn, false, false)
 	h_btn.pressed.connect(func():
 		FlightAudio.play_sfx("ui_click", -10.0)
@@ -293,17 +308,15 @@ func _build_pause_overlay() -> void:
 	panel.add_theme_stylebox_override("panel", SwUiTheme.make_panel_style(SwUiTheme.AMBER_ACCENT, 0.90, 0, 0, 2))
 	center.add_child(panel)
 
-	var sc := ScrollContainer.new()
-	sc.custom_minimum_size = Vector2(416, minf(510.0, get_viewport().get_visible_rect().size.y - 60.0) if is_mob_p else 0.0)
-	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	if is_mob_p:
-		panel.add_child(sc)
-
 	var vb := VBoxContainer.new()
 	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	vb.add_theme_constant_override("separation", 6 if is_mob_p else 10)
 	if is_mob_p:
-		sc.add_child(vb)
+		_pause_scroll = ScrollContainer.new()
+		_pause_scroll.custom_minimum_size = Vector2(416.0, clampf(get_viewport().get_visible_rect().size.y - 56.0, 280.0, 500.0))
+		_pause_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		panel.add_child(_pause_scroll)
+		_pause_scroll.add_child(vb)
 	else:
 		panel.add_child(vb)
 
@@ -315,7 +328,9 @@ func _build_pause_overlay() -> void:
 
 	var res_btn := Button.new()
 	res_btn.text = "RESUME FLIGHT [ESC]"
-	res_btn.custom_minimum_size = Vector2(0, 38)
+	res_btn.custom_minimum_size = Vector2(0, 40 if is_mob_p else 38)
+	if is_mob_p:
+		res_btn.add_theme_font_size_override("font_size", 13)
 	res_btn.focus_mode = Control.FOCUS_ALL
 	SwUiTheme.style_button(res_btn, false, true)
 	res_btn.pressed.connect(func(): set_pause_open(false))
@@ -323,7 +338,10 @@ func _build_pause_overlay() -> void:
 	_pause_resume_btn = res_btn
 
 	_pause_invert_btn = Button.new()
-	_pause_invert_btn.custom_minimum_size = Vector2(0, 36)
+	_pause_invert_btn.custom_minimum_size = Vector2(0, 40 if is_mob_p else 36)
+	if is_mob_p:
+		_pause_invert_btn.add_theme_font_size_override("font_size", 13)
+		_pause_invert_btn.clip_text = true
 	_pause_invert_btn.focus_mode = Control.FOCUS_ALL
 	_pause_invert_btn.pressed.connect(func():
 		SquadronState.invert_flight_y = not SquadronState.invert_flight_y
@@ -338,7 +356,9 @@ func _build_pause_overlay() -> void:
 	vb.add_child(sens_row)
 	var s_dec := Button.new()
 	s_dec.text = "SENS -"
-	s_dec.custom_minimum_size = Vector2(88, 34)
+	s_dec.custom_minimum_size = Vector2(96 if is_mob_p else 88, 40 if is_mob_p else 34)
+	if is_mob_p:
+		s_dec.add_theme_font_size_override("font_size", 13)
 	s_dec.focus_mode = Control.FOCUS_ALL
 	s_dec.pressed.connect(func():
 		SquadronState.mouse_sensitivity = clampf(SquadronState.mouse_sensitivity - 0.15, 0.3, 2.5)
@@ -350,10 +370,14 @@ func _build_pause_overlay() -> void:
 	_pause_sens_lbl = Label.new()
 	_pause_sens_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_pause_sens_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	if is_mob_p:
+		_pause_sens_lbl.add_theme_font_size_override("font_size", 13)
 	sens_row.add_child(_pause_sens_lbl)
 	var s_inc := Button.new()
 	s_inc.text = "SENS +"
-	s_inc.custom_minimum_size = Vector2(88, 34)
+	s_inc.custom_minimum_size = Vector2(96 if is_mob_p else 88, 40 if is_mob_p else 34)
+	if is_mob_p:
+		s_inc.add_theme_font_size_override("font_size", 13)
 	s_inc.focus_mode = Control.FOCUS_ALL
 	s_inc.pressed.connect(func():
 		SquadronState.mouse_sensitivity = clampf(SquadronState.mouse_sensitivity + 0.15, 0.3, 2.5)
@@ -364,7 +388,10 @@ func _build_pause_overlay() -> void:
 	sens_row.add_child(s_inc)
 
 	_pause_auto_btn = Button.new()
-	_pause_auto_btn.custom_minimum_size = Vector2(0, 36)
+	_pause_auto_btn.custom_minimum_size = Vector2(0, 40 if is_mob_p else 36)
+	if is_mob_p:
+		_pause_auto_btn.add_theme_font_size_override("font_size", 13)
+		_pause_auto_btn.clip_text = true
 	_pause_auto_btn.focus_mode = Control.FOCUS_ALL
 	_pause_auto_btn.pressed.connect(func():
 		SquadronState.auto_level_roll = not SquadronState.auto_level_roll
@@ -376,7 +403,10 @@ func _build_pause_overlay() -> void:
 
 	_pause_cam_btn = Button.new()
 	_pause_cam_btn.text = "VIEW [C/SEL]: FERN"
-	_pause_cam_btn.custom_minimum_size = Vector2(0, 36)
+	_pause_cam_btn.custom_minimum_size = Vector2(0, 40 if is_mob_p else 36)
+	if is_mob_p:
+		_pause_cam_btn.add_theme_font_size_override("font_size", 13)
+		_pause_cam_btn.clip_text = true
 	_pause_cam_btn.focus_mode = Control.FOCUS_ALL
 	_pause_cam_btn.pressed.connect(func():
 		if _player != null and is_instance_valid(_player) and _player.has_method("cycle_camera"):
@@ -402,7 +432,9 @@ func _build_pause_overlay() -> void:
 
 	_pause_next_btn = Button.new()
 	_pause_next_btn.text = "SKIP TO NEXT MAP [F6]"
-	_pause_next_btn.custom_minimum_size = Vector2(0, 36)
+	_pause_next_btn.custom_minimum_size = Vector2(0, 40 if is_mob_p else 36)
+	if is_mob_p:
+		_pause_next_btn.add_theme_font_size_override("font_size", 13)
 	_pause_next_btn.focus_mode = Control.FOCUS_ALL
 	_pause_next_btn.visible = false
 	_pause_next_btn.pressed.connect(func():
@@ -510,12 +542,14 @@ func _build_pause_overlay() -> void:
 	var mob_hdr := Label.new()
 	mob_hdr.text = "MOBILE CONTROLS & GRAPHICS"
 	mob_hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	mob_hdr.add_theme_font_size_override("font_size", 10)
+	mob_hdr.add_theme_font_size_override("font_size", 12 if is_mob_p else 10)
 	mob_hdr.add_theme_color_override("font_color", SwUiTheme.AUREBESH_SAND)
 	_pause_mobile_box.add_child(mob_hdr)
 
 	_pause_mobile_ctrl_btn = Button.new()
-	_pause_mobile_ctrl_btn.custom_minimum_size = Vector2(0, 34)
+	_pause_mobile_ctrl_btn.custom_minimum_size = Vector2(0, 40 if is_mob_p else 34)
+	if is_mob_p:
+		_pause_mobile_ctrl_btn.add_theme_font_size_override("font_size", 13)
 	_pause_mobile_ctrl_btn.focus_mode = Control.FOCUS_ALL
 	_pause_mobile_ctrl_btn.pressed.connect(func():
 		SquadronState.cycle_mobile_control_mode()
@@ -525,7 +559,9 @@ func _build_pause_overlay() -> void:
 	_pause_mobile_box.add_child(_pause_mobile_ctrl_btn)
 
 	_pause_mobile_gfx_btn = Button.new()
-	_pause_mobile_gfx_btn.custom_minimum_size = Vector2(0, 34)
+	_pause_mobile_gfx_btn.custom_minimum_size = Vector2(0, 40 if is_mob_p else 34)
+	if is_mob_p:
+		_pause_mobile_gfx_btn.add_theme_font_size_override("font_size", 13)
 	_pause_mobile_gfx_btn.focus_mode = Control.FOCUS_ALL
 	_pause_mobile_gfx_btn.pressed.connect(func():
 		SquadronState.cycle_mobile_gfx_quality()
@@ -534,21 +570,42 @@ func _build_pause_overlay() -> void:
 	)
 	_pause_mobile_box.add_child(_pause_mobile_gfx_btn)
 
+	_pause_mobile_ui_btn = Button.new()
+	_pause_mobile_ui_btn.custom_minimum_size = Vector2(0, 40 if is_mob_p else 34)
+	if is_mob_p:
+		_pause_mobile_ui_btn.add_theme_font_size_override("font_size", 13)
+	_pause_mobile_ui_btn.focus_mode = Control.FOCUS_ALL
+	_pause_mobile_ui_btn.pressed.connect(func():
+		SquadronState.cycle_mobile_ui_scale_mode()
+		_refresh_pause_labels()
+		_clamp_pause_scroll_height()
+		call_deferred("_clamp_pause_scroll_height")
+		mobile_gfx_changed.emit()
+	)
+	_pause_mobile_box.add_child(_pause_mobile_ui_btn)
+
 	var hint := Label.new()
 	hint.text = "Mouse=Aim | W/S=Throttle | A/D=Roll | I=Invert Y | C/Select=View | F11=Fullscreen\nLMB/Space=Fire | Q/Shift/E=Skills | U/[X]=Link | F/[Y]=Wings | L=Lights | TAB=Scores"
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hint.add_theme_font_size_override("font_size", 10)
+	hint.add_theme_font_size_override("font_size", 12 if is_mob_p else 10)
 	hint.add_theme_color_override("font_color", SwUiTheme.TEXT_SOFT)
 	vb.add_child(hint)
 	_pause_hint_lbl = hint
 
 	var leave_btn := Button.new()
 	leave_btn.text = "RETURN TO HANGAR / MAIN MENU"
-	leave_btn.custom_minimum_size = Vector2(0, 38)
+	leave_btn.custom_minimum_size = Vector2(0, 40 if is_mob_p else 38)
+	if is_mob_p:
+		leave_btn.add_theme_font_size_override("font_size", 13)
 	leave_btn.focus_mode = Control.FOCUS_ALL
 	leave_btn.pressed.connect(func(): open_hangar.emit())
 	vb.add_child(leave_btn)
 	_refresh_pause_labels()
+
+func _clamp_pause_scroll_height() -> void:
+	if _pause_scroll != null and is_instance_valid(_pause_scroll) and get_viewport() != null:
+		var vh: float = get_viewport().get_visible_rect().size.y
+		_pause_scroll.custom_minimum_size = Vector2(416.0, clampf(vh - 56.0, 280.0, 500.0))
 
 func _refresh_pause_labels() -> void:
 	_last_fs_state = _is_fullscreen_enabled()
@@ -582,6 +639,8 @@ func _refresh_pause_labels() -> void:
 		_pause_mobile_ctrl_btn.text = "INPUT: " + SquadronState.get_mobile_control_label()
 	if _pause_mobile_gfx_btn != null:
 		_pause_mobile_gfx_btn.text = "MOBILE GFX: " + SquadronState.get_mobile_gfx_label()
+	if _pause_mobile_ui_btn != null:
+		_pause_mobile_ui_btn.text = "UI SCALE: " + SquadronState.get_mobile_ui_scale_label()
 	if _pause_hint_lbl != null:
 		if SquadronState.is_mobile_platform():
 			_pause_hint_lbl.text = "Left Thumb=Steer | Left Bar=Throttle | Right=Fire & Skills\nConnect Bluetooth/USB Gamepad to Auto-Switch"
@@ -783,7 +842,15 @@ func _build_respawn_overlay() -> void:
 	_respawn_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_respawn_grid.add_theme_constant_override("h_separation", 8)
 	_respawn_grid.add_theme_constant_override("v_separation", 8)
-	vb.add_child(_respawn_grid)
+	if is_mob_r:
+		_respawn_scroll = ScrollContainer.new()
+		_respawn_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_respawn_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		_respawn_scroll.custom_minimum_size = Vector2(532.0, clampf(get_viewport().get_visible_rect().size.y - 190.0, 190.0, 340.0))
+		_respawn_scroll.add_child(_respawn_grid)
+		vb.add_child(_respawn_scroll)
+	else:
+		vb.add_child(_respawn_grid)
 
 	_respawn_hint_lbl = Label.new()
 	_respawn_hint_lbl.text = "CLICK OR D-PAD + [A] / [ENTER] TO REDEPLOY  |  HERO CRAFT IN USE ARE LOCKED"
@@ -806,6 +873,9 @@ func open_respawn_picker(available_ships: Array, current_ship_id: String, locked
 		_respawn_hdr_lbl.text = "%s  |  CHOOSE STARFIGHTER FOR REDEPLOYMENT" % flbl
 
 	var is_mob_r: bool = SquadronState.is_mobile_platform()
+	if _respawn_scroll != null and is_instance_valid(_respawn_scroll) and get_viewport() != null:
+		var rvh: float = get_viewport().get_visible_rect().size.y
+		_respawn_scroll.custom_minimum_size.y = clampf(rvh - 190.0, 190.0, 340.0)
 	var first_unlocked: Button = null
 	var current_btn: Button = null
 
@@ -821,7 +891,7 @@ func open_respawn_picker(available_ships: Array, current_ship_id: String, locked
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btn.custom_minimum_size = Vector2(168.0 if is_mob_r else 206.0, 58.0)
 		btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		btn.add_theme_font_size_override("font_size", 11)
+		btn.add_theme_font_size_override("font_size", 13 if is_mob_r else 11)
 		btn.set_meta("ship_id", sid)
 
 		if is_locked:
@@ -906,6 +976,7 @@ func set_pause_open(open: bool) -> void:
 	_refresh_pause_labels()
 	pause_toggled.emit(open)
 	if open:
+		_clamp_pause_scroll_height()
 		_focus_pause_resume()
 		call_deferred("_focus_pause_resume")
 
@@ -1192,16 +1263,19 @@ class _Order42Canvas extends Control:
 				draw_rect(Rect2(sx, sy, sw, sh), Color(0.76, 0.94, 1.0, flash_a * 0.72), true)
 
 		# 1. TOP-LEFT BORDERLESS OPERATION SKYHOOK SHIP HEADER (radar/minimap hidden)
+		var is_mob_hud: bool = SquadronState.is_mobile_platform()
+		var mob_f: int = 2 if is_mob_hud else 0
 		var compact: bool = (hud.split_pane_index >= 0) or (w < 980.0) or (h < 560.0)
 		var narrow: bool = (w < 960.0)
 		var hx: float = 14.0 if compact else 22.0
 		var hy: float = 12.0 if compact else 18.0
 		SwUiTheme.draw_aurebesh(self, Vector2(hx, hy), hud._ship_name.left(8), 5.6 if compact else 6.4, SwUiTheme.AUREBESH_SAND, 1.1)
 		var ship_txt := hud._ship_name.to_upper()
-		var ship_fsz := 13 if compact else 16
+		var ship_fsz := (13 if compact else 16) + mob_f
 		var ship_y := hy + (22.0 if compact else 27.0)
-		draw_string(font, Vector2(hx + 1.0, ship_y + 1.0), ship_txt, HORIZONTAL_ALIGNMENT_LEFT, 240, ship_fsz, Color(0.0, 0.0, 0.0, 0.65))
-		draw_string(font, Vector2(hx, ship_y), ship_txt, HORIZONTAL_ALIGNMENT_LEFT, 240, ship_fsz, SwUiTheme.AMBER_SOFT)
+		var ship_max_w := 280 if is_mob_hud else 240
+		draw_string(font, Vector2(hx + 1.0, ship_y + 1.0), ship_txt, HORIZONTAL_ALIGNMENT_LEFT, ship_max_w, ship_fsz, Color(0.0, 0.0, 0.0, 0.65))
+		draw_string(font, Vector2(hx, ship_y), ship_txt, HORIZONTAL_ALIGNMENT_LEFT, ship_max_w, ship_fsz, SwUiTheme.AMBER_SOFT)
 		var line_y := hy + (28.0 if compact else 34.0)
 		var line_w := 112.0 if compact else 156.0
 		draw_line(Vector2(hx, line_y), Vector2(hx + line_w, line_y), Color(1.0, 1.0, 1.0, 0.24), 1.0)
@@ -1215,9 +1289,15 @@ class _Order42Canvas extends Control:
 
 		# 2. TOP-CENTER BORDERLESS TICKET & OBJECTIVE STRIP (+ COMPASS RULER TICKS)
 		var tw_top := clampf(w - 260.0, 260.0, 420.0) if narrow else 516.0
-		var bar_w := (tw_top - 64.0) * 0.5
 		var tx0 := cx - tw_top * 0.5
-		var top_h := 74.0 if not hud._mp_timer_text.is_empty() else 58.0
+		if is_mob_hud:
+			tw_top = clampf(w - 620.0, 260.0, 440.0)
+			var mob_max_tx0: float = maxf(12.0, w - 404.0 - tw_top)
+			var mob_min_tx0: float = minf(hx + 164.0, mob_max_tx0)
+			tx0 = clampf(cx - tw_top * 0.5, mob_min_tx0, mob_max_tx0)
+		var bar_cx := tx0 + tw_top * 0.5
+		var bar_w := (tw_top - 64.0) * 0.5
+		var top_h := (78.0 if is_mob_hud else 74.0) if not hud._mp_timer_text.is_empty() else (62.0 if is_mob_hud else 58.0)
 		draw_rect(Rect2(tx0, 10, tw_top, top_h), SwUiTheme.BG_MATTE, true)
 		var tick_n := 24
 		for ti in range(tick_n + 1):
@@ -1226,18 +1306,19 @@ class _Order42Canvas extends Control:
 			var is_maj := (ti % 4 == 0)
 			var tk_h := 5.0 if is_maj else 2.5
 			draw_line(Vector2(tx_tk, 11.0), Vector2(tx_tk, 11.0 + tk_h), Color(1.0, 1.0, 1.0, 0.52 if is_maj else 0.22), 1.0)
-		draw_string(font, Vector2(tx0 + 8, 29), hud._title_text, HORIZONTAL_ALIGNMENT_CENTER, int(tw_top - 16), 11 if narrow else 12, SwUiTheme.AMBER_SOFT)
+		draw_string(font, Vector2(tx0 + 8, 30 if is_mob_hud else 29), hud._title_text, HORIZONTAL_ALIGNMENT_CENTER, int(tw_top - 16), (11 if narrow else 12) + mob_f, SwUiTheme.AMBER_SOFT)
 		var ally_p := float(hud._ally_tickets) / float(max(1, hud._max_tickets))
 		var emp_p := float(hud._enemy_tickets) / float(max(1, hud._max_tickets))
-		draw_rect(Rect2(tx0 + 24.0, 39.0, bar_w, 4.5), Color(1.0, 1.0, 1.0, 0.12), true)
-		draw_rect(Rect2(tx0 + 24.0 + bar_w * (1.0 - ally_p), 39.0, bar_w * ally_p, 4.5), Color(0.92, 0.94, 0.96, 0.92), true)
-		draw_line(Vector2(cx, 35.0), Vector2(cx, 47.0), SwUiTheme.HOLO_WHITE, 1.5)
-		draw_rect(Rect2(cx + 8.0, 39.0, bar_w, 4.5), Color(SwUiTheme.ALERT_RED.r, SwUiTheme.ALERT_RED.g, SwUiTheme.ALERT_RED.b, 0.16), true)
-		draw_rect(Rect2(cx + 8.0, 39.0, bar_w * emp_p, 4.5), SwUiTheme.ALERT_RED, true)
-		draw_string(font, Vector2(tx0 + 8, 60), hud._sub_text, HORIZONTAL_ALIGNMENT_CENTER, int(tw_top - 16), 9 if narrow else 10, SwUiTheme.TEXT_SOFT)
+		var bar_y := 40.0 if is_mob_hud else 39.0
+		draw_rect(Rect2(tx0 + 24.0, bar_y, bar_w, 4.5), Color(1.0, 1.0, 1.0, 0.12), true)
+		draw_rect(Rect2(tx0 + 24.0 + bar_w * (1.0 - ally_p), bar_y, bar_w * ally_p, 4.5), Color(0.92, 0.94, 0.96, 0.92), true)
+		draw_line(Vector2(bar_cx, bar_y - 4.0), Vector2(bar_cx, bar_y + 8.0), SwUiTheme.HOLO_WHITE, 1.5)
+		draw_rect(Rect2(bar_cx + 8.0, bar_y, bar_w, 4.5), Color(SwUiTheme.ALERT_RED.r, SwUiTheme.ALERT_RED.g, SwUiTheme.ALERT_RED.b, 0.16), true)
+		draw_rect(Rect2(bar_cx + 8.0, bar_y, bar_w * emp_p, 4.5), SwUiTheme.ALERT_RED, true)
+		draw_string(font, Vector2(tx0 + 8, 62 if is_mob_hud else 60), hud._sub_text, HORIZONTAL_ALIGNMENT_CENTER, int(tw_top - 16), (9 if narrow else 10) + mob_f, SwUiTheme.TEXT_SOFT)
 		if not hud._mp_timer_text.is_empty():
 			var mp_line := "%s  |  %s  |  NEXT: %s  [TAB=SCORES]" % [hud._mp_mode_label, hud._mp_timer_text, hud._mp_next_map]
-			draw_string(font, Vector2(tx0 + 8, 76), mp_line, HORIZONTAL_ALIGNMENT_CENTER, int(tw_top - 16), 9, SwUiTheme.AUREBESH_SAND)
+			draw_string(font, Vector2(tx0 + 8, 79 if is_mob_hud else 76), mp_line, HORIZONTAL_ALIGNMENT_CENTER, int(tw_top - 16), 9 + mob_f, SwUiTheme.AUREBESH_SAND)
 
 		# 3. CENTER CURVED COCKPIT ARCS
 		var arc_r := minf(126.0, h * 0.19)
@@ -1253,8 +1334,9 @@ class _Order42Canvas extends Control:
 		if not hud._alt_text.is_empty():
 			var ax := cx + arc_r * 0.72 - 12.0
 			var ay := cy + arc_r * 0.68 + 18.0
-			draw_string(font, Vector2(ax + 1.0, ay + 1.0), hud._alt_text, HORIZONTAL_ALIGNMENT_CENTER, 120, 10, Color(0.01, 0.04, 0.10, 0.86))
-			draw_string(font, Vector2(ax, ay), hud._alt_text, HORIZONTAL_ALIGNMENT_CENTER, 120, 10, Color(0.68, 0.94, 1.0, 0.92))
+			var alt_w := 148 if is_mob_hud else 120
+			draw_string(font, Vector2(ax + 1.0, ay + 1.0), hud._alt_text, HORIZONTAL_ALIGNMENT_CENTER, alt_w, 10 + mob_f, Color(0.01, 0.04, 0.10, 0.86))
+			draw_string(font, Vector2(ax, ay), hud._alt_text, HORIZONTAL_ALIGNMENT_CENTER, alt_w, 10 + mob_f, Color(0.68, 0.94, 1.0, 0.92))
 
 		# 4. SUBSYSTEM DIAMONDS + LEAD PIP + LOCK BRACKET + VIRTUAL STICK RETICLE
 		var on_tgt := false
@@ -1290,8 +1372,10 @@ class _Order42Canvas extends Control:
 					if is_sel:
 						var sub_n: Node3D = se["node"]
 						var lbl_s := "%s  %dm" % [str(sub_n.get("display_name")), int(se["dist"])]
-						draw_string(font, sp_p + Vector2(-60, -dr - 8), lbl_s, HORIZONTAL_ALIGNMENT_CENTER, 120, 9, Color(0.01, 0.04, 0.10, 0.85))
-						draw_string(font, sp_p + Vector2(-61, -dr - 9), lbl_s, HORIZONTAL_ALIGNMENT_CENTER, 120, 9, sc)
+						var sub_lbl_w := 152 if is_mob_hud else 120
+						var sub_lbl_half := float(sub_lbl_w) * 0.5
+						draw_string(font, sp_p + Vector2(-sub_lbl_half, -dr - 8), lbl_s, HORIZONTAL_ALIGNMENT_CENTER, sub_lbl_w, 9 + mob_f, Color(0.01, 0.04, 0.10, 0.85))
+						draw_string(font, sp_p + Vector2(-sub_lbl_half - 1.0, -dr - 9), lbl_s, HORIZONTAL_ALIGNMENT_CENTER, sub_lbl_w, 9 + mob_f, sc)
 						var shp := float(sub_n.get("hp")) / maxf(1.0, float(sub_n.get("max_hp")))
 						draw_rect(Rect2(sp_p.x - 22.0, sp_p.y - dr - 5.0, 44.0, 2.5), Color(0, 0, 0, 0.65), true)
 						draw_rect(Rect2(sp_p.x - 22.0, sp_p.y - dr - 5.0, 44.0 * clampf(shp, 0.0, 1.0), 2.5), sc, true)
@@ -1320,7 +1404,7 @@ class _Order42Canvas extends Control:
 					draw_polyline(PackedVector2Array([sp + Vector2(-szb, szb - b), sp + Vector2(-szb, szb), sp + Vector2(-szb + b, szb)]), lc, 2.0)
 					draw_polyline(PackedVector2Array([sp + Vector2(szb - b, szb), sp + Vector2(szb, szb), sp + Vector2(szb, szb - b)]), lc, 2.0)
 					if locked:
-						draw_string(font, sp + Vector2(-24, -szb - 6), "LOCK", HORIZONTAL_ALIGNMENT_CENTER, 48, 10, Color(1.0, 0.45, 0.38))
+						draw_string(font, sp + Vector2(-28 if is_mob_hud else -24, -szb - 6), "LOCK", HORIZONTAL_ALIGNMENT_CENTER, 56 if is_mob_hud else 48, 10 + mob_f, Color(1.0, 0.45, 0.38))
 
 			for c in hud._contacts:
 				if not (c is Dictionary) or str(c.get("team", "")) != "enemy":
@@ -1377,21 +1461,28 @@ class _Order42Canvas extends Control:
 		# Pull-Up altitude warning (borderless matte strip + crimson accent bar)
 		if hud._alt_warning:
 			var wp := 0.55 + 0.45 * sin(hud._time * 14.0)
-			draw_rect(Rect2(cx - 64, cy + 44, 128, 20), SwUiTheme.BG_MATTE, true)
-			draw_rect(Rect2(cx - 64, cy + 44, 2.5, 20), Color(SwUiTheme.ALERT_RED.r, SwUiTheme.ALERT_RED.g, SwUiTheme.ALERT_RED.b, wp), true)
-			draw_rect(Rect2(cx - 64, cy + 62, 128, 2.0), Color(SwUiTheme.ALERT_RED.r, SwUiTheme.ALERT_RED.g, SwUiTheme.ALERT_RED.b, wp), true)
-			SwUiTheme.draw_crimson_glyph(self, Vector2(cx - 48, cy + 54), 5.6)
-			draw_string(font, Vector2(cx - 38, cy + 58), "PULL UP!", HORIZONTAL_ALIGNMENT_CENTER, 96, 11, SwUiTheme.HOLO_WHITE)
+			var pu_w := 148.0 if is_mob_hud else 128.0
+			var pu_h := 24.0 if is_mob_hud else 20.0
+			var pu_x := cx - pu_w * 0.5
+			draw_rect(Rect2(pu_x, cy + 44, pu_w, pu_h), SwUiTheme.BG_MATTE, true)
+			draw_rect(Rect2(pu_x, cy + 44, 2.5, pu_h), Color(SwUiTheme.ALERT_RED.r, SwUiTheme.ALERT_RED.g, SwUiTheme.ALERT_RED.b, wp), true)
+			draw_rect(Rect2(pu_x, cy + 44 + pu_h - 2.0, pu_w, 2.0), Color(SwUiTheme.ALERT_RED.r, SwUiTheme.ALERT_RED.g, SwUiTheme.ALERT_RED.b, wp), true)
+			SwUiTheme.draw_crimson_glyph(self, Vector2(pu_x + 16.0, cy + 44 + pu_h * 0.5), 5.6)
+			draw_string(font, Vector2(pu_x + 26.0, cy + 44 + (16.5 if is_mob_hud else 14.0)), "PULL UP!", HORIZONTAL_ALIGNMENT_CENTER, int(pu_w - 32.0), 11 + mob_f, SwUiTheme.HOLO_WHITE)
 
 		# Compact top-right combat killfeed (strictly NO trick/combo overlays!)
+		var kf_w := 334.0 if is_mob_hud else 302.0
+		var kf_h := 20.0 if is_mob_hud else 17.0
+		var kf_step := 23.0 if is_mob_hud else 20.0
+		var kf_x := w - (kf_w + 16.0)
 		for ki in range(hud._killfeed.size()):
 			var kf: Dictionary = hud._killfeed[ki]
 			var ka := clampf(float(kf["t"]) / 0.8, 0.0, 1.0)
 			var kc: Color = kf["col"]
-			var ky := 62.0 + float(ki) * 20.0
-			draw_rect(Rect2(w - 318.0, ky, 302.0, 17.0), Color(SwUiTheme.BG_MATTE.r, SwUiTheme.BG_MATTE.g, SwUiTheme.BG_MATTE.b, 0.76 * ka), true)
-			draw_rect(Rect2(w - 18.0, ky, 2.0, 17.0), Color(kc.r, kc.g, kc.b, ka), true)
-			draw_string(font, Vector2(w - 312.0, ky + 12.5), str(kf["text"]), HORIZONTAL_ALIGNMENT_RIGHT, 288, 9, Color(kc.r, kc.g, kc.b, ka))
+			var ky := 62.0 + float(ki) * kf_step
+			draw_rect(Rect2(kf_x, ky, kf_w, kf_h), Color(SwUiTheme.BG_MATTE.r, SwUiTheme.BG_MATTE.g, SwUiTheme.BG_MATTE.b, 0.76 * ka), true)
+			draw_rect(Rect2(w - 18.0, ky, 2.0, kf_h), Color(kc.r, kc.g, kc.b, ka), true)
+			draw_string(font, Vector2(kf_x + 6.0, ky + (14.5 if is_mob_hud else 12.5)), str(kf["text"]), HORIZONTAL_ALIGNMENT_RIGHT, int(kf_w - 14.0), 9 + mob_f, Color(kc.r, kc.g, kc.b, ka))
 
 		# 5. BOTTOM-CENTER ABILITY TILES + FIRE-LINK PILL + SHORT TACTICAL NOTICE
 		var tw := 94.0 if compact else 114.0
@@ -1400,23 +1491,25 @@ class _Order42Canvas extends Control:
 		var stride := tw + (6.0 if compact else 8.0)
 		if hud._notice_t > 0.0 and not hud._notice_text.is_empty():
 			var np := clampf(hud._notice_t / 0.4, 0.0, 1.0)
-			var ny := tile_y - (58.0 if hud._buzz_count > 0 else 40.0)
-			var nw := minf(320.0, w - 40.0)
-			draw_rect(Rect2(cx - nw * 0.5, ny, nw, 18.0), Color(SwUiTheme.BG_MATTE.r, SwUiTheme.BG_MATTE.g, SwUiTheme.BG_MATTE.b, 0.86 * np), true)
-			draw_rect(Rect2(cx - nw * 0.5, ny, 2.5, 18.0), Color(SwUiTheme.AMBER_ACCENT.r, SwUiTheme.AMBER_ACCENT.g, SwUiTheme.AMBER_ACCENT.b, 0.90 * np), true)
-			draw_string(font, Vector2(cx - nw * 0.5 + 4.0, ny + 13.0), hud._notice_text, HORIZONTAL_ALIGNMENT_CENTER, int(nw - 8.0), 10, Color(hud._notice_col.r, hud._notice_col.g, hud._notice_col.b, np))
+			var nh := 22.0 if is_mob_hud else 18.0
+			var ny := tile_y - ((64.0 if is_mob_hud else 58.0) if hud._buzz_count > 0 else (44.0 if is_mob_hud else 40.0))
+			var nw := minf(380.0 if is_mob_hud else 320.0, w - 40.0)
+			draw_rect(Rect2(cx - nw * 0.5, ny, nw, nh), Color(SwUiTheme.BG_MATTE.r, SwUiTheme.BG_MATTE.g, SwUiTheme.BG_MATTE.b, 0.86 * np), true)
+			draw_rect(Rect2(cx - nw * 0.5, ny, 2.5, nh), Color(SwUiTheme.AMBER_ACCENT.r, SwUiTheme.AMBER_ACCENT.g, SwUiTheme.AMBER_ACCENT.b, 0.90 * np), true)
+			draw_string(font, Vector2(cx - nw * 0.5 + 4.0, ny + (15.5 if is_mob_hud else 13.0)), hud._notice_text, HORIZONTAL_ALIGNMENT_CENTER, int(nw - 8.0), 10 + mob_f, Color(hud._notice_col.r, hud._notice_col.g, hud._notice_col.b, np))
 		if hud._buzz_count > 0 or hud._overheated:
 			var bpulse := 0.55 + 0.45 * sin(hud._time * 12.0)
-			var bw_pill := 248.0
-			var by_pill := tile_y - 38.0
+			var bw_pill := 296.0 if is_mob_hud else 248.0
+			var bh_pill := 20.0 if is_mob_hud else 16.0
+			var by_pill := tile_y - (42.0 if is_mob_hud else 38.0)
 			var wing_key := "[Y]" if hud._input_hint_mode.begins_with("pad") else "[F]"
 			var alert_txt: String = ("BUZZ DROIDS (%d) - BOOST / %s WINGS" % [hud._buzz_count, wing_key]) if hud._buzz_count > 0 else "WEAPONS OVERHEATED"
-			draw_rect(Rect2(cx - bw_pill * 0.5, by_pill, bw_pill, 16.0), SwUiTheme.BG_MATTE, true)
+			draw_rect(Rect2(cx - bw_pill * 0.5, by_pill, bw_pill, bh_pill), SwUiTheme.BG_MATTE, true)
 			var red_a := 0.55 + bpulse * 0.45
-			draw_rect(Rect2(cx - bw_pill * 0.5, by_pill, 2.5, 16.0), Color(SwUiTheme.ALERT_RED.r, SwUiTheme.ALERT_RED.g, SwUiTheme.ALERT_RED.b, red_a), true)
-			draw_rect(Rect2(cx - bw_pill * 0.5, by_pill + 14.0, bw_pill, 2.0), Color(SwUiTheme.ALERT_RED.r, SwUiTheme.ALERT_RED.g, SwUiTheme.ALERT_RED.b, red_a), true)
-			SwUiTheme.draw_crimson_glyph(self, Vector2(cx - bw_pill * 0.5 + 13.0, by_pill + 8.0), 4.8)
-			draw_string(font, Vector2(cx - bw_pill * 0.5 + 22.0, by_pill + 11.5), alert_txt, HORIZONTAL_ALIGNMENT_CENTER, int(bw_pill - 26.0), 8, SwUiTheme.HOLO_WHITE)
+			draw_rect(Rect2(cx - bw_pill * 0.5, by_pill, 2.5, bh_pill), Color(SwUiTheme.ALERT_RED.r, SwUiTheme.ALERT_RED.g, SwUiTheme.ALERT_RED.b, red_a), true)
+			draw_rect(Rect2(cx - bw_pill * 0.5, by_pill + bh_pill - 2.0, bw_pill, 2.0), Color(SwUiTheme.ALERT_RED.r, SwUiTheme.ALERT_RED.g, SwUiTheme.ALERT_RED.b, red_a), true)
+			SwUiTheme.draw_crimson_glyph(self, Vector2(cx - bw_pill * 0.5 + 13.0, by_pill + bh_pill * 0.5), 4.8)
+			draw_string(font, Vector2(cx - bw_pill * 0.5 + 22.0, by_pill + (14.5 if is_mob_hud else 11.5)), alert_txt, HORIZONTAL_ALIGNMENT_CENTER, int(bw_pill - 26.0), 8 + mob_f, SwUiTheme.HOLO_WHITE)
 		var link_prefix := "[U] LINK "
 		var key_badges: Array[String] = ["L1/Q", "L+R/SHF", "R1/E"]
 		var extra_wing_hint := ""
@@ -1435,11 +1528,12 @@ class _Order42Canvas extends Control:
 			link_prefix = "[U] LINK "
 			key_badges = ["Q", "SHF", "E"]
 		var pill_txt := link_prefix + hud._fire_link_lbl + extra_wing_hint
-		var pw := 192.0 if not extra_wing_hint.is_empty() else 112.0
-		var pill_y := (h - 24.0) if hud._input_hint_mode == "touch" else (tile_y - 18.0)
-		draw_rect(Rect2(cx - pw * 0.5, pill_y, pw, 15.0), SwUiTheme.BG_MATTE, true)
-		draw_rect(Rect2(cx - pw * 0.5, pill_y + 13.5, pw, 1.5), SwUiTheme.AMBER_ACCENT, true)
-		draw_string(font, Vector2(cx - pw * 0.5, pill_y + 11.0), pill_txt, HORIZONTAL_ALIGNMENT_CENTER, int(pw), 9, SwUiTheme.AMBER_SOFT)
+		var pw := (226.0 if is_mob_hud else 192.0) if not extra_wing_hint.is_empty() else (136.0 if is_mob_hud else 112.0)
+		var ph := 19.0 if is_mob_hud else 15.0
+		var pill_y := (h - (28.0 if is_mob_hud else 24.0)) if hud._input_hint_mode == "touch" else (tile_y - (21.0 if is_mob_hud else 18.0))
+		draw_rect(Rect2(cx - pw * 0.5, pill_y, pw, ph), SwUiTheme.BG_MATTE, true)
+		draw_rect(Rect2(cx - pw * 0.5, pill_y + ph - 1.5, pw, 1.5), SwUiTheme.AMBER_ACCENT, true)
+		draw_string(font, Vector2(cx - pw * 0.5, pill_y + (13.5 if is_mob_hud else 11.0)), pill_txt, HORIZONTAL_ALIGNMENT_CENTER, int(pw), 9 + mob_f, SwUiTheme.AMBER_SOFT)
 		if hud._input_hint_mode != "touch":
 			for si in range(3):
 				var sp_d: Dictionary = hud._ability_specs[si]

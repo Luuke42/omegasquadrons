@@ -357,7 +357,7 @@ class ReactorCoreTarget extends Node3D:
 		_vfx = p_vfx
 
 		var sg_path := "res://assets/env/cis_shield_generator.glb"
-		if FileAccess.file_exists(sg_path):
+		if ResourceLoader.exists(sg_path):
 			var packed := ResourceLoader.load(sg_path) as PackedScene
 			if packed != null:
 				var gen_mesh := packed.instantiate() as Node3D
@@ -487,7 +487,7 @@ static func _make_pbr_mat(col: Color, met: float = 0.72, rough: float = 0.38, em
 	return m
 
 static func _make_hull_mat(base_prefix: String, tint: Color, uv_scale: float, use_emit: bool, met: float, rough: float, emit_tint: Color = Color(0, 0, 0), emit_e: float = 0.0) -> Material:
-	if FileAccess.file_exists(base_prefix + "_albedo.jpg"):
+	if ResourceLoader.exists(base_prefix + "_albedo.jpg"):
 		return ShipCatalog.make_triplanar_pbr(base_prefix, tint, uv_scale, use_emit, met, rough, 1.35, emit_tint, emit_e)
 	return _make_pbr_mat(tint, met, rough, emit_tint, emit_e)
 
@@ -518,7 +518,7 @@ static func _apply_aniso_recursive(node: Node) -> void:
 		_apply_aniso_recursive(ch)
 
 static func _instantiate_exact_glb(path: String) -> Node3D:
-	if not FileAccess.file_exists(path):
+	if not ResourceLoader.exists(path):
 		return null
 	var packed := ResourceLoader.load(path) as PackedScene
 	if packed == null:
@@ -630,7 +630,7 @@ func _find_submesh(node: Node, name_sub: String) -> Node3D:
 	return null
 
 func _spawn_standing_vulture(parent: Node3D, pos: Vector3, yaw_deg: float, phase: float) -> void:
-	if not FileAccess.file_exists("res://assets/fotg/vulture.glb"):
+	if not ResourceLoader.exists("res://assets/fotg/vulture.glb"):
 		return
 	var vd := ShipCatalog.instantiate_glb("res://assets/fotg/vulture.glb", 26.0, yaw_deg, false)
 	vd.name = "StandingVulture"
@@ -736,7 +736,7 @@ func build_flyable_lucrehulk(
 			var ar := deg_to_rad(aat_ang)
 			var ax := sin(ar) * 456.0 * sf
 			var az := cos(ar) * 456.0
-			if FileAccess.file_exists("res://assets/fotg/aat.glb"):
+			if ResourceLoader.exists("res://assets/fotg/aat.glb"):
 				var aat := ShipCatalog.instantiate_glb("res://assets/fotg/aat.glb", 20.0, (-aat_ang * sf) + 180.0, false)
 				aat.position = Vector3(ax, -46.8, az)
 				CinemaFX._disable_shadow_recursive(aat)
@@ -926,7 +926,7 @@ func _build_lucrehulk_dock(
 	]
 	for ds in docked_specs:
 		var gp: String = str(ds[0])
-		if FileAccess.file_exists(gp):
+		if ResourceLoader.exists(gp):
 			var lh := ShipCatalog.instantiate_glb(gp, float(ds[1]), float(ds[3]))
 			lh.position = ds[2]
 			CinemaFX._disable_shadow_recursive(lh)
@@ -941,7 +941,7 @@ func _build_lucrehulk_dock(
 		["res://assets/fotg/venator.glb", 680.0, Vector3(-640.0, 90.0, -280.0), 152.0],
 		["res://assets/og/acclamator.glb", 620.0, Vector3(660.0, 40.0, -340.0), -148.0],
 	]:
-		if FileAccess.file_exists(str(es[0])):
+		if ResourceLoader.exists(str(es[0])):
 			var ship := ShipCatalog.instantiate_glb(str(es[0]), float(es[1]), float(es[3]))
 			ship.position = es[2]
 			CinemaFX._disable_shadow_recursive(ship)
@@ -969,7 +969,7 @@ func _build_fondor(root: Node3D, vfx: SpaceVFX) -> void:
 		# Docked cargo pod rows flanking outer shipyard gantry walls (clears |X| <= 281 hull)
 		for pi in range(3):
 			var gp := "res://assets/og/container_a.glb" if pi % 2 == 0 else "res://assets/og/container_i.glb"
-			if FileAccess.file_exists(gp):
+			if ResourceLoader.exists(gp):
 				var cpod := ShipCatalog.instantiate_glb(gp, 38.0, 90.0 * xf, false)
 				cpod.position = Vector3(xf * 308.0, -112.0, -260.0 + float(pi) * 260.0)
 				CinemaFX._disable_shadow_recursive(cpod)
@@ -999,7 +999,7 @@ func _build_fondor(root: Node3D, vfx: SpaceVFX) -> void:
 		["res://assets/og/golan3.glb", 360.0, Vector3(-480.0, -80.0, -1240.0), 18.0],
 		["res://assets/og/raider_corvette.glb", 185.0, Vector3(380.0, 90.0, -280.0), -138.0],
 	]:
-		if FileAccess.file_exists(str(st[0])):
+		if ResourceLoader.exists(str(st[0])):
 			var sn := ShipCatalog.instantiate_glb(str(st[0]), float(st[1]), float(st[3]))
 			sn.position = st[2]
 			CinemaFX._disable_shadow_recursive(sn)
@@ -1066,7 +1066,7 @@ func _build_star_forge(root: Node3D, vfx: SpaceVFX) -> void:
 	root.add_child(_star_forge_beam)
 	_orient_cyl(_star_forge_beam, star_pos, sf_pos)
 
-	if FileAccess.file_exists("res://assets/og/starforge.glb"):
+	if ResourceLoader.exists("res://assets/og/starforge.glb"):
 		var sf := ShipCatalog.instantiate_glb("res://assets/og/starforge.glb", 2150.0, 12.0)
 		sf.position = sf_pos
 		CinemaFX._disable_shadow_recursive(sf)
@@ -1079,7 +1079,7 @@ func _build_star_forge(root: Node3D, vfx: SpaceVFX) -> void:
 		["res://assets/og/centurion.glb", 720.0, Vector3(-480.0, 60.0, -340.0), 152.0],
 		["res://assets/og/ebon_hawk.glb", 38.0, Vector3(68.0, 118.0, 240.0), 16.0],
 	]:
-		if FileAccess.file_exists(str(ar[0])):
+		if ResourceLoader.exists(str(ar[0])):
 			var s := ShipCatalog.instantiate_glb(str(ar[0]), float(ar[1]), float(ar[3]))
 			s.position = ar[2]
 			CinemaFX._disable_shadow_recursive(s)
@@ -1106,7 +1106,7 @@ func _build_geonosis_rings(root: Node3D, vfx: SpaceVFX, tumbling_asteroids: Arra
 
 	var cis_escort_pos: Vector3 = Vector3(-540.0, 290.0, -780.0)
 	var cis_frigate_glb: String = "res://assets/og/cis_missile_frigate.glb"
-	if FileAccess.file_exists(cis_frigate_glb):
+	if ResourceLoader.exists(cis_frigate_glb):
 		var cfrig: Node3D = ShipCatalog.instantiate_glb(cis_frigate_glb, 480.0, -24.0)
 		cfrig.position = cis_escort_pos
 		CinemaFX._disable_shadow_recursive(cfrig)
@@ -1125,7 +1125,7 @@ func _build_geonosis_rings(root: Node3D, vfx: SpaceVFX, tumbling_asteroids: Arra
 	rng.seed = 2202
 	for i in range(44):
 		var gp: String = ast_glbs[i % ast_glbs.size()]
-		if not FileAccess.file_exists(gp):
+		if not ResourceLoader.exists(gp):
 			continue
 		var ext: float = 118.0 if i % 6 == 0 else (68.0 if i % 3 == 0 else 34.0)
 		var an := ShipCatalog.instantiate_glb(gp, ext, rng.randf_range(0.0, 360.0))
@@ -1162,7 +1162,7 @@ func _build_mustafar(surface_root: Node3D, vfx: SpaceVFX, perch_ctrl: VulturePer
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1919
 	var mine_xz := Vector2(-180.0, -680.0)
-	if FileAccess.file_exists("res://assets/env/mustafar_volcanic_crags.glb"):
+	if ResourceLoader.exists("res://assets/env/mustafar_volcanic_crags.glb"):
 		# 2 hero obsidian-basalt massifs flanking the Klegger Corp Mining Complex canyon
 		for hcr in [
 			[Vector2(-435.0, -625.0), 220.0, 32.0],
@@ -1193,7 +1193,7 @@ func _build_mustafar(surface_root: Node3D, vfx: SpaceVFX, perch_ctrl: VulturePer
 			CollisionBaker.attach_mesh_colliders(crag, 2, false, 3.0)
 
 	# Episode III Klegger Corp Mustafar Mining Complex + twin lava collector arms
-	if FileAccess.file_exists("res://assets/env/mustafar_mining_complex.glb"):
+	if ResourceLoader.exists("res://assets/env/mustafar_mining_complex.glb"):
 		var mine := ShipCatalog.instantiate_glb("res://assets/env/mustafar_mining_complex.glb", 320.0, -14.0, false)
 		mine.name = "MustafarMiningComplex"
 		var maabb := ShipCatalog._calc_aabb(mine)
@@ -1217,7 +1217,7 @@ func _build_mustafar(surface_root: Node3D, vfx: SpaceVFX, perch_ctrl: VulturePer
 		Color(0.08, 0.03, 0.03), Color(0.22, 0.06, 0.03), Color(1.0, 0.36, 0.06), 120.0, 0.85
 	))
 	var mustafar_dread_glb: String = "res://assets/fotg/dreadnaught.glb"
-	if FileAccess.file_exists(mustafar_dread_glb):
+	if ResourceLoader.exists(mustafar_dread_glb):
 		var mdread: Node3D = ShipCatalog.instantiate_glb(mustafar_dread_glb, 580.0, 26.0)
 		mdread.position = Vector3(-480.0, 390.0, -1080.0)
 		CinemaFX._disable_shadow_recursive(mdread)
@@ -1299,7 +1299,7 @@ func _build_vong_coruscant(root: Node3D, vfx: SpaceVFX) -> void:
 		["res://assets/og/vong_station.glb", 520.0, Vector3(740.0, 340.0, -1520.0), 8.0],
 		["res://assets/fotg/mc40.glb", 460.0, Vector3(-460.0, 110.0, -120.0), 156.0],
 	]:
-		if FileAccess.file_exists(str(ar[0])):
+		if ResourceLoader.exists(str(ar[0])):
 			var sn := ShipCatalog.instantiate_glb(str(ar[0]), float(ar[1]), float(ar[3]))
 			sn.position = ar[2]
 			CinemaFX._disable_shadow_recursive(sn)
@@ -1447,7 +1447,7 @@ static func _build_fallback_snow_pine_mesh() -> ArrayMesh:
 	return out
 
 static func _extract_pine_mesh_info(glb_path: String) -> Dictionary:
-	if FileAccess.file_exists(glb_path):
+	if ResourceLoader.exists(glb_path):
 		var packed := ResourceLoader.load(glb_path) as PackedScene
 		if packed != null:
 			var inst := packed.instantiate() as Node3D
@@ -1503,7 +1503,7 @@ func _build_starkiller_base(
 		[Vector3(20.0, 0.0, -2340.0), 2240.0, 6.0],
 	]
 	for ps in peak_specs:
-		if FileAccess.file_exists("res://assets/env/alpine_glarus.glb"):
+		if ResourceLoader.exists("res://assets/env/alpine_glarus.glb"):
 			var pp: Vector3 = ps[0] as Vector3
 			var pext: float = float(ps[1])
 			var peak: Node3D = ShipCatalog.instantiate_glb("res://assets/env/alpine_glarus.glb", pext, float(ps[2]), false)
@@ -1719,7 +1719,7 @@ func set_starkiller_drain_fx(drain_t: float) -> void:
 			vc._base_energy = lerpf(6.5, 20.0, t)
 
 func _build_supremacy_dqar(root: Node3D, vfx: SpaceVFX) -> void:
-	if FileAccess.file_exists("res://assets/og/supremacy.glb"):
+	if ResourceLoader.exists("res://assets/og/supremacy.glb"):
 		var sup := ShipCatalog.instantiate_glb("res://assets/og/supremacy.glb", 2900.0, -12.0)
 		sup.position = Vector3(0.0, 125.0, -1560.0)
 		CinemaFX._disable_shadow_recursive(sup)
@@ -1731,7 +1731,7 @@ func _build_supremacy_dqar(root: Node3D, vfx: SpaceVFX) -> void:
 		Vector3(-780.0, -35.0, -800.0),
 		Vector3(780.0, 45.0, -820.0),
 	]:
-		if FileAccess.file_exists("res://assets/og/finalizer.glb"):
+		if ResourceLoader.exists("res://assets/og/finalizer.glb"):
 			var fn := ShipCatalog.instantiate_glb("res://assets/og/finalizer.glb", 820.0, -14.0 if ep.x > 0.0 else 14.0)
 			fn.position = ep
 			CinemaFX._disable_shadow_recursive(fn)
@@ -1772,7 +1772,7 @@ func _build_exegol(surface_root: Node3D, vfx: SpaceVFX) -> void:
 		var yp := 80.0 + float(row_i) * 165.0 + rng.randf_range(-28.0, 28.0)
 		var zp := -780.0 - float(row_i) * 620.0 - rng.randf_range(0.0, 120.0)
 		var glb := "res://assets/fotg/isd.glb" if i % 2 == 0 else "res://assets/og/finalizer.glb"
-		if FileAccess.file_exists(glb):
+		if ResourceLoader.exists(glb):
 			var sd := ShipCatalog.instantiate_glb(glb, 640.0, 0.0)
 			sd.position = Vector3(xp, yp, zp)
 			CinemaFX._disable_shadow_recursive(sd)

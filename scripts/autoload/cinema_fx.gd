@@ -3381,7 +3381,7 @@ func clear_tex_cache() -> void:
 func _load_tex(p: String) -> Texture2D:
 	if _tex_cache.has(p):
 		return _tex_cache[p] as Texture2D
-	if FileAccess.file_exists(p):
+	if ResourceLoader.exists(p):
 		var res = ResourceLoader.load(p)
 		if res is Texture2D:
 			_tex_cache[p] = res

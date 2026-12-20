@@ -1,7 +1,7 @@
 extends Node
 
 # Persistent state, flight settings, 2-player splitscreen config & multiplayer room context
-# for Omega Squadrons (v0.16.4). Strictly 7-bit ASCII.
+# for Omega Squadrons (v0.16.5). Strictly 7-bit ASCII.
 
 signal active_input_mode_changed(new_mode: String)
 signal mobile_settings_changed()
@@ -9,11 +9,12 @@ signal mobile_settings_changed()
 const SETTINGS_PATH: String = "user://settings.cfg"
 const INPUT_DEVICE_IDS: Array[String] = ["kbm", "kb2", "pad0", "pad1", "pad2", "pad3"]
 
-var app_version: String = "0.16.4"
+var app_version: String = "0.16.5"
 var fullscreen_enabled: bool = true
 var mobile_preview_enabled: bool = false
 var mobile_control_mode: String = "auto" # "auto", "touch", "gamepad"
 var mobile_gfx_quality: String = "balanced" # "performance", "balanced", "high"
+var mobile_ui_scale_mode: String = "auto" # "auto", "125", "150", "175", "100"
 var active_input_mode: String = "kbm" # "touch", "gamepad", "kbm"
 var _last_gamepad_activity_ms: int = 0
 var _simulated_gamepad_override: int = -1 # -1 = auto real hardware, 0 = force disconnected, 1 = force connected
@@ -62,8 +63,11 @@ func _ready() -> void:
 	load_settings()
 	if not Input.joy_connection_changed.is_connected(_on_joy_connection_changed):
 		Input.joy_connection_changed.connect(_on_joy_connection_changed)
+	if get_tree() != null and get_tree().root != null and not get_tree().root.size_changed.is_connected(apply_mobile_ui_scale):
+		get_tree().root.size_changed.connect(apply_mobile_ui_scale)
 	_recompute_active_input_mode(false)
 	call_deferred("apply_window_mode")
+	call_deferred("apply_mobile_ui_scale")
 
 func apply_window_mode() -> void:
 	if OS.has_feature("android") or OS.has_feature("ios"):
@@ -200,6 +204,71 @@ func get_mobile_gfx_label() -> String:
 	if mobile_gfx_quality == "high":
 		return "HIGH"
 	return "BALANCED"
+
+func get_effective_mobile_ui_scale() -> float:
+	if not is_mobile_platform() or VRManager.is_vr_or_preview():
+		return 1.0
+	var raw_scale: float = 1.52
+	if mobile_ui_scale_mode == "100":
+		raw_scale = 1.0
+	elif mobile_ui_scale_mode == "125":
+		raw_scale = 1.25
+	elif mobile_ui_scale_mode == "150":
+		raw_scale = 1.50
+	elif mobile_ui_scale_mode == "175":
+		raw_scale = 1.65
+	else:
+		if mobile_preview_enabled and not OS.has_feature("android") and not OS.has_feature("ios"):
+			raw_scale = 1.52
+		else:
+			var sz: Vector2i = DisplayServer.screen_get_size()
+			var dpi: int = DisplayServer.screen_get_dpi()
+			if dpi <= 0:
+				dpi = 400
+			if sz.x > 0 and sz.y > 0:
+				var diag_in: float = sqrt(float(sz.x) * float(sz.x) + float(sz.y) * float(sz.y)) / float(dpi)
+				if diag_in <= 7.2:
+					raw_scale = 1.52
+				elif diag_in <= 9.5:
+					raw_scale = 1.30
+				else:
+					raw_scale = 1.15
+			else:
+				raw_scale = 1.52
+	var ws: Vector2i = DisplayServer.window_get_size()
+	if ws.x < 100 or ws.y < 100:
+		ws = Vector2i(1600, 900)
+	var aspect: float = maxf(1.33, float(ws.x) / maxf(1.0, float(ws.y)))
+	var max_h_scale: float = 900.0 / 540.0
+	var max_w_scale: float = (900.0 * aspect) / 960.0
+	return clampf(raw_scale, 1.0, minf(1.65, minf(max_h_scale, max_w_scale)))
+
+func apply_mobile_ui_scale() -> void:
+	if get_tree() == null or get_tree().root == null:
+		return
+	get_tree().root.content_scale_factor = get_effective_mobile_ui_scale()
+
+func get_mobile_ui_scale_label() -> String:
+	var pct: int = int(round(get_effective_mobile_ui_scale() * 100.0))
+	if mobile_ui_scale_mode == "auto":
+		return "AUTO (%d%%)" % pct
+	return "%d%%" % pct
+
+func cycle_mobile_ui_scale_mode() -> String:
+	if mobile_ui_scale_mode == "auto":
+		mobile_ui_scale_mode = "125"
+	elif mobile_ui_scale_mode == "125":
+		mobile_ui_scale_mode = "150"
+	elif mobile_ui_scale_mode == "150":
+		mobile_ui_scale_mode = "175"
+	elif mobile_ui_scale_mode == "175":
+		mobile_ui_scale_mode = "100"
+	else:
+		mobile_ui_scale_mode = "auto"
+	apply_mobile_ui_scale()
+	save_settings()
+	mobile_settings_changed.emit()
+	return mobile_ui_scale_mode
 
 func cycle_mobile_control_mode() -> String:
 	if mobile_control_mode == "auto":
@@ -345,6 +414,8 @@ func load_settings() -> void:
 	mobile_control_mode = mcm if (mcm == "auto" or mcm == "touch" or mcm == "gamepad") else "auto"
 	var mgfx := str(cfg.get_value("mobile", "gfx_quality", "balanced"))
 	mobile_gfx_quality = mgfx if (mgfx == "performance" or mgfx == "balanced" or mgfx == "high") else "balanced"
+	var mus := str(cfg.get_value("mobile", "ui_scale_mode", "auto"))
+	mobile_ui_scale_mode = mus if (mus == "auto" or mus == "125" or mus == "150" or mus == "175" or mus == "100") else "auto"
 	fullscreen_enabled = bool(cfg.get_value("display", "fullscreen_enabled", true))
 
 func save_settings() -> void:
@@ -367,6 +438,7 @@ func save_settings() -> void:
 	cfg.set_value("mp", "round_seconds", mp_round_seconds)
 	cfg.set_value("mobile", "control_mode", mobile_control_mode)
 	cfg.set_value("mobile", "gfx_quality", mobile_gfx_quality)
+	cfg.set_value("mobile", "ui_scale_mode", mobile_ui_scale_mode)
 	cfg.save(SETTINGS_PATH)
 
 func go_to(scene_path: String) -> void:

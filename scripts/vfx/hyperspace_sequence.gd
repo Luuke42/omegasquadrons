@@ -886,7 +886,7 @@ func _build_status_ui() -> void:
 	_status_root.add_child(_status_bar_fill)
 
 func _start_tunnel_audio() -> void:
-	if not FileAccess.file_exists(TUNNEL_SFX_PATH):
+	if not ResourceLoader.exists(TUNNEL_SFX_PATH):
 		return
 	var res := ResourceLoader.load(TUNNEL_SFX_PATH)
 	if not (res is AudioStream):
@@ -969,7 +969,7 @@ func _process(delta: float) -> void:
 			_burst_t = 0.0
 			if not _exit_sfx_played:
 				_exit_sfx_played = true
-				if FileAccess.file_exists(EXIT_SFX_PATH):
+				if ResourceLoader.exists(EXIT_SFX_PATH):
 					FlightAudio.play_sfx("hyperspace_exit", -6.5)
 	else:
 		_burst_t += delta

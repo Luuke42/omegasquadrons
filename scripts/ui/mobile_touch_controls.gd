@@ -122,7 +122,7 @@ func _compute_layout() -> Dictionary:
 	var stick_home := Vector2(clampf(w * 0.165, 132.0, 210.0), h - clampf(h * 0.255, 118.0, 175.0))
 	var thr_rect := Rect2(16.0, clampf(h * 0.24, 96.0, 180.0), 38.0, clampf(h * 0.48, 220.0, 340.0))
 	var roll_y: float = h - 46.0
-	var roll_w: float = 64.0
+	var roll_w: float = 70.0
 	var roll_h: float = 34.0
 	var roll_l_rect := Rect2(stick_home.x - roll_w - 6.0, roll_y, roll_w, roll_h)
 	var roll_r_rect := Rect2(stick_home.x + 6.0, roll_y, roll_w, roll_h)
@@ -137,11 +137,11 @@ func _compute_layout() -> Dictionary:
 		Vector2(fire_c.x + r_arc * 0.14, fire_c.y - r_arc * 1.04),
 	]
 
-	var pill_w: float = 72.0
-	var pill_h: float = 30.0
+	var pill_w: float = 78.0
+	var pill_h: float = 34.0
 	var rx: float = w - pill_w - 16.0
 	var rx2: float = rx - pill_w - 8.0
-	var py0: float = 78.0
+	var py0: float = 66.0
 	var util_pills: Array[Dictionary] = [
 		{"id": "zoom", "label": "ZOOM", "rect": Rect2(rx, py0, pill_w, pill_h)},
 		{"id": "link", "label": "LINK", "rect": Rect2(rx2, py0, pill_w, pill_h)},
@@ -167,9 +167,9 @@ func _compute_layout() -> Dictionary:
 
 func _in_excluded_hud_zone(pos: Vector2, g: Dictionary) -> bool:
 	var w: float = float(g["w"])
-	if pos.y < 82.0:
+	if pos.y < 62.0:
 		return true
-	if pos.x > w - 460.0 and pos.y < 76.0:
+	if pos.x > w - 410.0 and pos.y < 64.0:
 		return true
 	return false
 
@@ -392,8 +392,8 @@ class _TouchOverlayCanvas extends Control:
 		# Agility sweet-spot marker (~52% throttle => frac = 0.40)
 		var sweet_y := thr_rect.position.y + thr_rect.size.y * (1.0 - 0.40)
 		draw_line(Vector2(thr_rect.position.x - 3.0, sweet_y), Vector2(thr_rect.position.x + thr_rect.size.x + 3.0, sweet_y), SwUiTheme.AMBER_ACCENT, 1.5)
-		draw_string(font, Vector2(thr_rect.position.x - 4.0, thr_rect.position.y - 8.0), "THR", HORIZONTAL_ALIGNMENT_CENTER, int(thr_rect.size.x + 8.0), 10, SwUiTheme.AMBER_SOFT)
-		draw_string(font, Vector2(thr_rect.position.x - 6.0, thr_rect.position.y + thr_rect.size.y + 14.0), "%d%%" % int(round(ctrl._out_throttle * 100.0)), HORIZONTAL_ALIGNMENT_CENTER, int(thr_rect.size.x + 12.0), 9, SwUiTheme.HOLO_WHITE)
+		draw_string(font, Vector2(thr_rect.position.x - 4.0, thr_rect.position.y - 8.0), "THR", HORIZONTAL_ALIGNMENT_CENTER, int(thr_rect.size.x + 8.0), 12, SwUiTheme.AMBER_SOFT)
+		draw_string(font, Vector2(thr_rect.position.x - 6.0, thr_rect.position.y + thr_rect.size.y + 15.0), "%d%%" % int(round(ctrl._out_throttle * 100.0)), HORIZONTAL_ALIGNMENT_CENTER, int(thr_rect.size.x + 12.0), 11, SwUiTheme.HOLO_WHITE)
 
 		# 2. Virtual Flight Stick (floating origin when touched, anchored home when idle)
 		var s_rad: float = float(g["stick_rad"])
@@ -418,8 +418,8 @@ class _TouchOverlayCanvas extends Control:
 		# 3. Roll L / Roll R Buttons
 		var rl: Rect2 = g["roll_l_rect"]
 		var rr: Rect2 = g["roll_r_rect"]
-		_draw_pill(rl, "< ROLL", ctrl._roll_l_finger != -1, SwUiTheme.AMBER_ACCENT, font, 10)
-		_draw_pill(rr, "ROLL >", ctrl._roll_r_finger != -1, SwUiTheme.AMBER_ACCENT, font, 10)
+		_draw_pill(rl, "< ROLL", ctrl._roll_l_finger != -1, SwUiTheme.AMBER_ACCENT, font, 12)
+		_draw_pill(rr, "ROLL >", ctrl._roll_r_finger != -1, SwUiTheme.AMBER_ACCENT, font, 12)
 
 		# 4. Primary FIRE Trigger
 		var fire_c: Vector2 = g["fire_c"]
@@ -429,7 +429,7 @@ class _TouchOverlayCanvas extends Control:
 		draw_circle(fire_c, fire_r, Color(f_col.r * 0.38, f_col.g * 0.14, f_col.b * 0.14, 0.74) if f_on else Color(SwUiTheme.BG_MATTE.r, SwUiTheme.BG_MATTE.g, SwUiTheme.BG_MATTE.b, 0.60))
 		draw_arc(fire_c, fire_r, 0.0, TAU, 40, f_col, 2.6 if f_on else 1.8, true)
 		draw_arc(fire_c, fire_r - 7.0, 0.0, TAU, 32, Color(1.0, 1.0, 1.0, 0.28), 1.0, true)
-		draw_string(font, fire_c + Vector2(-fire_r, 5.0), "FIRE", HORIZONTAL_ALIGNMENT_CENTER, int(fire_r * 2.0), 14, SwUiTheme.HOLO_WHITE)
+		draw_string(font, fire_c + Vector2(-fire_r, 6.0), "FIRE", HORIZONTAL_ALIGNMENT_CENTER, int(fire_r * 2.0), 16, SwUiTheme.HOLO_WHITE)
 
 		# 5. 3 Ship Ability Arc Buttons
 		var ab_centers: Array = g["ab_centers"]
@@ -462,7 +462,7 @@ class _TouchOverlayCanvas extends Control:
 			elif raw_lbl == "REPAI":
 				raw_lbl = "RPAIR"
 			var disp := raw_lbl if ready else "%.0fs" % ceilf(cd_v)
-			draw_string(font, ac + Vector2(-ab_r, 4.0), disp, HORIZONTAL_ALIGNMENT_CENTER, int(ab_r * 2.0), 9, SwUiTheme.HOLO_WHITE if ready else SwUiTheme.TEXT_MUTED)
+			draw_string(font, ac + Vector2(-ab_r, 4.5), disp, HORIZONTAL_ALIGNMENT_CENTER, int(ab_r * 2.0), 11, SwUiTheme.HOLO_WHITE if ready else SwUiTheme.TEXT_MUTED)
 
 		# 6. Right-Upper Utility Pills
 		var utils: Array = g["util_pills"]
@@ -486,11 +486,11 @@ class _TouchOverlayCanvas extends Control:
 					active_u = p.is_free_orbit_active()
 				elif uid == "wings":
 					active_u = bool(p.get("_wings_folded"))
-			_draw_pill(ur, lbl, active_u, SwUiTheme.AMBER_ACCENT, font, 10)
+			_draw_pill(ur, lbl, active_u, SwUiTheme.AMBER_ACCENT, font, 12)
 
 	func _draw_pill(r: Rect2, text: String, active: bool, col: Color, font: Font, fsz: int) -> void:
 		var bg := SwUiTheme.BG_MATTE_ACTIVE if active else Color(SwUiTheme.BG_MATTE.r, SwUiTheme.BG_MATTE.g, SwUiTheme.BG_MATTE.b, 0.64)
 		draw_rect(r, bg, true)
 		var bar_col := col if active else Color(1.0, 1.0, 1.0, 0.28)
 		draw_rect(Rect2(r.position.x, r.position.y, 2.5 if active else 1.5, r.size.y), bar_col, true)
-		draw_string(font, Vector2(r.position.x + 2.0, r.position.y + r.size.y * 0.5 + 4.0), text, HORIZONTAL_ALIGNMENT_CENTER, int(r.size.x - 4.0), fsz, SwUiTheme.HOLO_WHITE if active else SwUiTheme.TEXT_SOFT)
+		draw_string(font, Vector2(r.position.x + 2.0, r.position.y + r.size.y * 0.5 + float(fsz) * 0.36), text, HORIZONTAL_ALIGNMENT_CENTER, int(r.size.x - 4.0), fsz, SwUiTheme.HOLO_WHITE if active else SwUiTheme.TEXT_SOFT)

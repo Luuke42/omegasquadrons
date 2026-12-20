@@ -220,7 +220,7 @@ func add_perched_vulture(
 ) -> Node3D:
 	if parent_hull == null or not is_instance_valid(parent_hull):
 		return null
-	if not FileAccess.file_exists("res://assets/fotg/vulture.glb"):
+	if not ResourceLoader.exists("res://assets/fotg/vulture.glb"):
 		return null
 
 	var use_sid := ship_id if (ship_id == "vulture" or ship_id == "vulture_tpm") else "vulture"

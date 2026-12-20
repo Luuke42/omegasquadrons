@@ -304,7 +304,7 @@ func _build_exit_dome_and_light() -> void:
 	_player.add_child(_entry_light)
 
 func _play_exit_sfx(vol_db: float) -> void:
-	if FileAccess.file_exists(EXIT_SFX_PATH):
+	if ResourceLoader.exists(EXIT_SFX_PATH):
 		FlightAudio.play_sfx("hyperspace_exit", vol_db)
 	FlightAudio.play_stinger("hyperspace_arrival", -5.5)
 
@@ -401,10 +401,10 @@ func _spawn_escort_wingmen(is_preview: bool) -> void:
 
 func _resolve_cap_glb(filename: String) -> String:
 	var p_fotg := "res://assets/fotg/" + filename
-	if FileAccess.file_exists(p_fotg):
+	if ResourceLoader.exists(p_fotg):
 		return p_fotg
 	var p_og := "res://assets/og/" + filename
-	if FileAccess.file_exists(p_og):
+	if ResourceLoader.exists(p_og):
 		return p_og
 	return ""
 

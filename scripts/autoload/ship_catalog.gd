@@ -553,7 +553,7 @@ func instantiate_cockpit(ship_id: String) -> Node3D:
 	var packed: PackedScene = null
 	if _scene_cache.has(path):
 		packed = _scene_cache[path] as PackedScene
-	elif FileAccess.file_exists(path):
+	elif ResourceLoader.exists(path):
 		var res = ResourceLoader.load(path)
 		if res is PackedScene:
 			packed = res as PackedScene
@@ -580,7 +580,7 @@ func clear_scene_cache() -> void:
 func _load_pbr_tex(path: String) -> Texture2D:
 	if _pbr_tex_cache.has(path):
 		return _pbr_tex_cache[path] as Texture2D
-	if FileAccess.file_exists(path):
+	if ResourceLoader.exists(path):
 		var res = ResourceLoader.load(path)
 		if res is Texture2D:
 			_pbr_tex_cache[path] = res
@@ -606,7 +606,10 @@ func _derive_normal_from_albedo(tex: Texture2D, strength: float = 2.5) -> Textur
 		return null
 	var work := img.duplicate() as Image
 	if work.is_compressed():
-		work.decompress()
+		if SquadronState.is_mobile_platform():
+			return null
+		if work.decompress() != OK:
+			return null
 	work.convert(Image.FORMAT_RGB8)
 	var w := work.get_width()
 	var h := work.get_height()
@@ -770,7 +773,7 @@ func instantiate_glb(path: String, extent: float, rot_y_deg: float = 0.0, with_e
 	var packed: PackedScene = null
 	if _scene_cache.has(path):
 		packed = _scene_cache[path]
-	elif FileAccess.file_exists(path):
+	elif ResourceLoader.exists(path):
 		var res = ResourceLoader.load(path)
 		if res is PackedScene:
 			packed = res
@@ -807,7 +810,7 @@ func instantiate_glb(path: String, extent: float, rot_y_deg: float = 0.0, with_e
 	return root
 
 func apply_albedo_skin(node: Node, tex_path: String, tint: Color = Color(1.0, 1.0, 1.0)) -> void:
-	if not FileAccess.file_exists(tex_path):
+	if not ResourceLoader.exists(tex_path):
 		return
 	var tex := ResourceLoader.load(tex_path) as Texture2D
 	if tex == null:
@@ -950,13 +953,13 @@ func _apply_livery_textures(node: Node, liv_id: String) -> void:
 	var single_p := "res://assets/liveries/%s.png" % liv_id
 	var hull_p := "res://assets/liveries/%s_hull.png" % liv_id
 	var wing_p := "res://assets/liveries/%s_wing.png" % liv_id
-	var t_single := _load_pbr_tex(single_p) if FileAccess.file_exists(single_p) else null
-	var t_hull := _load_pbr_tex(hull_p) if FileAccess.file_exists(hull_p) else null
-	var t_wing := _load_pbr_tex(wing_p) if FileAccess.file_exists(wing_p) else null
+	var t_single := _load_pbr_tex(single_p) if ResourceLoader.exists(single_p) else null
+	var t_hull := _load_pbr_tex(hull_p) if ResourceLoader.exists(hull_p) else null
+	var t_wing := _load_pbr_tex(wing_p) if ResourceLoader.exists(wing_p) else null
 	_apply_livery_rec(node, t_single, t_hull, t_wing)
 	if liv_id == "eta2_ahsoka":
 		var r7_p := "res://assets/liveries/eta2_ahsoka_r7.png"
-		var t_r7 := _load_pbr_tex(r7_p) if FileAccess.file_exists(r7_p) else null
+		var t_r7 := _load_pbr_tex(r7_p) if ResourceLoader.exists(r7_p) else null
 		_apply_ahsoka_r7_rec(node, t_r7, false)
 
 func _apply_livery_rec(node: Node, t_single: Texture2D, t_hull: Texture2D, t_wing: Texture2D) -> void:
