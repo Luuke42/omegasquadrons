@@ -1,6 +1,8 @@
 class_name FlightHUD
 extends CanvasLayer
 
+const _HudIcons := preload("res://scripts/ui/sw_hud_icons.gd")
+
 # Order42 / Battlefront II (2017) Vector Flight HUD + Pause/Settings + 6v6 Scoreboard & Rotation.
 # ZERO trick-name or combo-line overlays anywhere over gameplay! Strictly 7-bit ASCII.
 
@@ -129,6 +131,10 @@ var _respawn_focus_btn: Button = null
 var _last_fs_state: bool = false
 
 func _ready() -> void:
+	# Self-heal SwUiTheme in ResourceCache if updated live via an older base APK's OtaBoot
+	var sw_chk: Variant = ResourceLoader.load("res://scripts/ui/sw_ui_theme.gd")
+	if sw_chk != null and not sw_chk.has_method("draw_hud_icon"):
+		ResourceLoader.load("res://scripts/ui/sw_ui_theme.gd", "", ResourceLoader.CACHE_MODE_IGNORE)
 	layer = 20
 	# Update HUD strictly AFTER PlayerStarfighter (-10), AI (-8), HyperspaceArrival (-5), and scene (5)
 	process_priority = 10
@@ -1371,7 +1377,7 @@ class _SwHudIconBtn extends Button:
 			col = SwUiTheme.HOLO_WHITE
 		elif icon_kind != "pause":
 			col = SwUiTheme.TEXT_SOFT
-		SwUiTheme.draw_hud_icon(self, icon_kind, size * 0.5, icon_radius, col, icon_state)
+		_HudIcons.draw_hud_icon(self, icon_kind, size * 0.5, icon_radius, col, icon_state)
 
 
 class _SwOverlayHeader extends Control:
@@ -1441,7 +1447,7 @@ class _Order42Canvas extends Control:
 		var ic_c := Vector2(div_x + (x0 + tw - div_x) * 0.5, y0 + (th - 3.0) * 0.5)
 		var ic_k: String = _resolve_tile_icon(lbl)
 		var ic_col: Color = SwUiTheme.HOLO_WHITE if (ready or active) else SwUiTheme.TEXT_MUTED
-		SwUiTheme.draw_hud_icon(self, ic_k, ic_c, minf(th * 0.28, 8.5), ic_col, 0)
+		_HudIcons.draw_hud_icon(self, ic_k, ic_c, minf(th * 0.28, 8.5), ic_col, 0)
 		if not ready and not active and cd_secs > 0.05:
 			draw_string(font, Vector2(x0 + tw - 22.0, y0 + 14.0), "%d" % int(ceilf(cd_secs)), HORIZONTAL_ALIGNMENT_RIGHT, 17, 9, SwUiTheme.HOLO_WHITE)
 		var bw := tw - 10.0
@@ -1614,7 +1620,7 @@ class _Order42Canvas extends Control:
 					draw_polyline(PackedVector2Array([sp + Vector2(-szb, szb - b), sp + Vector2(-szb, szb), sp + Vector2(-szb + b, szb)]), lc, 2.0)
 					draw_polyline(PackedVector2Array([sp + Vector2(szb - b, szb), sp + Vector2(szb, szb), sp + Vector2(szb, szb - b)]), lc, 2.0)
 					if locked:
-						SwUiTheme.draw_hud_icon(self, "lock", sp + Vector2(0.0, -szb - 10.0), 6.0, Color(1.0, 0.36, 0.30), 0)
+						_HudIcons.draw_hud_icon(self, "lock", sp + Vector2(0.0, -szb - 10.0), 6.0, Color(1.0, 0.36, 0.30), 0)
 
 			for c in hud._contacts:
 				if not (c is Dictionary) or str(c.get("team", "")) != "enemy":
@@ -1676,7 +1682,7 @@ class _Order42Canvas extends Control:
 			var pu_x := cx - pu_w * 0.5
 			draw_rect(Rect2(pu_x, cy + 44, pu_w, pu_h), SwUiTheme.BG_MATTE, true)
 			draw_rect(Rect2(pu_x, cy + 44 + pu_h - 2.0, pu_w, 2.0), Color(SwUiTheme.ALERT_RED.r, SwUiTheme.ALERT_RED.g, SwUiTheme.ALERT_RED.b, wp), true)
-			SwUiTheme.draw_hud_icon(self, "pull_up", Vector2(cx, cy + 44 + pu_h * 0.46), 11.0 if is_mob_hud else 9.5, Color(SwUiTheme.ALERT_RED.r, SwUiTheme.ALERT_RED.g, SwUiTheme.ALERT_RED.b, 0.72 + wp * 0.28), 0)
+			_HudIcons.draw_hud_icon(self, "pull_up", Vector2(cx, cy + 44 + pu_h * 0.46), 11.0 if is_mob_hud else 9.5, Color(SwUiTheme.ALERT_RED.r, SwUiTheme.ALERT_RED.g, SwUiTheme.ALERT_RED.b, 0.72 + wp * 0.28), 0)
 
 		# Compact top-right combat killfeed (strictly NO trick/combo overlays!)
 		var kf_w := 334.0 if is_mob_hud else 302.0
@@ -1742,12 +1748,12 @@ class _Order42Canvas extends Control:
 			draw_rect(Rect2(cx - pw * 0.5, pill_y, pw, ph), SwUiTheme.BG_MATTE, true)
 			draw_rect(Rect2(cx - pw * 0.5, pill_y + ph - 1.5, pw, 1.5), SwUiTheme.AMBER_ACCENT, true)
 			if show_wing_icon:
-				SwUiTheme.draw_hud_icon(self, "link", Vector2(cx - pw * 0.24, pill_y + ph * 0.48), 7.5 if is_mob_hud else 6.8, SwUiTheme.AMBER_SOFT, link_state)
+				_HudIcons.draw_hud_icon(self, "link", Vector2(cx - pw * 0.24, pill_y + ph * 0.48), 7.5 if is_mob_hud else 6.8, SwUiTheme.AMBER_SOFT, link_state)
 				draw_line(Vector2(cx, pill_y + 4.0), Vector2(cx, pill_y + ph - 5.0), Color(1.0, 1.0, 1.0, 0.20), 1.0)
 				var wf_st: int = 1 if (hud._player != null and is_instance_valid(hud._player) and bool(hud._player.get("_wings_folded"))) else 0
-				SwUiTheme.draw_hud_icon(self, "wings", Vector2(cx + pw * 0.24, pill_y + ph * 0.48), 7.2 if is_mob_hud else 6.5, SwUiTheme.AMBER_SOFT, wf_st)
+				_HudIcons.draw_hud_icon(self, "wings", Vector2(cx + pw * 0.24, pill_y + ph * 0.48), 7.2 if is_mob_hud else 6.5, SwUiTheme.AMBER_SOFT, wf_st)
 			else:
-				SwUiTheme.draw_hud_icon(self, "link", Vector2(cx, pill_y + ph * 0.48), 7.8 if is_mob_hud else 7.0, SwUiTheme.AMBER_SOFT, link_state)
+				_HudIcons.draw_hud_icon(self, "link", Vector2(cx, pill_y + ph * 0.48), 7.8 if is_mob_hud else 7.0, SwUiTheme.AMBER_SOFT, link_state)
 			if hud._input_hint_mode != "touch":
 				for si in range(3):
 					var sp_d: Dictionary = hud._ability_specs[si]

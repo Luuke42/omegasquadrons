@@ -76,6 +76,8 @@ const MAX_SWEEP_DIST_SQ: float = 260.0 * 260.0
 
 static var _trimesh_cache: Dictionary = {}
 static var _sphere_pool: Dictionary = {}
+static var defer_active: bool = false
+static var defer_queue: Array[Dictionary] = []
 
 static func _script_file_of(node: Node) -> String:
 	var scr: Script = node.get_script() as Script
@@ -235,6 +237,9 @@ static func attach_mesh_colliders(root: Node3D, layer_mask: int = 2, dynamic_bod
 	var created: Array[Node3D] = []
 	if root == null or not is_instance_valid(root):
 		return created
+	if defer_active:
+		defer_queue.append_array(collect_bake_jobs(root, layer_mask, dynamic_body, min_extent))
+		return created
 
 	var stack: Array[Node] = [root]
 	while not stack.is_empty():
@@ -282,6 +287,108 @@ static func attach_mesh_colliders(root: Node3D, layer_mask: int = 2, dynamic_bod
 			stack.append(ch)
 
 	return created
+
+static func collect_bake_jobs(root: Node3D, layer_mask: int = 2, dynamic_body: bool = false, min_extent: float = 2.5, include_capitals: bool = false) -> Array[Dictionary]:
+	var jobs: Array[Dictionary] = []
+	if root == null or not is_instance_valid(root):
+		return jobs
+
+	var stack: Array[Node] = [root]
+	while not stack.is_empty():
+		var cur: Node = stack.pop_back()
+		if cur == null or not is_instance_valid(cur):
+			continue
+		if not include_capitals and cur != root and _script_file_of(cur) == "capital_ship.gd":
+			continue
+		if is_non_solid_node(cur):
+			continue
+
+		if cur is MeshInstance3D:
+			var mi := cur as MeshInstance3D
+			if not is_non_solid_mesh(mi) and mi.get_node_or_null("SolidCollider") == null:
+				jobs.append({
+					"kind": "mesh",
+					"node": mi,
+					"root": root,
+					"layer_mask": layer_mask,
+					"dynamic_body": dynamic_body,
+					"min_extent": min_extent,
+				})
+		elif cur is MultiMeshInstance3D:
+			var mmi := cur as MultiMeshInstance3D
+			if not _is_non_solid_multimesh(mmi) and mmi.get_node_or_null("SolidCollider") == null:
+				jobs.append({
+					"kind": "multimesh",
+					"node": mmi,
+					"root": root,
+					"layer_mask": layer_mask,
+					"dynamic_body": dynamic_body,
+					"min_extent": min_extent,
+				})
+
+		for ch in cur.get_children():
+			if ch is PhysicsBody3D and ch.name == "SolidCollider":
+				continue
+			stack.append(ch)
+
+	return jobs
+
+static func process_bake_jobs(jobs: Array[Dictionary], budget_usec: int = 3500) -> int:
+	if jobs.is_empty():
+		return 0
+	var t0: int = Time.get_ticks_usec()
+	var baked: int = 0
+	var cursor: int = 0
+	var total: int = jobs.size()
+	while cursor < total:
+		var job: Dictionary = jobs[cursor]
+		cursor += 1
+		var root_n: Node3D = job.get("root", null) as Node3D
+		if root_n == null or not is_instance_valid(root_n):
+			continue
+		var layer_mask: int = int(job.get("layer_mask", 2))
+		var dynamic_body: bool = bool(job.get("dynamic_body", false))
+		var min_extent: float = float(job.get("min_extent", 2.5))
+		var kind: String = str(job.get("kind", "mesh"))
+		if kind == "mesh":
+			var mi: MeshInstance3D = job.get("node", null) as MeshInstance3D
+			if mi == null or not is_instance_valid(mi) or mi.mesh == null or mi.get_node_or_null("SolidCollider") != null:
+				continue
+			var aabb: AABB = mi.mesh.get_aabb()
+			var sc: Vector3 = _get_world_scale_vec(mi, root_n)
+			var max_ext: float = maxf(aabb.size.x * sc.x, maxf(aabb.size.y * sc.y, aabb.size.z * sc.z))
+			if max_ext >= min_extent:
+				var shape := _get_or_create_trimesh(mi.mesh)
+				if shape != null:
+					var body: PhysicsBody3D = AnimatableBody3D.new() if dynamic_body else StaticBody3D.new()
+					body.name = "SolidCollider"
+					body.collision_layer = layer_mask
+					body.collision_mask = 0
+					if dynamic_body:
+						(body as AnimatableBody3D).sync_to_physics = false
+					var cs := CollisionShape3D.new()
+					cs.name = "MeshShape"
+					cs.shape = shape
+					body.add_child(cs)
+					mi.add_child(body)
+					baked += 1
+		elif kind == "multimesh":
+			var mmi: MultiMeshInstance3D = job.get("node", null) as MultiMeshInstance3D
+			if mmi == null or not is_instance_valid(mmi) or mmi.get_node_or_null("SolidCollider") != null:
+				continue
+			var mm_body := _build_multimesh_body(mmi, root_n, layer_mask, dynamic_body, min_extent)
+			if mm_body != null:
+				mmi.add_child(mm_body)
+				baked += 1
+		if baked >= 1 and (Time.get_ticks_usec() - t0) >= budget_usec:
+			break
+	if cursor >= total:
+		jobs.clear()
+	elif cursor > 0:
+		var remain: Array[Dictionary] = jobs.slice(cursor)
+		jobs.clear()
+		jobs.append_array(remain)
+	return baked
 
 static func _build_multimesh_body(mmi: MultiMeshInstance3D, root: Node3D, layer_mask: int, dynamic_body: bool, min_extent: float) -> PhysicsBody3D:
 	var mm: MultiMesh = mmi.multimesh

@@ -1,6 +1,8 @@
 class_name MobileTouchControls
 extends CanvasLayer
 
+const _HudIcons := preload("res://scripts/ui/sw_hud_icons.gd")
+
 # Order42-Style Dual-Stick Virtual Touch Controls with OmegaSim kennlinie curve
 # and automatic hide when a real Bluetooth/USB gamepad is connected.
 # Strictly 7-bit ASCII. Zero trick-name or combo-line overlays anywhere!
@@ -635,15 +637,15 @@ class _TouchOverlayCanvas extends Control:
 		var rim_dim := Color(rim_col.r, rim_col.g, rim_col.b, 0.80)
 		if show_thr_arc:
 			if tag_text == "walker":
-				SwUiTheme.draw_hud_icon(self, "walker", Vector2(center.x, tag_y), 6.5, rim_dim, 0)
+				_HudIcons.draw_hud_icon(self, "walker", Vector2(center.x, tag_y), 6.5, rim_dim, 0)
 			else:
-				SwUiTheme.draw_hud_icon(self, "throttle", Vector2(center.x - 18.0, tag_y), 5.0, rim_dim, 0)
+				_HudIcons.draw_hud_icon(self, "throttle", Vector2(center.x - 18.0, tag_y), 5.0, rim_dim, 0)
 				draw_string(font, Vector2(center.x - 10.0, tag_y + 4.0), tag_text, HORIZONTAL_ALIGNMENT_LEFT, 48, 10, rim_dim)
 		else:
 			if tag_text == "orbit":
-				SwUiTheme.draw_hud_icon(self, "orbit", Vector2(center.x, tag_y), 6.5, rim_dim, 0)
+				_HudIcons.draw_hud_icon(self, "orbit", Vector2(center.x, tag_y), 6.5, rim_dim, 0)
 			else:
-				SwUiTheme.draw_hud_icon(self, "aim", Vector2(center.x, tag_y), 6.5, rim_dim, 1 if tag_text == "1" else 0)
+				_HudIcons.draw_hud_icon(self, "aim", Vector2(center.x, tag_y), 6.5, rim_dim, 1 if tag_text == "1" else 0)
 
 	func _resolve_ability_icon(raw_lbl: String, fallback_key: String) -> String:
 		var up: String = raw_lbl.to_upper()
@@ -721,7 +723,7 @@ class _TouchOverlayCanvas extends Control:
 			heat_f, heat_col, 7.0
 		)
 		var f_center := fire_r.position + Vector2(fire_r.size.x * 0.5, fire_r.size.y * 0.45)
-		SwUiTheme.draw_hud_icon(self, "overheat" if overh else "fire", f_center, minf(fire_r.size.y * 0.30, 13.0), Color.WHITE, 0)
+		_HudIcons.draw_hud_icon(self, "overheat" if overh else "fire", f_center, minf(fire_r.size.y * 0.30, 13.0), Color.WHITE, 0)
 
 		# 4. Ability Buttons: icon-only + cooldown bar (+ compact numeric seconds only when cooling)
 		var ab_defs: Array[Dictionary] = [
@@ -749,7 +751,7 @@ class _TouchOverlayCanvas extends Control:
 			var ic_kind: String = _resolve_ability_icon(raw_lbl, str(ad["key"]))
 			var ic_col: Color = Color.WHITE if (ready or act) else SwUiTheme.TEXT_MUTED
 			var ic_center := rect_a.position + Vector2(rect_a.size.x * 0.5, rect_a.size.y * 0.45)
-			SwUiTheme.draw_hud_icon(self, ic_kind, ic_center, minf(rect_a.size.y * 0.28, 12.0), ic_col, 0)
+			_HudIcons.draw_hud_icon(self, ic_kind, ic_center, minf(rect_a.size.y * 0.28, 12.0), ic_col, 0)
 			if not ready and not act:
 				draw_string(font, Vector2(rect_a.position.x + rect_a.size.x - 22.0, rect_a.position.y + 13.0), "%d" % int(ceilf(cd_v)), HORIZONTAL_ALIGNMENT_RIGHT, 17, 11, SwUiTheme.HOLO_WHITE)
 
@@ -792,11 +794,11 @@ class _TouchOverlayCanvas extends Control:
 							active_u = bool(p.get("_wings_folded"))
 				var pill_bdr := Color(0.37, 0.85, 1.0, 0.72) if active_u else Color(0.37, 0.85, 1.0, 0.36)
 				_draw_chamfer_btn(ur, Color(0.039, 0.063, 0.102, 0.72), pill_bdr, active_u, false, -1.0, pill_bdr, 4.5)
-				SwUiTheme.draw_hud_icon(self, ic_k, ur.position + ur.size * 0.5, minf(ur.size.y * 0.34, 10.5), Color.WHITE if active_u else SwUiTheme.TEXT_SOFT, ic_state)
+				_HudIcons.draw_hud_icon(self, ic_k, ur.position + ur.size * 0.5, minf(ur.size.y * 0.34, 10.5), Color.WHITE if active_u else SwUiTheme.TEXT_SOFT, ic_state)
 
 		# 6. Standalone compact icon pause button when rendered without FlightHUD
 		if bool(g["show_local_pause"]):
 			var pr: Rect2 = g["pause_rect"]
 			var p_act: bool = "pause" in ctrl._pressed_btns.values()
 			_draw_chamfer_btn(pr, Color(0.76, 0.46, 0.12, 0.88), SwUiTheme.AMBER_SOFT, p_act, false, -1.0, SwUiTheme.AMBER_SOFT, 5.0)
-			SwUiTheme.draw_hud_icon(self, "pause", pr.position + pr.size * 0.5, 10.5, Color.WHITE, 0)
+			_HudIcons.draw_hud_icon(self, "pause", pr.position + pr.size * 0.5, 10.5, Color.WHITE, 0)

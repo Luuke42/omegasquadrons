@@ -53,6 +53,7 @@ var _complete: bool = false
 var _elapsed: float = 0.0
 var _prev_collision_pos: Dictionary = {}
 var _scene_unique_heroes: Dictionary = {}
+var _pending_col_jobs: Array[Dictionary] = []
 
 func _ready() -> void:
 	process_priority = 5
@@ -146,14 +147,26 @@ func _ready() -> void:
 
 	_build_mission_world()
 	_spawn_mission_forces()
-	if _surface_root != null:
-		CollisionBaker.attach_mesh_colliders(_surface_root, 2, false, 2.5)
-	for ch_m in get_children():
-		if not (ch_m is Node3D) or ch_m == _surface_root or ch_m is SquadronCapital:
-			continue
-		if CollisionBaker.is_non_solid_node(ch_m):
-			continue
-		CollisionBaker.attach_mesh_colliders(ch_m as Node3D, 2, false, 2.5)
+	var arrive_m: bool = SquadronState.arriving_from_hyperspace and not VRManager.is_vr_or_preview()
+	_pending_col_jobs.clear()
+	if arrive_m:
+		if _surface_root != null:
+			_pending_col_jobs.append_array(CollisionBaker.collect_bake_jobs(_surface_root, 2, false, 2.5))
+		for ch_m in get_children():
+			if not (ch_m is Node3D) or ch_m == _surface_root or ch_m is SquadronCapital:
+				continue
+			if CollisionBaker.is_non_solid_node(ch_m):
+				continue
+			_pending_col_jobs.append_array(CollisionBaker.collect_bake_jobs(ch_m as Node3D, 2, false, 2.5))
+	else:
+		if _surface_root != null:
+			CollisionBaker.attach_mesh_colliders(_surface_root, 2, false, 2.5)
+		for ch_m in get_children():
+			if not (ch_m is Node3D) or ch_m == _surface_root or ch_m is SquadronCapital:
+				continue
+			if CollisionBaker.is_non_solid_node(ch_m):
+				continue
+			CollisionBaker.attach_mesh_colliders(ch_m as Node3D, 2, false, 2.5)
 	if SquadronState.splitscreen_enabled and not VRManager.is_vr_or_preview() and not SquadronState.is_mobile_platform():
 		_setup_mission_splitscreen()
 	_player.set_enemy_targets(_enemy_units)
@@ -174,6 +187,8 @@ func _ready() -> void:
 		SquadronState.arriving_from_hyperspace = false
 		_hyperspace_arrival = HYPERSPACE_ARRIVAL_SCR.new()
 		add_child(_hyperspace_arrival)
+		if _hyperspace_arrival.has_method("set_world_ready"):
+			_hyperspace_arrival.call("set_world_ready", _pending_col_jobs.is_empty())
 		_hyperspace_arrival.call("start_arrival", _player, _planet_key, SquadronState.selected_faction, SquadronState.selected_era, bool(prof.get("orbital_start", false)))
 
 	_hud.set_explorer_status(SquadronState.explorer_mode, _engaged)
@@ -677,6 +692,11 @@ func _process(delta: float) -> void:
 	if VRManager.vr_active and VRManager.ctrl_menu_pressed:
 		SquadronState.go_to("res://scenes/main_menu.tscn")
 		return
+	var in_hs_tunnel_m: bool = _hyperspace_arrival != null and is_instance_valid(_hyperspace_arrival) and _hyperspace_arrival.has_method("is_in_tunnel_warmup") and bool(_hyperspace_arrival.call("is_in_tunnel_warmup"))
+	if not _pending_col_jobs.is_empty():
+		CollisionBaker.process_bake_jobs(_pending_col_jobs, 28000 if in_hs_tunnel_m else 3500)
+	if _hyperspace_arrival != null and is_instance_valid(_hyperspace_arrival) and _hyperspace_arrival.has_method("set_world_ready"):
+		_hyperspace_arrival.call("set_world_ready", _pending_col_jobs.is_empty())
 	_elapsed += delta
 	_update_mobile_drs(delta)
 	if _touch_controls != null and _player != null:

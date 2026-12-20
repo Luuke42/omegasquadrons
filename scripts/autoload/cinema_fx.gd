@@ -5074,6 +5074,62 @@ func clear_tex_cache() -> void:
 	_tex_cache.clear()
 	_static_tex_cache.clear()
 
+func cache_preloaded_texture(p: String, tex: Texture2D) -> void:
+	if p.is_empty() or tex == null:
+		return
+	_tex_cache[p] = tex
+	_static_tex_cache[p] = tex
+
+func get_theater_preload_textures(theater: String) -> Array[String]:
+	var raw: Array[String] = []
+	var p: Dictionary = get_theater_profile(theater)
+	var p_tex: String = str(p.get("tex", ""))
+	if not p_tex.is_empty():
+		raw.append(p_tex)
+	var m_tex: String = str(p.get("moon_tex", ""))
+	if not m_tex.is_empty():
+		raw.append(m_tex)
+	var sky_map := {
+		"hoth": "res://assets/skyboxes/sky_hoth.jpg",
+		"bespin_sunset": "res://assets/skyboxes/sky_bespin_sunset.jpg",
+		"bespin_day": "res://assets/skyboxes/sky_bespin_day.jpg",
+		"scarif": "res://assets/skyboxes/sky_scarif.jpg",
+		"chandrila": "res://assets/skyboxes/sky_scarif.jpg",
+		"corellia": "res://assets/skyboxes/sky_scarif.jpg",
+		"thyferra": "res://assets/skyboxes/sky_scarif.jpg",
+		"mon_calamari": "res://assets/skyboxes/sky_scarif.jpg",
+		"geonosis": "res://assets/skyboxes/sky_geonosis.jpg",
+		"kessel": "res://assets/skyboxes/sky_geonosis.jpg",
+		"sullust": "res://assets/skyboxes/sky_sullust.jpg",
+		"mandalore": "res://assets/skyboxes/sky_mandalore.jpg",
+		"jakku": "res://assets/skyboxes/sky_jakku.jpg",
+	}
+	var s_tex: String = str(sky_map.get(theater, ""))
+	if not s_tex.is_empty():
+		raw.append(s_tex)
+	if theater == "scarif":
+		raw.append("res://assets/planets/death_star_1_globe.png")
+	if theater in ["bespin_sunset", "bespin_day", "scarif", "hoth", "kamino", "exegol", "mandalore", "geonosis", "umbara", "jakku", "starkiller_base", "mustafar", "sullust", "tatooine", "naboo"]:
+		raw.append("res://assets/vfx/cloud_shape_64.png")
+		raw.append("res://assets/vfx/cloud_detail_32.png")
+		raw.append("res://assets/vfx/cloud_weather_256.png")
+	raw.append("res://assets/textures/micro_metal_albedo.jpg")
+	raw.append("res://assets/textures/micro_metal_normal.jpg")
+	raw.append("res://assets/textures/micro_terrain_albedo.jpg")
+	raw.append("res://assets/textures/micro_terrain_normal.jpg")
+	if theater in ["death_star", "fondor", "endor_executor", "starkiller_base", "supremacy_dqar", "scarif", "jakku"]:
+		raw.append("res://assets/textures/imperial_hull_albedo.jpg")
+		raw.append("res://assets/textures/deathstar_hull_albedo.jpg")
+	var out: Array[String] = []
+	var seen: Dictionary = {}
+	for tp in raw:
+		if tp.is_empty() or seen.has(tp) or _tex_cache.has(tp):
+			continue
+		if ResourceLoader.exists(tp):
+			seen[tp] = true
+			out.append(tp)
+	return out
+
 func _load_tex(p: String) -> Texture2D:
 	if _tex_cache.has(p):
 		return _tex_cache[p] as Texture2D

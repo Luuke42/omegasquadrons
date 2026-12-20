@@ -1041,7 +1041,7 @@ func _build_periodic_bilerp_table(period: int, seed_v: int) -> PackedFloat32Arra
 func _get_brushed_metal_tex() -> Texture2D:
 	if _brushed_metal_tex != null:
 		return _brushed_metal_tex
-	const N: int = 512
+	var N: int = 256 if SquadronState.is_mobile_mode() else 512
 	var t_s1 := _build_periodic_bilerp_table(96, 17)
 	var t_s2 := _build_periodic_bilerp_table(192, 43)
 	var t_cl := _build_periodic_bilerp_table(64, 71)
@@ -1136,7 +1136,8 @@ func _get_brushed_metal_tex() -> Texture2D:
 func _get_aztec_detail_tex() -> Texture2D:
 	if _aztec_detail_tex != null:
 		return _aztec_detail_tex
-	const N: int = 512
+	var N: int = 256 if SquadronState.is_mobile_mode() else 512
+	var n_mask: int = N - 1
 	var h1_tbl := _build_periodic_bilerp_table(16, 11)
 	var h2_tbl := _build_periodic_bilerp_table(32, 37)
 	var h3_tbl := _build_periodic_bilerp_table(64, 73)
@@ -1161,7 +1162,7 @@ func _get_aztec_detail_tex() -> Texture2D:
 		var ly2_bay: bool = (ly2 >= 2 and ly2 <= 13)
 		var ly2_bay_edge: bool = (ly2 == 2 or ly2 == 13)
 		for x in range(N):
-			var x_shift1: int = (x + r1_shift) & 511
+			var x_shift1: int = (x + r1_shift) & n_mask
 			var col1: int = (x_shift1 >> 5) & 15
 			var h1: float = h1_tbl[row1_off + col1]
 			var lx1: int = x_shift1 & 31
@@ -1169,7 +1170,7 @@ func _get_aztec_detail_tex() -> Texture2D:
 
 			var sub_split: bool = h1 > 0.36
 			var sub_shift: int = 8 if (sub_split and h1 > 0.68) else 0
-			var x_shift2: int = (x + sub_shift) & 511
+			var x_shift2: int = (x + sub_shift) & n_mask
 			var col2: int = (x_shift2 >> 4) & 31
 			var h2: float = h2_tbl[row2_off + col2]
 			var lx2: int = x_shift2 & 15
@@ -2493,6 +2494,258 @@ func _attach_awing_external_canopy(model_root: Node3D) -> void:
 
 func clear_scene_cache() -> void:
 	_scene_cache.clear()
+
+func cache_preloaded_scene(path: String, packed: PackedScene) -> void:
+	if path.is_empty() or packed == null:
+		return
+	_scene_cache[path] = packed
+
+func cache_preloaded_texture(path: String, tex: Texture2D) -> void:
+	if path.is_empty() or tex == null:
+		return
+	_pbr_tex_cache[path] = tex
+
+func prewarm_procedural_step(step_idx: int) -> bool:
+	if step_idx == 0:
+		_get_brushed_metal_tex()
+		return true
+	elif step_idx == 1:
+		_get_aztec_detail_tex()
+		return true
+	elif step_idx == 2:
+		var cfx := get_node_or_null("/root/CinemaFX")
+		if cfx != null and cfx.has_method("_get_cloud_volume_textures"):
+			cfx.call("_get_cloud_volume_textures")
+		return false
+	return false
+
+func get_preload_paths_for_jump(theater_id: String, faction: String = "alliance", target_scene: String = "res://scenes/starfighter_battle.tscn", mission_id: String = "") -> Array[String]:
+	var raw: Array[String] = []
+	var is_mission: bool = "flight_mission" in target_scene
+	var eff_tid: String = theater_id
+	var mission_d: Dictionary = {}
+	if is_mission:
+		var mid: String = mission_id if not mission_id.is_empty() else str(SquadronState.selected_mission_id)
+		mission_d = get_mission(mid)
+		if mid == "rs_jade_moon":
+			eff_tid = "jade_moon"
+		elif mid == "rs_balmorra":
+			eff_tid = "balmorra"
+		else:
+			eff_tid = str(mission_d.get("theater_env", theater_id))
+	var theater: Dictionary = get_theater(eff_tid)
+	var tid: String = str(theater.get("id", eff_tid))
+	var era: String = str(theater.get("era", SquadronState.selected_era))
+	var fac: String = "empire" if faction == "empire" else "alliance"
+
+	# 1. Player ship + cockpit GLB (+ P2 ship in splitscreen)
+	var p1_sid: String = str(SquadronState.selected_ship_id)
+	if not SHIPS.has(p1_sid):
+		p1_sid = str(mission_d.get("ship", theater.get("ship", "xwing")))
+	var p1_spec: Dictionary = get_ship(p1_sid)
+	raw.append(str(p1_spec.get("glb", "")))
+	raw.append(str(p1_spec.get("cockpit_glb", "")))
+	if SquadronState.splitscreen_enabled:
+		var p2_spec: Dictionary = get_ship(str(SquadronState.p2_ship_id))
+		raw.append(str(p2_spec.get("glb", "")))
+		raw.append(str(p2_spec.get("cockpit_glb", "")))
+
+	# 2. Theater capital ships & fighter pools
+	raw.append(str(theater.get("ally_cap", "")))
+	raw.append(str(theater.get("enemy_cap", "")))
+	for pool_k in ["ally_ships", "enemy_ships"]:
+		var arr_v: Variant = theater.get(pool_k, [])
+		if arr_v is Array:
+			for sid_v in (arr_v as Array):
+				var sp: Dictionary = get_ship(str(sid_v))
+				raw.append(str(sp.get("glb", "")))
+	if is_mission:
+		var m_en: Variant = mission_d.get("enemy_ships", ["tie_fighter", "tie_interceptor"])
+		if m_en is Array:
+			for msid in (m_en as Array):
+				raw.append(str(get_ship(str(msid)).get("glb", "")))
+
+	# 3. Theater landmarks, environment structures & orbital fleets
+	var theater_env_glbs: Dictionary = {
+		"coruscant": [
+			"res://assets/fotg/venator.glb", "res://assets/fotg/lucrehulk.glb",
+			"res://assets/fotg/munificent.glb", "res://assets/og/recusant.glb",
+			"res://assets/og/cis_missile_frigate.glb", "res://assets/fotg/dreadnaught.glb",
+			"res://assets/og/acclamator.glb",
+		],
+		"endor_executor": [
+			"res://assets/env/death_star_ii_film.glb", "res://assets/fotg/death_star_ii.glb",
+			"res://assets/fotg/isd.glb", "res://assets/fotg/mc40.glb",
+			"res://assets/fotg/homeone.glb", "res://assets/fotg/executor.glb",
+			"res://assets/fotg/nebulon-b.glb", "res://assets/fotg/cr90.glb",
+		],
+		"naboo": [
+			"res://assets/env/lucrehulk_ep1_flyable.glb", "res://assets/fotg/lucrehulk.glb",
+			"res://assets/fotg/vulture.glb", "res://assets/fotg/aat.glb",
+			"res://assets/env/cis_shield_generator.glb",
+		],
+		"scarif": [
+			"res://assets/env/scarif_citadel_podium.glb", "res://assets/env/scarif_citadel.glb",
+			"res://assets/env/scarif_causeway_seg.glb", "res://assets/env/scarif_transit_bunker.glb",
+			"res://assets/env/scarif_landing_pad.glb", "res://assets/env/scarif_coastal_spire.glb",
+			"res://assets/env/scarif_shore_turret.glb", "res://assets/og/imp_gun_turret.glb",
+			"res://assets/fotg/isd.glb",
+			"res://assets/fotg/hammerhead.glb", "res://assets/fotg/homeone.glb",
+			"res://assets/fotg/shield_gate.glb", "res://assets/fotg/u-wing.glb",
+			"res://assets/fotg/x-wing.glb", "res://assets/fotg/tie_interceptor.glb",
+			"res://assets/fotg/cr90.glb", "res://assets/fotg/gr75.glb",
+			"res://assets/fotg/nebulon-b.glb",
+		],
+		"fondor": [
+			"res://assets/env/fondor_drydock.glb", "res://assets/fotg/isd.glb",
+			"res://assets/og/golan1.glb", "res://assets/og/golan2.glb",
+			"res://assets/og/golan3.glb", "res://assets/og/raider_corvette.glb",
+			"res://assets/og/container_a.glb", "res://assets/og/container_i.glb",
+		],
+		"mandalore": [
+			"res://assets/env/mandalore_sundari_dome.glb", "res://assets/env/desert_rocks.glb",
+			"res://assets/env/mustafar_volcanic_crags.glb", "res://assets/env/jakku_wreck_ribs.glb",
+			"res://assets/fotg/isd.glb", "res://assets/fotg/arquitens.glb",
+			"res://assets/fotg/tie_bomber.glb",
+		],
+		"jakku": [
+			"res://assets/fotg/isd.glb", "res://assets/env/jakku_wreck_ribs.glb",
+			"res://assets/env/desert_rocks.glb", "res://assets/fotg/cr90.glb",
+			"res://assets/fotg/nebulon-b.glb",
+		],
+		"death_star": [
+			"res://assets/og/ds_trench01.glb", "res://assets/fotg/isd.glb",
+			"res://assets/og/turret_8.glb",
+		],
+		"geonosis": [
+			"res://assets/fotg/core_ship.glb", "res://assets/fotg/lucrehulk.glb",
+			"res://assets/og/acclamator.glb", "res://assets/fotg/atte.glb",
+			"res://assets/fotg/hailfire.glb", "res://assets/fotg/homing_spider.glb",
+			"res://assets/fotg/dwarf_spider.glb", "res://assets/fotg/vulture.glb",
+			"res://assets/fotg/laat.glb", "res://assets/env/desert_rocks.glb",
+		],
+		"geonosis_rings": [
+			"res://assets/og/cis_missile_frigate.glb", "res://assets/fotg/lucrehulk.glb",
+			"res://assets/fotg/munificent.glb", "res://assets/og/asteroid_mega.glb",
+			"res://assets/og/asteroid_large.glb", "res://assets/og/asteroid_medium.glb",
+			"res://assets/og/asteroid_small.glb",
+		],
+		"hoth": [
+			"res://assets/fotg/arquitens.glb", "res://assets/fotg/atat.glb",
+			"res://assets/fotg/atst.glb", "res://assets/fotg/snowspeeder.glb",
+			"res://assets/env/alpine_glarus.glb",
+		],
+		"hoth_asteroids": [
+			"res://assets/fotg/isd.glb", "res://assets/og/asteroid_mega.glb",
+			"res://assets/og/asteroid_large.glb", "res://assets/og/asteroid_medium.glb",
+			"res://assets/og/asteroid_small.glb",
+		],
+		"bespin_day": [
+			"res://assets/env/cloud_city.glb", "res://assets/fotg/arquitens.glb",
+			"res://assets/fotg/cloud_car.glb",
+		],
+		"bespin_sunset": [
+			"res://assets/env/cloud_city.glb", "res://assets/fotg/arquitens.glb",
+			"res://assets/fotg/cloud_car.glb",
+		],
+		"kamino": [
+			"res://assets/og/recusant.glb", "res://assets/og/cis_missile_frigate.glb",
+			"res://assets/fotg/venator.glb", "res://assets/fotg/vulture.glb",
+		],
+		"umbara": [
+			"res://assets/og/cis_missile_frigate.glb", "res://assets/fotg/lucrehulk.glb",
+			"res://assets/fotg/venator.glb", "res://assets/fotg/vulture.glb",
+		],
+		"lucrehulk_dock": [
+			"res://assets/env/lucrehulk_docking_spire.glb", "res://assets/fotg/lucrehulk.glb",
+			"res://assets/fotg/dreadnaught.glb", "res://assets/og/cis_missile_frigate.glb",
+			"res://assets/fotg/venator.glb", "res://assets/og/acclamator.glb",
+			"res://assets/fotg/munificent.glb",
+		],
+		"mustafar": [
+			"res://assets/env/mustafar_volcanic_crags.glb", "res://assets/env/mustafar_mining_complex.glb",
+			"res://assets/fotg/dreadnaught.glb", "res://assets/fotg/munificent.glb",
+			"res://assets/fotg/lucrehulk.glb",
+		],
+		"star_forge": [
+			"res://assets/og/starforge.glb", "res://assets/og/sith_battlecruiser.glb",
+			"res://assets/og/sith_destroyer.glb", "res://assets/og/centurion.glb",
+			"res://assets/og/ebon_hawk.glb",
+		],
+		"vong_coruscant": [
+			"res://assets/og/vong_worldship.glb", "res://assets/og/vong_dreadnought.glb",
+			"res://assets/og/vong_miid_roik.glb", "res://assets/og/vong_matalok.glb",
+			"res://assets/og/vong_heavy_frigate.glb", "res://assets/og/vong_station.glb",
+			"res://assets/fotg/mc40.glb",
+		],
+		"starkiller_base": [
+			"res://assets/env/starkiller_oscillator.glb", "res://assets/env/alpine_glarus.glb",
+			"res://assets/env/snow_pine.glb", "res://assets/env/mustafar_volcanic_crags.glb",
+			"res://assets/og/finalizer.glb", "res://assets/fotg/arquitens.glb",
+		],
+		"supremacy_dqar": [
+			"res://assets/og/supremacy.glb", "res://assets/og/finalizer.glb",
+		],
+		"exegol": [
+			"res://assets/fotg/isd.glb", "res://assets/og/finalizer.glb",
+			"res://assets/env/xyston_axial_cannon.glb",
+		],
+		"atollon": [
+			"res://assets/fotg/interdictor.glb", "res://assets/fotg/isd.glb",
+			"res://assets/fotg/mc40.glb", "res://assets/fotg/cr90.glb",
+		],
+	}
+	var env_list: Variant = theater_env_glbs.get(tid, [])
+	if env_list is Array:
+		for ep in (env_list as Array):
+			raw.append(str(ep))
+
+	# 4. HyperspaceArrival reinforcement capital ships
+	if fac == "empire":
+		if era == "clone_wars":
+			raw.append("res://assets/fotg/munificent.glb")
+			raw.append("res://assets/fotg/arquitens.glb")
+		else:
+			raw.append("res://assets/fotg/isd.glb")
+			raw.append("res://assets/fotg/arquitens.glb")
+	elif tid == "scarif":
+		raw.append("res://assets/fotg/cr90.glb")
+		raw.append("res://assets/fotg/gr75.glb")
+		raw.append("res://assets/fotg/nebulon-b.glb")
+	elif tid == "endor_executor":
+		raw.append("res://assets/fotg/mc40.glb")
+		raw.append("res://assets/fotg/nebulon-b.glb")
+		raw.append("res://assets/fotg/cr90.glb")
+	elif tid == "coruscant":
+		raw.append("res://assets/fotg/venator.glb")
+		raw.append("res://assets/og/acclamator.glb")
+	else:
+		raw.append("res://assets/fotg/cr90.glb")
+		raw.append("res://assets/fotg/nebulon-b.glb")
+
+	# 4b. Shared capital-ship hardpoint turret GLBs used by SquadronCapital
+	raw.append("res://assets/og/turret_2.glb")
+	raw.append("res://assets/og/turret_4.glb")
+	raw.append("res://assets/og/turret_8.glb")
+
+	# 5. Skybox, planet globe, moon, cloud & PBR textures via CinemaFX
+	var cfx := get_node_or_null("/root/CinemaFX")
+	if cfx != null and cfx.has_method("get_theater_preload_textures"):
+		var t_texs: Array = cfx.call("get_theater_preload_textures", eff_tid) as Array
+		for tp in t_texs:
+			raw.append(str(tp))
+
+	var out: Array[String] = []
+	var seen: Dictionary = {}
+	for path_s in raw:
+		if path_s.is_empty() or seen.has(path_s):
+			continue
+		if _scene_cache.has(path_s) or _pbr_tex_cache.has(path_s):
+			continue
+		if ResourceLoader.exists(path_s):
+			seen[path_s] = true
+			out.append(path_s)
+	return out
 
 func _load_pbr_tex(path: String) -> Texture2D:
 	if _pbr_tex_cache.has(path):

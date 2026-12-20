@@ -1422,7 +1422,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 
 	# 17. v0.10.0 / v0.11.0 / v0.17.0 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.18.2\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.18.3\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -2995,7 +2995,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	if upd30 != null and upd30.get_script() is GDScript:
 		upd_fb30 = str((upd30.get_script() as GDScript).get_script_constant_map().get("FALLBACK_VERSION", ""))
 	var th30: Array = cat.get("THEATERS")
-	if str(st.get("app_version")) != "0.18.2" or upd_fb30 != "0.18.2" or all_ships.size() != 77 or th30.size() != 24 or ost_count != 12:
+	if str(st.get("app_version")) != "0.18.3" or upd_fb30 != "0.18.3" or all_ships.size() != 77 or th30.size() != 24 or ost_count != 12:
 		push_error("SELFTEST: v0164 release integrity mismatch (app_ver=%s upd_fb=%s ships=%d theaters=%d ost=%d)" % [
 			str(st.get("app_version")), upd_fb30, all_ships.size(), th30.size(), ost_count
 		])
@@ -4494,6 +4494,42 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	var mtc_src3410 := FileAccess.get_file_as_string("res://scripts/ui/mobile_touch_controls.gd")
 	if not ("draw_hud_icon" in mtc_src3410):
 		push_error("SELFTEST: v0177 MobileTouchControls missing draw_hud_icon usage")
+		ok = false
+	# v0.18.3 OTA-safe standalone HUD pictograms (immune to stale SwUiTheme ResourceCache on live hot-reload)
+	if not ResourceLoader.exists("res://scripts/ui/sw_hud_icons.gd"):
+		push_error("SELFTEST: v0183 missing res://scripts/ui/sw_hud_icons.gd")
+		ok = false
+	else:
+		var hi_res3410: Variant = ResourceLoader.load("res://scripts/ui/sw_hud_icons.gd")
+		if hi_res3410 == null or not hi_res3410.has_method("draw_hud_icon"):
+			push_error("SELFTEST: v0183 sw_hud_icons.gd missing static draw_hud_icon")
+			ok = false
+		var hi_src3410 := FileAccess.get_file_as_string("res://scripts/ui/sw_hud_icons.gd")
+		if hi_src3410.begins_with("class_name ") or ("\nclass_name " in hi_src3410):
+			push_error("SELFTEST: v0183 sw_hud_icons.gd must omit class_name for old-APK OTA hot-reload safety")
+			ok = false
+	for ui_chk_p3410 in ["res://scripts/ui/flight_hud.gd", "res://scripts/ui/mobile_touch_controls.gd", "res://scenes/main_menu.gd"]:
+		var ui_chk_s3410 := FileAccess.get_file_as_string(ui_chk_p3410)
+		if not ("res://scripts/ui/sw_hud_icons.gd" in ui_chk_s3410):
+			push_error("SELFTEST: v0183 %s must preload standalone sw_hud_icons.gd" % ui_chk_p3410)
+			ok = false
+	var ob_src3410 := FileAccess.get_file_as_string("res://scripts/autoload/ota_boot.gd")
+	if not ("CACHE_MODE_IGNORE" in ob_src3410):
+		push_error("SELFTEST: v0183 ota_boot.gd missing CACHE_MODE_IGNORE live script reload")
+		ok = false
+	# v0.18.3 Smooth zero-freeze hyperspace preload + live in-scene exit burst
+	if not cat.has_method("get_preload_paths_for_jump") or not cat.has_method("prewarm_procedural_step"):
+		push_error("SELFTEST: v0183 ShipCatalog missing hyperspace preload/prewarm helpers")
+		ok = false
+	else:
+		for jp_tid in ["fondor", "scarif", "mandalore"]:
+			var jp_list: Array = cat.call("get_preload_paths_for_jump", jp_tid, "alliance", "res://scenes/starfighter_battle.tscn", "") as Array
+			if jp_list.is_empty():
+				push_error("SELFTEST: v0183 get_preload_paths_for_jump returned empty list for %s" % jp_tid)
+				ok = false
+	var ha_src3410 := FileAccess.get_file_as_string("res://scripts/vfx/hyperspace_arrival.gd")
+	if not ("ARRIVAL_TUNNEL_SHADER" in ha_src3410) or not ("is_in_tunnel_warmup" in ha_src3410):
+		push_error("SELFTEST: v0183 HyperspaceArrival missing zero-freeze tunnel warmup -> starlines exit handoff")
 		ok = false
 	for bad_tok3410 in ["\"FIRE\"", "\"LNK \"", "\"AIM [AUTO]\"", "\"THR %d%%\"", "\"|| PAUSE\""]:
 		if bad_tok3410 in mtc_src3410:

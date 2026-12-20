@@ -5,9 +5,12 @@ extends Node3D
 # flanking allied starfighters with folded S-foils, and low-rear hero camera tracking.
 # Strictly 7-bit ASCII.
 
-const MIN_CINEMATIC_TIME: float = 2.6
-const EXIT_BURST_DURATION: float = 0.55
+const MIN_CINEMATIC_TIME: float = 1.35
+const EXIT_BURST_DURATION: float = 0.52
 const VORTEX_PITCH_DEG: float = 0.0
+const PRELOAD_MAX_CONCURRENT: int = 1
+const PRELOAD_HARVEST_BUDGET_USEC: int = 2000
+const PRELOAD_ASSET_TIMEOUT_SEC: float = 0.75
 
 const TUNNEL_SFX_PATH: String = "res://assets/fotg/sfx/hyperspace_tunnel.mp3"
 const EXIT_SFX_PATH: String = "res://assets/fotg/sfx/hyperspace_exit.mp3"
@@ -394,10 +397,20 @@ var _status_bar_fill: ColorRect = null
 
 var _target_scene: String = "res://scenes/starfighter_battle.tscn"
 var _load_started: bool = false
+var _scene_loaded: bool = false
 var _load_done: bool = false
 var _load_failed: bool = false
 var _packed_target: PackedScene = null
 var _load_progress: float = 0.0
+var _preload_queue: Array[String] = []
+var _preload_inflight: Array[String] = []
+var _preload_inflight_t0: Dictionary = {}
+var _preload_total: int = 1
+var _preload_done: int = 0
+var _prewarm_step: int = 0
+var _prewarm_done: bool = false
+var _swap_hold_frames: int = 0
+var _handoff_t: float = 0.0
 
 var _elapsed: float = 0.0
 var _bursting: bool = false
@@ -944,6 +957,17 @@ func _begin_threaded_load() -> void:
 	if tgt.is_empty():
 		tgt = "res://scenes/starfighter_battle.tscn"
 	_target_scene = tgt
+	_scene_loaded = false
+	_load_done = false
+	_load_failed = false
+	_preload_queue.clear()
+	_preload_inflight.clear()
+	_preload_inflight_t0.clear()
+	_preload_done = 0
+	_prewarm_step = 0
+	_prewarm_done = false
+	_swap_hold_frames = 0
+	_handoff_t = 0.0
 	if not ResourceLoader.exists(_target_scene):
 		_load_failed = true
 		_load_done = true
@@ -953,25 +977,105 @@ func _begin_threaded_load() -> void:
 		_load_failed = true
 		_load_done = true
 		return
+	if ShipCatalog.has_method("get_preload_paths_for_jump"):
+		var raw_paths: Variant = ShipCatalog.call(
+			"get_preload_paths_for_jump",
+			str(SquadronState.selected_map_id),
+			str(SquadronState.selected_faction),
+			_target_scene,
+			str(SquadronState.selected_mission_id)
+		)
+		if raw_paths is Array:
+			for rp in (raw_paths as Array):
+				var ps := str(rp)
+				if not ps.is_empty() and ps != _target_scene:
+					_preload_queue.append(ps)
+	_preload_total = _preload_queue.size() + 1
+	_pump_preload_requests()
 	_load_started = true
+
+func _pump_preload_requests() -> void:
+	while _preload_inflight.size() < PRELOAD_MAX_CONCURRENT and not _preload_queue.is_empty():
+		var next_p: String = _preload_queue.pop_front()
+		if ResourceLoader.load_threaded_request(next_p) == OK:
+			_preload_inflight.append(next_p)
+			_preload_inflight_t0[next_p] = _elapsed
+		else:
+			_preload_done += 1
 
 func _poll_threaded_load() -> void:
 	if _load_done or not _load_started:
 		return
-	var prog := []
-	var st: ResourceLoader.ThreadLoadStatus = ResourceLoader.load_threaded_get_status(_target_scene, prog)
-	if not prog.is_empty():
-		_load_progress = clampf(float(prog[0]), 0.0, 1.0)
-	if st == ResourceLoader.THREAD_LOAD_LOADED:
-		var res := ResourceLoader.load_threaded_get(_target_scene)
-		if res is PackedScene:
-			_packed_target = res as PackedScene
-		else:
+	var scene_frac: float = 1.0 if _scene_loaded else 0.0
+	if not _scene_loaded:
+		var prog := []
+		var st: ResourceLoader.ThreadLoadStatus = ResourceLoader.load_threaded_get_status(_target_scene, prog)
+		if not prog.is_empty():
+			scene_frac = clampf(float(prog[0]), 0.0, 1.0)
+		if st == ResourceLoader.THREAD_LOAD_LOADED:
+			var res := ResourceLoader.load_threaded_get(_target_scene)
+			if res is PackedScene:
+				_packed_target = res as PackedScene
+			else:
+				_load_failed = true
+			_scene_loaded = true
+			scene_frac = 1.0
+		elif st == ResourceLoader.THREAD_LOAD_FAILED or st == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
 			_load_failed = true
+			_scene_loaded = true
+			scene_frac = 1.0
+
+	# Harvest strictly 1 completed background resource per frame (single-stream avoids Godot 4 GLB thread lock)
+	var harvested: int = 0
+	var inflight_frac: float = 0.0
+	var i: int = _preload_inflight.size() - 1
+	while i >= 0:
+		var p: String = _preload_inflight[i]
+		var aprog := []
+		var ast: ResourceLoader.ThreadLoadStatus = ResourceLoader.load_threaded_get_status(p, aprog)
+		var age_s: float = _elapsed - float(_preload_inflight_t0.get(p, _elapsed))
+		if ast == ResourceLoader.THREAD_LOAD_LOADED:
+			if harvested < 1:
+				var ares: Resource = ResourceLoader.load_threaded_get(p)
+				if ares is PackedScene:
+					ShipCatalog.cache_preloaded_scene(p, ares as PackedScene)
+				elif ares is Texture2D:
+					ShipCatalog.cache_preloaded_texture(p, ares as Texture2D)
+					if CinemaFX.has_method("cache_preloaded_texture"):
+						CinemaFX.cache_preloaded_texture(p, ares as Texture2D)
+				_preload_inflight.remove_at(i)
+				_preload_inflight_t0.erase(p)
+				_preload_done += 1
+				harvested += 1
+			else:
+				inflight_frac += 0.95
+		elif ast == ResourceLoader.THREAD_LOAD_FAILED or ast == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE or age_s >= PRELOAD_ASSET_TIMEOUT_SEC:
+			_preload_inflight.remove_at(i)
+			_preload_inflight_t0.erase(p)
+			_preload_done += 1
+		elif not aprog.is_empty():
+			inflight_frac += clampf(float(aprog[0]), 0.0, 0.95)
+		i -= 1
+
+	_pump_preload_requests()
+	var assets_done: bool = _preload_queue.is_empty() and _preload_inflight.is_empty()
+	if assets_done and not _prewarm_done and harvested == 0:
+		if ShipCatalog.has_method("prewarm_procedural_step"):
+			var more: bool = bool(ShipCatalog.call("prewarm_procedural_step", _prewarm_step))
+			_prewarm_step += 1
+			if not more:
+				_prewarm_done = true
+		else:
+			_prewarm_done = true
+	var prewarm_units: float = clampf(float(_prewarm_step) / 3.0, 0.0, 1.0)
+	var completed_units: float = float(_preload_done) + scene_frac + inflight_frac + prewarm_units
+	_load_progress = clampf(completed_units / float(maxi(1, _preload_total + 1)), 0.0, 1.0)
+	if _scene_loaded and ((assets_done and _prewarm_done) or _elapsed >= 3.2):
+		if not _prewarm_done and ShipCatalog.has_method("prewarm_procedural_step"):
+			while ShipCatalog.call("prewarm_procedural_step", _prewarm_step):
+				_prewarm_step += 1
+			_prewarm_done = true
 		_load_progress = 1.0
-		_load_done = true
-	elif st == ResourceLoader.THREAD_LOAD_FAILED or st == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
-		_load_failed = true
 		_load_done = true
 
 func _process(raw_delta: float) -> void:
@@ -1003,48 +1107,35 @@ func _process(raw_delta: float) -> void:
 	if not _bursting:
 		_place_wingmen_at(0.0)
 		if _elapsed >= MIN_CINEMATIC_TIME and _load_done:
-			if raw_delta < 0.045:
+			if raw_delta < 0.055:
 				_post_load_settle_frames += 1
 			else:
 				_post_load_settle_frames = 0
-			if _post_load_settle_frames >= 2 or _elapsed >= MIN_CINEMATIC_TIME + 0.85:
+			if _post_load_settle_frames >= 2 or _elapsed >= MIN_CINEMATIC_TIME + 0.50:
 				_bursting = true
 				_burst_t = 0.0
-				if not _exit_sfx_played:
-					_exit_sfx_played = true
-					if ResourceLoader.exists(EXIT_SFX_PATH):
-						FlightAudio.play_sfx("hyperspace_exit", -6.5)
+				_handoff_t = 0.0
 	else:
+		# Smooth mid-tunnel cobalt veil handoff BEFORE exit starlines begin:
+		# HyperspaceArrival inside the battle scene finishes GPU warmup & collision baking
+		# inside the live blue tunnel, then executes the 60 FPS starlines exit burst directly
+		# into gameplay with ZERO freeze at the end of the lightjump!
 		_burst_t += delta
-		var p := clampf(_burst_t / EXIT_BURST_DURATION, 0.0, 1.0)
-		var ramp_in := smoothstep(0.0, 0.24, p)
-		var tunnel_fade := 1.0 - smoothstep(0.0, 0.36, p)
-		var peak_lines := 1.20 * ramp_in * (1.0 - smoothstep(0.76, 1.0, p) * 0.25)
-
-		_tunnel_outer_mat.set_shader_parameter("intensity", tunnel_fade)
-		_tunnel_cyl_mat.set_shader_parameter("intensity", tunnel_fade * 0.55)
-		_tunnel_inner_mat.set_shader_parameter("intensity", tunnel_fade * 0.65)
-		_vortex_core_mat.set_shader_parameter("intensity", tunnel_fade * 0.92)
-		_star_backdrop_mat.set_shader_parameter("alpha_val", ramp_in * 0.98)
-		_starlines_mat.set_shader_parameter("intensity", peak_lines)
-		_starlines_mat.set_shader_parameter("flow", p * 2.8)
-		_starlines_mat.set_shader_parameter("pupil_radius", lerpf(0.06, 0.145, p))
-
-		if _camera != null:
-			_camera.fov = lerpf(64.0, 70.0, smoothstep(0.0, 0.65, p))
+		_handoff_t += delta
+		var hp := clampf(_handoff_t / 0.24, 0.0, 1.0)
+		_place_wingmen_at(0.0)
 		if _vortex_light != null:
-			_vortex_light.light_energy = lerpf(1.85, 3.2, sin(p * PI))
+			_vortex_light.light_energy = lerpf(1.85, 2.35, hp)
 		if _tunnel_audio != null:
-			_tunnel_audio.volume_db = lerpf(-11.5, -40.0, p)
-
-		_place_wingmen_at(p * p * 2.4)
-
-		if p >= 0.72 and SquadronState.has_method("begin_scene_fade"):
-			var flash_a: float = smoothstep(0.72, 1.0, p)
-			SquadronState.begin_scene_fade(Color(0.88, 0.95, 1.0), flash_a)
-
-		if p >= 1.0:
-			_finish_transition()
+			_tunnel_audio.volume_db = lerpf(-11.5, -18.0, hp)
+		if SquadronState.has_method("begin_scene_fade"):
+			SquadronState.begin_scene_fade(Color(0.04, 0.14, 0.42), smoothstep(0.0, 1.0, hp))
+		if hp >= 1.0:
+			if SquadronState.has_method("begin_scene_fade"):
+				SquadronState.begin_scene_fade(Color(0.04, 0.14, 0.42), 1.0)
+			_swap_hold_frames += 1
+			if _swap_hold_frames >= 2:
+				_finish_transition()
 
 func _finish_transition() -> void:
 	if _transitioned:
@@ -1056,11 +1147,11 @@ func _finish_transition() -> void:
 		SquadronState.set("arriving_from_hyperspace", true)
 	if _packed_target != null:
 		if SquadronState.has_method("begin_scene_fade"):
-			SquadronState.begin_scene_fade(Color(0.88, 0.95, 1.0), 1.0)
+			SquadronState.begin_scene_fade(Color(0.04, 0.14, 0.42), 1.0)
 		get_tree().change_scene_to_packed(_packed_target)
 	elif ResourceLoader.exists(_target_scene):
 		if SquadronState.has_method("begin_scene_fade"):
-			SquadronState.begin_scene_fade(Color(0.88, 0.95, 1.0), 1.0)
+			SquadronState.begin_scene_fade(Color(0.04, 0.14, 0.42), 1.0)
 		SquadronState.go_to(_target_scene)
 	else:
 		if SquadronState.has_method("fade_out_scene_overlay"):

@@ -7,13 +7,86 @@ extends Node3D
 # Strictly 7-bit ASCII.
 
 const EXIT_SFX_PATH: String = "res://assets/fotg/sfx/hyperspace_exit.mp3"
-const STARLINES_DURATION: float = 0.48
+const TUNNEL_SFX_PATH: String = "res://assets/fotg/sfx/hyperspace_tunnel.mp3"
+const STARLINES_DURATION: float = 0.64
 const CAM_EASE_DURATION: float = 1.60
 const WINGMAN_HOLD_TIME: float = 4.20
 const WINGMAN_TOTAL_TIME: float = 4.80
 const SNAP_DURATION_FIGHTER: float = 0.20
 const SNAP_DURATION_CAP: float = 0.22
-const ARRIVAL_WARMUP_FRAMES: int = 5
+const ARRIVAL_WARMUP_FRAMES: int = 4
+
+const ARRIVAL_TUNNEL_SHADER := """
+shader_type spatial;
+render_mode unshaded, cull_disabled, depth_draw_never, fog_disabled;
+
+uniform float intensity = 1.0;
+uniform float flow = 0.0;
+
+varying vec3 v_local_pos;
+
+float h21(vec2 p) {
+	p = fract(p * vec2(127.1, 311.7));
+	p += dot(p, p + 41.73);
+	return fract(p.x * p.y);
+}
+
+float n2(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x),
+	           mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+
+float fbm(vec2 p) {
+	float v = 0.0;
+	float a = 0.54;
+	mat2 r = mat2(vec2(0.80, 0.60), vec2(-0.60, 0.80));
+	for (int i = 0; i < 4; i++) {
+		v += a * n2(p);
+		p = r * p * 2.03 + vec2(1.7, -2.3);
+		a *= 0.50;
+	}
+	return v;
+}
+
+void vertex() {
+	v_local_pos = VERTEX;
+}
+
+void fragment() {
+	if (intensity <= 0.002) {
+		discard;
+	}
+	vec3 dir = normalize(v_local_pos);
+	float r_len = length(dir.xy);
+	float ang = atan(dir.y, dir.x);
+	float log_r = log(max(0.02, r_len));
+	vec2 ca = vec2(cos(ang), sin(ang));
+	float t = flow;
+	float cloud = fbm(ca * (2.0 + (1.0 - clamp(r_len, 0.0, 1.0)) * 3.0) + vec2(t * 0.25, -t * 0.18));
+	float ray_a = fbm(ca * 6.5 + vec2(log_r * 0.48 - t * 3.0, log_r * 0.16));
+	float ray_b = fbm(ca * 14.0 + vec2(log_r * 0.62 - t * 4.6, -log_r * 0.22));
+	float band_a = smoothstep(0.38, 0.84, ray_a * 0.68 + ray_b * 0.36);
+	float band_b = pow(max(0.0001, smoothstep(0.50, 0.90, ray_b * 0.65 + ray_a * 0.40)), 1.9);
+	float spoke = pow(max(0.0001, sin(ang * 9.0 + cloud * 2.4) * 0.5 + 0.5), 1.8);
+	float ray_mask = smoothstep(0.08, 0.44, r_len);
+	float r_warp = r_len * (0.85 + 0.52 * cloud);
+	float rc0 = r_warp / 0.095;
+	float core_glow = exp(-rc0 * rc0) * step(dir.z, 0.15);
+	vec3 abyss = vec3(0.006, 0.018, 0.075);
+	vec3 royal = vec3(0.040, 0.145, 0.520);
+	vec3 cobalt = vec3(0.130, 0.410, 0.940);
+	vec3 cyan_ice = vec3(0.620, 0.880, 1.000);
+	vec3 col = mix(abyss, royal, smoothstep(0.22, 0.78, cloud));
+	col += cobalt * band_a * (0.45 + 0.55 * spoke) * ray_mask * 0.95;
+	col += cyan_ice * band_b * ray_mask * (0.35 + 1.05 * spoke);
+	col += mix(cyan_ice, vec3(1.0), smoothstep(0.18, 0.90, core_glow)) * core_glow * 2.6;
+	ALBEDO = col;
+	ALPHA = clamp(intensity, 0.0, 1.0);
+}
+"""
 
 const EXIT_STARLINES_SHADER := """
 shader_type spatial;
@@ -132,6 +205,12 @@ var _warmup_frames_left: int = 0
 var _warmup_smooth_frames: int = 0
 var _warmup_total_frames: int = 0
 var _fade_released: bool = false
+var _world_ready: bool = true
+var _exit_sfx_fired: bool = false
+var _tunnel_dome: MeshInstance3D = null
+var _tunnel_mat: ShaderMaterial = null
+var _tunnel_flow: float = 1.2
+var _tunnel_audio: AudioStreamPlayer = null
 
 var _origin_pos: Vector3 = Vector3.ZERO
 var _flat_fwd: Vector3 = Vector3.FORWARD
@@ -147,8 +226,10 @@ var _flash_mat_base: StandardMaterial3D = null
 
 var _escorts: Array[Dictionary] = []
 var _cap_queue: Array[Dictionary] = []
+var _cap_prep_pending: Array[Dictionary] = []
 var _caps_live: Array[Dictionary] = []
 var _flashes: Array[Dictionary] = []
+var _warmup_star_flow: float = 0.20
 
 func _ready() -> void:
 	# Strictly after PlayerStarfighter (-10), strictly before battle scene (5) and FlightHUD (10)
@@ -179,14 +260,23 @@ func start_arrival(player: Node3D, theater_id: String, faction: String, era: Str
 	_warmup_frames_left = ARRIVAL_WARMUP_FRAMES
 	_warmup_smooth_frames = 0
 	_warmup_total_frames = 0
+	_warmup_star_flow = 0.20
+	_tunnel_flow = 1.2
 	_fade_released = false
-	if SquadronState.has_method("begin_scene_fade"):
-		SquadronState.begin_scene_fade(Color(0.88, 0.95, 1.0), 1.0)
+	_exit_sfx_fired = false
+	if SquadronState.has_method("fade_out_scene_overlay"):
+		SquadronState.fade_out_scene_overlay(0.22)
 	_lock_hero_camera_frame0()
 	_build_exit_dome_and_light()
-	_play_exit_sfx(-6.0)
+	_start_arrival_tunnel_audio()
 	_spawn_escort_wingmen(false)
 	_queue_capital_reinforcements()
+
+func set_world_ready(is_ready: bool) -> void:
+	_world_ready = is_ready
+
+func is_in_tunnel_warmup() -> bool:
+	return _active and _warmup_frames_left > 0
 
 func is_blocking_controls() -> bool:
 	return _active and (_warmup_frames_left > 0 or _elapsed < STARLINES_DURATION)
@@ -323,13 +413,35 @@ func _compute_hero_cam() -> Dictionary:
 	return {"pos": cam_pos, "look": look_pt, "fov": 64.0}
 
 func _build_exit_dome_and_light() -> void:
+	var tsh := Shader.new()
+	tsh.code = ARRIVAL_TUNNEL_SHADER
+	_tunnel_mat = ShaderMaterial.new()
+	_tunnel_mat.shader = tsh
+	_tunnel_mat.set_shader_parameter("intensity", 1.0)
+	_tunnel_mat.set_shader_parameter("flow", _tunnel_flow)
+	_tunnel_mat.render_priority = 4
+
+	var tsm := SphereMesh.new()
+	tsm.radius = 135.0
+	tsm.height = 270.0
+	tsm.radial_segments = 40
+	tsm.rings = 20
+
+	_tunnel_dome = MeshInstance3D.new()
+	_tunnel_dome.name = "ArrivalTunnelDome"
+	_tunnel_dome.mesh = tsm
+	_tunnel_dome.material_override = _tunnel_mat
+	_tunnel_dome.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_player.add_child(_tunnel_dome)
+
 	var sh := Shader.new()
 	sh.code = EXIT_STARLINES_SHADER
 	_star_mat = ShaderMaterial.new()
 	_star_mat.shader = sh
-	_star_mat.set_shader_parameter("intensity", 0.95)
+	_star_mat.set_shader_parameter("intensity", 0.0)
 	_star_mat.set_shader_parameter("flow", 0.2)
-	_star_mat.set_shader_parameter("pupil_radius", 0.12)
+	_star_mat.set_shader_parameter("pupil_radius", 0.11)
+	_star_mat.render_priority = 5
 
 	var sm := SphereMesh.new()
 	sm.radius = 120.0
@@ -347,11 +459,23 @@ func _build_exit_dome_and_light() -> void:
 	_entry_light = OmniLight3D.new()
 	_entry_light.name = "ArrivalFlashLight"
 	_entry_light.light_color = Color(0.45, 0.84, 1.0)
-	_entry_light.light_energy = 8.0
+	_entry_light.light_energy = 2.4
 	_entry_light.omni_range = 85.0
 	_entry_light.light_volumetric_fog_energy = 0.0
 	_entry_light.position = Vector3(0.0, _player_ext * 0.4, -_player_ext * 0.9)
 	_player.add_child(_entry_light)
+
+func _start_arrival_tunnel_audio() -> void:
+	if not ResourceLoader.exists(TUNNEL_SFX_PATH):
+		return
+	var res := ResourceLoader.load(TUNNEL_SFX_PATH)
+	if not (res is AudioStream):
+		return
+	_tunnel_audio = AudioStreamPlayer.new()
+	_tunnel_audio.stream = res as AudioStream
+	_tunnel_audio.volume_db = -13.0
+	add_child(_tunnel_audio)
+	_tunnel_audio.play()
 
 func _play_exit_sfx(vol_db: float) -> void:
 	if ResourceLoader.exists(EXIT_SFX_PATH):
@@ -554,11 +678,15 @@ func _get_capital_specs() -> Array[Dictionary]:
 
 func _queue_capital_reinforcements() -> void:
 	_cap_queue.clear()
+	_cap_prep_pending.clear()
 	var specs: Array[Dictionary] = _get_capital_specs()
-	for sp in specs:
-		var prep: Dictionary = _prepare_capital_ship_hidden(sp)
-		if not prep.is_empty():
-			_cap_queue.append(prep)
+	for i in range(specs.size()):
+		if i == 0:
+			var prep: Dictionary = _prepare_capital_ship_hidden(specs[i])
+			if not prep.is_empty():
+				_cap_queue.append(prep)
+		else:
+			_cap_prep_pending.append(specs[i])
 
 func _prepare_capital_ship_hidden(sp: Dictionary) -> Dictionary:
 	var glb_path: String = _resolve_cap_glb(str(sp["glb"]))
@@ -580,6 +708,11 @@ func _prepare_capital_ship_hidden(sp: Dictionary) -> Dictionary:
 	var yaw_basis := Basis(Vector3.UP, atan2(-_flat_fwd.x, -_flat_fwd.z) + deg_to_rad(yaw_deg))
 	cap.global_transform.basis = yaw_basis
 	_attach_capital_engine_glow(mdl, glb_path, ext, eng_col)
+	var prev_defer_ha: bool = CollisionBaker.defer_active
+	CollisionBaker.defer_active = false
+	CollisionBaker.attach_mesh_colliders(cap, 2, true, 4.0)
+	CollisionBaker.set_colliders_enabled(cap, false)
+	CollisionBaker.defer_active = prev_defer_ha
 	cap.visible = false
 	var stern_pos := cap.global_position + yaw_basis.z * (ext * 0.42)
 	return {
@@ -588,6 +721,7 @@ func _prepare_capital_ship_hidden(sp: Dictionary) -> Dictionary:
 		"stern_pos": stern_pos,
 		"ext": ext,
 		"delay": float(sp["delay"]),
+		"col_baked": true,
 	}
 
 func _reveal_capital_ship(prep: Dictionary) -> void:
@@ -608,6 +742,8 @@ func _reveal_capital_ship(prep: Dictionary) -> void:
 		"drift_dir": -yaw_basis.z.normalized(),
 		"drift_spd": 5.5,
 		"ring": ring,
+		"col_baked": bool(prep.get("col_baked", false)),
+		"col_enabled": false,
 	})
 
 func _spawn_preview_capitals() -> void:
@@ -774,10 +910,20 @@ func _process(raw_delta: float) -> void:
 		return
 	if _warmup_frames_left > 0:
 		_warmup_total_frames += 1
-		if raw_delta < 0.045:
+		var wdt: float = minf(raw_delta, 0.033)
+		_tunnel_flow += wdt * 1.15
+		if _tunnel_mat != null:
+			_tunnel_mat.set_shader_parameter("intensity", 1.0)
+			_tunnel_mat.set_shader_parameter("flow", _tunnel_flow)
+		if raw_delta < 0.040 and _world_ready and _cap_prep_pending.is_empty():
 			_warmup_smooth_frames += 1
 		else:
 			_warmup_smooth_frames = 0
+		if not _cap_prep_pending.is_empty():
+			var next_sp_w: Dictionary = _cap_prep_pending.pop_front()
+			var next_prep_w: Dictionary = _prepare_capital_ship_hidden(next_sp_w)
+			if not next_prep_w.is_empty():
+				_cap_queue.append(next_prep_w)
 		if _player != null and is_instance_valid(_player):
 			_capture_player_frame()
 			_lock_hero_camera_frame0()
@@ -795,34 +941,63 @@ func _process(raw_delta: float) -> void:
 				var wp_wn: Vector3 = wp_pos + wp_right * off.x + wp_up * off.y + wp_fwd * (-off.z)
 				wn.global_position = wp_wn
 				wn.global_transform.basis = wp_basis
+				wn.scale = Vector3.ONE
 				ed["cur_pos"] = wp_wn
 				ed["cur_basis"] = wp_basis
 				ed["form_basis"] = wp_basis
 				ed["cur_vel"] = wp_fwd * 125.0
 				_escorts[i] = ed
-		if (_warmup_total_frames >= ARRIVAL_WARMUP_FRAMES and _warmup_smooth_frames >= 2) or _warmup_total_frames >= 18:
+		if (_world_ready and _cap_prep_pending.is_empty() and _warmup_total_frames >= ARRIVAL_WARMUP_FRAMES and _warmup_smooth_frames >= 2) or _warmup_total_frames >= 36:
 			_warmup_frames_left = 0
-			if not _fade_released:
-				_fade_released = true
-				if SquadronState.has_method("fade_out_scene_overlay"):
-					SquadronState.fade_out_scene_overlay(0.50)
+			_fade_released = true
+			if SquadronState.has_method("fade_out_scene_overlay"):
+				SquadronState.fade_out_scene_overlay(0.12)
+			if not _exit_sfx_fired:
+				_exit_sfx_fired = true
+				_play_exit_sfx(-5.5)
 		return
 	var delta: float = minf(raw_delta, 0.033)
 	_elapsed += delta
+	if _tunnel_audio != null and is_instance_valid(_tunnel_audio):
+		if _elapsed < 0.35:
+			_tunnel_audio.volume_db = lerpf(-13.0, -45.0, clampf(_elapsed / 0.35, 0.0, 1.0))
+		else:
+			_tunnel_audio.stop()
+			_tunnel_audio.queue_free()
+			_tunnel_audio = null
+	if not _cap_prep_pending.is_empty():
+		var next_sp: Dictionary = _cap_prep_pending.pop_front()
+		var next_prep: Dictionary = _prepare_capital_ship_hidden(next_sp)
+		if not next_prep.is_empty():
+			_cap_queue.append(next_prep)
 
-	# Phase 0: Brief fading radial starlines exit dome + cobalt flash light
+	# Phase 0: 60 FPS live tunnel -> radial starlines burst -> direct dissolve into live 3D world!
+	if _tunnel_dome != null and is_instance_valid(_tunnel_dome):
+		if _elapsed < 0.30:
+			_tunnel_flow += delta * 2.2
+			var tf_a: float = 1.0 - smoothstep(0.0, 0.30, _elapsed)
+			_tunnel_mat.set_shader_parameter("intensity", tf_a)
+			_tunnel_mat.set_shader_parameter("flow", _tunnel_flow)
+		else:
+			_tunnel_dome.queue_free()
+			_tunnel_dome = null
+
 	if _star_dome != null and is_instance_valid(_star_dome):
 		if _elapsed < STARLINES_DURATION:
 			var sp := clampf(_elapsed / STARLINES_DURATION, 0.0, 1.0)
-			_star_mat.set_shader_parameter("intensity", (1.0 - smoothstep(0.0, 1.0, sp)) * 0.95)
-			_star_mat.set_shader_parameter("flow", sp * 2.2)
+			var rise_k := smoothstep(0.0, 0.22, sp)
+			var fall_k := 1.0 - smoothstep(0.32, 1.0, sp)
+			_star_mat.set_shader_parameter("intensity", rise_k * fall_k * 1.18)
+			_star_mat.set_shader_parameter("flow", _warmup_star_flow + sp * 3.1)
+			_star_mat.set_shader_parameter("pupil_radius", lerpf(0.08, 0.16, sp))
 		else:
 			_star_dome.queue_free()
 			_star_dome = null
 
 	if _entry_light != null and is_instance_valid(_entry_light):
-		if _elapsed < 0.42:
-			_entry_light.light_energy = 8.0 * pow(1.0 - _elapsed / 0.42, 2.0)
+		if _elapsed < 0.52:
+			var lp := clampf(_elapsed / 0.52, 0.0, 1.0)
+			_entry_light.light_energy = 8.5 * sin(minf(lp * 2.2, 1.0) * PI * 0.5) * pow(1.0 - lp, 1.6)
 		else:
 			_entry_light.queue_free()
 			_entry_light = null
@@ -969,9 +1144,13 @@ func _process(raw_delta: float) -> void:
 		cd["snap_t"] = st_c
 		var z_sc := lerpf(6.5, 1.0, 1.0 - pow(1.0 - st_c, 3.0))
 		cn.scale = Vector3(1.0, 1.0, z_sc)
-		if st_c >= 1.0 and not bool(cd.get("col_baked", false)):
-			cd["col_baked"] = true
-			CollisionBaker.attach_mesh_colliders(cn, 2, true, 4.0)
+		if st_c >= 1.0 and not bool(cd.get("col_enabled", false)):
+			if not bool(cd.get("col_baked", false)):
+				cd["col_baked"] = true
+				CollisionBaker.attach_mesh_colliders(cn, 2, true, 4.0)
+			else:
+				CollisionBaker.set_colliders_enabled(cn, true)
+			cd["col_enabled"] = true
 		cn.global_position += (cd["drift_dir"] as Vector3) * float(cd["drift_spd"]) * delta
 		_caps_live[i] = cd
 
@@ -1002,6 +1181,13 @@ func _process(raw_delta: float) -> void:
 		_flashes[i] = fl
 
 func _clear_all() -> void:
+	if _tunnel_dome != null and is_instance_valid(_tunnel_dome):
+		_tunnel_dome.queue_free()
+	_tunnel_dome = null
+	if _tunnel_audio != null and is_instance_valid(_tunnel_audio):
+		_tunnel_audio.stop()
+		_tunnel_audio.queue_free()
+	_tunnel_audio = null
 	if _star_dome != null and is_instance_valid(_star_dome):
 		_star_dome.queue_free()
 	_star_dome = null
@@ -1028,3 +1214,4 @@ func _clear_all() -> void:
 		if qn != null and is_instance_valid(qn):
 			qn.queue_free()
 	_cap_queue.clear()
+	_cap_prep_pending.clear()

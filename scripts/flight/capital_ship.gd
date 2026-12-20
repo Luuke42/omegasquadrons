@@ -263,6 +263,7 @@ var max_hp: float = 2800.0
 var alive: bool = true
 var neutral_observer: bool = false
 var scripted_cinema: bool = false
+var defer_collision_bake: bool = false
 var shields_up: bool = true
 var hardpoints_left: int = 0
 var _vfx: SpaceVFX
@@ -608,7 +609,8 @@ func setup(p_name: String, glb: String, p_faction: String, extent: float, p_vfx:
 	_build_subsystems(custom_subsystems)
 	_compute_breach_anchors()
 	_sync_hull_damage_shader()
-	CollisionBaker.attach_mesh_colliders(self, 2, true, 4.0)
+	if not defer_collision_bake:
+		CollisionBaker.attach_mesh_colliders(self, 2, true, 4.0)
 
 func set_colliders_enabled(enabled: bool) -> void:
 	CollisionBaker.set_colliders_enabled(self, enabled)

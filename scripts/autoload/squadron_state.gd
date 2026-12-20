@@ -1,7 +1,7 @@
 extends Node
 
 # Persistent state, flight settings, 2-player splitscreen config & multiplayer room context
-# for Omega Squadrons (v0.18.2). Strictly 7-bit ASCII.
+# for Omega Squadrons (v0.18.3). Strictly 7-bit ASCII.
 
 signal active_input_mode_changed(new_mode: String)
 signal mobile_settings_changed()
@@ -27,7 +27,7 @@ const REAL_CONTROLLER_TOKENS: Array[String] = [
 	"nintendo",
 ]
 
-var app_version: String = "0.18.2"
+var app_version: String = "0.18.3"
 var music_muted: bool = false
 var fullscreen_enabled: bool = true
 var mobile_preview_enabled: bool = false
@@ -48,6 +48,7 @@ var _fade_fallback_limit: float = 2.0
 var _fade_fallback_dur: float = 0.42
 var pending_target_scene: String = ""
 var arriving_from_hyperspace: bool = false
+var hyperspace_exit_sfx_played: bool = false
 var hyperspace_wingmen_ids: Array[String] = []
 var selected_era: String = "gcw"
 var selected_faction: String = "alliance"
@@ -626,6 +627,7 @@ func go_to(scene_path: String) -> void:
 func launch_via_hyperspace(target_scene: String) -> void:
 	pending_target_scene = target_scene
 	arriving_from_hyperspace = true
+	hyperspace_exit_sfx_played = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	get_tree().paused = false
 	get_tree().change_scene_to_file("res://scenes/hyperspace_jump.tscn")

@@ -1,5 +1,7 @@
 extends Node3D
 
+const _HudIcons := preload("res://scripts/ui/sw_hud_icons.gd")
+
 # Omega Squadrons (v0.16.0) - Photorealistic 3D Orbital Hangar Menu, Chronological Battle Selector,
 # 16 Flight Missions, 3D Ship Switcher, Native OpenXR 6DOF VR Mode & 18-Planet Galaxy Explorer Overlay.
 # Strictly 7-bit ASCII.
@@ -4397,4 +4399,4 @@ class _SwMenuIconBtn extends Button:
 			col = SwUiTheme.AMBER_SOFT
 		if icon_kind == "music_off":
 			col = SwUiTheme.AMBER_SOFT if (is_hovered() or has_focus()) else SwUiTheme.HOLO_WHITE
-		SwUiTheme.draw_hud_icon(self, icon_kind, size * 0.5, icon_radius, col, 0)
+		_HudIcons.draw_hud_icon(self, icon_kind, size * 0.5, icon_radius, col, 0)

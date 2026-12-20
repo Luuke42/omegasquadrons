@@ -80,6 +80,15 @@ var _weather_gpu: GPUParticles3D = null
 var _collision_spheres: Array[Dictionary] = []
 var _prev_collision_pos: Dictionary = {}
 var _tumbling_asteroids: Array[Dictionary] = []
+var _arriving_live: bool = false
+var _pending_col_jobs: Array[Dictionary] = []
+var _pending_bot_spawns: Array[Dictionary] = []
+var _deferred_cap_colliders: Array[Node3D] = []
+var _last_terrain_heights: PackedFloat32Array = PackedFloat32Array()
+var _last_terrain_grid_n: int = 0
+static var _cached_terrain_meshes: Dictionary = {}
+static var _cached_scarif_bathy_tex: ImageTexture = null
+static var _scarif_ribbon_aabbs: Array = []
 var _remote_peers: Dictionary = {}
 var _scoreboard_refresh_t: float = 0.0
 var _spatial_audio_t: float = 0.0
@@ -176,6 +185,16 @@ const SCARIF_CARGO_PADS: Array = [
 	{"id": "SW-0614", "cx0": -118.0, "cz0": -278.0, "cx1": -700.0, "cz1": 100.0, "px": -760.0, "pz": 138.0, "pw": 92.0, "pd": 78.0},
 	{"id": "SE-0602", "cx0": 118.0, "cz0": -278.0, "cx1": 702.0, "cz1": 90.0, "px": 762.0, "pz": 128.0, "pw": 92.0, "pd": 78.0},
 	{"id": "NE-0519", "cx0": 98.0, "cz0": -432.0, "cx1": 558.0, "cz1": -836.0, "px": 612.0, "pz": -884.0, "pw": 92.0, "pd": 78.0},
+]
+const SCARIF_ISLETS: Array = [
+	Vector3(165.0, 415.0, 46.0),
+	Vector3(-260.0, 245.0, 36.0),
+	Vector3(420.0, -130.0, 42.0),
+]
+const SCARIF_WADING_SEGS: Array = [
+	[Vector2(-205.0, 215.0), Vector2(-175.0, 45.0)],
+	[Vector2(215.0, 195.0), Vector2(180.0, 25.0)],
+	[Vector2(355.0, -180.0), Vector2(475.0, -310.0)],
 ]
 const SCARIF_WALKER_SCR := preload("res://scripts/world/scarif_walker.gd")
 var _scarif_act_labels: Array[String] = [
@@ -554,6 +573,10 @@ void fragment() {
 func _ready() -> void:
 	process_priority = 5
 	_scene_unique_heroes.clear()
+	_pending_col_jobs.clear()
+	_pending_bot_spawns.clear()
+	_deferred_cap_colliders.clear()
+	_arriving_live = SquadronState.arriving_from_hyperspace and not VRManager.is_vr_or_preview()
 	_theater = ShipCatalog.get_theater(SquadronState.selected_map_id)
 	var tid_m: String = str(_theater["id"])
 	var music_k: String = _pick_theater_music_key(tid_m)
@@ -684,9 +707,13 @@ func _ready() -> void:
 
 	_vulture_perches = VulturePerchController.new()
 	add_child(_vulture_perches)
+	if _arriving_live:
+		CollisionBaker.defer_queue.clear()
+		CollisionBaker.defer_active = true
 	_build_theater_world()
 	_spawn_fleet()
 	_bake_world_collisions(tid_m)
+	CollisionBaker.defer_active = false
 	_wire_multiplayer_signals()
 	if SquadronState.splitscreen_enabled and not VRManager.is_vr_or_preview() and not SquadronState.is_mobile_platform():
 		_setup_splitscreen_player2_and_viewports(tid_m)
@@ -709,6 +736,8 @@ func _ready() -> void:
 		SquadronState.arriving_from_hyperspace = false
 		_hyperspace_arrival = HYPERSPACE_ARRIVAL_SCR.new()
 		add_child(_hyperspace_arrival)
+		if _hyperspace_arrival.has_method("set_world_ready"):
+			_hyperspace_arrival.call("set_world_ready", _pending_col_jobs.is_empty() and _pending_bot_spawns.is_empty())
 		_hyperspace_arrival.call("start_arrival", _player, tid_m, SquadronState.selected_faction, SquadronState.selected_era, bool(_theater.get("orbital", false)))
 
 	_hud.set_explorer_status(SquadronState.explorer_mode, _engaged)
@@ -910,6 +939,8 @@ func _exit_tree() -> void:
 	if SquadronState.mobile_settings_changed.is_connected(_on_mobile_settings_changed):
 		SquadronState.mobile_settings_changed.disconnect(_on_mobile_settings_changed)
 	_unwire_multiplayer_signals()
+	CollisionBaker.defer_active = false
+	CollisionBaker.defer_queue.clear()
 	ShipCatalog.clear_scene_cache()
 
 func _on_mobile_input_mode_changed(_mode: String) -> void:
@@ -1526,9 +1557,12 @@ func _build_theater_world() -> void:
 
 			var p_fac_sc: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
 			_scarif_isd1 = SquadronCapital.new()
+			_scarif_isd1.defer_collision_bake = _arriving_live
 			_scarif_isd1.position = Vector3(-240.0, 1650.0, -520.0)
 			_orbital_root.add_child(_scarif_isd1)
 			_scarif_isd1.setup("ISD Persecutor", "res://assets/fotg/isd.glb", "empire", 520.0, _vfx, 6.0)
+			if _arriving_live:
+				_deferred_cap_colliders.append(_scarif_isd1)
 			_scarif_isd1.neutral_observer = SquadronState.explorer_mode
 			_scarif_isd1.subsystem_destroyed.connect(_on_cap_subsystem_destroyed)
 			_scarif_isd1.capital_destroyed.connect(_on_cap_destroyed)
@@ -1539,9 +1573,12 @@ func _build_theater_world() -> void:
 			_radar_contacts.append({"node": _scarif_isd1, "team": "capital"})
 
 			_scarif_isd2 = SquadronCapital.new()
+			_scarif_isd2.defer_collision_bake = _arriving_live
 			_scarif_isd2.position = Vector3(245.0, 1625.0, -520.0)
 			_orbital_root.add_child(_scarif_isd2)
 			_scarif_isd2.setup("ISD Intimidator", "res://assets/fotg/isd.glb", "empire", 520.0, _vfx, -12.0)
+			if _arriving_live:
+				_deferred_cap_colliders.append(_scarif_isd2)
 			_scarif_isd2.neutral_observer = SquadronState.explorer_mode
 			_scarif_isd2.subsystem_destroyed.connect(_on_cap_subsystem_destroyed)
 			_scarif_isd2.capital_destroyed.connect(_on_cap_destroyed)
@@ -2110,6 +2147,18 @@ func _build_sculpted_aaa_terrain(
 	uv_repeat: float = 28.0
 ) -> MeshInstance3D:
 	var subdiv: int = subdiv_mobile if CinemaFX.is_mobile_gfx() else subdiv_desktop
+	var cache_key: String = "%s_%d_%d" % [node_name, int(roundf(size_val)), subdiv]
+	if _cached_terrain_meshes.has(cache_key):
+		var cached_m: ArrayMesh = _cached_terrain_meshes[cache_key] as ArrayMesh
+		if cached_m != null:
+			var mi_c := MeshInstance3D.new()
+			mi_c.name = node_name
+			mi_c.mesh = cached_m
+			mi_c.position = Vector3(center_xz.x, 0.0, center_xz.y)
+			mi_c.material_override = mat
+			mi_c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			return mi_c
+
 	var step: float = size_val / float(subdiv)
 	var half: float = size_val * 0.5
 	var grid_n: int = subdiv + 1
@@ -2123,6 +2172,8 @@ func _build_sculpted_aaa_terrain(
 			var lx: float = -half + float(ix) * step
 			var wx: float = center_xz.x + lx
 			heights[iz * grid_n + ix] = float(height_fn.call(wx, wz))
+	_last_terrain_heights = heights
+	_last_terrain_grid_n = grid_n
 
 	var normals: Array[Vector3] = []
 	normals.resize(grid_n * grid_n)
@@ -2172,9 +2223,11 @@ func _build_sculpted_aaa_terrain(
 			st.set_normal(normals[i01]); st.set_uv(Vector2(u0, v1)); st.add_vertex(p01)
 
 	st.generate_tangents()
+	var built_m: ArrayMesh = st.commit()
+	_cached_terrain_meshes[cache_key] = built_m
 	var mi := MeshInstance3D.new()
 	mi.name = node_name
-	mi.mesh = st.commit()
+	mi.mesh = built_m
 	mi.position = Vector3(center_xz.x, 0.0, center_xz.y)
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -2200,7 +2253,28 @@ func _sample_hoth_snow_y(wx: float, wz: float) -> float:
 		h -= tt * tt * 10.5
 	return base_y + h
 
+static func _ensure_scarif_ribbon_aabbs() -> void:
+	if not _scarif_ribbon_aabbs.is_empty():
+		return
+	for r in SCARIF_RIBBONS:
+		var ax: float = float(r[0])
+		var az: float = float(r[1])
+		var bx: float = float(r[2])
+		var bz: float = float(r[3])
+		var abx: float = bx - ax
+		var abz: float = bz - az
+		var len_sq: float = abx * abx + abz * abz
+		var inv_len_sq: float = (1.0 / len_sq) if len_sq > 0.001 else 0.0
+		var pad: float = float(r[4]) * 1.95
+		_scarif_ribbon_aabbs.append([
+			minf(ax, bx) - pad, maxf(ax, bx) + pad,
+			minf(az, bz) - pad, maxf(az, bz) + pad,
+			ax, az, abx, abz, inv_len_sq, float(r[4]), float(r[5])
+		])
+
 func _sample_scarif_island_y(wx: float, wz: float) -> float:
+	if _scarif_ribbon_aabbs.is_empty():
+		_ensure_scarif_ribbon_aabbs()
 	var max_h: float = -6.2
 
 	# 1. Central Citadel Fortress Island Podium around SCARIF_CITADEL_XZ
@@ -2220,23 +2294,27 @@ func _sample_scarif_island_y(wx: float, wz: float) -> float:
 	var n_fine: float = CinemaFX._fbm(wx * 0.0155 + 1.3, wz * 0.0155 - 2.7)
 	var qx: float = wx + (n1 - 0.5) * 92.0 * warp_scale
 	var qz: float = wz + (n2 - 0.5) * 92.0 * warp_scale
+	var w_noise_mul: float = 0.78 + n1 * 0.40 + (n_fine - 0.5) * 0.18
 
-	# 2. Winding sinuous tropical jungle & coral-sand ribbon peninsulas (Order 42 layout)
-	for r in SCARIF_RIBBONS:
-		var ax: float = float(r[0])
-		var az: float = float(r[1])
-		var abx: float = float(r[2]) - ax
-		var abz: float = float(r[3]) - az
-		var len_sq: float = abx * abx + abz * abz
-		var t_proj: float = clampf(((qx - ax) * abx + (qz - az) * abz) / len_sq, 0.0, 1.0) if len_sq > 0.001 else 0.0
+	# 2. Winding sinuous tropical jungle & coral-sand ribbon peninsulas (AABB-pruned!)
+	for ra in _scarif_ribbon_aabbs:
+		if qx < float(ra[0]) or qx > float(ra[1]) or qz < float(ra[2]) or qz > float(ra[3]):
+			continue
+		var ax: float = float(ra[4])
+		var az: float = float(ra[5])
+		var abx: float = float(ra[6])
+		var abz: float = float(ra[7])
+		var inv_lsq: float = float(ra[8])
+		var t_proj: float = clampf(((qx - ax) * abx + (qz - az) * abz) * inv_lsq, 0.0, 1.0)
 		var dx: float = qx - (ax + abx * t_proj)
 		var dz: float = qz - (az + abz * t_proj)
-		var dist: float = sqrt(dx * dx + dz * dz)
-		var tip_taper: float = 0.74 + 0.26 * sin(PI * clampf(t_proj * 0.84 + 0.08, 0.0, 1.0))
-		var eff_w: float = float(r[4]) * tip_taper * (0.78 + n1 * 0.40 + (n_fine - 0.5) * 0.18)
-		if dist < eff_w * 1.48:
+		var eff_w: float = float(ra[9]) * (0.74 + 0.26 * sin(PI * clampf(t_proj * 0.84 + 0.08, 0.0, 1.0))) * w_noise_mul
+		var lim: float = eff_w * 1.48
+		var dist_sq: float = dx * dx + dz * dz
+		if dist_sq < lim * lim:
+			var dist: float = sqrt(dist_sq)
 			var u: float = 1.0 - smoothstep(0.0, eff_w * 1.18, dist)
-			var h_r: float = -2.8 + (float(r[5]) + 2.8) * smoothstep(0.0, 0.74, u) + (n_fine - 0.5) * 1.55 * u
+			var h_r: float = -2.8 + (float(ra[10]) + 2.8) * smoothstep(0.0, 0.74, u) + (n_fine - 0.5) * 1.55 * u
 			if h_r > max_h:
 				max_h = h_r
 
@@ -2252,18 +2330,15 @@ func _sample_scarif_island_y(wx: float, wz: float) -> float:
 			max_h = lerpf(max_h, 2.2, flat_w)
 
 	# 4. Small lagoon islets anchoring coastal shore turret bunkers (foreground right & left reef)
-	for islet in [Vector3(165.0, 415.0, 46.0), Vector3(-260.0, 245.0, 36.0), Vector3(420.0, -130.0, 42.0)]:
-		var di: float = Vector2(wx - islet.x, wz - islet.y).length()
-		if di < islet.z * 1.4:
-			var it: float = 1.0 - smoothstep(islet.z * 0.35, islet.z * 1.35, di)
+	for islet in SCARIF_ISLETS:
+		var iv: Vector3 = islet as Vector3
+		var di: float = Vector2(wx - iv.x, wz - iv.y).length()
+		if di < iv.z * 1.4:
+			var it: float = 1.0 - smoothstep(iv.z * 0.35, iv.z * 1.35, di)
 			max_h = maxf(max_h, lerpf(-3.2, 3.1, it))
 
 	# 5. Guarantee knee-deep shallow turquoise wading flats along the 3 AT-ACT reef patrol corridors
-	for seg_act in [
-		[Vector2(-205.0, 215.0), Vector2(-175.0, 45.0)],
-		[Vector2(215.0, 195.0), Vector2(180.0, 25.0)],
-		[Vector2(355.0, -180.0), Vector2(475.0, -310.0)],
-	]:
+	for seg_act in SCARIF_WADING_SEGS:
 		var sa: Vector2 = seg_act[0] as Vector2
 		var sb: Vector2 = seg_act[1] as Vector2
 		var sab: Vector2 = sb - sa
@@ -2705,17 +2780,34 @@ func _build_death_star_trench_greebles() -> void:
 		add_child(gm)
 
 func _bake_scarif_bathymetry_texture() -> ImageTexture:
-	var res: int = 256
-	var img := Image.create(res, res, false, Image.FORMAT_R8)
+	if _cached_scarif_bathy_tex != null:
+		return _cached_scarif_bathy_tex
+	if _last_terrain_grid_n >= 32 and _last_terrain_heights.size() == _last_terrain_grid_n * _last_terrain_grid_n:
+		var gn: int = _last_terrain_grid_n
+		var bytes := PackedByteArray()
+		bytes.resize(gn * gn)
+		for idx in range(gn * gn):
+			var rel_h: float = _last_terrain_heights[idx] - SCARIF_WATER_Y
+			var norm_v: float = clampf((rel_h + 9.0) / 18.0, 0.0, 1.0)
+			bytes[idx] = int(roundf(norm_v * 255.0))
+		var img_fast := Image.create_from_data(gn, gn, false, Image.FORMAT_R8, bytes)
+		_cached_scarif_bathy_tex = ImageTexture.create_from_image(img_fast)
+		return _cached_scarif_bathy_tex
+	var res: int = 128
+	var bytes_fb := PackedByteArray()
+	bytes_fb.resize(res * res)
 	var half: float = SCARIF_TERRAIN_SIZE * 0.5
 	for iz in range(res):
 		var wz: float = SCARIF_TERRAIN_CENTER.y - half + (float(iz) / float(res - 1)) * SCARIF_TERRAIN_SIZE
+		var row_off: int = iz * res
 		for ix in range(res):
 			var wx: float = SCARIF_TERRAIN_CENTER.x - half + (float(ix) / float(res - 1)) * SCARIF_TERRAIN_SIZE
 			var rel_h: float = _sample_scarif_island_y(wx, wz) - SCARIF_WATER_Y
 			var norm_v: float = clampf((rel_h + 9.0) / 18.0, 0.0, 1.0)
-			img.set_pixel(ix, iz, Color(norm_v, norm_v, norm_v, 1.0))
-	return ImageTexture.create_from_image(img)
+			bytes_fb[row_off + ix] = int(roundf(norm_v * 255.0))
+	var img := Image.create_from_data(res, res, false, Image.FORMAT_R8, bytes_fb)
+	_cached_scarif_bathy_tex = ImageTexture.create_from_image(img)
+	return _cached_scarif_bathy_tex
 
 func _is_clear_of_scarif_structures(wx: float, wz: float) -> bool:
 	if Vector2(wx - SCARIF_CITADEL_XZ.x, wz - SCARIF_CITADEL_XZ.y).length() < 215.0:
@@ -4687,6 +4779,7 @@ func _spawn_fleet() -> void:
 	var player_fac: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
 	var fleet_parent: Node3D = _orbital_root if tid == "scarif" else ( _surface_root if (tid == "bespin_sunset" or tid == "bespin_day" or tid == "hoth" or tid == "geonosis" or tid == "mandalore" or tid == "kamino" or tid == "umbara" or tid == "jakku" or tid == "mustafar" or tid == "exegol" or tid == "starkiller_base") else self )
 	var ally := SquadronCapital.new()
+	ally.defer_collision_bake = _arriving_live
 	var a_cap_glb: String = "res://assets/fotg/homeone.glb" if tid == "scarif" else str(_theater["ally_cap"])
 	var a_cap_name: String = "MC75 Profundity" if tid == "scarif" else "Allied Flagship"
 	var a_cap_ext: float = 880.0 if tid == "scarif" else _recommended_capital_extent(a_cap_glb)
@@ -4734,6 +4827,8 @@ func _spawn_fleet() -> void:
 		ally.position = Vector3(-340.0, 90.0, 180.0)
 	fleet_parent.add_child(ally)
 	ally.setup(a_cap_name, a_cap_glb, "alliance", a_cap_ext, _vfx, a_cap_rot)
+	if _arriving_live:
+		_deferred_cap_colliders.append(ally)
 	if player_fac != "alliance":
 		ally.neutral_observer = SquadronState.explorer_mode
 		_enemy_units.append(ally)
@@ -4742,6 +4837,7 @@ func _spawn_fleet() -> void:
 		_radar_contacts.append({"node": ally, "team": "capital"})
 
 	var enemy := SquadronCapital.new()
+	enemy.defer_collision_bake = _arriving_live
 	var e_cap_glb: String = "res://assets/fotg/arquitens.glb" if (tid == "hoth" or tid == "bespin_sunset" or tid == "bespin_day" or tid == "mandalore") else str(_theater["enemy_cap"])
 	var e_ext: float = 640.0 if tid == "scarif" else _recommended_capital_extent(e_cap_glb)
 	var e_rot: float = -18.0
@@ -4829,6 +4925,8 @@ func _spawn_fleet() -> void:
 	fleet_parent.add_child(enemy)
 	var e_cap_name: String = "Interdictor" if tid == "atollon" else ("Shield Gate" if tid == "scarif" else "Enemy Flagship")
 	enemy.setup(e_cap_name, e_cap_glb, "empire", e_ext, _vfx, e_rot)
+	if _arriving_live:
+		_deferred_cap_colliders.append(enemy)
 	if tid == "exegol":
 		# Exegol hero upper-right Sith Eternal dreadnought: dark gunmetal PBR, crimson bridge/deck windows & axial superlaser cannon!
 		var ex_hull: Node3D = enemy.find_child("HullRoot", false, false) as Node3D
@@ -4903,12 +5001,20 @@ func _spawn_fleet() -> void:
 		emp_cnt = 4
 		ally_cnt = 3
 	_bot_spawn_seq = 0
-	for i in range(emp_cnt):
-		_spawn_single_bot("empire", i)
-		_bot_spawn_seq = maxi(_bot_spawn_seq, i + 1)
-	for i in range(ally_cnt):
-		_spawn_single_bot("alliance", i)
-		_bot_spawn_seq = maxi(_bot_spawn_seq, i + 1)
+	if _arriving_live:
+		for i in range(emp_cnt):
+			_pending_bot_spawns.append({"fac": "empire", "slot": i})
+			_bot_spawn_seq = maxi(_bot_spawn_seq, i + 1)
+		for i in range(ally_cnt):
+			_pending_bot_spawns.append({"fac": "alliance", "slot": i})
+			_bot_spawn_seq = maxi(_bot_spawn_seq, i + 1)
+	else:
+		for i in range(emp_cnt):
+			_spawn_single_bot("empire", i)
+			_bot_spawn_seq = maxi(_bot_spawn_seq, i + 1)
+		for i in range(ally_cnt):
+			_spawn_single_bot("alliance", i)
+			_bot_spawn_seq = maxi(_bot_spawn_seq, i + 1)
 
 	for b in _all_bots:
 		b.set_enemy_pool(_enemy_units if b.faction == player_fac else _ally_units)
@@ -5039,6 +5145,46 @@ func _spawn_single_bot(fac: String, slot_idx: int) -> AiSquadronShip:
 	return bot
 
 func _bake_world_collisions(_tid: String) -> void:
+	if _arriving_live:
+		CollisionBaker.defer_active = false
+		_pending_col_jobs.clear()
+		if not CollisionBaker.defer_queue.is_empty():
+			_pending_col_jobs.append_array(CollisionBaker.defer_queue)
+			CollisionBaker.defer_queue.clear()
+		# Bake up to 4 nearest tumbling asteroids synchronously so immediate sweeps & selftests pass
+		for i in range(_tumbling_asteroids.size()):
+			var tn: Node3D = (_tumbling_asteroids[i] as Dictionary).get("node", null) as Node3D
+			if tn != null and is_instance_valid(tn):
+				if i < 4:
+					CollisionBaker.attach_mesh_colliders(tn, 2, true, 3.0)
+				else:
+					_pending_col_jobs.append_array(CollisionBaker.collect_bake_jobs(tn, 2, true, 3.0))
+		if _geo_core_ship != null and is_instance_valid(_geo_core_ship):
+			_pending_col_jobs.append_array(CollisionBaker.collect_bake_jobs(_geo_core_ship, 2, true, 4.0))
+		if _scarif_hammerhead != null and is_instance_valid(_scarif_hammerhead):
+			_pending_col_jobs.append_array(CollisionBaker.collect_bake_jobs(_scarif_hammerhead, 2, true, 3.0))
+		for cap_n in _deferred_cap_colliders:
+			if cap_n != null and is_instance_valid(cap_n):
+				_pending_col_jobs.append_array(CollisionBaker.collect_bake_jobs(cap_n, 2, true, 4.0, true))
+		_deferred_cap_colliders.clear()
+		if _surface_root != null:
+			_pending_col_jobs.append_array(CollisionBaker.collect_bake_jobs(_surface_root, 2, false, 2.5))
+		for ch in get_children():
+			if not (ch is Node3D):
+				continue
+			if ch == _surface_root or ch == _orbital_root or ch is SquadronCapital:
+				continue
+			if CollisionBaker.is_non_solid_node(ch):
+				continue
+			_pending_col_jobs.append_array(CollisionBaker.collect_bake_jobs(ch as Node3D, 2, false, 2.5))
+		if _orbital_root != null:
+			for och in _orbital_root.get_children():
+				if not (och is Node3D) or och is SquadronCapital:
+					continue
+				if CollisionBaker.is_non_solid_node(och):
+					continue
+				_pending_col_jobs.append_array(CollisionBaker.collect_bake_jobs(och as Node3D, 2, false, 2.5))
+		return
 	# Dynamic moving structures first so static passes skip them via SolidCollider check.
 	for ta in _tumbling_asteroids:
 		var tn: Node3D = ta.get("node", null) as Node3D
@@ -6904,6 +7050,30 @@ func _process(delta: float) -> void:
 	if VRManager.vr_active and VRManager.ctrl_menu_pressed:
 		SquadronState.go_to("res://scenes/main_menu.tscn")
 		return
+	# Drain deferred post-hyperspace collision baking & bot spawning BEFORE the starlines exit burst!
+	var in_hs_tunnel: bool = _hyperspace_arrival != null and is_instance_valid(_hyperspace_arrival) and _hyperspace_arrival.has_method("is_in_tunnel_warmup") and bool(_hyperspace_arrival.call("is_in_tunnel_warmup"))
+	if not _pending_col_jobs.is_empty():
+		CollisionBaker.process_bake_jobs(_pending_col_jobs, 28000 if in_hs_tunnel else 3500)
+	if not _pending_bot_spawns.is_empty():
+		var bot_limit: int = 4 if in_hs_tunnel else 2
+		var spawned_now: int = 0
+		while spawned_now < bot_limit and not _pending_bot_spawns.is_empty():
+			var bspec: Dictionary = _pending_bot_spawns.pop_front()
+			_spawn_single_bot(str(bspec["fac"]), int(bspec["slot"]))
+			spawned_now += 1
+		if _pending_bot_spawns.is_empty():
+			var pfac_sync: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
+			for b_sync in _all_bots:
+				if is_instance_valid(b_sync):
+					b_sync.set_enemy_pool(_enemy_units if b_sync.faction == pfac_sync else _ally_units)
+			if _player != null and is_instance_valid(_player):
+				_player.set_enemy_targets(_enemy_units)
+			if _player2 != null and is_instance_valid(_player2):
+				var is_vs_sync: bool = (SquadronState.splitscreen_mode == "versus")
+				if not is_vs_sync:
+					_player2.set_enemy_targets(_enemy_units)
+	if _hyperspace_arrival != null and is_instance_valid(_hyperspace_arrival) and _hyperspace_arrival.has_method("set_world_ready"):
+		_hyperspace_arrival.call("set_world_ready", _pending_col_jobs.is_empty() and _pending_bot_spawns.is_empty())
 	_update_mobile_drs(delta)
 	_update_spatial_bot_audio(delta)
 	if _touch_controls != null and _player != null:

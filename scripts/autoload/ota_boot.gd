@@ -10,7 +10,7 @@ const STATE_FILE: String = "user://ota/ota_state.cfg"
 const LOCAL_OTA_COMPAT: int = 1
 const STREAM_CHUNK_BYTES: int = 262144
 
-var base_version: String = "0.18.2"
+var base_version: String = "0.18.3"
 var base_assets_hash: String = ""
 var ota_active: bool = false
 var active_version: String = ""
@@ -490,6 +490,22 @@ func stage_and_activate_pck(staging_abs_path: String, new_version: String, new_t
 	return {"ok": true, "path": final_path, "sha256": actual_sha}
 
 func refresh_runtime_caches() -> void:
+	# Force-reload cached UI & scene scripts in-place after live OTA .pck mount so new static
+	# helpers (e.g. SwUiTheme.draw_hud_icon) and UI updates take effect immediately without restart.
+	var hot_scripts: Array[String] = [
+		"res://scripts/ui/sw_hud_icons.gd",
+		"res://scripts/ui/sw_ui_theme.gd",
+		"res://scripts/ui/flight_hud.gd",
+		"res://scripts/ui/mobile_touch_controls.gd",
+		"res://scripts/ui/star_wars_wipe.gd",
+		"res://scripts/boot_loader.gd",
+		"res://scenes/main_menu.gd",
+		"res://scenes/starfighter_battle.gd",
+		"res://scenes/flight_mission.gd",
+	]
+	for sp in hot_scripts:
+		if ResourceLoader.exists(sp):
+			ResourceLoader.load(sp, "", ResourceLoader.CACHE_MODE_IGNORE)
 	var cat := get_node_or_null("/root/ShipCatalog")
 	if cat != null and cat.has_method("clear_scene_cache"):
 		cat.call("clear_scene_cache")

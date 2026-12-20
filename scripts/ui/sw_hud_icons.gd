@@ -1,0 +1,295 @@
+extends RefCounted
+
+# Standalone vector HUD & Touch Pictogram renderer for Omega Squadrons.
+# Intentionally omits class_name and is loaded directly via preload("res://scripts/ui/sw_hud_icons.gd")
+# so live OTA .pck hot-reloads on older base APKs (<= v0.17.6) ALWAYS resolve crisp pictograms
+# immediately without depending on stale ResourceCache entries or global_script_class_cache.cfg.
+# Strictly 7-bit ASCII.
+
+const ALERT_RED := Color(1.0, 0.25, 0.22, 1.0)
+
+
+static func _draw_icon_geometry(
+	c: CanvasItem,
+	kind: String,
+	center: Vector2,
+	r: float,
+	col: Color,
+	state: int,
+	lw: float,
+	is_shadow: bool
+) -> void:
+	var accent_red: Color = col if is_shadow else Color(ALERT_RED.r, ALERT_RED.g, ALERT_RED.b, col.a)
+	match kind:
+		"cam_far":
+			# Wide rear chase brackets + compact delta starfighter silhouette
+			c.draw_arc(center, r * 0.98, PI * 0.72, PI * 1.28, 12, col, lw * 0.96, true)
+			c.draw_arc(center, r * 0.98, -PI * 0.28, PI * 0.28, 12, col, lw * 0.96, true)
+			var sf_poly := PackedVector2Array([
+				center + Vector2(0.0, -r * 0.58),
+				center + Vector2(r * 0.54, r * 0.44),
+				center + Vector2(0.0, r * 0.20),
+				center + Vector2(-r * 0.54, r * 0.44),
+			])
+			c.draw_colored_polygon(sf_poly, col)
+		"cam_near":
+			# Tight corner brackets + larger delta starfighter
+			var bk: float = r * 0.92
+			var bl: float = r * 0.36
+			c.draw_polyline(PackedVector2Array([center + Vector2(-bk, -bk + bl), center + Vector2(-bk, -bk), center + Vector2(-bk + bl, -bk)]), col, lw, true)
+			c.draw_polyline(PackedVector2Array([center + Vector2(bk - bl, -bk), center + Vector2(bk, -bk), center + Vector2(bk, -bk + bl)]), col, lw, true)
+			c.draw_polyline(PackedVector2Array([center + Vector2(-bk, bk - bl), center + Vector2(-bk, bk), center + Vector2(-bk + bl, bk)]), col, lw, true)
+			c.draw_polyline(PackedVector2Array([center + Vector2(bk - bl, bk), center + Vector2(bk, bk), center + Vector2(bk, bk - bl)]), col, lw, true)
+			var sf2 := PackedVector2Array([
+				center + Vector2(0.0, -r * 0.68),
+				center + Vector2(r * 0.62, r * 0.54),
+				center + Vector2(0.0, r * 0.26),
+				center + Vector2(-r * 0.62, r * 0.54),
+			])
+			c.draw_colored_polygon(sf2, col)
+		"cam_cockpit":
+			# Curved cockpit canopy visor arch + struts + boresight dot
+			c.draw_arc(center + Vector2(0.0, r * 0.32), r * 0.88, PI * 1.12, PI * 1.88, 18, col, lw * 1.05, true)
+			c.draw_line(center + Vector2(-r * 0.82, r * 0.16), center + Vector2(-r * 0.54, r * 0.60), col, lw, true)
+			c.draw_line(center + Vector2(r * 0.82, r * 0.16), center + Vector2(r * 0.54, r * 0.60), col, lw, true)
+			c.draw_line(center + Vector2(-r * 0.58, r * 0.60), center + Vector2(r * 0.58, r * 0.60), col, lw, true)
+			c.draw_line(center + Vector2(-r * 0.28, -r * 0.50), center + Vector2(-r * 0.48, r * 0.56), col, lw * 0.78, true)
+			c.draw_line(center + Vector2(r * 0.28, -r * 0.50), center + Vector2(r * 0.48, r * 0.56), col, lw * 0.78, true)
+			c.draw_circle(center + Vector2(0.0, r * 0.04), maxf(1.5, r * 0.17), col)
+		"pause":
+			var bw: float = maxf(2.8, r * 0.35)
+			var bh: float = r * 1.40
+			var gx: float = r * 0.26
+			c.draw_rect(Rect2(center.x - gx - bw, center.y - bh * 0.5, bw, bh), col, true)
+			c.draw_rect(Rect2(center.x + gx, center.y - bh * 0.5, bw, bh), col, true)
+		"map":
+			# Planet globe + meridian cross + tilted orbital ring
+			var pr: float = r * 0.62
+			c.draw_arc(center, pr, 0.0, TAU, 24, col, lw, true)
+			c.draw_line(center + Vector2(0.0, -pr), center + Vector2(0.0, pr), Color(col.r, col.g, col.b, col.a * 0.68), lw * 0.76, true)
+			c.draw_line(center + Vector2(-pr, 0.0), center + Vector2(pr, 0.0), Color(col.r, col.g, col.b, col.a * 0.68), lw * 0.76, true)
+			var ring_pts := PackedVector2Array()
+			for i in range(25):
+				var a: float = (float(i) / 24.0) * TAU
+				var lx: float = cos(a) * r * 1.06
+				var ly: float = sin(a) * r * 0.36
+				ring_pts.append(center + Vector2(lx * 0.90 - ly * 0.44, lx * 0.44 + ly * 0.90))
+			c.draw_polyline(ring_pts, col, lw * 0.96, true)
+		"hangar":
+			# Trapezoidal hangar bay portal + docked chevron ship inside
+			var portal := PackedVector2Array([
+				center + Vector2(-r * 0.92, r * 0.62),
+				center + Vector2(-r * 0.92, -r * 0.20),
+				center + Vector2(-r * 0.56, -r * 0.66),
+				center + Vector2(r * 0.56, -r * 0.66),
+				center + Vector2(r * 0.92, -r * 0.20),
+				center + Vector2(r * 0.92, r * 0.62),
+			])
+			c.draw_polyline(portal, col, lw, true)
+			c.draw_line(center + Vector2(-r * 0.92, r * 0.62), center + Vector2(r * 0.92, r * 0.62), col, lw * 0.85, true)
+			var ship_d := PackedVector2Array([
+				center + Vector2(0.0, -r * 0.26),
+				center + Vector2(r * 0.44, r * 0.34),
+				center + Vector2(0.0, r * 0.14),
+				center + Vector2(-r * 0.44, r * 0.34),
+			])
+			c.draw_colored_polygon(ship_d, col)
+		"fire":
+			c.draw_arc(center, r * 0.66, 0.0, TAU, 24, col, lw, true)
+			c.draw_line(center + Vector2(-r * 1.04, 0.0), center + Vector2(-r * 0.36, 0.0), col, lw, true)
+			c.draw_line(center + Vector2(r * 0.36, 0.0), center + Vector2(r * 1.04, 0.0), col, lw, true)
+			c.draw_line(center + Vector2(0.0, -r * 1.04), center + Vector2(0.0, -r * 0.36), col, lw, true)
+			c.draw_line(center + Vector2(0.0, r * 0.36), center + Vector2(0.0, r * 1.04), col, lw, true)
+			c.draw_circle(center, maxf(1.8, r * 0.22), col)
+		"overheat":
+			var tri := PackedVector2Array([
+				center + Vector2(0.0, -r * 0.86),
+				center + Vector2(r * 0.88, r * 0.72),
+				center + Vector2(-r * 0.88, r * 0.72),
+				center + Vector2(0.0, -r * 0.86),
+			])
+			c.draw_polyline(tri, col, lw, true)
+			c.draw_line(center + Vector2(0.0, -r * 0.24), center + Vector2(0.0, r * 0.26), col, lw * 1.15, true)
+			c.draw_circle(center + Vector2(0.0, r * 0.48), maxf(1.4, r * 0.14), col)
+		"torp":
+			var body := PackedVector2Array([
+				center + Vector2(0.0, -r * 0.90),
+				center + Vector2(r * 0.44, -r * 0.22),
+				center + Vector2(r * 0.40, r * 0.44),
+				center + Vector2(r * 0.70, r * 0.76),
+				center + Vector2(r * 0.24, r * 0.66),
+				center + Vector2(0.0, r * 0.86),
+				center + Vector2(-r * 0.24, r * 0.66),
+				center + Vector2(-r * 0.70, r * 0.76),
+				center + Vector2(-r * 0.40, r * 0.44),
+				center + Vector2(-r * 0.44, -r * 0.22),
+				center + Vector2(0.0, -r * 0.90),
+			])
+			c.draw_polyline(body, col, lw * 0.98, true)
+			c.draw_circle(center + Vector2(0.0, -r * 0.20), maxf(1.6, r * 0.20), col)
+		"beam":
+			c.draw_rect(Rect2(center.x - r * 0.18, center.y - r * 0.90, r * 0.36, r * 1.80), col, true)
+			c.draw_polyline(PackedVector2Array([center + Vector2(-r * 0.78, -r * 0.12), center + Vector2(-r * 0.44, -r * 0.56), center + Vector2(-r * 0.78, -r * 0.82)]), col, lw * 0.88, true)
+			c.draw_polyline(PackedVector2Array([center + Vector2(r * 0.78, -r * 0.12), center + Vector2(r * 0.44, -r * 0.56), center + Vector2(r * 0.78, -r * 0.82)]), col, lw * 0.88, true)
+			c.draw_line(center + Vector2(-r * 0.64, r * 0.64), center + Vector2(r * 0.64, r * 0.64), col, lw * 0.92, true)
+		"seismic":
+			c.draw_arc(center, r * 0.92, 0.0, TAU, 24, Color(col.r, col.g, col.b, col.a * 0.70), lw * 0.88, true)
+			c.draw_arc(center, r * 0.56, 0.0, TAU, 20, col, lw, true)
+			c.draw_line(center + Vector2(-r * 1.02, 0.0), center + Vector2(r * 1.02, 0.0), col, lw * 1.1, true)
+			c.draw_circle(center, maxf(1.9, r * 0.22), col)
+		"boost":
+			c.draw_polyline(PackedVector2Array([center + Vector2(-r * 0.70, r * 0.12), center + Vector2(0.0, -r * 0.66), center + Vector2(r * 0.70, r * 0.12)]), col, lw * 1.18, true)
+			c.draw_polyline(PackedVector2Array([center + Vector2(-r * 0.70, r * 0.70), center + Vector2(0.0, -r * 0.08), center + Vector2(r * 0.70, r * 0.70)]), col, lw * 1.08, true)
+		"repair":
+			var cw: float = maxf(2.6, r * 0.44)
+			var ch: float = r * 1.50
+			c.draw_rect(Rect2(center.x - cw * 0.5, center.y - ch * 0.5, cw, ch), col, true)
+			c.draw_rect(Rect2(center.x - ch * 0.5, center.y - cw * 0.5, ch, cw), col, true)
+		"rapid":
+			var rw: float = maxf(2.2, r * 0.27)
+			c.draw_rect(Rect2(center.x - r * 0.66 - rw * 0.5, center.y - r * 0.46, rw, r * 1.12), col, true)
+			c.draw_rect(Rect2(center.x - rw * 0.5, center.y - r * 0.86, rw, r * 1.40), col, true)
+			c.draw_rect(Rect2(center.x + r * 0.66 - rw * 0.5, center.y - r * 0.30, rw, r * 1.08), col, true)
+		"link":
+			# 1 / 2 / 4 pointed laser cannon barrels with thin base link bar (reads as fire-link, not letter H)
+			var cnt: int = 1 if state <= 0 else (2 if state == 1 else 4)
+			var xs: PackedFloat32Array = PackedFloat32Array([0.0])
+			if cnt == 2:
+				xs = PackedFloat32Array([-r * 0.44, r * 0.44])
+			elif cnt >= 4:
+				xs = PackedFloat32Array([-r * 0.75, -r * 0.25, r * 0.25, r * 0.75])
+			var bw_l: float = maxf(2.0, r * (0.28 if cnt <= 2 else 0.19))
+			var y_tip: float = center.y - r * 0.80
+			var y_sh: float = center.y - r * 0.44
+			var y_bot: float = center.y + r * 0.64
+			for xo in xs:
+				var barrel := PackedVector2Array([
+					Vector2(center.x + xo, y_tip),
+					Vector2(center.x + xo + bw_l * 0.52, y_sh),
+					Vector2(center.x + xo + bw_l * 0.52, y_bot),
+					Vector2(center.x + xo - bw_l * 0.52, y_bot),
+					Vector2(center.x + xo - bw_l * 0.52, y_sh),
+				])
+				c.draw_colored_polygon(barrel, col)
+			if cnt >= 2:
+				var y_bar: float = center.y + r * 0.34
+				c.draw_line(Vector2(center.x + xs[0], y_bar), Vector2(center.x + xs[xs.size() - 1], y_bar), col, maxf(1.4, lw * 0.78), true)
+		"lights":
+			var dome := PackedVector2Array([
+				center + Vector2(-r * 0.16, -r * 0.54),
+				center + Vector2(-r * 0.72, -r * 0.28),
+				center + Vector2(-r * 0.72, r * 0.28),
+				center + Vector2(-r * 0.16, r * 0.54),
+				center + Vector2(-r * 0.16, -r * 0.54),
+			])
+			if state > 0:
+				c.draw_colored_polygon(PackedVector2Array([dome[0], dome[1], dome[2], dome[3]]), col)
+			else:
+				c.draw_polyline(dome, col, lw * 0.92, true)
+			var beam_a: float = 1.0 if state > 0 else 0.52
+			var bcol := Color(col.r, col.g, col.b, col.a * beam_a)
+			c.draw_line(center + Vector2(r * 0.12, -r * 0.30), center + Vector2(r * 0.90, -r * 0.52), bcol, lw * 0.92, true)
+			c.draw_line(center + Vector2(r * 0.14, 0.0), center + Vector2(r * 0.96, 0.0), bcol, lw * 0.92, true)
+			c.draw_line(center + Vector2(r * 0.12, r * 0.30), center + Vector2(r * 0.90, r * 0.52), bcol, lw * 0.92, true)
+		"zoom":
+			var lens_c := center + Vector2(-r * 0.14, -r * 0.14)
+			var lr: float = r * 0.58
+			c.draw_arc(lens_c, lr, 0.0, TAU, 20, col, lw, true)
+			c.draw_line(lens_c + Vector2(-lr * 0.46, 0.0), lens_c + Vector2(lr * 0.46, 0.0), col, lw * 0.76, true)
+			c.draw_line(lens_c + Vector2(0.0, -lr * 0.46), lens_c + Vector2(0.0, lr * 0.46), col, lw * 0.76, true)
+			c.draw_line(lens_c + Vector2(lr * 0.68, lr * 0.68), center + Vector2(r * 0.86, r * 0.86), col, lw * 1.25, true)
+		"orbit":
+			c.draw_arc(center, r * 0.76, -PI * 0.28, PI * 1.25, 22, col, lw, true)
+			var tip := center + Vector2(cos(-PI * 0.28), sin(-PI * 0.28)) * (r * 0.76)
+			c.draw_polyline(PackedVector2Array([tip + Vector2(-r * 0.36, -r * 0.12), tip, tip + Vector2(-r * 0.06, -r * 0.40)]), col, lw * 0.98, true)
+			c.draw_circle(center, maxf(1.7, r * 0.22), col)
+		"wings":
+			if state == 0:
+				c.draw_line(center + Vector2(-r * 0.84, -r * 0.56), center + Vector2(r * 0.84, r * 0.56), col, lw * 1.15, true)
+				c.draw_line(center + Vector2(-r * 0.84, r * 0.56), center + Vector2(r * 0.84, -r * 0.56), col, lw * 1.15, true)
+				c.draw_circle(center, maxf(1.9, r * 0.26), col)
+			else:
+				c.draw_line(center + Vector2(-r * 0.90, -r * 0.14), center + Vector2(r * 0.90, -r * 0.14), col, lw * 1.12, true)
+				c.draw_line(center + Vector2(-r * 0.90, r * 0.14), center + Vector2(r * 0.90, r * 0.14), col, lw * 1.12, true)
+				c.draw_circle(center, maxf(1.9, r * 0.26), col)
+		"walker":
+			if state == 0:
+				c.draw_rect(Rect2(center.x - r * 0.34, center.y - r * 0.62, r * 0.68, r * 0.52), col, true)
+				c.draw_line(center + Vector2(-r * 0.24, -r * 0.14), center + Vector2(-r * 0.68, r * 0.66), col, lw, true)
+				c.draw_line(center + Vector2(r * 0.24, -r * 0.14), center + Vector2(r * 0.68, r * 0.66), col, lw, true)
+				c.draw_line(center + Vector2(-r * 0.86, r * 0.66), center + Vector2(-r * 0.44, r * 0.66), col, lw, true)
+				c.draw_line(center + Vector2(r * 0.44, r * 0.66), center + Vector2(r * 0.86, r * 0.66), col, lw, true)
+			else:
+				c.draw_polyline(PackedVector2Array([center + Vector2(-r * 0.62, r * 0.24), center + Vector2(0.0, -r * 0.64), center + Vector2(r * 0.62, r * 0.24)]), col, lw * 1.12, true)
+				c.draw_line(center + Vector2(-r * 0.52, r * 0.60), center + Vector2(r * 0.52, r * 0.60), col, lw, true)
+		"throttle":
+			c.draw_polyline(PackedVector2Array([center + Vector2(-r * 0.72, r * 0.42), center + Vector2(0.0, -r * 0.52), center + Vector2(r * 0.72, r * 0.42)]), col, lw * 1.12, true)
+		"aim":
+			c.draw_arc(center, r * 0.58, 0.0, TAU, 18, col, lw * 0.92, true)
+			c.draw_line(center + Vector2(-r * 0.92, 0.0), center + Vector2(-r * 0.34, 0.0), col, lw * 0.88, true)
+			c.draw_line(center + Vector2(r * 0.34, 0.0), center + Vector2(r * 0.92, 0.0), col, lw * 0.88, true)
+			c.draw_line(center + Vector2(0.0, -r * 0.92), center + Vector2(0.0, -r * 0.34), col, lw * 0.88, true)
+			c.draw_line(center + Vector2(0.0, r * 0.34), center + Vector2(0.0, r * 0.92), col, lw * 0.88, true)
+			if state > 0:
+				var d := PackedVector2Array([
+					center + Vector2(0.0, -r * 1.06),
+					center + Vector2(r * 1.06, 0.0),
+					center + Vector2(0.0, r * 1.06),
+					center + Vector2(-r * 1.06, 0.0),
+					center + Vector2(0.0, -r * 1.06),
+				])
+				c.draw_polyline(d, col, lw * 0.78, true)
+			c.draw_circle(center, maxf(1.3, r * 0.17), col)
+		"lock":
+			var ld := PackedVector2Array([
+				center + Vector2(0.0, -r * 0.92),
+				center + Vector2(r * 0.92, 0.0),
+				center + Vector2(0.0, r * 0.92),
+				center + Vector2(-r * 0.92, 0.0),
+				center + Vector2(0.0, -r * 0.92),
+			])
+			c.draw_polyline(ld, col, lw * 1.05, true)
+			c.draw_circle(center, maxf(1.5, r * 0.24), col)
+		"pull_up":
+			c.draw_polyline(PackedVector2Array([center + Vector2(-r * 0.72, -r * 0.10), center + Vector2(0.0, -r * 0.74), center + Vector2(r * 0.72, -r * 0.10)]), col, lw * 1.15, true)
+			c.draw_polyline(PackedVector2Array([center + Vector2(-r * 0.72, r * 0.34), center + Vector2(0.0, -r * 0.30), center + Vector2(r * 0.72, r * 0.34)]), col, lw * 1.05, true)
+			c.draw_line(center + Vector2(-r * 0.92, r * 0.74), center + Vector2(r * 0.92, r * 0.74), col, lw * 1.05, true)
+		"music_on":
+			var spk_on := PackedVector2Array([
+				center + Vector2(-r * 0.82, -r * 0.28),
+				center + Vector2(-r * 0.44, -r * 0.28),
+				center + Vector2(-r * 0.02, -r * 0.68),
+				center + Vector2(-r * 0.02, r * 0.68),
+				center + Vector2(-r * 0.44, r * 0.28),
+				center + Vector2(-r * 0.82, r * 0.28),
+			])
+			c.draw_colored_polygon(spk_on, col)
+			c.draw_arc(center + Vector2(-r * 0.02, 0.0), r * 0.38, -PI * 0.34, PI * 0.34, 12, col, lw, true)
+			c.draw_arc(center + Vector2(-r * 0.02, 0.0), r * 0.74, -PI * 0.34, PI * 0.34, 14, col, lw, true)
+		"music_off":
+			var dim_col := Color(col.r, col.g, col.b, col.a * 0.76)
+			var spk_off := PackedVector2Array([
+				center + Vector2(-r * 0.82, -r * 0.28),
+				center + Vector2(-r * 0.44, -r * 0.28),
+				center + Vector2(-r * 0.02, -r * 0.68),
+				center + Vector2(-r * 0.02, r * 0.68),
+				center + Vector2(-r * 0.44, r * 0.28),
+				center + Vector2(-r * 0.82, r * 0.28),
+			])
+			c.draw_colored_polygon(spk_off, dim_col)
+			c.draw_line(center + Vector2(-r * 0.88, -r * 0.74), center + Vector2(r * 0.08, r * 0.78), Color(col.r, col.g, col.b, col.a * 0.58), lw * 1.0, true)
+			c.draw_line(center + Vector2(r * 0.22, -r * 0.34), center + Vector2(r * 0.86, r * 0.34), accent_red, lw * 1.2, true)
+			c.draw_line(center + Vector2(r * 0.86, -r * 0.34), center + Vector2(r * 0.22, r * 0.34), accent_red, lw * 1.2, true)
+		_:
+			c.draw_arc(center, r * 0.56, 0.0, TAU, 16, col, lw, true)
+
+
+static func draw_hud_icon(c: CanvasItem, kind: String, center: Vector2, r: float, col: Color, state: int = 0) -> void:
+	if c == null or r <= 1.0:
+		return
+	var lw: float = maxf(1.55, r * 0.19)
+	# Subtle dark contrast drop-shadow so white/amber pictograms pop over bright hulls or Hoth snow
+	if col.a > 0.25 and (col.r + col.g + col.b) > 0.6:
+		var sh := Color(0.015, 0.025, 0.055, col.a * 0.52)
+		_draw_icon_geometry(c, kind, center + Vector2(1.0, 1.0), r, sh, state, lw + 0.7, true)
+	_draw_icon_geometry(c, kind, center, r, col, state, lw, false)
