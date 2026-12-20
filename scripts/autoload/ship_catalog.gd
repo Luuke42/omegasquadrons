@@ -952,6 +952,7 @@ func _get_ext_canopy_glass_mat() -> Material:
 		gm.resource_name = "ext_canopy_glass_mobile"
 		gm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		gm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		gm.cull_mode = BaseMaterial3D.CULL_DISABLED
 		gm.albedo_color = Color(0.05, 0.09, 0.14, 0.56)
 		gm.metallic = 0.22
 		gm.roughness = 0.05
@@ -2006,6 +2007,490 @@ func _attach_awing_cockpit_canopy(ck_node: Node3D, root: Node3D, accent: Color, 
 	root.set_meta("curved_canopy_mesh", glass_mi)
 	synced_mats.append(mat)
 
+func _make_swept_tube_mesh(pts: Array[Vector3], rx: float, ry: float, sides: int = 16) -> ArrayMesh:
+	var n_pts: int = pts.size()
+	if n_pts < 2 or sides < 6:
+		return ArrayMesh.new()
+	var rings: Array = []
+	var ring_nrms: Array = []
+	var prev_n := Vector3.ZERO
+	for i in range(n_pts):
+		var tangent: Vector3
+		if i == 0:
+			tangent = pts[1] - pts[0]
+		elif i == n_pts - 1:
+			tangent = pts[n_pts - 1] - pts[n_pts - 2]
+		else:
+			tangent = pts[i + 1] - pts[i - 1]
+		if tangent.length_squared() < 1e-10:
+			tangent = Vector3(0.0, 0.0, 1.0)
+		else:
+			tangent = tangent.normalized()
+		var normal: Vector3
+		if i == 0:
+			var up_ref := Vector3(0.0, 1.0, 0.0) if absf(tangent.y) < 0.90 else Vector3(1.0, 0.0, 0.0)
+			normal = tangent.cross(up_ref).normalized()
+		else:
+			normal = prev_n - tangent * prev_n.dot(tangent)
+			if normal.length_squared() < 1e-8:
+				var up_ref2 := Vector3(0.0, 1.0, 0.0) if absf(tangent.y) < 0.90 else Vector3(1.0, 0.0, 0.0)
+				normal = tangent.cross(up_ref2).normalized()
+			else:
+				normal = normal.normalized()
+		prev_n = normal
+		var binormal := tangent.cross(normal).normalized()
+		var ring: Array[Vector3] = []
+		var nrow: Array[Vector3] = []
+		for j in range(sides + 1):
+			var ang: float = (float(j) / float(sides)) * TAU
+			var ca: float = cos(ang)
+			var sa: float = sin(ang)
+			var off := normal * (ca * rx) + binormal * (sa * ry)
+			ring.append(pts[i] + off)
+			var rn := normal * (ca / maxf(0.0001, rx)) + binormal * (sa / maxf(0.0001, ry))
+			nrow.append(rn.normalized() if rn.length_squared() > 1e-10 else normal)
+		rings.append(ring)
+		ring_nrms.append(nrow)
+
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in range(n_pts - 1):
+		var v0: float = float(i) / float(n_pts - 1)
+		var v1: float = float(i + 1) / float(n_pts - 1)
+		for j in range(sides):
+			var u0: float = float(j) / float(sides)
+			var u1: float = float(j + 1) / float(sides)
+			var pa: Vector3 = rings[i][j]
+			var pb: Vector3 = rings[i][j + 1]
+			var pc: Vector3 = rings[i + 1][j]
+			var pd: Vector3 = rings[i + 1][j + 1]
+			var na: Vector3 = ring_nrms[i][j]
+			var nb: Vector3 = ring_nrms[i][j + 1]
+			var nc: Vector3 = ring_nrms[i + 1][j]
+			var nd: Vector3 = ring_nrms[i + 1][j + 1]
+			# Godot CW outward winding when cross((pc-pa), (pb-pa)) points along outward normal
+			var tri_n: Vector3 = (pc - pa).cross(pb - pa)
+			if tri_n.dot(na) >= 0.0:
+				st.set_normal(na); st.set_uv(Vector2(u0, v0)); st.add_vertex(pa)
+				st.set_normal(pb); st.set_uv(Vector2(u1, v0)); st.add_vertex(pb)
+				st.set_normal(pd); st.set_uv(Vector2(u1, v1)); st.add_vertex(pd)
+				st.set_normal(na); st.set_uv(Vector2(u0, v0)); st.add_vertex(pa)
+				st.set_normal(pd); st.set_uv(Vector2(u1, v1)); st.add_vertex(pd)
+				st.set_normal(nc); st.set_uv(Vector2(u0, v1)); st.add_vertex(pc)
+			else:
+				st.set_normal(na); st.set_uv(Vector2(u0, v0)); st.add_vertex(pa)
+				st.set_normal(nc); st.set_uv(Vector2(u0, v1)); st.add_vertex(pc)
+				st.set_normal(nd); st.set_uv(Vector2(u1, v1)); st.add_vertex(pd)
+				st.set_normal(na); st.set_uv(Vector2(u0, v0)); st.add_vertex(pa)
+				st.set_normal(nd); st.set_uv(Vector2(u1, v1)); st.add_vertex(pd)
+				st.set_normal(nb); st.set_uv(Vector2(u1, v0)); st.add_vertex(pb)
+	st.index()
+	st.generate_normals()
+	return st.commit()
+
+func _attach_awing_external_canopy(model_root: Node3D) -> void:
+	if model_root == null:
+		return
+	if model_root.find_child("AWingCanopyGroup", true, false) != null:
+		return
+	var hull_mi: MeshInstance3D = null
+	var stk: Array[Node] = [model_root]
+	while not stk.is_empty():
+		var cur: Node = stk.pop_back()
+		if cur is MeshInstance3D and (cur as MeshInstance3D).mesh != null:
+			hull_mi = cur as MeshInstance3D
+			break
+		for ch in cur.get_children():
+			stk.append(ch)
+	if hull_mi == null:
+		return
+	var target_parent: Node = hull_mi.get_parent() if hull_mi.get_parent() != null else model_root
+
+	var canopy_wrap := Node3D.new()
+	canopy_wrap.name = "AWingCanopyGroup"
+	canopy_wrap.transform = hull_mi.transform
+	target_parent.add_child(canopy_wrap)
+
+	# Millimeter-measured sill/arch stations [z, half_width, sill_y, top_y] on original FOTG a-wing.glb hull
+	var ctrl: Array = [
+		[-1.34, 0.480, 0.680, 1.270],
+		[-1.00, 0.530, 0.680, 1.335],
+		[-0.55, 0.562, 0.682, 1.405],
+		[-0.10, 0.572, 0.690, 1.468],
+		[ 0.25, 0.576, 0.696, 1.448],
+		[ 0.50, 0.576, 0.702, 1.418],
+		[ 0.92, 0.570, 0.696, 1.355],
+		[ 1.36, 0.558, 0.688, 1.258],
+		[ 1.82, 0.534, 0.670, 1.115],
+		[ 2.22, 0.484, 0.642, 0.955],
+		[ 2.60, 0.412, 0.608, 0.785],
+		[ 2.86, 0.308, 0.574, 0.646],
+		[ 3.04, 0.195, 0.550, 0.560],
+	]
+
+	var nz: int = 32
+	var nx: int = 28
+	var grid_pts: Array = []
+	var grid_sy: PackedFloat32Array = PackedFloat32Array()
+	grid_sy.resize(nz + 1)
+	for iz in range(nz + 1):
+		var u_raw: float = float(iz) / float(nz)
+		var f: float = clampf(u_raw * float(ctrl.size() - 1), 0.0, float(ctrl.size()) - 1.0001)
+		var i0: int = int(floor(f))
+		var t: float = f - float(i0)
+		var s: float = t * t * (3.0 - 2.0 * t)
+		var a: Array = ctrl[i0]
+		var b: Array = ctrl[mini(ctrl.size() - 1, i0 + 1)]
+		var z_v: float = lerpf(float(a[0]), float(b[0]), t)
+		var hw: float = lerpf(float(a[1]), float(b[1]), s)
+		var sill_y: float = lerpf(float(a[2]), float(b[2]), s)
+		var top_y: float = lerpf(float(a[3]), float(b[3]), s)
+		var span_y: float = maxf(0.008, top_y - sill_y)
+		grid_sy[iz] = sill_y
+		var row: Array[Vector3] = []
+		for ix in range(nx + 1):
+			var theta: float = ((float(ix) / float(nx)) * 2.0 - 1.0) * (PI * 0.5)
+			var gx: float = sin(theta) * hw
+			var arch: float = pow(maxf(0.0, cos(theta)), 0.80)
+			var gy: float = sill_y + span_y * arch
+			row.append(Vector3(gx, gy, z_v))
+		grid_pts.append(row)
+
+	var grid_nrm: Array = []
+	for iz in range(nz + 1):
+		var iz0: int = maxi(0, iz - 1)
+		var iz1: int = mini(nz, iz + 1)
+		var nrow: Array[Vector3] = []
+		for ix in range(nx + 1):
+			var ix0: int = maxi(0, ix - 1)
+			var ix1: int = mini(nx, ix + 1)
+			var p: Vector3 = grid_pts[iz][ix]
+			var tx_v: Vector3 = grid_pts[iz][ix1] - grid_pts[iz][ix0]
+			var tz_v: Vector3 = grid_pts[iz1][ix] - grid_pts[iz0][ix]
+			var n: Vector3 = tx_v.cross(tz_v)
+			if n.length_squared() < 1e-10:
+				n = Vector3(0.0, 1.0, 0.0)
+			else:
+				n = n.normalized()
+			var outward_ref: Vector3 = p - Vector3(0.0, grid_sy[iz] - 0.14, p.z)
+			if n.dot(outward_ref) < 0.0:
+				n = -n
+			nrow.append(n)
+		grid_nrm.append(nrow)
+
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for iz in range(nz):
+		var v0: float = float(iz) / float(nz)
+		var v1: float = float(iz + 1) / float(nz)
+		for ix in range(nx):
+			var u0: float = float(ix) / float(nx)
+			var u1: float = float(ix + 1) / float(nx)
+			var pa: Vector3 = grid_pts[iz][ix]
+			var pb: Vector3 = grid_pts[iz][ix + 1]
+			var pc: Vector3 = grid_pts[iz + 1][ix]
+			var pd: Vector3 = grid_pts[iz + 1][ix + 1]
+			var na: Vector3 = grid_nrm[iz][ix]
+			var nb: Vector3 = grid_nrm[iz][ix + 1]
+			var nc: Vector3 = grid_nrm[iz + 1][ix]
+			var nd: Vector3 = grid_nrm[iz + 1][ix + 1]
+			# Outward-facing Godot CW winding
+			var tri_n: Vector3 = (pc - pa).cross(pb - pa)
+			if tri_n.dot(na) >= 0.0:
+				st.set_normal(na); st.set_uv(Vector2(u0, v0)); st.add_vertex(pa)
+				st.set_normal(pb); st.set_uv(Vector2(u1, v0)); st.add_vertex(pb)
+				st.set_normal(pd); st.set_uv(Vector2(u1, v1)); st.add_vertex(pd)
+				st.set_normal(na); st.set_uv(Vector2(u0, v0)); st.add_vertex(pa)
+				st.set_normal(pd); st.set_uv(Vector2(u1, v1)); st.add_vertex(pd)
+				st.set_normal(nc); st.set_uv(Vector2(u0, v1)); st.add_vertex(pc)
+			else:
+				st.set_normal(na); st.set_uv(Vector2(u0, v0)); st.add_vertex(pa)
+				st.set_normal(nc); st.set_uv(Vector2(u0, v1)); st.add_vertex(pc)
+				st.set_normal(nd); st.set_uv(Vector2(u1, v1)); st.add_vertex(pd)
+				st.set_normal(na); st.set_uv(Vector2(u0, v0)); st.add_vertex(pa)
+				st.set_normal(nd); st.set_uv(Vector2(u1, v1)); st.add_vertex(pd)
+				st.set_normal(nb); st.set_uv(Vector2(u1, v0)); st.add_vertex(pb)
+
+	# 1. Curved two-piece teardrop bubble canopy glass
+	var glass_mi := MeshInstance3D.new()
+	glass_mi.name = "AWingCanopyGlass"
+	st.index()
+	st.generate_normals()
+	glass_mi.mesh = st.commit()
+	glass_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	glass_mi.material_override = _get_ext_canopy_glass_mat()
+	canopy_wrap.add_child(glass_mi)
+
+	# 2. Multi-part beveled brushed-durasteel canopy frame
+	var frame_mat := StandardMaterial3D.new()
+	frame_mat.resource_name = "awing_canopy_frame"
+	frame_mat.albedo_color = Color(0.42, 0.45, 0.49)
+	frame_mat.metallic = 0.76
+	frame_mat.roughness = 0.28
+	frame_mat.clearcoat_enabled = true
+	frame_mat.clearcoat = 0.28
+	frame_mat.clearcoat_roughness = 0.20
+
+	var frame_root := Node3D.new()
+	frame_root.name = "AWingCanopyFrame"
+	canopy_wrap.add_child(frame_root)
+
+	# Transverse main windshield hoop arch at z = +0.50 (28 segs)
+	var hoop_pts: Array[Vector3] = []
+	for i in range(29):
+		var th: float = ((float(i) / 28.0) * 2.0 - 1.0) * (PI * 0.5)
+		hoop_pts.append(Vector3(sin(th) * 0.584, 0.70 + 0.725 * pow(maxf(0.0, cos(th)), 0.80), 0.50))
+	var hoop_mi := MeshInstance3D.new()
+	hoop_mi.name = "CanopyMainHoop"
+	hoop_mi.mesh = _make_swept_tube_mesh(hoop_pts, 0.044, 0.034, 16)
+	hoop_mi.material_override = frame_mat
+	frame_root.add_child(hoop_mi)
+
+	# Aft canopy collar arch at z = -1.34 (24 segs)
+	var aft_pts: Array[Vector3] = []
+	for i in range(25):
+		var th_a: float = ((float(i) / 24.0) * 2.0 - 1.0) * (PI * 0.5)
+		aft_pts.append(Vector3(sin(th_a) * 0.486, 0.678 + 0.600 * pow(maxf(0.0, cos(th_a)), 0.80), -1.34))
+	var aft_mi := MeshInstance3D.new()
+	aft_mi.name = "CanopyAftArch"
+	aft_mi.mesh = _make_swept_tube_mesh(aft_pts, 0.034, 0.028, 14)
+	aft_mi.material_override = frame_mat
+	frame_root.add_child(aft_mi)
+
+	# Left & right perimeter sill rails along all 13 ctrl stations
+	for side_s in [-1.0, 1.0]:
+		var sill_pts: Array[Vector3] = []
+		for st_row in ctrl:
+			sill_pts.append(Vector3(float(side_s) * float(st_row[1]), float(st_row[2]) + 0.008, float(st_row[0])))
+		var sill_mi := MeshInstance3D.new()
+		sill_mi.name = "CanopySillL" if side_s < 0.0 else "CanopySillR"
+		sill_mi.mesh = _make_swept_tube_mesh(sill_pts, 0.024, 0.022, 12)
+		sill_mi.material_override = frame_mat
+		frame_root.add_child(sill_mi)
+
+	# Forward nose brow hoop at z = 2.86..3.04
+	var brow_pts: Array[Vector3] = []
+	for i in range(17):
+		var th_b: float = ((float(i) / 16.0) * 2.0 - 1.0) * (PI * 0.5)
+		var ctb: float = maxf(0.0, cos(th_b))
+		brow_pts.append(Vector3(sin(th_b) * 0.308, 0.574 + 0.072 * pow(ctb, 0.80), lerpf(2.86, 3.04, ctb)))
+	var brow_mi := MeshInstance3D.new()
+	brow_mi.name = "CanopyNoseBrow"
+	brow_mi.mesh = _make_swept_tube_mesh(brow_pts, 0.024, 0.020, 12)
+	brow_mi.material_override = frame_mat
+	frame_root.add_child(brow_mi)
+
+	# 3. Cockpit interior liner, glare shield, holo console accents & ejection seat
+	var interior_root := Node3D.new()
+	interior_root.name = "AWingCockpitInterior"
+	canopy_wrap.add_child(interior_root)
+
+	var dark_mat := StandardMaterial3D.new()
+	dark_mat.albedo_color = Color(0.10, 0.11, 0.13)
+	dark_mat.metallic = 0.32
+	dark_mat.roughness = 0.72
+
+	var floor_mi := MeshInstance3D.new()
+	floor_mi.name = "CockpitTubLiner"
+	var floor_bm := BoxMesh.new()
+	floor_bm.size = Vector3(0.92, 0.12, 3.10)
+	floor_mi.mesh = floor_bm
+	floor_mi.position = Vector3(0.0, 0.56, 0.25)
+	floor_mi.material_override = dark_mat
+	interior_root.add_child(floor_mi)
+
+	var dash_mi := MeshInstance3D.new()
+	dash_mi.name = "InstrumentGlareShield"
+	var dash_bm := BoxMesh.new()
+	dash_bm.size = Vector3(0.84, 0.18, 0.82)
+	dash_mi.mesh = dash_bm
+	dash_mi.position = Vector3(0.0, 0.70, 0.96)
+	dash_mi.rotation_degrees = Vector3(14.0, 0.0, 0.0)
+	dash_mi.material_override = dark_mat
+	interior_root.add_child(dash_mi)
+
+	# Subtle glowing cyan & amber console instrument strips
+	var cyan_mat := StandardMaterial3D.new()
+	cyan_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	cyan_mat.albedo_color = Color(0.24, 0.90, 1.0)
+	var amber_mat := StandardMaterial3D.new()
+	amber_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	amber_mat.albedo_color = Color(1.0, 0.62, 0.16)
+	for cons_spec in [
+		[Vector3(0.0, 0.755, 0.62), Vector3(0.22, 0.065, 0.02), cyan_mat],
+		[Vector3(-0.20, 0.745, 0.64), Vector3(0.11, 0.048, 0.02), amber_mat],
+		[Vector3(0.20, 0.745, 0.64), Vector3(0.11, 0.048, 0.02), cyan_mat],
+	]:
+		var c_mi := MeshInstance3D.new()
+		var c_bm := BoxMesh.new()
+		c_bm.size = cons_spec[1]
+		c_mi.mesh = c_bm
+		c_mi.position = cons_spec[0]
+		c_mi.rotation_degrees = Vector3(-18.0, 0.0, 0.0)
+		c_mi.material_override = cons_spec[2]
+		interior_root.add_child(c_mi)
+
+	# Contoured ejection seat backrest, headrest & shoulder bolsters
+	var seat_back := MeshInstance3D.new()
+	var sb_bm := BoxMesh.new()
+	sb_bm.size = Vector3(0.46, 0.56, 0.14)
+	seat_back.mesh = sb_bm
+	seat_back.position = Vector3(0.0, 0.94, -0.32)
+	seat_back.rotation_degrees = Vector3(-10.0, 0.0, 0.0)
+	seat_back.material_override = frame_mat
+	interior_root.add_child(seat_back)
+
+	var headrest_mi := MeshInstance3D.new()
+	var hr_cm := CapsuleMesh.new()
+	hr_cm.radius = 0.085
+	hr_cm.height = 0.34
+	hr_cm.radial_segments = 16
+	headrest_mi.mesh = hr_cm
+	headrest_mi.position = Vector3(0.0, 1.18, -0.30)
+	headrest_mi.rotation_degrees = Vector3(0.0, 0.0, 90.0)
+	headrest_mi.material_override = dark_mat
+	interior_root.add_child(headrest_mi)
+
+	for bolster_s in [-1.0, 1.0]:
+		var bol := MeshInstance3D.new()
+		var bol_cm := CapsuleMesh.new()
+		bol_cm.radius = 0.055
+		bol_cm.height = 0.42
+		bol_cm.radial_segments = 14
+		bol.mesh = bol_cm
+		bol.position = Vector3(float(bolster_s) * 0.24, 0.92, -0.24)
+		bol.rotation_degrees = Vector3(-10.0, 0.0, 0.0)
+		bol.material_override = dark_mat
+		interior_root.add_child(bol)
+
+	# 4. Sculpted seated Rebel Green-Squadron A-Wing pilot
+	var pilot_root := Node3D.new()
+	pilot_root.name = "AWingPilotGroup"
+	interior_root.add_child(pilot_root)
+
+	var suit_mat := StandardMaterial3D.new()
+	suit_mat.albedo_color = Color(0.18, 0.28, 0.20)
+	suit_mat.metallic = 0.10
+	suit_mat.roughness = 0.68
+
+	var chest_mat := StandardMaterial3D.new()
+	chest_mat.albedo_color = Color(0.76, 0.77, 0.74)
+	chest_mat.metallic = 0.25
+	chest_mat.roughness = 0.42
+
+	var helmet_mat := StandardMaterial3D.new()
+	helmet_mat.albedo_color = Color(0.86, 0.85, 0.82)
+	helmet_mat.metallic = 0.24
+	helmet_mat.roughness = 0.24
+	helmet_mat.clearcoat_enabled = true
+	helmet_mat.clearcoat = 0.68
+	helmet_mat.clearcoat_roughness = 0.14
+
+	var stripe_mat := StandardMaterial3D.new()
+	stripe_mat.albedo_color = Color(0.58, 0.14, 0.14)
+	stripe_mat.metallic = 0.18
+	stripe_mat.roughness = 0.30
+
+	var visor_mat := StandardMaterial3D.new()
+	visor_mat.albedo_color = Color(0.04, 0.06, 0.10)
+	visor_mat.metallic = 0.45
+	visor_mat.roughness = 0.06
+	visor_mat.clearcoat_enabled = true
+	visor_mat.clearcoat = 0.90
+	visor_mat.clearcoat_roughness = 0.04
+
+	var torso := MeshInstance3D.new()
+	var tr_cm := CapsuleMesh.new()
+	tr_cm.radius = 0.19
+	tr_cm.height = 0.44
+	tr_cm.radial_segments = 24
+	torso.mesh = tr_cm
+	torso.position = Vector3(0.0, 0.78, -0.06)
+	torso.scale = Vector3(1.18, 1.0, 0.82)
+	torso.material_override = suit_mat
+	pilot_root.add_child(torso)
+
+	for sh_s in [-1.0, 1.0]:
+		var sh_mi := MeshInstance3D.new()
+		var sh_sm := SphereMesh.new()
+		sh_sm.radius = 0.115
+		sh_sm.height = 0.22
+		sh_sm.radial_segments = 20
+		sh_sm.rings = 10
+		sh_mi.mesh = sh_sm
+		sh_mi.position = Vector3(float(sh_s) * 0.21, 0.89, -0.05)
+		sh_mi.material_override = suit_mat
+		pilot_root.add_child(sh_mi)
+
+		var strap := MeshInstance3D.new()
+		var str_bm := BoxMesh.new()
+		str_bm.size = Vector3(0.045, 0.30, 0.03)
+		strap.mesh = str_bm
+		strap.position = Vector3(float(sh_s) * 0.095, 0.83, 0.075)
+		strap.rotation_degrees = Vector3(-12.0, 0.0, float(sh_s) * -8.0)
+		strap.material_override = dark_mat
+		pilot_root.add_child(strap)
+
+	var chest_box := MeshInstance3D.new()
+	var cb_bm := BoxMesh.new()
+	cb_bm.size = Vector3(0.16, 0.14, 0.065)
+	chest_box.mesh = cb_bm
+	chest_box.position = Vector3(0.0, 0.82, 0.095)
+	chest_box.material_override = chest_mat
+	pilot_root.add_child(chest_box)
+
+	var helmet_mi := MeshInstance3D.new()
+	helmet_mi.name = "AWingPilotHelmet"
+	var hl_sm := SphereMesh.new()
+	hl_sm.radius = 0.162
+	hl_sm.height = 0.332
+	hl_sm.radial_segments = 28
+	hl_sm.rings = 16
+	helmet_mi.mesh = hl_sm
+	helmet_mi.position = Vector3(0.0, 1.08, -0.02)
+	helmet_mi.material_override = helmet_mat
+	pilot_root.add_child(helmet_mi)
+
+	# Crimson dorsal crest stripe
+	var crest_mi := MeshInstance3D.new()
+	var cr_sm := SphereMesh.new()
+	cr_sm.radius = 0.165
+	cr_sm.height = 0.336
+	cr_sm.radial_segments = 24
+	cr_sm.rings = 12
+	crest_mi.mesh = cr_sm
+	crest_mi.position = Vector3(0.0, 1.084, -0.025)
+	crest_mi.scale = Vector3(0.24, 1.02, 0.98)
+	crest_mi.material_override = stripe_mat
+	pilot_root.add_child(crest_mi)
+
+	# Side comms earcups
+	for ear_s in [-1.0, 1.0]:
+		var ear_mi := MeshInstance3D.new()
+		var ear_cyl := CylinderMesh.new()
+		ear_cyl.top_radius = 0.056
+		ear_cyl.bottom_radius = 0.056
+		ear_cyl.height = 0.048
+		ear_cyl.radial_segments = 24
+		ear_mi.mesh = ear_cyl
+		ear_mi.position = Vector3(float(ear_s) * 0.155, 1.06, -0.03)
+		ear_mi.rotation_degrees = Vector3(0.0, 0.0, 90.0)
+		ear_mi.material_override = chest_mat
+		pilot_root.add_child(ear_mi)
+
+	# Smoked glossy blast visor facing forward (+Z in hull space before model's rot_y=180)
+	var visor_mi := MeshInstance3D.new()
+	var vs_sm := SphereMesh.new()
+	vs_sm.radius = 0.148
+	vs_sm.height = 0.296
+	vs_sm.radial_segments = 24
+	vs_sm.rings = 12
+	visor_mi.mesh = vs_sm
+	visor_mi.position = Vector3(0.0, 1.085, 0.058)
+	visor_mi.scale = Vector3(0.94, 0.56, 0.84)
+	visor_mi.material_override = visor_mat
+	pilot_root.add_child(visor_mi)
+
 func clear_scene_cache() -> void:
 	_scene_cache.clear()
 
@@ -2239,6 +2724,8 @@ func instantiate_glb(path: String, extent: float, rot_y_deg: float = 0.0, with_e
 	if not liv_id.is_empty():
 		_apply_livery_textures(model, liv_id)
 	_enhance_pbr_recursive(model, path, raw_max_d, pbr_prof, liv_id)
+	if "a-wing.glb" in path.to_lower():
+		_attach_awing_external_canopy(model)
 	if absf(rot_y_deg) > 0.01:
 		model.rotation_degrees.y += rot_y_deg
 

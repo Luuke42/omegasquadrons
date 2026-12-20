@@ -1422,7 +1422,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 
 	# 17. v0.10.0 / v0.11.0 / v0.17.0 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.18.0\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.18.1\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -2995,7 +2995,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	if upd30 != null and upd30.get_script() is GDScript:
 		upd_fb30 = str((upd30.get_script() as GDScript).get_script_constant_map().get("FALLBACK_VERSION", ""))
 	var th30: Array = cat.get("THEATERS")
-	if str(st.get("app_version")) != "0.18.0" or upd_fb30 != "0.18.0" or all_ships.size() != 77 or th30.size() != 24 or ost_count != 12:
+	if str(st.get("app_version")) != "0.18.1" or upd_fb30 != "0.18.1" or all_ships.size() != 77 or th30.size() != 24 or ost_count != 12:
 		push_error("SELFTEST: v0164 release integrity mismatch (app_ver=%s upd_fb=%s ships=%d theaters=%d ost=%d)" % [
 			str(st.get("app_version")), upd_fb30, all_ships.size(), th30.size(), ost_count
 		])
@@ -3511,18 +3511,24 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		ok = false
 	cat.call("clear_scene_cache")
 
-	# 34. v0.17.1/v0.17.5 Original FOTG RZ-1 A-Wing Exterior + First-Person Curved Canopy & MFD
+	# 34. v0.17.1/v0.17.5/v0.18.1 Original FOTG RZ-1 A-Wing Exterior + Reconstructed Canopy/Pilot + First-Person MFD
 	var aw_sp34: Dictionary = cat.call("get_ship", "awing")
-	var aw_mdl34: Node3D = cat.call("instantiate_glb", str(aw_sp34["glb"]), float(aw_sp34["extent"]), float(aw_sp34.get("rot_y", 180.0)), false, aw_sp34, false)
+	var aw_mdl34: Node3D = cat.call("instantiate_glb", str(aw_sp34["glb"]), float(aw_sp34.get("extent", 9.6)), float(aw_sp34.get("rot_y", 180.0)), false, aw_sp34, false)
 	if aw_mdl34 == null:
 		push_error("SELFTEST: v0175 instantiate_glb(awing) returned null")
 		ok = false
 	else:
 		var aw_verts34 := 0
 		var aw_hull_tex34 := false
+		var aw_canopy_grp34: Node = aw_mdl34.find_child("AWingCanopyGroup", true, false)
+		var aw_canopy_gls34 := aw_mdl34.find_child("AWingCanopyGlass", true, false) as MeshInstance3D
+		var aw_canopy_frm34: Node = aw_mdl34.find_child("AWingCanopyFrame", true, false)
+		var aw_pilot_hlm34 := aw_mdl34.find_child("AWingPilotHelmet", true, false) as MeshInstance3D
 		var aw_stk34: Array[Node] = [aw_mdl34]
 		while not aw_stk34.is_empty():
 			var an34: Node = aw_stk34.pop_back()
+			if an34 == aw_canopy_grp34:
+				continue
 			if an34 is MeshInstance3D:
 				var ami34 := an34 as MeshInstance3D
 				if ami34.mesh != null:
@@ -3548,13 +3554,16 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 			push_error("SELFTEST: v0175 awing extent must be restored to 9.6 (got %.2f)" % float(aw_sp34.get("extent", 0.0)))
 			ok = false
 		if aw_verts34 < 3000 or aw_verts34 > 4500:
-			push_error("SELFTEST: v0175 original awing verts out of range [3000,4500] (%d)" % aw_verts34)
+			push_error("SELFTEST: v0175 original awing hull verts out of range [3000,4500] (%d)" % aw_verts34)
 			ok = false
 		if not aw_hull_tex34:
 			push_error("SELFTEST: v0175 original awing missing textured awing material")
 			ok = false
 		if aw_ratio34 < 0.55 or aw_ratio34 > 0.78:
 			push_error("SELFTEST: v0175 awing width/length aspect ratio out of bounds (%.3f)" % aw_ratio34)
+			ok = false
+		if aw_canopy_grp34 == null or aw_canopy_gls34 == null or aw_canopy_gls34.mesh == null or aw_canopy_gls34.material_override == null or aw_canopy_frm34 == null or aw_pilot_hlm34 == null or aw_pilot_hlm34.mesh == null:
+			push_error("SELFTEST: v0181 original A-Wing missing reconstructed exterior canopy/frame/pilot")
 			ok = false
 		aw_mdl34.free()
 
