@@ -1,15 +1,16 @@
 extends Control
 
 # Cinematic A-Wing Boot Loading Splash & OTA Hot-Reload Transition Scene for Omega Squadrons.
-# Uses threaded preloading with CACHE_MODE_REPLACE so OTA packs and main_menu.tscn load smoothly
-# with zero freeze or stutter. Strictly 7-bit ASCII.
+# Uses safe synchronous loading on mobile/OTA hot-reload (never deep cache replacement)
+# and threaded CACHE_MODE_REUSE preloading on desktop with explicit error handling.
+# Strictly 7-bit ASCII.
 
 const TARGET_MENU_SCENE: String = "res://scenes/main_menu.tscn"
 const SPLASH_ART_PATH: String = "res://assets/boot_splash_awing.jpg"
 const BG_SPACE: Color = Color(0.014, 0.022, 0.042, 1.0)
 const OMEGA_GOLD: Color = Color(0.95, 0.72, 0.24, 1.0)
 const TEXT_SUB: Color = Color(0.84, 0.90, 0.96, 0.94)
-const MIN_SPLASH_TIME: float = 0.45
+const MIN_SPLASH_TIME: float = 0.40
 
 var _splash_rect: TextureRect = null
 var _subtitle_lbl: Label = null
@@ -167,6 +168,9 @@ func _build_splash_ui() -> void:
 	_fade_veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_fade_veil)
 
+func _is_real_mobile_os() -> bool:
+	return OS.has_feature("android") or OS.has_feature("ios")
+
 func _is_automated_run() -> bool:
 	if DisplayServer.get_name() == "headless":
 		return true
@@ -225,7 +229,15 @@ func _begin_boot_sequence() -> void:
 		_load_failed = true
 		_load_done = true
 		return
-	var err: Error = ResourceLoader.load_threaded_request(TARGET_MENU_SCENE, "", false, ResourceLoader.CACHE_MODE_REPLACE_DEEP)
+	var cmode: int = ResourceLoader.CACHE_MODE_REPLACE if _hot_reload else ResourceLoader.CACHE_MODE_REUSE
+	if _is_real_mobile_os() or _hot_reload:
+		# Avoid threaded CACHE_MODE_REPLACE on Android Mali Vulkan drivers; keep A-Wing splash visible
+		# and load main_menu.tscn cleanly on the main thread when entering the hangar.
+		_target_progress = 0.85
+		_load_started = false
+		_load_done = true
+		return
+	var err: Error = ResourceLoader.load_threaded_request(TARGET_MENU_SCENE, "", false, cmode)
 	if err != OK:
 		_load_failed = true
 		_load_done = true
@@ -269,31 +281,53 @@ func _enter_main_menu() -> void:
 	if _transitioning:
 		return
 	_transitioning = true
-	while _audio_warm_idx < _audio_warm_paths.size():
-		_warm_next_audio_stream()
+	var is_mob_os: bool = _is_real_mobile_os()
+	var cmode: int = ResourceLoader.CACHE_MODE_REPLACE if _hot_reload else ResourceLoader.CACHE_MODE_REUSE
+	if not is_mob_os:
+		while _audio_warm_idx < _audio_warm_paths.size():
+			_warm_next_audio_stream()
+	if _subtitle_lbl != null:
+		_subtitle_lbl.text = "Starte Hangar..."
 	if _progress_bar != null:
 		_progress_bar.value = 100.0
 	var st := get_node_or_null("/root/SquadronState")
-	if not _is_automated_run() and _fade_veil != null:
-		var tw := create_tween()
-		tw.set_trans(Tween.TRANS_SINE)
-		tw.set_ease(Tween.EASE_IN_OUT)
-		tw.tween_property(_fade_veil, "color", Color(BG_SPACE.r, BG_SPACE.g, BG_SPACE.b, 1.0), 0.18)
-		await tw.finished
-	if not is_inside_tree():
-		return
-	if st != null and st.has_method("begin_scene_fade") and not _is_automated_run():
-		st.call("begin_scene_fade", BG_SPACE, 1.0)
-		if st.has_method("schedule_scene_fade_fallback"):
-			st.call("schedule_scene_fade_fallback", 1.15, 0.42)
-		elif st.has_method("fade_out_scene_overlay"):
-			st.call_deferred("fade_out_scene_overlay", 0.42)
-	if _packed_menu == null and _load_failed:
-		_packed_menu = ResourceLoader.load(TARGET_MENU_SCENE, "", ResourceLoader.CACHE_MODE_REPLACE_DEEP) as PackedScene
-	if _packed_menu != null:
-		get_tree().change_scene_to_packed(_packed_menu)
+	if is_mob_os:
+		# Never cover Android screen with an opaque black curtain before scene switch succeeds.
+		if st != null and st.has_method("fade_out_scene_overlay"):
+			st.call("fade_out_scene_overlay", 0.0)
+		await get_tree().process_frame
+		if not is_inside_tree():
+			return
 	else:
-		get_tree().change_scene_to_file(TARGET_MENU_SCENE)
+		if not _is_automated_run() and _fade_veil != null:
+			var tw := create_tween()
+			tw.set_trans(Tween.TRANS_SINE)
+			tw.set_ease(Tween.EASE_IN_OUT)
+			tw.tween_property(_fade_veil, "color", Color(BG_SPACE.r, BG_SPACE.g, BG_SPACE.b, 1.0), 0.14)
+			await tw.finished
+		if not is_inside_tree():
+			return
+		if st != null and st.has_method("begin_scene_fade") and not _is_automated_run():
+			st.call("begin_scene_fade", BG_SPACE, 1.0)
+			if st.has_method("schedule_scene_fade_fallback"):
+				st.call("schedule_scene_fade_fallback", 0.90, 0.35)
+			elif st.has_method("fade_out_scene_overlay"):
+				st.call_deferred("fade_out_scene_overlay", 0.35)
+	if _packed_menu == null:
+		_packed_menu = ResourceLoader.load(TARGET_MENU_SCENE, "", cmode) as PackedScene
+	var ch_err: Error = ERR_CANT_CREATE
+	if _packed_menu != null:
+		ch_err = get_tree().change_scene_to_packed(_packed_menu)
+	if ch_err != OK:
+		ch_err = get_tree().change_scene_to_file(TARGET_MENU_SCENE)
+	if ch_err != OK:
+		_transitioning = false
+		if _fade_veil != null:
+			_fade_veil.color.a = 0.0
+		if st != null and st.has_method("fade_out_scene_overlay"):
+			st.call("fade_out_scene_overlay", 0.0)
+		if _subtitle_lbl != null:
+			_subtitle_lbl.text = "Hangar-Ladefehler (Err %d) - bitte App neu starten" % int(ch_err)
 
 
 class _BootVignetteScrim extends Control:

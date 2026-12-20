@@ -51,11 +51,15 @@ var _hangar_ext_cam_pos: Vector3 = HANGAR_BASE_CAM_POS
 var _hangar_ext_cam_look: Vector3 = HANGAR_BASE_CAM_LOOK
 var _hangar_ext_cam_fov: float = 44.0
 var _briefing_room_root: Node3D = null
+var _briefing_room_built: bool = false
 var _briefing_holo_pivot: Node3D = null
 var _briefing_holo_ring: Node3D = null
 var _briefing_holo_moon: Node3D = null
 var _briefing_holo_light: OmniLight3D = null
 var _in_briefing_room: bool = false
+var _deferred_hangar_queue: Array[Dictionary] = []
+var _deferred_hangar_gen: int = 0
+var _deferred_hangar_tick: int = 0
 var _cam_cur_pos: Vector3 = HANGAR_BASE_CAM_POS
 var _cam_cur_look: Vector3 = HANGAR_BASE_CAM_LOOK
 var _cam_cur_fov: float = 44.0
@@ -141,6 +145,8 @@ func _ready() -> void:
 	if SquadronState.has_method("is_scene_fade_active") and SquadronState.is_scene_fade_active():
 		if _is_automated_run():
 			SquadronState.fade_out_scene_overlay(0.0)
+		elif OS.has_feature("android") or OS.has_feature("ios"):
+			SquadronState.fade_out_scene_overlay(0.18)
 		else:
 			_boot_fade_waiting = true
 			_boot_fade_frames = 0
@@ -423,11 +429,18 @@ func _build_hangar_stage() -> void:
 
 	var init_p1: String = SquadronState.selected_ship_id if ShipCatalog.SHIPS.has(SquadronState.selected_ship_id) else "xwing"
 	SquadronState.selected_ship_id = init_p1
-	var init_p2: String = _validate_p2_ship_for_theater(false)
 	_rebuild_hangar_environment(_resolve_hangar_kind())
-	_build_rebel_briefing_room()
+	# Lazy-load Rebel Briefing Room GLB/textures/lights on first Missions tab visit for fast mobile boot.
+	_briefing_room_root = Node3D.new()
+	_briefing_room_root.name = "RebelBriefingRoomStage"
+	_briefing_room_root.position = BRIEFING_ROOM_ORIGIN
+	_briefing_room_root.visible = false
+	add_child(_briefing_room_root)
+	_briefing_room_built = false
 	_set_showcase_ship(init_p1)
-	_set_showcase_ship_p2(init_p2)
+	if SquadronState.splitscreen_enabled or _is_automated_run():
+		var init_p2: String = _validate_p2_ship_for_theater(false)
+		_set_showcase_ship_p2(init_p2)
 	_refresh_hangar_layout()
 	_cam_cur_pos = _hangar_ext_cam_pos
 	_cam_cur_look = _hangar_ext_cam_look
@@ -454,6 +467,13 @@ func _ensure_hangar_matches_selection() -> void:
 func _rebuild_hangar_environment(kind: String) -> void:
 	_hangar_kind = kind
 	var is_split_env: bool = SquadronState.splitscreen_enabled
+	var is_mob_os: bool = OS.has_feature("android") or OS.has_feature("ios")
+	var is_mob_gfx: bool = SquadronState.is_mobile_mode()
+	var is_auto: bool = _is_automated_run()
+	var defer_bg: bool = not is_auto
+	_deferred_hangar_gen += 1
+	_deferred_hangar_queue.clear()
+	_deferred_hangar_tick = 0
 	_hangar_env_split = is_split_env
 	_hangar_parked_nodes.clear()
 	if _world_env != null and _key_sun != null and _fill != null:
@@ -617,28 +637,23 @@ void fragment() {
 				["res://assets/fotg/hangar/yellow_ladder.glb", 2.35, Vector3(8.4, 0.0, -3.5), -24.0],
 			]
 
-	for pd in parked:
+	var bg_items: Array[Dictionary] = []
+	var parked_eff: Array = parked
+	if is_mob_os and not is_auto and parked.size() >= 4:
+		parked_eff = [parked[0], parked[3]] if kind == "rebel" else [parked[0], parked[1]]
+	for pd in parked_eff:
 		var psid: String = str(pd[0])
 		if psid == SquadronState.selected_ship_id:
 			continue
 		if is_split_env and psid == SquadronState.p2_ship_id:
 			continue
-		var psp: Dictionary = ShipCatalog.get_ship(psid)
-		var pn: Node3D = ShipCatalog.instantiate_glb(str(psp["glb"]), float(pd[3]), float(psp.get("rot_y", 180.0)), false, psp, false)
-		ShipCatalog.setup_wing_pivots(pn, psid, true)
-		pn.position = pd[1] as Vector3
-		pn.rotation_degrees.y = float(pd[2])
-		_hangar_stage_root.add_child(pn)
-		_ground_on_deck(pn, deck_y)
-		_hangar_parked_nodes[psid] = pn
+		bg_items.append({"gen": _deferred_hangar_gen, "type": "parked", "pd": pd})
 
-	for pr in props:
-		if not ResourceLoader.exists(str(pr[0])):
-			continue
-		var prn: Node3D = ShipCatalog.instantiate_glb(str(pr[0]), float(pr[1]), float(pr[3]), false)
-		prn.position = pr[2] as Vector3
-		_hangar_stage_root.add_child(prn)
-		_ground_on_deck(prn, deck_y)
+	if not (is_mob_os and not is_auto):
+		for pr in props:
+			if not ResourceLoader.exists(str(pr[0])):
+				continue
+			bg_items.append({"gen": _deferred_hangar_gen, "type": "prop", "pr": pr})
 
 	# Dramatic cinematic hangar lighting (hero SpotLight3D + deck glow + bay opening bounce)
 	var hero_spot := SpotLight3D.new()
@@ -647,7 +662,7 @@ void fragment() {
 	hero_spot.spot_range = 56.0 if is_split_env else 48.0
 	hero_spot.spot_angle = 58.0 if is_split_env else 44.0
 	hero_spot.spot_attenuation = 0.85
-	hero_spot.shadow_enabled = true
+	hero_spot.shadow_enabled = not is_mob_gfx
 	hero_spot.shadow_blur = 1.4
 	hero_spot.position = Vector3(-6.0, 17.5, 9.0)
 	hero_spot.look_at_from_position(hero_spot.position, Vector3(1.0 if is_split_env else 0.0, 1.4, -2.0), Vector3.UP)
@@ -683,8 +698,8 @@ void fragment() {
 	side_fill_r.position = Vector3(18.0, 8.5, -8.0)
 	_hangar_stage_root.add_child(side_fill_r)
 
-	# Warm golden overhead work-light pool contrasting with cool cyan bay lighting in Venator & Rebel hangars
-	if kind == "venator" or kind == "rebel":
+	# Warm golden overhead work-light pool (skipped on Android/iOS to stay safely <= 8 Forward Mobile lights)
+	if (kind == "venator" or kind == "rebel") and not is_mob_os:
 		var work_spot := SpotLight3D.new()
 		work_spot.name = "HangarWarmWorkLight"
 		work_spot.light_color = Color(1.0, 0.78, 0.48)
@@ -706,31 +721,66 @@ void fragment() {
 
 	# Distant era-authentic capital fleet visible right outside the open -Z bay aperture
 	if kind == "venator":
-		var ven := ShipCatalog.instantiate_glb("res://assets/fotg/venator.glb", 680.0, 114.0)
-		ven.position = Vector3(-220.0, 85.0, -1480.0)
-		_hangar_stage_root.add_child(ven)
-		var acc := ShipCatalog.instantiate_glb("res://assets/og/acclamator.glb", 420.0, 128.0)
-		acc.position = Vector3(360.0, 42.0, -1220.0)
-		_hangar_stage_root.add_child(acc)
+		bg_items.append({"gen": _deferred_hangar_gen, "type": "capital", "glb": "res://assets/fotg/venator.glb", "extent": 680.0, "rot_y": 114.0, "pos": Vector3(-220.0, 85.0, -1480.0)})
+		if not (is_mob_os and not is_auto):
+			bg_items.append({"gen": _deferred_hangar_gen, "type": "capital", "glb": "res://assets/og/acclamator.glb", "extent": 420.0, "rot_y": 128.0, "pos": Vector3(360.0, 42.0, -1220.0)})
 	elif kind == "imperial":
-		var isd := ShipCatalog.instantiate_glb("res://assets/fotg/isd.glb", 720.0, -118.0)
-		isd.position = Vector3(260.0, 92.0, -1580.0)
-		_hangar_stage_root.add_child(isd)
-		var arq := ShipCatalog.instantiate_glb("res://assets/fotg/arquitens.glb", 260.0, -108.0)
-		arq.position = Vector3(-240.0, 56.0, -980.0)
-		_hangar_stage_root.add_child(arq)
+		bg_items.append({"gen": _deferred_hangar_gen, "type": "capital", "glb": "res://assets/fotg/isd.glb", "extent": 720.0, "rot_y": -118.0, "pos": Vector3(260.0, 92.0, -1580.0)})
+		if not (is_mob_os and not is_auto):
+			bg_items.append({"gen": _deferred_hangar_gen, "type": "capital", "glb": "res://assets/fotg/arquitens.glb", "extent": 260.0, "rot_y": -108.0, "pos": Vector3(-240.0, 56.0, -980.0)})
 	else:
-		var cr90 := ShipCatalog.instantiate_glb("res://assets/fotg/cr90.glb", 250.0, 122.0)
-		cr90.position = Vector3(-160.0, 62.0, -980.0)
-		_hangar_stage_root.add_child(cr90)
-		var neb := ShipCatalog.instantiate_glb("res://assets/fotg/nebulon-b.glb", 420.0, 112.0)
-		neb.position = Vector3(290.0, 98.0, -1520.0)
-		_hangar_stage_root.add_child(neb)
+		bg_items.append({"gen": _deferred_hangar_gen, "type": "capital", "glb": "res://assets/fotg/cr90.glb", "extent": 250.0, "rot_y": 122.0, "pos": Vector3(-160.0, 62.0, -980.0)})
+		if not (is_mob_os and not is_auto):
+			bg_items.append({"gen": _deferred_hangar_gen, "type": "capital", "glb": "res://assets/fotg/nebulon-b.glb", "extent": 420.0, "rot_y": 112.0, "pos": Vector3(290.0, 98.0, -1520.0)})
 
-	# 3 ambient patrolling starfighters sweeping across the space aperture backdrop
-	var patrol_ids: Array = ["arc170", "vwing", "delta7"] if kind == "venator" else (["tie_interceptor", "tie_fighter", "tie_interceptor"] if kind == "imperial" else ["xwing", "awing", "ywing"])
-	for pi in range(3):
-		var sp_p: Dictionary = ShipCatalog.get_ship(str(patrol_ids[pi]))
+	# Ambient patrolling starfighters & dust motes (desktop/automated only to save mobile RAM/draw calls)
+	if not (is_mob_os and not is_auto):
+		var patrol_ids: Array = ["arc170", "vwing", "delta7"] if kind == "venator" else (["tie_interceptor", "tie_fighter", "tie_interceptor"] if kind == "imperial" else ["xwing", "awing", "ywing"])
+		for pi in range(3):
+			bg_items.append({"gen": _deferred_hangar_gen, "type": "patrol", "ship_id": str(patrol_ids[pi]), "pi": pi})
+		bg_items.append({"gen": _deferred_hangar_gen, "type": "motes"})
+
+	if defer_bg:
+		for bg_it in bg_items:
+			_deferred_hangar_queue.append(bg_it)
+	else:
+		for bg_it in bg_items:
+			_spawn_hangar_bg_item(bg_it)
+	_sync_contact_shadows()
+
+func _spawn_hangar_bg_item(item: Dictionary) -> void:
+	if _hangar_stage_root == null or not is_instance_valid(_hangar_stage_root):
+		return
+	var kind_s: String = str(item.get("type", ""))
+	if kind_s == "parked":
+		var pd: Array = item["pd"] as Array
+		var psid: String = str(pd[0])
+		if _hangar_parked_nodes.has(psid):
+			return
+		var psp: Dictionary = ShipCatalog.get_ship(psid)
+		var pn: Node3D = ShipCatalog.instantiate_glb(str(psp["glb"]), float(pd[3]), float(psp.get("rot_y", 180.0)), false, psp, false)
+		ShipCatalog.setup_wing_pivots(pn, psid, true)
+		pn.position = pd[1] as Vector3
+		pn.rotation_degrees.y = float(pd[2])
+		pn.visible = (psid != SquadronState.selected_ship_id) and (not SquadronState.splitscreen_enabled or psid != SquadronState.p2_ship_id)
+		_hangar_stage_root.add_child(pn)
+		_ground_on_deck(pn, 0.0)
+		_hangar_parked_nodes[psid] = pn
+	elif kind_s == "prop":
+		var pr: Array = item["pr"] as Array
+		if not ResourceLoader.exists(str(pr[0])):
+			return
+		var prn: Node3D = ShipCatalog.instantiate_glb(str(pr[0]), float(pr[1]), float(pr[3]), false)
+		prn.position = pr[2] as Vector3
+		_hangar_stage_root.add_child(prn)
+		_ground_on_deck(prn, 0.0)
+	elif kind_s == "capital":
+		var cap := ShipCatalog.instantiate_glb(str(item["glb"]), float(item["extent"]), float(item["rot_y"]))
+		cap.position = item["pos"] as Vector3
+		_hangar_stage_root.add_child(cap)
+	elif kind_s == "patrol":
+		var pi: int = int(item["pi"])
+		var sp_p: Dictionary = ShipCatalog.get_ship(str(item["ship_id"]))
 		var pm_n: Node3D = ShipCatalog.instantiate_glb(str(sp_p["glb"]), float(sp_p["extent"]) * 1.1, float(sp_p.get("rot_y", 180.0)), true, sp_p, true)
 		_hangar_stage_root.add_child(pm_n)
 		_ambient_flybys.append({
@@ -742,46 +792,52 @@ void fragment() {
 			"y": 14.0 + float(pi) * 18.0,
 			"cz": -560.0 - float(pi) * 160.0,
 		})
+	elif kind_s == "motes":
+		var motes := GPUParticles3D.new()
+		motes.name = "HangarAtmosphereMotes"
+		motes.amount = 110
+		motes.lifetime = 6.0
+		motes.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var m_pm := ParticleProcessMaterial.new()
+		m_pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+		m_pm.emission_box_extents = Vector3(24.0, 8.0, 22.0)
+		m_pm.initial_velocity_min = 0.22
+		m_pm.initial_velocity_max = 0.78
+		m_pm.gravity = Vector3(0.06, 0.10, 0.0)
+		motes.process_material = m_pm
+		var m_qm := QuadMesh.new(); m_qm.size = Vector2(0.085, 0.085)
+		motes.draw_pass_1 = m_qm
+		var m_mat := StandardMaterial3D.new()
+		m_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		m_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		m_mat.albedo_color = Color(0.76, 0.90, 1.0, 0.24)
+		motes.material_override = m_mat
+		motes.position = Vector3(0.0, 5.5, -10.0)
+		_hangar_stage_root.add_child(motes)
 
-	# Floating hangar atmosphere dust motes
-	var motes := GPUParticles3D.new()
-	motes.name = "HangarAtmosphereMotes"
-	motes.amount = 110
-	motes.lifetime = 6.0
-	motes.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var m_pm := ParticleProcessMaterial.new()
-	m_pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
-	m_pm.emission_box_extents = Vector3(24.0, 8.0, 22.0)
-	m_pm.initial_velocity_min = 0.22
-	m_pm.initial_velocity_max = 0.78
-	m_pm.gravity = Vector3(0.06, 0.10, 0.0)
-	motes.process_material = m_pm
-	var m_qm := QuadMesh.new(); m_qm.size = Vector2(0.085, 0.085)
-	motes.draw_pass_1 = m_qm
-	var m_mat := StandardMaterial3D.new()
-	m_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	m_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	m_mat.albedo_color = Color(0.76, 0.90, 1.0, 0.24)
-	motes.material_override = m_mat
-	motes.position = Vector3(0.0, 5.5, -10.0)
-	_hangar_stage_root.add_child(motes)
-	_sync_contact_shadows()
+func _ensure_briefing_room_built() -> void:
+	if _briefing_room_built and _briefing_room_root != null and is_instance_valid(_briefing_room_root):
+		return
+	_build_rebel_briefing_room()
 
 func _build_rebel_briefing_room() -> void:
-	if _briefing_room_root != null and is_instance_valid(_briefing_room_root):
-		_briefing_room_root.queue_free()
-		_briefing_room_root = null
 	_briefing_holo_pivot = null
 	_briefing_holo_ring = null
 	_briefing_holo_moon = null
 	_briefing_holo_light = null
-
-	_briefing_room_root = Node3D.new()
-	_briefing_room_root.name = "RebelBriefingRoomStage"
-	_briefing_room_root.position = BRIEFING_ROOM_ORIGIN
-	add_child(_briefing_room_root)
+	if _briefing_room_root == null or not is_instance_valid(_briefing_room_root):
+		_briefing_room_root = Node3D.new()
+		_briefing_room_root.name = "RebelBriefingRoomStage"
+		_briefing_room_root.position = BRIEFING_ROOM_ORIGIN
+		add_child(_briefing_room_root)
+	else:
+		for ch in _briefing_room_root.get_children():
+			ch.queue_free()
+	_briefing_room_root.visible = true
+	_briefing_room_built = true
+	var is_mob_os: bool = OS.has_feature("android") or OS.has_feature("ios")
 
 	var br_glb: String = "res://assets/hangars/rebel_briefing_room.glb"
 	if ResourceLoader.exists(br_glb):
@@ -1027,23 +1083,24 @@ void fragment() {
 	rear_warm.position = Vector3(0.0, 5.8, 5.4)
 	_briefing_room_root.add_child(rear_warm)
 
-	var left_warm := OmniLight3D.new()
-	left_warm.name = "BriefingLeftWarmAlcove"
-	left_warm.light_color = Color(1.0, 0.80, 0.54)
-	left_warm.light_energy = 4.2
-	left_warm.omni_range = 16.0
-	left_warm.omni_attenuation = 0.95
-	left_warm.position = Vector3(-7.4, 4.6, 0.8)
-	_briefing_room_root.add_child(left_warm)
+	if not is_mob_os:
+		var left_warm := OmniLight3D.new()
+		left_warm.name = "BriefingLeftWarmAlcove"
+		left_warm.light_color = Color(1.0, 0.80, 0.54)
+		left_warm.light_energy = 4.2
+		left_warm.omni_range = 16.0
+		left_warm.omni_attenuation = 0.95
+		left_warm.position = Vector3(-7.4, 4.6, 0.8)
+		_briefing_room_root.add_child(left_warm)
 
-	var right_warm := OmniLight3D.new()
-	right_warm.name = "BriefingRightWarmAlcove"
-	right_warm.light_color = Color(1.0, 0.80, 0.54)
-	right_warm.light_energy = 4.2
-	right_warm.omni_range = 16.0
-	right_warm.omni_attenuation = 0.95
-	right_warm.position = Vector3(7.4, 4.6, 0.8)
-	_briefing_room_root.add_child(right_warm)
+		var right_warm := OmniLight3D.new()
+		right_warm.name = "BriefingRightWarmAlcove"
+		right_warm.light_color = Color(1.0, 0.80, 0.54)
+		right_warm.light_energy = 4.2
+		right_warm.omni_range = 16.0
+		right_warm.omni_attenuation = 0.95
+		right_warm.position = Vector3(7.4, 4.6, 0.8)
+		_briefing_room_root.add_child(right_warm)
 
 	_briefing_holo_light = OmniLight3D.new()
 	_briefing_holo_light.name = "BriefingHoloCyanGlow"
@@ -1054,14 +1111,15 @@ void fragment() {
 	_briefing_holo_light.position = Vector3(0.0, 2.35, -0.20)
 	_briefing_room_root.add_child(_briefing_holo_light)
 
-	var screen_glow := OmniLight3D.new()
-	screen_glow.name = "BriefingScreenCyanBounce"
-	screen_glow.light_color = Color(0.32, 0.84, 1.0)
-	screen_glow.light_energy = 4.6
-	screen_glow.omni_range = 14.0
-	screen_glow.omni_attenuation = 0.90
-	screen_glow.position = Vector3(0.0, 3.6, -5.8)
-	_briefing_room_root.add_child(screen_glow)
+	if not is_mob_os:
+		var screen_glow := OmniLight3D.new()
+		screen_glow.name = "BriefingScreenCyanBounce"
+		screen_glow.light_color = Color(0.32, 0.84, 1.0)
+		screen_glow.light_energy = 4.6
+		screen_glow.omni_range = 14.0
+		screen_glow.omni_attenuation = 0.90
+		screen_glow.position = Vector3(0.0, 3.6, -5.8)
+		_briefing_room_root.add_child(screen_glow)
 
 func _get_briefing_cam_pos() -> Vector3:
 	return BRIEFING_ROOM_ORIGIN + BRIEFING_CAM_LOCAL_POS
@@ -1081,10 +1139,15 @@ func _set_briefing_room_mode(want_briefing: bool, snap: bool = false) -> void:
 	var was_briefing: bool = _in_briefing_room
 	_in_briefing_room = want_briefing
 	if _in_briefing_room:
+		_ensure_briefing_room_built()
+		if _briefing_room_root != null and is_instance_valid(_briefing_room_root):
+			_briefing_room_root.visible = true
 		_cam_target_pos = _get_briefing_cam_pos()
 		_cam_target_look = _get_briefing_cam_look()
 		_cam_target_fov = _get_briefing_cam_fov()
 	else:
+		if snap and _briefing_room_root != null and is_instance_valid(_briefing_room_root):
+			_briefing_room_root.visible = false
 		_cam_target_pos = _hangar_ext_cam_pos
 		_cam_target_look = _hangar_ext_cam_look
 		_cam_target_fov = _hangar_ext_cam_fov
@@ -1399,6 +1462,8 @@ func _refresh_hangar_layout() -> void:
 	if _ship_pivot == null:
 		return
 	var is_split: bool = SquadronState.splitscreen_enabled
+	if is_split and _hangar_hero_p2 == null:
+		_set_showcase_ship_p2(_validate_p2_ship_for_theater(false))
 	var show_ext: bool = not _hangar_cockpit_preview
 	_ship_pivot.visible = show_ext
 	if _ship_pivot_p2 != null:
@@ -3608,6 +3673,13 @@ func _process(raw_delta: float) -> void:
 			_boot_fade_waiting = false
 			SquadronState.fade_out_scene_overlay(0.45)
 	_menu_t += delta
+	if not _deferred_hangar_queue.is_empty():
+		_deferred_hangar_tick += 1
+		if _deferred_hangar_tick >= 3:
+			_deferred_hangar_tick = 0
+			var bg_it: Dictionary = _deferred_hangar_queue.pop_front()
+			if int(bg_it.get("gen", -1)) == _deferred_hangar_gen:
+				_spawn_hangar_bg_item(bg_it)
 	if _display_btn != null and is_instance_valid(_display_btn):
 		var fs_now: bool = _is_fullscreen_enabled()
 		if fs_now != _last_fs_state:
@@ -3698,6 +3770,8 @@ func _process(raw_delta: float) -> void:
 				_cam_cur_pos = _cam_target_pos
 				_cam_cur_look = _cam_target_look
 				_cam_cur_fov = _cam_target_fov
+				if not _in_briefing_room and _briefing_room_root != null and is_instance_valid(_briefing_room_root):
+					_briefing_room_root.visible = false
 			_cam.fov = _cam_cur_fov
 			_cam.near = 0.1
 			_cam.look_at_from_position(_cam_cur_pos, _cam_cur_look, Vector3.UP)

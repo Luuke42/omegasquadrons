@@ -168,7 +168,7 @@ var _plume_shader: Shader = null
 var _arc_vent_shader: Shader = null
 var _ext_canopy_glass_shader: Shader = null
 var _curved_cockpit_glass_shader: Shader = null
-var _ext_canopy_glass_mat: ShaderMaterial = null
+var _ext_canopy_glass_mat: Material = null
 var _awing_mfd_tex: Texture2D = null
 
 const HERO_SHIPS: Array[String] = [
@@ -691,13 +691,25 @@ func instantiate_cockpit(ship_id: String) -> Node3D:
 	root.add_child(il)
 	return root
 
-func _get_ext_canopy_glass_mat() -> ShaderMaterial:
+func _get_ext_canopy_glass_mat() -> Material:
+	if _ext_canopy_glass_mat != null:
+		return _ext_canopy_glass_mat
+	if SquadronState.is_mobile_mode():
+		var gm := StandardMaterial3D.new()
+		gm.resource_name = "awing_canopy_glass_mobile"
+		gm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		gm.albedo_color = Color(0.14, 0.28, 0.42, 0.44)
+		gm.metallic = 0.35
+		gm.roughness = 0.08
+		gm.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_ext_canopy_glass_mat = gm
+		return _ext_canopy_glass_mat
 	if _ext_canopy_glass_shader == null:
 		_ext_canopy_glass_shader = Shader.new()
 		_ext_canopy_glass_shader.code = EXT_CANOPY_GLASS_SHADER
-	if _ext_canopy_glass_mat == null:
-		_ext_canopy_glass_mat = ShaderMaterial.new()
-		_ext_canopy_glass_mat.shader = _ext_canopy_glass_shader
+	var sm := ShaderMaterial.new()
+	sm.shader = _ext_canopy_glass_shader
+	_ext_canopy_glass_mat = sm
 	return _ext_canopy_glass_mat
 
 func _mfd_px(img: Image, x: int, y: int, col: Color) -> void:
@@ -1080,7 +1092,7 @@ func _load_pbr_tex(path: String) -> Texture2D:
 	return null
 
 func _derive_normal_from_albedo(tex: Texture2D, strength: float = 2.5) -> Texture2D:
-	if tex == null:
+	if tex == null or SquadronState.is_mobile_mode():
 		return null
 	var key := tex.get_rid()
 	if _derived_norm_cache.has(key):

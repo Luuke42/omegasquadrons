@@ -1,7 +1,7 @@
 extends Node
 
 # Persistent state, flight settings, 2-player splitscreen config & multiplayer room context
-# for Omega Squadrons (v0.17.2). Strictly 7-bit ASCII.
+# for Omega Squadrons (v0.17.3). Strictly 7-bit ASCII.
 
 signal active_input_mode_changed(new_mode: String)
 signal mobile_settings_changed()
@@ -22,7 +22,7 @@ const REAL_CONTROLLER_TOKENS: Array[String] = [
 	"nintendo",
 ]
 
-var app_version: String = "0.17.2"
+var app_version: String = "0.17.3"
 var fullscreen_enabled: bool = true
 var mobile_preview_enabled: bool = false
 var mobile_control_mode: String = "auto" # "auto", "touch", "gamepad"
@@ -75,8 +75,8 @@ var mp_map_index: int = 0
 var mp_online_match: bool = false
 
 func _ready() -> void:
-	if (OS.has_feature("android") or OS.has_feature("ios")) and DisplayServer.get_name() != "headless":
-		DisplayServer.screen_set_orientation(DisplayServer.SCREEN_SENSOR_LANDSCAPE)
+	# project.godot window/handheld/orientation=4 enforces sensorLandscape statically in AndroidManifest.xml
+	# without triggering runtime Vulkan swapchain recreation during boot on Samsung/Mali devices.
 	var all_args: PackedStringArray = OS.get_cmdline_args()
 	for ua in OS.get_cmdline_user_args():
 		all_args.append(ua)

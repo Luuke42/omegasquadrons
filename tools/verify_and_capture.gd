@@ -1422,7 +1422,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 
 	# 17. v0.10.0 / v0.11.0 / v0.17.0 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.17.2\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.17.3\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -2998,7 +2998,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	if upd30 != null and upd30.get_script() is GDScript:
 		upd_fb30 = str((upd30.get_script() as GDScript).get_script_constant_map().get("FALLBACK_VERSION", ""))
 	var th30: Array = cat.get("THEATERS")
-	if str(st.get("app_version")) != "0.17.2" or upd_fb30 != "0.17.2" or all_ships.size() != 77 or th30.size() != 25 or ost_count != 12:
+	if str(st.get("app_version")) != "0.17.3" or upd_fb30 != "0.17.3" or all_ships.size() != 77 or th30.size() != 25 or ost_count != 12:
 		push_error("SELFTEST: v0164 release integrity mismatch (app_ver=%s upd_fb=%s ships=%d theaters=%d ost=%d)" % [
 			str(st.get("app_version")), upd_fb30, all_ships.size(), th30.size(), ost_count
 		])
@@ -3457,10 +3457,13 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 			push_error("SELFTEST: v0170 main_menu.tscn missing RebelBriefingRoomStage")
 			ok = false
 		else:
+			if bool(mm33.get("_briefing_room_built")):
+				push_error("SELFTEST: v0173 RebelBriefingRoomStage must be lazy-loaded after _ready()")
+				ok = false
 			mm33.call("set_briefing_room_preview", true)
 			await process_frame
-			if not bool(mm33.get("_in_briefing_room")):
-				push_error("SELFTEST: v0170 set_briefing_room_preview(true) did not enter briefing room")
+			if not bool(mm33.get("_in_briefing_room")) or not bool(mm33.get("_briefing_room_built")):
+				push_error("SELFTEST: v0170/v0173 set_briefing_room_preview(true) did not build/enter briefing room")
 				ok = false
 			mm33.call("set_briefing_room_preview", false)
 			await process_frame
@@ -3541,7 +3544,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 							aw_verts34 += (sar34[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
 						var amat34 := ami34.get_active_material(si34)
 						var amlo34: String = (amat34.resource_name.to_lower() if amat34 != null else "")
-						if ("glass" in amlo34 or "canopy_glass" in ami34.name.to_lower()) and amat34 is ShaderMaterial:
+						if ("glass" in amlo34 or "canopy_glass" in ami34.name.to_lower()) and ((amat34 is ShaderMaterial) or (bool(st.call("is_mobile_mode")) and amat34 is StandardMaterial3D and (amat34 as StandardMaterial3D).transparency == BaseMaterial3D.TRANSPARENCY_ALPHA)):
 							aw_glass_shader34 = true
 						elif amat34 is StandardMaterial3D:
 							var asm34 := amat34 as StandardMaterial3D
@@ -3841,29 +3844,48 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	st.call("fade_out_scene_overlay", 0.0)
 	cat.call("clear_scene_cache")
 
-	# 34.6 v0.17.2 P0 Mobile Blackscreen hotfix, LAAT/i crisp textures & Geonosis uniform Core Ships
+	# 34.6 v0.17.3 P0 Samsung A14 / Android Mali-G52 Blackscreen fix, LAAT/i crisp textures & Geonosis uniform Core Ships
 	var bl34_txt := FileAccess.get_file_as_string("res://scripts/boot_loader.gd")
-	if not ("CACHE_MODE_REPLACE_DEEP" in bl34_txt) or not ("schedule_scene_fade_fallback" in bl34_txt) or not ("fade_out_scene_overlay" in bl34_txt):
-		push_error("SELFTEST: v0172 boot_loader.gd missing CACHE_MODE_REPLACE_DEEP or fade fallback safety")
+	if ("CACHE_MODE_REPLACE_DEEP" in bl34_txt) or not ("CACHE_MODE_REUSE" in bl34_txt) or not ("_is_real_mobile_os" in bl34_txt) or not ("change_scene_to_packed" in bl34_txt) or not ("change_scene_to_file" in bl34_txt) or not ("schedule_scene_fade_fallback" in bl34_txt):
+		push_error("SELFTEST: v0173 boot_loader.gd missing safe CACHE_MODE_REUSE, mobile sync boot, or error fallback safety")
+		ok = false
+	var sc34_txt := FileAccess.get_file_as_string("res://scripts/autoload/ship_catalog.gd")
+	var dn_pos34: int = sc34_txt.find("func _derive_normal_from_albedo")
+	var dn_mob34: int = sc34_txt.find("SquadronState.is_mobile_mode()", dn_pos34)
+	var dn_get34: int = sc34_txt.find("tex.get_image()", dn_pos34)
+	if dn_pos34 < 0 or dn_mob34 < 0 or dn_get34 < 0 or dn_mob34 > dn_get34:
+		push_error("SELFTEST: v0173 ship_catalog.gd _derive_normal_from_albedo must guard is_mobile_mode() before tex.get_image()")
+		ok = false
+	var eg_pos34: int = sc34_txt.find("func _get_ext_canopy_glass_mat")
+	if eg_pos34 < 0 or not ("StandardMaterial3D.new()" in sc34_txt.substr(eg_pos34, 650)):
+		push_error("SELFTEST: v0173 ship_catalog.gd _get_ext_canopy_glass_mat missing mobile StandardMaterial3D fallback")
+		ok = false
+	var ss34_txt := FileAccess.get_file_as_string("res://scripts/autoload/squadron_state.gd")
+	if "screen_set_orientation" in ss34_txt:
+		push_error("SELFTEST: v0173 squadron_state.gd must not call screen_set_orientation at boot (static manifest handles orientation=4)")
+		ok = false
+	var mm346_txt := FileAccess.get_file_as_string("res://scenes/main_menu.gd")
+	if not ("_ensure_briefing_room_built" in mm346_txt) or not ("_deferred_hangar_queue" in mm346_txt):
+		push_error("SELFTEST: v0173 main_menu.gd missing lazy briefing room or deferred hangar queue")
 		ok = false
 	var ps34_txt := FileAccess.get_file_as_string("res://scripts/flight/player_starfighter.gd")
 	if ("CockpitDiegeticHUD.new" in ps34_txt) or (": CockpitDiegeticHUD" in ps34_txt):
-		push_error("SELFTEST: v0172 player_starfighter.gd still has bare CockpitDiegeticHUD global class reference")
+		push_error("SELFTEST: v0173 player_starfighter.gd still has bare CockpitDiegeticHUD global class reference")
 		ok = false
 	var sb34_txt := FileAccess.get_file_as_string("res://scenes/starfighter_battle.gd")
 	if not ("Vector3(-1120.0, 72.0, -1480.0)" in sb34_txt) or not ("Vector3(1180.0, 240.0, -1080.0)" in sb34_txt) or not ("Vector3(-1180.0, 185.0, -580.0)" in sb34_txt):
-		push_error("SELFTEST: v0172 starfighter_battle.gd Geonosis ship spacing not updated")
+		push_error("SELFTEST: v0173 starfighter_battle.gd Geonosis ship spacing not updated")
 		ok = false
 	var sh34_txt := FileAccess.get_file_as_string("res://tools/shrink_android_assets.py")
 	if not ("HERO_PLAYABLE_SHIP_GLBS" in sh34_txt) or not ("\"laat.glb\"" in sh34_txt) or not ("base_max = 1024" in sh34_txt):
-		push_error("SELFTEST: v0172 shrink_android_assets.py missing HERO_PLAYABLE_SHIP_GLBS 1024px preservation")
+		push_error("SELFTEST: v0173 shrink_android_assets.py missing HERO_PLAYABLE_SHIP_GLBS 1024px preservation")
 		ok = false
 	# Verify SquadronState fade watchdog clears a stuck opaque overlay automatically
 	st.call("begin_scene_fade", Color(0.02, 0.03, 0.05, 1.0), 1.0)
 	st.call("schedule_scene_fade_fallback", 0.05, 0.05)
 	await create_timer(0.85).timeout
 	if bool(st.call("is_scene_fade_active")):
-		push_error("SELFTEST: v0172 SquadronState fade watchdog failed to clear stuck opaque overlay")
+		push_error("SELFTEST: v0173 SquadronState fade watchdog failed to clear stuck opaque overlay")
 		st.call("fade_out_scene_overlay", 0.0)
 		ok = false
 
