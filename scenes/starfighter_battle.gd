@@ -2370,10 +2370,23 @@ func _apply_jakku_isd_weathered_tint(node: Node) -> void:
 					if mname.is_empty():
 						mname = mi.mesh.surface_get_name(s)
 					if "JakkuSandDrift" in mname:
-						var dm: StandardMaterial3D = std.duplicate() as StandardMaterial3D
-						dm.albedo_color = Color(0.74, 0.56, 0.42)
-						dm.roughness = 0.90
-						dm.metallic = 0.02
+						var dm: StandardMaterial3D = StandardMaterial3D.new()
+						dm.resource_name = "JakkuSandDriftSeamless"
+						dm.albedo_color = Color(0.92, 0.84, 0.72)
+						dm.roughness = 0.92
+						dm.metallic = 0.0
+						dm.uv1_triplanar = true
+						dm.uv1_world_triplanar = true
+						dm.uv1_scale = Vector3(0.085, 0.085, 0.085)
+						if ResourceLoader.exists("res://assets/terrain/tatooine_sand.jpg"):
+							dm.albedo_texture = ResourceLoader.load("res://assets/terrain/tatooine_sand.jpg") as Texture2D
+						if ResourceLoader.exists("res://assets/terrain/tatooine_sand_n.jpg"):
+							dm.normal_enabled = true
+							dm.normal_texture = ResourceLoader.load("res://assets/terrain/tatooine_sand_n.jpg") as Texture2D
+							dm.normal_scale = 1.25
+						if ResourceLoader.exists("res://assets/terrain/tatooine_sand_r.jpg"):
+							dm.roughness_texture = ResourceLoader.load("res://assets/terrain/tatooine_sand_r.jpg") as Texture2D
+							dm.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
 						dm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 						mi.set_surface_override_material(s, dm)
 						continue
@@ -4917,12 +4930,12 @@ func _build_jakku_world() -> void:
 		"ambient_col": Color(0.36, 0.36, 0.42),
 		"haze_col": Color(0.86, 0.70, 0.50),
 		"macro_tint": Color(1.06, 1.02, 0.96),
-		"macro_strength": 0.88,
-		"detail_strength": 0.56,
-		"strata_strength": 0.14,
-		"haze_start": 1800.0,
-		"haze_end": 11200.0,
-		"haze_strength": 0.76,
+		"macro_strength": 0.78,
+		"detail_strength": 0.88,
+		"strata_strength": 0.22,
+		"haze_start": 3200.0,
+		"haze_end": 13500.0,
+		"haze_strength": 0.64,
 	})
 	_realworld_terrain = rw_jakku
 	if _player != null:
@@ -5206,13 +5219,13 @@ func _build_tatooine_world() -> void:
 		"accent_col": Color(0.88, 0.56, 0.34),
 		"ambient_col": Color(0.42, 0.32, 0.22),
 		"haze_col": Color(0.90, 0.72, 0.52),
-		"macro_strength": 0.84,
-		"detail_strength": 0.56,
-		"strata_strength": 0.58,
+		"macro_strength": 0.76,
+		"detail_strength": 0.90,
+		"strata_strength": 0.64,
 		"strata_freq": 0.085,
-		"haze_start": 1800.0,
-		"haze_end": 11400.0,
-		"haze_strength": 0.76,
+		"haze_start": 3200.0,
+		"haze_end": 13500.0,
+		"haze_strength": 0.64,
 	})
 	_realworld_terrain = rw_tat
 	if _player != null:

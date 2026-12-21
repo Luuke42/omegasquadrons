@@ -1423,7 +1423,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 
 	# 17. v0.10.0 / v0.11.0 / v0.17.0 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.21.0\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.21.1\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -3012,7 +3012,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	if upd30 != null and upd30.get_script() is GDScript:
 		upd_fb30 = str((upd30.get_script() as GDScript).get_script_constant_map().get("FALLBACK_VERSION", ""))
 	var th30: Array = cat.get("THEATERS")
-	if str(st.get("app_version")) != "0.21.0" or upd_fb30 != "0.21.0" or all_ships.size() != 79 or th30.size() != 26 or ost_count != 15:
+	if str(st.get("app_version")) != "0.21.1" or upd_fb30 != "0.21.1" or all_ships.size() != 79 or th30.size() != 26 or ost_count != 15:
 		push_error("SELFTEST: v0190 release integrity mismatch (app_ver=%s upd_fb=%s ships=%d theaters=%d classical=%d)" % [
 			str(st.get("app_version")), upd_fb30, all_ships.size(), th30.size(), ost_count
 		])
@@ -5339,7 +5339,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	await process_frame
 	var rw_j39: Node3D = bj39.get("_realworld_terrain") as Node3D
 	var pl_j39: Node = bj39.get("_player")
-	if rw_j39 == null or not bool(rw_j39.call("is_ready")) or int(rw_j39.call("get_ring_count")) != 4 or float(rw_j39.call("get_world_size")) < 19999.0:
+	if rw_j39 == null or not bool(rw_j39.call("is_ready")) or int(rw_j39.call("get_ring_count")) < 5 or float(rw_j39.call("get_world_size")) < 19999.0:
 		push_error("SELFTEST: v0210 Jakku RealWorldTerrain clipmap invalid")
 		ok = false
 	else:
@@ -5367,7 +5367,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	var rw_t39: Node3D = bt39.get("_realworld_terrain") as Node3D
 	var pl_t39: Node = bt39.get("_player")
 	var tat_w39: Array = bt39.get("_scarif_walkers") as Array
-	if rw_t39 == null or not bool(rw_t39.call("is_ready")) or int(rw_t39.call("get_ring_count")) != 4 or float(rw_t39.call("get_world_size")) < 19999.0:
+	if rw_t39 == null or not bool(rw_t39.call("is_ready")) or int(rw_t39.call("get_ring_count")) < 5 or float(rw_t39.call("get_world_size")) < 19999.0:
 		push_error("SELFTEST: v0210 Tatooine RealWorldTerrain clipmap invalid")
 		ok = false
 	else:

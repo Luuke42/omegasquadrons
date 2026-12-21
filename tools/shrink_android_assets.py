@@ -305,8 +305,11 @@ def _process_single_texture(root: str, path: str, apply_changes: bool) -> dict:
     ext = os.path.splitext(fn)[1].lower()
     is_skybox = ("/skyboxes/" in ("/" + rel)) or rel.startswith("assets/skyboxes/")
     is_dem_macro = ("/terrain/dem/" in ("/" + rel)) and ("macro" in fn.lower())
+    is_terrain_pbr = rel.startswith("assets/terrain/") and not ("/terrain/dem/" in ("/" + rel))
     if is_skybox or is_dem_macro:
         max_dim = 1024
+    elif is_terrain_pbr:
+        max_dim = 512 if is_secondary_pbr_name(fn) else 1024
     elif is_secondary_pbr_name(fn):
         max_dim = 256
     else:
