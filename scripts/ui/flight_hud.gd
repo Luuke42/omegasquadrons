@@ -11,6 +11,7 @@ signal open_hangar()
 signal ability_clicked(slot: int)
 signal pause_toggled(is_paused: bool)
 signal next_map_requested()
+signal next_chronological_map_requested()
 signal rematch_requested()
 signal settings_changed()
 signal splitscreen_settings_changed()
@@ -121,6 +122,8 @@ var _im_sb_scroll: ScrollContainer = null
 var _im_sb_list_box: VBoxContainer = null
 var _im_menu_btn: Button = null
 var _im_next_btn: Button
+var _im_chrono_btn: Button = null
+var _im_chrono_label: String = "NEXT IN TIMELINE"
 var _im_hint_lbl: Label = null
 var _respawn_overlay: Control = null
 var _respawn_scroll: ScrollContainer = null
@@ -190,7 +193,7 @@ func _apply_controller_focus_rings_recursive(node: Node) -> void:
 	if node is Button:
 		var b := node as Button
 		if b.focus_mode != Control.FOCUS_NONE:
-			var is_prim: bool = (b == _pause_resume_btn or b == _im_menu_btn or b == _respawn_continue_btn or b == _sb_resume_btn)
+			var is_prim: bool = (b == _pause_resume_btn or b == _im_menu_btn or b == _im_chrono_btn or b == _respawn_continue_btn or b == _sb_resume_btn)
 			_apply_controller_focus_ring_btn(b, is_prim)
 	for ch in node.get_children():
 		_apply_controller_focus_rings_recursive(ch)
@@ -994,7 +997,7 @@ func _build_intermission_overlay() -> void:
 	_intermission_overlay.add_child(cc)
 
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(640 if is_mob_im else 700, 0)
+	panel.custom_minimum_size = Vector2(650 if is_mob_im else 760, 0)
 	var im_ps := SwUiTheme.make_panel_style(SwUiTheme.AMBER_ACCENT, 0.94, 0, 0, 2)
 	im_ps.border_color = SwUiTheme.AMBER_ACCENT
 	im_ps.border_width_left = 3
@@ -1099,8 +1102,28 @@ func _build_intermission_overlay() -> void:
 	)
 	action_row.add_child(_im_next_btn)
 
+	_im_chrono_btn = Button.new()
+	_im_chrono_btn.name = "MatchEndNextChronoBtn"
+	_im_chrono_btn.text = _im_chrono_label
+	_im_chrono_btn.clip_text = true
+	_im_chrono_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_im_chrono_btn.size_flags_stretch_ratio = 1.35
+	_im_chrono_btn.custom_minimum_size = Vector2(0, 48 if is_mob_im else 44)
+	_im_chrono_btn.add_theme_font_size_override("font_size", 13 if is_mob_im else 12)
+	_im_chrono_btn.focus_mode = Control.FOCUS_ALL
+	SwUiTheme.style_button(_im_chrono_btn, false, true)
+	_im_chrono_btn.pressed.connect(func():
+		FlightAudio.play_sfx("ui_confirm", -9.0)
+		next_chronological_map_requested.emit()
+	)
+	action_row.add_child(_im_chrono_btn)
+
 	_im_menu_btn.focus_neighbor_right = _im_menu_btn.get_path_to(_im_next_btn)
+	_im_menu_btn.focus_neighbor_left = _im_menu_btn.get_path_to(_im_chrono_btn)
 	_im_next_btn.focus_neighbor_left = _im_next_btn.get_path_to(_im_menu_btn)
+	_im_next_btn.focus_neighbor_right = _im_next_btn.get_path_to(_im_chrono_btn)
+	_im_chrono_btn.focus_neighbor_left = _im_chrono_btn.get_path_to(_im_next_btn)
+	_im_chrono_btn.focus_neighbor_right = _im_chrono_btn.get_path_to(_im_menu_btn)
 
 	_im_hint_lbl = Label.new()
 	_im_hint_lbl.text = "[A / ENTER] SELECT   |   [B / ESC] MAIN MENU   |   [D-PAD] NAVIGATE"
@@ -1452,7 +1475,10 @@ func set_intermission(active: bool, title_txt: String, sub_txt: String) -> void:
 	if _im_sub_lbl != null:
 		_im_sub_lbl.text = sub_txt
 	if _im_next_btn != null:
-		_im_next_btn.text = "NEXT BATTLE" if SquadronState.mp_rotating_mode else "PLAY AGAIN"
+		_im_next_btn.text = "NEXT ROTATION" if SquadronState.mp_rotating_mode else "PLAY AGAIN"
+	if _im_chrono_btn != null:
+		_im_chrono_btn.text = _im_chrono_label
+		_im_chrono_btn.visible = true
 	if active:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		_clamp_overlay_scroll_heights()
@@ -1466,6 +1492,11 @@ func update_intermission_sub(sub_txt: String) -> void:
 	_intermission_sub = sub_txt
 	if _im_sub_lbl != null and is_instance_valid(_im_sub_lbl):
 		_im_sub_lbl.text = sub_txt
+
+func set_next_chronological_map_label(lbl_txt: String) -> void:
+	_im_chrono_label = lbl_txt if not lbl_txt.strip_edges().is_empty() else "NEXT IN TIMELINE"
+	if _im_chrono_btn != null and is_instance_valid(_im_chrono_btn):
+		_im_chrono_btn.text = _im_chrono_label
 
 func is_intermission_open() -> bool:
 	return _intermission_open

@@ -2,21 +2,21 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://rwbqium2ad2d"
-path.s3tc="res://.godot/imported/btlb_ywing_BTLB_CW_Armor_rgh.jpg-d420ea5f6345fdfae620e2f4cb6664b3.s3tc.ctex"
-path.etc2="res://.godot/imported/btlb_ywing_BTLB_CW_Armor_rgh.jpg-d420ea5f6345fdfae620e2f4cb6664b3.etc2.ctex"
+uid="uid://hif5scn7c8rt"
+path.s3tc="res://.godot/imported/btlb_ywing_btlb_gunmetal_alb.jpg-09f9cfad18db25dca9627aa47d477307.s3tc.ctex"
+path.etc2="res://.godot/imported/btlb_ywing_btlb_gunmetal_alb.jpg-09f9cfad18db25dca9627aa47d477307.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "123cb2cee273a98cd494701e1feeeaff"
+"md5": "a5f84bebe17ee9575757032a0179ba05"
 }
 
 [deps]
 
-source_file="res://assets/og/btlb_ywing_BTLB_CW_Armor_rgh.jpg"
-dest_files=["res://.godot/imported/btlb_ywing_BTLB_CW_Armor_rgh.jpg-d420ea5f6345fdfae620e2f4cb6664b3.s3tc.ctex", "res://.godot/imported/btlb_ywing_BTLB_CW_Armor_rgh.jpg-d420ea5f6345fdfae620e2f4cb6664b3.etc2.ctex"]
+source_file="res://assets/og/btlb_ywing_btlb_gunmetal_alb.jpg"
+dest_files=["res://.godot/imported/btlb_ywing_btlb_gunmetal_alb.jpg-09f9cfad18db25dca9627aa47d477307.s3tc.ctex", "res://.godot/imported/btlb_ywing_btlb_gunmetal_alb.jpg-09f9cfad18db25dca9627aa47d477307.etc2.ctex"]
 
 [params]
 

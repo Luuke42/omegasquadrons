@@ -52,6 +52,10 @@ func _ready() -> void:
 	var st := get_node_or_null("/root/SquadronState")
 	if ob != null and bool(ob.get("ota_active")) and not act_ver.is_empty() and st != null:
 		st.set("app_version", act_ver)
+	if st != null and st.has_method("load_settings"):
+		st.call("load_settings")
+	if st != null and st.has_method("apply_mobile_ui_scale"):
+		st.call("apply_mobile_ui_scale")
 
 	_begin_boot_sequence()
 
@@ -290,28 +294,20 @@ func _enter_main_menu() -> void:
 	if _progress_bar != null:
 		_progress_bar.value = 100.0
 	var st := get_node_or_null("/root/SquadronState")
-	if is_mob_os:
-		# Never cover Android screen with an opaque black curtain before scene switch succeeds.
-		if st != null and st.has_method("fade_out_scene_overlay"):
-			st.call("fade_out_scene_overlay", 0.0)
-		await get_tree().process_frame
-		if not is_inside_tree():
-			return
-	else:
-		if not _is_automated_run() and _fade_veil != null:
-			var tw := create_tween()
-			tw.set_trans(Tween.TRANS_SINE)
-			tw.set_ease(Tween.EASE_IN_OUT)
-			tw.tween_property(_fade_veil, "color", Color(BG_SPACE.r, BG_SPACE.g, BG_SPACE.b, 1.0), 0.14)
-			await tw.finished
-		if not is_inside_tree():
-			return
-		if st != null and st.has_method("begin_scene_fade") and not _is_automated_run():
-			st.call("begin_scene_fade", BG_SPACE, 1.0)
-			if st.has_method("schedule_scene_fade_fallback"):
-				st.call("schedule_scene_fade_fallback", 0.90, 0.35)
-			elif st.has_method("fade_out_scene_overlay"):
-				st.call_deferred("fade_out_scene_overlay", 0.35)
+	if not _is_automated_run() and _fade_veil != null:
+		var tw := create_tween()
+		tw.set_trans(Tween.TRANS_SINE)
+		tw.set_ease(Tween.EASE_IN_OUT)
+		tw.tween_property(_fade_veil, "color", Color(BG_SPACE.r, BG_SPACE.g, BG_SPACE.b, 1.0), 0.12 if is_mob_os else 0.14)
+		await tw.finished
+	if not is_inside_tree():
+		return
+	if st != null and st.has_method("begin_scene_fade") and not _is_automated_run():
+		st.call("begin_scene_fade", BG_SPACE, 1.0)
+		if st.has_method("schedule_scene_fade_fallback"):
+			st.call("schedule_scene_fade_fallback", 1.15 if is_mob_os else 0.90, 0.35)
+		elif st.has_method("fade_out_scene_overlay"):
+			st.call_deferred("fade_out_scene_overlay", 0.35)
 	if _packed_menu == null:
 		_packed_menu = ResourceLoader.load(TARGET_MENU_SCENE, "", cmode) as PackedScene
 	var ch_err: Error = ERR_CANT_CREATE

@@ -2,21 +2,18 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://d2u36y5pd23qm"
-path.s3tc="res://.godot/imported/btlb_ywing_BTLB_CW_Armor_nrm.jpg-b8e2e88c9c3643adc764abe28fc37f67.s3tc.ctex"
-path.etc2="res://.godot/imported/btlb_ywing_BTLB_CW_Armor_nrm.jpg-b8e2e88c9c3643adc764abe28fc37f67.etc2.ctex"
+uid="uid://dncmuinhdnnax"
+path.s3tc="res://.godot/imported/jakku_macro_albedo.jpg-28b578c3e4ad28da67d9057da17182ea.s3tc.ctex"
+path.etc2="res://.godot/imported/jakku_macro_albedo.jpg-28b578c3e4ad28da67d9057da17182ea.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
-generator_parameters={
-"md5": "dc31ad1fde0dfa34f4c27885ce7c4eb6"
-}
 
 [deps]
 
-source_file="res://assets/og/btlb_ywing_BTLB_CW_Armor_nrm.jpg"
-dest_files=["res://.godot/imported/btlb_ywing_BTLB_CW_Armor_nrm.jpg-b8e2e88c9c3643adc764abe28fc37f67.s3tc.ctex", "res://.godot/imported/btlb_ywing_BTLB_CW_Armor_nrm.jpg-b8e2e88c9c3643adc764abe28fc37f67.etc2.ctex"]
+source_file="res://assets/terrain/dem/jakku_macro_albedo.jpg"
+dest_files=["res://.godot/imported/jakku_macro_albedo.jpg-28b578c3e4ad28da67d9057da17182ea.s3tc.ctex", "res://.godot/imported/jakku_macro_albedo.jpg-28b578c3e4ad28da67d9057da17182ea.etc2.ctex"]
 
 [params]
 

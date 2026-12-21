@@ -2,21 +2,21 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cu5oeaatx0oda"
-path.s3tc="res://.godot/imported/btlb_ywing_BTLB_CW_Armor_diff.jpg-3f9af109580220f807b2ca359a4792b3.s3tc.ctex"
-path.etc2="res://.godot/imported/btlb_ywing_BTLB_CW_Armor_diff.jpg-3f9af109580220f807b2ca359a4792b3.etc2.ctex"
+uid="uid://d01clhpr16tfv"
+path.s3tc="res://.godot/imported/btlb_ywing_btlb_astromech_nrm.png-8bf91403a650b781668cf4da93782ed7.s3tc.ctex"
+path.etc2="res://.godot/imported/btlb_ywing_btlb_astromech_nrm.png-8bf91403a650b781668cf4da93782ed7.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "5690c0955d8889954057c0eb1a0a822e"
+"md5": "46b9a94c7b05a1ed128ac7a9b9f9bdbb"
 }
 
 [deps]
 
-source_file="res://assets/og/btlb_ywing_BTLB_CW_Armor_diff.jpg"
-dest_files=["res://.godot/imported/btlb_ywing_BTLB_CW_Armor_diff.jpg-3f9af109580220f807b2ca359a4792b3.s3tc.ctex", "res://.godot/imported/btlb_ywing_BTLB_CW_Armor_diff.jpg-3f9af109580220f807b2ca359a4792b3.etc2.ctex"]
+source_file="res://assets/og/btlb_ywing_btlb_astromech_nrm.png"
+dest_files=["res://.godot/imported/btlb_ywing_btlb_astromech_nrm.png-8bf91403a650b781668cf4da93782ed7.s3tc.ctex", "res://.godot/imported/btlb_ywing_btlb_astromech_nrm.png-8bf91403a650b781668cf4da93782ed7.etc2.ctex"]
 
 [params]
 

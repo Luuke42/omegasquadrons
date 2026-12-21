@@ -296,11 +296,16 @@ def _process_single_texture(root: str, path: str, apply_changes: bool) -> dict:
     if rel == "assets/icon.png":
         out["skipped"] = True
         return out
+    # Never downscale or re-encode 16-bit packed real-world DEM heightmaps (R*256+G precision)!
+    if "/terrain/dem/" in ("/" + rel) and rel.lower().endswith("_h16.png"):
+        out["skipped"] = True
+        return out
 
     fn = os.path.basename(path)
     ext = os.path.splitext(fn)[1].lower()
     is_skybox = ("/skyboxes/" in ("/" + rel)) or rel.startswith("assets/skyboxes/")
-    if is_skybox:
+    is_dem_macro = ("/terrain/dem/" in ("/" + rel)) and ("macro" in fn.lower())
+    if is_skybox or is_dem_macro:
         max_dim = 1024
     elif is_secondary_pbr_name(fn):
         max_dim = 256

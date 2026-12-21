@@ -175,11 +175,11 @@ var _boot_fade_frames: int = 0
 var _boot_fade_smooth: int = 0
 
 func _ready() -> void:
+	if SquadronState.has_method("apply_mobile_ui_scale"):
+		SquadronState.apply_mobile_ui_scale()
 	if SquadronState.has_method("is_scene_fade_active") and SquadronState.is_scene_fade_active():
 		if _is_automated_run():
 			SquadronState.fade_out_scene_overlay(0.0)
-		elif OS.has_feature("android") or OS.has_feature("ios"):
-			SquadronState.fade_out_scene_overlay(0.18)
 		else:
 			_boot_fade_waiting = true
 			_boot_fade_frames = 0
@@ -4564,13 +4564,25 @@ func _process(raw_delta: float) -> void:
 	var delta: float = minf(raw_delta, 0.05)
 	if _boot_fade_waiting:
 		_boot_fade_frames += 1
-		if raw_delta < 0.05:
+		var is_mob_bf: bool = OS.has_feature("android") or OS.has_feature("ios")
+		var smooth_lim: float = 0.068 if is_mob_bf else 0.05
+		# Pre-drain deferred hangar background props behind the boot veil so mobile never hitches on reveal
+		var drain_budget: int = 2 if is_mob_bf else 1
+		while drain_budget > 0 and not _deferred_hangar_queue.is_empty():
+			drain_budget -= 1
+			var bg_pre: Dictionary = _deferred_hangar_queue.pop_front()
+			if int(bg_pre.get("gen", -1)) == _deferred_hangar_gen:
+				_spawn_hangar_bg_item(bg_pre)
+		if raw_delta < smooth_lim and _deferred_hangar_queue.is_empty():
 			_boot_fade_smooth += 1
 		else:
 			_boot_fade_smooth = 0
-		if (_boot_fade_frames >= 3 and _boot_fade_smooth >= 2) or _boot_fade_frames >= 10:
+		var min_f: int = 4 if is_mob_bf else 3
+		var max_f: int = 14 if is_mob_bf else 10
+		if (_boot_fade_frames >= min_f and _boot_fade_smooth >= 2) or _boot_fade_frames >= max_f:
 			_boot_fade_waiting = false
-			SquadronState.fade_out_scene_overlay(0.45)
+			SquadronState.fade_out_scene_overlay(0.38 if is_mob_bf else 0.45)
+		delta = 0.0
 	_menu_t += delta
 	_pad_stick_nav_cd = maxf(0.0, _pad_stick_nav_cd - delta)
 	if _credits_overlay != null and _credits_overlay.visible and _credits_scroll != null:

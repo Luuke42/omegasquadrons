@@ -3322,42 +3322,51 @@ func _build_profile(theater: String) -> Dictionary:
 			d["planet_dir"] = Vector3(0.12, -0.36, -0.92).normalized()
 			d["planet_ang_rad"] = 0.62
 			d["planet_atmo_col"] = Color(0.95, 0.72, 0.38)
+			d["ibl_under_col"] = Color(0.60, 0.42, 0.24)
 			d["orbital_start"] = false
-			d["zenith_col"] = Color(0.06, 0.26, 0.72)
-			d["mid_col"] = Color(0.30, 0.56, 0.86)
-			d["horizon_col"] = Color(0.98, 0.84, 0.58)
-			d["ground_col"] = Color(0.72, 0.52, 0.28)
-			d["cloud_lit_col"] = Color(1.0, 0.94, 0.78)
-			d["cloud_shd_col"] = Color(0.58, 0.56, 0.58)
-			d["sun_dir"] = Vector3(-0.34, 0.24, -0.91)
-			d["sun_col"] = Color(1.0, 0.96, 0.82)
-			d["sun_size"] = 0.026
-			d["sun_gain"] = 3.8
-			d["sun2_dir"] = Vector3(-0.25, 0.30, -0.92)
-			d["sun2_col"] = Color(1.0, 0.66, 0.36)
-			d["sun2_strength"] = 1.0
-			d["cloud_cover"] = 0.0
+			d["zenith_col"] = Color(0.10, 0.34, 0.74)
+			d["mid_col"] = Color(0.42, 0.64, 0.86)
+			d["horizon_col"] = Color(0.96, 0.80, 0.56)
+			d["ground_col"] = Color(0.68, 0.48, 0.28)
+			d["cloud_lit_col"] = Color(1.0, 0.94, 0.80)
+			d["cloud_shd_col"] = Color(0.56, 0.50, 0.46)
+			d["sun_dir"] = Vector3(-0.56, 0.17, -0.81).normalized()
+			d["sun_col"] = Color(1.0, 0.96, 0.84)
+			d["sun_size"] = 0.022
+			d["sun_gain"] = 3.4
+			d["sun2_dir"] = Vector3(-0.45, 0.24, -0.86).normalized()
+			d["sun2_col"] = Color(1.0, 0.54, 0.20)
+			d["sun2_strength"] = 1.12
+			d["cloud_cover"] = 0.14
 			d["cloud_scale"] = 2.6
-			d["cloud_sharpness"] = 0.34
-			d["mie_strength"] = 0.74
+			d["cloud_sharpness"] = 0.30
+			d["mie_strength"] = 0.72
 			d["sky_gain"] = 0.96
-			d["surf_amb"] = 0.26
-			d["surf_exp"] = 0.88
-			d["fog_col"] = Color(0.96, 0.86, 0.64)
-			d["fog_density"] = 0.00017
-			d["fog_aerial"] = 0.78
-			d["fog_sun_scatter"] = 0.46
-			d["fog_energy"] = 1.14
-			d["fog_height"] = -60.0
-			d["fog_height_density"] = 0.0022
+			d["surf_amb"] = 0.22
+			d["surf_exp"] = 0.92
+			d["grade_bright"] = 0.98
+			d["grade_contrast"] = 1.10
+			d["grade_sat"] = 1.05
+			d["fog_col"] = Color(0.90, 0.72, 0.52)
+			d["fog_density"] = 0.000080
+			d["fog_begin"] = 280.0
+			d["fog_end"] = 9800.0
+			d["fog_depth_max"] = 0.78
+			d["fog_aerial"] = 0.42
+			d["fog_sun_scatter"] = 0.44
+			d["fog_energy"] = 1.08
+			d["fog_height"] = -110.0
+			d["fog_height_density"] = 0.0008
 			d["fog_sky_affect"] = 0.04
-			d["vol_fog_density"] = 0.00050
-			d["vol_fog_albedo"] = Color(1.0, 0.80, 0.52)
+			d["vol_fog_density"] = 0.00018
+			d["vol_fog_albedo"] = Color(0.96, 0.76, 0.50)
+			d["vol_fog_aniso"] = 0.60
+			d["vol_fog_sky_affect"] = 0.04
 			d["surf_sun_col"] = Color(1.0, 0.88, 0.66)
 			d["surf_sun_e"] = 2.85
-			d["surf_sun_rot"] = Vector3(-26.0, -52.0, 0.0)
-			d["surf_fill_col"] = Color(0.50, 0.74, 1.0)
-			d["surf_fill_e"] = 0.44
+			d["surf_sun_rot"] = Vector3(-24.0, -20.0, 0.0)
+			d["surf_fill_col"] = Color(0.50, 0.72, 0.96)
+			d["surf_fill_e"] = 0.42
 			d["atmo_moon_enabled"] = 1.0
 			d["atmo_moon_dir"] = Vector3(0.34, 0.30, -0.89).normalized()
 			d["atmo_moon_ang"] = 0.072
@@ -3742,16 +3751,16 @@ func _build_profile(theater: String) -> Dictionary:
 			d["grade_bright"] = 0.98
 			d["grade_contrast"] = 1.11
 			d["grade_sat"] = 1.04
-			d["fog_col"] = Color(0.84, 0.68, 0.50)
-			d["fog_density"] = 0.00016
-			d["fog_begin"] = 145.0
-			d["fog_end"] = 3000.0
-			d["fog_depth_max"] = 0.76
-			d["fog_aerial"] = 0.36
-			d["fog_sun_scatter"] = 0.38
+			d["fog_col"] = Color(0.86, 0.70, 0.50)
+			d["fog_density"] = 0.000085
+			d["fog_begin"] = 280.0
+			d["fog_end"] = 9600.0
+			d["fog_depth_max"] = 0.78
+			d["fog_aerial"] = 0.38
+			d["fog_sun_scatter"] = 0.40
 			d["fog_energy"] = 1.06
 			d["fog_height"] = -95.0
-			d["fog_height_density"] = 0.0010
+			d["fog_height_density"] = 0.0008
 			d["fog_sky_affect"] = 0.04
 			d["vol_fog_density"] = 0.00018
 			d["vol_fog_albedo"] = Color(0.88, 0.72, 0.52)
@@ -5815,7 +5824,13 @@ func get_theater_preload_textures(theater: String) -> Array[String]:
 	raw.append("res://assets/textures/micro_metal_normal.jpg")
 	raw.append("res://assets/textures/micro_terrain_albedo.jpg")
 	raw.append("res://assets/textures/micro_terrain_normal.jpg")
-	if theater in ["death_star", "fondor", "endor_executor", "starkiller_base", "supremacy_dqar", "scarif", "jakku"]:
+	if theater == "jakku":
+		raw.append("res://assets/terrain/dem/jakku_dem_h16.png")
+		raw.append("res://assets/terrain/dem/jakku_macro_albedo.jpg")
+	elif theater == "tatooine":
+		raw.append("res://assets/terrain/dem/tatooine_dem_h16.png")
+		raw.append("res://assets/terrain/dem/tatooine_macro_albedo.jpg")
+	if theater in ["death_star", "fondor", "endor_executor", "starkiller_base", "supremacy_dqar", "scarif", "jakku", "tatooine"]:
 		raw.append("res://assets/textures/imperial_hull_albedo.jpg")
 		raw.append("res://assets/textures/deathstar_hull_albedo.jpg")
 	var out: Array[String] = []

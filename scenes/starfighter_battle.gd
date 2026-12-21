@@ -207,6 +207,8 @@ const SCARIF_WADING_SEGS: Array = [
 	[Vector2(355.0, -180.0), Vector2(475.0, -310.0)],
 ]
 const SCARIF_WALKER_SCR := preload("res://scripts/world/scarif_walker.gd")
+const REALWORLD_TERRAIN_SCR := preload("res://scripts/world/realworld_terrain.gd")
+var _realworld_terrain: Node3D = null
 var _scarif_act_labels: Array[String] = [
 	"Act 1/6: Disable ISD Persecutor Shield Domes",
 	"Act 2/6: ISD Persecutor Disabled - Calling Hammerhead Corvette",
@@ -648,6 +650,8 @@ func _ready() -> void:
 	_hud.ability_clicked.connect(func(slot: int): _player.trigger_ability(slot))
 	_hud.pause_toggled.connect(_on_pause_toggled)
 	_hud.next_map_requested.connect(_rotate_to_next_map)
+	if _hud.has_signal("next_chronological_map_requested"):
+		_hud.next_chronological_map_requested.connect(_launch_next_chronological_map)
 	if _hud.has_signal("rematch_requested"):
 		_hud.rematch_requested.connect(_restart_current_battle)
 	_hud.settings_changed.connect(func():
@@ -693,6 +697,10 @@ func _ready() -> void:
 		_player.spawn_pos = Vector3(0.0, 108.0, 410.0)
 		_player.position = _player.spawn_pos
 		_player.rotation_degrees = Vector3(-3.5, 0.0, 0.0)
+	elif tid_m == "tatooine":
+		_player.spawn_pos = Vector3(520.0, -42.0, 580.0)
+		_player.position = _player.spawn_pos
+		_player.rotation_degrees = Vector3(-4.0, 32.0, 0.0)
 	elif tid_m == "hoth":
 		_player.spawn_pos = Vector3(0.0, 56.0, 480.0)
 		_player.position = _player.spawn_pos
@@ -708,7 +716,7 @@ func _ready() -> void:
 	_player.setup(SquadronState.selected_ship_id, SquadronState.selected_faction, _vfx)
 	var is_orb_t: bool = bool(_theater.get("orbital", false))
 	var is_wat_t: bool = (tid_m == "kamino" or tid_m == "scarif" or tid_m == "mon_cala")
-	var flr_y_t: float = -175.0 if (tid_m == "kamino" or tid_m == "mon_cala") else (-171.0 if tid_m == "scarif" else (-14.0 if tid_m == "death_star" else (-132.0 if tid_m == "mandalore" else -135.0)))
+	var flr_y_t: float = -175.0 if (tid_m == "kamino" or tid_m == "mon_cala") else (-171.0 if tid_m == "scarif" else (-14.0 if tid_m == "death_star" else (-155.0 if tid_m == "tatooine" else (-132.0 if tid_m == "mandalore" else -135.0))))
 	_player.set_crash_fx(_crash_fx, is_orb_t, flr_y_t, is_wat_t)
 	_apply_theater_map_bounds(_player, tid_m, flr_y_t)
 	_player.set_atmo_bank_enabled(not is_orb_t)
@@ -738,7 +746,7 @@ func _ready() -> void:
 	_player.set_enemy_targets(_enemy_units)
 	_seed_cinematic_laser_fire()
 
-	if tid_m == "scarif" or tid_m == "bespin_sunset" or tid_m == "bespin_day" or tid_m == "hoth" or tid_m == "geonosis" or tid_m == "mandalore" or tid_m == "kamino" or tid_m == "umbara" or tid_m == "jakku" or tid_m == "mon_cala":
+	if tid_m == "scarif" or tid_m == "bespin_sunset" or tid_m == "bespin_day" or tid_m == "hoth" or tid_m == "geonosis" or tid_m == "mandalore" or tid_m == "kamino" or tid_m == "umbara" or tid_m == "jakku" or tid_m == "tatooine" or tid_m == "mon_cala":
 		_atmo_transition = AtmosphereTransition.new()
 		add_child(_atmo_transition)
 		_atmo_transition.setup(_world_env, _key_sun, _fill, _player, _surface_root, tid_m, _orbital_root, tid_m == "scarif")
@@ -785,6 +793,9 @@ func _apply_theater_map_bounds(pl: PlayerStarfighter, tid_m: String, flr_y: floa
 		return
 	if tid_m == "death_star":
 		pl.set_map_bounds(Vector3(-880.0, -4.0, -2240.0), Vector3(880.0, 680.0, 560.0), Vector3(0.0, 125.0, -900.0))
+	elif tid_m == "jakku" or tid_m == "tatooine":
+		# Vast 20 km x 20 km real-world DEM combat sector (16.8 km x 16.8 km playable space!)
+		pl.set_map_bounds(Vector3(-8400.0, flr_y + 10.0, -9000.0), Vector3(8400.0, 5600.0, 7800.0), Vector3(0.0, 140.0, -600.0))
 	else:
 		pl.set_map_bounds(Vector3(-2800.0, flr_y + 10.0, -3400.0), Vector3(2800.0, 4800.0, 2400.0), Vector3(0.0, 160.0, -500.0))
 
@@ -2250,6 +2261,8 @@ func _build_theater_world() -> void:
 			_build_hoth_asteroids_world()
 		"jakku":
 			_build_jakku_world()
+		"tatooine":
+			_build_tatooine_world()
 		"lucrehulk_dock", "fondor", "star_forge", "geonosis_rings", "mustafar", "vong_coruscant", "starkiller_base", "supremacy_dqar", "exegol":
 			if _ext_theater != null:
 				_ext_theater.call("build_theater", tid, self, _surface_root, _vfx, _radar_contacts, _enemy_units, _extra_subsystems, _tumbling_asteroids, _collision_spheres, _vulture_perches)
@@ -2357,6 +2370,12 @@ func _apply_jakku_isd_weathered_tint(node: Node) -> void:
 					if mname.is_empty():
 						mname = mi.mesh.surface_get_name(s)
 					if "JakkuSandDrift" in mname:
+						var dm: StandardMaterial3D = std.duplicate() as StandardMaterial3D
+						dm.albedo_color = Color(0.74, 0.56, 0.42)
+						dm.roughness = 0.90
+						dm.metallic = 0.02
+						dm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+						mi.set_surface_override_material(s, dm)
 						continue
 					if ("JakkuISDHull" in mname) or ("JakkuISDSuperstructure" in mname):
 						var sm: StandardMaterial3D = std.duplicate() as StandardMaterial3D
@@ -4813,6 +4832,8 @@ func _build_jakku_contrail(p_top: Vector3, c1: Vector3, c2: Vector3, p_tip: Vect
 	return mi
 
 func _sample_jakku_dune_y(wx: float, wz: float) -> float:
+	if _realworld_terrain != null and is_instance_valid(_realworld_terrain) and bool(_realworld_terrain.call("is_ready")):
+		return float(_realworld_terrain.call("sample_height", wx, wz))
 	var base_y: float = -135.0
 	# Multi-octave asymmetric ridged barchan desert dunes oriented diagonally across the low golden sun
 	var u: float = wx * 0.78 + wz * 0.62
@@ -4868,39 +4889,50 @@ func _sample_jakku_dune_y(wx: float, wz: float) -> float:
 	return base_y + h
 
 func _build_jakku_world() -> void:
-	# Battlefront / TFA Graveyard of Giants (v0.17.0): sculpted asymmetric barchan dunes & impact craters
-	# shaded via photogrammetry desert AAA terrain, film-reference Blender crashed ISD Inflictor (jakku_crashed_isd.glb)
-	# with weathered dark Imperial steel hull & seamless sand apron, atmospheric distant Ravager SSD & plunging ISD,
-	# 3 sculpted wreck ribs, volumetric downwind smoke plumes & 12 low golden dust wisps.
+	# Battlefront / TFA Graveyard of Giants (v0.21.0): 20 km x 20 km real-world Rub' al Khali / Liwa Oasis
+	# 16-bit DEM + AI-upscaled Star Wars macro-satellite albedo + 4-level GPU Geometry Clipmap mega-terrain,
+	# film-reference Blender crashed ISD Inflictor (jakku_crashed_isd.glb), atmospheric distant Ravager SSD
+	# & plunging ISD, 3 sculpted wreck ribs, outer-sector wreckage landmarks across the vast dune sea,
+	# volumetric downwind smoke plumes & 12 low golden dust wisps.
 	_jakku_fire_lights.clear()
 	_jakku_aa_origins.clear()
 	_jakku_aa_cd = 0.25
 	_jakku_t = 0.0
+	_realworld_terrain = null
 
-	var dune_mat: ShaderMaterial = CinemaFX.make_aaa_terrain_material(
-		"desert",
-		Color(0.76, 0.58, 0.36),
-		Color(0.46, 0.34, 0.22),
-		Color(0.92, 0.78, 0.54),
-		0.005
-	)
-	var dunes: MeshInstance3D = _build_sculpted_aaa_terrain(
-		"JakkuDesertDunes",
-		8400.0,
-		112,
-		64,
-		Vector2(0.0, -600.0),
-		Callable(self, "_sample_jakku_dune_y"),
-		dune_mat,
-		38.0
-	)
-	_surface_root.add_child(dunes)
+	var rw_jakku: Node3D = REALWORLD_TERRAIN_SCR.new() as Node3D
+	rw_jakku.name = "JakkuRealWorldTerrain"
+	_surface_root.add_child(rw_jakku)
+	rw_jakku.call("setup", {
+		"dem_path": "res://assets/terrain/dem/jakku_dem_h16.png",
+		"macro_albedo_path": "res://assets/terrain/dem/jakku_macro_albedo.jpg",
+		"world_size": 20000.0,
+		"center_xz": Vector2(0.0, -600.0),
+		"h_min": -190.0,
+		"h_max": 40.0,
+		"biome": "desert",
+		"base_col": Color(0.78, 0.60, 0.38),
+		"cliff_col": Color(0.50, 0.36, 0.24),
+		"accent_col": Color(0.92, 0.78, 0.54),
+		"ambient_col": Color(0.36, 0.36, 0.42),
+		"haze_col": Color(0.86, 0.70, 0.50),
+		"macro_tint": Color(1.06, 1.02, 0.96),
+		"macro_strength": 0.88,
+		"detail_strength": 0.56,
+		"strata_strength": 0.14,
+		"haze_start": 1800.0,
+		"haze_end": 11200.0,
+		"haze_strength": 0.76,
+	})
+	_realworld_terrain = rw_jakku
+	if _player != null:
+		rw_jakku.call("update_camera_anchor", _player.position)
 
 	var j_prof: Dictionary = CinemaFX.get_theater_profile("jakku")
 	var j_sun: Vector3 = (j_prof.get("sun_dir", Vector3(-0.62, 0.22, -0.75)) as Vector3).normalized()
 	# 12 low, subtle ground-hugging golden dust wisps so visibility stays crystal-clear in stills & motion
 	_surface_root.add_child(CinemaFX.build_sandstorm(j_sun, Color(0.94, 0.80, 0.56), 44, 12))
-	# Proposal B: High sun-bleached desert cumulus islands & wispy cirrus streaks over the Graveyard of Giants
+	# Proposal B: High sun-bleached desert cumulus islands & wispy cirrus streaks over the 20 km Graveyard of Giants
 	_surface_root.add_child(CinemaFX.build_sky_cumulus_layer({
 		"top": Color(1.0, 0.96, 0.88),
 		"mid": Color(0.92, 0.82, 0.66),
@@ -4908,8 +4940,8 @@ func _build_jakku_world() -> void:
 		"sun_tint": Color(1.0, 0.92, 0.76),
 		"haze": Color(0.94, 0.80, 0.56),
 		"sun_dir": j_sun,
-		"box_center": Vector3(0.0, 580.0, -640.0),
-		"box_size": Vector3(9600.0, 600.0, 9600.0),
+		"box_center": Vector3(0.0, 620.0, -640.0),
+		"box_size": Vector3(18000.0, 620.0, 18000.0),
 		"opacity": 0.66,
 		"coverage": 0.50,
 		"density_mult": 0.012,
@@ -4947,7 +4979,7 @@ func _build_jakku_world() -> void:
 		var inflictor: Node3D = _instantiate_raw_glb_scaled("res://assets/env/jakku_crashed_isd.glb", 1350.0, 0.0, false)
 		if inflictor != null:
 			inflictor.name = "JakkuInflictorISD"
-			inflictor.position = Vector3(inf_xz.x, inf_ground_y - 3.5, inf_xz.y)
+			inflictor.position = Vector3(inf_xz.x, inf_ground_y - 10.5, inf_xz.y)
 			inflictor.rotation_degrees = Vector3.ZERO
 			_apply_jakku_isd_weathered_tint(inflictor)
 			_surface_root.add_child(inflictor)
@@ -5119,6 +5151,207 @@ func _build_jakku_world() -> void:
 	_add_hero_wingman("xwing", Vector3(-72.0, 106.0, 225.0), Vector3(-5.0, 14.0, -22.0), 1.0, _surface_root)
 	_add_hero_wingman("tie_interceptor", Vector3(78.0, 132.0, 180.0), Vector3(7.0, 158.0, -24.0), 1.0, _surface_root)
 
+	# 6. Outer-Sector 20 km Desert Graveyard Wrecks (downed Rebel CR90, Nebulon-B, distant wreck ribs & dune hulks)
+	var outer_wrecks: Array = [
+		["res://assets/fotg/cr90.glb", Vector2(-3150.0, -2420.0), 220.0, Vector3(11.0, 54.0, -16.0), "JakkuOuterCR90Wreck"],
+		["res://assets/fotg/nebulon-b.glb", Vector2(3620.0, -3180.0), 340.0, Vector3(-14.0, -42.0, 22.0), "JakkuOuterNebulonWreck"],
+		["res://assets/env/jakku_wreck_ribs.glb", Vector2(-2840.0, 1620.0), 195.0, Vector3(4.0, -62.0, 5.0), "JakkuOuterRibsWest"],
+		["res://assets/env/jakku_wreck_ribs.glb", Vector2(3180.0, 1140.0), 185.0, Vector3(-3.0, 118.0, -4.0), "JakkuOuterRibsEast"],
+		["res://assets/fotg/atat.glb", Vector2(4420.0, -1580.0), 190.0, Vector3(5.0, -112.0, -14.0), "JakkuOuterATATHulk"],
+	]
+	for ow in outer_wrecks:
+		var ow_p: String = str(ow[0])
+		if not ResourceLoader.exists(ow_p):
+			continue
+		var ow_xz: Vector2 = ow[1] as Vector2
+		var ow_ext: float = float(ow[2])
+		var ow_n: Node3D = ShipCatalog.instantiate_glb(ow_p, ow_ext, 0.0, false)
+		ow_n.name = str(ow[4])
+		ow_n.rotation_degrees = ow[3] as Vector3
+		_tint_hull_materials(ow_n, Color(0.46, 0.43, 0.39), 0.84, 0.24)
+		var ow_aabb: AABB = ShipCatalog._calc_aabb(ow_n)
+		var ow_y: float = _sample_jakku_dune_y(ow_xz.x, ow_xz.y)
+		ow_n.position = Vector3(ow_xz.x, ow_y - 0.10 * ow_ext - (ow_aabb.position.y if ow_aabb.size.length_squared() > 0.01 else -ow_ext * 0.35), ow_xz.y)
+		CinemaFX._disable_shadow_recursive(ow_n)
+		_surface_root.add_child(ow_n)
+
+
+func _sample_tatooine_canyon_y(wx: float, wz: float) -> float:
+	if _realworld_terrain != null and is_instance_valid(_realworld_terrain) and bool(_realworld_terrain.call("is_ready")):
+		return float(_realworld_terrain.call("sample_height", wx, wz))
+	return -153.2
+
+
+func _build_tatooine_world() -> void:
+	# Tatooine: Beggar's Canyon (v0.21.0): 20 km x 20 km real-world Canyonlands / Labyrinth Gorge + Upheaval Dome
+	# 16-bit DEM (500 m true vertical canyon relief) + AI-upscaled bone-dry Episode IV satellite macro-albedo
+	# + 4-level GPU Geometry Clipmap, Twin Suns (Tatoo I & Tatoo II), Mos Eisley & Moisture Farm canyon-rim
+	# outposts, sandstone canyon rock formations, patrolling rigged AT-AT & AT-ST walkers, and distant ISDs.
+	_scarif_walkers.clear()
+	_realworld_terrain = null
+
+	var rw_tat: Node3D = REALWORLD_TERRAIN_SCR.new() as Node3D
+	rw_tat.name = "TatooineRealWorldTerrain"
+	_surface_root.add_child(rw_tat)
+	rw_tat.call("setup", {
+		"dem_path": "res://assets/terrain/dem/tatooine_dem_h16.png",
+		"macro_albedo_path": "res://assets/terrain/dem/tatooine_macro_albedo.jpg",
+		"world_size": 20000.0,
+		"center_xz": Vector2(0.0, -600.0),
+		"h_min": -180.0,
+		"h_max": 320.0,
+		"biome": "canyon",
+		"base_col": Color(0.82, 0.64, 0.42),
+		"cliff_col": Color(0.60, 0.34, 0.22),
+		"accent_col": Color(0.88, 0.56, 0.34),
+		"ambient_col": Color(0.42, 0.32, 0.22),
+		"haze_col": Color(0.90, 0.72, 0.52),
+		"macro_strength": 0.84,
+		"detail_strength": 0.56,
+		"strata_strength": 0.58,
+		"strata_freq": 0.085,
+		"haze_start": 1800.0,
+		"haze_end": 11400.0,
+		"haze_strength": 0.76,
+	})
+	_realworld_terrain = rw_tat
+	if _player != null:
+		rw_tat.call("update_camera_anchor", _player.position)
+
+	var t_prof: Dictionary = CinemaFX.get_theater_profile("tatooine")
+	var t_sun: Vector3 = (t_prof.get("sun_dir", Vector3(-0.56, 0.18, -0.81)) as Vector3).normalized()
+	_surface_root.add_child(CinemaFX.build_sandstorm(t_sun, Color(0.96, 0.82, 0.58), 52, 10))
+	_surface_root.add_child(CinemaFX.build_sky_cumulus_layer({
+		"top": Color(1.0, 0.96, 0.86),
+		"mid": Color(0.94, 0.82, 0.64),
+		"shadow": Color(0.58, 0.48, 0.38),
+		"sun_tint": Color(1.0, 0.90, 0.70),
+		"haze": Color(0.94, 0.78, 0.54),
+		"sun_dir": t_sun,
+		"box_center": Vector3(0.0, 720.0, -600.0),
+		"box_size": Vector3(18000.0, 560.0, 18000.0),
+		"opacity": 0.52,
+		"coverage": 0.34,
+		"density_mult": 0.010,
+		"storm_darkening": 0.04,
+		"layered_sky_strength": 0.85,
+		"godray_strength": 0.28,
+	}, 217))
+
+	# 1. Mos Eisley / Beggar's Canyon Adobe Outposts & Moisture Farms (canyon floor bends + sunlit mesa rims)
+	var outpost_root := Node3D.new()
+	outpost_root.name = "TatooineSettlements"
+	_surface_root.add_child(outpost_root)
+	var outpost_specs: Array = [
+		# Canyon-floor trade post & moisture farms visible right along the Beggar's Canyon run
+		[Vector2(210.0, 130.0), 86.0, 24.0, "TatooineCanyonOutpostSouth"],
+		[Vector2(-240.0, -260.0), 94.0, -48.0, "TatooineCanyonOutpostMid"],
+		[Vector2(-740.0, -820.0), 82.0, 112.0, "TatooineCanyonOutpostNorth"],
+		# High flat east canyon-rim Mos Eisley desert settlement overlooking the gorge (+88m mesa)
+		[Vector2(1400.0, -1400.0), 135.0, 18.0, "TatooineMesaSettlementEastA"],
+		[Vector2(1460.0, -1620.0), 118.0, -76.0, "TatooineMesaSettlementEastB"],
+		# West canyon-rim moisture homestead (+113m plateau)
+		[Vector2(-1900.0, 1600.0), 112.0, 42.0, "TatooineMesaSettlementWest"],
+	]
+	if ResourceLoader.exists("res://assets/env/tatooine_kitbash.glb"):
+		for ospec in outpost_specs:
+			var oxz: Vector2 = ospec[0] as Vector2
+			var oext: float = float(ospec[1])
+			var oyaw: float = float(ospec[2])
+			var bld: Node3D = ShipCatalog.instantiate_glb("res://assets/env/tatooine_kitbash.glb", oext, oyaw, false)
+			bld.name = str(ospec[3])
+			_tint_hull_materials(bld, Color(0.92, 0.80, 0.62), 0.86, 0.08)
+			var baabb: AABB = ShipCatalog._calc_aabb(bld)
+			var oy: float = _sample_tatooine_canyon_y(oxz.x, oxz.y)
+			bld.position = Vector3(oxz.x, oy - 3.0 - (baabb.position.y if baabb.size.length_squared() > 0.01 else -oext * 0.35), oxz.y)
+			outpost_root.add_child(bld)
+
+	# Moisture vaporator arrays clustered near each homestead & canyon floor terrace
+	if ResourceLoader.exists("res://assets/env/vaporator.glb"):
+		var vap_coords: Array = [
+			Vector2(285.0, 165.0), Vector2(260.0, 88.0), Vector2(150.0, 180.0),
+			Vector2(-175.0, -210.0), Vector2(-305.0, -310.0), Vector2(-205.0, -345.0),
+			Vector2(-670.0, -760.0), Vector2(-810.0, -870.0),
+			Vector2(1310.0, -1350.0), Vector2(1495.0, -1465.0), Vector2(1340.0, -1560.0),
+			Vector2(1545.0, -1680.0), Vector2(-1820.0, 1540.0), Vector2(-1975.0, 1665.0),
+		]
+		for vi in range(vap_coords.size()):
+			var vxz: Vector2 = vap_coords[vi] as Vector2
+			var vext: float = 20.0 + float(vi % 3) * 3.0
+			var vap: Node3D = ShipCatalog.instantiate_glb("res://assets/env/vaporator.glb", vext, float(vi) * 53.0, false)
+			vap.name = "TatooineVaporator_%d" % vi
+			_tint_hull_materials(vap, Color(0.84, 0.78, 0.68), 0.74, 0.28)
+			var vaabb: AABB = ShipCatalog._calc_aabb(vap)
+			var vy: float = _sample_tatooine_canyon_y(vxz.x, vxz.y)
+			vap.position = Vector3(vxz.x, vy - 0.8 - (vaabb.position.y if vaabb.size.length_squared() > 0.01 else 0.0), vxz.y)
+			outpost_root.add_child(vap)
+
+	# 2. Wind-Carved Sandstone Canyon Outcrops & Natural Rock Pillars flanking Beggar's Canyon bends
+	if ResourceLoader.exists("res://assets/env/desert_rocks.glb"):
+		for trk in [
+			[Vector2(495.0, 290.0), 230.0, 32.0],
+			[Vector2(-440.0, -490.0), 260.0, -54.0],
+			[Vector2(-1320.0, -1180.0), 340.0, 118.0],
+			[Vector2(980.0, 820.0), 280.0, -18.0],
+			[Vector2(-2140.0, -1720.0), 420.0, 74.0],
+			[Vector2(1820.0, -960.0), 380.0, -126.0],
+		]:
+			var txz: Vector2 = trk[0] as Vector2
+			var text: float = float(trk[1])
+			var trock: Node3D = ShipCatalog.instantiate_glb("res://assets/env/desert_rocks.glb", text, float(trk[2]), false)
+			ShipCatalog.apply_albedo_skin(trock, "res://assets/terrain/tatooine_sandstone.jpg", Color(0.92, 0.72, 0.50))
+			var taabb: AABB = ShipCatalog._calc_aabb(trock)
+			var ty: float = _sample_tatooine_canyon_y(txz.x, txz.y)
+			trock.position = Vector3(txz.x, ty - 0.14 * text - (taabb.position.y if taabb.size.length_squared() > 0.01 else -text * 0.4), txz.y)
+			_surface_root.add_child(trock)
+
+	# 3. Patrolling Imperial AT-AT & AT-ST Ground Walkers (Order 42 multi-joint rigs + directional ragdoll topple)
+	var p_fac_tat: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
+	var tat_ground_cb := Callable(self, "_sample_tatooine_canyon_y")
+	var tat_tgts: Array[Node3D] = _ally_units if p_fac_tat != "empire" else _enemy_units
+	var tat_walker_specs: Array = [
+		["atat", "AT-AT Canyon Patrol 1", [Vector3(560.0, 0.0, 440.0), Vector3(180.0, 0.0, 160.0)], 38.0],
+		["atat", "AT-AT Canyon Patrol 2", [Vector3(-320.0, 0.0, -380.0), Vector3(-760.0, 0.0, -860.0)], 42.0],
+		["atat", "AT-AT Mesa Overwatch 3", [Vector3(1340.0, 0.0, -1340.0), Vector3(1660.0, 0.0, -1580.0)], -132.0],
+		["atst", "AT-ST Beggar Scout 1", [Vector3(340.0, 0.0, 260.0), Vector3(110.0, 0.0, 75.0)], 44.0],
+		["atst", "AT-ST Beggar Scout 2", [Vector3(-90.0, 0.0, -130.0), Vector3(-340.0, 0.0, -410.0)], 40.0],
+		["atst", "AT-ST Gorge Scout 3", [Vector3(-980.0, 0.0, -1040.0), Vector3(-1480.0, 0.0, -1260.0)], 64.0],
+		["atst", "AT-ST Mesa Scout 4", [Vector3(1240.0, 0.0, -1480.0), Vector3(1540.0, 0.0, -1420.0)], -82.0],
+	]
+	for wi in range(tat_walker_specs.size()):
+		var ws: Array = tat_walker_specs[wi]
+		var w_node := SCARIF_WALKER_SCR.new() as Node3D
+		var wps: Array[Vector3] = []
+		for pt in (ws[2] as Array):
+			wps.append(pt as Vector3)
+		_surface_root.add_child(w_node)
+		w_node.call("setup", str(ws[0]), str(ws[1]), "empire", wps, deg_to_rad(float(ws[3])), wi + 30, _vfx, tat_ground_cb, -999.0, Callable(), tat_tgts, _player, SquadronState.explorer_mode)
+		w_node.connect("destroyed", Callable(self, "_on_ground_unit_destroyed"))
+		_vfx.register_target(w_node)
+		_scarif_walkers.append(w_node)
+		if p_fac_tat != "empire":
+			_enemy_units.append(w_node)
+			_radar_contacts.append({"node": w_node, "team": "enemy"})
+		else:
+			_ally_units.append(w_node)
+			_radar_contacts.append({"node": w_node, "team": "ally"})
+
+	# 4. Distant High-Altitude Imperial Star Destroyers hovering in Tatooine's golden desert atmosphere
+	_spawn_distant_skybox_fleet(
+		_surface_root,
+		"TatooineSkyboxISD",
+		[
+			["res://assets/fotg/isd.glb", 1550.0, Vector3(-4200.0, 1980.0, -5800.0), Vector3(4.0, 32.0, -3.0)],
+			["res://assets/fotg/isd.glb", 1420.0, Vector3(2650.0, 2320.0, -6400.0), Vector3(3.0, -24.0, 2.0)],
+		],
+		Color(0.92, 0.76, 0.56),
+		0.56,
+		0.42,
+		0.76
+	)
+	_add_hero_wingman("xwing", Vector3(445.0, -48.0, 445.0), Vector3(-4.0, 34.0, -16.0), 1.0, _surface_root)
+	_add_hero_wingman("tie_fighter", Vector3(180.0, -32.0, 140.0), Vector3(6.0, -148.0, 22.0), 1.0, _surface_root)
+
 func _build_fluted_spire_mesh(height: float, base_r: float, segs: int, rings: int, seed_v: float) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -5254,7 +5487,7 @@ func _recommended_capital_extent(glb_path: String) -> float:
 func _spawn_fleet() -> void:
 	var tid: String = str(_theater["id"])
 	var player_fac: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
-	var fleet_parent: Node3D = _orbital_root if tid == "scarif" else ( _surface_root if (tid == "bespin_sunset" or tid == "bespin_day" or tid == "hoth" or tid == "geonosis" or tid == "mandalore" or tid == "kamino" or tid == "mon_cala" or tid == "umbara" or tid == "jakku" or tid == "mustafar" or tid == "exegol" or tid == "starkiller_base") else self )
+	var fleet_parent: Node3D = _orbital_root if tid == "scarif" else ( _surface_root if (tid == "bespin_sunset" or tid == "bespin_day" or tid == "hoth" or tid == "geonosis" or tid == "mandalore" or tid == "kamino" or tid == "mon_cala" or tid == "umbara" or tid == "jakku" or tid == "tatooine" or tid == "mustafar" or tid == "exegol" or tid == "starkiller_base") else self )
 	var ally: SquadronCapital = null
 	var a_cap_glb: String = "res://assets/fotg/homeone.glb" if tid == "scarif" else str(_theater.get("ally_cap", ""))
 	if tid == "hoth":
@@ -5383,6 +5616,10 @@ func _spawn_fleet() -> void:
 			enemy.position = Vector3(-1480.0, 540.0, -1720.0)
 			e_ext = 640.0
 			e_rot = 34.0
+		elif tid == "tatooine":
+			enemy.position = Vector3(-960.0, 240.0, -1180.0)
+			e_ext = 340.0
+			e_rot = 26.0
 		elif tid == "vong_coruscant":
 			enemy.position = Vector3(0.0, 220.0, -1850.0)
 			e_ext = 2200.0
@@ -5462,9 +5699,9 @@ func _spawn_fleet() -> void:
 			_scarif_gate = enemy
 
 	_fleet_parent = fleet_parent
-	_sq_center_e = Vector3(40.0, 1665.0, -240.0) if tid == "scarif" else (Vector3(110.0, 285.0, -480.0) if tid == "mandalore" else Vector3(40.0, 130.0, -180.0))
-	_sq_center_a = Vector3(-60.0, 1675.0, -160.0) if tid == "scarif" else (Vector3(-90.0, 245.0, -140.0) if tid == "mandalore" else Vector3(-60.0, 135.0, -100.0))
-	_min_floor_y = 1320.0 if tid == "scarif" else (-140.0 if tid == "hoth" or tid == "geonosis" or tid == "umbara" or tid == "jakku" or tid == "mandalore" or tid == "starkiller_base" else (-150.0 if tid == "bespin_sunset" or tid == "bespin_day" or tid == "kamino" or tid == "mon_cala" else -160.0))
+	_sq_center_e = Vector3(40.0, 1665.0, -240.0) if tid == "scarif" else (Vector3(110.0, 285.0, -480.0) if tid == "mandalore" else (Vector3(-420.0, -5.0, -480.0) if tid == "tatooine" else Vector3(40.0, 130.0, -180.0)))
+	_sq_center_a = Vector3(-60.0, 1675.0, -160.0) if tid == "scarif" else (Vector3(-90.0, 245.0, -140.0) if tid == "mandalore" else (Vector3(160.0, -15.0, 120.0) if tid == "tatooine" else Vector3(-60.0, 135.0, -100.0)))
+	_min_floor_y = 1320.0 if tid == "scarif" else (-140.0 if tid == "hoth" or tid == "geonosis" or tid == "umbara" or tid == "jakku" or tid == "mandalore" or tid == "starkiller_base" else (-155.0 if tid == "tatooine" else (-150.0 if tid == "bespin_sunset" or tid == "bespin_day" or tid == "kamino" or tid == "mon_cala" else -160.0)))
 	var is_mp: bool = SquadronState.mp_rotating_mode or SquadronState.mp_online_match
 	var emp_cnt: int = (5 if player_fac == "empire" else 6) if is_mp else 6
 	var ally_cnt: int = (5 if player_fac == "alliance" else 6) if is_mp else 5
@@ -6596,6 +6833,39 @@ func _end_round(title_txt: String) -> void:
 	FlightAudio.play_music("victory" if title_txt == "VICTORY" else "defeat", false, 0.20)
 	_hud.set_scoreboard_data(_collect_scoreboard_rows(), "ROUND SUMMARY  |  " + title_txt)
 
+func _get_next_chronological_theater() -> Dictionary:
+	var ths: Array = ShipCatalog.THEATERS
+	if ths.is_empty():
+		return _theater
+	var cur_id: String = str(_theater.get("id", SquadronState.selected_map_id))
+	var cur_idx: int = ShipCatalog.get_theater_index(cur_id)
+	var next_idx: int = (cur_idx + 1) % ths.size()
+	return ths[next_idx] as Dictionary
+
+func _get_next_chronological_button_label() -> String:
+	var nxt: Dictionary = _get_next_chronological_theater()
+	var nm: String = str(nxt.get("name", "Next Battle")).split(":")[0].strip_edges().to_upper()
+	var yr: String = str(nxt.get("year_label", "")).strip_edges().to_upper()
+	if not yr.is_empty():
+		return "NEXT: %s (%s)" % [nm, yr]
+	return "NEXT: %s" % nm
+
+func _launch_next_chronological_map() -> void:
+	var nxt: Dictionary = _get_next_chronological_theater()
+	if nxt.is_empty():
+		_restart_current_battle()
+		return
+	SquadronState.mp_rotating_mode = false
+	SquadronState.selected_map_id = str(nxt.get("id", "death_star"))
+	SquadronState.selected_era = str(nxt.get("era", "gcw"))
+	var p_fac: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
+	var pool_key: String = "enemy_ships" if p_fac == "empire" else "ally_ships"
+	var fallback_ship_key: String = "enemy_ship" if p_fac == "empire" else "ship"
+	var valid_ships: Array = nxt.get(pool_key, [str(nxt.get(fallback_ship_key, "xwing"))]) as Array
+	if not (SquadronState.selected_ship_id in valid_ships):
+		SquadronState.selected_ship_id = str(valid_ships[0]) if not valid_ships.is_empty() else str(nxt.get(fallback_ship_key, "xwing"))
+	SquadronState.launch_via_hyperspace("res://scenes/starfighter_battle.tscn")
+
 func _get_next_map_dict() -> Dictionary:
 	var plist := ShipCatalog.get_playlist_maps(SquadronState.mp_playlist_era)
 	var ni := (SquadronState.mp_map_index + 1) % plist.size()
@@ -6913,6 +7183,8 @@ func _sample_surface_ground_y(tid: String, wx: float, wz: float) -> float:
 			return _sample_umbara_canyon_y(wx, wz)
 		"jakku":
 			return _sample_jakku_dune_y(wx, wz)
+		"tatooine":
+			return _sample_tatooine_canyon_y(wx, wz)
 		"mandalore":
 			return _sample_mandalore_caldera_y(wx, wz)
 		"starkiller_base":
@@ -6940,7 +7212,7 @@ func _update_physical_collisions_for(pl: PlayerStarfighter, hud: FlightHUD) -> v
 		return
 	var ppos := pl.global_position
 	var tid: String = str(_theater["id"])
-	var has_floor := (tid in ["hoth", "geonosis", "umbara", "jakku", "mandalore", "bespin_sunset", "bespin_day", "mustafar", "exegol", "starkiller_base"]) or (tid in ["kamino", "scarif", "mon_cala"] and _water_lightning == null and ppos.y < 400.0)
+	var has_floor := (tid in ["hoth", "geonosis", "umbara", "jakku", "tatooine", "mandalore", "bespin_sunset", "bespin_day", "mustafar", "exegol", "starkiller_base"]) or (tid in ["kamino", "scarif", "mon_cala"] and _water_lightning == null and ppos.y < 400.0)
 	var warn_low := false
 	if has_floor:
 		var floor_y := _sample_surface_ground_y(tid, ppos.x, ppos.z)
@@ -7864,6 +8136,8 @@ func _process(delta: float) -> void:
 					else:
 						sub_im = "%s  |  ALLIES %d - %d ENEMIES" % [str(_theater["name"]).to_upper(), _ally_tickets, _enemy_tickets]
 					_hud.set_scoreboard_data(_collect_scoreboard_rows(), "ROUND SUMMARY  |  " + _match_end_title)
+					if _hud.has_method("set_next_chronological_map_label"):
+						_hud.set_next_chronological_map_label(_get_next_chronological_button_label())
 					_hud.set_intermission(true, _match_end_title, sub_im)
 				if _sw_wipe != null:
 					_sw_wipe.play_wipe("diagonal", 0.90, reveal_cb)
@@ -7902,7 +8176,7 @@ func _process(delta: float) -> void:
 		sub_txt = _scarif_act_labels[_scarif_act - 1]
 	elif tid == "coruscant" or tid == "geonosis" or tid == "geonosis_rings" or tid == "naboo" or tid == "kamino" or tid == "umbara" or tid == "lucrehulk_dock" or tid == "mustafar":
 		sub_txt = "REPUBLIC SECTOR"
-	elif tid == "hoth" or tid == "hoth_asteroids" or tid == "bespin_sunset" or tid == "bespin_day" or tid == "atollon" or tid == "jakku" or tid == "fondor":
+	elif tid == "hoth" or tid == "hoth_asteroids" or tid == "bespin_sunset" or tid == "bespin_day" or tid == "atollon" or tid == "jakku" or tid == "tatooine" or tid == "fondor":
 		sub_txt = "OUTER RIM SECTOR"
 	elif tid == "endor_executor":
 		sub_txt = "ENDOR SECTOR"

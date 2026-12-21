@@ -540,6 +540,7 @@ const THEATERS: Array = [
 	{"id": "mustafar", "name": "Battle of Mustafar", "era": "clone_wars", "year_num": -19.0, "year_label": "19 BBY", "era_label": "CLONE WARS", "timeline_label": "Episode III: Volcanic Caldera", "ally_faction_name": "GALACTIC REPUBLIC", "enemy_faction_name": "SEPARATIST CIS", "ally_ships": ["eta2_mustafar", "eta2_anakin", "arc170", "vwing"], "enemy_ships": ["tridroid", "vulture", "belbullab22", "hyena"], "ship": "eta2_mustafar", "enemy_ship": "tridroid", "ally_cap": "res://assets/fotg/venator.glb", "enemy_cap": "res://assets/og/providence.glb", "card": "res://assets/maps/mustafar.jpg", "xy": [0.46, 0.72], "orbital": false, "music": "bald_mountain"},
 	{"id": "atollon", "name": "Battle of Atollon: Thrawn's Blockade", "era": "gcw", "year_num": -2.0, "year_label": "2 BBY", "era_label": "REBEL CELL RISING", "timeline_label": "Rebels: Zero Hour", "ally_faction_name": "PHOENIX SQUADRON", "enemy_faction_name": "IMPERIAL BLOCKADE", "ally_ships": ["ghost", "awing", "xwing", "ywing"], "enemy_ships": ["tie_defender", "tie_interceptor", "tie_fighter"], "ship": "ghost", "enemy_ship": "tie_defender", "ally_cap": "res://assets/og/pelta_phoenix.glb", "enemy_cap": "res://assets/fotg/interdictor.glb", "card": "res://assets/maps/atollon.jpg", "xy": [0.74, 0.24], "orbital": true, "music": "bach_toccata_fugue"},
 	{"id": "scarif", "name": "Battle of Scarif", "era": "gcw", "year_num": -1.0, "year_label": "0 BBY", "era_label": "GALACTIC CIVIL WAR", "timeline_label": "Rogue One: A Star Wars Story", "ally_ships": ["xwing", "uwing", "ywing"], "enemy_ships": ["tie_interceptor", "tie_reaper", "tie_fighter"], "ship": "xwing", "enemy_ship": "tie_interceptor", "ally_cap": "res://assets/fotg/hammerhead.glb", "enemy_cap": "res://assets/fotg/shield-gate.glb", "card": "res://assets/maps/scarif.jpg", "xy": [0.75, 0.70], "orbital": false, "music": "scheherazade_festival"},
+	{"id": "tatooine", "name": "Tatooine: Beggar's Canyon", "era": "gcw", "year_num": -0.2, "year_label": "0 BBY", "era_label": "GALACTIC CIVIL WAR", "timeline_label": "Episode IV: Beggar's Canyon Run", "ally_faction_name": "REBEL ALLIANCE", "enemy_faction_name": "GALACTIC EMPIRE", "ally_ships": ["xwing", "ywing", "awing", "falcon", "snowspeeder"], "enemy_ships": ["tie_fighter", "tie_interceptor", "tie_bomber", "tie_advanced"], "ship": "xwing", "enemy_ship": "tie_fighter", "ally_cap": "", "enemy_cap": "res://assets/fotg/arquitens.glb", "card": "res://assets/maps/tatooine.jpg", "xy": [0.72, 0.77], "orbital": false, "music": "dvorak_scherzo"},
 	{"id": "death_star", "name": "Death Star Trench", "era": "gcw", "year_num": 0.0, "year_label": "0 BBY", "era_label": "GALACTIC CIVIL WAR", "timeline_label": "Episode IV: A New Hope", "ally_faction_name": "REBEL ALLIANCE", "enemy_faction_name": "GALACTIC EMPIRE", "ally_ships": ["xwing", "ywing", "falcon"], "enemy_ships": ["tie_fighter", "tie_advanced"], "ship": "xwing", "enemy_ship": "tie_fighter", "ally_cap": "", "enemy_cap": "", "card": "res://assets/maps/death_star.jpg", "xy": [0.62, 0.23], "orbital": true, "music": "mars"},
 	{"id": "fondor", "name": "Fondor Imperial Shipyards", "era": "gcw", "year_num": 1.0, "year_label": "1 ABY", "era_label": "GALACTIC CIVIL WAR", "timeline_label": "Orbital Drydock Raid", "ally_faction_name": "REBEL ALLIANCE", "enemy_faction_name": "GALACTIC EMPIRE", "ally_ships": ["xwing", "awing", "ywing", "bwing", "uwing"], "enemy_ships": ["tie_interceptor", "tie_hunter", "tie_defender", "tie_fighter"], "ship": "xwing", "enemy_ship": "tie_interceptor", "ally_cap": "res://assets/fotg/mc40.glb", "enemy_cap": "res://assets/fotg/isd.glb", "card": "res://assets/maps/fondor.jpg", "xy": [0.40, 0.45], "orbital": true, "music": "mercury"},
 	{"id": "hoth", "name": "Hoth: Echo Base", "era": "gcw", "year_num": 3.0, "year_label": "3 ABY", "era_label": "GALACTIC CIVIL WAR", "timeline_label": "Episode V: The Empire Strikes Back", "ally_faction_name": "REBEL ALLIANCE", "enemy_faction_name": "GALACTIC EMPIRE", "ally_ships": ["snowspeeder", "xwing"], "enemy_ships": ["tie_fighter", "tie_bomber"], "ship": "snowspeeder", "enemy_ship": "tie_fighter", "ally_cap": "res://assets/fotg/gr75.glb", "enemy_cap": "res://assets/fotg/isd.glb", "card": "res://assets/maps/hoth.jpg", "xy": [0.60, 0.81], "orbital": false, "music": "mars"},
@@ -564,6 +565,7 @@ const GALAXY_PLANETS: Array = [
 	{"id": "bespin_sunset", "label": "Bespin", "kind": "theater", "era": "gcw", "xy": [0.30, 0.76], "card": "res://assets/maps/cloud_city.jpg"},
 	{"id": "hoth", "label": "Hoth", "kind": "theater", "era": "gcw", "xy": [0.39, 0.84], "card": "res://assets/maps/hoth.jpg"},
 	{"id": "scarif", "label": "Scarif", "kind": "theater", "era": "gcw", "xy": [0.76, 0.79], "card": "res://assets/maps/scarif.jpg"},
+	{"id": "tatooine", "label": "Tatooine", "kind": "theater", "era": "gcw", "xy": [0.72, 0.77], "card": "res://assets/maps/tatooine.jpg"},
 	{"id": "geonosis", "label": "Geonosis", "kind": "theater", "era": "clone_wars", "xy": [0.82, 0.70], "card": "res://assets/maps/geonosis.jpg"},
 	{"id": "death_star", "label": "Death Star", "kind": "theater", "era": "gcw", "xy": [0.64, 0.22], "card": "res://assets/maps/death_star.jpg"},
 	{"id": "mandalore", "label": "Mandalore", "kind": "theater", "era": "gcw", "xy": [0.64, 0.34], "card": "res://assets/maps/mandalore.jpg"},
@@ -2598,7 +2600,14 @@ func get_preload_paths_for_jump(theater_id: String, faction: String = "alliance"
 		"jakku": [
 			"res://assets/fotg/isd.glb", "res://assets/env/jakku_wreck_ribs.glb",
 			"res://assets/env/desert_rocks.glb", "res://assets/fotg/cr90.glb",
-			"res://assets/fotg/nebulon-b.glb",
+			"res://assets/fotg/nebulon-b.glb", "res://assets/env/jakku_crashed_isd.glb",
+			"res://assets/fotg/atat.glb",
+		],
+		"tatooine": [
+			"res://assets/env/vaporator.glb", "res://assets/env/tatooine_kitbash.glb",
+			"res://assets/env/desert_rocks.glb", "res://assets/fotg/atat_hoth_rigged.glb",
+			"res://assets/fotg/atst_rigged.glb", "res://assets/fotg/arquitens.glb",
+			"res://assets/fotg/isd.glb",
 		],
 		"death_star": [
 			"res://assets/og/ds_trench01.glb", "res://assets/fotg/isd.glb",

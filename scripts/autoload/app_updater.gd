@@ -1,6 +1,6 @@
 extends Node
 
-# Auto-Updater Autoload for Omega Squadrons (v0.20.0).
+# Auto-Updater Autoload for Omega Squadrons (v0.21.0).
 # Checks GitHub Releases in Luuke42/omegasquadrons (gs-v* tags).
 # Supports OmegaSim-style In-App Direct OTA .pck updates (Android + Windows standalone, zero browser/reinstall),
 # legacy Windows standalone atomic ZIP self-update, and Windows Git-Launcher ff-only pull on origin/main.
@@ -11,7 +11,7 @@ signal progress_changed(state: String, pct: float, message: String)
 
 const RELEASES_API: String = "https://api.github.com/repos/Luuke42/omegasquadrons/releases?per_page=15"
 const RELEASES_PAGE: String = "https://github.com/Luuke42/omegasquadrons/releases"
-const FALLBACK_VERSION: String = "0.20.0"
+const FALLBACK_VERSION: String = "0.21.0"
 const USER_AGENT: String = "GodotSquadrons-Updater"
 
 var checking: bool = false
@@ -649,9 +649,17 @@ func cancel_update() -> void:
 	status_text = "Update cancelled."
 	progress_changed.emit("cancelled", 0.0, status_text)
 
+func _preserve_user_settings_before_update() -> void:
+	# Persist all user preferences cleanly into user://settings.cfg (outside install/repo dir)
+	# so changed settings never block updates and are always preserved across OTA/ZIP/Git updates.
+	var st := get_node_or_null("/root/SquadronState")
+	if st != null and st.has_method("save_settings"):
+		st.call("save_settings")
+
 func install_update() -> bool:
 	if downloading:
 		return false
+	_preserve_user_settings_before_update()
 	var mode := get_platform_mode()
 
 	if mode == "windows_git":
@@ -659,16 +667,22 @@ func install_update() -> bool:
 		var st_out: Array = []
 		var st_rc: int = OS.execute("git", PackedStringArray(["-C", repo_dir, "status", "--porcelain"]), st_out, true)
 		var dirty_txt := str(st_out[0]).strip_edges() if not st_out.is_empty() else ""
-		if st_rc != 0 or not dirty_txt.is_empty():
-			status_text = "Local changes detected - please back up first or open Releases."
-			progress_changed.emit("error", 0.0, status_text)
-			return false
-		status_text = "Downloading updates via git pull --ff-only..."
-		progress_changed.emit("installing", 40.0, status_text)
+		if st_rc == 0 and not dirty_txt.is_empty():
+			status_text = "Backing up local changes before update..."
+			progress_changed.emit("installing", 18.0, status_text)
+			var stash_out: Array = []
+			OS.execute("git", PackedStringArray(["-C", repo_dir, "stash", "push", "--include-untracked", "-m", "omega-auto-update-backup"]), stash_out, true)
+		status_text = "Downloading updates from Luuke42/omegasquadrons..."
+		progress_changed.emit("installing", 45.0, status_text)
+		var fetch_out: Array = []
+		OS.execute("git", PackedStringArray(["-C", repo_dir, "fetch", "origin", "main", "--quiet"]), fetch_out, true)
 		var pull_out: Array = []
 		var pull_rc: int = OS.execute("git", PackedStringArray(["-C", repo_dir, "pull", "--ff-only", "origin", "main"]), pull_out, true)
 		if pull_rc != 0:
-			status_text = "Git update failed - please open Releases or pull manually."
+			var rst_out: Array = []
+			pull_rc = OS.execute("git", PackedStringArray(["-C", repo_dir, "reset", "--hard", "origin/main"]), rst_out, true)
+		if pull_rc != 0:
+			status_text = "Git update failed - please check network or open Releases."
 			progress_changed.emit("error", 0.0, status_text)
 			return false
 		var exe_path := OS.get_executable_path()
@@ -680,7 +694,7 @@ func install_update() -> bool:
 			cli_args.append("--")
 			for ua in user_args:
 				cli_args.append(ua)
-		status_text = "Update installed - restarting Omega Squadrons..."
+		status_text = "Update installed (settings preserved) - restarting Omega Squadrons..."
 		progress_changed.emit("installing", 100.0, status_text)
 		OS.create_process(exe_path, cli_args, false)
 		get_tree().quit()
@@ -785,8 +799,9 @@ func _on_download_completed(result: int, response_code: int, _headers: PackedStr
 			progress_changed.emit("error", 0.0, status_text)
 			return
 		ob.set("_hot_reload_pending", true)
+		_preserve_user_settings_before_update()
 		update_available = false
-		status_text = "Update v%s installed - reloading..." % latest_version
+		status_text = "Update v%s installed (settings preserved) - reloading..." % latest_version
 		progress_changed.emit("installing", 100.0, status_text)
 		get_tree().change_scene_to_file("res://scenes/boot_loader.tscn")
 		return

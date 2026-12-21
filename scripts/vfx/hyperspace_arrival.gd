@@ -804,7 +804,8 @@ func _process(raw_delta: float) -> void:
 		return
 	if _warmup_frames_left > 0:
 		_warmup_total_frames += 1
-		if raw_delta < 0.045 and _world_ready and _cap_prep_pending.is_empty():
+		var smooth_thresh: float = 0.068 if (OS.has_feature("android") or OS.has_feature("ios")) else 0.045
+		if raw_delta < smooth_thresh and _world_ready and _cap_prep_pending.is_empty():
 			_warmup_smooth_frames += 1
 		else:
 			_warmup_smooth_frames = 0
@@ -836,7 +837,7 @@ func _process(raw_delta: float) -> void:
 				ed["form_basis"] = wp_basis
 				ed["cur_vel"] = wp_fwd * 125.0
 				_escorts[i] = ed
-		if (_world_ready and _cap_prep_pending.is_empty() and _warmup_total_frames >= ARRIVAL_WARMUP_FRAMES) or _warmup_total_frames >= ARRIVAL_WARMUP_MAX_FRAMES:
+		if (_world_ready and _cap_prep_pending.is_empty() and _warmup_total_frames >= ARRIVAL_WARMUP_FRAMES and _warmup_smooth_frames >= 2) or _warmup_total_frames >= ARRIVAL_WARMUP_MAX_FRAMES:
 			_warmup_frames_left = 0
 			_fade_released = true
 			if SquadronState.has_method("fade_out_scene_overlay"):

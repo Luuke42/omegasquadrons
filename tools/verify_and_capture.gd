@@ -1423,7 +1423,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 
 	# 17. v0.10.0 / v0.11.0 / v0.17.0 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.20.0\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.21.0\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -1652,10 +1652,10 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	st.set("splitscreen_enabled", prev_split19)
 	st.call("save_settings")
 
-	# 20. v0.12.0 Extended Theaters (24 total; DS2 Reactor Run removed in v0.17.5) & Flyable Lucrehulk Interior
+	# 20. v0.12.0+ Extended Theaters (26 total including v0.21.0 20km Tatooine: Beggar's Canyon) & Flyable Lucrehulk Interior
 	var th_all: Array = cat.get("THEATERS")
-	if th_all.size() != 25:
-		push_error("SELFTEST: expected 25 chronological theaters, got %d" % th_all.size())
+	if th_all.size() != 26:
+		push_error("SELFTEST: expected 26 chronological theaters, got %d" % th_all.size())
 		ok = false
 	for th_d in th_all:
 		var th_id := str(th_d.get("id", ""))
@@ -2825,7 +2825,9 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	var jsky_tex29: Texture2D = sm29_j.get_shader_parameter("atmo_sky_tex") as Texture2D if sm29_j != null else null
 	var jsky_exp29: Texture2D = cfx.call("_load_tex", "res://assets/skyboxes/sky_jakku.jpg") as Texture2D
 	var jinf29: Node3D = b29_j.find_child("JakkuInflictorISD", true, false) as Node3D
-	var jdunes29: MeshInstance3D = b29_j.find_child("JakkuDesertDunes", true, false) as MeshInstance3D
+	var jdunes29: Node3D = b29_j.find_child("JakkuRealWorldTerrain", true, false) as Node3D
+	if jdunes29 == null:
+		jdunes29 = b29_j.find_child("JakkuDesertDunes", true, false) as Node3D
 	var jrav29: Node3D = b29_j.find_child("JakkuRavagerSSD", true, false) as Node3D
 	var jflak29: Node = b29_j.find_child("JakkuAAFlakStreaks", true, false)
 	var jplumes29: Node = b29_j.find_child("VolumetricBillowPlumes", true, false)
@@ -2836,8 +2838,14 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	if not ResourceLoader.exists("res://assets/env/jakku_crashed_isd.glb"):
 		push_error("SELFTEST: v0170 missing res://assets/env/jakku_crashed_isd.glb")
 		ok = false
-	if jdunes29 == null or not (jdunes29.material_override is ShaderMaterial):
-		push_error("SELFTEST: v0170 JakkuDesertDunes missing or not using ShaderMaterial (%s)" % str(jdunes29))
+	var jdunes_ok29: bool = false
+	if jdunes29 != null:
+		if jdunes29.has_method("get_material") and (jdunes29.call("get_material") is ShaderMaterial):
+			jdunes_ok29 = true
+		elif jdunes29 is MeshInstance3D and ((jdunes29 as MeshInstance3D).material_override is ShaderMaterial):
+			jdunes_ok29 = true
+	if not jdunes_ok29:
+		push_error("SELFTEST: v0170 JakkuRealWorldTerrain/JakkuDesertDunes missing or not using ShaderMaterial (%s)" % str(jdunes29))
 		ok = false
 	if jinf29 == null or jrav29 == null:
 		push_error("SELFTEST: v0170 Jakku missing JakkuInflictorISD or JakkuRavagerSSD (inf=%s rav=%s)" % [str(jinf29), str(jrav29)])
@@ -3004,7 +3012,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	if upd30 != null and upd30.get_script() is GDScript:
 		upd_fb30 = str((upd30.get_script() as GDScript).get_script_constant_map().get("FALLBACK_VERSION", ""))
 	var th30: Array = cat.get("THEATERS")
-	if str(st.get("app_version")) != "0.20.0" or upd_fb30 != "0.20.0" or all_ships.size() != 79 or th30.size() != 25 or ost_count != 15:
+	if str(st.get("app_version")) != "0.21.0" or upd_fb30 != "0.21.0" or all_ships.size() != 79 or th30.size() != 26 or ost_count != 15:
 		push_error("SELFTEST: v0190 release integrity mismatch (app_ver=%s upd_fb=%s ships=%d theaters=%d classical=%d)" % [
 			str(st.get("app_version")), upd_fb30, all_ships.size(), th30.size(), ost_count
 		])
@@ -5302,7 +5310,142 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	await process_frame
 	await process_frame
 
-	print("SELFTEST_STATUS: ok=%s (38/38, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=25, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	# 39. v0.21.0 20km Real-World DEM + AI-Upscaled Satellite + 4-Level GPU Clipmap (Jakku & Tatooine: Beggar's Canyon)
+	for rw_res39 in [
+		"res://assets/terrain/dem/jakku_dem_h16.png",
+		"res://assets/terrain/dem/jakku_macro_albedo.jpg",
+		"res://assets/terrain/dem/tatooine_dem_h16.png",
+		"res://assets/terrain/dem/tatooine_macro_albedo.jpg",
+		"res://assets/maps/jakku.jpg",
+		"res://assets/maps/tatooine.jpg",
+		"res://assets/env/vaporator.glb",
+		"res://assets/env/tatooine_kitbash.glb",
+	]:
+		if not ResourceLoader.exists(rw_res39):
+			push_error("SELFTEST: v0210 missing real-world terrain/Tatooine resource %s" % rw_res39)
+			ok = false
+	var tat_prof39: Dictionary = cfx.call("get_theater_profile", "tatooine") as Dictionary
+	if float(tat_prof39.get("sun2_strength", 0.0)) < 0.8:
+		push_error("SELFTEST: v0210 Tatooine Twin Suns profile missing sun2_strength >= 0.8")
+		ok = false
+	# 39.1 Verify Jakku 20km RealWorldTerrain + expanded +-8400m bounds
+	st.set("selected_map_id", "jakku")
+	st.set("selected_ship_id", "xwing")
+	st.set("selected_faction", "alliance")
+	st.set("arriving_from_hyperspace", false)
+	var bj39: Node = bmc_ps19.instantiate()
+	root.add_child(bj39)
+	await process_frame
+	await process_frame
+	var rw_j39: Node3D = bj39.get("_realworld_terrain") as Node3D
+	var pl_j39: Node = bj39.get("_player")
+	if rw_j39 == null or not bool(rw_j39.call("is_ready")) or int(rw_j39.call("get_ring_count")) != 4 or float(rw_j39.call("get_world_size")) < 19999.0:
+		push_error("SELFTEST: v0210 Jakku RealWorldTerrain clipmap invalid")
+		ok = false
+	else:
+		var inf_h39: float = float(rw_j39.call("sample_height", -560.0, -740.0))
+		if absf(inf_h39 - (-145.0)) > 1.5:
+			push_error("SELFTEST: v0210 Jakku Inflictor DEM basin height mismatch: %.2f" % inf_h39)
+			ok = false
+	if pl_j39 != null:
+		var jb_max: Vector3 = pl_j39.get("_map_bounds_max") as Vector3
+		if jb_max.x < 8000.0:
+			push_error("SELFTEST: v0210 Jakku bounds not expanded to +-8400m (got %.1f)" % jb_max.x)
+			ok = false
+	bj39.queue_free()
+	await process_frame
+	await process_frame
+	# 39.2 Verify Brand-New 20km Tatooine: Beggar's Canyon (DEM relief, settlements, walkers, skybox ISDs, bounds)
+	st.set("selected_map_id", "tatooine")
+	st.set("selected_ship_id", "xwing")
+	st.set("selected_faction", "alliance")
+	st.set("arriving_from_hyperspace", false)
+	var bt39: Node = bmc_ps19.instantiate()
+	root.add_child(bt39)
+	await process_frame
+	await process_frame
+	var rw_t39: Node3D = bt39.get("_realworld_terrain") as Node3D
+	var pl_t39: Node = bt39.get("_player")
+	var tat_w39: Array = bt39.get("_scarif_walkers") as Array
+	if rw_t39 == null or not bool(rw_t39.call("is_ready")) or int(rw_t39.call("get_ring_count")) != 4 or float(rw_t39.call("get_world_size")) < 19999.0:
+		push_error("SELFTEST: v0210 Tatooine RealWorldTerrain clipmap invalid")
+		ok = false
+	else:
+		var floor_h39: float = float(rw_t39.call("sample_height", -560.0, -600.0))
+		var mesa_h39: float = float(rw_t39.call("sample_height", 1400.0, -1400.0))
+		if (mesa_h39 - floor_h39) < 180.0:
+			push_error("SELFTEST: v0210 Tatooine canyon relief too shallow (floor=%.1f mesa=%.1f)" % [floor_h39, mesa_h39])
+			ok = false
+	if bt39.find_child("TatooineSettlements", true, false) == null or bt39.find_child("SkyboxTatooineSkyboxISD_0", true, false) == null or tat_w39.size() < 6:
+		push_error("SELFTEST: v0210 Tatooine missing settlements, skybox ISDs, or walkers (walkers=%d)" % tat_w39.size())
+		ok = false
+	if pl_t39 != null:
+		var tb_max: Vector3 = pl_t39.get("_map_bounds_max") as Vector3
+		if tb_max.x < 8000.0:
+			push_error("SELFTEST: v0210 Tatooine bounds not expanded to +-8400m (got %.1f)" % tb_max.x)
+			ok = false
+	bt39.queue_free()
+	await process_frame
+	await process_frame
+
+	# 40. v0.21.0 User Feedback Polish: Clone Wars BTL-B Y-Wing AAA Rebuild, Settings-Safe Updater, Mobile Smooth Boot & Match-End Chronological Next Battle
+	# 40.1 Clone Wars BTL-B Y-Wing rebuilt without primitive grey/pink spheres + AstromechDome preserved
+	var btlb_node40: Node3D = cat.call("instantiate_glb", "res://assets/og/btlb_ywing.glb", 16.2, 180.0, false) as Node3D
+	if btlb_node40 == null:
+		push_error("SELFTEST: v0210 failed to instantiate btlb_ywing.glb")
+		ok = false
+	else:
+		var btlb_astro40: Node3D = cat.call("find_astromech_dome", btlb_node40) as Node3D
+		var btlb_has_legacy_ball: bool = false
+		var btlb_mesh_cnt40: int = 0
+		var btlb_st40: Array[Node] = [btlb_node40]
+		while not btlb_st40.is_empty():
+			var bn40: Node = btlb_st40.pop_back()
+			if bn40 is MeshInstance3D:
+				btlb_mesh_cnt40 += 1
+				var bmi40: MeshInstance3D = bn40 as MeshInstance3D
+				if bmi40.mesh != null:
+					for s40 in range(bmi40.mesh.get_surface_count()):
+						var mat40: Material = bmi40.mesh.surface_get_material(s40)
+						if mat40 != null and (mat40.resource_name == "BTLB_TurretDark" or mat40.resource_name == "BTLB_R2Crimson"):
+							btlb_has_legacy_ball = true
+			for ch40 in bn40.get_children():
+				btlb_st40.append(ch40)
+		if btlb_astro40 == null or btlb_has_legacy_ball or btlb_mesh_cnt40 < 2:
+			push_error("SELFTEST: v0210 btlb_ywing.glb missing AstromechDome or still uses legacy primitive ball materials (astro=%s legacy=%s meshes=%d)" % [str(btlb_astro40 != null), str(btlb_has_legacy_ball), btlb_mesh_cnt40])
+			ok = false
+		btlb_node40.queue_free()
+	# 40.2 Settings-safe updater + smooth mobile boot/arrival settle
+	var upd_txt40: String = FileAccess.get_file_as_string("res://scripts/autoload/app_updater.gd")
+	var bl_txt40: String = FileAccess.get_file_as_string("res://scripts/boot_loader.gd")
+	var mm_txt40: String = FileAccess.get_file_as_string("res://scenes/main_menu.gd")
+	var ha_txt40: String = FileAccess.get_file_as_string("res://scripts/vfx/hyperspace_arrival.gd")
+	if not ("_preserve_user_settings_before_update" in upd_txt40) or not ("stash" in upd_txt40) or ("Local changes detected" in upd_txt40):
+		push_error("SELFTEST: v0210 app_updater.gd must preserve user settings and never abort on local changes")
+		ok = false
+	if not ("load_settings" in bl_txt40) or ("fade_out_scene_overlay(0.18)" in mm_txt40) or not ("_warmup_smooth_frames >= 2" in ha_txt40):
+		push_error("SELFTEST: v0210 mobile boot/hyperspace smooth settle checks failed")
+		ok = false
+	# 40.3 Match-End Chronological Next Battle button & timeline sequencing
+	st.set("selected_map_id", "tatooine")
+	st.set("selected_ship_id", "xwing")
+	st.set("selected_faction", "alliance")
+	st.set("arriving_from_hyperspace", false)
+	var b40: Node = bmc_ps19.instantiate()
+	root.add_child(b40)
+	await process_frame
+	await process_frame
+	var nxt_th40: Dictionary = b40.call("_get_next_chronological_theater") as Dictionary
+	var nxt_lbl40: String = str(b40.call("_get_next_chronological_button_label"))
+	var chrono_btn40: Button = b40.find_child("MatchEndNextChronoBtn", true, false) as Button
+	if str(nxt_th40.get("id", "")) != "death_star" or not ("DEATH STAR" in nxt_lbl40) or chrono_btn40 == null:
+		push_error("SELFTEST: v0210 match-end chronological next battle invalid (nxt=%s lbl=%s btn=%s)" % [str(nxt_th40.get("id", "")), nxt_lbl40, str(chrono_btn40 != null)])
+		ok = false
+	b40.queue_free()
+	await process_frame
+	await process_frame
+
+	print("SELFTEST_STATUS: ok=%s (40/40, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=26, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:

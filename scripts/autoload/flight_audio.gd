@@ -134,7 +134,7 @@ const MENU_CLASSICAL_IDS: Array = [
 	"bach_adagio",
 ]
 
-# Curated classical soundtrack assignment for every one of the 25 theaters.
+# Curated classical soundtrack assignment for every one of the 26 theaters.
 const THEATER_MUSIC_MAP: Dictionary = {
 	"star_forge": "bald_mountain",
 	"naboo": "jupiter",
@@ -147,6 +147,7 @@ const THEATER_MUSIC_MAP: Dictionary = {
 	"mustafar": "bald_mountain",
 	"atollon": "bach_toccata_fugue",
 	"scarif": "scheherazade_festival",
+	"tatooine": "dvorak_scherzo",
 	"death_star": "mars",
 	"fondor": "mercury",
 	"hoth": "mars",
