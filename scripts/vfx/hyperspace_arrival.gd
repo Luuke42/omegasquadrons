@@ -1,6 +1,8 @@
 class_name HyperspaceArrival
 extends Node3D
 
+signal arrival_exited_hyperspace
+
 # Reusable cinematic hyperspace arrival controller for starfighter_battle.gd & flight_mission.gd (v0.9.0).
 # Spawns fading radial starlines exit dome, smooth Rogue One -> chase camera ease, wing unfold,
 # flanking escort wingmen with longitudinal Z-stretch snap, and staggered capital ship reinforcements.
@@ -480,7 +482,6 @@ func _start_arrival_tunnel_audio() -> void:
 func _play_exit_sfx(vol_db: float) -> void:
 	if ResourceLoader.exists(EXIT_SFX_PATH):
 		FlightAudio.play_sfx("hyperspace_exit", vol_db)
-	FlightAudio.play_stinger("hyperspace_arrival", -5.5)
 
 func _pick_escort_ids(is_preview: bool) -> Array[String]:
 	var excl_unique: Dictionary = {}
@@ -955,6 +956,7 @@ func _process(raw_delta: float) -> void:
 			if not _exit_sfx_fired:
 				_exit_sfx_fired = true
 				_play_exit_sfx(-5.5)
+				arrival_exited_hyperspace.emit()
 		return
 	var delta: float = minf(raw_delta, 0.033)
 	_elapsed += delta

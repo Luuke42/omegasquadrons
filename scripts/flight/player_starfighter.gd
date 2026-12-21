@@ -16,6 +16,7 @@ signal player_respawned()
 signal player_damaged(amount: float)
 signal bolt_emitted(origin: Vector3, dir: Vector3, col: Color)
 signal hud_notice(msg: String, col: Color, dur: float)
+signal tow_cable_requested(player_node: Node3D)
 signal camera_mode_changed(mode_idx: int)
 signal respawn_choice_needed()
 
@@ -105,6 +106,8 @@ var _gear_retract_delay: float = 0.0
 var _gear_sfx_played: bool = false
 var _rear_turret_cd: float = 0.65
 var _wing_trails: WingtipTrails = null
+var cloud_cover_density: float = 0.0
+var tow_cable_active: bool = false
 var _desktop_cockpit: Node3D = null
 var _diegetic_hud: Node3D = null
 var _ck_dash_light: OmniLight3D = null
@@ -585,6 +588,11 @@ func set_atmosphere_feel(reentry: float, turb: float, slipstream: float) -> void
 	_atmo_turb = clampf(turb, 0.0, 1.0)
 	_dive_slipstream = clampf(slipstream, 0.0, 1.0)
 
+func set_cloud_cover_density(density: float) -> void:
+	cloud_cover_density = clampf(density, 0.0, 1.0)
+	if _wing_trails != null:
+		_wing_trails.set_cloud_humidity(cloud_cover_density)
+
 func get_fire_link_label() -> String:
 	if barrel_count >= 4:
 		if fire_link_mode == 0: return "SINGLE"
@@ -977,7 +985,7 @@ func _cache_wing_nodes() -> void:
 	if _model == null:
 		return
 	_wing_pivots = ShipCatalog.setup_wing_pivots(_model, ship_id, false)
-	if ship_id == "vulture" or ship_id == "vulture_tpm" or ship_id == "hyena":
+	if ship_id == "vulture" or ship_id == "vulture_tpm" or ship_id == "hyena" or ship_id == "tie_droid":
 		var va: VultureAnimator = VultureAnimator.new(_model)
 		if va.is_valid():
 			_vulture_anim = va
@@ -1527,6 +1535,8 @@ func get_ability_hud_specs() -> Array[Dictionary]:
 			out.append({"label": "SEISMIC", "max_cd": 14.0, "active": false, "accent": Color(0.28, 0.90, 1.0)})
 		elif ab == "beam":
 			out.append({"label": "BEAM", "max_cd": 13.0, "active": false, "accent": Color(0.26, 1.0, 0.44)})
+		elif ab == "tow_cable":
+			out.append({"label": "TOW CABLE", "max_cd": 2.0, "active": tow_cable_active, "accent": Color(1.0, 0.78, 0.28)})
 		else:
 			out.append({"label": "TORPEDO", "max_cd": 8.5, "active": false, "accent": Color(1.0, 0.56, 0.34)})
 	return out
@@ -1592,6 +1602,9 @@ func trigger_ability(slot: int) -> void:
 			add_camera_shake(0.38)
 			FlightAudio.play_sfx("torpedo", -6.0)
 			hud_notice.emit("COMPOSITE BEAM ENGAGED", Color(0.30, 1.0, 0.46), 2.0)
+	elif ab == "tow_cable":
+		ability_cd[slot] = 1.6
+		tow_cable_requested.emit(self)
 
 func deflect_velocity_from_normal(push_normal: Vector3) -> void:
 	if not alive or _vulture_walking:
@@ -1805,7 +1818,7 @@ func _setup_desktop_cockpit_lights() -> void:
 		return
 	var sl := ship_id.to_lower()
 	var dash_col := Color(0.42, 0.82, 1.0)
-	if "vulture" in sl or "tridroid" in sl or "hyena" in sl:
+	if "vulture" in sl or "tridroid" in sl or "hyena" in sl or "tie_droid" in sl:
 		dash_col = Color(1.0, 0.26, 0.16)
 	elif "laat" in sl:
 		dash_col = Color(0.42, 0.94, 0.62)

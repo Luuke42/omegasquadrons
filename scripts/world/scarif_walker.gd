@@ -13,6 +13,7 @@ extends Node3D
 signal destroyed(unit: Node3D, by_player: bool)
 
 const ATACT_GLB := "res://assets/fotg/atact.glb"
+const ATAT_GLB := "res://assets/fotg/atat_hoth_rigged.glb"
 const ATST_GLB := "res://assets/fotg/atst.glb"
 
 const ATAT_HALF_STRIDE_RAW: float = 5.0
@@ -59,6 +60,27 @@ var _water_y: float = -171.0
 var _shield_active_fn: Callable = Callable()
 var _target_pool: Array[Node3D] = []
 var _player_ref: Node3D = null
+var _snow_mode: bool = false
+var _primary_ground_target: Vector3 = Vector3.ZERO
+var _has_ground_target: bool = false
+
+func _is_quadruped() -> bool:
+	return walker_kind == "atact" or walker_kind == "atat"
+
+func set_ground_bombard_target(world_pos: Vector3) -> void:
+	_primary_ground_target = world_pos
+	_has_ground_target = true
+
+func get_leg_anchor_world() -> Vector3:
+	return Vector3(_ground_pos.x, _ground_pos.y + (16.5 if walker_kind == "atat" else 22.0), _ground_pos.z)
+
+func trigger_tow_cable_topple(by_player: bool = true) -> void:
+	if not alive:
+		return
+	_collapse_style = "topple"
+	if _vfx != null:
+		_vfx.spawn_explosion(get_leg_anchor_world(), 3.6, Color(0.86, 0.94, 1.0), false)
+	apply_hit(maxf(hp + 200.0, 9999.0), by_player)
 
 var _rig_pivot: Node3D = null
 var _model_root: Node3D = null
@@ -196,7 +218,8 @@ func setup(
 	_player_ref = player_ref
 	neutral_observer = neutral_obs
 	_is_mobile = CinemaFX.is_mobile_gfx()
-	_rng.seed = 201600 + walker_idx * 97 + (17 if kind == "atact" else 53)
+	_snow_mode = (kind == "atat") or (_water_y < -400.0)
+	_rng.seed = 201600 + walker_idx * 97 + (17 if _is_quadruped() else 53)
 
 	_waypoints.clear()
 	for wp in waypoints:
@@ -222,6 +245,19 @@ func setup(
 		_collapse_style = styles[walker_idx % styles.size()]
 		_collapse_dir = 1.0 if (walker_idx % 2 == 0) else -1.0
 		gy = maxf(_water_y - 3.6, gy)
+	elif kind == "atat":
+		max_hp = 540.0
+		hp = 540.0
+		hit_radius = 34.0
+		_center_h = 31.0
+		_move_speed = 9.2
+		_turn_rate = 0.34
+		_walk_scale = Vector3(1.12, 1.32, 1.22)
+		_walk_phase = float(walker_idx) * 1.85
+		_fire_cd = 1.6 + float(walker_idx) * 0.55
+		var h_styles := ["topple", "kneel", "side"]
+		_collapse_style = h_styles[walker_idx % h_styles.size()]
+		_collapse_dir = 1.0 if (walker_idx % 2 == 0) else -1.0
 	else:
 		max_hp = 165.0
 		hp = 165.0
@@ -233,7 +269,8 @@ func setup(
 		_walk_phase = float(walker_idx) * 1.55
 		_fire_cd = 0.9 + float(walker_idx) * 0.35
 		_collapse_dir = 1.0 if (walker_idx % 2 == 0) else -1.0
-		gy = maxf(_water_y - 1.6, gy)
+		if not _snow_mode:
+			gy = maxf(_water_y - 1.6, gy)
 
 	_ground_pos = Vector3(start_wp.x, gy, start_wp.z)
 	_yaw = init_yaw
@@ -245,7 +282,7 @@ func setup(
 	_rig_pivot.position = Vector3(0.0, -_center_h, 0.0)
 	add_child(_rig_pivot)
 
-	if kind == "atact":
+	if _is_quadruped():
 		_build_atact_rig()
 	else:
 		_build_atst_rig()
@@ -253,19 +290,22 @@ func setup(
 	_build_muzzle_flashes()
 	_build_colliders()
 
-	if kind == "atact":
+	if _is_quadruped():
 		_apply_atact_pose(_walk_phase, 1.0, _head_yaw, _head_pitch, 0.0)
 		_last_stomp_idx = int(floorf((_walk_phase / TAU - ATAT_BEAT_STOMP_U) * 4.0))
 	else:
 		_apply_atst_pose(_walk_phase, 1.0, _head_yaw, _head_pitch, 0.0)
 
 func _build_atact_rig() -> void:
-	var packed := ResourceLoader.load(ATACT_GLB) as PackedScene
+	var glb_path := ATAT_GLB if (walker_kind == "atat" and ResourceLoader.exists(ATAT_GLB)) else ATACT_GLB
+	var packed := ResourceLoader.load(glb_path) as PackedScene
+	if packed == null and glb_path != ATACT_GLB:
+		packed = ResourceLoader.load(ATACT_GLB) as PackedScene
 	if packed == null:
-		push_error("GroundWalker: failed to load %s" % ATACT_GLB)
+		push_error("GroundWalker: failed to load %s" % glb_path)
 		return
 	_model_root = packed.instantiate() as Node3D
-	_model_root.name = "AtActModel"
+	_model_root.name = "AtAtModel" if walker_kind == "atat" else "AtActModel"
 	_model_root.scale = _walk_scale
 	_rig_pivot.add_child(_model_root)
 
@@ -396,7 +436,7 @@ func _build_atst_rig() -> void:
 
 func _build_muzzle_flashes() -> void:
 	var qm := SphereMesh.new()
-	qm.radius = 2.8 if walker_kind == "atact" else 1.25
+	qm.radius = 2.8 if _is_quadruped() else 1.25
 	qm.height = qm.radius * 2.0
 	qm.radial_segments = 10
 	qm.rings = 6
@@ -428,36 +468,37 @@ func _build_colliders() -> void:
 	_rig_pivot.add_child(_col_body)
 	_col_standing_shapes.clear()
 
-	if walker_kind == "atact":
+	if _is_quadruped():
+		var q_s: float = 0.80 if walker_kind == "atat" else 1.0
 		var torso := CollisionShape3D.new()
 		var tb := BoxShape3D.new()
-		tb.size = Vector3(19.5, 29.0, 48.0)
+		tb.size = Vector3(19.5, 29.0, 48.0) * q_s
 		torso.shape = tb
-		torso.position = Vector3(0.0, 56.0, -7.5)
+		torso.position = Vector3(0.0, 56.0, -7.5) * q_s
 		_col_body.add_child(torso)
 		_col_standing_shapes.append(torso)
 
 		var legs := CollisionShape3D.new()
 		var lb := BoxShape3D.new()
-		lb.size = Vector3(24.0, 40.0, 44.0)
+		lb.size = Vector3(24.0, 40.0, 44.0) * q_s
 		legs.shape = lb
-		legs.position = Vector3(0.0, 20.0, -7.5)
+		legs.position = Vector3(0.0, 20.0, -7.5) * q_s
 		_col_body.add_child(legs)
 		_col_standing_shapes.append(legs)
 
 		var head := CollisionShape3D.new()
 		var hb := BoxShape3D.new()
-		hb.size = Vector3(14.0, 18.0, 18.0)
+		hb.size = Vector3(14.0, 18.0, 18.0) * q_s
 		head.shape = hb
-		head.position = Vector3(0.0, 52.0, 24.0)
+		head.position = Vector3(0.0, 52.0, 24.0) * q_s
 		_col_body.add_child(head)
 		_col_standing_shapes.append(head)
 
 		_col_wreck_shape = CollisionShape3D.new()
 		var wb := BoxShape3D.new()
-		wb.size = Vector3(24.0, 18.0, 54.0)
+		wb.size = Vector3(24.0, 18.0, 54.0) * q_s
 		_col_wreck_shape.shape = wb
-		_col_wreck_shape.position = Vector3(0.0, 9.0, -4.0)
+		_col_wreck_shape.position = Vector3(0.0, 9.0, -4.0) * q_s
 		_col_wreck_shape.disabled = true
 		_col_body.add_child(_col_wreck_shape)
 	else:
@@ -673,7 +714,7 @@ func _apply_atst_pose(walk_phase: float, stride_amp: float, head_yaw: float, hea
 			_atst_head.rotation = Vector3(0.32 * ease_c, head_yaw * (1.0 - ease_c), 0.0)
 
 func get_muzzle_world(side: float) -> Vector3:
-	if walker_kind == "atact" and _skel != null and _b_head >= 0:
+	if _is_quadruped() and _skel != null and _b_head >= 0:
 		var hg: Transform3D = _skel.global_transform * _skel.get_bone_global_pose(_b_head)
 		return hg * Vector3(side * 1.9, 11.9, 10.2)
 	if walker_kind == "atst" and not _atst_muzzles.is_empty():
@@ -702,12 +743,17 @@ func apply_hit(dmg: float, from_player: bool) -> void:
 		if _col_wreck_shape != null and is_instance_valid(_col_wreck_shape):
 			_col_wreck_shape.set_deferred("disabled", false)
 		if _vfx != null:
-			var sc := 4.4 if walker_kind == "atact" else 2.2
+			var sc := 4.4 if _is_quadruped() else 2.2
 			_vfx.spawn_explosion(global_position, sc, Color(1.0, 0.56, 0.14), true)
 		destroyed.emit(self, from_player)
 
 func _update_wake_rings() -> void:
-	if walker_kind == "atact" and _skel != null:
+	if _snow_mode:
+		for wr in _wake_rings:
+			if wr.visible:
+				wr.visible = false
+		return
+	if _is_quadruped() and _skel != null:
 		var in_water := (_ground_pos.y < _water_y + 0.85) and alive
 		var u := fposmod(_walk_phase / TAU, 1.0)
 		var ring_beats := [0.75, 0.25, 0.50, 0.0]
@@ -736,10 +782,10 @@ func _update_wake_rings() -> void:
 func _find_combat_target() -> Dictionary:
 	var best_pos := Vector3.ZERO
 	var found := false
-	var max_r := 780.0 if walker_kind == "atact" else 460.0
+	var max_r := 820.0 if _is_quadruped() else 460.0
 	var best_d2 := max_r * max_r
-	var max_arc := 0.88 if walker_kind == "atact" else 1.38
-	var head_y := _ground_pos.y + (64.0 if walker_kind == "atact" else 16.0)
+	var max_arc := 0.88 if _is_quadruped() else 1.38
+	var head_y := _ground_pos.y + ((52.0 if walker_kind == "atat" else 64.0) if _is_quadruped() else 16.0)
 
 	var candidates: Array[Node3D] = []
 	if _player_ref != null and is_instance_valid(_player_ref):
@@ -773,6 +819,14 @@ func _find_combat_target() -> Dictionary:
 				vel = c.get("_vel") as Vector3
 			best_pos = c.global_position + vel * 0.25
 			found = true
+	if not found and _has_ground_target and _is_quadruped():
+		var gdx := _primary_ground_target.x - _ground_pos.x
+		var gdz := _primary_ground_target.z - _ground_pos.z
+		var gd := sqrt(gdx * gdx + gdz * gdz)
+		var g_ry := wrapf(atan2(gdx, gdz) - _yaw, -PI, PI)
+		if gd < 1850.0 and absf(g_ry) <= 0.92:
+			best_pos = _primary_ground_target + Vector3(_rng.randf_range(-28.0, 28.0), _rng.randf_range(-6.0, 12.0), _rng.randf_range(-28.0, 28.0))
+			found = true
 	return {"found": found, "pos": best_pos, "head_y": head_y}
 
 func _walker_blast(local_off: Vector3, scale_v: float, splash_water: bool = false) -> void:
@@ -783,22 +837,23 @@ func _walker_blast(local_off: Vector3, scale_v: float, splash_water: bool = fals
 	_vfx.spawn_explosion(wp, scale_v, col, true)
 
 func _update_collapse(dt: float) -> void:
-	if walker_kind == "atact":
+	if _is_quadruped():
 		var rate := 0.36 if _collapse_style == "kneel" else (0.34 if _collapse_style == "topple" else 0.52)
 		_collapse_t = minf(1.0, _collapse_t + dt * rate)
 		var jolt := sin(clampf(_collapse_t / 0.24, 0.0, 1.0) * PI) * 2.2 if _collapse_style == "side" else 0.0
 		position = Vector3(_ground_pos.x, _ground_pos.y + _center_h + jolt, _ground_pos.z)
 		_apply_atact_pose(0.0, 0.0, _head_yaw, _head_pitch, _collapse_t)
-		var reef := _ground_pos.y < _water_y + 0.5
+		var reef := (not _snow_mode) and (_ground_pos.y < _water_y + 0.5)
+		var sc_y := 0.80 if walker_kind == "atat" else 1.0
 		if _collapse_stage == 0 and _collapse_t >= 0.12:
 			_collapse_stage = 1
-			_walker_blast(Vector3(0.0, 56.0, 18.0), 3.0)
+			_walker_blast(Vector3(0.0, 56.0 * sc_y, 18.0 * sc_y), 3.0)
 		elif _collapse_stage == 1 and _collapse_t >= 0.42:
 			_collapse_stage = 2
-			_walker_blast(Vector3(_collapse_dir * 7.0, 44.0, -8.0), 2.8)
+			_walker_blast(Vector3(_collapse_dir * 7.0, 44.0 * sc_y, -8.0), 2.8)
 		elif _collapse_stage == 2 and _collapse_t >= 0.88:
 			_collapse_stage = 3
-			_walker_blast(Vector3(_collapse_dir * 8.0, 18.0, 8.0), 3.8, reef)
+			_walker_blast(Vector3(_collapse_dir * 8.0, 18.0 * sc_y, 8.0), 3.8, reef or _snow_mode)
 			if _player_ref != null and is_instance_valid(_player_ref):
 				FlightAudio.play_sfx_3d(global_position, "exp_capital", -2.5, 680.0)
 	else:
@@ -822,7 +877,7 @@ func _advance_sim(dt: float, allow_combat: bool) -> void:
 		var tgt := _waypoints[_wp_idx]
 		var to_wp := Vector2(tgt.x - _ground_pos.x, tgt.z - _ground_pos.z)
 		var dist_wp := to_wp.length()
-		if dist_wp < (26.0 if walker_kind == "atact" else 14.0):
+		if dist_wp < (26.0 if _is_quadruped() else 14.0):
 			_wp_idx += _wp_dir
 			if _wp_idx >= _waypoints.size():
 				_wp_dir = -1
@@ -841,16 +896,17 @@ func _advance_sim(dt: float, allow_combat: bool) -> void:
 		_ground_pos.x += fwd.x * _move_speed * spd_fac * dt
 		_ground_pos.z += fwd.y * _move_speed * spd_fac * dt
 
-		if walker_kind == "atact":
+		if _is_quadruped():
 			var world_stride := ATAT_RAW_STRIDE_PER_CYCLE * _walk_scale.z
 			_walk_phase += (_move_speed * spd_fac / maxf(1.0, world_stride)) * TAU * dt
 		else:
 			_walk_phase += dt * 2.55 * (0.45 + 0.55 * spd_fac)
 	else:
-		_walk_phase += dt * (0.85 if walker_kind == "atact" else 2.55)
+		_walk_phase += dt * (0.85 if _is_quadruped() else 2.55)
 
 	var gy := _sample_ground(_ground_pos.x, _ground_pos.z)
-	gy = maxf(_water_y - (3.6 if walker_kind == "atact" else 1.6), gy)
+	if not _snow_mode:
+		gy = maxf(_water_y - (3.6 if _is_quadruped() else 1.6), gy)
 	_ground_pos.y = gy
 	if dt > 0.0001:
 		velocity_world = Vector3((_ground_pos.x - prev_gx) / dt, 0.0, (_ground_pos.z - prev_gz) / dt)
@@ -858,7 +914,7 @@ func _advance_sim(dt: float, allow_combat: bool) -> void:
 	rotation = Vector3(0.0, _yaw, 0.0)
 
 	# 2. Stomp footfall audio (3D spatialized when near player)
-	if walker_kind == "atact":
+	if _is_quadruped():
 		var stomp_idx := int(floorf((_walk_phase / TAU - ATAT_BEAT_STOMP_U) * 4.0))
 		if stomp_idx != _last_stomp_idx:
 			_last_stomp_idx = stomp_idx
@@ -887,18 +943,18 @@ func _advance_sim(dt: float, allow_combat: bool) -> void:
 			var dz := tp.z - _ground_pos.z
 			var hdist := maxf(10.0, sqrt(dx * dx + dz * dz))
 			var ry := wrapf(atan2(dx, dz) - _yaw, -PI, PI)
-			if walker_kind == "atact":
+			if _is_quadruped():
 				want_hy = clampf(ry, -0.58, 0.58)
 				want_hp = clampf(-atan2(dy, hdist), -0.28, 0.32)
 			else:
 				want_hy = clampf(ry, -1.18, 1.18)
 				want_hp = clampf(-atan2(dy, hdist), -0.58, 0.38)
 
-	var slew := clampf(dt * (2.6 if walker_kind == "atact" else 4.5), 0.0, 1.0)
+	var slew := clampf(dt * (2.6 if _is_quadruped() else 4.5), 0.0, 1.0)
 	_head_yaw = lerpf(_head_yaw, want_hy, slew)
 	_head_pitch = lerpf(_head_pitch, want_hp, slew)
 
-	if walker_kind == "atact":
+	if _is_quadruped():
 		_apply_atact_pose(_walk_phase, 1.0, _head_yaw, _head_pitch, 0.0)
 	else:
 		_apply_atst_pose(_walk_phase, 1.0, _head_yaw, _head_pitch, 0.0)
@@ -920,21 +976,21 @@ func _advance_sim(dt: float, allow_combat: bool) -> void:
 	if allow_combat and not neutral_observer and not shield_up and _vfx != null:
 		_fire_cd -= dt
 		if _fire_cd <= 0.0 and bool(tgt_info["found"]):
-			_fire_cd = _rng.randf_range(1.15, 1.85) if walker_kind == "atact" else _rng.randf_range(0.95, 1.65)
+			_fire_cd = _rng.randf_range(1.15, 1.85) if _is_quadruped() else _rng.randf_range(0.95, 1.65)
 			_flash_t = 0.14
 			var tp2: Vector3 = tgt_info["pos"] as Vector3
 			for side_s in [-1.0, 1.0]:
 				var muz := get_muzzle_world(side_s)
 				var aim := tp2 + Vector3(_rng.randf_range(-10.0, 10.0), _rng.randf_range(-6.0, 6.0), _rng.randf_range(-10.0, 10.0))
 				var dir := (aim - muz).normalized()
-				var spd := 430.0 if walker_kind == "atact" else 440.0
-				var lmul := 1.45 if walker_kind == "atact" else 1.05
-				var wmul := 1.25 if walker_kind == "atact" else 0.90
-				var dmg := 12.0 if walker_kind == "atact" else 6.0
+				var spd := 430.0 if _is_quadruped() else 440.0
+				var lmul := 1.45 if _is_quadruped() else 1.05
+				var wmul := 1.25 if _is_quadruped() else 0.90
+				var dmg := 12.0 if _is_quadruped() else 6.0
 				_vfx.fire_bolt(muz, dir, spd, Color(1.0, 0.22, 0.16), lmul, wmul, faction, dmg, false)
 			var mid_muz := get_muzzle_world(0.0)
 			if _player_ref != null and is_instance_valid(_player_ref) and _player_ref.global_position.distance_squared_to(mid_muz) < 420.0 * 420.0:
-				FlightAudio.play_sfx_3d(mid_muz, "atat" if walker_kind == "atact" else "ui_click", -3.0, 520.0)
+				FlightAudio.play_sfx_3d(mid_muz, "atat" if _is_quadruped() else "ui_click", -3.0, 520.0)
 
 func _process(delta: float) -> void:
 	if not is_visible_in_tree():
@@ -942,7 +998,7 @@ func _process(delta: float) -> void:
 	var dt := minf(delta, 0.05)
 	if _is_mobile and _player_ref != null and is_instance_valid(_player_ref):
 		var d2 := _player_ref.global_position.distance_squared_to(global_position)
-		var max_d := 2400.0 if walker_kind == "atact" else 1500.0
+		var max_d := 2600.0 if _is_quadruped() else 1500.0
 		if d2 > max_d * max_d:
 			if _model_root != null and walker_kind == "atst":
 				_model_root.visible = false

@@ -27,6 +27,10 @@ uniform float steer_roll = 0.0;
 uniform vec2 flare_pos = vec2(0.5, 0.48);
 uniform vec3 flare_col = vec3(0.52, 0.88, 1.0);
 uniform float flare_intensity = 0.0;
+uniform float cloud_immersion = 0.0;
+uniform vec3 cloud_tint = vec3(0.92, 0.86, 0.78);
+uniform vec3 cloud_sun_col = vec3(1.0, 0.90, 0.66);
+uniform float breakout_flash = 0.0;
 
 float h11(float p) {
 	p = fract(p * 0.1031);
@@ -237,6 +241,26 @@ void fragment() {
 		accum_a = clamp(accum_a + b_a * (1.0 - accum_a), 0.0, 1.0);
 	}
 
+	// 3b. Interactive volumetric cloud immersion: rushing peripheral vapor wisps + sunlit breakout bloom (Proposal D)
+	if (cloud_immersion > 0.01) {
+		float c_edge = smoothstep(0.18, 0.86, r_ell);
+		float c_streak = radial_streak_layer(uv01, radial_phase * 1.18, max(speed_factor, 0.52), steer_g);
+		float wisp_a = 0.5 + 0.5 * sin(uv_a.x * 5.2 + sim_time * 1.65 - flow_offset.x * 1.4) * cos(uv_a.y * 4.4 - sim_time * 1.35 + flow_offset.y * 1.2);
+		float wisp_b = 0.5 + 0.5 * sin(uv_a.x * 11.5 - sim_time * 2.4 + uv_a.y * 6.8);
+		float mist_body = (c_edge * (0.28 + 0.24 * wisp_a) + (1.0 - c_edge) * 0.09 * wisp_b + c_streak * 0.30) * cloud_immersion;
+		float cm_a = clamp(mist_body * mix(0.68, 0.96, in_cockpit), 0.0, 0.42);
+		vec3 cm_col = mix(cloud_tint, cloud_sun_col, c_streak * 0.42 + wisp_b * 0.22);
+		accum_col += cm_col * cm_a;
+		accum_a = clamp(accum_a + cm_a * (1.0 - accum_a), 0.0, 1.0);
+	}
+	if (breakout_flash > 0.005) {
+		float br_ring = smoothstep(0.08, 0.82, r_ell);
+		float br_core = exp(-dot(p, p) * 2.4) * 0.36;
+		float br_a = clamp((br_ring * 0.24 + br_core) * breakout_flash, 0.0, 0.40);
+		accum_col += cloud_sun_col * br_a * 1.18;
+		accum_a = clamp(accum_a + br_a * (1.0 - accum_a), 0.0, 1.0);
+	}
+
 	// 4. Silky Panavision horizontal sapphire anamorphic lens flare + explosion pulse
 	if (flare_intensity > 0.002) {
 		vec2 fp = (uv01 - flare_pos) * vec2(aspect, 1.0);
@@ -272,6 +296,12 @@ var _steer_roll_s: float = 0.0
 var _flow_offset: Vector2 = Vector2.ZERO
 var _radial_phase: float = 0.0
 var _preview_locked: bool = false
+var _cloud_density: float = 0.0
+var _cloud_density_raw: float = 0.0
+var _cloud_tint: Color = Color(0.92, 0.86, 0.78)
+var _cloud_sun_col: Color = Color(1.0, 0.90, 0.66)
+var _breakout_flash: float = 0.0
+var _was_in_dense_cloud: bool = false
 
 func _ready() -> void:
 	layer = 16
@@ -304,6 +334,18 @@ func trigger_flare(col: Color, intensity: float = 0.55, norm_pos: Vector2 = Vect
 
 func trigger_explosion_glint(intensity: float = 0.48, norm_pos: Vector2 = Vector2(0.5, 0.48), col: Color = Color(0.42, 0.78, 1.0)) -> void:
 	trigger_flare(col.lerp(Color(0.42, 0.78, 1.0), 0.55), clampf(intensity, 0.0, 0.85), norm_pos, 0.46)
+
+func set_cloud_immersion(density: float, tint: Color = Color(0.92, 0.86, 0.78), sun_col: Color = Color(1.0, 0.90, 0.66)) -> void:
+	var d_clamped: float = clampf(density, 0.0, 1.0)
+	if d_clamped >= 0.36:
+		_was_in_dense_cloud = true
+	elif _was_in_dense_cloud and d_clamped <= 0.16:
+		_was_in_dense_cloud = false
+		_breakout_flash = 0.92
+		trigger_flare(sun_col, 0.44, Vector2(0.5, 0.42), 0.55)
+	_cloud_density_raw = d_clamped
+	_cloud_tint = tint
+	_cloud_sun_col = sun_col
 
 func trigger_rain_preview(cockpit_mode: bool = true, lightning: float = 0.65, steer_yaw: float = 0.55, steer_pitch: float = -0.22, steer_roll: float = 0.28) -> void:
 	_preview_locked = true
@@ -366,8 +408,12 @@ func _push_uniforms() -> void:
 	_mat.set_shader_parameter("flare_pos", best_f_pos)
 	_mat.set_shader_parameter("flare_col", Vector3(best_f_col.r, best_f_col.g, best_f_col.b))
 	_mat.set_shader_parameter("flare_intensity", best_f_inten)
+	_mat.set_shader_parameter("cloud_immersion", _cloud_density)
+	_mat.set_shader_parameter("cloud_tint", Vector3(_cloud_tint.r, _cloud_tint.g, _cloud_tint.b))
+	_mat.set_shader_parameter("cloud_sun_col", Vector3(_cloud_sun_col.r, _cloud_sun_col.g, _cloud_sun_col.b))
+	_mat.set_shader_parameter("breakout_flash", _breakout_flash)
 
-	_rect.visible = (_rain_blend > 0.01) or (_boost_blend > 0.01) or (best_f_inten > 0.004)
+	_rect.visible = (_rain_blend > 0.01) or (_boost_blend > 0.01) or (best_f_inten > 0.004) or (_cloud_density > 0.01) or (_breakout_flash > 0.005)
 
 func update_state(delta: float, rain_target: float, spray_target: float, speed_val: float, in_cockpit: bool, lightning_flash: float = 0.0, boosting: bool = false, steer_yaw: float = 0.0, steer_pitch: float = 0.0, steer_roll: float = 0.0) -> void:
 	if _preview_locked:
@@ -383,6 +429,10 @@ func update_state(delta: float, rain_target: float, spray_target: float, speed_v
 	_rain_blend = lerpf(_rain_blend, tgt, 1.0 - exp(-r_rate * dt))
 	var b_tgt: float = 1.0 if boosting else 0.0
 	_boost_blend = lerpf(_boost_blend, b_tgt, 1.0 - exp(-6.0 * dt))
+	var c_rate: float = 5.4 if _cloud_density_raw > _cloud_density else 3.2
+	_cloud_density = lerpf(_cloud_density, _cloud_density_raw, 1.0 - exp(-c_rate * dt))
+	if _breakout_flash > 0.0:
+		_breakout_flash = maxf(0.0, _breakout_flash - dt * 1.85)
 
 	var s_k: float = 1.0 - exp(-8.5 * dt)
 	_steer_vel.x = lerpf(_steer_vel.x, clampf(steer_yaw, -1.0, 1.0), s_k)

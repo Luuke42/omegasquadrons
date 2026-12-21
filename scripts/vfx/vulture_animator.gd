@@ -14,7 +14,10 @@ var _leg_fl: Node3D = null
 var _leg_fr: Node3D = null
 var _leg_rl: Node3D = null
 var _leg_rr: Node3D = null
+var _wing_l: Node3D = null
+var _wing_r: Node3D = null
 var _is_hyena: bool = false
+var _is_tie_droid: bool = false
 
 var _rest_pos: Dictionary = {}
 var _rest_rot: Dictionary = {}
@@ -31,6 +34,7 @@ func _init(model_root: Node3D) -> void:
 	_body = _find_sub(model_root, "VultureFuselage")
 	if _body != null:
 		_is_hyena = false
+		_is_tie_droid = false
 		_neck = _find_sub(model_root, "VultureNeck")
 		_head = _find_sub(model_root, "VultureHead")
 		_leg_fl = _find_sub(model_root, "VultureLegFL")
@@ -41,24 +45,39 @@ func _init(model_root: Node3D) -> void:
 		_body = _find_sub(model_root, "HyenaFuselage")
 		if _body != null:
 			_is_hyena = true
+			_is_tie_droid = false
 			_neck = _find_sub(model_root, "HyenaNeck")
 			_head = _find_sub(model_root, "HyenaHead")
 			_leg_fl = _find_sub(model_root, "HyenaLegFL")
 			_leg_fr = _find_sub(model_root, "HyenaLegFR")
 			_leg_rl = _find_sub(model_root, "HyenaLegRL")
 			_leg_rr = _find_sub(model_root, "HyenaLegRR")
-	for n in [_body, _neck, _head, _leg_fl, _leg_fr, _leg_rl, _leg_rr]:
+		else:
+			_body = _find_sub(model_root, "Pod_Body")
+			if _body != null:
+				_is_hyena = false
+				_is_tie_droid = true
+				_head = _find_sub(model_root, "Pod_Eye")
+				_wing_l = _find_sub(model_root, "Wing_Left_Pivot")
+				_wing_r = _find_sub(model_root, "Wing_Right_Pivot")
+	for n in [_body, _neck, _head, _leg_fl, _leg_fr, _leg_rl, _leg_rr, _wing_l, _wing_r]:
 		if n != null:
 			_rest_pos[n] = n.position
 			_rest_rot[n] = n.basis.orthonormalized()
 			_rest_scale[n] = n.basis.get_scale()
-	_attach_eye_glow()
+	if not _is_tie_droid:
+		_attach_eye_glow()
 
 func is_valid() -> bool:
+	if _is_tie_droid:
+		return _body != null and _wing_l != null and _wing_r != null
 	return _body != null and _leg_fl != null and _leg_fr != null and _leg_rl != null and _leg_rr != null
 
 func is_hyena() -> bool:
 	return _is_hyena
+
+func is_tie_droid() -> bool:
+	return _is_tie_droid
 
 func _find_sub(node: Node, name_sub: String) -> Node3D:
 	if node is Node3D and name_sub in node.name:
@@ -169,6 +188,20 @@ func _apply_leg_pose(
 	n.basis = blended_rot.scaled_local(rs)
 	n.position = rp + pos_offset * u
 
+func _apply_tie_droid_wing(n: Node3D, pitch_x_deg: float, extra_cant_z_deg: float, u: float) -> void:
+	if n == null or not is_instance_valid(n):
+		return
+	var rb_rot: Basis = _rest_rot.get(n, Basis.IDENTITY)
+	var rs: Vector3 = _rest_scale.get(n, Vector3.ONE)
+	var rp: Vector3 = _rest_pos.get(n, Vector3.ZERO)
+	# Outer splay around Z wraps the baked 16-deg A-frame cant; inner pitch around local X swings the solar wing downward!
+	var r_splay := Basis(Vector3.BACK, deg_to_rad(extra_cant_z_deg))
+	var r_pitch := Basis(Vector3.RIGHT, deg_to_rad(pitch_x_deg))
+	var target_rot := (r_splay * rb_rot * r_pitch).orthonormalized()
+	var blended_rot := rb_rot.slerp(target_rot, u).orthonormalized()
+	n.basis = blended_rot.scaled_local(rs)
+	n.position = rp
+
 func apply_pose(walker_blend: float, anim_t: float, walk_speed: float = 0.0, head_yaw_override: float = NAN, gait_phase_override: float = NAN) -> void:
 	if not is_valid():
 		return
@@ -191,6 +224,35 @@ func apply_pose(walker_blend: float, anim_t: float, walk_speed: float = 0.0, hea
 			lift_a = maxf(0.0, cos(ph)) * 0.22 * stride_k
 			lift_b = maxf(0.0, -cos(ph)) * 0.22 * stride_k
 	var gait_b: float = -gait_a
+
+	if _is_tie_droid:
+		# Imperial TIE/D Automated Droid Starfighter standing & alternating mechanical walking gait:
+		# Movable wing servos pitch twin solar wings ~88 deg downward around local +X while preserving
+		# the iconic 16-deg outward A-frame cant (/ \) baked into Wing_Left_Pivot / Wing_Right_Pivot!
+		var swing_l: float = 0.0
+		var swing_r: float = 0.0
+		var splay_l: float = 0.0
+		var splay_r: float = 0.0
+		var body_pitch: float = 0.0
+		var body_roll: float = 0.0
+		var body_yaw: float = 0.0
+		var td_bob_y: float = 0.035 * sin(anim_t * 1.65)
+		if walk_speed > 0.01:
+			var tph: float = (anim_t * walk_speed) if is_nan(gait_phase_override) else gait_phase_override
+			swing_l = sin(tph) * 13.5 * stride_k
+			swing_r = -swing_l
+			splay_l = maxf(0.0, cos(tph)) * 6.5 * stride_k
+			splay_r = maxf(0.0, -cos(tph)) * 6.5 * stride_k
+			body_roll = -sin(tph) * 3.8 * stride_k
+			body_pitch = cos(tph * 2.0) * 2.2 * stride_k
+			body_yaw = sin(tph) * 3.2 * stride_k
+			td_bob_y = lerpf(td_bob_y, 0.08 * absf(sin(tph)), stride_k)
+		_apply_tie_droid_wing(_wing_l, -88.0 + swing_l, -splay_l, u)
+		_apply_tie_droid_wing(_wing_r, -88.0 + swing_r,  splay_r, u)
+		_apply_node_pose(_body, Vector3(-2.0 + body_pitch, body_yaw, -body_roll), u, Vector3(0.0, td_bob_y, 0.0))
+		var td_eye_y: float = sin(anim_t * 0.92) * 24.0 if is_nan(head_yaw_override) else clampf(head_yaw_override, -52.0, 52.0)
+		_apply_node_pose(_head, Vector3(-2.0, td_eye_y, 0.0), u, Vector3.ZERO)
+		return
 
 	if _is_hyena:
 		# Canonical Clone Wars Hyena Droid Bomber heavy 4-legged walker stance:

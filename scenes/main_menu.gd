@@ -22,6 +22,17 @@ var _launch_dock: PanelContainer = null
 var _floating_launch_btn: Button = null
 var _music_dock: PanelContainer = null
 var _music_mute_btn: _SwMenuIconBtn = null
+var _now_playing_dock: PanelContainer = null
+var _now_playing_lbl: Label = null
+var _now_playing_next_btn: _SwMenuIconBtn = null
+var _credits_btn: Button = null
+var _credits_overlay: Control = null
+var _credits_panel: PanelContainer = null
+var _credits_scroll: ScrollContainer = null
+var _credits_toggle_btn: Button = null
+var _credits_paused: bool = false
+var _credits_scroll_y: float = 0.0
+var _credits_user_hold: float = 0.0
 var _floating_launch_cb: Callable = Callable()
 var _display_btn: Button = null
 var _last_fs_state: bool = false
@@ -165,13 +176,17 @@ func _ready() -> void:
 			_boot_fade_smooth = 0
 	_hangar_astro_rng.randomize()
 	FlightAudio.stop_engine()
-	FlightAudio.play_music("menu")
+	FlightAudio.play_random_menu_music(0.65)
 	FlightAudio.set_hangar_ambience(true)
 	_build_hangar_stage()
 	_selected_battle_idx = ShipCatalog.get_theater_index(SquadronState.selected_map_id)
 	_build_ui()
 	_build_galaxy_overlay()
 	_build_update_dialog()
+	_build_credits_dialog()
+	if FlightAudio.has_signal("track_changed") and not FlightAudio.is_connected("track_changed", _on_music_track_changed):
+		FlightAudio.connect("track_changed", _on_music_track_changed)
+	_sync_now_playing_label()
 	NetClient.servers_updated.connect(_on_servers_updated)
 	VRManager.vr_state_changed.connect(_on_vr_state_changed)
 	SquadronState.active_input_mode_changed.connect(_on_mobile_state_changed)
@@ -207,6 +222,8 @@ func _exit_tree() -> void:
 		SquadronState.mobile_settings_changed.disconnect(_on_mobile_settings_changed)
 	if SquadronState.music_muted_changed.is_connected(_sync_music_mute_btn):
 		SquadronState.music_muted_changed.disconnect(_sync_music_mute_btn)
+	if FlightAudio.has_signal("track_changed") and FlightAudio.is_connected("track_changed", _on_music_track_changed):
+		FlightAudio.disconnect("track_changed", _on_music_track_changed)
 	var upd := get_node_or_null("/root/AppUpdater")
 	if upd != null:
 		if upd.check_finished.is_connected(_on_update_check_finished):
@@ -1232,6 +1249,8 @@ func set_splitscreen_hangar_preview(p1_sid: String = "xwing", p2_sid: String = "
 		_galaxy_overlay.visible = false
 	if _update_overlay != null:
 		_update_overlay.visible = false
+	if _credits_overlay != null:
+		_credits_overlay.visible = false
 	var p1_id: String = p1_sid if ShipCatalog.SHIPS.has(p1_sid) else "xwing"
 	var p2_id: String = p2_sid if ShipCatalog.SHIPS.has(p2_sid) else "awing"
 	var spec1: Dictionary = ShipCatalog.get_ship(p1_id)
@@ -1313,8 +1332,11 @@ func _start_hangar_launch(target_scene: String) -> void:
 		_galaxy_overlay.visible = false
 	if _update_overlay != null:
 		_update_overlay.visible = false
+	if _credits_overlay != null:
+		_credits_overlay.visible = false
 	_sync_launch_dock_visibility()
 	FlightAudio.set_hangar_ambience(false)
+	FlightAudio.fade_out_music(1.45)
 	FlightAudio.play_sfx("sfoils", -9.0)
 	FlightAudio.play_sfx("afterburner", -6.5)
 	if _launch_engine_light == null:
@@ -1445,6 +1467,8 @@ func set_hangar_launch_preview(t_sec: float = 1.85) -> void:
 		_galaxy_overlay.visible = false
 	if _update_overlay != null:
 		_update_overlay.visible = false
+	if _credits_overlay != null:
+		_credits_overlay.visible = false
 	_sync_launch_dock_visibility()
 	if _launch_engine_light == null:
 		_launch_engine_light = OmniLight3D.new()
@@ -1640,8 +1664,8 @@ func _set_showcase_ship(ship_id: String) -> void:
 	if hb.size.length_squared() > 0.0001:
 		hero.position.y += (0.04 - hb.position.y)
 	_hangar_landed_y_p1 = hero.position.y
-	if ship_id == "vulture" or ship_id == "vulture_tpm" or ship_id == "hyena":
-		_showcase_base_yaw_deg = 158.0 if ship_id == "hyena" else -168.0
+	if ship_id == "vulture" or ship_id == "vulture_tpm" or ship_id == "hyena" or ship_id == "tie_droid":
+		_showcase_base_yaw_deg = 158.0 if ship_id == "hyena" else (-152.0 if ship_id == "tie_droid" else -168.0)
 		_hangar_vulture_flight_y = hero.position.y
 		var va := VultureAnimator.new(hero)
 		if va.is_valid():
@@ -1697,8 +1721,8 @@ func _set_showcase_ship_p2(ship_id: String) -> void:
 	if hb.size.length_squared() > 0.0001:
 		hero.position.y += (0.04 - hb.position.y)
 	_hangar_landed_y_p2 = hero.position.y
-	if resolved_id == "vulture" or resolved_id == "vulture_tpm" or resolved_id == "hyena":
-		_showcase_base_yaw_deg_p2 = -162.0
+	if resolved_id == "vulture" or resolved_id == "vulture_tpm" or resolved_id == "hyena" or resolved_id == "tie_droid":
+		_showcase_base_yaw_deg_p2 = -152.0 if resolved_id == "tie_droid" else -162.0
 		_hangar_vulture_flight_y_p2 = hero.position.y
 		var va := VultureAnimator.new(hero)
 		if va.is_valid():
@@ -1871,6 +1895,8 @@ func _ensure_gamepad_focus() -> void:
 	var active_modal: Control = null
 	if _update_overlay != null and _update_overlay.visible:
 		active_modal = _update_panel
+	elif _credits_overlay != null and _credits_overlay.visible:
+		active_modal = _credits_panel
 	elif _galaxy_overlay != null and _galaxy_overlay.visible:
 		active_modal = _galaxy_overlay
 
@@ -1882,7 +1908,7 @@ func _ensure_gamepad_focus() -> void:
 				if _is_descendant_of(cur, active_modal):
 					return
 			else:
-				if _is_descendant_of(cur, _ui_panel) or (_launch_dock != null and _is_descendant_of(cur, _launch_dock)) or (_music_dock != null and _is_descendant_of(cur, _music_dock)):
+				if _is_descendant_of(cur, _ui_panel) or (_launch_dock != null and _is_descendant_of(cur, _launch_dock)) or (_music_dock != null and _is_descendant_of(cur, _music_dock)) or (_now_playing_dock != null and _is_descendant_of(cur, _now_playing_dock)):
 					return
 
 	var target: Control = null
@@ -1912,6 +1938,8 @@ func _trigger_primary_launch() -> void:
 		if _upd_install_btn != null and is_instance_valid(_upd_install_btn) and not _upd_install_btn.disabled:
 			_upd_install_btn.emit_signal("pressed")
 		return
+	if _credits_overlay != null and _credits_overlay.visible:
+		return
 	if _galaxy_overlay != null and _galaxy_overlay.visible:
 		return
 	if _primary_launch_btn != null and is_instance_valid(_primary_launch_btn) and _primary_launch_btn.is_visible_in_tree() and not _primary_launch_btn.disabled:
@@ -1933,6 +1961,11 @@ func _input(event: InputEvent) -> void:
 			_close_update_dialog()
 			get_viewport().set_input_as_handled()
 			return
+		if _credits_overlay != null and _credits_overlay.visible:
+			FlightAudio.play_sfx("ui_click", -10.0)
+			_close_credits_dialog()
+			get_viewport().set_input_as_handled()
+			return
 		if _galaxy_overlay != null and _galaxy_overlay.visible:
 			FlightAudio.play_sfx("ui_click", -10.0)
 			_close_galaxy_map()
@@ -1940,7 +1973,7 @@ func _input(event: InputEvent) -> void:
 			return
 	if _launch_active:
 		return
-	var modal_open := (_update_overlay != null and _update_overlay.visible) or (_galaxy_overlay != null and _galaxy_overlay.visible)
+	var modal_open := (_update_overlay != null and _update_overlay.visible) or (_credits_overlay != null and _credits_overlay.visible) or (_galaxy_overlay != null and _galaxy_overlay.visible)
 	if modal_open:
 		return
 	if jb.button_index == JOY_BUTTON_LEFT_SHOULDER:
@@ -1965,6 +1998,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.physical_keycode == KEY_ESCAPE:
 			if _update_overlay != null and _update_overlay.visible:
 				_close_update_dialog()
+				return
+			if _credits_overlay != null and _credits_overlay.visible:
+				_close_credits_dialog()
 				return
 			if _galaxy_overlay != null and _galaxy_overlay.visible:
 				_close_galaxy_map()
@@ -2075,6 +2111,63 @@ func _build_ui() -> void:
 	ui.add_child(_music_dock)
 	_sync_music_mute_btn()
 
+	# Bottom-center Now Playing classical music banner (between left sidebar & bottom-right Launch dock)
+	_now_playing_dock = PanelContainer.new()
+	_now_playing_dock.name = "MenuNowPlayingDock"
+	_now_playing_dock.theme = SwUiTheme.build_theme()
+	_now_playing_dock.anchor_left = 0.0
+	_now_playing_dock.anchor_right = 1.0
+	_now_playing_dock.anchor_top = 1.0
+	_now_playing_dock.anchor_bottom = 1.0
+	_now_playing_dock.offset_left = 378 if is_mob_ui else 548
+	_now_playing_dock.offset_right = -276 if is_mob_ui else -332
+	_now_playing_dock.offset_top = -50 if is_mob_ui else -66
+	_now_playing_dock.offset_bottom = -10 if is_mob_ui else -28
+	var nps := SwUiTheme.make_panel_style(SwUiTheme.AMBER_ACCENT, 0.78, 0, 0, 2)
+	nps.content_margin_left = 8 if is_mob_ui else 11
+	nps.content_margin_right = 6 if is_mob_ui else 8
+	nps.content_margin_top = 4
+	nps.content_margin_bottom = 4
+	_now_playing_dock.add_theme_stylebox_override("panel", nps)
+	var np_row := HBoxContainer.new()
+	np_row.add_theme_constant_override("separation", 6 if is_mob_ui else 8)
+	_now_playing_dock.add_child(np_row)
+	var np_ico := _SwMenuIconGlyph.new()
+	np_ico.name = "MenuNowPlayingIcon"
+	np_ico.icon_kind = "music_note"
+	np_ico.icon_radius = 8.0 if is_mob_ui else 8.5
+	np_ico.icon_color = SwUiTheme.AMBER_SOFT
+	np_ico.custom_minimum_size = Vector2(20, 22)
+	np_row.add_child(np_ico)
+	_now_playing_lbl = Label.new()
+	_now_playing_lbl.name = "MenuNowPlayingLabel"
+	_now_playing_lbl.text = "NOW PLAYING"
+	_now_playing_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_now_playing_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_now_playing_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_now_playing_lbl.clip_text = true
+	_now_playing_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_now_playing_lbl.add_theme_font_size_override("font_size", 10 if is_mob_ui else 11)
+	_now_playing_lbl.add_theme_color_override("font_color", SwUiTheme.HOLO_WHITE)
+	np_row.add_child(_now_playing_lbl)
+	_now_playing_next_btn = _SwMenuIconBtn.new()
+	_now_playing_next_btn.name = "MenuNextTrackButton"
+	_now_playing_next_btn.text = ""
+	_now_playing_next_btn.icon_kind = "next_track"
+	_now_playing_next_btn.icon_radius = 7.0
+	_now_playing_next_btn.custom_minimum_size = Vector2(28, 28)
+	_now_playing_next_btn.focus_mode = Control.FOCUS_ALL
+	_now_playing_next_btn.tooltip_text = "Play another random classical track"
+	SwUiTheme.style_button(_now_playing_next_btn, false, false)
+	_now_playing_next_btn.pressed.connect(func():
+		FlightAudio.play_sfx("ui_click", -10.0)
+		FlightAudio.play_random_menu_music(0.55)
+		_sync_now_playing_label()
+	)
+	np_row.add_child(_now_playing_next_btn)
+	ui.add_child(_now_playing_dock)
+	_sync_now_playing_label()
+
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 6 if is_mob_ui else 7)
 	_ui_panel.add_child(vb)
@@ -2093,7 +2186,6 @@ func _build_ui() -> void:
 	vb.add_child(tab_row)
 	var tabs := [
 		["assault", "BATTLE"],
-		["missions", "MISSIONS"],
 		["split", "2P SPLIT"],
 		["explorer", "EXPLORER"],
 		["vr", "VR 6DOF"],
@@ -2102,7 +2194,6 @@ func _build_ui() -> void:
 	if is_mob_ui:
 		tabs = [
 			["assault", "BATTLE"],
-			["missions", "MISSIONS"],
 			["explorer", "EXPLORER"],
 			["mp", "MP 6v6"],
 		]
@@ -2188,10 +2279,24 @@ func _build_ui() -> void:
 	bottom_row.add_theme_constant_override("separation", 6)
 	vb.add_child(bottom_row)
 
+	_credits_btn = Button.new()
+	_credits_btn.name = "MenuCreditsButton"
+	_credits_btn.text = "CREDITS"
+	_credits_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL if is_mob_ui else Control.SIZE_FILL
+	_credits_btn.custom_minimum_size = Vector2(88 if is_mob_ui else 78, 40 if is_mob_ui else 34)
+	_credits_btn.add_theme_font_size_override("font_size", 12 if is_mob_ui else 10)
+	_credits_btn.focus_mode = Control.FOCUS_ALL
+	SwUiTheme.style_button(_credits_btn, false, false)
+	_credits_btn.pressed.connect(func():
+		FlightAudio.play_sfx("ui_click", -10.0)
+		_open_credits_dialog()
+	)
+	bottom_row.add_child(_credits_btn)
+
 	_update_btn = Button.new()
 	_update_btn.text = "UPDATE"
 	_update_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL if is_mob_ui else Control.SIZE_FILL
-	_update_btn.custom_minimum_size = Vector2(96, 40 if is_mob_ui else 34)
+	_update_btn.custom_minimum_size = Vector2(88 if is_mob_ui else 76, 40 if is_mob_ui else 34)
 	_update_btn.add_theme_font_size_override("font_size", 12 if is_mob_ui else 10)
 	_update_btn.focus_mode = Control.FOCUS_ALL
 	SwUiTheme.style_button(_update_btn, false, false)
@@ -2223,7 +2328,8 @@ func _build_ui() -> void:
 
 	var quit_btn := Button.new()
 	quit_btn.text = "QUIT"
-	quit_btn.custom_minimum_size = Vector2(96 if is_mob_ui else 82, 40 if is_mob_ui else 34)
+	quit_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL if is_mob_ui else Control.SIZE_FILL
+	quit_btn.custom_minimum_size = Vector2(76 if is_mob_ui else 66, 40 if is_mob_ui else 34)
 	quit_btn.add_theme_font_size_override("font_size", 12 if is_mob_ui else 10)
 	quit_btn.focus_mode = Control.FOCUS_ALL
 	SwUiTheme.style_button(quit_btn, false, false)
@@ -2233,7 +2339,23 @@ func _build_ui() -> void:
 	_switch_tab("assault")
 
 func _want_launch_dock_visible() -> bool:
-	return not _launch_active and _ui_panel != null and _ui_panel.visible and (_galaxy_overlay == null or not _galaxy_overlay.visible) and (_update_overlay == null or not _update_overlay.visible)
+	return not _launch_active and _ui_panel != null and _ui_panel.visible and (_galaxy_overlay == null or not _galaxy_overlay.visible) and (_update_overlay == null or not _update_overlay.visible) and (_credits_overlay == null or not _credits_overlay.visible)
+
+func _on_music_track_changed(_title: String, _composer: String, _track_id: String) -> void:
+	_sync_now_playing_label()
+
+func _sync_now_playing_label() -> void:
+	if _now_playing_lbl == null or not is_instance_valid(_now_playing_lbl):
+		return
+	var lbl: String = FlightAudio.get_current_track_label()
+	if lbl.is_empty():
+		_now_playing_lbl.text = "CLASSICAL SOUNDTRACK"
+		_now_playing_lbl.tooltip_text = "Classical Soundtrack"
+		return
+	var prefix: String = "MUTED  |  " if bool(SquadronState.music_muted) else "NOW PLAYING  |  "
+	_now_playing_lbl.text = prefix + lbl
+	_now_playing_lbl.tooltip_text = lbl
+	_now_playing_lbl.add_theme_color_override("font_color", SwUiTheme.TEXT_MUTED if bool(SquadronState.music_muted) else SwUiTheme.HOLO_WHITE)
 
 func _sync_music_mute_btn(_muted_arg: bool = false) -> void:
 	if _music_mute_btn == null or not is_instance_valid(_music_mute_btn):
@@ -2243,10 +2365,14 @@ func _sync_music_mute_btn(_muted_arg: bool = false) -> void:
 	_music_mute_btn.tooltip_text = "Unmute music [M]" if muted else "Mute music [M]"
 	SwUiTheme.style_button(_music_mute_btn, muted, false)
 	_music_mute_btn.queue_redraw()
+	_sync_now_playing_label()
 
 func _sync_launch_dock_visibility() -> void:
+	var vis: bool = _want_launch_dock_visible()
 	if _launch_dock != null:
-		_launch_dock.visible = _want_launch_dock_visible()
+		_launch_dock.visible = vis
+	if _now_playing_dock != null:
+		_now_playing_dock.visible = vis
 	if _music_dock != null:
 		_music_dock.visible = not _launch_active and _ui_panel != null and _ui_panel.visible
 
@@ -2324,16 +2450,16 @@ func _select_mission_preview(mid: String, play_sfx: bool = false) -> void:
 			rb.add_theme_color_override("font_color", SwUiTheme.HOLO_WHITE if is_sel else SwUiTheme.TEXT_SOFT)
 
 func _build_missions_tab(is_mob_t: bool) -> void:
-	FlightAudio.play_music("hangar", true, 0.9)
 	if _selected_mission_id.is_empty():
 		_selected_mission_id = SquadronState.selected_mission_id
+	var ms_list: Array = ShipCatalog.MISSIONS
 	var found_m: bool = false
-	for m_chk in ShipCatalog.MISSIONS:
+	for m_chk in ms_list:
 		if str(m_chk["id"]) == _selected_mission_id:
 			found_m = true
 			break
-	if not found_m and not ShipCatalog.MISSIONS.is_empty():
-		_selected_mission_id = str(ShipCatalog.MISSIONS[0]["id"])
+	if not found_m and not ms_list.is_empty():
+		_selected_mission_id = str(ms_list[0]["id"])
 
 	var hdr := Label.new()
 	hdr.text = "HOME ONE BRIEFING  |  16 FLIGHT MISSIONS"
@@ -2463,8 +2589,10 @@ func _build_missions_tab(is_mob_t: bool) -> void:
 	_select_mission_preview(_selected_mission_id, false)
 
 func _switch_tab(tab: String) -> void:
+	if tab == "missions":
+		tab = "assault"
 	_active_tab = tab
-	_set_briefing_room_mode(tab == "missions", false)
+	_set_briefing_room_mode(false, false)
 	var is_mob_t: bool = SquadronState.is_mobile_platform()
 	for tk in _tab_buttons.keys():
 		var tbtn: Button = _tab_buttons[tk] as Button
@@ -2485,14 +2613,12 @@ func _switch_tab(tab: String) -> void:
 
 	match tab:
 		"assault":
-			FlightAudio.play_music("menu", true, 0.9)
 			_build_battle_selector_tab()
 		"split":
 			_build_splitscreen_tab()
 		"missions":
 			_build_missions_tab(is_mob_t)
 		"explorer":
-			FlightAudio.play_music("hangar", true, 0.9)
 			var hdr := Label.new()
 			hdr.text = "GALAXY EXPLORER (NEUTRAL UNTIL HIT)"
 			hdr.add_theme_color_override("font_color", SwUiTheme.AUREBESH_SAND)
@@ -3296,6 +3422,284 @@ func _close_update_dialog() -> void:
 	_sync_launch_dock_visibility()
 	call_deferred("_ensure_gamepad_focus")
 
+func _add_credits_divider(parent: VBoxContainer) -> void:
+	var sep := ColorRect.new()
+	sep.color = Color(SwUiTheme.AMBER_ACCENT.r, SwUiTheme.AMBER_ACCENT.g, SwUiTheme.AMBER_ACCENT.b, 0.36)
+	sep.custom_minimum_size = Vector2(0, 1)
+	sep.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	parent.add_child(sep)
+
+func _add_credits_line(parent: VBoxContainer, txt: String, col: Color, fsize: int) -> Label:
+	var lbl := Label.new()
+	lbl.text = txt
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lbl.add_theme_color_override("font_color", col)
+	lbl.add_theme_font_size_override("font_size", fsize)
+	parent.add_child(lbl)
+	return lbl
+
+func _add_credits_gap(parent: VBoxContainer, px: float) -> void:
+	var sp := Control.new()
+	sp.custom_minimum_size = Vector2(0, px)
+	parent.add_child(sp)
+
+func _build_credits_dialog() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 36
+	add_child(layer)
+
+	_credits_overlay = Control.new()
+	_credits_overlay.name = "CreditsOverlay"
+	_credits_overlay.theme = SwUiTheme.build_theme()
+	_credits_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_credits_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	_credits_overlay.visible = false
+	layer.add_child(_credits_overlay)
+
+	var scrim := ColorRect.new()
+	scrim.color = Color(0.008, 0.010, 0.015, 0.84)
+	scrim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	scrim.mouse_filter = Control.MOUSE_FILTER_STOP
+	_credits_overlay.add_child(scrim)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_credits_overlay.add_child(center)
+
+	var is_mob_c: bool = SquadronState.is_mobile_platform()
+	_credits_panel = PanelContainer.new()
+	_credits_panel.name = "CreditsPanel"
+	_credits_panel.custom_minimum_size = Vector2(600, 360) if is_mob_c else Vector2(720, 560)
+	var ps := SwUiTheme.make_panel_style(SwUiTheme.AMBER_ACCENT, 0.94, 0, 0, 2)
+	ps.content_margin_left = 16 if is_mob_c else 24
+	ps.content_margin_right = 16 if is_mob_c else 24
+	ps.content_margin_top = 12 if is_mob_c else 18
+	ps.content_margin_bottom = 12 if is_mob_c else 18
+	_credits_panel.add_theme_stylebox_override("panel", ps)
+	center.add_child(_credits_panel)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 8 if is_mob_c else 12)
+	_credits_panel.add_child(vb)
+
+	var hdr_row := HBoxContainer.new()
+	hdr_row.add_theme_constant_override("separation", 8)
+	vb.add_child(hdr_row)
+
+	var hdr := _SwCreditsHeader.new()
+	hdr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hdr.custom_minimum_size = Vector2(0, 52 if is_mob_c else 60)
+	hdr_row.add_child(hdr)
+
+	var top_close_btn := Button.new()
+	top_close_btn.name = "CreditsTopCloseBtn"
+	top_close_btn.text = "X"
+	top_close_btn.custom_minimum_size = Vector2(48 if is_mob_c else 46, 48 if is_mob_c else 46)
+	top_close_btn.add_theme_font_size_override("font_size", 18)
+	top_close_btn.focus_mode = Control.FOCUS_ALL
+	SwUiTheme.style_button(top_close_btn, false, true)
+	top_close_btn.pressed.connect(func():
+		FlightAudio.play_sfx("ui_click", -10.0)
+		_close_credits_dialog()
+	)
+	hdr_row.add_child(top_close_btn)
+
+	var stage_card := PanelContainer.new()
+	stage_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	stage_card.custom_minimum_size = Vector2(0, 200 if is_mob_c else 390)
+	var scs := SwUiTheme.make_panel_style(SwUiTheme.AMBER_ACCENT, 0.90, 0, 0, 2)
+	scs.bg_color = Color(0.022, 0.026, 0.036, 0.94)
+	scs.border_color = Color(SwUiTheme.AMBER_ACCENT.r, SwUiTheme.AMBER_ACCENT.g, SwUiTheme.AMBER_ACCENT.b, 0.45)
+	scs.border_width_left = 2
+	scs.border_width_top = 1
+	scs.border_width_bottom = 1
+	scs.content_margin_left = 14 if is_mob_c else 24
+	scs.content_margin_right = 14 if is_mob_c else 24
+	scs.content_margin_top = 8
+	scs.content_margin_bottom = 8
+	stage_card.add_theme_stylebox_override("panel", scs)
+	vb.add_child(stage_card)
+
+	_credits_scroll = ScrollContainer.new()
+	_credits_scroll.name = "CreditsScroll"
+	_credits_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_credits_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_credits_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_credits_scroll.scroll_deadzone = 10
+	_credits_scroll.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventMouseButton or ev is InputEventScreenDrag or ev is InputEventPanGesture:
+			_credits_user_hold = 2.0
+			_credits_scroll_y = float(_credits_scroll.scroll_vertical)
+	)
+	stage_card.add_child(_credits_scroll)
+
+	var roll := VBoxContainer.new()
+	roll.name = "CreditsRoll"
+	roll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	roll.add_theme_constant_override("separation", 6)
+	roll.mouse_filter = Control.MOUSE_FILTER_PASS
+	_credits_scroll.add_child(roll)
+
+	_add_credits_gap(roll, 12.0)
+	_add_credits_line(roll, "O M E G A   S Q U A D R O N S", SwUiTheme.AMBER_SOFT, 22 if is_mob_c else 26)
+	_add_credits_line(roll, "A Star Wars Starfighter Assault Fan Experience  |  " + SquadronState.get_display_version(), SwUiTheme.AUREBESH_SAND, 11 if is_mob_c else 12)
+	_add_credits_gap(roll, 14.0)
+	_add_credits_divider(roll)
+	_add_credits_gap(roll, 10.0)
+
+	_add_credits_line(roll, "CREATION & DIRECTION", SwUiTheme.AMBER_ACCENT, 13 if is_mob_c else 15)
+	_add_credits_line(roll, "Prompting, Direction & Design", SwUiTheme.TEXT_MUTED, 11)
+	_add_credits_line(roll, "Luuke42", SwUiTheme.HOLO_WHITE, 15 if is_mob_c else 17)
+	_add_credits_gap(roll, 6.0)
+	_add_credits_line(roll, "Programming & Engineering", SwUiTheme.TEXT_MUTED, 11)
+	_add_credits_line(roll, "Gemini 4 Neon & Gemini 4 Carbon", SwUiTheme.HOLO_WHITE, 14 if is_mob_c else 16)
+	_add_credits_gap(roll, 6.0)
+	_add_credits_line(roll, "Architecture, Polish & Review", SwUiTheme.TEXT_MUTED, 11)
+	_add_credits_line(roll, "Claude Opus", SwUiTheme.HOLO_WHITE, 14 if is_mob_c else 16)
+	_add_credits_gap(roll, 6.0)
+	_add_credits_line(roll, "Engine & Runtime", SwUiTheme.TEXT_MUTED, 11)
+	_add_credits_line(roll, "Godot Engine 4.8 (Vulkan 1.4 Forward Mobile / Native OpenXR 6DOF VR)", SwUiTheme.TEXT_SOFT, 12)
+
+	_add_credits_gap(roll, 14.0)
+	_add_credits_divider(roll)
+	_add_credits_gap(roll, 10.0)
+
+	_add_credits_line(roll, "STARSHIPS, COCKPITS & AUDIO", SwUiTheme.AMBER_ACCENT, 13 if is_mob_c else 15)
+	_add_credits_line(roll, "Starfighter models, 3D VR cockpits, capital fleets & weapon/engine audio inspired by and adapted from the Star Wars: Fate of the Galaxy / OpenGalaxy FreeSpace Open community project.", SwUiTheme.TEXT_SOFT, 12)
+
+	_add_credits_gap(roll, 14.0)
+	_add_credits_divider(roll)
+	_add_credits_gap(roll, 10.0)
+
+	_add_credits_line(roll, "3D ASSETS (CC BY 4.0 / SKETCHFAB)", SwUiTheme.AMBER_ACCENT, 13 if is_mob_c else 15)
+	var asset_credits: Array[String] = [
+		"\"Star Wars LAAT/i Gunship\" - smithson17",
+		"\"Laat Coruscant Corps\" - Just Ryk (sketchfab.com/dryk4085)",
+		"\"Delta-7 Aethersprite\" - DrEgguin",
+		"\"Eta-2 Actis Interceptor\" - Rowen Halpern",
+		"\"Vulture Droid\" & \"Munificent-Class Star Frigate\" - A308 Digital / lolqeeeeeeeeee",
+		"\"Lucrehulk Battleship\" - Orbital Ring-Dock 3D Model",
+		"\"Star Wars Separatist Core Ship\" - ThrillDaWill",
+		"\"Venator Class Star Destroyer\" - ForkyForklift",
+		"\"Star Wars: Buildings Coruscant\" & \"Executor-Class Star Destroyer\" - Daniel",
+		"\"AT-ST\" - super7",
+		"\"AT-TE Walker (Animated)\" - R3negadeAidan",
+		"\"Gozanti Light Cruiser\" - Cpt.Kirk",
+		"\"Sentinel Shuttle (Clone Wars Style)\" - IGB",
+		"\"Star Wars AAT\" - ARKON-83",
+		"\"Hailfire Droid\" - Pedro Valim",
+		"\"Dwarf Spider Droid\" & \"Homing Spider Droid\" - Mind Mulch for The Masses",
+	]
+	for ac in asset_credits:
+		_add_credits_line(roll, ac, SwUiTheme.TEXT_SOFT, 11 if is_mob_c else 12)
+
+	_add_credits_gap(roll, 14.0)
+	_add_credits_divider(roll)
+	_add_credits_gap(roll, 10.0)
+
+	_add_credits_line(roll, "CLASSICAL MUSIC (PUBLIC DOMAIN / CC0)", SwUiTheme.AMBER_ACCENT, 13 if is_mob_c else 15)
+	var music_credits: Array[String] = [
+		"\"Bach / Marcello - Adagio, BWV 974\" - Constantin Stephan (2019)",
+		"\"Vivaldi - The Four Seasons: Summer, RV 315 - III. Presto\" - The Modena Chamber Orchestra",
+		"J.S. Bach - Toccata & Fugue in D Minor, BWV 565",
+		"Ludwig van Beethoven - Symphony No. 7, II. Allegretto",
+		"Sergei Rachmaninoff - Rhapsody on a Theme of Paganini, Op. 43",
+		"Gustav Holst - The Planets (Mars, Mercury, Jupiter, Saturn, Neptune)",
+		"Antonin Dvorak - Symphony No. 9 'From the New World' (III. Scherzo & IV. Allegro con fuoco)",
+		"Modest Mussorgsky - Night on Bald Mountain",
+		"Nikolai Rimsky-Korsakov - Scheherazade: IV. Festival at Baghdad",
+		"Edvard Grieg - In the Hall of the Mountain King",
+	]
+	for mc in music_credits:
+		_add_credits_line(roll, mc, SwUiTheme.TEXT_SOFT, 11 if is_mob_c else 12)
+
+	_add_credits_gap(roll, 18.0)
+	_add_credits_divider(roll)
+	_add_credits_gap(roll, 14.0)
+	_add_credits_line(roll, "MAY THE FORCE BE WITH YOU", SwUiTheme.AMBER_SOFT, 16 if is_mob_c else 18)
+	_add_credits_gap(roll, 42.0)
+
+	_configure_touch_scroll_tree(roll)
+
+	var btn_row := HBoxContainer.new()
+	btn_row.add_theme_constant_override("separation", 8)
+	vb.add_child(btn_row)
+
+	var back_btn := Button.new()
+	back_btn.name = "CreditsBackBtn"
+	back_btn.text = "BACK"
+	back_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	back_btn.custom_minimum_size = Vector2(100, 38 if is_mob_c else 36)
+	back_btn.add_theme_font_size_override("font_size", 12)
+	back_btn.focus_mode = Control.FOCUS_ALL
+	SwUiTheme.style_button(back_btn, false, true)
+	back_btn.pressed.connect(func():
+		FlightAudio.play_sfx("ui_click", -10.0)
+		_close_credits_dialog()
+	)
+	btn_row.add_child(back_btn)
+
+	_credits_toggle_btn = Button.new()
+	_credits_toggle_btn.name = "CreditsToggleBtn"
+	_credits_toggle_btn.text = "PAUSE"
+	_credits_toggle_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_credits_toggle_btn.custom_minimum_size = Vector2(100, 38 if is_mob_c else 36)
+	_credits_toggle_btn.add_theme_font_size_override("font_size", 12)
+	_credits_toggle_btn.focus_mode = Control.FOCUS_ALL
+	SwUiTheme.style_button(_credits_toggle_btn, false, false)
+	_credits_toggle_btn.pressed.connect(func():
+		FlightAudio.play_sfx("ui_click", -10.0)
+		_toggle_credits_pause()
+	)
+	btn_row.add_child(_credits_toggle_btn)
+
+	var restart_btn := Button.new()
+	restart_btn.name = "CreditsRestartBtn"
+	restart_btn.text = "RESTART"
+	restart_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	restart_btn.custom_minimum_size = Vector2(100, 38 if is_mob_c else 36)
+	restart_btn.add_theme_font_size_override("font_size", 12)
+	restart_btn.focus_mode = Control.FOCUS_ALL
+	SwUiTheme.style_button(restart_btn, false, false)
+	restart_btn.pressed.connect(func():
+		FlightAudio.play_sfx("ui_switch", -10.0)
+		_reset_credits_roll()
+	)
+	btn_row.add_child(restart_btn)
+
+func _reset_credits_roll() -> void:
+	_credits_paused = false
+	_credits_user_hold = 0.0
+	_credits_scroll_y = 0.0
+	if _credits_scroll != null and is_instance_valid(_credits_scroll):
+		_credits_scroll.scroll_vertical = 0
+	if _credits_toggle_btn != null and is_instance_valid(_credits_toggle_btn):
+		_credits_toggle_btn.text = "PAUSE"
+		SwUiTheme.style_button(_credits_toggle_btn, false, false)
+
+func _toggle_credits_pause() -> void:
+	_credits_paused = not _credits_paused
+	if _credits_toggle_btn != null and is_instance_valid(_credits_toggle_btn):
+		_credits_toggle_btn.text = "RESUME" if _credits_paused else "PAUSE"
+		SwUiTheme.style_button(_credits_toggle_btn, _credits_paused, false)
+
+func _open_credits_dialog() -> void:
+	show_credits_dialog(true)
+
+func _close_credits_dialog() -> void:
+	show_credits_dialog(false)
+
+func show_credits_dialog(vis: bool) -> void:
+	if _credits_overlay == null:
+		return
+	_credits_overlay.visible = vis
+	if vis:
+		_reset_credits_roll()
+	_sync_launch_dock_visibility()
+	call_deferred("_ensure_gamepad_focus")
+
 func set_update_dialog_preview(on: bool, sim_latest: String = "0.15.0") -> void:
 	_update_dialog_preview = on
 	if not on:
@@ -3806,6 +4210,18 @@ func _process(raw_delta: float) -> void:
 		if fs_now != _last_fs_state:
 			_sync_display_btn()
 	_sync_launch_dock_visibility()
+	if _credits_overlay != null and _credits_overlay.visible and _credits_scroll != null and not _credits_paused:
+		if _credits_user_hold > 0.0:
+			_credits_user_hold = maxf(0.0, _credits_user_hold - delta)
+			_credits_scroll_y = float(_credits_scroll.scroll_vertical)
+		else:
+			var vb_sc: VScrollBar = _credits_scroll.get_v_scroll_bar()
+			if vb_sc != null and vb_sc.max_value > vb_sc.page + 4.0:
+				var max_y: float = maxf(1.0, vb_sc.max_value - vb_sc.page)
+				_credits_scroll_y += delta * 34.0
+				if _credits_scroll_y > max_y + 28.0:
+					_credits_scroll_y = 0.0
+				_credits_scroll.scroll_vertical = int(clampf(_credits_scroll_y, 0.0, max_y))
 	if _launch_active:
 		if not _launch_preview_mode:
 			_launch_t += delta
@@ -4387,6 +4803,31 @@ class _SwUpdateHeader extends Control:
 		SwUiTheme.draw_crimson_glyph(self, Vector2(20.0, h - 9.0), 5.2)
 		draw_line(Vector2(34.0, h - 14.0), Vector2(34.0, h - 4.0), Color(1.0, 1.0, 1.0, 0.24), 1.0)
 		draw_string(font, Vector2(44.0, h - 5.5), "AUTOMATED RELEASE DISTRIBUTION  |  GS-V* CHANNEL", HORIZONTAL_ALIGNMENT_LEFT, int(w - 54.0), 10, SwUiTheme.TEXT_SOFT)
+
+
+class _SwCreditsHeader extends Control:
+	func _draw() -> void:
+		var w: float = size.x
+		var h: float = size.y
+		var font := ThemeDB.fallback_font
+		draw_rect(Rect2(0.0, 0.0, w, h), SwUiTheme.BG_MATTE, true)
+		draw_rect(Rect2(0.0, 0.0, 2.5, h), SwUiTheme.AMBER_ACCENT, true)
+		SwUiTheme.draw_aurebesh(self, Vector2(12.0, 6.0), "OMEGA SQUADRONS", 6.5, SwUiTheme.AUREBESH_SAND, 1.2)
+		draw_string(font, Vector2(12.0, 34.0), "CREDITS  |  OMEGA SQUADRONS", HORIZONTAL_ALIGNMENT_LEFT, int(w - 24.0), 16, SwUiTheme.AMBER_SOFT)
+		var div_y: float = h - 18.0
+		draw_line(Vector2(8.0, div_y), Vector2(w - 8.0, div_y), Color(1.0, 1.0, 1.0, 0.16), 1.0)
+		SwUiTheme.draw_crimson_glyph(self, Vector2(20.0, h - 9.0), 5.2)
+		draw_line(Vector2(34.0, h - 14.0), Vector2(34.0, h - 4.0), Color(1.0, 1.0, 1.0, 0.24), 1.0)
+		draw_string(font, Vector2(44.0, h - 5.5), "STAR WARS FAN PROJECT  |  CC BY 4.0 & PUBLIC DOMAIN CREDITS", HORIZONTAL_ALIGNMENT_LEFT, int(w - 54.0), 10, SwUiTheme.TEXT_SOFT)
+
+
+class _SwMenuIconGlyph extends Control:
+	var icon_kind: String = "music_note"
+	var icon_radius: float = 8.5
+	var icon_color: Color = SwUiTheme.AMBER_SOFT
+
+	func _draw() -> void:
+		_HudIcons.draw_hud_icon(self, icon_kind, size * 0.5, icon_radius, icon_color, 0)
 
 
 class _SwMenuIconBtn extends Button:

@@ -23,6 +23,7 @@ var _shared_overlay_layer: CanvasLayer = null
 var _pad_start_prev: Dictionary = {}
 var _theater: Dictionary = {}
 var _engaged: bool = false
+var _level_music_started: bool = false
 var _enemy_units: Array[Node3D] = []
 var _ally_units: Array[Node3D] = []
 var _all_bots: Array[AiSquadronShip] = []
@@ -45,6 +46,8 @@ const COCKPIT_LENS_SCR := preload("res://scripts/vfx/cockpit_lens_fx.gd")
 const STARSHIP_CRASH_SCR := preload("res://scripts/vfx/starship_crash_fx.gd")
 const STAR_WARS_WIPE_SCR := preload("res://scripts/ui/star_wars_wipe.gd")
 const EXTENDED_THEATERS_SCR := preload("res://scripts/world/extended_theaters.gd")
+const HOTH_BATTLE_SCR := preload("res://scripts/world/hoth_battle.gd")
+const WORLD_DEVASTATOR_BATTLE_SCR := preload("res://scripts/world/world_devastator_battle.gd")
 
 var _touch_controls: MobileTouchControls = null
 var _lens_fx: CockpitLensFX = null
@@ -72,6 +75,13 @@ var _jakku_aa_origins: Array[Vector3] = []
 var _jakku_aa_cd: float = 0.35
 var _jakku_t: float = 0.0
 var _mandalore_bombardment: MandaloreBombardment = null
+var _hoth_battle: Node3D = null
+var _hoth_orbital_tyrant: SquadronCapital = null
+var _calamari_battle: Node3D = null
+var _atollon_escaped: bool = false
+var _hoth_ast_shatter_cd: float = 4.5
+var _bespin_evac_node: Node3D = null
+var _death_star_port: ExtendedTheaters.ReactorCoreTarget = null
 var _starkiller_drain_t: float = 0.32
 var _starkiller_drain_stage: int = 1
 var _starkiller_preview_locked: bool = false
@@ -579,10 +589,11 @@ func _ready() -> void:
 	_arriving_live = SquadronState.arriving_from_hyperspace and not VRManager.is_vr_or_preview()
 	_theater = ShipCatalog.get_theater(SquadronState.selected_map_id)
 	var tid_m: String = str(_theater["id"])
-	var music_k: String = _pick_theater_music_key(tid_m)
+	_level_music_started = false
 	FlightAudio.set_hangar_ambience(false)
 	FlightAudio.set_audio_3d_parent(self)
-	FlightAudio.play_music("hangar" if SquadronState.explorer_mode else music_k, true, 0.85)
+	if not _arriving_live:
+		_start_level_music(0.85)
 	_mp_round_remaining = SquadronState.mp_round_seconds
 
 	_world_env = WorldEnvironment.new()
@@ -624,6 +635,9 @@ func _ready() -> void:
 			_hud.show_notice(msg, col, 4.5)
 		if _lens_fx != null:
 			_lens_fx.trigger_flare(col, 0.72, Vector2(0.5, 0.48), 0.75)
+	)
+	_ext_theater.connect("objective_ticket_delta", func(team_damaged: String, ticket_loss: int):
+		_apply_objective_ticket_delta(team_damaged, ticket_loss)
 	)
 
 	_hud = FlightHUD.new()
@@ -686,14 +700,22 @@ func _ready() -> void:
 		_player.spawn_pos = Vector3(0.0, 108.0, 410.0)
 		_player.position = _player.spawn_pos
 		_player.rotation_degrees = Vector3(-3.5, 0.0, 0.0)
+	elif tid_m == "hoth":
+		_player.spawn_pos = Vector3(0.0, 56.0, 480.0)
+		_player.position = _player.spawn_pos
+		_player.rotation_degrees = Vector3(-4.5, 0.0, 0.0)
+	elif tid_m == "mon_cala":
+		_player.spawn_pos = Vector3(0.0, 32.0, 430.0)
+		_player.position = _player.spawn_pos
+		_player.rotation_degrees = Vector3(-5.0, 0.0, 0.0)
 	else:
 		_player.spawn_pos = Vector3(0.0, 125.0, 420.0)
 		_player.position = _player.spawn_pos
 	add_child(_player)
 	_player.setup(SquadronState.selected_ship_id, SquadronState.selected_faction, _vfx)
 	var is_orb_t: bool = bool(_theater.get("orbital", false))
-	var is_wat_t: bool = (tid_m == "kamino" or tid_m == "scarif")
-	var flr_y_t: float = -175.0 if tid_m == "kamino" else (-171.0 if tid_m == "scarif" else (-14.0 if tid_m == "death_star" else (-132.0 if tid_m == "mandalore" else -135.0)))
+	var is_wat_t: bool = (tid_m == "kamino" or tid_m == "scarif" or tid_m == "mon_cala")
+	var flr_y_t: float = -175.0 if (tid_m == "kamino" or tid_m == "mon_cala") else (-171.0 if tid_m == "scarif" else (-14.0 if tid_m == "death_star" else (-132.0 if tid_m == "mandalore" else -135.0)))
 	_player.set_crash_fx(_crash_fx, is_orb_t, flr_y_t, is_wat_t)
 	_apply_theater_map_bounds(_player, tid_m, flr_y_t)
 	_player.set_atmo_bank_enabled(not is_orb_t)
@@ -703,6 +725,7 @@ func _ready() -> void:
 	_player.respawn_choice_needed.connect(_on_player_respawn_choice_needed)
 	_player.hud_notice.connect(func(msg: String, col: Color, dur: float): _hud.show_notice(msg, col, dur))
 	_player.bolt_emitted.connect(_on_player_bolt_emitted)
+	_player.tow_cable_requested.connect(_on_tow_cable_requested)
 	_vfx.register_target(_player)
 
 	_vulture_perches = VulturePerchController.new()
@@ -720,7 +743,7 @@ func _ready() -> void:
 	_player.set_enemy_targets(_enemy_units)
 	_seed_cinematic_laser_fire()
 
-	if tid_m == "scarif" or tid_m == "bespin_sunset" or tid_m == "bespin_day" or tid_m == "hoth" or tid_m == "geonosis" or tid_m == "mandalore" or tid_m == "kamino" or tid_m == "umbara" or tid_m == "jakku":
+	if tid_m == "scarif" or tid_m == "bespin_sunset" or tid_m == "bespin_day" or tid_m == "hoth" or tid_m == "geonosis" or tid_m == "mandalore" or tid_m == "kamino" or tid_m == "umbara" or tid_m == "jakku" or tid_m == "mon_cala":
 		_atmo_transition = AtmosphereTransition.new()
 		add_child(_atmo_transition)
 		_atmo_transition.setup(_world_env, _key_sun, _fill, _player, _surface_root, tid_m, _orbital_root, tid_m == "scarif")
@@ -736,9 +759,15 @@ func _ready() -> void:
 		SquadronState.arriving_from_hyperspace = false
 		_hyperspace_arrival = HYPERSPACE_ARRIVAL_SCR.new()
 		add_child(_hyperspace_arrival)
+		if _hyperspace_arrival.has_signal("arrival_exited_hyperspace"):
+			_hyperspace_arrival.connect("arrival_exited_hyperspace", func():
+				_start_level_music(1.25)
+			)
 		if _hyperspace_arrival.has_method("set_world_ready"):
 			_hyperspace_arrival.call("set_world_ready", _pending_col_jobs.is_empty() and _pending_bot_spawns.is_empty())
 		_hyperspace_arrival.call("start_arrival", _player, tid_m, SquadronState.selected_faction, SquadronState.selected_era, bool(_theater.get("orbital", false)))
+	elif not _level_music_started:
+		_start_level_music(0.85)
 
 	_hud.set_explorer_status(SquadronState.explorer_mode, _engaged)
 	_hud.visible = not VRManager.is_vr_or_preview()
@@ -760,7 +789,7 @@ func _apply_theater_map_bounds(pl: PlayerStarfighter, tid_m: String, flr_y: floa
 	if pl == null:
 		return
 	if tid_m == "death_star":
-		pl.set_map_bounds(Vector3(-880.0, -4.0, -1760.0), Vector3(880.0, 680.0, 560.0), Vector3(0.0, 125.0, -700.0))
+		pl.set_map_bounds(Vector3(-880.0, -4.0, -2240.0), Vector3(880.0, 680.0, 560.0), Vector3(0.0, 125.0, -900.0))
 	else:
 		pl.set_map_bounds(Vector3(-2800.0, flr_y + 10.0, -3400.0), Vector3(2800.0, 4800.0, 2400.0), Vector3(0.0, 160.0, -500.0))
 
@@ -789,7 +818,7 @@ func _setup_splitscreen_player2_and_viewports(tid_m: String) -> void:
 		_player2.rotation_degrees = _player.rotation_degrees
 	add_child(_player2)
 	_player2.setup(p2_ship, p2_fac, _vfx)
-	var flr_y_p2: float = -175.0 if tid_m == "kamino" else (-171.0 if tid_m == "scarif" else (-14.0 if tid_m == "death_star" else (-132.0 if tid_m == "mandalore" else -135.0)))
+	var flr_y_p2: float = -175.0 if (tid_m == "kamino" or tid_m == "mon_cala") else (-171.0 if tid_m == "scarif" else (-14.0 if tid_m == "death_star" else (-132.0 if tid_m == "mandalore" else -135.0)))
 	_apply_theater_map_bounds(_player2, tid_m, flr_y_p2)
 	_player2.set_atmo_bank_enabled(not bool(_theater.get("orbital", false)))
 	_player2.player_damaged.connect(func(_d: float):
@@ -976,23 +1005,20 @@ func _update_mobile_drs(delta: float) -> void:
 		_mobile_drs_cooldown = 6.0
 
 func _pick_theater_music_key(tid_m: String) -> String:
-	if tid_m == "atollon":
-		return "thrawn"
-	elif tid_m == "endor_executor":
-		return "endor"
-	elif tid_m == "hoth":
-		return "hoth"
-	elif tid_m == "death_star" or tid_m == "starkiller_base":
-		return "death_star"
-	elif tid_m == "scarif" or tid_m == "supremacy_dqar":
-		return "scarif"
-	elif tid_m == "exegol" or tid_m == "star_forge" or tid_m == "mustafar" or tid_m == "umbara" or tid_m == "vong_coruscant":
-		return "dark_armada"
-	elif tid_m == "bespin_sunset" or tid_m == "bespin_day" or tid_m == "geonosis" or tid_m == "mandalore" or tid_m == "kamino" or tid_m == "jakku" or tid_m == "tatooine":
-		return "battle"
 	if SquadronState.selected_ship_id == "clawcraft" and bool(_theater.get("orbital", true)):
-		return "thrawn"
-	return "space"
+		return "bach_toccata_fugue"
+	return FlightAudio.get_theater_music_id(tid_m)
+
+func _start_level_music(fade_sec: float = 1.0) -> void:
+	if _level_music_started or _round_over:
+		return
+	_level_music_started = true
+	var tid_m: String = str(_theater.get("id", ""))
+	if SquadronState.explorer_mode and not _engaged:
+		FlightAudio.play_theater_music(tid_m, true, fade_sec)
+	else:
+		var cid: String = _pick_theater_music_key(tid_m)
+		FlightAudio.play_music(cid, true, fade_sec)
 
 func _on_player_intervened() -> void:
 	_hud.notify_hit_confirm()
@@ -1004,6 +1030,7 @@ func _on_player_intervened() -> void:
 		if is_instance_valid(u):
 			u.set("neutral_observer", false)
 	_hud.set_explorer_status(true, true)
+	_level_music_started = true
 	FlightAudio.play_music(_pick_theater_music_key(str(_theater["id"])), true, 1.0)
 
 func _add_hero_wingman(ship_id: String, pos: Vector3, rot_deg: Vector3, extent_mul: float = 1.0, parent_node: Node3D = null) -> Node3D:
@@ -1329,20 +1356,39 @@ func _build_theater_world() -> void:
 				"sun_tint": Color(1.0, 0.90, 0.64),
 				"haze": Color(0.95, 0.66, 0.36),
 				"sun_dir": bsun_dir,
-				"coverage": 0.68,
-				"density_mult": 0.024,
-				"base_deck_y": -110.0,
+				"box_center": Vector3(0.0, 260.0, -780.0),
+				"box_size": Vector3(9600.0, 1420.0, 9600.0),
+				"coverage": 0.66,
+				"density_mult": 0.022,
+				"base_deck_y": -115.0,
+				"tower_canyon_strength": 1.0,
+				"canyon_half_w": 560.0,
+				"godray_strength": 0.44,
+				"tunnel_arch_strength": 0.92,
+				"arch_a_pos": Vector3(-470.0, 195.0, -240.0),
+				"arch_b_pos": Vector3(490.0, 225.0, -560.0),
+				"hero_clear_pos": Vector3(0.0, 120.0, -1120.0),
+				"hero_clear_radius": 700.0,
 			}, 7)
 			_surface_root.add_child(vol_banks)
 			var city := _make_cloud_platform(620.0, 2200.0, Color(0.92, 0.91, 0.90), true)
-			city.position = Vector3(0.0, 120.0, -1480.0)
+			city.position = Vector3(0.0, 120.0, -1120.0)
 			_surface_root.add_child(city)
-			var plat_l := _make_cloud_platform(160.0, 900.0, Color(0.88, 0.87, 0.86), false)
-			plat_l.position = Vector3(-780.0, 52.0, -1080.0)
+			# Flanking AAA Tibanna Gas Refineries glowing in the golden Bespin sunset
+			var plat_l := _make_tibanna_gas_mine(285.0, 24.0)
+			plat_l.name = "TibannaGasMine_SunsetWest"
+			plat_l.position = Vector3(-740.0, 52.0, -720.0)
 			_surface_root.add_child(plat_l)
-			var plat_r := _make_cloud_platform(148.0, 820.0, Color(0.88, 0.87, 0.86), false)
-			plat_r.position = Vector3(760.0, 44.0, -980.0)
+			var plat_r := _make_tibanna_gas_mine(270.0, -48.0)
+			plat_r.name = "TibannaGasMine_SunsetEast"
+			plat_r.position = Vector3(760.0, 44.0, -660.0)
 			_surface_root.add_child(plat_r)
+			# Platform 327 Evacuation Transport ascending out of Cloud City at sunset
+			if ResourceLoader.exists("res://assets/fotg/gr75.glb"):
+				_bespin_evac_node = ShipCatalog.instantiate_glb("res://assets/fotg/gr75.glb", 92.0, 162.0, false)
+				_bespin_evac_node.name = "Platform327EvacTransport"
+				_bespin_evac_node.position = Vector3(-165.0, 175.0, -620.0)
+				_surface_root.add_child(_bespin_evac_node)
 			_spawn_distant_skybox_fleet(_surface_root, "BespinSunsetISD", [
 				["res://assets/fotg/isd.glb", 1480.0, Vector3(-1920.0, 560.0, -3650.0), Vector3(2.0, 32.0, -3.0)],
 				["res://assets/fotg/isd.glb", 1620.0, Vector3(1780.0, 720.0, -4250.0), Vector3(3.0, -46.0, 4.0)],
@@ -1360,36 +1406,83 @@ func _build_theater_world() -> void:
 		"bespin_day":
 			var bday_dir := Vector3(-0.36, 0.34, -0.87).normalized()
 			var dclouds := CinemaFX.build_cloud_sea(
-				11800.0, Color(1.0, 0.96, 0.80), Color(0.84, 0.72, 0.52), Color(0.46, 0.34, 0.28), Color(1.0, 0.96, 0.80), bday_dir
+				11800.0, Color(1.0, 0.99, 0.96), Color(0.84, 0.86, 0.91), Color(0.48, 0.54, 0.66), Color(1.0, 0.98, 0.94), bday_dir
 			)
 			dclouds.position = Vector3(0.0, -345.0, -900.0)
 			_surface_root.add_child(dclouds)
 			var vol_day := CinemaFX.build_volumetric_cloud_banks({
-				"top": Color(1.0, 0.99, 0.93),
-				"mid": Color(0.90, 0.82, 0.68),
-				"shadow": Color(0.56, 0.50, 0.48),
-				"sun_tint": Color(1.0, 0.97, 0.88),
-				"haze": Color(0.96, 0.90, 0.78),
+				"top": Color(1.0, 0.99, 0.97),
+				"mid": Color(0.88, 0.90, 0.95),
+				"shadow": Color(0.54, 0.62, 0.76),
+				"sun_tint": Color(1.0, 0.97, 0.92),
+				"haze": Color(0.82, 0.88, 0.96),
 				"sun_dir": bday_dir,
-				"coverage": 0.66,
-				"density_mult": 0.022,
-				"base_deck_y": -110.0,
+				"box_center": Vector3(0.0, 20.0, -720.0),
+				"box_size": Vector3(9200.0, 560.0, 9200.0),
+				"coverage": 0.44,
+				"density_mult": 0.014,
+				"base_deck_y": -145.0,
+				"tower_canyon_strength": 0.84,
+				"canyon_half_w": 760.0,
+				"godray_strength": 0.24,
+				"layered_sky_strength": 0.0,
+				"tunnel_arch_strength": 0.48,
+				"arch_a_pos": Vector3(680.0, 140.0, -240.0),
+				"arch_b_pos": Vector3(-720.0, 165.0, -680.0),
+				"hero_clear_pos": Vector3(260.0, 180.0, -1520.0),
+				"hero_clear_radius": 1200.0,
 			}, 19)
 			_surface_root.add_child(vol_day)
-			var dcity := _make_cloud_platform(620.0, 2200.0, Color(0.93, 0.92, 0.91), true)
-			dcity.position = Vector3(80.0, 120.0, -1480.0)
-			_surface_root.add_child(dcity)
-			var dplat_l := _make_cloud_platform(160.0, 900.0, Color(0.89, 0.88, 0.87), false)
-			dplat_l.position = Vector3(-760.0, 52.0, -1080.0)
-			_surface_root.add_child(dplat_l)
-			var dplat_r := _make_cloud_platform(148.0, 820.0, Color(0.89, 0.88, 0.87), false)
-			dplat_r.position = Vector3(780.0, 44.0, -980.0)
-			_surface_root.add_child(dplat_r)
+			# Cloud City floats majestically ONLY in the distant daytime azure skybox above the white cumulus deck
+			_spawn_skybox_cloud_city(
+				_surface_root,
+				Vector3(1060.0, 820.0, -4350.0),
+				2780.0,
+				2450.0,
+				Color(0.70, 0.82, 0.95),
+				0.22,
+				0.20,
+				0.96
+			)
+			# Playable Bespin Tibanna Gas Mining Complex (5 AAA Blender Refineries woven through cloud canyons)
+			var tibanna_specs := [
+				["TibannaGasMine_0", Vector3(-340.0, 54.0, -520.0), 280.0, 18.0],
+				["TibannaGasMine_1", Vector3(560.0, 74.0, -1040.0), 305.0, -42.0],
+				["TibannaGasMine_2", Vector3(-125.0, 22.0, -1420.0), 265.0, 64.0],
+				["TibannaGasMine_3", Vector3(-940.0, 128.0, -1080.0), 245.0, 112.0],
+				["TibannaGasMine_4", Vector3(960.0, 24.0, -480.0), 235.0, -85.0],
+			]
+			for tms in tibanna_specs:
+				var mine := _make_tibanna_gas_mine(float(tms[2]), float(tms[3]))
+				mine.name = str(tms[0])
+				mine.position = tms[1] as Vector3
+				_surface_root.add_child(mine)
+			# Imperial Occupation Raid: 3 Destructible Tibanna Gas Extractor Cores atop the primary Refineries
+			for t_silo in [
+				["TibannaSiloWest", "WEST TIBANNA REFINERY CORE", Vector3(-340.0, 134.0, -520.0)],
+				["TibannaSiloEast", "EAST TIBANNA REFINERY CORE", Vector3(560.0, 162.0, -1040.0)],
+				["TibannaSiloNorth", "NORTH TIBANNA REFINERY CORE", Vector3(-125.0, 98.0, -1420.0)],
+			]:
+				var silo := ExtendedTheaters.ReactorCoreTarget.new()
+				silo.name = str(t_silo[0])
+				_surface_root.add_child(silo)
+				silo.position = t_silo[2] as Vector3
+				silo.setup_core(str(t_silo[1]), "empire", 260.0, 32.0, Color(1.0, 0.62, 0.20), _vfx, false, false)
+				silo.core_destroyed.connect(func(sn: String, wp: Vector3):
+					if _hud != null:
+						_hud.show_notice("%s DESTROYED - TIBANNA SUPPLY CUT!" % sn, Color(1.0, 0.72, 0.24), 3.6)
+					_apply_objective_ticket_delta("empire", 20)
+					if _vfx != null:
+						_vfx.spawn_explosion(wp, 7.2, Color(1.0, 0.56, 0.14), true)
+				)
+				_enemy_units.append(silo)
+				_extra_subsystems.append(silo)
+				_radar_contacts.append({"node": silo, "team": "capital"})
+			_add_hero_wingman("lambda", Vector3(-165.0, 142.0, -240.0), Vector3(0.0, 152.0, 0.0), 1.1, _surface_root)
 			_spawn_distant_skybox_fleet(_surface_root, "BespinDayISD", [
-				["res://assets/fotg/isd.glb", 1460.0, Vector3(-1860.0, 620.0, -3720.0), Vector3(2.0, 28.0, -2.0)],
-				["res://assets/fotg/isd.glb", 1640.0, Vector3(1840.0, 780.0, -4320.0), Vector3(3.0, -44.0, 3.0)],
-				["res://assets/fotg/isd.glb", 1220.0, Vector3(-280.0, 460.0, -3450.0), Vector3(1.0, 18.0, -2.0)],
-			], Color(0.92, 0.82, 0.62), 0.54, 0.44, 0.76)
+				["res://assets/fotg/isd.glb", 1480.0, Vector3(-1940.0, 880.0, -4050.0), Vector3(2.0, 30.0, -2.0)],
+				["res://assets/fotg/isd.glb", 1360.0, Vector3(-520.0, 1120.0, -4680.0), Vector3(1.0, 22.0, -2.0)],
+			], Color(0.76, 0.84, 0.94), 0.44, 0.36, 0.80)
 			_add_hero_wingman("xwing", Vector3(64.0, 110.0, 235.0), Vector3(-6.0, -16.0, 24.0), 1.0, _surface_root)
 			_add_hero_wingman("tie_fighter", Vector3(-68.0, 152.0, 185.0), Vector3(10.0, 156.0, -24.0), 1.0, _surface_root)
 			_add_hero_wingman("tie_interceptor", Vector3(92.0, 168.0, 145.0), Vector3(8.0, -162.0, 22.0), 1.0, _surface_root)
@@ -1399,102 +1492,115 @@ func _build_theater_world() -> void:
 				_vfx.fire_bolt(tb_o, tb_d, 380.0, Color(0.20, 1.0, 0.34), 2.8, 2.0, "empire", 0.0, false)
 			_vfx.spawn_explosion(Vector3(175.0, 225.0, -340.0), 6.2, Color(1.0, 0.62, 0.16))
 		"hoth":
+			# --- SURFACE WORLD (Episode V Echo Base AAA Redesign: 8,400m Glacial Valley, DSS-02, v-150 Ion Cannon, Trenches, IK AT-ATs & Tow-Cable) ---
 			var snow_mat: ShaderMaterial = CinemaFX.make_aaa_terrain_material(
 				"snow", Color(0.86, 0.91, 0.97), Color(0.32, 0.38, 0.48), Color(0.62, 0.78, 0.94), 0.0055
 			)
 			var snow: MeshInstance3D = _build_sculpted_aaa_terrain(
-				"HothSnowPlains", 5200.0, 104, 56, Vector2(0.0, -300.0), Callable(self, "_sample_hoth_snow_y"), snow_mat, 32.0
+				"HothSnowPlains", 8400.0, 128, 72, Vector2(0.0, -320.0), Callable(self, "_sample_hoth_snow_y"), snow_mat, 38.0
 			)
 			_surface_root.add_child(snow)
 			var hoth_prof := CinemaFX.get_theater_profile("hoth")
-			# Shift twin Hoth moons ~32 deg in azimuth away from skybox Star Destroyers so ships never overlap moons.
 			if _world_env != null and _world_env.environment != null and _world_env.environment.sky != null:
 				var h_sm: ShaderMaterial = _world_env.environment.sky.sky_material as ShaderMaterial
 				if h_sm != null:
 					h_sm.set_shader_parameter("atmo_moon_dir", Vector3(0.635, 0.295, -0.713).normalized())
 					h_sm.set_shader_parameter("atmo_moon2_dir", Vector3(0.515, 0.415, -0.750).normalized())
+			# Imperial Death Squadron blockade in high polar sky (ZERO Home One!)
 			_surface_root.add_child(CinemaFX.build_skybox_battle("hoth", "gcw", hoth_prof.get("sun_dir", Vector3(-0.42, 0.28, -0.86)), hoth_prof.get("fog_col", Color(0.84, 0.92, 0.99))))
-			_spawn_distant_skybox_fleet(_surface_root, "HothISD", [
-				["res://assets/fotg/isd.glb", 1850.0, Vector3(-1640.0, 1180.0, -3650.0), Vector3(6.0, 26.0, -4.0)],
-				["res://assets/fotg/isd.glb", 1980.0, Vector3(820.0, 1280.0, -4350.0), Vector3(5.0, -34.0, 5.0)],
-			], Color(0.76, 0.85, 0.96), 0.62, 0.45, 0.76)
-			var ridge_specs: Array = [
-				[Vector3(-760, -52, -820), 1240.0, 22.0],
-				[Vector3(800, -42, -800), 1300.0, -35.0],
-				[Vector3(-40, -28, -1180), 1560.0, 8.0],
-			]
-			for rs in ridge_specs:
-				var ridge := ShipCatalog.instantiate_glb("res://assets/env/alpine_glarus.glb", float(rs[1]), float(rs[2]))
-				ShipCatalog.apply_albedo_skin(ridge, "res://assets/terrain/hoth_snow.jpg", Color(0.56, 0.64, 0.76))
-				ridge.position = rs[0]
-				_surface_root.add_child(ridge)
-			var gen := ShipCatalog.instantiate_glb("res://assets/og/imp_shield_gen.glb", 170.0, 18.0)
-			gen.position = Vector3(-255.0, -68.0, 85.0)
-			_surface_root.add_child(gen)
-			var atat_specs: Array = [
-				[Vector3(-235.0, -26.0, -135.0), 185.0],
-				[Vector3(235.0, -24.0, -170.0), 188.0],
-				[Vector3(-115.0, -28.0, -350.0), 176.0],
-				[Vector3(145.0, -24.0, -410.0), 176.0],
-			]
-			for i in range(atat_specs.size()):
-				var at_unit := _GroundTargetUnit.new()
-				at_unit.display_name = "AT-AT WALKER %d" % (i + 1)
-				at_unit.faction = "empire"
-				at_unit.hp = 240.0
-				at_unit.max_hp = 240.0
-				at_unit.hit_radius = 44.0
-				at_unit._vfx = _vfx
-				at_unit._fire_cd = randf_range(0.8, 2.2)
-				at_unit.position = atat_specs[i][0]
-				var atat_mdl := ShipCatalog.instantiate_glb("res://assets/fotg/atat.glb", float(atat_specs[i][1]), 180.0)
-				_tint_hull_materials(atat_mdl, Color(0.56, 0.60, 0.66), 0.58, 0.42)
-				at_unit.add_child(atat_mdl)
-				at_unit.destroyed.connect(_on_ground_unit_destroyed)
-				_surface_root.add_child(at_unit)
-				CollisionBaker.attach_mesh_colliders(at_unit, 2, true, 3.0)
-				_vfx.register_target(at_unit)
-				_enemy_units.append(at_unit)
-				_radar_contacts.append({"node": at_unit, "team": "enemy"})
-			# Fiery orange snow-impact spark bursts kicking up around AT-AT feet
-			var h_spark_mm := MultiMesh.new()
-			h_spark_mm.transform_format = MultiMesh.TRANSFORM_3D
-			var h_sbm := BoxMesh.new(); h_sbm.size = Vector3(0.9, 0.9, 12.0)
-			h_spark_mm.mesh = h_sbm
-			h_spark_mm.instance_count = atat_specs.size() * 6
-			var h_rng := RandomNumberGenerator.new(); h_rng.seed = 1980
-			var hs_idx := 0
-			for asp in atat_specs:
-				var foot_c: Vector3 = (asp[0] as Vector3) + Vector3(h_rng.randf_range(-18.0, 18.0), -64.0, h_rng.randf_range(-16.0, 16.0))
-				_vfx.spawn_explosion(foot_c, 2.8, Color(1.0, 0.56, 0.14))
-				for _si in range(6):
-					var sdir := Vector3(h_rng.randf_range(-1.0, 1.0), h_rng.randf_range(0.35, 1.25), h_rng.randf_range(-1.0, 1.0)).normalized()
-					var sb := Basis().looking_at(sdir, Vector3.UP)
-					h_spark_mm.set_instance_transform(hs_idx, Transform3D(sb, foot_c + sdir * h_rng.randf_range(4.0, 16.0)))
-					hs_idx += 1
-			var h_smat := StandardMaterial3D.new()
-			h_smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-			h_smat.albedo_color = Color(1.0, 0.64, 0.18)
-			h_smat.emission_enabled = true
-			h_smat.emission = Color(1.0, 0.54, 0.12)
-			h_smat.emission_energy_multiplier = 5.5
-			var h_smmi := MultiMeshInstance3D.new()
-			h_smmi.name = "HothSnowImpactSparks"
-			h_smmi.multimesh = h_spark_mm
-			h_smmi.material_override = h_smat
-			h_smmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			_surface_root.add_child(h_smmi)
+			# Proposal B + D: 3-Altitude Polar Stratified Clouds + 2 Snow-Lit Fly-Through Cloud Arches
+			_surface_root.add_child(CinemaFX.build_sky_cumulus_layer({
+				"top": Color(0.96, 0.98, 1.0),
+				"mid": Color(0.76, 0.85, 0.95),
+				"shadow": Color(0.42, 0.52, 0.66),
+				"sun_tint": Color(1.0, 0.96, 0.90),
+				"haze": Color(0.84, 0.92, 0.99),
+				"sun_dir": hoth_prof.get("sun_dir", Vector3(-0.42, 0.28, -0.86)),
+				"box_center": Vector3(0.0, 480.0, -480.0),
+				"box_size": Vector3(9600.0, 740.0, 9600.0),
+				"opacity": 0.84,
+				"coverage": 0.58,
+				"density_mult": 0.014,
+				"storm_darkening": 0.14,
+				"layered_sky_strength": 1.0,
+				"godray_strength": 0.42,
+				"tunnel_arch_strength": 0.58,
+				"arch_a_pos": Vector3(-420.0, 245.0, -140.0),
+				"arch_b_pos": Vector3(430.0, 285.0, -560.0),
+				"hero_clear_pos": Vector3(0.0, 120.0, -860.0),
+				"hero_clear_radius": 420.0,
+				"hero_clear_strength": 0.72,
+			}, 83))
+
+			# --- ORBITAL WORLD (Seamless Surface-to-Orbit Death Squadron Blockade!) ---
+			var p_fac_h: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
+			var h_exec := SquadronCapital.new()
+			h_exec.defer_collision_bake = _arriving_live
+			h_exec.position = Vector3(240.0, 1760.0, -1420.0)
+			_orbital_root.add_child(h_exec)
+			h_exec.setup("SSD Executor", "res://assets/fotg/executor.glb", "empire", 2400.0, _vfx, -24.0)
+			if _arriving_live:
+				_deferred_cap_colliders.append(h_exec)
+			h_exec.neutral_observer = SquadronState.explorer_mode
+			h_exec.subsystem_destroyed.connect(_on_cap_subsystem_destroyed)
+			h_exec.capital_destroyed.connect(_on_cap_destroyed)
+			_radar_contacts.append({"node": h_exec, "team": "capital"})
+
+			_hoth_orbital_tyrant = SquadronCapital.new()
+			_hoth_orbital_tyrant.defer_collision_bake = _arriving_live
+			_hoth_orbital_tyrant.position = Vector3(-520.0, 1620.0, -680.0)
+			_orbital_root.add_child(_hoth_orbital_tyrant)
+			_hoth_orbital_tyrant.setup("ISD Tyrant", "res://assets/fotg/isd.glb", "empire", 880.0, _vfx, 18.0)
+			if _arriving_live:
+				_deferred_cap_colliders.append(_hoth_orbital_tyrant)
+			_hoth_orbital_tyrant.neutral_observer = SquadronState.explorer_mode
+			_hoth_orbital_tyrant.subsystem_destroyed.connect(_on_cap_subsystem_destroyed)
+			_hoth_orbital_tyrant.capital_destroyed.connect(_on_cap_destroyed)
+			if p_fac_h != "empire":
+				_enemy_units.append(_hoth_orbital_tyrant)
+				_enemy_units.append_array(_hoth_orbital_tyrant.get_alive_subsystems())
+				_enemy_caps.append(_hoth_orbital_tyrant)
+			_radar_contacts.append({"node": _hoth_orbital_tyrant, "team": "capital"})
+
+			var h_aveng := SquadronCapital.new()
+			h_aveng.defer_collision_bake = _arriving_live
+			h_aveng.position = Vector3(640.0, 1660.0, -760.0)
+			_orbital_root.add_child(h_aveng)
+			h_aveng.setup("ISD Avenger", "res://assets/fotg/isd.glb", "empire", 840.0, _vfx, -32.0)
+			if _arriving_live:
+				_deferred_cap_colliders.append(h_aveng)
+			h_aveng.neutral_observer = SquadronState.explorer_mode
+			_radar_contacts.append({"node": h_aveng, "team": "capital"})
+
+			_hoth_battle = HOTH_BATTLE_SCR.new()
+			_surface_root.add_child(_hoth_battle)
+			_hoth_battle.notice_requested.connect(func(msg: String, col: Color, dur: float):
+				if _hud != null:
+					_hud.show_notice(msg, col, dur)
+			)
+			_hoth_battle.ticket_delta_requested.connect(func(team_d: String, d_val: int):
+				_apply_objective_ticket_delta(team_d, abs(d_val))
+			)
+			_hoth_battle.setup(
+				_surface_root,
+				_vfx,
+				Callable(self, "_sample_hoth_snow_y"),
+				_player,
+				_ally_units,
+				_enemy_units,
+				_radar_contacts,
+				p_fac_h,
+				SquadronState.explorer_mode,
+				_hoth_orbital_tyrant
+			)
 			_weather_gpu = CinemaFX.build_weather_particles("snow")
 			_surface_root.add_child(_weather_gpu)
-			_vfx.spawn_explosion(Vector3(-215.0, -72.0, -135.0), 3.6, Color(1.0, 0.58, 0.16))
-			_vfx.spawn_explosion(Vector3(215.0, -68.0, -170.0), 3.8, Color(1.0, 0.54, 0.14))
-			_vfx.spawn_explosion(Vector3(-90.0, -18.0, -195.0), 3.4, Color(1.0, 0.56, 0.14))
-			_vfx.spawn_explosion(Vector3(120.0, -12.0, -250.0), 3.8, Color(1.0, 0.50, 0.12))
 			_surface_root.add_child(CinemaFX.build_smoke_plumes(
-				[Vector3(-215.0, -72.0, -135.0), Vector3(215.0, -68.0, -170.0)],
+				[Vector3(-190.0, _sample_hoth_snow_y(-190.0, -240.0) + 4.0, -240.0), Vector3(210.0, _sample_hoth_snow_y(210.0, -280.0) + 4.0, -280.0)],
 				Color(0.24, 0.28, 0.34), Color(0.68, 0.74, 0.80), Color(1.0, 0.54, 0.16)
 			))
-			_add_hero_wingman("snowspeeder", Vector3(68.0, 148.0, 210.0), Vector3(-6.0, -18.0, 26.0), 1.0, _surface_root)
+			_add_hero_wingman("snowspeeder", Vector3(44.0, 62.0, 390.0), Vector3(-4.0, -12.0, 18.0), 1.0, _surface_root)
+			_add_hero_wingman("snowspeeder", Vector3(-48.0, 58.0, 365.0), Vector3(-3.0, 10.0, -14.0), 1.0, _surface_root)
 		"scarif":
 			# --- SURFACE WORLD (Rogue One Archipelago, Bathymetry Lagoons, AT-ACT & AT-ST Walkers) ---
 			_scarif_walkers.clear()
@@ -1515,6 +1621,30 @@ func _build_theater_world() -> void:
 			var sky_bat_scar := CinemaFX.build_skybox_battle("scarif", "gcw", scar_prof.get("sun_dir", Vector3(-0.32, 0.44, -0.84)), scar_prof.get("fog_col", Color(0.68, 0.88, 0.98)))
 			_surface_root.add_child(sky_bat_scar)
 			_scarif_skybox_gate = sky_bat_scar.find_child("SkyboxScarifShieldGate", true, false) as Node3D
+			# Proposal B + D: 3-altitude sunlit tropical sky (coastal mist + cumulus islands w/ Cloud Wells + high cirrus) & 2 coastal cloud arches
+			var scar_clouds := CinemaFX.build_sky_cumulus_layer({
+				"top": Color(1.0, 0.99, 0.96),
+				"mid": Color(0.84, 0.91, 0.97),
+				"shadow": Color(0.46, 0.58, 0.72),
+				"sun_tint": Color(1.0, 0.95, 0.84),
+				"haze": Color(0.68, 0.88, 0.98),
+				"sun_dir": scar_prof.get("sun_dir", Vector3(-0.32, 0.44, -0.84)),
+				"box_center": Vector3(0.0, 440.0, -520.0),
+				"box_size": Vector3(9400.0, 740.0, 9400.0),
+				"opacity": 0.88,
+				"coverage": 0.62,
+				"density_mult": 0.015,
+				"storm_darkening": 0.05,
+				"layered_sky_strength": 1.0,
+				"godray_strength": 0.45,
+				"tunnel_arch_strength": 0.68,
+				"arch_a_pos": Vector3(-340.0, 235.0, -340.0),
+				"arch_b_pos": Vector3(365.0, 275.0, -640.0),
+				"hero_clear_pos": Vector3(0.0, 120.0, -1080.0),
+				"hero_clear_radius": 440.0,
+				"hero_clear_strength": 0.68,
+			}, 73)
+			_surface_root.add_child(scar_clouds)
 
 			_build_scarif_architecture()
 			_build_scarif_tropical_foliage()
@@ -1616,6 +1746,22 @@ func _build_theater_world() -> void:
 			var geo_fog: Color = geo_prof.get("fog_col", Color(0.86, 0.70, 0.36))
 			_surface_root.add_child(CinemaFX.build_skybox_battle("geonosis", "clone_wars", geo_sun, geo_fog))
 			_surface_root.add_child(CinemaFX.build_sandstorm(geo_sun, geo_fog, 99))
+			_surface_root.add_child(CinemaFX.build_sky_cumulus_layer({
+				"top": Color(0.98, 0.86, 0.66),
+				"mid": Color(0.84, 0.64, 0.42),
+				"shadow": Color(0.46, 0.30, 0.22),
+				"sun_tint": Color(1.0, 0.88, 0.64),
+				"haze": geo_fog,
+				"sun_dir": geo_sun,
+				"box_center": Vector3(0.0, 560.0, -550.0),
+				"box_size": Vector3(9400.0, 620.0, 9400.0),
+				"opacity": 0.72,
+				"coverage": 0.56,
+				"density_mult": 0.013,
+				"storm_darkening": 0.16,
+				"layered_sky_strength": 1.0,
+				"godray_strength": 0.36,
+			}, 109))
 
 			var rock_tint := Color(0.92, 0.78, 0.64)
 			var t1 := ShipCatalog.instantiate_glb("res://assets/env/geonosis_temple.glb", 440.0, 28.0)
@@ -1978,12 +2124,45 @@ func _build_theater_world() -> void:
 					add_child(plate)
 			_build_death_star_trench_greebles()
 			_build_death_star_horizon_shell()
-			_spawn_distant_skybox_fleet(self, "DeathStarISD", [
-				["res://assets/fotg/isd.glb", 1320.0, Vector3(-1950.0, 1180.0, -3420.0), Vector3(6.0, 34.0, -6.0)],
-				["res://assets/fotg/isd.glb", 1240.0, Vector3(2120.0, 1040.0, -3780.0), Vector3(4.0, -28.0, 5.0)],
-			], Color(0.16, 0.18, 0.24), 0.44, 0.44, 0.66)
+			# Episode IV Climax: Recessed Destructible Thermal Exhaust Port at Trench Terminus (Z = -2060)!
+			_death_star_port = ExtendedTheaters.ReactorCoreTarget.new()
+			_death_star_port.name = "DeathStarThermalExhaustPort"
+			_death_star_port.position = Vector3(0.0, 10.0, -2060.0)
+			add_child(_death_star_port)
+			_death_star_port.setup_core("THERMAL EXHAUST PORT", "empire", 300.0, 34.0, Color(1.0, 0.44, 0.12), _vfx, false, true)
+			var vent_collar := MeshInstance3D.new()
+			var vc_m := CylinderMesh.new()
+			vc_m.top_radius = 12.0
+			vc_m.bottom_radius = 14.5
+			vc_m.height = 6.0
+			vc_m.radial_segments = 24
+			var vc_mat := StandardMaterial3D.new()
+			vc_mat.albedo_color = Color(0.32, 0.34, 0.38)
+			vc_mat.metallic = 0.72
+			vc_mat.roughness = 0.42
+			vent_collar.mesh = vc_m
+			vent_collar.material_override = vc_mat
+			vent_collar.position = Vector3(0.0, -2.0, 0.0)
+			_death_star_port.add_child(vent_collar)
+			_death_star_port.core_destroyed.connect(func(_n: String, wp: Vector3):
+				if _hud != null:
+					_hud.show_notice("GREAT SHOT KID! THERMAL EXHAUST PORT HIT - DEATH STAR DETONATING!", Color(1.0, 0.82, 0.28), 5.5)
+				if _vfx != null:
+					_vfx.spawn_explosion(wp, 14.0, Color(1.0, 0.62, 0.18), true)
+					_vfx.spawn_explosion(wp + Vector3(0.0, 32.0, 90.0), 9.5, Color(1.0, 0.44, 0.12), true)
+				_apply_objective_ticket_delta("empire", 100)
+			)
+			var port_light := OmniLight3D.new()
+			port_light.light_color = Color(1.0, 0.46, 0.14)
+			port_light.light_energy = 18.0
+			port_light.omni_range = 240.0
+			port_light.position = Vector3(0.0, 38.0, -2050.0)
+			add_child(port_light)
+			_enemy_units.append(_death_star_port)
+			_extra_subsystems.append(_death_star_port)
+			_radar_contacts.append({"node": _death_star_port, "team": "capital"})
 			_add_hero_wingman("xwing", Vector3(-24.0, 82.0, 295.0), Vector3(-4.0, 8.0, -22.0))
-			_add_hero_wingman("tie_interceptor", Vector3(20.0, 102.0, 195.0), Vector3(6.0, 170.0, 26.0))
+			_add_hero_wingman("tie_advanced", Vector3(20.0, 102.0, 195.0), Vector3(6.0, 170.0, 26.0))
 			_add_hero_wingman("xwing", Vector3(-14.0, 52.0, 60.0), Vector3(-6.0, 4.0, 18.0))
 			_vfx.spawn_explosion(Vector3(24.0, 48.0, -420.0), 3.0, Color(1.0, 0.54, 0.14))
 			_vfx.spawn_explosion(Vector3(-32.0, 96.0, -640.0), 4.6, Color(1.0, 0.46, 0.10))
@@ -2010,6 +2189,8 @@ func _build_theater_world() -> void:
 			_surface_root.add_child(_weather_gpu)
 		"kamino":
 			_build_kamino_world()
+		"mon_cala":
+			_build_mon_cala_world()
 		"umbara":
 			_build_umbara_world()
 		"atollon":
@@ -2234,23 +2415,30 @@ func _build_sculpted_aaa_terrain(
 	return mi
 
 func _sample_hoth_snow_y(wx: float, wz: float) -> float:
-	var base_y: float = -110.0
-	var h: float = _sample_terrain_y(wx, wz, 5200.0, 95.0, base_y) - base_y
-	# Wind-carved sastrugi snowbanks & glacial ridges around the Echo Base perimeter
+	# 8,400m Sculpted Episode V Glacial Valley: flat Echo Base North Ridge shelf (Z ~ -860),
+	# wind-carved Sastrugi across Blizzard Force advance plain, recessed snow trenches, and dramatic canyon flanks!
+	var base_y: float = -114.0
 	var drift_u: float = wx * 0.84 - wz * 0.54
 	var drift_v: float = wx * 0.54 + wz * 0.84
-	var warp: float = CinemaFX._fbm(wx * 0.0016 + 2.1, wz * 0.0016 - 1.4) * 2.4
-	var sastrugi: float = (1.0 - absf(sin(drift_u * 0.0095 + warp))) * 14.0
-	var ridge_n: float = 1.0 - absf(CinemaFX._fbm(drift_u * 0.0038 - 1.7, drift_v * 0.0024 + 3.2) * 2.0 - 1.0)
-	var battle_d: float = Vector2(wx, wz + 160.0).length()
-	var outer_t: float = clampf((battle_d - 420.0) / 520.0, 0.0, 1.0)
-	outer_t = outer_t * outer_t * (3.0 - 2.0 * outer_t)
-	h += sastrugi * (0.28 + 0.72 * outer_t) + ridge_n * ridge_n * 54.0 * outer_t
-	# Echo Base defensive snow trench cutting across foreground approach
-	var trench_z: float = absf(wz + 18.0 + sin(wx * 0.0075) * 24.0)
-	if absf(wx) < 340.0 and trench_z < 36.0:
-		var tt: float = 1.0 - clampf(trench_z / 36.0, 0.0, 1.0)
-		h -= tt * tt * 10.5
+	var warp: float = CinemaFX._fbm(wx * 0.0014 + 2.1, wz * 0.0014 - 1.4) * 2.3
+	var sastrugi: float = (1.0 - absf(sin(drift_u * 0.0085 + warp))) * 11.5
+	var roll_hills: float = (CinemaFX._fbm(wx * 0.0012, wz * 0.0012) - 0.45) * 34.0
+	var ridge_n: float = 1.0 - absf(CinemaFX._fbm(drift_u * 0.0032 - 1.7, drift_v * 0.0022 + 3.2) * 2.0 - 1.0)
+	# Flank canyon walls rise smoothly outside |x| > 640m
+	var flank_t: float = clampf((absf(wx) - 620.0) / 860.0, 0.0, 1.0)
+	flank_t = flank_t * flank_t * (3.0 - 2.0 * flank_t)
+	# Echo Base North Ridge rises cleanly around Z < -680m into a defensive plateau
+	var north_t: float = clampf((-680.0 - wz) / 280.0, 0.0, 1.0)
+	north_t = north_t * north_t * (3.0 - 2.0 * north_t)
+	var plateau_flat: float = 1.0 - clampf(Vector2(wx * 0.72, wz + 860.0).length() / 520.0, 0.0, 1.0)
+	var h: float = roll_hills * (1.0 - plateau_flat * 0.78) + sastrugi * (0.28 + 0.72 * flank_t) * (1.0 - plateau_flat * 0.80)
+	h += north_t * 36.0 + ridge_n * ridge_n * 118.0 * flank_t + flank_t * 72.0
+	# Subtle recessed snow trench cuts at Z = -500, -355, -200
+	for tz in [-500.0, -355.0, -200.0]:
+		var td: float = absf(wz - float(tz))
+		if absf(wx) < 460.0 and td < 24.0:
+			var tt: float = 1.0 - td / 24.0
+			h -= tt * tt * 6.5
 	return base_y + h
 
 static func _ensure_scarif_ribbon_aabbs() -> void:
@@ -2444,6 +2632,22 @@ func _build_mandalore_sundari() -> void:
 	# 1. Sculpted multi-scale photogrammetry obsidian caldera aligned cleanly to MandaloreBombardment.GROUND_Y = -132.0
 	var caldera: MeshInstance3D = _build_mandalore_caldera_terrain()
 	_surface_root.add_child(caldera)
+	# Proposal B: High ember-lit volcanic soot storm strata above Sundari caldera
+	_surface_root.add_child(CinemaFX.build_sky_cumulus_layer({
+		"top": Color(0.32, 0.24, 0.24),
+		"mid": Color(0.20, 0.14, 0.14),
+		"shadow": Color(0.07, 0.05, 0.06),
+		"sun_tint": Color(0.95, 0.46, 0.22),
+		"haze": Color(0.18, 0.12, 0.12),
+		"sun_dir": Vector3(-0.35, 0.22, -0.91),
+		"box_center": Vector3(0.0, 610.0, -900.0),
+		"box_size": Vector3(9600.0, 600.0, 9600.0),
+		"opacity": 0.78,
+		"coverage": 0.64,
+		"density_mult": 0.014,
+		"storm_darkening": 0.56,
+		"layered_sky_strength": 1.0,
+	}, 151))
 
 	# 2. Four monumental charred obsidian caldera mesas framing the 3,800m Sundari megacity perimeter (r >= 2500m)
 	var mesa_specs: Array = [
@@ -3379,6 +3583,88 @@ func _polish_tipoca_city_lights(city: Node3D, city_ext: float) -> void:
 	cyan_l.position = Vector3(0.0, city_ext * 0.24, 0.0)
 	city.add_child(cyan_l)
 
+func _polish_tibanna_mine_materials(node: Node) -> void:
+	var stack: Array[Node] = [node]
+	while not stack.is_empty():
+		var cur: Node = stack.pop_back()
+		if cur is MeshInstance3D:
+			var mi: MeshInstance3D = cur as MeshInstance3D
+			if mi.mesh != null:
+				for s in range(mi.mesh.get_surface_count()):
+					var mat: Material = mi.get_active_material(s)
+					if mat is StandardMaterial3D:
+						var sm: StandardMaterial3D = (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
+						sm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+						if sm.normal_enabled:
+							sm.normal_scale = maxf(sm.normal_scale, 0.95)
+						var mlow: String = sm.resource_name.to_lower()
+						if "windows" in mlow:
+							sm.emission_enabled = true
+							sm.emission_energy_multiplier = maxf(sm.emission_energy_multiplier, 3.8)
+						elif "beacon" in mlow:
+							sm.emission_enabled = true
+							sm.emission_energy_multiplier = maxf(sm.emission_energy_multiplier, 5.2)
+						elif "intake" in mlow:
+							sm.emission_enabled = true
+							sm.emission_energy_multiplier = maxf(sm.emission_energy_multiplier, 2.8)
+						mi.set_surface_override_material(s, sm)
+		for ch in cur.get_children():
+			stack.append(ch)
+
+func _make_tibanna_gas_mine(diameter: float, rot_y_deg: float = 0.0) -> Node3D:
+	var root := Node3D.new()
+	root.name = "TibannaGasMine"
+	var glb_path := "res://assets/env/tibanna_gas_mine.glb"
+	if not ResourceLoader.exists(glb_path):
+		return _make_cloud_platform(diameter * 0.5, diameter * 2.2, Color(0.90, 0.74, 0.58), false)
+	var packed := ResourceLoader.load(glb_path) as PackedScene
+	if packed == null:
+		return root
+	var inst := packed.instantiate() as Node3D
+	if inst == null:
+		return root
+	# Authored in Blender at exact 100.0 diameter with main tank deck seated at Y = 0.0
+	var sc: float = maxf(0.1, diameter / 100.0)
+	inst.scale = Vector3.ONE * sc
+	root.add_child(inst)
+	if absf(rot_y_deg) > 0.001:
+		root.rotation_degrees.y = rot_y_deg
+	_polish_tibanna_mine_materials(root)
+	CinemaFX._disable_shadow_recursive(root)
+	return root
+
+func _spawn_skybox_cloud_city(parent: Node3D, pos: Vector3, diameter: float, stem_h: float, atmo_col: Color, haze_strength: float, desat: float, brightness_mul: float) -> Node3D:
+	if parent == null or not ResourceLoader.exists("res://assets/env/cloud_city.glb"):
+		return null
+	var sky_city := Node3D.new()
+	sky_city.name = "SkyboxCloudCity"
+	sky_city.position = pos
+	parent.add_child(sky_city)
+	var city_mdl: Node3D = ShipCatalog.instantiate_glb("res://assets/env/cloud_city.glb", diameter, 18.0, false)
+	city_mdl.name = "SkyboxCloudCityDisc"
+	sky_city.add_child(city_mdl)
+	# Iconic slender central reactor spire plunging deep into the sunlit Bespin cloud deck
+	var col_mat := StandardMaterial3D.new()
+	col_mat.resource_name = "SkyboxCloudCityStalkMat"
+	col_mat.albedo_color = Color(0.84, 0.87, 0.92)
+	col_mat.metallic = 0.25
+	col_mat.roughness = 0.45
+	var stem_mi := MeshInstance3D.new()
+	stem_mi.name = "SkyboxCloudCityColumn"
+	var scm := CylinderMesh.new()
+	scm.top_radius = diameter * 0.036
+	scm.bottom_radius = diameter * 0.008
+	scm.height = stem_h
+	scm.radial_segments = 24
+	stem_mi.mesh = scm
+	stem_mi.material_override = col_mat
+	stem_mi.position = Vector3(0.0, -diameter * 0.14 - stem_h * 0.5, 0.0)
+	stem_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	sky_city.add_child(stem_mi)
+	_apply_distant_atmo_ship(sky_city, atmo_col, haze_strength, desat, brightness_mul)
+	CinemaFX._disable_shadow_recursive(sky_city)
+	return sky_city
+
 func _make_cloud_platform(radius: float, stem_h: float, tint: Color, is_hero: bool = true) -> Node3D:
 	var glb_path := "res://assets/env/cloud_city.glb" if is_hero else "res://assets/env/bespin_platform.glb"
 	var extent_val := radius * 2.15 if is_hero else radius * 2.35
@@ -3429,20 +3715,7 @@ func _make_cloud_platform(radius: float, stem_h: float, tint: Color, is_hero: bo
 			ring_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			node.add_child(ring_mi)
 
-		# Perimeter warm-pearl beacon ring + 4 landing-pad amber accent beacons
-		var prom_ring := MeshInstance3D.new()
-		prom_ring.name = "CloudCityPromenadeBeaconRing"
-		var pr_tm := TorusMesh.new()
-		pr_tm.inner_radius = radius * 0.96
-		pr_tm.outer_radius = radius * 0.985
-		pr_tm.rings = 48
-		pr_tm.ring_segments = 12
-		prom_ring.mesh = pr_tm
-		prom_ring.material_override = pearl_ring_mat
-		prom_ring.position = Vector3(0.0, radius * 0.04, 0.0)
-		prom_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		node.add_child(prom_ring)
-
+		# 4 subtle landing-pad amber accent beacons seated cleanly on Cloud City's upper promenade rim
 		var pad_amber_mat := StandardMaterial3D.new()
 		pad_amber_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		pad_amber_mat.albedo_color = Color(1.0, 0.72, 0.26)
@@ -3473,6 +3746,126 @@ func _make_cloud_platform(radius: float, stem_h: float, tint: Color, is_hero: bo
 		node.add_child(cc_light)
 	return node
 
+func _on_devastator_spawn_tie_droid(spawn_pos: Vector3, heading_dir: Vector3) -> void:
+	if _paused or _round_over or _surface_root == null or not is_instance_valid(_surface_root):
+		return
+	var emp_alive: int = 0
+	for b in _all_bots:
+		if is_instance_valid(b) and b.alive and b.faction == "empire":
+			emp_alive += 1
+	if emp_alive >= 8:
+		return
+	var player_fac: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
+	var bot := AiSquadronShip.new()
+	_surface_root.add_child(bot)
+	bot.callsign = "TIE/D-%d" % (_bot_spawn_seq + 1)
+	_bot_spawn_seq += 1
+	bot.neutral_observer = SquadronState.explorer_mode and not _engaged
+	bot._player_target = _player
+	bot.set_floor_limit(_min_floor_y)
+	bot.set_crash_fx(_crash_fx, false, -175.0, true)
+	bot.setup("tie_droid", "empire", spawn_pos + heading_dir * 60.0, randf_range(160.0, 320.0), randf_range(0.0, TAU), _vfx)
+	bot.global_position = spawn_pos
+	bot.destroyed.connect(_on_ai_destroyed)
+	bot.set_enemy_pool(_enemy_units if bot.faction == player_fac else _ally_units)
+	_all_bots.append(bot)
+	if player_fac != "empire":
+		_enemy_units.append(bot)
+		_radar_contacts.append({"node": bot, "team": "enemy"})
+	else:
+		_ally_units.append(bot)
+		_radar_contacts.append({"node": bot, "team": "ally"})
+	if _vfx != null:
+		_vfx.register_target(bot)
+
+func _build_mon_cala_world() -> void:
+	# Battle of Calamari: Sunlit Turquoise Ocean + Floating Coral Cities + 3 World Devastators + V-Wings vs TIE/D Droids!
+	var mc_prof := CinemaFX.get_theater_profile("mon_cala")
+	var mc_sun: Vector3 = (mc_prof.get("sun_dir", Vector3(-0.34, 0.36, -0.87)) as Vector3).normalized()
+	var mc_haze: Color = mc_prof.get("fog_col", Color(0.64, 0.86, 0.96))
+
+	_water_lightning = WATER_LIGHTNING_SCR.new()
+	_surface_root.add_child(_water_lightning)
+	_water_lightning.call("setup_ocean", _surface_root, "mon_cala", -175.0, mc_sun, mc_haze)
+
+	# High-orbit New Republic vs Imperial Remnant capital battle in maritime skybox
+	_surface_root.add_child(CinemaFX.build_skybox_battle("mon_cala", "gcw", mc_sun, mc_haze))
+
+	# Proposal B + D: Sunlit 3-altitude maritime cumulus sky + 2 organic fly-through sea-cloud arches framing Silencer-7
+	var mc_clouds := CinemaFX.build_sky_cumulus_layer({
+		"top": Color(1.0, 0.99, 0.96),
+		"mid": Color(0.82, 0.91, 0.98),
+		"shadow": Color(0.42, 0.56, 0.72),
+		"sun_tint": Color(1.0, 0.94, 0.82),
+		"haze": mc_haze,
+		"sun_dir": mc_sun,
+		"box_center": Vector3(0.0, 440.0, -540.0),
+		"box_size": Vector3(9600.0, 760.0, 9600.0),
+		"opacity": 0.86,
+		"coverage": 0.60,
+		"density_mult": 0.015,
+		"storm_darkening": 0.08,
+		"layered_sky_strength": 1.0,
+		"godray_strength": 0.48,
+		"tunnel_arch_strength": 0.64,
+		"arch_a_pos": Vector3(-410.0, 220.0, -180.0),
+		"arch_b_pos": Vector3(425.0, 255.0, -560.0),
+		"hero_clear_pos": Vector3(0.0, 50.0, -520.0),
+		"hero_clear_radius": 440.0,
+		"hero_clear_strength": 0.78,
+	}, 94)
+	_surface_root.add_child(mc_clouds)
+
+	var p_fac_mc: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
+	_calamari_battle = WORLD_DEVASTATOR_BATTLE_SCR.new()
+	_surface_root.add_child(_calamari_battle)
+	_calamari_battle.connect("notice_requested", func(msg: String, col: Color, dur: float):
+		if _hud != null:
+			_hud.show_notice(msg, col, dur)
+	)
+	_calamari_battle.connect("ticket_delta_requested", func(team_d: String, d_val: int):
+		_apply_objective_ticket_delta(team_d, abs(d_val))
+	)
+	_calamari_battle.connect("spawn_tie_droid_requested", _on_devastator_spawn_tie_droid)
+	_calamari_battle.call(
+		"setup",
+		_surface_root,
+		_vfx,
+		_player,
+		_ally_units,
+		_enemy_units,
+		_extra_subsystems,
+		_radar_contacts,
+		p_fac_mc,
+		SquadronState.explorer_mode
+	)
+
+	# Hero New Republic V-Wing Airspeeder wingmen escorting the approach toward Silencer-7
+	_add_hero_wingman("vwing_airspeeder", Vector3(44.0, 38.0, 360.0), Vector3(-5.0, -12.0, 16.0), 1.0, _surface_root)
+	_add_hero_wingman("vwing_airspeeder", Vector3(-46.0, 34.0, 345.0), Vector3(-4.0, 11.0, -14.0), 1.0, _surface_root)
+
+	# Orbital World (Seamless Ocean-to-Orbit New Republic MC80 vs Imperial Remnant Star Destroyer!)
+	var mc_home := SquadronCapital.new()
+	mc_home.defer_collision_bake = _arriving_live
+	mc_home.position = Vector3(-520.0, 1640.0, -760.0)
+	_orbital_root.add_child(mc_home)
+	mc_home.setup("MC80 Home One", "res://assets/fotg/homeone.glb", "alliance", 820.0, _vfx, 152.0)
+	if _arriving_live:
+		_deferred_cap_colliders.append(mc_home)
+	_radar_contacts.append({"node": mc_home, "team": "capital"})
+
+	var mc_isd := SquadronCapital.new()
+	mc_isd.defer_collision_bake = _arriving_live
+	mc_isd.position = Vector3(540.0, 1680.0, -960.0)
+	_orbital_root.add_child(mc_isd)
+	mc_isd.setup("ISD Allegiance", "res://assets/fotg/isd.glb", "empire", 860.0, _vfx, -26.0)
+	if _arriving_live:
+		_deferred_cap_colliders.append(mc_isd)
+	_radar_contacts.append({"node": mc_isd, "team": "capital"})
+
+	if _hud != null and not SquadronState.explorer_mode:
+		_hud.show_notice("MON CALAMARI: DESTROY TOP SHIELD GEN, THEN 2 FEET TO TOPPLE EACH DEVASTATOR!", Color(0.32, 0.88, 1.0), 5.5)
+
 func _build_kamino_world() -> void:
 	# Stormy slate-teal towering 6-wave Gerstner ocean + wingtip skim physics + forked 3D lightning + Tipoca City spires
 	_kamino_flash = OmniLight3D.new()
@@ -3489,14 +3882,27 @@ func _build_kamino_world() -> void:
 	_water_lightning.call("setup_ocean", _surface_root, "kamino", -175.0, Vector3(-0.34, 0.30, -0.89).normalized(), kamino_haze)
 	_water_lightning.call("setup_kamino_lightning", _surface_root, _kamino_flash)
 
-	# Full 360 high-altitude brooding slate-teal storm cloud canopy
+	# Proposal C + D: Towering Eye of the Storm Maelstrom Vortex Amphitheater over Tipoca City + internal 3D sheet-lightning
 	var kclouds := CinemaFX.build_sky_cumulus_layer({
-		"top": Color(0.32, 0.42, 0.52),
-		"mid": Color(0.18, 0.26, 0.34),
-		"shadow": Color(0.06, 0.10, 0.15),
-		"sun_tint": Color(0.56, 0.74, 0.86),
+		"top": Color(0.34, 0.44, 0.56),
+		"mid": Color(0.18, 0.26, 0.36),
+		"shadow": Color(0.05, 0.09, 0.14),
+		"sun_tint": Color(0.58, 0.76, 0.90),
 		"haze": kamino_haze,
 		"sun_dir": Vector3(-0.34, 0.30, -0.89),
+		"box_center": Vector3(0.0, 420.0, -620.0),
+		"box_size": Vector3(9600.0, 1280.0, 9600.0),
+		"opacity": 0.94,
+		"coverage": 0.78,
+		"density_mult": 0.018,
+		"storm_darkening": 0.64,
+		"vortex_eye_strength": 1.0,
+		"vortex_center": Vector3(0.0, 320.0, -680.0),
+		"vortex_eye_radius": 680.0,
+		"tunnel_arch_strength": 0.52,
+		"arch_a_pos": Vector3(-360.0, 225.0, -260.0),
+		"arch_b_pos": Vector3(380.0, 260.0, -540.0),
+		"wind_speed": 18.0,
 	}, 41)
 	_surface_root.add_child(kclouds)
 
@@ -4269,6 +4675,9 @@ func _build_hoth_asteroids_world() -> void:
 	var cove := ShipCatalog.instantiate_glb("res://assets/og/asteroid_cove.glb", 420.0, 28.0)
 	cove.position = Vector3(-60.0, 75.0, -560.0)
 	add_child(cove)
+	var cove2 := ShipCatalog.instantiate_glb("res://assets/og/asteroid_cove.glb", 460.0, -44.0)
+	cove2.position = Vector3(240.0, 145.0, -980.0)
+	add_child(cove2)
 
 	var rock_glbs: Array[String] = [
 		"res://assets/og/asteroid_mega.glb",
@@ -4293,7 +4702,7 @@ func _build_hoth_asteroids_world() -> void:
 			"spin": Vector3(rng.randf_range(-0.18, 0.18), rng.randf_range(-0.22, 0.22), rng.randf_range(-0.16, 0.16)),
 		})
 	_add_hero_wingman("falcon", Vector3(-52.0, 132.0, 260.0), Vector3(-6.0, 18.0, -28.0), 1.15)
-	_add_hero_wingman("tie_interceptor", Vector3(58.0, 154.0, 165.0), Vector3(12.0, 158.0, -26.0))
+	_add_hero_wingman("tie_fighter", Vector3(58.0, 154.0, 165.0), Vector3(12.0, 158.0, -26.0))
 	_add_hero_wingman("tie_bomber", Vector3(-115.0, 178.0, 95.0), Vector3(8.0, -162.0, 18.0))
 	_spawn_distant_skybox_fleet(self, "AsteroidFleet", [
 		["res://assets/fotg/isd.glb", 1420.0, Vector3(-1680.0, 560.0, -3050.0), Vector3(4.0, 24.0, -5.0)],
@@ -4440,6 +4849,23 @@ func _build_jakku_world() -> void:
 	var j_sun: Vector3 = (j_prof.get("sun_dir", Vector3(-0.62, 0.22, -0.75)) as Vector3).normalized()
 	# 12 low, subtle ground-hugging golden dust wisps so visibility stays crystal-clear in stills & motion
 	_surface_root.add_child(CinemaFX.build_sandstorm(j_sun, Color(0.94, 0.80, 0.56), 44, 12))
+	# Proposal B: High sun-bleached desert cumulus islands & wispy cirrus streaks over the Graveyard of Giants
+	_surface_root.add_child(CinemaFX.build_sky_cumulus_layer({
+		"top": Color(1.0, 0.96, 0.88),
+		"mid": Color(0.92, 0.82, 0.66),
+		"shadow": Color(0.56, 0.46, 0.36),
+		"sun_tint": Color(1.0, 0.92, 0.76),
+		"haze": Color(0.94, 0.80, 0.56),
+		"sun_dir": j_sun,
+		"box_center": Vector3(0.0, 580.0, -640.0),
+		"box_size": Vector3(9600.0, 600.0, 9600.0),
+		"opacity": 0.66,
+		"coverage": 0.50,
+		"density_mult": 0.012,
+		"storm_darkening": 0.06,
+		"layered_sky_strength": 1.0,
+		"godray_strength": 0.34,
+	}, 181))
 
 	# Scattered wind-carved desert rock ridges & sandstone outcrops clear of the central graveyard & Inflictor apron
 	for jr in [
@@ -4777,223 +5203,217 @@ func _recommended_capital_extent(glb_path: String) -> float:
 func _spawn_fleet() -> void:
 	var tid: String = str(_theater["id"])
 	var player_fac: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
-	var fleet_parent: Node3D = _orbital_root if tid == "scarif" else ( _surface_root if (tid == "bespin_sunset" or tid == "bespin_day" or tid == "hoth" or tid == "geonosis" or tid == "mandalore" or tid == "kamino" or tid == "umbara" or tid == "jakku" or tid == "mustafar" or tid == "exegol" or tid == "starkiller_base") else self )
-	var ally := SquadronCapital.new()
-	ally.defer_collision_bake = _arriving_live
-	var a_cap_glb: String = "res://assets/fotg/homeone.glb" if tid == "scarif" else str(_theater["ally_cap"])
-	var a_cap_name: String = "MC75 Profundity" if tid == "scarif" else "Allied Flagship"
-	var a_cap_ext: float = 880.0 if tid == "scarif" else _recommended_capital_extent(a_cap_glb)
-	var a_cap_rot: float = 148.0 if tid == "scarif" else 162.0
-	if tid == "scarif":
-		ally.position = Vector3(-940.0, 1780.0, -280.0)
-	elif tid == "coruscant":
-		ally.position = Vector3(-1280.0, 135.0, -140.0)
-	elif tid == "naboo":
-		ally.position = Vector3(-290.0, 82.0, 40.0)
-	elif tid == "bespin_sunset" or tid == "bespin_day":
-		ally.position = Vector3(-560.0, 95.0, -40.0)
-	elif tid == "hoth":
-		ally.position = Vector3(-680.0, 220.0, -760.0)
-	elif tid == "mandalore":
-		ally.position = Vector3(-1320.0, 320.0, 340.0)
-	elif tid == "umbara":
-		ally.position = Vector3(-680.0, 260.0, -220.0)
-	elif tid == "kamino":
-		ally.position = Vector3(-740.0, 310.0, -140.0)
-	elif tid == "geonosis":
-		ally.position = Vector3(-760.0, 195.0, 120.0)
-	elif tid == "geonosis_rings":
-		ally.position = Vector3(-580.0, 120.0, 100.0)
-	elif tid == "lucrehulk_dock":
-		ally.position = Vector3(-720.0, 180.0, 80.0)
-	elif tid == "mustafar":
-		ally.position = Vector3(-680.0, 240.0, -120.0)
-	elif tid == "death_star":
-		ally.position = Vector3(-420.0, 380.0, 120.0)
-		ally.set("min_sink_y", 230.0)
-	elif tid == "fondor":
-		ally.position = Vector3(-480.0, 110.0, 140.0)
-	elif tid == "starkiller_base":
-		ally.position = Vector3(-540.0, 220.0, -140.0)
-	elif tid == "endor_executor":
-		ally.position = Vector3(-780.0, 95.0, 80.0)
-	elif tid == "jakku":
-		ally.position = Vector3(-1520.0, 320.0, 140.0)
-	elif tid == "vong_coruscant" or tid == "supremacy_dqar":
-		ally.position = Vector3(-780.0, 130.0, -40.0)
-	elif tid == "exegol":
-		ally.position = Vector3(-820.0, 150.0, 80.0)
-	else:
-		ally.position = Vector3(-340.0, 90.0, 180.0)
-	fleet_parent.add_child(ally)
-	ally.setup(a_cap_name, a_cap_glb, "alliance", a_cap_ext, _vfx, a_cap_rot)
-	if _arriving_live:
-		_deferred_cap_colliders.append(ally)
-	if player_fac != "alliance":
-		ally.neutral_observer = SquadronState.explorer_mode
-		_enemy_units.append(ally)
-		_radar_contacts.append({"node": ally, "team": "enemy"})
-	else:
-		_radar_contacts.append({"node": ally, "team": "capital"})
+	var fleet_parent: Node3D = _orbital_root if tid == "scarif" else ( _surface_root if (tid == "bespin_sunset" or tid == "bespin_day" or tid == "hoth" or tid == "geonosis" or tid == "mandalore" or tid == "kamino" or tid == "mon_cala" or tid == "umbara" or tid == "jakku" or tid == "mustafar" or tid == "exegol" or tid == "starkiller_base") else self )
+	var ally: SquadronCapital = null
+	var a_cap_glb: String = "res://assets/fotg/homeone.glb" if tid == "scarif" else str(_theater.get("ally_cap", ""))
+	if tid == "hoth":
+		a_cap_glb = "" # GR-75 evacuation transports launch dynamically from Echo Base!
+	if not a_cap_glb.is_empty():
+		ally = SquadronCapital.new()
+		ally.defer_collision_bake = _arriving_live
+		var a_cap_name: String = "MC75 Profundity" if tid == "scarif" else "Allied Flagship"
+		var a_cap_ext: float = 880.0 if tid == "scarif" else _recommended_capital_extent(a_cap_glb)
+		var a_cap_rot: float = 148.0 if tid == "scarif" else 162.0
+		if tid == "scarif":
+			ally.position = Vector3(-940.0, 1780.0, -280.0)
+		elif tid == "coruscant":
+			ally.position = Vector3(-1280.0, 135.0, -140.0)
+		elif tid == "naboo":
+			ally.position = Vector3(-290.0, 82.0, 40.0)
+		elif tid == "bespin_sunset" or tid == "bespin_day":
+			ally.position = Vector3(-560.0, 95.0, -40.0)
+		elif tid == "mandalore":
+			ally.position = Vector3(-1320.0, 320.0, 340.0)
+		elif tid == "umbara":
+			ally.position = Vector3(-680.0, 260.0, -220.0)
+		elif tid == "kamino":
+			ally.position = Vector3(-740.0, 310.0, -140.0)
+		elif tid == "geonosis":
+			ally.position = Vector3(-760.0, 195.0, 120.0)
+		elif tid == "geonosis_rings":
+			ally.position = Vector3(-580.0, 120.0, 100.0)
+		elif tid == "lucrehulk_dock":
+			ally.position = Vector3(-720.0, 180.0, 80.0)
+		elif tid == "mustafar":
+			ally.position = Vector3(-680.0, 240.0, -120.0)
+		elif tid == "fondor":
+			ally.position = Vector3(-480.0, 110.0, 140.0)
+		elif tid == "endor_executor":
+			ally.position = Vector3(-780.0, 95.0, 80.0)
+		elif tid == "jakku":
+			ally.position = Vector3(-1520.0, 320.0, 140.0)
+		elif tid == "vong_coruscant" or tid == "supremacy_dqar":
+			ally.position = Vector3(-780.0, 130.0, -40.0)
+		elif tid == "exegol":
+			ally.position = Vector3(-820.0, 150.0, 80.0)
+		else:
+			ally.position = Vector3(-340.0, 90.0, 180.0)
+		fleet_parent.add_child(ally)
+		ally.setup(a_cap_name, a_cap_glb, "alliance", a_cap_ext, _vfx, a_cap_rot)
+		if _arriving_live:
+			_deferred_cap_colliders.append(ally)
+		ally.subsystem_destroyed.connect(_on_cap_subsystem_destroyed)
+		ally.capital_destroyed.connect(_on_cap_destroyed)
+		if player_fac != "alliance":
+			ally.neutral_observer = SquadronState.explorer_mode
+			_enemy_units.append(ally)
+			_enemy_caps.append(ally)
+			_radar_contacts.append({"node": ally, "team": "enemy"})
+		else:
+			_radar_contacts.append({"node": ally, "team": "capital"})
 
-	var enemy := SquadronCapital.new()
-	enemy.defer_collision_bake = _arriving_live
-	var e_cap_glb: String = "res://assets/fotg/arquitens.glb" if (tid == "hoth" or tid == "bespin_sunset" or tid == "bespin_day" or tid == "mandalore") else str(_theater["enemy_cap"])
-	var e_ext: float = 640.0 if tid == "scarif" else _recommended_capital_extent(e_cap_glb)
-	var e_rot: float = -18.0
-	if tid == "endor_executor":
-		enemy.position = Vector3(240.0, 45.0, -1420.0)
-		enemy.rotation_degrees.x = 5.0
-		e_ext = 2450.0
-		e_rot = -28.0
-	elif tid == "coruscant":
-		enemy.position = Vector3(-260.0, 165.0, -640.0)
-		e_ext = 880.0
-		e_rot = -48.0
-	elif tid == "naboo":
-		enemy.position = Vector3(1280.0, 290.0, -1950.0)
-		e_ext = 1180.0
-		e_rot = -22.0
-	elif tid == "lucrehulk_dock":
-		enemy.position = Vector3(-760.0, 320.0, -980.0)
-		e_ext = 680.0
-		e_rot = -32.0
-	elif tid == "scarif":
-		enemy.position = Vector3(0.0, 1410.0, -520.0)
-		e_ext = 640.0
-		e_rot = 0.0
-	elif tid == "death_star":
-		enemy.position = Vector3(-640.0, 420.0, -1120.0)
-		enemy.set("min_sink_y", 300.0)
-		e_ext = 920.0
-		e_rot = 26.0
-	elif tid == "hoth" or tid == "bespin_sunset" or tid == "bespin_day":
-		enemy.position = Vector3(380.0, 210.0, -640.0)
-		e_ext = 275.0
-		e_rot = -22.0
-	elif tid == "mandalore":
-		enemy.position = Vector3(1780.0, 620.0, -240.0)
-		e_ext = 320.0
-		e_rot = -32.0
-	elif tid == "fondor":
-		enemy.position = Vector3(880.0, 270.0, -640.0)
-		e_ext = 900.0
-		e_rot = -32.0
-	elif tid == "starkiller_base":
-		enemy.position = Vector3(440.0, 235.0, -560.0)
-		e_ext = 275.0
-		e_rot = -26.0
-	elif tid == "kamino":
-		enemy.position = Vector3(260.0, 340.0, -620.0)
-		e_ext = 680.0
-	elif tid == "geonosis":
-		enemy.position = Vector3(1180.0, 240.0, -1080.0)
-		e_ext = 680.0
-	elif tid == "geonosis_rings":
-		enemy.position = Vector3(220.0, 185.0, -620.0)
-		e_ext = 680.0
-	elif tid == "umbara":
-		enemy.position = Vector3(340.0, 460.0, -1040.0)
-		e_ext = 1160.0
-	elif tid == "mustafar":
-		enemy.position = Vector3(260.0, 290.0, -760.0)
-		e_ext = 880.0
-	elif tid == "atollon":
-		enemy.position = Vector3(60.0, 210.0, -820.0)
-		e_ext = 880.0
-	elif tid == "star_forge":
-		enemy.position = Vector3(160.0, 185.0, -620.0)
-		e_ext = 900.0
-	elif tid == "hoth_asteroids":
-		enemy.position = Vector3(460.0, 260.0, -860.0)
-		e_ext = 920.0
-	elif tid == "jakku":
-		enemy.position = Vector3(-1480.0, 540.0, -1720.0)
-		e_ext = 640.0
-		e_rot = 34.0
-	elif tid == "vong_coruscant":
-		enemy.position = Vector3(360.0, 210.0, -760.0)
-		e_ext = 880.0
-	elif tid == "supremacy_dqar":
-		enemy.position = Vector3(480.0, 235.0, -780.0)
-		e_ext = 920.0
-	elif tid == "exegol":
-		enemy.position = Vector3(540.0, 390.0, -460.0)
-		e_ext = 920.0
-	else:
-		enemy.position = Vector3(220.0, 185.0, -620.0)
-	fleet_parent.add_child(enemy)
-	var e_cap_name: String = "Interdictor" if tid == "atollon" else ("Shield Gate" if tid == "scarif" else "Enemy Flagship")
-	enemy.setup(e_cap_name, e_cap_glb, "empire", e_ext, _vfx, e_rot)
-	if _arriving_live:
-		_deferred_cap_colliders.append(enemy)
-	if tid == "exegol":
-		# Exegol hero upper-right Sith Eternal dreadnought: dark gunmetal PBR, crimson bridge/deck windows & axial superlaser cannon!
-		var ex_hull: Node3D = enemy.find_child("HullRoot", false, false) as Node3D
-		if ex_hull == null:
-			ex_hull = enemy
-		_tint_hull_materials(ex_hull, Color(0.42, 0.44, 0.48), 0.56, 0.48)
-		var win_sh := Shader.new()
-		win_sh.code = EXEGOL_SITH_WINDOWS_SHADER
-		var win_pass := ShaderMaterial.new()
-		win_pass.shader = win_sh
-		var ex_stack: Array[Node] = [ex_hull]
-		while not ex_stack.is_empty():
-			var e_cur: Node = ex_stack.pop_back()
-			if e_cur is MeshInstance3D:
-				var emi: MeshInstance3D = e_cur as MeshInstance3D
-				if emi.mesh != null:
-					for s in range(emi.mesh.get_surface_count()):
-						var emat: Material = emi.get_active_material(s)
-						if emat is StandardMaterial3D:
-							var edup: StandardMaterial3D = (emat as StandardMaterial3D).duplicate() as StandardMaterial3D
-							var emlow: String = edup.resource_name.to_lower()
-							if edup.blend_mode != BaseMaterial3D.BLEND_MODE_ADD and not ("engine" in emlow) and not ("thruster" in emlow):
-								if edup.next_pass == null:
-									edup.next_pass = win_pass
-								emi.set_surface_override_material(s, edup)
-			for ech in e_cur.get_children():
-				ex_stack.append(ech)
-		var can_path: String = "res://assets/env/xyston_axial_cannon.glb"
-		if ResourceLoader.exists(can_path):
-			var can_packed: PackedScene = ResourceLoader.load(can_path) as PackedScene
-			if can_packed != null:
-				var hero_can: Node3D = can_packed.instantiate() as Node3D
-				if hero_can != null:
-					hero_can.name = "HeroXystonAxialCannon"
-					hero_can.position = Vector3(0.0, -56.0, 124.0)
-					hero_can.scale = Vector3.ONE * 2.00
-					CinemaFX._disable_shadow_recursive(hero_can)
-					ExtendedTheaters._boost_xyston_cannon_glow(hero_can)
-					ex_hull.add_child(hero_can)
-		var ex_vent_l := OmniLight3D.new()
-		ex_vent_l.light_color = Color(1.0, 0.16, 0.10)
-		ex_vent_l.light_energy = 15.0
-		ex_vent_l.omni_range = 280.0
-		ex_vent_l.light_volumetric_fog_energy = 0.0
-		ex_vent_l.shadow_enabled = false
-		ex_vent_l.position = Vector3(0.0, -74.0, 148.0)
-		ex_hull.add_child(ex_vent_l)
-	if _vulture_perches != null:
-		_vulture_perches.populate_cis_capital(enemy, e_cap_glb, e_ext, "vulture_tpm" if tid == "naboo" else "vulture", 440.0)
-	enemy.subsystem_destroyed.connect(_on_cap_subsystem_destroyed)
-	enemy.capital_destroyed.connect(_on_cap_destroyed)
-	ally.subsystem_destroyed.connect(_on_cap_subsystem_destroyed)
-	ally.capital_destroyed.connect(_on_cap_destroyed)
-	if player_fac != "empire":
-		enemy.neutral_observer = SquadronState.explorer_mode
-		_enemy_units.append(enemy)
-		_enemy_caps.append(enemy)
-	else:
-		_enemy_caps.append(ally)
-	_radar_contacts.append({"node": enemy, "team": "capital"})
-	if tid == "scarif":
-		_scarif_gate = enemy
+	var enemy: SquadronCapital = null
+	var e_cap_glb: String = "res://assets/fotg/arquitens.glb" if (tid == "bespin_sunset" or tid == "bespin_day" or tid == "mandalore") else str(_theater.get("enemy_cap", ""))
+	if tid == "hoth":
+		e_cap_glb = "" # Death Squadron SSD Executor + ISDs live in Hoth _orbital_root!
+	if not e_cap_glb.is_empty():
+		enemy = SquadronCapital.new()
+		enemy.defer_collision_bake = _arriving_live
+		var e_ext: float = 640.0 if tid == "scarif" else _recommended_capital_extent(e_cap_glb)
+		var e_rot: float = -18.0
+		if tid == "endor_executor":
+			enemy.position = Vector3(240.0, 45.0, -1420.0)
+			enemy.rotation_degrees.x = 5.0
+			e_ext = 2450.0
+			e_rot = -28.0
+		elif tid == "coruscant":
+			enemy.position = Vector3(-260.0, 165.0, -640.0)
+			e_ext = 880.0
+			e_rot = -48.0
+		elif tid == "naboo":
+			enemy.position = Vector3(1280.0, 290.0, -1950.0)
+			e_ext = 1180.0
+			e_rot = -22.0
+		elif tid == "lucrehulk_dock":
+			enemy.position = Vector3(-760.0, 320.0, -980.0)
+			e_ext = 680.0
+			e_rot = -32.0
+		elif tid == "scarif":
+			enemy.position = Vector3(0.0, 1410.0, -520.0)
+			e_ext = 640.0
+			e_rot = 0.0
+		elif tid == "bespin_sunset" or tid == "bespin_day":
+			enemy.position = Vector3(380.0, 210.0, -580.0)
+			e_ext = 275.0
+			e_rot = -22.0
+		elif tid == "mandalore":
+			enemy.position = Vector3(1780.0, 620.0, -240.0)
+			e_ext = 320.0
+			e_rot = -32.0
+		elif tid == "fondor":
+			enemy.position = Vector3(880.0, 270.0, -640.0)
+			e_ext = 900.0
+			e_rot = -32.0
+		elif tid == "kamino":
+			enemy.position = Vector3(260.0, 340.0, -620.0)
+			e_ext = 680.0
+		elif tid == "geonosis":
+			enemy.position = Vector3(1180.0, 240.0, -1080.0)
+			e_ext = 680.0
+		elif tid == "geonosis_rings":
+			enemy.position = Vector3(220.0, 185.0, -620.0)
+			e_ext = 680.0
+		elif tid == "umbara":
+			enemy.position = Vector3(340.0, 460.0, -1040.0)
+			e_ext = 1160.0
+		elif tid == "mustafar":
+			enemy.position = Vector3(260.0, 290.0, -760.0)
+			e_ext = 880.0
+		elif tid == "atollon":
+			enemy.position = Vector3(60.0, 210.0, -820.0)
+			e_ext = 880.0
+		elif tid == "star_forge":
+			enemy.position = Vector3(160.0, 185.0, -620.0)
+			e_ext = 900.0
+		elif tid == "hoth_asteroids":
+			enemy.position = Vector3(460.0, 260.0, -860.0)
+			e_ext = 920.0
+		elif tid == "jakku":
+			enemy.position = Vector3(-1480.0, 540.0, -1720.0)
+			e_ext = 640.0
+			e_rot = 34.0
+		elif tid == "vong_coruscant":
+			enemy.position = Vector3(0.0, 220.0, -1850.0)
+			e_ext = 2200.0
+			e_rot = -22.0
+		elif tid == "supremacy_dqar":
+			enemy.position = Vector3(0.0, 125.0, -1560.0)
+			enemy.rotation_degrees = Vector3(7.5, 0.0, -2.0)
+			e_ext = 2900.0
+			e_rot = -12.0
+		elif tid == "exegol":
+			enemy.position = Vector3(540.0, 390.0, -460.0)
+			e_ext = 920.0
+		else:
+			enemy.position = Vector3(220.0, 185.0, -620.0)
+		fleet_parent.add_child(enemy)
+		var e_cap_name: String = "Interdictor" if tid == "atollon" else ("Shield Gate" if tid == "scarif" else ("Mega-Class Supremacy" if tid == "supremacy_dqar" else ("Yuuzhan Vong Worldship" if tid == "vong_coruscant" else "Enemy Flagship")))
+		enemy.setup(e_cap_name, e_cap_glb, "empire", e_ext, _vfx, e_rot)
+		if _arriving_live:
+			_deferred_cap_colliders.append(enemy)
+		if tid == "exegol":
+			# Exegol hero upper-right Sith Eternal dreadnought: dark gunmetal PBR, crimson bridge/deck windows & axial superlaser cannon!
+			var ex_hull: Node3D = enemy.find_child("HullRoot", false, false) as Node3D
+			if ex_hull == null:
+				ex_hull = enemy
+			_tint_hull_materials(ex_hull, Color(0.42, 0.44, 0.48), 0.56, 0.48)
+			var win_sh := Shader.new()
+			win_sh.code = EXEGOL_SITH_WINDOWS_SHADER
+			var win_pass := ShaderMaterial.new()
+			win_pass.shader = win_sh
+			var ex_stack: Array[Node] = [ex_hull]
+			while not ex_stack.is_empty():
+				var e_cur: Node = ex_stack.pop_back()
+				if e_cur is MeshInstance3D:
+					var emi: MeshInstance3D = e_cur as MeshInstance3D
+					if emi.mesh != null:
+						for s in range(emi.mesh.get_surface_count()):
+							var emat: Material = emi.get_active_material(s)
+							if emat is StandardMaterial3D:
+								var edup: StandardMaterial3D = (emat as StandardMaterial3D).duplicate() as StandardMaterial3D
+								var emlow: String = edup.resource_name.to_lower()
+								if edup.blend_mode != BaseMaterial3D.BLEND_MODE_ADD and not ("engine" in emlow) and not ("thruster" in emlow):
+									if edup.next_pass == null:
+										edup.next_pass = win_pass
+									emi.set_surface_override_material(s, edup)
+				for ech in e_cur.get_children():
+					ex_stack.append(ech)
+			var can_path: String = "res://assets/env/xyston_axial_cannon.glb"
+			if ResourceLoader.exists(can_path):
+				var can_packed: PackedScene = ResourceLoader.load(can_path) as PackedScene
+				if can_packed != null:
+					var hero_can: Node3D = can_packed.instantiate() as Node3D
+					if hero_can != null:
+						hero_can.name = "HeroXystonAxialCannon"
+						hero_can.position = Vector3(0.0, -56.0, 124.0)
+						hero_can.scale = Vector3.ONE * 2.00
+						CinemaFX._disable_shadow_recursive(hero_can)
+						ExtendedTheaters._boost_xyston_cannon_glow(hero_can)
+						ex_hull.add_child(hero_can)
+			var ex_vent_l := OmniLight3D.new()
+			ex_vent_l.light_color = Color(1.0, 0.16, 0.10)
+			ex_vent_l.light_energy = 15.0
+			ex_vent_l.omni_range = 280.0
+			ex_vent_l.light_volumetric_fog_energy = 0.0
+			ex_vent_l.shadow_enabled = false
+			ex_vent_l.position = Vector3(0.0, -74.0, 148.0)
+			ex_hull.add_child(ex_vent_l)
+		if _vulture_perches != null:
+			_vulture_perches.populate_cis_capital(enemy, e_cap_glb, e_ext, "vulture_tpm" if tid == "naboo" else "vulture", 440.0)
+		enemy.subsystem_destroyed.connect(_on_cap_subsystem_destroyed)
+		enemy.capital_destroyed.connect(_on_cap_destroyed)
+		if player_fac != "empire":
+			enemy.neutral_observer = SquadronState.explorer_mode
+			_enemy_units.append(enemy)
+			_enemy_caps.append(enemy)
+		_radar_contacts.append({"node": enemy, "team": "capital"})
+		if tid == "scarif":
+			_scarif_gate = enemy
 
 	_fleet_parent = fleet_parent
 	_sq_center_e = Vector3(40.0, 1665.0, -240.0) if tid == "scarif" else (Vector3(110.0, 285.0, -480.0) if tid == "mandalore" else Vector3(40.0, 130.0, -180.0))
 	_sq_center_a = Vector3(-60.0, 1675.0, -160.0) if tid == "scarif" else (Vector3(-90.0, 245.0, -140.0) if tid == "mandalore" else Vector3(-60.0, 135.0, -100.0))
-	_min_floor_y = 1320.0 if tid == "scarif" else (-85.0 if tid == "bespin_sunset" or tid == "bespin_day" or tid == "geonosis" or tid == "kamino" or tid == "umbara" or tid == "jakku" or tid == "mandalore" or tid == "starkiller_base" else -160.0)
+	_min_floor_y = 1320.0 if tid == "scarif" else (-140.0 if tid == "hoth" or tid == "geonosis" or tid == "umbara" or tid == "jakku" or tid == "mandalore" or tid == "starkiller_base" else (-150.0 if tid == "bespin_sunset" or tid == "bespin_day" or tid == "kamino" or tid == "mon_cala" else -160.0))
 	var is_mp: bool = SquadronState.mp_rotating_mode or SquadronState.mp_online_match
 	var emp_cnt: int = (5 if player_fac == "empire" else 6) if is_mp else 6
 	var ally_cnt: int = (5 if player_fac == "alliance" else 6) if is_mp else 5
@@ -5018,8 +5438,10 @@ func _spawn_fleet() -> void:
 
 	for b in _all_bots:
 		b.set_enemy_pool(_enemy_units if b.faction == player_fac else _ally_units)
-	ally.set_enemy_targets(_enemy_units if player_fac == "alliance" else _ally_units)
-	enemy.set_enemy_targets(_ally_units if player_fac == "alliance" else _enemy_units)
+	if ally != null:
+		ally.set_enemy_targets(_enemy_units if player_fac == "alliance" else _ally_units)
+	if enemy != null:
+		enemy.set_enemy_targets(_ally_units if player_fac == "alliance" else _enemy_units)
 	if tid == "scarif":
 		var isd_tgts: Array[Node3D] = _ally_units if player_fac == "alliance" else _enemy_units
 		if _scarif_isd1 != null and is_instance_valid(_scarif_isd1):
@@ -5027,9 +5449,11 @@ func _spawn_fleet() -> void:
 		if _scarif_isd2 != null and is_instance_valid(_scarif_isd2):
 			_scarif_isd2.set_enemy_targets(isd_tgts)
 	if player_fac == "alliance":
-		_enemy_units.append_array(enemy.get_alive_subsystems())
+		if enemy != null:
+			_enemy_units.append_array(enemy.get_alive_subsystems())
 	else:
-		_enemy_units.append_array(ally.get_alive_subsystems())
+		if ally != null:
+			_enemy_units.append_array(ally.get_alive_subsystems())
 	if tid == "death_star" and not _ds_turbolasers.is_empty():
 		var ds_tb_tgts: Array = _ally_units if player_fac == "alliance" else _enemy_units
 		for tw_any in _ds_turbolasers:
@@ -5050,7 +5474,7 @@ func _spawn_fleet() -> void:
 			cis_enemy_pool,
 			bool(_theater.get("orbital", false)),
 			_min_floor_y,
-			tid == "kamino" or tid == "scarif",
+			tid == "kamino" or tid == "scarif" or tid == "mon_cala",
 			_crash_fx,
 			Callable(self, "_on_ai_destroyed"),
 			"enemy" if player_fac != "empire" else "ally"
@@ -5126,8 +5550,8 @@ func _spawn_single_bot(fac: String, slot_idx: int) -> AiSquadronShip:
 	bot.neutral_observer = SquadronState.explorer_mode and not _engaged
 	bot._player_target = _player
 	bot.set_floor_limit(_min_floor_y)
-	var crash_flr: float = -175.0 if tid == "kamino" else (-171.0 if tid == "scarif" else (-132.0 if tid == "mandalore" else -135.0))
-	bot.set_crash_fx(_crash_fx, bool(_theater.get("orbital", false)), crash_flr, tid == "kamino" or tid == "scarif")
+	var crash_flr: float = -175.0 if (tid == "kamino" or tid == "mon_cala") else (-171.0 if tid == "scarif" else (-132.0 if tid == "mandalore" else -135.0))
+	bot.set_crash_fx(_crash_fx, bool(_theater.get("orbital", false)), crash_flr, tid == "kamino" or tid == "scarif" or tid == "mon_cala")
 	var sq_ctr: Vector3 = _sq_center_e if fac == "empire" else _sq_center_a
 	var r_lo: float = 190.0 if fac == "empire" else 160.0
 	var r_hi: float = 420.0 if fac == "empire" else 360.0
@@ -6001,6 +6425,21 @@ func _on_ground_unit_destroyed(unit: Node3D, by_player: bool) -> void:
 		_player.add_camera_shake(0.45)
 	_check_match_end()
 
+func _apply_objective_ticket_delta(team_damaged: String, loss: int) -> void:
+	var player_fac: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
+	var amt: int = maxi(0, loss)
+	if team_damaged != player_fac:
+		_enemy_tickets = maxi(0, _enemy_tickets - amt)
+	else:
+		_ally_tickets = maxi(0, _ally_tickets - amt)
+	_check_match_end()
+
+func _on_tow_cable_requested(pl: Node3D) -> void:
+	if _hoth_battle != null and is_instance_valid(_hoth_battle):
+		_hoth_battle.try_toggle_tow_cable(pl)
+	elif _hud != null:
+		_hud.show_notice("HARPOON CABLE: DEPLOY NEAR AN IMPERIAL AT-AT ON HOTH!", Color(1.0, 0.72, 0.30), 2.4)
+
 func _on_cap_subsystem_destroyed(cap_name: String, sub_name: String, fac: String, by_player: bool) -> void:
 	var player_fac: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
 	if fac != player_fac:
@@ -6009,6 +6448,18 @@ func _on_cap_subsystem_destroyed(cap_name: String, sub_name: String, fac: String
 			_player_score += 250
 		_hud.show_notice("%s DESTROYED (-15 TICKETS)" % sub_name, Color(0.42, 0.94, 1.0), 3.0)
 		_hud.push_killfeed("%s DOWN (-15)" % sub_name, Color(0.42, 0.94, 1.0))
+		if str(_theater["id"]) == "atollon" and not _atollon_escaped and "GRAV" in sub_name.to_upper():
+			var grav_left := 0
+			for ec in _enemy_caps:
+				if ec != null and is_instance_valid(ec):
+					grav_left += ec.get_shield_gens_alive()
+			if grav_left == 0:
+				_atollon_escaped = true
+				_hud.show_notice("GRAVITY WELLS DESTROYED - PHOENIX FLEET JUMPING TO HYPERSPACE!", Color(0.32, 0.96, 1.0), 4.6)
+				if _vfx != null:
+					_vfx.spawn_explosion(Vector3(-560.0, 85.0, -260.0), 6.2, Color(0.38, 0.88, 1.0), false)
+					_vfx.spawn_explosion(Vector3(-240.0, 165.0, -140.0), 4.8, Color(0.38, 0.88, 1.0), false)
+				_enemy_tickets = maxi(0, _enemy_tickets - 35)
 		if str(_theater["id"]) == "scarif" and _scarif_act < 3 and "SHIELD" in sub_name.to_upper():
 			var is_isd1 := (cap_name == "ISD Persecutor")
 			var is_gate := (cap_name == "Shield Gate" or cap_name == "Enemy Flagship")
@@ -6084,6 +6535,7 @@ func _rotate_to_next_map() -> void:
 	var valid_ships: Array = nxt.get("ally_ships", [str(nxt["ship"])])
 	if not (SquadronState.selected_ship_id in valid_ships):
 		SquadronState.selected_ship_id = str(nxt["ship"])
+	FlightAudio.fade_out_music(0.45)
 	SquadronState.go_to("res://scenes/starfighter_battle.tscn")
 
 func _collect_scoreboard_rows() -> Array:
@@ -6322,6 +6774,7 @@ func _on_mp_map_changed(map_id: String) -> void:
 	var th := ShipCatalog.get_theater(map_id)
 	SquadronState.selected_map_id = str(th["id"])
 	SquadronState.selected_era = str(th["era"])
+	FlightAudio.fade_out_music(0.45)
 	SquadronState.go_to("res://scenes/starfighter_battle.tscn")
 
 class _GroundTargetUnit extends Node3D:
@@ -6372,6 +6825,32 @@ func _update_physical_collisions(_delta: float) -> void:
 	if _player2 != null:
 		_update_physical_collisions_for(_player2, _hud2)
 
+func _sample_surface_ground_y(tid: String, wx: float, wz: float) -> float:
+	match tid:
+		"hoth":
+			return _sample_hoth_snow_y(wx, wz)
+		"geonosis":
+			return _sample_geonosis_canyon_y(wx, wz)
+		"umbara":
+			return _sample_umbara_canyon_y(wx, wz)
+		"jakku":
+			return _sample_jakku_dune_y(wx, wz)
+		"mandalore":
+			return _sample_mandalore_caldera_y(wx, wz)
+		"starkiller_base":
+			if _ext_theater != null and _ext_theater.has_method("_sample_starkiller_y"):
+				return float(_ext_theater.call("_sample_starkiller_y", wx, wz))
+			return -118.0
+		"exegol":
+			return -180.0
+		"kamino", "scarif", "mon_cala":
+			return -148.0
+		"bespin_sunset", "bespin_day":
+			return -155.0
+		"mustafar":
+			return -135.0
+	return -118.0
+
 func _update_physical_collisions_for(pl: PlayerStarfighter, hud: FlightHUD) -> void:
 	if pl == null:
 		return
@@ -6383,16 +6862,17 @@ func _update_physical_collisions_for(pl: PlayerStarfighter, hud: FlightHUD) -> v
 		return
 	var ppos := pl.global_position
 	var tid: String = str(_theater["id"])
-	var has_floor := (tid in ["hoth", "geonosis", "umbara", "jakku", "mandalore", "bespin_sunset", "bespin_day", "mustafar", "exegol", "starkiller_base"]) or (tid in ["kamino", "scarif"] and _water_lightning == null and ppos.y < 400.0)
+	var has_floor := (tid in ["hoth", "geonosis", "umbara", "jakku", "mandalore", "bespin_sunset", "bespin_day", "mustafar", "exegol", "starkiller_base"]) or (tid in ["kamino", "scarif", "mon_cala"] and _water_lightning == null and ppos.y < 400.0)
 	var warn_low := false
 	if has_floor:
-		var floor_y := -180.0 if tid == "exegol" else (-148.0 if (tid == "kamino" or tid == "scarif") else (-155.0 if (tid == "bespin_sunset" or tid == "bespin_day") else (-135.0 if tid == "mustafar" else (-122.0 if tid == "mandalore" else -88.0))))
-		if ppos.y < floor_y + 34.0:
+		var floor_y := _sample_surface_ground_y(tid, ppos.x, ppos.z)
+		if ppos.y < floor_y + 24.0:
 			warn_low = true
-		if ppos.y < floor_y + 8.0:
-			pl.apply_collision_bounce(Vector3.UP, 26.0, "SURFACE IMPACT - PULL UP!")
-	elif _water_lightning != null and ((tid == "kamino") or (tid == "scarif" and ppos.y < 400.0)):
-		var wy_ref := -175.0 if tid == "kamino" else -171.0
+		if ppos.y < floor_y + 4.5:
+			pl.global_position.y = maxf(pl.global_position.y, floor_y + 5.0)
+			pl.apply_collision_bounce(Vector3.UP, 22.0, "SURFACE IMPACT - PULL UP!")
+	elif _water_lightning != null and ((tid == "kamino") or (tid == "mon_cala") or (tid == "scarif" and ppos.y < 400.0)):
+		var wy_ref := -175.0 if (tid == "kamino" or tid == "mon_cala") else -171.0
 		var wy_live: float = wy_ref + float(WATER_LIGHTNING_SCR.sample_wave_height(ppos.x, ppos.z, float(WATER_LIGHTNING_SCR.sim_time), tid == "kamino"))
 		if ppos.y < wy_live + (26.0 if tid == "kamino" else 22.0):
 			warn_low = true
@@ -7074,6 +7554,8 @@ func _process(delta: float) -> void:
 					_player2.set_enemy_targets(_enemy_units)
 	if _hyperspace_arrival != null and is_instance_valid(_hyperspace_arrival) and _hyperspace_arrival.has_method("set_world_ready"):
 		_hyperspace_arrival.call("set_world_ready", _pending_col_jobs.is_empty() and _pending_bot_spawns.is_empty())
+	if not _level_music_started and not in_hs_tunnel:
+		_start_level_music(1.15)
 	_update_mobile_drs(delta)
 	_update_spatial_bot_audio(delta)
 	if _touch_controls != null and _player != null:
@@ -7083,8 +7565,8 @@ func _process(delta: float) -> void:
 	if _lens_fx != null and _player != null:
 		var rain_t: float = 0.84 if (tid == "kamino") else 0.0
 		var spray_t: float = 0.0
-		if tid == "kamino" or (tid == "scarif" and _player.global_position.y < -120.0):
-			var fl_y: float = -175.0 if tid == "kamino" else -171.0
+		if tid == "kamino" or tid == "mon_cala" or (tid == "scarif" and _player.global_position.y < -120.0):
+			var fl_y: float = -175.0 if (tid == "kamino" or tid == "mon_cala") else -171.0
 			if _water_lightning != null:
 				fl_y += float(WATER_LIGHTNING_SCR.sample_wave_height(_player.global_position.x, _player.global_position.z, float(WATER_LIGHTNING_SCR.sim_time), tid == "kamino"))
 			var spray_band: float = 58.0 if tid == "kamino" else 36.0
@@ -7092,9 +7574,23 @@ func _process(delta: float) -> void:
 		var lflash: float = 0.0
 		if _kamino_flash != null and is_instance_valid(_kamino_flash):
 			lflash = clampf(_kamino_flash.light_energy / 8.0, 0.0, 1.0)
+		var cloud_d: float = CinemaFX.sample_active_cloud_density(_player.global_position)
+		_player.set_cloud_cover_density(cloud_d)
+		_lens_fx.set_cloud_immersion(cloud_d, CinemaFX.get_active_cloud_tint(), CinemaFX.get_active_cloud_sun_col())
 		_lens_fx.update_state(delta, rain_t, spray_t, _player.speed, int(_player.cam_mode) == 2, lflash, _player.boost_t > 0.0, float(_player.get("_last_yaw_cmd")), float(_player.get("_last_pitch_cmd")), float(_player.get("_last_roll_in")))
 	if tid == "scarif":
 		_update_scarif_sequence(delta)
+	elif tid == "hoth":
+		if _hoth_battle != null and is_instance_valid(_hoth_battle):
+			_hoth_battle.update_battle(delta, _paused or _round_over)
+	elif tid == "mon_cala":
+		if _calamari_battle != null and is_instance_valid(_calamari_battle):
+			_calamari_battle.call("update_battle", delta, _paused or _round_over)
+	elif tid == "bespin_sunset":
+		if _bespin_evac_node != null and is_instance_valid(_bespin_evac_node) and not _paused:
+			_bespin_evac_node.position += Vector3(-9.0, 14.0, 18.0) * delta
+			if _bespin_evac_node.position.y > 760.0:
+				_bespin_evac_node.position = Vector3(-115.0, 148.0, -460.0)
 	elif tid == "endor_executor":
 		_update_endor_superlaser(delta)
 	elif tid == "geonosis":
@@ -7155,6 +7651,17 @@ func _process(delta: float) -> void:
 				an.rotate_x(sp.x * delta)
 				an.rotate_y(sp.y * delta)
 				an.rotate_z(sp.z * delta)
+		if tid == "hoth_asteroids" and not _paused and _vfx != null and not _tumbling_asteroids.is_empty():
+			_hoth_ast_shatter_cd -= delta
+			if _hoth_ast_shatter_cd <= 0.0:
+				_hoth_ast_shatter_cd = randf_range(3.2, 6.4)
+				var pick_ast: Dictionary = _tumbling_asteroids[randi() % _tumbling_asteroids.size()]
+				var an2: Node3D = pick_ast["node"] as Node3D
+				if an2 != null and is_instance_valid(an2):
+					var tgt_p := an2.global_position
+					var isd_orig := Vector3(460.0, 260.0, -860.0)
+					_vfx.fire_bolt(isd_orig, (tgt_p - isd_orig).normalized(), 580.0, Color(0.24, 1.0, 0.34), 3.2, 2.2, "empire", 0.0, false)
+					_vfx.spawn_explosion(tgt_p, 4.2, Color(1.0, 0.56, 0.16), false)
 	if _ext_theater != null:
 		_ext_theater.call("update_effects", delta, _vfx, _lens_fx, _player)
 	if _vulture_perches != null and _player != null and not _paused:

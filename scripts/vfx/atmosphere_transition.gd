@@ -474,6 +474,8 @@ func _apply_altitude(delta: float, instant: bool) -> void:
 
 	if _surface_root != null and is_instance_valid(_surface_root):
 		_surface_root.visible = (y < 940.0)
+	if CinemaFX.has_method("set_surface_cloud_fade"):
+		CinemaFX.set_surface_cloud_fade(_smoothstep(935.0, 680.0, y))
 	if _orbital_root != null and is_instance_valid(_orbital_root):
 		_orbital_root.visible = (y > 1040.0)
 	if _shield_dome_node != null and is_instance_valid(_shield_dome_node):

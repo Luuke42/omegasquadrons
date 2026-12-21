@@ -137,6 +137,17 @@ static func _draw_icon_geometry(
 			c.draw_arc(center, r * 0.56, 0.0, TAU, 20, col, lw, true)
 			c.draw_line(center + Vector2(-r * 1.02, 0.0), center + Vector2(r * 1.02, 0.0), col, lw * 1.1, true)
 			c.draw_circle(center, maxf(1.9, r * 0.22), col)
+		"tow_cable":
+			# Barbed Snowspeeder harpoon tip + coiled tow-cable loop
+			c.draw_arc(center + Vector2(-r * 0.22, r * 0.24), r * 0.54, 0.25, TAU - 0.35, 20, col, lw * 0.96, true)
+			c.draw_line(center + Vector2(-r * 0.16, r * 0.18), center + Vector2(r * 0.74, -r * 0.72), col, lw * 1.08, true)
+			var barb := PackedVector2Array([
+				center + Vector2(r * 0.86, -r * 0.84),
+				center + Vector2(r * 0.34, -r * 0.74),
+				center + Vector2(r * 0.58, -r * 0.56),
+				center + Vector2(r * 0.74, -r * 0.34),
+			])
+			c.draw_colored_polygon(barb, col)
 		"boost":
 			c.draw_polyline(PackedVector2Array([center + Vector2(-r * 0.70, r * 0.12), center + Vector2(0.0, -r * 0.66), center + Vector2(r * 0.70, r * 0.12)]), col, lw * 1.18, true)
 			c.draw_polyline(PackedVector2Array([center + Vector2(-r * 0.70, r * 0.70), center + Vector2(0.0, -r * 0.08), center + Vector2(r * 0.70, r * 0.70)]), col, lw * 1.08, true)
@@ -280,6 +291,28 @@ static func _draw_icon_geometry(
 			c.draw_line(center + Vector2(-r * 0.88, -r * 0.74), center + Vector2(r * 0.08, r * 0.78), Color(col.r, col.g, col.b, col.a * 0.58), lw * 1.0, true)
 			c.draw_line(center + Vector2(r * 0.22, -r * 0.34), center + Vector2(r * 0.86, r * 0.34), accent_red, lw * 1.2, true)
 			c.draw_line(center + Vector2(r * 0.86, -r * 0.34), center + Vector2(r * 0.22, r * 0.34), accent_red, lw * 1.2, true)
+		"music_note":
+			# Crisp beamed double eighth-note silhouette
+			c.draw_circle(center + Vector2(-r * 0.44, r * 0.48), maxf(2.0, r * 0.28), col)
+			c.draw_circle(center + Vector2(r * 0.38, r * 0.32), maxf(2.0, r * 0.28), col)
+			c.draw_line(center + Vector2(-r * 0.20, r * 0.44), center + Vector2(-r * 0.20, -r * 0.62), col, lw * 0.96, true)
+			c.draw_line(center + Vector2(r * 0.62, r * 0.28), center + Vector2(r * 0.62, -r * 0.78), col, lw * 0.96, true)
+			var beam_poly := PackedVector2Array([
+				center + Vector2(-r * 0.24, -r * 0.66),
+				center + Vector2(r * 0.66, -r * 0.84),
+				center + Vector2(r * 0.66, -r * 0.56),
+				center + Vector2(-r * 0.24, -r * 0.38),
+			])
+			c.draw_colored_polygon(beam_poly, col)
+		"next_track":
+			# Skip-next chevron triangle + vertical bar
+			var tri_n := PackedVector2Array([
+				center + Vector2(-r * 0.66, -r * 0.62),
+				center + Vector2(r * 0.28, 0.0),
+				center + Vector2(-r * 0.66, r * 0.62),
+			])
+			c.draw_colored_polygon(tri_n, col)
+			c.draw_rect(Rect2(center.x + r * 0.34, center.y - r * 0.60, maxf(2.0, r * 0.28), r * 1.20), col, true)
 		_:
 			c.draw_arc(center, r * 0.56, 0.0, TAU, 16, col, lw, true)
 

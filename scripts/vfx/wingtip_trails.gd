@@ -49,6 +49,7 @@ var _sample_cd: float = 0.0
 var _trail_color: Color = Color(0.76, 0.90, 1.0)
 var _in_atmo: bool = false
 var _atmo_blend: float = 0.0
+var _cloud_humidity: float = 0.0
 var _track_model: Node3D = null
 
 func setup(ship_id: String, extent: float, trail_col: Color = Color(0.76, 0.90, 1.0), track_model: Node3D = null) -> void:
@@ -140,9 +141,13 @@ func set_atmosphere_blend(blend: float) -> void:
 	_atmo_blend = clampf(blend, 0.0, 1.0)
 	_in_atmo = _atmo_blend >= 0.35
 	if not _in_atmo:
+		_cloud_humidity = 0.0
 		clear_trails()
 		for i in range(_meshes.size()):
 			_meshes[i].visible = false
+
+func set_cloud_humidity(humidity: float) -> void:
+	_cloud_humidity = clampf(humidity, 0.0, 1.0)
 
 func clear_trails() -> void:
 	for i in range(_hist_cnt.size()):
@@ -163,17 +168,19 @@ func update_trails(delta: float, g_load: float, boosting: bool, is_visible_mode:
 			clear_trails()
 		return
 
-	# Physics-gated atmospheric condensation: zero emission in straight level flight
+	# Physics-gated atmospheric condensation: zero emission in straight level flight unless slicing through humid cloud cover
 	var turn_k: float = clampf((g_load - 0.10) * 1.4, 0.0, 1.0)
 	var boost_k: float = 1.0 if boosting else 0.0
+	var cloud_k: float = clampf((_cloud_humidity - 0.14) * 1.45, 0.0, 1.0)
 	var base_alpha: float = 0.0
-	if turn_k > 0.16 or boost_k > 0.25:
+	if turn_k > 0.16 or boost_k > 0.25 or cloud_k > 0.05:
 		var turn_a: float = smoothstep(0.16, 0.75, turn_k) * 0.34
 		var boost_a: float = smoothstep(0.25, 0.85, boost_k) * 0.26
+		var cloud_a: float = smoothstep(0.05, 0.78, cloud_k) * 0.36
 		var atmo_scale: float = smoothstep(0.35, 0.85, _atmo_blend)
-		base_alpha = clampf((turn_a + boost_a) * atmo_scale, 0.0, 0.44)
+		base_alpha = clampf((turn_a + boost_a + cloud_a) * atmo_scale, 0.0, 0.56)
 
-	var half_w: float = clampf(_extent * (0.0055 if not boosting else 0.0105), 0.04, 0.14)
+	var half_w: float = clampf(_extent * ((0.0055 if not boosting else 0.0105) + cloud_k * 0.0085), 0.04, 0.22)
 	var ship_up: Vector3 = global_transform.basis.y
 	var cam: Camera3D = get_viewport().get_camera_3d()
 	var cam_pos: Vector3 = cam.global_position if cam != null else global_position + Vector3(0.0, 10.0, 20.0)

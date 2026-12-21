@@ -10,6 +10,7 @@ extends Node3D
 # Compatible with Desktop Forward+ and Mobile Vulkan. Strictly 7-bit ASCII.
 
 signal reactor_destroyed_notice(title: String, col: Color)
+signal objective_ticket_delta(team_damaged: String, ticket_loss: int)
 
 const MUSTAFAR_LAVA_SHADER := """
 shader_type spatial;
@@ -552,6 +553,15 @@ var _lucrehulk_chain_t: float = -1.0
 var _lucrehulk_notice_cd: float = 0.0
 var _standing_vultures: Array[Dictionary] = []
 var _lucrehulk_perch_ctrl: VulturePerchController = null
+var _star_forge_stabilizers_alive: int = 0
+var _star_forge_sith_cd: float = 16.0
+var _exegol_citizens_arrived: bool = false
+var _exegol_surface_root: Node3D = null
+var _exegol_nav_tower: ReactorCoreTarget = null
+var _exegol_xyston_bosses: Array[SquadronCapital] = []
+var _battle_root_ref: Node3D = null
+var _enemy_units_ref: Array[Node3D] = []
+var _radar_contacts_ref: Array = []
 
 static func _make_pbr_mat(col: Color, met: float = 0.72, rough: float = 0.38, emit_col: Color = Color(0, 0, 0), emit_e: float = 0.0) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -1292,6 +1302,7 @@ func build_flyable_lucrehulk(
 	core.core_destroyed.connect(func(c_name: String, wp: Vector3):
 		_lucrehulk_chain_t = 0.0
 		reactor_destroyed_notice.emit(c_name + " DESTROYED - ESCAPE THE HANGAR!", Color(1.0, 0.56, 0.16))
+		objective_ticket_delta.emit("empire", 85)
 		if vfx != null:
 			vfx.spawn_explosion(wp + Vector3(0.0, 18.0, -45.0), 8.5, Color(1.0, 0.52, 0.14), true)
 	)
@@ -1326,6 +1337,7 @@ func build_flyable_lucrehulk(
 				reactor_destroyed_notice.emit("SHIELDS DOWN! FLY INTO HANGAR BAY & DESTROY MAIN REACTOR!", Color(0.32, 1.0, 0.62))
 			else:
 				reactor_destroyed_notice.emit("%s DESTROYED (%d REMAINING)" % [g_name, _lucrehulk_shields_alive], Color(0.32, 0.88, 1.0))
+			objective_ticket_delta.emit("empire", 15)
 		)
 		_lucrehulk_shield_gens.append(sg)
 		_lucrehulk_shields_alive += 1
@@ -1349,13 +1361,16 @@ func build_theater(
 	perch_ctrl: VulturePerchController = null
 ) -> void:
 	_tid = tid
+	_battle_root_ref = battle_root
+	_enemy_units_ref = enemy_units
+	_radar_contacts_ref = radar_contacts
 	match tid:
 		"lucrehulk_dock":
 			_build_lucrehulk_dock(battle_root, vfx, radar_contacts, enemy_units, extra_subs, perch_ctrl)
 		"fondor":
 			_build_fondor(battle_root, vfx)
 		"star_forge":
-			_build_star_forge(battle_root, vfx)
+			_build_star_forge(battle_root, vfx, radar_contacts, enemy_units, extra_subs)
 		"geonosis_rings":
 			_build_geonosis_rings(battle_root, vfx, tumbling_asteroids, perch_ctrl)
 		"mustafar":
@@ -1367,7 +1382,7 @@ func build_theater(
 		"supremacy_dqar":
 			_build_supremacy_dqar(battle_root, vfx)
 		"exegol":
-			_build_exegol(surface_root, vfx)
+			_build_exegol(surface_root, vfx, radar_contacts, enemy_units, extra_subs)
 
 func _build_lucrehulk_dock(
 	root: Node3D,
@@ -1601,9 +1616,11 @@ func _build_fondor(root: Node3D, vfx: SpaceVFX) -> void:
 	], Color(0.24, 0.22, 0.28), 0.46, 0.44, 0.66)
 	vfx.spawn_explosion(Vector3(165.0, 185.0, -520.0), 4.6, Color(1.0, 0.56, 0.14))
 
-func _build_star_forge(root: Node3D, vfx: SpaceVFX) -> void:
-	var star_pos := Vector3(0.0, -980.0, -2350.0)
-	var sf_pos := Vector3(0.0, 380.0, -2100.0)
+func _build_star_forge(root: Node3D, vfx: SpaceVFX, radar_contacts: Array, enemy_units: Array[Node3D], extra_subs: Array) -> void:
+	var star_pos := Vector3(0.0, -760.0, -1580.0)
+	var sf_pos := Vector3(0.0, 260.0, -1180.0)
+	_star_forge_stabilizers_alive = 0
+	_star_forge_sith_cd = 15.0
 
 	# Animated turbulent plasma Rakatan star + additive fiery corona shell!
 	var star_sh := Shader.new()
@@ -1661,11 +1678,42 @@ func _build_star_forge(root: Node3D, vfx: SpaceVFX) -> void:
 	_orient_cyl(_star_forge_beam, star_pos, sf_pos)
 
 	if ResourceLoader.exists("res://assets/og/starforge.glb"):
-		var sf := ShipCatalog.instantiate_glb("res://assets/og/starforge.glb", 2150.0, 12.0)
+		var sf := ShipCatalog.instantiate_glb("res://assets/og/starforge.glb", 2050.0, 12.0)
 		sf.position = sf_pos
 		CinemaFX._disable_shadow_recursive(sf)
 		root.add_child(sf)
 		CollisionBaker.attach_mesh_colliders(sf, 2, false, 3.0)
+
+	# 4 Destructible Rakatan Solar Stabilizer Nodes orbiting the Star Forge spires
+	var stab_specs: Array = [
+		["StarForgeStabNW", "RAKATAN STABILIZER ALPHA", sf_pos + Vector3(-280.0, 95.0, 260.0)],
+		["StarForgeStabNE", "RAKATAN STABILIZER BETA", sf_pos + Vector3(280.0, 95.0, 260.0)],
+		["StarForgeStabSW", "RAKATAN STABILIZER GAMMA", sf_pos + Vector3(-260.0, -115.0, 220.0)],
+		["StarForgeStabSE", "RAKATAN STABILIZER DELTA", sf_pos + Vector3(260.0, -115.0, 220.0)],
+	]
+	for ss in stab_specs:
+		var st_c := ReactorCoreTarget.new()
+		st_c.name = str(ss[0])
+		root.add_child(st_c)
+		st_c.position = ss[2] as Vector3
+		st_c.setup_core(str(ss[1]), "empire", 280.0, 34.0, Color(1.0, 0.52, 0.14), vfx, false, false)
+		st_c.core_destroyed.connect(func(s_name: String, wp: Vector3):
+			_star_forge_stabilizers_alive = maxi(0, _star_forge_stabilizers_alive - 1)
+			objective_ticket_delta.emit("empire", 22)
+			if _star_forge_stabilizers_alive == 0:
+				if _star_forge_beam != null and is_instance_valid(_star_forge_beam):
+					_star_forge_beam.visible = false
+				reactor_destroyed_notice.emit("STAR FORGE SOLAR STABILIZERS DESTROYED - STATION COLLAPSING!", Color(1.0, 0.62, 0.18))
+				objective_ticket_delta.emit("empire", 40)
+			else:
+				reactor_destroyed_notice.emit("%s DESTROYED (%d REMAINING)" % [s_name, _star_forge_stabilizers_alive], Color(1.0, 0.68, 0.24))
+			if vfx != null:
+				vfx.spawn_explosion(wp, 7.2, Color(1.0, 0.56, 0.14), true)
+		)
+		_star_forge_stabilizers_alive += 1
+		enemy_units.append(st_c)
+		extra_subs.append(st_c)
+		radar_contacts.append({"node": st_c, "team": "capital"})
 
 	for ar in [
 		["res://assets/og/sith_battlecruiser.glb", 900.0, Vector3(-620.0, 225.0, -1040.0), -28.0],
@@ -1738,6 +1786,16 @@ func _build_geonosis_rings(root: Node3D, vfx: SpaceVFX, tumbling_asteroids: Arra
 		CollisionBaker.attach_mesh_colliders(an, 2, true, 3.0)
 		tumbling_asteroids.append({"node": an, "spin": Vector3(rng.randf_range(-0.18, 0.18), rng.randf_range(-0.22, 0.22), rng.randf_range(-0.15, 0.15))})
 
+	if ResourceLoader.exists("res://assets/og/asteroid_cove.glb"):
+		for c_info in [
+			[Vector3(-190.0, 110.0, -340.0), 340.0, 24.0],
+			[Vector3(240.0, 155.0, -760.0), 380.0, -38.0],
+		]:
+			var arch_rock := ShipCatalog.instantiate_glb("res://assets/og/asteroid_cove.glb", float(c_info[1]), float(c_info[2]))
+			arch_rock.position = c_info[0] as Vector3
+			CinemaFX._disable_shadow_recursive(arch_rock)
+			root.add_child(arch_rock)
+			CollisionBaker.attach_mesh_colliders(arch_rock, 2, false, 3.0)
 	_spawn_distant_skybox_fleet(root, "GeoRingsCIS", [
 		["res://assets/fotg/lucrehulk.glb", 1560.0, Vector3(-1920.0, 540.0, -3280.0), Vector3(5.0, 22.0, -4.0)],
 		["res://assets/fotg/munificent.glb", 1040.0, Vector3(1780.0, 460.0, -3560.0), Vector3(3.0, -36.0, 5.0)],
@@ -1855,8 +1913,8 @@ func _build_mustafar(surface_root: Node3D, vfx: SpaceVFX, perch_ctrl: VulturePer
 	vfx.spawn_explosion(Vector3(145.0, 85.0, -540.0), 4.8, Color(1.0, 0.48, 0.10))
 
 func _build_vong_coruscant(root: Node3D, vfx: SpaceVFX) -> void:
+	# Vong Worldship itself is now spawned as the live destructible boss SquadronCapital with WORLD SHIELD CORES!
 	for ar in [
-		["res://assets/og/vong_worldship.glb", 2200.0, Vector3(0.0, 220.0, -1850.0), -22.0],
 		["res://assets/og/vong_dreadnought.glb", 880.0, Vector3(-640.0, 130.0, -840.0), 18.0],
 		["res://assets/og/vong_miid_roik.glb", 660.0, Vector3(640.0, 165.0, -900.0), -28.0],
 		["res://assets/og/vong_matalok.glb", 460.0, Vector3(-240.0, -70.0, -1160.0), 12.0],
@@ -2073,6 +2131,22 @@ func _build_starkiller_base(
 		32.0
 	)
 	surface_root.add_child(snow_terrain)
+	# Proposal B: Stratified alpine snow-storm cloud sky above Starkiller Base
+	surface_root.add_child(CinemaFX.build_sky_cumulus_layer({
+		"top": Color(0.76, 0.82, 0.90),
+		"mid": Color(0.46, 0.52, 0.64),
+		"shadow": Color(0.18, 0.22, 0.30),
+		"sun_tint": Color(1.0, 0.72, 0.48),
+		"haze": Color(0.46, 0.44, 0.52),
+		"sun_dir": Vector3(-0.34, 0.28, -0.90),
+		"box_center": Vector3(0.0, 580.0, -680.0),
+		"box_size": Vector3(9600.0, 620.0, 9600.0),
+		"opacity": 0.82,
+		"coverage": 0.64,
+		"density_mult": 0.015,
+		"storm_darkening": 0.34,
+		"layered_sky_strength": 1.0,
+	}, 211))
 
 	# 1b. Distant First Order Finalizer Orbital Guard Silhouettes in the Ilum Alpine Sky
 	_spawn_distant_skybox_fleet(surface_root, "StarkillerFO", [
@@ -2294,12 +2368,14 @@ func _build_starkiller_base(
 			_starkiller_vents_alive = maxi(0, _starkiller_vents_alive - 1)
 			if _starkiller_vents_alive == 0:
 				reactor_destroyed_notice.emit("THERMAL OSCILLATOR CRITICAL - STARKILLER DESTABILIZING!", Color(1.0, 0.34, 0.14))
+				objective_ticket_delta.emit("empire", 85)
 				if vfx != null:
 					vfx.spawn_explosion(Vector3(0.0, -20.0, -640.0), 11.5, Color(1.0, 0.32, 0.10), true)
 					vfx.spawn_explosion(Vector3(-120.0, 15.0, -630.0), 8.5, Color(1.0, 0.50, 0.14), true)
 					vfx.spawn_explosion(Vector3(120.0, 15.0, -630.0), 8.5, Color(1.0, 0.44, 0.12), true)
 			else:
 				reactor_destroyed_notice.emit("%s DESTROYED (%d REMAINING)" % [c_name, _starkiller_vents_alive], Color(1.0, 0.44, 0.18))
+				objective_ticket_delta.emit("empire", 22)
 				if vfx != null:
 					vfx.spawn_explosion(wp + Vector3(0.0, 14.0, 0.0), 7.4, Color(1.0, 0.38, 0.12), true)
 		)
@@ -2420,13 +2496,7 @@ func set_starkiller_drain_fx(drain_t: float) -> void:
 			vc._base_energy = lerpf(6.5, 20.0, t)
 
 func _build_supremacy_dqar(root: Node3D, vfx: SpaceVFX) -> void:
-	if ResourceLoader.exists("res://assets/og/supremacy.glb"):
-		var sup := ShipCatalog.instantiate_glb("res://assets/og/supremacy.glb", 2900.0, -12.0)
-		sup.position = Vector3(0.0, 125.0, -1560.0)
-		sup.rotation_degrees = Vector3(7.5, 0.0, -2.0)
-		CinemaFX._disable_shadow_recursive(sup)
-		root.add_child(sup)
-		CollisionBaker.attach_mesh_colliders(sup, 2, false, 4.0)
+	# The 2,900m Mega-class Supremacy itself is now spawned as the live destructible boss SquadronCapital!
 	for ep in [
 		Vector3(-1080.0, 230.0, -1120.0),
 		Vector3(1080.0, 215.0, -1100.0),
@@ -2446,7 +2516,11 @@ func _build_supremacy_dqar(root: Node3D, vfx: SpaceVFX) -> void:
 	], Color(0.16, 0.20, 0.28), 0.46, 0.44, 0.66)
 	vfx.spawn_explosion(Vector3(-260.0, 145.0, -680.0), 5.2, Color(1.0, 0.56, 0.14))
 
-func _build_exegol(surface_root: Node3D, vfx: SpaceVFX) -> void:
+func _build_exegol(surface_root: Node3D, vfx: SpaceVFX, radar_contacts: Array, enemy_units: Array[Node3D], extra_subs: Array) -> void:
+	_exegol_surface_root = surface_root
+	_exegol_citizens_arrived = false
+	_exegol_xyston_bosses.clear()
+	_exegol_nav_tower = null
 	# Midnight-indigo Exegol cloud sea + volumetric banks (ZERO flat square floor edges!)
 	var esun := Vector3(0.0, 0.42, -0.90).normalized()
 	var cloud_sea := CinemaFX.build_cloud_sea(
@@ -2466,14 +2540,25 @@ func _build_exegol(surface_root: Node3D, vfx: SpaceVFX) -> void:
 		"sun_tint": Color(0.38, 0.68, 1.0),
 		"haze": Color(0.08, 0.15, 0.32),
 		"sun_dir": esun,
-		"storm_darkening": 0.68,
-		"coverage": 0.66,
-		"hero_clear_pos": Vector3(0.0, 140.0, -900.0),
-		"hero_clear_radius": 720.0,
+		"box_center": Vector3(0.0, 340.0, -920.0),
+		"box_size": Vector3(9800.0, 1480.0, 9800.0),
+		"storm_darkening": 0.72,
+		"coverage": 0.72,
+		"density_mult": 0.022,
+		"base_deck_y": -155.0,
+		"vortex_eye_strength": 1.0,
+		"vortex_center": Vector3(0.0, 340.0, -1050.0),
+		"vortex_eye_radius": 820.0,
+		"tunnel_arch_strength": 0.55,
+		"arch_a_pos": Vector3(-360.0, 195.0, -320.0),
+		"arch_b_pos": Vector3(380.0, 235.0, -760.0),
+		"hero_clear_pos": Vector3(0.0, 140.0, -1050.0),
+		"hero_clear_radius": 780.0,
 	}, 6)
 	surface_root.add_child(vol_banks)
 
-	# 12 Xyston-class Star Destroyers with crimson ventral axial superlaser glow & storm rim highlights
+	# 4 Live Boss Xyston-class Star Destroyers (each armed with a destructible Ventral Axial Superlaser weakpoint!)
+	# PLUS 8 distant Xyston ISD-I hulls in consistent Episode IX Sith Eternal formation.
 	var xyston_extra: Dictionary = {
 		"under_bounce_col": Color(0.28, 0.56, 0.95),
 		"under_bounce_e": 0.42,
@@ -2488,13 +2573,35 @@ func _build_exegol(surface_root: Node3D, vfx: SpaceVFX) -> void:
 		var xp: float = -900.0 + float(col_i) * 600.0 + rng.randf_range(-55.0, 55.0)
 		var yp: float = 80.0 + float(row_i) * 165.0 + rng.randf_range(-28.0, 28.0)
 		var zp: float = -780.0 - float(row_i) * 620.0 - rng.randf_range(0.0, 120.0)
-		var glb: String = "res://assets/fotg/isd.glb" if i % 2 == 0 else "res://assets/og/finalizer.glb"
-		if ResourceLoader.exists(glb):
+		var glb: String = "res://assets/fotg/isd.glb"
+		if not ResourceLoader.exists(glb):
+			continue
+		if row_i == 0:
+			var xcap := SquadronCapital.new()
+			xcap.position = Vector3(xp, yp, zp)
+			surface_root.add_child(xcap)
+			var x_subs: Array = [
+				{"name": "AXIAL SUPERLASER", "part_glb": "res://assets/env/xyston_axial_cannon.glb", "tint": Color(0.45, 0.46, 0.52), "pos": Vector3(0.0, -0.068, 0.14), "part_ext": 0.14, "y_embed": 0.0, "hp": 240.0, "shield_gen": false, "critical_weakpoint": true},
+			]
+			xcap.setup("XYSTON-%d" % (col_i + 1), glb, "empire", 640.0, vfx, 0.0, x_subs)
+			xcap.neutral_observer = SquadronState.explorer_mode
+			_apply_distant_atmo_ship(xcap, Color(0.06, 0.12, 0.26), 0.18, 0.34, 0.72, xyston_extra)
+			xcap.capital_destroyed.connect(func(cname: String, _f: String, _bp: bool):
+				reactor_destroyed_notice.emit("%s AXIAL CORE DETONATED!" % cname, Color(1.0, 0.36, 0.22))
+				objective_ticket_delta.emit("empire", 22)
+			)
+			_exegol_xyston_bosses.append(xcap)
+			enemy_units.append(xcap)
+			for xsub in xcap.get_alive_subsystems():
+				enemy_units.append(xsub)
+				extra_subs.append(xsub)
+			radar_contacts.append({"node": xcap, "team": "capital"})
+		else:
 			var sd: Node3D = ShipCatalog.instantiate_glb(glb, 640.0, 0.0)
 			sd.position = Vector3(xp, yp, zp)
-			var h_str: float = 0.20 if row_i == 0 else (0.36 + float(row_i) * 0.14)
-			var d_sat: float = 0.34 if row_i == 0 else 0.46
-			var b_mul: float = 0.72 if row_i == 0 else (0.70 - float(row_i) * 0.08)
+			var h_str: float = 0.36 + float(row_i) * 0.14
+			var d_sat: float = 0.46
+			var b_mul: float = 0.70 - float(row_i) * 0.08
 			_apply_distant_atmo_ship(sd, Color(0.06, 0.12, 0.26), h_str, d_sat, b_mul, xyston_extra)
 			CinemaFX._disable_shadow_recursive(sd)
 			surface_root.add_child(sd)
@@ -2506,6 +2613,31 @@ func _build_exegol(surface_root: Node3D, vfx: SpaceVFX) -> void:
 				_boost_xyston_cannon_glow(cannon)
 				sd.add_child(cannon)
 			CollisionBaker.attach_mesh_colliders(sd, 2, false, 3.0)
+
+	# Sith Citadel obsidian monolith rising through the storm sea (real sculpted GLB architecture, zero primitive boxes!)
+	if ResourceLoader.exists("res://assets/env/scarif_citadel_podium.glb"):
+		var cit_n := ShipCatalog.instantiate_glb("res://assets/env/scarif_citadel_podium.glb", 460.0, 45.0, false)
+		cit_n.name = "ExegolSithCitadel"
+		cit_n.position = Vector3(0.0, -145.0, -1840.0)
+		cit_n.rotation_degrees = Vector3(180.0, 45.0, 0.0)
+		_apply_distant_atmo_ship(cit_n, Color(0.05, 0.09, 0.22), 0.42, 0.55, 0.36, xyston_extra)
+		CinemaFX._disable_shadow_recursive(cit_n)
+		surface_root.add_child(cit_n)
+
+	_exegol_nav_tower = ReactorCoreTarget.new()
+	_exegol_nav_tower.name = "SteadfastNavTower"
+	_exegol_nav_tower.position = Vector3(0.0, 118.0, -1120.0)
+	surface_root.add_child(_exegol_nav_tower)
+	_exegol_nav_tower.setup_core("NAVIGATION TOWER", "empire", 360.0, 34.0, Color(0.32, 0.72, 1.0), vfx, false, false)
+	_exegol_nav_tower.core_destroyed.connect(func(_n: String, wp: Vector3):
+		reactor_destroyed_notice.emit("NAVIGATION TOWER DESTROYED - SITH FLEET TRAPPED IN ATMOSPHERE!", Color(0.36, 0.92, 1.0))
+		objective_ticket_delta.emit("empire", 35)
+		if vfx != null:
+			vfx.spawn_explosion(wp, 8.8, Color(0.36, 0.78, 1.0), true)
+	)
+	enemy_units.append(_exegol_nav_tower)
+	extra_subs.append(_exegol_nav_tower)
+	radar_contacts.append({"node": _exegol_nav_tower, "team": "capital"})
 
 	# 3-tier fractal hairline Sith lightning anchored from upper storm deck (+1450m) into cloud sea (-240m)
 	_exegol_bolts.clear()
@@ -2624,11 +2756,24 @@ func update_effects(delta: float, vfx: SpaceVFX, lens_fx: CockpitLensFX, player:
 			if is_instance_valid(wl):
 				var flick := 0.5 + 0.5 * sin(_anim_t * (18.0 + float(i) * 7.3))
 				wl.light_energy = 3.0 + pow(flick, 3.0) * 14.0
+	if _tid == "star_forge" and _star_forge_stabilizers_alive > 0 and vfx != null:
+		_star_forge_sith_cd -= dt
+		if _star_forge_sith_cd <= 0.0:
+			_star_forge_sith_cd = 18.0
+			vfx.spawn_explosion(Vector3(randf_range(-240.0, 240.0), 220.0, -960.0), 3.4, Color(1.0, 0.46, 0.14), false)
+	if _tid == "exegol" and not _exegol_citizens_arrived and _anim_t >= 18.0 and _exegol_surface_root != null and is_instance_valid(_exegol_surface_root):
+		_exegol_citizens_arrived = true
+		reactor_destroyed_notice.emit("IT'S NOT A NAVY - IT'S JUST PEOPLE! CITIZENS' FLEET ARRIVING!", Color(0.42, 0.92, 1.0))
+		if vfx != null:
+			for ci in range(5):
+				var cp := Vector3(-480.0 + float(ci) * 240.0, 210.0 + float(ci % 2) * 75.0, 420.0 - float(ci % 3) * 90.0)
+				vfx.spawn_explosion(cp, 4.2, Color(0.42, 0.88, 1.0), false)
 	if _tid == "geonosis_rings" and vfx != null:
 		_seismic_cd -= dt
 		if _seismic_cd <= 0.0:
 			_seismic_cd = randf_range(5.5, 9.5)
-			vfx.spawn_seismic_charge(Vector3(randf_range(-240.0, 240.0), randf_range(40.0, 190.0), randf_range(-420.0, -140.0)), Vector3.ZERO, "empire", true, true)
+			var base_p := (player.global_position + Vector3(randf_range(-160.0, 160.0), randf_range(-30.0, 75.0), randf_range(-260.0, -110.0))) if (player != null and is_instance_valid(player)) else Vector3(randf_range(-240.0, 240.0), randf_range(40.0, 190.0), randf_range(-420.0, -140.0))
+			vfx.spawn_seismic_charge(base_p, Vector3.ZERO, "empire", true, true)
 	if _tid == "exegol" and not _exegol_bolts.is_empty():
 		_lightning_cd -= dt
 		if _lightning_cd <= 0.0:

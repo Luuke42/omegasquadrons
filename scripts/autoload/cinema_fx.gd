@@ -1882,6 +1882,8 @@ var _active_world_env: WeakRef = null
 var _active_theater: String = ""
 var _storm_pulse_t: float = 0.0
 var _ext_storm_flash_hold: float = 0.0
+var _active_cloud_fields: Array[Dictionary] = []
+var _active_cloud_mats: Array[ShaderMaterial] = []
 
 func _get_puff_tex() -> ImageTexture:
 	if _puff_tex != null:
@@ -1970,6 +1972,121 @@ func _write_storm_flash_params(world_env: WorldEnvironment, dir: Vector3, streng
 	sm.set_shader_parameter("storm_flash_dir", d_norm)
 	sm.set_shader_parameter("storm_flash_strength", clampf(strength, 0.0, 3.0))
 	sm.set_shader_parameter("storm_flash_col", Color(col.r, col.g, col.b))
+	# Propagate 3D volumetric sheet-lightning into active storm cloud volumes (Proposal C)
+	var lt_pos := Vector3(d_norm.x * 1150.0, clampf(d_norm.y * 920.0 + 160.0, 120.0, 820.0), d_norm.z * 1150.0 - 460.0)
+	pulse_active_cloud_lightning(lt_pos, clampf(strength, 0.0, 2.5), col)
+
+func pulse_active_cloud_lightning(world_pos: Vector3, intensity: float, col: Color = Color(0.58, 0.78, 1.0)) -> void:
+	var inten: float = clampf(intensity, 0.0, 2.5)
+	for cm in _active_cloud_mats:
+		if cm != null and is_instance_valid(cm):
+			cm.set_shader_parameter("lightning_pos", world_pos)
+			cm.set_shader_parameter("lightning_intensity", inten)
+			cm.set_shader_parameter("lightning_col", Color(col.r, col.g, col.b))
+
+func clear_active_cloud_fields() -> void:
+	_active_cloud_fields.clear()
+	_active_cloud_mats.clear()
+
+func get_active_cloud_tint() -> Color:
+	if _active_cloud_fields.is_empty():
+		return Color(0.86, 0.90, 0.96)
+	return _active_cloud_fields[0].get("mid_col", Color(0.86, 0.90, 0.96)) as Color
+
+func get_active_cloud_sun_col() -> Color:
+	if _active_cloud_fields.is_empty():
+		return Color(1.0, 0.94, 0.80)
+	return _active_cloud_fields[0].get("sun_tint", Color(1.0, 0.94, 0.80)) as Color
+
+static func _eval_arch_cpu(p: Vector3, center: Vector3, yaw_rad: float, bore_r: float, wall_thick: float, depth_half: float) -> float:
+	var q: Vector3 = p - center
+	var cy: float = cos(yaw_rad)
+	var sy: float = sin(yaw_rad)
+	var rx: float = q.x * cy - q.z * sy
+	var rz: float = q.x * sy + q.z * cy
+	var along: float = absf(rz) / maxf(depth_half, 1.0)
+	if along > 1.35:
+		return 0.0
+	var rad_xy: float = Vector2(rx, maxf(q.y + bore_r * 0.12, -bore_r * 0.45)).length()
+	var mid_r: float = bore_r + wall_thick * 0.52
+	var shell_d: float = absf(rad_xy - mid_r) / maxf(wall_thick * 0.56, 1.0)
+	var bore_clear: float = _smoothstep_scalar(bore_r * 0.72, bore_r * 1.06, rad_xy)
+	var crown_bias: float = _smoothstep_scalar(-bore_r * 0.65, bore_r * 0.25, q.y)
+	var shell: float = (1.0 - _smoothstep_scalar(0.32, 1.08, shell_d)) * (1.0 - _smoothstep_scalar(0.42, 1.28, along)) * bore_clear * (0.45 + 0.55 * crown_bias)
+	return clampf(shell, 0.0, 1.0)
+
+func sample_active_cloud_density(world_pos: Vector3) -> float:
+	if _active_cloud_fields.is_empty():
+		return 0.0
+	var best_d: float = 0.0
+	var t_sec: float = float(Time.get_ticks_msec()) * 0.001
+	for f_any in _active_cloud_fields:
+		var f: Dictionary = f_any as Dictionary
+		var fnode: Node3D = f.get("node") as Node3D
+		if fnode != null and (not is_instance_valid(fnode) or not fnode.is_visible_in_tree()):
+			continue
+		var bmin: Vector3 = f.get("box_min", Vector3.ZERO) as Vector3
+		var bmax: Vector3 = f.get("box_max", Vector3.ZERO) as Vector3
+		if world_pos.x < bmin.x or world_pos.x > bmax.x or world_pos.y < bmin.y or world_pos.y > bmax.y or world_pos.z < bmin.z or world_pos.z > bmax.z:
+			continue
+		var box_sz: Vector3 = (bmax - bmin).max(Vector3.ONE)
+		var h_raw: float = clampf((world_pos.y - bmin.y) / box_sz.y, 0.0, 1.0)
+		var wind_s: float = float(f.get("wind_speed", 9.0))
+		var seed_off: Vector2 = f.get("seed_offset", Vector2.ZERO) as Vector2
+		var n_w: float = _fbm((world_pos.x + seed_off.x + t_sec * wind_s) * 0.0014, (world_pos.z + seed_off.y + t_sec * wind_s * 0.42) * 0.0014)
+		var d: float = 0.0
+
+		var tc_str: float = float(f.get("tower_canyon_strength", 0.0))
+		var base_y: float = float(f.get("base_deck_y", -155.0))
+		var base_str: float = float(f.get("base_deck_strength", 0.0))
+		if tc_str > 0.01:
+			var h_t: float = clampf((world_pos.y - (base_y - 40.0)) / maxf(260.0, bmax.y - (base_y - 40.0)), 0.0, 1.0)
+			var canyon_cx: float = sin(world_pos.z * 0.00145 + 0.55) * 195.0 + cos(world_pos.z * 0.00072) * 85.0
+			var d_canyon: float = absf(world_pos.x - canyon_cx)
+			var anvil_flare: float = _smoothstep_scalar(0.62, 0.86, h_t) * (1.0 - _smoothstep_scalar(0.88, 1.0, h_t))
+			var eff_w: float = float(f.get("canyon_half_w", 460.0)) * (1.0 - anvil_flare * 0.36)
+			var wall_m: float = _smoothstep_scalar(eff_w * 0.70, eff_w * 1.48, d_canyon)
+			var col_v: float = _smoothstep_scalar(0.0, 0.14, h_t) * (1.0 - _smoothstep_scalar(0.76, 0.99, h_t))
+			d = maxf(d, wall_m * col_v * (0.55 + 0.55 * n_w) * tc_str)
+
+		var lay_str: float = float(f.get("layered_sky_strength", 0.0))
+		if lay_str > 0.01:
+			var l1_env: float = _smoothstep_scalar(0.03, 0.10, h_raw) * (1.0 - _smoothstep_scalar(0.15, 0.27, h_raw))
+			var l2_h: float = clampf((h_raw - 0.28) / 0.40, 0.0, 1.0)
+			var l2_env: float = _smoothstep_scalar(0.0, 0.18, l2_h) * (1.0 - _smoothstep_scalar(0.48, 0.96, l2_h))
+			var well_m: float = _smoothstep_scalar(0.38, 0.72, n_w)
+			var l3_h: float = clampf((h_raw - 0.76) / 0.22, 0.0, 1.0)
+			var l3_env: float = _smoothstep_scalar(0.0, 0.28, l3_h) * (1.0 - _smoothstep_scalar(0.55, 1.0, l3_h))
+			d = maxf(d, maxf(l1_env * 0.42 * n_w, maxf(l2_env * well_m * 0.95, l3_env * 0.40 * n_w)) * lay_str)
+
+		var vor_str: float = float(f.get("vortex_eye_strength", 0.0))
+		if vor_str > 0.01:
+			var vc: Vector3 = f.get("vortex_center", Vector3(0.0, 260.0, -640.0)) as Vector3
+			var eye_r: float = Vector2(world_pos.x - vc.x, world_pos.z - vc.z).length()
+			var funnel_r: float = float(f.get("vortex_eye_radius", 680.0)) * lerpf(1.08, 0.78, _smoothstep_scalar(0.35, 0.95, h_raw))
+			var wall_in: float = _smoothstep_scalar(funnel_r * 0.72, funnel_r * 1.35, eye_r)
+			var v_env: float = _smoothstep_scalar(0.04, 0.18, h_raw) * (1.0 - _smoothstep_scalar(0.84, 0.99, h_raw))
+			d = maxf(d, wall_in * v_env * (0.60 + 0.45 * n_w) * vor_str)
+
+		if base_str > 0.01:
+			var sea_top: float = base_y + (n_w - 0.5) * 95.0
+			var sea_h: float = 1.0 - _smoothstep_scalar(sea_top - 64.0, sea_top + 64.0, world_pos.y)
+			d = maxf(d, sea_h * base_str)
+
+		var arch_str: float = float(f.get("tunnel_arch_strength", 0.0))
+		if arch_str > 0.01:
+			var aa: Vector3 = f.get("arch_a_pos", Vector3(-260.0, 170.0, -280.0)) as Vector3
+			var ab: Vector3 = f.get("arch_b_pos", Vector3(320.0, 225.0, -780.0)) as Vector3
+			var a1: float = _eval_arch_cpu(world_pos, aa, 0.34, 138.0, 128.0, 175.0)
+			var a2: float = _eval_arch_cpu(world_pos, ab, -0.46, 152.0, 138.0, 195.0)
+			# Also add gentle rushing humidity right inside the hollow arch bore for exhilarating fly-through feel!
+			var bore1: float = clampf(1.0 - world_pos.distance_to(aa) / 175.0, 0.0, 1.0) * 0.36
+			var bore2: float = clampf(1.0 - world_pos.distance_to(ab) / 195.0, 0.0, 1.0) * 0.36
+			d = maxf(d, maxf(maxf(a1, a2), maxf(bore1, bore2)) * arch_str)
+
+		if d > best_d:
+			best_d = d
+	return clampf(best_d, 0.0, 1.0)
 
 func set_storm_flash(world_env: WorldEnvironment, dir: Vector3, strength: float, col: Color = Color(0.42, 0.68, 1.0)) -> void:
 	_ext_storm_flash_hold = 0.65 if strength > 0.01 else 0.15
@@ -2067,7 +2184,15 @@ func _get_cloud_volume_textures() -> Dictionary:
 		"weather_tex": _cloud_weather_2d,
 	}
 
-func _create_volumetric_cloud_box(node_name: String, box_center: Vector3, box_size: Vector3, params: Dictionary) -> MeshInstance3D:
+func set_surface_cloud_fade(fade: float) -> void:
+	var fk: float = clampf(fade, 0.0, 1.0)
+	for i in range(_active_cloud_fields.size()):
+		var f: Dictionary = _active_cloud_fields[i]
+		var mat: ShaderMaterial = f.get("mat") as ShaderMaterial
+		if mat != null and is_instance_valid(mat):
+			mat.set_shader_parameter("opacity", float(f.get("base_opacity", 1.0)) * fk)
+
+func _create_volumetric_cloud_box(node_name: String, box_center: Vector3, box_size: Vector3, params: Dictionary, register_active: bool = true) -> MeshInstance3D:
 	var assets: Dictionary = _get_cloud_volume_textures()
 	var sh: Shader = assets.get("shader") as Shader
 	var mi := MeshInstance3D.new()
@@ -2107,6 +2232,31 @@ func _create_volumetric_cloud_box(node_name: String, box_center: Vector3, box_si
 			continue
 		mat.set_shader_parameter(ks, params[k])
 	mi.material_override = mat
+	if register_active:
+		_active_cloud_mats.append(mat)
+		_active_cloud_fields.append({
+			"node": mi,
+			"mat": mat,
+			"base_opacity": float(params.get("opacity", 1.0)),
+			"box_min": bmin,
+			"box_max": bmax,
+			"top_col": params.get("top_col", Color(1.0, 0.94, 0.84)),
+			"mid_col": params.get("mid_col", Color(0.84, 0.86, 0.90)),
+			"sun_tint": params.get("sun_tint", Color(1.0, 0.92, 0.74)),
+			"base_deck_y": float(params.get("base_deck_y", -155.0)),
+			"base_deck_strength": float(params.get("base_deck_strength", 0.0)),
+			"tower_canyon_strength": float(params.get("tower_canyon_strength", 0.0)),
+			"canyon_half_w": float(params.get("canyon_half_w", 460.0)),
+			"layered_sky_strength": float(params.get("layered_sky_strength", 0.0)),
+			"vortex_eye_strength": float(params.get("vortex_eye_strength", 0.0)),
+			"vortex_center": params.get("vortex_center", Vector3(0.0, 260.0, -640.0)),
+			"vortex_eye_radius": float(params.get("vortex_eye_radius", 680.0)),
+			"tunnel_arch_strength": float(params.get("tunnel_arch_strength", 0.0)),
+			"arch_a_pos": params.get("arch_a_pos", Vector3(-260.0, 170.0, -280.0)),
+			"arch_b_pos": params.get("arch_b_pos", Vector3(320.0, 225.0, -780.0)),
+			"wind_speed": float(params.get("wind_speed", 9.0)),
+			"seed_offset": params.get("seed_offset", Vector2.ZERO),
+		})
 	return mi
 
 func ensure_panavision_vignette(parent: Node) -> CanvasLayer:
@@ -2527,46 +2677,46 @@ func _build_profile(theater: String) -> Dictionary:
 			d["disc_r"] = 0.77
 			d["planet_dir"] = Vector3(-0.18, -0.32, -0.93).normalized()
 			d["planet_ang_rad"] = 0.64
-			d["planet_atmo_col"] = Color(1.0, 0.74, 0.42)
-			d["ibl_under_col"] = Color(0.74, 0.62, 0.44)
+			d["planet_atmo_col"] = Color(0.84, 0.90, 0.98)
+			d["ibl_under_col"] = Color(0.76, 0.74, 0.72)
 			d["orbital_start"] = false
-			d["zenith_col"] = Color(0.24, 0.54, 0.84)
-			d["mid_col"] = Color(0.80, 0.76, 0.62)
-			d["horizon_col"] = Color(0.96, 0.88, 0.66)
-			d["ground_col"] = Color(0.68, 0.54, 0.36)
-			d["cloud_lit_col"] = Color(1.0, 0.96, 0.86)
-			d["cloud_shd_col"] = Color(0.46, 0.40, 0.38)
+			d["zenith_col"] = Color(0.20, 0.48, 0.84)
+			d["mid_col"] = Color(0.58, 0.74, 0.88)
+			d["horizon_col"] = Color(0.95, 0.88, 0.82)
+			d["ground_col"] = Color(0.72, 0.70, 0.72)
+			d["cloud_lit_col"] = Color(1.0, 0.98, 0.95)
+			d["cloud_shd_col"] = Color(0.52, 0.58, 0.68)
 			d["sun_dir"] = Vector3(-0.36, 0.34, -0.87)
-			d["sun_col"] = Color(1.0, 0.94, 0.78)
-			d["sun_size"] = 0.022
+			d["sun_col"] = Color(1.0, 0.95, 0.86)
+			d["sun_size"] = 0.020
 			d["sun_gain"] = 2.6
 			d["cloud_cover"] = 0.56
 			d["cloud_scale"] = 1.9
-			d["cloud_sharpness"] = 0.38
-			d["mie_strength"] = 0.54
-			d["sky_gain"] = 0.90
-			d["surf_amb"] = 0.22
-			d["surf_exp"] = 0.94
-			d["fog_col"] = Color(0.90, 0.86, 0.78)
-			d["fog_density"] = 0.00018
-			d["fog_begin"] = 140.0
-			d["fog_end"] = 3300.0
-			d["fog_depth_max"] = 0.76
-			d["fog_aerial"] = 0.36
-			d["fog_sun_scatter"] = 0.42
-			d["fog_energy"] = 1.05
-			d["fog_height"] = -45.0
-			d["fog_height_density"] = 0.0012
-			d["fog_sky_affect"] = 0.05
-			d["vol_fog_density"] = 0.00022
-			d["vol_fog_albedo"] = Color(0.96, 0.84, 0.64)
-			d["vol_fog_aniso"] = 0.64
-			d["surf_sun_col"] = Color(1.0, 0.94, 0.78)
-			d["surf_sun_e"] = 2.60
+			d["cloud_sharpness"] = 0.40
+			d["mie_strength"] = 0.46
+			d["sky_gain"] = 0.92
+			d["surf_amb"] = 0.24
+			d["surf_exp"] = 0.95
+			d["fog_col"] = Color(0.80, 0.86, 0.94)
+			d["fog_density"] = 0.00010
+			d["fog_begin"] = 360.0
+			d["fog_end"] = 5400.0
+			d["fog_depth_max"] = 0.36
+			d["fog_aerial"] = 0.30
+			d["fog_sun_scatter"] = 0.28
+			d["fog_energy"] = 1.00
+			d["fog_height"] = -95.0
+			d["fog_height_density"] = 0.0008
+			d["fog_sky_affect"] = 0.03
+			d["vol_fog_density"] = 0.00010
+			d["vol_fog_albedo"] = Color(0.88, 0.90, 0.94)
+			d["vol_fog_aniso"] = 0.58
+			d["surf_sun_col"] = Color(1.0, 0.94, 0.84)
+			d["surf_sun_e"] = 2.65
 			d["surf_sun_rot"] = Vector3(-24.0, -28.0, 0.0)
-			d["surf_fill_col"] = Color(0.46, 0.58, 0.76)
-			d["surf_fill_e"] = 0.34
-			d["surf_rim_col"] = Color(1.0, 0.90, 0.68)
+			d["surf_fill_col"] = Color(0.50, 0.64, 0.84)
+			d["surf_fill_e"] = 0.38
+			d["surf_rim_col"] = Color(1.0, 0.92, 0.78)
 			d["surf_rim_e"] = 0.46
 			d["atmo_moon_enabled"] = 1.0
 			d["atmo_moon_dir"] = Vector3(0.34, 0.32, -0.88).normalized()
@@ -2815,18 +2965,50 @@ func _build_profile(theater: String) -> Dictionary:
 			d["surf_sun_rot"] = Vector3(-22.0, 38.0, 0.0)
 			d["surf_fill_col"] = Color(0.84, 0.62, 0.36)
 			d["surf_fill_e"] = 0.40
-		"mon_calamari":
+		"mon_cala", "mon_calamari":
 			d["tex"] = "res://assets/planets/kamino_globe.jpg"
-			d["disc_r"] = 0.92
+			d["disc_r"] = 0.88
+			d["planet_dir"] = Vector3(0.10, -0.34, -0.93).normalized()
+			d["planet_ang_rad"] = 0.66
+			d["planet_atmo_col"] = Color(0.24, 0.78, 0.96)
+			d["ibl_under_col"] = Color(0.08, 0.34, 0.48)
 			d["orbital_start"] = false
+			d["zenith_col"] = Color(0.08, 0.34, 0.72)
+			d["mid_col"] = Color(0.28, 0.58, 0.88)
+			d["horizon_col"] = Color(0.70, 0.88, 0.96)
+			d["ground_col"] = Color(0.06, 0.24, 0.42)
+			d["cloud_lit_col"] = Color(1.0, 0.97, 0.92)
+			d["cloud_shd_col"] = Color(0.36, 0.48, 0.64)
+			d["sun_dir"] = Vector3(-0.34, 0.36, -0.87)
+			d["sun_col"] = Color(1.0, 0.93, 0.78)
+			d["sun_size"] = 0.026
+			d["sun_gain"] = 3.0
+			d["cloud_cover"] = 0.56
+			d["cloud_scale"] = 2.1
+			d["mie_strength"] = 0.56
+			d["sky_gain"] = 0.90
 			d["surf_amb"] = 0.28
-			d["surf_exp"] = 0.90
-			d["fog_col"] = Color(0.68, 0.88, 0.98)
+			d["surf_exp"] = 0.92
+			d["grade_bright"] = 1.00
+			d["grade_contrast"] = 1.09
+			d["grade_sat"] = 1.06
+			d["fog_col"] = Color(0.64, 0.86, 0.96)
 			d["fog_density"] = 0.00018
-			d["fog_aerial"] = 0.82
+			d["fog_begin"] = 160.0
+			d["fog_end"] = 3200.0
+			d["fog_depth_max"] = 0.74
+			d["fog_aerial"] = 0.72
+			d["fog_sun_scatter"] = 0.34
 			d["fog_height"] = -65.0
-			d["fog_height_density"] = 0.0022
+			d["fog_height_density"] = 0.0020
 			d["fog_sky_affect"] = 0.06
+			d["surf_sun_col"] = Color(1.0, 0.94, 0.82)
+			d["surf_sun_e"] = 2.75
+			d["surf_sun_rot"] = Vector3(-34.0, -32.0, 0.0)
+			d["surf_fill_col"] = Color(0.32, 0.68, 0.88)
+			d["surf_fill_e"] = 0.44
+			d["surf_rim_col"] = Color(0.82, 0.92, 1.0)
+			d["surf_rim_e"] = 0.40
 		"corellia":
 			d["tex"] = "res://assets/planets/corellia_globe.jpg"
 			d["disc_r"] = 0.83
@@ -3146,11 +3328,11 @@ func _build_profile(theater: String) -> Dictionary:
 			d["orb_rim_col"] = Color(1.0, 0.76, 0.46)
 			d["orb_rim_e"] = 0.54
 		"star_forge":
-			d["tex"] = "res://assets/planets/tatooine_globe.jpg"
+			d["tex"] = "res://assets/planets/scarif_globe.jpg"
 			d["disc_r"] = 0.78
 			d["planet_dir"] = Vector3(-0.42, -0.34, -0.84).normalized()
 			d["planet_ang_rad"] = 0.48
-			d["planet_atmo_col"] = Color(1.0, 0.54, 0.20)
+			d["planet_atmo_col"] = Color(0.28, 0.88, 0.56)
 			d["nebula_a"] = Color(0.14, 0.04, 0.06)
 			d["nebula_b"] = Color(0.22, 0.09, 0.04)
 			d["orb_amb"] = 0.09
@@ -3316,11 +3498,11 @@ func _build_profile(theater: String) -> Dictionary:
 			d["orb_rim_col"] = Color(0.70, 0.84, 1.0)
 			d["orb_rim_e"] = 0.62
 		"exegol":
-			d["tex"] = "res://assets/planets/kamino_globe.jpg"
+			d["tex"] = "res://assets/planets/umbara_globe.jpg"
 			d["disc_r"] = 0.80
 			d["planet_dir"] = Vector3(0.0, -0.56, -0.82).normalized()
 			d["planet_ang_rad"] = 0.58
-			d["planet_atmo_col"] = Color(0.24, 0.56, 1.0)
+			d["planet_atmo_col"] = Color(0.22, 0.34, 0.86)
 			d["ibl_under_col"] = Color(0.08, 0.14, 0.26)
 			d["orbital_start"] = false
 			d["zenith_col"] = Color(0.02, 0.04, 0.09)
@@ -3464,6 +3646,7 @@ func apply_theater(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fil
 	_active_world_env = weakref(world_env) if world_env != null else null
 	_storm_pulse_t = 0.0
 	_ext_storm_flash_hold = 0.0
+	clear_active_cloud_fields()
 	var p: Dictionary = get_theater_profile(theater)
 	var orb_start: bool = bool(p.get("orbital_start", true))
 	var atmo_b: float = 0.0 if orb_start else 1.0
@@ -3650,6 +3833,7 @@ func apply_theater(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fil
 		"chandrila": "res://assets/skyboxes/sky_scarif.jpg",
 		"corellia": "res://assets/skyboxes/sky_scarif.jpg",
 		"thyferra": "res://assets/skyboxes/sky_scarif.jpg",
+		"mon_cala": "res://assets/skyboxes/sky_scarif.jpg",
 		"mon_calamari": "res://assets/skyboxes/sky_scarif.jpg",
 		"geonosis": "res://assets/skyboxes/sky_geonosis.jpg",
 		"kessel": "res://assets/skyboxes/sky_geonosis.jpg",
@@ -3873,7 +4057,7 @@ func build_skybox_battle(theater_id: String, era: String, _sun_d: Vector3, haze_
 			min_f = 0.22
 			max_f = 0.54
 			mie_g = 0.16
-		"scarif":
+		"scarif", "mon_cala":
 			haze_low = Color(0.76, 0.92, 1.0)
 			haze_high = Color(0.38, 0.70, 0.94)
 			atmo_d = 0.00014
@@ -3902,6 +4086,13 @@ func build_skybox_battle(theater_id: String, era: String, _sun_d: Vector3, haze_
 			["res://assets/fotg/venator.glb", 1750.0, Vector3(1720.0, 1520.0, -4000.0), Vector3(-6.0, -104.0, 8.0)],
 			["res://assets/og/providence.glb", 1620.0, Vector3(-1680.0, 1560.0, -4100.0), Vector3(5.0, 106.0, -8.0)],
 			["res://assets/fotg/lucrehulk.glb", 1650.0, Vector3(0.0, 1820.0, -5650.0), Vector3(-8.0, 18.0, 0.0)],
+		]
+	elif theater_id == "hoth":
+		# Episode V Imperial Death Squadron blockade in high orbit (zero Rebel Home One!)
+		cap_specs = [
+			["res://assets/fotg/executor.glb", 2650.0, Vector3(-1240.0, 1540.0, -4950.0), Vector3(-4.0, 96.0, -5.0)],
+			["res://assets/fotg/isd.glb", 1480.0, Vector3(1320.0, 1340.0, -4250.0), Vector3(4.0, -108.0, 5.0)],
+			["res://assets/fotg/isd.glb", 1220.0, Vector3(-180.0, 1860.0, -5650.0), Vector3(-6.0, -98.0, 4.0)],
 		]
 	elif theater_id == "scarif":
 		cap_specs = [
@@ -4097,6 +4288,17 @@ func build_volumetric_cloud_banks(palette: Dictionary, seed_val: int = 7) -> Nod
 		"storm_darkening": float(palette.get("storm_darkening", 0.0)),
 		"lightning_intensity": float(palette.get("lightning_intensity", 0.0)),
 		"lightning_col": palette.get("lightning_col", Color(0.58, 0.78, 1.0)),
+		"lightning_pos": palette.get("lightning_pos", Vector3(-220.0, 420.0, -780.0)),
+		"tower_canyon_strength": float(palette.get("tower_canyon_strength", 0.0)),
+		"canyon_half_w": float(palette.get("canyon_half_w", 460.0)),
+		"godray_strength": float(palette.get("godray_strength", 0.0)),
+		"layered_sky_strength": float(palette.get("layered_sky_strength", 0.0)),
+		"vortex_eye_strength": float(palette.get("vortex_eye_strength", 0.0)),
+		"vortex_center": palette.get("vortex_center", Vector3(0.0, 260.0, -640.0)),
+		"vortex_eye_radius": float(palette.get("vortex_eye_radius", 680.0)),
+		"tunnel_arch_strength": float(palette.get("tunnel_arch_strength", 0.0)),
+		"arch_a_pos": palette.get("arch_a_pos", Vector3(-260.0, 170.0, -280.0)),
+		"arch_b_pos": palette.get("arch_b_pos", Vector3(320.0, 225.0, -780.0)),
 		"hero_clear_pos": palette.get("hero_clear_pos", Vector3(0.0, 120.0, -1480.0)),
 		"hero_clear_radius": float(palette.get("hero_clear_radius", 520.0)),
 		"hero_clear_strength": float(palette.get("hero_clear_strength", 0.72)),
@@ -4130,6 +4332,8 @@ func build_sky_cumulus_layer(palette: Dictionary, seed_val: int = 31) -> Node3D:
 	var haze_c: Color = palette.get("haze", Color(0.24, 0.34, 0.44))
 	var sdir: Vector3 = (palette.get("sun_dir", Vector3(-0.34, 0.30, -0.89)) as Vector3).normalized()
 
+	var box_center := palette.get("box_center", Vector3(0.0, 490.0, -500.0)) as Vector3
+	var box_size := palette.get("box_size", Vector3(9200.0, 680.0, 9200.0)) as Vector3
 	var params := {
 		"top_col": top_c,
 		"mid_col": mid_c,
@@ -4137,25 +4341,41 @@ func build_sky_cumulus_layer(palette: Dictionary, seed_val: int = 31) -> Node3D:
 		"sun_tint": sun_t,
 		"haze_col": haze_c,
 		"sun_dir": sdir,
-		"opacity": float(palette.get("opacity", 0.90)),
-		"coverage": float(palette.get("coverage", 0.76)),
-		"density_mult": float(palette.get("density_mult", 0.015)),
-		"base_deck_y": -9999.0,
-		"base_deck_strength": 0.0,
+		"opacity": float(palette.get("opacity", 0.92)),
+		"coverage": float(palette.get("coverage", 0.74)),
+		"density_mult": float(palette.get("density_mult", 0.017)),
+		"base_deck_y": float(palette.get("base_deck_y", -9999.0)),
+		"base_deck_strength": float(palette.get("base_deck_strength", 0.0)),
 		"storm_darkening": float(palette.get("storm_darkening", 0.58)),
-		"hero_clear_strength": 0.0,
-		"spawn_clear_radius": 0.0,
-		"weather_scale": 0.00016,
-		"shape_scale": 0.00046,
-		"detail_scale": 0.0020,
-		"wind_speed": 14.0,
-		"far_start": 1400.0,
-		"far_end": 4800.0,
-		"aerial_strength": 0.72,
-		"max_ray_dist": 5600.0,
+		"lightning_intensity": float(palette.get("lightning_intensity", 0.0)),
+		"lightning_col": palette.get("lightning_col", Color(0.58, 0.78, 1.0)),
+		"lightning_pos": palette.get("lightning_pos", Vector3(-220.0, 420.0, -780.0)),
+		"tower_canyon_strength": float(palette.get("tower_canyon_strength", 0.0)),
+		"canyon_half_w": float(palette.get("canyon_half_w", 460.0)),
+		"godray_strength": float(palette.get("godray_strength", 0.0)),
+		"layered_sky_strength": float(palette.get("layered_sky_strength", 0.0)),
+		"vortex_eye_strength": float(palette.get("vortex_eye_strength", 0.0)),
+		"vortex_center": palette.get("vortex_center", Vector3(0.0, 260.0, -640.0)),
+		"vortex_eye_radius": float(palette.get("vortex_eye_radius", 680.0)),
+		"tunnel_arch_strength": float(palette.get("tunnel_arch_strength", 0.0)),
+		"arch_a_pos": palette.get("arch_a_pos", Vector3(-260.0, 170.0, -280.0)),
+		"arch_b_pos": palette.get("arch_b_pos", Vector3(320.0, 225.0, -780.0)),
+		"hero_clear_pos": palette.get("hero_clear_pos", Vector3(0.0, 120.0, -900.0)),
+		"hero_clear_radius": float(palette.get("hero_clear_radius", 420.0)),
+		"hero_clear_strength": float(palette.get("hero_clear_strength", 0.0)),
+		"spawn_clear_pos": palette.get("spawn_clear_pos", Vector3(0.0, 120.0, 380.0)),
+		"spawn_clear_radius": float(palette.get("spawn_clear_radius", 0.0)),
+		"weather_scale": float(palette.get("weather_scale", 0.00016)),
+		"shape_scale": float(palette.get("shape_scale", 0.00046)),
+		"detail_scale": float(palette.get("detail_scale", 0.0020)),
+		"wind_speed": float(palette.get("wind_speed", 14.0)),
+		"far_start": float(palette.get("far_start", 1400.0)),
+		"far_end": float(palette.get("far_end", 4800.0)),
+		"aerial_strength": float(palette.get("aerial_strength", 0.72)),
+		"max_ray_dist": float(palette.get("max_ray_dist", 5600.0)),
 		"seed_offset": Vector2(rng.randf_range(-500.0, 500.0), rng.randf_range(-500.0, 500.0)),
 	}
-	var vol_box := _create_volumetric_cloud_box("VolumetricSkyCanopy", Vector3(0.0, 490.0, -500.0), Vector3(9200.0, 520.0, 9200.0), params)
+	var vol_box := _create_volumetric_cloud_box("VolumetricSkyCanopy", box_center, box_size, params)
 	root.add_child(vol_box)
 	root.set_meta("volumetric_cloud_mat", vol_box.material_override)
 	return root
@@ -4271,7 +4491,7 @@ func build_cloud_ring(center: Vector3, top_c: Color, shd_c: Color, sun_t: Color,
 		"aerial_strength": 0.68,
 		"max_ray_dist": 4200.0,
 		"seed_offset": Vector2(137.0, -211.0),
-	})
+	}, false)
 	root.add_child(vol_box)
 	root.set_meta("cloud_ring_shader_mat", vol_box.material_override)
 	root.set_meta("volumetric_cloud_mat", vol_box.material_override)
@@ -5097,6 +5317,7 @@ func get_theater_preload_textures(theater: String) -> Array[String]:
 		"chandrila": "res://assets/skyboxes/sky_scarif.jpg",
 		"corellia": "res://assets/skyboxes/sky_scarif.jpg",
 		"thyferra": "res://assets/skyboxes/sky_scarif.jpg",
+		"mon_cala": "res://assets/skyboxes/sky_scarif.jpg",
 		"mon_calamari": "res://assets/skyboxes/sky_scarif.jpg",
 		"geonosis": "res://assets/skyboxes/sky_geonosis.jpg",
 		"kessel": "res://assets/skyboxes/sky_geonosis.jpg",

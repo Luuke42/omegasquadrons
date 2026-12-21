@@ -1,15 +1,22 @@
 extends Node
 
-# 100% Authentic FotG, Open-Galaxy & Rogue Squadron Symphonic Audio Engine (v0.13.1).
-# Features 12 custom FluidSynth/MuseScore_General symphonic orchestral cues (including
-# Grand Admiral Thrawn's Baroque Pipe Organ Toccata & Star Cluster Fugue) with smooth
-# dual-player crossfading, victory/defeat one-shot fanfares, and hyperspace arrival stingers.
+# 100% Authentic FotG, Open-Galaxy & Classical Symphonic Audio Engine (v0.19.0).
+# Features 15 Public Domain / CC0 orchestral classical recordings (matching Order 42),
+# per-theater curated mappings across all 25 battles, randomized main menu shuffle with
+# Now Playing metadata signal, smooth launch fade-out, and post-loading level music start.
 # Strictly 7-bit ASCII.
+
+signal track_changed(title: String, composer: String, track_id: String)
 
 var _music: AudioStreamPlayer
 var _music_fade: AudioStreamPlayer
 var _music_tween: Tween = null
 var _music_should_loop: bool = true
+var _menu_shuffle_active: bool = false
+var _last_menu_track_id: String = ""
+var _cur_track_id: String = ""
+var _cur_track_title: String = ""
+var _cur_track_composer: String = ""
 var _stinger: AudioStreamPlayer
 var _ambience: AudioStreamPlayer
 var _engine: AudioStreamPlayer
@@ -30,26 +37,151 @@ const CUSTOM_MUSIC_DIR: String = "user://music"
 var _music_muted: bool = false
 var _custom_music_files: Dictionary = {}
 
-const MUSIC_MAP: Dictionary = {
-	"menu": ["res://assets/music/rogue_ost/rs_01_main_fanfare_theme.ogg"],
-	"hangar": ["res://assets/music/rogue_ost/rs_02_hangar_briefing.ogg"],
-	"rogue": ["res://assets/music/rogue_ost/rs_03_rogue_assault_theme.ogg"],
-	"battle": ["res://assets/music/rogue_ost/rs_03_rogue_assault_theme.ogg", "res://assets/music/rogue_ost/rs_07_endor_scarif_strike.ogg"],
-	"space": ["res://assets/music/rogue_ost/rs_04_orbital_fleet_clash.ogg"],
-	"hoth": ["res://assets/music/rogue_ost/rs_05_hoth_snowspeeder_march.ogg"],
-	"death_star": ["res://assets/music/rogue_ost/rs_06_trench_reactor_chase.ogg"],
-	"chase": ["res://assets/music/rogue_ost/rs_06_trench_reactor_chase.ogg"],
-	"endor": ["res://assets/music/rogue_ost/rs_07_endor_scarif_strike.ogg"],
-	"scarif": ["res://assets/music/rogue_ost/rs_07_endor_scarif_strike.ogg"],
-	"dark_armada": ["res://assets/music/rogue_ost/rs_08_dark_armada_sith.ogg"],
-	"thrawn": ["res://assets/music/rogue_ost/rs_12_thrawn_toccata_star_cluster.ogg"],
-	"victory": ["res://assets/music/rogue_ost/rs_09_victory_fanfare.ogg"],
-	"defeat": ["res://assets/music/rogue_ost/rs_10_defeat_elegy.ogg"],
+# 15 curated Public Domain / CC0 classical orchestral works (same library as Order 42).
+const CLASSICAL_TRACKS: Dictionary = {
+	"mars": {
+		"path": "res://assets/music/mars.mp3",
+		"title": "The Planets: I. Mars, the Bringer of War",
+		"composer": "Gustav Holst",
+	},
+	"jupiter": {
+		"path": "res://assets/music/jupiter.mp3",
+		"title": "The Planets: IV. Jupiter, the Bringer of Jollity",
+		"composer": "Gustav Holst",
+	},
+	"mercury": {
+		"path": "res://assets/music/mercury.mp3",
+		"title": "The Planets: III. Mercury, the Winged Messenger",
+		"composer": "Gustav Holst",
+	},
+	"saturn": {
+		"path": "res://assets/music/saturn.mp3",
+		"title": "The Planets: V. Saturn, the Bringer of Old Age",
+		"composer": "Gustav Holst",
+	},
+	"neptune": {
+		"path": "res://assets/music/neptune.mp3",
+		"title": "The Planets: VII. Neptune, the Mystic",
+		"composer": "Gustav Holst",
+	},
+	"dvorak_newworld4": {
+		"path": "res://assets/music/dvorak_newworld4.mp3",
+		"title": "Symphony No. 9 'New World', IV. Allegro con fuoco",
+		"composer": "Antonin Dvorak",
+	},
+	"dvorak_scherzo": {
+		"path": "res://assets/music/dvorak_scherzo.mp3",
+		"title": "Symphony No. 9 'New World', III. Scherzo",
+		"composer": "Antonin Dvorak",
+	},
+	"bald_mountain": {
+		"path": "res://assets/music/bald_mountain.mp3",
+		"title": "Night on Bald Mountain",
+		"composer": "Modest Mussorgsky",
+	},
+	"scheherazade_festival": {
+		"path": "res://assets/music/scheherazade_festival.mp3",
+		"title": "Scheherazade: IV. Festival at Baghdad",
+		"composer": "Nikolai Rimsky-Korsakov",
+	},
+	"mountain_king": {
+		"path": "res://assets/music/mountain_king.mp3",
+		"title": "In the Hall of the Mountain King",
+		"composer": "Edvard Grieg",
+	},
+	"vivaldi_summer_storm": {
+		"path": "res://assets/music/vivaldi_summer_storm.mp3",
+		"title": "The Four Seasons: Summer, III. Presto",
+		"composer": "Antonio Vivaldi",
+	},
+	"beethoven_7_allegretto": {
+		"path": "res://assets/music/beethoven_7_allegretto.mp3",
+		"title": "Symphony No. 7, II. Allegretto",
+		"composer": "Ludwig van Beethoven",
+	},
+	"rachmaninoff_paganini": {
+		"path": "res://assets/music/rachmaninoff_paganini.mp3",
+		"title": "Rhapsody on a Theme of Paganini, Op. 43",
+		"composer": "Sergei Rachmaninoff",
+	},
+	"bach_toccata_fugue": {
+		"path": "res://assets/music/bach_toccata_fugue.mp3",
+		"title": "Toccata & Fugue in D Minor, BWV 565",
+		"composer": "J.S. Bach",
+	},
+	"bach_adagio": {
+		"path": "res://assets/music/bach_adagio.mp3",
+		"title": "Adagio in D Minor, BWV 974",
+		"composer": "J.S. Bach / Marcello",
+	},
 }
 
-const STINGER_MAP: Dictionary = {
-	"hyperspace_arrival": "res://assets/music/rogue_ost/rs_11_hyperspace_arrival_stinger.ogg",
+const MENU_CLASSICAL_IDS: Array = [
+	"jupiter",
+	"mars",
+	"mercury",
+	"saturn",
+	"neptune",
+	"dvorak_newworld4",
+	"dvorak_scherzo",
+	"bald_mountain",
+	"scheherazade_festival",
+	"mountain_king",
+	"vivaldi_summer_storm",
+	"beethoven_7_allegretto",
+	"rachmaninoff_paganini",
+	"bach_toccata_fugue",
+	"bach_adagio",
+]
+
+# Curated classical soundtrack assignment for every one of the 25 theaters.
+const THEATER_MUSIC_MAP: Dictionary = {
+	"star_forge": "bald_mountain",
+	"naboo": "jupiter",
+	"geonosis": "dvorak_scherzo",
+	"geonosis_rings": "mercury",
+	"kamino": "vivaldi_summer_storm",
+	"lucrehulk_dock": "mountain_king",
+	"umbara": "neptune",
+	"coruscant": "dvorak_newworld4",
+	"mustafar": "bald_mountain",
+	"atollon": "bach_toccata_fugue",
+	"scarif": "scheherazade_festival",
+	"death_star": "mars",
+	"fondor": "mercury",
+	"hoth": "mars",
+	"hoth_asteroids": "vivaldi_summer_storm",
+	"bespin_day": "jupiter",
+	"bespin_sunset": "rachmaninoff_paganini",
+	"endor_executor": "dvorak_newworld4",
+	"mandalore": "beethoven_7_allegretto",
+	"jakku": "saturn",
+	"mon_cala": "scheherazade_festival",
+	"vong_coruscant": "saturn",
+	"starkiller_base": "mountain_king",
+	"supremacy_dqar": "mars",
+	"exegol": "bald_mountain",
 }
+
+const MUSIC_MAP: Dictionary = {
+	"menu": ["res://assets/music/jupiter.mp3"],
+	"hangar": ["res://assets/music/bach_adagio.mp3"],
+	"explorer": ["res://assets/music/bach_adagio.mp3"],
+	"rogue": ["res://assets/music/scheherazade_festival.mp3"],
+	"battle": ["res://assets/music/dvorak_scherzo.mp3"],
+	"space": ["res://assets/music/dvorak_newworld4.mp3"],
+	"hoth": ["res://assets/music/mars.mp3"],
+	"death_star": ["res://assets/music/mars.mp3"],
+	"chase": ["res://assets/music/vivaldi_summer_storm.mp3"],
+	"endor": ["res://assets/music/dvorak_newworld4.mp3"],
+	"scarif": ["res://assets/music/scheherazade_festival.mp3"],
+	"dark_armada": ["res://assets/music/bald_mountain.mp3"],
+	"thrawn": ["res://assets/music/bach_toccata_fugue.mp3"],
+	"victory": ["res://assets/music/jupiter.mp3"],
+	"defeat": ["res://assets/music/beethoven_7_allegretto.mp3"],
+}
+
+const STINGER_MAP: Dictionary = {}
 
 const ENGINE_MAP: Dictionary = {
 	"xwing": "res://assets/fotg/sfx/eng_xwing.mp3",
@@ -67,10 +199,12 @@ const ENGINE_MAP: Dictionary = {
 	"eta2_obiwan": "res://assets/fotg/sfx/eng_n1.mp3",
 	"v19": "res://assets/fotg/sfx/eng_xwing.mp3",
 	"vwing": "res://assets/fotg/sfx/engine_awing.wav",
+	"vwing_airspeeder": "res://assets/fotg/sfx/engine04_snowspeeder.wav",
 	"tie_fighter": "res://assets/fotg/sfx/eng_tie.mp3",
 	"tie_interceptor": "res://assets/fotg/sfx/eng_tie.mp3",
 	"tie_bomber": "res://assets/fotg/sfx/eng_tie.mp3",
 	"tie_defender": "res://assets/fotg/sfx/eng_tie.mp3",
+	"tie_droid": "res://assets/fotg/sfx/eng_tie.mp3",
 	"vulture": "res://assets/fotg/sfx/eng_vulture.mp3",
 	"tridroid": "res://assets/fotg/sfx/eng_vulture.mp3",
 }
@@ -108,10 +242,12 @@ const LASER_MAP: Dictionary = {
 	"falcon": ["res://assets/fotg/sfx/falcon_laser.mp3", "res://assets/fotg/sfx/yt1300_laser.mp3"],
 	"n1": ["res://assets/og/audio/weapon04_n1laser.wav", "res://assets/fotg/sfx/xwing_laser.mp3"],
 	"snowspeeder": ["res://assets/og/audio/weapon05_snowspeederlaser.wav", "res://assets/fotg/sfx/blaster1.mp3"],
+	"vwing_airspeeder": ["res://assets/fotg/sfx/awing_laser.mp3", "res://assets/og/audio/weapon05_snowspeederlaser.wav"],
 	"tie_fighter": ["res://assets/fotg/sfx/tie_laser.mp3", "res://assets/fotg/sfx/tie_laser2.mp3", "res://assets/og/audio/weapon01_tiefighterlaser.wav"],
 	"tie_interceptor": ["res://assets/fotg/sfx/tie_laser2.mp3", "res://assets/fotg/sfx/tie_laser.mp3"],
 	"tie_bomber": ["res://assets/fotg/sfx/tie_laser.mp3"],
 	"tie_defender": ["res://assets/fotg/sfx/tie_laser2.mp3"],
+	"tie_droid": ["res://assets/fotg/sfx/tie_laser2.mp3", "res://assets/fotg/sfx/tie_laser.mp3"],
 	"vulture": ["res://assets/fotg/sfx/blaster2.mp3", "res://assets/fotg/sfx/blaster1.mp3"],
 	"tridroid": ["res://assets/fotg/sfx/blaster2.mp3"],
 	"arc170": ["res://assets/fotg/sfx/tie_laser.mp3", "res://assets/fotg/sfx/tie_laser2.mp3", "res://assets/og/audio/weapon01_tiefighterlaser.wav"],
@@ -129,7 +265,11 @@ func _ready() -> void:
 	_music.volume_db = MUSIC_BASE_DB
 	add_child(_music)
 	_music.finished.connect(func():
-		if _music_should_loop and _music.stream != null and not _music_muted:
+		if _music_muted:
+			return
+		if _menu_shuffle_active:
+			play_random_menu_music(0.75)
+		elif _music_should_loop and _music.stream != null:
 			_music.play()
 	)
 	var st_init := get_node_or_null("/root/SquadronState")
@@ -288,9 +428,46 @@ func _play_stream_3d(world_pos: Vector3, stream: AudioStream, vol_db: float, pit
 
 func get_music_catalog() -> Dictionary:
 	return {
+		"classical": CLASSICAL_TRACKS,
+		"theaters": THEATER_MUSIC_MAP,
 		"music": MUSIC_MAP,
 		"stingers": STINGER_MAP,
 	}
+
+func get_theater_music_id(theater_id: String) -> String:
+	var tid: String = theater_id.strip_edges().to_lower()
+	if THEATER_MUSIC_MAP.has(tid):
+		return str(THEATER_MUSIC_MAP[tid])
+	return "dvorak_newworld4"
+
+func get_current_track_info() -> Dictionary:
+	return {
+		"id": _cur_track_id,
+		"title": _cur_track_title,
+		"composer": _cur_track_composer,
+		"label": get_current_track_label(),
+	}
+
+func get_current_track_label() -> String:
+	if _cur_track_title.is_empty():
+		return ""
+	if _cur_track_composer.is_empty():
+		return _cur_track_title
+	return "%s - %s" % [_cur_track_composer, _cur_track_title]
+
+func _resolve_classical_id(track: String) -> String:
+	var tk: String = track.strip_edges()
+	if CLASSICAL_TRACKS.has(tk):
+		return tk
+	if THEATER_MUSIC_MAP.has(tk):
+		return str(THEATER_MUSIC_MAP[tk])
+	if MUSIC_MAP.has(tk):
+		var arr: Array = MUSIC_MAP[tk]
+		if not arr.is_empty():
+			var stem: String = str(arr[0]).get_file().get_basename()
+			if CLASSICAL_TRACKS.has(stem):
+				return stem
+	return "dvorak_newworld4"
 
 func get_custom_music_dir() -> String:
 	return ProjectSettings.globalize_path(CUSTOM_MUSIC_DIR)
@@ -362,14 +539,68 @@ func set_music_muted(muted: bool) -> void:
 	else:
 		_music.volume_db = MUSIC_BASE_DB
 		_music.stream_paused = false
-		if _music.stream != null and not _music.playing:
+		if not _cur_track.is_empty() and _music.stream != null and not _music.playing:
 			_music.play()
 
-func play_music(track: String, loop_track: bool = true, fade_sec: float = 0.85) -> void:
-	if _cur_track == track and _music_should_loop == loop_track and (_music.playing or (_music_muted and _music.stream != null)):
+func fade_out_music(fade_sec: float = 1.25) -> void:
+	_menu_shuffle_active = false
+	_music_should_loop = false
+	_cur_track = ""
+	_cur_track_id = ""
+	_cur_track_title = ""
+	_cur_track_composer = ""
+	if _music_tween != null and _music_tween.is_running():
+		_music_tween.kill()
+	if _music_muted or fade_sec <= 0.05 or (not _music.playing and not _music_fade.playing):
+		_music.stop()
+		_music.stream_paused = false
+		_music_fade.stop()
+		_music.volume_db = -80.0 if _music_muted else MUSIC_BASE_DB
+		_music_fade.volume_db = -60.0
 		return
-	var list: Array = MUSIC_MAP.get(track, MUSIC_MAP["space"])
+	_music_tween = create_tween().set_parallel(true)
+	if _music.playing:
+		_music_tween.tween_property(_music, "volume_db", -60.0, fade_sec).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	if _music_fade.playing:
+		_music_tween.tween_property(_music_fade, "volume_db", -60.0, fade_sec).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	_music_tween.chain().tween_callback(func():
+		_music.stop()
+		_music_fade.stop()
+		_music.volume_db = -80.0 if _music_muted else MUSIC_BASE_DB
+		_music_fade.volume_db = -60.0
+	)
+
+func play_random_menu_music(fade_sec: float = 0.75) -> Dictionary:
+	var pool: Array = MENU_CLASSICAL_IDS
+	if pool.is_empty():
+		return get_current_track_info()
+	var chosen_id: String = str(pool[_rng.randi_range(0, pool.size() - 1)])
+	if pool.size() > 1 and chosen_id == _last_menu_track_id:
+		var alt_idx: int = (_rng.randi_range(1, pool.size() - 1) + pool.find(chosen_id)) % pool.size()
+		chosen_id = str(pool[alt_idx])
+	_last_menu_track_id = chosen_id
+	_play_track_internal(chosen_id, false, fade_sec, true)
+	return get_current_track_info()
+
+func play_theater_music(theater_id: String, explorer_peaceful: bool = false, fade_sec: float = 1.0) -> Dictionary:
+	var cid: String = "bach_adagio" if explorer_peaceful else get_theater_music_id(theater_id)
+	_play_track_internal(cid, true, fade_sec, false)
+	return get_current_track_info()
+
+func play_music(track: String, loop_track: bool = true, fade_sec: float = 0.85) -> void:
+	_play_track_internal(track, loop_track, fade_sec, false)
+
+func _play_track_internal(track: String, loop_track: bool, fade_sec: float, is_menu_shuffle: bool) -> void:
+	var cid: String = _resolve_classical_id(track)
+	if _cur_track == cid and _music_should_loop == loop_track and _menu_shuffle_active == is_menu_shuffle and (_music.playing or (_music_muted and _music.stream != null)):
+		return
+	var meta: Dictionary = CLASSICAL_TRACKS.get(cid, {})
+	var list: Array = [str(meta.get("path", "res://assets/music/dvorak_newworld4.mp3"))]
+	if MUSIC_MAP.has(track):
+		list = MUSIC_MAP[track]
 	var s: AudioStream = _load_custom_stream(track, list)
+	if s == null:
+		s = _load_custom_stream(cid, list)
 	if s == null:
 		for p in list:
 			s = _load_stream(str(p))
@@ -383,8 +614,13 @@ func play_music(track: String, loop_track: bool = true, fade_sec: float = 0.85) 
 		(s as AudioStreamMP3).loop = loop_track
 	if _music_tween != null and _music_tween.is_running():
 		_music_tween.kill()
-	_cur_track = track
+	_cur_track = cid
+	_cur_track_id = cid
+	_cur_track_title = str(meta.get("title", cid))
+	_cur_track_composer = str(meta.get("composer", ""))
 	_music_should_loop = loop_track
+	_menu_shuffle_active = is_menu_shuffle
+	track_changed.emit(_cur_track_title, _cur_track_composer, _cur_track_id)
 	if _music_muted:
 		_music_fade.stop()
 		_music.stream = s
@@ -393,8 +629,8 @@ func play_music(track: String, loop_track: bool = true, fade_sec: float = 0.85) 
 		_music.stream_paused = true
 		return
 
-	var do_fade: bool = fade_sec > 0.05 and _music.playing and _music.stream != null
-	if do_fade:
+	var do_crossfade: bool = fade_sec > 0.05 and _music.playing and _music.stream != null
+	if do_crossfade:
 		var old_stream := _music.stream
 		var old_pos := _music.get_playback_position()
 		var old_vol := _music.volume_db
@@ -410,6 +646,13 @@ func play_music(track: String, loop_track: bool = true, fade_sec: float = 0.85) 
 		_music_tween.chain().tween_callback(func():
 			_music_fade.stop()
 		)
+	elif fade_sec > 0.05:
+		_music_fade.stop()
+		_music.stream = s
+		_music.volume_db = -38.0
+		_music.play()
+		_music_tween = create_tween()
+		_music_tween.tween_property(_music, "volume_db", MUSIC_BASE_DB, fade_sec).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	else:
 		_music_fade.stop()
 		_music.stream = s

@@ -28,7 +28,7 @@ var _elapsed: float = 0.0
 var _transitioning: bool = false
 var _audio_warm_idx: int = 0
 var _audio_warm_paths: Array[String] = [
-	"res://assets/music/rogue_ost/rs_01_main_fanfare_theme.ogg",
+	"res://assets/music/jupiter.mp3",
 	"res://assets/fotg/sfx/beep01_toggle.wav",
 	"res://assets/fotg/sfx/beep06_positive.wav",
 ]

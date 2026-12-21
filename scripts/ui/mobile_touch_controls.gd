@@ -184,6 +184,8 @@ func _resolve_ability_mapping() -> Dictionary:
 		torp_slot = slots.find("beam")
 	if torp_slot == -1:
 		torp_slot = slots.find("seismic")
+	if torp_slot == -1:
+		torp_slot = slots.find("tow_cable")
 	var used: Array[int] = []
 	if boost_slot != -1:
 		used.append(boost_slot)
@@ -653,6 +655,8 @@ class _TouchOverlayCanvas extends Control:
 			return "beam"
 		if "SEISM" in up:
 			return "seismic"
+		if "TOW" in up or "CABLE" in up or "HARPOON" in up:
+			return "tow_cable"
 		if "RAPID" in up:
 			return "rapid"
 		if "BOOST" in up:

@@ -266,6 +266,7 @@ var scripted_cinema: bool = false
 var defer_collision_bake: bool = false
 var shields_up: bool = true
 var hardpoints_left: int = 0
+var _emp_t: float = 0.0
 var _vfx: SpaceVFX
 var _broadside_cd: float = 0.35
 var _subsystems: Array[Node3D] = []
@@ -813,6 +814,7 @@ func _build_subsystems(custom_list: Array) -> void:
 		node.hp = float(d.get("hp", 220.0))
 		node.max_hp = node.hp
 		node.is_shield_gen = bool(d.get("shield_gen", false))
+		node.is_critical_weakpoint = bool(d.get("critical_weakpoint", false))
 		var bound_real := false
 		var part_tint: Color = d.get("tint", Color(0.62, 0.65, 0.70))
 
@@ -877,17 +879,28 @@ func _on_sub_destroyed(sub: Node3D, by_player: bool) -> void:
 		_vfx.spawn_explosion(sub.global_position, clampf(_extent * 0.011, 2.8, 5.8), Color(0.32, 0.86, 1.0) if bool(sub.get("is_shield_gen")) else Color(1.0, 0.52, 0.14), true)
 	if get_shield_gens_alive() == 0:
 		shields_up = false
-	hp -= max_hp * 0.20
+	if bool(sub.get("is_critical_weakpoint")):
+		hp = 0.0
+	else:
+		hp -= max_hp * 0.20
 	_sync_hull_damage_shader()
 	_update_progressive_damage_sites()
 	subsystem_destroyed.emit(display_name, str(sub.get("display_name")), faction, by_player)
 	if hp <= 0.0 and alive and not _dying:
 		_start_death(by_player)
 
+func apply_ion_emp(dur: float = 10.0) -> void:
+	if not alive or _dying:
+		return
+	_emp_t = maxf(_emp_t, dur)
+	shields_up = false
+	if _vfx != null:
+		_vfx.spawn_explosion(global_position + Vector3(0.0, _extent * 0.04, 0.0), clampf(_extent * 0.012, 3.5, 7.5), Color(0.28, 0.82, 1.0), false)
+
 func apply_hit_at(dmg: float, from_player: bool, hit_pos: Vector3, hit_normal: Vector3 = Vector3.ZERO) -> void:
 	if not alive or _dying:
 		return
-	var shields_active: bool = get_shield_gens_alive() > 0
+	var shields_active: bool = (get_shield_gens_alive() > 0) and (_emp_t <= 0.0)
 	shields_up = shields_active
 	if shields_active and _vfx != null and _vfx.has_method("spawn_shield_ripple"):
 		var imp_n: Vector3 = hit_normal.normalized()
@@ -953,6 +966,12 @@ func _process(delta: float) -> void:
 
 	if _vfx == null:
 		return
+	if _emp_t > 0.0:
+		_emp_t = maxf(0.0, _emp_t - delta)
+		shields_up = false
+		if _emp_t <= 0.0:
+			shields_up = (get_shield_gens_alive() > 0)
+		return
 	if scripted_cinema and (not shields_up or _dying):
 		return
 	_broadside_cd -= delta
@@ -981,6 +1000,7 @@ class _CapitalSubsystem extends Node3D:
 	var wreck_scale: float = 12.0
 	var alive: bool = true
 	var is_shield_gen: bool = false
+	var is_critical_weakpoint: bool = false
 	var target_meshes: Array[Node3D] = []
 	var _wreck_root: Node3D = null
 	var _smoke_nodes: Array[MeshInstance3D] = []

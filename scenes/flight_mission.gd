@@ -68,18 +68,9 @@ func _ready() -> void:
 		_planet_key = str(_mission.get("theater_env", "tatooine"))
 
 	FlightAudio.set_hangar_ambience(false)
-	var m_key := "rogue"
-	if _planet_key == "hoth":
-		m_key = "hoth"
-	elif _planet_key == "death_star":
-		m_key = "death_star"
-	elif _planet_key == "umbara" or _planet_key == "mustafar" or _planet_key == "sullust":
-		m_key = "dark_armada"
-	elif _planet_key == "scarif":
-		m_key = "scarif"
-	elif _planet_key == "endor_executor":
-		m_key = "endor"
-	FlightAudio.play_music(m_key, true, 0.75)
+	var arrive_music_m: bool = SquadronState.arriving_from_hyperspace and not VRManager.is_vr_or_preview()
+	if not arrive_music_m:
+		FlightAudio.play_theater_music(_planet_key, SquadronState.explorer_mode, 0.85)
 
 	_world_env = WorldEnvironment.new()
 	add_child(_world_env)
@@ -187,6 +178,10 @@ func _ready() -> void:
 		SquadronState.arriving_from_hyperspace = false
 		_hyperspace_arrival = HYPERSPACE_ARRIVAL_SCR.new()
 		add_child(_hyperspace_arrival)
+		if _hyperspace_arrival.has_signal("arrival_exited_hyperspace"):
+			_hyperspace_arrival.connect("arrival_exited_hyperspace", func():
+				FlightAudio.play_theater_music(_planet_key, SquadronState.explorer_mode, 1.25)
+			)
 		if _hyperspace_arrival.has_method("set_world_ready"):
 			_hyperspace_arrival.call("set_world_ready", _pending_col_jobs.is_empty())
 		_hyperspace_arrival.call("start_arrival", _player, _planet_key, SquadronState.selected_faction, SquadronState.selected_era, bool(prof.get("orbital_start", false)))

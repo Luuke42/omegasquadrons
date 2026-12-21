@@ -921,8 +921,9 @@ func setup_ocean(parent_root: Node3D, mode: String, ocean_y: float, sun_dir: Vec
 	var sdir: Vector3 = sun_dir.normalized() if sun_dir.length_squared() > 0.001 else (
 		Vector3(-0.34, 0.30, -0.89).normalized() if _is_storm else Vector3(-0.32, 0.44, -0.84).normalized()
 	)
-	var deep_c: Color = Color(0.010, 0.026, 0.040) if _is_storm else Color(0.01, 0.16, 0.34)
-	var shallow_c: Color = Color(0.034, 0.078, 0.100) if _is_storm else Color(0.04, 0.62, 0.68)
+	var is_mon_cala: bool = (_ocean_mode == "mon_cala" or _ocean_mode == "mon_calamari")
+	var deep_c: Color = Color(0.010, 0.026, 0.040) if _is_storm else (Color(0.008, 0.12, 0.28) if is_mon_cala else Color(0.01, 0.16, 0.34))
+	var shallow_c: Color = Color(0.034, 0.078, 0.100) if _is_storm else (Color(0.03, 0.42, 0.58) if is_mon_cala else Color(0.04, 0.62, 0.68))
 	var reef_c: Color = Color(0.14, 0.78, 0.74)
 	var foam_c: Color = Color(0.68, 0.78, 0.84) if _is_storm else Color(0.94, 0.98, 1.0)
 	var haz_c: Color = (

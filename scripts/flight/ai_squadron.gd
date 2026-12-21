@@ -718,15 +718,20 @@ func _process(delta: float) -> void:
 	if _fire_cd <= 0.0 and _vfx != null and _current_target != null and is_instance_valid(_current_target) and bool(_current_target.get("alive")):
 		var tpos_f: Vector3 = _current_target.global_position
 		var dist_tf: float = nxt_pos.distance_to(tpos_f)
-		if dist_tf < 760.0:
+		var tgt_cloud_c: float = 0.0
+		if _current_target.get("cloud_cover_density") != null:
+			tgt_cloud_c = float(_current_target.get("cloud_cover_density"))
+		var max_fire_d: float = 320.0 if tgt_cloud_c > 0.42 else 760.0
+		if dist_tf < max_fire_d:
 			var tvel_f: Vector3 = Vector3.ZERO
 			if _current_target.get("velocity_world") != null:
 				tvel_f = _current_target.get("velocity_world")
 			var aim_dir: Vector3 = (tpos_f + tvel_f * minf(dist_tf / 600.0, 0.6) - nxt_pos).normalized()
 			var ang_to: float = new_fwd.angle_to(aim_dir)
 			if ang_to < 0.34:
-				_fire_cd = randf_range(0.65, 1.45)
-				var spread: Vector3 = Vector3(randf_range(-0.04, 0.04), randf_range(-0.03, 0.03), randf_range(-0.04, 0.04))
+				_fire_cd = randf_range(0.65, 1.45) * (1.45 if tgt_cloud_c > 0.42 else 1.0)
+				var sp_mul: float = 1.0 + tgt_cloud_c * 1.85
+				var spread: Vector3 = Vector3(randf_range(-0.04, 0.04), randf_range(-0.03, 0.03), randf_range(-0.04, 0.04)) * sp_mul
 				var bolt_d: Vector3 = (aim_dir + spread).normalized()
 				var is_vs_player: bool = _current_target.is_in_group("player")
 				var dmg: float = 7.0 if is_vs_player else 14.0

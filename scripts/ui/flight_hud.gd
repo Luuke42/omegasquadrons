@@ -1419,6 +1419,8 @@ class _Order42Canvas extends Control:
 			return "beam"
 		if "SEISM" in up:
 			return "seismic"
+		if "TOW" in up or "CABLE" in up or "HARPOON" in up:
+			return "tow_cable"
 		if "RAPID" in up:
 			return "rapid"
 		if "BOOST" in up:

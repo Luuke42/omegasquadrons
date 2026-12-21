@@ -1030,6 +1030,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		inst.queue_free()
 		return false
 	pl.set_process(false)
+	pl.set("rotation", Vector3.ZERO)
 	var start_fwd_y: float = (-pl.global_transform.basis.z).y
 	# Test inverted Y = true: aim_stick.y = +0.6 -> nose pitches UP (fwd.y increases)
 	st.invert_flight_y = true
@@ -1422,7 +1423,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 
 	# 17. v0.10.0 / v0.11.0 / v0.17.0 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.18.3\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.19.0\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -1653,8 +1654,8 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 
 	# 20. v0.12.0 Extended Theaters (24 total; DS2 Reactor Run removed in v0.17.5) & Flyable Lucrehulk Interior
 	var th_all: Array = cat.get("THEATERS")
-	if th_all.size() != 24:
-		push_error("SELFTEST: expected 24 chronological theaters, got %d" % th_all.size())
+	if th_all.size() != 25:
+		push_error("SELFTEST: expected 25 chronological theaters, got %d" % th_all.size())
 		ok = false
 	for th_d in th_all:
 		var th_id := str(th_d.get("id", ""))
@@ -1752,38 +1753,45 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	st.set("splitscreen_enabled", prev_split19)
 	st.call("save_settings")
 
-	# 21. v0.13.0 Rogue Squadron Symphonic Orchestral Soundtrack (11 FluidSynth/MuseScore_General OGG tracks)
+	# 21. v0.19.0 Classical Symphonic Orchestral Soundtrack (15 Public Domain / CC0 MP3 recordings)
 	var fa := root.get_node_or_null("FlightAudio")
 	var ost_count := 0
 	if fa == null:
 		push_error("SELFTEST: missing FlightAudio autoload")
 		ok = false
 	else:
-		var ost_files := [
-			"res://assets/music/rogue_ost/rs_01_main_fanfare_theme.ogg",
-			"res://assets/music/rogue_ost/rs_02_hangar_briefing.ogg",
-			"res://assets/music/rogue_ost/rs_03_rogue_assault_theme.ogg",
-			"res://assets/music/rogue_ost/rs_04_orbital_fleet_clash.ogg",
-			"res://assets/music/rogue_ost/rs_05_hoth_snowspeeder_march.ogg",
-			"res://assets/music/rogue_ost/rs_06_trench_reactor_chase.ogg",
-			"res://assets/music/rogue_ost/rs_07_endor_scarif_strike.ogg",
-			"res://assets/music/rogue_ost/rs_08_dark_armada_sith.ogg",
-			"res://assets/music/rogue_ost/rs_09_victory_fanfare.ogg",
-			"res://assets/music/rogue_ost/rs_10_defeat_elegy.ogg",
-			"res://assets/music/rogue_ost/rs_11_hyperspace_arrival_stinger.ogg",
-			"res://assets/music/rogue_ost/rs_12_thrawn_toccata_star_cluster.ogg",
-		]
-		for ofp in ost_files:
-			var strm = fa.call("_load_stream", ofp)
-			if strm == null or not (strm is AudioStream) or (strm as AudioStream).get_length() < 7.0:
-				push_error("SELFTEST: Rogue OST track failed or too short: %s" % ofp)
+		var cat_m: Dictionary = fa.call("get_music_catalog") as Dictionary
+		var cl_tracks: Dictionary = cat_m.get("classical", {}) as Dictionary
+		var th_map: Dictionary = cat_m.get("theaters", {}) as Dictionary
+		var leg_map: Dictionary = cat_m.get("music", {}) as Dictionary
+		for lk in leg_map.keys():
+			for lp in (leg_map[lk] as Array):
+				if "rogue_ost" in str(lp):
+					push_error("SELFTEST: generated rogue_ost still referenced in FlightAudio.MUSIC_MAP[%s]: %s" % [str(lk), str(lp)])
+					ok = false
+		for ck in cl_tracks.keys():
+			var cinfo: Dictionary = cl_tracks[ck] as Dictionary
+			var cpath: String = str(cinfo.get("path", ""))
+			var strm = fa.call("_load_stream", cpath)
+			if strm == null or not (strm is AudioStream) or (strm as AudioStream).get_length() < 30.0:
+				push_error("SELFTEST: Classical track failed or too short: %s (%s)" % [str(ck), cpath])
 				ok = false
 			else:
 				ost_count += 1
-		fa.call("play_music", "menu", true, 0.08)
-		fa.call("play_music", "thrawn", true, 0.08)
-		fa.call("play_music", "victory", false, 0.08)
-		fa.call("play_stinger", "hyperspace_arrival", -12.0)
+		var th_all21: Array = cat.get("THEATERS")
+		for th21 in th_all21:
+			var tid21: String = str((th21 as Dictionary).get("id", ""))
+			var mapped21: String = str(th_map.get(tid21, ""))
+			if mapped21.is_empty() or not cl_tracks.has(mapped21):
+				push_error("SELFTEST: Theater %s missing valid classical track mapping (got '%s')" % [tid21, mapped21])
+				ok = false
+		var rinfo21: Dictionary = fa.call("play_random_menu_music", 0.04) as Dictionary
+		if str(rinfo21.get("label", "")).is_empty():
+			push_error("SELFTEST: play_random_menu_music returned empty label")
+			ok = false
+		fa.call("play_theater_music", "atollon", false, 0.04)
+		fa.call("play_music", "victory", false, 0.04)
+		fa.call("fade_out_music", 0.02)
 
 	# 22. v0.14.1 Vulture Droid Canonical Walker Stance, Perch/Scramble System & Geonosis Live Ground Battle
 	var v_mdl: Node3D = cat.call("instantiate_glb", "res://assets/fotg/vulture.glb", 10.0, 180.0, false)
@@ -2962,41 +2970,42 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	st.call("save_settings")
 	cat.call("clear_scene_cache")
 
-	# 30. v0.16.4 Rogue Squadron 3D Orchestral Main Title Theme & Release Integrity
-	for req30 in [
-		"res://assets/music/rogue_ost/rs_01_main_fanfare_theme.ogg",
-		"res://assets/music/rogue_ost/midi/rs_01_main_fanfare_theme.mid",
-		"res://tools/compose_rogue_title_theme_v0164.py",
-	]:
-		if not FileAccess.file_exists(req30):
-			push_error("SELFTEST: v0164 missing required file: %s" % req30)
-			ok = false
+	# 30. v0.19.0 Curated Classical Per-Theater Soundtrack & Release Integrity
 	if fa == null:
-		push_error("SELFTEST: v0164 missing FlightAudio autoload")
+		push_error("SELFTEST: v0190 missing FlightAudio autoload")
 		ok = false
 	else:
-		var strm30 = fa.call("_load_stream", "res://assets/music/rogue_ost/rs_01_main_fanfare_theme.ogg")
-		if strm30 == null or not (strm30 is AudioStreamOggVorbis):
-			push_error("SELFTEST: v0164 rs_01_main_fanfare_theme.ogg did not load as AudioStreamOggVorbis")
+		var expected_pairs30 := {
+			"hoth": "mars",
+			"atollon": "bach_toccata_fugue",
+			"kamino": "vivaldi_summer_storm",
+			"mon_cala": "scheherazade_festival",
+			"mandalore": "beethoven_7_allegretto",
+			"bespin_sunset": "rachmaninoff_paganini",
+			"coruscant": "dvorak_newworld4",
+		}
+		for tid30 in expected_pairs30.keys():
+			var exp_cid30: String = str(expected_pairs30[tid30])
+			var got_info30: Dictionary = fa.call("play_theater_music", tid30, false, 0.02) as Dictionary
+			if str(got_info30.get("id", "")) != exp_cid30:
+				push_error("SELFTEST: v0190 play_theater_music('%s') expected '%s', got '%s'" % [tid30, exp_cid30, str(got_info30.get("id", ""))])
+				ok = false
+		var mp30: AudioStreamPlayer = fa.get("_music") as AudioStreamPlayer
+		var strm30 = fa.call("_load_stream", "res://assets/music/dvorak_newworld4.mp3")
+		if mp30 == null or mp30.stream != strm30:
+			push_error("SELFTEST: v0190 play_theater_music('coruscant') did not bind dvorak_newworld4.mp3")
 			ok = false
-		else:
-			var len30: float = (strm30 as AudioStreamOggVorbis).get_length()
-			print("V0164_TITLE_THEME_LENGTH: %.3f s" % len30)
-			if len30 < 90.0 or len30 > 140.0:
-				push_error("SELFTEST: v0164 title theme length out of range [90,140]: %.3f" % len30)
-				ok = false
-			fa.call("play_music", "menu", true, 0.05)
-			var mp30: AudioStreamPlayer = fa.get("_music") as AudioStreamPlayer
-			if mp30 == null or mp30.stream != strm30:
-				push_error("SELFTEST: v0164 play_music('menu') did not bind rs_01_main_fanfare_theme.ogg")
-				ok = false
+		fa.call("fade_out_music", 0.01)
+		if not str(fa.call("get_current_track_label")).is_empty():
+			push_error("SELFTEST: v0190 fade_out_music did not clear current track label")
+			ok = false
 	var upd30: Node = root.get_node_or_null("AppUpdater")
 	var upd_fb30: String = ""
 	if upd30 != null and upd30.get_script() is GDScript:
 		upd_fb30 = str((upd30.get_script() as GDScript).get_script_constant_map().get("FALLBACK_VERSION", ""))
 	var th30: Array = cat.get("THEATERS")
-	if str(st.get("app_version")) != "0.18.3" or upd_fb30 != "0.18.3" or all_ships.size() != 77 or th30.size() != 24 or ost_count != 12:
-		push_error("SELFTEST: v0164 release integrity mismatch (app_ver=%s upd_fb=%s ships=%d theaters=%d ost=%d)" % [
+	if str(st.get("app_version")) != "0.19.0" or upd_fb30 != "0.19.0" or all_ships.size() != 79 or th30.size() != 25 or ost_count != 15:
+		push_error("SELFTEST: v0190 release integrity mismatch (app_ver=%s upd_fb=%s ships=%d theaters=%d classical=%d)" % [
 			str(st.get("app_version")), upd_fb30, all_ships.size(), th30.size(), ost_count
 		])
 		ok = false
@@ -3015,7 +3024,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		"res://assets/fotg/hangar/droid_r2.glb",
 		"res://assets/skyboxes/sky_jakku.jpg",
 		"res://assets/planets/death_star_1_globe.png",
-		"res://assets/music/rogue_ost/rs_01_main_fanfare_theme.ogg",
+		"res://assets/music/jupiter.mp3",
 	]:
 		if not ResourceLoader.exists(res31):
 			push_error("SELFTEST: v0165 ResourceLoader.exists returned false for %s" % res31)
@@ -3471,14 +3480,17 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		await process_frame
 		await process_frame
 	var missions33: Array = cat.get("MISSIONS") as Array
-	if missions33.size() != 16:
-		push_error("SELFTEST: v0170 expected 16 missions, got %d" % missions33.size())
+	if not missions33.is_empty():
+		push_error("SELFTEST: v0190 Rogue Squadron MISSIONS must be empty, got %d" % missions33.size())
 		ok = false
-	for m33 in missions33:
-		var m_thumb33: String = "res://assets/missions/" + str(m33["id"]) + ".jpg"
-		if not ResourceLoader.exists(m_thumb33):
-			push_error("SELFTEST: v0170 missing mission thumbnail %s" % m_thumb33)
+	for gp33 in (cat.get("GALAXY_PLANETS") as Array):
+		if str((gp33 as Dictionary).get("kind", "")) == "mission":
+			push_error("SELFTEST: v0190 GALAXY_PLANETS still contains mission entry: %s" % str((gp33 as Dictionary).get("id", "")))
 			ok = false
+	var mm_src33: String = FileAccess.get_file_as_string("res://scenes/main_menu.gd")
+	if "[\"missions\", \"MISSIONS\"]" in mm_src33:
+		push_error("SELFTEST: v0190 main_menu.gd still displays MISSIONS navigation tab")
+		ok = false
 
 	# 33.7 Download badge shields.io JSON files
 	for bp33 in ["res://assets/badges/downloads_omega.json", "res://assets/badges/downloads_order42.json"]:
@@ -4625,20 +4637,15 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	root.add_child(ds3410)
 	await process_frame
 	await process_frame
-	var ds_cr_ok3410: bool = false
+	# Episode IV Trench Run canon check: recessed Thermal Exhaust Port + zero hovering CR90/ISD capitals
+	var ds_port3410: Node = ds3410.get("_death_star_port")
+	if ds_port3410 == null or not is_instance_valid(ds_port3410):
+		push_error("SELFTEST: v0190 Death Star missing recessed Thermal Exhaust Port")
+		ok = false
 	for dch3410 in ds3410.get_children():
 		if dch3410 is Node3D and str((dch3410 as Node3D).get("display_name")) == "Allied Flagship":
-			var dn3410 := dch3410 as Node3D
-			var dbb3410: AABB = cat.call("_calc_aabb", dn3410)
-			var msink3410: float = float(dn3410.get("min_sink_y"))
-			if dbb3410.position.y >= 260.0 and msink3410 >= 200.0:
-				ds_cr_ok3410 = true
-			else:
-				push_error("SELFTEST: v0177 Death Star CR90 clearance/sink low (min_y=%.1f min_sink_y=%.1f)" % [dbb3410.position.y, msink3410])
-				ok = false
-	if not ds_cr_ok3410:
-		push_error("SELFTEST: v0177 Death Star Allied Flagship CR90 check failed")
-		ok = false
+			push_error("SELFTEST: v0190 Death Star must not spawn hovering Allied Flagship CR90 above trench")
+			ok = false
 	# XX-9 Heavy Turbolaser towers + brighter Order 42 Death Star surface
 	var ds_mat3410: StandardMaterial3D = cat.call("get_ds_trench_mat") as StandardMaterial3D
 	if ds_mat3410 == null or ds_mat3410.albedo_color.r < 1.10:
@@ -4705,8 +4712,8 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 				ok = false
 		tested_eg3410 += 1
 		snode3410.queue_free()
-	if tested_eg3410 != 77:
-		push_error("SELFTEST: v0177 expected 77 ships tested for engine glow, got %d" % tested_eg3410)
+	if tested_eg3410 != 79:
+		push_error("SELFTEST: v0177 expected 79 ships tested for engine glow, got %d" % tested_eg3410)
 		ok = false
 	for pair3410 in [["eta2_anakin", "eta2_mace"], ["eta2_obiwan", "eta2_ahsoka"], ["eta2_obiwan", "eta2_mustafar"], ["eta2_obiwan", "eta2_utapau"], ["vulture", "vulture_tpm"]]:
 		var sa3410: Dictionary = all_ships[pair3410[0]] as Dictionary
@@ -4976,9 +4983,231 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 			if ui_src3411.contains(tok3411):
 				push_error("SELFTEST: v0180 English-only violation '%s' in %s" % [tok3411, ui_fp3411])
 				ok = false
+	# 34.12 v0.19.0 Next-Gen 3D Volumetric Cloudscapes (A+B+C+D), Complete Hoth AAA Redesign,
+	#        Map Review Sprint 2 & Sprint 3 Upgrades, and 21 AI-Sharpened Textures!
+	var cld_sh_src19 := FileAccess.get_file_as_string("res://assets/shaders/volumetric_clouds_3d.gdshader")
+	for req_uni19 in ["tower_canyon_strength", "godray_strength", "layered_sky_strength", "vortex_eye_strength", "tunnel_arch_strength", "lightning_pos"]:
+		if not (req_uni19 in cld_sh_src19):
+			push_error("SELFTEST: v0190 volumetric_clouds_3d.gdshader missing uniform %s" % req_uni19)
+			ok = false
+	if not cfx3411.has_method("sample_active_cloud_density") or not cfx3411.has_method("pulse_active_cloud_lightning") or not cfx3411.has_method("set_surface_cloud_fade"):
+		push_error("SELFTEST: v0190 CinemaFX missing volumetric cloud density/lightning/fade API")
+		ok = false
+	# Verify all 9 custom Blender Hoth PBR assets exist & load cleanly
+	for hoth_glb19 in [
+		"res://assets/env/hoth_dss02_generator.glb",
+		"res://assets/env/hoth_v150_ion_cannon.glb",
+		"res://assets/env/hoth_echo_base_hangar.glb",
+		"res://assets/env/hoth_trench_module.glb",
+		"res://assets/env/hoth_ptower_14fd.glb",
+		"res://assets/env/hoth_df9_turret.glb",
+		"res://assets/env/hoth_glacial_arch.glb",
+		"res://assets/env/hoth_ice_crags.glb",
+		"res://assets/fotg/atat_hoth_rigged.glb",
+	]:
+		if not ResourceLoader.exists(hoth_glb19):
+			push_error("SELFTEST: v0190 missing Hoth Blender asset %s" % hoth_glb19)
+			ok = false
+	# Verify Snowspeeder tow_cable ability + live Hoth Battle scene (5 IK AT-ATs, 4 AT-STs, DSS-02, v-150 Ion Cannon, zero Home One, zero frozen spark boxes!)
+	var ss_def19: Dictionary = (cat.get("SHIPS") as Dictionary).get("snowspeeder", {}) as Dictionary
+	var ss_abs19: Array = ss_def19.get("abilities", []) as Array
+	if not ("tow_cable" in ss_abs19):
+		push_error("SELFTEST: v0190 snowspeeder missing tow_cable ability")
+		ok = false
+	st.set("selected_map_id", "hoth")
+	st.set("selected_era", "gcw")
+	st.set("selected_faction", "alliance")
+	st.set("selected_ship_id", "snowspeeder")
+	st.set("arriving_from_hyperspace", false)
+	var bh19 := (ResourceLoader.load("res://scenes/starfighter_battle.tscn") as PackedScene).instantiate() as Node3D
+	root.add_child(bh19)
+	await process_frame
+	await process_frame
+	var hctrl19: Node = bh19.get("_hoth_battle") as Node
+	if hctrl19 == null or not hctrl19.has_method("get_debug_state"):
+		push_error("SELFTEST: v0190 Hoth missing HothBattleController")
+		ok = false
+	else:
+		var hdbg19: Dictionary = hctrl19.call("get_debug_state") as Dictionary
+		if int(hdbg19.get("atats_alive", 0)) < 5 or int(hdbg19.get("walkers_total", 0)) < 9 or int(hdbg19.get("turrets_total", 0)) < 10:
+			push_error("SELFTEST: v0190 Hoth battle counts invalid: %s" % str(hdbg19))
+			ok = false
+		if bh19.find_child("HothSnowImpactSparks", true, false) != null:
+			push_error("SELFTEST: v0190 legacy frozen HothSnowImpactSparks must be removed")
+			ok = false
+		var h_orb19: Node = bh19.get("_orbital_root") as Node
+		if h_orb19 == null or h_orb19.get_child_count() < 3:
+			push_error("SELFTEST: v0190 Hoth _orbital_root missing Death Squadron blockade")
+			ok = false
+		var h_flr19: float = float(bh19.call("_sample_surface_ground_y", "hoth", 0.0, 120.0))
+		if h_flr19 > -95.0:
+			push_error("SELFTEST: v0190 Hoth floor sampler returned too-high Y=%.1f" % h_flr19)
+			ok = false
+		# Verify Snowspeeder Tow-Cable attach works cleanly within harpoon envelope!
+		var hp19 := bh19.get("_player") as Node3D
+		var hatats19: Array = hctrl19.get("atat_walkers") as Array
+		if hp19 != null and not hatats19.is_empty():
+			var lead_at19: Node3D = hatats19[0] as Node3D
+			var anch19: Vector3 = lead_at19.call("get_leg_anchor_world") as Vector3
+			hp19.global_position = anch19 + Vector3(65.0, 14.0, 0.0)
+			var attached19: bool = bool(hctrl19.call("try_toggle_tow_cable", hp19))
+			if not attached19:
+				push_error("SELFTEST: v0190 Snowspeeder tow cable failed to attach to Blizzard 1")
+				ok = false
+	bh19.queue_free()
+	await process_frame
+	await process_frame
+	# Verify Sprint 2/3 theater configs (Death Star Exhaust Port, Supremacy/Worldship boss caps, zero GCW caps on Starkiller)
+	var th_by_id19: Dictionary = {}
+	for th_any19 in (cat.get("THEATERS") as Array):
+		var th_d19: Dictionary = th_any19 as Dictionary
+		th_by_id19[str(th_d19.get("id", ""))] = th_d19
+	if str((th_by_id19.get("supremacy_dqar", {}) as Dictionary).get("enemy_cap", "")) != "res://assets/og/supremacy.glb":
+		push_error("SELFTEST: v0190 supremacy_dqar must spawn supremacy.glb as live enemy boss capital")
+		ok = false
+	if str((th_by_id19.get("vong_coruscant", {}) as Dictionary).get("enemy_cap", "")) != "res://assets/og/vong_worldship.glb":
+		push_error("SELFTEST: v0190 vong_coruscant must spawn vong_worldship.glb as live enemy boss capital")
+		ok = false
+	if not str((th_by_id19.get("starkiller_base", {}) as Dictionary).get("enemy_cap", "")).is_empty():
+		push_error("SELFTEST: v0190 starkiller_base must not spawn GCW arquitens capital")
+		ok = false
+	if not str((th_by_id19.get("death_star", {}) as Dictionary).get("enemy_cap", "")).is_empty():
+		push_error("SELFTEST: v0190 death_star must not spawn hovering ISD capital above trench")
+		ok = false
+
+	# Verify v0.19.0 Battle of Calamari: World Devastators (V-Wing Airspeeder, TIE/D Droid walker rig, 3-stage topple)
+	for mc_res19 in [
+		"res://assets/fotg/v_wing_airspeeder.glb",
+		"res://assets/fotg/tie_droid.glb",
+		"res://assets/env/world_devastator.glb",
+		"res://assets/maps/mon_cala.jpg",
+	]:
+		if not ResourceLoader.exists(mc_res19):
+			push_error("SELFTEST: v0190 missing Battle of Calamari asset %s" % mc_res19)
+			ok = false
+	if not th_by_id19.has("mon_cala"):
+		push_error("SELFTEST: v0190 missing mon_cala theater in ShipCatalog.THEATERS")
+		ok = false
+	var td_inst19: Node3D = cat.call("instantiate_glb", "res://assets/fotg/tie_droid.glb", 7.6, 0.0, false) as Node3D
+	if td_inst19 == null:
+		push_error("SELFTEST: v0190 failed to instantiate tie_droid.glb")
+		ok = false
+	else:
+		var td_va19 := VultureAnimator.new(td_inst19)
+		if not td_va19.is_valid() or not td_va19.is_tie_droid():
+			push_error("SELFTEST: v0190 VultureAnimator invalid for tie_droid.glb (valid=%s tie=%s)" % [str(td_va19.is_valid()), str(td_va19.is_tie_droid())])
+			ok = false
+		else:
+			td_va19.apply_pose(1.0, 1.2, 2.0)
+		td_inst19.queue_free()
+	st.set("selected_map_id", "mon_cala")
+	st.set("selected_ship_id", "vwing_airspeeder")
+	st.set("selected_faction", "alliance")
+	st.set("arriving_from_hyperspace", false)
+	st.set("explorer_mode", false)
+	var bmc_ps19: PackedScene = ResourceLoader.load("res://scenes/starfighter_battle.tscn") as PackedScene
+	var bmc19: Node = bmc_ps19.instantiate()
+	root.add_child(bmc19)
+	await process_frame
+	await process_frame
+	var cal19: Node = bmc19.get("_calamari_battle")
+	if cal19 == null:
+		push_error("SELFTEST: v0190 mon_cala missing _calamari_battle controller")
+		ok = false
+	else:
+		var devs19: Array = cal19.get("devastators") as Array
+		if devs19.size() != 3:
+			push_error("SELFTEST: v0190 mon_cala expected 3 World Devastators, got %d" % devs19.size())
+			ok = false
+		else:
+			var tr19: Dictionary = cal19.call("trigger_topple_preview", 0) as Dictionary
+			if not bool(tr19.get("shield_blocked", false)) or not bool(tr19.get("shield_down", false)) or int(tr19.get("feet_broken", 0)) != 2 or not bool(tr19.get("toppling", false)) or float(tr19.get("tilt_deg", 0.0)) < 18.0:
+				push_error("SELFTEST: v0190 World Devastator 3-stage topple failed: %s" % str(tr19))
+				ok = false
+	bmc19.queue_free()
+	await process_frame
 	await process_frame
 
-	print("SELFTEST_STATUS: ok=%s (34/34, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=24, v0131RogueOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0164RogueOrchestralTitleAndReleaseIntegrity, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll77Engines, v0180Order42AndBF2FilmParityAudit, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	# 36. v0.19.0 Menu Credits Dialog, Bottom Classical Now Playing Bar, Launch Fade-Out & Deferred Level Music
+	var mm_ps36: PackedScene = ResourceLoader.load("res://scenes/main_menu.tscn") as PackedScene
+	var mm36: Node = mm_ps36.instantiate()
+	root.add_child(mm36)
+	await process_frame
+	await process_frame
+	var np_dock36: Control = mm36.find_child("MenuNowPlayingDock", true, false) as Control
+	var np_lbl36: Label = mm36.find_child("MenuNowPlayingLabel", true, false) as Label
+	var cr_btn36: Button = mm36.find_child("MenuCreditsButton", true, false) as Button
+	var cr_ov36: Control = mm36.find_child("CreditsOverlay", true, false) as Control
+	if np_dock36 == null or np_lbl36 == null or not np_dock36.visible or not (" - " in np_lbl36.text):
+		push_error("SELFTEST: v0190 bottom Now Playing classical music dock missing or empty (text='%s')" % (np_lbl36.text if np_lbl36 != null else "null"))
+		ok = false
+	if cr_btn36 == null or cr_btn36.text != "CREDITS" or cr_ov36 == null:
+		push_error("SELFTEST: v0190 MenuCreditsButton or CreditsOverlay missing")
+		ok = false
+	else:
+		mm36.call("show_credits_dialog", true)
+		await process_frame
+		if not cr_ov36.visible or (np_dock36 != null and np_dock36.visible):
+			push_error("SELFTEST: v0190 show_credits_dialog(true) visibility state mismatch")
+			ok = false
+		mm36.call("show_credits_dialog", false)
+		await process_frame
+		if cr_ov36.visible or (np_dock36 != null and not np_dock36.visible):
+			push_error("SELFTEST: v0190 show_credits_dialog(false) did not restore menu docks")
+			ok = false
+	mm36.call("_start_hangar_launch", "res://scenes/starfighter_battle.tscn")
+	if fa != null and not str(fa.call("get_current_track_label")).is_empty():
+		push_error("SELFTEST: v0190 _start_hangar_launch did not fade out menu classical music")
+		ok = false
+	mm36.queue_free()
+	await process_frame
+	await process_frame
+	if fa != null:
+		fa.call("fade_out_music", 0.01)
+	st.set("selected_map_id", "hoth")
+	st.set("selected_ship_id", "snowspeeder")
+	st.set("selected_faction", "alliance")
+	st.set("arriving_from_hyperspace", true)
+	st.set("explorer_mode", false)
+	var bhs36: Node = bmc_ps19.instantiate()
+	root.add_child(bhs36)
+	if bool(bhs36.get("_level_music_started")):
+		push_error("SELFTEST: v0190 battle started level music prematurely before hyperspace arrival exited")
+		ok = false
+	bhs36.queue_free()
+	st.set("arriving_from_hyperspace", false)
+	await process_frame
+	await process_frame
+
+	# 37. v0.19.0 Bespin Tibanna Gas Mines (AAA Blender GLB) & Skybox-Only Cloud City on Bespin Day
+	if not ResourceLoader.exists("res://assets/env/tibanna_gas_mine.glb") or not ResourceLoader.exists("res://assets/maps/bespin_day.jpg"):
+		push_error("SELFTEST: v0190 missing assets/env/tibanna_gas_mine.glb or assets/maps/bespin_day.jpg")
+		ok = false
+	st.set("selected_map_id", "bespin_day")
+	st.set("selected_ship_id", "cloud_car")
+	st.set("selected_faction", "alliance")
+	st.set("arriving_from_hyperspace", false)
+	st.set("explorer_mode", false)
+	var bbd37: Node = bmc_ps19.instantiate()
+	root.add_child(bbd37)
+	await process_frame
+	await process_frame
+	var sky_cc37: Node3D = bbd37.find_child("SkyboxCloudCity", true, false) as Node3D
+	if sky_cc37 == null or absf(sky_cc37.position.z) < 3500.0:
+		push_error("SELFTEST: v0190 bespin_day missing distant SkyboxCloudCity outside map bounds")
+		ok = false
+	var mine_cnt37: int = 0
+	for mi37 in range(5):
+		if bbd37.find_child("TibannaGasMine_%d" % mi37, true, false) != null:
+			mine_cnt37 += 1
+	if mine_cnt37 < 5:
+		push_error("SELFTEST: v0190 bespin_day expected 5 playable TibannaGasMine refineries, got %d" % mine_cnt37)
+		ok = false
+	bbd37.queue_free()
+	await process_frame
+	await process_frame
+
+	print("SELFTEST_STATUS: ok=%s (37/37, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=25, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:
