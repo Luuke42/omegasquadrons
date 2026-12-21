@@ -11,6 +11,7 @@ signal open_hangar()
 signal ability_clicked(slot: int)
 signal pause_toggled(is_paused: bool)
 signal next_map_requested()
+signal rematch_requested()
 signal settings_changed()
 signal splitscreen_settings_changed()
 signal camera_toggle_requested()
@@ -116,7 +117,11 @@ var _sb_resume_btn: Button = null
 var _intermission_overlay: Control
 var _im_title_lbl: Label
 var _im_sub_lbl: Label
+var _im_sb_scroll: ScrollContainer = null
+var _im_sb_list_box: VBoxContainer = null
+var _im_menu_btn: Button = null
 var _im_next_btn: Button
+var _im_hint_lbl: Label = null
 var _respawn_overlay: Control = null
 var _respawn_scroll: ScrollContainer = null
 var _respawn_grid: GridContainer = null
@@ -169,13 +174,52 @@ func _is_fullscreen_enabled() -> bool:
 	var m := DisplayServer.window_get_mode()
 	return m == DisplayServer.WINDOW_MODE_FULLSCREEN or m == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
 
+func _apply_controller_focus_ring_btn(btn: Button, is_primary: bool = false) -> void:
+	if btn == null or not is_instance_valid(btn):
+		return
+	var focus_bg: Color = Color(0.86, 0.54, 0.16, 0.98) if is_primary else Color(0.16, 0.19, 0.23, 0.96)
+	var border_c: Color = SwUiTheme.HOLO_WHITE if is_primary else SwUiTheme.AMBER_SOFT
+	var sb := SwUiTheme.make_button_style(focus_bg, border_c, 4, 2, 2, 3)
+	sb.shadow_color = Color(SwUiTheme.AMBER_ACCENT.r, SwUiTheme.AMBER_ACCENT.g, SwUiTheme.AMBER_ACCENT.b, 0.40)
+	btn.add_theme_stylebox_override("focus", sb)
+	btn.add_theme_color_override("font_focus_color", SwUiTheme.HOLO_WHITE)
+
+func _apply_controller_focus_rings_recursive(node: Node) -> void:
+	if node == null or not is_instance_valid(node):
+		return
+	if node is Button:
+		var b := node as Button
+		if b.focus_mode != Control.FOCUS_NONE:
+			var is_prim: bool = (b == _pause_resume_btn or b == _im_menu_btn or b == _respawn_continue_btn or b == _sb_resume_btn)
+			_apply_controller_focus_ring_btn(b, is_prim)
+	for ch in node.get_children():
+		_apply_controller_focus_rings_recursive(ch)
+
+func _is_descendant_of(node: Node, ancestor: Node) -> bool:
+	if node == null or ancestor == null:
+		return false
+	var cur: Node = node
+	while cur != null:
+		if cur == ancestor:
+			return true
+		cur = cur.get_parent()
+	return false
+
 func _focus_pause_resume() -> void:
 	if _paused and _pause_resume_btn != null and is_instance_valid(_pause_resume_btn) and _pause_resume_btn.is_visible_in_tree():
 		_pause_resume_btn.grab_focus()
 
 func _focus_intermission_btn() -> void:
-	if _intermission_open and _im_next_btn != null and is_instance_valid(_im_next_btn) and _im_next_btn.is_visible_in_tree():
+	if not _intermission_open:
+		return
+	if _im_menu_btn != null and is_instance_valid(_im_menu_btn) and _im_menu_btn.is_visible_in_tree():
+		_im_menu_btn.grab_focus()
+	elif _im_next_btn != null and is_instance_valid(_im_next_btn) and _im_next_btn.is_visible_in_tree():
 		_im_next_btn.grab_focus()
+
+func _focus_scoreboard_btn() -> void:
+	if _scoreboard_open and not _intermission_open and _sb_resume_btn != null and is_instance_valid(_sb_resume_btn) and _sb_resume_btn.is_visible_in_tree():
+		_sb_resume_btn.grab_focus()
 
 func _focus_respawn_btn() -> void:
 	if _respawn_open and _respawn_focus_btn != null and is_instance_valid(_respawn_focus_btn) and not _respawn_focus_btn.disabled and _respawn_focus_btn.is_visible_in_tree():
@@ -186,18 +230,58 @@ func _input(event: InputEvent) -> void:
 		if event is InputEventKey and (event as InputEventKey).pressed and (event as InputEventKey).physical_keycode == KEY_ESCAPE:
 			get_viewport().set_input_as_handled()
 			return
-		if event is InputEventJoypadButton and (event as InputEventJoypadButton).pressed and (event as InputEventJoypadButton).button_index == JOY_BUTTON_B:
-			get_viewport().set_input_as_handled()
-			return
+		if event is InputEventJoypadButton and (event as InputEventJoypadButton).pressed:
+			var rjb := event as InputEventJoypadButton
+			if rjb.button_index == JOY_BUTTON_B:
+				get_viewport().set_input_as_handled()
+				return
+			if rjb.button_index == JOY_BUTTON_START:
+				_confirm_default_respawn()
+				get_viewport().set_input_as_handled()
+				return
 		if event.is_action_pressed("ui_cancel"):
 			get_viewport().set_input_as_handled()
 			return
 		var is_pad_rs: bool = ((event is InputEventJoypadButton) and (event as InputEventJoypadButton).pressed) or ((event is InputEventJoypadMotion) and absf((event as InputEventJoypadMotion).axis_value) > 0.35)
-		if is_pad_rs and get_viewport().gui_get_focus_owner() == null:
-			_focus_respawn_btn()
+		if is_pad_rs:
+			var foc_rs := get_viewport().gui_get_focus_owner()
+			if foc_rs == null or not _is_descendant_of(foc_rs, _respawn_overlay):
+				_focus_respawn_btn()
+		return
+	if _intermission_open and _intermission_overlay != null and _intermission_overlay.visible:
+		if event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo and (event as InputEventKey).physical_keycode == KEY_ESCAPE:
+			FlightAudio.play_sfx("ui_click", -10.0)
+			get_viewport().set_input_as_handled()
+			open_hangar.emit()
+			return
+		if event is InputEventJoypadButton and (event as InputEventJoypadButton).pressed:
+			var ijb := event as InputEventJoypadButton
+			if ijb.button_index == JOY_BUTTON_B:
+				FlightAudio.play_sfx("ui_click", -10.0)
+				get_viewport().set_input_as_handled()
+				open_hangar.emit()
+				return
+			if ijb.button_index == JOY_BUTTON_DPAD_UP and _im_sb_scroll != null:
+				_im_sb_scroll.scroll_vertical = maxi(0, _im_sb_scroll.scroll_vertical - 32)
+				get_viewport().set_input_as_handled()
+				return
+			if ijb.button_index == JOY_BUTTON_DPAD_DOWN and _im_sb_scroll != null:
+				_im_sb_scroll.scroll_vertical += 32
+				get_viewport().set_input_as_handled()
+				return
+		if event.is_action_pressed("ui_cancel"):
+			FlightAudio.play_sfx("ui_click", -10.0)
+			get_viewport().set_input_as_handled()
+			open_hangar.emit()
+			return
+		var is_pad_im: bool = ((event is InputEventJoypadButton) and (event as InputEventJoypadButton).pressed) or ((event is InputEventJoypadMotion) and absf((event as InputEventJoypadMotion).axis_value) > 0.35)
+		if is_pad_im:
+			var foc_im := get_viewport().gui_get_focus_owner()
+			if foc_im == null or not _is_descendant_of(foc_im, _intermission_overlay):
+				_focus_intermission_btn()
 		return
 	if _paused and _pause_overlay != null and _pause_overlay.visible:
-		if event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_B:
+		if event is InputEventJoypadButton and (event as InputEventJoypadButton).pressed and (event as InputEventJoypadButton).button_index == JOY_BUTTON_B:
 			set_pause_open(false)
 			get_viewport().set_input_as_handled()
 			return
@@ -206,12 +290,24 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 		var is_pad: bool = ((event is InputEventJoypadButton) and (event as InputEventJoypadButton).pressed) or ((event is InputEventJoypadMotion) and absf((event as InputEventJoypadMotion).axis_value) > 0.35)
-		if is_pad and get_viewport().gui_get_focus_owner() == null:
-			_focus_pause_resume()
-	elif _intermission_open and _intermission_overlay != null and _intermission_overlay.visible:
-		var is_pad_im: bool = ((event is InputEventJoypadButton) and (event as InputEventJoypadButton).pressed) or ((event is InputEventJoypadMotion) and absf((event as InputEventJoypadMotion).axis_value) > 0.35)
-		if is_pad_im and get_viewport().gui_get_focus_owner() == null:
-			_focus_intermission_btn()
+		if is_pad:
+			var foc_p := get_viewport().gui_get_focus_owner()
+			if foc_p == null or not _is_descendant_of(foc_p, _pause_overlay):
+				_focus_pause_resume()
+	elif _scoreboard_open and _scoreboard_overlay != null and _scoreboard_overlay.visible:
+		if event is InputEventJoypadButton and (event as InputEventJoypadButton).pressed and (event as InputEventJoypadButton).button_index == JOY_BUTTON_B:
+			set_scoreboard_open(false)
+			get_viewport().set_input_as_handled()
+			return
+		if event.is_action_pressed("ui_cancel"):
+			set_scoreboard_open(false)
+			get_viewport().set_input_as_handled()
+			return
+		var is_pad_sb: bool = ((event is InputEventJoypadButton) and (event as InputEventJoypadButton).pressed) or ((event is InputEventJoypadMotion) and absf((event as InputEventJoypadMotion).axis_value) > 0.35)
+		if is_pad_sb:
+			var foc_sb := get_viewport().gui_get_focus_owner()
+			if foc_sb == null or not _is_descendant_of(foc_sb, _scoreboard_overlay):
+				_focus_scoreboard_btn()
 
 func _build_buttons() -> void:
 	var th := SwUiTheme.build_theme()
@@ -685,6 +781,7 @@ func _build_pause_overlay() -> void:
 
 	_clamp_overlay_scroll_heights()
 	_refresh_pause_labels()
+	_apply_controller_focus_rings_recursive(_pause_overlay)
 
 func _clamp_pause_scroll_height() -> void:
 	_clamp_overlay_scroll_heights()
@@ -701,6 +798,9 @@ func _clamp_overlay_scroll_heights() -> void:
 	if _sb_scroll != null and is_instance_valid(_sb_scroll):
 		var sw: float = 610.0 if SquadronState.is_mobile_platform() else 648.0
 		_sb_scroll.custom_minimum_size = Vector2(sw, clampf(vh - 236.0, 120.0, 340.0))
+	if _im_sb_scroll != null and is_instance_valid(_im_sb_scroll):
+		var imw: float = 610.0 if SquadronState.is_mobile_platform() else 660.0
+		_im_sb_scroll.custom_minimum_size = Vector2(imw, clampf(vh - 300.0, 108.0, 260.0))
 
 func _refresh_pause_labels() -> void:
 	_last_fs_state = _is_fullscreen_enabled()
@@ -762,7 +862,7 @@ func set_split_pane(idx: int, tag_text: String, inp_dev: String, show_top_button
 	_pane_tag = tag_text
 	_input_hint_mode = inp_dev
 	if _top_right != null:
-		_top_right.visible = show_top_buttons
+		_top_right.visible = show_top_buttons and (not _cinematic_hud_hidden)
 		if show_top_buttons and SquadronState.splitscreen_layout == "vertical":
 			_top_right.offset_top = 74
 			_top_right.offset_bottom = 112
@@ -871,60 +971,146 @@ func _build_scoreboard_overlay() -> void:
 	_sb_resume_btn.text = "CONTINUE"
 	_sb_resume_btn.custom_minimum_size = Vector2(0, 42 if is_mob_sb else 34)
 	_sb_resume_btn.add_theme_font_size_override("font_size", 14 if is_mob_sb else 12)
+	_sb_resume_btn.focus_mode = Control.FOCUS_ALL
 	SwUiTheme.style_button(_sb_resume_btn, false, true)
 	_sb_resume_btn.pressed.connect(func(): set_scoreboard_open(false))
 	vb.add_child(_sb_resume_btn)
 	_clamp_overlay_scroll_heights()
+	_apply_controller_focus_rings_recursive(_scoreboard_overlay)
 
 func _build_intermission_overlay() -> void:
 	_intermission_overlay = ColorRect.new()
+	_intermission_overlay.name = "MatchEndOverlay"
 	_intermission_overlay.theme = SwUiTheme.build_theme()
-	_intermission_overlay.color = Color(0.010, 0.012, 0.016, 0.78)
+	_intermission_overlay.color = Color(0.010, 0.012, 0.016, 0.82)
 	_intermission_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_intermission_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
 	_intermission_overlay.visible = false
 	add_child(_intermission_overlay)
 
+	var is_mob_im: bool = SquadronState.is_mobile_platform()
 	var cc := CenterContainer.new()
 	cc.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_intermission_overlay.add_child(cc)
 
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(520, 0)
-	panel.add_theme_stylebox_override("panel", SwUiTheme.make_panel_style(SwUiTheme.AMBER_ACCENT, 0.90, 0, 0, 2))
+	panel.custom_minimum_size = Vector2(640 if is_mob_im else 700, 0)
+	var im_ps := SwUiTheme.make_panel_style(SwUiTheme.AMBER_ACCENT, 0.94, 0, 0, 2)
+	im_ps.border_color = SwUiTheme.AMBER_ACCENT
+	im_ps.border_width_left = 3
+	im_ps.content_margin_left = 14 if is_mob_im else 20
+	im_ps.content_margin_right = 14 if is_mob_im else 20
+	im_ps.content_margin_top = 12 if is_mob_im else 16
+	im_ps.content_margin_bottom = 12 if is_mob_im else 16
+	panel.add_theme_stylebox_override("panel", im_ps)
 	cc.add_child(panel)
 
 	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 12)
+	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.add_theme_constant_override("separation", 8 if is_mob_im else 10)
 	panel.add_child(vb)
 
 	var im_hdr := _SwOverlayHeader.new()
-	im_hdr.custom_minimum_size = Vector2(480, 42)
-	im_hdr.aurebesh_text = "STATUS"
-	im_hdr.title_text = "S E C T O R   U P D A T E"
+	im_hdr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	im_hdr.custom_minimum_size = Vector2(560 if is_mob_im else 640, 42)
+	im_hdr.aurebesh_text = "DEBRIEF"
+	im_hdr.title_text = "M A T C H   C O M P L E T E"
 	vb.add_child(im_hdr)
 
 	_im_title_lbl = Label.new()
 	_im_title_lbl.text = "ROUND COMPLETE"
 	_im_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_im_title_lbl.add_theme_font_size_override("font_size", 22)
-	_im_title_lbl.add_theme_color_override("font_color", SwUiTheme.HOLO_WHITE)
+	_im_title_lbl.add_theme_font_size_override("font_size", 24 if is_mob_im else 26)
+	_im_title_lbl.add_theme_color_override("font_color", SwUiTheme.AMBER_SOFT)
 	vb.add_child(_im_title_lbl)
 
 	_im_sub_lbl = Label.new()
-	_im_sub_lbl.text = "NEXT MAP LOADING..."
+	_im_sub_lbl.text = "SECTOR DEBRIEF READY"
 	_im_sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_im_sub_lbl.add_theme_font_size_override("font_size", 13)
+	_im_sub_lbl.add_theme_font_size_override("font_size", 12 if is_mob_im else 13)
 	_im_sub_lbl.add_theme_color_override("font_color", SwUiTheme.AUREBESH_SAND)
 	vb.add_child(_im_sub_lbl)
 
-	var next_btn := Button.new()
-	next_btn.text = "NEXT MAP NOW"
-	next_btn.custom_minimum_size = Vector2(0, 38)
-	next_btn.focus_mode = Control.FOCUS_ALL
-	SwUiTheme.style_button(next_btn, false, true)
-	next_btn.pressed.connect(func(): next_map_requested.emit())
-	vb.add_child(next_btn)
-	_im_next_btn = next_btn
+	# Embedded Post-Match Scoreboard Table
+	var hdr_row := HBoxContainer.new()
+	hdr_row.add_theme_constant_override("separation", 6)
+	var h_cols: Array = [["SIDE", 56], ["PILOT", 195], ["CRAFT", 190], ["K", 42], ["D", 42], ["SCORE", 68]]
+	for hc in h_cols:
+		var hl := Label.new()
+		hl.text = str(hc[0])
+		hl.custom_minimum_size = Vector2(float(hc[1]), 0.0)
+		hl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT if (str(hc[0]) in ["K", "D", "SCORE"]) else HORIZONTAL_ALIGNMENT_LEFT
+		hl.add_theme_font_size_override("font_size", 11)
+		hl.add_theme_color_override("font_color", SwUiTheme.AMBER_SOFT)
+		hdr_row.add_child(hl)
+	vb.add_child(hdr_row)
+
+	vb.add_child(HSeparator.new())
+
+	_im_sb_scroll = ScrollContainer.new()
+	_im_sb_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_im_sb_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_im_sb_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_im_sb_scroll.scroll_deadzone = 12
+	vb.add_child(_im_sb_scroll)
+
+	_im_sb_list_box = VBoxContainer.new()
+	_im_sb_list_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_im_sb_list_box.mouse_filter = Control.MOUSE_FILTER_PASS
+	_im_sb_list_box.add_theme_constant_override("separation", 3)
+	_im_sb_scroll.add_child(_im_sb_list_box)
+
+	vb.add_child(HSeparator.new())
+
+	# Two crisp, large, controller-focusable action buttons directly below the scoreboard
+	var action_row := HBoxContainer.new()
+	action_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	action_row.add_theme_constant_override("separation", 10)
+	vb.add_child(action_row)
+
+	_im_menu_btn = Button.new()
+	_im_menu_btn.name = "MatchEndMainMenuBtn"
+	_im_menu_btn.text = "RETURN TO MAIN MENU"
+	_im_menu_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_im_menu_btn.custom_minimum_size = Vector2(0, 48 if is_mob_im else 44)
+	_im_menu_btn.add_theme_font_size_override("font_size", 14 if is_mob_im else 13)
+	_im_menu_btn.focus_mode = Control.FOCUS_ALL
+	SwUiTheme.style_button(_im_menu_btn, false, true)
+	_im_menu_btn.pressed.connect(func():
+		FlightAudio.play_sfx("ui_confirm", -9.0)
+		open_hangar.emit()
+	)
+	action_row.add_child(_im_menu_btn)
+
+	_im_next_btn = Button.new()
+	_im_next_btn.name = "MatchEndPlayAgainBtn"
+	_im_next_btn.text = "PLAY AGAIN"
+	_im_next_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_im_next_btn.custom_minimum_size = Vector2(0, 48 if is_mob_im else 44)
+	_im_next_btn.add_theme_font_size_override("font_size", 14 if is_mob_im else 13)
+	_im_next_btn.focus_mode = Control.FOCUS_ALL
+	SwUiTheme.style_button(_im_next_btn, false, false)
+	_im_next_btn.pressed.connect(func():
+		FlightAudio.play_sfx("ui_confirm", -9.0)
+		if SquadronState.mp_rotating_mode:
+			next_map_requested.emit()
+		else:
+			rematch_requested.emit()
+	)
+	action_row.add_child(_im_next_btn)
+
+	_im_menu_btn.focus_neighbor_right = _im_menu_btn.get_path_to(_im_next_btn)
+	_im_next_btn.focus_neighbor_left = _im_next_btn.get_path_to(_im_menu_btn)
+
+	_im_hint_lbl = Label.new()
+	_im_hint_lbl.text = "[A / ENTER] SELECT   |   [B / ESC] MAIN MENU   |   [D-PAD] NAVIGATE"
+	_im_hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_im_hint_lbl.add_theme_font_size_override("font_size", 10)
+	_im_hint_lbl.add_theme_color_override("font_color", SwUiTheme.TEXT_MUTED)
+	vb.add_child(_im_hint_lbl)
+
+	_clamp_overlay_scroll_heights()
+	_apply_controller_focus_rings_recursive(_intermission_overlay)
 
 func _build_respawn_overlay() -> void:
 	_respawn_overlay = ColorRect.new()
@@ -1024,6 +1210,7 @@ func _build_respawn_overlay() -> void:
 	_respawn_hint_lbl.add_theme_color_override("font_color", SwUiTheme.TEXT_MUTED)
 	vb.add_child(_respawn_hint_lbl)
 	_clamp_overlay_scroll_heights()
+	_apply_controller_focus_rings_recursive(_respawn_overlay)
 
 func _confirm_default_respawn() -> void:
 	if not _respawn_open:
@@ -1130,6 +1317,7 @@ func open_respawn_picker(available_ships: Array, current_ship_id: String, locked
 
 	_respawn_open = true
 	_respawn_overlay.visible = true
+	_apply_controller_focus_rings_recursive(_respawn_overlay)
 	if _respawn_focus_btn != null and is_inside_tree():
 		_focus_respawn_btn()
 	call_deferred("_focus_respawn_btn")
@@ -1173,26 +1361,37 @@ func set_cinematic_hud_hidden(hidden: bool) -> void:
 	if _explorer_bar != null:
 		_explorer_bar.visible = (not hidden) and _explorer_active
 
+func toggle_cinematic_hud() -> bool:
+	set_cinematic_hud_hidden(not _cinematic_hud_hidden)
+	return _cinematic_hud_hidden
+
 func is_cinematic_hud_hidden() -> bool:
 	return _cinematic_hud_hidden
 
 func set_scoreboard_open(open: bool) -> void:
 	_scoreboard_open = open
-	_scoreboard_overlay.visible = open or _intermission_open
+	_scoreboard_overlay.visible = open and not _intermission_open
 	if _scoreboard_overlay.visible:
 		_clamp_overlay_scroll_heights()
-	if _scoreboard_overlay.visible and not _intermission_open:
 		_rebuild_scoreboard()
+		call_deferred("_focus_scoreboard_btn")
 
 func set_scoreboard_data(rows: Array, header_text: String = "") -> void:
 	_scoreboard_rows = rows
 	if not header_text.is_empty() and _sb_title_lbl != null:
 		_sb_title_lbl.text = header_text
-	if _scoreboard_overlay.visible:
+	if _scoreboard_overlay != null and _scoreboard_overlay.visible:
 		_rebuild_scoreboard()
+	if _intermission_open and _im_sb_list_box != null:
+		_populate_scoreboard_rows(_im_sb_list_box)
 
 func _rebuild_scoreboard() -> void:
-	for ch in _sb_list_box.get_children():
+	_populate_scoreboard_rows(_sb_list_box)
+
+func _populate_scoreboard_rows(target_box: VBoxContainer) -> void:
+	if target_box == null or not is_instance_valid(target_box):
+		return
+	for ch in target_box.get_children():
 		ch.queue_free()
 	var sorted := _scoreboard_rows.duplicate()
 	sorted.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
@@ -1230,19 +1429,46 @@ func _rebuild_scoreboard() -> void:
 			cl.add_theme_font_size_override("font_size", 11)
 			cl.add_theme_color_override("font_color", col)
 			row_hb.add_child(cl)
-		_sb_list_box.add_child(row_hb)
+		target_box.add_child(row_hb)
 
 func set_intermission(active: bool, title_txt: String, sub_txt: String) -> void:
+	var just_opened: bool = active and not _intermission_open
 	_intermission_open = active
 	_intermission_title = title_txt
 	_intermission_sub = sub_txt
-	_intermission_overlay.visible = active
-	_im_title_lbl.text = title_txt
-	_im_sub_lbl.text = sub_txt
+	if _intermission_overlay != null:
+		_intermission_overlay.visible = active
+	if _scoreboard_overlay != null and active:
+		_scoreboard_overlay.visible = false
+	if _im_title_lbl != null:
+		_im_title_lbl.text = title_txt
+		var up_t: String = title_txt.to_upper()
+		if "VICTORY" in up_t:
+			_im_title_lbl.add_theme_color_override("font_color", SwUiTheme.AMBER_SOFT)
+		elif "DEFEAT" in up_t:
+			_im_title_lbl.add_theme_color_override("font_color", Color(1.0, 0.36, 0.30))
+		else:
+			_im_title_lbl.add_theme_color_override("font_color", SwUiTheme.HOLO_WHITE)
+	if _im_sub_lbl != null:
+		_im_sub_lbl.text = sub_txt
+	if _im_next_btn != null:
+		_im_next_btn.text = "NEXT BATTLE" if SquadronState.mp_rotating_mode else "PLAY AGAIN"
 	if active:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-		_focus_intermission_btn()
-		call_deferred("_focus_intermission_btn")
+		_clamp_overlay_scroll_heights()
+		_populate_scoreboard_rows(_im_sb_list_box)
+		var foc := get_viewport().gui_get_focus_owner() if get_viewport() != null else null
+		if just_opened or foc == null or not _is_descendant_of(foc, _intermission_overlay):
+			_focus_intermission_btn()
+			call_deferred("_focus_intermission_btn")
+
+func update_intermission_sub(sub_txt: String) -> void:
+	_intermission_sub = sub_txt
+	if _im_sub_lbl != null and is_instance_valid(_im_sub_lbl):
+		_im_sub_lbl.text = sub_txt
+
+func is_intermission_open() -> bool:
+	return _intermission_open
 
 func set_mp_banner(mode_lbl: String, timer_txt: String, next_map: String) -> void:
 	_mp_mode_label = mode_lbl
@@ -1336,7 +1562,7 @@ func set_altitude_status(alt_m: float, phase_lbl: String) -> void:
 func set_explorer_status(active: bool, engaged: bool) -> void:
 	_explorer_active = active
 	_explorer_engaged = engaged
-	_explorer_bar.visible = active
+	_explorer_bar.visible = active and (not _cinematic_hud_hidden)
 	_neutral_lbl.text = "COMBAT - ENGAGED" if engaged else "OBSERVER - NEUTRAL"
 	_neutral_lbl.add_theme_color_override("font_color", SwUiTheme.ALERT_RED if engaged else SwUiTheme.AMBER_SOFT)
 
@@ -1413,8 +1639,26 @@ class _Order42Canvas extends Control:
 			var col := lit_col if i < lit_n else dim_col
 			draw_arc(Vector2(cx, cy), radius, minf(a0, a1), maxf(a0, a1), 4, col, lw, true)
 
-	func _resolve_tile_icon(lbl: String) -> String:
+	func _resolve_tile_icon(lbl: String, explicit_kind: String = "") -> String:
+		if not explicit_kind.is_empty():
+			return explicit_kind
 		var up: String = lbl.to_upper()
+		if "RIPPLE" in up or "BARRAGE" in up:
+			return "missile_ripple"
+		if "CLUSTER" in up:
+			return "cluster_missiles"
+		if "ION" in up:
+			return "ion_cannon"
+		if "CLOAK" in up or "STEALTH" in up:
+			return "cloak"
+		if "FORCE" in up or "REFLEX" in up:
+			return "force_reflex"
+		if "TURRET" in up:
+			return "turret_overdrive"
+		if "SHIELD" in up or "OVERCHARGE" in up:
+			return "shield_overcharge"
+		if "JAM" in up or "EVADE" in up or "ECM" in up:
+			return "evade_jammer"
 		if "BEAM" in up:
 			return "beam"
 		if "SEISM" in up:
@@ -1429,7 +1673,7 @@ class _Order42Canvas extends Control:
 			return "repair"
 		return "torp"
 
-	func _draw_chamfer_tile(tx: float, ty: float, tw: float, th: float, key_lbl: String, lbl: String, fill_f: float, ready: bool, active: bool, accent: Color, font: Font, cd_secs: float = 0.0) -> void:
+	func _draw_chamfer_tile(tx: float, ty: float, tw: float, th: float, key_lbl: String, lbl: String, fill_f: float, ready: bool, active: bool, accent: Color, font: Font, cd_secs: float = 0.0, icon_kind: String = "") -> void:
 		var x0 := tx - tw * 0.5
 		var y0 := ty
 		var pts := PackedVector2Array([
@@ -1439,17 +1683,22 @@ class _Order42Canvas extends Control:
 		var bg: Color = SwUiTheme.BG_MATTE_ACTIVE if active else (SwUiTheme.BG_MATTE if ready else Color(0.022, 0.026, 0.034, 0.68))
 		draw_colored_polygon(pts, bg)
 		var clamped_f: float = clampf(fill_f, 0.0, 1.0)
-		if active:
-			draw_rect(Rect2(x0, y0 + 4.0, 2.5, th - 4.0), SwUiTheme.AMBER_ACCENT, true)
-			draw_rect(Rect2(x0 + 2.5, y0 + 2.0, tw - 4.5, th - 6.0), Color(SwUiTheme.AMBER_ACCENT.r, SwUiTheme.AMBER_ACCENT.g, SwUiTheme.AMBER_ACCENT.b, 0.14), true)
 		var kw := 30.0 if tw < 106.0 else 36.0
 		var div_x := x0 + (34.0 if tw < 106.0 else 40.0)
+		if not ready and not active and clamped_f > 0.01:
+			var sweep_w: float = maxf(0.0, (x0 + tw - div_x - 3.0) * clamped_f)
+			draw_rect(Rect2(div_x + 1.0, y0 + 2.0, sweep_w, th - 6.0), Color(accent.r, accent.g, accent.b, 0.14), true)
+		if active:
+			var apulse: float = 0.72 + 0.28 * sin(hud._time * 10.0)
+			draw_rect(Rect2(x0, y0 + 4.0, 3.0, th - 4.0), accent, true)
+			draw_rect(Rect2(x0 + 3.0, y0 + 2.0, tw - 5.0, th - 6.0), Color(accent.r, accent.g, accent.b, 0.16 * apulse), true)
+			draw_line(Vector2(x0 + 4.0, y0 + 0.5), Vector2(x0 + tw, y0 + 0.5), Color(accent.r, accent.g, accent.b, 0.78 * apulse), 1.4, true)
 		draw_string(font, Vector2(x0 + 2, y0 + (16 if tw < 106.0 else 18)), key_lbl, HORIZONTAL_ALIGNMENT_CENTER, int(kw), 7 if tw < 106.0 else 8, SwUiTheme.HOLO_WHITE if active else SwUiTheme.AMBER_SOFT)
 		draw_line(Vector2(div_x, y0 + 5.0), Vector2(div_x, y0 + th - 6.0), Color(1.0, 1.0, 1.0, 0.22), 1.0)
 		var ic_c := Vector2(div_x + (x0 + tw - div_x) * 0.5, y0 + (th - 3.0) * 0.5)
-		var ic_k: String = _resolve_tile_icon(lbl)
-		var ic_col: Color = SwUiTheme.HOLO_WHITE if (ready or active) else SwUiTheme.TEXT_MUTED
-		_HudIcons.draw_hud_icon(self, ic_k, ic_c, minf(th * 0.28, 8.5), ic_col, 0)
+		var ic_k: String = _resolve_tile_icon(lbl, icon_kind)
+		var ic_col: Color = accent.lerp(SwUiTheme.HOLO_WHITE, 0.45) if active else (SwUiTheme.HOLO_WHITE if ready else SwUiTheme.TEXT_MUTED)
+		_HudIcons.draw_hud_icon(self, ic_k, ic_c, minf(th * 0.29, 9.0), ic_col, 0)
 		if not ready and not active and cd_secs > 0.05:
 			draw_string(font, Vector2(x0 + tw - 22.0, y0 + 14.0), "%d" % int(ceilf(cd_secs)), HORIZONTAL_ALIGNMENT_RIGHT, 17, 9, SwUiTheme.HOLO_WHITE)
 		var bw := tw - 10.0
@@ -1598,6 +1847,120 @@ class _Order42Canvas extends Control:
 						draw_rect(Rect2(sp_p.x - 22.0, sp_p.y - dr - 5.0, 44.0, 2.5), Color(0, 0, 0, 0.65), true)
 						draw_rect(Rect2(sp_p.x - 22.0, sp_p.y - dr - 5.0, 44.0 * clampf(shp, 0.0, 1.0), 2.5), sc, true)
 
+			# High-contrast 3D-to-2D projected tactical starfighter markers (readable over Hoth snow & deep space)
+			var ref_pos: Vector3 = hud._player.global_position if (hud._player != null and is_instance_valid(hud._player)) else hud._cam.global_position
+			for c in hud._contacts:
+				if not (c is Dictionary):
+					continue
+				var team_c: String = str(c.get("team", ""))
+				if team_c != "enemy" and team_c != "ally":
+					continue
+				var n: Node3D = c.get("node", null)
+				if n == null or not is_instance_valid(n) or n == hud._player:
+					continue
+				if n.get("alive") != null and not bool(n.get("alive")):
+					continue
+				if n.get("is_hyperspace_exiting") != null and bool(n.get("is_hyperspace_exiting")):
+					continue
+				var npos: Vector3 = n.global_position
+				var dist: float = ref_pos.distance_to(npos)
+				var behind: bool = hud._cam.is_position_behind(npos)
+				var sp: Vector2 = hud._cam.unproject_position(npos)
+				var in_view: bool = (not behind) and sp.x >= 20.0 and sp.x <= w - 20.0 and sp.y >= 20.0 and sp.y <= h - 20.0
+				if team_c == "enemy":
+					if in_view:
+						if dist <= 1800.0 and n != hud._lock_target:
+							var df: float = clampf(dist / 1800.0, 0.0, 1.0)
+							var mr: float = lerpf(13.0, 5.4, sqrt(df))
+							var ma: float = lerpf(0.95, 0.56, df)
+							var sh_col := Color(0.012, 0.016, 0.028, ma * 0.88)
+							var en_col := Color(1.0, 0.34, 0.20, ma) if dist < 850.0 else Color(1.0, 0.54, 0.24, ma)
+							if dist < 950.0:
+								var cb: float = mr * 0.46
+								var c_tl := PackedVector2Array([sp + Vector2(-mr, -mr + cb), sp + Vector2(-mr, -mr), sp + Vector2(-mr + cb, -mr)])
+								var c_tr := PackedVector2Array([sp + Vector2(mr - cb, -mr), sp + Vector2(mr, -mr), sp + Vector2(mr, -mr + cb)])
+								var c_bl := PackedVector2Array([sp + Vector2(-mr, mr - cb), sp + Vector2(-mr, mr), sp + Vector2(-mr + cb, mr)])
+								var c_br := PackedVector2Array([sp + Vector2(mr - cb, mr), sp + Vector2(mr, mr), sp + Vector2(mr, mr - cb)])
+								draw_polyline(c_tl, sh_col, 3.2, true)
+								draw_polyline(c_tr, sh_col, 3.2, true)
+								draw_polyline(c_bl, sh_col, 3.2, true)
+								draw_polyline(c_br, sh_col, 3.2, true)
+								draw_polyline(c_tl, en_col, 1.55, true)
+								draw_polyline(c_tr, en_col, 1.55, true)
+								draw_polyline(c_bl, en_col, 1.55, true)
+								draw_polyline(c_br, en_col, 1.55, true)
+								if dist > 420.0:
+									draw_circle(sp, 2.2, sh_col)
+									draw_circle(sp, 1.2, en_col)
+							else:
+								var dia := PackedVector2Array([
+									sp + Vector2(0.0, -mr),
+									sp + Vector2(mr, 0.0),
+									sp + Vector2(0.0, mr),
+									sp + Vector2(-mr, 0.0),
+									sp + Vector2(0.0, -mr),
+								])
+								draw_polyline(dia, sh_col, 3.0, true)
+								draw_polyline(dia, en_col, 1.45, true)
+							if dist < 1050.0 and n.get("hull") != null and n.get("max_hull") != null:
+								var max_h: float = maxf(1.0, float(n.get("max_hull")))
+								var hp_f: float = clampf(float(n.get("hull")) / max_h, 0.0, 1.0)
+								if hp_f < 0.99:
+									var hbw: float = 20.0
+									draw_rect(Rect2(sp.x - hbw * 0.5 - 1.0, sp.y + mr + 3.0, hbw + 2.0, 4.0), Color(0.01, 0.015, 0.025, ma * 0.82), true)
+									draw_rect(Rect2(sp.x - hbw * 0.5, sp.y + mr + 4.0, hbw * hp_f, 2.0), en_col, true)
+					elif dist <= 1200.0:
+						var dv := sp - Vector2(cx, cy)
+						if behind:
+							dv = -dv
+						if dv.length_squared() < 1.0:
+							continue
+						var dir := dv.normalized()
+						var min_x: float = 28.0
+						var max_x: float = w - 28.0
+						var min_y: float = 84.0
+						var max_y: float = h - 54.0
+						var t_edge: float = 99999.0
+						if absf(dir.x) > 0.0001:
+							var tx_e: float = ((max_x - cx) if dir.x > 0.0 else (min_x - cx)) / dir.x
+							if tx_e > 0.0:
+								t_edge = minf(t_edge, tx_e)
+						if absf(dir.y) > 0.0001:
+							var ty_e: float = ((max_y - cy) if dir.y > 0.0 else (min_y - cy)) / dir.y
+							if ty_e > 0.0:
+								t_edge = minf(t_edge, ty_e)
+						var tip := Vector2(clampf(cx + dir.x * t_edge, min_x, max_x), clampf(cy + dir.y * t_edge, min_y, max_y))
+						var perp := Vector2(-dir.y, dir.x)
+						var pf: float = clampf(1.0 - dist / 1200.0, 0.0, 1.0)
+						var ea: float = lerpf(0.56, 0.96, pf)
+						var esz: float = lerpf(7.0, 10.5, pf)
+						var sh_arr := PackedVector2Array([
+							tip + dir * (esz + 1.8),
+							tip - dir * (esz * 0.62 + 1.2) - perp * (esz * 0.64 + 1.5),
+							tip - dir * (esz * 0.16),
+							tip - dir * (esz * 0.62 + 1.2) + perp * (esz * 0.64 + 1.5),
+						])
+						var fg_arr := PackedVector2Array([
+							tip + dir * esz,
+							tip - dir * (esz * 0.62) - perp * (esz * 0.60),
+							tip - dir * (esz * 0.24),
+							tip - dir * (esz * 0.62) + perp * (esz * 0.60),
+						])
+						draw_colored_polygon(sh_arr, Color(0.012, 0.016, 0.028, ea * 0.88))
+						draw_colored_polygon(fg_arr, Color(1.0, 0.30, 0.22, ea))
+				elif team_c == "ally" and in_view and dist <= 1400.0:
+					var af: float = clampf(dist / 1400.0, 0.0, 1.0)
+					var ar: float = lerpf(7.2, 4.0, sqrt(af))
+					var aa: float = lerpf(0.86, 0.44, af)
+					var ac := sp + Vector2(0.0, -ar * 0.35)
+					var chev := PackedVector2Array([
+						ac + Vector2(-ar, ar * 0.46),
+						ac + Vector2(0.0, -ar * 0.64),
+						ac + Vector2(ar, ar * 0.46),
+					])
+					draw_polyline(chev, Color(0.01, 0.02, 0.04, aa * 0.86), 3.3, true)
+					draw_polyline(chev, Color(0.36, 0.88, 1.0, aa), 1.6, true)
+
 			if not hud._lead_info.is_empty():
 				var lpt: Vector3 = hud._lead_info["point"]
 				if not hud._cam.is_position_behind(lpt):
@@ -1605,9 +1968,11 @@ class _Order42Canvas extends Control:
 					on_tgt = lp.distance_to(Vector2(cx, cy)) < 26.0
 					if hud._lock_target != null and is_instance_valid(hud._lock_target) and not hud._cam.is_position_behind(hud._lock_target.global_position):
 						var tp := hud._cam.unproject_position(hud._lock_target.global_position)
-						draw_dashed_line(tp, lp, Color(1.0, 0.85, 0.31, 0.38), 1.0, 4.0)
-					var lr := 8.0
-					draw_polyline(PackedVector2Array([Vector2(lp.x, lp.y - lr), Vector2(lp.x + lr, lp.y), Vector2(lp.x, lp.y + lr), Vector2(lp.x - lr, lp.y), Vector2(lp.x, lp.y - lr)]), Color(1.0, 0.85, 0.31), 1.8, true)
+						draw_dashed_line(tp, lp, Color(1.0, 0.85, 0.31, 0.44), 1.2, 4.0)
+					var lr := 8.2
+					var lead_dia := PackedVector2Array([Vector2(lp.x, lp.y - lr), Vector2(lp.x + lr, lp.y), Vector2(lp.x, lp.y + lr), Vector2(lp.x - lr, lp.y), Vector2(lp.x, lp.y - lr)])
+					draw_polyline(lead_dia, Color(0.01, 0.015, 0.028, 0.82), 3.6, true)
+					draw_polyline(lead_dia, Color(1.0, 0.86, 0.32), 1.85, true)
 
 			if hud._lock_target != null and is_instance_valid(hud._lock_target):
 				var tpos := hud._lock_target.global_position
@@ -1617,36 +1982,25 @@ class _Order42Canvas extends Control:
 					var szb := 20.0 if locked else (34.0 - hud._lock_progress * 14.0)
 					var b := szb * 0.42
 					var lc := Color(1.0, 0.29, 0.24) if locked else Color(1.0, 0.67, 0.22)
-					draw_polyline(PackedVector2Array([sp + Vector2(-szb, -szb + b), sp + Vector2(-szb, -szb), sp + Vector2(-szb + b, -szb)]), lc, 2.0)
-					draw_polyline(PackedVector2Array([sp + Vector2(szb - b, -szb), sp + Vector2(szb, -szb), sp + Vector2(szb, -szb + b)]), lc, 2.0)
-					draw_polyline(PackedVector2Array([sp + Vector2(-szb, szb - b), sp + Vector2(-szb, szb), sp + Vector2(-szb + b, szb)]), lc, 2.0)
-					draw_polyline(PackedVector2Array([sp + Vector2(szb - b, szb), sp + Vector2(szb, szb), sp + Vector2(szb, szb - b)]), lc, 2.0)
+					var lsh := Color(0.01, 0.015, 0.028, 0.84)
+					var lb_tl := PackedVector2Array([sp + Vector2(-szb, -szb + b), sp + Vector2(-szb, -szb), sp + Vector2(-szb + b, -szb)])
+					var lb_tr := PackedVector2Array([sp + Vector2(szb - b, -szb), sp + Vector2(szb, -szb), sp + Vector2(szb, -szb + b)])
+					var lb_bl := PackedVector2Array([sp + Vector2(-szb, szb - b), sp + Vector2(-szb, szb), sp + Vector2(-szb + b, szb)])
+					var lb_br := PackedVector2Array([sp + Vector2(szb - b, szb), sp + Vector2(szb, szb), sp + Vector2(szb, szb - b)])
+					draw_polyline(lb_tl, lsh, 3.8, true)
+					draw_polyline(lb_tr, lsh, 3.8, true)
+					draw_polyline(lb_bl, lsh, 3.8, true)
+					draw_polyline(lb_br, lsh, 3.8, true)
+					draw_polyline(lb_tl, lc, 2.1, true)
+					draw_polyline(lb_tr, lc, 2.1, true)
+					draw_polyline(lb_bl, lc, 2.1, true)
+					draw_polyline(lb_br, lc, 2.1, true)
 					if locked:
+						var pulse_d: float = szb + 4.0 + sin(hud._time * 10.0) * 1.8
+						var lock_dia := PackedVector2Array([sp + Vector2(0.0, -pulse_d), sp + Vector2(pulse_d, 0.0), sp + Vector2(0.0, pulse_d), sp + Vector2(-pulse_d, 0.0), sp + Vector2(0.0, -pulse_d)])
+						draw_polyline(lock_dia, Color(0.01, 0.015, 0.028, 0.65), 2.8, true)
+						draw_polyline(lock_dia, Color(1.0, 0.34, 0.26, 0.82), 1.3, true)
 						_HudIcons.draw_hud_icon(self, "lock", sp + Vector2(0.0, -szb - 10.0), 6.0, Color(1.0, 0.36, 0.30), 0)
-
-			for c in hud._contacts:
-				if not (c is Dictionary) or str(c.get("team", "")) != "enemy":
-					continue
-				var n: Node3D = c.get("node", null)
-				if n == null or not is_instance_valid(n):
-					continue
-				if n.get("alive") != null and not bool(n.get("alive")):
-					continue
-				var sp := hud._cam.unproject_position(n.global_position)
-				var behind := hud._cam.is_position_behind(n.global_position)
-				if behind or sp.x < 24 or sp.x > w - 24 or sp.y < 24 or sp.y > h - 24:
-					var dv := sp - Vector2(cx, cy)
-					if behind:
-						dv = -dv
-					if dv.length_squared() < 1.0:
-						continue
-					var ang := dv.angle()
-					var px := clampf(cx + cos(ang) * minf(cx - 32.0, 9999.0), 28.0, w - 28.0)
-					var py := clampf(cy + sin(ang) * minf(cy - 28.0, 9999.0), 96.0, h - 56.0)
-					var tip := Vector2(px, py)
-					var dir := Vector2(cos(ang), sin(ang))
-					var perp := Vector2(-dir.y, dir.x)
-					draw_colored_polygon(PackedVector2Array([tip + dir * 9.0, tip - dir * 6.0 - perp * 5.5, tip - dir * 2.5, tip - dir * 6.0 + perp * 5.5]), Color(1.0, 0.28, 0.28, 0.85))
 
 		# Virtual-stick steering indicator (shows exact live mouse/stick deflection)
 		if hud._aim_stick.length() > 0.03:
@@ -1764,6 +2118,7 @@ class _Order42Canvas extends Control:
 					var ready: bool = cd_v <= 0.05
 					var act: bool = bool(sp_d.get("active", false))
 					var lbl_s: String = str(sp_d.get("label", "SKILL"))
+					var ik_s: String = str(sp_d.get("icon_kind", ""))
 					var acc: Color = sp_d.get("accent", Color(0.36, 0.88, 1.0))
 					var fill_f: float = 1.0 if ready else clampf(1.0 - cd_v / max_cd, 0.0, 1.0)
-					_draw_chamfer_tile(cx + float(si - 1) * stride, tile_y, tw, th, key_badges[si], lbl_s, fill_f, ready, act, acc, font, cd_v)
+					_draw_chamfer_tile(cx + float(si - 1) * stride, tile_y, tw, th, key_badges[si], lbl_s, fill_f, ready, act, acc, font, cd_v, ik_s)

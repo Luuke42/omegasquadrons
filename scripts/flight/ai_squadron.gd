@@ -73,14 +73,140 @@ var _hs_base_scale: Vector3 = Vector3.ONE
 var _hs_done: bool = false
 
 const FIGHTER_ION_STREAK_SCR: GDScript = preload("res://scripts/vfx/fighter_ion_streak.gd")
+const CONTRAIL_KNOTS: int = 16
+const CONTRAIL_STEP_SEC: float = 0.030
+
+const AI_ENGINE_FLARE_SHADER: String = """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, fog_disabled;
+
+uniform vec3 eng_col : source_color = vec3(1.0, 0.46, 0.22);
+uniform float base_size = 1.2;
+uniform float gain = 4.6;
+
+void vertex() {
+	vec3 inst_pos = MODEL_MATRIX[3].xyz;
+	vec3 cam_pos_w = MAIN_CAM_INV_VIEW_MATRIX[3].xyz;
+	vec3 to_cam = cam_pos_w - inst_pos;
+	float dist = max(length(to_cam), 0.001);
+	// Compact up close, distance-adaptive pinpoint flare at 120-1600m dogfight range
+	float dist_s = clamp(dist * 0.0092, base_size * 0.65, max(base_size * 6.5, 9.2));
+	float eff_s = mix(base_size * 0.72, dist_s, smoothstep(45.0, 260.0, dist));
+	vec3 right_w = INV_VIEW_MATRIX[0].xyz;
+	vec3 up_w = INV_VIEW_MATRIX[1].xyz;
+	vec3 back_w = INV_VIEW_MATRIX[2].xyz;
+	mat4 bm = mat4(
+		vec4(right_w * eff_s, 0.0),
+		vec4(up_w * eff_s, 0.0),
+		vec4(back_w, 0.0),
+		vec4(inst_pos, 1.0)
+	);
+	MODELVIEW_MATRIX = VIEW_MATRIX * bm;
+}
+
+void fragment() {
+	vec2 p = UV * 2.0 - vec2(1.0);
+	float r = length(p);
+	if (r >= 0.96) {
+		discard;
+	}
+	float core = exp(-r * r * 20.0);
+	float halo = exp(-r * r * 4.4) * 0.62;
+	float h_glint = exp(-abs(p.y) * 14.0) * exp(-abs(p.x) * 3.2) * 0.42;
+	float edge = 1.0 - smoothstep(0.45, 0.95, r);
+	float pulse = 0.90 + 0.10 * sin(TIME * 26.0);
+	float e = (core * 1.65 + halo + h_glint) * edge * pulse;
+	if (e < 0.005) {
+		discard;
+	}
+	vec3 col = mix(eng_col, vec3(1.0, 0.98, 0.94), clamp(core * 1.05, 0.0, 0.94));
+	ALBEDO = col * e * gain;
+	ALPHA = clamp(e, 0.0, 0.96);
+}
+"""
+
+const AI_CONTRAIL_SHADER: String = """
+shader_type spatial;
+render_mode unshaded, blend_mix, depth_draw_never, cull_disabled;
+
+uniform vec3 wake_col : source_color = vec3(0.72, 0.86, 1.0);
+uniform vec3 core_col : source_color = vec3(0.92, 0.96, 1.0);
+uniform float opacity = 0.34;
+
+varying vec3 v_world_pos;
+
+void vertex() {
+	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+
+void fragment() {
+	float u = clamp(UV.x, 0.0, 1.0);
+	float v = clamp(abs(UV.y * 2.0 - 1.0), 0.0, 1.0);
+	float across = pow(max(0.0, 1.0 - v * v), 1.85);
+	float head_in = smoothstep(0.0, 0.09, u);
+	float tail_out = pow(max(0.0, 1.0 - u), 2.05);
+	float cam_fade = smoothstep(4.0, 14.0, length(v_world_pos - CAMERA_POSITION_WORLD));
+	float alpha = opacity * across * head_in * tail_out * cam_fade;
+	if (alpha < 0.003) {
+		discard;
+	}
+	vec3 col = mix(wake_col, core_col, clamp(across * (1.0 - u) * 0.72, 0.0, 1.0));
+	ALBEDO = col * (1.15 + 0.45 * across * (1.0 - u));
+	ALPHA = clamp(alpha, 0.0, 0.65);
+}
+"""
+
+const AI_HULL_RIM_SHADER: String = """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_back;
+
+uniform vec3 rim_col : source_color = vec3(0.68, 0.78, 0.92);
+uniform float rim_power = 3.2;
+uniform float near_gain = 0.14;
+uniform float far_gain = 0.42;
+
+varying float v_cam_dist;
+
+void vertex() {
+	vec3 w_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	v_cam_dist = length(w_pos - CAMERA_POSITION_WORLD);
+}
+
+void fragment() {
+	float ndv = clamp(abs(dot(normalize(NORMAL), normalize(VIEW))), 0.0, 1.0);
+	float fres = pow(1.0 - ndv, rim_power);
+	float dist_k = smoothstep(35.0, 280.0, v_cam_dist);
+	float gain = mix(near_gain, far_gain, dist_k);
+	float e = fres * gain;
+	if (e < 0.004) {
+		discard;
+	}
+	ALBEDO = rim_col * e;
+	ALPHA = clamp(e, 0.0, 0.58);
+}
+"""
 
 var _ion_streak: MeshInstance3D = null
+var _eng_flare_mi: MeshInstance3D = null
+var _contrail_mi: MeshInstance3D = null
+var _contrail_im: ImmediateMesh = null
+var _contrail_knots: PackedVector3Array = PackedVector3Array()
+var _contrail_active_count: int = 0
+var _contrail_sample_acc: float = 0.0
+var _contrail_prev_side: Vector3 = Vector3.RIGHT
+var _contrail_enabled: bool = false
 var _stern_local: Vector3 = Vector3(0.0, 0.0, 4.0)
 var _streak_allowed: bool = false
 var _cam_dist_sq: float = 99999999.0
 
 static var _active_units: Array[AiSquadronShip] = []
 static var _streak_rank_frame: int = -10
+static var _ai_eng_flare_shader: Shader = null
+static var _ai_contrail_shader: Shader = null
+static var _ai_hull_rim_shader: Shader = null
+static var _ai_flare_quad: QuadMesh = null
+static var _ai_rim_mat_dark: ShaderMaterial = null
+static var _ai_rim_mat_std: ShaderMaterial = null
 
 const HS_STARFLASH_SHADER: String = """
 shader_type spatial;
@@ -145,7 +271,7 @@ static func _refresh_streak_budget(cam_pos: Vector3) -> void:
 	if cur_frame - _streak_rank_frame < 4:
 		return
 	_streak_rank_frame = cur_frame
-	var cap: int = 12 if SquadronState.is_mobile_mode() else 28
+	var cap: int = 18 if SquadronState.is_mobile_mode() else 36
 
 	# Clean invalid references in-place (zero allocations)
 	for i in range(_active_units.size() - 1, -1, -1):
@@ -226,12 +352,151 @@ func setup(p_ship_id: String, p_faction: String, center: Vector3, orbit_r: float
 	add_child(_eng_3d)
 	_eng_3d.finished.connect(_on_eng_3d_finished)
 	_setup_ion_streak(spec)
+	_enhance_ai_visibility(spec)
 	if _vfx != null:
 		_vfx.register_target(self)
 
+static func _ensure_ai_visibility_resources() -> void:
+	if _ai_eng_flare_shader == null:
+		_ai_eng_flare_shader = Shader.new()
+		_ai_eng_flare_shader.code = AI_ENGINE_FLARE_SHADER
+	if _ai_contrail_shader == null:
+		_ai_contrail_shader = Shader.new()
+		_ai_contrail_shader.code = AI_CONTRAIL_SHADER
+	if _ai_hull_rim_shader == null:
+		_ai_hull_rim_shader = Shader.new()
+		_ai_hull_rim_shader.code = AI_HULL_RIM_SHADER
+	if _ai_flare_quad == null:
+		_ai_flare_quad = QuadMesh.new()
+		_ai_flare_quad.size = Vector2(1.0, 1.0)
+	if _ai_rim_mat_dark == null:
+		_ai_rim_mat_dark = ShaderMaterial.new()
+		_ai_rim_mat_dark.shader = _ai_hull_rim_shader
+		_ai_rim_mat_dark.set_shader_parameter("rim_col", Color(0.68, 0.80, 0.96))
+		_ai_rim_mat_dark.set_shader_parameter("rim_power", 2.85)
+		_ai_rim_mat_dark.set_shader_parameter("near_gain", 0.18)
+		_ai_rim_mat_dark.set_shader_parameter("far_gain", 0.52)
+	if _ai_rim_mat_std == null:
+		_ai_rim_mat_std = ShaderMaterial.new()
+		_ai_rim_mat_std.shader = _ai_hull_rim_shader
+		_ai_rim_mat_std.set_shader_parameter("rim_col", Color(0.84, 0.88, 0.94))
+		_ai_rim_mat_std.set_shader_parameter("rim_power", 3.4)
+		_ai_rim_mat_std.set_shader_parameter("near_gain", 0.10)
+		_ai_rim_mat_std.set_shader_parameter("far_gain", 0.34)
+
+func _is_dark_imperial_or_cis_ship(spec: Dictionary) -> bool:
+	var sid_l: String = ship_id.to_lower()
+	var prof: String = str(spec.get("pbr_profile", "")).to_lower()
+	if prof == "anodized":
+		return true
+	return (
+		("tie" in sid_l) or ("vulture" in sid_l) or ("hyena" in sid_l)
+		or ("tridroid" in sid_l) or ("scimitar" in sid_l) or ("sith" in sid_l)
+		or ("silencer" in sid_l) or ("clawcraft" in sid_l) or ("umbaran" in sid_l)
+		or ("xwing_t70" in sid_l) or (faction == "empire")
+	)
+
+func _enhance_ai_visibility(spec: Dictionary) -> void:
+	_ensure_ai_visibility_resources()
+	if _model == null or not is_instance_valid(_model):
+		return
+	var eng_col: Color = Color(0.38, 0.78, 1.0)
+	if spec.has("engine") and spec["engine"] is Color:
+		eng_col = spec["engine"] as Color
+	elif faction == "alliance":
+		eng_col = Color(1.0, 0.42, 0.24)
+	var is_dark_hull: bool = _is_dark_imperial_or_cis_ship(spec)
+	var rim_mat: ShaderMaterial = _ai_rim_mat_dark if is_dark_hull else _ai_rim_mat_std
+
+	# 1. Boost built-in engine glow nodes + polish dark hulls with specular/rim readability
+	var stk: Array[Node] = [_model]
+	while not stk.is_empty():
+		var cur: Node = stk.pop_back()
+		var nlow: String = cur.name.to_lower()
+		var is_eng_node: bool = ("engineglow" in nlow) or ("turbinestator" in nlow)
+		if is_eng_node and cur is Node3D and ("engineglow" in nlow):
+			(cur as Node3D).scale *= 1.18
+		if cur is MeshInstance3D:
+			var mi: MeshInstance3D = cur as MeshInstance3D
+			var in_eng_tree: bool = is_eng_node
+			var anc: Node = cur.get_parent()
+			while anc != null and anc != _model and not in_eng_tree:
+				if "engineglow" in anc.name.to_lower():
+					in_eng_tree = true
+				anc = anc.get_parent()
+			if in_eng_tree:
+				if mi.material_override is ShaderMaterial:
+					var esm: ShaderMaterial = (mi.material_override as ShaderMaterial).duplicate() as ShaderMaterial
+					var g_v: Variant = esm.get_shader_parameter("gain")
+					if g_v != null:
+						esm.set_shader_parameter("gain", clampf(float(g_v) * 1.75, 4.5, 16.0))
+					mi.material_override = esm
+				elif mi.material_override is StandardMaterial3D:
+					var estd: StandardMaterial3D = (mi.material_override as StandardMaterial3D).duplicate() as StandardMaterial3D
+					estd.emission_enabled = true
+					estd.emission_energy_multiplier = maxf(estd.emission_energy_multiplier * 1.75, 5.2)
+					mi.material_override = estd
+			elif mi.mesh != null:
+				var skip_rim: bool = false
+				for s in range(mi.mesh.get_surface_count()):
+					var m: Material = mi.get_active_material(s)
+					if m is StandardMaterial3D:
+						var sm: StandardMaterial3D = m as StandardMaterial3D
+						if sm.blend_mode == BaseMaterial3D.BLEND_MODE_ADD or sm.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED:
+							skip_rim = true
+						elif is_dark_hull and sm.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED:
+							var max_c: float = maxf(sm.albedo_color.r, maxf(sm.albedo_color.g, sm.albedo_color.b))
+							if max_c < 0.16 or sm.roughness > 0.62:
+								var dsm: StandardMaterial3D = sm.duplicate() as StandardMaterial3D
+								if max_c < 0.16:
+									dsm.albedo_color = dsm.albedo_color.lerp(Color(0.24, 0.27, 0.32), 0.38)
+								dsm.metallic = clampf(maxf(dsm.metallic, 0.34), 0.34, 0.82)
+								dsm.roughness = clampf(dsm.roughness, 0.24, 0.54)
+								mi.set_surface_override_material(s, dsm)
+					elif m is ShaderMaterial:
+						var sh_m: ShaderMaterial = m as ShaderMaterial
+						if "canopy" in sh_m.resource_name.to_lower() or "glass" in sh_m.resource_name.to_lower():
+							skip_rim = true
+						elif is_dark_hull:
+							var at_v: Variant = sh_m.get_shader_parameter("albedo_tint")
+							var br_v: Variant = sh_m.get_shader_parameter("base_roughness")
+							if at_v is Color or br_v != null:
+								var sh_dup: ShaderMaterial = sh_m.duplicate() as ShaderMaterial
+								if at_v is Color:
+									var ac: Color = at_v as Color
+									var mc: float = maxf(ac.r, maxf(ac.g, ac.b))
+									if mc < 0.42:
+										sh_dup.set_shader_parameter("albedo_tint", ac.lerp(Color(0.62, 0.66, 0.72), 0.32))
+								if br_v != null:
+									sh_dup.set_shader_parameter("base_roughness", clampf(float(br_v), 0.22, 0.54))
+								mi.set_surface_override_material(s, sh_dup)
+				if not skip_rim:
+					mi.material_overlay = rim_mat
+		for ch in cur.get_children():
+			stk.append(ch)
+
+	# 2. Distance-adaptive HDR thruster core pinpoint flare (reads clearly at 120-1600m!)
+	if _eng_flare_mi != null and is_instance_valid(_eng_flare_mi):
+		_eng_flare_mi.queue_free()
+	var flare_mat := ShaderMaterial.new()
+	flare_mat.shader = _ai_eng_flare_shader
+	flare_mat.set_shader_parameter("eng_col", eng_col)
+	flare_mat.set_shader_parameter("base_size", clampf(_extent * 0.22, 1.35, 4.2))
+	flare_mat.set_shader_parameter("gain", 5.0)
+	_eng_flare_mi = MeshInstance3D.new()
+	_eng_flare_mi.name = "AiEngineReadabilityFlare"
+	_eng_flare_mi.mesh = _ai_flare_quad
+	_eng_flare_mi.position = _stern_local
+	_eng_flare_mi.material_override = flare_mat
+	_eng_flare_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_model.add_child(_eng_flare_mi)
+
 func _setup_ion_streak(spec: Dictionary) -> void:
+	_ensure_ai_visibility_resources()
 	if _ion_streak != null and is_instance_valid(_ion_streak):
 		_ion_streak.queue_free()
+	if _contrail_mi != null and is_instance_valid(_contrail_mi):
+		_contrail_mi.queue_free()
 	var eng_col: Color = Color(0.38, 0.78, 1.0)
 	if spec.has("engine") and spec["engine"] is Color:
 		eng_col = spec["engine"] as Color
@@ -254,24 +519,127 @@ func _setup_ion_streak(spec: Dictionary) -> void:
 	_ion_streak = FIGHTER_ION_STREAK_SCR.new() as MeshInstance3D
 	_ion_streak.name = "FighterIonStreak"
 	add_child(_ion_streak)
-	_ion_streak.call("setup", eng_col, 0.24, clampf(_extent / 10.5, 0.72, 1.55))
+	_ion_streak.call("setup", eng_col, 0.58, clampf(_extent / 8.2, 0.95, 1.95))
 	var start_w: Vector3 = to_global(_stern_local) if is_inside_tree() else (position + _stern_local)
 	_ion_streak.call("reset", start_w)
+
+	# Subtle high-contrast blend_mix vapor contrail (reads cleanly against bright Hoth snow, Bespin clouds & space!)
+	_contrail_im = ImmediateMesh.new()
+	var c_mat := ShaderMaterial.new()
+	c_mat.shader = _ai_contrail_shader
+	var wake_tint: Color = eng_col.lerp(Color(0.56, 0.68, 0.82), 0.48) if faction == "empire" else eng_col.lerp(Color(0.84, 0.76, 0.68), 0.42)
+	c_mat.set_shader_parameter("wake_col", wake_tint)
+	c_mat.set_shader_parameter("core_col", eng_col.lerp(Color(0.96, 0.98, 1.0), 0.58))
+	c_mat.set_shader_parameter("opacity", 0.34)
+	_contrail_mi = MeshInstance3D.new()
+	_contrail_mi.name = "AiContrailRibbon"
+	_contrail_mi.top_level = true
+	_contrail_mi.mesh = _contrail_im
+	_contrail_mi.material_override = c_mat
+	_contrail_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_contrail_mi.visible = false
+	add_child(_contrail_mi)
+	_contrail_knots.resize(CONTRAIL_KNOTS)
+	_reset_contrail(start_w)
+
+func _reset_contrail(world_pos: Vector3) -> void:
+	if _contrail_knots.size() != CONTRAIL_KNOTS:
+		_contrail_knots.resize(CONTRAIL_KNOTS)
+	for i in range(CONTRAIL_KNOTS):
+		_contrail_knots[i] = world_pos
+	_contrail_active_count = 1
+	_contrail_sample_acc = 0.0
+	if _contrail_im != null:
+		_contrail_im.clear_surfaces()
+	if _contrail_mi != null and is_instance_valid(_contrail_mi):
+		_contrail_mi.visible = false
+
+func _set_contrail_active(active: bool) -> void:
+	if _contrail_enabled == active:
+		return
+	_contrail_enabled = active
+	if not active:
+		_contrail_active_count = 0
+		_contrail_sample_acc = 0.0
+		if _contrail_im != null:
+			_contrail_im.clear_surfaces()
+		if _contrail_mi != null and is_instance_valid(_contrail_mi):
+			_contrail_mi.visible = false
+
+func _update_contrail(delta: float, stern_w: Vector3, cam_pos: Vector3) -> void:
+	if not _contrail_enabled or _contrail_im == null or _contrail_mi == null or not is_instance_valid(_contrail_mi):
+		return
+	if _contrail_active_count <= 0:
+		_reset_contrail(stern_w)
+		return
+	if stern_w.distance_squared_to(_contrail_knots[0]) > 85.0 * 85.0:
+		_reset_contrail(stern_w)
+		return
+	_contrail_sample_acc += minf(delta, 0.1)
+	while _contrail_sample_acc >= CONTRAIL_STEP_SEC:
+		_contrail_sample_acc -= CONTRAIL_STEP_SEC
+		for i in range(CONTRAIL_KNOTS - 1, 0, -1):
+			_contrail_knots[i] = _contrail_knots[i - 1]
+		_contrail_knots[0] = stern_w
+		if _contrail_active_count < CONTRAIL_KNOTS:
+			_contrail_active_count += 1
+	_contrail_knots[0] = stern_w
+	if _contrail_active_count < 2:
+		if stern_w.distance_squared_to(_contrail_knots[1]) > 0.25:
+			_contrail_active_count = 2
+		else:
+			_contrail_mi.visible = false
+			return
+	var n: int = _contrail_active_count
+	var frac: float = _contrail_sample_acc / CONTRAIL_STEP_SEC
+	var denom: float = maxf(1.0, float(n) - 1.05)
+	var side: Vector3 = _contrail_prev_side
+	var w_mul: float = clampf(_extent / 9.2, 0.82, 1.75)
+
+	_contrail_im.clear_surfaces()
+	_contrail_im.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+	for k in range(n):
+		var kp: Vector3 = _contrail_knots[k]
+		var prev_i: int = k - 1 if k > 0 else 0
+		var next_i: int = k + 1 if k < n - 1 else n - 1
+		var tangent: Vector3 = _contrail_knots[prev_i] - _contrail_knots[next_i]
+		var to_cam: Vector3 = cam_pos - kp
+		var v_dist: float = to_cam.length()
+		var cv: Vector3 = tangent.cross(to_cam)
+		var cv_len_sq: float = cv.length_squared()
+		if cv_len_sq > 0.000001:
+			side = cv / sqrt(cv_len_sq)
+		var u: float = 0.0 if k == 0 else clampf((float(k) - 1.0 + frac) / denom, 0.0, 1.0)
+		var base_hw: float = lerpf(0.68, 0.22, u) * w_mul
+		var dist_hw: float = minf(1.95, v_dist * 0.00145) * (1.0 - u * 0.45)
+		var hw: float = maxf(base_hw, dist_hw)
+		var off: Vector3 = side * hw
+		_contrail_im.surface_set_uv(Vector2(u, 0.0))
+		_contrail_im.surface_add_vertex(kp - off)
+		_contrail_im.surface_set_uv(Vector2(u, 1.0))
+		_contrail_im.surface_add_vertex(kp + off)
+	_contrail_im.surface_end()
+	_contrail_prev_side = side
+	_contrail_mi.visible = true
 
 func _update_ion_streak(delta: float, cam_a: Camera3D) -> void:
 	if _ion_streak == null or not is_instance_valid(_ion_streak):
 		return
 	if cam_a == null or not is_instance_valid(cam_a) or not alive or is_hyperspace_exiting or not visible:
 		_ion_streak.call("set_streak_active", false)
+		_set_contrail_active(false)
 		return
 	var cam_pos: Vector3 = cam_a.global_position
 	_refresh_streak_budget(cam_pos)
 	if not _streak_allowed:
 		_ion_streak.call("set_streak_active", false)
+		_set_contrail_active(false)
 		return
 	_ion_streak.call("set_streak_active", true)
+	_set_contrail_active(true)
 	var stern_w: Vector3 = _model.to_global(_stern_local) if (_model != null and is_instance_valid(_model)) else to_global(_stern_local)
 	_ion_streak.call("update_streak", delta, stern_w, cam_pos)
+	_update_contrail(delta, stern_w, cam_pos)
 
 func _on_eng_3d_finished() -> void:
 	if _eng_3d == null or not is_instance_valid(_eng_3d):
@@ -376,6 +744,9 @@ func jump_to_hyperspace_and_despawn() -> void:
 	set_spatial_engine_active(false)
 	if _ion_streak != null and is_instance_valid(_ion_streak):
 		_ion_streak.call("set_streak_active", false)
+	_set_contrail_active(false)
+	if _eng_flare_mi != null and is_instance_valid(_eng_flare_mi):
+		_eng_flare_mi.visible = false
 	_hs_start_pos = global_position if is_inside_tree() else position
 	var raw_fwd: Vector3 = -global_transform.basis.z if is_inside_tree() else Vector3.FORWARD
 	if raw_fwd.length_squared() < 0.001:
@@ -493,6 +864,9 @@ func respawn_at(pos: Vector3) -> void:
 	velocity_world = to_center * _cruise_speed
 	if _ion_streak != null and is_instance_valid(_ion_streak):
 		_ion_streak.call("reset", to_global(_stern_local))
+	_reset_contrail(to_global(_stern_local))
+	if _eng_flare_mi != null and is_instance_valid(_eng_flare_mi):
+		_eng_flare_mi.visible = true
 	if _model != null and ShipCatalog.has_method("set_hull_damage_frac"):
 		ShipCatalog.call("set_hull_damage_frac", _model, 0.0)
 	if _spatial_eng_on:
@@ -516,6 +890,9 @@ func apply_hit(dmg: float, from_player: bool) -> void:
 		visible = false
 		if _ion_streak != null and is_instance_valid(_ion_streak):
 			_ion_streak.call("set_streak_active", false)
+		_set_contrail_active(false)
+		if _eng_flare_mi != null and is_instance_valid(_eng_flare_mi):
+			_eng_flare_mi.visible = false
 		if _eng_3d != null and is_instance_valid(_eng_3d) and _eng_3d.playing:
 			_eng_3d.stop()
 		if _vfx != null:

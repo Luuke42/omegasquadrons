@@ -161,6 +161,137 @@ static func _draw_icon_geometry(
 			c.draw_rect(Rect2(center.x - r * 0.66 - rw * 0.5, center.y - r * 0.46, rw, r * 1.12), col, true)
 			c.draw_rect(Rect2(center.x - rw * 0.5, center.y - r * 0.86, rw, r * 1.40), col, true)
 			c.draw_rect(Rect2(center.x + r * 0.66 - rw * 0.5, center.y - r * 0.30, rw, r * 1.08), col, true)
+		"missile_ripple":
+			# 3 staggered diagonal homing rockets in motion (LAAT sequential rocket barrage)
+			var r_dir := Vector2(0.72, -0.69).normalized()
+			var r_perp := Vector2(-r_dir.y, r_dir.x)
+			var r_offs: Array[Vector2] = [
+				Vector2(-r * 0.34, -r * 0.30),
+				Vector2(r * 0.08, -r * 0.02),
+				Vector2(-r * 0.12, r * 0.40),
+			]
+			for ro in r_offs:
+				var rc := center + ro
+				var tip := rc + r_dir * (r * 0.44)
+				var tail := rc - r_dir * (r * 0.22)
+				var r_poly := PackedVector2Array([
+					tip,
+					rc + r_dir * (r * 0.08) + r_perp * (r * 0.16),
+					tail + r_perp * (r * 0.14),
+					tail - r_perp * (r * 0.14),
+					rc + r_dir * (r * 0.08) - r_perp * (r * 0.16),
+				])
+				c.draw_colored_polygon(r_poly, col)
+				c.draw_line(tail, tail - r_dir * (r * 0.36), Color(col.r, col.g, col.b, col.a * 0.68), maxf(1.2, lw * 0.72), true)
+		"cluster_missiles":
+			# Radial fan burst of mini-rockets (Rogue Squadron V-Wing 8x burst)
+			var orig := center + Vector2(0.0, r * 0.62)
+			c.draw_circle(orig, maxf(1.5, r * 0.17), col)
+			var fan_angs: Array[float] = [-1.05, -0.52, 0.0, 0.52, 1.05]
+			var fan_lens: Array[float] = [1.14, 1.34, 1.48, 1.34, 1.14]
+			for fi in range(fan_angs.size()):
+				var ang: float = -PI * 0.5 + fan_angs[fi]
+				var d := Vector2(cos(ang), sin(ang))
+				var p := Vector2(-d.y, d.x)
+				var tip := orig + d * (r * fan_lens[fi])
+				var base := orig + d * (r * 0.24)
+				c.draw_line(base, tip - d * (r * 0.24), Color(col.r, col.g, col.b, col.a * 0.80), maxf(1.2, lw * 0.76), true)
+				var head := PackedVector2Array([
+					tip,
+					tip - d * (r * 0.32) + p * (r * 0.15),
+					tip - d * (r * 0.32) - p * (r * 0.15),
+				])
+				c.draw_colored_polygon(head, col)
+		"ion_cannon":
+			# Crackling twin lightning/ion bolt discharge
+			var bolt_a := PackedVector2Array([
+				center + Vector2(r * 0.22, -r * 0.92),
+				center + Vector2(-r * 0.38, -r * 0.06),
+				center + Vector2(r * 0.08, -r * 0.06),
+				center + Vector2(-r * 0.34, r * 0.92),
+			])
+			c.draw_polyline(bolt_a, col, lw * 1.16, true)
+			var bolt_b := PackedVector2Array([
+				center + Vector2(r * 0.66, -r * 0.56),
+				center + Vector2(r * 0.26, r * 0.08),
+				center + Vector2(r * 0.56, r * 0.12),
+				center + Vector2(r * 0.18, r * 0.78),
+			])
+			c.draw_polyline(bolt_b, Color(col.r, col.g, col.b, col.a * 0.84), lw * 0.86, true)
+			c.draw_arc(center + Vector2(-r * 0.10, 0.0), r * 0.78, PI * 0.74, PI * 1.24, 8, Color(col.r, col.g, col.b, col.a * 0.62), lw * 0.70, true)
+		"cloak":
+			# Dashed / ghosted stealth delta silhouette
+			var p_top := center + Vector2(0.0, -r * 0.88)
+			var p_r := center + Vector2(r * 0.76, r * 0.66)
+			var p_mid := center + Vector2(0.0, r * 0.32)
+			var p_l := center + Vector2(-r * 0.76, r * 0.66)
+			if not is_shadow:
+				c.draw_colored_polygon(PackedVector2Array([p_top, p_r, p_mid, p_l]), Color(col.r, col.g, col.b, col.a * 0.22))
+			var edges: Array = [
+				[p_top, p_r],
+				[p_r, p_mid],
+				[p_mid, p_l],
+				[p_l, p_top],
+			]
+			for ed in edges:
+				var a: Vector2 = ed[0]
+				var b: Vector2 = ed[1]
+				c.draw_line(a, a.lerp(b, 0.34), col, lw * 0.96, true)
+				c.draw_line(a.lerp(b, 0.62), b, col, lw * 0.96, true)
+			c.draw_line(center + Vector2(-r * 0.44, -r * 0.08), center + Vector2(r * 0.44, -r * 0.08), Color(col.r, col.g, col.b, col.a * 0.54), maxf(1.1, lw * 0.65), true)
+			c.draw_line(center + Vector2(-r * 0.32, r * 0.16), center + Vector2(r * 0.32, r * 0.16), Color(col.r, col.g, col.b, col.a * 0.44), maxf(1.1, lw * 0.65), true)
+		"force_reflex":
+			# Radiant 4-point Jedi Force star + subtle Force aura pulse ring
+			c.draw_arc(center, r * 0.74, 0.0, TAU, 24, Color(col.r, col.g, col.b, col.a * 0.58), lw * 0.82, true)
+			var ir: float = r * 0.24
+			var star_pts := PackedVector2Array([
+				center + Vector2(0.0, -r * 0.96),
+				center + Vector2(ir, -ir),
+				center + Vector2(r * 0.96, 0.0),
+				center + Vector2(ir, ir),
+				center + Vector2(0.0, r * 0.96),
+				center + Vector2(-ir, ir),
+				center + Vector2(-r * 0.96, 0.0),
+				center + Vector2(-ir, -ir),
+			])
+			c.draw_colored_polygon(star_pts, col)
+			var dr_s: float = r * 0.52
+			var dr_e: float = r * 0.72
+			var diag_col := Color(col.r, col.g, col.b, col.a * 0.72)
+			c.draw_line(center + Vector2(dr_s, -dr_s), center + Vector2(dr_e, -dr_e), diag_col, lw * 0.72, true)
+			c.draw_line(center + Vector2(-dr_s, -dr_s), center + Vector2(-dr_e, -dr_e), diag_col, lw * 0.72, true)
+			c.draw_line(center + Vector2(dr_s, dr_s), center + Vector2(dr_e, dr_e), diag_col, lw * 0.72, true)
+			c.draw_line(center + Vector2(-dr_s, dr_s), center + Vector2(-dr_e, dr_e), diag_col, lw * 0.72, true)
+		"turret_overdrive":
+			# Twin-barrel rotating auto-turret dome + top tracking/firing arc
+			var dome_c := center + Vector2(0.0, r * 0.26)
+			c.draw_arc(dome_c, r * 0.44, PI, TAU, 16, col, lw * 1.05, true)
+			c.draw_line(dome_c + Vector2(-r * 0.56, 0.0), dome_c + Vector2(r * 0.56, 0.0), col, lw * 1.05, true)
+			c.draw_circle(dome_c + Vector2(0.0, -r * 0.14), maxf(1.4, r * 0.14), col)
+			c.draw_line(dome_c + Vector2(-r * 0.16, -r * 0.38), dome_c + Vector2(-r * 0.16, -r * 1.06), col, lw * 1.05, true)
+			c.draw_line(dome_c + Vector2(r * 0.16, -r * 0.38), dome_c + Vector2(r * 0.16, -r * 1.06), col, lw * 1.05, true)
+			c.draw_arc(dome_c, r * 0.88, -PI * 0.86, -PI * 0.62, 10, Color(col.r, col.g, col.b, col.a * 0.82), lw * 0.84, true)
+			c.draw_arc(dome_c, r * 0.88, -PI * 0.38, -PI * 0.14, 10, Color(col.r, col.g, col.b, col.a * 0.82), lw * 0.84, true)
+			c.draw_polyline(PackedVector2Array([center + Vector2(-r * 0.66, -r * 0.56), center + Vector2(-r * 0.82, -r * 0.34), center + Vector2(-r * 0.56, -r * 0.32)]), col, lw * 0.74, true)
+			c.draw_polyline(PackedVector2Array([center + Vector2(r * 0.66, -r * 0.56), center + Vector2(r * 0.82, -r * 0.34), center + Vector2(r * 0.56, -r * 0.32)]), col, lw * 0.74, true)
+		"shield_overcharge":
+			# Crisp hexagon deflector shield emblem with + boost symbol inside
+			var hex_pts := PackedVector2Array()
+			for hi in range(7):
+				var ha: float = -PI * 0.5 + (float(hi) / 6.0) * TAU
+				hex_pts.append(center + Vector2(cos(ha) * r * 0.90, sin(ha) * r * 0.92))
+			c.draw_polyline(hex_pts, col, lw * 1.08, true)
+			var plus_arm: float = r * 0.42
+			c.draw_line(center + Vector2(-plus_arm, 0.0), center + Vector2(plus_arm, 0.0), col, lw * 1.20, true)
+			c.draw_line(center + Vector2(0.0, -plus_arm), center + Vector2(0.0, plus_arm), col, lw * 1.20, true)
+		"evade_jammer":
+			# Radar wave jammer arcs with crisp disruption slash
+			var src := center + Vector2(-r * 0.56, r * 0.54)
+			c.draw_circle(src, maxf(1.6, r * 0.16), col)
+			c.draw_arc(src, r * 0.44, -PI * 0.48, 0.02, 10, col, lw * 0.92, true)
+			c.draw_arc(src, r * 0.82, -PI * 0.48, 0.02, 12, col, lw * 0.92, true)
+			c.draw_arc(src, r * 1.18, -PI * 0.46, 0.00, 14, Color(col.r, col.g, col.b, col.a * 0.78), lw * 0.88, true)
+			c.draw_line(center + Vector2(-r * 0.82, -r * 0.74), center + Vector2(r * 0.82, r * 0.74), accent_red, lw * 1.24, true)
 		"link":
 			# 1 / 2 / 4 pointed laser cannon barrels with thin base link bar (reads as fire-link, not letter H)
 			var cnt: int = 1 if state <= 0 else (2 if state == 1 else 4)

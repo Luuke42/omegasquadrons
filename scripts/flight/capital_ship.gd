@@ -109,9 +109,95 @@ void fragment() {
 }
 """
 
+const HULL_SHIELD_OVERLAY_SHADER: String = """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_back;
+
+uniform vec3 shield_col : source_color = vec3(0.22, 0.72, 1.0);
+uniform float shield_strength = 1.0;
+uniform float hit_flash = 0.0;
+uniform float hex_scale = 0.12;
+uniform float skin_offset = 0.08;
+uniform vec3 hit_pos_world = vec3(0.0, 0.0, 0.0);
+uniform float has_hit_pos = 0.0;
+uniform float hit_wave_radius = 75.0;
+
+varying vec3 v_surf_pos;
+varying vec3 v_surf_nrm;
+varying vec3 v_world_pos;
+
+float hex_edge(vec2 p) {
+	vec2 r = vec2(1.0, 1.7320508);
+	vec2 h = r * 0.5;
+	vec2 a = mod(p, r) - h;
+	vec2 b = mod(p - h, r) - h;
+	vec2 gv = dot(a, a) < dot(b, b) ? a : b;
+	vec2 ap = abs(gv);
+	float d = max(dot(ap, vec2(0.5, 0.8660254)), ap.x);
+	return smoothstep(0.41, 0.485, d);
+}
+
+float tri_hex(vec3 p, vec3 n) {
+	vec3 w = pow(abs(normalize(n + vec3(0.0001))), vec3(4.0));
+	w /= max(w.x + w.y + w.z, 0.0001);
+	float hx = hex_edge(p.zy);
+	float hy = hex_edge(p.xz);
+	float hz = hex_edge(p.xy);
+	return hx * w.x + hy * w.y + hz * w.z;
+}
+
+void vertex() {
+	float sx = max(length(MODEL_MATRIX[0].xyz), 0.0001);
+	float sy = max(length(MODEL_MATRIX[1].xyz), 0.0001);
+	float sz = max(length(MODEL_MATRIX[2].xyz), 0.0001);
+	vec3 w_norm = (MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz;
+	float n_scale = max(length(w_norm), 0.0001);
+	float local_push = clamp(skin_offset / n_scale, 0.00008, 0.06);
+	VERTEX += NORMAL * local_push;
+	v_surf_pos = VERTEX * vec3(sx, sy, sz);
+	v_surf_nrm = normalize(NORMAL);
+	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+
+void fragment() {
+	if (shield_strength <= 0.01 && hit_flash <= 0.01) {
+		discard;
+	}
+	float ndv = clamp(abs(dot(normalize(NORMAL), normalize(VIEW))), 0.0, 1.0);
+	float fres = pow(1.0 - ndv, 3.2);
+	float hex_l = tri_hex(v_surf_pos * hex_scale, v_surf_nrm);
+	float scan = 0.84 + 0.16 * sin(v_surf_pos.y * 0.12 - TIME * 2.4 + v_surf_pos.z * 0.04);
+
+	// Razor-thin translucent luminous film hugging armor contours
+	float ambient_rim = fres * 0.22 * shield_strength * (0.76 + 0.64 * hex_l) * scan;
+
+	// Dramatic hexagonal energy ripple pulsing across the 3D hull on weapon impact
+	float hit_e = 0.0;
+	if (hit_flash > 0.005) {
+		float hit_prog = clamp(1.0 - hit_flash, 0.0, 1.0);
+		float r_norm = length(v_world_pos - hit_pos_world) / max(hit_wave_radius, 1.0);
+		float wave_r = mix(0.08, 1.28, pow(hit_prog, 0.72));
+		float wave_band = exp(-pow((r_norm - wave_r) / 0.22, 2.0));
+		float spot = exp(-r_norm * r_norm * 3.6) * hit_flash;
+		float local_rip = (wave_band * 1.55 + spot * 1.35) * (0.34 + 0.88 * hex_l) * hit_flash;
+		float hull_surge = hit_flash * (0.14 + 0.62 * fres + 0.56 * hex_l * (0.32 + 0.68 * fres));
+		hit_e = mix(hull_surge * 1.25, hull_surge * 0.62 + local_rip * 1.38, has_hit_pos);
+	}
+
+	float total_e = ambient_rim + hit_e;
+	if (total_e < 0.004) {
+		discard;
+	}
+	vec3 hot_col = mix(shield_col, vec3(0.88, 0.98, 1.0), clamp(hex_l * 0.36 + hit_flash * 0.45 + fres * 0.24, 0.0, 0.88));
+	ALBEDO = hot_col * total_e * (1.75 + hit_flash * 2.05);
+	ALPHA = clamp(total_e * 1.15, 0.0, 0.90);
+}
+"""
+
 static var _furnace_shader: Shader = null
 static var _arc_shader: Shader = null
 static var _fallback_eng_shader: Shader = null
+static var _hull_shield_shader: Shader = null
 static var _shared_arc_mesh: ArrayMesh = null
 static var _shared_pit_disc_mesh: ArrayMesh = null
 
@@ -265,7 +351,16 @@ var neutral_observer: bool = false
 var scripted_cinema: bool = false
 var defer_collision_bake: bool = false
 var shields_up: bool = true
+var shields: float = 0.0
+var max_shields: float = 0.0
 var hardpoints_left: int = 0
+var _total_shield_gens: int = 0
+var _shield_mat: ShaderMaterial = null
+var _shield_mesh: MeshInstance3D = null
+var _shield_hull_meshes: Array[MeshInstance3D] = []
+var _shield_hit_flash: float = 0.0
+var _shield_regen_cd: float = 0.0
+var _shield_overlay_active: bool = false
 var _emp_t: float = 0.0
 var _vfx: SpaceVFX
 var _broadside_cd: float = 0.35
@@ -294,6 +389,9 @@ static func _ensure_breach_resources() -> void:
 	if _fallback_eng_shader == null:
 		_fallback_eng_shader = Shader.new()
 		_fallback_eng_shader.code = CAP_FALLBACK_ENGINE_SHADER
+	if _hull_shield_shader == null:
+		_hull_shield_shader = Shader.new()
+		_hull_shield_shader.code = HULL_SHIELD_OVERLAY_SHADER
 	if _shared_arc_mesh == null:
 		_shared_arc_mesh = _build_arc_spark_mesh()
 	if _shared_pit_disc_mesh == null:
@@ -605,9 +703,22 @@ func setup(p_name: String, glb: String, p_faction: String, extent: float, p_vfx:
 	else:
 		_attach_fallback_capital_engine_banks()
 
+	# Build & register subsystems BEFORE self so laser/torpedo hits on shield domes are never swallowed by hull radius
+	_build_subsystems(custom_subsystems)
 	if _vfx != null:
 		_vfx.register_target(self)
-	_build_subsystems(custom_subsystems)
+
+	_total_shield_gens = get_shield_gens_alive()
+	if _total_shield_gens > 0:
+		max_shields = maxf(900.0, extent * 2.6)
+		shields = max_shields
+		shields_up = true
+	else:
+		max_shields = 0.0
+		shields = 0.0
+		shields_up = false
+	_setup_hull_shield_overlay()
+
 	_compute_breach_anchors()
 	_sync_hull_damage_shader()
 	if not defer_collision_bake:
@@ -873,12 +984,134 @@ func _build_subsystems(custom_list: Array) -> void:
 			_vfx.register_target(node)
 	hardpoints_left = _subsystems.size()
 
+func _get_hull_shield_color() -> Color:
+	var low_p: String = _glb_path.get_file().to_lower()
+	var low_n: String = display_name.to_lower()
+	if ("sith_" in low_p) or ("xyston" in low_n) or ("supremacy" in low_p):
+		return Color(1.0, 0.32, 0.16)
+	if ("vong_" in low_p):
+		return Color(0.96, 0.44, 0.18)
+	if faction == "alliance":
+		return Color(0.28, 0.80, 1.0)
+	return Color(0.22, 0.72, 1.0)
+
+func _is_shield_gen_mesh(node: Node) -> bool:
+	for s in _subsystems:
+		if not is_instance_valid(s):
+			continue
+		if not bool(s.get("is_shield_gen")):
+			continue
+		var tms: Array = s.get("target_meshes") as Array
+		for tm in tms:
+			if tm == node or (tm is Node and (tm as Node).is_ancestor_of(node)):
+				return true
+	return false
+
+func _setup_hull_shield_overlay() -> void:
+	_ensure_breach_resources()
+	_shield_hull_meshes.clear()
+	_shield_mesh = null
+	if _model_root == null:
+		return
+	var stk: Array[Node] = [_model_root]
+	while not stk.is_empty():
+		var cur: Node = stk.pop_back()
+		var nlow: String = cur.name.to_lower()
+		if ("engineglow" in nlow) or ("enginebank" in nlow) or ("turbinestator" in nlow) or ("plume" in nlow) or ("breach" in nlow):
+			continue
+		if _is_shield_gen_mesh(cur):
+			continue
+		if cur is MeshInstance3D:
+			var mi: MeshInstance3D = cur as MeshInstance3D
+			if mi.mesh != null:
+				var skip_fx: bool = false
+				for s in range(mi.mesh.get_surface_count()):
+					var m: Material = mi.get_active_material(s)
+					if m is StandardMaterial3D:
+						var sm: StandardMaterial3D = m as StandardMaterial3D
+						if sm.blend_mode == BaseMaterial3D.BLEND_MODE_ADD or sm.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED:
+							skip_fx = true
+							break
+				if not skip_fx:
+					_shield_hull_meshes.append(mi)
+		for ch in cur.get_children():
+			stk.append(ch)
+
+	_shield_mat = ShaderMaterial.new()
+	_shield_mat.shader = _hull_shield_shader
+	_shield_mat.set_shader_parameter("shield_col", _get_hull_shield_color())
+	_shield_mat.set_shader_parameter("shield_strength", 1.0 if shields_up else 0.0)
+	_shield_mat.set_shader_parameter("hit_flash", 0.0)
+	_shield_mat.set_shader_parameter("hex_scale", clampf(32.0 / maxf(40.0, _extent), 0.035, 0.24))
+	_shield_mat.set_shader_parameter("skin_offset", clampf(_extent * 0.00022, 0.04, 0.18))
+	_shield_mat.set_shader_parameter("hit_wave_radius", clampf(_extent * 0.22, 35.0, 140.0))
+	_shield_mat.set_shader_parameter("has_hit_pos", 0.0)
+	_shield_overlay_active = false
+	_sync_hull_shield_overlay()
+
+func _set_hull_shield_overlay_enabled(on: bool) -> void:
+	if _shield_overlay_active == on:
+		return
+	_shield_overlay_active = on
+	var mat_ref: Material = _shield_mat if on else null
+	for mi in _shield_hull_meshes:
+		if mi != null and is_instance_valid(mi):
+			mi.material_overlay = mat_ref
+
+func _sync_hull_shield_overlay() -> void:
+	if _shield_mat == null:
+		return
+	var ratio: float = 0.0
+	if shields_up and _emp_t <= 0.0 and max_shields > 0.01 and not _dying:
+		ratio = clampf(shields / max_shields, 0.0, 1.0)
+	_shield_mat.set_shader_parameter("shield_strength", ratio)
+	_shield_mat.set_shader_parameter("hit_flash", _shield_hit_flash)
+	_set_hull_shield_overlay_enabled(ratio > 0.01 or _shield_hit_flash > 0.01)
+
+func _trigger_shield_flash(hit_pos: Vector3, has_pos: bool = true, flash_val: float = 1.0) -> void:
+	_shield_hit_flash = maxf(_shield_hit_flash, clampf(flash_val, 0.0, 1.0))
+	if _shield_mat != null:
+		_shield_mat.set_shader_parameter("hit_flash", _shield_hit_flash)
+		if has_pos:
+			_shield_mat.set_shader_parameter("hit_pos_world", hit_pos)
+			_shield_mat.set_shader_parameter("has_hit_pos", 1.0)
+		else:
+			_shield_mat.set_shader_parameter("has_hit_pos", 0.0)
+	_set_hull_shield_overlay_enabled(true)
+
+func _absorb_shield_hit(dmg: float, hit_pos: Vector3, _hit_normal: Vector3 = Vector3.ZERO) -> float:
+	if not shields_up or _emp_t > 0.0 or shields <= 0.01 or dmg <= 0.0:
+		return dmg
+	_shield_regen_cd = 7.5
+	var absorbed: float = minf(shields, dmg)
+	shields = maxf(0.0, shields - absorbed)
+	var overflow: float = dmg - absorbed
+	_trigger_shield_flash(hit_pos, true, 1.0)
+	if shields <= 0.01:
+		shields = 0.0
+		shields_up = false
+		FlightAudio.play_sfx_3d(hit_pos, "shield_break", -2.5, 1600.0)
+	_sync_hull_shield_overlay()
+	return overflow
+
 func _on_sub_destroyed(sub: Node3D, by_player: bool) -> void:
 	hardpoints_left = get_alive_subsystems().size()
+	var sub_is_sg: bool = bool(sub.get("is_shield_gen")) or ("shield" in str(sub.get("display_name")).to_lower())
 	if _vfx != null:
-		_vfx.spawn_explosion(sub.global_position, clampf(_extent * 0.011, 2.8, 5.8), Color(0.32, 0.86, 1.0) if bool(sub.get("is_shield_gen")) else Color(1.0, 0.52, 0.14), true)
-	if get_shield_gens_alive() == 0:
+		_vfx.spawn_explosion(sub.global_position, clampf(_extent * 0.011, 2.8, 5.8), Color(0.32, 0.86, 1.0) if sub_is_sg else Color(1.0, 0.52, 0.14), true)
+	var alive_sg: int = get_shield_gens_alive()
+	if alive_sg <= 0:
+		var was_up: bool = shields_up or shields > 0.01
+		shields = 0.0
 		shields_up = false
+		_shield_hit_flash = 0.0
+		if was_up:
+			FlightAudio.play_sfx_3d(sub.global_position, "shield_break", -2.0, 1800.0)
+	elif sub_is_sg and _total_shield_gens > 0:
+		var frac_left: float = float(alive_sg) / float(_total_shield_gens)
+		shields = minf(shields, max_shields * frac_left)
+		_trigger_shield_flash(sub.global_position, true, 1.0)
+	_sync_hull_shield_overlay()
 	if bool(sub.get("is_critical_weakpoint")):
 		hp = 0.0
 	else:
@@ -893,26 +1126,24 @@ func apply_ion_emp(dur: float = 10.0) -> void:
 	if not alive or _dying:
 		return
 	_emp_t = maxf(_emp_t, dur)
+	shields = 0.0
 	shields_up = false
+	_shield_hit_flash = 0.0
+	_sync_hull_shield_overlay()
 	if _vfx != null:
 		_vfx.spawn_explosion(global_position + Vector3(0.0, _extent * 0.04, 0.0), clampf(_extent * 0.012, 3.5, 7.5), Color(0.28, 0.82, 1.0), false)
 
 func apply_hit_at(dmg: float, from_player: bool, hit_pos: Vector3, hit_normal: Vector3 = Vector3.ZERO) -> void:
 	if not alive or _dying:
 		return
-	var shields_active: bool = (get_shield_gens_alive() > 0) and (_emp_t <= 0.0)
-	shields_up = shields_active
-	if shields_active and _vfx != null and _vfx.has_method("spawn_shield_ripple"):
-		var imp_n: Vector3 = hit_normal.normalized()
-		if imp_n.length_squared() < 0.001:
-			imp_n = (hit_pos - global_position).normalized()
-		if imp_n.length_squared() < 0.001:
-			imp_n = Vector3.UP
-		var rip_r: float = clampf(_extent * 0.095, 16.0, 56.0)
-		var rip_col: Color = Color(0.22, 0.78, 1.0) if faction == "empire" else Color(0.32, 0.88, 1.0)
-		_vfx.spawn_shield_ripple(hit_pos, imp_n, rip_r, rip_col)
-	var eff_dmg: float = dmg * (0.45 if shields_active else 1.15)
-	hp -= eff_dmg
+	var shields_active: bool = shields_up and (get_shield_gens_alive() > 0) and (_emp_t <= 0.0) and (shields > 0.01)
+	if shields_active:
+		var bleed: float = _absorb_shield_hit(dmg, hit_pos, hit_normal)
+		if bleed > 0.0:
+			hp -= bleed * 1.15
+	else:
+		shields_up = false
+		hp -= dmg * 1.15
 	_sync_hull_damage_shader()
 	_update_progressive_damage_sites()
 	if hp <= 0.0:
@@ -936,6 +1167,10 @@ func _start_death(by_player: bool) -> void:
 	_death_t = 0.0
 	_death_boom_cd = 0.1
 	hp = 0.0
+	shields = 0.0
+	shields_up = false
+	_shield_hit_flash = 0.0
+	_sync_hull_shield_overlay()
 	_sync_hull_damage_shader()
 	_update_progressive_damage_sites()
 	capital_destroyed.emit(display_name, faction, by_player)
@@ -946,6 +1181,9 @@ func _process(delta: float) -> void:
 	if not alive:
 		return
 	_update_breach_sites(delta)
+	if _shield_hit_flash > 0.0:
+		_shield_hit_flash = maxf(0.0, _shield_hit_flash - delta / 0.45)
+		_sync_hull_shield_overlay()
 	if _dying:
 		if scripted_cinema:
 			return
@@ -970,8 +1208,24 @@ func _process(delta: float) -> void:
 		_emp_t = maxf(0.0, _emp_t - delta)
 		shields_up = false
 		if _emp_t <= 0.0:
-			shields_up = (get_shield_gens_alive() > 0)
+			var alive_sg_e: int = get_shield_gens_alive()
+			if alive_sg_e > 0 and _total_shield_gens > 0:
+				shields_up = true
+				shields = maxf(shields, max_shields * 0.35 * (float(alive_sg_e) / float(_total_shield_gens)))
+			_sync_hull_shield_overlay()
 		return
+	# Slow shield recharge while shield generators remain standing (encourages destroying domes!)
+	if _total_shield_gens > 0 and max_shields > 0.01:
+		var alive_sg_r: int = get_shield_gens_alive()
+		if alive_sg_r > 0:
+			if _shield_regen_cd > 0.0:
+				_shield_regen_cd = maxf(0.0, _shield_regen_cd - delta)
+			else:
+				var cap_sh: float = max_shields * (float(alive_sg_r) / float(_total_shield_gens))
+				if shields < cap_sh:
+					shields = minf(cap_sh, shields + max_shields * 0.035 * delta)
+					shields_up = shields > 0.01
+					_sync_hull_shield_overlay()
 	if scripted_cinema and (not shields_up or _dying):
 		return
 	_broadside_cd -= delta
@@ -1013,12 +1267,31 @@ class _CapitalSubsystem extends Node3D:
 	var _wind_dir: Vector3 = Vector3(0.22, 1.0, -0.38)
 	var _wreck_t: float = 0.0
 
-	func apply_hit(dmg: float, from_player: bool) -> void:
-		if not alive:
+	func is_shield_generator_target() -> bool:
+		if is_shield_gen:
+			return true
+		var low: String = display_name.to_lower()
+		return ("shield" in low) or ("grav well" in low) or ("dovin basal" in low)
+
+	func apply_hit_at(dmg: float, from_player: bool, hit_pos: Vector3, hit_normal: Vector3 = Vector3.ZERO) -> void:
+		if not alive or dmg <= 0.0:
 			return
-		hp -= dmg
+		# Shield generators ALWAYS take full direct weapon damage even while capital shields are active!
+		if is_shield_generator_target():
+			hp -= dmg
+			if parent_cap != null and is_instance_valid(parent_cap) and parent_cap.shields_up and parent_cap.shields > 0.01:
+				parent_cap._trigger_shield_flash(hit_pos, true, 0.48)
+		elif parent_cap != null and is_instance_valid(parent_cap) and parent_cap.shields_up and parent_cap.shields > 0.01 and parent_cap._emp_t <= 0.0:
+			var overflow: float = parent_cap._absorb_shield_hit(dmg, hit_pos, hit_normal)
+			if overflow > 0.0:
+				hp -= overflow
+		else:
+			hp -= dmg
 		if hp <= 0.0:
 			destroy_part(from_player)
+
+	func apply_hit(dmg: float, from_player: bool) -> void:
+		apply_hit_at(dmg, from_player, global_position, Vector3.UP)
 
 	func destroy_part(from_player: bool) -> void:
 		if not alive:

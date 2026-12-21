@@ -33,6 +33,16 @@ var _credits_toggle_btn: Button = null
 var _credits_paused: bool = false
 var _credits_scroll_y: float = 0.0
 var _credits_user_hold: float = 0.0
+var _credits_back_btn: Button = null
+var _battle_prev_btn: Button = null
+var _battle_next_btn: Button = null
+var _battle_timeline_bar: _ChronoTimelineBar = null
+var _battle_ctrl_hint_lbl: Label = null
+var _pending_focus_name: String = ""
+var _lt_trigger_held: bool = false
+var _rt_trigger_held: bool = false
+var _pad_stick_nav_cd: float = 0.0
+var _galaxy_pin_items: Array[Dictionary] = []
 var _floating_launch_cb: Callable = Callable()
 var _display_btn: Button = null
 var _last_fs_state: bool = false
@@ -1359,6 +1369,11 @@ func _start_hangar_launch(target_scene: String) -> void:
 	elif _launch_engine_light_p2 != null:
 		_launch_engine_light_p2.light_energy = 0.0
 
+func _is_hangar_landing_only_wing_ship(ship_id: String) -> bool:
+	if ShipCatalog.is_landing_only_wing_ship(ship_id):
+		return true
+	return ship_id in ["vwing", "v19", "lambda", "sentinel_shuttle", "nu_shuttle"]
+
 func _apply_launch_frame(t: float) -> void:
 	# Film-directed 3.15s launch sequence (slower, weightier liftoff & acceleration):
 	# 0.00..1.05s: repulsor lift-off, pivot aligns smoothly to -Z bay aperture
@@ -1387,8 +1402,8 @@ func _apply_launch_frame(t: float) -> void:
 	if _hangar_hero_node != null and is_instance_valid(_hangar_hero_node) and _hangar_landed_rot_p1 != Vector3.ZERO:
 		_hangar_hero_node.rotation_degrees = _hangar_landed_rot_p1.lerp(Vector3.ZERO, rot_e)
 	if _hangar_wing_pivots.size() > 0:
-		if ShipCatalog.is_landing_only_wing_ship(SquadronState.selected_ship_id):
-			var uf1: float = 1.0 - clampf((t - 1.55) / 1.00, 0.0, 1.0)
+		if _is_hangar_landing_only_wing_ship(SquadronState.selected_ship_id):
+			var uf1: float = 1.0 - clampf((t - 1.15) / 1.00, 0.0, 1.0)
 			_hangar_wings_folded = uf1 > 0.5
 			_hangar_fold_t = uf1
 			ShipCatalog.set_wing_fold_amount(_hangar_wing_pivots, uf1)
@@ -1415,8 +1430,8 @@ func _apply_launch_frame(t: float) -> void:
 		if _hangar_hero_p2 != null and is_instance_valid(_hangar_hero_p2) and _hangar_landed_rot_p2 != Vector3.ZERO:
 			_hangar_hero_p2.rotation_degrees = _hangar_landed_rot_p2.lerp(Vector3.ZERO, rot_e)
 		if _hangar_wing_pivots_p2.size() > 0:
-			if ShipCatalog.is_landing_only_wing_ship(_hangar_ship_id_p2):
-				var uf2: float = 1.0 - clampf((t - 1.55) / 1.00, 0.0, 1.0)
+			if _is_hangar_landing_only_wing_ship(_hangar_ship_id_p2):
+				var uf2: float = 1.0 - clampf((t - 1.15) / 1.00, 0.0, 1.0)
 				ShipCatalog.set_wing_fold_amount(_hangar_wing_pivots_p2, uf2)
 			else:
 				ShipCatalog.set_wing_fold_amount(_hangar_wing_pivots_p2, 1.0)
@@ -1823,6 +1838,7 @@ func _sync_hangar_cockpit_btn() -> void:
 		else:
 			_hangar_cockpit_btn.text = "EXTERIOR [V]" if _hangar_cockpit_preview else "COCKPIT [V]"
 		SwUiTheme.style_button(_hangar_cockpit_btn, _hangar_cockpit_preview, false)
+		_apply_controller_focus_ring_btn(_hangar_cockpit_btn, false)
 
 func _add_view_mode_row(parent: VBoxContainer, tab_to_refresh: String) -> void:
 	var is_mob_v: bool = SquadronState.is_mobile_platform()
@@ -1838,6 +1854,7 @@ func _add_view_mode_row(parent: VBoxContainer, tab_to_refresh: String) -> void:
 	for md in [[0, "FAR"], [1, "NEAR"], [2, "COCKPIT"]]:
 		var mid: int = int(md[0])
 		var mb := Button.new()
+		mb.name = "ViewModeBtn_%d" % mid
 		mb.text = str(md[1])
 		mb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		mb.custom_minimum_size = Vector2(0, 34 if is_mob_v else 26)
@@ -1846,6 +1863,7 @@ func _add_view_mode_row(parent: VBoxContainer, tab_to_refresh: String) -> void:
 		SwUiTheme.style_button(mb, SquadronState.default_cam_mode == mid, false)
 		mb.pressed.connect(func():
 			FlightAudio.play_sfx("ui_click", -10.0)
+			_pending_focus_name = "ViewModeBtn_%d" % mid
 			SquadronState.default_cam_mode = mid
 			SquadronState.save_settings()
 			_switch_tab(tab_to_refresh)
@@ -1874,6 +1892,43 @@ func _is_descendant_of(node: Node, ancestor: Node) -> bool:
 		cur = cur.get_parent()
 	return false
 
+func _apply_controller_focus_ring_btn(btn: Button, is_primary: bool = false) -> void:
+	if btn == null or not is_instance_valid(btn):
+		return
+	var focus_bg: Color = Color(0.86, 0.54, 0.16, 0.98) if is_primary else Color(0.16, 0.19, 0.24, 0.96)
+	var border_c: Color = SwUiTheme.HOLO_WHITE if is_primary else SwUiTheme.AMBER_SOFT
+	var sb := SwUiTheme.make_button_style(focus_bg, border_c, 4, 2, 2, 3)
+	sb.shadow_color = Color(SwUiTheme.AMBER_ACCENT.r, SwUiTheme.AMBER_ACCENT.g, SwUiTheme.AMBER_ACCENT.b, 0.40)
+	btn.add_theme_stylebox_override("focus", sb)
+	btn.add_theme_color_override("font_focus_color", SwUiTheme.HOLO_WHITE)
+
+func _apply_controller_focus_rings_recursive(node: Node) -> void:
+	if node == null or not is_instance_valid(node):
+		return
+	if node is Button:
+		var b := node as Button
+		if b.focus_mode != Control.FOCUS_NONE:
+			var is_prim: bool = (b == _floating_launch_btn or b == _credits_back_btn or b == _upd_install_btn)
+			_apply_controller_focus_ring_btn(b, is_prim)
+	for ch in node.get_children():
+		_apply_controller_focus_rings_recursive(ch)
+
+func _find_focusable_by_name(root: Node, target_name: String) -> Control:
+	if root == null or not is_instance_valid(root) or target_name.is_empty():
+		return null
+	if root is Control and str(root.name) == target_name:
+		var c := root as Control
+		if c.is_visible_in_tree() and c.focus_mode != Control.FOCUS_NONE:
+			if not (c is BaseButton and (c as BaseButton).disabled):
+				return c
+	for ch in root.get_children():
+		if ch == null or not is_instance_valid(ch) or ch.is_queued_for_deletion():
+			continue
+		var found := _find_focusable_by_name(ch, target_name)
+		if found != null:
+			return found
+	return null
+
 func _find_first_focusable_button(root: Node) -> Control:
 	if root == null or not is_instance_valid(root):
 		return null
@@ -1889,6 +1944,24 @@ func _find_first_focusable_button(root: Node) -> Control:
 			return sub
 	return null
 
+func _find_last_focusable_control(root: Node) -> Control:
+	if root == null or not is_instance_valid(root):
+		return null
+	var children := root.get_children()
+	for i in range(children.size() - 1, -1, -1):
+		var ch := children[i]
+		if ch == null or not is_instance_valid(ch) or ch.is_queued_for_deletion():
+			continue
+		var sub := _find_last_focusable_control(ch)
+		if sub != null:
+			return sub
+		if ch is Control:
+			var c := ch as Control
+			if c.is_visible_in_tree() and c.focus_mode != Control.FOCUS_NONE:
+				if not (c is BaseButton and (c as BaseButton).disabled):
+					return c
+	return null
+
 func _ensure_gamepad_focus() -> void:
 	if not is_inside_tree() or _launch_active:
 		return
@@ -1899,6 +1972,18 @@ func _ensure_gamepad_focus() -> void:
 		active_modal = _credits_panel
 	elif _galaxy_overlay != null and _galaxy_overlay.visible:
 		active_modal = _galaxy_overlay
+
+	if active_modal == null and not _pending_focus_name.is_empty():
+		var want_name: String = _pending_focus_name
+		_pending_focus_name = ""
+		var restored: Control = _find_focusable_by_name(_tab_content, want_name)
+		if restored == null:
+			restored = _find_focusable_by_name(_ui_panel, want_name)
+		if restored == null and _launch_dock != null:
+			restored = _find_focusable_by_name(_launch_dock, want_name)
+		if restored != null and is_instance_valid(restored):
+			restored.grab_focus()
+			return
 
 	var cur: Control = get_viewport().gui_get_focus_owner()
 	if cur != null and is_instance_valid(cur) and not cur.is_queued_for_deletion() and cur.is_visible_in_tree():
@@ -1913,9 +1998,29 @@ func _ensure_gamepad_focus() -> void:
 
 	var target: Control = null
 	if active_modal != null:
-		target = _find_first_focusable_button(active_modal)
+		if active_modal == _credits_panel and _credits_back_btn != null and is_instance_valid(_credits_back_btn) and _credits_back_btn.is_visible_in_tree():
+			target = _credits_back_btn
+		elif active_modal == _update_panel:
+			if _upd_install_btn != null and is_instance_valid(_upd_install_btn) and not _upd_install_btn.disabled and _upd_install_btn.is_visible_in_tree():
+				target = _upd_install_btn
+			elif _upd_check_btn != null and is_instance_valid(_upd_check_btn) and not _upd_check_btn.disabled and _upd_check_btn.is_visible_in_tree():
+				target = _upd_check_btn
+			else:
+				target = _find_first_focusable_button(_update_panel)
+		elif active_modal == _galaxy_overlay and not _galaxy_pin_items.is_empty():
+			for pi in _galaxy_pin_items:
+				if str(pi.get("id", "")) == SquadronState.selected_map_id:
+					target = pi.get("btn", null) as Control
+					break
+			if target == null:
+				target = _galaxy_pin_items[0].get("btn", null) as Control
+		else:
+			target = _find_first_focusable_button(active_modal)
 	else:
-		target = _find_first_focusable_button(_tab_content)
+		if _active_tab == "assault" and _battle_timeline_bar != null and is_instance_valid(_battle_timeline_bar) and _battle_timeline_bar.is_visible_in_tree():
+			target = _battle_timeline_bar
+		else:
+			target = _find_first_focusable_button(_tab_content)
 		if target == null:
 			target = _find_first_focusable_button(_ui_panel)
 	if target != null and is_instance_valid(target):
@@ -1928,8 +2033,108 @@ func _cycle_nav_tab(dir: int) -> void:
 	if idx < 0:
 		idx = 0
 	var next_idx := (idx + dir + _tab_order.size()) % _tab_order.size()
+	_pending_focus_name = ""
 	FlightAudio.play_sfx("ui_switch", -10.0)
 	_switch_tab(_tab_order[next_idx])
+
+func _step_battle_map(dir: int, focus_name: String = "") -> void:
+	if ShipCatalog.THEATERS.is_empty():
+		return
+	if focus_name.is_empty():
+		var cur_f := get_viewport().gui_get_focus_owner() if get_viewport() != null else null
+		if cur_f != null and is_instance_valid(cur_f):
+			focus_name = str(cur_f.name)
+		else:
+			focus_name = "BattleTimelineBar"
+	_pending_focus_name = focus_name
+	FlightAudio.play_sfx("ui_switch", -10.0)
+	_select_battle_index((_selected_battle_idx + dir + ShipCatalog.THEATERS.size()) % ShipCatalog.THEATERS.size())
+
+func _is_in_multi_col_row(ctrl: Control) -> bool:
+	if ctrl == null or not is_instance_valid(ctrl):
+		return false
+	var par := ctrl.get_parent()
+	if par == null or not is_instance_valid(par):
+		return false
+	if par is GridContainer:
+		return (par as GridContainer).columns > 1
+	if par is HBoxContainer:
+		var focusable_cnt: int = 0
+		for ch in par.get_children():
+			if ch is Control:
+				var c := ch as Control
+				if c.is_visible_in_tree() and c.focus_mode != Control.FOCUS_NONE:
+					if not (c is BaseButton and (c as BaseButton).disabled):
+						focusable_cnt += 1
+		return focusable_cnt > 1
+	return false
+
+func _should_dpad_switch_battle(cur_focus: Control) -> bool:
+	if _active_tab != "assault":
+		return false
+	if cur_focus == null or not is_instance_valid(cur_focus):
+		return true
+	if cur_focus == _battle_prev_btn or cur_focus == _battle_next_btn or cur_focus == _battle_timeline_bar or cur_focus == _floating_launch_btn:
+		return true
+	if _is_descendant_of(cur_focus, _tab_content) and not _is_in_multi_col_row(cur_focus):
+		return true
+	return false
+
+func _navigate_galaxy_pin(dir: Vector2) -> bool:
+	if _galaxy_pin_items.is_empty() or dir.length_squared() < 0.01:
+		return false
+	var ndir := dir.normalized()
+	var cur := get_viewport().gui_get_focus_owner()
+	var cur_idx: int = -1
+	for i in range(_galaxy_pin_items.size()):
+		if _galaxy_pin_items[i].get("btn", null) == cur:
+			cur_idx = i
+			break
+	if cur_idx < 0:
+		var first_btn: Control = _galaxy_pin_items[0].get("btn", null) as Control
+		if first_btn != null and is_instance_valid(first_btn):
+			first_btn.grab_focus()
+			return true
+		return false
+	var cur_xy: Vector2 = _galaxy_pin_items[cur_idx]["xy"] as Vector2
+	var best_idx: int = -1
+	var best_score: float = 99999.0
+	for i in range(_galaxy_pin_items.size()):
+		if i == cur_idx:
+			continue
+		var p_xy: Vector2 = _galaxy_pin_items[i]["xy"] as Vector2
+		var dvec: Vector2 = p_xy - cur_xy
+		var along: float = dvec.dot(ndir)
+		if along <= 0.015:
+			continue
+		var perp: float = absf(dvec.x * (-ndir.y) + dvec.y * ndir.x)
+		if perp > along * 2.4 + 0.14:
+			continue
+		var score: float = along + perp * 2.15
+		if score < best_score:
+			best_score = score
+			best_idx = i
+	if best_idx < 0:
+		# Soft wrap around to the opposite side of the galaxy along ndir
+		var worst_along: float = 99999.0
+		for i in range(_galaxy_pin_items.size()):
+			if i == cur_idx:
+				continue
+			var p_xy: Vector2 = _galaxy_pin_items[i]["xy"] as Vector2
+			var dvec: Vector2 = p_xy - cur_xy
+			var along: float = dvec.dot(ndir)
+			var perp: float = absf(dvec.x * (-ndir.y) + dvec.y * ndir.x)
+			var wrap_score: float = along + perp * 0.45
+			if wrap_score < worst_along:
+				worst_along = wrap_score
+				best_idx = i
+	if best_idx >= 0:
+		var target_btn: Control = _galaxy_pin_items[best_idx].get("btn", null) as Control
+		if target_btn != null and is_instance_valid(target_btn):
+			FlightAudio.play_sfx("ui_switch", -12.0)
+			target_btn.grab_focus()
+			return true
+	return false
 
 func _trigger_primary_launch() -> void:
 	if _launch_active:
@@ -1941,11 +2146,49 @@ func _trigger_primary_launch() -> void:
 	if _credits_overlay != null and _credits_overlay.visible:
 		return
 	if _galaxy_overlay != null and _galaxy_overlay.visible:
+		var cur_g := get_viewport().gui_get_focus_owner()
+		if cur_g is BaseButton and _is_descendant_of(cur_g, _galaxy_overlay):
+			(cur_g as BaseButton).emit_signal("pressed")
 		return
 	if _primary_launch_btn != null and is_instance_valid(_primary_launch_btn) and _primary_launch_btn.is_visible_in_tree() and not _primary_launch_btn.disabled:
 		_primary_launch_btn.emit_signal("pressed")
 
 func _input(event: InputEvent) -> void:
+	# Edge-triggered LT / RT triggers for instant chronological battle cycling from anywhere on BATTLE tab
+	if event is InputEventJoypadMotion:
+		var jm := event as InputEventJoypadMotion
+		if jm.axis == JOY_AXIS_TRIGGER_LEFT:
+			if jm.axis_value > 0.55 and not _lt_trigger_held:
+				_lt_trigger_held = true
+				var modal_open_t := (_update_overlay != null and _update_overlay.visible) or (_credits_overlay != null and _credits_overlay.visible) or (_galaxy_overlay != null and _galaxy_overlay.visible)
+				if not _launch_active and not modal_open_t and _active_tab == "assault":
+					_step_battle_map(-1)
+					get_viewport().set_input_as_handled()
+					return
+			elif jm.axis_value < 0.25:
+				_lt_trigger_held = false
+		elif jm.axis == JOY_AXIS_TRIGGER_RIGHT:
+			if jm.axis_value > 0.55 and not _rt_trigger_held:
+				_rt_trigger_held = true
+				var modal_open_t2 := (_update_overlay != null and _update_overlay.visible) or (_credits_overlay != null and _credits_overlay.visible) or (_galaxy_overlay != null and _galaxy_overlay.visible)
+				if not _launch_active and not modal_open_t2 and _active_tab == "assault":
+					_step_battle_map(1)
+					get_viewport().set_input_as_handled()
+					return
+			elif jm.axis_value < 0.25:
+				_rt_trigger_held = false
+		elif _galaxy_overlay != null and _galaxy_overlay.visible and _pad_stick_nav_cd <= 0.0:
+			if jm.axis == JOY_AXIS_LEFT_X and absf(jm.axis_value) > 0.62:
+				_pad_stick_nav_cd = 0.22
+				_navigate_galaxy_pin(Vector2(signf(jm.axis_value), 0.0))
+				get_viewport().set_input_as_handled()
+				return
+			elif jm.axis == JOY_AXIS_LEFT_Y and absf(jm.axis_value) > 0.62:
+				_pad_stick_nav_cd = 0.22
+				_navigate_galaxy_pin(Vector2(0.0, signf(jm.axis_value)))
+				get_viewport().set_input_as_handled()
+				return
+
 	var is_pad_btn: bool = (event is InputEventJoypadButton) and (event as InputEventJoypadButton).pressed
 	var is_pad_axis: bool = (event is InputEventJoypadMotion) and absf((event as InputEventJoypadMotion).axis_value) > 0.35
 	if not is_pad_btn and not is_pad_axis:
@@ -1973,9 +2216,56 @@ func _input(event: InputEvent) -> void:
 			return
 	if _launch_active:
 		return
-	var modal_open := (_update_overlay != null and _update_overlay.visible) or (_credits_overlay != null and _credits_overlay.visible) or (_galaxy_overlay != null and _galaxy_overlay.visible)
-	if modal_open:
+	if _credits_overlay != null and _credits_overlay.visible:
+		if jb.button_index == JOY_BUTTON_DPAD_UP and _credits_scroll != null:
+			_credits_user_hold = 2.0
+			_credits_scroll_y = maxf(0.0, float(_credits_scroll.scroll_vertical) - 48.0)
+			_credits_scroll.scroll_vertical = int(_credits_scroll_y)
+			get_viewport().set_input_as_handled()
+			return
+		elif jb.button_index == JOY_BUTTON_DPAD_DOWN and _credits_scroll != null:
+			_credits_user_hold = 2.0
+			var vb_c: VScrollBar = _credits_scroll.get_v_scroll_bar()
+			var max_cy: float = maxf(0.0, vb_c.max_value - vb_c.page) if vb_c != null else 9999.0
+			_credits_scroll_y = minf(max_cy, float(_credits_scroll.scroll_vertical) + 48.0)
+			_credits_scroll.scroll_vertical = int(_credits_scroll_y)
+			get_viewport().set_input_as_handled()
+			return
 		return
+	if _galaxy_overlay != null and _galaxy_overlay.visible:
+		if jb.button_index == JOY_BUTTON_DPAD_LEFT:
+			_navigate_galaxy_pin(Vector2.LEFT)
+			get_viewport().set_input_as_handled()
+			return
+		elif jb.button_index == JOY_BUTTON_DPAD_RIGHT:
+			_navigate_galaxy_pin(Vector2.RIGHT)
+			get_viewport().set_input_as_handled()
+			return
+		elif jb.button_index == JOY_BUTTON_DPAD_UP:
+			_navigate_galaxy_pin(Vector2.UP)
+			get_viewport().set_input_as_handled()
+			return
+		elif jb.button_index == JOY_BUTTON_DPAD_DOWN:
+			_navigate_galaxy_pin(Vector2.DOWN)
+			get_viewport().set_input_as_handled()
+			return
+		elif jb.button_index == JOY_BUTTON_A or jb.button_index == JOY_BUTTON_START:
+			var foc_g := get_viewport().gui_get_focus_owner()
+			if foc_g is BaseButton and _is_descendant_of(foc_g, _galaxy_overlay):
+				(foc_g as BaseButton).emit_signal("pressed")
+				get_viewport().set_input_as_handled()
+				return
+		return
+	if _update_overlay != null and _update_overlay.visible:
+		return
+	if jb.button_index == JOY_BUTTON_DPAD_LEFT or jb.button_index == JOY_BUTTON_DPAD_RIGHT:
+		var foc_cur := get_viewport().gui_get_focus_owner()
+		if _should_dpad_switch_battle(foc_cur):
+			var d_step: int = -1 if jb.button_index == JOY_BUTTON_DPAD_LEFT else 1
+			var keep_name: String = str(foc_cur.name) if (foc_cur != null and is_instance_valid(foc_cur)) else "BattleTimelineBar"
+			_step_battle_map(d_step, keep_name)
+			get_viewport().set_input_as_handled()
+			return
 	if jb.button_index == JOY_BUTTON_LEFT_SHOULDER:
 		_cycle_nav_tab(-1)
 		get_viewport().set_input_as_handled()
@@ -2336,6 +2626,10 @@ func _build_ui() -> void:
 	quit_btn.pressed.connect(func(): get_tree().quit())
 	bottom_row.add_child(quit_btn)
 
+	_apply_controller_focus_rings_recursive(_ui_panel)
+	_apply_controller_focus_rings_recursive(_launch_dock)
+	_apply_controller_focus_rings_recursive(_music_dock)
+	_apply_controller_focus_rings_recursive(_now_playing_dock)
 	_switch_tab("assault")
 
 func _want_launch_dock_visible() -> bool:
@@ -2364,6 +2658,7 @@ func _sync_music_mute_btn(_muted_arg: bool = false) -> void:
 	_music_mute_btn.icon_kind = "music_off" if muted else "music_on"
 	_music_mute_btn.tooltip_text = "Unmute music [M]" if muted else "Mute music [M]"
 	SwUiTheme.style_button(_music_mute_btn, muted, false)
+	_apply_controller_focus_ring_btn(_music_mute_btn, false)
 	_music_mute_btn.queue_redraw()
 	_sync_now_playing_label()
 
@@ -2383,6 +2678,7 @@ func _set_hangar_launch_action(label_text: String, cb: Callable, active_style: b
 	_floating_launch_cb = cb
 	_floating_launch_btn.disabled = false
 	SwUiTheme.style_button(_floating_launch_btn, active_style, true)
+	_apply_controller_focus_ring_btn(_floating_launch_btn, true)
 	_primary_launch_btn = _floating_launch_btn
 	_sync_launch_dock_visibility()
 
@@ -2603,6 +2899,10 @@ func _switch_tab(tab: String) -> void:
 	_mp_status_lbl = null
 	_hangar_wings_btn = null
 	_hangar_cockpit_btn = null
+	_battle_prev_btn = null
+	_battle_next_btn = null
+	_battle_timeline_bar = null
+	_battle_ctrl_hint_lbl = null
 	_primary_launch_btn = null
 	_mission_preview_tex = null
 	_mission_preview_title = null
@@ -2634,8 +2934,11 @@ func _switch_tab(tab: String) -> void:
 					eb.add_theme_font_size_override("font_size", 12)
 					eb.clip_text = true
 				var eid: String = str(e[0])
+				eb.name = "ExplorerEraBtn_" + eid
+				eb.focus_mode = Control.FOCUS_ALL
 				SwUiTheme.style_button(eb, SquadronState.selected_era == eid, false)
 				eb.pressed.connect(func():
+					_pending_focus_name = "ExplorerEraBtn_" + eid
 					SquadronState.selected_era = eid
 					_ensure_hangar_matches_selection()
 					_refresh_hangar_layout()
@@ -2652,8 +2955,11 @@ func _switch_tab(tab: String) -> void:
 					fb.add_theme_font_size_override("font_size", 13)
 					fb.clip_text = true
 				var fid: String = str(f[0])
+				fb.name = "ExplorerFacBtn_" + fid
+				fb.focus_mode = Control.FOCUS_ALL
 				SwUiTheme.style_button(fb, SquadronState.selected_faction == fid, false)
 				fb.pressed.connect(func():
+					_pending_focus_name = "ExplorerFacBtn_" + fid
 					SquadronState.selected_faction = fid
 					_validate_p2_ship_for_theater()
 					_set_showcase_ship_p2(SquadronState.p2_ship_id)
@@ -2684,15 +2990,18 @@ func _switch_tab(tab: String) -> void:
 			for et in era_tabs:
 				var eid: String = str(et[0])
 				var ebtn := Button.new()
+				ebtn.name = "ExplorerFilterBtn_" + eid
 				ebtn.text = str(et[1])
 				ebtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 				ebtn.custom_minimum_size = Vector2(0, 32 if is_mob_t else 26)
 				ebtn.add_theme_font_size_override("font_size", 11 if is_mob_t else 10)
 				if is_mob_t:
 					ebtn.clip_text = true
+				ebtn.focus_mode = Control.FOCUS_ALL
 				SwUiTheme.style_button(ebtn, _hangar_era_filter == eid, false)
 				ebtn.pressed.connect(func():
 					FlightAudio.play_sfx("ui_click", -10.0)
+					_pending_focus_name = "ExplorerFilterBtn_" + eid
 					_hangar_era_filter = eid
 					_switch_tab("explorer")
 				)
@@ -2734,16 +3043,20 @@ func _switch_tab(tab: String) -> void:
 			for sk in ship_keys:
 				var sp := ShipCatalog.get_ship(sk)
 				var sb := Button.new()
+				sb.name = "ExplorerShipBtn_" + sk
 				sb.text = str(sp["name"])
 				sb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 				sb.custom_minimum_size = Vector2(0, 36 if is_mob_t else 28)
 				sb.add_theme_font_size_override("font_size", 12 if is_mob_t else 10)
 				sb.clip_text = true
 				sb.alignment = HORIZONTAL_ALIGNMENT_LEFT
+				sb.focus_mode = Control.FOCUS_ALL
 				var key_copy: String = sk
 				sb.pressed.connect(func():
 					FlightAudio.play_sfx("ui_switch", -10.0)
+					_pending_focus_name = "ExplorerShipBtn_" + key_copy
 					_set_showcase_ship(key_copy)
+					_switch_tab("explorer")
 				)
 				SwUiTheme.style_button(sb, sk == SquadronState.selected_ship_id, false)
 				ship_grid.add_child(sb)
@@ -2972,6 +3285,12 @@ func _switch_tab(tab: String) -> void:
 				_style_btn(rb)
 				_tab_content.add_child(rb)
 	_configure_touch_scroll_tree(_tab_content)
+	_apply_controller_focus_rings_recursive(_tab_content)
+	_apply_controller_focus_rings_recursive(_ui_panel)
+	if _floating_launch_btn != null and is_instance_valid(_floating_launch_btn):
+		var last_c := _find_last_focusable_control(_tab_content)
+		if last_c != null and is_instance_valid(last_c):
+			_floating_launch_btn.focus_neighbor_top = _floating_launch_btn.get_path_to(last_c)
 	call_deferred("_ensure_gamepad_focus")
 
 func _on_mp_welcome(info: Dictionary) -> void:
@@ -3041,7 +3360,7 @@ func _build_galaxy_overlay() -> void:
 	if is_mob_g:
 		title.text = "OMEGA SQUADRONS  |  GALAXY MAP (%d)" % ShipCatalog.GALAXY_PLANETS.size()
 	else:
-		title.text = "  OMEGA SQUADRONS  |  GALAXY EXPLORER (%d DESTINATIONS - NEUTRAL UNTIL HIT)" % ShipCatalog.GALAXY_PLANETS.size()
+		title.text = "  OMEGA SQUADRONS  |  GALAXY EXPLORER (%d)  |  D-PAD: SELECT  |  A: LAUNCH  |  B: CLOSE" % ShipCatalog.GALAXY_PLANETS.size()
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.clip_text = true
 	title.add_theme_color_override("font_color", SwUiTheme.AMBER_SOFT)
@@ -3060,16 +3379,21 @@ func _build_galaxy_overlay() -> void:
 	)
 	hh.add_child(cls)
 
-	# 18 Interactive planet pins across the spiral-arm galaxy (borderless matte + warm amber focus)
+	# 18+ Interactive planet pins across the spiral-arm galaxy (borderless matte + crisp amber/white controller focus)
+	_galaxy_pin_items.clear()
 	var badge_style := SwUiTheme.make_panel_style(SwUiTheme.AMBER_ACCENT, 0.84, 0, 0, 2)
 	badge_style.content_margin_left = 4
 	badge_style.content_margin_right = 4
 	badge_style.content_margin_top = 2
 	badge_style.content_margin_bottom = 2
-	var badge_focus_style := SwUiTheme.make_panel_style(SwUiTheme.AMBER_ACCENT, 0.92, 0, 0, 2)
-	badge_focus_style.border_color = SwUiTheme.AMBER_ACCENT
-	badge_focus_style.border_width_left = 2
-	badge_focus_style.border_width_bottom = 2
+	var badge_focus_style := SwUiTheme.make_panel_style(SwUiTheme.AMBER_SOFT, 0.96, 4, 2, 2)
+	badge_focus_style.border_color = SwUiTheme.AMBER_SOFT
+	badge_focus_style.border_width_left = 3
+	badge_focus_style.border_width_right = 3
+	badge_focus_style.border_width_top = 3
+	badge_focus_style.border_width_bottom = 3
+	badge_focus_style.shadow_color = Color(SwUiTheme.AMBER_ACCENT.r, SwUiTheme.AMBER_ACCENT.g, SwUiTheme.AMBER_ACCENT.b, 0.55)
+	badge_focus_style.shadow_size = 5
 	badge_focus_style.content_margin_left = 4
 	badge_focus_style.content_margin_right = 4
 	badge_focus_style.content_margin_top = 2
@@ -3090,12 +3414,11 @@ func _build_galaxy_overlay() -> void:
 		var frame := PanelContainer.new()
 		frame.add_theme_stylebox_override("panel", badge_style)
 		var pbtn := TextureButton.new()
+		pbtn.name = "GalaxyPin_" + str(gp["id"])
 		pbtn.custom_minimum_size = Vector2(56, 40)
 		pbtn.ignore_texture_size = true
 		pbtn.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_COVERED
 		pbtn.focus_mode = Control.FOCUS_ALL
-		pbtn.focus_entered.connect(func(): frame.add_theme_stylebox_override("panel", badge_focus_style))
-		pbtn.focus_exited.connect(func(): frame.add_theme_stylebox_override("panel", badge_style))
 		if ResourceLoader.exists(str(gp["card"])):
 			pbtn.texture_normal = ResourceLoader.load(str(gp["card"])) as Texture2D
 		var pid: String = gp["id"]
@@ -3126,7 +3449,25 @@ func _build_galaxy_overlay() -> void:
 		lbl.add_theme_color_override("font_color", Color(0.95, 0.98, 1.0))
 		lbl_box.add_child(lbl)
 		node.add_child(lbl_box)
+		pbtn.focus_entered.connect(func():
+			frame.add_theme_stylebox_override("panel", badge_focus_style)
+			lbl_box.add_theme_stylebox_override("panel", badge_focus_style)
+			lbl.add_theme_color_override("font_color", SwUiTheme.AMBER_SOFT)
+		)
+		pbtn.focus_exited.connect(func():
+			frame.add_theme_stylebox_override("panel", badge_style)
+			lbl_box.add_theme_stylebox_override("panel", badge_style)
+			lbl.add_theme_color_override("font_color", Color(0.95, 0.98, 1.0))
+		)
 		_galaxy_overlay.add_child(node)
+		_galaxy_pin_items.append({
+			"btn": pbtn,
+			"frame": frame,
+			"lbl": lbl,
+			"id": pid,
+			"xy": Vector2(float(xy[0]), float(xy[1])),
+		})
+	_apply_controller_focus_rings_recursive(_galaxy_overlay)
 
 func _open_galaxy_map() -> void:
 	show_galaxy_map(true)
@@ -3403,6 +3744,7 @@ func _build_update_dialog() -> void:
 			upd.call("reset_to_builtin_and_reload")
 	)
 	_upd_aux_row.add_child(_upd_reset_btn)
+	_apply_controller_focus_rings_recursive(_update_panel)
 
 func _open_update_dialog(auto_check: bool = true) -> void:
 	if _update_overlay == null:
@@ -3640,6 +3982,7 @@ func _build_credits_dialog() -> void:
 		_close_credits_dialog()
 	)
 	btn_row.add_child(back_btn)
+	_credits_back_btn = back_btn
 
 	_credits_toggle_btn = Button.new()
 	_credits_toggle_btn.name = "CreditsToggleBtn"
@@ -3668,6 +4011,7 @@ func _build_credits_dialog() -> void:
 		_reset_credits_roll()
 	)
 	btn_row.add_child(restart_btn)
+	_apply_controller_focus_rings_recursive(_credits_panel)
 
 func _reset_credits_roll() -> void:
 	_credits_paused = false
@@ -3678,12 +4022,14 @@ func _reset_credits_roll() -> void:
 	if _credits_toggle_btn != null and is_instance_valid(_credits_toggle_btn):
 		_credits_toggle_btn.text = "PAUSE"
 		SwUiTheme.style_button(_credits_toggle_btn, false, false)
+		_apply_controller_focus_ring_btn(_credits_toggle_btn, false)
 
 func _toggle_credits_pause() -> void:
 	_credits_paused = not _credits_paused
 	if _credits_toggle_btn != null and is_instance_valid(_credits_toggle_btn):
 		_credits_toggle_btn.text = "RESUME" if _credits_paused else "PAUSE"
 		SwUiTheme.style_button(_credits_toggle_btn, _credits_paused, false)
+		_apply_controller_focus_ring_btn(_credits_toggle_btn, false)
 
 func _open_credits_dialog() -> void:
 	show_credits_dialog(true)
@@ -3763,10 +4109,12 @@ func _sync_update_ui(info: Dictionary) -> void:
 		if avail:
 			_update_btn.text = ("UPDATE v%s" % latest_ver) if not latest_ver.is_empty() else "UPDATE AVAILABLE"
 			SwUiTheme.style_button(_update_btn, false, true)
+			_apply_controller_focus_ring_btn(_update_btn, true)
 			_update_btn.add_theme_color_override("font_color", SwUiTheme.AUREBESH_SAND.lerp(SwUiTheme.HOLO_WHITE, 0.55))
 		else:
 			_update_btn.text = "UPDATE"
 			SwUiTheme.style_button(_update_btn, false, false)
+			_apply_controller_focus_ring_btn(_update_btn, false)
 
 	if _upd_installed_lbl != null:
 		_upd_installed_lbl.text = ("v%s  (OTA active)" % inst_ver) if ota_active else ("v%s" % inst_ver)
@@ -3807,6 +4155,7 @@ func _sync_update_ui(info: Dictionary) -> void:
 	if _upd_install_btn != null:
 		_upd_install_btn.disabled = (not avail) or is_chk or is_dl
 		SwUiTheme.style_button(_upd_install_btn, false, avail and not is_dl)
+		_apply_controller_focus_ring_btn(_upd_install_btn, avail and not is_dl)
 	if _upd_cancel_btn != null:
 		_upd_cancel_btn.visible = is_dl
 	if _upd_reset_btn != null:
@@ -3881,16 +4230,17 @@ func _build_battle_selector_tab() -> void:
 	_tab_content.add_child(nav_row)
 
 	var prev_btn := Button.new()
+	prev_btn.name = "BattlePrevButton"
 	prev_btn.text = "<"
 	prev_btn.custom_minimum_size = Vector2(44, 48) if is_mob_b else Vector2(36, 46)
 	if is_mob_b:
 		prev_btn.add_theme_font_size_override("font_size", 18)
 	_style_btn(prev_btn)
 	prev_btn.pressed.connect(func():
-		FlightAudio.play_sfx("ui_switch", -10.0)
-		_select_battle_index((_selected_battle_idx - 1 + ShipCatalog.THEATERS.size()) % ShipCatalog.THEATERS.size())
+		_step_battle_map(-1, "BattlePrevButton")
 	)
 	nav_row.add_child(prev_btn)
+	_battle_prev_btn = prev_btn
 
 	var title_box := VBoxContainer.new()
 	title_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -3912,16 +4262,17 @@ func _build_battle_selector_tab() -> void:
 	nav_row.add_child(title_box)
 
 	var next_btn := Button.new()
+	next_btn.name = "BattleNextButton"
 	next_btn.text = ">"
 	next_btn.custom_minimum_size = Vector2(44, 48) if is_mob_b else Vector2(36, 46)
 	if is_mob_b:
 		next_btn.add_theme_font_size_override("font_size", 18)
 	_style_btn(next_btn)
 	next_btn.pressed.connect(func():
-		FlightAudio.play_sfx("ui_switch", -10.0)
-		_select_battle_index((_selected_battle_idx + 1) % ShipCatalog.THEATERS.size())
+		_step_battle_map(1, "BattleNextButton")
 	)
 	nav_row.add_child(next_btn)
+	_battle_next_btn = next_btn
 
 	# 2. Planet Battle Card Preview Image (borderless matte)
 	var card_frame := PanelContainer.new()
@@ -3952,6 +4303,7 @@ func _build_battle_selector_tab() -> void:
 	_tab_content.add_child(fac_row)
 
 	var ally_btn := Button.new()
+	ally_btn.name = "BattleAllyFactionBtn"
 	ally_btn.text = str(th.get("ally_faction_name", "ALLIANCE"))
 	ally_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ally_btn.custom_minimum_size = Vector2(0, 42 if is_mob_b else 38)
@@ -3962,6 +4314,7 @@ func _build_battle_selector_tab() -> void:
 	_style_faction_btn(ally_btn, not is_emp, SwUiTheme.AMBER_ACCENT)
 	ally_btn.pressed.connect(func():
 		FlightAudio.play_sfx("ui_switch", -10.0)
+		_pending_focus_name = "BattleAllyFactionBtn"
 		SquadronState.selected_faction = "alliance"
 		_set_showcase_ship(str(ally_pool[0]))
 		_validate_p2_ship_for_theater()
@@ -3971,6 +4324,7 @@ func _build_battle_selector_tab() -> void:
 	fac_row.add_child(ally_btn)
 
 	var emp_btn := Button.new()
+	emp_btn.name = "BattleEmpireFactionBtn"
 	emp_btn.text = str(th.get("enemy_faction_name", "EMPIRE"))
 	emp_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	emp_btn.custom_minimum_size = Vector2(0, 42 if is_mob_b else 38)
@@ -3981,6 +4335,7 @@ func _build_battle_selector_tab() -> void:
 	_style_faction_btn(emp_btn, is_emp, SwUiTheme.ALERT_RED)
 	emp_btn.pressed.connect(func():
 		FlightAudio.play_sfx("ui_switch", -10.0)
+		_pending_focus_name = "BattleEmpireFactionBtn"
 		SquadronState.selected_faction = "empire"
 		_set_showcase_ship(str(enemy_pool[0]))
 		_validate_p2_ship_for_theater()
@@ -4033,14 +4388,17 @@ func _build_battle_selector_tab() -> void:
 	for sk in active_pool:
 		var sid: String = str(sk)
 		var sb := Button.new()
+		sb.name = "BattleShipBtn_" + sid
 		sb.text = _short_ship_label(sid)
 		sb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		sb.custom_minimum_size = Vector2(0, 36 if is_mob_b else (26 if SquadronState.splitscreen_enabled else 28))
 		sb.clip_text = true
+		sb.focus_mode = Control.FOCUS_ALL
 		sb.add_theme_font_size_override("font_size", 12 if is_mob_b else 10)
 		SwUiTheme.style_button(sb, sid == cur_ship, false)
 		sb.pressed.connect(func():
 			FlightAudio.play_sfx("ui_click", -10.0)
+			_pending_focus_name = "BattleShipBtn_" + sid
 			_set_showcase_ship(sid)
 			_switch_tab("assault")
 		)
@@ -4102,17 +4460,23 @@ func _build_battle_selector_tab() -> void:
 	yr_panel.add_child(yr_lbl)
 	_tab_content.add_child(yr_panel)
 
-	# 6. Interactive Chronological Timeline Bar (32 BBY -> 5 ABY)
+	# 6. Interactive Chronological Timeline Bar (32 BBY -> 35 ABY, fully focusable with D-Pad Left/Right)
 	var tl_bar := _ChronoTimelineBar.new()
+	tl_bar.name = "BattleTimelineBar"
+	tl_bar.focus_mode = Control.FOCUS_ALL
 	tl_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tl_bar.custom_minimum_size = Vector2(0, 62) if is_mob_b else Vector2(448, 64)
 	tl_bar.selected_idx = _selected_battle_idx
 	tl_bar.theaters = ShipCatalog.THEATERS
+	tl_bar.focus_entered.connect(func(): tl_bar.queue_redraw())
+	tl_bar.focus_exited.connect(func(): tl_bar.queue_redraw())
 	tl_bar.battle_picked.connect(func(idx: int):
+		_pending_focus_name = "BattleTimelineBar"
 		FlightAudio.play_sfx("ui_switch", -10.0)
 		_select_battle_index(idx)
 	)
 	_tab_content.add_child(tl_bar)
+	_battle_timeline_bar = tl_bar
 
 	# 6b. Compact 2-Player Splitscreen status & quick-toggle row
 	var sp_row := HBoxContainer.new()
@@ -4154,6 +4518,16 @@ func _build_battle_selector_tab() -> void:
 	)
 	sp_row.add_child(sp_setup)
 	_add_view_mode_row(_tab_content, "assault")
+
+	if (not is_mob_b) or SquadronState.has_real_gamepad():
+		_battle_ctrl_hint_lbl = Label.new()
+		_battle_ctrl_hint_lbl.name = "BattleControllerHintLabel"
+		_battle_ctrl_hint_lbl.text = "LB/RB: TABS  |  LT/RT or D-PAD: MAPS  |  START: DEPLOY  |  Y: WINGS  |  BACK: COCKPIT"
+		_battle_ctrl_hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_battle_ctrl_hint_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_battle_ctrl_hint_lbl.add_theme_font_size_override("font_size", 9)
+		_battle_ctrl_hint_lbl.add_theme_color_override("font_color", SwUiTheme.AUREBESH_SAND)
+		_tab_content.add_child(_battle_ctrl_hint_lbl)
 
 	# 7. Primary Deploy Button (anchored bottom-right outside scroll sidebar)
 	_set_hangar_launch_action("DEPLOY 2P SPLITSCREEN" if SquadronState.splitscreen_enabled else "DEPLOY TO BATTLE", func():
@@ -4198,6 +4572,27 @@ func _process(raw_delta: float) -> void:
 			_boot_fade_waiting = false
 			SquadronState.fade_out_scene_overlay(0.45)
 	_menu_t += delta
+	_pad_stick_nav_cd = maxf(0.0, _pad_stick_nav_cd - delta)
+	if _credits_overlay != null and _credits_overlay.visible and _credits_scroll != null:
+		var pad_scroll_dir: float = 0.0
+		for jid in Input.get_connected_joypads():
+			var j_i: int = int(jid)
+			if Input.is_joy_button_pressed(j_i, JOY_BUTTON_DPAD_UP):
+				pad_scroll_dir -= 1.0
+			if Input.is_joy_button_pressed(j_i, JOY_BUTTON_DPAD_DOWN):
+				pad_scroll_dir += 1.0
+			var ly: float = Input.get_joy_axis(j_i, JOY_AXIS_LEFT_Y)
+			var ry: float = Input.get_joy_axis(j_i, JOY_AXIS_RIGHT_Y)
+			if absf(ly) > 0.28:
+				pad_scroll_dir += ly
+			elif absf(ry) > 0.28:
+				pad_scroll_dir += ry
+		if absf(pad_scroll_dir) > 0.05:
+			_credits_user_hold = 2.0
+			var vb_cp: VScrollBar = _credits_scroll.get_v_scroll_bar()
+			var max_cpy: float = maxf(0.0, vb_cp.max_value - vb_cp.page) if vb_cp != null else 9999.0
+			_credits_scroll_y = clampf(float(_credits_scroll.scroll_vertical) + pad_scroll_dir * delta * 260.0, 0.0, max_cpy)
+			_credits_scroll.scroll_vertical = int(_credits_scroll_y)
 	if not _deferred_hangar_queue.is_empty():
 		_deferred_hangar_tick += 1
 		if _deferred_hangar_tick >= 3:
@@ -4406,6 +4801,7 @@ class _ChronoTimelineBar extends Control:
 
 	func _gui_input(event: InputEvent) -> void:
 		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+			grab_focus()
 			var mx: float = event.position.x
 			var best_i: int = selected_idx
 			var best_d: float = 99999.0
@@ -4415,6 +4811,14 @@ class _ChronoTimelineBar extends Control:
 					best_d = d
 					best_i = i
 			battle_picked.emit(best_i)
+			accept_event()
+		elif theaters.size() > 0:
+			if event.is_action_pressed("ui_left"):
+				battle_picked.emit((selected_idx - 1 + theaters.size()) % theaters.size())
+				accept_event()
+			elif event.is_action_pressed("ui_right"):
+				battle_picked.emit((selected_idx + 1) % theaters.size())
+				accept_event()
 
 	func _draw() -> void:
 		var w: float = size.x
@@ -4422,7 +4826,11 @@ class _ChronoTimelineBar extends Control:
 		var font := ThemeDB.fallback_font
 		var is_compact_tl: bool = (h < 63.5)
 		var track_y: float = 36.0 if is_compact_tl else 38.0
-		draw_rect(Rect2(0.0, 0.0, w, h), SwUiTheme.BG_MATTE, true)
+		var focused: bool = has_focus()
+		draw_rect(Rect2(0.0, 0.0, w, h), SwUiTheme.BG_MATTE_HOVER if focused else SwUiTheme.BG_MATTE, true)
+		if focused:
+			draw_rect(Rect2(1.0, 1.0, w - 2.0, h - 2.0), SwUiTheme.AMBER_SOFT, false, 2.0)
+			draw_rect(Rect2(0.0, 0.0, 3.0, h), SwUiTheme.AMBER_ACCENT, true)
 
 		# Micro sand Aurebesh label & dynamic era region bands (Old Rep / CW / GCW / Vong & Seq)
 		SwUiTheme.draw_aurebesh(self, Vector2(8.0, 5.0), "ERA", 6.0, SwUiTheme.AUREBESH_SAND, 1.1)
@@ -4489,11 +4897,14 @@ func _build_splitscreen_tab() -> void:
 	_tab_content.add_child(hdr)
 
 	var master_btn := Button.new()
+	master_btn.name = "SplitMasterBtn"
 	master_btn.text = "SPLITSCREEN: ENABLED" if SquadronState.splitscreen_enabled else "SPLITSCREEN: OFF (1P SOLO)"
 	master_btn.custom_minimum_size = Vector2(0, 38)
+	master_btn.focus_mode = Control.FOCUS_ALL
 	SwUiTheme.style_button(master_btn, SquadronState.splitscreen_enabled, true)
 	master_btn.pressed.connect(func():
 		FlightAudio.play_sfx("ui_switch", -9.5)
+		_pending_focus_name = "SplitMasterBtn"
 		SquadronState.splitscreen_enabled = not SquadronState.splitscreen_enabled
 		if SquadronState.splitscreen_enabled:
 			if VRManager.vr_active:
@@ -4522,13 +4933,16 @@ func _build_splitscreen_tab() -> void:
 	for ld in [["horizontal", "HORIZONTAL (TOP / BOTTOM)"], ["vertical", "VERTICAL (LEFT / RIGHT)"]]:
 		var lid: String = str(ld[0])
 		var lb := Button.new()
+		lb.name = "SplitLayoutBtn_" + lid
 		lb.text = str(ld[1])
 		lb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		lb.custom_minimum_size = Vector2(0, 32)
 		lb.add_theme_font_size_override("font_size", 10)
+		lb.focus_mode = Control.FOCUS_ALL
 		SwUiTheme.style_button(lb, SquadronState.splitscreen_layout == lid, false)
 		lb.pressed.connect(func():
 			FlightAudio.play_sfx("ui_click", -10.0)
+			_pending_focus_name = "SplitLayoutBtn_" + lid
 			SquadronState.splitscreen_layout = lid
 			SquadronState.save_settings()
 			_switch_tab("split")
@@ -4560,13 +4974,16 @@ func _build_splitscreen_tab() -> void:
 	for td in [["coop", "CO-OP (ALLIED)"], ["versus", "VERSUS (P1 vs P2)"]]:
 		var tid: String = str(td[0])
 		var tb := Button.new()
+		tb.name = "SplitTeamBtn_" + tid
 		tb.text = str(td[1])
 		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tb.custom_minimum_size = Vector2(0, 30)
 		tb.add_theme_font_size_override("font_size", 10)
+		tb.focus_mode = Control.FOCUS_ALL
 		SwUiTheme.style_button(tb, SquadronState.splitscreen_mode == tid, false)
 		tb.pressed.connect(func():
 			FlightAudio.play_sfx("ui_click", -10.0)
+			_pending_focus_name = "SplitTeamBtn_" + tid
 			SquadronState.splitscreen_mode = tid
 			var p2_sid: String = _validate_p2_ship_for_theater()
 			SquadronState.save_settings()
@@ -4580,25 +4997,31 @@ func _build_splitscreen_tab() -> void:
 	vm_row.add_theme_constant_override("separation", 6)
 	_tab_content.add_child(vm_row)
 	var p1_vbtn := Button.new()
+	p1_vbtn.name = "SplitP1ViewBtn"
 	p1_vbtn.text = "P1: " + SquadronState.get_cam_mode_label(SquadronState.default_cam_mode)
 	p1_vbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	p1_vbtn.custom_minimum_size = Vector2(0, 28)
 	p1_vbtn.add_theme_font_size_override("font_size", 10)
+	p1_vbtn.focus_mode = Control.FOCUS_ALL
 	SwUiTheme.style_button(p1_vbtn, SquadronState.default_cam_mode == 2, false)
 	p1_vbtn.pressed.connect(func():
 		FlightAudio.play_sfx("ui_click", -10.0)
+		_pending_focus_name = "SplitP1ViewBtn"
 		SquadronState.cycle_default_cam_mode(0)
 		_switch_tab("split")
 	)
 	vm_row.add_child(p1_vbtn)
 	var p2_vbtn := Button.new()
+	p2_vbtn.name = "SplitP2ViewBtn"
 	p2_vbtn.text = "P2: " + SquadronState.get_cam_mode_label(SquadronState.p2_cam_mode)
 	p2_vbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	p2_vbtn.custom_minimum_size = Vector2(0, 28)
 	p2_vbtn.add_theme_font_size_override("font_size", 10)
+	p2_vbtn.focus_mode = Control.FOCUS_ALL
 	SwUiTheme.style_button(p2_vbtn, SquadronState.p2_cam_mode == 2, false)
 	p2_vbtn.pressed.connect(func():
 		FlightAudio.play_sfx("ui_click", -10.0)
+		_pending_focus_name = "SplitP2ViewBtn"
 		SquadronState.cycle_default_cam_mode(1)
 		_switch_tab("split")
 	)
@@ -4651,27 +5074,33 @@ func _build_splitscreen_tab() -> void:
 		for od in opts:
 			var oid: String = str(od["id"])
 			var ob := Button.new()
+			ob.name = "SplitDevBtn_%d_%s" % [pidx, oid]
 			ob.text = str(od["short_label"])
 			ob.tooltip_text = str(od["full_label"])
 			ob.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			ob.custom_minimum_size = Vector2(0, 28)
 			ob.add_theme_font_size_override("font_size", 10)
+			ob.focus_mode = Control.FOCUS_ALL
 			SwUiTheme.style_button(ob, cur_dev == oid, false)
 			var pidx_c: int = pidx
 			ob.pressed.connect(func():
 				FlightAudio.play_sfx("ui_click", -10.0)
+				_pending_focus_name = "SplitDevBtn_%d_%s" % [pidx_c, oid]
 				SquadronState.set_player_input_device(pidx_c, oid)
 				_switch_tab("split")
 			)
 			g.add_child(ob)
 
 	var swap_btn := Button.new()
+	swap_btn.name = "SplitSwapBtn"
 	swap_btn.text = "SWAP CONTROLLERS (P1 <-> P2)"
 	swap_btn.custom_minimum_size = Vector2(0, 30)
 	swap_btn.add_theme_font_size_override("font_size", 10)
+	swap_btn.focus_mode = Control.FOCUS_ALL
 	SwUiTheme.style_button(swap_btn, false, false)
 	swap_btn.pressed.connect(func():
 		FlightAudio.play_sfx("ui_switch", -10.0)
+		_pending_focus_name = "SplitSwapBtn"
 		SquadronState.swap_player_controllers()
 		_switch_tab("split")
 	)
@@ -4698,14 +5127,17 @@ func _build_splitscreen_tab() -> void:
 	for sk1 in p1_pool:
 		var sid1: String = str(sk1)
 		var sb1 := Button.new()
+		sb1.name = "SplitP1ShipBtn_" + sid1
 		sb1.text = _short_ship_label(sid1)
 		sb1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		sb1.custom_minimum_size = Vector2(0, 26)
 		sb1.clip_text = true
+		sb1.focus_mode = Control.FOCUS_ALL
 		sb1.add_theme_font_size_override("font_size", 9)
 		SwUiTheme.style_button(sb1, SquadronState.selected_ship_id == sid1, false)
 		sb1.pressed.connect(func():
 			FlightAudio.play_sfx("ui_click", -10.0)
+			_pending_focus_name = "SplitP1ShipBtn_" + sid1
 			_set_showcase_ship(sid1)
 			SquadronState.save_settings()
 			_switch_tab("split")
@@ -4726,14 +5158,17 @@ func _build_splitscreen_tab() -> void:
 	for sk in p2_pool:
 		var sid: String = str(sk)
 		var sb := Button.new()
+		sb.name = "SplitP2ShipBtn_" + sid
 		sb.text = _short_ship_label(sid)
 		sb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		sb.custom_minimum_size = Vector2(0, 26)
 		sb.clip_text = true
+		sb.focus_mode = Control.FOCUS_ALL
 		sb.add_theme_font_size_override("font_size", 9)
 		SwUiTheme.style_button(sb, SquadronState.p2_ship_id == sid, false)
 		sb.pressed.connect(func():
 			FlightAudio.play_sfx("ui_click", -10.0)
+			_pending_focus_name = "SplitP2ShipBtn_" + sid
 			SquadronState.p2_ship_id = sid
 			SquadronState.save_settings()
 			_set_showcase_ship_p2(sid)

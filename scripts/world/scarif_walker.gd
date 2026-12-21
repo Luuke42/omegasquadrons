@@ -1,26 +1,36 @@
 class_name GroundWalker
 extends Node3D
 
-# Articulated Imperial AT-ACT & AT-ST Ground Walker Controller (Order 42 port, v0.17.6).
-# - AT-ACT: 14-bone GPU-skinned Skeleton3D (res://assets/fotg/atact.glb), strict 4-beat
-#   sequential lateral gait (RL->FL->RR->FR) with exact 2-bone analytical leg IK,
-#   lateral tripod weight shift, water-wake foam rings, twin chin-cannon tracking,
-#   and 3 collapse choreographies (kneel, topple, side) resting cleanly on ground.
-# - AT-ST: Hierarchical chicken-walker (res://assets/fotg/atst.glb) with alternating
-#   stride, pelvis bob/sway, head tracking, twin chin blasters, and topple collapse.
+# Articulated Ground Walker Controller with Order 42 Multi-Joint Rigs & Procedural
+# Fire-Direction-Driven Ragdoll Topple Physics (v0.20.0).
+# Supports:
+# - AT-ACT / AT-AT: 14-bone GPU-skinned Skeleton3D, 4-beat sequential lateral gait
+#   (RL->FL->RR->FR), exact 2-bone leg IK, horizon-leveled head (0.98 rad), tow-cable cinch.
+# - AT-ST: 10-bone GPU-skinned reverse-knee chicken-walker (atst_rigged.glb + atst.glb fallback)
+#   with fixed forward-swing/stance phase sign, foot-grounded FK bob, and stabilized turret head.
+# - AT-TE: 124-bone embedded looping walk clip synced to travel speed + dorsal mass-driver aim.
+# - Homing Spider & Dwarf Spider: 10-bone Order 42 diagonal 4-leg scuttle + turret tracking.
+# - All walkers: coupled rigid-body + articulated limb/head ragdoll topple driven by lethal
+#   projectile / blast impact direction and multi-point ground contact solver.
 # Strictly 7-bit ASCII.
 
 signal destroyed(unit: Node3D, by_player: bool)
 
 const ATACT_GLB := "res://assets/fotg/atact.glb"
 const ATAT_GLB := "res://assets/fotg/atat_hoth_rigged.glb"
+const ATST_RIGGED_GLB := "res://assets/fotg/atst_rigged.glb"
 const ATST_GLB := "res://assets/fotg/atst.glb"
+const ATTE_GLB := "res://assets/fotg/atte.glb"
+const HOMING_SPIDER_RIGGED_GLB := "res://assets/fotg/homing_spider_rigged.glb"
+const HOMING_SPIDER_GLB := "res://assets/fotg/homing_spider.glb"
+const DWARF_SPIDER_RIGGED_GLB := "res://assets/fotg/dwarf_spider_rigged.glb"
+const DWARF_SPIDER_GLB := "res://assets/fotg/dwarf_spider.glb"
 
 const ATAT_HALF_STRIDE_RAW: float = 5.0
 const ATAT_STANCE_FRAC: float = 0.82
 const ATAT_RAW_STRIDE_PER_CYCLE: float = (ATAT_HALF_STRIDE_RAW * 2.0) / ATAT_STANCE_FRAC
 const ATAT_BEAT_STOMP_U: float = 0.22
-const ATAT_REST_HEAD_PITCH: float = 1.32
+const ATAT_REST_HEAD_PITCH: float = 0.98
 const ATAT_LEG_BEAT_STARTS: Array[float] = [0.25, 0.75, 0.0, 0.5]
 const ATAT_LEG_SPECS: Array = [
 	{"name": "fl", "hx": 4.12, "hz": 9.35, "kdz": -0.17, "is_front": true, "is_left": true},
@@ -28,6 +38,9 @@ const ATAT_LEG_SPECS: Array = [
 	{"name": "rl", "hx": 4.12, "hz": -9.35, "kdz": -1.77, "is_front": false, "is_left": true},
 	{"name": "rr", "hx": -4.12, "hz": -9.35, "kdz": 0.22, "is_front": false, "is_left": false},
 ]
+
+const SPIDER_LEG_NAMES: Array[String] = ["fl", "fr", "rl", "rr"]
+const SPIDER_LEG_PHASES: Array[float] = [0.0, PI, PI, 0.0]
 
 const WAKE_RING_SHADER := """
 shader_type spatial;
@@ -50,6 +63,8 @@ var hp: float = 480.0
 var max_hp: float = 480.0
 var hit_radius: float = 38.0
 var alive: bool = true
+var shields_up: bool = false
+var shielded: bool = false
 var neutral_observer: bool = false
 var velocity_world: Vector3 = Vector3.ZERO
 
@@ -63,13 +78,26 @@ var _player_ref: Node3D = null
 var _snow_mode: bool = false
 var _primary_ground_target: Vector3 = Vector3.ZERO
 var _has_ground_target: bool = false
+var _tow_cinch: float = 0.0
 
 func _is_quadruped() -> bool:
 	return walker_kind == "atact" or walker_kind == "atat"
 
+func _is_spider() -> bool:
+	return walker_kind == "homing_spider" or walker_kind == "dwarf_spider"
+
+func _is_atte() -> bool:
+	return walker_kind == "atte"
+
+func _is_heavy_walker() -> bool:
+	return _is_quadruped() or _is_atte()
+
 func set_ground_bombard_target(world_pos: Vector3) -> void:
 	_primary_ground_target = world_pos
 	_has_ground_target = true
+
+func set_tow_cinch(val: float) -> void:
+	_tow_cinch = clampf(val, 0.0, 1.0)
 
 func get_leg_anchor_world() -> Vector3:
 	return Vector3(_ground_pos.x, _ground_pos.y + (16.5 if walker_kind == "atat" else 22.0), _ground_pos.z)
@@ -77,12 +105,18 @@ func get_leg_anchor_world() -> Vector3:
 func trigger_tow_cable_topple(by_player: bool = true) -> void:
 	if not alive:
 		return
+	_tow_cinch = 1.0
+	_tow_trip_active = true
 	_collapse_style = "topple"
+	var fwd_w := Vector3(sin(_yaw), 0.0, cos(_yaw)).normalized()
+	var side_w := Vector3(cos(_yaw), 0.0, -sin(_yaw)).normalized()
+	var trip_push := (fwd_w + side_w * (_collapse_dir * 0.16)).normalized()
 	if _vfx != null:
 		_vfx.spawn_explosion(get_leg_anchor_world(), 3.6, Color(0.86, 0.94, 1.0), false)
-	apply_hit(maxf(hp + 200.0, 9999.0), by_player)
+	apply_hit_at(maxf(hp + 200.0, 9999.0), by_player, get_leg_anchor_world(), -trip_push)
 
 var _rig_pivot: Node3D = null
+var _ragdoll_pivot: Node3D = null
 var _model_root: Node3D = null
 var _skel: Skeleton3D = null
 var _b_body: int = -1
@@ -91,6 +125,14 @@ var _rest_body_pos: Vector3 = Vector3(0.0, -2.0, 0.0)
 var _rest_head_pos: Vector3 = Vector3(0.0, 1.2, 15.6)
 var _leg_bones: Array[Dictionary] = []
 
+# AT-ST 10-bone skeleton & unrigged fallback state
+var _atst_has_skel: bool = false
+var _atst_b_pelvis: int = -1
+var _atst_b_head: int = -1
+var _atst_rest_pelvis_pos: Vector3 = Vector3(0.0, 4.45, -0.25)
+var _atst_rest_head_pos: Vector3 = Vector3(0.0, 1.0, 0.6)
+var _atst_leg_bones: Array[Dictionary] = []
+var _atst_cur_leg_rx: Array[float] = [0.0, 0.0]
 var _atst_pelvis: Node3D = null
 var _atst_head: Node3D = null
 var _atst_leg_l: Node3D = null
@@ -100,6 +142,23 @@ var _rest_head_y: float = 5.75
 var _rest_leg_l_y: float = 4.45
 var _rest_leg_r_y: float = 4.45
 var _atst_muzzles: Array[Node3D] = []
+
+# AT-TE embedded walk animation + dorsal turret bones
+var _atte_anim: AnimationPlayer = null
+var _atte_clip_name: String = ""
+var _atte_b_turret_yaw: int = -1
+var _atte_b_turret_pitch: int = -1
+var _atte_rest_yaw_q: Quaternion = Quaternion.IDENTITY
+var _atte_rest_pitch_q: Quaternion = Quaternion.IDENTITY
+var _atte_cur_speed: float = 0.0
+
+# Spider droid 10-bone skeleton state
+var _spider_has_skel: bool = false
+var _spider_b_body: int = -1
+var _spider_b_turret: int = -1
+var _spider_rest_body_pos: Vector3 = Vector3(0.0, 3.4, 0.0)
+var _spider_rest_turret_pos: Vector3 = Vector3(0.0, 0.25, 0.0)
+var _spider_legs: Array[Dictionary] = []
 
 var _wake_rings: Array[MeshInstance3D] = []
 var _wake_mats: Array[ShaderMaterial] = []
@@ -132,6 +191,41 @@ var _collapse_stage: int = 0
 var _walker_idx: int = 0
 var _is_mobile: bool = false
 var _rng := RandomNumberGenerator.new()
+
+# Directional hit momentum tracking & coupled rigid-body + articulated ragdoll state
+var _hit_push_accum: Vector3 = Vector3.ZERO
+var _hit_pos_last: Vector3 = Vector3.ZERO
+var _has_hit_dir: bool = false
+var _last_hit_time: float = -10.0
+var _tow_trip_active: bool = false
+
+var _ragdoll_active: bool = false
+var _rd_settled: bool = false
+var _rd_time: float = 0.0
+var _rd_slammed: bool = false
+var _fall_push_dir: Vector3 = Vector3.ZERO
+var _rd_push_loc: Vector3 = Vector3(0.0, 0.0, 1.0)
+var _rd_tip_axis: Vector3 = Vector3.RIGHT
+var _rd_com_local: Vector3 = Vector3(0.0, 44.0, 0.0)
+var _rd_inertia: Vector3 = Vector3(240.0, 260.0, 150.0)
+var _rd_probes: Array[Vector3] = []
+var _rd_pos: Vector3 = Vector3.ZERO
+var _rd_vel: Vector3 = Vector3.ZERO
+var _rd_basis: Basis = Basis.IDENTITY
+var _rd_ang_vel: Vector3 = Vector3.ZERO
+var _rd_prev_vel: Vector3 = Vector3.ZERO
+var _rd_limbs: Array[Dictionary] = []
+var _rd_head_p: float = 0.0
+var _rd_head_y: float = 0.0
+var _rd_head_r: float = 0.0
+var _rd_head_vp: float = 0.0
+var _rd_head_vy: float = 0.0
+var _rd_head_vr: float = 0.0
+
+# Live last-frame joint cache for zero-pop ragdoll initialization
+var _live_body_pos_off: Vector3 = Vector3.ZERO
+var _live_body_rot: Vector3 = Vector3.ZERO
+var _live_leg_angles: Array[Dictionary] = []
 
 static var _shared_ring_mesh: ArrayMesh = null
 static var _shared_ring_shader: Shader = null
@@ -258,7 +352,44 @@ func setup(
 		var h_styles := ["topple", "kneel", "side"]
 		_collapse_style = h_styles[walker_idx % h_styles.size()]
 		_collapse_dir = 1.0 if (walker_idx % 2 == 0) else -1.0
+	elif kind == "atte":
+		max_hp = 420.0
+		hp = 420.0
+		hit_radius = 22.0
+		_center_h = 9.5
+		_move_speed = 7.6
+		_turn_rate = 0.36
+		_walk_scale = Vector3(2.10, 2.10, 2.10)
+		_walk_phase = float(walker_idx) * 1.45
+		_fire_cd = 1.2 + float(walker_idx) * 0.40
+		_collapse_style = "side"
+		_collapse_dir = 1.0 if (walker_idx % 2 == 0) else -1.0
+	elif kind == "homing_spider":
+		max_hp = 190.0
+		hp = 190.0
+		hit_radius = 14.5
+		_center_h = 9.0
+		_move_speed = 8.4
+		_turn_rate = 1.15
+		_walk_scale = Vector3(2.36, 2.36, 2.36)
+		_walk_phase = float(walker_idx) * 1.35
+		_fire_cd = 1.1 + float(walker_idx) * 0.35
+		_collapse_style = "side"
+		_collapse_dir = 1.0 if (walker_idx % 2 == 0) else -1.0
+	elif kind == "dwarf_spider":
+		max_hp = 110.0
+		hp = 110.0
+		hit_radius = 9.5
+		_center_h = 5.5
+		_move_speed = 9.6
+		_turn_rate = 1.65
+		_walk_scale = Vector3(4.80, 4.80, 4.80)
+		_walk_phase = float(walker_idx) * 1.75
+		_fire_cd = 0.9 + float(walker_idx) * 0.28
+		_collapse_style = "side"
+		_collapse_dir = 1.0 if (walker_idx % 2 == 0) else -1.0
 	else:
+		walker_kind = "atst"
 		max_hp = 165.0
 		hp = 165.0
 		hit_radius = 14.5
@@ -282,19 +413,53 @@ func setup(
 	_rig_pivot.position = Vector3(0.0, -_center_h, 0.0)
 	add_child(_rig_pivot)
 
+	_ragdoll_pivot = Node3D.new()
+	_ragdoll_pivot.name = "WalkerRagdollPivot"
+	_rig_pivot.add_child(_ragdoll_pivot)
+
 	if _is_quadruped():
 		_build_atact_rig()
+	elif _is_atte():
+		_build_atte_rig()
+	elif _is_spider():
+		_build_spider_rig()
 	else:
 		_build_atst_rig()
 
+	_init_ragdoll_profile()
 	_build_muzzle_flashes()
 	_build_colliders()
 
 	if _is_quadruped():
-		_apply_atact_pose(_walk_phase, 1.0, _head_yaw, _head_pitch, 0.0)
+		_apply_atact_pose(_walk_phase, 1.0, _head_yaw, _head_pitch)
 		_last_stomp_idx = int(floorf((_walk_phase / TAU - ATAT_BEAT_STOMP_U) * 4.0))
+	elif _is_atte():
+		_apply_atte_pose(0.016, _move_speed, _head_yaw, _head_pitch)
+	elif _is_spider():
+		_apply_spider_pose(_walk_phase, 1.0, _head_yaw, _head_pitch)
 	else:
-		_apply_atst_pose(_walk_phase, 1.0, _head_yaw, _head_pitch, 0.0)
+		_apply_atst_pose(_walk_phase, 1.0, _head_yaw, _head_pitch)
+
+func _tune_walker_materials(root_n: Node3D) -> void:
+	for mi_n in root_n.find_children("*", "MeshInstance3D", true, false):
+		var mi := mi_n as MeshInstance3D
+		if mi != null:
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if _is_mobile else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			if mi.mesh != null:
+				for si in range(mi.mesh.get_surface_count()):
+					var mat := mi.get_active_material(si)
+					if mat is StandardMaterial3D:
+						var sm := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
+						sm.roughness = maxf(sm.roughness, 0.56)
+						sm.metallic = minf(sm.metallic, 0.48)
+						mi.set_surface_override_material(si, sm)
+
+func _find_first_skeleton(root_n: Node3D) -> Skeleton3D:
+	if root_n == null:
+		return null
+	for ch in root_n.find_children("*", "Skeleton3D", true, false):
+		return ch as Skeleton3D
+	return null
 
 func _build_atact_rig() -> void:
 	var glb_path := ATAT_GLB if (walker_kind == "atat" and ResourceLoader.exists(ATAT_GLB)) else ATACT_GLB
@@ -307,14 +472,9 @@ func _build_atact_rig() -> void:
 	_model_root = packed.instantiate() as Node3D
 	_model_root.name = "AtAtModel" if walker_kind == "atat" else "AtActModel"
 	_model_root.scale = _walk_scale
-	_rig_pivot.add_child(_model_root)
+	_ragdoll_pivot.add_child(_model_root)
 
-	_skel = _model_root.find_child("*", true, false) as Skeleton3D
-	if _skel == null:
-		for ch in _model_root.find_children("*", "Skeleton3D", true, false):
-			_skel = ch as Skeleton3D
-			break
-
+	_skel = _find_first_skeleton(_model_root)
 	if _skel != null:
 		_b_body = _skel.find_bone("atat_body")
 		_b_head = _skel.find_bone("atat_neckHead")
@@ -343,21 +503,8 @@ func _build_atact_rig() -> void:
 				"beat_start": ATAT_LEG_BEAT_STARTS[_leg_bones.size()],
 			})
 
-	# Disable shadows on distant mobile for smooth 60+ FPS; keep shadows on desktop
-	for mi_n in _model_root.find_children("*", "MeshInstance3D", true, false):
-		var mi := mi_n as MeshInstance3D
-		if mi != null:
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if _is_mobile else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-			if mi.mesh != null:
-				for si in range(mi.mesh.get_surface_count()):
-					var mat := mi.get_active_material(si)
-					if mat is StandardMaterial3D:
-						var sm := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
-						sm.roughness = maxf(sm.roughness, 0.56)
-						sm.metallic = minf(sm.metallic, 0.48)
-						mi.set_surface_override_material(si, sm)
+	_tune_walker_materials(_model_root)
 
-	# 4 turquoise reef water-wake foam rings tracking each foot bone at waterline
 	var ring_m := _get_ring_mesh()
 	for r in range(4):
 		var rmi := MeshInstance3D.new()
@@ -373,54 +520,80 @@ func _build_atact_rig() -> void:
 		_wake_mats.append(rmat)
 
 func _build_atst_rig() -> void:
-	var packed := ResourceLoader.load(ATST_GLB) as PackedScene
+	var use_rigged := ResourceLoader.exists(ATST_RIGGED_GLB)
+	var packed: PackedScene = null
+	if use_rigged:
+		packed = ResourceLoader.load(ATST_RIGGED_GLB) as PackedScene
 	if packed == null:
-		push_error("GroundWalker: failed to load %s" % ATST_GLB)
+		packed = ResourceLoader.load(ATST_GLB) as PackedScene
+	if packed == null:
+		push_error("GroundWalker: failed to load AT-ST GLB")
 		return
 	_model_root = packed.instantiate() as Node3D
 	_model_root.name = "AtStModel"
 	_model_root.scale = _walk_scale
-	_rig_pivot.add_child(_model_root)
+	_ragdoll_pivot.add_child(_model_root)
 
-	_atst_pelvis = _model_root.find_child("Pelvis", true, false) as Node3D
-	_atst_head = _model_root.find_child("Head", true, false) as Node3D
-	_atst_leg_l = _model_root.find_child("LegLeft", true, false) as Node3D
-	_atst_leg_r = _model_root.find_child("LegRight", true, false) as Node3D
-	if _atst_pelvis != null:
-		_rest_pelvis_y = _atst_pelvis.position.y
-	if _atst_head != null:
-		_rest_head_y = _atst_head.position.y
-	if _atst_leg_l != null:
-		_rest_leg_l_y = _atst_leg_l.position.y
-	if _atst_leg_r != null:
-		_rest_leg_r_y = _atst_leg_r.position.y
+	_skel = _find_first_skeleton(_model_root)
+	_atst_has_skel = false
+	_atst_leg_bones.clear()
+	if _skel != null:
+		_atst_b_pelvis = _skel.find_bone("atst_pelvis")
+		_atst_b_head = _skel.find_bone("atst_head")
+		var bl_h := _skel.find_bone("atst_l_hip")
+		var br_h := _skel.find_bone("atst_r_hip")
+		if _atst_b_pelvis >= 0 and _atst_b_head >= 0 and bl_h >= 0 and br_h >= 0:
+			_atst_has_skel = true
+			_atst_rest_pelvis_pos = _skel.get_bone_rest(_atst_b_pelvis).origin
+			_atst_rest_head_pos = _skel.get_bone_rest(_atst_b_head).origin
+			for side_d in [["l", 1.0], ["r", -1.0]]:
+				var sname: String = str(side_d[0])
+				var bi_h := _skel.find_bone("atst_%s_hip" % sname)
+				var bi_k := _skel.find_bone("atst_%s_knee" % sname)
+				var bi_a := _skel.find_bone("atst_%s_ankle" % sname)
+				var bi_f := _skel.find_bone("atst_%s_foot" % sname)
+				_atst_leg_bones.append({
+					"side": sname,
+					"sx": float(side_d[1]),
+					"hip": bi_h,
+					"knee": bi_k,
+					"ankle": bi_a,
+					"foot": bi_f,
+					"v1": _skel.get_bone_rest(bi_k).origin if bi_k >= 0 else Vector3(0.0, -0.03, -2.08),
+					"v2": _skel.get_bone_rest(bi_a).origin if bi_a >= 0 else Vector3(0.0, -2.54, -0.20),
+					"v3": _skel.get_bone_rest(bi_f).origin if bi_f >= 0 else Vector3(0.0, -1.24, 1.02),
+					"hip_y_rest": _atst_rest_pelvis_pos.y + (_skel.get_bone_rest(bi_h).origin.y if bi_h >= 0 else -0.10),
+				})
 
-	for mi_n in _model_root.find_children("*", "MeshInstance3D", true, false):
-		var mi := mi_n as MeshInstance3D
-		if mi != null:
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if _is_mobile else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-			if mi.mesh != null:
-				for si in range(mi.mesh.get_surface_count()):
-					var mat := mi.get_active_material(si)
-					if mat is StandardMaterial3D:
-						var sm := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
-						sm.roughness = maxf(sm.roughness, 0.56)
-						sm.metallic = minf(sm.metallic, 0.48)
-						mi.set_surface_override_material(si, sm)
+	if not _atst_has_skel:
+		_atst_pelvis = _model_root.find_child("Pelvis", true, false) as Node3D
+		_atst_head = _model_root.find_child("Head", true, false) as Node3D
+		_atst_leg_l = _model_root.find_child("LegLeft", true, false) as Node3D
+		_atst_leg_r = _model_root.find_child("LegRight", true, false) as Node3D
+		if _atst_pelvis != null:
+			_rest_pelvis_y = _atst_pelvis.position.y
+		if _atst_head != null:
+			_rest_head_y = _atst_head.position.y
+		if _atst_leg_l != null:
+			_rest_leg_l_y = _atst_leg_l.position.y
+		if _atst_leg_r != null:
+			_rest_leg_r_y = _atst_leg_r.position.y
+
+	_tune_walker_materials(_model_root)
 
 	_atst_muzzles.clear()
-	for side in [-1.0, 1.0]:
-		var mz := Node3D.new()
-		mz.name = "ChinMuzzle"
-		if _atst_head != null:
-			mz.position = Vector3(side * 0.28, -0.55, 2.98)
-			_atst_head.add_child(mz)
-		else:
-			mz.position = Vector3(side * 0.7, 5.2, 3.2)
-			_model_root.add_child(mz)
-		_atst_muzzles.append(mz)
+	if not _atst_has_skel:
+		for side in [-1.0, 1.0]:
+			var mz := Node3D.new()
+			mz.name = "ChinMuzzle"
+			if _atst_head != null:
+				mz.position = Vector3(side * 0.28, -0.55, 2.98)
+				_atst_head.add_child(mz)
+			else:
+				mz.position = Vector3(side * 0.7, 5.2, 3.2)
+				_model_root.add_child(mz)
+			_atst_muzzles.append(mz)
 
-	# Single surf foam ring when wading shallow beach shallows
 	var rmi := MeshInstance3D.new()
 	rmi.name = "WaterWakeRing_0"
 	rmi.mesh = _get_ring_mesh()
@@ -434,21 +607,105 @@ func _build_atst_rig() -> void:
 	_wake_rings.append(rmi)
 	_wake_mats.append(rmat)
 
+func _build_atte_rig() -> void:
+	var packed := ResourceLoader.load(ATTE_GLB) as PackedScene
+	if packed == null:
+		push_error("GroundWalker: failed to load %s" % ATTE_GLB)
+		return
+	_model_root = packed.instantiate() as Node3D
+	_model_root.name = "AtTeModel"
+	_model_root.scale = _walk_scale
+	_ragdoll_pivot.add_child(_model_root)
+
+	_skel = _find_first_skeleton(_model_root)
+	if _skel != null:
+		_atte_b_turret_yaw = _skel.find_bone("Turret_12")
+		if _atte_b_turret_yaw < 0:
+			_atte_b_turret_yaw = _skel.find_bone("Turret_Base_Pivot_13")
+		_atte_b_turret_pitch = _skel.find_bone("Turret_Barrel_11")
+		if _atte_b_turret_yaw >= 0:
+			_atte_rest_yaw_q = _skel.get_bone_rest(_atte_b_turret_yaw).basis.get_rotation_quaternion()
+		if _atte_b_turret_pitch >= 0:
+			_atte_rest_pitch_q = _skel.get_bone_rest(_atte_b_turret_pitch).basis.get_rotation_quaternion()
+
+	for ap_n in _model_root.find_children("*", "AnimationPlayer", true, false):
+		_atte_anim = ap_n as AnimationPlayer
+		break
+	if _atte_anim != null:
+		var alist := _atte_anim.get_animation_list()
+		if "Action" in alist:
+			_atte_clip_name = "Action"
+		elif alist.size() > 0:
+			_atte_clip_name = str(alist[0])
+		if not _atte_clip_name.is_empty():
+			var anim_res := _atte_anim.get_animation(_atte_clip_name)
+			if anim_res != null:
+				anim_res.loop_mode = Animation.LOOP_LINEAR
+			_atte_anim.play(_atte_clip_name)
+			_atte_anim.seek(fposmod(_walk_phase * 2.1, maxf(1.0, anim_res.length if anim_res != null else 20.0)), true)
+			_atte_anim.speed_scale = 0.0
+
+	_tune_walker_materials(_model_root)
+
+func _build_spider_rig() -> void:
+	var is_homing := (walker_kind == "homing_spider")
+	var rigged_p := HOMING_SPIDER_RIGGED_GLB if is_homing else DWARF_SPIDER_RIGGED_GLB
+	var fallback_p := HOMING_SPIDER_GLB if is_homing else DWARF_SPIDER_GLB
+	var packed: PackedScene = null
+	if ResourceLoader.exists(rigged_p):
+		packed = ResourceLoader.load(rigged_p) as PackedScene
+	if packed == null:
+		packed = ResourceLoader.load(fallback_p) as PackedScene
+	if packed == null:
+		push_error("GroundWalker: failed to load spider GLB for %s" % walker_kind)
+		return
+	_model_root = packed.instantiate() as Node3D
+	_model_root.name = "HomingSpiderModel" if is_homing else "DwarfSpiderModel"
+	_model_root.scale = _walk_scale
+	_ragdoll_pivot.add_child(_model_root)
+
+	_skel = _find_first_skeleton(_model_root)
+	_spider_has_skel = false
+	_spider_legs.clear()
+	if _skel != null:
+		_spider_b_body = _skel.find_bone("%s_body" % walker_kind)
+		_spider_b_turret = _skel.find_bone("%s_turret" % walker_kind)
+		if _spider_b_body >= 0 and _spider_b_turret >= 0:
+			_spider_has_skel = true
+			_spider_rest_body_pos = _skel.get_bone_rest(_spider_b_body).origin
+			_spider_rest_turret_pos = _skel.get_bone_rest(_spider_b_turret).origin
+			for li in range(4):
+				var lname := SPIDER_LEG_NAMES[li]
+				var bi_u := _skel.find_bone("%s_%s_upper" % [walker_kind, lname])
+				var bi_l := _skel.find_bone("%s_%s_lower" % [walker_kind, lname])
+				_spider_legs.append({
+					"name": lname,
+					"upper": bi_u,
+					"lower": bi_l,
+					"sx": 1.0 if (lname == "fl" or lname == "rl") else -1.0,
+					"sz": 1.0 if (lname == "fl" or lname == "fr") else -1.0,
+					"phase": SPIDER_LEG_PHASES[li],
+				})
+
+	_tune_walker_materials(_model_root)
+
 func _build_muzzle_flashes() -> void:
 	var qm := SphereMesh.new()
-	qm.radius = 2.8 if _is_quadruped() else 1.25
+	qm.radius = 2.8 if _is_quadruped() else (2.2 if _is_atte() else 1.25)
 	qm.height = qm.radius * 2.0
 	qm.radial_segments = 10
 	qm.rings = 6
+	var fcol := Color(0.24, 0.76, 1.0, 0.94) if _is_atte() else Color(1.0, 0.28, 0.16, 0.92)
 	var fmat := StandardMaterial3D.new()
 	fmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	fmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	fmat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-	fmat.albedo_color = Color(1.0, 0.28, 0.16, 0.92)
+	fmat.albedo_color = fcol
 	fmat.emission_enabled = true
-	fmat.emission = Color(1.0, 0.24, 0.12)
+	fmat.emission = Color(fcol.r, fcol.g, fcol.b)
 	fmat.emission_energy_multiplier = 4.5
-	for i in range(2):
+	var fcount := 1 if (_is_atte() or _is_spider()) else 2
+	for i in range(fcount):
 		var fm := MeshInstance3D.new()
 		fm.name = "MuzzleFlash_%d" % i
 		fm.mesh = qm
@@ -501,6 +758,39 @@ func _build_colliders() -> void:
 		_col_wreck_shape.position = Vector3(0.0, 9.0, -4.0) * q_s
 		_col_wreck_shape.disabled = true
 		_col_body.add_child(_col_wreck_shape)
+	elif _is_atte():
+		var hull := CollisionShape3D.new()
+		var sb := BoxShape3D.new()
+		sb.size = Vector3(18.0, 14.0, 36.0)
+		hull.shape = sb
+		hull.position = Vector3(0.0, 8.0, 0.0)
+		_col_body.add_child(hull)
+		_col_standing_shapes.append(hull)
+
+		_col_wreck_shape = CollisionShape3D.new()
+		var wb := BoxShape3D.new()
+		wb.size = Vector3(20.0, 10.0, 36.0)
+		_col_wreck_shape.shape = wb
+		_col_wreck_shape.position = Vector3(0.0, 5.0, 0.0)
+		_col_wreck_shape.disabled = true
+		_col_body.add_child(_col_wreck_shape)
+	elif _is_spider():
+		var is_h := (walker_kind == "homing_spider")
+		var hull := CollisionShape3D.new()
+		var sb := BoxShape3D.new()
+		sb.size = Vector3(14.0, 16.0, 14.0) if is_h else Vector3(9.0, 10.5, 9.0)
+		hull.shape = sb
+		hull.position = Vector3(0.0, 8.5 if is_h else 5.5, 0.0)
+		_col_body.add_child(hull)
+		_col_standing_shapes.append(hull)
+
+		_col_wreck_shape = CollisionShape3D.new()
+		var wb := BoxShape3D.new()
+		wb.size = Vector3(16.0, 7.5, 16.0) if is_h else Vector3(10.0, 5.0, 10.0)
+		_col_wreck_shape.shape = wb
+		_col_wreck_shape.position = Vector3(0.0, 3.8 if is_h else 2.5, 0.0)
+		_col_wreck_shape.disabled = true
+		_col_body.add_child(_col_wreck_shape)
 	else:
 		var hull := CollisionShape3D.new()
 		var sb := BoxShape3D.new()
@@ -518,214 +808,402 @@ func _build_colliders() -> void:
 		_col_wreck_shape.disabled = true
 		_col_body.add_child(_col_wreck_shape)
 
-func _apply_atact_pose(walk_phase: float, stride_amp: float, head_yaw: float, head_pitch: float, col: float) -> void:
+func _init_ragdoll_profile() -> void:
+	_build_ragdoll_probes(Vector3(0.0, 0.0, 1.0))
+
+func _build_ragdoll_probes(push_loc: Vector3) -> void:
+	_rd_probes.clear()
+	var long_bias := clampf(absf(push_loc.z) - absf(push_loc.x) * 0.5, 0.0, 1.0)
+	if _is_quadruped():
+		var qs: float = 0.80 if walker_kind == "atat" else 1.0
+		_rd_com_local = Vector3(0.0, 44.0, 0.0) * qs
+		_rd_inertia = Vector3(260.0, 290.0, 160.0) * (qs * qs)
+		for sx in [-1.0, 1.0]:
+			for sz in [-1.0, 1.0]:
+				var zp: float = 15.0 if sz > 0.0 else -16.0
+				_rd_probes.append(Vector3(sx * 9.5, 34.0, zp) * qs)
+				_rd_probes.append(Vector3(sx * 9.0, 64.0, zp) * qs)
+		_rd_probes.append(Vector3(0.0, 56.0, 22.0) * qs)
+	elif _is_atte():
+		_rd_com_local = Vector3(0.0, 8.2, 0.0)
+		_rd_inertia = Vector3(72.0, 88.0, 46.0)
+		var bz: float = 8.2 if long_bias > 0.35 else 12.5
+		for sx in [-1.0, 1.0]:
+			for sz in [-1.0, 1.0]:
+				_rd_probes.append(Vector3(sx * 7.6, 4.4, sz * bz))
+				_rd_probes.append(Vector3(sx * 6.8, 12.8, sz * (bz + 1.5)))
+	elif walker_kind == "homing_spider":
+		_rd_com_local = Vector3(0.0, 8.8, 0.0)
+		_rd_inertia = Vector3(24.0, 24.0, 24.0)
+		for sx in [-1.0, 1.0]:
+			for sz in [-1.0, 1.0]:
+				_rd_probes.append(Vector3(sx * 4.2, 4.2, sz * 4.2))
+				_rd_probes.append(Vector3(sx * 3.8, 13.4, sz * 3.8))
+	elif walker_kind == "dwarf_spider":
+		_rd_com_local = Vector3(0.0, 5.4, -1.2)
+		_rd_inertia = Vector3(12.0, 12.0, 12.0)
+		for sx in [-1.0, 1.0]:
+			for sz in [-1.0, 1.0]:
+				_rd_probes.append(Vector3(sx * 2.5, 2.6, sz * 2.5 - 1.0))
+				_rd_probes.append(Vector3(sx * 2.1, 9.8, sz * 2.1 - 1.0))
+	else:
+		_rd_com_local = Vector3(0.0, 13.8, 0.5)
+		_rd_inertia = Vector3(28.0, 24.0, 22.0)
+		for sx in [-1.0, 1.0]:
+			for sz in [-1.0, 1.0]:
+				_rd_probes.append(Vector3(sx * 3.6, 9.4, 3.0 if sz > 0.0 else -3.4))
+				_rd_probes.append(Vector3(sx * 3.8, 20.8, 6.0 if sz > 0.0 else -2.2))
+
+# ---------------------------------------------------------------------------
+# Live Walking & Aiming Poses (Order 42 Fidelity)
+# ---------------------------------------------------------------------------
+
+func _apply_atact_pose(walk_phase: float, stride_amp: float, head_yaw: float, head_pitch: float) -> void:
 	if _skel == null or _b_body < 0 or _b_head < 0:
 		return
-	var c := clampf(col, 0.0, 1.0)
-	var amp := clampf(stride_amp, 0.0, 1.0) * (1.0 - c)
+	var amp := clampf(stride_amp, 0.0, 1.0)
+	var tow := clampf(_tow_cinch, 0.0, 1.0)
 
-	var extra_hp: float = 0.0
-	var extra_hy: float = 0.0
-	if c > 0.0:
-		if _collapse_style == "kneel":
-			extra_hp = _smoothstep(0.15, 0.85, c) * 0.34
-		elif _collapse_style == "topple":
-			extra_hp = -_smoothstep(0.0, 0.65, c) * 0.24
-		else:
-			extra_hp = _smoothstep(0.08, 0.50, c) * 0.52
-			extra_hy = _collapse_dir * _smoothstep(0.08, 0.50, c) * 0.38
 	_skel.set_bone_pose_position(_b_head, _rest_head_pos)
 	_skel.set_bone_pose_rotation(
 		_b_head,
-		_quat_yxz(ATAT_REST_HEAD_PITCH + head_pitch + extra_hp, head_yaw * (1.0 - c * 0.85) + extra_hy, 0.0)
+		_quat_yxz(ATAT_REST_HEAD_PITCH + head_pitch, head_yaw, 0.0)
 	)
 
-	if c <= 0.0001:
-		var u := fposmod(walk_phase / TAU, 1.0)
-		var swing_start: float = 0.04
-		var swing_end: float = ATAT_BEAT_STOMP_U
-		var swing_dur: float = swing_end - swing_start
-		var stance_dur: float = ATAT_STANCE_FRAC
-		var half_stride: float = ATAT_HALF_STRIDE_RAW * amp
-		var lift_max: float = 4.2 * amp
+	var u := fposmod(walk_phase / TAU, 1.0)
+	var swing_start: float = 0.04
+	var swing_end: float = ATAT_BEAT_STOMP_U
+	var swing_dur: float = swing_end - swing_start
+	var stance_dur: float = ATAT_STANCE_FRAC
+	var half_stride: float = ATAT_HALF_STRIDE_RAW * amp
+	var lift_max: float = 4.2 * amp
 
-		var slot_u := fposmod(u * 4.0, 1.0)
-		var active_beat := int(floorf(u * 4.0))
-		var active_is_front := (active_beat == 1 or active_beat == 3)
+	var slot_u := fposmod(u * 4.0, 1.0)
+	var active_beat := int(floorf(u * 4.0))
+	var active_is_front := (active_beat == 1 or active_beat == 3)
 
-		var side_shift := tanh(sin(u * TAU) * 2.2)
-		var stomp_age := fposmod(slot_u - swing_end * 4.0, 1.0)
-		var stomp_pulse := exp(-stomp_age * 14.0) * _smoothstep(0.0, 0.045, stomp_age)
+	var side_shift := tanh(sin(u * TAU) * 2.2)
+	var stomp_age := fposmod(slot_u - swing_end * 4.0, 1.0)
+	var stomp_pulse := exp(-stomp_age * 14.0) * _smoothstep(0.0, 0.045, stomp_age)
 
-		var body_drop := 1.15 * amp
-		var stomp_dip := -0.38 * amp * stomp_pulse
-		var body_heave := sin(slot_u * PI) * 0.14 * amp + stomp_dip
-		var body_x := -side_shift * 0.36 * amp
-		var body_y_off := -body_drop + body_heave
-		var body_z := sin(u * TAU * 4.0) * 0.14 * amp
-		var body_pitch := (1.0 if active_is_front else -1.0) * 0.015 * amp * stomp_pulse + sin(u * TAU * 2.0) * 0.008 * amp
-		var body_roll := side_shift * 0.020 * amp
+	var body_drop := 1.15 * amp
+	var stomp_dip := -0.38 * amp * stomp_pulse
+	var body_heave := sin(slot_u * PI) * 0.14 * amp + stomp_dip
+	var body_x := -side_shift * 0.36 * amp
+	var body_y_off := -body_drop + body_heave
+	var body_z := sin(u * TAU * 4.0) * 0.14 * amp
+	var body_pitch := (1.0 if active_is_front else -1.0) * 0.015 * amp * stomp_pulse + sin(u * TAU * 2.0) * 0.008 * amp
+	var body_roll := side_shift * 0.020 * amp + sin(walk_phase * 5.2) * 0.028 * tow
 
-		_skel.set_bone_pose_position(_b_body, _rest_body_pos + Vector3(body_x, body_y_off, body_z))
-		_skel.set_bone_pose_rotation(_b_body, _quat_xyz(body_pitch, 0.0, body_roll))
+	_live_body_pos_off = Vector3(body_x, body_y_off, body_z)
+	_live_body_rot = Vector3(body_pitch, 0.0, body_roll)
+	_skel.set_bone_pose_position(_b_body, _rest_body_pos + _live_body_pos_off)
+	_skel.set_bone_pose_rotation(_b_body, _quat_xyz(body_pitch, 0.0, body_roll))
 
-		var cos_p := cos(body_pitch)
-		var sin_p := sin(body_pitch)
-		var sin_r := sin(body_roll)
+	var cos_p := cos(body_pitch)
+	var sin_p := sin(body_pitch)
+	var sin_r := sin(body_roll)
 
-		for lb in _leg_bones:
-			var leg_u := fposmod(u - float(lb["beat_start"]) + 1.0, 1.0)
-			var z_norm: float = 0.0
-			var foot_lift_y: float = 0.0
-			var toe_pitch: float = 0.0
-			if leg_u >= swing_start and leg_u < swing_end:
-				var s := (leg_u - swing_start) / swing_dur
-				z_norm = -1.0 + 2.0 * _smoothstep(0.10, 0.88, s)
-				var lift := _smoothstep(0.0, 0.26, s) * (1.0 - pow(_smoothstep(0.66, 1.0, s), 1.85))
-				foot_lift_y = lift * lift_max
-				toe_pitch = 0.20 * lift * (1.0 - s) * amp
-			else:
-				var st_raw := (leg_u - swing_end) if leg_u >= swing_end else (leg_u + 1.0 - swing_end)
-				var st_u := st_raw / stance_dur
-				z_norm = 1.0 - 2.0 * st_u
+	if _live_leg_angles.size() != _leg_bones.size():
+		_live_leg_angles.resize(_leg_bones.size())
 
-			var hx: float = float(lb["hx"])
-			var hz: float = float(lb["hz"])
-			var l1: float = float(lb["l1"])
-			var l2: float = float(lb["l2"])
-			var rest_ta: float = float(lb["rest_thigh_a"])
-
-			var hip_wy := -2.0 + body_y_off + (-7.8 * cos_p - hz * sin_p) + hx * sin_r
-			var hip_wz := body_z + (-7.8 * sin_p + hz * cos_p)
-			var tgt_az := hz + z_norm * half_stride
-			var tgt_ay := -29.8 + foot_lift_y
-			var dz := tgt_az - hip_wz
-			var dy_down := maxf(4.0, hip_wy - tgt_ay)
-			var d := clampf(sqrt(dz * dz + dy_down * dy_down), absf(l1 - l2) + 0.6, l1 + l2 - 0.05)
-
-			var base_a := atan2(dz, dy_down)
-			var cos_b := clampf((l1 * l1 + d * d - l2 * l2) / (2.0 * l1 * d), -1.0, 1.0)
-			var alpha1 := base_a + acos(cos_b)
-			var knee_z := l1 * sin(alpha1)
-			var knee_d := l1 * cos(alpha1)
-			var alpha2 := atan2(dz - knee_z, dy_down - knee_d)
-
-			var rx1 := rest_ta - alpha1 - body_pitch
-			var rx2 := -alpha2 - body_pitch - rx1
-			var rx_ft := -(body_pitch + rx1 + rx2) + toe_pitch
-
-			_skel.set_bone_pose_rotation(int(lb["upper"]), _quat_xyz(rx1, 0.0, -body_roll * 0.85))
-			_skel.set_bone_pose_rotation(int(lb["lower"]), _quat_xyz(rx2, 0.0, 0.0))
-			_skel.set_bone_pose_rotation(int(lb["foot"]), _quat_xyz(rx_ft, 0.0, 0.0))
-	else:
-		var e_f := _smoothstep(0.0, 0.58, c)
-		var e_r := _smoothstep(0.20, 0.86, c)
-		if _collapse_style == "kneel":
-			var drop_f := e_f * 22.0
-			var drop_r := e_r * 20.5
-			var drop_avg := (drop_f + drop_r) * 0.5
-			var bp := atan2(drop_f - drop_r, 21.0) * 0.85
-			var br := _collapse_dir * _smoothstep(0.55, 1.0, c) * 0.14
-			_skel.set_bone_pose_position(_b_body, _rest_body_pos + Vector3(0.0, -drop_avg, 0.0))
-			_skel.set_bone_pose_rotation(_b_body, _quat_xyz(bp, 0.0, br))
-			for lb in _leg_bones:
-				var is_f := bool(lb["is_front"])
-				var e := e_f if is_f else e_r
-				var dir_s := 1.0 if is_f else -1.0
-				var rta := float(lb["rest_thigh_a"])
-				var hip_a := -dir_s * e * 0.92 + rta * (1.0 - e)
-				var knee_a := dir_s * e * 1.88 - rta * (1.0 - e)
-				_skel.set_bone_pose_rotation(int(lb["upper"]), _quat_xyz(hip_a, 0.0, (1.0 if bool(lb["is_left"]) else -1.0) * e * 0.08))
-				_skel.set_bone_pose_rotation(int(lb["lower"]), _quat_xyz(knee_a, 0.0, 0.0))
-				_skel.set_bone_pose_rotation(int(lb["foot"]), _quat_xyz(-(hip_a + knee_a) * 0.82, 0.0, 0.0))
-		elif _collapse_style == "topple":
-			var e_trip := pow(_smoothstep(0.0, 0.65, c), 1.6)
-			var e_settle := _smoothstep(0.55, 1.0, c)
-			var drop := e_trip * 21.0 + e_settle * 6.0
-			_skel.set_bone_pose_position(_b_body, _rest_body_pos + Vector3(0.0, -drop, e_trip * 4.0))
-			_skel.set_bone_pose_rotation(_b_body, _quat_xyz(e_trip * 0.42 - e_settle * 0.08, 0.0, _collapse_dir * (e_trip * 0.16 + e_settle * 0.24)))
-			for lb in _leg_bones:
-				var tow_in := (-1.0 if bool(lb["is_left"]) else 1.0) * (0.14 + e_trip * 0.12)
-				var rta := float(lb["rest_thigh_a"])
-				if bool(lb["is_front"]):
-					var ha := -e_trip * 1.08 + rta * (1.0 - e_trip)
-					var ka := e_trip * 2.05 - rta * (1.0 - e_trip)
-					_skel.set_bone_pose_rotation(int(lb["upper"]), _quat_xyz(ha, 0.0, tow_in))
-					_skel.set_bone_pose_rotation(int(lb["lower"]), _quat_xyz(ka, 0.0, 0.0))
-					_skel.set_bone_pose_rotation(int(lb["foot"]), _quat_xyz(-(ha + ka) * 0.85, 0.0, -tow_in * 0.5))
-				else:
-					var ha2 := e_trip * 0.72 + e_settle * 0.32 + rta * (1.0 - e_trip)
-					var ka2 := -(e_trip * 1.15 + e_settle * 0.48) - rta * (1.0 - e_trip)
-					_skel.set_bone_pose_rotation(int(lb["upper"]), _quat_xyz(ha2, 0.0, tow_in))
-					_skel.set_bone_pose_rotation(int(lb["lower"]), _quat_xyz(ka2, 0.0, 0.0))
-					_skel.set_bone_pose_rotation(int(lb["foot"]), _quat_xyz(-(ha2 + ka2) * 0.75, 0.0, -tow_in * 0.5))
+	for li in range(_leg_bones.size()):
+		var lb: Dictionary = _leg_bones[li]
+		var leg_u := fposmod(u - float(lb["beat_start"]) + 1.0, 1.0)
+		var z_norm: float = 0.0
+		var foot_lift_y: float = 0.0
+		var toe_pitch: float = 0.0
+		if leg_u >= swing_start and leg_u < swing_end:
+			var s := (leg_u - swing_start) / swing_dur
+			z_norm = -1.0 + 2.0 * _smoothstep(0.10, 0.88, s)
+			var lift := _smoothstep(0.0, 0.26, s) * (1.0 - pow(_smoothstep(0.66, 1.0, s), 1.85))
+			foot_lift_y = lift * lift_max
+			toe_pitch = 0.20 * lift * (1.0 - s) * amp
 		else:
-			var e_buck := _smoothstep(0.0, 0.48, c)
-			var e_roll := pow(_smoothstep(0.18, 0.96, c), 1.55)
-			var drop := e_buck * 11.5 + e_roll * 15.5
-			_skel.set_bone_pose_position(_b_body, _rest_body_pos + Vector3(_collapse_dir * e_roll * 6.5, -drop, 0.0))
-			_skel.set_bone_pose_rotation(_b_body, _quat_xyz(e_roll * 0.10, 0.0, _collapse_dir * e_roll * 1.44))
-			for lb in _leg_bones:
-				var dir_s := 1.0 if bool(lb["is_front"]) else -1.0
-				var rta := float(lb["rest_thigh_a"])
-				var ha := -dir_s * e_buck * 0.78 + rta * (1.0 - e_buck)
-				var ka := dir_s * e_buck * 1.48 - rta * (1.0 - e_buck)
-				var splay_z := (1.0 if bool(lb["is_left"]) else -1.0) * e_roll * 0.22
-				_skel.set_bone_pose_rotation(int(lb["upper"]), _quat_xyz(ha, 0.0, splay_z))
-				_skel.set_bone_pose_rotation(int(lb["lower"]), _quat_xyz(ka, 0.0, 0.0))
-				_skel.set_bone_pose_rotation(int(lb["foot"]), _quat_xyz(-(ha + ka) * 0.72, 0.0, 0.0))
+			var st_raw := (leg_u - swing_end) if leg_u >= swing_end else (leg_u + 1.0 - swing_end)
+			var st_u := st_raw / stance_dur
+			z_norm = 1.0 - 2.0 * st_u
 
-func _apply_atst_pose(walk_phase: float, stride_amp: float, head_yaw: float, head_pitch: float, col: float) -> void:
+		var hx: float = float(lb["hx"])
+		var hz: float = float(lb["hz"])
+		var l1: float = float(lb["l1"])
+		var l2: float = float(lb["l2"])
+		var rest_ta: float = float(lb["rest_thigh_a"])
+
+		var hip_wy := -2.0 + body_y_off + (-7.8 * cos_p - hz * sin_p) + hx * sin_r
+		var hip_wz := body_z + (-7.8 * sin_p + hz * cos_p)
+		var tgt_az := hz + z_norm * half_stride
+		var tgt_ay := -29.8 + foot_lift_y
+		var dz := tgt_az - hip_wz
+		var dy_down := maxf(4.0, hip_wy - tgt_ay)
+		var d := clampf(sqrt(dz * dz + dy_down * dy_down), absf(l1 - l2) + 0.6, l1 + l2 - 0.05)
+
+		var base_a := atan2(dz, dy_down)
+		var cos_b := clampf((l1 * l1 + d * d - l2 * l2) / (2.0 * l1 * d), -1.0, 1.0)
+		var alpha1 := base_a + acos(cos_b)
+		var knee_z := l1 * sin(alpha1)
+		var knee_d := l1 * cos(alpha1)
+		var alpha2 := atan2(dz - knee_z, dy_down - knee_d)
+
+		var rx1 := rest_ta - alpha1 - body_pitch
+		var rx2 := -alpha2 - body_pitch - rx1
+		var rx_ft := -(body_pitch + rx1 + rx2) + toe_pitch
+
+		var tow_roll := (-1.0 if bool(lb["is_left"]) else 1.0) * tow * 0.14
+		var tow_in_pitch := (-1.0 if bool(lb["is_front"]) else 1.0) * tow * 0.16
+		var u_rx := rx1 + tow_in_pitch
+		var u_rz := tow_roll - body_roll * 0.85
+		var f_rx := rx_ft - tow_in_pitch * 0.6
+		var f_rz := -tow_roll * 0.6
+
+		_skel.set_bone_pose_rotation(int(lb["upper"]), _quat_xyz(u_rx, 0.0, u_rz))
+		_skel.set_bone_pose_rotation(int(lb["lower"]), _quat_xyz(rx2, 0.0, 0.0))
+		_skel.set_bone_pose_rotation(int(lb["foot"]), _quat_xyz(f_rx, 0.0, f_rz))
+		_live_leg_angles[li] = {"ux": u_rx, "uy": 0.0, "uz": u_rz, "lx": rx2, "lz": 0.0, "fx": f_rx, "fz": f_rz}
+
+static func _rot_x_yz(v: Vector3, ang: float) -> Vector2:
+	var c := cos(ang)
+	var s := sin(ang)
+	return Vector2(v.y * c - v.z * s, v.y * s + v.z * c)
+
+func _apply_atst_pose(walk_phase: float, stride_amp: float, head_yaw: float, head_pitch: float) -> void:
 	if _model_root == null:
 		return
-	var c := clampf(col, 0.0, 1.0)
-	var amp := clampf(stride_amp, 0.0, 1.0) * (1.0 - c)
+	var amp := clampf(stride_amp, 0.0, 1.0)
 	var s := sin(walk_phase)
 	var cs := cos(walk_phase)
+
+	if _atst_has_skel and _skel != null and _atst_leg_bones.size() == 2:
+		# Articulated 10-bone chicken-walker stride (moonwalk bug FIXED):
+		# +rx rotates downward leg toward -Z (stance sweep aft); -rx swings forward (+Z).
+		# When sin(lph) decreases (cos(lph) < 0), foot is lifted in SWING moving forward!
+		# When sin(lph) increases (cos(lph) > 0), foot is planted in STANCE sweeping aft!
+		var leg_poses: Array[Dictionary] = []
+		var sole_ys: Array[float] = [0.0, 0.0]
+
+		for li in range(2):
+			var lb: Dictionary = _atst_leg_bones[li]
+			var lph := walk_phase + (0.0 if li == 0 else PI)
+			var ls := sin(lph)
+			var lc := cos(lph)
+			var swing := maxf(0.0, -lc)
+			var sw := swing * swing * (3.0 - 2.0 * swing)
+			var stance_push := maxf(0.0, ls) * (1.0 - sw)
+
+			var hip_rx := (ls * 0.24 + sw * 0.14) * amp
+			var knee_rx := (ls * 0.22 - sw * 0.44) * amp
+			var ankle_rx := (-ls * 0.26 + sw * 0.60 - stance_push * 0.08) * amp
+			var foot_rx := -(hip_rx + knee_rx + ankle_rx) - sw * 0.22 * amp
+
+			# Exact forward kinematics vertical height of sole so stance foot kisses Y=0 cleanly
+			var a1 := hip_rx
+			var a2 := a1 + knee_rx
+			var a3 := a2 + ankle_rx
+			var d1 := _rot_x_yz(lb["v1"] as Vector3, a1)
+			var d2 := _rot_x_yz(lb["v2"] as Vector3, a2)
+			var d3 := _rot_x_yz(lb["v3"] as Vector3, a3)
+			var sole_y := float(lb["hip_y_rest"]) + d1.x + d2.x + d3.x - 0.54
+			sole_ys[li] = sole_y
+			leg_poses.append({
+				"hip_rx": hip_rx,
+				"knee_rx": knee_rx,
+				"ankle_rx": ankle_rx,
+				"foot_rx": foot_rx,
+			})
+			_atst_cur_leg_rx[li] = hip_rx + knee_rx
+
+		var min_sole := minf(sole_ys[0], sole_ys[1])
+		var pel_y_off := clampf(-min_sole, -0.42, 0.55) * amp
+		var pel_x_off := -s * 0.22 * amp
+		var pel_pitch := sin(walk_phase * 2.0) * 0.042 * amp
+		var pel_yaw := s * 0.055 * amp
+		var pel_roll := s * 0.048 * amp
+
+		_live_body_pos_off = Vector3(pel_x_off, pel_y_off, 0.0)
+		_live_body_rot = Vector3(pel_pitch, pel_yaw, pel_roll)
+		_skel.set_bone_pose_position(_atst_b_pelvis, _atst_rest_pelvis_pos + _live_body_pos_off)
+		_skel.set_bone_pose_rotation(_atst_b_pelvis, _quat_xyz(pel_pitch, pel_yaw, pel_roll))
+
+		# Stabilized armored cockpit head counter-balancing pelvis bob & yaw
+		_skel.set_bone_pose_position(_atst_b_head, _atst_rest_head_pos)
+		_skel.set_bone_pose_rotation(
+			_atst_b_head,
+			_quat_yxz(head_pitch - pel_pitch * 0.48, head_yaw - pel_yaw * 0.52, -pel_roll * 0.55)
+		)
+
+		if _live_leg_angles.size() != 2:
+			_live_leg_angles.resize(2)
+		for li in range(2):
+			var lb: Dictionary = _atst_leg_bones[li]
+			var lp: Dictionary = leg_poses[li]
+			var h_rx: float = float(lp["hip_rx"]) - pel_pitch * 0.65
+			var h_rz: float = -pel_roll * 0.72
+			var k_rx: float = float(lp["knee_rx"])
+			var a_rx: float = float(lp["ankle_rx"])
+			var f_rx: float = float(lp["foot_rx"])
+			_skel.set_bone_pose_rotation(int(lb["hip"]), _quat_xyz(h_rx, 0.0, h_rz))
+			_skel.set_bone_pose_rotation(int(lb["knee"]), _quat_xyz(k_rx, 0.0, 0.0))
+			_skel.set_bone_pose_rotation(int(lb["ankle"]), _quat_xyz(a_rx, 0.0, 0.0))
+			_skel.set_bone_pose_rotation(int(lb["foot"]), _quat_xyz(f_rx, 0.0, -h_rz * 0.5))
+			_live_leg_angles[li] = {"hx": h_rx, "hz": h_rz, "kx": k_rx, "ax": a_rx, "fx": f_rx}
+		return
+
+	# Unrigged 4-node fallback (atst.glb) with FIXED forward-swing lift sign!
 	var bob := absf(s) * 0.24 * amp
 	var sway_z := s * 0.045 * amp
 	var pitch_x := sin(walk_phase * 2.0) * 0.03 * amp
+	var lift_l := maxf(0.0, -cs) * 0.34 * amp
+	var lift_r := maxf(0.0, cs) * 0.34 * amp
 
-	if c <= 0.0001:
-		_model_root.position = Vector3.ZERO
-		_model_root.rotation = Vector3.ZERO
-		if _atst_pelvis != null:
-			_atst_pelvis.position.y = _rest_pelvis_y + bob
-			_atst_pelvis.rotation = Vector3(pitch_x, s * 0.05 * amp, sway_z)
-		if _atst_leg_l != null:
-			_atst_leg_l.position.y = _rest_leg_l_y + bob * 0.65 + maxf(0.0, cs) * 0.28 * amp
-			_atst_leg_l.rotation = Vector3(s * 0.44 * amp, 0.0, -sway_z * 0.5)
-		if _atst_leg_r != null:
-			_atst_leg_r.position.y = _rest_leg_r_y + bob * 0.65 + maxf(0.0, -cs) * 0.28 * amp
-			_atst_leg_r.rotation = Vector3(-s * 0.44 * amp, 0.0, -sway_z * 0.5)
-		if _atst_head != null:
-			_atst_head.position.y = _rest_head_y + bob
-			_atst_head.quaternion = _quat_yxz(head_pitch + pitch_x * 0.5, head_yaw, sway_z * 0.6)
-	else:
-		var ease_c := c * c
-		_model_root.position = Vector3(_collapse_dir * ease_c * 2.6, -ease_c * 2.8, 0.0)
-		_model_root.rotation = Vector3(ease_c * 0.26, 0.0, _collapse_dir * ease_c * 1.18)
-		if _atst_leg_l != null:
-			_atst_leg_l.rotation = Vector3(-ease_c * 0.72, 0.0, ease_c * 0.22)
-		if _atst_leg_r != null:
-			_atst_leg_r.rotation = Vector3(ease_c * 0.58, 0.0, -ease_c * 0.22)
-		if _atst_head != null:
-			_atst_head.position.y = _rest_head_y
-			_atst_head.rotation = Vector3(0.32 * ease_c, head_yaw * (1.0 - ease_c), 0.0)
+	_model_root.position = Vector3.ZERO
+	_model_root.rotation = Vector3.ZERO
+	if _atst_pelvis != null:
+		_atst_pelvis.position.y = _rest_pelvis_y + bob
+		_atst_pelvis.rotation = Vector3(pitch_x, s * 0.05 * amp, sway_z)
+	if _atst_leg_l != null:
+		_atst_leg_l.position.y = _rest_leg_l_y + bob * 0.65 + lift_l
+		_atst_leg_l.rotation = Vector3(s * 0.44 * amp, 0.0, -sway_z * 0.5)
+		_atst_cur_leg_rx[0] = _atst_leg_l.rotation.x
+	if _atst_leg_r != null:
+		_atst_leg_r.position.y = _rest_leg_r_y + bob * 0.65 + lift_r
+		_atst_leg_r.rotation = Vector3(-s * 0.44 * amp, 0.0, -sway_z * 0.5)
+		_atst_cur_leg_rx[1] = _atst_leg_r.rotation.x
+	if _atst_head != null:
+		_atst_head.position.y = _rest_head_y + bob
+		_atst_head.quaternion = _quat_yxz(head_pitch + pitch_x * 0.5, head_yaw, sway_z * 0.6)
+	if _live_leg_angles.size() != 2:
+		_live_leg_angles.resize(2)
+	_live_leg_angles[0] = {"hx": _atst_cur_leg_rx[0], "hz": -sway_z * 0.5, "kx": 0.0, "ax": 0.0, "fx": 0.0}
+	_live_leg_angles[1] = {"hx": _atst_cur_leg_rx[1], "hz": -sway_z * 0.5, "kx": 0.0, "ax": 0.0, "fx": 0.0}
+
+func _apply_atte_pose(dt: float, cur_spd: float, turret_yaw: float, turret_pitch: float) -> void:
+	_atte_cur_speed = cur_spd
+	if _atte_anim != null and not _atte_clip_name.is_empty():
+		var rate := clampf(cur_spd / 4.2, 0.0, 2.2)
+		_atte_anim.speed_scale = 0.0
+		if rate > 0.005 and dt > 0.0:
+			_atte_anim.advance(dt * rate)
+	if _skel != null:
+		if _atte_b_turret_yaw >= 0:
+			var yaw_cl := clampf(turret_yaw, -1.35, 1.35)
+			_skel.set_bone_pose_rotation(_atte_b_turret_yaw, _atte_rest_yaw_q * Quaternion(Vector3.UP, yaw_cl))
+		if _atte_b_turret_pitch >= 0 and _atte_b_turret_pitch != _atte_b_turret_yaw:
+			var pitch_cl := clampf(-turret_pitch, -0.35, 0.45)
+			_skel.set_bone_pose_rotation(_atte_b_turret_pitch, _atte_rest_pitch_q * Quaternion(Vector3.BACK, pitch_cl))
+
+func _apply_spider_pose(walk_phase: float, stride_amp: float, turret_yaw: float, turret_pitch: float) -> void:
+	var amp := clampf(stride_amp, 0.0, 1.0)
+	var is_homing := (walker_kind == "homing_spider")
+
+	if _spider_has_skel and _skel != null:
+		var ty := clampf(turret_yaw, -1.25, 1.25)
+		var tp := clampf(turret_pitch, -0.35, 0.35)
+		_skel.set_bone_pose_position(_spider_b_turret, _spider_rest_turret_pos)
+		_skel.set_bone_pose_rotation(_spider_b_turret, _quat_yxz(tp, ty, 0.0))
+
+		var bob_amp := 0.34 if is_homing else 0.08
+		var by_off := absf(sin(walk_phase * 2.0)) * bob_amp * amp
+		var bp := sin(walk_phase) * 0.03 * amp
+		var br := cos(walk_phase) * 0.035 * amp
+		_live_body_pos_off = Vector3(0.0, by_off, 0.0)
+		_live_body_rot = Vector3(bp, 0.0, br)
+		_skel.set_bone_pose_position(_spider_b_body, _spider_rest_body_pos + _live_body_pos_off)
+		_skel.set_bone_pose_rotation(_spider_b_body, _quat_xyz(bp, 0.0, br))
+
+		if _live_leg_angles.size() != _spider_legs.size():
+			_live_leg_angles.resize(_spider_legs.size())
+
+		for li in range(_spider_legs.size()):
+			var lg: Dictionary = _spider_legs[li]
+			var sx: float = float(lg["sx"])
+			var sz: float = float(lg["sz"])
+			var lph := walk_phase + float(lg["phase"])
+			var swing := sin(lph) * amp
+			var lift := maxf(0.0, cos(lph)) * amp
+			var ux := sz * lift * 0.16
+			var uy := swing * (0.22 if is_homing else 0.30)
+			var uz := sx * lift * (0.18 if is_homing else 0.24)
+			var lx := -sz * lift * 0.22
+			var lz := -sx * lift * (0.28 if is_homing else 0.34)
+			_skel.set_bone_pose_rotation(int(lg["upper"]), _quat_xyz(ux, uy, uz))
+			_skel.set_bone_pose_rotation(int(lg["lower"]), _quat_xyz(lx, 0.0, lz))
+			_live_leg_angles[li] = {"ux": ux, "uy": uy, "uz": uz, "lx": lx, "lz": lz, "sx": sx, "sz": sz}
+	elif _model_root != null:
+		var bob := absf(sin(walk_phase * 2.0)) * (0.30 if is_homing else 0.08) * amp
+		_model_root.position.y = bob
+		_model_root.rotation = Vector3(sin(walk_phase) * 0.04 * amp, 0.0, cos(walk_phase) * 0.04 * amp)
 
 func get_muzzle_world(side: float) -> Vector3:
 	if _is_quadruped() and _skel != null and _b_head >= 0:
 		var hg: Transform3D = _skel.global_transform * _skel.get_bone_global_pose(_b_head)
 		return hg * Vector3(side * 1.9, 11.9, 10.2)
-	if walker_kind == "atst" and not _atst_muzzles.is_empty():
-		var idx := 0 if side < 0.0 else 1
-		if idx < _atst_muzzles.size() and is_instance_valid(_atst_muzzles[idx]):
-			return _atst_muzzles[idx].global_position
+	if walker_kind == "atst":
+		if _atst_has_skel and _skel != null and _atst_b_head >= 0:
+			var hg2: Transform3D = _skel.global_transform * _skel.get_bone_global_pose(_atst_b_head)
+			return hg2 * Vector3(side * 0.28, -0.25, 2.98)
+		if not _atst_muzzles.is_empty():
+			var idx := 0 if side < 0.0 else 1
+			if idx < _atst_muzzles.size() and is_instance_valid(_atst_muzzles[idx]):
+				return _atst_muzzles[idx].global_position
+	if _is_atte():
+		if _skel != null and _atte_b_turret_pitch >= 0:
+			var bg: Transform3D = _skel.global_transform * _skel.get_bone_global_pose(_atte_b_turret_pitch)
+			return bg * Vector3(3.4, 0.0, 0.0)
+		return _rig_pivot.to_global(Vector3(0.0, 15.5, 11.0))
+	if _is_spider():
+		var is_h := (walker_kind == "homing_spider")
+		if _spider_has_skel and _skel != null and _spider_b_turret >= 0:
+			var tg: Transform3D = _skel.global_transform * _skel.get_bone_global_pose(_spider_b_turret)
+			return tg * (Vector3(0.0, 1.35, 1.85) if is_h else Vector3(0.0, 0.25, 1.05))
+		return _rig_pivot.to_global(Vector3(0.0, 11.5 if is_h else 5.2, 4.5 if is_h else 3.8))
 	return global_position + Vector3(side * 2.5, 4.0, 12.0)
+
+# ---------------------------------------------------------------------------
+# Fire-Direction-Driven Ragdoll Topple Physics Engine
+# ---------------------------------------------------------------------------
 
 func apply_hit(dmg: float, from_player: bool) -> void:
 	if not alive:
 		return
+	var fallback_push := Vector3.ZERO
+	if _has_hit_dir and _hit_push_accum.length_squared() > 0.001:
+		fallback_push = _hit_push_accum.normalized()
+	elif _player_ref != null and is_instance_valid(_player_ref):
+		var away := global_position - _player_ref.global_position
+		away.y = 0.0
+		if away.length_squared() > 0.01:
+			fallback_push = away.normalized()
+	if fallback_push.length_squared() < 0.001:
+		var side_v := Vector3(cos(_yaw), 0.0, -sin(_yaw)) * _collapse_dir
+		var fwd_v := Vector3(sin(_yaw), 0.0, cos(_yaw))
+		if _collapse_style == "side":
+			fallback_push = side_v
+		elif _collapse_style == "topple":
+			fallback_push = (fwd_v + side_v * 0.18).normalized()
+		else:
+			fallback_push = (fwd_v * 0.85 + side_v * 0.22).normalized()
+	apply_hit_at(dmg, from_player, global_position + Vector3(0.0, _center_h * 0.22, 0.0), -fallback_push)
+
+func apply_hit_at(dmg: float, from_player: bool, hit_pos: Vector3, hit_normal: Vector3 = Vector3.ZERO) -> void:
+	if not alive:
+		return
+	var push_w := -hit_normal
+	if push_w.length_squared() < 0.0001:
+		var diff := global_position - hit_pos
+		if diff.length_squared() > 0.01:
+			push_w = diff.normalized()
+		else:
+			push_w = Vector3(sin(_yaw), 0.0, cos(_yaw))
+	else:
+		push_w = push_w.normalized()
+
+	var dt_hit := maxf(0.0, _elapsed - _last_hit_time)
+	var decay := exp(-dt_hit * 1.45)
+	_hit_push_accum = _hit_push_accum * decay + push_w * maxf(1.0, dmg)
+	_hit_pos_last = hit_pos
+	_has_hit_dir = true
+	_last_hit_time = _elapsed
+
 	hp -= dmg
 	if hp <= 0.0:
 		alive = false
@@ -742,13 +1220,417 @@ func apply_hit(dmg: float, from_player: bool) -> void:
 				cs.set_deferred("disabled", true)
 		if _col_wreck_shape != null and is_instance_valid(_col_wreck_shape):
 			_col_wreck_shape.set_deferred("disabled", false)
+		_begin_ragdoll_topple(push_w)
 		if _vfx != null:
-			var sc := 4.4 if _is_quadruped() else 2.2
+			var sc := 4.4 if _is_quadruped() else (3.4 if _is_atte() else 2.2)
 			_vfx.spawn_explosion(global_position, sc, Color(1.0, 0.56, 0.14), true)
 		destroyed.emit(self, from_player)
 
+func _begin_ragdoll_topple(last_push_w: Vector3) -> void:
+	var final_push := _hit_push_accum if _hit_push_accum.length_squared() > 0.001 else last_push_w
+	var horiz := Vector3(final_push.x, 0.0, final_push.z)
+	if horiz.length_squared() < 0.001:
+		horiz = Vector3(sin(_yaw), 0.0, cos(_yaw))
+	_fall_push_dir = horiz.normalized()
+
+	# Convert world push direction into walker local (_rig_pivot) horizontal frame
+	var inv_b := Basis(Vector3.UP, -_yaw)
+	var push_loc := inv_b * _fall_push_dir
+	push_loc.y = 0.0
+	if push_loc.length_squared() < 0.0001:
+		push_loc = Vector3(0.0, 0.0, 1.0)
+	else:
+		push_loc = push_loc.normalized()
+	_rd_push_loc = push_loc
+	_build_ragdoll_probes(push_loc)
+
+	# Exact right-hand tipping torque axis: UP x push_loc = (pz, 0, -px)
+	# Shot from behind (push=+Z) -> axis=(+1,0,0) -> +rot_x pitches nose FORWARD (+Z)!
+	# Shot from right (push=+X) -> axis=(0,0,-1) -> -rot_z rolls hull LEFT (+X)!
+	_rd_tip_axis = Vector3.UP.cross(push_loc)
+	if _rd_tip_axis.length_squared() < 0.0001:
+		_rd_tip_axis = Vector3.RIGHT
+	else:
+		_rd_tip_axis = _rd_tip_axis.normalized()
+
+	if _tow_trip_active:
+		_collapse_style = "topple"
+	elif absf(push_loc.x) > absf(push_loc.z):
+		_collapse_style = "side"
+		_collapse_dir = -1.0 if push_loc.x > 0.0 else 1.0
+	elif push_loc.z > 0.0:
+		_collapse_style = "topple"
+	else:
+		_collapse_style = "kneel"
+
+	# Seamless zero-pop rigid-body initialization from live walking offset
+	var world_off := Vector3(
+		_live_body_pos_off.x * _walk_scale.x,
+		_live_body_pos_off.y * _walk_scale.y,
+		_live_body_pos_off.z * _walk_scale.z
+	)
+	var init_b := Basis(_quat_xyz(_live_body_rot.x, _live_body_rot.y, _live_body_rot.z))
+	_rd_pos = _rd_com_local + world_off
+	_rd_basis = init_b
+	_rd_time = 0.0
+	_rd_slammed = false
+	_rd_settled = false
+	_ragdoll_active = true
+
+	# Reset root skeleton body bone cleanly to rest so _ragdoll_pivot carries 100% of hull motion
+	if _is_quadruped() and _skel != null and _b_body >= 0:
+		_skel.set_bone_pose_position(_b_body, _rest_body_pos)
+		_skel.set_bone_pose_rotation(_b_body, Quaternion.IDENTITY)
+	elif walker_kind == "atst" and _atst_has_skel and _skel != null and _atst_b_pelvis >= 0:
+		_skel.set_bone_pose_position(_atst_b_pelvis, _atst_rest_pelvis_pos)
+		_skel.set_bone_pose_rotation(_atst_b_pelvis, Quaternion.IDENTITY)
+	elif _is_spider() and _spider_has_skel and _skel != null and _spider_b_body >= 0:
+		_skel.set_bone_pose_position(_spider_b_body, _spider_rest_body_pos)
+		_skel.set_bone_pose_rotation(_spider_b_body, Quaternion.IDENTITY)
+	elif _is_atte() and _atte_anim != null:
+		_atte_anim.pause()
+
+	# Compute off-center hit lever arm for realistic height leverage & yaw spin on impact
+	var hit_loc := _rig_pivot.to_local(_hit_pos_last) if is_inside_tree() else _rd_com_local
+	var rel_h := hit_loc - _rd_com_local
+	var h_scale := maxf(4.0, _rd_com_local.y * 0.5)
+	var height_boost := clampf(1.0 + (rel_h.y / h_scale) * 0.35, 0.78, 1.38)
+	var yaw_arm := clampf((rel_h.x * push_loc.z - rel_h.z * push_loc.x) / maxf(4.0, h_scale), -1.0, 1.0)
+
+	var long_f := clampf(absf(push_loc.z) - absf(push_loc.x) * 0.4, 0.0, 1.0)
+	var lin_kick: float = 9.5 if _is_quadruped() else (9.5 if _is_atte() else 9.2)
+	var up_kick: float = 1.6 if _is_quadruped() else ((5.2 if long_f > 0.35 else 3.4) if _is_atte() else 2.6)
+	var omega_kick: float = ((0.64 + long_f * 0.38) if _is_quadruped() else ((1.85 + long_f * 0.55) if _is_atte() else 1.08)) * height_boost
+	if _tow_trip_active:
+		lin_kick = 13.5
+		up_kick = 0.8
+		omega_kick = 1.12
+
+	_rd_vel = push_loc * lin_kick + Vector3(0.0, up_kick, 0.0)
+	_rd_prev_vel = _rd_vel
+	_rd_ang_vel = _rd_tip_axis * omega_kick + Vector3(0.0, yaw_arm * (0.28 if _is_heavy_walker() else 0.48), 0.0)
+
+	# Initialize independent articulated ragdoll head & limbs seamlessly from live pose
+	_rd_head_p = _head_pitch
+	_rd_head_y = _head_yaw
+	_rd_head_r = 0.0
+	# Head whips slightly backward on sudden hull push (inertia!)
+	_rd_head_vp = -push_loc.z * 1.45 - 0.35
+	_rd_head_vy = push_loc.x * 1.25
+	_rd_head_vr = -push_loc.x * 0.95
+
+	_rd_limbs.clear()
+	var push_2d := Vector2(push_loc.x, push_loc.z)
+	if _is_quadruped():
+		for li in range(_leg_bones.size()):
+			var lb: Dictionary = _leg_bones[li]
+			var la: Dictionary = _live_leg_angles[li] if li < _live_leg_angles.size() else {}
+			var ldir := Vector2(float(lb["hx"]), float(lb["hz"])).normalized()
+			var downside := ldir.dot(push_2d)
+			var is_f := bool(lb["is_front"])
+			var is_l := bool(lb["is_left"])
+			var dir_s := 1.0 if is_f else -1.0
+			var tgt_ux := (-dir_s * 0.98 if downside >= -0.1 else dir_s * 0.45)
+			var tgt_lx := (dir_s * 1.78 if downside >= -0.1 else -dir_s * 0.85)
+			var tgt_uz := (-1.0 if is_l else 1.0) * (0.28 if _tow_trip_active else (-0.24 if downside > 0.1 else 0.32))
+			if _tow_trip_active:
+				tgt_ux = -1.12 if is_f else 0.88
+				tgt_lx = 2.02 if is_f else -1.35
+			_rd_limbs.append({
+				"downside": downside,
+				"ux": float(la.get("ux", 0.0)), "vux": -downside * 1.4 - push_loc.z * 0.8, "tux": tgt_ux,
+				"uz": float(la.get("uz", 0.0)), "vuz": (-1.0 if is_l else 1.0) * (0.6 if downside < 0.0 else -0.5), "tuz": tgt_uz,
+				"lx": float(la.get("lx", 0.0)), "vlx": downside * 2.2, "tlx": tgt_lx,
+				"fx": float(la.get("fx", 0.0)), "vfx": 0.0,
+			})
+	elif walker_kind == "atst":
+		for li in range(2):
+			var sx: float = 1.0 if li == 0 else -1.0
+			var la: Dictionary = _live_leg_angles[li] if li < _live_leg_angles.size() else {}
+			var downside := Vector2(sx, 0.0).dot(push_2d)
+			var buckle := 1.0 if downside >= -0.05 else -1.0
+			_rd_limbs.append({
+				"sx": sx,
+				"downside": downside,
+				"hx": float(la.get("hx", 0.0)), "vhx": -push_loc.z * 2.1 + buckle * 1.4, "thx": -0.78 if buckle > 0.0 else 0.48,
+				"hz": float(la.get("hz", 0.0)), "vhz": sx * (-1.3 if buckle > 0.0 else 1.8), "thz": sx * (-0.36 if buckle > 0.0 else 0.42),
+				"kx": float(la.get("kx", 0.0)), "vkx": buckle * 2.6, "tkx": 1.15 if buckle > 0.0 else -0.55,
+				"ax": float(la.get("ax", 0.0)), "vax": -buckle * 2.2, "tax": -0.95 if buckle > 0.0 else 0.72,
+				"fx": float(la.get("fx", 0.0)), "vfx": 0.0, "tfx": 0.35 if buckle > 0.0 else -0.45,
+			})
+	elif _is_spider():
+		for li in range(_spider_legs.size()):
+			var lg: Dictionary = _spider_legs[li]
+			var la: Dictionary = _live_leg_angles[li] if li < _live_leg_angles.size() else {}
+			var sx: float = float(lg["sx"])
+			var sz: float = float(lg["sz"])
+			var downside := Vector2(sx, sz).normalized().dot(push_2d)
+			var b_s := 1.0 if downside >= 0.0 else -0.5
+			_rd_limbs.append({
+				"sx": sx, "sz": sz, "downside": downside,
+				"ux": float(la.get("ux", 0.0)), "vux": sz * b_s * 1.8, "tux": sz * (0.44 if downside >= 0.0 else -0.18),
+				"uy": float(la.get("uy", 0.0)), "vuy": -push_loc.x * 1.4, "tuy": sx * push_loc.z * 0.25,
+				"uz": float(la.get("uz", 0.0)), "vuz": sx * b_s * 2.2, "tuz": sx * (0.62 if downside >= 0.0 else 0.16),
+				"lx": float(la.get("lx", 0.0)), "vlx": -sz * b_s * 1.6, "tlx": -sz * (0.35 if downside >= 0.0 else -0.12),
+				"lz": float(la.get("lz", 0.0)), "vlz": -sx * b_s * 2.4, "tlz": -sx * (0.78 if downside >= 0.0 else 0.22),
+			})
+
+	_sync_ragdoll_visuals()
+
+static func _step_joint(ang: float, vel: float, tgt: float, stiff: float, damp: float, kick: float, lim_lo: float, lim_hi: float, dt: float) -> Vector2:
+	var acc := (tgt - ang) * stiff - vel * damp + kick
+	vel += acc * dt
+	ang += vel * dt
+	if ang < lim_lo:
+		ang = lim_lo
+		vel = maxf(0.0, -vel * 0.24)
+	elif ang > lim_hi:
+		ang = lim_hi
+		vel = minf(0.0, -vel * 0.24)
+	return Vector2(ang, vel)
+
+func _step_ragdoll_physics(dt: float) -> void:
+	if not _ragdoll_active or _rd_settled:
+		return
+	var rem := dt
+	var grav: float = 24.0 if _is_heavy_walker() else 28.0
+	var tip_dur: float = 0.65 if _is_quadruped() else (0.72 if _is_atte() else 0.48)
+	var tip_str: float = 1.35 if _is_quadruped() else (3.40 if _is_atte() else 1.85)
+	var overhang_str: float = 1.45 if _is_quadruped() else (3.60 if _is_atte() else 1.95)
+
+	while rem > 0.0001:
+		var h := minf(rem, 0.016)
+		rem -= h
+		_rd_time += h
+
+		# 1. Gravity + inverted-pendulum overhang torque + leg-buckle tipping pulse (tapered near 82 deg)
+		var leg_support := maxf(0.0, 1.0 - _rd_time / 0.24) * 0.28
+		_rd_vel.y -= grav * (1.0 - leg_support) * h
+
+		var up_now := _rd_basis * Vector3.UP
+		var tilt_rad := acos(clampf(up_now.y, -1.0, 1.0))
+		var tip_gate := clampf(1.0 - tilt_rad / 1.38, 0.0, 1.0)
+		if _rd_time < tip_dur and tip_gate > 0.0:
+			var decay_t := 1.0 - (_rd_time / tip_dur)
+			_rd_ang_vel += _rd_tip_axis * (tip_str * decay_t * tip_gate * h)
+
+		var horiz_up := Vector3(up_now.x, 0.0, up_now.z)
+		var lean_len := horiz_up.length()
+		if lean_len > 0.02 and tilt_rad < 1.38:
+			var ov_axis := Vector3.UP.cross(horiz_up / lean_len)
+			_rd_ang_vel += ov_axis * (overhang_str * lean_len * tip_gate * h)
+
+		# Prevent tall hulls from somersaulting upside-down onto their roofs (>98 deg):
+		# apply realistic armored-flank ground-catch resistance if forward roll passes horizontal
+		if tilt_rad > 1.56:
+			var over_axis := Vector3.UP.cross(horiz_up / maxf(0.001, lean_len))
+			var roll_spd := _rd_ang_vel.dot(over_axis)
+			if roll_spd > 0.0:
+				_rd_ang_vel -= over_axis * (roll_spd * clampf(h * 14.0, 0.0, 0.85))
+			_rd_ang_vel -= over_axis * ((tilt_rad - 1.56) * 4.5 * h)
+
+		# 2. Integrate hull linear & angular state
+		_rd_pos += _rd_vel * h
+		var w_len := _rd_ang_vel.length()
+		if w_len > 0.00001:
+			_rd_basis = (Basis(_rd_ang_vel / w_len, w_len * h) * _rd_basis).orthonormalized()
+
+		# 3. Multi-point ground plane contact impulse solver (2 iterations, zero clipping!)
+		var contact_cnt := 0
+		var max_impact_v := 0.0
+		var impact_pt := Vector3.ZERO
+		for _iter in range(2):
+			for p_loc in _rd_probes:
+				var r := _rd_basis * (p_loc - _rd_com_local)
+				var p_cur := _rd_pos + r
+				var pen := 0.15 - p_cur.y
+				if pen > 0.0:
+					contact_cnt += 1
+					_rd_pos.y += pen * 0.55
+					var v_pt := _rd_vel + _rd_ang_vel.cross(r)
+					var vn := v_pt.y
+					if vn < 0.0:
+						if -vn > max_impact_v:
+							max_impact_v = -vn
+							impact_pt = p_cur
+						var rn := r.cross(Vector3.UP)
+						var rn_loc := _rd_basis.transposed() * rn
+						var ang_term := (rn_loc.x * rn_loc.x) / _rd_inertia.x + (rn_loc.y * rn_loc.y) / _rd_inertia.y + (rn_loc.z * rn_loc.z) / _rd_inertia.z
+						var k_n := 1.0 + ang_term
+						var restit := 0.22 if (-vn > 3.5) else 0.0
+						var j_n := -(1.0 + restit) * vn / maxf(0.001, k_n)
+						_rd_vel.y += j_n
+						var dw_loc := Vector3(rn_loc.x / _rd_inertia.x, rn_loc.y / _rd_inertia.y, rn_loc.z / _rd_inertia.z) * j_n
+						_rd_ang_vel += _rd_basis * dw_loc
+
+						# Coulomb horizontal ground friction
+						var vt := Vector3(v_pt.x, 0.0, v_pt.z)
+						var vt_len := vt.length()
+						if vt_len > 0.01:
+							var t_dir := vt / vt_len
+							var rt := r.cross(t_dir)
+							var rt_loc := _rd_basis.transposed() * rt
+							var k_t := 1.0 + (rt_loc.x * rt_loc.x) / _rd_inertia.x + (rt_loc.y * rt_loc.y) / _rd_inertia.y + (rt_loc.z * rt_loc.z) / _rd_inertia.z
+							var j_t := clampf(-vt_len / maxf(0.001, k_t), -0.68 * j_n, 0.0)
+							_rd_vel += t_dir * j_t
+							var dwt_loc := Vector3(rt_loc.x / _rd_inertia.x, rt_loc.y / _rd_inertia.y, rt_loc.z / _rd_inertia.z) * j_t
+							_rd_ang_vel += _rd_basis * dwt_loc
+
+		# Trigger dramatic ground-slam dust/snow/water impact plume on first heavy strike
+		if (not _rd_slammed) and max_impact_v > (6.5 if _is_heavy_walker() else 5.0):
+			_rd_slammed = true
+			var reef := (not _snow_mode) and (_ground_pos.y < _water_y + 0.5)
+			var plume_sc := 3.8 if _is_quadruped() else (3.0 if _is_atte() else 2.0)
+			_walker_blast(Vector3(impact_pt.x, maxf(1.5, impact_pt.y), impact_pt.z), plume_sc, reef or _snow_mode)
+			if _player_ref != null and is_instance_valid(_player_ref):
+				FlightAudio.play_sfx_3d(global_position, "exp_capital" if _is_heavy_walker() else "exp_fighter", -2.5, 680.0)
+
+		# 4. Damping (light in air, firmer once multiple hull points rest on terrain)
+		var damp_lin := exp(-(2.4 if contact_cnt >= 2 else 0.28) * h)
+		var damp_ang := exp(-(2.8 if contact_cnt >= 2 else 0.35) * h)
+		_rd_vel *= damp_lin
+		_rd_ang_vel *= damp_ang
+
+		# 5. Inertial acceleration felt by articulated limbs & head/turret
+		var lin_acc := (_rd_vel - _rd_prev_vel) / maxf(0.001, h)
+		_rd_prev_vel = _rd_vel
+		var acc_loc := (_rd_basis.transposed() * lin_acc).limit_length(38.0)
+		var g_loc := _rd_basis.transposed() * Vector3.DOWN
+
+		# Head / neck / turret ragdoll dynamics
+		var hp_tgt := clampf(g_loc.z * 0.72 + 0.32, -0.55, 0.78)
+		var hy_tgt := clampf(g_loc.x * 0.62, -0.82, 0.82)
+		var hr_tgt := clampf(-g_loc.x * 0.32, -0.42, 0.42)
+		var r_hp := _step_joint(_rd_head_p, _rd_head_vp, hp_tgt, 11.0, 3.2, -acc_loc.z * 0.08 + acc_loc.y * 0.05, -0.68, 0.88, h)
+		var r_hy := _step_joint(_rd_head_y, _rd_head_vy, hy_tgt, 9.0, 3.0, -acc_loc.x * 0.07, -1.05, 1.05, h)
+		var r_hr := _step_joint(_rd_head_r, _rd_head_vr, hr_tgt, 10.0, 3.2, acc_loc.x * 0.05, -0.55, 0.55, h)
+		_rd_head_p = r_hp.x; _rd_head_vp = r_hp.y
+		_rd_head_y = r_hy.x; _rd_head_vy = r_hy.y
+		_rd_head_r = r_hr.x; _rd_head_vr = r_hr.y
+
+		# Articulated limb ragdoll joint chains
+		if _is_quadruped():
+			for li in range(_rd_limbs.size()):
+				var st: Dictionary = _rd_limbs[li]
+				var ds := float(st["downside"])
+				var k_ux := -acc_loc.z * 0.06 + g_loc.z * (1.2 if ds < 0.0 else 0.4)
+				var k_uz := acc_loc.x * 0.05 + g_loc.x * (1.1 if ds < 0.0 else 0.3)
+				var k_lx := acc_loc.y * 0.07 - g_loc.z * 0.9
+				var rux := _step_joint(float(st["ux"]), float(st["vux"]), float(st["tux"]), 14.0, 3.8, k_ux, -1.35, 1.25, h)
+				var ruz := _step_joint(float(st["uz"]), float(st["vuz"]), float(st["tuz"]), 12.0, 3.6, k_uz, -0.58, 0.58, h)
+				var rlx := _step_joint(float(st["lx"]), float(st["vlx"]), float(st["tlx"]), 16.0, 4.0, k_lx, -1.95, 2.15, h)
+				var f_tgt := -(rux.x + rlx.x) * 0.78
+				var rfx := _step_joint(float(st["fx"]), float(st["vfx"]), f_tgt, 18.0, 4.5, 0.0, -1.1, 1.1, h)
+				st["ux"] = rux.x; st["vux"] = rux.y
+				st["uz"] = ruz.x; st["vuz"] = ruz.y
+				st["lx"] = rlx.x; st["vlx"] = rlx.y
+				st["fx"] = rfx.x; st["vfx"] = rfx.y
+		elif walker_kind == "atst":
+			for li in range(_rd_limbs.size()):
+				var st: Dictionary = _rd_limbs[li]
+				var sx := float(st["sx"])
+				var ds := float(st["downside"])
+				var whip := 1.4 if ds < 0.0 else 0.5
+				var rhx := _step_joint(float(st["hx"]), float(st["vhx"]), float(st["thx"]), 14.0, 3.4, -acc_loc.z * 0.08 * whip + g_loc.z * 1.4, -1.15, 1.10, h)
+				var rhz := _step_joint(float(st["hz"]), float(st["vhz"]), float(st["thz"]), 12.0, 3.4, (acc_loc.x * 0.06 + g_loc.x * 1.2) * sx, -0.65, 0.65, h)
+				var rkx := _step_joint(float(st["kx"]), float(st["vkx"]), float(st["tkx"]), 15.0, 3.6, acc_loc.y * 0.08 * whip, -1.05, 1.45, h)
+				var rax := _step_joint(float(st["ax"]), float(st["vax"]), float(st["tax"]), 15.0, 3.6, -acc_loc.y * 0.07 * whip, -1.35, 1.35, h)
+				var rfx := _step_joint(float(st["fx"]), float(st["vfx"]), float(st["tfx"]), 14.0, 3.8, 0.0, -0.95, 0.95, h)
+				st["hx"] = rhx.x; st["vhx"] = rhx.y
+				st["hz"] = rhz.x; st["vhz"] = rhz.y
+				st["kx"] = rkx.x; st["vkx"] = rkx.y
+				st["ax"] = rax.x; st["vax"] = rax.y
+				st["fx"] = rfx.x; st["vfx"] = rfx.y
+		elif _is_spider():
+			for li in range(_rd_limbs.size()):
+				var st: Dictionary = _rd_limbs[li]
+				var sx := float(st["sx"])
+				var sz := float(st["sz"])
+				var rux := _step_joint(float(st["ux"]), float(st["vux"]), float(st["tux"]), 14.0, 3.6, g_loc.z * sz * 1.1, -0.85, 0.85, h)
+				var ruy := _step_joint(float(st["uy"]), float(st["vuy"]), float(st["tuy"]), 11.0, 3.4, -acc_loc.x * 0.05, -0.65, 0.65, h)
+				var ruz := _step_joint(float(st["uz"]), float(st["vuz"]), float(st["tuz"]), 14.0, 3.6, g_loc.x * sx * 1.3, -0.95, 0.95, h)
+				var rlx := _step_joint(float(st["lx"]), float(st["vlx"]), float(st["tlx"]), 15.0, 3.8, 0.0, -0.95, 0.95, h)
+				var rlz := _step_joint(float(st["lz"]), float(st["vlz"]), float(st["tlz"]), 15.0, 3.8, -g_loc.x * sx * 1.1, -1.15, 1.15, h)
+				st["ux"] = rux.x; st["vux"] = rux.y
+				st["uy"] = ruy.x; st["vuy"] = ruy.y
+				st["uz"] = ruz.x; st["vuz"] = ruz.y
+				st["lx"] = rlx.x; st["vlx"] = rlx.y
+				st["lz"] = rlz.x; st["vlz"] = rlz.y
+
+		# 6. Clean settle / sleep condition so resting wrecks cost zero CPU
+		if _rd_time > 1.35 and contact_cnt >= 2 and _rd_vel.length() < 0.28 and _rd_ang_vel.length() < 0.06:
+			_rd_settled = true
+			_ragdoll_active = false
+			break
+		if _rd_time > 4.6:
+			_rd_settled = true
+			_ragdoll_active = false
+			break
+
+	_sync_ragdoll_visuals()
+
+func _sync_ragdoll_visuals() -> void:
+	if _ragdoll_pivot != null:
+		_ragdoll_pivot.basis = _rd_basis
+		_ragdoll_pivot.position = _rd_pos - _rd_basis * _rd_com_local
+	if _col_wreck_shape != null and is_instance_valid(_col_wreck_shape):
+		_col_wreck_shape.position = Vector3(_rd_pos.x, maxf(3.0, _rd_pos.y * 0.35), _rd_pos.z)
+
+	if _is_quadruped() and _skel != null:
+		if _b_head >= 0:
+			_skel.set_bone_pose_position(_b_head, _rest_head_pos)
+			_skel.set_bone_pose_rotation(_b_head, _quat_yxz(ATAT_REST_HEAD_PITCH + _rd_head_p, _rd_head_y, _rd_head_r))
+		for li in range(mini(_leg_bones.size(), _rd_limbs.size())):
+			var lb: Dictionary = _leg_bones[li]
+			var st: Dictionary = _rd_limbs[li]
+			_skel.set_bone_pose_rotation(int(lb["upper"]), _quat_xyz(float(st["ux"]), 0.0, float(st["uz"])))
+			_skel.set_bone_pose_rotation(int(lb["lower"]), _quat_xyz(float(st["lx"]), 0.0, 0.0))
+			_skel.set_bone_pose_rotation(int(lb["foot"]), _quat_xyz(float(st["fx"]), 0.0, -float(st["uz"]) * 0.5))
+	elif walker_kind == "atst":
+		if _atst_has_skel and _skel != null:
+			if _atst_b_head >= 0:
+				_skel.set_bone_pose_position(_atst_b_head, _atst_rest_head_pos)
+				_skel.set_bone_pose_rotation(_atst_b_head, _quat_yxz(_rd_head_p, _rd_head_y, _rd_head_r))
+			for li in range(mini(_atst_leg_bones.size(), _rd_limbs.size())):
+				var lb: Dictionary = _atst_leg_bones[li]
+				var st: Dictionary = _rd_limbs[li]
+				var hx := float(st["hx"])
+				var kx := float(st["kx"])
+				_skel.set_bone_pose_rotation(int(lb["hip"]), _quat_xyz(hx, 0.0, float(st["hz"])))
+				_skel.set_bone_pose_rotation(int(lb["knee"]), _quat_xyz(kx, 0.0, 0.0))
+				_skel.set_bone_pose_rotation(int(lb["ankle"]), _quat_xyz(float(st["ax"]), 0.0, 0.0))
+				_skel.set_bone_pose_rotation(int(lb["foot"]), _quat_xyz(float(st["fx"]), 0.0, 0.0))
+				_atst_cur_leg_rx[li] = hx + kx
+		else:
+			if _atst_head != null:
+				_atst_head.position.y = _rest_head_y
+				_atst_head.quaternion = _quat_yxz(_rd_head_p, _rd_head_y, _rd_head_r)
+			if _rd_limbs.size() >= 2:
+				if _atst_leg_l != null:
+					_atst_leg_l.rotation = Vector3(float(_rd_limbs[0]["hx"]), 0.0, float(_rd_limbs[0]["hz"]))
+					_atst_cur_leg_rx[0] = _atst_leg_l.rotation.x
+				if _atst_leg_r != null:
+					_atst_leg_r.rotation = Vector3(float(_rd_limbs[1]["hx"]), 0.0, float(_rd_limbs[1]["hz"]))
+					_atst_cur_leg_rx[1] = _atst_leg_r.rotation.x
+	elif _is_atte() and _skel != null:
+		if _atte_b_turret_yaw >= 0:
+			var rest_y := _skel.get_bone_rest(_atte_b_turret_yaw).basis.get_rotation_quaternion()
+			_skel.set_bone_pose_rotation(_atte_b_turret_yaw, rest_y * Quaternion(Vector3.UP, clampf(_rd_head_y, -1.35, 1.35)))
+		if _atte_b_turret_pitch >= 0 and _atte_b_turret_pitch != _atte_b_turret_yaw:
+			var rest_p := _skel.get_bone_rest(_atte_b_turret_pitch).basis.get_rotation_quaternion()
+			_skel.set_bone_pose_rotation(_atte_b_turret_pitch, rest_p * Quaternion(Vector3.BACK, clampf(-_rd_head_p, -0.45, 0.45)))
+	elif _is_spider() and _spider_has_skel and _skel != null:
+		if _spider_b_turret >= 0:
+			_skel.set_bone_pose_position(_spider_b_turret, _spider_rest_turret_pos)
+			_skel.set_bone_pose_rotation(_spider_b_turret, _quat_yxz(_rd_head_p * 0.6, _rd_head_y, _rd_head_r))
+		for li in range(mini(_spider_legs.size(), _rd_limbs.size())):
+			var lg: Dictionary = _spider_legs[li]
+			var st: Dictionary = _rd_limbs[li]
+			_skel.set_bone_pose_rotation(int(lg["upper"]), _quat_xyz(float(st["ux"]), float(st["uy"]), float(st["uz"])))
+			_skel.set_bone_pose_rotation(int(lg["lower"]), _quat_xyz(float(st["lx"]), 0.0, float(st["lz"])))
+
 func _update_wake_rings() -> void:
-	if _snow_mode:
+	if _snow_mode or _is_atte() or _is_spider():
 		for wr in _wake_rings:
 			if wr.visible:
 				wr.visible = false
@@ -782,10 +1664,10 @@ func _update_wake_rings() -> void:
 func _find_combat_target() -> Dictionary:
 	var best_pos := Vector3.ZERO
 	var found := false
-	var max_r := 820.0 if _is_quadruped() else 460.0
+	var max_r := 820.0 if _is_quadruped() else (680.0 if _is_atte() else 460.0)
 	var best_d2 := max_r * max_r
-	var max_arc := 0.88 if _is_quadruped() else 1.38
-	var head_y := _ground_pos.y + ((52.0 if walker_kind == "atat" else 64.0) if _is_quadruped() else 16.0)
+	var max_arc := 0.88 if _is_quadruped() else (1.42 if (_is_atte() or _is_spider()) else 1.38)
+	var head_y := _ground_pos.y + ((52.0 if walker_kind == "atat" else 64.0) if _is_quadruped() else (15.5 if _is_atte() else (11.0 if walker_kind == "homing_spider" else (6.0 if walker_kind == "dwarf_spider" else 16.0))))
 
 	var candidates: Array[Node3D] = []
 	if _player_ref != null and is_instance_valid(_player_ref):
@@ -802,7 +1684,7 @@ func _find_combat_target() -> Dictionary:
 		var c_fac := str(c.get("faction")) if c.get("faction") != null else ""
 		if c_fac.is_empty() or c_fac == faction:
 			continue
-		if c.global_position.y > _water_y + 520.0:
+		if _water_y > -400.0 and c.global_position.y > _water_y + 520.0:
 			continue
 		var d2 := c.global_position.distance_squared_to(global_position)
 		if d2 >= best_d2:
@@ -819,12 +1701,12 @@ func _find_combat_target() -> Dictionary:
 				vel = c.get("_vel") as Vector3
 			best_pos = c.global_position + vel * 0.25
 			found = true
-	if not found and _has_ground_target and _is_quadruped():
+	if not found and _has_ground_target and (_is_quadruped() or _is_atte()):
 		var gdx := _primary_ground_target.x - _ground_pos.x
 		var gdz := _primary_ground_target.z - _ground_pos.z
 		var gd := sqrt(gdx * gdx + gdz * gdz)
 		var g_ry := wrapf(atan2(gdx, gdz) - _yaw, -PI, PI)
-		if gd < 1850.0 and absf(g_ry) <= 0.92:
+		if gd < 1850.0 and absf(g_ry) <= 1.15:
 			best_pos = _primary_ground_target + Vector3(_rng.randf_range(-28.0, 28.0), _rng.randf_range(-6.0, 12.0), _rng.randf_range(-28.0, 28.0))
 			found = true
 	return {"found": found, "pos": best_pos, "head_y": head_y}
@@ -832,52 +1714,50 @@ func _find_combat_target() -> Dictionary:
 func _walker_blast(local_off: Vector3, scale_v: float, splash_water: bool = false) -> void:
 	if _vfx == null:
 		return
-	var wp := _rig_pivot.to_global(local_off)
-	var col := Color(0.72, 0.98, 0.96) if splash_water else Color(1.0, 0.56, 0.16)
+	var wp := _rig_pivot.to_global(local_off) if is_inside_tree() else (global_position + local_off - Vector3(0.0, _center_h, 0.0))
+	var col := Color(0.84, 0.94, 0.98) if splash_water else Color(1.0, 0.56, 0.16)
 	_vfx.spawn_explosion(wp, scale_v, col, true)
 
 func _update_collapse(dt: float) -> void:
+	var rate := 0.37 if _is_heavy_walker() else 0.52
+	_collapse_t = minf(1.0, _collapse_t + dt * rate)
+	_step_ragdoll_physics(dt)
+
 	if _is_quadruped():
-		var rate := 0.36 if _collapse_style == "kneel" else (0.34 if _collapse_style == "topple" else 0.52)
-		_collapse_t = minf(1.0, _collapse_t + dt * rate)
-		var jolt := sin(clampf(_collapse_t / 0.24, 0.0, 1.0) * PI) * 2.2 if _collapse_style == "side" else 0.0
-		position = Vector3(_ground_pos.x, _ground_pos.y + _center_h + jolt, _ground_pos.z)
-		_apply_atact_pose(0.0, 0.0, _head_yaw, _head_pitch, _collapse_t)
-		var reef := (not _snow_mode) and (_ground_pos.y < _water_y + 0.5)
 		var sc_y := 0.80 if walker_kind == "atat" else 1.0
 		if _collapse_stage == 0 and _collapse_t >= 0.12:
 			_collapse_stage = 1
-			_walker_blast(Vector3(0.0, 56.0 * sc_y, 18.0 * sc_y), 3.0)
-		elif _collapse_stage == 1 and _collapse_t >= 0.42:
+			_walker_blast(_rd_pos + _rd_basis * Vector3(0.0, 8.0 * sc_y, 16.0 * sc_y), 3.0)
+		elif _collapse_stage == 1 and _collapse_t >= 0.44:
 			_collapse_stage = 2
-			_walker_blast(Vector3(_collapse_dir * 7.0, 44.0 * sc_y, -8.0), 2.8)
-		elif _collapse_stage == 2 and _collapse_t >= 0.88:
+			_walker_blast(_rd_pos + _rd_basis * Vector3(_collapse_dir * 6.0, 2.0 * sc_y, -8.0), 2.8)
+		elif _collapse_stage == 2 and _collapse_t >= 0.86:
 			_collapse_stage = 3
-			_walker_blast(Vector3(_collapse_dir * 8.0, 18.0 * sc_y, 8.0), 3.8, reef or _snow_mode)
-			if _player_ref != null and is_instance_valid(_player_ref):
-				FlightAudio.play_sfx_3d(global_position, "exp_capital", -2.5, 680.0)
+			var reef := (not _snow_mode) and (_ground_pos.y < _water_y + 0.5)
+			if not _rd_slammed:
+				_walker_blast(Vector3(_rd_pos.x, 4.0, _rd_pos.z), 3.6, reef or _snow_mode)
 	else:
-		_collapse_t = minf(1.0, _collapse_t + dt * 0.72)
-		_apply_atst_pose(_walk_phase, 0.0, _head_yaw, _head_pitch, _collapse_t)
-		if _collapse_stage == 0 and _collapse_t >= 0.55:
+		if _collapse_stage == 0 and _collapse_t >= 0.52:
 			_collapse_stage = 1
-			_walker_blast(Vector3(0.0, 6.0, 0.0), 2.2, _ground_pos.y < _water_y + 0.4)
+			if not _rd_slammed:
+				_walker_blast(Vector3(_rd_pos.x, 3.0, _rd_pos.z), 2.2, (not _snow_mode) and (_ground_pos.y < _water_y + 0.4))
 
 func _advance_sim(dt: float, allow_combat: bool) -> void:
 	_elapsed += dt
 	if not alive:
-		if _collapse_t < 1.0:
+		if _collapse_t < 1.0 or _ragdoll_active:
 			_update_collapse(dt)
 		return
 
-	# 1. Waypoint Patrol Navigation (true walking across lagoon reefs & sand beaches)
+	# 1. Waypoint Patrol Navigation
 	var prev_gx := _ground_pos.x
 	var prev_gz := _ground_pos.z
+	var cur_travel_spd := 0.0
 	if _waypoints.size() >= 2:
 		var tgt := _waypoints[_wp_idx]
 		var to_wp := Vector2(tgt.x - _ground_pos.x, tgt.z - _ground_pos.z)
 		var dist_wp := to_wp.length()
-		if dist_wp < (26.0 if _is_quadruped() else 14.0):
+		if dist_wp < (26.0 if _is_heavy_walker() else 14.0):
 			_wp_idx += _wp_dir
 			if _wp_idx >= _waypoints.size():
 				_wp_dir = -1
@@ -893,19 +1773,26 @@ func _advance_sim(dt: float, allow_combat: bool) -> void:
 		_yaw += clampf(dyaw, -_turn_rate * dt, _turn_rate * dt)
 		var spd_fac := clampf(1.0 - maxf(0.0, absf(dyaw) - 0.35) / 1.4, 0.25, 1.0)
 		var fwd := Vector2(sin(_yaw), cos(_yaw))
-		_ground_pos.x += fwd.x * _move_speed * spd_fac * dt
-		_ground_pos.z += fwd.y * _move_speed * spd_fac * dt
+		cur_travel_spd = _move_speed * spd_fac
+		_ground_pos.x += fwd.x * cur_travel_spd * dt
+		_ground_pos.z += fwd.y * cur_travel_spd * dt
 
 		if _is_quadruped():
 			var world_stride := ATAT_RAW_STRIDE_PER_CYCLE * _walk_scale.z
-			_walk_phase += (_move_speed * spd_fac / maxf(1.0, world_stride)) * TAU * dt
+			_walk_phase += (cur_travel_spd / maxf(1.0, world_stride)) * TAU * dt
+		elif _is_spider():
+			var spider_rate := 2.95 if walker_kind == "homing_spider" else 4.65
+			_walk_phase += dt * spider_rate * (0.45 + 0.55 * spd_fac)
+		elif _is_atte():
+			_walk_phase += dt * (cur_travel_spd / 4.2)
 		else:
 			_walk_phase += dt * 2.55 * (0.45 + 0.55 * spd_fac)
 	else:
-		_walk_phase += dt * (0.85 if _is_quadruped() else 2.55)
+		cur_travel_spd = _move_speed * 0.5
+		_walk_phase += dt * (0.85 if _is_quadruped() else (3.2 if _is_spider() else 2.55))
 
 	var gy := _sample_ground(_ground_pos.x, _ground_pos.z)
-	if not _snow_mode:
+	if not _snow_mode and not _is_atte() and not _is_spider():
 		gy = maxf(_water_y - (3.6 if _is_quadruped() else 1.6), gy)
 	_ground_pos.y = gy
 	if dt > 0.0001:
@@ -913,26 +1800,36 @@ func _advance_sim(dt: float, allow_combat: bool) -> void:
 	position = Vector3(_ground_pos.x, _ground_pos.y + _center_h, _ground_pos.z)
 	rotation = Vector3(0.0, _yaw, 0.0)
 
-	# 2. Stomp footfall audio (3D spatialized when near player)
+	# 2. Stomp footfall audio & snow/dust stomp puffs
 	if _is_quadruped():
 		var stomp_idx := int(floorf((_walk_phase / TAU - ATAT_BEAT_STOMP_U) * 4.0))
 		if stomp_idx != _last_stomp_idx:
 			_last_stomp_idx = stomp_idx
-			if _player_ref != null and is_instance_valid(_player_ref) and _player_ref.global_position.distance_squared_to(global_position) < 480.0 * 480.0:
+			var near_p := _player_ref != null and is_instance_valid(_player_ref) and _player_ref.global_position.distance_squared_to(global_position) < 480.0 * 480.0
+			if near_p:
 				FlightAudio.play_sfx_3d(_ground_pos, "atat_step", -3.5, 480.0)
-	else:
+				if _vfx != null and _skel != null and _leg_bones.size() == 4 and is_inside_tree():
+					# Map beat index (0:RL, 1:FL, 2:RR, 3:FR) to _leg_bones order (0:FL, 1:FR, 2:RL, 3:RR)
+					var beat_to_leg := [2, 0, 3, 1]
+					var li_s: int = beat_to_leg[posmod(stomp_idx, 4)]
+					var bi_f := int(_leg_bones[li_s]["foot"])
+					if bi_f >= 0:
+						var fpos := (_skel.global_transform * _skel.get_bone_global_pose(bi_f)).origin
+						var puff_col := Color(0.86, 0.92, 0.98) if _snow_mode else Color(0.82, 0.78, 0.68)
+						_vfx.spawn_explosion(Vector3(fpos.x, _ground_pos.y + 0.8, fpos.z), 0.72, puff_col, false)
+	elif walker_kind == "atst":
 		var prev_step := int(floorf((_walk_phase - dt * 2.55) / PI))
 		var next_step := int(floorf(_walk_phase / PI))
 		if next_step != prev_step and _player_ref != null and is_instance_valid(_player_ref) and _player_ref.global_position.distance_squared_to(global_position) < 340.0 * 340.0:
 			FlightAudio.play_sfx_3d(_ground_pos, "atst_step", -5.5, 340.0)
 
-	# 3. Head/turret tracking & elongated chin-cannon blaster fire
+	# 3. Head/turret tracking & cannon fire
 	var shield_up := false
 	if _shield_active_fn.is_valid():
 		shield_up = bool(_shield_active_fn.call())
 
 	var want_hy := sin(_elapsed * 0.45 + float(_walker_idx) * 1.9) * 0.36
-	var want_hp := 0.08 + cos(_elapsed * 0.35 + float(_walker_idx)) * 0.05
+	var want_hp := (0.04 if _is_quadruped() else 0.02) + cos(_elapsed * 0.35 + float(_walker_idx)) * 0.05
 	var tgt_info := {"found": false, "pos": Vector3.ZERO, "head_y": _ground_pos.y + 44.0}
 	if allow_combat and not neutral_observer and not shield_up:
 		tgt_info = _find_combat_target()
@@ -946,18 +1843,28 @@ func _advance_sim(dt: float, allow_combat: bool) -> void:
 			if _is_quadruped():
 				want_hy = clampf(ry, -0.58, 0.58)
 				want_hp = clampf(-atan2(dy, hdist), -0.28, 0.32)
+			elif _is_atte():
+				want_hy = clampf(ry, -1.35, 1.35)
+				want_hp = clampf(-atan2(dy, hdist), -0.45, 0.25)
+			elif _is_spider():
+				want_hy = clampf(ry, -1.25, 1.25)
+				want_hp = clampf(-atan2(dy, hdist), -0.35, 0.35)
 			else:
 				want_hy = clampf(ry, -1.18, 1.18)
 				want_hp = clampf(-atan2(dy, hdist), -0.58, 0.38)
 
-	var slew := clampf(dt * (2.6 if _is_quadruped() else 4.5), 0.0, 1.0)
+	var slew := clampf(dt * (2.6 if _is_heavy_walker() else 4.5), 0.0, 1.0)
 	_head_yaw = lerpf(_head_yaw, want_hy, slew)
 	_head_pitch = lerpf(_head_pitch, want_hp, slew)
 
 	if _is_quadruped():
-		_apply_atact_pose(_walk_phase, 1.0, _head_yaw, _head_pitch, 0.0)
+		_apply_atact_pose(_walk_phase, 1.0, _head_yaw, _head_pitch)
+	elif _is_atte():
+		_apply_atte_pose(dt, cur_travel_spd, _head_yaw, _head_pitch)
+	elif _is_spider():
+		_apply_spider_pose(_walk_phase, 1.0, _head_yaw, _head_pitch)
 	else:
-		_apply_atst_pose(_walk_phase, 1.0, _head_yaw, _head_pitch, 0.0)
+		_apply_atst_pose(_walk_phase, 1.0, _head_yaw, _head_pitch)
 
 	_update_wake_rings()
 
@@ -968,7 +1875,7 @@ func _advance_sim(dt: float, allow_combat: bool) -> void:
 			var fm := _muzzle_flashes[ci]
 			fm.visible = f_on
 			if f_on:
-				var side_s := -1.0 if ci == 0 else 1.0
+				var side_s := 0.0 if _muzzle_flashes.size() == 1 else (-1.0 if ci == 0 else 1.0)
 				fm.global_position = get_muzzle_world(side_s)
 				var sc := 0.8 + (_flash_t / 0.14) * 0.6
 				fm.scale = Vector3(sc, sc, sc)
@@ -976,21 +1883,28 @@ func _advance_sim(dt: float, allow_combat: bool) -> void:
 	if allow_combat and not neutral_observer and not shield_up and _vfx != null:
 		_fire_cd -= dt
 		if _fire_cd <= 0.0 and bool(tgt_info["found"]):
-			_fire_cd = _rng.randf_range(1.15, 1.85) if _is_quadruped() else _rng.randf_range(0.95, 1.65)
+			if _is_quadruped():
+				_fire_cd = _rng.randf_range(1.15, 1.85)
+			elif _is_atte():
+				_fire_cd = _rng.randf_range(1.45, 2.25)
+			else:
+				_fire_cd = _rng.randf_range(0.95, 1.65)
 			_flash_t = 0.14
 			var tp2: Vector3 = tgt_info["pos"] as Vector3
-			for side_s in [-1.0, 1.0]:
-				var muz := get_muzzle_world(side_s)
+			var sides: Array = [0.0] if (_is_atte() or _is_spider()) else [-1.0, 1.0]
+			var bolt_col := Color(0.24, 0.74, 1.0) if _is_atte() else Color(1.0, 0.22, 0.16)
+			for side_s in sides:
+				var muz := get_muzzle_world(float(side_s))
 				var aim := tp2 + Vector3(_rng.randf_range(-10.0, 10.0), _rng.randf_range(-6.0, 6.0), _rng.randf_range(-10.0, 10.0))
 				var dir := (aim - muz).normalized()
-				var spd := 430.0 if _is_quadruped() else 440.0
-				var lmul := 1.45 if _is_quadruped() else 1.05
-				var wmul := 1.25 if _is_quadruped() else 0.90
-				var dmg := 12.0 if _is_quadruped() else 6.0
-				_vfx.fire_bolt(muz, dir, spd, Color(1.0, 0.22, 0.16), lmul, wmul, faction, dmg, false)
+				var spd := 430.0 if _is_quadruped() else (460.0 if _is_atte() else 440.0)
+				var lmul := 1.45 if _is_quadruped() else (1.95 if _is_atte() else 1.15)
+				var wmul := 1.25 if _is_quadruped() else (1.55 if _is_atte() else 0.95)
+				var dmg := 12.0 if _is_heavy_walker() else 6.0
+				_vfx.fire_bolt(muz, dir, spd, bolt_col, lmul, wmul, faction, dmg, false)
 			var mid_muz := get_muzzle_world(0.0)
 			if _player_ref != null and is_instance_valid(_player_ref) and _player_ref.global_position.distance_squared_to(mid_muz) < 420.0 * 420.0:
-				FlightAudio.play_sfx_3d(mid_muz, "atat" if _is_quadruped() else "ui_click", -3.0, 520.0)
+				FlightAudio.play_sfx_3d(mid_muz, "atat" if _is_heavy_walker() else "ui_click", -3.0, 520.0)
 
 func _process(delta: float) -> void:
 	if not is_visible_in_tree():
@@ -998,9 +1912,9 @@ func _process(delta: float) -> void:
 	var dt := minf(delta, 0.05)
 	if _is_mobile and _player_ref != null and is_instance_valid(_player_ref):
 		var d2 := _player_ref.global_position.distance_squared_to(global_position)
-		var max_d := 2600.0 if _is_quadruped() else 1500.0
+		var max_d := 2600.0 if _is_heavy_walker() else 1500.0
 		if d2 > max_d * max_d:
-			if _model_root != null and walker_kind == "atst":
+			if _model_root != null and not _is_heavy_walker():
 				_model_root.visible = false
 			return
 		elif _model_root != null and not _model_root.visible:
@@ -1016,10 +1930,17 @@ func step_for_test(dt: float, allow_combat: bool = true) -> void:
 
 func get_debug_state() -> Dictionary:
 	var fl_rot := Quaternion.IDENTITY
-	if _skel != null and _leg_bones.size() > 0:
-		fl_rot = _skel.get_bone_pose_rotation(int(_leg_bones[0]["upper"]))
-	var leg_l_rx := _atst_leg_l.rotation.x if _atst_leg_l != null else 0.0
-	var leg_r_rx := _atst_leg_r.rotation.x if _atst_leg_r != null else 0.0
+	if _skel != null:
+		if _is_quadruped() and _leg_bones.size() > 0:
+			fl_rot = _skel.get_bone_pose_rotation(int(_leg_bones[0]["upper"]))
+		elif _is_spider() and _spider_legs.size() > 0:
+			fl_rot = _skel.get_bone_pose_rotation(int(_spider_legs[0]["upper"]))
+		elif _is_atte() and _atte_b_turret_yaw >= 0:
+			fl_rot = _skel.get_bone_pose_rotation(_atte_b_turret_yaw)
+	var leg_l_rx := _atst_cur_leg_rx[0] if walker_kind == "atst" else (_atst_leg_l.rotation.x if _atst_leg_l != null else 0.0)
+	var leg_r_rx := _atst_cur_leg_rx[1] if walker_kind == "atst" else (_atst_leg_r.rotation.x if _atst_leg_r != null else 0.0)
+	var tilt_deg := rad_to_deg(acos(clampf((_rd_basis * Vector3.UP).dot(Vector3.UP), -1.0, 1.0))) if not alive else 0.0
+	var fall_up_w := Basis(Vector3.UP, _yaw) * (_rd_basis * Vector3.UP)
 	return {
 		"kind": walker_kind,
 		"name": display_name,
@@ -1038,4 +1959,8 @@ func get_debug_state() -> Dictionary:
 		"muzzle_l": get_muzzle_world(-1.0),
 		"head_yaw": _head_yaw,
 		"head_pitch": _head_pitch,
+		"ragdoll_active": _ragdoll_active,
+		"fall_push_dir": _fall_push_dir,
+		"ragdoll_tilt_deg": tilt_deg,
+		"ragdoll_up_world": fall_up_w,
 	}

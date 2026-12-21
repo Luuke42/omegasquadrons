@@ -198,7 +198,7 @@ const ENGINE_MAP: Dictionary = {
 	"eta2_anakin": "res://assets/fotg/sfx/eng_n1.mp3",
 	"eta2_obiwan": "res://assets/fotg/sfx/eng_n1.mp3",
 	"v19": "res://assets/fotg/sfx/eng_xwing.mp3",
-	"vwing": "res://assets/fotg/sfx/engine_awing.wav",
+	"vwing": "res://assets/fotg/sfx/eng_tie.mp3",
 	"vwing_airspeeder": "res://assets/fotg/sfx/engine04_snowspeeder.wav",
 	"tie_fighter": "res://assets/fotg/sfx/eng_tie.mp3",
 	"tie_interceptor": "res://assets/fotg/sfx/eng_tie.mp3",
@@ -242,6 +242,7 @@ const LASER_MAP: Dictionary = {
 	"falcon": ["res://assets/fotg/sfx/falcon_laser.mp3", "res://assets/fotg/sfx/yt1300_laser.mp3"],
 	"n1": ["res://assets/og/audio/weapon04_n1laser.wav", "res://assets/fotg/sfx/xwing_laser.mp3"],
 	"snowspeeder": ["res://assets/og/audio/weapon05_snowspeederlaser.wav", "res://assets/fotg/sfx/blaster1.mp3"],
+	"vwing": ["res://assets/fotg/sfx/tie_laser.mp3", "res://assets/fotg/sfx/tie_laser2.mp3", "res://assets/og/audio/weapon01_tiefighterlaser.wav"],
 	"vwing_airspeeder": ["res://assets/fotg/sfx/awing_laser.mp3", "res://assets/og/audio/weapon05_snowspeederlaser.wav"],
 	"tie_fighter": ["res://assets/fotg/sfx/tie_laser.mp3", "res://assets/fotg/sfx/tie_laser2.mp3", "res://assets/og/audio/weapon01_tiefighterlaser.wav"],
 	"tie_interceptor": ["res://assets/fotg/sfx/tie_laser2.mp3", "res://assets/fotg/sfx/tie_laser.mp3"],
@@ -809,7 +810,7 @@ func play_flyby_3d(world_pos: Vector3, ship_id: String, vol_db: float = -2.0, pi
 	var sl: String = ship_id.to_lower()
 	var kind: String = "afterburner"
 	var use_pitch: float = pitch * 1.15
-	if "tie" in sl or "fo_tie" in sl or "imperial" in sl or "sith" in sl or "lambda" in sl or "sentinel" in sl or "gunboat" in sl or "skipray" in sl or "clawcraft" in sl or "reaper" in sl or "scimitar" in sl:
+	if "tie" in sl or "fo_tie" in sl or "imperial" in sl or "sith" in sl or "lambda" in sl or "sentinel" in sl or "gunboat" in sl or "skipray" in sl or "clawcraft" in sl or "reaper" in sl or "scimitar" in sl or sl == "vwing":
 		kind = "flyby_tie"
 		use_pitch = pitch
 	elif "vulture" in sl or "hyena" in sl or "nantex" in sl or "belbullab" in sl or "cis" in sl or "vong" in sl or "tridroid" in sl:

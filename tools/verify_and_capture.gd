@@ -1423,7 +1423,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 
 	# 17. v0.10.0 / v0.11.0 / v0.17.0 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.19.0\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.20.0\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -1435,7 +1435,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		push_error("SELFTEST: export_presets.cfg must NOT override gradle_build/min_sdk or target_sdk when use_gradle_build=false")
 		ok = false
 	var ci_txt := FileAccess.get_file_as_string("res://.github/workflows/godot-squadrons-apk.yml")
-	if ci_txt.is_empty() or not ("4.8-stable" in ci_txt and "apksigner" in ci_txt and "--latest=false" in ci_txt and "gs-v" in ci_txt and "Godot-Squadrons-Windows-x64.zip" in ci_txt and "shrink_android_assets.py" in ci_txt):
+	if ci_txt.is_empty() or not ("4.8-stable" in ci_txt and "apksigner" in ci_txt and "--latest" in ci_txt and "gs-v" in ci_txt and "Godot-Squadrons-Windows-x64.zip" in ci_txt and "shrink_android_assets.py" in ci_txt):
 		push_error("SELFTEST: .github/workflows/godot-squadrons-apk.yml missing or invalid")
 		ok = false
 	var mtc_scr := ResourceLoader.load("res://scripts/ui/mobile_touch_controls.gd") as GDScript
@@ -3004,7 +3004,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	if upd30 != null and upd30.get_script() is GDScript:
 		upd_fb30 = str((upd30.get_script() as GDScript).get_script_constant_map().get("FALLBACK_VERSION", ""))
 	var th30: Array = cat.get("THEATERS")
-	if str(st.get("app_version")) != "0.19.0" or upd_fb30 != "0.19.0" or all_ships.size() != 79 or th30.size() != 25 or ost_count != 15:
+	if str(st.get("app_version")) != "0.20.0" or upd_fb30 != "0.20.0" or all_ships.size() != 79 or th30.size() != 25 or ost_count != 15:
 		push_error("SELFTEST: v0190 release integrity mismatch (app_ver=%s upd_fb=%s ships=%d theaters=%d classical=%d)" % [
 			str(st.get("app_version")), upd_fb30, all_ships.size(), th30.size(), ost_count
 		])
@@ -5207,7 +5207,102 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	await process_frame
 	await process_frame
 
-	print("SELFTEST_STATUS: ok=%s (37/37, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=25, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	# 38. v0.20.0 Playtest Wave, Eta-2 Raised Camera, Order 42 Walkers + Directional Ragdoll, Devastator Hinge-Axis & Clean Mon Cala
+	# 38.1 Eta-2 raised chase camera across all 7 variants
+	for e2_id in ["eta2_anakin", "eta2_obiwan", "eta2_yoda", "eta2_ahsoka", "eta2_mace", "eta2_mustafar", "eta2_utapau"]:
+		var e2_prof: Dictionary = cat.call("get_chase_camera_profile", e2_id) as Dictionary
+		if float(e2_prof.get("height", 0.0)) < 0.40 or float(e2_prof.get("close_height", 0.0)) < 0.28:
+			push_error("SELFTEST: v0200 Eta-2 '%s' chase camera not raised: %s" % [e2_id, str(e2_prof)])
+			ok = false
+	# 38.2 Unique abilities (LAAT missile_ripple, Rogue V-Wing cluster_missiles, Y-Wing ion_cannon)
+	var laat_ab38: Array = (cat.call("get_ship", "laat") as Dictionary).get("abilities", []) as Array
+	var vwa_ab38: Array = (cat.call("get_ship", "vwing_airspeeder") as Dictionary).get("abilities", []) as Array
+	var yw_ab38: Array = (cat.call("get_ship", "ywing") as Dictionary).get("abilities", []) as Array
+	if not ("missile_ripple" in laat_ab38) or not ("cluster_missiles" in vwa_ab38) or not ("ion_cannon" in yw_ab38):
+		push_error("SELFTEST: v0200 per-ship unique abilities missing (laat=%s vwa=%s yw=%s)" % [str(laat_ab38), str(vwa_ab38), str(yw_ab38)])
+		ok = false
+	# 38.3 Source checks: landing-only wing ships, V-Wing TIE sound, zero lock beep, zero flat AtmoCloudDeck, zero Tipoca on Mon Cala
+	var ps_txt38: String = FileAccess.get_file_as_string("res://scripts/flight/player_starfighter.gd")
+	var sc_txt38: String = FileAccess.get_file_as_string("res://scripts/autoload/ship_catalog.gd")
+	var fa_txt38: String = FileAccess.get_file_as_string("res://scripts/autoload/flight_audio.gd")
+	var cf_txt38: String = FileAccess.get_file_as_string("res://scripts/vfx/cinema_fx.gd")
+	var wd_txt38: String = FileAccess.get_file_as_string("res://scripts/world/world_devastator_battle.gd")
+	var hud_txt38: String = FileAccess.get_file_as_string("res://scripts/ui/flight_hud.gd")
+	var upd_txt38: String = FileAccess.get_file_as_string("res://scripts/autoload/app_updater.gd")
+	if not ("is_landing_only_wing_ship" in ps_txt38) or not ("LANDING_ONLY_WING_SHIPS" in sc_txt38) or ("play_sfx(\"lock\"" in ps_txt38):
+		push_error("SELFTEST: v0200 landing-only wing ships check failed or lock beep still present")
+		ok = false
+	if not ("Luuke42/omegasquadrons" in upd_txt38):
+		push_error("SELFTEST: v0200 app_updater.gd not migrated to Luuke42/omegasquadrons")
+		ok = false
+	if not ("\"vwing\"" in fa_txt38):
+		push_error("SELFTEST: v0200 flight_audio.gd missing vwing TIE sound mapping")
+		ok = false
+	if "AtmoCloudDeck" in cf_txt38:
+		push_error("SELFTEST: v0200 cinema_fx.gd must not spawn legacy flat AtmoCloudDeck sheet")
+		ok = false
+	if "tipoca_city.glb" in wd_txt38:
+		push_error("SELFTEST: v0200 world_devastator_battle.gd must not spawn tipoca_city.glb on Mon Calamari")
+		ok = false
+	if not ("RETURN TO MAIN MENU" in hud_txt38):
+		push_error("SELFTEST: v0200 flight_hud.gd missing RETURN TO MAIN MENU match-end button")
+		ok = false
+	# 38.4 New Order 42 multi-joint rigged walker assets & directional ragdoll topple physics
+	for wr_res38 in [
+		"res://assets/fotg/atst_rigged.glb",
+		"res://assets/fotg/homing_spider_rigged.glb",
+		"res://assets/fotg/dwarf_spider_rigged.glb",
+		"res://assets/fotg/hailfire_rigged.glb",
+	]:
+		if not ResourceLoader.exists(wr_res38):
+			push_error("SELFTEST: v0200 missing multi-joint walker rig %s" % wr_res38)
+			ok = false
+	var gw_scr38: GDScript = ResourceLoader.load("res://scripts/world/scarif_walker.gd") as GDScript
+	var gw_l38: Node3D = gw_scr38.new() as Node3D
+	var gw_r38: Node3D = gw_scr38.new() as Node3D
+	root.add_child(gw_l38)
+	root.add_child(gw_r38)
+	var wps38: Array[Vector3] = [Vector3.ZERO, Vector3(0.0, 0.0, 80.0)]
+	var empty_pool38: Array[Node3D] = []
+	gw_l38.call("setup", "atst", "TEST ATST L", "empire", wps38, 0.0, 0, null, func(_x: float, _z: float) -> float: return 0.0, -999.0, Callable(), empty_pool38, null, true)
+	gw_r38.call("setup", "atst", "TEST ATST R", "empire", wps38, 0.0, 1, null, func(_x: float, _z: float) -> float: return 0.0, -999.0, Callable(), empty_pool38, null, true)
+	gw_l38.call("apply_hit_at", 999.0, true, Vector3(-2.0, 10.0, 0.0), Vector3(-1.0, 0.0, 0.0))
+	gw_r38.call("apply_hit_at", 999.0, true, Vector3(2.0, 10.0, 0.0), Vector3(1.0, 0.0, 0.0))
+	gw_l38.call("step_for_test", 1.6, false)
+	gw_r38.call("step_for_test", 1.6, false)
+	var d_l38: Dictionary = gw_l38.call("get_debug_state") as Dictionary
+	var d_r38: Dictionary = gw_r38.call("get_debug_state") as Dictionary
+	var pl_v38: Vector3 = d_l38.get("fall_push_dir", Vector3.ZERO) as Vector3
+	var pr_v38: Vector3 = d_r38.get("fall_push_dir", Vector3.ZERO) as Vector3
+	if not bool(d_l38.get("ragdoll_active", false)) or float(d_l38.get("ragdoll_tilt_deg", 0.0)) < 35.0 or pl_v38.dot(pr_v38) > -0.7:
+		push_error("SELFTEST: v0200 directional ragdoll walker topple failed (L=%s R=%s)" % [str(d_l38), str(d_r38)])
+		ok = false
+	gw_l38.queue_free()
+	gw_r38.queue_free()
+	await process_frame
+	# 38.5 World Devastator 2-intact-feet hinge-axis kinematics & zero Tipoca City
+	st.set("selected_map_id", "mon_cala")
+	st.set("selected_ship_id", "vwing_airspeeder")
+	st.set("selected_faction", "alliance")
+	st.set("arriving_from_hyperspace", false)
+	var bmc38: Node = bmc_ps19.instantiate()
+	root.add_child(bmc38)
+	await process_frame
+	await process_frame
+	var cal38: Node = bmc38.get("_calamari_battle")
+	if bmc38.find_child("MonCalamariCoralCities", true, false) != null or cal38 == null:
+		push_error("SELFTEST: v0200 Mon Calamari still has Coral/Tipoca cities or missing controller")
+		ok = false
+	else:
+		var tr38: Dictionary = cal38.call("trigger_topple_preview", 0) as Dictionary
+		if float(tr38.get("intact_feet_hinge_err", 99.0)) >= 0.05 or float(tr38.get("broken_feet_drop", 0.0)) < 60.0 or float(tr38.get("hinge_angle_deg", 0.0)) < 35.0:
+			push_error("SELFTEST: v0200 World Devastator 2-foot hinge topple invalid: %s" % str(tr38))
+			ok = false
+	bmc38.queue_free()
+	await process_frame
+	await process_frame
+
+	print("SELFTEST_STATUS: ok=%s (38/38, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=25, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:

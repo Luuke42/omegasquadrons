@@ -2,7 +2,7 @@ name: Build & Release Omega Squadrons (Android APK + Windows x64)
 
 on:
   push:
-    branches: [godot-squadrons]
+    branches: [main]
     tags: ['gs-v*']
   workflow_dispatch:
 
@@ -356,13 +356,13 @@ jobs:
             release-out/godot-squadrons-version.json
           if-no-files-found: error
 
-      - name: Publish separate non-latest GitHub Release in order42 repo
+      - name: Publish GitHub Release in Luuke42/omegasquadrons
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.ver.outputs.tag }}
           VERSION: ${{ steps.ver.outputs.version }}
         run: |
-          NOTES="Automated Android Mobile Vulkan APK, Standalone Windows x64 PC App, and In-App Direct OTA (.pck) release for Omega Squadrons v${VERSION} (${TAG}). Published as a separate release (--latest=false) so Escape Order 42 / Open Squadrons releases and OTA updates remain untouched."
+          NOTES="Automated Android Mobile Vulkan APK, Standalone Windows x64 PC App, and In-App Direct OTA (.pck) release for Omega Squadrons v${VERSION} (${TAG})."
           FILES=(
             "release-out/Godot-Squadrons.apk"
             "release-out/Godot-Squadrons-${TAG}.apk"
@@ -382,7 +382,7 @@ jobs:
                 break
               fi
             else
-              if gh release create "${TAG}" "${FILES[@]}" --target "${{ github.sha }}" --latest=false --title "Omega Squadrons v${VERSION} (Android APK + Windows x64)" --notes "${NOTES}"; then
+              if gh release create "${TAG}" "${FILES[@]}" --target "${{ github.sha }}" --latest --title "Omega Squadrons v${VERSION} (Android APK + Windows x64)" --notes "${NOTES}"; then
                 PUBLISHED=1
                 break
               fi
@@ -391,7 +391,7 @@ jobs:
           done
           test "${PUBLISHED}" -eq 1
 
-      - name: Update separated GitHub download count badges [skip ci]
+      - name: Update GitHub download count badge [skip ci]
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -399,7 +399,7 @@ jobs:
           python3 - <<'PY' || true
           import json, os, urllib.request
 
-          repo = os.environ.get("REPO", "Luuke42/order42")
+          repo = os.environ.get("REPO", "Luuke42/omegasquadrons")
           token = os.environ.get("GH_TOKEN", "")
           headers = {
               "User-Agent": "omega-squadrons-badge-updater",
@@ -409,9 +409,7 @@ jobs:
               headers["Authorization"] = f"Bearer {token}"
 
           omega_dl = 0
-          order42_dl = 0
           omega_rels = 0
-          order42_rels = 0
           page = 1
           while True:
               url = f"https://api.github.com/repos/{repo}/releases?per_page=100&page={page}"
@@ -423,40 +421,28 @@ jobs:
               for rel in data:
                   tag = str(rel.get("tag_name", ""))
                   dl = sum(int(a.get("download_count", 0)) for a in rel.get("assets", []))
-                  if tag.startswith("gs-v"):
+                  if tag.startswith("gs-v") or tag.startswith("v"):
                       omega_rels += 1
                       omega_dl += dl
-                  else:
-                      order42_rels += 1
-                      order42_dl += dl
               page += 1
 
           os.makedirs("assets/badges", exist_ok=True)
-          badges = {
-              "assets/badges/downloads_omega.json": {
-                  "schemaVersion": 1,
-                  "label": "Omega Squadrons Downloads",
-                  "message": str(omega_dl),
-                  "color": "38d4ff",
-              },
-              "assets/badges/downloads_order42.json": {
-                  "schemaVersion": 1,
-                  "label": "Escape Order 42 Downloads",
-                  "message": str(order42_dl),
-                  "color": "7c8da6",
-              },
+          payload = {
+              "schemaVersion": 1,
+              "label": "Omega Squadrons Downloads",
+              "message": str(omega_dl),
+              "color": "38d4ff",
           }
-          for path, payload in badges.items():
-              with open(path, "w", encoding="utf-8", newline="\n") as wf:
-                  wf.write(json.dumps(payload, ensure_ascii=True) + "\n")
-          print(f"Refreshed badges: Omega={omega_dl} ({omega_rels} rels), Order42={order42_dl} ({order42_rels} rels)")
+          with open("assets/badges/downloads_omega.json", "w", encoding="utf-8", newline="\n") as wf:
+              wf.write(json.dumps(payload, ensure_ascii=True) + "\n")
+          print(f"Refreshed badge: Omega={omega_dl} ({omega_rels} rels)")
           PY
-          if git diff --quiet -- assets/badges/downloads_omega.json assets/badges/downloads_order42.json && [ -z "$(git status --porcelain -- assets/badges/downloads_omega.json assets/badges/downloads_order42.json)" ]; then
-            echo "Separated download badges unchanged; nothing to commit."
+          if git diff --quiet -- assets/badges/downloads_omega.json && [ -z "$(git status --porcelain -- assets/badges/downloads_omega.json)" ]; then
+            echo "Download badge unchanged; nothing to commit."
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add assets/badges/downloads_omega.json assets/badges/downloads_order42.json
-          git commit --only assets/badges/downloads_omega.json assets/badges/downloads_order42.json -m "chore(badges): update separated download counts [skip ci]" || true
-          git push origin HEAD:refs/heads/godot-squadrons || true
+          git add assets/badges/downloads_omega.json
+          git commit --only assets/badges/downloads_omega.json -m "chore(badges): update download count [skip ci]" || true
+          git push origin HEAD:refs/heads/main || true

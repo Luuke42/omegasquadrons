@@ -1,73 +1,8 @@
 class_name AtmosphereTransition
 extends Node3D
 
-# Seamless zero-loading-screen Orbit <-> Upper Atmosphere (Re-Entry) <-> 3D Cloud Deck <-> Surface controller.
-#Strictly 7-bit ASCII.
-
-const CLOUD_DECK_SHADER := """
-shader_type spatial;
-render_mode unshaded, cull_disabled, depth_draw_never, fog_disabled;
-
-uniform sampler2D cloud_sea_tex : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
-uniform vec3 top_col : source_color = vec3(1.0, 0.99, 0.96);
-uniform vec3 shadow_col : source_color = vec3(0.32, 0.52, 0.74);
-uniform vec3 sun_tint : source_color = vec3(1.0, 0.94, 0.78);
-uniform vec3 sun_dir = vec3(-0.32, 0.44, -0.84);
-uniform float density = 0.78;
-uniform float world_size = 15000.0;
-uniform float layer_seed = 0.0;
-uniform vec2 clearing_center = vec2(0.0, -450.0);
-uniform float clearing_radius = 620.0;
-uniform float clearing_strength = 0.72;
-uniform float global_alpha = 1.0;
-
-varying vec3 v_world;
-
-void vertex() {
-	v_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-}
-
-void fragment() {
-	vec2 wp = v_world.xz;
-	vec2 drift = vec2(TIME * 4.2 + layer_seed * 240.0, TIME * 2.2 - layer_seed * 170.0);
-	vec2 p1 = (wp + drift) * 0.00028;
-	float cs = 0.848048;
-	float sn = 0.529919;
-	vec2 rp = vec2(p1.x * cs - p1.y * sn, p1.x * sn + p1.y * cs);
-	vec2 p2 = rp * 2.15 + vec2(layer_seed * 0.31, -layer_seed * 0.23);
-
-	vec3 t1 = texture(cloud_sea_tex, p1).rgb;
-	vec3 t2 = texture(cloud_sea_tex, p2).rgb;
-	float h1 = dot(t1, vec3(0.299, 0.587, 0.114));
-	float h2 = dot(t2, vec3(0.299, 0.587, 0.114));
-	float raw = clamp(h1 * 0.68 + h2 * 0.32, 0.0, 1.0);
-
-	vec2 sd = normalize(sun_dir.xz + vec2(0.0001));
-	float h_sun = dot(texture(cloud_sea_tex, p1 + sd * 0.022).rgb, vec3(0.299, 0.587, 0.114));
-	float lit = clamp((h1 - h_sun) * 3.4 + 0.56, 0.0, 1.0);
-	lit = smoothstep(0.10, 0.92, lit);
-
-	float rad = length(wp) / max(1.0, world_size * 0.48);
-	float edge_fade = 1.0 - smoothstep(0.20, 0.72, rad);
-
-	float eye_dist = length(wp - clearing_center);
-	float eye = smoothstep(clearing_radius * 0.40, clearing_radius * 1.18, eye_dist);
-	float eye_mask = mix(1.0, eye, clearing_strength);
-
-	float thresh = clamp(0.48 - density * 0.32, 0.10, 0.46);
-	float mask = smoothstep(thresh, thresh + 0.26, raw) * edge_fade * eye_mask;
-	float cam_y_fade = smoothstep(6.0, 34.0, abs(CAMERA_POSITION_WORLD.y - v_world.y));
-
-	vec3 ccol = mix(shadow_col * 0.72, top_col * 1.10, clamp(lit * 0.62 + raw * 0.42, 0.0, 1.0));
-	vec3 view_dir = normalize(v_world - CAMERA_POSITION_WORLD);
-	float fwd_scat = pow(max(dot(view_dir, normalize(sun_dir)), 0.0), 4.2);
-	ccol += sun_tint * (fwd_scat * 0.44 + smoothstep(0.62, 0.92, raw) * lit * 0.28);
-	ccol = mix(ccol, top_col * 0.94, smoothstep(0.22, 0.70, rad));
-
-	ALBEDO = ccol;
-	ALPHA = clamp(mask * cam_y_fade * global_alpha * 0.96, 0.0, 0.96);
-}
-"""
+# Seamless zero-loading-screen Orbit <-> Upper Atmosphere (Re-Entry) <-> Cloud Passage <-> Surface controller.
+# Strictly 7-bit ASCII.
 
 const REENTRY_PLASMA_SHADER := """
 shader_type spatial;
@@ -183,9 +118,6 @@ var _sky_mat: ShaderMaterial = null
 var _theater_id: String = "scarif"
 
 var _cloud_root: Node3D = null
-var _cloud_mats: Array[ShaderMaterial] = []
-var _cloud_ring_std_mat: StandardMaterial3D = null
-var _cloud_ring_shader_mat: ShaderMaterial = null
 var _plasma_root: Node3D = null
 var _nose_plasma_nodes: Array[MeshInstance3D] = []
 var _plasma_mats: Array[ShaderMaterial] = []
@@ -262,54 +194,12 @@ func is_cloud_deck_visible_in_space() -> bool:
 	return _cloud_root != null and _cloud_root.visible
 
 func _build_cloud_deck() -> void:
+	# Flat textured overhead PlaneMesh cloud sheets removed (ugly ceiling over maps & redundant overdraw).
+	# Altitude cloud passage uses rushing airflow streaks, screen mist veil, fog blending, and map-native 3D volumetric clouds.
 	_cloud_root = Node3D.new()
 	_cloud_root.name = "AtmoCloudDeck"
+	_cloud_root.visible = false
 	add_child(_cloud_root)
-
-	var csh := Shader.new()
-	csh.code = CLOUD_DECK_SHADER
-	var deck_tex: Texture2D = CinemaFX._load_tex("res://assets/vfx/cloud_sea_topdown.jpg")
-	var top_c: Color = _profile.get("cloud_lit_col", Color(1.0, 0.99, 0.96))
-	var shd_c: Color = _profile.get("cloud_shd_col", Color(0.32, 0.52, 0.74))
-	var sun_c: Color = _profile.get("sun_col", Color(1.0, 0.95, 0.82))
-	var sun_d: Vector3 = _profile.get("sun_dir", Vector3(-0.32, 0.44, -0.84))
-	var cover: float = float(_profile.get("deck_density", 0.78))
-	var eye_str: float = 0.88 if _theater_id == "scarif" else 0.35
-
-	var offsets: Array[float] = [-68.0, -8.0, 48.0]
-	for i in range(offsets.size()):
-		var mi := MeshInstance3D.new()
-		var pm := PlaneMesh.new()
-		pm.size = Vector2(15000.0, 15000.0)
-		pm.subdivide_width = 8
-		pm.subdivide_depth = 8
-		mi.mesh = pm
-		mi.position = Vector3(0.0, cloud_deck_y + offsets[i], -350.0)
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		var mat := ShaderMaterial.new()
-		mat.shader = csh
-		if deck_tex != null:
-			mat.set_shader_parameter("cloud_sea_tex", deck_tex)
-		mat.set_shader_parameter("top_col", top_c)
-		mat.set_shader_parameter("shadow_col", shd_c.lerp(top_c, 0.14 * float(i)))
-		mat.set_shader_parameter("sun_tint", sun_c)
-		mat.set_shader_parameter("sun_dir", sun_d.normalized())
-		mat.set_shader_parameter("density", minf(0.95, cover + 0.08 - absf(float(i - 1)) * 0.06))
-		mat.set_shader_parameter("layer_seed", float(i) * 1.9 + 0.4)
-		mat.set_shader_parameter("clearing_center", Vector2(-120.0, -480.0))
-		mat.set_shader_parameter("clearing_radius", 235.0 + float(i) * 42.0)
-		mat.set_shader_parameter("clearing_strength", eye_str)
-		mat.set_shader_parameter("global_alpha", 0.0)
-		mi.material_override = mat
-		_cloud_root.add_child(mi)
-		_cloud_mats.append(mat)
-
-	var ring := CinemaFX.build_cloud_ring(Vector3(-80.0, cloud_deck_y - 10.0, -180.0), top_c, shd_c, sun_c, sun_d)
-	_cloud_root.add_child(ring)
-	if ring.has_meta("cloud_ring_shader_mat"):
-		_cloud_ring_shader_mat = ring.get_meta("cloud_ring_shader_mat") as ShaderMaterial
-	if ring.has_meta("std_puff_mat"):
-		_cloud_ring_std_mat = ring.get_meta("std_puff_mat") as StandardMaterial3D
 
 func _make_ribbon(mesh_w: float, mesh_l: float, pos: Vector3, rot_deg: Vector3, mat: ShaderMaterial) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
@@ -481,24 +371,9 @@ func _apply_altitude(delta: float, instant: bool) -> void:
 	if _shield_dome_node != null and is_instance_valid(_shield_dome_node):
 		_shield_dome_node.visible = (not _shield_collapsed and y > 1040.0)
 
-	# 3D Cloud Deck visibility & smooth opacity (100% hidden at y >= 1090m and during low surface flight!)
+	# Flat overhead cloud deck sheet permanently disabled (zero flat ceiling over maps & zero space artifact)
 	if _cloud_root != null:
-		var deck_vis: bool = (y > 410.0 and y < 1090.0) or _cloud_override > 0.05
-		_cloud_root.visible = deck_vis
-		var deck_a: float = 0.0
-		if deck_vis:
-			if y >= cloud_deck_y:
-				deck_a = _smoothstep(1080.0, 850.0, y) * 0.96
-			else:
-				deck_a = _smoothstep(420.0, 680.0, y) * 0.95
-			if _cloud_override >= 0.0:
-				deck_a = maxf(deck_a, _cloud_override * 0.92)
-		for cm: ShaderMaterial in _cloud_mats:
-			cm.set_shader_parameter("global_alpha", deck_a)
-		if _cloud_ring_shader_mat != null:
-			_cloud_ring_shader_mat.set_shader_parameter("opacity", clampf(deck_a * 0.90, 0.0, 0.90))
-		if _cloud_ring_std_mat != null:
-			_cloud_ring_std_mat.albedo_color = Color(1.0, 1.0, 1.0, clampf(deck_a * 0.88, 0.0, 0.88))
+		_cloud_root.visible = false
 
 	# Re-entry plasma ribbons & rushing airflow streaks
 	if _plasma_root != null:

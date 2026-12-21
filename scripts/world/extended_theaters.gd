@@ -286,6 +286,93 @@ void fragment() {
 }
 """
 
+const HULL_SHIELD_OVERLAY_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_back;
+
+uniform vec3 shield_col : source_color = vec3(0.22, 0.72, 1.0);
+uniform float shield_strength = 1.0;
+uniform float hit_flash = 0.0;
+uniform float hex_scale = 0.14;
+uniform float skin_offset = 0.06;
+uniform vec3 hit_pos_world = vec3(0.0, 0.0, 0.0);
+uniform float has_hit_pos = 0.0;
+uniform float hit_wave_radius = 65.0;
+
+varying vec3 v_surf_pos;
+varying vec3 v_surf_nrm;
+varying vec3 v_world_pos;
+
+float hex_edge(vec2 p) {
+	vec2 r = vec2(1.0, 1.7320508);
+	vec2 h = r * 0.5;
+	vec2 a = mod(p, r) - h;
+	vec2 b = mod(p - h, r) - h;
+	vec2 gv = dot(a, a) < dot(b, b) ? a : b;
+	vec2 ap = abs(gv);
+	float d = max(dot(ap, vec2(0.5, 0.8660254)), ap.x);
+	return smoothstep(0.41, 0.485, d);
+}
+
+float tri_hex(vec3 p, vec3 n) {
+	vec3 w = pow(abs(normalize(n + vec3(0.0001))), vec3(4.0));
+	w /= max(w.x + w.y + w.z, 0.0001);
+	return hex_edge(p.zy) * w.x + hex_edge(p.xz) * w.y + hex_edge(p.xy) * w.z;
+}
+
+void vertex() {
+	float sx = max(length(MODEL_MATRIX[0].xyz), 0.0001);
+	float sy = max(length(MODEL_MATRIX[1].xyz), 0.0001);
+	float sz = max(length(MODEL_MATRIX[2].xyz), 0.0001);
+	vec3 w_norm = (MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz;
+	float n_scale = max(length(w_norm), 0.0001);
+	float local_push = clamp(skin_offset / n_scale, 0.00008, 0.06);
+	VERTEX += NORMAL * local_push;
+	v_surf_pos = VERTEX * vec3(sx, sy, sz);
+	v_surf_nrm = normalize(NORMAL);
+	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+
+void fragment() {
+	if (shield_strength <= 0.01 && hit_flash <= 0.01) {
+		discard;
+	}
+	float ndv = clamp(abs(dot(normalize(NORMAL), normalize(VIEW))), 0.0, 1.0);
+	float fres = pow(1.0 - ndv, 3.2);
+	float hex_l = tri_hex(v_surf_pos * hex_scale, v_surf_nrm);
+	float scan = 0.84 + 0.16 * sin(v_surf_pos.y * 0.12 - TIME * 2.4 + v_surf_pos.z * 0.04);
+	float ambient_rim = fres * 0.22 * shield_strength * (0.76 + 0.64 * hex_l) * scan;
+
+	float hit_e = 0.0;
+	if (hit_flash > 0.005) {
+		float hit_prog = clamp(1.0 - hit_flash, 0.0, 1.0);
+		float r_norm = length(v_world_pos - hit_pos_world) / max(hit_wave_radius, 1.0);
+		float wave_r = mix(0.08, 1.28, pow(hit_prog, 0.72));
+		float wave_band = exp(-pow((r_norm - wave_r) / 0.22, 2.0));
+		float spot = exp(-r_norm * r_norm * 3.6) * hit_flash;
+		float local_rip = (wave_band * 1.55 + spot * 1.35) * (0.34 + 0.88 * hex_l) * hit_flash;
+		float hull_surge = hit_flash * (0.14 + 0.62 * fres + 0.56 * hex_l * (0.32 + 0.68 * fres));
+		hit_e = mix(hull_surge * 1.25, hull_surge * 0.62 + local_rip * 1.38, has_hit_pos);
+	}
+
+	float total_e = ambient_rim + hit_e;
+	if (total_e < 0.004) {
+		discard;
+	}
+	vec3 hot_col = mix(shield_col, vec3(0.88, 0.98, 1.0), clamp(hex_l * 0.36 + hit_flash * 0.45 + fres * 0.24, 0.0, 0.88));
+	ALBEDO = hot_col * total_e * (1.75 + hit_flash * 2.05);
+	ALPHA = clamp(total_e * 1.15, 0.0, 0.90);
+}
+"""
+
+static var _shared_hull_shield_shader: Shader = null
+
+static func _get_hull_shield_shader() -> Shader:
+	if _shared_hull_shield_shader == null:
+		_shared_hull_shield_shader = Shader.new()
+		_shared_hull_shield_shader.code = HULL_SHIELD_OVERLAY_SHADER
+	return _shared_hull_shield_shader
+
 class ReactorCoreTarget extends Node3D:
 	signal core_destroyed(core_name: String, world_pos: Vector3)
 	signal shielded_hit_blocked(msg: String)
@@ -303,6 +390,9 @@ class ReactorCoreTarget extends Node3D:
 	var _core_mat: StandardMaterial3D = null
 	var _shield_shell: MeshInstance3D = null
 	var _shield_mat: ShaderMaterial = null
+	var _shield_overlay_meshes: Array[MeshInstance3D] = []
+	var _shield_hit_flash: float = 0.0
+	var _overlay_suppressed: bool = false
 	var _omni: OmniLight3D = null
 	var _vfx: SpaceVFX = null
 	var _pulse_t: float = 0.0
@@ -322,6 +412,7 @@ class ReactorCoreTarget extends Node3D:
 		_base_energy = 5.5
 		_vfx = p_vfx
 
+		_shield_overlay_meshes.clear()
 		if custom_visual:
 			_base_core_em = 1.6
 			var pm := SphereMesh.new()
@@ -343,6 +434,7 @@ class ReactorCoreTarget extends Node3D:
 			pulse_mi.material_override = _core_mat
 			pulse_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			add_child(pulse_mi)
+			_shield_overlay_meshes.append(pulse_mi)
 		else:
 			_base_core_em = 2.8
 			var sm := SphereMesh.new()
@@ -361,6 +453,7 @@ class ReactorCoreTarget extends Node3D:
 			core_mi.material_override = _core_mat
 			core_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			add_child(core_mi)
+			_shield_overlay_meshes.append(core_mi)
 
 			var r_mat := StandardMaterial3D.new()
 			r_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -381,25 +474,20 @@ class ReactorCoreTarget extends Node3D:
 				rmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				add_child(rmi)
 				_rings.append(rmi)
+				_shield_overlay_meshes.append(rmi)
 
-		var sh_s := SphereMesh.new()
-		sh_s.radius = radius * 1.38
-		sh_s.height = radius * 2.76
-		sh_s.radial_segments = 24
-		sh_s.rings = 14
-		var sh := Shader.new()
-		sh.code = HANGAR_SHIELD_SHADER
+		# Skin-hugging Fresnel hexagonal deflector material_overlay on core geometry (ZERO oversized bubbles!)
+		_shield_shell = null
 		_shield_mat = ShaderMaterial.new()
-		_shield_mat.shader = sh
-		_shield_mat.set_shader_parameter("shield_col", Color(0.22, 0.84, 1.0))
-		_shield_mat.set_shader_parameter("alpha_gain", 0.56)
-		_shield_mat.set_shader_parameter("uv_scale", 14.0)
-		_shield_shell = MeshInstance3D.new()
-		_shield_shell.mesh = sh_s
-		_shield_shell.material_override = _shield_mat
-		_shield_shell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_shield_shell.visible = shielded
-		add_child(_shield_shell)
+		_shield_mat.shader = ExtendedTheaters._get_hull_shield_shader()
+		_shield_mat.set_shader_parameter("shield_col", Color(0.22, 0.72, 1.0))
+		_shield_mat.set_shader_parameter("shield_strength", 1.0 if shielded else 0.0)
+		_shield_mat.set_shader_parameter("hit_flash", 0.0)
+		_shield_mat.set_shader_parameter("hex_scale", clampf(4.8 / maxf(radius, 4.0), 0.08, 0.36))
+		_shield_mat.set_shader_parameter("skin_offset", clampf(radius * 0.010, 0.02, 0.22))
+		_shield_mat.set_shader_parameter("hit_wave_radius", maxf(radius * 1.45, 16.0))
+		_shield_mat.set_shader_parameter("has_hit_pos", 0.0)
+		_sync_shield_overlay()
 
 		_omni = OmniLight3D.new()
 		_omni.light_color = col
@@ -448,13 +536,13 @@ class ReactorCoreTarget extends Node3D:
 		_core_mat.emission_energy_multiplier = _base_core_em
 		var halo_mi := MeshInstance3D.new()
 		var hsm := SphereMesh.new()
-		hsm.radius = radius * 0.62
-		hsm.height = radius * 1.24
+		hsm.radius = radius * 0.24
+		hsm.height = radius * 0.48
 		hsm.radial_segments = 24
 		hsm.rings = 14
 		halo_mi.mesh = hsm
 		halo_mi.material_override = _core_mat
-		halo_mi.position = Vector3(0.0, radius * 0.16, 0.0)
+		halo_mi.position = Vector3(0.0, radius * 0.14, 0.0)
 		halo_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(halo_mi)
 
@@ -468,17 +556,42 @@ class ReactorCoreTarget extends Node3D:
 		if _vfx != null:
 			_vfx.register_target(self)
 
-	func set_shielded(on: bool) -> void:
-		shielded = on
-		if _shield_shell != null:
-			_shield_shell.visible = on
+	func _set_overlay_suppressed(suppressed: bool) -> void:
+		_overlay_suppressed = suppressed
+		_sync_shield_overlay()
 
-	func apply_hit(dmg: float, from_player: bool = false) -> void:
+	func _sync_shield_overlay() -> void:
+		var active_ov: bool = (not _overlay_suppressed) and (shielded or _shield_hit_flash > 0.01) and _shield_mat != null
+		if _shield_mat != null:
+			_shield_mat.set_shader_parameter("shield_strength", 1.0 if shielded else 0.0)
+			_shield_mat.set_shader_parameter("hit_flash", _shield_hit_flash)
+		var ov_ref: Material = _shield_mat if active_ov else null
+		for mi in _shield_overlay_meshes:
+			if mi != null and is_instance_valid(mi):
+				mi.material_overlay = ov_ref
+
+	func set_shielded(on: bool) -> void:
+		if is_shield_gen or shield_gen or ("shield" in display_name.to_lower()):
+			shielded = false
+		else:
+			shielded = on
+		if not shielded:
+			_shield_hit_flash = 0.0
+		if _shield_shell != null:
+			_shield_shell.visible = false
+		_sync_shield_overlay()
+
+	func apply_hit_at(dmg: float, from_player: bool, hit_pos: Vector3, _hit_normal: Vector3 = Vector3.ZERO) -> void:
 		if not alive or dmg <= 0.0:
 			return
-		if shielded:
+		# Shield generators are ALWAYS directly destructible even while shields are active!
+		var is_sg_node: bool = is_shield_gen or shield_gen or ("shield" in display_name.to_lower())
+		if shielded and not is_sg_node:
+			_shield_hit_flash = 1.0
 			if _shield_mat != null:
-				_shield_mat.set_shader_parameter("alpha_gain", 0.92)
+				_shield_mat.set_shader_parameter("hit_pos_world", hit_pos)
+				_shield_mat.set_shader_parameter("has_hit_pos", 1.0)
+			_sync_shield_overlay()
 			if from_player and _block_cd <= 0.0:
 				_block_cd = 1.6
 				shielded_hit_blocked.emit("REACTOR SHIELDED - DESTROY SHIELD GENERATORS FIRST!")
@@ -493,10 +606,13 @@ class ReactorCoreTarget extends Node3D:
 			CollisionBaker.set_colliders_enabled(self, false)
 			var wp := global_position
 			if _vfx != null:
-				_vfx.spawn_explosion(wp, 7.5 if is_shield_gen else 11.5, Color(0.28, 0.88, 1.0) if is_shield_gen else Color(1.0, 0.62, 0.18), true)
+				_vfx.spawn_explosion(wp, 7.5 if is_sg_node else 11.5, Color(0.28, 0.88, 1.0) if is_sg_node else Color(1.0, 0.62, 0.18), true)
 				_vfx.spawn_explosion(wp + Vector3(24.0, 12.0, -18.0), 6.2, _base_col, true)
 				_vfx.spawn_explosion(wp + Vector3(-22.0, -10.0, 22.0), 6.0, Color(1.0, 0.44, 0.12), true)
 			core_destroyed.emit(display_name, wp)
+
+	func apply_hit(dmg: float, from_player: bool = false) -> void:
+		apply_hit_at(dmg, from_player, global_position, Vector3.UP)
 
 	func _process(delta: float) -> void:
 		if not alive:
@@ -505,8 +621,9 @@ class ReactorCoreTarget extends Node3D:
 		_pulse_t += dt
 		if _block_cd > 0.0:
 			_block_cd -= dt
-		if _shield_mat != null and shielded:
-			_shield_mat.set_shader_parameter("alpha_gain", lerpf(0.54, 0.68, 0.5 + 0.5 * sin(_pulse_t * 4.0)))
+		if _shield_hit_flash > 0.0:
+			_shield_hit_flash = maxf(0.0, _shield_hit_flash - dt / 0.45)
+			_sync_shield_overlay()
 		for i in range(_rings.size()):
 			var spd := 0.55 + float(i) * 0.28
 			_rings[i].rotate_y(spd * dt * (1.0 if i % 2 == 0 else -1.0))
@@ -548,6 +665,9 @@ var _lucrehulk_root: Node3D = null
 var _lucrehulk_core: ReactorCoreTarget = null
 var _lucrehulk_barriers: Array[Node3D] = []
 var _lucrehulk_shield_gens: Array[ReactorCoreTarget] = []
+var _lucrehulk_hull_shield_meshes: Array[MeshInstance3D] = []
+var _lucrehulk_hull_shield_mat: ShaderMaterial = null
+var _lucrehulk_shield_flash: float = 0.0
 var _lucrehulk_shields_alive: int = 0
 var _lucrehulk_chain_t: float = -1.0
 var _lucrehulk_notice_cd: float = 0.0
@@ -1144,10 +1264,42 @@ func build_flyable_lucrehulk(
 	const L_SCALE: float = 3.6
 	var ep1_path := "res://assets/env/lucrehulk_ep1_flyable.glb"
 	var hull := _instantiate_exact_glb(ep1_path)
+	_lucrehulk_hull_shield_meshes.clear()
+	_lucrehulk_hull_shield_mat = null
+	_lucrehulk_shield_flash = 0.0
 	if hull != null:
 		hull.name = "Ep1LucrehulkMesh"
 		hull.scale = Vector3.ONE * L_SCALE
 		root.add_child(hull)
+		# Thin skin-hugging cyan Fresnel deflector overlay directly on Lucrehulk exterior hull meshes
+		_lucrehulk_hull_shield_mat = ShaderMaterial.new()
+		_lucrehulk_hull_shield_mat.shader = _get_hull_shield_shader()
+		_lucrehulk_hull_shield_mat.set_shader_parameter("shield_col", Color(0.22, 0.72, 1.0))
+		_lucrehulk_hull_shield_mat.set_shader_parameter("shield_strength", 1.0)
+		_lucrehulk_hull_shield_mat.set_shader_parameter("hit_flash", 0.0)
+		_lucrehulk_hull_shield_mat.set_shader_parameter("hex_scale", 0.042)
+		_lucrehulk_hull_shield_mat.set_shader_parameter("skin_offset", 0.14)
+		_lucrehulk_hull_shield_mat.set_shader_parameter("hit_wave_radius", 210.0)
+		_lucrehulk_hull_shield_mat.set_shader_parameter("has_hit_pos", 0.0)
+		var lh_stk: Array[Node] = [hull]
+		while not lh_stk.is_empty():
+			var lcur: Node = lh_stk.pop_back()
+			if lcur is MeshInstance3D:
+				var lmi: MeshInstance3D = lcur as MeshInstance3D
+				if lmi.mesh != null:
+					var l_skip: bool = false
+					for ls in range(lmi.mesh.get_surface_count()):
+						var lmat: Material = lmi.get_active_material(ls)
+						if lmat is StandardMaterial3D:
+							var lsm: StandardMaterial3D = lmat as StandardMaterial3D
+							if lsm.blend_mode == BaseMaterial3D.BLEND_MODE_ADD or lsm.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED:
+								l_skip = true
+								break
+					if not l_skip:
+						lmi.material_overlay = _lucrehulk_hull_shield_mat
+						_lucrehulk_hull_shield_meshes.append(lmi)
+			for lch in lcur.get_children():
+				lh_stk.append(lch)
 
 	# 2. Balanced low-key Episode I interior lighting (dramatic bronze pipes + warm core)
 	#    True Core Sphere center in Blender is (0, -3.0, -5.0) -> Godot (0, -18.0, +10.8) at L_SCALE=3.6
@@ -1322,12 +1474,19 @@ func build_flyable_lucrehulk(
 		root.add_child(sg)
 		sg.position = gs[2] as Vector3
 		sg.setup_shield_gen(str(gs[1]), "empire", 260.0, 42.0, vfx)
-		sg.core_destroyed.connect(func(g_name: String, _wp: Vector3):
+		sg.core_destroyed.connect(func(g_name: String, wp: Vector3):
 			_lucrehulk_shields_alive = maxi(0, _lucrehulk_shields_alive - 1)
 			if _lucrehulk_shields_alive == 0:
 				for b in _lucrehulk_barriers:
 					if is_instance_valid(b):
 						b.visible = false
+				_lucrehulk_shield_flash = 0.0
+				if _lucrehulk_hull_shield_mat != null:
+					_lucrehulk_hull_shield_mat.set_shader_parameter("shield_strength", 0.0)
+					_lucrehulk_hull_shield_mat.set_shader_parameter("hit_flash", 0.0)
+				for lmi in _lucrehulk_hull_shield_meshes:
+					if lmi != null and is_instance_valid(lmi):
+						lmi.material_overlay = null
 				if _lucrehulk_core != null and is_instance_valid(_lucrehulk_core):
 					_lucrehulk_core.set_shielded(false)
 					if vfx != null:
@@ -1336,6 +1495,12 @@ func build_flyable_lucrehulk(
 					_lucrehulk_perch_ctrl.set_lucrehulk_shields_down(true)
 				reactor_destroyed_notice.emit("SHIELDS DOWN! FLY INTO HANGAR BAY & DESTROY MAIN REACTOR!", Color(0.32, 1.0, 0.62))
 			else:
+				_lucrehulk_shield_flash = 1.0
+				if _lucrehulk_hull_shield_mat != null:
+					_lucrehulk_hull_shield_mat.set_shader_parameter("shield_strength", 0.5)
+					_lucrehulk_hull_shield_mat.set_shader_parameter("hit_flash", 1.0)
+					_lucrehulk_hull_shield_mat.set_shader_parameter("hit_pos_world", wp)
+					_lucrehulk_hull_shield_mat.set_shader_parameter("has_hit_pos", 1.0)
 				reactor_destroyed_notice.emit("%s DESTROYED (%d REMAINING)" % [g_name, _lucrehulk_shields_alive], Color(0.32, 0.88, 1.0))
 			objective_ticket_delta.emit("empire", 15)
 		)
@@ -2706,6 +2871,9 @@ func update_effects(delta: float, vfx: SpaceVFX, lens_fx: CockpitLensFX, player:
 			var yr: float = float(vd.get("yaw_rad", 0.0))
 			var stride := sin((_anim_t + ph) * 0.55) * 14.0
 			root_vd.position = bpos + Vector3(sin(yr), 0.0, cos(yr)) * stride
+	if _lucrehulk_shield_flash > 0.0 and _lucrehulk_hull_shield_mat != null:
+		_lucrehulk_shield_flash = maxf(0.0, _lucrehulk_shield_flash - dt / 0.45)
+		_lucrehulk_hull_shield_mat.set_shader_parameter("hit_flash", _lucrehulk_shield_flash)
 	# Enforce hexagonal hangar shield forcefields while dorsal Shield Generators remain intact
 	if _lucrehulk_root != null and is_instance_valid(_lucrehulk_root) and _lucrehulk_shields_alive > 0 and player != null and is_instance_valid(player):
 		var lp := _lucrehulk_root.global_transform.affine_inverse() * player.global_position
@@ -2718,6 +2886,11 @@ func update_effects(delta: float, vfx: SpaceVFX, lens_fx: CockpitLensFX, player:
 			player.global_position += push_world * (90.0 * dt + 28.0)
 			if _lucrehulk_notice_cd <= 0.0:
 				_lucrehulk_notice_cd = 1.6
+				_lucrehulk_shield_flash = 1.0
+				if _lucrehulk_hull_shield_mat != null:
+					_lucrehulk_hull_shield_mat.set_shader_parameter("hit_flash", 1.0)
+					_lucrehulk_hull_shield_mat.set_shader_parameter("hit_pos_world", player.global_position)
+					_lucrehulk_hull_shield_mat.set_shader_parameter("has_hit_pos", 1.0)
 				reactor_destroyed_notice.emit("HANGAR SHIELDS ACTIVE - DESTROY SHIELD GENERATORS FIRST!", Color(0.24, 0.88, 1.0))
 				FlightAudio.play_sfx("shield_hit", -6.0)
 				if vfx != null:

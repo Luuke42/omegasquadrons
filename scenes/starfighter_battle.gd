@@ -235,6 +235,7 @@ var _geo_laats: Array[Dictionary] = []
 var _geo_hailfires: Array[Dictionary] = []
 var _geo_attes: Array[Vector3] = []
 var _geo_spiders: Array[Vector3] = []
+var _geo_walkers: Array[Node3D] = []
 var _geo_vultures: Array[Dictionary] = []
 var _geo_live_missiles: Array[Dictionary] = []
 var _geo_battle_t: float = 0.0
@@ -642,21 +643,13 @@ func _ready() -> void:
 
 	_hud = FlightHUD.new()
 	add_child(_hud)
-	_hud.open_hangar.connect(func():
-		NetClient.disconnect_room()
-		SquadronState.mp_rotating_mode = false
-		SquadronState.mp_online_match = false
-		SquadronState.go_to("res://scenes/main_menu.tscn")
-	)
-	_hud.open_galaxy_map.connect(func():
-		NetClient.disconnect_room()
-		SquadronState.mp_rotating_mode = false
-		SquadronState.mp_online_match = false
-		SquadronState.go_to("res://scenes/main_menu.tscn")
-	)
+	_hud.open_hangar.connect(_return_to_main_menu)
+	_hud.open_galaxy_map.connect(_return_to_main_menu)
 	_hud.ability_clicked.connect(func(slot: int): _player.trigger_ability(slot))
 	_hud.pause_toggled.connect(_on_pause_toggled)
 	_hud.next_map_requested.connect(_rotate_to_next_map)
+	if _hud.has_signal("rematch_requested"):
+		_hud.rematch_requested.connect(_restart_current_battle)
 	_hud.settings_changed.connect(func():
 		if _player != null:
 			_player.set_atmo_bank_enabled(not bool(_theater.get("orbital", false)))
@@ -726,6 +719,8 @@ func _ready() -> void:
 	_player.hud_notice.connect(func(msg: String, col: Color, dur: float): _hud.show_notice(msg, col, dur))
 	_player.bolt_emitted.connect(_on_player_bolt_emitted)
 	_player.tow_cable_requested.connect(_on_tow_cable_requested)
+	if _player.has_signal("hud_visibility_toggle_requested"):
+		_player.connect("hud_visibility_toggle_requested", func(): _on_hud_visibility_toggle_requested(_hud))
 	_vfx.register_target(_player)
 
 	_vulture_perches = VulturePerchController.new()
@@ -833,6 +828,8 @@ func _setup_splitscreen_player2_and_viewports(tid_m: String) -> void:
 	_player2.hud_notice.connect(func(msg: String, col: Color, dur: float):
 		if _hud2 != null: _hud2.show_notice(msg, col, dur)
 	)
+	if _player2.has_signal("hud_visibility_toggle_requested"):
+		_player2.connect("hud_visibility_toggle_requested", func(): _on_hud_visibility_toggle_requested(_hud2))
 	_vfx.register_target(_player2)
 
 	if is_vs:
@@ -1836,6 +1833,7 @@ func _build_theater_world() -> void:
 			_geo_hailfires.clear()
 			_geo_attes.clear()
 			_geo_spiders.clear()
+			_geo_walkers.clear()
 			_geo_vultures.clear()
 			_geo_live_missiles.clear()
 			_geo_battle_t = 0.0
@@ -1885,24 +1883,42 @@ func _build_theater_world() -> void:
 			# 4 blazing cyan SPHA-T artillery beams striking & live-tracking the Core Ship lower hemisphere
 			_build_geonosis_core_takedown(core_pos)
 
-			# 6 Republic AT-TE Walkers marching across the red desert plain
+			var p_fac_geo: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
+			var geo_ground_cb := Callable(self, "_sample_geonosis_canyon_y")
+
+			# 6 Live Articulated Republic AT-TE Walkers marching across the red desert plain
 			var atte_specs: Array = [
-				[Vector3(-185.0, -96.0, -85.0), 42.0, 18.0],
-				[Vector3(-95.0, -98.0, -140.0), 38.0, -12.0],
-				[Vector3(88.0, -98.0, -155.0), 40.0, 24.0],
-				[Vector3(195.0, -95.0, -120.0), 44.0, -16.0],
-				[Vector3(-140.0, -94.0, -295.0), 42.0, 8.0],
-				[Vector3(165.0, -94.0, -310.0), 40.0, -22.0],
+				[Vector3(-185.0, -96.0, -85.0), Vector3(-160.0, -96.0, -210.0), 168.0],
+				[Vector3(-95.0, -98.0, -140.0), Vector3(-78.0, -98.0, -265.0), 174.0],
+				[Vector3(88.0, -98.0, -155.0), Vector3(70.0, -98.0, -280.0), -172.0],
+				[Vector3(195.0, -95.0, -120.0), Vector3(172.0, -95.0, -245.0), -166.0],
+				[Vector3(-140.0, -94.0, -295.0), Vector3(-115.0, -94.0, -415.0), 170.0],
+				[Vector3(165.0, -94.0, -310.0), Vector3(142.0, -94.0, -430.0), -170.0],
 			]
-			for at_s in atte_specs:
-				var atte := ShipCatalog.instantiate_glb("res://assets/fotg/atte.glb", float(at_s[1]), float(at_s[2]))
-				atte.position = at_s[0]
-				_surface_root.add_child(atte)
-				var ap: Vector3 = at_s[0]
+			for ai in range(atte_specs.size()):
+				var at_s: Array = atte_specs[ai]
+				var ap: Vector3 = at_s[0] as Vector3
+				var ap_end: Vector3 = at_s[1] as Vector3
+				var atte_w := SCARIF_WALKER_SCR.new() as Node3D
+				var awps: Array[Vector3] = [ap, ap_end]
+				_surface_root.add_child(atte_w)
+				var atte_tgts: Array[Node3D] = _enemy_units if p_fac_geo != "empire" else _ally_units
+				atte_w.call("setup", "atte", "REPUBLIC AT-TE %d" % (ai + 1), "alliance", awps, deg_to_rad(float(at_s[2])), 40 + ai, _vfx, geo_ground_cb, -999.0, Callable(), atte_tgts, _player, SquadronState.explorer_mode)
+				atte_w.call("set_ground_bombard_target", core_pos)
+				if p_fac_geo == "empire":
+					atte_w.connect("destroyed", Callable(self, "_on_ground_unit_destroyed"))
+					_enemy_units.append(atte_w)
+					_radar_contacts.append({"node": atte_w, "team": "enemy"})
+				else:
+					_ally_units.append(atte_w)
+					_radar_contacts.append({"node": atte_w, "team": "ally"})
+				_vfx.register_target(atte_w)
+				_geo_walkers.append(atte_w)
 				_geo_attes.append(ap)
 				_vfx.fire_bolt(ap + Vector3(0.0, 14.0, -16.0), Vector3(randf_range(-0.22, 0.22), 0.10, -1.0).normalized(), 260.0, Color(0.24, 0.72, 1.0), 2.5, 1.6, "alliance", 0.0, false)
 
-			# 7 CIS Hailfire Droid wheel-tanks charging & firing upward curving white-smoke missiles
+			# 7 CIS Hailfire Droid wheel-tanks with spinning slanted spoked hoop wheels + smoke missiles
+			var hf_glb := "res://assets/fotg/hailfire_rigged.glb" if ResourceLoader.exists("res://assets/fotg/hailfire_rigged.glb") else "res://assets/fotg/hailfire.glb"
 			var hf_specs: Array = [
 				[Vector3(-118.0, -102.0, 85.0), 26.0, 162.0],
 				[Vector3(112.0, -102.0, 72.0), 28.0, -158.0],
@@ -1914,14 +1930,26 @@ func _build_theater_world() -> void:
 			]
 			for hfi in range(hf_specs.size()):
 				var hf_s: Array = hf_specs[hfi]
-				var hf := ShipCatalog.instantiate_glb("res://assets/fotg/hailfire.glb", float(hf_s[1]), float(hf_s[2]))
+				var hf_ext: float = float(hf_s[1])
+				var hf := ShipCatalog.instantiate_glb(hf_glb, hf_ext, float(hf_s[2]))
 				hf.name = "GeoDynamicHailfire_%d" % hfi
-				var h_pos: Vector3 = hf_s[0]
+				var h_pos: Vector3 = hf_s[0] as Vector3
 				hf.position = h_pos
 				_surface_root.add_child(hf)
 				var h_yaw := deg_to_rad(float(hf_s[2]))
+				var hf_l_spin := hf.find_child("hf_left_spin", true, false) as Node3D
+				var hf_r_spin := hf.find_child("hf_right_spin", true, false) as Node3D
+				var hf_chassis := hf.find_child("hf_chassis", true, false) as Node3D
+				var hf_rack := hf.find_child("hf_rack_pivot", true, false) as Node3D
+				var wheel_r := maxf(2.0, 3.69 * (hf_ext / 8.51))
 				_geo_hailfires.append({
 					"node": hf,
+					"left_spin": hf_l_spin,
+					"right_spin": hf_r_spin,
+					"chassis": hf_chassis,
+					"rack": hf_rack,
+					"wheel_r": wheel_r,
+					"wheel_angle": float(hfi) * 0.7,
 					"base_pos": h_pos,
 					"dir": Vector3(sin(h_yaw), 0.0, cos(h_yaw)).normalized(),
 					"speed": 0.48 + float(hfi % 3) * 0.14,
@@ -1930,28 +1958,51 @@ func _build_theater_world() -> void:
 					"missile_cd": 0.8 + float(hfi) * 0.42,
 				})
 
-			# 5 CIS Homing Spider Droids & 5 Dwarf Spider Droids across the battlefield
+			# 5 Live Articulated CIS Homing Spider Droids & 5 Dwarf Spider Droids across the battlefield
 			var hs_pos: Array = [
 				Vector3(-145.0, -100.0, -60.0), Vector3(135.0, -100.0, -90.0),
 				Vector3(-35.0, -102.0, -195.0), Vector3(118.0, -99.0, -260.0),
 				Vector3(-92.0, -99.0, -340.0),
 			]
-			for hsp in hs_pos:
-				var hsd := ShipCatalog.instantiate_glb("res://assets/fotg/homing_spider.glb", 26.0, randf_range(-30.0, 30.0))
-				hsd.position = hsp
-				_surface_root.add_child(hsd)
-				_geo_spiders.append(hsp as Vector3)
-				_vfx.fire_bolt((hsp as Vector3) + Vector3(0.0, 12.0, 6.0), Vector3(randf_range(-0.3, 0.3), 0.08, 1.0).normalized(), 240.0, Color(1.0, 0.18, 0.14), 2.4, 1.5, "empire", 0.0, false)
+			var spider_tgts: Array[Node3D] = _ally_units if p_fac_geo != "empire" else _enemy_units
+			for hsi in range(hs_pos.size()):
+				var hsp: Vector3 = hs_pos[hsi] as Vector3
+				var hsd_w := SCARIF_WALKER_SCR.new() as Node3D
+				var hwps: Array[Vector3] = [hsp, hsp + Vector3(randf_range(-42.0, 42.0), 0.0, 95.0)]
+				_surface_root.add_child(hsd_w)
+				hsd_w.call("setup", "homing_spider", "OG-9 HOMING SPIDER %d" % (hsi + 1), "empire", hwps, randf_range(-0.45, 0.45), 60 + hsi, _vfx, geo_ground_cb, -999.0, Callable(), spider_tgts, _player, SquadronState.explorer_mode)
+				if p_fac_geo != "empire":
+					hsd_w.connect("destroyed", Callable(self, "_on_ground_unit_destroyed"))
+					_enemy_units.append(hsd_w)
+					_radar_contacts.append({"node": hsd_w, "team": "enemy"})
+				else:
+					_ally_units.append(hsd_w)
+					_radar_contacts.append({"node": hsd_w, "team": "ally"})
+				_vfx.register_target(hsd_w)
+				_geo_walkers.append(hsd_w)
+				_geo_spiders.append(hsp)
+				_vfx.fire_bolt(hsp + Vector3(0.0, 12.0, 6.0), Vector3(randf_range(-0.3, 0.3), 0.08, 1.0).normalized(), 240.0, Color(1.0, 0.18, 0.14), 2.4, 1.5, "empire", 0.0, false)
 			var ds_pos: Array = [
 				Vector3(-82.0, -106.0, 48.0), Vector3(68.0, -106.0, 32.0),
 				Vector3(-22.0, -107.0, -78.0), Vector3(44.0, -106.0, -132.0),
 				Vector3(-115.0, -105.0, -125.0),
 			]
-			for dsp in ds_pos:
-				var dsd := ShipCatalog.instantiate_glb("res://assets/fotg/dwarf_spider.glb", 12.0, randf_range(-40.0, 40.0))
-				dsd.position = dsp
-				_surface_root.add_child(dsd)
-				_geo_spiders.append(dsp as Vector3)
+			for dsi in range(ds_pos.size()):
+				var dsp: Vector3 = ds_pos[dsi] as Vector3
+				var dsd_w := SCARIF_WALKER_SCR.new() as Node3D
+				var dwps: Array[Vector3] = [dsp, dsp + Vector3(randf_range(-36.0, 36.0), 0.0, 75.0)]
+				_surface_root.add_child(dsd_w)
+				dsd_w.call("setup", "dwarf_spider", "DSD1 DWARF SPIDER %d" % (dsi + 1), "empire", dwps, randf_range(-0.55, 0.55), 80 + dsi, _vfx, geo_ground_cb, -999.0, Callable(), spider_tgts, _player, SquadronState.explorer_mode)
+				if p_fac_geo != "empire":
+					dsd_w.connect("destroyed", Callable(self, "_on_ground_unit_destroyed"))
+					_enemy_units.append(dsd_w)
+					_radar_contacts.append({"node": dsd_w, "team": "enemy"})
+				else:
+					_ally_units.append(dsd_w)
+					_radar_contacts.append({"node": dsd_w, "team": "ally"})
+				_vfx.register_target(dsd_w)
+				_geo_walkers.append(dsd_w)
+				_geo_spiders.append(dsp)
 
 			# 4 Patrolling 4-Legged Walking Vulture Droids on the Geonosis dusty plain
 			var geo_v_specs: Array = [
@@ -6311,27 +6362,52 @@ func _on_explosion_spawned(pos: Vector3, scale_val: float, col: Color) -> void:
 	var inten := clampf((1.0 - dist / 680.0) * scale_val * 0.28, 0.0, 0.72)
 	_lens_fx.trigger_flare(col, inten, Vector2(sp.x / sz.x, sp.y / sz.y), 0.36)
 
+func _return_to_main_menu() -> void:
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	FlightAudio.fade_out_music(0.4)
+	NetClient.disconnect_room()
+	SquadronState.mp_rotating_mode = false
+	SquadronState.mp_online_match = false
+	SquadronState.go_to("res://scenes/main_menu.tscn")
+
+func _restart_current_battle() -> void:
+	FlightAudio.fade_out_music(0.4)
+	SquadronState.go_to("res://scenes/starfighter_battle.tscn")
+
+func _on_hud_visibility_toggle_requested(target_hud: FlightHUD = null) -> void:
+	var h: FlightHUD = target_hud if target_hud != null else _hud
+	if h == null or not is_instance_valid(h):
+		return
+	if _round_over or h.is_pause_open() or h.is_respawn_picker_open():
+		return
+	var hidden_now: bool = h.toggle_cinematic_hud()
+	if h == _hud and _touch_controls != null:
+		_touch_controls.set_suppressed(hidden_now)
+	FlightAudio.play_sfx("ui_switch", -13.0)
+	if not hidden_now:
+		h.show_notice("HUD RESTORED  [L3 / F10]", Color(0.75, 0.94, 1.0), 1.4)
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode == KEY_ESCAPE:
+			if _round_over:
+				if _hud != null and _hud.is_intermission_open():
+					_return_to_main_menu()
+				elif _match_end_fly_t > 0.0:
+					_match_end_fly_t = 0.01
+				return
 			if _hud != null and _hud.is_respawn_picker_open():
 				return
 			_hud.set_pause_open(not _hud.is_pause_open())
 			return
 		elif event.physical_keycode == KEY_F10 and _hud != null:
-			var hide_now := not _hud.is_cinematic_hud_hidden()
-			_hud.set_cinematic_hud_hidden(hide_now)
-			if _touch_controls != null:
-				_touch_controls.set_suppressed(hide_now)
+			_on_hud_visibility_toggle_requested(_hud)
 			return
 		elif event.physical_keycode == KEY_F6 and SquadronState.mp_rotating_mode:
 			_rotate_to_next_map()
 			return
 	if event.is_action_pressed("galaxy_map") or event.is_action_pressed("hangar_return"):
-		NetClient.disconnect_room()
-		SquadronState.mp_rotating_mode = false
-		SquadronState.mp_online_match = false
-		SquadronState.go_to("res://scenes/main_menu.tscn")
+		_return_to_main_menu()
 
 func _on_pause_toggled(is_p: bool) -> void:
 	_paused = is_p
@@ -6503,11 +6579,13 @@ func _end_round(title_txt: String) -> void:
 	if _round_over:
 		return
 	_round_over = true
-	_intermission_t = 10.0
+	_intermission_t = 18.0
 	_match_end_title = title_txt
 	_match_end_fly_t = 3.0
 	_match_end_wiped = false
 	if _hud != null:
+		if _hud.is_pause_open():
+			_hud.set_pause_open(false)
 		if _hud.is_respawn_picker_open():
 			_hud.close_respawn_picker()
 		_hud.set_cinematic_hud_hidden(true)
@@ -7427,15 +7505,35 @@ func _update_geonosis_battle(delta: float) -> void:
 			var mid_c2 := p_now.lerp(tgt, 0.72) + Vector3(randf_range(-40.0, 40.0), -18.0, randf_range(-30.0, 30.0))
 			_spawn_geo_missile(p_now + Vector3(0.0, -3.0, 0.0), mid_c1, mid_c2, tgt, 0.0, 2.4)
 
-	# 3. Rolling / charging Hailfire Droids firing curving upward white-smoke missiles
+	# 3. Rolling / charging Hailfire Droids with live slanted spoked wheel rotation & smoke missiles
 	for hd in _geo_hailfires:
 		var hn: Node3D = hd["node"]
 		if not is_instance_valid(hn):
 			continue
 		var bp: Vector3 = hd["base_pos"]
 		var dv: Vector3 = hd["dir"]
-		var ph := _geo_battle_t * float(hd["speed"]) + float(hd["phase"])
-		hn.position = bp + dv * (sin(ph) * float(hd["amp"])) + Vector3(0.0, absf(sin(ph * 6.0)) * 0.85, 0.0)
+		var hspd: float = float(hd["speed"])
+		var hamp: float = float(hd["amp"])
+		var ph := _geo_battle_t * hspd + float(hd["phase"])
+		var inst_vel: float = cos(ph) * hamp * hspd
+		var wheel_r: float = float(hd.get("wheel_r", 10.0))
+		var w_ang: float = float(hd.get("wheel_angle", 0.0)) + (inst_vel / maxf(1.5, wheel_r)) * dt
+		hd["wheel_angle"] = w_ang
+		var l_spin: Node3D = hd.get("left_spin", null) as Node3D
+		var r_spin: Node3D = hd.get("right_spin", null) as Node3D
+		if l_spin != null and is_instance_valid(l_spin):
+			l_spin.rotation.x = w_ang
+		if r_spin != null and is_instance_valid(r_spin):
+			r_spin.rotation.x = w_ang
+		var ch_n: Node3D = hd.get("chassis", null) as Node3D
+		var moving_fac := clampf(absf(inst_vel) / 4.0, 0.0, 1.0)
+		if ch_n != null and is_instance_valid(ch_n):
+			ch_n.position.y = sin(w_ang * 2.0) * 0.028 * moving_fac
+			ch_n.rotation = Vector3(sin(w_ang * 0.7) * 0.014 * moving_fac, 0.0, sin(w_ang * 0.5) * 0.010 * moving_fac)
+		var rk_n: Node3D = hd.get("rack", null) as Node3D
+		if rk_n != null and is_instance_valid(rk_n):
+			rk_n.rotation.x = -0.18 + sin(ph * 1.4) * 0.08
+		hn.position = bp + dv * (sin(ph) * hamp) + Vector3(0.0, absf(sin(ph * 6.0)) * 0.45 * moving_fac, 0.0)
 		hd["missile_cd"] = float(hd["missile_cd"]) - dt
 		if float(hd["missile_cd"]) <= 0.0:
 			hd["missile_cd"] = randf_range(1.8, 3.4)
@@ -7473,16 +7571,27 @@ func _update_geonosis_battle(delta: float) -> void:
 			_redraw_geo_missile(m)
 		mi -= 1
 
-	# 6. Continuous staggered AT-TE blue vs Spider red ground fire & desert explosions
+	# 6. Continuous staggered live AT-TE blue vs Spider red ground fire & desert explosions
 	_geo_bolt_cd -= dt
 	if _geo_bolt_cd <= 0.0:
 		_geo_bolt_cd = randf_range(0.24, 0.46)
-		if not _geo_attes.is_empty():
-			var ap: Vector3 = _geo_attes[randi() % _geo_attes.size()]
-			_vfx.fire_bolt(ap + Vector3(0.0, 14.0, -14.0), Vector3(randf_range(-0.32, 0.32), randf_range(0.04, 0.16), -1.0).normalized(), 260.0, Color(0.24, 0.72, 1.0), 2.5, 1.6, "alliance", 0.0, false)
-		if not _geo_spiders.is_empty():
-			var sp: Vector3 = _geo_spiders[randi() % _geo_spiders.size()]
-			_vfx.fire_bolt(sp + Vector3(0.0, 12.0, 8.0), Vector3(randf_range(-0.36, 0.36), randf_range(0.02, 0.14), 1.0).normalized(), 240.0, Color(1.0, 0.18, 0.14), 2.4, 1.5, "empire", 0.0, false)
+		var live_attes: Array[Node3D] = []
+		var live_spiders: Array[Node3D] = []
+		for gw_n in _geo_walkers:
+			if is_instance_valid(gw_n) and bool(gw_n.get("alive")):
+				var wk := str(gw_n.get("walker_kind"))
+				if wk == "atte":
+					live_attes.append(gw_n)
+				elif wk == "homing_spider" or wk == "dwarf_spider":
+					live_spiders.append(gw_n)
+		if not live_attes.is_empty():
+			var aw: Node3D = live_attes[randi() % live_attes.size()]
+			var ap: Vector3 = aw.call("get_muzzle_world", 0.0) as Vector3
+			_vfx.fire_bolt(ap, Vector3(randf_range(-0.32, 0.32), randf_range(0.04, 0.16), -1.0).normalized(), 260.0, Color(0.24, 0.72, 1.0), 2.5, 1.6, "alliance", 0.0, false)
+		if not live_spiders.is_empty():
+			var sw: Node3D = live_spiders[randi() % live_spiders.size()]
+			var sp: Vector3 = sw.call("get_muzzle_world", 0.0) as Vector3
+			_vfx.fire_bolt(sp, Vector3(randf_range(-0.36, 0.36), randf_range(0.02, 0.14), 1.0).normalized(), 240.0, Color(1.0, 0.18, 0.14), 2.4, 1.5, "empire", 0.0, false)
 	_geo_expl_cd -= dt
 	if _geo_expl_cd <= 0.0:
 		_geo_expl_cd = randf_range(0.55, 1.15)
@@ -7744,14 +7853,25 @@ func _process(delta: float) -> void:
 				var reveal_cb := func():
 					if _player != null:
 						_player.set_paused(true)
-					_hud.set_intermission(true, _match_end_title, "NEXT MAP: %s IN %ds" % [next_n.to_upper(), maxi(0, int(ceilf(_intermission_t)))])
+					if _player2 != null:
+						_player2.set_paused(true)
+					Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+					var sub_im: String = ""
+					if SquadronState.mp_rotating_mode and NetClient.is_online():
+						sub_im = "NEXT BATTLE: %s IN %ds" % [next_n.to_upper(), maxi(0, int(ceilf(_intermission_t)))]
+					elif SquadronState.mp_rotating_mode:
+						sub_im = "NEXT BATTLE: %s  |  ALLIES %d - %d ENEMIES" % [next_n.to_upper(), _ally_tickets, _enemy_tickets]
+					else:
+						sub_im = "%s  |  ALLIES %d - %d ENEMIES" % [str(_theater["name"]).to_upper(), _ally_tickets, _enemy_tickets]
+					_hud.set_scoreboard_data(_collect_scoreboard_rows(), "ROUND SUMMARY  |  " + _match_end_title)
+					_hud.set_intermission(true, _match_end_title, sub_im)
 				if _sw_wipe != null:
 					_sw_wipe.play_wipe("diagonal", 0.90, reveal_cb)
 				else:
 					reveal_cb.call()
-		elif _match_end_wiped:
+		elif _match_end_wiped and SquadronState.mp_rotating_mode and NetClient.is_online():
 			_intermission_t -= delta
-			_hud.set_intermission(true, _match_end_title, "NEXT MAP: %s IN %ds" % [_get_next_map_name().to_upper(), maxi(0, int(ceilf(_intermission_t)))])
+			_hud.update_intermission_sub("NEXT BATTLE: %s IN %ds" % [_get_next_map_name().to_upper(), maxi(0, int(ceilf(_intermission_t)))])
 			if _intermission_t <= 0.0:
 				_rotate_to_next_map()
 				return
@@ -7767,7 +7887,7 @@ func _process(delta: float) -> void:
 		_hud.set_mp_banner("", "", "")
 
 	# Hold TAB for live 6v6 Scoreboard
-	var tab_now: bool = Input.is_key_pressed(KEY_TAB)
+	var tab_now: bool = (not _round_over) and Input.is_key_pressed(KEY_TAB)
 	if tab_now != _tab_held:
 		_tab_held = tab_now
 		_hud.set_scoreboard_open(_tab_held)
@@ -7803,7 +7923,7 @@ func _process(delta: float) -> void:
 		var now_s: bool = Input.is_joy_button_pressed(int(jid), JOY_BUTTON_START)
 		var prev_s: bool = bool(_pad_start_prev.get(jid, false))
 		_pad_start_prev[jid] = now_s
-		if now_s and not prev_s and _hud != null and not _hud.is_respawn_picker_open():
+		if now_s and not prev_s and _hud != null and not _round_over and not _hud.is_respawn_picker_open():
 			_hud.set_pause_open(not _hud.is_pause_open())
 			break
 
@@ -7817,6 +7937,83 @@ func _process(delta: float) -> void:
 	_sync_player_hud(_player, _hud, sub_txt, alive_subs)
 	if _player2 != null and _hud2 != null:
 		_sync_player_hud(_player2, _hud2, sub_txt, alive_subs)
+
+func _build_tactical_contacts_for_player(pl: PlayerStarfighter, alive_subs: Array) -> Array:
+	var out: Array = []
+	var seen: Dictionary = {}
+	var sub_ids: Dictionary = {}
+	for sub in alive_subs:
+		if sub != null and is_instance_valid(sub):
+			sub_ids[sub.get_instance_id()] = true
+	var pl_fac: String = pl.faction if pl != null else (SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance")
+	var p1_fac: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
+	var flip_team: bool = (pl_fac != p1_fac)
+
+	# 1. Include all valid _radar_contacts (capitals + registered fighters/units)
+	for rc in _radar_contacts:
+		if not (rc is Dictionary):
+			continue
+		var n: Node3D = (rc as Dictionary).get("node", null)
+		if n == null or not is_instance_valid(n) or n == pl:
+			continue
+		var nid: int = n.get_instance_id()
+		if seen.has(nid) or sub_ids.has(nid):
+			continue
+		if n.get("alive") != null and not bool(n.get("alive")):
+			continue
+		if n.get("is_hyperspace_exiting") != null and bool(n.get("is_hyperspace_exiting")):
+			continue
+		var t_raw: String = str((rc as Dictionary).get("team", "enemy"))
+		var t_out: String = t_raw
+		if t_raw != "capital":
+			var nfac_v: Variant = n.get("faction")
+			if nfac_v != null and not str(nfac_v).is_empty():
+				t_out = "ally" if str(nfac_v) == pl_fac else "enemy"
+			elif flip_team:
+				t_out = "ally" if t_raw == "enemy" else "enemy"
+		seen[nid] = true
+		out.append({"node": n, "team": t_out})
+
+	# 2. Ensure every living AI fighter / enemy / ally unit is also present
+	var unit_lists: Array = [
+		[_enemy_units, "ally" if flip_team else "enemy"],
+		[_ally_units, "enemy" if flip_team else "ally"],
+		[_all_bots, ""],
+	]
+	for entry in unit_lists:
+		var ulist: Array = entry[0] as Array
+		var def_team: String = str(entry[1])
+		for u in ulist:
+			if u == null or not is_instance_valid(u) or u == pl:
+				continue
+			if u is SquadronCapital:
+				continue
+			var uid: int = u.get_instance_id()
+			if seen.has(uid) or sub_ids.has(uid):
+				continue
+			if u.get("is_shield_gen") != null:
+				continue
+			if u.get("alive") != null and not bool(u.get("alive")):
+				continue
+			if u.get("is_hyperspace_exiting") != null and bool(u.get("is_hyperspace_exiting")):
+				continue
+			var t_u: String = def_team
+			var ufac_v: Variant = u.get("faction")
+			if ufac_v != null and not str(ufac_v).is_empty():
+				t_u = "ally" if str(ufac_v) == pl_fac else "enemy"
+			if t_u.is_empty():
+				continue
+			seen[uid] = true
+			out.append({"node": u, "team": t_u})
+
+	# 3. In splitscreen, ensure P1 is also visible as a contact on P2's HUD
+	if _player != null and is_instance_valid(_player) and _player != pl and _player.alive:
+		var p1_id: int = _player.get_instance_id()
+		if not seen.has(p1_id):
+			seen[p1_id] = true
+			out.append({"node": _player, "team": "ally" if _player.faction == pl_fac else "enemy"})
+
+	return out
 
 func _sync_player_hud(pl: PlayerStarfighter, hud: FlightHUD, sub_txt: String, alive_subs: Array) -> void:
 	if pl == null or hud == null:
@@ -7837,10 +8034,11 @@ func _sync_player_hud(pl: PlayerStarfighter, hud: FlightHUD, sub_txt: String, al
 	hud.set_tickets(_ally_tickets, _enemy_tickets, 100)
 	var lead_d: Dictionary = pl.get_lead_point(680.0)
 	var spd_f: float = clampf(pl.speed / maxf(1.0, pl.boost_speed), 0.0, 1.0)
+	var tactical_contacts: Array = _build_tactical_contacts_for_player(pl, alive_subs)
 	hud.set_tactical(
 		pl.get_active_camera(),
 		pl,
-		_radar_contacts,
+		tactical_contacts,
 		lead_d,
 		pl.locked_target,
 		pl.lock_progress,
@@ -7850,11 +8048,11 @@ func _sync_player_hud(pl: PlayerStarfighter, hud: FlightHUD, sub_txt: String, al
 		pl.boost_t > 0.0,
 		pl.get_fire_link_label()
 	)
-	pl.update_cockpit_diegetic_hud(_radar_contacts, spd_f, alt_lbl)
+	pl.update_cockpit_diegetic_hud(tactical_contacts, spd_f, alt_lbl)
 	if pl.vr_rig != null:
 		pl.vr_rig.update_telemetry(
 			pl,
-			_radar_contacts,
+			tactical_contacts,
 			pl.hull / pl.max_hull,
 			pl.shield / pl.max_shield,
 			spd_f,

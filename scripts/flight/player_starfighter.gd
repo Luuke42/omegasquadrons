@@ -19,13 +19,37 @@ signal hud_notice(msg: String, col: Color, dur: float)
 signal tow_cable_requested(player_node: Node3D)
 signal camera_mode_changed(mode_idx: int)
 signal respawn_choice_needed()
+signal hud_visibility_toggle_requested()
 
 const REAR_TURRET_SHIPS: Array[String] = [
-	"arc170", "ywing", "btlb_ywing", "falcon", "ghost",
+	"laat", "uwing", "ywing", "btlb_ywing", "arc170",
 	"lambda", "sentinel_shuttle", "nu_shuttle", "cis_shuttle", "t6_shuttle",
-	"yt2400", "vt49", "ebon_hawk", "moldycrow", "ravenclaw",
-	"punishing_one", "mist_hunter"
+	"tie_reaper", "falcon", "ghost", "yt2400", "vt49",
+	"ebon_hawk", "moldycrow", "ravenclaw", "punishing_one", "mist_hunter",
+	"vong_gunship", "fo_tie_sf"
 ]
+
+const DORSAL_TURRET_SHIPS: Array[String] = [
+	"ywing", "btlb_ywing", "falcon", "ghost", "yt2400",
+	"vt49", "ebon_hawk", "laat", "uwing", "moldycrow",
+	"ravenclaw", "punishing_one", "mist_hunter", "vong_gunship", "fo_tie_sf"
+]
+
+const CLOAK_SHIMMER_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_mix, depth_draw_never, cull_back;
+uniform vec3 cloak_col : source_color = vec3(0.28, 0.86, 1.0);
+uniform float pulse = 0.5;
+
+void fragment() {
+	float ndv = clamp(abs(dot(normalize(NORMAL), normalize(VIEW))), 0.0, 1.0);
+	float fres = pow(1.0 - ndv, 2.2);
+	float scan = 0.78 + 0.22 * sin(TIME * 14.0 + FRAGCOORD.y * 0.18);
+	float a = clamp((0.08 + fres * 0.46) * scan * (0.85 + 0.15 * pulse), 0.05, 0.58);
+	ALBEDO = cloak_col * (0.65 + fres * 1.65);
+	ALPHA = a;
+}
+"""
 
 const DIEGETIC_HUD_SCR := preload("res://scripts/flight/cockpit_diegetic_hud.gd")
 const LAYER_WORLD: int = 1
@@ -61,11 +85,14 @@ var player_index: int = 0
 var input_device: String = "auto" # "auto", "kbm", "kb2", "pad0", "pad1", "pad2", "pad3"
 var enable_engine_audio: bool = true
 var _external_cam_vp: Viewport = null
-var _pad_cam_prev: bool = false
+var _pad_dpad_up_prev: bool = false
+var _pad_dpad_down_prev: bool = false
+var _pad_dpad_left_prev: bool = false
+var _pad_dpad_right_prev: bool = false
+var _pad_l3_prev: bool = false
 var _pad_select_prev: bool = false
 var _pad_link_prev: bool = false
 var _pad_r3_prev: bool = false
-var _pad_light_prev: bool = false
 var _kbm_prev: Dictionary = {}
 var _kb2_prev: Dictionary = {}
 var ship_id: String = "xwing"
@@ -107,6 +134,7 @@ var _gear_sfx_played: bool = false
 var _rear_turret_cd: float = 0.65
 var _wing_trails: WingtipTrails = null
 var cloud_cover_density: float = 0.0
+var _base_cloud_cover_density: float = 0.0
 var tow_cable_active: bool = false
 var _desktop_cockpit: Node3D = null
 var _diegetic_hud: Node3D = null
@@ -175,6 +203,19 @@ var ability_slots: Array[String] = ["repair", "boost", "torpedo"]
 var ability_cd: Array[float] = [0.0, 0.0, 0.0]
 var boost_t: float = 0.0
 var rapid_fire_t: float = 0.0
+var _missile_ripple_left: int = 0
+var _missile_ripple_cd: float = 0.0
+var _missile_ripple_idx: int = 0
+var _cloak_t: float = 0.0
+var _cloak_active: bool = false
+var _cloak_pulse_cd: float = 0.0
+var _cloak_saved_mats: Array[Dictionary] = []
+var _cloak_mat: ShaderMaterial = null
+var _force_reflex_t: float = 0.0
+var _turret_overdrive_t: float = 0.0
+var _shield_overcharge_t: float = 0.0
+var _evade_jammer_t: float = 0.0
+var _jammer_pulse_cd: float = 0.0
 var fire_cd: float = 0.0
 var _pad_l1_prev: bool = false
 var _pad_r1_prev: bool = false
@@ -288,6 +329,7 @@ func setup(p_ship_id: String, p_faction: String, p_vfx: SpaceVFX) -> void:
 	for si in range(3):
 		ability_slots.append(str(raw_ab[si]))
 	rapid_fire_t = 0.0
+	_reset_ability_runtime_state()
 	speed = base_speed * throttle
 	max_hull = float(spec["hull"])
 	hull = max_hull
@@ -439,11 +481,14 @@ func set_input_device(dev_id: String) -> void:
 	_pad_l1_prev = false
 	_pad_r1_prev = false
 	_pad_y_prev = false
-	_pad_cam_prev = false
+	_pad_dpad_up_prev = false
+	_pad_dpad_down_prev = false
+	_pad_dpad_left_prev = false
+	_pad_dpad_right_prev = false
+	_pad_l3_prev = false
 	_pad_select_prev = false
 	_pad_link_prev = false
 	_pad_r3_prev = false
-	_pad_light_prev = false
 	_pad_chord_slot = -1
 	_pad_chord_timer = 0.0
 	_pad_chord_consumed = false
@@ -589,23 +634,38 @@ func set_atmosphere_feel(reentry: float, turb: float, slipstream: float) -> void
 	_dive_slipstream = clampf(slipstream, 0.0, 1.0)
 
 func set_cloud_cover_density(density: float) -> void:
-	cloud_cover_density = clampf(density, 0.0, 1.0)
+	_base_cloud_cover_density = clampf(density, 0.0, 1.0)
+	_refresh_effective_cloud_cover()
+
+func _refresh_effective_cloud_cover() -> void:
+	var stealth_cov: float = 0.96 if _cloak_active else (0.78 if _evade_jammer_t > 0.0 else 0.0)
+	cloud_cover_density = maxf(_base_cloud_cover_density, stealth_cov)
 	if _wing_trails != null:
-		_wing_trails.set_cloud_humidity(cloud_cover_density)
+		_wing_trails.set_cloud_humidity(_base_cloud_cover_density)
 
 func get_fire_link_label() -> String:
-	if barrel_count >= 4:
+	var eff_barrels: int = maxi(barrel_count, _cannon_markers.size())
+	if eff_barrels >= 4:
 		if fire_link_mode == 0: return "SINGLE"
 		if fire_link_mode == 1: return "DUAL"
-		return "QUAD"
-	return "SINGLE" if fire_link_mode == 0 else "DUAL"
+		return "QUAD" if eff_barrels == 4 else "ALL"
+	if eff_barrels >= 2:
+		return "SINGLE" if fire_link_mode == 0 else "LINKED"
+	return "SINGLE"
 
 func toggle_fire_link() -> void:
-	if barrel_count < 2:
+	var eff_barrels: int = maxi(barrel_count, _cannon_markers.size())
+	if eff_barrels < 2:
 		return
-	var max_modes := 3 if barrel_count >= 4 else 2
+	var max_modes := 3 if eff_barrels >= 4 else 2
 	fire_link_mode = (fire_link_mode + 1) % max_modes
 	FlightAudio.play_sfx("ui_switch", -11.0)
+	hud_notice.emit("FIRE MODE: " + get_fire_link_label(), Color(0.72, 0.92, 1.0), 1.4)
+
+func _has_foldable_combat_wings() -> bool:
+	if ShipCatalog.is_landing_only_wing_ship(ship_id):
+		return false
+	return not _wing_pivots.is_empty()
 
 func toggle_wings_fold() -> void:
 	if _vulture_anim != null:
@@ -616,19 +676,21 @@ func toggle_wings_fold() -> void:
 		if not hit.is_empty():
 			_enter_vulture_walker_mode(hit["position"] as Vector3, hit["normal"] as Vector3, hit.get("collider", null) as Node3D)
 			return
-		_wings_folded = not _wings_folded
-		FlightAudio.play_sfx("sfoils", -9.5)
+		_wings_folded = false
 		hud_notice.emit("APPROACH HULL OR GROUND TO LAND", Color(1.0, 0.80, 0.36), 1.8)
-		if _buzz_droids.size() > 0 or _buzz_missile_active:
-			shake_off_buzz_droids("wings")
 		return
 	if ShipCatalog.is_landing_only_wing_ship(ship_id):
+		_wings_folded = false
 		hud_notice.emit("WINGS FOLD ONLY WHEN LANDING", Color(0.84, 0.92, 1.0), 1.6)
 		return
 	if _wing_pivots.is_empty():
 		return
 	_wings_folded = not _wings_folded
 	FlightAudio.play_sfx("sfoils", -9.5)
+	if _wings_folded:
+		hud_notice.emit("S-FOILS LOCKED (CLOSED - FASTER HEAT)", Color(1.0, 0.72, 0.28), 1.8)
+	else:
+		hud_notice.emit("S-FOILS LOCKED IN ATTACK POSITION", Color(0.55, 0.92, 1.0), 1.6)
 	if _buzz_droids.size() > 0 or _buzz_missile_active:
 		shake_off_buzz_droids("wings")
 
@@ -866,9 +928,7 @@ func set_wings_folded_instant(folded: bool) -> void:
 		_vulture_anim.apply_pose(_wings_fold_t, _vulture_t, 0.0)
 
 func has_foldable_wings() -> bool:
-	if ShipCatalog.is_landing_only_wing_ship(ship_id):
-		return false
-	return (not _wing_pivots.is_empty()) or (_vulture_anim != null)
+	return _has_foldable_combat_wings() or (_vulture_anim != null)
 
 func is_free_orbit_active() -> bool:
 	return _free_orbit_active
@@ -1000,12 +1060,10 @@ func _update_wing_fold(delta: float) -> void:
 		return
 	if _vulture_anim != null:
 		_vulture_t += delta
-		var want_v: bool = _wings_folded and (boost_t <= 0.0)
-		if want_v != _wings_want_prev:
-			_wings_want_prev = want_v
-			FlightAudio.play_sfx("sfoils", -9.5)
-		var v_tgt: float = 1.0 if want_v else 0.0
-		_wings_fold_t = lerpf(_wings_fold_t, v_tgt, 1.0 - exp(-5.6 * delta))
+		# Droid walkers NEVER fold wings in flight or during boost (landing/walker mode only)
+		_wings_folded = false
+		_wings_want_prev = false
+		_wings_fold_t = lerpf(_wings_fold_t, 0.0, 1.0 - exp(-5.6 * delta))
 		_vulture_anim.apply_pose(_wings_fold_t, _vulture_t, 0.0)
 		return
 	if _wing_pivots.is_empty():
@@ -1520,25 +1578,348 @@ func _update_buzz_visuals_and_debris(delta: float, apply_dmg: bool) -> void:
 		if _buzz_next_timer <= 0.0:
 			trigger_buzz_droid_attack(false, false)
 
+func _reset_ability_runtime_state() -> void:
+	_end_cloak(false)
+	_missile_ripple_left = 0
+	_missile_ripple_cd = 0.0
+	_missile_ripple_idx = 0
+	_cloak_t = 0.0
+	_cloak_pulse_cd = 0.0
+	_force_reflex_t = 0.0
+	_turret_overdrive_t = 0.0
+	_shield_overcharge_t = 0.0
+	_evade_jammer_t = 0.0
+	_jammer_pulse_cd = 0.0
+	_refresh_effective_cloud_cover()
+
+func _get_all_combat_targets() -> Array[Node3D]:
+	var out: Array[Node3D] = []
+	var seen: Dictionary = {}
+	for t in _targets_ref:
+		if t != null and is_instance_valid(t) and t != self:
+			var iid: int = t.get_instance_id()
+			if not seen.has(iid):
+				seen[iid] = true
+				out.append(t)
+	if _vfx != null:
+		var v_tgts: Variant = _vfx.get("_targets")
+		if v_tgts is Array:
+			for vt in (v_tgts as Array):
+				if vt is Node3D and is_instance_valid(vt) and vt != self:
+					var vn: Node3D = vt as Node3D
+					var iid2: int = vn.get_instance_id()
+					if not seen.has(iid2):
+						seen[iid2] = true
+						out.append(vn)
+	return out
+
+func _gather_forward_enemies(max_dist: float, max_ang: float) -> Array[Node3D]:
+	var fwd: Vector3 = -global_transform.basis.z
+	var scored: Array[Dictionary] = []
+	var lock_valid: bool = (locked_target != null and is_instance_valid(locked_target) and bool(locked_target.get("alive")) and str(locked_target.get("faction")) != faction)
+	for t in _get_all_combat_targets():
+		if not bool(t.get("alive")):
+			continue
+		if str(t.get("faction")) == faction:
+			continue
+		if not t.has_method("apply_hit"):
+			continue
+		var rel: Vector3 = t.global_position - global_position
+		var dist: float = rel.length()
+		if dist < 24.0 or dist > max_dist:
+			continue
+		var ang: float = fwd.angle_to(rel.normalized())
+		if ang > max_ang and t != locked_target:
+			continue
+		var score: float = ang * 1300.0 + dist * 0.24
+		if lock_valid and t == locked_target:
+			score -= 2400.0
+		scored.append({"node": t, "score": score})
+	scored.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["score"]) < float(b["score"]))
+	var out: Array[Node3D] = []
+	for item in scored:
+		out.append(item["node"] as Node3D)
+	return out
+
+func _find_nearest_forward_enemy(max_dist: float, max_ang: float) -> Node3D:
+	var list: Array[Node3D] = _gather_forward_enemies(max_dist, max_ang)
+	return list[0] if not list.is_empty() else null
+
+func _fire_one_ripple_rocket() -> void:
+	if _vfx == null or not alive:
+		return
+	var fwd: Vector3 = -global_transform.basis.z
+	var ship_right: Vector3 = global_transform.basis.x
+	var ship_up: Vector3 = global_transform.basis.y
+	var side: float = -1.0 if (_missile_ripple_idx % 2 == 0) else 1.0
+	var port_pos: Vector3 = global_position + fwd * (_extent * 0.36) + ship_right * (side * _extent * 0.30) - ship_up * (_extent * 0.06)
+	if _torpedo_markers.size() >= 2:
+		var tm: Marker3D = _torpedo_markers[_missile_ripple_idx % _torpedo_markers.size()]
+		if is_instance_valid(tm):
+			port_pos = tm.global_position
+	var tgt: Node3D = null
+	if locked_target != null and is_instance_valid(locked_target) and bool(locked_target.get("alive")) and str(locked_target.get("faction")) != faction:
+		tgt = locked_target
+	else:
+		tgt = _find_nearest_forward_enemy(1850.0, 0.72)
+	var launch_dir: Vector3 = (fwd + ship_right * (side * 0.06) + ship_up * 0.03).normalized()
+	var rocket_col := Color(1.0, 0.56, 0.18)
+	_vfx.fire_torpedo(port_pos, launch_dir, 415.0, rocket_col, faction, 62.0, true, tgt, "concussion")
+	_vfx.spawn_muzzle_flash(self, to_local(port_pos), rocket_col, clampf(_extent * 0.065, 0.55, 1.15))
+	add_camera_shake(0.11)
+	FlightAudio.play_sfx("torpedo", -10.0)
+	_missile_ripple_idx += 1
+
+func _fire_cluster_missiles() -> void:
+	if _vfx == null:
+		return
+	var fwd: Vector3 = -global_transform.basis.z
+	var ship_right: Vector3 = global_transform.basis.x
+	var ship_up: Vector3 = global_transform.basis.y
+	var targets: Array[Node3D] = _gather_forward_enemies(1950.0, 0.80)
+	var cluster_col := Color(1.0, 0.74, 0.24)
+	for mi in range(8):
+		var ang: float = (float(mi) / 8.0) * TAU + 0.3927
+		var ca: float = cos(ang)
+		var sa: float = sin(ang)
+		var port_pos: Vector3 = global_position + fwd * (_extent * 0.38) + ship_right * (ca * _extent * 0.28) + ship_up * (sa * _extent * 0.16)
+		var fan_dir: Vector3 = (fwd + ship_right * (ca * 0.28) + ship_up * (sa * 0.20)).normalized()
+		var tgt: Node3D = null
+		if not targets.is_empty():
+			tgt = targets[mi % mini(targets.size(), 8)]
+		var spd: float = 375.0 + float(mi % 3) * 14.0
+		_vfx.fire_torpedo(port_pos, fan_dir, spd, cluster_col, faction, 46.0, true, tgt, "concussion")
+	_vfx.spawn_muzzle_flash(self, Vector3(0.0, 0.0, -_extent * 0.42), cluster_col, clampf(_extent * 0.10, 0.9, 1.6))
+	add_camera_shake(0.36)
+	punch_fov(3.0)
+	FlightAudio.play_sfx("torpedo", -6.5)
+	hud_notice.emit("CLUSTER MISSILES x8 LAUNCHED", Color(1.0, 0.78, 0.28), 2.0)
+
+func _fire_ion_cannon_burst() -> void:
+	if _vfx == null:
+		return
+	var fwd: Vector3 = -global_transform.basis.z
+	var ship_right: Vector3 = global_transform.basis.x
+	var ship_up: Vector3 = global_transform.basis.y
+	var ion_col := Color(0.20, 0.78, 1.0)
+	var bolt_spd: float = 760.0 + speed * 0.45
+	var tgt: Node3D = null
+	if locked_target != null and is_instance_valid(locked_target) and bool(locked_target.get("alive")) and str(locked_target.get("faction")) != faction:
+		tgt = locked_target
+	else:
+		tgt = _find_nearest_forward_enemy(1600.0, 0.26)
+	var aim_pt: Vector3 = Vector3.ZERO
+	var has_aim_pt: bool = false
+	var soft_homing: Node3D = null
+	var ion_dmg: float = 52.0
+	if tgt != null:
+		var dist: float = global_position.distance_to(tgt.global_position)
+		var tvel: Vector3 = tgt.get("velocity_world") if tgt.get("velocity_world") != null else Vector3.ZERO
+		var lead_pt: Vector3 = tgt.global_position + tvel * minf(dist / bolt_spd, 0.75)
+		var ang: float = fwd.angle_to((lead_pt - global_position).normalized())
+		if ang < 0.20:
+			aim_pt = lead_pt
+			has_aim_pt = true
+			if ang < 0.16:
+				soft_homing = tgt
+		var is_shielded: bool = bool(tgt.get("shields_up")) or bool(tgt.get("shielded")) or (tgt.get("shield") != null and float(tgt.get("shield")) > 0.0)
+		if is_shielded:
+			ion_dmg = 82.0
+	var offsets: Array[Vector3] = [
+		Vector3(-0.24, 0.08, -0.44),
+		Vector3(0.24, 0.08, -0.44),
+		Vector3(-0.18, -0.08, -0.48),
+		Vector3(0.18, -0.08, -0.48),
+	]
+	for bi in range(4):
+		var muzzle: Vector3 = global_position + ship_right * (offsets[bi].x * _extent) + ship_up * (offsets[bi].y * _extent) + fwd * (-offsets[bi].z * _extent)
+		var cm_node: Marker3D = null
+		if not _cannon_markers.is_empty():
+			cm_node = _cannon_markers[bi % _cannon_markers.size()]
+			if is_instance_valid(cm_node):
+				muzzle = cm_node.global_position + ship_up * ((0.05 if bi < 2 else -0.05) * _extent)
+		var shot_dir: Vector3 = ((aim_pt - muzzle).normalized()) if has_aim_pt else fwd
+		_vfx.fire_bolt(muzzle, shot_dir, bolt_spd, ion_col, 1.55, 1.65, faction, ion_dmg, true, soft_homing)
+		_vfx.spawn_muzzle_flash(self, to_local(muzzle), ion_col, clampf(_extent / 11.0, 0.85, 1.55))
+		bolt_emitted.emit(muzzle, shot_dir, ion_col)
+	_recoil = 0.30
+	_ck_muzzle_col = ion_col
+	_ck_muzzle_flash = 1.0
+	if vr_rig != null:
+		vr_rig.trigger_muzzle_flash(ion_col)
+	add_camera_shake(0.22)
+	FlightAudio.play_sfx("shield_hit", -8.0)
+	FlightAudio.play_laser(ship_id, -9.5)
+	hud_notice.emit("ION CANNON BURST", Color(0.28, 0.84, 1.0), 1.6)
+
+func _apply_cloak_materials_recursive(node: Node) -> void:
+	if node == null:
+		return
+	if node is MeshInstance3D:
+		var mi: MeshInstance3D = node as MeshInstance3D
+		_cloak_saved_mats.append({"node": mi, "mat": mi.material_override})
+		mi.material_override = _cloak_mat
+	for ch in node.get_children():
+		_apply_cloak_materials_recursive(ch)
+
+func _start_cloak(dur: float) -> void:
+	if _cloak_mat == null:
+		var csh := Shader.new()
+		csh.code = CLOAK_SHIMMER_SHADER
+		_cloak_mat = ShaderMaterial.new()
+		_cloak_mat.shader = csh
+		_cloak_mat.set_shader_parameter("cloak_col", Color(0.28, 0.86, 1.0))
+		_cloak_mat.set_shader_parameter("pulse", 0.5)
+	if not _cloak_active:
+		_cloak_saved_mats.clear()
+		if _model != null and is_instance_valid(_model):
+			_apply_cloak_materials_recursive(_model)
+	_cloak_active = true
+	_cloak_t = dur
+	_cloak_pulse_cd = 0.0
+	if _eng_light != null and is_instance_valid(_eng_light):
+		_eng_light.visible = false
+	if _wing_trails != null and is_instance_valid(_wing_trails):
+		_wing_trails.clear_trails()
+	_break_enemy_locks_and_homing()
+	_refresh_effective_cloud_cover()
+	FlightAudio.play_sfx("sfoils", -8.5)
+	hud_notice.emit("CLOAKING DEVICE ENGAGED", Color(0.45, 0.94, 1.0), 2.0)
+
+func _end_cloak(show_notice: bool = false, broken_by_fire: bool = false) -> void:
+	var was_active: bool = _cloak_active
+	_cloak_active = false
+	_cloak_t = 0.0
+	for rec in _cloak_saved_mats:
+		var mi: MeshInstance3D = rec.get("node", null) as MeshInstance3D
+		if mi != null and is_instance_valid(mi):
+			mi.material_override = rec.get("mat", null) as Material
+	_cloak_saved_mats.clear()
+	if _eng_light != null and is_instance_valid(_eng_light):
+		_eng_light.visible = true
+	_refresh_effective_cloud_cover()
+	if was_active and show_notice:
+		FlightAudio.play_sfx("sfoils", -10.5)
+		var msg: String = "CLOAK BROKEN - WEAPONS FIRED" if broken_by_fire else "CLOAK DISENGAGED"
+		hud_notice.emit(msg, Color(0.68, 0.88, 1.0), 1.5)
+
+func _break_enemy_locks_and_homing() -> void:
+	for t in _get_all_combat_targets():
+		if str(t.get("faction")) == faction:
+			continue
+		if t.get("_current_target") == self:
+			t.set("_current_target", null)
+			if t.get("_chase_t") != null:
+				t.set("_chase_t", 0.0)
+			if str(t.get("_state")) == "chase":
+				t.set("_state", "patrol")
+			if t.get("_target_pick_t") != null:
+				t.set("_target_pick_t", maxf(float(t.get("_target_pick_t")), 2.6))
+	if _vfx != null:
+		var torps: Variant = _vfx.get("_torpedoes")
+		if torps is Array:
+			for tp in (torps as Array):
+				if tp is Dictionary and tp.get("homing", null) == self and str(tp.get("faction", "")) != faction:
+					tp["homing"] = null
+		var bolts: Variant = _vfx.get("_bolts")
+		if bolts is Array:
+			for b in (bolts as Array):
+				if b is Dictionary and b.get("homing", null) == self and str(b.get("faction", "")) != faction:
+					b["homing"] = null
+
+func _update_auto_turrets() -> void:
+	if _rear_turret_cd > 0.0 or _vfx == null or not alive or _vulture_walking or _cloak_active:
+		return
+	if not (ship_id in REAR_TURRET_SHIPS):
+		return
+	if bool(_vfx.get("player_neutral")):
+		return
+	var od_on: bool = _turret_overdrive_t > 0.0
+	var is_dorsal: bool = ship_id in DORSAL_TURRET_SHIPS
+	var max_range: float = 720.0 if od_on else (460.0 if is_dorsal else 480.0)
+	var fwd: Vector3 = -global_transform.basis.z
+	var tail_dir: Vector3 = global_transform.basis.z
+	var ship_up: Vector3 = global_transform.basis.y
+	var ship_right: Vector3 = global_transform.basis.x
+	var best_tgt: Node3D = null
+	var best_score: float = 1.0e20
+	var best_d: float = max_range
+	for t in _get_all_combat_targets():
+		if not bool(t.get("alive")):
+			continue
+		if str(t.get("faction")) == faction:
+			continue
+		if not t.has_method("apply_hit"):
+			continue
+		var rel: Vector3 = t.global_position - global_position
+		var dist: float = rel.length()
+		if dist < 20.0 or dist > max_range:
+			continue
+		var rel_n: Vector3 = rel / dist
+		var in_arc: bool = false
+		if is_dorsal:
+			in_arc = od_on or (rel_n.dot(ship_up) > -0.45) or (rel_n.dot(fwd) < 0.30)
+		else:
+			in_arc = (rel_n.dot(fwd) < 0.35)
+		if not in_arc:
+			continue
+		var hr: float = float(t.get("hit_radius")) if t.get("hit_radius") != null else 12.0
+		var score: float = dist + (360.0 if hr >= 65.0 else 0.0)
+		if score < best_score:
+			best_score = score
+			best_d = dist
+			best_tgt = t
+	if best_tgt == null:
+		return
+	_rear_turret_cd = 0.16 if od_on else 0.42
+	var mount_base: Vector3 = (global_position + ship_up * (_extent * 0.24) + tail_dir * (_extent * 0.06)) if is_dorsal else (global_position + tail_dir * (_extent * 0.42) + ship_up * (_extent * 0.14))
+	var tvel: Vector3 = best_tgt.get("velocity_world") if best_tgt.get("velocity_world") != null else Vector3.ZERO
+	var lead_pt: Vector3 = best_tgt.global_position + tvel * minf(best_d / 640.0, 0.85)
+	var is_ion_turret: bool = (ship_id == "ywing" or ship_id == "btlb_ywing")
+	var t_col: Color = Color(0.24, 0.84, 1.0) if is_ion_turret else laser_color.lerp(Color(1.0, 0.96, 0.82), 0.32 if od_on else 0.16)
+	var barrel_sep: float = maxf(0.45, _extent * 0.08)
+	for side in [-1.0, 1.0]:
+		var m_pos: Vector3 = mount_base + ship_right * (side * barrel_sep)
+		var b_dir: Vector3 = (lead_pt - m_pos).normalized()
+		_vfx.fire_bolt(m_pos, b_dir, 640.0, t_col, 1.28, 1.18, faction, 22.0, true)
+		_vfx.spawn_muzzle_flash(self, to_local(m_pos), t_col, clampf(_extent * 0.055, 0.45, 0.95))
+	FlightAudio.play_laser_3d(mount_base, ship_id, -9.5)
+
 func get_ability_hud_specs() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for slot in range(3):
 		var ab: String = ability_slots[slot]
 		if ab == "repair":
-			out.append({"label": "REPAIR", "max_cd": 14.0, "active": false, "accent": Color(0.28, 0.94, 0.56)})
+			out.append({"label": "REPAIR", "max_cd": 14.0, "active": false, "accent": Color(0.28, 0.94, 0.56), "icon_kind": "repair"})
 		elif ab == "boost":
 			var b_cd: float = 6.5 if ship_id == "awing" else 7.5
-			out.append({"label": "BOOST", "max_cd": b_cd, "active": boost_t > 0.0, "accent": Color(0.36, 0.88, 1.0)})
+			out.append({"label": "BOOST", "max_cd": b_cd, "active": boost_t > 0.0, "accent": Color(0.36, 0.88, 1.0), "icon_kind": "boost"})
 		elif ab == "rapid_fire":
-			out.append({"label": "RAPID", "max_cd": 13.0, "active": rapid_fire_t > 0.0, "accent": Color(1.0, 0.84, 0.28)})
+			out.append({"label": "RAPID", "max_cd": 13.0, "active": rapid_fire_t > 0.0, "accent": Color(1.0, 0.84, 0.28), "icon_kind": "rapid"})
 		elif ab == "seismic":
-			out.append({"label": "SEISMIC", "max_cd": 14.0, "active": false, "accent": Color(0.28, 0.90, 1.0)})
+			out.append({"label": "SEISMIC", "max_cd": 14.0, "active": false, "accent": Color(0.28, 0.90, 1.0), "icon_kind": "seismic"})
 		elif ab == "beam":
-			out.append({"label": "BEAM", "max_cd": 13.0, "active": false, "accent": Color(0.26, 1.0, 0.44)})
+			out.append({"label": "BEAM", "max_cd": 13.0, "active": false, "accent": Color(0.26, 1.0, 0.44), "icon_kind": "beam"})
 		elif ab == "tow_cable":
-			out.append({"label": "TOW CABLE", "max_cd": 2.0, "active": tow_cable_active, "accent": Color(1.0, 0.78, 0.28)})
+			out.append({"label": "TOW CABLE", "max_cd": 2.0, "active": tow_cable_active, "accent": Color(1.0, 0.78, 0.28), "icon_kind": "tow_cable"})
+		elif ab == "missile_ripple":
+			out.append({"label": "ROCKET SALVO", "max_cd": 11.0, "active": _missile_ripple_left > 0, "accent": Color(1.0, 0.54, 0.24), "icon_kind": "missile_ripple"})
+		elif ab == "cluster_missiles":
+			out.append({"label": "CLUSTER x8", "max_cd": 11.5, "active": false, "accent": Color(1.0, 0.74, 0.24), "icon_kind": "cluster_missiles"})
+		elif ab == "ion_cannon":
+			out.append({"label": "ION BLAST", "max_cd": 9.0, "active": false, "accent": Color(0.24, 0.80, 1.0), "icon_kind": "ion_cannon"})
+		elif ab == "cloak":
+			out.append({"label": "CLOAK", "max_cd": 16.0, "active": _cloak_active, "accent": Color(0.42, 0.92, 1.0), "icon_kind": "cloak"})
+		elif ab == "force_reflex":
+			out.append({"label": "FORCE", "max_cd": 14.0, "active": _force_reflex_t > 0.0, "accent": Color(0.56, 0.92, 1.0), "icon_kind": "force_reflex"})
+		elif ab == "turret_overdrive":
+			out.append({"label": "TURRET OD", "max_cd": 13.0, "active": _turret_overdrive_t > 0.0, "accent": Color(1.0, 0.66, 0.24), "icon_kind": "turret_overdrive"})
+		elif ab == "shield_overcharge":
+			out.append({"label": "SHIELD+", "max_cd": 13.5, "active": _shield_overcharge_t > 0.0, "accent": Color(0.28, 0.76, 1.0), "icon_kind": "shield_overcharge"})
+		elif ab == "evade_jammer":
+			out.append({"label": "JAMMER", "max_cd": 10.5, "active": _evade_jammer_t > 0.0, "accent": Color(0.86, 0.46, 1.0), "icon_kind": "evade_jammer"})
 		else:
-			out.append({"label": "TORPEDO", "max_cd": 8.5, "active": false, "accent": Color(1.0, 0.56, 0.34)})
+			out.append({"label": "TORPEDO", "max_cd": 8.5, "active": false, "accent": Color(1.0, 0.56, 0.34), "icon_kind": "torp"})
 	return out
 
 func trigger_ability(slot: int) -> void:
@@ -1557,6 +1938,8 @@ func trigger_ability(slot: int) -> void:
 		if _buzz_droids.size() > 0 or _buzz_missile_active:
 			shake_off_buzz_droids("boost")
 	elif ab == "torpedo":
+		if _cloak_active:
+			_end_cloak(true, true)
 		ability_cd[slot] = 8.5
 		if _vfx != null:
 			var fwd := -global_transform.basis.z
@@ -1576,7 +1959,7 @@ func trigger_ability(slot: int) -> void:
 	elif ab == "repair":
 		hull = minf(max_hull, hull + max_hull * 0.50)
 		_sync_hull_damage_visual(true)
-		shield = max_shield
+		shield = maxf(shield, max_shield)
 		overheated = false
 		weapon_heat = 0.0
 		ability_cd[slot] = 14.0
@@ -1588,6 +1971,8 @@ func trigger_ability(slot: int) -> void:
 		ability_cd[slot] = 13.0
 		FlightAudio.play_sfx("sfoils", -7.0)
 	elif ab == "seismic":
+		if _cloak_active:
+			_end_cloak(true, true)
 		ability_cd[slot] = 14.0
 		if _vfx != null:
 			var drop_p := global_position - global_transform.basis.y * (_extent * 0.35) + global_transform.basis.z * (_extent * 0.45)
@@ -1596,6 +1981,8 @@ func trigger_ability(slot: int) -> void:
 			add_camera_shake(0.55)
 			hud_notice.emit("SEISMIC CHARGE DEPLOYED", Color(0.36, 0.94, 1.0), 2.0)
 	elif ab == "beam":
+		if _cloak_active:
+			_end_cloak(true, true)
 		ability_cd[slot] = 13.0
 		if _vfx != null:
 			_vfx.fire_composite_beam(self, 2.2, faction, true)
@@ -1605,6 +1992,69 @@ func trigger_ability(slot: int) -> void:
 	elif ab == "tow_cable":
 		ability_cd[slot] = 1.6
 		tow_cable_requested.emit(self)
+	elif ab == "missile_ripple":
+		if _cloak_active:
+			_end_cloak(true, true)
+		ability_cd[slot] = 11.0
+		_missile_ripple_idx = 0
+		_fire_one_ripple_rocket()
+		_missile_ripple_left = 5
+		_missile_ripple_cd = 0.13
+		hud_notice.emit("ROCKET SALVO x6", Color(1.0, 0.62, 0.28), 1.8)
+	elif ab == "cluster_missiles":
+		if _cloak_active:
+			_end_cloak(true, true)
+		ability_cd[slot] = 11.5
+		_fire_cluster_missiles()
+	elif ab == "ion_cannon":
+		if _cloak_active:
+			_end_cloak(true, true)
+		ability_cd[slot] = 9.0
+		_fire_ion_cannon_burst()
+	elif ab == "cloak":
+		ability_cd[slot] = 16.0
+		_start_cloak(5.5)
+	elif ab == "force_reflex":
+		ability_cd[slot] = 14.0
+		_force_reflex_t = 4.5
+		weapon_heat = 0.0
+		overheated = false
+		_ck_alert_col = Color(0.46, 0.92, 1.0)
+		_ck_alert_flash = 0.65
+		punch_fov(3.5)
+		FlightAudio.play_sfx("repair", -9.5)
+		trigger_astromech_alert()
+		hud_notice.emit("FORCE REFLEX ACTIVE", Color(0.58, 0.94, 1.0), 1.8)
+	elif ab == "turret_overdrive":
+		ability_cd[slot] = 13.0
+		_turret_overdrive_t = 6.5
+		_rear_turret_cd = 0.0
+		add_camera_shake(0.16)
+		FlightAudio.play_sfx("sfoils", -7.5)
+		hud_notice.emit("AUTO-TURRET OVERDRIVE", Color(1.0, 0.72, 0.28), 2.0)
+	elif ab == "shield_overcharge":
+		ability_cd[slot] = 13.5
+		var cap_base: float = maxf(max_shield, 60.0)
+		shield = minf(cap_base * 1.35, shield + cap_base * 0.60)
+		_shield_overcharge_t = 6.0
+		_shield_regen_delay = 0.0
+		_ck_alert_col = Color(0.26, 0.86, 1.0)
+		_ck_alert_flash = 0.85
+		FlightAudio.play_sfx("repair", -8.0)
+		hud_notice.emit("SHIELDS OVERCHARGED", Color(0.32, 0.84, 1.0), 1.8)
+	elif ab == "evade_jammer":
+		ability_cd[slot] = 10.5
+		_evade_jammer_t = 3.5
+		_jammer_pulse_cd = 0.45
+		speed = maxf(speed, base_speed * 1.28)
+		_break_enemy_locks_and_homing()
+		_refresh_effective_cloud_cover()
+		add_camera_shake(0.20)
+		punch_fov(4.5)
+		FlightAudio.play_sfx("afterburner", -9.0)
+		if _buzz_droids.size() > 0 or _buzz_missile_active:
+			shake_off_buzz_droids("boost")
+		hud_notice.emit("ECM JAMMER - EVASIVE SURGE", Color(0.88, 0.56, 1.0), 1.8)
 
 func deflect_velocity_from_normal(push_normal: Vector3) -> void:
 	if not alive or _vulture_walking:
@@ -2119,6 +2569,8 @@ func _trigger_death() -> void:
 	_walk_head_yaw = 0.0
 	aim_stick = Vector2.ZERO
 	boost_t = 0.0
+	rapid_fire_t = 0.0
+	_reset_ability_runtime_state()
 	if _model != null:
 		_model.visible = false
 	if _desktop_cockpit != null:
@@ -2153,6 +2605,7 @@ func respawn_as_ship(new_ship_id: String) -> void:
 	_walk_head_yaw = 0.0
 	_death_wreck = null
 	if target_sid != ship_id:
+		_reset_ability_runtime_state()
 		_clear_buzz_state()
 		var had_vr_rig: bool = (vr_rig != null)
 		if had_vr_rig:
@@ -2305,6 +2758,7 @@ func respawn_as_ship(new_ship_id: String) -> void:
 
 func _do_respawn() -> void:
 	alive = true
+	_reset_ability_runtime_state()
 	_respawn_choice_emitted = false
 	_vulture_walking = false
 	_walk_surface_body = null
@@ -2458,10 +2912,10 @@ func _update_target_lock(delta: float) -> void:
 		lock_progress = 0.0
 		_lock_was_ready = false
 	if locked_target != null:
-		lock_progress = minf(1.0, lock_progress + delta * 1.35)
+		var lock_rate: float = 1.35 * (2.5 if _force_reflex_t > 0.0 else 1.0)
+		lock_progress = minf(1.0, lock_progress + delta * lock_rate)
 		if lock_progress >= 1.0 and not _lock_was_ready:
 			_lock_was_ready = true
-			FlightAudio.play_sfx("lock", -9.5)
 	else:
 		lock_progress = 0.0
 		_lock_was_ready = false
@@ -2602,14 +3056,43 @@ func _process(raw_delta: float) -> void:
 	_rear_turret_cd = maxf(0.0, _rear_turret_cd - delta)
 	boost_t = maxf(0.0, boost_t - delta)
 	rapid_fire_t = maxf(0.0, rapid_fire_t - delta)
+	_force_reflex_t = maxf(0.0, _force_reflex_t - delta)
+	_turret_overdrive_t = maxf(0.0, _turret_overdrive_t - delta)
+	_shield_overcharge_t = maxf(0.0, _shield_overcharge_t - delta)
+	if _evade_jammer_t > 0.0:
+		_evade_jammer_t = maxf(0.0, _evade_jammer_t - delta)
+		_jammer_pulse_cd -= delta
+		if _jammer_pulse_cd <= 0.0:
+			_jammer_pulse_cd = 0.45
+			_break_enemy_locks_and_homing()
+		if _evade_jammer_t <= 0.0:
+			_refresh_effective_cloud_cover()
+	if _cloak_active:
+		_cloak_t = maxf(0.0, _cloak_t - delta)
+		if _cloak_mat != null:
+			_cloak_mat.set_shader_parameter("pulse", 0.5 + 0.5 * sin(_elapsed * 6.0))
+		_cloak_pulse_cd -= delta
+		if _cloak_pulse_cd <= 0.0:
+			_cloak_pulse_cd = 0.40
+			_break_enemy_locks_and_homing()
+		if _cloak_t <= 0.0:
+			_end_cloak(true, false)
+	if _missile_ripple_left > 0:
+		_missile_ripple_cd -= delta
+		if _missile_ripple_cd <= 0.0:
+			_fire_one_ripple_rocket()
+			_missile_ripple_left -= 1
+			_missile_ripple_cd = 0.13
 	fire_cd = maxf(0.0, fire_cd - delta)
 	_recoil = maxf(0.0, _recoil - delta * 6.0)
 	_shield_regen_delay = maxf(0.0, _shield_regen_delay - delta)
 	if _shield_regen_delay <= 0.0 and shield < max_shield:
 		shield = minf(max_shield, shield + delta * 14.0)
+	elif _shield_overcharge_t <= 0.0 and shield > max_shield:
+		shield = maxf(max_shield, shield - maxf(12.0, max_shield * 0.12) * delta)
 
 	# Weapon heat cooling
-	var cool_rate := 0.34 if not overheated else 0.42
+	var cool_rate := (0.34 if not overheated else 0.42) * (1.8 if _force_reflex_t > 0.0 else 1.0)
 	weapon_heat = maxf(0.0, weapon_heat - delta * cool_rate)
 	if overheated and weapon_heat <= 0.22:
 		overheated = false
@@ -2800,14 +3283,26 @@ func _process(raw_delta: float) -> void:
 		if pad_select and not _pad_select_prev:
 			cycle_camera()
 		_pad_select_prev = pad_select
-		var pad_cam: bool = Input.is_joy_button_pressed(jid, JOY_BUTTON_DPAD_UP)
-		if pad_cam and not _pad_cam_prev:
+		var pad_dpad_down: bool = Input.is_joy_button_pressed(jid, JOY_BUTTON_DPAD_DOWN)
+		if pad_dpad_down and not _pad_dpad_down_prev:
 			cycle_camera()
-		_pad_cam_prev = pad_cam
-		var pad_light: bool = Input.is_joy_button_pressed(jid, JOY_BUTTON_DPAD_DOWN)
-		if pad_light and not _pad_light_prev:
+		_pad_dpad_down_prev = pad_dpad_down
+		var pad_dpad_up: bool = Input.is_joy_button_pressed(jid, JOY_BUTTON_DPAD_UP)
+		if pad_dpad_up and not _pad_dpad_up_prev:
 			toggle_headlights()
-		_pad_light_prev = pad_light
+		_pad_dpad_up_prev = pad_dpad_up
+		var pad_dpad_left: bool = Input.is_joy_button_pressed(jid, JOY_BUTTON_DPAD_LEFT)
+		if pad_dpad_left and not _pad_dpad_left_prev:
+			toggle_wings_fold()
+		_pad_dpad_left_prev = pad_dpad_left
+		var pad_dpad_right: bool = Input.is_joy_button_pressed(jid, JOY_BUTTON_DPAD_RIGHT)
+		if pad_dpad_right and not _pad_dpad_right_prev:
+			toggle_fire_link()
+		_pad_dpad_right_prev = pad_dpad_right
+		var pad_l3: bool = Input.is_joy_button_pressed(jid, JOY_BUTTON_LEFT_STICK)
+		if pad_l3 and not _pad_l3_prev:
+			hud_visibility_toggle_requested.emit()
+		_pad_l3_prev = pad_l3
 		var pad_lnk: bool = Input.is_joy_button_pressed(jid, JOY_BUTTON_X)
 		if pad_lnk and not _pad_link_prev:
 			toggle_fire_link()
@@ -2858,7 +3353,7 @@ func _process(raw_delta: float) -> void:
 			trigger_ability(1)
 		if _key_just(KEY_E, _kbm_prev):
 			trigger_ability(2)
-		if _key_just(KEY_Q, _kbm_prev):
+		if _key_just(KEY_R, _kbm_prev):
 			var rep_idx2: int = ability_slots.find("repair")
 			if rep_idx2 != -1:
 				trigger_ability(rep_idx2)
@@ -2872,14 +3367,15 @@ func _process(raw_delta: float) -> void:
 		# Sweet-spot combat throttle agility curve (peak 1.28x turn authority at 45-60% throttle!)
 		var sweet_dist: float = absf(throttle - 0.52)
 		var sweet_mul: float = lerpf(1.28, 0.90, clampf(sweet_dist / 0.48, 0.0, 1.0))
-		var turn_rate: float = 1.62 * agility * sweet_mul
+		var ab_agil_mul: float = (1.35 if _force_reflex_t > 0.0 else 1.0) * (1.28 if _evade_jammer_t > 0.0 else 1.0)
+		var turn_rate: float = 1.62 * agility * sweet_mul * ab_agil_mul
 
 		# Boost-Drift power slide when holding airbrake (S) + turning or Space/B while boosting
 		var drifting: bool = (boost_t > 0.0 and ((use_kbm and Input.is_key_pressed(KEY_SPACE)) or pad_drift)) or (use_kbm and Input.is_key_pressed(KEY_S) and absf(yaw_cmd) > 0.35)
 		drift_factor = lerpf(drift_factor, 1.0 if drifting else 0.0, 1.0 - exp(-5.0 * delta))
 
 		# Auto-bank into turns & gentle auto-level when flying in atmospheric theaters (order42 feel)
-		var roll_rate_cmd: float = roll_in * roll_speed * 0.72
+		var roll_rate_cmd: float = roll_in * roll_speed * 0.72 * ab_agil_mul
 		var nose_fwd: Vector3 = -global_transform.basis.z
 		if _atmo_bank_enabled and SquadronState.auto_level_roll and absf(roll_in) < 0.05 and absf(nose_fwd.y) < 0.88:
 			var cur_bank: float = asin(clampf(global_transform.basis.x.dot(Vector3.UP), -1.0, 1.0))
@@ -2906,7 +3402,9 @@ func _process(raw_delta: float) -> void:
 		nose_fwd = -global_transform.basis.z
 		var align_rate: float = lerpf(6.8, 1.65, drift_factor)
 		_vel_dir = _vel_dir.lerp(nose_fwd, 1.0 - exp(-align_rate * delta)).normalized()
-		var tgt_spd: float = lerpf(base_speed * 0.42, boost_speed if boost_t > 0.0 else base_speed, throttle) * (1.0 + _dive_slipstream * 0.38)
+		var combat_wings_closed_spd: float = 1.08 if (_wings_folded and _has_foldable_combat_wings()) else 1.0
+		var evade_spd_mul: float = 1.18 if _evade_jammer_t > 0.0 else 1.0
+		var tgt_spd: float = lerpf(base_speed * 0.42, boost_speed if boost_t > 0.0 else base_speed, throttle) * (1.0 + _dive_slipstream * 0.38) * combat_wings_closed_spd * evade_spd_mul
 		speed = lerpf(speed, tgt_spd, 1.0 - exp(-4.2 * delta))
 		velocity_world = _vel_dir * speed
 		global_position += velocity_world * delta
@@ -2925,45 +3423,16 @@ func _process(raw_delta: float) -> void:
 				_gear_deploy_t = maxf(0.0, _gear_deploy_t - delta / 1.15)
 				ShipCatalog.set_landing_gear_state(_model, _gear_deploy_t)
 
-		# Auto-clamp Vulture Droid onto nearby hull or ground when wings are folded at low throttle
-		if _vulture_anim != null and not _vulture_walking and _wings_folded and throttle <= 0.45:
-			var auto_hit: Dictionary = _probe_vulture_landing_surface(32.0)
-			if not auto_hit.is_empty():
-				_enter_vulture_walker_mode(auto_hit["position"] as Vector3, auto_hit["normal"] as Vector3, auto_hit.get("collider", null) as Node3D)
-
 	_update_astromech(delta)
 	_update_buzz_visuals_and_debris(delta, true)
 	_update_speed_dust(delta)
 	_update_target_lock(delta)
 	if _wing_trails != null:
 		var g_load: float = absf(_ang_vel.x) + absf(_ang_vel.y)
-		var show_trails: bool = (vr_rig == null) and alive and (not _vulture_walking)
+		var show_trails: bool = (vr_rig == null) and alive and (not _vulture_walking) and (not _cloak_active)
 		_wing_trails.update_trails(delta, g_load, boost_t > 0.0, show_trails)
-	# Auto defensive rear tail-turret for multi-crew craft
-	if _rear_turret_cd <= 0.0 and _vfx != null and (ship_id in REAR_TURRET_SHIPS):
-		var tail_dir: Vector3 = global_transform.basis.z
-		var best_rear: Node3D = null
-		var best_rd: float = 480.0
-		for t in _targets_ref:
-			if not is_instance_valid(t) or not bool(t.get("alive")):
-				continue
-			if str(t.get("faction")) == faction:
-				continue
-			var rel: Vector3 = t.global_position - global_position
-			var dist: float = rel.length()
-			if dist > 25.0 and dist < best_rd and rel.normalized().dot(tail_dir) > 0.25:
-				best_rd = dist
-				best_rear = t
-		if best_rear != null:
-			_rear_turret_cd = 0.55
-			var mount: Vector3 = global_position + tail_dir * (_extent * 0.42) + global_transform.basis.y * (_extent * 0.14)
-			var tvel: Vector3 = Vector3.ZERO
-			if best_rear.get("velocity_world") != null:
-				tvel = best_rear.get("velocity_world")
-			var lead_pt: Vector3 = best_rear.global_position + tvel * minf(best_rd / 640.0, 0.7)
-			var b_dir: Vector3 = (lead_pt - mount).normalized()
-			_vfx.fire_bolt(mount, b_dir, 640.0, laser_color, 1.25, 0.95, faction, 12.0, true)
-			FlightAudio.play_laser(ship_id, -14.0)
+	# Auto defensive dorsal & rear tail-turrets for multi-crew craft
+	_update_auto_turrets()
 
 	# Low-hull damage smoke trail
 	if hull < max_hull * 0.45 and _vfx != null:
@@ -2972,17 +3441,28 @@ func _process(raw_delta: float) -> void:
 			_smoke_cd = 0.16
 			_vfx.spawn_explosion(global_position + global_transform.basis.z * (_extent * 0.42), 0.36, Color(0.28, 0.24, 0.22), false)
 
-	# Weapon firing with Fire-Link (SINGLE / DUAL / QUAD) & heat
+	# Weapon firing with Fire-Link (SINGLE / DUAL / LINKED / QUAD) & folded-wing heat
 	var allow_kbm_fire: bool = not SquadronState.is_mobile_platform()
 	var fire_kbm := allow_kbm_fire and ((input_device == "auto" and Input.is_action_pressed("fire_primary")) or (input_device == "kbm" and (Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_key_pressed(KEY_SPACE))))
 	var fire_kb2 := use_kb2 and (Input.is_key_pressed(KEY_ENTER) or Input.is_key_pressed(KEY_KP_0))
 	var want_fire := (not paused) and (fire_kbm or fire_kb2 or pad_fire or (player_index == 0 and touch_fire) or (VRManager.vr_active and player_index == 0 and VRManager.ctrl_fire))
 	if want_fire and fire_cd <= 0.0 and not overheated and _vfx != null:
-		var link_mul := 1.0 if fire_link_mode == 0 else (2.0 if fire_link_mode == 1 else 4.0)
+		if _cloak_active:
+			_end_cloak(true, true)
+		var eff_barrels: int = maxi(barrel_count, _cannon_markers.size())
+		var count: int = 1
+		if fire_link_mode == 0 or eff_barrels <= 1:
+			count = 1
+		elif eff_barrels >= 4:
+			count = 2 if fire_link_mode == 1 else mini(eff_barrels, 6)
+		else:
+			count = eff_barrels
+		var cd_mul: float = 1.0 if count <= 1 else (1.35 if count == 2 else (1.60 if count == 3 else 1.85))
+		var heat_mul: float = 0.85 if count <= 1 else (1.35 if count == 2 else (1.72 if count == 3 else 2.10))
+		var dmg_mul: float = 1.0 if count <= 1 else (1.15 if count == 2 else (1.25 if count == 3 else 1.40))
 		var rf_on: bool = rapid_fire_t > 0.0
-		fire_cd = fire_cd_base * (1.0 if fire_link_mode == 0 else (1.35 if fire_link_mode == 1 else 1.85)) * (0.60 if rf_on else 1.0)
+		fire_cd = fire_cd_base * cd_mul * (0.60 if rf_on else 1.0)
 		var fwd := -global_transform.basis.z
-		var count := 1 if fire_link_mode == 0 else (2 if fire_link_mode == 1 else 4)
 		var bolt_col: Color = laser_color.lerp(Color(1.0, 0.96, 0.72), 0.38) if rf_on else laser_color
 		for bi in range(count):
 			var muzzle := global_position + fwd * (_extent * 0.45)
@@ -3004,11 +3484,13 @@ func _process(raw_delta: float) -> void:
 				var lp_d := get_lead_point(680.0)
 				if not lp_d.is_empty() and float(lp_d["angle"]) < 0.09:
 					shot_dir = ((lp_d["point"] as Vector3) - muzzle).normalized()
-			_vfx.fire_bolt(muzzle, shot_dir, bolt_spd, bolt_col, 1.0, 1.0, faction, 16.0 * (1.0 + 0.15 * float(link_mul - 1.0)), true)
+			_vfx.fire_bolt(muzzle, shot_dir, bolt_spd, bolt_col, 1.0, 1.0, faction, 16.0 * dmg_mul, true)
 			_vfx.spawn_muzzle_flash(cm_node, Vector3.ZERO if cm_node != null else muzzle, bolt_col, clampf(_extent / 12.0, 0.75, 1.45))
 			bolt_emitted.emit(muzzle, shot_dir, bolt_col)
 		_cannon_i += count
-		weapon_heat = minf(1.0, weapon_heat + heat_per_shot * (0.85 if fire_link_mode == 0 else (1.35 if fire_link_mode == 1 else 2.1)) * (0.35 if rf_on else 1.0))
+		var combat_wings_closed: bool = _wings_folded and _has_foldable_combat_wings()
+		var wing_heat_mul: float = 2.15 if combat_wings_closed else 1.0
+		weapon_heat = minf(1.0, weapon_heat + heat_per_shot * heat_mul * (0.35 if rf_on else 1.0) * wing_heat_mul)
 		if weapon_heat >= 1.0:
 			overheated = true
 			FlightAudio.play_sfx("warn", -9.0)
@@ -3029,7 +3511,8 @@ func _process(raw_delta: float) -> void:
 		elif camera != null:
 			var use_ck: bool = (cam_mode == 2 and not _free_orbit_active and _cam_look_mode == "normal")
 			if use_ck:
-				var tgt_cfov := (42.0 if is_zoom else (90.0 if boost_t > 0.0 else 84.0)) + _fov_punch
+				var force_fov_ck: float = 4.0 if _force_reflex_t > 0.0 else 0.0
+				var tgt_cfov := (42.0 if is_zoom else (90.0 if boost_t > 0.0 else 84.0)) + force_fov_ck + _fov_punch
 				camera.fov = lerpf(camera.fov, tgt_cfov, 1.0 - exp(-8.0 * delta))
 				_cockpit_sway_x = lerpf(_cockpit_sway_x, -yaw_cmd * 0.045, 1.0 - exp(-7.0 * delta))
 				_cockpit_sway_y = lerpf(_cockpit_sway_y, pitch_cmd * 0.032, 1.0 - exp(-7.0 * delta))
@@ -3127,7 +3610,8 @@ func _process(raw_delta: float) -> void:
 					if _vulture_walking:
 						target_fov = (44.0 if is_zoom else 62.0) + _fov_punch
 					else:
-						target_fov = (40.0 if is_zoom else (76.0 if boost_k > 0.5 else 64.0)) + _atmo_reentry * 7.5 + _atmo_turb * 3.0 + _fov_punch
+						var force_fov_ch: float = 4.0 if _force_reflex_t > 0.0 else 0.0
+						target_fov = (40.0 if is_zoom else (76.0 if boost_k > 0.5 else 64.0)) + _atmo_reentry * 7.5 + _atmo_turb * 3.0 + force_fov_ch + _fov_punch
 					fov_rate = 10.5 if is_zoom else 5.8
 					var cam_pos: Vector3 = global_position - _chase_fwd * _chase_back + _chase_up * _chase_height + ship_right * _chase_side + shk_vec
 					var look_dist: float = _extent * (2.8 if _vulture_walking else 5.2)

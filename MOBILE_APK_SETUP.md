@@ -1,23 +1,18 @@
-# Godot Squadrons v0.14.0 - Android APK Releases (order42 Repo)
+# Omega Squadrons - Android APK & Windows x64 Releases (`Luuke42/omegasquadrons`)
 
-## Separate Releases in `Luuke42/order42`
-Godot Squadrons lives on an isolated orphan branch **`godot-squadrons`** inside `https://github.com/Luuke42/order42.git`.
+## Dedicated Repository Releases
+Omega Squadrons is hosted in its own dedicated repository on the **`main`** branch at `https://github.com/Luuke42/omegasquadrons.git` (separated from `Luuke42/order42`).
 
-- Workflow: `.github/workflows/godot-squadrons-apk.yml` (does NOT collide with `order42`'s `android-apk.yml`).
-- Release tags: `gs-v0.14.0`, `gs-v0.14.1`, ... published with `--latest=false` so `order42`'s `/releases/latest` OTA updater stays 100% untouched.
-- Direct Download (after CI finishes): `https://github.com/Luuke42/order42/releases/download/gs-v0.14.0/Godot-Squadrons.apk`
-- Releases Page: `https://github.com/Luuke42/order42/releases/tag/gs-v0.14.0`
+- Workflow: `.github/workflows/godot-squadrons-apk.yml` (runs automatically on every push to `main` or `gs-v*` tag).
+- Release tags: `gs-v0.20.0`, `gs-v0.21.0`, ... published as `--latest`.
+- Direct Download (after CI finishes): `https://github.com/Luuke42/omegasquadrons/releases/latest/download/Godot-Squadrons.apk`
+- Releases Page: `https://github.com/Luuke42/omegasquadrons/releases/latest`
 
 ## Pushing Updates
 ```powershell
 cd C:\Users\roese\Documents\godot-squadrons
-git push origin HEAD:refs/heads/godot-squadrons
+git push origin main
 ```
 
-## Included Browser-Game Parity Features (v0.11.0)
-- Dynamic cockpit interior dashboard, muzzle-flash & damage-impact lighting (Desktop + VR 6DOF).
-- Refracting cockpit/camera raindrops with speed-scaled radial water streaks and anamorphic lens flares.
-- Archetype-specific burning 3D starship crash animations with sheared wings/nacelles and corkscrew dives.
-- Upgraded volumetric explosion shockwave rings and flash cores.
-- Star Wars diagonal/horizontal/iris film wipe & cinematic UI-hiding at match end (`[F10]` manual toggle).
-- Holographic multi-touch controls with live Touch <-> Gamepad auto-detection & Mobile Vulkan tier.
+## Repo Migration Note (Android APK)
+Installations installed previously from `Luuke42/order42` must be uninstalled once and freshly installed from `https://github.com/Luuke42/omegasquadrons/releases/latest` so the in-app OTA updater and Android signing key track `Luuke42/omegasquadrons` permanently.

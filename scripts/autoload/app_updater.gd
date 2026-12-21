@@ -1,17 +1,17 @@
 extends Node
 
-# Auto-Updater Autoload for Omega Squadrons (v0.19.0).
-# Checks GitHub Releases strictly filtered to gs-v* tags so Escape Order 42 releases are ignored.
+# Auto-Updater Autoload for Omega Squadrons (v0.20.0).
+# Checks GitHub Releases in Luuke42/omegasquadrons (gs-v* tags).
 # Supports OmegaSim-style In-App Direct OTA .pck updates (Android + Windows standalone, zero browser/reinstall),
-# legacy Windows standalone atomic ZIP self-update, and Windows Git-Launcher ff-only pull.
+# legacy Windows standalone atomic ZIP self-update, and Windows Git-Launcher ff-only pull on origin/main.
 # Strictly 7-bit ASCII.
 
 signal check_finished(info: Dictionary)
 signal progress_changed(state: String, pct: float, message: String)
 
-const RELEASES_API: String = "https://api.github.com/repos/Luuke42/order42/releases?per_page=15"
-const RELEASES_PAGE: String = "https://github.com/Luuke42/order42/releases"
-const FALLBACK_VERSION: String = "0.19.0"
+const RELEASES_API: String = "https://api.github.com/repos/Luuke42/omegasquadrons/releases?per_page=15"
+const RELEASES_PAGE: String = "https://github.com/Luuke42/omegasquadrons/releases"
+const FALLBACK_VERSION: String = "0.20.0"
 const USER_AGENT: String = "GodotSquadrons-Updater"
 
 var checking: bool = false
@@ -492,11 +492,11 @@ func get_info() -> Dictionary:
 func _check_windows_git_behind() -> int:
 	var repo_dir := _get_git_repo_dir()
 	var fetch_out: Array = []
-	var fetch_rc: int = OS.execute("git", PackedStringArray(["-C", repo_dir, "fetch", "origin", "godot-squadrons", "--quiet"]), fetch_out, true)
+	var fetch_rc: int = OS.execute("git", PackedStringArray(["-C", repo_dir, "fetch", "origin", "main", "--quiet"]), fetch_out, true)
 	if fetch_rc != 0:
 		return 0
 	var rev_out: Array = []
-	var rev_rc: int = OS.execute("git", PackedStringArray(["-C", repo_dir, "rev-list", "HEAD..origin/godot-squadrons", "--count"]), rev_out, true)
+	var rev_rc: int = OS.execute("git", PackedStringArray(["-C", repo_dir, "rev-list", "HEAD..origin/main", "--count"]), rev_out, true)
 	if rev_rc != 0 or rev_out.is_empty():
 		return 0
 	return maxi(0, _extract_leading_int(str(rev_out[0])))
@@ -527,7 +527,7 @@ func check_for_updates(manual: bool = false) -> void:
 		checking = false
 		if get_platform_mode() == "windows_git" and git_behind_count > 0:
 			update_available = true
-			status_text = "Git update available (%d commits behind origin/godot-squadrons)." % git_behind_count
+			status_text = "Git update available (%d commits behind origin/main)." % git_behind_count
 			progress_changed.emit("ready", 0.0, status_text)
 		else:
 			status_text = "Update request failed (Err %d)." % err
@@ -586,7 +586,7 @@ func _on_check_completed(result: int, response_code: int, _headers: PackedString
 		_reset_ota_selection()
 		if mode == "windows_git" and git_behind_count > 0:
 			update_available = true
-			status_text = "Git update available (%d new commits on godot-squadrons)." % git_behind_count
+			status_text = "Git update available (%d new commits on main)." % git_behind_count
 			progress_changed.emit("ready", 0.0, status_text)
 		else:
 			status_text = "Update check failed (HTTP %d, Code %d)." % [response_code, result]
@@ -631,7 +631,7 @@ func _finalize_check_with_manifest(manifest: Dictionary) -> void:
 	elif remote_newer:
 		status_text = "Update v%s (%s) available!" % [latest_version, latest_tag]
 	elif git_newer:
-		status_text = "Git update available (%d new commits on godot-squadrons)." % git_behind_count
+		status_text = "Git update available (%d new commits on main)." % git_behind_count
 	elif not latest_version.is_empty():
 		status_text = "Installed version v%s is up to date (Release: v%s)." % [cur_ver, latest_version]
 	else:
@@ -666,7 +666,7 @@ func install_update() -> bool:
 		status_text = "Downloading updates via git pull --ff-only..."
 		progress_changed.emit("installing", 40.0, status_text)
 		var pull_out: Array = []
-		var pull_rc: int = OS.execute("git", PackedStringArray(["-C", repo_dir, "pull", "--ff-only", "origin", "godot-squadrons"]), pull_out, true)
+		var pull_rc: int = OS.execute("git", PackedStringArray(["-C", repo_dir, "pull", "--ff-only", "origin", "main"]), pull_out, true)
 		if pull_rc != 0:
 			status_text = "Git update failed - please open Releases or pull manually."
 			progress_changed.emit("error", 0.0, status_text)

@@ -1,19 +1,153 @@
 extends Node3D
 
-# Rogue One / Battlefront II Hyperspace Cinema & Threaded Scene Loader (v0.9.0).
-# Renders volumetric cobalt-white swirling hyperspace tunnel, radial starlines exit burst,
-# flanking allied starfighters with folded S-foils, and low-rear hero camera tracking.
+# Rogue One / Battlefront II 3-Stage Hyperspace Cinema & Threaded Scene Loader (v0.19.1).
+# Stage 1: Crisp deep-black starfield + destination planet globe + calm formation flight while 100% of
+#          threaded scene, GLB/texture preloads, and procedural prewarms complete hitch-free.
+# Stage 2: Uninterrupted 60 FPS lightspeed punch-in + swirling cobalt-white hyperspace tunnel.
+# Stage 3: Crisp bright starlines flash (zero solid blue screen) straight into HyperspaceArrival.
 # Strictly 7-bit ASCII.
 
+const STAGE_LOADING: int = 0
+const STAGE_TUNNEL: int = 1
+const STAGE_FLASH_EXIT: int = 2
+
 const MIN_CINEMATIC_TIME: float = 1.35
+const LOAD_SETTLE_TIME: float = 0.25
+const TUNNEL_DURATION: float = 1.35
+const FLASH_HANDOFF_DURATION: float = 0.18
 const EXIT_BURST_DURATION: float = 0.52
 const VORTEX_PITCH_DEG: float = 0.0
 const PRELOAD_MAX_CONCURRENT: int = 1
 const PRELOAD_HARVEST_BUDGET_USEC: int = 2000
-const PRELOAD_ASSET_TIMEOUT_SEC: float = 0.75
+const PRELOAD_ASSET_TIMEOUT_SEC: float = 0.95
+const FLASH_HANDOFF_COLOR := Color(0.92, 0.97, 1.0)
 
 const TUNNEL_SFX_PATH: String = "res://assets/fotg/sfx/hyperspace_tunnel.mp3"
 const EXIT_SFX_PATH: String = "res://assets/fotg/sfx/hyperspace_exit.mp3"
+
+const LOADING_SPACE_SKY_SHADER := """
+shader_type sky;
+
+uniform vec3 nebula_a : source_color = vec3(0.04, 0.10, 0.22);
+uniform vec3 nebula_b : source_color = vec3(0.12, 0.06, 0.20);
+uniform float nebula_strength = 0.36;
+
+uniform sampler2D planet_tex : source_color, filter_linear_mipmap, repeat_disable;
+uniform float planet_enabled = 0.0;
+uniform vec3 planet_dir = vec3(0.24, -0.08, -0.96);
+uniform float planet_ang_rad = 0.34;
+uniform float planet_disc_r = 0.82;
+uniform float planet_gain = 1.12;
+uniform float planet_limb_gain = 0.68;
+uniform vec3 planet_atmo_col : source_color = vec3(0.28, 0.78, 1.0);
+uniform vec3 planet_sun_dir = vec3(-0.62, 0.34, 0.70);
+uniform float planet_shield_strength = 0.0;
+
+float hash31(vec3 p) {
+	p = fract(p * 0.1031);
+	p += dot(p, p.yzx + 33.33);
+	return fract((p.x + p.y) * p.z);
+}
+
+float n3(vec3 p) {
+	vec3 i = floor(p);
+	vec3 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(mix(hash31(i + vec3(0.0, 0.0, 0.0)), hash31(i + vec3(1.0, 0.0, 0.0)), f.x),
+	               mix(hash31(i + vec3(0.0, 1.0, 0.0)), hash31(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
+	           mix(mix(hash31(i + vec3(0.0, 0.0, 1.0)), hash31(i + vec3(1.0, 0.0, 1.0)), f.x),
+	               mix(hash31(i + vec3(0.0, 1.0, 1.0)), hash31(i + vec3(1.0, 1.0, 1.0)), f.x), f.y), f.z);
+}
+
+vec3 star_layer(vec3 d, float scale, float thresh, float radius, float gain) {
+	vec3 g = d * scale;
+	vec3 cell = floor(g);
+	vec3 f = fract(g) - 0.5;
+	float h = hash31(cell);
+	if (h < thresh) {
+		return vec3(0.0);
+	}
+	vec3 jit = vec3(hash31(cell + 1.3), hash31(cell + 5.7), hash31(cell + 9.1)) - 0.5;
+	float dist = length(f - jit * 0.52);
+	float r_safe = max(radius, 0.012);
+	float core = exp(-(dist * dist) / (r_safe * r_safe * 0.14));
+	float airy = 0.16 * exp(-dist / (r_safe * 0.55)) * (1.0 - smoothstep(r_safe * 1.4, r_safe * 2.5, dist));
+	float tk = hash31(cell + 23.1);
+	vec3 c_ob = vec3(0.74, 0.86, 1.0);
+	vec3 c_af = vec3(0.98, 0.98, 1.0);
+	vec3 c_g = vec3(1.0, 0.94, 0.80);
+	vec3 c_km = vec3(1.0, 0.76, 0.56);
+	vec3 st_col = mix(c_ob, c_af, smoothstep(0.05, 0.30, tk));
+	st_col = mix(st_col, c_g, smoothstep(0.45, 0.72, tk));
+	st_col = mix(st_col, c_km, smoothstep(0.78, 0.96, tk));
+	float mag = (0.65 + hash31(cell + 17.3) * 1.30) * gain;
+	return st_col * (core + airy) * mag;
+}
+
+vec4 sample_planet_globe(vec3 d) {
+	vec3 p_dir = normalize(planet_dir);
+	float ang = acos(clamp(dot(d, p_dir), -1.0, 1.0));
+	float r = ang / max(0.05, planet_ang_rad);
+	if (r >= 1.12) {
+		return vec4(0.0);
+	}
+	vec3 ref_u = abs(p_dir.y) > 0.94 ? vec3(0.0, 0.0, -1.0) : vec3(0.0, 1.0, 0.0);
+	vec3 pr = normalize(cross(p_dir, ref_u));
+	vec3 pu = normalize(cross(pr, p_dir));
+	vec3 perp = d - p_dir * dot(d, p_dir);
+	float plen = length(perp);
+	vec3 perp_n = plen > 0.0001 ? perp / plen : pr;
+	float u_x = dot(perp_n, pr) * r;
+	float u_y = dot(perp_n, pu) * r;
+	vec2 p_uv = vec2(0.5, 0.5) + vec2(u_x, -u_y) * 0.485;
+	vec3 tcol = texture(planet_tex, clamp(p_uv, vec2(0.002), vec2(0.998))).rgb;
+	float luma = dot(tcol, vec3(0.299, 0.587, 0.114));
+
+	float solid_mask = 1.0 - smoothstep(planet_disc_r - 0.025, planet_disc_r + 0.025, r);
+	float halo_mask = smoothstep(0.014, 0.088, luma) * (1.0 - smoothstep(0.90, 1.02, r));
+	float disc_safe = max(0.08, planet_disc_r);
+	float rn = clamp(r / disc_safe, 0.0, 1.0);
+	float z_c = sqrt(max(0.0001, 1.0 - rn * rn));
+	vec3 sph_n = normalize(pr * (u_x / disc_safe) + pu * (u_y / disc_safe) - p_dir * z_c);
+	vec3 ld_n = normalize(planet_sun_dir);
+	float ndl = dot(sph_n, ld_n);
+
+	vec3 col = tcol * planet_gain;
+	float limb_in = pow(max(0.0, 1.0 - z_c), 5.0) * solid_mask;
+	float limb_out = (1.0 - solid_mask) * exp(-pow(max(r - planet_disc_r, 0.0) / 0.042, 2.0)) * (1.0 - smoothstep(planet_disc_r, planet_disc_r + 0.11, r));
+	float atmo_lit = 0.08 + 0.84 * smoothstep(-0.16, 0.65, ndl);
+	col += planet_atmo_col * (limb_in * 0.36 + limb_out * 0.92) * atmo_lit * planet_limb_gain;
+	if (planet_shield_strength > 0.01 && r < planet_disc_r * 1.03) {
+		float sh_fres = pow(1.0 - max(0.04, z_c), 2.2) * solid_mask;
+		float sh_limb = exp(-pow((r - planet_disc_r * 0.995) / 0.028, 2.0));
+		col += vec3(0.26, 0.90, 0.98) * (sh_fres * 0.24 + sh_limb * 0.36) * planet_shield_strength * 0.62;
+	}
+	float exo_cov = limb_out * clamp(planet_limb_gain, 0.0, 1.2) * 0.55;
+	float cov = clamp(max(max(solid_mask, halo_mask), exo_cov), 0.0, 1.0) * (1.0 - smoothstep(0.98, 1.12, r));
+	return vec4(col, cov);
+}
+
+void sky() {
+	vec3 d = normalize(EYEDIR);
+	float n_a = n3(d * 2.5 + vec3(1.2, -0.7, 0.4));
+	float n_b = n3(d * 5.0 + vec3(-2.1, 1.4, 2.8));
+	float neb_m = smoothstep(0.36, 0.82, n_a * 0.64 + n_b * 0.36) * nebula_strength;
+	vec3 col = vec3(0.0018, 0.0030, 0.0072);
+	col += mix(nebula_a, nebula_b, n_b) * neb_m * 0.28;
+	col += star_layer(d, 68.0, 0.962, 0.044, 0.82);
+	col += star_layer(d, 132.0, 0.974, 0.036, 0.64);
+	col += star_layer(d, 220.0, 0.984, 0.030, 0.48);
+	if (planet_enabled > 0.5) {
+		vec4 pg = sample_planet_globe(d);
+		col = mix(col, pg.rgb, pg.a);
+	}
+	if (AT_CUBEMAP_PASS) {
+		float hemi = clamp(dot(d, normalize(planet_dir)) * 0.5 + 0.5, 0.0, 1.0);
+		col += vec3(0.08, 0.11, 0.16) + planet_atmo_col * pow(hemi, 1.5) * 0.32;
+	}
+	COLOR = col;
+}
+"""
 
 const TUNNEL_OUTER_SHADER := """
 shader_type spatial;
@@ -374,7 +508,11 @@ void fragment() {
 
 var _camera: Camera3D = null
 var _world_env: WorldEnvironment = null
+var _space_sky_mat: ShaderMaterial = null
 var _vortex_pivot: Node3D = null
+var _tunnel_nodes: Array[MeshInstance3D] = []
+var _star_backdrop_node: MeshInstance3D = null
+var _starlines_node: MeshInstance3D = null
 var _tunnel_outer_mat: ShaderMaterial = null
 var _tunnel_cyl_mat: ShaderMaterial = null
 var _tunnel_inner_mat: ShaderMaterial = null
@@ -394,6 +532,8 @@ var _ui_layer: CanvasLayer = null
 var _status_root: Control = null
 var _status_label: Label = null
 var _status_bar_fill: ColorRect = null
+var _status_bar_width: float = 360.0
+var _theater_label: String = "HYPERSPACE"
 
 var _target_scene: String = "res://scenes/starfighter_battle.tscn"
 var _load_started: bool = false
@@ -412,7 +552,10 @@ var _prewarm_done: bool = false
 var _swap_hold_frames: int = 0
 var _handoff_t: float = 0.0
 
+var _stage: int = STAGE_LOADING
 var _elapsed: float = 0.0
+var _load_settle_t: float = 0.0
+var _tunnel_t: float = 0.0
 var _bursting: bool = false
 var _burst_t: float = 0.0
 var _exit_sfx_played: bool = false
@@ -435,7 +578,6 @@ func _ready() -> void:
 	_build_tunnel_and_starlines()
 	_build_wingmen()
 	_build_status_ui()
-	_start_tunnel_audio()
 
 	if not _pending_preview_phase.is_empty():
 		var p := _pending_preview_phase
@@ -447,6 +589,15 @@ func _ready() -> void:
 		_apply_preview_state(_preview_phase if not _preview_phase.is_empty() else "tunnel")
 		return
 
+	# Stage 1: Clean deep-space starfield + destination planet globe while ALL loading completes hitch-free!
+	_stage = STAGE_LOADING
+	_load_settle_t = 0.0
+	_tunnel_t = 0.0
+	_set_stage_visuals_loading()
+	# Smooth dissolve from hangar exit flash straight into calm deep-space starfield & planet
+	if SquadronState.has_method("begin_scene_fade") and SquadronState.has_method("fade_out_scene_overlay"):
+		SquadronState.begin_scene_fade(Color(0.88, 0.95, 1.0), 0.78)
+		SquadronState.fade_out_scene_overlay(0.24)
 	_begin_threaded_load()
 
 func set_preview_state(phase: String) -> void:
@@ -456,6 +607,34 @@ func set_preview_state(phase: String) -> void:
 		_pending_preview_phase = phase
 		return
 	_apply_preview_state(phase)
+
+func _set_tunnel_visibility(show_tunnel: bool, show_backdrop: bool, show_starlines: bool) -> void:
+	for tn in _tunnel_nodes:
+		if tn != null and is_instance_valid(tn):
+			tn.visible = show_tunnel
+	if _star_backdrop_node != null and is_instance_valid(_star_backdrop_node):
+		_star_backdrop_node.visible = show_backdrop
+	if _starlines_node != null and is_instance_valid(_starlines_node):
+		_starlines_node.visible = show_starlines
+
+func _set_stage_visuals_loading() -> void:
+	_set_tunnel_visibility(false, false, false)
+	_tunnel_outer_mat.set_shader_parameter("intensity", 0.0)
+	_tunnel_cyl_mat.set_shader_parameter("intensity", 0.0)
+	_tunnel_inner_mat.set_shader_parameter("intensity", 0.0)
+	_vortex_core_mat.set_shader_parameter("intensity", 0.0)
+	_star_backdrop_mat.set_shader_parameter("alpha_val", 0.0)
+	_starlines_mat.set_shader_parameter("intensity", 0.0)
+	if _vortex_light != null:
+		_vortex_light.light_energy = 0.0
+	if _hull_key_light != null:
+		_hull_key_light.light_color = Color(1.0, 0.94, 0.86)
+		_hull_key_light.light_energy = 2.35
+	if _hull_rim_light != null:
+		_hull_rim_light.light_color = Color(0.40, 0.70, 1.0)
+		_hull_rim_light.light_energy = 0.72
+	if _camera != null:
+		_camera.fov = 64.0
 
 func _apply_preview_state(phase: String) -> void:
 	_preview_mode = true
@@ -467,8 +646,11 @@ func _apply_preview_state(phase: String) -> void:
 	if _wingmen.is_empty():
 		_spawn_wingmen_now(true)
 
-	var is_starlines: bool = (phase == "starlines")
-	if is_starlines:
+	if phase == "loading":
+		_set_stage_visuals_loading()
+		_place_wingmen_at(0.0)
+	elif phase == "starlines":
+		_set_tunnel_visibility(false, true, true)
 		_tunnel_outer_mat.set_shader_parameter("intensity", 0.0)
 		_tunnel_cyl_mat.set_shader_parameter("intensity", 0.0)
 		_tunnel_inner_mat.set_shader_parameter("intensity", 0.0)
@@ -487,6 +669,7 @@ func _apply_preview_state(phase: String) -> void:
 			_camera.fov = 66.0
 		_place_wingmen_at(1.8)
 	else:
+		_set_tunnel_visibility(true, false, false)
 		_tunnel_outer_mat.set_shader_parameter("intensity", 1.0)
 		_tunnel_outer_mat.set_shader_parameter("time_override", 1.35)
 		_tunnel_cyl_mat.set_shader_parameter("intensity", 0.36)
@@ -503,6 +686,12 @@ func _apply_preview_state(phase: String) -> void:
 		if _hull_key_light != null:
 			_hull_key_light.light_color = Color(0.54, 0.78, 1.0)
 			_hull_key_light.light_energy = 1.25
+		if _hull_rim_light != null:
+			_hull_rim_light.light_color = Color(0.16, 0.48, 1.0)
+			_hull_rim_light.light_energy = 0.85
+		if _world_env != null and _world_env.environment != null:
+			_world_env.environment.ambient_light_color = Color(0.14, 0.36, 0.90)
+			_world_env.environment.ambient_light_energy = 0.34
 		if _camera != null:
 			_camera.fov = 64.0
 		_place_wingmen_at(0.0)
@@ -512,17 +701,47 @@ func _build_environment() -> void:
 	_world_env = WorldEnvironment.new()
 	_world_env.name = "HyperspaceEnv"
 	var env := Environment.new()
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.003, 0.008, 0.032)
+
+	var tid: String = str(SquadronState.selected_map_id)
+	var prof: Dictionary = CinemaFX.get_theater_profile(tid)
+	var sky_sh := Shader.new()
+	sky_sh.code = LOADING_SPACE_SKY_SHADER
+	_space_sky_mat = ShaderMaterial.new()
+	_space_sky_mat.shader = sky_sh
+	_space_sky_mat.set_shader_parameter("nebula_a", prof.get("nebula_a", Color(0.04, 0.11, 0.24)))
+	_space_sky_mat.set_shader_parameter("nebula_b", prof.get("nebula_b", Color(0.12, 0.07, 0.20)))
+	_space_sky_mat.set_shader_parameter("nebula_strength", clampf(float(prof.get("nebula_strength", 0.42)) * 0.75, 0.12, 0.55))
+	var ptex_path: String = str(prof.get("tex", "res://assets/planets/coruscant_globe.jpg"))
+	var ptex: Texture2D = CinemaFX._load_tex(ptex_path) if not ptex_path.is_empty() else null
+	if ptex == null:
+		ptex = CinemaFX._load_tex("res://assets/planets/coruscant_globe.jpg")
+	if ptex != null:
+		_space_sky_mat.set_shader_parameter("planet_tex", ptex)
+		_space_sky_mat.set_shader_parameter("planet_enabled", 1.0)
+	else:
+		_space_sky_mat.set_shader_parameter("planet_enabled", 0.0)
+	_space_sky_mat.set_shader_parameter("planet_dir", Vector3(0.24, -0.07, -0.96).normalized())
+	_space_sky_mat.set_shader_parameter("planet_ang_rad", 0.34)
+	_space_sky_mat.set_shader_parameter("planet_disc_r", float(prof.get("disc_r", 0.82)))
+	_space_sky_mat.set_shader_parameter("planet_gain", float(prof.get("planet_gain", 1.12)))
+	_space_sky_mat.set_shader_parameter("planet_limb_gain", float(prof.get("planet_limb_gain", 0.68)))
+	_space_sky_mat.set_shader_parameter("planet_atmo_col", prof.get("planet_atmo_col", Color(0.28, 0.78, 1.0)))
+	_space_sky_mat.set_shader_parameter("planet_sun_dir", Vector3(-0.62, 0.34, 0.70).normalized())
+	_space_sky_mat.set_shader_parameter("planet_shield_strength", float(prof.get("planet_shield", 0.0)))
+
+	var sky := Sky.new()
+	sky.sky_material = _space_sky_mat
+	env.background_mode = Environment.BG_SKY
+	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.14, 0.36, 0.90)
-	env.ambient_light_energy = 0.34
+	env.ambient_light_color = Color(0.22, 0.34, 0.54)
+	env.ambient_light_energy = 0.32
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
-	env.tonemap_exposure = 0.92
+	env.tonemap_exposure = 0.96
 	env.glow_enabled = true
 	env.glow_normalized = true
-	env.glow_intensity = 0.52
-	env.glow_strength = 0.92
+	env.glow_intensity = 0.50
+	env.glow_strength = 0.90
 	env.glow_bloom = 0.06
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
 	env.glow_hdr_threshold = 1.15
@@ -532,22 +751,22 @@ func _build_environment() -> void:
 
 	_hull_key_light = DirectionalLight3D.new()
 	_hull_key_light.name = "HyperspaceKeyLight"
-	_hull_key_light.light_color = Color(0.54, 0.78, 1.0)
-	_hull_key_light.light_energy = 1.25
+	_hull_key_light.light_color = Color(1.0, 0.94, 0.86)
+	_hull_key_light.light_energy = 2.35
 	_hull_key_light.rotation_degrees = Vector3(-28.0, -24.0, 0.0)
 	add_child(_hull_key_light)
 
 	_hull_rim_light = DirectionalLight3D.new()
 	_hull_rim_light.name = "HyperspaceRimLight"
-	_hull_rim_light.light_color = Color(0.16, 0.48, 1.0)
-	_hull_rim_light.light_energy = 0.85
+	_hull_rim_light.light_color = Color(0.40, 0.70, 1.0)
+	_hull_rim_light.light_energy = 0.72
 	_hull_rim_light.rotation_degrees = Vector3(14.0, 152.0, 0.0)
 	add_child(_hull_rim_light)
 
 	_vortex_light = OmniLight3D.new()
 	_vortex_light.name = "VortexBounceLight"
 	_vortex_light.light_color = Color(0.55, 0.82, 1.0)
-	_vortex_light.light_energy = 1.85
+	_vortex_light.light_energy = 0.0
 	_vortex_light.omni_range = 120.0
 	_vortex_light.light_volumetric_fog_energy = 0.0
 	_vortex_light.position = Vector3(0.0, 6.0, -34.0)
@@ -632,6 +851,7 @@ func _build_tunnel_and_starlines() -> void:
 	outer_dome.material_override = _tunnel_outer_mat
 	outer_dome.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_vortex_pivot.add_child(outer_dome)
+	_tunnel_nodes.append(outer_dome)
 
 	# 1b. Outer parallax cylinder tunnel (radius 36m) using seamless cylindrical UV
 	var cyl_sh := Shader.new()
@@ -659,6 +879,7 @@ func _build_tunnel_and_starlines() -> void:
 	outer_mi.position = Vector3(0.0, 0.0, -140.0)
 	outer_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_vortex_pivot.add_child(outer_mi)
+	_tunnel_nodes.append(outer_mi)
 
 	# 2. Inner additive rushing plasma vortex dome (unrotated sphere for exact radial streaks)
 	var inner_sh := Shader.new()
@@ -680,6 +901,7 @@ func _build_tunnel_and_starlines() -> void:
 	inner_mi.material_override = _tunnel_inner_mat
 	inner_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_vortex_pivot.add_child(inner_mi)
+	_tunnel_nodes.append(inner_mi)
 
 	# 2b. Tight inner parallax ribbon cylinder (radius 24m) flanking wingmen
 	_tunnel_cyl_mat = outer_cyl_mat
@@ -700,6 +922,7 @@ func _build_tunnel_and_starlines() -> void:
 	inner_cyl_mi.position = Vector3(0.0, 0.0, -110.0)
 	inner_cyl_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_vortex_pivot.add_child(inner_cyl_mi)
+	_tunnel_nodes.append(inner_cyl_mi)
 
 	# 3. Blinding pure-white swirling central vanishing portal disc
 	var core_sh := Shader.new()
@@ -719,6 +942,7 @@ func _build_tunnel_and_starlines() -> void:
 	core_mi.position = Vector3(0.0, 0.0, -210.0)
 	core_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_vortex_pivot.add_child(core_mi)
+	_tunnel_nodes.append(core_mi)
 
 	# 4. Dark space backdrop sphere for high-contrast starlines exit burst
 	var bg_sh := Shader.new()
@@ -740,6 +964,7 @@ func _build_tunnel_and_starlines() -> void:
 	bg_mi.material_override = _star_backdrop_mat
 	bg_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_vortex_pivot.add_child(bg_mi)
+	_star_backdrop_node = bg_mi
 
 	# 5. Radial starlines explosion sphere around vortex axis
 	var st_sh := Shader.new()
@@ -762,6 +987,7 @@ func _build_tunnel_and_starlines() -> void:
 	st_mi.material_override = _starlines_mat
 	st_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_vortex_pivot.add_child(st_mi)
+	_starlines_node = st_mi
 
 func _pick_wingmen_ids() -> Array[String]:
 	var tid: String = str(SquadronState.selected_map_id)
@@ -892,6 +1118,21 @@ func _place_wingmen_at(burst_push: float) -> void:
 		wn.position = bp + Vector3(0.0, 0.0, -burst_push * 18.0)
 		wn.rotation_degrees = Vector3.ZERO
 
+func _place_wingmen_cruise(t: float, settle: float = 1.0) -> void:
+	var amp: float = clampf(settle, 0.0, 1.0)
+	for wm in _wingmen:
+		var wn: Node3D = wm.get("node", null) as Node3D
+		if wn == null or not is_instance_valid(wn):
+			continue
+		var bp: Vector3 = wm["base"] as Vector3
+		var ph: float = float(wm.get("phase", 0.0))
+		wn.position = bp + Vector3(
+			sin(t * 0.65 + ph) * 0.65 * amp,
+			cos(t * 0.85 + ph * 1.3) * 0.42 * amp,
+			sin(t * 0.50 + ph * 0.7) * 0.90 * amp
+		)
+		wn.rotation_degrees = Vector3(0.0, 0.0, sin(t * 0.65 + ph) * 2.2 * amp)
+
 func _build_status_ui() -> void:
 	_ui_layer = CanvasLayer.new()
 	_ui_layer.layer = 20
@@ -899,7 +1140,7 @@ func _build_status_ui() -> void:
 
 	_status_root = Control.new()
 	_status_root.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	_status_root.offset_left = -268.0
+	_status_root.offset_left = -(_status_bar_width + 28.0)
 	_status_root.offset_top = -54.0
 	_status_root.offset_right = -28.0
 	_status_root.offset_bottom = -20.0
@@ -909,33 +1150,38 @@ func _build_status_ui() -> void:
 	var theater: Dictionary = ShipCatalog.get_theater(str(SquadronState.selected_map_id))
 	var t_label: String = str(theater.get("name", "HYPERSPACE")).to_upper()
 	if t_label.length() > 26:
-		t_label = "HYPERSPACE..."
+		t_label = t_label.substr(0, 26)
+	_theater_label = t_label
 
 	_status_label = Label.new()
-	_status_label.text = t_label
+	_status_label.text = "PREPARING HYPERSPACE JUMP  |  %s" % _theater_label
 	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_status_label.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	_status_label.offset_bottom = 20.0
 	_status_label.add_theme_font_size_override("font_size", 12)
-	_status_label.add_theme_color_override("font_color", Color(0.68, 0.88, 1.0, 0.82))
+	_status_label.add_theme_color_override("font_color", Color(0.76, 0.92, 1.0, 0.88))
 	_status_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_status_root.add_child(_status_label)
 
 	var track := ColorRect.new()
-	track.color = Color(0.08, 0.22, 0.52, 0.45)
+	track.color = Color(0.10, 0.24, 0.48, 0.45)
 	track.position = Vector2(0.0, 24.0)
-	track.size = Vector2(240.0, 2.0)
+	track.size = Vector2(_status_bar_width, 2.0)
 	track.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_status_root.add_child(track)
 
 	_status_bar_fill = ColorRect.new()
-	_status_bar_fill.color = Color(0.45, 0.82, 1.0, 0.92)
+	_status_bar_fill.color = Color(0.55, 0.88, 1.0, 0.95)
 	_status_bar_fill.position = Vector2(0.0, 24.0)
 	_status_bar_fill.size = Vector2(8.0, 2.0)
 	_status_bar_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_status_root.add_child(_status_bar_fill)
 
 func _start_tunnel_audio() -> void:
+	if _tunnel_audio != null and is_instance_valid(_tunnel_audio):
+		if not _tunnel_audio.playing:
+			_tunnel_audio.play()
+		return
 	if not ResourceLoader.exists(TUNNEL_SFX_PATH):
 		return
 	var res := ResourceLoader.load(TUNNEL_SFX_PATH)
@@ -943,13 +1189,25 @@ func _start_tunnel_audio() -> void:
 		return
 	_tunnel_audio = AudioStreamPlayer.new()
 	_tunnel_audio.stream = res as AudioStream
-	_tunnel_audio.volume_db = -11.5
+	_tunnel_audio.volume_db = -24.0
 	add_child(_tunnel_audio)
 	_tunnel_audio.finished.connect(func():
 		if _tunnel_audio != null and _tunnel_audio.stream != null and not _transitioned:
 			_tunnel_audio.play()
 	)
 	_tunnel_audio.play()
+
+func _enter_lightspeed_stage() -> void:
+	_stage = STAGE_TUNNEL
+	_tunnel_t = 0.0
+	_bursting = false
+	_set_tunnel_visibility(true, false, true)
+	if _status_label != null:
+		_status_label.text = "HYPERSPACE JUMP  |  %s" % _theater_label
+	if _status_bar_fill != null:
+		_status_bar_fill.size.x = _status_bar_width
+	FlightAudio.play_sfx("hyperspace", -5.5)
+	_start_tunnel_audio()
 
 func _begin_threaded_load() -> void:
 	var raw_tgt = SquadronState.get("pending_target_scene")
@@ -1070,7 +1328,7 @@ func _poll_threaded_load() -> void:
 	var prewarm_units: float = clampf(float(_prewarm_step) / 3.0, 0.0, 1.0)
 	var completed_units: float = float(_preload_done) + scene_frac + inflight_frac + prewarm_units
 	_load_progress = clampf(completed_units / float(maxi(1, _preload_total + 1)), 0.0, 1.0)
-	if _scene_loaded and ((assets_done and _prewarm_done) or _elapsed >= 3.2):
+	if _scene_loaded and ((assets_done and _prewarm_done) or _elapsed >= 5.0):
 		if not _prewarm_done and ShipCatalog.has_method("prewarm_procedural_step"):
 			while ShipCatalog.call("prewarm_procedural_step", _prewarm_step):
 				_prewarm_step += 1
@@ -1091,51 +1349,86 @@ func _process(raw_delta: float) -> void:
 	if _transitioned:
 		return
 
-	_poll_threaded_load()
 	_position_hero_camera(_elapsed)
 
-	if _vortex_light != null and not _bursting:
-		_vortex_light.light_energy = 1.75 + sin(_elapsed * 5.2) * 0.25
-
-	if _status_bar_fill != null:
-		var time_frac := clampf(_elapsed / MIN_CINEMATIC_TIME, 0.0, 1.0)
-		var bar_frac := minf(time_frac, _load_progress if (_load_started and not _load_failed) else time_frac)
-		if _bursting:
-			bar_frac = 1.0
-		_status_bar_fill.size.x = lerpf(_status_bar_fill.size.x, maxf(8.0, 240.0 * bar_frac), clampf(delta * 8.0, 0.0, 1.0))
-
-	if not _bursting:
-		_place_wingmen_at(0.0)
-		if _elapsed >= MIN_CINEMATIC_TIME and _load_done:
+	if _stage == STAGE_LOADING:
+		_poll_threaded_load()
+		_place_wingmen_cruise(_elapsed, 1.0)
+		if _status_bar_fill != null:
+			var bar_frac: float = _load_progress if (_load_started and not _load_failed) else 1.0
+			_status_bar_fill.size.x = lerpf(_status_bar_fill.size.x, maxf(8.0, _status_bar_width * bar_frac), clampf(delta * 9.0, 0.0, 1.0))
+		if _load_done:
+			_load_settle_t += delta
 			if raw_delta < 0.055:
 				_post_load_settle_frames += 1
 			else:
 				_post_load_settle_frames = 0
-			if _post_load_settle_frames >= 2 or _elapsed >= MIN_CINEMATIC_TIME + 0.50:
-				_bursting = true
-				_burst_t = 0.0
-				_handoff_t = 0.0
-	else:
-		# Smooth mid-tunnel cobalt veil handoff BEFORE exit starlines begin:
-		# HyperspaceArrival inside the battle scene finishes GPU warmup & collision baking
-		# inside the live blue tunnel, then executes the 60 FPS starlines exit burst directly
-		# into gameplay with ZERO freeze at the end of the lightjump!
-		_burst_t += delta
-		_handoff_t += delta
-		var hp := clampf(_handoff_t / 0.24, 0.0, 1.0)
-		_place_wingmen_at(0.0)
+			if _load_settle_t >= LOAD_SETTLE_TIME and (_post_load_settle_frames >= 2 or _load_settle_t >= 0.45):
+				_enter_lightspeed_stage()
+		return
+
+	if _stage == STAGE_TUNNEL:
+		_tunnel_t += delta
+		var punch_in: float = smoothstep(0.08, 0.30, _tunnel_t)
+		var streak_in: float = smoothstep(0.0, 0.11, _tunnel_t) * (1.0 - smoothstep(0.16, 0.36, _tunnel_t))
+		_tunnel_outer_mat.set_shader_parameter("intensity", punch_in)
+		_tunnel_cyl_mat.set_shader_parameter("intensity", 0.90 * punch_in)
+		_tunnel_inner_mat.set_shader_parameter("intensity", 0.92 * punch_in)
+		_vortex_core_mat.set_shader_parameter("intensity", 1.08 * punch_in)
+		if _starlines_node != null and is_instance_valid(_starlines_node):
+			_starlines_node.visible = streak_in > 0.005
+		_starlines_mat.set_shader_parameter("intensity", streak_in * 1.32)
+		_starlines_mat.set_shader_parameter("flow", _tunnel_t * 3.8)
+		_starlines_mat.set_shader_parameter("pupil_radius", lerpf(0.18, 0.07, clampf(_tunnel_t / 0.32, 0.0, 1.0)))
+
+		if _hull_key_light != null:
+			_hull_key_light.light_color = Color(1.0, 0.94, 0.86).lerp(Color(0.54, 0.78, 1.0), punch_in)
+			_hull_key_light.light_energy = lerpf(2.35, 1.25, punch_in)
+		if _hull_rim_light != null:
+			_hull_rim_light.light_color = Color(0.40, 0.70, 1.0).lerp(Color(0.16, 0.48, 1.0), punch_in)
+			_hull_rim_light.light_energy = lerpf(0.72, 0.85, punch_in)
 		if _vortex_light != null:
-			_vortex_light.light_energy = lerpf(1.85, 2.35, hp)
-		if _tunnel_audio != null:
-			_tunnel_audio.volume_db = lerpf(-11.5, -18.0, hp)
+			_vortex_light.light_energy = (1.75 + sin(_tunnel_t * 5.2) * 0.25) * punch_in
+		if _camera != null:
+			var fov_kick: float = sin(clampf(_tunnel_t / 0.38, 0.0, 1.0) * PI)
+			_camera.fov = 64.0 + fov_kick * 6.5
+		if _tunnel_audio != null and is_instance_valid(_tunnel_audio):
+			_tunnel_audio.volume_db = lerpf(-24.0, -11.5, clampf(_tunnel_t / 0.25, 0.0, 1.0))
+		if _status_root != null:
+			_status_root.modulate.a = 1.0 - smoothstep(0.10, 0.55, _tunnel_t)
+		_place_wingmen_cruise(_elapsed, 1.0 - punch_in)
+
+		if _tunnel_t >= TUNNEL_DURATION:
+			_stage = STAGE_FLASH_EXIT
+			_bursting = true
+			_burst_t = 0.0
+			_handoff_t = 0.0
+			_swap_hold_frames = 0
+			if _starlines_node != null and is_instance_valid(_starlines_node):
+				_starlines_node.visible = true
+		return
+
+	# STAGE_FLASH_EXIT: crisp 0.18s bright starlines flash (NEVER solid blue!) straight into battle scene
+	_burst_t += delta
+	_handoff_t += delta
+	var fp: float = clampf(_handoff_t / FLASH_HANDOFF_DURATION, 0.0, 1.0)
+	_place_wingmen_at(0.0)
+	_starlines_mat.set_shader_parameter("intensity", smoothstep(0.0, 0.65, fp) * 1.45)
+	_starlines_mat.set_shader_parameter("flow", 1.2 + fp * 4.5)
+	_starlines_mat.set_shader_parameter("pupil_radius", lerpf(0.09, 0.04, fp))
+	if _vortex_light != null:
+		_vortex_light.light_energy = lerpf(1.85, 3.80, fp)
+		_vortex_light.light_color = Color(0.55, 0.82, 1.0).lerp(FLASH_HANDOFF_COLOR, fp)
+	if _tunnel_audio != null and is_instance_valid(_tunnel_audio):
+		_tunnel_audio.volume_db = lerpf(-11.5, -24.0, fp)
+	if SquadronState.has_method("begin_scene_fade"):
+		SquadronState.begin_scene_fade(FLASH_HANDOFF_COLOR, smoothstep(0.0, 1.0, fp))
+	if fp >= 1.0:
 		if SquadronState.has_method("begin_scene_fade"):
-			SquadronState.begin_scene_fade(Color(0.04, 0.14, 0.42), smoothstep(0.0, 1.0, hp))
-		if hp >= 1.0:
-			if SquadronState.has_method("begin_scene_fade"):
-				SquadronState.begin_scene_fade(Color(0.04, 0.14, 0.42), 1.0)
-			_swap_hold_frames += 1
-			if _swap_hold_frames >= 2:
-				_finish_transition()
+			SquadronState.begin_scene_fade(FLASH_HANDOFF_COLOR, 1.0)
+		_swap_hold_frames += 1
+		if _swap_hold_frames >= 2:
+			_finish_transition()
 
 func _finish_transition() -> void:
 	if _transitioned:
@@ -1147,11 +1440,11 @@ func _finish_transition() -> void:
 		SquadronState.set("arriving_from_hyperspace", true)
 	if _packed_target != null:
 		if SquadronState.has_method("begin_scene_fade"):
-			SquadronState.begin_scene_fade(Color(0.04, 0.14, 0.42), 1.0)
+			SquadronState.begin_scene_fade(FLASH_HANDOFF_COLOR, 1.0)
 		get_tree().change_scene_to_packed(_packed_target)
 	elif ResourceLoader.exists(_target_scene):
 		if SquadronState.has_method("begin_scene_fade"):
-			SquadronState.begin_scene_fade(Color(0.04, 0.14, 0.42), 1.0)
+			SquadronState.begin_scene_fade(FLASH_HANDOFF_COLOR, 1.0)
 		SquadronState.go_to(_target_scene)
 	else:
 		if SquadronState.has_method("fade_out_scene_overlay"):
