@@ -5,7 +5,7 @@ Omega Squadrons is hosted in its own dedicated repository on the **`main`** bran
 
 - Workflow: `.github/workflows/godot-squadrons-apk.yml` (runs automatically on every push to `main` or `gs-v*` tag).
 - Release tags: `gs-v0.20.0`, `gs-v0.21.0`, ... published as `--latest`.
-- Direct Download (after CI finishes): `https://github.com/Luuke42/omegasquadrons/releases/latest/download/Godot-Squadrons.apk`
+- Direct Download (after CI finishes): `https://github.com/Luuke42/omegasquadrons/releases/latest/download/Omega-Squadrons.apk`
 - Releases Page: `https://github.com/Luuke42/omegasquadrons/releases/latest`
 
 ## Pushing Updates

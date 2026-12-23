@@ -1423,19 +1423,19 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 
 	# 17. v0.10.0 / v0.11.0 / v0.17.0 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.21.1\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.22.0\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
 	var ep_txt := FileAccess.get_file_as_string("res://export_presets.cfg")
-	if ep_txt.is_empty() or not ("package/name=\"Omega Squadrons\"" in ep_txt and "com.luuke42.godotsquadrons" in ep_txt and "architectures/arm64-v8a=true" in ep_txt and "gradle_build/use_gradle_build=false" in ep_txt and "platform=\"Windows Desktop\"" in ep_txt and "binary_format/architecture=\"x86_64\"" in ep_txt):
+	if ep_txt.is_empty() or not ("package/name=\"Omega Squadrons\"" in ep_txt and "com.luuke42.godotsquadrons" in ep_txt and "architectures/arm64-v8a=true" in ep_txt and "gradle_build/use_gradle_build=false" in ep_txt and "platform=\"Windows Desktop\"" in ep_txt and "binary_format/architecture=\"x86_64\"" in ep_txt and "build/android/Omega-Squadrons.apk" in ep_txt and "build/windows/Omega-Squadrons.exe" in ep_txt and "release-out/Omega-Squadrons-Patch-Code.pck" in ep_txt):
 		push_error("SELFTEST: export_presets.cfg missing or invalid Android/Windows keys")
 		ok = false
 	if ("gradle_build/min_sdk=" in ep_txt) or ("gradle_build/target_sdk=" in ep_txt):
 		push_error("SELFTEST: export_presets.cfg must NOT override gradle_build/min_sdk or target_sdk when use_gradle_build=false")
 		ok = false
 	var ci_txt := FileAccess.get_file_as_string("res://.github/workflows/godot-squadrons-apk.yml")
-	if ci_txt.is_empty() or not ("4.8-stable" in ci_txt and "apksigner" in ci_txt and "--latest" in ci_txt and "gs-v" in ci_txt and "Godot-Squadrons-Windows-x64.zip" in ci_txt and "shrink_android_assets.py" in ci_txt):
+	if ci_txt.is_empty() or not ("4.8-stable" in ci_txt and "apksigner" in ci_txt and "--latest" in ci_txt and "gs-v" in ci_txt and "Omega-Squadrons-Windows-x64.zip" in ci_txt and "Omega-Squadrons.apk" in ci_txt and "Omega-Squadrons.exe" in ci_txt and "omega-squadrons-version.json" in ci_txt and "shrink_android_assets.py" in ci_txt):
 		push_error("SELFTEST: .github/workflows/godot-squadrons-apk.yml missing or invalid")
 		ok = false
 	var mtc_scr := ResourceLoader.load("res://scripts/ui/mobile_touch_controls.gd") as GDScript
@@ -1997,6 +1997,37 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		var cur_rel: Dictionary = upd_scr.call("select_best_gs_release", mock_releases, "0.15.0")
 		if bool(cur_rel.get("available", true)):
 			push_error("SELFTEST: AppUpdater.select_best_gs_release reported available when up to date")
+			ok = false
+		# Primary Omega-Squadrons-* asset matching + order-independent priority over legacy Godot-Squadrons-*
+		var mock_omega_releases: Array = [
+			{
+				"tag_name": "gs-v0.22.0",
+				"draft": false,
+				"prerelease": false,
+				"html_url": "https://github.com/Luuke42/omegasquadrons/releases/tag/gs-v0.22.0",
+				"body": "Omega Squadrons 0.22.0 notes",
+				"assets": [
+					{"name": "Omega-Squadrons.apk", "browser_download_url": "https://example.com/omega-untagged.apk", "size": 157286400},
+					{"name": "Omega-Squadrons-gs-v0.22.0.apk", "browser_download_url": "https://example.com/omega-0220.apk", "size": 157286400},
+					{"name": "Godot-Squadrons-gs-v0.22.0.apk", "browser_download_url": "https://example.com/legacy-0220.apk", "size": 157286400},
+					{"name": "Omega-Squadrons-Windows-x64.zip", "browser_download_url": "https://example.com/omega-win-x64.zip", "size": 209715200},
+					{"name": "Godot-Squadrons-Windows-x64.zip", "browser_download_url": "https://example.com/legacy-win-x64.zip", "size": 209715200},
+					{"name": "omega-squadrons-version.json", "browser_download_url": "https://example.com/omega-ver.json", "size": 512},
+					{"name": "godot-squadrons-version.json", "browser_download_url": "https://example.com/legacy-ver.json", "size": 512},
+					{"name": "Omega-Squadrons-Patch-Code.pck", "browser_download_url": "https://example.com/omega-code.pck", "size": 1500000},
+					{"name": "Godot-Squadrons-Patch-Code.pck", "browser_download_url": "https://example.com/legacy-code.pck", "size": 1500000},
+					{"name": "Omega-Squadrons-Android-OTA.pck", "browser_download_url": "https://example.com/omega-and.pck", "size": 140000000},
+					{"name": "Omega-Squadrons-Windows-OTA.pck", "browser_download_url": "https://example.com/omega-win.pck", "size": 190000000},
+				],
+			},
+		]
+		var omega_rel: Dictionary = upd_scr.call("select_best_gs_release", mock_omega_releases, "0.21.1")
+		if str(omega_rel.get("apk_url", "")) != "https://example.com/omega-0220.apk" or str(omega_rel.get("win_zip_url", "")) != "https://example.com/omega-win-x64.zip" or str(omega_rel.get("manifest_url", "")) != "https://example.com/omega-ver.json" or str(omega_rel.get("code_patch_url", "")) != "https://example.com/omega-code.pck" or str(omega_rel.get("android_ota_url", "")) != "https://example.com/omega-and.pck" or str(omega_rel.get("windows_ota_url", "")) != "https://example.com/omega-win.pck":
+			push_error("SELFTEST: AppUpdater.select_best_gs_release failed Omega-Squadrons primary priority (%s)" % str(omega_rel))
+			ok = false
+		var ps1_mig: String = str(upd_scr.call("build_windows_zip_update_script", 4242, "C:/Temp/Omega-Squadrons-Update.zip", "C:/Games/Omega Squadrons", "Godot-Squadrons.exe"))
+		if not ("Omega-Squadrons.exe" in ps1_mig and "Omega-Squadrons.pck" in ps1_mig and "Godot-Squadrons.exe" in ps1_mig and "$launchExe = $omegaExe" in ps1_mig and "CreateShortcut" in ps1_mig):
+			push_error("SELFTEST: AppUpdater.build_windows_zip_update_script missing legacy-to-Omega migration steps")
 			ok = false
 		var pmode := str(upd.call("get_platform_mode"))
 		var plbl := str(upd.call("get_platform_label"))
@@ -3012,7 +3043,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	if upd30 != null and upd30.get_script() is GDScript:
 		upd_fb30 = str((upd30.get_script() as GDScript).get_script_constant_map().get("FALLBACK_VERSION", ""))
 	var th30: Array = cat.get("THEATERS")
-	if str(st.get("app_version")) != "0.21.1" or upd_fb30 != "0.21.1" or all_ships.size() != 79 or th30.size() != 26 or ost_count != 15:
+	if str(st.get("app_version")) != "0.22.0" or upd_fb30 != "0.22.0" or all_ships.size() != 79 or th30.size() != 26 or ost_count != 15:
 		push_error("SELFTEST: v0190 release integrity mismatch (app_ver=%s upd_fb=%s ships=%d theaters=%d classical=%d)" % [
 			str(st.get("app_version")), upd_fb30, all_ships.size(), th30.size(), ost_count
 		])
@@ -3205,9 +3236,9 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 			"otaCompat": 1,
 			"assetsHash": "hash_aaa_111",
 			"ota": {
-				"codePatch": {"file": "Godot-Squadrons-Patch-Code.pck", "url": "https://example.com/code.pck", "sha256": "1111", "bytes": 1500000},
-				"androidFull": {"file": "Godot-Squadrons-Android-OTA.pck", "url": "https://example.com/and.pck", "sha256": "2222", "bytes": 140000000},
-				"windowsFull": {"file": "Godot-Squadrons-Windows-OTA.pck", "url": "https://example.com/win.pck", "sha256": "3333", "bytes": 190000000},
+				"codePatch": {"file": "Omega-Squadrons-Patch-Code.pck", "url": "https://example.com/code.pck", "sha256": "1111", "bytes": 1500000},
+				"androidFull": {"file": "Omega-Squadrons-Android-OTA.pck", "url": "https://example.com/and.pck", "sha256": "2222", "bytes": 140000000},
+				"windowsFull": {"file": "Omega-Squadrons-Windows-OTA.pck", "url": "https://example.com/win.pck", "sha256": "3333", "bytes": 190000000},
 			},
 		}
 		var mock_rel32: Dictionary = {
@@ -3313,7 +3344,11 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		if smoke_pck_path.is_empty():
 			smoke_pck_path = OS.get_environment("OTA_SMOKE_PCK").strip_edges()
 		if smoke_pck_path.is_empty():
-			smoke_pck_path = ProjectSettings.globalize_path("res://release-out/Godot-Squadrons-Patch-Code.pck")
+			smoke_pck_path = ProjectSettings.globalize_path("res://release-out/Omega-Squadrons-Patch-Code.pck")
+			if FileAccess.open(smoke_pck_path, FileAccess.READ) == null:
+				var legacy_smoke_pck := ProjectSettings.globalize_path("res://release-out/Godot-Squadrons-Patch-Code.pck")
+				if FileAccess.open(legacy_smoke_pck, FileAccess.READ) != null:
+					smoke_pck_path = legacy_smoke_pck
 		var f_smoke32 := FileAccess.open(smoke_pck_path, FileAccess.READ) if not smoke_pck_path.is_empty() else null
 		if f_smoke32 != null:
 			var smoke_bytes32: int = f_smoke32.get_length()
@@ -4152,6 +4187,8 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 			if top_y348 >= 10.0:
 				push_error("SELFTEST: v0175 %s hangar top Y too tall (%.2f >= 10.0)" % [psid348, top_y348])
 				ok = false
+	mm348.call("open_screen", "hangar")
+	await process_frame
 	var ld348 := mm348.get("_launch_dock") as Control
 	var flb348 := mm348.get("_floating_launch_btn") as Button
 	if ld348 == null or flb348 == null or not ld348.visible:
@@ -5149,7 +5186,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	if np_dock36 == null or np_lbl36 == null or not np_dock36.visible or not (" - " in np_lbl36.text):
 		push_error("SELFTEST: v0190 bottom Now Playing classical music dock missing or empty (text='%s')" % (np_lbl36.text if np_lbl36 != null else "null"))
 		ok = false
-	if cr_btn36 == null or cr_btn36.text != "CREDITS" or cr_ov36 == null:
+	if cr_btn36 == null or (not ("CREDITS" in cr_btn36.text) and not ("CREDITS" in str(cr_btn36.get("title_text")))) or cr_ov36 == null:
 		push_error("SELFTEST: v0190 MenuCreditsButton or CreditsOverlay missing")
 		ok = false
 	else:
@@ -5445,7 +5482,246 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	await process_frame
 	await process_frame
 
-	print("SELFTEST_STATUS: ok=%s (40/40, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=26, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	# 41. v0.22.0 Battlefront-2015 Terrain, Mos Eisley Spaceport, Omega-Squadrons Rename & Infinite Explorer Mode Battles
+	if not ResourceLoader.exists("res://assets/env/tatooine_mos_eisley_cluster.glb"):
+		push_error("SELFTEST: v0220 missing tatooine_mos_eisley_cluster.glb")
+		ok = false
+	st.set("selected_map_id", "tatooine")
+	st.set("selected_ship_id", "xwing")
+	st.set("selected_faction", "alliance")
+	st.set("arriving_from_hyperspace", false)
+	st.set("explorer_mode", true)
+	st.set("mp_rotating_mode", true)
+	var b41: Node = bmc_ps19.instantiate()
+	root.add_child(b41)
+	await process_frame
+	await process_frame
+	if b41.find_child("TatooineMosEisleySpaceportMain", true, false) == null:
+		push_error("SELFTEST: v0220 missing TatooineMosEisleySpaceportMain on Tatooine")
+		ok = false
+	b41.call("_apply_objective_ticket_delta", "empire", 999)
+	b41.call("_apply_objective_ticket_delta", "alliance", 999)
+	b41.call("_end_round", "VICTORY")
+	b41.call("_end_round", "TIME UP - ROUND OVER")
+	b41.set("_mp_round_remaining", -10.0)
+	await process_frame
+	if bool(b41.get("_round_over")) or int(b41.get("_ally_tickets")) != 100 or int(b41.get("_enemy_tickets")) != 100:
+		push_error("SELFTEST: v0220 Explorer Mode battle ended or depleted tickets (over=%s ally=%d enemy=%d)" % [str(b41.get("_round_over")), int(b41.get("_ally_tickets")), int(b41.get("_enemy_tickets"))])
+		ok = false
+	b41.queue_free()
+	st.set("explorer_mode", false)
+	st.set("mp_rotating_mode", false)
+	await process_frame
+	await process_frame
+
+	# 42. v0.22.0 Hoth Battlefront-2015 20km Finse RealWorldTerrain + SWBF2 Two-Press Missiles & Target Health Square
+	for h_res42 in [
+		"res://assets/terrain/dem/hoth_dem_h16.png",
+		"res://assets/terrain/dem/hoth_macro_albedo.jpg",
+	]:
+		if not ResourceLoader.exists(h_res42):
+			push_error("SELFTEST: v0220 missing Hoth DEM asset %s" % h_res42)
+			ok = false
+	st.set("selected_map_id", "hoth")
+	st.set("selected_ship_id", "xwing")
+	st.set("selected_faction", "alliance")
+	st.set("arriving_from_hyperspace", false)
+	var b42: Node = bmc_ps19.instantiate()
+	root.add_child(b42)
+	await process_frame
+	await process_frame
+	var rw_h42: Node3D = b42.get("_realworld_terrain") as Node3D
+	var pl_h42: Node3D = b42.get("_player") as Node3D
+	if rw_h42 == null or not bool(rw_h42.call("is_ready")) or int(rw_h42.call("get_ring_count")) < 5 or float(rw_h42.call("get_world_size")) < 19999.0:
+		push_error("SELFTEST: v0220 Hoth RealWorldTerrain clipmap invalid")
+		ok = false
+	else:
+		var val_h42: float = float(rw_h42.call("sample_height", 0.0, -345.0))
+		var ion_h42: float = float(rw_h42.call("sample_height", 365.0, -885.0))
+		if (ion_h42 - val_h42) < 80.0:
+			push_error("SELFTEST: v0220 Hoth V-150 Ion Cannon cliff relief too low (valley=%.1f ion=%.1f)" % [val_h42, ion_h42])
+			ok = false
+	if b42.find_child("HothDownedATATWreck", true, false) == null:
+		push_error("SELFTEST: v0220 Hoth missing HothDownedATATWreck")
+		ok = false
+	if pl_h42 != null:
+		var hb_max42: Vector3 = pl_h42.get("_map_bounds_max") as Vector3
+		if hb_max42.x < 8000.0:
+			push_error("SELFTEST: v0220 Hoth bounds not expanded to +-8400m (got %.1f)" % hb_max42.x)
+			ok = false
+		# 42.2 SWBF2 Two-Press Missile Lock-On + Target Health Helper (AiSquadronShip hp/max_hp!)
+		var enemy42: Node3D = null
+		var elist42: Array = b42.get("_enemy_units") as Array
+		for eu42 in elist42:
+			if eu42 is Node3D and is_instance_valid(eu42) and bool(eu42.get("alive")):
+				var es42: Script = eu42.get_script() as Script
+				if es42 != null and str(es42.resource_path).ends_with("ai_squadron.gd"):
+					enemy42 = eu42 as Node3D
+					break
+		var vfx42: Node = b42.get("_vfx") as Node
+		if enemy42 == null or vfx42 == null:
+			push_error("SELFTEST: v0220 missing enemy AI fighter or SpaceVFX for missile test")
+			ok = false
+		else:
+			enemy42.set("custom_flight_controlled", true)
+			enemy42.global_position = pl_h42.global_position + (-pl_h42.global_transform.basis.z) * 280.0
+			var mhp42: float = maxf(1.0, float(enemy42.get("max_hp")))
+			enemy42.set("hp", mhp42 * 0.5)
+			var hud_scr42: GDScript = ResourceLoader.load("res://scripts/ui/flight_hud.gd") as GDScript
+			var frac42: float = float(hud_scr42.call("get_target_health_fraction", enemy42)) if hud_scr42 != null else -1.0
+			if absf(frac42 - 0.5) >= 0.02:
+				push_error("SELFTEST: v0220 FlightHUD.get_target_health_fraction failed (got %.3f, expected 0.500)" % frac42)
+				ok = false
+			var pre_torps42: int = (vfx42.get("_torpedoes") as Array).size()
+			pl_h42.set("locked_target", enemy42)
+			pl_h42.call("trigger_ability", 2) # Press 1: arm seeker
+			var post_p1_torps: int = (vfx42.get("_torpedoes") as Array).size()
+			var p1_cd: float = float((pl_h42.get("ability_cd") as Array)[2])
+			if not bool(pl_h42.get("missile_seeking")) or p1_cd > 0.001 or post_p1_torps != pre_torps42:
+				push_error("SELFTEST: v0220 missile Press 1 should arm seeker only (seek=%s cd=%.2f torps=%d->%d)" % [str(pl_h42.get("missile_seeking")), p1_cd, pre_torps42, post_p1_torps])
+				ok = false
+			for ti42 in range(24):
+				pl_h42.call("_update_target_lock", 0.05)
+			var lp42: float = float(pl_h42.get("missile_lock_progress"))
+			if lp42 < 0.98:
+				push_error("SELFTEST: v0220 missile lock failed to charge (got %.2f)" % lp42)
+				ok = false
+			pl_h42.call("trigger_ability", 2) # Press 2: fire homing torpedo!
+			var post_p2_torps: Array = vfx42.get("_torpedoes") as Array
+			var p2_cd: float = float((pl_h42.get("ability_cd") as Array)[2])
+			var hom_ok42: bool = false
+			if post_p2_torps.size() == pre_torps42 + 1:
+				var last_t42: Dictionary = post_p2_torps[post_p2_torps.size() - 1] as Dictionary
+				hom_ok42 = (last_t42.get("homing", null) == enemy42)
+			if bool(pl_h42.get("missile_seeking")) or p2_cd <= 0.1 or not hom_ok42:
+				push_error("SELFTEST: v0220 missile Press 2 failed (seek=%s cd=%.2f torps=%d->%d homing=%s)" % [str(pl_h42.get("missile_seeking")), p2_cd, pre_torps42, post_p2_torps.size(), str(hom_ok42)])
+				ok = false
+	b42.queue_free()
+	await process_frame
+	await process_frame
+
+	# 42.3 Poe Dameron Black One T-70 X-Wing GLB (Dec 21 replacement: 4 S-foils + BB-8 AstromechDome + CanopyGlass)
+	var poe_sp42: Dictionary = cat.call("get_ship", "xwing_t70")
+	var poe_glb42: String = str(poe_sp42.get("glb", ""))
+	if poe_glb42 != "res://assets/og/xwing_t70_poe.glb" or not ResourceLoader.exists(poe_glb42):
+		push_error("SELFTEST: v0220 xwing_t70 must use res://assets/og/xwing_t70_poe.glb (got %s)" % poe_glb42)
+		ok = false
+	else:
+		var poe_n42: Node3D = cat.call("instantiate_glb", poe_glb42, float(poe_sp42.get("extent", 12.8)), float(poe_sp42.get("rot_y", 180.0)), true, poe_sp42, true)
+		root.add_child(poe_n42)
+		var poe_piv42: Array = cat.call("setup_wing_pivots", poe_n42, "xwing_t70", false)
+		var poe_bb8: Node = cat.call("find_astromech_dome", poe_n42)
+		var poe_can: Node = poe_n42.find_child("CanopyGlass", true, false)
+		if poe_piv42.size() != 4 or poe_bb8 == null or poe_can == null:
+			push_error("SELFTEST: v0220 xwing_t70_poe.glb missing parts (wings=%d bb8=%s canopy=%s)" % [poe_piv42.size(), str(poe_bb8 != null), str(poe_can != null)])
+			ok = false
+		poe_n42.queue_free()
+		await process_frame
+
+	# 42.4 Pre-Loaded Hyperspace Architecture (ALL battle loading + GPU warmup BEFORE extended hyperspace tunnel!)
+	var hs_scn42 := load("res://scenes/hyperspace_jump.tscn") as PackedScene
+	if hs_scn42 == null:
+		push_error("SELFTEST: v0220 failed to load hyperspace_jump.tscn")
+		ok = false
+	else:
+		var hs_scr42 := load("res://scripts/vfx/hyperspace_sequence.gd") as Script
+		var tdur42: float = float(hs_scr42.get("TUNNEL_DURATION")) if hs_scr42 != null else 0.0
+		if tdur42 < 2.5:
+			push_error("SELFTEST: v0220 hyperspace TUNNEL_DURATION should be >= 2.5s (got %.2f)" % tdur42)
+			ok = false
+		st.set("selected_map_id", "hoth")
+		st.set("selected_ship_id", "xwing_t70")
+		st.set("selected_faction", "alliance")
+		st.set("hyperspace_prestaging", true)
+		st.set("arriving_from_hyperspace", true)
+		var b42_pre := bmc_ps19.instantiate() as Node3D
+		root.add_child(b42_pre)
+		if not b42_pre.has_method("is_prestage_world_ready") or not b42_pre.has_method("set_hyperspace_tunnel_freeze") or not b42_pre.has_method("release_from_hyperspace"):
+			push_error("SELFTEST: v0220 starfighter_battle missing prestage hyperspace methods")
+			ok = false
+		else:
+			var drain_guard42: int = 0
+			while not bool(b42_pre.call("is_prestage_world_ready")) and drain_guard42 < 120:
+				await process_frame
+				drain_guard42 += 1
+			if not bool(b42_pre.call("is_prestage_world_ready")):
+				push_error("SELFTEST: v0220 prestage world did not finish draining before hyperspace")
+				ok = false
+			b42_pre.call("set_hyperspace_tunnel_freeze", true)
+			if b42_pre.visible:
+				push_error("SELFTEST: v0220 battle should be hidden during frozen hyperspace tunnel")
+				ok = false
+			b42_pre.call("set_hyperspace_tunnel_freeze", false)
+			st.set("hyperspace_prestaging", false)
+			b42_pre.call("release_from_hyperspace")
+			await process_frame
+			var pl_rel42: Node3D = b42_pre.get("_player") as Node3D
+			if not b42_pre.visible or pl_rel42 == null or bool(pl_rel42.get("paused")):
+				push_error("SELFTEST: v0220 release_from_hyperspace failed to unfreeze battle/player")
+				ok = false
+		st.set("hyperspace_prestaging", false)
+		st.set("arriving_from_hyperspace", false)
+		b42_pre.queue_free()
+		await process_frame
+		await process_frame
+
+	# 42.5 v0.22.0 Battlefront 6-Tile Main Menu, Level+Timeline, 2-Tile Faction, Unobstructed Hangar Rotation, Options & Starry Alphabetical Credits
+	for mt_p42 in [
+		"res://assets/ui/menu_tile_battle.jpg",
+		"res://assets/ui/menu_tile_explorer.jpg",
+		"res://assets/ui/menu_tile_multiplayer.jpg",
+		"res://assets/ui/menu_tile_options.jpg",
+		"res://assets/ui/menu_tile_credits.jpg",
+		"res://assets/ui/menu_tile_quit.jpg",
+	]:
+		if not ResourceLoader.exists(mt_p42):
+			push_error("SELFTEST: v0220 missing menu tile artwork %s" % mt_p42)
+			ok = false
+	var mm42_scn := ResourceLoader.load("res://scenes/main_menu.tscn") as PackedScene
+	var mm42 := mm42_scn.instantiate() as Node3D
+	root.add_child(mm42)
+	await process_frame
+	await process_frame
+	var h_tiles42: Dictionary = mm42.get("_home_tile_btns") as Dictionary
+	var top_br42: Control = mm42.find_child("MenuBrandDock", true, false) as Control
+	var top_np42: Control = mm42.find_child("MenuNowPlayingDock", true, false) as Control
+	if h_tiles42.size() != 6 or top_br42 == null or not top_br42.visible or top_np42 == null or top_np42.anchor_left < 0.99 or top_np42.anchor_top > 0.01:
+		push_error("SELFTEST: v0220 6-tile home screen or top-left/top-right header invalid (tiles=%d)" % h_tiles42.size())
+		ok = false
+	mm42.call("_enter_mode_level_select", "battle")
+	await process_frame
+	if str(mm42.get("_menu_screen")) != "level" or mm42.get("_battle_timeline_bar") == null:
+		push_error("SELFTEST: v0220 level select + timeline screen failed")
+		ok = false
+	mm42.call("open_screen", "faction")
+	await process_frame
+	if str(mm42.get("_menu_screen")) != "faction" or mm42.get("_faction_ally_card") == null or mm42.get("_faction_emp_card") == null:
+		push_error("SELFTEST: v0220 2-tile faction select screen failed")
+		ok = false
+	mm42.call("_choose_faction_and_enter_hangar", "alliance")
+	await process_frame
+	mm42.set("_hangar_user_yaw_deg", 32.0)
+	await process_frame
+	var piv42: Node3D = mm42.get("_ship_pivot") as Node3D
+	if str(mm42.get("_menu_screen")) != "hangar" or piv42 == null:
+		push_error("SELFTEST: v0220 hangar screen transition failed")
+		ok = false
+	mm42.call("open_screen", "options")
+	await process_frame
+	if str(mm42.get("_menu_screen")) != "options" or mm42.find_child("SplitMasterBtn", true, false) == null or mm42.find_child("OptionsGfxQualityBtn", true, false) == null:
+		push_error("SELFTEST: v0220 options graphics/splitscreen screen failed")
+		ok = false
+	mm42.call("show_credits_dialog", true)
+	await process_frame
+	if mm42.find_child("CreditsStarfield", true, false) == null:
+		push_error("SELFTEST: v0220 credits missing CreditsStarfield star sky backdrop")
+		ok = false
+	mm42.call("show_credits_dialog", false)
+	mm42.queue_free()
+	await process_frame
+	await process_frame
+
+	print("SELFTEST_STATUS: ok=%s (42/42, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=26, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:

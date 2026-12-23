@@ -127,6 +127,7 @@ func setup(
 
 	_build_echo_base_ridge()
 	_build_rebel_trenches_and_turrets()
+	_build_downed_atat_wreck()
 	_build_glacial_formations()
 	_spawn_blizzard_force()
 	_setup_tow_cable_visuals()
@@ -135,7 +136,7 @@ func setup(
 func _build_echo_base_ridge() -> void:
 	# 1. DSS-02 Main Power Generator (4 glowing reactor disks + destructible objective)
 	var dss_x := 0.0
-	var dss_z := -860.0
+	var dss_z := -875.0
 	var dss_gy := _sample_y(dss_x, dss_z)
 	dss02_pos = Vector3(dss_x, dss_gy + 22.0, dss_z)
 	if ResourceLoader.exists(DSS02_GLB):
@@ -179,11 +180,11 @@ func _build_echo_base_ridge() -> void:
 	_shield_dome.scale = Vector3(1.25, 0.56, 0.92)
 	_surface_root.add_child(_shield_dome)
 
-	# 2. Echo Base South Hangar Cliff Entrance (opens toward -Z natively -> rotate 192 deg so hangar mouth opens SOUTH onto the battle plain!)
+	# 2. Echo Base South Hangar Cliff Entrance recessed against the dark basalt mountainside (Battlefront Ref 3!)
 	if ResourceLoader.exists(HANGAR_GLB):
-		var h_n := ShipCatalog.instantiate_glb(HANGAR_GLB, 195.0, 192.0, false)
+		var h_n := ShipCatalog.instantiate_glb(HANGAR_GLB, 200.0, 188.0, false)
 		h_n.name = "EchoBaseSouthHangar"
-		var hp := _seat_on_snow(h_n, -250.0, -790.0, 4.5)
+		var hp := _seat_on_snow(h_n, -255.0, -790.0, 5.5)
 		_surface_root.add_child(h_n)
 		CollisionBaker.attach_mesh_colliders(h_n, 2, false, 3.0)
 		var h_glow := OmniLight3D.new()
@@ -193,11 +194,11 @@ func _build_echo_base_ridge() -> void:
 		h_glow.position = hp + Vector3(8.0, 26.0, 42.0)
 		_surface_root.add_child(h_glow)
 
-	# 3. v-150 Planet Defender Ion Cannon perched on the Eastern Ridge
+	# 3. v-150 Planet Defender Ion Cannon perched prominently on the rocky East-North cliff shelf (Battlefront Ref 6!)
 	if ResourceLoader.exists(ION_CANNON_GLB):
-		_ion_cannon_root = ShipCatalog.instantiate_glb(ION_CANNON_GLB, 138.0, -24.0, false)
+		_ion_cannon_root = ShipCatalog.instantiate_glb(ION_CANNON_GLB, 158.0, -30.0, false)
 		_ion_cannon_root.name = "HothV150IonCannon"
-		_seat_on_snow(_ion_cannon_root, 345.0, -915.0, 4.0)
+		_seat_on_snow(_ion_cannon_root, 365.0, -885.0, 4.5)
 		_surface_root.add_child(_ion_cannon_root)
 		CollisionBaker.attach_mesh_colliders(_ion_cannon_root, 2, false, 3.0)
 		_ion_barrel_pivot = _ion_cannon_root.find_child("BarrelPivot", true, false) as Node3D
@@ -213,9 +214,10 @@ func _build_rebel_trenches_and_turrets() -> void:
 	if ResourceLoader.exists(TRENCH_GLB):
 		for ti in range(trench_rows.size()):
 			var ts: Array = trench_rows[ti]
-			var tn := ShipCatalog.instantiate_glb(TRENCH_GLB, 132.0, float(ts[2]), false)
+			var tn := ShipCatalog.instantiate_glb(TRENCH_GLB, 118.0, float(ts[2]), false)
 			tn.name = "HothTrench_%d" % ti
-			_seat_on_snow(tn, float(ts[0]), float(ts[1]), 2.6)
+			tn.scale.y *= 0.44
+			_seat_on_snow(tn, float(ts[0]), float(ts[1]), 3.8)
 			CinemaFX._disable_shadow_recursive(tn)
 			_surface_root.add_child(tn)
 
@@ -242,15 +244,15 @@ func _build_rebel_trenches_and_turrets() -> void:
 				"cd": _rng.randf_range(0.6, 2.2),
 			})
 
-	# 6 Articulating DF.9 Anti-Infantry / Anti-Walker Dome Turrets
+	# 8 Articulating DF.9 Anti-Infantry / Anti-Walker Dome Turrets along the carved snow trenches (Battlefront Refs 2, 5, 6!)
 	var df9_pts: Array = [
-		Vector2(-470.0, -370.0), Vector2(-95.0, -340.0), Vector2(145.0, -345.0),
-		Vector2(440.0, -365.0), Vector2(-165.0, -175.0), Vector2(150.0, -170.0),
+		Vector2(-465.0, -372.0), Vector2(-245.0, -352.0), Vector2(-88.0, -334.0), Vector2(142.0, -342.0),
+		Vector2(305.0, -326.0), Vector2(445.0, -365.0), Vector2(-175.0, -182.0), Vector2(158.0, -176.0),
 	]
 	if ResourceLoader.exists(DF9_GLB):
 		for di in range(df9_pts.size()):
 			var dp: Vector2 = df9_pts[di]
-			var df := ShipCatalog.instantiate_glb(DF9_GLB, 20.0, 0.0, false)
+			var df := ShipCatalog.instantiate_glb(DF9_GLB, 21.0, 0.0, false)
 			df.name = "HothDF9_%d" % di
 			_seat_on_snow(df, dp.x, dp.y, 1.0)
 			CinemaFX._disable_shadow_recursive(df)
@@ -264,6 +266,139 @@ func _build_rebel_trenches_and_turrets() -> void:
 				"muzzle": muz,
 				"cd": _rng.randf_range(0.5, 1.8),
 			})
+
+	# Batched dark metallic armored supply crates flanking trenches & turrets (Battlefront Refs 2, 5, 6)
+	var crate_pts: Array = []
+	for tp_v in ptower_pts:
+		var tv: Vector2 = tp_v as Vector2
+		crate_pts.append([tv.x + 18.0, tv.y + 8.0, 12.0, Vector3(6.2, 4.4, 3.8)])
+		crate_pts.append([tv.x - 14.0, tv.y + 11.0, -28.0, Vector3(4.4, 3.2, 4.2)])
+	for dp_v in df9_pts:
+		var dv: Vector2 = dp_v as Vector2
+		crate_pts.append([dv.x - 16.0, dv.y - 7.0, 22.0, Vector3(5.8, 3.6, 3.4)])
+		crate_pts.append([dv.x + 15.0, dv.y + 6.0, -14.0, Vector3(4.0, 3.4, 3.8)])
+	crate_pts.append([-305.0, -470.0, 6.0, Vector3(7.5, 4.0, 4.0)])
+	crate_pts.append([120.0, -482.0, -12.0, Vector3(7.0, 3.8, 4.2)])
+	crate_pts.append([-30.0, -328.0, 18.0, Vector3(6.8, 3.6, 3.8)])
+	crate_pts.append([215.0, -338.0, -6.0, Vector3(6.4, 3.8, 3.6)])
+	if not crate_pts.is_empty():
+		var c_box := BoxMesh.new()
+		c_box.size = Vector3(1.0, 1.0, 1.0)
+		var c_mat := StandardMaterial3D.new()
+		c_mat.albedo_color = Color(0.14, 0.16, 0.19)
+		c_mat.metallic = 0.62
+		c_mat.roughness = 0.46
+		var c_mm := MultiMesh.new()
+		c_mm.transform_format = MultiMesh.TRANSFORM_3D
+		c_mm.mesh = c_box
+		c_mm.instance_count = crate_pts.size()
+		for ci in range(crate_pts.size()):
+			var cs: Array = crate_pts[ci] as Array
+			var cx_p: float = float(cs[0])
+			var cz_p: float = float(cs[1])
+			var cy_p: float = _sample_y(cx_p, cz_p)
+			var csz: Vector3 = cs[3] as Vector3
+			var cb := Basis.from_euler(Vector3(0.0, deg_to_rad(float(cs[2])), 0.0)).scaled(csz)
+			c_mm.set_instance_transform(ci, Transform3D(cb, Vector3(cx_p, cy_p + csz.y * 0.42 - 0.5, cz_p)))
+		var c_mmi := MultiMeshInstance3D.new()
+		c_mmi.name = "HothTrenchCrates"
+		c_mmi.multimesh = c_mm
+		c_mmi.material_override = c_mat
+		c_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_surface_root.add_child(c_mmi)
+
+	# Dark insulated power cable ribbons snaking across the snow between turrets & trenches (Battlefront Refs 2, 5, 6)
+	var cable_chains: Array = [
+		[Vector2(-390.0, -450.0), Vector2(-180.0, -470.0), Vector2(40.0, -472.0), Vector2(265.0, -455.0)],
+		[Vector2(-465.0, -372.0), Vector2(-245.0, -352.0), Vector2(-88.0, -334.0), Vector2(142.0, -342.0), Vector2(305.0, -326.0), Vector2(445.0, -365.0)],
+		[Vector2(-175.0, -182.0), Vector2(-40.0, -198.0), Vector2(158.0, -176.0)],
+		[Vector2(40.0, -472.0), Vector2(142.0, -342.0), Vector2(158.0, -176.0)],
+		[Vector2(-180.0, -470.0), Vector2(-88.0, -334.0), Vector2(-175.0, -182.0)],
+	]
+	var cab_im := ImmediateMesh.new()
+	cab_im.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	var half_cw: float = 0.52
+	for ch in cable_chains:
+		var pts: Array = ch as Array
+		for pi in range(pts.size() - 1):
+			var a2: Vector2 = pts[pi] as Vector2
+			var b2: Vector2 = pts[pi + 1] as Vector2
+			var seg_len: float = a2.distance_to(b2)
+			var steps: int = maxi(4, int(seg_len / 18.0))
+			var dir2: Vector2 = (b2 - a2).normalized()
+			var perp2: Vector2 = Vector2(-dir2.y, dir2.x) * half_cw
+			for si in range(steps):
+				var f0: float = float(si) / float(steps)
+				var f1: float = float(si + 1) / float(steps)
+				var p0: Vector2 = a2.lerp(b2, f0) + perp2 * sin(f0 * PI * 3.0) * 6.0
+				var p1: Vector2 = a2.lerp(b2, f1) + perp2 * sin(f1 * PI * 3.0) * 6.0
+				var y0: float = _sample_y(p0.x, p0.y) + 0.35
+				var y1: float = _sample_y(p1.x, p1.y) + 0.35
+				var v0l := Vector3(p0.x - perp2.x, y0, p0.y - perp2.y)
+				var v0r := Vector3(p0.x + perp2.x, y0, p0.y + perp2.y)
+				var v1l := Vector3(p1.x - perp2.x, y1, p1.y - perp2.y)
+				var v1r := Vector3(p1.x + perp2.x, y1, p1.y + perp2.y)
+				cab_im.surface_add_vertex(v0l)
+				cab_im.surface_add_vertex(v1l)
+				cab_im.surface_add_vertex(v1r)
+				cab_im.surface_add_vertex(v0l)
+				cab_im.surface_add_vertex(v1r)
+				cab_im.surface_add_vertex(v0r)
+	cab_im.surface_end()
+	var cab_mat := StandardMaterial3D.new()
+	cab_mat.albedo_color = Color(0.08, 0.09, 0.11)
+	cab_mat.roughness = 0.72
+	cab_mat.metallic = 0.18
+	cab_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var cab_mi := MeshInstance3D.new()
+	cab_mi.name = "HothPowerCables"
+	cab_mi.mesh = cab_im
+	cab_mi.material_override = cab_mat
+	cab_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_surface_root.add_child(cab_mi)
+
+func _build_downed_atat_wreck() -> void:
+	# Smoking downed AT-AT wreck half-buried in a plowed snow furrow (Battlefront Ref 1!)
+	var wx: float = -310.0
+	var wz: float = 95.0
+	var gy: float = _sample_y(wx, wz)
+	var atat_glb: String = "res://assets/fotg/atat_hoth_rigged.glb"
+	if ResourceLoader.exists(atat_glb):
+		var wreck := ShipCatalog.instantiate_glb(atat_glb, 88.0, 142.0, false)
+		wreck.name = "HothDownedATATWreck"
+		wreck.rotation_degrees = Vector3(14.0, 142.0, -24.0)
+		wreck.position = Vector3(wx, gy - 5.5, wz)
+		_surface_root.add_child(wreck)
+		CollisionBaker.attach_mesh_colliders(wreck, 2, false, 3.0)
+	# Scattered scorched armor debris plates beside the furrow
+	var deb_mat := StandardMaterial3D.new()
+	deb_mat.albedo_color = Color(0.18, 0.19, 0.21)
+	deb_mat.metallic = 0.58
+	deb_mat.roughness = 0.56
+	var deb_specs: Array = [
+		[wx + 24.0, wz + 14.0, Vector3(9.5, 1.4, 5.2), Vector3(12.0, 38.0, -16.0)],
+		[wx - 22.0, wz - 16.0, Vector3(7.4, 2.1, 4.6), Vector3(-18.0, -52.0, 24.0)],
+		[wx + 12.0, wz - 24.0, Vector3(6.2, 1.6, 3.8), Vector3(8.0, 114.0, 14.0)],
+		[wx - 14.0, wz + 26.0, Vector3(8.0, 1.2, 4.2), Vector3(-14.0, 62.0, -22.0)],
+	]
+	for di in range(deb_specs.size()):
+		var ds: Array = deb_specs[di] as Array
+		var dx: float = float(ds[0])
+		var dz: float = float(ds[1])
+		var bm := BoxMesh.new()
+		bm.size = ds[2] as Vector3
+		var dmi := MeshInstance3D.new()
+		dmi.name = "HothWreckDebris_%d" % di
+		dmi.mesh = bm
+		dmi.material_override = deb_mat
+		dmi.rotation_degrees = ds[3] as Vector3
+		dmi.position = Vector3(dx, _sample_y(dx, dz) + 0.6, dz)
+		dmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_surface_root.add_child(dmi)
+	_surface_root.add_child(CinemaFX.build_smoke_plumes(
+		[Vector3(wx - 4.0, gy + 14.0, wz + 2.0)],
+		Color(0.08, 0.09, 0.11), Color(0.26, 0.28, 0.32), Color(0.18, 0.12, 0.08)
+	))
 
 func _build_glacial_formations() -> void:
 	# 3 Monumental Navigable Fly-Through Glacial Ice Arches flanking the valley!
@@ -282,42 +417,23 @@ func _build_glacial_formations() -> void:
 			_surface_root.add_child(arch)
 			CollisionBaker.attach_mesh_colliders(arch, 2, false, 3.0)
 
-	# 12 Sculpted Ice Crags & Glacial Ridges along valley flanks
+	# 10 High-Contrast Dark Volcanic Basalt Outcrops flanking the advance valley & cliffs (Battlefront Refs 1, 3, 4)
 	if ResourceLoader.exists(CRAG_GLB):
 		var crag_specs: Array = [
-			[-860.0, -680.0, 380.0, 18.0], [880.0, -640.0, 410.0, -34.0],
-			[-920.0, -40.0, 340.0, 62.0], [940.0, 80.0, 360.0, -52.0],
-			[-820.0, 620.0, 390.0, 114.0], [850.0, 660.0, 380.0, -98.0],
-			[-560.0, -1080.0, 460.0, 12.0], [580.0, -1100.0, 480.0, -18.0],
-			[-1180.0, -960.0, 520.0, 44.0], [1220.0, -940.0, 540.0, -40.0],
-			[-740.0, 1080.0, 420.0, 82.0], [760.0, 1120.0, 440.0, -76.0],
+			[-580.0, -490.0, 145.0, 22.0], [590.0, -460.0, 165.0, -38.0],
+			[-760.0, -110.0, 220.0, 56.0], [790.0, 60.0, 240.0, -48.0],
+			[-390.0, -640.0, 118.0, 14.0], [270.0, -760.0, 132.0, -24.0],
+			[-520.0, 160.0, 160.0, 94.0], [560.0, 220.0, 175.0, -82.0],
+			[-195.0, 260.0, 48.0, 42.0], [245.0, 185.0, 52.0, -62.0],
 		]
 		for ci in range(crag_specs.size()):
 			var cs: Array = crag_specs[ci]
 			var cr := ShipCatalog.instantiate_glb(CRAG_GLB, float(cs[2]), float(cs[3]), false)
-			cr.name = "HothIceCrag_%d" % ci
-			_seat_on_snow(cr, float(cs[0]), float(cs[1]), 14.0)
+			cr.name = "HothBasaltOutcrop_%d" % ci
+			ShipCatalog.apply_albedo_skin(cr, "res://assets/terrain/sullust_basalt.jpg", Color(0.28, 0.31, 0.37))
+			_seat_on_snow(cr, float(cs[0]), float(cs[1]), float(cs[2]) * 0.22)
 			CinemaFX._disable_shadow_recursive(cr)
 			_surface_root.add_child(cr)
-
-	# Distant Alpine Snow Peaks enclosing the glacial horizon
-	if ResourceLoader.exists("res://assets/env/alpine_glarus.glb"):
-		var peak_specs: Array = [
-			[Vector2(-1680.0, -1620.0), 1850.0, 16.0],
-			[Vector2(1740.0, -1580.0), 1920.0, -24.0],
-			[Vector2(-520.0, -2250.0), 2180.0, 8.0],
-			[Vector2(620.0, -2280.0), 2240.0, -14.0],
-			[Vector2(-2240.0, -340.0), 1780.0, 74.0],
-			[Vector2(2280.0, -280.0), 1820.0, -68.0],
-		]
-		for pk in peak_specs:
-			var pxz: Vector2 = pk[0]
-			var pext: float = float(pk[1])
-			var ridge := ShipCatalog.instantiate_glb("res://assets/env/alpine_glarus.glb", pext, float(pk[2]), false)
-			ShipCatalog.apply_albedo_skin(ridge, "res://assets/terrain/hoth_snow.jpg", Color(0.84, 0.90, 0.98))
-			_seat_on_snow(ridge, pxz.x, pxz.y, pext * 0.14)
-			CinemaFX._disable_shadow_recursive(ridge)
-			_surface_root.add_child(ridge)
 
 func _spawn_blizzard_force() -> void:
 	# 5 Articulated IK AT-AT Walkers marching steadily from South Drop Zone toward Echo Base (North, -Z)!
@@ -566,7 +682,7 @@ func _update_tow_cable(dt: float) -> void:
 		felled.trigger_tow_cable_topple(true)
 
 func _fire_ion_cannon_volley() -> void:
-	var origin := Vector3(345.0, _sample_y(345.0, -915.0) + 52.0, -915.0)
+	var origin := Vector3(365.0, _sample_y(365.0, -885.0) + 56.0, -885.0)
 	if _ion_muzzle != null and is_instance_valid(_ion_muzzle):
 		origin = _ion_muzzle.global_position
 	elif _ion_cannon_root != null and is_instance_valid(_ion_cannon_root):

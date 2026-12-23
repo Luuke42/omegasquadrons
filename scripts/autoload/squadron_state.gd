@@ -1,7 +1,7 @@
 extends Node
 
 # Persistent state, flight settings, 2-player splitscreen config & multiplayer room context
-# for Omega Squadrons (v0.21.1). Strictly 7-bit ASCII.
+# for Omega Squadrons (v0.22.0). Strictly 7-bit ASCII.
 
 signal active_input_mode_changed(new_mode: String)
 signal mobile_settings_changed()
@@ -27,7 +27,7 @@ const REAL_CONTROLLER_TOKENS: Array[String] = [
 	"nintendo",
 ]
 
-var app_version: String = "0.21.1"
+var app_version: String = "0.22.0"
 var music_muted: bool = false
 var fullscreen_enabled: bool = true
 var mobile_preview_enabled: bool = false
@@ -48,6 +48,7 @@ var _fade_fallback_limit: float = 2.0
 var _fade_fallback_dur: float = 0.42
 var pending_target_scene: String = ""
 var arriving_from_hyperspace: bool = false
+var hyperspace_prestaging: bool = false
 var hyperspace_exit_sfx_played: bool = false
 var hyperspace_wingmen_ids: Array[String] = []
 var selected_era: String = "gcw"
@@ -620,6 +621,7 @@ func toggle_music_muted() -> bool:
 	return music_muted
 
 func go_to(scene_path: String) -> void:
+	hyperspace_prestaging = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	get_tree().paused = false
 	get_tree().change_scene_to_file(scene_path)
@@ -630,6 +632,7 @@ func launch_via_hyperspace(target_scene: String) -> void:
 		fa.call("fade_out_music", 0.55)
 	pending_target_scene = target_scene
 	arriving_from_hyperspace = true
+	hyperspace_prestaging = false
 	hyperspace_exit_sfx_played = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	get_tree().paused = false

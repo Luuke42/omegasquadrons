@@ -516,7 +516,7 @@ HERO_CAPITAL_GLBS = {
     "scarif_citadel.glb", "scarif_citadel_podium.glb", "scarif_landing_pad.glb",
     "scarif_transit_bunker.glb", "scarif_shore_turret.glb", "scarif_coastal_spire.glb",
     "scarif_causeway_seg.glb", "cr90.glb", "nebulon-b.glb", "mc40.glb",
-    "hammerhead.glb", "gr75.glb", "ds_turbolaser_xx9.glb",
+    "hammerhead.glb", "gr75.glb", "ds_turbolaser_xx9.glb", "tatooine_mos_eisley_cluster.glb",
 }
 
 

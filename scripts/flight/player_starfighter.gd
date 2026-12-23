@@ -228,6 +228,12 @@ var cam_mode: int = 0
 var spawn_pos: Vector3 = Vector3(0.0, 125.0, 420.0)
 var locked_target: Node3D = null
 var lock_progress: float = 0.0
+var missile_seeking: bool = false
+var missile_seek_slot: int = -1
+var missile_seek_target: Node3D = null
+var missile_lock_progress: float = 0.0
+var _missile_seek_timeout: float = 0.0
+var _missile_ripple_locked_target: Node3D = null
 var drift_factor: float = 0.0
 var zooming: bool = false
 var aim_stick: Vector2 = Vector2.ZERO
@@ -444,7 +450,7 @@ func setup(p_ship_id: String, p_faction: String, p_vfx: SpaceVFX) -> void:
 		camera.position = Vector3(_extent * 0.14, _extent * prof_h, _extent * prof_back)
 		camera.look_at_from_position(camera.position, Vector3(0.0, _extent * prof_look_up, -_extent * 2.5), Vector3.UP)
 
-	if enable_engine_audio:
+	if enable_engine_audio and not SquadronState.hyperspace_prestaging:
 		FlightAudio.start_engine(ship_id)
 	if not VRManager.vr_state_changed.is_connected(_on_vr_state_changed):
 		VRManager.vr_state_changed.connect(_on_vr_state_changed)
@@ -1578,11 +1584,22 @@ func _update_buzz_visuals_and_debris(delta: float, apply_dmg: bool) -> void:
 		if _buzz_next_timer <= 0.0:
 			trigger_buzz_droid_attack(false, false)
 
+static func _is_lockable_missile_ability(ab: String) -> bool:
+	return ab == "torpedo" or ab == "missile_ripple" or ab == "cluster_missiles"
+
 func _reset_ability_runtime_state() -> void:
 	_end_cloak(false)
 	_missile_ripple_left = 0
 	_missile_ripple_cd = 0.0
 	_missile_ripple_idx = 0
+	_missile_ripple_locked_target = null
+	missile_seeking = false
+	missile_seek_slot = -1
+	missile_seek_target = null
+	missile_lock_progress = 0.0
+	_missile_seek_timeout = 0.0
+	lock_progress = 0.0
+	_lock_was_ready = false
 	_cloak_t = 0.0
 	_cloak_pulse_cd = 0.0
 	_force_reflex_t = 0.0
@@ -1658,10 +1675,8 @@ func _fire_one_ripple_rocket() -> void:
 		if is_instance_valid(tm):
 			port_pos = tm.global_position
 	var tgt: Node3D = null
-	if locked_target != null and is_instance_valid(locked_target) and bool(locked_target.get("alive")) and str(locked_target.get("faction")) != faction:
-		tgt = locked_target
-	else:
-		tgt = _find_nearest_forward_enemy(1850.0, 0.72)
+	if _missile_ripple_locked_target != null and is_instance_valid(_missile_ripple_locked_target) and bool(_missile_ripple_locked_target.get("alive")) and str(_missile_ripple_locked_target.get("faction")) != faction:
+		tgt = _missile_ripple_locked_target
 	var launch_dir: Vector3 = (fwd + ship_right * (side * 0.06) + ship_up * 0.03).normalized()
 	var rocket_col := Color(1.0, 0.56, 0.18)
 	_vfx.fire_torpedo(port_pos, launch_dir, 415.0, rocket_col, faction, 62.0, true, tgt, "concussion")
@@ -1670,13 +1685,18 @@ func _fire_one_ripple_rocket() -> void:
 	FlightAudio.play_sfx("torpedo", -10.0)
 	_missile_ripple_idx += 1
 
-func _fire_cluster_missiles() -> void:
+func _fire_cluster_missiles(forced_target: Node3D = null) -> void:
 	if _vfx == null:
 		return
 	var fwd: Vector3 = -global_transform.basis.z
 	var ship_right: Vector3 = global_transform.basis.x
 	var ship_up: Vector3 = global_transform.basis.y
-	var targets: Array[Node3D] = _gather_forward_enemies(1950.0, 0.80)
+	var targets: Array[Node3D] = []
+	if forced_target != null and is_instance_valid(forced_target) and bool(forced_target.get("alive")) and str(forced_target.get("faction")) != faction:
+		targets.append(forced_target)
+		for ft in _gather_forward_enemies(1950.0, 0.80):
+			if ft != forced_target and targets.size() < 8:
+				targets.append(ft)
 	var cluster_col := Color(1.0, 0.74, 0.24)
 	for mi in range(8):
 		var ang: float = (float(mi) / 8.0) * TAU + 0.3927
@@ -1903,9 +1923,9 @@ func get_ability_hud_specs() -> Array[Dictionary]:
 		elif ab == "tow_cable":
 			out.append({"label": "TOW CABLE", "max_cd": 2.0, "active": tow_cable_active, "accent": Color(1.0, 0.78, 0.28), "icon_kind": "tow_cable"})
 		elif ab == "missile_ripple":
-			out.append({"label": "ROCKET SALVO", "max_cd": 11.0, "active": _missile_ripple_left > 0, "accent": Color(1.0, 0.54, 0.24), "icon_kind": "missile_ripple"})
+			out.append({"label": "ROCKET SALVO", "max_cd": 11.0, "active": (missile_seeking and missile_seek_slot == slot) or _missile_ripple_left > 0, "accent": Color(1.0, 0.54, 0.24), "icon_kind": "missile_ripple"})
 		elif ab == "cluster_missiles":
-			out.append({"label": "CLUSTER x8", "max_cd": 11.5, "active": false, "accent": Color(1.0, 0.74, 0.24), "icon_kind": "cluster_missiles"})
+			out.append({"label": "CLUSTER x8", "max_cd": 11.5, "active": missile_seeking and missile_seek_slot == slot, "accent": Color(1.0, 0.74, 0.24), "icon_kind": "cluster_missiles"})
 		elif ab == "ion_cannon":
 			out.append({"label": "ION BLAST", "max_cd": 9.0, "active": false, "accent": Color(0.24, 0.80, 1.0), "icon_kind": "ion_cannon"})
 		elif ab == "cloak":
@@ -1919,13 +1939,67 @@ func get_ability_hud_specs() -> Array[Dictionary]:
 		elif ab == "evade_jammer":
 			out.append({"label": "JAMMER", "max_cd": 10.5, "active": _evade_jammer_t > 0.0, "accent": Color(0.86, 0.46, 1.0), "icon_kind": "evade_jammer"})
 		else:
-			out.append({"label": "TORPEDO", "max_cd": 8.5, "active": false, "accent": Color(1.0, 0.56, 0.34), "icon_kind": "torp"})
+			out.append({"label": "TORPEDO", "max_cd": 8.5, "active": missile_seeking and missile_seek_slot == slot, "accent": Color(1.0, 0.56, 0.34), "icon_kind": "torp"})
 	return out
 
 func trigger_ability(slot: int) -> void:
 	if slot < 0 or slot >= 3 or ability_cd[slot] > 0.0:
 		return
 	var ab: String = ability_slots[slot]
+	if _is_lockable_missile_ability(ab):
+		# SWBF2 two-press missile flow: Press 1 arms seeker without cooldown; Press 2 fires (homing if locked >= 0.92, else dumbfire).
+		if not missile_seeking or missile_seek_slot != slot:
+			missile_seeking = true
+			missile_seek_slot = slot
+			var init_t: Node3D = locked_target if (locked_target != null and is_instance_valid(locked_target) and bool(locked_target.get("alive")) and str(locked_target.get("faction")) != faction) else _find_nearest_forward_enemy(2600.0, 0.48)
+			missile_seek_target = init_t
+			missile_lock_progress = 0.0
+			lock_progress = 0.0
+			_lock_was_ready = false
+			_missile_seek_timeout = 6.0
+			return
+		var locked_tgt: Node3D = null
+		if missile_seek_target != null and is_instance_valid(missile_seek_target) and bool(missile_seek_target.get("alive")) and str(missile_seek_target.get("faction")) != faction and missile_lock_progress >= 0.92:
+			locked_tgt = missile_seek_target
+		missile_seeking = false
+		missile_seek_slot = -1
+		missile_seek_target = null
+		missile_lock_progress = 0.0
+		lock_progress = 0.0
+		_lock_was_ready = false
+		_missile_seek_timeout = 0.0
+		if _cloak_active:
+			_end_cloak(true, true)
+		if ab == "missile_ripple":
+			_missile_ripple_locked_target = locked_tgt
+			ability_cd[slot] = 11.0
+			_missile_ripple_idx = 0
+			_fire_one_ripple_rocket()
+			_missile_ripple_left = 5
+			_missile_ripple_cd = 0.13
+			hud_notice.emit("ROCKET SALVO x6", Color(1.0, 0.62, 0.28), 1.8)
+			return
+		elif ab == "cluster_missiles":
+			ability_cd[slot] = 11.5
+			_fire_cluster_missiles(locked_tgt)
+			return
+		else:
+			ability_cd[slot] = 8.5
+			if _vfx != null:
+				var fwd_t := -global_transform.basis.z
+				var port_pos := global_position + fwd_t * (_extent * 0.45)
+				if not _torpedo_markers.is_empty():
+					var tm: Marker3D = _torpedo_markers[_torp_i % _torpedo_markers.size()]
+					_torp_i += 1
+					if is_instance_valid(tm):
+						port_pos = tm.global_position
+				var is_imp: bool = (faction == "empire")
+				var torp_col: Color = Color(1.0, 0.56, 0.16) if is_imp else Color(0.28, 0.84, 1.0)
+				var kind: String = "concussion" if is_imp else "proton"
+				_vfx.fire_torpedo(port_pos, fwd_t, 390.0, torp_col, faction, 135.0, true, locked_tgt, kind)
+				add_camera_shake(0.24)
+				FlightAudio.play_sfx("torpedo", -7.5)
+			return
 	if ab == "boost":
 		if _vulture_walking:
 			_exit_vulture_walker_mode(true)
@@ -2909,13 +2983,37 @@ func _update_target_lock(delta: float) -> void:
 			best = t
 	if best != locked_target:
 		locked_target = best
-		lock_progress = 0.0
-		_lock_was_ready = false
-	if locked_target != null:
-		var lock_rate: float = 1.35 * (2.5 if _force_reflex_t > 0.0 else 1.0)
-		lock_progress = minf(1.0, lock_progress + delta * lock_rate)
-		if lock_progress >= 1.0 and not _lock_was_ready:
-			_lock_was_ready = true
+	if missile_seeking:
+		var seek_ok: bool = false
+		if missile_seek_target != null and is_instance_valid(missile_seek_target) and bool(missile_seek_target.get("alive")) and str(missile_seek_target.get("faction")) != faction:
+			var srel: Vector3 = missile_seek_target.global_position - global_position
+			var sdist: float = srel.length()
+			if sdist >= 24.0 and sdist <= 2600.0:
+				var sang: float = fwd.angle_to(srel.normalized())
+				if sang <= 0.52:
+					seek_ok = true
+		if not seek_ok:
+			var next_st: Node3D = locked_target if (locked_target != null and is_instance_valid(locked_target) and bool(locked_target.get("alive")) and str(locked_target.get("faction")) != faction) else _find_nearest_forward_enemy(2600.0, 0.48)
+			if next_st != missile_seek_target:
+				missile_seek_target = next_st
+				missile_lock_progress = 0.0
+				_lock_was_ready = false
+		if missile_seek_target != null and is_instance_valid(missile_seek_target):
+			_missile_seek_timeout = 6.0
+			var lock_rate: float = 1.45 * (2.2 if _force_reflex_t > 0.0 else 1.0)
+			missile_lock_progress = minf(1.0, missile_lock_progress + delta * lock_rate)
+			if missile_lock_progress >= 0.92 and not _lock_was_ready:
+				_lock_was_ready = true
+		else:
+			missile_lock_progress = maxf(0.0, missile_lock_progress - delta * 2.0)
+			_lock_was_ready = false
+			_missile_seek_timeout -= delta
+			if _missile_seek_timeout <= 0.0:
+				missile_seeking = false
+				missile_seek_slot = -1
+				missile_seek_target = null
+				missile_lock_progress = 0.0
+		lock_progress = missile_lock_progress
 	else:
 		lock_progress = 0.0
 		_lock_was_ready = false

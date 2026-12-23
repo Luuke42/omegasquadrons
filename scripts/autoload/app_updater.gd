@@ -1,6 +1,6 @@
 extends Node
 
-# Auto-Updater Autoload for Omega Squadrons (v0.21.1).
+# Auto-Updater Autoload for Omega Squadrons (v0.22.0).
 # Checks GitHub Releases in Luuke42/omegasquadrons (gs-v* tags).
 # Supports OmegaSim-style In-App Direct OTA .pck updates (Android + Windows standalone, zero browser/reinstall),
 # legacy Windows standalone atomic ZIP self-update, and Windows Git-Launcher ff-only pull on origin/main.
@@ -11,8 +11,8 @@ signal progress_changed(state: String, pct: float, message: String)
 
 const RELEASES_API: String = "https://api.github.com/repos/Luuke42/omegasquadrons/releases?per_page=15"
 const RELEASES_PAGE: String = "https://github.com/Luuke42/omegasquadrons/releases"
-const FALLBACK_VERSION: String = "0.21.1"
-const USER_AGENT: String = "GodotSquadrons-Updater"
+const FALLBACK_VERSION: String = "0.22.0"
+const USER_AGENT: String = "OmegaSquadrons-Updater"
 
 var checking: bool = false
 var downloading: bool = false
@@ -177,18 +177,24 @@ static func select_best_gs_release(releases_arr: Array, current_ver: String) -> 
 
 		var rel_apk_url := ""
 		var rel_apk_mb := 0.0
+		var rel_apk_prio := 0
 		var rel_win_url := ""
 		var rel_win_mb := 0.0
+		var rel_win_prio := 0
 		var rel_manifest_url := ""
+		var rel_manifest_prio := 0
 		var rel_code_url := ""
 		var rel_code_mb := 0.0
 		var rel_code_bytes := 0
+		var rel_code_prio := 0
 		var rel_and_ota_url := ""
 		var rel_and_ota_mb := 0.0
 		var rel_and_ota_bytes := 0
+		var rel_and_ota_prio := 0
 		var rel_win_ota_url := ""
 		var rel_win_ota_mb := 0.0
 		var rel_win_ota_bytes := 0
+		var rel_win_ota_prio := 0
 		var rel_asset_urls: Dictionary = {}
 
 		var assets_raw = rel.get("assets", [])
@@ -209,27 +215,48 @@ static func select_best_gs_release(releases_arr: Array, current_ver: String) -> 
 					"bytes": sz_bytes,
 					"size_mb": sz_mb,
 				}
-				if lname == "godot-squadrons-version.json":
-					rel_manifest_url = durl
-				elif lname == "godot-squadrons-patch-code.pck":
-					rel_code_url = durl
-					rel_code_mb = sz_mb
-					rel_code_bytes = sz_bytes
-				elif lname == "godot-squadrons-android-ota.pck":
-					rel_and_ota_url = durl
-					rel_and_ota_mb = sz_mb
-					rel_and_ota_bytes = sz_bytes
-				elif lname == "godot-squadrons-windows-ota.pck":
-					rel_win_ota_url = durl
-					rel_win_ota_mb = sz_mb
-					rel_win_ota_bytes = sz_bytes
-				elif lname.begins_with("godot-squadrons") and lname.ends_with(".apk"):
-					# Prefer tagged APK name when available, else first matching APK
-					if rel_apk_url.is_empty() or ("gs-v" in lname):
+				# Prefer primary omega-squadrons* release assets first, while preserving full
+				# backward compatibility with legacy godot-squadrons* release assets.
+				if lname == "omega-squadrons-version.json" or lname == "godot-squadrons-version.json":
+					var m_prio := 2 if lname.begins_with("omega-squadrons") else 1
+					if m_prio > rel_manifest_prio:
+						rel_manifest_prio = m_prio
+						rel_manifest_url = durl
+				elif lname == "omega-squadrons-patch-code.pck" or lname == "godot-squadrons-patch-code.pck":
+					var c_prio := 2 if lname.begins_with("omega-squadrons") else 1
+					if c_prio > rel_code_prio:
+						rel_code_prio = c_prio
+						rel_code_url = durl
+						rel_code_mb = sz_mb
+						rel_code_bytes = sz_bytes
+				elif lname == "omega-squadrons-android-ota.pck" or lname == "godot-squadrons-android-ota.pck":
+					var a_prio := 2 if lname.begins_with("omega-squadrons") else 1
+					if a_prio > rel_and_ota_prio:
+						rel_and_ota_prio = a_prio
+						rel_and_ota_url = durl
+						rel_and_ota_mb = sz_mb
+						rel_and_ota_bytes = sz_bytes
+				elif lname == "omega-squadrons-windows-ota.pck" or lname == "godot-squadrons-windows-ota.pck":
+					var w_prio := 2 if lname.begins_with("omega-squadrons") else 1
+					if w_prio > rel_win_ota_prio:
+						rel_win_ota_prio = w_prio
+						rel_win_ota_url = durl
+						rel_win_ota_mb = sz_mb
+						rel_win_ota_bytes = sz_bytes
+				elif (lname.begins_with("omega-squadrons") or lname.begins_with("godot-squadrons")) and lname.ends_with(".apk"):
+					# Prefer omega-squadrons* over legacy godot-squadrons*, and tagged gs-v* within each
+					var apk_base := 3 if lname.begins_with("omega-squadrons") else 1
+					var apk_prio := apk_base + (1 if ("gs-v" in lname) else 0)
+					if apk_prio > rel_apk_prio:
+						rel_apk_prio = apk_prio
 						rel_apk_url = durl
 						rel_apk_mb = sz_mb
-				elif lname.begins_with("godot-squadrons-windows") and lname.ends_with(".zip"):
-					if rel_win_url.is_empty() or ("x64" in lname):
+				elif (lname.begins_with("omega-squadrons-windows") or lname.begins_with("godot-squadrons-windows")) and lname.ends_with(".zip"):
+					# Prefer omega-squadrons-windows* over legacy godot-squadrons-windows*, and x64 within each
+					var win_base := 3 if lname.begins_with("omega-squadrons") else 1
+					var win_prio := win_base + (1 if ("x64" in lname) else 0)
+					if win_prio > rel_win_prio:
+						rel_win_prio = win_prio
 						rel_win_url = durl
 						rel_win_mb = sz_mb
 
@@ -736,7 +763,7 @@ func install_update() -> bool:
 			return false
 		var upd_dir := ProjectSettings.globalize_path("user://updates")
 		DirAccess.make_dir_recursive_absolute(upd_dir)
-		_dl_target_path = upd_dir.path_join("Godot-Squadrons-Update.zip")
+		_dl_target_path = upd_dir.path_join("Omega-Squadrons-Update.zip")
 		if FileAccess.file_exists(_dl_target_path):
 			DirAccess.remove_absolute(_dl_target_path)
 		_dl_http.download_file = _dl_target_path
@@ -815,39 +842,23 @@ func _on_download_completed(result: int, response_code: int, _headers: PackedStr
 		progress_changed.emit("error", 0.0, status_text)
 		return
 
+	_preserve_user_settings_before_update()
 	var upd_dir := ProjectSettings.globalize_path("user://updates")
-	var ps1_path := upd_dir.path_join("apply_gs_update.ps1")
+	var ps1_path := upd_dir.path_join("apply_omega_update.ps1")
 	var install_dir := OS.get_executable_path().get_base_dir()
 	var exe_name := OS.get_executable_path().get_file()
 	if exe_name.is_empty():
-		exe_name = "Godot-Squadrons.exe"
+		exe_name = "Omega-Squadrons.exe"
 	var pid := OS.get_process_id()
-	var zip_win := _dl_target_path.replace("/", "\\")
-	var dir_win := install_dir.replace("/", "\\")
 	var ps1_win := ps1_path.replace("/", "\\")
 
-	var script_lines := PackedStringArray([
-		"$ErrorActionPreference = 'Stop'",
-		"$targetPid = %d" % pid,
-		"$zipPath = '%s'" % zip_win.replace("'", "''"),
-		"$installDir = '%s'" % dir_win.replace("'", "''"),
-		"$exeName = '%s'" % exe_name.replace("'", "''"),
-		"for ($i = 0; $i -lt 60; $i++) {",
-		"    if (-not (Get-Process -Id $targetPid -ErrorAction SilentlyContinue)) { break }",
-		"    Start-Sleep -Milliseconds 500",
-		"}",
-		"Expand-Archive -Path $zipPath -DestinationPath $installDir -Force",
-		"Remove-Item -Path $zipPath -Force -ErrorAction SilentlyContinue",
-		"$launchExe = Join-Path $installDir 'Godot-Squadrons.exe'",
-		"if (-not (Test-Path $launchExe)) { $launchExe = Join-Path $installDir $exeName }",
-		"if (Test-Path $launchExe) { Start-Process -FilePath $launchExe -WorkingDirectory $installDir }",
-	])
+	var script_text := build_windows_zip_update_script(pid, _dl_target_path, install_dir, exe_name)
 	var wf := FileAccess.open(ps1_path, FileAccess.WRITE)
 	if wf == null:
 		status_text = "Failed to write update script."
 		progress_changed.emit("error", 0.0, status_text)
 		return
-	wf.store_string("\r\n".join(script_lines) + "\r\n")
+	wf.store_string(script_text)
 	wf.close()
 
 	status_text = "Installing update and restarting..."
@@ -862,6 +873,64 @@ func _on_download_completed(result: int, response_code: int, _headers: PackedStr
 		ps1_win,
 	]), false)
 	get_tree().quit()
+
+static func build_windows_zip_update_script(pid: int, zip_path: String, install_dir: String, running_exe_name: String) -> String:
+	var exe_clean := running_exe_name.strip_edges()
+	if exe_clean.is_empty():
+		exe_clean = "Omega-Squadrons.exe"
+	var zip_win := zip_path.replace("/", "\\")
+	var dir_win := install_dir.replace("/", "\\")
+	var script_lines := PackedStringArray([
+		"$ErrorActionPreference = 'Stop'",
+		"$targetPid = %d" % pid,
+		"$zipPath = '%s'" % zip_win.replace("'", "''"),
+		"$installDir = '%s'" % dir_win.replace("'", "''"),
+		"$exeName = '%s'" % exe_clean.replace("'", "''"),
+		"for ($i = 0; $i -lt 60; $i++) {",
+		"    if (-not (Get-Process -Id $targetPid -ErrorAction SilentlyContinue)) { break }",
+		"    Start-Sleep -Milliseconds 500",
+		"}",
+		"Expand-Archive -Path $zipPath -DestinationPath $installDir -Force",
+		"Remove-Item -Path $zipPath -Force -ErrorAction SilentlyContinue",
+		"$omegaExe = Join-Path $installDir 'Omega-Squadrons.exe'",
+		"$omegaPck = Join-Path $installDir 'Omega-Squadrons.pck'",
+		"$legacyExe = Join-Path $installDir 'Godot-Squadrons.exe'",
+		"$legacyPck = Join-Path $installDir 'Godot-Squadrons.pck'",
+		"$currentExe = Join-Path $installDir $exeName",
+		"if ((Test-Path $omegaExe) -and (Test-Path $omegaPck)) {",
+		"    if (((Get-Item $omegaExe).Length -gt 65536) -and ((Get-Item $omegaPck).Length -gt 65536)) {",
+		"        try {",
+		"            $wsh = New-Object -ComObject WScript.Shell",
+		"            $lnkDirs = @(",
+		"                [Environment]::GetFolderPath('Desktop'),",
+		"                [Environment]::GetFolderPath('Programs'),",
+		"                (Join-Path $env:APPDATA 'Microsoft\\Internet Explorer\\Quick Launch\\User Pinned\\TaskBar')",
+		"            )",
+		"            foreach ($ld in $lnkDirs) {",
+		"                if ($ld -and (Test-Path $ld)) {",
+		"                    Get-ChildItem -Path $ld -Filter '*.lnk' -Recurse -ErrorAction SilentlyContinue | ForEach-Object {",
+		"                        try {",
+		"                            $sc = $wsh.CreateShortcut($_.FullName)",
+		"                            if ($sc.TargetPath -and ($sc.TargetPath.ToLowerInvariant() -eq $legacyExe.ToLowerInvariant())) {",
+		"                                $sc.TargetPath = $omegaExe",
+		"                                if (-not $sc.WorkingDirectory) { $sc.WorkingDirectory = $installDir }",
+		"                                $sc.Save()",
+		"                            }",
+		"                        } catch {}",
+		"                    }",
+		"                }",
+		"            }",
+		"        } catch {}",
+		"        if (Test-Path $legacyExe) { Remove-Item -Path $legacyExe -Force -ErrorAction SilentlyContinue }",
+		"        if (Test-Path $legacyPck) { Remove-Item -Path $legacyPck -Force -ErrorAction SilentlyContinue }",
+		"    }",
+		"}",
+		"$launchExe = $omegaExe",
+		"if (-not (Test-Path $launchExe)) { $launchExe = $currentExe }",
+		"if (-not (Test-Path $launchExe)) { $launchExe = $legacyExe }",
+		"if (Test-Path $launchExe) { Start-Process -FilePath $launchExe -WorkingDirectory $installDir }",
+	])
+	return "\r\n".join(script_lines) + "\r\n"
 
 func confirm_ota_boot() -> bool:
 	var ob := get_node_or_null("/root/OtaBoot")

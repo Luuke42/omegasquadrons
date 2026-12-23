@@ -1,21 +1,30 @@
 extends Node3D
 
-# Rogue One / Battlefront II 3-Stage Hyperspace Cinema & Threaded Scene Loader (v0.19.1).
-# Stage 1: Crisp deep-black starfield + destination planet globe + calm formation flight while 100% of
-#          threaded scene, GLB/texture preloads, and procedural prewarms complete hitch-free.
-# Stage 2: Uninterrupted 60 FPS lightspeed punch-in + swirling cobalt-white hyperspace tunnel.
-# Stage 3: Crisp bright starlines flash (zero solid blue screen) straight into HyperspaceArrival.
+# Rogue One / Battlefront II 4-Stage Pre-Loaded Hyperspace Cinema & Threaded Scene Loader (v0.22.0).
+# Stage 1 (STAGE_LOADING): Crisp deep-space starfield + destination planet globe while 100% of
+#          threaded assets, battle scene instancing, collision baking, bot spawning, capital prep,
+#          and main-viewport Vulkan GPU shader warmup complete BEFORE entering hyperspace!
+# Stage 2 (STAGE_TUNNEL): Extended silky-smooth lightspeed punch-in + swirling cobalt-white vortex
+#          tunnel (2.85s) inside an isolated own_world_3d SubViewport with ZERO background loading.
+# Stage 3 (STAGE_FLASH_EXIT): Crisp bright radial starlines burst while pre-warmed battle refreshes.
+# Stage 4 (STAGE_HANDOFF_DISSOLVE): Instant current_scene handoff + smooth alpha dissolve straight
+#          into live combat with ZERO hitch, ZERO freeze, and ZERO shader-compile stutter.
 # Strictly 7-bit ASCII.
 
 const STAGE_LOADING: int = 0
 const STAGE_TUNNEL: int = 1
 const STAGE_FLASH_EXIT: int = 2
+const STAGE_HANDOFF_DISSOLVE: int = 3
 
 const MIN_CINEMATIC_TIME: float = 1.35
-const LOAD_SETTLE_TIME: float = 0.25
-const TUNNEL_DURATION: float = 1.35
-const FLASH_HANDOFF_DURATION: float = 0.18
+const LOAD_SETTLE_TIME: float = 0.22
+const TUNNEL_DURATION: float = 2.85
+const TUNNEL_UNFREEZE_LEAD: float = 0.18
+const FLASH_HANDOFF_DURATION: float = 0.22
+const HANDOFF_DISSOLVE_DURATION: float = 0.30
 const EXIT_BURST_DURATION: float = 0.52
+const PRESTAGE_GPU_WARMUP_FRAMES: int = 6
+const PRESTAGE_GPU_WARMUP_MAX_FRAMES: int = 18
 const VORTEX_PITCH_DEG: float = 0.0
 const PRELOAD_MAX_CONCURRENT: int = 1
 const PRELOAD_HARVEST_BUDGET_USEC: int = 2000
@@ -506,6 +515,10 @@ void fragment() {
 }
 """
 
+var _hs_layer: CanvasLayer = null
+var _hs_svc: SubViewportContainer = null
+var _hs_subvp: SubViewport = null
+var _hs_world_root: Node3D = null
 var _camera: Camera3D = null
 var _world_env: WorldEnvironment = null
 var _space_sky_mat: ShaderMaterial = null
@@ -551,6 +564,13 @@ var _prewarm_step: int = 0
 var _prewarm_done: bool = false
 var _swap_hold_frames: int = 0
 var _handoff_t: float = 0.0
+var _dissolve_t: float = 0.0
+var _battle_instance: Node = null
+var _prestage_supported: bool = false
+var _prestage_state: int = 0 # 0=assets, 1=world_drain, 2=gpu_warmup, 3=ready
+var _prestage_gpu_frames: int = 0
+var _prestage_smooth_frames: int = 0
+var _battle_unfrozen_for_exit: bool = false
 
 var _stage: int = STAGE_LOADING
 var _elapsed: float = 0.0
@@ -572,6 +592,7 @@ func _ready() -> void:
 	FlightAudio.set_hangar_ambience(false)
 	FlightAudio.stop_engine()
 
+	_build_isolated_stage_viewport()
 	_build_environment()
 	_build_player_ship()
 	_build_camera()
@@ -589,16 +610,57 @@ func _ready() -> void:
 		_apply_preview_state(_preview_phase if not _preview_phase.is_empty() else "tunnel")
 		return
 
-	# Stage 1: Clean deep-space starfield + destination planet globe while ALL loading completes hitch-free!
+	# Stage 1: Clean deep-space starfield + destination planet globe while ALL loading & GPU warmup complete!
 	_stage = STAGE_LOADING
 	_load_settle_t = 0.0
 	_tunnel_t = 0.0
+	_prestage_state = 0
+	_prestage_gpu_frames = 0
+	_prestage_smooth_frames = 0
+	_battle_unfrozen_for_exit = false
 	_set_stage_visuals_loading()
 	# Smooth dissolve from hangar exit flash straight into calm deep-space starfield & planet
 	if SquadronState.has_method("begin_scene_fade") and SquadronState.has_method("fade_out_scene_overlay"):
 		SquadronState.begin_scene_fade(Color(0.88, 0.95, 1.0), 0.78)
 		SquadronState.fade_out_scene_overlay(0.24)
 	_begin_threaded_load()
+
+func _exit_tree() -> void:
+	if not _transitioned:
+		SquadronState.hyperspace_prestaging = false
+		if _battle_instance != null and is_instance_valid(_battle_instance):
+			_battle_instance.queue_free()
+			_battle_instance = null
+
+func _build_isolated_stage_viewport() -> void:
+	_hs_layer = CanvasLayer.new()
+	_hs_layer.name = "HyperspaceStageLayer"
+	_hs_layer.layer = 80
+	add_child(_hs_layer)
+
+	_hs_svc = SubViewportContainer.new()
+	_hs_svc.name = "HyperspaceViewportContainer"
+	_hs_svc.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_hs_svc.stretch = true
+	_hs_svc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hs_layer.add_child(_hs_svc)
+
+	_hs_subvp = SubViewport.new()
+	_hs_subvp.name = "HyperspaceSubViewport"
+	_hs_subvp.own_world_3d = true
+	_hs_subvp.transparent_bg = false
+	_hs_subvp.handle_input_locally = false
+	_hs_subvp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	var root_vp := get_viewport()
+	if root_vp != null:
+		_hs_subvp.msaa_3d = root_vp.msaa_3d
+		_hs_subvp.scaling_3d_scale = root_vp.scaling_3d_scale
+		_hs_subvp.size = Vector2i(maxi(320, int(root_vp.get_visible_rect().size.x)), maxi(180, int(root_vp.get_visible_rect().size.y)))
+	_hs_svc.add_child(_hs_subvp)
+
+	_hs_world_root = Node3D.new()
+	_hs_world_root.name = "HyperspaceStageRoot"
+	_hs_subvp.add_child(_hs_world_root)
 
 func set_preview_state(phase: String) -> void:
 	_preview_mode = true
@@ -747,21 +809,21 @@ func _build_environment() -> void:
 	env.glow_hdr_threshold = 1.15
 	env.glow_hdr_scale = 1.6
 	_world_env.environment = env
-	add_child(_world_env)
+	_hs_world_root.add_child(_world_env)
 
 	_hull_key_light = DirectionalLight3D.new()
 	_hull_key_light.name = "HyperspaceKeyLight"
 	_hull_key_light.light_color = Color(1.0, 0.94, 0.86)
 	_hull_key_light.light_energy = 2.35
 	_hull_key_light.rotation_degrees = Vector3(-28.0, -24.0, 0.0)
-	add_child(_hull_key_light)
+	_hs_world_root.add_child(_hull_key_light)
 
 	_hull_rim_light = DirectionalLight3D.new()
 	_hull_rim_light.name = "HyperspaceRimLight"
 	_hull_rim_light.light_color = Color(0.40, 0.70, 1.0)
 	_hull_rim_light.light_energy = 0.72
 	_hull_rim_light.rotation_degrees = Vector3(14.0, 152.0, 0.0)
-	add_child(_hull_rim_light)
+	_hs_world_root.add_child(_hull_rim_light)
 
 	_vortex_light = OmniLight3D.new()
 	_vortex_light.name = "VortexBounceLight"
@@ -770,7 +832,7 @@ func _build_environment() -> void:
 	_vortex_light.omni_range = 120.0
 	_vortex_light.light_volumetric_fog_energy = 0.0
 	_vortex_light.position = Vector3(0.0, 6.0, -34.0)
-	add_child(_vortex_light)
+	_hs_world_root.add_child(_vortex_light)
 
 func _build_player_ship() -> void:
 	var sid: String = str(SquadronState.selected_ship_id)
@@ -788,7 +850,7 @@ func _build_player_ship() -> void:
 		true
 	)
 	_player_ship.name = "HyperspacePlayerShip"
-	add_child(_player_ship)
+	_hs_world_root.add_child(_player_ship)
 	ShipCatalog.setup_wing_pivots(_player_ship, sid, not ShipCatalog.is_landing_only_wing_ship(sid))
 
 	var eng_fill := OmniLight3D.new()
@@ -807,7 +869,7 @@ func _build_camera() -> void:
 	_camera.near = 0.08
 	_camera.far = 1200.0
 	_camera.current = true
-	add_child(_camera)
+	_hs_world_root.add_child(_camera)
 	_position_hero_camera(0.0)
 
 func _position_hero_camera(_t: float) -> void:
@@ -829,7 +891,7 @@ func _build_tunnel_and_starlines() -> void:
 	_vortex_pivot.name = "VortexPivot"
 	_vortex_pivot.position = Vector3(0.0, h_off, back_d)
 	_vortex_pivot.rotation_degrees = Vector3(VORTEX_PITCH_DEG, 0.0, 0.0)
-	add_child(_vortex_pivot)
+	_hs_world_root.add_child(_vortex_pivot)
 
 	# 1. Enclosing volumetric abyssal indigo & cobalt tunnel dome (unrotated sphere for exact radial rays)
 	var outer_sh := Shader.new()
@@ -1096,7 +1158,7 @@ func _spawn_wingmen_now(do_spawn: bool) -> void:
 			true
 		)
 		wnode.name = "HyperspaceWingman_%d" % i
-		add_child(wnode)
+		_hs_world_root.add_child(wnode)
 		ShipCatalog.setup_wing_pivots(wnode, wid, not ShipCatalog.is_landing_only_wing_ship(wid))
 		wnode.position = slots[i]
 		_wingmen.append({
@@ -1135,7 +1197,7 @@ func _place_wingmen_cruise(t: float, settle: float = 1.0) -> void:
 
 func _build_status_ui() -> void:
 	_ui_layer = CanvasLayer.new()
-	_ui_layer.layer = 20
+	_ui_layer.layer = 85
 	add_child(_ui_layer)
 
 	_status_root = Control.new()
@@ -1336,6 +1398,32 @@ func _poll_threaded_load() -> void:
 		_load_progress = 1.0
 		_load_done = true
 
+func _prestage_battle_scene_now() -> void:
+	_prestage_supported = false
+	if _packed_target == null or VRManager.is_vr_or_preview():
+		_prestage_state = 3
+		return
+	SquadronState.hyperspace_prestaging = true
+	SquadronState.arriving_from_hyperspace = true
+	var inst: Node = _packed_target.instantiate()
+	if inst == null:
+		SquadronState.hyperspace_prestaging = false
+		_prestage_state = 3
+		return
+	if not inst.has_method("release_from_hyperspace") or not inst.has_method("is_prestage_world_ready"):
+		SquadronState.hyperspace_prestaging = false
+		inst.free()
+		_prestage_state = 3
+		return
+	_battle_instance = inst
+	_prestage_supported = true
+	get_tree().root.add_child(_battle_instance)
+	_prestage_state = 1
+	_prestage_gpu_frames = 0
+	_prestage_smooth_frames = 0
+	if _status_label != null:
+		_status_label.text = "LOCKING JUMP COORDINATES  |  %s" % _theater_label
+
 func _process(raw_delta: float) -> void:
 	var delta: float = minf(raw_delta, 0.033)
 	_elapsed += delta
@@ -1346,18 +1434,65 @@ func _process(raw_delta: float) -> void:
 			_place_wingmen_at(0.0)
 		return
 
+	if _stage == STAGE_HANDOFF_DISSOLVE:
+		if _battle_instance == null or not is_instance_valid(_battle_instance) or not _battle_instance.is_inside_tree():
+			queue_free()
+			return
+		_dissolve_t += delta
+		var dp: float = clampf(_dissolve_t / HANDOFF_DISSOLVE_DURATION, 0.0, 1.0)
+		var alpha_left: float = pow(1.0 - dp, 1.85)
+		if _hs_svc != null and is_instance_valid(_hs_svc):
+			_hs_svc.modulate.a = alpha_left
+		if _starlines_mat != null:
+			_starlines_mat.set_shader_parameter("intensity", alpha_left * 1.35)
+			_starlines_mat.set_shader_parameter("flow", 5.7 + dp * 3.8)
+			_starlines_mat.set_shader_parameter("pupil_radius", lerpf(0.05, 0.22, dp))
+		if _tunnel_audio != null and is_instance_valid(_tunnel_audio):
+			_tunnel_audio.volume_db = lerpf(-22.0, -48.0, dp)
+		if dp >= 1.0:
+			if _tunnel_audio != null and is_instance_valid(_tunnel_audio):
+				_tunnel_audio.stop()
+			queue_free()
+		return
+
 	if _transitioned:
 		return
 
 	_position_hero_camera(_elapsed)
 
 	if _stage == STAGE_LOADING:
-		_poll_threaded_load()
 		_place_wingmen_cruise(_elapsed, 1.0)
-		if _status_bar_fill != null:
-			var bar_frac: float = _load_progress if (_load_started and not _load_failed) else 1.0
-			_status_bar_fill.size.x = lerpf(_status_bar_fill.size.x, maxf(8.0, _status_bar_width * bar_frac), clampf(delta * 9.0, 0.0, 1.0))
-		if _load_done:
+		var bar_frac: float = 0.0
+		if _prestage_state == 0:
+			_poll_threaded_load()
+			bar_frac = (_load_progress if (_load_started and not _load_failed) else 1.0) * 0.58
+			if _load_done:
+				_prestage_battle_scene_now()
+		elif _prestage_state == 1:
+			bar_frac = 0.74
+			var world_ok: bool = (_battle_instance == null) or (not is_instance_valid(_battle_instance)) or bool(_battle_instance.call("is_prestage_world_ready"))
+			if world_ok:
+				_prestage_state = 2
+				_prestage_gpu_frames = 0
+				_prestage_smooth_frames = 0
+				if _status_label != null:
+					_status_label.text = "CALIBRATING HYPERDRIVE  |  %s" % _theater_label
+		elif _prestage_state == 2:
+			_prestage_gpu_frames += 1
+			var smooth_lim: float = 0.072 if (OS.has_feature("android") or OS.has_feature("ios")) else 0.055
+			if raw_delta < smooth_lim:
+				_prestage_smooth_frames += 1
+			else:
+				_prestage_smooth_frames = 0
+			bar_frac = 0.84 + 0.14 * clampf(float(_prestage_gpu_frames) / float(PRESTAGE_GPU_WARMUP_FRAMES), 0.0, 1.0)
+			if (_prestage_gpu_frames >= PRESTAGE_GPU_WARMUP_FRAMES and _prestage_smooth_frames >= 3) or _prestage_gpu_frames >= PRESTAGE_GPU_WARMUP_MAX_FRAMES:
+				if _battle_instance != null and is_instance_valid(_battle_instance) and _battle_instance.has_method("set_hyperspace_tunnel_freeze"):
+					_battle_instance.call("set_hyperspace_tunnel_freeze", true)
+				_prestage_state = 3
+				_load_settle_t = 0.0
+				_post_load_settle_frames = 0
+		else:
+			bar_frac = 1.0
 			_load_settle_t += delta
 			if raw_delta < 0.055:
 				_post_load_settle_frames += 1
@@ -1365,12 +1500,14 @@ func _process(raw_delta: float) -> void:
 				_post_load_settle_frames = 0
 			if _load_settle_t >= LOAD_SETTLE_TIME and (_post_load_settle_frames >= 2 or _load_settle_t >= 0.45):
 				_enter_lightspeed_stage()
+		if _status_bar_fill != null:
+			_status_bar_fill.size.x = lerpf(_status_bar_fill.size.x, maxf(8.0, _status_bar_width * bar_frac), clampf(delta * 9.0, 0.0, 1.0))
 		return
 
 	if _stage == STAGE_TUNNEL:
 		_tunnel_t += delta
-		var punch_in: float = smoothstep(0.08, 0.30, _tunnel_t)
-		var streak_in: float = smoothstep(0.0, 0.11, _tunnel_t) * (1.0 - smoothstep(0.16, 0.36, _tunnel_t))
+		var punch_in: float = smoothstep(0.08, 0.34, _tunnel_t)
+		var streak_in: float = smoothstep(0.0, 0.12, _tunnel_t) * (1.0 - smoothstep(0.18, 0.40, _tunnel_t))
 		_tunnel_outer_mat.set_shader_parameter("intensity", punch_in)
 		_tunnel_cyl_mat.set_shader_parameter("intensity", 0.90 * punch_in)
 		_tunnel_inner_mat.set_shader_parameter("intensity", 0.92 * punch_in)
@@ -1379,7 +1516,7 @@ func _process(raw_delta: float) -> void:
 			_starlines_node.visible = streak_in > 0.005
 		_starlines_mat.set_shader_parameter("intensity", streak_in * 1.32)
 		_starlines_mat.set_shader_parameter("flow", _tunnel_t * 3.8)
-		_starlines_mat.set_shader_parameter("pupil_radius", lerpf(0.18, 0.07, clampf(_tunnel_t / 0.32, 0.0, 1.0)))
+		_starlines_mat.set_shader_parameter("pupil_radius", lerpf(0.18, 0.07, clampf(_tunnel_t / 0.34, 0.0, 1.0)))
 
 		if _hull_key_light != null:
 			_hull_key_light.light_color = Color(1.0, 0.94, 0.86).lerp(Color(0.54, 0.78, 1.0), punch_in)
@@ -1390,13 +1527,19 @@ func _process(raw_delta: float) -> void:
 		if _vortex_light != null:
 			_vortex_light.light_energy = (1.75 + sin(_tunnel_t * 5.2) * 0.25) * punch_in
 		if _camera != null:
-			var fov_kick: float = sin(clampf(_tunnel_t / 0.38, 0.0, 1.0) * PI)
+			var fov_kick: float = sin(clampf(_tunnel_t / 0.42, 0.0, 1.0) * PI)
 			_camera.fov = 64.0 + fov_kick * 6.5
 		if _tunnel_audio != null and is_instance_valid(_tunnel_audio):
-			_tunnel_audio.volume_db = lerpf(-24.0, -11.5, clampf(_tunnel_t / 0.25, 0.0, 1.0))
+			_tunnel_audio.volume_db = lerpf(-24.0, -11.5, clampf(_tunnel_t / 0.28, 0.0, 1.0))
 		if _status_root != null:
-			_status_root.modulate.a = 1.0 - smoothstep(0.10, 0.55, _tunnel_t)
+			_status_root.modulate.a = 1.0 - smoothstep(0.12, 0.60, _tunnel_t)
 		_place_wingmen_cruise(_elapsed, 1.0 - punch_in)
+
+		# Refresh the already-compiled battle framebuffer right behind the opaque tunnel before drop-out!
+		if _prestage_supported and not _battle_unfrozen_for_exit and _tunnel_t >= (TUNNEL_DURATION - TUNNEL_UNFREEZE_LEAD):
+			_battle_unfrozen_for_exit = true
+			if _battle_instance != null and is_instance_valid(_battle_instance) and _battle_instance.has_method("set_hyperspace_tunnel_freeze"):
+				_battle_instance.call("set_hyperspace_tunnel_freeze", false)
 
 		if _tunnel_t >= TUNNEL_DURATION:
 			_stage = STAGE_FLASH_EXIT
@@ -1404,36 +1547,48 @@ func _process(raw_delta: float) -> void:
 			_burst_t = 0.0
 			_handoff_t = 0.0
 			_swap_hold_frames = 0
+			if _status_root != null:
+				_status_root.visible = false
 			if _starlines_node != null and is_instance_valid(_starlines_node):
 				_starlines_node.visible = true
 		return
 
-	# STAGE_FLASH_EXIT: crisp 0.18s bright starlines flash (NEVER solid blue!) straight into battle scene
+	# STAGE_FLASH_EXIT: crisp 0.22s bright starlines exit burst directly into already-warmed live battle!
 	_burst_t += delta
 	_handoff_t += delta
 	var fp: float = clampf(_handoff_t / FLASH_HANDOFF_DURATION, 0.0, 1.0)
 	_place_wingmen_at(0.0)
 	_starlines_mat.set_shader_parameter("intensity", smoothstep(0.0, 0.65, fp) * 1.45)
 	_starlines_mat.set_shader_parameter("flow", 1.2 + fp * 4.5)
-	_starlines_mat.set_shader_parameter("pupil_radius", lerpf(0.09, 0.04, fp))
+	_starlines_mat.set_shader_parameter("pupil_radius", lerpf(0.09, 0.05, fp))
 	if _vortex_light != null:
-		_vortex_light.light_energy = lerpf(1.85, 3.80, fp)
+		_vortex_light.light_energy = lerpf(1.85, 3.60, fp)
 		_vortex_light.light_color = Color(0.55, 0.82, 1.0).lerp(FLASH_HANDOFF_COLOR, fp)
 	if _tunnel_audio != null and is_instance_valid(_tunnel_audio):
-		_tunnel_audio.volume_db = lerpf(-11.5, -24.0, fp)
-	if SquadronState.has_method("begin_scene_fade"):
+		_tunnel_audio.volume_db = lerpf(-11.5, -22.0, fp)
+	if not _prestage_supported and SquadronState.has_method("begin_scene_fade"):
 		SquadronState.begin_scene_fade(FLASH_HANDOFF_COLOR, smoothstep(0.0, 1.0, fp))
 	if fp >= 1.0:
-		if SquadronState.has_method("begin_scene_fade"):
+		if not _prestage_supported and SquadronState.has_method("begin_scene_fade"):
 			SquadronState.begin_scene_fade(FLASH_HANDOFF_COLOR, 1.0)
 		_swap_hold_frames += 1
-		if _swap_hold_frames >= 2:
+		if _swap_hold_frames >= (1 if _prestage_supported else 2):
 			_finish_transition()
 
 func _finish_transition() -> void:
 	if _transitioned:
 		return
 	_transitioned = true
+	SquadronState.hyperspace_prestaging = false
+	if _prestage_supported and _battle_instance != null and is_instance_valid(_battle_instance):
+		# Zero-hitch instant handoff: battle scene is already live, baked, and GPU-warmed!
+		if SquadronState.has_method("fade_out_scene_overlay"):
+			SquadronState.fade_out_scene_overlay(0.0)
+		get_tree().current_scene = _battle_instance
+		_battle_instance.call("release_from_hyperspace")
+		_stage = STAGE_HANDOFF_DISSOLVE
+		_dissolve_t = 0.0
+		return
 	if _tunnel_audio != null:
 		_tunnel_audio.stop()
 	if "arriving_from_hyperspace" in SquadronState:

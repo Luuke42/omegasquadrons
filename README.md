@@ -28,9 +28,9 @@
 > - **Latest Release (Windows x64 + Android APK):** [github.com/Luuke42/omegasquadrons/releases/latest](https://github.com/Luuke42/omegasquadrons/releases/latest)
 > - **Automated Build Pipeline:** [godot-squadrons-apk.yml](https://github.com/Luuke42/omegasquadrons/actions/workflows/godot-squadrons-apk.yml)
 > - **Release Assets:**
->   - **`Godot-Squadrons.apk`** — Signed Android (`arm64-v8a`) Mobile Vulkan APK
->   - **`Godot-Squadrons-Windows-x64.zip`** — Standalone Windows x64 PC App (`Godot-Squadrons.exe` + `Godot-Squadrons.pck`)
->   - **`Godot-Squadrons-Patch-Code.pck`** (~1.4 MB) & **`Godot-Squadrons-{Android,Windows}-OTA.pck`** — Direct In-App OTA update packs
+>   - **`Omega-Squadrons.apk`** — Signed Android (`arm64-v8a`) Mobile Vulkan APK
+>   - **`Omega-Squadrons-Windows-x64.zip`** — Standalone Windows x64 PC App (`Omega-Squadrons.exe` + `Omega-Squadrons.pck`)
+>   - **`Omega-Squadrons-Patch-Code.pck`** (~1.4 MB) & **`Omega-Squadrons-{Android,Windows}-OTA.pck`** — Direct In-App OTA update packs
 > - **In-App Direct OTA Updater:** Use the **UPDATE** button in the main menu to download lightweight code patches or platform `.pck` updates directly inside the app — zero manual browser re-downloads once installed from `Luuke42/omegasquadrons`.
 
 > [!NOTE]
@@ -38,15 +38,17 @@
 
 ---
 
-## Key Features (v0.20.0)
+## Key Features (v0.22.0)
 
 | Area | Highlights |
 |---|---|
-| **79 Starfighters Across 4 Eras** | **Old Republic**, **Clone Wars**, **Galactic Civil War** (including **Rogue Squadron V-Wing Airspeeder** & **TIE/D Droid**), and **Sequel / Yuuzhan Vong** rosters featuring rotating astromech domes, per-ship unique abilities (`LAAT Rocket Salvo`, `V-Wing Cluster x8`, `Ion Cannon`, `Turret Overdrive`, `Cloak`, `Force Reflex`, `Shield Overcharge`, `Evade Jammer`), working 360-degree auto-turrets (Y-Wing, ARC-170, Lambda Shuttle, Falcon, Ghost, LAAT), foldable S-foils, playable **Vulture Droid / Hyena Bomber / TIE/D Droid** 4-legged walker mode, and working headlights. |
-| **25 Chronological Battle Theaters** | **Naboo**, flyable **Lucrehulk Interior**, **Geonosis** (animated marching AT-TEs, scuttling Spider Droids & rolling Hailfire Droids), **Kamino**, **Umbara**, **Mustafar**, **Death Star Trench**, **Scarif** (Planetary Shield Gate, Hammerhead ram, AT-ACT & AT-ST walkers), **Hoth** (Echo Base, Snowspeeder Tow-Cable takedown, Blizzard Force AT-AT & AT-ST walkers), **Bespin: Tibanna Gas Mines** (5 playable gas refineries + skybox Cloud City + optimized 3D volumetric clouds), **Endor** (Death Star II & Executor), **Mandalore** (*Night of a Thousand Tears*), **Mon Calamari: World Devastators** (3-stage takedown: Shield Gen -> 2 Feet -> realistic 2-intact-feet hinge-axis ocean plunge), **Jakku**, **Starkiller Base**, **Exegol**, and more. |
+| **Battlefront-Style Main Menu & Navigation** | 6-tile Home screen (Battle, Explorer, Multiplayer + Options, Credits & Licenses, Quit) with bespoke artwork, chronological **Level Select + Timeline Projection** (`3956 BBY -> 35 ABY`), **2-Card Faction Select**, unobstructed **3D Hangar** with Right-Stick ship turntable rotation, 2-column **Graphics + Splitscreen Options**, and **alphabetical Starfield Credits** with Right-Stick fast-forward & rewind. |
+| **Zero-Hitch Pre-Loaded Hyperspace** | All battle world instantiation, collision baking, and GPU shader/mesh warmup complete cleanly before the extended blue hyperspace tunnel, ensuring a butter-smooth exit straight into combat. |
+| **20 km Real-World DEM Photogrammetry Maps** | 7-ring GPU clipmap 20 km terrain with seamless 2K PBR surfaces for **Hoth** (Finse/Norway DEM, Outpost Beta trenches, Echo Base, V-150 Ion Cannon, downed AT-AT wreck), **Tatooine** (Mos Eisley Spaceport & desert canyons), and **Jakku** (Star Destroyer graveyard), plus **Infinite Explorer Mode** battles across all 25 theaters. |
+| **79 Starfighters Across 4 Eras** | **Old Republic**, **Clone Wars** (including upgraded 2K **BTL-B Republic Y-Wing**), **Galactic Civil War** (including **Rogue Squadron V-Wing Airspeeder** & **TIE/D Droid**), and **Sequel / Yuuzhan Vong** (including upgraded 4-S-foil **Poe Dameron Black One T-70 X-Wing** with BB-8) rosters with SWBF2 two-press missile lock-on, target health perimeter HUD, per-ship unique abilities, 360-degree auto-turrets, foldable S-foils, walker mode, and working headlights. |
 | **Procedural Directional Ragdoll Walkers** | Multi-joint articulated **AT-AT**, **AT-ACT**, **AT-ST** (10-bone reverse-knee rig), **AT-TE**, **Homing Spider**, and **Dwarf Spider** walkers with fire-direction-driven rigid-body + ragdoll-joint collapse physics. |
 | **3D Volumetric VFX & Hull Shields** | True 3D vertex-displaced multi-shell volcanic fireballs & debris shards, optimized high-FPS 3D volumetric cloudscapes, and thin skin-hugging Fresnel hexagonal hull shields (with always-destructible shield generators). |
-| **15-Track Classical Symphonic Soundtrack** | Curated Public Domain / CC0 orchestral recordings mapped per theater, randomized main menu shuffle with bottom `NOW PLAYING` display, smooth launch fade-out, silent starfield-to-lightspeed loading, and an in-game scrolling **Credits** screen. |
+| **15-Track Classical Symphonic Soundtrack** | Curated Public Domain / CC0 orchestral recordings mapped per theater, randomized main menu shuffle with top-right `NOW PLAYING` + mute dock, smooth launch fade-out, and alphabetical scrolling **Credits & Licenses**. |
 | **Cameras, Splitscreen, Multiplayer & VR** | **Far / Close / 3D Cockpit** views with integrated cockpit MFDs everywhere, **`R3` Free-Orbit**, **2-Player Local Splitscreen**, **6v6 Online Multiplayer** with AI backfill, full **Controller-Friendly UI**, auto-detect **Mobile Touch Controls**, and **OpenXR 6DOF VR**. |
 
 ---

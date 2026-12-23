@@ -181,6 +181,10 @@ func _resolve_ability_mapping() -> Dictionary:
 	var repair_slot: int = slots.find("repair")
 	var torp_slot: int = slots.find("torpedo")
 	if torp_slot == -1:
+		torp_slot = slots.find("missile_ripple")
+	if torp_slot == -1:
+		torp_slot = slots.find("cluster_missiles")
+	if torp_slot == -1:
 		torp_slot = slots.find("beam")
 	if torp_slot == -1:
 		torp_slot = slots.find("seismic")

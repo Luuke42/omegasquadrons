@@ -54,6 +54,8 @@ var _elapsed: float = 0.0
 var _prev_collision_pos: Dictionary = {}
 var _scene_unique_heroes: Dictionary = {}
 var _pending_col_jobs: Array[Dictionary] = []
+var _hs_prestage_held: bool = false
+var _hs_prestage_frozen: bool = false
 
 func _ready() -> void:
 	process_priority = 5
@@ -174,6 +176,7 @@ func _ready() -> void:
 		if _player2 != null:
 			_player2.set_headlights_enabled(true, true)
 
+	var pre_warm_m: bool = SquadronState.hyperspace_prestaging and not VRManager.is_vr_or_preview()
 	if SquadronState.arriving_from_hyperspace and not VRManager.is_vr_or_preview():
 		SquadronState.arriving_from_hyperspace = false
 		_hyperspace_arrival = HYPERSPACE_ARRIVAL_SCR.new()
@@ -184,18 +187,64 @@ func _ready() -> void:
 			)
 		if _hyperspace_arrival.has_method("set_world_ready"):
 			_hyperspace_arrival.call("set_world_ready", _pending_col_jobs.is_empty())
-		_hyperspace_arrival.call("start_arrival", _player, _planet_key, SquadronState.selected_faction, SquadronState.selected_era, bool(prof.get("orbital_start", false)))
+		_hyperspace_arrival.call("start_arrival", _player, _planet_key, SquadronState.selected_faction, SquadronState.selected_era, bool(prof.get("orbital_start", false)), pre_warm_m)
 
 	_hud.set_explorer_status(SquadronState.explorer_mode, _engaged)
-	_hud.visible = not VRManager.is_vr_or_preview()
+	_hud.visible = (not VRManager.is_vr_or_preview()) and (not pre_warm_m)
 	if not VRManager.is_vr_or_preview() and (SquadronState.is_mobile_platform() or not SquadronState.splitscreen_enabled):
 		_touch_controls = MOBILE_TOUCH_SCR.new()
 		add_child(_touch_controls)
 		_touch_controls.setup(_player, _hud)
+		if pre_warm_m:
+			_touch_controls.set_suppressed(true)
 		if not SquadronState.active_input_mode_changed.is_connected(_on_mobile_input_mode_changed):
 			SquadronState.active_input_mode_changed.connect(_on_mobile_input_mode_changed)
 		if not SquadronState.mobile_settings_changed.is_connected(_on_mobile_settings_changed):
 			SquadronState.mobile_settings_changed.connect(_on_mobile_settings_changed)
+	if pre_warm_m:
+		_hs_prestage_held = true
+		_hs_prestage_frozen = false
+		_set_mission_prestage_frozen(true)
+
+func _set_mission_prestage_frozen(frozen: bool) -> void:
+	if _player != null and is_instance_valid(_player):
+		_player.paused = frozen
+		if frozen:
+			FlightAudio.stop_engine()
+	if _player2 != null and is_instance_valid(_player2):
+		_player2.paused = frozen
+	if _vfx != null and is_instance_valid(_vfx):
+		_vfx.set_process(not frozen)
+	for eu in _enemy_units:
+		if eu != null and is_instance_valid(eu):
+			eu.set_process(not frozen)
+			eu.set_physics_process(not frozen)
+	if _hud != null and is_instance_valid(_hud):
+		_hud.visible = (not frozen) and (not VRManager.is_vr_or_preview())
+	if _hud2 != null and is_instance_valid(_hud2):
+		_hud2.visible = (not frozen) and (not VRManager.is_vr_or_preview())
+	if _touch_controls != null and is_instance_valid(_touch_controls):
+		_touch_controls.set_suppressed(frozen)
+
+func is_prestage_world_ready() -> bool:
+	var caps_ok: bool = (_hyperspace_arrival == null) or (not is_instance_valid(_hyperspace_arrival)) or (not _hyperspace_arrival.has_method("is_all_capitals_prepped")) or bool(_hyperspace_arrival.call("is_all_capitals_prepped"))
+	return _pending_col_jobs.is_empty() and caps_ok
+
+func set_hyperspace_tunnel_freeze(frozen: bool) -> void:
+	_hs_prestage_frozen = frozen
+	visible = not frozen
+
+func release_from_hyperspace() -> void:
+	_hs_prestage_held = false
+	_hs_prestage_frozen = false
+	visible = true
+	_set_mission_prestage_frozen(false)
+	if _player != null and is_instance_valid(_player) and _player.enable_engine_audio:
+		FlightAudio.start_engine(_player.ship_id)
+	if _hyperspace_arrival != null and is_instance_valid(_hyperspace_arrival) and _hyperspace_arrival.has_method("set_prestage_hold"):
+		_hyperspace_arrival.call("set_prestage_hold", false)
+	else:
+		FlightAudio.play_theater_music(_planet_key, SquadronState.explorer_mode, 1.15)
 
 func _setup_mission_splitscreen() -> void:
 	var p2_ship: String = SquadronState.p2_ship_id if ShipCatalog.SHIPS.has(SquadronState.p2_ship_id) else str(_mission.get("ship", "ywing"))
@@ -674,6 +723,8 @@ func _on_explosion_spawned(pos: Vector3, scale_val: float, col: Color) -> void:
 	_lens_fx.trigger_flare(col, clampf((1.0 - dist / 680.0) * scale_val * 0.28, 0.0, 0.72), Vector2(sp.x / sz.x, sp.y / sz.y), 0.36)
 
 func _unhandled_input(event: InputEvent) -> void:
+	if _hs_prestage_held:
+		return
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_F10 and _hud != null:
 		var hide_now := not _hud.is_cinematic_hud_hidden()
 		_hud.set_cinematic_hud_hidden(hide_now)
@@ -684,6 +735,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		SquadronState.go_to("res://scenes/main_menu.tscn")
 
 func _process(delta: float) -> void:
+	if _hs_prestage_held:
+		if not _hs_prestage_frozen:
+			if not _pending_col_jobs.is_empty():
+				CollisionBaker.process_bake_jobs(_pending_col_jobs, 28000)
+			if _hyperspace_arrival != null and is_instance_valid(_hyperspace_arrival) and _hyperspace_arrival.has_method("prepare_next_capital_prestage"):
+				_hyperspace_arrival.call("prepare_next_capital_prestage")
+			if _hyperspace_arrival != null and is_instance_valid(_hyperspace_arrival) and _hyperspace_arrival.has_method("set_world_ready"):
+				_hyperspace_arrival.call("set_world_ready", is_prestage_world_ready())
+		return
 	if VRManager.vr_active and VRManager.ctrl_menu_pressed:
 		SquadronState.go_to("res://scenes/main_menu.tscn")
 		return

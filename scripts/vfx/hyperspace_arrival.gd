@@ -139,6 +139,7 @@ var _warmup_total_frames: int = 0
 var _fade_released: bool = false
 var _world_ready: bool = true
 var _exit_sfx_fired: bool = false
+var _prestage_held: bool = false
 
 var _origin_pos: Vector3 = Vector3.ZERO
 var _flat_fwd: Vector3 = Vector3.FORWARD
@@ -163,7 +164,7 @@ func _ready() -> void:
 	# Strictly after PlayerStarfighter (-10), strictly before battle scene (5) and FlightHUD (10)
 	process_priority = -5
 
-func start_arrival(player: Node3D, theater_id: String, faction: String, era: String, is_orbital: bool) -> void:
+func start_arrival(player: Node3D, theater_id: String, faction: String, era: String, is_orbital: bool, pre_warmed: bool = false) -> void:
 	_clear_all()
 	if player == null or not is_instance_valid(player):
 		return
@@ -185,32 +186,91 @@ func start_arrival(player: Node3D, theater_id: String, faction: String, era: Str
 	_set_player_wings_fold_state(p_fold_arr, false, p_fold_arr > 0.5)
 
 	_use_cam_ease = _can_ease_camera()
-	_warmup_frames_left = ARRIVAL_WARMUP_FRAMES
+	_warmup_frames_left = 0 if pre_warmed else ARRIVAL_WARMUP_FRAMES
 	_warmup_smooth_frames = 0
 	_warmup_total_frames = 0
 	_warmup_star_flow = 0.25
-	_fade_released = false
+	_fade_released = pre_warmed
 	_exit_sfx_fired = false
-	# Hold crisp bright starlines flash overlay briefly during <= 6 GPU warmup frames,
-	# then fade cleanly directly into live 3D battle world (zero second tunnel / zero texture bleed!).
-	if SquadronState.has_method("schedule_scene_fade_fallback"):
+	_prestage_held = pre_warmed
+	if not pre_warmed and SquadronState.has_method("schedule_scene_fade_fallback"):
 		SquadronState.schedule_scene_fade_fallback(0.75, 0.28)
 	_lock_hero_camera_frame0()
 	_build_exit_dome_and_light()
 	_spawn_escort_wingmen(false)
 	_queue_capital_reinforcements()
 
+func prepare_next_capital_prestage() -> bool:
+	if _cap_prep_pending.is_empty():
+		return true
+	var next_sp_p: Dictionary = _cap_prep_pending.pop_front()
+	var next_prep_p: Dictionary = _prepare_capital_ship_hidden(next_sp_p)
+	if not next_prep_p.is_empty():
+		_cap_queue.append(next_prep_p)
+	return _cap_prep_pending.is_empty()
+
+func is_all_capitals_prepped() -> bool:
+	return _cap_prep_pending.is_empty()
+
+func set_prestage_hold(held: bool) -> void:
+	_prestage_held = held
+	if held:
+		_sync_prestage_pose()
+		return
+	# Instant zero-hitch release right when hyperspace tunnel exits into the already-warmed world!
+	_warmup_frames_left = 0
+	_elapsed = 0.0
+	_fade_released = true
+	if SquadronState.has_method("fade_out_scene_overlay"):
+		SquadronState.fade_out_scene_overlay(0.0)
+	_sync_prestage_pose()
+	if _star_mat != null:
+		_star_mat.set_shader_parameter("intensity", 1.22)
+		_star_mat.set_shader_parameter("flow", _warmup_star_flow)
+	if _entry_light != null and is_instance_valid(_entry_light):
+		_entry_light.light_energy = 7.5
+	if not _exit_sfx_fired:
+		_exit_sfx_fired = true
+		_play_exit_sfx(-5.5)
+		arrival_exited_hyperspace.emit()
+
+func _sync_prestage_pose() -> void:
+	if _player == null or not is_instance_valid(_player):
+		return
+	_capture_player_frame()
+	_lock_hero_camera_frame0()
+	var wp_pos := _player.global_position
+	var wp_basis := _player.global_transform.basis.orthonormalized()
+	var wp_fwd := -wp_basis.z
+	var wp_right := wp_basis.x
+	var wp_up := wp_basis.y
+	for i in range(_escorts.size()):
+		var ed: Dictionary = _escorts[i]
+		var wn: Node3D = ed.get("node", null) as Node3D
+		if wn == null or not is_instance_valid(wn):
+			continue
+		var off: Vector3 = ed["offset"] as Vector3
+		var wp_wn: Vector3 = wp_pos + wp_right * off.x + wp_up * off.y + wp_fwd * (-off.z)
+		wn.global_position = wp_wn
+		wn.global_transform.basis = wp_basis
+		wn.scale = Vector3(1.0, 1.0, 6.5)
+		ed["cur_pos"] = wp_wn
+		ed["cur_basis"] = wp_basis
+		ed["form_basis"] = wp_basis
+		ed["cur_vel"] = wp_fwd * 125.0
+		_escorts[i] = ed
+
 func set_world_ready(is_ready: bool) -> void:
 	_world_ready = is_ready
 
 func is_in_tunnel_warmup() -> bool:
-	return _active and _warmup_frames_left > 0
+	return _active and (_prestage_held or _warmup_frames_left > 0)
 
 func is_blocking_controls() -> bool:
-	return _active and (_warmup_frames_left > 0 or _elapsed < STARLINES_DURATION)
+	return _active and (_prestage_held or _warmup_frames_left > 0 or _elapsed < STARLINES_DURATION)
 
 func is_blocking_collisions() -> bool:
-	return _active and (_warmup_frames_left > 0 or _elapsed < 0.75)
+	return _active and (_prestage_held or _warmup_frames_left > 0 or _elapsed < 0.75)
 
 func _exit_tree() -> void:
 	if _active and not _fade_released and SquadronState.has_method("fade_out_scene_overlay"):
@@ -801,6 +861,9 @@ func _spawn_entry_flash_ring(world_pos: Vector3, basis_dir: Basis, size_m: float
 
 func _process(raw_delta: float) -> void:
 	if _preview_mode or not _active:
+		return
+	if _prestage_held:
+		_sync_prestage_pose()
 		return
 	if _warmup_frames_left > 0:
 		_warmup_total_frames += 1

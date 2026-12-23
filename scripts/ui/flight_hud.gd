@@ -53,6 +53,8 @@ var _player: Node3D = null
 var _lead_info: Dictionary = {}
 var _lock_target: Node3D = null
 var _lock_progress: float = 0.0
+var _missile_seeking: bool = false
+var _missile_seek_target: Node3D = null
 var _aim_stick: Vector2 = Vector2.ZERO
 var _hit_confirm_t: float = 0.0
 var _dmg_flash_t: float = 0.0
@@ -1529,7 +1531,43 @@ func set_aim_stick(v: Vector2) -> void:
 func is_cockpit_hud_mode() -> bool:
 	return _cockpit_mode
 
-func set_tactical(cam: Camera3D, player: Node3D, contacts: Array, lead: Dictionary, lock_tgt: Node3D, lock_p: float, speed_f: float, heat_f: float, overheated: bool, boosting: bool, link_lbl: String) -> void:
+static func get_target_health_fraction(n: Node3D) -> float:
+	if n == null or not is_instance_valid(n):
+		return -1.0
+	var cur_h: float = 0.0
+	var max_h: float = 0.0
+	var has_h: bool = false
+	var hp_v: Variant = n.get("hp")
+	var mhp_v: Variant = n.get("max_hp")
+	if hp_v != null and mhp_v != null and float(mhp_v) > 0.0:
+		cur_h = maxf(0.0, float(hp_v))
+		max_h = float(mhp_v)
+		has_h = true
+	else:
+		var hull_v: Variant = n.get("hull")
+		var mhull_v: Variant = n.get("max_hull")
+		if hull_v != null and mhull_v != null and float(mhull_v) > 0.0:
+			cur_h = maxf(0.0, float(hull_v))
+			max_h = float(mhull_v)
+			has_h = true
+	if not has_h:
+		return -1.0
+	var cur_sh: float = 0.0
+	var max_sh: float = 0.0
+	var sh_v: Variant = n.get("shield")
+	var msh_v: Variant = n.get("max_shield")
+	if sh_v != null and msh_v != null and float(msh_v) > 0.0:
+		cur_sh = maxf(0.0, float(sh_v))
+		max_sh = float(msh_v)
+	else:
+		var shs_v: Variant = n.get("shields")
+		var mshs_v: Variant = n.get("max_shields")
+		if shs_v != null and mshs_v != null and float(mshs_v) > 0.0:
+			cur_sh = maxf(0.0, float(shs_v))
+			max_sh = float(mshs_v)
+	return clampf((cur_h + cur_sh) / maxf(1.0, max_h + max_sh), 0.0, 1.0)
+
+func set_tactical(cam: Camera3D, player: Node3D, contacts: Array, lead: Dictionary, lock_tgt: Node3D, lock_p: float, speed_f: float, heat_f: float, overheated: bool, boosting: bool, link_lbl: String, missile_seeking: bool = false, missile_seek_tgt: Node3D = null) -> void:
 	_cam = cam
 	_player = player
 	_cockpit_mode = (player != null and is_instance_valid(player) and player.has_method("is_in_cockpit_view") and bool(player.call("is_in_cockpit_view")))
@@ -1537,6 +1575,8 @@ func set_tactical(cam: Camera3D, player: Node3D, contacts: Array, lead: Dictiona
 	_lead_info = lead
 	_lock_target = lock_tgt
 	_lock_progress = lock_p
+	_missile_seeking = missile_seeking
+	_missile_seek_target = missile_seek_tgt
 	_speed_frac = clampf(speed_f, 0.0, 1.0)
 	_heat_frac = clampf(heat_f, 0.0, 1.0)
 	_overheated = overheated
@@ -1594,7 +1634,7 @@ func set_explorer_status(active: bool, engaged: bool) -> void:
 	_explorer_active = active
 	_explorer_engaged = engaged
 	_explorer_bar.visible = active and (not _cinematic_hud_hidden)
-	_neutral_lbl.text = "COMBAT - ENGAGED" if engaged else "OBSERVER - NEUTRAL"
+	_neutral_lbl.text = "ENDLESS BATTLE - ENGAGED" if engaged else "EXPLORER - ENDLESS BATTLE"
 	_neutral_lbl.add_theme_color_override("font_color", SwUiTheme.ALERT_RED if engaged else SwUiTheme.AMBER_SOFT)
 
 func _process(delta: float) -> void:
@@ -1654,6 +1694,38 @@ class _SwOverlayHeader extends Control:
 
 class _Order42Canvas extends Control:
 	var hud: FlightHUD
+
+	func _draw_health_perimeter_square(sp: Vector2, half_sz: float, hp_frac: float, base_col: Color, bold_col: Color) -> void:
+		var p0 := sp + Vector2(-half_sz, -half_sz)
+		var p1 := sp + Vector2(half_sz, -half_sz)
+		var p2 := sp + Vector2(half_sz, half_sz)
+		var p3 := sp + Vector2(-half_sz, half_sz)
+		var full_loop := PackedVector2Array([p0, p1, p2, p3, p0])
+		draw_polyline(full_loop, Color(0.01, 0.015, 0.028, 0.78), 2.6, true)
+		draw_polyline(full_loop, Color(base_col.r, base_col.g, base_col.b, 0.40), 1.3, true)
+		var frac: float = clampf(hp_frac, 0.0, 1.0)
+		var side_len: float = half_sz * 2.0
+		var rem: float = frac * (side_len * 4.0)
+		if rem <= 0.1:
+			return
+		var pts := PackedVector2Array([p0])
+		var corners: Array[Vector2] = [p0, p1, p2, p3, p0]
+		for si in range(4):
+			var a: Vector2 = corners[si]
+			var b: Vector2 = corners[si + 1]
+			if rem >= side_len - 0.01:
+				pts.append(b)
+				rem -= side_len
+			else:
+				var end_pt: Vector2 = a.lerp(b, clampf(rem / side_len, 0.0, 1.0))
+				pts.append(end_pt)
+				rem = 0.0
+				break
+		if pts.size() >= 2:
+			draw_polyline(pts, Color(0.01, 0.015, 0.028, 0.94), 6.6, true)
+			draw_polyline(pts, bold_col, 4.2, true)
+			if frac > 0.02 and frac < 0.99:
+				draw_circle(pts[pts.size() - 1], 2.3, Color(1.0, 1.0, 1.0, 0.92))
 
 	func _draw_seg_arc(cx: float, cy: float, radius: float, start_a: float, end_a: float, segs: int, frac: float, lit_col: Color, dim_col: Color, lw: float) -> void:
 		var span := end_a - start_a
@@ -1933,10 +2005,9 @@ class _Order42Canvas extends Control:
 								])
 								draw_polyline(dia, sh_col, 3.0, true)
 								draw_polyline(dia, en_col, 1.45, true)
-							if dist < 1050.0 and n.get("hull") != null and n.get("max_hull") != null:
-								var max_h: float = maxf(1.0, float(n.get("max_hull")))
-								var hp_f: float = clampf(float(n.get("hull")) / max_h, 0.0, 1.0)
-								if hp_f < 0.99:
+							if dist < 1050.0:
+								var hp_f: float = FlightHUD.get_target_health_fraction(n)
+								if hp_f >= 0.0 and hp_f < 0.99:
 									var hbw: float = 20.0
 									draw_rect(Rect2(sp.x - hbw * 0.5 - 1.0, sp.y + mr + 3.0, hbw + 2.0, 4.0), Color(0.01, 0.015, 0.025, ma * 0.82), true)
 									draw_rect(Rect2(sp.x - hbw * 0.5, sp.y + mr + 4.0, hbw * hp_f, 2.0), en_col, true)
@@ -2005,33 +2076,61 @@ class _Order42Canvas extends Control:
 					draw_polyline(lead_dia, Color(0.01, 0.015, 0.028, 0.82), 3.6, true)
 					draw_polyline(lead_dia, Color(1.0, 0.86, 0.32), 1.85, true)
 
+			var seek_t: Node3D = hud._missile_seek_target if (hud._missile_seeking and hud._missile_seek_target != null and is_instance_valid(hud._missile_seek_target)) else hud._lock_target
+			var m_locked_tgt: bool = hud._missile_seeking and hud._lock_progress >= 0.92 and seek_t != null and is_instance_valid(seek_t)
 			if hud._lock_target != null and is_instance_valid(hud._lock_target):
 				var tpos := hud._lock_target.global_position
 				if not hud._cam.is_position_behind(tpos):
 					var sp := hud._cam.unproject_position(tpos)
-					var locked := hud._lock_progress >= 1.0
-					var szb := 20.0 if locked else (34.0 - hud._lock_progress * 14.0)
-					var b := szb * 0.42
-					var lc := Color(1.0, 0.29, 0.24) if locked else Color(1.0, 0.67, 0.22)
-					var lsh := Color(0.01, 0.015, 0.028, 0.84)
-					var lb_tl := PackedVector2Array([sp + Vector2(-szb, -szb + b), sp + Vector2(-szb, -szb), sp + Vector2(-szb + b, -szb)])
-					var lb_tr := PackedVector2Array([sp + Vector2(szb - b, -szb), sp + Vector2(szb, -szb), sp + Vector2(szb, -szb + b)])
-					var lb_bl := PackedVector2Array([sp + Vector2(-szb, szb - b), sp + Vector2(-szb, szb), sp + Vector2(-szb + b, szb)])
-					var lb_br := PackedVector2Array([sp + Vector2(szb - b, szb), sp + Vector2(szb, szb), sp + Vector2(szb, szb - b)])
-					draw_polyline(lb_tl, lsh, 3.8, true)
-					draw_polyline(lb_tr, lsh, 3.8, true)
-					draw_polyline(lb_bl, lsh, 3.8, true)
-					draw_polyline(lb_br, lsh, 3.8, true)
-					draw_polyline(lb_tl, lc, 2.1, true)
-					draw_polyline(lb_tr, lc, 2.1, true)
-					draw_polyline(lb_bl, lc, 2.1, true)
-					draw_polyline(lb_br, lc, 2.1, true)
-					if locked:
-						var pulse_d: float = szb + 4.0 + sin(hud._time * 10.0) * 1.8
-						var lock_dia := PackedVector2Array([sp + Vector2(0.0, -pulse_d), sp + Vector2(pulse_d, 0.0), sp + Vector2(0.0, pulse_d), sp + Vector2(-pulse_d, 0.0), sp + Vector2(0.0, -pulse_d)])
-						draw_polyline(lock_dia, Color(0.01, 0.015, 0.028, 0.65), 2.8, true)
-						draw_polyline(lock_dia, Color(1.0, 0.34, 0.26, 0.82), 1.3, true)
-						_HudIcons.draw_hud_icon(self, "lock", sp + Vector2(0.0, -szb - 10.0), 6.0, Color(1.0, 0.36, 0.30), 0)
+					var raw_hp: float = FlightHUD.get_target_health_fraction(hud._lock_target)
+					var hp_f: float = 1.0 if raw_hp < 0.0 else raw_hp
+					var bold_col: Color
+					if m_locked_tgt and hud._lock_target == seek_t:
+						bold_col = Color(1.0, 0.24, 0.20, 0.98)
+					elif hp_f >= 0.55:
+						bold_col = Color(1.0, 0.42, 0.22, 0.96)
+					elif hp_f >= 0.25:
+						bold_col = Color(1.0, 0.74, 0.20, 0.96)
+					else:
+						var lp_p: float = 0.65 + 0.35 * sin(hud._time * 12.0)
+						bold_col = Color(1.0, 0.18, 0.16, lp_p)
+					_draw_health_perimeter_square(sp, 19.5, hp_f, Color(1.0, 0.62, 0.34), bold_col)
+			if hud._missile_seeking:
+				var ring_c := Color(1.0, 0.32, 0.24, 0.62) if m_locked_tgt else Color(1.0, 0.66, 0.22, 0.52)
+				for qi in range(4):
+					var qa0: float = float(qi) * (PI * 0.5) + 0.24
+					var qa1: float = qa0 + (PI * 0.5) - 0.48
+					draw_arc(Vector2(cx, cy), 58.0, qa0, qa1, 14, ring_c, 1.6, true)
+				if seek_t != null and is_instance_valid(seek_t) and not hud._cam.is_position_behind(seek_t.global_position):
+					var sp_s: Vector2 = hud._cam.unproject_position(seek_t.global_position)
+					if seek_t != hud._lock_target:
+						var s_hp_raw: float = FlightHUD.get_target_health_fraction(seek_t)
+						var s_hp: float = 1.0 if s_hp_raw < 0.0 else s_hp_raw
+						var s_col: Color = Color(1.0, 0.24, 0.20, 0.98) if m_locked_tgt else Color(1.0, 0.62, 0.24, 0.96)
+						_draw_health_perimeter_square(sp_s, 19.5, s_hp, Color(1.0, 0.62, 0.34), s_col)
+					var prog_s: float = clampf(hud._lock_progress, 0.0, 1.0)
+					var szb: float = lerpf(44.0, 25.0, prog_s)
+					var b: float = szb * 0.36
+					var lc := Color(1.0, 0.26, 0.20) if m_locked_tgt else Color(1.0, 0.68, 0.22)
+					var lsh := Color(0.01, 0.015, 0.028, 0.88)
+					var lb_tl := PackedVector2Array([sp_s + Vector2(-szb, -szb + b), sp_s + Vector2(-szb, -szb), sp_s + Vector2(-szb + b, -szb)])
+					var lb_tr := PackedVector2Array([sp_s + Vector2(szb - b, -szb), sp_s + Vector2(szb, -szb), sp_s + Vector2(szb, -szb + b)])
+					var lb_bl := PackedVector2Array([sp_s + Vector2(-szb, szb - b), sp_s + Vector2(-szb, szb), sp_s + Vector2(-szb + b, szb)])
+					var lb_br := PackedVector2Array([sp_s + Vector2(szb - b, szb), sp_s + Vector2(szb, szb), sp_s + Vector2(szb, szb - b)])
+					draw_polyline(lb_tl, lsh, 4.0, true)
+					draw_polyline(lb_tr, lsh, 4.0, true)
+					draw_polyline(lb_bl, lsh, 4.0, true)
+					draw_polyline(lb_br, lsh, 4.0, true)
+					draw_polyline(lb_tl, lc, 2.2, true)
+					draw_polyline(lb_tr, lc, 2.2, true)
+					draw_polyline(lb_bl, lc, 2.2, true)
+					draw_polyline(lb_br, lc, 2.2, true)
+					if m_locked_tgt:
+						var pulse_d: float = 29.0 + sin(hud._time * 10.0) * 2.0
+						var lock_dia := PackedVector2Array([sp_s + Vector2(0.0, -pulse_d), sp_s + Vector2(pulse_d, 0.0), sp_s + Vector2(0.0, pulse_d), sp_s + Vector2(-pulse_d, 0.0), sp_s + Vector2(0.0, -pulse_d)])
+						draw_polyline(lock_dia, Color(0.01, 0.015, 0.028, 0.72), 3.0, true)
+						draw_polyline(lock_dia, Color(1.0, 0.28, 0.22, 0.92), 1.6, true)
+						_HudIcons.draw_hud_icon(self, "lock", sp_s + Vector2(0.0, -34.0), 6.5, Color(1.0, 0.30, 0.24), 0)
 
 		# Virtual-stick steering indicator (shows exact live mouse/stick deflection)
 		if hud._aim_stick.length() > 0.03:

@@ -3,20 +3,21 @@ extends Node3D
 
 # Reusable Tailfin-inspired 20 km x 20 km Real-World DEM + AI-Upscaled Macro-Satellite
 # High-Density Power-of-2 Concentric GPU Clipmap Mega-Terrain for Omega Squadrons.
-# Desktop: 6 stitched rings (6m..192m, ~95k tris, 26.1 km span, 21.8x close-up density).
+# Desktop: 7 stitched rings (4m..256m, ~108k tris, 28.7 km span, 2.25x close-up density vs 6m).
 # Mobile:  5 stitched rings (10m..160m, ~56k tris, 21.7 km span, smooth Android Vulkan).
+# Frostbite-grade 5-tier photogrammetry + analytic ridged erosion & vertical fluted cliffs.
 # Supports 512x512 and 1024x1024 lossless 16-bit DEMs automatically.
 # Compatible with Desktop Forward+ Vulkan and Android Forward Mobile Vulkan.
 # Strictly 7-bit ASCII.
 
-const RING_COUNT: int = 6
+const RING_COUNT: int = 7
 
-# Desktop clipmap: 6 power-of-2 concentric stitched rings (6m, 12m, 24m, 48m, 96m, 192m),
-# ~95k tris total, 26.1 km full span (Ring 0 covers 528m x 528m at 6m vertex resolution).
-const DESKTOP_RING_COUNT: int = 6
-const DESKTOP_CELL_0: float = 6.0
-const DESKTOP_HALF_CELLS: Array[int] = [44, 44, 44, 44, 44, 68]
-const DESKTOP_HOLE_HALF: Array[int] = [0, 22, 22, 22, 22, 22]
+# Desktop clipmap: 7 power-of-2 concentric stitched rings (4m, 8m, 16m, 32m, 64m, 128m, 256m),
+# ~108k tris total, 28.67 km full span (Ring 0 covers 384m x 384m at 4m vertex resolution).
+const DESKTOP_RING_COUNT: int = 7
+const DESKTOP_CELL_0: float = 4.0
+const DESKTOP_HALF_CELLS: Array[int] = [48, 48, 48, 48, 48, 48, 56]
+const DESKTOP_HOLE_HALF: Array[int] = [0, 24, 24, 24, 24, 24, 24]
 
 # Mobile clipmap: 5 power-of-2 concentric stitched rings (10m, 20m, 40m, 80m, 160m),
 # ~56k tris total, 21.76 km full span (Ring 0 covers 560m x 560m at 10m vertex resolution).
@@ -71,9 +72,9 @@ uniform float detail_uv_scale = 0.032;
 uniform float detail_strength = 0.68;
 uniform float strata_strength = 0.14;
 uniform float strata_freq = 0.085;
-uniform float haze_start = 3200.0;
-uniform float haze_end = 13500.0;
-uniform float haze_strength = 0.66;
+uniform float haze_start = 4600.0;
+uniform float haze_end = 17500.0;
+uniform float haze_strength = 0.50;
 uniform float waterline_y = -9999.0;
 
 varying vec3 v_world;
@@ -120,58 +121,112 @@ float rw_n2(vec2 p) {
 	);
 }
 
+// Fast analytic 2D value noise returning vec3(value, d_value/dx, d_value/dy)
+vec3 rw_n2_d(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	vec2 u = f * f * (3.0 - 2.0 * f);
+	vec2 du = 6.0 * f * (1.0 - f);
+	float a = rw_h21(i);
+	float b = rw_h21(i + vec2(1.0, 0.0));
+	float c = rw_h21(i + vec2(0.0, 1.0));
+	float d = rw_h21(i + vec2(1.0, 1.0));
+	float k0 = b - a;
+	float k1 = c - a;
+	float k2 = a - b - c + d;
+	return vec3(
+		a + k0 * u.x + k1 * u.y + k2 * u.x * u.y,
+		(k0 + k2 * u.y) * du.x,
+		(k1 + k2 * u.x) * du.y
+	);
+}
+
+// Smooth-abs analytic ridged multifractal octave: vec3(ridge_01, d_ridge/dx, d_ridge/dy)
+vec3 rw_ridge_d(vec2 p) {
+	vec3 n = rw_n2_d(p);
+	float s = n.x * 2.0 - 1.0;
+	float root = sqrt(s * s + 0.015);
+	float r = 1.0 - root;
+	float dr_dn = -2.0 * s / root;
+	return vec3(r, n.y * dr_dn, n.z * dr_dn);
+}
+
 // Reconstruct full tangent-space slope from RG normal map (BC5 / EAC RG safe)
 vec2 unpack_nrm_slope(vec2 rg) {
 	vec2 xy = rg * 2.0 - 1.0;
 	float z = sqrt(max(0.04, 1.0 - clamp(dot(xy, xy), 0.0, 0.96)));
-	return xy / max(0.42, z);
+	return xy / max(0.38, z);
 }
 
-vec3 sample_anti_tile_rgb(sampler2D tex, vec2 wp, float sc_uv, float mac, float is_mob) {
+vec3 sample_anti_tile_rgb(sampler2D tex, vec2 wp, float sc_uv, float mac, float is_mob, float mip_bias) {
 	vec2 uv1 = wp * sc_uv;
-	vec3 s1 = texture(tex, uv1, -0.65).rgb;
+	vec3 s1 = texture(tex, uv1, mip_bias).rgb;
 	if (is_mob > 0.5) {
 		return s1;
 	}
 	mat2 rot_at = mat2(vec2(0.80, -0.60), vec2(0.60, 0.80));
 	vec2 uv2 = (rot_at * wp) * (sc_uv * 0.53) + vec2(0.31, 0.47);
-	vec3 s2 = texture(tex, uv2, -0.55).rgb;
+	vec3 s2 = texture(tex, uv2, mip_bias + 0.10).rgb;
 	float w = clamp(0.38 + (mac - 0.5) * 0.26, 0.22, 0.56);
 	return mix(s1, s2, w);
 }
 
-// TRUE 3-axis triplanar albedo for canyon cliffs and steep rocky slopes
-vec3 sample_triplanar_rgb(sampler2D tex, vec3 wpos, vec3 tri_w, float sc_uv, float is_mob) {
+// TRUE 3-axis triplanar albedo for canyon cliffs and craggy rocky mesa plateaus
+vec3 sample_triplanar_rgb(sampler2D tex, vec3 wpos, vec3 tri_w, float sc_uv, float is_mob, float mip_bias) {
+	if (tri_w.y > 0.86) {
+		return texture(tex, wpos.xz * sc_uv, mip_bias).rgb;
+	}
 	vec2 uv_x = vec2(wpos.z, -wpos.y * 1.15) * sc_uv;
 	vec2 uv_z = vec2(wpos.x, -wpos.y * 1.15) * sc_uv;
 	if (is_mob > 0.5) {
 		float wx = tri_w.x / max(0.0001, tri_w.x + tri_w.z);
-		return mix(texture(tex, uv_z, -0.60).rgb, texture(tex, uv_x, -0.60).rgb, wx);
+		vec3 wall_c = mix(texture(tex, uv_z, mip_bias).rgb, texture(tex, uv_x, mip_bias).rgb, wx);
+		if (tri_w.y < 0.14) {
+			return wall_c;
+		}
+		return mix(wall_c, texture(tex, wpos.xz * sc_uv, mip_bias).rgb, tri_w.y);
 	}
 	vec2 uv_y = wpos.xz * sc_uv;
-	return texture(tex, uv_x, -0.65).rgb * tri_w.x
-		+ texture(tex, uv_y, -0.65).rgb * tri_w.y
-		+ texture(tex, uv_z, -0.65).rgb * tri_w.z;
+	return texture(tex, uv_x, mip_bias).rgb * tri_w.x
+		+ texture(tex, uv_y, mip_bias).rgb * tri_w.y
+		+ texture(tex, uv_z, mip_bias).rgb * tri_w.z;
 }
 
-// Fast 2-axis (X+Z wall) projection for cliff normals and close-up micro cliff albedo (seamless on every wall angle)
-vec3 sample_wall2_rgb(sampler2D tex, vec3 wpos, vec3 tri_w, float sc_uv) {
+// Fast adaptive planar/2-axis projection for cliff & craggy mesa albedo
+vec3 sample_rock_rgb(sampler2D tex, vec3 wpos, vec3 tri_w, float sc_uv, float mip_bias) {
+	if (tri_w.y > 0.78) {
+		return texture(tex, wpos.xz * sc_uv, mip_bias).rgb;
+	}
 	vec2 uv_x = vec2(wpos.z, -wpos.y * 1.15) * sc_uv;
 	vec2 uv_z = vec2(wpos.x, -wpos.y * 1.15) * sc_uv;
 	float wx = tri_w.x / max(0.0001, tri_w.x + tri_w.z);
-	return mix(texture(tex, uv_z, -0.70).rgb, texture(tex, uv_x, -0.70).rgb, wx);
+	vec3 wall_c = mix(texture(tex, uv_z, mip_bias).rgb, texture(tex, uv_x, mip_bias).rgb, wx);
+	if (tri_w.y < 0.16) {
+		return wall_c;
+	}
+	return mix(wall_c, texture(tex, wpos.xz * sc_uv, mip_bias).rgb, tri_w.y);
 }
 
-vec3 sample_wall2_nrm_w(sampler2D tex, vec3 wpos, vec3 tri_w, float sc_uv) {
+// Adaptive planar/2-axis world-space normal perturbation for steep cliffs AND craggy mesa plateaus
+vec3 sample_rock_nrm_w(sampler2D tex, vec3 wpos, vec3 tri_w, float sc_uv, float mip_bias) {
+	if (tri_w.y > 0.78) {
+		vec2 ny = unpack_nrm_slope(texture(tex, wpos.xz * sc_uv, mip_bias).rg);
+		return vec3(ny.x, 0.0, ny.y);
+	}
 	vec2 uv_x = vec2(wpos.z, -wpos.y * 1.15) * sc_uv;
 	vec2 uv_z = vec2(wpos.x, -wpos.y * 1.15) * sc_uv;
-	vec2 nx = unpack_nrm_slope(texture(tex, uv_x, -0.80).rg);
-	vec2 nz = unpack_nrm_slope(texture(tex, uv_z, -0.80).rg);
+	vec2 nx = unpack_nrm_slope(texture(tex, uv_x, mip_bias).rg);
+	vec2 nz = unpack_nrm_slope(texture(tex, uv_z, mip_bias).rg);
 	// v = -wpos.y so vertical slope component negates to align with world +Y
 	vec3 nx_w = vec3(0.0, -nx.y, nx.x);
 	vec3 nz_w = vec3(nz.x, -nz.y, 0.0);
 	float wx = tri_w.x / max(0.0001, tri_w.x + tri_w.z);
-	return mix(nz_w, nx_w, wx);
+	vec3 wall_n = mix(nz_w, nx_w, wx);
+	if (tri_w.y < 0.16) {
+		return wall_n;
+	}
+	vec2 ny = unpack_nrm_slope(texture(tex, wpos.xz * sc_uv, mip_bias).rg);
+	return mix(wall_n, vec3(ny.x, 0.0, ny.y), tri_w.y);
 }
 
 void vertex() {
@@ -183,42 +238,104 @@ void vertex() {
 
 	vec2 n_xz = dem_s.ba * 2.0 - 1.0;
 	float n_y = sqrt(max(0.0025, 1.0 - dot(n_xz, n_xz)));
-	// Use sin(theta) = length(n_xz) so 20-45 deg canyon cliffs get full 3D rocky relief
-	// while flat crash basins (< 4 deg, v_steep < 0.07) remain 100.0% dead flat!
+	// sin(theta) = length(n_xz): flat basins (v_steep < 0.06, e.g. Inflictor -145.00m) stay 100.0% dead flat!
 	float v_steep = length(n_xz);
 
 	vec2 out_d = max(vec2(0.0) - u01, u01 - vec2(1.0));
 	float edge_out = max(out_d.x, out_d.y);
 
-	// Distance-faded 3D micro-relief sharpening on close rings (smooth cam_focus_xz -> zero snap pop!)
+	// Distance-faded 3D silhouette displacement (continuous cam_focus_xz -> ZERO popping & ZERO seam cracks!)
 	float cam_d_xz = length(wpos.xz - cam_focus_xz);
-	float fade_near = (mobile_mode > 0.5) ? 190.0 : 280.0;
-	float fade_far = (mobile_mode > 0.5) ? 460.0 : 650.0;
-	float v_micro_fade = (1.0 - smoothstep(fade_near, fade_far, cam_d_xz)) * (1.0 - smoothstep(0.0, 0.03, edge_out)) * (1.0 - COLOR.r);
+	float edge_keep = (1.0 - smoothstep(0.0, 0.03, edge_out)) * (1.0 - COLOR.r);
+	float broad_near = (mobile_mode > 0.5) ? 210.0 : 320.0;
+	float broad_far = (mobile_mode > 0.5) ? 540.0 : 950.0;
+	float fine_near = (mobile_mode > 0.5) ? 110.0 : 150.0;
+	float fine_far = (mobile_mode > 0.5) ? 280.0 : 410.0;
+	float v_broad_fade = (1.0 - smoothstep(broad_near, broad_far, cam_d_xz)) * edge_keep;
+	float v_fine_fade = (1.0 - smoothstep(fine_near, fine_far, cam_d_xz)) * edge_keep;
 
 	float micro_disp = 0.0;
-	if (v_micro_fade > 0.001 && v_steep > 0.07) {
-		float rock_vm = smoothstep(0.30, 0.56, v_steep);
-		float dune_vm = smoothstep(0.07, 0.26, v_steep) * (1.0 - rock_vm);
+	if (v_broad_fade > 0.001 && v_steep > 0.06) {
+		float mob_sc = (mobile_mode > 0.5) ? 0.62 : 1.0;
 
-		// Multi-frequency fractured rock crags & irregular canyon ledges (+-1.15m, clean on 1024x1024 DEM!)
-		float r_n1 = rw_n2(wpos.xz * 0.026 + vec2(4.1, -2.7));
-		float r_n2 = rw_n2(vec2(wpos.x * 0.058 - wpos.z * 0.042, wpos.x * 0.042 + wpos.z * 0.058) + vec2(r_n1 * 1.35, -r_n1 * 1.10));
-		float crag = (1.0 - abs(r_n1 * 2.0 - 1.0)) * 0.62 + (1.0 - abs(r_n2 * 2.0 - 1.0)) * 0.38 - 0.54;
-		float ledge_v = rw_n2(vec2(world_y * 0.075 + r_n1 * 2.2, (wpos.x + wpos.z) * 0.006)) - 0.5;
-		float rock_d = (crag * 1.45 + ledge_v * 0.55) * rock_vm;
+		if (biome_id == 1) {
+			// Tatooine Battlefront-2015: jagged vertical fluted rock columns + stepped sandstone cliff ledges (+-4.5m)
+			float cliff_vm = smoothstep(0.24, 0.48, v_steep);
+			float rim_vm = smoothstep(0.14, 0.34, v_steep) * smoothstep(-35.0, 35.0, world_y);
+			if (cliff_vm > 0.001 || rim_vm > 0.001) {
+				vec2 fl_p1 = wpos.xz * 0.019 + vec2(world_y * 0.0042, -world_y * 0.0036) + vec2(3.7, -2.1);
+				float fn1 = rw_n2(fl_p1);
+				float s1 = fn1 * 2.0 - 1.0;
+				float fl1 = 1.0 - sqrt(s1 * s1 + 0.018);
+				float col1 = (fl1 * fl1 - 0.34) * 5.2;
 
-		// Wind-ridge sharpening on dune/sand slopes (+-0.42m); 0.0 on flat basins (v_steep <= 0.07)
-		float dune_d = 0.0;
-		if (dune_vm > 0.001 && biome_id <= 2) {
-			vec2 dw = vec2(wpos.x * 0.82 + wpos.z * 0.57, -wpos.x * 0.57 + wpos.z * 0.82);
-			float dn = rw_n2(vec2(dw.x * 0.036, dw.y * 0.014) + vec2(1.9, 7.3));
-			float ridge = (1.0 - abs(dn * 2.0 - 1.0)) - 0.50;
-			dune_d = ridge * 0.84 * dune_vm;
+				float col2 = 0.0;
+				if (v_fine_fade > 0.001) {
+					vec2 fl_p2 = vec2(wpos.x * 0.044 - wpos.z * 0.031, wpos.x * 0.031 + wpos.z * 0.044)
+						+ vec2(fn1 * 1.45 + world_y * 0.005, -fn1 * 1.15);
+					float fn2 = rw_n2(fl_p2);
+					float s2 = fn2 * 2.0 - 1.0;
+					float fl2 = 1.0 - sqrt(s2 * s2 + 0.020);
+					col2 = (fl2 - 0.48) * 3.1 * v_fine_fade;
+				}
+
+				// Non-periodic stepped geological cliff ledges broken per vertical rock column
+				float ledge_y = world_y * 0.055 + fn1 * 2.4 + (wpos.x - wpos.z) * 0.0035;
+				float ledge_n = rw_n1_d(ledge_y).x;
+				float ledge_step = (smoothstep(0.26, 0.74, ledge_n) - 0.5) * 2.5;
+
+				float rock_d = (col1 + ledge_step) * cliff_vm + col2 * max(cliff_vm, rim_vm * 0.65);
+				rock_d += (fl1 - 0.48) * 2.4 * rim_vm * (1.0 - cliff_vm * 0.60);
+				micro_disp = clamp(rock_d, -4.5, 4.5) * v_broad_fade * mob_sc;
+			}
+		} else if (biome_id == 0) {
+			// Jakku Rub' al Khali: sharp wind-carved knife-edge dune crests on slopes (v_steep > 0.08);
+			// flat basins (v_steep < 0.06, e.g. Inflictor -145.00m) remain 100.0% dead flat!
+			float dune_vm = smoothstep(0.08, 0.22, v_steep);
+			if (dune_vm > 0.001) {
+				vec2 dw = vec2(wpos.x * 0.78 + wpos.z * 0.62, -wpos.x * 0.62 + wpos.z * 0.78);
+				float d_warp = rw_n2(dw * 0.0065 + vec2(2.3, -4.1)) * 1.75;
+				float dn1 = rw_n2(vec2(dw.x * 0.020 + d_warp, dw.y * 0.0068) + vec2(1.9, 7.3));
+				float k1 = clamp(1.0 - abs(dn1 * 2.0 - 1.0), 0.0, 1.0);
+				float knife1 = (pow(k1, 1.65) - 0.36) * 2.35;
+				float knife2 = 0.0;
+				if (v_fine_fade > 0.001) {
+					float dn2 = rw_n2(vec2(dw.x * 0.048 - d_warp * 0.6, dw.y * 0.017) + vec2(-5.1, 3.4));
+					knife2 = (1.0 - abs(dn2 * 2.0 - 1.0) - 0.48) * 0.92 * v_fine_fade;
+				}
+				micro_disp = clamp((knife1 + knife2) * dune_vm, -1.75, 2.25) * v_broad_fade * mob_sc;
+			}
+		} else if (biome_id == 2) {
+			// Hoth Battlefront-2015: jagged dark basalt cliff ledges + crisp wind-sculpted snow sastrugi ribs
+			float b_cliff_vm = smoothstep(0.26, 0.48, v_steep);
+			float s_rib_vm = smoothstep(0.09, 0.24, v_steep) * (1.0 - b_cliff_vm * 0.70);
+			float r_d = 0.0;
+			if (b_cliff_vm > 0.001) {
+				float r_n1 = rw_n2(wpos.xz * 0.022 + vec2(4.1, -2.7));
+				float r_n2 = rw_n2(vec2(wpos.x * 0.052 - wpos.z * 0.036, wpos.x * 0.036 + wpos.z * 0.052) + vec2(r_n1 * 1.4, -r_n1 * 1.1));
+				float crag = (1.0 - abs(r_n1 * 2.0 - 1.0)) * 0.58 + (1.0 - abs(r_n2 * 2.0 - 1.0)) * 0.42 - 0.50;
+				float ledge_n = rw_n1_d(world_y * 0.068 + r_n1 * 2.3).x;
+				float ledge_step = (smoothstep(0.28, 0.72, ledge_n) - 0.5) * 2.2;
+				r_d += (crag * 2.6 + ledge_step) * b_cliff_vm;
+			}
+			if (s_rib_vm > 0.001) {
+				vec2 sw = vec2(wpos.x * 0.84 - wpos.z * 0.54, wpos.x * 0.54 + wpos.z * 0.84);
+				float s_warp = rw_n2(sw * 0.008 + vec2(-1.7, 3.2)) * 1.6;
+				float sn1 = rw_n2(vec2(sw.x * 0.024 + s_warp, sw.y * 0.008) + vec2(2.1, 5.4));
+				r_d += (1.0 - abs(sn1 * 2.0 - 1.0) - 0.46) * 1.45 * s_rib_vm;
+			}
+			micro_disp = clamp(r_d, -3.0, 3.0) * v_broad_fade * mob_sc;
+		} else {
+			// Other biomes (Mustafar/Scarif/Mandalore/Umbara): crisp slope crags
+			float rock_vm = smoothstep(0.28, 0.54, v_steep);
+			if (rock_vm > 0.001) {
+				float r_n1 = rw_n2(wpos.xz * 0.024 + vec2(4.1, -2.7));
+				float r_n2 = rw_n2(vec2(wpos.x * 0.054 - wpos.z * 0.038, wpos.x * 0.038 + wpos.z * 0.054) + vec2(r_n1 * 1.35, -r_n1 * 1.10));
+				float crag = (1.0 - abs(r_n1 * 2.0 - 1.0)) * 0.62 + (1.0 - abs(r_n2 * 2.0 - 1.0)) * 0.38 - 0.52;
+				float ledge_v = rw_n2(vec2(world_y * 0.072 + r_n1 * 2.2, (wpos.x + wpos.z) * 0.006)) - 0.5;
+				micro_disp = clamp((crag * 2.1 + ledge_v * 0.85) * rock_vm, -2.2, 2.2) * v_broad_fade * mob_sc;
+			}
 		}
-
-		float mob_sc = (mobile_mode > 0.5) ? 0.68 : 1.0;
-		micro_disp = clamp(rock_d + dune_d, -1.15, 1.15) * v_micro_fade * mob_sc;
 	}
 
 	float skirt_drop = COLOR.r * 220.0;
@@ -248,31 +365,86 @@ void fragment() {
 	cavity_ao = mix(cavity_ao, 0.55, edge_flat);
 
 	float slope = clamp(1.0 - base_wn.y, 0.0, 1.0);
-	// sin(theta) steepness: linear across 0..55 deg so real 20-45 deg canyon cliffs get full sandstone rock!
+	// sin(theta) steepness: linear across 0..55 deg so canyon cliffs & ridges get full rock relief
 	float steep = length(base_wn.xz);
 	float cam_d = length(CAMERA_POSITION_WORLD - v_world);
 
-	// 4-Tier distance fades (Meso 0..6800m, Micro 0..1150m, Ultra 0..185m)
-	float meso_fade = 1.0 - smoothstep(2400.0, 6800.0, cam_d);
-	float meso_nrm_fade = 1.0 - smoothstep(1800.0, 5200.0, cam_d);
-	float micro_far = (mobile_mode > 0.5) ? 720.0 : 1150.0;
-	float micro_fade = 1.0 - smoothstep(220.0, micro_far, cam_d);
-	float ultra_far = (mobile_mode > 0.5) ? 140.0 : 185.0;
-	float ultra_fade = 1.0 - smoothstep(38.0, ultra_far, cam_d);
-	float strata_fade = 1.0 - smoothstep(2000.0, 8800.0, cam_d);
+	// 5-Tier Frostbite distance fades:
+	// Mid-Macro (~85m, 0..9500m) + Meso (~31m, 0..5500m) + Micro (~9m, 0..1250m) + Ultra (~2.6m, 0..210m)
+	float mid_fade = 1.0 - smoothstep(4500.0, 9500.0, cam_d);
+	float mid_nrm_fade = 1.0 - smoothstep(3200.0, 8200.0, cam_d);
+	float meso_fade = 1.0 - smoothstep(2000.0, 5500.0, cam_d);
+	float meso_nrm_fade = 1.0 - smoothstep(1600.0, 4600.0, cam_d);
+	float micro_far = (mobile_mode > 0.5) ? 740.0 : 1250.0;
+	float micro_fade = 1.0 - smoothstep(240.0, micro_far, cam_d);
+	float ultra_far = (mobile_mode > 0.5) ? 145.0 : 210.0;
+	float ultra_fade = 1.0 - smoothstep(42.0, ultra_far, cam_d);
+	float strata_fade = 1.0 - smoothstep(2400.0, 9200.0, cam_d);
 
 	mat2 rot_m = mat2(vec2(0.80, 0.60), vec2(-0.60, 0.80));
 	float macro_n = rw_n2((rot_m * wp) * 0.0022 + vec2(3.7, -6.1));
 	float fine_grain = (ultra_fade > 0.01) ? rw_n2((rot_m * wp) * 0.95 + vec2(macro_n * 3.1, -h01 * 5.7)) : 0.5;
 
-	// Talus/scree foot slopes (14..24 deg) transition smoothly into sheer fractured sandstone cliffs (> 22 deg canyon / > 28 deg desert)
-	float steep_w = steep + (macro_n - 0.5) * 0.12;
-	float talus_mask = smoothstep(0.20, 0.34, steep_w) * (1.0 - smoothstep(0.36, 0.52, steep_w));
-	float cliff_lo = (biome_id == 1) ? 0.30 : 0.42;
-	float cliff_hi = (biome_id == 1) ? 0.52 : 0.66;
+	// Pre-sample Macro Satellite Albedo (used both for Tier 0 color & Jakku inter-dune alkali detection)
+	vec3 macro_alb = base_col;
+	vec3 macro_raw = base_col;
+	if (has_macro_albedo > 0.5) {
+		vec2 macro_uv = clamp(v_dem_u01, vec2(0.0005), vec2(0.9995));
+		macro_raw = texture(macro_albedo_tex, macro_uv, -0.55).rgb;
+		vec3 macro_blur = textureLod(macro_albedo_tex, macro_uv, 2.2).rgb;
+		vec3 macro_sharp = clamp(macro_raw + (macro_raw - macro_blur) * 0.72, vec3(0.012), vec3(1.42));
+		macro_alb = macro_sharp * macro_tint;
+	}
+
+	// Biome-specific geological masks:
+	// Tatooine (biome_id == 1): fluted canyon walls + craggy fractured mesa caprock + rocky wash scree
+	// Jakku (biome_id == 0): razor-sharp barchan sand dunes + exposed rocky alkali/hardpan inter-dune flats
+	float steep_w = steep + (macro_n - 0.5) * 0.10;
+	float talus_mask = smoothstep(0.16, 0.28, steep_w) * (1.0 - smoothstep(0.30, 0.46, steep_w));
+	float cliff_lo = (biome_id == 1) ? 0.24 : ((biome_id == 2) ? 0.28 : 0.40);
+	float cliff_hi = (biome_id == 1) ? 0.44 : ((biome_id == 2) ? 0.48 : 0.64);
 	float cliff_mask = smoothstep(cliff_lo, cliff_hi, steep_w);
-	// Keep ground/cliff texture overlap band tight for high GPU FPS while preserving sandy scree transitions
+
+	float mesa_rock = 0.0;
+	float floor_scree = 0.0;
+	float jakku_alkali = 0.0;
+	float hoth_rock = 0.0;
+
+	if (biome_id == 1) {
+		// High mesa plateaus & canyon rims expose fractured desert caprock, rock ledges & wind-scoured stone!
+		float mesa_elev = smoothstep(-50.0, 20.0, wy);
+		float caprock_patch = rw_n2((rot_m * wp) * 0.0046 + vec2(-2.7, 5.4));
+		float rim_boost = smoothstep(0.50, 0.72, cavity_ao) * 0.46 + smoothstep(0.07, 0.22, steep) * 0.42;
+		mesa_rock = clamp(mesa_elev * (0.50 + 0.44 * smoothstep(0.22, 0.76, caprock_patch) + rim_boost), 0.0, 0.94);
+		// Canyon floor dry riverbed gravel, eroded cobble streaks & scree aprons
+		float wash_n = rw_n2((rot_m * wp) * 0.012 + vec2(4.9, -3.2));
+		floor_scree = (1.0 - mesa_elev) * clamp(smoothstep(0.52, 0.28, cavity_ao) * 0.62 + smoothstep(0.06, 0.20, steep) * 0.52 + smoothstep(0.52, 0.86, wash_n) * 0.36, 0.0, 0.72);
+	} else if (biome_id == 0) {
+		// Detect grey-taupe rocky alkali/hardpan inter-dune basins from macro satellite saturation + flat troughs
+		float mac_max = max(macro_raw.r, max(macro_raw.g, macro_raw.b));
+		float mac_min = min(macro_raw.r, min(macro_raw.g, macro_raw.b));
+		float mac_sat = (mac_max - mac_min) / max(0.04, mac_max);
+		float sat_alk = (has_macro_albedo > 0.5) ? smoothstep(0.40, 0.16, mac_sat) : 0.0;
+		float trough_alk = smoothstep(0.46, 0.24, cavity_ao) * smoothstep(0.42, 0.78, rw_n2(wp * 0.0055 + vec2(-1.7, 6.3))) * 0.65;
+		jakku_alkali = clamp(max(sat_alk, trough_alk) * (1.0 - smoothstep(0.11, 0.28, steep)), 0.0, 0.92);
+	} else if (biome_id == 2) {
+		// Natural horizontal wind-packed snow shelves clinging to steep dark basalt cliff faces (Battlefront Refs 3 & 6!)
+		float snow_ledge = smoothstep(0.68, 0.87, base_wn.y + macro_n * 0.14);
+		float patch_n = rw_n2((rot_m * wp) * 0.0085 + vec2(-3.1, 4.7));
+		float ridge_rock = smoothstep(0.18, 0.36, steep + (patch_n - 0.5) * 0.16);
+		hoth_rock = clamp(max(cliff_mask, ridge_rock * 0.82) * (1.0 - snow_ledge * 0.68), 0.0, 1.0);
+		// Keep steep cliffs cleanly basalt-dominated even where wind snow dust settles
+		hoth_rock = max(hoth_rock, smoothstep(0.42, 0.60, steep));
+	}
+
 	float rock_tex_w = smoothstep(cliff_lo - 0.04, cliff_hi - 0.04, steep_w);
+	if (biome_id == 1) {
+		rock_tex_w = clamp(max(rock_tex_w, max(mesa_rock * 0.88, floor_scree * 0.58)), 0.0, 1.0);
+	} else if (biome_id == 0) {
+		rock_tex_w = clamp(max(rock_tex_w, jakku_alkali * 0.82), 0.0, 1.0);
+	} else if (biome_id == 2) {
+		rock_tex_w = clamp(hoth_rock, 0.0, 1.0);
+	}
 
 	// True 3-axis triplanar blend weights
 	vec3 tri_w = pow(abs(base_wn), vec3(4.0));
@@ -280,44 +452,169 @@ void fragment() {
 
 	vec3 world_n = base_wn;
 
-	// Chaotic non-periodic Utah Navajo sandstone geology (ZERO periodic zebra sine stripes!)
-	float geol_f = 0.52;
+	// Analytic Procedural High-Frequency Ridged Erosion, Vertical Fluted Cliffs & Knife-Edge Dune Normals
+	// Evaluated analytically in fragment space so terrain NEVER blurs into mush at 300m..4500m!
+	float flute_h = 0.55;
+	float flute_ao = 1.0;
+	float ridge_glint = 0.0;
+	float dune_ridge_val = 0.50;
+	float dune_slip_k = 0.0;
+
+	if (biome_id == 1 && mid_fade > 0.01) {
+		// 1) Primary vertical rock columns / eroded gullies (~52m, matches vertex flutes, crisp 0..8km!)
+		vec2 fl_p1 = wp * 0.019 + vec2(wy * 0.0042, -wy * 0.0036) + vec2(3.7, -2.1);
+		vec3 r1 = rw_ridge_d(fl_p1);
+
+		// 2) Secondary vertical rock ribs & craggy mesa ledges (~18m, crisp 0..4.5km!)
+		vec2 rot35 = vec2(0.81915 * wp.x - 0.57358 * wp.y, 0.57358 * wp.x + 0.81915 * wp.y);
+		vec2 fl_p2 = rot35 * 0.056 + vec2(r1.x * 1.35 + wy * 0.0052, -r1.x * 1.10);
+		vec3 r2 = (meso_nrm_fade > 0.01) ? rw_ridge_d(fl_p2) : vec3(0.50, 0.0, 0.0);
+		vec2 g2_w = vec2(0.81915 * r2.y + 0.57358 * r2.z, -0.57358 * r2.y + 0.81915 * r2.z);
+
+		// 3) Tertiary fractured sandstone rock facets (~5.7m, crisp 0..1.25km!)
+		vec3 r3 = vec3(0.50, 0.0, 0.0);
+		vec2 g3_w = vec2(0.0);
+		if (micro_fade > 0.01 && mobile_mode < 0.5) {
+			vec2 rot70 = vec2(0.34202 * wp.x + 0.93969 * wp.y, -0.93969 * wp.x + 0.34202 * wp.y);
+			r3 = rw_ridge_d(rot70 * 0.175 + vec2(-r2.x * 0.90, r2.x * 0.80 + wy * 0.012));
+			g3_w = vec2(0.34202 * r3.y - 0.93969 * r3.z, 0.93969 * r3.y + 0.34202 * r3.z);
+		}
+
+		// Combine analytic rock ridge normals across cliffs, craggy mesas, and rocky canyon washes
+		// Clamped tangent magnitude keeps dry rock crisp without grazing Fresnel sky-glare artifacts!
+		float surf_rock_k = clamp(cliff_mask * 0.92 + mesa_rock * 0.36 + floor_scree * 0.24 + 0.08, 0.08, 0.92);
+		vec2 g_tot = r1.yz * (0.36 * mid_nrm_fade)
+			+ g2_w * (0.42 * meso_nrm_fade)
+			+ g3_w * (0.34 * micro_fade);
+		vec3 flute_tan = vec3(g_tot.x, 0.0, g_tot.y) * surf_rock_k;
+		flute_tan -= base_wn * dot(flute_tan, base_wn);
+		float ft_len = length(flute_tan);
+		if (ft_len > 0.72) {
+			flute_tan *= (0.72 / ft_len);
+		}
+		world_n = normalize(world_n + flute_tan);
+
+		// Vertical fissure & crevice AO (drops deep dark umber crevices down to 0.42!)
+		flute_h = r1.x * 0.52 + r2.x * 0.33 + r3.x * 0.15;
+		float cleft_depth = 1.0 - smoothstep(0.10, 0.64, flute_h);
+		float ao_floor = mix(0.68, 0.42, cliff_mask);
+		float ao_mask = clamp(cliff_mask * 1.08 + mesa_rock * 0.72 + floor_scree * 0.32, 0.0, 1.0) * mid_fade;
+		flute_ao = mix(1.06, ao_floor, cleft_depth * ao_mask);
+		ridge_glint = smoothstep(0.56, 0.86, flute_h) * clamp(cliff_mask + mesa_rock * 0.85, 0.0, 1.0);
+	} else if (biome_id == 0 && mid_fade > 0.01) {
+		// Jakku Rub' al Khali: directional macro dune wind-waves (~60m & ~16m) + rocky alkali gravel relief!
+		vec2 dw = vec2(0.78 * wp.x + 0.62 * wp.y, -0.62 * wp.x + 0.78 * wp.y);
+		float d_warp = rw_n2(dw * 0.0055 + vec2(2.3, -4.1)) * 1.65;
+		vec3 dr1 = rw_ridge_d(vec2(dw.x * 0.0165 + d_warp, dw.y * 0.0050) + vec2(1.9, 7.3));
+		vec3 dr2 = (meso_nrm_fade > 0.01)
+			? rw_ridge_d(vec2(dw.x * 0.062 - d_warp * 0.70, dw.y * 0.019) + vec2(-4.3, 6.1))
+			: vec3(0.50, 0.0, 0.0);
+
+		// Convert anisotropic wind-space ridge gradients cleanly to world XZ (clamped for dry matte dunes)
+		vec2 g1_dw = vec2(dr1.y, dr1.z * 0.34) * (0.38 * mid_nrm_fade);
+		vec2 g2_dw = vec2(dr2.y, dr2.z * 0.34) * (0.40 * meso_nrm_fade);
+		vec2 g_dw = g1_dw + g2_dw;
+		vec2 g_dune_w = vec2(0.78 * g_dw.x - 0.62 * g_dw.y, 0.62 * g_dw.x + 0.78 * g_dw.y);
+
+		// Stronger on wind-sculpted dune faces, subtle on dead-flat crash basins
+		float dune_slope_k = mix(0.24, 0.88, smoothstep(0.04, 0.22, steep)) * (1.0 - jakku_alkali * 0.78);
+		vec3 dune_tan = vec3(g_dune_w.x, 0.0, g_dune_w.y) * dune_slope_k;
+
+		// Exposed rocky alkali/hardpan gravel facets inside inter-dune troughs
+		if (jakku_alkali > 0.04) {
+			vec3 ar1 = rw_ridge_d(wp * 0.042 + vec2(-6.1, 2.8));
+			vec3 ar2 = (micro_fade > 0.01) ? rw_ridge_d(wp * 0.165 + vec2(ar1.x * 0.9, -3.7)) : vec3(0.50, 0.0, 0.0);
+			vec2 ag = ar1.yz * (0.30 * meso_nrm_fade) + ar2.yz * (0.34 * micro_fade);
+			dune_tan += vec3(ag.x, 0.0, ag.y) * (jakku_alkali * 0.72);
+			flute_ao = mix(1.0, mix(0.64, 1.06, clamp(ar1.x * 0.6 + ar2.x * 0.4, 0.0, 1.0)), jakku_alkali * mid_fade);
+		}
+		dune_tan -= base_wn * dot(dune_tan, base_wn);
+		float dt_len = length(dune_tan);
+		if (dt_len > 0.68) {
+			dune_tan *= (0.68 / dt_len);
+		}
+		world_n = normalize(world_n + dune_tan);
+
+		dune_ridge_val = clamp(dr1.x * 0.62 + dr2.x * 0.38, 0.0, 1.0);
+		// Slip-face shadow contrast: steep leeward faces & inter-dune hollows darken warmly
+		dune_slip_k = smoothstep(0.08, 0.30, steep) * (1.0 - smoothstep(0.28, 0.72, cavity_ao));
+		ridge_glint = smoothstep(0.62, 0.88, dune_ridge_val) * (1.0 - jakku_alkali);
+	} else if (biome_id == 2 && mid_fade > 0.01) {
+		// Hoth Battlefront-2015: crisp wind-sculpted snow sastrugi + jagged dark volcanic basalt cliff facets
+		vec2 sw = vec2(0.84 * wp.x - 0.54 * wp.y, 0.54 * wp.x + 0.84 * wp.y);
+		float s_warp = rw_n2(sw * 0.0065 + vec2(-1.7, 3.2)) * 1.65;
+		vec3 sr1 = rw_ridge_d(vec2(sw.x * 0.020 + s_warp, sw.y * 0.0065) + vec2(2.1, 5.4));
+		vec3 sr2 = (meso_nrm_fade > 0.01)
+			? rw_ridge_d(vec2(sw.x * 0.072 - s_warp * 0.65, sw.y * 0.022) + vec2(-4.8, 1.9))
+			: vec3(0.50, 0.0, 0.0);
+		vec2 gs_loc = vec2(sr1.y, sr1.z * 0.32) * (0.34 * mid_nrm_fade)
+			+ vec2(sr2.y, sr2.z * 0.32) * (0.36 * meso_nrm_fade);
+		vec2 gs_w = vec2(0.84 * gs_loc.x + 0.54 * gs_loc.y, -0.54 * gs_loc.x + 0.84 * gs_loc.y);
+		vec3 snow_tan = vec3(gs_w.x, 0.0, gs_w.y) * (1.0 - hoth_rock);
+		if (hoth_rock > 0.04) {
+			vec3 br1 = rw_ridge_d(wp * 0.026 + vec2(3.7, -4.1));
+			vec3 br2 = (meso_nrm_fade > 0.01) ? rw_ridge_d(wp * 0.078 + vec2(-br1.x * 1.1, br1.x * 0.9 + wy * 0.008)) : vec3(0.50, 0.0, 0.0);
+			vec2 bg = br1.yz * (0.44 * mid_nrm_fade) + br2.yz * (0.48 * meso_nrm_fade);
+			snow_tan += vec3(bg.x, 0.0, bg.y) * (hoth_rock * 1.05);
+			flute_h = br1.x * 0.56 + br2.x * 0.44;
+			flute_ao = mix(1.0, mix(0.40, 1.05, smoothstep(0.12, 0.72, flute_h)), hoth_rock * mid_fade);
+		}
+		snow_tan -= base_wn * dot(snow_tan, base_wn);
+		float st_len = length(snow_tan);
+		if (st_len > 0.72) {
+			snow_tan *= (0.72 / st_len);
+		}
+		world_n = normalize(world_n + snow_tan);
+		dune_ridge_val = clamp(sr1.x * 0.60 + sr2.x * 0.40, 0.0, 1.0);
+		ridge_glint = smoothstep(0.60, 0.88, dune_ridge_val) * (1.0 - hoth_rock);
+	}
+
+	// Non-periodic fractured Navajo/Jundland sandstone ledges (broken per vertical rock column -- ZERO zebra stripes!)
+	float geol_f = 0.50;
 	float streak_dark = 0.0;
 	float strata_vis = clamp(strata_strength * smoothstep(cliff_lo - 0.06, cliff_hi, steep) * strata_fade, 0.0, 1.0);
 	if (strata_vis > 0.01) {
 		float freq_sc = clamp(strata_freq / 0.085, 0.45, 2.2);
 		float dip_y = wp.x * 0.0082 - wp.y * 0.0064;
-		float warp_y = macro_n * 7.8 + rw_n2(wp * 0.0085 + vec2(1.3, -4.1)) * 4.4 + rw_n2(wp * 0.028 + vec2(-3.2, 2.7)) * 1.4;
+		float col_break = (biome_id == 1) ? (flute_h * 5.6) : 0.0;
+		float warp_y = macro_n * 7.8 + col_break + rw_n2(wp * 0.0095 + vec2(1.3, -4.1)) * 4.4 + rw_n2(wp * 0.032 + vec2(-3.2, 2.7)) * 1.5;
 		float y_warped = wy * freq_sc + dip_y + warp_y;
 
-		// Analytic 1D multi-scale geological beds (value + exact vertical derivative in 1 pass!)
-		vec2 bed_broad = rw_n1_d(y_warped * 0.042 + 1.7);
-		vec2 bed_med = rw_n1_d(y_warped * 0.13 + 5.3);
-		vec2 bed_thin = rw_n1_d(y_warped * 0.34 + 9.1);
-		geol_f = bed_broad.x * 0.58 + bed_med.x * 0.31 + bed_thin.x * 0.11;
+		vec2 bed_broad = rw_n1_d(y_warped * 0.040 + 1.7);
+		vec2 bed_med = rw_n1_d(y_warped * 0.125 + 5.3);
+		vec2 bed_thin = rw_n1_d(y_warped * 0.33 + 9.1);
+		geol_f = bed_broad.x * 0.56 + bed_med.x * 0.32 + bed_thin.x * 0.12;
 
-		// Vertical desert-varnish water streaks & erosion fissures breaking horizontal beds naturally
-		float varnish = rw_n2(vec2((wp.x * 0.78 + wp.y * 0.62) * 0.025, wy * 0.008 + 2.4));
-		float fissure = rw_n2(vec2((wp.x * 0.62 - wp.y * 0.78) * 0.055, wy * 0.014 + 7.1));
-		streak_dark = smoothstep(0.50, 0.84, varnish) * (0.55 + 0.45 * fissure);
+		// Deep vertical desert-varnish water streaks & erosion chimneys cutting across beds
+		float varnish = rw_n2(vec2((wp.x * 0.78 + wp.y * 0.62) * 0.028, wy * 0.007 + 2.4));
+		float fissure = rw_n2(vec2((wp.x * 0.62 - wp.y * 0.78) * 0.068, wy * 0.013 + 7.1));
+		streak_dark = smoothstep(0.42, 0.80, varnish) * (0.50 + 0.50 * fissure);
+		if (biome_id == 1) {
+			streak_dark = clamp(streak_dark + (1.0 - smoothstep(0.14, 0.56, flute_h)) * 0.55, 0.0, 1.0);
+		}
 
-		// Non-periodic sandstone bench & ledge step normal from exact analytic derivative
-		float ledge_d = clamp(bed_broad.y * 0.45 + bed_med.y * 0.60 + bed_thin.y * 0.42, -1.0, 1.0);
+		// Broken sandstone ledge steps: vertical flutes interrupt horizontal beds organically!
+		float bed_break = (biome_id == 1) ? (0.45 + 0.55 * smoothstep(0.18, 0.72, flute_h)) : 1.0;
+		float ledge_d = clamp(bed_broad.y * 0.48 + bed_med.y * 0.64 + bed_thin.y * 0.46, -1.0, 1.0) * bed_break;
 		vec3 up_tan = vec3(0.0, 1.0, 0.0) - base_wn * base_wn.y;
 		float up_len = length(up_tan);
 		if (up_len > 0.005) {
-			world_n = normalize(world_n + (up_tan / up_len) * (ledge_d * strata_vis * 0.78));
+			world_n = normalize(world_n + (up_tan / up_len) * (ledge_d * strata_vis * 0.94));
 		}
 	}
 
-	// Normalized detail gain calibrated for crispness across 0.56..0.95 caller configs
-	float det_gain = clamp(detail_strength / 0.65, 0.0, 1.35);
+	// Normalized detail gain calibrated for crispness across caller configs
+	float det_gain = clamp(detail_strength / 0.65, 0.0, 1.38);
 
-	// Tier 1 (Meso ~31m) + Tier 2 (Micro ~9m) + Tier 3 (Ultra ~2.6m) Photogrammetry PBR
+	// 4 Photogrammetry Texture Tiers:
+	// Mid-Macro (~85m, 0..9500m) + Meso (~31m, 0..5500m) + Micro (~9m, 0..1250m) + Ultra (~2.6m, 0..210m)
+	float sc_mid = detail_uv_scale * 0.365;
 	float sc_meso = detail_uv_scale;
 	float sc_micro = detail_uv_scale * 3.45;
 	float sc_ultra = detail_uv_scale * 11.8;
 
+	vec3 det0_alb = detail_mean_col;
+	vec3 clf0_alb = cliff_mean_col;
 	vec3 det1_alb = detail_mean_col;
 	vec3 clf1_alb = cliff_mean_col;
 	vec3 det2_alb = detail_mean_col;
@@ -329,24 +626,35 @@ void fragment() {
 	bool need_ground = (has_detail_tex > 0.5) && (rock_tex_w < 0.96);
 	bool need_cliff = (has_cliff_tex > 0.5) && (rock_tex_w > 0.04);
 
-	// Ground photogrammetry (anti-tiled Meso + 30-deg rotated Micro + Ultra grain, mipmap bias sharpened!)
-	if (need_ground && meso_fade > 0.01) {
-		det1_alb = sample_anti_tile_rgb(detail_alb_tex, wp, sc_meso, macro_n, mobile_mode);
+	// Ground photogrammetry (Mid-Macro ~85m + Meso ~31m + Micro ~9m + Ultra ~2.6m)
+	if (need_ground && mid_fade > 0.01) {
 		vec2 g_slope = vec2(0.0);
-		if (meso_nrm_fade > 0.01) {
-			g_slope += unpack_nrm_slope(texture(detail_nrm_tex, wp * sc_meso, -0.75).rg) * (0.76 * meso_nrm_fade);
+		// Tier 0.5: Dedicated Mid-Macro Crisp Relief (~85m tile, 37-deg rotated, -0.95 mip bias, active 0..9500m!)
+		vec2 wp_mid = vec2(0.80 * wp.x - 0.60 * wp.y, 0.60 * wp.x + 0.80 * wp.y);
+		vec2 uv0 = wp_mid * sc_mid + vec2(0.37, 0.61);
+		det0_alb = texture(detail_alb_tex, uv0, -0.95).rgb;
+		if (mid_nrm_fade > 0.01) {
+			vec2 gn0_loc = unpack_nrm_slope(texture(detail_nrm_tex, uv0, -0.95).rg);
+			vec2 gn0 = vec2(0.80 * gn0_loc.x + 0.60 * gn0_loc.y, -0.60 * gn0_loc.x + 0.80 * gn0_loc.y);
+			g_slope += gn0 * (0.95 * mid_nrm_fade);
+		}
+		if (meso_fade > 0.01) {
+			det1_alb = sample_anti_tile_rgb(detail_alb_tex, wp, sc_meso, macro_n, mobile_mode, -0.80);
+			if (meso_nrm_fade > 0.01) {
+				g_slope += unpack_nrm_slope(texture(detail_nrm_tex, wp * sc_meso, -0.85).rg) * (0.92 * meso_nrm_fade);
+			}
 		}
 		if (micro_fade > 0.01) {
-			// 30-degree rotated UV kills all tiling vs Meso with just 1 tap per channel!
+			// 30-degree rotated UV kills all tiling vs Meso & Mid-Macro with 1 tap per channel
 			vec2 uv2 = vec2(0.8660254 * wp.x + 0.5 * wp.y, -0.5 * wp.x + 0.8660254 * wp.y) * sc_micro + vec2(0.19, 0.73);
-			det2_alb = texture(detail_alb_tex, uv2, -0.75).rgb;
-			vec2 gn2_loc = unpack_nrm_slope(texture(detail_nrm_tex, uv2, -0.85).rg);
+			det2_alb = texture(detail_alb_tex, uv2, -0.85).rgb;
+			vec2 gn2_loc = unpack_nrm_slope(texture(detail_nrm_tex, uv2, -0.92).rg);
 			vec2 gn2 = vec2(0.8660254 * gn2_loc.x - 0.5 * gn2_loc.y, 0.5 * gn2_loc.x + 0.8660254 * gn2_loc.y);
-			g_slope += gn2 * (1.05 * micro_fade);
-			det_rgh = texture(detail_rgh_tex, uv2, -0.50).r;
+			g_slope += gn2 * (1.22 * micro_fade);
+			det_rgh = texture(detail_rgh_tex, uv2, -0.55).r;
 			if (ultra_fade > 0.01 && mobile_mode < 0.5) {
 				vec2 uv3 = vec2(0.5 * wp.x - 0.8660254 * wp.y, 0.8660254 * wp.x + 0.5 * wp.y) * sc_ultra + vec2(0.41, 0.13);
-				vec3 g3_alb = texture(detail_alb_tex, uv3, -0.60).rgb;
+				vec3 g3_alb = texture(detail_alb_tex, uv3, -0.70).rgb;
 				float g_mean_l = max(0.02, dot(detail_mean_col, vec3(0.2126, 0.7152, 0.0722)));
 				ultra_hi = ((dot(g3_alb, vec3(0.2126, 0.7152, 0.0722)) / g_mean_l) - 1.0) * (1.0 - rock_tex_w);
 			}
@@ -356,95 +664,151 @@ void fragment() {
 		world_n = normalize(world_n + g_tan * (det_gain * (1.0 - rock_tex_w)));
 	}
 
-	// Cliff photogrammetry (TRUE 3-axis triplanar Meso albedo + fast 2-axis wall normals & Micro)
-	if (need_cliff && meso_fade > 0.01) {
-		clf1_alb = sample_triplanar_rgb(cliff_alb_tex, v_world, tri_w, sc_meso * 0.90, mobile_mode);
+	// Cliff & Craggy Mesa Rock photogrammetry (Mid-Macro ~85m + Triplanar Meso ~31m + Micro ~9m)
+	if (need_cliff && mid_fade > 0.01) {
 		vec3 c_pert = vec3(0.0);
-		if (meso_nrm_fade > 0.01) {
-			c_pert += sample_wall2_nrm_w(cliff_nrm_tex, v_world, tri_w, sc_meso * 0.90) * (1.15 * meso_nrm_fade);
+		vec3 wpos_mid = vec3(0.80 * v_world.x - 0.60 * v_world.z, v_world.y, 0.60 * v_world.x + 0.80 * v_world.z) + vec3(21.4, -7.3, 14.8);
+		clf0_alb = sample_rock_rgb(cliff_alb_tex, wpos_mid, tri_w, sc_mid * 0.92, -0.95);
+		if (mid_nrm_fade > 0.01) {
+			c_pert += sample_rock_nrm_w(cliff_nrm_tex, wpos_mid, tri_w, sc_mid * 0.92, -0.95) * (1.28 * mid_nrm_fade);
+		}
+		if (meso_fade > 0.01) {
+			clf1_alb = sample_triplanar_rgb(cliff_alb_tex, v_world, tri_w, sc_meso * 0.90, mobile_mode, -0.80);
+			if (meso_nrm_fade > 0.01) {
+				c_pert += sample_rock_nrm_w(cliff_nrm_tex, v_world, tri_w, sc_meso * 0.90, -0.88) * (1.42 * meso_nrm_fade);
+			}
 		}
 		if (micro_fade > 0.01) {
 			vec3 wpos_m = v_world + vec3(13.7, 5.3, -9.1);
-			clf2_alb = sample_wall2_rgb(cliff_alb_tex, wpos_m, tri_w, sc_micro * 0.88);
-			c_pert += sample_wall2_nrm_w(cliff_nrm_tex, wpos_m, tri_w, sc_micro * 0.88) * (1.42 * micro_fade);
-			vec2 cr_uv = (tri_w.x >= tri_w.z) ? vec2(wpos_m.z, -wpos_m.y * 1.15) : vec2(wpos_m.x, -wpos_m.y * 1.15);
-			clf_rgh = texture(cliff_rgh_tex, cr_uv * (sc_micro * 0.88)).r;
+			clf2_alb = sample_rock_rgb(cliff_alb_tex, wpos_m, tri_w, sc_micro * 0.88, -0.85);
+			c_pert += sample_rock_nrm_w(cliff_nrm_tex, wpos_m, tri_w, sc_micro * 0.88, -0.92) * (1.62 * micro_fade);
+			vec2 cr_uv = (tri_w.y > 0.65) ? wpos_m.xz : ((tri_w.x >= tri_w.z) ? vec2(wpos_m.z, -wpos_m.y * 1.15) : vec2(wpos_m.x, -wpos_m.y * 1.15));
+			clf_rgh = texture(cliff_rgh_tex, cr_uv * (sc_micro * 0.88), -0.50).r;
+			if (ultra_fade > 0.01 && mobile_mode < 0.5) {
+				vec3 c3_alb = sample_rock_rgb(cliff_alb_tex, v_world + vec3(-4.1, 2.7, 8.3), tri_w, sc_ultra * 0.82, -0.70);
+				float c_mean_l = max(0.02, dot(cliff_mean_col, vec3(0.2126, 0.7152, 0.0722)));
+				ultra_hi += ((dot(c3_alb, vec3(0.2126, 0.7152, 0.0722)) / c_mean_l) - 1.0) * rock_tex_w;
+			}
 		}
 		c_pert -= base_wn * dot(c_pert, base_wn);
+		float cp_len = length(c_pert);
+		if (cp_len > 0.85) {
+			c_pert *= (0.85 / cp_len);
+		}
 		world_n = normalize(world_n + c_pert * (det_gain * rock_tex_w));
 	} else {
+		clf0_alb = det0_alb;
 		clf1_alb = det1_alb;
 		clf2_alb = det2_alb;
 		clf_rgh = det_rgh;
 	}
 
-	// Tier 3 Ultra-Close Procedural Relief (0..165m):
-	// Delicate bifurcating aeolian sand ripples (sunlit normal ONLY, zero grey stripe staining!)
-	// + sharp horizontal rock bedding cracks & vertical fracture joints on canyon cliffs
+	// Tier 3 Ultra-Close Procedural Relief (0..210m):
+	// Crisp 2.2m bifurcating aeolian sand ripples on dunes + razor-sharp rock fracture cracks on cliffs & craggy mesas
 	float rock_crack = 0.0;
 	if (ultra_fade > 0.01) {
-		if ((biome_id == 0 || biome_id == 1) && cliff_mask < 0.85) {
+		if ((biome_id == 0 || biome_id == 1) && rock_tex_w < 0.82) {
 			vec2 wind_p = mat2(vec2(0.82, 0.57), vec2(-0.57, 0.82)) * wp;
-			float wind_patch = smoothstep(0.24, 0.78, rw_n2(wind_p * 0.032 + vec2(3.1, -5.7)));
-			float w_warp = rw_n2(wind_p * 0.075) * 3.1 + rw_n2(wind_p * 0.22) * 0.80;
-			float rip_u1 = wind_p.x * 4.2 + wind_p.y * 0.42 + w_warp * 3.4;
-			float rip_u2 = wind_p.x * 4.4 - wind_p.y * 0.48 + w_warp * 2.9 + 1.7;
-			float fork_m = smoothstep(0.18, 0.82, rw_n2(wind_p * 0.08 + vec2(-2.3, 6.1)));
-			float dh1 = cos(rip_u1) + 0.42 * cos(2.0 * rip_u1 - 0.5);
-			float dh2 = cos(rip_u2) + 0.42 * cos(2.0 * rip_u2 - 0.5);
+			float wind_patch = smoothstep(0.18, 0.74, rw_n2(wind_p * 0.030 + vec2(3.1, -5.7)));
+			float w_warp = rw_n2(wind_p * 0.072) * 2.8 + rw_n2(wind_p * 0.21) * 0.72;
+			// ~2.2m wavelength crisp aeolian sand ripples
+			float rip_u1 = wind_p.x * 2.85 + wind_p.y * 0.34 + w_warp * 3.1;
+			float rip_u2 = wind_p.x * 3.05 - wind_p.y * 0.38 + w_warp * 2.7 + 1.7;
+			float fork_m = smoothstep(0.18, 0.82, rw_n2(wind_p * 0.075 + vec2(-2.3, 6.1)));
+			float dh1 = cos(rip_u1) + 0.30 * cos(2.0 * rip_u1 - 0.55);
+			float dh2 = cos(rip_u2) + 0.30 * cos(2.0 * rip_u2 - 0.55);
 			float rip_dh = mix(dh1, dh2, fork_m);
-			vec3 rip_tan = vec3(0.82, 0.0, -0.57) * (rip_dh * 0.13 * wind_patch * (1.0 - cliff_mask) * ultra_fade);
+			float rip_amp = (biome_id == 0) ? 0.145 : 0.125;
+			vec3 rip_tan = vec3(0.82, 0.0, -0.57) * (rip_dh * rip_amp * wind_patch * (1.0 - rock_tex_w) * ultra_fade);
 			rip_tan -= base_wn * dot(rip_tan, base_wn);
 			world_n = normalize(world_n + rip_tan);
 		}
-		if (cliff_mask > 0.08) {
-			float fx_y = wy * 1.75 + rw_n2(wp * 0.24) * 1.5;
-			float ch = 1.0 - smoothstep(0.0, 0.13, abs(rw_n2(vec2(fx_y, (wp.x + wp.y) * 0.14)) - 0.5));
-			float cv = 1.0 - smoothstep(0.0, 0.10, abs(rw_n2(vec2((wp.x - wp.y) * 0.40, wy * 0.16)) - 0.5));
-			rock_crack = max(ch, cv * 0.72) * cliff_mask * ultra_fade;
+		float crack_mask = (biome_id == 1) ? max(cliff_mask, mesa_rock * 0.75) : max(cliff_mask, jakku_alkali * 0.65);
+		if (crack_mask > 0.08) {
+			float fx_y = wy * 1.65 + rw_n2(wp * 0.24) * 1.5;
+			float ch = 1.0 - smoothstep(0.0, 0.13, abs(rw_n2(vec2(fx_y, (wp.x + wp.y) * 0.15)) - 0.5));
+			float cv = 1.0 - smoothstep(0.0, 0.11, abs(rw_n2(vec2((wp.x - wp.y) * 0.42, wy * 0.16)) - 0.5));
+			rock_crack = max(ch, cv * 0.78) * crack_mask * ultra_fade;
 			vec3 up_t2 = vec3(0.0, 1.0, 0.0) - base_wn * base_wn.y;
 			float up_l2 = length(up_t2);
 			if (up_l2 > 0.005) {
-				world_n = normalize(world_n + (up_t2 / up_l2) * ((ch - 0.25) * cliff_mask * ultra_fade * 0.36));
+				world_n = normalize(world_n + (up_t2 / up_l2) * ((ch - 0.25) * cliff_mask * ultra_fade * 0.42));
 			}
 		}
 	}
 
 	NORMAL = normalize((VIEW_MATRIX * vec4(world_n, 0.0)).xyz);
 
-	// Procedural biome foundation with chaotic Navajo sandstone geology & bright sandy talus/scree
-	vec3 ground_c = mix(base_col * 0.88, base_col * 1.08, clamp(h01 * 0.55 + macro_n * 0.45, 0.0, 1.0));
-	vec3 ironstone_c = cliff_col * vec3(0.48, 0.42, 0.38);
-	vec3 ochre_c = mix(cliff_col * 1.15, accent_col * 0.94, 0.48);
-	vec3 caprock_c = mix(base_col * 0.98, accent_col * 1.02, 0.40);
-	vec3 rock_c = mix(ironstone_c, ochre_c, smoothstep(0.24, 0.58, geol_f));
-	rock_c = mix(rock_c, caprock_c, smoothstep(0.72, 0.93, geol_f) * 0.52);
-	rock_c *= (1.0 - streak_dark * 0.28);
-	// Bright wind-blown sandy talus/scree apron on foot slopes (14..24 deg)
-	vec3 talus_c = mix(ground_c * 1.05, mix(ground_c, rock_c, 0.32), 0.65);
+	// Battlefront-2015 Rich Earthy Procedural Biome Foundation
+	vec3 ground_c = mix(base_col * 0.86, base_col * 1.06, clamp(h01 * 0.52 + macro_n * 0.48, 0.0, 1.0));
+	vec3 ironstone_c = cliff_col * vec3(0.46, 0.38, 0.34);
+	vec3 ochre_c = mix(cliff_col * 1.08, accent_col * 0.88, 0.44);
+	vec3 caprock_c = mix(base_col * 0.94, accent_col * 0.96, 0.36);
+
+	if (biome_id == 1) {
+		// Battlefront-2015 Jundland/Beggar's Canyon palette:
+		// deep weathered dark umber fissures (sRGB ~0.36, 0.22, 0.14) vs rich burnt sienna cliffs vs sunlit golden-ochre caprock!
+		vec3 bf_umber = vec3(0.105, 0.040, 0.018);
+		vec3 bf_sienna = mix(cliff_col * vec3(0.74, 0.62, 0.54), vec3(0.24, 0.085, 0.038), 0.38);
+		vec3 bf_ochre = vec3(0.64, 0.36, 0.15);
+		ironstone_c = bf_umber;
+		ochre_c = bf_sienna;
+		caprock_c = bf_ochre;
+		// Canyon floor: realistic dry dusty earth + dark gravel wash streaks (never blown-out cream!)
+		vec3 wash_gravel = mix(bf_umber * 1.45, bf_sienna * 1.15, 0.55);
+		ground_c = mix(base_col * vec3(0.76, 0.72, 0.68), base_col * vec3(0.92, 0.88, 0.82), clamp(macro_n * 0.65 + h01 * 0.35, 0.0, 1.0));
+		ground_c = mix(ground_c, wash_gravel, floor_scree * 0.48);
+	} else if (biome_id == 0) {
+		// Jakku Rub' al Khali: warm golden-sand windward crests vs rich warm bronze-umber leeward slip-faces & dark gravel alkali flats
+		vec3 dune_gold = mix(base_col * 0.98, accent_col * 1.04, clamp(dune_ridge_val * 0.65 + 0.18, 0.0, 1.0));
+		vec3 dune_shadow = base_col * vec3(0.66, 0.56, 0.46);
+		ground_c = mix(dune_gold, dune_shadow, clamp(dune_slip_k * 0.78, 0.0, 0.78));
+		vec3 alkali_rock = mix(cliff_col * vec3(0.72, 0.70, 0.68), vec3(0.22, 0.19, 0.16), 0.45);
+		ground_c = mix(ground_c, alkali_rock, jakku_alkali * 0.62);
+	}
+
+	vec3 rock_c = mix(ironstone_c, ochre_c, smoothstep(0.20, 0.58, geol_f));
+	rock_c = mix(rock_c, caprock_c, smoothstep(0.68, 0.92, geol_f) * 0.54);
+	if (biome_id == 1) {
+		// Protruding vertical fluted rock columns catch rich burnt-sienna/ochre; vertical fissures drop into deep dark umber!
+		rock_c = mix(ironstone_c * 0.92, rock_c * 1.06, smoothstep(0.14, 0.68, flute_h));
+		rock_c = mix(rock_c, caprock_c * 0.92, ridge_glint * 0.28);
+	}
+	rock_c *= (1.0 - streak_dark * 0.32);
+
+	vec3 talus_c = mix(ground_c * 0.96, mix(ground_c, rock_c, 0.45), 0.68);
 	vec3 proc_alb = mix(ground_c, talus_c, talus_mask);
+	if (biome_id == 1) {
+		// Craggy fractured rocky mesa caprock across high plateaus (never smooth blank beach sand!)
+		vec3 mesa_cap_c = mix(mix(ochre_c, caprock_c, 0.48), ironstone_c * 1.28, 1.0 - smoothstep(0.18, 0.72, flute_h));
+		proc_alb = mix(proc_alb, mesa_cap_c, mesa_rock * 0.86);
+	}
 	proc_alb = mix(proc_alb, rock_c, cliff_mask);
 
-	float rough = mix(0.84, 0.82, cliff_mask);
+	float rough = mix(0.84, 0.78, cliff_mask);
 	float metal = 0.02;
 	float spec = 0.36;
 	vec3 em = vec3(0.0);
 
 	if (biome_id == 0) {
-		float sparkle = smoothstep(0.84, 0.98, fine_grain) * (1.0 - cliff_mask) * ultra_fade;
-		rough = mix(0.84, 0.80, cliff_mask) - sparkle * 0.26;
-		spec = mix(0.34, 0.44, cliff_mask) + sparkle * 0.36;
+		float sparkle = smoothstep(0.84, 0.98, fine_grain) * (1.0 - rock_tex_w) * ultra_fade;
+		rough = mix(0.86, 0.78, rock_tex_w) - sparkle * 0.20 - ridge_glint * 0.05;
+		spec = mix(0.26, 0.30, rock_tex_w) + sparkle * 0.28;
 	} else if (biome_id == 1) {
-		float sparkle = smoothstep(0.85, 0.98, fine_grain) * (1.0 - cliff_mask) * ultra_fade;
-		rough = mix(0.85, 0.78, cliff_mask) - sparkle * 0.22;
-		spec = mix(0.34, 0.46, cliff_mask) + sparkle * 0.28;
+		float sparkle = smoothstep(0.86, 0.98, fine_grain) * (1.0 - rock_tex_w) * ultra_fade;
+		rough = mix(0.88, 0.78, rock_tex_w) - ridge_glint * 0.06 - sparkle * 0.14;
+		spec = mix(0.24, 0.32, rock_tex_w) + ridge_glint * 0.04 + sparkle * 0.18;
 	} else if (biome_id == 2) {
-		vec3 snow_sh = base_col * vec3(0.74, 0.84, 1.04);
-		vec3 snow_hi = base_col * vec3(1.05, 1.06, 1.08);
-		proc_alb = mix(mix(snow_sh, snow_hi, clamp(cavity_ao * 0.7 + h01 * 0.3, 0.0, 1.0)), rock_c, cliff_mask);
-		float sparkle = smoothstep(0.82, 0.97, fine_grain) * (1.0 - cliff_mask) * ultra_fade;
-		rough = mix(0.42, 0.84, cliff_mask) - sparkle * 0.18;
-		spec = mix(0.64 + sparkle * 0.32, 0.42, cliff_mask);
+		vec3 snow_sh = base_col * vec3(0.70, 0.81, 0.98);
+		vec3 snow_hi = base_col * vec3(1.02, 1.03, 1.05);
+		vec3 basalt_dark = cliff_col * vec3(0.58, 0.62, 0.70);
+		vec3 basalt_hi = cliff_col * vec3(1.38, 1.44, 1.56);
+		vec3 b_rock = mix(basalt_dark, basalt_hi, smoothstep(0.18, 0.78, flute_h));
+		vec3 snow_c = mix(snow_sh, snow_hi, clamp(cavity_ao * 0.64 + dune_ridge_val * 0.36, 0.0, 1.0));
+		proc_alb = mix(snow_c, b_rock, hoth_rock);
+		float sparkle = smoothstep(0.80, 0.97, fine_grain) * (1.0 - hoth_rock) * ultra_fade;
+		rough = mix(0.56 - ridge_glint * 0.08 - sparkle * 0.14, 0.88, hoth_rock);
+		spec = mix(0.56 + sparkle * 0.34, 0.26, hoth_rock);
 	} else if (biome_id == 3) {
 		rough = mix(0.72, 0.84, cliff_mask);
 		metal = mix(0.10, 0.06, cliff_mask);
@@ -470,86 +834,115 @@ void fragment() {
 		em = accent_col * bio * 0.95;
 	}
 
-	// Tier 0: Macro Satellite Albedo with in-shader Unsharp Mask contrast boost
+	// Tier 0: Macro Satellite Albedo blended cleanly with biome geology
 	vec3 alb = proc_alb;
 	if (has_macro_albedo > 0.5) {
-		vec2 macro_uv = clamp(v_dem_u01, vec2(0.0005), vec2(0.9995));
-		vec3 macro_raw = texture(macro_albedo_tex, macro_uv, -0.45).rgb;
-		vec3 macro_blur = textureLod(macro_albedo_tex, macro_uv, 2.2).rgb;
-		vec3 macro_sharp = clamp(macro_raw + (macro_raw - macro_blur) * 0.62, vec3(0.015), vec3(1.40));
-		vec3 macro_alb = macro_sharp * macro_tint;
-
-		// Preserve satellite authenticity on mesas/floors/dunes; prevent vertical smear on sheer cliffs
-		float wall_sat_fade = smoothstep(cliff_lo, cliff_hi + 0.14, steep);
-		float eff_macro_w = clamp(macro_strength, 0.0, 1.0) * (1.0 - wall_sat_fade * 0.52);
-		alb = mix(proc_alb, macro_alb, eff_macro_w);
+		vec3 sat_alb = macro_alb;
+		if (biome_id == 1) {
+			// Ground Tatooine satellite tones to Battlefront-2015 rich weathered brown-ochre (kill pale washed-out cream!)
+			sat_alb = pow(max(sat_alb, vec3(0.001)), vec3(1.18)) * vec3(0.90, 0.78, 0.68);
+		} else if (biome_id == 0) {
+			// Enrich Jakku sunlit golden dunes vs dark rocky alkali flats
+			sat_alb = pow(max(sat_alb, vec3(0.001)), vec3(1.10)) * mix(vec3(1.02, 0.96, 0.88), vec3(0.74, 0.72, 0.70), jakku_alkali * 0.65);
+			sat_alb *= mix(1.0, 0.74, dune_slip_k * 0.68);
+		} else if (biome_id == 2) {
+			// Crisp bright Hoth glacier snow vs dark charcoal basalt cliff contrasts
+			sat_alb = mix(sat_alb * vec3(1.00, 1.01, 1.03), sat_alb * vec3(0.74, 0.78, 0.86), hoth_rock * 0.85);
+		}
+		float wall_sat_fade = smoothstep(cliff_lo, cliff_hi + 0.12, steep);
+		float wall_cut = (biome_id == 1) ? 0.78 : ((biome_id == 2) ? 0.72 : 0.56);
+		float mesa_cut = (biome_id == 1) ? (mesa_rock * 0.28) : 0.0;
+		float eff_macro_w = clamp(macro_strength, 0.0, 1.0) * (1.0 - wall_sat_fade * wall_cut) * (1.0 - mesa_cut);
+		alb = mix(proc_alb, sat_alb, eff_macro_w);
 		if (strata_vis > 0.01) {
-			vec3 regional_tint = clamp(macro_alb / max(vec3(0.08), cliff_col), vec3(0.72), vec3(1.32));
-			vec3 strata_col = rock_c * mix(vec3(1.0), regional_tint, 0.32);
-			alb = mix(alb, strata_col, strata_vis * 0.62);
+			vec3 regional_tint = clamp(sat_alb / max(vec3(0.06), cliff_col), vec3(0.68), vec3(1.28));
+			vec3 strata_col = rock_c * mix(vec3(1.0), regional_tint, 0.28);
+			float st_mix = (biome_id == 1) ? 0.76 : 0.62;
+			alb = mix(alb, strata_col, strata_vis * st_mix);
 		}
 	}
 
-	// Tier 1 (Meso) + Tier 2 (Micro) + Tier 3 (Ultra) High-Pass Photogrammetry Albedo, Crevice AO & Roughness
-	if ((has_detail_tex > 0.5 || has_cliff_tex > 0.5) && meso_fade > 0.01) {
+	// Tier 0.5 (Mid-Macro ~85m, 0..9500m) + Tier 1 (Meso ~31m) + Tier 2 (Micro ~9m) + Tier 3 (Ultra ~2.6m)
+	// High-Pass Photogrammetry Albedo, Deep Crevice AO & Micro-Contrast Roughness!
+	if ((has_detail_tex > 0.5 || has_cliff_tex > 0.5) && mid_fade > 0.01) {
 		vec3 mean_col = max(vec3(0.02), mix(detail_mean_col, cliff_mean_col, rock_tex_w));
 		float mean_lum = max(0.02, dot(mean_col, vec3(0.2126, 0.7152, 0.0722)));
-		float alb_lum = max(0.02, dot(alb, vec3(0.2126, 0.7152, 0.0722)));
 
-		// Meso high-pass contrast + real photogrammetry chroma transfer
-		vec3 p1_alb = mix(det1_alb, clf1_alb, rock_tex_w);
-		float p1_lum = dot(p1_alb, vec3(0.2126, 0.7152, 0.0722));
-		float d1_hi = (p1_lum / mean_lum) - 1.0;
-		float meso_mul = clamp(1.0 + d1_hi * 0.96 * det_gain, 0.46, 1.52);
-		vec3 p1_chroma = p1_alb * (alb_lum / mean_lum);
-		vec3 meso_alb = mix(alb * meso_mul, p1_chroma, clamp(0.32 * det_gain, 0.0, 0.44));
-		alb = mix(alb, meso_alb, meso_fade * clamp(0.24 + 0.76 * det_gain, 0.0, 1.0));
+		// Tier 0.5 Mid-Macro crisp high-pass + mid-scale rock/dune contrast (keeps 300m..4500m razor-sharp!)
+		vec3 p0_alb = mix(det0_alb, clf0_alb, rock_tex_w);
+		float p0_lum = dot(p0_alb, vec3(0.2126, 0.7152, 0.0722));
+		float d0_hi = (p0_lum / mean_lum) - 1.0;
+		float mid_mul = clamp(1.0 + d0_hi * 1.02 * det_gain, 0.44, 1.56);
+		float mid_crev = smoothstep(0.0, -0.34, d0_hi);
+		float mid_ao = 1.0 - mid_crev * 0.24 * mid_fade;
+		float alb_lum0 = max(0.02, dot(alb, vec3(0.2126, 0.7152, 0.0722)));
+		vec3 p0_chroma = p0_alb * (alb_lum0 / mean_lum);
+		vec3 mid_alb = mix(alb * mid_mul, p0_chroma, clamp(0.28 * det_gain, 0.0, 0.40)) * mid_ao;
+		alb = mix(alb, mid_alb, mid_fade * clamp(0.32 + 0.68 * det_gain, 0.0, 1.0));
 
-		// Close-up Micro high-pass + Micro Crevice AO (up to 28% crevice darkening) + Crisp Roughness
+		// Tier 1 Meso high-pass contrast + real photogrammetry chroma transfer
+		if (meso_fade > 0.01) {
+			float alb_lum1 = max(0.02, dot(alb, vec3(0.2126, 0.7152, 0.0722)));
+			vec3 p1_alb = mix(det1_alb, clf1_alb, rock_tex_w);
+			float p1_lum = dot(p1_alb, vec3(0.2126, 0.7152, 0.0722));
+			float d1_hi = (p1_lum / mean_lum) - 1.0;
+			float meso_mul = clamp(1.0 + d1_hi * 1.04 * det_gain, 0.44, 1.56);
+			vec3 p1_chroma = p1_alb * (alb_lum1 / mean_lum);
+			vec3 meso_alb = mix(alb * meso_mul, p1_chroma, clamp(0.34 * det_gain, 0.0, 0.46));
+			alb = mix(alb, meso_alb, meso_fade * clamp(0.26 + 0.74 * det_gain, 0.0, 1.0));
+		}
+
+		// Tier 2 Close-up Micro high-pass + Deep Crevice AO + Sharp Facet Roughness (0.42..0.96)
 		if (micro_fade > 0.01) {
 			vec3 p2_alb = mix(det2_alb, clf2_alb, rock_tex_w);
 			float p2_lum = dot(p2_alb, vec3(0.2126, 0.7152, 0.0722));
 			float d2_hi = (p2_lum / mean_lum) - 1.0;
-			float micro_mul = clamp(1.0 + d2_hi * 1.15 * det_gain, 0.42, 1.58);
-			float crevice_k = smoothstep(0.0, -0.36, d2_hi);
-			float micro_ao = 1.0 - crevice_k * 0.28 * micro_fade;
+			float micro_mul = clamp(1.0 + d2_hi * 1.22 * det_gain, 0.40, 1.62);
+			float crevice_k = smoothstep(0.0, -0.34, d2_hi);
+			float micro_ao = 1.0 - crevice_k * 0.34 * micro_fade;
 			float cur_lum = max(0.02, dot(alb, vec3(0.2126, 0.7152, 0.0722)));
 			vec3 p2_chroma = p2_alb * (cur_lum / mean_lum);
-			vec3 micro_alb = mix(alb * micro_mul, p2_chroma, clamp(0.38 * det_gain, 0.0, 0.48)) * micro_ao;
+			vec3 micro_alb = mix(alb * micro_mul, p2_chroma, clamp(0.40 * det_gain, 0.0, 0.50)) * micro_ao;
 			alb = mix(alb, micro_alb, micro_fade);
 
-			// Keep sand warm & matte-crisp (0.64..0.96) while cliffs catch sharper mineral edge specular (0.48..0.96)
+			// Bone-dry Battlefront-2015 sandstone & sand micro-roughness (0.62..0.96, zero wet sky Fresnel glare!)
 			float p_rgh = mix(det_rgh, clf_rgh, rock_tex_w);
-			float rgh_lo = mix(0.64, 0.48, rock_tex_w);
-			float rgh_mid = mix(0.82, 0.70, rock_tex_w);
-			float crisp_rgh = clamp(rgh_mid + (p_rgh - 0.62) * 1.95 + crevice_k * 0.14, rgh_lo, 0.96);
-			float rgh_w = (biome_id == 4 || biome_id == 2 || biome_id == 5) ? (0.45 * micro_fade) : (0.84 * micro_fade);
-			rough = mix(rough, crisp_rgh, clamp(rgh_w * det_gain, 0.0, 0.90));
+			float rgh_lo = mix(0.68, 0.62, rock_tex_w);
+			float rgh_mid = mix(0.85, 0.78, rock_tex_w);
+			float crisp_rgh = clamp(rgh_mid + (p_rgh - 0.62) * 1.65 + crevice_k * 0.16 - ridge_glint * 0.06, rgh_lo, 0.96);
+			float rgh_w = (biome_id == 4 || biome_id == 2 || biome_id == 5) ? (0.45 * micro_fade) : (0.86 * micro_fade);
+			rough = mix(rough, crisp_rgh, clamp(rgh_w * det_gain, 0.0, 0.92));
+			spec = mix(spec, 0.16, crevice_k * rock_tex_w * 0.50 * micro_fade);
 		}
 
-		// Tier 3 ultra-close surface grain + cliff fracture cracks
+		// Tier 3 ultra-close surface grain + dark sandstone fracture cracks
 		if (ultra_fade > 0.01) {
-			float grain_mul = clamp(1.0 + ultra_hi * 0.34 * ultra_fade + (fine_grain - 0.5) * 0.08 * ultra_fade, 0.80, 1.20);
+			float grain_mul = clamp(1.0 + ultra_hi * 0.38 * ultra_fade + (fine_grain - 0.5) * 0.09 * ultra_fade, 0.78, 1.22);
 			alb *= grain_mul;
-			alb *= (1.0 - rock_crack * 0.34);
-			rough = mix(rough, 0.96, rock_crack * 0.60);
+			alb *= (1.0 - rock_crack * 0.42);
+			rough = mix(rough, 0.96, rock_crack * 0.68);
 		}
 	} else if (ultra_fade > 0.01) {
-		alb *= (1.0 - rock_crack * 0.34);
+		alb *= (1.0 - rock_crack * 0.42);
 	}
 
-	// Precomputed DEM cavity AO + gentle sky ambient lift in deepest shadow folds
-	float ao_mul = mix(0.74, 1.08, clamp(cavity_ao, 0.0, 1.0));
-	alb = alb * ao_mul + ambient_col * (0.040 * (1.0 - clamp(cavity_ao, 0.0, 1.0)));
+	// Apply vertical flute / erosion crevice AO + precomputed DEM cavity AO (deep Frostbite shadow depth!)
+	alb *= flute_ao;
+	rough = mix(rough, 0.96, clamp((1.0 - flute_ao) * 1.35, 0.0, 0.75));
 
-	// Crisp long-range aerial perspective (keeps 0..3 km razor-sharp & high-contrast!)
+	float cav_lo = (biome_id == 1) ? 0.50 : ((biome_id == 0) ? 0.62 : 0.72);
+	float amb_lift = (biome_id == 1) ? 0.018 : ((biome_id == 0) ? 0.022 : 0.036);
+	float ao_mul = mix(cav_lo, 1.10, clamp(cavity_ao, 0.0, 1.0));
+	alb = alb * ao_mul + ambient_col * (amb_lift * (1.0 - clamp(cavity_ao, 0.0, 1.0)));
+
+	// Crisp Battlefront-2015 aerial perspective (ZERO milky washout across 0..4.6 km!)
 	float dist_t = smoothstep(haze_start, max(haze_start + 1.0, haze_end), cam_d);
-	float dist_haze = pow(dist_t, 1.35) * clamp(haze_strength, 0.0, 0.95);
+	float dist_haze = pow(dist_t, 1.45) * clamp(haze_strength, 0.0, 0.95);
 	float outer_haze = smoothstep(0.0, 0.14, v_edge_out) * max(clamp(haze_strength, 0.0, 0.95), 0.85);
 	float aerial = clamp(max(dist_haze, outer_haze), 0.0, 0.96);
 
 	ALBEDO = mix(alb, haze_col, aerial);
-	EMISSION = em * (1.0 - aerial * 0.70) + haze_col * (aerial * aerial * 0.18);
+	EMISSION = em * (1.0 - aerial * 0.70) + haze_col * (aerial * aerial * 0.10);
 	ROUGHNESS = clamp(mix(rough, 0.95, aerial * 0.70), 0.12, 0.96);
 	METALLIC = clamp(metal * (1.0 - aerial * 0.60), 0.0, 0.75);
 	SPECULAR = clamp(spec * (1.0 - aerial * 0.55), 0.0, 0.95);
@@ -579,7 +972,7 @@ var _h_max: float = 40.0
 var _is_mobile: bool = false
 var _ring_count: int = DESKTOP_RING_COUNT
 var _cell_0: float = DESKTOP_CELL_0
-var _snap_step: float = DESKTOP_CELL_0 * 32.0
+var _snap_step: float = DESKTOP_CELL_0 * 64.0
 var _last_anchor_valid: bool = false
 var _last_anchor_x: float = 0.0
 var _last_anchor_z: float = 0.0
@@ -654,9 +1047,18 @@ func setup(cfg: Dictionary) -> void:
 	_material.set_shader_parameter("detail_strength", clampf(float(cfg.get("detail_strength", 0.68)), 0.0, 1.0))
 	_material.set_shader_parameter("strata_strength", clampf(float(cfg.get("strata_strength", defaults["strata_strength"])), 0.0, 1.0))
 	_material.set_shader_parameter("strata_freq", clampf(float(cfg.get("strata_freq", 0.085)), 0.01, 1.0))
-	_material.set_shader_parameter("haze_start", maxf(50.0, float(cfg.get("haze_start", 3200.0))))
-	_material.set_shader_parameter("haze_end", maxf(200.0, float(cfg.get("haze_end", 13500.0))))
-	_material.set_shader_parameter("haze_strength", clampf(float(cfg.get("haze_strength", 0.66)), 0.0, 0.96))
+	var b_id: int = int(defaults["biome_id"])
+	var h_start: float = maxf(50.0, float(cfg.get("haze_start", 4600.0)))
+	var h_end: float = maxf(200.0, float(cfg.get("haze_end", 17500.0)))
+	var h_str: float = clampf(float(cfg.get("haze_strength", 0.50)), 0.0, 0.96)
+	# Push 20km desert/canyon/snow haze back so 0..4.6 km stays Battlefront-2015 crisp with ZERO milky washout
+	if b_id <= 2 and _world_size >= 15000.0:
+		h_start = maxf(h_start, 4400.0)
+		h_end = maxf(h_end, 17500.0)
+		h_str = minf(h_str, 0.52)
+	_material.set_shader_parameter("haze_start", h_start)
+	_material.set_shader_parameter("haze_end", h_end)
+	_material.set_shader_parameter("haze_strength", h_str)
 	_material.set_shader_parameter("waterline_y", float(cfg.get("waterline_y", defaults["waterline_y"])))
 
 	# Macro AI-upscaled satellite albedo
@@ -706,7 +1108,7 @@ func setup(cfg: Dictionary) -> void:
 	else:
 		_material.set_shader_parameter("has_cliff_tex", 0.0)
 
-	# Build or retrieve cached 6-level (desktop) / 5-level (mobile) stitched clipmap ring meshes
+	# Build or retrieve cached 7-level (desktop) / 5-level (mobile) stitched clipmap ring meshes
 	var ring_meshes: Array = _get_or_build_clipmap_meshes(_is_mobile)
 	var cast_sh: bool = bool(cfg.get("cast_shadow", false))
 	var y_span: float = maxf(600.0, (_h_max - _h_min) + 1400.0)
@@ -1273,21 +1675,21 @@ static func _biome_defaults(b: String) -> Dictionary:
 		"snow", "ice", "hoth", "starkiller":
 			return {
 				"biome_id": 2,
-				"base_col": Color(0.88, 0.92, 0.98),
-				"cliff_col": Color(0.34, 0.38, 0.46),
-				"accent_col": Color(0.62, 0.82, 1.0),
-				"ambient_col": Color(0.36, 0.48, 0.68),
-				"haze_col": Color(0.76, 0.84, 0.94),
+				"base_col": Color(0.92, 0.95, 1.0),
+				"cliff_col": Color(0.15, 0.17, 0.21),
+				"accent_col": Color(0.68, 0.85, 1.0),
+				"ambient_col": Color(0.38, 0.50, 0.70),
+				"haze_col": Color(0.80, 0.88, 0.97),
 				"detail_mean_col": Color(0.860, 0.874, 0.900),
-				"cliff_mean_col": Color(0.520, 0.524, 0.498),
+				"cliff_mean_col": Color(0.204, 0.205, 0.201),
 				"detail_alb_path": "res://assets/terrain/hoth_snow.jpg",
 				"detail_nrm_path": "res://assets/terrain/hoth_snow_n.jpg",
 				"detail_rgh_path": "res://assets/terrain/hoth_snow_r.jpg",
-				"cliff_alb_path": "res://assets/terrain/tython_granite.jpg",
-				"cliff_nrm_path": "res://assets/terrain/tython_granite_n.jpg",
-				"cliff_rgh_path": "res://assets/terrain/tython_granite_r.jpg",
-				"detail_uv_scale": 0.032,
-				"strata_strength": 0.14,
+				"cliff_alb_path": "res://assets/terrain/sullust_basalt.jpg",
+				"cliff_nrm_path": "res://assets/terrain/sullust_basalt_n.jpg",
+				"cliff_rgh_path": "res://assets/terrain/sullust_basalt_r.jpg",
+				"detail_uv_scale": 0.036,
+				"strata_strength": 0.34,
 				"waterline_y": -9999.0,
 			}
 		"volcanic", "lava", "mustafar", "sullust", "basalt":

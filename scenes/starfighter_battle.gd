@@ -28,6 +28,8 @@ var _enemy_units: Array[Node3D] = []
 var _ally_units: Array[Node3D] = []
 var _all_bots: Array[AiSquadronShip] = []
 var _bot_respawn_queue: Array[Dictionary] = []
+var _explorer_cap_respawn_queue: Array[Dictionary] = []
+var _explorer_watchdog_t: float = 0.0
 var _enemy_caps: Array[SquadronCapital] = []
 var _ds_turbolasers: Array = []
 var _radar_contacts: Array = []
@@ -91,6 +93,8 @@ var _collision_spheres: Array[Dictionary] = []
 var _prev_collision_pos: Dictionary = {}
 var _tumbling_asteroids: Array[Dictionary] = []
 var _arriving_live: bool = false
+var _hs_prestage_held: bool = false
+var _hs_prestage_frozen: bool = false
 var _pending_col_jobs: Array[Dictionary] = []
 var _pending_bot_spawns: Array[Dictionary] = []
 var _deferred_cap_colliders: Array[Node3D] = []
@@ -758,6 +762,7 @@ func _ready() -> void:
 		if _player2 != null:
 			_player2.set_headlights_enabled(true, true)
 
+	var pre_warm_hs: bool = SquadronState.hyperspace_prestaging and not VRManager.is_vr_or_preview()
 	if SquadronState.arriving_from_hyperspace and not VRManager.is_vr_or_preview():
 		SquadronState.arriving_from_hyperspace = false
 		_hyperspace_arrival = HYPERSPACE_ARRIVAL_SCR.new()
@@ -768,12 +773,12 @@ func _ready() -> void:
 			)
 		if _hyperspace_arrival.has_method("set_world_ready"):
 			_hyperspace_arrival.call("set_world_ready", _pending_col_jobs.is_empty() and _pending_bot_spawns.is_empty())
-		_hyperspace_arrival.call("start_arrival", _player, tid_m, SquadronState.selected_faction, SquadronState.selected_era, bool(_theater.get("orbital", false)))
-	elif not _level_music_started:
+		_hyperspace_arrival.call("start_arrival", _player, tid_m, SquadronState.selected_faction, SquadronState.selected_era, bool(_theater.get("orbital", false)), pre_warm_hs)
+	elif not _level_music_started and not pre_warm_hs:
 		_start_level_music(0.85)
 
 	_hud.set_explorer_status(SquadronState.explorer_mode, _engaged)
-	_hud.visible = not VRManager.is_vr_or_preview()
+	_hud.visible = (not VRManager.is_vr_or_preview()) and (not pre_warm_hs)
 	if not VRManager.is_vr_or_preview() and (SquadronState.is_mobile_platform() or not SquadronState.splitscreen_enabled):
 		_touch_controls = MOBILE_TOUCH_SCR.new()
 		add_child(_touch_controls)
@@ -782,6 +787,70 @@ func _ready() -> void:
 			SquadronState.active_input_mode_changed.connect(_on_mobile_input_mode_changed)
 		if not SquadronState.mobile_settings_changed.is_connected(_on_mobile_settings_changed):
 			SquadronState.mobile_settings_changed.connect(_on_mobile_settings_changed)
+		if pre_warm_hs:
+			_touch_controls.set_suppressed(true)
+		elif SquadronState.is_mobile_platform() or SquadronState.should_show_touch_controls():
+			var mob_msg := "TOUCH CONTROLS ACTIVE  |  GAMEPAD AUTO-DETECT ON" if SquadronState.should_show_touch_controls() else "GAMEPAD ACTIVE  |  TOUCH HUD HIDDEN"
+			_hud.show_notice(mob_msg, Color(0.70, 0.94, 1.0), 3.4)
+		else:
+			_hud.show_notice("CLICK TO LOCK MOUSE  |  Y INVERTED: " + ("ON" if SquadronState.invert_flight_y else "OFF") + " [I]", Color(0.70, 0.94, 1.0), 3.4)
+	if pre_warm_hs:
+		_hs_prestage_held = true
+		_hs_prestage_frozen = false
+		_set_prestage_actors_frozen(true)
+
+func _set_prestage_actors_frozen(frozen: bool) -> void:
+	if _player != null and is_instance_valid(_player):
+		_player.paused = frozen
+		if frozen:
+			FlightAudio.stop_engine()
+	if _player2 != null and is_instance_valid(_player2):
+		_player2.paused = frozen
+	if _vfx != null and is_instance_valid(_vfx):
+		_vfx.set_process(not frozen)
+	for b in _all_bots:
+		if b != null and is_instance_valid(b):
+			b.set_process(not frozen)
+			b.set_physics_process(not frozen)
+	for ch in get_children():
+		if ch is SquadronCapital:
+			ch.set_process(not frozen)
+	if _orbital_root != null and is_instance_valid(_orbital_root):
+		for oc in _orbital_root.get_children():
+			if oc is SquadronCapital:
+				oc.set_process(not frozen)
+	if _surface_root != null and is_instance_valid(_surface_root):
+		for sc in _surface_root.get_children():
+			if sc is SquadronCapital:
+				sc.set_process(not frozen)
+	if _hud != null and is_instance_valid(_hud):
+		_hud.visible = (not frozen) and (not VRManager.is_vr_or_preview())
+	if _hud2 != null and is_instance_valid(_hud2):
+		_hud2.visible = (not frozen) and (not VRManager.is_vr_or_preview())
+	if _touch_controls != null and is_instance_valid(_touch_controls):
+		_touch_controls.set_suppressed(frozen)
+
+func is_prestage_world_ready() -> bool:
+	var caps_ok: bool = (_hyperspace_arrival == null) or (not is_instance_valid(_hyperspace_arrival)) or (not _hyperspace_arrival.has_method("is_all_capitals_prepped")) or bool(_hyperspace_arrival.call("is_all_capitals_prepped"))
+	return _pending_col_jobs.is_empty() and _pending_bot_spawns.is_empty() and _deferred_cap_colliders.is_empty() and caps_ok
+
+func set_hyperspace_tunnel_freeze(frozen: bool) -> void:
+	_hs_prestage_frozen = frozen
+	visible = not frozen
+
+func release_from_hyperspace() -> void:
+	_hs_prestage_held = false
+	_hs_prestage_frozen = false
+	visible = true
+	FlightAudio.set_audio_3d_parent(self)
+	_set_prestage_actors_frozen(false)
+	if _player != null and is_instance_valid(_player) and _player.enable_engine_audio:
+		FlightAudio.start_engine(_player.ship_id)
+	if _hyperspace_arrival != null and is_instance_valid(_hyperspace_arrival) and _hyperspace_arrival.has_method("set_prestage_hold"):
+		_hyperspace_arrival.call("set_prestage_hold", false)
+	elif not _level_music_started:
+		_start_level_music(1.15)
+	if _hud != null and is_instance_valid(_hud):
 		if SquadronState.is_mobile_platform() or SquadronState.should_show_touch_controls():
 			var mob_msg := "TOUCH CONTROLS ACTIVE  |  GAMEPAD AUTO-DETECT ON" if SquadronState.should_show_touch_controls() else "GAMEPAD ACTIVE  |  TOUCH HUD HIDDEN"
 			_hud.show_notice(mob_msg, Color(0.70, 0.94, 1.0), 3.4)
@@ -793,7 +862,7 @@ func _apply_theater_map_bounds(pl: PlayerStarfighter, tid_m: String, flr_y: floa
 		return
 	if tid_m == "death_star":
 		pl.set_map_bounds(Vector3(-880.0, -4.0, -2240.0), Vector3(880.0, 680.0, 560.0), Vector3(0.0, 125.0, -900.0))
-	elif tid_m == "jakku" or tid_m == "tatooine":
+	elif tid_m == "jakku" or tid_m == "tatooine" or tid_m == "hoth":
 		# Vast 20 km x 20 km real-world DEM combat sector (16.8 km x 16.8 km playable space!)
 		pl.set_map_bounds(Vector3(-8400.0, flr_y + 10.0, -9000.0), Vector3(8400.0, 5600.0, 7800.0), Vector3(0.0, 140.0, -600.0))
 	else:
@@ -831,10 +900,11 @@ func _setup_splitscreen_player2_and_viewports(tid_m: String) -> void:
 		if _hud2 != null: _hud2.notify_damage()
 	)
 	_player2.player_destroyed.connect(func():
-		if is_vs:
-			_enemy_tickets = maxi(0, _enemy_tickets - 5)
-		else:
-			_ally_tickets = maxi(0, _ally_tickets - 5)
+		if not SquadronState.explorer_mode:
+			if is_vs:
+				_enemy_tickets = maxi(0, _enemy_tickets - 5)
+			else:
+				_ally_tickets = maxi(0, _ally_tickets - 5)
 	)
 	_player2.hud_notice.connect(func(msg: String, col: Color, dur: float):
 		if _hud2 != null: _hud2.show_notice(msg, col, dur)
@@ -1500,14 +1570,34 @@ func _build_theater_world() -> void:
 				_vfx.fire_bolt(tb_o, tb_d, 380.0, Color(0.20, 1.0, 0.34), 2.8, 2.0, "empire", 0.0, false)
 			_vfx.spawn_explosion(Vector3(175.0, 225.0, -340.0), 6.2, Color(1.0, 0.62, 0.16))
 		"hoth":
-			# --- SURFACE WORLD (Episode V Echo Base AAA Redesign: 8,400m Glacial Valley, DSS-02, v-150 Ion Cannon, Trenches, IK AT-ATs & Tow-Cable) ---
-			var snow_mat: ShaderMaterial = CinemaFX.make_aaa_terrain_material(
-				"snow", Color(0.86, 0.91, 0.97), Color(0.32, 0.38, 0.48), Color(0.62, 0.78, 0.94), 0.0055
-			)
-			var snow: MeshInstance3D = _build_sculpted_aaa_terrain(
-				"HothSnowPlains", 8400.0, 128, 72, Vector2(0.0, -320.0), Callable(self, "_sample_hoth_snow_y"), snow_mat, 38.0
-			)
-			_surface_root.add_child(snow)
+			# --- SURFACE WORLD (Episode V / Battlefront-2015 Echo Base: 20 km Finse Norway DEM, V-150 Cliff, Trenches, IK AT-ATs & Wreck) ---
+			_realworld_terrain = null
+			var rw_hoth: Node3D = REALWORLD_TERRAIN_SCR.new() as Node3D
+			rw_hoth.name = "HothRealWorldTerrain"
+			_surface_root.add_child(rw_hoth)
+			rw_hoth.call("setup", {
+				"dem_path": "res://assets/terrain/dem/hoth_dem_h16.png",
+				"macro_albedo_path": "res://assets/terrain/dem/hoth_macro_albedo.jpg",
+				"world_size": 20000.0,
+				"center_xz": Vector2(0.0, -600.0),
+				"h_min": -160.0,
+				"h_max": 360.0,
+				"biome": "snow",
+				"base_col": Color(0.92, 0.95, 1.0),
+				"cliff_col": Color(0.15, 0.17, 0.21),
+				"accent_col": Color(0.68, 0.85, 1.0),
+				"ambient_col": Color(0.38, 0.50, 0.70),
+				"haze_col": Color(0.80, 0.88, 0.97),
+				"macro_strength": 0.78,
+				"detail_strength": 0.88,
+				"strata_strength": 0.36,
+				"haze_start": 4600.0,
+				"haze_end": 17800.0,
+				"haze_strength": 0.52,
+			})
+			_realworld_terrain = rw_hoth
+			if _player != null:
+				rw_hoth.call("update_camera_anchor", _player.position)
 			var hoth_prof := CinemaFX.get_theater_profile("hoth")
 			if _world_env != null and _world_env.environment != null and _world_env.environment.sky != null:
 				var h_sm: ShaderMaterial = _world_env.environment.sky.sky_material as ShaderMaterial
@@ -1515,29 +1605,29 @@ func _build_theater_world() -> void:
 					h_sm.set_shader_parameter("atmo_moon_dir", Vector3(0.635, 0.295, -0.713).normalized())
 					h_sm.set_shader_parameter("atmo_moon2_dir", Vector3(0.515, 0.415, -0.750).normalized())
 			# Imperial Death Squadron blockade in high polar sky (ZERO Home One!)
-			_surface_root.add_child(CinemaFX.build_skybox_battle("hoth", "gcw", hoth_prof.get("sun_dir", Vector3(-0.42, 0.28, -0.86)), hoth_prof.get("fog_col", Color(0.84, 0.92, 0.99))))
-			# Proposal B + D: 3-Altitude Polar Stratified Clouds + 2 Snow-Lit Fly-Through Cloud Arches
+			_surface_root.add_child(CinemaFX.build_skybox_battle("hoth", "gcw", hoth_prof.get("sun_dir", Vector3(-0.42, 0.28, -0.86)), hoth_prof.get("fog_col", Color(0.80, 0.88, 0.97))))
+			# Battlefront-2015 crisp icy-blue wispy polar clouds across 16 km skybox
 			_surface_root.add_child(CinemaFX.build_sky_cumulus_layer({
-				"top": Color(0.96, 0.98, 1.0),
-				"mid": Color(0.76, 0.85, 0.95),
-				"shadow": Color(0.42, 0.52, 0.66),
-				"sun_tint": Color(1.0, 0.96, 0.90),
-				"haze": Color(0.84, 0.92, 0.99),
+				"top": Color(0.98, 0.99, 1.0),
+				"mid": Color(0.80, 0.89, 0.97),
+				"shadow": Color(0.46, 0.58, 0.74),
+				"sun_tint": Color(1.0, 0.97, 0.92),
+				"haze": Color(0.80, 0.88, 0.97),
 				"sun_dir": hoth_prof.get("sun_dir", Vector3(-0.42, 0.28, -0.86)),
-				"box_center": Vector3(0.0, 480.0, -480.0),
-				"box_size": Vector3(9600.0, 740.0, 9600.0),
-				"opacity": 0.84,
-				"coverage": 0.58,
-				"density_mult": 0.014,
-				"storm_darkening": 0.14,
+				"box_center": Vector3(0.0, 560.0, -520.0),
+				"box_size": Vector3(16000.0, 740.0, 16000.0),
+				"opacity": 0.76,
+				"coverage": 0.46,
+				"density_mult": 0.012,
+				"storm_darkening": 0.10,
 				"layered_sky_strength": 1.0,
 				"godray_strength": 0.42,
-				"tunnel_arch_strength": 0.58,
-				"arch_a_pos": Vector3(-420.0, 245.0, -140.0),
-				"arch_b_pos": Vector3(430.0, 285.0, -560.0),
+				"tunnel_arch_strength": 0.48,
+				"arch_a_pos": Vector3(-420.0, 265.0, -140.0),
+				"arch_b_pos": Vector3(430.0, 305.0, -560.0),
 				"hero_clear_pos": Vector3(0.0, 120.0, -860.0),
-				"hero_clear_radius": 420.0,
-				"hero_clear_strength": 0.72,
+				"hero_clear_radius": 520.0,
+				"hero_clear_strength": 0.78,
 			}, 83))
 
 			# --- ORBITAL WORLD (Seamless Surface-to-Orbit Death Squadron Blockade!) ---
@@ -1605,7 +1695,7 @@ func _build_theater_world() -> void:
 			_surface_root.add_child(_weather_gpu)
 			_surface_root.add_child(CinemaFX.build_smoke_plumes(
 				[Vector3(-190.0, _sample_hoth_snow_y(-190.0, -240.0) + 4.0, -240.0), Vector3(210.0, _sample_hoth_snow_y(210.0, -280.0) + 4.0, -280.0)],
-				Color(0.24, 0.28, 0.34), Color(0.68, 0.74, 0.80), Color(1.0, 0.54, 0.16)
+				Color(0.12, 0.14, 0.17), Color(0.36, 0.40, 0.46), Color(0.24, 0.15, 0.09)
 			))
 			_add_hero_wingman("snowspeeder", Vector3(44.0, 62.0, 390.0), Vector3(-4.0, -12.0, 18.0), 1.0, _surface_root)
 			_add_hero_wingman("snowspeeder", Vector3(-48.0, 58.0, 365.0), Vector3(-3.0, 10.0, -14.0), 1.0, _surface_root)
@@ -2498,8 +2588,9 @@ func _build_sculpted_aaa_terrain(
 	return mi
 
 func _sample_hoth_snow_y(wx: float, wz: float) -> float:
-	# 8,400m Sculpted Episode V Glacial Valley: flat Echo Base North Ridge shelf (Z ~ -860),
-	# wind-carved Sastrugi across Blizzard Force advance plain, recessed snow trenches, and dramatic canyon flanks!
+	if _realworld_terrain != null and is_instance_valid(_realworld_terrain) and bool(_realworld_terrain.call("is_ready")):
+		return float(_realworld_terrain.call("sample_height", wx, wz))
+	# Fallback procedural Episode V Glacial Valley when real-world DEM is unavailable
 	var base_y: float = -114.0
 	var drift_u: float = wx * 0.84 - wz * 0.54
 	var drift_v: float = wx * 0.54 + wz * 0.84
@@ -4930,12 +5021,12 @@ func _build_jakku_world() -> void:
 		"ambient_col": Color(0.36, 0.36, 0.42),
 		"haze_col": Color(0.86, 0.70, 0.50),
 		"macro_tint": Color(1.06, 1.02, 0.96),
-		"macro_strength": 0.78,
+		"macro_strength": 0.80,
 		"detail_strength": 0.88,
 		"strata_strength": 0.22,
-		"haze_start": 3200.0,
-		"haze_end": 13500.0,
-		"haze_strength": 0.64,
+		"haze_start": 4600.0,
+		"haze_end": 17500.0,
+		"haze_strength": 0.50,
 	})
 	_realworld_terrain = rw_jakku
 	if _player != null:
@@ -5218,14 +5309,14 @@ func _build_tatooine_world() -> void:
 		"cliff_col": Color(0.60, 0.34, 0.22),
 		"accent_col": Color(0.88, 0.56, 0.34),
 		"ambient_col": Color(0.42, 0.32, 0.22),
-		"haze_col": Color(0.90, 0.72, 0.52),
-		"macro_strength": 0.76,
-		"detail_strength": 0.90,
-		"strata_strength": 0.64,
+		"haze_col": Color(0.88, 0.76, 0.62),
+		"macro_strength": 0.78,
+		"detail_strength": 0.88,
+		"strata_strength": 0.68,
 		"strata_freq": 0.085,
-		"haze_start": 3200.0,
-		"haze_end": 13500.0,
-		"haze_strength": 0.64,
+		"haze_start": 4600.0,
+		"haze_end": 17500.0,
+		"haze_strength": 0.50,
 	})
 	_realworld_terrain = rw_tat
 	if _player != null:
@@ -5233,36 +5324,56 @@ func _build_tatooine_world() -> void:
 
 	var t_prof: Dictionary = CinemaFX.get_theater_profile("tatooine")
 	var t_sun: Vector3 = (t_prof.get("sun_dir", Vector3(-0.56, 0.18, -0.81)) as Vector3).normalized()
-	_surface_root.add_child(CinemaFX.build_sandstorm(t_sun, Color(0.96, 0.82, 0.58), 52, 10))
+	_surface_root.add_child(CinemaFX.build_sandstorm(t_sun, Color(0.96, 0.86, 0.68), 52, 8))
 	_surface_root.add_child(CinemaFX.build_sky_cumulus_layer({
-		"top": Color(1.0, 0.96, 0.86),
-		"mid": Color(0.94, 0.82, 0.64),
-		"shadow": Color(0.58, 0.48, 0.38),
-		"sun_tint": Color(1.0, 0.90, 0.70),
-		"haze": Color(0.94, 0.78, 0.54),
+		"top": Color(1.0, 0.99, 0.96),
+		"mid": Color(0.92, 0.93, 0.95),
+		"shadow": Color(0.50, 0.58, 0.70),
+		"sun_tint": Color(1.0, 0.95, 0.84),
+		"haze": Color(0.90, 0.84, 0.74),
 		"sun_dir": t_sun,
-		"box_center": Vector3(0.0, 720.0, -600.0),
+		"box_center": Vector3(0.0, 740.0, -600.0),
 		"box_size": Vector3(18000.0, 560.0, 18000.0),
-		"opacity": 0.52,
-		"coverage": 0.34,
-		"density_mult": 0.010,
-		"storm_darkening": 0.04,
-		"layered_sky_strength": 0.85,
-		"godray_strength": 0.28,
+		"opacity": 0.58,
+		"coverage": 0.36,
+		"density_mult": 0.011,
+		"storm_darkening": 0.02,
+		"layered_sky_strength": 0.92,
+		"godray_strength": 0.24,
 	}, 217))
 
-	# 1. Mos Eisley / Beggar's Canyon Adobe Outposts & Moisture Farms (canyon floor bends + sunlit mesa rims)
+	# 1. Battlefront-2015 Mos Eisley Spaceport Compound (sunken Docking Bay 94, towers & clustered domes) + canyon outposts
 	var outpost_root := Node3D.new()
 	outpost_root.name = "TatooineSettlements"
 	_surface_root.add_child(outpost_root)
+	if ResourceLoader.exists("res://assets/env/tatooine_mos_eisley_cluster.glb"):
+		var mos_specs: Array = [
+			# Hero sprawling Mos Eisley Spaceport on sunlit east mesa plateau overlooking Beggar's Canyon
+			[Vector2(1420.0, -1480.0), 340.0, 18.0, "TatooineMosEisleySpaceportMain"],
+			[Vector2(1740.0, -1380.0), 255.0, -74.0, "TatooineMosEisleySpaceportQuarter"],
+			# Canyon-mouth Mos Eisley trade district with sunken circular Docking Bay right along Beggar's Canyon!
+			[Vector2(225.0, 155.0), 195.0, 28.0, "TatooineMosEisleyCanyonPort"],
+		]
+		for mspec in mos_specs:
+			var mxz: Vector2 = mspec[0] as Vector2
+			var mext: float = float(mspec[1])
+			var myaw: float = float(mspec[2])
+			var mnode: Node3D = _instantiate_raw_glb_scaled("res://assets/env/tatooine_mos_eisley_cluster.glb", mext, myaw, false)
+			if mnode != null:
+				mnode.name = str(mspec[3])
+				_tint_hull_materials(mnode, Color(0.84, 0.72, 0.56), 0.88, 0.06)
+				var maabb: AABB = ShipCatalog._calc_aabb(mnode)
+				var my: float = _sample_tatooine_canyon_y(mxz.x, mxz.y)
+				# Sample surrounding corners so foundation skirts stay buried cleanly on gentle slopes
+				for coff in [Vector2(mext * 0.25, 0.0), Vector2(-mext * 0.25, 0.0), Vector2(0.0, mext * 0.25), Vector2(0.0, -mext * 0.25)]:
+					var cv: Vector2 = coff as Vector2
+					my = minf(my, _sample_tatooine_canyon_y(mxz.x + cv.x, mxz.y + cv.y))
+				mnode.position = Vector3(mxz.x, my + 2.5 - (maabb.position.y if maabb.size.length_squared() > 0.01 else 0.0), mxz.y)
+				outpost_root.add_child(mnode)
 	var outpost_specs: Array = [
-		# Canyon-floor trade post & moisture farms visible right along the Beggar's Canyon run
-		[Vector2(210.0, 130.0), 86.0, 24.0, "TatooineCanyonOutpostSouth"],
+		# Canyon-floor moisture farms & watchtowers along the deeper Beggar's Canyon bends
 		[Vector2(-240.0, -260.0), 94.0, -48.0, "TatooineCanyonOutpostMid"],
 		[Vector2(-740.0, -820.0), 82.0, 112.0, "TatooineCanyonOutpostNorth"],
-		# High flat east canyon-rim Mos Eisley desert settlement overlooking the gorge (+88m mesa)
-		[Vector2(1400.0, -1400.0), 135.0, 18.0, "TatooineMesaSettlementEastA"],
-		[Vector2(1460.0, -1620.0), 118.0, -76.0, "TatooineMesaSettlementEastB"],
 		# West canyon-rim moisture homestead (+113m plateau)
 		[Vector2(-1900.0, 1600.0), 112.0, 42.0, "TatooineMesaSettlementWest"],
 	]
@@ -5867,6 +5978,9 @@ func _spawn_single_bot(fac: String, slot_idx: int) -> AiSquadronShip:
 		_ally_units.append(bot)
 		_radar_contacts.append({"node": bot, "team": "ally"})
 	bot.set_enemy_pool(_enemy_units if bot.faction == player_fac else _ally_units)
+	if _hs_prestage_held:
+		bot.set_process(false)
+		bot.set_physics_process(false)
 	return bot
 
 func _bake_world_collisions(_tid: String) -> void:
@@ -6638,6 +6752,8 @@ func _on_hud_visibility_toggle_requested(target_hud: FlightHUD = null) -> void:
 		h.show_notice("HUD RESTORED  [L3 / F10]", Color(0.75, 0.94, 1.0), 1.4)
 
 func _unhandled_input(event: InputEvent) -> void:
+	if _hs_prestage_held:
+		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode == KEY_ESCAPE:
 			if _round_over:
@@ -6670,7 +6786,8 @@ func _on_pause_toggled(is_p: bool) -> void:
 
 func _on_player_destroyed() -> void:
 	_player_deaths += 1
-	_ally_tickets = maxi(0, _ally_tickets - 5)
+	if not SquadronState.explorer_mode:
+		_ally_tickets = maxi(0, _ally_tickets - 5)
 
 func _on_player_respawn_choice_needed() -> void:
 	if _player == null or _hud == null or _round_over:
@@ -6728,30 +6845,37 @@ func _on_player_bolt_emitted(origin: Vector3, dir: Vector3, col: Color) -> void:
 func _on_ai_destroyed(unit: AiSquadronShip, by_player: bool) -> void:
 	var player_fac: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
 	if unit.faction != player_fac:
-		_enemy_tickets = maxi(0, _enemy_tickets - 5)
+		if not SquadronState.explorer_mode:
+			_enemy_tickets = maxi(0, _enemy_tickets - 5)
 		if by_player:
 			_player_kills += 1
 			_player_score += 100
 			_hud.show_notice("KILL: %s (+100)" % unit.callsign, Color(1.0, 0.88, 0.42), 2.0)
 			_hud.push_killfeed("%s  X  %s" % [SquadronState.mp_callsign, unit.callsign], Color(1.0, 0.88, 0.42))
 	else:
-		_ally_tickets = maxi(0, _ally_tickets - 4)
+		if not SquadronState.explorer_mode:
+			_ally_tickets = maxi(0, _ally_tickets - 4)
 		_hud.push_killfeed("%s LOST" % unit.callsign, Color(1.0, 0.46, 0.38))
-	_bot_respawn_queue.append({"unit": unit, "t": 6.0})
+	_bot_respawn_queue.append({"unit": unit, "t": 4.5 if SquadronState.explorer_mode else 6.0})
 	_check_match_end()
 
 func _on_ground_unit_destroyed(unit: Node3D, by_player: bool) -> void:
-	_enemy_tickets = maxi(0, _enemy_tickets - 20)
+	if not SquadronState.explorer_mode:
+		_enemy_tickets = maxi(0, _enemy_tickets - 20)
 	if by_player:
 		_player_score += 300
 	var uname: String = str(unit.get("display_name"))
-	_hud.show_notice("%s DESTROYED (-20)" % uname, Color(1.0, 0.84, 0.32), 2.8)
-	_hud.push_killfeed("%s DESTROYED (-20)" % uname, Color(1.0, 0.72, 0.28))
+	_hud.show_notice("%s DESTROYED" % uname if SquadronState.explorer_mode else "%s DESTROYED (-20)" % uname, Color(1.0, 0.84, 0.32), 2.8)
+	_hud.push_killfeed("%s DESTROYED" % uname if SquadronState.explorer_mode else "%s DESTROYED (-20)" % uname, Color(1.0, 0.72, 0.28))
 	if _player != null:
 		_player.add_camera_shake(0.45)
 	_check_match_end()
 
 func _apply_objective_ticket_delta(team_damaged: String, loss: int) -> void:
+	if SquadronState.explorer_mode:
+		_ally_tickets = 100
+		_enemy_tickets = 100
+		return
 	var player_fac: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
 	var amt: int = maxi(0, loss)
 	if team_damaged != player_fac:
@@ -6769,11 +6893,12 @@ func _on_tow_cable_requested(pl: Node3D) -> void:
 func _on_cap_subsystem_destroyed(cap_name: String, sub_name: String, fac: String, by_player: bool) -> void:
 	var player_fac: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
 	if fac != player_fac:
-		_enemy_tickets = maxi(0, _enemy_tickets - 15)
+		if not SquadronState.explorer_mode:
+			_enemy_tickets = maxi(0, _enemy_tickets - 15)
 		if by_player:
 			_player_score += 250
-		_hud.show_notice("%s DESTROYED (-15 TICKETS)" % sub_name, Color(0.42, 0.94, 1.0), 3.0)
-		_hud.push_killfeed("%s DOWN (-15)" % sub_name, Color(0.42, 0.94, 1.0))
+		_hud.show_notice("%s DESTROYED" % sub_name if SquadronState.explorer_mode else "%s DESTROYED (-15 TICKETS)" % sub_name, Color(0.42, 0.94, 1.0), 3.0)
+		_hud.push_killfeed("%s DOWN" % sub_name if SquadronState.explorer_mode else "%s DOWN (-15)" % sub_name, Color(0.42, 0.94, 1.0))
 		if str(_theater["id"]) == "atollon" and not _atollon_escaped and "GRAV" in sub_name.to_upper():
 			var grav_left := 0
 			for ec in _enemy_caps:
@@ -6785,7 +6910,8 @@ func _on_cap_subsystem_destroyed(cap_name: String, sub_name: String, fac: String
 				if _vfx != null:
 					_vfx.spawn_explosion(Vector3(-560.0, 85.0, -260.0), 6.2, Color(0.38, 0.88, 1.0), false)
 					_vfx.spawn_explosion(Vector3(-240.0, 165.0, -140.0), 4.8, Color(0.38, 0.88, 1.0), false)
-				_enemy_tickets = maxi(0, _enemy_tickets - 35)
+				if not SquadronState.explorer_mode:
+					_enemy_tickets = maxi(0, _enemy_tickets - 35)
 		if str(_theater["id"]) == "scarif" and _scarif_act < 3 and "SHIELD" in sub_name.to_upper():
 			var is_isd1 := (cap_name == "ISD Persecutor")
 			var is_gate := (cap_name == "Shield Gate" or cap_name == "Enemy Flagship")
@@ -6797,7 +6923,8 @@ func _on_cap_subsystem_destroyed(cap_name: String, sub_name: String, fac: String
 				elif _scarif_act == 1:
 					_enter_scarif_act2()
 	else:
-		_ally_tickets = maxi(0, _ally_tickets - 15)
+		if not SquadronState.explorer_mode:
+			_ally_tickets = maxi(0, _ally_tickets - 15)
 		_hud.show_notice("ALLY %s LOST (%s)" % [sub_name, cap_name], Color(1.0, 0.46, 0.34), 2.8)
 	if _player != null:
 		_player.add_camera_shake(0.55)
@@ -6806,27 +6933,48 @@ func _on_cap_subsystem_destroyed(cap_name: String, sub_name: String, fac: String
 func _on_cap_destroyed(cap_name: String, fac: String, by_player: bool) -> void:
 	var player_fac: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
 	if fac != player_fac:
-		_enemy_tickets = maxi(0, _enemy_tickets - 45)
+		if not SquadronState.explorer_mode:
+			_enemy_tickets = maxi(0, _enemy_tickets - 45)
 		if by_player:
 			_player_score += 600
 		_hud.show_notice("%s DESTROYED!" % cap_name.to_upper(), Color(1.0, 0.86, 0.36), 3.8)
-		_hud.push_killfeed("%s DESTROYED (-45)" % cap_name.to_upper(), Color(1.0, 0.86, 0.36))
+		_hud.push_killfeed("%s DESTROYED" % cap_name.to_upper() if SquadronState.explorer_mode else "%s DESTROYED (-45)" % cap_name.to_upper(), Color(1.0, 0.86, 0.36))
 		if str(_theater["id"]) == "scarif" and _scarif_act < 3 and (cap_name == "ISD Persecutor" or cap_name == "Shield Gate" or cap_name == "Enemy Flagship"):
 			_start_scarif_hammerhead_ram()
 	else:
-		_ally_tickets = maxi(0, _ally_tickets - 45)
+		if not SquadronState.explorer_mode:
+			_ally_tickets = maxi(0, _ally_tickets - 45)
+	if SquadronState.explorer_mode:
+		# Endless Explorer Mode: enqueue destroyed capital ships to jump back in as fresh reinforcements!
+		for c_cand in _enemy_units + _ally_units:
+			if c_cand is SquadronCapital and is_instance_valid(c_cand):
+				var sc_c: SquadronCapital = c_cand as SquadronCapital
+				if sc_c.display_name == cap_name and sc_c.faction == fac:
+					var already_q: bool = false
+					for eq in _explorer_cap_respawn_queue:
+						if eq.get("cap", null) == sc_c:
+							already_q = true
+							break
+					if not already_q:
+						_explorer_cap_respawn_queue.append({"cap": sc_c, "t": 24.0})
+					break
 	if _player != null:
 		_player.add_camera_shake(0.85)
 	_check_match_end()
 
 func _check_match_end() -> void:
-	if _round_over or SquadronState.explorer_mode:
+	if SquadronState.explorer_mode:
+		_ally_tickets = 100
+		_enemy_tickets = 100
+		return
+	if _round_over:
 		return
 	if _enemy_tickets <= 0 or _ally_tickets <= 0:
 		_end_round("VICTORY" if _enemy_tickets <= 0 else "DEFEAT")
 
 func _end_round(title_txt: String) -> void:
-	if _round_over:
+	# Explorer Mode battles run infinitely -- never trigger victory/defeat/time-up round end!
+	if _round_over or SquadronState.explorer_mode:
 		return
 	_round_over = true
 	_intermission_t = 18.0
@@ -7921,6 +8069,30 @@ func _update_spatial_bot_audio(delta: float) -> void:
 		bot_u.set_spatial_engine_active(i < 4)
 
 func _process(delta: float) -> void:
+	if _hs_prestage_held:
+		if not _hs_prestage_frozen:
+			if not _pending_col_jobs.is_empty():
+				CollisionBaker.process_bake_jobs(_pending_col_jobs, 28000)
+			if not _pending_bot_spawns.is_empty():
+				var spawned_ps: int = 0
+				while spawned_ps < 4 and not _pending_bot_spawns.is_empty():
+					var bspec_ps: Dictionary = _pending_bot_spawns.pop_front()
+					_spawn_single_bot(str(bspec_ps["fac"]), int(bspec_ps["slot"]))
+					spawned_ps += 1
+				if _pending_bot_spawns.is_empty():
+					var pfac_ps: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
+					for b_ps in _all_bots:
+						if is_instance_valid(b_ps):
+							b_ps.set_enemy_pool(_enemy_units if b_ps.faction == pfac_ps else _ally_units)
+					if _player != null and is_instance_valid(_player):
+						_player.set_enemy_targets(_enemy_units)
+					if _player2 != null and is_instance_valid(_player2) and SquadronState.splitscreen_mode != "versus":
+						_player2.set_enemy_targets(_enemy_units)
+			if _hyperspace_arrival != null and is_instance_valid(_hyperspace_arrival) and _hyperspace_arrival.has_method("prepare_next_capital_prestage"):
+				_hyperspace_arrival.call("prepare_next_capital_prestage")
+			if _hyperspace_arrival != null and is_instance_valid(_hyperspace_arrival) and _hyperspace_arrival.has_method("set_world_ready"):
+				_hyperspace_arrival.call("set_world_ready", is_prestage_world_ready())
+		return
 	if VRManager.vr_active and VRManager.ctrl_menu_pressed:
 		SquadronState.go_to("res://scenes/main_menu.tscn")
 		return
@@ -8113,6 +8285,33 @@ func _process(delta: float) -> void:
 					bu.respawn_at(Vector3(randf_range(-420.0, 420.0), sy + randf_range(-30.0, 80.0), randf_range(-480.0, 260.0)))
 			_bot_respawn_queue.remove_at(bi)
 
+	# Endless Explorer Mode reinforcement loop: respawn destroyed capital ships & guarantee squadrons never die out!
+	if SquadronState.explorer_mode and not _paused:
+		_ally_tickets = 100
+		_enemy_tickets = 100
+		for ci in range(_explorer_cap_respawn_queue.size() - 1, -1, -1):
+			var cq: Dictionary = _explorer_cap_respawn_queue[ci]
+			cq["t"] = float(cq["t"]) - delta
+			if float(cq["t"]) <= 0.0:
+				var c_ref: SquadronCapital = cq.get("cap", null) as SquadronCapital
+				if c_ref != null and is_instance_valid(c_ref) and not c_ref.alive:
+					c_ref.respawn_reinforcement()
+					if _hud != null:
+						_hud.show_notice("REINFORCEMENT ARRIVED: %s" % c_ref.display_name.to_upper(), Color(0.42, 0.92, 1.0), 2.8)
+				_explorer_cap_respawn_queue.remove_at(ci)
+		_explorer_watchdog_t += delta
+		if _explorer_watchdog_t >= 5.0:
+			_explorer_watchdog_t = 0.0
+			for b_chk in _all_bots:
+				if b_chk != null and is_instance_valid(b_chk) and not b_chk.alive:
+					var in_q: bool = false
+					for rq_c in _bot_respawn_queue:
+						if rq_c.get("unit", null) == b_chk:
+							in_q = true
+							break
+					if not in_q:
+						_bot_respawn_queue.append({"unit": b_chk, "t": 2.0})
+
 	# Smoothly interpolate remote multiplayer peers + send local state at 10 Hz
 	if NetClient.is_online() and _player != null:
 		NetClient.send_state(_player.global_position, _player.rotation, _player.velocity_world, _player.hull, _player.shield, delta)
@@ -8162,7 +8361,7 @@ func _process(delta: float) -> void:
 			if _intermission_t <= 0.0:
 				_rotate_to_next_map()
 				return
-	elif SquadronState.mp_rotating_mode and not _paused:
+	elif SquadronState.mp_rotating_mode and not SquadronState.explorer_mode and not _paused:
 		_mp_round_remaining -= delta
 		if _mp_round_remaining <= 0.0:
 			_end_round("TIME UP - ROUND OVER")
@@ -8333,7 +8532,9 @@ func _sync_player_hud(pl: PlayerStarfighter, hud: FlightHUD, sub_txt: String, al
 		pl.weapon_heat,
 		pl.overheated,
 		pl.boost_t > 0.0,
-		pl.get_fire_link_label()
+		pl.get_fire_link_label(),
+		pl.missile_seeking,
+		pl.missile_seek_target
 	)
 	pl.update_cockpit_diegetic_hud(tactical_contacts, spd_f, alt_lbl)
 	if pl.vr_rig != null:

@@ -232,13 +232,13 @@ jobs:
           set -o pipefail
           mkdir -p build/windows release-out
           touch release-out/.gdignore
-          "${{ steps.godot.outputs.godot_bin }}" --headless --path . --export-release "Windows Desktop" "build/windows/Godot-Squadrons.exe" 2>&1 | tee build/windows/export.log
-          test -s "build/windows/Godot-Squadrons.exe"
-          test -s "build/windows/Godot-Squadrons.pck"
-          cp "build/windows/Godot-Squadrons.pck" "release-out/Godot-Squadrons-Windows-OTA.pck"
-          "${{ steps.godot.outputs.godot_bin }}" --headless --path . --export-pack "OTA Code Patch" "release-out/Godot-Squadrons-Patch-Code.pck" 2>&1 | tee build/windows/export_code_patch.log
-          test -s "release-out/Godot-Squadrons-Windows-OTA.pck"
-          test -s "release-out/Godot-Squadrons-Patch-Code.pck"
+          "${{ steps.godot.outputs.godot_bin }}" --headless --path . --export-release "Windows Desktop" "build/windows/Omega-Squadrons.exe" 2>&1 | tee build/windows/export.log
+          test -s "build/windows/Omega-Squadrons.exe"
+          test -s "build/windows/Omega-Squadrons.pck"
+          cp "build/windows/Omega-Squadrons.pck" "release-out/Omega-Squadrons-Windows-OTA.pck"
+          "${{ steps.godot.outputs.godot_bin }}" --headless --path . --export-pack "OTA Code Patch" "release-out/Omega-Squadrons-Patch-Code.pck" 2>&1 | tee build/windows/export_code_patch.log
+          test -s "release-out/Omega-Squadrons-Windows-OTA.pck"
+          test -s "release-out/Omega-Squadrons-Patch-Code.pck"
           ls -lh build/windows/ release-out/
 
       - name: Optimize & shrink assets for compact Android APK
@@ -271,12 +271,12 @@ jobs:
       - name: Export signed Android Release APK and Android OTA PCK
         run: |
           set -o pipefail
-          "${{ steps.godot.outputs.godot_bin }}" --headless --path . --export-release "Android" "build/android/Godot-Squadrons.apk" 2>&1 | tee build/android/export.log
-          test -s "build/android/Godot-Squadrons.apk"
-          "${{ steps.android_sdk.outputs.apksigner }}" verify --verbose "build/android/Godot-Squadrons.apk"
-          "${{ steps.godot.outputs.godot_bin }}" --headless --path . --export-pack "Android" "release-out/Godot-Squadrons-Android-OTA.pck" 2>&1 | tee build/android/export_ota_pck.log
-          test -s "release-out/Godot-Squadrons-Android-OTA.pck"
-          ls -lh build/android/Godot-Squadrons.apk release-out/Godot-Squadrons-Android-OTA.pck
+          "${{ steps.godot.outputs.godot_bin }}" --headless --path . --export-release "Android" "build/android/Omega-Squadrons.apk" 2>&1 | tee build/android/export.log
+          test -s "build/android/Omega-Squadrons.apk"
+          "${{ steps.android_sdk.outputs.apksigner }}" verify --verbose "build/android/Omega-Squadrons.apk"
+          "${{ steps.godot.outputs.godot_bin }}" --headless --path . --export-pack "Android" "release-out/Omega-Squadrons-Android-OTA.pck" 2>&1 | tee build/android/export_ota_pck.log
+          test -s "release-out/Omega-Squadrons-Android-OTA.pck"
+          ls -lh build/android/Omega-Squadrons.apk release-out/Omega-Squadrons-Android-OTA.pck
 
       - name: Package APK, Windows x64, and In-App OTA artifacts
         env:
@@ -286,14 +286,14 @@ jobs:
           ASSETS_HASH: ${{ steps.ota_hash.outputs.assets_hash }}
         run: |
           mkdir -p release-out
-          cp "build/android/Godot-Squadrons.apk" "release-out/Godot-Squadrons.apk"
-          cp "build/android/Godot-Squadrons.apk" "release-out/Godot-Squadrons-${APP_TAG}.apk"
+          cp "build/android/Omega-Squadrons.apk" "release-out/Omega-Squadrons.apk"
+          cp "build/android/Omega-Squadrons.apk" "release-out/Omega-Squadrons-${APP_TAG}.apk"
           python3 - <<'PY'
           import glob, hashlib, json, os, zipfile
 
-          out_zip = "release-out/Godot-Squadrons-Windows-x64.zip"
+          out_zip = "release-out/Omega-Squadrons-Windows-x64.zip"
           base_dir = "build/windows"
-          items = ["Godot-Squadrons.exe", "Godot-Squadrons.pck"]
+          items = ["Omega-Squadrons.exe", "Omega-Squadrons.pck"]
           for dll in sorted(glob.glob(os.path.join(base_dir, "*.dll"))):
               items.append(os.path.basename(dll))
           with zipfile.ZipFile(out_zip, "w", compression=zipfile.ZIP_DEFLATED, allowZip64=True) as zf:
@@ -326,34 +326,34 @@ jobs:
               "assetsHash": os.environ["ASSETS_HASH"],
               "platform": "android+windows",
               "renderer": "mobile-vulkan",
-              "apk": "Godot-Squadrons.apk",
-              "windowsZip": "Godot-Squadrons-Windows-x64.zip",
+              "apk": "Omega-Squadrons.apk",
+              "windowsZip": "Omega-Squadrons-Windows-x64.zip",
               "ota": {
-                  "codePatch": file_meta("Godot-Squadrons-Patch-Code.pck"),
-                  "androidFull": file_meta("Godot-Squadrons-Android-OTA.pck"),
-                  "windowsFull": file_meta("Godot-Squadrons-Windows-OTA.pck"),
+                  "codePatch": file_meta("Omega-Squadrons-Patch-Code.pck"),
+                  "androidFull": file_meta("Omega-Squadrons-Android-OTA.pck"),
+                  "windowsFull": file_meta("Omega-Squadrons-Windows-OTA.pck"),
               },
           }
-          with open("release-out/godot-squadrons-version.json", "w", encoding="utf-8", newline="\n") as wf:
+          with open("release-out/omega-squadrons-version.json", "w", encoding="utf-8", newline="\n") as wf:
               json.dump(manifest_ver, wf, indent=2)
               wf.write("\n")
           PY
-          test -s "release-out/Godot-Squadrons-Windows-x64.zip"
-          cp "release-out/Godot-Squadrons-Windows-x64.zip" "release-out/Godot-Squadrons-Windows-${APP_TAG}.zip"
+          test -s "release-out/Omega-Squadrons-Windows-x64.zip"
+          cp "release-out/Omega-Squadrons-Windows-x64.zip" "release-out/Omega-Squadrons-Windows-${APP_TAG}.zip"
           ls -lh release-out/
-          cat release-out/godot-squadrons-version.json
+          cat release-out/omega-squadrons-version.json
 
       - name: Upload Omega Squadrons APK and Windows x64 workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Godot-Squadrons-Installers
+          name: Omega-Squadrons-Installers
           path: |
-            release-out/Godot-Squadrons.apk
-            release-out/Godot-Squadrons-Windows-x64.zip
-            release-out/Godot-Squadrons-Patch-Code.pck
-            release-out/Godot-Squadrons-Android-OTA.pck
-            release-out/Godot-Squadrons-Windows-OTA.pck
-            release-out/godot-squadrons-version.json
+            release-out/Omega-Squadrons.apk
+            release-out/Omega-Squadrons-Windows-x64.zip
+            release-out/Omega-Squadrons-Patch-Code.pck
+            release-out/Omega-Squadrons-Android-OTA.pck
+            release-out/Omega-Squadrons-Windows-OTA.pck
+            release-out/omega-squadrons-version.json
           if-no-files-found: error
 
       - name: Publish GitHub Release in Luuke42/omegasquadrons
@@ -364,14 +364,14 @@ jobs:
         run: |
           NOTES="Automated Android Mobile Vulkan APK, Standalone Windows x64 PC App, and In-App Direct OTA (.pck) release for Omega Squadrons v${VERSION} (${TAG})."
           FILES=(
-            "release-out/Godot-Squadrons.apk"
-            "release-out/Godot-Squadrons-${TAG}.apk"
-            "release-out/Godot-Squadrons-Windows-x64.zip"
-            "release-out/Godot-Squadrons-Windows-${TAG}.zip"
-            "release-out/Godot-Squadrons-Patch-Code.pck"
-            "release-out/Godot-Squadrons-Android-OTA.pck"
-            "release-out/Godot-Squadrons-Windows-OTA.pck"
-            "release-out/godot-squadrons-version.json"
+            "release-out/Omega-Squadrons.apk"
+            "release-out/Omega-Squadrons-${TAG}.apk"
+            "release-out/Omega-Squadrons-Windows-x64.zip"
+            "release-out/Omega-Squadrons-Windows-${TAG}.zip"
+            "release-out/Omega-Squadrons-Patch-Code.pck"
+            "release-out/Omega-Squadrons-Android-OTA.pck"
+            "release-out/Omega-Squadrons-Windows-OTA.pck"
+            "release-out/omega-squadrons-version.json"
           )
           PUBLISHED=0
           for attempt in 1 2 3; do

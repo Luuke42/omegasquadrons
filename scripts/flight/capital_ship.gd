@@ -378,6 +378,9 @@ var _breach_anchors: Array[Vector3] = []
 var _breach_sites: Array[Dictionary] = []
 var _breach_t: float = 0.0
 var _last_dmg_frac: float = -1.0
+var _spawn_pos: Vector3 = Vector3.ZERO
+var _spawn_rot: Vector3 = Vector3.ZERO
+var _spawn_saved: bool = false
 
 static func _ensure_breach_resources() -> void:
 	if _furnace_shader == null:
@@ -1163,6 +1166,10 @@ func apply_hit(dmg: float, from_player: bool) -> void:
 func _start_death(by_player: bool) -> void:
 	if _dying:
 		return
+	if not _spawn_saved:
+		_spawn_pos = position
+		_spawn_rot = rotation
+		_spawn_saved = true
 	_dying = true
 	_death_t = 0.0
 	_death_boom_cd = 0.1
@@ -1178,6 +1185,10 @@ func _start_death(by_player: bool) -> void:
 		_vfx.spawn_explosion(global_position, 9.0, Color(1.0, 0.56, 0.14), true)
 
 func _process(delta: float) -> void:
+	if not _spawn_saved:
+		_spawn_pos = position
+		_spawn_rot = rotation
+		_spawn_saved = true
 	if not alive:
 		return
 	_update_breach_sites(delta)
@@ -1243,6 +1254,40 @@ func _process(delta: float) -> void:
 		_vfx.fire_bolt(orig, dir, 520.0, col, 2.2, 1.85, faction, 10.0, false)
 
 
+func respawn_reinforcement() -> void:
+	# Explorer Mode endless-battle reinforcement: restore flagship at spawn with hyperspace flash
+	if _spawn_saved:
+		position = _spawn_pos
+		rotation = _spawn_rot
+	_dying = false
+	_death_t = 0.0
+	_death_boom_cd = 0.0
+	_emp_t = 0.0
+	_shield_hit_flash = 0.0
+	_shield_regen_cd = 0.0
+	hp = max_hp
+	shields = max_shields
+	shields_up = (_total_shield_gens > 0 and max_shields > 0.01)
+	alive = true
+	visible = true
+	_last_dmg_frac = -1.0
+	for bs in _breach_sites:
+		var br: Node3D = bs.get("root", null) as Node3D
+		if br != null and is_instance_valid(br):
+			br.queue_free()
+	_breach_sites.clear()
+	hardpoints_left = 0
+	for s in _subsystems:
+		if s != null and is_instance_valid(s) and s.has_method("restore_part"):
+			s.call("restore_part")
+			hardpoints_left += 1
+	CollisionBaker.set_colliders_enabled(self, true)
+	_sync_hull_shield_overlay()
+	_sync_hull_damage_shader()
+	if _vfx != null:
+		_vfx.spawn_explosion(global_position, 6.5, Color(0.36, 0.88, 1.0), false)
+
+
 class _CapitalSubsystem extends Node3D:
 	var parent_cap: SquadronCapital = null
 	var vfx: SpaceVFX = null
@@ -1306,6 +1351,22 @@ class _CapitalSubsystem extends Node3D:
 		_spawn_wreckage()
 		if parent_cap != null and is_instance_valid(parent_cap):
 			parent_cap._on_sub_destroyed(self, from_player)
+
+	func restore_part() -> void:
+		alive = true
+		hp = max_hp
+		for m in target_meshes:
+			if m != null and is_instance_valid(m):
+				m.visible = true
+				CollisionBaker.set_colliders_enabled(m, true)
+		if _wreck_root != null and is_instance_valid(_wreck_root):
+			_wreck_root.queue_free()
+		_wreck_root = null
+		_smoke_nodes.clear()
+		_smoke_mats.clear()
+		_furnace_mats.clear()
+		_arc_node = null
+		_arc_mat = null
 
 	func _build_beveled_breach_collar(sc: float) -> ArrayMesh:
 		# 32-segment beveled scorched hull breach collar ring + deep recessed dark bulkhead pit
