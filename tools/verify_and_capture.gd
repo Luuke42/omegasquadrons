@@ -1423,7 +1423,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 
 	# 17. v0.10.0 / v0.11.0 / v0.17.0 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.23.5\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.23.6\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -3052,7 +3052,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	if upd30 != null and upd30.get_script() is GDScript:
 		upd_fb30 = str((upd30.get_script() as GDScript).get_script_constant_map().get("FALLBACK_VERSION", ""))
 	var th30: Array = cat.get("THEATERS")
-	if str(st.get("app_version")) != "0.23.5" or upd_fb30 != "0.23.5" or all_ships.size() != 82 or th30.size() != 26 or ost_count != 15:
+	if str(st.get("app_version")) != "0.23.6" or upd_fb30 != "0.23.6" or all_ships.size() != 82 or th30.size() != 26 or ost_count != 15:
 		push_error("SELFTEST: v0190 release integrity mismatch (app_ver=%s upd_fb=%s ships=%d theaters=%d classical=%d)" % [
 			str(st.get("app_version")), upd_fb30, all_ships.size(), th30.size(), ost_count
 		])
@@ -6168,7 +6168,49 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		push_error("SELFTEST: v0235 CI workflow missing 2 GiB GitHub Release asset guard for Windows-OTA.pck")
 		ok = false
 
-	print("SELFTEST_STATUS: ok=%s (48/48, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=26, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, v0234FiresprayLiveriesAtAt20DegSideGunsExegolAllEraHDTheaterCards, v0235FourAAACockpitsDelta7FiresprayUWingArc170, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	# 49. v0.23.6: Pooled Dynamic Blaster Bolt Illumination (salvo clustering, dark-map boost, mobile cap, zero leaks)
+	var vfx49_scr := ResourceLoader.load("res://scripts/vfx/space_vfx.gd") as GDScript
+	var vfx49 := vfx49_scr.new() as Node3D
+	root.add_child(vfx49)
+	if int(vfx49.call("get_bolt_light_pool_size")) != 24:
+		push_error("SELFTEST: v0236 SpaceVFX bolt light pool size mismatch (got=%d exp=24)" % int(vfx49.call("get_bolt_light_pool_size")))
+		ok = false
+	# Tight same-color quad salvo merges into 1 bright cluster + distinct green bolt creates 2nd cluster
+	for qi in range(4):
+		vfx49.call("fire_bolt", Vector3(float(qi) * 1.5, 0.0, 0.0), Vector3.FORWARD, 200.0, Color(1.0, 0.20, 0.14), 1.0, 1.0, "alliance", 0.0, true)
+	vfx49.call("fire_bolt", Vector3(32.0, 0.0, 0.0), Vector3.FORWARD, 200.0, Color(0.22, 1.0, 0.34), 1.5, 1.3, "empire", 0.0, false)
+	vfx49.call("_update_bolt_lights", null)
+	if int(vfx49.call("get_active_bolt_light_count")) != 2:
+		push_error("SELFTEST: v0236 salvo clustering mismatch (got=%d exp=2)" % int(vfx49.call("get_active_bolt_light_count")))
+		ok = false
+	var cfx49 := root.get_node_or_null("CinemaFX")
+	if cfx49 != null:
+		var prev_th49: String = str(cfx49.get("_active_theater"))
+		cfx49.set("_active_theater", "umbara")
+		vfx49.set("_bolt_dark_check_cd", 0.0)
+		vfx49.call("_refresh_bolt_dark_mul", 0.016)
+		var dark_m49: float = float(vfx49.call("get_bolt_dark_multiplier"))
+		cfx49.set("_active_theater", "scarif")
+		vfx49.set("_bolt_dark_check_cd", 0.0)
+		vfx49.call("_refresh_bolt_dark_mul", 0.016)
+		var day_m49: float = float(vfx49.call("get_bolt_dark_multiplier"))
+		cfx49.set("_active_theater", prev_th49)
+		if dark_m49 <= day_m49 + 0.35:
+			push_error("SELFTEST: v0236 dark theater boost too small (umbara=%.2f scarif=%.2f)" % [dark_m49, day_m49])
+			ok = false
+	# Verify mobile cap <= 8 active bolt lights when 16 spread bolts exist
+	var prev_mob49: bool = bool(st.get("mobile_preview_enabled"))
+	st.set("mobile_preview_enabled", true)
+	for bi49 in range(16):
+		vfx49.call("fire_bolt", Vector3(float(bi49) * 45.0, 40.0, -40.0), Vector3.FORWARD, 200.0, Color(0.24, 0.80, 1.0), 1.0, 1.0, "alliance", 0.0, false)
+	vfx49.call("_update_bolt_lights", null)
+	if int(vfx49.call("get_active_bolt_light_count")) > 8:
+		push_error("SELFTEST: v0236 mobile bolt light cap violated (got=%d max=8)" % int(vfx49.call("get_active_bolt_light_count")))
+		ok = false
+	st.set("mobile_preview_enabled", prev_mob49)
+	vfx49.queue_free()
+
+	print("SELFTEST_STATUS: ok=%s (49/49, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=26, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, v0234FiresprayLiveriesAtAt20DegSideGunsExegolAllEraHDTheaterCards, v0235FourAAACockpitsDelta7FiresprayUWingArc170, v0236DynamicBlasterBoltIllumination, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:

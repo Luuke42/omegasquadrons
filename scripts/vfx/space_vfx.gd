@@ -626,10 +626,18 @@ var _shard_shader: Shader = null
 var _shield_ripple_shader: Shader = null
 var _shield_ripples: Array[Dictionary] = []
 var _shield_ripple_cursor: int = 0
+var _bolt_lights: Array[OmniLight3D] = []
+var _active_bolt_lights: int = 0
+var _bolt_dark_mul: float = 1.45
+var _bolt_dark_check_cd: float = 0.0
 var _pyro_tex: Texture2D = null
 var _puff_tex: Texture2D = null
 const TORPEDO_TRAIL_MAX: int = 24
 const SHIELD_RIPPLE_POOL_SIZE: int = 16
+const BOLT_LIGHT_POOL_DESKTOP: int = 24
+const BOLT_LIGHT_POOL_MOBILE: int = 8
+const BOLT_LIGHT_MAX_DIST_DESKTOP: float = 480.0
+const BOLT_LIGHT_MAX_DIST_MOBILE: float = 290.0
 const MAX_EXPLOSIONS_DESKTOP: int = 34
 const MAX_EXPLOSIONS_MOBILE: int = 16
 const SHIELD_RIPPLE_SHADER_PATH: String = "res://assets/shaders/capital_shield_ripple.gdshader"
@@ -809,7 +817,191 @@ func _ready() -> void:
 	_comp_beam_shader = Shader.new()
 	_comp_beam_shader.code = COMP_BEAM_SHADER
 	_init_shield_ripple_pool()
+	_init_bolt_light_pool()
 	_ensure_vfx_textures()
+
+func _init_bolt_light_pool() -> void:
+	for ol_old in _bolt_lights:
+		if ol_old != null and is_instance_valid(ol_old):
+			ol_old.queue_free()
+	_bolt_lights.clear()
+	_active_bolt_lights = 0
+	for i in range(BOLT_LIGHT_POOL_DESKTOP):
+		var ol := OmniLight3D.new()
+		ol.name = "BlasterBoltLight_%d" % i
+		ol.shadow_enabled = false
+		ol.light_volumetric_fog_energy = 0.0
+		ol.light_indirect_energy = 0.0
+		ol.light_specular = 1.55
+		ol.omni_attenuation = 1.32
+		ol.omni_range = 60.0
+		ol.light_energy = 0.0
+		ol.visible = false
+		add_child(ol)
+		_bolt_lights.append(ol)
+
+func get_bolt_light_pool_size() -> int:
+	return _bolt_lights.size()
+
+func get_active_bolt_light_count() -> int:
+	return _active_bolt_lights
+
+func get_bolt_dark_multiplier() -> float:
+	return _bolt_dark_mul
+
+func _refresh_bolt_dark_mul(delta: float) -> void:
+	_bolt_dark_check_cd -= delta
+	if _bolt_dark_check_cd > 0.0:
+		return
+	_bolt_dark_check_cd = 0.45
+	var base_mul: float = 1.38
+	var tid: String = ""
+	var cfx := get_node_or_null("/root/CinemaFX")
+	if cfx != null and cfx.get("_active_theater") != null:
+		tid = str(cfx.get("_active_theater")).to_lower()
+	if tid in ["umbara", "exegol", "mandalore", "mustafar", "kamino", "sullust", "death_star", "death_star_2", "hoth_asteroids", "starkiller"]:
+		base_mul = 1.78
+	elif tid in ["coruscant", "endor", "yavin", "scarif_orbit", "geonosis_rings", "star_forge", "balmorra", "jade_moon", "bespin_sunset"]:
+		base_mul = 1.50
+	elif tid in ["scarif", "tatooine", "hoth", "geonosis", "bespin_day", "jakku", "mon_cala", "mon_calamari", "kessel", "corellia", "chandrila", "thyferra"]:
+		base_mul = 1.08
+	# Also adapt dynamically to actual scene key DirectionalLight3D energy (e.g. Starkiller drain or surface->orbit shift)
+	var parent_n: Node = get_parent()
+	if parent_n != null:
+		var max_sun_e: float = -1.0
+		for ch in parent_n.get_children():
+			if ch is DirectionalLight3D and (ch as DirectionalLight3D).visible:
+				max_sun_e = maxf(max_sun_e, (ch as DirectionalLight3D).light_energy)
+		if max_sun_e >= 0.0:
+			var sun_dark_bonus: float = clampf((2.45 - max_sun_e) * 0.24, 0.0, 0.42)
+			base_mul += sun_dark_bonus
+	_bolt_dark_mul = clampf(base_mul, 1.0, 2.15)
+
+func _update_bolt_lights(cam: Camera3D) -> void:
+	if _bolt_lights.is_empty():
+		_init_bolt_light_pool()
+	if _bolts.is_empty():
+		if _active_bolt_lights > 0:
+			for ol in _bolt_lights:
+				if ol != null and is_instance_valid(ol) and ol.visible:
+					ol.visible = false
+					ol.light_energy = 0.0
+			_active_bolt_lights = 0
+		return
+
+	var is_mob: bool = SquadronState.is_mobile_mode()
+	var max_slots: int = mini(BOLT_LIGHT_POOL_MOBILE if is_mob else BOLT_LIGHT_POOL_DESKTOP, _bolt_lights.size())
+	var max_dist: float = BOLT_LIGHT_MAX_DIST_MOBILE if is_mob else BOLT_LIGHT_MAX_DIST_DESKTOP
+	var has_cam: bool = (cam != null and is_instance_valid(cam))
+	var cam_pos: Vector3 = cam.global_position if has_cam else Vector3.ZERO
+	var cam_fwd: Vector3 = (-cam.global_transform.basis.z).normalized() if has_cam else Vector3.FORWARD
+
+	var cands: Array[Dictionary] = []
+	for b in _bolts:
+		var holder: Node3D = b["node"] as Node3D
+		if holder == null or not is_instance_valid(holder):
+			continue
+		var vel_v: Vector3 = b["vel"] as Vector3
+		var b_dir: Vector3 = vel_v.normalized() if vel_v.length_squared() > 0.0001 else (-holder.global_transform.basis.z)
+		var len_m: float = float(b.get("len_m", 36.0))
+		var len_mul: float = float(b.get("len_mul", 1.0))
+		var width_mul: float = float(b.get("width_mul", 1.0))
+		# Bolt mesh extends along holder -Z (0 to -len_m): place light at geometric midpoint of glowing plasma streak
+		var mid_pos: Vector3 = holder.global_position + b_dir * (len_m * 0.5)
+		var dist: float = cam_pos.distance_to(mid_pos)
+		if has_cam and dist > max_dist:
+			continue
+		var fwd_dot: float = 1.0
+		if has_cam and dist > 0.5:
+			fwd_dot = ((mid_pos - cam_pos) / dist).dot(cam_fwd)
+			if fwd_dot < -0.25 and dist > 95.0:
+				continue
+		var life_rem: float = float(b["life"])
+		var life_fade: float = clampf(life_rem / 0.28, 0.0, 1.0)
+		var view_w: float = clampf(fwd_dot * 0.65 + 0.58, 0.18, 1.25)
+		var heavy_w: float = 1.0 + clampf((len_mul - 1.0) * 0.48, 0.0, 1.25)
+		var player_w: float = 1.48 if bool(b["is_player"]) else 1.0
+		var score: float = (1000.0 / (dist + 22.0)) * view_w * heavy_w * player_w
+		cands.append({
+			"pos": mid_pos,
+			"col": b.get("col", Color(1.0, 0.24, 0.18)) as Color,
+			"len_mul": len_mul,
+			"width_mul": width_mul,
+			"dist": dist,
+			"life_fade": life_fade,
+			"score": score,
+		})
+
+	if cands.size() > 1:
+		cands.sort_custom(func(a: Dictionary, b_d: Dictionary) -> bool:
+			return float(a["score"]) > float(b_d["score"])
+		)
+
+	# Greedy spatial clustering merges tight dual/quad wing salvos of matching color into one richer light pool
+	var clusters: Array[Dictionary] = []
+	for c in cands:
+		var cpos: Vector3 = c["pos"] as Vector3
+		var ccol: Color = c["col"] as Color
+		var clen: float = float(c["len_mul"])
+		var cwid: float = float(c["width_mul"])
+		var cdist: float = float(c["dist"])
+		var clife: float = float(c["life_fade"])
+		var merge_r: float = 18.0 * maxf(1.0, clen * 0.55)
+		var merge_r2: float = merge_r * merge_r
+		var merged: bool = false
+		for cl in clusters:
+			var cl_col: Color = cl["col"] as Color
+			var col_diff: float = absf(ccol.r - cl_col.r) + absf(ccol.g - cl_col.g) + absf(ccol.b - cl_col.b)
+			if col_diff > 0.45:
+				continue
+			var cl_pos: Vector3 = cl["pos"] as Vector3
+			if cl_pos.distance_squared_to(cpos) <= merge_r2:
+				var cnt_prev: int = int(cl["count"])
+				var cnt_new: int = cnt_prev + 1
+				cl["pos"] = (cl_pos * float(cnt_prev) + cpos) / float(cnt_new)
+				cl["count"] = cnt_new
+				cl["len_mul"] = maxf(float(cl["len_mul"]), clen)
+				cl["width_mul"] = maxf(float(cl["width_mul"]), cwid)
+				cl["dist"] = minf(float(cl["dist"]), cdist)
+				cl["life_fade"] = maxf(float(cl["life_fade"]), clife)
+				merged = true
+				break
+		if not merged and clusters.size() < max_slots:
+			clusters.append({
+				"pos": cpos,
+				"col": ccol,
+				"len_mul": clen,
+				"width_mul": cwid,
+				"dist": cdist,
+				"life_fade": clife,
+				"count": 1,
+			})
+
+	var dark_range_mul: float = lerpf(1.0, 1.26, clampf((_bolt_dark_mul - 1.0) / 0.85, 0.0, 1.0))
+	var active_n: int = clusters.size()
+	for idx in range(_bolt_lights.size()):
+		var ol: OmniLight3D = _bolt_lights[idx]
+		if ol == null or not is_instance_valid(ol):
+			continue
+		if idx < active_n:
+			var cl: Dictionary = clusters[idx]
+			var cnt_f: float = float(mini(int(cl["count"]), 4) - 1)
+			var salvo_boost: float = 1.0 + cnt_f * 0.28
+			var heavy_scale: float = clampf(0.84 + float(cl["len_mul"]) * 0.28 + float(cl["width_mul"]) * 0.14, 1.0, 2.40)
+			var dist_fade: float = 1.0
+			if has_cam:
+				dist_fade = clampf(1.0 - maxf(0.0, float(cl["dist"]) - max_dist * 0.68) / maxf(1.0, max_dist * 0.32), 0.0, 1.0)
+			var energy_val: float = clampf(9.6 * heavy_scale * salvo_boost * _bolt_dark_mul * dist_fade * float(cl["life_fade"]), 0.0, 34.0)
+			var range_val: float = clampf(58.0 * heavy_scale * (1.0 + cnt_f * 0.09) * dark_range_mul, 46.0, 160.0)
+			ol.global_position = cl["pos"] as Vector3
+			ol.light_color = (cl["col"] as Color).lerp(Color(1.0, 0.98, 0.94), 0.04)
+			ol.omni_range = range_val
+			ol.light_energy = energy_val
+			ol.visible = energy_val > 0.05
+		elif ol.visible:
+			ol.visible = false
+			ol.light_energy = 0.0
+	_active_bolt_lights = active_n
 
 func _init_shield_ripple_pool() -> void:
 	if _shield_ripple_shader == null:
@@ -937,11 +1129,17 @@ func fire_bolt(origin: Vector3, dir: Vector3, speed: float, col: Color, length_m
 	holder.add_child(core)
 
 	add_child(holder)
+	var bolt_life: float = 3.4 if homing_target != null else 2.4
 	_bolts.append({
 		"node": holder,
 		"vel": n_dir * speed,
 		"speed": speed,
-		"life": 3.4 if homing_target != null else 2.4,
+		"col": col,
+		"len_m": 36.0 * maxf(0.25, length_mul),
+		"len_mul": maxf(0.25, length_mul),
+		"width_mul": maxf(0.25, width_mul),
+		"life": bolt_life,
+		"max_life": bolt_life,
 		"faction": faction,
 		"damage": damage,
 		"is_player": is_player,
@@ -1081,8 +1279,10 @@ func fire_torpedo(origin: Vector3, dir: Vector3, speed: float, col: Color, facti
 
 	var ol := OmniLight3D.new()
 	ol.light_color = col
-	ol.light_energy = 5.5
-	ol.omni_range = 38.0
+	ol.light_energy = 7.5 * _bolt_dark_mul
+	ol.omni_range = 52.0
+	ol.omni_attenuation = 1.25
+	ol.light_specular = 1.35
 	ol.light_volumetric_fog_energy = 0.0
 	holder.add_child(ol)
 
@@ -1679,6 +1879,7 @@ func _find_best_projectile_hit(p0: Vector3, p1: Vector3, fwd_dir: Vector3, proj_
 	return {"target": best_t, "hit_pos": best_pt, "hit_normal": best_nrm}
 
 func _process(delta: float) -> void:
+	_refresh_bolt_dark_mul(delta)
 	for i in range(_bolts.size() - 1, -1, -1):
 		var b: Dictionary = _bolts[i]
 		b["life"] = float(b["life"]) - delta
@@ -1749,6 +1950,7 @@ func _process(delta: float) -> void:
 
 	# Update dedicated 3D proton / concussion torpedoes & curved exhaust wake ribbons
 	var cam := get_viewport().get_camera_3d()
+	_update_bolt_lights(cam)
 	var cam_pos := cam.global_position if cam != null else Vector3(0.0, 120.0, 500.0)
 	for i in range(_torpedoes.size() - 1, -1, -1):
 		var tp: Dictionary = _torpedoes[i]
