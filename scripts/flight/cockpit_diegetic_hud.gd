@@ -6,17 +6,21 @@ extends Node3D
 # heading-relative radar, target lock, fire-link, and 3 Ability Cooldowns directly
 # inside each ship's unique 3D cockpit via a single throttled (~20 Hz) SubViewport.
 #
-# 7 Native Physical *-HUD UV-Atlas Modes (14 cockpit GLBs, ZERO floating panels):
-#   - "awing_native": awing.glb, vwing.glb (A-wing_cockpit-HUD 10-screen atlas)
-#   - "n1_native":    n1.glb (A-wing_cockpit-HUD material name, Naboo 8-screen atlas)
-#   - "xwing_native": starfighter.glb, arc170.glb, ewing.glb, z95.glb (16-cluster atlas)
-#   - "tie_native":   tie_interceptor.glb, tie_bomber.glb, tie_phantom.glb (7-8 cluster atlas)
-#   - "ywing_native": ywing.glb, uwing.glb (11-cluster atlas)
-#   - "bwing_native": firespray.glb (B-wing_cockpit-HUD 14-cluster atlas)
-#   - "laat_native":  laat.glb (LAAT_cockpit-HUD 8-display Republic Gunship tandem atlas)
+# 11 Native Physical *-HUD UV-Atlas Modes (15 cockpit GLBs, ZERO floating panels):
+#   - "awing_native":     awing.glb, vwing.glb (A-wing_cockpit-HUD 10-screen atlas)
+#   - "n1_native":        n1.glb (A-wing_cockpit-HUD material name, Naboo 8-screen atlas)
+#   - "xwing_native":     starfighter.glb, ewing.glb, z95.glb (16-cluster atlas)
+#   - "tie_native":       tie_interceptor.glb, tie_bomber.glb, tie_phantom.glb (7-8 cluster atlas)
+#   - "ywing_native":     ywing.glb (11-cluster atlas)
+#   - "bwing_native":     legacy B-wing_cockpit-HUD fallback
+#   - "laat_native":      laat.glb (LAAT_cockpit-HUD 8-display Republic Gunship tandem atlas)
+#   - "delta7_native":    delta7.glb (Delta7_cockpit-HUD Episode II arched holo + curved blue bays)
+#   - "firespray_native": firespray.glb (Firespray_cockpit-HUD Battlefront hooded crimson dome + stalk)
+#   - "uwing_native":     uwing.glb (Uwing_cockpit-HUD Squadrons emerald dual-ring MFD + radar box)
+#   - "arc170_native":    arc170.glb (Arc170_cockpit-HUD Battlefront II 3-panel cyan + twin stalk dials)
 #
-# 8 Bespoke Recessed Console Layouts ("cockpit_custom", 9 non-HUD cockpit GLBs):
-#   - "falcon", "bwing", "lambda", "eta2" (frameless), "delta7", "snowspeeder",
+# 7 Bespoke Recessed Console Layouts ("cockpit_custom", 8 non-HUD cockpit GLBs):
+#   - "falcon", "bwing", "lambda", "eta2" (frameless), "snowspeeder",
 #     "cloud_car" (single vertical amber panel), "v19" (single large tilted Republic MFD)
 #
 # Strictly 7-bit ASCII. Zero trick-name or combo overlays.
@@ -118,14 +122,20 @@ func _detect_native_mode(glb_path: String, targets: Array[Dictionary]) -> String
 		return "n1_native"
 	if ("cockpits/awing.glb" in glb_low) or ("cockpits/vwing.glb" in glb_low):
 		return "awing_native"
-	if ("cockpits/starfighter.glb" in glb_low) or ("cockpits/arc170.glb" in glb_low) or ("cockpits/ewing.glb" in glb_low) or ("cockpits/z95.glb" in glb_low):
+	if "cockpits/delta7.glb" in glb_low:
+		return "delta7_native"
+	if "cockpits/firespray.glb" in glb_low:
+		return "firespray_native"
+	if "cockpits/uwing.glb" in glb_low:
+		return "uwing_native"
+	if "cockpits/arc170.glb" in glb_low:
+		return "arc170_native"
+	if ("cockpits/starfighter.glb" in glb_low) or ("cockpits/ewing.glb" in glb_low) or ("cockpits/z95.glb" in glb_low):
 		return "xwing_native"
 	if ("cockpits/tie_interceptor.glb" in glb_low) or ("cockpits/tie_bomber.glb" in glb_low) or ("cockpits/tie_phantom.glb" in glb_low):
 		return "tie_native"
-	if ("cockpits/ywing.glb" in glb_low) or ("cockpits/uwing.glb" in glb_low):
+	if "cockpits/ywing.glb" in glb_low:
 		return "ywing_native"
-	if "cockpits/firespray.glb" in glb_low:
-		return "bwing_native"
 	if "cockpits/laat.glb" in glb_low:
 		return "laat_native"
 	# Fallback by matched material name if another GLB carries a *-HUD surface
@@ -134,6 +144,14 @@ func _detect_native_mode(glb_path: String, targets: Array[Dictionary]) -> String
 		if sm == null:
 			continue
 		var mlow: String = sm.resource_name.to_lower()
+		if "delta7" in mlow:
+			return "delta7_native"
+		if "firespray" in mlow:
+			return "firespray_native"
+		if "uwing" in mlow:
+			return "uwing_native"
+		if "arc170" in mlow:
+			return "arc170_native"
 		if "laat" in mlow:
 			return "laat_native"
 		if "x-wing" in mlow:
@@ -529,7 +547,11 @@ func _classify_silhouette(p_ship_id: String) -> String:
 		return "freighter"
 	if sid == "laat":
 		return "laat"
-	if sid in ["lambda", "sentinel_shuttle", "nu_shuttle", "t6_shuttle", "cis_shuttle", "uwing", "gauntlet", "mist_hunter", "assault_gunboat", "missile_boat"]:
+	if sid in ["firespray", "firespray_boba"]:
+		return "firespray"
+	if sid == "uwing":
+		return "uwing"
+	if sid in ["lambda", "sentinel_shuttle", "nu_shuttle", "t6_shuttle", "cis_shuttle", "gauntlet", "mist_hunter", "assault_gunboat", "missile_boat"]:
 		return "shuttle"
 	if sid in ["ywing", "btlb_ywing", "bwing", "snowspeeder", "cloud_car"]:
 		return "ywing"
@@ -692,6 +714,14 @@ class _DiegeticCanvas extends Control:
 				_draw_bwing_native(font)
 			"laat_native":
 				_draw_laat_native(font)
+			"delta7_native":
+				_draw_delta7_native(font)
+			"firespray_native":
+				_draw_firespray_native(font)
+			"arc170_native":
+				_draw_arc170_native(font)
+			"uwing_native":
+				_draw_uwing_native(font)
 			_:
 				if owner_hud._layout_id == "cloud_car":
 					_draw_cloud_car_vertical(font)
@@ -999,6 +1029,54 @@ class _DiegeticCanvas extends Control:
 			draw_line(c + Vector2(-4.5 * sx, -38.0 * sy), c + Vector2(-4.5 * sx, -47.0 * sy), accent, 1.6, true)
 			draw_line(c + Vector2(4.5 * sx, -38.0 * sy), c + Vector2(4.5 * sx, -47.0 * sy), accent, 1.6, true)
 			_draw_ellipse_arc(c + Vector2(0.0, -14.0 * sy), 5.0 * sx, 11.0 * sy, 0.0, TAU, 14, accent, 1.3)
+		elif sil_type == "firespray":
+			# Top-down Firespray-31 / Slave I wireframe: oval hull bell + elongated tail keel + side stabilizer stubs
+			_draw_ellipse_fill(c + Vector2(0.0, 12.0 * sy), 24.0 * sx, 22.0 * sy, 22, fill_col)
+			_draw_ellipse_arc(c + Vector2(0.0, 12.0 * sy), 24.0 * sx, 22.0 * sy, 0.0, TAU, 22, hull_col, 2.0)
+			var keel := PackedVector2Array([
+				c + Vector2(-7.0 * sx, -42.0 * sy),
+				c + Vector2(7.0 * sx, -42.0 * sy),
+				c + Vector2(11.0 * sx, 16.0 * sy),
+				c + Vector2(-11.0 * sx, 16.0 * sy),
+			])
+			draw_colored_polygon(keel, fill_col)
+			keel.append(keel[0])
+			draw_polyline(keel, hull_col, 2.0, true)
+			draw_line(c + Vector2(-34.0 * sx, 12.0 * sy), c + Vector2(-22.0 * sx, 12.0 * sy), accent, 2.6, true)
+			draw_line(c + Vector2(22.0 * sx, 12.0 * sy), c + Vector2(34.0 * sx, 12.0 * sy), accent, 2.6, true)
+			_draw_ellipse_arc(c + Vector2(0.0, 12.0 * sy), 9.0 * sx, 11.0 * sy, 0.0, TAU, 16, accent, 1.5)
+		elif sil_type == "uwing":
+			# Top-down UT-60D U-Wing wireframe: wide armored crew cabin + iconic twin forward-swept blade wings
+			var ubody := PackedVector2Array([
+				c + Vector2(-9.0 * sx, -18.0 * sy),
+				c + Vector2(9.0 * sx, -18.0 * sy),
+				c + Vector2(16.0 * sx, 12.0 * sy),
+				c + Vector2(14.0 * sx, 34.0 * sy),
+				c + Vector2(-14.0 * sx, 34.0 * sy),
+				c + Vector2(-16.0 * sx, 12.0 * sy),
+			])
+			draw_colored_polygon(ubody, fill_col)
+			ubody.append(ubody[0])
+			draw_polyline(ubody, hull_col, 2.0, true)
+			var uwl := PackedVector2Array([
+				c + Vector2(-14.0 * sx, 16.0 * sy),
+				c + Vector2(-34.0 * sx, -38.0 * sy),
+				c + Vector2(-24.0 * sx, -42.0 * sy),
+				c + Vector2(-10.0 * sx, 2.0 * sy),
+			])
+			var uwr := PackedVector2Array([
+				c + Vector2(14.0 * sx, 16.0 * sy),
+				c + Vector2(34.0 * sx, -38.0 * sy),
+				c + Vector2(24.0 * sx, -42.0 * sy),
+				c + Vector2(10.0 * sx, 2.0 * sy),
+			])
+			draw_colored_polygon(uwl, fill_col)
+			draw_colored_polygon(uwr, fill_col)
+			uwl.append(uwl[0])
+			uwr.append(uwr[0])
+			draw_polyline(uwl, hull_col, 1.8, true)
+			draw_polyline(uwr, hull_col, 1.8, true)
+			_draw_ellipse_arc(c + Vector2(0.0, -4.0 * sy), 6.0 * sx, 9.0 * sy, 0.0, TAU, 14, accent, 1.4)
 		elif sil_type == "delta":
 			var delta_p := PackedVector2Array([
 				c + Vector2(0.0, -44.0 * sy),
@@ -1791,6 +1869,504 @@ class _DiegeticCanvas extends Control:
 			var py_b: float = 378.0 + float(pi / 2) * 38.0
 			draw_rect(Rect2(px_b, py_b, 38.0, 28.0), pad_cols[pi], true)
 			draw_rect(Rect2(px_b, py_b, 38.0, 28.0), WHITE_HI, false, 1.2)
+
+	# =========================================================================
+	# NATIVE 8: delta7_native (delta7.glb) - Episode II Jedi Starfighter 8-display atlas
+	# Exact pixel rects matching build_delta7_cockpit_v0235.py:
+	#   S_ARCH_MAIN(8,8,252,384), S_LEFT_BAY(264,8,504,128), S_RIGHT_BAY(264,140,504,260),
+	#   S_LEFT_DIAL(264,272,376,384), S_RIGHT_DIAL(392,272,504,384),
+	#   S_LEFT_SUB(8,396,164,504), S_RIGHT_SUB(176,396,332,504), S_RIGHT_MFD(344,396,504,504)
+	# =========================================================================
+	func _draw_delta7_native(font: Font) -> void:
+		var t: float = owner_hud._anim_time
+		var hull_col: Color = _hull_color(owner_hud._hull_f)
+		var shd_col: Color = _shield_color(owner_hud._shield_f, t)
+		var heat_col: Color = _heat_color(owner_hud._heat_f, owner_hud._overheated, t)
+		var holo_cyn := Color(0.32, 0.88, 1.0, 1.0)
+		var holo_blue := Color(0.16, 0.56, 1.0, 1.0)
+		var holo_dim := Color(0.08, 0.34, 0.58, 0.88)
+		var ep2_pink := Color(1.0, 0.16, 0.42, 1.0)
+		var ep2_red := Color(1.0, 0.24, 0.18, 1.0)
+		var spd_col: Color = WHITE_HI if owner_hud._boosting else holo_cyn
+		var shd_pct: int = roundi(owner_hud._shield_f * 100.0)
+		var hul_pct: int = roundi(owner_hud._hull_f * 100.0)
+		var spd_pct: int = roundi(owner_hud._speed_f * 100.0)
+		var heat_pct: int = roundi(owner_hud._heat_f * 100.0)
+		var alert: Dictionary = _active_alert(t)
+		var amsg: String = str(alert["msg"])
+
+		_draw_bg_grid(512.0, 512.0, Color(0.008, 0.020, 0.042, 1.0), Color(0.02, 0.08, 0.16, 0.22))
+
+		# 1. S_ARCH_MAIN (8..252, 8..384): Episode II Obi-Wan Arched Holographic Targeting Screen
+		draw_rect(Rect2(8.0, 8.0, 244.0, 376.0), Color(0.010, 0.032, 0.068, 1.0), true)
+		# Luminous holographic cyan glass edge rim along arch silhouette
+		var arch_c := Vector2(130.0, 122.0)
+		_draw_ellipse_arc(arch_c, 92.0, 92.0, 0.0, TAU, 40, holo_blue, 3.2)
+		_draw_ellipse_arc(arch_c, 80.0, 80.0, 0.0, TAU, 36, holo_cyn, 1.8)
+		# Notched Episode II targeting gear ticks around upper ring
+		for ti in range(12):
+			var ta: float = float(ti) * (TAU / 12.0) + t * 0.22
+			var p0 := arch_c + Vector2(cos(ta) * 76.0, sin(ta) * 76.0)
+			var p1 := arch_c + Vector2(cos(ta) * 90.0, sin(ta) * 90.0)
+			draw_line(p0, p1, holo_cyn, 2.2, true)
+		_draw_radar_scope(arch_c, 68.0, 68.0, holo_cyn, holo_cyn)
+		draw_string(font, Vector2(60.0, 74.0), "DELTA-7B", HORIZONTAL_ALIGNMENT_CENTER, 140, 11, WHITE_HI)
+		# Mid Aurebesh-style red/cyan telemetry banner (Ref 2!)
+		draw_rect(Rect2(20.0, 222.0, 102.0, 16.0), Color(0.18, 0.03, 0.06, 0.85), true)
+		draw_string(font, Vector2(24.0, 234.0), "TGT %02d | %s" % [owner_hud._enemy_count, owner_hud._fire_link.left(4)], HORIZONTAL_ALIGNMENT_LEFT, 96, 10, ep2_pink)
+		draw_rect(Rect2(138.0, 222.0, 102.0, 16.0), Color(0.04, 0.14, 0.24, 0.85), true)
+		draw_string(font, Vector2(140.0, 234.0), "SHD %3d%%" % shd_pct, HORIZONTAL_ALIGNMENT_RIGHT, 96, 10, holo_cyn)
+		# Lower-Left Iconic Crimson-Pink Scanner Ring (Target Lock / Weapon Heat, Ref 2!)
+		var lsc := Vector2(68.0, 292.0)
+		_draw_ellipse_fill(lsc, 42.0, 42.0, 28, Color(0.18, 0.02, 0.07, 0.88))
+		_draw_seg_shield_ring(lsc, 40.0, 40.0, maxf(0.15, owner_hud._lock_progress if owner_hud._lock_progress > 0.02 else (1.0 - owner_hud._heat_f)), ep2_pink, Color(0.28, 0.05, 0.12, 0.55), 4.6)
+		_draw_ellipse_arc(lsc, 28.0, 28.0, 0.0, TAU, 24, Color(1.0, 0.42, 0.58, 0.80), 1.4)
+		_draw_lock_reticle(lsc, 20.0, ep2_pink, font)
+		# Center Holographic Waveform Equalizer Bars
+		for wi in range(7):
+			var wx: float = 114.0 + float(wi) * 5.0
+			var wh: float = 10.0 + 26.0 * absf(sin(t * 5.2 + float(wi) * 0.85 + owner_hud._speed_f * 3.0))
+			draw_rect(Rect2(wx, 292.0 - wh * 0.5, 3.0, wh), holo_cyn if wi % 2 == 0 else ep2_pink, true)
+		# Lower-Right Iconic Cyan Delta-7 Ship Vitals Scanner Ring (Ref 2!)
+		var rsc := Vector2(192.0, 292.0)
+		_draw_ellipse_fill(rsc, 42.0, 42.0, 28, Color(0.02, 0.09, 0.16, 0.90))
+		_draw_seg_shield_ring(rsc, 40.0, 40.0, owner_hud._shield_f, shd_col, Color(0.06, 0.22, 0.34, 0.50), 4.6)
+		_draw_wireframe_silhouette(rsc, 0.68, 0.68, hull_col, holo_cyn, "delta")
+		# Bottom Notched 20-Segment Bright Cyan Footer Bar (exact Ref 2/3 signature!)
+		draw_rect(Rect2(24.0, 344.0, 212.0, 32.0), Color(0.02, 0.09, 0.18, 0.95), true)
+		draw_rect(Rect2(24.0, 344.0, 212.0, 32.0), holo_cyn, false, 1.8)
+		_draw_seg_hbar(32.0, 350.0, 196.0, 20.0, 16, owner_hud._speed_f, spd_col, Color(0.05, 0.18, 0.28, 0.85))
+
+		# 2. S_LEFT_BAY (264..504, 8..128): Curved Blue Systems / Abilities Panel
+		_draw_screen_box(266.0, 10.0, 502.0, 126.0, Color(0.010, 0.032, 0.072, 1.0), holo_blue, holo_cyn, 8.0)
+		draw_string(font, Vector2(274.0, 26.0), "JEDI SYSTEMS", HORIZONTAL_ALIGNMENT_LEFT, 130, 11, holo_cyn)
+		draw_string(font, Vector2(416.0, 26.0), "WPN %d%%" % heat_pct, HORIZONTAL_ALIGNMENT_RIGHT, 78, 10, heat_col)
+		_draw_ability_rows(274.0, 32.0, 220.0, 88.0, font, 11, 10, true)
+
+		# 3. S_RIGHT_BAY (264..504, 140..260): Curved Blue Vitals & Nav Panel
+		_draw_screen_box(266.0, 142.0, 502.0, 258.0, Color(0.010, 0.032, 0.072, 1.0), holo_blue, holo_cyn, 8.0)
+		draw_string(font, Vector2(274.0, 158.0), "NAV / VITALS", HORIZONTAL_ALIGNMENT_LEFT, 120, 11, holo_cyn)
+		var d7_alt: String = owner_hud._alt_text if not owner_hud._alt_text.is_empty() else "ORBITAL"
+		draw_string(font, Vector2(396.0, 158.0), d7_alt.left(10), HORIZONTAL_ALIGNMENT_RIGHT, 98, 10, AMBER_HI)
+		draw_string(font, Vector2(274.0, 182.0), "SHD %3d%%" % shd_pct, HORIZONTAL_ALIGNMENT_LEFT, 74, 10, shd_col)
+		_draw_seg_hbar(346.0, 171.0, 148.0, 13.0, 10, owner_hud._shield_f, shd_col, holo_dim)
+		draw_string(font, Vector2(274.0, 208.0), "HUL %3d%%" % hul_pct, HORIZONTAL_ALIGNMENT_LEFT, 74, 10, hull_col)
+		_draw_seg_hbar(346.0, 197.0, 148.0, 13.0, 10, owner_hud._hull_f, hull_col, holo_dim)
+		draw_string(font, Vector2(274.0, 234.0), "SPD %3d%%" % spd_pct, HORIZONTAL_ALIGNMENT_LEFT, 74, 10, spd_col)
+		_draw_seg_hbar(346.0, 223.0, 148.0, 13.0, 10, owner_hud._speed_f, spd_col, holo_dim)
+
+		# 4. S_LEFT_DIAL (264..376, 272..384): Episode II Glowing Red-Ring Dial inside Blue Halo (Weapon Heat)
+		var ld_c := Vector2(320.0, 328.0)
+		_draw_ellipse_fill(ld_c, 53.0, 53.0, 32, Color(0.012, 0.028, 0.062, 1.0))
+		_draw_ellipse_arc(ld_c, 50.0, 50.0, 0.0, TAU, 32, holo_blue, 3.0)
+		_draw_analog_dial_val(ld_c, 42.0, owner_hud._heat_f, ep2_red if owner_hud._heat_f > 0.45 else AMBER_HI, "WPN", "OVH" if owner_hud._overheated else "%d%%" % heat_pct, font, ep2_red)
+
+		# 5. S_RIGHT_DIAL (392..504, 272..384): Episode II Glowing Red-Ring Dial inside Blue Halo (Speed / Boost)
+		var rd_c := Vector2(448.0, 328.0)
+		_draw_ellipse_fill(rd_c, 53.0, 53.0, 32, Color(0.012, 0.028, 0.062, 1.0))
+		_draw_ellipse_arc(rd_c, 50.0, 50.0, 0.0, TAU, 32, holo_blue, 3.0)
+		_draw_analog_dial_val(rd_c, 42.0, owner_hud._speed_f, WHITE_HI if owner_hud._boosting else ep2_red, "BST" if owner_hud._boosting else "SPD", "%d%%" % spd_pct, font, ep2_red)
+
+		# 6. S_LEFT_SUB (8..164, 396..504): Lower-Left Blue Power Balance Sub-Display
+		_draw_screen_box(10.0, 398.0, 162.0, 502.0, Color(0.010, 0.028, 0.062, 1.0), holo_blue, holo_cyn, 6.0)
+		draw_string(font, Vector2(18.0, 416.0), "PWR / LINK", HORIZONTAL_ALIGNMENT_LEFT, 82, 10, holo_cyn)
+		draw_string(font, Vector2(102.0, 416.0), owner_hud._fire_link.left(5), HORIZONTAL_ALIGNMENT_RIGHT, 52, 10, AMBER_HI)
+		draw_string(font, Vector2(18.0, 442.0), "BST", HORIZONTAL_ALIGNMENT_LEFT, 32, 10, GREEN_HI)
+		_draw_seg_hbar(52.0, 432.0, 102.0, 12.0, 8, 1.0 if owner_hud._boosting else owner_hud._boost_f, WHITE_HI if owner_hud._boosting else GREEN_HI, holo_dim)
+		draw_string(font, Vector2(18.0, 468.0), "WPN", HORIZONTAL_ALIGNMENT_LEFT, 32, 10, heat_col)
+		_draw_seg_hbar(52.0, 458.0, 102.0, 12.0, 8, owner_hud._heat_f, heat_col, holo_dim)
+		draw_string(font, Vector2(18.0, 492.0), "ENG %d%%" % spd_pct, HORIZONTAL_ALIGNMENT_CENTER, 136, 10, holo_cyn)
+
+		# 7. S_RIGHT_SUB (176..332, 396..504): Lower-Right R4-P17 Astromech Link Sub-Display
+		_draw_screen_box(178.0, 398.0, 330.0, 502.0, Color(0.010, 0.028, 0.062, 1.0), holo_blue, holo_cyn, 6.0)
+		draw_string(font, Vector2(186.0, 416.0), "R4-P17 LINK", HORIZONTAL_ALIGNMENT_CENTER, 136, 11, holo_cyn)
+		var r4_msg: String = amsg if not amsg.is_empty() else ("LOCKED" if owner_hud._lock_progress >= 1.0 else "ASTROMECH OK")
+		var r4_col: Color = alert["col"] if not amsg.is_empty() else (ep2_red if owner_hud._lock_progress >= 1.0 else GREEN_HI)
+		draw_rect(Rect2(188.0, 428.0, 132.0, 26.0), Color(0.02, 0.09, 0.16, 0.90), true)
+		draw_rect(Rect2(188.0, 428.0, 132.0, 26.0), r4_col, false, 1.4)
+		draw_string(font, Vector2(188.0, 446.0), r4_msg.left(13), HORIZONTAL_ALIGNMENT_CENTER, 132, 11, r4_col)
+		draw_string(font, Vector2(186.0, 480.0), "HOSTILES: %02d" % owner_hud._enemy_count, HORIZONTAL_ALIGNMENT_CENTER, 136, 11, ep2_red if owner_hud._enemy_count > 0 else holo_cyn)
+
+		# 8. S_RIGHT_MFD (344..504, 396..504): Starboard Orange-Bezel Swing-Arm Tactical Grid (Ref 1!)
+		_draw_screen_box(346.0, 398.0, 502.0, 502.0, Color(0.010, 0.044, 0.056, 1.0), Color(0.14, 0.72, 0.68, 0.92), AMBER_HI, 7.0, 18.0)
+		draw_rect(Rect2(348.0, 400.0, 152.0, 18.0), Color(0.06, 0.28, 0.30, 0.92), true)
+		draw_string(font, Vector2(350.0, 413.0), "TACTICAL GRID", HORIZONTAL_ALIGNMENT_CENTER, 148, 10, AMBER_HI)
+		_draw_ability_tiles(352.0, 424.0, 144.0, 44.0, font, 10, 4.0)
+		draw_string(font, Vector2(352.0, 490.0), "HUL %d%%  SHD %d%%" % [hul_pct, shd_pct], HORIZONTAL_ALIGNMENT_CENTER, 144, 10, holo_cyn)
+
+	# =========================================================================
+	# NATIVE 9: firespray_native (firespray.glb) - DICE Battlefront Slave I 15-surface atlas
+	# Exact pixel rects matching build_firespray_cockpit_v0235.py:
+	#   main_radar(16,16,196,196), vitals_scope(208,16,368,176), drum_scope(376,16,504,144),
+	#   left_matrix(376,154,504,250), top_heat_bar(16,206,256,266), attitude_dial(264,186,368,290),
+	#   upper_right_dial(16,278,112,374), mid_right_gauge(122,278,218,374),
+	#   seismic_tile_dome(228,300,324,376), seismic_tile_subdash(334,300,418,376),
+	#   subdash_status(428,264,504,376), led_bar_1..4(y=392..496)
+	# =========================================================================
+	func _draw_firespray_native(font: Font) -> void:
+		var t: float = owner_hud._anim_time
+		var crim_hi := Color(1.0, 0.28, 0.10, 1.0)
+		var crim_mid := Color(0.84, 0.18, 0.06, 1.0)
+		var crim_dim := Color(0.32, 0.07, 0.03, 0.85)
+		var amb_hi := Color(1.0, 0.56, 0.14, 1.0)
+		var led_grn := Color(0.24, 0.96, 0.36, 1.0)
+		var crt_bg := Color(0.018, 0.008, 0.006, 1.0)
+		var hull_col: Color = amb_hi if owner_hud._hull_f > 0.35 else crim_hi
+		var shd_pct: int = roundi(owner_hud._shield_f * 100.0)
+		var hul_pct: int = roundi(owner_hud._hull_f * 100.0)
+		var spd_pct: int = roundi(owner_hud._speed_f * 100.0)
+		var heat_pct: int = roundi(owner_hud._heat_f * 100.0)
+		var alert: Dictionary = _active_alert(t)
+		var amsg: String = str(alert["msg"])
+
+		_draw_bg_grid(512.0, 512.0, Color(0.012, 0.006, 0.005, 1.0), Color(0.10, 0.02, 0.01, 0.18))
+
+		# 1. main_radar (16..196, 16..196): Center Large Circular Crimson Targeting Lattice & Radar
+		var mc := Vector2(106.0, 106.0)
+		_draw_ellipse_fill(mc, 88.0, 88.0, 36, crt_bg)
+		_draw_ellipse_arc(mc, 84.0, 84.0, 0.0, TAU, 36, crim_hi, 3.0)
+		_draw_ellipse_arc(mc, 62.0, 62.0, 0.0, TAU, 32, crim_dim, 1.4)
+		# Iconic Slave I vertical ladder targeting lattice (Ref 1!)
+		draw_line(mc + Vector2(-8.0, -52.0), mc + Vector2(-8.0, 52.0), crim_hi, 2.0, true)
+		draw_line(mc + Vector2(8.0, -52.0), mc + Vector2(8.0, 52.0), crim_hi, 2.0, true)
+		draw_line(mc + Vector2(-24.0, -52.0), mc + Vector2(24.0, -52.0), amb_hi, 2.4, true)
+		draw_line(mc + Vector2(-24.0, 52.0), mc + Vector2(24.0, 52.0), amb_hi, 2.4, true)
+		for ri in range(-4, 5):
+			var ry: float = mc.y + float(ri) * 11.0
+			draw_line(Vector2(mc.x - 14.0, ry), Vector2(mc.x + 14.0, ry), crim_mid, 1.2, true)
+		_draw_radar_scope(mc, 76.0, 76.0, crim_hi, amb_hi)
+
+		# 2. vitals_scope (208..368, 16..176): Lower-Left Crimson Shield Ring & Firespray Wireframe
+		var vc := Vector2(288.0, 96.0)
+		_draw_ellipse_fill(vc, 78.0, 78.0, 36, crt_bg)
+		_draw_seg_shield_ring(vc, 70.0, 70.0, owner_hud._shield_f, crim_hi, crim_dim, 7.5)
+		_draw_ellipse_arc(vc, 56.0, 56.0, 0.0, TAU, 28, amb_hi, 1.5)
+		_draw_wireframe_silhouette(vc, 1.02, 0.96, hull_col, amb_hi, "firespray")
+		draw_string(font, Vector2(236.0, 152.0), "SHD %d%%" % shd_pct, HORIZONTAL_ALIGNMENT_CENTER, 104, 11, amb_hi)
+
+		# 3. drum_scope (376..504, 16..144): Left Cantilevered Circular Drum Crosshair Scope
+		var dc := Vector2(440.0, 80.0)
+		_draw_ellipse_fill(dc, 62.0, 62.0, 32, crt_bg)
+		_draw_ellipse_arc(dc, 58.0, 58.0, 0.0, TAU, 32, crim_hi, 2.8)
+		_draw_ellipse_arc(dc, 40.0, 40.0, 0.0, TAU, 28, amb_hi, 1.6)
+		draw_line(dc + Vector2(-54.0, 0.0), dc + Vector2(54.0, 0.0), crim_mid, 1.5, true)
+		draw_line(dc + Vector2(0.0, -54.0), dc + Vector2(0.0, 54.0), crim_mid, 1.5, true)
+		for ti in range(-3, 4):
+			if ti != 0:
+				var off: float = float(ti) * 14.0
+				draw_line(dc + Vector2(off, -5.0), dc + Vector2(off, 5.0), amb_hi, 1.6, true)
+				draw_line(dc + Vector2(-5.0, off), dc + Vector2(5.0, off), amb_hi, 1.6, true)
+		_draw_lock_reticle(dc, 30.0, amb_hi if owner_hud._lock_progress < 1.0 else crim_hi, font)
+
+		# 4. left_matrix (376..504, 154..250): Outer-Left Angled Amber Tactical Matrix (3 Abilities)
+		_draw_screen_box(378.0, 156.0, 502.0, 248.0, Color(0.042, 0.014, 0.006, 1.0), crim_mid, amb_hi, 6.0, 16.0)
+		draw_string(font, Vector2(382.0, 171.0), "ORDNANCE", HORIZONTAL_ALIGNMENT_CENTER, 116, 10, amb_hi)
+		_draw_ability_rows(382.0, 176.0, 116.0, 68.0, font, 10, 9, false)
+
+		# 5. top_heat_bar (16..256, 206..266): Top-Center Wide Crimson-Orange Weapon Heat Strip
+		_draw_screen_box(18.0, 208.0, 254.0, 264.0, crt_bg, crim_mid, crim_hi, 6.0)
+		draw_string(font, Vector2(26.0, 224.0), "LASER HEAT", HORIZONTAL_ALIGNMENT_LEFT, 96, 10, amb_hi)
+		draw_string(font, Vector2(130.0, 224.0), "OVERHEAT!" if owner_hud._overheated else "%d%% | %s" % [heat_pct, owner_hud._fire_link.left(4)], HORIZONTAL_ALIGNMENT_RIGHT, 116, 10, crim_hi)
+		_draw_seg_hbar(26.0, 232.0, 220.0, 22.0, 16, owner_hud._heat_f, crim_hi if owner_hud._heat_f > 0.55 else amb_hi, crim_dim)
+
+		# 6. attitude_dial (264..368, 186..290): Upper-Left Small Circular Speed/Attitude Dial
+		_draw_analog_dial_val(Vector2(316.0, 238.0), 47.0, owner_hud._speed_f, amb_hi if not owner_hud._boosting else WHITE_HI, "SPD", "%d%%" % spd_pct, font, crim_hi)
+
+		# 7. upper_right_dial (16..112, 278..374): Upper-Right Small Crimson Ring Dial (Boost)
+		_draw_analog_dial_val(Vector2(64.0, 326.0), 43.0, 1.0 if owner_hud._boosting else owner_hud._boost_f, WHITE_HI if owner_hud._boosting else crim_hi, "BST", "%d%%" % roundi(owner_hud._boost_f * 100.0), font, crim_hi)
+
+		# 8. mid_right_gauge (122..218, 278..374): Mid-Right Iconic Ribbed Diagonal Crimson Gauge
+		var mrc := Vector2(170.0, 326.0)
+		_draw_ellipse_fill(mrc, 45.0, 45.0, 28, crt_bg)
+		_draw_ellipse_arc(mrc, 43.0, 43.0, 0.0, TAU, 28, crim_hi, 3.0)
+		for si in range(-4, 5):
+			var off_s: float = float(si) * 7.5
+			var lit: bool = float(si + 4) / 8.0 <= maxf(0.25, owner_hud._heat_f)
+			var col_s: Color = amb_hi if (lit and owner_hud._heat_f > 0.55) else (crim_hi if lit else crim_dim)
+			draw_line(mrc + Vector2(-24.0, off_s - 10.0), mrc + Vector2(24.0, off_s + 10.0), col_s, 3.2, true)
+
+		# 9. seismic_tile_dome (228..324, 300..376) & seismic_tile_subdash (334..418, 300..376)
+		var seis_rdy: bool = owner_hud._cds[2] <= 0.05
+		var seis_col: Color = amb_hi if seis_rdy else crim_dim
+		var seis_rects: Array[Rect2] = [Rect2(230.0, 302.0, 92.0, 72.0), Rect2(336.0, 302.0, 80.0, 72.0)]
+		for sr: Rect2 in seis_rects:
+			_draw_screen_box(sr.position.x, sr.position.y, sr.position.x + sr.size.x, sr.position.y + sr.size.y, Color(0.05, 0.016, 0.006, 1.0), crim_mid, seis_col, 5.0)
+			var sc: Vector2 = sr.get_center()
+			draw_line(sc + Vector2(-22.0, -14.0), sc + Vector2(22.0, 14.0), seis_col, 3.4, true)
+			_draw_ellipse_arc(sc, 16.0, 16.0, 0.0, TAU, 18, seis_col, 2.0)
+			draw_string(font, Vector2(sr.position.x + 2.0, sr.position.y + sr.size.y - 6.0), "SEISMIC" if seis_rdy else "LOAD", HORIZONTAL_ALIGNMENT_CENTER, int(sr.size.x - 4.0), 9, seis_col)
+
+		# 10. subdash_status (428..504, 264..376): Lower Sub-Dash Vertical Telemetry Strip
+		_draw_screen_box(430.0, 266.0, 502.0, 374.0, crt_bg, crim_mid, amb_hi, 5.0)
+		draw_string(font, Vector2(432.0, 286.0), "TGT", HORIZONTAL_ALIGNMENT_CENTER, 68, 10, amb_hi)
+		draw_string(font, Vector2(432.0, 312.0), "%02d" % owner_hud._enemy_count, HORIZONTAL_ALIGNMENT_CENTER, 68, 20, crim_hi)
+		draw_string(font, Vector2(432.0, 338.0), "HUL %d%%" % hul_pct, HORIZONTAL_ALIGNMENT_CENTER, 68, 10, hull_col)
+		if not amsg.is_empty():
+			draw_string(font, Vector2(432.0, 362.0), amsg.left(7), HORIZONTAL_ALIGNMENT_CENTER, 68, 10, crim_hi)
+
+		# 11. led_bar_1..4: Bottom Louvered Micro-LED Windows (Ref 1 authentic green/amber/red!)
+		_draw_screen_box(18.0, 394.0, 222.0, 436.0, crt_bg, crim_dim, led_grn, 4.0)
+		_draw_seg_hbar(26.0, 404.0, 188.0, 22.0, 10, owner_hud._shield_f, led_grn if owner_hud._shield_f > 0.30 else amb_hi, Color(0.05, 0.14, 0.06, 0.8))
+		_draw_screen_box(238.0, 394.0, 362.0, 436.0, crt_bg, crim_dim, led_grn, 4.0)
+		_draw_seg_hbar(246.0, 404.0, 108.0, 22.0, 6, owner_hud._hull_f, led_grn if owner_hud._hull_f > 0.35 else crim_hi, Color(0.05, 0.14, 0.06, 0.8))
+		_draw_screen_box(378.0, 394.0, 494.0, 436.0, crt_bg, crim_dim, crim_hi, 4.0)
+		_draw_seg_hbar(386.0, 404.0, 100.0, 22.0, 5, owner_hud._heat_f, crim_hi, crim_dim)
+		_draw_screen_box(18.0, 452.0, 222.0, 494.0, crt_bg, crim_dim, led_grn, 4.0)
+		_draw_seg_hbar(26.0, 462.0, 188.0, 22.0, 10, owner_hud._speed_f, led_grn if not owner_hud._boosting else amb_hi, Color(0.05, 0.14, 0.06, 0.8))
+
+	# =========================================================================
+	# NATIVE 10: arc170_native (arc170.glb) - Battlefront II ARC-170 12-display atlas
+	# Exact pixel rects matching build_arc170_cockpit_v0235.py:
+	#   LEFT_MONITOR(8,8,248,158), RIGHT_MONITOR(264,8,504,158),
+	#   TOP_ARCH_SCOPE(8,170,248,250), LOWER_GRID(264,170,504,250),
+	#   CENTER_RADAR(8,264,168,424), GAUGE_LEFT(182,264,294,376),
+	#   GAUGE_RIGHT(308,264,420,376), LED_STRIP(434,264,504,376),
+	#   DIAL_SPEED(182,392,286,496), DIAL_SHIELD(302,392,406,496),
+	#   MICRO_LEFT(8,436,82,504), MICRO_RIGHT(98,436,166,504)
+	# =========================================================================
+	func _draw_arc170_native(font: Font) -> void:
+		var t: float = owner_hud._anim_time
+		var hull_col: Color = _hull_color(owner_hud._hull_f)
+		var shd_col: Color = _shield_color(owner_hud._shield_f, t)
+		var heat_col: Color = _heat_color(owner_hud._heat_f, owner_hud._overheated, t)
+		var ice_cyn := Color(0.30, 0.94, 1.0, 1.0)
+		var ice_dim := Color(0.10, 0.42, 0.58, 0.88)
+		var teal_hi := Color(0.24, 0.96, 0.72, 1.0)
+		var spd_col: Color = WHITE_HI if owner_hud._boosting else ice_cyn
+		var shd_pct: int = roundi(owner_hud._shield_f * 100.0)
+		var hul_pct: int = roundi(owner_hud._hull_f * 100.0)
+		var spd_pct: int = roundi(owner_hud._speed_f * 100.0)
+		var heat_pct: int = roundi(owner_hud._heat_f * 100.0)
+		var alert: Dictionary = _active_alert(t)
+		var amsg: String = str(alert["msg"])
+
+		_draw_bg_grid(512.0, 512.0, Color(0.008, 0.022, 0.038, 1.0), Color(0.02, 0.08, 0.14, 0.20))
+
+		# 1. LEFT_MONITOR (8..248, 8..158): Wide Left Angled Cyan Oscilloscope + Shield/Hull Column
+		_draw_screen_box(10.0, 10.0, 246.0, 156.0, Color(0.010, 0.032, 0.056, 1.0), ice_dim, ice_cyn, 8.0, 16.0)
+		draw_string(font, Vector2(18.0, 25.0), "SHD %d%%" % shd_pct, HORIZONTAL_ALIGNMENT_LEFT, 82, 10, shd_col)
+		draw_string(font, Vector2(150.0, 25.0), "HUL %d%%" % hul_pct, HORIZONTAL_ALIGNMENT_RIGHT, 88, 10, hull_col)
+		_draw_seg_vbar(18.0, 34.0, 18.0, 112.0, 9, owner_hud._shield_f, shd_col, GRID_COL)
+		_draw_seg_vbar(42.0, 34.0, 16.0, 112.0, 9, owner_hud._hull_f, hull_col, GRID_COL)
+		# Iconic Battlefront II live cyan oscilloscope waveform inside circular crosshair
+		var lc := Vector2(150.0, 88.0)
+		_draw_ellipse_arc(lc, 54.0, 54.0, 0.0, TAU, 32, ice_dim, 1.6)
+		draw_line(Vector2(68.0, 88.0), Vector2(236.0, 88.0), ice_dim, 1.2, true)
+		var amp_mod: float = 0.45 + 0.55 * owner_hud._speed_f + (0.25 if owner_hud._boosting else 0.0)
+		for wi in range(28):
+			var wx: float = 72.0 + float(wi) * 5.8
+			var env: float = sin(float(wi) / 27.0 * PI)
+			var wv: float = absf(sin(t * 7.5 + float(wi) * 0.62)) * 46.0 * env * amp_mod
+			draw_rect(Rect2(wx, 88.0 - wv, 3.2, wv * 2.0), WHITE_HI if wv > 26.0 else ice_cyn, true)
+
+		# 2. RIGHT_MONITOR (264..504, 8..158): Wide Right Angled Cyan S-Foil Vector + Abilities/Weapon
+		_draw_screen_box(266.0, 10.0, 502.0, 156.0, Color(0.010, 0.032, 0.056, 1.0), ice_dim, ice_cyn, 8.0, 16.0)
+		draw_string(font, Vector2(274.0, 25.0), "WPN %d%%" % heat_pct, HORIZONTAL_ALIGNMENT_LEFT, 86, 10, heat_col)
+		draw_string(font, Vector2(400.0, 25.0), owner_hud._fire_link.left(6), HORIZONTAL_ALIGNMENT_RIGHT, 94, 10, AMBER_HI)
+		_draw_seg_vbar(274.0, 34.0, 18.0, 112.0, 9, owner_hud._heat_f, heat_col, GRID_COL, RED_HI)
+		var rc := Vector2(362.0, 88.0)
+		_draw_ellipse_arc(rc, 48.0, 48.0, 0.0, TAU, 28, ice_dim, 1.6)
+		_draw_wireframe_silhouette(rc, 0.92, 0.92, hull_col, ice_cyn, "xwing")
+		_draw_ability_rows(418.0, 34.0, 78.0, 114.0, font, 10, 9, false)
+
+		# 3. TOP_ARCH_SCOPE (8..248, 170..250): Top Arched Hood Teal Horizon Radar + Amber Blocks
+		_draw_screen_box(10.0, 172.0, 246.0, 248.0, Color(0.008, 0.028, 0.034, 1.0), Color(0.14, 0.56, 0.48, 0.90), teal_hi, 6.0)
+		var tc := Vector2(128.0, 212.0)
+		_draw_radar_scope(tc, 34.0, 32.0, teal_hi, teal_hi)
+		draw_rect(Rect2(18.0, 182.0, 62.0, 24.0), Color(0.24, 0.16, 0.04, 0.92), true)
+		draw_rect(Rect2(18.0, 182.0, 62.0, 24.0), AMBER_HI, false, 1.4)
+		draw_string(font, Vector2(18.0, 199.0), "SPD %d%%" % spd_pct, HORIZONTAL_ALIGNMENT_CENTER, 62, 10, WHITE_HI)
+		draw_string(font, Vector2(18.0, 232.0), "TGT %02d" % owner_hud._enemy_count, HORIZONTAL_ALIGNMENT_CENTER, 62, 11, RED_HI if owner_hud._enemy_count > 0 else teal_hi)
+		draw_rect(Rect2(176.0, 182.0, 62.0, 24.0), Color(0.24, 0.16, 0.04, 0.92), true)
+		draw_rect(Rect2(176.0, 182.0, 62.0, 24.0), AMBER_HI, false, 1.4)
+		draw_string(font, Vector2(176.0, 199.0), owner_hud._fire_link.left(5), HORIZONTAL_ALIGNMENT_CENTER, 62, 10, WHITE_HI)
+		var a_alt: String = owner_hud._alt_text if not owner_hud._alt_text.is_empty() else "ORBITAL"
+		draw_string(font, Vector2(172.0, 232.0), a_alt.left(8), HORIZONTAL_ALIGNMENT_CENTER, 68, 10, ice_cyn)
+
+		# 4. LOWER_GRID (264..504, 170..250): Lower Wide Sloping Cyan Tactical Grid + Abilities
+		_draw_screen_box(266.0, 172.0, 502.0, 248.0, Color(0.010, 0.032, 0.056, 1.0), ice_dim, ice_cyn, 6.0, 14.0)
+		_draw_ability_tiles(274.0, 180.0, 220.0, 60.0, font, 12, 6.0)
+
+		# 5. CENTER_RADAR (8..168, 264..424): Recessed Square Blue-Cyan 10x10 Grid Radar + Amber Header
+		_draw_screen_box(10.0, 266.0, 166.0, 422.0, Color(0.010, 0.036, 0.068, 1.0), ice_cyn, ice_cyn, 7.0, 15.0)
+		draw_rect(Rect2(12.0, 268.0, 152.0, 18.0), Color(0.22, 0.14, 0.04, 0.92), true)
+		draw_string(font, Vector2(14.0, 281.0), amsg.left(14) if not amsg.is_empty() else "ARC-170 TRK-04", HORIZONTAL_ALIGNMENT_CENTER, 148, 10, alert["col"] if not amsg.is_empty() else AMBER_HI)
+		_draw_radar_scope(Vector2(88.0, 352.0), 60.0, 60.0, ice_cyn, WHITE_HI)
+
+		# 6. GAUGE_LEFT (182..294, 264..376): Left Stalk Circular Pop-Up Cyan Throttle/Boost Gauge
+		var gl_c := Vector2(238.0, 320.0)
+		_draw_ellipse_fill(gl_c, 54.0, 54.0, 32, Color(0.010, 0.030, 0.050, 1.0))
+		_draw_ellipse_arc(gl_c, 51.0, 51.0, 0.0, TAU, 32, ice_cyn, 2.8)
+		draw_line(gl_c + Vector2(-42.0, 0.0), gl_c + Vector2(42.0, 0.0), ice_cyn, 1.6, true)
+		for gi in range(-4, 5):
+			var gx: float = gl_c.x + float(gi) * 9.0
+			var gh: float = 8.0 + 16.0 * (1.0 - absf(float(gi)) / 5.0) * maxf(0.25, owner_hud._speed_f)
+			draw_line(Vector2(gx, gl_c.y - gh), Vector2(gx, gl_c.y + gh), WHITE_HI if gi == 0 else ice_cyn, 2.2, true)
+		draw_rect(Rect2(gl_c.x + 20.0, gl_c.y - 6.0, 16.0, 12.0), RED_HI if owner_hud._boosting else AMBER_HI, true)
+		draw_string(font, Vector2(gl_c.x - 36.0, gl_c.y + 30.0), "THR %d%%" % spd_pct, HORIZONTAL_ALIGNMENT_CENTER, 72, 10, spd_col)
+
+		# 7. GAUGE_RIGHT (308..420, 264..376): Right Stalk Circular Pop-Up Cyan Weapon/Lock Gauge
+		var gr_c := Vector2(364.0, 320.0)
+		_draw_ellipse_fill(gr_c, 54.0, 54.0, 32, Color(0.010, 0.030, 0.050, 1.0))
+		_draw_ellipse_arc(gr_c, 51.0, 51.0, 0.0, TAU, 32, ice_cyn, 2.8)
+		draw_line(gr_c + Vector2(-42.0, 0.0), gr_c + Vector2(42.0, 0.0), ice_cyn, 1.6, true)
+		for gi in range(-4, 5):
+			var gx: float = gr_c.x + float(gi) * 9.0
+			var gh: float = 7.0 + 17.0 * (1.0 - absf(float(gi)) / 5.0) * maxf(0.25, owner_hud._heat_f if owner_hud._heat_f > 0.1 else 0.5)
+			draw_line(Vector2(gx, gr_c.y - gh), Vector2(gx, gr_c.y + gh), heat_col if owner_hud._overheated else ice_cyn, 2.2, true)
+		draw_rect(Rect2(gr_c.x - 36.0, gr_c.y - 6.0, 16.0, 12.0), RED_HI if owner_hud._lock_progress >= 1.0 else (AMBER_HI if owner_hud._lock_progress > 0.02 else ice_dim), true)
+		draw_string(font, Vector2(gr_c.x - 36.0, gr_c.y + 30.0), "LOCK" if owner_hud._lock_progress >= 1.0 else "WPN %d%%" % heat_pct, HORIZONTAL_ALIGNMENT_CENTER, 72, 10, RED_HI if owner_hud._lock_progress >= 1.0 else heat_col)
+
+		# 8. LED_STRIP (434..504, 264..376): Far-Right 2x6 Glowing Amber/Gold LED Column
+		_draw_screen_box(436.0, 266.0, 502.0, 374.0, Color(0.012, 0.020, 0.028, 1.0), ice_dim, AMBER_HI, 4.0)
+		for li in range(6):
+			var ly: float = 274.0 + float(li) * 16.0
+			var c_l: Color = AMBER_HI if li < roundi(owner_hud._shield_f * 6.0) else Color(0.14, 0.10, 0.04, 0.8)
+			var c_r: Color = GREEN_HI if li < roundi(owner_hud._hull_f * 6.0) else Color(0.06, 0.14, 0.08, 0.8)
+			draw_rect(Rect2(444.0, ly, 22.0, 11.0), c_l, true)
+			draw_rect(Rect2(472.0, ly, 22.0, 11.0), c_r, true)
+
+		# 9. DIAL_SPEED (182..286, 392..496) & DIAL_SHIELD (302..406, 392..496): Center Twin Circular Dials
+		_draw_analog_dial_val(Vector2(234.0, 444.0), 47.0, owner_hud._speed_f, spd_col, "SPD", "%d%%" % spd_pct, font, ice_cyn)
+		_draw_analog_dial_val(Vector2(354.0, 444.0), 47.0, owner_hud._shield_f, shd_col, "SHD", "%d%%" % shd_pct, font, ice_cyn)
+
+		# 10. MICRO_LEFT (8..82, 436..504) & MICRO_RIGHT (98..166, 436..504): Inner Angled Micro-Gauges
+		_draw_screen_box(10.0, 438.0, 80.0, 502.0, Color(0.010, 0.026, 0.046, 1.0), ice_dim, ice_cyn, 4.0)
+		_draw_lock_reticle(Vector2(45.0, 470.0), 22.0, ice_cyn, font)
+		var mrc_a := Vector2(132.0, 470.0)
+		_draw_ellipse_fill(mrc_a, 31.0, 31.0, 24, Color(0.012, 0.028, 0.048, 1.0))
+		_draw_ellipse_arc(mrc_a, 29.0, 29.0, 0.0, TAU, 24, ice_cyn, 2.2)
+		_draw_ellipse_arc(mrc_a, 22.0, 22.0, -PI * 0.5, 0.0, 12, RED_HI, 4.5)
+		_draw_ellipse_arc(mrc_a, 22.0, 22.0, 0.0, PI, 12, ice_cyn, 3.0)
+		draw_line(mrc_a + Vector2(-24.0, 0.0), mrc_a + Vector2(24.0, 0.0), WHITE_HI, 1.2, true)
+		draw_line(mrc_a + Vector2(0.0, -24.0), mrc_a + Vector2(0.0, 24.0), WHITE_HI, 1.2, true)
+
+	# =========================================================================
+	# NATIVE 11: uwing_native (uwing.glb) - Star Wars: Squadrons UT-60D 12-display atlas
+	# Exact pixel rects matching build_uwing_cockpit_v0235.py:
+	#   S_MAIN_MFD(8,8,304,200), S_RADAR(316,8,504,196), S_RED_LED_BAR(8,212,304,248),
+	#   S_ABILITIES(8,260,304,326), S_SPEED_BAR(316,208,384,388), S_RIGHT_GAUGE(396,208,504,316),
+	#   S_LEFT_LEDS(8,338,84,504), S_RIGHT_LEDS(94,338,170,504), S_RIGHT_TOP(182,338,304,392),
+	#   S_RIGHT_MAIN(182,402,384,504), S_RIGHT_RED_STRIP(396,328,504,356), S_SILL_PAD(396,368,504,504)
+	# =========================================================================
+	func _draw_uwing_native(font: Font) -> void:
+		var t: float = owner_hud._anim_time
+		var hull_col: Color = _hull_color(owner_hud._hull_f)
+		var shd_col: Color = _shield_color(owner_hud._shield_f, t)
+		var heat_col: Color = _heat_color(owner_hud._heat_f, owner_hud._overheated, t)
+		var em_bg := Color(0.024, 0.140, 0.032, 1.0)
+		var em_hi := Color(0.32, 0.98, 0.44, 1.0)
+		var em_mid := Color(0.18, 0.66, 0.24, 1.0)
+		var em_dim := Color(0.08, 0.34, 0.12, 0.90)
+		var lime_hi := Color(0.84, 1.0, 0.46, 1.0)
+		var ruby_hi := Color(1.0, 0.22, 0.14, 1.0)
+		var spd_col: Color = WHITE_HI if owner_hud._boosting else CYAN_HI
+		var shd_pct: int = roundi(owner_hud._shield_f * 100.0)
+		var hul_pct: int = roundi(owner_hud._hull_f * 100.0)
+		var spd_pct: int = roundi(owner_hud._speed_f * 100.0)
+		var heat_pct: int = roundi(owner_hud._heat_f * 100.0)
+		var alert: Dictionary = _active_alert(t)
+		var amsg: String = str(alert["msg"])
+
+		_draw_bg_grid(512.0, 512.0, Color(0.010, 0.018, 0.012, 1.0), Color(0.02, 0.06, 0.02, 0.22))
+
+		# 1. S_MAIN_MFD (8..304, 8..200): Iconic Squadrons Emerald-Green Dual-Ring Hull & Shield MFD (Ref 7!)
+		_draw_screen_box(10.0, 10.0, 302.0, 198.0, em_bg, em_mid, em_hi, 10.0, 22.0)
+		# Left Circle: U-Wing wireframe + segmented shield ring
+		var u_lc := Vector2(92.0, 96.0)
+		_draw_ellipse_fill(u_lc, 58.0, 58.0, 32, Color(0.014, 0.095, 0.022, 0.92))
+		_draw_seg_shield_ring(u_lc, 55.0, 55.0, owner_hud._shield_f, lime_hi if owner_hud._shield_f > 0.25 else ruby_hi, em_dim, 6.2)
+		_draw_wireframe_silhouette(u_lc, 0.88, 0.88, WHITE_HI, lime_hi, "uwing")
+		# Right Circle: Large Numeric Hull/Shield Ring ("100" like Ref 7!)
+		var u_rc := Vector2(220.0, 96.0)
+		_draw_ellipse_fill(u_rc, 58.0, 58.0, 32, Color(0.014, 0.095, 0.022, 0.92))
+		_draw_seg_shield_ring(u_rc, 55.0, 55.0, owner_hud._hull_f, WHITE_HI if owner_hud._hull_f > 0.35 else ruby_hi, em_dim, 6.2)
+		draw_string(font, Vector2(168.0, 106.0), "%d" % hul_pct, HORIZONTAL_ALIGNMENT_CENTER, 104, 28, WHITE_HI)
+		draw_string(font, Vector2(174.0, 128.0), "SHD %d%%" % shd_pct, HORIZONTAL_ALIGNMENT_CENTER, 92, 11, lime_hi)
+		# Bottom Emerald Telemetry Footer ("2194" style altitude/range & alert!)
+		var u_alt: String = owner_hud._alt_text if not owner_hud._alt_text.is_empty() else "ORBITAL"
+		var u_foot: String = amsg if not amsg.is_empty() else ("TGT %02d  |  %s  |  %s" % [owner_hud._enemy_count, u_alt.left(8), owner_hud._fire_link.left(4)])
+		draw_string(font, Vector2(18.0, 184.0), u_foot, HORIZONTAL_ALIGNMENT_CENTER, 276, 13, ruby_hi if not amsg.is_empty() else WHITE_HI)
+
+		# 2. S_RADAR (316..504, 8..196): Upper-Left Boxy Tactical Radar Crosshair Scope (Ref 6/7!)
+		_draw_screen_box(318.0, 10.0, 502.0, 194.0, Color(0.012, 0.020, 0.010, 1.0), Color(0.46, 0.44, 0.16, 0.90), AMBER_HI, 9.0)
+		_draw_radar_scope(Vector2(410.0, 102.0), 78.0, 78.0, Color(0.76, 0.74, 0.28, 1.0), em_hi)
+
+		# 3. S_RED_LED_BAR (8..304, 212..248): Upper Iconic 10-Segment Glowing Red Heat/Warning Strip!
+		draw_rect(Rect2(8.0, 212.0, 296.0, 36.0), Color(0.030, 0.008, 0.006, 1.0), true)
+		var lit_red: int = clampi(maxi(3, roundi(owner_hud._heat_f * 10.0)), 1, 10)
+		if owner_hud._overheated:
+			lit_red = 10
+		for ri in range(10):
+			var rx: float = 16.0 + float(ri) * 28.0
+			var on_c: Color = Color(1.0, 0.34, 0.24, 1.0) if ri < lit_red else Color(0.24, 0.04, 0.03, 0.85)
+			draw_rect(Rect2(rx, 220.0, 22.0, 20.0), on_c, true)
+			if ri < lit_red:
+				draw_rect(Rect2(rx + 4.0, 224.0, 14.0, 12.0), Color(1.0, 0.76, 0.68, 0.90), true)
+
+		# 4. S_ABILITIES (8..304, 260..326): 3 Backlit Ability/Ordnance Icon + Counter Tiles (Ref 7!)
+		draw_rect(Rect2(8.0, 260.0, 296.0, 66.0), Color(0.018, 0.022, 0.016, 1.0), true)
+		_draw_ability_tiles(12.0, 264.0, 288.0, 58.0, font, 12, 6.0)
+
+		# 5. S_SPEED_BAR (316..384, 208..388): Upper-Left Vertical Cyan/Amber Speed Bar + Numeric Speed
+		_draw_screen_box(318.0, 210.0, 382.0, 386.0, Color(0.010, 0.020, 0.026, 1.0), Color(0.26, 0.56, 0.52, 0.90), CYAN_HI, 6.0)
+		_draw_seg_vbar(328.0, 220.0, 44.0, 128.0, 10, owner_hud._speed_f, spd_col, Color(0.05, 0.14, 0.16, 0.85), AMBER_HI)
+		draw_string(font, Vector2(320.0, 376.0), "%3d" % spd_pct, HORIZONTAL_ALIGNMENT_CENTER, 60, 16, WHITE_HI if owner_hud._boosting else lime_hi)
+
+		# 6. S_RIGHT_GAUGE (396..504, 208..316): Attached Right Circular Green Status Dial (Ref 6/7!)
+		var rg_c := Vector2(450.0, 262.0)
+		_draw_ellipse_fill(rg_c, 52.0, 52.0, 32, Color(0.012, 0.044, 0.016, 1.0))
+		_draw_seg_shield_ring(rg_c, 48.0, 48.0, 1.0 if owner_hud._boosting else owner_hud._boost_f, em_hi, em_dim, 6.5)
+		_draw_ellipse_arc(rg_c, 34.0, 34.0, 0.0, TAU, 24, lime_hi, 1.8)
+		_draw_wireframe_silhouette(rg_c, 0.52, 0.52, WHITE_HI, em_hi, "uwing")
+
+		# 7. S_LEFT_LEDS (8..84, 338..504) & S_RIGHT_LEDS (94..170, 338..504): Twin Vertical Multicolor LED Columns
+		var led_rects: Array[Rect2] = [Rect2(10.0, 340.0, 72.0, 162.0), Rect2(96.0, 340.0, 72.0, 162.0)]
+		for lr_i in range(2):
+			var lr: Rect2 = led_rects[lr_i]
+			_draw_screen_box(lr.position.x, lr.position.y, lr.position.x + lr.size.x, lr.position.y + lr.size.y, Color(0.016, 0.020, 0.024, 1.0), Color(0.24, 0.30, 0.34, 0.90), CYAN_HI, 4.0)
+			for row in range(8):
+				var py: float = lr.position.y + 10.0 + float(row) * 18.0
+				var c_left: Color = CYAN_HI if row < 5 else (AMBER_HI if row == 5 else (ruby_hi if owner_hud._overheated else em_hi))
+				var c_right: Color = em_hi if row < roundi(owner_hud._shield_f * 6.0) else (AMBER_HI if row == 6 else ruby_hi)
+				if lr_i == 1 and row == int(fmod(t * 3.0, 8.0)):
+					c_left = WHITE_HI
+				draw_rect(Rect2(lr.position.x + 12.0, py, 18.0, 11.0), c_left, true)
+				draw_rect(Rect2(lr.position.x + 42.0, py, 18.0, 11.0), c_right, true)
+
+		# 8. S_RIGHT_TOP (182..304, 338..392): Right Console Upper Green Power Balance Monitor
+		_draw_screen_box(184.0, 340.0, 302.0, 390.0, Color(0.010, 0.044, 0.016, 1.0), em_mid, em_hi, 5.0)
+		draw_string(font, Vector2(190.0, 356.0), "ENG %d%%  WPN %d%%" % [spd_pct, heat_pct], HORIZONTAL_ALIGNMENT_CENTER, 106, 9, lime_hi)
+		_draw_seg_hbar(192.0, 364.0, 102.0, 18.0, 8, owner_hud._heat_f, heat_col, em_dim)
+
+		# 9. S_RIGHT_MAIN (182..384, 402..504): Right Console Angled Tactical Grid + Bottom Cyan Nav Strip
+		_draw_screen_box(184.0, 404.0, 382.0, 502.0, Color(0.016, 0.022, 0.012, 1.0), Color(0.46, 0.44, 0.16, 0.90), AMBER_HI, 6.0, 16.0)
+		draw_string(font, Vector2(192.0, 422.0), "UT-60D TACTICAL", HORIZONTAL_ALIGNMENT_LEFT, 120, 10, AMBER_HI)
+		draw_string(font, Vector2(316.0, 422.0), "TGT %02d" % owner_hud._enemy_count, HORIZONTAL_ALIGNMENT_RIGHT, 58, 10, ruby_hi if owner_hud._enemy_count > 0 else em_hi)
+		_draw_seg_hbar(192.0, 434.0, 182.0, 12.0, 10, owner_hud._shield_f, shd_col, em_dim)
+		_draw_seg_hbar(192.0, 452.0, 182.0, 12.0, 10, owner_hud._hull_f, hull_col, em_dim)
+		draw_rect(Rect2(190.0, 474.0, 186.0, 20.0), Color(0.04, 0.16, 0.22, 0.92), true)
+		draw_string(font, Vector2(192.0, 489.0), "LINK: %s  |  BST %d%%" % [owner_hud._fire_link.left(5), roundi(owner_hud._boost_f * 100.0)], HORIZONTAL_ALIGNMENT_CENTER, 182, 10, CYAN_HI)
+
+		# 10. S_RIGHT_RED_STRIP (396..504, 328..356): Right Console 6-Segment Red Bar
+		draw_rect(Rect2(396.0, 328.0, 108.0, 28.0), Color(0.03, 0.008, 0.006, 1.0), true)
+		_draw_seg_hbar(402.0, 334.0, 96.0, 16.0, 6, maxf(0.35, owner_hud._heat_f), ruby_hi, Color(0.22, 0.04, 0.03, 0.85))
+
+		# 11. S_SILL_PAD (396..504, 368..504): Lower-Left Armored Sill Backlit 2x3 Switch Keypad
+		_draw_screen_box(398.0, 370.0, 502.0, 502.0, Color(0.014, 0.022, 0.024, 1.0), em_mid, CYAN_HI, 5.0)
+		var u_pads: Array[Color] = [
+			CYAN_HI if owner_hud._shield_f > 0.25 else ruby_hi,
+			em_hi if owner_hud._hull_f > 0.35 else AMBER_HI,
+			AMBER_HI if owner_hud._cds[0] <= 0.05 else em_dim,
+			em_hi if owner_hud._cds[1] <= 0.05 else em_dim,
+			CYAN_HI if owner_hud._cds[2] <= 0.05 else em_dim,
+			ruby_hi if owner_hud._overheated else em_hi,
+		]
+		for pi in range(6):
+			var px_u: float = 408.0 + float(pi % 2) * 44.0
+			var py_u: float = 382.0 + float(pi / 2) * 38.0
+			draw_rect(Rect2(px_u, py_u, 38.0, 28.0), u_pads[pi], true)
+			draw_rect(Rect2(px_u, py_u, 38.0, 28.0), WHITE_HI, false, 1.2)
 
 	# =========================================================================
 	# CUSTOM 1: cloud_car (320x448 single tall vertical Bespin amber console)

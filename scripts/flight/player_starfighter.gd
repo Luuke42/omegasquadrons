@@ -2346,6 +2346,10 @@ func _setup_desktop_cockpit_lights() -> void:
 		dash_col = Color(1.0, 0.26, 0.16)
 	elif "laat" in sl:
 		dash_col = Color(0.95, 0.84, 0.72)
+	elif "firespray" in sl:
+		dash_col = Color(1.0, 0.56, 0.30)
+	elif "uwing" in sl:
+		dash_col = Color(0.76, 0.94, 0.82)
 	elif "tie" in sl or "lambda" in sl or "sentinel" in sl:
 		dash_col = Color(0.96, 0.42, 0.24)
 	var c_mask := _cockpit_layer()

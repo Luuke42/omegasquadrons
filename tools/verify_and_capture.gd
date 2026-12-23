@@ -1423,7 +1423,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 
 	# 17. v0.10.0 / v0.11.0 / v0.17.0 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.23.4\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.23.5\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -3052,7 +3052,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	if upd30 != null and upd30.get_script() is GDScript:
 		upd_fb30 = str((upd30.get_script() as GDScript).get_script_constant_map().get("FALLBACK_VERSION", ""))
 	var th30: Array = cat.get("THEATERS")
-	if str(st.get("app_version")) != "0.23.4" or upd_fb30 != "0.23.4" or all_ships.size() != 82 or th30.size() != 26 or ost_count != 15:
+	if str(st.get("app_version")) != "0.23.5" or upd_fb30 != "0.23.5" or all_ships.size() != 82 or th30.size() != 26 or ost_count != 15:
 		push_error("SELFTEST: v0190 release integrity mismatch (app_ver=%s upd_fb=%s ships=%d theaters=%d classical=%d)" % [
 			str(st.get("app_version")), upd_fb30, all_ships.size(), th30.size(), ost_count
 		])
@@ -3706,11 +3706,13 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		["vwing", "awing_native"],
 		["n1", "n1_native"],
 		["xwing", "xwing_native"],
-		["arc170", "xwing_native"],
+		["arc170", "arc170_native"],
 		["tie_interceptor", "tie_native"],
 		["tie_bomber", "tie_native"],
 		["ywing", "ywing_native"],
-		["firespray", "bwing_native"],
+		["uwing", "uwing_native"],
+		["firespray", "firespray_native"],
+		["delta7", "delta7_native"],
 		["laat", "laat_native"],
 	]
 	for nc34 in native_cases34:
@@ -3762,7 +3764,6 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		["eta2_anakin", "eta2", 3],
 		["bwing", "bwing", 3],
 		["lambda", "lambda", 3],
-		["delta7", "delta7", 3],
 	]
 	for cc34 in custom_cases34:
 		var sid34: String = str(cc34[0])
@@ -6134,7 +6135,40 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 				push_error("SELFTEST: v0234 theater card %s .import not lossless+mipmapped" % cp47)
 				ok = false
 
-	print("SELFTEST_STATUS: ok=%s (47/47, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=26, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, v0234FiresprayLiveriesAtAt20DegSideGunsExegolAllEraHDTheaterCards, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	# 48. v0.23.5: 4 Film-Reference AAA Cockpits (Delta-7, Firespray/Slave I, U-Wing, ARC-170)
+	#     with dedicated native *-HUD atlases, eye=ZERO/rot_y=0 alignment, PBR preservation & CI 2GiB release guard
+	var v235_cockpits: Array = [
+		["delta7", "delta7_native", "res://assets/fotg/cockpits/delta7.glb"],
+		["delta7b", "delta7_native", "res://assets/fotg/cockpits/delta7.glb"],
+		["firespray", "firespray_native", "res://assets/fotg/cockpits/firespray.glb"],
+		["firespray_boba", "firespray_native", "res://assets/fotg/cockpits/firespray.glb"],
+		["uwing", "uwing_native", "res://assets/fotg/cockpits/uwing.glb"],
+		["arc170", "arc170_native", "res://assets/fotg/cockpits/arc170.glb"],
+	]
+	var cat48 := root.get_node("ShipCatalog")
+	for vc48 in v235_cockpits:
+		var sid48: String = str(vc48[0])
+		var exp_m48: String = str(vc48[1])
+		var exp_glb48: String = str(vc48[2])
+		var csp48: Dictionary = cat48.call("get_cockpit_spec", sid48) as Dictionary
+		if str(csp48.get("glb", "")) != exp_glb48 or absf(float(csp48.get("rot_y", 180.0))) > 0.01 or (csp48.get("eye", Vector3.ONE) as Vector3).length() > 0.001:
+			push_error("SELFTEST: v0235 %s cockpit spec invalid (glb=%s rot_y=%s eye=%s)" % [sid48, str(csp48.get("glb", "")), str(csp48.get("rot_y", "")), str(csp48.get("eye", ""))])
+			ok = false
+		var ck48: Node3D = cat48.call("instantiate_cockpit", sid48) as Node3D
+		var dh48: Node3D = load("res://scripts/flight/cockpit_diegetic_hud.gd").new() as Node3D
+		ck48.add_child(dh48)
+		root.add_child(ck48)
+		dh48.call("setup", sid48, ck48, csp48)
+		if str(dh48.call("get_mode")) != exp_m48 or not bool(dh48.call("is_active")):
+			push_error("SELFTEST: v0235 %s diegetic HUD mode mismatch (got=%s exp=%s)" % [sid48, str(dh48.call("get_mode")), exp_m48])
+			ok = false
+		ck48.queue_free()
+	var wf48 := FileAccess.get_file_as_string("res://.github/workflows/godot-squadrons-apk.yml")
+	if not ("2097152000" in wf48):
+		push_error("SELFTEST: v0235 CI workflow missing 2 GiB GitHub Release asset guard for Windows-OTA.pck")
+		ok = false
+
+	print("SELFTEST_STATUS: ok=%s (48/48, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=26, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, v0234FiresprayLiveriesAtAt20DegSideGunsExegolAllEraHDTheaterCards, v0235FourAAACockpitsDelta7FiresprayUWingArc170, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:

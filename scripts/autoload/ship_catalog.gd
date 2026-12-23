@@ -453,11 +453,11 @@ const COCKPITS: Dictionary = {
 	"ywing": {"glb": "res://assets/fotg/cockpits/ywing.glb", "eye": Vector3(0.0, 0.02, 0.12), "accent": Color(1.0, 0.72, 0.28)},
 	"awing": {"glb": "res://assets/fotg/cockpits/awing.glb", "eye": Vector3(0.0, 0.015, 0.08), "rot_y": 180.0, "accent": Color(0.32, 0.88, 1.0)},
 	"bwing": {"glb": "res://assets/fotg/cockpits/bwing.glb", "eye": Vector3(0.0, 0.0, 0.14), "accent": Color(0.32, 0.88, 1.0)},
-	"uwing": {"glb": "res://assets/fotg/cockpits/uwing.glb", "eye": Vector3(0.0, 0.04, 0.10), "accent": Color(0.32, 0.88, 1.0)},
+	"uwing": {"glb": "res://assets/fotg/cockpits/uwing.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(0.28, 0.96, 0.54)},
 	"falcon": {"glb": "res://assets/fotg/cockpits/falcon.glb", "eye": Vector3(0.0, 0.06, 0.12), "accent": Color(0.32, 0.88, 1.0)},
 	"snowspeeder": {"glb": "res://assets/fotg/cockpits/snowspeeder.glb", "eye": Vector3(0.0, 0.02, 0.10), "accent": Color(1.0, 0.72, 0.28)},
 	"cloud_car": {"glb": "res://assets/fotg/cockpits/cloud_car.glb", "eye": Vector3(0.0, 0.02, 0.10), "accent": Color(1.0, 0.72, 0.28)},
-	"arc170": {"glb": "res://assets/fotg/cockpits/arc170.glb", "eye": Vector3(0.02, -0.02, 0.08), "accent": Color(0.32, 0.88, 1.0)},
+	"arc170": {"glb": "res://assets/fotg/cockpits/arc170.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(0.34, 0.92, 1.0)},
 	"n1": {"glb": "res://assets/fotg/cockpits/n1.glb", "eye": Vector3(0.0, 0.02, 0.10), "accent": Color(0.95, 0.82, 0.36)},
 	"laat": {"glb": "res://assets/fotg/cockpits/laat.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(0.98, 0.54, 0.22)},
 	"eta2_anakin": {"glb": "res://assets/fotg/cockpits/eta2_anakin.glb", "eye": Vector3(0.0, 0.02, 0.10), "accent": Color(0.32, 0.88, 1.0)},
@@ -470,10 +470,10 @@ const COCKPITS: Dictionary = {
 	"tie_bomber": {"glb": "res://assets/fotg/cockpits/tie_bomber.glb", "eye": Vector3(0.02, 0.02, 0.12), "accent": Color(1.0, 0.52, 0.22)},
 	"vulture": {"glb": "res://assets/fotg/cockpits/tie_phantom.glb", "eye": Vector3(0.0, 0.02, 0.12), "accent": Color(1.0, 0.34, 0.22)},
 	"tridroid": {"glb": "res://assets/fotg/cockpits/tie_phantom.glb", "eye": Vector3(0.0, 0.02, 0.12), "accent": Color(1.0, 0.34, 0.22)},
-	"gauntlet": {"glb": "res://assets/fotg/cockpits/uwing.glb", "eye": Vector3(0.0, 0.04, 0.10), "accent": Color(0.26, 0.84, 1.0)},
-	"firespray": {"glb": "res://assets/fotg/cockpits/firespray.glb", "eye": Vector3(0.0, 0.04, 0.12), "accent": Color(0.32, 0.82, 1.0)},
-	"firespray_boba": {"glb": "res://assets/fotg/cockpits/firespray.glb", "eye": Vector3(0.0, 0.04, 0.12), "accent": Color(1.0, 0.68, 0.28)},
-	"delta7": {"glb": "res://assets/fotg/cockpits/delta7.glb", "eye": Vector3(0.0, 0.02, 0.10), "accent": Color(0.32, 0.88, 1.0)},
+	"gauntlet": {"glb": "res://assets/fotg/cockpits/uwing.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(0.26, 0.84, 1.0)},
+	"firespray": {"glb": "res://assets/fotg/cockpits/firespray.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(1.0, 0.38, 0.18)},
+	"firespray_boba": {"glb": "res://assets/fotg/cockpits/firespray.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(1.0, 0.38, 0.18)},
+	"delta7": {"glb": "res://assets/fotg/cockpits/delta7.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(0.32, 0.88, 1.0)},
 	"btlb_ywing": {"glb": "res://assets/fotg/cockpits/ywing.glb", "eye": Vector3(0.0, 0.02, 0.12), "accent": Color(1.0, 0.72, 0.28)},
 	"z95": {"glb": "res://assets/fotg/cockpits/z95.glb", "eye": Vector3(0.02, -0.02, 0.14), "accent": Color(0.32, 0.88, 1.0)},
 	"ghost": {"glb": "res://assets/fotg/cockpits/falcon.glb", "eye": Vector3(0.0, 0.06, 0.12), "accent": Color(0.32, 0.88, 1.0)},
@@ -489,7 +489,7 @@ const COCKPITS: Dictionary = {
 	"tie_avenger": {"glb": "res://assets/fotg/cockpits/tie_interceptor.glb", "eye": Vector3(0.02, 0.02, 0.12), "accent": Color(1.0, 0.52, 0.22)},
 	"tie_advanced": {"glb": "res://assets/fotg/cockpits/tie_interceptor.glb", "eye": Vector3(0.02, 0.02, 0.12), "accent": Color(1.0, 0.42, 0.22)},
 	"sentinel_shuttle": {"glb": "res://assets/fotg/cockpits/lambda.glb", "eye": Vector3(0.0, 0.04, 0.10), "accent": Color(0.45, 0.88, 1.0)},
-	"delta7b": {"glb": "res://assets/fotg/cockpits/delta7.glb", "eye": Vector3(0.0, 0.02, 0.10), "accent": Color(0.32, 0.88, 1.0)},
+	"delta7b": {"glb": "res://assets/fotg/cockpits/delta7.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(0.32, 0.88, 1.0)},
 	"eta2_yoda": {"glb": "res://assets/fotg/cockpits/eta2_anakin.glb", "eye": Vector3(0.0, 0.02, 0.10), "accent": Color(0.38, 1.0, 0.58)},
 	"eta2_ahsoka": {"glb": "res://assets/fotg/cockpits/eta2_obiwan.glb", "eye": Vector3(0.0, 0.02, 0.10), "accent": Color(1.0, 0.42, 0.48)},
 	"eta2_mace": {"glb": "res://assets/fotg/cockpits/eta2_anakin.glb", "eye": Vector3(0.0, 0.02, 0.10), "accent": Color(0.76, 0.42, 1.0)},
@@ -499,8 +499,8 @@ const COCKPITS: Dictionary = {
 	"nantex": {"glb": "res://assets/fotg/cockpits/tie_phantom.glb", "eye": Vector3(0.0, 0.02, 0.12), "accent": Color(0.38, 1.0, 0.48)},
 	"cis_shuttle": {"glb": "res://assets/fotg/cockpits/lambda.glb", "eye": Vector3(0.0, 0.04, 0.10), "accent": Color(1.0, 0.36, 0.24)},
 	"belbullab22": {"glb": "res://assets/fotg/cockpits/tie_phantom.glb", "eye": Vector3(0.0, 0.02, 0.12), "accent": Color(1.0, 0.42, 0.22)},
-	"scimitar": {"glb": "res://assets/fotg/cockpits/firespray.glb", "eye": Vector3(0.0, 0.04, 0.12), "accent": Color(1.0, 0.28, 0.24)},
-	"t6_shuttle": {"glb": "res://assets/fotg/cockpits/uwing.glb", "eye": Vector3(0.0, 0.04, 0.10), "accent": Color(0.32, 0.88, 1.0)},
+	"scimitar": {"glb": "res://assets/fotg/cockpits/firespray.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(1.0, 0.28, 0.24)},
+	"t6_shuttle": {"glb": "res://assets/fotg/cockpits/uwing.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(0.32, 0.88, 1.0)},
 	"naboo_cruiser": {"glb": "res://assets/fotg/cockpits/n1.glb", "eye": Vector3(0.0, 0.02, 0.10), "accent": Color(0.95, 0.84, 0.38)},
 	"nu_shuttle": {"glb": "res://assets/fotg/cockpits/lambda.glb", "eye": Vector3(0.0, 0.04, 0.10), "accent": Color(0.32, 0.88, 1.0)},
 	"moldycrow": {"glb": "res://assets/fotg/cockpits/falcon.glb", "eye": Vector3(0.0, 0.05, 0.12), "accent": Color(1.0, 0.72, 0.28)},
@@ -513,22 +513,22 @@ const COCKPITS: Dictionary = {
 	"tie_reaper": {"glb": "res://assets/fotg/cockpits/tie_bomber.glb", "eye": Vector3(0.02, 0.02, 0.12), "accent": Color(1.0, 0.42, 0.24)},
 	"assault_gunboat": {"glb": "res://assets/fotg/cockpits/lambda.glb", "eye": Vector3(0.0, 0.04, 0.10), "accent": Color(0.36, 0.88, 1.0)},
 	"missile_boat": {"glb": "res://assets/fotg/cockpits/lambda.glb", "eye": Vector3(0.0, 0.04, 0.10), "accent": Color(1.0, 0.56, 0.24)},
-	"vt49": {"glb": "res://assets/fotg/cockpits/firespray.glb", "eye": Vector3(0.0, 0.04, 0.12), "accent": Color(1.0, 0.42, 0.22)},
-	"skipray": {"glb": "res://assets/fotg/cockpits/firespray.glb", "eye": Vector3(0.0, 0.04, 0.12), "accent": Color(1.0, 0.48, 0.24)},
+	"vt49": {"glb": "res://assets/fotg/cockpits/firespray.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(1.0, 0.42, 0.22)},
+	"skipray": {"glb": "res://assets/fotg/cockpits/firespray.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(1.0, 0.48, 0.24)},
 	"punishing_one": {"glb": "res://assets/fotg/cockpits/falcon.glb", "eye": Vector3(0.0, 0.05, 0.12), "accent": Color(0.36, 0.92, 1.0)},
-	"mist_hunter": {"glb": "res://assets/fotg/cockpits/uwing.glb", "eye": Vector3(0.0, 0.04, 0.10), "accent": Color(0.36, 0.92, 1.0)},
+	"mist_hunter": {"glb": "res://assets/fotg/cockpits/uwing.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(0.36, 0.92, 1.0)},
 	"aurek": {"glb": "res://assets/fotg/cockpits/awing.glb", "eye": Vector3(0.0, 0.015, 0.08), "rot_y": 180.0, "accent": Color(0.32, 0.88, 1.0)},
 	"sith_fighter": {"glb": "res://assets/fotg/cockpits/tie_phantom.glb", "eye": Vector3(0.0, 0.02, 0.12), "accent": Color(1.0, 0.22, 0.20)},
 	"sith_interceptor": {"glb": "res://assets/fotg/cockpits/tie_interceptor.glb", "eye": Vector3(0.02, 0.02, 0.12), "accent": Color(1.0, 0.22, 0.20)},
 	"sith_bomber": {"glb": "res://assets/fotg/cockpits/tie_bomber.glb", "eye": Vector3(0.02, 0.02, 0.12), "accent": Color(1.0, 0.28, 0.20)},
 	"ebon_hawk": {"glb": "res://assets/fotg/cockpits/falcon.glb", "eye": Vector3(0.0, 0.06, 0.12), "accent": Color(0.32, 0.88, 1.0)},
-	"sith_fury": {"glb": "res://assets/fotg/cockpits/firespray.glb", "eye": Vector3(0.0, 0.04, 0.12), "accent": Color(1.0, 0.22, 0.20)},
+	"sith_fury": {"glb": "res://assets/fotg/cockpits/firespray.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(1.0, 0.22, 0.20)},
 	"fo_tie": {"glb": "res://assets/fotg/cockpits/tie_interceptor.glb", "eye": Vector3(0.02, 0.02, 0.12), "accent": Color(1.0, 0.36, 0.26)},
 	"fo_tie_sf": {"glb": "res://assets/fotg/cockpits/tie_interceptor.glb", "eye": Vector3(0.02, 0.02, 0.12), "accent": Color(1.0, 0.36, 0.26)},
 	"fo_tie_interceptor": {"glb": "res://assets/fotg/cockpits/tie_interceptor.glb", "eye": Vector3(0.02, 0.02, 0.12), "accent": Color(1.0, 0.26, 0.22)},
 	"fo_tie_bomber": {"glb": "res://assets/fotg/cockpits/tie_bomber.glb", "eye": Vector3(0.02, 0.02, 0.12), "accent": Color(1.0, 0.34, 0.22)},
 	"vong_coralskipper": {"glb": "res://assets/fotg/cockpits/ewing.glb", "eye": Vector3(0.0, 0.02, 0.12), "accent": Color(1.0, 0.48, 0.18)},
-	"vong_gunship": {"glb": "res://assets/fotg/cockpits/firespray.glb", "eye": Vector3(0.0, 0.04, 0.10), "accent": Color(1.0, 0.48, 0.18)},
+	"vong_gunship": {"glb": "res://assets/fotg/cockpits/firespray.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(1.0, 0.48, 0.18)},
 	"vwing_airspeeder": {"glb": "res://assets/fotg/cockpits/snowspeeder.glb", "eye": Vector3(0.0, 0.02, 0.10), "accent": Color(1.0, 0.62, 0.22)},
 	"tie_droid": {"glb": "res://assets/fotg/cockpits/tie_interceptor.glb", "eye": Vector3(0.02, 0.02, 0.12), "accent": Color(1.0, 0.24, 0.18)},
 }
@@ -2948,13 +2948,12 @@ func _tune_cockpit_mats(node: Node, accent: Color = Color(0.32, 0.88, 1.0), glb_
 						dup_fx.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 						dup_fx.cull_mode = BaseMaterial3D.CULL_DISABLED
 						mi.set_surface_override_material(s, dup_fx)
-					elif "cockpits/laat.glb" in plow:
-						# Preserve authored 2K Blender PBR materials on LAAT/i Gunship tandem cockpit
-						# (weathered gunmetal arch, matte charcoal seat, white plastoid Phase I Clone Pilot & ribbed hoses)
-						var dup_laat := sm.duplicate() as StandardMaterial3D
-						dup_laat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-						dup_laat.cull_mode = BaseMaterial3D.CULL_DISABLED
-						mi.set_surface_override_material(s, dup_laat)
+					elif ("cockpits/laat.glb" in plow) or ("cockpits/delta7.glb" in plow) or ("cockpits/firespray.glb" in plow) or ("cockpits/uwing.glb" in plow) or ("cockpits/arc170.glb" in plow):
+						# Preserve authored 2K Blender PBR materials on film-reference AAA cockpits
+						var dup_aaa := sm.duplicate() as StandardMaterial3D
+						dup_aaa.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+						dup_aaa.cull_mode = BaseMaterial3D.CULL_DISABLED
+						mi.set_surface_override_material(s, dup_aaa)
 					else:
 						var is_awing_body: bool = (("a-wing" in mlow) or ("awing" in mlow)) and not ("n1.glb" in plow)
 						var ck_prof: String = "anodized" if ck_style == 2 else ("alloy" if ("n1.glb" in plow or "eta2_" in plow or "delta7" in plow) else "weathered")
