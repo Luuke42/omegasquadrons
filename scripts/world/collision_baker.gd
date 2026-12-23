@@ -251,6 +251,8 @@ static func attach_mesh_colliders(root: Node3D, layer_mask: int = 2, dynamic_bod
 			continue
 		if is_non_solid_node(cur):
 			continue
+		if not (cur is MeshInstance3D) and cur.get_node_or_null("SolidCollider") != null:
+			continue
 
 		if cur is MeshInstance3D:
 			var mi := cur as MeshInstance3D

@@ -1423,7 +1423,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 
 	# 17. v0.10.0 / v0.11.0 / v0.17.0 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.23.2\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.23.3\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -2786,7 +2786,9 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	await process_frame
 	await process_frame
 	var m_dome29: Node3D = b29_m.find_child("MandoSundariDome", true, false) as Node3D
-	var m_caldera29: MeshInstance3D = b29_m.find_child("MandoGlassedCaldera", true, false) as MeshInstance3D
+	var m_caldera29: Node = b29_m.find_child("MandaloreRealWorldTerrain", true, false)
+	if m_caldera29 == null:
+		m_caldera29 = b29_m.find_child("MandoGlassedCaldera", true, false)
 	var m_canopy29: Node = b29_m.find_child("MandoAshCloudCanopy", true, false)
 	var mfs29: Node = b29_m.find_child("MandaloreFirestorm", true, false)
 	var m_bomb29: Node = b29_m.find_child("MandaloreBombardment", true, false)
@@ -2804,8 +2806,14 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		if int(dome_col29.get("trimesh", 0)) < 1:
 			push_error("SELFTEST: v0170 MandoSundariDome missing trimesh collider (%s)" % str(dome_col29))
 			ok = false
-	if m_caldera29 == null or not (m_caldera29.material_override is ShaderMaterial):
-		push_error("SELFTEST: v0170 MandoGlassedCaldera missing or not using ShaderMaterial (%s)" % str(m_caldera29))
+	var m_cal_ok29 := false
+	if m_caldera29 != null:
+		if m_caldera29.has_method("is_ready"):
+			m_cal_ok29 = bool(m_caldera29.call("is_ready"))
+		elif m_caldera29 is MeshInstance3D:
+			m_cal_ok29 = ((m_caldera29 as MeshInstance3D).material_override is ShaderMaterial)
+	if not m_cal_ok29:
+		push_error("SELFTEST: v0170 MandaloreRealWorldTerrain / MandoGlassedCaldera missing or not ready (%s)" % str(m_caldera29))
 		ok = false
 	if m_canopy29 != null or mfs29 != null:
 		push_error("SELFTEST: v0170 Mandalore still has deleted legacy node (canopy=%s firestorm=%s)" % [str(m_canopy29), str(mfs29)])
@@ -3044,7 +3052,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	if upd30 != null and upd30.get_script() is GDScript:
 		upd_fb30 = str((upd30.get_script() as GDScript).get_script_constant_map().get("FALLBACK_VERSION", ""))
 	var th30: Array = cat.get("THEATERS")
-	if str(st.get("app_version")) != "0.23.2" or upd_fb30 != "0.23.2" or all_ships.size() != 81 or th30.size() != 26 or ost_count != 15:
+	if str(st.get("app_version")) != "0.23.3" or upd_fb30 != "0.23.3" or all_ships.size() != 81 or th30.size() != 26 or ost_count != 15:
 		push_error("SELFTEST: v0190 release integrity mismatch (app_ver=%s upd_fb=%s ships=%d theaters=%d classical=%d)" % [
 			str(st.get("app_version")), upd_fb30, all_ships.size(), th30.size(), ost_count
 		])
@@ -6024,7 +6032,36 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		push_error("SELFTEST: v0232 post-launch starfield or diamond thinning HP HUD missing")
 		ok = false
 
-	print("SELFTEST_STATUS: ok=%s (45/45, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=26, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	# 46. v0.23.3 All Remaining Maps AAA Overhaul (5 New 20km DEMs + Lossless Imports + 14 Rebuilt AAA Environment GLBs + Fast Asteroid Colliders)
+	for dem_id46 in ["mustafar", "starkiller", "mandalore", "umbara", "exegol"]:
+		var dpng46: String = "res://assets/terrain/dem/%s_dem_h16.png" % str(dem_id46)
+		var dimp46: String = dpng46 + ".import"
+		var dalb46: String = "res://assets/terrain/dem/%s_macro_albedo.jpg" % str(dem_id46)
+		if not FileAccess.file_exists(dpng46) or not FileAccess.file_exists(dalb46):
+			push_error("SELFTEST: v0233 missing 20km DEM/albedo for %s" % str(dem_id46))
+			ok = false
+		if FileAccess.file_exists(dimp46):
+			var itxt46: String = FileAccess.get_file_as_string(dimp46)
+			if not ("compress/mode=0" in itxt46) or not ("mipmaps/generate=false" in itxt46):
+				push_error("SELFTEST: v0233 DEM %s .import is NOT lossless!" % str(dem_id46))
+				ok = false
+	for env_glb46 in [
+		"scarif_citadel.glb", "scarif_coastal_spire.glb", "scarif_palm_cluster.glb",
+		"mustafar_mining_complex.glb", "mustafar_vader_castle.glb",
+		"starkiller_oscillator.glb", "snow_pine.glb",
+		"exegol_citadel.glb", "umbara_flora.glb", "mon_cala_coral_city.glb",
+		"asteroid_aaa_mega.glb", "asteroid_aaa_large.glb", "asteroid_aaa_medium.glb", "asteroid_aaa_small.glb",
+	]:
+		var ep46: String = "res://assets/env/" + str(env_glb46)
+		if not ResourceLoader.exists(ep46):
+			push_error("SELFTEST: v0233 missing AAA environment GLB %s" % ep46)
+			ok = false
+	var wfx46_src := FileAccess.get_file_as_string("res://scripts/vfx/water_lightning_fx.gd")
+	if not ("float bathy_rad = length(buv - vec2(0.5)) * 2.0;" in wfx46_src):
+		push_error("SELFTEST: v0233 Scarif seamless radial bathymetry ocean fix missing")
+		ok = false
+
+	print("SELFTEST_STATUS: ok=%s (46/46, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=26, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:

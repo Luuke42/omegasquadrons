@@ -847,9 +847,11 @@ void fragment() {
 		rough = mix(0.82, 0.16, wet_k * (1.0 - cliff_mask));
 		spec = mix(0.42, 0.90, wet_k * (1.0 - cliff_mask));
 	} else if (biome_id == 5) {
-		rough = mix(0.42, 0.82, cliff_mask);
-		metal = mix(0.18, 0.06, cliff_mask);
-		spec = mix(0.70, 0.42, cliff_mask);
+		rough = mix(0.56, 0.84, cliff_mask);
+		metal = mix(0.14, 0.06, cliff_mask);
+		spec = mix(0.46, 0.30, cliff_mask);
+		float crater_glow = (1.0 - smoothstep(0.05, 0.22, cavity_ao)) * smoothstep(0.38, 0.82, macro_n) * (1.0 - cliff_mask);
+		em = accent_col * crater_glow * 0.68;
 	} else if (biome_id == 6) {
 		rough = mix(0.56, 0.82, cliff_mask);
 		metal = 0.09;

@@ -1554,18 +1554,41 @@ func _build_theater_world() -> void:
 				0.20,
 				0.96
 			)
-			# Playable Bespin Tibanna Gas Mining Complex (5 AAA Blender Refineries woven through cloud canyons)
+			# Playable Bespin Tibanna Gas Mining Complex (5 AAA Blender Refineries woven across multi-altitude cloud canyons)
 			var tibanna_specs := [
-				["TibannaGasMine_0", Vector3(-340.0, 54.0, -520.0), 280.0, 18.0],
-				["TibannaGasMine_1", Vector3(560.0, 74.0, -1040.0), 305.0, -42.0],
-				["TibannaGasMine_2", Vector3(-125.0, 22.0, -1420.0), 265.0, 64.0],
-				["TibannaGasMine_3", Vector3(-940.0, 128.0, -1080.0), 245.0, 112.0],
-				["TibannaGasMine_4", Vector3(960.0, 24.0, -480.0), 235.0, -85.0],
+				["TibannaGasMine_0", Vector3(-340.0, 62.0, -520.0), 295.0, 18.0],
+				["TibannaGasMine_1", Vector3(540.0, 96.0, -980.0), 320.0, -42.0],
+				["TibannaGasMine_2", Vector3(-135.0, 16.0, -1380.0), 285.0, 64.0],
+				["TibannaGasMine_3", Vector3(-890.0, 142.0, -1040.0), 260.0, 112.0],
+				["TibannaGasMine_4", Vector3(920.0, 32.0, -460.0), 250.0, -85.0],
 			]
+			var siph_sh := Shader.new()
+			siph_sh.code = ExtendedTheaters.PLASMA_BEAM_SHADER
+			var siph_mat := ShaderMaterial.new()
+			siph_mat.shader = siph_sh
+			siph_mat.set_shader_parameter("beam_col", Color(0.28, 0.86, 1.0))
+			siph_mat.set_shader_parameter("core_col", Color(1.0, 0.92, 0.68))
+			siph_mat.set_shader_parameter("intensity", 2.4)
+			siph_mat.set_shader_parameter("pulse_speed", 3.2)
 			for tms in tibanna_specs:
 				var mine := _make_tibanna_gas_mine(float(tms[2]), float(tms[3]))
 				mine.name = str(tms[0])
 				mine.position = tms[1] as Vector3
+				# Luminous Tibanna gas-harvester siphon column descending into the sunlit cloud deck below
+				var s_beam := MeshInstance3D.new()
+				s_beam.name = "TibannaGasSiphon"
+				var scm := CylinderMesh.new()
+				scm.top_radius = 9.0
+				scm.bottom_radius = 22.0
+				scm.height = 240.0
+				scm.radial_segments = 24
+				scm.cap_top = false
+				scm.cap_bottom = false
+				s_beam.mesh = scm
+				s_beam.material_override = siph_mat
+				s_beam.position = Vector3(0.0, -142.0, 0.0)
+				s_beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				mine.add_child(s_beam)
 				_surface_root.add_child(mine)
 			# Imperial Occupation Raid: 3 Destructible Tibanna Gas Extractor Cores atop the primary Refineries
 			for t_silo in [
@@ -2620,8 +2643,13 @@ func _build_theater_world() -> void:
 		"tatooine":
 			_build_tatooine_world()
 		"lucrehulk_dock", "fondor", "star_forge", "geonosis_rings", "mustafar", "vong_coruscant", "starkiller_base", "supremacy_dqar", "exegol":
+			_realworld_terrain = null
 			if _ext_theater != null:
 				_ext_theater.call("build_theater", tid, self, _surface_root, _vfx, _radar_contacts, _enemy_units, _extra_subsystems, _tumbling_asteroids, _collision_spheres, _vulture_perches)
+				if _ext_theater.has_method("get_realworld_terrain"):
+					_realworld_terrain = _ext_theater.call("get_realworld_terrain") as Node3D
+					if _realworld_terrain != null and _player != null:
+						_realworld_terrain.call("update_camera_anchor", _player.position)
 			if tid == "starkiller_base":
 				_starkiller_drain_t = 0.32
 				_starkiller_drain_stage = 1
@@ -3004,6 +3032,8 @@ func _sample_geonosis_canyon_y(wx: float, wz: float) -> float:
 	return base_y + h
 
 func _sample_umbara_canyon_y(wx: float, wz: float) -> float:
+	if _realworld_terrain != null and is_instance_valid(_realworld_terrain) and bool(_realworld_terrain.call("is_ready")):
+		return float(_realworld_terrain.call("sample_height", wx, wz))
 	var base_y: float = -142.0
 	var h: float = _sample_terrain_y(wx, wz, 6200.0, 62.0, base_y) - base_y
 	var base_d: float = Vector2(wx + 120.0, wz + 480.0).length()
@@ -3016,6 +3046,8 @@ func _sample_umbara_canyon_y(wx: float, wz: float) -> float:
 	return base_y + h * base_flat + extra
 
 func _sample_mandalore_caldera_y(wx: float, wz: float) -> float:
+	if _realworld_terrain != null and is_instance_valid(_realworld_terrain) and bool(_realworld_terrain.call("is_ready")):
+		return float(_realworld_terrain.call("sample_height", wx, wz))
 	var base_y: float = MandaloreBombardment.GROUND_Y
 	# Keep 3,800m Sundari megacity basin strictly flush at GROUND_Y = -132.0 (dome centered at z=-1850, r~1900)
 	var dist_s: float = Vector2(wx, wz + 1850.0).length()
@@ -3071,23 +3103,59 @@ func _build_mandalore_caldera_terrain() -> MeshInstance3D:
 	)
 
 func _build_mandalore_sundari() -> void:
-	# 1. Sculpted multi-scale photogrammetry obsidian caldera aligned cleanly to MandaloreBombardment.GROUND_Y = -132.0
-	var caldera: MeshInstance3D = _build_mandalore_caldera_terrain()
-	_surface_root.add_child(caldera)
-	# Proposal B: High ember-lit volcanic soot storm strata above Sundari caldera
+	# 1. 20 km x 20 km Glassed Trinitite & Fusion-Bomb Crater Caldera DEM aligned to MandaloreBombardment.GROUND_Y = -132.0 (v0.23.3)
+	_realworld_terrain = null
+	var rw_mando: Node3D = REALWORLD_TERRAIN_SCR.new() as Node3D
+	rw_mando.name = "MandaloreRealWorldTerrain"
+	_surface_root.add_child(rw_mando)
+	rw_mando.call("setup", {
+		"dem_path": "res://assets/terrain/dem/mandalore_dem_h16.png",
+		"macro_albedo_path": "res://assets/terrain/dem/mandalore_macro_albedo.jpg",
+		"detail_alb_path": "res://assets/terrain/mandalore_glass.jpg",
+		"detail_nrm_path": "res://assets/terrain/mandalore_glass_n.jpg",
+		"detail_rgh_path": "res://assets/terrain/mandalore_glass_r.jpg",
+		"cliff_alb_path": "res://assets/terrain/mandalore_basalt.jpg",
+		"cliff_nrm_path": "res://assets/terrain/mandalore_basalt_n.jpg",
+		"cliff_rgh_path": "res://assets/terrain/mandalore_basalt_r.jpg",
+		"detail_mean_col": Color(0.3492, 0.3672, 0.3091),
+		"cliff_mean_col": Color(0.3944, 0.3468, 0.3046),
+		"world_size": 20000.0,
+		"center_xz": Vector2(0.0, -1500.0),
+		"h_min": -160.0,
+		"h_max": 280.0,
+		"biome": "obsidian",
+		"cast_shadow": true,
+		"base_col": Color(0.11, 0.13, 0.11),
+		"cliff_col": Color(0.15, 0.13, 0.12),
+		"accent_col": Color(1.0, 0.40, 0.10),
+		"ambient_col": Color(0.24, 0.14, 0.10),
+		"haze_col": Color(0.42, 0.18, 0.09),
+		"macro_tint": Color(0.52, 0.56, 0.50),
+		"macro_strength": 0.86,
+		"detail_strength": 0.54,
+		"strata_strength": 0.62,
+		"strata_freq": 0.080,
+		"haze_start": 1100.0,
+		"haze_end": 6800.0,
+		"haze_strength": 0.52,
+	})
+	_realworld_terrain = rw_mando
+	if _player != null:
+		rw_mando.call("update_camera_anchor", _player.position)
+	# Blazing ember-lit storm cloud deck above the Night of a Thousand Tears bombardment
 	_surface_root.add_child(CinemaFX.build_sky_cumulus_layer({
-		"top": Color(0.32, 0.24, 0.24),
-		"mid": Color(0.20, 0.14, 0.14),
-		"shadow": Color(0.07, 0.05, 0.06),
-		"sun_tint": Color(0.95, 0.46, 0.22),
-		"haze": Color(0.18, 0.12, 0.12),
+		"top": Color(0.56, 0.38, 0.30),
+		"mid": Color(0.46, 0.24, 0.16),
+		"shadow": Color(0.14, 0.10, 0.12),
+		"sun_tint": Color(1.0, 0.56, 0.22),
+		"haze": Color(0.46, 0.22, 0.11),
 		"sun_dir": Vector3(-0.35, 0.22, -0.91),
-		"box_center": Vector3(0.0, 610.0, -900.0),
-		"box_size": Vector3(9600.0, 600.0, 9600.0),
+		"box_center": Vector3(0.0, 620.0, -900.0),
+		"box_size": Vector3(11000.0, 620.0, 11000.0),
 		"opacity": 0.78,
-		"coverage": 0.64,
+		"coverage": 0.62,
 		"density_mult": 0.014,
-		"storm_darkening": 0.56,
+		"storm_darkening": 0.36,
 		"layered_sky_strength": 1.0,
 	}, 151))
 
@@ -3162,19 +3230,22 @@ func _build_mandalore_sundari() -> void:
 		dome.position = Vector3(0.0, dome_y, -1850.0)
 		_surface_root.add_child(dome)
 
-	# 4. Smoldering interior ruin glow lights scaled across the 3,800m shattered Sundari skyscraper districts
-	for fl_pos in [
-		Vector3(-560.0, -42.0, -1420.0),
-		Vector3(640.0, -42.0, -1720.0),
-		Vector3(0.0, -48.0, -2280.0),
+	# 4. High-energy blazing inferno lights illuminating the 3,800m shattered Sundari skyscrapers & hovering ISD undersides
+	for fl_spec in [
+		[Vector3(-560.0, -18.0, -1340.0), 92.0, 1850.0, Color(1.0, 0.46, 0.12)],
+		[Vector3(640.0, -18.0, -1580.0), 88.0, 1850.0, Color(1.0, 0.44, 0.11)],
+		[Vector3(0.0, 48.0, -1920.0), 110.0, 2200.0, Color(1.0, 0.50, 0.16)],
+		[Vector3(0.0, 165.0, -920.0), 75.0, 1650.0, Color(1.0, 0.52, 0.18)],
+		[Vector3(-420.0, -55.0, 320.0), 42.0, 980.0, Color(1.0, 0.40, 0.10)],
+		[Vector3(380.0, -55.0, 260.0), 42.0, 980.0, Color(1.0, 0.42, 0.10)],
 	]:
 		var fl := OmniLight3D.new()
-		fl.light_color = Color(1.0, 0.44, 0.12)
-		fl.light_energy = 28.0
-		fl.omni_range = 1280.0
+		fl.light_color = fl_spec[3] as Color
+		fl.light_energy = float(fl_spec[1])
+		fl.omni_range = float(fl_spec[2])
 		fl.light_volumetric_fog_energy = 0.0
 		fl.shadow_enabled = false
-		fl.position = fl_pos
+		fl.position = fl_spec[0] as Vector3
 		_surface_root.add_child(fl)
 
 	# 5. Colossal billowing volumetric dark smoke plumes rising across the 3,800m Sundari megacity ruins
@@ -3683,11 +3754,59 @@ func _spawn_scarif_walkers(surf_allies: Array[Node3D], surf_ties: Array[Node3D])
 			_radar_contacts.append({"node": sw, "team": "ally"})
 
 func _build_scarif_tropical_foliage() -> void:
-	# Ported curved ringed coconut palms + 9-frond V-folded pinnate crowns + multi-lobe jungle bushes (3 MultiMesh draw calls)
+	# AAA Blender 5.3 feathery serrated 3D arching coconut palm groves + tropical fern understory (v0.23.3).
 	var is_mob: bool = CinemaFX.is_mobile_gfx()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 201612
 
+	var grove_mesh: Mesh = null
+	if ResourceLoader.exists("res://assets/env/scarif_palm_cluster.glb"):
+		var p_scn := ResourceLoader.load("res://assets/env/scarif_palm_cluster.glb") as PackedScene
+		if p_scn != null:
+			var p_inst := p_scn.instantiate() as Node3D
+			if p_inst != null:
+				grove_mesh = ExtendedTheaters._bake_scene_to_array_mesh(p_inst)
+				p_inst.queue_free()
+
+	if grove_mesh != null and grove_mesh.get_surface_count() > 0:
+		var gxfs: Array[Transform3D] = []
+		var groves_per_rib: int = 12 if is_mob else 26
+		for r in SCARIF_RIBBONS:
+			var ax: float = float(r[0]); var az: float = float(r[1])
+			var abx: float = float(r[2]) - ax; var abz: float = float(r[3]) - az
+			var hw: float = float(r[4])
+			var seg_l: float = maxf(1.0, sqrt(abx * abx + abz * abz))
+			var nx: float = -abz / seg_l; var nz: float = abx / seg_l
+			for k in range(groves_per_rib):
+				var u: float = (float(k) + rng.randf_range(0.12, 0.88)) / float(groves_per_rib)
+				var perp: float = (rng.randf() - 0.5) * 2.0 * hw * 1.04
+				var wx: float = ax + abx * u + nx * perp + rng.randf_range(-14.0, 14.0)
+				var wz: float = az + abz * u + nz * perp + rng.randf_range(-14.0, 14.0)
+				if not _is_clear_of_scarif_structures(wx, wz):
+					continue
+				var wy: float = _sample_scarif_island_y(wx, wz)
+				if wy < SCARIF_WATER_Y + 1.85:
+					continue
+				var sc_h: float = rng.randf_range(1.15, 1.85)
+				var sc_w: float = sc_h * rng.randf_range(0.92, 1.14)
+				var b := Basis().rotated(Vector3.UP, rng.randf() * TAU).rotated(Vector3.RIGHT, rng.randf_range(-0.05, 0.05)).scaled(Vector3(sc_w, sc_h, sc_w))
+				gxfs.append(Transform3D(b, Vector3(wx, wy - 0.35, wz)))
+		if gxfs.size() > 0:
+			var g_mm := MultiMesh.new()
+			g_mm.transform_format = MultiMesh.TRANSFORM_3D
+			g_mm.mesh = grove_mesh
+			g_mm.instance_count = gxfs.size()
+			for i in range(gxfs.size()):
+				g_mm.set_instance_transform(i, gxfs[i])
+			var gmmi := MultiMeshInstance3D.new()
+			gmmi.name = "ScarifPalmGrovesAAA"
+			gmmi.multimesh = g_mm
+			gmmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			gmmi.custom_aabb = AABB(Vector3(-2600.0, -250.0, -2600.0), Vector3(5200.0, 420.0, 5200.0))
+			_surface_root.add_child(gmmi)
+			return
+
+	# Procedural fallback only if AAA GLB is missing
 	# 1. Gracefully curved tapering ringed trunk (height 12.2m, base at Y=0.0)
 	var trunk_st := SurfaceTool.new()
 	trunk_st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -4258,6 +4377,38 @@ func _build_mon_cala_world() -> void:
 	}, 94)
 	_surface_root.add_child(mc_clouds)
 
+	# Hero Floating Mon Calamari Pearl-Coral Bio-Cities (v0.23.3 AAA Blender landmarks, waterline Y=-175.0, ZERO Tipoca City!)
+	if ResourceLoader.exists("res://assets/env/mon_cala_coral_city.glb"):
+		var coral_specs: Array = [
+			["MonCalaCoralCity_WestHarbor", Vector3(-470.0, -175.0, -290.0), 1.05, 24.0],
+			["MonCalaCoralCity_EastReef", Vector3(520.0, -175.0, -340.0), 0.95, -38.0],
+			["MonCalaCoralCity_CapitalNorth", Vector3(-80.0, -175.0, -1380.0), 1.45, 12.0],
+		]
+		var mc_city_scn := ResourceLoader.load("res://assets/env/mon_cala_coral_city.glb") as PackedScene
+		if mc_city_scn != null:
+			for csi in range(coral_specs.size()):
+				var csp: Array = coral_specs[csi]
+				var city_inst := mc_city_scn.instantiate() as Node3D
+				if city_inst == null:
+					continue
+				city_inst.name = str(csp[0])
+				city_inst.position = csp[1] as Vector3
+				city_inst.scale = Vector3.ONE * float(csp[2])
+				city_inst.rotation_degrees = Vector3(0.0, float(csp[3]), 0.0)
+				_apply_aniso_recursive_battle(city_inst)
+				CinemaFX._disable_shadow_recursive(city_inst)
+				_surface_root.add_child(city_inst)
+				if csi < 2:
+					CollisionBaker.attach_mesh_colliders(city_inst, 2, false, 3.5)
+					var h_lt := OmniLight3D.new()
+					h_lt.light_color = Color(0.24, 0.88, 1.0)
+					h_lt.light_energy = 28.0
+					h_lt.omni_range = 460.0
+					h_lt.light_volumetric_fog_energy = 0.0
+					h_lt.shadow_enabled = false
+					h_lt.position = (csp[1] as Vector3) + Vector3(0.0, 62.0 * float(csp[2]), 0.0)
+					_surface_root.add_child(h_lt)
+
 	var p_fac_mc: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
 	_calamari_battle = WORLD_DEVASTATOR_BATTLE_SCR.new()
 	_surface_root.add_child(_calamari_battle)
@@ -4726,32 +4877,65 @@ static func _make_umbara_neon_fern_mesh() -> ArrayMesh:
 	return mesh
 
 func _build_umbara_world() -> void:
-	# Shadow World midnight canyon: dense swirling multi-layer ground fog blanket ("Nebeldecke"),
-	# curved black thorn-tentacles, violet-ribbed arches, spiky neon magenta ferns, circular cyan
-	# Umbaran airbase & central beacon spire, roaring bombing fireballs, and sweeping searchlights.
+	# Shadow World (v0.23.3 AAA): 20 km x 20 km bioluminescent canyon DEM, curved AAA jellyfish-canopy shadow-trees,
+	# sunken indigo valley mist blanket, raised circular cyan Umbaran Airbase plateau, roaring air-strike fireballs,
+	# and sweeping cyan-cobalt searchlights (ZERO neon-magenta cardboard spikes!).
 	var is_mob := SquadronState.is_mobile_mode()
-	var umb_mat: ShaderMaterial = CinemaFX.make_aaa_terrain_material(
-		"umbara", Color(0.025, 0.036, 0.085), Color(0.055, 0.068, 0.150), Color(0.16, 0.84, 0.98), 0.0060
-	)
-	var ground: MeshInstance3D = _build_sculpted_aaa_terrain(
-		"UmbaraShadowTerrain", 6200.0, 104, 56, Vector2(0.0, -280.0), Callable(self, "_sample_umbara_canyon_y"), umb_mat, 34.0
-	)
-	_surface_root.add_child(ground)
+	_realworld_terrain = null
+	var rw_umb: Node3D = REALWORLD_TERRAIN_SCR.new() as Node3D
+	rw_umb.name = "UmbaraRealWorldTerrain"
+	_surface_root.add_child(rw_umb)
+	rw_umb.call("setup", {
+		"dem_path": "res://assets/terrain/dem/umbara_dem_h16.png",
+		"macro_albedo_path": "res://assets/terrain/dem/umbara_macro_albedo.jpg",
+		"detail_alb_path": "res://assets/terrain/umbara_moss.jpg",
+		"detail_nrm_path": "res://assets/terrain/umbara_moss_n.jpg",
+		"detail_rgh_path": "res://assets/terrain/umbara_moss_r.jpg",
+		"cliff_alb_path": "res://assets/terrain/umbara_obsidian.jpg",
+		"cliff_nrm_path": "res://assets/terrain/umbara_obsidian_n.jpg",
+		"cliff_rgh_path": "res://assets/terrain/umbara_obsidian_r.jpg",
+		"detail_mean_col": Color(0.2323, 0.3275, 0.4257),
+		"cliff_mean_col": Color(0.2756, 0.3192, 0.4165),
+		"world_size": 20000.0,
+		"center_xz": Vector2(0.0, -600.0),
+		"h_min": -150.0,
+		"h_max": 290.0,
+		"biome": "umbara",
+		"cast_shadow": true,
+		"base_col": Color(0.14, 0.22, 0.34),
+		"cliff_col": Color(0.16, 0.20, 0.32),
+		"accent_col": Color(0.16, 0.88, 1.0),
+		"ambient_col": Color(0.14, 0.24, 0.42),
+		"haze_col": Color(0.08, 0.14, 0.26),
+		"macro_strength": 0.86,
+		"detail_strength": 0.84,
+		"strata_strength": 0.56,
+		"strata_freq": 0.075,
+		"haze_start": 1050.0,
+		"haze_end": 6200.0,
+		"haze_strength": 0.54,
+	})
+	_realworld_terrain = rw_umb
+	if _player != null:
+		rw_umb.call("update_camera_anchor", _player.position)
 
-	var base_pos := Vector3(-120.0, -104.0, -480.0)
-	var fire_positions: Array[Vector3] = [
-		Vector3(-255.0, -54.0, -285.0),
-		Vector3(225.0, -58.0, -480.0),
-		Vector3(-60.0, -50.0, -810.0),
-		Vector3(115.0, -56.0, -265.0),
+	var base_y_ab: float = _sample_umbara_canyon_y(0.0, -950.0)
+	var base_pos := Vector3(0.0, base_y_ab, -950.0)
+	var fire_xzs: Array[Vector2] = [
+		Vector2(-310.0, -460.0),
+		Vector2(290.0, -540.0),
+		Vector2(-140.0, -1320.0),
+		Vector2(210.0, -295.0),
 	]
+	var fire_positions: Array[Vector3] = []
+	for fxz in fire_xzs:
+		fire_positions.append(Vector3(fxz.x, _sample_umbara_canyon_y(fxz.x, fxz.y) + 28.0, fxz.y))
 
-	# 1. 2-Layer Animated Scrolling fBM UmbaraGroundMist Blanket (Forward+ AND Mobile Vulkan compatible!)
+	# 1. Swirling Midnight-Indigo Valley Mist Blanket hugging the sunken combat corridor (y=-104m)
 	var fog_sh := Shader.new()
 	fog_sh.code = UMBARA_GROUND_FOG_SHADER
 	var fog_layers: Array = [
-		[-92.0, 0.90, 0.0020, Vector2(0.012, 0.007), 1.3],
-		[-74.0, 0.62, 0.0028, Vector2(-0.016, 0.010), 4.7],
+		[-106.0, 0.68, 0.0020, Vector2(0.012, 0.007), 1.3],
 	]
 	for li in range(fog_layers.size()):
 		var fl: Array = fog_layers[li]
@@ -4767,7 +4951,7 @@ func _build_umbara_world() -> void:
 		fmat.set_shader_parameter("fire_pos_3", fire_positions[3])
 		fmat.set_shader_parameter("base_pos", base_pos)
 		var fpm := PlaneMesh.new()
-		fpm.size = Vector2(3800.0, 3800.0)
+		fpm.size = Vector2(5600.0, 5600.0)
 		fpm.subdivide_width = 16
 		fpm.subdivide_depth = 16
 		var fmi := MeshInstance3D.new()
@@ -4775,183 +4959,131 @@ func _build_umbara_world() -> void:
 		fmi.mesh = fpm
 		fmi.material_override = fmat
 		fmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		fmi.position = Vector3(0.0, float(fl[0]), -280.0)
+		fmi.position = Vector3(0.0, float(fl[0]), -600.0)
 		_surface_root.add_child(fmi)
 
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 2011
 
-	# 2. Macro distant dark basalt spires framing outer canyon perimeter
+	# 2. Macro distant dark basalt spires framing outer canyon perimeter on 20km DEM ridges
 	for i in range(8):
 		var side := -1.0 if (i % 2 == 0) else 1.0
-		var px := side * rng.randf_range(540.0, 1240.0)
-		var pz := rng.randf_range(-1480.0, 120.0)
-		var ext := rng.randf_range(290.0, 520.0)
+		var px := side * rng.randf_range(760.0, 1480.0)
+		var pz := rng.randf_range(-1680.0, 120.0)
+		var ext := rng.randf_range(310.0, 520.0)
 		var sp := ShipCatalog.instantiate_glb("res://assets/env/umbara_spire.glb", ext, rng.randf() * 360.0, false)
 		var sp_aabb := ShipCatalog._calc_aabb(sp)
-		var sp_y := -142.0 - 0.04 * ext - (sp_aabb.position.y if sp_aabb.size.length_squared() > 0.01 else -ext * 0.5)
+		var sty: float = _sample_umbara_canyon_y(px, pz)
+		var sp_y := sty - 0.06 * ext - (sp_aabb.position.y if sp_aabb.size.length_squared() > 0.01 else -ext * 0.5)
 		sp.position = Vector3(px, sp_y, pz)
 		CinemaFX._disable_shadow_recursive(sp)
 		_surface_root.add_child(sp)
 
-	# 2b. Sculpted AAA Umbaran Bioluminescent Arched Flora & Spore Pods framing the Airbase & canyon ridges
+	# 3. AAA Blender 5.3 Bioluminescent Umbaran Jellyfish-Canopy Shadow Forest (1 single GPU MultiMesh draw call!)
 	if ResourceLoader.exists("res://assets/env/umbara_flora.glb"):
-		var flora_specs: Array = [
-			[Vector3(-325.0, -132.0, -355.0), 96.0, 28.0],
-			[Vector3(85.0, -132.0, -365.0), 104.0, -42.0],
-			[Vector3(-340.0, -132.0, -590.0), 112.0, 118.0],
-			[Vector3(105.0, -132.0, -615.0), 92.0, -135.0],
-			[Vector3(-195.0, -132.0, -245.0), 86.0, 62.0],
-			[Vector3(-42.0, -132.0, -725.0), 118.0, 165.0],
-			[Vector3(-445.0, -132.0, -475.0), 106.0, 12.0],
-			[Vector3(245.0, -132.0, -455.0), 98.0, -88.0],
-			[Vector3(-280.0, -132.0, -175.0), 82.0, 44.0],
-			[Vector3(175.0, -132.0, -210.0), 88.0, -26.0],
-			[Vector3(-480.0, -132.0, -740.0), 116.0, 140.0],
-			[Vector3(310.0, -132.0, -710.0), 110.0, -152.0],
-		]
-		var f_lim: int = 6 if is_mob else flora_specs.size()
-		for fi_u in range(f_lim):
-			var fs: Array = flora_specs[fi_u]
-			var fpos: Vector3 = fs[0] as Vector3
-			var fext: float = float(fs[1])
-			var fl := ShipCatalog.instantiate_glb("res://assets/env/umbara_flora.glb", fext, float(fs[2]), false)
-			var fl_aabb := ShipCatalog._calc_aabb(fl)
-			var fy_g := fpos.y - 0.03 * fext - (fl_aabb.position.y if fl_aabb.size.length_squared() > 0.01 else -fext * 0.48)
-			fl.position = Vector3(fpos.x, fy_g, fpos.z)
-			CinemaFX._disable_shadow_recursive(fl)
-			_surface_root.add_child(fl)
+		var flora_scn := ResourceLoader.load("res://assets/env/umbara_flora.glb") as PackedScene
+		var flora_mesh: Mesh = null
+		if flora_scn != null:
+			var f_inst := flora_scn.instantiate() as Node3D
+			if f_inst != null:
+				flora_mesh = ExtendedTheaters._bake_scene_to_array_mesh(f_inst)
+				f_inst.queue_free()
+		if flora_mesh != null:
+			var grove_xfs: Array[Transform3D] = []
+			# Hero foreground & corridor framing groves right along player approach toward Umbaran Airbase
+			var hero_groves: Array = [
+				[Vector2(-240.0, -180.0), 1.75, 22.0],
+				[Vector2(255.0, -210.0), 1.85, -38.0],
+				[Vector2(-320.0, -440.0), 2.15, 74.0],
+				[Vector2(315.0, -470.0), 2.05, -112.0],
+				[Vector2(-265.0, -720.0), 1.90, 145.0],
+				[Vector2(280.0, -745.0), 2.10, -56.0],
+				[Vector2(-385.0, -960.0), 2.25, 18.0],
+				[Vector2(375.0, -985.0), 2.20, -144.0],
+				[Vector2(-195.0, 45.0), 1.55, 42.0],
+				[Vector2(215.0, 20.0), 1.65, -72.0],
+				[Vector2(-460.0, -280.0), 2.35, 118.0],
+				[Vector2(485.0, -320.0), 2.30, -88.0],
+			]
+			for hg in hero_groves:
+				var hxz: Vector2 = hg[0] as Vector2
+				var hsc: float = float(hg[1])
+				var hy: float = _sample_umbara_canyon_y(hxz.x, hxz.y) - 1.5
+				var hb := Basis(Vector3.UP, deg_to_rad(float(hg[2]))).scaled(Vector3(hsc, hsc, hsc))
+				grove_xfs.append(Transform3D(hb, Vector3(hxz.x, hy, hxz.y)))
+			var extra_cnt: int = 34 if is_mob else 76
+			var tries_f := 0
+			while grove_xfs.size() < hero_groves.size() + extra_cnt and tries_f < extra_cnt * 6:
+				tries_f += 1
+				var fx := rng.randf_range(-1450.0, 1450.0)
+				var fz := rng.randf_range(-1880.0, 320.0)
+				if absf(fx) < 125.0 and fz > -380.0:
+					continue
+				if Vector2(fx - base_pos.x, fz - base_pos.z).length() < 235.0:
+					continue
+				var fy := _sample_umbara_canyon_y(fx, fz)
+				if fy > 75.0:
+					continue
+				var fsc := rng.randf_range(1.45, 2.55)
+				var fsy := fsc * rng.randf_range(0.92, 1.18)
+				var fb := Basis.from_euler(Vector3(rng.randf_range(-0.06, 0.06), rng.randf() * TAU, rng.randf_range(-0.06, 0.06))).scaled(Vector3(fsc, fsy, fsc))
+				grove_xfs.append(Transform3D(fb, Vector3(fx, fy - 1.5, fz)))
+			var flora_mm := MultiMesh.new()
+			flora_mm.transform_format = MultiMesh.TRANSFORM_3D
+			flora_mm.mesh = flora_mesh
+			flora_mm.instance_count = grove_xfs.size()
+			for gi_u in range(grove_xfs.size()):
+				flora_mm.set_instance_transform(gi_u, grove_xfs[gi_u])
+			var flora_mmi := MultiMeshInstance3D.new()
+			flora_mmi.name = "UmbaraBiolumForestAAA"
+			flora_mmi.multimesh = flora_mm
+			flora_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			flora_mmi.custom_aabb = AABB(Vector3(-1800.0, -180.0, -2100.0), Vector3(3600.0, 420.0, 2600.0))
+			_surface_root.add_child(flora_mmi)
 
-	# 3. Curved Black Thorn-Tentacle Forest (MultiMesh)
-	var thorn_cnt: int = 85 if is_mob else 170
-	var thorn_mm := MultiMesh.new()
-	thorn_mm.transform_format = MultiMesh.TRANSFORM_3D
-	thorn_mm.use_colors = false
-	thorn_mm.mesh = _make_umbara_thorn_mesh()
-	thorn_mm.instance_count = thorn_cnt
-	var placed_t := 0
-	var tries := 0
-	while placed_t < thorn_cnt and tries < thorn_cnt * 4:
-		tries += 1
-		var tx := rng.randf_range(-1150.0, 1150.0)
-		var tz := rng.randf_range(-1320.0, 290.0)
-		# Keep spawn flight lane & airbase core clear
-		if absf(tx) < 115.0 and tz > -160.0:
-			continue
-		if Vector2(tx - base_pos.x, tz - base_pos.z).length() < 215.0:
-			continue
-		var th := rng.randf_range(75.0, 220.0)
-		var tw := th * rng.randf_range(0.85, 1.30)
-		var basis_t := Basis.from_euler(Vector3(rng.randf_range(-0.14, 0.14), rng.randf() * TAU, rng.randf_range(-0.14, 0.14)))
-		basis_t = basis_t.scaled(Vector3(tw, th, tw))
-		thorn_mm.set_instance_transform(placed_t, Transform3D(basis_t, Vector3(tx, -124.0, tz)))
-		placed_t += 1
-	thorn_mm.visible_instance_count = placed_t
-	var thorn_inst := MultiMeshInstance3D.new()
-	thorn_inst.name = "UmbaraThornForest"
-	thorn_inst.multimesh = thorn_mm
-	thorn_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_surface_root.add_child(thorn_inst)
-
-	# 4. Violet-Ribbed Glowing Arches piercing the ground mist
-	var arch_cnt: int = 24 if is_mob else 46
-	var arch_mm := MultiMesh.new()
-	arch_mm.transform_format = MultiMesh.TRANSFORM_3D
-	arch_mm.use_colors = false
-	arch_mm.mesh = _make_umbara_violet_arch_mesh()
-	arch_mm.instance_count = arch_cnt
-	var placed_a := 0
-	tries = 0
-	while placed_a < arch_cnt and tries < arch_cnt * 4:
-		tries += 1
-		var ax := rng.randf_range(-960.0, 960.0)
-		var az := rng.randf_range(-1180.0, 220.0)
-		if absf(ax) < 120.0 and az > -140.0:
-			continue
-		if Vector2(ax - base_pos.x, az - base_pos.z).length() < 215.0:
-			continue
-		var ah := rng.randf_range(85.0, 175.0)
-		var aw := ah * rng.randf_range(0.92, 1.24)
-		var basis_a := Basis.from_euler(Vector3(rng.randf_range(-0.10, 0.10), rng.randf() * TAU, rng.randf_range(-0.10, 0.10))).scaled(Vector3(aw, ah, aw))
-		arch_mm.set_instance_transform(placed_a, Transform3D(basis_a, Vector3(ax, -122.0, az)))
-		placed_a += 1
-	arch_mm.visible_instance_count = placed_a
-	var arch_inst := MultiMeshInstance3D.new()
-	arch_inst.name = "UmbaraVioletSpines"
-	arch_inst.multimesh = arch_mm
-	arch_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_surface_root.add_child(arch_inst)
-
-	# 5. Spiky Neon Magenta / Crimson Bioluminescent Fern Forest bursting out of the fog blanket
-	var fern_cnt: int = 150 if is_mob else 340
-	var fern_mm := MultiMesh.new()
-	fern_mm.transform_format = MultiMesh.TRANSFORM_3D
-	fern_mm.use_colors = false
-	fern_mm.mesh = _make_umbara_neon_fern_mesh()
-	fern_mm.instance_count = fern_cnt
-	var placed_f := 0
-	tries = 0
-	while placed_f < fern_cnt and tries < fern_cnt * 4:
-		tries += 1
-		var fx := rng.randf_range(-980.0, 980.0)
-		var fz := rng.randf_range(-1120.0, 290.0)
-		if Vector2(fx - base_pos.x, fz - base_pos.z).length() < 215.0:
-			continue
-		var fh := rng.randf_range(38.0, 92.0)
-		var fw := fh * rng.randf_range(0.85, 1.40)
-		var fy := rng.randf_range(-120.0, -88.0)
-		var basis_f := Basis.from_euler(Vector3(rng.randf_range(-0.12, 0.12), rng.randf() * TAU, rng.randf_range(-0.12, 0.12))).scaled(Vector3(fw, fh, fw))
-		fern_mm.set_instance_transform(placed_f, Transform3D(basis_f, Vector3(fx, fy, fz)))
-		placed_f += 1
-	fern_mm.visible_instance_count = placed_f
-	var fern_inst := MultiMeshInstance3D.new()
-	fern_inst.name = "UmbaraNeonFerns"
-	fern_inst.multimesh = fern_mm
-	fern_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_surface_root.add_child(fern_inst)
-
-	# 6. Billowing low-altitude mist banks for 3D volumetric parallax + smoke above bombing zones
+	# 4. Billowing low-altitude mist banks for 3D volumetric parallax + smoke above bombing zones
 	var wisp_items: Array = []
 	var ref_cam := Vector3(0.0, 125.0, 420.0)
-	var wisp_cnt: int = 20 if is_mob else 42
+	var wisp_cnt: int = 18 if is_mob else 34
 	for wi in range(wisp_cnt):
-		var wp := Vector3(rng.randf_range(-1350.0, 1350.0), rng.randf_range(-108.0, -46.0), rng.randf_range(-1280.0, 260.0))
-		var ww := rng.randf_range(420.0, 820.0)
+		var wp := Vector3(rng.randf_range(-1350.0, 1350.0), rng.randf_range(-108.0, -48.0), rng.randf_range(-1480.0, 260.0))
+		var ww := rng.randf_range(420.0, 780.0)
 		wisp_items.append({"dist2": wp.distance_squared_to(ref_cam), "xf": Transform3D(Basis().scaled(Vector3(ww, ww * 0.30, 1.0)), wp), "cust": Color(1.0 if rng.randf() > 0.5 else 0.0, 0.35, 0.85, 0.0)})
 	wisp_items.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["dist2"]) > float(b["dist2"]))
 	_surface_root.add_child(CinemaFX._build_sprite_multimesh("UmbaraMistWisps", "res://assets/vfx/cloud_wisp_bank.png", wisp_items, {
-		"top_col": Color(0.24, 0.34, 0.54),
-		"mid_col": Color(0.12, 0.16, 0.32),
-		"shadow_col": Color(0.05, 0.06, 0.14),
-		"sun_tint": Color(0.32, 0.72, 1.0),
-		"haze_col": Color(0.14, 0.18, 0.34),
+		"top_col": Color(0.24, 0.38, 0.62),
+		"mid_col": Color(0.12, 0.20, 0.38),
+		"shadow_col": Color(0.05, 0.08, 0.18),
+		"sun_tint": Color(0.26, 0.82, 1.0),
+		"haze_col": Color(0.12, 0.20, 0.38),
 		"sun_dir": Vector3(-0.22, 0.28, -0.93),
-		"opacity": 0.44,
+		"opacity": 0.36,
 		"wind_speed": 10.0,
 		"wrap_span": 2800.0,
 		"near_start": 50.0,
 		"near_end": 165.0,
-		"far_start": 880.0,
+		"far_start": 950.0,
 		"far_end": 2800.0,
 	}))
 
-	# 7. Sculpted AAA Umbaran Circular Airbase (cyan runway arena + 4 curved dome hangars + needle beacon spire)
+	# 5. Sculpted AAA Umbaran Circular Airbase seated flush on the raised (0, -88, -950) plateau
 	if ResourceLoader.exists("res://assets/env/umbara_airbase.glb"):
-		var airbase := ShipCatalog.instantiate_glb("res://assets/env/umbara_airbase.glb", 340.0, 0.0, false)
+		var airbase := ShipCatalog.instantiate_glb("res://assets/env/umbara_airbase.glb", 380.0, 0.0, false)
 		airbase.name = "UmbaraAirbase"
 		var ab_aabb := ShipCatalog._calc_aabb(airbase)
-		var ab_y := -104.0 - (ab_aabb.position.y if ab_aabb.size.length_squared() > 0.01 else -104.0)
+		var ab_y := base_pos.y - 2.0 - (ab_aabb.position.y if ab_aabb.size.length_squared() > 0.01 else 0.0)
 		airbase.position = Vector3(base_pos.x, ab_y, base_pos.z)
 		CinemaFX._disable_shadow_recursive(airbase)
 		_surface_root.add_child(airbase)
+		CollisionBaker.attach_mesh_colliders(airbase, 2, false, 3.0)
 
 	var base_light := OmniLight3D.new()
-	base_light.light_color = Color(0.16, 0.88, 1.0)
-	base_light.light_energy = 52.0
-	base_light.omni_range = 640.0
+	base_light.light_color = Color(0.18, 0.90, 1.0)
+	base_light.light_energy = 68.0
+	base_light.omni_range = 760.0
 	base_light.light_volumetric_fog_energy = 0.0
 	base_light.shadow_enabled = false
-	base_light.position = base_pos + Vector3(0.0, 68.0, 0.0)
+	base_light.position = base_pos + Vector3(0.0, 74.0, 0.0)
 	_surface_root.add_child(base_light)
 
 	# 8. 4 Vivid Fiery Orange Air-Strike Explosions + Rising Dark Smoke + Omni Illumination
@@ -5029,10 +5161,10 @@ void fragment() {
 }
 """
 	var sl_pos: Array = [
-		[base_pos + Vector3(-115.0, 16.0, 60.0), Color(0.20, 0.94, 1.0), 0.0],
-		[base_pos + Vector3(115.0, 16.0, -55.0), Color(0.92, 0.24, 0.88), 1.6],
-		[Vector3(240.0, -92.0, -480.0), Color(0.22, 0.94, 1.0), 3.1],
-		[Vector3(-220.0, -92.0, -760.0), Color(0.88, 0.22, 0.78), 4.7],
+		[base_pos + Vector3(-135.0, 18.0, 75.0), Color(0.18, 0.94, 1.0), 0.0],
+		[base_pos + Vector3(135.0, 18.0, -65.0), Color(0.32, 0.62, 1.0), 1.6],
+		[Vector3(310.0, _sample_umbara_canyon_y(310.0, -480.0) + 18.0, -480.0), Color(0.20, 0.94, 1.0), 3.1],
+		[Vector3(-310.0, _sample_umbara_canyon_y(-310.0, -560.0) + 18.0, -560.0), Color(0.34, 0.66, 1.0), 4.7],
 	]
 	for sld in sl_pos:
 		var piv := Node3D.new()
@@ -5122,10 +5254,10 @@ func _build_hoth_asteroids_world() -> void:
 	add_child(cove2)
 
 	var rock_glbs: Array[String] = [
-		"res://assets/og/asteroid_mega.glb",
-		"res://assets/og/asteroid_large.glb",
-		"res://assets/og/asteroid_medium.glb",
-		"res://assets/og/asteroid_small.glb",
+		"res://assets/env/asteroid_aaa_mega.glb",
+		"res://assets/env/asteroid_aaa_large.glb",
+		"res://assets/env/asteroid_aaa_medium.glb",
+		"res://assets/env/asteroid_aaa_small.glb",
 	]
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 198003
@@ -5139,6 +5271,17 @@ func _build_hoth_asteroids_world() -> void:
 		rock.position = pos
 		rock.rotation_degrees = Vector3(rng.randf() * 360.0, rng.randf() * 360.0, rng.randf() * 360.0)
 		add_child(rock)
+		var r_sb := AnimatableBody3D.new()
+		r_sb.name = "SolidCollider"
+		r_sb.sync_to_physics = false
+		r_sb.collision_layer = 2
+		r_sb.collision_mask = 0
+		var r_cs := CollisionShape3D.new()
+		var r_sp := SphereShape3D.new()
+		r_sp.radius = ext * 0.44
+		r_cs.shape = r_sp
+		r_sb.add_child(r_cs)
+		rock.add_child(r_sb)
 		_tumbling_asteroids.append({
 			"node": rock,
 			"spin": Vector3(rng.randf_range(-0.18, 0.18), rng.randf_range(-0.22, 0.22), rng.randf_range(-0.16, 0.16)),
@@ -7658,16 +7801,22 @@ func _sample_surface_ground_y(tid: String, wx: float, wz: float) -> float:
 		"mandalore":
 			return _sample_mandalore_caldera_y(wx, wz)
 		"starkiller_base":
+			if _realworld_terrain != null and is_instance_valid(_realworld_terrain) and bool(_realworld_terrain.call("is_ready")):
+				return float(_realworld_terrain.call("sample_height", wx, wz))
 			if _ext_theater != null and _ext_theater.has_method("_sample_starkiller_y"):
 				return float(_ext_theater.call("_sample_starkiller_y", wx, wz))
 			return -118.0
 		"exegol":
-			return -180.0
+			if _realworld_terrain != null and is_instance_valid(_realworld_terrain) and bool(_realworld_terrain.call("is_ready")):
+				return float(_realworld_terrain.call("sample_height", wx, wz))
+			return -146.0
 		"kamino", "scarif", "mon_cala":
 			return -148.0
 		"bespin_sunset", "bespin_day":
 			return -155.0
 		"mustafar":
+			if _realworld_terrain != null and is_instance_valid(_realworld_terrain) and bool(_realworld_terrain.call("is_ready")):
+				return maxf(-135.4, float(_realworld_terrain.call("sample_height", wx, wz)))
 			return -135.0
 	return -118.0
 

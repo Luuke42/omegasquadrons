@@ -341,7 +341,8 @@ void fragment() {
 		float shore_foam = 0.0;
 		if (has_bathymetry > 0.5) {
 			vec2 buv = (wp - bathy_center_xz) / max(1.0, bathy_size) + vec2(0.5);
-			float in_map = step(0.002, buv.x) * step(buv.x, 0.998) * step(0.002, buv.y) * step(buv.y, 0.998);
+			float bathy_rad = length(buv - vec2(0.5)) * 2.0;
+			float in_map = 1.0 - smoothstep(0.68, 0.96, bathy_rad);
 			float b_norm = texture(scarif_bathymetry_tex, clamp(buv, vec2(0.002), vec2(0.998))).r;
 			float rel_h = b_norm * 18.0 - 9.0;
 			float depth = max(0.0, -rel_h);
@@ -353,13 +354,12 @@ void fragment() {
 			float lacy_s = smoothstep(0.30, 0.78, foam_tex + (1.0 - smoothstep(0.0, 0.65, depth)) * 0.42);
 			shore_foam = (1.0 - smoothstep(0.05, 1.45, depth + (foam_tex - 0.5) * 0.55)) * lacy_s * in_map;
 		} else {
-			float r = length(wp);
-			float isl = clamp(1.0 - r / (world_size * 0.235), 0.0, 1.0);
-			float atoll = clamp(1.0 - abs(r - world_size * 0.30) / (world_size * 0.105), 0.0, 1.0);
-			float reef = clamp(isl * 1.25 + atoll * 0.95, 0.0, 1.0);
-			water_col = mix(deep_col, shallow_col, smoothstep(0.08, 0.62, reef));
-			water_col = mix(water_col, reef_col, smoothstep(0.55, 0.95, reef) * 0.78);
-			shore_foam = smoothstep(0.66, 0.90, reef + foam_tex * 0.18) * (1.0 - smoothstep(0.92, 0.99, reef));
+			// Organic sunlit coral-sea underwater shoal banks (Mon Calamari) fading seamlessly to deep ocean before tile edge
+			float shoal_n = oc_fbm2(wp * 0.00058 + vec2(2.4, -1.7));
+			float shoal_w = smoothstep(0.40, 0.80, shoal_n) * v_edge_taper;
+			water_col = mix(deep_col, shallow_col, shoal_w * 0.72);
+			water_col = mix(water_col, reef_col, smoothstep(0.64, 0.90, shoal_n) * v_edge_taper * 0.34);
+			shore_foam = 0.0;
 		}
 		crest_foam = smoothstep(0.42, 0.82, px_crest * 0.64 + foam_tex * 0.36) * (has_bathymetry > 0.5 ? 0.28 : 0.46) * v_edge_taper;
 		vec3 ld_t = normalize(sun_dir);
@@ -401,8 +401,10 @@ void fragment() {
 		lt_glint = vec3(0.62, 0.84, 1.0) * (lt_spec + lt_sheen + lt_pool) * lightning_boost;
 	}
 
-	float fres_w = is_storm > 0.5 ? 0.58 : (has_bathymetry > 0.5 ? 0.54 : 0.44);
-	vec3 sky_refl = haze_col * (1.0 + lightning_boost * (is_storm > 0.5 ? 0.52 : 0.0));
+	float fres_w = is_storm > 0.5 ? 0.58 : 0.42;
+	vec3 sky_refl = is_storm > 0.5
+		? (haze_col * (1.0 + lightning_boost * 0.52))
+		: mix(deep_col * 1.48, haze_col * 0.68, 0.50);
 	float foam_mask = clamp(crest_foam + wake_foam, 0.0, 1.0);
 	float slope_lit = is_storm > 0.5 ? (0.48 + 0.64 * clamp(dot(wave_n, ld) * 0.5 + 0.5, 0.0, 1.0)) : (0.68 + 0.42 * clamp(dot(wave_n, ld), 0.0, 1.0));
 	base *= slope_lit;
@@ -411,9 +413,11 @@ void fragment() {
 
 	float horiz_blend = smoothstep(900.0, 3200.0, cam_dist);
 	float near_mist = (1.0 - exp(-cam_dist * 0.00024)) * 0.42;
-	float exp_fog = is_storm > 0.5 ? clamp(mix(near_mist, 1.0, horiz_blend), 0.0, 1.0) : smoothstep(950.0, 4200.0, cam_dist);
+	float exp_fog = is_storm > 0.5 ? clamp(mix(near_mist, 1.0, horiz_blend), 0.0, 1.0) : (smoothstep(2400.0, 11800.0, cam_dist) * 0.72);
 	float sun_mie = is_storm > 0.5 ? pow(max(dot(-view_w, ld), 0.0), 3.6) * 0.065 * (1.0 - horiz_blend * 0.75) : 0.0;
-	vec3 fog_c = haze_col * (1.0 + lightning_boost * 0.18) + sun_tint * sun_mie;
+	vec3 fog_c = is_storm > 0.5
+		? (haze_col * (1.0 + lightning_boost * 0.18) + sun_tint * sun_mie)
+		: mix(deep_col * 1.38, haze_col * 0.48, 0.46);
 	ALBEDO = mix(base, fog_c, clamp(exp_fog, 0.0, 1.0));
 }
 """
@@ -492,14 +496,8 @@ void fragment() {
 		float s1 = sin(wp.x * 0.014 + wp.y * 0.009 + u_wave_time * 0.7);
 		float s2 = cos(-wp.x * 0.011 + wp.y * 0.017 + u_wave_time * 0.9);
 		wave_n = normalize(vec3(s1 * 0.045 * atten, 1.0, s2 * 0.045 * atten));
-		float r = length(wp);
-		float isl = clamp(1.0 - r / (world_size * 0.235), 0.0, 1.0);
-		float atoll = clamp(1.0 - abs(r - world_size * 0.30) / (world_size * 0.105), 0.0, 1.0);
-		float reef = clamp(isl * 1.25 + atoll * 0.95, 0.0, 1.0);
-		vec3 water_col = mix(deep_col, shallow_col, smoothstep(0.08, 0.62, reef));
-		water_col = mix(water_col, reef_col, smoothstep(0.55, 0.95, reef) * 0.78);
-		float shore_foam = smoothstep(0.66, 0.90, reef) * (1.0 - smoothstep(0.92, 0.99, reef));
-		base = mix(water_col, foam_col, clamp(shore_foam * 0.72, 0.0, 0.90));
+		// Smooth open ocean beyond the inner lagoon shelf (matches NEAR_OCEAN_SHADER outer fade seamlessly!)
+		base = deep_col;
 	}
 
 	vec3 view_w = normalize(CAMERA_POSITION_WORLD - v_world);
@@ -511,8 +509,10 @@ void fragment() {
 	float spec = pow(max(dot(wave_n, half_v), 0.0), spec_pow) * spec_gain;
 	float spec_broad = pow(max(dot(wave_n, half_v), 0.0), is_storm > 0.5 ? 14.0 : 22.0) * (is_storm > 0.5 ? 0.30 : 0.36);
 	vec3 sun_tint = is_storm > 0.5 ? vec3(0.76, 0.88, 1.0) : vec3(1.0, 0.95, 0.80);
-	float fres_w = is_storm > 0.5 ? 0.58 : 0.44;
-	vec3 sky_refl = haze_col * (1.0 + lightning_boost * (is_storm > 0.5 ? 0.52 : 0.0));
+	float fres_w = is_storm > 0.5 ? 0.58 : 0.42;
+	vec3 sky_refl = is_storm > 0.5
+		? (haze_col * (1.0 + lightning_boost * 0.52))
+		: mix(deep_col * 1.48, haze_col * 0.68, 0.50);
 	float slope_lit = is_storm > 0.5 ? (0.48 + 0.64 * clamp(dot(wave_n, ld) * 0.5 + 0.5, 0.0, 1.0)) : (0.68 + 0.42 * clamp(dot(wave_n, ld), 0.0, 1.0));
 	base *= slope_lit;
 	base = mix(base, sky_refl, fres * fres_w * (1.0 - crest_foam * 0.55));
@@ -524,9 +524,11 @@ void fragment() {
 
 	float horiz_blend = smoothstep(900.0, 3200.0, cam_dist);
 	float near_mist = (1.0 - exp(-cam_dist * 0.00024)) * 0.42;
-	float exp_fog = is_storm > 0.5 ? clamp(mix(near_mist, 1.0, horiz_blend), 0.0, 1.0) : smoothstep(950.0, 4200.0, cam_dist);
+	float exp_fog = is_storm > 0.5 ? clamp(mix(near_mist, 1.0, horiz_blend), 0.0, 1.0) : (smoothstep(2400.0, 11800.0, cam_dist) * 0.72);
 	float sun_mie = is_storm > 0.5 ? pow(max(dot(-view_w, ld), 0.0), 3.6) * 0.065 * (1.0 - horiz_blend * 0.75) : 0.0;
-	vec3 fog_c = haze_col * (1.0 + lightning_boost * 0.18) + sun_tint * sun_mie;
+	vec3 fog_c = is_storm > 0.5
+		? (haze_col * (1.0 + lightning_boost * 0.18) + sun_tint * sun_mie)
+		: mix(deep_col * 1.38, haze_col * 0.48, 0.46);
 	ALBEDO = mix(base, fog_c, clamp(exp_fog, 0.0, 1.0));
 }
 """
