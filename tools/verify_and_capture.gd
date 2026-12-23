@@ -1423,7 +1423,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 
 	# 17. v0.10.0 / v0.11.0 / v0.17.0 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.23.1\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.23.2\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -3044,7 +3044,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	if upd30 != null and upd30.get_script() is GDScript:
 		upd_fb30 = str((upd30.get_script() as GDScript).get_script_constant_map().get("FALLBACK_VERSION", ""))
 	var th30: Array = cat.get("THEATERS")
-	if str(st.get("app_version")) != "0.23.1" or upd_fb30 != "0.23.1" or all_ships.size() != 81 or th30.size() != 26 or ost_count != 15:
+	if str(st.get("app_version")) != "0.23.2" or upd_fb30 != "0.23.2" or all_ships.size() != 81 or th30.size() != 26 or ost_count != 15:
 		push_error("SELFTEST: v0190 release integrity mismatch (app_ver=%s upd_fb=%s ships=%d theaters=%d classical=%d)" % [
 			str(st.get("app_version")), upd_fb30, all_ships.size(), th30.size(), ost_count
 		])
@@ -3703,6 +3703,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		["tie_bomber", "tie_native"],
 		["ywing", "ywing_native"],
 		["firespray", "bwing_native"],
+		["laat", "laat_native"],
 	]
 	for nc34 in native_cases34:
 		var sid34: String = str(nc34[0])
@@ -5921,7 +5922,109 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	await process_frame
 	await process_frame
 
-	print("SELFTEST_STATUS: ok=%s (44/44, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=26, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	# 45. v0.23.2 AAA LAAT/i Tandem Cockpit, Rebuilt Episode II Hardcell Transport, Global Dark-Horizon Law, R2 Tile, Post-Launch Starfield & Diamond HP Marker
+	var laat_ck45_cfg: Dictionary = cat.call("get_cockpit_spec", "laat")
+	var laat_ck45_glb: String = str(laat_ck45_cfg.get("glb", ""))
+	if laat_ck45_glb != "res://assets/fotg/cockpits/laat.glb" or not ResourceLoader.exists(laat_ck45_glb):
+		push_error("SELFTEST: v0232 dedicated LAAT/i cockpit GLB missing (%s)" % laat_ck45_glb)
+		ok = false
+	else:
+		var laat_ck45_ps := ResourceLoader.load(laat_ck45_glb) as PackedScene
+		var laat_ck45_node := laat_ck45_ps.instantiate() if laat_ck45_ps != null else null
+		if laat_ck45_node == null:
+			push_error("SELFTEST: v0232 failed to instantiate LAAT/i cockpit GLB")
+			ok = false
+		else:
+			var laat_meshes45 := laat_ck45_node.find_children("*", "MeshInstance3D", true, false)
+			var has_laat_hud45 := false
+			var has_laat_glass45 := false
+			for lm45 in laat_meshes45:
+				var mi45 := lm45 as MeshInstance3D
+				if mi45 == null or mi45.mesh == null:
+					continue
+				for si45 in range(mi45.mesh.get_surface_count()):
+					var mat45 := mi45.mesh.surface_get_material(si45)
+					var mname45 := mat45.resource_name.to_lower() if mat45 != null else ""
+					if "cockpit-hud" in mname45 or "hud" in mname45:
+						has_laat_hud45 = true
+					if "glass" in mname45 or "canopy" in mname45:
+						has_laat_glass45 = true
+			if laat_meshes45.size() < 4 or not has_laat_hud45 or not has_laat_glass45:
+				push_error("SELFTEST: v0232 LAAT/i cockpit missing expected meshes/materials (meshes=%d hud=%s glass=%s)" % [
+					laat_meshes45.size(), str(has_laat_hud45), str(has_laat_glass45)
+				])
+				ok = false
+			laat_ck45_node.queue_free()
+			await process_frame
+
+	var hc45_ps := ResourceLoader.load("res://assets/env/geonosis_hardcell.glb") as PackedScene
+	var hc45_node := hc45_ps.instantiate() as Node3D if hc45_ps != null else null
+	if hc45_node == null:
+		push_error("SELFTEST: v0232 failed to instantiate rebuilt Hardcell GLB")
+		ok = false
+	else:
+		var hc_meshes45 := hc45_node.find_children("*", "MeshInstance3D", true, false)
+		var hc_min_y45 := 1e9
+		var hc_max_y45 := -1e9
+		var hc_surfs45 := 0
+		for hm45 in hc_meshes45:
+			var hmi45 := hm45 as MeshInstance3D
+			if hmi45 == null or hmi45.mesh == null:
+				continue
+			hc_surfs45 += hmi45.mesh.get_surface_count()
+			var ab45 := hmi45.mesh.get_aabb()
+			var xf45 := Transform3D.IDENTITY
+			var cur45: Node = hmi45
+			while cur45 != null and cur45 != hc45_node:
+				if cur45 is Node3D:
+					xf45 = (cur45 as Node3D).transform * xf45
+				cur45 = cur45.get_parent()
+			for ci45 in range(8):
+				var pt45 := xf45 * ab45.get_endpoint(ci45)
+				hc_min_y45 = minf(hc_min_y45, pt45.y)
+				hc_max_y45 = maxf(hc_max_y45, pt45.y)
+		if hc_meshes45.size() < 1 or hc_surfs45 < 5 or absf(hc_min_y45) > 2.0 or (hc_max_y45 - hc_min_y45) < 180.0:
+			push_error("SELFTEST: v0232 Hardcell geometry/grounding invalid (meshes=%d surfs=%d min_y=%.2f height=%.2f)" % [
+				hc_meshes45.size(), hc_surfs45, hc_min_y45, hc_max_y45 - hc_min_y45
+			])
+			ok = false
+		hc45_node.queue_free()
+		await process_frame
+
+	var cfx45 := root.get_node_or_null("CinemaFX")
+	if cfx45 == null:
+		push_error("SELFTEST: v0232 CinemaFX autoload missing")
+		ok = false
+	else:
+		for m45_info in pl_maps:
+			var mid45: String = str(m45_info.get("id", ""))
+			if mid45.is_empty():
+				continue
+			var prof45: Dictionary = cfx45.call("_build_profile", mid45)
+			var hor45: Color = prof45.get("horizon_col", Color(0.7, 0.8, 0.9)) as Color
+			var sg45: float = maxf(0.15, float(prof45.get("sky_gain", 0.88)))
+			var fog45: Color = prof45.get("fog_col", Color(0.5, 0.5, 0.5)) as Color
+			var fe45: float = float(prof45.get("fog_energy", 1.0))
+			var sc45: float = float(prof45.get("fog_sun_scatter", 0.0))
+			var hor_lum45: float = hor45.get_luminance() * sg45
+			var fog_lum45: float = fog45.get_luminance() * fe45
+			if hor_lum45 > 0.08 and (fog_lum45 > hor_lum45 * 0.78 or sc45 > 0.17):
+				push_error("SELFTEST: v0232 horizon law violated on %s (hor_lum=%.3f fog_lum=%.3f scatter=%.2f)" % [
+					mid45, hor_lum45, fog_lum45, sc45
+				])
+				ok = false
+
+	var r2_tile45 := ResourceLoader.load("res://assets/ui/menu_tile_options.jpg") as Texture2D
+	if r2_tile45 == null or r2_tile45.get_width() < 1200 or r2_tile45.get_height() < 700:
+		push_error("SELFTEST: v0232 R2-D2 menu_tile_options.jpg missing or low-res")
+		ok = false
+	var hs45_src := FileAccess.get_file_as_string("res://scripts/vfx/hyperspace_sequence.gd")
+	var hud45_src := FileAccess.get_file_as_string("res://scripts/ui/flight_hud.gd")
+	if not ("star_layer(d, 136.0, 0.930, 0.155" in hs45_src) or not ("func _draw_health_perimeter_diamond" in hud45_src) or not ("lerpf(0.75, 2.1, frac)" in hud45_src):
+		push_error("SELFTEST: v0232 post-launch starfield or diamond thinning HP HUD missing")
+		ok = false
+
+	print("SELFTEST_STATUS: ok=%s (45/45, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=26, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:

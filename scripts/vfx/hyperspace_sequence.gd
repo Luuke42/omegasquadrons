@@ -77,10 +77,27 @@ vec3 star_layer(vec3 d, float scale, float thresh, float radius, float gain) {
 		return vec3(0.0);
 	}
 	vec3 jit = vec3(hash31(cell + 1.3), hash31(cell + 5.7), hash31(cell + 9.1)) - 0.5;
-	float dist = length(f - jit * 0.52);
+	vec3 delta = f - jit * 0.52;
+	float dist = length(delta);
 	float r_safe = max(radius, 0.012);
 	float core = exp(-(dist * dist) / (r_safe * r_safe * 0.14));
-	float airy = 0.16 * exp(-dist / (r_safe * 0.55)) * (1.0 - smoothstep(r_safe * 1.4, r_safe * 2.5, dist));
+	float airy = 0.20 * exp(-dist / (r_safe * 0.58)) * (1.0 - smoothstep(r_safe * 1.4, r_safe * 2.6, dist));
+
+	// Rare 4-point optical diffraction spikes on the brightest 8% stars
+	float bright_frac = (h - thresh) / max(0.0001, 1.0 - thresh);
+	float spike = 0.0;
+	if (bright_frac > 0.92) {
+		vec3 ref_u = abs(d.y) > 0.94 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
+		vec3 st_r = normalize(cross(ref_u, d));
+		vec3 st_u = normalize(cross(d, st_r));
+		float adx = abs(dot(delta, st_r));
+		float ady = abs(dot(delta, st_u));
+		float rad_z = abs(dot(delta, d));
+		float sp_z = 1.0 - smoothstep(r_safe * 0.6, r_safe * 1.8, rad_z);
+		float sp_m = smoothstep(0.92, 0.985, bright_frac) * sp_z * (1.0 - smoothstep(0.28, 0.48, max(adx, ady)));
+		spike = (exp(-adx * 28.0) * exp(-ady * 4.5) + exp(-ady * 28.0) * exp(-adx * 4.5)) * sp_m * 0.58;
+	}
+
 	float tk = hash31(cell + 23.1);
 	vec3 c_ob = vec3(0.74, 0.86, 1.0);
 	vec3 c_af = vec3(0.98, 0.98, 1.0);
@@ -89,8 +106,8 @@ vec3 star_layer(vec3 d, float scale, float thresh, float radius, float gain) {
 	vec3 st_col = mix(c_ob, c_af, smoothstep(0.05, 0.30, tk));
 	st_col = mix(st_col, c_g, smoothstep(0.45, 0.72, tk));
 	st_col = mix(st_col, c_km, smoothstep(0.78, 0.96, tk));
-	float mag = (0.65 + hash31(cell + 17.3) * 1.30) * gain;
-	return st_col * (core + airy) * mag;
+	float mag = (0.68 + hash31(cell + 17.3) * 1.38) * gain;
+	return st_col * (core + airy + spike) * mag;
 }
 
 vec4 sample_planet_globe(vec3 d) {
@@ -138,14 +155,18 @@ vec4 sample_planet_globe(vec3 d) {
 
 void sky() {
 	vec3 d = normalize(EYEDIR);
-	float n_a = n3(d * 2.5 + vec3(1.2, -0.7, 0.4));
-	float n_b = n3(d * 5.0 + vec3(-2.1, 1.4, 2.8));
-	float neb_m = smoothstep(0.36, 0.82, n_a * 0.64 + n_b * 0.36) * nebula_strength;
-	vec3 col = vec3(0.0018, 0.0030, 0.0072);
-	col += mix(nebula_a, nebula_b, n_b) * neb_m * 0.28;
-	col += star_layer(d, 68.0, 0.962, 0.044, 0.82);
-	col += star_layer(d, 132.0, 0.974, 0.036, 0.64);
-	col += star_layer(d, 220.0, 0.984, 0.030, 0.48);
+	float band = pow(clamp(1.0 - abs(d.y * 0.72 + d.x * 0.45), 0.0, 1.0), 2.3);
+	float n_a = n3(d * 2.8 + vec3(1.2, -0.7, 0.4));
+	float n_b = n3(d * 6.2 + vec3(-2.1, 1.4, 2.8));
+	float dust = smoothstep(0.34, 0.80, n3(d * 10.5 - 2.4));
+	float neb_m = smoothstep(0.30, 0.82, n_a * 0.58 + n_b * 0.42) * max(nebula_strength, 0.26);
+	vec3 col = vec3(0.0035, 0.0060, 0.0145);
+	col += mix(nebula_a, nebula_b, n_b) * (0.28 + band * 0.95) * neb_m * (1.0 - dust * 0.42) * 0.58;
+	col += vec3(0.020, 0.032, 0.062) * band * smoothstep(0.35, 0.85, n_a) * 0.42;
+	// Rich multi-layer Star Wars deep-space starfield (matching cinema_fx.gd pixel-crisp radii)
+	col += star_layer(d, 136.0, 0.930, 0.155, 2.75);
+	col += star_layer(d, 245.0, 0.946, 0.175, 1.75);
+	col += star_layer(d, 62.0, 0.982, 0.105, 4.10);
 	if (planet_enabled > 0.5) {
 		vec4 pg = sample_planet_globe(d);
 		col = mix(col, pg.rgb, pg.a);

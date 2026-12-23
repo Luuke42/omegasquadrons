@@ -2222,13 +2222,13 @@ void fragment() {
 	// Crevice AO + subtle sky-ambient lift in deepest shadow folds
 	alb = mix(alb * crevice_ao, alb * crevice_ao + ambient_col * 0.06, 1.0 - crevice_ao * 0.5);
 
-	// Smooth long-range aerial perspective haze (near detail stays crisp, horizon integrates cleanly)
-	float aerial = smoothstep(haze_start, max(haze_start + 1.0, haze_end), cam_d) * clamp(haze_strength, 0.0, 0.65);
-	ALBEDO = mix(alb, haze_col, aerial);
+	// Physical horizon law (v0.23.2): keep distant ground silhouette visibly darker than the sky above
+	float aerial = smoothstep(haze_start, max(haze_start + 1.0, haze_end), cam_d) * clamp(haze_strength * 0.72, 0.0, 0.52);
+	ALBEDO = mix(alb, haze_col * 0.40, aerial);
 	EMISSION = em * (1.0 - aerial * 0.65);
-	ROUGHNESS = clamp(mix(rough, 0.94, aerial * 0.65), 0.12, 0.96);
-	METALLIC = clamp(metal * (1.0 - aerial * 0.55), 0.0, 0.75);
-	SPECULAR = clamp(spec * (1.0 - aerial * 0.50), 0.0, 0.95);
+	ROUGHNESS = clamp(mix(rough, 0.95, aerial * 0.70), 0.12, 0.96);
+	METALLIC = clamp(metal * (1.0 - aerial * 0.60), 0.0, 0.75);
+	SPECULAR = clamp(spec * (1.0 - aerial * 0.60), 0.0, 0.95);
 }
 """
 
@@ -3370,51 +3370,52 @@ func _build_profile(theater: String) -> Dictionary:
 			d["planet_limb_gain"] = 0.28
 			d["planet_cloud_amt"] = 0.14
 			d["planet_atmo_col"] = Color(0.95, 0.54, 0.24)
-			d["ibl_under_col"] = Color(0.60, 0.32, 0.18)
+			d["ibl_under_col"] = Color(0.54, 0.28, 0.16)
 			d["orbital_start"] = false
-			d["zenith_col"] = Color(0.38, 0.31, 0.28)
-			d["mid_col"] = Color(0.76, 0.54, 0.36)
-			d["horizon_col"] = Color(0.95, 0.72, 0.48)
-			d["ground_col"] = Color(0.46, 0.24, 0.14)
-			d["cloud_lit_col"] = Color(1.0, 0.84, 0.58)
-			d["cloud_shd_col"] = Color(0.36, 0.22, 0.18)
+			# Episode II Film-Match Geonosis: bright golden-amber sunlit sky vs darker burnt-terracotta mesas!
+			d["zenith_col"] = Color(0.56, 0.40, 0.24)
+			d["mid_col"] = Color(0.86, 0.66, 0.40)
+			d["horizon_col"] = Color(1.00, 0.84, 0.54)
+			d["ground_col"] = Color(0.36, 0.19, 0.11)
+			d["cloud_lit_col"] = Color(1.0, 0.90, 0.66)
+			d["cloud_shd_col"] = Color(0.50, 0.34, 0.21)
 			d["sun_dir"] = Vector3(-0.35, 0.26, -0.90).normalized()
-			d["sun_col"] = Color(1.0, 0.88, 0.64)
+			d["sun_col"] = Color(1.0, 0.90, 0.66)
 			d["sun_size"] = 0.026
-			d["sun_gain"] = 3.1
-			d["cloud_cover"] = 0.48
+			d["sun_gain"] = 3.2
+			d["cloud_cover"] = 0.50
 			d["cloud_scale"] = 2.0
 			d["cloud_sharpness"] = 0.34
-			d["mie_strength"] = 0.74
-			d["sky_gain"] = 0.96
-			d["surf_amb"] = 0.18
-			d["surf_exp"] = 0.96
+			d["mie_strength"] = 0.72
+			d["sky_gain"] = 1.06
+			d["surf_amb"] = 0.16
+			d["surf_exp"] = 0.95
 			d["grade_bright"] = 0.99
-			d["grade_contrast"] = 1.15
-			d["grade_sat"] = 1.02
-			d["fog_col"] = Color(0.88, 0.60, 0.38)
+			d["grade_contrast"] = 1.16
+			d["grade_sat"] = 1.03
+			d["fog_col"] = Color(0.62, 0.40, 0.24)
 			d["fog_density"] = 0.00012
-			d["fog_begin"] = 320.0
-			d["fog_end"] = 4800.0
-			d["fog_curve"] = 1.24
-			d["fog_depth_max"] = 0.68
-			d["fog_aerial"] = 0.42
-			d["fog_sun_scatter"] = 0.56
-			d["fog_energy"] = 1.05
+			d["fog_begin"] = 360.0
+			d["fog_end"] = 5200.0
+			d["fog_curve"] = 1.28
+			d["fog_depth_max"] = 0.64
+			d["fog_aerial"] = 0.34
+			d["fog_sun_scatter"] = 0.12
+			d["fog_energy"] = 0.78
 			d["fog_height"] = -65.0
 			d["fog_height_density"] = 0.0014
-			d["fog_sky_affect"] = 0.14
-			d["vol_fog_density"] = 0.00024
-			d["vol_fog_albedo"] = Color(0.92, 0.64, 0.40)
-			d["vol_fog_aniso"] = 0.70
-			d["vol_fog_sky_affect"] = 0.12
-			d["surf_sun_col"] = Color(1.0, 0.86, 0.64)
-			d["surf_sun_e"] = 3.35
+			d["fog_sky_affect"] = 0.06
+			d["vol_fog_density"] = 0.00022
+			d["vol_fog_albedo"] = Color(0.66, 0.44, 0.26)
+			d["vol_fog_aniso"] = 0.46
+			d["vol_fog_sky_affect"] = 0.06
+			d["surf_sun_col"] = Color(1.0, 0.86, 0.62)
+			d["surf_sun_e"] = 2.95
 			d["surf_sun_rot"] = Vector3(-16.0, -158.0, 0.0)
-			d["surf_fill_col"] = Color(0.42, 0.36, 0.40)
-			d["surf_fill_e"] = 0.24
-			d["surf_rim_col"] = Color(1.0, 0.76, 0.48)
-			d["surf_rim_e"] = 0.48
+			d["surf_fill_col"] = Color(0.42, 0.34, 0.34)
+			d["surf_fill_e"] = 0.20
+			d["surf_rim_col"] = Color(1.0, 0.74, 0.44)
+			d["surf_rim_e"] = 0.44
 			d["atmo_moon_enabled"] = 1.0
 			d["atmo_moon_dir"] = Vector3(0.58, 0.46, -0.67).normalized()
 			d["atmo_moon_ang"] = 0.068
@@ -4192,6 +4193,24 @@ func _build_profile(theater: String) -> Dictionary:
 		_:
 			d["tex"] = "res://assets/planets/coruscant_globe.jpg"
 			d["disc_r"] = 0.80
+
+	# Global physical horizon law (v0.23.2): across EVERY planetary map, distant ground & horizon
+	# fog MUST stay visibly darker than the sky band right above the horizon (never brighter!).
+	var hor_c: Color = d.get("horizon_col", Color(0.78, 0.88, 0.96)) as Color
+	var sg_v: float = maxf(0.15, float(d.get("sky_gain", 0.88)))
+	var hor_lum: float = maxf(0.02, hor_c.get_luminance() * sg_v)
+	var fog_c: Color = d.get("fog_col", Color(0.65, 0.72, 0.80)) as Color
+	var fog_e: float = float(d.get("fog_energy", 1.0))
+	var fog_c_lum: float = fog_c.get_luminance()
+	var max_fog_lum: float = hor_lum * 0.72
+	if fog_c_lum * fog_e > max_fog_lum and fog_c_lum > 0.005:
+		d["fog_energy"] = clampf(max_fog_lum / fog_c_lum, 0.22, 0.94)
+	d["fog_sun_scatter"] = minf(float(d.get("fog_sun_scatter", 0.20)), 0.16)
+	var gnd_c: Color = d.get("ground_col", Color(0.18, 0.24, 0.30)) as Color
+	var gnd_lum: float = gnd_c.get_luminance() * sg_v
+	if gnd_lum > hor_lum * 0.56 and gnd_lum > 0.01:
+		var g_sc: float = (hor_lum * 0.56) / gnd_lum
+		d["ground_col"] = Color(gnd_c.r * g_sc, gnd_c.g * g_sc, gnd_c.b * g_sc)
 	return d
 
 func is_mobile_gfx() -> bool:
@@ -4994,11 +5013,11 @@ func build_geonosis_sandstorm_volume(sun_dir: Vector3, haze_col: Color) -> Node3
 	var box_center := Vector3(0.0, -24.0, -760.0)
 	var box_size := Vector3(13600.0, 320.0, 13600.0)
 	var vol_box := _create_volumetric_cloud_box("GeonosisSandstormVolume", box_center, box_size, {
-		"top_col": Color(1.0, 0.84, 0.56),
-		"mid_col": Color(0.82, 0.50, 0.28),
-		"shadow_col": Color(0.20, 0.09, 0.07),
-		"sun_tint": Color(1.0, 0.86, 0.54),
-		"haze_col": haze_col,
+		"top_col": Color(0.84, 0.58, 0.34),
+		"mid_col": Color(0.56, 0.34, 0.20),
+		"shadow_col": Color(0.20, 0.10, 0.07),
+		"sun_tint": Color(0.96, 0.76, 0.46),
+		"haze_col": Color(0.62, 0.39, 0.23),
 		"sun_dir": sun_dir.normalized(),
 		"opacity": 0.66,
 		"coverage": 0.72,

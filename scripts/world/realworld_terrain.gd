@@ -961,17 +961,19 @@ void fragment() {
 	float ao_mul = mix(cav_lo, 1.10, clamp(cavity_ao, 0.0, 1.0));
 	alb = alb * ao_mul + ambient_col * (amb_lift * (1.0 - clamp(cavity_ao, 0.0, 1.0)));
 
-	// Crisp Battlefront-2015 aerial perspective (ZERO milky washout across 0..4.6 km!)
+	// Physical horizon law (v0.23.2): distant terrain softens toward a grounded DARKER-than-sky
+	// horizon silhouette (NEVER mixes full-bright sky haze into sun-lit ALBEDO or EMISSION!)
 	float dist_t = smoothstep(haze_start, max(haze_start + 1.0, haze_end), cam_d);
-	float dist_haze = pow(dist_t, 1.45) * clamp(haze_strength, 0.0, 0.95);
-	float outer_haze = smoothstep(0.0, 0.14, v_edge_out) * max(clamp(haze_strength, 0.0, 0.95), 0.85);
-	float aerial = clamp(max(dist_haze, outer_haze), 0.0, 0.96);
+	float dist_haze = pow(dist_t, 1.55) * clamp(haze_strength * 0.56, 0.0, 0.48);
+	float outer_haze = smoothstep(0.0, 0.16, v_edge_out) * 0.62;
+	float aerial = clamp(max(dist_haze, outer_haze), 0.0, 0.64);
+	vec3 horizon_ground_tint = haze_col * ((biome_id == 2) ? 0.50 : 0.38);
 
-	ALBEDO = mix(alb, haze_col, aerial);
-	EMISSION = em * (1.0 - aerial * 0.70) + haze_col * (aerial * aerial * 0.10);
-	ROUGHNESS = clamp(mix(rough, 0.95, aerial * 0.70), 0.12, 0.96);
-	METALLIC = clamp(metal * (1.0 - aerial * 0.60), 0.0, 0.75);
-	SPECULAR = clamp(spec * (1.0 - aerial * 0.55), 0.0, 0.95);
+	ALBEDO = mix(alb, horizon_ground_tint, aerial);
+	EMISSION = em * (1.0 - aerial * 0.72);
+	ROUGHNESS = clamp(mix(rough, 0.96, aerial * 0.74), 0.12, 0.96);
+	METALLIC = clamp(metal * (1.0 - aerial * 0.65), 0.0, 0.75);
+	SPECULAR = clamp(spec * (1.0 - aerial * 0.65), 0.0, 0.95);
 }
 """
 

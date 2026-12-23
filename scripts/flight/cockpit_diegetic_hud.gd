@@ -6,13 +6,14 @@ extends Node3D
 # heading-relative radar, target lock, fire-link, and 3 Ability Cooldowns directly
 # inside each ship's unique 3D cockpit via a single throttled (~20 Hz) SubViewport.
 #
-# 6 Native Physical *-HUD UV-Atlas Modes (13 cockpit GLBs, ZERO floating panels):
+# 7 Native Physical *-HUD UV-Atlas Modes (14 cockpit GLBs, ZERO floating panels):
 #   - "awing_native": awing.glb, vwing.glb (A-wing_cockpit-HUD 10-screen atlas)
 #   - "n1_native":    n1.glb (A-wing_cockpit-HUD material name, Naboo 8-screen atlas)
 #   - "xwing_native": starfighter.glb, arc170.glb, ewing.glb, z95.glb (16-cluster atlas)
 #   - "tie_native":   tie_interceptor.glb, tie_bomber.glb, tie_phantom.glb (7-8 cluster atlas)
 #   - "ywing_native": ywing.glb, uwing.glb (11-cluster atlas)
 #   - "bwing_native": firespray.glb (B-wing_cockpit-HUD 14-cluster atlas)
+#   - "laat_native":  laat.glb (LAAT_cockpit-HUD 8-display Republic Gunship tandem atlas)
 #
 # 8 Bespoke Recessed Console Layouts ("cockpit_custom", 9 non-HUD cockpit GLBs):
 #   - "falcon", "bwing", "lambda", "eta2" (frameless), "delta7", "snowspeeder",
@@ -125,12 +126,16 @@ func _detect_native_mode(glb_path: String, targets: Array[Dictionary]) -> String
 		return "ywing_native"
 	if "cockpits/firespray.glb" in glb_low:
 		return "bwing_native"
+	if "cockpits/laat.glb" in glb_low:
+		return "laat_native"
 	# Fallback by matched material name if another GLB carries a *-HUD surface
 	for t in targets:
 		var sm: StandardMaterial3D = t["mat"] as StandardMaterial3D
 		if sm == null:
 			continue
 		var mlow: String = sm.resource_name.to_lower()
+		if "laat" in mlow:
+			return "laat_native"
 		if "x-wing" in mlow:
 			return "xwing_native"
 		if "tie" in mlow:
@@ -522,7 +527,9 @@ func _classify_silhouette(p_ship_id: String) -> String:
 		return "delta"
 	if sid in ["falcon", "ghost", "ebon_hawk", "yt2400", "moldycrow", "ravenclaw", "punishing_one"]:
 		return "freighter"
-	if sid in ["lambda", "sentinel_shuttle", "nu_shuttle", "t6_shuttle", "cis_shuttle", "uwing", "laat", "gauntlet", "mist_hunter", "assault_gunboat", "missile_boat"]:
+	if sid == "laat":
+		return "laat"
+	if sid in ["lambda", "sentinel_shuttle", "nu_shuttle", "t6_shuttle", "cis_shuttle", "uwing", "gauntlet", "mist_hunter", "assault_gunboat", "missile_boat"]:
 		return "shuttle"
 	if sid in ["ywing", "btlb_ywing", "bwing", "snowspeeder", "cloud_car"]:
 		return "ywing"
@@ -683,6 +690,8 @@ class _DiegeticCanvas extends Control:
 				_draw_ywing_native(font)
 			"bwing_native":
 				_draw_bwing_native(font)
+			"laat_native":
+				_draw_laat_native(font)
 			_:
 				if owner_hud._layout_id == "cloud_car":
 					_draw_cloud_car_vertical(font)
@@ -952,6 +961,44 @@ class _DiegeticCanvas extends Control:
 			draw_line(c + Vector2(14.0 * sx, -20.0 * sy), c + Vector2(8.0 * sx, -42.0 * sy), hull_col, 2.0, true)
 			draw_line(c + Vector2(26.0 * sx, -2.0 * sy), c + Vector2(38.0 * sx, -14.0 * sy), accent, 2.2, true)
 			_draw_ellipse_arc(c + Vector2(0.0, 6.0 * sy), 9.0 * sx, 9.0 * sy, 0.0, TAU, 14, accent, 1.3)
+		elif sil_type == "laat":
+			# Top-down Republic LAAT/i Gunship wireframe: narrow stepped nose, twin chin guns, wide swept wings + wingtip ball turrets
+			var hull_l := PackedVector2Array([
+				c + Vector2(0.0, -44.0 * sy),
+				c + Vector2(7.5 * sx, -24.0 * sy),
+				c + Vector2(11.0 * sx, 8.0 * sy),
+				c + Vector2(9.0 * sx, 34.0 * sy),
+				c + Vector2(-9.0 * sx, 34.0 * sy),
+				c + Vector2(-11.0 * sx, 8.0 * sy),
+				c + Vector2(-7.5 * sx, -24.0 * sy),
+			])
+			draw_colored_polygon(hull_l, fill_col)
+			var ho_l := PackedVector2Array(hull_l)
+			ho_l.append(hull_l[0])
+			draw_polyline(ho_l, hull_col, 2.0, true)
+			var wl_l := PackedVector2Array([
+				c + Vector2(-10.0 * sx, -6.0 * sy),
+				c + Vector2(-42.0 * sx, 10.0 * sy),
+				c + Vector2(-40.0 * sx, 22.0 * sy),
+				c + Vector2(-10.5 * sx, 16.0 * sy),
+			])
+			var wr_l := PackedVector2Array([
+				c + Vector2(10.0 * sx, -6.0 * sy),
+				c + Vector2(42.0 * sx, 10.0 * sy),
+				c + Vector2(40.0 * sx, 22.0 * sy),
+				c + Vector2(10.5 * sx, 16.0 * sy),
+			])
+			draw_colored_polygon(wl_l, fill_col)
+			draw_colored_polygon(wr_l, fill_col)
+			wl_l.append(wl_l[0])
+			wr_l.append(wr_l[0])
+			draw_polyline(wl_l, hull_col, 1.8, true)
+			draw_polyline(wr_l, hull_col, 1.8, true)
+			_draw_ellipse_arc(c + Vector2(-42.0 * sx, 16.0 * sy), 4.2 * sx, 4.2 * sy, 0.0, TAU, 12, accent, 1.6)
+			_draw_ellipse_arc(c + Vector2(42.0 * sx, 16.0 * sy), 4.2 * sx, 4.2 * sy, 0.0, TAU, 12, accent, 1.6)
+			draw_line(c + Vector2(-4.5 * sx, -38.0 * sy), c + Vector2(-4.5 * sx, -47.0 * sy), accent, 1.6, true)
+			draw_line(c + Vector2(4.5 * sx, -38.0 * sy), c + Vector2(4.5 * sx, -47.0 * sy), accent, 1.6, true)
+			_draw_ellipse_arc(c + Vector2(0.0, -14.0 * sy), 5.0 * sx, 11.0 * sy, 0.0, TAU, 14, accent, 1.3)
 		elif sil_type == "delta":
 			var delta_p := PackedVector2Array([
 				c + Vector2(0.0, -44.0 * sy),
@@ -1653,6 +1700,97 @@ class _DiegeticCanvas extends Control:
 		_draw_seg_hbar(25.0, 230.0, 111.0, 14.0, 8, owner_hud._shield_f, shd_col, GRID_COL)
 		draw_rect(Rect2(436.0, 310.0, 57.0, 57.0), RED_HI if owner_hud._lock_progress >= 1.0 else (AMBER_HI if owner_hud._lock_progress > 0.02 else Color(0.06, 0.18, 0.24)), true)
 		draw_rect(Rect2(362.0, 310.0, 56.0, 57.0), CYAN_HI if owner_hud._boosting else Color(0.06, 0.20, 0.14), true)
+
+	# =========================================================================
+	# NATIVE 7: laat_native (laat.glb) - Republic LAAT/i Gunship 8-display atlas
+	# Matches Episode II / Battlefront II tandem cockpit:
+	#   - 3 rear-pilot recessed Republic MFDs (Abilities, Vitals+LAAT wireframe, Radar)
+	#   - 3 forward coaming crimson/amber analog circular dials (Speed, Weapon Heat, Shield)
+	#   - Cantilevered tilted green/amber status pod + lower-left sill indicator keypad
+	# =========================================================================
+	func _draw_laat_native(font: Font) -> void:
+		var t: float = owner_hud._anim_time
+		var hull_col: Color = _hull_color(owner_hud._hull_f)
+		var shd_col: Color = _shield_color(owner_hud._shield_f, t)
+		var heat_col: Color = _heat_color(owner_hud._heat_f, owner_hud._overheated, t)
+		var rep_amb := Color(1.0, 0.62, 0.22, 1.0)
+		var rep_red := Color(1.0, 0.24, 0.16, 1.0)
+		var rep_grn := Color(0.28, 0.96, 0.46, 1.0)
+		var rep_dim := Color(0.56, 0.26, 0.12, 0.90)
+		var shd_pct: int = roundi(owner_hud._shield_f * 100.0)
+		var hul_pct: int = roundi(owner_hud._hull_f * 100.0)
+		var spd_pct: int = roundi(owner_hud._speed_f * 100.0)
+		var heat_pct: int = roundi(owner_hud._heat_f * 100.0)
+		var alert: Dictionary = _active_alert(t)
+		var amsg: String = str(alert["msg"])
+
+		_draw_bg_grid(512.0, 512.0, Color(0.016, 0.012, 0.010, 1.0), Color(0.14, 0.06, 0.03, 0.16))
+
+		# 1. S_ABILITIES (8..248, 8..244): Left Rear Tactical MFD - Special Abilities & Cooldowns + Weapons
+		_draw_screen_box(10.0, 10.0, 246.0, 242.0, Color(0.022, 0.018, 0.016, 1.0), rep_dim, rep_amb, 10.0, 26.0)
+		draw_string(font, Vector2(18.0, 28.0), "REPUBLIC SYSTEMS", HORIZONTAL_ALIGNMENT_LEFT, 150, 11, rep_amb)
+		draw_string(font, Vector2(170.0, 28.0), owner_hud._fire_link.left(4), HORIZONTAL_ALIGNMENT_RIGHT, 68, 11, rep_grn)
+		_draw_ability_rows(18.0, 36.0, 220.0, 146.0, font, 12, 11, true)
+		draw_line(Vector2(18.0, 188.0), Vector2(238.0, 188.0), rep_dim, 1.2)
+		draw_string(font, Vector2(18.0, 205.0), "LASER HEAT", HORIZONTAL_ALIGNMENT_LEFT, 110, 10, rep_amb)
+		draw_string(font, Vector2(140.0, 205.0), "OVERHEAT!" if owner_hud._overheated else "%d%%" % heat_pct, HORIZONTAL_ALIGNMENT_RIGHT, 98, 11, heat_col)
+		_draw_seg_hbar(18.0, 212.0, 220.0, 18.0, 12, owner_hud._heat_f, heat_col, Color(0.16, 0.08, 0.06, 0.85))
+
+		# 2. S_VITALS (260..504, 8..244): Center-Left Rear MFD - Health / Shield + LAAT/i Wireframe
+		_draw_screen_box(262.0, 10.0, 502.0, 242.0, Color(0.016, 0.024, 0.032, 1.0), Color(0.14, 0.42, 0.56, 0.85), CYAN_HI, 10.0, 26.0)
+		draw_string(font, Vector2(270.0, 28.0), "LAAT/i GUNSHIP", HORIZONTAL_ALIGNMENT_LEFT, 140, 11, rep_amb)
+		draw_string(font, Vector2(416.0, 28.0), "SHD %3d%%" % shd_pct, HORIZONTAL_ALIGNMENT_RIGHT, 78, 11, shd_col)
+		var lc := Vector2(382.0, 112.0)
+		_draw_seg_shield_ring(lc, 62.0, 58.0, owner_hud._shield_f, shd_col, Color(0.08, 0.22, 0.30, 0.52), 5.5)
+		_draw_wireframe_silhouette(lc, 0.96, 0.94, hull_col, rep_amb, "laat")
+		draw_string(font, Vector2(270.0, 188.0), "SHIELD", HORIZONTAL_ALIGNMENT_LEFT, 72, 10, shd_col)
+		_draw_seg_hbar(326.0, 177.0, 168.0, 13.0, 10, owner_hud._shield_f, shd_col, GRID_COL)
+		draw_string(font, Vector2(270.0, 210.0), "HULL", HORIZONTAL_ALIGNMENT_LEFT, 72, 10, hull_col)
+		_draw_seg_hbar(326.0, 199.0, 168.0, 13.0, 10, owner_hud._hull_f, hull_col, GRID_COL)
+		draw_string(font, Vector2(270.0, 232.0), "HUL %3d%%  |  SPD %3d%%" % [hul_pct, spd_pct], HORIZONTAL_ALIGNMENT_CENTER, 224, 11, WHITE_HI)
+
+		# 3. S_RADAR (8..200, 260..448): Center-Right Rear Tactical Scope
+		_draw_screen_box(10.0, 262.0, 198.0, 446.0, Color(0.010, 0.024, 0.022, 1.0), Color(0.14, 0.48, 0.28, 0.88), rep_grn, 8.0)
+		_draw_radar_scope(Vector2(104.0, 344.0), 68.0, 66.0, rep_grn, rep_grn)
+		draw_string(font, Vector2(18.0, 434.0), "TGT: %02d" % owner_hud._enemy_count, HORIZONTAL_ALIGNMENT_LEFT, 82, 12, rep_red if owner_hud._enemy_count > 0 else rep_grn)
+		var alt_s: String = owner_hud._alt_text if not owner_hud._alt_text.is_empty() else "SURFACE"
+		draw_string(font, Vector2(96.0, 434.0), alt_s.left(10), HORIZONTAL_ALIGNMENT_RIGHT, 94, 11, rep_amb)
+
+		# 4. Forward Sloped Coaming 3 Iconic Crimson/Amber Analog Republic Dials (matching reference photo!)
+		_draw_analog_dial_val(Vector2(259.0, 305.0), 42.0, owner_hud._speed_f, rep_amb if not owner_hud._boosting else WHITE_HI, "THR", "%d%%" % spd_pct, font, rep_red)
+		_draw_analog_dial_val(Vector2(359.0, 305.0), 42.0, owner_hud._heat_f, rep_red if owner_hud._heat_f > 0.55 else rep_amb, "WPN", "%d%%" % heat_pct, font, rep_red)
+		_draw_analog_dial_val(Vector2(459.0, 305.0), 42.0, owner_hud._shield_f, rep_amb if owner_hud._shield_f > 0.25 else rep_red, "SHD", "%d%%" % shd_pct, font, rep_red)
+
+		# 5. S_POD_MFD (214..382, 364..500): Cantilevered Tilted Green/Amber Status Pod (exact reference photo signature!)
+		_draw_screen_box(216.0, 366.0, 380.0, 498.0, Color(0.014, 0.022, 0.014, 1.0), Color(0.18, 0.52, 0.22, 0.92), rep_grn, 7.0)
+		draw_string(font, Vector2(224.0, 386.0), "THR %3d%%" % spd_pct, HORIZONTAL_ALIGNMENT_LEFT, 90, 12, rep_amb)
+		draw_string(font, Vector2(310.0, 386.0), "BST" if owner_hud._boosting else "NOM", HORIZONTAL_ALIGNMENT_RIGHT, 62, 11, rep_red if owner_hud._boosting else rep_grn)
+		_draw_seg_hbar(224.0, 394.0, 148.0, 16.0, 8, owner_hud._speed_f, rep_grn, Color(0.06, 0.16, 0.08, 0.85))
+		_draw_seg_hbar(224.0, 416.0, 148.0, 14.0, 8, owner_hud._shield_f, rep_amb, Color(0.16, 0.10, 0.04, 0.85))
+		_draw_seg_hbar(224.0, 436.0, 148.0, 14.0, 8, owner_hud._hull_f, rep_grn if owner_hud._hull_f > 0.35 else rep_red, Color(0.08, 0.14, 0.08, 0.85))
+		var pod_msg: String = amsg if not amsg.is_empty() else ("LOCKED" if owner_hud._lock_progress >= 1.0 else "ALL SYS GO")
+		var pod_col: Color = alert["col"] if not amsg.is_empty() else (rep_red if owner_hud._lock_progress >= 1.0 else rep_grn)
+		draw_string(font, Vector2(222.0, 474.0), pod_msg, HORIZONTAL_ALIGNMENT_CENTER, 152, 13, pod_col)
+		for li in range(5):
+			var lx: float = 232.0 + float(li) * 28.0
+			var lcol: Color = rep_grn if li < 3 else (rep_amb if li == 3 else (rep_red if owner_hud._enemy_count > 0 else rep_grn))
+			draw_rect(Rect2(lx, 482.0, 18.0, 9.0), lcol, true)
+
+		# 6. S_SILL_PAD (396..504, 364..500): Lower-Left Foreground Sill Illuminated Switch Matrix
+		_draw_screen_box(398.0, 366.0, 502.0, 498.0, Color(0.018, 0.022, 0.028, 1.0), Color(0.28, 0.38, 0.48, 0.85), CYAN_HI, 6.0)
+		var pad_cols: Array[Color] = [
+			CYAN_HI if owner_hud._shield_f > 0.25 else rep_red,
+			rep_grn if owner_hud._hull_f > 0.35 else rep_amb,
+			rep_amb if owner_hud._cds[0] <= 0.05 else Color(0.28, 0.16, 0.08, 0.8),
+			rep_grn if owner_hud._cds[1] <= 0.05 else Color(0.10, 0.22, 0.12, 0.8),
+			CYAN_HI if owner_hud._cds[2] <= 0.05 else Color(0.10, 0.20, 0.28, 0.8),
+			rep_red if owner_hud._overheated else rep_grn,
+		]
+		for pi in range(6):
+			var px_b: float = 408.0 + float(pi % 2) * 44.0
+			var py_b: float = 378.0 + float(pi / 2) * 38.0
+			draw_rect(Rect2(px_b, py_b, 38.0, 28.0), pad_cols[pi], true)
+			draw_rect(Rect2(px_b, py_b, 38.0, 28.0), WHITE_HI, false, 1.2)
 
 	# =========================================================================
 	# CUSTOM 1: cloud_car (320x448 single tall vertical Bespin amber console)

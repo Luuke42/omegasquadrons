@@ -2345,7 +2345,7 @@ func _setup_desktop_cockpit_lights() -> void:
 	if "vulture" in sl or "tridroid" in sl or "hyena" in sl or "tie_droid" in sl:
 		dash_col = Color(1.0, 0.26, 0.16)
 	elif "laat" in sl:
-		dash_col = Color(0.42, 0.94, 0.62)
+		dash_col = Color(0.95, 0.84, 0.72)
 	elif "tie" in sl or "lambda" in sl or "sentinel" in sl:
 		dash_col = Color(0.96, 0.42, 0.24)
 	var c_mask := _cockpit_layer()

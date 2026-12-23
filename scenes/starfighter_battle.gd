@@ -1896,7 +1896,7 @@ func _build_theater_world() -> void:
 				"cliff_col": Color(0.48, 0.24, 0.14),
 				"accent_col": Color(0.86, 0.56, 0.34),
 				"ambient_col": Color(0.38, 0.26, 0.22),
-				"haze_col": Color(0.88, 0.60, 0.38),
+				"haze_col": Color(0.62, 0.40, 0.24),
 				"macro_strength": 0.80,
 				"detail_strength": 0.90,
 				"strata_strength": 0.74,
@@ -2123,7 +2123,7 @@ func _build_theater_world() -> void:
 					var fc_tgt := ExtendedTheaters.ReactorCoreTarget.new()
 					fc_tgt.name = "HardcellFuelCells_%d" % hci
 					_surface_root.add_child(fc_tgt)
-					fc_tgt.position = Vector3(hcxz.x, hc_y + hcext * 0.34, hcxz.y)
+					fc_tgt.position = Vector3(hcxz.x, hc_y + hcext * 0.28, hcxz.y)
 					# start_shielded=false, custom_visual=true, hide_marker_mesh=true -> pure authored Hardcell glowing fuel cells (ZERO atom rings/spheres!)
 					fc_tgt.setup_core(hc_name, "empire", 380.0, 62.0, Color(1.0, 0.54, 0.14), _vfx, false, true, true)
 					var hc_ref: Node3D = hc_node
@@ -2174,7 +2174,7 @@ func _build_theater_world() -> void:
 			var cs_far_y := _sample_geonosis_canyon_y(-1280.0, -1420.0)
 			var cs_far := ShipCatalog.instantiate_glb("res://assets/fotg/core_ship.glb", 680.0, 35.0)
 			cs_far.position = Vector3(-1280.0, cs_far_y + 344.0, -1420.0)
-			_apply_distant_atmo_ship(cs_far, Color(0.88, 0.60, 0.38), 0.16, 0.14, 0.52)
+			_apply_distant_atmo_ship(cs_far, Color(0.62, 0.40, 0.24), 0.16, 0.14, 0.52)
 			_surface_root.add_child(cs_far)
 			if _vulture_perches != null:
 				_vulture_perches.populate_cis_capital(cs_hero, "res://assets/fotg/core_ship.glb", 680.0, "vulture", 440.0)
@@ -8086,7 +8086,7 @@ func _build_geonosis_core_takedown(core_pos: Vector3, p_fac_geo: String = "allia
 		var p1: Vector3 = core_pos + loc_off
 		var bc := MeshInstance3D.new()
 		bc.name = "GeoSphaBeamCore"
-		var bcm := CylinderMesh.new(); bcm.top_radius = 1.35; bcm.bottom_radius = 1.35; bcm.height = 1.0; bcm.radial_segments = 24
+		var bcm := CylinderMesh.new(); bcm.top_radius = 1.05; bcm.bottom_radius = 1.05; bcm.height = 1.0; bcm.radial_segments = 24
 		bc.mesh = bcm; bc.material_override = core_mat; bc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_surface_root.add_child(bc)
 		_orient_cylinder_between(bc, p0, p1)
@@ -8094,7 +8094,7 @@ func _build_geonosis_core_takedown(core_pos: Vector3, p_fac_geo: String = "allia
 
 		var bs := MeshInstance3D.new()
 		bs.name = "GeoSphaBeamSheath"
-		var bsm := CylinderMesh.new(); bsm.top_radius = 3.8; bsm.bottom_radius = 3.8; bsm.height = 1.0; bsm.radial_segments = 24
+		var bsm := CylinderMesh.new(); bsm.top_radius = 2.95; bsm.bottom_radius = 2.95; bsm.height = 1.0; bsm.radial_segments = 24
 		bs.mesh = bsm; bs.material_override = sheath_mat; bs.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_surface_root.add_child(bs)
 		_orient_cylinder_between(bs, p0, p1)

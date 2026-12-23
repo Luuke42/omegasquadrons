@@ -1701,16 +1701,19 @@ class _SwOverlayHeader extends Control:
 class _Order42Canvas extends Control:
 	var hud: FlightHUD
 
-	func _draw_health_perimeter_square(sp: Vector2, half_sz: float, hp_frac: float, base_col: Color, bold_col: Color) -> void:
-		var p0 := sp + Vector2(-half_sz, -half_sz)
-		var p1 := sp + Vector2(half_sz, -half_sz)
-		var p2 := sp + Vector2(half_sz, half_sz)
-		var p3 := sp + Vector2(-half_sz, half_sz)
+	func _draw_health_perimeter_diamond(sp: Vector2, half_sz: float, hp_frac: float, base_col: Color, bold_col: Color, thickness_scale: float = 1.0) -> void:
+		# Sleek diamond (Raute) enemy health marker: half-width border at 100% HP (2.1px) that thins further as damage is dealt.
+		var r: float = half_sz * 1.24
+		var p0 := sp + Vector2(0.0, -r)
+		var p1 := sp + Vector2(r, 0.0)
+		var p2 := sp + Vector2(0.0, r)
+		var p3 := sp + Vector2(-r, 0.0)
 		var full_loop := PackedVector2Array([p0, p1, p2, p3, p0])
-		draw_polyline(full_loop, Color(0.01, 0.015, 0.028, 0.78), 2.6, true)
-		draw_polyline(full_loop, Color(base_col.r, base_col.g, base_col.b, 0.40), 1.3, true)
+		var track_w: float = 0.72 * thickness_scale
+		draw_polyline(full_loop, Color(0.01, 0.015, 0.028, 0.64), track_w + 0.85, true)
+		draw_polyline(full_loop, Color(base_col.r, base_col.g, base_col.b, 0.32), track_w, true)
 		var frac: float = clampf(hp_frac, 0.0, 1.0)
-		var side_len: float = half_sz * 2.0
+		var side_len: float = r * 1.41421356
 		var rem: float = frac * (side_len * 4.0)
 		if rem <= 0.1:
 			return
@@ -1728,10 +1731,15 @@ class _Order42Canvas extends Control:
 				rem = 0.0
 				break
 		if pts.size() >= 2:
-			draw_polyline(pts, Color(0.01, 0.015, 0.028, 0.94), 6.6, true)
-			draw_polyline(pts, bold_col, 4.2, true)
+			var bold_w: float = lerpf(0.75, 2.1, frac) * thickness_scale
+			var back_w: float = bold_w + lerpf(0.75, 1.35, frac) * thickness_scale
+			draw_polyline(pts, Color(0.01, 0.015, 0.028, 0.90), back_w, true)
+			draw_polyline(pts, bold_col, bold_w, true)
 			if frac > 0.02 and frac < 0.99:
-				draw_circle(pts[pts.size() - 1], 2.3, Color(1.0, 1.0, 1.0, 0.92))
+				draw_circle(pts[pts.size() - 1], lerpf(1.0, 1.5, frac) * thickness_scale, Color(1.0, 1.0, 1.0, 0.90))
+
+	func _draw_health_perimeter_square(sp: Vector2, half_sz: float, hp_frac: float, base_col: Color, bold_col: Color) -> void:
+		_draw_health_perimeter_diamond(sp, half_sz, hp_frac, base_col, bold_col, 1.0)
 
 	func _draw_seg_arc(cx: float, cy: float, radius: float, start_a: float, end_a: float, segs: int, frac: float, lit_col: Color, dim_col: Color, lw: float) -> void:
 		var span := end_a - start_a
@@ -2003,64 +2011,23 @@ class _Order42Canvas extends Control:
 							if is_small_gw:
 								if dist <= 680.0:
 									var gdf: float = clampf(dist / 680.0, 0.0, 1.0)
-									var half_sz: float = lerpf(7.5, 5.2, gdf)
+									var half_sz: float = lerpf(6.5, 4.6, gdf)
 									var gma: float = lerpf(0.88, 0.48, gdf)
-									var gsh_col := Color(0.012, 0.016, 0.028, gma * 0.85)
 									var gen_col := Color(1.0, 0.36, 0.22, gma)
-									var gdia := PackedVector2Array([
-										sp + Vector2(0.0, -half_sz),
-										sp + Vector2(half_sz, 0.0),
-										sp + Vector2(0.0, half_sz),
-										sp + Vector2(-half_sz, 0.0),
-										sp + Vector2(0.0, -half_sz),
-									])
-									draw_polyline(gdia, gsh_col, 2.8, true)
-									draw_polyline(gdia, gen_col, 1.35, true)
-									if dist < 520.0:
-										var ghp_f: float = FlightHUD.get_target_health_fraction(n)
-										if ghp_f >= 0.0 and ghp_f < 0.99:
-											var ghbw: float = 14.0
-											draw_rect(Rect2(sp.x - ghbw * 0.5 - 1.0, sp.y + half_sz + 2.5, ghbw + 2.0, 3.5), Color(0.01, 0.015, 0.025, gma * 0.80), true)
-											draw_rect(Rect2(sp.x - ghbw * 0.5, sp.y + half_sz + 3.5, ghbw * ghp_f, 1.5), gen_col, true)
+									var ghp_raw: float = FlightHUD.get_target_health_fraction(n)
+									var ghp_f: float = 1.0 if ghp_raw < 0.0 else ghp_raw
+									_draw_health_perimeter_diamond(sp, half_sz, ghp_f, Color(1.0, 0.56, 0.30, gma), gen_col, 0.62)
 							elif dist <= 1800.0:
 								var df: float = clampf(dist / 1800.0, 0.0, 1.0)
-								var mr: float = lerpf(13.0, 5.4, sqrt(df))
+								var mr: float = lerpf(11.5, 4.8, sqrt(df))
 								var ma: float = lerpf(0.95, 0.56, df)
-								var sh_col := Color(0.012, 0.016, 0.028, ma * 0.88)
 								var en_col := Color(1.0, 0.34, 0.20, ma) if dist < 850.0 else Color(1.0, 0.54, 0.24, ma)
-								if dist < 950.0:
-									var cb: float = mr * 0.46
-									var c_tl := PackedVector2Array([sp + Vector2(-mr, -mr + cb), sp + Vector2(-mr, -mr), sp + Vector2(-mr + cb, -mr)])
-									var c_tr := PackedVector2Array([sp + Vector2(mr - cb, -mr), sp + Vector2(mr, -mr), sp + Vector2(mr, -mr + cb)])
-									var c_bl := PackedVector2Array([sp + Vector2(-mr, mr - cb), sp + Vector2(-mr, mr), sp + Vector2(-mr + cb, mr)])
-									var c_br := PackedVector2Array([sp + Vector2(mr - cb, mr), sp + Vector2(mr, mr), sp + Vector2(mr, mr - cb)])
-									draw_polyline(c_tl, sh_col, 3.2, true)
-									draw_polyline(c_tr, sh_col, 3.2, true)
-									draw_polyline(c_bl, sh_col, 3.2, true)
-									draw_polyline(c_br, sh_col, 3.2, true)
-									draw_polyline(c_tl, en_col, 1.55, true)
-									draw_polyline(c_tr, en_col, 1.55, true)
-									draw_polyline(c_bl, en_col, 1.55, true)
-									draw_polyline(c_br, en_col, 1.55, true)
-									if dist > 420.0:
-										draw_circle(sp, 2.2, sh_col)
-										draw_circle(sp, 1.2, en_col)
-								else:
-									var dia := PackedVector2Array([
-										sp + Vector2(0.0, -mr),
-										sp + Vector2(mr, 0.0),
-										sp + Vector2(0.0, mr),
-										sp + Vector2(-mr, 0.0),
-										sp + Vector2(0.0, -mr),
-									])
-									draw_polyline(dia, sh_col, 3.0, true)
-									draw_polyline(dia, en_col, 1.45, true)
-								if dist < 1050.0:
-									var hp_f: float = FlightHUD.get_target_health_fraction(n)
-									if hp_f >= 0.0 and hp_f < 0.99:
-										var hbw: float = 20.0
-										draw_rect(Rect2(sp.x - hbw * 0.5 - 1.0, sp.y + mr + 3.0, hbw + 2.0, 4.0), Color(0.01, 0.015, 0.025, ma * 0.82), true)
-										draw_rect(Rect2(sp.x - hbw * 0.5, sp.y + mr + 4.0, hbw * hp_f, 2.0), en_col, true)
+								var hp_raw: float = FlightHUD.get_target_health_fraction(n)
+								var hp_f: float = 1.0 if hp_raw < 0.0 else hp_raw
+								_draw_health_perimeter_diamond(sp, mr, hp_f, Color(1.0, 0.58, 0.30, ma), en_col, 0.72 if dist < 950.0 else 0.58)
+								if dist < 950.0 and dist > 420.0:
+									draw_circle(sp, 1.8, Color(0.012, 0.016, 0.028, ma * 0.85))
+									draw_circle(sp, 1.0, en_col)
 					elif (not is_small_gw) and (((not is_gw) and dist <= 1200.0) or (is_heavy_gw and dist <= 720.0)):
 						var dv := sp - Vector2(cx, cy)
 						if behind:
@@ -2145,7 +2112,7 @@ class _Order42Canvas extends Control:
 					else:
 						var lp_p: float = 0.65 + 0.35 * sin(hud._time * 12.0)
 						bold_col = Color(1.0, 0.18, 0.16, lp_p)
-					_draw_health_perimeter_square(sp, 19.5, hp_f, Color(1.0, 0.62, 0.34), bold_col)
+					_draw_health_perimeter_diamond(sp, 19.5, hp_f, Color(1.0, 0.62, 0.34), bold_col, 1.0)
 			if hud._missile_seeking:
 				var ring_c := Color(1.0, 0.32, 0.24, 0.62) if m_locked_tgt else Color(1.0, 0.66, 0.22, 0.52)
 				for qi in range(4):
@@ -2158,7 +2125,7 @@ class _Order42Canvas extends Control:
 						var s_hp_raw: float = FlightHUD.get_target_health_fraction(seek_t)
 						var s_hp: float = 1.0 if s_hp_raw < 0.0 else s_hp_raw
 						var s_col: Color = Color(1.0, 0.24, 0.20, 0.98) if m_locked_tgt else Color(1.0, 0.62, 0.24, 0.96)
-						_draw_health_perimeter_square(sp_s, 19.5, s_hp, Color(1.0, 0.62, 0.34), s_col)
+						_draw_health_perimeter_diamond(sp_s, 19.5, s_hp, Color(1.0, 0.62, 0.34), s_col, 1.0)
 					var prog_s: float = clampf(hud._lock_progress, 0.0, 1.0)
 					var szb: float = lerpf(44.0, 25.0, prog_s)
 					var b: float = szb * 0.36

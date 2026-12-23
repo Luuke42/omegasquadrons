@@ -458,7 +458,7 @@ const COCKPITS: Dictionary = {
 	"cloud_car": {"glb": "res://assets/fotg/cockpits/cloud_car.glb", "eye": Vector3(0.0, 0.02, 0.10), "accent": Color(1.0, 0.72, 0.28)},
 	"arc170": {"glb": "res://assets/fotg/cockpits/arc170.glb", "eye": Vector3(0.02, -0.02, 0.08), "accent": Color(0.32, 0.88, 1.0)},
 	"n1": {"glb": "res://assets/fotg/cockpits/n1.glb", "eye": Vector3(0.0, 0.02, 0.10), "accent": Color(0.95, 0.82, 0.36)},
-	"laat": {"glb": "res://assets/fotg/cockpits/uwing.glb", "eye": Vector3(0.0, 0.04, 0.10), "accent": Color(0.32, 0.96, 0.72)},
+	"laat": {"glb": "res://assets/fotg/cockpits/laat.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(0.98, 0.54, 0.22)},
 	"eta2_anakin": {"glb": "res://assets/fotg/cockpits/eta2_anakin.glb", "eye": Vector3(0.0, 0.02, 0.10), "accent": Color(0.32, 0.88, 1.0)},
 	"eta2_obiwan": {"glb": "res://assets/fotg/cockpits/eta2_obiwan.glb", "eye": Vector3(0.0, 0.02, 0.10), "accent": Color(0.32, 0.88, 1.0)},
 	"v19": {"glb": "res://assets/fotg/cockpits/v19.glb", "eye": Vector3(0.0, 0.02, 0.10), "accent": Color(0.32, 0.88, 1.0)},
@@ -2946,6 +2946,13 @@ func _tune_cockpit_mats(node: Node, accent: Color = Color(0.32, 0.88, 1.0), glb_
 						dup_fx.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 						dup_fx.cull_mode = BaseMaterial3D.CULL_DISABLED
 						mi.set_surface_override_material(s, dup_fx)
+					elif "cockpits/laat.glb" in plow:
+						# Preserve authored 2K Blender PBR materials on LAAT/i Gunship tandem cockpit
+						# (weathered gunmetal arch, matte charcoal seat, white plastoid Phase I Clone Pilot & ribbed hoses)
+						var dup_laat := sm.duplicate() as StandardMaterial3D
+						dup_laat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+						dup_laat.cull_mode = BaseMaterial3D.CULL_DISABLED
+						mi.set_surface_override_material(s, dup_laat)
 					else:
 						var is_awing_body: bool = (("a-wing" in mlow) or ("awing" in mlow)) and not ("n1.glb" in plow)
 						var ck_prof: String = "anodized" if ck_style == 2 else ("alloy" if ("n1.glb" in plow or "eta2_" in plow or "delta7" in plow) else "weathered")
