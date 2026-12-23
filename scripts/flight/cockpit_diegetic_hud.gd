@@ -516,7 +516,7 @@ func _classify_silhouette(p_ship_id: String) -> String:
 		return "awing"
 	if sid.begins_with("tie_") or sid.begins_with("fo_tie") or sid in ["clawcraft", "sith_fighter", "sith_interceptor", "sith_bomber"]:
 		return "tie"
-	if sid in ["xwing", "xwing_t70", "xj_wing", "z95", "arc170", "ewing"]:
+	if sid in ["xwing", "xwing_t70", "xwing_t70_blue", "xj_wing", "z95", "arc170", "ewing"]:
 		return "xwing"
 	if sid.begins_with("eta2_") or sid in ["delta7", "delta7b", "vwing", "n1", "naboo_cruiser", "v19"]:
 		return "delta"

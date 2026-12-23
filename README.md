@@ -38,14 +38,14 @@
 
 ---
 
-## Key Features (v0.22.0)
+## Key Features (v0.22.1)
 
 | Area | Highlights |
 |---|---|
 | **Battlefront-Style Main Menu & Navigation** | 6-tile Home screen (Battle, Explorer, Multiplayer + Options, Credits & Licenses, Quit) with bespoke artwork, chronological **Level Select + Timeline Projection** (`3956 BBY -> 35 ABY`), **2-Card Faction Select**, unobstructed **3D Hangar** with Right-Stick ship turntable rotation, 2-column **Graphics + Splitscreen Options**, and **alphabetical Starfield Credits** with Right-Stick fast-forward & rewind. |
 | **Zero-Hitch Pre-Loaded Hyperspace** | All battle world instantiation, collision baking, and GPU shader/mesh warmup complete cleanly before the extended blue hyperspace tunnel, ensuring a butter-smooth exit straight into combat. |
 | **20 km Real-World DEM Photogrammetry Maps** | 7-ring GPU clipmap 20 km terrain with seamless 2K PBR surfaces for **Hoth** (Finse/Norway DEM, Outpost Beta trenches, Echo Base, V-150 Ion Cannon, downed AT-AT wreck), **Tatooine** (Mos Eisley Spaceport & desert canyons), and **Jakku** (Star Destroyer graveyard), plus **Infinite Explorer Mode** battles across all 25 theaters. |
-| **79 Starfighters Across 4 Eras** | **Old Republic**, **Clone Wars** (including upgraded 2K **BTL-B Republic Y-Wing**), **Galactic Civil War** (including **Rogue Squadron V-Wing Airspeeder** & **TIE/D Droid**), and **Sequel / Yuuzhan Vong** (including upgraded 4-S-foil **Poe Dameron Black One T-70 X-Wing** with BB-8) rosters with SWBF2 two-press missile lock-on, target health perimeter HUD, per-ship unique abilities, 360-degree auto-turrets, foldable S-foils, walker mode, and working headlights. |
+| **80 Starfighters Across 4 Eras** | **Old Republic**, **Clone Wars** (including upgraded 2K **BTL-B Republic Y-Wing**), **Galactic Civil War** (including **Rogue Squadron V-Wing Airspeeder** & **TIE/D Droid**), and **Sequel / Yuuzhan Vong** (including film-accurate **Poe Dameron Black One T-70 X-Wing** hero & non-hero **Resistance Blue-Grey T-70 X-Wing** with 4 articulated S-foils and 2K PBR liveries) rosters with SWBF2 two-press missile lock-on, target health perimeter HUD, per-ship unique abilities, 360-degree auto-turrets, foldable S-foils, walker mode, and working headlights. |
 | **Procedural Directional Ragdoll Walkers** | Multi-joint articulated **AT-AT**, **AT-ACT**, **AT-ST** (10-bone reverse-knee rig), **AT-TE**, **Homing Spider**, and **Dwarf Spider** walkers with fire-direction-driven rigid-body + ragdoll-joint collapse physics. |
 | **3D Volumetric VFX & Hull Shields** | True 3D vertex-displaced multi-shell volcanic fireballs & debris shards, optimized high-FPS 3D volumetric cloudscapes, and thin skin-hugging Fresnel hexagonal hull shields (with always-destructible shield generators). |
 | **15-Track Classical Symphonic Soundtrack** | Curated Public Domain / CC0 orchestral recordings mapped per theater, randomized main menu shuffle with top-right `NOW PLAYING` + mute dock, smooth launch fade-out, and alphabetical scrolling **Credits & Licenses**. |

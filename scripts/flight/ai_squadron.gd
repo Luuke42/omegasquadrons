@@ -393,7 +393,7 @@ func _is_dark_imperial_or_cis_ship(spec: Dictionary) -> bool:
 		("tie" in sid_l) or ("vulture" in sid_l) or ("hyena" in sid_l)
 		or ("tridroid" in sid_l) or ("scimitar" in sid_l) or ("sith" in sid_l)
 		or ("silencer" in sid_l) or ("clawcraft" in sid_l) or ("umbaran" in sid_l)
-		or ("xwing_t70" in sid_l) or (faction == "empire")
+		or ("xwing_t70" == sid_l) or (faction == "empire")
 	)
 
 func _enhance_ai_visibility(spec: Dictionary) -> void:
