@@ -1680,7 +1680,7 @@ func _get_hangar_landed_rot_deg(ship_id: String) -> Vector3:
 	match ship_id:
 		"bwing":
 			return Vector3(0.0, 0.0, -90.0)
-		"firespray":
+		"firespray", "firespray_boba":
 			return Vector3(90.0, 0.0, 0.0)
 		_:
 			return Vector3.ZERO
@@ -2948,6 +2948,7 @@ func _build_level_screen(is_mob_ui: bool) -> void:
 	_level_card_tex.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_level_card_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_level_card_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_level_card_tex.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	_level_card_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card_inner.add_child(_level_card_tex)
 
@@ -4371,6 +4372,7 @@ func _build_galaxy_overlay() -> void:
 		bg.texture = ResourceLoader.load("res://assets/maps/galaxy.jpg") as Texture2D
 	bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	bg.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	_galaxy_overlay.add_child(bg)
 
 	var is_mob_g: bool = SquadronState.is_mobile_platform()
@@ -5399,6 +5401,7 @@ func _build_battle_selector_tab() -> void:
 		card_rect.custom_minimum_size = Vector2(448, 118 if SquadronState.splitscreen_enabled else 146)
 	card_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	card_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	card_rect.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	var card_path: String = str(th.get("card", ""))
 	var card_tex: Texture2D = CinemaFX._load_tex(card_path)
 	if card_tex != null:
@@ -6534,6 +6537,7 @@ class _BattlefrontTileButton extends Button:
 		_tex_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
 		_tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		_tex_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		_tex_rect.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 		_tex_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var tex: Texture2D = CinemaFX._load_tex(img_path)
 		if tex != null:
@@ -6737,6 +6741,7 @@ class _FactionCardButton extends Button:
 		_bg_tex.set_anchors_preset(Control.PRESET_FULL_RECT)
 		_bg_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		_bg_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		_bg_tex.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 		_bg_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		art_box.add_child(_bg_tex)
 

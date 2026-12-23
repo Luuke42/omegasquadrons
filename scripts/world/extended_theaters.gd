@@ -1914,21 +1914,7 @@ func _build_star_forge(root: Node3D, vfx: SpaceVFX, radar_contacts: Array, enemy
 	vfx.spawn_explosion(Vector3(-220.0, 220.0, -680.0), 5.4, Color(1.0, 0.56, 0.14))
 
 func _build_geonosis_rings(root: Node3D, vfx: SpaceVFX, tumbling_asteroids: Array, perch_ctrl: VulturePerchController = null) -> void:
-	# Translucent striated golden-ochre planetary dust ring disc (no solid white band!)
-	var rsh := Shader.new()
-	rsh.code = PLANET_RING_SHADER
-	var rmat := ShaderMaterial.new()
-	rmat.shader = rsh
-	var rdisc := MeshInstance3D.new()
-	rdisc.name = "GeonosisPlanetRingDust"
-	var pm := PlaneMesh.new()
-	pm.size = Vector2(7800.0, 7800.0)
-	rdisc.mesh = pm
-	rdisc.material_override = rmat
-	rdisc.position = Vector3(-480.0, -480.0, -1620.0)
-	rdisc.rotation_degrees = Vector3(22.0, 0.0, -16.0)
-	rdisc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(rdisc)
+	# Geonosis orbital skybox already includes the planet & planetary rings - do not spawn a duplicate ring plane!
 
 	var cis_escort_pos: Vector3 = Vector3(-540.0, 290.0, -780.0)
 	var cis_frigate_glb: String = "res://assets/og/cis_missile_frigate.glb"

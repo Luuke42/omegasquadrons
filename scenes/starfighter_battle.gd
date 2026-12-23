@@ -2625,7 +2625,7 @@ func _build_theater_world() -> void:
 			)
 			# Hero Mandalorian wingmen flanking the approach toward the colossal 3,800m breached Sundari skyline
 			_add_hero_wingman("gauntlet", Vector3(-84.0, 108.0, 255.0), Vector3(-4.0, 14.0, -18.0), 1.0, _surface_root)
-			_add_hero_wingman("firespray", Vector3(92.0, 104.0, 235.0), Vector3(3.0, -16.0, 20.0), 1.0, _surface_root)
+			_add_hero_wingman("firespray_boba", Vector3(92.0, 104.0, 235.0), Vector3(3.0, -16.0, 20.0), 1.0, _surface_root)
 			_weather_gpu = CinemaFX.build_weather_particles("embers")
 			_surface_root.add_child(_weather_gpu)
 		"kamino":

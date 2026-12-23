@@ -336,7 +336,7 @@ static func get_flight_class_profile(p_ship_id: String, spec: Dictionary = {}) -
 		cls = "gunship"
 	elif sl in ["ywing", "btlb_ywing", "tie_bomber", "fo_tie_bomber", "hyena", "sith_bomber"]:
 		cls = "bomber"
-	elif sl in ["arc170", "bwing", "firespray", "gauntlet", "scimitar", "sith_fury", "mist_hunter", "punishing_one", "skipray", "assault_gunboat", "missile_boat"]:
+	elif sl in ["arc170", "bwing", "firespray", "firespray_boba", "gauntlet", "scimitar", "sith_fury", "mist_hunter", "punishing_one", "skipray", "assault_gunboat", "missile_boat"]:
 		cls = "heavy_fighter"
 	elif sl in ["awing", "rz2_awing", "vwing", "vwing_airspeeder", "delta7", "delta7b", "tridroid", "nantex", "tie_interceptor", "tie_interceptor_181", "tie_interceptor_royal", "fo_tie_interceptor", "tie_defender", "tie_avenger", "tie_phantom", "tie_droid", "sith_interceptor", "vong_coralskipper"] or sl.begins_with("eta2"):
 		cls = "interceptor"

@@ -1,5 +1,5 @@
 """
-Omega Squadrons v0.23.0 — Battlefront II (2017) Geonosis Terrain & Photogrammetry PBR Builder
+Omega Squadrons v0.23.0 - Battlefront II (2017) Geonosis Terrain & Photogrammetry PBR Builder
 =============================================================================================
 Generates the 20 km x 20 km real-world-inspired (Utah Badlands / Canyonlands / Wadi Rum +
 Star Wars Battlefront II 2017 Trippa Hive / Pipeline Junction West) terrain package for
@@ -463,7 +463,7 @@ def build_geonosis_dem(
     outer_h = mesa_elev * (1.0 - slot_cut) + gorge_floor * slot_cut
 
     # 2. One Grand Asymmetric Sinuous Canyon River + 3 Organic Tapering Tributaries
-    #    (Like the Green River in Labyrinth Gorge — heavily warped, ZERO radial spokes!)
+    #    (Like the Green River in Labyrinth Gorge - heavily warped, ZERO radial spokes!)
     river_paths = [
         # Grand Trippa Rift Canyon: meanders asymmetrically from NNE -> sweeps east of Trippa -> loops SSW!
         (
@@ -889,7 +889,7 @@ def build_geonosis_macro_albedo(
     alb = alb * (1.0 - cliff_w[:, :, None] * 0.92) + strata_col * (cliff_w[:, :, None] * 0.92)
 
     # 5. Crisp Photographic Orbital Canyon Contrast (deep shadow on SE cliff faces & narrow gorges!)
-    # Only darken steep canyon toes & real steep walls — keep open valley plains & flat mesa caps clean & crisp!
+    # Only darken steep canyon toes & real steep walls - keep open valley plains & flat mesa caps clean & crisp!
     nx_w = -gx / np.sqrt(gx * gx + gy * gy + 1.0)
     nz_w = -gy / np.sqrt(gx * gx + gy * gy + 1.0)
     ny_w = 1.0 / np.sqrt(gx * gx + gy * gy + 1.0)
@@ -951,7 +951,7 @@ def build_geonosis_macro_albedo(
 
 
 # ---------------------------------------------------------------------------
-# PART 3A: 2K Seamless Photogrammetry — geonosis_dust (Albedo / Normal / Roughness)
+# PART 3A: 2K Seamless Photogrammetry - geonosis_dust (Albedo / Normal / Roughness)
 # ---------------------------------------------------------------------------
 def build_geonosis_dust_pbr(rng: np.random.Generator) -> Dict[str, np.ndarray]:
     """
@@ -1124,13 +1124,13 @@ def build_geonosis_dust_pbr(rng: np.random.Generator) -> Dict[str, np.ndarray]:
 
 
 # ---------------------------------------------------------------------------
-# PART 3B: 2K Seamless Photogrammetry — geonosis_mesa (Dry Fractured Sandstone)
+# PART 3B: 2K Seamless Photogrammetry - geonosis_mesa (Dry Fractured Sandstone)
 # ---------------------------------------------------------------------------
 def build_geonosis_mesa_pbr(rng: np.random.Generator) -> Dict[str, np.ndarray]:
     """
     Generates 2048x2048 strictly toroidal seamless photogrammetry PBR maps for
     heavily stratified BF2 (2017) Geonosis canyon cliff rock & fractured mesa
-    sandstone (Quixel Megascans dry Utah red sandstone — ZERO wood-grain rings
+    sandstone (Quixel Megascans dry Utah red sandstone - ZERO wood-grain rings
     and ZERO swirly Voronoi loops!):
     - Crisp, mostly-horizontal stepped sedimentary sandstone rock strata
     - Blocky fractured cliff slabs (low-warp angular stepped blocks with natural
@@ -1187,7 +1187,7 @@ def build_geonosis_mesa_pbr(rng: np.random.Generator) -> Dict[str, np.ndarray]:
         + (cid_b2 - 0.5) * 0.28 * smoothstep(0.0, 0.12, edge_b2)
     )
 
-    # 3. Sparse Crisp Real Rock Fractures (ONLY where blocks deeply split — NEVER around every cell!)
+    # 3. Sparse Crisp Real Rock Fractures (ONLY where blocks deeply split - NEVER around every cell!)
     # Gate cracks strongly so only ~22% of block joints open into sharp dark hairline fissures!
     crack_gate_1 = smoothstep(0.45, 0.82, periodic_fbm((S, S), 8, 8, 3, rng))
     crack_gate_2 = smoothstep(0.52, 0.88, periodic_fbm((S, S), 14, 14, 3, rng))

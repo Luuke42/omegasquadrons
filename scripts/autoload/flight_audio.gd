@@ -709,7 +709,7 @@ func _resolve_engine_path(ship_id: String) -> String:
 		return "res://assets/fotg/sfx/eng_vulture.mp3"
 	if "lambda" in sl or "shuttle" in sl or "gunboat" in sl or "skipray" in sl or "reaper" in sl:
 		return "res://assets/fotg/sfx/eng_lambda.mp3"
-	if "falcon" in sl or "yt2400" in sl or "ebon_hawk" in sl or "moldycrow" in sl or "ravenclaw" in sl or "vt49" in sl or "punishing" in sl or "mist_hunter" in sl or "scimitar" in sl:
+	if "falcon" in sl or "firespray" in sl or "yt2400" in sl or "ebon_hawk" in sl or "moldycrow" in sl or "ravenclaw" in sl or "vt49" in sl or "punishing" in sl or "mist_hunter" in sl or "scimitar" in sl:
 		return "res://assets/fotg/sfx/eng_falcon.mp3"
 	if "ewing" in sl or "xj_wing" in sl or "xwing" in sl:
 		return "res://assets/fotg/sfx/eng_xwing.mp3"

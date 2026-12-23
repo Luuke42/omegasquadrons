@@ -31,6 +31,9 @@ const ATAT_STANCE_FRAC: float = 0.82
 const ATAT_RAW_STRIDE_PER_CYCLE: float = (ATAT_HALF_STRIDE_RAW * 2.0) / ATAT_STANCE_FRAC
 const ATAT_BEAT_STOMP_U: float = 0.22
 const ATAT_REST_HEAD_PITCH: float = 0.98
+const ATAT_MAX_HEAD_YAW: float = deg_to_rad(20.0)
+const ATAT_MAX_HEAD_PITCH: float = deg_to_rad(20.0)
+const ATAT_SIDE_GUN_MAX_UP: float = deg_to_rad(75.0)
 const ATAT_LEG_BEAT_STARTS: Array[float] = [0.25, 0.75, 0.0, 0.5]
 const ATAT_LEG_SPECS: Array = [
 	{"name": "fl", "hx": 4.12, "hz": 9.35, "kdz": -0.17, "is_front": true, "is_left": true},
@@ -121,6 +124,8 @@ var _model_root: Node3D = null
 var _skel: Skeleton3D = null
 var _b_body: int = -1
 var _b_head: int = -1
+var _b_side_gun_l: int = -1
+var _b_side_gun_r: int = -1
 var _rest_body_pos: Vector3 = Vector3(0.0, -2.0, 0.0)
 var _rest_head_pos: Vector3 = Vector3(0.0, 1.2, 15.6)
 var _leg_bones: Array[Dictionary] = []
@@ -196,6 +201,8 @@ var _walk_phase: float = 0.0
 var _last_stomp_idx: int = -999
 var _head_yaw: float = 0.0
 var _head_pitch: float = 0.08
+var _side_gun_pitch: float = 0.0
+var _use_side_cannons: bool = false
 var _fire_cd: float = 1.6
 var _elapsed: float = 0.0
 var _slope_pitch: float = 0.0
@@ -514,6 +521,8 @@ func _build_atact_rig() -> void:
 	if _skel != null:
 		_b_body = _skel.find_bone("atat_body")
 		_b_head = _skel.find_bone("atat_neckHead")
+		_b_side_gun_l = _skel.find_bone("atat_side_gun_l")
+		_b_side_gun_r = _skel.find_bone("atat_side_gun_r")
 		if _b_body >= 0:
 			_rest_body_pos = _skel.get_bone_rest(_b_body).origin
 		if _b_head >= 0:
@@ -1094,12 +1103,20 @@ func _apply_atact_pose(walk_phase: float, stride_amp: float, head_yaw: float, he
 	var body_pitch := (1.0 if active_is_front else -1.0) * 0.024 * amp * stomp_pulse + sin(u * TAU * 2.0) * 0.010 * amp + _stagger_pitch * stag_osc
 	var body_roll := side_shift * 0.026 * amp + sin(walk_phase * 5.2) * 0.032 * tow + _stagger_roll * stag_osc
 
-	# Stabilized armored head counter-rotates against body heave/stomp so chin guns stay locked on target
+	# Stabilized armored head strictly clamped to +/-20 deg Blickwinkel; twin cheek side cannons pitch freely upward!
+	var hy_cl := clampf(head_yaw, -ATAT_MAX_HEAD_YAW, ATAT_MAX_HEAD_YAW)
+	var hp_cl := clampf(head_pitch, -ATAT_MAX_HEAD_PITCH, ATAT_MAX_HEAD_PITCH)
+	var eff_hp := clampf(hp_cl - body_pitch * 0.55, -ATAT_MAX_HEAD_PITCH, ATAT_MAX_HEAD_PITCH)
 	_skel.set_bone_pose_position(_b_head, _rest_head_pos + Vector3(0.0, -stomp_dip * 0.35, -_recoil_t * 0.85))
 	_skel.set_bone_pose_rotation(
 		_b_head,
-		_quat_yxz(ATAT_REST_HEAD_PITCH + head_pitch - body_pitch * 0.55, head_yaw, -body_roll * 0.48)
+		_quat_yxz(ATAT_REST_HEAD_PITCH + eff_hp, hy_cl, -body_roll * 0.48)
 	)
+	var sg_q := _quat_yxz(_side_gun_pitch, 0.0, 0.0)
+	if _b_side_gun_l >= 0:
+		_skel.set_bone_pose_rotation(_b_side_gun_l, sg_q)
+	if _b_side_gun_r >= 0:
+		_skel.set_bone_pose_rotation(_b_side_gun_r, sg_q)
 
 	_live_body_pos_off = Vector3(body_x, body_y_off, body_z)
 	_live_body_rot = Vector3(body_pitch, 0.0, body_roll)
@@ -1376,8 +1393,21 @@ func get_atte_ball_muzzle_world(is_right: bool) -> Vector3:
 			return (_skel.global_transform * _skel.get_bone_global_pose(bi)).origin
 	return _rig_pivot.to_global(Vector3(4.8 if is_right else -4.8, 9.2, 13.5))
 
+func get_side_cannon_muzzle_world(side: float) -> Vector3:
+	if _skel != null:
+		var bi_sg: int = _b_side_gun_l if side < 0.0 else _b_side_gun_r
+		if bi_sg >= 0:
+			var sg_xf: Transform3D = _skel.global_transform * _skel.get_bone_global_pose(bi_sg)
+			return sg_xf * Vector3(0.0, 5.15, 0.0)
+	if _skel != null and _b_head >= 0:
+		var hg: Transform3D = _skel.global_transform * _skel.get_bone_global_pose(_b_head)
+		return hg * Vector3(side * 4.75, 11.5, 6.2)
+	return global_position + Vector3(side * 4.75, 4.0, 12.0)
+
 func get_muzzle_world(side: float) -> Vector3:
 	if _is_quadruped() and _skel != null and _b_head >= 0:
+		if _use_side_cannons and absf(side) > 0.1 and _b_side_gun_l >= 0 and _b_side_gun_r >= 0:
+			return get_side_cannon_muzzle_world(side)
 		var hg: Transform3D = _skel.global_transform * _skel.get_bone_global_pose(_b_head)
 		return hg * Vector3(side * 1.9, 11.9, 10.2)
 	if walker_kind == "atst":
@@ -2337,8 +2367,10 @@ func _advance_sim(dt: float, allow_combat: bool) -> void:
 	if _shield_active_fn.is_valid():
 		shield_up = bool(_shield_active_fn.call())
 
-	var want_hy := sin(_elapsed * 0.45 + float(_walker_idx) * 1.9) * 0.36
+	var want_hy := sin(_elapsed * 0.45 + float(_walker_idx) * 1.9) * (0.26 if _is_quadruped() else 0.36)
 	var want_hp := (0.04 if _is_quadruped() else 0.02) + cos(_elapsed * 0.35 + float(_walker_idx)) * 0.05
+	var want_side_p := 0.0
+	_use_side_cannons = false
 	var tgt_info := {"found": false, "pos": Vector3.ZERO, "head_y": _ground_pos.y + 44.0}
 	if allow_combat and not neutral_observer and not shield_up:
 		tgt_info = _find_combat_target()
@@ -2350,8 +2382,13 @@ func _advance_sim(dt: float, allow_combat: bool) -> void:
 			var hdist := maxf(10.0, sqrt(dx * dx + dz * dz))
 			var ry := wrapf(atan2(dx, dz) - _yaw, -PI, PI)
 			if _is_quadruped():
-				want_hy = clampf(ry, -0.58, 0.58)
-				want_hp = clampf(-atan2(dy, hdist), -0.28, 0.32)
+				# AT-AT / AT-ACT armored head max +/-20 deg Blickwinkel; cheek side cannons pitch freely upward!
+				var raw_p := -atan2(dy, hdist)
+				want_hy = clampf(ry, -ATAT_MAX_HEAD_YAW, ATAT_MAX_HEAD_YAW)
+				want_hp = clampf(raw_p, -ATAT_MAX_HEAD_PITCH, ATAT_MAX_HEAD_PITCH)
+				var total_side_p := clampf(raw_p, -ATAT_SIDE_GUN_MAX_UP, ATAT_MAX_HEAD_PITCH)
+				want_side_p = clampf(total_side_p - want_hp, -(ATAT_SIDE_GUN_MAX_UP - ATAT_MAX_HEAD_PITCH), deg_to_rad(15.0))
+				_use_side_cannons = (raw_p < -ATAT_MAX_HEAD_PITCH * 0.92) and (_b_side_gun_l >= 0 and _b_side_gun_r >= 0)
 			elif _is_atte():
 				want_hy = clampf(ry, -1.35, 1.35)
 				want_hp = clampf(-atan2(dy, hdist), -0.45, 0.25)
@@ -2365,6 +2402,10 @@ func _advance_sim(dt: float, allow_combat: bool) -> void:
 	var slew := clampf(dt * (2.6 if _is_heavy_walker() else 4.5), 0.0, 1.0)
 	_head_yaw = lerpf(_head_yaw, want_hy, slew)
 	_head_pitch = lerpf(_head_pitch, want_hp, slew)
+	if _is_quadruped():
+		_head_yaw = clampf(_head_yaw, -ATAT_MAX_HEAD_YAW, ATAT_MAX_HEAD_YAW)
+		_head_pitch = clampf(_head_pitch, -ATAT_MAX_HEAD_PITCH, ATAT_MAX_HEAD_PITCH)
+		_side_gun_pitch = lerpf(_side_gun_pitch, want_side_p, clampf(dt * 4.8, 0.0, 1.0))
 
 	if _is_quadruped():
 		_apply_atact_pose(_walk_phase, 1.0, _head_yaw, _head_pitch)
@@ -2542,6 +2583,9 @@ func get_debug_state() -> Dictionary:
 		"muzzle_l": get_muzzle_world(-1.0),
 		"head_yaw": _head_yaw,
 		"head_pitch": _head_pitch,
+		"side_gun_pitch": _side_gun_pitch,
+		"has_side_gun_bones": (_b_side_gun_l >= 0 and _b_side_gun_r >= 0),
+		"use_side_cannons": _use_side_cannons,
 		"ragdoll_active": _ragdoll_active,
 		"fall_push_dir": _fall_push_dir,
 		"ragdoll_tilt_deg": tilt_deg,

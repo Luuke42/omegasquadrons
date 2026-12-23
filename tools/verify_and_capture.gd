@@ -1423,7 +1423,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 
 	# 17. v0.10.0 / v0.11.0 / v0.17.0 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.23.3\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.23.4\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -3052,7 +3052,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	if upd30 != null and upd30.get_script() is GDScript:
 		upd_fb30 = str((upd30.get_script() as GDScript).get_script_constant_map().get("FALLBACK_VERSION", ""))
 	var th30: Array = cat.get("THEATERS")
-	if str(st.get("app_version")) != "0.23.3" or upd_fb30 != "0.23.3" or all_ships.size() != 81 or th30.size() != 26 or ost_count != 15:
+	if str(st.get("app_version")) != "0.23.4" or upd_fb30 != "0.23.4" or all_ships.size() != 82 or th30.size() != 26 or ost_count != 15:
 		push_error("SELFTEST: v0190 release integrity mismatch (app_ver=%s upd_fb=%s ships=%d theaters=%d classical=%d)" % [
 			str(st.get("app_version")), upd_fb30, all_ships.size(), th30.size(), ost_count
 		])
@@ -4370,12 +4370,12 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	else:
 		var atact_probe := atact_ps.instantiate() as Node3D
 		var skels349: Array[Node] = atact_probe.find_children("*", "Skeleton3D", true, false)
-		if skels349.is_empty() or (skels349[0] as Skeleton3D).get_bone_count() != 14:
+		if skels349.is_empty() or (skels349[0] as Skeleton3D).get_bone_count() != 16:
 			push_error("SELFTEST: v0176 atact.glb Skeleton3D bone count invalid (found=%d)" % skels349.size())
 			ok = false
 		else:
 			var sk349 := skels349[0] as Skeleton3D
-			for bi349 in range(14):
+			for bi349 in range(16):
 				if not sk349.get_bone_rest(bi349).basis.is_equal_approx(Basis.IDENTITY):
 					push_error("SELFTEST: v0176 atact.glb bone %d rest basis not identity" % bi349)
 					ok = false
@@ -4767,8 +4767,8 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 				ok = false
 		tested_eg3410 += 1
 		snode3410.queue_free()
-	if tested_eg3410 != 81:
-		push_error("SELFTEST: v0177 expected 81 ships tested for engine glow, got %d" % tested_eg3410)
+	if tested_eg3410 != 82:
+		push_error("SELFTEST: v0177 expected 82 ships tested for engine glow, got %d" % tested_eg3410)
 		ok = false
 	for pair3410 in [["eta2_anakin", "eta2_mace"], ["eta2_obiwan", "eta2_ahsoka"], ["eta2_obiwan", "eta2_mustafar"], ["eta2_obiwan", "eta2_utapau"], ["vulture", "vulture_tpm"]]:
 		var sa3410: Dictionary = all_ships[pair3410[0]] as Dictionary
@@ -6061,7 +6061,80 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		push_error("SELFTEST: v0233 Scarif seamless radial bathymetry ocean fix missing")
 		ok = false
 
-	print("SELFTEST_STATUS: ok=%s (46/46, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=26, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	# 47. v0.23.4 Jango & Boba Firespray Liveries + AT-AT 20deg Head & Free Upward Side Cannons + Exegol All-Era Rebel Fleet + Full-HD Lossless Theater Cards
+	for fsid47 in ["firespray", "firespray_boba"]:
+		if not all_ships.has(fsid47):
+			push_error("SELFTEST: v0234 missing Firespray variant %s" % fsid47)
+			ok = false
+			continue
+		var fsp47: Dictionary = all_ships[fsid47] as Dictionary
+		if not ResourceLoader.exists(str(fsp47.get("glb", ""))):
+			push_error("SELFTEST: v0234 missing GLB for %s" % fsid47)
+			ok = false
+		var fe3d47: Array = fsp47.get("engines3d", []) as Array
+		if fe3d47.size() != 2 or absf(float(fe3d47[0][1]) - 0.060) > 0.02:
+			push_error("SELFTEST: v0234 %s engines3d misaligned: %s" % [fsid47, str(fe3d47)])
+			ok = false
+		if not cat.call("is_unique_hero_ship", fsid47):
+			push_error("SELFTEST: v0234 %s not registered as HERO_SHIP" % fsid47)
+			ok = false
+	var exegol_th47: Dictionary = {}
+	for th47 in th30:
+		if str((th47 as Dictionary).get("id", "")) == "exegol":
+			exegol_th47 = th47 as Dictionary
+	var ex_allies47: Array = exegol_th47.get("ally_ships", []) as Array
+	if ex_allies47.size() < 40 or not ex_allies47.has("xwing") or not ex_allies47.has("arc170") or not ex_allies47.has("delta7") or not ex_allies47.has("aurek") or not ex_allies47.has("xwing_t70_orange"):
+		push_error("SELFTEST: v0234 Exegol must allow all-era alliance ships (got %d)" % ex_allies47.size())
+		ok = false
+	var wk_src47 := FileAccess.get_file_as_string("res://scripts/world/scarif_walker.gd")
+	if not ("const ATAT_MAX_HEAD_YAW: float = deg_to_rad(20.0)" in wk_src47) or not ("atat_side_gun_l" in wk_src47) or not ("get_side_cannon_muzzle_world" in wk_src47):
+		push_error("SELFTEST: v0234 AT-AT 20 deg head clamp or free side cannon code missing")
+		ok = false
+	var gw_cls47 = load("res://scripts/world/scarif_walker.gd")
+	var atat_chk47: Node3D = gw_cls47.new()
+	var dummy_p47 := Node3D.new()
+	var dscr47 := GDScript.new()
+	dscr47.source_code = "extends Node3D\nvar faction: String = \"alliance\"\nvar alive: bool = true\n"
+	dscr47.reload()
+	dummy_p47.set_script(dscr47)
+	root.add_child(dummy_p47)
+	dummy_p47.global_position = Vector3(45.0, 145.0, 75.0)
+	root.add_child(atat_chk47)
+	var wps47: Array[Vector3] = [Vector3.ZERO, Vector3(0.0, 0.0, 200.0)]
+	var tpool47: Array[Node3D] = []
+	atat_chk47.call("setup", "atat", "AT-AT Test", "empire", wps47, 0.0, 0, null, Callable(), 0.0, Callable(), tpool47, dummy_p47)
+	atat_chk47.call("step_for_test", 1.8, true)
+	var dbg47: Dictionary = atat_chk47.call("get_debug_state") as Dictionary
+	var hy47: float = absf(rad_to_deg(float(dbg47.get("head_yaw", 0.0))))
+	var hp47: float = absf(rad_to_deg(float(dbg47.get("head_pitch", 0.0))))
+	var sgp47: float = rad_to_deg(float(dbg47.get("side_gun_pitch", 0.0)))
+	if not bool(dbg47.get("has_side_gun_bones", false)) or hy47 > 20.5 or hp47 > 20.5 or sgp47 > -20.0:
+		push_error("SELFTEST: v0234 AT-AT head/side-cannon invariant failed (bones=%s hy=%.1f hp=%.1f side_p=%.1f)" % [str(dbg47.get("has_side_gun_bones", false)), hy47, hp47, sgp47])
+		ok = false
+	dummy_p47.queue_free()
+	atat_chk47.queue_free()
+	var ext_src47 := FileAccess.get_file_as_string("res://scripts/world/extended_theaters.gd")
+	if "GeonosisPlanetRingDust" in ext_src47:
+		push_error("SELFTEST: v0234 duplicate GeonosisPlanetRingDust ring plane must stay removed")
+		ok = false
+	var mm_src47 := FileAccess.get_file_as_string("res://scenes/main_menu.gd")
+	if not ("TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC" in mm_src47):
+		push_error("SELFTEST: v0234 main_menu.gd missing anisotropic mipmap filter on UI cards")
+		ok = false
+	for th_c47 in th30:
+		var cp47: String = str((th_c47 as Dictionary).get("card", ""))
+		var ctex47 := ResourceLoader.load(cp47) as Texture2D
+		if ctex47 == null or ctex47.get_width() < 1920 or ctex47.get_height() < 1080:
+			push_error("SELFTEST: v0234 theater card %s below Full-HD 1920x1080 (got %dx%d)" % [cp47, ctex47.get_width() if ctex47 != null else 0, ctex47.get_height() if ctex47 != null else 0])
+			ok = false
+		var cimp47: String = cp47 + ".import"
+		if FileAccess.file_exists(cimp47):
+			var ctxt47 := FileAccess.get_file_as_string(cimp47)
+			if not ("compress/mode=0" in ctxt47) or not ("mipmaps/generate=true" in ctxt47):
+				push_error("SELFTEST: v0234 theater card %s .import not lossless+mipmapped" % cp47)
+				ok = false
+
+	print("SELFTEST_STATUS: ok=%s (47/47, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=26, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, v0234FiresprayLiveriesAtAt20DegSideGunsExegolAllEraHDTheaterCards, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:
