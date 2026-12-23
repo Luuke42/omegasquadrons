@@ -21,6 +21,8 @@ var _stinger: AudioStreamPlayer
 var _ambience: AudioStreamPlayer
 var _engine: AudioStreamPlayer
 var _atmo_player: AudioStreamPlayer
+var _sandstorm_player: AudioStreamPlayer
+var _sandstorm_wav: AudioStreamWAV = null
 var _pool: Array[AudioStreamPlayer] = []
 var _pool_i: int = 0
 var _audio_3d_root: Node3D = null
@@ -313,6 +315,14 @@ func _ready() -> void:
 	_atmo_player.finished.connect(func():
 		if _atmo_player.stream != null and _atmo_player.get_meta("active", false):
 			_atmo_player.play()
+	)
+
+	_sandstorm_player = AudioStreamPlayer.new()
+	_sandstorm_player.volume_db = -60.0
+	add_child(_sandstorm_player)
+	_sandstorm_player.finished.connect(func():
+		if _sandstorm_player.stream != null and _sandstorm_player.get_meta("active", false):
+			_sandstorm_player.play()
 	)
 
 	for _i in range(16):
@@ -742,7 +752,8 @@ func update_atmosphere_fx(reentry: float, cloud_turb: float) -> void:
 		if _atmo_player.get_meta("active", false):
 			_atmo_player.volume_db = lerpf(_atmo_player.volume_db, -60.0, 0.14)
 			if _atmo_player.volume_db <= -55.0:
-				stop_atmosphere_fx()
+				_atmo_player.set_meta("active", false)
+				_atmo_player.stop()
 		return
 	var s := _load_stream("res://assets/fotg/sfx/hyperspace_tunnel.mp3")
 	if s == null:
@@ -758,10 +769,95 @@ func update_atmosphere_fx(reentry: float, cloud_turb: float) -> void:
 	_atmo_player.pitch_scale = lerpf(_atmo_player.pitch_scale, tgt_pitch, 0.12)
 
 func stop_atmosphere_fx() -> void:
-	if _atmo_player == null:
+	if _atmo_player != null:
+		_atmo_player.set_meta("active", false)
+		_atmo_player.stop()
+	stop_sandstorm_ambience()
+
+func _get_sandstorm_stream() -> AudioStreamWAV:
+	if _sandstorm_wav != null:
+		return _sandstorm_wav
+	# Seamless 6.4s 22050Hz looping desert sandstorm roar + organic canyon howl + blowing grit hiss
+	var sr: int = 22050
+	var n: int = int(sr * 6.4)
+	var raw: PackedFloat32Array = PackedFloat32Array()
+	raw.resize(n)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 42023
+	var lp1: float = 0.0
+	var lp2: float = 0.0
+	var hp_prev: float = 0.0
+	var bp1: float = 0.0
+	var bp2: float = 0.0
+	var inv_n: float = 1.0 / float(n)
+	for i in range(n):
+		var ph: float = float(i) * inv_n * TAU
+		var wn: float = rng.randf_range(-1.0, 1.0)
+		# Deep rumbling desert gale bed (2-pole lowpass brown/pink noise)
+		lp1 += (wn - lp1) * 0.045
+		lp2 += (lp1 - lp2) * 0.032
+		# Slow organic howling canyon wind band modulated seamlessly across 6.4s loop
+		var gust_env: float = 0.58 + 0.28 * sin(ph * 1.0 + 0.5) + 0.14 * cos(ph * 3.0 - 0.8)
+		var f_howl: float = 0.072 + 0.028 * sin(ph * 1.0) + 0.014 * cos(ph * 2.0 + 1.1)
+		bp1 += f_howl * (wn * 0.45 - bp2 - 0.20 * bp1)
+		bp2 += f_howl * bp1
+		# Fine wind-whipped sand grit hiss
+		var hp: float = wn - hp_prev * 0.86
+		hp_prev = wn
+		var s: float = lp2 * 2.35 + bp2 * (0.36 * gust_env) + hp * (0.048 * gust_env)
+		raw[i] = clampf(s, -0.90, 0.90)
+	# Smooth loop seam crossfade across last 0.45s so looping is 100% click-free
+	var xf: int = mini(int(sr * 0.45), n / 4)
+	for k in range(xf):
+		var u: float = float(k) / float(xf)
+		var a: float = 0.5 - 0.5 * cos(u * PI)
+		raw[n - xf + k] = lerpf(raw[n - xf + k], raw[k], a)
+	var bytes := PackedByteArray()
+	bytes.resize(n * 2)
+	for i in range(n):
+		var iv: int = clampi(int(roundf(raw[i] * 26000.0)), -32767, 32767)
+		bytes[i * 2] = iv & 0xFF
+		bytes[i * 2 + 1] = (iv >> 8) & 0xFF
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = sr
+	wav.stereo = false
+	wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	wav.loop_begin = 0
+	wav.loop_end = n
+	wav.data = bytes
+	_sandstorm_wav = wav
+	return _sandstorm_wav
+
+func update_sandstorm_ambience(intensity: float, in_cockpit: bool = false) -> void:
+	if _sandstorm_player == null:
 		return
-	_atmo_player.set_meta("active", false)
-	_atmo_player.stop()
+	var k: float = clampf(intensity, 0.0, 1.0)
+	if k < 0.02:
+		if _sandstorm_player.get_meta("active", false):
+			_sandstorm_player.volume_db = lerpf(_sandstorm_player.volume_db, -60.0, 0.14)
+			if _sandstorm_player.volume_db <= -55.0:
+				stop_sandstorm_ambience()
+		return
+	var s := _get_sandstorm_stream()
+	if s == null:
+		return
+	if not _sandstorm_player.get_meta("active", false) or _sandstorm_player.stream != s or not _sandstorm_player.playing:
+		_sandstorm_player.set_meta("active", true)
+		_sandstorm_player.stream = s
+		_sandstorm_player.volume_db = -44.0
+		_sandstorm_player.play()
+	var ck_duck: float = -3.0 if in_cockpit else 0.0
+	var tgt_vol: float = lerpf(-38.0, -18.5, k) + ck_duck
+	var tgt_pitch: float = lerpf(0.84, 1.14, k)
+	_sandstorm_player.volume_db = lerpf(_sandstorm_player.volume_db, tgt_vol, 0.10)
+	_sandstorm_player.pitch_scale = lerpf(_sandstorm_player.pitch_scale, tgt_pitch, 0.10)
+
+func stop_sandstorm_ambience() -> void:
+	if _sandstorm_player == null:
+		return
+	_sandstorm_player.set_meta("active", false)
+	_sandstorm_player.stop()
 
 func play_sfx(kind: String, vol_db: float = -8.5) -> void:
 	var paths: Array = SFX_MAP.get(kind, [])

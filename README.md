@@ -38,7 +38,7 @@
 
 ---
 
-## Key Features (v0.23.0)
+## Key Features (v0.23.1)
 
 | Area | Highlights |
 |---|---|

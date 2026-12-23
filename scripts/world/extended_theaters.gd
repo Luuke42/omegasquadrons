@@ -401,7 +401,7 @@ class ReactorCoreTarget extends Node3D:
 	var _base_energy: float = 12.0
 	var _base_core_em: float = 2.8
 
-	func setup_core(p_name: String, p_faction: String, p_hp: float, radius: float, col: Color, p_vfx: SpaceVFX, start_shielded: bool = false, custom_visual: bool = false) -> void:
+	func setup_core(p_name: String, p_faction: String, p_hp: float, radius: float, col: Color, p_vfx: SpaceVFX, start_shielded: bool = false, custom_visual: bool = false, hide_marker_mesh: bool = false) -> void:
 		display_name = p_name
 		faction = p_faction
 		hp = p_hp
@@ -413,7 +413,9 @@ class ReactorCoreTarget extends Node3D:
 		_vfx = p_vfx
 
 		_shield_overlay_meshes.clear()
-		if custom_visual:
+		if hide_marker_mesh:
+			_core_mat = null
+		elif custom_visual:
 			_base_core_em = 1.6
 			var pm := SphereMesh.new()
 			pm.radius = radius * 0.36
@@ -489,13 +491,14 @@ class ReactorCoreTarget extends Node3D:
 		_shield_mat.set_shader_parameter("has_hit_pos", 0.0)
 		_sync_shield_overlay()
 
-		_omni = OmniLight3D.new()
-		_omni.light_color = col
-		_omni.light_energy = _base_energy
-		_omni.omni_range = radius * 14.0
-		_omni.light_volumetric_fog_energy = 0.0
-		_omni.shadow_enabled = false
-		add_child(_omni)
+		if not hide_marker_mesh:
+			_omni = OmniLight3D.new()
+			_omni.light_color = col
+			_omni.light_energy = _base_energy
+			_omni.omni_range = radius * 14.0
+			_omni.light_volumetric_fog_energy = 0.0
+			_omni.shadow_enabled = false
+			add_child(_omni)
 		if _vfx != null:
 			_vfx.register_target(self)
 

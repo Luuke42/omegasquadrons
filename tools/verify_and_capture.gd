@@ -1423,7 +1423,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 
 	# 17. v0.10.0 / v0.11.0 / v0.17.0 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.23.0\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.23.1\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -1922,8 +1922,9 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		ok = false
 	b22.call("trigger_geonosis_core_crash", 5.8)
 	var g_ship: Node3D = b22.get("_geo_core_ship")
+	var g_orig: Vector3 = b22.get("_geo_core_origin") as Vector3
 	var g_wave: Node3D = b22.get("_geo_dust_wave")
-	if not bool(b22.get("_geo_core_impacted")) or g_ship == null or g_ship.position.y >= 0.0 or g_wave == null:
+	if not bool(b22.get("_geo_core_impacted")) or g_ship == null or g_ship.position.y >= g_orig.y - 120.0 or g_wave == null:
 		push_error("SELFTEST: Geonosis Core Ship crash sequence failed to trigger impact wave/descent")
 		ok = false
 	b22.queue_free()
@@ -3043,7 +3044,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	if upd30 != null and upd30.get_script() is GDScript:
 		upd_fb30 = str((upd30.get_script() as GDScript).get_script_constant_map().get("FALLBACK_VERSION", ""))
 	var th30: Array = cat.get("THEATERS")
-	if str(st.get("app_version")) != "0.23.0" or upd_fb30 != "0.23.0" or all_ships.size() != 81 or th30.size() != 26 or ost_count != 15:
+	if str(st.get("app_version")) != "0.23.1" or upd_fb30 != "0.23.1" or all_ships.size() != 81 or th30.size() != 26 or ost_count != 15:
 		push_error("SELFTEST: v0190 release integrity mismatch (app_ver=%s upd_fb=%s ships=%d theaters=%d classical=%d)" % [
 			str(st.get("app_version")), upd_fb30, all_ships.size(), th30.size(), ost_count
 		])
@@ -5850,11 +5851,77 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		if not bool(fs43.get("enabled", false)) or float(fs43.get("vignette_strength", 0.0)) < 0.25 or float(fs43.get("grain_strength", 0.0)) < 0.02:
 			push_error("SELFTEST: v0230 Battlefront II filmic lens filter profile invalid (%s)" % str(fs43))
 			ok = false
+	# 44. v0.23.1 Geonosis Dynamic Battlefront II (2017) 3D Volumetric Haboob Sandstorm + Dual GPU Sand Particles + Lens Grit + Wind Ambience
+	var geo_sv44: Node = geo43.find_child("GeonosisVolumetricSandstorm", true, false)
+	var geo_sm44: ShaderMaterial = geo43.get("_geo_sandstorm_mat") as ShaderMaterial
+	var geo_wg44: GPUParticles3D = geo43.get("_weather_gpu") as GPUParticles3D
+	var geo_wa44: GPUParticles3D = geo43.get("_weather_gpu_aux") as GPUParticles3D
+	var geo_si44: float = float(geo43.get("_geo_storm_intensity"))
+	var geo_fs44: Dictionary = lfx43.call("get_filmic_state") if (lfx43 != null and lfx43.has_method("get_filmic_state")) else {}
+	if geo_sv44 == null or geo_sm44 == null or float(geo_sm44.get_shader_parameter("sandstorm_strength")) < 0.9 or float(geo_sm44.get_shader_parameter("near_fade_start")) < 20.0:
+		push_error("SELFTEST: v0231 Geonosis 3D volumetric sandstorm missing or misconfigured")
+		ok = false
+	if geo_wg44 == null or geo_wg44.name != "WeatherGPU_sandstorm" or geo_wa44 == null or geo_wa44.name != "WeatherGPU_sand_plumes":
+		push_error("SELFTEST: v0231 Geonosis dual GPU sandstorm particles missing (main=%s aux=%s)" % [str(geo_wg44), str(geo_wa44)])
+		ok = false
+	if geo_si44 < 0.55 or float(geo_fs44.get("sandstorm_blend", 0.0)) < 0.25:
+		push_error("SELFTEST: v0231 Geonosis storm intensity or lens sandstorm blend too low (si=%.2f lens=%.2f)" % [geo_si44, float(geo_fs44.get("sandstorm_blend", 0.0))])
+		ok = false
+	var fa44 := root.get_node_or_null("FlightAudio")
+	if fa44 == null or not fa44.has_method("update_sandstorm_ambience") or not fa44.has_method("stop_sandstorm_ambience"):
+		push_error("SELFTEST: v0231 FlightAudio sandstorm wind ambience missing")
+		ok = false
+	else:
+		var swav44 := fa44.call("_get_sandstorm_stream") as AudioStreamWAV
+		if swav44 == null or swav44.data.size() < 20000 or swav44.loop_mode != AudioStreamWAV.LOOP_FORWARD:
+			push_error("SELFTEST: v0231 FlightAudio procedural sandstorm WAV invalid")
+			ok = false
+		fa44.call("stop_sandstorm_ambience")
+	# 44b. v0.23.1 Geonosis AAA Overhaul: SPHA-T battery, Pipeline Junction West, MultiMesh Rock Outcrops, Episode II skybox & ZERO placeholder atom spheres
+	var pipe_w44: Node = geo43.find_child("GeonosisPipelineJunctionWest", true, false)
+	var outcrops44: Node = geo43.find_child("GeonosisRockOutcrops_GeoDynamic", true, false)
+	var spha0_44: Node = geo43.find_child("GeonosisSPHAT_0", true, false)
+	var spha3_44: Node = geo43.find_child("GeonosisSPHAT_3", true, false)
+	var spha_tgts44: Array = geo43.get("_geo_spha_targets") as Array
+	var sky_fl44: Node = geo43.find_child("SkyboxCapitalBattle", true, false)
+	var hc0_tgt44: Node = geo43.find_child("HardcellFuelCells_0", true, false)
+	var core_tgt44: Node = geo43.find_child("GeonosisCoreStabilizer", true, false)
+	var no_atom_44: bool = (hc0_tgt44 != null and hc0_tgt44.find_children("*", "MeshInstance3D", true, false).is_empty() and not bool(hc0_tgt44.get("shielded"))) and (core_tgt44 != null and core_tgt44.find_children("*", "MeshInstance3D", true, false).is_empty() and not bool(core_tgt44.get("shielded")))
+	if pipe_w44 == null or outcrops44 == null or spha0_44 == null or spha3_44 == null or spha_tgts44.size() != 4 or sky_fl44 == null or not no_atom_44:
+		push_error("SELFTEST: v0231 Geonosis AAA landmarks/SPHA-T/skybox/no-atom check failed (pipe=%s rock=%s spha0=%s spha3=%s spha_tgts=%d sky=%s no_atom=%s)" % [
+			str(pipe_w44 != null), str(outcrops44 != null), str(spha0_44 != null), str(spha3_44 != null), spha_tgts44.size(), str(sky_fl44 != null), str(no_atom_44)
+		])
+		ok = false
 	geo43.queue_free()
 	await process_frame
 	await process_frame
 
-	print("SELFTEST_STATUS: ok=%s (43/43, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=26, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	# 44c. v0.23.1 Geonosis CIS Faction Parity Check (north spawn + destructible Republic SPHA-Ts in _enemy_units)
+	st.set("selected_map_id", "geonosis")
+	st.set("selected_ship_id", "nantex")
+	st.set("selected_faction", "empire")
+	st.set("explorer_mode", false)
+	st.set("splitscreen_mode", "off")
+	var geo44_cis := geo43_scn.instantiate() as Node3D
+	root.add_child(geo44_cis)
+	await process_frame
+	await process_frame
+	var cis_pl44: Node3D = geo44_cis.get("_player") as Node3D
+	var cis_eu44: Array = geo44_cis.get("_enemy_units") as Array
+	var cis_spha44: Array = geo44_cis.get("_geo_spha_targets") as Array
+	var cis_has_spha_enemy: bool = (not cis_spha44.is_empty()) and (cis_spha44[0] in cis_eu44)
+	if cis_pl44 == null or cis_pl44.global_position.z > -800.0 or not cis_has_spha_enemy:
+		push_error("SELFTEST: v0231 Geonosis CIS parity failed (pl_z=%.1f spha_in_enemies=%s)" % [
+			cis_pl44.global_position.z if cis_pl44 != null else 9999.0, str(cis_has_spha_enemy)
+		])
+		ok = false
+	if fa44 != null and fa44.has_method("stop_sandstorm_ambience"):
+		fa44.call("stop_sandstorm_ambience")
+	geo44_cis.queue_free()
+	await process_frame
+	await process_frame
+
+	print("SELFTEST_STATUS: ok=%s (44/44, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=26, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:

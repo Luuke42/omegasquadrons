@@ -255,19 +255,22 @@ void vertex() {
 	float v_fine_fade = (1.0 - smoothstep(fine_near, fine_far, cam_d_xz)) * edge_keep;
 
 	float micro_disp = 0.0;
-	if (v_broad_fade > 0.001 && v_steep > 0.06) {
+	if (v_broad_fade > 0.001 && (v_steep > 0.06 || biome_id == 7)) {
 		float mob_sc = (mobile_mode > 0.5) ? 0.62 : 1.0;
 
-		if (biome_id == 1) {
-			// Tatooine Battlefront-2015: jagged vertical fluted rock columns + stepped sandstone cliff ledges (+-4.5m)
-			float cliff_vm = smoothstep(0.24, 0.48, v_steep);
-			float rim_vm = smoothstep(0.14, 0.34, v_steep) * smoothstep(-35.0, 35.0, world_y);
+		if (biome_id == 1 || biome_id == 7) {
+			// Battlefront-2015 Tatooine (1) & Battlefront-2017 Geonosis (7): stepped sandstone cliff ledges & fluted columns
+			float cliff_vm = smoothstep(0.22, 0.46, v_steep);
+			float geo_h01 = clamp((world_y - h_min) / max(1.0, h_max - h_min), 0.0, 1.0);
+			float rim_vm = (biome_id == 7)
+				? (smoothstep(0.12, 0.30, v_steep) * smoothstep(0.24, 0.56, geo_h01))
+				: (smoothstep(0.14, 0.34, v_steep) * smoothstep(-35.0, 35.0, world_y));
 			if (cliff_vm > 0.001 || rim_vm > 0.001) {
 				vec2 fl_p1 = wpos.xz * 0.019 + vec2(world_y * 0.0042, -world_y * 0.0036) + vec2(3.7, -2.1);
 				float fn1 = rw_n2(fl_p1);
 				float s1 = fn1 * 2.0 - 1.0;
 				float fl1 = 1.0 - sqrt(s1 * s1 + 0.018);
-				float col1 = (fl1 * fl1 - 0.34) * 5.2;
+				float col1 = (fl1 * fl1 - 0.34) * ((biome_id == 7) ? 6.4 : 5.2);
 
 				float col2 = 0.0;
 				if (v_fine_fade > 0.001) {
@@ -280,13 +283,21 @@ void vertex() {
 				}
 
 				// Non-periodic stepped geological cliff ledges broken per vertical rock column
-				float ledge_y = world_y * 0.055 + fn1 * 2.4 + (wpos.x - wpos.z) * 0.0035;
+				float ledge_y = world_y * ((biome_id == 7) ? 0.072 : 0.055) + fn1 * 2.4 + (wpos.x - wpos.z) * 0.0035;
 				float ledge_n = rw_n1_d(ledge_y).x;
-				float ledge_step = (smoothstep(0.26, 0.74, ledge_n) - 0.5) * 2.5;
+				float ledge_step = (smoothstep(0.24, 0.76, ledge_n) - 0.5) * ((biome_id == 7) ? 4.2 : 2.5);
 
 				float rock_d = (col1 + ledge_step) * cliff_vm + col2 * max(cliff_vm, rim_vm * 0.65);
-				rock_d += (fl1 - 0.48) * 2.4 * rim_vm * (1.0 - cliff_vm * 0.60);
-				micro_disp = clamp(rock_d, -4.5, 4.5) * v_broad_fade * mob_sc;
+				rock_d += (fl1 - 0.48) * 2.6 * rim_vm * (1.0 - cliff_vm * 0.60);
+				float max_d = (biome_id == 7) ? 7.8 : 4.5;
+				micro_disp = clamp(rock_d, -max_d, max_d) * v_broad_fade * mob_sc;
+			}
+			// Subtle wind-scoured alkali washes & blast undulation across Trippa Flats (never sterile billiard table!)
+			if (biome_id == 7 && v_steep < 0.16 && v_fine_fade > 0.001) {
+				float flat_w = 1.0 - smoothstep(0.05, 0.16, v_steep);
+				vec2 gw = vec2(wpos.x * 0.86 + wpos.z * 0.51, -wpos.x * 0.51 + wpos.z * 0.86);
+				float wash_d = (rw_n2(gw * vec2(0.011, 0.026) + vec2(4.2, -3.1)) - 0.5) * 1.7;
+				micro_disp += wash_d * flat_w * v_fine_fade * mob_sc;
 			}
 		} else if (biome_id == 0) {
 			// Jakku Rub' al Khali: sharp wind-carved knife-edge dune crests on slopes (v_steep > 0.08);
@@ -401,8 +412,8 @@ void fragment() {
 	// Jakku (biome_id == 0): razor-sharp barchan sand dunes + exposed rocky alkali/hardpan inter-dune flats
 	float steep_w = steep + (macro_n - 0.5) * 0.10;
 	float talus_mask = smoothstep(0.16, 0.28, steep_w) * (1.0 - smoothstep(0.30, 0.46, steep_w));
-	float cliff_lo = (biome_id == 1) ? 0.24 : ((biome_id == 2) ? 0.28 : 0.40);
-	float cliff_hi = (biome_id == 1) ? 0.44 : ((biome_id == 2) ? 0.48 : 0.64);
+	float cliff_lo = (biome_id == 1 || biome_id == 7) ? 0.22 : ((biome_id == 2) ? 0.28 : 0.40);
+	float cliff_hi = (biome_id == 1 || biome_id == 7) ? 0.42 : ((biome_id == 2) ? 0.48 : 0.64);
 	float cliff_mask = smoothstep(cliff_lo, cliff_hi, steep_w);
 
 	float mesa_rock = 0.0;
@@ -410,9 +421,9 @@ void fragment() {
 	float jakku_alkali = 0.0;
 	float hoth_rock = 0.0;
 
-	if (biome_id == 1) {
+	if (biome_id == 1 || biome_id == 7) {
 		// High mesa plateaus & canyon rims expose fractured desert caprock, rock ledges & wind-scoured stone!
-		float mesa_elev = smoothstep(-50.0, 20.0, wy);
+		float mesa_elev = (biome_id == 7) ? smoothstep(0.32, 0.66, h01) : smoothstep(-50.0, 20.0, wy);
 		float caprock_patch = rw_n2((rot_m * wp) * 0.0046 + vec2(-2.7, 5.4));
 		float rim_boost = smoothstep(0.50, 0.72, cavity_ao) * 0.46 + smoothstep(0.07, 0.22, steep) * 0.42;
 		mesa_rock = clamp(mesa_elev * (0.50 + 0.44 * smoothstep(0.22, 0.76, caprock_patch) + rim_boost), 0.0, 0.94);
@@ -438,7 +449,7 @@ void fragment() {
 	}
 
 	float rock_tex_w = smoothstep(cliff_lo - 0.04, cliff_hi - 0.04, steep_w);
-	if (biome_id == 1) {
+	if (biome_id == 1 || biome_id == 7) {
 		rock_tex_w = clamp(max(rock_tex_w, max(mesa_rock * 0.88, floor_scree * 0.58)), 0.0, 1.0);
 	} else if (biome_id == 0) {
 		rock_tex_w = clamp(max(rock_tex_w, jakku_alkali * 0.82), 0.0, 1.0);
@@ -460,7 +471,7 @@ void fragment() {
 	float dune_ridge_val = 0.50;
 	float dune_slip_k = 0.0;
 
-	if (biome_id == 1 && mid_fade > 0.01) {
+	if ((biome_id == 1 || biome_id == 7) && mid_fade > 0.01) {
 		// 1) Primary vertical rock columns / eroded gullies (~52m, matches vertex flutes, crisp 0..8km!)
 		vec2 fl_p1 = wp * 0.019 + vec2(wy * 0.0042, -wy * 0.0036) + vec2(3.7, -2.1);
 		vec3 r1 = rw_ridge_d(fl_p1);
@@ -745,7 +756,19 @@ void fragment() {
 	vec3 ochre_c = mix(cliff_col * 1.08, accent_col * 0.88, 0.44);
 	vec3 caprock_c = mix(base_col * 0.94, accent_col * 0.96, 0.36);
 
-	if (biome_id == 1) {
+	if (biome_id == 7) {
+		// Battlefront II (2017) Geonosis Trippa Hive palette: dry dusty terracotta alkali floor,
+		// deep iron-oxide sandstone cliff seams & warm sunlit ochre ledges (zero Tatooine darkening crush!)
+		vec3 geo_iron = vec3(0.145, 0.056, 0.032);
+		vec3 geo_rust = mix(cliff_col * vec3(0.92, 0.78, 0.68), vec3(0.36, 0.15, 0.075), 0.36);
+		vec3 geo_ochre = mix(accent_col * 0.88, vec3(0.76, 0.46, 0.26), 0.45);
+		ironstone_c = geo_iron;
+		ochre_c = geo_rust;
+		caprock_c = geo_ochre;
+		vec3 geo_scree = mix(geo_iron * 1.45, geo_rust * 1.12, 0.56);
+		ground_c = mix(base_col * vec3(0.88, 0.84, 0.80), base_col * vec3(1.04, 0.98, 0.92), clamp(macro_n * 0.62 + h01 * 0.38, 0.0, 1.0));
+		ground_c = mix(ground_c, geo_scree, floor_scree * 0.44);
+	} else if (biome_id == 1) {
 		// Battlefront-2015 Jundland/Beggar's Canyon palette:
 		// deep weathered dark umber fissures (sRGB ~0.36, 0.22, 0.14) vs rich burnt sienna cliffs vs sunlit golden-ochre caprock!
 		vec3 bf_umber = vec3(0.105, 0.040, 0.018);
@@ -769,7 +792,7 @@ void fragment() {
 
 	vec3 rock_c = mix(ironstone_c, ochre_c, smoothstep(0.20, 0.58, geol_f));
 	rock_c = mix(rock_c, caprock_c, smoothstep(0.68, 0.92, geol_f) * 0.54);
-	if (biome_id == 1) {
+	if (biome_id == 1 || biome_id == 7) {
 		// Protruding vertical fluted rock columns catch rich burnt-sienna/ochre; vertical fissures drop into deep dark umber!
 		rock_c = mix(ironstone_c * 0.92, rock_c * 1.06, smoothstep(0.14, 0.68, flute_h));
 		rock_c = mix(rock_c, caprock_c * 0.92, ridge_glint * 0.28);
@@ -778,7 +801,7 @@ void fragment() {
 
 	vec3 talus_c = mix(ground_c * 0.96, mix(ground_c, rock_c, 0.45), 0.68);
 	vec3 proc_alb = mix(ground_c, talus_c, talus_mask);
-	if (biome_id == 1) {
+	if (biome_id == 1 || biome_id == 7) {
 		// Craggy fractured rocky mesa caprock across high plateaus (never smooth blank beach sand!)
 		vec3 mesa_cap_c = mix(mix(ochre_c, caprock_c, 0.48), ironstone_c * 1.28, 1.0 - smoothstep(0.18, 0.72, flute_h));
 		proc_alb = mix(proc_alb, mesa_cap_c, mesa_rock * 0.86);
@@ -794,7 +817,7 @@ void fragment() {
 		float sparkle = smoothstep(0.84, 0.98, fine_grain) * (1.0 - rock_tex_w) * ultra_fade;
 		rough = mix(0.86, 0.78, rock_tex_w) - sparkle * 0.20 - ridge_glint * 0.05;
 		spec = mix(0.26, 0.30, rock_tex_w) + sparkle * 0.28;
-	} else if (biome_id == 1) {
+	} else if (biome_id == 1 || biome_id == 7) {
 		float sparkle = smoothstep(0.86, 0.98, fine_grain) * (1.0 - rock_tex_w) * ultra_fade;
 		rough = mix(0.88, 0.78, rock_tex_w) - ridge_glint * 0.06 - sparkle * 0.14;
 		spec = mix(0.24, 0.32, rock_tex_w) + ridge_glint * 0.04 + sparkle * 0.18;
@@ -841,6 +864,9 @@ void fragment() {
 		if (biome_id == 1) {
 			// Ground Tatooine satellite tones to Battlefront-2015 rich weathered brown-ochre (kill pale washed-out cream!)
 			sat_alb = pow(max(sat_alb, vec3(0.001)), vec3(1.18)) * vec3(0.90, 0.78, 0.68);
+		} else if (biome_id == 7) {
+			// Preserve Geonosis natural dry iron-oxide terracotta contrast without Tatooine darkening crush
+			sat_alb = pow(max(sat_alb, vec3(0.001)), vec3(1.04)) * vec3(1.02, 0.96, 0.92);
 		} else if (biome_id == 0) {
 			// Enrich Jakku sunlit golden dunes vs dark rocky alkali flats
 			sat_alb = pow(max(sat_alb, vec3(0.001)), vec3(1.10)) * mix(vec3(1.02, 0.96, 0.88), vec3(0.74, 0.72, 0.70), jakku_alkali * 0.65);
@@ -850,14 +876,14 @@ void fragment() {
 			sat_alb = mix(sat_alb * vec3(1.00, 1.01, 1.03), sat_alb * vec3(0.74, 0.78, 0.86), hoth_rock * 0.85);
 		}
 		float wall_sat_fade = smoothstep(cliff_lo, cliff_hi + 0.12, steep);
-		float wall_cut = (biome_id == 1) ? 0.78 : ((biome_id == 2) ? 0.72 : 0.56);
-		float mesa_cut = (biome_id == 1) ? (mesa_rock * 0.28) : 0.0;
+		float wall_cut = (biome_id == 1 || biome_id == 7) ? 0.78 : ((biome_id == 2) ? 0.72 : 0.56);
+		float mesa_cut = (biome_id == 1 || biome_id == 7) ? (mesa_rock * 0.28) : 0.0;
 		float eff_macro_w = clamp(macro_strength, 0.0, 1.0) * (1.0 - wall_sat_fade * wall_cut) * (1.0 - mesa_cut);
 		alb = mix(proc_alb, sat_alb, eff_macro_w);
 		if (strata_vis > 0.01) {
 			vec3 regional_tint = clamp(sat_alb / max(vec3(0.06), cliff_col), vec3(0.68), vec3(1.28));
 			vec3 strata_col = rock_c * mix(vec3(1.0), regional_tint, 0.28);
-			float st_mix = (biome_id == 1) ? 0.76 : 0.62;
+			float st_mix = (biome_id == 1 || biome_id == 7) ? 0.78 : 0.62;
 			alb = mix(alb, strata_col, strata_vis * st_mix);
 		}
 	}
@@ -1652,7 +1678,27 @@ static func _cfg_color(cfg: Dictionary, key: String, fallback: Color) -> Color:
 
 static func _biome_defaults(b: String) -> Dictionary:
 	match b:
-		"canyon", "tatooine", "geonosis", "mesa", "sandstone", "kessel":
+		"geonosis":
+			return {
+				"biome_id": 7,
+				"base_col": Color(0.72, 0.44, 0.26),
+				"cliff_col": Color(0.48, 0.24, 0.14),
+				"accent_col": Color(0.86, 0.56, 0.34),
+				"ambient_col": Color(0.38, 0.26, 0.22),
+				"haze_col": Color(0.88, 0.60, 0.38),
+				"detail_mean_col": Color(0.6697, 0.4189, 0.2625),
+				"cliff_mean_col": Color(0.5858, 0.3157, 0.1958),
+				"detail_alb_path": "res://assets/terrain/geonosis_dust.jpg",
+				"detail_nrm_path": "res://assets/terrain/geonosis_dust_n.jpg",
+				"detail_rgh_path": "res://assets/terrain/geonosis_dust_r.jpg",
+				"cliff_alb_path": "res://assets/terrain/geonosis_mesa.jpg",
+				"cliff_nrm_path": "res://assets/terrain/geonosis_mesa_n.jpg",
+				"cliff_rgh_path": "res://assets/terrain/geonosis_mesa_r.jpg",
+				"detail_uv_scale": 0.032,
+				"strata_strength": 0.74,
+				"waterline_y": -9999.0,
+			}
+		"canyon", "tatooine", "mesa", "sandstone", "kessel":
 			return {
 				"biome_id": 1,
 				"base_col": Color(0.80, 0.62, 0.42),

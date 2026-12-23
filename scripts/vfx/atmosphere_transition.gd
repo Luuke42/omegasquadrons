@@ -138,6 +138,20 @@ var _base_shield: float = 0.0
 var _shield_val: float = 0.0
 var _shield_collapsed: bool = false
 var _ext: float = 12.0
+var _weather_fog_blend: float = 0.0
+var _weather_fog_begin_mul: float = 1.0
+var _weather_fog_end_mul: float = 1.0
+var _weather_fog_density_add: float = 0.0
+var _weather_fog_height_mul: float = 1.0
+var _weather_vol_fog_mul: float = 1.0
+
+func set_weather_fog_override(blend: float, begin_mul: float = 1.0, end_mul: float = 1.0, density_add: float = 0.0, height_mul: float = 1.0, vol_mul: float = 1.0) -> void:
+	_weather_fog_blend = clampf(blend, 0.0, 1.0)
+	_weather_fog_begin_mul = clampf(begin_mul, 0.25, 2.5)
+	_weather_fog_end_mul = clampf(end_mul, 0.25, 2.5)
+	_weather_fog_density_add = clampf(density_add, -0.45, 0.45)
+	_weather_fog_height_mul = clampf(height_mul, 0.2, 3.0)
+	_weather_vol_fog_mul = clampf(vol_mul, 0.2, 3.0)
 
 func setup(p_world_env: WorldEnvironment, p_key_sun: DirectionalLight3D, p_fill: DirectionalLight3D, p_player: Node3D, p_surface_root: Node3D, p_theater_id: String, p_orbital_root: Node3D = null, p_start_in_orbit: bool = false) -> void:
 	_world_env = p_world_env
@@ -362,12 +376,13 @@ func _apply_altitude(delta: float, instant: bool) -> void:
 		_sky_mat.set_shader_parameter("planet_shield_strength", _shield_val * shield_alt_fade)
 		_sky_mat.set_shader_parameter("ibl_intensity", lerpf(1.0, 0.35, atmo_blend))
 
+	var has_orbital_scene: bool = (_orbital_root != null and is_instance_valid(_orbital_root) and _orbital_root.get_child_count() > 0)
 	if _surface_root != null and is_instance_valid(_surface_root):
-		_surface_root.visible = (y < 940.0)
+		_surface_root.visible = (y < 1300.0) if (_theater_id == "geonosis") else (y < 940.0)
 	if CinemaFX.has_method("set_surface_cloud_fade"):
 		CinemaFX.set_surface_cloud_fade(_smoothstep(935.0, 680.0, y))
 	if _orbital_root != null and is_instance_valid(_orbital_root):
-		_orbital_root.visible = (y > 1040.0)
+		_orbital_root.visible = has_orbital_scene and (y > 1040.0)
 	if _shield_dome_node != null and is_instance_valid(_shield_dome_node):
 		_shield_dome_node.visible = (not _shield_collapsed and y > 1040.0)
 
@@ -397,9 +412,9 @@ func _apply_altitude(delta: float, instant: bool) -> void:
 				if sn.position.z > _ext * 1.8:
 					sn.position.z = -_ext * 2.8
 
-	# Soft edge mist & thermal veil (hidden in live OpenXR stereo HMD!)
+	# Soft edge mist & thermal veil (hidden in live OpenXR stereo HMD and whenever inactive to save mobile fillrate!)
 	if _veil_layer != null:
-		_veil_layer.visible = not VRManager.vr_active
+		_veil_layer.visible = (not VRManager.vr_active) and (_cloud_passage > 0.005 or _reentry_heat > 0.005)
 	if _veil_mat != null:
 		_veil_mat.set_shader_parameter("cloud_amt", _cloud_passage)
 		_veil_mat.set_shader_parameter("reentry_amt", _reentry_heat)
@@ -423,9 +438,10 @@ func _apply_altitude(delta: float, instant: bool) -> void:
 			env.fog_light_energy = float(_profile.get("fog_energy", 1.12))
 			env.fog_sun_scatter = float(_profile.get("fog_sun_scatter", 0.42))
 			var fog_t: float = _smoothstep(0.14, 0.88, atmo_blend)
-			var tgt_begin: float = float(_profile.get("fog_begin", 115.0))
-			var tgt_end: float = float(_profile.get("fog_end", 3200.0))
-			var tgt_max: float = float(_profile.get("fog_depth_max", 0.80))
+			var wf_k: float = _weather_fog_blend * fog_t
+			var tgt_begin: float = float(_profile.get("fog_begin", 115.0)) * lerpf(1.0, _weather_fog_begin_mul, wf_k)
+			var tgt_end: float = float(_profile.get("fog_end", 3200.0)) * lerpf(1.0, _weather_fog_end_mul, wf_k)
+			var tgt_max: float = float(_profile.get("fog_depth_max", 0.80)) + _weather_fog_density_add * wf_k
 			env.fog_depth_begin = lerpf(1600.0, tgt_begin, fog_t)
 			env.fog_depth_end = lerpf(9000.0, tgt_end, fog_t)
 			env.fog_depth_curve = float(_profile.get("fog_curve", 1.15))
@@ -433,19 +449,20 @@ func _apply_altitude(delta: float, instant: bool) -> void:
 			env.fog_sky_affect = lerpf(0.0, float(_profile.get("fog_sky_affect", 0.08)), atmo_blend) + _cloud_passage * 0.06
 			env.fog_aerial_perspective = float(_profile.get("fog_aerial", 0.36))
 			env.fog_height = float(_profile.get("fog_height", -55.0))
-			env.fog_height_density = float(_profile.get("fog_height_density", 0.0014)) * _smoothstep(0.25, 0.95, atmo_blend)
+			env.fog_height_density = float(_profile.get("fog_height_density", 0.0014)) * lerpf(1.0, _weather_fog_height_mul, wf_k) * _smoothstep(0.25, 0.95, atmo_blend)
 
 		if not SquadronState.is_mobile_mode():
 			var vf_base: float = float(_profile.get("vol_fog_density", 0.00022))
 			var vf_on: bool = (atmo_blend > 0.28 or _cloud_passage > 0.08) and vf_base > 0.00001 and not VRManager.should_disable_volumetric_fog()
 			env.volumetric_fog_enabled = vf_on
 			if vf_on:
-				env.volumetric_fog_density = vf_base * _smoothstep(0.28, 0.95, atmo_blend) + _cloud_passage * 0.00012
+				var vwf_k: float = _weather_fog_blend * _smoothstep(0.28, 0.95, atmo_blend)
+				env.volumetric_fog_density = vf_base * lerpf(1.0, _weather_vol_fog_mul, vwf_k) * _smoothstep(0.28, 0.95, atmo_blend) + _cloud_passage * 0.00012
 				env.volumetric_fog_albedo = _profile.get("vol_fog_albedo", Color(0.76, 0.92, 1.0)) as Color
 				env.volumetric_fog_anisotropy = float(_profile.get("vol_fog_aniso", 0.52))
 				env.volumetric_fog_detail_spread = 3.2
 				env.volumetric_fog_length = 2400.0
-				env.volumetric_fog_sky_affect = 0.08 + _cloud_passage * 0.08
+				env.volumetric_fog_sky_affect = float(_profile.get("vol_fog_sky_affect", 0.08)) + _cloud_passage * 0.08
 
 	if _key_sun != null:
 		var o_col: Color = _profile.get("orb_sun_col", Color(1.0, 0.94, 0.84)) as Color

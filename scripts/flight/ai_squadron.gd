@@ -23,6 +23,7 @@ var velocity_world: Vector3 = Vector3.ZERO
 var kills: int = 0
 var deaths: int = 0
 var score: int = 0
+var ground_height_fn: Callable = Callable()
 
 var _player_target: Node3D = null
 var _enemy_pool: Array[Node3D] = []
@@ -945,17 +946,26 @@ func set_enemy_pool(pool: Array[Node3D]) -> void:
 func set_floor_limit(min_y: float) -> void:
 	_min_y = min_y
 
+func set_ground_height_fn(cb: Callable) -> void:
+	ground_height_fn = cb
+
 func _place_start() -> void:
 	var p := Vector3(
 		_center.x + cos(_angle) * _orbit_r,
 		_center.y + sin(_angle * 2.0) * 42.0,
 		_center.z + sin(_angle) * _orbit_r * 0.85
 	)
+	if ground_height_fn.is_valid():
+		var gy_s: float = float(ground_height_fn.call(p.x, p.z))
+		p.y = maxf(p.y, gy_s + 65.0)
 	var nxt := Vector3(
 		_center.x + cos(_angle + 0.14) * _orbit_r,
 		_center.y + sin((_angle + 0.14) * 2.0) * 42.0,
 		_center.z + sin(_angle + 0.14) * _orbit_r * 0.85
 	)
+	if ground_height_fn.is_valid():
+		var gy_n: float = float(ground_height_fn.call(nxt.x, nxt.z))
+		nxt.y = maxf(nxt.y, gy_n + 65.0)
 	if is_inside_tree():
 		look_at_from_position(p, nxt, Vector3.UP)
 	else:
@@ -981,11 +991,15 @@ func respawn_at(pos: Vector3) -> void:
 	_prev_closing = false
 	_flyby_cd = 1.0
 	_laser_sfx_cd = 0.0
-	var to_center: Vector3 = (_center - pos).normalized()
+	var spawn_p: Vector3 = pos
+	if ground_height_fn.is_valid():
+		var gy_r: float = float(ground_height_fn.call(spawn_p.x, spawn_p.z))
+		spawn_p.y = maxf(spawn_p.y, gy_r + 65.0)
+	var to_center: Vector3 = (_center - spawn_p).normalized()
 	if to_center.length_squared() < 0.01:
 		to_center = Vector3.FORWARD
-	look_at_from_position(pos, pos + to_center * 80.0, Vector3.UP)
-	_last_pos = pos
+	look_at_from_position(spawn_p, spawn_p + to_center * 80.0, Vector3.UP)
+	_last_pos = spawn_p
 	velocity_world = to_center * _cruise_speed
 	if _ion_streak != null and is_instance_valid(_ion_streak):
 		_ion_streak.call("reset", to_global(_stern_local))
@@ -1219,10 +1233,24 @@ func _process(delta: float) -> void:
 		var patrol_pt: Vector3 = _center + Vector3(cos(_angle) * _orbit_r, sin(_angle * 1.7) * 55.0, sin(_angle) * _orbit_r * 0.85)
 		desired_dir = (patrol_pt - cur_pos).normalized()
 
-	# Keep above terrain/cloud floor cleanly
-	if cur_pos.y < _min_y + 65.0:
-		desired_dir = (desired_dir + Vector3(0.0, 0.72, 0.0)).normalized()
-	elif cur_pos.y > _center.y + 380.0:
+	# Keep above terrain/cloud floor cleanly (with DEM lookahead canyon avoidance when available)
+	var eff_floor_y: float = _min_y
+	var clear_h: float = 65.0
+	if ground_height_fn.is_valid():
+		var gy: float = float(ground_height_fn.call(cur_pos.x, cur_pos.z))
+		var ahead_p: Vector3 = cur_pos + cur_fwd * 85.0
+		var gy_ahead: float = float(ground_height_fn.call(ahead_p.x, ahead_p.z))
+		var ahead_far: Vector3 = cur_pos + cur_fwd * 155.0
+		var gy_far: float = float(ground_height_fn.call(ahead_far.x, ahead_far.z))
+		eff_floor_y = maxf(_min_y, maxf(gy, maxf(gy_ahead, gy_far - 18.0)))
+		clear_h = 58.0
+	var terrain_tgt_y: float = eff_floor_y + clear_h
+	if cur_pos.y < terrain_tgt_y:
+		var climb_urg: float = clampf((terrain_tgt_y - cur_pos.y) / 48.0, 0.40, 1.45)
+		desired_dir = (desired_dir + Vector3(0.0, 0.72 * climb_urg, 0.0)).normalized()
+		if ground_height_fn.is_valid() and cur_pos.y < eff_floor_y + 34.0:
+			eff_turn_rate = maxf(eff_turn_rate, 2.85)
+	elif cur_pos.y > maxf(_center.y + 380.0, eff_floor_y + 420.0):
 		desired_dir = (desired_dir - Vector3(0.0, 0.45, 0.0)).normalized()
 
 	var max_ang: float = eff_turn_rate * delta
@@ -1244,8 +1272,14 @@ func _process(delta: float) -> void:
 
 	_speed = lerpf(_speed, tgt_spd, clampf(delta * (2.8 if _flight_class == "interceptor" else 1.8), 0.0, 1.0))
 	var nxt_pos: Vector3 = cur_pos + new_fwd * _speed * delta
-	if nxt_pos.y < _min_y + 18.0:
-		nxt_pos.y = _min_y + 18.0
+	var hard_min_y: float = _min_y + 18.0
+	if ground_height_fn.is_valid():
+		var nxt_gy: float = float(ground_height_fn.call(nxt_pos.x, nxt_pos.z))
+		hard_min_y = maxf(hard_min_y, nxt_gy + 22.0)
+	if nxt_pos.y < hard_min_y:
+		nxt_pos.y = hard_min_y
+		if new_fwd.y < 0.12:
+			new_fwd = Vector3(new_fwd.x, 0.14, new_fwd.z).normalized()
 	var ref_up: Vector3 = Vector3.UP if absf(new_fwd.y) < 0.96 else Vector3.RIGHT
 	look_at_from_position(nxt_pos, nxt_pos + new_fwd * 40.0, ref_up)
 	if _model != null:

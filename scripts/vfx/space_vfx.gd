@@ -10,7 +10,7 @@ signal explosion_spawned(pos: Vector3, scale_val: float, col: Color)
 
 const VOLUMETRIC_FIREBALL_3D_SHADER := """
 shader_type spatial;
-render_mode unshaded, blend_mix, depth_draw_never, cull_back, fog_disabled;
+render_mode unshaded, blend_mix, depth_draw_never, cull_back;
 
 uniform float age = 0.0;
 uniform float seed = 0.0;
@@ -98,27 +98,28 @@ void fragment() {
 	// Early stage shows roaring molten-orange/gold plasma veins framed by hot crimson billows
 	// (avoiding flat whiteout), cooling naturally into glowing ember cracks inside frayed dark 3D smoke.
 	float heat_env = pow(max(0.0, 1.0 - clamp(t * 1.18, 0.0, 1.0)), 1.48);
-	float early_flash = (1.0 - smoothstep(0.0, 0.14, t)) * 0.28;
-	float core_bias = pow(ndv, 1.15) * 0.34 + crevice * 0.46 + fissure * 0.78;
-	float cool_crust = smoothstep(0.06, 0.68, t) * (0.46 + (1.0 - ndv) * 0.44 + v_disp * 0.38);
-	float temp = clamp(heat_env * (0.48 + core_bias * 0.78) + early_flash - cool_crust * 0.84, 0.0, 1.12);
+	// Drive white-hot core strictly through sharp volcanic fissures (eliminates flat white snowball blowout!)
+	float fissure_hot = pow(clamp(fissure, 0.0, 1.0), 2.15) * pow(ndv, 1.55);
+	float core_bias = pow(ndv, 1.35) * 0.28 + crevice * 0.44 + fissure * 0.68 + fissure_hot * 0.62;
+	float cool_crust = smoothstep(0.04, 0.66, t) * (0.48 + (1.0 - ndv) * 0.46 + v_disp * 0.40);
+	float temp = clamp(heat_env * (0.38 + core_bias * 0.72) - cool_crust * 0.86, 0.0, 1.08);
 
 	float sky_lit = clamp(normalize(v_world_nrm).y * 0.5 + 0.5, 0.0, 1.0);
-	vec3 c_ash_dark = vec3(0.040, 0.036, 0.038);
-	vec3 c_ash_lit = vec3(0.16, 0.145, 0.140);
+	vec3 c_ash_dark = vec3(0.055, 0.042, 0.036);
+	vec3 c_ash_lit = vec3(0.20, 0.165, 0.140);
 	vec3 c_smoke = mix(c_ash_dark, c_ash_lit, clamp(sky_lit * 0.62 + n1 * 0.38, 0.0, 1.0));
 	vec3 c_char = vec3(0.76, 0.13, 0.018);
-	vec3 c_molten = vec3(1.58, 0.46, 0.045);
-	vec3 c_white = vec3(2.25, 1.62, 0.78);
+	vec3 c_molten = vec3(1.52, 0.44, 0.045);
+	vec3 c_white = vec3(2.05, 1.48, 0.68);
 
 	vec3 c_char_t = mix(c_char, tint_col * 0.74, tint_mix);
 	vec3 c_molten_t = mix(c_molten, tint_col * 1.65, tint_mix);
-	vec3 c_white_t = mix(c_white, mix(tint_col * 1.45 + vec3(0.75), vec3(2.15, 2.35, 2.55), 0.52), tint_mix);
+	vec3 c_white_t = mix(c_white, mix(tint_col * 1.45 + vec3(0.70), vec3(2.05, 2.25, 2.45), 0.50), tint_mix);
 
 	vec3 col = mix(c_smoke, c_char_t, smoothstep(0.16, 0.36, temp));
 	col = mix(col, c_molten_t, smoothstep(0.36, 0.68, temp));
-	col = mix(col, c_white_t, smoothstep(0.72, 1.04, temp));
-	float hdr_mul = 1.0 + smoothstep(0.56, 1.08, temp) * 0.62;
+	col = mix(col, c_white_t, smoothstep(0.78, 1.06, temp));
+	float hdr_mul = 1.0 + smoothstep(0.62, 1.08, temp) * 0.48;
 
 	// Soft 3D volumetric Fresnel silhouette + turbulent cellular edge breakup (no round bubble rim!)
 	float edge_soft = pow(ndv, mix(0.76, 1.65, smoothstep(0.16, 0.85, t)));
@@ -172,15 +173,15 @@ uniform float gain = 2.4;
 
 void fragment() {
 	float ndv = clamp(abs(dot(normalize(NORMAL), normalize(VIEW))), 0.0, 1.0);
-	float core = pow(ndv, 3.2);
-	float hot = pow(ndv, 6.8);
-	float e = (core * 0.65 + hot * 1.15) * clamp(fade, 0.0, 1.0);
+	float core = pow(ndv, 5.2);
+	float hot = pow(ndv, 9.5);
+	float e = (core * 0.55 + hot * 0.95) * clamp(fade, 0.0, 1.0);
 	if (e < 0.004) {
 		discard;
 	}
-	vec3 col = mix(flash_col, vec3(1.0, 0.95, 0.82), clamp(hot * 0.95, 0.0, 0.92));
+	vec3 col = mix(flash_col, vec3(1.0, 0.94, 0.78), clamp(hot * 0.90, 0.0, 0.88));
 	ALBEDO = col * e * gain;
-	ALPHA = clamp(e * 0.82, 0.0, 0.84);
+	ALPHA = clamp(e * 0.76, 0.0, 0.78);
 }
 """
 
@@ -1124,8 +1125,8 @@ func _ensure_3d_explosion_resources() -> void:
 		_exp_lobe_sphere_mesh = SphereMesh.new()
 		_exp_lobe_sphere_mesh.radius = 1.0
 		_exp_lobe_sphere_mesh.height = 2.0
-		_exp_lobe_sphere_mesh.radial_segments = 16
-		_exp_lobe_sphere_mesh.rings = 10
+		_exp_lobe_sphere_mesh.radial_segments = 24
+		_exp_lobe_sphere_mesh.rings = 14
 	if _exp_shock_torus_mesh == null:
 		_exp_shock_torus_mesh = TorusMesh.new()
 		_exp_shock_torus_mesh.inner_radius = 0.84
@@ -1166,10 +1167,10 @@ func spawn_explosion(pos: Vector3, scale_val: float = 1.0, col: Color = Color(1.
 	# 1. Core 3D Vertex-Displaced Turbulent Blackbody Plasma Fireball (SphereMesh 24x14)
 	var core_mat := ShaderMaterial.new()
 	core_mat.shader = _vol_fireball_shader
-	core_mat.render_priority = 2
+	core_mat.render_priority = 1
 	core_mat.set_shader_parameter("age", 0.0)
 	core_mat.set_shader_parameter("seed", randf_range(0.0, 64.0))
-	core_mat.set_shader_parameter("disp_amp", 0.36)
+	core_mat.set_shader_parameter("disp_amp", 0.48)
 	core_mat.set_shader_parameter("opacity", 0.96)
 	core_mat.set_shader_parameter("mobile_mode", mob_f)
 	core_mat.set_shader_parameter("tint_mix", tint_mix)
@@ -1272,10 +1273,10 @@ func spawn_explosion(pos: Vector3, scale_val: float = 1.0, col: Color = Color(1.
 	flash_sph_mat.render_priority = 3
 	flash_sph_mat.set_shader_parameter("flash_col", flash_col)
 	flash_sph_mat.set_shader_parameter("fade", 1.0)
-	flash_sph_mat.set_shader_parameter("gain", 5.8)
+	flash_sph_mat.set_shader_parameter("gain", 2.1)
 	var flash_sph := MeshInstance3D.new()
 	flash_sph.mesh = _exp_lobe_sphere_mesh
-	flash_sph.scale = Vector3.ONE * (scale_val * 5.2)
+	flash_sph.scale = Vector3.ONE * (scale_val * 2.2)
 	flash_sph.material_override = flash_sph_mat
 	flash_sph.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(flash_sph)
@@ -1971,11 +1972,11 @@ func _process(delta: float) -> void:
 		var fs_n: MeshInstance3D = e.get("flash_sph", null) as MeshInstance3D
 		var fs_m: ShaderMaterial = e.get("flash_sph_mat", null) as ShaderMaterial
 		if fs_n != null and fs_m != null:
-			var fu: float = clampf(t_now / 0.10, 0.0, 1.0)
+			var fu: float = clampf(t_now / 0.065, 0.0, 1.0)
 			fs_n.visible = (fu < 1.0)
 			if fu < 1.0:
-				fs_n.scale = Vector3.ONE * bs * lerpf(2.4, 5.6, pow(fu, 0.6))
-				fs_m.set_shader_parameter("fade", pow(1.0 - fu, 2.4))
+				fs_n.scale = Vector3.ONE * bs * lerpf(1.5, 3.1, pow(fu, 0.6))
+				fs_m.set_shader_parameter("fade", pow(1.0 - fu, 2.8))
 
 		var fl: OmniLight3D = e["flash"] as OmniLight3D
 		fl.light_energy = float(e["flash_e"]) * pow(maxf(0.0, 1.0 - clampf(t_now / 1.4, 0.0, 1.0)), 2.2)

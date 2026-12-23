@@ -218,7 +218,7 @@ func add_perched_hyena(
 	trigger_dist: float = 420.0,
 	patrol_amp: float = 0.0,
 	requires_shields_down: bool = false,
-	scale_ext: float = 15.5
+	scale_ext: float = 11.0
 ) -> Node3D:
 	return add_perched_vulture(parent_hull, local_pos, local_normal, yaw_deg, "hyena", trigger_dist, patrol_amp, requires_shields_down, scale_ext)
 
@@ -231,7 +231,7 @@ func add_perched_vulture(
 	trigger_dist: float = 420.0,
 	patrol_amp: float = 0.0,
 	requires_shields_down: bool = false,
-	scale_ext: float = 13.5
+	scale_ext: float = 9.5
 ) -> Node3D:
 	if parent_hull == null or not is_instance_valid(parent_hull):
 		return null
@@ -299,7 +299,7 @@ func populate_cis_capital(
 	if not CIS_PERCH_LAYOUTS.has(key):
 		return 0
 	var layout: Array = CIS_PERCH_LAYOUTS[key]
-	var scale_ext := clampf(extent * 0.025, 12.0, 15.0)
+	var scale_ext := clampf(extent * 0.018, 7.8, 9.5)
 	var count := 0
 
 	var hull_root: Node3D = cap_node.get("_hull_root") as Node3D

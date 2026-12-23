@@ -535,7 +535,7 @@ const COCKPITS: Dictionary = {
 const THEATERS: Array = [
 	{"id": "star_forge", "name": "Battle of the Star Forge", "era": "old_republic", "year_num": -3956.0, "year_label": "3956 BBY", "era_label": "THE OLD REPUBLIC", "timeline_label": "KOTOR: Rakatan Prime", "ally_faction_name": "GALACTIC REPUBLIC", "enemy_faction_name": "SITH EMPIRE", "ally_ships": ["aurek", "ebon_hawk"], "enemy_ships": ["sith_fighter", "sith_interceptor", "sith_bomber", "sith_fury"], "ship": "aurek", "enemy_ship": "sith_fighter", "ally_cap": "res://assets/og/hammerhead.glb", "enemy_cap": "res://assets/og/sith_battlecruiser.glb", "card": "res://assets/maps/star_forge.jpg", "xy": [0.46, 0.24], "orbital": true, "music": "bald_mountain"},
 	{"id": "naboo", "name": "Battle of Naboo", "era": "clone_wars", "year_num": -32.0, "year_label": "32 BBY", "era_label": "RISE OF THE SEPARATISTS", "timeline_label": "Episode I: The Phantom Menace", "ally_faction_name": "NABOO ROYAL GUARD", "enemy_faction_name": "TRADE FEDERATION", "ally_ships": ["n1", "naboo_cruiser"], "enemy_ships": ["vulture_tpm", "vulture"], "ship": "n1", "enemy_ship": "vulture_tpm", "ally_cap": "res://assets/og/naboo_cruiser.glb", "enemy_cap": "res://assets/fotg/lucrehulk.glb", "card": "res://assets/maps/naboo.jpg", "xy": [0.60, 0.72], "orbital": true, "music": "jupiter"},
-	{"id": "geonosis", "name": "Battle of Geonosis", "era": "clone_wars", "year_num": -22.0, "year_label": "22 BBY", "era_label": "CLONE WARS", "timeline_label": "Episode II: Attack of the Clones", "ally_faction_name": "GALACTIC REPUBLIC", "enemy_faction_name": "SEPARATIST CIS", "ally_ships": ["laat", "v19", "delta7", "delta7b"], "enemy_ships": ["nantex", "vulture", "tridroid", "cis_shuttle"], "ship": "laat", "enemy_ship": "vulture", "ally_cap": "res://assets/og/acclamator.glb", "enemy_cap": "res://assets/fotg/core_ship.glb", "card": "res://assets/maps/geonosis.jpg", "xy": [0.78, 0.74], "orbital": false, "music": "dvorak_scherzo"},
+	{"id": "geonosis", "name": "Battle of Geonosis", "era": "clone_wars", "year_num": -22.0, "year_label": "22 BBY", "era_label": "CLONE WARS", "timeline_label": "Episode II: Attack of the Clones", "ally_faction_name": "GALACTIC REPUBLIC", "enemy_faction_name": "SEPARATIST CIS", "ally_ships": ["laat", "delta7", "v19"], "enemy_ships": ["nantex", "vulture_tpm", "vulture", "cis_shuttle"], "ship": "laat", "enemy_ship": "nantex", "ally_cap": "res://assets/og/acclamator.glb", "enemy_cap": "res://assets/fotg/core_ship.glb", "card": "res://assets/maps/geonosis.jpg", "xy": [0.78, 0.74], "orbital": false, "music": "dvorak_scherzo"},
 	{"id": "geonosis_rings", "name": "Geonosis Asteroid Ring", "era": "clone_wars", "year_num": -22.0, "year_label": "22 BBY", "era_label": "CLONE WARS", "timeline_label": "Episode II: Seismic Ring Chase", "ally_faction_name": "JEDI ORDER", "enemy_faction_name": "BOUNTY HUNTERS / CIS", "ally_ships": ["delta7", "delta7b", "v19"], "enemy_ships": ["firespray", "nantex", "vulture"], "ship": "delta7", "enemy_ship": "firespray", "ally_cap": "res://assets/og/acclamator.glb", "enemy_cap": "res://assets/og/recusant.glb", "card": "res://assets/maps/geonosis_rings.jpg", "xy": [0.85, 0.76], "orbital": true, "music": "mercury"},
 	{"id": "kamino", "name": "Battle of Kamino: Tipoca City", "era": "clone_wars", "year_num": -21.0, "year_label": "21 BBY", "era_label": "CLONE WARS", "timeline_label": "Clone Wars: Tipoca Defense", "ally_faction_name": "GALACTIC REPUBLIC", "enemy_faction_name": "SEPARATIST CIS", "ally_ships": ["delta7", "arc170", "btlb_ywing"], "enemy_ships": ["vulture", "tridroid", "hyena"], "ship": "delta7", "enemy_ship": "tridroid", "ally_cap": "res://assets/fotg/venator.glb", "enemy_cap": "res://assets/fotg/munificent.glb", "card": "res://assets/maps/kamino.jpg", "xy": [0.88, 0.62], "orbital": false, "music": "vivaldi_summer_storm"},
 	{"id": "lucrehulk_dock", "name": "Lucrehulk Orbital Docking Spire", "era": "clone_wars", "year_num": -20.5, "year_label": "20 BBY", "era_label": "CLONE WARS", "timeline_label": "EC Henry Orbital Cargo Hub", "ally_faction_name": "GALACTIC REPUBLIC", "enemy_faction_name": "TRADE FEDERATION / CIS", "ally_ships": ["arc170", "eta2_anakin", "vwing", "btlb_ywing", "z95"], "enemy_ships": ["vulture", "tridroid", "hyena", "belbullab22"], "ship": "arc170", "enemy_ship": "vulture", "ally_cap": "res://assets/fotg/venator.glb", "enemy_cap": "res://assets/fotg/munificent.glb", "card": "res://assets/maps/lucrehulk_dock.jpg", "xy": [0.66, 0.54], "orbital": true, "music": "mountain_king"},
@@ -2620,11 +2620,13 @@ func get_preload_paths_for_jump(theater_id: String, faction: String = "alliance"
 			"res://assets/og/turret_8.glb",
 		],
 		"geonosis": [
-			"res://assets/fotg/core_ship.glb", "res://assets/fotg/lucrehulk.glb",
-			"res://assets/og/acclamator.glb", "res://assets/fotg/atte.glb",
-			"res://assets/fotg/hailfire.glb", "res://assets/fotg/homing_spider.glb",
-			"res://assets/fotg/dwarf_spider.glb", "res://assets/fotg/vulture.glb",
-			"res://assets/fotg/laat.glb", "res://assets/env/desert_rocks.glb",
+			"res://assets/fotg/hailfire_rigged.glb", "res://assets/fotg/homing_spider_rigged.glb",
+			"res://assets/fotg/dwarf_spider_rigged.glb", "res://assets/env/geonosis_hardcell.glb",
+			"res://assets/env/geonosis_rock_arch.glb", "res://assets/env/geonosis_hive_spire.glb",
+			"res://assets/env/geonosis_pipeline_junction.glb", "res://assets/env/geonosis_rock_outcrop.glb",
+			"res://assets/env/spha_t.glb", "res://assets/fotg/spha_t.glb",
+			"res://assets/og/acclamator.glb", "res://assets/fotg/core_ship.glb",
+			"res://assets/fotg/laat.glb", "res://assets/fotg/atte.glb",
 		],
 		"geonosis_rings": [
 			"res://assets/og/cis_missile_frigate.glb", "res://assets/fotg/lucrehulk.glb",
@@ -3275,6 +3277,7 @@ func _enhance_pbr_recursive(node: Node, path_hint: String = "", raw_max_d: float
 				or ("tie_droid.glb" in plow) or ("v_wing_airspeeder.glb" in plow)
 				or ("xwing_t70_poe.glb" in plow) or ("xwing_t70_blue.glb" in plow) or ("xwing_t70_orange.glb" in plow)
 				or ("geonosis_hardcell.glb" in plow) or ("geonosis_hive_spire.glb" in plow) or ("geonosis_rock_arch.glb" in plow)
+				or ("geonosis_pipeline_junction.glb" in plow) or ("geonosis_rock_outcrop.glb" in plow) or ("spha_t.glb" in plow)
 			)
 			var is_cap_hull: bool = _is_capital_hull_glb(plow)
 			var is_walker: bool = _is_walker_glb(plow)

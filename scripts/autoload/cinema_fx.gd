@@ -781,6 +781,10 @@ uniform float tunnel_arch_strength = 0.0;
 uniform vec3 arch_a_pos = vec3(-260.0, 170.0, -280.0);
 uniform vec3 arch_b_pos = vec3(320.0, 225.0, -780.0);
 
+uniform float sandstorm_strength = 0.0;
+uniform float near_fade_start = 4.0;
+uniform float near_fade_end = 4.0;
+
 uniform vec3 hero_clear_pos = vec3(0.0, 120.0, -1480.0);
 uniform float hero_clear_radius = 520.0;
 uniform float hero_clear_strength = 0.72;
@@ -1003,6 +1007,34 @@ float sample_cloud_macro(vec3 p, vec3 box_sz, vec3 box_ctr, vec3 wind_off, out f
 		d = max(d, max(a1, a2) * tunnel_arch_strength);
 	}
 
+	// Battlefront II (2017) Geonosis 3D Volumetric Rolling Haboob Sandstorm:
+	// Anisotropic wind-sheared dust walls & low canyon gusts sweeping diagonally across Trippa Flats
+	if (sandstorm_strength > 0.01) {
+		// Diagonal gale wind shear leans dust walls forward with height
+		vec2 gale_xz = vec2(p.x * 0.86 + p.z * 0.51, -p.x * 0.51 + p.z * 0.86);
+		float shear_x = h_raw * 185.0 + (sn.g - 0.5) * 90.0;
+		vec3 sand_uv = vec3(
+			(gale_xz.x - TIME * wind_speed * 1.45 - shear_x) * shape_scale * 0.52,
+			(p.y * 1.55 + sin(gale_xz.y * 0.0028 + TIME * 0.32) * 28.0) * shape_scale * 1.35,
+			(gale_xz.y - TIME * wind_speed * 0.24) * shape_scale * 1.22
+		);
+		vec4 s_n = textureLod(shape_3d, sand_uv, 0.0);
+		float s_fbm = s_n.r * 0.62 + s_n.g * 0.28 + s_n.b * 0.10;
+		// Rolling haboob surge fronts moving across the battlefield with sunlit gaps between gusts
+		float front_wave = 0.5 + 0.5 * sin(gale_xz.x * 0.00175 - TIME * 0.24 + w.r * 3.8);
+		float haboob_front = smoothstep(0.24, 0.84, w.r * 0.64 + front_wave * 0.52);
+		// Dense canyon-floor haboob wall tapering softly over upper 28% (zero hard box roof or horizon comb!)
+		float floor_wall = smoothstep(0.0, 0.05, h_raw) * (1.0 - smoothstep(0.22, 0.70, h_raw));
+		float gust_tower = smoothstep(0.02, 0.14, h_raw) * (1.0 - smoothstep(0.42, 0.86, h_raw)) * haboob_front;
+		float veil_hi = smoothstep(0.28, 0.62, h_raw) * (1.0 - smoothstep(0.68, 0.94, h_raw)) * 0.22;
+		float top_feather = 1.0 - smoothstep(0.72, 0.96, h_raw);
+		float sand_env = clamp((floor_wall * 0.86 + gust_tower * 0.74 + veil_hi) * top_feather, 0.0, 1.25);
+		float sand_thresh = clamp(0.84 - coverage * 0.72, 0.06, 0.68);
+		float sand_d = smoothstep(sand_thresh, sand_thresh + 0.44, s_fbm * (0.48 + 0.72 * haboob_front) + floor_wall * 0.20) * sand_env;
+		h_norm = clamp(h_raw * 0.85 + 0.15 * haboob_front, 0.0, 1.0);
+		d = mix(d, max(d * (1.0 - sandstorm_strength), sand_d), sandstorm_strength);
+	}
+
 	return clamp(d, 0.0, 1.0);
 }
 
@@ -1013,9 +1045,22 @@ float sample_sun_tap_fast(vec3 p_s, vec4 w_cur, vec3 wind_off, vec3 box_sz) {
 		return 0.0;
 	}
 	vec3 s_uv = (p_s + vec3(seed_offset.x, 0.0, seed_offset.y) + wind_off) * shape_scale;
+	if (sandstorm_strength > 0.01) {
+		// Match wind-sheared haboob domain so sunlit golden dust crests cast crisp burnt-umber self-shadows!
+		vec2 gale_s = vec2(p_s.x * 0.86 + p_s.z * 0.51, -p_s.x * 0.51 + p_s.z * 0.86);
+		s_uv = vec3(
+			(gale_s.x - TIME * wind_speed * 1.45 - h_s * 185.0) * shape_scale * 0.52,
+			p_s.y * 1.55 * shape_scale * 1.35,
+			(gale_s.y - TIME * wind_speed * 0.24) * shape_scale * 1.22
+		);
+	}
 	vec4 sn = textureLod(shape_3d, s_uv, 0.0);
 	float fbm_s = sn.r * 0.66 + sn.g * 0.34;
-	float env_s = smoothstep(0.0, 0.16, h_s) * (1.0 - smoothstep(0.55, 0.98, h_s));
+	float env_s = mix(
+		smoothstep(0.0, 0.16, h_s) * (1.0 - smoothstep(0.55, 0.98, h_s)),
+		(1.0 - smoothstep(0.16, 0.84, h_s)) * (1.0 - smoothstep(0.72, 0.96, h_s)),
+		sandstorm_strength
+	);
 	float thresh = clamp(1.0 - coverage, 0.08, 0.84);
 	float d_s = smoothstep(thresh * 0.70, thresh * 0.70 + 0.44, fbm_s * (0.46 + 0.68 * w_cur.r)) * env_s;
 	if (base_deck_strength > 0.01) {
@@ -1056,7 +1101,7 @@ void fragment() {
 	}
 
 	vec2 hit = intersect_aabb(ro, rd, box_min, box_max);
-	float t_start = max(hit.x, 4.0);
+	float t_start = max(hit.x, max(4.0, near_fade_start));
 	float t_end = min(hit.y, min(scene_dist, max_ray_dist));
 	if (t_end <= t_start + 1.0) {
 		discard;
@@ -1121,7 +1166,10 @@ void fragment() {
 				d_macro = smoothstep(det_w * erode, 1.0 - det_w * 0.08, d_macro);
 			}
 
-			float dens = d_macro * edge_fade * density_mult;
+			float near_k = (near_fade_end > near_fade_start + 0.5) ? smoothstep(near_fade_start, near_fade_end, t) : 1.0;
+			// Soft depth-termination feather near t_end eliminates horizon ridge comb/IGN stipple artifacts
+			float depth_soft = (sandstorm_strength > 0.01) ? clamp((t_end - t) / max(1.0, fine_step * 1.45), 0.0, 1.0) : 1.0;
+			float dens = d_macro * edge_fade * near_k * depth_soft * density_mult;
 			if (dens > 0.00010) {
 				// Fast 1-tap directional derivative sun light sample + analytical height-column AO
 				float l_step = mix(68.0, 148.0, frac);
@@ -1145,6 +1193,10 @@ void fragment() {
 				amb_col += top_col * smoothstep(0.50, 0.96, h_norm) * 0.28 * (1.0 - storm_darkening * 0.55);
 				vec3 ground_bounce = mid_col * (1.0 - h_norm) * 0.16 * (1.0 - storm_darkening * 0.65);
 				vec3 lit_col = direct_col + amb_col + ground_bounce;
+				if (sandstorm_strength > 0.01) {
+					float mie_sand = pow(max(cos_theta * 0.5 + 0.5, 0.0), 3.0);
+					lit_col += sun_tint * mie_sand * (0.18 + 0.32 * sky_open) * sandstorm_strength;
+				}
 
 				// Internal 3D volumetric sheet-lightning scattering (Exegol & Kamino storm vortices)
 				if (lightning_intensity > 0.005) {
@@ -1283,7 +1335,7 @@ void fragment() {
 
 const SMOKE_COLUMN_SHADER := """
 shader_type spatial;
-render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, fog_disabled;
+render_mode unshaded, blend_mix, depth_draw_never, cull_disabled;
 
 uniform vec3 smoke_dark : source_color = vec3(0.14, 0.12, 0.10);
 uniform vec3 smoke_lit : source_color = vec3(0.46, 0.36, 0.24);
@@ -1540,7 +1592,7 @@ void fragment() {
 	sky_haze += sun_col * pow(sun_align, 4.0) * mie_gain;
 
 	float raw_fade = 1.0 - exp(-max(0.0, dist - 1000.0) * atmo_density);
-	float haze_k = clamp(max(raw_fade, min_fade), 0.0, min(max_fade, 0.62));
+	float haze_k = clamp(max(raw_fade, min_fade), 0.0, min(max_fade, 0.90));
 	ALBEDO = mix(lit_ship, sky_haze * 0.94, haze_k);
 }
 """
@@ -1585,7 +1637,7 @@ void fragment() {
 
 const SMOKE_PLUME_SHADER := """
 shader_type spatial;
-render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, fog_disabled;
+render_mode unshaded, blend_mix, depth_draw_never, cull_disabled;
 
 uniform sampler2D puff_tex : source_color, filter_linear_mipmap, repeat_disable;
 
@@ -1625,7 +1677,7 @@ void fragment() {
 
 const VOLUMETRIC_BILLOW_PLUME_SHADER := """
 shader_type spatial;
-render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, fog_disabled;
+render_mode unshaded, blend_mix, depth_draw_never, cull_disabled;
 
 uniform vec3 dark_col : source_color = vec3(0.10, 0.095, 0.09);
 uniform vec3 ember_col : source_color = vec3(1.0, 0.44, 0.10);
@@ -2343,6 +2395,8 @@ var _smoke_column_shader: Shader
 var _skybox_cap_atmo_shader: Shader
 var _missile_ribbon_shader: Shader
 var _puff_tex: ImageTexture = null
+var _sand_streak_tex: ImageTexture = null
+var _sand_streak_mesh: ArrayMesh = null
 var _tex_cache: Dictionary = {}
 var _profiles: Dictionary = {}
 var _active_world_env: WeakRef = null
@@ -2378,6 +2432,52 @@ func _get_puff_tex() -> ImageTexture:
 	img.generate_mipmaps()
 	_puff_tex = ImageTexture.create_from_image(img)
 	return _puff_tex
+
+func _get_sand_streak_tex() -> ImageTexture:
+	if _sand_streak_tex != null:
+		return _sand_streak_tex
+	var w: int = 32
+	var h: int = 128
+	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	for y in range(h):
+		var fy: float = (float(y) / float(h - 1)) * 2.0 - 1.0
+		var along: float = exp(-fy * fy * 3.8) * (1.0 - smoothstep(0.72, 1.0, absf(fy)))
+		for x in range(w):
+			var fx: float = (float(x) / float(w - 1)) * 2.0 - 1.0
+			var across: float = exp(-fx * fx * 5.2) * (1.0 - smoothstep(0.68, 1.0, absf(fx)))
+			var grain: float = 0.72 + 0.28 * _fbm(fx * 2.5 + 1.3, fy * 6.0 - 2.7)
+			var a: float = clampf(along * across * grain, 0.0, 1.0)
+			var lum: float = clampf(0.74 + 0.26 * (1.0 - absf(fx)) * (1.0 - absf(fy) * 0.4), 0.0, 1.0)
+			img.set_pixel(x, y, Color(lum, lum * 0.94, lum * 0.84, a))
+	img.generate_mipmaps()
+	_sand_streak_tex = ImageTexture.create_from_image(img)
+	return _sand_streak_tex
+
+func _get_sand_streak_mesh() -> ArrayMesh:
+	if _sand_streak_mesh != null:
+		return _sand_streak_mesh
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var hw: float = 0.24
+	var hh: float = 1.48
+	# Two perpendicular quads along local +Y (particle velocity axis when align_y=true) so streaks stay 3D from every angle
+	for plane_i in range(2):
+		var ax: Vector3 = Vector3(hw, 0.0, 0.0) if plane_i == 0 else Vector3(0.0, 0.0, hw)
+		var ay: Vector3 = Vector3(0.0, hh, 0.0)
+		var nrm: Vector3 = Vector3(0.0, 0.0, 1.0) if plane_i == 0 else Vector3(1.0, 0.0, 0.0)
+		var v0 := -ax - ay
+		var v1 := ax - ay
+		var v2 := ax + ay
+		var v3 := -ax + ay
+		st.set_normal(nrm)
+		st.set_uv(Vector2(0.0, 0.0)); st.add_vertex(v0)
+		st.set_uv(Vector2(1.0, 0.0)); st.add_vertex(v1)
+		st.set_uv(Vector2(1.0, 1.0)); st.add_vertex(v2)
+		st.set_uv(Vector2(0.0, 0.0)); st.add_vertex(v0)
+		st.set_uv(Vector2(1.0, 1.0)); st.add_vertex(v2)
+		st.set_uv(Vector2(0.0, 1.0)); st.add_vertex(v3)
+	_sand_streak_mesh = st.commit()
+	return _sand_streak_mesh
 
 func _ready() -> void:
 	_unified_sky_shader = Shader.new()
@@ -2742,7 +2842,8 @@ func ensure_panavision_vignette(parent: Node) -> CanvasLayer:
 	var existing: Node = parent.get_node_or_null("PanavisionVignetteLayer")
 	if existing is CanvasLayer:
 		var cl_ex: CanvasLayer = existing as CanvasLayer
-		cl_ex.visible = not VRManager.vr_active
+		var has_filmic_ex: bool = parent.find_child("FilmicLensOverlay", true, false) != null
+		cl_ex.visible = (not VRManager.vr_active) and (not has_filmic_ex)
 		var cr_ex: ColorRect = cl_ex.get_node_or_null("PanavisionVignetteRect") as ColorRect
 		if cr_ex != null and cr_ex.material is ShaderMaterial:
 			(cr_ex.material as ShaderMaterial).set_shader_parameter("mobile_mode", 1.0 if is_mobile_gfx() else 0.0)
@@ -2753,7 +2854,8 @@ func ensure_panavision_vignette(parent: Node) -> CanvasLayer:
 	var cl := CanvasLayer.new()
 	cl.name = "PanavisionVignetteLayer"
 	cl.layer = -1
-	cl.visible = not VRManager.vr_active
+	var has_filmic_new: bool = parent.find_child("FilmicLensOverlay", true, false) != null
+	cl.visible = (not VRManager.vr_active) and (not has_filmic_new)
 	var rect := ColorRect.new()
 	rect.name = "PanavisionVignetteRect"
 	rect.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -3270,53 +3372,54 @@ func _build_profile(theater: String) -> Dictionary:
 			d["planet_atmo_col"] = Color(0.95, 0.54, 0.24)
 			d["ibl_under_col"] = Color(0.60, 0.32, 0.18)
 			d["orbital_start"] = false
-			d["zenith_col"] = Color(0.36, 0.24, 0.20)
-			d["mid_col"] = Color(0.74, 0.46, 0.28)
-			d["horizon_col"] = Color(0.92, 0.64, 0.40)
+			d["zenith_col"] = Color(0.38, 0.31, 0.28)
+			d["mid_col"] = Color(0.76, 0.54, 0.36)
+			d["horizon_col"] = Color(0.95, 0.72, 0.48)
 			d["ground_col"] = Color(0.46, 0.24, 0.14)
-			d["cloud_lit_col"] = Color(1.0, 0.80, 0.56)
-			d["cloud_shd_col"] = Color(0.42, 0.25, 0.19)
-			d["sun_dir"] = Vector3(-0.34, 0.23, -0.91).normalized()
-			d["sun_col"] = Color(1.0, 0.86, 0.62)
-			d["sun_size"] = 0.025
-			d["sun_gain"] = 3.2
+			d["cloud_lit_col"] = Color(1.0, 0.84, 0.58)
+			d["cloud_shd_col"] = Color(0.36, 0.22, 0.18)
+			d["sun_dir"] = Vector3(-0.35, 0.26, -0.90).normalized()
+			d["sun_col"] = Color(1.0, 0.88, 0.64)
+			d["sun_size"] = 0.026
+			d["sun_gain"] = 3.1
 			d["cloud_cover"] = 0.48
-			d["cloud_scale"] = 2.1
-			d["cloud_sharpness"] = 0.36
-			d["mie_strength"] = 0.64
+			d["cloud_scale"] = 2.0
+			d["cloud_sharpness"] = 0.34
+			d["mie_strength"] = 0.74
 			d["sky_gain"] = 0.96
-			d["surf_amb"] = 0.14
+			d["surf_amb"] = 0.18
 			d["surf_exp"] = 0.96
 			d["grade_bright"] = 0.99
-			d["grade_contrast"] = 1.18
-			d["grade_sat"] = 1.08
-			d["fog_col"] = Color(0.84, 0.56, 0.34)
-			d["fog_density"] = 0.000028
-			d["fog_begin"] = 1200.0
-			d["fog_end"] = 15800.0
-			d["fog_depth_max"] = 0.56
-			d["fog_aerial"] = 0.30
-			d["fog_sun_scatter"] = 0.36
-			d["fog_energy"] = 1.02
-			d["fog_height"] = -120.0
-			d["fog_height_density"] = 0.00032
-			d["fog_sky_affect"] = 0.04
-			d["vol_fog_density"] = 0.000042
-			d["vol_fog_albedo"] = Color(0.88, 0.60, 0.38)
-			d["vol_fog_aniso"] = 0.62
-			d["vol_fog_sky_affect"] = 0.04
-			d["surf_sun_col"] = Color(1.0, 0.84, 0.62)
-			d["surf_sun_e"] = 3.55
-			d["surf_sun_rot"] = Vector3(-22.0, 42.0, 0.0)
-			d["surf_fill_col"] = Color(0.50, 0.44, 0.48)
+			d["grade_contrast"] = 1.15
+			d["grade_sat"] = 1.02
+			d["fog_col"] = Color(0.88, 0.60, 0.38)
+			d["fog_density"] = 0.00012
+			d["fog_begin"] = 320.0
+			d["fog_end"] = 4800.0
+			d["fog_curve"] = 1.24
+			d["fog_depth_max"] = 0.68
+			d["fog_aerial"] = 0.42
+			d["fog_sun_scatter"] = 0.56
+			d["fog_energy"] = 1.05
+			d["fog_height"] = -65.0
+			d["fog_height_density"] = 0.0014
+			d["fog_sky_affect"] = 0.14
+			d["vol_fog_density"] = 0.00024
+			d["vol_fog_albedo"] = Color(0.92, 0.64, 0.40)
+			d["vol_fog_aniso"] = 0.70
+			d["vol_fog_sky_affect"] = 0.12
+			d["surf_sun_col"] = Color(1.0, 0.86, 0.64)
+			d["surf_sun_e"] = 3.35
+			d["surf_sun_rot"] = Vector3(-16.0, -158.0, 0.0)
+			d["surf_fill_col"] = Color(0.42, 0.36, 0.40)
 			d["surf_fill_e"] = 0.24
-			d["surf_rim_col"] = Color(1.0, 0.72, 0.44)
-			d["surf_rim_e"] = 0.46
+			d["surf_rim_col"] = Color(1.0, 0.76, 0.48)
+			d["surf_rim_e"] = 0.48
 			d["atmo_moon_enabled"] = 1.0
-			d["atmo_moon_dir"] = Vector3(0.30, 0.32, -0.90).normalized()
-			d["atmo_moon_ang"] = 0.078
-			d["atmo_moon_col"] = Color(0.98, 0.84, 0.62)
-			d["atmo_moon_alpha"] = 0.64
+			d["atmo_moon_dir"] = Vector3(0.58, 0.46, -0.67).normalized()
+			d["atmo_moon_ang"] = 0.068
+			d["atmo_moon_col"] = Color(0.98, 0.86, 0.68)
+			d["atmo_moon_alpha"] = 0.36
 		"tatooine":
 			d["tex"] = "res://assets/planets/tatooine_globe.jpg"
 			d["disc_r"] = 0.83
@@ -4478,6 +4581,11 @@ func _apply_skybox_aerial_perspective(node: Node, sdir: Vector3, scol: Color, ha
 					var sm := mat as StandardMaterial3D
 					var mlow := sm.resource_name.to_lower()
 					if sm.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED or ("glow" in mlow) or ("engine" in mlow):
+						# Attenuate distant skybox engine glows into atmospheric haze instead of raw neon bulbs
+						var eng_m := sm.duplicate() as StandardMaterial3D
+						eng_m.albedo_color = sm.albedo_color.lerp(haze_high, clampf(min_f * 0.75, 0.25, 0.72))
+						eng_m.emission_energy_multiplier = minf(sm.emission_energy_multiplier, 0.45)
+						mi.set_surface_override_material(s, eng_m)
 						continue
 					b_tex = sm.albedo_texture
 					b_col = sm.albedo_color
@@ -4552,12 +4660,12 @@ func build_skybox_battle(theater_id: String, era: String, _sun_d: Vector3, haze_
 			max_f = 0.54
 			mie_g = 0.16
 		"geonosis":
-			haze_low = Color(0.82, 0.50, 0.30)
-			haze_high = Color(0.72, 0.44, 0.26)
-			atmo_d = 0.00018
-			min_f = 0.26
-			max_f = 0.58
-			mie_g = 0.22
+			haze_low = Color(0.92, 0.66, 0.42)
+			haze_high = Color(0.76, 0.54, 0.38)
+			atmo_d = 0.00028
+			min_f = 0.56
+			max_f = 0.84
+			mie_g = 0.44
 		"tatooine":
 			haze_low = Color(0.94, 0.80, 0.58)
 			haze_high = Color(0.56, 0.76, 0.94)
@@ -4568,7 +4676,16 @@ func build_skybox_battle(theater_id: String, era: String, _sun_d: Vector3, haze_
 
 	var is_cw := (era == "clone_wars" or theater_id == "geonosis")
 	var cap_specs: Array = []
-	if is_cw:
+	if theater_id == "geonosis":
+		# Strictly canon Episode II (22 BBY) First Battle of Geonosis high-atmosphere fleet:
+		# Descending Republic Acclamators vs high orbital CIS Lucrehulk ring carrier (ZERO anachronistic Venators/Providences!)
+		# Staggered heights & >= 18 deg clear of sun_dir (-0.35,0.26,-0.90) and atmo_moon_dir (0.58,0.46,-0.67).
+		cap_specs = [
+			["res://assets/og/acclamator.glb", 1280.0, Vector3(-2850.0, 2120.0, -4450.0), Vector3(-12.0, 124.0, -9.0)],
+			["res://assets/og/acclamator.glb", 1120.0, Vector3(2650.0, 1780.0, -4850.0), Vector3(-14.0, -118.0, 11.0)],
+			["res://assets/fotg/lucrehulk.glb", 1950.0, Vector3(260.0, 2680.0, -6850.0), Vector3(12.0, 38.0, -4.0)],
+		]
+	elif is_cw:
 		cap_specs = [
 			["res://assets/fotg/venator.glb", 1750.0, Vector3(1720.0, 1520.0, -4000.0), Vector3(-6.0, -104.0, 8.0)],
 			["res://assets/og/providence.glb", 1620.0, Vector3(-1680.0, 1560.0, -4100.0), Vector3(5.0, 106.0, -8.0)],
@@ -4605,48 +4722,49 @@ func build_skybox_battle(theater_id: String, era: String, _sun_d: Vector3, haze_
 		_apply_skybox_aerial_perspective(m, sun_dir_v, sun_col_v, haze_low, haze_high, atmo_d, min_f, max_f, mie_g)
 		root.add_child(m)
 
-	# 26 colossal capital turbolaser broadsides between the fleets (1 MultiMesh draw call!)
-	var b_mm := MultiMesh.new()
-	b_mm.transform_format = MultiMesh.TRANSFORM_3D
-	b_mm.use_colors = true
-	var b_bm := BoxMesh.new()
-	b_bm.size = Vector3(5.5, 5.5, 190.0)
-	b_mm.mesh = b_bm
-	var b_cnt := 26
-	b_mm.instance_count = b_cnt
-	var col_a := Color(0.28, 0.80, 1.0) if is_cw else Color(0.28, 1.0, 0.36)
-	var col_b := Color(1.0, 0.24, 0.16)
-	for i in range(b_cnt):
-		var go_right := (i % 2 == 0)
-		var start_p := Vector3(rng.randf_range(-1100.0, 1100.0), rng.randf_range(1160.0, 1640.0), rng.randf_range(-4700.0, -3650.0))
-		var dir := Vector3(1.0 if go_right else -1.0, rng.randf_range(-0.14, 0.14), rng.randf_range(-0.22, 0.22)).normalized()
-		var bb := Basis().looking_at(dir, Vector3.UP)
-		b_mm.set_instance_transform(i, Transform3D(bb, start_p))
-		b_mm.set_instance_color(i, (col_a if go_right else col_b) * 4.2)
+	# 26 colossal capital turbolaser broadsides between the fleets (skipped on Geonosis to avoid frozen sky sticks)
+	if theater_id != "geonosis":
+		var b_mm := MultiMesh.new()
+		b_mm.transform_format = MultiMesh.TRANSFORM_3D
+		b_mm.use_colors = true
+		var b_bm := BoxMesh.new()
+		b_bm.size = Vector3(5.5, 5.5, 190.0)
+		b_mm.mesh = b_bm
+		var b_cnt := 26
+		b_mm.instance_count = b_cnt
+		var col_a := Color(0.28, 0.80, 1.0) if is_cw else Color(0.28, 1.0, 0.36)
+		var col_b := Color(1.0, 0.24, 0.16)
+		for i in range(b_cnt):
+			var go_right := (i % 2 == 0)
+			var start_p := Vector3(rng.randf_range(-1100.0, 1100.0), rng.randf_range(1160.0, 1640.0), rng.randf_range(-4700.0, -3650.0))
+			var dir := Vector3(1.0 if go_right else -1.0, rng.randf_range(-0.14, 0.14), rng.randf_range(-0.22, 0.22)).normalized()
+			var bb := Basis().looking_at(dir, Vector3.UP)
+			b_mm.set_instance_transform(i, Transform3D(bb, start_p))
+			b_mm.set_instance_color(i, (col_a if go_right else col_b) * 4.2)
 
-	var b_mat := StandardMaterial3D.new()
-	b_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	b_mat.vertex_color_use_as_albedo = true
-	var b_mmi := MultiMeshInstance3D.new()
-	b_mmi.name = "SkyTurbolasers"
-	b_mmi.multimesh = b_mm
-	b_mmi.material_override = b_mat
-	b_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	b_mmi.custom_aabb = AABB(Vector3(-4500.0, -500.0, -5500.0), Vector3(9000.0, 3500.0, 6500.0))
-	root.add_child(b_mmi)
+		var b_mat := StandardMaterial3D.new()
+		b_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		b_mat.vertex_color_use_as_albedo = true
+		var b_mmi := MultiMeshInstance3D.new()
+		b_mmi.name = "SkyTurbolasers"
+		b_mmi.multimesh = b_mm
+		b_mmi.material_override = b_mat
+		b_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		b_mmi.custom_aabb = AABB(Vector3(-4500.0, -500.0, -5500.0), Vector3(9000.0, 3500.0, 6500.0))
+		root.add_child(b_mmi)
 
-	# Rising dark battle smoke & soft ember plumes from the distant damaged capital ships (no hard spheres!)
-	var smoke_pts: Array = [
-		Vector3(-220.0, 1770.0, -5570.0),
-		Vector3(40.0, 1760.0, -5610.0),
-	] if not is_cw else [
-		Vector3(-140.0, 1770.0, -5600.0),
-		Vector3(240.0, 1810.0, -5670.0),
-	]
-	root.add_child(build_smoke_plumes(
-		smoke_pts,
-		haze_high.lerp(Color(0.36, 0.32, 0.34), 0.42), haze_low.lerp(Color(0.80, 0.74, 0.68), 0.55), Color(1.0, 0.58, 0.24)
-	))
+		# Rising dark battle smoke & soft ember plumes from the distant damaged capital ships (no hard spheres!)
+		var smoke_pts: Array = [
+			Vector3(-220.0, 1770.0, -5570.0),
+			Vector3(40.0, 1760.0, -5610.0),
+		] if not is_cw else [
+			Vector3(-140.0, 1770.0, -5600.0),
+			Vector3(240.0, 1810.0, -5670.0),
+		]
+		root.add_child(build_smoke_plumes(
+			smoke_pts,
+			haze_high.lerp(Color(0.36, 0.32, 0.34), 0.42), haze_low.lerp(Color(0.80, 0.74, 0.68), 0.55), Color(1.0, 0.58, 0.24)
+		))
 	return root
 
 func build_orbital_planet(_radius: float, _base_a: Color, _base_b: Color, _atmo: Color, _city_lights: float, _sun_dir: Vector3, _cloud_cover: float = 0.56) -> Node3D:
@@ -4865,6 +4983,53 @@ func build_sky_cumulus_layer(palette: Dictionary, seed_val: int = 31) -> Node3D:
 	var vol_box := _create_volumetric_cloud_box("VolumetricSkyCanopy", box_center, box_size, params)
 	root.add_child(vol_box)
 	root.set_meta("volumetric_cloud_mat", vol_box.material_override)
+	return root
+
+func build_geonosis_sandstorm_volume(sun_dir: Vector3, haze_col: Color) -> Node3D:
+	# Battlefront II (2017) Trippa Hive 3D Volumetric Rolling Haboob Sandstorm (v0.23.1):
+	# World-space 3D raymarched dust walls & wind-sheared canyon gusts (ZERO flat rotating billboards!).
+	var root := Node3D.new()
+	root.name = "GeonosisVolumetricSandstorm"
+	var is_mob: bool = is_mobile_gfx()
+	var box_center := Vector3(0.0, -24.0, -760.0)
+	var box_size := Vector3(13600.0, 320.0, 13600.0)
+	var vol_box := _create_volumetric_cloud_box("GeonosisSandstormVolume", box_center, box_size, {
+		"top_col": Color(1.0, 0.84, 0.56),
+		"mid_col": Color(0.82, 0.50, 0.28),
+		"shadow_col": Color(0.20, 0.09, 0.07),
+		"sun_tint": Color(1.0, 0.86, 0.54),
+		"haze_col": haze_col,
+		"sun_dir": sun_dir.normalized(),
+		"opacity": 0.66,
+		"coverage": 0.72,
+		"density_mult": 0.0032,
+		"base_deck_y": -9999.0,
+		"base_deck_strength": 0.0,
+		"storm_darkening": 0.16,
+		"sandstorm_strength": 1.0,
+		"near_fade_start": 88.0,
+		"near_fade_end": 235.0,
+		"hero_clear_pos": Vector3(520.0, 120.0, -1480.0),
+		"hero_clear_radius": 240.0,
+		"hero_clear_strength": 0.32,
+		"spawn_clear_pos": Vector3(0.0, 80.0, 460.0),
+		"spawn_clear_radius": 210.0,
+		"weather_scale": 0.00024,
+		"shape_scale": 0.00094,
+		"detail_scale": 0.0034,
+		"wind_speed": 58.0,
+		"godray_strength": 0.42,
+		"far_start": 650.0,
+		"far_end": 3200.0,
+		"aerial_strength": 0.74,
+		"max_ray_dist": 1350.0 if is_mob else 1950.0,
+		"max_steps": 12 if is_mob else 24,
+		"seed_offset": Vector2(41.0, -83.0),
+	}, false)
+	if vol_box.material_override is ShaderMaterial:
+		(vol_box.material_override as ShaderMaterial).render_priority = -1
+	root.add_child(vol_box)
+	root.set_meta("sandstorm_mat", vol_box.material_override)
 	return root
 
 func build_sandstorm(sun_dir: Vector3, haze_col: Color, seed_val: int = 99, wisp_count: int = -1) -> Node3D:
@@ -5340,6 +5505,72 @@ func build_weather_particles(kind: String) -> GPUParticles3D:
 		p.draw_pass_1 = sm
 		mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 		mat.albedo_color = Color(0.92, 0.96, 1.0, 0.62)
+	elif kind == "sandstorm":
+		# Turbulent wind-whipped golden sand ribbons & grit wisps (ZERO tan-rain sticks!)
+		p.amount = 180 if is_mob else (340 if is_compact else 520)
+		p.lifetime = 1.85
+		p.preprocess = 1.2
+		pm.emission_box_extents = Vector3(175.0, 62.0, 175.0)
+		pm.direction = Vector3(0.88, -0.06, 0.46).normalized()
+		pm.spread = 28.0
+		pm.initial_velocity_min = 34.0
+		pm.initial_velocity_max = 68.0
+		pm.gravity = Vector3(16.0, -2.2, 8.5)
+		pm.particle_flag_align_y = true
+		pm.turbulence_enabled = true
+		pm.turbulence_noise_strength = 15.5
+		pm.turbulence_noise_scale = 2.8
+		pm.scale_min = 0.55
+		pm.scale_max = 1.25
+		var grad_s := Gradient.new()
+		grad_s.offsets = PackedFloat32Array([0.0, 0.18, 0.72, 1.0])
+		grad_s.colors = PackedColorArray([
+			Color(0.96, 0.68, 0.36, 0.0),
+			Color(0.96, 0.66, 0.34, 0.34),
+			Color(0.86, 0.52, 0.26, 0.26),
+			Color(0.76, 0.42, 0.20, 0.0),
+		])
+		var ramp_s := GradientTexture1D.new()
+		ramp_s.gradient = grad_s
+		pm.color_ramp = ramp_s
+		p.draw_pass_1 = _get_sand_streak_mesh()
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		mat.vertex_color_use_as_albedo = true
+		mat.albedo_color = Color(0.98, 0.72, 0.42, 1.0)
+		mat.albedo_texture = _get_sand_streak_tex()
+	elif kind == "sand_plumes":
+		# Subtle low-altitude rushing terracotta dust wisps (never slams opaque quads into cockpit)
+		p.amount = 28 if is_mob else (48 if is_compact else 74)
+		p.lifetime = 2.6
+		p.preprocess = 1.6
+		pm.emission_box_extents = Vector3(165.0, 44.0, 165.0)
+		pm.direction = Vector3(0.88, 0.03, 0.46).normalized()
+		pm.spread = 26.0
+		pm.initial_velocity_min = 28.0
+		pm.initial_velocity_max = 58.0
+		pm.gravity = Vector3(10.0, 0.8, 5.5)
+		pm.turbulence_enabled = true
+		pm.turbulence_noise_strength = 7.5
+		pm.scale_min = 0.65
+		pm.scale_max = 1.35
+		var grad_p := Gradient.new()
+		grad_p.offsets = PackedFloat32Array([0.0, 0.24, 0.68, 1.0])
+		grad_p.colors = PackedColorArray([
+			Color(0.94, 0.64, 0.34, 0.0),
+			Color(0.94, 0.64, 0.34, 0.16),
+			Color(0.82, 0.48, 0.24, 0.12),
+			Color(0.74, 0.40, 0.20, 0.0),
+		])
+		var ramp_p := GradientTexture1D.new()
+		ramp_p.gradient = grad_p
+		pm.color_ramp = ramp_p
+		var qm := QuadMesh.new()
+		qm.size = Vector2(13.0, 6.5)
+		p.draw_pass_1 = qm
+		mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		mat.vertex_color_use_as_albedo = true
+		mat.albedo_color = Color(1.0, 0.86, 0.68, 1.0)
+		mat.albedo_texture = _get_puff_tex()
 	elif kind == "spores":
 		p.amount = 90 if is_mob else (200 if is_compact else 320)
 		p.lifetime = 5.5

@@ -1944,19 +1944,36 @@ class _Order42Canvas extends Control:
 					var sc: Color = se["col"]
 					var is_sel: bool = (se["node"] == best_sub)
 					var dr: float = 7.0 if is_sel else 4.8
-					draw_polyline(PackedVector2Array([Vector2(sp_p.x, sp_p.y - dr), Vector2(sp_p.x + dr, sp_p.y), Vector2(sp_p.x, sp_p.y + dr), Vector2(sp_p.x - dr, sp_p.y), Vector2(sp_p.x, sp_p.y - dr)]), sc, 1.8 if is_sel else 1.2, true)
+					var dia_pts := PackedVector2Array([Vector2(sp_p.x, sp_p.y - dr), Vector2(sp_p.x + dr, sp_p.y), Vector2(sp_p.x, sp_p.y + dr), Vector2(sp_p.x - dr, sp_p.y), Vector2(sp_p.x, sp_p.y - dr)])
+					var fg_w: float = 1.8 if is_sel else 1.2
+					draw_polyline(dia_pts, Color(0.01, 0.015, 0.025, 0.90), fg_w + 2.8, true)
+					draw_polyline(dia_pts, sc, fg_w, true)
 					if is_sel:
 						var sub_n: Node3D = se["node"]
 						var lbl_s := "%s  %dm" % [str(sub_n.get("display_name")), int(se["dist"])]
-						var sub_lbl_w := 152 if is_mob_hud else 120
-						var sub_lbl_half := float(sub_lbl_w) * 0.5
-						draw_string(font, sp_p + Vector2(-sub_lbl_half, -dr - 8), lbl_s, HORIZONTAL_ALIGNMENT_CENTER, sub_lbl_w, 9 + mob_f, Color(0.01, 0.04, 0.10, 0.85))
-						draw_string(font, sp_p + Vector2(-sub_lbl_half - 1.0, -dr - 9), lbl_s, HORIZONTAL_ALIGNMENT_CENTER, sub_lbl_w, 9 + mob_f, sc)
+						var sub_lbl_w: float = 250.0 if is_mob_hud else 220.0
+						var f_sz: int = 9 + mob_f
+						var txt_w: float = font.get_string_size(lbl_s, HORIZONTAL_ALIGNMENT_CENTER, -1, f_sz).x
+						var pill_w: float = clampf(txt_w + 16.0, 66.0, sub_lbl_w)
+						var pill_h: float = 22.0 if is_mob_hud else 19.0
+						var near_ret_or_lock: bool = (sub_n == hud._lock_target) or (sp_p.distance_to(Vector2(cx, cy)) < 48.0)
+						var lbl_off_y: float = -44.0 if near_ret_or_lock else -36.0
+						var pill_cx: float = clampf(sp_p.x, pill_w * 0.5 + 10.0, w - pill_w * 0.5 - 10.0)
+						var pill_bot_y: float = maxf(68.0 + pill_h, sp_p.y + lbl_off_y)
+						var pill_top_y: float = pill_bot_y - pill_h
+						var pill_rect := Rect2(pill_cx - pill_w * 0.5, pill_top_y, pill_w, pill_h)
+						draw_rect(pill_rect, Color(0.015, 0.018, 0.024, 0.76), true)
+						draw_rect(pill_rect, Color(sc.r, sc.g, sc.b, 0.34), false, 1.0)
+						var txt_y: float = pill_top_y + (13.0 if is_mob_hud else 11.5)
+						draw_string(font, Vector2(pill_cx - sub_lbl_w * 0.5 + 1.0, txt_y + 1.0), lbl_s, HORIZONTAL_ALIGNMENT_CENTER, int(sub_lbl_w), f_sz, Color(0.01, 0.015, 0.025, 0.90))
+						draw_string(font, Vector2(pill_cx - sub_lbl_w * 0.5, txt_y), lbl_s, HORIZONTAL_ALIGNMENT_CENTER, int(sub_lbl_w), f_sz, sc)
 						var shp := float(sub_n.get("hp")) / maxf(1.0, float(sub_n.get("max_hp")))
-						draw_rect(Rect2(sp_p.x - 22.0, sp_p.y - dr - 5.0, 44.0, 2.5), Color(0, 0, 0, 0.65), true)
-						draw_rect(Rect2(sp_p.x - 22.0, sp_p.y - dr - 5.0, 44.0 * clampf(shp, 0.0, 1.0), 2.5), sc, true)
+						var bar_w_s: float = minf(pill_w - 14.0, 56.0)
+						var bar_y_s: float = pill_bot_y - 4.5
+						draw_rect(Rect2(pill_cx - bar_w_s * 0.5, bar_y_s, bar_w_s, 2.5), Color(0.0, 0.0, 0.0, 0.75), true)
+						draw_rect(Rect2(pill_cx - bar_w_s * 0.5, bar_y_s, bar_w_s * clampf(shp, 0.0, 1.0), 2.5), sc, true)
 
-			# High-contrast 3D-to-2D projected tactical starfighter markers (readable over Hoth snow & deep space)
+			# High-contrast 3D-to-2D projected tactical starfighter markers (readable over Hoth snow, Geonosis dust & deep space)
 			var ref_pos: Vector3 = hud._player.global_position if (hud._player != null and is_instance_valid(hud._player)) else hud._cam.global_position
 			for c in hud._contacts:
 				if not (c is Dictionary):
@@ -1971,6 +1988,10 @@ class _Order42Canvas extends Control:
 					continue
 				if n.get("is_hyperspace_exiting") != null and bool(n.get("is_hyperspace_exiting")):
 					continue
+				var is_gw: bool = (n.get("walker_kind") != null)
+				var gw_kind: String = str(n.get("walker_kind")) if is_gw else ""
+				var is_small_gw: bool = is_gw and (gw_kind == "dwarf_spider" or gw_kind == "homing_spider" or gw_kind == "atst")
+				var is_heavy_gw: bool = is_gw and (gw_kind == "atat" or gw_kind == "atact" or gw_kind == "atte")
 				var npos: Vector3 = n.global_position
 				var dist: float = ref_pos.distance_to(npos)
 				var behind: bool = hud._cam.is_position_behind(npos)
@@ -1978,46 +1999,69 @@ class _Order42Canvas extends Control:
 				var in_view: bool = (not behind) and sp.x >= 20.0 and sp.x <= w - 20.0 and sp.y >= 20.0 and sp.y <= h - 20.0
 				if team_c == "enemy":
 					if in_view:
-						if dist <= 1800.0 and n != hud._lock_target:
-							var df: float = clampf(dist / 1800.0, 0.0, 1.0)
-							var mr: float = lerpf(13.0, 5.4, sqrt(df))
-							var ma: float = lerpf(0.95, 0.56, df)
-							var sh_col := Color(0.012, 0.016, 0.028, ma * 0.88)
-							var en_col := Color(1.0, 0.34, 0.20, ma) if dist < 850.0 else Color(1.0, 0.54, 0.24, ma)
-							if dist < 950.0:
-								var cb: float = mr * 0.46
-								var c_tl := PackedVector2Array([sp + Vector2(-mr, -mr + cb), sp + Vector2(-mr, -mr), sp + Vector2(-mr + cb, -mr)])
-								var c_tr := PackedVector2Array([sp + Vector2(mr - cb, -mr), sp + Vector2(mr, -mr), sp + Vector2(mr, -mr + cb)])
-								var c_bl := PackedVector2Array([sp + Vector2(-mr, mr - cb), sp + Vector2(-mr, mr), sp + Vector2(-mr + cb, mr)])
-								var c_br := PackedVector2Array([sp + Vector2(mr - cb, mr), sp + Vector2(mr, mr), sp + Vector2(mr, mr - cb)])
-								draw_polyline(c_tl, sh_col, 3.2, true)
-								draw_polyline(c_tr, sh_col, 3.2, true)
-								draw_polyline(c_bl, sh_col, 3.2, true)
-								draw_polyline(c_br, sh_col, 3.2, true)
-								draw_polyline(c_tl, en_col, 1.55, true)
-								draw_polyline(c_tr, en_col, 1.55, true)
-								draw_polyline(c_bl, en_col, 1.55, true)
-								draw_polyline(c_br, en_col, 1.55, true)
-								if dist > 420.0:
-									draw_circle(sp, 2.2, sh_col)
-									draw_circle(sp, 1.2, en_col)
-							else:
-								var dia := PackedVector2Array([
-									sp + Vector2(0.0, -mr),
-									sp + Vector2(mr, 0.0),
-									sp + Vector2(0.0, mr),
-									sp + Vector2(-mr, 0.0),
-									sp + Vector2(0.0, -mr),
-								])
-								draw_polyline(dia, sh_col, 3.0, true)
-								draw_polyline(dia, en_col, 1.45, true)
-							if dist < 1050.0:
-								var hp_f: float = FlightHUD.get_target_health_fraction(n)
-								if hp_f >= 0.0 and hp_f < 0.99:
-									var hbw: float = 20.0
-									draw_rect(Rect2(sp.x - hbw * 0.5 - 1.0, sp.y + mr + 3.0, hbw + 2.0, 4.0), Color(0.01, 0.015, 0.025, ma * 0.82), true)
-									draw_rect(Rect2(sp.x - hbw * 0.5, sp.y + mr + 4.0, hbw * hp_f, 2.0), en_col, true)
-					elif dist <= 1200.0:
+						if n != hud._lock_target:
+							if is_small_gw:
+								if dist <= 680.0:
+									var gdf: float = clampf(dist / 680.0, 0.0, 1.0)
+									var half_sz: float = lerpf(7.5, 5.2, gdf)
+									var gma: float = lerpf(0.88, 0.48, gdf)
+									var gsh_col := Color(0.012, 0.016, 0.028, gma * 0.85)
+									var gen_col := Color(1.0, 0.36, 0.22, gma)
+									var gdia := PackedVector2Array([
+										sp + Vector2(0.0, -half_sz),
+										sp + Vector2(half_sz, 0.0),
+										sp + Vector2(0.0, half_sz),
+										sp + Vector2(-half_sz, 0.0),
+										sp + Vector2(0.0, -half_sz),
+									])
+									draw_polyline(gdia, gsh_col, 2.8, true)
+									draw_polyline(gdia, gen_col, 1.35, true)
+									if dist < 520.0:
+										var ghp_f: float = FlightHUD.get_target_health_fraction(n)
+										if ghp_f >= 0.0 and ghp_f < 0.99:
+											var ghbw: float = 14.0
+											draw_rect(Rect2(sp.x - ghbw * 0.5 - 1.0, sp.y + half_sz + 2.5, ghbw + 2.0, 3.5), Color(0.01, 0.015, 0.025, gma * 0.80), true)
+											draw_rect(Rect2(sp.x - ghbw * 0.5, sp.y + half_sz + 3.5, ghbw * ghp_f, 1.5), gen_col, true)
+							elif dist <= 1800.0:
+								var df: float = clampf(dist / 1800.0, 0.0, 1.0)
+								var mr: float = lerpf(13.0, 5.4, sqrt(df))
+								var ma: float = lerpf(0.95, 0.56, df)
+								var sh_col := Color(0.012, 0.016, 0.028, ma * 0.88)
+								var en_col := Color(1.0, 0.34, 0.20, ma) if dist < 850.0 else Color(1.0, 0.54, 0.24, ma)
+								if dist < 950.0:
+									var cb: float = mr * 0.46
+									var c_tl := PackedVector2Array([sp + Vector2(-mr, -mr + cb), sp + Vector2(-mr, -mr), sp + Vector2(-mr + cb, -mr)])
+									var c_tr := PackedVector2Array([sp + Vector2(mr - cb, -mr), sp + Vector2(mr, -mr), sp + Vector2(mr, -mr + cb)])
+									var c_bl := PackedVector2Array([sp + Vector2(-mr, mr - cb), sp + Vector2(-mr, mr), sp + Vector2(-mr + cb, mr)])
+									var c_br := PackedVector2Array([sp + Vector2(mr - cb, mr), sp + Vector2(mr, mr), sp + Vector2(mr, mr - cb)])
+									draw_polyline(c_tl, sh_col, 3.2, true)
+									draw_polyline(c_tr, sh_col, 3.2, true)
+									draw_polyline(c_bl, sh_col, 3.2, true)
+									draw_polyline(c_br, sh_col, 3.2, true)
+									draw_polyline(c_tl, en_col, 1.55, true)
+									draw_polyline(c_tr, en_col, 1.55, true)
+									draw_polyline(c_bl, en_col, 1.55, true)
+									draw_polyline(c_br, en_col, 1.55, true)
+									if dist > 420.0:
+										draw_circle(sp, 2.2, sh_col)
+										draw_circle(sp, 1.2, en_col)
+								else:
+									var dia := PackedVector2Array([
+										sp + Vector2(0.0, -mr),
+										sp + Vector2(mr, 0.0),
+										sp + Vector2(0.0, mr),
+										sp + Vector2(-mr, 0.0),
+										sp + Vector2(0.0, -mr),
+									])
+									draw_polyline(dia, sh_col, 3.0, true)
+									draw_polyline(dia, en_col, 1.45, true)
+								if dist < 1050.0:
+									var hp_f: float = FlightHUD.get_target_health_fraction(n)
+									if hp_f >= 0.0 and hp_f < 0.99:
+										var hbw: float = 20.0
+										draw_rect(Rect2(sp.x - hbw * 0.5 - 1.0, sp.y + mr + 3.0, hbw + 2.0, 4.0), Color(0.01, 0.015, 0.025, ma * 0.82), true)
+										draw_rect(Rect2(sp.x - hbw * 0.5, sp.y + mr + 4.0, hbw * hp_f, 2.0), en_col, true)
+					elif (not is_small_gw) and (((not is_gw) and dist <= 1200.0) or (is_heavy_gw and dist <= 720.0)):
 						var dv := sp - Vector2(cx, cy)
 						if behind:
 							dv = -dv
@@ -2039,7 +2083,8 @@ class _Order42Canvas extends Control:
 								t_edge = minf(t_edge, ty_e)
 						var tip := Vector2(clampf(cx + dir.x * t_edge, min_x, max_x), clampf(cy + dir.y * t_edge, min_y, max_y))
 						var perp := Vector2(-dir.y, dir.x)
-						var pf: float = clampf(1.0 - dist / 1200.0, 0.0, 1.0)
+						var max_edge_d: float = 720.0 if is_heavy_gw else 1200.0
+						var pf: float = clampf(1.0 - dist / max_edge_d, 0.0, 1.0)
 						var ea: float = lerpf(0.56, 0.96, pf)
 						var esz: float = lerpf(7.0, 10.5, pf)
 						var sh_arr := PackedVector2Array([
@@ -2056,7 +2101,7 @@ class _Order42Canvas extends Control:
 						])
 						draw_colored_polygon(sh_arr, Color(0.012, 0.016, 0.028, ea * 0.88))
 						draw_colored_polygon(fg_arr, Color(1.0, 0.30, 0.22, ea))
-				elif team_c == "ally" and in_view and dist <= 1400.0:
+				elif team_c == "ally" and in_view and dist <= (680.0 if is_small_gw else 1400.0):
 					var af: float = clampf(dist / 1400.0, 0.0, 1.0)
 					var ar: float = lerpf(7.2, 4.0, sqrt(af))
 					var aa: float = lerpf(0.86, 0.44, af)

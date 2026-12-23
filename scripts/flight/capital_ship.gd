@@ -1472,7 +1472,13 @@ func _process(delta: float) -> void:
 	_broadside_cd -= delta
 	if _broadside_cd <= 0.0:
 		_broadside_cd = randf_range(0.40, 0.85)
-		var col := Color(0.24, 1.0, 0.36) if faction == "empire" else Color(1.0, 0.26, 0.18)
+		var th_d: Dictionary = ShipCatalog.get_theater(SquadronState.selected_map_id)
+		var is_cw: bool = (str(th_d.get("era", "")) == "clone_wars")
+		var col: Color
+		if is_cw:
+			col = Color(1.0, 0.22, 0.16) if faction == "empire" else Color(0.24, 0.80, 1.0)
+		else:
+			col = Color(0.24, 1.0, 0.36) if faction == "empire" else Color(1.0, 0.26, 0.18)
 		var off := Vector3(randf_range(-_extent * 0.28, _extent * 0.28), randf_range(-_extent * 0.04, _extent * 0.08), randf_range(-_extent * 0.22, _extent * 0.22))
 		var orig := global_position + off
 		var dir := Vector3(randf_range(-0.6, 0.6), randf_range(-0.18, 0.25), 1.0 if faction == "empire" else -1.0).normalized()

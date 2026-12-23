@@ -143,22 +143,37 @@ var _rest_leg_l_y: float = 4.45
 var _rest_leg_r_y: float = 4.45
 var _atst_muzzles: Array[Node3D] = []
 
-# AT-TE embedded walk animation + dorsal turret bones
+# AT-TE embedded walk animation + dorsal turret & front ball-turret bones
 var _atte_anim: AnimationPlayer = null
 var _atte_clip_name: String = ""
 var _atte_b_turret_yaw: int = -1
 var _atte_b_turret_pitch: int = -1
+var _atte_b_ball_l: int = -1
+var _atte_b_ball_r: int = -1
+var _atte_ball_cd: float = 0.65
+var _atte_ball_side: int = 0
 var _atte_rest_yaw_q: Quaternion = Quaternion.IDENTITY
 var _atte_rest_pitch_q: Quaternion = Quaternion.IDENTITY
 var _atte_cur_speed: float = 0.0
 
-# Spider droid 10-bone skeleton state
+# Spider droid 10-bone skeleton state + Episode II dish-laser beam & glowing optics
 var _spider_has_skel: bool = false
 var _spider_b_body: int = -1
 var _spider_b_turret: int = -1
 var _spider_rest_body_pos: Vector3 = Vector3(0.0, 3.4, 0.0)
 var _spider_rest_turret_pos: Vector3 = Vector3(0.0, 0.25, 0.0)
 var _spider_legs: Array[Dictionary] = []
+var _spider_glow_root: Node3D = null
+var _spider_dish_mat: StandardMaterial3D = null
+var _spider_beam_root: Node3D = null
+var _spider_beam_core: MeshInstance3D = null
+var _spider_beam_sheath: MeshInstance3D = null
+var _spider_beam_core_mat: StandardMaterial3D = null
+var _spider_beam_sheath_mat: StandardMaterial3D = null
+var _spider_beam_t: float = 0.0
+var _spider_beam_dur: float = 0.55
+var _spider_beam_end: Vector3 = Vector3.ZERO
+var _spider_beam_sweep: Vector3 = Vector3.ZERO
 
 var _wake_rings: Array[MeshInstance3D] = []
 var _wake_mats: Array[ShaderMaterial] = []
@@ -388,11 +403,11 @@ func setup(
 	elif kind == "homing_spider":
 		max_hp = 190.0
 		hp = 190.0
-		hit_radius = 14.5
-		_center_h = 9.0
+		hit_radius = 12.5
+		_center_h = 7.0
 		_move_speed = 8.4
 		_turn_rate = 1.15
-		_walk_scale = Vector3(2.36, 2.36, 2.36)
+		_walk_scale = Vector3.ONE * 1.85
 		_walk_phase = float(walker_idx) * 1.35
 		_fire_cd = 1.1 + float(walker_idx) * 0.35
 		_collapse_style = "side"
@@ -400,11 +415,11 @@ func setup(
 	elif kind == "dwarf_spider":
 		max_hp = 110.0
 		hp = 110.0
-		hit_radius = 9.5
-		_center_h = 5.5
+		hit_radius = 6.5
+		_center_h = 3.0
 		_move_speed = 9.6
 		_turn_rate = 1.65
-		_walk_scale = Vector3(4.80, 4.80, 4.80)
+		_walk_scale = Vector3.ONE * 2.40
 		_walk_phase = float(walker_idx) * 1.75
 		_fire_cd = 0.9 + float(walker_idx) * 0.28
 		_collapse_style = "side"
@@ -639,6 +654,9 @@ func _build_atte_rig() -> void:
 	_ragdoll_pivot.add_child(_model_root)
 
 	_skel = _find_first_skeleton(_model_root)
+	_atte_b_ball_l = -1
+	_atte_b_ball_r = -1
+	_atte_ball_cd = 0.45 + float(_walker_idx % 4) * 0.16
 	if _skel != null:
 		_atte_b_turret_yaw = _skel.find_bone("Turret_12")
 		if _atte_b_turret_yaw < 0:
@@ -648,6 +666,17 @@ func _build_atte_rig() -> void:
 			_atte_rest_yaw_q = _skel.get_bone_rest(_atte_b_turret_yaw).basis.get_rotation_quaternion()
 		if _atte_b_turret_pitch >= 0:
 			_atte_rest_pitch_q = _skel.get_bone_rest(_atte_b_turret_pitch).basis.get_rotation_quaternion()
+		var b_cnt := _skel.get_bone_count()
+		for bi in range(b_cnt):
+			var bn := _skel.get_bone_name(bi)
+			if bn.begins_with("Left_Front_Top_BallTurret_End"):
+				_atte_b_ball_l = bi
+			elif bn.begins_with("Left_Front_Top_BallTurret") and _atte_b_ball_l < 0:
+				_atte_b_ball_l = bi
+			elif bn.begins_with("Right_Front_Top_BallTurret_End"):
+				_atte_b_ball_r = bi
+			elif bn.begins_with("Right_Front_Top_BallTurret") and _atte_b_ball_r < 0:
+				_atte_b_ball_r = bi
 
 	for ap_n in _model_root.find_children("*", "AnimationPlayer", true, false):
 		_atte_anim = ap_n as AnimationPlayer
@@ -709,6 +738,159 @@ func _build_spider_rig() -> void:
 				})
 
 	_tune_walker_materials(_model_root)
+	_build_spider_optics_and_beam(is_homing)
+
+func _build_spider_optics_and_beam(is_homing: bool) -> void:
+	# Subtle crimson photoreceptor eye & heated top dish emitter so Spider Droids read crisply through sandstorm haze
+	_spider_glow_root = Node3D.new()
+	_spider_glow_root.name = "SpiderOpticsRoot"
+	if _spider_has_skel and _skel != null and _spider_b_turret >= 0:
+		_skel.add_child(_spider_glow_root)
+	elif _model_root != null:
+		_spider_glow_root.position = Vector3(0.0, 3.65, 0.0) if is_homing else Vector3(0.0, 1.03, -0.35)
+		_model_root.add_child(_spider_glow_root)
+
+	var eye_mat := StandardMaterial3D.new()
+	eye_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	eye_mat.albedo_color = Color(1.0, 0.22, 0.12)
+	eye_mat.emission_enabled = true
+	eye_mat.emission = Color(1.0, 0.16, 0.08)
+	eye_mat.emission_energy_multiplier = 3.8
+
+	var halo_mat := StandardMaterial3D.new()
+	halo_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	halo_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	halo_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	halo_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	halo_mat.albedo_color = Color(1.0, 0.16, 0.08, 0.34)
+	halo_mat.emission_enabled = true
+	halo_mat.emission = Color(1.0, 0.14, 0.06)
+	halo_mat.emission_energy_multiplier = 2.4
+
+	var eye_r: float = 0.24 if is_homing else 0.18
+	var eye_pos: Vector3 = Vector3(0.0, 0.45, 1.55) if is_homing else Vector3(0.0, 0.52, 0.88)
+	var eye_sm := SphereMesh.new()
+	eye_sm.radius = eye_r
+	eye_sm.height = eye_r * 2.0
+	eye_sm.radial_segments = 24
+	eye_sm.rings = 12
+	var eye_mi := MeshInstance3D.new()
+	eye_mi.name = "SpiderPhotoreceptorEye"
+	eye_mi.mesh = eye_sm
+	eye_mi.material_override = eye_mat
+	eye_mi.position = eye_pos
+	eye_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_spider_glow_root.add_child(eye_mi)
+
+	var eye_hsm := SphereMesh.new()
+	eye_hsm.radius = eye_r * 2.1
+	eye_hsm.height = eye_r * 4.2
+	eye_hsm.radial_segments = 24
+	eye_hsm.rings = 12
+	var eye_hmi := MeshInstance3D.new()
+	eye_hmi.name = "SpiderPhotoreceptorHalo"
+	eye_hmi.mesh = eye_hsm
+	eye_hmi.material_override = halo_mat
+	eye_hmi.position = eye_pos
+	eye_hmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_spider_glow_root.add_child(eye_hmi)
+
+	if not is_homing:
+		return
+
+	# Heated crimson top dish emitter at turret-local Vector3(0.0, 3.35, 0.95)
+	_spider_dish_mat = StandardMaterial3D.new()
+	_spider_dish_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_spider_dish_mat.albedo_color = Color(1.0, 0.30, 0.16)
+	_spider_dish_mat.emission_enabled = true
+	_spider_dish_mat.emission = Color(1.0, 0.18, 0.10)
+	_spider_dish_mat.emission_energy_multiplier = 2.8
+
+	var dish_pos := Vector3(0.0, 3.35, 0.95)
+	var dish_sm := SphereMesh.new()
+	dish_sm.radius = 0.22
+	dish_sm.height = 0.44
+	dish_sm.radial_segments = 24
+	dish_sm.rings = 12
+	var dish_mi := MeshInstance3D.new()
+	dish_mi.name = "HomingSpiderDishEmitter"
+	dish_mi.mesh = dish_sm
+	dish_mi.material_override = _spider_dish_mat
+	dish_mi.position = dish_pos
+	dish_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_spider_glow_root.add_child(dish_mi)
+
+	var dish_hsm := SphereMesh.new()
+	dish_hsm.radius = 0.56
+	dish_hsm.height = 1.12
+	dish_hsm.radial_segments = 24
+	dish_hsm.rings = 12
+	var dish_hmi := MeshInstance3D.new()
+	dish_hmi.name = "HomingSpiderDishHalo"
+	dish_hmi.mesh = dish_hsm
+	dish_hmi.material_override = halo_mat
+	dish_hmi.position = dish_pos
+	dish_hmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_spider_glow_root.add_child(dish_hmi)
+
+	# Episode II iconic sustained crimson dish-laser beam (pulsing core + soft additive glow sheath)
+	_spider_beam_root = Node3D.new()
+	_spider_beam_root.name = "HomingSpiderDishLaserBeam"
+	_spider_beam_root.top_level = true
+	_spider_beam_root.visible = false
+	add_child(_spider_beam_root)
+
+	_spider_beam_core_mat = StandardMaterial3D.new()
+	_spider_beam_core_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_spider_beam_core_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_spider_beam_core_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	_spider_beam_core_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_spider_beam_core_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_spider_beam_core_mat.albedo_color = Color(1.0, 0.78, 0.70, 0.96)
+	_spider_beam_core_mat.emission_enabled = true
+	_spider_beam_core_mat.emission = Color(1.0, 0.24, 0.14)
+	_spider_beam_core_mat.emission_energy_multiplier = 6.5
+
+	var core_cm := CylinderMesh.new()
+	core_cm.top_radius = 0.24
+	core_cm.bottom_radius = 0.28
+	core_cm.height = 1.0
+	core_cm.radial_segments = 24
+	core_cm.cap_top = false
+	core_cm.cap_bottom = false
+	_spider_beam_core = MeshInstance3D.new()
+	_spider_beam_core.name = "DishBeamCore"
+	_spider_beam_core.mesh = core_cm
+	_spider_beam_core.material_override = _spider_beam_core_mat
+	_spider_beam_core.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+	_spider_beam_core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_spider_beam_root.add_child(_spider_beam_core)
+
+	_spider_beam_sheath_mat = StandardMaterial3D.new()
+	_spider_beam_sheath_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_spider_beam_sheath_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_spider_beam_sheath_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	_spider_beam_sheath_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_spider_beam_sheath_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_spider_beam_sheath_mat.albedo_color = Color(1.0, 0.14, 0.08, 0.42)
+	_spider_beam_sheath_mat.emission_enabled = true
+	_spider_beam_sheath_mat.emission = Color(1.0, 0.12, 0.06)
+	_spider_beam_sheath_mat.emission_energy_multiplier = 3.2
+
+	var sheath_cm := CylinderMesh.new()
+	sheath_cm.top_radius = 0.78
+	sheath_cm.bottom_radius = 0.92
+	sheath_cm.height = 1.0
+	sheath_cm.radial_segments = 24
+	sheath_cm.cap_top = false
+	sheath_cm.cap_bottom = false
+	_spider_beam_sheath = MeshInstance3D.new()
+	_spider_beam_sheath.name = "DishBeamGlowSheath"
+	_spider_beam_sheath.mesh = sheath_cm
+	_spider_beam_sheath.material_override = _spider_beam_sheath_mat
+	_spider_beam_sheath.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+	_spider_beam_sheath.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_spider_beam_root.add_child(_spider_beam_sheath)
 
 func _build_muzzle_flashes() -> void:
 	var qm := SphereMesh.new()
@@ -799,17 +981,17 @@ func _build_colliders() -> void:
 		var is_h := (walker_kind == "homing_spider")
 		var hull := CollisionShape3D.new()
 		var sb := BoxShape3D.new()
-		sb.size = Vector3(14.0, 16.0, 14.0) if is_h else Vector3(9.0, 10.5, 9.0)
+		sb.size = Vector3(11.0, 13.5, 11.0) if is_h else Vector3(5.0, 6.0, 5.0)
 		hull.shape = sb
-		hull.position = Vector3(0.0, 8.5 if is_h else 5.5, 0.0)
+		hull.position = Vector3(0.0, 6.8 if is_h else 3.0, 0.0)
 		_col_body.add_child(hull)
 		_col_standing_shapes.append(hull)
 
 		_col_wreck_shape = CollisionShape3D.new()
 		var wb := BoxShape3D.new()
-		wb.size = Vector3(16.0, 7.5, 16.0) if is_h else Vector3(10.0, 5.0, 10.0)
+		wb.size = Vector3(12.5, 6.0, 12.5) if is_h else Vector3(5.4, 2.8, 5.4)
 		_col_wreck_shape.shape = wb
-		_col_wreck_shape.position = Vector3(0.0, 3.8 if is_h else 2.5, 0.0)
+		_col_wreck_shape.position = Vector3(0.0, 3.0 if is_h else 1.4, 0.0)
 		_col_wreck_shape.disabled = true
 		_col_body.add_child(_col_wreck_shape)
 	else:
@@ -854,19 +1036,19 @@ func _build_ragdoll_probes(push_loc: Vector3) -> void:
 				_rd_probes.append(Vector3(sx * 7.6, 4.4, sz * bz))
 				_rd_probes.append(Vector3(sx * 6.8, 12.8, sz * (bz + 1.5)))
 	elif walker_kind == "homing_spider":
-		_rd_com_local = Vector3(0.0, 8.8, 0.0)
-		_rd_inertia = Vector3(24.0, 24.0, 24.0)
+		_rd_com_local = Vector3(0.0, 6.9, 0.0)
+		_rd_inertia = Vector3(16.0, 16.0, 16.0)
 		for sx in [-1.0, 1.0]:
 			for sz in [-1.0, 1.0]:
-				_rd_probes.append(Vector3(sx * 4.2, 4.2, sz * 4.2))
-				_rd_probes.append(Vector3(sx * 3.8, 13.4, sz * 3.8))
+				_rd_probes.append(Vector3(sx * 3.3, 3.3, sz * 3.3))
+				_rd_probes.append(Vector3(sx * 3.0, 10.5, sz * 3.0))
 	elif walker_kind == "dwarf_spider":
-		_rd_com_local = Vector3(0.0, 5.4, -1.2)
-		_rd_inertia = Vector3(12.0, 12.0, 12.0)
+		_rd_com_local = Vector3(0.0, 2.7, -0.6)
+		_rd_inertia = Vector3(6.0, 6.0, 6.0)
 		for sx in [-1.0, 1.0]:
 			for sz in [-1.0, 1.0]:
-				_rd_probes.append(Vector3(sx * 2.5, 2.6, sz * 2.5 - 1.0))
-				_rd_probes.append(Vector3(sx * 2.1, 9.8, sz * 2.1 - 1.0))
+				_rd_probes.append(Vector3(sx * 1.3, 1.3, sz * 1.3 - 0.5))
+				_rd_probes.append(Vector3(sx * 1.1, 4.9, sz * 1.1 - 0.5))
 	else:
 		_rd_com_local = Vector3(0.0, 13.8, 0.5)
 		_rd_inertia = Vector3(28.0, 24.0, 22.0)
@@ -1180,10 +1362,19 @@ func _apply_spider_pose(walk_phase: float, stride_amp: float, turret_yaw: float,
 			_skel.set_bone_pose_rotation(int(lg["upper"]), _quat_xyz(ux, uy, uz))
 			_skel.set_bone_pose_rotation(int(lg["lower"]), _quat_xyz(lx, 0.0, lz))
 			_live_leg_angles[li] = {"ux": ux, "uy": uy, "uz": uz, "lx": lx, "lz": lz, "sx": sx, "sz": sz}
+		if _spider_glow_root != null and is_instance_valid(_spider_glow_root) and _spider_b_turret >= 0:
+			_spider_glow_root.transform = _skel.get_bone_global_pose(_spider_b_turret)
 	elif _model_root != null:
 		var bob := absf(sin(walk_phase * 2.0)) * (0.30 if is_homing else 0.08) * amp
 		_model_root.position.y = bob
 		_model_root.rotation = Vector3(sin(walk_phase) * 0.04 * amp, 0.0, cos(walk_phase) * 0.04 * amp)
+
+func get_atte_ball_muzzle_world(is_right: bool) -> Vector3:
+	if _skel != null:
+		var bi := _atte_b_ball_r if is_right else _atte_b_ball_l
+		if bi >= 0:
+			return (_skel.global_transform * _skel.get_bone_global_pose(bi)).origin
+	return _rig_pivot.to_global(Vector3(4.8 if is_right else -4.8, 9.2, 13.5))
 
 func get_muzzle_world(side: float) -> Vector3:
 	if _is_quadruped() and _skel != null and _b_head >= 0:
@@ -1206,8 +1397,8 @@ func get_muzzle_world(side: float) -> Vector3:
 		var is_h := (walker_kind == "homing_spider")
 		if _spider_has_skel and _skel != null and _spider_b_turret >= 0:
 			var tg: Transform3D = _skel.global_transform * _skel.get_bone_global_pose(_spider_b_turret)
-			return tg * (Vector3(0.0, 1.35, 1.85) if is_h else Vector3(0.0, 0.25, 1.05))
-		return _rig_pivot.to_global(Vector3(0.0, 11.5 if is_h else 5.2, 4.5 if is_h else 3.8))
+			return tg * (Vector3(0.0, 3.35, 0.95) if is_h else Vector3(0.0, 0.25, 1.05))
+		return _rig_pivot.to_global(Vector3(0.0, 12.95 if is_h else 3.2, 1.76 if is_h else 2.2))
 	return global_position + Vector3(side * 2.5, 4.0, 12.0)
 
 # ---------------------------------------------------------------------------
@@ -1268,7 +1459,12 @@ func apply_hit_at(dmg: float, from_player: bool, hit_pos: Vector3, hit_normal: V
 		_collapse_t = 0.001
 		_collapse_stage = 0
 		_flash_t = 0.0
+		_spider_beam_t = 0.0
 		velocity_world = Vector3.ZERO
+		if _spider_beam_root != null and is_instance_valid(_spider_beam_root):
+			_spider_beam_root.visible = false
+		if _spider_glow_root != null and is_instance_valid(_spider_glow_root):
+			_spider_glow_root.visible = false
 		for fm in _muzzle_flashes:
 			fm.visible = false
 		for wr in _wake_rings:
@@ -1735,10 +1931,11 @@ func _update_wake_rings() -> void:
 func _find_combat_target() -> Dictionary:
 	var best_pos := Vector3.ZERO
 	var found := false
-	var max_r := 820.0 if _is_quadruped() else (680.0 if _is_atte() else 460.0)
-	var best_d2 := max_r * max_r
+	var max_r := 820.0 if _is_quadruped() else (680.0 if _is_atte() else (560.0 if walker_kind == "homing_spider" else 460.0))
+	var max_r2 := max_r * max_r
+	var best_score := 1.0e18
 	var max_arc := 0.88 if _is_quadruped() else (1.42 if (_is_atte() or _is_spider()) else 1.38)
-	var head_y := _ground_pos.y + ((52.0 if walker_kind == "atat" else 64.0) if _is_quadruped() else (15.5 if _is_atte() else (11.0 if walker_kind == "homing_spider" else (6.0 if walker_kind == "dwarf_spider" else 16.0))))
+	var head_y := _ground_pos.y + ((52.0 if walker_kind == "atat" else 64.0) if _is_quadruped() else (15.5 if _is_atte() else (12.8 if walker_kind == "homing_spider" else (3.2 if walker_kind == "dwarf_spider" else 16.0))))
 
 	var candidates: Array[Node3D] = []
 	if _player_ref != null and is_instance_valid(_player_ref):
@@ -1755,16 +1952,23 @@ func _find_combat_target() -> Dictionary:
 		var c_fac := str(c.get("faction")) if c.get("faction") != null else ""
 		if c_fac.is_empty() or c_fac == faction:
 			continue
-		if _water_y > -400.0 and c.global_position.y > _water_y + 520.0:
+		# Ground-relative altitude cap works on ALL ground maps (Geonosis, Hoth, Scarif, Tatooine)
+		var rel_alt := c.global_position.y - _ground_pos.y
+		if rel_alt > 320.0:
 			continue
 		var d2 := c.global_position.distance_squared_to(global_position)
-		if d2 >= best_d2:
+		if d2 >= max_r2:
+			continue
+		var is_ground_walker: bool = (c.get("walker_kind") != null)
+		var weight: float = 0.20 if is_ground_walker else (0.45 if rel_alt < 85.0 else 1.45)
+		var score_d2: float = d2 * weight
+		if score_d2 >= best_score:
 			continue
 		var dx := c.global_position.x - _ground_pos.x
 		var dz := c.global_position.z - _ground_pos.z
 		var rel_yaw := wrapf(atan2(dx, dz) - _yaw, -PI, PI)
 		if absf(rel_yaw) <= max_arc:
-			best_d2 = d2
+			best_score = score_d2
 			var vel := Vector3.ZERO
 			if c.get("velocity_world") is Vector3:
 				vel = c.get("velocity_world") as Vector3
@@ -1781,6 +1985,34 @@ func _find_combat_target() -> Dictionary:
 			best_pos = _primary_ground_target + Vector3(_rng.randf_range(-28.0, 28.0), _rng.randf_range(-6.0, 12.0), _rng.randf_range(-28.0, 28.0))
 			found = true
 	return {"found": found, "pos": best_pos, "head_y": head_y}
+
+func _find_ground_ball_target() -> Dictionary:
+	var best_pos := Vector3.ZERO
+	var found := false
+	var max_r2 := 520.0 * 520.0
+	var best_d2 := max_r2
+	for c in _target_pool:
+		if c == self or not is_instance_valid(c):
+			continue
+		if c.get("alive") != null and not bool(c.get("alive")):
+			continue
+		var c_fac := str(c.get("faction")) if c.get("faction") != null else ""
+		if c_fac.is_empty() or c_fac == faction:
+			continue
+		var rel_alt := c.global_position.y - _ground_pos.y
+		if rel_alt > 95.0:
+			continue
+		var d2 := c.global_position.distance_squared_to(global_position)
+		if d2 >= best_d2:
+			continue
+		var dx := c.global_position.x - _ground_pos.x
+		var dz := c.global_position.z - _ground_pos.z
+		var rel_yaw := wrapf(atan2(dx, dz) - _yaw, -PI, PI)
+		if absf(rel_yaw) <= 1.35:
+			best_d2 = d2
+			best_pos = c.global_position
+			found = true
+	return {"found": found, "pos": best_pos}
 
 func _char_walker_hull() -> void:
 	if _hull_charred or _model_root == null:
@@ -2157,6 +2389,42 @@ func _advance_sim(dt: float, allow_combat: bool) -> void:
 				var sc := 0.8 + (_flash_t / 0.14) * 0.6
 				fm.scale = Vector3(sc, sc, sc)
 
+	if _spider_beam_t > 0.0 and _spider_beam_root != null and is_instance_valid(_spider_beam_root):
+		_spider_beam_t = maxf(0.0, _spider_beam_t - dt)
+		if _spider_beam_t <= 0.0 or not is_inside_tree():
+			_spider_beam_root.visible = false
+			if _spider_dish_mat != null:
+				_spider_dish_mat.emission_energy_multiplier = 2.8
+		else:
+			var b_frac := 1.0 - (_spider_beam_t / maxf(0.01, _spider_beam_dur))
+			var b_env := lerpf(0.38, 1.0, _smoothstep(0.0, 0.08, b_frac)) * (1.0 - _smoothstep(0.74, 1.0, b_frac))
+			var b_pulse := (0.86 + 0.18 * sin(_elapsed * 64.0)) * b_env
+			var orig_b := get_muzzle_world(0.0)
+			var end_b := _spider_beam_end + _spider_beam_sweep * (b_frac - 0.5)
+			var delta_b := end_b - orig_b
+			var blen := delta_b.length()
+			if blen > 1.0:
+				var bdir := delta_b / blen
+				var mid_b := (orig_b + end_b) * 0.5
+				var up_b := Vector3.UP if absf(bdir.y) < 0.94 else Vector3.RIGHT
+				_spider_beam_root.visible = true
+				_spider_beam_root.look_at_from_position(mid_b, end_b, up_b)
+				var rad_k := maxf(0.28, b_pulse)
+				if _spider_beam_core != null:
+					_spider_beam_core.scale = Vector3(rad_k, blen, rad_k)
+				if _spider_beam_sheath != null:
+					_spider_beam_sheath.scale = Vector3(rad_k * 1.15, blen, rad_k * 1.15)
+				if _spider_beam_core_mat != null:
+					_spider_beam_core_mat.albedo_color.a = clampf(0.96 * b_env, 0.0, 1.0)
+					_spider_beam_core_mat.emission_energy_multiplier = 6.5 * b_pulse
+				if _spider_beam_sheath_mat != null:
+					_spider_beam_sheath_mat.albedo_color.a = clampf(0.42 * b_env, 0.0, 1.0)
+					_spider_beam_sheath_mat.emission_energy_multiplier = 3.2 * b_pulse
+				if _spider_dish_mat != null:
+					_spider_dish_mat.emission_energy_multiplier = lerpf(2.8, 8.2, b_pulse)
+			else:
+				_spider_beam_root.visible = false
+
 	if allow_combat and not neutral_observer and not shield_up and _vfx != null:
 		_fire_cd -= dt
 		if _fire_cd <= 0.0 and bool(tgt_info["found"]):
@@ -2164,6 +2432,8 @@ func _advance_sim(dt: float, allow_combat: bool) -> void:
 				_fire_cd = _rng.randf_range(1.15, 1.85)
 			elif _is_atte():
 				_fire_cd = _rng.randf_range(1.45, 2.25)
+			elif walker_kind == "homing_spider":
+				_fire_cd = _rng.randf_range(1.25, 1.95)
 			else:
 				_fire_cd = _rng.randf_range(0.95, 1.65)
 			_flash_t = 0.14
@@ -2180,9 +2450,44 @@ func _advance_sim(dt: float, allow_combat: bool) -> void:
 				var wmul := 1.25 if _is_quadruped() else (1.55 if _is_atte() else 0.95)
 				var dmg := 12.0 if _is_heavy_walker() else 6.0
 				_vfx.fire_bolt(muz, dir, spd, bolt_col, lmul, wmul, faction, dmg, false)
+				var near_fx := _player_ref == null or not is_instance_valid(_player_ref) or _player_ref.global_position.distance_squared_to(muz) < 950.0 * 950.0
+				if _is_atte() and near_fx:
+					_vfx.spawn_explosion(muz, 0.78, Color(0.56, 0.84, 1.0), false)
+				elif walker_kind == "homing_spider" and _spider_beam_root != null:
+					_spider_beam_t = _spider_beam_dur
+					var b_dist := minf(560.0, muz.distance_to(aim))
+					_spider_beam_end = muz + dir * maxf(18.0, b_dist)
+					_spider_beam_sweep = Vector3(_rng.randf_range(-9.0, 9.0), _rng.randf_range(-2.2, 2.2), _rng.randf_range(-9.0, 9.0))
+					if near_fx:
+						_vfx.spawn_explosion(_spider_beam_end, 0.92, Color(1.0, 0.24, 0.14), false)
 			var mid_muz := get_muzzle_world(0.0)
 			if _player_ref != null and is_instance_valid(_player_ref) and _player_ref.global_position.distance_squared_to(mid_muz) < 420.0 * 420.0:
-				FlightAudio.play_sfx_3d(mid_muz, "atat" if _is_heavy_walker() else "ui_click", -3.0, 520.0)
+				if _is_heavy_walker():
+					FlightAudio.play_sfx_3d(mid_muz, "atat", -3.0, 520.0)
+				else:
+					FlightAudio.play_laser_3d(mid_muz, "vulture" if _is_spider() else "tie_fighter", -4.5)
+
+		# Episode II AT-TE front ball-turrets: alternating green anti-personnel laser bolts toward nearby ground enemies
+		if _is_atte():
+			_atte_ball_cd -= dt
+			if _atte_ball_cd <= 0.0:
+				_atte_ball_cd = _rng.randf_range(0.42, 0.72)
+				var btgt := _find_ground_ball_target()
+				var bpos := Vector3.ZERO
+				var has_btgt := bool(btgt["found"])
+				if has_btgt:
+					bpos = btgt["pos"] as Vector3
+				elif bool(tgt_info["found"]) and ((tgt_info["pos"] as Vector3).y < _ground_pos.y + 95.0):
+					has_btgt = true
+					bpos = tgt_info["pos"] as Vector3
+				if has_btgt:
+					var bmuz := get_atte_ball_muzzle_world(_atte_ball_side == 1)
+					_atte_ball_side = 1 - _atte_ball_side
+					var baim := bpos + Vector3(_rng.randf_range(-6.0, 6.0), _rng.randf_range(-2.5, 4.5), _rng.randf_range(-6.0, 6.0))
+					var bdir := (baim - bmuz).normalized()
+					_vfx.fire_bolt(bmuz, bdir, 480.0, Color(0.22, 1.0, 0.36), 0.95, 0.78, faction, 5.0, false)
+					if _player_ref != null and is_instance_valid(_player_ref) and _player_ref.global_position.distance_squared_to(bmuz) < 340.0 * 340.0:
+						FlightAudio.play_laser_3d(bmuz, "xwing", -8.5)
 
 func _process(delta: float) -> void:
 	if not is_visible_in_tree():

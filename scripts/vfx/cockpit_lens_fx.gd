@@ -31,6 +31,8 @@ uniform float cloud_immersion = 0.0;
 uniform vec3 cloud_tint = vec3(0.92, 0.86, 0.78);
 uniform vec3 cloud_sun_col = vec3(1.0, 0.90, 0.66);
 uniform float breakout_flash = 0.0;
+uniform float sandstorm_amount = 0.0;
+uniform vec3 sandstorm_col = vec3(0.96, 0.64, 0.34);
 
 float h11(float p) {
 	p = fract(p * 0.1031);
@@ -261,6 +263,33 @@ void fragment() {
 		accum_a = clamp(accum_a + br_a * (1.0 - accum_a), 0.0, 1.0);
 	}
 
+	// 3c. Geonosis Battlefront II (2017) Sandstorm outer-periphery wind-sheared dust veil & silky airborne grit streaks
+	// Strictly outer-rim masked in cockpit so dashboard, struts & center gunsight stay 100% crisp and clear!
+	if (sandstorm_amount > 0.01) {
+		float s_edge = smoothstep(mix(0.28, 0.46, in_cockpit), 0.96, r_ell);
+		vec2 g_uv = vec2(uv_a.x * 1.0 + uv_a.y * 0.16 - steer_g.x * 0.18, uv_a.y * 1.0 - uv_a.x * 0.16 + steer_g.y * 0.12);
+		float band1 = 0.5 + 0.5 * sin(g_uv.x * 3.6 - sim_time * 4.8 + sin(g_uv.y * 5.0 + sim_time * 1.4) * 1.2);
+		float band2 = 0.5 + 0.5 * sin(g_uv.x * 9.2 - sim_time * 9.6 - g_uv.y * 3.8);
+		float streak_s = radial_streak_layer(uv01, radial_phase * 1.38, max(speed_factor, 0.72), steer_g);
+		// Ultra-fine horizontal/diagonal motion-blurred sand threads (ZERO round snow-like dots!)
+		vec2 grit_uv = vec2(g_uv.x * 6.5 - sim_time * 12.5, g_uv.y * 38.0 + sin(g_uv.x * 3.2) * 0.7);
+		vec2 gid = floor(grit_uv);
+		vec2 gf = fract(grit_uv) - vec2(0.5);
+		vec2 grnd = h22(gid + vec2(17.3, 41.9));
+		float g_active = step(0.84, grnd.x);
+		vec2 gq = gf - (grnd - vec2(0.5)) * 0.38;
+		float grit_streak = exp(-(gq.x * gq.x * 1.8 + gq.y * gq.y * 165.0) * 6.5) * g_active;
+		float grit_mask = s_edge * mix(0.68, 0.58, in_cockpit);
+		float sand_veil = (s_edge * (0.16 + 0.14 * band1 + 0.08 * band2) + streak_s * 0.18) * sandstorm_amount;
+		float sa = clamp(sand_veil * mix(0.76, 0.52, in_cockpit), 0.0, mix(0.24, 0.14, in_cockpit));
+		vec3 s_rgb = mix(sandstorm_col * 0.86, vec3(1.0, 0.82, 0.50), band2 * 0.40 + streak_s * 0.42);
+		accum_col += s_rgb * sa;
+		accum_a = clamp(accum_a + sa * (1.0 - accum_a), 0.0, 1.0);
+		float ga = clamp(grit_streak * grit_mask * sandstorm_amount * mix(0.18, 0.22, in_cockpit), 0.0, 0.24);
+		accum_col += vec3(0.98, 0.76, 0.44) * ga;
+		accum_a = clamp(accum_a + ga * (1.0 - accum_a), 0.0, 1.0);
+	}
+
 	// 4. Silky Panavision horizontal sapphire anamorphic lens flare + explosion pulse
 	if (flare_intensity > 0.002) {
 		vec2 fp = (uv01 - flare_pos) * vec2(aspect, 1.0);
@@ -377,6 +406,9 @@ var _cloud_tint: Color = Color(0.92, 0.86, 0.78)
 var _cloud_sun_col: Color = Color(1.0, 0.90, 0.66)
 var _breakout_flash: float = 0.0
 var _was_in_dense_cloud: bool = false
+var _sandstorm_blend: float = 0.0
+var _sandstorm_raw: float = 0.0
+var _sandstorm_col: Color = Color(0.96, 0.64, 0.34)
 
 func _ready() -> void:
 	layer = 16
@@ -413,13 +445,13 @@ func set_filmic_profile(theater_id: String) -> void:
 	_filmic_theater = tid
 	var mob_grain_mul: float = 0.62 if SquadronState.is_mobile_mode() else 1.0
 	if tid in ["geonosis", "tatooine", "jakku"]:
-		# Battlefront II (2017) Geonosis / Desert Cinema Grade: warm terracotta vignette + tactile 35mm grain + golden dust edge sheen
-		_vignette_strength = 0.34 if tid == "geonosis" else 0.30
-		_grain_strength = (0.048 if tid == "geonosis" else 0.042) * mob_grain_mul
-		_vignette_tint = Color(0.055, 0.024, 0.012)
-		_edge_glow_col = Color(0.98, 0.64, 0.34)
-		_edge_glow_strength = 0.055 if tid == "geonosis" else 0.042
-		_grain_warmth = 0.36
+		# Battlefront II (2017) Geonosis / Desert Cinema Grade: warm umber vignette + subtle 35mm grain + bleached dust edge halation
+		_vignette_strength = 0.28 if tid == "geonosis" else 0.30
+		_grain_strength = (0.036 if tid == "geonosis" else 0.042) * mob_grain_mul
+		_vignette_tint = Color(0.036, 0.018, 0.016) if tid == "geonosis" else Color(0.055, 0.024, 0.012)
+		_edge_glow_col = Color(1.0, 0.78, 0.50) if tid == "geonosis" else Color(0.98, 0.64, 0.34)
+		_edge_glow_strength = 0.024 if tid == "geonosis" else 0.042
+		_grain_warmth = 0.28 if tid == "geonosis" else 0.36
 	elif tid in ["hoth", "starkiller_base", "kamino"]:
 		# Crisp Frostbite arctic/storm optical framing
 		_vignette_strength = 0.28
@@ -465,7 +497,14 @@ func get_filmic_state() -> Dictionary:
 		"vignette_strength": _vignette_strength,
 		"grain_strength": _grain_strength,
 		"edge_glow_strength": _edge_glow_strength,
+		"sandstorm_blend": _sandstorm_blend,
 	}
+
+func set_sandstorm_intensity(intensity: float, tint: Color = Color(0.96, 0.64, 0.34)) -> void:
+	_sandstorm_raw = clampf(intensity, 0.0, 1.0)
+	_sandstorm_col = tint
+	if _sandstorm_raw > _sandstorm_blend and _sim_time < 0.15:
+		_sandstorm_blend = _sandstorm_raw
 
 func _push_filmic_uniforms() -> void:
 	if _filmic_mat == null or _filmic_rect == null:
@@ -573,8 +612,10 @@ func _push_uniforms() -> void:
 	_mat.set_shader_parameter("cloud_tint", Vector3(_cloud_tint.r, _cloud_tint.g, _cloud_tint.b))
 	_mat.set_shader_parameter("cloud_sun_col", Vector3(_cloud_sun_col.r, _cloud_sun_col.g, _cloud_sun_col.b))
 	_mat.set_shader_parameter("breakout_flash", _breakout_flash)
+	_mat.set_shader_parameter("sandstorm_amount", _sandstorm_blend)
+	_mat.set_shader_parameter("sandstorm_col", Vector3(_sandstorm_col.r, _sandstorm_col.g, _sandstorm_col.b))
 
-	_rect.visible = (_rain_blend > 0.01) or (_boost_blend > 0.01) or (best_f_inten > 0.004) or (_cloud_density > 0.01) or (_breakout_flash > 0.005)
+	_rect.visible = (_rain_blend > 0.01) or (_boost_blend > 0.01) or (best_f_inten > 0.004) or (_cloud_density > 0.01) or (_breakout_flash > 0.005) or (_sandstorm_blend > 0.01)
 	_push_filmic_uniforms()
 
 func update_state(delta: float, rain_target: float, spray_target: float, speed_val: float, in_cockpit: bool, lightning_flash: float = 0.0, boosting: bool = false, steer_yaw: float = 0.0, steer_pitch: float = 0.0, steer_roll: float = 0.0) -> void:
@@ -593,6 +634,8 @@ func update_state(delta: float, rain_target: float, spray_target: float, speed_v
 	_boost_blend = lerpf(_boost_blend, b_tgt, 1.0 - exp(-6.0 * dt))
 	var c_rate: float = 5.4 if _cloud_density_raw > _cloud_density else 3.2
 	_cloud_density = lerpf(_cloud_density, _cloud_density_raw, 1.0 - exp(-c_rate * dt))
+	var sd_rate: float = 3.8 if _sandstorm_raw > _sandstorm_blend else 2.4
+	_sandstorm_blend = lerpf(_sandstorm_blend, _sandstorm_raw, 1.0 - exp(-sd_rate * dt))
 	if _breakout_flash > 0.0:
 		_breakout_flash = maxf(0.0, _breakout_flash - dt * 1.85)
 
