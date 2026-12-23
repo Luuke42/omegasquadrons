@@ -235,9 +235,15 @@ jobs:
           "${{ steps.godot.outputs.godot_bin }}" --headless --path . --export-release "Windows Desktop" "build/windows/Omega-Squadrons.exe" 2>&1 | tee build/windows/export.log
           test -s "build/windows/Omega-Squadrons.exe"
           test -s "build/windows/Omega-Squadrons.pck"
-          cp "build/windows/Omega-Squadrons.pck" "release-out/Omega-Squadrons-Windows-OTA.pck"
+          WIN_PCK_BYTES=$(stat -c%s "build/windows/Omega-Squadrons.pck")
+          if [ "${WIN_PCK_BYTES}" -lt 2097152000 ]; then
+            cp "build/windows/Omega-Squadrons.pck" "release-out/Omega-Squadrons-Windows-OTA.pck"
+            test -s "release-out/Omega-Squadrons-Windows-OTA.pck"
+          else
+            echo "INFO: Omega-Squadrons.pck is ${WIN_PCK_BYTES} bytes (>2 GiB GitHub Release asset cap); omitting raw Windows-OTA.pck (Windows standalone auto-updater uses compressed Windows-x64.zip + Patch-Code.pck)."
+            rm -f "release-out/Omega-Squadrons-Windows-OTA.pck"
+          fi
           "${{ steps.godot.outputs.godot_bin }}" --headless --path . --export-pack "OTA Code Patch" "release-out/Omega-Squadrons-Patch-Code.pck" 2>&1 | tee build/windows/export_code_patch.log
-          test -s "release-out/Omega-Squadrons-Windows-OTA.pck"
           test -s "release-out/Omega-Squadrons-Patch-Code.pck"
           ls -lh build/windows/ release-out/
 
@@ -317,6 +323,14 @@ jobs:
                       total += len(chunk)
               return {"file": fname, "sha256": h.hexdigest(), "bytes": total}
 
+          ota_entries = {
+              "codePatch": file_meta("Omega-Squadrons-Patch-Code.pck"),
+              "androidFull": file_meta("Omega-Squadrons-Android-OTA.pck"),
+          }
+          win_ota_path = os.path.join("release-out", "Omega-Squadrons-Windows-OTA.pck")
+          if os.path.isfile(win_ota_path) and os.path.getsize(win_ota_path) < 2097152000:
+              ota_entries["windowsFull"] = file_meta("Omega-Squadrons-Windows-OTA.pck")
+
           manifest_ver = {
               "name": "Omega Squadrons",
               "version": os.environ["APP_VER"],
@@ -328,11 +342,7 @@ jobs:
               "renderer": "mobile-vulkan",
               "apk": "Omega-Squadrons.apk",
               "windowsZip": "Omega-Squadrons-Windows-x64.zip",
-              "ota": {
-                  "codePatch": file_meta("Omega-Squadrons-Patch-Code.pck"),
-                  "androidFull": file_meta("Omega-Squadrons-Android-OTA.pck"),
-                  "windowsFull": file_meta("Omega-Squadrons-Windows-OTA.pck"),
-              },
+              "ota": ota_entries,
           }
           with open("release-out/omega-squadrons-version.json", "w", encoding="utf-8", newline="\n") as wf:
               json.dump(manifest_ver, wf, indent=2)
@@ -352,7 +362,6 @@ jobs:
             release-out/Omega-Squadrons-Windows-x64.zip
             release-out/Omega-Squadrons-Patch-Code.pck
             release-out/Omega-Squadrons-Android-OTA.pck
-            release-out/Omega-Squadrons-Windows-OTA.pck
             release-out/omega-squadrons-version.json
           if-no-files-found: error
 
@@ -370,9 +379,11 @@ jobs:
             "release-out/Omega-Squadrons-Windows-${TAG}.zip"
             "release-out/Omega-Squadrons-Patch-Code.pck"
             "release-out/Omega-Squadrons-Android-OTA.pck"
-            "release-out/Omega-Squadrons-Windows-OTA.pck"
             "release-out/omega-squadrons-version.json"
           )
+          if [ -f "release-out/Omega-Squadrons-Windows-OTA.pck" ] && [ "$(stat -c%s release-out/Omega-Squadrons-Windows-OTA.pck)" -lt 2097152000 ]; then
+            FILES+=("release-out/Omega-Squadrons-Windows-OTA.pck")
+          fi
           PUBLISHED=0
           for attempt in 1 2 3; do
             echo "Release upload attempt ${attempt} for ${TAG}..."
