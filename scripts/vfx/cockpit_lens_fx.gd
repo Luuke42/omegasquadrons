@@ -282,6 +282,81 @@ void fragment() {
 }
 """
 
+const BATTLEFRONT_FILMIC_SHADER := """
+shader_type canvas_item;
+render_mode blend_mix;
+
+// Star Wars Battlefront II (2017) Frostbite Panavision Optical Post-Filter:
+// - Smooth elliptical anamorphic lens vignette with per-theater shadow tint
+// - Native-pixel 24fps 35mm cinema film grain (fine organic silver-halide texture)
+// - Subtle sunlit atmospheric edge halation on dusty/icy worlds
+// Strictly zero hint_screen_texture for 100% Desktop Forward+ & Android Mali-G52 safety!
+uniform float sim_time = 0.0;
+uniform float vignette_strength = 0.28;
+uniform float grain_strength = 0.042;
+uniform float boost_amount = 0.0;
+uniform vec3 vignette_tint = vec3(0.04, 0.025, 0.015);
+uniform vec3 edge_glow_col = vec3(0.95, 0.62, 0.34);
+uniform float edge_glow_strength = 0.045;
+uniform float grain_warmth = 0.22;
+
+float bf_hash12(vec2 p) {
+	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+	p3 += dot(p3, p3.yzx + 33.33);
+	return fract((p3.x + p3.y) * p3.z);
+}
+
+void fragment() {
+	vec2 uv01 = UV;
+	vec2 c_uv = uv01 - vec2(0.5);
+	// Anamorphic 2.39:1-inspired elliptical optical falloff (clear center, cinematic dark corners)
+	float r_ell = length(c_uv * vec2(1.08, 1.24));
+	float vig_raw = smoothstep(0.38, 1.18, r_ell);
+	float vig = pow(vig_raw, 1.48) * clamp(vignette_strength + boost_amount * 0.075, 0.0, 0.62);
+
+	// 24fps quantized 35mm film-stock grain at native 1:1 fragment pixel resolution
+	float frame_seed = floor(sim_time * 24.0);
+	vec2 px = floor(FRAGCOORD.xy);
+	float g1 = bf_hash12(px + vec2(frame_seed * 17.31, frame_seed * 41.17));
+	float g2 = bf_hash12(px * 0.5 + vec2(frame_seed * 29.73 + 11.1, frame_seed * 13.57 + 7.4));
+	// Triangular PDF centered at 0.0 for organic fine 35mm cinema grain (no harsh salt-and-pepper)
+	float g_tri = (g1 + g2) - 1.0;
+	float g_edge_weight = mix(0.76, 1.28, vig_raw);
+	float g_amp = abs(g_tri) * grain_strength * g_edge_weight;
+	vec3 grain_hi = mix(vec3(0.96, 0.95, 0.94), edge_glow_col, grain_warmth);
+	vec3 grain_lo = vignette_tint * 0.65;
+	vec3 grain_col = (g_tri >= 0.0) ? grain_hi : grain_lo;
+
+	// Subtle sunlit upper-periphery Panavision dust halation (adds Frostbite atmosphere without haze washout)
+	float top_arc = smoothstep(0.42, 1.12, length((uv01 - vec2(0.5, 0.68)) * vec2(1.05, 1.15))) * (1.0 - smoothstep(0.0, 0.62, uv01.y));
+	float glow_a = top_arc * edge_glow_strength;
+
+	// Premultiplied straight-alpha blend composition
+	vec3 acc_rgb = vignette_tint * vig;
+	float acc_a = vig;
+
+	acc_rgb += edge_glow_col * glow_a;
+	acc_a = clamp(acc_a + glow_a * (1.0 - acc_a), 0.0, 1.0);
+
+	acc_rgb += grain_col * g_amp;
+	acc_a = clamp(acc_a + g_amp * (1.0 - acc_a), 0.0, 1.0);
+
+	vec3 out_rgb = acc_a > 0.0005 ? clamp(acc_rgb / acc_a, vec3(0.0), vec3(1.0)) : vec3(0.0);
+	COLOR = vec4(out_rgb, clamp(acc_a, 0.0, 0.68));
+}
+"""
+
+var _filmic_rect: ColorRect = null
+var _filmic_mat: ShaderMaterial = null
+var _filmic_enabled: bool = true
+var _filmic_theater: String = "default"
+var _vignette_strength: float = 0.28
+var _grain_strength: float = 0.042
+var _vignette_tint: Color = Color(0.03, 0.025, 0.025)
+var _edge_glow_col: Color = Color(0.92, 0.72, 0.48)
+var _edge_glow_strength: float = 0.025
+var _grain_warmth: float = 0.16
+
 var _rect: ColorRect = null
 var _mat: ShaderMaterial = null
 var _flares: Array[Dictionary] = []
@@ -305,6 +380,19 @@ var _was_in_dense_cloud: bool = false
 
 func _ready() -> void:
 	layer = 16
+	_filmic_rect = ColorRect.new()
+	_filmic_rect.name = "FilmicLensOverlay"
+	_filmic_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_filmic_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_filmic_rect.color = Color(1.0, 1.0, 1.0, 1.0)
+	var fsh := Shader.new()
+	fsh.code = BATTLEFRONT_FILMIC_SHADER
+	_filmic_mat = ShaderMaterial.new()
+	_filmic_mat.shader = fsh
+	_filmic_rect.material = _filmic_mat
+	_filmic_rect.visible = _filmic_enabled
+	add_child(_filmic_rect)
+
 	_rect = ColorRect.new()
 	_rect.name = "CockpitRainOverlay"
 	_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -317,7 +405,80 @@ func _ready() -> void:
 	_rect.material = _mat
 	_rect.visible = false
 	add_child(_rect)
+	set_filmic_profile(_filmic_theater)
 	_push_uniforms()
+
+func set_filmic_profile(theater_id: String) -> void:
+	var tid: String = theater_id.strip_edges().to_lower()
+	_filmic_theater = tid
+	var mob_grain_mul: float = 0.62 if SquadronState.is_mobile_mode() else 1.0
+	if tid in ["geonosis", "tatooine", "jakku"]:
+		# Battlefront II (2017) Geonosis / Desert Cinema Grade: warm terracotta vignette + tactile 35mm grain + golden dust edge sheen
+		_vignette_strength = 0.34 if tid == "geonosis" else 0.30
+		_grain_strength = (0.048 if tid == "geonosis" else 0.042) * mob_grain_mul
+		_vignette_tint = Color(0.055, 0.024, 0.012)
+		_edge_glow_col = Color(0.98, 0.64, 0.34)
+		_edge_glow_strength = 0.055 if tid == "geonosis" else 0.042
+		_grain_warmth = 0.36
+	elif tid in ["hoth", "starkiller_base", "kamino"]:
+		# Crisp Frostbite arctic/storm optical framing
+		_vignette_strength = 0.28
+		_grain_strength = 0.038 * mob_grain_mul
+		_vignette_tint = Color(0.018, 0.032, 0.062)
+		_edge_glow_col = Color(0.76, 0.88, 1.0)
+		_edge_glow_strength = 0.035
+		_grain_warmth = 0.14
+	elif tid in ["mandalore", "mustafar", "exegol", "umbara"]:
+		# Gritty atmospheric dramatic vignette + high-contrast film stock
+		_vignette_strength = 0.36
+		_grain_strength = 0.048 * mob_grain_mul
+		_vignette_tint = Color(0.035, 0.016, 0.022)
+		_edge_glow_col = Color(0.96, 0.44, 0.18) if tid in ["mandalore", "mustafar"] else Color(0.38, 0.64, 0.96)
+		_edge_glow_strength = 0.048
+		_grain_warmth = 0.28
+	elif tid in ["bespin_sunset", "bespin_day", "scarif", "mon_cala"]:
+		_vignette_strength = 0.26
+		_grain_strength = 0.036 * mob_grain_mul
+		_vignette_tint = Color(0.042, 0.026, 0.024)
+		_edge_glow_col = Color(1.0, 0.76, 0.48) if tid == "bespin_sunset" else Color(0.84, 0.94, 1.0)
+		_edge_glow_strength = 0.044
+		_grain_warmth = 0.24
+	else:
+		# Deep Space theaters: clean Panavision vignette + delicate 35mm cinema grain
+		_vignette_strength = 0.24
+		_grain_strength = 0.030 * mob_grain_mul
+		_vignette_tint = Color(0.012, 0.016, 0.028)
+		_edge_glow_col = Color(0.68, 0.82, 1.0)
+		_edge_glow_strength = 0.012
+		_grain_warmth = 0.10
+	_push_filmic_uniforms()
+
+func set_filmic_enabled(enabled: bool) -> void:
+	_filmic_enabled = enabled
+	if _filmic_rect != null:
+		_filmic_rect.visible = enabled
+
+func get_filmic_state() -> Dictionary:
+	return {
+		"enabled": _filmic_enabled,
+		"theater": _filmic_theater,
+		"vignette_strength": _vignette_strength,
+		"grain_strength": _grain_strength,
+		"edge_glow_strength": _edge_glow_strength,
+	}
+
+func _push_filmic_uniforms() -> void:
+	if _filmic_mat == null or _filmic_rect == null:
+		return
+	_filmic_mat.set_shader_parameter("sim_time", _sim_time)
+	_filmic_mat.set_shader_parameter("vignette_strength", _vignette_strength)
+	_filmic_mat.set_shader_parameter("grain_strength", _grain_strength)
+	_filmic_mat.set_shader_parameter("boost_amount", _boost_blend)
+	_filmic_mat.set_shader_parameter("vignette_tint", Vector3(_vignette_tint.r, _vignette_tint.g, _vignette_tint.b))
+	_filmic_mat.set_shader_parameter("edge_glow_col", Vector3(_edge_glow_col.r, _edge_glow_col.g, _edge_glow_col.b))
+	_filmic_mat.set_shader_parameter("edge_glow_strength", _edge_glow_strength)
+	_filmic_mat.set_shader_parameter("grain_warmth", _grain_warmth)
+	_filmic_rect.visible = _filmic_enabled
 
 func trigger_flare(col: Color, intensity: float = 0.55, norm_pos: Vector2 = Vector2(0.5, 0.48), life: float = 0.36) -> void:
 	if _flares.size() >= 6:
@@ -414,6 +575,7 @@ func _push_uniforms() -> void:
 	_mat.set_shader_parameter("breakout_flash", _breakout_flash)
 
 	_rect.visible = (_rain_blend > 0.01) or (_boost_blend > 0.01) or (best_f_inten > 0.004) or (_cloud_density > 0.01) or (_breakout_flash > 0.005)
+	_push_filmic_uniforms()
 
 func update_state(delta: float, rain_target: float, spray_target: float, speed_val: float, in_cockpit: bool, lightning_flash: float = 0.0, boosting: bool = false, steer_yaw: float = 0.0, steer_pitch: float = 0.0, steer_roll: float = 0.0) -> void:
 	if _preview_locked:

@@ -518,6 +518,7 @@ HERO_CAPITAL_GLBS = {
     "scarif_transit_bunker.glb", "scarif_shore_turret.glb", "scarif_coastal_spire.glb",
     "scarif_causeway_seg.glb", "cr90.glb", "nebulon-b.glb", "mc40.glb",
     "hammerhead.glb", "gr75.glb", "ds_turbolaser_xx9.glb", "tatooine_mos_eisley_cluster.glb",
+    "geonosis_hardcell.glb", "geonosis_hive_spire.glb", "geonosis_rock_arch.glb",
 }
 
 

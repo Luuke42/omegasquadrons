@@ -654,16 +654,16 @@ static func get_pool_regulars(pool: Array) -> Array[String]:
 
 func get_chase_camera_profile(ship_id: String) -> Dictionary:
 	if ship_id == "bwing":
-		return {"back": 1.82, "height": 0.78, "look_up": 0.42, "close_back": 1.28, "close_height": 0.60}
+		return {"back": 1.84, "height": 0.88, "look_up": 0.46, "close_back": 1.32, "close_height": 0.68}
 	if ship_id in ["lambda", "sentinel_shuttle", "nu_shuttle", "t6_shuttle", "cis_shuttle"]:
-		return {"back": 1.88, "height": 0.78, "look_up": 0.42, "close_back": 1.34, "close_height": 0.60}
+		return {"back": 1.90, "height": 0.88, "look_up": 0.46, "close_back": 1.36, "close_height": 0.68}
 	if ship_id == "firespray":
-		return {"back": 1.80, "height": 0.78, "look_up": 0.42, "close_back": 1.28, "close_height": 0.60}
+		return {"back": 1.82, "height": 0.88, "look_up": 0.46, "close_back": 1.30, "close_height": 0.68}
 	if ship_id.begins_with("eta2"):
-		return {"back": 1.48, "height": 0.44, "look_up": 0.16, "close_back": 0.98, "close_height": 0.32}
+		return {"back": 1.50, "height": 0.54, "look_up": 0.21, "close_back": 1.00, "close_height": 0.40}
 	if ship_id in ["falcon", "ghost", "ebon_hawk", "yt2400", "moldycrow", "ravenclaw", "vt49", "sith_fury", "naboo_cruiser", "punishing_one", "mist_hunter", "skipray", "uwing", "v19", "laat", "vong_gunship"]:
-		return {"back": 1.60, "height": 0.46, "look_up": 0.22, "close_back": 1.12, "close_height": 0.34}
-	return {"back": 1.42, "height": 0.26, "look_up": 0.08, "close_back": 0.92, "close_height": 0.17}
+		return {"back": 1.64, "height": 0.58, "look_up": 0.27, "close_back": 1.15, "close_height": 0.44}
+	return {"back": 1.46, "height": 0.40, "look_up": 0.14, "close_back": 0.96, "close_height": 0.29}
 
 func get_ships_for_era(era_filter: String = "all") -> Array[String]:
 	var keys: Array[String] = []
@@ -3274,6 +3274,7 @@ func _enhance_pbr_recursive(node: Node, path_hint: String = "", raw_max_d: float
 				or ("ds_turbolaser_xx9.glb" in plow) or ("world_devastator.glb" in plow)
 				or ("tie_droid.glb" in plow) or ("v_wing_airspeeder.glb" in plow)
 				or ("xwing_t70_poe.glb" in plow) or ("xwing_t70_blue.glb" in plow) or ("xwing_t70_orange.glb" in plow)
+				or ("geonosis_hardcell.glb" in plow) or ("geonosis_hive_spire.glb" in plow) or ("geonosis_rock_arch.glb" in plow)
 			)
 			var is_cap_hull: bool = _is_capital_hull_glb(plow)
 			var is_walker: bool = _is_walker_glb(plow)

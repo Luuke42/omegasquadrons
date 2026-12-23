@@ -2485,10 +2485,15 @@ func _sync_curved_cockpit_glass(ck_root: Node3D) -> void:
 		fallback_mat.set_shader_parameter("ck_muzzle_col", _ck_muzzle_col)
 		fallback_mat.set_shader_parameter("ck_muzzle_int", m_int)
 
+const COCKPIT_BASE_FOV: float = 66.0
+const COCKPIT_BOOST_FOV: float = 73.0
+const COCKPIT_GLASS_FORWARD_Z: float = -0.095
+const COCKPIT_GLASS_LIFT_Y: float = 0.012
+
 func _apply_cockpit_camera_now() -> void:
 	if camera == null:
 		return
-	var ck_off := Vector3(_cockpit_sway_x * 0.25, _cockpit_sway_y * 0.25, _recoil * 0.06)
+	var ck_off := Vector3(_cockpit_sway_x * 0.25, COCKPIT_GLASS_LIFT_Y + _cockpit_sway_y * 0.25, COCKPIT_GLASS_FORWARD_Z + _recoil * 0.05)
 	var ck_basis := Basis.from_euler(Vector3(_cockpit_sway_y, _cockpit_sway_x, _cockpit_sway_roll))
 	camera.global_transform = global_transform * Transform3D(ck_basis, ck_off)
 
@@ -2525,9 +2530,9 @@ func _sync_camera_mode_state(immediate: bool = false) -> void:
 	var ship_fwd := -global_transform.basis.z
 	var ship_up := global_transform.basis.y
 	var is_close := (cam_mode == 1)
-	var p_back := float(_cam_prof.get("close_back", 0.92)) if is_close else float(_cam_prof.get("back", 1.42))
-	var p_h := float(_cam_prof.get("close_height", 0.17)) if is_close else float(_cam_prof.get("height", 0.26))
-	var p_look_up := float(_cam_prof.get("look_up", 0.08))
+	var p_back := float(_cam_prof.get("close_back", 0.96)) if is_close else float(_cam_prof.get("back", 1.46))
+	var p_h := float(_cam_prof.get("close_height", 0.29)) if is_close else float(_cam_prof.get("height", 0.40))
+	var p_look_up := float(_cam_prof.get("look_up", 0.14))
 
 	if use_ck:
 		_ensure_desktop_cockpit()
@@ -2541,7 +2546,7 @@ func _sync_camera_mode_state(immediate: bool = false) -> void:
 		_cockpit_sway_y = 0.0
 		_cockpit_sway_roll = 0.0
 		if ck_cut:
-			camera.fov = 84.0
+			camera.fov = COCKPIT_BASE_FOV
 		if is_inside_tree():
 			_apply_cockpit_camera_now()
 	else:
@@ -3609,8 +3614,8 @@ func _process(raw_delta: float) -> void:
 		elif camera != null:
 			var use_ck: bool = (cam_mode == 2 and not _free_orbit_active and _cam_look_mode == "normal")
 			if use_ck:
-				var force_fov_ck: float = 4.0 if _force_reflex_t > 0.0 else 0.0
-				var tgt_cfov := (42.0 if is_zoom else (90.0 if boost_t > 0.0 else 84.0)) + force_fov_ck + _fov_punch
+				var force_fov_ck: float = 3.5 if _force_reflex_t > 0.0 else 0.0
+				var tgt_cfov := (38.0 if is_zoom else (COCKPIT_BOOST_FOV if boost_t > 0.0 else COCKPIT_BASE_FOV)) + force_fov_ck + _fov_punch
 				camera.fov = lerpf(camera.fov, tgt_cfov, 1.0 - exp(-8.0 * delta))
 				_cockpit_sway_x = lerpf(_cockpit_sway_x, -yaw_cmd * 0.045, 1.0 - exp(-7.0 * delta))
 				_cockpit_sway_y = lerpf(_cockpit_sway_y, pitch_cmd * 0.032, 1.0 - exp(-7.0 * delta))
@@ -3676,9 +3681,9 @@ func _process(raw_delta: float) -> void:
 				else:
 					_orbit_local_init = false
 					var is_close: bool = (cam_mode == 1)
-					var p_back: float = float(_cam_prof.get("close_back", 0.92)) if is_close else float(_cam_prof.get("back", 1.42))
-					var p_h: float = float(_cam_prof.get("close_height", 0.17)) if is_close else float(_cam_prof.get("height", 0.26))
-					var p_look_up: float = float(_cam_prof.get("look_up", 0.08))
+					var p_back: float = float(_cam_prof.get("close_back", 0.96)) if is_close else float(_cam_prof.get("back", 1.46))
+					var p_h: float = float(_cam_prof.get("close_height", 0.29)) if is_close else float(_cam_prof.get("height", 0.40))
+					var p_look_up: float = float(_cam_prof.get("look_up", 0.14))
 					var want_back: float = _extent * p_back + boost_k * _extent * 0.16 + _recoil * 1.4
 					var want_h: float = _extent * p_h - pitch_cmd * _extent * 0.08
 					var want_side: float = -yaw_cmd * _extent * 0.22 + _extent * 0.08 * intro_w

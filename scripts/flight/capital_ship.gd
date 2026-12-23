@@ -381,6 +381,12 @@ var _last_dmg_frac: float = -1.0
 var _spawn_pos: Vector3 = Vector3.ZERO
 var _spawn_rot: Vector3 = Vector3.ZERO
 var _spawn_saved: bool = false
+var _hull_local_aabb: AABB = AABB()
+var _hull_slice_aabbs: Array[AABB] = []
+var _hull_broad_center: Vector3 = Vector3.ZERO
+var _hull_broad_radius: float = 110.0
+var _hull_has_colliders: bool = false
+var _hull_collider_scan_t: float = 0.0
 
 static func _ensure_breach_resources() -> void:
 	if _furnace_shader == null:
@@ -723,9 +729,11 @@ func setup(p_name: String, glb: String, p_faction: String, extent: float, p_vfx:
 	_setup_hull_shield_overlay()
 
 	_compute_breach_anchors()
+	_build_hull_hit_envelope()
 	_sync_hull_damage_shader()
 	if not defer_collision_bake:
-		CollisionBaker.attach_mesh_colliders(self, 2, true, 4.0)
+		var baked_cols := CollisionBaker.attach_mesh_colliders(self, 2, true, 4.0)
+		_hull_has_colliders = not baked_cols.is_empty()
 
 func set_colliders_enabled(enabled: bool) -> void:
 	CollisionBaker.set_colliders_enabled(self, enabled)
@@ -735,6 +743,228 @@ func set_enemy_targets(pool: Array[Node3D]) -> void:
 
 func get_collision_radius() -> float:
 	return _extent * 0.24
+
+func get_hull_broadphase_radius() -> float:
+	return maxf(hit_radius, _hull_broad_radius)
+
+func get_hull_broadphase_center() -> Vector3:
+	if _hull_root != null and is_instance_valid(_hull_root):
+		if _hull_root.is_inside_tree():
+			return _hull_root.global_transform * _hull_broad_center
+		return position + _hull_root.transform * _hull_broad_center
+	return global_position if is_inside_tree() else position
+
+func _build_hull_hit_envelope() -> void:
+	_hull_slice_aabbs.clear()
+	_hull_local_aabb = AABB()
+	if _model_root == null or _hull_root == null:
+		_hull_broad_center = Vector3.ZERO
+		_hull_broad_radius = hit_radius
+		return
+	var hull_ab: AABB = _calc_aabb_in_ancestor(_model_root, _hull_root)
+	if hull_ab.size.length_squared() < 1.0:
+		_hull_broad_center = Vector3.ZERO
+		_hull_broad_radius = hit_radius
+		return
+	_hull_local_aabb = hull_ab
+	_hull_broad_center = hull_ab.get_center()
+	_hull_broad_radius = hull_ab.size.length() * 0.5 + 8.0
+
+	# Partition real mesh vertices into 10 slices along the ship's longest horizontal axis
+	# so tapered wedges (ISD/Venator/Executor) & rings (Lucrehulk/Shield Gate) reject empty air accurately!
+	var slice_cnt: int = 10
+	var axis_is_z: bool = hull_ab.size.z >= hull_ab.size.x
+	var axis_min: float = hull_ab.position.z if axis_is_z else hull_ab.position.x
+	var axis_span: float = maxf(1.0, hull_ab.size.z if axis_is_z else hull_ab.size.x)
+	var slice_has: Array[bool] = []
+	var slice_boxes: Array[AABB] = []
+	slice_has.resize(slice_cnt)
+	slice_boxes.resize(slice_cnt)
+	for si in range(slice_cnt):
+		slice_has[si] = false
+		slice_boxes[si] = AABB()
+
+	var stk: Array[Node] = [_model_root]
+	var mesh_list: Array[MeshInstance3D] = []
+	var total_verts: int = 0
+	while not stk.is_empty():
+		var cur: Node = stk.pop_back()
+		var nlow: String = String(cur.name).to_lower()
+		if ("engineglow" in nlow) or ("enginebank" in nlow) or ("plume" in nlow) or ("breach" in nlow):
+			continue
+		if cur is MeshInstance3D:
+			var mi := cur as MeshInstance3D
+			if mi.mesh != null and not CollisionBaker.is_non_solid_mesh(mi):
+				mesh_list.append(mi)
+				for s in range(mi.mesh.get_surface_count()):
+					var arrs := mi.mesh.surface_get_arrays(s)
+					if arrs.size() > Mesh.ARRAY_VERTEX and arrs[Mesh.ARRAY_VERTEX] is PackedVector3Array:
+						total_verts += (arrs[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+		for ch in cur.get_children():
+			stk.append(ch)
+
+	var stride: int = maxi(1, int(ceil(float(total_verts) / 10000.0)))
+	for mi in mesh_list:
+		var xf := _transform_to_ancestor(mi, _hull_root)
+		for s in range(mi.mesh.get_surface_count()):
+			var arrs := mi.mesh.surface_get_arrays(s)
+			if arrs.size() <= Mesh.ARRAY_VERTEX or not (arrs[Mesh.ARRAY_VERTEX] is PackedVector3Array):
+				continue
+			var verts: PackedVector3Array = arrs[Mesh.ARRAY_VERTEX] as PackedVector3Array
+			var vc: int = verts.size()
+			var vi: int = 0
+			while vi < vc:
+				var p_loc: Vector3 = xf * verts[vi]
+				var ax_v: float = p_loc.z if axis_is_z else p_loc.x
+				var bi: int = clampi(int(floorf(((ax_v - axis_min) / axis_span) * float(slice_cnt))), 0, slice_cnt - 1)
+				if not slice_has[bi]:
+					slice_boxes[bi] = AABB(p_loc, Vector3.ZERO)
+					slice_has[bi] = true
+				else:
+					slice_boxes[bi] = slice_boxes[bi].expand(p_loc)
+				vi += stride
+
+	for si in range(slice_cnt):
+		if slice_has[si]:
+			var sb: AABB = slice_boxes[si]
+			# Ensure minimum non-degenerate thickness along thin plates
+			var min_pad := Vector3(1.5, 1.5, 1.5)
+			_hull_slice_aabbs.append(AABB(sb.position - min_pad, sb.size + min_pad * 2.0))
+	if _hull_slice_aabbs.is_empty():
+		_hull_slice_aabbs.append(hull_ab)
+
+func _check_hull_colliders_ready() -> bool:
+	if _hull_has_colliders:
+		return true
+	if _model_root == null or not is_instance_valid(_model_root):
+		return false
+	var now_s: float = float(Time.get_ticks_msec()) * 0.001
+	if now_s - _hull_collider_scan_t < 0.45:
+		return false
+	_hull_collider_scan_t = now_s
+	var stk: Array[Node] = [_model_root]
+	while not stk.is_empty():
+		var cur: Node = stk.pop_back()
+		if cur is CollisionObject3D:
+			var co := cur as CollisionObject3D
+			if (co.collision_layer & 2) != 0:
+				_hull_has_colliders = true
+				return true
+		for ch in cur.get_children():
+			stk.append(ch)
+	return false
+
+static func _intersect_segment_aabb(p0: Vector3, p1: Vector3, ab: AABB) -> Dictionary:
+	var d: Vector3 = p1 - p0
+	var bmin: Vector3 = ab.position
+	var bmax: Vector3 = ab.position + ab.size
+	var tmin: float = 0.0
+	var tmax: float = 1.0
+	var hit_n := Vector3.UP
+	for ax in range(3):
+		var o_v: float = p0[ax]
+		var d_v: float = d[ax]
+		var mn: float = bmin[ax]
+		var mx: float = bmax[ax]
+		if absf(d_v) < 1.0e-6:
+			if o_v < mn or o_v > mx:
+				return {"hit": false}
+		else:
+			var inv_d: float = 1.0 / d_v
+			var t1: float = (mn - o_v) * inv_d
+			var t2: float = (mx - o_v) * inv_d
+			var n_sign: float = -1.0
+			if t1 > t2:
+				var tmp: float = t1
+				t1 = t2
+				t2 = tmp
+				n_sign = 1.0
+			if t1 > tmin:
+				tmin = t1
+				hit_n = Vector3.ZERO
+				hit_n[ax] = n_sign
+			tmax = minf(tmax, t2)
+			if tmin > tmax:
+				return {"hit": false}
+	if tmin < 0.0 or tmin > 1.0:
+		return {"hit": false}
+	return {"hit": true, "t": tmin, "pos": p0 + d * tmin, "normal": hit_n}
+
+func _raycast_hull_physics_single(space: PhysicsDirectSpaceState3D, a: Vector3, b: Vector3) -> Dictionary:
+	var q := PhysicsRayQueryParameters3D.create(a, b, 2)
+	q.collide_with_areas = false
+	q.collide_with_bodies = true
+	q.hit_from_inside = false
+	var res: Dictionary = space.intersect_ray(q)
+	if res.is_empty():
+		return {}
+	var col_v: Variant = res.get("collider", null)
+	if col_v is Node:
+		var cn: Node = col_v as Node
+		if cn == self or self.is_ancestor_of(cn):
+			return res
+	return {}
+
+func raycast_hull_hit(p0: Vector3, p1: Vector3, extra_rad: float = 0.0) -> Dictionary:
+	# Stage 1: Cheap broadphase sphere rejection around the actual hull AABB center.
+	var bc: Vector3 = get_hull_broadphase_center()
+	var br: float = get_hull_broadphase_radius() + maxf(0.0, extra_rad)
+	var seg: Vector3 = p1 - p0
+	var sl2: float = seg.length_squared()
+	var c_pt: Vector3 = p0
+	if sl2 > 0.0001:
+		var t_seg: float = clampf((bc - p0).dot(seg) / sl2, 0.0, 1.0)
+		c_pt = p0 + seg * t_seg
+	if c_pt.distance_squared_to(bc) > br * br:
+		return {"hit": false}
+
+	# Stage 2: Exact 3D trimesh physics raycast against baked layer-2 hull colliders.
+	# Prevents laser bolts / torpedoes from exploding in empty space around wedges, rings & decks!
+	if is_inside_tree() and _check_hull_colliders_ready():
+		var w3d := get_world_3d()
+		if w3d != null and w3d.direct_space_state != null:
+			var space := w3d.direct_space_state
+			var res: Dictionary = _raycast_hull_physics_single(space, p0, p1)
+			if not res.is_empty():
+				return {"hit": true, "pos": res["position"], "normal": res.get("normal", Vector3.UP)}
+			if extra_rad >= 2.0 and sl2 > 0.0001:
+				var f_dir: Vector3 = seg.normalized()
+				var ref_u: Vector3 = Vector3.UP if absf(f_dir.y) < 0.92 else Vector3.RIGHT
+				var side_a: Vector3 = f_dir.cross(ref_u).normalized() * minf(extra_rad, 3.0)
+				var side_b: Vector3 = f_dir.cross(side_a).normalized() * minf(extra_rad, 3.0)
+				for off_v in [side_a, -side_a, side_b, -side_b]:
+					var ov: Vector3 = off_v as Vector3
+					var r2: Dictionary = _raycast_hull_physics_single(space, p0 + ov, p1 + ov)
+					if not r2.is_empty():
+						return {"hit": true, "pos": r2["position"], "normal": r2.get("normal", Vector3.UP)}
+			return {"hit": false}
+
+	# Stage 3: Tight 10-slice vertex-fitted local OBB fallback (headless tests / pre-bake frames).
+	if _hull_root == null or not is_instance_valid(_hull_root) or _hull_slice_aabbs.is_empty():
+		return {"hit": false}
+	var h_xf: Transform3D = _hull_root.global_transform if _hull_root.is_inside_tree() else (Transform3D(Basis.IDENTITY, position) * _hull_root.transform)
+	var inv_xf: Transform3D = h_xf.affine_inverse()
+	var lp0: Vector3 = inv_xf * p0
+	var lp1: Vector3 = inv_xf * p1
+	var pad: float = clampf(extra_rad, 0.0, 3.5)
+	var pad_v := Vector3(pad, pad, pad)
+	var best_t: float = 2.0
+	var best_lp: Vector3 = Vector3.ZERO
+	var best_ln: Vector3 = Vector3.UP
+	for sab in _hull_slice_aabbs:
+		var test_ab := AABB(sab.position - pad_v, sab.size + pad_v * 2.0)
+		var r_ab: Dictionary = _intersect_segment_aabb(lp0, lp1, test_ab)
+		if bool(r_ab.get("hit", false)):
+			var th: float = float(r_ab["t"])
+			if th < best_t:
+				best_t = th
+				best_lp = r_ab["pos"] as Vector3
+				best_ln = r_ab["normal"] as Vector3
+	if best_t <= 1.0:
+		var w_pos: Vector3 = h_xf * best_lp
+		var w_nrm: Vector3 = (h_xf.basis * best_ln).normalized()
+		return {"hit": true, "pos": w_pos, "normal": w_nrm}
+	return {"hit": false}
 
 func get_alive_subsystems() -> Array[Node3D]:
 	var out: Array[Node3D] = []

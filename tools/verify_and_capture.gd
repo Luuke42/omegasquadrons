@@ -1423,7 +1423,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 
 	# 17. v0.10.0 / v0.11.0 / v0.17.0 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.22.2\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.23.0\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -1613,8 +1613,8 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 					push_error("SELFTEST: cockpit FOV flickered backward (%.3f -> %.3f)" % [prev_fov, cam19.fov])
 					ok = false
 				prev_fov = cam19.fov
-			if cam19.fov <= 85.0:
-				push_error("SELFTEST: cockpit FOV stayed pinned near 84 (got %.2f)" % cam19.fov)
+			if cam19.fov <= 67.5:
+				push_error("SELFTEST: cockpit FOV stayed pinned near 66 (got %.2f)" % cam19.fov)
 				ok = false
 			# Rotate 110 deg inside Cockpit, then exit to FAR -> zero stale-heading whip
 			pl19.rotate_y(deg_to_rad(110.0))
@@ -3043,7 +3043,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	if upd30 != null and upd30.get_script() is GDScript:
 		upd_fb30 = str((upd30.get_script() as GDScript).get_script_constant_map().get("FALLBACK_VERSION", ""))
 	var th30: Array = cat.get("THEATERS")
-	if str(st.get("app_version")) != "0.22.2" or upd_fb30 != "0.22.2" or all_ships.size() != 81 or th30.size() != 26 or ost_count != 15:
+	if str(st.get("app_version")) != "0.23.0" or upd_fb30 != "0.23.0" or all_ships.size() != 81 or th30.size() != 26 or ost_count != 15:
 		push_error("SELFTEST: v0190 release integrity mismatch (app_ver=%s upd_fb=%s ships=%d theaters=%d classical=%d)" % [
 			str(st.get("app_version")), upd_fb30, all_ships.size(), th30.size(), ost_count
 		])
@@ -3927,8 +3927,8 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		push_error("SELFTEST: v0173 player_starfighter.gd still has bare CockpitDiegeticHUD global class reference")
 		ok = false
 	var sb34_txt := FileAccess.get_file_as_string("res://scenes/starfighter_battle.gd")
-	if not ("Vector3(-1120.0, 72.0, -1480.0)" in sb34_txt) or not ("Vector3(1180.0, 240.0, -1080.0)" in sb34_txt) or not ("Vector3(-1180.0, 185.0, -580.0)" in sb34_txt):
-		push_error("SELFTEST: v0173 starfighter_battle.gd Geonosis ship spacing not updated")
+	if not ("GeonosisRealWorldTerrain" in sb34_txt) or not ("geonosis_hardcell.glb" in sb34_txt) or not ("-2140.0" in sb34_txt):
+		push_error("SELFTEST: v0173/v0230 starfighter_battle.gd Geonosis ship spacing/terrain not updated")
 		ok = false
 	var sh34_txt := FileAccess.get_file_as_string("res://tools/shrink_android_assets.py")
 	if not ("HERO_PLAYABLE_SHIP_GLBS" in sh34_txt) or not ("\"laat.glb\"" in sh34_txt) or not ("base_max = 1024" in sh34_txt):
@@ -5732,7 +5732,129 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	await process_frame
 	await process_frame
 
-	print("SELFTEST_STATUS: ok=%s (42/42, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=26, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	# 43. v0.23.0 Capital Hull Raycast + Raised/Closer Cameras + AI Class Agility + Kill FX + Walker Overhaul + BF2-2017 20km Geonosis
+	# 43a. Capital ship hull-accurate raycast rejects empty air inside old bounding sphere while hitting real hull
+	var cap43_scr := ResourceLoader.load("res://scripts/flight/capital_ship.gd") as GDScript
+	var cap43 := cap43_scr.new() as Node3D
+	root.add_child(cap43)
+	cap43.call("setup", "ISD Test", "res://assets/fotg/isd.glb", "empire", 920.0, null, 0.0)
+	await process_frame
+	var air_ray43: Dictionary = cap43.call("raycast_hull_hit", Vector3(-40.0, 210.0, 20.0), Vector3(40.0, 210.0, 20.0), 0.0)
+	var hull_ray43: Dictionary = cap43.call("raycast_hull_hit", Vector3(0.0, 220.0, 0.0), Vector3(0.0, -220.0, 0.0), 0.0)
+	if bool(air_ray43.get("hit", true)) or not bool(hull_ray43.get("hit", false)):
+		push_error("SELFTEST: v0230 capital raycast_hull_hit failed (air=%s hull=%s)" % [str(air_ray43), str(hull_ray43)])
+		ok = false
+	cap43.queue_free()
+	await process_frame
+
+	# 43b. Camera tuning: raised chase camera & closer/tighter cockpit camera
+	var xw_cam43: Dictionary = cat.call("get_chase_camera_profile", "xwing")
+	var pl43_scr := ResourceLoader.load("res://scripts/flight/player_starfighter.gd") as GDScript
+	var pl43_cm: Dictionary = pl43_scr.get_script_constant_map()
+	var ck_fov43: float = float(pl43_cm.get("COCKPIT_BASE_FOV", 99.0))
+	var ck_fwd43: float = float(pl43_cm.get("COCKPIT_GLASS_FORWARD_Z", 0.0))
+	if float(xw_cam43.get("height", 0.0)) < 0.36 or float(xw_cam43.get("close_height", 0.0)) < 0.25 or ck_fov43 > 70.0 or ck_fwd43 >= -0.05:
+		push_error("SELFTEST: v0230 camera tuning mismatch (chase_h=%.2f close_h=%.2f ck_fov=%.1f ck_z=%.3f)" % [
+			float(xw_cam43.get("height", 0.0)), float(xw_cam43.get("close_height", 0.0)), ck_fov43, ck_fwd43
+		])
+		ok = false
+
+	# 43c. AI ship-class agility separation (Interceptor vs Lambda Shuttle > 3.5x turn rate)
+	var ai43_scr := ResourceLoader.load("res://scripts/flight/ai_squadron.gd") as GDScript
+	var p_int43: Dictionary = ai43_scr.call("get_flight_class_profile", "tie_interceptor", cat.call("get_ship", "tie_interceptor"))
+	var p_lam43: Dictionary = ai43_scr.call("get_flight_class_profile", "lambda", cat.call("get_ship", "lambda"))
+	if str(p_int43.get("class_id", "")) != "interceptor" or str(p_lam43.get("class_id", "")) != "shuttle" or float(p_int43.get("turn_rate", 0.0)) < float(p_lam43.get("turn_rate", 1.0)) * 3.5:
+		push_error("SELFTEST: v0230 AI class agility separation too small (int=%.2f lam=%.2f)" % [
+			float(p_int43.get("turn_rate", 0.0)), float(p_lam43.get("turn_rate", 0.0))
+		])
+		ok = false
+
+	# 43d. Kill explosion + geometric HUD confirm + space lightweight breakup
+	var vfx43_scr := ResourceLoader.load("res://scripts/vfx/space_vfx.gd") as GDScript
+	var hud43_scr := ResourceLoader.load("res://scripts/ui/flight_hud.gd") as GDScript
+	if not ("func spawn_fighter_kill_explosion" in vfx43_scr.source_code) or not ("func notify_kill_confirm" in hud43_scr.source_code):
+		push_error("SELFTEST: v0230 missing spawn_fighter_kill_explosion or notify_kill_confirm")
+		ok = false
+
+	# 43e. Walker overhaul: slope alignment + charred hull + persistent battlefront wreck smoke column
+	var wk43_scr := ResourceLoader.load("res://scripts/world/scarif_walker.gd") as GDScript
+	var vfx43_inst := vfx43_scr.new() as Node3D
+	root.add_child(vfx43_inst)
+	var wk43 := wk43_scr.new() as Node3D
+	root.add_child(wk43)
+	var slope_cb43 := func(wx: float, wz: float) -> float: return -100.0 + wz * 0.14 + wx * 0.05
+	var wps43: Array[Vector3] = [Vector3(0.0, -100.0, 0.0), Vector3(0.0, -86.0, 100.0)]
+	var empty_tgts43: Array[Node3D] = []
+	wk43.call("setup", "atat", "TEST AT-AT", "empire", wps43, 0.0, 1, vfx43_inst, slope_cb43, -999.0, Callable(), empty_tgts43, null, true)
+	wk43.call("step_for_test", 1.2, false)
+	var dbg_w43_a: Dictionary = wk43.call("get_debug_state")
+	wk43.call("trigger_tow_cable_topple", true)
+	wk43.call("step_for_test", 2.4, false)
+	var dbg_w43_b: Dictionary = wk43.call("get_debug_state")
+	if absf(float(dbg_w43_a.get("slope_pitch", 0.0))) < 0.005 or not bool(dbg_w43_b.get("hull_charred", false)) or not bool(dbg_w43_b.get("has_wreck_smoke", false)):
+		push_error("SELFTEST: v0230 walker slope/char/smoke check failed (%s / %s)" % [str(dbg_w43_a.get("slope_pitch")), str(dbg_w43_b.get("has_wreck_smoke"))])
+		ok = false
+	wk43.queue_free()
+	vfx43_inst.queue_free()
+	await process_frame
+
+	# 43f. Geonosis Battlefront II (2017) 20km RealWorldTerrain + AAA Blender Landmarks
+	for req_geo43 in [
+		"res://assets/terrain/dem/geonosis_dem_h16.png",
+		"res://assets/terrain/dem/geonosis_macro_albedo.jpg",
+		"res://assets/terrain/geonosis_dust.jpg",
+		"res://assets/terrain/geonosis_dust_n.jpg",
+		"res://assets/terrain/geonosis_dust_r.jpg",
+		"res://assets/terrain/geonosis_mesa.jpg",
+		"res://assets/terrain/geonosis_mesa_n.jpg",
+		"res://assets/terrain/geonosis_mesa_r.jpg",
+		"res://assets/env/geonosis_hardcell.glb",
+		"res://assets/env/geonosis_hive_spire.glb",
+		"res://assets/env/geonosis_rock_arch.glb",
+	]:
+		if not ResourceLoader.exists(req_geo43):
+			push_error("SELFTEST: v0230 missing Geonosis asset: " + req_geo43)
+			ok = false
+	var geo_imp43 := FileAccess.get_file_as_string("res://assets/terrain/dem/geonosis_dem_h16.png.import")
+	if not ("compress/mode=0" in geo_imp43) or not ("mipmaps/generate=false" in geo_imp43):
+		push_error("SELFTEST: v0230 geonosis_dem_h16.png.import must be lossless (compress/mode=0, mipmaps/generate=false)")
+		ok = false
+	st.set("selected_map_id", "geonosis")
+	st.set("selected_ship_id", "laat")
+	st.set("selected_faction", "alliance")
+	st.set("explorer_mode", false)
+	st.set("splitscreen_mode", "off")
+	var geo43_scn := ResourceLoader.load("res://scenes/starfighter_battle.tscn") as PackedScene
+	var geo43 := geo43_scn.instantiate() as Node3D
+	root.add_child(geo43)
+	await process_frame
+	await process_frame
+	var rw_geo43: Node3D = geo43.get("_realworld_terrain") as Node3D
+	var hc0_43: Node = geo43.find_child("GeonosisHardcell_0", true, false)
+	var hc2_43: Node = geo43.find_child("GeonosisHardcell_2", true, false)
+	var arch_43: Node = geo43.find_child("GeonosisTrippaApproachArch", true, false)
+	var spire_43: Node = geo43.find_child("GeonosisTrippaHiveSpire_0", true, false)
+	if rw_geo43 == null or not bool(rw_geo43.call("is_ready")) or hc0_43 == null or hc2_43 == null or arch_43 == null or spire_43 == null:
+		push_error("SELFTEST: v0230 Geonosis 20km BF2-2017 landmarks missing (rw=%s hc0=%s hc2=%s arch=%s spire=%s)" % [
+			str(rw_geo43 != null), str(hc0_43 != null), str(hc2_43 != null), str(arch_43 != null), str(spire_43 != null)
+		])
+		ok = false
+	# 43g. Battlefront II (2017) Frostbite Filmic Lens Filter (optical vignette + 35mm grain, zero hint_screen_texture)
+	var lfx43: Node = geo43.get("_lens_fx") as Node
+	var lfx43_src := FileAccess.get_file_as_string("res://scripts/vfx/cockpit_lens_fx.gd")
+	if lfx43 == null or not lfx43.has_method("get_filmic_state") or (("sampler2D" in lfx43_src) and ("hint_screen_texture" in lfx43_src)):
+		push_error("SELFTEST: v0230 Battlefront II filmic lens filter missing or uses hint_screen_texture")
+		ok = false
+	else:
+		var fs43: Dictionary = lfx43.call("get_filmic_state")
+		if not bool(fs43.get("enabled", false)) or float(fs43.get("vignette_strength", 0.0)) < 0.25 or float(fs43.get("grain_strength", 0.0)) < 0.02:
+			push_error("SELFTEST: v0230 Battlefront II filmic lens filter profile invalid (%s)" % str(fs43))
+			ok = false
+	geo43.queue_free()
+	await process_frame
+	await process_frame
+
+	print("SELFTEST_STATUS: ok=%s (43/43, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=26, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:

@@ -631,6 +631,7 @@ func _ready() -> void:
 
 	_lens_fx = COCKPIT_LENS_SCR.new()
 	add_child(_lens_fx)
+	_lens_fx.set_filmic_profile(str(_theater.get("id", "")))
 	_crash_fx = STARSHIP_CRASH_SCR.new()
 	add_child(_crash_fx)
 	_sw_wipe = STAR_WARS_WIPE_SCR.new()
@@ -862,7 +863,7 @@ func _apply_theater_map_bounds(pl: PlayerStarfighter, tid_m: String, flr_y: floa
 		return
 	if tid_m == "death_star":
 		pl.set_map_bounds(Vector3(-880.0, -4.0, -2240.0), Vector3(880.0, 680.0, 560.0), Vector3(0.0, 125.0, -900.0))
-	elif tid_m == "jakku" or tid_m == "tatooine" or tid_m == "hoth":
+	elif tid_m == "jakku" or tid_m == "tatooine" or tid_m == "hoth" or tid_m == "geonosis":
 		# Vast 20 km x 20 km real-world DEM combat sector (16.8 km x 16.8 km playable space!)
 		pl.set_map_bounds(Vector3(-8400.0, flr_y + 10.0, -9000.0), Vector3(8400.0, 5600.0, 7800.0), Vector3(0.0, 140.0, -600.0))
 	else:
@@ -1832,95 +1833,152 @@ func _build_theater_world() -> void:
 			_vfx.spawn_explosion(Vector3(195.0, 1665.0, -560.0), 5.2, Color(1.0, 0.52, 0.12))
 			_vfx.spawn_explosion(Vector3(-120.0, 1605.0, -440.0), 4.0, Color(1.0, 0.44, 0.10))
 		"geonosis":
-			var geo_mat: ShaderMaterial = CinemaFX.make_aaa_terrain_material(
-				"canyon", Color(0.68, 0.38, 0.19), Color(0.40, 0.20, 0.11), Color(0.86, 0.56, 0.30), 0.0060
-			)
-			var geo: MeshInstance3D = _build_sculpted_aaa_terrain(
-				"GeonosisCanyonTerrain", 5200.0, 104, 56, Vector2(0.0, -250.0), Callable(self, "_sample_geonosis_canyon_y"), geo_mat, 34.0
-			)
-			_surface_root.add_child(geo)
+			# Star Wars Battlefront II (2017) Geonosis - Trippa Hive / Pipeline Junction West (v0.23.0):
+			# 20 km x 20 km real-world Utah Badlands / Wadi Rum red-rock canyon & mesa 16-bit DEM
+			# + 2K seamless photogrammetry alkali dust & stratified cliff sandstone PBRs + 7-ring GPU clipmap,
+			# 3 destructible AAA CIS Hardcell-Class Transports, 9 Trippa Hive Cathedral Spires,
+			# 4 natural fly-through sandstone rock arches, properly spaced Core Ships under SPHA-T fire,
+			# South Republic Acclamator ridge, and advancing AT-TEs vs Hailfires & Spider Droids.
+			_realworld_terrain = null
+			var rw_geo: Node3D = REALWORLD_TERRAIN_SCR.new() as Node3D
+			rw_geo.name = "GeonosisRealWorldTerrain"
+			_surface_root.add_child(rw_geo)
+			rw_geo.call("setup", {
+				"dem_path": "res://assets/terrain/dem/geonosis_dem_h16.png",
+				"macro_albedo_path": "res://assets/terrain/dem/geonosis_macro_albedo.jpg",
+				"detail_alb_path": "res://assets/terrain/geonosis_dust.jpg",
+				"detail_nrm_path": "res://assets/terrain/geonosis_dust_n.jpg",
+				"detail_rgh_path": "res://assets/terrain/geonosis_dust_r.jpg",
+				"cliff_alb_path": "res://assets/terrain/geonosis_mesa.jpg",
+				"cliff_nrm_path": "res://assets/terrain/geonosis_mesa_n.jpg",
+				"cliff_rgh_path": "res://assets/terrain/geonosis_mesa_r.jpg",
+				"detail_mean_col": Color(0.6697, 0.4189, 0.2625),
+				"cliff_mean_col": Color(0.5858, 0.3157, 0.1958),
+				"world_size": 20000.0,
+				"center_xz": Vector2(0.0, -600.0),
+				"h_min": -180.0,
+				"h_max": 340.0,
+				"biome": "canyon",
+				"base_col": Color(0.72, 0.42, 0.24),
+				"cliff_col": Color(0.46, 0.22, 0.12),
+				"accent_col": Color(0.88, 0.56, 0.32),
+				"ambient_col": Color(0.38, 0.24, 0.18),
+				"haze_col": Color(0.86, 0.58, 0.36),
+				"macro_strength": 0.80,
+				"detail_strength": 0.90,
+				"strata_strength": 0.72,
+				"strata_freq": 0.088,
+				"haze_start": 4600.0,
+				"haze_end": 17500.0,
+				"haze_strength": 0.52,
+			})
+			_realworld_terrain = rw_geo
+			if _player != null:
+				rw_geo.call("update_camera_anchor", _player.position)
+
 			var geo_prof := CinemaFX.get_theater_profile("geonosis")
-			var geo_sun: Vector3 = geo_prof.get("sun_dir", Vector3(-0.28, 0.26, -0.92))
-			var geo_fog: Color = geo_prof.get("fog_col", Color(0.86, 0.70, 0.36))
+			var geo_sun: Vector3 = (geo_prof.get("sun_dir", Vector3(-0.34, 0.23, -0.91)) as Vector3).normalized()
+			var geo_fog: Color = geo_prof.get("fog_col", Color(0.84, 0.56, 0.34))
 			_surface_root.add_child(CinemaFX.build_skybox_battle("geonosis", "clone_wars", geo_sun, geo_fog))
-			_surface_root.add_child(CinemaFX.build_sandstorm(geo_sun, geo_fog, 99))
+			# Subtle ground-hugging golden-terracotta dust plumes (crisp battlefield readability across 20 km)
+			_surface_root.add_child(CinemaFX.build_sandstorm(geo_sun, Color(0.92, 0.64, 0.38), 99, 14))
 			_surface_root.add_child(CinemaFX.build_sky_cumulus_layer({
-				"top": Color(0.98, 0.86, 0.66),
-				"mid": Color(0.84, 0.64, 0.42),
-				"shadow": Color(0.46, 0.30, 0.22),
+				"top": Color(1.0, 0.88, 0.70),
+				"mid": Color(0.86, 0.64, 0.44),
+				"shadow": Color(0.44, 0.28, 0.22),
 				"sun_tint": Color(1.0, 0.88, 0.64),
 				"haze": geo_fog,
 				"sun_dir": geo_sun,
-				"box_center": Vector3(0.0, 560.0, -550.0),
-				"box_size": Vector3(9400.0, 620.0, 9400.0),
-				"opacity": 0.72,
-				"coverage": 0.56,
-				"density_mult": 0.013,
-				"storm_darkening": 0.16,
-				"layered_sky_strength": 1.0,
-				"godray_strength": 0.36,
+				"box_center": Vector3(0.0, 680.0, -600.0),
+				"box_size": Vector3(18000.0, 620.0, 18000.0),
+				"opacity": 0.62,
+				"coverage": 0.46,
+				"density_mult": 0.012,
+				"storm_darkening": 0.12,
+				"layered_sky_strength": 0.96,
+				"godray_strength": 0.34,
 			}, 109))
 
-			var rock_tint := Color(0.92, 0.78, 0.64)
-			var t1 := ShipCatalog.instantiate_glb("res://assets/env/geonosis_temple.glb", 440.0, 28.0)
-			ShipCatalog.apply_albedo_skin(t1, "res://assets/env/skins/geonosis_temple_geonosis_red_albedo.jpg", rock_tint)
-			t1.position = Vector3(-420.0, -76.0, -680.0)
-			_surface_root.add_child(t1)
-			var t2 := ShipCatalog.instantiate_glb("res://assets/env/geonosis_temple.glb", 380.0, -40.0)
-			ShipCatalog.apply_albedo_skin(t2, "res://assets/env/skins/geonosis_temple_geonosis_red_albedo.jpg", rock_tint)
-			t2.position = Vector3(540.0, -78.0, -820.0)
-			_surface_root.add_child(t2)
-
-			# Mid-distance sandstone ridges & mesa pillars framing the desert corridor
-			for i in range(4):
-				var rk := ShipCatalog.instantiate_glb("res://assets/env/desert_rocks.glb", 310.0 + float(i % 2) * 120.0, float(i) * 72.0)
-				ShipCatalog.apply_albedo_skin(rk, "res://assets/env/skins/desert_rocks_geonosis_red_albedo.jpg", rock_tint)
-				rk.position = Vector3(-680.0 + float(i) * 440.0, -104.0, -420.0 - float(i % 2) * 240.0)
-				_surface_root.add_child(rk)
-			var canyon_specs: Array = [
-				[Vector3(-250.0, -98.0, -90.0), 275.0, 48.0],
-				[Vector3(-195.0, -94.0, -145.0), 190.0, -18.0],
-				[Vector3(265.0, -100.0, -65.0), 300.0, 128.0],
-				[Vector3(-330.0, -96.0, 110.0), 255.0, -34.0],
-				[Vector3(310.0, -98.0, 95.0), 285.0, 82.0],
+			# 1. Monumental Fly-Through Geonosis Sandstone Rock Arches spanning canyon approaches
+			var arch_specs: Array = [
+				[Vector2(-175.0, -640.0), 320.0, 16.0, "GeonosisTrippaApproachArch"],
+				[Vector2(-650.0, -250.0), 360.0, 32.0, "GeonosisWestCanyonArch"],
+				[Vector2(690.0, -310.0), 370.0, -28.0, "GeonosisEastCanyonArch"],
+				[Vector2(960.0, 360.0), 420.0, 48.0, "GeonosisSouthEastRidgeArch"],
 			]
-			for cspec in canyon_specs:
-				var crk := ShipCatalog.instantiate_glb("res://assets/env/desert_rocks.glb", float(cspec[1]), float(cspec[2]))
-				ShipCatalog.apply_albedo_skin(crk, "res://assets/env/skins/desert_rocks_geonosis_red_albedo.jpg", rock_tint)
-				crk.position = cspec[0]
-				_surface_root.add_child(crk)
+			for aspec in arch_specs:
+				var axz: Vector2 = aspec[0] as Vector2
+				var aext: float = float(aspec[1])
+				var ayaw: float = float(aspec[2])
+				var an := _instantiate_raw_glb_scaled("res://assets/env/geonosis_rock_arch.glb", aext, ayaw, false)
+				if an != null:
+					an.name = str(aspec[3])
+					var ay_c := _sample_geonosis_canyon_y(axz.x, axz.y)
+					var ay_l := _sample_geonosis_canyon_y(axz.x - aext * 0.36, axz.y)
+					var ay_r := _sample_geonosis_canyon_y(axz.x + aext * 0.36, axz.y)
+					var ay_base := minf(ay_c, minf(ay_l, ay_r))
+					an.position = Vector3(axz.x, ay_base - 8.0, axz.y)
+					_tint_hull_materials(an, Color(0.74, 0.64, 0.56), 0.93, 0.03)
+					_surface_root.add_child(an)
 
-			# 8 low scattered gritty foreground boulders across the desert floor
+			# 2. Iconic Trippa Hive Cathedral Spires perched on East, West & North canyon rims + outer horizon
+			var hive_specs: Array = [
+				[Vector2(-1180.0, -820.0), 420.0, 22.0],
+				[Vector2(-1320.0, -1380.0), 510.0, -34.0],
+				[Vector2(-980.0, -1720.0), 460.0, 65.0],
+				[Vector2(1140.0, -760.0), 440.0, -18.0],
+				[Vector2(1340.0, -1240.0), 540.0, 42.0],
+				[Vector2(1020.0, -1760.0), 480.0, -56.0],
+				[Vector2(-320.0, -2060.0), 560.0, 12.0],
+				[Vector2(280.0, -2140.0), 520.0, -26.0],
+				[Vector2(-1680.0, 180.0), 430.0, 84.0],
+			]
+			for hsi_sp in range(hive_specs.size()):
+				var hsp_d: Array = hive_specs[hsi_sp]
+				var hxz: Vector2 = hsp_d[0] as Vector2
+				var hext: float = float(hsp_d[1])
+				var hyaw: float = float(hsp_d[2])
+				var hnode := _instantiate_raw_glb_scaled("res://assets/env/geonosis_hive_spire.glb", hext, hyaw, false)
+				if hnode != null:
+					hnode.name = "GeonosisTrippaHiveSpire_%d" % hsi_sp
+					var hy_s := _sample_geonosis_canyon_y(hxz.x, hxz.y)
+					hnode.position = Vector3(hxz.x, hy_s - 16.0, hxz.y)
+					_tint_hull_materials(hnode, Color(0.76, 0.66, 0.58), 0.92, 0.03)
+					_surface_root.add_child(hnode)
+
+			# Geonosian carved rock citadels flanking the upper canyon cliffs + gritty foreground boulders
+			var rock_tint := Color(0.92, 0.78, 0.64)
+			for tspec in [
+				[Vector2(-1080.0, -1120.0), 420.0, 28.0],
+				[Vector2(1180.0, -1280.0), 390.0, -40.0],
+			]:
+				var txz: Vector2 = tspec[0] as Vector2
+				var t_n := ShipCatalog.instantiate_glb("res://assets/env/geonosis_temple.glb", float(tspec[1]), float(tspec[2]))
+				ShipCatalog.apply_albedo_skin(t_n, "res://assets/env/skins/geonosis_temple_geonosis_red_albedo.jpg", rock_tint)
+				var ty := _sample_geonosis_canyon_y(txz.x, txz.y)
+				t_n.position = Vector3(txz.x, ty + float(tspec[1]) * 0.20, txz.y)
+				_surface_root.add_child(t_n)
+
 			var boulder_specs: Array = [
-				[Vector3(-115.0, -110.0, 120.0), 68.0, 14.0],
-				[Vector3(92.0, -112.0, 138.0), 74.0, 108.0],
-				[Vector3(-54.0, -116.0, 58.0), 46.0, -64.0],
-				[Vector3(64.0, -115.0, 42.0), 52.0, 42.0],
-				[Vector3(-148.0, -108.0, -28.0), 82.0, 152.0],
-				[Vector3(145.0, -109.0, -54.0), 76.0, -112.0],
-				[Vector3(-76.0, -112.0, -168.0), 88.0, 26.0],
-				[Vector3(112.0, -110.0, -205.0), 92.0, -45.0],
+				[Vector2(-260.0, 145.0), 74.0, 14.0],
+				[Vector2(245.0, 165.0), 82.0, 108.0],
+				[Vector2(-415.0, -85.0), 96.0, -64.0],
+				[Vector2(390.0, -110.0), 88.0, 42.0],
+				[Vector2(-490.0, -410.0), 115.0, 152.0],
+				[Vector2(485.0, -445.0), 108.0, -112.0],
+				[Vector2(-540.0, -760.0), 110.0, 26.0],
+				[Vector2(560.0, -785.0), 104.0, -45.0],
 			]
 			for bspec in boulder_specs:
-				var brk := ShipCatalog.instantiate_glb("res://assets/env/desert_rocks.glb", float(bspec[1]), float(bspec[2]))
-				ShipCatalog.apply_albedo_skin(brk, "res://assets/env/skins/desert_rocks_geonosis_red_albedo.jpg", rock_tint)
-				brk.position = bspec[0]
+				var bxz: Vector2 = bspec[0] as Vector2
+				var bext: float = float(bspec[1])
+				var brk := ShipCatalog.instantiate_glb("res://assets/env/desert_rocks.glb", bext, float(bspec[2]))
+				ShipCatalog.apply_albedo_skin(brk, "res://assets/env/skins/desert_rocks_geonosis_red_albedo.jpg", Color(0.76, 0.64, 0.54))
+				var by := _sample_geonosis_canyon_y(bxz.x, bxz.y)
+				var b_aabb := ShipCatalog._calc_aabb(brk)
+				var b_off := -b_aabb.position.y if b_aabb.size.length_squared() > 0.01 else 0.0
+				brk.position = Vector3(bxz.x, by + b_off - 3.5, bxz.y)
 				_surface_root.add_child(brk)
-
-			# Iconic jagged Geonosian hive needle spires silhouetted along right & left horizons
-			var spire_specs: Array = [
-				[Vector3(440.0, -96.0, -720.0), 340.0, 44.0],
-				[Vector3(560.0, -92.0, -840.0), 420.0, 52.0],
-				[Vector3(665.0, -95.0, -780.0), 275.0, 36.0],
-				[Vector3(730.0, -88.0, -980.0), 490.0, 58.0],
-				[Vector3(610.0, -90.0, -1100.0), 360.0, 46.0],
-				[Vector3(-540.0, -96.0, -860.0), 375.0, 48.0],
-				[Vector3(-645.0, -94.0, -1040.0), 445.0, 54.0],
-			]
-			for sspec in spire_specs:
-				var sp := _make_geonosis_spire(float(sspec[1]), float(sspec[2]))
-				sp.position = sspec[0]
-				_surface_root.add_child(sp)
 
 			# Reset Geonosis live ground battle state
 			_geo_core_ship = null
@@ -1941,17 +1999,76 @@ func _build_theater_world() -> void:
 			_geo_bolt_cd = 0.2
 			_geo_expl_cd = 0.4
 
-			# Grounded & listing colossal Trade Federation Core Ships under heavy Republic SPHA-T fire
-			var core_pos := Vector3(115.0, 92.0, -780.0)
+			var p_fac_geo: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
+			var geo_ground_cb := Callable(self, "_sample_geonosis_canyon_y")
+
+			# 3. 3 Iconic Destructible Battlefront II (2017) CIS Hardcell-Class Interstellar Transports!
+			var hardcell_specs: Array = [
+				[Vector2(-385.0, -1065.0), 255.0, 22.0, "HARDCELL TRANSPORT WEST"],
+				[Vector2(10.0, -1230.0), 282.0, -14.0, "HARDCELL TRANSPORT PRIME"],
+				[Vector2(415.0, -1025.0), 250.0, -38.0, "HARDCELL TRANSPORT EAST"],
+			]
+			for hci in range(hardcell_specs.size()):
+				var hcs: Array = hardcell_specs[hci]
+				var hcxz: Vector2 = hcs[0] as Vector2
+				var hcext: float = float(hcs[1])
+				var hcyaw: float = float(hcs[2])
+				var hc_name: String = str(hcs[3])
+				var hc_y := _sample_geonosis_canyon_y(hcxz.x, hcxz.y)
+				for hc_off in [Vector2(45.0, 0.0), Vector2(-45.0, 0.0), Vector2(0.0, 45.0), Vector2(0.0, -45.0)]:
+					var hcv: Vector2 = hc_off as Vector2
+					hc_y = minf(hc_y, _sample_geonosis_canyon_y(hcxz.x + hcv.x, hcxz.y + hcv.y))
+				var hc_node := _instantiate_raw_glb_scaled("res://assets/env/geonosis_hardcell.glb", hcext, hcyaw, false)
+				if hc_node != null:
+					hc_node.name = "GeonosisHardcell_%d" % hci
+					hc_node.position = Vector3(hcxz.x, hc_y - 4.0, hcxz.y)
+					_surface_root.add_child(hc_node)
+					var fc_tgt := ExtendedTheaters.ReactorCoreTarget.new()
+					fc_tgt.name = "HardcellFuelCells_%d" % hci
+					_surface_root.add_child(fc_tgt)
+					fc_tgt.position = Vector3(hcxz.x, hc_y + hcext * 0.34, hcxz.y)
+					fc_tgt.setup_core(hc_name, "empire", 340.0, 36.0, Color(1.0, 0.54, 0.14), _vfx, false)
+					var hc_ref: Node3D = hc_node
+					var hc_base_pos: Vector3 = hc_node.position
+					fc_tgt.core_destroyed.connect(func(n_hc: String, wp_hc: Vector3):
+						if _vfx != null:
+							_vfx.spawn_explosion(wp_hc, 6.2, Color(1.0, 0.56, 0.14), true)
+							_vfx.spawn_explosion(wp_hc + Vector3(0.0, 42.0, 0.0), 5.2, Color(1.0, 0.72, 0.24), false)
+						if is_instance_valid(hc_ref):
+							hc_ref.rotation_degrees.z += 14.0
+							hc_ref.position.y = hc_base_pos.y - 12.0
+							_tint_hull_materials(hc_ref, Color(0.26, 0.22, 0.20), 0.92, 0.35)
+						_surface_root.add_child(CinemaFX.build_smoke_plumes(
+							[wp_hc + Vector3(0.0, 12.0, 0.0)], Color(0.16, 0.12, 0.10), Color(0.68, 0.44, 0.24), Color(1.0, 0.50, 0.12), 420.0, 1.65
+						))
+						_apply_objective_ticket_delta("empire", 15)
+						if _hud != null:
+							_hud.show_notice("%s DESTROYED!" % n_hc, Color(1.0, 0.80, 0.32), 3.4)
+							_hud.push_killfeed("%s DESTROYED" % n_hc, Color(1.0, 0.78, 0.30))
+						if _player != null:
+							_player.add_camera_shake(0.50)
+					)
+					if p_fac_geo != "empire":
+						_enemy_units.append(fc_tgt)
+						_extra_subsystems.append(fc_tgt)
+						_radar_contacts.append({"node": fc_tgt, "team": "capital"})
+					else:
+						_ally_units.append(fc_tgt)
+						_radar_contacts.append({"node": fc_tgt, "team": "ally"})
+
+			# 4. 2 Properly Spaced Trade Federation Core Ships (identical 680m scale, >1800m separation, zero clipping!)
+			var core_y_base := _sample_geonosis_canyon_y(520.0, -1480.0)
+			var core_pos := Vector3(520.0, core_y_base + 215.0, -1480.0)
 			_geo_core_origin = core_pos
 			var cs_hero := ShipCatalog.instantiate_glb("res://assets/fotg/core_ship.glb", 680.0, -22.0)
 			cs_hero.position = core_pos
 			cs_hero.rotation_degrees = Vector3(4.0, -22.0, -9.0)
 			_surface_root.add_child(cs_hero)
 			_geo_core_ship = cs_hero
+			var cs_far_y := _sample_geonosis_canyon_y(-1280.0, -2140.0)
 			var cs_far := ShipCatalog.instantiate_glb("res://assets/fotg/core_ship.glb", 680.0, 35.0)
-			cs_far.position = Vector3(-1120.0, 72.0, -1480.0)
-			_apply_distant_atmo_ship(cs_far, Color(0.84, 0.66, 0.36), 0.44, 0.38, 0.76)
+			cs_far.position = Vector3(-1280.0, cs_far_y + 195.0, -2140.0)
+			_apply_distant_atmo_ship(cs_far, Color(0.86, 0.58, 0.36), 0.44, 0.38, 0.76)
 			_surface_root.add_child(cs_far)
 			if _vulture_perches != null:
 				_vulture_perches.populate_cis_capital(cs_hero, "res://assets/fotg/core_ship.glb", 680.0, "vulture", 440.0)
@@ -1971,41 +2088,44 @@ func _build_theater_world() -> void:
 			_extra_subsystems.append(core_tgt)
 			_radar_contacts.append({"node": core_tgt, "team": "capital"})
 
-			# Low-hovering Republic Acclamator assault ship silhouetted behind the dust line
-			var acc_low := ShipCatalog.instantiate_glb("res://assets/og/acclamator.glb", 620.0, 148.0)
-			acc_low.position = Vector3(-1180.0, 185.0, -580.0)
-			_apply_distant_atmo_ship(acc_low, Color(0.84, 0.66, 0.36), 0.46, 0.40, 0.74)
+			# 5. South Republic Forward Assault Ridge: Landed/Low-Hovering Acclamator Assault Ships
+			var acc_low_y := _sample_geonosis_canyon_y(-920.0, 720.0)
+			var acc_low := ShipCatalog.instantiate_glb("res://assets/og/acclamator.glb", 620.0, 162.0)
+			acc_low.position = Vector3(-920.0, acc_low_y + 165.0, 720.0)
+			_apply_distant_atmo_ship(acc_low, Color(0.86, 0.58, 0.36), 0.38, 0.34, 0.80)
 			_surface_root.add_child(acc_low)
-			var acc := ShipCatalog.instantiate_glb("res://assets/og/acclamator.glb", 620.0, 165.0)
-			acc.position = Vector3(960.0, 390.0, -180.0)
-			_apply_distant_atmo_ship(acc, Color(0.84, 0.66, 0.36), 0.48, 0.40, 0.74)
+			var acc_east_y := _sample_geonosis_canyon_y(980.0, 580.0)
+			var acc := ShipCatalog.instantiate_glb("res://assets/og/acclamator.glb", 620.0, -162.0)
+			acc.position = Vector3(980.0, acc_east_y + 230.0, 580.0)
+			_apply_distant_atmo_ship(acc, Color(0.86, 0.58, 0.36), 0.42, 0.36, 0.78)
 			_surface_root.add_child(acc)
 
 			# 4 blazing cyan SPHA-T artillery beams striking & live-tracking the Core Ship lower hemisphere
 			_build_geonosis_core_takedown(core_pos)
 
-			var p_fac_geo: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
-			var geo_ground_cb := Callable(self, "_sample_geonosis_canyon_y")
-
-			# 6 Live Articulated Republic AT-TE Walkers marching across the red desert plain
+			# 6. 6 Live Articulated Republic AT-TE Walkers marching across Trippa Flats toward Hardcell Transports!
 			var atte_specs: Array = [
-				[Vector3(-185.0, -96.0, -85.0), Vector3(-160.0, -96.0, -210.0), 168.0],
-				[Vector3(-95.0, -98.0, -140.0), Vector3(-78.0, -98.0, -265.0), 174.0],
-				[Vector3(88.0, -98.0, -155.0), Vector3(70.0, -98.0, -280.0), -172.0],
-				[Vector3(195.0, -95.0, -120.0), Vector3(172.0, -95.0, -245.0), -166.0],
-				[Vector3(-140.0, -94.0, -295.0), Vector3(-115.0, -94.0, -415.0), 170.0],
-				[Vector3(165.0, -94.0, -310.0), Vector3(142.0, -94.0, -430.0), -170.0],
+				[Vector2(-240.0, 210.0), Vector2(-210.0, -280.0), 172.0],
+				[Vector2(-105.0, 145.0), Vector2(-85.0, -340.0), 176.0],
+				[Vector2(98.0, 130.0), Vector2(82.0, -355.0), -176.0],
+				[Vector2(235.0, 185.0), Vector2(205.0, -305.0), -170.0],
+				[Vector2(-165.0, -155.0), Vector2(-135.0, -560.0), 174.0],
+				[Vector2(175.0, -170.0), Vector2(150.0, -575.0), -174.0],
 			]
 			for ai in range(atte_specs.size()):
 				var at_s: Array = atte_specs[ai]
-				var ap: Vector3 = at_s[0] as Vector3
-				var ap_end: Vector3 = at_s[1] as Vector3
+				var ap2: Vector2 = at_s[0] as Vector2
+				var ape2: Vector2 = at_s[1] as Vector2
+				var ap := Vector3(ap2.x, _sample_geonosis_canyon_y(ap2.x, ap2.y), ap2.y)
+				var ap_end := Vector3(ape2.x, _sample_geonosis_canyon_y(ape2.x, ape2.y), ape2.y)
 				var atte_w := SCARIF_WALKER_SCR.new() as Node3D
 				var awps: Array[Vector3] = [ap, ap_end]
 				_surface_root.add_child(atte_w)
 				var atte_tgts: Array[Node3D] = _enemy_units if p_fac_geo != "empire" else _ally_units
 				atte_w.call("setup", "atte", "REPUBLIC AT-TE %d" % (ai + 1), "alliance", awps, deg_to_rad(float(at_s[2])), 40 + ai, _vfx, geo_ground_cb, -999.0, Callable(), atte_tgts, _player, SquadronState.explorer_mode)
-				atte_w.call("set_ground_bombard_target", core_pos)
+				var hc_t_idx: int = ai % 3
+				var hc_txz: Vector2 = (hardcell_specs[hc_t_idx] as Array)[0] as Vector2
+				atte_w.call("set_ground_bombard_target", Vector3(hc_txz.x, _sample_geonosis_canyon_y(hc_txz.x, hc_txz.y) + 82.0, hc_txz.y))
 				if p_fac_geo == "empire":
 					atte_w.connect("destroyed", Callable(self, "_on_ground_unit_destroyed"))
 					_enemy_units.append(atte_w)
@@ -2018,23 +2138,25 @@ func _build_theater_world() -> void:
 				_geo_attes.append(ap)
 				_vfx.fire_bolt(ap + Vector3(0.0, 14.0, -16.0), Vector3(randf_range(-0.22, 0.22), 0.10, -1.0).normalized(), 260.0, Color(0.24, 0.72, 1.0), 2.5, 1.6, "alliance", 0.0, false)
 
-			# 7 CIS Hailfire Droid wheel-tanks with spinning slanted spoked hoop wheels + smoke missiles
+			# 7. 7 CIS Hailfire Droid wheel-tanks grounded dynamically on the 20 km DEM slope!
 			var hf_glb := "res://assets/fotg/hailfire_rigged.glb" if ResourceLoader.exists("res://assets/fotg/hailfire_rigged.glb") else "res://assets/fotg/hailfire.glb"
 			var hf_specs: Array = [
-				[Vector3(-118.0, -102.0, 85.0), 26.0, 162.0],
-				[Vector3(112.0, -102.0, 72.0), 28.0, -158.0],
-				[Vector3(-64.0, -104.0, -22.0), 24.0, 174.0],
-				[Vector3(72.0, -104.0, -48.0), 26.0, -166.0],
-				[Vector3(-165.0, -100.0, -175.0), 28.0, 152.0],
-				[Vector3(155.0, -100.0, -195.0), 26.0, -148.0],
-				[Vector3(18.0, -104.0, -220.0), 24.0, 180.0],
+				[Vector2(-185.0, -95.0), 26.0, 162.0],
+				[Vector2(175.0, -110.0), 28.0, -158.0],
+				[Vector2(-75.0, -280.0), 24.0, 174.0],
+				[Vector2(90.0, -320.0), 26.0, -166.0],
+				[Vector2(-265.0, -520.0), 28.0, 152.0],
+				[Vector2(255.0, -545.0), 26.0, -148.0],
+				[Vector2(20.0, -720.0), 26.0, 180.0],
 			]
 			for hfi in range(hf_specs.size()):
 				var hf_s: Array = hf_specs[hfi]
 				var hf_ext: float = float(hf_s[1])
 				var hf := ShipCatalog.instantiate_glb(hf_glb, hf_ext, float(hf_s[2]))
 				hf.name = "GeoDynamicHailfire_%d" % hfi
-				var h_pos: Vector3 = hf_s[0] as Vector3
+				var hxz2: Vector2 = hf_s[0] as Vector2
+				var hy_g := _sample_geonosis_canyon_y(hxz2.x, hxz2.y)
+				var h_pos := Vector3(hxz2.x, hy_g + hf_ext * 0.42, hxz2.y)
 				hf.position = h_pos
 				_surface_root.add_child(hf)
 				var h_yaw := deg_to_rad(float(hf_s[2]))
@@ -2050,26 +2172,28 @@ func _build_theater_world() -> void:
 					"chassis": hf_chassis,
 					"rack": hf_rack,
 					"wheel_r": wheel_r,
+					"y_off": hf_ext * 0.42,
 					"wheel_angle": float(hfi) * 0.7,
 					"base_pos": h_pos,
 					"dir": Vector3(sin(h_yaw), 0.0, cos(h_yaw)).normalized(),
 					"speed": 0.48 + float(hfi % 3) * 0.14,
-					"amp": 24.0 + float(hfi % 2) * 12.0,
+					"amp": 28.0 + float(hfi % 2) * 14.0,
 					"phase": float(hfi) * 1.15,
 					"missile_cd": 0.8 + float(hfi) * 0.42,
 				})
 
-			# 5 Live Articulated CIS Homing Spider Droids & 5 Dwarf Spider Droids across the battlefield
+			# 8. 5 Live Articulated CIS Homing Spider Droids & 5 Dwarf Spider Droids across Trippa Flats
 			var hs_pos: Array = [
-				Vector3(-145.0, -100.0, -60.0), Vector3(135.0, -100.0, -90.0),
-				Vector3(-35.0, -102.0, -195.0), Vector3(118.0, -99.0, -260.0),
-				Vector3(-92.0, -99.0, -340.0),
+				Vector2(-245.0, -240.0), Vector2(230.0, -270.0),
+				Vector2(-55.0, -490.0), Vector2(185.0, -610.0),
+				Vector2(-210.0, -820.0),
 			]
 			var spider_tgts: Array[Node3D] = _ally_units if p_fac_geo != "empire" else _enemy_units
 			for hsi in range(hs_pos.size()):
-				var hsp: Vector3 = hs_pos[hsi] as Vector3
+				var hsp2: Vector2 = hs_pos[hsi] as Vector2
+				var hsp := Vector3(hsp2.x, _sample_geonosis_canyon_y(hsp2.x, hsp2.y), hsp2.y)
 				var hsd_w := SCARIF_WALKER_SCR.new() as Node3D
-				var hwps: Array[Vector3] = [hsp, hsp + Vector3(randf_range(-42.0, 42.0), 0.0, 95.0)]
+				var hwps: Array[Vector3] = [hsp, hsp + Vector3(randf_range(-52.0, 52.0), 0.0, 115.0)]
 				_surface_root.add_child(hsd_w)
 				hsd_w.call("setup", "homing_spider", "OG-9 HOMING SPIDER %d" % (hsi + 1), "empire", hwps, randf_range(-0.45, 0.45), 60 + hsi, _vfx, geo_ground_cb, -999.0, Callable(), spider_tgts, _player, SquadronState.explorer_mode)
 				if p_fac_geo != "empire":
@@ -2084,14 +2208,15 @@ func _build_theater_world() -> void:
 				_geo_spiders.append(hsp)
 				_vfx.fire_bolt(hsp + Vector3(0.0, 12.0, 6.0), Vector3(randf_range(-0.3, 0.3), 0.08, 1.0).normalized(), 240.0, Color(1.0, 0.18, 0.14), 2.4, 1.5, "empire", 0.0, false)
 			var ds_pos: Array = [
-				Vector3(-82.0, -106.0, 48.0), Vector3(68.0, -106.0, 32.0),
-				Vector3(-22.0, -107.0, -78.0), Vector3(44.0, -106.0, -132.0),
-				Vector3(-115.0, -105.0, -125.0),
+				Vector2(-120.0, -45.0), Vector2(105.0, -68.0),
+				Vector2(-38.0, -265.0), Vector2(78.0, -385.0),
+				Vector2(-165.0, -430.0),
 			]
 			for dsi in range(ds_pos.size()):
-				var dsp: Vector3 = ds_pos[dsi] as Vector3
+				var dsp2: Vector2 = ds_pos[dsi] as Vector2
+				var dsp := Vector3(dsp2.x, _sample_geonosis_canyon_y(dsp2.x, dsp2.y), dsp2.y)
 				var dsd_w := SCARIF_WALKER_SCR.new() as Node3D
-				var dwps: Array[Vector3] = [dsp, dsp + Vector3(randf_range(-36.0, 36.0), 0.0, 75.0)]
+				var dwps: Array[Vector3] = [dsp, dsp + Vector3(randf_range(-42.0, 42.0), 0.0, 95.0)]
 				_surface_root.add_child(dsd_w)
 				dsd_w.call("setup", "dwarf_spider", "DSD1 DWARF SPIDER %d" % (dsi + 1), "empire", dwps, randf_range(-0.55, 0.55), 80 + dsi, _vfx, geo_ground_cb, -999.0, Callable(), spider_tgts, _player, SquadronState.explorer_mode)
 				if p_fac_geo != "empire":
@@ -2105,15 +2230,16 @@ func _build_theater_world() -> void:
 				_geo_walkers.append(dsd_w)
 				_geo_spiders.append(dsp)
 
-			# 4 Patrolling 4-Legged Walking Vulture Droids on the Geonosis dusty plain
+			# 4 Patrolling 4-Legged Walking Vulture Droids grounded on the Geonosis Trippa Flats
 			var geo_v_specs: Array = [
-				[Vector3(-92.0, -104.0, 20.0), 152.0, 0.2],
-				[Vector3(88.0, -104.0, -8.0), -148.0, 1.7],
-				[Vector3(-42.0, -104.0, -128.0), 166.0, 3.1],
-				[Vector3(124.0, -104.0, -162.0), -162.0, 4.4],
+				[Vector2(-145.0, -140.0), 152.0, 0.2],
+				[Vector2(138.0, -165.0), -148.0, 1.7],
+				[Vector2(-72.0, -410.0), 166.0, 3.1],
+				[Vector2(165.0, -460.0), -162.0, 4.4],
 			]
 			for gvs in geo_v_specs:
-				var gvp: Vector3 = gvs[0]
+				var gvxz: Vector2 = gvs[0] as Vector2
+				var gvp := Vector3(gvxz.x, _sample_geonosis_canyon_y(gvxz.x, gvxz.y), gvxz.y)
 				var gvy: float = float(gvs[1])
 				var gv_ph: float = float(gvs[2])
 				var gvd := ShipCatalog.instantiate_glb("res://assets/fotg/vulture.glb", 22.0, gvy, false)
@@ -2718,6 +2844,8 @@ func _sample_scarif_island_y(wx: float, wz: float) -> float:
 	return SCARIF_WATER_Y + max_h
 
 func _sample_geonosis_canyon_y(wx: float, wz: float) -> float:
+	if _realworld_terrain != null and is_instance_valid(_realworld_terrain) and bool(_realworld_terrain.call("is_ready")):
+		return float(_realworld_terrain.call("sample_height", wx, wz))
 	var base_y: float = -135.0
 	var h: float = _sample_terrain_y(wx, wz, 4600.0, 96.0, base_y) - base_y
 	var plain_d: float = Vector2(wx, wz + 110.0).length()
@@ -5637,7 +5765,7 @@ func _spawn_fleet() -> void:
 		elif tid == "kamino":
 			ally.position = Vector3(-740.0, 310.0, -140.0)
 		elif tid == "geonosis":
-			ally.position = Vector3(-760.0, 195.0, 120.0)
+			ally.position = Vector3(-760.0, 340.0, 280.0)
 		elif tid == "geonosis_rings":
 			ally.position = Vector3(-580.0, 120.0, 100.0)
 		elif tid == "lucrehulk_dock":
@@ -5716,7 +5844,7 @@ func _spawn_fleet() -> void:
 			enemy.position = Vector3(260.0, 340.0, -620.0)
 			e_ext = 680.0
 		elif tid == "geonosis":
-			enemy.position = Vector3(1180.0, 240.0, -1080.0)
+			enemy.position = Vector3(-960.0, 460.0, -2360.0)
 			e_ext = 680.0
 		elif tid == "geonosis_rings":
 			enemy.position = Vector3(220.0, 185.0, -620.0)
@@ -6850,8 +6978,17 @@ func _on_ai_destroyed(unit: AiSquadronShip, by_player: bool) -> void:
 		if by_player:
 			_player_kills += 1
 			_player_score += 100
-			_hud.show_notice("KILL: %s (+100)" % unit.callsign, Color(1.0, 0.88, 0.42), 2.0)
-			_hud.push_killfeed("%s  X  %s" % [SquadronState.mp_callsign, unit.callsign], Color(1.0, 0.88, 0.42))
+			if _hud != null:
+				_hud.notify_kill_confirm()
+				_hud.show_notice("KILL: %s (+100)" % unit.callsign, Color(1.0, 0.88, 0.42), 2.0)
+				_hud.push_killfeed("%s  X  %s" % [SquadronState.mp_callsign, unit.callsign], Color(1.0, 0.88, 0.42))
+			if _player != null and is_instance_valid(_player):
+				if _player.locked_target == unit:
+					_player.locked_target = null
+					_player.lock_progress = 0.0
+				if _player.missile_seek_target == unit:
+					_player.missile_seek_target = null
+				_player.add_camera_shake(0.16)
 	else:
 		if not SquadronState.explorer_mode:
 			_ally_tickets = maxi(0, _ally_tickets - 4)
@@ -7678,10 +7815,10 @@ func _build_geonosis_core_takedown(core_pos: Vector3) -> void:
 	_geo_spha_mats.append(sheath_mat)
 
 	var pairs: Array = [
-		[Vector3(-225.0, -68.0, -95.0), Vector3(-145.0, -72.0, 145.0)],
-		[Vector3(245.0, -88.0, -135.0), Vector3(85.0, -145.0, 175.0)],
-		[Vector3(325.0, -84.0, -295.0), Vector3(145.0, -110.0, 130.0)],
-		[Vector3(-150.0, -72.0, -245.0), Vector3(-65.0, -95.0, 165.0)],
+		[Vector3(-185.0, _sample_geonosis_canyon_y(-185.0, 165.0) + 18.0, 165.0), Vector3(-145.0, -72.0, 145.0)],
+		[Vector3(245.0, _sample_geonosis_canyon_y(245.0, 110.0) + 18.0, 110.0), Vector3(85.0, -145.0, 175.0)],
+		[Vector3(345.0, _sample_geonosis_canyon_y(345.0, -240.0) + 18.0, -240.0), Vector3(145.0, -110.0, 130.0)],
+		[Vector3(-120.0, _sample_geonosis_canyon_y(-120.0, -310.0) + 18.0, -310.0), Vector3(-65.0, -95.0, 165.0)],
 	]
 	for pr in pairs:
 		var p0: Vector3 = pr[0]
@@ -7801,7 +7938,7 @@ func _redraw_geo_missile(m: Dictionary) -> void:
 func _spawn_geonosis_impact_wave() -> void:
 	if _geo_dust_wave != null or _surface_root == null:
 		return
-	var impact_p := Vector3(_geo_core_origin.x, -96.0, _geo_core_origin.z)
+	var impact_p := Vector3(_geo_core_origin.x, _sample_geonosis_canyon_y(_geo_core_origin.x, _geo_core_origin.z) + 4.0, _geo_core_origin.z)
 	var sh := Shader.new()
 	sh.code = GEO_DUST_WAVE_SHADER
 	_geo_dust_mat = ShaderMaterial.new()
@@ -7853,7 +7990,8 @@ func _apply_geonosis_core_pose() -> void:
 		var u := clampf(ct / 5.2, 0.0, 1.0)
 		var drop := pow(u, 1.85)
 		rot_d = Vector3(lerpf(4.0, 28.0, u), lerpf(-22.0, -34.0, u), lerpf(-9.0, -36.0, u))
-		pos.y = lerpf(_geo_core_origin.y, -68.0, drop)
+		var crash_floor_y := _sample_geonosis_canyon_y(_geo_core_origin.x, _geo_core_origin.z) + 42.0
+		pos.y = lerpf(_geo_core_origin.y, crash_floor_y, drop)
 		pos.x += sin(ct * 1.4) * 8.0 * (1.0 - u)
 		if ct >= 5.2:
 			if not _geo_core_impacted:
@@ -7966,7 +8104,13 @@ func _update_geonosis_battle(delta: float) -> void:
 		var rk_n: Node3D = hd.get("rack", null) as Node3D
 		if rk_n != null and is_instance_valid(rk_n):
 			rk_n.rotation.x = -0.18 + sin(ph * 1.4) * 0.08
-		hn.position = bp + dv * (sin(ph) * hamp) + Vector3(0.0, absf(sin(ph * 6.0)) * 0.45 * moving_fac, 0.0)
+		var raw_p := bp + dv * (sin(ph) * hamp)
+		var hf_gy := _sample_geonosis_canyon_y(raw_p.x, raw_p.z)
+		var hf_yoff := float(hd.get("y_off", 10.5))
+		hn.position = Vector3(raw_p.x, hf_gy + hf_yoff + absf(sin(ph * 6.0)) * 0.45 * moving_fac, raw_p.z)
+		var hf_yf := _sample_geonosis_canyon_y(raw_p.x + dv.x * 6.0, raw_p.z + dv.z * 6.0)
+		var hf_yb := _sample_geonosis_canyon_y(raw_p.x - dv.x * 6.0, raw_p.z - dv.z * 6.0)
+		hn.rotation.x = clampf(-atan2(hf_yf - hf_yb, 12.0) * 0.72, -0.32, 0.32)
 		hd["missile_cd"] = float(hd["missile_cd"]) - dt
 		if float(hd["missile_cd"]) <= 0.0:
 			hd["missile_cd"] = randf_range(1.8, 3.4)

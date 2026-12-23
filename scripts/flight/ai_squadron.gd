@@ -34,6 +34,18 @@ var _angle: float = 0.0
 var _speed: float = 104.0
 var _cruise_speed: float = 104.0
 var _max_turn_rate: float = 1.65
+var _flight_class: String = "fighter"
+var _max_bank: float = 0.88
+var _evade_style: String = "break_roll"
+var _evade_rate_mul: float = 1.20
+var _jink_amp: float = 0.34
+var _evade_phase: float = 0.0
+var _barrel_roll_vis: float = 0.0
+var _barrel_roll_dir: float = 1.0
+var _burst_left: int = 0
+var _burst_cd: float = 0.0
+var _burst_shots_cfg: int = 2
+var _dmg_smoke_cd: float = 0.0
 var _fire_cd: float = 1.2
 var _laser_col: Color = Color(0.28, 1.0, 0.32)
 var _state: String = "dogfight"
@@ -311,6 +323,103 @@ func set_crash_fx(cfx: StarshipCrashFX, in_space: bool, floor_y: float, is_water
 	_crash_floor_y = floor_y
 	_crash_is_water = is_water
 
+static func get_flight_class_profile(p_ship_id: String, spec: Dictionary = {}) -> Dictionary:
+	var sl: String = p_ship_id.to_lower()
+	var ag: float = float(spec.get("agility", 1.25))
+	var cls: String = "fighter"
+	if sl in ["lambda", "sentinel_shuttle", "nu_shuttle", "cis_shuttle", "t6_shuttle", "naboo_cruiser"]:
+		cls = "shuttle"
+	elif sl in ["falcon", "ghost", "ebon_hawk", "yt2400", "moldycrow", "ravenclaw", "vt49"]:
+		cls = "hero_freighter"
+	elif sl in ["laat", "uwing", "tie_reaper", "vong_gunship"]:
+		cls = "gunship"
+	elif sl in ["ywing", "btlb_ywing", "tie_bomber", "fo_tie_bomber", "hyena", "sith_bomber"]:
+		cls = "bomber"
+	elif sl in ["arc170", "bwing", "firespray", "gauntlet", "scimitar", "sith_fury", "mist_hunter", "punishing_one", "skipray", "assault_gunboat", "missile_boat"]:
+		cls = "heavy_fighter"
+	elif sl in ["awing", "rz2_awing", "vwing", "vwing_airspeeder", "delta7", "delta7b", "tridroid", "nantex", "tie_interceptor", "tie_interceptor_181", "tie_interceptor_royal", "fo_tie_interceptor", "tie_defender", "tie_avenger", "tie_phantom", "tie_droid", "sith_interceptor", "vong_coralskipper"] or sl.begins_with("eta2"):
+		cls = "interceptor"
+
+	match cls:
+		"interceptor":
+			return {
+				"class_id": "interceptor",
+				"turn_rate": clampf(2.40 + (ag - 1.45) * 1.65, 2.55, 3.35),
+				"speed_mul": 1.04,
+				"max_bank": 1.18,
+				"evade_style": "corkscrew",
+				"evade_rate_mul": 1.38,
+				"jink_amp": 0.56,
+				"burst_shots": 3,
+			}
+		"fighter":
+			return {
+				"class_id": "fighter",
+				"turn_rate": clampf(1.70 + (ag - 1.35) * 1.15, 1.68, 2.30),
+				"speed_mul": 0.94,
+				"max_bank": 0.92,
+				"evade_style": "break_roll",
+				"evade_rate_mul": 1.24,
+				"jink_amp": 0.36,
+				"burst_shots": 3,
+			}
+		"heavy_fighter":
+			return {
+				"class_id": "heavy_fighter",
+				"turn_rate": clampf(1.16 + (ag - 1.15) * 0.65, 1.12, 1.48),
+				"speed_mul": 0.86,
+				"max_bank": 0.68,
+				"evade_style": "weave",
+				"evade_rate_mul": 1.12,
+				"jink_amp": 0.20,
+				"burst_shots": 2,
+			}
+		"bomber":
+			return {
+				"class_id": "bomber",
+				"turn_rate": clampf(0.92 + (ag - 1.00) * 0.45, 0.88, 1.14),
+				"speed_mul": 0.78,
+				"max_bank": 0.54,
+				"evade_style": "weave",
+				"evade_rate_mul": 1.06,
+				"jink_amp": 0.14,
+				"burst_shots": 2,
+			}
+		"gunship":
+			return {
+				"class_id": "gunship",
+				"turn_rate": clampf(0.76 + (ag - 1.00) * 0.35, 0.72, 0.96),
+				"speed_mul": 0.74,
+				"max_bank": 0.46,
+				"evade_style": "wide_arc",
+				"evade_rate_mul": 1.02,
+				"jink_amp": 0.10,
+				"burst_shots": 2,
+			}
+		"hero_freighter":
+			return {
+				"class_id": "hero_freighter",
+				"turn_rate": clampf(0.74 + (ag - 1.05) * 0.38, 0.70, 0.94),
+				"speed_mul": 0.76,
+				"max_bank": 0.46,
+				"evade_style": "wide_arc",
+				"evade_rate_mul": 1.04,
+				"jink_amp": 0.12,
+				"burst_shots": 2,
+			}
+		_:
+			# Heavy imperial/republic shuttles (Lambda, Sentinel, Nu, CIS, T-6): slow stately wide-arc turns!
+			return {
+				"class_id": "shuttle",
+				"turn_rate": clampf(0.48 + (ag - 0.88) * 0.25, 0.44, 0.62),
+				"speed_mul": 0.64,
+				"max_bank": 0.34,
+				"evade_style": "wide_arc",
+				"evade_rate_mul": 1.00,
+				"jink_amp": 0.05,
+				"burst_shots": 1,
+			}
+
 func setup(p_ship_id: String, p_faction: String, center: Vector3, orbit_r: float, start_angle: float, p_vfx: SpaceVFX) -> void:
 	ship_id = p_ship_id
 	faction = p_faction
@@ -321,9 +430,21 @@ func setup(p_ship_id: String, p_faction: String, center: Vector3, orbit_r: float
 	var spec := ShipCatalog.get_ship(ship_id)
 	display_name = str(spec.get("name", ship_id))
 	_laser_col = spec["laser"]
-	_cruise_speed = float(spec.get("speed", 118.0)) * randf_range(0.76, 0.96)
+	var prof: Dictionary = get_flight_class_profile(ship_id, spec)
+	_flight_class = str(prof["class_id"])
+	_max_turn_rate = float(prof["turn_rate"])
+	_max_bank = float(prof["max_bank"])
+	_evade_style = str(prof["evade_style"])
+	_evade_rate_mul = float(prof["evade_rate_mul"])
+	_jink_amp = float(prof["jink_amp"])
+	_burst_shots_cfg = int(prof["burst_shots"])
+	_cruise_speed = float(spec.get("speed", 118.0)) * float(prof["speed_mul"]) * randf_range(0.92, 1.08)
 	_speed = _cruise_speed
-	_max_turn_rate = float(spec.get("agility", 1.15)) * 1.45
+	_evade_phase = randf() * TAU
+	_barrel_roll_vis = 0.0
+	_burst_left = 0
+	_burst_cd = 0.0
+	_dmg_smoke_cd = 0.0
 	max_hp = clampf(float(spec.get("hull", 95.0)) * 0.72, 55.0, 145.0)
 	hp = max_hp
 	_extent = float(spec["extent"])
@@ -850,6 +971,10 @@ func respawn_at(pos: Vector3) -> void:
 	_state = "dogfight"
 	_state_t = 0.0
 	_chase_t = 0.0
+	_barrel_roll_vis = 0.0
+	_burst_left = 0
+	_burst_cd = 0.0
+	_dmg_smoke_cd = 0.0
 	_fire_cd = randf_range(0.9, 1.8)
 	_current_target = null
 	_prev_cam_dist = 9999.0
@@ -878,12 +1003,17 @@ func apply_hit(dmg: float, from_player: bool) -> void:
 	hp -= dmg
 	if _model != null and ShipCatalog.has_method("set_hull_damage_frac"):
 		ShipCatalog.call("set_hull_damage_frac", _model, clampf(1.0 - hp / maxf(1.0, max_hp), 0.0, 1.0))
-	if _damage_cooldown <= 0.0 and (randf() < 0.65 or (_state == "chase" and hp < max_hp * 0.55)):
+	if _damage_cooldown <= 0.0 and (randf() < (0.78 if _flight_class in ["interceptor", "fighter"] else 0.42) or (_state == "chase" and hp < max_hp * 0.58)):
 		_state = "evade"
 		_chase_t = 0.0
-		_state_t = randf_range(1.6, 2.8)
-		_evade_dir = (global_transform.basis.x * (1.0 if randf() > 0.5 else -1.0) + Vector3.UP * randf_range(-0.4, 0.55)).normalized()
-		_damage_cooldown = 1.8
+		_state_t = randf_range(1.4, 2.5) if _flight_class in ["interceptor", "fighter"] else randf_range(2.2, 3.6)
+		var side_s: float = 1.0 if randf() > 0.5 else -1.0
+		_barrel_roll_dir = side_s
+		var vert_bias: float = randf_range(0.25, 0.72) if _evade_style == "corkscrew" else randf_range(-0.35, 0.55)
+		_evade_dir = (global_transform.basis.x * side_s + Vector3.UP * vert_bias).normalized()
+		if _evade_style in ["corkscrew", "break_roll"] and absf(_barrel_roll_vis) < 0.25:
+			_barrel_roll_vis = TAU * side_s
+		_damage_cooldown = 1.35 if _flight_class == "interceptor" else 2.0
 	if hp <= 0.0:
 		alive = false
 		deaths += 1
@@ -896,7 +1026,10 @@ func apply_hit(dmg: float, from_player: bool) -> void:
 		if _eng_3d != null and is_instance_valid(_eng_3d) and _eng_3d.playing:
 			_eng_3d.stop()
 		if _vfx != null:
-			_vfx.spawn_explosion(global_position, 2.2, Color(1.0, 0.58, 0.16), from_player)
+			if _vfx.has_method("spawn_fighter_kill_explosion"):
+				_vfx.call("spawn_fighter_kill_explosion", global_position, _extent, Color(1.0, 0.62, 0.16), from_player)
+			else:
+				_vfx.spawn_explosion(global_position, clampf(_extent * 0.34, 3.2, 5.2), Color(1.0, 0.60, 0.16), from_player)
 		if _crash_fx != null:
 			_crash_fx.spawn_crash(ship_id, global_transform, velocity_world, _vfx, _crash_in_space, _crash_floor_y, _crash_is_water)
 		velocity_world = Vector3.ZERO
@@ -1000,13 +1133,29 @@ func _process(delta: float) -> void:
 	)
 
 	var dist_center: float = cur_pos.distance_to(_center)
+	var eff_turn_rate: float = _max_turn_rate
+	_evade_phase += delta * (3.6 if _evade_style == "corkscrew" else (2.4 if _evade_style == "break_roll" else 1.25))
 	if dist_center > maxf(950.0, _orbit_r * 2.4):
 		desired_dir = (_center - cur_pos).normalized()
 		_state = "patrol"
 		_chase_t = 0.0
 	elif _state == "evade" and _state_t > 0.0:
-		desired_dir = (cur_fwd + _evade_dir * 0.95).normalized()
-		tgt_spd = _cruise_speed * 1.14
+		eff_turn_rate = _max_turn_rate * _evade_rate_mul
+		var side_ax: Vector3 = global_transform.basis.x
+		var up_ax: Vector3 = global_transform.basis.y
+		if _evade_style == "corkscrew":
+			# Violent 3D corkscrew spiral for agile interceptors!
+			var spiral: Vector3 = side_ax * cos(_evade_phase) + up_ax * sin(_evade_phase)
+			desired_dir = (cur_fwd * 0.48 + _evade_dir * 0.72 + spiral * _jink_amp).normalized()
+			tgt_spd = _cruise_speed * 1.22
+		elif _evade_style == "break_roll":
+			var weave: Vector3 = side_ax * sin(_evade_phase * 1.35) + up_ax * (0.35 + 0.35 * cos(_evade_phase))
+			desired_dir = (cur_fwd * 0.55 + _evade_dir * 0.75 + weave * _jink_amp).normalized()
+			tgt_spd = _cruise_speed * 1.16
+		else:
+			# Wide stately defensive arc for bombers, gunships & shuttles
+			desired_dir = (cur_fwd * 0.78 + _evade_dir * 0.42).normalized()
+			tgt_spd = _cruise_speed * 1.06
 	elif _current_target != null and is_instance_valid(_current_target) and bool(_current_target.get("alive")):
 		var tpos: Vector3 = _current_target.global_position
 		var to_t: Vector3 = tpos - cur_pos
@@ -1016,43 +1165,57 @@ func _process(delta: float) -> void:
 			tvel = _current_target.get("velocity_world")
 
 		var keep_chase: bool = false
-		if can_chase_player and _damage_cooldown <= 0.0:
-			if _state == "chase" and _chase_t > 0.0 and dist_t >= 75.0 and dist_t < 640.0:
+		var can_pursue_class: bool = (_flight_class != "shuttle")
+		if can_chase_player and can_pursue_class and _damage_cooldown <= 0.0:
+			if _state == "chase" and _chase_t > 0.0 and dist_t >= 75.0 and dist_t < 680.0:
 				keep_chase = true
-			elif _state != "chase" and dist_t >= 120.0 and dist_t <= 520.0:
+			elif _state != "chase" and dist_t >= 120.0 and dist_t <= 560.0:
 				_state = "chase"
-				_chase_t = randf_range(5.0, 9.0)
+				_chase_t = randf_range(5.5, 9.5) if _flight_class == "interceptor" else randf_range(4.2, 7.2)
 				keep_chase = true
 
 		if keep_chase:
 			_state = "chase"
-			if dist_t < 200.0:
+			if dist_t < 210.0:
 				var lead_c: Vector3 = tpos + tvel * minf(dist_t / 620.0, 0.55)
 				desired_dir = (lead_c - cur_pos).normalized()
 			else:
 				var player_back: Vector3 = _player_target.global_transform.basis.z.normalized()
-				var pursuit_pt: Vector3 = tpos + player_back * 135.0
+				var pursuit_pt: Vector3 = tpos + player_back * (115.0 if _flight_class == "interceptor" else 145.0)
 				desired_dir = (pursuit_pt - cur_pos).normalized()
 			var p_spd: float = tvel.length()
 			if _player_target.get("speed") != null:
 				p_spd = maxf(p_spd, float(_player_target.get("speed")))
-			tgt_spd = clampf(p_spd * 1.12, _cruise_speed * 0.92, _cruise_speed * 1.22)
-		elif dist_t < (75.0 if _state == "chase" else 95.0):
+			var max_chase_mul: float = 1.28 if _flight_class == "interceptor" else (1.20 if _flight_class == "fighter" else 1.08)
+			tgt_spd = clampf(p_spd * 1.12, _cruise_speed * 0.92, _cruise_speed * max_chase_mul)
+		elif dist_t < (82.0 if _state == "chase" else 108.0):
+			# High-Yo-Yo climb-over break for nimble fighters/interceptors vs wide break for heavy ships
 			_state = "evade"
 			_chase_t = 0.0
-			_state_t = randf_range(1.8, 2.8)
-			_evade_dir = (global_transform.basis.x * (1.0 if randf() > 0.5 else -1.0) + Vector3.UP * randf_range(0.15, 0.55)).normalized()
+			_state_t = randf_range(1.6, 2.6) if _flight_class in ["interceptor", "fighter"] else randf_range(2.6, 3.8)
+			var br_side: float = 1.0 if randf() > 0.5 else -1.0
+			_barrel_roll_dir = br_side
+			var climb_k: float = randf_range(0.55, 0.95) if _flight_class in ["interceptor", "fighter"] else randf_range(0.10, 0.30)
+			_evade_dir = (global_transform.basis.x * br_side + Vector3.UP * climb_k).normalized()
+			if _evade_style in ["corkscrew", "break_roll"] and randf() < 0.65:
+				_barrel_roll_vis = TAU * br_side
 			desired_dir = _evade_dir
-			tgt_spd = _cruise_speed * 1.14
+			tgt_spd = _cruise_speed * (1.20 if _flight_class == "interceptor" else 1.10)
 		else:
 			_state = "dogfight"
 			_chase_t = 0.0
 			var lead_pt: Vector3 = tpos + tvel * minf(dist_t / 620.0, 0.65)
-			desired_dir = (lead_pt - cur_pos).normalized()
+			var base_aim: Vector3 = (lead_pt - cur_pos).normalized()
+			# Subtle live combat jinking on interceptors/fighters during long-range approach
+			if _jink_amp > 0.18 and dist_t > 240.0:
+				var jink_v: Vector3 = (global_transform.basis.x * sin(_evade_phase * 0.9) + Vector3.UP * cos(_evade_phase * 0.7) * 0.5) * (_jink_amp * 0.28)
+				desired_dir = (base_aim + jink_v).normalized()
+			else:
+				desired_dir = base_aim
 	else:
 		_state = "patrol"
 		_chase_t = 0.0
-		_angle += delta * 0.34
+		_angle += delta * (0.42 if _flight_class == "interceptor" else (0.32 if _flight_class == "fighter" else 0.18))
 		var patrol_pt: Vector3 = _center + Vector3(cos(_angle) * _orbit_r, sin(_angle * 1.7) * 55.0, sin(_angle) * _orbit_r * 0.85)
 		desired_dir = (patrol_pt - cur_pos).normalized()
 
@@ -1062,7 +1225,7 @@ func _process(delta: float) -> void:
 	elif cur_pos.y > _center.y + 380.0:
 		desired_dir = (desired_dir - Vector3(0.0, 0.45, 0.0)).normalized()
 
-	var max_ang: float = _max_turn_rate * delta
+	var max_ang: float = eff_turn_rate * delta
 	var cur_ang: float = cur_fwd.angle_to(desired_dir)
 	var new_fwd: Vector3 = cur_fwd
 	if cur_ang > 0.001:
@@ -1070,16 +1233,23 @@ func _process(delta: float) -> void:
 		new_fwd = cur_fwd.slerp(desired_dir, t_rot).normalized()
 
 	var turn_side: float = cur_fwd.cross(new_fwd).dot(Vector3.UP)
-	_bank_vis = lerpf(_bank_vis, clampf(turn_side * 18.0, -0.78, 0.78), clampf(delta * 5.0, 0.0, 1.0))
+	var bank_gain: float = 22.0 if _flight_class == "interceptor" else (18.0 if _flight_class == "fighter" else 11.0)
+	_bank_vis = lerpf(_bank_vis, clampf(turn_side * bank_gain, -_max_bank, _max_bank), clampf(delta * 5.6, 0.0, 1.0))
+	if absf(_barrel_roll_vis) > 0.01:
+		var roll_spd: float = (9.5 if _flight_class == "interceptor" else 7.2) * delta
+		if absf(_barrel_roll_vis) <= roll_spd:
+			_barrel_roll_vis = 0.0
+		else:
+			_barrel_roll_vis -= signf(_barrel_roll_vis) * roll_spd
 
-	_speed = lerpf(_speed, tgt_spd, clampf(delta * 2.2, 0.0, 1.0))
+	_speed = lerpf(_speed, tgt_spd, clampf(delta * (2.8 if _flight_class == "interceptor" else 1.8), 0.0, 1.0))
 	var nxt_pos: Vector3 = cur_pos + new_fwd * _speed * delta
 	if nxt_pos.y < _min_y + 18.0:
 		nxt_pos.y = _min_y + 18.0
 	var ref_up: Vector3 = Vector3.UP if absf(new_fwd.y) < 0.96 else Vector3.RIGHT
 	look_at_from_position(nxt_pos, nxt_pos + new_fwd * 40.0, ref_up)
 	if _model != null:
-		_model.rotation.z = _bank_vis
+		_model.rotation.z = _bank_vis + _barrel_roll_vis
 	if not _wing_pivots.is_empty():
 		var want_f: float = 0.0 if ShipCatalog.is_landing_only_wing_ship(ship_id) else (1.0 if (_state == "evade") else 0.0)
 		_wings_fold_t = lerpf(_wings_fold_t, want_f, clampf(delta * 4.5, 0.0, 1.0))
@@ -1091,14 +1261,30 @@ func _process(delta: float) -> void:
 	var cam_a: Camera3D = _update_spatial_audio(delta)
 	_update_ion_streak(delta, cam_a)
 
+	# Progressive low-HP battle damage sparks/smoke trail so wounded fighters visibly smoke in dogfights!
+	if hp < max_hp * 0.55 and _vfx != null and cam_a != null and is_instance_valid(cam_a):
+		_dmg_smoke_cd -= delta
+		if _dmg_smoke_cd <= 0.0:
+			var d_cam_s: float = nxt_pos.distance_to(cam_a.global_position)
+			if d_cam_s < 720.0:
+				var dmg_sev: float = clampf(1.0 - (hp / maxf(1.0, max_hp * 0.55)), 0.0, 1.0)
+				_dmg_smoke_cd = lerpf(0.36, 0.14, dmg_sev) * (1.45 if SquadronState.is_mobile_mode() else 1.0)
+				var is_droid_c: bool = StarshipCrashFX.get_crash_archetype(ship_id) == "droid"
+				var dmg_col := Color(0.34, 0.86, 1.0) if is_droid_c else Color(1.0, 0.48, 0.12)
+				_vfx.spawn_explosion(nxt_pos - new_fwd * (_extent * 0.32), lerpf(0.26, 0.48, dmg_sev), dmg_col, false)
+			else:
+				_dmg_smoke_cd = 0.45
+
 	_fire_cd -= delta
-	if _fire_cd <= 0.0 and _vfx != null and _current_target != null and is_instance_valid(_current_target) and bool(_current_target.get("alive")):
+	_burst_cd = maxf(0.0, _burst_cd - delta)
+	var ready_to_shoot: bool = (_burst_left > 0 and _burst_cd <= 0.0) or (_fire_cd <= 0.0)
+	if ready_to_shoot and _vfx != null and _current_target != null and is_instance_valid(_current_target) and bool(_current_target.get("alive")):
 		var tpos_f: Vector3 = _current_target.global_position
 		var dist_tf: float = nxt_pos.distance_to(tpos_f)
 		var tgt_cloud_c: float = 0.0
 		if _current_target.get("cloud_cover_density") != null:
 			tgt_cloud_c = float(_current_target.get("cloud_cover_density"))
-		var max_fire_d: float = 320.0 if tgt_cloud_c > 0.42 else 760.0
+		var max_fire_d: float = 320.0 if tgt_cloud_c > 0.42 else 780.0
 		if dist_tf < max_fire_d:
 			var tvel_f: Vector3 = Vector3.ZERO
 			if _current_target.get("velocity_world") != null:
@@ -1106,12 +1292,18 @@ func _process(delta: float) -> void:
 			var aim_dir: Vector3 = (tpos_f + tvel_f * minf(dist_tf / 600.0, 0.6) - nxt_pos).normalized()
 			var ang_to: float = new_fwd.angle_to(aim_dir)
 			if ang_to < 0.34:
-				_fire_cd = randf_range(0.65, 1.45) * (1.45 if tgt_cloud_c > 0.42 else 1.0)
+				if _burst_left <= 0:
+					_burst_left = _burst_shots_cfg
+				_burst_left -= 1
+				if _burst_left > 0:
+					_burst_cd = 0.13 if _flight_class == "interceptor" else 0.17
+				else:
+					_fire_cd = randf_range(0.75, 1.55) * (1.45 if tgt_cloud_c > 0.42 else 1.0)
 				var sp_mul: float = 1.0 + tgt_cloud_c * 1.85
-				var spread: Vector3 = Vector3(randf_range(-0.04, 0.04), randf_range(-0.03, 0.03), randf_range(-0.04, 0.04)) * sp_mul
+				var spread: Vector3 = Vector3(randf_range(-0.036, 0.036), randf_range(-0.028, 0.028), randf_range(-0.036, 0.036)) * sp_mul
 				var bolt_d: Vector3 = (aim_dir + spread).normalized()
 				var is_vs_player: bool = _current_target.is_in_group("player")
-				var dmg: float = 7.0 if is_vs_player else 14.0
+				var dmg: float = 5.5 if is_vs_player else 14.0
 				var muzzle_p: Vector3 = nxt_pos + new_fwd * (_extent * 0.50)
 				var cm_n: Marker3D = null
 				if not _cannon_markers.is_empty():
@@ -1119,15 +1311,17 @@ func _process(delta: float) -> void:
 					_cannon_i += 1
 					if is_instance_valid(cm_n):
 						muzzle_p = cm_n.global_position
-				_vfx.fire_bolt(muzzle_p, bolt_d, 600.0, _laser_col, 1.0, 1.0, faction, dmg, false)
+				_vfx.fire_bolt(muzzle_p, bolt_d, 620.0, _laser_col, 1.0, 1.0, faction, dmg, false)
 				if cam_a != null and is_instance_valid(cam_a):
 					var fire_cam_d: float = nxt_pos.distance_to(cam_a.global_position)
 					if cm_n != null and fire_cam_d < 450.0:
 						_vfx.spawn_muzzle_flash(cm_n, Vector3.ZERO, _laser_col, clampf(_extent / 12.0, 0.65, 1.25))
 					if fire_cam_d < 420.0 and _laser_sfx_cd <= 0.0:
 						FlightAudio.play_laser_3d(muzzle_p, ship_id, -5.5)
-						_laser_sfx_cd = 0.24
+						_laser_sfx_cd = 0.20
 			else:
+				_burst_left = 0
 				_fire_cd = 0.25
 		else:
+			_burst_left = 0
 			_fire_cd = 0.35

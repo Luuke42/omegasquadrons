@@ -1357,6 +1357,20 @@ func spawn_explosion(pos: Vector3, scale_val: float = 1.0, col: Color = Color(1.
 	})
 	explosion_spawned.emit(pos, scale_val, col)
 
+func spawn_fighter_kill_explosion(pos: Vector3, ship_extent: float = 10.0, col: Color = Color(1.0, 0.62, 0.16), by_player: bool = false) -> void:
+	# Unmistakable high-visibility 3D starfighter kill detonation: punchy fireball + shockwave + crisp kill boom!
+	var main_s: float = clampf(ship_extent * 0.34, 3.2, 5.4)
+	spawn_explosion(pos, main_s, col, false)
+	if by_player:
+		FlightAudio.play_sfx("exp_fighter", -6.2)
+		FlightAudio.play_sfx("ui_confirm", -9.5)
+	else:
+		FlightAudio.play_sfx_3d(pos, "exp_fighter", -5.0, 1100.0)
+	# Crisp offset secondary fuel-tank rupture pop so kills read unmistakably at 300-900m range
+	if not SquadronState.is_mobile_mode():
+		var off := Vector3(randf_range(-3.5, 3.5), randf_range(-2.2, 3.2), randf_range(-3.5, 3.5))
+		spawn_explosion(pos + off, main_s * 0.56, Color(1.0, 0.80, 0.34), false)
+
 func spawn_seismic_charge(origin: Vector3, drop_vel: Vector3, faction: String, is_player: bool, instant_blast: bool = false) -> void:
 	var root := Node3D.new()
 	root.position = origin
@@ -1617,6 +1631,7 @@ func _find_best_projectile_hit(p0: Vector3, p1: Vector3, fwd_dir: Vector3, proj_
 	var best_prio: int = 99
 	var best_d2: float = 1.0e20
 	var best_pt: Vector3 = p1
+	var best_nrm: Vector3 = -fwd_dir
 	for t in _targets:
 		if not is_instance_valid(t) or not t.has_method("apply_hit"):
 			continue
@@ -1629,25 +1644,38 @@ func _find_best_projectile_hit(p0: Vector3, p1: Vector3, fwd_dir: Vector3, proj_
 		if not is_p and t.is_in_group("player") and dmg_val <= 0.0:
 			continue
 		var base_rad: float = float(t.get("hit_radius")) if t.get("hit_radius") != null else 10.0
-		var rad: float = base_rad + extra_rad
-		var c_pt: Vector3 = _closest_point_on_seg(p0, p1, t.global_position)
-		var d2: float = c_pt.distance_squared_to(t.global_position)
-		if d2 > rad * rad:
-			continue
+		var c_pt: Vector3 = p1
+		var hit_nrm: Vector3 = -fwd_dir
+		var d2: float = 0.0
+		if t.has_method("raycast_hull_hit"):
+			# Hull-accurate 3D mesh/slice raycast for Capital Ships (never explodes in empty air!)
+			var hr: Dictionary = t.call("raycast_hull_hit", p0, p1, extra_rad) as Dictionary
+			if not bool(hr.get("hit", false)):
+				continue
+			c_pt = hr.get("pos", p1) as Vector3
+			hit_nrm = hr.get("normal", -fwd_dir) as Vector3
+			d2 = p0.distance_squared_to(c_pt)
+		else:
+			var rad: float = base_rad + extra_rad
+			c_pt = _closest_point_on_seg(p0, p1, t.global_position)
+			d2 = c_pt.distance_squared_to(t.global_position)
+			if d2 > rad * rad:
+				continue
 		var prio: int = 2
 		if _is_shield_gen_target(t):
 			prio = 0
 		elif t.get("parent_cap") != null or base_rad < 65.0:
 			prio = 1
 		if prio == 2 and t.has_method("get_alive_subsystems"):
-			if _bolt_aimed_at_cap_shield_gen(t, p1, fwd_dir, homing_t, base_rad * 2.4):
+			if _bolt_aimed_at_cap_shield_gen(t, c_pt, fwd_dir, homing_t, base_rad * 2.4):
 				continue
 		if prio < best_prio or (prio == best_prio and d2 < best_d2):
 			best_prio = prio
 			best_d2 = d2
 			best_t = t
 			best_pt = c_pt
-	return {"target": best_t, "hit_pos": best_pt}
+			best_nrm = hit_nrm
+	return {"target": best_t, "hit_pos": best_pt, "hit_normal": best_nrm}
 
 func _process(delta: float) -> void:
 	for i in range(_bolts.size() - 1, -1, -1):
@@ -1673,7 +1701,7 @@ func _process(delta: float) -> void:
 		var t: Node3D = hit_info["target"] as Node3D
 		if t != null:
 			var imp_pos: Vector3 = hit_info["hit_pos"] as Vector3
-			var hit_n: Vector3 = -b_dir
+			var hit_n: Vector3 = hit_info.get("hit_normal", -b_dir) as Vector3
 			var hit_shielded: bool = (not _is_shield_gen_target(t)) and (t.get("shields_up") == true or t.get("shielded") == true)
 			if is_p:
 				if t.has_method("apply_hit_at"):
@@ -1795,8 +1823,9 @@ func _process(delta: float) -> void:
 		var t_hit_node: Node3D = t_info["target"] as Node3D
 		if t_hit_node != null:
 			hit_pos = t_info["hit_pos"] as Vector3
+			var t_hit_n: Vector3 = t_info.get("hit_normal", -t_fwd) as Vector3
 			if t_hit_node.has_method("apply_hit_at"):
-				t_hit_node.call("apply_hit_at", t_dmg, t_isp, hit_pos, -t_fwd)
+				t_hit_node.call("apply_hit_at", t_dmg, t_isp, hit_pos, t_hit_n)
 			else:
 				t_hit_node.call("apply_hit", t_dmg, t_isp)
 			if t_isp:

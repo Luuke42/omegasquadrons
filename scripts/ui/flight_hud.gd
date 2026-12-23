@@ -57,6 +57,7 @@ var _missile_seeking: bool = false
 var _missile_seek_target: Node3D = null
 var _aim_stick: Vector2 = Vector2.ZERO
 var _hit_confirm_t: float = 0.0
+var _kill_confirm_t: float = 0.0
 var _dmg_flash_t: float = 0.0
 var _emp_static_t: float = 0.0
 var _time: float = 0.0
@@ -1598,6 +1599,10 @@ func set_tickets(ally_t: int, enemy_t: int, max_t: int) -> void:
 func notify_hit_confirm() -> void:
 	_hit_confirm_t = 0.18
 
+func notify_kill_confirm() -> void:
+	_kill_confirm_t = 0.44
+	_hit_confirm_t = maxf(_hit_confirm_t, 0.24)
+
 func notify_damage() -> void:
 	_dmg_flash_t = 0.36
 
@@ -1640,6 +1645,7 @@ func set_explorer_status(active: bool, engaged: bool) -> void:
 func _process(delta: float) -> void:
 	_time += delta
 	_hit_confirm_t = maxf(0.0, _hit_confirm_t - delta)
+	_kill_confirm_t = maxf(0.0, _kill_confirm_t - delta)
 	_dmg_flash_t = maxf(0.0, _dmg_flash_t - delta)
 	_emp_static_t = maxf(0.0, _emp_static_t - delta)
 	_notice_t = maxf(0.0, _notice_t - delta)
@@ -2159,6 +2165,26 @@ class _Order42Canvas extends Control:
 			draw_line(Vector2(cx + ro, cy - ro), Vector2(cx + ri, cy - ri), hc, 2.2)
 			draw_line(Vector2(cx - ro, cy + ro), Vector2(cx - ri, cy + ri), hc, 2.2)
 			draw_line(Vector2(cx + ro, cy + ro), Vector2(cx + ri, cy + ri), hc, 2.2)
+
+		# Unmistakable geometric Kill-Confirm double-X + shock-diamond flash (ZERO text/trick banners!)
+		if hud._kill_confirm_t > 0.0:
+			var kk: float = clampf(hud._kill_confirm_t / 0.44, 0.0, 1.0)
+			var ease_out: float = 1.0 - pow(1.0 - kk, 2.0)
+			var kc := Color(1.0, 0.26, 0.14, ease_out)
+			var kw := Color(1.0, 0.92, 0.72, ease_out * 0.92)
+			var kri: float = 11.0 + (1.0 - kk) * 14.0
+			var kro: float = kri + 13.0
+			for sgn in [Vector2(-1.0, -1.0), Vector2(1.0, -1.0), Vector2(-1.0, 1.0), Vector2(1.0, 1.0)]:
+				var sv: Vector2 = sgn as Vector2
+				draw_line(Vector2(cx, cy) + sv * kri, Vector2(cx, cy) + sv * kro, Color(0.01, 0.015, 0.025, ease_out * 0.85), 5.2)
+				draw_line(Vector2(cx, cy) + sv * kri, Vector2(cx, cy) + sv * kro, kc, 3.0)
+				draw_line(Vector2(cx, cy) + sv * (kri + 2.0), Vector2(cx, cy) + sv * (kro - 3.5), kw, 1.4)
+			var dr_k: float = 18.0 + (1.0 - kk) * 26.0
+			var k_dia := PackedVector2Array([
+				Vector2(cx, cy - dr_k), Vector2(cx + dr_k, cy),
+				Vector2(cx, cy + dr_k), Vector2(cx - dr_k, cy), Vector2(cx, cy - dr_k)
+			])
+			draw_polyline(k_dia, Color(1.0, 0.44, 0.18, ease_out * 0.82), 2.0, true)
 
 		# Pull-Up altitude warning (compact icon-only chevron badge)
 		if hud._alt_warning:

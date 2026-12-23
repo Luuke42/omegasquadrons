@@ -183,6 +183,27 @@ var _head_yaw: float = 0.0
 var _head_pitch: float = 0.08
 var _fire_cd: float = 1.6
 var _elapsed: float = 0.0
+var _slope_pitch: float = 0.0
+var _slope_roll: float = 0.0
+var _stagger_t: float = 0.0
+var _stagger_pitch: float = 0.0
+var _stagger_roll: float = 0.0
+var _recoil_t: float = 0.0
+var _dmg_smoke_cd: float = 0.0
+var _hull_charred: bool = false
+var _slam_secondary_t: float = -1.0
+var _slam_impact_loc: Vector3 = Vector3.ZERO
+var _wreck_fx_root: Node3D = null
+var _wreck_smoke_nodes: Array[MeshInstance3D] = []
+var _wreck_smoke_mats: Array[ShaderMaterial] = []
+var _wreck_fire_node: MeshInstance3D = null
+var _wreck_fire_mat: ShaderMaterial = null
+var _wreck_fx_t: float = 0.0
+var _wreck_wind_dir: Vector3 = Vector3(0.28, 1.0, -0.32)
+var _debris_chunks: Array[Dictionary] = []
+
+static var _debris_box_mesh: BoxMesh = null
+static var _debris_char_mat: StandardMaterial3D = null
 
 var _collapse_t: float = 0.0
 var _collapse_style: String = "kneel"
@@ -864,12 +885,6 @@ func _apply_atact_pose(walk_phase: float, stride_amp: float, head_yaw: float, he
 	var amp := clampf(stride_amp, 0.0, 1.0)
 	var tow := clampf(_tow_cinch, 0.0, 1.0)
 
-	_skel.set_bone_pose_position(_b_head, _rest_head_pos)
-	_skel.set_bone_pose_rotation(
-		_b_head,
-		_quat_yxz(ATAT_REST_HEAD_PITCH + head_pitch, head_yaw, 0.0)
-	)
-
 	var u := fposmod(walk_phase / TAU, 1.0)
 	var swing_start: float = 0.04
 	var swing_end: float = ATAT_BEAT_STOMP_U
@@ -886,14 +901,23 @@ func _apply_atact_pose(walk_phase: float, stride_amp: float, head_yaw: float, he
 	var stomp_age := fposmod(slot_u - swing_end * 4.0, 1.0)
 	var stomp_pulse := exp(-stomp_age * 14.0) * _smoothstep(0.0, 0.045, stomp_age)
 
-	var body_drop := 1.15 * amp
-	var stomp_dip := -0.38 * amp * stomp_pulse
-	var body_heave := sin(slot_u * PI) * 0.14 * amp + stomp_dip
-	var body_x := -side_shift * 0.36 * amp
+	var body_drop := 1.25 * amp
+	var stomp_dip := -0.68 * amp * stomp_pulse
+	var body_heave := sin(slot_u * PI) * 0.16 * amp + stomp_dip
+	var body_x := -side_shift * 0.44 * amp
 	var body_y_off := -body_drop + body_heave
-	var body_z := sin(u * TAU * 4.0) * 0.14 * amp
-	var body_pitch := (1.0 if active_is_front else -1.0) * 0.015 * amp * stomp_pulse + sin(u * TAU * 2.0) * 0.008 * amp
-	var body_roll := side_shift * 0.020 * amp + sin(walk_phase * 5.2) * 0.028 * tow
+	var body_z := sin(u * TAU * 4.0) * 0.18 * amp
+	var stag_k := clampf(_stagger_t / 0.45, 0.0, 1.0)
+	var stag_osc := sin(stag_k * PI * 3.0) * stag_k
+	var body_pitch := (1.0 if active_is_front else -1.0) * 0.024 * amp * stomp_pulse + sin(u * TAU * 2.0) * 0.010 * amp + _stagger_pitch * stag_osc
+	var body_roll := side_shift * 0.026 * amp + sin(walk_phase * 5.2) * 0.032 * tow + _stagger_roll * stag_osc
+
+	# Stabilized armored head counter-rotates against body heave/stomp so chin guns stay locked on target
+	_skel.set_bone_pose_position(_b_head, _rest_head_pos + Vector3(0.0, -stomp_dip * 0.35, -_recoil_t * 0.85))
+	_skel.set_bone_pose_rotation(
+		_b_head,
+		_quat_yxz(ATAT_REST_HEAD_PITCH + head_pitch - body_pitch * 0.55, head_yaw, -body_roll * 0.48)
+	)
 
 	_live_body_pos_off = Vector3(body_x, body_y_off, body_z)
 	_live_body_rot = Vector3(body_pitch, 0.0, body_roll)
@@ -903,6 +927,9 @@ func _apply_atact_pose(walk_phase: float, stride_amp: float, head_yaw: float, he
 	var cos_p := cos(body_pitch)
 	var sin_p := sin(body_pitch)
 	var sin_r := sin(body_roll)
+	var sy_inv := 1.0 / maxf(0.45, _walk_scale.y)
+	var cy_w := cos(_yaw)
+	var sy_w := sin(_yaw)
 
 	if _live_leg_angles.size() != _leg_bones.size():
 		_live_leg_angles.resize(_leg_bones.size())
@@ -915,10 +942,10 @@ func _apply_atact_pose(walk_phase: float, stride_amp: float, head_yaw: float, he
 		var toe_pitch: float = 0.0
 		if leg_u >= swing_start and leg_u < swing_end:
 			var s := (leg_u - swing_start) / swing_dur
-			z_norm = -1.0 + 2.0 * _smoothstep(0.10, 0.88, s)
-			var lift := _smoothstep(0.0, 0.26, s) * (1.0 - pow(_smoothstep(0.66, 1.0, s), 1.85))
+			z_norm = -1.0 + 2.0 * _smoothstep(0.12, 0.86, s)
+			var lift := _smoothstep(0.0, 0.24, s) * (1.0 - pow(_smoothstep(0.62, 1.0, s), 2.1))
 			foot_lift_y = lift * lift_max
-			toe_pitch = 0.20 * lift * (1.0 - s) * amp
+			toe_pitch = 0.24 * lift * (1.0 - s * 0.85) * amp
 		else:
 			var st_raw := (leg_u - swing_end) if leg_u >= swing_end else (leg_u + 1.0 - swing_end)
 			var st_u := st_raw / stance_dur
@@ -933,7 +960,18 @@ func _apply_atact_pose(walk_phase: float, stride_amp: float, head_yaw: float, he
 		var hip_wy := -2.0 + body_y_off + (-7.8 * cos_p - hz * sin_p) + hx * sin_r
 		var hip_wz := body_z + (-7.8 * sin_p + hz * cos_p)
 		var tgt_az := hz + z_norm * half_stride
-		var tgt_ay := -29.8 + foot_lift_y
+		# Per-foot world terrain height conforming so all 4 feet plant flush on Hoth/Geonosis slopes!
+		var foot_g_off := 0.0
+		if _ground_fn.is_valid():
+			var lx_w := hx * _walk_scale.x
+			var lz_w := tgt_az * _walk_scale.z
+			var fx_w := _ground_pos.x + lx_w * cy_w + lz_w * sy_w
+			var fz_w := _ground_pos.z - lx_w * sy_w + lz_w * cy_w
+			var fy_w := _sample_ground(fx_w, fz_w)
+			if not _snow_mode:
+				fy_w = maxf(_water_y - 3.6, fy_w)
+			foot_g_off = clampf((fy_w - _ground_pos.y) * sy_inv, -4.6, 4.6)
+		var tgt_ay := -29.8 + foot_lift_y + foot_g_off
 		var dz := tgt_az - hip_wz
 		var dy_down := maxf(4.0, hip_wy - tgt_ay)
 		var d := clampf(sqrt(dz * dz + dy_down * dy_down), absf(l1 - l2) + 0.6, l1 + l2 - 0.05)
@@ -990,10 +1028,10 @@ func _apply_atst_pose(walk_phase: float, stride_amp: float, head_yaw: float, hea
 			var sw := swing * swing * (3.0 - 2.0 * swing)
 			var stance_push := maxf(0.0, ls) * (1.0 - sw)
 
-			var hip_rx := (ls * 0.24 + sw * 0.14) * amp
-			var knee_rx := (ls * 0.22 - sw * 0.44) * amp
-			var ankle_rx := (-ls * 0.26 + sw * 0.60 - stance_push * 0.08) * amp
-			var foot_rx := -(hip_rx + knee_rx + ankle_rx) - sw * 0.22 * amp
+			var hip_rx := (ls * 0.27 + sw * 0.17) * amp
+			var knee_rx := (ls * 0.25 - sw * 0.52) * amp
+			var ankle_rx := (-ls * 0.30 + sw * 0.68 - stance_push * 0.11) * amp
+			var foot_rx := -(hip_rx + knee_rx + ankle_rx) - sw * 0.28 * amp
 
 			# Exact forward kinematics vertical height of sole so stance foot kisses Y=0 cleanly
 			var a1 := hip_rx
@@ -1013,11 +1051,15 @@ func _apply_atst_pose(walk_phase: float, stride_amp: float, head_yaw: float, hea
 			_atst_cur_leg_rx[li] = hip_rx + knee_rx
 
 		var min_sole := minf(sole_ys[0], sole_ys[1])
-		var pel_y_off := clampf(-min_sole, -0.42, 0.55) * amp
-		var pel_x_off := -s * 0.22 * amp
-		var pel_pitch := sin(walk_phase * 2.0) * 0.042 * amp
-		var pel_yaw := s * 0.055 * amp
-		var pel_roll := s * 0.048 * amp
+		var step_phase := fposmod(walk_phase / PI, 1.0)
+		var stomp_crunch := -exp(-step_phase * 12.0) * _smoothstep(0.0, 0.08, step_phase) * 0.24 * amp
+		var stag_k := clampf(_stagger_t / 0.42, 0.0, 1.0)
+		var stag_osc := sin(stag_k * PI * 3.0) * stag_k
+		var pel_y_off := (clampf(-min_sole, -0.45, 0.58) + stomp_crunch) * amp
+		var pel_x_off := -s * 0.25 * amp
+		var pel_pitch := sin(walk_phase * 2.0) * 0.052 * amp - stomp_crunch * 0.22 + _stagger_pitch * stag_osc
+		var pel_yaw := s * 0.062 * amp
+		var pel_roll := s * 0.056 * amp + _stagger_roll * stag_osc
 
 		_live_body_pos_off = Vector3(pel_x_off, pel_y_off, 0.0)
 		_live_body_rot = Vector3(pel_pitch, pel_yaw, pel_roll)
@@ -1118,13 +1160,23 @@ func _apply_spider_pose(walk_phase: float, stride_amp: float, turret_yaw: float,
 			var sx: float = float(lg["sx"])
 			var sz: float = float(lg["sz"])
 			var lph := walk_phase + float(lg["phase"])
-			var swing := sin(lph) * amp
-			var lift := maxf(0.0, cos(lph)) * amp
-			var ux := sz * lift * 0.16
-			var uy := swing * (0.22 if is_homing else 0.30)
-			var uz := sx * lift * (0.18 if is_homing else 0.24)
-			var lx := -sz * lift * 0.22
-			var lz := -sx * lift * (0.28 if is_homing else 0.34)
+			var cycle_u := fposmod(lph / TAU, 1.0)
+			# Crisp 2-phase mechanical scuttle: rapid high lift arc (0..0.44) + firm planted stance (0.44..1.0)
+			var swing_v: float = 0.0
+			var lift_v: float = 0.0
+			if cycle_u < 0.44:
+				var su := cycle_u / 0.44
+				swing_v = lerpf(-1.0, 1.0, _smoothstep(0.08, 0.92, su)) * amp
+				lift_v = _smoothstep(0.0, 0.28, su) * (1.0 - _smoothstep(0.68, 1.0, su)) * amp
+			else:
+				var st_u := (cycle_u - 0.44) / 0.56
+				swing_v = lerpf(1.0, -1.0, st_u) * amp
+				lift_v = 0.0
+			var ux := sz * lift_v * 0.22
+			var uy := swing_v * (0.26 if is_homing else 0.34)
+			var uz := sx * lift_v * (0.24 if is_homing else 0.30)
+			var lx := -sz * lift_v * 0.28
+			var lz := -sx * lift_v * (0.34 if is_homing else 0.42)
 			_skel.set_bone_pose_rotation(int(lg["upper"]), _quat_xyz(ux, uy, uz))
 			_skel.set_bone_pose_rotation(int(lg["lower"]), _quat_xyz(lx, 0.0, lz))
 			_live_leg_angles[li] = {"ux": ux, "uy": uy, "uz": uz, "lx": lx, "lz": lz, "sx": sx, "sz": sz}
@@ -1205,6 +1257,12 @@ func apply_hit_at(dmg: float, from_player: bool, hit_pos: Vector3, hit_normal: V
 	_last_hit_time = _elapsed
 
 	hp -= dmg
+	# Visible impact stagger rock on direct weapon hits!
+	var inv_y_hit := Basis(Vector3.UP, -_yaw) * push_w
+	_stagger_t = 0.44 if _is_heavy_walker() else 0.36
+	var stag_amp := clampf(dmg / maxf(35.0, max_hp * 0.14), 0.35, 1.0) * (0.045 if _is_heavy_walker() else 0.095)
+	_stagger_pitch = inv_y_hit.z * stag_amp
+	_stagger_roll = -inv_y_hit.x * stag_amp
 	if hp <= 0.0:
 		alive = false
 		_collapse_t = 0.001
@@ -1220,10 +1278,15 @@ func apply_hit_at(dmg: float, from_player: bool, hit_pos: Vector3, hit_normal: V
 				cs.set_deferred("disabled", true)
 		if _col_wreck_shape != null and is_instance_valid(_col_wreck_shape):
 			_col_wreck_shape.set_deferred("disabled", false)
+		_char_walker_hull()
 		_begin_ragdoll_topple(push_w)
+		_spawn_wreck_smoke_and_fire()
 		if _vfx != null:
-			var sc := 4.4 if _is_quadruped() else (3.4 if _is_atte() else 2.2)
-			_vfx.spawn_explosion(global_position, sc, Color(1.0, 0.56, 0.14), true)
+			var sc := 4.8 if _is_quadruped() else (3.8 if _is_atte() else 2.8)
+			_vfx.spawn_explosion(global_position + Vector3(0.0, _center_h * 0.15, 0.0), sc, Color(1.0, 0.58, 0.14), true)
+			var hit_ex := hit_pos if hit_pos.distance_squared_to(global_position) < 2500.0 else global_position
+			_vfx.spawn_explosion(hit_ex, sc * 0.62, Color(1.0, 0.76, 0.28), false)
+		_spawn_impact_debris(_rig_pivot.to_local(global_position) if is_inside_tree() else _rd_com_local, 4 if _is_mobile else 6, 1.0)
 		destroyed.emit(self, from_player)
 
 func _begin_ragdoll_topple(last_push_w: Vector3) -> void:
@@ -1298,13 +1361,14 @@ func _begin_ragdoll_topple(last_push_w: Vector3) -> void:
 	var yaw_arm := clampf((rel_h.x * push_loc.z - rel_h.z * push_loc.x) / maxf(4.0, h_scale), -1.0, 1.0)
 
 	var long_f := clampf(absf(push_loc.z) - absf(push_loc.x) * 0.4, 0.0, 1.0)
-	var lin_kick: float = 9.5 if _is_quadruped() else (9.5 if _is_atte() else 9.2)
-	var up_kick: float = 1.6 if _is_quadruped() else ((5.2 if long_f > 0.35 else 3.4) if _is_atte() else 2.6)
-	var omega_kick: float = ((0.64 + long_f * 0.38) if _is_quadruped() else ((1.85 + long_f * 0.55) if _is_atte() else 1.08)) * height_boost
+	# Heavy quadrupeds (AT-AT/AT-ACT) NEVER hop into the air on death: knees buckle & drop heavily!
+	var lin_kick: float = 8.2 if _is_quadruped() else (8.8 if _is_atte() else 9.6)
+	var up_kick: float = -1.8 if _is_quadruped() else ((1.6 if long_f > 0.35 else 1.2) if _is_atte() else 1.8)
+	var omega_kick: float = ((0.72 + long_f * 0.42) if _is_quadruped() else ((1.65 + long_f * 0.52) if _is_atte() else 1.28)) * height_boost
 	if _tow_trip_active:
-		lin_kick = 13.5
-		up_kick = 0.8
-		omega_kick = 1.12
+		lin_kick = 14.5
+		up_kick = -2.4
+		omega_kick = 1.24
 
 	_rd_vel = push_loc * lin_kick + Vector3(0.0, up_kick, 0.0)
 	_rd_prev_vel = _rd_vel
@@ -1476,14 +1540,21 @@ func _step_ragdoll_physics(dt: float) -> void:
 							var dwt_loc := Vector3(rt_loc.x / _rd_inertia.x, rt_loc.y / _rd_inertia.y, rt_loc.z / _rd_inertia.z) * j_t
 							_rd_ang_vel += _rd_basis * dwt_loc
 
-		# Trigger dramatic ground-slam dust/snow/water impact plume on first heavy strike
-		if (not _rd_slammed) and max_impact_v > (6.5 if _is_heavy_walker() else 5.0):
+		# Trigger dramatic ground-slam dust/snow/water impact plume + secondary reactor detonation & debris!
+		if (not _rd_slammed) and max_impact_v > (5.8 if _is_heavy_walker() else 4.6):
 			_rd_slammed = true
+			_slam_impact_loc = Vector3(impact_pt.x, maxf(1.5, impact_pt.y), impact_pt.z)
+			_slam_secondary_t = 0.24
 			var reef := (not _snow_mode) and (_ground_pos.y < _water_y + 0.5)
-			var plume_sc := 3.8 if _is_quadruped() else (3.0 if _is_atte() else 2.0)
-			_walker_blast(Vector3(impact_pt.x, maxf(1.5, impact_pt.y), impact_pt.z), plume_sc, reef or _snow_mode)
+			var plume_sc := 5.2 if _is_quadruped() else (4.2 if _is_atte() else 2.8)
+			_walker_blast(_slam_impact_loc, plume_sc, reef or _snow_mode)
+			_walker_blast(_rd_pos + _rd_basis * Vector3(0.0, 4.0, 8.0 if _is_quadruped() else 2.0), plume_sc * 0.78, false)
+			_spawn_impact_debris(_slam_impact_loc, 5 if _is_mobile else 8, 1.35)
 			if _player_ref != null and is_instance_valid(_player_ref):
-				FlightAudio.play_sfx_3d(global_position, "exp_capital" if _is_heavy_walker() else "exp_fighter", -2.5, 680.0)
+				FlightAudio.play_sfx_3d(global_position, "exp_capital" if _is_heavy_walker() else "exp_fighter", -1.5, 820.0)
+				var pd_s := _player_ref.global_position.distance_to(global_position)
+				if pd_s < 460.0 and _player_ref.has_method("add_camera_shake"):
+					_player_ref.call("add_camera_shake", clampf((1.0 - pd_s / 460.0) * (0.65 if _is_heavy_walker() else 0.35), 0.12, 0.65))
 
 		# 4. Damping (light in air, firmer once multiple hull points rest on terrain)
 		var damp_lin := exp(-(2.4 if contact_cnt >= 2 else 0.28) * h)
@@ -1711,6 +1782,173 @@ func _find_combat_target() -> Dictionary:
 			found = true
 	return {"found": found, "pos": best_pos, "head_y": head_y}
 
+func _char_walker_hull() -> void:
+	if _hull_charred or _model_root == null:
+		return
+	_hull_charred = true
+	var stk: Array[Node] = [_model_root]
+	while not stk.is_empty():
+		var cur: Node = stk.pop_back()
+		if cur is MeshInstance3D:
+			var mi := cur as MeshInstance3D
+			if mi.mesh != null:
+				for s in range(mi.mesh.get_surface_count()):
+					var mat: Material = mi.get_active_material(s)
+					if mat is StandardMaterial3D:
+						var dup := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
+						dup.albedo_color = dup.albedo_color.darkened(0.52)
+						dup.roughness = maxf(dup.roughness, 0.88)
+						mi.set_surface_override_material(s, dup)
+		for ch in cur.get_children():
+			stk.append(ch)
+
+func _spawn_impact_debris(local_origin: Vector3, count: int, speed_mul: float = 1.0) -> void:
+	if _rig_pivot == null:
+		return
+	if _debris_box_mesh == null:
+		_debris_box_mesh = BoxMesh.new()
+		_debris_box_mesh.size = Vector3(1.0, 0.28, 1.35)
+	if _debris_char_mat == null:
+		_debris_char_mat = StandardMaterial3D.new()
+		_debris_char_mat.albedo_color = Color(0.11, 0.11, 0.12)
+		_debris_char_mat.metallic = 0.62
+		_debris_char_mat.roughness = 0.82
+		_debris_char_mat.emission_enabled = true
+		_debris_char_mat.emission = Color(0.95, 0.34, 0.08)
+		_debris_char_mat.emission_energy_multiplier = 0.12
+	var base_sc := 3.4 if _is_quadruped() else (2.4 if _is_atte() else 1.4)
+	for di in range(count):
+		var mi := MeshInstance3D.new()
+		mi.mesh = _debris_box_mesh
+		mi.material_override = _debris_char_mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.scale = Vector3(
+			base_sc * _rng.randf_range(0.55, 1.35),
+			base_sc * _rng.randf_range(0.45, 1.15),
+			base_sc * _rng.randf_range(0.65, 1.45)
+		)
+		mi.position = local_origin + Vector3(_rng.randf_range(-4.0, 4.0), _rng.randf_range(0.5, 4.5), _rng.randf_range(-4.0, 4.0))
+		mi.rotation = Vector3(_rng.randf() * TAU, _rng.randf() * TAU, _rng.randf() * TAU)
+		_rig_pivot.add_child(mi)
+		var ang_d := _rng.randf() * TAU
+		var h_spd := _rng.randf_range(16.0, 42.0) * speed_mul * (1.25 if _is_heavy_walker() else 0.85)
+		_debris_chunks.append({
+			"node": mi,
+			"vel": Vector3(cos(ang_d) * h_spd, _rng.randf_range(16.0, 36.0) * speed_mul, sin(ang_d) * h_spd),
+			"spin": Vector3(_rng.randf_range(-7.0, 7.0), _rng.randf_range(-7.0, 7.0), _rng.randf_range(-7.0, 7.0)),
+			"age": 0.0,
+			"life": _rng.randf_range(2.6, 4.4),
+		})
+
+func _spawn_wreck_smoke_and_fire() -> void:
+	# Persistent Battlefront-style dark billowing smoke column & smoldering hull fire rising from the downed walker!
+	if _wreck_fx_root != null or _rig_pivot == null or _vfx == null:
+		return
+	_vfx._ensure_vfx_textures()
+	var soot_sh: Shader = _vfx._soot_shader
+	var puff_t: Texture2D = _vfx._puff_tex
+	if soot_sh == null:
+		return
+	_wreck_fx_root = Node3D.new()
+	_wreck_fx_root.name = "WalkerWreckSmokeColumn"
+	_wreck_fx_root.position = Vector3(_rd_pos.x, maxf(3.0, _rd_pos.y), _rd_pos.z)
+	_rig_pivot.add_child(_wreck_fx_root)
+	_wreck_wind_dir = Vector3(_rng.randf_range(-0.32, 0.32), 1.0, _rng.randf_range(-0.42, -0.14)).normalized()
+
+	var sc := 16.0 if _is_quadruped() else (11.5 if _is_atte() else 7.2)
+	var puff_cnt := 4 if _is_mobile else 6
+	for pi in range(puff_cnt):
+		var sn := MeshInstance3D.new()
+		sn.mesh = _vfx._quad_mesh
+		sn.scale = Vector3.ONE * sc
+		var smat := ShaderMaterial.new()
+		smat.shader = soot_sh
+		if puff_t != null:
+			smat.set_shader_parameter("puff_tex", puff_t)
+		smat.set_shader_parameter("ember_col", Color(1.0, 0.44, 0.08))
+		smat.set_shader_parameter("ember_amt", 0.52)
+		smat.set_shader_parameter("opacity", 0.0)
+		sn.material_override = smat
+		sn.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_wreck_fx_root.add_child(sn)
+		_wreck_smoke_nodes.append(sn)
+		_wreck_smoke_mats.append(smat)
+
+	# Glowing pulsing furnace core inside cracked upper armor
+	SquadronCapital._ensure_breach_resources()
+	if SquadronCapital._furnace_shader != null:
+		_wreck_fire_mat = ShaderMaterial.new()
+		_wreck_fire_mat.shader = SquadronCapital._furnace_shader
+		_wreck_fire_mat.set_shader_parameter("pulse_t", 0.0)
+		_wreck_fire_mat.set_shader_parameter("seed", float(_walker_idx) * 2.13 + 0.7)
+		_wreck_fire_mat.set_shader_parameter("gain", 3.4)
+		_wreck_fire_mat.set_shader_parameter("billboard", 1.0)
+		_wreck_fire_node = MeshInstance3D.new()
+		var fq := QuadMesh.new()
+		fq.size = Vector2(sc * 0.92, sc * 0.92)
+		_wreck_fire_node.mesh = fq
+		_wreck_fire_node.position = Vector3(0.0, sc * 0.12, 0.0)
+		_wreck_fire_node.material_override = _wreck_fire_mat
+		_wreck_fire_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_wreck_fx_root.add_child(_wreck_fire_node)
+
+func _update_wreck_fx(dt: float) -> void:
+	# 1. Update flying molten armor debris chunks
+	for di in range(_debris_chunks.size() - 1, -1, -1):
+		var d: Dictionary = _debris_chunks[di]
+		var dn: MeshInstance3D = d["node"] as MeshInstance3D
+		if dn == null or not is_instance_valid(dn):
+			_debris_chunks.remove_at(di)
+			continue
+		var age_d: float = float(d["age"]) + dt
+		d["age"] = age_d
+		if age_d >= float(d["life"]):
+			dn.queue_free()
+			_debris_chunks.remove_at(di)
+			continue
+		var vel_d: Vector3 = d["vel"] as Vector3
+		vel_d.y -= 28.0 * dt
+		dn.position += vel_d * dt
+		if dn.position.y < 0.35:
+			dn.position.y = 0.35
+			vel_d.y = absf(vel_d.y) * 0.32
+			vel_d.x *= 0.62
+			vel_d.z *= 0.62
+		d["vel"] = vel_d
+		var sp_d: Vector3 = d["spin"] as Vector3
+		dn.rotate_x(sp_d.x * dt)
+		dn.rotate_y(sp_d.y * dt)
+		dn.rotate_z(sp_d.z * dt)
+
+	# 2. Delayed Empire-Strikes-Back secondary neck/reactor detonation right after ground slam!
+	if _slam_secondary_t > 0.0:
+		_slam_secondary_t -= dt
+		if _slam_secondary_t <= 0.0:
+			var sec_sc := 5.8 if _is_quadruped() else (4.4 if _is_atte() else 3.0)
+			var neck_off := _rd_pos + _rd_basis * Vector3(0.0, 6.0, 12.0 if _is_quadruped() else 3.0)
+			_walker_blast(neck_off, sec_sc, false)
+
+	# 3. Persistent billowing dark smoke column + flickering hull fire rising from fallen wreck
+	if _wreck_fx_root == null or not is_instance_valid(_wreck_fx_root):
+		return
+	_wreck_fx_t += dt
+	var anchor_h := maxf(2.6, _rd_pos.y * 0.85)
+	_wreck_fx_root.position = Vector3(_rd_pos.x, anchor_h, _rd_pos.z)
+	if _wreck_fire_mat != null:
+		_wreck_fire_mat.set_shader_parameter("pulse_t", _wreck_fx_t)
+	var sc := 16.0 if _is_quadruped() else (11.5 if _is_atte() else 7.2)
+	var cnt := _wreck_smoke_nodes.size()
+	for si in range(cnt):
+		var ph := fposmod(_wreck_fx_t * 0.22 + float(si) / float(maxi(1, cnt)), 1.0)
+		var sn := _wreck_smoke_nodes[si]
+		var sm := _wreck_smoke_mats[si]
+		var rise := lerpf(sc * 0.16, sc * 4.4, ph)
+		var shear := ph * ph * sc * 1.95
+		sn.position = Vector3(_wreck_wind_dir.x * shear, rise, _wreck_wind_dir.z * shear)
+		sn.scale = Vector3.ONE * sc * lerpf(1.15, 3.65, ph)
+		sm.set_shader_parameter("opacity", sin(ph * PI) * 0.84)
+		sm.set_shader_parameter("ember_amt", pow(1.0 - ph, 1.85) * 0.62)
+
 func _walker_blast(local_off: Vector3, scale_v: float, splash_water: bool = false) -> void:
 	if _vfx == null:
 		return
@@ -1719,34 +1957,39 @@ func _walker_blast(local_off: Vector3, scale_v: float, splash_water: bool = fals
 	_vfx.spawn_explosion(wp, scale_v, col, true)
 
 func _update_collapse(dt: float) -> void:
-	var rate := 0.37 if _is_heavy_walker() else 0.52
+	var rate := 0.34 if _is_heavy_walker() else 0.48
 	_collapse_t = minf(1.0, _collapse_t + dt * rate)
 	_step_ragdoll_physics(dt)
+	_update_wreck_fx(dt)
 
 	if _is_quadruped():
 		var sc_y := 0.80 if walker_kind == "atat" else 1.0
-		if _collapse_stage == 0 and _collapse_t >= 0.12:
+		if _collapse_stage == 0 and _collapse_t >= 0.10:
 			_collapse_stage = 1
-			_walker_blast(_rd_pos + _rd_basis * Vector3(0.0, 8.0 * sc_y, 16.0 * sc_y), 3.0)
-		elif _collapse_stage == 1 and _collapse_t >= 0.44:
+			_walker_blast(_rd_pos + _rd_basis * Vector3(0.0, 8.0 * sc_y, 16.0 * sc_y), 3.4)
+		elif _collapse_stage == 1 and _collapse_t >= 0.38:
 			_collapse_stage = 2
-			_walker_blast(_rd_pos + _rd_basis * Vector3(_collapse_dir * 6.0, 2.0 * sc_y, -8.0), 2.8)
-		elif _collapse_stage == 2 and _collapse_t >= 0.86:
+			_walker_blast(_rd_pos + _rd_basis * Vector3(_collapse_dir * 6.0, 2.0 * sc_y, -8.0), 3.2)
+		elif _collapse_stage == 2 and _collapse_t >= 0.82:
 			_collapse_stage = 3
 			var reef := (not _snow_mode) and (_ground_pos.y < _water_y + 0.5)
 			if not _rd_slammed:
-				_walker_blast(Vector3(_rd_pos.x, 4.0, _rd_pos.z), 3.6, reef or _snow_mode)
+				_walker_blast(Vector3(_rd_pos.x, 4.0, _rd_pos.z), 4.6, reef or _snow_mode)
 	else:
-		if _collapse_stage == 0 and _collapse_t >= 0.52:
+		if _collapse_stage == 0 and _collapse_t >= 0.45:
 			_collapse_stage = 1
 			if not _rd_slammed:
-				_walker_blast(Vector3(_rd_pos.x, 3.0, _rd_pos.z), 2.2, (not _snow_mode) and (_ground_pos.y < _water_y + 0.4))
+				_walker_blast(Vector3(_rd_pos.x, 3.0, _rd_pos.z), 2.8, (not _snow_mode) and (_ground_pos.y < _water_y + 0.4))
 
 func _advance_sim(dt: float, allow_combat: bool) -> void:
 	_elapsed += dt
+	_stagger_t = maxf(0.0, _stagger_t - dt)
+	_recoil_t = maxf(0.0, _recoil_t - dt)
 	if not alive:
 		if _collapse_t < 1.0 or _ragdoll_active:
 			_update_collapse(dt)
+		else:
+			_update_wreck_fx(dt)
 		return
 
 	# 1. Waypoint Patrol Navigation
@@ -1800,6 +2043,37 @@ func _advance_sim(dt: float, allow_combat: bool) -> void:
 	position = Vector3(_ground_pos.x, _ground_pos.y + _center_h, _ground_pos.z)
 	rotation = Vector3(0.0, _yaw, 0.0)
 
+	# Terrain-slope alignment (AT-TE & Spiders hug hills; AT-AT/AT-ST pitch gently while legs conform!)
+	if _ground_fn.is_valid() and _rig_pivot != null:
+		var sp_d := 11.5 if _is_heavy_walker() else 5.5
+		var fx_s := sin(_yaw) * sp_d
+		var fz_s := cos(_yaw) * sp_d
+		var rx_s := cos(_yaw) * sp_d
+		var rz_s := -sin(_yaw) * sp_d
+		var yf := _sample_ground(_ground_pos.x + fx_s, _ground_pos.z + fz_s)
+		var yb := _sample_ground(_ground_pos.x - fx_s, _ground_pos.z - fz_s)
+		var yr := _sample_ground(_ground_pos.x + rx_s, _ground_pos.z + rz_s)
+		var yl := _sample_ground(_ground_pos.x - rx_s, _ground_pos.z - rz_s)
+		var slope_k := 0.85 if _is_atte() else (0.76 if _is_spider() else (0.30 if _is_quadruped() else 0.25))
+		var want_sp := clampf(-atan2(yf - yb, sp_d * 2.0) * slope_k, -0.34, 0.34)
+		var want_sr := clampf(atan2(yr - yl, sp_d * 2.0) * slope_k, -0.28, 0.28)
+		var sl_a := clampf(dt * 4.2, 0.0, 1.0)
+		_slope_pitch = lerpf(_slope_pitch, want_sp, sl_a)
+		_slope_roll = lerpf(_slope_roll, want_sr, sl_a)
+		var atte_rec := (-0.045 * clampf(_recoil_t / 0.28, 0.0, 1.0)) if _is_atte() else 0.0
+		_rig_pivot.rotation = Vector3(_slope_pitch + atte_rec, 0.0, _slope_roll)
+
+	# Progressive low-HP battle damage sparks/smoke while wounded walker is still advancing!
+	if hp < max_hp * 0.50 and _vfx != null:
+		_dmg_smoke_cd -= dt
+		if _dmg_smoke_cd <= 0.0:
+			var sev := clampf(1.0 - hp / maxf(1.0, max_hp * 0.50), 0.0, 1.0)
+			_dmg_smoke_cd = lerpf(1.25, 0.42, sev) * (1.5 if _is_mobile else 1.0)
+			var p_near := _player_ref == null or not is_instance_valid(_player_ref) or _player_ref.global_position.distance_squared_to(global_position) < 950.0 * 950.0
+			if p_near:
+				var off_d := Vector3(_rng.randf_range(-4.5, 4.5), _center_h * 0.22, _rng.randf_range(-6.0, 6.0))
+				_vfx.spawn_explosion(global_position + off_d, lerpf(0.65, 1.35, sev), Color(1.0, 0.50, 0.14), false)
+
 	# 2. Stomp footfall audio & snow/dust stomp puffs
 	if _is_quadruped():
 		var stomp_idx := int(floorf((_walk_phase / TAU - ATAT_BEAT_STOMP_U) * 4.0))
@@ -1816,12 +2090,15 @@ func _advance_sim(dt: float, allow_combat: bool) -> void:
 					if bi_f >= 0:
 						var fpos := (_skel.global_transform * _skel.get_bone_global_pose(bi_f)).origin
 						var puff_col := Color(0.86, 0.92, 0.98) if _snow_mode else Color(0.82, 0.78, 0.68)
-						_vfx.spawn_explosion(Vector3(fpos.x, _ground_pos.y + 0.8, fpos.z), 0.72, puff_col, false)
+						_vfx.spawn_explosion(Vector3(fpos.x, _ground_pos.y + 0.8, fpos.z), 0.92, puff_col, false)
 	elif walker_kind == "atst":
 		var prev_step := int(floorf((_walk_phase - dt * 2.55) / PI))
 		var next_step := int(floorf(_walk_phase / PI))
 		if next_step != prev_step and _player_ref != null and is_instance_valid(_player_ref) and _player_ref.global_position.distance_squared_to(global_position) < 340.0 * 340.0:
 			FlightAudio.play_sfx_3d(_ground_pos, "atst_step", -5.5, 340.0)
+			if _vfx != null:
+				var puff_c := Color(0.86, 0.92, 0.98) if _snow_mode else Color(0.80, 0.72, 0.60)
+				_vfx.spawn_explosion(Vector3(_ground_pos.x, _ground_pos.y + 0.5, _ground_pos.z), 0.48, puff_c, false)
 
 	# 3. Head/turret tracking & cannon fire
 	var shield_up := false
@@ -1890,6 +2167,7 @@ func _advance_sim(dt: float, allow_combat: bool) -> void:
 			else:
 				_fire_cd = _rng.randf_range(0.95, 1.65)
 			_flash_t = 0.14
+			_recoil_t = 0.28
 			var tp2: Vector3 = tgt_info["pos"] as Vector3
 			var sides: Array = [0.0] if (_is_atte() or _is_spider()) else [-1.0, 1.0]
 			var bolt_col := Color(0.24, 0.74, 1.0) if _is_atte() else Color(1.0, 0.22, 0.16)
@@ -1963,4 +2241,8 @@ func get_debug_state() -> Dictionary:
 		"fall_push_dir": _fall_push_dir,
 		"ragdoll_tilt_deg": tilt_deg,
 		"ragdoll_up_world": fall_up_w,
+		"slope_pitch": _slope_pitch,
+		"slope_roll": _slope_roll,
+		"hull_charred": _hull_charred,
+		"has_wreck_smoke": _wreck_fx_root != null,
 	}

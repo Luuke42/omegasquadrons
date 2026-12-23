@@ -101,8 +101,56 @@ func _make_sheared_piece(arch: String, ext: float) -> Node3D:
 	p.add_child(fl)
 	return p
 
+func _char_wreck_recursive(node: Node) -> void:
+	if node == null:
+		return
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.mesh != null:
+			for s in range(mi.mesh.get_surface_count()):
+				var mat: Material = mi.get_active_material(s)
+				if mat is StandardMaterial3D:
+					var dup := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
+					if dup.blend_mode == BaseMaterial3D.BLEND_MODE_ADD:
+						dup.albedo_color = Color(1.0, 0.42, 0.08, 0.65)
+					else:
+						dup.albedo_color = dup.albedo_color.darkened(0.68)
+						dup.roughness = 0.90
+						dup.emission_enabled = true
+						dup.emission = Color(1.0, 0.32, 0.06)
+						dup.emission_energy_multiplier = 0.55
+					mi.set_surface_override_material(s, dup)
+	for ch in node.get_children():
+		_char_wreck_recursive(ch)
+
 func spawn_crash(ship_id: String, world_xf: Transform3D, vel: Vector3, vfx: SpaceVFX, in_space: bool = false, floor_y: float = -135.0, is_water: bool = false, max_life_override: float = -1.0) -> Node3D:
 	_ensure_mats()
+	var spec := ShipCatalog.get_ship(ship_id)
+	var ext: float = float(spec.get("extent", 11.0))
+	var arch := get_crash_archetype(ship_id)
+	var side: float = 1.0 if randf() > 0.5 else -1.0
+
+	# In space, lightweight TIEs / interceptors / droids immediately disintegrate into blazing sheared fragments
+	# instead of leaving an intact-looking ship flying straight (prevents players shooting already-dead targets!).
+	if in_space and max_life_override <= 0.0 and arch in ["tie", "razor_interceptor", "droid"]:
+		var frag_cnt: int = 2 if SquadronState.is_mobile_mode() else 3
+		for fi in range(frag_cnt):
+			var piece := _make_sheared_piece(arch, ext * randf_range(0.85, 1.25))
+			add_child(piece)
+			var f_side: float = 1.0 if (fi % 2 == 0) else -1.0
+			var f_dir: Vector3 = (world_xf.basis.x * f_side * randf_range(0.65, 1.15) + world_xf.basis.y * randf_range(-0.65, 0.85) - world_xf.basis.z * randf_range(0.15, 0.65)).normalized()
+			piece.global_position = world_xf.origin + f_dir * (ext * 0.28)
+			piece.global_basis = world_xf.basis
+			_pieces.append({
+				"node": piece,
+				"vel": vel * 0.45 + f_dir * randf_range(34.0, 62.0),
+				"ang": Vector3(randf_range(-8.5, 8.5), randf_range(-9.0, 9.0), randf_range(-11.0, 11.0)),
+				"age": 0.0,
+				"life": randf_range(1.6, 2.5),
+				"gravity": 0.0,
+			})
+		return null
+
 	var max_active: int = 3 if SquadronState.is_mobile_mode() else 6
 	while _active.size() >= max_active:
 		var old: Dictionary = _active.pop_front()
@@ -110,80 +158,80 @@ func spawn_crash(ship_id: String, world_xf: Transform3D, vel: Vector3, vfx: Spac
 		if onode != null and is_instance_valid(onode):
 			onode.queue_free()
 
-	var spec := ShipCatalog.get_ship(ship_id)
-	var ext: float = float(spec.get("extent", 11.0))
-	var arch := get_crash_archetype(ship_id)
-	var side: float = 1.0 if randf() > 0.5 else -1.0
-
 	var root := Node3D.new()
 	root.name = "CrashWreck_" + ship_id
 	add_child(root)
 	root.global_transform = world_xf
 
 	var wreck := ShipCatalog.instantiate_glb(str(spec["glb"]), ext, float(spec.get("rot_y", 180.0)), false, spec)
+	if ShipCatalog.has_method("set_hull_damage_frac"):
+		ShipCatalog.call("set_hull_damage_frac", wreck, 1.0)
+	_char_wreck_recursive(wreck)
 	root.add_child(wreck)
 
-	# Engine & hull burning flame cores
+	# Prominent burning plasma/fire core on the dying hulk so it reads IMMEDIATELY as destroyed!
 	var fire_core := MeshInstance3D.new()
 	var fsm := SphereMesh.new()
-	fsm.radius = maxf(0.85, ext * 0.24)
+	fsm.radius = maxf(1.35, ext * 0.34)
 	fsm.height = fsm.radius * 2.0
 	fire_core.mesh = fsm
 	fire_core.material_override = _spark_mat if arch == "droid" else _flame_mat
-	fire_core.position = Vector3(side * ext * 0.22, ext * 0.08, ext * 0.14)
+	fire_core.position = Vector3(side * ext * 0.16, ext * 0.08, ext * 0.10)
 	fire_core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(fire_core)
 
 	var ang_vel := Vector3.ZERO
 	var corkscrew: float = 0.0
-	var max_life: float = 2.8
+	var max_life: float = 1.35 if in_space else 2.6
 	match arch:
 		"tie":
-			ang_vel = Vector3(0.95, side * 1.45, side * 9.5)
+			ang_vel = Vector3(1.15, side * 1.65, side * 10.5)
 			corkscrew = 24.0 * side
-			max_life = 2.6
+			max_life = 1.15 if in_space else 2.4
 		"snub_sfoil":
-			ang_vel = Vector3(1.15, side * 1.25, side * 5.2)
-			corkscrew = 18.0 * side
-			max_life = 3.0
+			ang_vel = Vector3(1.45, side * 1.55, side * 6.4)
+			corkscrew = 20.0 * side
+			max_life = 1.25 if in_space else 2.8
 		"nacelle_bomber":
-			ang_vel = Vector3(0.85, side * 2.4, side * 3.8)
-			corkscrew = 14.0 * side
-			max_life = 3.2
+			ang_vel = Vector3(1.05, side * 2.5, side * 4.4)
+			corkscrew = 15.0 * side
+			max_life = 1.45 if in_space else 3.0
 		"razor_interceptor":
-			ang_vel = Vector3(1.45, side * 1.65, side * 11.0)
+			ang_vel = Vector3(1.65, side * 1.85, side * 12.0)
 			corkscrew = 28.0 * side
-			max_life = 2.4
+			max_life = 1.10 if in_space else 2.2
 		"droid":
-			ang_vel = Vector3(4.2 * side, -3.8 * side, 6.4 * side)
-			corkscrew = 16.0 * side
-			max_life = 2.5
+			ang_vel = Vector3(4.6 * side, -4.2 * side, 7.2 * side)
+			corkscrew = 18.0 * side
+			max_life = 1.10 if in_space else 2.3
 		_:
-			ang_vel = Vector3(0.55, side * 0.72, side * 1.8)
-			corkscrew = 8.0 * side
-			max_life = 3.8
+			ang_vel = Vector3(0.75, side * 0.95, side * 2.4)
+			corkscrew = 9.0 * side
+			max_life = 1.75 if in_space else 3.4
 	if max_life_override > 0.0:
 		max_life = max_life_override
 
-	# Spawn sheared wing / engine nacelle / hull fragment tumbling away
-	var piece := _make_sheared_piece(arch, ext)
-	add_child(piece)
-	piece.global_position = world_xf.origin + world_xf.basis.x * (side * ext * 0.35)
-	piece.global_basis = world_xf.basis
-	_pieces.append({
-		"node": piece,
-		"vel": vel * 0.72 + world_xf.basis.x * (side * 28.0) + Vector3(0.0, randf_range(6.0, 18.0), 0.0),
-		"ang": Vector3(randf_range(-5.5, 5.5), randf_range(-6.0, 6.0), randf_range(-8.0, 8.0)),
-		"age": 0.0,
-		"life": max_life + 1.2,
-		"gravity": 0.0 if in_space else 18.0,
-	})
+	# Spawn 2 sheared wing / engine nacelle / hull fragments tumbling away
+	for pi in range(2):
+		var piece := _make_sheared_piece(arch, ext)
+		add_child(piece)
+		var ps: float = side if pi == 0 else -side
+		piece.global_position = world_xf.origin + world_xf.basis.x * (ps * ext * 0.35)
+		piece.global_basis = world_xf.basis
+		_pieces.append({
+			"node": piece,
+			"vel": vel * 0.62 + world_xf.basis.x * (ps * randf_range(26.0, 44.0)) + Vector3(0.0, randf_range(6.0, 18.0), 0.0),
+			"ang": Vector3(randf_range(-6.5, 6.5), randf_range(-7.0, 7.0), randf_range(-9.0, 9.0)),
+			"age": 0.0,
+			"life": max_life + 1.2,
+			"gravity": 0.0 if in_space else 18.0,
+		})
 
 	_active.append({
 		"node": root,
 		"fire": fire_core,
 		"arch": arch,
-		"vel": vel if vel.length() > 10.0 else (-world_xf.basis.z * 78.0),
+		"vel": (vel * 0.72) if vel.length() > 10.0 else (-world_xf.basis.z * 64.0),
 		"ang": ang_vel,
 		"cork": corkscrew,
 		"gravity": 0.0 if in_space else 26.0,
@@ -191,8 +239,8 @@ func spawn_crash(ship_id: String, world_xf: Transform3D, vel: Vector3, vfx: Spac
 		"is_water": is_water,
 		"age": 0.0,
 		"max_life": max_life,
-		"smoke_cd": 0.05,
-		"sub_cd": 0.52 if arch == "asymmetric_heavy" else 0.78,
+		"smoke_cd": 0.03,
+		"sub_cd": 0.36 if in_space else (0.52 if arch == "asymmetric_heavy" else 0.72),
 		"vfx": vfx,
 		"ext": ext,
 	})
