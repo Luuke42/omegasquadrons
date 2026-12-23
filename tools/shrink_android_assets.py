@@ -506,7 +506,7 @@ HERO_PLAYABLE_SHIP_GLBS = {
     "nantex.glb", "belbullab22.glb", "scimitar.glb", "btlb_ywing.glb",
     "sentinel_shuttle.glb", "cis-shuttle.glb", "fo_tie.glb", "fo_tie_interceptor.glb",
     "fo_tie_sf.glb", "t6_shuttle.glb", "tie_interceptor_royal.glb",
-    "xwing_t70_poe.glb", "xwing_t70_blue.glb",
+    "xwing_t70_poe.glb", "xwing_t70_blue.glb", "xwing_t70_orange.glb",
 }
 
 HERO_CAPITAL_GLBS = {

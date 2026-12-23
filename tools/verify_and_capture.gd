@@ -1423,7 +1423,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 
 	# 17. v0.10.0 / v0.11.0 / v0.17.0 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.22.1\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.22.2\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -3043,7 +3043,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	if upd30 != null and upd30.get_script() is GDScript:
 		upd_fb30 = str((upd30.get_script() as GDScript).get_script_constant_map().get("FALLBACK_VERSION", ""))
 	var th30: Array = cat.get("THEATERS")
-	if str(st.get("app_version")) != "0.22.1" or upd_fb30 != "0.22.1" or all_ships.size() != 80 or th30.size() != 26 or ost_count != 15:
+	if str(st.get("app_version")) != "0.22.2" or upd_fb30 != "0.22.2" or all_ships.size() != 81 or th30.size() != 26 or ost_count != 15:
 		push_error("SELFTEST: v0190 release integrity mismatch (app_ver=%s upd_fb=%s ships=%d theaters=%d classical=%d)" % [
 			str(st.get("app_version")), upd_fb30, all_ships.size(), th30.size(), ost_count
 		])
@@ -4003,7 +4003,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		"EngineGlow_2": "WingBottomLeft",
 		"EngineGlow_3": "WingBottomRight",
 	}
-	for xsid347 in ["xwing", "xwing_t70", "xwing_t70_blue", "xj_wing"]:
+	for xsid347 in ["xwing", "xwing_t70", "xwing_t70_blue", "xwing_t70_orange", "xj_wing"]:
 		var xsp347: Dictionary = all_ships.get(xsid347, {}) as Dictionary
 		if xsp347.is_empty():
 			push_error("SELFTEST: v0174 missing ship spec for %s" % xsid347)
@@ -4757,8 +4757,8 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 				ok = false
 		tested_eg3410 += 1
 		snode3410.queue_free()
-	if tested_eg3410 != 80:
-		push_error("SELFTEST: v0177 expected 80 ships tested for engine glow, got %d" % tested_eg3410)
+	if tested_eg3410 != 81:
+		push_error("SELFTEST: v0177 expected 81 ships tested for engine glow, got %d" % tested_eg3410)
 		ok = false
 	for pair3410 in [["eta2_anakin", "eta2_mace"], ["eta2_obiwan", "eta2_ahsoka"], ["eta2_obiwan", "eta2_mustafar"], ["eta2_obiwan", "eta2_utapau"], ["vulture", "vulture_tpm"]]:
 		var sa3410: Dictionary = all_ships[pair3410[0]] as Dictionary
@@ -5600,10 +5600,11 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	await process_frame
 	await process_frame
 
-	# 42.3 Poe Dameron Black One (Hero) + Resistance Blue-Grey T-70 X-Wing (Non-Hero) GLBs (2K PBR liveries + 4 S-foils + AstromechDome + CanopyGlass)
+	# 42.3 Sequel T-70 X-Wings in 3 Liveries: Poe Black One (Hero) + Blue-Grey (Non-Hero) + White-Orange TROS (Non-Hero)
 	for t70_cfg42 in [
 		{"id": "xwing_t70", "glb": "res://assets/og/xwing_t70_poe.glb", "hero": true},
 		{"id": "xwing_t70_blue", "glb": "res://assets/og/xwing_t70_blue.glb", "hero": false},
+		{"id": "xwing_t70_orange", "glb": "res://assets/og/xwing_t70_orange.glb", "hero": false},
 	]:
 		var t70_id42: String = str(t70_cfg42["id"])
 		var t70_want_glb: String = str(t70_cfg42["glb"])

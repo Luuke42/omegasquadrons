@@ -478,7 +478,7 @@ func _validate_p2_ship_for_theater(save_if_changed: bool = true) -> String:
 
 func _short_ship_label(sid: String) -> String:
 	var sp: Dictionary = ShipCatalog.get_ship(sid)
-	return str(sp.get("name", sid)).replace("Mandalorian ", "").replace("T-65B ", "").replace("BTL-A4 ", "").replace("RZ-1 ", "").replace("A/SF-01 ", "").replace("UT-60D ", "").replace("Alpha-3 ", "").replace("TIE/ln ", "TIE ").replace("TIE/in ", "TIE ").replace("TIE/sa ", "TIE ").replace("TIE/d ", "TIE ").replace("TIE/ph ", "TIE ").replace("TIE/x1 ", "TIE ").replace("Black One T-70 ", "Black One ").replace("Resistance T-70 ", "T-70 ")
+	return str(sp.get("name", sid)).replace("Mandalorian ", "").replace("T-65B ", "").replace("BTL-A4 ", "").replace("RZ-1 ", "").replace("A/SF-01 ", "").replace("UT-60D ", "").replace("Alpha-3 ", "").replace("TIE/ln ", "TIE ").replace("TIE/in ", "TIE ").replace("TIE/sa ", "TIE ").replace("TIE/d ", "TIE ").replace("TIE/ph ", "TIE ").replace("TIE/x1 ", "TIE ").replace("Black One T-70 ", "Black One ").replace("Resistance Orange T-70 ", "T-70 Orange ").replace("Resistance T-70 ", "T-70 ")
 
 func _build_hangar_stage() -> void:
 	_world_env = WorldEnvironment.new()
@@ -5028,7 +5028,7 @@ func _build_credits_dialog() -> void:
 		["Munificent-Class Frigate & Vulture Droid", "A308 Digital / lolqeeeeeeeeee (Sketchfab)", "CC BY 4.0"],
 		["N-1 Naboo Starfighter & Royal Cruiser", "Fate of the Galaxy / OpenGalaxy Community", "Community Fan Mod (Non-Commercial)"],
 		["Night on Bald Mountain (Modest Mussorgsky)", "Public Domain Orchestral Archive", "Public Domain / CC0"],
-		["Poe Dameron Black One & Resistance T-70 X-Wing", "Sketchfab Community / Blender AAA Remaster", "CC BY 4.0"],
+		["Poe Dameron Black One & Resistance T-70 X-Wings (3 Liveries)", "Sketchfab Community / Blender AAA Remaster", "CC BY 4.0"],
 		["Rhapsody on a Theme of Paganini (Rachmaninoff)", "Public Domain Orchestral Archive", "Public Domain / CC0"],
 		["Scarif Citadel, Shield Gate & Archipelago", "Omega Squadrons / Blender AAA Custom", "GNU AGPL-3.0"],
 		["Scheherazade: IV. Festival at Baghdad", "Nikolai Rimsky-Korsakov / PD Archive", "Public Domain / CC0"],
