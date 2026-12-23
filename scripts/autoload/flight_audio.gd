@@ -330,6 +330,12 @@ func _ready() -> void:
 		add_child(p)
 		_pool.append(p)
 
+	# Pre-warm core impact/explosion SFX so the first hit never hitches on disk/audio decode
+	for warm_kind in ["shield_hit", "hull_hit", "exp_fighter", "shield_break", "warn"]:
+		var warm_paths: Array = SFX_MAP.get(warm_kind, [])
+		for wp in warm_paths:
+			_load_stream(str(wp))
+
 func _load_stream(path: String) -> AudioStream:
 	if path.is_empty():
 		return null

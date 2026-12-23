@@ -29,6 +29,7 @@ var _vr_muzzle_light: OmniLight3D = null
 var _vr_alert_light: OmniLight3D = null
 var _vr_muzzle_flash: float = 0.0
 var _vr_alert_flash: float = 0.0
+var _vr_alert_smooth: float = 0.0
 var _vr_muzzle_col: Color = Color(1.0, 0.28, 0.22)
 var _vr_alert_col: Color = Color(0.24, 0.88, 1.0)
 
@@ -364,13 +365,17 @@ func _process(delta: float) -> void:
 	if _vr_muzzle_flash > 0.001:
 		_vr_muzzle_flash = maxf(0.0, _vr_muzzle_flash - delta * 8.5)
 	if _vr_alert_flash > 0.001:
-		_vr_alert_flash = maxf(0.0, _vr_alert_flash - delta * 4.2)
+		_vr_alert_flash *= exp(-4.4 * delta)
+		if _vr_alert_flash < 0.001:
+			_vr_alert_flash = 0.0
+	var vr_a_rate: float = 22.0 if _vr_alert_flash > _vr_alert_smooth else 5.5
+	_vr_alert_smooth = lerpf(_vr_alert_smooth, _vr_alert_flash, 1.0 - exp(-vr_a_rate * delta))
 	if _vr_muzzle_light != null:
 		_vr_muzzle_light.light_color = _vr_muzzle_col
 		_vr_muzzle_light.light_energy = _vr_muzzle_flash * 7.0
 	if _vr_alert_light != null:
 		_vr_alert_light.light_color = _vr_alert_col
-		_vr_alert_light.light_energy = _vr_alert_flash * 4.0
+		_vr_alert_light.light_energy = _vr_alert_smooth * 3.8
 
 func _update_arc(arr: Array[StandardMaterial3D], frac: float, lit_col: Color, dim_col: Color, lit_e: float) -> void:
 	var n: int = arr.size()

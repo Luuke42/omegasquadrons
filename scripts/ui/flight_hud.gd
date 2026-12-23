@@ -59,6 +59,8 @@ var _aim_stick: Vector2 = Vector2.ZERO
 var _hit_confirm_t: float = 0.0
 var _kill_confirm_t: float = 0.0
 var _dmg_flash_t: float = 0.0
+var _dmg_flash_cur: float = 0.0
+var _dmg_flash_shield: bool = false
 var _emp_static_t: float = 0.0
 var _time: float = 0.0
 var _alt_text: String = ""
@@ -1603,8 +1605,9 @@ func notify_kill_confirm() -> void:
 	_kill_confirm_t = 0.44
 	_hit_confirm_t = maxf(_hit_confirm_t, 0.24)
 
-func notify_damage() -> void:
-	_dmg_flash_t = 0.36
+func notify_damage(shield_only: bool = false) -> void:
+	_dmg_flash_t = 0.42
+	_dmg_flash_shield = shield_only
 
 func trigger_emp_static(dur: float = 1.1) -> void:
 	_emp_static_t = maxf(_emp_static_t, dur)
@@ -1647,6 +1650,12 @@ func _process(delta: float) -> void:
 	_hit_confirm_t = maxf(0.0, _hit_confirm_t - delta)
 	_kill_confirm_t = maxf(0.0, _kill_confirm_t - delta)
 	_dmg_flash_t = maxf(0.0, _dmg_flash_t - delta)
+	var dmg_tgt: float = clampf(_dmg_flash_t / 0.42, 0.0, 1.0)
+	dmg_tgt = dmg_tgt * dmg_tgt
+	var dmg_rate: float = 22.0 if dmg_tgt > _dmg_flash_cur else 6.8
+	_dmg_flash_cur = lerpf(_dmg_flash_cur, dmg_tgt, 1.0 - exp(-dmg_rate * delta))
+	if _dmg_flash_cur < 0.002 and _dmg_flash_t <= 0.0:
+		_dmg_flash_cur = 0.0
 	_emp_static_t = maxf(0.0, _emp_static_t - delta)
 	_notice_t = maxf(0.0, _notice_t - delta)
 	if _paused and _pause_fullscreen_btn != null:
@@ -1833,14 +1842,25 @@ class _Order42Canvas extends Control:
 		var cx := w * 0.5
 		var cy := h * 0.5
 
-		# Directional red damage edge flash vignette
-		if hud._dmg_flash_t > 0.0:
-			var dk := clampf(hud._dmg_flash_t / 0.36, 0.0, 1.0)
-			var fc := Color(1.0, 0.14, 0.10, dk * 0.28)
-			draw_rect(Rect2(0, 0, w, 18.0 + dk * 22.0), fc, true)
-			draw_rect(Rect2(0, h - 18.0 - dk * 22.0, w, 18.0 + dk * 22.0), fc, true)
-			draw_rect(Rect2(0, 0, 18.0 + dk * 28.0, h), fc, true)
-			draw_rect(Rect2(w - 18.0 - dk * 28.0, 0, 18.0 + dk * 28.0, h), fc, true)
+		# Smooth feathered edge vignette pulse (soft attack + ease-out, cyan on shield soak / crimson on hull hit)
+		if hud._dmg_flash_cur > 0.003:
+			var dk := clampf(hud._dmg_flash_cur, 0.0, 1.0)
+			var base_col := Color(0.24, 0.78, 1.0, 1.0) if hud._dmg_flash_shield else Color(1.0, 0.16, 0.12, 1.0)
+			var max_a: float = (0.14 if hud._dmg_flash_shield else 0.22) * dk
+			var band_w: float = 14.0 + dk * 28.0
+			for bi in range(4):
+				var t0: float = float(bi) / 4.0
+				var t1: float = float(bi + 1) / 4.0
+				var bw_in: float = band_w * t0
+				var bw_out: float = band_w * t1
+				var thick: float = bw_out - bw_in
+				var band_a: float = max_a * pow(1.0 - t0, 1.85)
+				var fc := Color(base_col.r, base_col.g, base_col.b, band_a)
+				# Top & bottom strips clipped inside left/right strips so corners never double-stack
+				draw_rect(Rect2(bw_in, bw_in, maxf(0.0, w - bw_in * 2.0), thick), fc, true)
+				draw_rect(Rect2(bw_in, h - bw_out, maxf(0.0, w - bw_in * 2.0), thick), fc, true)
+				draw_rect(Rect2(bw_in, bw_out, thick, maxf(0.0, h - bw_out * 2.0)), fc, true)
+				draw_rect(Rect2(w - bw_out, bw_out, thick, maxf(0.0, h - bw_out * 2.0)), fc, true)
 
 		# Brief blue-white lightning EMP scanline interference
 		if hud._emp_static_t > 0.0:

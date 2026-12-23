@@ -751,7 +751,7 @@ func _ready() -> void:
 	_apply_theater_map_bounds(_player, tid_m, flr_y_t)
 	_player.set_atmo_bank_enabled(not is_orb_t)
 	_player.await_external_respawn = (not SquadronState.explorer_mode)
-	_player.player_damaged.connect(func(_d: float): _hud.notify_damage())
+	_player.player_damaged.connect(func(d: float): _hud.notify_damage(d <= 0.0))
 	_player.player_destroyed.connect(_on_player_destroyed)
 	_player.respawn_choice_needed.connect(_on_player_respawn_choice_needed)
 	_player.hud_notice.connect(func(msg: String, col: Color, dur: float): _hud.show_notice(msg, col, dur))
@@ -925,8 +925,8 @@ func _setup_splitscreen_player2_and_viewports(tid_m: String) -> void:
 	var flr_y_p2: float = -175.0 if (tid_m == "kamino" or tid_m == "mon_cala") else (-171.0 if tid_m == "scarif" else (-14.0 if tid_m == "death_star" else (-132.0 if tid_m == "mandalore" else -135.0)))
 	_apply_theater_map_bounds(_player2, tid_m, flr_y_p2)
 	_player2.set_atmo_bank_enabled(not bool(_theater.get("orbital", false)))
-	_player2.player_damaged.connect(func(_d: float):
-		if _hud2 != null: _hud2.notify_damage()
+	_player2.player_damaged.connect(func(d: float):
+		if _hud2 != null: _hud2.notify_damage(d <= 0.0)
 	)
 	_player2.player_destroyed.connect(func():
 		if not SquadronState.explorer_mode:

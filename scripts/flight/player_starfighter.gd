@@ -124,7 +124,14 @@ var _chase_back: float = 16.0
 var _chase_height: float = 3.0
 var _chase_side: float = 0.0
 var _shake_mag: float = 0.0
+var _shake_smooth: float = 0.0
 var _shake_time: float = 0.0
+var _hit_spring_pos: Vector3 = Vector3.ZERO
+var _hit_spring_vel: Vector3 = Vector3.ZERO
+var _hit_roll_pos: float = 0.0
+var _hit_roll_vel: float = 0.0
+var _hit_dir_toggle: float = 1.0
+var _hit_sfx_cd: float = 0.0
 var _fov_punch: float = 0.0
 var _smoke_cd: float = 0.0
 var _collision_cd: float = 0.0
@@ -144,6 +151,7 @@ var _ck_alert_light: OmniLight3D = null
 var _ck_muzzle_flash: float = 0.0
 var _ck_muzzle_col: Color = Color(1.0, 0.24, 0.18)
 var _ck_alert_flash: float = 0.0
+var _ck_alert_smooth: float = 0.0
 var _ck_alert_col: Color = Color(0.24, 0.88, 1.0)
 var _cached_sun_light: DirectionalLight3D = null
 var _cached_world_env: WorldEnvironment = null
@@ -2240,7 +2248,18 @@ func set_paused(p: bool) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 func add_camera_shake(amount: float) -> void:
-	_shake_mag = minf(1.0, maxf(_shake_mag, amount))
+	var clamped: float = clampf(amount, 0.0, 1.0)
+	if clamped <= 0.001:
+		return
+	var delta_imp: float = clampf(clamped - _shake_mag * 0.45, 0.05, 0.68)
+	_shake_mag = minf(1.0, maxf(_shake_mag, clamped))
+	_hit_dir_toggle = -_hit_dir_toggle
+	var side_s: float = _hit_dir_toggle * (0.72 + 0.28 * sin(_elapsed * 7.3))
+	var vert_s: float = -0.52 + 0.34 * cos(_elapsed * 5.9)
+	# Smooth velocity-only spring impulse: zero frame-1 position snap/twitch
+	_hit_spring_vel += Vector3(side_s * 1.40, vert_s * 1.05, 0.90) * delta_imp
+	_hit_spring_vel = _hit_spring_vel.limit_length(2.2)
+	_hit_roll_vel = clampf(_hit_roll_vel + side_s * delta_imp * 0.40, -0.48, 0.48)
 
 func punch_fov(deg: float) -> void:
 	_fov_punch = clampf(_fov_punch + deg, -5.0, 8.0)
@@ -2497,8 +2516,13 @@ const COCKPIT_GLASS_LIFT_Y: float = 0.012
 func _apply_cockpit_camera_now() -> void:
 	if camera == null:
 		return
-	var ck_off := Vector3(_cockpit_sway_x * 0.25, COCKPIT_GLASS_LIFT_Y + _cockpit_sway_y * 0.25, COCKPIT_GLASS_FORWARD_Z + _recoil * 0.05)
-	var ck_basis := Basis.from_euler(Vector3(_cockpit_sway_y, _cockpit_sway_x, _cockpit_sway_roll))
+	var ck_rumble: float = _shake_smooth * _shake_smooth
+	var ck_shk_x: float = clampf(_hit_spring_pos.x * 0.020 + ck_rumble * 0.0045 * sin(_shake_time), -0.026, 0.026)
+	var ck_shk_y: float = clampf(_hit_spring_pos.y * 0.016 + ck_rumble * 0.0038 * cos(_shake_time * 0.87 + 0.5), -0.020, 0.020)
+	var ck_shk_z: float = clampf(_hit_spring_pos.z * 0.015, -0.016, 0.022)
+	var ck_shk_roll: float = clampf(_hit_roll_pos * 0.32 + ck_rumble * 0.006 * sin(_shake_time * 0.74), -0.020, 0.020)
+	var ck_off := Vector3(_cockpit_sway_x * 0.25 + ck_shk_x, COCKPIT_GLASS_LIFT_Y + _cockpit_sway_y * 0.25 + ck_shk_y, COCKPIT_GLASS_FORWARD_Z + _recoil * 0.05 + ck_shk_z)
+	var ck_basis := Basis.from_euler(Vector3(_cockpit_sway_y + ck_shk_y * 0.55, _cockpit_sway_x - ck_shk_x * 0.45, _cockpit_sway_roll + ck_shk_roll))
 	camera.global_transform = global_transform * Transform3D(ck_basis, ck_off)
 
 func _build_look_xf(eye: Vector3, target: Vector3, up_vec: Vector3) -> Transform3D:
@@ -2617,18 +2641,23 @@ func apply_damage(dmg: float) -> void:
 		return
 	_shield_regen_delay = 3.2
 	var shield_hit := false
+	var can_sfx: bool = (_hit_sfx_cd <= 0.0)
 	if shield > 0.0:
 		var absorb := minf(shield, dmg)
 		shield -= absorb
 		dmg -= absorb
 		shield_hit = true
-		FlightAudio.play_sfx("shield_hit", -10.5)
-		add_camera_shake(0.24)
+		if can_sfx:
+			FlightAudio.play_sfx("shield_hit", -10.5)
+			_hit_sfx_cd = 0.09
+		add_camera_shake(0.18)
 	if dmg > 0.0:
 		hull -= dmg
 		_sync_hull_damage_visual(false)
-		FlightAudio.play_sfx("hull_hit", -10.0)
-		add_camera_shake(0.45)
+		if can_sfx:
+			FlightAudio.play_sfx("hull_hit", -10.0)
+			_hit_sfx_cd = 0.09
+		add_camera_shake(0.34)
 	_ck_alert_flash = 1.0
 	_ck_alert_col = Color(0.24, 0.88, 1.0) if (dmg <= 0.0 and shield_hit) else Color(1.0, 0.18, 0.14)
 	if vr_rig != null:
@@ -2883,6 +2912,14 @@ func _do_respawn() -> void:
 	_orbit_local_init = false
 	_cam_blend_t = 1.0
 	_shake_mag = 0.0
+	_shake_smooth = 0.0
+	_hit_spring_pos = Vector3.ZERO
+	_hit_spring_vel = Vector3.ZERO
+	_hit_roll_pos = 0.0
+	_hit_roll_vel = 0.0
+	_hit_sfx_cd = 0.0
+	_ck_alert_flash = 0.0
+	_ck_alert_smooth = 0.0
 	_fov_punch = 0.0
 	_recoil = 0.0
 	_bank_vis = 0.0
@@ -3109,11 +3146,39 @@ func _process(raw_delta: float) -> void:
 	if spawn_invuln_t > 0.0:
 		spawn_invuln_t = maxf(0.0, spawn_invuln_t - delta)
 	_fov_punch = lerpf(_fov_punch, 0.0, 1.0 - exp(-9.0 * delta))
-	if _shake_mag > 0.002:
-		_shake_time += delta * 36.0
-		_shake_mag = maxf(0.0, _shake_mag - delta * 2.2)
-	else:
-		_shake_mag = 0.0
+	if _hit_sfx_cd > 0.0:
+		_hit_sfx_cd = maxf(0.0, _hit_sfx_cd - delta)
+	# Smooth low-frequency trauma envelope + critically-damped hit spring (zero frame-1 twitch)
+	var buzz_shake_p := (0.045 if _buzz_droids.size() > 0 else 0.0)
+	var env_shake_p := _atmo_reentry * 0.14 + _atmo_turb * 0.08 + buzz_shake_p
+	if _shake_mag > 0.001:
+		_shake_mag *= exp(-3.4 * delta)
+		if _shake_mag < 0.001:
+			_shake_mag = 0.0
+	var eff_shake_p := maxf(_shake_mag, env_shake_p)
+	var shk_rate: float = 14.0 if eff_shake_p > _shake_smooth else 6.2
+	_shake_smooth = lerpf(_shake_smooth, eff_shake_p, 1.0 - exp(-shk_rate * delta))
+	if _shake_smooth < 0.0005 and eff_shake_p <= 0.0:
+		_shake_smooth = 0.0
+	if _shake_smooth > 0.0005 or _hit_spring_pos.length_squared() > 0.000001 or _hit_spring_vel.length_squared() > 0.000001 or absf(_hit_roll_pos) > 0.0001 or absf(_hit_roll_vel) > 0.0001:
+		_shake_time += delta * 11.5
+		var sub_n: int = 2 if delta > 0.02 else 1
+		var sub_dt: float = delta / float(sub_n)
+		var sp_k: float = 110.25
+		var sp_c: float = 16.38
+		for _si in range(sub_n):
+			var sp_acc: Vector3 = -sp_k * _hit_spring_pos - sp_c * _hit_spring_vel
+			_hit_spring_vel += sp_acc * sub_dt
+			_hit_spring_pos += _hit_spring_vel * sub_dt
+			var r_acc: float = -sp_k * _hit_roll_pos - sp_c * _hit_roll_vel
+			_hit_roll_vel += r_acc * sub_dt
+			_hit_roll_pos += _hit_roll_vel * sub_dt
+		if _hit_spring_pos.length_squared() < 0.000001 and _hit_spring_vel.length_squared() < 0.000001:
+			_hit_spring_pos = Vector3.ZERO
+			_hit_spring_vel = Vector3.ZERO
+		if absf(_hit_roll_pos) < 0.0001 and absf(_hit_roll_vel) < 0.0001:
+			_hit_roll_pos = 0.0
+			_hit_roll_vel = 0.0
 
 	if not alive:
 		respawn_timer -= delta
@@ -3138,7 +3203,11 @@ func _process(raw_delta: float) -> void:
 	if _ck_muzzle_flash > 0.001:
 		_ck_muzzle_flash = maxf(0.0, _ck_muzzle_flash - delta * 8.5)
 	if _ck_alert_flash > 0.001:
-		_ck_alert_flash = maxf(0.0, _ck_alert_flash - delta * 4.2)
+		_ck_alert_flash *= exp(-4.4 * delta)
+		if _ck_alert_flash < 0.001:
+			_ck_alert_flash = 0.0
+	var ck_a_rate: float = 22.0 if _ck_alert_flash > _ck_alert_smooth else 5.5
+	_ck_alert_smooth = lerpf(_ck_alert_smooth, _ck_alert_flash, 1.0 - exp(-ck_a_rate * delta))
 	var show_ck_l: bool = (cam_mode == 2 and _desktop_cockpit != null and _desktop_cockpit.visible)
 	if _ck_dash_light != null:
 		_ck_dash_light.visible = show_ck_l
@@ -3149,7 +3218,7 @@ func _process(raw_delta: float) -> void:
 	if _ck_alert_light != null:
 		_ck_alert_light.visible = show_ck_l
 		_ck_alert_light.light_color = _ck_alert_col
-		_ck_alert_light.light_energy = _ck_alert_flash * 4.2
+		_ck_alert_light.light_energy = _ck_alert_smooth * 3.8
 	if show_ck_l:
 		_sync_curved_cockpit_glass(_desktop_cockpit)
 	if vr_rig != null and is_instance_valid(vr_rig):
@@ -3630,12 +3699,13 @@ func _process(raw_delta: float) -> void:
 				var ship_up := global_transform.basis.y
 				var ship_right := global_transform.basis.x
 				var boost_k := 1.0 if boost_t > 0.0 else 0.0
-				var buzz_shake := (0.045 if _buzz_droids.size() > 0 else 0.0)
-				var env_shake := _atmo_reentry * 0.14 + _atmo_turb * 0.08 + buzz_shake
-				var eff_shake := maxf(_shake_mag, env_shake)
-				var shk_amp := eff_shake * eff_shake * _extent * 0.08
-				var shk_vec := Vector3(sin(_elapsed * 43.0 + _shake_time) * shk_amp, cos(_elapsed * 51.0 + _shake_time) * shk_amp, 0.0)
-				var shk_roll := eff_shake * 0.022 * sin(_shake_time * 0.9 + _elapsed * 18.0)
+				var rumble_amp: float = _shake_smooth * _shake_smooth * _extent * 0.042
+				var rumble_x: float = (sin(_shake_time) * 0.65 + sin(_shake_time * 1.61 + 1.1) * 0.35) * rumble_amp
+				var rumble_y: float = (cos(_shake_time * 0.87 + 0.5) * 0.65 + cos(_shake_time * 1.43 + 2.3) * 0.35) * rumble_amp
+				var local_shk_x: float = _hit_spring_pos.x * (_extent * 0.13) + rumble_x
+				var local_shk_y: float = _hit_spring_pos.y * (_extent * 0.13) + rumble_y
+				var local_shk_z: float = _hit_spring_pos.z * (_extent * 0.09)
+				var shk_roll: float = clampf(_hit_roll_pos * 0.72 + _shake_smooth * _shake_smooth * 0.014 * sin(_shake_time * 0.74), -0.045, 0.045)
 
 				var target_xf := Transform3D.IDENTITY
 				var target_fov: float = 64.0
@@ -3720,6 +3790,7 @@ func _process(raw_delta: float) -> void:
 						var force_fov_ch: float = 4.0 if _force_reflex_t > 0.0 else 0.0
 						target_fov = (40.0 if is_zoom else (76.0 if boost_k > 0.5 else 64.0)) + _atmo_reentry * 7.5 + _atmo_turb * 3.0 + force_fov_ch + _fov_punch
 					fov_rate = 10.5 if is_zoom else 5.8
+					var shk_vec: Vector3 = ship_right * local_shk_x + _chase_up * local_shk_y - _chase_fwd * local_shk_z
 					var cam_pos: Vector3 = global_position - _chase_fwd * _chase_back + _chase_up * _chase_height + ship_right * _chase_side + shk_vec
 					var look_dist: float = _extent * (2.8 if _vulture_walking else 5.2)
 					var look_up_h: float = _extent * (0.22 if _vulture_walking else p_look_up)

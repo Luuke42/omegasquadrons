@@ -640,10 +640,10 @@ func _ready() -> void:
 	_prestage_smooth_frames = 0
 	_battle_unfrozen_for_exit = false
 	_set_stage_visuals_loading()
-	# Smooth dissolve from hangar exit flash straight into calm deep-space starfield & planet
+	# Smooth dissolve from pure black hangar exit straight into calm deep-space starfield & planet
 	if SquadronState.has_method("begin_scene_fade") and SquadronState.has_method("fade_out_scene_overlay"):
-		SquadronState.begin_scene_fade(Color(0.88, 0.95, 1.0), 0.78)
-		SquadronState.fade_out_scene_overlay(0.24)
+		SquadronState.begin_scene_fade(Color(0.0, 0.0, 0.0), 1.0)
+		SquadronState.fade_out_scene_overlay(0.32)
 	_begin_threaded_load()
 
 func _exit_tree() -> void:

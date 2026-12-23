@@ -539,12 +539,12 @@ func _build_hangar_stage() -> void:
 	_cam_target_look = _hangar_ext_cam_look
 	_cam_target_fov = _hangar_ext_cam_fov
 
-	# Subtle screen-space launch flash overlay for cinematic jump cut into hyperspace_jump.tscn
+	# Smooth fade-to-black overlay for cinematic hangar launch transition into hyperspace_jump.tscn
 	var fl_layer := CanvasLayer.new()
 	fl_layer.layer = 40
 	add_child(fl_layer)
 	_launch_flash_rect = ColorRect.new()
-	_launch_flash_rect.color = Color(0.84, 0.94, 1.0, 0.0)
+	_launch_flash_rect.color = Color(0.0, 0.0, 0.0, 0.0)
 	_launch_flash_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_launch_flash_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	fl_layer.add_child(_launch_flash_rect)
@@ -1426,7 +1426,7 @@ func _apply_launch_frame(t: float) -> void:
 	# Film-directed 3.15s launch sequence (slower, weightier liftoff & acceleration):
 	# 0.00..1.05s: repulsor lift-off, pivot aligns smoothly to -Z bay aperture
 	# 0.78..2.85s: full afterburner accelerate straight through forcefield out into space
-	# 2.48..3.15s: cobalt-white hyperspace stretch flash -> jump to hyperspace_jump.tscn
+	# 2.48..3.15s: smooth fade to pure black -> jump to hyperspace_jump.tscn
 	var is_dual: bool = SquadronState.splitscreen_enabled and (_ship_pivot_p2 != null) and _ship_pivot_p2.visible
 	var lift_u: float = clampf(t / 1.05, 0.0, 1.0)
 	var lift_e: float = lift_u * lift_u * (3.0 - 2.0 * lift_u)
@@ -1510,7 +1510,7 @@ func _apply_launch_frame(t: float) -> void:
 			_cam.look_at_from_position(cam_p, look_p, Vector3.UP)
 	if _launch_flash_rect != null:
 		var fl_u: float = clampf((t - 2.48) / 0.64, 0.0, 1.0)
-		_launch_flash_rect.color = Color(0.82, 0.94, 1.0, fl_u * fl_u)
+		_launch_flash_rect.color = Color(0.0, 0.0, 0.0, smoothstep(0.0, 1.0, fl_u))
 
 func set_hangar_launch_preview(t_sec: float = 1.85) -> void:
 	if _hangar_cockpit_preview:
@@ -5779,6 +5779,8 @@ func _process(raw_delta: float) -> void:
 			_apply_launch_frame(_launch_t)
 			if _launch_t >= HANGAR_LAUNCH_DURATION:
 				_launch_active = false
+				if SquadronState.has_method("begin_scene_fade"):
+					SquadronState.begin_scene_fade(Color(0.0, 0.0, 0.0), 1.0)
 				SquadronState.launch_via_hyperspace(_launch_target_scene)
 				return
 	elif _ship_pivot != null:

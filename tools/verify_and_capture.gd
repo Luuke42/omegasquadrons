@@ -1423,7 +1423,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 
 	# 17. v0.10.0 / v0.11.0 / v0.17.0 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.23.6\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.23.7\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -3052,7 +3052,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	if upd30 != null and upd30.get_script() is GDScript:
 		upd_fb30 = str((upd30.get_script() as GDScript).get_script_constant_map().get("FALLBACK_VERSION", ""))
 	var th30: Array = cat.get("THEATERS")
-	if str(st.get("app_version")) != "0.23.6" or upd_fb30 != "0.23.6" or all_ships.size() != 82 or th30.size() != 26 or ost_count != 15:
+	if str(st.get("app_version")) != "0.23.7" or upd_fb30 != "0.23.7" or all_ships.size() != 82 or th30.size() != 26 or ost_count != 15:
 		push_error("SELFTEST: v0190 release integrity mismatch (app_ver=%s upd_fb=%s ships=%d theaters=%d classical=%d)" % [
 			str(st.get("app_version")), upd_fb30, all_ships.size(), th30.size(), ost_count
 		])
@@ -6210,7 +6210,44 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	st.set("mobile_preview_enabled", prev_mob49)
 	vfx49.queue_free()
 
-	print("SELFTEST_STATUS: ok=%s (49/49, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=26, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, v0234FiresprayLiveriesAtAt20DegSideGunsExegolAllEraHDTheaterCards, v0235FourAAACockpitsDelta7FiresprayUWingArc170, v0236DynamicBlasterBoltIllumination, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	# 50. v0.23.7: Hangar launch fades smoothly to pure black (not white) into hyperspace_jump.tscn
+	var mm_src50 := FileAccess.get_file_as_string("res://scenes/main_menu.gd")
+	var hs_src50 := FileAccess.get_file_as_string("res://scripts/vfx/hyperspace_sequence.gd")
+	if ("Color(0.82, 0.94, 1.0" in mm_src50) or ("Color(0.84, 0.94, 1.0" in mm_src50) or ("Color(0.88, 0.95, 1.0" in hs_src50):
+		push_error("SELFTEST: v0237 hangar launch must fade to pure black, found white fade color")
+		ok = false
+	if not ("Color(0.0, 0.0, 0.0, smoothstep(0.0, 1.0, fl_u))" in mm_src50) or not ("begin_scene_fade(Color(0.0, 0.0, 0.0), 1.0)" in hs_src50):
+		push_error("SELFTEST: v0237 missing black fade-to-black handoff between hangar launch and hyperspace_sequence")
+		ok = false
+
+	# 51. v0.23.7: Smooth damped-spring hit reaction (zero 13Hz world-axis twitch, pre-warmed hit SFX, feathered HUD pulse)
+	var ps_src51 := FileAccess.get_file_as_string("res://scripts/flight/player_starfighter.gd")
+	var hud_src51 := FileAccess.get_file_as_string("res://scripts/ui/flight_hud.gd")
+	var fa_src51 := FileAccess.get_file_as_string("res://scripts/autoload/flight_audio.gd")
+	if ("sin(_elapsed * 43.0" in ps_src51) or ("cos(_elapsed * 51.0" in ps_src51):
+		push_error("SELFTEST: v0237 legacy high-frequency 13Hz world-axis shake still present in player_starfighter.gd")
+		ok = false
+	if not ("_hit_spring_vel" in ps_src51) or not ("_shake_smooth" in ps_src51):
+		push_error("SELFTEST: v0237 damped-spring hit camera variables missing in player_starfighter.gd")
+		ok = false
+	if not ("_dmg_flash_cur" in hud_src51) or not ("shield_only: bool = false" in hud_src51):
+		push_error("SELFTEST: v0237 smooth feathered HUD damage pulse missing in flight_hud.gd")
+		ok = false
+	if not ("for warm_kind in [\"shield_hit\", \"hull_hit\"" in fa_src51):
+		push_error("SELFTEST: v0237 hit SFX pre-warming missing in flight_audio.gd")
+		ok = false
+	var ps51_scr := ResourceLoader.load("res://scripts/flight/player_starfighter.gd") as GDScript
+	var ps51 := ps51_scr.new() as Node3D
+	ps51.call("add_camera_shake", 0.40)
+	if (ps51.get("_hit_spring_pos") as Vector3).length() > 0.0001:
+		push_error("SELFTEST: v0237 add_camera_shake jumped position on frame 0 instead of smooth velocity impulse")
+		ok = false
+	if (ps51.get("_hit_spring_vel") as Vector3).length() <= 0.1:
+		push_error("SELFTEST: v0237 add_camera_shake did not inject smooth spring velocity impulse")
+		ok = false
+	ps51.free()
+
+	print("SELFTEST_STATUS: ok=%s (51/51, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=26, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, v0234FiresprayLiveriesAtAt20DegSideGunsExegolAllEraHDTheaterCards, v0235FourAAACockpitsDelta7FiresprayUWingArc170, v0236DynamicBlasterBoltIllumination, v0237HangarLaunchFadeToBlack, v0237SmoothHitReaction, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:

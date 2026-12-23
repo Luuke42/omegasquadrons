@@ -258,8 +258,8 @@ func _setup_mission_splitscreen() -> void:
 	add_child(_player2)
 	_player2.setup(p2_ship, SquadronState.selected_faction, _vfx)
 	_player2.set_enemy_targets(_enemy_units)
-	_player2.player_damaged.connect(func(_d: float):
-		if _hud2 != null: _hud2.notify_damage()
+	_player2.player_damaged.connect(func(d: float):
+		if _hud2 != null: _hud2.notify_damage(d <= 0.0)
 	)
 	_player2.hud_notice.connect(func(msg: String, col: Color, dur: float):
 		if _hud2 != null: _hud2.show_notice(msg, col, dur)
