@@ -336,8 +336,19 @@ void vertex() {
 				r_d += (1.0 - abs(sn1 * 2.0 - 1.0) - 0.46) * 1.45 * s_rib_vm;
 			}
 			micro_disp = clamp(r_d, -3.0, 3.0) * v_broad_fade * mob_sc;
+		} else if (biome_id == 3 || biome_id == 5 || biome_id == 6) {
+			// Mustafar columnar basalt, Mandalore/Exegol fractured trinitite-obsidian, Umbara obsidian ridges (Geonosis-tier relief)
+			float rock_vm = smoothstep(0.20, 0.46, v_steep);
+			if (rock_vm > 0.001) {
+				float r_n1 = rw_n2(wpos.xz * 0.020 + vec2(4.1, -2.7));
+				float r_n2 = rw_n2(vec2(wpos.x * 0.048 - wpos.z * 0.036, wpos.x * 0.036 + wpos.z * 0.048) + vec2(r_n1 * 1.45, -r_n1 * 1.15));
+				float crag = (1.0 - abs(r_n1 * 2.0 - 1.0)) * 0.58 + (1.0 - abs(r_n2 * 2.0 - 1.0)) * 0.42 - 0.50;
+				float ledge_n = rw_n1_d(world_y * 0.064 + r_n1 * 2.4).x;
+				float ledge_step = (smoothstep(0.24, 0.74, ledge_n) - 0.5) * 3.1;
+				micro_disp = clamp((crag * 3.6 + ledge_step) * rock_vm, -4.8, 4.8) * v_broad_fade * mob_sc;
+			}
 		} else {
-			// Other biomes (Mustafar/Scarif/Mandalore/Umbara): crisp slope crags
+			// Scarif & other biomes: crisp slope crags
 			float rock_vm = smoothstep(0.28, 0.54, v_steep);
 			if (rock_vm > 0.001) {
 				float r_n1 = rw_n2(wpos.xz * 0.024 + vec2(4.1, -2.7));
@@ -578,6 +589,27 @@ void fragment() {
 		world_n = normalize(world_n + snow_tan);
 		dune_ridge_val = clamp(sr1.x * 0.60 + sr2.x * 0.40, 0.0, 1.0);
 		ridge_glint = smoothstep(0.60, 0.88, dune_ridge_val) * (1.0 - hoth_rock);
+	} else if ((biome_id == 3 || biome_id == 5 || biome_id == 6) && mid_fade > 0.01) {
+		// Mustafar columnar basalt, Mandalore/Exegol fractured obsidian, Umbara shadow ridges: Geonosis-grade analytic normals + crevice AO
+		vec3 vr1 = rw_ridge_d(wp * 0.024 + vec2(3.1, -5.2));
+		vec3 vr2 = (meso_nrm_fade > 0.01)
+			? rw_ridge_d(wp * 0.074 + vec2(-vr1.x * 1.15, vr1.x * 0.95 + wy * 0.010))
+			: vec3(0.50, 0.0, 0.0);
+		vec3 vr3 = (micro_fade > 0.01)
+			? rw_ridge_d(wp * 0.210 + vec2(vr2.x * 1.2, -vr1.x * 0.85))
+			: vec3(0.50, 0.0, 0.0);
+		vec2 vg = vr1.yz * (0.42 * mid_nrm_fade) + vr2.yz * (0.46 * meso_nrm_fade) + vr3.yz * (0.34 * micro_fade);
+		float v_mask = mix(0.32, 1.08, smoothstep(0.10, 0.44, steep));
+		vec3 v_tan = vec3(vg.x, 0.0, vg.y) * v_mask;
+		v_tan -= base_wn * dot(v_tan, base_wn);
+		float vt_len = length(v_tan);
+		if (vt_len > 0.78) {
+			v_tan *= (0.78 / vt_len);
+		}
+		world_n = normalize(world_n + v_tan);
+		flute_h = clamp(vr1.x * 0.50 + vr2.x * 0.34 + vr3.x * 0.16, 0.0, 1.0);
+		flute_ao = mix(1.04, mix(0.54, 0.40, cliff_mask), (1.0 - smoothstep(0.12, 0.68, flute_h)) * v_mask * mid_fade);
+		ridge_glint = smoothstep(0.58, 0.88, flute_h) * clamp(cliff_mask + 0.35, 0.0, 1.0);
 	}
 
 	// Non-periodic fractured Navajo/Jundland sandstone ledges (broken per vertical rock column -- ZERO zebra stripes!)
@@ -833,10 +865,18 @@ void fragment() {
 		rough = mix(0.56 - ridge_glint * 0.08 - sparkle * 0.14, 0.88, hoth_rock);
 		spec = mix(0.56 + sparkle * 0.34, 0.26, hoth_rock);
 	} else if (biome_id == 3) {
-		rough = mix(0.72, 0.84, cliff_mask);
-		metal = mix(0.10, 0.06, cliff_mask);
-		float basin_hot = (1.0 - smoothstep(0.08, 0.26, cavity_ao)) * (1.0 - smoothstep(0.12, 0.38, slope)) * (1.0 - smoothstep(0.05, 0.28, h01));
-		em = accent_col * basin_hot * 1.45;
+		float above_l = wy - waterline_y;
+		float has_l = smoothstep(-5000.0, -4000.0, waterline_y);
+		float lava_rim = (1.0 - smoothstep(-1.5, 9.5, above_l)) * has_l;
+		float crust_crack = smoothstep(0.62, 0.90, 1.0 - flute_h) * (1.0 - smoothstep(-1.0, 18.0, above_l)) * has_l;
+		float vitr_k = (1.0 - smoothstep(-0.5, 14.0, above_l)) * has_l;
+		proc_alb = mix(proc_alb, proc_alb * vec3(0.44, 0.40, 0.42), vitr_k * 0.55);
+		rough = mix(mix(0.70, 0.84, cliff_mask), 0.24, vitr_k * 0.65);
+		metal = mix(0.12, 0.06, cliff_mask);
+		spec = mix(0.40, 0.82, vitr_k * 0.65);
+		float basin_hot = (1.0 - smoothstep(0.08, 0.28, cavity_ao)) * (1.0 - smoothstep(0.14, 0.42, slope)) * (1.0 - smoothstep(0.05, 0.32, h01));
+		float magma_glow = clamp(basin_hot * 1.45 + lava_rim * (0.75 + 0.45 * macro_n) + crust_crack * 1.35, 0.0, 2.4);
+		em = mix(accent_col, vec3(1.0, 0.68, 0.16), clamp(lava_rim * 0.55 + crust_crack * 0.45, 0.0, 0.85)) * magma_glow;
 	} else if (biome_id == 4) {
 		float above_w = wy - waterline_y;
 		float has_w = smoothstep(-5000.0, -4000.0, waterline_y);
@@ -847,16 +887,18 @@ void fragment() {
 		rough = mix(0.82, 0.16, wet_k * (1.0 - cliff_mask));
 		spec = mix(0.42, 0.90, wet_k * (1.0 - cliff_mask));
 	} else if (biome_id == 5) {
-		rough = mix(0.56, 0.84, cliff_mask);
-		metal = mix(0.14, 0.06, cliff_mask);
-		spec = mix(0.46, 0.30, cliff_mask);
-		float crater_glow = (1.0 - smoothstep(0.05, 0.22, cavity_ao)) * smoothstep(0.38, 0.82, macro_n) * (1.0 - cliff_mask);
-		em = accent_col * crater_glow * 0.68;
+		rough = mix(0.48, 0.80, cliff_mask);
+		metal = mix(0.18, 0.08, cliff_mask);
+		spec = mix(0.56, 0.34, cliff_mask);
+		float trinitite_crack = smoothstep(0.72, 0.94, 1.0 - flute_h) * (1.0 - cliff_mask * 0.65);
+		float crater_glow = (1.0 - smoothstep(0.05, 0.24, cavity_ao)) * smoothstep(0.36, 0.82, macro_n) * (1.0 - cliff_mask);
+		em = accent_col * clamp(crater_glow * 0.72 + trinitite_crack * 0.32, 0.0, 1.2);
 	} else if (biome_id == 6) {
-		rough = mix(0.56, 0.82, cliff_mask);
-		metal = 0.09;
-		float bio = (1.0 - smoothstep(0.14, 0.36, cavity_ao)) * (1.0 - cliff_mask) * smoothstep(0.45, 0.85, macro_n);
-		em = accent_col * bio * 0.95;
+		rough = mix(0.52, 0.80, cliff_mask);
+		metal = 0.10;
+		float bio_vein = smoothstep(0.68, 0.92, 1.0 - flute_h) * (1.0 - cliff_mask * 0.45);
+		float bio = (1.0 - smoothstep(0.14, 0.38, cavity_ao)) * (1.0 - cliff_mask) * smoothstep(0.42, 0.84, macro_n);
+		em = mix(accent_col, vec3(0.48, 0.24, 0.96), smoothstep(0.45, 0.85, macro_n) * 0.42) * clamp(bio * 1.15 + bio_vein * 0.55, 0.0, 1.65);
 	}
 
 	// Tier 0: Macro Satellite Albedo blended cleanly with biome geology

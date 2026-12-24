@@ -3108,9 +3108,9 @@ func _build_profile(theater: String) -> Dictionary:
 		"naboo":
 			d["tex"] = "res://assets/planets/naboo_globe.jpg"
 			d["disc_r"] = 0.92
-			d["planet_dir"] = Vector3(-0.18, -0.34, -0.92).normalized()
-			d["planet_ang_rad"] = 0.56
-			d["planet_cloud_amt"] = 0.42
+			d["planet_dir"] = Vector3(-0.14, -0.44, -0.88).normalized()
+			d["planet_ang_rad"] = 0.94
+			d["planet_cloud_amt"] = 0.44
 			d["planet_atmo_col"] = Color(0.32, 0.78, 1.0)
 			d["ibl_planet_bounce"] = Color(0.36, 0.76, 0.74)
 			d["ibl_under_col"] = Color(0.18, 0.44, 0.46)
@@ -3583,13 +3583,13 @@ func _build_profile(theater: String) -> Dictionary:
 			d["grade_bright"] = 1.00
 			d["grade_contrast"] = 1.09
 			d["grade_sat"] = 1.06
-			d["fog_col"] = Color(0.64, 0.86, 0.96)
-			d["fog_density"] = 0.00018
-			d["fog_begin"] = 160.0
-			d["fog_end"] = 3200.0
-			d["fog_depth_max"] = 0.74
-			d["fog_aerial"] = 0.72
-			d["fog_sun_scatter"] = 0.34
+			d["fog_col"] = Color(0.42, 0.64, 0.78)
+			d["fog_density"] = 0.00014
+			d["fog_begin"] = 240.0
+			d["fog_end"] = 4800.0
+			d["fog_depth_max"] = 0.62
+			d["fog_aerial"] = 0.34
+			d["fog_sun_scatter"] = 0.28
 			d["fog_height"] = -65.0
 			d["fog_height_density"] = 0.0020
 			d["fog_sky_affect"] = 0.06
@@ -3799,37 +3799,51 @@ func _build_profile(theater: String) -> Dictionary:
 			d["tex"] = "res://assets/planets/atollon_globe.jpg"
 			d["disc_r"] = 0.78
 			d["planet_dir"] = Vector3(-0.24, -0.44, -0.86).normalized()
-			d["planet_ang_rad"] = 0.66
-			d["planet_gain"] = 1.16
-			d["planet_limb_gain"] = 0.72
+			d["planet_ang_rad"] = 0.70
+			d["planet_gain"] = 1.12
+			d["planet_limb_gain"] = 0.64
 			d["planet_atmo_col"] = Color(0.95, 0.54, 0.30)
+			d["ibl_planet_bounce"] = Color(0.92, 0.50, 0.28)
+			d["ibl_under_col"] = Color(0.48, 0.22, 0.12)
 			d["nebula_a"] = Color(0.06, 0.11, 0.24)
 			d["nebula_b"] = Color(0.24, 0.10, 0.08)
-			d["orb_amb"] = 0.075
-			d["orb_exp"] = 0.98
+			d["orb_amb"] = 0.085
+			d["orb_exp"] = 0.97
+			d["grade_bright"] = 0.99
+			d["grade_contrast"] = 1.12
+			d["grade_sat"] = 1.06
 			d["orb_sun_col"] = Color(1.0, 0.92, 0.80)
-			d["orb_sun_e"] = 4.15
+			d["orb_sun_e"] = 3.00
 			d["orb_sun_rot"] = Vector3(-22.0, -58.0, 0.0)
-			d["orb_fill_col"] = Color(0.42, 0.66, 0.98)
-			d["orb_fill_e"] = 0.14
+			d["orb_fill_col"] = Color(0.76, 0.46, 0.30)
+			d["orb_fill_e"] = 0.26
+			d["orb_rim_col"] = Color(1.0, 0.76, 0.48)
+			d["orb_rim_e"] = 0.58
 		"hoth_asteroids":
 			d["tex"] = "res://assets/planets/hoth_globe.jpg"
 			d["disc_r"] = 0.78
 			d["planet_dir"] = Vector3(0.44, -0.22, -0.87).normalized()
-			d["planet_ang_rad"] = 0.42
-			d["planet_gain"] = 1.08
-			d["planet_limb_gain"] = 0.74
+			d["planet_ang_rad"] = 0.46
+			d["planet_gain"] = 1.06
+			d["planet_limb_gain"] = 0.68
 			d["planet_atmo_col"] = Color(0.48, 0.82, 1.0)
-			d["nebula_a"] = Color(0.06, 0.16, 0.34)
-			d["nebula_b"] = Color(0.10, 0.14, 0.28)
-			d["nebula_strength"] = 0.72
-			d["orb_amb"] = 0.08
-			d["orb_exp"] = 0.98
+			d["ibl_planet_bounce"] = Color(0.56, 0.76, 0.96)
+			d["ibl_under_col"] = Color(0.14, 0.22, 0.36)
+			d["nebula_a"] = Color(0.05, 0.14, 0.30)
+			d["nebula_b"] = Color(0.09, 0.13, 0.26)
+			d["nebula_strength"] = 0.76
+			d["orb_amb"] = 0.085
+			d["orb_exp"] = 0.97
+			d["grade_bright"] = 0.99
+			d["grade_contrast"] = 1.14
+			d["grade_sat"] = 1.05
 			d["orb_sun_col"] = Color(0.94, 0.97, 1.0)
-			d["orb_sun_e"] = 4.20
+			d["orb_sun_e"] = 3.05
 			d["orb_sun_rot"] = Vector3(-18.0, -64.0, 0.0)
-			d["orb_fill_col"] = Color(0.36, 0.72, 1.0)
-			d["orb_fill_e"] = 0.15
+			d["orb_fill_col"] = Color(0.38, 0.64, 0.94)
+			d["orb_fill_e"] = 0.30
+			d["orb_rim_col"] = Color(0.72, 0.88, 1.0)
+			d["orb_rim_e"] = 0.68
 		"jakku":
 			d["tex"] = "res://assets/planets/jakku_globe.jpg"
 			d["disc_r"] = 0.82
@@ -3882,21 +3896,27 @@ func _build_profile(theater: String) -> Dictionary:
 			d["surf_rim_e"] = 0.44
 			d["atmo_moon_enabled"] = 0.0
 		"lucrehulk_dock":
-			d["tex"] = "res://assets/planets/naboo_globe.jpg"
+			d["tex"] = "res://assets/planets/corellia_globe.jpg"
 			d["disc_r"] = 0.84
 			d["planet_dir"] = Vector3(0.06, -0.68, -0.73).normalized()
-			d["planet_ang_rad"] = 0.64
-			d["planet_atmo_col"] = Color(0.32, 0.78, 1.0)
-			d["ibl_planet_bounce"] = Color(0.36, 0.76, 0.74)
+			d["planet_ang_rad"] = 0.72
+			d["planet_atmo_col"] = Color(0.38, 0.72, 0.98)
+			d["ibl_planet_bounce"] = Color(0.38, 0.66, 0.82)
+			d["ibl_under_col"] = Color(0.18, 0.28, 0.38)
 			d["nebula_a"] = Color(0.02, 0.07, 0.16)
-			d["nebula_b"] = Color(0.06, 0.05, 0.14)
-			d["orb_amb"] = 0.08
+			d["nebula_b"] = Color(0.08, 0.06, 0.14)
+			d["orb_amb"] = 0.085
 			d["orb_exp"] = 0.97
-			d["orb_sun_col"] = Color(1.0, 0.96, 0.86)
+			d["grade_bright"] = 0.99
+			d["grade_contrast"] = 1.12
+			d["grade_sat"] = 1.05
+			d["orb_sun_col"] = Color(1.0, 0.95, 0.84)
 			d["orb_sun_e"] = 2.95
 			d["orb_sun_rot"] = Vector3(-16.0, -54.0, 0.0)
 			d["orb_fill_col"] = Color(0.34, 0.64, 0.78)
-			d["orb_fill_e"] = 0.24
+			d["orb_fill_e"] = 0.26
+			d["orb_rim_col"] = Color(1.0, 0.84, 0.56)
+			d["orb_rim_e"] = 0.64
 		"fondor":
 			d["tex"] = "res://assets/planets/corellia_globe.jpg"
 			d["disc_r"] = 0.82
@@ -3924,32 +3944,49 @@ func _build_profile(theater: String) -> Dictionary:
 			d["tex"] = "res://assets/planets/scarif_globe.jpg"
 			d["disc_r"] = 0.78
 			d["planet_dir"] = Vector3(-0.42, -0.34, -0.84).normalized()
-			d["planet_ang_rad"] = 0.48
+			d["planet_ang_rad"] = 0.52
 			d["planet_atmo_col"] = Color(0.28, 0.88, 0.56)
+			d["ibl_planet_bounce"] = Color(1.0, 0.56, 0.22)
+			d["ibl_under_col"] = Color(1.0, 0.42, 0.12)
 			d["nebula_a"] = Color(0.14, 0.04, 0.06)
-			d["nebula_b"] = Color(0.22, 0.09, 0.04)
+			d["nebula_b"] = Color(0.24, 0.10, 0.04)
 			d["orb_amb"] = 0.09
-			d["orb_exp"] = 0.99
-			d["orb_sun_col"] = Color(1.0, 0.76, 0.44)
-			d["orb_sun_e"] = 4.35
+			d["orb_exp"] = 0.97
+			d["grade_bright"] = 0.99
+			d["grade_contrast"] = 1.14
+			d["grade_sat"] = 1.08
+			d["orb_sun_col"] = Color(1.0, 0.78, 0.46)
+			d["orb_sun_e"] = 3.10
 			d["orb_sun_rot"] = Vector3(-12.0, -36.0, 0.0)
-			d["orb_fill_col"] = Color(1.0, 0.44, 0.18)
-			d["orb_fill_e"] = 0.22
+			d["orb_fill_col"] = Color(1.0, 0.46, 0.18)
+			d["orb_fill_e"] = 0.28
+			d["orb_rim_col"] = Color(1.0, 0.68, 0.28)
+			d["orb_rim_e"] = 0.72
 		"geonosis_rings":
 			d["tex"] = "res://assets/planets/geonosis_globe.jpg"
-			d["disc_r"] = 0.82
+			d["disc_r"] = 0.50
 			d["planet_dir"] = Vector3(-0.28, -0.44, -0.85).normalized()
-			d["planet_ang_rad"] = 0.62
-			d["planet_atmo_col"] = Color(0.98, 0.68, 0.34)
+			d["planet_ang_rad"] = 0.72
+			d["planet_limb_gain"] = 0.28
+			d["planet_cloud_amt"] = 0.08
+			d["planet_atmo_col"] = Color(0.98, 0.64, 0.30)
+			d["ibl_planet_bounce"] = Color(0.94, 0.56, 0.28)
+			d["ibl_under_col"] = Color(0.64, 0.34, 0.16)
 			d["nebula_a"] = Color(0.10, 0.06, 0.04)
-			d["nebula_b"] = Color(0.16, 0.09, 0.04)
+			d["nebula_b"] = Color(0.18, 0.10, 0.04)
+			d["nebula_strength"] = 0.68
 			d["orb_amb"] = 0.085
-			d["orb_exp"] = 0.99
-			d["orb_sun_col"] = Color(1.0, 0.88, 0.62)
-			d["orb_sun_e"] = 4.25
+			d["orb_exp"] = 0.97
+			d["grade_bright"] = 0.99
+			d["grade_contrast"] = 1.14
+			d["grade_sat"] = 1.06
+			d["orb_sun_col"] = Color(1.0, 0.88, 0.64)
+			d["orb_sun_e"] = 3.05
 			d["orb_sun_rot"] = Vector3(-20.0, 58.0, 0.0)
-			d["orb_fill_col"] = Color(0.96, 0.62, 0.30)
-			d["orb_fill_e"] = 0.18
+			d["orb_fill_col"] = Color(0.94, 0.58, 0.28)
+			d["orb_fill_e"] = 0.28
+			d["orb_rim_col"] = Color(1.0, 0.80, 0.48)
+			d["orb_rim_e"] = 0.65
 		"mustafar":
 			d["tex"] = "res://assets/planets/sullust_globe.jpg"
 			d["disc_r"] = 0.82
@@ -4000,19 +4037,25 @@ func _build_profile(theater: String) -> Dictionary:
 			d["tex"] = "res://assets/planets/coruscant_globe.jpg"
 			d["disc_r"] = 0.80
 			d["planet_dir"] = Vector3(0.18, -0.46, -0.87).normalized()
-			d["planet_ang_rad"] = 0.64
+			d["planet_ang_rad"] = 0.74
 			d["planet_atmo_col"] = Color(1.0, 0.42, 0.16)
-			d["planet_night_city"] = 0.75
-			d["ibl_planet_bounce"] = Color(0.92, 0.44, 0.20)
-			d["nebula_a"] = Color(0.12, 0.03, 0.03)
-			d["nebula_b"] = Color(0.18, 0.08, 0.04)
+			d["planet_night_city"] = 0.82
+			d["ibl_planet_bounce"] = Color(0.95, 0.42, 0.18)
+			d["ibl_under_col"] = Color(0.92, 0.32, 0.10)
+			d["nebula_a"] = Color(0.14, 0.03, 0.04)
+			d["nebula_b"] = Color(0.20, 0.08, 0.04)
 			d["orb_amb"] = 0.085
 			d["orb_exp"] = 0.97
+			d["grade_bright"] = 0.99
+			d["grade_contrast"] = 1.14
+			d["grade_sat"] = 1.08
 			d["orb_sun_col"] = Color(1.0, 0.82, 0.58)
 			d["orb_sun_e"] = 3.05
 			d["orb_sun_rot"] = Vector3(-16.0, -48.0, 0.0)
 			d["orb_fill_col"] = Color(0.95, 0.38, 0.14)
-			d["orb_fill_e"] = 0.26
+			d["orb_fill_e"] = 0.28
+			d["orb_rim_col"] = Color(1.0, 0.52, 0.24)
+			d["orb_rim_e"] = 0.68
 		"starkiller_base":
 			d["tex"] = ""
 			d["disc_r"] = 0.82
@@ -4073,10 +4116,10 @@ func _build_profile(theater: String) -> Dictionary:
 			d["orb_fill_col"] = Color(1.0, 0.24, 0.18)
 			d["orb_fill_e"] = 0.24
 		"supremacy_dqar":
-			d["tex"] = "res://assets/planets/tana_globe.jpg"
+			d["tex"] = "res://assets/planets/endor_globe.jpg"
 			d["disc_r"] = 0.82
 			d["planet_dir"] = Vector3(-0.34, -0.44, -0.83).normalized()
-			d["planet_ang_rad"] = 0.58
+			d["planet_ang_rad"] = 0.82
 			d["planet_atmo_col"] = Color(0.38, 0.82, 0.64)
 			d["ibl_planet_bounce"] = Color(0.38, 0.64, 0.52)
 			d["ibl_under_col"] = Color(0.14, 0.24, 0.22)
@@ -4451,6 +4494,7 @@ func apply_theater(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fil
 		"mon_cala": "res://assets/skyboxes/sky_scarif.jpg",
 		"mon_calamari": "res://assets/skyboxes/sky_scarif.jpg",
 		"geonosis": "res://assets/skyboxes/sky_geonosis.jpg",
+		"tatooine": "res://assets/skyboxes/sky_tatooine.jpg",
 		"kessel": "res://assets/skyboxes/sky_geonosis.jpg",
 		"sullust": "res://assets/skyboxes/sky_sullust.jpg",
 		"mandalore": "res://assets/skyboxes/sky_mandalore.jpg",
@@ -4747,49 +4791,8 @@ func build_skybox_battle(theater_id: String, era: String, _sun_d: Vector3, haze_
 		_apply_skybox_aerial_perspective(m, sun_dir_v, sun_col_v, haze_low, haze_high, atmo_d, min_f, max_f, mie_g)
 		root.add_child(m)
 
-	# 26 colossal capital turbolaser broadsides between the fleets (skipped on Geonosis to avoid frozen sky sticks)
-	if theater_id != "geonosis":
-		var b_mm := MultiMesh.new()
-		b_mm.transform_format = MultiMesh.TRANSFORM_3D
-		b_mm.use_colors = true
-		var b_bm := BoxMesh.new()
-		b_bm.size = Vector3(5.5, 5.5, 190.0)
-		b_mm.mesh = b_bm
-		var b_cnt := 26
-		b_mm.instance_count = b_cnt
-		var col_a := Color(0.28, 0.80, 1.0) if is_cw else Color(0.28, 1.0, 0.36)
-		var col_b := Color(1.0, 0.24, 0.16)
-		for i in range(b_cnt):
-			var go_right := (i % 2 == 0)
-			var start_p := Vector3(rng.randf_range(-1100.0, 1100.0), rng.randf_range(1160.0, 1640.0), rng.randf_range(-4700.0, -3650.0))
-			var dir := Vector3(1.0 if go_right else -1.0, rng.randf_range(-0.14, 0.14), rng.randf_range(-0.22, 0.22)).normalized()
-			var bb := Basis().looking_at(dir, Vector3.UP)
-			b_mm.set_instance_transform(i, Transform3D(bb, start_p))
-			b_mm.set_instance_color(i, (col_a if go_right else col_b) * 4.2)
-
-		var b_mat := StandardMaterial3D.new()
-		b_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		b_mat.vertex_color_use_as_albedo = true
-		var b_mmi := MultiMeshInstance3D.new()
-		b_mmi.name = "SkyTurbolasers"
-		b_mmi.multimesh = b_mm
-		b_mmi.material_override = b_mat
-		b_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		b_mmi.custom_aabb = AABB(Vector3(-4500.0, -500.0, -5500.0), Vector3(9000.0, 3500.0, 6500.0))
-		root.add_child(b_mmi)
-
-		# Rising dark battle smoke & soft ember plumes from the distant damaged capital ships (no hard spheres!)
-		var smoke_pts: Array = [
-			Vector3(-220.0, 1770.0, -5570.0),
-			Vector3(40.0, 1760.0, -5610.0),
-		] if not is_cw else [
-			Vector3(-140.0, 1770.0, -5600.0),
-			Vector3(240.0, 1810.0, -5670.0),
-		]
-		root.add_child(build_smoke_plumes(
-			smoke_pts,
-			haze_high.lerp(Color(0.36, 0.32, 0.34), 0.42), haze_low.lerp(Color(0.80, 0.74, 0.68), 0.55), Color(1.0, 0.58, 0.24)
-		))
+	# Frozen static SkyTurbolasers sticks & legacy crossed-plane sky smoke retired globally (v0.24.0):
+	# live broadside bolts & volumetric billow plumes replace them cleanly without static sky artifacts.
 	return root
 
 func build_orbital_planet(_radius: float, _base_a: Color, _base_b: Color, _atmo: Color, _city_lights: float, _sun_dir: Vector3, _cloud_cover: float = 0.56) -> Node3D:
@@ -5055,6 +5058,53 @@ func build_geonosis_sandstorm_volume(sun_dir: Vector3, haze_col: Color) -> Node3
 		(vol_box.material_override as ShaderMaterial).render_priority = -1
 	root.add_child(vol_box)
 	root.set_meta("sandstorm_mat", vol_box.material_override)
+	return root
+
+func build_volumetric_weather_volume(volume_name: String, box_center: Vector3, box_size: Vector3, cfg: Dictionary) -> Node3D:
+	# Reusable Geonosis-grade 3D raymarched volumetric weather/dust/nebula/fog volume (v0.24.0):
+	# Powers Hoth spindrift blizzard, Tatooine/Jakku dust, Mandalore ash-storm, Umbara biolume valley fog,
+	# Mustafar pyroclastic ash, Exegol lightning squalls, and Hoth/Geonosis 3D asteroid-belt dust!
+	var root := Node3D.new()
+	root.name = volume_name
+	var is_mob: bool = is_mobile_gfx()
+	var params: Dictionary = {
+		"top_col": cfg.get("top_col", Color(0.82, 0.86, 0.94)),
+		"mid_col": cfg.get("mid_col", Color(0.50, 0.56, 0.68)),
+		"shadow_col": cfg.get("shadow_col", Color(0.18, 0.22, 0.32)),
+		"sun_tint": cfg.get("sun_tint", Color(0.95, 0.96, 1.0)),
+		"haze_col": cfg.get("haze_col", Color(0.45, 0.52, 0.64)),
+		"sun_dir": (cfg.get("sun_dir", Vector3(-0.42, 0.28, -0.86)) as Vector3).normalized(),
+		"opacity": float(cfg.get("opacity", 0.52)),
+		"coverage": float(cfg.get("coverage", 0.62)),
+		"density_mult": float(cfg.get("density_mult", 0.0024)),
+		"base_deck_y": float(cfg.get("base_deck_y", -9999.0)),
+		"base_deck_strength": float(cfg.get("base_deck_strength", 0.0)),
+		"storm_darkening": float(cfg.get("storm_darkening", 0.14)),
+		"sandstorm_strength": float(cfg.get("sandstorm_strength", 1.0)),
+		"near_fade_start": float(cfg.get("near_fade_start", 85.0)),
+		"near_fade_end": float(cfg.get("near_fade_end", 240.0)),
+		"hero_clear_pos": cfg.get("hero_clear_pos", Vector3(0.0, -9999.0, 0.0)),
+		"hero_clear_radius": float(cfg.get("hero_clear_radius", 180.0)),
+		"hero_clear_strength": float(cfg.get("hero_clear_strength", 0.25)),
+		"spawn_clear_pos": cfg.get("spawn_clear_pos", Vector3(0.0, 90.0, 440.0)),
+		"spawn_clear_radius": float(cfg.get("spawn_clear_radius", 190.0)),
+		"weather_scale": float(cfg.get("weather_scale", 0.00026)),
+		"shape_scale": float(cfg.get("shape_scale", 0.00096)),
+		"detail_scale": float(cfg.get("detail_scale", 0.0032)),
+		"wind_speed": float(cfg.get("wind_speed", 34.0)),
+		"godray_strength": float(cfg.get("godray_strength", 0.34)),
+		"far_start": float(cfg.get("far_start", 700.0)),
+		"far_end": float(cfg.get("far_end", 3600.0)),
+		"aerial_strength": float(cfg.get("aerial_strength", 0.65)),
+		"max_ray_dist": float(cfg.get("max_ray_dist", 1300.0 if is_mob else 2050.0)),
+		"max_steps": int(cfg.get("max_steps", 11 if is_mob else 20)),
+		"seed_offset": cfg.get("seed_offset", Vector2(23.0, -57.0)),
+	}
+	var vol_box := _create_volumetric_cloud_box(volume_name + "Box", box_center, box_size, params, false)
+	if vol_box.material_override is ShaderMaterial:
+		(vol_box.material_override as ShaderMaterial).render_priority = int(cfg.get("render_priority", -1))
+	root.add_child(vol_box)
+	root.set_meta("weather_mat", vol_box.material_override)
 	return root
 
 func build_sandstorm(sun_dir: Vector3, haze_col: Color, seed_val: int = 99, wisp_count: int = -1) -> Node3D:
@@ -5505,17 +5555,81 @@ func build_weather_particles(kind: String) -> GPUParticles3D:
 	mat.billboard_mode = BaseMaterial3D.BILLBOARD_DISABLED
 
 	if kind == "rain":
-		p.amount = 180 if is_mob else (420 if is_compact else 650)
-		p.lifetime = 1.15
-		pm.direction = Vector3(-0.22, -1.0, 0.0).normalized()
-		pm.initial_velocity_min = 120.0
-		pm.initial_velocity_max = 165.0
-		pm.gravity = Vector3(-14.0, -45.0, 0.0)
+		p.amount = 220 if is_mob else (480 if is_compact else 740)
+		p.lifetime = 0.95
+		pm.direction = Vector3(-0.26, -1.0, 0.08).normalized()
+		pm.initial_velocity_min = 135.0
+		pm.initial_velocity_max = 185.0
+		pm.gravity = Vector3(-18.0, -48.0, 4.0)
+		pm.particle_flag_align_y = true
 		var bm := BoxMesh.new()
-		bm.size = Vector3(0.08, 4.8, 0.08)
+		bm.size = Vector3(0.042, 6.4, 0.042)
 		p.draw_pass_1 = bm
-		mat.albedo_color = Color(0.72, 0.86, 1.0, 0.36)
+		mat.albedo_color = Color(0.74, 0.88, 1.0, 0.32)
 		mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	elif kind == "space_dust":
+		# Cold blue-slate asteroid belt ice/rock motes drifting past cockpit (Hoth Asteroid Field)
+		p.amount = 140 if is_mob else (260 if is_compact else 420)
+		p.lifetime = 4.6
+		p.preprocess = 2.0
+		pm.emission_box_extents = Vector3(220.0, 120.0, 220.0)
+		pm.direction = Vector3(0.24, -0.06, 0.96).normalized()
+		pm.spread = 35.0
+		pm.initial_velocity_min = 8.0
+		pm.initial_velocity_max = 26.0
+		pm.gravity = Vector3.ZERO
+		pm.turbulence_enabled = true
+		pm.turbulence_noise_strength = 2.4
+		pm.scale_min = 0.45
+		pm.scale_max = 1.45
+		var dqm := QuadMesh.new()
+		dqm.size = Vector2(0.72, 0.72)
+		p.draw_pass_1 = dqm
+		mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		mat.albedo_color = Color(0.68, 0.84, 1.0, 0.46)
+		mat.albedo_texture = _get_puff_tex()
+	elif kind == "ring_dust":
+		# Sunlit golden-ochre planetary ring ice/chondrite sparks (Geonosis Asteroid Ring)
+		p.amount = 150 if is_mob else (280 if is_compact else 460)
+		p.lifetime = 4.2
+		p.preprocess = 2.0
+		pm.emission_box_extents = Vector3(230.0, 95.0, 230.0)
+		pm.direction = Vector3(-0.35, -0.04, 0.93).normalized()
+		pm.spread = 32.0
+		pm.initial_velocity_min = 10.0
+		pm.initial_velocity_max = 30.0
+		pm.gravity = Vector3.ZERO
+		pm.turbulence_enabled = true
+		pm.turbulence_noise_strength = 2.8
+		pm.scale_min = 0.50
+		pm.scale_max = 1.55
+		var rqm := QuadMesh.new()
+		rqm.size = Vector2(0.82, 0.82)
+		p.draw_pass_1 = rqm
+		mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		mat.albedo_color = Color(1.0, 0.76, 0.42, 0.50)
+		mat.albedo_texture = _get_puff_tex()
+	elif kind == "sea_spray":
+		# Wind-whipped ocean storm spray & mist (Kamino / Mon Cala)
+		p.amount = 90 if is_mob else (160 if is_compact else 240)
+		p.lifetime = 2.4
+		p.preprocess = 1.2
+		pm.emission_box_extents = Vector3(175.0, 48.0, 175.0)
+		pm.direction = Vector3(-0.78, 0.14, 0.58).normalized()
+		pm.spread = 28.0
+		pm.initial_velocity_min = 26.0
+		pm.initial_velocity_max = 54.0
+		pm.gravity = Vector3(-12.0, -3.5, 8.0)
+		pm.turbulence_enabled = true
+		pm.turbulence_noise_strength = 6.5
+		var sqm := QuadMesh.new()
+		sqm.size = Vector2(9.5, 4.8)
+		p.draw_pass_1 = sqm
+		mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		mat.albedo_color = Color(0.68, 0.82, 0.94, 0.14)
+		mat.albedo_texture = _get_puff_tex()
 	elif kind == "snow":
 		p.amount = 130 if is_mob else (280 if is_compact else 420)
 		p.lifetime = 4.2
@@ -6063,6 +6177,7 @@ func get_theater_preload_textures(theater: String) -> Array[String]:
 		"mon_cala": "res://assets/skyboxes/sky_scarif.jpg",
 		"mon_calamari": "res://assets/skyboxes/sky_scarif.jpg",
 		"geonosis": "res://assets/skyboxes/sky_geonosis.jpg",
+		"tatooine": "res://assets/skyboxes/sky_tatooine.jpg",
 		"kessel": "res://assets/skyboxes/sky_geonosis.jpg",
 		"sullust": "res://assets/skyboxes/sky_sullust.jpg",
 		"mandalore": "res://assets/skyboxes/sky_mandalore.jpg",

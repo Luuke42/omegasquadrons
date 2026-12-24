@@ -236,6 +236,7 @@ const SFX_MAP: Dictionary = {
 	"atst_step": ["res://assets/fotg/sfx/atst_step.mp3"],
 	"shield_break": ["res://assets/fotg/sfx/exp_shockwave.mp3"],
 	"thunder": ["res://assets/fotg/sfx/thunder_strike.mp3"],
+	"seismic_drop": ["res://assets/fotg/sfx/seismic_drop.mp3"],
 }
 
 const LASER_MAP: Dictionary = {
@@ -260,6 +261,7 @@ const LASER_MAP: Dictionary = {
 	"atat": ["res://assets/fotg/sfx/atat_laser.mp3"],
 	"shield_break": ["res://assets/fotg/sfx/exp_shockwave.mp3"],
 	"thunder": ["res://assets/fotg/sfx/thunder_strike.mp3"],
+	"seismic_drop": ["res://assets/fotg/sfx/seismic_drop.mp3"],
 }
 
 func _ready() -> void:
@@ -331,7 +333,7 @@ func _ready() -> void:
 		_pool.append(p)
 
 	# Pre-warm core impact/explosion SFX so the first hit never hitches on disk/audio decode
-	for warm_kind in ["shield_hit", "hull_hit", "exp_fighter", "shield_break", "warn"]:
+	for warm_kind in ["shield_hit", "hull_hit", "exp_fighter", "shield_break", "warn", "seismic_drop"]:
 		var warm_paths: Array = SFX_MAP.get(warm_kind, [])
 		for wp in warm_paths:
 			_load_stream(str(wp))

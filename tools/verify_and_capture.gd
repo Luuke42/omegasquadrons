@@ -1423,7 +1423,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 
 	# 17. v0.10.0 / v0.11.0 / v0.17.0 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.23.7\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.24.0\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -2871,7 +2871,9 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	var jrav29: Node3D = b29_j.find_child("JakkuRavagerSSD", true, false) as Node3D
 	var jflak29: Node = b29_j.find_child("JakkuAAFlakStreaks", true, false)
 	var jplumes29: Node = b29_j.find_child("VolumetricBillowPlumes", true, false)
-	var jwisps29: Node = b29_j.find_child("DesertSandstormWisps", true, false)
+	var jwisps29: Node = b29_j.find_child("JakkuVolumetricDuststorm", true, false)
+	if jwisps29 == null:
+		jwisps29 = b29_j.find_child("DesertSandstormWisps", true, false)
 	if not FileAccess.file_exists("res://assets/skyboxes/sky_jakku.jpg") or jsky_en29 < 0.5 or jsky_tex29 == null or (jsky_tex29.resource_path != "res://assets/skyboxes/sky_jakku.jpg" and jsky_tex29 != jsky_exp29):
 		push_error("SELFTEST: v0170 Jakku sky_jakku.jpg not active (en=%.1f path=%s)" % [jsky_en29, jsky_tex29.resource_path if jsky_tex29 != null else "null"])
 		ok = false
@@ -3052,7 +3054,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	if upd30 != null and upd30.get_script() is GDScript:
 		upd_fb30 = str((upd30.get_script() as GDScript).get_script_constant_map().get("FALLBACK_VERSION", ""))
 	var th30: Array = cat.get("THEATERS")
-	if str(st.get("app_version")) != "0.23.7" or upd_fb30 != "0.23.7" or all_ships.size() != 82 or th30.size() != 26 or ost_count != 15:
+	if str(st.get("app_version")) != "0.24.0" or upd_fb30 != "0.24.0" or all_ships.size() != 82 or th30.size() != 26 or ost_count != 15:
 		push_error("SELFTEST: v0190 release integrity mismatch (app_ver=%s upd_fb=%s ships=%d theaters=%d classical=%d)" % [
 			str(st.get("app_version")), upd_fb30, all_ships.size(), th30.size(), ost_count
 		])
@@ -5118,11 +5120,11 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	for th_any19 in (cat.get("THEATERS") as Array):
 		var th_d19: Dictionary = th_any19 as Dictionary
 		th_by_id19[str(th_d19.get("id", ""))] = th_d19
-	if str((th_by_id19.get("supremacy_dqar", {}) as Dictionary).get("enemy_cap", "")) != "res://assets/og/supremacy.glb":
-		push_error("SELFTEST: v0190 supremacy_dqar must spawn supremacy.glb as live enemy boss capital")
+	if str((th_by_id19.get("supremacy_dqar", {}) as Dictionary).get("enemy_cap", "")) != "res://assets/env/supremacy_mega_aaa.glb":
+		push_error("SELFTEST: v0190 supremacy_dqar must spawn supremacy_mega_aaa.glb as live enemy boss capital")
 		ok = false
-	if str((th_by_id19.get("vong_coruscant", {}) as Dictionary).get("enemy_cap", "")) != "res://assets/og/vong_worldship.glb":
-		push_error("SELFTEST: v0190 vong_coruscant must spawn vong_worldship.glb as live enemy boss capital")
+	if str((th_by_id19.get("vong_coruscant", {}) as Dictionary).get("enemy_cap", "")) != "res://assets/env/vong_worldship_aaa.glb":
+		push_error("SELFTEST: v0190 vong_coruscant must spawn vong_worldship_aaa.glb as live enemy boss capital")
 		ok = false
 	if not str((th_by_id19.get("starkiller_base", {}) as Dictionary).get("enemy_cap", "")).is_empty():
 		push_error("SELFTEST: v0190 starkiller_base must not spawn GCW arquitens capital")
@@ -6247,7 +6249,79 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		ok = false
 	ps51.free()
 
-	print("SELFTEST_STATUS: ok=%s (51/51, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=26, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, v0234FiresprayLiveriesAtAt20DegSideGunsExegolAllEraHDTheaterCards, v0235FourAAACockpitsDelta7FiresprayUWingArc170, v0236DynamicBlasterBoltIllumination, v0237HangarLaunchFadeToBlack, v0237SmoothHitReaction, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	# 52. v0.24.0: Geonosis-AAA overhaul for Asteroid Fields & all theaters (26 new Blender 5.3 GLBs + live shattering + volumetric weather)
+	var v0240_glbs: Array[String] = [
+		"res://assets/env/hoth_exogorth_cavern_asteroid.glb",
+		"res://assets/env/asteroid_aaa_arch_canyon.glb",
+		"res://assets/env/asteroid_shatter_chunk.glb",
+		"res://assets/env/asteroid_gravel_cluster.glb",
+		"res://assets/env/geonosis_ring_tunnel_asteroid.glb",
+		"res://assets/env/geonosis_ring_spire_arch.glb",
+		"res://assets/env/cloud_city_aaa.glb",
+		"res://assets/env/tibanna_silo_aaa.glb",
+		"res://assets/env/steadfast_nav_spire_aaa.glb",
+		"res://assets/env/imperial_void_shield_gen_aaa.glb",
+		"res://assets/env/rakatan_solar_stabilizer_aaa.glb",
+		"res://assets/env/tatooine_canyon_arch.glb",
+		"res://assets/env/tatooine_sandcrawler.glb",
+		"res://assets/env/starkiller_trench_wall_aaa.glb",
+		"res://assets/env/starkiller_collector_pit_aaa.glb",
+		"res://assets/env/mandalore_sundari_ruins_aaa.glb",
+		"res://assets/env/kamino_trident_drill_aaa.glb",
+		"res://assets/env/umbara_mhc_aaa.glb",
+		"res://assets/env/mustafar_lava_arch_aaa.glb",
+		"res://assets/env/ds_exhaust_port_aaa.glb",
+		"res://assets/env/ds_trench_greeble_aaa.glb",
+		"res://assets/env/ds_catwalk_truss_aaa.glb",
+		"res://assets/env/mc80_liberty_aaa.glb",
+		"res://assets/env/interdictor_aaa.glb",
+		"res://assets/env/supremacy_mega_aaa.glb",
+		"res://assets/env/vong_worldship_aaa.glb",
+	]
+	for g52 in v0240_glbs:
+		if not ResourceLoader.exists(g52):
+			push_error("SELFTEST: v0240 missing AAA GLB: %s" % g52)
+			ok = false
+	var sc_src52 := FileAccess.get_file_as_string("res://scripts/autoload/ship_catalog.gd")
+	var cfx_src52 := FileAccess.get_file_as_string("res://scripts/autoload/cinema_fx.gd")
+	var fa_src52 := FileAccess.get_file_as_string("res://scripts/autoload/flight_audio.gd")
+	var vfx_src52 := FileAccess.get_file_as_string("res://scripts/vfx/space_vfx.gd")
+	var ext_src52 := FileAccess.get_file_as_string("res://scripts/world/extended_theaters.gd")
+	var wd_src52 := FileAccess.get_file_as_string("res://scripts/world/world_devastator_battle.gd")
+	var sb_src52 := FileAccess.get_file_as_string("res://scenes/starfighter_battle.gd")
+	if not ("\"asteroid_aaa_\"" in sc_src52) or not ("interdictor_aaa.glb" in sc_src52) or not ("mc80_liberty_aaa.glb" in sc_src52) or not ("supremacy_mega_aaa.glb" in sc_src52) or not ("vong_worldship_aaa.glb" in sc_src52):
+		push_error("SELFTEST: v0240 ShipCatalog missing asteroid_aaa_ protection or new AAA flagship wiring")
+		ok = false
+	if not ("build_volumetric_weather_volume" in cfx_src52) or not ("sky_tatooine.jpg" in cfx_src52) or not ("\"seismic_drop\"" in fa_src52) or not ("signal seismic_charge_detonated" in vfx_src52):
+		push_error("SELFTEST: v0240 CinemaFX / FlightAudio / SpaceVFX upgrades missing")
+		ok = false
+	if "play_sfx(\"ui_confirm\"" in vfx_src52:
+		push_error("SELFTEST: v0240 kill chime ui_confirm must not play on fighter elimination in space_vfx.gd")
+		ok = false
+	if not ("rakatan_solar_stabilizer_aaa.glb" in ext_src52) or not ("steadfast_nav_spire_aaa.glb" in ext_src52) or not ("geonosis_ring_tunnel_asteroid.glb" in ext_src52) or not ("imperial_void_shield_gen_aaa.glb" in wd_src52):
+		push_error("SELFTEST: v0240 extended_theaters or world_devastator AAA centerpiece wiring missing")
+		ok = false
+	if not ("hoth_exogorth_cavern_asteroid.glb" in sb_src52) or not ("cloud_city_aaa.glb" in sb_src52) or not ("ds_exhaust_port_aaa.glb" in sb_src52) or not ("func _on_seismic_shatter_asteroids" in sb_src52) or not ("func _shatter_asteroid_entry" in sb_src52):
+		push_error("SELFTEST: v0240 starfighter_battle AAA asteroid / landmark / shatter wiring missing")
+		ok = false
+	# Verify new interdictor_aaa.glb splits all 5 real 3D subsystems cleanly via SquadronCapital
+	var cap52_scr := ResourceLoader.load("res://scripts/flight/capital_ship.gd") as GDScript
+	var vfx52_scr := ResourceLoader.load("res://scripts/vfx/space_vfx.gd") as GDScript
+	var vfx52 := vfx52_scr.new() as Node3D
+	var int52 := cap52_scr.new() as Node3D
+	root.add_child(vfx52)
+	root.add_child(int52)
+	int52.call("setup", "TestIntAAA", "res://assets/env/interdictor_aaa.glb", "empire", 310.0, vfx52, 0.0)
+	int52.set_process(false)
+	var int52_subs: Array = int52.call("get_alive_subsystems")
+	if int52_subs.size() != 5:
+		push_error("SELFTEST: v0240 interdictor_aaa.glb expected 5 real split subsystems, got %d" % int52_subs.size())
+		ok = false
+	int52.queue_free()
+	vfx52.queue_free()
+	await process_frame
+
+	print("SELFTEST_STATUS: ok=%s (52/52, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=26, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, v0234FiresprayLiveriesAtAt20DegSideGunsExegolAllEraHDTheaterCards, v0235FourAAACockpitsDelta7FiresprayUWingArc170, v0236DynamicBlasterBoltIllumination, v0237HangarLaunchFadeToBlack, v0237SmoothHitReaction, v0240AllMapsAndAsteroidsGeonosisAAA, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:

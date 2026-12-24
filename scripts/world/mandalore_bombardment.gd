@@ -1630,41 +1630,36 @@ func _update_explosion_slot(slot: Dictionary, dt: float) -> void:
 			omni.light_energy = 0.0
 
 func _build_ash_mist_sheets() -> void:
-	# Wide translucent horizontal soft-noise mist layers skimming around the 3,800m ruined Sundari perimeter.
-	var mob_flag: float = 1.0 if _is_mobile else 0.0
-	var mist_specs: Array = [
-		[Vector3(-920.0, -96.0, -760.0), 1250.0, 0.24, 1.1],
-		[Vector3(960.0, -92.0, -820.0), 1320.0, 0.23, 2.7],
-		[Vector3(-1280.0, -82.0, -1820.0), 1480.0, 0.25, 4.3],
-		[Vector3(1240.0, -86.0, -1960.0), 1450.0, 0.24, 5.9],
-		[Vector3(20.0, -108.0, -360.0), 1150.0, 0.21, 7.4],
-		[Vector3(-680.0, -78.0, -2780.0), 1520.0, 0.25, 9.2],
-		[Vector3(740.0, -76.0, -2840.0), 1520.0, 0.23, 11.5],
-		[Vector3(-240.0, -104.0, -1380.0), 1080.0, 0.19, 13.8],
-	]
-	var cnt: int = 5 if _is_mobile else mist_specs.size()
-	for i in range(cnt):
-		var ms: Array = mist_specs[i]
-		var mat := ShaderMaterial.new()
-		mat.shader = _ash_mist_shader
-		mat.set_shader_parameter("seed", float(ms[3]))
-		mat.set_shader_parameter("mist_t", 0.0)
-		mat.set_shader_parameter("base_opacity", float(ms[2]))
-		mat.set_shader_parameter("mobile_mode", mob_flag)
-		mat.set_shader_parameter("mist_col_lit", Color(0.58, 0.54, 0.50))
-		mat.set_shader_parameter("mist_col_body", Color(0.36, 0.33, 0.31))
-		_mist_mats.append(mat)
-
-		var mi := MeshInstance3D.new()
-		mi.name = "AshMistSheet_%d" % i
-		mi.mesh = _shared_plane_mesh
-		mi.material_override = mat
-		mi.position = ms[0] as Vector3
-		var half_w: float = float(ms[1]) * 0.5
-		mi.scale = Vector3(half_w, 1.0, half_w)
-		mi.rotation_degrees = Vector3(0.0, float(i) * 41.0, 0.0)
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_mist_root.add_child(mi)
+	# 3D Raymarched Ember-Lit Fusion Ash-Storm Volume around Sundari ruins (replaces flat horizontal PlaneMesh sheets!)
+	var ash_vol := CinemaFX.build_volumetric_weather_volume(
+		"MandaloreVolumetricAshStorm",
+		Vector3(0.0, -32.0, -1450.0),
+		Vector3(9200.0, 290.0, 9200.0),
+		{
+			"top_col": Color(0.56, 0.36, 0.26),
+			"mid_col": Color(0.32, 0.18, 0.14),
+			"shadow_col": Color(0.09, 0.07, 0.08),
+			"sun_tint": Color(1.0, 0.48, 0.16),
+			"haze_col": Color(0.42, 0.18, 0.09),
+			"sun_dir": Vector3(-0.35, 0.22, -0.91),
+			"opacity": 0.56,
+			"coverage": 0.64,
+			"density_mult": 0.0026,
+			"storm_darkening": 0.28,
+			"sandstorm_strength": 1.0,
+			"near_fade_start": 95.0,
+			"near_fade_end": 260.0,
+			"hero_clear_pos": Vector3(0.0, 40.0, -1600.0),
+			"hero_clear_radius": 320.0,
+			"hero_clear_strength": 0.35,
+			"spawn_clear_pos": Vector3(0.0, 95.0, 420.0),
+			"spawn_clear_radius": 220.0,
+			"wind_speed": 36.0,
+			"godray_strength": 0.26,
+			"seed_offset": Vector2(73.0, -19.0),
+		}
+	)
+	_mist_root.add_child(ash_vol)
 
 func _prewarm_apocalypse() -> void:
 	# 1. Start 4 staggered live mushroom explosions across the 3,800m Sundari megacity flanks & interior

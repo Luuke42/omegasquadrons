@@ -416,7 +416,7 @@ void fragment() {
 	float exp_fog = is_storm > 0.5 ? clamp(mix(near_mist, 1.0, horiz_blend), 0.0, 1.0) : (smoothstep(2400.0, 11800.0, cam_dist) * 0.72);
 	float sun_mie = is_storm > 0.5 ? pow(max(dot(-view_w, ld), 0.0), 3.6) * 0.065 * (1.0 - horiz_blend * 0.75) : 0.0;
 	vec3 fog_c = is_storm > 0.5
-		? (haze_col * (1.0 + lightning_boost * 0.18) + sun_tint * sun_mie)
+		? (mix(deep_col * 1.25, haze_col * 0.62, 0.68) * (1.0 + lightning_boost * 0.16) + sun_tint * sun_mie)
 		: mix(deep_col * 1.38, haze_col * 0.48, 0.46);
 	ALBEDO = mix(base, fog_c, clamp(exp_fog, 0.0, 1.0));
 }
@@ -527,7 +527,7 @@ void fragment() {
 	float exp_fog = is_storm > 0.5 ? clamp(mix(near_mist, 1.0, horiz_blend), 0.0, 1.0) : (smoothstep(2400.0, 11800.0, cam_dist) * 0.72);
 	float sun_mie = is_storm > 0.5 ? pow(max(dot(-view_w, ld), 0.0), 3.6) * 0.065 * (1.0 - horiz_blend * 0.75) : 0.0;
 	vec3 fog_c = is_storm > 0.5
-		? (haze_col * (1.0 + lightning_boost * 0.18) + sun_tint * sun_mie)
+		? (mix(deep_col * 1.25, haze_col * 0.62, 0.68) * (1.0 + lightning_boost * 0.16) + sun_tint * sun_mie)
 		: mix(deep_col * 1.38, haze_col * 0.48, 0.46);
 	ALBEDO = mix(base, fog_c, clamp(exp_fog, 0.0, 1.0));
 }

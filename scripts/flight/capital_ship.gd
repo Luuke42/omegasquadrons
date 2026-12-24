@@ -215,6 +215,13 @@ const CAPITAL_HARDPOINTS: Dictionary = {
 		{"name": "GRAV WELL 4", "mesh_node": "Sub_GravWell_4", "part_kind": "blister_gen", "tint": Color(0.68, 0.72, 0.78), "pos": Vector3(0.082, 0.022, -0.115), "part_ext": 0.052, "y_embed": 0.25, "hp": 200.0, "shield_gen": true},
 		{"name": "COMMAND BRIDGE", "mesh_node": "Sub_Bridge", "hp": 300.0, "shield_gen": false},
 	],
+	"interdictor_aaa.glb": [
+		{"name": "GRAV WELL 1", "mesh_node": "Sub_GravWell_1", "hp": 200.0, "shield_gen": true},
+		{"name": "GRAV WELL 2", "mesh_node": "Sub_GravWell_2", "hp": 200.0, "shield_gen": true},
+		{"name": "GRAV WELL 3", "mesh_node": "Sub_GravWell_3", "hp": 200.0, "shield_gen": true},
+		{"name": "GRAV WELL 4", "mesh_node": "Sub_GravWell_4", "hp": 200.0, "shield_gen": true},
+		{"name": "COMMAND BRIDGE", "mesh_node": "Sub_Bridge", "hp": 300.0, "shield_gen": false},
+	],
 	"executor.glb": [
 		{"name": "PORT SHIELD DOME", "part_kind": "geodesic_dome", "tint": Color(0.42, 0.46, 0.52), "pos": Vector3(-0.011, 0.034, -0.239), "part_ext": 0.022, "y_embed": 0.35, "hp": 320.0, "shield_gen": true},
 		{"name": "STBD SHIELD DOME", "part_kind": "geodesic_dome", "tint": Color(0.42, 0.46, 0.52), "pos": Vector3(0.011, 0.034, -0.239), "part_ext": 0.022, "y_embed": 0.35, "hp": 320.0, "shield_gen": true},
@@ -264,6 +271,11 @@ const CAPITAL_HARDPOINTS: Dictionary = {
 	"mc40.glb": [
 		{"name": "AFT SHIELD GEN", "part_kind": "blister_gen", "tint": Color(0.56, 0.60, 0.66), "pos": Vector3(0.0, 0.078, -0.25), "part_ext": 0.050, "y_embed": 0.18, "hp": 220.0, "shield_gen": true},
 		{"name": "DORSAL BATTERY", "part_glb": "res://assets/og/turret_4.glb", "tint": Color(0.56, 0.60, 0.66), "pos": Vector3(0.0, 0.076, 0.0), "part_ext": 0.048, "y_embed": 0.16, "hp": 220.0, "shield_gen": false},
+	],
+	"mc80_liberty_aaa.glb": [
+		{"name": "AFT SHIELD GEN", "part_kind": "blister_gen", "tint": Color(0.62, 0.62, 0.58), "pos": Vector3(0.0, 0.078, 0.18), "part_ext": 0.046, "y_embed": 0.20, "hp": 240.0, "shield_gen": true},
+		{"name": "FWD SHIELD GEN", "part_kind": "blister_gen", "tint": Color(0.62, 0.62, 0.58), "pos": Vector3(0.0, 0.068, -0.18), "part_ext": 0.044, "y_embed": 0.20, "hp": 240.0, "shield_gen": true},
+		{"name": "DORSAL BATTERY", "part_glb": "res://assets/og/turret_4.glb", "tint": Color(0.58, 0.58, 0.54), "pos": Vector3(0.0, 0.072, 0.0), "part_ext": 0.042, "y_embed": 0.18, "hp": 240.0, "shield_gen": false},
 	],
 	"cr90.glb": [
 		{"name": "DORSAL TURRET", "part_glb": "res://assets/og/turret_2.glb", "tint": Color(0.58, 0.62, 0.66), "pos": Vector3(0.0, 0.036, 0.0), "part_ext": 0.052, "y_embed": 0.18, "hp": 180.0, "shield_gen": false},
@@ -321,6 +333,11 @@ const CAPITAL_HARDPOINTS: Dictionary = {
 		{"name": "STBD WING BATTERY", "part_glb": "res://assets/og/turret_8.glb", "tint": Color(0.34, 0.36, 0.40), "pos": Vector3(0.22, 0.038, 0.02), "part_ext": 0.032, "y_embed": 0.14, "hp": 320.0, "shield_gen": false},
 		{"name": "CENTRAL SHIELD DOME", "part_kind": "geodesic_dome", "tint": Color(0.38, 0.40, 0.45), "pos": Vector3(0.0, 0.056, -0.08), "part_ext": 0.036, "y_embed": 0.28, "hp": 360.0, "shield_gen": true},
 	],
+	"supremacy_mega_aaa.glb": [
+		{"name": "PORT WING BATTERY", "part_glb": "res://assets/og/turret_8.glb", "tint": Color(0.28, 0.30, 0.34), "pos": Vector3(-0.22, 0.036, 0.02), "part_ext": 0.028, "y_embed": 0.16, "hp": 320.0, "shield_gen": false},
+		{"name": "STBD WING BATTERY", "part_glb": "res://assets/og/turret_8.glb", "tint": Color(0.28, 0.30, 0.34), "pos": Vector3(0.22, 0.036, 0.02), "part_ext": 0.028, "y_embed": 0.16, "hp": 320.0, "shield_gen": false},
+		{"name": "COMMAND BRIDGE SPIRE", "part_kind": "geodesic_dome", "tint": Color(0.30, 0.32, 0.36), "pos": Vector3(0.0, 0.068, -0.04), "part_ext": 0.032, "y_embed": 0.30, "hp": 380.0, "shield_gen": true},
+	],
 	"vong_dreadnought.glb": [
 		{"name": "DOVIN BASAL NODE A", "part_kind": "blister_gen", "tint": Color(0.46, 0.32, 0.26), "pos": Vector3(-0.10, 0.08, -0.05), "part_ext": 0.048, "y_embed": 0.22, "hp": 260.0, "shield_gen": true},
 		{"name": "DOVIN BASAL NODE B", "part_kind": "blister_gen", "tint": Color(0.46, 0.32, 0.26), "pos": Vector3(0.10, 0.08, -0.05), "part_ext": 0.048, "y_embed": 0.22, "hp": 260.0, "shield_gen": true},
@@ -329,6 +346,10 @@ const CAPITAL_HARDPOINTS: Dictionary = {
 	"vong_worldship.glb": [
 		{"name": "WORLD SHIELD CORE A", "part_kind": "blister_gen", "tint": Color(0.48, 0.30, 0.24), "pos": Vector3(-0.16, 0.12, 0.02), "part_ext": 0.052, "y_embed": 0.22, "hp": 340.0, "shield_gen": true},
 		{"name": "WORLD SHIELD CORE B", "part_kind": "blister_gen", "tint": Color(0.48, 0.30, 0.24), "pos": Vector3(0.16, 0.12, 0.02), "part_ext": 0.052, "y_embed": 0.22, "hp": 340.0, "shield_gen": true},
+	],
+	"vong_worldship_aaa.glb": [
+		{"name": "DOVIN BASAL CORE A", "part_kind": "blister_gen", "tint": Color(0.34, 0.20, 0.42), "pos": Vector3(-0.18, 0.10, -0.04), "part_ext": 0.048, "y_embed": 0.26, "hp": 340.0, "shield_gen": true},
+		{"name": "DOVIN BASAL CORE B", "part_kind": "blister_gen", "tint": Color(0.34, 0.20, 0.42), "pos": Vector3(0.18, 0.10, -0.04), "part_ext": 0.048, "y_embed": 0.26, "hp": 340.0, "shield_gen": true},
 	],
 	"bblucrehulk.glb": [
 		{"name": "PORT SHIELD GEN", "part_kind": "blister_gen", "tint": Color(0.60, 0.64, 0.70), "pos": Vector3(-0.34, 0.036, 0.0), "part_ext": 0.054, "y_embed": 0.22, "hp": 240.0, "shield_gen": true},

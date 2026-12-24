@@ -6,6 +6,7 @@ extends Node3D
 # True 3D volumetric vertex-displaced multi-shell blackbody fireball explosions + 3D shockwave toruses + sparks & shards.
 
 signal player_landed_hit()
+signal seismic_charge_detonated(blast_pos: Vector3, blast_radius: float)
 signal explosion_spawned(pos: Vector3, scale_val: float, col: Color)
 
 const VOLUMETRIC_FIREBALL_3D_SHADER := """
@@ -1564,7 +1565,6 @@ func spawn_fighter_kill_explosion(pos: Vector3, ship_extent: float = 10.0, col: 
 	spawn_explosion(pos, main_s, col, false)
 	if by_player:
 		FlightAudio.play_sfx("exp_fighter", -6.2)
-		FlightAudio.play_sfx("ui_confirm", -9.5)
 	else:
 		FlightAudio.play_sfx_3d(pos, "exp_fighter", -5.0, 1100.0)
 	# Crisp offset secondary fuel-tank rupture pop so kills read unmistakably at 300-900m range
@@ -1651,10 +1651,11 @@ func _detonate_seismic(sc: Dictionary) -> void:
 	(sc["ring"] as MeshInstance3D).visible = true
 	(sc["core"] as MeshInstance3D).visible = true
 	var root: Node3D = sc["node"]
-	FlightAudio.play_sfx("exp_capital", -4.0)
+	FlightAudio.play_sfx("seismic_drop", -1.5)
 	var fac: String = str(sc["faction"])
 	var is_p: bool = bool(sc["is_player"])
 	var blast_pos := root.global_position
+	seismic_charge_detonated.emit(blast_pos, 260.0)
 	for t in _targets:
 		if not is_instance_valid(t) or not t.has_method("apply_hit"):
 			continue
@@ -2191,22 +2192,31 @@ func _process(delta: float) -> void:
 		var root_s: Node3D = sc["node"]
 		if not bool(sc["detonated"]):
 			sc["t"] = float(sc["t"]) + delta
+			var st_c: float = float(sc["t"])
 			root_s.global_position += (sc["vel"] as Vector3) * delta
 			(sc["can"] as Node3D).rotate_x(delta * 5.2)
 			(sc["can"] as Node3D).rotate_z(delta * 3.8)
-			if float(sc["t"]) >= 0.78:
+			# Iconic Episode II brief implosion pinch before razor-bright ring blast
+			if st_c >= 0.68:
+				var pinch_u: float = clampf((st_c - 0.68) / 0.17, 0.0, 1.0)
+				var core_p: MeshInstance3D = sc["core"]
+				core_p.visible = true
+				core_p.scale = Vector3.ONE * lerpf(9.5, 1.8, pinch_u)
+				(sc["core_mat"] as StandardMaterial3D).albedo_color.a = lerpf(0.28, 0.95, pinch_u)
+				(sc["flash"] as OmniLight3D).light_energy = lerpf(3.0, 12.0, pinch_u)
+			if st_c >= 0.85:
 				_detonate_seismic(sc)
 		else:
 			sc["blast_t"] = float(sc["blast_t"]) + delta
-			var u := clampf(float(sc["blast_t"]) / 1.35, 0.0, 1.0)
-			var r_now := lerpf(6.0, 235.0, pow(u, 0.68))
+			var u := clampf(float(sc["blast_t"]) / 1.45, 0.0, 1.0)
+			var r_now := lerpf(8.0, 275.0, pow(u, 0.64))
 			var ring_n: MeshInstance3D = sc["ring"]
 			ring_n.scale = Vector3(r_now, 1.0, r_now)
 			(sc["ring_mat"] as ShaderMaterial).set_shader_parameter("progress", u)
 			var core_n: MeshInstance3D = sc["core"]
-			core_n.scale = Vector3.ONE * lerpf(16.0, 2.0, u)
-			(sc["core_mat"] as StandardMaterial3D).albedo_color.a = (1.0 - u) * 0.85
-			(sc["flash"] as OmniLight3D).light_energy = 18.0 * pow(1.0 - u, 1.8)
+			core_n.scale = Vector3.ONE * lerpf(18.0, 2.0, u)
+			(sc["core_mat"] as StandardMaterial3D).albedo_color.a = (1.0 - u) * 0.88
+			(sc["flash"] as OmniLight3D).light_energy = 22.0 * pow(1.0 - u, 1.75)
 			if u >= 1.0:
 				root_s.queue_free()
 				_seismic_charges.remove_at(i)

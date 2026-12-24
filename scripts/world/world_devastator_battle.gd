@@ -672,7 +672,7 @@ func _create_single_devastator(idx: int, d_name: String, pos_xz: Vector2, ext: f
 	sg.name = "TopShieldGenerator"
 	sg.position = Vector3(0.0, 0.285 * ext, -0.370 * ext)
 	pivot.add_child(sg)
-	sg.setup_shield_gen(d_name + " SHIELD GEN", "empire", 260.0, ext * 0.105, _vfx)
+	sg.setup_shield_gen(d_name + " SHIELD GEN", "empire", 260.0, ext * 0.105, _vfx, "res://assets/env/imperial_void_shield_gen_aaa.glb")
 	if _player_faction != "empire":
 		_enemy_units.append(sg)
 		_extra_subs.append(sg)

@@ -407,7 +407,7 @@ class ReactorCoreTarget extends Node3D:
 	var _base_energy: float = 12.0
 	var _base_core_em: float = 2.8
 
-	func setup_core(p_name: String, p_faction: String, p_hp: float, radius: float, col: Color, p_vfx: SpaceVFX, start_shielded: bool = false, custom_visual: bool = false, hide_marker_mesh: bool = false) -> void:
+	func setup_core(p_name: String, p_faction: String, p_hp: float, radius: float, col: Color, p_vfx: SpaceVFX, start_shielded: bool = false, custom_visual: bool = false, hide_marker_mesh: bool = false, custom_glb: String = "", glb_ext: float = 0.0, glb_y_off: float = 0.0) -> void:
 		display_name = p_name
 		faction = p_faction
 		hp = p_hp
@@ -419,7 +419,24 @@ class ReactorCoreTarget extends Node3D:
 		_vfx = p_vfx
 
 		_shield_overlay_meshes.clear()
-		if hide_marker_mesh:
+		var mounted_glb: bool = false
+		if not custom_glb.is_empty() and ResourceLoader.exists(custom_glb):
+			var ext_use: float = glb_ext if glb_ext > 0.1 else (radius * 2.2)
+			var g_inst: Node3D = ShipCatalog.instantiate_glb(custom_glb, ext_use, 0.0, false)
+			if g_inst != null:
+				g_inst.name = "CustomCoreMeshAAA"
+				g_inst.position.y += glb_y_off
+				ExtendedTheaters._apply_aniso_recursive(g_inst)
+				add_child(g_inst)
+				var g_stk: Array[Node] = [g_inst]
+				while not g_stk.is_empty():
+					var gn: Node = g_stk.pop_back()
+					if gn is MeshInstance3D:
+						_shield_overlay_meshes.append(gn as MeshInstance3D)
+					for gc in gn.get_children():
+						g_stk.append(gc)
+				mounted_glb = true
+		if hide_marker_mesh or mounted_glb:
 			_core_mat = null
 		elif custom_visual:
 			_base_core_em = 1.6
@@ -508,7 +525,7 @@ class ReactorCoreTarget extends Node3D:
 		if _vfx != null:
 			_vfx.register_target(self)
 
-	func setup_shield_gen(p_name: String, p_faction: String, p_hp: float, radius: float, p_vfx: SpaceVFX) -> void:
+	func setup_shield_gen(p_name: String, p_faction: String, p_hp: float, radius: float, p_vfx: SpaceVFX, custom_glb: String = "") -> void:
 		display_name = p_name
 		faction = p_faction
 		hp = p_hp
@@ -522,14 +539,21 @@ class ReactorCoreTarget extends Node3D:
 		_base_core_em = 1.5
 		_vfx = p_vfx
 
-		var sg_path := "res://assets/env/cis_shield_generator.glb"
+		var sg_path := custom_glb if (not custom_glb.is_empty() and ResourceLoader.exists(custom_glb)) else "res://assets/env/cis_shield_generator.glb"
 		if ResourceLoader.exists(sg_path):
 			var packed := ResourceLoader.load(sg_path) as PackedScene
 			if packed != null:
 				var gen_mesh := packed.instantiate() as Node3D
-				gen_mesh.name = "CisShieldGenMesh"
-				gen_mesh.scale = Vector3.ONE * (radius * 1.05)
-				gen_mesh.position = Vector3(0.0, -radius * 0.44, 0.0)
+				gen_mesh.name = "ShieldGenMeshAAA"
+				var saabb: AABB = ShipCatalog._calc_aabb(gen_mesh)
+				var raw_d: float = maxf(0.1, maxf(saabb.size.x, maxf(saabb.size.y, saabb.size.z)))
+				if not custom_glb.is_empty() and raw_d > 2.5:
+					var sc_fit: float = (radius * 2.1) / raw_d
+					gen_mesh.scale = Vector3.ONE * sc_fit
+					gen_mesh.position = Vector3(0.0, -saabb.position.y * sc_fit - radius * 0.35, 0.0)
+				else:
+					gen_mesh.scale = Vector3.ONE * (radius * 1.05)
+					gen_mesh.position = Vector3(0.0, -radius * 0.44, 0.0)
 				CinemaFX._disable_shadow_recursive(gen_mesh)
 				ExtendedTheaters._apply_aniso_recursive(gen_mesh)
 				add_child(gen_mesh)
@@ -691,6 +715,12 @@ var _exegol_xyston_bosses: Array[SquadronCapital] = []
 var _battle_root_ref: Node3D = null
 var _enemy_units_ref: Array[Node3D] = []
 var _radar_contacts_ref: Array = []
+var _mustafar_lava_lights: Array[Dictionary] = []
+var _mustafar_eruption_cd: float = 3.5
+var _starkiller_aa_cd: float = 0.65
+var _fleet_fire_cd: float = 0.85
+var _exegol_squall_mat: ShaderMaterial = null
+var _ext_weather_gpu: GPUParticles3D = null
 
 static func _make_pbr_mat(col: Color, met: float = 0.72, rough: float = 0.38, emit_col: Color = Color(0, 0, 0), emit_e: float = 0.0) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -1793,6 +1823,15 @@ func _build_fondor(root: Node3D, vfx: SpaceVFX) -> void:
 		["res://assets/fotg/isd.glb", 1640.0, Vector3(2120.0, 620.0, -3780.0), Vector3(3.0, -36.0, 5.0)],
 		["res://assets/fotg/isd.glb", 1280.0, Vector3(180.0, 840.0, -4180.0), Vector3(2.0, -18.0, -3.0)],
 	], Color(0.24, 0.22, 0.28), 0.46, 0.44, 0.66)
+	root.add_child(CinemaFX.build_volumetric_billow_plumes(
+		[Vector3(-140.0, 125.0, -460.0), Vector3(150.0, 95.0, -760.0)],
+		[220.0, 240.0],
+		[28.0, 32.0],
+		Color(0.22, 0.24, 0.30),
+		Color(1.0, 0.62, 0.24),
+		Vector3(0.4, 0.2, 0.8),
+		4088
+	))
 	vfx.spawn_explosion(Vector3(165.0, 185.0, -520.0), 4.6, Color(1.0, 0.56, 0.14))
 
 func _build_star_forge(root: Node3D, vfx: SpaceVFX, radar_contacts: Array, enemy_units: Array[Node3D], extra_subs: Array) -> void:
@@ -1863,7 +1902,7 @@ func _build_star_forge(root: Node3D, vfx: SpaceVFX, radar_contacts: Array, enemy
 		root.add_child(sf)
 		CollisionBaker.attach_mesh_colliders(sf, 2, false, 3.0)
 
-	# 4 Destructible Rakatan Solar Stabilizer Nodes orbiting the Star Forge spires
+	# 4 Destructible AAA Blender 5.3 Rakatan Solar Stabilizer Pylons orbiting the Star Forge (ZERO primitive atom rings!)
 	var stab_specs: Array = [
 		["StarForgeStabNW", "RAKATAN STABILIZER ALPHA", sf_pos + Vector3(-280.0, 95.0, 260.0)],
 		["StarForgeStabNE", "RAKATAN STABILIZER BETA", sf_pos + Vector3(280.0, 95.0, 260.0)],
@@ -1875,7 +1914,7 @@ func _build_star_forge(root: Node3D, vfx: SpaceVFX, radar_contacts: Array, enemy
 		st_c.name = str(ss[0])
 		root.add_child(st_c)
 		st_c.position = ss[2] as Vector3
-		st_c.setup_core(str(ss[1]), "empire", 280.0, 34.0, Color(1.0, 0.52, 0.14), vfx, false, false)
+		st_c.setup_core(str(ss[1]), "empire", 280.0, 38.0, Color(1.0, 0.58, 0.18), vfx, false, true, true, "res://assets/env/rakatan_solar_stabilizer_aaa.glb", 115.0, 0.0)
 		st_c.core_destroyed.connect(func(s_name: String, wp: Vector3):
 			_star_forge_stabilizers_alive = maxi(0, _star_forge_stabilizers_alive - 1)
 			objective_ticket_delta.emit("empire", 22)
@@ -1935,18 +1974,26 @@ func _build_geonosis_rings(root: Node3D, vfx: SpaceVFX, tumbling_asteroids: Arra
 	]
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 2202
-	for i in range(44):
+	var is_mob_gr: bool = CinemaFX.is_mobile_gfx()
+	var hero_cnt_gr: int = 44 if is_mob_gr else 78
+	# Inclined 18-degree Episode II Planetary Ring Plane with crisp sunlit golden shadows & scale hierarchy
+	for i in range(hero_cnt_gr):
 		var gp: String = ast_glbs[i % ast_glbs.size()]
 		if not ResourceLoader.exists(gp):
 			continue
-		var ext: float = 118.0 if i % 6 == 0 else (68.0 if i % 3 == 0 else 34.0)
+		var ext: float = rng.randf_range(130.0, 215.0) if i % 7 == 0 else (rng.randf_range(68.0, 118.0) if i % 3 == 0 else rng.randf_range(24.0, 56.0))
+		var rx: float = rng.randf_range(-1650.0, 1650.0)
+		var rz: float = rng.randf_range(-1950.0, 420.0)
+		var ring_plane_y: float = 95.0 + rx * 0.22 + rz * 0.08 + rng.randf_range(-155.0, 155.0)
 		var an := ShipCatalog.instantiate_glb(gp, ext, rng.randf_range(0.0, 360.0))
-		an.position = Vector3(rng.randf_range(-920.0, 920.0), rng.randf_range(-240.0, 380.0), rng.randf_range(-1480.0, 260.0))
-		if an.position.distance_to(Vector3(0.0, 120.0, 380.0)) < 140.0:
-			an.position.z -= 280.0
-		if an.position.distance_to(cis_escort_pos) < 280.0:
-			an.position.x += 360.0
-		CinemaFX._disable_shadow_recursive(an)
+		an.position = Vector3(rx, ring_plane_y, rz)
+		an.rotation_degrees = Vector3(rng.randf() * 360.0, rng.randf() * 360.0, rng.randf() * 360.0)
+		if an.position.distance_to(Vector3(0.0, 120.0, 380.0)) < 175.0:
+			an.position.z -= 320.0
+		if an.position.distance_to(cis_escort_pos) < 300.0:
+			an.position.x += 390.0
+		if is_mob_gr or i >= 14:
+			CinemaFX._disable_shadow_recursive(an)
 		root.add_child(an)
 		var ast_sb := AnimatableBody3D.new()
 		ast_sb.name = "SolidCollider"
@@ -1959,23 +2006,94 @@ func _build_geonosis_rings(root: Node3D, vfx: SpaceVFX, tumbling_asteroids: Arra
 		ast_cs.shape = ast_sp
 		ast_sb.add_child(ast_cs)
 		an.add_child(ast_sb)
-		tumbling_asteroids.append({"node": an, "spin": Vector3(rng.randf_range(-0.18, 0.18), rng.randf_range(-0.22, 0.22), rng.randf_range(-0.15, 0.15))})
+		tumbling_asteroids.append({"node": an, "spin": Vector3(rng.randf_range(-0.18, 0.18), rng.randf_range(-0.22, 0.22), rng.randf_range(-0.15, 0.15)), "ext": ext, "respawn_t": 0.0})
 
-	if ResourceLoader.exists("res://assets/og/asteroid_cove.glb"):
-		for c_info in [
-			[Vector3(-190.0, 110.0, -340.0), 340.0, 24.0],
-			[Vector3(240.0, 155.0, -760.0), 380.0, -38.0],
+	# Episode II Iconic Hollow Tubular Tunnel Asteroid + Razor-Cleaved Ring Spire Arches (replaces 1,050-tri og/asteroid_cove.glb!)
+	var tun_path: String = "res://assets/env/geonosis_ring_tunnel_asteroid.glb" if ResourceLoader.exists("res://assets/env/geonosis_ring_tunnel_asteroid.glb") else "res://assets/og/asteroid_cove.glb"
+	if ResourceLoader.exists(tun_path):
+		var tunnel_rock := ShipCatalog.instantiate_glb(tun_path, 480.0, 18.0)
+		tunnel_rock.name = "GeonosisRingTunnelAsteroid"
+		tunnel_rock.position = Vector3(-110.0, 115.0, -420.0)
+		root.add_child(tunnel_rock)
+		CollisionBaker.attach_mesh_colliders(tunnel_rock, 2, false, 3.0)
+	var arch_path: String = "res://assets/env/geonosis_ring_spire_arch.glb" if ResourceLoader.exists("res://assets/env/geonosis_ring_spire_arch.glb") else tun_path
+	if ResourceLoader.exists(arch_path):
+		for a_info in [
+			[Vector3(280.0, 155.0, -820.0), 420.0, -34.0],
+			[Vector3(-390.0, 62.0, -1080.0), 390.0, 46.0],
 		]:
-			var arch_rock := ShipCatalog.instantiate_glb("res://assets/og/asteroid_cove.glb", float(c_info[1]), float(c_info[2]))
-			arch_rock.position = c_info[0] as Vector3
+			var arch_rock := ShipCatalog.instantiate_glb(arch_path, float(a_info[1]), float(a_info[2]))
+			arch_rock.position = a_info[0] as Vector3
 			CinemaFX._disable_shadow_recursive(arch_rock)
 			root.add_child(arch_rock)
 			CollisionBaker.attach_mesh_colliders(arch_rock, 2, false, 3.0)
+
+	# 2,000+ GPU MultiMesh Ochre Planetary Ring Gravel & Boulder Sheet (1 draw call, massive Episode II depth!)
+	var grav_path: String = "res://assets/env/asteroid_gravel_cluster.glb" if ResourceLoader.exists("res://assets/env/asteroid_gravel_cluster.glb") else "res://assets/env/asteroid_aaa_small.glb"
+	if ResourceLoader.exists(grav_path):
+		var g_scn := ResourceLoader.load(grav_path) as PackedScene
+		var g_mesh: Mesh = null
+		if g_scn != null:
+			var g_tmp := g_scn.instantiate() as Node3D
+			if g_tmp != null:
+				g_mesh = _bake_scene_to_array_mesh(g_tmp)
+				g_tmp.queue_free()
+		if g_mesh != null:
+			var gr_cnt: int = 550 if is_mob_gr else 2000
+			var gr_mm := MultiMesh.new()
+			gr_mm.transform_format = MultiMesh.TRANSFORM_3D
+			gr_mm.mesh = g_mesh
+			gr_mm.instance_count = gr_cnt
+			for gi in range(gr_cnt):
+				var gx: float = rng.randf_range(-2400.0, 2400.0)
+				var gz: float = rng.randf_range(-2600.0, 900.0)
+				var gy: float = 95.0 + gx * 0.22 + gz * 0.08 + rng.randf_range(-190.0, 190.0)
+				if Vector3(gx, gy, gz).distance_to(Vector3(0.0, 120.0, 380.0)) < 140.0:
+					gz -= 280.0
+				var gsc: float = rng.randf_range(0.55, 2.8)
+				var gb := Basis.from_euler(Vector3(rng.randf() * TAU, rng.randf() * TAU, rng.randf() * TAU)).scaled(Vector3.ONE * gsc)
+				gr_mm.set_instance_transform(gi, Transform3D(gb, Vector3(gx, gy, gz)))
+			var gr_mmi := MultiMeshInstance3D.new()
+			gr_mmi.name = "GeonosisRingGravelSheet"
+			gr_mmi.multimesh = gr_mm
+			gr_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			gr_mmi.custom_aabb = AABB(Vector3(-2600.0, -600.0, -2800.0), Vector3(5200.0, 1400.0, 4000.0))
+			root.add_child(gr_mmi)
+
+	# 3D Volumetric Sunlit Golden-Amber Planetary Ring Dust Band + Sparkling Ring Motes
+	root.add_child(CinemaFX.build_volumetric_weather_volume(
+		"GeonosisRingDustVolume",
+		Vector3(0.0, 90.0, -760.0),
+		Vector3(6400.0, 360.0, 6400.0),
+		{
+			"top_col": Color(0.96, 0.74, 0.42),
+			"mid_col": Color(0.62, 0.38, 0.18),
+			"shadow_col": Color(0.18, 0.10, 0.06),
+			"sun_tint": Color(1.0, 0.86, 0.56),
+			"haze_col": Color(0.52, 0.30, 0.14),
+			"sun_dir": Vector3(-0.76, 0.34, -0.55),
+			"opacity": 0.36,
+			"coverage": 0.56,
+			"density_mult": 0.0018,
+			"storm_darkening": 0.06,
+			"sandstorm_strength": 0.85,
+			"near_fade_start": 110.0,
+			"near_fade_end": 320.0,
+			"spawn_clear_pos": Vector3(0.0, 120.0, 380.0),
+			"spawn_clear_radius": 240.0,
+			"wind_speed": 14.0,
+			"godray_strength": 0.48,
+			"seed_offset": Vector2(12.0, 64.0),
+		}
+	))
+	_ext_weather_gpu = CinemaFX.build_weather_particles("ring_dust")
+	root.add_child(_ext_weather_gpu)
+
 	_spawn_distant_skybox_fleet(root, "GeoRingsCIS", [
 		["res://assets/fotg/lucrehulk.glb", 1560.0, Vector3(-1920.0, 540.0, -3280.0), Vector3(5.0, 22.0, -4.0)],
 		["res://assets/fotg/munificent.glb", 1040.0, Vector3(1780.0, 460.0, -3560.0), Vector3(3.0, -36.0, 5.0)],
 	], Color(0.46, 0.34, 0.18), 0.50, 0.42, 0.68)
-	vfx.spawn_seismic_charge(Vector3(64.0, 118.0, -280.0), Vector3.ZERO, "empire", true, true)
+	vfx.spawn_seismic_charge(Vector3(64.0, 118.0, -280.0), Vector3(0.0, -4.0, 12.0), "empire", false, false)
 
 func _build_mustafar(surface_root: Node3D, vfx: SpaceVFX, perch_ctrl: VulturePerchController = null) -> void:
 	# 1. 20 km x 20 km Real-World Volcanic Caldera DEM (4m close-up resolution, braided lava river canyon!)
@@ -2081,20 +2199,71 @@ func _build_mustafar(surface_root: Node3D, vfx: SpaceVFX, perch_ctrl: VulturePer
 		v_glow.position = Vector3(vader_xz.x - 18.0, vty + 52.0, vader_xz.y + 42.0)
 		surface_root.add_child(v_glow)
 
-	# 6. Warm magma under-bounce lights + colossal 3D pyroclastic volcanic ash plumes
-	for lb_pos in [
-		Vector3(mine_xz.x + 85.0, -68.0, mine_xz.y + 60.0),
-		Vector3(140.0, -78.0, -220.0),
-		Vector3(-90.0, -72.0, -1380.0),
-	]:
+	# 6. Warm magma under-bounce lights (animated) + AAA Fly-Through Basalt Lava Arches + 3D Pyroclastic Ash Storm
+	_mustafar_lava_lights.clear()
+	_mustafar_eruption_cd = 2.6
+	if ResourceLoader.exists("res://assets/env/mustafar_lava_arch_aaa.glb"):
+		for ma_spec in [
+			[Vector2(45.0, -290.0), 235.0, 16.0],
+			[Vector2(-85.0, -1080.0), 270.0, -24.0],
+			[Vector2(210.0, -1620.0), 250.0, 32.0],
+		]:
+			var mxz: Vector2 = ma_spec[0] as Vector2
+			var mext: float = float(ma_spec[1])
+			var march := ShipCatalog.instantiate_glb("res://assets/env/mustafar_lava_arch_aaa.glb", mext, float(ma_spec[2]), false)
+			march.name = "MustafarLavaArchAAA"
+			var m_aabb := ShipCatalog._calc_aabb(march)
+			var m_gy: float = maxf(-136.0, _sample_mustafar_caldera_y(mxz.x, mxz.y))
+			march.position = Vector3(mxz.x, m_gy - 4.5 - (m_aabb.position.y if m_aabb.size.length_squared() > 0.01 else 0.0), mxz.y)
+			surface_root.add_child(march)
+			CollisionBaker.attach_mesh_colliders(march, 2, false, 3.0)
+
+	surface_root.add_child(CinemaFX.build_volumetric_weather_volume(
+		"MustafarPyroclasticAshVolume",
+		Vector3(0.0, 18.0, -1100.0),
+		Vector3(11000.0, 340.0, 11000.0),
+		{
+			"top_col": Color(0.46, 0.20, 0.10),
+			"mid_col": Color(0.28, 0.11, 0.06),
+			"shadow_col": Color(0.08, 0.04, 0.04),
+			"sun_tint": Color(1.0, 0.44, 0.12),
+			"haze_col": Color(0.44, 0.15, 0.05),
+			"sun_dir": Vector3(-0.35, 0.22, -0.91),
+			"opacity": 0.48,
+			"coverage": 0.62,
+			"density_mult": 0.0022,
+			"storm_darkening": 0.24,
+			"sandstorm_strength": 0.92,
+			"near_fade_start": 100.0,
+			"near_fade_end": 270.0,
+			"hero_clear_pos": Vector3(mine_xz.x, -60.0, mine_xz.y),
+			"hero_clear_radius": 260.0,
+			"hero_clear_strength": 0.40,
+			"spawn_clear_pos": Vector3(0.0, 120.0, 420.0),
+			"spawn_clear_radius": 220.0,
+			"wind_speed": 32.0,
+			"godray_strength": 0.30,
+			"seed_offset": Vector2(88.0, -41.0),
+		}
+	))
+	_ext_weather_gpu = CinemaFX.build_weather_particles("embers")
+	surface_root.add_child(_ext_weather_gpu)
+
+	for lb_i in range(3):
+		var lb_pts := [
+			Vector3(mine_xz.x + 85.0, -68.0, mine_xz.y + 60.0),
+			Vector3(140.0, -78.0, -220.0),
+			Vector3(-90.0, -72.0, -1380.0),
+		]
 		var lava_bounce := OmniLight3D.new()
 		lava_bounce.light_color = Color(1.0, 0.42, 0.09)
-		lava_bounce.light_energy = 38.0
-		lava_bounce.omni_range = 760.0
+		lava_bounce.light_energy = 42.0
+		lava_bounce.omni_range = 780.0
 		lava_bounce.light_volumetric_fog_energy = 0.0
 		lava_bounce.shadow_enabled = false
-		lava_bounce.position = lb_pos
+		lava_bounce.position = lb_pts[lb_i]
 		surface_root.add_child(lava_bounce)
+		_mustafar_lava_lights.append({"light": lava_bounce, "base": 42.0, "phase": float(lb_i) * 2.1 + 0.5})
 
 	surface_root.add_child(CinemaFX.build_volumetric_billow_plumes(
 		[
@@ -2134,7 +2303,9 @@ func _build_vong_coruscant(root: Node3D, vfx: SpaceVFX) -> void:
 		["res://assets/og/vong_matalok.glb", 460.0, Vector3(-240.0, -70.0, -1160.0), 12.0],
 		["res://assets/og/vong_heavy_frigate.glb", 360.0, Vector3(320.0, -40.0, -640.0), -18.0],
 		["res://assets/og/vong_station.glb", 520.0, Vector3(740.0, 340.0, -1520.0), 8.0],
-		["res://assets/fotg/mc40.glb", 460.0, Vector3(-460.0, 110.0, -120.0), 156.0],
+		["res://assets/env/mc80_liberty_aaa.glb", 490.0, Vector3(-460.0, 110.0, -120.0), 156.0],
+		["res://assets/fotg/nebulon-b.glb", 320.0, Vector3(-720.0, 210.0, -420.0), 144.0],
+		["res://assets/fotg/cr90.glb", 190.0, Vector3(440.0, 140.0, -220.0), -152.0],
 	]:
 		if ResourceLoader.exists(str(ar[0])):
 			var sn := ShipCatalog.instantiate_glb(str(ar[0]), float(ar[1]), float(ar[3]))
@@ -2145,6 +2316,15 @@ func _build_vong_coruscant(root: Node3D, vfx: SpaceVFX) -> void:
 			CinemaFX._disable_shadow_recursive(sn)
 			root.add_child(sn)
 			CollisionBaker.attach_mesh_colliders(sn, 2, false, 3.0)
+	root.add_child(CinemaFX.build_volumetric_billow_plumes(
+		[Vector3(-340.0, 140.0, -720.0), Vector3(320.0, 120.0, -820.0)],
+		[280.0, 310.0],
+		[36.0, 42.0],
+		Color(0.16, 0.08, 0.07),
+		Color(1.0, 0.44, 0.12),
+		Vector3(0.7, 0.2, 0.6),
+		2707
+	))
 	_spawn_distant_skybox_fleet(root, "VongFleet", [
 		["res://assets/og/vong_dreadnought.glb", 1420.0, Vector3(-2080.0, 560.0, -3450.0), Vector3(3.0, 24.0, -4.0)],
 		["res://assets/og/vong_miid_roik.glb", 1240.0, Vector3(2120.0, 640.0, -3820.0), Vector3(-2.0, -32.0, 4.0)],
@@ -2478,9 +2658,62 @@ func _build_starkiller_base(
 		var pine_mmi := MultiMeshInstance3D.new()
 		pine_mmi.name = "SnowPineForest"
 		pine_mmi.multimesh = pine_mm
-		pine_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		pine_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if CinemaFX.is_mobile_gfx() else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		pine_mmi.custom_aabb = AABB(Vector3(-1700.0, -320.0, -1700.0), Vector3(3400.0, 640.0, 2400.0))
 		surface_root.add_child(pine_mmi)
+
+	# 3b. Episode VII First Order Oscillator Trench Wall Bastions + Turbolaser Parapets (6 sculpted walls framing Trench Run!)
+	if ResourceLoader.exists("res://assets/env/starkiller_trench_wall_aaa.glb"):
+		for tw_i in range(6):
+			var side_sk: float = -1.0 if (tw_i % 2 == 0) else 1.0
+			var tw_z: float = -120.0 - float(tw_i / 2) * 280.0
+			var tw_x: float = side_sk * 215.0
+			var tw_n := ShipCatalog.instantiate_glb("res://assets/env/starkiller_trench_wall_aaa.glb", 165.0, -90.0 * side_sk, false)
+			tw_n.name = "StarkillerTrenchWall_%d" % tw_i
+			var tw_aabb := ShipCatalog._calc_aabb(tw_n)
+			var tw_gy: float = _sample_starkiller_y(tw_x, tw_z)
+			tw_n.position = Vector3(tw_x, tw_gy - 4.0 - (tw_aabb.position.y if tw_aabb.size.length_squared() > 0.01 else 0.0), tw_z)
+			surface_root.add_child(tw_n)
+			CollisionBaker.attach_mesh_colliders(tw_n, 2, false, 3.0)
+
+	# 3c. Monumental First Order Superweapon Solar Collector Aperture Rim framing the solar-drain core pit!
+	if ResourceLoader.exists("res://assets/env/starkiller_collector_pit_aaa.glb"):
+		var pit_rim := ShipCatalog.instantiate_glb("res://assets/env/starkiller_collector_pit_aaa.glb", 560.0, 0.0, false)
+		pit_rim.name = "StarkillerCollectorPitRim"
+		var pr_aabb := ShipCatalog._calc_aabb(pit_rim)
+		pit_rim.position = Vector3(0.0, -118.0 - (pr_aabb.position.y if pr_aabb.size.length_squared() > 0.01 else 0.0), -1520.0)
+		surface_root.add_child(pit_rim)
+		CollisionBaker.attach_mesh_colliders(pit_rim, 2, false, 3.0)
+
+	# 3d. 3D Volumetric Trench Blowing Snow-Squall & Steam Layer
+	surface_root.add_child(CinemaFX.build_volumetric_weather_volume(
+		"StarkillerTrenchBlizzard",
+		Vector3(0.0, -25.0, -680.0),
+		Vector3(11000.0, 260.0, 11000.0),
+		{
+			"top_col": Color(0.84, 0.90, 0.98),
+			"mid_col": Color(0.46, 0.56, 0.72),
+			"shadow_col": Color(0.14, 0.20, 0.34),
+			"sun_tint": Color(1.0, 0.62, 0.38),
+			"haze_col": Color(0.36, 0.46, 0.60),
+			"sun_dir": Vector3(-0.28, 0.24, -0.93),
+			"opacity": 0.44,
+			"coverage": 0.58,
+			"density_mult": 0.0021,
+			"storm_darkening": 0.14,
+			"sandstorm_strength": 0.90,
+			"near_fade_start": 95.0,
+			"near_fade_end": 265.0,
+			"hero_clear_pos": Vector3(0.0, -50.0, -640.0),
+			"hero_clear_radius": 240.0,
+			"hero_clear_strength": 0.45,
+			"spawn_clear_pos": Vector3(0.0, 120.0, 420.0),
+			"spawn_clear_radius": 220.0,
+			"wind_speed": 42.0,
+			"godray_strength": 0.30,
+			"seed_offset": Vector2(31.0, -77.0),
+		}
+	))
 
 	# 4. AAA First Order Thermal Oscillator Fortress Grounded Cleanly in the Carved 20km Glacial Trench
 	var osc: Node3D = _instantiate_exact_glb("res://assets/env/starkiller_oscillator.glb")
@@ -2519,7 +2752,7 @@ func _build_starkiller_base(
 		vc.name = str(vs[0])
 		surface_root.add_child(vc)
 		vc.position = vs[2] as Vector3
-		vc.setup_core(str(vs[1]), "empire", 340.0, 28.0, Color(1.0, 0.24, 0.08), vfx, false, true)
+		vc.setup_core(str(vs[1]), "empire", 340.0, 28.0, Color(1.0, 0.24, 0.08), vfx, false, true, true)
 		vc.core_destroyed.connect(func(c_name: String, wp: Vector3):
 			_starkiller_vents_alive = maxi(0, _starkiller_vents_alive - 1)
 			if _starkiller_vents_alive == 0:
@@ -2620,9 +2853,14 @@ func _build_starkiller_base(
 		surface_root.add_child(pl)
 		_starkiller_crimson_lights.append({"light": pl, "base": float(cl_spec[1])})
 
-	surface_root.add_child(CinemaFX.build_smoke_plumes(
-		[Vector3(-175.0, -72.0, -560.0), Vector3(190.0, -68.0, -590.0), Vector3(0.0, -82.0, -1380.0)],
-		Color(0.14, 0.16, 0.20), Color(0.46, 0.50, 0.56), Color(1.0, 0.28, 0.08), 320.0, 1.2
+	surface_root.add_child(CinemaFX.build_volumetric_billow_plumes(
+		[Vector3(-175.0, -76.0, -560.0), Vector3(190.0, -72.0, -590.0), Vector3(0.0, -88.0, -1380.0)],
+		[340.0, 320.0, 520.0],
+		[34.0, 32.0, 56.0],
+		Color(0.14, 0.16, 0.20),
+		Color(1.0, 0.30, 0.08),
+		Vector3(0.85, 0.0, 0.42),
+		2015
 	))
 	if vfx != null:
 		vfx.spawn_explosion(Vector3(120.0, 28.0, -540.0), 4.6, Color(1.0, 0.38, 0.12))
@@ -2665,6 +2903,25 @@ func _build_supremacy_dqar(root: Node3D, vfx: SpaceVFX) -> void:
 			CinemaFX._disable_shadow_recursive(fn)
 			root.add_child(fn)
 			CollisionBaker.attach_mesh_colliders(fn, 2, false, 3.0)
+	for res_esc in [
+		["res://assets/fotg/nebulon-b.glb", 310.0, Vector3(-480.0, 95.0, -180.0), 156.0],
+		["res://assets/fotg/cr90.glb", 185.0, Vector3(420.0, 145.0, -120.0), -148.0],
+		["res://assets/fotg/gr75.glb", 130.0, Vector3(-220.0, 175.0, -40.0), 166.0],
+	]:
+		if ResourceLoader.exists(str(res_esc[0])):
+			var re_n := ShipCatalog.instantiate_glb(str(res_esc[0]), float(res_esc[1]), float(res_esc[3]))
+			re_n.position = res_esc[2] as Vector3
+			CinemaFX._disable_shadow_recursive(re_n)
+			root.add_child(re_n)
+	root.add_child(CinemaFX.build_volumetric_billow_plumes(
+		[Vector3(-420.0, 165.0, -1080.0), Vector3(440.0, 155.0, -1160.0)],
+		[280.0, 310.0],
+		[38.0, 42.0],
+		Color(0.10, 0.11, 0.14),
+		Color(1.0, 0.48, 0.14),
+		Vector3(0.5, 0.1, 0.8),
+		2017
+	))
 	_spawn_distant_skybox_fleet(root, "SupremacyFleet", [
 		["res://assets/og/finalizer.glb", 1580.0, Vector3(-2240.0, 560.0, -3420.0), Vector3(3.0, 24.0, -4.0)],
 		["res://assets/og/finalizer.glb", 1620.0, Vector3(2280.0, 520.0, -3680.0), Vector3(4.0, -28.0, 5.0)],
@@ -2820,11 +3077,64 @@ func _build_exegol(surface_root: Node3D, vfx: SpaceVFX, radar_contacts: Array, e
 				clt.position = cl_p[0] as Vector3
 				surface_root.add_child(clt)
 
+	# 4b. Resurgent-Class Flagship Steadfast Command Hull crowned by AAA Blender 5.3 Navigation Signal Spire (ZERO floating atom rings!)
+	if ResourceLoader.exists("res://assets/og/finalizer.glb"):
+		var steadfast := ShipCatalog.instantiate_glb("res://assets/og/finalizer.glb", 880.0, 0.0)
+		steadfast.name = "ResurgentSteadfast"
+		steadfast.position = Vector3(0.0, 118.0, -1120.0)
+		_apply_distant_atmo_ship(steadfast, Color(0.16, 0.23, 0.34), 0.16, 0.28, 0.94, xyston_extra)
+		CinemaFX._disable_shadow_recursive(steadfast)
+		surface_root.add_child(steadfast)
+		CollisionBaker.attach_mesh_colliders(steadfast, 2, false, 3.0)
+
 	_exegol_nav_tower = ReactorCoreTarget.new()
 	_exegol_nav_tower.name = "SteadfastNavTower"
-	_exegol_nav_tower.position = Vector3(0.0, 178.0, -1120.0)
+	_exegol_nav_tower.position = Vector3(0.0, 198.0, -1120.0)
 	surface_root.add_child(_exegol_nav_tower)
-	_exegol_nav_tower.setup_core("NAVIGATION TOWER", "empire", 360.0, 34.0, Color(0.32, 0.72, 1.0), vfx, false, false)
+	_exegol_nav_tower.setup_core("STEADFAST NAV TOWER", "empire", 360.0, 38.0, Color(0.32, 0.82, 1.0), vfx, false, true, true, "res://assets/env/steadfast_nav_spire_aaa.glb", 118.0, -18.0)
+
+	# 4c. Low-Altitude Lightning-Reactive 3D Volumetric Sith Storm Squall + Storm Rain + Drydock Smoke Plumes
+	var ex_squall := CinemaFX.build_volumetric_weather_volume(
+		"ExegolLowStormSquall",
+		Vector3(0.0, 115.0, -960.0),
+		Vector3(11500.0, 440.0, 11500.0),
+		{
+			"top_col": Color(0.24, 0.34, 0.50),
+			"mid_col": Color(0.12, 0.18, 0.28),
+			"shadow_col": Color(0.04, 0.06, 0.11),
+			"sun_tint": Color(0.54, 0.78, 1.0),
+			"haze_col": Color(0.15, 0.22, 0.34),
+			"sun_dir": Vector3(0.0, 0.48, -0.88),
+			"opacity": 0.46,
+			"coverage": 0.58,
+			"density_mult": 0.0020,
+			"storm_darkening": 0.42,
+			"sandstorm_strength": 0.82,
+			"near_fade_start": 105.0,
+			"near_fade_end": 285.0,
+			"hero_clear_pos": Vector3(0.0, 180.0, -1120.0),
+			"hero_clear_radius": 280.0,
+			"hero_clear_strength": 0.42,
+			"spawn_clear_pos": Vector3(0.0, 125.0, 420.0),
+			"spawn_clear_radius": 240.0,
+			"wind_speed": 38.0,
+			"godray_strength": 0.28,
+			"seed_offset": Vector2(55.0, -91.0),
+		}
+	)
+	surface_root.add_child(ex_squall)
+	_exegol_squall_mat = ex_squall.get_meta("weather_mat", null) as ShaderMaterial
+	_ext_weather_gpu = CinemaFX.build_weather_particles("rain")
+	surface_root.add_child(_ext_weather_gpu)
+	surface_root.add_child(CinemaFX.build_volumetric_billow_plumes(
+		[Vector3(-420.0, -130.0, -940.0), Vector3(440.0, -130.0, -1020.0), Vector3(0.0, -140.0, -1380.0)],
+		[380.0, 410.0, 460.0],
+		[48.0, 52.0, 58.0],
+		Color(0.06, 0.08, 0.12),
+		Color(0.32, 0.62, 1.0),
+		Vector3(0.6, 0.0, 0.7),
+		2019
+	))
 	_exegol_nav_tower.core_destroyed.connect(func(_n: String, wp: Vector3):
 		reactor_destroyed_notice.emit("NAVIGATION TOWER DESTROYED - SITH FLEET TRAPPED IN ATMOSPHERE!", Color(0.36, 0.92, 1.0))
 		objective_ticket_delta.emit("empire", 35)
@@ -2960,24 +3270,74 @@ func update_effects(delta: float, vfx: SpaceVFX, lens_fx: CockpitLensFX, player:
 			if is_instance_valid(wl):
 				var flick := 0.5 + 0.5 * sin(_anim_t * (18.0 + float(i) * 7.3))
 				wl.light_energy = 3.0 + pow(flick, 3.0) * 14.0
+	if _ext_weather_gpu != null and is_instance_valid(_ext_weather_gpu) and player != null and is_instance_valid(player):
+		_ext_weather_gpu.global_position = player.global_position + Vector3(0.0, 22.0, 0.0)
+	if _tid == "mustafar" and vfx != null:
+		for lbd in _mustafar_lava_lights:
+			var ml: OmniLight3D = lbd.get("light") as OmniLight3D
+			if ml != null and is_instance_valid(ml):
+				var mph: float = float(lbd.get("phase", 0.0))
+				ml.light_energy = float(lbd.get("base", 42.0)) * (0.82 + 0.22 * sin(_anim_t * 6.4 + mph) + 0.10 * sin(_anim_t * 14.2 - mph))
+		_mustafar_eruption_cd -= dt
+		if _mustafar_eruption_cd <= 0.0:
+			_mustafar_eruption_cd = randf_range(2.2, 4.4)
+			var gx := randf_range(-420.0, 420.0)
+			var gz := randf_range(-1480.0, -240.0)
+			vfx.spawn_explosion(Vector3(gx, -124.0, gz), randf_range(3.2, 5.2), Color(1.0, 0.44, 0.08), false)
+			var aa_o := Vector3(-180.0 + randf_range(-80.0, 80.0), -62.0, -680.0 + randf_range(-80.0, 80.0))
+			var aa_d := Vector3(randf_range(-0.45, 0.45), randf_range(0.55, 0.92), randf_range(-0.35, 0.55)).normalized()
+			vfx.fire_bolt(aa_o, aa_d, 420.0, Color(1.0, 0.24, 0.12), 2.8, 2.0, "empire", 0.0, false)
+	if _tid == "starkiller_base" and vfx != null:
+		_starkiller_aa_cd -= dt
+		if _starkiller_aa_cd <= 0.0:
+			_starkiller_aa_cd = randf_range(0.32, 0.68)
+			var side_a: float = -1.0 if (randi() % 2 == 0) else 1.0
+			var ao := Vector3(side_a * 212.0, -45.0, randf_range(-740.0, -100.0))
+			var ad := Vector3(-side_a * randf_range(0.28, 0.64), randf_range(0.45, 0.88), randf_range(-0.35, 0.45)).normalized()
+			vfx.fire_bolt(ao, ad, 460.0, Color(0.22, 1.0, 0.34), 3.0, 2.1, "empire", 0.0, false)
+	if (_tid == "supremacy_dqar" or _tid == "vong_coruscant" or _tid == "fondor" or _tid == "lucrehulk_dock") and vfx != null:
+		_fleet_fire_cd -= dt
+		if _fleet_fire_cd <= 0.0:
+			_fleet_fire_cd = randf_range(0.28, 0.62)
+			var from_e: bool = (randi() % 2 == 0)
+			var fo := Vector3(randf_range(-620.0, 620.0), randf_range(20.0, 260.0), randf_range(-1320.0, -280.0))
+			var fd := Vector3(randf_range(-0.85, 0.85), randf_range(-0.18, 0.28), 0.72 if from_e else -0.72).normalized()
+			var fcol := Color(1.0, 0.44, 0.10) if (_tid == "vong_coruscant" and from_e) else (Color(0.22, 1.0, 0.34) if from_e else Color(0.26, 0.78, 1.0))
+			if _tid == "lucrehulk_dock" and from_e:
+				fcol = Color(1.0, 0.20, 0.14)
+			vfx.fire_bolt(fo, fd, 480.0, fcol, 3.2, 2.2, "empire" if from_e else "alliance", 0.0, false)
 	if _tid == "star_forge" and _star_forge_stabilizers_alive > 0 and vfx != null:
 		_star_forge_sith_cd -= dt
 		if _star_forge_sith_cd <= 0.0:
-			_star_forge_sith_cd = 18.0
-			vfx.spawn_explosion(Vector3(randf_range(-240.0, 240.0), 220.0, -960.0), 3.4, Color(1.0, 0.46, 0.14), false)
+			_star_forge_sith_cd = 12.0
+			vfx.spawn_explosion(Vector3(randf_range(-260.0, 260.0), 220.0, -960.0), 4.0, Color(1.0, 0.48, 0.14), false)
 	if _tid == "exegol" and not _exegol_citizens_arrived and _anim_t >= 18.0 and _exegol_surface_root != null and is_instance_valid(_exegol_surface_root):
 		_exegol_citizens_arrived = true
 		reactor_destroyed_notice.emit("IT'S NOT A NAVY - IT'S JUST PEOPLE! CITIZENS' FLEET ARRIVING!", Color(0.42, 0.92, 1.0))
-		if vfx != null:
-			for ci in range(5):
-				var cp := Vector3(-480.0 + float(ci) * 240.0, 210.0 + float(ci % 2) * 75.0, 420.0 - float(ci % 3) * 90.0)
-				vfx.spawn_explosion(cp, 4.2, Color(0.42, 0.88, 1.0), false)
+		var cit_ships: Array = [
+			["res://assets/env/mc80_liberty_aaa.glb", 440.0, Vector3(-520.0, 240.0, 320.0), 172.0],
+			["res://assets/fotg/homeone.glb", 560.0, Vector3(460.0, 280.0, 280.0), -168.0],
+			["res://assets/fotg/nebulon-b.glb", 260.0, Vector3(-240.0, 195.0, 380.0), 178.0],
+			["res://assets/fotg/cr90.glb", 165.0, Vector3(220.0, 210.0, 360.0), -174.0],
+			["res://assets/fotg/cr90.glb", 160.0, Vector3(-60.0, 270.0, 410.0), 180.0],
+			["res://assets/fotg/gr75.glb", 120.0, Vector3(680.0, 225.0, 240.0), -162.0],
+		]
+		for cs in cit_ships:
+			var cp: Vector3 = cs[2] as Vector3
+			if ResourceLoader.exists(str(cs[0])):
+				var cn := ShipCatalog.instantiate_glb(str(cs[0]), float(cs[1]), float(cs[3]), false)
+				cn.position = cp
+				CinemaFX._disable_shadow_recursive(cn)
+				_exegol_surface_root.add_child(cn)
+			if vfx != null:
+				vfx.spawn_explosion(cp, 4.4, Color(0.42, 0.88, 1.0), false)
+				vfx.fire_bolt(cp + Vector3(0.0, 0.0, -40.0), Vector3(0.0, -0.06, -1.0).normalized(), 520.0, Color(0.28, 0.82, 1.0), 3.4, 2.2, "alliance", 0.0, false)
 	if _tid == "geonosis_rings" and vfx != null:
 		_seismic_cd -= dt
 		if _seismic_cd <= 0.0:
-			_seismic_cd = randf_range(5.5, 9.5)
-			var base_p := (player.global_position + Vector3(randf_range(-160.0, 160.0), randf_range(-30.0, 75.0), randf_range(-260.0, -110.0))) if (player != null and is_instance_valid(player)) else Vector3(randf_range(-240.0, 240.0), randf_range(40.0, 190.0), randf_range(-420.0, -140.0))
-			vfx.spawn_seismic_charge(base_p, Vector3.ZERO, "empire", true, true)
+			_seismic_cd = randf_range(6.0, 10.5)
+			var base_p := (player.global_position + Vector3(randf_range(-170.0, 170.0), randf_range(-35.0, 75.0), randf_range(-280.0, -120.0))) if (player != null and is_instance_valid(player)) else Vector3(randf_range(-240.0, 240.0), randf_range(40.0, 190.0), randf_range(-420.0, -140.0))
+			vfx.spawn_seismic_charge(base_p, Vector3(randf_range(-12.0, 12.0), -6.0, 16.0), "empire", false, false)
 	if _tid == "exegol" and not _exegol_bolts.is_empty():
 		_lightning_cd -= dt
 		if _lightning_cd <= 0.0:

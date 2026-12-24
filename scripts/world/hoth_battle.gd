@@ -150,7 +150,7 @@ func _build_echo_base_ridge() -> void:
 	dss02_target.name = "DSS02Target"
 	dss02_target.position = Vector3(dss_x, dss_gy + 26.0, dss_z)
 	_surface_root.add_child(dss02_target)
-	dss02_target.setup_core("DSS-02 SHIELD GENERATOR", "alliance", 780.0, 42.0, Color(0.32, 0.78, 1.0), _vfx, false, true)
+	dss02_target.setup_core("DSS-02 SHIELD GENERATOR", "alliance", 780.0, 42.0, Color(0.32, 0.78, 1.0), _vfx, false, true, true)
 	dss02_target.core_destroyed.connect(_on_dss02_destroyed)
 	if _player_faction == "empire":
 		_enemy_units.append(dss02_target)
@@ -395,9 +395,14 @@ func _build_downed_atat_wreck() -> void:
 		dmi.position = Vector3(dx, _sample_y(dx, dz) + 0.6, dz)
 		dmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_surface_root.add_child(dmi)
-	_surface_root.add_child(CinemaFX.build_smoke_plumes(
-		[Vector3(wx - 4.0, gy + 14.0, wz + 2.0)],
-		Color(0.08, 0.09, 0.11), Color(0.26, 0.28, 0.32), Color(0.18, 0.12, 0.08)
+	_surface_root.add_child(CinemaFX.build_volumetric_billow_plumes(
+		[Vector3(wx - 4.0, gy + 12.0, wz + 2.0)],
+		[220.0],
+		[24.0],
+		Color(0.10, 0.11, 0.14),
+		Color(0.95, 0.42, 0.12),
+		Vector3(0.82, 0.0, 0.48),
+		1980
 	))
 
 func _build_glacial_formations() -> void:
