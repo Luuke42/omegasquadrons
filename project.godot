@@ -11,7 +11,7 @@ config_version=5
 [application]
 
 config/name="Omega Squadrons"
-config/version="0.25.0"
+config/version="0.25.1"
 run/main_scene="res://scenes/boot_loader.tscn"
 config/features=PackedStringArray("4.8", "Forward Plus")
 config/icon="res://assets/icon.png"

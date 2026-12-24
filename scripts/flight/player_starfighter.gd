@@ -1109,16 +1109,58 @@ func get_beam_muzzle_locals() -> Array[Vector3]:
 			out.append(to_local(cm.global_position))
 	return out
 
+func _get_cockpit_muzzle_override(cm_idx: int) -> Dictionary:
+	# Physically accurate side-offset laser origins for asymmetric cockpits where the pilot does NOT sit centrally.
+	if ship_id == "cloud_car":
+		# Storm IV Cloud Car: pilot sits in Port (left) pod; port barrel is close-left, gunner pod barrel is far-right!
+		# Millimeter-aligned with visible nose barrels in cockpits/cloud_car.glb (Port X=0, Starboard X=+3.30).
+		var cc_m: Array[Vector3] = [
+			Vector3(3.765, -0.389, -2.422),
+			Vector3(-0.465, -0.389, -2.422),
+		]
+		return {"use": true, "local": cc_m[cm_idx % cc_m.size()], "converge_dist": 240.0}
+	if ship_id == "falcon":
+		# Millennium Falcon: pilot sits in starboard (far-right) cockpit tube; central dorsal & ventral turrets fire from the LEFT!
+		var f_m: Array[Vector3] = [
+			Vector3(-5.80, 1.55, -3.40),
+			Vector3(-5.80, -1.45, -3.40),
+		]
+		return {"use": true, "local": f_m[cm_idx % f_m.size()], "converge_dist": 260.0}
+	if ship_id == "yt2400":
+		# YT-2400 Outrider: starboard cockpit pod; saucer turrets fire from the LEFT!
+		var y_m: Array[Vector3] = [
+			Vector3(-5.20, 1.35, -3.20),
+			Vector3(-5.20, -1.25, -3.20),
+		]
+		return {"use": true, "local": y_m[cm_idx % y_m.size()], "converge_dist": 260.0}
+	if ship_id == "punishing_one":
+		# JumpMaster 5000: port crescent cockpit; starboard main hull cannon fires from far RIGHT!
+		var p_m: Array[Vector3] = [
+			Vector3(4.60, -0.35, -3.00),
+			Vector3(-0.75, -0.35, -3.00),
+		]
+		return {"use": true, "local": p_m[cm_idx % p_m.size()], "converge_dist": 240.0}
+	return {"use": false}
+
 func fire_preview_salvo(with_torpedo: bool = false) -> void:
 	if _vfx == null:
 		return
 	var fwd := -global_transform.basis.z
+	var in_ck := is_in_cockpit_view()
+	var aim_origin: Vector3 = camera.global_position if (in_ck and camera != null and is_instance_valid(camera)) else global_position
 	if not _cannon_markers.is_empty():
-		for cm in _cannon_markers:
+		for ci in range(_cannon_markers.size()):
+			var cm := _cannon_markers[ci]
 			if is_instance_valid(cm):
-				_vfx.fire_bolt(cm.global_position, fwd, 680.0, laser_color, 1.0, 1.0, faction, 18.0, true)
-				_vfx.spawn_muzzle_flash(cm, Vector3.ZERO, laser_color, clampf(_extent / 12.0, 0.78, 1.45))
-				bolt_emitted.emit(cm.global_position, fwd, laser_color)
+				var ck_ov: Dictionary = _get_cockpit_muzzle_override(ci) if in_ck else {"use": false}
+				var m_pos: Vector3 = (global_transform * (ck_ov["local"] as Vector3)) if bool(ck_ov.get("use", false)) else cm.global_position
+				var b_dir: Vector3 = ((aim_origin + fwd * float(ck_ov["converge_dist"])) - m_pos).normalized() if bool(ck_ov.get("use", false)) else fwd
+				_vfx.fire_bolt(m_pos, b_dir, 680.0, laser_color, 1.0, 1.0, faction, 18.0, true)
+				if bool(ck_ov.get("use", false)):
+					_vfx.spawn_muzzle_flash(self, ck_ov["local"] as Vector3, laser_color, clampf(_extent / 12.0, 0.78, 1.45))
+				else:
+					_vfx.spawn_muzzle_flash(cm, Vector3.ZERO, laser_color, clampf(_extent / 12.0, 0.78, 1.45))
+				bolt_emitted.emit(m_pos, b_dir, laser_color)
 	if with_torpedo:
 		var port_pos: Vector3 = _torpedo_markers[0].global_position if not _torpedo_markers.is_empty() else (global_position + fwd * (_extent * 0.45))
 		var is_imp: bool = (faction == "empire")
@@ -2057,11 +2099,16 @@ func _fire_ion_cannon_burst() -> void:
 	for bi in range(4):
 		var muzzle: Vector3 = global_position + ship_right * (offsets[bi].x * _extent) + ship_up * (offsets[bi].y * _extent) + fwd * (-offsets[bi].z * _extent)
 		var cm_node: Marker3D = null
-		if not _cannon_markers.is_empty():
-			cm_node = _cannon_markers[bi % _cannon_markers.size()]
+		var cm_idx_ion: int = bi % maxi(1, _cannon_markers.size())
+		var ck_ov_ion: Dictionary = _get_cockpit_muzzle_override(cm_idx_ion) if is_in_cockpit_view() else {"use": false}
+		if bool(ck_ov_ion.get("use", false)):
+			muzzle = global_transform * (ck_ov_ion["local"] as Vector3) + ship_up * ((0.03 if bi < 2 else -0.03) * _extent)
+		elif not _cannon_markers.is_empty():
+			cm_node = _cannon_markers[cm_idx_ion]
 			if is_instance_valid(cm_node):
 				muzzle = cm_node.global_position + ship_up * ((0.05 if bi < 2 else -0.05) * _extent)
-		var shot_dir: Vector3 = ((aim_pt - muzzle).normalized()) if has_aim_pt else fwd
+		var aim_org_ion: Vector3 = camera.global_position if (camera != null and is_instance_valid(camera)) else global_position
+		var shot_dir: Vector3 = ((aim_pt - muzzle).normalized()) if has_aim_pt else (((aim_org_ion + fwd * float(ck_ov_ion["converge_dist"])) - muzzle).normalized() if bool(ck_ov_ion.get("use", false)) else fwd)
 		_vfx.fire_bolt(muzzle, shot_dir, bolt_spd, ion_col, 1.55, 1.65, faction, ion_dmg, true, soft_homing, self, false, true)
 		_vfx.spawn_muzzle_flash(self, to_local(muzzle), ion_col, clampf(_extent / 11.0, 0.85, 1.55))
 		bolt_emitted.emit(muzzle, shot_dir, ion_col)
@@ -2196,6 +2243,9 @@ func _update_auto_turrets() -> void:
 		return
 	_rear_turret_cd = 0.16 if od_on else 0.42
 	var mount_base: Vector3 = (global_position + ship_up * (_extent * 0.24) + tail_dir * (_extent * 0.06)) if is_dorsal else (global_position + tail_dir * (_extent * 0.42) + ship_up * (_extent * 0.14))
+	if is_in_cockpit_view() and (ship_id == "falcon" or ship_id == "yt2400"):
+		# Starboard cockpit perspective: central dorsal turret sits to the pilot's LEFT
+		mount_base -= ship_right * (_extent * 0.24)
 	var tvel: Vector3 = best_tgt.get("velocity_world") if best_tgt.get("velocity_world") != null else Vector3.ZERO
 	var lead_pt: Vector3 = best_tgt.global_position + tvel * minf(best_d / 640.0, 0.85)
 	var is_ion_turret: bool = (ship_id == "ywing" or ship_id == "btlb_ywing")
@@ -4071,16 +4121,27 @@ func _process(raw_delta: float) -> void:
 		var rf_on: bool = rapid_fire_t > 0.0
 		fire_cd = fire_cd_base * cd_mul * (0.60 if rf_on else 1.0)
 		var fwd := -global_transform.basis.z
+		var in_ck_fire: bool = is_in_cockpit_view()
+		var ck_aim_origin: Vector3 = camera.global_position if (in_ck_fire and camera != null and is_instance_valid(camera)) else global_position
 		var bolt_col: Color = laser_color.lerp(Color(1.0, 0.96, 0.72), 0.38) if rf_on else laser_color
+		var ck_flash_x_sum: float = 0.0
+		var ck_flash_n: int = 0
 		for bi in range(count):
 			var muzzle := global_position + fwd * (_extent * 0.45)
 			var cm_node: Marker3D = null
-			if not _cannon_markers.is_empty():
-				var cm_idx: int = (_cannon_i + bi) % _cannon_markers.size()
+			var cm_idx: int = (_cannon_i + bi) % maxi(1, _cannon_markers.size())
+			var ck_ov: Dictionary = _get_cockpit_muzzle_override(cm_idx) if in_ck_fire else {"use": false}
+			var use_ck_ov: bool = bool(ck_ov.get("use", false))
+			if use_ck_ov:
+				var loc_m: Vector3 = ck_ov["local"] as Vector3
+				muzzle = global_transform * loc_m
+				ck_flash_x_sum += loc_m.x
+				ck_flash_n += 1
+			elif not _cannon_markers.is_empty():
 				cm_node = _cannon_markers[cm_idx]
 				if is_instance_valid(cm_node):
 					muzzle = cm_node.global_position
-			var shot_dir := fwd
+			var shot_dir := ((ck_aim_origin + fwd * float(ck_ov["converge_dist"])) - muzzle).normalized() if use_ck_ov else fwd
 			var bolt_spd: float = 680.0 + speed * 0.45
 			if player_index == 0 and SquadronState.has_method("should_use_touch_auto_aim") and SquadronState.should_use_touch_auto_aim():
 				var aa_d: Dictionary = _find_touch_auto_aim_lead(bolt_spd)
@@ -4093,8 +4154,14 @@ func _process(raw_delta: float) -> void:
 				if not lp_d.is_empty() and float(lp_d["angle"]) < 0.09:
 					shot_dir = ((lp_d["point"] as Vector3) - muzzle).normalized()
 			_vfx.fire_bolt(muzzle, shot_dir, bolt_spd, bolt_col, 1.0, 1.0, faction, 16.0 * dmg_mul, true)
-			_vfx.spawn_muzzle_flash(cm_node, Vector3.ZERO if cm_node != null else muzzle, bolt_col, clampf(_extent / 12.0, 0.75, 1.45))
+			if use_ck_ov:
+				_vfx.spawn_muzzle_flash(self, ck_ov["local"] as Vector3, bolt_col, clampf(_extent / 12.0, 0.75, 1.45))
+			else:
+				_vfx.spawn_muzzle_flash(cm_node, Vector3.ZERO if cm_node != null else muzzle, bolt_col, clampf(_extent / 12.0, 0.75, 1.45))
 			bolt_emitted.emit(muzzle, shot_dir, bolt_col)
+		if ck_flash_n > 0 and _ck_muzzle_light != null and is_instance_valid(_ck_muzzle_light):
+			var avg_fx: float = clampf((ck_flash_x_sum / float(ck_flash_n)) * 0.55, -2.4, 2.4)
+			_ck_muzzle_light.position = Vector3(avg_fx, 0.20, -1.65)
 		_cannon_i += count
 		var combat_wings_closed: bool = _wings_folded and _has_foldable_combat_wings()
 		var wing_heat_mul: float = 2.15 if combat_wings_closed else 1.0
