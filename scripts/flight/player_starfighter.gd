@@ -306,6 +306,10 @@ var _astro_rng := RandomNumberGenerator.new()
 
 # Episode III Buzz Droid Discord Missile Swarm & Astromech Head Pop-Off
 const BUZZ_SHIPS: Array[String] = ["eta2_anakin", "eta2_obiwan", "eta2_ahsoka", "eta2_mace", "eta2_mustafar", "eta2_utapau", "arc170"]
+const BUZZ_DROID_GLB_PATH: String = "res://assets/env/buzz_droid_aaa.glb"
+const DISCORD_MISSILE_GLB_PATH: String = "res://assets/env/discord_missile_aaa.glb"
+static var _buzz_droid_scene: PackedScene = null
+static var _discord_missile_scene: PackedScene = null
 var _buzz_next_timer: float = 60.0
 var _buzz_missile_node: Node3D = null
 var _buzz_missile_t: float = 0.0
@@ -313,9 +317,12 @@ var _buzz_missile_active: bool = false
 var _buzz_missile_from: Vector3 = Vector3.ZERO
 var _buzz_missile_to: Vector3 = Vector3.ZERO
 var _buzz_droids: Array[Dictionary] = []
+var _buzz_cockpit_droids: Array[Dictionary] = []
 var _buzz_head_popped: bool = false
 var _buzz_head_delay: float = 0.0
 var _buzz_sfx_cd: float = 0.0
+var _buzz_vfx_cd: float = 0.0
+var _buzz_roll_accum: float = 0.0
 var _buzz_preview_mode: bool = false
 var _detached_debris: Array[Dictionary] = []
 var _buzz_socket_arc: Node3D = null
@@ -1124,6 +1131,11 @@ func _clear_buzz_state() -> void:
 		if bn != null and is_instance_valid(bn):
 			bn.queue_free()
 	_buzz_droids.clear()
+	for cbd in _buzz_cockpit_droids:
+		var cbn: Node3D = cbd.get("node", null) as Node3D
+		if cbn != null and is_instance_valid(cbn):
+			cbn.queue_free()
+	_buzz_cockpit_droids.clear()
 	if _buzz_socket_arc != null and is_instance_valid(_buzz_socket_arc):
 		_buzz_socket_arc.queue_free()
 	_buzz_socket_arc = null
@@ -1135,137 +1147,190 @@ func _clear_buzz_state() -> void:
 	_buzz_head_popped = false
 	_buzz_head_delay = 0.0
 	_buzz_sfx_cd = 0.0
+	_buzz_vfx_cd = 0.0
+	_buzz_roll_accum = 0.0
 	_buzz_preview_mode = false
 	if _astromech_dome != null and is_instance_valid(_astromech_dome):
 		_astromech_dome.visible = true
 
+static func _ensure_buzz_scenes() -> void:
+	if _buzz_droid_scene == null and ResourceLoader.exists(BUZZ_DROID_GLB_PATH):
+		var res_b: Variant = ResourceLoader.load(BUZZ_DROID_GLB_PATH)
+		if res_b is PackedScene:
+			_buzz_droid_scene = res_b as PackedScene
+	if _discord_missile_scene == null and ResourceLoader.exists(DISCORD_MISSILE_GLB_PATH):
+		var res_m: Variant = ResourceLoader.load(DISCORD_MISSILE_GLB_PATH)
+		if res_m is PackedScene:
+			_discord_missile_scene = res_m as PackedScene
+
 func _make_discord_missile() -> Node3D:
+	_ensure_buzz_scenes()
 	var root := Node3D.new()
-	var body_mat := StandardMaterial3D.new()
-	body_mat.albedo_color = Color(0.28, 0.30, 0.35)
-	body_mat.metallic = 0.85
-	body_mat.roughness = 0.28
-	var band_mat := StandardMaterial3D.new()
-	band_mat.albedo_color = Color(0.62, 0.14, 0.10)
-	band_mat.metallic = 0.60
-	band_mat.roughness = 0.38
-	var cyl := MeshInstance3D.new()
-	var cm := CylinderMesh.new(); cm.top_radius = 0.16; cm.bottom_radius = 0.24; cm.height = 1.65; cm.radial_segments = 10
-	cyl.mesh = cm; cyl.rotation_degrees.x = 90.0; cyl.material_override = body_mat; root.add_child(cyl)
-	var band := MeshInstance3D.new()
-	var bm := CylinderMesh.new(); bm.top_radius = 0.255; bm.bottom_radius = 0.255; bm.height = 0.32; bm.radial_segments = 10
-	band.mesh = bm; band.rotation_degrees.x = 90.0; band.position.z = -0.18; band.material_override = band_mat; root.add_child(band)
+	if _discord_missile_scene != null:
+		var m_inst := _discord_missile_scene.instantiate() as Node3D
+		m_inst.scale = Vector3.ONE * 1.35
+		root.add_child(m_inst)
+	else:
+		var body_mat := StandardMaterial3D.new()
+		body_mat.albedo_color = Color(0.28, 0.30, 0.35)
+		body_mat.metallic = 0.85
+		body_mat.roughness = 0.28
+		var cyl := MeshInstance3D.new()
+		var cm := CylinderMesh.new(); cm.top_radius = 0.16; cm.bottom_radius = 0.24; cm.height = 1.65; cm.radial_segments = 16
+		cyl.mesh = cm; cyl.rotation_degrees.x = 90.0; cyl.material_override = body_mat; root.add_child(cyl)
 	var flare := MeshInstance3D.new()
-	var fm := SphereMesh.new(); fm.radius = 0.34; fm.height = 0.68; fm.radial_segments = 10; fm.rings = 6
+	var fm := SphereMesh.new(); fm.radius = 0.36; fm.height = 0.72; fm.radial_segments = 12; fm.rings = 8
 	var fmat := StandardMaterial3D.new()
 	fmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	fmat.albedo_color = Color(1.0, 0.62, 0.18)
-	fmat.emission_enabled = true; fmat.emission = Color(1.0, 0.48, 0.12); fmat.emission_energy_multiplier = 7.0
-	flare.mesh = fm; flare.position.z = 0.96; flare.material_override = fmat; root.add_child(flare)
+	fmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	fmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	fmat.albedo_color = Color(1.0, 0.66, 0.20, 0.92)
+	fmat.emission_enabled = true; fmat.emission = Color(1.0, 0.50, 0.12); fmat.emission_energy_multiplier = 7.5
+	flare.mesh = fm; flare.position.z = 1.24; flare.material_override = fmat; root.add_child(flare)
+	var ml := OmniLight3D.new()
+	ml.light_color = Color(1.0, 0.58, 0.18)
+	ml.light_energy = 3.2
+	ml.omni_range = 16.0
+	ml.light_volumetric_fog_energy = 0.0
+	ml.position = Vector3(0.0, 0.0, 1.32)
+	root.add_child(ml)
 	return root
 
-func _make_buzz_droid_mesh(sc: float, with_light: bool = false) -> Dictionary:
-	var root := Node3D.new()
-	var shell_mat := StandardMaterial3D.new()
-	shell_mat.albedo_color = Color(0.18, 0.20, 0.24)
-	shell_mat.metallic = 0.84
-	shell_mat.roughness = 0.38
-	var trim_mat := StandardMaterial3D.new()
-	trim_mat.albedo_color = Color(0.42, 0.10, 0.10)
-	trim_mat.metallic = 0.52
-	trim_mat.roughness = 0.42
-	var leg_mat := StandardMaterial3D.new()
-	leg_mat.albedo_color = Color(0.14, 0.15, 0.18)
-	leg_mat.metallic = 0.88
-	leg_mat.roughness = 0.34
-	var eye_mat := StandardMaterial3D.new()
-	eye_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	eye_mat.albedo_color = Color(1.0, 0.18, 0.06)
-	eye_mat.emission_enabled = true; eye_mat.emission = Color(1.0, 0.14, 0.04); eye_mat.emission_energy_multiplier = 4.5
+func _make_buzz_spark_cluster(sc: float, with_light: bool, light_layer_mask: int = 0) -> Dictionary:
+	var sp_grp := Node3D.new()
 	var spark_mat := StandardMaterial3D.new()
 	spark_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	spark_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	spark_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	spark_mat.albedo_color = Color(1.0, 0.84, 0.36, 0.90)
-	spark_mat.emission_enabled = true; spark_mat.emission = Color(1.0, 0.72, 0.22); spark_mat.emission_energy_multiplier = 5.2
+	spark_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	spark_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	spark_mat.albedo_color = Color(1.0, 0.86, 0.38, 0.95)
+	spark_mat.emission_enabled = true; spark_mat.emission = Color(1.0, 0.68, 0.18); spark_mat.emission_energy_multiplier = 6.8
 
-	# Segmented clamshell carapace (upper & lower armored hemispheres + recessed dark chassis)
-	var core := MeshInstance3D.new()
-	var csm := CylinderMesh.new(); csm.top_radius = 0.34 * sc; csm.bottom_radius = 0.36 * sc; csm.height = 0.26 * sc; csm.radial_segments = 14
-	core.mesh = csm; core.material_override = leg_mat; root.add_child(core)
+	var arc_mat := StandardMaterial3D.new()
+	arc_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	arc_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	arc_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	arc_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	arc_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	arc_mat.albedo_color = Color(0.54, 0.92, 1.0, 0.92)
+	arc_mat.emission_enabled = true; arc_mat.emission = Color(0.32, 0.84, 1.0); arc_mat.emission_energy_multiplier = 6.2
 
-	var top_shell := MeshInstance3D.new()
-	var tsm := SphereMesh.new(); tsm.radius = 0.44 * sc; tsm.height = 0.42 * sc; tsm.is_hemisphere = true; tsm.radial_segments = 14; tsm.rings = 8
-	top_shell.mesh = tsm; top_shell.position.y = 0.08 * sc; top_shell.scale = Vector3(1.0, 0.72, 1.06); top_shell.material_override = shell_mat; root.add_child(top_shell)
-
-	var bot_shell := MeshInstance3D.new()
-	var bsm := SphereMesh.new(); bsm.radius = 0.40 * sc; bsm.height = 0.32 * sc; bsm.is_hemisphere = true; bsm.radial_segments = 12; bsm.rings = 6
-	bot_shell.mesh = bsm; bot_shell.position.y = -0.06 * sc; bot_shell.rotation_degrees.x = 180.0; bot_shell.scale = Vector3(0.98, 0.62, 1.02); bot_shell.material_override = shell_mat; root.add_child(bot_shell)
-
-	# Narrow burgundy CIS armor stripe across upper shell
-	var stripe := MeshInstance3D.new()
-	var stm := BoxMesh.new(); stm.size = Vector3(0.86 * sc, 0.07 * sc, 0.14 * sc)
-	stripe.mesh = stm; stripe.position = Vector3(0.0, 0.13 * sc, 0.0); stripe.material_override = trim_mat; root.add_child(stripe)
-
-	# Recessed crimson optic housing & pinpoint eye lens
-	var bezel := MeshInstance3D.new()
-	var bzm := CylinderMesh.new(); bzm.top_radius = 0.11 * sc; bzm.bottom_radius = 0.13 * sc; bzm.height = 0.10 * sc; bzm.radial_segments = 12
-	bezel.mesh = bzm; bezel.position = Vector3(0.0, 0.12 * sc, -0.39 * sc); bezel.rotation_degrees.x = 90.0; bezel.material_override = leg_mat; root.add_child(bezel)
-	var eye := MeshInstance3D.new()
-	var em := SphereMesh.new(); em.radius = 0.065 * sc; em.height = 0.13 * sc; em.radial_segments = 8; em.rings = 6
-	eye.mesh = em; eye.position = Vector3(0.0, 0.12 * sc, -0.43 * sc); eye.material_override = eye_mat; root.add_child(eye)
-
-	# 4 thin articulated multi-segment claw legs gripping the hull
-	for li in range(4):
-		var ang := float(li) * TAU / 4.0 + 0.45
-		var pivot := Node3D.new()
-		pivot.rotation.y = ang
-		var thigh := MeshInstance3D.new()
-		var thm := BoxMesh.new(); thm.size = Vector3(0.32 * sc, 0.065 * sc, 0.065 * sc)
-		thigh.mesh = thm; thigh.position = Vector3(0.46 * sc, -0.02 * sc, 0.0); thigh.rotation_degrees.z = -18.0
-		thigh.material_override = leg_mat; pivot.add_child(thigh)
-		var shin := MeshInstance3D.new()
-		var shm := BoxMesh.new(); shm.size = Vector3(0.055 * sc, 0.34 * sc, 0.060 * sc)
-		shin.mesh = shm; shin.position = Vector3(0.60 * sc, -0.22 * sc, 0.0); shin.rotation_degrees.z = 22.0
-		shin.material_override = shell_mat; pivot.add_child(shin)
-		var claw := MeshInstance3D.new()
-		var clm := BoxMesh.new(); clm.size = Vector3(0.11 * sc, 0.045 * sc, 0.08 * sc)
-		claw.mesh = clm; claw.position = Vector3(0.54 * sc, -0.37 * sc, 0.0); claw.material_override = leg_mat; pivot.add_child(claw)
-		root.add_child(pivot)
-
-	# Crisp thin buzz-saw cutter arm + pinpoint welding sparks
-	var arm := MeshInstance3D.new()
-	var arm_m := BoxMesh.new(); arm_m.size = Vector3(0.055 * sc, 0.055 * sc, 0.28 * sc)
-	arm.mesh = arm_m; arm.position = Vector3(0.24 * sc, -0.08 * sc, -0.34 * sc); arm.material_override = leg_mat; root.add_child(arm)
-
-	var saw := MeshInstance3D.new()
-	var swm := CylinderMesh.new(); swm.top_radius = 0.22 * sc; swm.bottom_radius = 0.22 * sc; swm.height = 0.028 * sc; swm.radial_segments = 16
-	saw.mesh = swm; saw.position = Vector3(0.24 * sc, -0.10 * sc, -0.49 * sc); saw.rotation_degrees = Vector3(0.0, 0.0, 72.0)
-	saw.material_override = shell_mat; root.add_child(saw)
-
-	var sp_grp := Node3D.new()
-	sp_grp.position = Vector3(0.24 * sc, -0.12 * sc, -0.48 * sc)
 	var sp_core := MeshInstance3D.new()
-	var spm := SphereMesh.new(); spm.radius = 0.075 * sc; spm.height = 0.15 * sc; spm.radial_segments = 8; spm.rings = 6
-	sp_core.mesh = spm; sp_core.material_override = spark_mat; sp_grp.add_child(sp_core)
-	for si in range(4):
+	var spm := SphereMesh.new(); spm.radius = 0.055 * sc; spm.height = 0.11 * sc; spm.radial_segments = 10; spm.rings = 6
+	sp_core.mesh = spm; sp_core.material_override = spark_mat; sp_core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	sp_grp.add_child(sp_core)
+	for si in range(7):
 		var ray := MeshInstance3D.new()
-		var rm := BoxMesh.new(); rm.size = Vector3(0.022 * sc, 0.42 * sc, 0.022 * sc)
+		var rm := BoxMesh.new(); rm.size = Vector3(0.009 * sc, (0.24 + float(si % 3) * 0.14) * sc, 0.009 * sc)
 		ray.mesh = rm
-		ray.rotation_degrees = Vector3(float(si) * 48.0, float(si) * 37.0, 28.0 + float(si) * 44.0)
+		ray.position = Vector3(cos(float(si) * 1.15) * 0.06 * sc, 0.08 * sc, sin(float(si) * 1.15) * 0.06 * sc)
+		ray.rotation_degrees = Vector3(float(si) * 38.0 - 50.0, float(si) * 51.0, 24.0 + float(si) * 33.0)
 		ray.material_override = spark_mat
+		ray.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		sp_grp.add_child(ray)
-	root.add_child(sp_grp)
 
+	var arc_grp := Node3D.new()
+	for ai in range(4):
+		var bolt := MeshInstance3D.new()
+		var bm := BoxMesh.new(); bm.size = Vector3(0.008 * sc, (0.30 + float(ai % 2) * 0.15) * sc, 0.008 * sc)
+		bolt.mesh = bm
+		bolt.position = Vector3(cos(float(ai) * 1.6) * 0.09 * sc, 0.07 * sc, sin(float(ai) * 1.6) * 0.09 * sc)
+		bolt.rotation_degrees = Vector3(float(ai) * 44.0 - 40.0, float(ai) * 62.0, float(ai) * 39.0)
+		bolt.material_override = arc_mat
+		bolt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		arc_grp.add_child(bolt)
+	sp_grp.add_child(arc_grp)
+
+	var ol: OmniLight3D = null
 	if with_light:
-		var ol := OmniLight3D.new()
-		ol.light_color = Color(1.0, 0.68, 0.24)
-		ol.light_energy = 1.6
-		ol.omni_range = maxf(1.8, _extent * 0.28)
+		ol = OmniLight3D.new()
+		ol.light_color = Color(1.0, 0.68, 0.22)
+		ol.light_energy = 2.2
+		ol.omni_range = maxf(2.2, sc * 3.8)
 		ol.light_volumetric_fog_energy = 0.0
+		ol.shadow_enabled = false
+		if light_layer_mask != 0:
+			ol.light_cull_mask = light_layer_mask
 		sp_grp.add_child(ol)
+	return {"spark": sp_grp, "arc": arc_grp, "light": ol}
 
-	return {"node": root, "spark": sp_grp, "saw": saw, "phase": randf() * TAU}
+func _make_buzz_droid_mesh(sc: float, with_light: bool = false, instant_open: bool = false, light_layer_mask: int = 0) -> Dictionary:
+	_ensure_buzz_scenes()
+	var root := Node3D.new()
+	var core_n: Node3D = null
+	var sh_l: Node3D = null
+	var sh_r: Node3D = null
+	var arm_saw: Node3D = null
+	var saw_n: Node3D = null
+	var arm_pinc: Node3D = null
+	var arm_drill: Node3D = null
+	var v_drill: Node3D = null
+	var leg_l: Node3D = null
+	var leg_r: Node3D = null
+	var leg_rear: Node3D = null
+
+	if _buzz_droid_scene != null:
+		var inst := _buzz_droid_scene.instantiate() as Node3D
+		inst.scale = Vector3.ONE * sc
+		root.add_child(inst)
+		core_n = inst.find_child("BuzzDroid_Core", true, false) as Node3D
+		sh_l = inst.find_child("Shell_Left", true, false) as Node3D
+		sh_r = inst.find_child("Shell_Right", true, false) as Node3D
+		arm_saw = inst.find_child("Arm_Saw_L", true, false) as Node3D
+		saw_n = inst.find_child("Saw_Blade", true, false) as Node3D
+		arm_pinc = inst.find_child("Arm_Pincer_R", true, false) as Node3D
+		arm_drill = inst.find_child("Arm_Drill_C", true, false) as Node3D
+		v_drill = inst.find_child("Ventral_Drill", true, false) as Node3D
+		leg_l = inst.find_child("Leg_L", true, false) as Node3D
+		leg_r = inst.find_child("Leg_R", true, false) as Node3D
+		leg_rear = inst.find_child("Leg_Rear", true, false) as Node3D
+		# Start as compact rolling pod and snap open on landing (unless instant preview!)
+		if not instant_open:
+			if sh_l != null:
+				sh_l.rotation.z = deg_to_rad(-58.0)
+			if sh_r != null:
+				sh_r.rotation.z = deg_to_rad(58.0)
+	else:
+		var fallback_mi := MeshInstance3D.new()
+		var sm := SphereMesh.new(); sm.radius = 0.42 * sc; sm.height = 0.84 * sc
+		fallback_mi.mesh = sm; fallback_mi.position.y = 0.42 * sc
+		root.add_child(fallback_mi)
+
+	var spark_sc: float = 1.0 if (saw_n != null and is_instance_valid(saw_n)) else sc
+	var fx_d := _make_buzz_spark_cluster(spark_sc, with_light, light_layer_mask)
+	var sp_grp: Node3D = fx_d["spark"] as Node3D
+	if saw_n != null and is_instance_valid(saw_n):
+		saw_n.get_parent().add_child(sp_grp)
+		sp_grp.position = saw_n.position + Vector3(0.0, -0.04, 0.0)
+	else:
+		sp_grp.position = Vector3(-0.32 * sc, 0.14 * sc, -0.26 * sc)
+		root.add_child(sp_grp)
+
+	return {
+		"node": root,
+		"core": core_n,
+		"core_base_y": core_n.position.y if core_n != null else 0.42,
+		"shell_l": sh_l,
+		"shell_r": sh_r,
+		"arm_saw": arm_saw,
+		"saw": saw_n,
+		"arm_pincer": arm_pinc,
+		"arm_drill": arm_drill,
+		"v_drill": v_drill,
+		"leg_l": leg_l,
+		"leg_r": leg_r,
+		"leg_rear": leg_rear,
+		"spark": sp_grp,
+		"arc": fx_d["arc"],
+		"light": fx_d["light"],
+		"phase": randf() * TAU,
+		"unfold_t": 1.0 if instant_open else 0.0,
+		"crawl_t": 1.0 if instant_open else 0.0,
+		"start_pos": Vector3.ZERO,
+		"target_pos": Vector3.ZERO,
+		"base_rot": Vector3.ZERO,
+	}
 
 func _make_astromech_dome(sid: String) -> Node3D:
 	var root := Node3D.new()
@@ -1416,6 +1481,39 @@ func _pop_astromech_head() -> void:
 		_buzz_socket_arc.position = sock_l
 	FlightAudio.play_sfx("hull_hit", -8.0)
 
+func _sync_cockpit_buzz_droids() -> void:
+	# Ensure Desktop Cockpit (_desktop_cockpit) displays menacing articulated Buzz Droids right outside the canopy glass!
+	var want_n: int = mini(2, _buzz_droids.size())
+	if _desktop_cockpit == null or not is_instance_valid(_desktop_cockpit) or want_n <= 0:
+		for cbd in _buzz_cockpit_droids:
+			var cbn: Node3D = cbd.get("node", null) as Node3D
+			if cbn != null and is_instance_valid(cbn):
+				cbn.queue_free()
+		_buzz_cockpit_droids.clear()
+		return
+	if _buzz_cockpit_droids.size() == want_n:
+		return
+	for cbd in _buzz_cockpit_droids:
+		var cbn: Node3D = cbd.get("node", null) as Node3D
+		if cbn != null and is_instance_valid(cbn):
+			cbn.queue_free()
+	_buzz_cockpit_droids.clear()
+	var c_mask: int = _cockpit_layer()
+	var ck_starts: Array[Vector3] = [Vector3(-0.56, -0.24, -0.98), Vector3(0.60, -0.16, -1.04)]
+	var ck_targets: Array[Vector3] = [Vector3(-0.30, -0.18, -0.82), Vector3(0.32, -0.10, -0.86)]
+	var ck_rots: Array[Vector3] = [Vector3(10.0, 158.0, -6.0), Vector3(10.0, -158.0, 6.0)]
+	for ci in range(want_n):
+		var cinfo := _make_buzz_droid_mesh(0.22, ci == 0, _buzz_preview_mode, c_mask)
+		var cn: Node3D = cinfo["node"] as Node3D
+		_desktop_cockpit.add_child(cn)
+		_set_visual_layers(cn, c_mask)
+		cinfo["start_pos"] = ck_starts[ci]
+		cinfo["target_pos"] = ck_targets[ci]
+		cinfo["base_rot"] = ck_rots[ci]
+		cn.position = ck_targets[ci] if _buzz_preview_mode else ck_starts[ci]
+		cn.rotation_degrees = ck_rots[ci]
+		_buzz_cockpit_droids.append(cinfo)
+
 func _attach_buzz_swarm(count: int) -> void:
 	if _model == null:
 		return
@@ -1423,7 +1521,7 @@ func _attach_buzz_swarm(count: int) -> void:
 	if ship_id == "arc170":
 		slots = [
 			Vector3(-0.14, 0.085, -0.04),
-			Vector3(0.15, 0.08, -0.08),
+			Vector3(0.15, 0.080, -0.08),
 			Vector3(-0.22, 0.068, 0.02),
 			Vector3(0.21, 0.068, 0.04),
 			Vector3(-0.08, 0.095, -0.18),
@@ -1431,34 +1529,75 @@ func _attach_buzz_swarm(count: int) -> void:
 		]
 	else:
 		slots = [
-			Vector3(-0.17, 0.095, -0.06),
-			Vector3(0.19, 0.085, -0.02),
-			Vector3(-0.11, 0.078, -0.24),
-			Vector3(0.12, 0.072, -0.20),
-			Vector3(-0.15, 0.105, 0.10),
-			Vector3(0.23, 0.082, 0.06),
+			Vector3(-0.24, 0.085, -0.12),
+			Vector3(0.25, 0.082, -0.08),
+			Vector3(-0.14, 0.078, -0.32),
+			Vector3(0.15, 0.074, -0.28),
+			Vector3(-0.28, 0.095, 0.12),
+			Vector3(0.28, 0.088, 0.10),
 		]
-	var sc: float = clampf(_extent * 0.075, 0.50, 0.84)
+	var sc: float = clampf(_extent * 0.095, 0.68, 1.15)
 	var attach_n := mini(count, slots.size())
+	var ext_mask: int = LAYER_P2_EXT if player_index == 1 else LAYER_P1_EXT
 	for i in range(attach_n):
-		var dinfo := _make_buzz_droid_mesh(sc, i == 0)
-		var dn: Node3D = dinfo["node"]
+		var dinfo := _make_buzz_droid_mesh(sc, i < 2, _buzz_preview_mode, ext_mask)
+		var dn: Node3D = dinfo["node"] as Node3D
 		_model.add_child(dn)
-		dn.position = slots[i] * _extent
-		dn.rotation_degrees = Vector3(randf_range(-10, 10), randf_range(-35, 35), randf_range(-12, 12))
+		_set_visual_layers(dn, ext_mask)
+		var tgt_p: Vector3 = slots[i] * _extent
+		# Start slightly farther out on the wing/nose so each droid actively scuttles inward toward the cockpit/astromech!
+		var start_p: Vector3 = tgt_p + Vector3(signf(tgt_p.x) * (_extent * 0.14), 0.02 * _extent, -0.12 * _extent)
+		var b_rot: Vector3 = Vector3(randf_range(-8, 8), atan2(-tgt_p.x, -tgt_p.z) * 57.2958 + randf_range(-24, 24), randf_range(-10, 10))
+		dinfo["start_pos"] = start_p
+		dinfo["target_pos"] = tgt_p
+		dinfo["base_rot"] = b_rot
+		dn.position = tgt_p if _buzz_preview_mode else start_p
+		dn.rotation_degrees = b_rot
 		_buzz_droids.append(dinfo)
 	if vr_rig != null:
 		for vi in range(2):
-			var vinfo := _make_buzz_droid_mesh(0.22, false)
-			var vn: Node3D = vinfo["node"]
+			var vinfo := _make_buzz_droid_mesh(0.24, vi == 0, _buzz_preview_mode)
+			var vn: Node3D = vinfo["node"] as Node3D
 			vr_rig.add_child(vn)
-			vn.position = Vector3(-0.24, -0.06, -0.82) if vi == 0 else Vector3(0.30, 0.04, -0.94)
+			var vp_t := Vector3(-0.30, -0.12, -0.78) if vi == 0 else Vector3(0.34, -0.02, -0.88)
+			vinfo["start_pos"] = vp_t + Vector3(-0.22 if vi == 0 else 0.22, -0.08, -0.16)
+			vinfo["target_pos"] = vp_t
+			vinfo["base_rot"] = Vector3(16.0, 150.0 if vi == 0 else -148.0, -12.0 if vi == 0 else 14.0)
+			vn.position = vp_t if _buzz_preview_mode else (vinfo["start_pos"] as Vector3)
+			vn.rotation_degrees = vinfo["base_rot"] as Vector3
 			_buzz_droids.append(vinfo)
-	if _buzz_head_popped:
+	_sync_cockpit_buzz_droids()
+	_buzz_roll_accum = 0.0
+	if _buzz_head_popped or not (ship_id in BUZZ_SHIPS):
 		_buzz_head_delay = 0.0
 	else:
-		_buzz_head_delay = 1.1
-	FlightAudio.play_sfx("warn", -7.5)
+		_buzz_head_delay = 1.15
+	FlightAudio.play_sfx("warn", -7.0)
+
+func launch_discord_missile_from(from_pos: Vector3, _attacker: Node3D = null) -> bool:
+	if not alive or _buzz_missile_active or not _buzz_droids.is_empty():
+		return false
+	var parent_n := get_parent()
+	if parent_n == null:
+		return false
+	_buzz_missile_node = _make_discord_missile()
+	parent_n.add_child(_buzz_missile_node)
+	_buzz_missile_from = from_pos
+	_buzz_missile_to = global_position + global_transform.basis.x * 4.0 + global_transform.basis.y * 2.0 - global_transform.basis.z * 3.5
+	_buzz_missile_node.global_position = _buzz_missile_from
+	_buzz_missile_t = 0.0
+	_buzz_missile_active = true
+	FlightAudio.play_sfx("torpedo", -7.0)
+	return true
+
+func wingman_scrape_buzz_droids(_wingman_name: String = "Wingman") -> int:
+	if _buzz_droids.is_empty():
+		return 0
+	var cleared: int = _buzz_droids.size()
+	if _vfx != null:
+		_vfx.spawn_explosion(global_position + global_transform.basis.y * (_extent * 0.22), 1.45, Color(0.38, 0.92, 1.0), false)
+	shake_off_buzz_droids("wingman_scrape")
+	return cleared
 
 func trigger_buzz_droid_attack(instant_attach: bool = false, pop_head_now: bool = false) -> void:
 	if not (ship_id in BUZZ_SHIPS):
@@ -1488,6 +1627,11 @@ func shake_off_buzz_droids(_reason: String = "boost") -> void:
 		_buzz_missile_node.queue_free()
 	_buzz_missile_node = null
 	_buzz_missile_active = false
+	for cbd in _buzz_cockpit_droids:
+		var cbn: Node3D = cbd.get("node", null) as Node3D
+		if cbn != null and is_instance_valid(cbn):
+			cbn.queue_free()
+	_buzz_cockpit_droids.clear()
 	for bd in _buzz_droids:
 		var bn: Node3D = bd.get("node", null) as Node3D
 		if bn == null or not is_instance_valid(bn):
@@ -1509,24 +1653,105 @@ func shake_off_buzz_droids(_reason: String = "boost") -> void:
 		else:
 			bn.queue_free()
 	_buzz_droids.clear()
+	_buzz_roll_accum = 0.0
 	_buzz_next_timer = randf_range(38.0, 82.0)
+
+func _animate_single_buzz_droid(bd: Dictionary, delta: float) -> void:
+	var bn: Node3D = bd.get("node", null) as Node3D
+	if bn == null or not is_instance_valid(bn):
+		return
+	var ph: float = float(bd.get("phase", 0.0))
+	var t_now: float = _elapsed + ph
+
+	# 1. Smooth Episode III Clamshell Unfold (-58 deg/+58 deg -> 0 deg open!) + menacing threat flutter
+	var uf: float = clampf(float(bd.get("unfold_t", 1.0)) + delta * 2.4, 0.0, 1.0)
+	bd["unfold_t"] = uf
+	var uf_ease: float = 1.0 - pow(1.0 - uf, 3.0)
+	var sh_l: Node3D = bd.get("shell_l", null) as Node3D
+	var sh_r: Node3D = bd.get("shell_r", null) as Node3D
+	var sh_waggle: float = sin(t_now * 7.5) * 0.085 * uf_ease
+	if sh_l != null and is_instance_valid(sh_l):
+		sh_l.rotation.z = lerpf(deg_to_rad(-58.0), 0.0, uf_ease) + sh_waggle
+	if sh_r != null and is_instance_valid(sh_r):
+		sh_r.rotation.z = lerpf(deg_to_rad(58.0), 0.0, uf_ease) - sh_waggle
+
+	# 2. Active Spider-Crawl across hull/canopy before clamping down to saw!
+	var ct: float = clampf(float(bd.get("crawl_t", 1.0)) + delta * 0.62, 0.0, 1.0)
+	bd["crawl_t"] = ct
+	var is_crawling: bool = (ct < 0.99)
+	var s_pos: Vector3 = bd.get("start_pos", bn.position) as Vector3
+	var t_pos: Vector3 = bd.get("target_pos", bn.position) as Vector3
+	var crawl_wob: float = (1.0 - ct) * sin(t_now * 16.0) * 0.03
+	bn.position = s_pos.lerp(t_pos, 1.0 - pow(1.0 - ct, 2.0)) + Vector3(crawl_wob, absf(crawl_wob) * 0.5, 0.0)
+	var b_rot: Vector3 = bd.get("base_rot", Vector3.ZERO) as Vector3
+	bn.rotation_degrees = b_rot + Vector3(sin(t_now * 9.0) * 3.5, sin(t_now * 5.2) * (10.0 if is_crawling else 6.0), cos(t_now * 11.0) * 3.0)
+
+	# 3. Core chassis aggressive bob/hunch + alternating spider-leg stepping gait!
+	var core_n: Node3D = bd.get("core", null) as Node3D
+	if core_n != null and is_instance_valid(core_n):
+		var by: float = float(bd.get("core_base_y", 0.42))
+		core_n.position.y = by + sin(t_now * (18.0 if is_crawling else 13.0)) * (0.022 if is_crawling else 0.015)
+		core_n.rotation.x = sin(t_now * 10.0) * 0.09
+	var leg_l: Node3D = bd.get("leg_l", null) as Node3D
+	var leg_r: Node3D = bd.get("leg_r", null) as Node3D
+	var leg_rear: Node3D = bd.get("leg_rear", null) as Node3D
+	var gait_amp: float = 0.28 if is_crawling else 0.06
+	var gait_spd: float = 16.0 if is_crawling else 8.0
+	if leg_l != null and is_instance_valid(leg_l):
+		leg_l.rotation.y = sin(t_now * gait_spd) * gait_amp
+		leg_l.rotation.z = maxf(0.0, cos(t_now * gait_spd)) * gait_amp * 0.75
+	if leg_r != null and is_instance_valid(leg_r):
+		leg_r.rotation.y = -sin(t_now * gait_spd) * gait_amp
+		leg_r.rotation.z = -maxf(0.0, -cos(t_now * gait_spd)) * gait_amp * 0.75
+	if leg_rear != null and is_instance_valid(leg_rear):
+		leg_rear.rotation.x = cos(t_now * gait_spd) * gait_amp * 0.65
+
+	# 4. Frantic Buzz-Saw spinning (local X), Saw-Arm hacking, Pincer snapping, Plasma-Drill jabbing & Ventral Drill spinning!
+	var arm_saw: Node3D = bd.get("arm_saw", null) as Node3D
+	if arm_saw != null and is_instance_valid(arm_saw):
+		arm_saw.rotation.z = -0.12 + sin(t_now * 15.0) * 0.16 * uf_ease
+		arm_saw.rotation.y = cos(t_now * 9.5) * 0.18 * uf_ease
+	var saw_n: Node3D = bd.get("saw", null) as Node3D
+	if saw_n != null and is_instance_valid(saw_n):
+		saw_n.rotate_object_local(Vector3.RIGHT, delta * 46.0)
+	var arm_pinc: Node3D = bd.get("arm_pincer", null) as Node3D
+	if arm_pinc != null and is_instance_valid(arm_pinc):
+		arm_pinc.rotation.z = 0.08 + sin(t_now * 13.5 + 1.4) * 0.22 * uf_ease
+		arm_pinc.rotation.y = sin(t_now * 7.8) * 0.20 * uf_ease
+	var arm_drill: Node3D = bd.get("arm_drill", null) as Node3D
+	if arm_drill != null and is_instance_valid(arm_drill):
+		arm_drill.rotation.x = -0.06 + sin(t_now * 21.0 + 0.7) * 0.14 * uf_ease
+		arm_drill.rotation.y = cos(t_now * 6.5) * 0.14 * uf_ease
+	var v_drill: Node3D = bd.get("v_drill", null) as Node3D
+	if v_drill != null and is_instance_valid(v_drill):
+		v_drill.rotate_y(delta * 38.0)
+
+	# 5. Blazing Welding Spark Shower + Crackling Electric Short-Circuit Arcs + Flickering OmniLight!
+	var sp_grp: Node3D = bd.get("spark", null) as Node3D
+	if sp_grp != null and is_instance_valid(sp_grp):
+		var fl := (0.65 + 0.75 * absf(sin(_elapsed * 34.0 + ph))) * uf_ease
+		sp_grp.scale = Vector3.ONE * maxf(0.05, fl)
+		sp_grp.rotation.y += delta * 18.0
+	var arc_n: Node3D = bd.get("arc", null) as Node3D
+	if arc_n != null and is_instance_valid(arc_n):
+		var arc_on: bool = (uf_ease > 0.5 and sin(_elapsed * 27.0 + ph * 3.1) > -0.15)
+		arc_n.visible = arc_on
+		if arc_on:
+			arc_n.rotation = Vector3(sin(_elapsed * 41.0 + ph), _elapsed * 22.0, cos(_elapsed * 33.0 + ph))
+	var ol_n: OmniLight3D = bd.get("light", null) as OmniLight3D
+	if ol_n != null and is_instance_valid(ol_n):
+		ol_n.light_energy = (1.1 + 2.4 * absf(sin(_elapsed * 37.0 + ph))) * uf_ease
 
 func advance_buzz_preview(dt: float) -> void:
 	_elapsed += dt
 	_update_buzz_visuals_and_debris(dt, false)
 
 func _update_buzz_visuals_and_debris(delta: float, apply_dmg: bool) -> void:
-	# Animate flickering welding sparks & spinning buzz saws on attached droids
+	# Animate all exterior + desktop-cockpit articulated Buzz Droids!
 	for bd in _buzz_droids:
-		var sp_grp: Node3D = bd.get("spark", null) as Node3D
-		var saw_n: Node3D = bd.get("saw", null) as Node3D
-		var ph: float = float(bd.get("phase", 0.0))
-		if sp_grp != null and is_instance_valid(sp_grp):
-			var fl := 0.72 + 0.55 * absf(sin(_elapsed * 29.0 + ph))
-			sp_grp.scale = Vector3.ONE * fl
-			sp_grp.rotation.y += delta * 14.0
-		if saw_n != null and is_instance_valid(saw_n):
-			saw_n.rotation.y += delta * 24.0
+		_animate_single_buzz_droid(bd, delta)
+	for cbd in _buzz_cockpit_droids:
+		_animate_single_buzz_droid(cbd, delta)
 	if _buzz_socket_arc != null and is_instance_valid(_buzz_socket_arc):
 		var afl := 0.80 + 0.52 * absf(sin(_elapsed * 37.0))
 		_buzz_socket_arc.scale = Vector3.ONE * afl
@@ -1551,7 +1776,7 @@ func _update_buzz_visuals_and_debris(delta: float, apply_dmg: bool) -> void:
 		keep_debris.append(dd)
 	_detached_debris = keep_debris
 
-	if not apply_dmg or not (ship_id in BUZZ_SHIPS):
+	if not apply_dmg:
 		return
 	if _buzz_missile_active:
 		if _buzz_missile_node != null and is_instance_valid(_buzz_missile_node):
@@ -1566,12 +1791,20 @@ func _update_buzz_visuals_and_debris(delta: float, apply_dmg: bool) -> void:
 				_buzz_missile_node = null
 				_buzz_missile_active = false
 				if _vfx != null:
-					_vfx.spawn_explosion(det_p, 0.20, Color(1.0, 0.62, 0.18))
+					_vfx.spawn_explosion(det_p, 0.55, Color(1.0, 0.62, 0.18))
 				_attach_buzz_swarm(randi_range(3, 6))
 		else:
 			_buzz_missile_active = false
 	elif _buzz_droids.size() > 0:
-		if not _buzz_head_popped:
+		# Rapid hard barrel roll (~300 deg sustained roll) shakes off latched Buzz Droids!
+		if absf(_last_roll_in) > 0.65:
+			_buzz_roll_accum += absf(_last_roll_in) * delta * 3.6
+			if _buzz_roll_accum >= 4.2:
+				shake_off_buzz_droids("barrel_roll")
+				return
+		else:
+			_buzz_roll_accum = maxf(0.0, _buzz_roll_accum - delta * 1.4)
+		if (ship_id in BUZZ_SHIPS) and not _buzz_head_popped:
 			_buzz_head_delay -= delta
 			if _buzz_head_delay <= 0.0:
 				_pop_astromech_head()
@@ -1579,15 +1812,15 @@ func _update_buzz_visuals_and_debris(delta: float, apply_dmg: bool) -> void:
 			if boost_t > 0.0:
 				shake_off_buzz_droids("boost")
 				return
-			hull -= max_hull * 0.10 * delta
+			hull -= max_hull * 0.085 * delta
 			_sync_hull_damage_visual(false)
 			_buzz_sfx_cd -= delta
 			if _buzz_sfx_cd <= 0.0:
-				_buzz_sfx_cd = 0.75
-				FlightAudio.play_sfx("hull_hit", -11.5)
+				_buzz_sfx_cd = 0.72
+				FlightAudio.play_sfx("hull_hit", -11.0)
 			if hull <= 0.0:
 				_trigger_death()
-	else:
+	elif ship_id in BUZZ_SHIPS:
 		_buzz_next_timer -= delta
 		if _buzz_next_timer <= 0.0:
 			trigger_buzz_droid_attack(false, false)
@@ -2369,6 +2602,10 @@ func _setup_desktop_cockpit_lights() -> void:
 		dash_col = Color(1.0, 0.56, 0.30)
 	elif "uwing" in sl:
 		dash_col = Color(0.76, 0.94, 0.82)
+	elif "snowspeeder" in sl or "vwing_airspeeder" in sl:
+		dash_col = Color(1.0, 0.42, 0.34)
+	elif sl == "n1" or "naboo" in sl:
+		dash_col = Color(0.56, 0.84, 1.0)
 	elif "tie" in sl or "lambda" in sl or "sentinel" in sl:
 		dash_col = Color(0.96, 0.42, 0.24)
 	var c_mask := _cockpit_layer()
@@ -2566,6 +2803,7 @@ func _sync_camera_mode_state(immediate: bool = false) -> void:
 		_ensure_desktop_cockpit()
 		if _desktop_cockpit != null:
 			_desktop_cockpit.visible = true
+			_sync_cockpit_buzz_droids()
 		camera.cull_mask = LAYER_WORLD | _cockpit_layer() | _other_ext_layer()
 		camera.near = 0.04
 		_cam_blend_t = 1.0
@@ -3217,8 +3455,13 @@ func _process(raw_delta: float) -> void:
 		_ck_muzzle_light.light_energy = _ck_muzzle_flash * 7.2
 	if _ck_alert_light != null:
 		_ck_alert_light.visible = show_ck_l
-		_ck_alert_light.light_color = _ck_alert_col
-		_ck_alert_light.light_energy = _ck_alert_smooth * 3.8
+		var buzz_strobe: float = (0.35 + 0.55 * absf(sin(_elapsed * 16.0))) if not _buzz_droids.is_empty() else 0.0
+		if buzz_strobe > _ck_alert_smooth:
+			_ck_alert_light.light_color = Color(1.0, 0.28, 0.10)
+			_ck_alert_light.light_energy = buzz_strobe * 3.4
+		else:
+			_ck_alert_light.light_color = _ck_alert_col
+			_ck_alert_light.light_energy = _ck_alert_smooth * 3.8
 	if show_ck_l:
 		_sync_curved_cockpit_glass(_desktop_cockpit)
 	if vr_rig != null and is_instance_valid(vr_rig):

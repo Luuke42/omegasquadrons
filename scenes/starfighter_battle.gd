@@ -796,6 +796,8 @@ func _ready() -> void:
 
 	if _vfx != null and _vfx.has_signal("seismic_charge_detonated"):
 		_vfx.connect("seismic_charge_detonated", _on_seismic_shatter_asteroids)
+	if _vfx != null and _vfx.has_signal("ai_friendly_fire_hit"):
+		_vfx.connect("ai_friendly_fire_hit", _on_ai_friendly_fire_hit)
 	if tid_m in ["umbara", "kamino", "death_star", "hoth_asteroids", "sullust", "exegol"]:
 		_player.set_headlights_enabled(true, true)
 		if _player2 != null:
@@ -6655,7 +6657,19 @@ func _spawn_single_bot(fac: String, slot_idx: int) -> AiSquadronShip:
 	var r_hi: float = 420.0 if fac == "empire" else 360.0
 	var ang_mul: float = 1.04 if fac == "empire" else 1.25
 	bot.setup(sid, fac, sq_ctr, randf_range(r_lo, r_hi), float(slot_idx) * ang_mul, _vfx)
+	var sq_id: int = (slot_idx / 3) + (0 if fac == "alliance" else 100)
+	var sq_slot: int = slot_idx % 3
+	var sq_ldr: AiSquadronShip = null
+	if sq_slot > 0:
+		for existing_b in _all_bots:
+			if existing_b != null and is_instance_valid(existing_b) and existing_b.faction == fac and existing_b.squad_id == sq_id and existing_b.is_squad_leader:
+				sq_ldr = existing_b
+				break
+	bot.set_squad_role(sq_id, sq_slot, sq_ldr)
+	if fac != player_fac and not _enemy_caps.is_empty() and is_instance_valid(_enemy_caps[0]):
+		bot.set_friendly_capital(_enemy_caps[0] as Node3D)
 	bot.destroyed.connect(_on_ai_destroyed)
+	bot.cinematic_event.connect(_on_ai_cinematic_event)
 	_all_bots.append(bot)
 	if player_fac != fac:
 		_enemy_units.append(bot)
@@ -7558,8 +7572,50 @@ func _on_ai_destroyed(unit: AiSquadronShip, by_player: bool) -> void:
 		if not SquadronState.explorer_mode:
 			_ally_tickets = maxi(0, _ally_tickets - 4)
 		_hud.push_killfeed("%s LOST" % unit.callsign, Color(1.0, 0.46, 0.38))
+	if unit.is_squad_leader:
+		for wb in _all_bots:
+			if wb != null and is_instance_valid(wb) and wb != unit and wb.alive and wb.faction == unit.faction and wb.squad_id == unit.squad_id:
+				wb.notify_leader_lost()
 	_bot_respawn_queue.append({"unit": unit, "t": 4.5 if SquadronState.explorer_mode else 6.0})
 	_check_match_end()
+
+func _on_ai_cinematic_event(kind: String, unit: AiSquadronShip, other: Node3D) -> void:
+	if _hud == null or unit == null or not is_instance_valid(unit):
+		return
+	var player_fac: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
+	var near_player: bool = (_player != null and is_instance_valid(_player) and unit.global_position.distance_to(_player.global_position) < 620.0)
+	match kind:
+		"obstacle_crash":
+			if unit.faction != player_fac and near_player:
+				_hud.show_notice("PURSUER CRASHED: %s" % unit.callsign, Color(1.0, 0.78, 0.28), 2.3)
+				_hud.push_killfeed("%s CRASHED" % unit.callsign, Color(1.0, 0.72, 0.26))
+		"midair_collision":
+			if unit.faction != player_fac and near_player:
+				var oname: String = str(other.get("callsign")) if (other != null and is_instance_valid(other) and other.get("callsign") != null) else "WINGMATE"
+				_hud.show_notice("ENEMY COLLISION: %s / %s" % [unit.callsign, oname], Color(1.0, 0.72, 0.24), 2.4)
+				_hud.push_killfeed("%s COLLIDED WITH %s" % [unit.callsign, oname], Color(1.0, 0.66, 0.24))
+		"wingman_rescue_inbound":
+			if unit.faction == player_fac:
+				_hud.show_notice("%s: HOLD STEADY - CLEARING YOUR SIX!" % unit.callsign, Color(0.38, 0.92, 1.0), 2.4)
+				FlightAudio.play_sfx("ui_select", -9.0)
+		"wingman_buzz_scrape":
+			if unit.faction == player_fac:
+				_hud.show_notice("%s: BUZZ DROIDS SCRAPED OFF!" % unit.callsign, Color(0.34, 0.98, 0.66), 2.4)
+				_hud.push_killfeed("%s CLEARED BUZZ DROIDS" % unit.callsign, Color(0.34, 0.96, 0.68))
+
+func _on_ai_friendly_fire_hit(victim: Node3D, shooter: Node3D, fatal: bool) -> void:
+	if _hud == null or victim == null or not is_instance_valid(victim):
+		return
+	var player_fac: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
+	var v_fac: String = str(victim.get("faction"))
+	if v_fac == player_fac or not fatal:
+		return
+	var near_player: bool = (_player != null and is_instance_valid(_player) and victim.global_position.distance_to(_player.global_position) < 620.0)
+	if near_player:
+		var s_name: String = str(shooter.get("callsign")) if (shooter != null and is_instance_valid(shooter) and shooter.get("callsign") != null) else "ENEMY"
+		var v_name: String = str(victim.get("callsign")) if victim.get("callsign") != null else "FIGHTER"
+		_hud.show_notice("ENEMY FRIENDLY FIRE: %s DOWNED %s!" % [s_name, v_name], Color(1.0, 0.78, 0.30), 2.4)
+		_hud.push_killfeed("%s  [FF]  %s" % [s_name, v_name], Color(1.0, 0.68, 0.28))
 
 func _on_ground_unit_destroyed(unit: Node3D, by_player: bool) -> void:
 	var wk: String = str(unit.get("walker_kind")) if unit.get("walker_kind") != null else ""

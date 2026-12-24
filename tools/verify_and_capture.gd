@@ -1423,7 +1423,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 
 	# 17. v0.10.0 / v0.11.0 / v0.17.0 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.24.2\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.24.3\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -3054,7 +3054,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	if upd30 != null and upd30.get_script() is GDScript:
 		upd_fb30 = str((upd30.get_script() as GDScript).get_script_constant_map().get("FALLBACK_VERSION", ""))
 	var th30: Array = cat.get("THEATERS")
-	if str(st.get("app_version")) != "0.24.2" or upd_fb30 != "0.24.2" or all_ships.size() != 82 or th30.size() != 26 or ost_count != 15:
+	if str(st.get("app_version")) != "0.24.3" or upd_fb30 != "0.24.3" or all_ships.size() != 82 or th30.size() != 26 or ost_count != 15:
 		push_error("SELFTEST: v0190 release integrity mismatch (app_ver=%s upd_fb=%s ships=%d theaters=%d classical=%d)" % [
 			str(st.get("app_version")), upd_fb30, all_ships.size(), th30.size(), ost_count
 		])
@@ -3707,6 +3707,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		["awing", "awing_native"],
 		["vwing", "awing_native"],
 		["n1", "n1_native"],
+		["snowspeeder", "snowspeeder_native"],
 		["xwing", "xwing_native"],
 		["arc170", "arc170_native"],
 		["tie_interceptor", "tie_native"],
@@ -3762,7 +3763,6 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		["falcon", "falcon", 3],
 		["cloud_car", "cloud_car", 1],
 		["v19", "v19", 1],
-		["snowspeeder", "snowspeeder", 3],
 		["eta2_anakin", "eta2", 3],
 		["bwing", "bwing", 3],
 		["lambda", "lambda", 3],
@@ -6395,7 +6395,80 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	vfx54.queue_free()
 	await process_frame
 
-	print("SELFTEST_STATUS: ok=%s (54/54, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=26, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, v0234FiresprayLiveriesAtAt20DegSideGunsExegolAllEraHDTheaterCards, v0235FourAAACockpitsDelta7FiresprayUWingArc170, v0236DynamicBlasterBoltIllumination, v0237HangarLaunchFadeToBlack, v0237SmoothHitReaction, v0240AllMapsAndAsteroidsGeonosisAAA, v0241Cloudflare2ServerMPAndILMOrbitalKit, v0242AAAPorvidenceAndCisMissileFrigate, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	# 55. v0.24.3: AAA N-1 & T-47 Snowspeeder Tandem Cockpits + Episode III Articulated Buzz Droids + Curated Cinematic AI
+	var v243_cockpits: Array = [
+		["n1", "n1_native", "res://assets/fotg/cockpits/n1.glb"],
+		["naboo_cruiser", "n1_native", "res://assets/fotg/cockpits/n1.glb"],
+		["snowspeeder", "snowspeeder_native", "res://assets/fotg/cockpits/snowspeeder.glb"],
+		["vwing_airspeeder", "snowspeeder_native", "res://assets/fotg/cockpits/snowspeeder.glb"],
+	]
+	for vc55 in v243_cockpits:
+		var sid55: String = str(vc55[0])
+		var exp_m55: String = str(vc55[1])
+		var exp_glb55: String = str(vc55[2])
+		var csp55: Dictionary = cat.call("get_cockpit_spec", sid55) as Dictionary
+		if str(csp55.get("glb", "")) != exp_glb55 or absf(float(csp55.get("rot_y", 180.0))) > 0.01 or (csp55.get("eye", Vector3.ONE) as Vector3).length() > 0.001:
+			push_error("SELFTEST: v0243 %s cockpit spec invalid (glb=%s rot_y=%s eye=%s)" % [sid55, str(csp55.get("glb", "")), str(csp55.get("rot_y", "")), str(csp55.get("eye", ""))])
+			ok = false
+		var ck55: Node3D = cat.call("instantiate_cockpit", sid55) as Node3D
+		var dh55: Node3D = load("res://scripts/flight/cockpit_diegetic_hud.gd").new() as Node3D
+		ck55.add_child(dh55)
+		root.add_child(ck55)
+		dh55.call("setup", sid55, ck55, csp55)
+		if str(dh55.call("get_mode")) != exp_m55 or not bool(dh55.call("is_active")):
+			push_error("SELFTEST: v0243 %s diegetic HUD mode mismatch (got=%s exp=%s)" % [sid55, str(dh55.call("get_mode")), exp_m55])
+			ok = false
+		ck55.queue_free()
+	for buzz_glb55 in ["res://assets/env/buzz_droid_aaa.glb", "res://assets/env/discord_missile_aaa.glb"]:
+		if not ResourceLoader.exists(buzz_glb55):
+			push_error("SELFTEST: v0243 missing AAA Buzz Droid asset: %s" % buzz_glb55)
+			ok = false
+	var bd_pk55 := ResourceLoader.load("res://assets/env/buzz_droid_aaa.glb") as PackedScene
+	if bd_pk55 != null:
+		var bd_inst55 := bd_pk55.instantiate() as Node3D
+		for req_node55 in ["BuzzDroid_Core", "Shell_Left", "Shell_Right", "Arm_Saw_L", "Saw_Blade", "Arm_Pincer_R", "Arm_Drill_C", "Ventral_Drill", "Leg_L", "Leg_R", "Leg_Rear"]:
+			if bd_inst55.find_child(req_node55, true, false) == null:
+				push_error("SELFTEST: v0243 buzz_droid_aaa.glb missing articulated node %s" % req_node55)
+				ok = false
+		bd_inst55.queue_free()
+	var vfx55 := (ResourceLoader.load("res://scripts/vfx/space_vfx.gd") as GDScript).new() as Node3D
+	root.add_child(vfx55)
+	if not vfx55.has_signal("ai_friendly_fire_hit"):
+		push_error("SELFTEST: v0243 SpaceVFX missing ai_friendly_fire_hit signal")
+		ok = false
+	var pl55 := (ResourceLoader.load("res://scripts/flight/player_starfighter.gd") as GDScript).new() as Node3D
+	root.add_child(pl55)
+	pl55.call("setup", "eta2_anakin", "alliance", vfx55)
+	pl55.call("set_camera_mode", 2, false)
+	pl55.call("trigger_buzz_droid_attack", true, false)
+	pl55.call("advance_buzz_preview", 0.25)
+	var ck_bd55: Array = pl55.get("_buzz_cockpit_droids") as Array
+	if int(pl55.call("get_buzz_droid_count")) < 3 or ck_bd55.size() < 2:
+		push_error("SELFTEST: v0243 Buzz Droid exterior/cockpit attach failed (ext=%d ck=%d)" % [int(pl55.call("get_buzz_droid_count")), ck_bd55.size()])
+		ok = false
+	var scraped55: int = int(pl55.call("wingman_scrape_buzz_droids", "Red-2"))
+	if scraped55 <= 0 or int(pl55.call("get_buzz_droid_count")) != 0:
+		push_error("SELFTEST: v0243 wingman_scrape_buzz_droids failed (scraped=%d rem=%d)" % [scraped55, int(pl55.call("get_buzz_droid_count"))])
+		ok = false
+	var ai_ldr55 := (ResourceLoader.load("res://scripts/flight/ai_squadron.gd") as GDScript).new() as Node3D
+	var ai_wg55 := (ResourceLoader.load("res://scripts/flight/ai_squadron.gd") as GDScript).new() as Node3D
+	root.add_child(ai_ldr55)
+	root.add_child(ai_wg55)
+	ai_ldr55.call("setup", "tie_interceptor", "empire", Vector3.ZERO, 220.0, 0.0, vfx55)
+	ai_wg55.call("setup", "tie_fighter", "empire", Vector3.ZERO, 220.0, 0.4, vfx55)
+	ai_ldr55.call("set_squad_role", 100, 0, null)
+	ai_wg55.call("set_squad_role", 100, 1, ai_ldr55)
+	ai_wg55.call("notify_leader_lost")
+	if not bool(ai_wg55.call("is_panicking")) or not ai_ldr55.has_signal("cinematic_event"):
+		push_error("SELFTEST: v0243 AI formation leader-decapitation panic / cinematic_event failed")
+		ok = false
+	ai_ldr55.queue_free()
+	ai_wg55.queue_free()
+	pl55.queue_free()
+	vfx55.queue_free()
+	await process_frame
+
+	print("SELFTEST_STATUS: ok=%s (55/55, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=26, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, v0234FiresprayLiveriesAtAt20DegSideGunsExegolAllEraHDTheaterCards, v0235FourAAACockpitsDelta7FiresprayUWingArc170, v0236DynamicBlasterBoltIllumination, v0237HangarLaunchFadeToBlack, v0237SmoothHitReaction, v0240AllMapsAndAsteroidsGeonosisAAA, v0241Cloudflare2ServerMPAndILMOrbitalKit, v0242AAAPorvidenceAndCisMissileFrigate, v0243N1SnowspeederCockpitsBuzzDroidsAndCinematicAI, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:

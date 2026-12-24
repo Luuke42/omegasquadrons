@@ -8,6 +8,7 @@ extends Node3D
 signal player_landed_hit()
 signal seismic_charge_detonated(blast_pos: Vector3, blast_radius: float)
 signal explosion_spawned(pos: Vector3, scale_val: float, col: Color)
+signal ai_friendly_fire_hit(victim: Node3D, shooter: Node3D, fatal: bool)
 
 const VOLUMETRIC_FIREBALL_3D_SHADER := """
 shader_type spatial;
@@ -1101,7 +1102,7 @@ func register_target(t: Node3D) -> void:
 	if not _targets.has(t):
 		_targets.append(t)
 
-func fire_bolt(origin: Vector3, dir: Vector3, speed: float, col: Color, length_mul: float = 1.0, width_mul: float = 1.0, faction: String = "alliance", damage: float = 14.0, is_player: bool = false, homing_target: Node3D = null) -> void:
+func fire_bolt(origin: Vector3, dir: Vector3, speed: float, col: Color, length_mul: float = 1.0, width_mul: float = 1.0, faction: String = "alliance", damage: float = 14.0, is_player: bool = false, homing_target: Node3D = null, shooter_node: Node3D = null, allow_ff_bots: bool = false) -> void:
 	var n_dir := dir.normalized()
 	if n_dir.length_squared() < 0.0001:
 		n_dir = Vector3.FORWARD
@@ -1145,6 +1146,8 @@ func fire_bolt(origin: Vector3, dir: Vector3, speed: float, col: Color, length_m
 		"damage": damage,
 		"is_player": is_player,
 		"homing": homing_target,
+		"shooter": shooter_node,
+		"allow_ff": allow_ff_bots,
 	})
 
 func spawn_muzzle_flash(parent_node: Node3D, local_pos: Vector3, col: Color, scale_val: float = 1.0) -> void:
@@ -1828,24 +1831,40 @@ func _bolt_aimed_at_cap_shield_gen(cap: Node3D, cur_pos: Vector3, fwd_dir: Vecto
 			return true
 	return false
 
-func _find_best_projectile_hit(p0: Vector3, p1: Vector3, fwd_dir: Vector3, proj_fac: String, is_p: bool, dmg_val: float, extra_rad: float, homing_t: Node3D) -> Dictionary:
+func _find_best_projectile_hit(p0: Vector3, p1: Vector3, fwd_dir: Vector3, proj_fac: String, is_p: bool, dmg_val: float, extra_rad: float, homing_t: Node3D, shooter_node: Node3D = null, allow_ff_bots: bool = false, bolt_age: float = 0.0) -> Dictionary:
 	var best_t: Node3D = null
 	var best_prio: int = 99
 	var best_d2: float = 1.0e20
 	var best_pt: Vector3 = p1
 	var best_nrm: Vector3 = -fwd_dir
+	var best_ff: bool = false
 	for t in _targets:
 		if not is_instance_valid(t) or not t.has_method("apply_hit"):
 			continue
 		if t.get("alive") != null and not bool(t.get("alive")):
 			continue
+		var is_ff: bool = false
 		if str(t.get("faction")) == proj_fac:
-			continue
+			var can_ff: bool = (
+				allow_ff_bots
+				and not is_p
+				and bolt_age >= 0.14
+				and t != shooter_node
+				and t.get("is_bot") == true
+				and not t.is_in_group("player")
+				and t.get("parent_cap") == null
+				and not t.has_method("raycast_hull_hit")
+			)
+			if not can_ff:
+				continue
+			is_ff = true
 		if not is_p and player_neutral and t.is_in_group("player"):
 			continue
 		if not is_p and t.is_in_group("player") and dmg_val <= 0.0:
 			continue
 		var base_rad: float = float(t.get("hit_radius")) if t.get("hit_radius") != null else 10.0
+		if is_ff:
+			base_rad *= 0.78
 		var c_pt: Vector3 = p1
 		var hit_nrm: Vector3 = -fwd_dir
 		var d2: float = 0.0
@@ -1877,7 +1896,8 @@ func _find_best_projectile_hit(p0: Vector3, p1: Vector3, fwd_dir: Vector3, proj_
 			best_t = t
 			best_pt = c_pt
 			best_nrm = hit_nrm
-	return {"target": best_t, "hit_pos": best_pt, "hit_normal": best_nrm}
+			best_ff = is_ff
+	return {"target": best_t, "hit_pos": best_pt, "hit_normal": best_nrm, "friendly_fire": best_ff}
 
 func _process(delta: float) -> void:
 	_refresh_bolt_dark_mul(delta)
@@ -1900,8 +1920,12 @@ func _process(delta: float) -> void:
 		var b_fac := str(b["faction"])
 		var b_vel: Vector3 = b["vel"] as Vector3
 		var b_dir: Vector3 = b_vel.normalized() if b_vel.length_squared() > 0.0001 else Vector3.FORWARD
-		var hit_info: Dictionary = _find_best_projectile_hit(prev_pos, n.global_position, b_dir, b_fac, is_p, float(b["damage"]), 0.0, ht)
+		var b_age: float = float(b["max_life"]) - float(b["life"])
+		var b_shooter: Node3D = b.get("shooter", null) as Node3D
+		var b_allow_ff: bool = bool(b.get("allow_ff", false))
+		var hit_info: Dictionary = _find_best_projectile_hit(prev_pos, n.global_position, b_dir, b_fac, is_p, float(b["damage"]), 0.0, ht, b_shooter, b_allow_ff, b_age)
 		var t: Node3D = hit_info["target"] as Node3D
+		var hit_is_ff: bool = bool(hit_info.get("friendly_fire", false))
 		if t != null:
 			var imp_pos: Vector3 = hit_info["hit_pos"] as Vector3
 			var hit_n: Vector3 = hit_info.get("hit_normal", -b_dir) as Vector3
@@ -1916,17 +1940,24 @@ func _process(delta: float) -> void:
 				spawn_explosion(imp_pos, 0.65, exp_col, true)
 				hit = true
 			elif float(b["damage"]) > 0.0:
-				if t.is_in_group("player"):
+				if hit_is_ff:
+					var ff_dmg: float = maxf(24.0, float(b["damage"]) * 1.85)
+					t.call("apply_hit", ff_dmg, false)
+					spawn_explosion(imp_pos, 0.68, Color(1.0, 0.54, 0.16), false)
+					ai_friendly_fire_hit.emit(t, b_shooter, not bool(t.get("alive")))
+					hit = true
+				elif t.is_in_group("player"):
 					t.call("apply_hit", float(b["damage"]), false)
 					hit = true
 				else:
-					if float(t.get("hit_radius")) < 60.0 and randf() < 0.25:
+					if float(t.get("hit_radius")) < 60.0 and randf() < 0.20:
 						spawn_explosion(imp_pos, 0.48, Color(1.0, 0.66, 0.22), false)
 					else:
+						var bot_dmg_mul: float = 0.72 if float(b["damage"]) >= 20.0 else 0.32
 						if t.has_method("apply_hit_at"):
-							t.call("apply_hit_at", float(b["damage"]) * 0.25, false, imp_pos, hit_n)
+							t.call("apply_hit_at", float(b["damage"]) * bot_dmg_mul, false, imp_pos, hit_n)
 						else:
-							t.call("apply_hit", float(b["damage"]) * 0.25, false)
+							t.call("apply_hit", float(b["damage"]) * bot_dmg_mul, false)
 					hit = true
 		if hit or float(b["life"]) <= 0.0:
 			n.queue_free()

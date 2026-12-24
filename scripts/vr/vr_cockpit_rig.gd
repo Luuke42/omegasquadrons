@@ -82,6 +82,10 @@ func _build_cockpit_lights(ship_id: String) -> void:
 		dash_col = Color(1.0, 0.26, 0.16)
 	elif "laat" in sl:
 		dash_col = Color(0.95, 0.84, 0.72)
+	elif "snowspeeder" in sl or "vwing_airspeeder" in sl:
+		dash_col = Color(1.0, 0.42, 0.34)
+	elif sl == "n1" or "naboo" in sl:
+		dash_col = Color(0.56, 0.84, 1.0)
 	elif "tie" in sl or "lambda" in sl or "sentinel" in sl:
 		dash_col = Color(0.96, 0.44, 0.24)
 	_vr_dash_light = OmniLight3D.new()

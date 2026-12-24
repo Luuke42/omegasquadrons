@@ -455,10 +455,10 @@ const COCKPITS: Dictionary = {
 	"bwing": {"glb": "res://assets/fotg/cockpits/bwing.glb", "eye": Vector3(0.0, 0.0, 0.14), "accent": Color(0.32, 0.88, 1.0)},
 	"uwing": {"glb": "res://assets/fotg/cockpits/uwing.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(0.28, 0.96, 0.54)},
 	"falcon": {"glb": "res://assets/fotg/cockpits/falcon.glb", "eye": Vector3(0.0, 0.06, 0.12), "accent": Color(0.32, 0.88, 1.0)},
-	"snowspeeder": {"glb": "res://assets/fotg/cockpits/snowspeeder.glb", "eye": Vector3(0.0, 0.02, 0.10), "accent": Color(1.0, 0.72, 0.28)},
+	"snowspeeder": {"glb": "res://assets/fotg/cockpits/snowspeeder.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(1.0, 0.28, 0.20)},
 	"cloud_car": {"glb": "res://assets/fotg/cockpits/cloud_car.glb", "eye": Vector3(0.0, 0.02, 0.10), "accent": Color(1.0, 0.72, 0.28)},
 	"arc170": {"glb": "res://assets/fotg/cockpits/arc170.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(0.34, 0.92, 1.0)},
-	"n1": {"glb": "res://assets/fotg/cockpits/n1.glb", "eye": Vector3(0.0, 0.02, 0.10), "accent": Color(0.95, 0.82, 0.36)},
+	"n1": {"glb": "res://assets/fotg/cockpits/n1.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(0.32, 0.78, 1.0)},
 	"laat": {"glb": "res://assets/fotg/cockpits/laat.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(0.98, 0.54, 0.22)},
 	"eta2_anakin": {"glb": "res://assets/fotg/cockpits/eta2_anakin.glb", "eye": Vector3(0.0, 0.02, 0.10), "accent": Color(0.32, 0.88, 1.0)},
 	"eta2_obiwan": {"glb": "res://assets/fotg/cockpits/eta2_obiwan.glb", "eye": Vector3(0.0, 0.02, 0.10), "accent": Color(0.32, 0.88, 1.0)},
@@ -501,7 +501,7 @@ const COCKPITS: Dictionary = {
 	"belbullab22": {"glb": "res://assets/fotg/cockpits/tie_phantom.glb", "eye": Vector3(0.0, 0.02, 0.12), "accent": Color(1.0, 0.42, 0.22)},
 	"scimitar": {"glb": "res://assets/fotg/cockpits/firespray.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(1.0, 0.28, 0.24)},
 	"t6_shuttle": {"glb": "res://assets/fotg/cockpits/uwing.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(0.32, 0.88, 1.0)},
-	"naboo_cruiser": {"glb": "res://assets/fotg/cockpits/n1.glb", "eye": Vector3(0.0, 0.02, 0.10), "accent": Color(0.95, 0.84, 0.38)},
+	"naboo_cruiser": {"glb": "res://assets/fotg/cockpits/n1.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(0.36, 0.80, 1.0)},
 	"nu_shuttle": {"glb": "res://assets/fotg/cockpits/lambda.glb", "eye": Vector3(0.0, 0.04, 0.10), "accent": Color(0.32, 0.88, 1.0)},
 	"moldycrow": {"glb": "res://assets/fotg/cockpits/falcon.glb", "eye": Vector3(0.0, 0.05, 0.12), "accent": Color(1.0, 0.72, 0.28)},
 	"yt2400": {"glb": "res://assets/fotg/cockpits/falcon.glb", "eye": Vector3(0.0, 0.06, 0.12), "accent": Color(0.32, 0.88, 1.0)},
@@ -529,7 +529,7 @@ const COCKPITS: Dictionary = {
 	"fo_tie_bomber": {"glb": "res://assets/fotg/cockpits/tie_bomber.glb", "eye": Vector3(0.02, 0.02, 0.12), "accent": Color(1.0, 0.34, 0.22)},
 	"vong_coralskipper": {"glb": "res://assets/fotg/cockpits/ewing.glb", "eye": Vector3(0.0, 0.02, 0.12), "accent": Color(1.0, 0.48, 0.18)},
 	"vong_gunship": {"glb": "res://assets/fotg/cockpits/firespray.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(1.0, 0.48, 0.18)},
-	"vwing_airspeeder": {"glb": "res://assets/fotg/cockpits/snowspeeder.glb", "eye": Vector3(0.0, 0.02, 0.10), "accent": Color(1.0, 0.62, 0.22)},
+	"vwing_airspeeder": {"glb": "res://assets/fotg/cockpits/snowspeeder.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(1.0, 0.34, 0.20)},
 	"tie_droid": {"glb": "res://assets/fotg/cockpits/tie_interceptor.glb", "eye": Vector3(0.02, 0.02, 0.12), "accent": Color(1.0, 0.24, 0.18)},
 }
 
@@ -2948,7 +2948,7 @@ func _tune_cockpit_mats(node: Node, accent: Color = Color(0.32, 0.88, 1.0), glb_
 						dup_fx.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 						dup_fx.cull_mode = BaseMaterial3D.CULL_DISABLED
 						mi.set_surface_override_material(s, dup_fx)
-					elif ("cockpits/laat.glb" in plow) or ("cockpits/delta7.glb" in plow) or ("cockpits/firespray.glb" in plow) or ("cockpits/uwing.glb" in plow) or ("cockpits/arc170.glb" in plow):
+					elif ("cockpits/laat.glb" in plow) or ("cockpits/delta7.glb" in plow) or ("cockpits/firespray.glb" in plow) or ("cockpits/uwing.glb" in plow) or ("cockpits/arc170.glb" in plow) or ("cockpits/n1.glb" in plow) or ("cockpits/snowspeeder.glb" in plow):
 						# Preserve authored 2K Blender PBR materials on film-reference AAA cockpits
 						var dup_aaa := sm.duplicate() as StandardMaterial3D
 						dup_aaa.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC

@@ -1874,6 +1874,62 @@ class _Order42Canvas extends Control:
 				var sw := w * (0.35 + 0.55 * absf(cos(float(ei) * 2.7 + hud._time * 23.0)))
 				draw_rect(Rect2(sx, sy, sw, sh), Color(0.76, 0.94, 1.0, flash_a * 0.72), true)
 
+		# Episode III Buzz Droid Sabotage Visual Feedback: pulsing crimson rim + crackling electric short-circuit arcs & welding sparks
+		if hud._buzz_count > 0:
+			var b_sev: float = clampf(0.45 + float(hud._buzz_count) * 0.12, 0.50, 1.0)
+			var b_pulse: float = 0.52 + 0.48 * sin(hud._time * 13.5)
+			var rim_w: float = 16.0 + b_sev * 24.0
+			var rim_a: float = (0.11 + 0.11 * b_pulse) * b_sev
+			for bi in range(3):
+				var t0: float = float(bi) / 3.0
+				var t1: float = float(bi + 1) / 3.0
+				var r_in: float = rim_w * t0
+				var r_out: float = rim_w * t1
+				var thk: float = r_out - r_in
+				var ba: float = rim_a * pow(1.0 - t0, 1.7)
+				var rc := Color(1.0, 0.16, 0.08, ba)
+				draw_rect(Rect2(r_in, r_in, maxf(0.0, w - r_in * 2.0), thk), rc, true)
+				draw_rect(Rect2(r_in, h - r_out, maxf(0.0, w - r_in * 2.0), thk), rc, true)
+				draw_rect(Rect2(r_in, r_out, thk, maxf(0.0, h - r_out * 2.0)), rc, true)
+				draw_rect(Rect2(w - r_out, r_out, thk, maxf(0.0, h - r_out * 2.0)), rc, true)
+			# Crackling jagged cyan-white & hot-amber electrical sabotage arcs snapping along the 4 screen edges
+			var arc_cnt: int = mini(10, 4 + hud._buzz_count)
+			var t_step: float = floorf(hud._time * 18.0)
+			for ai in range(arc_cnt):
+				var edge_i: int = (ai + int(t_step)) % 4
+				var seed_v: float = float(ai) * 19.37 + t_step * 7.13
+				var frac_p: float = fposmod(sin(seed_v) * 43758.5453, 1.0)
+				var is_spark: bool = (ai % 3 == 0)
+				var arc_col: Color = Color(1.0, 0.72, 0.24, 0.85 * b_sev) if is_spark else Color(0.46, 0.90, 1.0, 0.82 * b_sev)
+				var core_col: Color = Color(1.0, 0.96, 0.86, 0.92 * b_sev)
+				var pts := PackedVector2Array()
+				var segs_a: int = 7
+				for si in range(segs_a):
+					var u_s: float = float(si) / float(segs_a - 1)
+					var jit: float = sin(seed_v * 3.1 + float(si) * 5.7) * 16.0
+					var depth_in: float = (6.0 + u_s * (34.0 + b_sev * 28.0)) * sin(u_s * PI)
+					var pt: Vector2
+					if edge_i == 0:
+						pt = Vector2(clampf(frac_p * w + (u_s - 0.5) * 145.0 + jit, 4.0, w - 4.0), depth_in)
+					elif edge_i == 1:
+						pt = Vector2(clampf(frac_p * w + (u_s - 0.5) * 145.0 + jit, 4.0, w - 4.0), h - depth_in)
+					elif edge_i == 2:
+						pt = Vector2(depth_in, clampf(frac_p * h + (u_s - 0.5) * 130.0 + jit, 4.0, h - 4.0))
+					else:
+						pt = Vector2(w - depth_in, clampf(frac_p * h + (u_s - 0.5) * 130.0 + jit, 4.0, h - 4.0))
+					pts.append(pt)
+				if pts.size() >= 2:
+					draw_polyline(pts, Color(arc_col.r, arc_col.g, arc_col.b, arc_col.a * 0.42), 4.6, true)
+					draw_polyline(pts, arc_col, 2.0, true)
+					draw_polyline(pts, core_col, 0.9, true)
+			# Subtle peripheral horizontal avionics short-circuit glitch bars (outer 16% edges only)
+			for gi in range(5):
+				var gy: float = fposmod(float(gi) * 137.5 + t_step * 61.0, maxf(1.0, h - 20.0)) + 10.0
+				var g_right: bool = ((gi + int(t_step)) % 2 == 0)
+				var gw: float = w * (0.06 + 0.08 * absf(sin(float(gi) * 3.1 + t_step)))
+				var gx: float = (w - gw - 6.0) if g_right else 6.0
+				draw_rect(Rect2(gx, gy, gw, 2.2), Color(0.55, 0.92, 1.0, 0.34 * b_sev), true)
+
 		# 1. TOP-LEFT MINIMAL OMEGA EMBLEM (+ P1/P2 splitscreen tag when active; no redundant ship name text)
 		var is_mob_hud: bool = SquadronState.is_mobile_platform()
 		var mob_f: int = 2 if is_mob_hud else 0
@@ -2257,18 +2313,21 @@ class _Order42Canvas extends Control:
 			draw_rect(Rect2(cx - nw * 0.5, ny, 2.5, nh), Color(SwUiTheme.AMBER_ACCENT.r, SwUiTheme.AMBER_ACCENT.g, SwUiTheme.AMBER_ACCENT.b, 0.90 * np), true)
 			draw_string(font, Vector2(cx - nw * 0.5 + 4.0, ny + (15.5 if is_mob_hud else 13.0)), hud._notice_text, HORIZONTAL_ALIGNMENT_CENTER, int(nw - 8.0), 10 + mob_f, Color(hud._notice_col.r, hud._notice_col.g, hud._notice_col.b, np))
 		if has_emerg:
-			var bpulse := 0.55 + 0.45 * sin(hud._time * 12.0)
-			var bw_pill := 296.0 if is_mob_hud else 248.0
-			var bh_pill := 20.0 if is_mob_hud else 16.0
-			var by_pill: float = (h - (48.0 if is_mob_hud else 46.0)) if hud._cockpit_mode else (tile_y - (42.0 if is_mob_hud else 38.0))
-			var wing_key := "[Y]" if hud._input_hint_mode.begins_with("pad") else "[F]"
-			var alert_txt: String = ("BUZZ DROIDS (%d) - BOOST / %s WINGS" % [hud._buzz_count, wing_key]) if hud._buzz_count > 0 else "WEAPONS OVERHEATED"
-			draw_rect(Rect2(cx - bw_pill * 0.5, by_pill, bw_pill, bh_pill), SwUiTheme.BG_MATTE, true)
-			var red_a := 0.55 + bpulse * 0.45
-			draw_rect(Rect2(cx - bw_pill * 0.5, by_pill, 2.5, bh_pill), Color(SwUiTheme.ALERT_RED.r, SwUiTheme.ALERT_RED.g, SwUiTheme.ALERT_RED.b, red_a), true)
+			var bpulse := 0.55 + 0.45 * sin(hud._time * 14.0)
+			var is_buzz_al: bool = hud._buzz_count > 0
+			var bw_pill := (346.0 if is_buzz_al else 296.0) if is_mob_hud else (306.0 if is_buzz_al else 248.0)
+			var bh_pill := (24.0 if is_buzz_al else 20.0) if is_mob_hud else (20.0 if is_buzz_al else 16.0)
+			var by_pill: float = (h - (52.0 if is_mob_hud else 50.0)) if hud._cockpit_mode else (tile_y - (46.0 if is_mob_hud else 42.0))
+			var wing_key := "[D-LEFT]" if hud._input_hint_mode.begins_with("pad") else "[F]"
+			var alert_txt: String = ("BUZZ DROIDS (%d) - BOOST / %s WINGS / ROLL" % [hud._buzz_count, wing_key]) if is_buzz_al else "WEAPONS OVERHEATED"
+			var bg_al: Color = Color(0.18, 0.03, 0.025, 0.90) if is_buzz_al else SwUiTheme.BG_MATTE
+			draw_rect(Rect2(cx - bw_pill * 0.5, by_pill, bw_pill, bh_pill), bg_al, true)
+			var red_a := 0.62 + bpulse * 0.38
+			draw_rect(Rect2(cx - bw_pill * 0.5, by_pill, bw_pill, bh_pill), Color(SwUiTheme.ALERT_RED.r, SwUiTheme.ALERT_RED.g, SwUiTheme.ALERT_RED.b, red_a * 0.72), false, 1.4 if is_buzz_al else 1.0)
+			draw_rect(Rect2(cx - bw_pill * 0.5, by_pill, 3.0, bh_pill), Color(SwUiTheme.ALERT_RED.r, SwUiTheme.ALERT_RED.g, SwUiTheme.ALERT_RED.b, red_a), true)
 			draw_rect(Rect2(cx - bw_pill * 0.5, by_pill + bh_pill - 2.0, bw_pill, 2.0), Color(SwUiTheme.ALERT_RED.r, SwUiTheme.ALERT_RED.g, SwUiTheme.ALERT_RED.b, red_a), true)
-			SwUiTheme.draw_crimson_glyph(self, Vector2(cx - bw_pill * 0.5 + 13.0, by_pill + bh_pill * 0.5), 4.8)
-			draw_string(font, Vector2(cx - bw_pill * 0.5 + 22.0, by_pill + (14.5 if is_mob_hud else 11.5)), alert_txt, HORIZONTAL_ALIGNMENT_CENTER, int(bw_pill - 26.0), 8 + mob_f, SwUiTheme.HOLO_WHITE)
+			SwUiTheme.draw_crimson_glyph(self, Vector2(cx - bw_pill * 0.5 + 14.0, by_pill + bh_pill * 0.5), 5.4 if is_buzz_al else 4.8)
+			draw_string(font, Vector2(cx - bw_pill * 0.5 + 24.0, by_pill + (16.5 if is_mob_hud else 14.0)), alert_txt, HORIZONTAL_ALIGNMENT_CENTER, int(bw_pill - 28.0), (9 if is_buzz_al else 8) + mob_f, SwUiTheme.HOLO_WHITE)
 		if not hud._cockpit_mode:
 			var key_badges: Array[String] = ["L1/Q", "L+R/SHF", "R1/E"]
 			var has_fold_wings := (hud._player != null and is_instance_valid(hud._player) and hud._player.has_method("has_foldable_wings") and bool(hud._player.call("has_foldable_wings")))
