@@ -96,6 +96,14 @@ var _spin_from_player: bool = false
 var _spin_axis: Vector3 = Vector3(0.4, 0.2, 1.0)
 var _spin_drift: Vector3 = Vector3.ZERO
 var _ai_archetype: String = "standard"
+var _ion_disabled_t: float = 0.0
+var _ion_from_player: bool = false
+var _ion_drift_vel: Vector3 = Vector3.ZERO
+var _ion_roll_rate: float = 0.0
+var _ion_arc_node: Node3D = null
+var _ion_arc_light: OmniLight3D = null
+var _ion_fire_cd: float = 4.0
+var _has_ion_weapons: bool = false
 
 static var _active_rescuer: AiSquadronShip = null
 static var _rescue_global_cd: float = 4.0
@@ -487,6 +495,8 @@ func setup(p_ship_id: String, p_faction: String, center: Vector3, orbit_r: float
 		_ai_archetype = "bounty_hunter"
 	else:
 		_ai_archetype = "rebel_republic"
+	_has_ion_weapons = sl_arch in ["ywing", "btlb_ywing", "bwing", "hyena", "tie_defender", "skipray", "mist_hunter", "punishing_one", "tie_bomber"]
+	_ion_fire_cd = randf_range(3.5, 7.5)
 	_buzz_launch_cd = randf_range(7.0, 14.0)
 	_obs_ray_cd = randf_range(0.02, 0.12)
 	_midair_cd = randf_range(0.08, 0.24)
@@ -1027,6 +1037,157 @@ func is_rescuing_player() -> bool:
 func is_spinning_out() -> bool:
 	return alive and _spinning_out
 
+func is_ion_disabled() -> bool:
+	return alive and _ion_disabled_t > 0.0
+
+func _clear_ion_disable_fx() -> void:
+	if _ion_arc_node != null and is_instance_valid(_ion_arc_node):
+		_ion_arc_node.queue_free()
+	_ion_arc_node = null
+	_ion_arc_light = null
+
+func _build_ion_arc_cage() -> Node3D:
+	var grp := Node3D.new()
+	grp.name = "IonDisableArcCage"
+	var arc_mat := StandardMaterial3D.new()
+	arc_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	arc_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	arc_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	arc_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	arc_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	arc_mat.albedo_color = Color(0.42, 0.90, 1.0, 0.94)
+	arc_mat.emission_enabled = true
+	arc_mat.emission = Color(0.24, 0.82, 1.0)
+	arc_mat.emission_energy_multiplier = 7.2
+	var core_mat := StandardMaterial3D.new()
+	core_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	core_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	core_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	core_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	core_mat.albedo_color = Color(0.88, 0.98, 1.0, 0.88)
+	core_mat.emission_enabled = true
+	core_mat.emission = Color(0.70, 0.95, 1.0)
+	core_mat.emission_energy_multiplier = 8.0
+	var r: float = maxf(2.2, _extent * 0.42)
+	for i in range(10):
+		var bolt := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(r * 0.055, r * (1.25 + float(i % 3) * 0.45), r * 0.055)
+		bolt.mesh = bm
+		var ang_a: float = float(i) * TAU / 10.0
+		bolt.position = Vector3(cos(ang_a) * r * 0.48, sin(ang_a * 2.0) * r * 0.25, sin(ang_a) * r * 0.48)
+		bolt.rotation_degrees = Vector3(float(i) * 41.0 - 55.0, float(i) * 67.0, float(i) * 33.0 + 18.0)
+		bolt.material_override = core_mat if (i % 3 == 0) else arc_mat
+		bolt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		grp.add_child(bolt)
+	var ring := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = r * 0.84
+	tm.outer_radius = r * 0.92
+	tm.rings = 20
+	tm.ring_segments = 8
+	ring.mesh = tm
+	ring.material_override = arc_mat
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	grp.add_child(ring)
+	var ol := OmniLight3D.new()
+	ol.light_color = Color(0.28, 0.86, 1.0)
+	ol.light_energy = 3.8
+	ol.omni_range = maxf(18.0, _extent * 2.6)
+	ol.shadow_enabled = false
+	ol.light_volumetric_fog_energy = 0.0
+	grp.add_child(ol)
+	_ion_arc_light = ol
+	return grp
+
+func apply_ion_disable(duration: float = 4.4, from_player: bool = false) -> void:
+	if not alive or is_hyperspace_exiting or _spinning_out:
+		return
+	var was_disabled: bool = (_ion_disabled_t > 0.0)
+	_ion_disabled_t = maxf(_ion_disabled_t, duration)
+	_ion_from_player = _ion_from_player or from_player
+	_state = "ion_disabled"
+	_chase_t = 0.0
+	_burst_left = 0
+	if _active_rescuer == self:
+		_active_rescuer = null
+	if not was_disabled:
+		var base_dir: Vector3 = velocity_world.normalized() if velocity_world.length_squared() > 1.0 else (-global_transform.basis.z)
+		_ion_drift_vel = base_dir * maxf(54.0, _speed * 0.84)
+		_ion_roll_rate = randf_range(1.75, 2.95) * (1.0 if randf() > 0.5 else -1.0)
+		# Kill thrusters & audio visibly so the ship goes cold and dark in space!
+		if _ion_streak != null and is_instance_valid(_ion_streak):
+			_ion_streak.call("set_streak_active", false)
+		_set_contrail_active(false)
+		if _eng_flare_mi != null and is_instance_valid(_eng_flare_mi):
+			_eng_flare_mi.visible = false
+		if _eng_3d != null and is_instance_valid(_eng_3d) and _eng_3d.playing:
+			_eng_3d.stop()
+		_clear_ion_disable_fx()
+		_ion_arc_node = _build_ion_arc_cage()
+		add_child(_ion_arc_node)
+		cinematic_event.emit("ion_disabled", self, null)
+
+func _process_ion_disabled(delta: float) -> void:
+	_ion_disabled_t -= delta
+	var cur_pos: Vector3 = global_position
+	# Gentle momentum decay + subtle gravity droop on planetary maps
+	_ion_drift_vel *= exp(-0.18 * delta)
+	if ground_height_fn.is_valid():
+		_ion_drift_vel.y -= 9.5 * delta
+	var nxt_pos: Vector3 = cur_pos + _ion_drift_vel * delta
+	global_position = nxt_pos
+	# Helpless belly-roll & subtle pitch tumble while engines are dead!
+	rotate_object_local(Vector3.FORWARD, _ion_roll_rate * delta)
+	rotate_object_local(Vector3.RIGHT, 0.34 * sin(_ion_disabled_t * 2.1) * delta)
+	velocity_world = _ion_drift_vel
+	_last_pos = nxt_pos
+	if _ion_arc_node != null and is_instance_valid(_ion_arc_node):
+		var flicker: float = 0.78 + 0.42 * absf(sin(_ion_disabled_t * 34.0))
+		_ion_arc_node.scale = Vector3.ONE * flicker
+		_ion_arc_node.rotation = Vector3(_ion_disabled_t * 7.5, _ion_disabled_t * 11.2, -_ion_disabled_t * 6.4)
+		if _ion_arc_light != null and is_instance_valid(_ion_arc_light):
+			_ion_arc_light.light_energy = 1.6 + 3.4 * absf(sin(_ion_disabled_t * 42.0))
+	# Drifting Hulk Collision Hazard: check solid obstacles, terrain, AND trailing squadmates!
+	var drift_dir: Vector3 = _ion_drift_vel.normalized() if _ion_drift_vel.length_squared() > 1.0 else (-global_transform.basis.z)
+	if _check_obstacle_avoid_or_crash(nxt_pos, drift_dir, delta):
+		return
+	for other in _active_units:
+		if other == null or not is_instance_valid(other) or other == self or not other.alive or other.is_hyperspace_exiting:
+			continue
+		if other.faction != faction:
+			continue
+		var col_d: float = (hit_radius + other.hit_radius) * 0.92
+		if nxt_pos.distance_squared_to(other.global_position) <= col_d * col_d:
+			if _vfx != null:
+				_vfx.spawn_explosion((nxt_pos + other.global_position) * 0.5, 2.8, Color(0.32, 0.88, 1.0), _ion_from_player)
+			cinematic_event.emit("ion_hulk_collision", self, other)
+			other._begin_death_spin(_ion_from_player)
+			_force_kill_now(_ion_from_player)
+			return
+	var flr_y: float = _min_y + 12.0
+	if ground_height_fn.is_valid():
+		flr_y = maxf(flr_y, float(ground_height_fn.call(nxt_pos.x, nxt_pos.z)) + 6.0)
+	if nxt_pos.y <= flr_y:
+		_force_kill_now(_ion_from_player)
+		return
+	if _ion_disabled_t <= 0.0:
+		# Emergency thrusters sputter back online!
+		_ion_disabled_t = 0.0
+		_clear_ion_disable_fx()
+		if _eng_flare_mi != null and is_instance_valid(_eng_flare_mi):
+			_eng_flare_mi.visible = true
+		if _spatial_eng_on:
+			set_spatial_engine_active(true)
+		_state = "evade"
+		_state_t = 1.8
+		_speed = _cruise_speed * 0.72
+		var rec_dir: Vector3 = drift_dir
+		if absf(rec_dir.y) > 0.92:
+			rec_dir = Vector3.FORWARD
+		look_at_from_position(nxt_pos, nxt_pos + rec_dir * 40.0, Vector3.UP)
+		_evade_dir = (global_transform.basis.x * (1.0 if randf() > 0.5 else -1.0) + Vector3.UP * 0.35).normalized()
+
 func _count_player_chasers() -> int:
 	var n: int = 0
 	for u in _active_units:
@@ -1053,6 +1214,8 @@ func _force_kill_now(from_player: bool) -> void:
 		return
 	alive = false
 	_spinning_out = false
+	_ion_disabled_t = 0.0
+	_clear_ion_disable_fx()
 	if _active_rescuer == self:
 		_active_rescuer = null
 	deaths += 1
@@ -1247,6 +1410,8 @@ func respawn_at(pos: Vector3) -> void:
 		_ai_archetype = "bounty_hunter"
 	else:
 		_ai_archetype = "rebel_republic"
+	_has_ion_weapons = sl_arch in ["ywing", "btlb_ywing", "bwing", "hyena", "tie_defender", "skipray", "mist_hunter", "punishing_one", "tie_bomber"]
+	_ion_fire_cd = randf_range(3.5, 7.5)
 	_buzz_launch_cd = randf_range(7.0, 14.0)
 	_obs_ray_cd = randf_range(0.02, 0.12)
 	_midair_cd = randf_range(0.08, 0.24)
@@ -1267,6 +1432,10 @@ func respawn_at(pos: Vector3) -> void:
 	_rescue_scraped_buzz = false
 	_spinning_out = false
 	_spin_t = 0.0
+	_ion_disabled_t = 0.0
+	_ion_from_player = false
+	_clear_ion_disable_fx()
+	_ion_fire_cd = randf_range(3.5, 7.5)
 	_buzz_launch_cd = randf_range(7.0, 14.0)
 	if _active_rescuer == self:
 		_active_rescuer = null
@@ -1293,7 +1462,8 @@ func respawn_at(pos: Vector3) -> void:
 func apply_hit(dmg: float, from_player: bool) -> void:
 	if not alive:
 		return
-	hp -= dmg
+	var eff_dmg: float = dmg * 1.45 if _ion_disabled_t > 0.0 else dmg
+	hp -= eff_dmg
 	if _model != null and ShipCatalog.has_method("set_hull_damage_frac"):
 		ShipCatalog.call("set_hull_damage_frac", _model, clampf(1.0 - hp / maxf(1.0, max_hp), 0.0, 1.0))
 	if _damage_cooldown <= 0.0 and (randf() < (0.78 if _flight_class in ["interceptor", "fighter"] else 0.42) or (_state == "chase" and hp < max_hp * 0.58)):
@@ -1383,7 +1553,11 @@ func _process(delta: float) -> void:
 	if _spinning_out:
 		_process_death_spin(delta)
 		return
+	if _ion_disabled_t > 0.0:
+		_process_ion_disabled(delta)
+		return
 	_damage_cooldown = maxf(0.0, _damage_cooldown - delta)
+	_ion_fire_cd = maxf(0.0, _ion_fire_cd - delta)
 	_flyby_cd = maxf(0.0, _flyby_cd - delta)
 	_laser_sfx_cd = maxf(0.0, _laser_sfx_cd - delta)
 	_panic_t = maxf(0.0, _panic_t - delta)
@@ -1774,7 +1948,11 @@ func _process(delta: float) -> void:
 						muzzle_p = cm_n.global_position
 				# Overeager enemy fighters can accidentally hit their own crossing squadmates!
 				var allow_ff: bool = (not is_player_ally) and (_state == "chase" or _panic_t > 0.0 or _ai_archetype in ["imperial_tie", "cis_droid"])
-				_vfx.fire_bolt(muzzle_p, bolt_d, 620.0, _laser_col, 1.0, 1.0, faction, dmg, false, null, self, allow_ff)
+				var fire_ion_shot: bool = _has_ion_weapons and _ion_fire_cd <= 0.0 and not is_vs_player
+				if fire_ion_shot:
+					_ion_fire_cd = randf_range(6.5, 11.5)
+				var b_col: Color = Color(0.24, 0.86, 1.0) if fire_ion_shot else _laser_col
+				_vfx.fire_bolt(muzzle_p, bolt_d, 620.0, b_col, 1.25 if fire_ion_shot else 1.0, 1.25 if fire_ion_shot else 1.0, faction, dmg, false, null, self, allow_ff, fire_ion_shot)
 				if cam_a != null and is_instance_valid(cam_a):
 					var fire_cam_d: float = nxt_pos.distance_to(cam_a.global_position)
 					if cm_n != null and fire_cam_d < 450.0:

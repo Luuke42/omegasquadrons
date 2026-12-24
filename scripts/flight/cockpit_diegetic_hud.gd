@@ -317,13 +317,13 @@ func _get_custom_panel_defs(layout_id: String) -> Dictionary:
 				],
 			}
 		"eta2":
-			# ROTS Jedi Interceptor: frameless translucent holo-projection tucked low below canopy spokes
+			# ROTS Jedi Interceptor: frameless translucent holo-projection tucked cleanly below the elevated upper-canopy sightline
 			return {
 				"frameless": true,
 				"panels": [
-					{"name": "CockpitPanelLeft", "bezel": "CockpitBezelLeft", "pos": Vector3(-0.130, -0.172, -0.47), "rot": Vector3(-12.0, 18.0, 0.0), "size": Vector2(0.114, 0.082), "u0": 0.0, "u1": 1.0 / 3.0},
-					{"name": "CockpitPanelCenter", "bezel": "CockpitBezelCenter", "pos": Vector3(0.0, -0.184, -0.45), "rot": Vector3(-16.0, 0.0, 0.0), "size": Vector2(0.136, 0.080), "u0": 1.0 / 3.0, "u1": 2.0 / 3.0},
-					{"name": "CockpitPanelRight", "bezel": "CockpitBezelRight", "pos": Vector3(0.130, -0.172, -0.47), "rot": Vector3(-12.0, -18.0, 0.0), "size": Vector2(0.114, 0.082), "u0": 2.0 / 3.0, "u1": 1.0},
+					{"name": "CockpitPanelLeft", "bezel": "CockpitBezelLeft", "pos": Vector3(-0.132, 0.074, -0.53), "rot": Vector3(-16.0, 18.0, 0.0), "size": Vector2(0.114, 0.082), "u0": 0.0, "u1": 1.0 / 3.0},
+					{"name": "CockpitPanelCenter", "bezel": "CockpitBezelCenter", "pos": Vector3(0.0, 0.062, -0.51), "rot": Vector3(-20.0, 0.0, 0.0), "size": Vector2(0.136, 0.080), "u0": 1.0 / 3.0, "u1": 2.0 / 3.0},
+					{"name": "CockpitPanelRight", "bezel": "CockpitBezelRight", "pos": Vector3(0.132, 0.074, -0.53), "rot": Vector3(-16.0, -18.0, 0.0), "size": Vector2(0.114, 0.082), "u0": 2.0 / 3.0, "u1": 1.0},
 				],
 			}
 		"delta7":

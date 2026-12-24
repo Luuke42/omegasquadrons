@@ -2097,10 +2097,14 @@ class _Order42Canvas extends Control:
 								var df: float = clampf(dist / 1800.0, 0.0, 1.0)
 								var mr: float = lerpf(11.5, 4.8, sqrt(df))
 								var ma: float = lerpf(0.95, 0.56, df)
-								var en_col := Color(1.0, 0.34, 0.20, ma) if dist < 850.0 else Color(1.0, 0.54, 0.24, ma)
+								var en_ion: bool = n.has_method("is_ion_disabled") and bool(n.call("is_ion_disabled"))
+								var en_col := Color(0.28, 0.92, 1.0, ma) if en_ion else (Color(1.0, 0.34, 0.20, ma) if dist < 850.0 else Color(1.0, 0.54, 0.24, ma))
+								var en_base := Color(0.38, 0.94, 1.0, ma) if en_ion else Color(1.0, 0.58, 0.30, ma)
 								var hp_raw: float = FlightHUD.get_target_health_fraction(n)
 								var hp_f: float = 1.0 if hp_raw < 0.0 else hp_raw
-								_draw_health_perimeter_diamond(sp, mr, hp_f, Color(1.0, 0.58, 0.30, ma), en_col, 0.72 if dist < 950.0 else 0.58)
+								_draw_health_perimeter_diamond(sp, mr, hp_f, en_base, en_col, 0.72 if dist < 950.0 else 0.58)
+								if en_ion and dist < 1100.0:
+									draw_string(font, Vector2(sp.x - 16.0, sp.y + mr + 10.0), "ION", HORIZONTAL_ALIGNMENT_CENTER, 32, 8 + mob_f, Color(0.36, 0.94, 1.0, ma))
 								if dist < 950.0 and dist > 420.0:
 									draw_circle(sp, 1.8, Color(0.012, 0.016, 0.028, ma * 0.85))
 									draw_circle(sp, 1.0, en_col)
@@ -2179,7 +2183,10 @@ class _Order42Canvas extends Control:
 					var raw_hp: float = FlightHUD.get_target_health_fraction(hud._lock_target)
 					var hp_f: float = 1.0 if raw_hp < 0.0 else raw_hp
 					var bold_col: Color
-					if m_locked_tgt and hud._lock_target == seek_t:
+					var lock_ion: bool = hud._lock_target.has_method("is_ion_disabled") and bool(hud._lock_target.call("is_ion_disabled"))
+					if lock_ion:
+						bold_col = Color(0.28, 0.94, 1.0, 0.98)
+					elif m_locked_tgt and hud._lock_target == seek_t:
 						bold_col = Color(1.0, 0.24, 0.20, 0.98)
 					elif hp_f >= 0.55:
 						bold_col = Color(1.0, 0.42, 0.22, 0.96)
@@ -2188,7 +2195,9 @@ class _Order42Canvas extends Control:
 					else:
 						var lp_p: float = 0.65 + 0.35 * sin(hud._time * 12.0)
 						bold_col = Color(1.0, 0.18, 0.16, lp_p)
-					_draw_health_perimeter_diamond(sp, 19.5, hp_f, Color(1.0, 0.62, 0.34), bold_col, 1.0)
+					_draw_health_perimeter_diamond(sp, 19.5, hp_f, Color(0.36, 0.94, 1.0) if lock_ion else Color(1.0, 0.62, 0.34), bold_col, 1.0)
+					if lock_ion:
+						draw_string(font, Vector2(sp.x - 28.0, sp.y + 30.0), "ION DISABLED", HORIZONTAL_ALIGNMENT_CENTER, 56, 9 + mob_f, Color(0.36, 0.95, 1.0, 0.96))
 			if hud._missile_seeking:
 				var ring_c := Color(1.0, 0.32, 0.24, 0.62) if m_locked_tgt else Color(1.0, 0.66, 0.22, 0.52)
 				for qi in range(4):

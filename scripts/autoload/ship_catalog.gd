@@ -460,8 +460,8 @@ const COCKPITS: Dictionary = {
 	"arc170": {"glb": "res://assets/fotg/cockpits/arc170.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(0.34, 0.92, 1.0)},
 	"n1": {"glb": "res://assets/fotg/cockpits/n1.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(0.32, 0.78, 1.0)},
 	"laat": {"glb": "res://assets/fotg/cockpits/laat.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(0.98, 0.54, 0.22)},
-	"eta2_anakin": {"glb": "res://assets/fotg/cockpits/eta2_anakin.glb", "eye": Vector3(0.0, 0.02, 0.10), "accent": Color(0.32, 0.88, 1.0)},
-	"eta2_obiwan": {"glb": "res://assets/fotg/cockpits/eta2_obiwan.glb", "eye": Vector3(0.0, 0.02, 0.10), "accent": Color(0.32, 0.88, 1.0)},
+	"eta2_anakin": {"glb": "res://assets/fotg/cockpits/eta2_anakin.glb", "eye": Vector3(0.0, 0.24, -0.06), "rot_x": -11.0, "accent": Color(0.32, 0.88, 1.0)},
+	"eta2_obiwan": {"glb": "res://assets/fotg/cockpits/eta2_obiwan.glb", "eye": Vector3(0.0, 0.24, -0.06), "rot_x": -11.0, "accent": Color(0.32, 0.88, 1.0)},
 	"v19": {"glb": "res://assets/fotg/cockpits/v19.glb", "eye": Vector3(0.0, 0.02, 0.10), "accent": Color(0.32, 0.88, 1.0)},
 	"vwing": {"glb": "res://assets/fotg/cockpits/vwing.glb", "eye": Vector3(0.0, 0.02, 0.10), "accent": Color(0.32, 0.88, 1.0)},
 	"tie_fighter": {"glb": "res://assets/fotg/cockpits/tie_interceptor.glb", "eye": Vector3(0.02, 0.02, 0.12), "accent": Color(1.0, 0.52, 0.22)},
@@ -490,11 +490,11 @@ const COCKPITS: Dictionary = {
 	"tie_advanced": {"glb": "res://assets/fotg/cockpits/tie_interceptor.glb", "eye": Vector3(0.02, 0.02, 0.12), "accent": Color(1.0, 0.42, 0.22)},
 	"sentinel_shuttle": {"glb": "res://assets/fotg/cockpits/lambda.glb", "eye": Vector3(0.0, 0.04, 0.10), "accent": Color(0.45, 0.88, 1.0)},
 	"delta7b": {"glb": "res://assets/fotg/cockpits/delta7.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(0.32, 0.88, 1.0)},
-	"eta2_yoda": {"glb": "res://assets/fotg/cockpits/eta2_anakin.glb", "eye": Vector3(0.0, 0.02, 0.10), "accent": Color(0.38, 1.0, 0.58)},
-	"eta2_ahsoka": {"glb": "res://assets/fotg/cockpits/eta2_obiwan.glb", "eye": Vector3(0.0, 0.02, 0.10), "accent": Color(1.0, 0.42, 0.48)},
-	"eta2_mace": {"glb": "res://assets/fotg/cockpits/eta2_anakin.glb", "eye": Vector3(0.0, 0.02, 0.10), "accent": Color(0.76, 0.42, 1.0)},
-	"eta2_mustafar": {"glb": "res://assets/fotg/cockpits/eta2_obiwan.glb", "eye": Vector3(0.0, 0.02, 0.10), "accent": Color(0.32, 1.0, 0.58)},
-	"eta2_utapau": {"glb": "res://assets/fotg/cockpits/eta2_obiwan.glb", "eye": Vector3(0.0, 0.02, 0.10), "accent": Color(0.32, 0.72, 1.0)},
+	"eta2_yoda": {"glb": "res://assets/fotg/cockpits/eta2_anakin.glb", "eye": Vector3(0.0, 0.24, -0.06), "rot_x": -11.0, "accent": Color(0.38, 1.0, 0.58)},
+	"eta2_ahsoka": {"glb": "res://assets/fotg/cockpits/eta2_obiwan.glb", "eye": Vector3(0.0, 0.24, -0.06), "rot_x": -11.0, "accent": Color(1.0, 0.42, 0.48)},
+	"eta2_mace": {"glb": "res://assets/fotg/cockpits/eta2_anakin.glb", "eye": Vector3(0.0, 0.24, -0.06), "rot_x": -11.0, "accent": Color(0.76, 0.42, 1.0)},
+	"eta2_mustafar": {"glb": "res://assets/fotg/cockpits/eta2_obiwan.glb", "eye": Vector3(0.0, 0.24, -0.06), "rot_x": -11.0, "accent": Color(0.32, 1.0, 0.58)},
+	"eta2_utapau": {"glb": "res://assets/fotg/cockpits/eta2_obiwan.glb", "eye": Vector3(0.0, 0.24, -0.06), "rot_x": -11.0, "accent": Color(0.32, 0.72, 1.0)},
 	"vulture_tpm": {"glb": "res://assets/fotg/cockpits/tie_phantom.glb", "eye": Vector3(0.0, 0.02, 0.12), "accent": Color(1.0, 0.58, 0.24)},
 	"nantex": {"glb": "res://assets/fotg/cockpits/tie_phantom.glb", "eye": Vector3(0.0, 0.02, 0.12), "accent": Color(0.38, 1.0, 0.48)},
 	"cis_shuttle": {"glb": "res://assets/fotg/cockpits/lambda.glb", "eye": Vector3(0.0, 0.04, 0.10), "accent": Color(1.0, 0.36, 0.24)},
@@ -924,6 +924,9 @@ func instantiate_cockpit(ship_id: String) -> Node3D:
 	if packed != null:
 		var ck := packed.instantiate() as Node3D
 		ck.rotation_degrees.y = float(spec.get("rot_y", 180.0))
+		var rot_x_deg: float = float(spec.get("rot_x", 0.0))
+		if absf(rot_x_deg) > 0.01:
+			ck.transform = Transform3D(Basis(Vector3.RIGHT, deg_to_rad(rot_x_deg)), Vector3.ZERO) * ck.transform
 		root.add_child(ck)
 		root.set_meta("cockpit_ref_node", ck)
 		_tune_cockpit_mats(ck, accent, path, ck_style, synced_mats)

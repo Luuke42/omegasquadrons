@@ -798,6 +798,10 @@ func _ready() -> void:
 		_vfx.connect("seismic_charge_detonated", _on_seismic_shatter_asteroids)
 	if _vfx != null and _vfx.has_signal("ai_friendly_fire_hit"):
 		_vfx.connect("ai_friendly_fire_hit", _on_ai_friendly_fire_hit)
+	if _vfx != null and _vfx.has_signal("ai_ion_disabled"):
+		_vfx.connect("ai_ion_disabled", _on_ai_ion_disabled)
+	if _player != null and _player.has_signal("ion_stunned"):
+		_player.connect("ion_stunned", _on_player_ion_stunned)
 	if tid_m in ["umbara", "kamino", "death_star", "hoth_asteroids", "sullust", "exegol"]:
 		_player.set_headlights_enabled(true, true)
 		if _player2 != null:
@@ -7602,6 +7606,31 @@ func _on_ai_cinematic_event(kind: String, unit: AiSquadronShip, other: Node3D) -
 			if unit.faction == player_fac:
 				_hud.show_notice("%s: BUZZ DROIDS SCRAPED OFF!" % unit.callsign, Color(0.34, 0.98, 0.66), 2.4)
 				_hud.push_killfeed("%s CLEARED BUZZ DROIDS" % unit.callsign, Color(0.34, 0.96, 0.68))
+		"ion_hulk_collision":
+			if unit.faction != player_fac and near_player:
+				var oname2: String = str(other.get("callsign")) if (other != null and is_instance_valid(other) and other.get("callsign") != null) else "WINGMATE"
+				_hud.show_notice("DISABLED HULK COLLISION: %s / %s!" % [unit.callsign, oname2], Color(0.34, 0.90, 1.0), 2.4)
+				_hud.push_killfeed("%s (ION) SLAMMED %s" % [unit.callsign, oname2], Color(0.34, 0.88, 1.0))
+
+func _on_ai_ion_disabled(victim: Node3D, by_player: bool) -> void:
+	if _hud == null or victim == null or not is_instance_valid(victim):
+		return
+	var player_fac: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
+	var v_fac: String = str(victim.get("faction"))
+	if v_fac == player_fac:
+		return
+	var near_player: bool = (_player != null and is_instance_valid(_player) and victim.global_position.distance_to(_player.global_position) < 880.0)
+	var v_name: String = str(victim.get("callsign")) if victim.get("callsign") != null else "FIGHTER"
+	if by_player:
+		_hud.show_notice("ION DISABLED: %s (DRIFTING!)" % v_name, Color(0.30, 0.90, 1.0), 2.3)
+		_hud.push_killfeed("ION DISABLED: %s" % v_name, Color(0.30, 0.88, 1.0))
+	elif near_player:
+		_hud.show_notice("ALLY ION-DISABLED: %s" % v_name, Color(0.38, 0.88, 1.0), 2.0)
+
+func _on_player_ion_stunned(dur: float) -> void:
+	if _hud != null:
+		_hud.trigger_emp_static(dur)
+		_hud.show_notice("ION HIT - ENGINES STUTTERING!", Color(0.34, 0.90, 1.0), 1.8)
 
 func _on_ai_friendly_fire_hit(victim: Node3D, shooter: Node3D, fatal: bool) -> void:
 	if _hud == null or victim == null or not is_instance_valid(victim):

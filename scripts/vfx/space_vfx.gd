@@ -9,6 +9,7 @@ signal player_landed_hit()
 signal seismic_charge_detonated(blast_pos: Vector3, blast_radius: float)
 signal explosion_spawned(pos: Vector3, scale_val: float, col: Color)
 signal ai_friendly_fire_hit(victim: Node3D, shooter: Node3D, fatal: bool)
+signal ai_ion_disabled(victim: Node3D, by_player: bool)
 
 const VOLUMETRIC_FIREBALL_3D_SHADER := """
 shader_type spatial;
@@ -1102,7 +1103,7 @@ func register_target(t: Node3D) -> void:
 	if not _targets.has(t):
 		_targets.append(t)
 
-func fire_bolt(origin: Vector3, dir: Vector3, speed: float, col: Color, length_mul: float = 1.0, width_mul: float = 1.0, faction: String = "alliance", damage: float = 14.0, is_player: bool = false, homing_target: Node3D = null, shooter_node: Node3D = null, allow_ff_bots: bool = false) -> void:
+func fire_bolt(origin: Vector3, dir: Vector3, speed: float, col: Color, length_mul: float = 1.0, width_mul: float = 1.0, faction: String = "alliance", damage: float = 14.0, is_player: bool = false, homing_target: Node3D = null, shooter_node: Node3D = null, allow_ff_bots: bool = false, is_ion: bool = false) -> void:
 	var n_dir := dir.normalized()
 	if n_dir.length_squared() < 0.0001:
 		n_dir = Vector3.FORWARD
@@ -1148,6 +1149,7 @@ func fire_bolt(origin: Vector3, dir: Vector3, speed: float, col: Color, length_m
 		"homing": homing_target,
 		"shooter": shooter_node,
 		"allow_ff": allow_ff_bots,
+		"is_ion": is_ion,
 	})
 
 func spawn_muzzle_flash(parent_node: Node3D, local_pos: Vector3, col: Color, scale_val: float = 1.0) -> void:
@@ -1923,6 +1925,7 @@ func _process(delta: float) -> void:
 		var b_age: float = float(b["max_life"]) - float(b["life"])
 		var b_shooter: Node3D = b.get("shooter", null) as Node3D
 		var b_allow_ff: bool = bool(b.get("allow_ff", false))
+		var b_is_ion: bool = bool(b.get("is_ion", false))
 		var hit_info: Dictionary = _find_best_projectile_hit(prev_pos, n.global_position, b_dir, b_fac, is_p, float(b["damage"]), 0.0, ht, b_shooter, b_allow_ff, b_age)
 		var t: Node3D = hit_info["target"] as Node3D
 		var hit_is_ff: bool = bool(hit_info.get("friendly_fire", false))
@@ -1935,9 +1938,14 @@ func _process(delta: float) -> void:
 					t.call("apply_hit_at", float(b["damage"]), true, imp_pos, hit_n)
 				else:
 					t.call("apply_hit", float(b["damage"]), true)
+				if b_is_ion and t.has_method("apply_ion_disable") and bool(t.get("alive")):
+					var was_dis: bool = bool(t.call("is_ion_disabled")) if t.has_method("is_ion_disabled") else false
+					t.call("apply_ion_disable", 4.8, true)
+					if not was_dis:
+						ai_ion_disabled.emit(t, true)
 				player_landed_hit.emit()
-				var exp_col := Color(0.32, 0.86, 1.0) if hit_shielded else Color(1.0, 0.62, 0.18)
-				spawn_explosion(imp_pos, 0.65, exp_col, true)
+				var exp_col := Color(0.24, 0.88, 1.0) if (hit_shielded or b_is_ion) else Color(1.0, 0.62, 0.18)
+				spawn_explosion(imp_pos, 0.82 if b_is_ion else 0.65, exp_col, true)
 				hit = true
 			elif float(b["damage"]) > 0.0:
 				if hit_is_ff:
@@ -1948,9 +1956,17 @@ func _process(delta: float) -> void:
 					hit = true
 				elif t.is_in_group("player"):
 					t.call("apply_hit", float(b["damage"]), false)
+					if b_is_ion and t.has_method("apply_ion_stun"):
+						t.call("apply_ion_stun", 1.35)
 					hit = true
 				else:
-					if float(t.get("hit_radius")) < 60.0 and randf() < 0.20:
+					if b_is_ion and t.has_method("apply_ion_disable") and bool(t.get("alive")):
+						var was_dis2: bool = bool(t.call("is_ion_disabled")) if t.has_method("is_ion_disabled") else false
+						t.call("apply_ion_disable", 3.8, false)
+						spawn_explosion(imp_pos, 0.72, Color(0.24, 0.88, 1.0), false)
+						if not was_dis2:
+							ai_ion_disabled.emit(t, false)
+					if float(t.get("hit_radius")) < 60.0 and randf() < 0.20 and not b_is_ion:
 						spawn_explosion(imp_pos, 0.48, Color(1.0, 0.66, 0.22), false)
 					else:
 						var bot_dmg_mul: float = 0.72 if float(b["damage"]) >= 20.0 else 0.32

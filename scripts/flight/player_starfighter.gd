@@ -16,6 +16,7 @@ signal player_respawned()
 signal player_damaged(amount: float)
 signal bolt_emitted(origin: Vector3, dir: Vector3, col: Color)
 signal hud_notice(msg: String, col: Color, dur: float)
+signal ion_stunned(dur: float)
 signal tow_cable_requested(player_node: Node3D)
 signal camera_mode_changed(mode_idx: int)
 signal respawn_choice_needed()
@@ -326,6 +327,7 @@ var _buzz_roll_accum: float = 0.0
 var _buzz_preview_mode: bool = false
 var _detached_debris: Array[Dictionary] = []
 var _buzz_socket_arc: Node3D = null
+var _ion_stun_t: float = 0.0
 
 func _ready() -> void:
 	# Update player ship & camera strictly BEFORE AI (-8), HyperspaceArrival (-5), battle scene (5), and FlightHUD (10)
@@ -1481,8 +1483,41 @@ func _pop_astromech_head() -> void:
 		_buzz_socket_arc.position = sock_l
 	FlightAudio.play_sfx("hull_hit", -8.0)
 
+func _compute_cockpit_outer_glass_z() -> float:
+	# Find the outermost forward canopy glass Z in _desktop_cockpit local space so Buzz Droids ALWAYS sit OUTSIDE the glass!
+	var min_z: float = -1.26
+	if _desktop_cockpit == null or not is_instance_valid(_desktop_cockpit):
+		return min_z
+	var ck_ref: Node3D = _desktop_cockpit.get_meta("cockpit_ref_node", null) as Node3D
+	var root_n: Node3D = ck_ref if (ck_ref != null and is_instance_valid(ck_ref)) else _desktop_cockpit
+	var stack: Array[Node] = [root_n]
+	var found_glass := false
+	while not stack.is_empty():
+		var cur: Node = stack.pop_back()
+		if cur is MeshInstance3D:
+			var mi := cur as MeshInstance3D
+			var nlow: String = mi.name.to_lower()
+			var is_gl: bool = ("glass" in nlow) or ("canopy" in nlow) or ("window" in nlow)
+			if not is_gl and mi.mesh != null:
+				for s in range(mi.mesh.get_surface_count()):
+					var m := mi.get_active_material(s)
+					if m != null and (("glass" in m.resource_name.to_lower()) or ("canopy" in m.resource_name.to_lower())):
+						is_gl = true
+						break
+			if is_gl and mi.mesh != null:
+				var ab: AABB = mi.mesh.get_aabb()
+				var xf: Transform3D = _desktop_cockpit.global_transform.affine_inverse() * mi.global_transform if (_desktop_cockpit.is_inside_tree() and mi.is_inside_tree()) else mi.transform
+				for ci in range(8):
+					var cp: Vector3 = xf * ab.get_endpoint(ci)
+					if not found_glass or cp.z < min_z:
+						min_z = cp.z
+						found_glass = true
+		for ch in cur.get_children():
+			stack.append(ch)
+	return clampf(min_z, -2.10, -1.18)
+
 func _sync_cockpit_buzz_droids() -> void:
-	# Ensure Desktop Cockpit (_desktop_cockpit) displays menacing articulated Buzz Droids right outside the canopy glass!
+	# Place articulated Buzz Droids STRICTLY OUTSIDE the cockpit windshield glass (NEVER inside the cockpit!)
 	var want_n: int = mini(2, _buzz_droids.size())
 	if _desktop_cockpit == null or not is_instance_valid(_desktop_cockpit) or want_n <= 0:
 		for cbd in _buzz_cockpit_droids:
@@ -1499,11 +1534,25 @@ func _sync_cockpit_buzz_droids() -> void:
 			cbn.queue_free()
 	_buzz_cockpit_droids.clear()
 	var c_mask: int = _cockpit_layer()
-	var ck_starts: Array[Vector3] = [Vector3(-0.56, -0.24, -0.98), Vector3(0.60, -0.16, -1.04)]
-	var ck_targets: Array[Vector3] = [Vector3(-0.30, -0.18, -0.82), Vector3(0.32, -0.10, -0.86)]
-	var ck_rots: Array[Vector3] = [Vector3(10.0, 158.0, -6.0), Vector3(10.0, -158.0, 6.0)]
+	var is_eta2: bool = ship_id.begins_with("eta2")
+	var ck_starts: Array[Vector3]
+	var ck_targets: Array[Vector3]
+	var ck_rots: Array[Vector3]
+	var ck_sc: float = 0.34
+	if is_eta2:
+		# Eta-2 canopy dome sits at Z ~ -1.16..-1.52; clamp Buzz Droids flat onto the OUTSIDE of the diagonal canopy struts & outer windshield glass!
+		ck_starts = [Vector3(-1.12, -0.06, -2.28), Vector3(1.10, -0.02, -2.34)]
+		ck_targets = [Vector3(-0.62, 0.01, -1.66), Vector3(0.58, 0.04, -1.72)]
+		ck_rots = [Vector3(44.0, 146.0, -34.0), Vector3(44.0, -146.0, 34.0)]
+		ck_sc = 0.36
+	else:
+		var out_z: float = minf(-1.32, _compute_cockpit_outer_glass_z() - 0.14)
+		ck_starts = [Vector3(-0.86, -0.10, out_z - 0.45), Vector3(0.88, -0.06, out_z - 0.50)]
+		ck_targets = [Vector3(-0.46, -0.08, out_z), Vector3(0.48, -0.04, out_z - 0.06)]
+		ck_rots = [Vector3(38.0, 152.0, -24.0), Vector3(38.0, -152.0, 24.0)]
+		ck_sc = 0.34
 	for ci in range(want_n):
-		var cinfo := _make_buzz_droid_mesh(0.22, ci == 0, _buzz_preview_mode, c_mask)
+		var cinfo := _make_buzz_droid_mesh(ck_sc, ci == 0, _buzz_preview_mode, c_mask)
 		var cn: Node3D = cinfo["node"] as Node3D
 		_desktop_cockpit.add_child(cn)
 		_set_visual_layers(cn, c_mask)
@@ -1556,13 +1605,13 @@ func _attach_buzz_swarm(count: int) -> void:
 		_buzz_droids.append(dinfo)
 	if vr_rig != null:
 		for vi in range(2):
-			var vinfo := _make_buzz_droid_mesh(0.24, vi == 0, _buzz_preview_mode)
+			var vinfo := _make_buzz_droid_mesh(0.36, vi == 0, _buzz_preview_mode)
 			var vn: Node3D = vinfo["node"] as Node3D
 			vr_rig.add_child(vn)
-			var vp_t := Vector3(-0.30, -0.12, -0.78) if vi == 0 else Vector3(0.34, -0.02, -0.88)
-			vinfo["start_pos"] = vp_t + Vector3(-0.22 if vi == 0 else 0.22, -0.08, -0.16)
+			var vp_t := Vector3(-0.58, 0.01, -1.66) if vi == 0 else Vector3(0.56, 0.04, -1.72)
+			vinfo["start_pos"] = vp_t + Vector3(-0.36 if vi == 0 else 0.36, -0.04, -0.40)
 			vinfo["target_pos"] = vp_t
-			vinfo["base_rot"] = Vector3(16.0, 150.0 if vi == 0 else -148.0, -12.0 if vi == 0 else 14.0)
+			vinfo["base_rot"] = Vector3(42.0, 148.0 if vi == 0 else -148.0, -30.0 if vi == 0 else 30.0)
 			vn.position = vp_t if _buzz_preview_mode else (vinfo["start_pos"] as Vector3)
 			vn.rotation_degrees = vinfo["base_rot"] as Vector3
 			_buzz_droids.append(vinfo)
@@ -2000,7 +2049,7 @@ func _fire_ion_cannon_burst() -> void:
 			if is_instance_valid(cm_node):
 				muzzle = cm_node.global_position + ship_up * ((0.05 if bi < 2 else -0.05) * _extent)
 		var shot_dir: Vector3 = ((aim_pt - muzzle).normalized()) if has_aim_pt else fwd
-		_vfx.fire_bolt(muzzle, shot_dir, bolt_spd, ion_col, 1.55, 1.65, faction, ion_dmg, true, soft_homing)
+		_vfx.fire_bolt(muzzle, shot_dir, bolt_spd, ion_col, 1.55, 1.65, faction, ion_dmg, true, soft_homing, self, false, true)
 		_vfx.spawn_muzzle_flash(self, to_local(muzzle), ion_col, clampf(_extent / 11.0, 0.85, 1.55))
 		bolt_emitted.emit(muzzle, shot_dir, ion_col)
 	_recoil = 0.30
@@ -2142,7 +2191,7 @@ func _update_auto_turrets() -> void:
 	for side in [-1.0, 1.0]:
 		var m_pos: Vector3 = mount_base + ship_right * (side * barrel_sep)
 		var b_dir: Vector3 = (lead_pt - m_pos).normalized()
-		_vfx.fire_bolt(m_pos, b_dir, 640.0, t_col, 1.28, 1.18, faction, 22.0, true)
+		_vfx.fire_bolt(m_pos, b_dir, 640.0, t_col, 1.28, 1.18, faction, 22.0, true, null, self, false, is_ion_turret)
 		_vfx.spawn_muzzle_flash(self, to_local(m_pos), t_col, clampf(_extent * 0.055, 0.45, 0.95))
 	FlightAudio.play_laser_3d(mount_base, ship_id, -9.5)
 
@@ -3376,9 +3425,26 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
 		zooming = event.pressed
 
+func apply_ion_stun(dur: float = 1.35) -> void:
+	if not alive or spawn_invuln_t > 0.0:
+		return
+	_ion_stun_t = maxf(_ion_stun_t, dur)
+	_ck_alert_col = Color(0.24, 0.86, 1.0)
+	_ck_alert_flash = 1.0
+	if vr_rig != null:
+		vr_rig.trigger_damage_flash(Color(0.24, 0.86, 1.0))
+	FlightAudio.play_sfx("shield_hit", -6.5)
+	ion_stunned.emit(dur)
+
+func is_ion_stunned() -> bool:
+	return _ion_stun_t > 0.0
+
 func _process(raw_delta: float) -> void:
 	var delta: float = minf(raw_delta, 0.05)
 	_elapsed += delta
+	if _ion_stun_t > 0.0:
+		_ion_stun_t = maxf(0.0, _ion_stun_t - delta)
+		speed = lerpf(speed, base_speed * 0.42, clampf(delta * 4.5, 0.0, 1.0))
 	if paused or _in_preview:
 		return
 	if spawn_invuln_t > 0.0:

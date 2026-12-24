@@ -1423,7 +1423,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 
 	# 17. v0.10.0 / v0.11.0 / v0.17.0 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.24.3\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.24.4\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -3054,7 +3054,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	if upd30 != null and upd30.get_script() is GDScript:
 		upd_fb30 = str((upd30.get_script() as GDScript).get_script_constant_map().get("FALLBACK_VERSION", ""))
 	var th30: Array = cat.get("THEATERS")
-	if str(st.get("app_version")) != "0.24.3" or upd_fb30 != "0.24.3" or all_ships.size() != 82 or th30.size() != 26 or ost_count != 15:
+	if str(st.get("app_version")) != "0.24.4" or upd_fb30 != "0.24.4" or all_ships.size() != 82 or th30.size() != 26 or ost_count != 15:
 		push_error("SELFTEST: v0190 release integrity mismatch (app_ver=%s upd_fb=%s ships=%d theaters=%d classical=%d)" % [
 			str(st.get("app_version")), upd_fb30, all_ships.size(), th30.size(), ost_count
 		])
@@ -6468,7 +6468,61 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	vfx55.queue_free()
 	await process_frame
 
-	print("SELFTEST_STATUS: ok=%s (55/55, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=26, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, v0234FiresprayLiveriesAtAt20DegSideGunsExegolAllEraHDTheaterCards, v0235FourAAACockpitsDelta7FiresprayUWingArc170, v0236DynamicBlasterBoltIllumination, v0237HangarLaunchFadeToBlack, v0237SmoothHitReaction, v0240AllMapsAndAsteroidsGeonosisAAA, v0241Cloudflare2ServerMPAndILMOrbitalKit, v0242AAAPorvidenceAndCisMissileFrigate, v0243N1SnowspeederCockpitsBuzzDroidsAndCinematicAI, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	# 56. v0.24.4: Eta-2 Elevated Upper-Canopy Pitch, Strictly Exterior Buzz Droids & Full Ion-Disable System
+	for eta_id56 in ["eta2_anakin", "eta2_obiwan", "eta2_yoda", "eta2_ahsoka", "eta2_mace", "eta2_mustafar", "eta2_utapau"]:
+		var esp56: Dictionary = cat.call("get_cockpit_spec", eta_id56) as Dictionary
+		var e_eye56: Vector3 = esp56.get("eye", Vector3.ZERO) as Vector3
+		var e_rx56: float = float(esp56.get("rot_x", 0.0))
+		if e_eye56.y < 0.20 or e_rx56 > -8.0:
+			push_error("SELFTEST: v0244 %s cockpit must elevate eye.y>=0.20 & rot_x<=-8.0 (got eye=%s rot_x=%.1f)" % [eta_id56, str(e_eye56), e_rx56])
+			ok = false
+	var vfx56 := (ResourceLoader.load("res://scripts/vfx/space_vfx.gd") as GDScript).new() as Node3D
+	root.add_child(vfx56)
+	if not vfx56.has_signal("ai_ion_disabled"):
+		push_error("SELFTEST: v0244 SpaceVFX missing ai_ion_disabled signal")
+		ok = false
+	var pl56 := (ResourceLoader.load("res://scripts/flight/player_starfighter.gd") as GDScript).new() as Node3D
+	root.add_child(pl56)
+	pl56.call("setup", "eta2_anakin", "alliance", vfx56)
+	pl56.call("set_camera_mode", 2, false)
+	pl56.call("trigger_buzz_droid_attack", true, false)
+	pl56.call("advance_buzz_preview", 0.15)
+	var ck_bd56: Array = pl56.get("_buzz_cockpit_droids") as Array
+	if ck_bd56.size() < 2:
+		push_error("SELFTEST: v0244 Eta-2 cockpit Buzz Droids missing (count=%d)" % ck_bd56.size())
+		ok = false
+	else:
+		for cbd56 in ck_bd56:
+			var bn56: Node3D = cbd56.get("node", null) as Node3D
+			if bn56 == null or bn56.position.z > -1.25:
+				push_error("SELFTEST: v0244 Buzz Droid clipped inside cockpit (pos=%s, must be z <= -1.25 outside glass)" % [str(bn56.position) if bn56 != null else "null"])
+				ok = false
+	pl56.set("spawn_invuln_t", 0.0)
+	pl56.call("apply_ion_stun", 1.25)
+	if not pl56.has_signal("ion_stunned") or not bool(pl56.call("is_ion_stunned")):
+		push_error("SELFTEST: v0244 PlayerStarfighter ion_stunned signal or apply_ion_stun failed")
+		ok = false
+	var ai56 := (ResourceLoader.load("res://scripts/flight/ai_squadron.gd") as GDScript).new() as Node3D
+	root.add_child(ai56)
+	ai56.call("setup", "vulture_droid", "empire", Vector3(0.0, 0.0, -120.0), 220.0, 0.0, vfx56)
+	ai56.set_process(false)
+	var hp_pre56: float = float(ai56.get("hp"))
+	ai56.call("apply_ion_disable", 4.6, true)
+	var arc56: Node = ai56.find_child("IonDisableArcCage", true, false)
+	if not bool(ai56.call("is_ion_disabled")) or arc56 == null:
+		push_error("SELFTEST: v0244 AI apply_ion_disable or IonDisableArcCage failed (disabled=%s arc=%s)" % [str(ai56.call("is_ion_disabled")), str(arc56)])
+		ok = false
+	ai56.call("apply_hit", 10.0, true)
+	var dmg_taken56: float = hp_pre56 - float(ai56.get("hp"))
+	if dmg_taken56 < 14.0:
+		push_error("SELFTEST: v0244 ion-disabled AI must take +45%% bonus damage (expected >=14.0 on 10 dmg hit, got %.2f)" % dmg_taken56)
+		ok = false
+	ai56.queue_free()
+	pl56.queue_free()
+	vfx56.queue_free()
+	await process_frame
+
+	print("SELFTEST_STATUS: ok=%s (56/56, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=26, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, v0234FiresprayLiveriesAtAt20DegSideGunsExegolAllEraHDTheaterCards, v0235FourAAACockpitsDelta7FiresprayUWingArc170, v0236DynamicBlasterBoltIllumination, v0237HangarLaunchFadeToBlack, v0237SmoothHitReaction, v0240AllMapsAndAsteroidsGeonosisAAA, v0241Cloudflare2ServerMPAndILMOrbitalKit, v0242AAAPorvidenceAndCisMissileFrigate, v0243N1SnowspeederCockpitsBuzzDroidsAndCinematicAI, v0244Eta2PitchExteriorBuzzAndIonDisable, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:
