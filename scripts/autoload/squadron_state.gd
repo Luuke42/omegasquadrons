@@ -1,7 +1,7 @@
 extends Node
 
 # Persistent state, flight settings, 2-player splitscreen config & multiplayer room context
-# for Omega Squadrons (v0.25.1). Strictly 7-bit ASCII.
+# for Omega Squadrons (v0.25.2). Strictly 7-bit ASCII.
 
 signal active_input_mode_changed(new_mode: String)
 signal mobile_settings_changed()
@@ -27,7 +27,7 @@ const REAL_CONTROLLER_TOKENS: Array[String] = [
 	"nintendo",
 ]
 
-var app_version: String = "0.25.1"
+var app_version: String = "0.25.2"
 var music_muted: bool = false
 var fullscreen_enabled: bool = true
 var mobile_preview_enabled: bool = false

@@ -157,6 +157,9 @@ var _ck_muzzle_col: Color = Color(1.0, 0.24, 0.18)
 var _ck_alert_flash: float = 0.0
 var _ck_alert_smooth: float = 0.0
 var _ck_alert_col: Color = Color(0.24, 0.88, 1.0)
+var _ck_glass_hits: int = 0
+var _ck_glass_damage: float = 0.0
+var _ck_hit_crack_flash: float = 0.0
 var _cached_sun_light: DirectionalLight3D = null
 var _cached_world_env: WorldEnvironment = null
 var _cached_sky_col: Color = Color(0.49, 0.72, 0.92)
@@ -1917,6 +1920,7 @@ func _update_buzz_visuals_and_debris(delta: float, apply_dmg: bool) -> void:
 				shake_off_buzz_droids("boost")
 				return
 			hull -= max_hull * 0.085 * delta
+			_ck_glass_damage = clampf(maxf(_ck_glass_damage, (1.0 - clampf(hull / maxf(1.0, max_hull), 0.0, 1.0)) * 0.90 + 0.14), 0.0, 1.0)
 			_sync_hull_damage_visual(false)
 			_buzz_sfx_cd -= delta
 			if _buzz_sfx_cd <= 0.0:
@@ -2385,6 +2389,9 @@ func trigger_ability(slot: int) -> void:
 			FlightAudio.play_sfx("torpedo", -7.5)
 	elif ab == "repair":
 		hull = minf(max_hull, hull + max_hull * 0.50)
+		_ck_glass_hits = 0
+		_ck_glass_damage = 0.0
+		_ck_hit_crack_flash = 0.0
 		_sync_hull_damage_visual(true)
 		shield = maxf(shield, max_shield)
 		overheated = false
@@ -2698,9 +2705,33 @@ func _ensure_desktop_cockpit() -> void:
 	_diegetic_hud.name = "CockpitDiegeticHUD"
 	_desktop_cockpit.add_child(_diegetic_hud)
 	_diegetic_hud.setup(ship_id, _desktop_cockpit, sp)
+	_bind_cockpit_glass_reflection_tex(_desktop_cockpit)
 	_set_visual_layers(_desktop_cockpit, _cockpit_layer())
 	_configure_cockpit_shadows(_desktop_cockpit)
 	_setup_desktop_cockpit_lights()
+
+func _bind_cockpit_glass_reflection_tex(ck_root: Node3D) -> void:
+	if ck_root == null or not is_instance_valid(ck_root) or _diegetic_hud == null or not is_instance_valid(_diegetic_hud):
+		return
+	if not _diegetic_hud.has_method("get_viewport_texture"):
+		return
+	var vp_tex: Variant = _diegetic_hud.call("get_viewport_texture")
+	if vp_tex == null:
+		return
+	var gm_v: Variant = ck_root.get_meta("cockpit_glass_mats") if ck_root.has_meta("cockpit_glass_mats") else null
+	if gm_v is Array:
+		for g_any in (gm_v as Array):
+			var gsm := g_any as ShaderMaterial
+			if gsm != null:
+				gsm.set_shader_parameter("dash_refl_tex", vp_tex)
+				gsm.set_shader_parameter("has_dash_refl", 1.0)
+
+func set_cockpit_damage_preview(frac: float, hit_flash: float = 0.0) -> void:
+	_ck_glass_damage = clampf(frac, 0.0, 1.0)
+	_ck_hit_crack_flash = clampf(hit_flash, 0.0, 1.0)
+	_ck_glass_hits = roundi(_ck_glass_damage * 5.0)
+	if _desktop_cockpit != null and is_instance_valid(_desktop_cockpit):
+		_sync_curved_cockpit_glass(_desktop_cockpit)
 
 func _configure_cockpit_shadows(node: Node) -> void:
 	if node == null:
@@ -2955,6 +2986,8 @@ func _sync_curved_cockpit_glass(ck_root: Node3D) -> void:
 				sm.set_shader_parameter("ck_dash_col", dash_col_v)
 				sm.set_shader_parameter("ck_muzzle_col", _ck_muzzle_col)
 				sm.set_shader_parameter("ck_muzzle_int", m_int)
+				sm.set_shader_parameter("ck_damage", _ck_glass_damage)
+				sm.set_shader_parameter("ck_hit_flash", _ck_hit_crack_flash)
 	elif fallback_mat != null:
 		fallback_mat.set_shader_parameter("ck_sun_dir", local_sun)
 		fallback_mat.set_shader_parameter("ck_sun_col", sun_col_v)
@@ -2962,6 +2995,8 @@ func _sync_curved_cockpit_glass(ck_root: Node3D) -> void:
 		fallback_mat.set_shader_parameter("ck_dash_col", dash_col_v)
 		fallback_mat.set_shader_parameter("ck_muzzle_col", _ck_muzzle_col)
 		fallback_mat.set_shader_parameter("ck_muzzle_int", m_int)
+		fallback_mat.set_shader_parameter("ck_damage", _ck_glass_damage)
+		fallback_mat.set_shader_parameter("ck_hit_flash", _ck_hit_crack_flash)
 
 const COCKPIT_BASE_FOV: float = 66.0
 const COCKPIT_BOOST_FOV: float = 73.0
@@ -3114,6 +3149,11 @@ func apply_damage(dmg: float) -> void:
 			FlightAudio.play_sfx("hull_hit", -10.0)
 			_hit_sfx_cd = 0.09
 		add_camera_shake(0.34)
+	_ck_glass_hits = mini(_ck_glass_hits + 1, 8)
+	var hull_loss_f: float = 1.0 - clampf(hull / maxf(1.0, max_hull), 0.0, 1.0)
+	var hit_step_f: float = float(_ck_glass_hits) * (0.16 if dmg > 0.0 else 0.09)
+	_ck_glass_damage = clampf(maxf(_ck_glass_damage, hit_step_f + hull_loss_f * 0.85), 0.0, 1.0)
+	_ck_hit_crack_flash = 1.0 if dmg > 0.0 else 0.55
 	_ck_alert_flash = 1.0
 	_ck_alert_col = Color(0.24, 0.88, 1.0) if (dmg <= 0.0 and shield_hit) else Color(1.0, 0.18, 0.14)
 	if vr_rig != null:
@@ -3352,6 +3392,9 @@ func _do_respawn() -> void:
 		_gear_retract_delay = 0.0
 		_gear_sfx_played = true
 	hull = max_hull
+	_ck_glass_hits = 0
+	_ck_glass_damage = 0.0
+	_ck_hit_crack_flash = 0.0
 	_sync_hull_damage_visual(true)
 	shield = max_shield
 	weapon_heat = 0.0
@@ -3675,6 +3718,8 @@ func _process(raw_delta: float) -> void:
 
 	if _ck_muzzle_flash > 0.001:
 		_ck_muzzle_flash = maxf(0.0, _ck_muzzle_flash - delta * 8.5)
+	if _ck_hit_crack_flash > 0.001:
+		_ck_hit_crack_flash = maxf(0.0, _ck_hit_crack_flash - delta * 1.65)
 	if _ck_alert_flash > 0.001:
 		_ck_alert_flash *= exp(-4.4 * delta)
 		if _ck_alert_flash < 0.001:

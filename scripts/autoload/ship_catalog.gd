@@ -912,7 +912,9 @@ func instantiate_cockpit(ship_id: String) -> Node3D:
 	var path: String = str(spec.get("glb", "res://assets/fotg/cockpits/starfighter.glb"))
 	var accent: Color = spec.get("accent", Color(0.32, 0.88, 1.0)) as Color
 	var ck_style: int = get_cockpit_style(ship_id, path)
+	var eye_pos: Vector3 = spec.get("eye", Vector3(0.0, 0.02, 0.12)) as Vector3
 	var synced_mats: Array[ShaderMaterial] = []
+	var glass_mats: Array[ShaderMaterial] = []
 	var packed: PackedScene = null
 	if _scene_cache.has(path):
 		packed = _scene_cache[path] as PackedScene
@@ -929,13 +931,15 @@ func instantiate_cockpit(ship_id: String) -> Node3D:
 			ck.transform = Transform3D(Basis(Vector3.RIGHT, deg_to_rad(rot_x_deg)), Vector3.ZERO) * ck.transform
 		root.add_child(ck)
 		root.set_meta("cockpit_ref_node", ck)
-		_tune_cockpit_mats(ck, accent, path, ck_style, synced_mats)
+		_tune_cockpit_mats(ck, accent, path, ck_style, synced_mats, glass_mats, eye_pos)
 		if "cockpits/awing.glb" in path:
-			_attach_awing_cockpit_canopy(ck, root, accent, synced_mats)
+			_attach_awing_cockpit_canopy(ck, root, accent, synced_mats, glass_mats)
+		elif glass_mats.is_empty():
+			_attach_generic_cockpit_canopy(root, eye_pos, accent, ck_style, path, synced_mats, glass_mats)
 	root.set_meta("cockpit_synced_mats", synced_mats)
+	root.set_meta("cockpit_glass_mats", glass_mats)
 	root.set_meta("cockpit_style", ck_style)
 	root.set_meta("cockpit_accent", accent)
-	var eye_pos: Vector3 = spec.get("eye", Vector3(0.0, 0.02, 0.12)) as Vector3
 	var is_eta2_ck: bool = ship_id.to_lower().begins_with("eta2")
 	var il := OmniLight3D.new()
 	il.light_color = accent.lerp(Color(1.0, 0.85, 0.68), 0.35)
@@ -1902,7 +1906,7 @@ func _get_awing_mfd_tex() -> Texture2D:
 	_awing_mfd_tex = ImageTexture.create_from_image(img)
 	return _awing_mfd_tex
 
-func _attach_awing_cockpit_canopy(ck_node: Node3D, root: Node3D, accent: Color, synced_mats: Array[ShaderMaterial] = []) -> void:
+func _attach_awing_cockpit_canopy(ck_node: Node3D, root: Node3D, accent: Color, synced_mats: Array[ShaderMaterial] = [], glass_mats: Array[ShaderMaterial] = []) -> void:
 	var glass_sh := _get_shader_cockpit_interior_glass()
 	# Blender-measured local glTF stations for assets/fotg/cockpits/awing.glb (before ck's rot_y=180.0):
 	# [z_base, z_crown, half_width, sill_y, top_y, arch_exp]
@@ -2003,11 +2007,92 @@ func _attach_awing_cockpit_canopy(ck_node: Node3D, root: Node3D, accent: Color, 
 	mat.render_priority = 2
 	mat.set_shader_parameter("cockpit_style", 0)
 	mat.set_shader_parameter("ck_dash_col", accent)
+	mat.set_shader_parameter("ck_eye_local", Vector3(0.0, 0.015, -0.08))
+	mat.set_shader_parameter("ck_fwd_z", 1.0)
 	glass_mi.material_override = mat
 	ck_node.add_child(glass_mi)
 	root.set_meta("curved_canopy_mat", mat)
 	root.set_meta("curved_canopy_mesh", glass_mi)
 	synced_mats.append(mat)
+	glass_mats.append(mat)
+
+func _attach_generic_cockpit_canopy(root: Node3D, eye_pos: Vector3, accent: Color, ck_style: int, glb_path: String, synced_mats: Array[ShaderMaterial], glass_mats: Array[ShaderMaterial]) -> void:
+	# Fitted curved 3D inner canopy glass dome for classic cockpits whose GLB lacks a glass pane.
+	# Radius sits strictly behind opaque cockpit struts & dashboards so depth testing masks frames cleanly!
+	var plow: String = glb_path.to_lower()
+	var rad: float = 1.18
+	if "tie_" in plow:
+		rad = 0.96
+	elif "falcon" in plow:
+		rad = 1.50
+	elif "eta2_" in plow:
+		rad = 1.44
+	elif ("lambda" in plow) or ("bwing" in plow) or ("v19" in plow) or ("ewing" in plow):
+		rad = 1.24
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var n_az: int = 28
+	var n_el: int = 16
+	var az_max: float = deg_to_rad(84.0)
+	var el_min: float = deg_to_rad(-44.0)
+	var el_max: float = deg_to_rad(68.0)
+	var grid: Array = []
+	for j in range(n_el + 1):
+		var fv: float = float(j) / float(n_el)
+		var el: float = lerpf(el_min, el_max, fv)
+		var ce: float = cos(el)
+		var se: float = sin(el)
+		var row: Array[Vector3] = []
+		for i in range(n_az + 1):
+			var fu: float = float(i) / float(n_az)
+			var az: float = lerpf(-az_max, az_max, fu)
+			# Ship-local: -Z forward, +X right, +Y up
+			var dir := Vector3(sin(az) * ce, se, -cos(az) * ce)
+			row.append(eye_pos + dir * rad)
+		grid.append(row)
+	for j in range(n_el):
+		var r0: Array = grid[j]
+		var r1: Array = grid[j + 1]
+		var v0: float = float(j) / float(n_el)
+		var v1: float = float(j + 1) / float(n_el)
+		for i in range(n_az):
+			var u0: float = float(i) / float(n_az)
+			var u1: float = float(i + 1) / float(n_az)
+			var pa: Vector3 = r0[i]
+			var pb: Vector3 = r0[i + 1]
+			var pc: Vector3 = r1[i]
+			var pd: Vector3 = r1[i + 1]
+			# Physically sloped fighter canopy normal (tilted ~34 deg back for authentic grazing Fresnel & sky/dash reflections)
+			var slope_bias := Vector3(0.0, -0.46, 0.24) if ck_style != 2 else Vector3(0.0, -0.26, 0.14)
+			var na: Vector3 = ((eye_pos - pa).normalized() + slope_bias).normalized()
+			var nb: Vector3 = ((eye_pos - pb).normalized() + slope_bias).normalized()
+			var nc: Vector3 = ((eye_pos - pc).normalized() + slope_bias).normalized()
+			var nd: Vector3 = ((eye_pos - pd).normalized() + slope_bias).normalized()
+			st.set_normal(na); st.set_uv(Vector2(u0, v0)); st.add_vertex(pa)
+			st.set_normal(nc); st.set_uv(Vector2(u0, v1)); st.add_vertex(pc)
+			st.set_normal(nd); st.set_uv(Vector2(u1, v1)); st.add_vertex(pd)
+			st.set_normal(na); st.set_uv(Vector2(u0, v0)); st.add_vertex(pa)
+			st.set_normal(nd); st.set_uv(Vector2(u1, v1)); st.add_vertex(pd)
+			st.set_normal(nb); st.set_uv(Vector2(u1, v0)); st.add_vertex(pb)
+	st.index()
+	var glass_mi := MeshInstance3D.new()
+	glass_mi.name = "FittedCurvedCanopyGlass"
+	glass_mi.mesh = st.commit()
+	glass_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var mat := ShaderMaterial.new()
+	mat.shader = _get_shader_cockpit_interior_glass()
+	mat.resource_name = "FittedCurvedCanopyGlassMat"
+	mat.render_priority = 2
+	mat.set_shader_parameter("cockpit_style", ck_style)
+	mat.set_shader_parameter("ck_dash_col", accent)
+	mat.set_shader_parameter("ck_eye_local", eye_pos)
+	mat.set_shader_parameter("ck_fwd_z", -1.0)
+	glass_mi.material_override = mat
+	root.add_child(glass_mi)
+	root.set_meta("curved_canopy_mat", mat)
+	root.set_meta("curved_canopy_mesh", glass_mi)
+	synced_mats.append(mat)
+	glass_mats.append(mat)
 
 func _make_swept_tube_mesh(pts: Array[Vector3], rx: float, ry: float, sides: int = 16) -> ArrayMesh:
 	var n_pts: int = pts.size()
@@ -2892,7 +2977,7 @@ func make_triplanar_pbr(prefix: String, tint: Color, tri_scale: float, world_spa
 			m.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
 	return m
 
-func _tune_cockpit_mats(node: Node, accent: Color = Color(0.32, 0.88, 1.0), glb_path: String = "", ck_style: int = 1, synced_mats: Array[ShaderMaterial] = []) -> void:
+func _tune_cockpit_mats(node: Node, accent: Color = Color(0.32, 0.88, 1.0), glb_path: String = "", ck_style: int = 1, synced_mats: Array[ShaderMaterial] = [], glass_mats: Array[ShaderMaterial] = [], eye_pos: Vector3 = Vector3.ZERO) -> void:
 	if node is MeshInstance3D:
 		var mi := node as MeshInstance3D
 		var nlow: String = mi.name.to_lower()
@@ -2913,8 +2998,11 @@ func _tune_cockpit_mats(node: Node, accent: Color = Color(0.32, 0.88, 1.0), glb_
 						gmat.render_priority = 2
 						gmat.set_shader_parameter("cockpit_style", ck_style)
 						gmat.set_shader_parameter("ck_dash_col", accent)
+						gmat.set_shader_parameter("ck_eye_local", eye_pos)
+						gmat.set_shader_parameter("ck_fwd_z", -1.0)
 						mi.set_surface_override_material(s, gmat)
 						synced_mats.append(gmat)
+						glass_mats.append(gmat)
 					elif is_hud:
 						# Opaque instrument displays (e.g. A-wing_cockpit-HUD, Y-wing_cockpit-HUD) have no backing mesh:
 						# keep them solid opaque backlit tactical glass so they never punch see-through holes in the console.
@@ -2984,7 +3072,7 @@ func _tune_cockpit_mats(node: Node, accent: Color = Color(0.32, 0.88, 1.0), glb_
 						mi.set_surface_override_material(s, ck_mat)
 						synced_mats.append(ck_mat)
 	for ch in node.get_children():
-		_tune_cockpit_mats(ch, accent, glb_path, ck_style, synced_mats)
+		_tune_cockpit_mats(ch, accent, glb_path, ck_style, synced_mats, glass_mats, eye_pos)
 
 func instantiate_glb(path: String, extent: float, rot_y_deg: float = 0.0, with_engine_glow: bool = false, engine_spec: Dictionary = {}, in_flight: bool = true) -> Node3D:
 	var root := Node3D.new()

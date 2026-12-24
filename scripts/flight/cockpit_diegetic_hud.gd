@@ -546,6 +546,12 @@ func is_native_mode() -> bool:
 	return _mode.ends_with("_native")
 
 
+func get_viewport_texture() -> ViewportTexture:
+	if _vp != null and is_instance_valid(_vp):
+		return _vp.get_texture()
+	return null
+
+
 func setup(p_ship_id: String, cockpit_root: Node3D, cockpit_spec: Dictionary) -> void:
 	_ship_id = p_ship_id
 	var ship_info: Dictionary = ShipCatalog.get_ship(p_ship_id)
