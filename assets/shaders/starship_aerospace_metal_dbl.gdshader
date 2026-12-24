@@ -267,26 +267,30 @@ void fragment() {
 	vec3 anodized_rim_lift = vec3(0.11, 0.14, 0.18) * (dark_anodized * (0.04 + 0.18 * fres_m) * calm_dark);
 
 	// Optional cockpit canopy strut shadow & console bounce lighting
+	// Desktop uses real-time 3D SpotLight3D canopy shadow maps; shader reinforces subtle specular/console bounce without washing out shadow troughs!
 	vec3 ck_em = vec3(0.0);
 	if (cockpit_style >= 0) {
 		vec3 ck_sun_l = normalize(ck_sun_dir + vec3(0.0, 0.0001, 0.0));
 		float ck_sun_vis = smoothstep(-0.28, 0.14, ck_sun_l.y);
 		float ck_strut_clear = sample_canopy_strut_light(v_obj_pos, ck_sun_l, cockpit_style);
 		float ck_tub_fade = 1.0 - smoothstep(1.10, 1.65, length(v_obj_pos * vec3(1.15, 1.25, 0.72)));
-		float ck_gate = mix(0.42, 1.16, ck_strut_clear);
-		ao_val *= mix(1.0, ck_gate, 0.62 * ck_sun_vis * ck_tub_fade);
+		float ck_gate = mix(0.32, 1.12, ck_strut_clear);
+		ao_val *= mix(1.0, ck_gate, mix(0.45, 0.72, mobile_mode) * ck_sun_vis * ck_tub_fade);
 		vec3 ck_n = normalize(v_obj_norm + vec3(0.0, 0.0001, 0.0));
 		vec3 ck_v = normalize(v_local_view + vec3(0.0, 0.0, 0.0001));
 		vec3 ck_h = normalize(ck_sun_l + ck_v);
-		float ck_spec = pow(max(dot(ck_n, ck_h), 0.0), mix(20.0, 6.0, clamp(r_out, 0.0, 1.0)));
+		float ck_spec = pow(max(dot(ck_n, ck_h), 0.0), mix(24.0, 8.0, clamp(r_out, 0.0, 1.0)));
 		float ck_top_wash = max(dot(ck_n, ck_sun_l), 0.0);
-		ck_em += (ck_sun_col * (ck_top_wash * 0.075 * ck_strut_clear * ck_sun_vis)
-			+ ck_sky_col * (0.04 + 0.06 * max(ck_n.y, 0.0)) * (0.40 + 0.60 * ck_strut_clear)) * ck_tub_fade;
-		ck_em += ck_sun_col * (ck_spec * 0.22 * ck_strut_clear * ck_sun_vis * ck_tub_fade);
+		float wash_k = mix(0.026, 0.085, mobile_mode);
+		float sky_k = mix(0.014, 0.045, mobile_mode);
+		ck_em += (ck_sun_col * (ck_top_wash * wash_k * ck_strut_clear * ck_sun_vis)
+			+ ck_sky_col * (sky_k + sky_k * 1.4 * max(ck_n.y, 0.0)) * (0.28 + 0.72 * ck_strut_clear)) * ck_tub_fade;
+		ck_em += ck_sun_col * (ck_spec * mix(0.14, 0.24, mobile_mode) * ck_strut_clear * ck_sun_vis * ck_tub_fade);
 		float ck_dash_glow = (1.0 - smoothstep(-0.36, 0.18, v_obj_pos.y)) * smoothstep(-0.25, 0.68, v_obj_pos.z) * (0.45 + 0.55 * max(-ck_n.z, 0.0));
-		ck_em += ck_dash_col * (0.065 * ck_dash_glow * ck_tub_fade);
+		ck_em += ck_dash_col * (0.048 * ck_dash_glow * ck_tub_fade);
 		ck_em += ck_muzzle_col * (ck_muzzle_int * (0.14 * max(ck_n.z, 0.0) + 0.10 * ck_strut_clear) * ck_tub_fade);
-		metal_midtone_lift *= 0.35;
+		metal_midtone_lift *= 0.18;
+		anodized_rim_lift *= 0.35;
 	}
 
 	vec3 base_em = vec3(0.0);

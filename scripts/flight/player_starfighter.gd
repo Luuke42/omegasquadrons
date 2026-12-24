@@ -149,6 +149,9 @@ var _diegetic_hud: Node3D = null
 var _ck_dash_light: OmniLight3D = null
 var _ck_muzzle_light: OmniLight3D = null
 var _ck_alert_light: OmniLight3D = null
+var _ck_sun_light: SpotLight3D = null
+var _ck_rim_light: OmniLight3D = null
+var _ck_sun_energy: float = 2.0
 var _ck_muzzle_flash: float = 0.0
 var _ck_muzzle_col: Color = Color(1.0, 0.24, 0.18)
 var _ck_alert_flash: float = 0.0
@@ -1170,7 +1173,7 @@ func _make_discord_missile() -> Node3D:
 	var root := Node3D.new()
 	if _discord_missile_scene != null:
 		var m_inst := _discord_missile_scene.instantiate() as Node3D
-		m_inst.scale = Vector3.ONE * 1.35
+		m_inst.scale = Vector3.ONE * 1.65
 		root.add_child(m_inst)
 	else:
 		var body_mat := StandardMaterial3D.new()
@@ -1538,19 +1541,19 @@ func _sync_cockpit_buzz_droids() -> void:
 	var ck_starts: Array[Vector3]
 	var ck_targets: Array[Vector3]
 	var ck_rots: Array[Vector3]
-	var ck_sc: float = 0.34
+	var ck_sc: float = 0.58
 	if is_eta2:
-		# Eta-2 canopy dome sits at Z ~ -1.16..-1.52; clamp Buzz Droids flat onto the OUTSIDE of the diagonal canopy struts & outer windshield glass!
-		ck_starts = [Vector3(-1.12, -0.06, -2.28), Vector3(1.10, -0.02, -2.34)]
-		ck_targets = [Vector3(-0.62, 0.01, -1.66), Vector3(0.58, 0.04, -1.72)]
+		# Eta-2 canopy dome sits at Z ~ -1.16..-1.52; clamp enlarged Episode III Buzz Droids cleanly OUTSIDE the diagonal canopy struts & glass!
+		ck_starts = [Vector3(-1.24, -0.08, -2.42), Vector3(1.22, -0.04, -2.48)]
+		ck_targets = [Vector3(-0.63, -0.02, -1.68), Vector3(0.61, 0.01, -1.74)]
 		ck_rots = [Vector3(44.0, 146.0, -34.0), Vector3(44.0, -146.0, 34.0)]
-		ck_sc = 0.36
+		ck_sc = 0.62
 	else:
-		var out_z: float = minf(-1.32, _compute_cockpit_outer_glass_z() - 0.14)
-		ck_starts = [Vector3(-0.86, -0.10, out_z - 0.45), Vector3(0.88, -0.06, out_z - 0.50)]
-		ck_targets = [Vector3(-0.46, -0.08, out_z), Vector3(0.48, -0.04, out_z - 0.06)]
+		var out_z: float = minf(-1.42, _compute_cockpit_outer_glass_z() - 0.18)
+		ck_starts = [Vector3(-0.96, -0.10, out_z - 0.50), Vector3(0.98, -0.06, out_z - 0.55)]
+		ck_targets = [Vector3(-0.54, -0.08, out_z), Vector3(0.56, -0.04, out_z - 0.06)]
 		ck_rots = [Vector3(38.0, 152.0, -24.0), Vector3(38.0, -152.0, 24.0)]
-		ck_sc = 0.34
+		ck_sc = 0.58
 	for ci in range(want_n):
 		var cinfo := _make_buzz_droid_mesh(ck_sc, ci == 0, _buzz_preview_mode, c_mask)
 		var cn: Node3D = cinfo["node"] as Node3D
@@ -1569,23 +1572,33 @@ func _attach_buzz_swarm(count: int) -> void:
 	var slots: Array[Vector3]
 	if ship_id == "arc170":
 		slots = [
-			Vector3(-0.14, 0.085, -0.04),
-			Vector3(0.15, 0.080, -0.08),
-			Vector3(-0.22, 0.068, 0.02),
-			Vector3(0.21, 0.068, 0.04),
-			Vector3(-0.08, 0.095, -0.18),
-			Vector3(0.08, 0.095, -0.15),
+			Vector3(-0.15, 0.072, -0.04),
+			Vector3(0.16, 0.068, -0.08),
+			Vector3(-0.24, 0.056, 0.02),
+			Vector3(0.23, 0.056, 0.04),
+			Vector3(-0.09, 0.082, -0.18),
+			Vector3(0.09, 0.082, -0.15),
+		]
+	elif ship_id.begins_with("eta2"):
+		# Eta-2 AABB center is lifted by the tall vertical radiator wings, so the horizontal wing deck sits slightly below Y=0!
+		slots = [
+			Vector3(-0.24, -0.034, -0.06),
+			Vector3(0.24, -0.034, -0.04),
+			Vector3(-0.18, -0.044, -0.22),
+			Vector3(0.19, -0.044, -0.20),
+			Vector3(-0.28, -0.026, 0.09),
+			Vector3(0.28, -0.026, 0.08),
 		]
 	else:
 		slots = [
-			Vector3(-0.24, 0.085, -0.12),
-			Vector3(0.25, 0.082, -0.08),
-			Vector3(-0.14, 0.078, -0.32),
-			Vector3(0.15, 0.074, -0.28),
-			Vector3(-0.28, 0.095, 0.12),
-			Vector3(0.28, 0.088, 0.10),
+			Vector3(-0.25, 0.074, -0.12),
+			Vector3(0.26, 0.070, -0.08),
+			Vector3(-0.15, 0.068, -0.32),
+			Vector3(0.16, 0.064, -0.28),
+			Vector3(-0.29, 0.080, 0.12),
+			Vector3(0.29, 0.076, 0.10),
 		]
-	var sc: float = clampf(_extent * 0.095, 0.68, 1.15)
+	var sc: float = clampf(_extent * 0.165, 1.15, 1.95)
 	var attach_n := mini(count, slots.size())
 	var ext_mask: int = LAYER_P2_EXT if player_index == 1 else LAYER_P1_EXT
 	for i in range(attach_n):
@@ -1605,10 +1618,10 @@ func _attach_buzz_swarm(count: int) -> void:
 		_buzz_droids.append(dinfo)
 	if vr_rig != null:
 		for vi in range(2):
-			var vinfo := _make_buzz_droid_mesh(0.36, vi == 0, _buzz_preview_mode)
+			var vinfo := _make_buzz_droid_mesh(0.56, vi == 0, _buzz_preview_mode)
 			var vn: Node3D = vinfo["node"] as Node3D
 			vr_rig.add_child(vn)
-			var vp_t := Vector3(-0.58, 0.01, -1.66) if vi == 0 else Vector3(0.56, 0.04, -1.72)
+			var vp_t := Vector3(-0.66, -0.02, -1.80) if vi == 0 else Vector3(0.64, 0.02, -1.86)
 			vinfo["start_pos"] = vp_t + Vector3(-0.36 if vi == 0 else 0.36, -0.04, -0.40)
 			vinfo["target_pos"] = vp_t
 			vinfo["base_rot"] = Vector3(42.0, 148.0 if vi == 0 else -148.0, -30.0 if vi == 0 else 30.0)
@@ -2636,12 +2649,45 @@ func _ensure_desktop_cockpit() -> void:
 	_desktop_cockpit.add_child(_diegetic_hud)
 	_diegetic_hud.setup(ship_id, _desktop_cockpit, sp)
 	_set_visual_layers(_desktop_cockpit, _cockpit_layer())
+	_configure_cockpit_shadows(_desktop_cockpit)
 	_setup_desktop_cockpit_lights()
+
+func _configure_cockpit_shadows(node: Node) -> void:
+	if node == null:
+		return
+	var is_hud_branch: bool = (node == _diegetic_hud) or ("diegetic" in node.name.to_lower())
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		var nlow: String = mi.name.to_lower()
+		var is_glass_or_hud: bool = is_hud_branch or ("glass" in nlow) or ("window" in nlow) or ("hud" in nlow) or (("canopy" in nlow) and not ("frame" in nlow) and not ("strut" in nlow) and not ("hoop" in nlow) and not ("arch" in nlow))
+		if not is_glass_or_hud and mi.mesh != null:
+			for s in range(mi.mesh.get_surface_count()):
+				var mat := mi.get_active_material(s)
+				if mat != null:
+					var mlow: String = mat.resource_name.to_lower()
+					if ("glass" in mlow) or ("window" in mlow) or ("hud" in mlow) or (("canopy" in mlow) and not ("frame" in mlow)):
+						is_glass_or_hud = true
+						break
+					if mat is StandardMaterial3D and (mat as StandardMaterial3D).transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+						is_glass_or_hud = true
+						break
+		if is_glass_or_hud:
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		else:
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED
+	for ch in node.get_children():
+		if is_hud_branch:
+			if ch is MeshInstance3D:
+				(ch as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		else:
+			_configure_cockpit_shadows(ch)
 
 func _setup_desktop_cockpit_lights() -> void:
 	if _desktop_cockpit == null or _ck_dash_light != null:
 		return
 	var sl := ship_id.to_lower()
+	var is_eta2: bool = sl.begins_with("eta2")
+	var use_shadows: bool = not SquadronState.is_mobile_mode()
 	var dash_col := Color(0.84, 0.64, 0.36)
 	if _diegetic_hud != null and is_instance_valid(_diegetic_hud) and _diegetic_hud.has_method("get_theme"):
 		var theme_v: Variant = _diegetic_hud.call("get_theme")
@@ -2663,34 +2709,71 @@ func _setup_desktop_cockpit_lights() -> void:
 		dash_col = Color(0.76, 0.34, 0.26)
 	var c_mask := _cockpit_layer()
 
+	# Dedicated high-resolution cockpit sun-shaft light casting crisp real-time 3D canopy strut shadows!
+	_ck_sun_light = SpotLight3D.new()
+	_ck_sun_light.name = "CockpitSunShadowLight"
+	_ck_sun_light.light_color = Color(1.0, 0.95, 0.86)
+	_ck_sun_light.light_energy = 2.0 if is_eta2 else 2.6
+	_ck_sun_light.spot_range = 9.5
+	_ck_sun_light.spot_angle = 54.0
+	_ck_sun_light.spot_attenuation = 0.22
+	_ck_sun_light.spot_angle_attenuation = 0.24
+	_ck_sun_light.light_cull_mask = c_mask
+	_ck_sun_light.shadow_enabled = use_shadows
+	_ck_sun_light.shadow_bias = 0.008
+	_ck_sun_light.shadow_normal_bias = 0.026
+	_ck_sun_light.shadow_blur = 1.75
+	_ck_sun_light.shadow_opacity = 0.92
+	_ck_sun_light.light_volumetric_fog_energy = 0.0
+	_ck_sun_light.position = Vector3(1.6, 2.6, -1.8)
+	add_child(_ck_sun_light)
+
+	# Subtle sky/planet bounce light from above canopy so shadow troughs stay readable and atmospheric
+	_ck_rim_light = OmniLight3D.new()
+	_ck_rim_light.name = "CockpitSkyBounceLight"
+	_ck_rim_light.light_color = _cached_sky_col
+	_ck_rim_light.light_energy = 0.12 if is_eta2 else 0.24
+	_ck_rim_light.omni_range = 3.2
+	_ck_rim_light.light_cull_mask = c_mask
+	_ck_rim_light.shadow_enabled = false
+	_ck_rim_light.light_volumetric_fog_energy = 0.0
+	_ck_rim_light.position = Vector3(0.0, 0.56, -0.42)
+	add_child(_ck_rim_light)
+
+	# Intimate instrument-console glow light illuminating glare shield, stick & lower struts in shadow
 	_ck_dash_light = OmniLight3D.new()
 	_ck_dash_light.light_color = dash_col
-	_ck_dash_light.light_energy = 0.76
-	_ck_dash_light.omni_range = 3.2
+	_ck_dash_light.light_energy = 0.36 if is_eta2 else 0.56
+	_ck_dash_light.omni_range = 1.75
+	_ck_dash_light.omni_attenuation = 1.35
 	_ck_dash_light.light_cull_mask = c_mask
 	_ck_dash_light.shadow_enabled = false
 	_ck_dash_light.light_volumetric_fog_energy = 0.0
-	_ck_dash_light.position = Vector3(0.0, 0.14, -0.35)
+	_ck_dash_light.position = Vector3(0.0, -0.14, -0.52)
 	add_child(_ck_dash_light)
 
+	# Forward weapon flash light casting dynamic colored shadows across canopy frame & dashboard when firing!
 	_ck_muzzle_light = OmniLight3D.new()
 	_ck_muzzle_light.light_color = laser_color
 	_ck_muzzle_light.light_energy = 0.0
-	_ck_muzzle_light.omni_range = 4.6
+	_ck_muzzle_light.omni_range = 5.2
 	_ck_muzzle_light.light_cull_mask = c_mask
-	_ck_muzzle_light.shadow_enabled = false
+	_ck_muzzle_light.shadow_enabled = use_shadows
+	_ck_muzzle_light.shadow_bias = 0.014
+	_ck_muzzle_light.shadow_normal_bias = 0.030
+	_ck_muzzle_light.shadow_blur = 1.5
 	_ck_muzzle_light.light_volumetric_fog_energy = 0.0
-	_ck_muzzle_light.position = Vector3(0.0, 0.24, -1.45)
+	_ck_muzzle_light.position = Vector3(0.0, 0.22, -1.65)
 	add_child(_ck_muzzle_light)
 
 	_ck_alert_light = OmniLight3D.new()
 	_ck_alert_light.light_color = _ck_alert_col
 	_ck_alert_light.light_energy = 0.0
-	_ck_alert_light.omni_range = 3.6
+	_ck_alert_light.omni_range = 3.2
 	_ck_alert_light.light_cull_mask = c_mask
 	_ck_alert_light.shadow_enabled = false
 	_ck_alert_light.light_volumetric_fog_energy = 0.0
-	_ck_alert_light.position = Vector3(0.0, 0.22, -0.15)
+	_ck_alert_light.position = Vector3(0.0, 0.18, -0.22)
 	add_child(_ck_alert_light)
 
 func set_crash_fx(cfx: StarshipCrashFX, in_space: bool, floor_y: float, is_water: bool) -> void:
@@ -2731,7 +2814,8 @@ func _sync_curved_cockpit_glass(ck_root: Node3D) -> void:
 	var synced_v: Variant = ck_root.get_meta("cockpit_synced_mats") if ck_root.has_meta("cockpit_synced_mats") else null
 	var fallback_mat: ShaderMaterial = (ck_root.get_meta("curved_canopy_mat") as ShaderMaterial) if ck_root.has_meta("curved_canopy_mat") else null
 	var has_list: bool = (synced_v is Array) and not (synced_v as Array).is_empty()
-	if not has_list and fallback_mat == null:
+	var has_ck_sun: bool = (_ck_sun_light != null and is_instance_valid(_ck_sun_light))
+	if not has_list and fallback_mat == null and not has_ck_sun:
 		return
 	if not _sun_lookup_done or (_cached_sun_light != null and not is_instance_valid(_cached_sun_light)):
 		_cached_sun_light = null
@@ -2741,21 +2825,27 @@ func _sync_curved_cockpit_glass(ck_root: Node3D) -> void:
 		if cur_scene != null:
 			_sun_lookup_done = true
 			var best_e: float = -1.0
+			var mask_out_ck: int = _cockpit_layer() if (has_ck_sun and not SquadronState.is_mobile_mode()) else 0
 			for ch in cur_scene.get_children():
 				if ch is DirectionalLight3D:
 					var dl := ch as DirectionalLight3D
+					if mask_out_ck != 0:
+						dl.light_cull_mask &= ~mask_out_ck
 					if dl.visible and dl.light_energy > best_e:
 						best_e = dl.light_energy
 						_cached_sun_light = dl
 				elif ch is WorldEnvironment and _cached_world_env == null:
 					_cached_world_env = ch as WorldEnvironment
-			if _cached_sun_light == null:
-				for n in cur_scene.find_children("*", "DirectionalLight3D", true, false):
-					if n is DirectionalLight3D:
-						var dl2 := n as DirectionalLight3D
-						if dl2.visible and dl2.light_energy > best_e:
-							best_e = dl2.light_energy
-							_cached_sun_light = dl2
+			for n in cur_scene.find_children("*", "DirectionalLight3D", true, false):
+				if n is DirectionalLight3D:
+					var dl2 := n as DirectionalLight3D
+					if mask_out_ck != 0:
+						dl2.light_cull_mask &= ~mask_out_ck
+					if _cached_sun_light == null and dl2.visible and dl2.light_energy > best_e:
+						best_e = dl2.light_energy
+						_cached_sun_light = dl2
+			if _cached_sun_light != null:
+				_ck_sun_energy = clampf(_cached_sun_light.light_energy, 0.85, 3.4)
 			if _cached_world_env != null and _cached_world_env.environment != null:
 				var env := _cached_world_env.environment
 				var sc_c: Color = env.ambient_light_color
@@ -2778,6 +2868,24 @@ func _sync_curved_cockpit_glass(ck_root: Node3D) -> void:
 	if _cached_sun_light != null and is_instance_valid(_cached_sun_light):
 		world_sun_dir = _cached_sun_light.global_transform.basis.z.normalized()
 		sun_col_v = _cached_sun_light.light_color
+		_ck_sun_energy = clampf(_cached_sun_light.light_energy, 0.85, 3.4)
+	# Drive real-time shadow-casting cockpit sun-shaft SpotLight3D + sky bounce for ALL 82 cockpits!
+	if has_ck_sun and ck_root == _desktop_cockpit:
+		var ship_sun: Vector3 = (global_transform.basis.orthonormalized().inverse() * world_sun_dir).normalized()
+		var ck_focus := Vector3(0.0, -0.06, -0.34)
+		var sun_pos: Vector3 = ck_focus + ship_sun * 3.6
+		var sun_fwd: Vector3 = (ck_focus - sun_pos).normalized()
+		var up_ref := Vector3.UP if absf(sun_fwd.y) < 0.96 else Vector3.RIGHT
+		_ck_sun_light.transform = Transform3D(Basis.IDENTITY.looking_at(sun_fwd, up_ref), sun_pos)
+		_ck_sun_light.light_color = sun_col_v
+		# Smoothly eclipse direct sunlight when sun falls behind the ship's solid armored floor
+		var floor_vis: float = smoothstep(-0.34, 0.14, ship_sun.y)
+		var eta_scale: float = 0.72 if ship_id.begins_with("eta2") else 1.0
+		_ck_sun_light.light_energy = clampf(_ck_sun_energy * 1.68 * eta_scale, 1.45, 4.2) * floor_vis
+		if _ck_rim_light != null and is_instance_valid(_ck_rim_light):
+			_ck_rim_light.light_color = _cached_sky_col
+			var sky_lum: float = clampf((_cached_sky_col.r + _cached_sky_col.g + _cached_sky_col.b) / 1.4, 0.35, 1.0)
+			_ck_rim_light.light_energy = (0.12 if ship_id.begins_with("eta2") else 0.24) * sky_lum
 	var ref_node: Node3D = ck_root.get_meta("cockpit_ref_node", null) as Node3D
 	if ref_node == null or not is_instance_valid(ref_node):
 		ref_node = ck_root.get_meta("curved_canopy_mesh", null) as Node3D
@@ -3524,6 +3632,10 @@ func _process(raw_delta: float) -> void:
 	var ck_a_rate: float = 22.0 if _ck_alert_flash > _ck_alert_smooth else 5.5
 	_ck_alert_smooth = lerpf(_ck_alert_smooth, _ck_alert_flash, 1.0 - exp(-ck_a_rate * delta))
 	var show_ck_l: bool = (cam_mode == 2 and _desktop_cockpit != null and _desktop_cockpit.visible)
+	if _ck_sun_light != null:
+		_ck_sun_light.visible = show_ck_l
+	if _ck_rim_light != null:
+		_ck_rim_light.visible = show_ck_l
 	if _ck_dash_light != null:
 		_ck_dash_light.visible = show_ck_l
 	if _ck_muzzle_light != null:

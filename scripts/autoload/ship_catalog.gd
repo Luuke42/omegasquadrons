@@ -936,13 +936,14 @@ func instantiate_cockpit(ship_id: String) -> Node3D:
 	root.set_meta("cockpit_style", ck_style)
 	root.set_meta("cockpit_accent", accent)
 	var eye_pos: Vector3 = spec.get("eye", Vector3(0.0, 0.02, 0.12)) as Vector3
+	var is_eta2_ck: bool = ship_id.to_lower().begins_with("eta2")
 	var il := OmniLight3D.new()
 	il.light_color = accent.lerp(Color(1.0, 0.85, 0.68), 0.35)
-	il.light_energy = 0.48
-	il.light_specular = 0.18
-	il.omni_range = 2.6
+	il.light_energy = 0.07 if is_eta2_ck else 0.14
+	il.light_specular = 0.14
+	il.omni_range = 2.0
 	il.light_volumetric_fog_energy = 0.0
-	il.position = eye_pos + Vector3(0.0, 0.10, -0.22)
+	il.position = eye_pos + Vector3(0.0, 0.08, -0.24)
 	root.add_child(il)
 	return root
 
@@ -2951,7 +2952,7 @@ func _tune_cockpit_mats(node: Node, accent: Color = Color(0.32, 0.88, 1.0), glb_
 						dup_fx.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 						dup_fx.cull_mode = BaseMaterial3D.CULL_DISABLED
 						mi.set_surface_override_material(s, dup_fx)
-					elif ("cockpits/laat.glb" in plow) or ("cockpits/delta7.glb" in plow) or ("cockpits/firespray.glb" in plow) or ("cockpits/uwing.glb" in plow) or ("cockpits/arc170.glb" in plow) or ("cockpits/n1.glb" in plow) or ("cockpits/snowspeeder.glb" in plow):
+					elif ("cockpits/laat.glb" in plow) or ("cockpits/delta7.glb" in plow) or ("cockpits/firespray.glb" in plow) or ("cockpits/uwing.glb" in plow) or ("cockpits/arc170.glb" in plow) or ("cockpits/n1.glb" in plow) or ("cockpits/snowspeeder.glb" in plow) or ("cockpits/cloud_car.glb" in plow):
 						# Preserve authored 2K Blender PBR materials on film-reference AAA cockpits
 						var dup_aaa := sm.duplicate() as StandardMaterial3D
 						dup_aaa.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
@@ -2959,14 +2960,20 @@ func _tune_cockpit_mats(node: Node, accent: Color = Color(0.32, 0.88, 1.0), glb_
 						mi.set_surface_override_material(s, dup_aaa)
 					else:
 						var is_awing_body: bool = (("a-wing" in mlow) or ("awing" in mlow)) and not ("n1.glb" in plow)
-						var ck_prof: String = "anodized" if ck_style == 2 else ("alloy" if ("n1.glb" in plow or "eta2_" in plow or "delta7" in plow) else "weathered")
-						var tint_c: Color = Color(1.12, 1.15, 1.22, 1.0) if is_awing_body else sm.albedo_color
+						var is_eta2_body: bool = ("eta2_" in plow)
+						var ck_prof: String = "anodized" if (ck_style == 2 or is_eta2_body) else ("alloy" if ("n1.glb" in plow or "delta7" in plow) else "weathered")
+						var tint_c: Color = Color(1.12, 1.15, 1.22, 1.0) if is_awing_body else (Color(sm.albedo_color.r * 0.50, sm.albedo_color.g * 0.53, sm.albedo_color.b * 0.58, sm.albedo_color.a) if is_eta2_body else sm.albedo_color)
 						var ck_mat := _make_starship_metal_mat(sm, 1.6, ck_prof, true, tint_c, is_awing_body, ck_style, accent, false, 0.0, 3.6)
 						if is_awing_body:
 							if sm.roughness_texture == null:
 								ck_mat.set_shader_parameter("base_roughness", 0.74)
 							if sm.metallic_texture == null:
 								ck_mat.set_shader_parameter("base_metallic", 0.48)
+						elif is_eta2_body:
+							if sm.roughness_texture == null:
+								ck_mat.set_shader_parameter("base_roughness", 0.62)
+							if sm.metallic_texture == null:
+								ck_mat.set_shader_parameter("base_metallic", 0.46)
 						elif sm.roughness_texture == null:
 							ck_mat.set_shader_parameter("base_roughness", clampf(sm.roughness, 0.52, 0.78))
 						if sm.emission_texture != null and sm.emission_texture != sm.albedo_texture:
