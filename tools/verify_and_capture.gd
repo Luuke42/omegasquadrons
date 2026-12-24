@@ -1423,7 +1423,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 
 	# 17. v0.10.0 / v0.11.0 / v0.17.0 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.24.1\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.24.2\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -3054,7 +3054,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	if upd30 != null and upd30.get_script() is GDScript:
 		upd_fb30 = str((upd30.get_script() as GDScript).get_script_constant_map().get("FALLBACK_VERSION", ""))
 	var th30: Array = cat.get("THEATERS")
-	if str(st.get("app_version")) != "0.24.1" or upd_fb30 != "0.24.1" or all_ships.size() != 82 or th30.size() != 26 or ost_count != 15:
+	if str(st.get("app_version")) != "0.24.2" or upd_fb30 != "0.24.2" or all_ships.size() != 82 or th30.size() != 26 or ost_count != 15:
 		push_error("SELFTEST: v0190 release integrity mismatch (app_ver=%s upd_fb=%s ships=%d theaters=%d classical=%d)" % [
 			str(st.get("app_version")), upd_fb30, all_ships.size(), th30.size(), ost_count
 		])
@@ -6369,7 +6369,33 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	mm53.queue_free()
 	await process_frame
 
-	print("SELFTEST_STATUS: ok=%s (53/53, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=26, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, v0234FiresprayLiveriesAtAt20DegSideGunsExegolAllEraHDTheaterCards, v0235FourAAACockpitsDelta7FiresprayUWingArc170, v0236DynamicBlasterBoltIllumination, v0237HangarLaunchFadeToBlack, v0237SmoothHitReaction, v0240AllMapsAndAsteroidsGeonosisAAA, v0241Cloudflare2ServerMPAndILMOrbitalKit, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	# 54. v0.24.2: Episode III Film-Reference AAA Providence (Invisible Hand) + AAA CIS Missile Frigate
+	for cis54 in ["res://assets/env/providence_aaa.glb", "res://assets/env/cis_missile_frigate_aaa.glb"]:
+		if not ResourceLoader.exists(cis54):
+			push_error("SELFTEST: v0242 missing AAA CIS warship GLB: %s" % cis54)
+			ok = false
+	var cor_th54: Dictionary = cat.call("get_theater", "coruscant")
+	var mus_th54: Dictionary = cat.call("get_theater", "mustafar")
+	if str(cor_th54.get("enemy_cap", "")) != "res://assets/env/providence_aaa.glb" or str(mus_th54.get("enemy_cap", "")) != "res://assets/env/providence_aaa.glb":
+		push_error("SELFTEST: v0242 coruscant & mustafar must use providence_aaa.glb as enemy flagship")
+		ok = false
+	var cap54_scr := ResourceLoader.load("res://scripts/flight/capital_ship.gd") as GDScript
+	var vfx54_scr := ResourceLoader.load("res://scripts/vfx/space_vfx.gd") as GDScript
+	var vfx54 := vfx54_scr.new() as Node3D
+	var prov54 := cap54_scr.new() as Node3D
+	root.add_child(vfx54)
+	root.add_child(prov54)
+	prov54.call("setup", "Invisible Hand", "res://assets/env/providence_aaa.glb", "empire", 880.0, vfx54, 0.0)
+	prov54.set_process(false)
+	var prov54_subs: Array = prov54.call("get_alive_subsystems")
+	if prov54_subs.size() != 3:
+		push_error("SELFTEST: v0242 providence_aaa.glb expected 3 real named split subsystems, got %d" % prov54_subs.size())
+		ok = false
+	prov54.queue_free()
+	vfx54.queue_free()
+	await process_frame
+
+	print("SELFTEST_STATUS: ok=%s (54/54, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=26, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, v0234FiresprayLiveriesAtAt20DegSideGunsExegolAllEraHDTheaterCards, v0235FourAAACockpitsDelta7FiresprayUWingArc170, v0236DynamicBlasterBoltIllumination, v0237HangarLaunchFadeToBlack, v0237SmoothHitReaction, v0240AllMapsAndAsteroidsGeonosisAAA, v0241Cloudflare2ServerMPAndILMOrbitalKit, v0242AAAPorvidenceAndCisMissileFrigate, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:

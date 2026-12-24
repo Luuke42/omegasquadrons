@@ -255,6 +255,11 @@ const CAPITAL_HARDPOINTS: Dictionary = {
 		{"name": "DORSAL SHIELD GEN", "part_kind": "blister_gen", "tint": Color(0.56, 0.60, 0.66), "pos": Vector3(0.0, 0.018, -0.18), "part_ext": 0.046, "y_embed": 0.0, "hp": 240.0, "shield_gen": true},
 		{"name": "BROADSIDE BATTERY", "part_glb": "res://assets/og/turret_4.glb", "tint": Color(0.56, 0.60, 0.66), "pos": Vector3(0.0, 0.022, 0.06), "part_ext": 0.046, "y_embed": 0.0, "hp": 240.0, "shield_gen": false},
 	],
+	"providence_aaa.glb": [
+		{"name": "OBSERVATION SPIRE", "mesh_node": "Sub_SensorSpire", "hp": 260.0, "shield_gen": true},
+		{"name": "DORSAL SHIELD GEN", "mesh_node": "Sub_ShieldGen", "hp": 260.0, "shield_gen": true},
+		{"name": "BROADSIDE BATTERY", "mesh_node": "Sub_Broadside", "hp": 250.0, "shield_gen": false},
+	],
 	"munificent.glb": [
 		{"name": "COMMS TOWER", "part_kind": "geodesic_dome", "tint": Color(0.62, 0.65, 0.70), "pos": Vector3(0.0, 0.130, -0.20), "part_ext": 0.052, "y_embed": 0.28, "hp": 230.0, "shield_gen": true},
 		{"name": "PROW TURBOLASER", "part_glb": "res://assets/og/turret_4.glb", "tint": Color(0.62, 0.65, 0.70), "pos": Vector3(0.0, 0.142, 0.34), "part_ext": 0.054, "y_embed": 0.16, "hp": 240.0, "shield_gen": false},

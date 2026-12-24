@@ -4757,7 +4757,7 @@ func build_skybox_battle(theater_id: String, era: String, _sun_d: Vector3, haze_
 	elif is_cw:
 		cap_specs = [
 			["res://assets/fotg/venator.glb", 1750.0, Vector3(1720.0, 1520.0, -4000.0), Vector3(-6.0, -104.0, 8.0)],
-			["res://assets/og/providence.glb", 1620.0, Vector3(-1680.0, 1560.0, -4100.0), Vector3(5.0, 106.0, -8.0)],
+			["res://assets/env/providence_aaa.glb", 1620.0, Vector3(-1680.0, 1560.0, -4100.0), Vector3(5.0, 106.0, -8.0)],
 			["res://assets/fotg/lucrehulk.glb", 1650.0, Vector3(0.0, 1820.0, -5650.0), Vector3(-8.0, 18.0, 0.0)],
 		]
 	elif theater_id == "hoth":

@@ -542,8 +542,8 @@ const THEATERS: Array = [
 	{"id": "kamino", "name": "Battle of Kamino: Tipoca City", "era": "clone_wars", "year_num": -21.0, "year_label": "21 BBY", "era_label": "CLONE WARS", "timeline_label": "Clone Wars: Tipoca Defense", "ally_faction_name": "GALACTIC REPUBLIC", "enemy_faction_name": "SEPARATIST CIS", "ally_ships": ["delta7", "arc170", "btlb_ywing"], "enemy_ships": ["vulture", "tridroid", "hyena"], "ship": "delta7", "enemy_ship": "tridroid", "ally_cap": "res://assets/fotg/venator.glb", "enemy_cap": "res://assets/fotg/munificent.glb", "card": "res://assets/maps/kamino.jpg", "xy": [0.88, 0.62], "orbital": false, "music": "vivaldi_summer_storm"},
 	{"id": "lucrehulk_dock", "name": "Lucrehulk Orbital Docking Spire", "era": "clone_wars", "year_num": -20.5, "year_label": "20 BBY", "era_label": "CLONE WARS", "timeline_label": "EC Henry Orbital Cargo Hub", "ally_faction_name": "GALACTIC REPUBLIC", "enemy_faction_name": "TRADE FEDERATION / CIS", "ally_ships": ["arc170", "eta2_anakin", "vwing", "btlb_ywing", "z95"], "enemy_ships": ["vulture", "tridroid", "hyena", "belbullab22"], "ship": "arc170", "enemy_ship": "vulture", "ally_cap": "res://assets/fotg/venator.glb", "enemy_cap": "res://assets/fotg/munificent.glb", "card": "res://assets/maps/lucrehulk_dock.jpg", "xy": [0.66, 0.54], "orbital": true, "music": "mountain_king"},
 	{"id": "umbara", "name": "Battle of Umbara: Shadow World", "era": "clone_wars", "year_num": -20.0, "year_label": "20 BBY", "era_label": "CLONE WARS", "timeline_label": "Clone Wars: Umbara Campaign", "ally_faction_name": "GALACTIC REPUBLIC", "enemy_faction_name": "UMBARAN MILITIA", "ally_ships": ["z95", "btlb_ywing", "v19", "laat"], "enemy_ships": ["umbaran_fighter", "vulture"], "ship": "z95", "enemy_ship": "umbaran_fighter", "ally_cap": "res://assets/fotg/venator.glb", "enemy_cap": "res://assets/fotg/lucrehulk.glb", "card": "res://assets/maps/umbara.jpg", "xy": [0.70, 0.44], "orbital": false, "music": "neptune"},
-	{"id": "coruscant", "name": "Battle over Coruscant", "era": "clone_wars", "year_num": -19.0, "year_label": "19 BBY", "era_label": "CLONE WARS", "timeline_label": "Episode III: Revenge of the Sith", "ally_faction_name": "GALACTIC REPUBLIC", "enemy_faction_name": "SEPARATIST CIS", "ally_ships": ["arc170", "eta2_anakin", "eta2_obiwan", "eta2_ahsoka", "eta2_mace", "vwing"], "enemy_ships": ["vulture", "tridroid", "belbullab22"], "ship": "arc170", "enemy_ship": "vulture", "ally_cap": "res://assets/fotg/venator.glb", "enemy_cap": "res://assets/og/providence.glb", "card": "res://assets/maps/coruscant.jpg", "xy": [0.52, 0.48], "orbital": true, "music": "dvorak_newworld4"},
-	{"id": "mustafar", "name": "Battle of Mustafar", "era": "clone_wars", "year_num": -19.0, "year_label": "19 BBY", "era_label": "CLONE WARS", "timeline_label": "Episode III: Volcanic Caldera", "ally_faction_name": "GALACTIC REPUBLIC", "enemy_faction_name": "SEPARATIST CIS", "ally_ships": ["eta2_mustafar", "eta2_anakin", "arc170", "vwing"], "enemy_ships": ["tridroid", "vulture", "belbullab22", "hyena"], "ship": "eta2_mustafar", "enemy_ship": "tridroid", "ally_cap": "res://assets/fotg/venator.glb", "enemy_cap": "res://assets/og/providence.glb", "card": "res://assets/maps/mustafar.jpg", "xy": [0.46, 0.72], "orbital": false, "music": "bald_mountain"},
+	{"id": "coruscant", "name": "Battle over Coruscant", "era": "clone_wars", "year_num": -19.0, "year_label": "19 BBY", "era_label": "CLONE WARS", "timeline_label": "Episode III: Revenge of the Sith", "ally_faction_name": "GALACTIC REPUBLIC", "enemy_faction_name": "SEPARATIST CIS", "ally_ships": ["arc170", "eta2_anakin", "eta2_obiwan", "eta2_ahsoka", "eta2_mace", "vwing"], "enemy_ships": ["vulture", "tridroid", "belbullab22"], "ship": "arc170", "enemy_ship": "vulture", "ally_cap": "res://assets/fotg/venator.glb", "enemy_cap": "res://assets/env/providence_aaa.glb", "card": "res://assets/maps/coruscant.jpg", "xy": [0.52, 0.48], "orbital": true, "music": "dvorak_newworld4"},
+	{"id": "mustafar", "name": "Battle of Mustafar", "era": "clone_wars", "year_num": -19.0, "year_label": "19 BBY", "era_label": "CLONE WARS", "timeline_label": "Episode III: Volcanic Caldera", "ally_faction_name": "GALACTIC REPUBLIC", "enemy_faction_name": "SEPARATIST CIS", "ally_ships": ["eta2_mustafar", "eta2_anakin", "arc170", "vwing"], "enemy_ships": ["tridroid", "vulture", "belbullab22", "hyena"], "ship": "eta2_mustafar", "enemy_ship": "tridroid", "ally_cap": "res://assets/fotg/venator.glb", "enemy_cap": "res://assets/env/providence_aaa.glb", "card": "res://assets/maps/mustafar.jpg", "xy": [0.46, 0.72], "orbital": false, "music": "bald_mountain"},
 	{"id": "atollon", "name": "Battle of Atollon: Thrawn's Blockade", "era": "gcw", "year_num": -2.0, "year_label": "2 BBY", "era_label": "REBEL CELL RISING", "timeline_label": "Rebels: Zero Hour", "ally_faction_name": "PHOENIX SQUADRON", "enemy_faction_name": "IMPERIAL BLOCKADE", "ally_ships": ["ghost", "awing", "xwing", "ywing"], "enemy_ships": ["tie_defender", "tie_interceptor", "tie_fighter"], "ship": "ghost", "enemy_ship": "tie_defender", "ally_cap": "res://assets/og/pelta_phoenix.glb", "enemy_cap": "res://assets/env/interdictor_aaa.glb", "card": "res://assets/maps/atollon.jpg", "xy": [0.74, 0.24], "orbital": true, "music": "bach_toccata_fugue"},
 	{"id": "scarif", "name": "Battle of Scarif", "era": "gcw", "year_num": -1.0, "year_label": "0 BBY", "era_label": "GALACTIC CIVIL WAR", "timeline_label": "Rogue One: A Star Wars Story", "ally_ships": ["xwing", "uwing", "ywing"], "enemy_ships": ["tie_interceptor", "tie_reaper", "tie_fighter"], "ship": "xwing", "enemy_ship": "tie_interceptor", "ally_cap": "res://assets/fotg/hammerhead.glb", "enemy_cap": "res://assets/fotg/shield-gate.glb", "card": "res://assets/maps/scarif.jpg", "xy": [0.75, 0.70], "orbital": false, "music": "scheherazade_festival"},
 	{"id": "tatooine", "name": "Tatooine: Beggar's Canyon", "era": "gcw", "year_num": -0.2, "year_label": "0 BBY", "era_label": "GALACTIC CIVIL WAR", "timeline_label": "Episode IV: Beggar's Canyon Run", "ally_faction_name": "REBEL ALLIANCE", "enemy_faction_name": "GALACTIC EMPIRE", "ally_ships": ["xwing", "ywing", "awing", "falcon", "snowspeeder"], "enemy_ships": ["tie_fighter", "tie_interceptor", "tie_bomber", "tie_advanced", "firespray_boba"], "ship": "xwing", "enemy_ship": "tie_fighter", "ally_cap": "", "enemy_cap": "res://assets/fotg/arquitens.glb", "card": "res://assets/maps/tatooine.jpg", "xy": [0.72, 0.77], "orbital": false, "music": "dvorak_scherzo"},
@@ -1406,10 +1406,10 @@ func _is_capital_hull_glb(plow: String) -> bool:
 		or ("dreadnaught.glb" in plow) or ("cr90.glb" in plow) or ("cr90_hq.glb" in plow)
 		or ("gr75.glb" in plow) or ("gozanti.glb" in plow) or ("lucrehulk.glb" in plow)
 		or ("bblucrehulk.glb" in plow) or ("victory1.glb" in plow) or ("victory2.glb" in plow)
-		or ("providence.glb" in plow) or ("recusant.glb" in plow) or ("acclamator.glb" in plow)
+		or ("providence.glb" in plow) or ("providence_aaa.glb" in plow) or ("recusant.glb" in plow) or ("acclamator.glb" in plow)
 		or ("pelta_phoenix.glb" in plow) or ("pelta_republic.glb" in plow) or ("finalizer.glb" in plow)
 		or ("supremacy.glb" in plow) or ("shield-gate.glb" in plow) or ("death_star_ii.glb" in plow)
-		or ("core_ship.glb" in plow) or ("cis_missile_frigate.glb" in plow) or ("hammerhead.glb" in plow)
+		or ("core_ship.glb" in plow) or ("cis_missile_frigate.glb" in plow) or ("cis_missile_frigate_aaa.glb" in plow) or ("hammerhead.glb" in plow)
 		or ("sith_battlecruiser.glb" in plow) or ("sith_destroyer.glb" in plow)
 		or ("immobilizer418.glb" in plow) or ("lancer.glb" in plow) or ("quasar_fire.glb" in plow)
 		or ("raider_corvette.glb" in plow) or ("centurion.glb" in plow) or ("arc_hammer.glb" in plow)
@@ -2567,7 +2567,7 @@ func get_preload_paths_for_jump(theater_id: String, faction: String = "alliance"
 		"coruscant": [
 			"res://assets/fotg/venator.glb", "res://assets/fotg/lucrehulk.glb",
 			"res://assets/fotg/munificent.glb", "res://assets/og/recusant.glb",
-			"res://assets/og/cis_missile_frigate.glb", "res://assets/fotg/dreadnaught.glb",
+			"res://assets/env/cis_missile_frigate_aaa.glb", "res://assets/fotg/dreadnaught.glb",
 			"res://assets/og/acclamator.glb",
 		],
 		"endor_executor": [
@@ -2631,7 +2631,7 @@ func get_preload_paths_for_jump(theater_id: String, faction: String = "alliance"
 			"res://assets/fotg/laat.glb", "res://assets/fotg/atte.glb",
 		],
 		"geonosis_rings": [
-			"res://assets/og/cis_missile_frigate.glb", "res://assets/fotg/lucrehulk.glb",
+			"res://assets/env/cis_missile_frigate_aaa.glb", "res://assets/fotg/lucrehulk.glb",
 			"res://assets/fotg/munificent.glb", "res://assets/og/asteroid_mega.glb",
 			"res://assets/og/asteroid_large.glb", "res://assets/og/asteroid_medium.glb",
 			"res://assets/og/asteroid_small.glb",
@@ -2660,16 +2660,16 @@ func get_preload_paths_for_jump(theater_id: String, faction: String = "alliance"
 			"res://assets/fotg/cloud_car.glb",
 		],
 		"kamino": [
-			"res://assets/og/recusant.glb", "res://assets/og/cis_missile_frigate.glb",
+			"res://assets/og/recusant.glb", "res://assets/env/cis_missile_frigate_aaa.glb",
 			"res://assets/fotg/venator.glb", "res://assets/fotg/vulture.glb",
 		],
 		"umbara": [
-			"res://assets/og/cis_missile_frigate.glb", "res://assets/fotg/lucrehulk.glb",
+			"res://assets/env/cis_missile_frigate_aaa.glb", "res://assets/fotg/lucrehulk.glb",
 			"res://assets/fotg/venator.glb", "res://assets/fotg/vulture.glb",
 		],
 		"lucrehulk_dock": [
 			"res://assets/env/lucrehulk_docking_spire.glb", "res://assets/fotg/lucrehulk.glb",
-			"res://assets/fotg/dreadnaught.glb", "res://assets/og/cis_missile_frigate.glb",
+			"res://assets/fotg/dreadnaught.glb", "res://assets/env/cis_missile_frigate_aaa.glb",
 			"res://assets/fotg/venator.glb", "res://assets/og/acclamator.glb",
 			"res://assets/fotg/munificent.glb",
 		],
@@ -3292,6 +3292,7 @@ func _enhance_pbr_recursive(node: Node, path_hint: String = "", raw_max_d: float
 				or ("tibanna_silo_aaa.glb" in plow) or ("steadfast_nav_spire_aaa.glb" in plow) or ("rakatan_solar_stabilizer_aaa.glb" in plow)
 				or ("tatooine_canyon_arch.glb" in plow) or ("tatooine_sandcrawler.glb" in plow) or ("kamino_trident_drill_aaa.glb" in plow)
 				or ("mc80_liberty_aaa.glb" in plow) or ("interdictor_aaa.glb" in plow) or ("supremacy_mega_aaa.glb" in plow) or ("vong_worldship_aaa.glb" in plow)
+				or ("providence_aaa.glb" in plow) or ("cis_missile_frigate_aaa.glb" in plow)
 			)
 			var is_cap_hull: bool = _is_capital_hull_glb(plow)
 			var is_walker: bool = _is_walker_glb(plow)

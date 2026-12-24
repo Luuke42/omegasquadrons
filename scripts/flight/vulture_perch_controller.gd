@@ -27,6 +27,14 @@ const CIS_PERCH_LAYOUTS: Dictionary = {
 		{"pos": Vector3(-0.0260,  0.0044,  0.0800), "normal": Vector3( 0.000, 1.000,  0.000), "yaw": -45.0},
 		{"pos": Vector3( 0.0260,  0.0044,  0.0800), "normal": Vector3( 0.000, 1.000,  0.000), "yaw":  45.0},
 	],
+	"providence_aaa.glb": [
+		{"pos": Vector3(-0.0480,  0.0360, -0.1600), "normal": Vector3( 0.000, 1.000,  0.000), "yaw": -72.0},
+		{"pos": Vector3( 0.0480,  0.0360, -0.1600), "normal": Vector3( 0.000, 1.000,  0.000), "yaw":  72.0},
+		{"pos": Vector3(-0.0520,  0.0420, -0.0400), "normal": Vector3( 0.000, 1.000,  0.000), "yaw": -62.0},
+		{"pos": Vector3( 0.0520,  0.0420, -0.0400), "normal": Vector3( 0.000, 1.000,  0.000), "yaw":  62.0},
+		{"pos": Vector3(-0.0460,  0.0380,  0.0800), "normal": Vector3( 0.000, 1.000,  0.000), "yaw": -52.0},
+		{"pos": Vector3( 0.0460,  0.0380,  0.0800), "normal": Vector3( 0.000, 1.000,  0.000), "yaw":  52.0},
+	],
 	"munificent.glb": [
 		{"pos": Vector3(-0.0550,  0.0557, -0.2200), "normal": Vector3(-0.130, 0.991, -0.033), "yaw": -78.0},
 		{"pos": Vector3( 0.0550,  0.0557, -0.2200), "normal": Vector3( 0.103, 0.994, -0.024), "yaw":  78.0},
@@ -84,6 +92,14 @@ const CIS_PERCH_LAYOUTS: Dictionary = {
 		{"pos": Vector3( 0.0480,  0.0102,  0.1600), "normal": Vector3( 0.000, 1.000,  0.000), "yaw":  58.0},
 		{"pos": Vector3(-0.0620,  0.0288,  0.2800), "normal": Vector3( 0.000, 0.988, -0.155), "yaw": -48.0},
 		{"pos": Vector3( 0.0620,  0.0288,  0.2800), "normal": Vector3( 0.000, 0.988, -0.155), "yaw":  48.0},
+	],
+	"cis_missile_frigate_aaa.glb": [
+		{"pos": Vector3(-0.0620,  0.0480, -0.1800), "normal": Vector3( 0.000, 1.000,  0.000), "yaw": -68.0},
+		{"pos": Vector3( 0.0620,  0.0480, -0.1800), "normal": Vector3( 0.000, 1.000,  0.000), "yaw":  68.0},
+		{"pos": Vector3(-0.0640,  0.0520,  0.0200), "normal": Vector3( 0.000, 1.000,  0.000), "yaw": -58.0},
+		{"pos": Vector3( 0.0640,  0.0520,  0.0200), "normal": Vector3( 0.000, 1.000,  0.000), "yaw":  58.0},
+		{"pos": Vector3(-0.0560,  0.0440,  0.1600), "normal": Vector3( 0.000, 1.000,  0.000), "yaw": -48.0},
+		{"pos": Vector3( 0.0560,  0.0440,  0.1600), "normal": Vector3( 0.000, 1.000,  0.000), "yaw":  48.0},
 	],
 	"dreadnaught.glb": [
 		{"pos": Vector3(-0.0380,  0.0757, -0.3400), "normal": Vector3( 0.000, 0.991, -0.131), "yaw": -72.0},

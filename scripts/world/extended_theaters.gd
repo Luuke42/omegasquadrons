@@ -1615,7 +1615,7 @@ func _build_lucrehulk_dock(
 		["res://assets/fotg/lucrehulk.glb", 1100.0, Vector3(960.0, 210.0, -1520.0), -26.0],
 		["res://assets/fotg/lucrehulk.glb", 1100.0, Vector3(860.0, -440.0, -1420.0), -14.0],
 		["res://assets/fotg/dreadnaught.glb", 600.0, Vector3(-820.0, -160.0, -760.0), 22.0],
-		["res://assets/og/cis_missile_frigate.glb", 480.0, Vector3(760.0, 310.0, -780.0), -28.0],
+		["res://assets/env/cis_missile_frigate_aaa.glb", 500.0, Vector3(760.0, 310.0, -780.0), -28.0],
 	]
 	for ds in docked_specs:
 		var gp: String = str(ds[0])
@@ -1956,7 +1956,7 @@ func _build_geonosis_rings(root: Node3D, vfx: SpaceVFX, tumbling_asteroids: Arra
 	# Geonosis orbital skybox already includes the planet & planetary rings - do not spawn a duplicate ring plane!
 
 	var cis_escort_pos: Vector3 = Vector3(-540.0, 290.0, -780.0)
-	var cis_frigate_glb: String = "res://assets/og/cis_missile_frigate.glb"
+	var cis_frigate_glb: String = "res://assets/env/cis_missile_frigate_aaa.glb"
 	if ResourceLoader.exists(cis_frigate_glb):
 		var cfrig: Node3D = ShipCatalog.instantiate_glb(cis_frigate_glb, 480.0, -24.0)
 		cfrig.position = cis_escort_pos

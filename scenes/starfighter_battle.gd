@@ -1351,7 +1351,7 @@ func _build_theater_world() -> void:
 				["res://assets/fotg/munificent.glb", 620.0, -56.0, Vector3(-1580.0, 420.0, -1060.0), Vector3(0.0, 0.0, 0.0), false],
 				["res://assets/fotg/munificent.glb", 600.0, -44.0, Vector3(-2360.0, 460.0, -1840.0), Vector3(0.0, 0.0, 0.0), false],
 				["res://assets/og/recusant.glb", 620.0, 116.0, Vector3(1280.0, 510.0, -2220.0), Vector3(0.0, 0.0, 0.0), false],
-				["res://assets/og/recusant.glb", 560.0, -36.0, Vector3(1480.0, 320.0, -120.0), Vector3(0.0, 0.0, 0.0), false],
+				["res://assets/env/cis_missile_frigate_aaa.glb", 540.0, -36.0, Vector3(1480.0, 320.0, -120.0), Vector3(0.0, 0.0, 0.0), false],
 				["res://assets/fotg/dreadnaught.glb", 580.0, 24.0, Vector3(-2240.0, 480.0, -340.0), Vector3(0.0, 0.0, 0.0), false],
 				["res://assets/fotg/venator.glb", 760.0, 132.0, Vector3(180.0, 620.0, -2400.0), Vector3(0.0, 0.0, 0.0), false],
 				["res://assets/og/acclamator.glb", 600.0, 154.0, Vector3(-1140.0, -390.0, -980.0), Vector3(0.0, 0.0, 0.0), true],
@@ -4607,14 +4607,14 @@ func _build_kamino_world() -> void:
 	_surface_root.add_child(rec)
 	if _vulture_perches != null:
 		_vulture_perches.populate_cis_capital(rec, "res://assets/og/recusant.glb", 620.0, "vulture", 440.0)
-	if ResourceLoader.exists("res://assets/og/cis_missile_frigate.glb"):
-		var kam_mf: Node3D = ShipCatalog.instantiate_glb("res://assets/og/cis_missile_frigate.glb", 460.0, 28.0)
+	if ResourceLoader.exists("res://assets/env/cis_missile_frigate_aaa.glb"):
+		var kam_mf: Node3D = ShipCatalog.instantiate_glb("res://assets/env/cis_missile_frigate_aaa.glb", 480.0, 28.0)
 		kam_mf.position = Vector3(-560.0, 440.0, -1380.0)
 		_apply_distant_atmo_ship(kam_mf, kamino_haze, 0.48, 0.42, 0.74)
 		CinemaFX._disable_shadow_recursive(kam_mf)
 		_surface_root.add_child(kam_mf)
 		if _vulture_perches != null:
-			_vulture_perches.populate_cis_capital(kam_mf, "res://assets/og/cis_missile_frigate.glb", 460.0, "vulture", 440.0)
+			_vulture_perches.populate_cis_capital(kam_mf, "res://assets/env/cis_missile_frigate_aaa.glb", 480.0, "vulture", 440.0)
 	_spawn_distant_skybox_fleet(_surface_root, "KaminoCIS", [
 		["res://assets/fotg/munificent.glb", 1180.0, Vector3(-1780.0, 720.0, -3250.0), Vector3(4.0, 28.0, -4.0)],
 		["res://assets/fotg/lucrehulk.glb", 1680.0, Vector3(1620.0, 860.0, -3850.0), Vector3(3.0, -34.0, 3.0)],
@@ -5249,14 +5249,14 @@ void fragment() {
 		_umbara_searchlights.append({"pivot": piv, "phase": float(sld[2])})
 
 	# 10. Hero Clone Wars Air Action: 2 BTL-B Y-Wing bombers, LAAT gunship, Z-95, Umbaran fighter + AA tracers
-	if ResourceLoader.exists("res://assets/og/cis_missile_frigate.glb"):
-		var umb_mf: Node3D = ShipCatalog.instantiate_glb("res://assets/og/cis_missile_frigate.glb", 460.0, 22.0)
+	if ResourceLoader.exists("res://assets/env/cis_missile_frigate_aaa.glb"):
+		var umb_mf: Node3D = ShipCatalog.instantiate_glb("res://assets/env/cis_missile_frigate_aaa.glb", 480.0, 22.0)
 		umb_mf.position = Vector3(-420.0, 520.0, -1180.0)
 		_apply_distant_atmo_ship(umb_mf, Color(0.08, 0.12, 0.24), 0.54, 0.46, 0.62)
 		CinemaFX._disable_shadow_recursive(umb_mf)
 		_surface_root.add_child(umb_mf)
 		if _vulture_perches != null:
-			_vulture_perches.populate_cis_capital(umb_mf, "res://assets/og/cis_missile_frigate.glb", 460.0, "vulture", 440.0)
+			_vulture_perches.populate_cis_capital(umb_mf, "res://assets/env/cis_missile_frigate_aaa.glb", 480.0, "vulture", 440.0)
 	_spawn_distant_skybox_fleet(_surface_root, "UmbaraCIS", [
 		["res://assets/fotg/munificent.glb", 1180.0, Vector3(-1680.0, 860.0, -3280.0), Vector3(4.0, 24.0, -4.0)],
 		["res://assets/fotg/lucrehulk.glb", 1740.0, Vector3(1540.0, 980.0, -3960.0), Vector3(2.0, -32.0, 3.0)],
