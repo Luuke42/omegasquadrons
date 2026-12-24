@@ -2,15 +2,12 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c7g62eeyawh0l"
+uid="uid://djshxd3wwu2rm"
 path.s3tc="res://.godot/imported/cloud_city_aaa_cc_beacon_emi.jpg-6712255f7d24a7198d284fe3927d0cb1.s3tc.ctex"
 path.etc2="res://.godot/imported/cloud_city_aaa_cc_beacon_emi.jpg-6712255f7d24a7198d284fe3927d0cb1.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
-}
-generator_parameters={
-"md5": "035a117397d74bedb7c60a72cd3cdb19"
 }
 
 [deps]
@@ -29,7 +26,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=true
+mipmaps/generate=false
 mipmaps/limit=-1
 mipmaps/preserve_alpha_test_coverage=false
 mipmaps/alpha_test_threshold=0.5

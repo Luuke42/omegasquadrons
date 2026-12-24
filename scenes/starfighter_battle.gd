@@ -1351,7 +1351,7 @@ func _build_theater_world() -> void:
 				["res://assets/fotg/munificent.glb", 620.0, -56.0, Vector3(-1580.0, 420.0, -1060.0), Vector3(0.0, 0.0, 0.0), false],
 				["res://assets/fotg/munificent.glb", 600.0, -44.0, Vector3(-2360.0, 460.0, -1840.0), Vector3(0.0, 0.0, 0.0), false],
 				["res://assets/og/recusant.glb", 620.0, 116.0, Vector3(1280.0, 510.0, -2220.0), Vector3(0.0, 0.0, 0.0), false],
-				["res://assets/og/cis_missile_frigate.glb", 440.0, -36.0, Vector3(1480.0, 320.0, -120.0), Vector3(0.0, 0.0, 0.0), false],
+				["res://assets/og/recusant.glb", 560.0, -36.0, Vector3(1480.0, 320.0, -120.0), Vector3(0.0, 0.0, 0.0), false],
 				["res://assets/fotg/dreadnaught.glb", 580.0, 24.0, Vector3(-2240.0, 480.0, -340.0), Vector3(0.0, 0.0, 0.0), false],
 				["res://assets/fotg/venator.glb", 760.0, 132.0, Vector3(180.0, 620.0, -2400.0), Vector3(0.0, 0.0, 0.0), false],
 				["res://assets/og/acclamator.glb", 600.0, 154.0, Vector3(-1140.0, -390.0, -980.0), Vector3(0.0, 0.0, 0.0), true],
@@ -7510,6 +7510,8 @@ func _on_respawn_ship_confirmed(sid: String) -> void:
 		_scene_unique_heroes.erase(sid)
 	_player.respawn_as_ship(sid)
 	SquadronState.selected_ship_id = sid
+	if NetClient.is_online():
+		NetClient.send_ship_change(sid)
 	if _touch_controls != null:
 		_touch_controls.set_suppressed(false)
 	if not _paused and not SquadronState.is_mobile_platform() and not VRManager.is_vr_or_preview():
@@ -7713,6 +7715,8 @@ func _end_round(title_txt: String) -> void:
 	if _lens_fx != null:
 		_lens_fx.trigger_flare(Color(0.38, 0.90, 1.0) if title_txt == "VICTORY" else Color(1.0, 0.36, 0.22), 0.65, Vector2(0.5, 0.46), 0.85)
 	FlightAudio.play_music("victory" if title_txt == "VICTORY" else "defeat", false, 0.20)
+	if NetClient.is_online():
+		NetClient.send_match_end()
 	_hud.set_scoreboard_data(_collect_scoreboard_rows(), "ROUND SUMMARY  |  " + title_txt)
 
 func _get_next_chronological_theater() -> Dictionary:
@@ -7817,10 +7821,14 @@ func _wire_multiplayer_signals() -> void:
 		NetClient.peer_state.connect(_on_mp_peer_state)
 	if not NetClient.peer_fired.is_connected(_on_mp_peer_fired):
 		NetClient.peer_fired.connect(_on_mp_peer_fired)
+	if not NetClient.peer_ship_changed.is_connected(_on_mp_peer_ship_changed):
+		NetClient.peer_ship_changed.connect(_on_mp_peer_ship_changed)
 	if not NetClient.local_hit.is_connected(_on_mp_local_hit):
 		NetClient.local_hit.connect(_on_mp_local_hit)
 	if not NetClient.map_changed.is_connected(_on_mp_map_changed):
 		NetClient.map_changed.connect(_on_mp_map_changed)
+	if not NetClient.disconnected.is_connected(_on_mp_disconnected):
+		NetClient.disconnected.connect(_on_mp_disconnected)
 	if NetClient.is_online():
 		for pid in NetClient.active_peers.keys():
 			if str(pid) != NetClient.local_id:
@@ -7840,10 +7848,14 @@ func _unwire_multiplayer_signals() -> void:
 		NetClient.peer_state.disconnect(_on_mp_peer_state)
 	if NetClient.peer_fired.is_connected(_on_mp_peer_fired):
 		NetClient.peer_fired.disconnect(_on_mp_peer_fired)
+	if NetClient.peer_ship_changed.is_connected(_on_mp_peer_ship_changed):
+		NetClient.peer_ship_changed.disconnect(_on_mp_peer_ship_changed)
 	if NetClient.local_hit.is_connected(_on_mp_local_hit):
 		NetClient.local_hit.disconnect(_on_mp_local_hit)
 	if NetClient.map_changed.is_connected(_on_mp_map_changed):
 		NetClient.map_changed.disconnect(_on_mp_map_changed)
+	if NetClient.disconnected.is_connected(_on_mp_disconnected):
+		NetClient.disconnected.disconnect(_on_mp_disconnected)
 
 func _spawn_remote_peer(peer: Dictionary) -> void:
 	var pid := str(peer.get("id", ""))
@@ -7855,7 +7867,9 @@ func _spawn_remote_peer(peer: Dictionary) -> void:
 	holder.peer_id = pid
 	holder.faction = str(peer.get("faction", "empire"))
 	holder.hit_radius = maxf(9.0, float(spec.get("extent", 12.0)) * 0.8)
+	holder._vfx = _vfx
 	var mdl := ShipCatalog.instantiate_glb(str(spec["glb"]), float(spec["extent"]), float(spec.get("rot_y", 180.0)), true, spec)
+	mdl.name = "PeerVisualModel"
 	holder.add_child(mdl)
 	var lbl := Label3D.new()
 	lbl.text = str(peer.get("name", "Pilot"))
@@ -8000,8 +8014,31 @@ func _on_mp_local_hit(dmg: float) -> void:
 	if _player != null:
 		_player.apply_damage(dmg)
 
+func _on_mp_peer_ship_changed(pid: String, new_ship: String) -> void:
+	if not _remote_peers.has(pid):
+		return
+	var rp: Dictionary = _remote_peers[pid]
+	var holder: _RemotePeerShip = rp.get("node", null) as _RemotePeerShip
+	if holder == null or not is_instance_valid(holder):
+		return
+	var spec := ShipCatalog.get_ship(new_ship)
+	var old_mdl := holder.get_node_or_null("PeerVisualModel")
+	if old_mdl != null:
+		old_mdl.queue_free()
+	var mdl := ShipCatalog.instantiate_glb(str(spec["glb"]), float(spec["extent"]), float(spec.get("rot_y", 180.0)), true, spec)
+	mdl.name = "PeerVisualModel"
+	holder.add_child(mdl)
+	holder.hit_radius = maxf(9.0, float(spec.get("extent", 12.0)) * 0.8)
+	rp["ship"] = str(spec.get("name", new_ship))
+
+func _on_mp_disconnected(reason: String) -> void:
+	SquadronState.mp_online_match = false
+	if _hud != null:
+		_hud.show_notice("CLOUDFLARE SERVER DISCONNECTED: %s" % reason.to_upper(), Color(1.0, 0.44, 0.34), 4.0)
+
 func _on_mp_map_changed(map_id: String) -> void:
-	var th := ShipCatalog.get_theater(map_id)
+	var norm_id: String = NetClient.normalize_map_id(map_id)
+	var th := ShipCatalog.get_theater(norm_id)
 	SquadronState.selected_map_id = str(th["id"])
 	SquadronState.selected_era = str(th["era"])
 	FlightAudio.fade_out_music(0.45)
@@ -8159,9 +8196,12 @@ class _RemotePeerShip extends Node3D:
 	var hit_radius: float = 10.0
 	var alive: bool = true
 	var velocity_world: Vector3 = Vector3.ZERO
+	var _vfx: SpaceVFX = null
 	func apply_hit(dmg: float, from_player: bool) -> void:
 		if from_player and NetClient.is_online():
 			NetClient.send_hit(peer_id, dmg, "laser")
+			if _vfx != null and is_instance_valid(_vfx):
+				_vfx.spawn_explosion(global_position, 1.35, Color(0.42, 0.88, 1.0), false)
 
 func rng_cor_y(i: int) -> float:
 	return float((i % 3) - 1) * 0.14

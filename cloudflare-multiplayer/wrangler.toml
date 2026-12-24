@@ -1,0 +1,16 @@
+name = "omega-squadrons-mp"
+main = "src/worker.js"
+compatibility_date = "2026-01-01"
+
+# GDPR / DSGVO: disable server-side logs, metrics and request tracing.
+[observability]
+enabled = false
+
+[[durable_objects.bindings]]
+name = "ASSAULT_ROOMS"
+class_name = "AssaultServerRoom"
+
+# Required on Cloudflare Workers Free Plan; runtime code NEVER writes to SQLite (100% RAM-only).
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["AssaultServerRoom"]

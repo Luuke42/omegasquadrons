@@ -1,22 +1,19 @@
 #!/usr/bin/env python3
 """
-Build 7 Film-Reference AAA Orbital Capital Ships & Death Star Assets for Omega Squadrons v0.24.0.
+Build 7 True Film-Miniature Accuracy Orbital Capital Ships & Death Star Kit Assets
+for Omega Squadrons (v0.24.1 Film-Reference Rebuild).
 
 Exports packed 2K/1K PBR GLB assets (glTF 2.0, Y-up, standard starship nose toward -Z):
-  1. assets/env/ds_exhaust_port_aaa.glb   (~12-16k tris, Ep IV Thermal Exhaust Port & Trench Terminus)
-  2. assets/env/ds_trench_greeble_aaa.glb (~3.5-5k tris, unit 1x1x1m modular ILM trench greeble cluster)
-  3. assets/env/ds_catwalk_truss_aaa.glb  (~2.5-3.5k tris, 96m beveled skeletal Imperial girder bridge)
-  4. assets/env/mc80_liberty_aaa.glb      (~26-32k tris, Ep VI Mon Calamari MC80 Liberty, nose -Z)
-  5. assets/env/interdictor_aaa.glb       (~28-34k tris, Rebels Immobilizer 418 w/ Sub_Bridge & Sub_GravWell_1..4, nose -Z)
-  6. assets/env/supremacy_mega_aaa.glb    (~38-48k tris, Ep VIII First Order Supremacy flying-wing, nose -Z)
-  7. assets/env/vong_worldship_aaa.glb    (~32-40k tris, NJO Yuuzhan Vong Koros-Strohna Worldship, nose -Z)
+  1. assets/env/ds_exhaust_port_aaa.glb   (12k-20k tris, <=3.5 MB, Ep IV ILM Trench Terminus & Deep Bore)
+  2. assets/env/ds_trench_greeble_aaa.glb (3.5k-5.5k tris, <=1.5 MB, strictly inside [-0.5, +0.5]^3)
+  3. assets/env/ds_catwalk_truss_aaa.glb  (4k-6k tris, <=1.5 MB, 96.0m heavy Imperial overhead span)
+  4. assets/env/mc80_liberty_aaa.glb      (28k-38k tris, <=4.0 MB, Ep VI Mon Calamari Liberty, nose -Z)
+  5. assets/env/interdictor_aaa.glb       (28k-36k tris, <=4.5 MB, 6 exact nodes: Interdictor_Hull, Sub_Bridge, Sub_GravWell_1..4)
+  6. assets/env/supremacy_mega_aaa.glb    (32k-44k tris, <=6.5 MB, Ep VIII razor-thin 560m Supremacy, nose -Z)
+  7. assets/env/vong_worldship_aaa.glb    (30k-40k tris, <=3.5 MB, NJO Yuuzhan Vong Yorik-Coral Worldship, nose -Z)
 
-Also re-imports every exported GLB and renders a 12-panel (4x3) high-resolution EEVEE studio
-verification contact sheet showing all 7 GLBs (bow, aft, ventral & detail angles).
-
-Usage:
-  blender --background --python tools/build_orbital_flagships_v0240.py -- \
-    [--out-root <repo>] [--sheet-out <png>] [--only <csv>] [--skip-render]
+Re-imports every exported GLB fresh into Blender 5.3 EEVEE (AgX, dark space-navy backdrop)
+and renders a 12-panel (4x3) verification contact sheet.
 
 Strictly 7-bit ASCII. Requires Blender 5.3+ (bundled numpy & PIL).
 """
@@ -39,7 +36,7 @@ DEFAULT_SHEET_OUT = (
     r"C:\Users\roese\.t3\userdata\providers\antigravity"
     r"\ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32"
     r"\antigravity-acp\brain\1624bad6-6093-48a3-95bd-f34d4973df33"
-    r"\scratch\v0240_orbital_flagships_sheet.png"
+    r"\scratch\v0241_orbital_flagships_sheet.png"
 )
 
 ALL_ASSETS = [
@@ -184,13 +181,13 @@ def _height_to_normal(height_map, strength=3.4):
     return np.clip(rgb * 255.0, 0, 255).astype(np.uint8)
 
 
-def _save_jpg(arr_u8, path, quality=88):
+def _save_jpg(arr_u8, path, quality=85):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     Image.fromarray(arr_u8, mode="RGB").save(path, format="JPEG", quality=quality, optimize=True)
 
 
-def _build_aztek_grid(size, seed=1977, row_range=(64, 148), col_range=(72, 180), hatch_prob=0.28, micro_grid=True):
-    """Generates ILM-style multi-layered Aztek starship hull paneling."""
+def _build_aztek_grid(size, seed=1977, row_range=(48, 128), col_range=(56, 156), hatch_prob=0.34, micro_grid=True):
+    """Generates ILM-style multi-layered Aztek starship hull paneling with subtle tone contrast."""
     S = size
     rng = np.random.default_rng(seed)
     seam = np.zeros((S, S), dtype=np.float32)
@@ -212,9 +209,9 @@ def _build_aztek_grid(size, seed=1977, row_range=(64, 148), col_range=(72, 180),
         y0, y1 = y_cuts[iy], y_cuts[iy + 1]
         seam[y0 : min(S, y0 + sw), :] = 1.0
         if y0 + sw * 2 < S:
-            bevel[y0 + sw : min(S, y0 + sw * 2), :] += 0.52
+            bevel[y0 + sw : min(S, y0 + sw * 2), :] += 0.48
         if y0 - sw >= 0:
-            bevel[y0 - sw : y0, :] -= 0.28
+            bevel[y0 - sw : y0, :] -= 0.25
 
         brng = np.random.default_rng(seed + 1300 + iy * 41)
         x_cuts = [0]
@@ -228,45 +225,42 @@ def _build_aztek_grid(size, seed=1977, row_range=(64, 148), col_range=(72, 180),
         for ix in range(len(x_cuts) - 1):
             x0, x1 = x_cuts[ix], x_cuts[ix + 1]
             pw, ph = x1 - x0, y1 - y0
-            # Multi-tone Aztek variation (distinct light/mid/dark plates)
-            tone_cat = brng.choice([-0.11, -0.055, 0.0, 0.045, 0.095], p=[0.14, 0.24, 0.28, 0.22, 0.12])
-            pv = float(tone_cat + brng.uniform(-0.025, 0.025))
+            tone_cat = brng.choice([-0.10, -0.05, 0.0, 0.045, 0.085], p=[0.14, 0.24, 0.28, 0.22, 0.12])
+            pv = float(tone_cat + brng.uniform(-0.022, 0.022))
             pvar[y0:y1, x0:x1] = pv
-            pheight[y0:y1, x0:x1] = pv * 2.2
+            pheight[y0:y1, x0:x1] = pv * 2.0
 
             seam[y0:y1, x0 : min(S, x0 + sw)] = np.maximum(seam[y0:y1, x0 : min(S, x0 + sw)], 0.94)
             if x0 + sw * 2 < S:
-                bevel[y0:y1, x0 + sw : min(S, x0 + sw * 2)] += 0.38
+                bevel[y0:y1, x0 + sw : min(S, x0 + sw * 2)] += 0.36
 
-            # Access hatches & recessed sub-panels
-            if brng.random() < hatch_prob and ph >= 48 and pw >= 56:
-                hy0 = y0 + int(ph * float(brng.uniform(0.18, 0.28)))
-                hy1 = y1 - int(ph * float(brng.uniform(0.18, 0.28)))
-                hx0 = x0 + int(pw * float(brng.uniform(0.16, 0.26)))
-                hx1 = x1 - int(pw * float(brng.uniform(0.16, 0.26)))
-                if hy1 - hy0 >= 14 and hx1 - hx0 >= 16:
-                    delta_h = -0.34 if brng.random() < 0.65 else 0.26
+            if brng.random() < hatch_prob and ph >= 36 and pw >= 44:
+                hy0 = y0 + int(ph * float(brng.uniform(0.16, 0.28)))
+                hy1 = y1 - int(ph * float(brng.uniform(0.16, 0.28)))
+                hx0 = x0 + int(pw * float(brng.uniform(0.14, 0.26)))
+                hx1 = x1 - int(pw * float(brng.uniform(0.14, 0.26)))
+                if hy1 - hy0 >= 12 and hx1 - hx0 >= 14:
+                    delta_h = -0.34 if brng.random() < 0.62 else 0.24
                     pheight[hy0:hy1, hx0:hx1] += delta_h
-                    pvar[hy0:hy1, hx0:hx1] += delta_h * 0.16
+                    pvar[hy0:hy1, hx0:hx1] += delta_h * 0.14
                     seam[hy0 : hy0 + sw, hx0:hx1] = 1.0
                     seam[max(0, hy1 - sw) : hy1, hx0:hx1] = 1.0
                     seam[hy0:hy1, hx0 : hx0 + sw] = 1.0
                     seam[hy0:hy1, max(0, hx1 - sw) : hx1] = 1.0
 
-            # Corner fastener bolts
-            if ph >= 44 and pw >= 48:
+            if ph >= 38 and pw >= 42:
                 pad = max(4, sw * 3)
                 for ry in (y0 + pad, max(y0, y1 - pad - sw)):
                     for rx in (x0 + pad, max(x0, x1 - pad - sw)):
                         rivet[ry : min(S, ry + sw), rx : min(S, rx + sw)] = 1.0
 
     if micro_grid:
-        step = max(24, S // 32)
+        step = max(20, S // 36)
         yy = np.arange(S)
         xx = np.arange(S)
         mg_y = ((yy % step) == 0).astype(np.float32)[:, None]
         mg_x = ((xx % step) == 0).astype(np.float32)[None, :]
-        seam = np.maximum(seam, np.maximum(mg_y, mg_x) * 0.32)
+        seam = np.maximum(seam, np.maximum(mg_y, mg_x) * 0.30)
 
     return seam, bevel, pvar, pheight, rivet
 
@@ -274,270 +268,263 @@ def _build_aztek_grid(size, seed=1977, row_range=(64, 148), col_range=(72, 180),
 def gen_imperial_armor_set(
     tex_dir,
     prefix,
-    size=2048,
-    base_rgb=(0.66, 0.69, 0.72),
-    grime_rgb=(0.24, 0.26, 0.28),
-    metallic_base=0.38,
-    rough_base=0.52,
+    size=1024,
+    base_rgb=(0.60, 0.63, 0.65),
+    grime_rgb=(0.20, 0.21, 0.22),
+    metallic_base=0.26,
+    rough_base=0.62,
     seed=1977,
-    row_range=(56, 136),
-    col_range=(68, 172),
-    grime_amt=0.22,
-    quality=86,
+    row_range=(48, 118),
+    col_range=(56, 148),
+    grime_amt=0.26,
+    quality=84,
 ):
     seam, bevel, pvar, pheight, rivet = _build_aztek_grid(
-        size, seed=seed, row_range=row_range, col_range=col_range, hatch_prob=0.32, micro_grid=True
+        size, seed=seed, row_range=row_range, col_range=col_range, hatch_prob=0.35, micro_grid=True
     )
     fbm1 = _fbm_tileable(size, 6, 5, seed=seed + 17)
     fbm2 = _fbm_tileable(size, 32, 3, seed=seed + 53)
-    # Subtle longitudinal exhaust/space weathering streaks
     st_small = _fbm_tileable(size // 4, 16, 4, seed=seed + 91)
     st_blur = (np.roll(st_small, -1, axis=0) + st_small + np.roll(st_small, 1, axis=0)) / 3.0
-    st_col = 0.55 * np.mean(st_blur, axis=0, keepdims=True) + 0.45 * st_blur
+    st_col = 0.58 * np.mean(st_blur, axis=0, keepdims=True) + 0.42 * st_blur
     streaks = np.asarray(
         Image.fromarray(np.clip(st_col * 255.0, 0, 255).astype(np.uint8), mode="L").resize((size, size), Image.BILINEAR),
         dtype=np.float32,
     ) / 255.0
 
-    grime = np.clip((fbm1 * 0.52 + streaks * 0.48 - 0.38) * 1.45, 0.0, 1.0)
+    # Extra soot/grime pooling near panel seams like real ILM airbrushed studio miniatures
+    seam_blur = (
+        np.roll(seam, -2, axis=0) + np.roll(seam, 2, axis=0)
+        + np.roll(seam, -2, axis=1) + np.roll(seam, 2, axis=1)
+        + seam
+    ) * 0.2
+    grime = np.clip((fbm1 * 0.46 + streaks * 0.44 + seam_blur * 0.28 - 0.34) * 1.45, 0.0, 1.0)
     base = np.array(base_rgb, dtype=np.float32)[None, None, :]
     gcol = np.array(grime_rgb, dtype=np.float32)[None, None, :]
 
-    alb = base * (1.0 + pvar[..., None] * 1.15 + (fbm2[..., None] - 0.5) * 0.09)
-    alb *= (1.0 - seam[..., None] * 0.44) * (1.0 - rivet[..., None] * 0.28)
-    alb += bevel[..., None] * 0.068
+    alb = base * (1.0 + pvar[..., None] * 1.10 + (fbm2[..., None] - 0.5) * 0.09)
+    alb *= (1.0 - seam[..., None] * 0.48) * (1.0 - rivet[..., None] * 0.26)
+    alb += bevel[..., None] * 0.055
     alb = alb * (1.0 - grime[..., None] * grime_amt) + gcol * (grime[..., None] * grime_amt)
 
-    hmap = pheight * 0.42 - seam * 0.78 - rivet * 0.38 + bevel * 0.28 + (fbm2 - 0.5) * 0.14
-    nrm = _height_to_normal(hmap, strength=3.6)
+    hmap = pheight * 0.44 - seam * 0.82 - rivet * 0.38 + bevel * 0.28 + (fbm2 - 0.5) * 0.14
+    nrm = _height_to_normal(hmap, strength=3.8)
 
-    ao = np.clip(1.0 - seam * 0.48 - rivet * 0.22 - grime * 0.16, 0.34, 1.0)
-    rough = np.clip(rough_base + (fbm1 - 0.5) * 0.16 + grime * 0.18 + seam * 0.14 - pvar * 0.42 - bevel * 0.10, 0.20, 0.90)
-    metal = np.clip(metallic_base + pvar * 0.32 - grime * 0.16 - seam * 0.14 + bevel * 0.08, 0.08, 0.92)
+    ao = np.clip(1.0 - seam * 0.52 - rivet * 0.24 - grime * 0.18, 0.30, 1.0)
+    rough = np.clip(rough_base + (fbm1 - 0.5) * 0.14 + grime * 0.18 + seam * 0.14 - pvar * 0.32 - bevel * 0.08, 0.24, 0.92)
+    metal = np.clip(metallic_base + pvar * 0.22 - grime * 0.14 - seam * 0.12 + bevel * 0.06, 0.06, 0.88)
     orm = np.stack([ao, rough, metal], axis=-1)
 
     p_alb = os.path.join(tex_dir, f"{prefix}_alb.jpg")
     p_nrm = os.path.join(tex_dir, f"{prefix}_nrm.jpg")
     p_orm = os.path.join(tex_dir, f"{prefix}_orm.jpg")
-    _save_jpg(np.clip(alb * 255.0, 8, 242).astype(np.uint8), p_alb, quality)
+    _save_jpg(np.clip(alb * 255.0, 6, 240).astype(np.uint8), p_alb, quality)
     _save_jpg(nrm, p_nrm, quality)
-    _save_jpg(np.clip(orm * 255.0, 0, 255).astype(np.uint8), p_orm, max(82, quality - 2))
+    _save_jpg(np.clip(orm * 255.0, 0, 255).astype(np.uint8), p_orm, max(80, quality - 2))
     return p_alb, p_nrm, p_orm
 
 
-def gen_trench_city_window_set(
+def gen_pinpoint_window_set(
     tex_dir,
     prefix,
-    size=2048,
+    size=1024,
     base_rgb=(0.14, 0.16, 0.19),
-    win_col_a=(0.86, 0.94, 1.00),
-    win_col_b=(0.56, 0.84, 1.00),
-    win_col_c=(1.00, 0.82, 0.52),
-    density=0.52,
-    city_grid=False,
+    win_col_a=(0.94, 0.97, 1.00),
+    win_col_b=(0.76, 0.89, 1.00),
+    win_col_c=(1.00, 0.88, 0.66),
+    density=0.58,
+    micro_city=False,
     seed=2017,
-    quality=86,
+    quality=84,
 ):
-    """Generates dark steel industrial trench / megacity plating + crisp 2K emissive window grids."""
+    """
+    Film-accurate fiber-optic pinpoint starship deck windows / Supremacy micro-cityscape.
+    Produces crisp 1-3px pinpoint light clusters in recessed mechanical rows -- ZERO neon grids!
+    """
     S = size
     seam, bevel, pvar, pheight, rivet = _build_aztek_grid(
-        S, seed=seed, row_range=(40, 96), col_range=(48, 128), hatch_prob=0.26, micro_grid=True
+        S, seed=seed, row_range=(34, 84), col_range=(40, 108), hatch_prob=0.30, micro_grid=True
     )
     fbm1 = _fbm_tileable(S, 10, 4, seed=seed + 23)
     base = np.array(base_rgb, dtype=np.float32)[None, None, :]
-    alb = base * (1.0 + pvar[..., None] * 0.9 + (fbm1[..., None] - 0.5) * 0.16)
-    alb *= (1.0 - seam[..., None] * 0.45)
-    alb += bevel[..., None] * 0.055
+    alb = base * (1.0 + pvar[..., None] * 0.85 + (fbm1[..., None] - 0.5) * 0.14)
+    alb *= (1.0 - seam[..., None] * 0.48)
+    alb += bevel[..., None] * 0.045
 
     emi = np.zeros((S, S, 3), dtype=np.float32)
     win_mask = np.zeros((S, S), dtype=np.float32)
     rng = np.random.default_rng(seed + 777)
 
-    # Dense horizontal strips of architectural starship/megacity windows
-    row_step = max(12, S // (76 if not city_grid else 64))
-    win_h = max(3, S // (420 if not city_grid else 290))
+    # Crisp horizontal miniature deck rows of tiny pinpoint windows (fiber-optic film look!)
+    row_step = max(8, S // (96 if not micro_city else 112))
+    win_h = max(2, S // (460 if not micro_city else 520))
+    win_w_base = max(2, S // (380 if not micro_city else 460))
+
     for ry in range(row_step // 2, S - row_step // 2, row_step):
         if rng.random() > density:
             continue
-        num_seg = int(rng.integers(6, 18 if city_grid else 14))
-        for _ in range(num_seg):
-            x0 = int(rng.integers(0, S - 32))
-            seg_len = int(rng.integers(S // 36, S // 8))
-            x1 = min(S - 2, x0 + seg_len)
-            sub_step = max(5, S // (220 if not city_grid else 170))
+        num_clusters = int(rng.integers(6, 18 if micro_city else 13))
+        for _ in range(num_clusters):
+            x0 = int(rng.integers(4, S - 24))
+            seg_len = int(rng.integers(S // 40, S // 10))
+            x1 = min(S - 3, x0 + seg_len)
+            sub_step = max(win_w_base + 2, S // (240 if not micro_city else 300))
             pick = rng.random()
-            if pick < 0.58:
+            if pick < 0.64:
                 col = np.array(win_col_a, dtype=np.float32)
-            elif pick < 0.90:
+            elif pick < 0.88:
                 col = np.array(win_col_b, dtype=np.float32)
             else:
                 col = np.array(win_col_c, dtype=np.float32)
             for wx in range(x0, x1 - sub_step, sub_step):
-                if rng.random() < (0.80 if city_grid else 0.72):
-                    bri = float(rng.uniform(0.62, 1.0))
-                    w_w = max(3, sub_step - max(1, sub_step // 4))
+                if rng.random() < (0.68 if micro_city else 0.62):
+                    bri = float(rng.uniform(0.50, 1.0))
+                    w_w = win_w_base if rng.random() < 0.68 else win_w_base + 1
                     emi[ry : min(S, ry + win_h), wx : min(S, wx + w_w)] = col * bri
                     win_mask[ry : min(S, ry + win_h), wx : min(S, wx + w_w)] = 1.0
-        if rng.random() < (0.55 if city_grid else 0.35) and ry + win_h * 3 < S:
-            ry2 = ry + win_h * 2 + 1
-            x0 = int(rng.integers(0, S - 64))
-            x1 = min(S - 2, x0 + int(rng.integers(S // 20, S // 7)))
-            sub_step = max(5, S // 190)
-            col = np.array(win_col_a, dtype=np.float32)
-            for wx in range(x0, x1 - sub_step, sub_step):
-                if rng.random() < 0.72:
-                    bri = float(rng.uniform(0.55, 0.98))
-                    w_w = max(3, sub_step - max(1, sub_step // 4))
-                    emi[ry2 : min(S, ry2 + win_h), wx : min(S, wx + w_w)] = col * bri
-                    win_mask[ry2 : min(S, ry2 + win_h), wx : min(S, wx + w_w)] = 1.0
 
-    # Vertical glowing elevator/reactor light shafts + megacity glowing avenue grids for Supremacy
-    num_v = max(24, S // (32 if city_grid else 64))
-    for _ in range(num_v):
-        vx = int(rng.integers(8, S - 8))
-        vy0 = int(rng.integers(0, S - S // 6))
-        vy1 = min(S - 2, vy0 + int(rng.integers(S // 24, S // 6)))
-        vw = max(3, S // (320 if city_grid else 512))
-        col = np.array(win_col_b if rng.random() < 0.65 else win_col_a, dtype=np.float32) * float(rng.uniform(0.6, 1.0))
-        emi[vy0:vy1, vx : min(S, vx + vw)] = np.maximum(emi[vy0:vy1, vx : min(S, vx + vw)], col)
-        win_mask[vy0:vy1, vx : min(S, vx + vw)] = 1.0
+    if micro_city:
+        # Scattered orbital metropolis pinpoint clusters (tiny starlight-scale city blocks, ZERO lines!)
+        for _ in range(135):
+            px0 = int(rng.integers(12, S - 78))
+            py0 = int(rng.integers(12, S - 58))
+            pw = int(rng.integers(22, 74))
+            ph = int(rng.integers(14, 48))
+            step_x = int(rng.integers(6, 10))
+            step_y = int(rng.integers(6, 10))
+            col = np.array(win_col_a if rng.random() < 0.68 else win_col_b, dtype=np.float32)
+            for gy in range(py0, min(S - 4, py0 + ph), step_y):
+                for gx in range(px0, min(S - 4, px0 + pw), step_x):
+                    if rng.random() < 0.58:
+                        bri = float(rng.uniform(0.45, 1.0))
+                        emi[gy : gy + 3, gx : gx + 4] = np.maximum(emi[gy : gy + 3, gx : gx + 4], col * bri)
+                        win_mask[gy : gy + 3, gx : gx + 4] = 1.0
 
-    if city_grid:
-        # Illuminated megacity canyon avenues & plaza light clusters (crisp at orbital distance!)
-        for _ in range(42):
-            px0 = int(rng.integers(16, S - 128))
-            py0 = int(rng.integers(16, S - 96))
-            pw = int(rng.integers(32, 110))
-            ph = int(rng.integers(20, 72))
-            col = np.array(win_col_b if rng.random() < 0.55 else win_col_a, dtype=np.float32)
-            for gy in range(py0, min(S - 4, py0 + ph), 12):
-                for gx in range(px0, min(S - 4, px0 + pw), 14):
-                    if rng.random() < 0.78:
-                        bri = float(rng.uniform(0.60, 1.0))
-                        emi[gy : gy + 5, gx : gx + 9] = np.maximum(emi[gy : gy + 5, gx : gx + 9], col * bri)
-                        win_mask[gy : gy + 5, gx : gx + 9] = 1.0
-
-    alb = alb * (1.0 - win_mask[..., None] * 0.45) + emi * 0.55
-    hmap = pheight * 0.38 - seam * 0.72 - win_mask * 0.55 + bevel * 0.24
-    nrm = _height_to_normal(hmap, strength=3.4)
-    ao = np.clip(1.0 - seam * 0.44 - win_mask * 0.15, 0.35, 1.0)
-    rough = np.clip(0.42 + (fbm1 - 0.5) * 0.16 + seam * 0.16 - win_mask * 0.28, 0.14, 0.88)
-    metal = np.clip(0.68 - seam * 0.16 - win_mask * 0.50, 0.12, 0.92)
+    alb = alb * (1.0 - win_mask[..., None] * 0.45) + emi * 0.48
+    hmap = pheight * 0.40 - seam * 0.76 - win_mask * 0.42 + bevel * 0.24
+    nrm = _height_to_normal(hmap, strength=3.6)
+    ao = np.clip(1.0 - seam * 0.48 - win_mask * 0.12, 0.32, 1.0)
+    rough = np.clip(0.50 + (fbm1 - 0.5) * 0.14 + seam * 0.14 - win_mask * 0.25, 0.18, 0.88)
+    metal = np.clip(0.52 - seam * 0.14 - win_mask * 0.40, 0.10, 0.82)
     orm = np.stack([ao, rough, metal], axis=-1)
 
     p_alb = os.path.join(tex_dir, f"{prefix}_alb.jpg")
     p_nrm = os.path.join(tex_dir, f"{prefix}_nrm.jpg")
     p_orm = os.path.join(tex_dir, f"{prefix}_orm.jpg")
     p_emi = os.path.join(tex_dir, f"{prefix}_emi.jpg")
-    _save_jpg(np.clip(alb * 255.0, 4, 248).astype(np.uint8), p_alb, quality)
+    _save_jpg(np.clip(alb * 255.0, 4, 245).astype(np.uint8), p_alb, quality)
     _save_jpg(nrm, p_nrm, quality)
-    _save_jpg(np.clip(orm * 255.0, 0, 255).astype(np.uint8), p_orm, max(82, quality - 2))
+    _save_jpg(np.clip(orm * 255.0, 0, 255).astype(np.uint8), p_orm, max(80, quality - 2))
     _save_jpg(np.clip(emi * 255.0, 0, 255).astype(np.uint8), p_emi, quality)
     return p_alb, p_nrm, p_orm, p_emi
 
 
-def gen_moncal_organic_hull_set(tex_dir, prefix, size=2048, base_rgb=(0.68, 0.65, 0.60), seed=1983, quality=86):
-    """Generates mottled organic-industrial Mon Calamari curved armor plating (Episode VI Liberty)."""
+def gen_moncal_silver_ivory_set(tex_dir, prefix, size=2048, base_rgb=(0.74, 0.75, 0.73), seed=1983, quality=85):
+    """
+    Authentic Episode VI ILM Liberty Mon Calamari Cruiser paintwork:
+    Pale silver-ivory / weathered battleship cream-grey mottled organic armor plating.
+    """
     S = size
     fbm_big = _fbm_tileable(S, 5, 5, seed=seed)
     fbm_med = _fbm_tileable(S, 14, 4, seed=seed + 31)
     fbm_fine = _fbm_tileable(S, 48, 3, seed=seed + 67)
     seam, bevel, pvar, pheight, rivet = _build_aztek_grid(
-        S, seed=seed + 101, row_range=(78, 168), col_range=(96, 210), hatch_prob=0.22, micro_grid=False
+        S, seed=seed + 101, row_range=(76, 164), col_range=(92, 204), hatch_prob=0.24, micro_grid=False
     )
 
-    # Curvilinear organic panel bands modulated by smooth wave
     yy, xx = np.mgrid[0:S, 0:S].astype(np.float32) / float(S)
-    wave = np.sin(xx * math.tau * 3.0 + fbm_big * 2.2) * 0.04
-    band = np.sin((yy + wave) * math.tau * 8.0)
-    org_seam = (np.abs(band) < 0.032).astype(np.float32)
-    comb_seam = np.clip(seam * 0.68 + org_seam * 0.58, 0.0, 1.0)
+    wave = np.sin(xx * math.tau * 3.0 + fbm_big * 1.9) * 0.035
+    band = np.sin((yy + wave) * math.tau * 9.0)
+    org_seam = (np.abs(band) < 0.024).astype(np.float32)
+    comb_seam = np.clip(seam * 0.56 + org_seam * 0.48, 0.0, 1.0)
 
-    # Iconic Mon Calamari warm cream-grey + muted oceanic taupe-grey organic mottling
+    # Refined pale cool-warm silver-ivory / battleship grey-cream mottling (NOT muddy beige!)
     base = np.array(base_rgb, dtype=np.float32)[None, None, :]
-    mottle_dark = np.array([base_rgb[0] * 0.68, base_rgb[1] * 0.67, base_rgb[2] * 0.65], dtype=np.float32)[None, None, :]
-    mottle_warm = np.array([base_rgb[0] * 1.08, base_rgb[1] * 1.03, base_rgb[2] * 0.94], dtype=np.float32)[None, None, :]
+    mottle_cool = np.array([base_rgb[0] * 0.74, base_rgb[1] * 0.77, base_rgb[2] * 0.80], dtype=np.float32)[None, None, :]
+    mottle_ivory = np.array([base_rgb[0] * 1.07, base_rgb[1] * 1.06, base_rgb[2] * 1.02], dtype=np.float32)[None, None, :]
 
-    m_mask = np.clip((fbm_big * 0.65 + fbm_med * 0.35 - 0.36) * 2.1, 0.0, 1.0)
-    w_mask = np.clip((fbm_med - 0.52) * 2.4, 0.0, 1.0)
-    alb = base * (1.0 - m_mask[..., None] * 0.55) + mottle_dark * (m_mask[..., None] * 0.55)
-    alb = alb * (1.0 - w_mask[..., None] * 0.28) + mottle_warm * (w_mask[..., None] * 0.28)
-    alb *= (1.0 + pvar[..., None] * 0.58 + (fbm_fine[..., None] - 0.5) * 0.08)
-    alb *= (1.0 - comb_seam[..., None] * 0.38)
-    alb += bevel[..., None] * 0.042
+    m_mask = np.clip((fbm_big * 0.62 + fbm_med * 0.38 - 0.40) * 2.0, 0.0, 1.0)
+    w_mask = np.clip((fbm_med - 0.54) * 2.2, 0.0, 1.0)
+    alb = base * (1.0 - m_mask[..., None] * 0.42) + mottle_cool * (m_mask[..., None] * 0.42)
+    alb = alb * (1.0 - w_mask[..., None] * 0.24) + mottle_ivory * (w_mask[..., None] * 0.24)
+    alb *= (1.0 + pvar[..., None] * 0.48 + (fbm_fine[..., None] - 0.5) * 0.07)
+    alb *= (1.0 - comb_seam[..., None] * 0.34)
+    alb += bevel[..., None] * 0.036
 
-    hmap = pheight * 0.28 - comb_seam * 0.64 + (fbm_med - 0.5) * 0.22 + (fbm_fine - 0.5) * 0.12
-    nrm = _height_to_normal(hmap, strength=3.0)
-    ao = np.clip(1.0 - comb_seam * 0.42 - m_mask * 0.14, 0.40, 1.0)
-    rough = np.clip(0.46 + m_mask * 0.18 + comb_seam * 0.14 + (fbm_fine - 0.5) * 0.12, 0.28, 0.84)
-    metal = np.clip(0.28 + (1.0 - m_mask) * 0.14 - comb_seam * 0.12, 0.10, 0.52)
+    hmap = pheight * 0.26 - comb_seam * 0.58 + (fbm_med - 0.5) * 0.16 + (fbm_fine - 0.5) * 0.10
+    nrm = _height_to_normal(hmap, strength=2.8)
+    ao = np.clip(1.0 - comb_seam * 0.38 - m_mask * 0.10, 0.44, 1.0)
+    rough = np.clip(0.52 + m_mask * 0.14 + comb_seam * 0.12 + (fbm_fine - 0.5) * 0.10, 0.32, 0.84)
+    metal = np.clip(0.24 + (1.0 - m_mask) * 0.10 - comb_seam * 0.10, 0.08, 0.44)
     orm = np.stack([ao, rough, metal], axis=-1)
 
     p_alb = os.path.join(tex_dir, f"{prefix}_alb.jpg")
     p_nrm = os.path.join(tex_dir, f"{prefix}_nrm.jpg")
     p_orm = os.path.join(tex_dir, f"{prefix}_orm.jpg")
-    _save_jpg(np.clip(alb * 255.0, 14, 240).astype(np.uint8), p_alb, quality)
+    _save_jpg(np.clip(alb * 255.0, 14, 242).astype(np.uint8), p_alb, quality)
     _save_jpg(nrm, p_nrm, quality)
-    _save_jpg(np.clip(orm * 255.0, 0, 255).astype(np.uint8), p_orm, max(82, quality - 2))
+    _save_jpg(np.clip(orm * 255.0, 0, 255).astype(np.uint8), p_orm, max(80, quality - 2))
     return p_alb, p_nrm, p_orm
 
 
-def gen_vong_coral_set(tex_dir, prefix, size=2048, is_chitin=False, seed=2500, quality=86):
-    """Generates organic pitted Yorik-coral bio-rock or calcified bone-chitin exoskeleton PBR textures."""
+def gen_vong_coral_set(tex_dir, prefix, size=2048, is_bone=False, seed=2500, quality=84):
+    """
+    Ancient fossilized bone-ash / volcanic-charcoal / dark-umber Yorik-coral bio-rock PBR.
+    Menacing gothic asteroid-coral palette -- NO cartoon orange or bright tan!
+    """
     S = size
     f1 = _fbm_tileable(S, 6, 5, seed=seed)
-    f2 = _fbm_tileable(S, 18, 4, seed=seed + 37)
+    f2 = _fbm_tileable(S, 20, 4, seed=seed + 37)
     r1 = _ridged_tileable(S, 8, 5, seed=seed + 79)
-    r2 = _ridged_tileable(S, 24, 4, seed=seed + 113)
+    r2 = _ridged_tileable(S, 26, 4, seed=seed + 113)
     yy, xx = np.mgrid[0:S, 0:S].astype(np.float32) / float(S)
-    # Organic longitudinal fibrous bone/coral striations
-    fibers = 0.5 + 0.5 * np.sin((xx * 28.0 + f1 * 2.8) * math.tau)
-    pores = np.clip((f2 * 0.6 + (1.0 - r2) * 0.4 - 0.60) * 3.8, 0.0, 1.0)
+    fibers = 0.5 + 0.5 * np.sin((xx * 26.0 + f1 * 3.1) * math.tau)
+    pores = np.clip((f2 * 0.58 + (1.0 - r2) * 0.42 - 0.58) * 4.0, 0.0, 1.0)
 
-    if is_chitin:
-        # Calcified bone-ochre / warm ivory-umber skeletal chitin
-        c_hi = np.array([0.66, 0.56, 0.42], dtype=np.float32)[None, None, :]
-        c_mid = np.array([0.44, 0.34, 0.25], dtype=np.float32)[None, None, :]
-        c_crev = np.array([0.18, 0.12, 0.09], dtype=np.float32)[None, None, :]
-        t = np.clip(r1 * 0.58 + fibers * 0.28 + f1 * 0.14, 0.0, 1.0)
+    if is_bone:
+        # Weathered fossilized bone-ash / pale stone-ivory skeletal coral ribs
+        c_hi = np.array([0.48, 0.45, 0.40], dtype=np.float32)[None, None, :]
+        c_mid = np.array([0.28, 0.25, 0.22], dtype=np.float32)[None, None, :]
+        c_crev = np.array([0.09, 0.08, 0.08], dtype=np.float32)[None, None, :]
+        t = np.clip(r1 * 0.56 + fibers * 0.28 + f1 * 0.16, 0.0, 1.0)
         alb = c_mid * (1.0 - t[..., None]) + c_hi * t[..., None]
-        alb = alb * (1.0 - pores[..., None] * 0.65) + c_crev * (pores[..., None] * 0.65)
-        hmap = r1 * 0.62 + fibers * 0.26 - pores * 0.68 + (f2 - 0.5) * 0.18
-        nrm = _height_to_normal(hmap, strength=4.2)
-        ao = np.clip(1.0 - pores * 0.52 - (1.0 - r1) * 0.26, 0.28, 1.0)
-        rough = np.clip(0.42 + pores * 0.36 + (1.0 - r1) * 0.18, 0.26, 0.92)
-        metal = np.clip(0.14 + r1 * 0.10 - pores * 0.10, 0.04, 0.28)
+        alb = alb * (1.0 - pores[..., None] * 0.72) + c_crev * (pores[..., None] * 0.72)
+        hmap = r1 * 0.65 + fibers * 0.26 - pores * 0.74 + (f2 - 0.5) * 0.20
+        nrm = _height_to_normal(hmap, strength=4.6)
+        ao = np.clip(1.0 - pores * 0.56 - (1.0 - r1) * 0.30, 0.22, 1.0)
+        rough = np.clip(0.56 + pores * 0.30 + (1.0 - r1) * 0.16, 0.36, 0.94)
+        metal = np.clip(0.10 + r1 * 0.08 - pores * 0.08, 0.02, 0.22)
     else:
-        # Deep volcanic burnt-umber / obsidian-crimson porous Yorik-coral
-        c_hi = np.array([0.38, 0.20, 0.15], dtype=np.float32)[None, None, :]
-        c_mid = np.array([0.23, 0.13, 0.11], dtype=np.float32)[None, None, :]
-        c_lo = np.array([0.10, 0.07, 0.07], dtype=np.float32)[None, None, :]
-        c_vein = np.array([0.48, 0.24, 0.14], dtype=np.float32)[None, None, :]
-        t = np.clip(r1 * 0.52 + f1 * 0.48, 0.0, 1.0)
+        # Volcanic-charcoal / dark-umber / weathered ash Yorik-coral bio-asteroid rock
+        c_hi = np.array([0.27, 0.22, 0.19], dtype=np.float32)[None, None, :]
+        c_mid = np.array([0.16, 0.13, 0.12], dtype=np.float32)[None, None, :]
+        c_lo = np.array([0.07, 0.06, 0.06], dtype=np.float32)[None, None, :]
+        c_ash = np.array([0.34, 0.31, 0.28], dtype=np.float32)[None, None, :]
+        t = np.clip(r1 * 0.50 + f1 * 0.50, 0.0, 1.0)
         alb = c_lo * (1.0 - t[..., None]) + c_mid * t[..., None]
-        ridge_m = np.clip((r1 - 0.55) * 2.4, 0.0, 1.0)
-        alb = alb * (1.0 - ridge_m[..., None] * 0.65) + c_hi * (ridge_m[..., None] * 0.65)
-        vein_m = np.clip((r2 * fibers - 0.55) * 2.5, 0.0, 1.0)
-        alb = alb * (1.0 - vein_m[..., None] * 0.35) + c_vein * (vein_m[..., None] * 0.35)
-        alb *= (1.0 - pores[..., None] * 0.55)
-        hmap = r1 * 0.68 + r2 * 0.32 + fibers * 0.18 - pores * 0.85
-        nrm = _height_to_normal(hmap, strength=4.8)
-        ao = np.clip(1.0 - pores * 0.58 - (1.0 - r1) * 0.30, 0.24, 1.0)
-        rough = np.clip(0.58 + pores * 0.28 + (1.0 - r1) * 0.16, 0.36, 0.94)
-        metal = np.clip(0.10 + ridge_m * 0.12 - pores * 0.08, 0.02, 0.26)
+        ridge_m = np.clip((r1 - 0.54) * 2.5, 0.0, 1.0)
+        alb = alb * (1.0 - ridge_m[..., None] * 0.62) + c_hi * (ridge_m[..., None] * 0.62)
+        ash_m = np.clip((r2 * fibers - 0.60) * 2.8, 0.0, 1.0)
+        alb = alb * (1.0 - ash_m[..., None] * 0.38) + c_ash * (ash_m[..., None] * 0.38)
+        alb *= (1.0 - pores[..., None] * 0.62)
+        hmap = r1 * 0.72 + r2 * 0.34 + fibers * 0.18 - pores * 0.88
+        nrm = _height_to_normal(hmap, strength=5.2)
+        ao = np.clip(1.0 - pores * 0.60 - (1.0 - r1) * 0.32, 0.20, 1.0)
+        rough = np.clip(0.66 + pores * 0.24 + (1.0 - r1) * 0.14, 0.44, 0.96)
+        metal = np.clip(0.08 + ridge_m * 0.08 - pores * 0.06, 0.02, 0.20)
 
     orm = np.stack([ao, rough, metal], axis=-1)
     p_alb = os.path.join(tex_dir, f"{prefix}_alb.jpg")
     p_nrm = os.path.join(tex_dir, f"{prefix}_nrm.jpg")
     p_orm = os.path.join(tex_dir, f"{prefix}_orm.jpg")
-    _save_jpg(np.clip(alb * 255.0, 4, 240).astype(np.uint8), p_alb, quality)
+    _save_jpg(np.clip(alb * 255.0, 4, 236).astype(np.uint8), p_alb, quality)
     _save_jpg(nrm, p_nrm, quality)
-    _save_jpg(np.clip(orm * 255.0, 0, 255).astype(np.uint8), p_orm, max(82, quality - 2))
+    _save_jpg(np.clip(orm * 255.0, 0, 255).astype(np.uint8), p_orm, max(80, quality - 2))
     return p_alb, p_nrm, p_orm
 
 
-def gen_emissive_pattern_set(tex_dir, prefix, kind, size=512, quality=88):
-    """Generates rich textured emissive + albedo (+ optional normal/ORM) maps for engines, windows, vents, singularities."""
+def gen_emissive_pattern_set(tex_dir, prefix, kind, size=512, quality=86):
+    """Film-accurate restrained emissive textures for shafts, engines, slits, fissures, and voids."""
     S = size
     yy, xx = np.mgrid[0:S, 0:S].astype(np.float32) / float(S)
     cx, cy = xx - 0.5, yy - 0.5
@@ -547,168 +534,177 @@ def gen_emissive_pattern_set(tex_dir, prefix, kind, size=512, quality=88):
     p_nrm = None
     p_orm = None
 
-    if kind == "ds_port_cyan":
-        # Intense glowing cyan-white thermal exhaust bore with radial plasma grid & radiant center
+    if kind == "ds_shaft_haze":
+        # Restrained eerie dim pale-cyan/blue-white thermal haze deep down the dark exhaust shaft
         n = _fbm_tileable(S, 8, 4, seed=401)
-        rings = 0.5 + 0.5 * np.sin(rad * math.pi * 8.0)
-        spokes = 0.5 + 0.5 * np.cos(ang * 12.0)
-        baffle = np.clip((rings * 0.55 + spokes * 0.45 - 0.68) * 2.6, 0.0, 0.36)
-        core = np.clip(1.22 - rad * 0.55 + (n - 0.5) * 0.14, 0.35, 1.0)
-        glow = np.clip(core * (1.0 - baffle * 0.36), 0.28, 1.0)
+        grill = (np.abs(np.sin(rad * math.pi * 6.0)) < 0.16).astype(np.float32)
+        radial_falloff = np.exp(-(rad * rad) * 2.2)
+        glow = np.clip(radial_falloff * (0.58 + 0.34 * n) * (1.0 - grill * 0.48), 0.0, 0.85)
         emi = np.stack([
-            np.clip(glow * 0.36 + (glow ** 3) * 0.62, 0.0, 1.0),
-            np.clip(glow * 0.90 + (glow ** 2) * 0.14, 0.0, 1.0),
-            np.clip(glow * 1.08, 0.0, 1.0),
+            np.clip(glow * 0.38, 0.0, 1.0),
+            np.clip(glow * 0.78, 0.0, 1.0),
+            np.clip(glow * 0.96, 0.0, 1.0),
         ], axis=-1)
-        alb = emi * 0.85 + 0.12
-    elif kind == "red_strobe":
-        n = _fbm_tileable(S, 6, 3, seed=419)
-        louver = (np.sin(yy * math.tau * 10.0) > -0.35).astype(np.float32)
-        glow = (0.68 + 0.32 * n) * (0.45 + 0.55 * louver)
-        emi = np.stack([np.clip(glow * 1.05, 0, 1), np.clip(glow * 0.10, 0, 1), np.clip(glow * 0.05, 0, 1)], axis=-1)
-        alb = np.stack([0.42 + glow * 0.5, 0.05 + glow * 0.06, 0.04 + glow * 0.04], axis=-1)
-    elif kind == "ds_slit_win":
-        # Warm-white / pale-amber Imperial control room slits
+        alb = np.full((S, S, 3), (0.04, 0.05, 0.06), dtype=np.float32) + emi * 0.35
+    elif kind == "ds_pinpoint_slits":
+        # Dark recessed Death Star control gallery & micro status pinpoints (aligned cleanly at v=0 too!)
         rng = np.random.default_rng(433)
         emi = np.zeros((S, S, 3), dtype=np.float32)
-        alb = np.full((S, S, 3), (0.08, 0.09, 0.10), dtype=np.float32)
-        for ry in range(18, S - 18, 36):
-            for rx in range(14, S - 28, 26):
-                if rng.random() < 0.76:
+        alb = np.full((S, S, 3), (0.06, 0.07, 0.08), dtype=np.float32)
+        for ry in range(0, S, 18):
+            for rx in range(6, S - 12, 16):
+                if rng.random() < 0.64:
                     bri = float(rng.uniform(0.55, 1.0))
-                    c = np.array([1.0, 0.94, 0.82], dtype=np.float32) if rng.random() < 0.7 else np.array([0.82, 0.92, 1.0], dtype=np.float32)
-                    emi[ry : ry + 10, rx : rx + 16] = c * bri
-                    alb[ry : ry + 10, rx : rx + 16] = c * 0.8
-    elif kind == "mc80_amber_win":
-        # Iconic Mon Calamari curved warm-amber viewport ribbons
+                    pick = rng.random()
+                    if pick < 0.66:
+                        c = np.array([0.98, 0.97, 0.92], dtype=np.float32)
+                    elif pick < 0.92:
+                        c = np.array([1.00, 0.84, 0.52], dtype=np.float32)
+                    else:
+                        c = np.array([0.78, 0.92, 1.00], dtype=np.float32)
+                    emi[ry : min(S, ry + 5), rx : min(S, rx + 8)] = c * bri
+                    alb[ry : min(S, ry + 5), rx : min(S, rx + 8)] = c * 0.55
+    elif kind == "mc80_pinpoint_win":
+        # Hundreds of crisp tiny pinpoint warm-white & soft-amber Mon Calamari cabin/bridge window rows!
+        # Tube sweeps run v along hull length (ry) and u around circumference (rx): pack clean micro-dot rows!
         rng = np.random.default_rng(1983)
         emi = np.zeros((S, S, 3), dtype=np.float32)
-        alb = np.full((S, S, 3), (0.14, 0.12, 0.10), dtype=np.float32)
-        for ry in range(14, S - 14, 24):
-            if rng.random() < 0.25:
+        alb = np.full((S, S, 3), (0.07, 0.08, 0.09), dtype=np.float32)
+        step_y = max(10, S // 86)
+        step_x = max(14, S // 44)
+        wh = max(4, S // 190)
+        ww = max(6, S // 110)
+        for ry in range(2, S - 6, step_y):
+            if rng.random() < 0.16:
                 continue
-            for rx in range(8, S - 16, 14):
-                if rng.random() < 0.82:
-                    bri = float(rng.uniform(0.58, 1.0))
-                    c = np.array([1.00, 0.74, 0.32], dtype=np.float32) if rng.random() < 0.75 else np.array([1.00, 0.88, 0.58], dtype=np.float32)
-                    emi[ry : ry + 9, rx : rx + 9] = c * bri
-                    alb[ry : ry + 9, rx : rx + 9] = c * 0.78
-    elif kind == "mc80_coral_engine":
-        # Coral-orange / amber-gold Mon Calamari plasma engine nozzles
+            for rx in range(2, S - 8, step_x):
+                if rng.random() < 0.72:
+                    bri = float(rng.uniform(0.55, 1.0))
+                    if rng.random() < 0.62:
+                        c = np.array([1.00, 0.96, 0.84], dtype=np.float32)
+                    else:
+                        c = np.array([1.00, 0.80, 0.46], dtype=np.float32)
+                    emi[ry : min(S, ry + wh), rx : min(S, rx + ww)] = c * bri
+                    alb[ry : min(S, ry + wh), rx : min(S, rx + ww)] = c * 0.58
+    elif kind == "mc80_blue_engine":
+        # Authentic Ep VI ROTJ Mon Calamari luminous ice-cyan-blue halo fading to hot pale blue-white core!
         n = _fbm_tileable(S, 8, 4, seed=505)
-        core = np.clip(1.12 - rad * 0.62 + (n - 0.5) * 0.16, 0.15, 1.0)
-        rings = 0.82 + 0.18 * np.sin(rad * math.pi * 6.0)
-        g = np.clip(core * rings, 0.10, 1.0)
+        core = np.clip(1.12 - rad * 0.72 + (n - 0.5) * 0.12, 0.12, 1.0)
+        rings = 0.88 + 0.12 * np.sin(rad * math.pi * 6.0)
+        g = np.clip(core * rings, 0.08, 1.0)
+        # Rich pale ice-cyan outer glow + crisp blue-white hot center (reads unmistakably blue-white under AgX!)
         emi = np.stack([
-            np.clip(g * 1.10, 0, 1),
-            np.clip(g * 0.58 + (g ** 3) * 0.36, 0, 1),
-            np.clip(g * 0.22 + (g ** 4) * 0.42, 0, 1),
+            np.clip(g * 0.16 + (g ** 4) * 0.68, 0, 1),
+            np.clip(g * 0.70 + (g ** 3) * 0.28, 0, 1),
+            np.clip(g * 1.15, 0, 1),
         ], axis=-1)
-        alb = emi * 0.85 + 0.08
+        alb = emi * 0.68 + 0.06
     elif kind == "imp_ion_blue":
-        # Saturated Imperial blue-cyan ion engine core with turbine baffle vanes (rich under AgX!)
+        # Authentic Imperial pale blue-white / rich ice-blue ion thruster core with dark turbine vanes
         n = _fbm_tileable(S, 8, 4, seed=601)
-        vanes = (np.abs(np.sin(ang * 8.0)) < 0.10).astype(np.float32) * (rad > 0.28).astype(np.float32)
-        core = np.clip(1.16 - rad * 0.54 + (n - 0.5) * 0.12, 0.28, 1.0)
-        g = np.clip(core * (1.0 - vanes * 0.42), 0.16, 1.0)
+        vanes = (np.abs(np.sin(ang * 8.0)) < 0.09).astype(np.float32) * (rad > 0.26).astype(np.float32)
+        core = np.clip(1.14 - rad * 0.68 + (n - 0.5) * 0.10, 0.16, 1.0)
+        g = np.clip(core * (1.0 - vanes * 0.54), 0.10, 1.0)
         emi = np.stack([
-            np.clip(g * 0.14 + (g ** 4) * 0.68, 0, 1),
-            np.clip(g * 0.62 + (g ** 3) * 0.36, 0, 1),
-            np.clip(g * 1.12, 0, 1),
+            np.clip(g * 0.12 + (g ** 4) * 0.70, 0, 1),
+            np.clip(g * 0.64 + (g ** 3) * 0.34, 0, 1),
+            np.clip(g * 1.18, 0, 1),
         ], axis=-1)
-        alb = emi * 0.82 + 0.06
-    elif kind == "gravwell_ring":
-        # Recessed electric cyan-violet gravity well projector emitter plating + bold concentric rings
-        n = _fbm_tileable(S, 12, 4, seed=666)
-        ring_a = np.exp(-((yy - 0.25) ** 2) / 0.0042)
-        ring_b = np.exp(-((yy - 0.55) ** 2) / 0.0034)
-        ring_c = np.exp(-((yy - 0.82) ** 2) / 0.0032)
-        merid = (np.abs(np.sin(xx * math.tau * 12.0)) < 0.08).astype(np.float32)
-        ring_g = np.clip((ring_a * 1.0 + ring_b * 0.92 + ring_c * 0.84) * (0.82 + 0.18 * n) * (1.0 - merid * 0.45), 0.0, 1.0)
-        # Electric cyan-violet blend (cyan center + vivid violet-indigo rim)
+        alb = emi * 0.66 + 0.05
+    elif kind == "imp_grav_slit":
+        # Industrial dark-titanium gravity well dome plating with ONLY subtle narrow cool ice-blue emitter slits!
+        n = _fbm_tileable(S, 14, 4, seed=666)
+        # Hair-thin recessed emitter slits (NOT glowing purple balls!)
+        slit_a = np.exp(-((yy - 0.30) ** 2) / 0.00055)
+        slit_b = np.exp(-((yy - 0.62) ** 2) / 0.00045)
+        merid_bar = (np.abs(np.sin(xx * math.tau * 12.0)) < 0.22).astype(np.float32)
+        slit_g = np.clip((slit_a * 0.95 + slit_b * 0.85) * (1.0 - merid_bar * 0.85) * (0.85 + 0.15 * n), 0.0, 1.0)
         emi = np.stack([
-            np.clip(ring_g * 0.48 + (ring_g ** 2) * 0.18, 0, 1),
-            np.clip(ring_g * 0.36 + (ring_g ** 3) * 0.62, 0, 1),
-            np.clip(ring_g * 1.12, 0, 1),
+            np.clip(slit_g * 0.42, 0, 1),
+            np.clip(slit_g * 0.82, 0, 1),
+            np.clip(slit_g * 1.00, 0, 1),
         ], axis=-1)
-        base = np.array([0.46, 0.50, 0.56], dtype=np.float32)[None, None, :] * (0.85 + 0.25 * n[..., None])
-        base *= (1.0 - merid[..., None] * 0.32)
-        alb = base * (1.0 - ring_g[..., None] * 0.65) + emi * 0.85
-        hmap = (1.0 - merid) * 0.35 - ring_g * 0.60 + (n - 0.5) * 0.18
-        nrm = _height_to_normal(hmap, strength=3.5)
+        louver = (np.abs(np.sin(xx * math.tau * 24.0)) < 0.16).astype(np.float32)
+        base = np.array([0.23, 0.26, 0.30], dtype=np.float32)[None, None, :] * (0.86 + 0.22 * n[..., None])
+        base *= (1.0 - louver[..., None] * 0.34)
+        alb = base * (1.0 - slit_g[..., None] * 0.70) + emi * 0.55
+        hmap = (1.0 - louver) * 0.42 - slit_g * 0.75 + (n - 0.5) * 0.16
+        nrm = _height_to_normal(hmap, strength=3.8)
         orm = np.stack([
-            np.clip(1.0 - merid * 0.35 - ring_g * 0.15, 0.4, 1.0),
-            np.clip(0.38 + merid * 0.15 - ring_g * 0.24, 0.14, 0.82),
-            np.clip(0.58 - ring_g * 0.38, 0.12, 0.85),
+            np.clip(1.0 - louver * 0.38 - slit_g * 0.20, 0.34, 1.0),
+            np.clip(0.42 + louver * 0.14 - slit_g * 0.22, 0.18, 0.86),
+            np.clip(0.68 - slit_g * 0.45, 0.16, 0.88),
         ], axis=-1)
         p_nrm = os.path.join(tex_dir, f"{prefix}_nrm.jpg")
         p_orm = os.path.join(tex_dir, f"{prefix}_orm.jpg")
         _save_jpg(nrm, p_nrm, quality)
-        _save_jpg(np.clip(orm * 255.0, 0, 255).astype(np.uint8), p_orm, max(82, quality - 2))
-    elif kind == "fo_crimson":
-        # First Order obsidian anodized armor with crisp crimson-red throne/bridge accent strips
+        _save_jpg(np.clip(orm * 255.0, 0, 255).astype(np.uint8), p_orm, max(80, quality - 2))
+    elif kind == "fo_throne_slit":
+        # Dark obsidian anodized armor with a hair-thin restrained crimson viewport slit centered at v=0 (box center!)
         n = _fbm_tileable(S, 10, 4, seed=808)
-        strip = ((yy > 0.28) & (yy < 0.72)).astype(np.float32)
-        edge = np.exp(-((yy - 0.50) ** 2) / 0.024)
-        g = np.clip(strip * (0.76 + 0.24 * edge) * (0.88 + 0.12 * n), 0.0, 1.0)
-        emi = np.stack([np.clip(g * 1.10, 0, 1), np.clip(g * 0.05, 0, 1), np.clip(g * 0.05, 0, 1)], axis=-1)
-        base = np.array([0.09, 0.095, 0.11], dtype=np.float32)[None, None, :] * (0.88 + 0.22 * n[..., None])
-        alb = base * (1.0 - strip[..., None] * 0.7) + emi * 0.78
-    elif kind == "fo_engine_bank":
-        # Sweeping First Order vivid blue-white hypermatter engine bank with vertical thruster baffles
+        dy0 = np.minimum(yy, 1.0 - yy)
+        slit = np.exp(-(dy0 * dy0) / 0.0028)
+        g = np.clip(slit * (0.85 + 0.15 * n), 0.0, 1.0)
+        emi = np.stack([np.clip(g * 0.96, 0, 1), np.clip(g * 0.06, 0, 1), np.clip(g * 0.06, 0, 1)], axis=-1)
+        base = np.array([0.11, 0.12, 0.14], dtype=np.float32)[None, None, :] * (0.88 + 0.20 * n[..., None])
+        alb = base * (1.0 - g[..., None] * 0.6) + emi * 0.55
+    elif kind == "fo_linear_slit":
+        # Iconic Ep VIII Supremacy sweeping horizontal pale-cyan/ice-blue hypermatter slit array!
+        # Centered at v=0 (wrapped tileably) so beveled slit box UVs ALWAYS catch the blazing core plasma band!
         n = _fbm_tileable(S, 12, 4, seed=888)
-        baffle = (np.abs(np.sin(xx * math.tau * 8.0)) < 0.12).astype(np.float32)
-        vband = np.clip(1.0 - np.abs(yy - 0.5) * 1.65, 0.28, 1.0)
-        g = np.clip(vband * (0.86 + 0.18 * n) * (1.0 - baffle * 0.58), 0.12, 1.0)
+        vane = (np.abs(np.sin(xx * math.tau * 8.0)) < 0.08).astype(np.float32)
+        dy0 = np.minimum(yy, 1.0 - yy)
+        vband = np.clip(np.exp(-(dy0 * dy0) / 0.035) * 1.12, 0.42, 1.0)
+        g = np.clip(vband * (0.88 + 0.16 * n) * (1.0 - vane * 0.42), 0.24, 1.0)
         emi = np.stack([
-            np.clip(g * 0.18 + (g ** 3) * 0.68, 0, 1),
-            np.clip(g * 0.68 + (g ** 2) * 0.30, 0, 1),
-            np.clip(g * 1.12, 0, 1),
+            np.clip(g * 0.16 + (g ** 4) * 0.68, 0, 1),
+            np.clip(g * 0.72 + (g ** 3) * 0.28, 0, 1),
+            np.clip(g * 1.16, 0, 1),
         ], axis=-1)
-        alb = emi * 0.85 + 0.06
-    elif kind == "vong_magma":
-        # Molten volcanic orange-gold plasma-vent cavern fissures over cracked obsidian crust
-        r = _ridged_tileable(S, 7, 5, seed=2501)
-        f = _fbm_tileable(S, 14, 4, seed=2533)
-        lava = np.clip((r * 0.72 + f * 0.28 - 0.32) * 2.1, 0.0, 1.0)
-        hot = lava ** 2.2
+        alb = np.full((S, S, 3), (0.06, 0.10, 0.14), dtype=np.float32) + emi * 0.76
+    elif kind == "vong_ember_fissure":
+        # Deep shadowed volcanic-charcoal canyon crust with thin smoldering dark crimson-amber cracks
+        r = _ridged_tileable(S, 8, 5, seed=2501)
+        f = _fbm_tileable(S, 16, 4, seed=2533)
+        lava = np.clip((r * 0.76 + f * 0.24 - 0.58) * 3.2, 0.0, 1.0)
+        hot = lava ** 2.4
         emi = np.stack([
-            np.clip(lava * 1.15, 0, 1),
-            np.clip(lava * 0.38 + hot * 0.56, 0, 1),
-            np.clip(hot * 0.38, 0, 1),
+            np.clip(lava * 0.92, 0, 1),
+            np.clip(lava * 0.18 + hot * 0.34, 0, 1),
+            np.clip(hot * 0.08, 0, 1),
         ], axis=-1)
-        crust = np.array([0.08, 0.05, 0.05], dtype=np.float32)[None, None, :] * (0.7 + 0.6 * f[..., None])
-        alb = crust * (1.0 - lava[..., None] * 0.7) + emi * 0.85
-        nrm = _height_to_normal((1.0 - lava) * 0.7 + f * 0.25, strength=4.2)
+        crust = np.array([0.05, 0.04, 0.04], dtype=np.float32)[None, None, :] * (0.7 + 0.5 * f[..., None])
+        alb = crust * (1.0 - lava[..., None] * 0.65) + emi * 0.55
+        nrm = _height_to_normal((1.0 - lava) * 0.75 + f * 0.25, strength=4.6)
         p_nrm = os.path.join(tex_dir, f"{prefix}_nrm.jpg")
         _save_jpg(nrm, p_nrm, quality)
-    elif kind == "vong_dovin":
-        # Pulsing obsidian-violet Dovin Basal gravitational singularity vortex
-        n = _fbm_tileable(S, 10, 4, seed=2601)
-        swirl = 0.5 + 0.5 * np.sin(ang * 5.0 + rad * 11.0 + n * 4.5)
-        event_ring = np.exp(-((rad - 0.58) ** 2) / 0.048)
-        outer_arc = np.exp(-((rad - 0.88) ** 2) / 0.025) * 0.65
-        void_core = np.clip((rad - 0.24) * 3.5, 0.0, 1.0)
-        g = np.clip((event_ring * (0.65 + 0.35 * swirl) + outer_arc * swirl) * void_core, 0.0, 1.0)
+    elif kind == "vong_void_pit":
+        # Deep obsidian-black Dovin Basal gravitational singularity pit (lathe UV: v=0 outer rim -> v=1 deep center!)
+        # Hair-thin eerie deep-violet/indigo event-horizon ring hugs the outer rim (yy ~ 0.16); center plunges pitch-black!
+        n = _fbm_tileable(S, 12, 4, seed=2601)
+        swirl = 0.5 + 0.5 * np.sin(xx * math.tau * 5.0 + yy * 18.0 + n * 3.6)
+        horizon_ring = np.exp(-((yy - 0.16) ** 2) / 0.0014)
+        inner_whisper = np.exp(-((yy - 0.34) ** 2) / 0.0018) * 0.26
+        g = np.clip((horizon_ring * (0.76 + 0.24 * swirl) + inner_whisper * swirl), 0.0, 1.0)
         emi = np.stack([
-            np.clip(g * 0.68 + (g ** 2) * 0.28, 0, 1),
-            np.clip(g * 0.18 + (g ** 3) * 0.45, 0, 1),
-            np.clip(g * 1.10, 0, 1),
+            np.clip(g * 0.42 + (g ** 3) * 0.18, 0, 1),
+            np.clip(g * 0.12 + (g ** 3) * 0.26, 0, 1),
+            np.clip(g * 1.08, 0, 1),
         ], axis=-1)
-        obsidian = np.array([0.05, 0.03, 0.08], dtype=np.float32)[None, None, :] * (0.7 + 0.5 * n[..., None])
-        alb = obsidian * (1.0 - g[..., None] * 0.5) + emi * 0.75
-        nrm = _height_to_normal(swirl * 0.45 + event_ring * 0.35 + n * 0.2, strength=3.6)
+        obsidian = np.array([0.010, 0.008, 0.016], dtype=np.float32)[None, None, :] * (0.75 + 0.4 * n[..., None])
+        alb = obsidian * (1.0 - g[..., None] * 0.55) + emi * 0.48
+        nrm = _height_to_normal(swirl * 0.28 + horizon_ring * 0.32 + n * 0.15, strength=2.6)
         orm = np.stack([
-            np.clip(0.85 - (1.0 - void_core) * 0.5, 0.25, 1.0),
-            np.clip(0.14 + (1.0 - event_ring) * 0.22, 0.08, 0.55),
-            np.clip(0.45 + (1.0 - void_core) * 0.45, 0.20, 0.92),
+            np.clip(0.45 + horizon_ring * 0.45, 0.16, 1.0),
+            np.clip(0.74 - horizon_ring * 0.38, 0.22, 0.90),
+            np.clip(0.14 + horizon_ring * 0.24, 0.06, 0.46),
         ], axis=-1)
         p_nrm = os.path.join(tex_dir, f"{prefix}_nrm.jpg")
         p_orm = os.path.join(tex_dir, f"{prefix}_orm.jpg")
         _save_jpg(nrm, p_nrm, quality)
-        _save_jpg(np.clip(orm * 255.0, 0, 255).astype(np.uint8), p_orm, max(82, quality - 2))
+        _save_jpg(np.clip(orm * 255.0, 0, 255).astype(np.uint8), p_orm, max(80, quality - 2))
     else:
-        emi = np.ones((S, S, 3), dtype=np.float32) * 0.8
+        emi = np.ones((S, S, 3), dtype=np.float32) * 0.6
         alb = emi
 
     p_alb = os.path.join(tex_dir, f"{prefix}_alb.jpg")
@@ -738,8 +734,8 @@ def make_pbr_mat(
     orm_path=None,
     emi_path=None,
     metallic=0.25,
-    roughness=0.52,
-    nrm_strength=1.15,
+    roughness=0.58,
+    nrm_strength=1.18,
     emi_str=0.0,
 ):
     mat = bpy.data.materials.new(name=name)
@@ -854,12 +850,10 @@ def add_tapered_prism(
     bm, uv_layer, poly_bot, poly_top, z0, z1, xform, mat_idx=0,
     side_mat_idx=None, bevel_w=0.12, segs=1, uv_scale=0.04,
 ):
-    """Builds a beveled tapered polygon prism (e.g. dagger wedges, flying wings, sloped decks)."""
     n = len(poly_bot)
     assert len(poly_top) == n and n >= 3
     if side_mat_idx is None:
         side_mat_idx = mat_idx
-    # Ensure CCW winding for outward normals
     area = 0.0
     for i in range(n):
         x0, y0 = poly_bot[i]
@@ -879,14 +873,12 @@ def add_tapered_prism(
     f_bot.smooth = True
     f_top.smooth = True
     faces.extend([f_bot, f_top])
-    side_faces = []
     for i in range(n):
         j = (i + 1) % n
         f = bm.faces.new((bot_v[i], bot_v[j], top_v[j], top_v[i]))
         f.material_index = side_mat_idx
         f.smooth = True
         faces.append(f)
-        side_faces.append(f)
 
     if bevel_w > 0.0:
         edges = list({e for f in faces for e in f.edges})
@@ -945,7 +937,6 @@ def add_lathe(
             faces.append(f)
 
     if cap_bot and profile_rz[0][0] > 1e-4:
-        rb = profile_rz[0][0]
         c_v = bm.verts.new(xform @ Vector((0.0, 0.0, profile_rz[0][1])))
         r0 = rings[0]
         for s in range(segs):
@@ -1003,7 +994,6 @@ def add_tube_sweep(
     cap_start=True, cap_end=True, u_rep=1.0, v_scale=0.10, rib_amp=0.0, rib_freq=0.0,
     aspect_nb=(1.0, 1.0),
 ):
-    """Smooth Bishop-frame parallel-transport tube/blade sweep along 3D polyline."""
     if xform is None:
         xform = Matrix.Identity(4)
     pts = [Vector(p) for p in points]
@@ -1107,13 +1097,9 @@ def add_tube_sweep(
 
 
 def add_sculpted_shell(
-    bm, uv_layer, pos_fn, u_segs=32, v_segs=28, mat_idx=0, xform=None,
+    bm, uv_layer, pos_fn, u_segs=36, v_segs=32, mat_idx=0, xform=None,
     u_rep=2.0, v_rep=2.0, cap_start=True, cap_end=True, mat_fn=None,
 ):
-    """
-    Lofts a closed tubular organic surface from pos_fn(tv, theta) -> Vector.
-    tv in [0, 1], theta in [0, tau). Automatically caps both poles cleanly.
-    """
     if xform is None:
         xform = Matrix.Identity(4)
 
@@ -1185,14 +1171,12 @@ def add_sculpted_shell(
     return faces
 
 
-def add_louver_bank(bm, uv_layer, width, depth, height, count, xform, mat_frame, mat_fin, mat_back=None, tilt_deg=32.0, uv_scale=0.12):
-    """Builds a recessed armored radiator frame containing angled beveled cooling louvers."""
-    t_wall = min(width, depth, height) * 0.10
-    # Outer perimeter bezel walls (4 sides + recessed back)
-    add_beveled_box(bm, uv_layer, (width, t_wall, height), xform @ Matrix.Translation((0, depth * 0.5 - t_wall * 0.5, 0)), mat_frame, t_wall * 0.25, 1, uv_scale)
-    add_beveled_box(bm, uv_layer, (width, t_wall, height), xform @ Matrix.Translation((0, -depth * 0.5 + t_wall * 0.5, 0)), mat_frame, t_wall * 0.25, 1, uv_scale)
-    add_beveled_box(bm, uv_layer, (t_wall, depth, height), xform @ Matrix.Translation((width * 0.5 - t_wall * 0.5, 0, 0)), mat_frame, t_wall * 0.25, 1, uv_scale)
-    add_beveled_box(bm, uv_layer, (t_wall, depth, height), xform @ Matrix.Translation((-width * 0.5 + t_wall * 0.5, 0, 0)), mat_frame, t_wall * 0.25, 1, uv_scale)
+def add_louver_bank(bm, uv_layer, width, depth, height, count, xform, mat_frame, mat_fin, mat_back=None, tilt_deg=26.0, uv_scale=0.12):
+    t_wall = min(width, depth, height) * 0.12
+    add_beveled_box(bm, uv_layer, (width, t_wall, height), xform @ Matrix.Translation((0, depth * 0.5 - t_wall * 0.5, 0)), mat_frame, t_wall * 0.20, 1, uv_scale)
+    add_beveled_box(bm, uv_layer, (width, t_wall, height), xform @ Matrix.Translation((0, -depth * 0.5 + t_wall * 0.5, 0)), mat_frame, t_wall * 0.20, 1, uv_scale)
+    add_beveled_box(bm, uv_layer, (t_wall, depth, height), xform @ Matrix.Translation((width * 0.5 - t_wall * 0.5, 0, 0)), mat_frame, t_wall * 0.20, 1, uv_scale)
+    add_beveled_box(bm, uv_layer, (t_wall, depth, height), xform @ Matrix.Translation((-width * 0.5 + t_wall * 0.5, 0, 0)), mat_frame, t_wall * 0.20, 1, uv_scale)
     if mat_back is not None:
         add_beveled_box(bm, uv_layer, (width - t_wall * 1.4, depth - t_wall * 1.4, height * 0.18), xform @ Matrix.Translation((0, 0, -height * 0.36)), mat_back, 0.0, 1, uv_scale)
 
@@ -1200,19 +1184,18 @@ def add_louver_bank(bm, uv_layer, width, depth, height, count, xform, mat_frame,
     step = usable_d / max(1, count)
     fin_t = step * 0.24
     fin_w = width - t_wall * 2.1
-    fin_h = height * 0.72
+    fin_h = height * 0.76
     rot_m = Matrix.Rotation(math.radians(tilt_deg), 4, "X")
     for k in range(count):
         fy = -usable_d * 0.5 + (k + 0.5) * step
         add_beveled_box(
             bm, uv_layer, (fin_w, fin_t, fin_h),
             xform @ Matrix.Translation((0, fy, 0)) @ rot_m,
-            mat_fin, fin_t * 0.22, 1, uv_scale,
+            mat_fin, 0.0, 1, uv_scale,
         )
 
 
 def add_turbolaser_barbette(bm, uv_layer, xform, scale, mat_hull, mat_gun, twin=True):
-    """Compact armored Imperial/First Order heavy turbolaser turret barbette."""
     add_lathe(
         bm, uv_layer,
         [(1.25 * scale, 0.0), (1.15 * scale, 0.45 * scale), (0.95 * scale, 0.60 * scale)],
@@ -1231,6 +1214,16 @@ def add_turbolaser_barbette(bm, uv_layer, xform, scale, mat_hull, mat_gun, twin=
             [0.14 * scale, 0.085 * scale],
             segs=10, mat_idx=mat_gun, xform=xform, cap_start=False, cap_end=True,
         )
+
+
+def _trig_fbm3(x, y, z, seed=0.0):
+    """Smooth deterministic multi-frequency 3D organic displacement for sculpted Yorik-coral crags."""
+    v = 0.0
+    v += 0.50 * math.sin(x * 0.048 + seed) * math.cos(y * 0.041 - seed * 0.7) * math.sin(z * 0.052 + 0.5)
+    v += 0.28 * math.sin(x * 0.115 - y * 0.085 + seed * 1.4) * math.cos(z * 0.108 + x * 0.062)
+    v += 0.16 * math.cos(y * 0.21 + z * 0.19 - seed * 2.1) * math.sin(x * 0.18 + 1.2)
+    v += 0.08 * math.sin(x * 0.38 + y * 0.34 + z * 0.32 + seed)
+    return v
 
 
 def finalize_mesh_obj(name, bm, mats, split_angle_deg=36.0, location=(0.0, 0.0, 0.0)):
@@ -1253,7 +1246,7 @@ def finalize_mesh_obj(name, bm, mats, split_angle_deg=36.0, location=(0.0, 0.0, 
     return obj
 
 
-def export_glb_and_inspect(objs, out_glb, jpeg_quality=86):
+def export_glb_and_inspect(objs, out_glb, jpeg_quality=85):
     if not isinstance(objs, (list, tuple)):
         objs = [objs]
     os.makedirs(os.path.dirname(out_glb), exist_ok=True)
@@ -1288,7 +1281,6 @@ def export_glb_and_inspect(objs, out_glb, jpeg_quality=86):
     gmin = [1e9, 1e9, 1e9]
     gmax = [-1e9, -1e9, -1e9]
 
-    # Compute world-space bbox accounting for node translations
     mesh_bounds = {}
     for mi, m in enumerate(meshes):
         mmin = [1e9, 1e9, 1e9]
@@ -1334,15 +1326,17 @@ def export_glb_and_inspect(objs, out_glb, jpeg_quality=86):
         f"EXPORTED {stats['file']}: tris={stats['tris']:,}, meshes={stats['meshes']}, "
         f"imgs={stats['images']}, size={stats['size_mb']:.2f} MB, "
         f"nodes={stats['nodes']}, bbox_size={stats['bbox_size']}, "
-        f"glTF_Z=[{stats['bbox_min'][2]:.1f}..{stats['bbox_max'][2]:.1f}]"
+        f"glTF_Ymin={stats['bbox_min'][1]:.3f}, glTF_Z=[{stats['bbox_min'][2]:.1f}..{stats['bbox_max'][2]:.1f}]"
     )
     return stats
 
 
 # ===========================================================================
 # 4. ASSET 1: Episode IV Death Star Thermal Exhaust Port & Trench Terminus
-#    Target: 12-16k tris, glTF Y-up seated at Y=0, approach from +Z -> -Z
-#    (Blender: open approach at -Y, towering rear blast hood at +Y, up = +Z)
+#    Target: 12k-20k tris, <=3.5 MB, Y_min=0.0, approach facing +Z (Blender -Y)
+#    ILM Film-Miniature Accuracy: deeply recessed dark circular bore with dim
+#    eerie pale-cyan haze deep down the throat, dense multi-scale kitbashing,
+#    layered matte weathered Aztek blast bulkhead -- ZERO disco wheel/bollards!
 # ===========================================================================
 
 def build_ds_exhaust_port(repo_root, tmp_dir):
@@ -1351,206 +1345,301 @@ def build_ds_exhaust_port(repo_root, tmp_dir):
     os.makedirs(tex_dir, exist_ok=True)
 
     a_alb, a_nrm, a_orm = gen_imperial_armor_set(
-        tex_dir, "ds_port_armor", size=2048,
-        base_rgb=(0.64, 0.66, 0.68), grime_rgb=(0.24, 0.25, 0.24),
-        metallic_base=0.34, rough_base=0.56, seed=1977, grime_amt=0.25, quality=86,
+        tex_dir, "ds_port_light", size=1024,
+        base_rgb=(0.57, 0.60, 0.62), grime_rgb=(0.17, 0.18, 0.19),
+        metallic_base=0.20, rough_base=0.68, seed=1977,
+        row_range=(40, 96), col_range=(46, 114), grime_amt=0.30, quality=84,
     )
-    g_alb, g_nrm, g_orm = gen_imperial_armor_set(
-        tex_dir, "ds_port_gun", size=1024,
-        base_rgb=(0.22, 0.24, 0.27), grime_rgb=(0.10, 0.11, 0.12),
-        metallic_base=0.76, rough_base=0.40, seed=1978,
-        row_range=(44, 96), col_range=(52, 112), grime_amt=0.20, quality=86,
+    m_alb, m_nrm, m_orm = gen_imperial_armor_set(
+        tex_dir, "ds_port_slate", size=1024,
+        base_rgb=(0.38, 0.41, 0.44), grime_rgb=(0.13, 0.14, 0.15),
+        metallic_base=0.32, rough_base=0.60, seed=1978,
+        row_range=(36, 86), col_range=(42, 98), grime_amt=0.28, quality=82,
     )
-    c_alb, _, _, c_emi = gen_emissive_pattern_set(tex_dir, "ds_port_cyan", "ds_port_cyan", size=512)
-    r_alb, _, _, r_emi = gen_emissive_pattern_set(tex_dir, "ds_port_red", "red_strobe", size=512)
-    w_alb, _, _, w_emi = gen_emissive_pattern_set(tex_dir, "ds_port_win", "ds_slit_win", size=512)
+    d_alb, d_nrm, d_orm = gen_imperial_armor_set(
+        tex_dir, "ds_port_dark", size=512,
+        base_rgb=(0.14, 0.16, 0.18), grime_rgb=(0.06, 0.07, 0.08),
+        metallic_base=0.62, rough_base=0.46, seed=1979,
+        row_range=(28, 60), col_range=(32, 70), grime_amt=0.22, quality=82,
+    )
+    h_alb, _, _, h_emi = gen_emissive_pattern_set(tex_dir, "ds_port_haze", "ds_shaft_haze", size=512, quality=84)
+    w_alb, _, _, w_emi = gen_emissive_pattern_set(tex_dir, "ds_port_slit", "ds_pinpoint_slits", size=512, quality=84)
 
-    MAT_ARMOR, MAT_GUN, MAT_CYAN, MAT_RED, MAT_WIN = 0, 1, 2, 3, 4
+    MAT_LIGHT, MAT_SLATE, MAT_DARK, MAT_HAZE, MAT_SLIT = 0, 1, 2, 3, 4
     mats = [
-        make_pbr_mat("Mat_DSPort_Armor", a_alb, a_nrm, a_orm, nrm_strength=1.22),
-        make_pbr_mat("Mat_DSPort_Gunmetal", g_alb, g_nrm, g_orm, nrm_strength=1.18),
-        make_pbr_mat("Mat_DSPort_ThermalCore", c_alb, emi_path=c_emi, metallic=0.10, roughness=0.20, emi_str=6.5),
-        make_pbr_mat("Mat_DSPort_RedStrobe", r_alb, emi_path=r_emi, metallic=0.15, roughness=0.22, emi_str=5.5),
-        make_pbr_mat("Mat_DSPort_SlitWin", w_alb, emi_path=w_emi, metallic=0.20, roughness=0.28, emi_str=3.2),
+        make_pbr_mat("Mat_DSPort_ArmorLight", a_alb, a_nrm, a_orm, nrm_strength=1.28),
+        make_pbr_mat("Mat_DSPort_ArmorSlate", m_alb, m_nrm, m_orm, nrm_strength=1.24),
+        make_pbr_mat("Mat_DSPort_DarkSteel", d_alb, d_nrm, d_orm, nrm_strength=1.20),
+        make_pbr_mat("Mat_DSPort_DeepHaze", h_alb, emi_path=h_emi, metallic=0.10, roughness=0.50, emi_str=1.65),
+        make_pbr_mat("Mat_DSPort_MicroLights", w_alb, emi_path=w_emi, metallic=0.18, roughness=0.36, emi_str=3.1),
     ]
 
     bm = bmesh.new()
     uv = bm.loops.layers.uv.new("UVMap")
 
-    # 1. Heavy stepped octagonal armored base deck (Z = 0..3.4m, ~46m wide)
-    def oct_poly(r, cut=0.40):
-        c = r * cut
-        return [
-            (-r, -c), (-c, -r), (c, -r), (r, -c),
-            (r, c), (c, r), (-c, r), (-r, c),
-        ]
+    # 1. Heavily Kitbashed Trench Floor Apron (Z = 0.0..2.2m, 46m x 46m, seated flush at Z_min=0.0)
+    # Recessed dark sub-deck foundation carrying shadowed pipe channels (Z = 0.0..1.15m)
+    add_beveled_box(bm, uv, (46.0, 46.0, 1.15), Matrix.Translation((0.0, 0.0, 0.575)), MAT_DARK, 0.14, 1, 0.05)
 
-    add_tapered_prism(
-        bm, uv, oct_poly(23.5, 0.48), oct_poly(22.2, 0.48), 0.0, 2.2,
-        Matrix.Identity(4), MAT_ARMOR, MAT_GUN, bevel_w=0.35, segs=1, uv_scale=0.045,
-    )
-    # Recessed dark deck perimeter apron panels & approach guide runway (-Y side = glTF +Z approach!)
-    add_beveled_box(bm, uv, (24.0, 12.0, 2.6), Matrix.Translation((0.0, -16.5, 1.3)), MAT_ARMOR, 0.30, 1, 0.05)
-    add_beveled_box(bm, uv, (14.5, 10.5, 0.55), Matrix.Translation((0.0, -16.8, 2.75)), MAT_GUN, 0.12, 1, 0.07)
-    # Recessed approach hazard marker slits on ramp
-    for sx in (-5.6, 5.6):
-        for py in (-13.5, -16.5, -19.5):
-            add_beveled_box(bm, uv, (0.9, 1.8, 0.32), Matrix.Translation((sx, py, 2.96)), MAT_RED, 0.05, 1, 0.25)
+    # Staggered multi-scale beveled floor armor slabs around the central exhaust housing
+    apron_plates = [
+        # Approach apron slabs (-Y = glTF +Z approach lane)
+        (-13.5, -17.5, 16.0, 10.0, 0.95, MAT_LIGHT),
+        ( 13.5, -17.5, 16.0, 10.0, 0.95, MAT_LIGHT),
+        (  0.0, -19.2,  9.2,  6.4, 0.72, MAT_SLATE),
+        (-16.5, -6.5,  11.5, 10.5, 1.10, MAT_SLATE),
+        ( 16.5, -6.5,  11.5, 10.5, 1.10, MAT_SLATE),
+        (-16.8,  5.5,  11.0, 11.5, 1.25, MAT_LIGHT),
+        ( 16.8,  5.5,  11.0, 11.5, 1.25, MAT_LIGHT),
+        (-10.5, -13.2,  8.0,  5.2, 1.18, MAT_LIGHT),
+        ( 10.5, -13.2,  8.0,  5.2, 1.18, MAT_LIGHT),
+        (  0.0, -13.4,  9.6,  4.2, 0.58, MAT_SLATE),
+    ]
+    for px, py, pw, pd, ph, pm in apron_plates:
+        add_beveled_box(bm, uv, (pw, pd, ph), Matrix.Translation((px, py, 1.12 + ph * 0.5)), pm, 0.12, 1, 0.07)
 
-    # 2. Tier 2 HOLLOW stepped octagonal fortress housing (Z = 2.0..6.8m, open central shaft bore!)
-    # Built as 8-sided outer wall ring around open bore so the central shaft plunges openly to Z=2.6m!
+    # Raised secondary floor detail pads & expansion seams on approach apron
+    for sx in (-1.0, 1.0):
+        add_beveled_box(bm, uv, (5.2, 6.4, 0.42), Matrix.Translation((sx * 14.2, -17.8, 2.28)), MAT_SLATE, 0.08, 1, 0.10)
+        add_beveled_box(bm, uv, (3.4, 3.8, 0.65), Matrix.Translation((sx * 18.8, -14.2, 2.38)), MAT_LIGHT, 0.08, 1, 0.10)
+        # Recessed trench approach service channel guides with tiny pinpoint status slits
+        add_beveled_box(bm, uv, (1.1, 8.8, 0.52), Matrix.Translation((sx * 5.2, -16.8, 1.85)), MAT_DARK, 0.06, 1, 0.12)
+        for py in (-13.6, -16.8, -20.0):
+            add_beveled_box(bm, uv, (0.42, 0.72, 0.24), Matrix.Translation((sx * 5.2, py, 2.15)), MAT_SLIT, 0.02, 1, 0.30)
+
+    # 2. Stepped Chamfered Square/Octagonal Exhaust Well Armor Housing (Z = 1.1..7.6m, HOLLOW CENTER!)
+    # Outer beveled stepped octagonal casing (r=12.4 down to 9.6, hollow bore inside!)
     add_lathe(
         bm, uv,
-        [(16.8, 2.0), (14.6, 6.8), (10.8, 6.8), (10.8, 2.0)],
-        segs=8, mat_idx=MAT_ARMOR,
+        [
+            (13.2, 1.10), (12.8, 2.60), (12.2, 2.95), (11.6, 4.90),
+            (10.6, 5.25), (10.2, 6.80), (9.4, 7.20), (6.6, 7.20),
+            (6.2, 6.80), (6.2, 1.20),
+        ],
+        segs=8, mat_idx=MAT_LIGHT,
         xform=Matrix.Rotation(math.radians(22.5), 4, "Z"),
-        cap_bot=False, cap_top=False, u_rep=4.0, v_scale=0.06,
+        cap_bot=False, cap_top=False, u_rep=4.0, v_scale=0.07,
     )
-    # 8 heavy radial structural gusset buttresses bracing the octagonal collar
+    # 8 heavy beveled armored corner gusset buttresses bracing the octagonal housing
     for k in range(8):
         ang = math.radians(k * 45.0 + 22.5)
         rz = Matrix.Rotation(ang, 4, "Z")
-        fin_p = [(-1.8, 0.0), (5.8, 0.0), (5.8, 1.6), (1.8, 6.2), (-1.8, 6.2)]
-        xf_fin = rz @ Matrix.Translation((12.4, 0.0, 1.8)) @ Matrix.Rotation(math.radians(90.0), 4, "X")
-        add_tapered_prism(bm, uv, fin_p, fin_p, -0.78, 0.78, xf_fin, MAT_ARMOR, MAT_GUN, bevel_w=0.12, segs=1, uv_scale=0.08)
+        fin_p = [(-1.4, 0.0), (4.6, 0.0), (4.6, 1.2), (1.4, 5.6), (-1.4, 5.6)]
+        xf_f = rz @ Matrix.Translation((9.8, 0.0, 1.2)) @ Matrix.Rotation(math.radians(90.0), 4, "X")
+        add_tapered_prism(bm, uv, fin_p, fin_p, -0.62, 0.62, xf_f, MAT_SLATE, MAT_DARK, bevel_w=0.08, segs=1, uv_scale=0.10)
+        # Bolted deck armor shoulder plates between buttresses
+        add_beveled_box(
+            bm, uv, (3.2, 2.2, 1.45),
+            Matrix.Rotation(math.radians(k * 45.0), 4, "Z") @ Matrix.Translation((10.8, 0.0, 2.55)),
+            MAT_LIGHT if k % 2 == 0 else MAT_SLATE, 0.10, 1, 0.10,
+        )
 
-    # 3. Upper 36-segment armored exhaust shaft collar & deeply recessed BLAZING cyan-white 2m-scale bore!
-    outer_collar_prof = [
-        (11.4, 6.2), (11.2, 8.0), (10.4, 8.4), (10.4, 9.6),
-        (9.6, 10.1), (8.6, 10.1), (8.2, 9.8), (7.0, 9.8),
-        (6.4, 9.2), (6.4, 7.6), (5.8, 7.2), (5.8, 5.2),
-        (5.4, 4.8), (5.4, 2.4),
+    # 3. Deeply Recessed, Dark Shadowed Circular 2-Meter Armored Exhaust Bore (36 segs, NO wagon wheel!)
+    # Machined outer armored rim collar seated cleanly on top of the chamfered housing (Z = 6.9..8.4m)
+    rim_prof = [
+        (7.80, 6.85), (7.65, 7.70), (7.10, 8.15), (5.85, 8.20),
+        (5.25, 7.85), (4.75, 7.25), (4.75, 5.40), (4.35, 5.05),
+        (4.35, 3.20), (4.05, 2.85), (4.05, 0.65),
     ]
-    add_lathe(bm, uv, outer_collar_prof, segs=36, mat_idx=MAT_ARMOR, cap_bot=False, cap_top=False, u_rep=4.0, v_scale=0.08)
+    add_lathe(bm, uv, rim_prof, segs=36, mat_idx=MAT_DARK, cap_bot=False, cap_top=False, u_rep=4.0, v_scale=0.10)
 
-    # Recessed glowing cyan-white reactor thermal bore floor + tiered plasma throat walls (closed solid so normals ALWAYS point up!)
-    core_prof = [
-        (0.05, 2.3), (5.38, 2.3), (5.38, 4.4), (5.05, 4.75),
-        (4.20, 4.95), (2.20, 5.15), (0.05, 5.25),
+    # Layered armored bezel ring cap around shaft lip (crisp light-grey contrast framing the dark abyss!)
+    bezel_prof = [
+        (8.65, 6.95), (8.45, 7.75), (7.75, 8.10), (7.25, 8.10), (7.10, 7.65), (7.50, 7.05),
     ]
-    add_lathe(bm, uv, core_prof, segs=36, mat_idx=MAT_CYAN, cap_bot=False, cap_top=True, u_rep=2.0, v_scale=0.12)
-    # Glowing upper inner thermal shaft energy diffuser rings visible from steep AND oblique trench approaches!
-    for z_ring, r_in, r_out in ((6.15, 5.28, 5.72), (7.55, 5.56, 6.08), (8.70, 6.12, 6.52)):
-        ring_prof = [(r_out, z_ring - 0.35), (r_in, z_ring - 0.25), (r_in, z_ring + 0.25), (r_out, z_ring + 0.35)]
-        add_lathe(bm, uv, ring_prof, segs=36, mat_idx=MAT_CYAN, cap_bot=False, cap_top=False, u_rep=4.0, v_scale=0.22)
-    # Dark gunmetal louvered thermal baffle ring collars alternating with the cyan plasma bands
-    for z_rib, r_in, r_out in ((5.35, 5.25, 5.75), (6.85, 5.45, 5.95), (8.15, 5.85, 6.38)):
-        rib_prof = [(r_out, z_rib - 0.26), (r_in, z_rib - 0.18), (r_in, z_rib + 0.18), (r_out, z_rib + 0.26)]
-        add_lathe(bm, uv, rib_prof, segs=36, mat_idx=MAT_GUN, cap_bot=False, cap_top=False, u_rep=4.0, v_scale=0.18)
-    # Crossed armored thermal baffle grille bars suspended over the glowing cyan-white abyss
-    for ang_deg in (0.0, 60.0, 120.0):
-        rz = Matrix.Rotation(math.radians(ang_deg), 4, "Z")
-        add_beveled_box(bm, uv, (11.2, 0.44, 0.58), rz @ Matrix.Translation((0.0, 0.0, 6.65)), MAT_GUN, 0.06, 1, 0.14)
-    # Central glowing diffuser hub suspended at bar intersection
-    add_lathe(bm, uv, [(1.65, 6.25), (1.88, 6.65), (1.65, 7.05), (1.20, 7.05), (1.20, 6.25)], segs=24, mat_idx=MAT_GUN, cap_bot=True, cap_top=False)
-    add_lathe(bm, uv, [(0.05, 6.85), (1.22, 6.85), (1.22, 7.22), (0.05, 7.28)], segs=24, mat_idx=MAT_CYAN, cap_bot=False, cap_top=True)
+    add_lathe(bm, uv, bezel_prof, segs=36, mat_idx=MAT_LIGHT, cap_bot=False, cap_top=False, u_rep=4.0, v_scale=0.10)
 
-    # 18 armored rim fastener clamp blocks around the circular shaft lip
-    for k in range(18):
-        a = math.tau * k / 18.0
+    # 16 finely detailed bolted armored shaft-collar clamps around circular rim
+    for k in range(16):
+        a = math.tau * k / 16.0
         rz = Matrix.Rotation(a, 4, "Z")
-        add_beveled_box(bm, uv, (1.35, 0.92, 0.95), rz @ Matrix.Translation((8.85, 0.0, 10.05)), MAT_GUN, 0.10, 1, 0.12)
+        add_beveled_box(bm, uv, (1.15, 0.68, 0.62), rz @ Matrix.Translation((7.75, 0.0, 8.18)), MAT_SLATE, 0.06, 1, 0.16)
+        # Vertical dark internal fluted thermal baffle ribs lining the DEEP shadowed shaft walls!
+        add_beveled_box(bm, uv, (0.34, 0.24, 5.6), rz @ Matrix.Translation((4.52, 0.0, 4.15)), MAT_DARK, 0.03, 1, 0.14)
 
-    # 4. Four Quadrant Louvered Thermal Heat-Exchanger Baffle Bays (28 beveled fins!)
+    # Dark shadowed inner baffle rings stepping down the deep vertical throat
+    for z_step, r_in, r_out in ((6.10, 4.46, 4.82), (4.35, 4.16, 4.52), (2.65, 3.88, 4.22)):
+        add_lathe(
+            bm, uv, [(r_out, z_step - 0.16), (r_in, z_step - 0.10), (r_in, z_step + 0.10), (r_out, z_step + 0.16)],
+            segs=36, mat_idx=MAT_SLATE, cap_bot=False, cap_top=False, u_rep=4.0, v_scale=0.22,
+        )
+
+    # Deep bottom shaft throat (Z = 0.65..1.55m): recessed dark thermal manifold emitting eerie dim pale-cyan haze!
+    haze_prof = [
+        (0.05, 0.72), (4.06, 0.72), (4.06, 1.38), (3.45, 1.50), (1.80, 1.56), (0.05, 1.58),
+    ]
+    add_lathe(bm, uv, haze_prof, segs=36, mat_idx=MAT_HAZE, cap_bot=False, cap_top=True, u_rep=1.0, v_scale=0.14)
+    # Recessed dark metal inner exhaust intake collar shadowing the outer edge of the bottom throat
+    add_lathe(
+        bm, uv, [(4.12, 1.45), (3.40, 1.65), (3.40, 2.05), (4.12, 2.05)],
+        segs=36, mat_idx=MAT_DARK, cap_bot=False, cap_top=False,
+    )
+
+    # 4. Dense Multi-Scale ILM Kitbash Greebles: Radiator Banks, Thin 24-Seg Conduits & Service Bays!
+    # 4 Sunken fine cooling-fin radiator banks around the chamfered housing (DARK recessed backing, NOT glowing cyan!)
     for ang_deg in (0.0, 90.0, 180.0, 270.0):
         rz = Matrix.Rotation(math.radians(ang_deg), 4, "Z")
-        xf_l = rz @ Matrix.Translation((0.0, -11.4, 5.4)) @ Matrix.Rotation(math.radians(-26.0), 4, "X")
-        add_louver_bank(bm, uv, 7.4, 4.4, 1.5, count=7, xform=xf_l, mat_frame=MAT_ARMOR, mat_fin=MAT_GUN, mat_back=MAT_CYAN, tilt_deg=28.0, uv_scale=0.14)
+        xf_l = rz @ Matrix.Translation((0.0, -10.5, 4.35)) @ Matrix.Rotation(math.radians(-24.0), 4, "X")
+        add_louver_bank(
+            bm, uv, 6.2, 3.8, 1.15, count=9, xform=xf_l,
+            mat_frame=MAT_LIGHT, mat_fin=MAT_DARK, mat_back=MAT_DARK, tilt_deg=28.0, uv_scale=0.16,
+        )
 
-    # 5. Perimeter 24-seg Cryogenic Conduit Pipes & Bolted Pressure Manifolds
-    for r_pipe, z_pipe, rad_p in ((12.0, 7.4, 0.58), (14.4, 4.4, 0.72)):
+    # Twin recessed floor radiator banks along the approach apron flanks
+    for sx in (-1.0, 1.0):
+        add_louver_bank(
+            bm, uv, 4.8, 6.4, 0.85, count=10,
+            xform=Matrix.Translation((sx * 9.8, -17.6, 2.05)),
+            mat_frame=MAT_SLATE, mat_fin=MAT_DARK, mat_back=MAT_DARK, tilt_deg=24.0, uv_scale=0.18,
+        )
+
+    # Thin 24-seg surface conduits & pressurized cryogenic manifolds with saddle clamps
+    for r_pipe, z_pipe, rad_p in ((9.2, 7.25, 0.24), (9.8, 7.05, 0.18), (12.4, 3.85, 0.30)):
         pts = []
         n_arc = 28
         for k in range(n_arc + 1):
-            a = math.radians(-145.0 + 290.0 * k / n_arc)
+            a = math.radians(-150.0 + 300.0 * k / n_arc)
             pts.append(Vector((r_pipe * math.cos(a), r_pipe * math.sin(a), z_pipe)))
-        add_tube_sweep(bm, uv, pts, rad_p, segs=24, mat_idx=MAT_GUN, cap_start=True, cap_end=True, v_scale=0.09)
-        # Flanged clamp collars every 5 segments
-        for k in range(0, n_arc + 1, 4):
-            a = math.radians(-145.0 + 290.0 * k / n_arc)
+        add_tube_sweep(bm, uv, pts, rad_p, segs=24, mat_idx=MAT_DARK, cap_start=True, cap_end=True, v_scale=0.12)
+        for k in range(0, n_arc + 1, 5):
+            a = math.radians(-150.0 + 300.0 * k / n_arc)
             rz = Matrix.Rotation(a, 4, "Z")
-            add_beveled_box(bm, uv, (rad_p * 2.5, 0.85, rad_p * 2.5), rz @ Matrix.Translation((r_pipe, 0.0, z_pipe)), MAT_ARMOR, 0.08, 1, 0.14)
+            add_beveled_box(bm, uv, (rad_p * 2.8, 0.55, rad_p * 2.8), rz @ Matrix.Translation((r_pipe, 0.0, z_pipe)), MAT_SLATE, 0.04, 1, 0.20)
 
-    # Twin overhead reactor umbilical pipes sweeping down from rear blast wall into shaft collar
-    for sx in (-6.2, 6.2):
-        umb_pts = [
-            Vector((sx * 1.45, 16.5, 19.5)),
-            Vector((sx * 1.35, 12.2, 16.8)),
-            Vector((sx * 1.15, 9.6, 12.6)),
-            Vector((sx, 7.6, 9.4)),
-        ]
-        add_tube_sweep(bm, uv, umb_pts, [0.95, 0.88, 0.82, 0.80], segs=24, mat_idx=MAT_GUN, cap_start=True, cap_end=True)
-        # Pressure expansion cylinder drum mid-pipe
-        add_lathe(
-            bm, uv, [(1.45, -1.2), (1.58, -0.9), (1.58, 0.9), (1.45, 1.2)],
-            segs=24, mat_idx=MAT_ARMOR,
-            xform=Matrix.Translation((sx * 1.25, 11.0, 14.8)) @ Matrix.Rotation(math.radians(38.0), 4, "X"),
-        )
-
-    # 6. Four Corner Armored Red Warning Strobe Stanchions
-    for sx in (-12.8, 12.8):
-        for sy in (-12.8, 12.8):
-            xf_st = Matrix.Translation((sx, sy, 2.0))
-            add_lathe(
-                bm, uv,
-                [(1.55, 0.0), (1.35, 1.6), (0.95, 2.2), (0.95, 5.2), (1.28, 5.6), (1.28, 6.2)],
-                segs=24, mat_idx=MAT_GUN, xform=xf_st, cap_bot=False, cap_top=True,
-            )
-            # Glowing crimson strobe dome
-            add_lathe(
-                bm, uv,
-                [(0.96, 6.2), (1.02, 6.9), (0.78, 7.55), (0.28, 7.82)],
-                segs=24, mat_idx=MAT_RED, xform=xf_st, cap_bot=False, cap_top=True,
-            )
-            # Armored cage ribs around beacon
-            for a_deg in (0.0, 90.0, 180.0, 270.0):
-                add_beveled_box(
-                    bm, uv, (0.22, 0.28, 1.75),
-                    xf_st @ Matrix.Rotation(math.radians(a_deg), 4, "Z") @ Matrix.Translation((1.08, 0.0, 7.0)),
-                    MAT_ARMOR, 0.04, 1, 0.2,
-                )
-
-    # 7. Flanking Trench Deflector Buttresses & Towering Sloped Rear Blast Hood (+Y = glTF -Z rear!)
+    # Bundled horizontal trench floor conduits routing from approach lane into exhaust housing
     for sx in (-1.0, 1.0):
-        # Swept armored deflector wing buttress flanking the trench floor
-        wing_bot = [(sx * 14.5, -14.5), (sx * 23.8, -11.0), (sx * 24.4, 18.0), (sx * 14.2, 18.0)]
-        wing_top = [(sx * 15.8, -9.5), (sx * 22.8, -7.0), (sx * 23.4, 17.2), (sx * 15.2, 17.2)]
-        add_tapered_prism(bm, uv, wing_bot, wing_top, 1.8, 14.8, Matrix.Identity(4), MAT_ARMOR, MAT_ARMOR, bevel_w=0.32, segs=1, uv_scale=0.045)
-        # Upper stepped armor turret deck + recessed slit window strip facing inward toward trench
-        add_beveled_box(bm, uv, (6.2, 18.5, 4.2), Matrix.Translation((sx * 19.2, 6.2, 16.5)), MAT_ARMOR, 0.25, 1, 0.05)
-        add_beveled_box(bm, uv, (0.65, 12.5, 1.65), Matrix.Translation((sx * 15.9, 5.8, 16.4)), MAT_WIN, 0.04, 1, 0.14)
-        # Heavy angled blast shield fin on front face of buttress
-        add_beveled_box(
-            bm, uv, (5.2, 2.2, 10.5),
-            Matrix.Translation((sx * 18.8, -9.6, 8.8)) @ Matrix.Rotation(math.radians(-22.0), 4, "X"),
-            MAT_GUN, 0.18, 1, 0.06,
-        )
+        for ox, rad_p in ((3.2, 0.26), (3.85, 0.19), (4.35, 0.15)):
+            pts_c = [
+                Vector((sx * ox, -22.5, 1.48)),
+                Vector((sx * ox, -13.0, 1.48)),
+                Vector((sx * (ox + 1.2), -10.8, 2.85)),
+                Vector((sx * (ox + 1.6), -8.8, 5.20)),
+            ]
+            add_tube_sweep(bm, uv, pts_c, rad_p, segs=24, mat_idx=MAT_DARK, cap_start=True, cap_end=True, v_scale=0.12)
 
-    # Towering sloped rear trench terminus blast hood (behind port at +Y = +13..+22m, rising to Z = 23.5m)
-    hood_bot = [(-18.5, 12.8), (18.5, 12.8), (22.5, 22.8), (-22.5, 22.8)]
-    hood_top = [(-15.5, 9.2), (15.5, 9.2), (19.5, 21.8), (-19.5, 21.8)]
-    add_tapered_prism(bm, uv, hood_bot, hood_top, 2.0, 22.6, Matrix.Identity(4), MAT_ARMOR, MAT_ARMOR, bevel_w=0.36, segs=1, uv_scale=0.042)
-    # Recessed dark blast overhang soffit + control gallery slit windows overlooking the exhaust bore
-    add_beveled_box(bm, uv, (22.0, 2.6, 3.6), Matrix.Translation((0.0, 10.8, 19.8)), MAT_GUN, 0.18, 1, 0.06)
-    add_beveled_box(bm, uv, (18.4, 0.55, 1.85), Matrix.Translation((0.0, 9.45, 19.8)), MAT_WIN, 0.04, 1, 0.12)
-    # Top armored visor cowls + comms sensor array on blast hood roof
-    add_beveled_box(bm, uv, (16.5, 8.2, 2.2), Matrix.Translation((0.0, 15.8, 23.4)), MAT_ARMOR, 0.22, 1, 0.05)
-    for sx in (-10.5, 10.5):
-        add_beveled_box(bm, uv, (4.8, 7.6, 2.8), Matrix.Translation((sx, 16.0, 23.2)), MAT_GUN, 0.18, 1, 0.06)
-    # Sensor dish + comms spire on starboard hood
+    # Twin heavy reactor umbilical pipes descending cleanly from the rear blast bulkhead into the exhaust collar
+    for sx in (-1.0, 1.0):
+        for ox_off, rp in ((0.0, 0.46), (1.15, 0.28)):
+            umb_pts = [
+                Vector((sx * (7.2 + ox_off), 15.2, 17.5)),
+                Vector((sx * (6.6 + ox_off), 11.4, 15.2)),
+                Vector((sx * (5.9 + ox_off),  9.2, 10.6)),
+                Vector((sx * (5.5 + ox_off),  7.2,  7.6)),
+            ]
+            add_tube_sweep(bm, uv, umb_pts, rp, segs=24, mat_idx=MAT_DARK, cap_start=True, cap_end=True, v_scale=0.10)
+        # Cylindrical pressure manifold tank & service housing on rear apron corners (NO red bollards!)
+        xf_tk = Matrix.Translation((sx * 12.2, -9.2, 3.0)) @ Matrix.Rotation(math.radians(90.0), 4, "X")
+        add_lathe(bm, uv, [(1.25, -2.4), (1.35, -2.0), (1.35, 2.0), (1.25, 2.4)], segs=24, mat_idx=MAT_SLATE, xform=xf_tk)
+        for ky in (-1.4, 0.0, 1.4):
+            add_beveled_box(bm, uv, (2.9, 0.45, 2.2), Matrix.Translation((sx * 12.2, -9.2 + ky, 2.75)), MAT_DARK, 0.04, 1, 0.16)
+        # Recessed equipment service cabinet with tiny pinpoint amber/white indicator strip
+        add_beveled_box(bm, uv, (3.2, 2.6, 2.8), Matrix.Translation((sx * 13.4, 9.6, 3.6)), MAT_SLATE, 0.10, 1, 0.12)
+        add_beveled_box(bm, uv, (1.8, 0.22, 0.48), Matrix.Translation((sx * 13.4, 8.28, 4.1)), MAT_SLIT, 0.02, 1, 0.24)
+
+    # 5. Heavily Kitbashed Flanking Trench Wall Returns & Towering Sloped Rear Blast Bulkhead (+Y)
+    #    Every single wall face is broken up by layered Aztek armor slabs, structural ribs, louvers & micro-greebles!
+    for sx in (-1.0, 1.0):
+        # Main flanking trench wall mass (X = +/-15..23, Y = -14..+22, Z = 1.1..15.5)
+        w_bot = [(sx * 14.8, -14.0), (sx * 23.0, -11.5), (sx * 23.0, 22.0), (sx * 14.6, 22.0)]
+        w_top = [(sx * 15.8, -10.5), (sx * 22.4,  -8.5), (sx * 22.4, 21.5), (sx * 15.4, 21.5)]
+        add_tapered_prism(bm, uv, w_bot, w_top, 1.1, 15.2, Matrix.Identity(4), MAT_SLATE, MAT_LIGHT, bevel_w=0.20, segs=1, uv_scale=0.055)
+
+        # Layered overlapping Death Star armor plates along INNER trench wall face (breaking up flat faces!)
+        for pi, (py, pd, pz, ph, pm) in enumerate((
+            (-6.0, 8.2, 5.2, 5.4, MAT_LIGHT),
+            ( 3.2, 9.2, 4.8, 6.0, MAT_SLATE),
+            (11.8, 7.6, 5.6, 6.2, MAT_LIGHT),
+            (-3.5, 7.4, 11.4, 4.4, MAT_LIGHT),
+            ( 5.8, 9.8, 11.8, 4.8, MAT_LIGHT),
+        )):
+            add_beveled_box(bm, uv, (0.95, pd, ph), Matrix.Translation((sx * 14.85, py, pz)), pm, 0.08, 1, 0.08)
+        # Vertical structural bulkhead ribs & recessed louver bays along inner wall
+        for ry in (-9.5, -1.2, 7.8, 14.2):
+            add_beveled_box(bm, uv, (1.35, 0.78, 13.6), Matrix.Translation((sx * 14.9, ry, 8.2)), MAT_DARK, 0.06, 1, 0.10)
+        # Recessed fine louver cooling vent on inner trench wall
+        add_louver_bank(
+            bm, uv, 4.6, 3.2, 0.85, count=7,
+            xform=Matrix.Translation((sx * 14.65, -2.0, 8.0)) @ Matrix.Rotation(math.radians(sx * -90.0), 4, "Y"),
+            mat_frame=MAT_SLATE, mat_fin=MAT_DARK, mat_back=MAT_DARK, tilt_deg=24.0, uv_scale=0.16,
+        )
+        # Upper stepped armor parapet + recessed pinpoint corridor window slit + roof kitbash boxes
+        add_beveled_box(bm, uv, (5.6, 18.0, 3.2), Matrix.Translation((sx * 18.8, 6.4, 16.6)), MAT_LIGHT, 0.16, 1, 0.06)
+        add_beveled_box(bm, uv, (3.8, 9.4, 1.8), Matrix.Translation((sx * 19.2, 11.2, 18.9)), MAT_SLATE, 0.12, 1, 0.08)
+        add_beveled_box(bm, uv, (3.4, 5.2, 1.2), Matrix.Translation((sx * 18.8, -5.6, 15.8)), MAT_SLATE, 0.10, 1, 0.09)
+        add_beveled_box(bm, uv, (0.45, 11.2, 0.88), Matrix.Translation((sx * 15.95, 6.0, 16.6)), MAT_SLIT, 0.02, 1, 0.18)
+        # Forward beveled blast-wall kitbash buttress plates
+        add_beveled_box(bm, uv, (5.4, 1.4, 9.8), Matrix.Translation((sx * 18.8, -11.4, 7.4)) @ Matrix.Rotation(math.radians(-18.0), 4, "X"), MAT_SLATE, 0.12, 1, 0.08)
+        add_beveled_box(bm, uv, (3.2, 1.2, 5.2), Matrix.Translation((sx * 19.2, -10.8, 11.0)) @ Matrix.Rotation(math.radians(-18.0), 4, "X"), MAT_LIGHT, 0.10, 1, 0.10)
+
+    # Towering Sloped Trench Terminus Rear Blast Bulkhead (+Y = 12.6..22.8m, rising to Z = 23.6m)
+    hood_bot = [(-17.8, 13.4), (17.8, 13.4), (22.6, 22.8), (-22.6, 22.8)]
+    hood_top = [(-15.2, 10.6), (15.2, 10.6), (19.6, 21.8), (-19.6, 21.8)]
+    add_tapered_prism(bm, uv, hood_bot, hood_top, 1.1, 22.8, Matrix.Identity(4), MAT_LIGHT, MAT_SLATE, bevel_w=0.22, segs=1, uv_scale=0.048)
+
+    # Dense multi-scale ILM kitbash facade on the sloped rear blast bulkhead (Z = 3..22m)!
+    # 5 heavy sloped structural bulkhead ribs dividing the rear blast face into deep architectural bays
+    for rx in (-12.4, -6.2, 0.0, 6.2, 12.4):
+        add_beveled_box(
+            bm, uv, (1.15, 2.2, 19.6),
+            Matrix.Translation((rx, 11.9, 12.2)) @ Matrix.Rotation(math.radians(7.6), 4, "X"),
+            MAT_DARK, 0.08, 1, 0.08,
+        )
+    # Overlapping staggered beveled Death Star armor panels across rear bulkhead bays
+    rear_panels = [
+        (-9.3, 12.5,  6.2, 4.6, 5.4, MAT_LIGHT),
+        (-3.1, 12.5,  6.2, 4.8, 4.8, MAT_SLATE),
+        ( 3.1, 12.5,  6.2, 4.8, 5.2, MAT_LIGHT),
+        ( 9.3, 12.5,  6.2, 4.6, 5.4, MAT_SLATE),
+        (-9.3, 11.7, 13.2, 4.8, 5.8, MAT_SLATE),
+        (-3.1, 11.7, 13.4, 4.6, 5.2, MAT_LIGHT),
+        ( 3.1, 11.7, 13.4, 4.6, 5.4, MAT_SLATE),
+        ( 9.3, 11.7, 13.2, 4.8, 5.8, MAT_LIGHT),
+    ]
+    for rx, ry, rz, rw, rh, rm in rear_panels:
+        add_beveled_box(
+            bm, uv, (rw, 1.05, rh),
+            Matrix.Translation((rx, ry, rz)) @ Matrix.Rotation(math.radians(7.6), 4, "X"),
+            rm, 0.09, 1, 0.08,
+        )
+    # Recessed horizontal radiator banks & armored dark service gallery slit high on rear blast wall
+    for sx in (-9.3, 9.3):
+        add_louver_bank(
+            bm, uv, 4.2, 3.4, 0.90, count=7,
+            xform=Matrix.Translation((sx, 11.3, 15.6)) @ Matrix.Rotation(math.radians(-82.4), 4, "X"),
+            mat_frame=MAT_LIGHT, mat_fin=MAT_DARK, mat_back=MAT_DARK, tilt_deg=24.0, uv_scale=0.16,
+        )
+    # Recessed upper armored control gallery overhang + tiny pinpoint white/amber window strip
+    add_beveled_box(bm, uv, (24.0, 2.6, 2.8), Matrix.Translation((0.0, 10.6, 19.6)), MAT_DARK, 0.14, 1, 0.08)
+    add_beveled_box(bm, uv, (18.6, 0.35, 0.92), Matrix.Translation((0.0, 9.28, 19.5)), MAT_SLIT, 0.02, 1, 0.16)
+    # Overhanging sloped upper visor armor hood + kitbash roof boxes & comms antenna array
+    add_beveled_box(bm, uv, (25.6, 3.8, 1.4), Matrix.Translation((0.0, 11.4, 21.6)), MAT_LIGHT, 0.12, 1, 0.06)
+    add_beveled_box(bm, uv, (15.4, 7.6, 2.0), Matrix.Translation((0.0, 16.0, 23.6)), MAT_LIGHT, 0.16, 1, 0.06)
+    add_beveled_box(bm, uv, (8.2, 4.8, 1.6), Matrix.Translation((-3.4, 16.6, 25.2)), MAT_SLATE, 0.12, 1, 0.08)
+    for sx in (-10.8, 10.8):
+        add_beveled_box(bm, uv, (4.8, 7.2, 2.4), Matrix.Translation((sx, 16.2, 23.4)), MAT_SLATE, 0.14, 1, 0.07)
+    # Asymmetric ILM sensor spire & dish cluster on starboard blast roof
     add_lathe(
-        bm, uv, [(1.9, 0.0), (1.4, 1.6), (0.65, 2.0), (0.45, 5.4), (0.18, 5.6)],
-        segs=24, mat_idx=MAT_GUN, xform=Matrix.Translation((11.2, 16.5, 24.4)),
+        bm, uv, [(1.4, 0.0), (1.1, 1.2), (0.48, 1.5), (0.34, 4.8), (0.12, 5.2)],
+        segs=24, mat_idx=MAT_DARK, xform=Matrix.Translation((10.8, 16.2, 24.5)),
     )
+    add_beveled_box(bm, uv, (2.6, 0.45, 0.45), Matrix.Translation((10.8, 16.2, 28.1)), MAT_SLATE, 0.04, 1, 0.16)
+
+    # Strictly seat bottom at Z_min = 0.0
+    z_min = min(v.co.z for v in bm.verts)
+    if abs(z_min) > 1e-4:
+        for v in bm.verts:
+            v.co.z -= z_min
 
     obj = finalize_mesh_obj("DS_Exhaust_Port_AAA", bm, mats, split_angle_deg=34.0)
     out_glb = os.path.join(repo_root, "assets", "env", "ds_exhaust_port_aaa.glb")
-    return export_glb_and_inspect(obj, out_glb, jpeg_quality=86)
+    return export_glb_and_inspect(obj, out_glb, jpeg_quality=85)
 
 
 # ===========================================================================
-# 5. ASSET 2A: Modular ILM Death Star Stepped Surface/Trench Greeble Cluster
-#    Target: 3.5-5k tris, strictly inside unit [-0.5, +0.5]^3 MultiMesh volume!
+# 5. ASSET 2: Episode IV ILM Foam-Cast Death Star Trench Wall Panel Cluster
+#    Target: 3.5k-5.5k tris, <=1.5 MB, STRICTLY inside [-0.5, +0.5]^3
+#    Authentic Grant McCune / Colin Cantwell razor-crisp geometric plating,
+#    sunken pipe trenches, fine louver fins, low chamfered plinths -- NO dome!
 # ===========================================================================
 
 def build_ds_trench_greeble(repo_root, tmp_dir):
@@ -1560,105 +1649,105 @@ def build_ds_trench_greeble(repo_root, tmp_dir):
 
     a_alb, a_nrm, a_orm = gen_imperial_armor_set(
         tex_dir, "ds_grb_armor", size=1024,
-        base_rgb=(0.62, 0.65, 0.67), grime_rgb=(0.24, 0.25, 0.24),
-        metallic_base=0.35, rough_base=0.56, seed=1979,
-        row_range=(42, 92), col_range=(48, 108), grime_amt=0.26, quality=86,
+        base_rgb=(0.57, 0.60, 0.62), grime_rgb=(0.17, 0.18, 0.19),
+        metallic_base=0.22, rough_base=0.66, seed=1979,
+        row_range=(36, 84), col_range=(40, 96), grime_amt=0.30, quality=84,
     )
-    g_alb, g_nrm, g_orm = gen_imperial_armor_set(
-        tex_dir, "ds_grb_gun", size=1024,
-        base_rgb=(0.23, 0.25, 0.28), grime_rgb=(0.11, 0.12, 0.13),
-        metallic_base=0.72, rough_base=0.42, seed=1980,
-        row_range=(36, 76), col_range=(40, 88), grime_amt=0.22, quality=85,
+    d_alb, d_nrm, d_orm = gen_imperial_armor_set(
+        tex_dir, "ds_grb_dark", size=1024,
+        base_rgb=(0.19, 0.21, 0.24), grime_rgb=(0.08, 0.09, 0.10),
+        metallic_base=0.58, rough_base=0.48, seed=1980,
+        row_range=(30, 68), col_range=(34, 78), grime_amt=0.24, quality=83,
     )
-    w_alb, _, _, w_emi = gen_emissive_pattern_set(tex_dir, "ds_grb_win", "ds_slit_win", size=512)
+    w_alb, _, _, w_emi = gen_emissive_pattern_set(tex_dir, "ds_grb_slit", "ds_pinpoint_slits", size=512, quality=85)
 
-    MAT_ARMOR, MAT_GUN, MAT_WIN = 0, 1, 2
+    MAT_ARMOR, MAT_DARK, MAT_SLIT = 0, 1, 2
     mats = [
-        make_pbr_mat("Mat_DSGreeble_Armor", a_alb, a_nrm, a_orm, nrm_strength=1.25),
-        make_pbr_mat("Mat_DSGreeble_Gunmetal", g_alb, g_nrm, g_orm, nrm_strength=1.20),
-        make_pbr_mat("Mat_DSGreeble_SlitWin", w_alb, emi_path=w_emi, metallic=0.18, roughness=0.28, emi_str=3.0),
+        make_pbr_mat("Mat_DSGreeble_Armor", a_alb, a_nrm, a_orm, nrm_strength=1.28),
+        make_pbr_mat("Mat_DSGreeble_Dark", d_alb, d_nrm, d_orm, nrm_strength=1.22),
+        make_pbr_mat("Mat_DSGreeble_Slit", w_alb, emi_path=w_emi, metallic=0.16, roughness=0.34, emi_str=2.9),
     ]
 
     bm = bmesh.new()
     uv = bm.loops.layers.uv.new("UVMap")
 
-    # Core stepped hull block staying inside [-0.48..+0.48] so surface features top out cleanly at +/-0.50!
-    add_beveled_box(bm, uv, (0.94, 0.94, 0.62), Matrix.Translation((0.0, 0.0, -0.17)), MAT_ARMOR, 0.025, 1, 1.15)
-    # Recessed equatorial shadow slot + dark inner machinery band
-    add_beveled_box(bm, uv, (0.86, 0.86, 0.14), Matrix.Translation((0.0, 0.0, 0.15)), MAT_GUN, 0.014, 1, 1.35)
-    # Glowing recessed Imperial corridor window slits around all 4 sides of the shadow slot!
-    for a_deg in (0.0, 90.0, 180.0, 270.0):
-        rz = Matrix.Rotation(math.radians(a_deg), 4, "Z")
-        add_beveled_box(bm, uv, (0.66, 0.03, 0.075), rz @ Matrix.Translation((0.0, -0.445, 0.15)), MAT_WIN, 0.004, 1, 1.8)
-        # Flanking armored vertical rib mullions framing the window slit
-        for mx in (-0.36, -0.12, 0.12, 0.36):
-            add_beveled_box(bm, uv, (0.045, 0.065, 0.18), rz @ Matrix.Translation((mx, -0.448, 0.15)), MAT_ARMOR, 0.008, 1, 1.5)
+    # 1. Recessed dark inner structural chassis creating deep equipment shadow trenches between plates
+    add_beveled_box(bm, uv, (0.86, 0.86, 0.82), Matrix.Translation((0.0, 0.0, -0.06)), MAT_DARK, 0.012, 1, 1.35)
 
-    # Upper stepped asymmetric ILM kitbash armor plates (Z = +0.18..+0.48)
-    add_beveled_box(bm, uv, (0.56, 0.88, 0.22), Matrix.Translation((-0.18, 0.0, 0.31)), MAT_ARMOR, 0.022, 1, 1.25)
-    add_beveled_box(bm, uv, (0.34, 0.54, 0.16), Matrix.Translation((-0.26, -0.14, 0.41)), MAT_ARMOR, 0.018, 1, 1.35)
-    add_beveled_box(bm, uv, (0.36, 0.42, 0.14), Matrix.Translation((0.26, 0.22, 0.27)), MAT_ARMOR, 0.018, 1, 1.35)
-    # Side vertical stepped buttress plates (so tall wall buttresses have deep facade relief)
-    for sx in (-1.0, 1.0):
-        add_beveled_box(bm, uv, (0.07, 0.62, 0.44), Matrix.Translation((sx * 0.46, 0.06, -0.18)), MAT_ARMOR, 0.014, 1, 1.35)
-        add_beveled_box(bm, uv, (0.05, 0.24, 0.38), Matrix.Translation((sx * 0.47, -0.28, -0.20)), MAT_GUN, 0.010, 1, 1.45)
-    for sy in (-1.0, 1.0):
-        add_beveled_box(bm, uv, (0.64, 0.065, 0.42), Matrix.Translation((-0.08, sy * 0.46, -0.18)), MAT_ARMOR, 0.014, 1, 1.35)
-
-    # 24-segment Imperial sensor dome + bolted retaining collar on upper starboard terrace
-    dome_prof = [
-        (0.175, 0.22), (0.175, 0.27), (0.145, 0.29),
-        (0.142, 0.34), (0.128, 0.39), (0.098, 0.44), (0.052, 0.475), (0.012, 0.49),
+    # 2. TOP FACE (+Z): Authentic ILM foam-cast Death Star panel mosaic (layered thin beveled L & rect plates!)
+    # Tier 1 overlapping thin beveled base plates leaving cross-shaped sunken equipment trenches!
+    top_plates_t1 = [
+        (-0.24, -0.23, 0.44, 0.46, 0.075),
+        ( 0.25, -0.24, 0.42, 0.44, 0.065),
+        (-0.23,  0.24, 0.46, 0.42, 0.070),
+        ( 0.24,  0.25, 0.44, 0.40, 0.080),
+        # Overlapping L-shaped armor bridge plate spanning trench edge
+        (-0.04, -0.34, 0.34, 0.22, 0.055),
+        ( 0.32,  0.02, 0.24, 0.34, 0.060),
     ]
-    add_lathe(bm, uv, dome_prof, segs=24, mat_idx=MAT_ARMOR, xform=Matrix.Translation((0.24, -0.21, 0.0)), cap_bot=False, cap_top=True, u_rep=2.0, v_scale=2.2)
-    add_lathe(bm, uv, [(0.185, 0.22), (0.185, 0.265), (0.152, 0.28)], segs=24, mat_idx=MAT_GUN, xform=Matrix.Translation((0.24, -0.21, 0.0)), cap_bot=False, cap_top=False)
+    for px, py, pw, pd, ph in top_plates_t1:
+        add_beveled_box(bm, uv, (pw, pd, ph), Matrix.Translation((px, py, 0.35 + ph * 0.5)), MAT_ARMOR, 0.008, 1, 1.6)
 
-    # Louvered radiator cooling fin stack (6 angled beveled fins) on upper aft deck
+    # Tier 2 crisp low-profile chamfered turret/sensor plinths & stepped ILM armor hatches (NO round helmet dome!)
+    def add_chamfer_plinth(cx, cy, z0, z1, hx, hy, ch, mat_idx=MAT_ARMOR):
+        p_b = [(-hx + ch, -hy), (hx - ch, -hy), (hx, -hy + ch), (hx, hy - ch), (hx - ch, hy), (-hx + ch, hy), (-hx, hy - ch), (-hx, -hy + ch)]
+        p_t = [(x * 0.84, y * 0.84) for (x, y) in p_b]
+        add_tapered_prism(bm, uv, p_b, p_t, z0, z1, Matrix.Translation((cx, cy, 0.0)), mat_idx, MAT_DARK, bevel_w=0.006, segs=1, uv_scale=1.8)
+
+    add_chamfer_plinth(-0.25, -0.23, 0.42, 0.492, 0.16, 0.17, 0.042, MAT_ARMOR)
+    add_beveled_box(bm, uv, (0.16, 0.18, 0.045), Matrix.Translation((-0.25, -0.23, 0.472)), MAT_DARK, 0.005, 1, 2.0)
+    add_chamfer_plinth(0.24, 0.24, 0.425, 0.486, 0.15, 0.13, 0.036, MAT_ARMOR)
+    # Stepped L-shaped geometric service deck on (-X, +Y) quadrant
+    add_beveled_box(bm, uv, (0.34, 0.18, 0.055), Matrix.Translation((-0.26, 0.31, 0.445)), MAT_ARMOR, 0.007, 1, 1.7)
+    add_beveled_box(bm, uv, (0.16, 0.30, 0.050), Matrix.Translation((-0.34, 0.22, 0.442)), MAT_ARMOR, 0.007, 1, 1.7)
+    # Low-profile recessed mechanical louver cooling bank on (+X, -Y) quadrant (7 fine fins!)
     add_louver_bank(
-        bm, uv, width=0.34, depth=0.32, height=0.11, count=6,
-        xform=Matrix.Translation((0.25, 0.22, 0.385)),
-        mat_frame=MAT_ARMOR, mat_fin=MAT_GUN, mat_back=None, tilt_deg=26.0, uv_scale=2.0,
+        bm, uv, width=0.30, depth=0.28, height=0.068, count=7,
+        xform=Matrix.Translation((0.25, -0.24, 0.448)),
+        mat_frame=MAT_ARMOR, mat_fin=MAT_DARK, mat_back=MAT_DARK, tilt_deg=26.0, uv_scale=2.4,
     )
+    # Delicate parallel 24-seg micro-piping running cleanly through the sunken top equipment trench!
+    for ox in (-0.018, 0.018, 0.052):
+        pts = [Vector((ox, -0.46, 0.378)), Vector((ox, 0.46, 0.378))]
+        add_tube_sweep(bm, uv, pts, 0.011, segs=24, mat_idx=MAT_DARK, cap_start=True, cap_end=True, v_scale=2.6)
+    for oy in (-0.020, 0.016):
+        pts = [Vector((-0.46, oy, 0.376)), Vector((0.46, oy, 0.376))]
+        add_tube_sweep(bm, uv, pts, 0.010, segs=24, mat_idx=MAT_DARK, cap_start=True, cap_end=True, v_scale=2.6)
+    # Crisp micro flange clamps & valve boxes along top pipe trench
+    for cy in (-0.30, 0.0, 0.30):
+        add_beveled_box(bm, uv, (0.10, 0.032, 0.032), Matrix.Translation((0.018, cy, 0.382)), MAT_ARMOR, 0.004, 1, 2.2)
 
-    # Twin 24-segment bent conduit manifold pipes wrapping across terrace & down side wall
-    for ox in (-0.02, 0.06):
-        pts = [
-            Vector((ox, -0.45, -0.34)),
-            Vector((ox, -0.45, 0.43)),
-            Vector((ox, 0.32, 0.43)),
-            Vector((ox + 0.14, 0.38, 0.36)),
-        ]
-        add_tube_sweep(bm, uv, pts, 0.024, segs=24, mat_idx=MAT_GUN, cap_start=True, cap_end=True, v_scale=2.0)
+    # 3. ALL FOUR VERTICAL WALL FACES (+/-X, +/-Y): Crisp architectural Death Star canyon wall relief!
+    #    Overlapping rectangular beveled armor tiles, vertical bulkhead ribs, recessed pipe slots & tiny white slits!
+    for face_i, a_deg in enumerate((0.0, 90.0, 180.0, 270.0)):
+        rz = Matrix.Rotation(math.radians(a_deg), 4, "Z")
+        # Lower & upper staggered beveled wall armor panels
+        add_beveled_box(bm, uv, (0.44, 0.055, 0.34), rz @ Matrix.Translation((-0.23, -0.458, -0.27)), MAT_ARMOR, 0.008, 1, 1.5)
+        add_beveled_box(bm, uv, (0.40, 0.055, 0.30), rz @ Matrix.Translation(( 0.24, -0.458, -0.29)), MAT_ARMOR, 0.008, 1, 1.5)
+        add_beveled_box(bm, uv, (0.52, 0.052, 0.24), rz @ Matrix.Translation(( 0.14, -0.460,  0.22)), MAT_ARMOR, 0.008, 1, 1.5)
+        add_beveled_box(bm, uv, (0.30, 0.058, 0.26), rz @ Matrix.Translation((-0.30, -0.462,  0.20)), MAT_ARMOR, 0.008, 1, 1.5)
+        # Second-layer thin chamfered accent armor plate on wall
+        add_beveled_box(bm, uv, (0.28, 0.032, 0.20), rz @ Matrix.Translation((-0.24, -0.480, -0.26)), MAT_ARMOR, 0.006, 1, 1.8)
+        # Structural vertical bulkhead ribs (reads razor-sharp when stretched vertically along trench walls!)
+        for mx in (-0.44, -0.02, 0.44):
+            add_beveled_box(bm, uv, (0.042, 0.068, 0.88), rz @ Matrix.Translation((mx, -0.460, -0.04)), MAT_ARMOR, 0.006, 1, 1.6)
+        # Recessed equatorial shadow band with tiny crisp pale-white corridor window slits
+        add_beveled_box(bm, uv, (0.80, 0.028, 0.058), rz @ Matrix.Translation((0.0, -0.452, 0.01)), MAT_SLIT, 0.003, 1, 2.0)
+        # Fine side cooling louver bay on alternating walls, delicate vertical pipes on the other two!
+        if face_i % 2 == 0:
+            add_louver_bank(
+                bm, uv, width=0.26, depth=0.22, height=0.058, count=6,
+                xform=rz @ Matrix.Translation((0.23, -0.466, -0.26)) @ Matrix.Rotation(math.radians(90.0), 4, "X"),
+                mat_frame=MAT_ARMOR, mat_fin=MAT_DARK, mat_back=MAT_DARK, tilt_deg=24.0, uv_scale=2.4,
+            )
+        else:
+            for px in (0.14, 0.20, 0.26):
+                add_tube_sweep(
+                    bm, uv, [Vector((px, -0.462, -0.44)), Vector((px, -0.462, 0.08))],
+                    0.011, segs=16, mat_idx=MAT_DARK, xform=rz, cap_start=True, cap_end=True, v_scale=2.6,
+                )
 
-    # Secondary side sensor blister dome on +X face (visible when mounted on vertical canyon walls!)
-    add_lathe(
-        bm, uv, [(0.13, 0.0), (0.125, 0.03), (0.105, 0.065), (0.062, 0.09), (0.015, 0.10)],
-        segs=24, mat_idx=MAT_GUN,
-        xform=Matrix.Translation((0.39, 0.12, -0.16)) @ Matrix.Rotation(math.radians(90.0), 4, "Y"),
-        cap_bot=False, cap_top=True,
-    )
-    # Secondary recessed louvered cooling bay on -X flank + pressure cylinders & turret flange (~4.1k tris total!)
-    add_louver_bank(
-        bm, uv, width=0.28, depth=0.30, height=0.09, count=5,
-        xform=Matrix.Translation((-0.44, 0.06, -0.18)) @ Matrix.Rotation(math.radians(-90.0), 4, "Y"),
-        mat_frame=MAT_ARMOR, mat_fin=MAT_GUN, mat_back=None, tilt_deg=24.0, uv_scale=2.2,
-    )
-    for oy in (-0.36, -0.24):
-        add_lathe(
-            bm, uv, [(0.048, -0.18), (0.056, -0.15), (0.056, 0.15), (0.048, 0.18)],
-            segs=24, mat_idx=MAT_GUN,
-            xform=Matrix.Translation((-0.26, oy, 0.455)) @ Matrix.Rotation(math.radians(90.0), 4, "Y"),
-        )
-    # Additional stepped upper penthouse cupola + bolted clamps on -X/+Y deck
-    add_beveled_box(bm, uv, (0.28, 0.24, 0.12), Matrix.Translation((-0.24, 0.28, 0.42)), MAT_ARMOR, 0.014, 1, 1.5)
-    add_lathe(
-        bm, uv, [(0.075, 0.46), (0.070, 0.49), (0.045, 0.495)],
-        segs=24, mat_idx=MAT_GUN, xform=Matrix.Translation((-0.24, 0.28, 0.0)), cap_bot=False, cap_top=True,
-    )
-    for cx in (-0.34, -0.16, 0.16, 0.34):
-        add_beveled_box(bm, uv, (0.05, 0.05, 0.06), Matrix.Translation((cx, -0.45, -0.34)), MAT_ARMOR, 0.006, 1, 2.0)
-
-    # Strictly verify & clamp inside [-0.50, +0.50]^3 for clean MultiMesh instancing!
+    # Strictly clamp inside [-0.498, +0.498]^3 for clean MultiMesh drop-in!
     for v in bm.verts:
         v.co.x = max(-0.498, min(0.498, v.co.x))
         v.co.y = max(-0.498, min(0.498, v.co.y))
@@ -1666,12 +1755,14 @@ def build_ds_trench_greeble(repo_root, tmp_dir):
 
     obj = finalize_mesh_obj("DS_Trench_Greeble_AAA", bm, mats, split_angle_deg=34.0)
     out_glb = os.path.join(repo_root, "assets", "env", "ds_trench_greeble_aaa.glb")
-    return export_glb_and_inspect(obj, out_glb, jpeg_quality=86)
+    return export_glb_and_inspect(obj, out_glb, jpeg_quality=85)
 
 
 # ===========================================================================
-# 6. ASSET 2B: Death Star Overhead Catwalk Truss Bridge
-#    Target: 2.5-3.5k tris, 96.0m (X) x 6.4m (Y) x 9.6m (Z) centered at (0,0,0)
+# 6. ASSET 3: Episode IV Heavy Imperial Armored Trench Overhead Bridge Span
+#    Target: 4k-6k tris, <=1.5 MB, spanning 96.0m along X, centered at origin
+#    Monumental beveled box-girder steel beams, recessed structural bays,
+#    central armored control junction with tiny white slits -- ZERO red neon!
 # ===========================================================================
 
 def build_ds_catwalk_truss(repo_root, tmp_dir):
@@ -1681,23 +1772,23 @@ def build_ds_catwalk_truss(repo_root, tmp_dir):
 
     a_alb, a_nrm, a_orm = gen_imperial_armor_set(
         tex_dir, "ds_cat_armor", size=1024,
-        base_rgb=(0.56, 0.59, 0.62), grime_rgb=(0.20, 0.21, 0.22),
-        metallic_base=0.48, rough_base=0.50, seed=1981,
-        row_range=(44, 96), col_range=(48, 112), grime_amt=0.22, quality=86,
+        base_rgb=(0.45, 0.48, 0.51), grime_rgb=(0.14, 0.15, 0.17),
+        metallic_base=0.36, rough_base=0.58, seed=1981,
+        row_range=(42, 92), col_range=(48, 108), grime_amt=0.28, quality=84,
     )
-    g_alb, g_nrm, g_orm = gen_imperial_armor_set(
+    s_alb, s_nrm, s_orm = gen_imperial_armor_set(
         tex_dir, "ds_cat_steel", size=1024,
-        base_rgb=(0.22, 0.24, 0.27), grime_rgb=(0.09, 0.10, 0.11),
-        metallic_base=0.78, rough_base=0.38, seed=1982,
-        row_range=(36, 80), col_range=(42, 92), grime_amt=0.18, quality=85,
+        base_rgb=(0.18, 0.20, 0.23), grime_rgb=(0.07, 0.08, 0.09),
+        metallic_base=0.72, rough_base=0.42, seed=1982,
+        row_range=(36, 78), col_range=(42, 90), grime_amt=0.22, quality=83,
     )
-    r_alb, _, _, r_emi = gen_emissive_pattern_set(tex_dir, "ds_cat_beacon", "red_strobe", size=512)
+    w_alb, _, _, w_emi = gen_emissive_pattern_set(tex_dir, "ds_cat_slit", "ds_pinpoint_slits", size=512, quality=85)
 
-    MAT_ARMOR, MAT_STEEL, MAT_BEACON = 0, 1, 2
+    MAT_ARMOR, MAT_STEEL, MAT_SLIT = 0, 1, 2
     mats = [
-        make_pbr_mat("Mat_DSCatwalk_Armor", a_alb, a_nrm, a_orm, nrm_strength=1.20),
-        make_pbr_mat("Mat_DSCatwalk_Steel", g_alb, g_nrm, g_orm, nrm_strength=1.18),
-        make_pbr_mat("Mat_DSCatwalk_Beacon", r_alb, emi_path=r_emi, metallic=0.15, roughness=0.25, emi_str=5.2),
+        make_pbr_mat("Mat_DSCatwalk_Armor", a_alb, a_nrm, a_orm, nrm_strength=1.24),
+        make_pbr_mat("Mat_DSCatwalk_Steel", s_alb, s_nrm, s_orm, nrm_strength=1.20),
+        make_pbr_mat("Mat_DSCatwalk_SlitWin", w_alb, emi_path=w_emi, metallic=0.18, roughness=0.34, emi_str=3.2),
     ]
 
     bm = bmesh.new()
@@ -1705,78 +1796,97 @@ def build_ds_catwalk_truss(repo_root, tmp_dir):
 
     span = 96.0
     half_x = span * 0.5
-    half_y = 4.35  # Blender Y -> glTF Z (bridge depth ~9.6m)
-    z_top = 2.65   # Blender Z -> glTF Y (bridge height ~6.4m)
-    z_bot = -2.45
+    half_y = 5.10  # Monumental ~11.4m deep overhead bridge span
+    z_top = 3.35   # Heavy ~8.2m total structural height
+    z_bot = -3.15
 
-    # 1. Four main longitudinal beveled box-chord girders (upper & lower, front & back)
+    # 1. Monumental Deep Beveled Armored Box-Girder Main Chords (upper & lower, front & rear)
     for sy in (-half_y, half_y):
-        add_beveled_box(bm, uv, (span, 0.85, 0.92), Matrix.Translation((0.0, sy, z_top)), MAT_ARMOR, 0.10, 1, 0.08)
-        add_beveled_box(bm, uv, (span, 0.96, 1.05), Matrix.Translation((0.0, sy, z_bot)), MAT_ARMOR, 0.12, 1, 0.08)
+        add_beveled_box(bm, uv, (span, 1.55, 1.48), Matrix.Translation((0.0, sy, z_top)), MAT_ARMOR, 0.14, 1, 0.07)
+        add_beveled_box(bm, uv, (span - 4.0, 0.45, 0.72), Matrix.Translation((0.0, sy + (0.78 if sy > 0 else -0.78), z_top + 0.18)), MAT_STEEL, 0.0, 1, 0.09)
+        add_beveled_box(bm, uv, (span, 1.75, 1.65), Matrix.Translation((0.0, sy, z_bot)), MAT_ARMOR, 0.16, 1, 0.07)
+        add_beveled_box(bm, uv, (span - 4.0, 0.48, 0.78), Matrix.Translation((0.0, sy + (0.86 if sy > 0 else -0.86), z_bot - 0.15)), MAT_STEEL, 0.0, 1, 0.09)
 
-    # 2. Skeletal Warren/Pratt diagonal steel trusses + vertical stanchions across 10 crisp bays (~3.1k tris!)
+    # Heavy recessed armored upper bridge deck & lower underside structural soffit spine
+    add_beveled_box(bm, uv, (span - 4.0, half_y * 1.68, 0.85), Matrix.Translation((0.0, 0.0, z_top - 0.35)), MAT_ARMOR, 0.0, 1, 0.06)
+    add_beveled_box(bm, uv, (span - 4.0, half_y * 1.42, 0.78), Matrix.Translation((0.0, 0.0, z_bot + 0.48)), MAT_STEEL, 0.0, 1, 0.06)
+    # Recessed dark inner web core running mid-deck (deep shadowed architectural bay voids!)
+    add_beveled_box(bm, uv, (span - 8.0, 4.4, z_top - z_bot - 1.8), Matrix.Translation((0.0, 0.0, 0.10)), MAT_STEEL, 0.0, 1, 0.06)
+
+    # 2. Recessed Structural Bay Openings, Heavy Bulkhead Frames & Industrial Cross-Bracing Ribs (10 crisp bays, ~5.0k tris!)
     n_bays = 10
-    bay_w = (span - 6.0) / n_bays
-    x_start = -half_x + 3.0
+    bay_w = (span - 8.0) / n_bays
+    x_start = -half_x + 4.0
     for bi in range(n_bays + 1):
         bx = x_start + bi * bay_w
-        # Vertical side posts & transverse floor/ceiling crossbeams
         for sy in (-half_y, half_y):
-            add_beveled_box(bm, uv, (0.64, 0.68, z_top - z_bot), Matrix.Translation((bx, sy, 0.5 * (z_top + z_bot))), MAT_STEEL, 0.06, 1, 0.10)
-        add_beveled_box(bm, uv, (0.65, half_y * 2.0, 0.62), Matrix.Translation((bx, 0.0, z_bot + 0.15)), MAT_STEEL, 0.0, 1, 0.10)
+            add_beveled_box(bm, uv, (1.20, 1.42, z_top - z_bot), Matrix.Translation((bx, sy, 0.10)), MAT_ARMOR, 0.10, 1, 0.09)
+            add_beveled_box(bm, uv, (2.2, 0.92, 0.92), Matrix.Translation((bx, sy, z_top - 0.95)), MAT_STEEL, 0.0, 1, 0.10)
+            add_beveled_box(bm, uv, (2.2, 0.92, 0.92), Matrix.Translation((bx, sy, z_bot + 1.05)), MAT_STEEL, 0.0, 1, 0.10)
+        add_beveled_box(bm, uv, (1.05, half_y * 2.04, 1.05), Matrix.Translation((bx, 0.0, z_bot - 0.35)), MAT_ARMOR, 0.06, 1, 0.09)
         if bi % 2 == 0:
-            add_beveled_box(bm, uv, (0.56, half_y * 2.0, 0.52), Matrix.Translation((bx, 0.0, z_top)), MAT_STEEL, 0.0, 1, 0.10)
+            add_beveled_box(bm, uv, (0.95, half_y * 1.92, 0.72), Matrix.Translation((bx, 0.0, z_top + 0.55)), MAT_STEEL, 0.05, 1, 0.10)
 
-        # Diagonal Warren brace struts on both front & rear truss faces (beveled for crisp specular edges!)
         if bi < n_bays:
             bx_next = x_start + (bi + 1) * bay_w
             xm = 0.5 * (bx + bx_next)
-            zm = 0.5 * (z_top + z_bot)
-            diag_len = math.hypot(bay_w, z_top - z_bot) - 0.5
-            ang = math.atan2(z_top - z_bot, bay_w) * (1.0 if bi % 2 == 0 else -1.0)
+            zm = 0.10
+            diag_len = math.hypot(bay_w - 0.8, z_top - z_bot - 1.2)
+            ang = math.atan2(z_top - z_bot - 1.2, bay_w - 0.8) * (1.0 if bi % 2 == 0 else -1.0)
             rot_y = Matrix.Rotation(-ang, 4, "Y")
-            for sy in (-half_y, half_y):
-                add_beveled_box(bm, uv, (diag_len, 0.48, 0.46), Matrix.Translation((xm, sy, zm)) @ rot_y, MAT_STEEL, 0.05, 1, 0.10)
-            # Underside conduit pipe hanger brackets per bay
-            for py in (-2.4, 2.4):
-                add_beveled_box(bm, uv, (0.55, 1.05, 0.95), Matrix.Translation((xm, py, z_bot - 0.52)), MAT_ARMOR, 0.06, 1, 0.14)
+            for sy in (-half_y + 0.35, half_y - 0.35):
+                add_beveled_box(bm, uv, (diag_len, 0.58, 0.56), Matrix.Translation((xm, sy, zm)) @ rot_y, MAT_STEEL, 0.05, 1, 0.10)
+            for py in (-2.7, 2.7):
+                add_beveled_box(bm, uv, (0.65, 1.15, 1.15), Matrix.Translation((xm, py, z_bot - 0.95)), MAT_ARMOR, 0.05, 1, 0.12)
 
-    # 3. Recessed central walkway deck + safety handrails + midspan control junction pod
-    add_beveled_box(bm, uv, (span - 4.0, 4.6, 0.45), Matrix.Translation((0.0, 0.0, z_bot + 0.65)), MAT_ARMOR, 0.06, 1, 0.08)
-    for ry in (-2.15, 2.15):
-        add_beveled_box(bm, uv, (span - 6.0, 0.16, 0.16), Matrix.Translation((0.0, ry, z_bot + 2.05)), MAT_STEEL, 0.0, 1, 0.15)
-        add_beveled_box(bm, uv, (span - 6.0, 0.14, 0.14), Matrix.Translation((0.0, ry, z_bot + 1.35)), MAT_STEEL, 0.0, 1, 0.15)
+    # 3. Central Armored Equipment / Control Junction Bulkhead House (X = -8.5..+8.5m)
+    jn_bot = [(-8.6, -6.2), (8.6, -6.2), (8.6, 6.2), (-8.6, 6.2)]
+    jn_top = [(-7.4, -5.6), (7.4, -5.6), (7.4, 5.6), (-7.4, 5.6)]
+    add_tapered_prism(bm, uv, jn_bot, jn_top, -3.5, 4.4, Matrix.Identity(4), MAT_ARMOR, MAT_ARMOR, bevel_w=0.22, segs=1, uv_scale=0.06)
+    for sy in (-1.0, 1.0):
+        add_beveled_box(bm, uv, (11.2, 0.72, 1.75), Matrix.Translation((0.0, sy * 5.85, 0.75)), MAT_STEEL, 0.0, 1, 0.10)
+        add_beveled_box(bm, uv, (9.4, 0.24, 0.68), Matrix.Translation((0.0, sy * 6.22, 0.75)), MAT_SLIT, 0.0, 1, 0.16)
+        for sx in (-6.6, 6.6):
+            add_beveled_box(bm, uv, (1.8, 0.95, 4.8), Matrix.Translation((sx, sy * 5.85, 0.45)), MAT_STEEL, 0.0, 1, 0.10)
+    add_beveled_box(bm, uv, (10.4, 7.6, 1.55), Matrix.Translation((0.0, 0.0, 5.15)), MAT_STEEL, 0.12, 1, 0.08)
+    add_louver_bank(
+        bm, uv, 6.4, 4.6, 0.95, count=6,
+        xform=Matrix.Translation((0.0, 0.0, 6.05)),
+        mat_frame=MAT_ARMOR, mat_fin=MAT_STEEL, mat_back=MAT_STEEL, tilt_deg=26.0, uv_scale=0.14,
+    )
 
-    # Midspan utility junction housing & armor shroud
-    add_beveled_box(bm, uv, (8.6, 9.5, 4.4), Matrix.Translation((0.0, 0.0, 0.25)), MAT_ARMOR, 0.22, 1, 0.08)
-    add_beveled_box(bm, uv, (6.4, 9.7, 1.8), Matrix.Translation((0.0, 0.0, 0.25)), MAT_STEEL, 0.12, 1, 0.10)
+    # Secondary Flanking Armored Equipment Bunkers at X = +/-26m (breaking up the 96m silhouette!)
+    for sx in (-26.0, 26.0):
+        add_beveled_box(bm, uv, (7.4, 11.4, 6.2), Matrix.Translation((sx, 0.0, 0.20)), MAT_ARMOR, 0.18, 1, 0.07)
+        for sy in (-1.0, 1.0):
+            add_beveled_box(bm, uv, (4.8, 0.42, 0.56), Matrix.Translation((sx, sy * 5.74, 0.65)), MAT_SLIT, 0.0, 1, 0.18)
+        add_beveled_box(bm, uv, (4.6, 6.2, 1.35), Matrix.Translation((sx, 0.0, 3.85)), MAT_STEEL, 0.0, 1, 0.09)
 
-    # 4. Twin 24-segment pressurized conduit pipes slung underneath walkway
-    for py in (-2.4, 2.4):
+    # 4. Underside Slung Industrial 24-Seg Conduits (3 varied-diameter pipes spanning trench!)
+    for py, pr in ((-2.7, 0.46), (0.0, 0.34), (2.7, 0.46)):
         add_tube_sweep(
             bm, uv,
-            [Vector((-half_x + 1.0, py, z_bot - 0.52)), Vector((half_x - 1.0, py, z_bot - 0.52))],
-            0.38, segs=24, mat_idx=MAT_STEEL, cap_start=True, cap_end=True, v_scale=0.06,
+            [Vector((-half_x + 1.2, py, z_bot - 1.05)), Vector((half_x - 1.2, py, z_bot - 1.05))],
+            pr, segs=24, mat_idx=MAT_STEEL, cap_start=True, cap_end=True, v_scale=0.06,
         )
 
-    # 5. Heavy chamfered trench-wall anchor abutments at X = +/-46..48m
+    # 5. Heavy Sloped Trench-Wall Anchor Abutments at X = +/-44..48m
     for sx in (-1.0, 1.0):
-        add_beveled_box(bm, uv, (4.2, 9.6, 6.2), Matrix.Translation((sx * (half_x - 2.1), 0.0, 0.10)), MAT_ARMOR, 0.22, 1, 0.08)
-        add_beveled_box(bm, uv, (2.4, 8.2, 1.6), Matrix.Translation((sx * (half_x - 5.2), 0.0, z_bot - 0.15)), MAT_STEEL, 0.14, 1, 0.10)
-
-    # 6. Six high-visibility red Imperial flight-clearance warning beacons (underside & flanks)
-    for bx in (-26.0, 0.0, 26.0):
-        for sy in (-half_y - 0.42, half_y + 0.42):
-            add_beveled_box(bm, uv, (1.6, 0.42, 0.72), Matrix.Translation((bx, sy, z_bot - 0.10)), MAT_BEACON, 0.06, 1, 0.25)
+        ab_bot = [(sx * 43.2, -5.9), (sx * 48.0, -5.9), (sx * 48.0, 5.9), (sx * 43.2, 5.9)]
+        ab_top = [(sx * 44.4, -5.6), (sx * 48.0, -5.6), (sx * 48.0, 5.6), (sx * 44.4, 5.6)]
+        add_tapered_prism(bm, uv, ab_bot, ab_top, -4.4, 4.4, Matrix.Identity(4), MAT_ARMOR, MAT_STEEL, bevel_w=0.22, segs=1, uv_scale=0.06)
 
     obj = finalize_mesh_obj("DS_Catwalk_Truss_AAA", bm, mats, split_angle_deg=36.0)
     out_glb = os.path.join(repo_root, "assets", "env", "ds_catwalk_truss_aaa.glb")
-    return export_glb_and_inspect(obj, out_glb, jpeg_quality=86)
+    return export_glb_and_inspect(obj, out_glb, jpeg_quality=85)
 
 
 # ===========================================================================
-# 7. ASSET 3: Episode VI Mon Calamari MC80 Liberty-Type Star Cruiser
-#    Target: 26-32k tris, Length 300m, Wingspan 176m, Nose toward -Z (Blender +Y)
+# 7. ASSET 4: Episode VI Mon Calamari MC80 Liberty Star Cruiser
+#    Target: 28k-38k tris, <=4.0 MB, NOSE pointing -Z (Blender +Y), ~300m long
+#    Sleek pale silver-ivory sculpted teardrop cruiser, sweeping blended
+#    airfoil wings w/ cigar pods, pinpoint window rows, 10 shrouded blue-white
+#    engine bells recessed deeply INSIDE rear armor cowl!
 # ===========================================================================
 
 def build_mc80_liberty(repo_root, tmp_dir):
@@ -1784,272 +1894,337 @@ def build_mc80_liberty(repo_root, tmp_dir):
     tex_dir = os.path.join(tmp_dir, "tex_mc80")
     os.makedirs(tex_dir, exist_ok=True)
 
-    h_alb, h_nrm, h_orm = gen_moncal_organic_hull_set(
-        tex_dir, "mc80_hull", size=2048, base_rgb=(0.68, 0.66, 0.62), seed=1983, quality=86,
+    h_alb, h_nrm, h_orm = gen_moncal_silver_ivory_set(
+        tex_dir, "mc80_hull", size=2048, base_rgb=(0.74, 0.75, 0.73), seed=1983, quality=84,
     )
-    b_alb, b_nrm, b_orm = gen_moncal_organic_hull_set(
-        tex_dir, "mc80_blister", size=1024, base_rgb=(0.74, 0.70, 0.64), seed=1984, quality=86,
+    f_alb, f_nrm, f_orm = gen_moncal_silver_ivory_set(
+        tex_dir, "mc80_fair", size=1024, base_rgb=(0.80, 0.81, 0.79), seed=1984, quality=84,
     )
-    t_alb, t_nrm, t_orm = gen_imperial_armor_set(
-        tex_dir, "mc80_trim", size=1024,
-        base_rgb=(0.25, 0.25, 0.24), grime_rgb=(0.12, 0.11, 0.10),
-        metallic_base=0.68, rough_base=0.44, seed=1985,
-        row_range=(44, 96), col_range=(48, 112), grime_amt=0.22, quality=85,
+    c_alb, c_nrm, c_orm = gen_imperial_armor_set(
+        tex_dir, "mc80_cowl", size=1024,
+        base_rgb=(0.20, 0.22, 0.25), grime_rgb=(0.09, 0.10, 0.11),
+        metallic_base=0.60, rough_base=0.46, seed=1985,
+        row_range=(44, 96), col_range=(48, 110), grime_amt=0.22, quality=83,
     )
-    w_alb, _, _, w_emi = gen_emissive_pattern_set(tex_dir, "mc80_win", "mc80_amber_win", size=1024, quality=88)
-    e_alb, _, _, e_emi = gen_emissive_pattern_set(tex_dir, "mc80_eng", "mc80_coral_engine", size=512, quality=88)
+    w_alb, _, _, w_emi = gen_emissive_pattern_set(tex_dir, "mc80_win", "mc80_pinpoint_win", size=1024, quality=86)
+    e_alb, _, _, e_emi = gen_emissive_pattern_set(tex_dir, "mc80_eng", "mc80_blue_engine", size=512, quality=86)
 
-    MAT_HULL, MAT_BLISTER, MAT_TRIM, MAT_WIN, MAT_ENG = 0, 1, 2, 3, 4
+    MAT_HULL, MAT_FAIR, MAT_COWL, MAT_WIN, MAT_ENG = 0, 1, 2, 3, 4
     mats = [
-        make_pbr_mat("Mat_MC80_Hull", h_alb, h_nrm, h_orm, nrm_strength=1.18),
-        make_pbr_mat("Mat_MC80_Blister", b_alb, b_nrm, b_orm, nrm_strength=1.15),
-        make_pbr_mat("Mat_MC80_Trim", t_alb, t_nrm, t_orm, nrm_strength=1.18),
-        make_pbr_mat("Mat_MC80_AmberWin", w_alb, emi_path=w_emi, metallic=0.15, roughness=0.26, emi_str=5.2),
-        make_pbr_mat("Mat_MC80_CoralEngine", e_alb, emi_path=e_emi, metallic=0.10, roughness=0.20, emi_str=5.8),
+        make_pbr_mat("Mat_MC80_SilverIvory", h_alb, h_nrm, h_orm, nrm_strength=1.15),
+        make_pbr_mat("Mat_MC80_Fairing", f_alb, f_nrm, f_orm, nrm_strength=1.12),
+        make_pbr_mat("Mat_MC80_DarkCowl", c_alb, c_nrm, c_orm, nrm_strength=1.16),
+        make_pbr_mat("Mat_MC80_PinpointWin", w_alb, emi_path=w_emi, metallic=0.12, roughness=0.30, emi_str=5.2),
+        make_pbr_mat("Mat_MC80_BlueWhiteEngine", e_alb, emi_path=e_emi, metallic=0.08, roughness=0.22, emi_str=4.2),
     ]
 
     bm = bmesh.new()
     uv = bm.loops.layers.uv.new("UVMap")
 
-    # Helper for organic teardrop radius envelope along Y (tv=0 at stern Y=-142, tv=1 at bow Y=+150)
+    # Helper: sleek graceful Episode VI Liberty fuselage envelope (Y = -146 at stern .. +152 at crisp prow!)
     def hull_dims(tv):
-        y = -142.0 + tv * 292.0
-        # Asymmetric teardrop: plump mid-aft (tv ~ 0.36), long graceful sleek bow taper
+        y = -146.0 + tv * 298.0
         s_env = math.sin(max(0.0, min(1.0, tv)) * math.pi)
-        skew = (1.0 - 0.38 * tv) ** 0.72
-        rx = 41.5 * (s_env ** 0.66) * (0.72 + 0.50 * skew)
-        rz_dorsal = 23.0 * (s_env ** 0.72) * (0.78 + 0.36 * skew)
-        rz_ventral = 18.5 * (s_env ** 0.74) * (0.75 + 0.35 * skew)
-        # Flatten stern cleanly for engine transom
-        if tv < 0.08:
-            st = tv / 0.08
-            rx = 26.0 * (0.55 + 0.45 * st)
-            rz_dorsal = 14.5 * (0.62 + 0.38 * st)
-            rz_ventral = 12.0 * (0.62 + 0.38 * st)
-        return y, rx, rz_dorsal, rz_ventral
+        # Sleek elongated nautical/aquatic teardrop: widest at tv ~ 0.38, long graceful prow taper!
+        skew = (1.0 - 0.34 * tv) ** 0.78
+        rx = 34.5 * (s_env ** 0.62) * (0.76 + 0.44 * skew)
+        rz_d = 19.2 * (s_env ** 0.68) * (0.80 + 0.32 * skew)
+        rz_v = 14.8 * (s_env ** 0.72) * (0.78 + 0.30 * skew)
+        # Sculpted tapered stern shroud cowl framing the recessed engine bay (tv < 0.14)
+        if tv < 0.14:
+            st = tv / 0.14
+            rx = max(rx, 25.5 * (0.74 + 0.26 * st))
+            rz_d = max(rz_d, 13.8 * (0.78 + 0.22 * st))
+            rz_v = max(rz_v, 11.2 * (0.78 + 0.22 * st))
+        return y, rx, rz_d, rz_v
 
-    # 1. Primary Sculpted Organic Teardrop Fuselage (36 radial x 32 longitudinal segs!)
-    # Includes an authentic equatorial recessed viewport trench around the waist!
+    # 1. Primary Sculpted Streamlined Teardrop Main Hull (48 radial x 44 longitudinal segs!)
+    #    Smoothly integrated low-profile organic armor swells & recessed equatorial window groove!
     def main_hull_fn(tv, theta):
         y, rx, rzd, rzv = hull_dims(tv)
         c = math.cos(theta)
         s = math.sin(theta)
         rz = rzd if s >= 0.0 else rzv
-        # Organic soft-blistered hull modulation
-        bulge = 1.0 + 0.035 * math.cos(theta * 4.0) * math.sin(tv * math.pi)
-        bulge += 0.025 * math.sin(tv * math.pi * 6.0) * (1.0 - abs(c) * 0.4)
-        # Recessed equatorial trench notch along sides (|sin(theta)| < 0.16)
+
+        # Subtle smoothly blended organic sculptural swells (aerodynamic, flowing -- NOT lumpy tumors!)
+        dorsal_ridge = math.exp(-((tv - 0.48) / 0.26) ** 2) * max(0.0, s) ** 2.4 * 3.8
+        fwd_swell = math.exp(-((tv - 0.74) / 0.14) ** 2) * max(0.0, s) ** 2.0 * 2.1
+        aft_cowl = math.exp(-((tv - 0.16) / 0.12) ** 2) * (0.5 + 0.5 * abs(c)) * 2.2
+        flank_blend = math.exp(-((tv - 0.42) / 0.18) ** 2) * (abs(c) ** 2.5) * 4.2  # Wing-root fillet swell!
+
+        # Crisp recessed equatorial viewport groove tracing both flanks
         eq_band = abs(s)
         trench_in = 0.0
-        if 0.14 < tv < 0.88 and eq_band < 0.14:
-            trench_in = (1.0 - eq_band / 0.14) * 2.6 * math.sin((tv - 0.14) / 0.74 * math.pi)
-        x = (rx * bulge - trench_in) * c
-        z = (rz * bulge) * s
-        # Subtle upward nose camber like Episode VI Liberty studio model
-        z += 2.2 * math.sin(tv * math.pi) * (tv - 0.35)
+        if 0.16 < tv < 0.90 and eq_band < 0.11:
+            trench_in = (1.0 - eq_band / 0.11) * 1.9 * math.sin((tv - 0.16) / 0.74 * math.pi)
+
+        # Deeply recessed stern engine bay pocket at tv < 0.05 (cowl overhangs the recessed engine cluster!)
+        if tv < 0.045:
+            kt = 1.0 - (tv / 0.045)
+            rx *= (1.0 - 0.10 * kt)
+            rz *= (1.0 - 0.12 * kt)
+
+        x = (rx + flank_blend + aft_cowl * 0.6 - trench_in) * c
+        z = (rz + dorsal_ridge + fwd_swell + aft_cowl * 0.35) * s
+        # Subtle regal upward prow camber
+        z += 2.6 * math.sin(tv * math.pi) * (tv - 0.38)
         return (x, y, z)
 
     def main_hull_mat(tv, theta):
-        if 0.15 < tv < 0.87 and abs(math.sin(theta)) < 0.085:
-            return MAT_TRIM
+        if 0.17 < tv < 0.89 and abs(math.sin(theta)) < 0.068:
+            return MAT_COWL
         return MAT_HULL
 
+    # Open stern end (cap_start=False) so we build a DEEP recessed shadowed stern engine cavern!
     add_sculpted_shell(
-        bm, uv, main_hull_fn, u_segs=36, v_segs=32, mat_idx=MAT_HULL,
-        u_rep=4.0, v_rep=5.0, cap_start=True, cap_end=True, mat_fn=main_hull_mat,
+        bm, uv, main_hull_fn, u_segs=48, v_segs=44, mat_idx=MAT_HULL,
+        u_rep=4.0, v_rep=5.0, cap_start=False, cap_end=True, mat_fn=main_hull_mat,
     )
 
-    # Recessed glowing warm-amber equatorial viewport ribbons running down both flanks!
+    # Recessed dark shadowed stern engine bay interior cavity wall (Y = -146 inward to -130!)
+    def stern_cavity_fn(tv, theta):
+        # tv=0 at cowl lip (Y=-146), tv=1 at recessed engine bulkhead (Y=-131)
+        y0, rx0, rzd0, rzv0 = hull_dims(0.0)
+        c = math.cos(theta)
+        s = math.sin(theta)
+        rz0 = rzd0 if s >= 0.0 else rzv0
+        shrink = 0.86 - 0.14 * tv
+        y = -146.0 + tv * 15.0
+        if tv > 0.88:
+            # Close recessed bulkhead cleanly
+            st = (1.0 - tv) / 0.12
+            shrink *= st
+        return (rx0 * shrink * c, y, rz0 * shrink * s - 0.8)
+
+    add_sculpted_shell(
+        bm, uv, stern_cavity_fn, u_segs=40, v_segs=10, mat_idx=MAT_COWL,
+        u_rep=3.0, v_rep=1.5, cap_start=False, cap_end=True,
+    )
+
+    # Delicate pinpoint warm-white/amber equatorial & upper-shoulder window ribbons tracing contour recesses!
     for sx in (-1.0, 1.0):
         pts_w = []
-        for k in range(22):
-            tv = 0.16 + 0.68 * (k / 21.0)
-            y, rx, _, _ = hull_dims(tv)
-            z_cam = 2.2 * math.sin(tv * math.pi) * (tv - 0.35)
-            # Seated visibly inside equatorial trench notch so warm amber portholes glow clearly!
-            px = sx * (rx - 0.55)
-            pts_w.append(Vector((px, y, z_cam)))
-        add_tube_sweep(bm, uv, pts_w, 1.35, segs=12, mat_idx=MAT_WIN, cap_start=True, cap_end=True, u_rep=1.0, v_scale=0.14)
+        pts_hi = []
+        for k in range(28):
+            tv = 0.16 + 0.74 * (k / 27.0)
+            y, rx, rzd, _ = hull_dims(tv)
+            flank_b = math.exp(-((tv - 0.42) / 0.18) ** 2) * 4.2
+            z_cam = 2.6 * math.sin(tv * math.pi) * (tv - 0.38)
+            pts_w.append(Vector((sx * (rx + flank_b - 0.35), y, z_cam)))
+            if 0.22 < tv < 0.88:
+                ang_sh = math.radians(32.0)
+                pts_hi.append(Vector((sx * ((rx + flank_b * 0.5) * math.cos(ang_sh) + 0.35), y, rzd * math.sin(ang_sh) + z_cam + 0.55)))
+        add_tube_sweep(bm, uv, pts_w, 1.45, segs=10, mat_idx=MAT_WIN, cap_start=True, cap_end=True, u_rep=1.0, v_scale=0.018)
+        add_tube_sweep(bm, uv, pts_hi, 1.05, segs=8, mat_idx=MAT_WIN, cap_start=True, cap_end=True, u_rep=1.0, v_scale=0.018)
 
-    # 2. Iconic Swept Midship Wing Pods (Signature MC80 Liberty Silhouette!)
+    # 2. Integrated Sweeping Midship Lateral Airfoil Wing-Fins & Sleek Cigar Wingtip Pods!
+    #    Generous smooth organic root-fairing fillet blending wing cleanly out of mid-hull flanks!
     for sx in (-1.0, 1.0):
-        # Swept organic airfoil wing lofting smoothly from fuselage flank (X=24) to wingtip pod (X=92)
         def wing_fn(tv, theta, side=sx):
-            ax = 24.0 + tv * 68.0
-            y_center = -12.0 - tv * 32.0 - 4.5 * (tv ** 2)
-            chord_half = 32.5 * (1.0 - 0.44 * tv) + 5.5 * math.sin(tv * math.pi)
-            thick_half = 9.4 * (1.0 - 0.56 * tv)
+            # tv=0 deeply embedded inside mid-hull (X=18), sweeping gracefully out to X=96!
+            ax = 18.0 + tv * 78.0
+            # Graceful swept planform like 1983 ILM Liberty studio miniature
+            y_center = -8.0 - tv * 36.0 - 5.0 * (tv ** 2)
+            # Wide flared organic root fairing smoothly narrowing to sleek mid-wing airfoil
+            root_flare = 16.0 * math.exp(-((tv / 0.24) ** 2))
+            chord_half = 26.0 * (1.0 - 0.42 * tv) + root_flare
+            thick_root = 5.2 * math.exp(-((tv / 0.22) ** 2))
+            thick_half = 5.8 * (1.0 - 0.56 * tv) + thick_root
             c = math.cos(theta)
             s = math.sin(theta)
+            # True sculpted airfoil section: rounded leading edge (+c), sleeker trailing edge (-c)
             y = y_center + chord_half * c
-            z = -1.0 - tv * 4.2 + thick_half * s * (0.85 + 0.25 * c)
+            airfoil_t = thick_half * s * (0.92 + 0.22 * c - 0.10 * (c * c))
+            z = -1.2 - tv * 3.8 + airfoil_t
             return (side * ax, y, z)
 
         add_sculpted_shell(
-            bm, uv, wing_fn, u_segs=28, v_segs=14, mat_idx=MAT_HULL,
+            bm, uv, wing_fn, u_segs=32, v_segs=20, mat_idx=MAT_HULL,
             u_rep=3.0, v_rep=2.5, cap_start=False, cap_end=True,
         )
-        # Curved warm-amber viewport ribbon embedded along wing leading edge!
-        w_le_pts = []
-        for k in range(9):
-            tv = 0.14 + 0.72 * (k / 8.0)
-            ax = 24.0 + tv * 68.0
-            yc = -12.0 - tv * 32.0 - 4.5 * (tv ** 2)
-            ch = 32.5 * (1.0 - 0.44 * tv) + 5.5 * math.sin(tv * math.pi)
-            w_le_pts.append(Vector((sx * ax, yc + ch * 0.92, -1.0 - tv * 4.2)))
-        add_tube_sweep(bm, uv, w_le_pts, 1.05, segs=10, mat_idx=MAT_WIN, cap_start=True, cap_end=True)
 
-        # Mid-wing sculpted ovoid blister housing + forward amber viewport strip
-        def mid_blister_fn(tv, theta, side=sx):
+        # Delicate leading-edge contour window strip tucked into dark wing leading groove
+        w_le_pts = []
+        for k in range(12):
+            tv = 0.18 + 0.72 * (k / 11.0)
+            ax = 18.0 + tv * 78.0
+            yc = -8.0 - tv * 36.0 - 5.0 * (tv ** 2)
+            ch = 26.0 * (1.0 - 0.42 * tv) + 16.0 * math.exp(-((tv / 0.24) ** 2))
+            w_le_pts.append(Vector((sx * ax, yc + ch * 0.94, -1.2 - tv * 3.8)))
+        add_tube_sweep(bm, uv, w_le_pts, 0.58, segs=10, mat_idx=MAT_WIN, cap_start=True, cap_end=True, v_scale=0.18)
+
+        # Smoothly blended streamlined mid-wing armor fairing spine (low-profile, integrated!)
+        def mid_fair_fn(tv, theta, side=sx):
             s_env = math.sin(tv * math.pi)
-            y = -64.0 + tv * 70.0
-            rx = 12.2 * (s_env ** 0.65)
-            rz = 8.8 * (s_env ** 0.70)
-            return (side * (60.0 + rx * math.cos(theta)), y, -2.0 + rz * math.sin(theta))
+            y = -62.0 + tv * 66.0
+            rx = 8.4 * (s_env ** 0.65)
+            rz = 5.2 * (s_env ** 0.70)
+            return (side * (58.0 + rx * math.cos(theta)), y, -2.2 + rz * math.sin(theta))
 
         add_sculpted_shell(
-            bm, uv, mid_blister_fn, u_segs=24, v_segs=14, mat_idx=MAT_BLISTER,
+            bm, uv, mid_fair_fn, u_segs=24, v_segs=14, mat_idx=MAT_FAIR,
             u_rep=2.0, v_rep=2.0, cap_start=True, cap_end=True,
         )
 
-        # Iconic Wingtip Elongated Ovoid Weapon / Sensor Pod (X = +/-91m, length 72m!)
+        # Sleek Streamlined Cigar-Shaped Wingtip Weapon/Sensor Pod (X = +/-97m, length 86m!)
         def wingpod_fn(tv, theta, side=sx):
             s_env = math.sin(tv * math.pi)
-            y = -80.0 + tv * 72.0
-            rx = 9.6 * (s_env ** 0.62) * (0.85 + 0.22 * (1.0 - tv))
-            rz = 8.6 * (s_env ** 0.66) * (0.85 + 0.22 * (1.0 - tv))
-            return (side * (91.0 + rx * math.cos(theta)), y, -5.0 + rz * math.sin(theta))
+            y = -88.0 + tv * 86.0
+            # Sleek tapered torpedo/cigar profile (NOT chunky ovoid stub!)
+            rx = 6.8 * (s_env ** 0.58) * (0.86 + 0.20 * (1.0 - tv))
+            rz = 6.0 * (s_env ** 0.62) * (0.86 + 0.20 * (1.0 - tv))
+            return (side * (97.0 + rx * math.cos(theta)), y, -5.0 + rz * math.sin(theta))
 
         add_sculpted_shell(
-            bm, uv, wingpod_fn, u_segs=28, v_segs=18, mat_idx=MAT_BLISTER,
+            bm, uv, wingpod_fn, u_segs=28, v_segs=20, mat_idx=MAT_FAIR,
             u_rep=2.5, v_rep=2.5, cap_start=True, cap_end=True,
         )
-        # Forward recessed dark emitter muzzle + glowing amber sensor ring on wingtip pod
-        xf_wp_fwd = Matrix.Translation((sx * 91.0, -9.5, -5.0)) @ Matrix.Rotation(math.radians(-90.0), 4, "X")
-        add_lathe(bm, uv, [(4.4, 0.0), (3.8, 2.2), (2.5, 2.6)], segs=24, mat_idx=MAT_TRIM, xform=xf_wp_fwd, cap_bot=False, cap_top=True)
-        add_lathe(bm, uv, [(4.6, -4.4), (4.8, -2.6), (4.4, -1.8)], segs=24, mat_idx=MAT_WIN, xform=xf_wp_fwd, cap_bot=False, cap_top=False)
-        # Wingtip pod aft coral-orange vernier thruster nozzle!
-        xf_wp_aft = Matrix.Translation((sx * 91.0, -77.0, -5.0)) @ Matrix.Rotation(math.radians(90.0), 4, "X")
-        add_lathe(bm, uv, [(5.4, 0.0), (4.8, 3.8), (3.9, 4.4)], segs=24, mat_idx=MAT_TRIM, xform=xf_wp_aft, cap_bot=False, cap_top=False)
-        add_lathe(bm, uv, [(3.8, 3.2), (3.5, 4.2)], segs=24, mat_idx=MAT_ENG, xform=xf_wp_aft, cap_bot=False, cap_top=True)
+        # Forward tapered sensor needle & dark recessed emitter collar on wingtip pod
+        xf_wp_fwd = Matrix.Translation((sx * 97.0, -3.5, -5.0)) @ Matrix.Rotation(math.radians(-90.0), 4, "X")
+        add_lathe(bm, uv, [(3.2, 0.0), (2.4, 3.2), (1.2, 5.2), (0.35, 6.2)], segs=24, mat_idx=MAT_COWL, xform=xf_wp_fwd, cap_bot=False, cap_top=True)
+        # Delicate recessed pinpoint sensor ring around pod nose
+        add_lathe(bm, uv, [(3.9, -6.2), (4.0, -4.6), (3.8, -3.8)], segs=24, mat_idx=MAT_WIN, xform=xf_wp_fwd, cap_bot=False, cap_top=False)
+        # Shrouded wingtip aft pale blue-white vernier thruster recessed inside tapered pod tail!
+        xf_wp_aft = Matrix.Translation((sx * 97.0, -84.0, -5.0)) @ Matrix.Rotation(math.radians(90.0), 4, "X")
+        add_lathe(bm, uv, [(4.2, -1.5), (3.8, 2.2), (3.2, 3.6), (2.6, 2.2)], segs=24, mat_idx=MAT_COWL, xform=xf_wp_aft, cap_bot=False, cap_top=False)
+        add_lathe(bm, uv, [(2.6, 1.4), (2.4, 2.4), (0.8, 2.8)], segs=24, mat_idx=MAT_ENG, xform=xf_wp_aft, cap_bot=False, cap_top=True)
 
-    # 3. Overlapping Sculpted Ovoid Armor Blisters (Dorsal, Ventral & Flanks!)
-    def add_ovoid_blister(cx, cy, cz, rx, ry, rz, mat_idx=MAT_BLISTER, add_win=False, segs_u=24, segs_v=12):
+    # 3. Smoothly Blended, Low-Profile Organic Armor Fairings / Blisters (Aerodynamic, hugging hull!)
+    def add_low_fairing(cx, cy, cz, rx, ry, rz, mat_idx=MAT_FAIR, add_win=False, segs_u=26, segs_v=14):
         def b_fn(tv, theta):
             s_env = math.sin(tv * math.pi)
             y = cy - ry + tv * (2.0 * ry)
-            r_x = rx * (s_env ** 0.68)
-            r_z = rz * (s_env ** 0.72)
+            # Sleek flattened teardrop blend tapering smoothly into hull contour
+            r_x = rx * (s_env ** 0.64)
+            r_z = rz * (s_env ** 0.68)
             return (cx + r_x * math.cos(theta), y, cz + r_z * math.sin(theta))
         add_sculpted_shell(bm, uv, b_fn, u_segs=segs_u, v_segs=segs_v, mat_idx=mat_idx, u_rep=2.0, v_rep=2.0)
         if add_win:
-            # Recessed curving amber viewport strip along blister equator
             w_pts = []
-            for k in range(11):
-                u_a = math.radians(-55.0 + 110.0 * k / 10.0)
-                w_pts.append(Vector((cx + rx * 0.96 * math.sin(u_a), cy + ry * 0.86 * math.cos(u_a), cz + rz * 0.22)))
-            add_tube_sweep(bm, uv, w_pts, min(rx, rz) * 0.14, segs=10, mat_idx=MAT_WIN, cap_start=True, cap_end=True)
+            for k in range(13):
+                u_a = math.radians(-58.0 + 116.0 * k / 12.0)
+                w_pts.append(Vector((cx + rx * 0.94 * math.sin(u_a), cy + ry * 0.80 * math.cos(u_a), cz + rz * 0.22)))
+            add_tube_sweep(bm, uv, w_pts, min(rx, rz) * 0.16, segs=10, mat_idx=MAT_WIN, cap_start=True, cap_end=True, v_scale=0.032)
 
-    # Central dorsal spine overlapping blister cascade (bow to aft)
-    add_ovoid_blister(0.0, 96.0, 12.5, 14.0, 34.0, 7.8, MAT_BLISTER, add_win=True, segs_u=28, segs_v=14)
-    add_ovoid_blister(0.0, 46.0, 18.2, 20.5, 42.0, 9.6, MAT_BLISTER, add_win=True, segs_u=28, segs_v=14)
-    add_ovoid_blister(0.0, -4.0, 20.5, 23.0, 44.0, 10.4, MAT_HULL, add_win=False, segs_u=28, segs_v=14)
-    add_ovoid_blister(0.0, -76.0, 16.5, 19.5, 38.0, 9.2, MAT_BLISTER, add_win=False, segs_u=28, segs_v=14)
+    # Sleek dorsal contour fairings (hugging the hull, smoothly tapered aft without sharp step edges!)
+    add_low_fairing(0.0,  94.0, 10.6, 12.2, 38.0, 4.4, MAT_FAIR, add_win=True, segs_u=28, segs_v=14)
+    add_low_fairing(0.0,  38.0, 16.5, 17.5, 48.0, 5.0, MAT_FAIR, add_win=True, segs_u=28, segs_v=14)
+    add_low_fairing(0.0, -18.0, 18.0, 18.5, 48.0, 5.2, MAT_HULL, add_win=True, segs_u=28, segs_v=14)
+    add_low_fairing(0.0, -82.0, 13.8, 16.0, 46.0, 4.4, MAT_FAIR, add_win=False, segs_u=28, segs_v=14)
 
-    # Sculpted Aft-Dorsal Command Bridge Tower (iconic Liberty curved dorsal fin-bridge!)
-    add_ovoid_blister(0.0, -40.0, 26.8, 12.2, 24.5, 8.8, MAT_BLISTER, add_win=True, segs_u=28, segs_v=14)
-    add_ovoid_blister(0.0, -44.0, 31.8, 7.6, 13.5, 5.2, MAT_HULL, add_win=True, segs_u=24, segs_v=12)
-    # Bridge panoramic curved amber observation ribbon
-    br_pts = []
-    for k in range(13):
-        a = math.radians(-70.0 + 140.0 * k / 12.0)
-        br_pts.append(Vector((7.5 * math.sin(a), -36.5 + 8.5 * math.cos(a), 32.2)))
-    add_tube_sweep(bm, uv, br_pts, 1.05, segs=12, mat_idx=MAT_WIN, cap_start=True, cap_end=True)
-
-    # Flanking dorsal & ventral shoulder blisters
+    # Flanking low-profile sleek shoulder & belly armor fairings
     for sx in (-1.0, 1.0):
-        add_ovoid_blister(sx * 16.5, 68.0, 9.5, 10.2, 28.0, 6.8, MAT_BLISTER, add_win=True)
-        add_ovoid_blister(sx * 24.5, 22.0, 12.2, 11.8, 32.0, 7.6, MAT_BLISTER, add_win=False)
-        add_ovoid_blister(sx * 22.0, -56.0, 11.0, 11.5, 30.0, 7.2, MAT_BLISTER, add_win=True)
-        # Ventral sculpted armored belly blisters & hangar bulges
-        add_ovoid_blister(sx * 15.5, 32.0, -13.2, 11.0, 32.0, 6.8, MAT_BLISTER, add_win=False)
-        add_ovoid_blister(sx * 18.0, -42.0, -12.6, 12.2, 34.0, 7.2, MAT_BLISTER, add_win=False)
+        add_low_fairing(sx * 14.5,  64.0,  7.8,  8.6, 32.0, 4.2, MAT_FAIR, add_win=True)
+        add_low_fairing(sx * 21.0,  16.0, 10.2, 10.0, 38.0, 4.6, MAT_FAIR, add_win=False)
+        add_low_fairing(sx * 19.5, -58.0,  9.2, 10.2, 34.0, 4.5, MAT_FAIR, add_win=True)
+        add_low_fairing(sx * 13.5,  28.0, -11.0,  9.4, 34.0, 4.4, MAT_FAIR, add_win=False)
+        add_low_fairing(sx * 16.0, -48.0, -10.5, 10.5, 36.0, 4.6, MAT_FAIR, add_win=False)
 
-    # Central ventral main keel blister & recessed glowing hangar bay alcove
-    add_ovoid_blister(0.0, 14.0, -16.8, 16.5, 44.0, 7.6, MAT_HULL, add_win=False, segs_u=28, segs_v=14)
-    add_ovoid_blister(0.0, -58.0, -15.2, 14.5, 32.0, 7.2, MAT_BLISTER, add_win=False, segs_u=24, segs_v=12)
-    # Recessed illuminated ventral docking bay slot
-    add_beveled_box(bm, uv, (12.0, 26.0, 3.4), Matrix.Translation((0.0, 24.0, -21.8)), MAT_TRIM, 0.45, 1, 0.08)
-    add_beveled_box(bm, uv, (8.6, 21.0, 0.8), Matrix.Translation((0.0, 24.0, -22.2)), MAT_WIN, 0.12, 1, 0.12)
+    # Central ventral keel fairing + recessed illuminated docking bay slot
+    add_low_fairing(0.0,  16.0, -13.6, 14.5, 48.0, 4.8, MAT_HULL, add_win=False, segs_u=28, segs_v=14)
+    add_low_fairing(0.0, -64.0, -12.4, 13.5, 36.0, 4.6, MAT_FAIR, add_win=False, segs_u=24, segs_v=12)
+    add_beveled_box(bm, uv, (11.0, 24.0, 2.8), Matrix.Translation((0.0, 22.0, -17.2)), MAT_COWL, 0.35, 1, 0.08)
+    add_beveled_box(bm, uv, (7.6, 18.5, 0.55), Matrix.Translation((0.0, 22.0, -17.6)), MAT_WIN, 0.08, 1, 0.14)
 
-    # 4. Dorsal & Ventral Mon Calamari Turbolaser Bumps (14 sculpted organic gun blisters!)
+    # 4. Authentic Aft-Dorsal Command Bridge Tower / Pod (Regal streamlined Liberty dorsal bridge!)
+    # Sculpted streamlined raked bridge dorsal pylon blending cleanly from hull
+    def bridge_pylon_fn(tv, theta):
+        # tv=0 at base (Z=18.5), tv=1 at bridge pod seat (Z=28.5)
+        z = 18.5 + tv * 10.2
+        yc = -44.0 + tv * 4.5
+        rx = 9.2 * (1.0 - 0.36 * tv)
+        ry = 22.0 * (1.0 - 0.38 * tv)
+        return (rx * math.cos(theta), yc + ry * math.sin(theta), z)
+
+    add_sculpted_shell(bm, uv, bridge_pylon_fn, u_segs=28, v_segs=10, mat_idx=MAT_HULL, u_rep=2.5, v_rep=1.5, cap_start=False, cap_end=True)
+    # Sculpted oval command bridge pod crown with recessed wrap-around illuminated viewport strip!
+    add_low_fairing(0.0, -39.5, 29.2, 8.6, 15.5, 4.4, MAT_FAIR, add_win=False, segs_u=28, segs_v=14)
+    # Recessed dark bridge viewport groove + wrap-around pinpoint illuminated panoramic strip
+    br_pts = []
+    for k in range(17):
+        a = math.radians(-82.0 + 164.0 * k / 16.0)
+        br_pts.append(Vector((8.35 * math.sin(a), -39.5 + 14.6 * math.cos(a), 29.4)))
+    add_tube_sweep(bm, uv, br_pts, 0.85, segs=10, mat_idx=MAT_COWL, cap_start=True, cap_end=True)
+    br_win_pts = []
+    for k in range(17):
+        a = math.radians(-82.0 + 164.0 * k / 16.0)
+        br_win_pts.append(Vector((8.65 * math.sin(a), -39.5 + 15.1 * math.cos(a), 29.4)))
+    add_tube_sweep(bm, uv, br_win_pts, 0.78, segs=10, mat_idx=MAT_WIN, cap_start=True, cap_end=True, v_scale=0.045)
+
+    # Subtle low-profile organic turbolaser emplacements (12 sleek hull blisters with fine twin barrels)
     gun_sites = [
-        (0.0, 118.0, 13.5, 1.0),
-        (-13.5, 84.0, 14.5, 1.0), (13.5, 84.0, 14.5, 1.0),
-        (-22.0, 38.0, 17.5, 1.0), (22.0, 38.0, 17.5, 1.0),
-        (-48.0, -14.0, 6.2, 1.0), (48.0, -14.0, 6.2, 1.0),
-        (-20.0, -82.0, 16.5, 1.0), (20.0, -82.0, 16.5, 1.0),
-        (0.0, 78.0, -14.8, -1.0),
-        (-18.0, 18.0, -16.8, -1.0), (18.0, 18.0, -16.8, -1.0),
-        (-48.0, -18.0, -9.2, -1.0), (48.0, -18.0, -9.2, -1.0),
+        (0.0, 114.0, 10.8, 1.0),
+        (-12.0, 82.0, 12.2, 1.0), (12.0, 82.0, 12.2, 1.0),
+        (-20.0, 32.0, 14.8, 1.0), (20.0, 32.0, 14.8, 1.0),
+        (-48.0, -14.0, 4.2, 1.0), (48.0, -14.0, 4.2, 1.0),
+        (-18.0, -84.0, 14.0, 1.0), (18.0, -84.0, 14.0, 1.0),
+        (0.0, 74.0, -12.0, -1.0),
+        (-16.0, 14.0, -13.6, -1.0), (16.0, 14.0, -13.6, -1.0),
     ]
     for gx, gy, gz, dir_z in gun_sites:
         rot_x = Matrix.Identity(4) if dir_z > 0 else Matrix.Rotation(math.pi, 4, "X")
         xf_g = Matrix.Translation((gx, gy, gz)) @ rot_x
         add_lathe(
-            bm, uv, [(3.6, -0.6), (3.4, 1.0), (2.7, 2.2), (1.6, 2.8), (0.3, 3.0)],
-            segs=16, mat_idx=MAT_BLISTER, xform=xf_g, cap_bot=False, cap_top=True,
+            bm, uv, [(2.8, -0.5), (2.6, 0.7), (2.0, 1.5), (1.1, 1.9), (0.2, 2.0)],
+            segs=16, mat_idx=MAT_FAIR, xform=xf_g, cap_bot=False, cap_top=True,
         )
-        # Twin recessed emitter barrels pointing forward (+Y)
-        for bx in (-0.85, 0.85):
+        for bx in (-0.65, 0.65):
             add_tube_sweep(
-                bm, uv,
-                [Vector((bx, 0.8, 1.6)), Vector((bx, 4.6, 1.8))],
-                [0.42, 0.24], segs=10, mat_idx=MAT_TRIM, xform=xf_g, cap_start=False, cap_end=True,
+                bm, uv, [Vector((bx, 0.6, 1.2)), Vector((bx, 3.6, 1.35))],
+                [0.28, 0.16], segs=10, mat_idx=MAT_COWL, xform=xf_g, cap_start=False, cap_end=True,
             )
 
-    # 5. 11 Clustered Glowing Coral-Orange/Amber Aft Engine Nozzles (13 total incl. wingtip pods!)
-    def add_mc80_nozzle(nx, ny, nz, radius, length, segs=28):
+    # 5. Film-Accurate Deeply Shrouded Stern Engine Cluster (10 varied-diameter bells RECESSED INSIDE cowl!)
+    #    Bright pale blue-white / soft ice-cyan-white incandescent inner cores (authentic ROTJ Mon Cal look!)
+    def add_shrouded_mc80_bell(nx, ny, nz, radius, depth, segs=28):
         xf_n = Matrix.Translation((nx, ny, nz)) @ Matrix.Rotation(math.radians(90.0), 4, "X")
-        # Smooth organic flared hull cowl housing -> recessed dark baffle -> blazing coral-orange core!
-        cowl_prof = [
-            (radius * 1.24, -length * 0.45),
-            (radius * 1.18, 0.0),
-            (radius * 1.08, length * 0.55),
-            (radius * 0.96, length * 0.92),
-            (radius * 0.84, length),
-            (radius * 0.78, length * 0.72),
+        # Dark recessed outer shroud bell seated cleanly INSIDE the sculpted rear armor cowl (NOT protruding cans!)
+        bell_prof = [
+            (radius * 1.08, -3.5),
+            (radius * 1.04, 0.0),
+            (radius * 0.96, depth * 0.72),
+            (radius * 0.88, depth),
+            (radius * 0.78, depth),
+            (radius * 0.72, depth * 0.50),
         ]
-        add_lathe(bm, uv, cowl_prof, segs=segs, mat_idx=MAT_HULL, xform=xf_n, cap_bot=False, cap_top=False, u_rep=2.0, v_scale=0.10)
-        # Dark interior nozzle lip ring
-        add_lathe(bm, uv, [(radius * 0.95, length * 0.88), (radius * 0.82, length * 1.02), (radius * 0.76, length * 0.65)], segs=segs, mat_idx=MAT_TRIM, xform=xf_n, cap_bot=False, cap_top=False)
-        # Glowing coral-orange/amber recessed plasma thruster cone
-        add_lathe(bm, uv, [(radius * 0.75, length * 0.55), (radius * 0.72, length * 0.82), (radius * 0.32, length * 0.92)], segs=segs, mat_idx=MAT_ENG, xform=xf_n, cap_bot=False, cap_top=True, u_rep=1.0, v_scale=0.14)
+        add_lathe(bm, uv, bell_prof, segs=segs, mat_idx=MAT_COWL, xform=xf_n, cap_bot=False, cap_top=False, u_rep=2.0, v_scale=0.12)
+        # Bright pale blue-white incandescent recessed inner engine core
+        add_lathe(
+            bm, uv, [(radius * 0.73, depth * 0.42), (radius * 0.70, depth * 0.68), (radius * 0.25, depth * 0.78)],
+            segs=segs, mat_idx=MAT_ENG, xform=xf_n, cap_bot=False, cap_top=True, u_rep=1.0, v_scale=0.16,
+        )
 
-    # 3 primary large central engine cowls
-    add_mc80_nozzle(0.0, -138.0, 2.2, 7.6, 12.0, segs=32)
-    add_mc80_nozzle(-11.8, -135.5, -4.4, 6.8, 11.5, segs=32)
-    add_mc80_nozzle(11.8, -135.5, -4.4, 6.8, 11.5, segs=32)
-    # 4 medium dorsal/ventral flanking stern engines
-    add_mc80_nozzle(-13.2, -131.0, 8.2, 4.9, 10.5, segs=24)
-    add_mc80_nozzle(13.2, -131.0, 8.2, 4.9, 10.5, segs=24)
-    add_mc80_nozzle(-22.8, -124.0, -1.6, 5.2, 11.0, segs=24)
-    add_mc80_nozzle(22.8, -124.0, -1.6, 5.2, 11.0, segs=24)
-    # 4 outer stern/wing-root cluster thrusters (11 stern + 2 wingtip = 13 total glowing nozzles!)
-    add_mc80_nozzle(-31.5, -112.0, -2.8, 4.1, 10.0, segs=24)
-    add_mc80_nozzle(31.5, -112.0, -2.8, 4.1, 10.0, segs=24)
-    add_mc80_nozzle(-8.5, -128.0, -11.5, 4.0, 9.5, segs=24)
-    add_mc80_nozzle(8.5, -128.0, -11.5, 4.0, 9.5, segs=24)
+    # Asymmetric, varied-diameter 10-engine cluster nestled deeply inside the stern cowl (Y = -140..-134!)
+    stern_cluster = [
+        # 3 primary varied main drives deeply recessed in central stern cavity
+        (  0.0, -138.0,  2.2, 5.6, 6.2, 32),
+        (-10.2, -137.0, -3.2, 4.9, 5.8, 28),
+        ( 10.6, -137.5, -2.4, 5.1, 6.0, 28),
+        # 4 medium asymmetric mid-ring thrusters tucked cleanly inside stern shroud
+        (-10.8, -136.5,  6.2, 3.6, 5.2, 24),
+        (  9.8, -136.0,  6.6, 3.4, 5.0, 24),
+        (-18.4, -134.5, -0.4, 3.9, 5.4, 24),
+        ( 18.8, -134.8,  0.6, 3.7, 5.2, 24),
+        # 3 smaller auxiliary stern vernier bells completing the iconic 10-bell cluster
+        ( -2.2, -136.5, -7.8, 3.0, 4.8, 24),
+        (  6.4, -135.8, -8.0, 2.7, 4.6, 24),
+        (-17.2, -133.5, -6.2, 2.5, 4.5, 24),
+    ]
+    for ex, ey, ez, er, ed, es in stern_cluster:
+        add_shrouded_mc80_bell(ex, ey, ez, er, ed, segs=es)
 
-    obj = finalize_mesh_obj("MC80_Liberty_Hull", bm, mats, split_angle_deg=56.0)
+    obj = finalize_mesh_obj("MC80_Liberty_Hull", bm, mats, split_angle_deg=54.0)
     out_glb = os.path.join(repo_root, "assets", "env", "mc80_liberty_aaa.glb")
-    return export_glb_and_inspect(obj, out_glb, jpeg_quality=86)
+    return export_glb_and_inspect(obj, out_glb, jpeg_quality=85)
 
 
 # ===========================================================================
-# 8. ASSET 4: Rebels Imperial Immobilizer 418 / Interdictor-Class Star Destroyer
-#    Target: 28-34k tris, Length 310m, Nose toward -Z (Blender +Y)
-#    Named Sub-Objects: Interdictor_Hull, Sub_Bridge, Sub_GravWell_1..Sub_GravWell_4
+# 8. ASSET 5: Imperial KDY Interdictor-Class Star Destroyer
+#    Target: 28k-36k tris, <=4.5 MB, NOSE pointing -Z (Blender +Y), ~310m long
+#    EXACT 6 NAMED MESHES: Interdictor_Hull, Sub_Bridge, Sub_GravWell_1..4
+#    Broad menacing pale-cool-white KDY dagger, tall commanding ISD bridge
+#    tower, industrial dark-gunmetal armored gravity wells w/ subtle ice-blue
+#    emitter slits (NO purple disco balls!), bright blue-white ion bank!
 # ===========================================================================
 
 def build_interdictor(repo_root, tmp_dir):
@@ -2059,90 +2234,84 @@ def build_interdictor(repo_root, tmp_dir):
 
     h_alb, h_nrm, h_orm = gen_imperial_armor_set(
         tex_dir, "imp_hull", size=2048,
-        base_rgb=(0.72, 0.75, 0.79), grime_rgb=(0.30, 0.33, 0.37),
-        metallic_base=0.34, rough_base=0.48, seed=197704,
-        row_range=(52, 128), col_range=(64, 160), grime_amt=0.18, quality=86,
+        base_rgb=(0.76, 0.78, 0.81), grime_rgb=(0.35, 0.38, 0.42),
+        metallic_base=0.22, rough_base=0.58, seed=197704,
+        row_range=(48, 116), col_range=(58, 146), grime_amt=0.18, quality=81,
     )
-    t_alb, t_nrm, t_orm, t_emi = gen_trench_city_window_set(
+    t_alb, t_nrm, t_orm, t_emi = gen_pinpoint_window_set(
         tex_dir, "imp_trench", size=1024,
-        base_rgb=(0.24, 0.27, 0.31),
-        win_col_a=(0.88, 0.95, 1.00), win_col_b=(0.56, 0.84, 1.00), win_col_c=(1.00, 0.88, 0.62),
-        density=0.62, seed=197705, quality=86,
+        base_rgb=(0.20, 0.23, 0.27),
+        win_col_a=(0.94, 0.97, 1.00), win_col_b=(0.76, 0.88, 1.00), win_col_c=(1.00, 0.92, 0.76),
+        density=0.68, micro_city=False, seed=197705, quality=82,
     )
     g_alb, g_nrm, g_orm = gen_imperial_armor_set(
         tex_dir, "imp_gun", size=1024,
-        base_rgb=(0.24, 0.26, 0.30), grime_rgb=(0.11, 0.12, 0.14),
-        metallic_base=0.76, rough_base=0.38, seed=197706,
-        row_range=(42, 92), col_range=(48, 104), grime_amt=0.18, quality=85,
+        base_rgb=(0.22, 0.25, 0.29), grime_rgb=(0.09, 0.10, 0.12),
+        metallic_base=0.68, rough_base=0.42, seed=197706,
+        row_range=(38, 86), col_range=(44, 98), grime_amt=0.20, quality=80,
     )
-    gw_alb, gw_nrm, gw_orm, gw_emi = gen_emissive_pattern_set(tex_dir, "imp_gravwell", "gravwell_ring", size=1024, quality=86)
-    e_alb, _, _, e_emi = gen_emissive_pattern_set(tex_dir, "imp_ion", "imp_ion_blue", size=512, quality=88)
+    gw_alb, gw_nrm, gw_orm, gw_emi = gen_emissive_pattern_set(tex_dir, "imp_gravslit", "imp_grav_slit", size=1024, quality=80)
+    e_alb, _, _, e_emi = gen_emissive_pattern_set(tex_dir, "imp_ion", "imp_ion_blue", size=512, quality=84)
 
     MAT_HULL, MAT_TRENCH, MAT_GUN, MAT_GRAV, MAT_ION = 0, 1, 2, 3, 4
     mats = [
-        make_pbr_mat("Mat_Imp_Hull", h_alb, h_nrm, h_orm, nrm_strength=1.22),
-        make_pbr_mat("Mat_Imp_TrenchWin", t_alb, t_nrm, t_orm, emi_path=t_emi, nrm_strength=1.18, emi_str=3.4),
-        make_pbr_mat("Mat_Imp_Gunmetal", g_alb, g_nrm, g_orm, nrm_strength=1.16),
-        make_pbr_mat("Mat_Imp_GravWell", gw_alb, gw_nrm, gw_orm, emi_path=gw_emi, nrm_strength=1.24, emi_str=5.6),
-        make_pbr_mat("Mat_Imp_IonEngine", e_alb, emi_path=e_emi, metallic=0.10, roughness=0.20, emi_str=5.2),
+        make_pbr_mat("Mat_Imp_KDY_Hull", h_alb, h_nrm, h_orm, nrm_strength=1.22),
+        make_pbr_mat("Mat_Imp_TrenchPinpoint", t_alb, t_nrm, t_orm, emi_path=t_emi, nrm_strength=1.18, emi_str=3.6),
+        make_pbr_mat("Mat_Imp_DarkTitanium", g_alb, g_nrm, g_orm, nrm_strength=1.18),
+        make_pbr_mat("Mat_Imp_GravSlit", gw_alb, gw_nrm, gw_orm, emi_path=gw_emi, nrm_strength=1.24, emi_str=3.0),
+        make_pbr_mat("Mat_Imp_IonThruster", e_alb, emi_path=e_emi, metallic=0.08, roughness=0.20, emi_str=4.2),
     ]
 
     # --- A. Main Hull Mesh (Interdictor_Hull) ---
     bm = bmesh.new()
     uv = bm.loops.layers.uv.new("UVMap")
 
-    # Helper: dagger wedge X half-width at Blender Y in [-144..+155] (notched mid-aft KDY profile!)
+    # Broad, menacing KDY Star Destroyer dagger envelope (Length 310m, broad aft beam ~190m!)
     def wedge_hw(y):
         if y >= 155.0:
-            return 2.2
-        if y >= -120.0:
-            t = (155.0 - y) / 275.0
-            return 2.2 + 80.8 * (t ** 0.96)
-        # Slight aft transom chamfer tuck from Y=-120 to -144
-        t2 = (-120.0 - y) / 24.0
-        return 83.0 - 11.5 * t2
+            return 2.6
+        if y >= -118.0:
+            t = (155.0 - y) / 273.0
+            return 2.6 + 92.4 * (t ** 0.96)
+        # Classic KDY stern transom chamfer tuck from Y=-118 to -146
+        t2 = (-118.0 - y) / 28.0
+        return 95.0 - 12.5 * t2
 
-    # 1. Sculpted Upper & Lower Beveled Imperial Dagger Wedge Hulls (separated by notched side brim trench!)
-    # Upper dorsal armored wedge shell (with dorsal central spine slope)
-    y_stations = [155.0, 128.0, 92.0, 48.0, 6.0, -38.0, -82.0, -120.0, -144.0]
-    n_st = len(y_stations)
-    # Build upper & lower sculpted hard-edged hull decks via crisp multi-station cross-sections
-    # Cross-section per station (8 verts around perimeter: dorsal centerline, dorsal mid, upper brim outer,
-    # trench recess top, trench recess bot, lower brim outer, ventral mid, ventral keel)
+    # 1. Sculpted Broad-Shouldered Upper & Lower Beveled KDY Dagger Hulls w/ Deep Notched Side Brim Trenches!
+    y_stations = [155.0, 128.0, 90.0, 46.0, 4.0, -40.0, -82.0, -118.0, -146.0]
     hull_rings = []
-    for yi, y in enumerate(y_stations):
-        t = (155.0 - y) / 299.0
+    for y in y_stations:
+        t = (155.0 - y) / 301.0
         hw = wedge_hw(y)
-        z_top_c = 1.6 + 15.8 * (t ** 0.92)
-        z_top_e = 1.0 + 4.2 * t
-        z_tr_t = 0.65 + 3.2 * t
-        z_tr_b = -0.65 - 3.2 * t
-        z_bot_e = -1.0 - 4.2 * t
-        z_bot_c = -1.6 - 15.2 * (t ** 0.92)
-        in_tr = max(0.8, hw * 0.085)  # Deep notched brim trench recess!
+        z_top_c = 2.0 + 18.8 * (t ** 0.90)
+        z_top_e = 1.1 + 5.2 * t
+        z_tr_t = 0.72 + 4.0 * t
+        z_tr_b = -0.72 - 4.0 * t
+        z_bot_e = -1.1 - 5.2 * t
+        z_bot_c = -2.0 - 17.6 * (t ** 0.90)
+        in_tr = max(1.0, hw * 0.095)  # Deep iconic notched side brim trench!
         pts_ring = [
             Vector((0.0, y, z_top_c)),
-            Vector((hw * 0.52, y, 0.5 * (z_top_c + z_top_e) + 0.8 * t)),
+            Vector((hw * 0.54, y, 0.5 * (z_top_c + z_top_e) + 1.0 * t)),
             Vector((hw, y, z_top_e)),
             Vector((hw - in_tr, y, z_tr_t)),
             Vector((hw - in_tr, y, z_tr_b)),
             Vector((hw, y, z_bot_e)),
-            Vector((hw * 0.52, y, 0.5 * (z_bot_c + z_bot_e) - 0.8 * t)),
+            Vector((hw * 0.54, y, 0.5 * (z_bot_c + z_bot_e) - 1.0 * t)),
             Vector((0.0, y, z_bot_c)),
-            Vector((-hw * 0.52, y, 0.5 * (z_bot_c + z_bot_e) - 0.8 * t)),
+            Vector((-hw * 0.54, y, 0.5 * (z_bot_c + z_bot_e) - 1.0 * t)),
             Vector((-hw, y, z_bot_e)),
             Vector((-(hw - in_tr), y, z_tr_b)),
             Vector((-(hw - in_tr), y, z_tr_t)),
             Vector((-hw, y, z_top_e)),
-            Vector((-hw * 0.52, y, 0.5 * (z_top_c + z_top_e) + 0.8 * t)),
+            Vector((-hw * 0.54, y, 0.5 * (z_top_c + z_top_e) + 1.0 * t)),
         ]
         hull_rings.append([bm.verts.new(p) for p in pts_ring])
 
     m_ring = len(hull_rings[0])
-    # Indices around cross section that belong to the recessed glowing brim trench: (2-3, 3-4, 4-5) & (9-10, 10-11, 11-12)
     trench_edges = {3, 10}
     brim_walls = {2, 4, 9, 11}
-    for si in range(n_st - 1):
+    for si in range(len(y_stations) - 1):
         r0, r1 = hull_rings[si], hull_rings[si + 1]
         for k in range(m_ring):
             k1 = (k + 1) % m_ring
@@ -2157,12 +2326,12 @@ def build_interdictor(repo_root, tmp_dir):
             for lp in f.loops:
                 p = lp.vert.co
                 if k in trench_edges or k in brim_walls:
-                    lp[uv].uv = (p.y * 0.022, p.z * 0.065)
+                    lp[uv].uv = (p.y * 0.024, p.z * 0.068)
                 else:
-                    lp[uv].uv = (p.x * 0.016, p.y * 0.016)
+                    lp[uv].uv = (p.x * 0.015, p.y * 0.015)
 
-    # Cap bow nose & aft stern transom cleanly
-    c_bow = bm.verts.new(Vector((0.0, 155.8, 0.0)))
+    # Cap crisp bow nose & recessed stern transom
+    c_bow = bm.verts.new(Vector((0.0, 156.0, 0.0)))
     for k in range(m_ring):
         k1 = (k + 1) % m_ring
         f = bm.faces.new((c_bow, hull_rings[0][k1], hull_rings[0][k]))
@@ -2171,7 +2340,7 @@ def build_interdictor(repo_root, tmp_dir):
         for lp in f.loops:
             lp[uv].uv = (lp.vert.co.x * 0.02, lp.vert.co.z * 0.02)
 
-    c_aft = bm.verts.new(Vector((0.0, -144.8, 0.0)))
+    c_aft = bm.verts.new(Vector((0.0, -146.5, 0.0)))
     for k in range(m_ring):
         k1 = (k + 1) % m_ring
         f = bm.faces.new((c_aft, hull_rings[-1][k], hull_rings[-1][k1]))
@@ -2180,292 +2349,318 @@ def build_interdictor(repo_root, tmp_dir):
         for lp in f.loops:
             lp[uv].uv = (lp.vert.co.x * 0.02, lp.vert.co.z * 0.02)
 
-    # 2. Dense Side Brim Trench Greebles, Notched Armor Plates & Recessed Docking Alcoves
+    # 2. Richly Greebled Notched Side Brim Trenches & Iconic Stepped KDY Arrowhead Hull Deck Terraces!
     for sx in (-1.0, 1.0):
-        for gi in range(14):
-            gy = 112.0 - gi * 17.5
+        # 18 staggered mechanical bay modules & structural truss ribs lining both deep side brim trenches
+        for gi in range(18):
+            gy = 122.0 - gi * 14.5
             hw = wedge_hw(gy)
-            t = (155.0 - gy) / 299.0
-            in_x = hw - max(1.0, hw * 0.065)
-            h_tr = 1.6 + 4.8 * t
-            # Stepped beveled trench mechanical block + conduit rib
+            t = (155.0 - gy) / 301.0
+            in_x = hw - max(1.2, hw * 0.072)
+            h_tr = 1.6 + 6.4 * t
             add_beveled_box(
-                bm, uv, (2.6 + 2.0 * t, 9.5 + (gi % 3) * 2.5, h_tr * 0.72),
-                Matrix.Translation((sx * in_x, gy, 0.0)) @ Matrix.Rotation(math.radians(sx * -16.0), 4, "Z"),
-                MAT_TRENCH if gi % 2 == 0 else MAT_GUN, 0.18, 1, 0.05,
+                bm, uv, (2.8 + 2.4 * t, 8.2 + (gi % 3) * 2.2, h_tr * 0.72),
+                Matrix.Translation((sx * in_x, gy, 0.0)) @ Matrix.Rotation(math.radians(sx * -18.5), 4, "Z"),
+                MAT_TRENCH if gi % 2 == 0 else MAT_GUN, 0.16, 1, 0.05,
             )
-        # Signature KDY upper-hull flanking armored armor-plate reliefs (stepped dorsal armor deck!)
+            # Crisp vertical structural rib mullions framing brim trench bays
+            if gi % 2 == 1:
+                add_beveled_box(
+                    bm, uv, (3.6 + 2.0 * t, 1.25, h_tr * 0.96),
+                    Matrix.Translation((sx * (hw - max(0.8, hw * 0.04)), gy - 4.8, 0.0)) @ Matrix.Rotation(math.radians(sx * -18.5), 4, "Z"),
+                    MAT_HULL, 0.12, 1, 0.08,
+                )
+
+        # Crisp KDY stepped upper-hull flanking armor plate reliefs
         plate_bot = [
-            (sx * 3.5, 134.0), (sx * 16.0, 96.0), (sx * 54.0, -24.0),
-            (sx * 64.0, -118.0), (sx * 10.0, -118.0), (sx * 3.5, 108.0),
+            (sx * 4.0, 134.0), (sx * 18.5, 96.0), (sx * 62.0, -24.0),
+            (sx * 74.0, -116.0), (sx * 12.0, -116.0), (sx * 4.0, 108.0),
         ]
         plate_top = [
-            (sx * 4.5, 130.0), (sx * 15.0, 94.0), (sx * 51.0, -24.0),
-            (sx * 60.0, -114.0), (sx * 11.0, -114.0), (sx * 4.5, 106.0),
+            (sx * 5.0, 130.0), (sx * 17.5, 94.0), (sx * 59.0, -24.0),
+            (sx * 70.0, -112.0), (sx * 13.0, -112.0), (sx * 5.0, 106.0),
         ]
         add_tapered_prism(
-            bm, uv, plate_bot, plate_top, 0.0, 2.2,
-            Matrix.Translation((0.0, 0.0, 6.2)) @ Matrix.Rotation(math.radians(-4.2), 4, "X"),
-            MAT_HULL, MAT_TRENCH, bevel_w=0.26, segs=1, uv_scale=0.02,
+            bm, uv, plate_bot, plate_top, 0.0, 2.5,
+            Matrix.Translation((0.0, 0.0, 7.6)) @ Matrix.Rotation(math.radians(-4.6), 4, "X"),
+            MAT_HULL, MAT_TRENCH, bevel_w=0.28, segs=1, uv_scale=0.018,
         )
 
-    # Central raised dorsal armored spine ridge running forward from superstructure to bow!
-    spine_bot = [(-5.8, 136.0), (5.8, 136.0), (14.5, -52.0), (-14.5, -52.0)]
-    spine_top = [(-3.6, 132.0), (3.6, 132.0), (10.5, -52.0), (-10.5, -52.0)]
+    # Central raised KDY dorsal armored spine ridge running from superstructure toward bow!
+    spine_bot = [(-6.5, 136.0), (6.5, 136.0), (16.5, -50.0), (-16.5, -50.0)]
+    spine_top = [(-4.2, 132.0), (4.2, 132.0), (12.2, -50.0), (-12.2, -50.0)]
     add_tapered_prism(
-        bm, uv, spine_bot, spine_top, 0.0, 4.6,
-        Matrix.Translation((0.0, 0.0, 8.6)) @ Matrix.Rotation(math.radians(-4.0), 4, "X"),
-        MAT_HULL, MAT_TRENCH, bevel_w=0.30, segs=1, uv_scale=0.024,
+        bm, uv, spine_bot, spine_top, 0.0, 5.2,
+        Matrix.Translation((0.0, 0.0, 10.2)) @ Matrix.Rotation(math.radians(-4.4), 4, "X"),
+        MAT_HULL, MAT_TRENCH, bevel_w=0.30, segs=1, uv_scale=0.022,
     )
 
-    # 3. Four Recessed Armored Gravity-Well Housing Collars on Hull (2 dorsal + 2 ventral!)
-    # Exact centers matching Sub_GravWell_1..4 below:
+    # 3. Heavy Octagonal Armored Gravity-Well Deck Collars seated deeply in hull (2 dorsal + 2 ventral!)
     gw_specs = [
-        ("Sub_GravWell_1", -27.5, -16.0, 12.2, 1.0),   # Dorsal Port
-        ("Sub_GravWell_2",  27.5, -16.0, 12.2, 1.0),   # Dorsal Starboard
-        ("Sub_GravWell_3", -27.5, -16.0, -12.2, -1.0), # Ventral Port
-        ("Sub_GravWell_4",  27.5, -16.0, -12.2, -1.0), # Ventral Starboard
+        ("Sub_GravWell_1", -32.5, -14.0,  14.2,  1.0),  # Dorsal Port
+        ("Sub_GravWell_2",  32.5, -14.0,  14.2,  1.0),  # Dorsal Starboard
+        ("Sub_GravWell_3", -32.5, -14.0, -14.2, -1.0),  # Ventral Port
+        ("Sub_GravWell_4",  32.5, -14.0, -14.2, -1.0),  # Ventral Starboard
     ]
     for _, gx, gy, gz, sgn_z in gw_specs:
         rot_x = Matrix.Identity(4) if sgn_z > 0 else Matrix.Rotation(math.pi, 4, "X")
-        xf_c = Matrix.Translation((gx, gy, gz - sgn_z * 2.4)) @ rot_x
-        # Heavy stepped octagonal-circular armor housing collar cradling the gravity well dome
+        xf_c = Matrix.Translation((gx, gy, gz - sgn_z * 2.8)) @ rot_x
+        # Heavy stepped OCTAGONAL armored deck collar housing cradling the gravity well projector
         add_lathe(
             bm, uv,
-            [(21.2, -2.0), (20.8, 1.6), (19.6, 3.2), (18.2, 4.6), (16.8, 4.6), (16.4, 1.2)],
-            segs=32, mat_idx=MAT_HULL, xform=xf_c, cap_bot=False, cap_top=False, u_rep=4.0, v_scale=0.05,
+            [(23.2, -2.5), (22.6, 1.8), (21.2, 3.8), (19.6, 5.2), (18.0, 5.2), (17.5, 1.0)],
+            segs=8, mat_idx=MAT_HULL,
+            xform=xf_c @ Matrix.Rotation(math.radians(22.5), 4, "Z"),
+            cap_bot=False, cap_top=False, u_rep=4.0, v_scale=0.05,
         )
-        # Dark recessed mechanical cradle ring + 8 armored clamping lugs around collar
+        # Recessed dark titanium mechanical cradle ring + 8 bolted clamp buttresses
         add_lathe(
-            bm, uv, [(17.4, 3.8), (16.6, 4.8), (15.8, 3.6)],
+            bm, uv, [(18.8, 4.2), (17.8, 5.4), (16.8, 3.8)],
             segs=32, mat_idx=MAT_GUN, xform=xf_c, cap_bot=False, cap_top=False,
         )
         for k in range(8):
             a = math.radians(k * 45.0 + 22.5)
             add_beveled_box(
-                bm, uv, (3.2, 2.2, 3.2),
-                xf_c @ Matrix.Rotation(a, 4, "Z") @ Matrix.Translation((19.0, 0.0, 3.2)),
+                bm, uv, (3.6, 2.4, 3.6),
+                xf_c @ Matrix.Rotation(a, 4, "Z") @ Matrix.Translation((20.4, 0.0, 3.4)),
                 MAT_GUN, 0.16, 1, 0.08,
             )
 
-    # 4. Terraced 3-Tier Imperial Superstructure Decks (Y = -56..-142m, aft of dorsal GravWells!)
-    # Tier 1 wide beveled citadel terrace (Z = 13.5..21.5)
-    t1_bot = [(-18.0, -48.0), (18.0, -48.0), (54.0, -118.0), (48.0, -142.0), (-48.0, -142.0), (-54.0, -118.0)]
-    t1_top = [(-15.5, -52.0), (15.5, -52.0), (48.0, -116.0), (43.0, -138.0), (-43.0, -138.0), (-48.0, -116.0)]
-    add_tapered_prism(bm, uv, t1_bot, t1_top, 12.5, 21.2, Matrix.Identity(4), MAT_HULL, MAT_TRENCH, bevel_w=0.36, segs=1, uv_scale=0.024)
+    # 4. Classic 3-Tier Stepped Terraced Imperial Superstructure (Bold ISD silhouette! Y = -46..-144m, Z = 15..39m!)
+    t1_bot = [(-22.0, -46.0), (22.0, -46.0), (64.0, -118.0), (56.0, -144.0), (-56.0, -144.0), (-64.0, -118.0)]
+    t1_top = [(-19.0, -50.0), (19.0, -50.0), (57.0, -116.0), (50.0, -140.0), (-50.0, -140.0), (-57.0, -116.0)]
+    add_tapered_prism(bm, uv, t1_bot, t1_top, 14.5, 24.0, Matrix.Identity(4), MAT_HULL, MAT_TRENCH, bevel_w=0.38, segs=1, uv_scale=0.022)
 
-    # Tier 2 stepped command terrace (Z = 21.0..28.0)
-    t2_bot = [(-13.5, -62.0), (13.5, -62.0), (36.5, -116.0), (32.0, -136.0), (-32.0, -136.0), (-36.5, -116.0)]
-    t2_top = [(-11.5, -66.0), (11.5, -66.0), (31.5, -114.0), (28.0, -132.0), (-28.0, -132.0), (-31.5, -114.0)]
-    add_tapered_prism(bm, uv, t2_bot, t2_top, 20.8, 27.6, Matrix.Identity(4), MAT_HULL, MAT_TRENCH, bevel_w=0.32, segs=1, uv_scale=0.028)
+    t2_bot = [(-16.0, -60.0), (16.0, -60.0), (44.0, -116.0), (38.0, -138.0), (-38.0, -138.0), (-44.0, -116.0)]
+    t2_top = [(-13.5, -64.0), (13.5, -64.0), (38.5, -114.0), (33.5, -134.0), (-33.5, -134.0), (-38.5, -114.0)]
+    add_tapered_prism(bm, uv, t2_bot, t2_top, 23.6, 31.8, Matrix.Identity(4), MAT_HULL, MAT_TRENCH, bevel_w=0.34, segs=1, uv_scale=0.026)
 
-    # Tier 3 upper bridge foundation deck (Z = 27.4..33.0)
-    t3_bot = [(-9.5, -78.0), (9.5, -78.0), (22.0, -114.0), (19.5, -130.0), (-19.5, -130.0), (-22.0, -114.0)]
-    t3_top = [(-8.2, -82.0), (8.2, -82.0), (18.5, -112.0), (16.5, -126.0), (-16.5, -126.0), (-18.5, -112.0)]
-    add_tapered_prism(bm, uv, t3_bot, t3_top, 27.2, 32.8, Matrix.Identity(4), MAT_HULL, MAT_TRENCH, bevel_w=0.28, segs=1, uv_scale=0.032)
+    t3_bot = [(-11.5, -76.0), (11.5, -76.0), (27.0, -114.0), (23.5, -132.0), (-23.5, -132.0), (-27.0, -114.0)]
+    t3_top = [(-9.8, -80.0), (9.8, -80.0), (23.0, -112.0), (20.0, -128.0), (-20.0, -128.0), (-23.0, -112.0)]
+    add_tapered_prism(bm, uv, t3_bot, t3_top, 31.4, 38.6, Matrix.Identity(4), MAT_HULL, MAT_TRENCH, bevel_w=0.30, segs=1, uv_scale=0.030)
 
-    # Flanking Heavy Turbolaser Barbettes & Superstructure Sensor Greebles
+    # Heavy Turbolaser Battery Barbettes flanking the terraced superstructure + bow deck + deck greeble blocks!
     for sx in (-1.0, 1.0):
-        for by, bz in ((-74.0, 21.2), (-92.0, 21.2), (-108.0, 21.2)):
-            bx = sx * (18.0 + (-74.0 - by) * 0.42)
-            add_turbolaser_barbette(bm, uv, Matrix.Translation((bx, by, bz)) @ Matrix.Rotation(math.radians(sx * -20.0), 4, "Z"), 2.4, MAT_HULL, MAT_GUN, twin=False)
-        # Forward bow deck heavy twin turbolasers
-        for by, bx, bz in ((68.0, 14.5, 9.2), (34.0, 22.0, 10.6)):
-            add_turbolaser_barbette(bm, uv, Matrix.Translation((sx * bx, by, bz)), 1.9, MAT_HULL, MAT_GUN, twin=True)
-        # Superstructure deck armored generator boxes & radiator louvers
-        add_louver_bank(bm, uv, 8.5, 14.0, 2.2, count=6, xform=Matrix.Translation((sx * 24.0, -104.0, 27.8)), mat_frame=MAT_HULL, mat_fin=MAT_GUN, uv_scale=0.10)
+        for by in (-72.0, -86.0, -100.0, -114.0):
+            bx = sx * (22.0 + (-72.0 - by) * 0.44)
+            add_turbolaser_barbette(
+                bm, uv, Matrix.Translation((bx, by, 24.0)) @ Matrix.Rotation(math.radians(sx * -22.0), 4, "Z"),
+                2.5, MAT_HULL, MAT_GUN, twin=False,
+            )
+        for by, bx, bz in ((76.0, 16.0, 10.6), (40.0, 25.0, 12.2)):
+            add_turbolaser_barbette(bm, uv, Matrix.Translation((sx * bx, by, bz)), 2.1, MAT_HULL, MAT_GUN, twin=True)
+        # Superstructure deck mechanical radiator banks & armored generator bunkers
+        add_louver_bank(bm, uv, 9.5, 16.0, 2.4, count=7, xform=Matrix.Translation((sx * 28.0, -106.0, 32.0)), mat_frame=MAT_HULL, mat_fin=MAT_GUN, mat_back=MAT_GUN, uv_scale=0.10)
+        add_beveled_box(bm, uv, (8.0, 14.0, 3.2), Matrix.Translation((sx * 44.0, -124.0, 24.8)), MAT_HULL, 0.24, 1, 0.05)
 
-    # 5. Rich Ventral Imperial Architecture: Stepped Belly Armor, Lit Hangar Bays, Reactor Collar & Turrets!
+    # 5. Rich Ventral Imperial Architecture: Stepped Belly Armor, Recessed Hangar Bay, Reactor Dome & Turrets
     for sx in (-1.0, 1.0):
-        # Stepped ventral armor relief decks mirroring the dorsal KDY armor terraces!
         vp_bot = [
-            (sx * 4.5, 130.0), (sx * 16.0, 92.0), (sx * 52.0, -24.0),
-            (sx * 60.0, -116.0), (sx * 12.0, -116.0), (sx * 4.5, 106.0),
+            (sx * 4.8, 130.0), (sx * 18.0, 92.0), (sx * 60.0, -24.0),
+            (sx * 70.0, -116.0), (sx * 13.0, -116.0), (sx * 4.8, 106.0),
         ]
         vp_top = [
-            (sx * 3.8, 132.0), (sx * 15.2, 93.0), (sx * 49.5, -24.0),
-            (sx * 57.0, -112.0), (sx * 13.0, -112.0), (sx * 3.8, 108.0),
+            (sx * 4.0, 132.0), (sx * 17.0, 93.0), (sx * 57.0, -24.0),
+            (sx * 66.0, -112.0), (sx * 14.0, -112.0), (sx * 4.0, 108.0),
         ]
         add_tapered_prism(
-            bm, uv, vp_bot, vp_top, -2.2, 0.0,
-            Matrix.Translation((0.0, 0.0, -6.2)) @ Matrix.Rotation(math.radians(4.2), 4, "X"),
-            MAT_HULL, MAT_TRENCH, bevel_w=0.26, segs=1, uv_scale=0.02,
+            bm, uv, vp_bot, vp_top, -2.5, 0.0,
+            Matrix.Translation((0.0, 0.0, -7.4)) @ Matrix.Rotation(math.radians(4.6), 4, "X"),
+            MAT_HULL, MAT_TRENCH, bevel_w=0.28, segs=1, uv_scale=0.018,
         )
-        # Ventral flanking heavy twin turbolaser barbettes & cooling louver bays
-        for by, bx, bz in ((62.0, 15.0, -9.6), (-74.0, 34.0, -13.6)):
+        for by, bx, bz in ((64.0, 17.0, -11.2), (-74.0, 38.0, -15.8)):
             add_turbolaser_barbette(
                 bm, uv, Matrix.Translation((sx * bx, by, bz)) @ Matrix.Rotation(math.pi, 4, "X"),
-                2.0, MAT_HULL, MAT_GUN, twin=True,
+                2.2, MAT_HULL, MAT_GUN, twin=True,
             )
         add_louver_bank(
-            bm, uv, 9.5, 18.0, 2.2, count=6,
-            xform=Matrix.Translation((sx * 24.0, -96.0, -15.4)) @ Matrix.Rotation(math.pi, 4, "X"),
-            mat_frame=MAT_HULL, mat_fin=MAT_GUN, uv_scale=0.09,
+            bm, uv, 10.5, 18.0, 2.4, count=6,
+            xform=Matrix.Translation((sx * 28.0, -96.0, -17.6)) @ Matrix.Rotation(math.pi, 4, "X"),
+            mat_frame=MAT_HULL, mat_fin=MAT_GUN, mat_back=MAT_GUN, uv_scale=0.09,
         )
 
-    # Central raised beveled ventral keel spine + cavernous illuminated Star Destroyer ventral hangar bay!
-    vk_bot = [(-13.5, -52.0), (13.5, -52.0), (5.5, 134.0), (-5.5, 134.0)]
-    vk_top = [(-10.5, -52.0), (10.5, -52.0), (3.8, 130.0), (-3.8, 130.0)]
+    vk_bot = [(-15.5, -50.0), (15.5, -50.0), (6.0, 134.0), (-6.0, 134.0)]
+    vk_top = [(-12.0, -50.0), (12.0, -50.0), (4.2, 130.0), (-4.2, 130.0)]
     add_tapered_prism(
-        bm, uv, vk_bot, vk_top, -4.4, 0.0,
-        Matrix.Translation((0.0, 0.0, -8.4)) @ Matrix.Rotation(math.radians(3.8), 4, "X"),
-        MAT_HULL, MAT_TRENCH, bevel_w=0.28, segs=1, uv_scale=0.024,
+        bm, uv, vk_bot, vk_top, -4.8, 0.0,
+        Matrix.Translation((0.0, 0.0, -9.8)) @ Matrix.Rotation(math.radians(4.2), 4, "X"),
+        MAT_HULL, MAT_TRENCH, bevel_w=0.28, segs=1, uv_scale=0.022,
     )
-    # Recessed ventral docking hangar perimeter frame + illuminated hangar deck & bay gantry ribs
-    add_beveled_box(bm, uv, (22.0, 38.0, 4.6), Matrix.Translation((0.0, 56.0, -10.8)), MAT_GUN, 0.35, 1, 0.05)
-    add_beveled_box(bm, uv, (16.5, 31.0, 1.2), Matrix.Translation((0.0, 56.0, -12.6)), MAT_TRENCH, 0.14, 1, 0.05)
-    for hy in (44.0, 56.0, 68.0):
-        add_beveled_box(bm, uv, (18.5, 1.4, 1.6), Matrix.Translation((0.0, hy, -12.8)), MAT_HULL, 0.12, 1, 0.08)
+    # Recessed iconic Star Destroyer ventral hangar bay + faint pinpoint interior light strip & gantry ribs
+    add_beveled_box(bm, uv, (24.0, 42.0, 5.2), Matrix.Translation((0.0, 56.0, -12.6)), MAT_GUN, 0.35, 1, 0.05)
+    add_beveled_box(bm, uv, (18.0, 34.0, 1.2), Matrix.Translation((0.0, 56.0, -14.8)), MAT_TRENCH, 0.14, 1, 0.05)
+    for hy in (42.0, 56.0, 70.0):
+        add_beveled_box(bm, uv, (20.0, 1.6, 1.8), Matrix.Translation((0.0, hy, -15.0)), MAT_HULL, 0.12, 1, 0.08)
 
-    # Iconic Imperial ventral main reactor dome bulge + stepped armored retaining collar & 8 ribs!
-    xf_rv = Matrix.Translation((0.0, -88.0, -14.2)) @ Matrix.Rotation(math.pi, 4, "X")
+    # Iconic Star Destroyer ventral main reactor dome bulge + retaining collar & 8 radial ribs
+    xf_rv = Matrix.Translation((0.0, -88.0, -16.6)) @ Matrix.Rotation(math.pi, 4, "X")
     add_lathe(
-        bm, uv, [(21.0, -1.2), (20.4, 2.2), (18.8, 3.0), (18.2, 3.8), (15.2, 6.8), (9.6, 8.8), (2.4, 9.6)],
+        bm, uv, [(22.5, -1.5), (21.8, 2.4), (20.0, 3.2), (19.4, 4.2), (16.2, 7.6), (10.2, 9.8), (2.4, 10.6)],
         segs=32, mat_idx=MAT_HULL, xform=xf_rv, cap_bot=False, cap_top=True, u_rep=3.0, v_scale=0.06,
     )
     for rk in range(8):
         ra = math.radians(rk * 45.0)
         add_beveled_box(
-            bm, uv, (3.2, 2.2, 4.4),
-            xf_rv @ Matrix.Rotation(ra, 4, "Z") @ Matrix.Translation((18.6, 0.0, 2.8)),
+            bm, uv, (3.4, 2.4, 4.8),
+            xf_rv @ Matrix.Rotation(ra, 4, "Z") @ Matrix.Translation((19.8, 0.0, 3.2)),
             MAT_GUN, 0.16, 1, 0.08,
         )
 
-    # 6. Aft Ion Engine Transom Bank (3 Main KDY Nozzles + 4 Secondary Verniers, 32-seg!)
-    # Recessed dark stern engine housing bulkhead
-    add_beveled_box(bm, uv, (112.0, 10.0, 24.0), Matrix.Translation((0.0, -141.0, 0.0)), MAT_GUN, 0.45, 1, 0.03)
-    # Upper & lower armored stern overhang cowls
-    add_beveled_box(bm, uv, (118.0, 12.0, 3.4), Matrix.Translation((0.0, -143.0, 12.2)), MAT_HULL, 0.30, 1, 0.03)
-    add_beveled_box(bm, uv, (118.0, 12.0, 3.4), Matrix.Translation((0.0, -143.0, -12.2)), MAT_HULL, 0.30, 1, 0.03)
+    # 6. Recessed Dark Armored Aft Ion Engine Bank (3 Large + 4 Small Bright Imperial Blue-White Thrusters!)
+    add_beveled_box(bm, uv, (132.0, 12.0, 28.0), Matrix.Translation((0.0, -142.0, 0.0)), MAT_GUN, 0.45, 1, 0.03)
+    add_beveled_box(bm, uv, (138.0, 15.0, 3.8), Matrix.Translation((0.0, -145.5, 14.5)), MAT_HULL, 0.30, 1, 0.03)
+    add_beveled_box(bm, uv, (138.0, 15.0, 3.8), Matrix.Translation((0.0, -145.5, -14.5)), MAT_HULL, 0.30, 1, 0.03)
+    for sx in (-67.5, 67.5):
+        add_beveled_box(bm, uv, (4.2, 15.0, 30.0), Matrix.Translation((sx, -145.5, 0.0)), MAT_HULL, 0.28, 1, 0.04)
 
     def add_imp_engine(ex, ey, ez, radius, length, segs=32):
         xf_e = Matrix.Translation((ex, ey, ez)) @ Matrix.Rotation(math.radians(90.0), 4, "X")
         bell_prof = [
-            (radius * 1.12, -2.5),
-            (radius * 1.10, 0.0),
-            (radius * 1.02, length * 0.65),
-            (radius * 0.94, length),
-            (radius * 0.84, length),
-            (radius * 0.78, length * 0.55),
+            (radius * 1.12, -2.5), (radius * 1.08, 0.0), (radius * 1.00, length * 0.65),
+            (radius * 0.92, length), (radius * 0.82, length), (radius * 0.76, length * 0.50),
         ]
         add_lathe(bm, uv, bell_prof, segs=segs, mat_idx=MAT_GUN, xform=xf_e, cap_bot=False, cap_top=False, u_rep=3.0, v_scale=0.10)
-        # External cooling ribs around bell
-        for rib_z in (length * 0.25, length * 0.62):
-            add_lathe(bm, uv, [(radius * 1.05, rib_z - 0.5), (radius * 1.14, rib_z), (radius * 1.05, rib_z + 0.5)], segs=segs, mat_idx=MAT_HULL, xform=xf_e, cap_bot=False, cap_top=False)
-        # Blazing blue-cyan ion core disk + inner emitter cone
-        add_lathe(bm, uv, [(radius * 0.80, length * 0.50), (radius * 0.76, length * 0.76), (radius * 0.28, length * 0.88)], segs=segs, mat_idx=MAT_ION, xform=xf_e, cap_bot=False, cap_top=True, u_rep=1.0, v_scale=0.14)
+        for rib_z in (length * 0.28, length * 0.66):
+            add_lathe(bm, uv, [(radius * 1.04, rib_z - 0.5), (radius * 1.12, rib_z), (radius * 1.04, rib_z + 0.5)], segs=segs, mat_idx=MAT_HULL, xform=xf_e, cap_bot=False, cap_top=False)
+        add_lathe(bm, uv, [(radius * 0.78, length * 0.44), (radius * 0.74, length * 0.70), (radius * 0.26, length * 0.82)], segs=segs, mat_idx=MAT_ION, xform=xf_e, cap_bot=False, cap_top=True, u_rep=1.0, v_scale=0.14)
 
-    # 3 primary large KDY ion engines
-    add_imp_engine(0.0, -144.0, -0.5, 10.6, 11.2, segs=32)
-    add_imp_engine(-25.5, -144.0, -0.5, 8.8, 10.4, segs=32)
-    add_imp_engine(25.5, -144.0, -0.5, 8.8, 10.4, segs=32)
-    # 4 flanking secondary engines
-    add_imp_engine(-45.5, -142.5, -0.5, 5.8, 9.2, segs=24)
-    add_imp_engine(45.5, -142.5, -0.5, 5.8, 9.2, segs=24)
-    add_imp_engine(-14.2, -142.5, 8.2, 3.6, 7.6, segs=24)
-    add_imp_engine(14.2, -142.5, 8.2, 3.6, 7.6, segs=24)
+    # 3 primary large KDY ion thrusters + 4 flanking secondary thrusters recessed cleanly in stern bank!
+    add_imp_engine(  0.0, -144.5, -0.5, 11.4, 9.2, segs=32)
+    add_imp_engine(-28.5, -144.5, -0.5,  9.6, 8.6, segs=32)
+    add_imp_engine( 28.5, -144.5, -0.5,  9.6, 8.6, segs=32)
+    add_imp_engine(-51.5, -143.0, -0.5,  6.2, 7.6, segs=24)
+    add_imp_engine( 51.5, -143.0, -0.5,  6.2, 7.6, segs=24)
+    add_imp_engine(-15.5, -143.0,  9.4,  4.0, 6.8, segs=24)
+    add_imp_engine( 15.5, -143.0,  9.4,  4.0, 6.8, segs=24)
 
     hull_obj = finalize_mesh_obj("Interdictor_Hull", bm, mats, split_angle_deg=34.0)
 
-    # --- B. Named Sub-Object: Sub_Bridge (KDY Command Tower + Twin Shield Domes) ---
+    # --- B. Named Sub-Object: Sub_Bridge (TALL Commanding Iconic KDY Bridge Tower + Twin Geodesic Domes!) ---
     bm_br = bmesh.new()
     uv_br = bm_br.loops.layers.uv.new("UVMap")
-    br_origin = Vector((0.0, -108.0, 44.0))
+    br_origin = Vector((0.0, -108.0, 56.0))
 
-    # Sloped armored KDY bridge tower neck (local Z = -12.0 .. +2.0)
-    nk_bot = [(-7.2, 9.5), (7.2, 9.5), (9.5, -10.5), (-9.5, -10.5)]
-    nk_top = [(-4.8, 5.5), (4.8, 5.5), (6.8, -8.5), (-6.8, -8.5)]
-    add_tapered_prism(bm_br, uv_br, nk_bot, nk_top, -12.0, 2.2, Matrix.Identity(4), MAT_HULL, MAT_TRENCH, bevel_w=0.28, segs=1, uv_scale=0.04)
-    # Aft sloped dorsal buttress fin behind bridge neck
-    add_beveled_box(bm_br, uv_br, (5.2, 8.2, 13.5), Matrix.Translation((0.0, -9.2, -5.0)) @ Matrix.Rotation(math.radians(-14.0), 4, "X"), MAT_GUN, 0.22, 1, 0.06)
+    # Tall, commanding sloped armored KDY bridge tower neck (local Z = -19.5 .. +5.5 -> world Z = 36.5..61.5m!)
+    nk_bot = [(-9.2, 11.5), (9.2, 11.5), (11.8, -12.5), (-11.8, -12.5)]
+    nk_top = [(-5.6,  6.2), (5.6,  6.2), ( 7.8,  -9.5), ( -7.8,  -9.5)]
+    add_tapered_prism(bm_br, uv_br, nk_bot, nk_top, -19.5, 5.8, Matrix.Identity(4), MAT_HULL, MAT_TRENCH, bevel_w=0.30, segs=1, uv_scale=0.036)
+    # Armored front cheek armor plates + aft sloped structural spine buttress on tall bridge neck
+    add_beveled_box(bm_br, uv_br, (6.2, 9.6, 23.0), Matrix.Translation((0.0, -10.8, -7.2)) @ Matrix.Rotation(math.radians(-12.0), 4, "X"), MAT_GUN, 0.24, 1, 0.05)
+    for sx in (-1.0, 1.0):
+        add_beveled_box(bm_br, uv_br, (2.2, 12.5, 22.0), Matrix.Translation((sx * 7.8, -1.0, -7.2)) @ Matrix.Rotation(math.radians(sx * -9.0), 4, "Y"), MAT_HULL, 0.18, 1, 0.05)
 
-    # Wide horizontal T-shaped KDY Bridge Head (38m wide x 12m deep x 8.6m tall)
-    hd_bot = [(-18.5, 5.6), (18.5, 5.6), (15.5, -6.2), (-15.5, -6.2)]
-    hd_top = [(-19.5, 3.8), (19.5, 3.8), (16.5, -5.6), (-16.5, -5.6)]
-    add_tapered_prism(bm_br, uv_br, hd_bot, hd_top, 1.8, 9.6, Matrix.Identity(4), MAT_HULL, MAT_HULL, bevel_w=0.30, segs=1, uv_scale=0.04)
-    # Recessed glowing forward Command Bridge Viewport Window Strip (+Y face)
-    add_beveled_box(bm_br, uv_br, (27.5, 1.4, 3.2), Matrix.Translation((0.0, 4.9, 5.4)), MAT_TRENCH, 0.12, 1, 0.08)
-    # Central forward bridge observation bay overhang visor
-    add_beveled_box(bm_br, uv_br, (12.0, 3.4, 2.2), Matrix.Translation((0.0, 5.4, 7.8)), MAT_HULL, 0.18, 1, 0.06)
-    # Iconic central KDY tractor/comms sensor crest mast (tall thin X-frame spire between shield domes)
-    add_beveled_box(bm_br, uv_br, (1.6, 2.8, 8.8), Matrix.Translation((0.0, 0.0, 13.4)), MAT_GUN, 0.10, 1, 0.10)
-    add_beveled_box(bm_br, uv_br, (8.6, 1.2, 1.4), Matrix.Translation((0.0, 0.0, 15.8)), MAT_GUN, 0.08, 1, 0.10)
-    add_beveled_box(bm_br, uv_br, (5.2, 1.0, 1.1), Matrix.Translation((0.0, 0.0, 13.0)), MAT_GUN, 0.08, 1, 0.10)
+    # Wide Commanding T-Shaped KDY Bridge Head (54m wide x 14.5m deep x 10.6m tall! world Z = 61..71.6m!)
+    hd_bot = [(-25.5, 6.8), (25.5, 6.8), (21.5, -7.6), (-21.5, -7.6)]
+    hd_top = [(-27.0, 4.6), (27.0, 4.6), (22.8, -6.8), (-22.8, -6.8)]
+    add_tapered_prism(bm_br, uv_br, hd_bot, hd_top, 5.2, 15.4, Matrix.Identity(4), MAT_HULL, MAT_HULL, bevel_w=0.34, segs=1, uv_scale=0.036)
+    # Recessed dark command bridge viewport bay + crisp illuminated pinpoint bridge window strip (+Y face)
+    add_beveled_box(bm_br, uv_br, (38.0, 1.8, 3.6), Matrix.Translation((0.0, 5.8, 9.8)), MAT_GUN, 0.12, 1, 0.08)
+    add_beveled_box(bm_br, uv_br, (34.5, 0.65, 2.2), Matrix.Translation((0.0, 6.55, 9.8)), MAT_TRENCH, 0.06, 1, 0.10)
+    # Central forward bridge armored visor overhang & observation prow
+    add_beveled_box(bm_br, uv_br, (16.5, 4.4, 2.8), Matrix.Translation((0.0, 6.4, 13.0)), MAT_HULL, 0.20, 1, 0.05)
+    # Flanking bridge wing mechanical extensions & sensor pods
+    for sx in (-1.0, 1.0):
+        add_beveled_box(bm_br, uv_br, (5.2, 8.6, 5.8), Matrix.Translation((sx * 26.8, -0.8, 10.2)), MAT_HULL, 0.22, 1, 0.06)
 
-    # Twin 32-Segment KDY ISD-72x Geodesic Deflector Shield Domes on Bridge Roof!
-    for sx in (-13.6, 13.6):
-        xf_sd = Matrix.Translation((sx, -0.4, 9.4))
-        # Armored pedestal neck
-        add_lathe(bm_br, uv_br, [(2.8, 0.0), (2.2, 2.6), (2.6, 3.2)], segs=24, mat_idx=MAT_GUN, xform=xf_sd, cap_bot=False, cap_top=False)
-        # 32-seg spherical shield generator globe (radius 4.6m)
+    # Iconic Tall Central KDY Tractor/Comms Targeting Lattice Spire Mast (rising 14m between the two shield domes!)
+    add_beveled_box(bm_br, uv_br, (2.2, 3.4, 14.2), Matrix.Translation((0.0, -0.4, 22.0)), MAT_GUN, 0.12, 1, 0.09)
+    add_beveled_box(bm_br, uv_br, (13.4, 1.5, 1.6), Matrix.Translation((0.0, -0.4, 25.4)), MAT_GUN, 0.08, 1, 0.10)
+    add_beveled_box(bm_br, uv_br, (8.6, 1.3, 1.3), Matrix.Translation((0.0, -0.4, 21.2)), MAT_GUN, 0.08, 1, 0.10)
+    for sx in (-5.6, 5.6):
+        add_beveled_box(bm_br, uv_br, (0.95, 1.2, 4.8), Matrix.Translation((sx, -0.4, 25.4)), MAT_HULL, 0.06, 1, 0.12)
+
+    # Twin 32-Segment KDY ISD-72x Lattice Geodesic Deflector Shield Domes on Bridge Roof!
+    for sx in (-18.8, 18.8):
+        xf_sd = Matrix.Translation((sx, -0.6, 15.2))
+        add_lathe(bm_br, uv_br, [(3.6, 0.0), (2.7, 3.4), (3.3, 4.2)], segs=24, mat_idx=MAT_GUN, xform=xf_sd, cap_bot=False, cap_top=False)
+        r_sd = 5.85
         sp_prof = []
-        r_sd = 4.65
-        for k in range(13):
-            phi = -math.pi * 0.46 + (math.pi * 0.92) * (k / 12.0)
-            sp_prof.append((max(0.15, r_sd * math.cos(phi)), 7.2 + r_sd * math.sin(phi)))
+        for k in range(15):
+            phi = -math.pi * 0.46 + (math.pi * 0.92) * (k / 14.0)
+            sp_prof.append((max(0.18, r_sd * math.cos(phi)), 9.4 + r_sd * math.sin(phi)))
         add_lathe(bm_br, uv_br, sp_prof, segs=32, mat_idx=MAT_HULL, xform=xf_sd, cap_bot=True, cap_top=True, u_rep=3.0, v_scale=0.14)
-        # Equatorial + meridional geodesic structural bands on shield globe
-        add_lathe(bm_br, uv_br, [(r_sd * 1.05, 6.8), (r_sd * 1.08, 7.2), (r_sd * 1.05, 7.6)], segs=32, mat_idx=MAT_GUN, xform=xf_sd, cap_bot=False, cap_top=False)
+        # Geodesic lattice bands (equatorial + 4 diagonal/meridional geodesic steel ribs!)
+        add_lathe(bm_br, uv_br, [(r_sd * 1.04, 9.0), (r_sd * 1.07, 9.4), (r_sd * 1.04, 9.8)], segs=32, mat_idx=MAT_GUN, xform=xf_sd, cap_bot=False, cap_top=False)
+        for ri in range(4):
+            ang = math.tau * ri / 8.0
+            rz = xf_sd @ Matrix.Translation((0.0, 0.0, 9.4)) @ Matrix.Rotation(ang, 4, "Z") @ Matrix.Rotation(math.radians(90.0), 4, "X")
+            add_lathe(bm_br, uv_br, [(r_sd * 1.03, -0.28), (r_sd * 1.06, 0.0), (r_sd * 1.03, 0.28)], segs=24, mat_idx=MAT_GUN, xform=rz, cap_bot=False, cap_top=False)
 
     bridge_obj = finalize_mesh_obj("Sub_Bridge", bm_br, mats, split_angle_deg=36.0, location=br_origin)
 
-    # --- C. Four Named Gravity Well Projector Domes (Sub_GravWell_1..Sub_GravWell_4) ---
+    # --- C. Four Named Industrial Dark-Gunmetal Gravity Well Projector Domes (Sub_GravWell_1..4) ---
+    #        Heavy matte-titanium armored hemispheres w/ finely ribbed meridian louvers & ONLY subtle cool ice-blue slits!
     gw_objs = []
     for gw_name, gx, gy, gz, sgn_z in gw_specs:
         bm_gw = bmesh.new()
         uv_gw = bm_gw.loops.layers.uv.new("UVMap")
         rot_x = Matrix.Identity(4) if sgn_z > 0 else Matrix.Rotation(math.pi, 4, "X")
 
-        # 32-segment armored projector hemisphere (r=16.5m) with glowing cyan-violet emitter rings!
-        r_gw = 16.5
+        r_gw = 17.6
+        # Inner slightly recessed matte-titanium emitter core carrying ONLY the subtle narrow ice-blue slits
         gw_prof = []
-        n_lat = 16
+        n_lat = 18
         for k in range(n_lat + 1):
             phi = (math.pi * 0.49) * (k / n_lat)
             r_k = max(0.2, r_gw * math.cos(phi))
-            z_k = r_gw * 0.86 * math.sin(phi)
-            # Carve two physical recessed channel steps for the cyan-violet emitter rings!
-            if k in (4, 5, 9, 10):
-                r_k *= 0.965
+            z_k = r_gw * 0.84 * math.sin(phi)
+            if k in (5, 6, 11, 12):
+                r_k *= 0.962
             gw_prof.append((r_k, z_k))
         add_lathe(
             bm_gw, uv_gw, gw_prof, segs=32, mat_idx=MAT_GRAV,
-            xform=rot_x, cap_bot=True, cap_top=True, u_rep=2.0, v_scale=0.040,
+            xform=rot_x, cap_bot=True, cap_top=True, u_rep=2.0, v_scale=0.042,
         )
 
-        # 8 curved beveled armored meridional ribs arching from collar to polar emitter ring!
-        for ri in range(8):
-            ang = math.tau * ri / 8.0
-            rz = rot_x @ Matrix.Rotation(ang, 4, "Z")
-            rib_pts = []
-            for k in range(10):
-                phi = 0.04 + 0.41 * math.pi * (k / 9.0)
-                rib_pts.append(Vector(((r_gw + 0.42) * math.cos(phi), 0.0, (r_gw * 0.86 + 0.42) * math.sin(phi))))
-            add_tube_sweep(bm_gw, uv_gw, rib_pts, [0.95] * 10, segs=8, mat_idx=MAT_HULL, xform=rz, cap_start=True, cap_end=True)
-
-        # Stepped dark-armored polar emitter crown ring + glowing cyan-violet vortex aperture!
+        # Heavy armored dark-titanium equatorial collar shroud band hugging the lower third
         add_lathe(
             bm_gw, uv_gw,
-            [(5.8, 12.6), (5.5, 14.3), (4.5, 14.6), (3.8, 13.8)],
+            [(r_gw * 1.03, 0.0), (r_gw * 1.02, 2.8), (r_gw * 0.97, 4.4), (r_gw * 0.94, 4.4)],
             segs=32, mat_idx=MAT_GUN, xform=rot_x, cap_bot=False, cap_top=False,
         )
+
+        # 12 heavy finely ribbed industrial dark-gunmetal meridian armor louver ribs arching across the dome!
+        for ri in range(12):
+            ang = math.tau * ri / 12.0
+            rz = rot_x @ Matrix.Rotation(ang, 4, "Z")
+            rib_pts = []
+            for k in range(11):
+                phi = 0.04 + 0.40 * math.pi * (k / 10.0)
+                rib_pts.append(Vector(((r_gw + 0.36) * math.cos(phi), 0.0, (r_gw * 0.84 + 0.36) * math.sin(phi))))
+            add_tube_sweep(
+                bm_gw, uv_gw, rib_pts, [1.28] * 11, segs=8, mat_idx=MAT_GUN, xform=rz,
+                cap_start=True, cap_end=True, aspect_nb=(0.55, 1.35),
+            )
+
+        # Heavy stepped industrial dark-titanium polar armored emitter crown & recessed louver cap
         add_lathe(
             bm_gw, uv_gw,
-            [(3.9, 13.6), (3.6, 14.2), (1.2, 14.5)],
-            segs=32, mat_idx=MAT_GRAV, xform=rot_x, cap_bot=False, cap_top=True, u_rep=1.0, v_scale=0.14,
+            [(7.2, 12.4), (7.0, 14.2), (5.8, 15.2), (3.8, 15.4), (3.2, 14.5)],
+            segs=32, mat_idx=MAT_GUN, xform=rot_x, cap_bot=False, cap_top=True,
+        )
+        # Subtle recessed narrow pale-cyan emitter aperture slit ring tucked under the polar cap
+        add_lathe(
+            bm_gw, uv_gw,
+            [(7.35, 12.2), (7.10, 12.8), (7.35, 13.4)],
+            segs=32, mat_idx=MAT_GRAV, xform=rot_x, cap_bot=False, cap_top=False, u_rep=2.0, v_scale=0.12,
         )
 
-        gw_obj = finalize_mesh_obj(gw_name, bm_gw, mats, split_angle_deg=42.0, location=(gx, gy, gz))
+        gw_obj = finalize_mesh_obj(gw_name, bm_gw, mats, split_angle_deg=38.0, location=(gx, gy, gz))
         gw_objs.append(gw_obj)
 
     all_objs = [hull_obj, bridge_obj] + gw_objs
     out_glb = os.path.join(repo_root, "assets", "env", "interdictor_aaa.glb")
-    return export_glb_and_inspect(all_objs, out_glb, jpeg_quality=86)
+    return export_glb_and_inspect(all_objs, out_glb, jpeg_quality=81)
 
 
 # ===========================================================================
-# 9. ASSET 5: Episode VIII First Order Mega-Class Star Dreadnought Supremacy
-#    Target: 38-48k tris, Wingspan 560m, Length 174m, Nose toward -Z (Blender +Y)
+# 9. ASSET 6: Episode VIII First Order Mega-Class Star Dreadnought Supremacy
+#    Target: 32k-44k tris, <=6.5 MB, NOSE pointing -Z (Blender +Y), ~560m wide
+#    RAZOR-THIN monumental swept flying-wing blade, brutalist dark gunmetal
+#    microscopic cityscape trench terraces lit ONLY by tiny pinpoint white
+#    micro-windows (ZERO Tron cyan grid lines!), low-profile central spire,
+#    cavernous ventral Resurgent drydocks, AND iconic continuous razor-thin
+#    horizontal linear cyan-white hypermatter engine slit array across stern!
 # ===========================================================================
 
 def build_supremacy_mega(repo_root, tmp_dir):
@@ -2473,75 +2668,78 @@ def build_supremacy_mega(repo_root, tmp_dir):
     tex_dir = os.path.join(tmp_dir, "tex_supremacy")
     os.makedirs(tex_dir, exist_ok=True)
 
-    # Sleek First Order gunmetal-obsidian Aztek hull plating (2K -- readable specular contrast in orbit!)
+    # Brutalist dark gunmetal-slate / titanium-charcoal First Order matte hull (1K crisp Aztek tiling)
     h_alb, h_nrm, h_orm = gen_imperial_armor_set(
-        tex_dir, "fo_steel", size=2048,
-        base_rgb=(0.33, 0.36, 0.41), grime_rgb=(0.14, 0.16, 0.19),
-        metallic_base=0.52, rough_base=0.40, seed=201701,
-        row_range=(48, 118), col_range=(56, 144), grime_amt=0.18, quality=85,
+        tex_dir, "fo_hull", size=1024,
+        base_rgb=(0.24, 0.27, 0.31), grime_rgb=(0.09, 0.10, 0.12),
+        metallic_base=0.46, rough_base=0.48, seed=201701,
+        row_range=(42, 104), col_range=(48, 126), grime_amt=0.20, quality=84,
     )
-    # Full 2K First Order megacity trench & glowing white/cyan window grids (2K Emissive + city_grid!)
-    c_alb, c_nrm, c_orm, c_emi = gen_trench_city_window_set(
-        tex_dir, "fo_city2k", size=2048,
-        base_rgb=(0.15, 0.18, 0.22),
-        win_col_a=(0.92, 0.97, 1.00), win_col_b=(0.38, 0.84, 1.00), win_col_c=(0.74, 0.92, 1.00),
-        density=0.84, city_grid=True, seed=201702, quality=85,
+    # Shadowed deep mechanical canyon charcoal-obsidian armor (1K)
+    d_alb, d_nrm, d_orm = gen_imperial_armor_set(
+        tex_dir, "fo_dark", size=1024,
+        base_rgb=(0.12, 0.14, 0.17), grime_rgb=(0.05, 0.06, 0.07),
+        metallic_base=0.58, rough_base=0.44, seed=201703,
+        row_range=(34, 78), col_range=(38, 92), grime_amt=0.22, quality=83,
     )
-    # First Order crimson-accented bridge spire trim (512)
-    r_alb, _, _, r_emi = gen_emissive_pattern_set(tex_dir, "fo_crimson", "fo_crimson", size=512, quality=88)
-    # Sweeping pale blue-white aft engine bank (512)
-    e_alb, _, _, e_emi = gen_emissive_pattern_set(tex_dir, "fo_engine", "fo_engine_bank", size=512, quality=88)
+    # 2K Ultra-Fine Microscopic Metropolis Cityscape Texture (tiny 1-3px pinpoint cool-white windows, ZERO Tron lines!)
+    c_alb, c_nrm, c_orm, c_emi = gen_pinpoint_window_set(
+        tex_dir, "fo_microcity2k", size=2048,
+        base_rgb=(0.14, 0.16, 0.20),
+        win_col_a=(0.94, 0.97, 1.00), win_col_b=(0.74, 0.89, 1.00), win_col_c=(0.86, 0.94, 1.00),
+        density=0.72, micro_city=True, seed=201702, quality=84,
+    )
+    # Iconic Ep VIII Continuous Linear Pale-Cyan / Ice-Blue Hypermatter Exhaust Slit Array (512)
+    e_alb, _, _, e_emi = gen_emissive_pattern_set(tex_dir, "fo_hyperslit", "fo_linear_slit", size=512, quality=86)
+    # Subtle hair-thin dark crimson throne viewport slit ONLY on Snoke's central spire (512)
+    r_alb, _, _, r_emi = gen_emissive_pattern_set(tex_dir, "fo_throne", "fo_throne_slit", size=512, quality=86)
 
-    MAT_STEEL, MAT_CITY, MAT_CRIMSON, MAT_ENG = 0, 1, 2, 3
+    MAT_HULL, MAT_DARK, MAT_CITY, MAT_SLIT, MAT_THRONE = 0, 1, 2, 3, 4
     mats = [
-        make_pbr_mat("Mat_FO_DarkSteel", h_alb, h_nrm, h_orm, nrm_strength=1.24),
-        make_pbr_mat("Mat_FO_Cityscape2K", c_alb, c_nrm, c_orm, emi_path=c_emi, nrm_strength=1.22, emi_str=5.2),
-        make_pbr_mat("Mat_FO_CrimsonSpire", r_alb, emi_path=r_emi, metallic=0.58, roughness=0.26, emi_str=6.2),
-        make_pbr_mat("Mat_FO_EngineBank", e_alb, emi_path=e_emi, metallic=0.10, roughness=0.20, emi_str=5.6),
+        make_pbr_mat("Mat_FO_GunmetalHull", h_alb, h_nrm, h_orm, nrm_strength=1.24),
+        make_pbr_mat("Mat_FO_ShadowSteel", d_alb, d_nrm, d_orm, nrm_strength=1.20),
+        make_pbr_mat("Mat_FO_MicroCity2K", c_alb, c_nrm, c_orm, emi_path=c_emi, nrm_strength=1.22, emi_str=4.4),
+        make_pbr_mat("Mat_FO_HyperSlit", e_alb, emi_path=e_emi, metallic=0.08, roughness=0.18, emi_str=5.6),
+        make_pbr_mat("Mat_FO_ThroneSlit", r_alb, emi_path=r_emi, metallic=0.50, roughness=0.30, emi_str=3.8),
     ]
 
     bm = bmesh.new()
     uv = bm.loops.layers.uv.new("UVMap")
 
-    # Swept flying-wing geometry helper:
-    # Leading edge sweeps linearly back from apex (0, +86) to wingtip (+/-280, -34) -> slope dy/dx = -120/280 = -0.4286
-    # Trailing edge sweeps from central aft notch (0, -32) to wingtip trailing (+/-280, -88) -> slope -0.20
+    # True Ep VIII Razor-Thin Monumental Flying Wing Planform (560m span x ~148m central chord -> 3.8:1 aspect!)
     def le_y(ax):
-        return 86.0 - 0.4286 * ax
+        return 92.0 - 0.457 * ax  # Apex (0, +92) -> wingtip (+/-280, -36)
 
     def te_y(ax):
-        return -32.0 - 0.20 * ax
+        return -56.0 - 0.136 * ax  # Center aft (0, -56) -> wingtip (+/-280, -94)
 
-    # 1. Colossal Swept Flying-Wing Primary Hull (built as symmetric swept port & starboard faceted wing slabs
-    #    with deep notched leading-edge brim trench so city windows blaze right along the swept edges!)
-    x_stations = [0.0, 26.0, 62.0, 112.0, 168.0, 224.0, 264.0, 280.0]
+    # 1. Razor-Thin Swept Flying-Wing Primary Hull (Central thickness ONLY Z = -8.5..+8.5m -> wingtip +/-1.8m!)
+    x_stations = [0.0, 28.0, 66.0, 114.0, 168.0, 224.0, 264.0, 280.0]
     for sx in (-1.0, 1.0):
         wing_rings = []
         for ax in x_stations:
             t = ax / 280.0
             y_f = le_y(ax)
             y_b = te_y(ax)
-            y_m = 0.52 * y_f + 0.48 * y_b
-            # Taper thickness gracefully from massive central hull (Z = -15..+14) to razor wingtips (-3.2..+3.2)
-            zt_c = 13.5 * (1.0 - 0.72 * (t ** 0.90))
-            zt_e = 6.2 * (1.0 - 0.58 * t)
-            zb_e = -5.8 * (1.0 - 0.56 * t)
-            zb_c = -14.8 * (1.0 - 0.72 * (t ** 0.90))
-            # Recessed leading-edge & trailing-edge luminous cityscape trench notches
-            in_le = 3.2 * (1.0 - 0.4 * t)
-            in_te = 4.2 * (1.0 - 0.3 * t)
-            # 10-point cross section at station X = sx * ax
+            y_m = 0.50 * y_f + 0.50 * y_b
+            # RAZOR-THIN ultra-sleek wedge profile (true Episode VIII Supremacy thinness!)
+            zt_c = 8.4 * (1.0 - 0.76 * (t ** 0.88))
+            zt_e = 3.6 * (1.0 - 0.55 * t)
+            zb_e = -3.6 * (1.0 - 0.55 * t)
+            zb_c = -8.8 * (1.0 - 0.76 * (t ** 0.88))
+            in_le = 2.6 * (1.0 - 0.42 * t)
+            in_te = 3.8 * (1.0 - 0.35 * t)
             pts = [
-                Vector((sx * ax, y_f, zt_e * 0.65)),             # 0: leading edge upper lip
-                Vector((sx * ax, y_f - in_le, zt_e * 0.30)),     # 1: leading trench upper inner
-                Vector((sx * ax, y_f - in_le, zb_e * 0.30)),     # 2: leading trench lower inner
-                Vector((sx * ax, y_f, zb_e * 0.65)),             # 3: leading edge lower lip
-                Vector((sx * ax, y_m, zb_c)),                    # 4: ventral mid-chord ridge
-                Vector((sx * ax, y_b, zb_e)),                    # 5: trailing lower lip
-                Vector((sx * ax, y_b + in_te, zb_e * 0.55)),     # 6: aft engine trench lower
-                Vector((sx * ax, y_b + in_te, zt_e * 0.55)),     # 7: aft engine trench upper
-                Vector((sx * ax, y_b, zt_e)),                    # 8: trailing upper lip
-                Vector((sx * ax, y_m, zt_c)),                    # 9: dorsal mid-chord ridge
+                Vector((sx * ax, y_f, zt_e * 0.60)),           # 0: leading upper bevel lip
+                Vector((sx * ax, y_f - in_le, zt_e * 0.24)),   # 1: leading trench upper
+                Vector((sx * ax, y_f - in_le, zb_e * 0.24)),   # 2: leading trench lower
+                Vector((sx * ax, y_f, zb_e * 0.60)),           # 3: leading lower bevel lip
+                Vector((sx * ax, y_m, zb_c)),                  # 4: ventral mid-chord spine
+                Vector((sx * ax, y_b, zb_e)),                  # 5: trailing lower engine lip
+                Vector((sx * ax, y_b + in_te, zb_e * 0.46)),   # 6: aft linear engine recess bot
+                Vector((sx * ax, y_b + in_te, zt_e * 0.46)),   # 7: aft linear engine recess top
+                Vector((sx * ax, y_b, zt_e)),                  # 8: trailing upper engine lip
+                Vector((sx * ax, y_m, zt_c)),                  # 9: dorsal mid-chord ridge
             ]
             wing_rings.append([bm.verts.new(p) for p in pts])
 
@@ -2552,266 +2750,209 @@ def build_supremacy_mega(repo_root, tmp_dir):
                 k1 = (k + 1) % m
                 quad = (r0[k], r0[k1], r1[k1], r1[k]) if sx > 0 else (r0[k1], r0[k], r1[k], r1[k1])
                 f = bm.faces.new(quad)
-                if k in (0, 1, 2, 6):
+                if k == 1:
                     f.material_index = MAT_CITY
+                elif k in (0, 2, 5, 6, 7):
+                    f.material_index = MAT_DARK
                 else:
-                    f.material_index = MAT_STEEL
+                    f.material_index = MAT_HULL
                 f.smooth = True
                 for lp in f.loops:
                     p = lp.vert.co
-                    if k in (0, 1, 2, 6):
-                        lp[uv].uv = (p.x * 0.015, p.z * 0.055)
+                    if k in (0, 1, 2, 5, 6, 7):
+                        lp[uv].uv = (p.x * 0.016, p.z * 0.065)
                     else:
-                        lp[uv].uv = (p.x * 0.0085, p.y * 0.0085)
+                        lp[uv].uv = (p.x * 0.010, p.y * 0.010)
 
-        # Cap outer wingtip cleanly with recessed cityscape trench panel
+        # Razor-beveled wingtip cap
         r_tip = wing_rings[-1]
         c_tip = bm.verts.new(Vector((sx * 281.5, 0.5 * (le_y(280.0) + te_y(280.0)), 0.0)))
         for k in range(m):
             k1 = (k + 1) % m
             tri = (c_tip, r_tip[k], r_tip[k1]) if sx > 0 else (c_tip, r_tip[k1], r_tip[k])
             f = bm.faces.new(tri)
-            f.material_index = MAT_CITY
+            f.material_index = MAT_DARK
             f.smooth = True
             for lp in f.loops:
-                lp[uv].uv = (lp.vert.co.y * 0.025, lp.vert.co.z * 0.05)
+                lp[uv].uv = (lp.vert.co.y * 0.025, lp.vert.co.z * 0.06)
 
-    # 2. Layered Terraced Dark-Steel Wing Armor Slabs & Sweeping Megacity Trenches!
-    # Build sweeping stepped dorsal & ventral armor slabs leaving glowing recessed megacity canyons between them!
-    sweep_deg = math.degrees(math.atan2(-120.0, 280.0))  # -23.2 deg leading edge sweep
+    # 2. Multi-Tiered Ultra-Fine Microscopic Cityscape Trench Terraces (ZERO Tron grid lines!)
+    sweep_deg = math.degrees(math.atan2(-128.0, 280.0))  # -24.5 deg leading sweep
     for sx in (-1.0, 1.0):
         rot_sw = Matrix.Rotation(math.radians(sx * sweep_deg), 4, "Z")
 
-        # Swept Dorsal & Ventral Armor Deck Tiers + Illuminated Megacity Canyons (~43k tris total!)
-        for seg_i in range(7):
-            ax0 = 28.0 + seg_i * 35.0
+        # Swept razor-edged brutalist armor chevron decks framing recessed microscopic skyline valleys!
+        for seg_i in range(8):
+            ax0 = 26.0 + seg_i * 32.0
             t = ax0 / 280.0
-            ym_le = le_y(ax0) - 20.0 * (1.0 - 0.34 * t)
-            zt = 10.6 * (1.0 - 0.66 * t)
-            zb = -10.8 * (1.0 - 0.66 * t)
-            bw = 32.5
-            bd = 28.0 * (1.0 - 0.36 * t)
-            bh = 4.6 * (1.0 - 0.52 * t)
-            # Forward beveled armored chevron slab
+            yf = le_y(ax0)
+            yb = te_y(ax0)
+            chord = yf - yb
+            zt = 6.8 * (1.0 - 0.72 * t)
+            zb = -6.8 * (1.0 - 0.72 * t)
+            bw = 30.5
+            bh = 2.5 * (1.0 - 0.58 * t)
+
+            # Leading beveled armored chevron plate (crisp dark gunmetal)
             add_beveled_box(
-                bm, uv, (bw, bd * 0.86, bh),
-                Matrix.Translation((sx * ax0, ym_le, zt + bh * 0.35)) @ rot_sw,
-                MAT_STEEL, 0.45, 1, 0.015,
+                bm, uv, (bw, chord * 0.24, bh),
+                Matrix.Translation((sx * ax0, yf - chord * 0.16, zt + bh * 0.30)) @ rot_sw,
+                MAT_HULL, 0.28, 1, 0.018,
             )
-            # Wide recessed illuminated 2K megacity trench floor gleaming with white/cyan urban grids!
-            ym_city = ym_le - bd * 0.80
+            # Recessed dark microscopic cityscape valley deck (tiny pinpoint orbital metropolis clusters!)
             add_beveled_box(
-                bm, uv, (bw * 0.98, bd * 0.78, bh * 0.68),
-                Matrix.Translation((sx * ax0, ym_city, zt + bh * 0.20)) @ rot_sw,
-                MAT_CITY, 0.24, 1, 0.018,
+                bm, uv, (bw * 0.98, chord * 0.38, bh * 0.52),
+                Matrix.Translation((sx * ax0, yf - chord * 0.48, zt + bh * 0.14)) @ rot_sw,
+                MAT_CITY, 0.14, 1, 0.015,
             )
-            # Aft raised dark-steel superstructure terrace + secondary illuminated sub-trench
-            ym_aft = ym_city - bd * 0.80
+            # Aft raised dark-gunmetal terrace deck
             add_beveled_box(
-                bm, uv, (bw * 0.95, bd * 0.64, bh * 0.96),
-                Matrix.Translation((sx * ax0, ym_aft, zt + bh * 0.32)) @ rot_sw,
-                MAT_STEEL, 0.40, 1, 0.015,
+                bm, uv, (bw * 0.96, chord * 0.26, bh * 0.92),
+                Matrix.Translation((sx * ax0, yb + chord * 0.20, zt + bh * 0.28)) @ rot_sw,
+                MAT_HULL, 0.26, 1, 0.018,
             )
-            # Cross-trench armored skybridge viaduct spanning the glowing megacity canyon
+            # Sharp mechanical cross-trench viaduct ribs bridging the recessed skyline valley
+            for vx_off in (-bw * 0.26, bw * 0.26):
+                add_beveled_box(
+                    bm, uv, (2.2, chord * 0.40, bh * 0.34),
+                    Matrix.Translation((sx * (ax0 + vx_off), yf - chord * 0.48, zt + bh * 0.52)) @ rot_sw,
+                    MAT_DARK, 0.10, 1, 0.03,
+                )
+            # Ventral stepped engineering hull plates
             add_beveled_box(
-                bm, uv, (5.2, bd * 0.84, bh * 0.38),
-                Matrix.Translation((sx * ax0, ym_city, zt + bh * 0.68)) @ rot_sw,
-                MAT_STEEL, 0.20, 1, 0.025,
-            )
-            # Ventral stepped engineering armor plates & illuminated service bays (adds rich ventral relief!)
-            add_beveled_box(
-                bm, uv, (bw * 0.92, bd * 0.90, bh * 0.72),
-                Matrix.Translation((sx * ax0, ym_city, zb - bh * 0.20)) @ rot_sw,
-                MAT_STEEL, 0.36, 1, 0.016,
-            )
-            add_beveled_box(
-                bm, uv, (bw * 0.65, bd * 0.38, bh * 0.45),
-                Matrix.Translation((sx * ax0, ym_aft, zb - bh * 0.34)) @ rot_sw,
-                MAT_CITY, 0.18, 1, 0.022,
+                bm, uv, (bw * 0.94, chord * 0.52, bh * 0.66),
+                Matrix.Translation((sx * ax0, 0.5 * (yf + yb), zb - bh * 0.18)) @ rot_sw,
+                MAT_HULL, 0.22, 1, 0.018,
             )
 
-        # Dense Terraced First Order Megacity Skyscraper Clusters & Glowing City Towers (142 per wing -> ~42k tris!)
+        # Ultra-fine Low-Profile Microscopic Skyline Terrace Blocks & Sharp Mechanical Ridges (136 per wing!)
         rng = np.random.default_rng(2017 if sx > 0 else 2018)
-        for ci in range(142):
-            u = (ci + 0.5) / 142.0
+        for ci in range(136):
+            u = (ci + 0.5) / 136.0
             ax = 24.0 + u * 244.0
             t = ax / 280.0
             yf = le_y(ax)
             yb = te_y(ax)
-            band = ci % 4
-            if band == 0:
-                py = yf - (11.0 + float(rng.uniform(3.0, 20.0))) * (1.0 - 0.30 * t)
-            elif band == 1:
-                py = 0.58 * yf + 0.42 * yb + float(rng.uniform(-9.0, 9.0)) * (1.0 - 0.34 * t)
-            elif band == 2:
-                py = 0.34 * yf + 0.66 * yb + float(rng.uniform(-8.0, 8.0)) * (1.0 - 0.34 * t)
-            else:
-                py = yb + (9.5 + float(rng.uniform(3.0, 16.0))) * (1.0 - 0.34 * t)
-            zt = 11.4 * (1.0 - 0.65 * (t ** 0.92))
-            tw = float(rng.uniform(5.2, 13.8)) * (1.0 - 0.36 * t)
-            td = float(rng.uniform(4.8, 12.2)) * (1.0 - 0.34 * t)
-            th = float(rng.uniform(3.2, 10.2)) * (1.0 - 0.50 * t)
-            # Glowing 2K megacity skyscraper body (full glowing sides + roof grids!)
+            chord = yf - yb
+            frac = float(rng.uniform(0.16, 0.84))
+            py = yf - frac * chord
+            zt = 7.4 * (1.0 - 0.72 * (t ** 0.90))
+            # Low, razor-crisp architectural skyline proportions (NOT chunky high towers!)
+            tw = float(rng.uniform(4.2, 12.5)) * (1.0 - 0.40 * t)
+            td = float(rng.uniform(3.8, 10.2)) * (1.0 - 0.36 * t)
+            th = float(rng.uniform(1.6, 5.2)) * (1.0 - 0.55 * t)
+            mat_b = MAT_CITY if (ci % 3 != 0) else MAT_DARK
             add_beveled_box(
                 bm, uv, (tw, td, th),
-                Matrix.Translation((sx * ax, py, zt + th * 0.48)) @ rot_sw,
-                MAT_CITY, 0.20, 1, 0.022,
+                Matrix.Translation((sx * ax, py, zt + th * 0.42)) @ rot_sw,
+                mat_b, 0.12, 1, 0.022,
             )
-            # Stepped narrower upper steel armor crown leaving glowing city ledges exposed!
             if ci % 2 == 0:
                 add_beveled_box(
-                    bm, uv, (tw * 0.58, td * 0.58, th * 0.38),
-                    Matrix.Translation((sx * ax, py, zt + th * 1.04)) @ rot_sw,
-                    MAT_STEEL, 0.16, 1, 0.028,
+                    bm, uv, (tw * 0.62, td * 0.56, th * 0.34),
+                    Matrix.Translation((sx * ax, py, zt + th * 0.92)) @ rot_sw,
+                    MAT_HULL, 0.09, 1, 0.028,
                 )
 
-        # Sweeping Luminous Dorsal Megacity Trench Avenue Channels (crisp glowing ice-cyan light veins across wings!)
-        for ch_off in (0.34, 0.64):
-            for seg_i in range(6):
-                ax = 42.0 + seg_i * 39.0
-                t = ax / 280.0
-                py = le_y(ax) * (1.0 - ch_off) + te_y(ax) * ch_off
-                zt = 11.2 * (1.0 - 0.65 * (t ** 0.92)) + 2.4 * (1.0 - 0.50 * t)
-                add_beveled_box(
-                    bm, uv, (35.5, 2.2 * (1.0 - 0.32 * t), 1.4),
-                    Matrix.Translation((sx * ax, py, zt)) @ rot_sw,
-                    MAT_ENG, 0.10, 1, 0.04,
-                )
-
-        # Heavy Wing-Edge First Order Quad Turbolaser Batteries (12 per wing) + Armored Sensor Domes (3 per wing)
-        for ti in range(12):
-            ax = 38.0 + ti * 19.5
+        # Flush low-profile leading-edge First Order quad turbolaser emplacements (10 per wing)
+        for ti in range(10):
+            ax = 40.0 + ti * 23.0
             t = ax / 280.0
-            py = le_y(ax) - 9.5 * (1.0 - 0.3 * t)
-            zt = 10.6 * (1.0 - 0.65 * t) + 3.2 * (1.0 - 0.5 * t)
+            py = le_y(ax) - 8.5 * (1.0 - 0.34 * t)
+            zt = 7.2 * (1.0 - 0.70 * t) + 1.8 * (1.0 - 0.55 * t)
             add_turbolaser_barbette(
                 bm, uv, Matrix.Translation((sx * ax, py, zt)) @ rot_sw,
-                scale=2.2 * (1.0 - 0.34 * t), mat_hull=MAT_STEEL, mat_gun=MAT_CITY, twin=False,
-            )
-        for di in range(3):
-            ax = 72.0 + di * 62.0
-            t = ax / 280.0
-            py = 0.45 * le_y(ax) + 0.55 * te_y(ax)
-            zt = 12.2 * (1.0 - 0.64 * t)
-            r_d = 6.2 * (1.0 - 0.32 * t)
-            add_lathe(
-                bm, uv, [(r_d, 0.0), (r_d * 0.92, 2.4), (r_d * 0.62, 4.2), (r_d * 0.18, 4.8)],
-                segs=24, mat_idx=MAT_STEEL, xform=Matrix.Translation((sx * ax, py, zt)),
-                cap_bot=False, cap_top=True,
+                scale=1.65 * (1.0 - 0.38 * t), mat_hull=MAT_HULL, mat_gun=MAT_DARK, twin=False,
             )
 
-    # 3. Central Armored Dorsal Spine & Crimson-Accented Bridge Spire (Snoke's Throne Tower!)
-    # Tier 1 wide swept central command citadel (X = -46..+46, Y = -36..+68)
-    sp1_bot = [(-14.0, 74.0), (14.0, 74.0), (48.0, 16.0), (44.0, -34.0), (-44.0, -34.0), (-48.0, 16.0)]
-    sp1_top = [(-11.0, 68.0), (11.0, 68.0), (41.0, 14.0), (38.0, -32.0), (-38.0, -32.0), (-41.0, 14.0)]
-    add_tapered_prism(bm, uv, sp1_bot, sp1_top, 11.5, 19.8, Matrix.Identity(4), MAT_STEEL, MAT_CITY, bevel_w=0.55, segs=1, uv_scale=0.018)
+    # 3. Sleek, Low-Profile Central Dorsal Spine & Snoke's Subtle Sharp Angular Bridge Spire!
+    #    True monumental Ep VIII scale where the immense 560m wings completely dwarf the central spire!
+    sp1_bot = [(-11.5, 76.0), (11.5, 76.0), (36.0, 12.0), (32.0, -52.0), (-32.0, -52.0), (-36.0, 12.0)]
+    sp1_top = [(-8.8,  70.0), ( 8.8, 70.0), (30.0, 10.0), (27.0, -50.0), (-27.0, -50.0), (-30.0, 10.0)]
+    add_tapered_prism(bm, uv, sp1_bot, sp1_top, 7.6, 13.0, Matrix.Identity(4), MAT_HULL, MAT_CITY, bevel_w=0.35, segs=1, uv_scale=0.020)
 
-    # Tier 2 stepped central obsidian spine ridge (Z = 19.6..26.5)
-    sp2_bot = [(-8.5, 58.0), (8.5, 58.0), (28.0, 8.0), (24.0, -30.0), (-24.0, -30.0), (-28.0, 8.0)]
-    sp2_top = [(-6.5, 52.0), (6.5, 52.0), (22.0, 6.0), (19.0, -28.0), (-19.0, -28.0), (-22.0, 6.0)]
-    add_tapered_prism(bm, uv, sp2_bot, sp2_top, 19.4, 26.2, Matrix.Identity(4), MAT_STEEL, MAT_CITY, bevel_w=0.45, segs=1, uv_scale=0.022)
+    sp2_bot = [(-6.8, 56.0), (6.8, 56.0), (20.5, 4.0), (18.0, -48.0), (-18.0, -48.0), (-20.5, 4.0)]
+    sp2_top = [(-5.0, 50.0), (5.0, 50.0), (16.0, 2.0), (14.2, -46.0), (-14.2, -46.0), (-16.0, 2.0)]
+    add_tapered_prism(bm, uv, sp2_bot, sp2_top, 12.8, 17.4, Matrix.Identity(4), MAT_HULL, MAT_CITY, bevel_w=0.28, segs=1, uv_scale=0.024)
 
-    # Tier 3 Angular Swept First Order Command Bridge Spire & Snoke's Throne Chamber (Z = 26.0..39.5!)
-    br_bot = [(-5.8, 30.0), (5.8, 30.0), (14.5, -2.0), (11.5, -24.0), (-11.5, -24.0), (-14.5, -2.0)]
-    br_top = [(-4.2, 22.0), (4.2, 22.0), (10.5, -4.0), (8.2, -22.0), (-8.2, -22.0), (-10.5, -4.0)]
-    add_tapered_prism(bm, uv, br_bot, br_top, 26.0, 34.5, Matrix.Identity(4), MAT_STEEL, MAT_CITY, bevel_w=0.38, segs=1, uv_scale=0.028)
+    # Subtle Sharp Angular First Order Command / Snoke Throne Spire nestled center-aft (Z = 17.2..26.8m!)
+    br_bot = [(-4.6, 16.0), (4.6, 16.0), (11.2, -12.0), (9.0, -34.0), (-9.0, -34.0), (-11.2, -12.0)]
+    br_top = [(-3.2, 10.0), (3.2, 10.0), ( 7.8, -14.0), (6.2, -31.0), (-6.2, -31.0), ( -7.8, -14.0)]
+    add_tapered_prism(bm, uv, br_bot, br_top, 17.2, 23.2, Matrix.Identity(4), MAT_HULL, MAT_CITY, bevel_w=0.26, segs=1, uv_scale=0.030)
 
-    # Sloped upper armored command bridge brow & dorsal spire crest
-    add_beveled_box(bm, uv, (18.5, 16.0, 4.2), Matrix.Translation((0.0, -6.0, 36.2)), MAT_STEEL, 0.35, 1, 0.03)
-    # Recessed glowing panoramic white-cyan command viewport slit
-    add_beveled_box(bm, uv, (14.5, 1.8, 2.0), Matrix.Translation((0.0, 2.2, 35.8)), MAT_CITY, 0.10, 1, 0.06)
-    # Iconic First Order Crimson-Red Throne & Bridge Spire Accent Strips!
-    for sx in (-1.0, 1.0):
-        # Sweeping crimson flank accent ribbons along Tier 2 & Bridge Spire cheeks
-        add_beveled_box(
-            bm, uv, (1.1, 36.0, 1.65),
-            Matrix.Translation((sx * 16.5, 14.0, 26.4)) @ Matrix.Rotation(math.radians(sx * -21.0), 4, "Z"),
-            MAT_CRIMSON, 0.08, 1, 0.08,
-        )
-        add_beveled_box(
-            bm, uv, (0.95, 18.0, 1.45),
-            Matrix.Translation((sx * 9.8, -6.0, 35.6)) @ Matrix.Rotation(math.radians(sx * -12.0), 4, "Z"),
-            MAT_CRIMSON, 0.08, 1, 0.08,
-        )
-    # Glowing crimson throne chamber dorsal slit crown atop bridge spire
-    add_beveled_box(bm, uv, (11.5, 1.4, 1.25), Matrix.Translation((0.0, -14.2, 38.4)), MAT_CRIMSON, 0.06, 1, 0.12)
-    add_beveled_box(bm, uv, (6.4, 8.8, 2.8), Matrix.Translation((0.0, -10.5, 39.2)), MAT_STEEL, 0.20, 1, 0.04)
-    # Twin First Order dorsal sensor/comms fin blades atop bridge spire
-    for sx in (-4.8, 4.8):
-        add_beveled_box(bm, uv, (0.85, 6.5, 6.2), Matrix.Translation((sx, -11.5, 41.2)) @ Matrix.Rotation(math.radians(-16.0), 4, "X"), MAT_STEEL, 0.10, 1, 0.06)
+    # Sleek angular bridge brow + pinpoint command viewport + razor-thin restrained crimson throne slit!
+    add_beveled_box(bm, uv, (14.2, 12.5, 2.8), Matrix.Translation((0.0, -16.0, 24.4)), MAT_DARK, 0.22, 1, 0.04)
+    add_beveled_box(bm, uv, (10.8, 0.65, 0.95), Matrix.Translation((0.0, -9.7, 24.2)), MAT_CITY, 0.04, 1, 0.08)
+    add_beveled_box(bm, uv, (7.6, 0.50, 0.65), Matrix.Translation((0.0, -22.2, 25.8)), MAT_THRONE, 0.04, 1, 0.14)
+    add_beveled_box(bm, uv, (4.8, 7.2, 2.0), Matrix.Translation((0.0, -18.5, 26.4)), MAT_HULL, 0.16, 1, 0.05)
+    # Twin razor-sharp swept First Order sensor crest blades atop spire
+    for sx in (-3.6, 3.6):
+        add_beveled_box(bm, uv, (0.55, 5.2, 4.4), Matrix.Translation((sx, -19.5, 28.0)) @ Matrix.Rotation(math.radians(-18.0), 4, "X"), MAT_DARK, 0.06, 1, 0.08)
 
-    # 4. Cavernous Illuminated Forward/Ventral Star Destroyer Internal Drydock Bays!
-    # 2 massive flanking internal Star Destroyer drydocks + 1 central ventral dreadnought bay
+    # 4. Cavernous Recessed Forward/Ventral Resurgent Star Destroyer Internal Drydock Bays!
     drydock_specs = [
-        (-102.0, le_y(102.0) - 24.0, -9.8, 52.0, 48.0, 9.6, -sweep_deg),
-        ( 102.0, le_y(102.0) - 24.0, -9.8, 52.0, 48.0, 9.6,  sweep_deg),
-        (   0.0, 20.0,               -14.8, 48.0, 56.0, 10.4, 0.0),
+        (-96.0, le_y(96.0) - 26.0, -6.2, 46.0, 48.0, 6.2, -sweep_deg),
+        ( 96.0, le_y(96.0) - 26.0, -6.2, 46.0, 48.0, 6.2,  sweep_deg),
+        (  0.0, 12.0,              -8.8, 42.0, 56.0, 6.8, 0.0),
     ]
     for dx, dy, dz, dw, dd, dh, rot_d in drydock_specs:
         xf_d = Matrix.Translation((dx, dy, dz)) @ Matrix.Rotation(math.radians(rot_d), 4, "Z")
-        wt = 4.4
-        add_beveled_box(bm, uv, (wt, dd, dh), xf_d @ Matrix.Translation((-dw * 0.5, 0, 0)), MAT_STEEL, 0.30, 1, 0.025)
-        add_beveled_box(bm, uv, (wt, dd, dh), xf_d @ Matrix.Translation(( dw * 0.5, 0, 0)), MAT_STEEL, 0.30, 1, 0.025)
-        add_beveled_box(bm, uv, (dw, wt, dh), xf_d @ Matrix.Translation((0, -dd * 0.5, 0)), MAT_STEEL, 0.30, 1, 0.025)
-        # Brightly illuminated recessed drydock ceiling & gantry light bays (readable from ventral approach!)
-        add_beveled_box(bm, uv, (dw - wt * 1.4, dd - wt * 1.2, 1.4), xf_d @ Matrix.Translation((0, 1.0, dh * 0.25)), MAT_CITY, 0.14, 1, 0.024)
-        add_beveled_box(bm, uv, (dw * 0.42, dd - wt * 1.8, 0.8), xf_d @ Matrix.Translation((0, 1.0, -dh * 0.02)), MAT_ENG, 0.08, 1, 0.03)
-        add_beveled_box(bm, uv, (1.2, dd - wt * 1.4, dh * 0.72), xf_d @ Matrix.Translation((-dw * 0.5 + wt * 0.65, 0.8, 0)), MAT_CITY, 0.10, 1, 0.030)
-        add_beveled_box(bm, uv, (1.2, dd - wt * 1.4, dh * 0.72), xf_d @ Matrix.Translation(( dw * 0.5 - wt * 0.65, 0.8, 0)), MAT_CITY, 0.10, 1, 0.030)
+        wt = 3.8
+        add_beveled_box(bm, uv, (wt, dd, dh), xf_d @ Matrix.Translation((-dw * 0.5, 0, 0)), MAT_HULL, 0.24, 1, 0.028)
+        add_beveled_box(bm, uv, (wt, dd, dh), xf_d @ Matrix.Translation(( dw * 0.5, 0, 0)), MAT_HULL, 0.24, 1, 0.028)
+        add_beveled_box(bm, uv, (dw, wt, dh), xf_d @ Matrix.Translation((0, -dd * 0.5, 0)), MAT_HULL, 0.24, 1, 0.028)
+        # Shadowed drydock interior cavern with faint interior pinpoint hangar illumination & gantry ribs
+        add_beveled_box(bm, uv, (dw - wt * 1.3, dd - wt * 1.1, 1.2), xf_d @ Matrix.Translation((0, 0.8, dh * 0.28)), MAT_CITY, 0.10, 1, 0.022)
+        add_beveled_box(bm, uv, (1.0, dd - wt * 1.4, dh * 0.68), xf_d @ Matrix.Translation((-dw * 0.5 + wt * 0.62, 0.8, 0)), MAT_CITY, 0.08, 1, 0.030)
+        add_beveled_box(bm, uv, (1.0, dd - wt * 1.4, dh * 0.68), xf_d @ Matrix.Translation(( dw * 0.5 - wt * 0.62, 0.8, 0)), MAT_CITY, 0.08, 1, 0.030)
         for gi in range(5):
             gy = -dd * 0.36 + gi * (dd * 0.18)
-            add_beveled_box(bm, uv, (dw - wt * 1.5, 1.8, 1.6), xf_d @ Matrix.Translation((0, gy, -dh * 0.28)), MAT_STEEL, 0.12, 1, 0.04)
-        for sx_m in (-dw * 0.44, dw * 0.44):
-            add_beveled_box(bm, uv, (1.6, 3.8, 1.4), xf_d @ Matrix.Translation((sx_m, dd * 0.46, -dh * 0.38)), MAT_CRIMSON, 0.08, 1, 0.12)
+            add_beveled_box(bm, uv, (dw - wt * 1.5, 1.4, 1.2), xf_d @ Matrix.Translation((0, gy, -dh * 0.30)), MAT_DARK, 0.08, 1, 0.04)
 
-    # 5. Massive Sweeping Blue-White Aft Engine Bank (Continuous Trailing Wing Galleries + Central Ion Drives!)
-    te_sweep_deg = math.degrees(math.atan2(-56.0, 280.0))  # -11.3 deg trailing edge sweep
+    # 5. ICONIC EPISODE VIII STERN ENGINE ARRAY:
+    #    Continuous Razor-Thin Sweeping Horizontal Bank of Recessed Glowing Pale-Cyan / Ice-Blue
+    #    Linear Hypermatter Exhaust Slits spanning the ENTIRE 560m trailing edge + fine armored
+    #    vertical thruster vanes (COMPLETELY ELIMINATING the 3 cartoonish giant round engine balls!)
+    te_sweep_deg = math.degrees(math.atan2(-38.0, 280.0))  # -7.73 deg trailing edge sweep
     for sx in (-1.0, 1.0):
         rot_te = Matrix.Rotation(math.radians(sx * te_sweep_deg), 4, "Z")
-        for ei in range(6):
-            ax = 42.0 + ei * 38.0
+        # 8 continuous abutting swept slit modules running seamlessly from centerline X=0 out to wingtip X=268m!
+        n_mod = 8
+        seg_span = 266.0 / n_mod
+        for ei in range(n_mod):
+            ax = (ei + 0.5) * seg_span
             t = ax / 280.0
-            ye = te_y(ax) + 0.6
-            ew = 33.5 * (1.0 - 0.12 * t)
-            eh = 8.8 * (1.0 - 0.48 * t)
-            ed = 6.8 * (1.0 - 0.30 * t)
+            ye = te_y(ax)
+            eh = 4.6 * (1.0 - 0.50 * t)  # Razor-thin horizontal exhaust slot height!
+            ed = 5.4 * (1.0 - 0.32 * t)
             xf_eb = Matrix.Translation((sx * ax, ye, 0.0)) @ rot_te
-            add_beveled_box(bm, uv, (ew + 2.4, ed, 1.5), xf_eb @ Matrix.Translation((0, -0.8,  eh * 0.52)), MAT_STEEL, 0.18, 1, 0.03)
-            add_beveled_box(bm, uv, (ew + 2.4, ed, 1.5), xf_eb @ Matrix.Translation((0, -0.8, -eh * 0.52)), MAT_STEEL, 0.18, 1, 0.03)
-            for bx in (-ew * 0.48, -ew * 0.16, ew * 0.16, ew * 0.48):
-                add_beveled_box(bm, uv, (1.4, ed * 0.95, eh), xf_eb @ Matrix.Translation((bx, -0.8, 0)), MAT_STEEL, 0.12, 1, 0.04)
-            # Prominent blazing blue-white recessed thruster gallery extending clearly past trailing notch!
-            add_beveled_box(bm, uv, (ew * 0.94, 2.2, eh * 0.82), xf_eb @ Matrix.Translation((0, -2.4, 0)), MAT_ENG, 0.14, 1, 0.06)
+            # Heavy razor-beveled overhanging dorsal & ventral dark-steel exhaust cowling lips
+            add_beveled_box(bm, uv, (seg_span + 1.2, ed, 1.05), xf_eb @ Matrix.Translation((0, -0.8,  eh * 0.54)), MAT_HULL, 0.14, 1, 0.03)
+            add_beveled_box(bm, uv, (seg_span + 1.2, ed, 1.05), xf_eb @ Matrix.Translation((0, -0.8, -eh * 0.54)), MAT_HULL, 0.14, 1, 0.03)
+            # Continuous blazing pale-cyan/ice-blue linear hypermatter slit seated cleanly inside trailing hood!
+            add_beveled_box(bm, uv, (seg_span + 0.6, 2.2, eh * 0.72), xf_eb @ Matrix.Translation((0, -2.0, 0.0)), MAT_SLIT, 0.06, 1, 0.05)
+            # Fine vertical beveled dark-steel armored thruster deflector vanes subdividing the glowing linear slit!
+            for vi in range(5):
+                vx = -seg_span * 0.40 + vi * (seg_span * 0.20)
+                add_beveled_box(bm, uv, (0.78, ed * 0.92, eh * 1.02), xf_eb @ Matrix.Translation((vx, -1.0, 0.0)), MAT_DARK, 0.06, 1, 0.05)
 
-    # 6 Colossal Central Rear Ion Drive Nozzles (28-seg beveled cowls nestled in central aft notch!)
-    central_engs = [
-        (0.0, -33.5, 0.5, 8.6),
-        (-18.5, -36.5, 0.5, 7.6),
-        ( 18.5, -36.5, 0.5, 7.6),
-        (-9.5, -34.5, -8.5, 4.4),
-        ( 9.5, -34.5, -8.5, 4.4),
-        (0.0, -33.5, 9.2, 4.2),
-    ]
-    for ex, ey, ez, er in central_engs:
-        xf_ce = Matrix.Translation((ex, ey, ez)) @ Matrix.Rotation(math.radians(90.0), 4, "X")
-        add_lathe(
-            bm, uv,
-            [(er * 1.15, -2.5), (er * 1.08, 2.0), (er * 0.96, 7.2), (er * 0.84, 7.2), (er * 0.78, 3.8)],
-            segs=28, mat_idx=MAT_STEEL, xform=xf_ce, cap_bot=False, cap_top=False, u_rep=3.0, v_scale=0.10,
-        )
-        add_lathe(
-            bm, uv, [(er * 0.78, 3.6), (er * 0.74, 5.8), (er * 0.28, 6.6)],
-            segs=28, mat_idx=MAT_ENG, xform=xf_ce, cap_bot=False, cap_top=True, u_rep=1.0, v_scale=0.15,
-        )
+    # Central vertical armored dorsal/ventral stern stabilizer rudder spine splitting port & starboard engine banks
+    add_beveled_box(bm, uv, (4.8, 12.0, 9.2), Matrix.Translation((0.0, -56.0, 0.0)), MAT_DARK, 0.24, 1, 0.04)
 
     obj = finalize_mesh_obj("Supremacy_Mega_Hull", bm, mats, split_angle_deg=34.0)
     out_glb = os.path.join(repo_root, "assets", "env", "supremacy_mega_aaa.glb")
-    return export_glb_and_inspect(obj, out_glb, jpeg_quality=80)
+    return export_glb_and_inspect(obj, out_glb, jpeg_quality=82)
 
 
 # ===========================================================================
-# 10. ASSET 6: New Jedi Order Yuuzhan Vong Koros-Strohna Worldship
-#     Target: 32-40k tris, Length 320m, Organic Yorik-Coral Bio-Monolith, Nose -Z
+# 10. ASSET 7: New Jedi Order Yuuzhan Vong Koros-Strohna Worldship
+#     Target: 30k-40k tris, <=3.5 MB, NOSE pointing -Z (Blender +Y), ~320m long
+#     Ancient terrifying bio-engineered Yorik-coral asteroid-fortress:
+#     fossilized bone-ash / volcanic-charcoal carapace w/ jagged cathedral ribs,
+#     asymmetrical curved coral prow-tusks & swept bio-fins (NO octopus tentacles!),
+#     deep shadowed crimson-amber fissures (NO tiger stripes!), AND deeply sunken
+#     pitch-black obsidian Dovin Basal singularity pits w/ hair-thin deep-violet
+#     event-horizon rim ringed by inward-curving bone ribs (NO bulging eyeballs!)
 # ===========================================================================
 
 def build_vong_worldship(repo_root, tmp_dir):
@@ -2819,261 +2960,323 @@ def build_vong_worldship(repo_root, tmp_dir):
     tex_dir = os.path.join(tmp_dir, "tex_vong")
     os.makedirs(tex_dir, exist_ok=True)
 
-    c_alb, c_nrm, c_orm = gen_vong_coral_set(tex_dir, "vong_coral", size=2048, is_chitin=False, seed=2501, quality=85)
-    b_alb, b_nrm, b_orm = gen_vong_coral_set(tex_dir, "vong_chitin", size=1024, is_chitin=True, seed=2502, quality=86)
-    m_alb, m_nrm, _, m_emi = gen_emissive_pattern_set(tex_dir, "vong_magma", "vong_magma", size=1024, quality=86)
-    d_alb, d_nrm, d_orm, d_emi = gen_emissive_pattern_set(tex_dir, "vong_dovin", "vong_dovin", size=1024, quality=86)
+    c_alb, c_nrm, c_orm = gen_vong_coral_set(tex_dir, "vong_coral", size=2048, is_bone=False, seed=2501, quality=84)
+    b_alb, b_nrm, b_orm = gen_vong_coral_set(tex_dir, "vong_bone", size=1024, is_bone=True, seed=2502, quality=84)
+    m_alb, m_nrm, _, m_emi = gen_emissive_pattern_set(tex_dir, "vong_ember", "vong_ember_fissure", size=1024, quality=84)
+    d_alb, d_nrm, d_orm, d_emi = gen_emissive_pattern_set(tex_dir, "vong_void", "vong_void_pit", size=1024, quality=84)
 
-    MAT_CORAL, MAT_CHITIN, MAT_MAGMA, MAT_DOVIN = 0, 1, 2, 3
+    MAT_CORAL, MAT_BONE, MAT_EMBER, MAT_VOID = 0, 1, 2, 3
     mats = [
-        make_pbr_mat("Mat_Vong_YorikCoral", c_alb, c_nrm, c_orm, nrm_strength=1.35),
-        make_pbr_mat("Mat_Vong_BoneChitin", b_alb, b_nrm, b_orm, nrm_strength=1.28),
-        make_pbr_mat("Mat_Vong_MoltenVent", m_alb, m_nrm, emi_path=m_emi, metallic=0.10, roughness=0.42, nrm_strength=1.20, emi_str=6.2),
-        make_pbr_mat("Mat_Vong_DovinBasal", d_alb, d_nrm, d_orm, emi_path=d_emi, nrm_strength=1.25, emi_str=5.8),
+        make_pbr_mat("Mat_Vong_VolcanicCoral", c_alb, c_nrm, c_orm, nrm_strength=1.42),
+        make_pbr_mat("Mat_Vong_FossilBone", b_alb, b_nrm, b_orm, nrm_strength=1.34),
+        make_pbr_mat("Mat_Vong_DeepEmberFissure", m_alb, m_nrm, emi_path=m_emi, metallic=0.06, roughness=0.58, nrm_strength=1.28, emi_str=2.8),
+        make_pbr_mat("Mat_Vong_DovinVoidPit", d_alb, d_nrm, d_orm, emi_path=d_emi, nrm_strength=1.20, emi_str=5.0),
     ]
 
     bm = bmesh.new()
     uv = bm.loops.layers.uv.new("UVMap")
 
-    # 1. Sculpted Organic Ribbed Yorik-Coral Bio-Monolith Core Shell (40 radial x 34 longitudinal segs!)
-    # Runs from stern Y = -114m to volcanic prow cavern rim Y = +92m (tendrils sweep forward to +162m!)
-    def core_monolith_fn(tv, theta):
-        y = -114.0 + tv * 206.0
+    # 1. Deeply Sculpted, Asymmetric Gnarled Yorik-Coral Asteroid-Fortress Carapace (56 radial x 44 longitudinal!)
+    #    Uses true multi-frequency 3D organic displacement so it looks like an ancient living coral asteroid monolith!
+    def core_asteroid_fn(tv, theta):
+        y = -124.0 + tv * 234.0  # Y in [-124..+110m]
         s_env = math.sin(max(0.0, min(1.0, tv)) * math.pi)
-        # Muscular nautiloid / crustacean carapace profile: broad muscular chest around tv=0.58
-        chest = 0.78 + 0.34 * math.sin((tv ** 0.85) * math.pi)
-        rx = 82.0 * (s_env ** 0.62) * chest
-        rz_d = 56.0 * (s_env ** 0.66) * chest
-        rz_v = 44.0 * (s_env ** 0.68) * chest
+        # Asymmetric ancient asteroid-cruiser bulk (broader mid-aft, hunched gothic fortress back!)
+        asym_bulk = 0.84 + 0.30 * math.sin((tv ** 0.78) * math.pi)
+        rx = 76.0 * (s_env ** 0.58) * asym_bulk
+        rz_d = 54.0 * (s_env ** 0.62) * asym_bulk
+        rz_v = 40.0 * (s_env ** 0.66) * asym_bulk
 
         c = math.cos(theta)
         s = math.sin(theta)
         rz = rz_d if s >= 0.0 else rz_v
 
-        # Organic fluted Yorik-coral longitudinal carapace lobes & thoracic segment ripples!
-        rib_lobe = 1.0 + 0.095 * math.cos(theta * 8.0 + 0.45 * math.sin(tv * math.pi * 2.0)) * (s_env ** 0.5)
-        thorax = 1.0 + 0.065 * math.sin(tv * math.pi * 9.0) * (0.65 + 0.35 * abs(s))
+        # Craggy gothic asteroid asymmetry + fluted volcanic-coral ridges
+        x0 = rx * c
+        z0 = rz * s
+        crag = _trig_fbm3(x0, y, z0, seed=1.7) * 14.0 * (s_env ** 0.55)
+        flute = 7.5 * math.cos(theta * 9.0 + 0.8 * math.sin(tv * math.pi * 2.2)) * (s_env ** 0.6)
+        terraces = 4.8 * math.sin(tv * math.pi * 11.0 + 0.6 * math.cos(theta * 3.0)) * (s_env ** 0.5)
 
-        # Deep carved lateral molten plasma-vent gill fissures along mid-flanks (|sin(theta)| ~ 0.12..0.28)
-        # and dorsal glowing spine fissure (|cos(theta)| < 0.14, sin(theta) > 0)
-        fissure_in = 0.0
-        if 0.16 < tv < 0.86:
-            ft = math.sin((tv - 0.16) / 0.70 * math.pi)
-            if abs(s) < 0.22:
-                fissure_in += (1.0 - abs(s) / 0.22) * 11.5 * ft
-            if s > 0.88 and abs(c) < 0.26:
-                fissure_in += (1.0 - abs(c) / 0.26) * 8.5 * ft
+        # Deeply recessed tectonic/volcanic coral canyons (ONLY deep narrow shadowed fissures glow softly!)
+        canyon_depth = 0.0
+        if 0.14 < tv < 0.86:
+            ct = math.sin((tv - 0.14) / 0.72 * math.pi)
+            # Deep narrow shadowed lateral magma clefts
+            w_lat = 0.18 * math.sin(tv * math.pi * 3.0)
+            if abs(s - w_lat * 0.25) < 0.14:
+                canyon_depth += (1.0 - abs(s - w_lat * 0.25) / 0.14) ** 1.6 * 13.5 * ct
+            # Deep narrow gothic dorsal spine cleft
+            if s > 0.90 and abs(c - 0.06 * math.sin(tv * 5.0)) < 0.16:
+                canyon_depth += (1.0 - abs(c - 0.06 * math.sin(tv * 5.0)) / 0.16) ** 1.6 * 11.0 * ct
 
-        # Slight gaping volcanic maw recess at bow pole (tv > 0.90)
-        if tv > 0.90:
-            mt = (tv - 0.90) / 0.10
-            y -= mt * 12.0 * (1.0 - s_env)
+        # Slight asymmetric gnarled warp along spine
+        x_warp = 5.5 * math.sin(tv * math.pi * 1.8) * (s_env ** 0.5)
+        z_arch = 7.5 * math.sin(tv * math.pi)
 
-        x = max(0.0, rx * rib_lobe * thorax - fissure_in) * c
-        z = max(0.0, rz * rib_lobe * thorax - fissure_in * 0.6) * s
-        # Subtle organic arch along spine
-        z += 6.0 * math.sin(tv * math.pi)
-        return (x, y, z)
+        r_eff_x = max(2.0, rx + crag * 0.75 + flute + terraces * 0.5 - canyon_depth)
+        r_eff_z = max(2.0, rz + crag * 0.65 + flute * 0.7 + terraces * 0.5 - canyon_depth * 0.75)
+        return (r_eff_x * c + x_warp, y, r_eff_z * s + z_arch)
 
-    def core_monolith_mat(tv, theta):
+    def core_asteroid_mat(tv, theta):
         s = math.sin(theta)
         c = math.cos(theta)
-        if tv > 0.91 or tv < 0.09:
-            return MAT_MAGMA
-        if 0.18 < tv < 0.84:
-            if abs(s) < 0.12:
-                return MAT_MAGMA
-            if s > 0.92 and abs(c) < 0.15:
-                return MAT_MAGMA
-        if s > 0.55 and abs(math.cos(theta * 8.0)) > 0.72:
-            return MAT_CHITIN
+        # Confine ember fissures STRICTLY to the deepest narrow canyon floors (NO surface stripes!)
+        if 0.18 < tv < 0.82:
+            w_lat = 0.18 * math.sin(tv * math.pi * 3.0)
+            if abs(s - w_lat * 0.25) < 0.052:
+                return MAT_EMBER
+            if s > 0.955 and abs(c - 0.06 * math.sin(tv * 5.0)) < 0.058:
+                return MAT_EMBER
+        if tv < 0.07:
+            return MAT_EMBER
+        # Scattered calcified fossil-bone crest patches along highest dorsal crag ridges
+        if s > 0.58 and math.cos(theta * 9.0 + 0.8 * math.sin(tv * math.pi * 2.2)) > 0.76:
+            return MAT_BONE
         return MAT_CORAL
 
     add_sculpted_shell(
-        bm, uv, core_monolith_fn, u_segs=48, v_segs=38, mat_idx=MAT_CORAL,
-        u_rep=4.0, v_rep=4.0, cap_start=True, cap_end=True, mat_fn=core_monolith_mat,
+        bm, uv, core_asteroid_fn, u_segs=64, v_segs=52, mat_idx=MAT_CORAL,
+        u_rep=4.0, v_rep=4.0, cap_start=True, cap_end=True, mat_fn=core_asteroid_mat,
     )
 
-    # 2. Razor-Swept Calcified Bone-Chitin Dorsal Crest Fin Blades & Fluted Carapace Ridges!
-    # Built as sharp bladed organic ridges (aspect_nb=(0.34, 1.52)) parted cleanly around BOTH Dovin Basal sockets!
+    # Layered Jagged Overlapping Bio-Chitin Armor Carapace Plates along Dorsal & Flank Ridges (~34k tris total!)
     for sx in (-1.0, 1.0):
-        # Sweeping jagged dorsal crest fin-blade framing the glowing volcanic dorsal spine fissure
+        for pi, (py, pz, px_s, pw, pd, ph, tilt_x, tilt_y) in enumerate((
+            ( 62.0,  34.0, 26.0, 20.0, 32.0, 7.5, -18.0,  26.0),
+            ( 22.0,  46.0, 24.0, 24.0, 38.0, 8.2,  -8.0,  24.0),
+            (-20.0,  48.0, 26.0, 26.0, 42.0, 8.8,   6.0,  28.0),
+            (-64.0,  38.0, 24.0, 22.0, 36.0, 8.0,  18.0,  26.0),
+            (-42.0, -24.0, 44.0, 18.0, 42.0, 7.2,   8.0, 128.0),
+            ( 14.0, -28.0, 42.0, 18.0, 38.0, 7.0, -10.0, 124.0),
+        )):
+            xf_sc = (
+                Matrix.Translation((sx * px_s, py, pz))
+                @ Matrix.Rotation(math.radians(tilt_x), 4, "X")
+                @ Matrix.Rotation(math.radians(sx * tilt_y), 4, "Y")
+            )
+            sc_bot = [(-pw * 0.5, -pd * 0.5), (pw * 0.5, -pd * 0.4), (pw * 0.38, pd * 0.52), (-pw * 0.42, pd * 0.42)]
+            sc_top = [(-pw * 0.28, -pd * 0.34), (pw * 0.28, -pd * 0.26), (pw * 0.14, pd * 0.32), (-pw * 0.22, pd * 0.26)]
+            add_tapered_prism(
+                bm, uv, sc_bot, sc_top, -ph * 0.4, ph * 0.6, xf_sc,
+                MAT_BONE if pi % 2 == 0 else MAT_CORAL, MAT_CORAL, bevel_w=0.65, segs=1, uv_scale=0.032,
+            )
+
+    # 2. Cathedral-Like Spiral Fossil-Bone Arch Ribs & Jagged Volcanic-Coral Spire Ridges!
+    #    Organic gothic flying-buttress coral arches wrapping the asteroid fortress asymmetrically
+    for sx in (-1.0, 1.0):
+        # Twin sweeping jagged gothic cathedral dorsal keel crests framing the deep shadowed spine cleft
         crest_pts = []
         crest_rads = []
-        for k in range(20):
-            t = k / 19.0
-            y = 74.0 - t * 186.0
+        for k in range(22):
+            t = k / 21.0
+            y = 88.0 - t * 204.0
             arch = math.sin(t * math.pi)
-            x = sx * (13.0 + 11.0 * arch + 3.5 * math.sin(t * math.pi * 2.5))
-            z = 24.0 + 44.0 * (arch ** 0.74) + 5.0 * math.cos(t * math.pi * 2.0)
+            jitter = 3.2 * math.sin(t * math.pi * 5.0 + (0.6 if sx > 0 else -0.4))
+            x = sx * (12.0 + 10.5 * arch) + jitter * 0.6
+            z = 26.0 + 38.0 * (arch ** 0.72) + 5.5 * math.cos(t * math.pi * 3.0)
             crest_pts.append(Vector((x, y, z)))
-            crest_rads.append(1.8 + 5.6 * (arch ** 0.70))
+            crest_rads.append(2.0 + 5.2 * (arch ** 0.68))
         add_tube_sweep(
-            bm, uv, crest_pts, crest_rads, segs=20, mat_idx=MAT_CHITIN,
-            cap_start=True, cap_end=True, v_scale=0.04, rib_amp=0.18, rib_freq=11.0,
-            aspect_nb=(0.38, 1.55),
+            bm, uv, crest_pts, crest_rads, segs=16, mat_idx=MAT_BONE,
+            cap_start=True, cap_end=True, v_scale=0.04, rib_amp=0.22, rib_freq=13.0,
+            aspect_nb=(0.30, 1.65),
         )
 
-        # 4 Swept Fluted Carapace Exoskeleton Fin-Blades positioned aft & below Dovin Basal (NEVER occluding it!)
-        for ri, y_base in enumerate((48.0, -16.0, -48.0, -80.0)):
+        # 6 Asymmetrical Cathedral Spiral Bone-Coral Buttress Ribs curving across the carapace flanks!
+        rib_ys = (56.0, 26.0, -4.0, -34.0, -64.0, -92.0) if sx > 0 else (48.0, 18.0, -14.0, -44.0, -72.0, -98.0)
+        for ri, y_base in enumerate(rib_ys):
             rib_pts = []
             rib_rads = []
             for k in range(16):
                 u = k / 15.0
-                # For forward blade (y_base=48), keep arc below the dorsal Dovin Basal socket; aft blades sweep high!
-                ang_hi = 28.0 if ri == 0 else 84.0
-                ang = math.radians(-62.0 + u * (ang_hi + 62.0))
-                span_x = (82.0 - abs(y_base) * 0.25) * (1.03 + 0.08 * math.sin(u * math.pi))
-                span_z = (55.0 - abs(y_base) * 0.15) * (1.03 + 0.07 * math.sin(u * math.pi))
+                # Keep ribs framing cleanly around the Dovin Basal pits (Y ~ +14)
+                ang_lo = -68.0
+                ang_hi = 88.0 if ri != 1 else 22.0
+                ang = math.radians(ang_lo + u * (ang_hi - ang_lo))
+                span_x = (78.0 - abs(y_base) * 0.24) * (1.02 + 0.10 * math.sin(u * math.pi))
+                span_z = (54.0 - abs(y_base) * 0.16) * (1.02 + 0.08 * math.sin(u * math.pi))
                 px = sx * span_x * math.cos(ang)
-                pz = 6.0 + span_z * math.sin(ang)
-                py = y_base - 28.0 * (u ** 1.30)
+                pz = 7.0 + span_z * math.sin(ang)
+                py = y_base - 30.0 * (u ** 1.25) + 4.5 * math.sin(u * math.pi * 2.0)
                 rib_pts.append(Vector((px, py, pz)))
-                rib_rads.append(1.4 + 4.0 * math.sin(u * math.pi))
+                rib_rads.append(1.6 + 3.8 * math.sin(u * math.pi))
             add_tube_sweep(
-                bm, uv, rib_pts, rib_rads, segs=16, mat_idx=MAT_CHITIN if ri % 2 == 0 else MAT_CORAL,
-                cap_start=True, cap_end=True, v_scale=0.05, rib_amp=0.16, rib_freq=8.0,
-                aspect_nb=(0.34, 1.48),
+                bm, uv, rib_pts, rib_rads, segs=14,
+                mat_idx=MAT_BONE if (ri % 2 == 0) else MAT_CORAL,
+                cap_start=True, cap_end=True, v_scale=0.05, rib_amp=0.20, rib_freq=9.0,
+                aspect_nb=(0.28, 1.60),
             )
 
-    # 3. Twelve Graceful Spiraling Tentacular Prow Tendrils (Flaring around Blazing Maw -> Sharp Barbed Tips!)
-    for ti in range(12):
-        base_ang = math.tau * ti / 12.0 + math.radians(15.0)
-        is_long = (ti % 2 == 0)
-        reach = 88.0 if is_long else 64.0
-        twist_dir = 1.0 if (ti % 2 == 0) else -1.0
-        t_pts = []
-        t_rads = []
-        n_seg = 20
-        for k in range(n_seg):
-            u = k / float(n_seg - 1)
-            # Wide flared collar around glowing prow maw (r ~ 28..44m) so magma cavern stays exposed, then spiral forward!
-            ang = base_ang + twist_dir * (0.58 * u + 0.22 * math.sin(u * math.pi * 1.4))
-            r_flare = (28.0 + 26.0 * math.sin(u * math.pi * 0.78)) * (1.0 - 0.50 * (u ** 1.7))
-            px = r_flare * 1.18 * math.cos(ang)
-            pz = 4.0 + r_flare * 0.85 * math.sin(ang)
-            py = 74.0 + reach * (u ** 0.90)
-            t_pts.append(Vector((px, py, pz)))
-            # Sleeker muscular coral base tapering razor-sharp to calcified fang tip!
-            t_rads.append((6.2 if is_long else 4.8) * ((1.0 - 0.92 * (u ** 0.84))))
+        # Jagged Craggy Volcanic-Coral Fortress Spire Outcrops jutting from upper armored shoulders!
+        spire_sites = [
+            (sx * 34.0, -32.0, 48.0, 9.5, 28.0, sx * 22.0),
+            (sx * 44.0, -68.0, 40.0, 8.2, 24.0, sx * 30.0),
+            (sx * 26.0,  52.0, 38.0, 7.6, 20.0, sx * 16.0),
+            (sx * 38.0, -14.0, 44.0, 7.2, 22.0, sx * 26.0),
+            (sx * 54.0, -48.0, 22.0, 8.4, 24.0, sx * 42.0),
+        ]
+        for spx, spy, spz, spr, sph, tilt_y in spire_sites:
+            sp_pts = []
+            sp_rads = []
+            for k in range(12):
+                u = k / 11.0
+                sp_pts.append(Vector((
+                    spx + sx * (u ** 1.3) * 10.0,
+                    spy - (u ** 1.2) * 14.0,
+                    spz + u * sph,
+                )))
+                sp_rads.append(spr * ((1.0 - 0.90 * u) ** 0.85))
+            add_tube_sweep(
+                bm, uv, sp_pts, sp_rads, segs=14, mat_idx=MAT_CORAL,
+                cap_start=True, cap_end=True, rib_amp=0.24, rib_freq=5.0, aspect_nb=(0.55, 1.35),
+            )
+
+    # 3. Menacing Asymmetrical Curved Coral Prow-Tusks & Swept Outer Bio-Fins (ZERO goofy octopus tentacles!)
+    #    6 massive razor-keeled curved skeletal fossil-coral prow-tusks framing the forward dreadnought bow!
+    prow_tusk_specs = [
+        # (side, start_x, start_y, start_z, tip_x, tip_y, tip_z, arc_out_x, arc_out_z, base_r, mat)
+        (-1.0, -44.0, 56.0,  16.0, -14.0, 162.0,  10.0, -24.0,  18.0, 9.4, MAT_BONE),
+        ( 1.0,  46.0, 52.0,  18.0,  18.0, 156.0,  14.0,  26.0,  20.0, 9.8, MAT_BONE),
+        (-1.0, -52.0, 44.0, -14.0, -22.0, 148.0,  -8.0, -22.0, -16.0, 8.2, MAT_CORAL),
+        ( 1.0,  50.0, 46.0, -16.0,  20.0, 152.0, -10.0,  20.0, -18.0, 8.4, MAT_CORAL),
+        (-1.0, -22.0, 72.0,  34.0,  -6.0, 144.0,  26.0, -12.0,  16.0, 6.6, MAT_BONE),
+        ( 1.0,  24.0, 68.0,  32.0,   8.0, 140.0,  28.0,  14.0,  14.0, 6.2, MAT_CORAL),
+    ]
+    for side, x0, y0, z0, x1, y1, z1, ax_o, az_o, br, mt in prow_tusk_specs:
+        pts = []
+        rads = []
+        n_s = 18
+        for k in range(n_s):
+            u = k / float(n_s - 1)
+            bend = math.sin(u * math.pi)
+            px = x0 + (x1 - x0) * u + ax_o * bend
+            py = y0 + (y1 - y0) * (u ** 0.92)
+            pz = z0 + (z1 - z0) * u + az_o * bend
+            pts.append(Vector((px, py, pz)))
+            rads.append(br * ((1.0 - 0.93 * (u ** 0.85))))
+        # Sharp flattened gothic horn-blade cross-section (aspect_nb=(0.40, 1.55)) -- ferocious coral tusks!
         add_tube_sweep(
-            bm, uv, t_pts, t_rads, segs=24,
-            mat_idx=MAT_CHITIN if is_long else MAT_CORAL,
-            cap_start=True, cap_end=True, v_scale=0.045, rib_amp=0.14, rib_freq=10.0,
-            aspect_nb=(0.76, 1.18),
+            bm, uv, pts, rads, segs=18, mat_idx=mt,
+            cap_start=True, cap_end=True, v_scale=0.04, rib_amp=0.18, rib_freq=9.0,
+            aspect_nb=(0.40, 1.55),
         )
 
-    # Six Sweeping Aft Yorik-Coral Stabilizer Tail Spurs (Sweeping back to Y = -160m!)
-    for ti in range(6):
-        ang = math.tau * ti / 6.0 + math.radians(30.0)
-        a_pts = []
-        a_rads = []
+    # 4 Broad Swept Outer Organic Yorik-Coral Stabilizer Bio-Fins + Jagged Aft Tail Keels!
+    for sx in (-1.0, 1.0):
+        # Swept mid-aft scythe bio-wing fin sweeping organically out from armored coral shoulder
+        fin_pts = []
+        fin_rads = []
         for k in range(16):
             u = k / 15.0
-            a_cur = ang + 0.30 * math.sin(u * math.pi)
-            rad = (30.0 + 20.0 * math.sin(u * math.pi * 0.7)) * (1.0 - 0.48 * u)
-            a_pts.append(Vector((rad * 1.15 * math.cos(a_cur), -96.0 - 64.0 * u, 2.0 + rad * 0.82 * math.sin(a_cur))))
-            a_rads.append(6.4 * (1.0 - 0.90 * (u ** 0.88)))
+            px = sx * (58.0 + 48.0 * math.sin(u * math.pi * 0.72))
+            py = 12.0 - 118.0 * (u ** 0.95)
+            pz = -4.0 + 18.0 * math.sin(u * math.pi) - 10.0 * u
+            fin_pts.append(Vector((px, py, pz)))
+            fin_rads.append(10.5 * (1.0 - 0.86 * (u ** 0.88)) * (0.65 + 0.35 * math.sin(u * math.pi)))
         add_tube_sweep(
-            bm, uv, a_pts, a_rads, segs=20, mat_idx=MAT_CORAL,
-            cap_start=True, cap_end=True, v_scale=0.05, rib_amp=0.14, rib_freq=7.0,
-            aspect_nb=(0.72, 1.24),
+            bm, uv, fin_pts, fin_rads, segs=16, mat_idx=MAT_CORAL,
+            cap_start=True, cap_end=True, v_scale=0.04, rib_amp=0.16, rib_freq=8.0,
+            aspect_nb=(0.26, 1.85),
         )
-
-    # 4. Deep Glowing Molten-Orange Plasma-Vent Caverns (Prow Maw, Lateral Yaret-Kor Vents, Aft Thrusters!)
-    # Sculpted volcanic prow maw crater ring & molten core
-    xf_maw = Matrix.Translation((0.0, 82.0, 4.0)) @ Matrix.Rotation(math.radians(-90.0), 4, "X")
-    add_lathe(
-        bm, uv,
-        [(26.0, -8.0), (24.5, 2.0), (21.5, 8.5), (17.5, 10.0), (14.5, 4.5), (12.0, -4.0)],
-        segs=32, mat_idx=MAT_CORAL, xform=xf_maw, cap_bot=False, cap_top=False, u_rep=4.0, v_scale=0.06,
-    )
-    add_lathe(
-        bm, uv, [(14.2, -3.5), (13.8, 2.5), (9.5, 5.2), (1.8, 6.2)],
-        segs=32, mat_idx=MAT_MAGMA, xform=xf_maw, cap_bot=False, cap_top=True, u_rep=2.0, v_scale=0.08,
-    )
-
-    # 6 Lateral Sculpted Volcanic Plasma-Vent Crater Caverns along the flanks!
-    for sx in (-1.0, 1.0):
-        for vy, vr in ((32.0, 11.5), (-14.0, 13.2), (-58.0, 10.4)):
-            ax_surf = (74.0 - abs(vy) * 0.24)
-            xf_vc = (
-                Matrix.Translation((sx * ax_surf, vy, 3.0))
-                @ Matrix.Rotation(math.radians(sx * 90.0), 4, "Y")
-            )
-            # Gnarled organic volcanic crater lip
-            add_lathe(
-                bm, uv,
-                [(vr * 1.25, -4.0), (vr * 1.15, 2.5), (vr * 0.94, 5.8), (vr * 0.72, 2.8)],
-                segs=24, mat_idx=MAT_CORAL, xform=xf_vc, cap_bot=False, cap_top=False,
-            )
-            # Deep blazing molten-orange magma cavern floor
-            add_lathe(
-                bm, uv, [(vr * 0.76, 2.2), (vr * 0.68, 4.2), (vr * 0.22, 4.9)],
-                segs=24, mat_idx=MAT_MAGMA, xform=xf_vc, cap_bot=False, cap_top=True,
+        # Swept aft jagged coral tail-keel spurs framing the recessed aft bio-vents (Y -> -158m)
+        for z_off, b_r in ((22.0, 6.8), (-18.0, 6.2)):
+            tail_pts = []
+            tail_rads = []
+            for k in range(14):
+                u = k / 13.0
+                tail_pts.append(Vector((
+                    sx * (28.0 + 16.0 * math.sin(u * math.pi * 0.7) - 14.0 * u),
+                    -96.0 - 62.0 * u,
+                    z_off * (1.0 - 0.35 * u) + 6.0 * math.sin(u * math.pi),
+                )))
+                tail_rads.append(b_r * (1.0 - 0.92 * (u ** 0.85)))
+            add_tube_sweep(
+                bm, uv, tail_pts, tail_rads, segs=14, mat_idx=MAT_BONE if z_off > 0 else MAT_CORAL,
+                cap_start=True, cap_end=True, v_scale=0.05, rib_amp=0.16, rib_freq=6.0,
+                aspect_nb=(0.42, 1.50),
             )
 
-    # Aft Tri-Lobed Glowing Bio-Plasma Propulsion Vents
-    for vx, vz, vr in ((0.0, 6.0, 16.5), (-18.0, -10.0, 12.0), (18.0, -10.0, 12.0)):
-        xf_ae = Matrix.Translation((vx, -108.0, vz)) @ Matrix.Rotation(math.radians(90.0), 4, "X")
-        add_lathe(
-            bm, uv, [(vr * 1.22, -4.0), (vr * 1.08, 6.0), (vr * 0.90, 11.5), (vr * 0.76, 6.5)],
-            segs=28, mat_idx=MAT_CORAL, xform=xf_ae, cap_bot=False, cap_top=False,
-        )
-        add_lathe(
-            bm, uv, [(vr * 0.78, 5.5), (vr * 0.72, 8.8), (vr * 0.24, 10.2)],
-            segs=28, mat_idx=MAT_MAGMA, xform=xf_ae, cap_bot=False, cap_top=True,
-        )
-
-    # 5. Twin Recessed Pulsing Obsidian-Violet Dovin Basal Singularity Cavities (UNOBSTRUCTED & BOLD!)
+    # 4. Ominous Deeply Recessed Dovin Basal Gravitational Singularity Cavities!
+    #    DEEPLY SUNKEN CONCAVE PITCH-BLACK OBSIDIAN VORTEX PITS ringed by jagged INWARD-CURVING bone-coral ribs
+    #    with ONLY a hair-thin eerie deep-violet/indigo event-horizon rim glow (ZERO glossy bulging purple eyeballs!)
     dovin_sites = [
-        (-52.0, 20.0,  38.0, 21.0, (math.radians(-20.0), math.radians(-38.0), 0.0)),
-        ( 52.0, 20.0,  38.0, 21.0, (math.radians(-20.0), math.radians( 38.0), 0.0)),
-        (-46.0,  6.0, -34.0, 14.5, (math.radians(156.0), math.radians(-38.0), 0.0)),
-        ( 46.0,  6.0, -34.0, 14.5, (math.radians(156.0), math.radians( 38.0), 0.0)),
+        (-56.0,  10.0,  36.0, 23.0, (math.radians(-22.0), math.radians(-52.0), 0.0)),
+        ( 56.0,   6.0,  38.0, 22.5, (math.radians(-22.0), math.radians( 52.0), 0.0)),
+        (-46.0,  -4.0, -30.0, 15.5, (math.radians(156.0), math.radians(-42.0), 0.0)),
+        ( 46.0,  -8.0, -28.0, 15.5, (math.radians(156.0), math.radians( 42.0), 0.0)),
     ]
     for dx, dy, dz, dr, rot_e in dovin_sites:
         xf_db = Matrix.Translation((dx, dy, dz)) @ Euler(rot_e, "XYZ").to_matrix().to_4x4()
-        # Sculpted calcified bone-chitin socket crater rim cradling the gravitational singularity
+        # Craggy elevated Yorik-coral / fossil-bone volcanic crater rim cradling the deep sunken void
         add_lathe(
             bm, uv,
-            [(dr * 1.24, -6.5), (dr * 1.16, 1.5), (dr * 1.06, 6.2), (dr * 0.88, 7.6), (dr * 0.76, 4.2), (dr * 0.72, -1.5)],
-            segs=32, mat_idx=MAT_CHITIN, xform=xf_db, cap_bot=False, cap_top=False, u_rep=3.0, v_scale=0.06,
+            [
+                (dr * 1.28, -8.5), (dr * 1.18, 0.5), (dr * 1.06, 5.4),
+                (dr * 0.90,  6.8), (dr * 0.78, 3.8), (dr * 0.64, -3.8),
+            ],
+            segs=36, mat_idx=MAT_CORAL, xform=xf_db, cap_bot=False, cap_top=False, u_rep=3.0, v_scale=0.06,
         )
-        # 6 outward-flared organic chitin fang-petals framing (never hiding!) the obsidian-violet singularity!
-        for pk in range(6):
-            pa = math.tau * pk / 6.0
+        # DEEPLY SUNKEN CONCAVE OBSIDIAN-BLACK VORTEX FUNNEL PIT (v=0 at outer event-horizon rim -> v=0.95 deep abyss!)
+        pit_prof = [
+            (dr * 0.88,  4.8),   # Outer event-horizon rim lip (hair-thin deep-violet ring sits cleanly inside rim!)
+            (dr * 0.78,  1.6),
+            (dr * 0.58, -3.4),
+            (dr * 0.32, -8.2),
+            (0.25,     -11.2),   # Pitch-black concave center abyss!
+        ]
+        add_lathe(
+            bm, uv, pit_prof, segs=36, mat_idx=MAT_VOID, xform=xf_db,
+            cap_bot=False, cap_top=True, u_rep=1.0, v_scale=0.92 / max(1.0, dr * 1.18), flip_normals=True,
+        )
+        # 10 jagged sharp INWARD-CURVING skeletal bone-coral ribs arching menacingly over the obsidian singularity pit!
+        for pk in range(10):
+            pa = math.tau * pk / 10.0 + (0.14 if pk % 2 else 0.0)
             rz = xf_db @ Matrix.Rotation(pa, 4, "Z")
             c_pts = [
-                Vector((dr * 1.08, 0.0, 2.0)),
-                Vector((dr * 1.14, 1.2, 6.8)),
-                Vector((dr * 1.06, 1.6, 10.6)),
-                Vector((dr * 0.90, 0.8, 12.2)),
+                Vector((dr * 1.14, 0.0,  0.5)),
+                Vector((dr * 1.12, 0.5,  5.8)),
+                Vector((dr * 1.00, 0.6,  9.8)),
+                Vector((dr * 0.80, 0.3, 11.4)),  # Curving sharply INWARD while revealing the dark obsidian vortex!
             ]
-            add_tube_sweep(bm, uv, c_pts, [dr * 0.13, dr * 0.10, dr * 0.065, dr * 0.025], segs=12, mat_idx=MAT_CHITIN, xform=rz, cap_start=True, cap_end=True)
+            add_tube_sweep(
+                bm, uv, c_pts, [dr * 0.13, dr * 0.095, dr * 0.058, dr * 0.020],
+                segs=14, mat_idx=MAT_BONE, xform=rz, cap_start=True, cap_end=True,
+                aspect_nb=(0.45, 1.35),
+            )
 
-        # Recessed Pulsing Obsidian-Violet Singularity Sphere & Gravitational Accretion Vortex!
-        orb_r = dr * 0.72
-        orb_prof = []
-        for k in range(13):
-            phi = -math.pi * 0.44 + math.pi * 0.88 * (k / 12.0)
-            orb_prof.append((max(0.2, orb_r * math.cos(phi)), 2.8 + orb_r * math.sin(phi)))
-        add_lathe(bm, uv, orb_prof, segs=32, mat_idx=MAT_DOVIN, xform=xf_db, cap_bot=True, cap_top=True, u_rep=1.0, v_scale=0.032)
-        # Flared glowing violet event-horizon vortex disc recessed around singularity waist
+    # 5. Deeply Recessed Shadowed Forward Maw & Aft Bio-Plasma Exhaust Caverns (subtle smoldering ember glow!)
+    xf_maw = Matrix.Translation((0.0, 96.0, 5.0)) @ Matrix.Rotation(math.radians(-90.0), 4, "X")
+    add_lathe(
+        bm, uv,
+        [(24.0, -8.0), (22.0, 2.0), (18.5, 7.5), (14.5, 8.2), (11.5, 1.5), (8.5, -6.5)],
+        segs=28, mat_idx=MAT_CORAL, xform=xf_maw, cap_bot=False, cap_top=False, u_rep=4.0, v_scale=0.06,
+    )
+    add_lathe(
+        bm, uv, [(10.5, -5.5), (9.2, -1.5), (5.5, 0.2), (1.2, 0.8)],
+        segs=28, mat_idx=MAT_EMBER, xform=xf_maw, cap_bot=False, cap_top=True, u_rep=2.0, v_scale=0.08,
+    )
+
+    for vx, vz, vr in ((0.0, 6.0, 15.0), (-18.0, -9.0, 11.5), (18.0, -9.0, 11.5)):
+        xf_ae = Matrix.Translation((vx, -118.0, vz)) @ Matrix.Rotation(math.radians(90.0), 4, "X")
         add_lathe(
-            bm, uv,
-            [(dr * 0.84, 4.8), (dr * 0.78, 6.0), (dr * 0.48, 6.6), (dr * 0.44, 5.4)],
-            segs=32, mat_idx=MAT_DOVIN, xform=xf_db, cap_bot=False, cap_top=False, u_rep=1.0, v_scale=0.06,
+            bm, uv, [(vr * 1.24, -5.0), (vr * 1.10, 4.0), (vr * 0.90, 9.5), (vr * 0.72, 3.0)],
+            segs=28, mat_idx=MAT_CORAL, xform=xf_ae, cap_bot=False, cap_top=False,
+        )
+        add_lathe(
+            bm, uv, [(vr * 0.72, 1.8), (vr * 0.62, 4.2), (vr * 0.20, 5.2)],
+            segs=28, mat_idx=MAT_EMBER, xform=xf_ae, cap_bot=False, cap_top=True,
         )
 
-    obj = finalize_mesh_obj("Vong_Worldship_KorosStrohna", bm, mats, split_angle_deg=68.0)
+    obj = finalize_mesh_obj("Vong_Worldship_KorosStrohna", bm, mats, split_angle_deg=64.0)
     out_glb = os.path.join(repo_root, "assets", "env", "vong_worldship_aaa.glb")
-    return export_glb_and_inspect(obj, out_glb, jpeg_quality=85)
+    return export_glb_and_inspect(obj, out_glb, jpeg_quality=84)
 
 
 # ===========================================================================
 # 11. 12-Panel (4x3) High-Resolution Studio Verification Sheet Renderer
-#     Re-imports every exported GLB into Blender 5.3 EEVEE to verify packed PBR!
+#     Re-imports every exported GLB fresh into Blender 5.3 EEVEE (AgX) with
+#     authentic dark space-navy backdrop to inspect silhouettes, lighting & PBR!
 # ===========================================================================
 
 def _setup_space_studio(key_az=45.0, underside=False):
@@ -3084,35 +3287,35 @@ def _setup_space_studio(key_az=45.0, underside=False):
     scene.render.resolution_percentage = 100
     scene.render.image_settings.file_format = "PNG"
     scene.view_settings.view_transform = "AgX"
-    scene.view_settings.exposure = 0.25
+    scene.view_settings.exposure = 0.30
 
-    world = bpy.data.worlds.new("OrbitalStudioWorld")
+    world = bpy.data.worlds.new("OrbitalSpaceStudioWorld")
     scene.world = world
     world.use_nodes = True
     nt = world.node_tree
     bg = nt.nodes.get("Background")
     if bg:
-        # Deep cinematic orbital charcoal-indigo backdrop so both bright armor & glowing emissives pop!
-        bg.inputs["Color"].default_value = (0.042, 0.050, 0.068, 1.0)
-        bg.inputs["Strength"].default_value = 0.85
+        # Deep dark space-navy backdrop so film silhouettes, pinpoint windows & engines read like real space!
+        bg.inputs["Color"].default_value = (0.012, 0.017, 0.030, 1.0)
+        bg.inputs["Strength"].default_value = 0.65
 
     def add_sun(name, rot_deg, energy, col):
         ldata = bpy.data.lights.new(name, type="SUN")
         ldata.energy = energy
         ldata.color = col
-        ldata.angle = math.radians(2.4)
+        ldata.angle = math.radians(1.8)
         lobj = bpy.data.objects.new(name, ldata)
         lobj.rotation_euler = tuple(math.radians(a) for a in rot_deg)
         bpy.context.collection.objects.link(lobj)
 
     if underside:
-        add_sun("KeyUnder", (132, 0, key_az + 40), 3.6, (1.00, 0.96, 0.90))
-        add_sun("FillUnder", (122, 0, key_az - 130), 1.8, (0.76, 0.86, 1.00))
-        add_sun("RimTop", (46, 0, key_az + 180), 1.5, (0.90, 0.94, 1.00))
+        add_sun("KeyUnder", (130, 0, key_az + 42), 4.2, (1.00, 0.97, 0.93))
+        add_sun("FillUnder", (118, 0, key_az - 130), 1.45, (0.68, 0.80, 1.00))
+        add_sun("RimTop", (42, 0, key_az + 175), 1.75, (0.88, 0.93, 1.00))
     else:
-        add_sun("KeySun", (46, 0, key_az + 38), 3.8, (1.00, 0.97, 0.92))
-        add_sun("FillSun", (68, 0, key_az - 135), 1.45, (0.74, 0.85, 1.00))
-        add_sun("RimSun", (118, 0, key_az + 165), 1.55, (0.92, 0.95, 1.00))
+        add_sun("KeySun", (42, 0, key_az + 40), 4.4, (1.00, 0.97, 0.93))
+        add_sun("FillSun", (68, 0, key_az - 132), 1.25, (0.66, 0.78, 1.00))
+        add_sun("RimSun", (114, 0, key_az + 168), 1.80, (0.86, 0.92, 1.00))
 
 
 def _scene_bounds():
@@ -3140,24 +3343,24 @@ def render_contact_sheet(repo_root, sheet_out, stats_map, tmp_dir):
     os.makedirs(os.path.dirname(sheet_out), exist_ok=True)
     env_dir = os.path.join(repo_root, "assets", "env")
 
-    # Note: After glTF Y-up export + re-import into Blender, nose is +Y, stern is -Y, up is +Z, right is +X.
-    # For ds_exhaust_port: open approach is -Y, rear blast hood is +Y!
+    # After glTF Y-up export + re-import into Blender: starship nose = +Y, stern = -Y, dorsal = +Z.
+    # For ds_exhaust_port: open trench approach = -Y, rear blast bulkhead = +Y.
     panels = [
-        # Row 0: Death Star Set (4 panels)
-        ("ds_exhaust_port_aaa.glb", "1. DS EXHAUST PORT (3/4 Approach)", (-0.72, -1.22, 0.82), (0.0, 0.0, 0.02), 2.02, 42.0, False),
-        ("ds_exhaust_port_aaa.glb", "2. DS EXHAUST PORT (Bore & Louvers Close-Up)", (0.34, -0.76, 1.02), (0.0, 0.0, 0.04), 1.44, 46.0, False),
-        ("ds_trench_greeble_aaa.glb", "3. DS TRENCH GREEBLE (1m Unit Cluster)", (0.90, -0.96, 0.82), (0.0, 0.0, 0.0), 2.15, 44.0, False),
-        ("ds_catwalk_truss_aaa.glb", "4. DS CATWALK TRUSS (96m Girder Bridge)", (0.62, -1.04, 0.44), (0.0, 0.0, 0.0), 1.82, 42.0, False),
+        # Row 0: Episode IV Death Star Kit (4 panels)
+        ("ds_exhaust_port_aaa.glb", "1. DS EXHAUST PORT (3/4 Trench Approach)", (-0.70, -1.24, 0.80), (0.0, 0.0, 0.02), 1.98, 42.0, False),
+        ("ds_exhaust_port_aaa.glb", "2. DS EXHAUST PORT (Deep Bore & Kitbash)", (0.34, -0.74, 1.08), (0.0, -0.04, 0.02), 1.38, 46.0, False),
+        ("ds_trench_greeble_aaa.glb", "3. DS TRENCH GREEBLE (1m ILM Panel Tile)", (0.88, -0.96, 0.82), (0.0, 0.0, 0.0), 2.12, 44.0, False),
+        ("ds_catwalk_truss_aaa.glb", "4. DS CATWALK SPAN (96m Heavy Girder)", (0.58, -1.06, 0.36), (0.0, 0.0, 0.0), 1.72, 42.0, False),
         # Row 1: MC80 Liberty & Interdictor (4 panels)
-        ("mc80_liberty_aaa.glb", "5. MC80 LIBERTY (3/4 Bow & Wing Pods)", (0.80, 1.00, 0.46), (0.0, 0.0, 0.0), 1.88, 44.0, False),
-        ("mc80_liberty_aaa.glb", "6. MC80 LIBERTY (3/4 Aft Coral Engines)", (-0.68, -1.12, 0.36), (0.0, -0.02, 0.0), 1.82, 44.0, False),
-        ("interdictor_aaa.glb", "7. INTERDICTOR (3/4 Dorsal: Bridge + GravWells)", (0.80, 0.96, 0.56), (0.0, -0.02, 0.02), 1.86, 44.0, False),
-        ("interdictor_aaa.glb", "8. INTERDICTOR (3/4 Ventral/Aft: GravWells + Ions)", (-0.76, -1.06, -0.46), (0.0, -0.04, 0.0), 1.84, 44.0, True),
+        ("mc80_liberty_aaa.glb", "5. MC80 LIBERTY (3/4 Bow & Airfoil Wings)", (0.78, 1.02, 0.44), (0.0, 0.0, 0.0), 1.84, 44.0, False),
+        ("mc80_liberty_aaa.glb", "6. MC80 LIBERTY (3/4 Aft Shrouded Engines)", (-0.64, -1.16, 0.32), (0.0, -0.04, 0.0), 1.78, 44.0, False),
+        ("interdictor_aaa.glb", "7. INTERDICTOR (3/4 Dorsal: ISD Bridge+Wells)", (0.82, 0.94, 0.52), (0.0, -0.02, 0.04), 1.84, 44.0, False),
+        ("interdictor_aaa.glb", "8. INTERDICTOR (3/4 Aft/Ventral: Ions+Wells)", (-0.72, -1.10, -0.44), (0.0, -0.04, 0.0), 1.82, 44.0, True),
         # Row 2: Supremacy & Yuuzhan Vong Worldship (4 panels)
-        ("supremacy_mega_aaa.glb", "9. SUPREMACY MEGA (3/4 Dorsal Cityscape & Spire)", (0.54, 0.96, 0.58), (0.0, 0.0, 0.0), 2.15, 42.0, False),
-        ("supremacy_mega_aaa.glb", "10. SUPREMACY MEGA (3/4 Aft Engines & Drydocks)", (-0.60, -1.04, -0.36), (0.0, 0.0, 0.0), 2.02, 42.0, True),
-        ("vong_worldship_aaa.glb", "11. VONG WORLDSHIP (3/4 Bow Tendrils & Dovin Basals)", (0.78, 1.04, 0.52), (0.0, 0.02, 0.02), 1.84, 44.0, False),
-        ("vong_worldship_aaa.glb", "12. VONG WORLDSHIP (3/4 Aft/Flank Plasma Caverns)", (-0.76, -1.04, 0.38), (0.0, -0.02, 0.0), 1.84, 44.0, False),
+        ("supremacy_mega_aaa.glb", "9. SUPREMACY MEGA (3/4 Dorsal Razor Wing)", (0.52, 0.98, 0.56), (0.0, 0.0, 0.0), 2.08, 42.0, False),
+        ("supremacy_mega_aaa.glb", "10. SUPREMACY MEGA (3/4 Aft Linear Slit)", (-0.42, -1.24, -0.14), (0.0, -0.02, 0.0), 1.94, 42.0, True),
+        ("vong_worldship_aaa.glb", "11. VONG WORLDSHIP (3/4 Bow Tusks & Pit)", (0.86, 0.96, 0.52), (0.0, 0.02, 0.02), 1.80, 44.0, False),
+        ("vong_worldship_aaa.glb", "12. VONG WORLDSHIP (3/4 Aft Coral Fortress)", (-0.74, -1.06, 0.40), (0.0, -0.02, 0.02), 1.82, 44.0, False),
     ]
 
     rendered = []
@@ -3168,6 +3371,12 @@ def render_contact_sheet(repo_root, sheet_out, stats_map, tmp_dir):
             continue
         clear_scene()
         bpy.ops.import_scene.gltf(filepath=glb_path)
+
+        # Verify exact node names on re-import for interdictor_aaa.glb
+        if glb_name == "interdictor_aaa.glb" and pi == 6:
+            reimp_meshes = sorted(o.name for o in bpy.context.scene.objects if o.type == "MESH")
+            print(f"VERIFIED RE-IMPORTED INTERDICTOR MESH NODES: {reimp_meshes}")
+
         center, size, rad = _scene_bounds()
         dv = Vector(dir_vec).normalized()
         az_deg = math.degrees(math.atan2(dv.y, dv.x))
@@ -3198,7 +3407,7 @@ def render_contact_sheet(repo_root, sheet_out, stats_map, tmp_dir):
     tile_w, tile_h = 800, 600
     cols, rows = 4, 3
     hdr_h = 46
-    sheet = Image.new("RGB", (tile_w * cols, tile_h * rows + hdr_h), (14, 16, 22))
+    sheet = Image.new("RGB", (tile_w * cols, tile_h * rows + hdr_h), (8, 11, 18))
     draw = ImageDraw.Draw(sheet)
     try:
         font_hdr = ImageFont.truetype("arial.ttf", 22)
@@ -3211,10 +3420,10 @@ def render_contact_sheet(repo_root, sheet_out, stats_map, tmp_dir):
 
     total_tris = sum(s["tris"] for s in stats_map.values())
     hdr_txt = (
-        f"OMEGA SQUADRONS v0.24.0 -- FILM-REFERENCE AAA ORBITAL CAPITAL SHIPS & DEATH STAR PACK "
+        f"OMEGA SQUADRONS v0.24.1 -- FILM-MINIATURE ACCURATE ORBITAL FLAGSHIPS & DEATH STAR KIT "
         f"({len(stats_map)} GLBs | {total_tris:,} total tris | Nose: -Z glTF)"
     )
-    draw.rectangle([0, 0, sheet.width, hdr_h], fill=(18, 22, 32))
+    draw.rectangle([0, 0, sheet.width, hdr_h], fill=(12, 16, 26))
     draw.text((16, 11), hdr_txt, fill=(224, 238, 255), font=font_hdr)
 
     for idx, (lbl, sub_txt, png_p) in enumerate(rendered):
@@ -3224,11 +3433,11 @@ def render_contact_sheet(repo_root, sheet_out, stats_map, tmp_dir):
         x0 = c * tile_w
         y0 = hdr_h + r * tile_h
         sheet.paste(im, (x0, y0))
-        draw.rectangle([x0, y0, x0 + tile_w, y0 + 28], fill=(12, 15, 22))
+        draw.rectangle([x0, y0, x0 + tile_w, y0 + 28], fill=(10, 13, 20))
         draw.text((x0 + 10, y0 + 5), lbl, fill=(232, 242, 255), font=font_lbl)
         if sub_txt:
             draw.text((x0 + tile_w - 195, y0 + 6), sub_txt, fill=(142, 206, 255), font=font_sub)
-        draw.rectangle([x0, y0, x0 + tile_w - 1, y0 + tile_h - 1], outline=(54, 66, 86), width=2)
+        draw.rectangle([x0, y0, x0 + tile_w - 1, y0 + tile_h - 1], outline=(48, 60, 82), width=2)
 
     sheet.save(sheet_out, format="PNG", optimize=True)
     print(f"RENDERED 12-PANEL STUDIO CONTACT SHEET: {sheet_out} ({sheet.width}x{sheet.height})")
@@ -3236,7 +3445,7 @@ def render_contact_sheet(repo_root, sheet_out, stats_map, tmp_dir):
 
 def main():
     repo_root, sheet_out, only_set, skip_render = parse_args()
-    tmp_dir = os.path.join(repo_root, "tools", "_tmp_orbital_v0240")
+    tmp_dir = os.path.join(repo_root, "tools", "_tmp_orbital_v0241")
     os.makedirs(tmp_dir, exist_ok=True)
 
     builders = {
@@ -3257,6 +3466,7 @@ def main():
                 stats_map = json.load(f)
         except Exception:
             stats_map = {}
+
     for key in ALL_ASSETS:
         if only_set is not None and key not in only_set:
             continue
@@ -3273,7 +3483,7 @@ def main():
 
     if os.path.isdir(tmp_dir):
         shutil.rmtree(tmp_dir, ignore_errors=True)
-    print("ORBITAL_FLAGSHIPS_V0240_OK")
+    print("ORBITAL_FLAGSHIPS_V0241_OK")
 
 
 if __name__ == "__main__":

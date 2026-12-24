@@ -1,7 +1,7 @@
 extends Node
 
 # Persistent state, flight settings, 2-player splitscreen config & multiplayer room context
-# for Omega Squadrons (v0.24.0). Strictly 7-bit ASCII.
+# for Omega Squadrons (v0.24.1). Strictly 7-bit ASCII.
 
 signal active_input_mode_changed(new_mode: String)
 signal mobile_settings_changed()
@@ -27,7 +27,7 @@ const REAL_CONTROLLER_TOKENS: Array[String] = [
 	"nintendo",
 ]
 
-var app_version: String = "0.24.0"
+var app_version: String = "0.24.1"
 var music_muted: bool = false
 var fullscreen_enabled: bool = true
 var mobile_preview_enabled: bool = false
@@ -73,8 +73,9 @@ var p2_input_device: String = "pad0"
 var p2_ship_id: String = "ywing"
 var p2_cam_mode: int = 0
 
-# Multiplayer 6v6 & Rotating Map Room state
-var mp_server_url: String = "https://open-squadrons-mp.workers.dev"
+# Multiplayer 6v6 & Rotating Map Room state (strictly 2 Cloudflare servers: cw-main & gcw-main)
+const DEFAULT_MP_SERVER_URL: String = "https://omega-squadrons-mp.omegasim.workers.dev"
+var mp_server_url: String = DEFAULT_MP_SERVER_URL
 var mp_callsign: String = "Pilot-42"
 var mp_room_id: String = "cw-main"
 var mp_rotating_mode: bool = false
@@ -562,8 +563,10 @@ func load_settings() -> void:
 	mp_callsign = str(cfg.get_value("mp", "callsign", "Pilot-42")).strip_edges().left(18)
 	if mp_callsign.is_empty():
 		mp_callsign = "Pilot-42"
-	var saved_url: String = str(cfg.get_value("mp", "server_url", mp_server_url)).strip_edges()
-	if not saved_url.is_empty():
+	var saved_url: String = str(cfg.get_value("mp", "server_url", DEFAULT_MP_SERVER_URL)).strip_edges()
+	if saved_url.is_empty() or saved_url == "https://open-squadrons-mp.workers.dev" or saved_url == "https://open-squadrons-mp.workers.dev/":
+		mp_server_url = DEFAULT_MP_SERVER_URL
+	else:
 		mp_server_url = saved_url
 	mp_playlist_era = str(cfg.get_value("mp", "playlist_era", "all"))
 	mp_round_seconds = clampf(float(cfg.get_value("mp", "round_seconds", 240.0)), 120.0, 600.0)

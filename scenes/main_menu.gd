@@ -28,10 +28,16 @@ var _top_brand_dock: PanelContainer = null
 var _top_back_btn: Button = null
 var _home_screen: Control = null
 var _level_screen: Control = null
+var _mp_screen: Control = null
 var _faction_screen: Control = null
 var _hangar_screen: Control = null
 var _options_screen: Control = null
 var _home_tile_btns: Dictionary = {}
+var _mp_server_cards: Dictionary = {}
+var _mp_callsign_edit: LineEdit = null
+var _mp_refresh_btn: Button = null
+var _mp_header_lbl: Label = null
+var _faction_back_btn: Button = null
 var _level_mode_lbl: Label = null
 var _level_card_btn: Button = null
 var _level_card_tex: TextureRect = null
@@ -243,6 +249,10 @@ func _ready() -> void:
 		FlightAudio.connect("track_changed", _on_music_track_changed)
 	_sync_now_playing_label()
 	NetClient.servers_updated.connect(_on_servers_updated)
+	if not NetClient.welcome_received.is_connected(_on_mp_welcome):
+		NetClient.welcome_received.connect(_on_mp_welcome)
+	if not NetClient.connect_error.is_connected(_on_mp_error):
+		NetClient.connect_error.connect(_on_mp_error)
 	VRManager.vr_state_changed.connect(_on_vr_state_changed)
 	SquadronState.active_input_mode_changed.connect(_on_mobile_state_changed)
 	SquadronState.mobile_settings_changed.connect(_on_mobile_settings_changed)
@@ -269,6 +279,10 @@ func _exit_tree() -> void:
 		SquadronState.fade_out_scene_overlay(0.0)
 	if NetClient.servers_updated.is_connected(_on_servers_updated):
 		NetClient.servers_updated.disconnect(_on_servers_updated)
+	if NetClient.welcome_received.is_connected(_on_mp_welcome):
+		NetClient.welcome_received.disconnect(_on_mp_welcome)
+	if NetClient.connect_error.is_connected(_on_mp_error):
+		NetClient.connect_error.disconnect(_on_mp_error)
 	if VRManager.vr_state_changed.is_connected(_on_vr_state_changed):
 		VRManager.vr_state_changed.disconnect(_on_vr_state_changed)
 	if SquadronState.active_input_mode_changed.is_connected(_on_mobile_state_changed):
@@ -2006,6 +2020,8 @@ func _get_active_screen_root() -> Control:
 	match _menu_screen:
 		"level":
 			return _level_screen
+		"multiplayer":
+			return _mp_screen
 		"faction":
 			return _faction_screen
 		"hangar":
@@ -2076,6 +2092,9 @@ func _ensure_gamepad_focus() -> void:
 				target = _home_tile_btns.get("battle", null) as Control
 			"level":
 				target = _level_card_btn if (_level_card_btn != null and _level_card_btn.is_visible_in_tree()) else _level_continue_btn
+			"multiplayer":
+				var pref_sid: String = SquadronState.mp_room_id if NetClient.is_valid_room_id(SquadronState.mp_room_id) else "cw-main"
+				target = _mp_server_cards.get(pref_sid, _mp_server_cards.get("cw-main", null)) as Control
 			"faction":
 				target = _faction_emp_card if SquadronState.selected_faction == "empire" else _faction_ally_card
 			"hangar":
@@ -2105,10 +2124,16 @@ func _go_back_menu() -> void:
 	match _menu_screen:
 		"hangar":
 			FlightAudio.play_sfx("ui_click", -10.0)
+			if _flow_mode == "multiplayer":
+				NetClient.disconnect_room()
 			_set_menu_screen("faction")
 		"faction":
 			FlightAudio.play_sfx("ui_click", -10.0)
-			_set_menu_screen("level")
+			_set_menu_screen("multiplayer" if _flow_mode == "multiplayer" else "level")
+		"multiplayer":
+			FlightAudio.play_sfx("ui_click", -10.0)
+			NetClient.disconnect_room()
+			_set_menu_screen("home")
 		"level":
 			FlightAudio.play_sfx("ui_click", -10.0)
 			_set_menu_screen("home")
@@ -2165,6 +2190,13 @@ func _cycle_nav_tab(dir: int) -> void:
 		_step_battle_map(dir)
 	elif _menu_screen == "hangar":
 		_step_hangar_ship(dir)
+	elif _menu_screen == "multiplayer":
+		var want_gcw: bool = (SquadronState.mp_room_id != "gcw-main")
+		SquadronState.mp_room_id = "gcw-main" if want_gcw else "cw-main"
+		FlightAudio.play_sfx("ui_switch", -10.0)
+		var c_btn := _mp_server_cards.get(SquadronState.mp_room_id, null) as Control
+		if c_btn != null:
+			c_btn.grab_focus()
 	elif _menu_screen == "faction":
 		var want_emp: bool = (SquadronState.selected_faction != "empire")
 		SquadronState.selected_faction = "empire" if want_emp else "alliance"
@@ -2474,6 +2506,10 @@ func _input(event: InputEvent) -> void:
 		if _menu_screen == "hangar":
 			_toggle_hangar_wings()
 			get_viewport().set_input_as_handled()
+		elif _menu_screen == "multiplayer":
+			FlightAudio.play_sfx("ui_click", -10.0)
+			_refresh_mp_servers_live()
+			get_viewport().set_input_as_handled()
 	elif jb.button_index == JOY_BUTTON_START:
 		_trigger_primary_launch()
 		get_viewport().set_input_as_handled()
@@ -2711,9 +2747,10 @@ func _build_ui() -> void:
 	ui.add_child(_launch_dock)
 	_primary_launch_btn = _floating_launch_btn
 
-	# Build all 5 screens once so navigation is instant and all controls exist immediately
+	# Build all 6 screens once so navigation is instant and all controls exist immediately
 	_build_home_screen(is_mob_ui)
 	_build_level_screen(is_mob_ui)
+	_build_mp_screen(is_mob_ui)
 	_build_faction_screen(is_mob_ui)
 	_build_hangar_screen(is_mob_ui)
 	_build_options_screen(is_mob_ui)
@@ -2767,7 +2804,7 @@ func _build_home_screen(is_mob_ui: bool) -> void:
 	var top_defs: Array = [
 		["battle", "BATTLE", "STARFIGHTER ASSAULT", "res://assets/ui/menu_tile_battle.jpg", SwUiTheme.AMBER_ACCENT],
 		["explorer", "EXPLORER", "FREE FLIGHT & GALAXY", "res://assets/ui/menu_tile_explorer.jpg", Color(0.32, 0.76, 1.0)],
-		["multiplayer", "MULTIPLAYER", "6v6 ROTATING FLEETS", "res://assets/ui/menu_tile_multiplayer.jpg", SwUiTheme.ALERT_RED],
+		["multiplayer", "MULTIPLAYER", "2 CLOUDFLARE 6v6 SERVERS", "res://assets/ui/menu_tile_multiplayer.jpg", SwUiTheme.ALERT_RED],
 	]
 	for td in top_defs:
 		var tid: String = str(td[0])
@@ -2847,16 +2884,19 @@ func _enter_mode_level_select(mode_id: String) -> void:
 		SquadronState.mp_rotating_mode = false
 		SquadronState.mp_online_match = false
 		_active_tab = "explorer"
+		_set_menu_screen("level")
 	elif mode_id == "multiplayer":
 		SquadronState.explorer_mode = false
 		SquadronState.mp_rotating_mode = true
+		SquadronState.mp_online_match = true
 		_active_tab = "mp"
+		_set_menu_screen("multiplayer")
 	else:
 		SquadronState.explorer_mode = false
 		SquadronState.mp_rotating_mode = false
 		SquadronState.mp_online_match = false
 		_active_tab = "assault"
-	_set_menu_screen("level")
+		_set_menu_screen("level")
 
 func _build_level_screen(is_mob_ui: bool) -> void:
 	_level_screen = Control.new()
@@ -3045,135 +3085,8 @@ func _build_level_screen(is_mob_ui: bool) -> void:
 	)
 	tl_frame.add_child(_battle_timeline_bar)
 
-	# Optional compact Multiplayer bar (shown only when _flow_mode == "multiplayer")
-	_level_mp_bar = PanelContainer.new()
-	_level_mp_bar.name = "LevelMultiplayerBar"
-	var mbs := SwUiTheme.make_panel_style(SwUiTheme.ALERT_RED, 0.84, 0, 0, 2)
-	mbs.border_color = SwUiTheme.ALERT_RED
-	mbs.border_width_left = 3
-	mbs.content_margin_left = 10; mbs.content_margin_right = 10; mbs.content_margin_top = 6; mbs.content_margin_bottom = 6
-	_level_mp_bar.add_theme_stylebox_override("panel", mbs)
-	_level_mp_bar.visible = false
-	vb.add_child(_level_mp_bar)
-
-	var mp_outer := VBoxContainer.new()
-	mp_outer.add_theme_constant_override("separation", 6)
-	_level_mp_bar.add_child(mp_outer)
-
-	var mp_row := HBoxContainer.new()
-	mp_row.add_theme_constant_override("separation", 8)
-	mp_outer.add_child(mp_row)
-
-	var cs_lbl := Label.new()
-	cs_lbl.text = "CALLSIGN:"
-	cs_lbl.add_theme_font_size_override("font_size", 11)
-	cs_lbl.add_theme_color_override("font_color", SwUiTheme.AMBER_SOFT)
-	mp_row.add_child(cs_lbl)
-
-	var cs_edit := LineEdit.new()
-	cs_edit.text = SquadronState.mp_callsign
-	cs_edit.max_length = 18
-	cs_edit.custom_minimum_size = Vector2(130, 30)
-	cs_edit.text_changed.connect(func(nt: String):
-		SquadronState.mp_callsign = nt.strip_edges().left(18)
-		SquadronState.save_settings()
-	)
-	mp_row.add_child(cs_edit)
-
-	var rt_lbl := Label.new()
-	rt_lbl.text = "ROUND:"
-	rt_lbl.add_theme_font_size_override("font_size", 11)
-	rt_lbl.add_theme_color_override("font_color", SwUiTheme.TEXT_SOFT)
-	mp_row.add_child(rt_lbl)
-
-	for sec in [120, 240, 360, 600]:
-		var rb_t := Button.new()
-		rb_t.name = "MpRoundBtn_%d" % sec
-		rb_t.text = "%dM" % (sec / 60)
-		rb_t.custom_minimum_size = Vector2(44, 30)
-		rb_t.add_theme_font_size_override("font_size", 11)
-		rb_t.focus_mode = Control.FOCUS_ALL
-		var s_val: float = float(sec)
-		SwUiTheme.style_button(rb_t, int(SquadronState.mp_round_seconds) == sec, false)
-		rb_t.pressed.connect(func():
-			FlightAudio.play_sfx("ui_click", -10.0)
-			SquadronState.mp_round_seconds = s_val
-			SquadronState.save_settings()
-			_refresh_level_screen_ui()
-		)
-		mp_row.add_child(rb_t)
-
-	var online_btn := Button.new()
-	online_btn.name = "MpOnlineRoomsToggleBtn"
-	online_btn.text = "ONLINE SERVERS"
-	online_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	online_btn.custom_minimum_size = Vector2(140, 30)
-	online_btn.add_theme_font_size_override("font_size", 11)
-	online_btn.focus_mode = Control.FOCUS_ALL
-	SwUiTheme.style_button(online_btn, false, false)
-	online_btn.pressed.connect(func():
-		FlightAudio.play_sfx("ui_click", -10.0)
-		_level_mp_rooms_open = not _level_mp_rooms_open
-		if _level_mp_rooms_box != null:
-			_level_mp_rooms_box.visible = _level_mp_rooms_open
-		if _level_mp_rooms_open:
-			NetClient.fetch_servers()
-	)
-	mp_row.add_child(online_btn)
-
-	_level_mp_rooms_box = VBoxContainer.new()
-	_level_mp_rooms_box.visible = false
-	_level_mp_rooms_box.add_theme_constant_override("separation", 5)
-	mp_outer.add_child(_level_mp_rooms_box)
-
-	var srv_row := HBoxContainer.new()
-	srv_row.add_theme_constant_override("separation", 6)
-	_level_mp_rooms_box.add_child(srv_row)
-	var url_edit := LineEdit.new()
-	url_edit.text = SquadronState.mp_server_url
-	url_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	url_edit.custom_minimum_size = Vector2(0, 30)
-	url_edit.text_changed.connect(func(nu: String):
-		SquadronState.mp_server_url = nu.strip_edges()
-		SquadronState.save_settings()
-	)
-	srv_row.add_child(url_edit)
-	var ref_btn := Button.new()
-	ref_btn.text = "REFRESH"
-	ref_btn.custom_minimum_size = Vector2(88, 30)
-	SwUiTheme.style_button(ref_btn, false, false)
-	ref_btn.pressed.connect(func(): NetClient.fetch_servers())
-	srv_row.add_child(ref_btn)
-
-	if not NetClient.welcome_received.is_connected(_on_mp_welcome):
-		NetClient.welcome_received.connect(_on_mp_welcome)
-	if not NetClient.connect_error.is_connected(_on_mp_error):
-		NetClient.connect_error.connect(_on_mp_error)
-
-	var room_row := HBoxContainer.new()
-	room_row.add_theme_constant_override("separation", 6)
-	_level_mp_rooms_box.add_child(room_row)
-	for room in [["cw-main", "JOIN ONLINE: CLONE WARS 6v6"], ["gcw-main", "JOIN ONLINE: GALACTIC CIVIL WAR 6v6"]]:
-		var rb := Button.new()
-		rb.text = room[1]
-		rb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		rb.custom_minimum_size = Vector2(0, 32)
-		rb.add_theme_font_size_override("font_size", 11)
-		var rid: String = room[0]
-		SwUiTheme.style_button(rb, false, false)
-		rb.pressed.connect(func():
-			SquadronState.mp_room_id = rid
-			if _mp_status_lbl != null:
-				_mp_status_lbl.text = "Connecting to %s..." % rid
-			NetClient.connect_room(rid, SquadronState.selected_faction, SquadronState.selected_ship_id, SquadronState.mp_callsign)
-		)
-		room_row.add_child(rb)
-
-	_mp_status_lbl = Label.new()
-	_mp_status_lbl.text = "Online Cloudflare 6v6 rooms: Refresh or Join, or select a level for instant 6v6!"
-	_mp_status_lbl.add_theme_font_size_override("font_size", 10)
-	_mp_status_lbl.add_theme_color_override("font_color", SwUiTheme.TEXT_SOFT)
-	_level_mp_rooms_box.add_child(_mp_status_lbl)
+	_level_mp_bar = null
+	_level_mp_rooms_box = null
 
 	# Bottom Action Row: Back | Galaxy Map (Explorer) | Choose Faction >
 	var act_row := HBoxContainer.new()
@@ -3267,13 +3180,197 @@ func _refresh_level_screen_ui() -> void:
 		_battle_timeline_bar.queue_redraw()
 	if _level_explorer_map_btn != null:
 		_level_explorer_map_btn.visible = (_flow_mode == "explorer")
-	if _level_mp_bar != null:
-		_level_mp_bar.visible = (_flow_mode == "multiplayer")
-		if _level_mp_bar.visible:
-			for sec in [120, 240, 360, 600]:
-				var rb_t := _level_mp_bar.find_child("MpRoundBtn_%d" % sec, true, false) as Button
-				if rb_t != null:
-					SwUiTheme.style_button(rb_t, int(SquadronState.mp_round_seconds) == sec, false)
+
+func _build_mp_screen(is_mob_ui: bool) -> void:
+	_mp_screen = Control.new()
+	_mp_screen.name = "MultiplayerServerScreen"
+	_mp_screen.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_mp_screen.visible = false
+	_ui_panel.add_child(_mp_screen)
+
+	var frame := MarginContainer.new()
+	frame.set_anchors_preset(Control.PRESET_FULL_RECT)
+	frame.add_theme_constant_override("margin_left", 18 if is_mob_ui else 86)
+	frame.add_theme_constant_override("margin_right", 18 if is_mob_ui else 86)
+	frame.add_theme_constant_override("margin_top", 58 if is_mob_ui else 84)
+	frame.add_theme_constant_override("margin_bottom", 16 if is_mob_ui else 34)
+	_mp_screen.add_child(frame)
+
+	var vb := VBoxContainer.new()
+	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vb.add_theme_constant_override("separation", 10 if is_mob_ui else 16)
+	frame.add_child(vb)
+
+	# Header + Callsign + Refresh bar
+	var top_bar := PanelContainer.new()
+	var tbs := SwUiTheme.make_panel_style(SwUiTheme.ALERT_RED, 0.86, 0, 0, 2)
+	tbs.border_color = SwUiTheme.ALERT_RED
+	tbs.border_width_left = 3
+	tbs.content_margin_left = 14
+	tbs.content_margin_right = 14
+	tbs.content_margin_top = 8
+	tbs.content_margin_bottom = 8
+	top_bar.add_theme_stylebox_override("panel", tbs)
+	vb.add_child(top_bar)
+
+	var top_row := HBoxContainer.new()
+	top_row.add_theme_constant_override("separation", 12)
+	top_bar.add_child(top_row)
+
+	_mp_header_lbl = Label.new()
+	_mp_header_lbl.text = "MULTIPLAYER 6v6  |  CLOUDFLARE SERVERS (2)"
+	_mp_header_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_mp_header_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_mp_header_lbl.add_theme_font_size_override("font_size", 14 if is_mob_ui else 17)
+	_mp_header_lbl.add_theme_color_override("font_color", SwUiTheme.AMBER_SOFT)
+	top_row.add_child(_mp_header_lbl)
+
+	var cs_lbl := Label.new()
+	cs_lbl.text = "CALLSIGN:"
+	cs_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	cs_lbl.add_theme_font_size_override("font_size", 11)
+	cs_lbl.add_theme_color_override("font_color", SwUiTheme.TEXT_SOFT)
+	top_row.add_child(cs_lbl)
+
+	_mp_callsign_edit = LineEdit.new()
+	_mp_callsign_edit.name = "MpCallsignEdit"
+	_mp_callsign_edit.text = SquadronState.mp_callsign
+	_mp_callsign_edit.max_length = 18
+	_mp_callsign_edit.custom_minimum_size = Vector2(128 if is_mob_ui else 160, 32)
+	_mp_callsign_edit.text_changed.connect(func(nt: String):
+		var clean_n: String = nt.strip_edges().left(18)
+		SquadronState.mp_callsign = clean_n if not clean_n.is_empty() else "Pilot-42"
+		SquadronState.save_settings()
+	)
+	top_row.add_child(_mp_callsign_edit)
+
+	_mp_refresh_btn = Button.new()
+	_mp_refresh_btn.name = "MpRefreshBtn"
+	_mp_refresh_btn.text = "REFRESH"
+	_mp_refresh_btn.custom_minimum_size = Vector2(96, 32)
+	_mp_refresh_btn.focus_mode = Control.FOCUS_ALL
+	SwUiTheme.style_button(_mp_refresh_btn, false, false)
+	_mp_refresh_btn.pressed.connect(func():
+		FlightAudio.play_sfx("ui_click", -10.0)
+		_refresh_mp_servers_live()
+	)
+	top_row.add_child(_mp_refresh_btn)
+
+	# STRICTLY ONLY THE 2 DEDICATED CLOUDFLARE 6v6 SERVERS (cw-main & gcw-main)
+	var srv_row := HBoxContainer.new()
+	srv_row.name = "CloudflareServersRow"
+	srv_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	srv_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	srv_row.add_theme_constant_override("separation", 14 if is_mob_ui else 28)
+	vb.add_child(srv_row)
+
+	_mp_server_cards.clear()
+	for spec in NetClient.CLOUDFLARE_SERVERS:
+		var rid: String = str(spec["id"])
+		var card := _FactionCardButton.new()
+		card.name = "MpServerBtn_%s" % rid
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		var cap_rid: String = rid
+		card.pressed.connect(func():
+			_select_mp_cloudflare_server(cap_rid)
+		)
+		srv_row.add_child(card)
+		_mp_server_cards[rid] = card
+
+	var cw_c: Control = _mp_server_cards.get("cw-main", null) as Control
+	var gcw_c: Control = _mp_server_cards.get("gcw-main", null) as Control
+	if cw_c != null and gcw_c != null:
+		cw_c.focus_neighbor_right = cw_c.get_path_to(gcw_c)
+		cw_c.focus_neighbor_left = cw_c.get_path_to(gcw_c)
+		gcw_c.focus_neighbor_left = gcw_c.get_path_to(cw_c)
+		gcw_c.focus_neighbor_right = gcw_c.get_path_to(cw_c)
+
+	# Status + Bottom Navigation Row
+	_mp_status_lbl = Label.new()
+	_mp_status_lbl.name = "MpServerStatusLabel"
+	_mp_status_lbl.text = "Checking Cloudflare servers (%s)..." % SquadronState.mp_server_url
+	_mp_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_mp_status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_mp_status_lbl.add_theme_font_size_override("font_size", 11 if is_mob_ui else 12)
+	_mp_status_lbl.add_theme_color_override("font_color", SwUiTheme.TEXT_SOFT)
+	vb.add_child(_mp_status_lbl)
+
+	var bot_row := HBoxContainer.new()
+	bot_row.add_theme_constant_override("separation", 12)
+	vb.add_child(bot_row)
+
+	var back_m := Button.new()
+	back_m.name = "MpBackBtn"
+	back_m.text = "< HOME"
+	back_m.custom_minimum_size = Vector2(130, 40)
+	back_m.focus_mode = Control.FOCUS_ALL
+	SwUiTheme.style_button(back_m, false, false)
+	back_m.pressed.connect(func(): _go_back_menu())
+	bot_row.add_child(back_m)
+
+	var hint_m := Label.new()
+	hint_m.text = "LEFT / RIGHT: PICK SERVER   |   A / ENTER: SELECT SIDE   |   Y: REFRESH   |   B: HOME"
+	hint_m.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hint_m.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint_m.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	hint_m.add_theme_font_size_override("font_size", 10 if is_mob_ui else 11)
+	hint_m.add_theme_color_override("font_color", SwUiTheme.AUREBESH_SAND)
+	bot_row.add_child(hint_m)
+
+func _refresh_mp_servers_live() -> void:
+	if _mp_status_lbl != null:
+		_mp_status_lbl.text = "Checking Cloudflare servers (%s)..." % SquadronState.mp_server_url
+		_mp_status_lbl.add_theme_color_override("font_color", SwUiTheme.TEXT_SOFT)
+	NetClient.fetch_servers()
+
+func _refresh_mp_screen_ui() -> void:
+	if _mp_callsign_edit != null and _mp_callsign_edit.text != SquadronState.mp_callsign:
+		_mp_callsign_edit.text = SquadronState.mp_callsign
+	for spec in NetClient.CLOUDFLARE_SERVERS:
+		var rid: String = str(spec["id"])
+		var card: _FactionCardButton = _mp_server_cards.get(rid, null) as _FactionCardButton
+		if card == null:
+			continue
+		var info: Dictionary = NetClient.get_server_info(rid)
+		var is_on: bool = bool(info.get("online", false))
+		var cur_mid: String = NetClient.normalize_map_id(str(info.get("mapId", spec["default_map"])))
+		var th: Dictionary = ShipCatalog.get_theater(cur_mid)
+		var map_title: String = str(th.get("name", cur_mid)).split(":")[0].strip_edges().to_upper()
+		var card_path: String = str(th.get("card", spec["card"]))
+		var card_tex: Texture2D = CinemaFX._load_tex(card_path)
+		var p_cnt: int = int(info.get("players", 0))
+		var a_cnt: int = int(info.get("allianceCount", 0))
+		var e_cnt: int = int(info.get("empireCount", 0))
+		var a_lbl: String = str(spec["allianceLabel"])
+		var e_lbl: String = str(spec["empireLabel"])
+		var state_txt: String = ("ONLINE  |  %d / 12 PILOTS" % p_cnt) if is_on else "CLOUDFLARE SERVER  |  OFFLINE"
+		var detail_txt: String = "%s %d/6  VS  %s %d/6   |   MAP: %s" % [a_lbl, a_cnt, e_lbl, e_cnt, map_title]
+		var crest_id: String = "republic" if rid == "cw-main" else "rebel"
+		var accent_col: Color = SwUiTheme.AMBER_ACCENT if rid == "cw-main" else SwUiTheme.ALERT_RED
+		card.setup_faction(str(spec["name"]), crest_id, state_txt, detail_txt, accent_col, card_tex)
+
+func _select_mp_cloudflare_server(room_id: String) -> void:
+	if not NetClient.is_valid_room_id(room_id):
+		return
+	FlightAudio.play_sfx("ui_confirm", -9.0)
+	_flow_mode = "multiplayer"
+	SquadronState.mp_room_id = room_id
+	SquadronState.mp_rotating_mode = true
+	SquadronState.mp_online_match = true
+	SquadronState.explorer_mode = false
+	var info: Dictionary = NetClient.get_server_info(room_id)
+	var sp: Dictionary = NetClient.get_server_spec(room_id)
+	var mid: String = NetClient.normalize_map_id(str(info.get("mapId", sp["default_map"])))
+	var th_idx: int = ShipCatalog.get_theater_index(mid)
+	_selected_battle_idx = th_idx
+	var th: Dictionary = ShipCatalog.THEATERS[clampi(th_idx, 0, ShipCatalog.THEATERS.size() - 1)]
+	SquadronState.selected_map_id = str(th["id"])
+	SquadronState.selected_era = str(sp["era"])
+	SquadronState.mp_playlist_era = str(sp["era"])
+	SquadronState.save_settings()
+	_set_menu_screen("faction")
 
 func _build_faction_screen(is_mob_ui: bool) -> void:
 	_faction_screen = Control.new()
@@ -3337,14 +3434,14 @@ func _build_faction_screen(is_mob_ui: bool) -> void:
 	bot_row.add_theme_constant_override("separation", 12)
 	vb.add_child(bot_row)
 
-	var back_f := Button.new()
-	back_f.name = "FactionBackBtn"
-	back_f.text = "< LEVELS"
-	back_f.custom_minimum_size = Vector2(130, 40)
-	back_f.focus_mode = Control.FOCUS_ALL
-	SwUiTheme.style_button(back_f, false, false)
-	back_f.pressed.connect(func(): _go_back_menu())
-	bot_row.add_child(back_f)
+	_faction_back_btn = Button.new()
+	_faction_back_btn.name = "FactionBackBtn"
+	_faction_back_btn.text = "< LEVELS"
+	_faction_back_btn.custom_minimum_size = Vector2(130, 40)
+	_faction_back_btn.focus_mode = Control.FOCUS_ALL
+	SwUiTheme.style_button(_faction_back_btn, false, false)
+	_faction_back_btn.pressed.connect(func(): _go_back_menu())
+	bot_row.add_child(_faction_back_btn)
 
 	var hint_f := Label.new()
 	hint_f.text = "LEFT / RIGHT: PICK FACTION   |   A / ENTER: ENTER HANGAR   |   B: BACK"
@@ -3371,8 +3468,14 @@ func _refresh_faction_screen_ui() -> void:
 	for sid in emp_pool:
 		emp_names.append(_short_ship_label(str(sid)))
 	var card_tex: Texture2D = CinemaFX._load_tex(str(th.get("card", "")))
+	if _faction_back_btn != null:
+		_faction_back_btn.text = "< SERVERS" if _flow_mode == "multiplayer" else "< LEVELS"
 	if _faction_header_lbl != null:
-		_faction_header_lbl.text = "%s  (%s)  |  CHOOSE YOUR SIDE" % [str(th.get("name", "")).to_upper(), str(th.get("year_label", ""))]
+		if _flow_mode == "multiplayer":
+			var sp_mp: Dictionary = NetClient.get_server_spec(SquadronState.mp_room_id)
+			_faction_header_lbl.text = "%s  |  CHOOSE YOUR SIDE" % str(sp_mp["name"])
+		else:
+			_faction_header_lbl.text = "%s  (%s)  |  CHOOSE YOUR SIDE" % [str(th.get("name", "")).to_upper(), str(th.get("year_label", ""))]
 	var ally_crest: String = "republic" if era_s == "clone_wars" or era_s == "old_republic" else ("resistance" if era_s == "sequel" else "rebel")
 	var emp_crest: String = "cis" if era_s == "clone_wars" else ("sith" if era_s == "old_republic" else ("first_order" if era_s == "sequel" else "empire"))
 	if _faction_ally_card != null:
@@ -3636,8 +3739,12 @@ func _refresh_hangar_screen_ui() -> void:
 	var is_emp: bool = (SquadronState.selected_faction == "empire")
 	var fac_name: String = str(th.get("enemy_faction_name" if is_emp else "ally_faction_name", "EMPIRE" if is_emp else "ALLIANCE"))
 	if _hangar_header_lbl != null:
-		var mode_tag: String = "EXPLORER" if _flow_mode == "explorer" else ("6v6 MP" if _flow_mode == "multiplayer" else "BATTLE")
-		_hangar_header_lbl.text = "%s  |  %s  |  %s" % [mode_tag, str(th.get("name", "")).to_upper(), fac_name.to_upper()]
+		if _flow_mode == "multiplayer":
+			var sp_h: Dictionary = NetClient.get_server_spec(SquadronState.mp_room_id)
+			_hangar_header_lbl.text = "CLOUDFLARE 6v6  |  %s  |  %s" % [str(sp_h["name"]), fac_name.to_upper()]
+		else:
+			var mode_tag: String = "EXPLORER" if _flow_mode == "explorer" else "BATTLE"
+			_hangar_header_lbl.text = "%s  |  %s  |  %s" % [mode_tag, str(th.get("name", "")).to_upper(), fac_name.to_upper()]
 
 	var pool: Array = _get_active_hangar_ship_pool()
 	var sid: String = SquadronState.selected_ship_id
@@ -3684,13 +3791,24 @@ func _refresh_hangar_screen_ui() -> void:
 	if _flow_mode == "explorer":
 		deploy_lbl = "LAUNCH EXPLORER"
 	elif _flow_mode == "multiplayer":
-		deploy_lbl = "START 6v6 BATTLE"
+		deploy_lbl = "JOIN CLOUDFLARE SERVER"
 	_set_hangar_launch_action(deploy_lbl, func():
 		FlightAudio.play_sfx("ui_confirm", -8.5)
 		SquadronState.selected_map_id = str(th["id"])
 		SquadronState.selected_era = str(th.get("era", "gcw"))
 		SquadronState.explorer_mode = (_flow_mode == "explorer")
 		SquadronState.mp_rotating_mode = (_flow_mode == "multiplayer")
+		if _flow_mode == "multiplayer":
+			SquadronState.mp_online_match = true
+			SquadronState.save_settings()
+			var rid_go: String = SquadronState.mp_room_id if NetClient.is_valid_room_id(SquadronState.mp_room_id) else "cw-main"
+			if _floating_launch_btn != null:
+				_floating_launch_btn.disabled = true
+				_floating_launch_btn.text = "CONNECTING..."
+			if _hangar_header_lbl != null:
+				_hangar_header_lbl.text = "CONNECTING TO CLOUDFLARE SERVER (%s)..." % rid_go.to_upper()
+			NetClient.connect_room(rid_go, SquadronState.selected_faction, SquadronState.selected_ship_id, SquadronState.mp_callsign)
+			return
 		SquadronState.mp_online_match = false
 		if SquadronState.splitscreen_enabled:
 			var p2_s: String = _validate_p2_ship_for_theater()
@@ -4210,6 +4328,8 @@ func _set_menu_screen(screen_id: String) -> void:
 		_home_screen.visible = (screen_id == "home")
 	if _level_screen != null:
 		_level_screen.visible = (screen_id == "level")
+	if _mp_screen != null:
+		_mp_screen.visible = (screen_id == "multiplayer")
 	if _faction_screen != null:
 		_faction_screen.visible = (screen_id == "faction")
 	if _hangar_screen != null:
@@ -4224,6 +4344,9 @@ func _set_menu_screen(screen_id: String) -> void:
 	match screen_id:
 		"level":
 			_refresh_level_screen_ui()
+		"multiplayer":
+			_refresh_mp_screen_ui()
+			_refresh_mp_servers_live()
 		"faction":
 			_refresh_faction_screen_ui()
 		"hangar":
@@ -4330,30 +4453,40 @@ func _on_mp_welcome(info: Dictionary) -> void:
 	SquadronState.mp_rotating_mode = true
 	SquadronState.mp_online_match = true
 	SquadronState.explorer_mode = false
-	var mid: String = str(info.get("mapId", SquadronState.selected_map_id))
+	var rid_w: String = str(info.get("roomId", SquadronState.mp_room_id))
+	if NetClient.is_valid_room_id(rid_w):
+		SquadronState.mp_room_id = rid_w
+	var mid: String = NetClient.normalize_map_id(str(info.get("mapId", SquadronState.selected_map_id)))
 	var th := ShipCatalog.get_theater(mid)
 	SquadronState.selected_map_id = str(th["id"])
 	SquadronState.selected_era = str(th["era"])
-	SquadronState.selected_faction = str(info.get("faction", "alliance"))
+	SquadronState.selected_faction = str(info.get("faction", SquadronState.selected_faction))
 	_start_hangar_launch("res://scenes/starfighter_battle.tscn")
 
 func _on_mp_error(reason: String) -> void:
+	if _floating_launch_btn != null and _menu_screen == "hangar" and _flow_mode == "multiplayer":
+		_floating_launch_btn.disabled = false
+		_floating_launch_btn.text = "JOIN CLOUDFLARE SERVER"
+	if _hangar_header_lbl != null and _menu_screen == "hangar" and _flow_mode == "multiplayer":
+		_hangar_header_lbl.text = "SERVER ERROR: %s" % reason.to_upper()
 	if _mp_status_lbl != null:
-		_mp_status_lbl.text = "Online error: %s  (Select a level to play 6v6 instantly!)" % reason
+		_mp_status_lbl.text = "Cloudflare error: %s" % reason
+		_mp_status_lbl.add_theme_color_override("font_color", SwUiTheme.ALERT_RED)
 
 func _on_servers_updated(servers: Array, error_text: String) -> void:
+	_refresh_mp_screen_ui()
 	if _mp_status_lbl == null:
 		return
 	if not error_text.is_empty():
 		_mp_status_lbl.text = error_text
+		_mp_status_lbl.add_theme_color_override("font_color", SwUiTheme.ALERT_RED)
 		return
-	var lines: Array[String] = []
+	var total_p: int = 0
 	for s in servers:
 		if s is Dictionary:
-			var cnt := int(s.get("players", s.get("count", 0)))
-			var mid := str(s.get("mapId", "?"))
-			lines.append("%s: %d/12 pilots  [Map: %s]" % [str(s.get("id", "?")), cnt, mid])
-	_mp_status_lbl.text = "\n".join(lines) if not lines.is_empty() else "No active rooms reported."
+			total_p += int(s.get("players", 0))
+	_mp_status_lbl.text = "CLOUDFLARE ONLINE  |  2 DEDICATED 6v6 SERVERS READY  (%d PILOTS ACTIVE)" % total_p
+	_mp_status_lbl.add_theme_color_override("font_color", Color(0.38, 0.92, 1.0))
 
 func _build_galaxy_overlay() -> void:
 	var layer := CanvasLayer.new()

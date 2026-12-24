@@ -2,15 +2,12 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://crfpe8lp1ha3m"
+uid="uid://dfdbik1tbddct"
 path.s3tc="res://.godot/imported/tibanna_silo_aaa_tib_hull_nrm.jpg-e07676984668fe9d3040219b1ccdca24.s3tc.ctex"
 path.etc2="res://.godot/imported/tibanna_silo_aaa_tib_hull_nrm.jpg-e07676984668fe9d3040219b1ccdca24.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
-}
-generator_parameters={
-"md5": "19ccb15ebf935e78571fa0b601baeff8"
 }
 
 [deps]
@@ -29,7 +26,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=true
+mipmaps/generate=false
 mipmaps/limit=-1
 mipmaps/preserve_alpha_test_coverage=false
 mipmaps/alpha_test_threshold=0.5

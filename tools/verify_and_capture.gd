@@ -1423,7 +1423,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 
 	# 17. v0.10.0 / v0.11.0 / v0.17.0 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.24.0\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.24.1\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -3054,7 +3054,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	if upd30 != null and upd30.get_script() is GDScript:
 		upd_fb30 = str((upd30.get_script() as GDScript).get_script_constant_map().get("FALLBACK_VERSION", ""))
 	var th30: Array = cat.get("THEATERS")
-	if str(st.get("app_version")) != "0.24.0" or upd_fb30 != "0.24.0" or all_ships.size() != 82 or th30.size() != 26 or ost_count != 15:
+	if str(st.get("app_version")) != "0.24.1" or upd_fb30 != "0.24.1" or all_ships.size() != 82 or th30.size() != 26 or ost_count != 15:
 		push_error("SELFTEST: v0190 release integrity mismatch (app_ver=%s upd_fb=%s ships=%d theaters=%d classical=%d)" % [
 			str(st.get("app_version")), upd_fb30, all_ships.size(), th30.size(), ost_count
 		])
@@ -6321,7 +6321,55 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	vfx52.queue_free()
 	await process_frame
 
-	print("SELFTEST_STATUS: ok=%s (52/52, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=26, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, v0234FiresprayLiveriesAtAt20DegSideGunsExegolAllEraHDTheaterCards, v0235FourAAACockpitsDelta7FiresprayUWingArc170, v0236DynamicBlasterBoltIllumination, v0237HangarLaunchFadeToBlack, v0237SmoothHitReaction, v0240AllMapsAndAsteroidsGeonosisAAA, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	# 53. v0.24.1: Strictly 2-Server Cloudflare Multiplayer Repair + Worker Package + Providence Flush Subsystems
+	for cf_req in [
+		"res://cloudflare-multiplayer/wrangler.toml",
+		"res://cloudflare-multiplayer/src/worker.js",
+		"res://cloudflare-multiplayer/test_worker.mjs",
+		"res://.github/workflows/cloudflare-multiplayer.yml",
+	]:
+		if not FileAccess.file_exists(cf_req):
+			push_error("SELFTEST: v0241 missing Cloudflare multiplayer file: %s" % cf_req)
+			ok = false
+	var nc53 := root.get_node_or_null("NetClient")
+	if nc53 == null:
+		push_error("SELFTEST: v0241 NetClient autoload missing")
+		ok = false
+	else:
+		var cf_srvs53: Array = nc53.get("CLOUDFLARE_SERVERS")
+		if cf_srvs53.size() != 2 or str(cf_srvs53[0].get("id", "")) != "cw-main" or str(cf_srvs53[1].get("id", "")) != "gcw-main":
+			push_error("SELFTEST: v0241 NetClient.CLOUDFLARE_SERVERS must contain strictly cw-main and gcw-main")
+			ok = false
+		if not bool(nc53.call("is_valid_room_id", "cw-main")) or not bool(nc53.call("is_valid_room_id", "gcw-main")) or bool(nc53.call("is_valid_room_id", "old-rep")):
+			push_error("SELFTEST: v0241 NetClient.is_valid_room_id room guard failed")
+			ok = false
+		if str(nc53.call("normalize_map_id", "cloud_city")) != "bespin_sunset" or str(nc53.call("normalize_map_id", "asteroid_cove")) != "hoth_asteroids":
+			push_error("SELFTEST: v0241 NetClient.normalize_map_id legacy alias mapping failed")
+			ok = false
+	if str(st.get("DEFAULT_MP_SERVER_URL")) != "https://omega-squadrons-mp.omegasim.workers.dev":
+		push_error("SELFTEST: v0241 SquadronState.DEFAULT_MP_SERVER_URL mismatch")
+		ok = false
+	var mm53_scn := ResourceLoader.load("res://scenes/main_menu.tscn") as PackedScene
+	var mm53 := mm53_scn.instantiate() as Node3D
+	root.add_child(mm53)
+	for _mf53 in range(6):
+		await process_frame
+	mm53.call("_enter_mode_level_select", "multiplayer")
+	for _mf53b in range(4):
+		await process_frame
+	var mp_scr53 := mm53.find_child("MultiplayerServerScreen", true, false) as Control
+	var lvl_scr53 := mm53.find_child("LevelSelectScreen", true, false) as Control
+	var srv_row53 := mm53.find_child("CloudflareServersRow", true, false) as Control
+	if mp_scr53 == null or not mp_scr53.visible or (lvl_scr53 != null and lvl_scr53.visible):
+		push_error("SELFTEST: v0241 Multiplayer tile must open dedicated MultiplayerServerScreen (not 26-level picker)")
+		ok = false
+	if srv_row53 == null or srv_row53.get_child_count() != 2 or srv_row53.find_child("MpServerBtn_cw-main", false, false) == null or srv_row53.find_child("MpServerBtn_gcw-main", false, false) == null:
+		push_error("SELFTEST: v0241 MultiplayerServerScreen must show strictly the 2 Cloudflare servers (cw-main & gcw-main)")
+		ok = false
+	mm53.queue_free()
+	await process_frame
+
+	print("SELFTEST_STATUS: ok=%s (53/53, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=26, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, v0234FiresprayLiveriesAtAt20DegSideGunsExegolAllEraHDTheaterCards, v0235FourAAACockpitsDelta7FiresprayUWingArc170, v0236DynamicBlasterBoltIllumination, v0237HangarLaunchFadeToBlack, v0237SmoothHitReaction, v0240AllMapsAndAsteroidsGeonosisAAA, v0241Cloudflare2ServerMPAndILMOrbitalKit, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:

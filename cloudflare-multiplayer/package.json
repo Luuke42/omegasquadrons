@@ -1,0 +1,15 @@
+{
+  "name": "omega-squadrons-mp",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Free Cloudflare Workers + EU Durable Objects multiplayer backend for Omega Squadrons (exactly 2 dedicated 6v6 Starfighter Assault servers: cw-main and gcw-main).",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test": "node test_worker.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}
