@@ -254,17 +254,17 @@ void fragment() {
 		}
 	}
 
-	// Grazing Schlick Fresnel aerospace metallic rim + high-metallic shadow midtone lift
+	// Grazing Schlick Fresnel aerospace metallic rim + subtle dark-hull legibility (keeps BF2 shadow contrast crisp)
 	float ndv = clamp(abs(dot(NORMAL, VIEW)), 0.0, 1.0);
 	float smooth_m = clamp(1.0 - r_out, 0.0, 1.0);
-	float fres_m = pow(1.0 - ndv, 3.6) * (0.30 + 0.70 * smooth_m);
-	vec3 rim_tint = mix(vec3(0.80, 0.87, 0.96), max(col, vec3(0.30, 0.33, 0.38)), 0.45);
-	float rim_w = mix(mix(0.17, 0.052, rough_profile), 0.22, is_jedi_pbr);
-	rim_w = mix(rim_w, 0.24, chrome_mask);
+	float fres_m = pow(1.0 - ndv, 4.2) * (0.24 + 0.76 * smooth_m);
+	vec3 rim_tint = mix(vec3(0.74, 0.84, 0.96), max(col, vec3(0.24, 0.27, 0.32)), 0.45);
+	float rim_w = mix(mix(0.085, 0.028, rough_profile), 0.105, is_jedi_pbr);
+	rim_w = mix(rim_w, 0.12, chrome_mask);
 	float calm_dark = (1.0 - soot_mask * 0.85) * (1.0 - scorch_mask * 0.85);
-	float hemi_up = 0.45 + 0.55 * smoothstep(-0.45, 0.75, v_world_norm.y);
-	vec3 metal_midtone_lift = max(col, vec3(0.18, 0.21, 0.26)) * (0.048 * hemi_up * smoothstep(0.34, 0.92, m_out) * calm_dark);
-	vec3 anodized_rim_lift = vec3(0.15, 0.18, 0.23) * (dark_anodized * (0.08 + 0.28 * fres_m) * calm_dark);
+	float hemi_up = 0.35 + 0.65 * smoothstep(-0.45, 0.75, v_world_norm.y);
+	vec3 metal_midtone_lift = max(col, vec3(0.14, 0.16, 0.20)) * (0.016 * hemi_up * smoothstep(0.36, 0.92, m_out) * calm_dark);
+	vec3 anodized_rim_lift = vec3(0.11, 0.14, 0.18) * (dark_anodized * (0.04 + 0.18 * fres_m) * calm_dark);
 
 	// Optional cockpit canopy strut shadow & console bounce lighting
 	vec3 ck_em = vec3(0.0);

@@ -136,13 +136,13 @@ void fragment() {
 		}
 	}
 
-	// Grazing ILM warship rim + subtle dark-hull midtone legibility lift
+	// Grazing ILM warship rim (tight Fresnel so shadowed flanks retain BF2 deep-space chiaroscuro)
 	float ndv = clamp(abs(dot(NORMAL, VIEW)), 0.0, 1.0);
 	float ilm_smooth = clamp(1.0 - r_out, 0.0, 1.0);
-	float ilm_rim = pow(1.0 - ndv, 3.8) * (0.38 + 0.62 * ilm_smooth);
-	float hemi_up = 0.45 + 0.55 * smoothstep(-0.45, 0.75, v_world_norm.y);
-	vec3 mid_lift = max(col, vec3(0.18, 0.20, 0.24)) * (0.036 * hemi_up * (1.0 - scorch_mask * 0.85));
-	vec3 rim_em = (col * (ilm_rim * 0.14) + vec3(0.76, 0.88, 1.0) * (ilm_rim * 0.08) + mid_lift) * metal_strength;
+	float ilm_rim = pow(1.0 - ndv, 4.4) * (0.30 + 0.70 * ilm_smooth);
+	float hemi_up = 0.35 + 0.65 * smoothstep(-0.45, 0.75, v_world_norm.y);
+	vec3 mid_lift = max(col, vec3(0.12, 0.14, 0.18)) * (0.012 * hemi_up * (1.0 - scorch_mask * 0.85));
+	vec3 rim_em = (col * (ilm_rim * 0.065) + vec3(0.68, 0.82, 0.98) * (ilm_rim * 0.04) + mid_lift) * metal_strength;
 
 	vec3 base_em = vec3(0.0);
 	if (emission_energy > 0.001) {

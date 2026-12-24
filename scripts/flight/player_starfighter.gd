@@ -2757,10 +2757,17 @@ func _sync_curved_cockpit_glass(ck_root: Node3D) -> void:
 				var sc_c: Color = env.ambient_light_color
 				if env.sky != null and env.sky.sky_material is ShaderMaterial:
 					var sky_sm := env.sky.sky_material as ShaderMaterial
-					var hc_v: Variant = sky_sm.get_shader_parameter("horizon_col")
-					if hc_v is Color:
-						sc_c = (hc_v as Color).lerp(Color(0.49, 0.72, 0.92), 0.35)
-				if (sc_c.r + sc_c.g + sc_c.b) > 0.08:
+					var ab_v: Variant = sky_sm.get_shader_parameter("atmo_blend")
+					var ab_f: float = float(ab_v) if (ab_v is float or ab_v is int) else 1.0
+					if ab_f < 0.35:
+						var pb_v: Variant = sky_sm.get_shader_parameter("ibl_planet_bounce")
+						var pb_c: Color = (pb_v as Color) if (pb_v is Color) else Color(0.24, 0.34, 0.48)
+						sc_c = Color(0.025, 0.035, 0.055).lerp(pb_c * 0.22, 0.60)
+					else:
+						var hc_v: Variant = sky_sm.get_shader_parameter("horizon_col")
+						if hc_v is Color:
+							sc_c = (hc_v as Color).lerp(Color(0.49, 0.72, 0.92), 0.35)
+				if (sc_c.r + sc_c.g + sc_c.b) > 0.03:
 					_cached_sky_col = sc_c
 	var world_sun_dir := Vector3(0.45, 0.72, -0.52).normalized()
 	var sun_col_v := Color(1.0, 0.95, 0.86)

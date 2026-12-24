@@ -1802,7 +1802,8 @@ func _build_fondor(root: Node3D, vfx: SpaceVFX) -> void:
 
 	var isd_dock := ShipCatalog.instantiate_glb("res://assets/fotg/isd.glb", 780.0, 180.0)
 	isd_dock.position = Vector3(0.0, -10.0, 0.0)
-	CinemaFX._disable_shadow_recursive(isd_dock)
+	if CinemaFX.is_mobile_gfx():
+		CinemaFX._disable_shadow_recursive(isd_dock)
 	dock.add_child(isd_dock)
 	CollisionBaker.attach_mesh_colliders(dock, 2, false, 2.5)
 
@@ -2024,7 +2025,8 @@ func _build_geonosis_rings(root: Node3D, vfx: SpaceVFX, tumbling_asteroids: Arra
 		]:
 			var arch_rock := ShipCatalog.instantiate_glb(arch_path, float(a_info[1]), float(a_info[2]))
 			arch_rock.position = a_info[0] as Vector3
-			CinemaFX._disable_shadow_recursive(arch_rock)
+			if CinemaFX.is_mobile_gfx():
+				CinemaFX._disable_shadow_recursive(arch_rock)
 			root.add_child(arch_rock)
 			CollisionBaker.attach_mesh_colliders(arch_rock, 2, false, 3.0)
 

@@ -3,14 +3,14 @@ render_mode blend_mix, depth_draw_opaque, cull_disabled, specular_schlick_ggx;
 
 uniform sampler2D detail_albedo_tex : source_color, hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float has_detail_tex = 0.0;
-uniform float detail_tex_scale = 0.010;
-uniform float detail_tex_blend = 0.88;
+uniform float detail_tex_scale = 0.013;
+uniform float detail_tex_blend = 0.90;
 
-// Warm-neutral matte durasteel tint (preserves crisp greebles + bright Order42-style Death Star walls)
-uniform vec3 base_tint : source_color = vec3(0.84, 0.84, 0.82);
-uniform float brightness_gain = 1.02;
-uniform float base_metallic = 0.24;
-uniform float base_roughness = 0.78;
+// Clean 1977 ILM / Rogue Squadron III / Order42 cool-neutral styrene-steel plating
+uniform vec3 base_tint : source_color = vec3(0.68, 0.72, 0.78);
+uniform float brightness_gain = 0.96;
+uniform float base_metallic = 0.30;
+uniform float base_roughness = 0.54;
 
 uniform float deck_y = 118.0;
 uniform float trench_floor_y = 0.0;
@@ -80,40 +80,40 @@ void fragment() {
 	float groove = ds_panel_grid(tri_uv, p_tone);
 	float weather = (ds_fbm2(tri_uv * 0.06) - 0.5) * 0.06;
 
-	// Analytical contact AO + Meridian Trench vertical depth gradient (floor >= 0.72 preserves bright DS surface!)
+	// Analytical contact AO + Meridian Trench vertical canyon depth gradient (deep dark floor, bright rim)
 	float vert_face = 1.0 - aw.y;
-	float deck_ao = 1.0 - vert_face * (1.0 - smoothstep(0.0, 3.2, abs(w_pos.y - deck_y))) * 0.28;
-	float wall_prox = 1.0 - smoothstep(0.0, 8.0, abs(abs(w_pos.x) - trench_half_w));
-	float trench_corner_ao = 1.0 - (1.0 - smoothstep(0.0, 5.6, abs(w_pos.y - trench_floor_y))) * wall_prox * 0.34;
-	float depth_hi = max(trench_floor_y + 8.0, deck_y - 4.0);
-	float trench_depth = mix(0.72, 1.0, smoothstep(trench_floor_y, depth_hi, w_pos.y));
+	float deck_ao = 1.0 - vert_face * (1.0 - smoothstep(0.0, 4.0, abs(w_pos.y - deck_y))) * 0.34;
+	float wall_prox = 1.0 - smoothstep(0.0, 10.0, abs(abs(w_pos.x) - trench_half_w));
+	float trench_corner_ao = 1.0 - (1.0 - smoothstep(0.0, 7.5, abs(w_pos.y - trench_floor_y))) * wall_prox * 0.48;
+	float depth_hi = max(trench_floor_y + 12.0, deck_y - 4.0);
+	float trench_depth = mix(0.56, 1.0, smoothstep(trench_floor_y, depth_hi, w_pos.y));
 
 	vec3 col = base_tint * brightness_gain;
 	if (has_detail_tex > 0.5) {
 		vec3 det_t = texture(detail_albedo_tex, tri_uv * detail_tex_scale).rgb;
 		float det_l = dot(det_t, vec3(0.299, 0.587, 0.114));
-		vec3 det_warm = mix(vec3(det_l), det_t, 0.35) * vec3(1.02, 1.00, 0.96);
-		col = mix(col, col * clamp(det_warm * 1.48, vec3(0.28), vec3(1.18)), detail_tex_blend);
+		vec3 det_cool = mix(vec3(det_l), det_t, 0.20) * vec3(0.96, 1.00, 1.04);
+		col = mix(col, col * clamp(det_cool * 1.44, vec3(0.24), vec3(1.12)), detail_tex_blend);
 	}
-	col *= (1.0 + p_tone + weather - groove * 0.36) * deck_ao * trench_corner_ao * trench_depth;
+	col *= (1.0 + p_tone * 1.35 + weather - groove * 0.48) * deck_ao * trench_corner_ao * trench_depth;
 
-	// Per-plate roughness variation (7.0m cells)
+	// Per-plate roughness variation (7.0m cells) for grazing steel specular glint
 	float r_var = ds_hash2(floor(tri_uv / 7.0));
-	float r_out = clamp(base_roughness + (r_var - 0.5) * 0.14 + groove * 0.08, 0.42, 0.92);
+	float r_out = clamp(base_roughness + (r_var - 0.5) * 0.20 + groove * 0.16, 0.34, 0.82);
 
-	// Vertical-face ONLY recessed warm-tungsten & cool-cyan Imperial control-room micro-window clusters
+	// Vertical-face ONLY recessed Imperial control-room viewing slits (sparse & sleek, upper trench walls)
 	vec3 win_em = vec3(0.0);
-	if (allow_micro_windows > 0.5 && aw.y < 0.22) {
+	if (allow_micro_windows > 0.5 && aw.y < 0.22 && w_pos.y > 26.0) {
 		vec2 w_uv = (aw.x >= aw.z) ? w_pos.zy : w_pos.xy;
-		vec2 block_cell = floor(w_uv / vec2(18.0, 10.5));
+		vec2 block_cell = floor(w_uv / vec2(26.0, 14.0));
 		float bh = ds_hash2(block_cell + vec2(31.7, 13.9));
-		if (bh > 0.80) {
-			vec2 sub = fract(w_uv / vec2(1.8, 2.1));
-			float win_lit = step(0.32, sub.x) * step(sub.x, 0.78) * step(0.36, sub.y) * step(sub.y, 0.68);
-			float sub_on = step(0.42, ds_hash2(floor(w_uv / vec2(1.8, 2.1))));
-			vec3 win_tint = bh > 0.93 ? vec3(0.55, 0.88, 1.15) : vec3(1.15, 0.98, 0.72);
-			float win_dist_fade = 1.0 - smoothstep(1400.0, 3800.0, length(VERTEX));
-			win_em = win_tint * (win_lit * sub_on * 0.68 * win_dist_fade);
+		if (bh > 0.91) {
+			vec2 sub = fract(w_uv / vec2(2.6, 2.4));
+			float win_lit = step(0.26, sub.x) * step(sub.x, 0.74) * step(0.42, sub.y) * step(sub.y, 0.58);
+			float sub_on = step(0.54, ds_hash2(floor(w_uv / vec2(2.6, 2.4))));
+			vec3 win_tint = bh > 0.96 ? vec3(0.60, 0.88, 1.12) : vec3(1.12, 0.98, 0.78);
+			float win_dist_fade = 1.0 - smoothstep(1100.0, 2800.0, length(VERTEX));
+			win_em = win_tint * (win_lit * sub_on * 0.42 * win_dist_fade);
 		}
 	}
 
@@ -136,7 +136,7 @@ void fragment() {
 	ALBEDO = col;
 	METALLIC = base_metallic;
 	ROUGHNESS = r_out;
-	SPECULAR = 0.45;
-	AO = clamp(deck_ao * trench_corner_ao, 0.35, 1.0);
+	SPECULAR = 0.58;
+	AO = clamp(deck_ao * trench_corner_ao, 0.28, 1.0);
 	EMISSION = win_em;
 }

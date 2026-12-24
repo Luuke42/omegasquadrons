@@ -802,7 +802,7 @@ func _ready() -> void:
 		_vfx.connect("ai_ion_disabled", _on_ai_ion_disabled)
 	if _player != null and _player.has_signal("ion_stunned"):
 		_player.connect("ion_stunned", _on_player_ion_stunned)
-	if tid_m in ["umbara", "kamino", "death_star", "hoth_asteroids", "sullust", "exegol"]:
+	if tid_m in ["umbara", "kamino", "sullust", "exegol"]:
 		_player.set_headlights_enabled(true, true)
 		if _player2 != null:
 			_player2.set_headlights_enabled(true, true)
@@ -1352,12 +1352,12 @@ func _build_theater_world() -> void:
 			var cor_armada: Array = [
 				["res://assets/fotg/venator.glb", 780.0, 156.0, Vector3(640.0, -110.0, 120.0), Vector3(0.0, 0.0, 8.0), true],
 				["res://assets/fotg/venator.glb", 800.0, 166.0, Vector3(-420.0, -210.0, 480.0), Vector3(0.0, 0.0, -10.0), true],
-				["res://assets/fotg/lucrehulk.glb", 1080.0, -32.0, Vector3(1060.0, 140.0, -1120.0), Vector3(0.0, 0.0, 0.0), false],
+				["res://assets/fotg/lucrehulk.glb", 1080.0, -32.0, Vector3(1060.0, 140.0, -1120.0), Vector3(0.0, 0.0, 0.0), true],
 				["res://assets/fotg/lucrehulk.glb", 1120.0, 28.0, Vector3(-1020.0, 320.0, -2060.0), Vector3(0.0, 0.0, 0.0), false],
 				["res://assets/fotg/munificent.glb", 620.0, -56.0, Vector3(-1580.0, 420.0, -1060.0), Vector3(0.0, 0.0, 0.0), false],
 				["res://assets/fotg/munificent.glb", 600.0, -44.0, Vector3(-2360.0, 460.0, -1840.0), Vector3(0.0, 0.0, 0.0), false],
 				["res://assets/og/recusant.glb", 620.0, 116.0, Vector3(1280.0, 510.0, -2220.0), Vector3(0.0, 0.0, 0.0), false],
-				["res://assets/env/cis_missile_frigate_aaa.glb", 540.0, -36.0, Vector3(1480.0, 320.0, -120.0), Vector3(0.0, 0.0, 0.0), false],
+				["res://assets/env/cis_missile_frigate_aaa.glb", 540.0, -36.0, Vector3(1480.0, 320.0, -120.0), Vector3(0.0, 0.0, 0.0), true],
 				["res://assets/fotg/dreadnaught.glb", 580.0, 24.0, Vector3(-2240.0, 480.0, -340.0), Vector3(0.0, 0.0, 0.0), false],
 				["res://assets/fotg/venator.glb", 760.0, 132.0, Vector3(180.0, 620.0, -2400.0), Vector3(0.0, 0.0, 0.0), false],
 				["res://assets/og/acclamator.glb", 600.0, 154.0, Vector3(-1140.0, -390.0, -980.0), Vector3(0.0, 0.0, 0.0), true],
@@ -1461,7 +1461,8 @@ func _build_theater_world() -> void:
 				if ResourceLoader.exists(str(reb_esc[0])):
 					var re_ship := ShipCatalog.instantiate_glb(str(reb_esc[0]), float(reb_esc[1]), float(reb_esc[3]))
 					re_ship.position = reb_esc[2] as Vector3
-					CinemaFX._disable_shadow_recursive(re_ship)
+					if CinemaFX.is_mobile_gfx():
+						CinemaFX._disable_shadow_recursive(re_ship)
 					add_child(re_ship)
 			# Iconic Endor Sanctuary Moon -> Death Star II Cyan Planetary Shield Projector Beam!
 			var sh_beam_sh := Shader.new()
@@ -2670,9 +2671,12 @@ func _build_theater_world() -> void:
 				_vfx.spawn_explosion(Vector3(ev2.x, _sample_geonosis_canyon_y(ev2.x, ev2.y) + 2.5, ev2.y), 3.4, Color(1.0, 0.52, 0.14))
 		"death_star":
 			# Photorealistic AI Yavin Prime + Yavin IV moon render in the skybox above a sprawling ILM-lit trench canyon.
+			var ds_dbl_shd: bool = not CinemaFX.is_mobile_gfx()
 			for i in range(-2, 11):
 				var tr := ShipCatalog.instantiate_glb("res://assets/og/ds_trench01.glb", 380.0, 0.0)
 				tr.position = Vector3(0.0, 56.0, 380.0 - float(i) * 345.0)
+				if ds_dbl_shd:
+					_set_shadow_mode_recursive(tr, GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED)
 				add_child(tr)
 			for row in range(-1, 9):
 				var rz := 260.0 - float(row) * 355.0
@@ -2681,6 +2685,8 @@ func _build_theater_world() -> void:
 					var rot_idx: int = absi((row * 3 + int(lane_x / 365.0)) % 3) + 1
 					var plate := ShipCatalog.instantiate_glb("res://assets/og/ds_trench01.glb", 380.0, float(rot_idx) * 90.0)
 					plate.position = Vector3(lane_x, 68.0, rz)
+					if ds_dbl_shd and absf(lane_x) <= 730.0:
+						_set_shadow_mode_recursive(plate, GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED)
 					add_child(plate)
 			_build_death_star_trench_greebles()
 			_build_death_star_horizon_shell()
@@ -3370,14 +3376,20 @@ func _build_mandalore_sundari() -> void:
 		1661
 	))
 
+func _set_shadow_mode_recursive(node: Node, mode: GeometryInstance3D.ShadowCastingSetting) -> void:
+	if node is GeometryInstance3D:
+		(node as GeometryInstance3D).cast_shadow = mode
+	for ch in node.get_children():
+		_set_shadow_mode_recursive(ch, mode)
+
 func _build_death_star_horizon_shell() -> void:
 	var base_mat: Material = ShipCatalog.get_ds_trench_mat()
 	var shell_mat: Material = base_mat.duplicate() as Material
 	if shell_mat is StandardMaterial3D:
 		var sm_std: StandardMaterial3D = shell_mat as StandardMaterial3D
 		sm_std.cull_mode = BaseMaterial3D.CULL_DISABLED
-		# Keep Order42-bright warm-neutral sunlit battleship grey (v0.17.7 user constraint).
-		sm_std.albedo_color = Color(0.84, 0.85, 0.84)
+		# Clean 1977 ILM / Rogue Squadron III / Order42 cool-neutral battleship steel
+		sm_std.albedo_color = Color(0.84, 0.88, 0.93)
 	elif shell_mat is ShaderMaterial:
 		var sm_sh: ShaderMaterial = shell_mat as ShaderMaterial
 		if sm_sh.shader != null:
@@ -3386,7 +3398,7 @@ func _build_death_star_horizon_shell() -> void:
 				if u_any is Dictionary:
 					var uname: String = str((u_any as Dictionary).get("name", ""))
 					if uname == "base_tint" or uname == "albedo_tint" or uname == "hull_tint" or uname == "albedo_col":
-						sm_sh.set_shader_parameter(uname, Color(0.84, 0.85, 0.84))
+						sm_sh.set_shader_parameter(uname, Color(0.84, 0.88, 0.93))
 
 	# 1. Solid trench sub-floor slab sealing underside against space/void
 	var sub_floor := MeshInstance3D.new()
@@ -3395,7 +3407,7 @@ func _build_death_star_horizon_shell() -> void:
 	sf_box.size = Vector3(170.0, 18.0, 5200.0)
 	sub_floor.mesh = sf_box
 	sub_floor.position = Vector3(0.0, -22.0, -900.0)
-	sub_floor.material_override = base_mat
+	sub_floor.material_override = ShipCatalog.get_ds_trench_shader_mat()
 	sub_floor.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(sub_floor)
 
@@ -3470,7 +3482,7 @@ func _build_death_star_horizon_shell() -> void:
 	add_child(htow_mmi)
 
 func _build_death_star_trench_greebles() -> void:
-	var trench_mat: Material = ShipCatalog.get_ds_trench_mat()
+	var trench_mat: Material = ShipCatalog.get_ds_trench_shader_mat()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1977
 
@@ -3572,7 +3584,7 @@ func _build_death_star_trench_greebles() -> void:
 		var side := -1.0 if (i % 2 == 0) else 1.0
 		var px := side * rng.randf_range(68.0, 118.0)
 		var pz := 390.0 - float(i) * 136.0 + rng.randf_range(-18.0, 18.0)
-		tower_specs.append({"pos": Vector3(px, 128.0, pz), "h": 34.0, "yaw": -90.0 * side, "shadow": (not is_mob_ds) and i < 6})
+		tower_specs.append({"pos": Vector3(px, 128.0, pz), "h": 34.0, "yaw": -90.0 * side, "shadow": not is_mob_ds})
 	# 6 outer surface deck towers across flanking Death Star plateaus
 	var outer_pts: Array = [
 		Vector3(-240.0, 136.0, 140.0),
@@ -5343,7 +5355,7 @@ func _build_hoth_asteroids_world() -> void:
 		var rock := ShipCatalog.instantiate_glb(rock_glbs[kind], ext, rng.randf() * 360.0)
 		rock.position = pos
 		rock.rotation_degrees = Vector3(rng.randf() * 360.0, rng.randf() * 360.0, rng.randf() * 360.0)
-		if is_mob_ha or i >= 16:
+		if is_mob_ha or i >= 36:
 			CinemaFX._disable_shadow_recursive(rock)
 		add_child(rock)
 		var r_sb := AnimatableBody3D.new()

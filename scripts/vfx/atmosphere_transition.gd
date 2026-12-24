@@ -374,7 +374,8 @@ func _apply_altitude(delta: float, instant: bool) -> void:
 		_sky_mat.set_shader_parameter("planet_alpha", p_alpha)
 		_sky_mat.set_shader_parameter("cloud_veil", _cloud_passage * 0.24)
 		_sky_mat.set_shader_parameter("planet_shield_strength", _shield_val * shield_alt_fade)
-		_sky_mat.set_shader_parameter("ibl_intensity", lerpf(1.0, 0.35, atmo_blend))
+		var orb_ibl: float = float(_profile.get("ibl_intensity", 0.58))
+		_sky_mat.set_shader_parameter("ibl_intensity", lerpf(orb_ibl, 0.35, atmo_blend))
 
 	var has_orbital_scene: bool = (_orbital_root != null and is_instance_valid(_orbital_root) and _orbital_root.get_child_count() > 0)
 	if _surface_root != null and is_instance_valid(_surface_root):
@@ -423,11 +424,15 @@ func _apply_altitude(delta: float, instant: bool) -> void:
 	if _world_env != null and _world_env.environment != null:
 		var env := _world_env.environment
 		var surf_amb: float = float(_profile.get("surf_amb", 0.30))
-		var orb_amb: float = float(_profile.get("orb_amb", 0.24))
+		var orb_amb: float = float(_profile.get("orb_amb", 0.036))
 		env.ambient_light_energy = lerpf(orb_amb, surf_amb, atmo_blend)
+		env.ambient_light_sky_contribution = lerpf(0.82, 1.0, atmo_blend)
 		var surf_exp: float = float(_profile.get("surf_exp", 0.90))
-		var orb_exp: float = float(_profile.get("orb_exp", 1.02))
+		var orb_exp: float = float(_profile.get("orb_exp", 0.94))
 		env.tonemap_exposure = lerpf(orb_exp, surf_exp, atmo_blend)
+		if not SquadronState.is_mobile_mode():
+			env.ssil_intensity = lerpf(0.28, 0.78, atmo_blend)
+			env.ssao_intensity = lerpf(1.78, 1.60, atmo_blend)
 
 		var fog_on: bool = atmo_blend > 0.14 or _cloud_passage > 0.05
 		env.fog_enabled = fog_on
@@ -472,6 +477,10 @@ func _apply_altitude(delta: float, instant: bool) -> void:
 		var o_rot: Vector3 = _profile.get("orb_sun_rot", Vector3(-24.0, -48.0, 0.0)) as Vector3
 		var s_rot: Vector3 = _profile.get("surf_sun_rot", Vector3(-32.0, -42.0, 0.0)) as Vector3
 		_key_sun.rotation_degrees = o_rot.lerp(s_rot, atmo_blend)
+		if not SquadronState.is_mobile_mode():
+			_key_sun.shadow_blur = lerpf(0.34, 1.10, atmo_blend)
+			_key_sun.directional_shadow_max_distance = lerpf(2400.0, 1600.0, atmo_blend)
+			_key_sun.shadow_normal_bias = lerpf(0.95, 1.40, atmo_blend)
 
 	if _fill != null:
 		var of_col: Color = _profile.get("orb_fill_col", Color(0.32, 0.78, 1.0)) as Color
@@ -488,7 +497,7 @@ func _apply_altitude(delta: float, instant: bool) -> void:
 		var or_col: Color = _profile.get("orb_rim_col", Color(0.76, 0.88, 1.0)) as Color
 		var sr_col: Color = _profile.get("surf_rim_col", Color(0.84, 0.90, 1.0)) as Color
 		_rim.light_color = or_col.lerp(sr_col, atmo_blend)
-		_rim.light_energy = lerpf(float(_profile.get("orb_rim_e", 0.54)), float(_profile.get("surf_rim_e", 0.44)), atmo_blend)
+		_rim.light_energy = lerpf(float(_profile.get("orb_rim_e", 0.24)), float(_profile.get("surf_rim_e", 0.44)), atmo_blend)
 		var o_sr: Vector3 = _profile.get("orb_sun_rot", Vector3(-24.0, -48.0, 0.0)) as Vector3
 		var s_sr: Vector3 = _profile.get("surf_sun_rot", Vector3(-32.0, -42.0, 0.0)) as Vector3
 		var o_rim_def := Vector3(-18.0, wrapf(o_sr.y + 150.0, -180.0, 180.0), 0.0)

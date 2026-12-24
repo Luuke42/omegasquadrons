@@ -552,20 +552,19 @@ void sky() {
 			vec3 key_spec = space_sun_col * pow(max(dot(d, s_dir_n), 0.0), 20.0) * 1.65;
 			final_col += (vec3(0.18, 0.21, 0.26) + studio_ov + side_fill + floor_bounce + key_spec) * ibl_intensity;
 		} else if (atmo_blend < 0.45) {
+			// True vacuum-space chiaroscuro IBL: deep space floor + directional planet albedo bounce + crisp solar spec glint
 			float orb_w = (1.0 - smoothstep(0.0, 0.45, atmo_blend)) * ibl_intensity;
 			vec3 p_dir_n = normalize(planet_dir);
-			float hemi_p = clamp(dot(d, p_dir_n) * 0.5 + 0.5, 0.0, 1.0);
+			float hemi_p = max(dot(d, p_dir_n), 0.0);
 			float sd_key = max(dot(d, s_dir_n), 0.0);
-			float sd_rim = max(dot(d, normalize(-s_dir_n + vec3(0.0, 0.35, 0.0))), 0.0);
-			vec3 galactic_fill = vec3(0.08, 0.10, 0.15);
-			vec3 p_col = max(ibl_planet_bounce, planet_atmo_col * 0.82);
-			vec3 planet_lobe = p_col * pow(hemi_p, 1.35) * 0.58;
-			vec3 under_lobe = ibl_under_col * smoothstep(0.0, 0.75, -d.y) * 0.42;
-			float eq_band = exp(-abs(d.y) * 3.8);
-			vec3 studio_band = mix(vec3(0.55, 0.66, 0.82), p_col * 1.15, hemi_p) * eq_band * 0.36;
-			vec3 sun_lobe = space_sun_col * (pow(sd_key, 3.5) * 0.65 + pow(sd_key, 28.0) * 2.40);
-			vec3 rim_lobe = vec3(0.48, 0.60, 0.82) * pow(sd_rim, 3.0) * 0.42;
-			final_col += (galactic_fill + planet_lobe + under_lobe + studio_band + sun_lobe + rim_lobe) * orb_w;
+			float sd_rim = max(dot(d, normalize(-s_dir_n + vec3(0.0, 0.25, 0.0))), 0.0);
+			vec3 galactic_fill = vec3(0.012, 0.016, 0.026);
+			vec3 p_col = mix(planet_atmo_col * 0.55, ibl_planet_bounce, 0.78);
+			vec3 planet_lobe = p_col * pow(hemi_p, 2.2) * 0.24;
+			vec3 under_lobe = ibl_under_col * smoothstep(0.15, 0.88, -d.y) * 0.16;
+			vec3 sun_lobe = space_sun_col * (pow(sd_key, 12.0) * 0.28 + pow(sd_key, 48.0) * 2.25);
+			vec3 rim_lobe = vec3(0.42, 0.56, 0.78) * pow(sd_rim, 7.0) * 0.14;
+			final_col += (galactic_fill + planet_lobe + under_lobe + sun_lobe + rim_lobe) * orb_w;
 		} else {
 			float atmo_w = smoothstep(0.45, 0.85, atmo_blend) * max(0.35, ibl_intensity);
 			vec3 sd_atmo = normalize(sun_dir);
@@ -2947,25 +2946,25 @@ func _build_profile(theater: String) -> Dictionary:
 		"deck_density": 0.78,
 		"mie_strength": 0.54,
 		"sky_gain": 0.88,
-		"orb_amb": 0.08,
+		"orb_amb": 0.036,
 		"surf_amb": 0.28,
-		"orb_exp": 0.99,
+		"orb_exp": 0.94,
 		"surf_exp": 0.90,
-		"orb_sun_col": Color(1.0, 0.93, 0.82),
+		"orb_sun_col": Color(0.99, 0.97, 0.92),
 		"surf_sun_col": Color(1.0, 0.94, 0.84),
-		"orb_sun_e": 3.05,
+		"orb_sun_e": 4.40,
 		"surf_sun_e": 2.55,
-		"orb_sun_rot": Vector3(-20.0, -52.0, 0.0),
+		"orb_sun_rot": Vector3(-24.0, -84.0, 0.0),
 		"surf_sun_rot": Vector3(-30.0, -44.0, 0.0),
-		"orb_fill_col": Color(0.36, 0.62, 0.86),
+		"orb_fill_col": Color(0.32, 0.60, 0.86),
 		"surf_fill_col": Color(0.36, 0.68, 0.88),
-		"orb_fill_e": 0.24,
+		"orb_fill_e": 0.36,
 		"surf_fill_e": 0.32,
-		"orb_fill_rot": Vector3(24.0, 128.0, 0.0),
+		"orb_fill_rot": Vector3(34.0, 160.0, 0.0),
 		"surf_fill_rot": Vector3(16.0, 134.0, 0.0),
-		"orb_rim_col": Color(0.76, 0.88, 1.0),
+		"orb_rim_col": Color(0.62, 0.82, 1.0),
 		"surf_rim_col": Color(0.84, 0.90, 1.0),
-		"orb_rim_e": 0.54,
+		"orb_rim_e": 0.22,
 		"surf_rim_e": 0.44,
 		"grade_bright": 0.99,
 		"grade_contrast": 1.09,
@@ -3025,86 +3024,107 @@ func _build_profile(theater: String) -> Dictionary:
 			d["planet_ang_rad"] = 1.24
 			d["planet_roll"] = -0.22
 			d["planet_gain"] = 1.22
-			d["planet_limb_gain"] = 0.78
-			d["planet_atmo_col"] = Color(0.32, 0.74, 1.0)
+			d["planet_limb_gain"] = 0.82
+			d["planet_atmo_col"] = Color(0.30, 0.74, 1.0)
 			d["planet_cloud_amt"] = 0.18
-			d["planet_night_city"] = 0.92
-			d["ibl_planet_bounce"] = Color(0.94, 0.58, 0.28)
-			d["ibl_under_col"] = Color(0.72, 0.42, 0.16)
-			d["nebula_a"] = Color(0.06, 0.15, 0.32)
-			d["nebula_b"] = Color(0.26, 0.12, 0.09)
-			d["haze_tint"] = Color(0.20, 0.12, 0.07)
-			d["orb_amb"] = 0.08
-			d["orb_exp"] = 0.97
+			d["planet_night_city"] = 0.94
+			d["ibl_planet_bounce"] = Color(1.0, 0.56, 0.22)
+			d["ibl_under_col"] = Color(0.72, 0.38, 0.14)
+			d["ibl_intensity"] = 0.62
+			d["nebula_a"] = Color(0.04, 0.11, 0.26)
+			d["nebula_b"] = Color(0.22, 0.09, 0.06)
+			d["haze_tint"] = Color(0.14, 0.08, 0.05)
+			d["nebula_strength"] = 0.48
+			d["orb_amb"] = 0.044
+			d["orb_exp"] = 0.94
 			d["grade_bright"] = 0.99
-			d["grade_contrast"] = 1.10
-			d["grade_sat"] = 1.08
-			d["orb_sun_col"] = Color(1.0, 0.92, 0.82)
-			d["orb_sun_e"] = 2.95
-			d["orb_sun_rot"] = Vector3(-28.0, -44.0, 0.0)
-			d["orb_fill_col"] = Color(0.86, 0.56, 0.30)
-			d["orb_fill_e"] = 0.32
-			d["orb_fill_rot"] = Vector3(36.0, 128.0, 0.0)
-			d["orb_rim_col"] = Color(0.76, 0.88, 1.0)
-			d["orb_rim_e"] = 0.54
+			d["grade_contrast"] = 1.15
+			d["grade_sat"] = 1.10
+			d["glow_hdr_threshold"] = 1.46
+			d["glow_intensity"] = 0.46
+			d["glow_strength"] = 0.90
+			d["glow_bloom"] = 0.065
+			d["orb_sun_col"] = Color(1.0, 0.96, 0.90)
+			d["orb_sun_e"] = 4.35
+			d["orb_sun_rot"] = Vector3(-28.0, -78.0, 0.0)
+			d["orb_fill_col"] = Color(1.0, 0.62, 0.28)
+			d["orb_fill_e"] = 0.64
+			d["orb_fill_rot"] = Vector3(51.0, 170.0, 0.0)
+			d["orb_rim_col"] = Color(0.46, 0.78, 1.0)
+			d["orb_rim_e"] = 0.28
+			d["orb_rim_rot"] = Vector3(-12.0, 108.0, 0.0)
 		"endor_executor":
 			d["tex"] = "res://assets/planets/endor_globe.jpg"
 			d["disc_r"] = 0.82
 			d["planet_dir"] = Vector3(0.30, -0.60, -0.74).normalized()
 			d["planet_ang_rad"] = 1.04
-			d["planet_gain"] = 1.16
-			d["planet_limb_gain"] = 0.86
-			d["planet_atmo_col"] = Color(0.24, 0.74, 1.0)
+			d["planet_gain"] = 1.18
+			d["planet_limb_gain"] = 0.88
+			d["planet_atmo_col"] = Color(0.24, 0.76, 1.0)
 			d["planet_cloud_amt"] = 0.42
-			d["ibl_planet_bounce"] = Color(0.38, 0.66, 0.48)
-			d["ibl_under_col"] = Color(0.16, 0.34, 0.22)
+			d["ibl_planet_bounce"] = Color(0.24, 0.68, 0.86)
+			d["ibl_under_col"] = Color(0.10, 0.32, 0.42)
+			d["ibl_intensity"] = 0.58
 			d["moon_tex"] = ""
-			d["nebula_a"] = Color(0.05, 0.16, 0.32)
-			d["nebula_b"] = Color(0.05, 0.22, 0.15)
-			d["nebula_strength"] = 0.58
-			d["orb_amb"] = 0.08
-			d["orb_exp"] = 0.96
-			d["grade_bright"] = 0.98
-			d["grade_contrast"] = 1.10
-			d["grade_sat"] = 1.06
-			d["orb_sun_col"] = Color(1.0, 0.95, 0.86)
-			d["orb_sun_e"] = 2.95
-			d["orb_sun_rot"] = Vector3(-14.0, 58.0, 0.0)
-			d["orb_fill_col"] = Color(0.34, 0.54, 0.44)
-			d["orb_fill_e"] = 0.26
-			d["orb_rim_col"] = Color(0.82, 0.92, 1.0)
-			d["orb_rim_e"] = 0.58
+			d["nebula_a"] = Color(0.03, 0.11, 0.24)
+			d["nebula_b"] = Color(0.04, 0.16, 0.12)
+			d["nebula_strength"] = 0.46
+			d["orb_amb"] = 0.038
+			d["orb_exp"] = 0.94
+			d["grade_bright"] = 0.99
+			d["grade_contrast"] = 1.15
+			d["grade_sat"] = 1.08
+			d["glow_hdr_threshold"] = 1.46
+			d["glow_intensity"] = 0.46
+			d["glow_strength"] = 0.90
+			d["glow_bloom"] = 0.065
+			d["orb_sun_col"] = Color(0.98, 0.97, 0.93)
+			d["orb_sun_e"] = 4.05
+			d["orb_sun_rot"] = Vector3(-22.0, -104.0, 0.0)
+			d["orb_fill_col"] = Color(0.24, 0.70, 0.88)
+			d["orb_fill_e"] = 0.50
+			d["orb_fill_rot"] = Vector3(37.0, 158.0, 0.0)
+			d["orb_rim_col"] = Color(0.56, 0.84, 1.0)
+			d["orb_rim_e"] = 0.22
+			d["orb_rim_rot"] = Vector3(-10.0, 74.0, 0.0)
 		"death_star":
 			d["tex"] = "res://assets/planets/yavin_prime_globe.jpg"
 			d["disc_r"] = 0.80
 			d["planet_dir"] = Vector3(0.42, 0.22, -0.88).normalized()
 			d["planet_ang_rad"] = 0.34
-			d["planet_gain"] = 0.72
-			d["planet_limb_gain"] = 0.56
+			d["planet_gain"] = 0.78
+			d["planet_limb_gain"] = 0.58
 			d["planet_cloud_amt"] = 0.10
 			d["planet_atmo_col"] = Color(0.95, 0.58, 0.26)
-			d["ibl_planet_bounce"] = Color(0.72, 0.60, 0.44)
-			d["ibl_under_col"] = Color(0.34, 0.36, 0.40)
+			d["ibl_planet_bounce"] = Color(0.32, 0.38, 0.48)
+			d["ibl_under_col"] = Color(0.08, 0.10, 0.14)
+			d["ibl_intensity"] = 0.58
 			d["moon_tex"] = "res://assets/planets/endor_globe.jpg"
 			d["moon_dir"] = Vector3(-0.44, 0.18, -0.88).normalized()
 			d["moon_ang_rad"] = 0.13
 			d["moon_disc_r"] = 0.82
 			d["moon_atmo_col"] = Color(0.32, 0.80, 0.92)
-			d["nebula_a"] = Color(0.06, 0.12, 0.26)
-			d["nebula_b"] = Color(0.22, 0.10, 0.12)
-			d["nebula_strength"] = 0.54
-			d["orb_amb"] = 0.075
-			d["orb_exp"] = 0.96
+			d["nebula_a"] = Color(0.03, 0.06, 0.14)
+			d["nebula_b"] = Color(0.10, 0.05, 0.07)
+			d["nebula_strength"] = 0.28
+			d["orb_amb"] = 0.052
+			d["orb_exp"] = 0.94
 			d["grade_bright"] = 0.99
-			d["grade_contrast"] = 1.11
-			d["grade_sat"] = 1.00
-			d["orb_sun_col"] = Color(1.0, 0.96, 0.90)
-			d["orb_sun_e"] = 2.65
-			d["orb_sun_rot"] = Vector3(-26.0, 62.0, 0.0)
-			d["orb_fill_col"] = Color(0.40, 0.46, 0.58)
-			d["orb_fill_e"] = 0.20
-			d["orb_rim_col"] = Color(0.84, 0.90, 1.0)
-			d["orb_rim_e"] = 0.58
+			d["grade_contrast"] = 1.15
+			d["grade_sat"] = 1.03
+			d["glow_hdr_threshold"] = 1.44
+			d["glow_intensity"] = 0.48
+			d["glow_strength"] = 0.92
+			d["glow_bloom"] = 0.065
+			d["orb_sun_col"] = Color(0.95, 0.98, 1.0)
+			d["orb_sun_e"] = 3.65
+			d["orb_sun_rot"] = Vector3(-43.0, 116.0, 0.0)
+			d["orb_fill_col"] = Color(0.34, 0.44, 0.58)
+			d["orb_fill_e"] = 0.28
+			d["orb_fill_rot"] = Vector3(24.0, -64.0, 0.0)
+			d["orb_rim_col"] = Color(0.72, 0.82, 0.96)
+			d["orb_rim_e"] = 0.16
+			d["orb_rim_rot"] = Vector3(-16.0, -68.0, 0.0)
 		"naboo":
 			d["tex"] = "res://assets/planets/naboo_globe.jpg"
 			d["disc_r"] = 0.92
@@ -3112,22 +3132,30 @@ func _build_profile(theater: String) -> Dictionary:
 			d["planet_ang_rad"] = 0.94
 			d["planet_cloud_amt"] = 0.44
 			d["planet_atmo_col"] = Color(0.32, 0.78, 1.0)
-			d["ibl_planet_bounce"] = Color(0.36, 0.76, 0.74)
-			d["ibl_under_col"] = Color(0.18, 0.44, 0.46)
-			d["nebula_a"] = Color(0.05, 0.16, 0.32)
-			d["nebula_b"] = Color(0.14, 0.22, 0.18)
-			d["orb_amb"] = 0.08
-			d["orb_exp"] = 0.97
+			d["ibl_planet_bounce"] = Color(0.30, 0.74, 0.72)
+			d["ibl_under_col"] = Color(0.14, 0.40, 0.42)
+			d["ibl_intensity"] = 0.60
+			d["nebula_a"] = Color(0.03, 0.11, 0.24)
+			d["nebula_b"] = Color(0.09, 0.16, 0.14)
+			d["nebula_strength"] = 0.46
+			d["orb_amb"] = 0.036
+			d["orb_exp"] = 0.94
 			d["grade_bright"] = 0.99
-			d["grade_contrast"] = 1.10
-			d["grade_sat"] = 1.08
-			d["orb_sun_col"] = Color(1.0, 0.94, 0.82)
-			d["orb_sun_e"] = 2.95
-			d["orb_sun_rot"] = Vector3(-18.0, -56.0, 0.0)
-			d["orb_fill_col"] = Color(0.38, 0.64, 0.60)
-			d["orb_fill_e"] = 0.28
-			d["orb_rim_col"] = Color(1.0, 0.92, 0.72)
-			d["orb_rim_e"] = 0.55
+			d["grade_contrast"] = 1.15
+			d["grade_sat"] = 1.09
+			d["glow_hdr_threshold"] = 1.46
+			d["glow_intensity"] = 0.45
+			d["glow_strength"] = 0.89
+			d["glow_bloom"] = 0.065
+			d["orb_sun_col"] = Color(1.0, 0.96, 0.88)
+			d["orb_sun_e"] = 4.40
+			d["orb_sun_rot"] = Vector3(-24.0, -82.0, 0.0)
+			d["orb_fill_col"] = Color(0.28, 0.72, 0.68)
+			d["orb_fill_e"] = 0.40
+			d["orb_fill_rot"] = Vector3(26.0, -171.0, 0.0)
+			d["orb_rim_col"] = Color(0.96, 0.88, 0.68)
+			d["orb_rim_e"] = 0.22
+			d["orb_rim_rot"] = Vector3(-12.0, 96.0, 0.0)
 		"scarif":
 			d["tex"] = "res://assets/planets/scarif_globe.jpg"
 			d["disc_r"] = 0.85
@@ -3138,10 +3166,11 @@ func _build_profile(theater: String) -> Dictionary:
 			d["planet_cloud_amt"] = 0.44
 			d["planet_atmo_col"] = Color(0.20, 0.84, 1.0)
 			d["planet_shield"] = 1.0
-			d["ibl_planet_bounce"] = Color(0.30, 0.78, 0.84)
-			d["ibl_under_col"] = Color(0.16, 0.50, 0.58)
-			d["nebula_a"] = Color(0.04, 0.16, 0.32)
-			d["nebula_b"] = Color(0.08, 0.18, 0.24)
+			d["ibl_planet_bounce"] = Color(0.24, 0.78, 0.88)
+			d["ibl_under_col"] = Color(0.12, 0.46, 0.56)
+			d["ibl_intensity"] = 0.60
+			d["nebula_a"] = Color(0.03, 0.12, 0.24)
+			d["nebula_b"] = Color(0.06, 0.14, 0.20)
 			d["zenith_col"] = Color(0.03, 0.28, 0.80)
 			d["mid_col"] = Color(0.18, 0.58, 0.94)
 			d["horizon_col"] = Color(0.66, 0.88, 0.98)
@@ -3170,26 +3199,31 @@ func _build_profile(theater: String) -> Dictionary:
 			d["fog_sky_affect"] = 0.04
 			d["vol_fog_density"] = 0.00004
 			d["vol_fog_albedo"] = Color(0.40, 0.70, 0.86)
-			d["orb_amb"] = 0.08
+			d["orb_amb"] = 0.036
 			d["surf_amb"] = 0.22
-			d["orb_exp"] = 0.96
+			d["orb_exp"] = 0.94
 			d["surf_exp"] = 0.96
 			d["grade_bright"] = 0.99
-			d["grade_contrast"] = 1.14
+			d["grade_contrast"] = 1.15
 			d["grade_sat"] = 1.16
-			d["orb_sun_col"] = Color(1.0, 0.95, 0.86)
+			d["glow_hdr_threshold"] = 1.48
+			d["glow_intensity"] = 0.45
+			d["glow_strength"] = 0.88
+			d["glow_bloom"] = 0.06
+			d["orb_sun_col"] = Color(0.99, 0.97, 0.92)
 			d["surf_sun_col"] = Color(1.0, 0.96, 0.86)
-			d["orb_sun_e"] = 2.95
+			d["orb_sun_e"] = 4.45
 			d["surf_sun_e"] = 3.15
-			d["orb_sun_rot"] = Vector3(-24.0, -56.0, 0.0)
+			d["orb_sun_rot"] = Vector3(-26.0, -86.0, 0.0)
 			d["surf_sun_rot"] = Vector3(-32.0, -42.0, 0.0)
-			d["orb_fill_col"] = Color(0.30, 0.62, 0.76)
+			d["orb_fill_col"] = Color(0.22, 0.78, 0.92)
 			d["surf_fill_col"] = Color(0.30, 0.70, 0.86)
-			d["orb_fill_e"] = 0.26
+			d["orb_fill_e"] = 0.44
 			d["surf_fill_e"] = 0.34
-			d["orb_rim_col"] = Color(0.52, 0.90, 1.0)
+			d["orb_fill_rot"] = Vector3(59.0, 180.0, 0.0)
+			d["orb_rim_col"] = Color(0.48, 0.88, 1.0)
 			d["surf_rim_col"] = Color(0.66, 0.92, 1.0)
-			d["orb_rim_e"] = 0.56
+			d["orb_rim_e"] = 0.24
 			d["surf_rim_e"] = 0.46
 			d["atmo_moon_enabled"] = 1.0
 			d["atmo_moon_dir"] = Vector3(0.32, 0.36, -0.87).normalized()
@@ -3632,13 +3666,25 @@ func _build_profile(theater: String) -> Dictionary:
 			d["planet_gain"] = 1.18
 			d["planet_limb_gain"] = 0.22
 			d["planet_atmo_col"] = Color(0.32, 0.92, 0.74)
-			d["nebula_a"] = Color(0.04, 0.16, 0.24)
-			d["nebula_b"] = Color(0.08, 0.24, 0.18)
-			d["orb_amb"] = 0.075
-			d["orb_exp"] = 0.99
-			d["orb_sun_col"] = Color(0.96, 1.0, 0.92)
-			d["orb_sun_e"] = 4.15
-			d["orb_fill_e"] = 0.14
+			d["ibl_planet_bounce"] = Color(0.28, 0.78, 0.64)
+			d["ibl_under_col"] = Color(0.10, 0.32, 0.28)
+			d["ibl_intensity"] = 0.58
+			d["nebula_a"] = Color(0.03, 0.12, 0.18)
+			d["nebula_b"] = Color(0.06, 0.18, 0.14)
+			d["orb_amb"] = 0.034
+			d["orb_exp"] = 0.94
+			d["grade_contrast"] = 1.16
+			d["glow_hdr_threshold"] = 1.46
+			d["glow_intensity"] = 0.45
+			d["glow_strength"] = 0.89
+			d["orb_sun_col"] = Color(0.96, 1.0, 0.94)
+			d["orb_sun_e"] = 4.45
+			d["orb_sun_rot"] = Vector3(-24.0, -88.0, 0.0)
+			d["orb_fill_col"] = Color(0.28, 0.74, 0.60)
+			d["orb_fill_e"] = 0.34
+			d["orb_fill_rot"] = Vector3(20.0, 168.0, 0.0)
+			d["orb_rim_col"] = Color(0.56, 0.90, 0.80)
+			d["orb_rim_e"] = 0.22
 		"mandalore":
 			d["tex"] = "res://assets/planets/mandalore_globe.jpg"
 			d["disc_r"] = 0.80
@@ -3697,13 +3743,25 @@ func _build_profile(theater: String) -> Dictionary:
 			d["planet_ang_rad"] = 0.62
 			d["planet_gain"] = 1.16
 			d["planet_atmo_col"] = Color(0.88, 0.64, 0.34)
-			d["nebula_a"] = Color(0.08, 0.12, 0.22)
-			d["nebula_b"] = Color(0.22, 0.12, 0.08)
-			d["orb_amb"] = 0.075
-			d["orb_exp"] = 0.99
-			d["orb_sun_col"] = Color(1.0, 0.88, 0.72)
-			d["orb_sun_e"] = 4.15
-			d["orb_fill_e"] = 0.14
+			d["ibl_planet_bounce"] = Color(0.82, 0.56, 0.28)
+			d["ibl_under_col"] = Color(0.34, 0.22, 0.12)
+			d["ibl_intensity"] = 0.58
+			d["nebula_a"] = Color(0.05, 0.08, 0.16)
+			d["nebula_b"] = Color(0.16, 0.09, 0.06)
+			d["orb_amb"] = 0.034
+			d["orb_exp"] = 0.94
+			d["grade_contrast"] = 1.16
+			d["glow_hdr_threshold"] = 1.46
+			d["glow_intensity"] = 0.45
+			d["glow_strength"] = 0.89
+			d["orb_sun_col"] = Color(1.0, 0.92, 0.80)
+			d["orb_sun_e"] = 4.45
+			d["orb_sun_rot"] = Vector3(-24.0, -86.0, 0.0)
+			d["orb_fill_col"] = Color(0.84, 0.56, 0.28)
+			d["orb_fill_e"] = 0.34
+			d["orb_fill_rot"] = Vector3(22.0, 166.0, 0.0)
+			d["orb_rim_col"] = Color(0.96, 0.78, 0.54)
+			d["orb_rim_e"] = 0.22
 		"kamino":
 			d["tex"] = "res://assets/planets/kamino_globe.jpg"
 			d["disc_r"] = 0.86
@@ -3803,47 +3861,62 @@ func _build_profile(theater: String) -> Dictionary:
 			d["planet_gain"] = 1.12
 			d["planet_limb_gain"] = 0.64
 			d["planet_atmo_col"] = Color(0.95, 0.54, 0.30)
-			d["ibl_planet_bounce"] = Color(0.92, 0.50, 0.28)
-			d["ibl_under_col"] = Color(0.48, 0.22, 0.12)
-			d["nebula_a"] = Color(0.06, 0.11, 0.24)
-			d["nebula_b"] = Color(0.24, 0.10, 0.08)
-			d["orb_amb"] = 0.085
-			d["orb_exp"] = 0.97
+			d["ibl_planet_bounce"] = Color(0.90, 0.48, 0.26)
+			d["ibl_under_col"] = Color(0.42, 0.18, 0.10)
+			d["ibl_intensity"] = 0.58
+			d["nebula_a"] = Color(0.04, 0.08, 0.18)
+			d["nebula_b"] = Color(0.18, 0.08, 0.06)
+			d["nebula_strength"] = 0.46
+			d["orb_amb"] = 0.036
+			d["orb_exp"] = 0.94
 			d["grade_bright"] = 0.99
-			d["grade_contrast"] = 1.12
-			d["grade_sat"] = 1.06
-			d["orb_sun_col"] = Color(1.0, 0.92, 0.80)
-			d["orb_sun_e"] = 3.00
-			d["orb_sun_rot"] = Vector3(-22.0, -58.0, 0.0)
-			d["orb_fill_col"] = Color(0.76, 0.46, 0.30)
-			d["orb_fill_e"] = 0.26
-			d["orb_rim_col"] = Color(1.0, 0.76, 0.48)
-			d["orb_rim_e"] = 0.58
+			d["grade_contrast"] = 1.16
+			d["grade_sat"] = 1.07
+			d["glow_hdr_threshold"] = 1.46
+			d["glow_intensity"] = 0.45
+			d["glow_strength"] = 0.89
+			d["glow_bloom"] = 0.065
+			d["orb_sun_col"] = Color(1.0, 0.94, 0.84)
+			d["orb_sun_e"] = 4.40
+			d["orb_sun_rot"] = Vector3(-24.0, -88.0, 0.0)
+			d["orb_fill_col"] = Color(0.88, 0.46, 0.24)
+			d["orb_fill_e"] = 0.38
+			d["orb_fill_rot"] = Vector3(26.0, -164.0, 0.0)
+			d["orb_rim_col"] = Color(1.0, 0.74, 0.46)
+			d["orb_rim_e"] = 0.22
+			d["orb_rim_rot"] = Vector3(-12.0, 90.0, 0.0)
 		"hoth_asteroids":
 			d["tex"] = "res://assets/planets/hoth_globe.jpg"
 			d["disc_r"] = 0.78
 			d["planet_dir"] = Vector3(0.44, -0.22, -0.87).normalized()
 			d["planet_ang_rad"] = 0.46
-			d["planet_gain"] = 1.06
-			d["planet_limb_gain"] = 0.68
-			d["planet_atmo_col"] = Color(0.48, 0.82, 1.0)
-			d["ibl_planet_bounce"] = Color(0.56, 0.76, 0.96)
-			d["ibl_under_col"] = Color(0.14, 0.22, 0.36)
-			d["nebula_a"] = Color(0.05, 0.14, 0.30)
-			d["nebula_b"] = Color(0.09, 0.13, 0.26)
-			d["nebula_strength"] = 0.76
-			d["orb_amb"] = 0.085
-			d["orb_exp"] = 0.97
+			d["planet_gain"] = 1.08
+			d["planet_limb_gain"] = 0.72
+			d["planet_atmo_col"] = Color(0.44, 0.80, 1.0)
+			d["ibl_planet_bounce"] = Color(0.40, 0.68, 0.96)
+			d["ibl_under_col"] = Color(0.08, 0.16, 0.30)
+			d["ibl_intensity"] = 0.56
+			d["nebula_a"] = Color(0.03, 0.10, 0.22)
+			d["nebula_b"] = Color(0.06, 0.09, 0.18)
+			d["nebula_strength"] = 0.58
+			d["orb_amb"] = 0.036
+			d["orb_exp"] = 0.94
 			d["grade_bright"] = 0.99
-			d["grade_contrast"] = 1.14
+			d["grade_contrast"] = 1.16
 			d["grade_sat"] = 1.05
-			d["orb_sun_col"] = Color(0.94, 0.97, 1.0)
-			d["orb_sun_e"] = 3.05
-			d["orb_sun_rot"] = Vector3(-18.0, -64.0, 0.0)
-			d["orb_fill_col"] = Color(0.38, 0.64, 0.94)
-			d["orb_fill_e"] = 0.30
-			d["orb_rim_col"] = Color(0.72, 0.88, 1.0)
-			d["orb_rim_e"] = 0.68
+			d["glow_hdr_threshold"] = 1.44
+			d["glow_intensity"] = 0.46
+			d["glow_strength"] = 0.90
+			d["glow_bloom"] = 0.065
+			d["orb_sun_col"] = Color(0.95, 0.98, 1.0)
+			d["orb_sun_e"] = 4.10
+			d["orb_sun_rot"] = Vector3(-24.0, -96.0, 0.0)
+			d["orb_fill_col"] = Color(0.32, 0.62, 0.96)
+			d["orb_fill_e"] = 0.36
+			d["orb_fill_rot"] = Vector3(13.0, 153.0, 0.0)
+			d["orb_rim_col"] = Color(0.68, 0.86, 1.0)
+			d["orb_rim_e"] = 0.20
+			d["orb_rim_rot"] = Vector3(-12.0, 82.0, 0.0)
 		"jakku":
 			d["tex"] = "res://assets/planets/jakku_globe.jpg"
 			d["disc_r"] = 0.82
@@ -3901,22 +3974,29 @@ func _build_profile(theater: String) -> Dictionary:
 			d["planet_dir"] = Vector3(0.06, -0.68, -0.73).normalized()
 			d["planet_ang_rad"] = 0.72
 			d["planet_atmo_col"] = Color(0.38, 0.72, 0.98)
-			d["ibl_planet_bounce"] = Color(0.38, 0.66, 0.82)
-			d["ibl_under_col"] = Color(0.18, 0.28, 0.38)
-			d["nebula_a"] = Color(0.02, 0.07, 0.16)
-			d["nebula_b"] = Color(0.08, 0.06, 0.14)
-			d["orb_amb"] = 0.085
-			d["orb_exp"] = 0.97
+			d["ibl_planet_bounce"] = Color(0.34, 0.64, 0.84)
+			d["ibl_under_col"] = Color(0.14, 0.26, 0.36)
+			d["ibl_intensity"] = 0.58
+			d["nebula_a"] = Color(0.02, 0.06, 0.14)
+			d["nebula_b"] = Color(0.06, 0.05, 0.12)
+			d["orb_amb"] = 0.034
+			d["orb_exp"] = 0.94
 			d["grade_bright"] = 0.99
-			d["grade_contrast"] = 1.12
-			d["grade_sat"] = 1.05
-			d["orb_sun_col"] = Color(1.0, 0.95, 0.84)
-			d["orb_sun_e"] = 2.95
-			d["orb_sun_rot"] = Vector3(-16.0, -54.0, 0.0)
-			d["orb_fill_col"] = Color(0.34, 0.64, 0.78)
-			d["orb_fill_e"] = 0.26
-			d["orb_rim_col"] = Color(1.0, 0.84, 0.56)
-			d["orb_rim_e"] = 0.64
+			d["grade_contrast"] = 1.16
+			d["grade_sat"] = 1.06
+			d["glow_hdr_threshold"] = 1.46
+			d["glow_intensity"] = 0.46
+			d["glow_strength"] = 0.90
+			d["glow_bloom"] = 0.065
+			d["orb_sun_col"] = Color(1.0, 0.96, 0.88)
+			d["orb_sun_e"] = 4.50
+			d["orb_sun_rot"] = Vector3(-24.0, -84.0, 0.0)
+			d["orb_fill_col"] = Color(0.30, 0.64, 0.86)
+			d["orb_fill_e"] = 0.36
+			d["orb_fill_rot"] = Vector3(43.0, 175.0, 0.0)
+			d["orb_rim_col"] = Color(0.96, 0.80, 0.52)
+			d["orb_rim_e"] = 0.24
+			d["orb_rim_rot"] = Vector3(-12.0, 96.0, 0.0)
 		"fondor":
 			d["tex"] = "res://assets/planets/corellia_globe.jpg"
 			d["disc_r"] = 0.82
@@ -3924,44 +4004,58 @@ func _build_profile(theater: String) -> Dictionary:
 			d["planet_ang_rad"] = 0.56
 			d["planet_atmo_col"] = Color(0.42, 0.74, 0.98)
 			d["planet_night_city"] = 0.35
-			d["ibl_planet_bounce"] = Color(0.42, 0.56, 0.72)
-			d["ibl_under_col"] = Color(0.24, 0.28, 0.34)
-			d["nebula_a"] = Color(0.05, 0.08, 0.16)
-			d["nebula_b"] = Color(0.14, 0.08, 0.12)
-			d["orb_amb"] = 0.08
-			d["orb_exp"] = 0.96
-			d["grade_bright"] = 0.98
-			d["grade_contrast"] = 1.11
-			d["grade_sat"] = 1.05
-			d["orb_sun_col"] = Color(1.0, 0.92, 0.78)
-			d["orb_sun_e"] = 2.95
-			d["orb_sun_rot"] = Vector3(-18.0, 48.0, 0.0)
-			d["orb_fill_col"] = Color(0.36, 0.48, 0.64)
-			d["orb_fill_e"] = 0.26
-			d["orb_rim_col"] = Color(1.0, 0.76, 0.46)
-			d["orb_rim_e"] = 0.54
+			d["ibl_planet_bounce"] = Color(0.36, 0.56, 0.80)
+			d["ibl_under_col"] = Color(0.16, 0.24, 0.34)
+			d["ibl_intensity"] = 0.58
+			d["nebula_a"] = Color(0.03, 0.06, 0.14)
+			d["nebula_b"] = Color(0.10, 0.06, 0.10)
+			d["orb_amb"] = 0.034
+			d["orb_exp"] = 0.94
+			d["grade_bright"] = 0.99
+			d["grade_contrast"] = 1.16
+			d["grade_sat"] = 1.06
+			d["glow_hdr_threshold"] = 1.46
+			d["glow_intensity"] = 0.46
+			d["glow_strength"] = 0.90
+			d["glow_bloom"] = 0.065
+			d["orb_sun_col"] = Color(0.99, 0.95, 0.88)
+			d["orb_sun_e"] = 4.55
+			d["orb_sun_rot"] = Vector3(-24.0, 96.0, 0.0)
+			d["orb_fill_col"] = Color(0.32, 0.56, 0.84)
+			d["orb_fill_e"] = 0.38
+			d["orb_fill_rot"] = Vector3(22.0, 158.0, 0.0)
+			d["orb_rim_col"] = Color(1.0, 0.72, 0.40)
+			d["orb_rim_e"] = 0.24
+			d["orb_rim_rot"] = Vector3(-12.0, -84.0, 0.0)
 		"star_forge":
 			d["tex"] = "res://assets/planets/scarif_globe.jpg"
 			d["disc_r"] = 0.78
 			d["planet_dir"] = Vector3(-0.42, -0.34, -0.84).normalized()
 			d["planet_ang_rad"] = 0.52
 			d["planet_atmo_col"] = Color(0.28, 0.88, 0.56)
-			d["ibl_planet_bounce"] = Color(1.0, 0.56, 0.22)
-			d["ibl_under_col"] = Color(1.0, 0.42, 0.12)
-			d["nebula_a"] = Color(0.14, 0.04, 0.06)
-			d["nebula_b"] = Color(0.24, 0.10, 0.04)
-			d["orb_amb"] = 0.09
-			d["orb_exp"] = 0.97
+			d["ibl_planet_bounce"] = Color(1.0, 0.54, 0.20)
+			d["ibl_under_col"] = Color(0.86, 0.34, 0.10)
+			d["ibl_intensity"] = 0.62
+			d["nebula_a"] = Color(0.11, 0.03, 0.05)
+			d["nebula_b"] = Color(0.20, 0.08, 0.03)
+			d["orb_amb"] = 0.038
+			d["orb_exp"] = 0.94
 			d["grade_bright"] = 0.99
-			d["grade_contrast"] = 1.14
-			d["grade_sat"] = 1.08
-			d["orb_sun_col"] = Color(1.0, 0.78, 0.46)
-			d["orb_sun_e"] = 3.10
-			d["orb_sun_rot"] = Vector3(-12.0, -36.0, 0.0)
-			d["orb_fill_col"] = Color(1.0, 0.46, 0.18)
-			d["orb_fill_e"] = 0.28
-			d["orb_rim_col"] = Color(1.0, 0.68, 0.28)
-			d["orb_rim_e"] = 0.72
+			d["grade_contrast"] = 1.17
+			d["grade_sat"] = 1.09
+			d["glow_hdr_threshold"] = 1.44
+			d["glow_intensity"] = 0.48
+			d["glow_strength"] = 0.92
+			d["glow_bloom"] = 0.07
+			d["orb_sun_col"] = Color(1.0, 0.82, 0.52)
+			d["orb_sun_e"] = 4.70
+			d["orb_sun_rot"] = Vector3(-18.0, -76.0, 0.0)
+			d["orb_fill_col"] = Color(1.0, 0.44, 0.14)
+			d["orb_fill_e"] = 0.44
+			d["orb_fill_rot"] = Vector3(20.0, -153.0, 0.0)
+			d["orb_rim_col"] = Color(1.0, 0.64, 0.24)
+			d["orb_rim_e"] = 0.30
+			d["orb_rim_rot"] = Vector3(-12.0, 102.0, 0.0)
 		"geonosis_rings":
 			d["tex"] = "res://assets/planets/geonosis_globe.jpg"
 			d["disc_r"] = 0.50
@@ -3970,23 +4064,30 @@ func _build_profile(theater: String) -> Dictionary:
 			d["planet_limb_gain"] = 0.28
 			d["planet_cloud_amt"] = 0.08
 			d["planet_atmo_col"] = Color(0.98, 0.64, 0.30)
-			d["ibl_planet_bounce"] = Color(0.94, 0.56, 0.28)
-			d["ibl_under_col"] = Color(0.64, 0.34, 0.16)
-			d["nebula_a"] = Color(0.10, 0.06, 0.04)
-			d["nebula_b"] = Color(0.18, 0.10, 0.04)
-			d["nebula_strength"] = 0.68
-			d["orb_amb"] = 0.085
-			d["orb_exp"] = 0.97
+			d["ibl_planet_bounce"] = Color(0.92, 0.54, 0.26)
+			d["ibl_under_col"] = Color(0.56, 0.28, 0.12)
+			d["ibl_intensity"] = 0.58
+			d["nebula_a"] = Color(0.08, 0.05, 0.03)
+			d["nebula_b"] = Color(0.14, 0.08, 0.03)
+			d["nebula_strength"] = 0.56
+			d["orb_amb"] = 0.035
+			d["orb_exp"] = 0.94
 			d["grade_bright"] = 0.99
-			d["grade_contrast"] = 1.14
-			d["grade_sat"] = 1.06
-			d["orb_sun_col"] = Color(1.0, 0.88, 0.64)
-			d["orb_sun_e"] = 3.05
-			d["orb_sun_rot"] = Vector3(-20.0, 58.0, 0.0)
-			d["orb_fill_col"] = Color(0.94, 0.58, 0.28)
-			d["orb_fill_e"] = 0.28
-			d["orb_rim_col"] = Color(1.0, 0.80, 0.48)
-			d["orb_rim_e"] = 0.65
+			d["grade_contrast"] = 1.17
+			d["grade_sat"] = 1.07
+			d["glow_hdr_threshold"] = 1.46
+			d["glow_intensity"] = 0.46
+			d["glow_strength"] = 0.90
+			d["glow_bloom"] = 0.065
+			d["orb_sun_col"] = Color(1.0, 0.90, 0.70)
+			d["orb_sun_e"] = 4.50
+			d["orb_sun_rot"] = Vector3(-24.0, 94.0, 0.0)
+			d["orb_fill_col"] = Color(0.94, 0.52, 0.22)
+			d["orb_fill_e"] = 0.38
+			d["orb_fill_rot"] = Vector3(26.0, -162.0, 0.0)
+			d["orb_rim_col"] = Color(1.0, 0.76, 0.44)
+			d["orb_rim_e"] = 0.24
+			d["orb_rim_rot"] = Vector3(-12.0, -86.0, 0.0)
 		"mustafar":
 			d["tex"] = "res://assets/planets/sullust_globe.jpg"
 			d["disc_r"] = 0.82
@@ -4040,22 +4141,29 @@ func _build_profile(theater: String) -> Dictionary:
 			d["planet_ang_rad"] = 0.74
 			d["planet_atmo_col"] = Color(1.0, 0.42, 0.16)
 			d["planet_night_city"] = 0.82
-			d["ibl_planet_bounce"] = Color(0.95, 0.42, 0.18)
-			d["ibl_under_col"] = Color(0.92, 0.32, 0.10)
-			d["nebula_a"] = Color(0.14, 0.03, 0.04)
-			d["nebula_b"] = Color(0.20, 0.08, 0.04)
-			d["orb_amb"] = 0.085
-			d["orb_exp"] = 0.97
+			d["ibl_planet_bounce"] = Color(0.95, 0.40, 0.16)
+			d["ibl_under_col"] = Color(0.84, 0.28, 0.10)
+			d["ibl_intensity"] = 0.60
+			d["nebula_a"] = Color(0.10, 0.02, 0.03)
+			d["nebula_b"] = Color(0.16, 0.06, 0.03)
+			d["orb_amb"] = 0.036
+			d["orb_exp"] = 0.94
 			d["grade_bright"] = 0.99
-			d["grade_contrast"] = 1.14
-			d["grade_sat"] = 1.08
-			d["orb_sun_col"] = Color(1.0, 0.82, 0.58)
-			d["orb_sun_e"] = 3.05
-			d["orb_sun_rot"] = Vector3(-16.0, -48.0, 0.0)
-			d["orb_fill_col"] = Color(0.95, 0.38, 0.14)
-			d["orb_fill_e"] = 0.28
-			d["orb_rim_col"] = Color(1.0, 0.52, 0.24)
-			d["orb_rim_e"] = 0.68
+			d["grade_contrast"] = 1.17
+			d["grade_sat"] = 1.09
+			d["glow_hdr_threshold"] = 1.46
+			d["glow_intensity"] = 0.46
+			d["glow_strength"] = 0.90
+			d["glow_bloom"] = 0.065
+			d["orb_sun_col"] = Color(1.0, 0.86, 0.64)
+			d["orb_sun_e"] = 4.50
+			d["orb_sun_rot"] = Vector3(-22.0, -80.0, 0.0)
+			d["orb_fill_col"] = Color(0.98, 0.38, 0.14)
+			d["orb_fill_e"] = 0.46
+			d["orb_fill_rot"] = Vector3(27.0, 168.0, 0.0)
+			d["orb_rim_col"] = Color(1.0, 0.52, 0.22)
+			d["orb_rim_e"] = 0.26
+			d["orb_rim_rot"] = Vector3(-12.0, 100.0, 0.0)
 		"starkiller_base":
 			d["tex"] = ""
 			d["disc_r"] = 0.82
@@ -4108,35 +4216,43 @@ func _build_profile(theater: String) -> Dictionary:
 			d["surf_fill_e"] = 0.38
 			d["surf_rim_col"] = Color(1.0, 0.26, 0.14)
 			d["surf_rim_e"] = 0.56
-			d["orb_amb"] = 0.085
-			d["orb_exp"] = 0.98
+			d["orb_amb"] = 0.036
+			d["orb_exp"] = 0.94
 			d["orb_sun_col"] = Color(1.0, 0.90, 0.84)
-			d["orb_sun_e"] = 2.95
-			d["orb_sun_rot"] = Vector3(-18.0, -62.0, 0.0)
-			d["orb_fill_col"] = Color(1.0, 0.24, 0.18)
-			d["orb_fill_e"] = 0.24
+			d["orb_sun_e"] = 4.35
+			d["orb_sun_rot"] = Vector3(-22.0, -84.0, 0.0)
+			d["orb_fill_col"] = Color(1.0, 0.28, 0.18)
+			d["orb_fill_e"] = 0.32
+			d["orb_rim_e"] = 0.22
 		"supremacy_dqar":
 			d["tex"] = "res://assets/planets/endor_globe.jpg"
 			d["disc_r"] = 0.82
 			d["planet_dir"] = Vector3(-0.34, -0.44, -0.83).normalized()
 			d["planet_ang_rad"] = 0.82
 			d["planet_atmo_col"] = Color(0.38, 0.82, 0.64)
-			d["ibl_planet_bounce"] = Color(0.38, 0.64, 0.52)
-			d["ibl_under_col"] = Color(0.14, 0.24, 0.22)
-			d["nebula_a"] = Color(0.03, 0.06, 0.14)
-			d["nebula_b"] = Color(0.10, 0.04, 0.14)
-			d["orb_amb"] = 0.085
-			d["orb_exp"] = 0.98
+			d["ibl_planet_bounce"] = Color(0.30, 0.64, 0.54)
+			d["ibl_under_col"] = Color(0.10, 0.22, 0.20)
+			d["ibl_intensity"] = 0.56
+			d["nebula_a"] = Color(0.02, 0.05, 0.12)
+			d["nebula_b"] = Color(0.08, 0.03, 0.11)
+			d["orb_amb"] = 0.034
+			d["orb_exp"] = 0.94
 			d["grade_bright"] = 0.99
-			d["grade_contrast"] = 1.10
-			d["grade_sat"] = 1.05
-			d["orb_sun_col"] = Color(0.96, 0.97, 1.0)
-			d["orb_sun_e"] = 2.90
-			d["orb_sun_rot"] = Vector3(-16.0, 56.0, 0.0)
-			d["orb_fill_col"] = Color(0.34, 0.48, 0.68)
-			d["orb_fill_e"] = 0.28
-			d["orb_rim_col"] = Color(0.70, 0.84, 1.0)
-			d["orb_rim_e"] = 0.62
+			d["grade_contrast"] = 1.16
+			d["grade_sat"] = 1.06
+			d["glow_hdr_threshold"] = 1.46
+			d["glow_intensity"] = 0.46
+			d["glow_strength"] = 0.90
+			d["glow_bloom"] = 0.065
+			d["orb_sun_col"] = Color(0.96, 0.98, 1.0)
+			d["orb_sun_e"] = 4.40
+			d["orb_sun_rot"] = Vector3(-22.0, 92.0, 0.0)
+			d["orb_fill_col"] = Color(0.28, 0.64, 0.56)
+			d["orb_fill_e"] = 0.34
+			d["orb_fill_rot"] = Vector3(26.0, -158.0, 0.0)
+			d["orb_rim_col"] = Color(0.68, 0.84, 1.0)
+			d["orb_rim_e"] = 0.22
+			d["orb_rim_rot"] = Vector3(-12.0, -88.0, 0.0)
 		"exegol":
 			d["tex"] = "res://assets/planets/umbara_globe.jpg"
 			d["disc_r"] = 0.80
@@ -4335,14 +4451,17 @@ func apply_theater(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fil
 	env.set_glow_level(4, 0.0 if is_mob else 0.40)
 	env.set_glow_level(5, 0.0 if is_mob else 0.18)
 
+	var is_space_theater: bool = orb_start and (not theater.begins_with("hangar"))
 	env.ssao_enabled = not is_mob
-	env.ssao_radius = 1.4
-	env.ssao_intensity = 1.6
+	env.ssao_radius = 1.55 if is_space_theater else 1.4
+	env.ssao_intensity = 1.92 if theater == "death_star" else (1.78 if is_space_theater else 1.6)
 	env.ssil_enabled = not is_mob
-	env.ssil_intensity = 0.78
+	env.ssil_intensity = 0.18 if theater == "death_star" else (0.28 if is_space_theater else 0.78)
 	env.ssr_enabled = not is_mob
 	env.ssr_max_steps = 48
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_color = Color(0.015, 0.022, 0.036) if is_space_theater else Color(0.10, 0.12, 0.16)
+	env.ambient_light_sky_contribution = 0.82 if is_space_theater else 1.0
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.ambient_light_energy = float(p["orb_amb"] if orb_start else p["surf_amb"])
 
@@ -4391,10 +4510,15 @@ func apply_theater(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fil
 		key_sun.shadow_normal_bias = 1.6
 	else:
 		key_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-		if orb_start and not theater.begins_with("hangar"):
-			key_sun.directional_shadow_max_distance = 2400.0
-			key_sun.shadow_blur = 0.65
-			key_sun.shadow_normal_bias = 1.2
+		key_sun.directional_shadow_blend_splits = true
+		if is_space_theater:
+			key_sun.directional_shadow_max_distance = 2600.0 if theater == "death_star" else 2400.0
+			key_sun.directional_shadow_split_1 = 0.08
+			key_sun.directional_shadow_split_2 = 0.22
+			key_sun.directional_shadow_split_3 = 0.50
+			key_sun.shadow_blur = 0.28 if theater == "death_star" else 0.34
+			key_sun.shadow_bias = 0.035
+			key_sun.shadow_normal_bias = 0.85 if theater == "death_star" else 0.95
 		else:
 			key_sun.directional_shadow_max_distance = 1600.0
 			key_sun.shadow_blur = 1.1
@@ -4422,9 +4546,9 @@ func apply_theater(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fil
 			sun_parent.add_child(rim_light)
 		rim_light.shadow_enabled = false
 		rim_light.light_bake_mode = Light3D.BAKE_DISABLED
-		rim_light.light_specular = 0.85
-		rim_light.light_color = (p.get("orb_rim_col", Color(0.76, 0.88, 1.0)) if orb_start else p.get("surf_rim_col", Color(0.84, 0.90, 1.0))) as Color
-		rim_light.light_energy = float(p.get("orb_rim_e", 0.54) if orb_start else p.get("surf_rim_e", 0.44))
+		rim_light.light_specular = 1.0 if is_space_theater else 0.85
+		rim_light.light_color = (p.get("orb_rim_col", Color(0.62, 0.82, 1.0)) if orb_start else p.get("surf_rim_col", Color(0.84, 0.90, 1.0))) as Color
+		rim_light.light_energy = float(p.get("orb_rim_e", 0.22) if orb_start else p.get("surf_rim_e", 0.44))
 		var rim_rot_def := Vector3(-18.0, wrapf(sun_rot.y + 150.0, -180.0, 180.0), 0.0)
 		var rim_rot: Vector3 = (p.get("orb_rim_rot", rim_rot_def) if orb_start else p.get("surf_rim_rot", rim_rot_def)) as Vector3
 		rim_light.rotation_degrees = rim_rot

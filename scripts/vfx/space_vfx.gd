@@ -835,9 +835,9 @@ func _init_bolt_light_pool() -> void:
 		ol.shadow_enabled = false
 		ol.light_volumetric_fog_energy = 0.0
 		ol.light_indirect_energy = 0.0
-		ol.light_specular = 1.55
-		ol.omni_attenuation = 1.32
-		ol.omni_range = 60.0
+		ol.light_specular = 1.35
+		ol.omni_attenuation = 1.95
+		ol.omni_range = 42.0
 		ol.light_energy = 0.0
 		ol.visible = false
 		add_child(ol)
@@ -862,10 +862,12 @@ func _refresh_bolt_dark_mul(delta: float) -> void:
 	var cfx := get_node_or_null("/root/CinemaFX")
 	if cfx != null and cfx.get("_active_theater") != null:
 		tid = str(cfx.get("_active_theater")).to_lower()
-	if tid in ["umbara", "exegol", "mandalore", "mustafar", "kamino", "sullust", "death_star", "death_star_2", "hoth_asteroids", "starkiller"]:
+	if tid in ["umbara", "exegol", "mandalore", "mustafar", "kamino", "sullust", "starkiller"]:
 		base_mul = 1.78
-	elif tid in ["coruscant", "endor", "yavin", "scarif_orbit", "geonosis_rings", "star_forge", "balmorra", "jade_moon", "bespin_sunset"]:
-		base_mul = 1.50
+	elif tid == "death_star":
+		base_mul = 1.18
+	elif tid in ["coruscant", "endor", "endor_executor", "death_star_2", "hoth_asteroids", "yavin", "scarif_orbit", "geonosis_rings", "star_forge", "balmorra", "jade_moon", "bespin_sunset", "naboo", "fondor", "lucrehulk_dock", "atollon", "vong_coruscant", "supremacy_dqar"]:
+		base_mul = 1.28
 	elif tid in ["scarif", "tatooine", "hoth", "geonosis", "bespin_day", "jakku", "mon_cala", "mon_calamari", "kessel", "corellia", "chandrila", "thyferra"]:
 		base_mul = 1.08
 	# Also adapt dynamically to actual scene key DirectionalLight3D energy (e.g. Starkiller drain or surface->orbit shift)
@@ -994,8 +996,8 @@ func _update_bolt_lights(cam: Camera3D) -> void:
 			var dist_fade: float = 1.0
 			if has_cam:
 				dist_fade = clampf(1.0 - maxf(0.0, float(cl["dist"]) - max_dist * 0.68) / maxf(1.0, max_dist * 0.32), 0.0, 1.0)
-			var energy_val: float = clampf(9.6 * heavy_scale * salvo_boost * _bolt_dark_mul * dist_fade * float(cl["life_fade"]), 0.0, 34.0)
-			var range_val: float = clampf(58.0 * heavy_scale * (1.0 + cnt_f * 0.09) * dark_range_mul, 46.0, 160.0)
+			var energy_val: float = clampf(5.2 * heavy_scale * salvo_boost * _bolt_dark_mul * dist_fade * float(cl["life_fade"]), 0.0, 15.0)
+			var range_val: float = clampf(34.0 * heavy_scale * (1.0 + cnt_f * 0.08) * dark_range_mul, 26.0, 72.0)
 			ol.global_position = cl["pos"] as Vector3
 			ol.light_color = (cl["col"] as Color).lerp(Color(1.0, 0.98, 0.94), 0.04)
 			ol.omni_range = range_val

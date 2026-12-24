@@ -175,8 +175,8 @@ void fragment() {
 
 	float ndv = clamp(abs(dot(NORMAL, VIEW)), 0.0, 1.0);
 	float ex_smooth = clamp(1.0 - r_out, 0.0, 1.0);
-	float ex_rim = pow(1.0 - ndv, 3.8) * (0.36 + 0.56 * ex_smooth);
-	vec3 rim_em = col * (ex_rim * 0.14) + vec3(0.76, 0.88, 1.0) * (ex_rim * 0.08);
+	float ex_rim = pow(1.0 - ndv, 4.4) * (0.28 + 0.72 * ex_smooth);
+	vec3 rim_em = col * (ex_rim * 0.065) + vec3(0.68, 0.82, 0.98) * (ex_rim * 0.04);
 
 	ALBEDO = col;
 	METALLIC = m_out;

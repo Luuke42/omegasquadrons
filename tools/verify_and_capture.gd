@@ -1423,7 +1423,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 
 	# 17. v0.10.0 / v0.11.0 / v0.17.0 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.24.4\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.24.5\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -3054,7 +3054,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	if upd30 != null and upd30.get_script() is GDScript:
 		upd_fb30 = str((upd30.get_script() as GDScript).get_script_constant_map().get("FALLBACK_VERSION", ""))
 	var th30: Array = cat.get("THEATERS")
-	if str(st.get("app_version")) != "0.24.4" or upd_fb30 != "0.24.4" or all_ships.size() != 82 or th30.size() != 26 or ost_count != 15:
+	if str(st.get("app_version")) != "0.24.5" or upd_fb30 != "0.24.5" or all_ships.size() != 82 or th30.size() != 26 or ost_count != 15:
 		push_error("SELFTEST: v0190 release integrity mismatch (app_ver=%s upd_fb=%s ships=%d theaters=%d classical=%d)" % [
 			str(st.get("app_version")), upd_fb30, all_ships.size(), th30.size(), ost_count
 		])
@@ -6522,7 +6522,85 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	vfx56.queue_free()
 	await process_frame
 
-	print("SELFTEST_STATUS: ok=%s (56/56, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=26, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, v0234FiresprayLiveriesAtAt20DegSideGunsExegolAllEraHDTheaterCards, v0235FourAAACockpitsDelta7FiresprayUWingArc170, v0236DynamicBlasterBoltIllumination, v0237HangarLaunchFadeToBlack, v0237SmoothHitReaction, v0240AllMapsAndAsteroidsGeonosisAAA, v0241Cloudflare2ServerMPAndILMOrbitalKit, v0242AAAPorvidenceAndCisMissileFrigate, v0243N1SnowspeederCockpitsBuzzDroidsAndCinematicAI, v0244Eta2PitchExteriorBuzzAndIonDisable, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	# 57. v0.24.5: Vacuum-Space Chiaroscuro Lighting & Rogue Squadron III / order42 Death Star Trench
+	var cfx57: Node = root.get_node_or_null("CinemaFX")
+	if cfx57 == null:
+		push_error("SELFTEST: v0245 missing CinemaFX autoload")
+		ok = false
+	else:
+		for stid57 in ["coruscant", "endor_executor", "death_star", "hoth_asteroids", "naboo", "fondor"]:
+			var sp57: Dictionary = cfx57.call("get_theater_profile", stid57) as Dictionary
+			if float(sp57.get("orb_sun_e", 0.0)) < 3.50 or float(sp57.get("orb_amb", 1.0)) > 0.06 or float(sp57.get("orb_rim_e", 1.0)) > 0.32 or float(sp57.get("ibl_intensity", 1.0)) > 0.65 or float(sp57.get("grade_contrast", 1.0)) < 1.14:
+				push_error("SELFTEST: v0245 space profile '%s' ratio regression (sun=%.2f amb=%.3f rim=%.2f ibl=%.2f con=%.2f)" % [
+					stid57, float(sp57.get("orb_sun_e", 0.0)), float(sp57.get("orb_amb", 1.0)), float(sp57.get("orb_rim_e", 1.0)), float(sp57.get("ibl_intensity", 1.0)), float(sp57.get("grade_contrast", 1.0))
+				])
+				ok = false
+		var rig57 := Node3D.new()
+		var we57 := WorldEnvironment.new()
+		var sun57 := DirectionalLight3D.new()
+		var fill57 := DirectionalLight3D.new()
+		rig57.add_child(we57)
+		rig57.add_child(sun57)
+		rig57.add_child(fill57)
+		root.add_child(rig57)
+		cfx57.call("apply_theater", we57, sun57, fill57, "death_star")
+		var rim57: DirectionalLight3D = rig57.find_child("CinemaRimLight", true, false) as DirectionalLight3D
+		var rim_e57: float = rim57.light_energy if rim57 != null else 0.0
+		if sun57.shadow_blur > 0.35 or sun57.directional_shadow_max_distance < 2400.0 or we57.environment.ssil_intensity > 0.25 or we57.environment.ambient_light_sky_contribution > 0.88 or (sun57.light_energy / maxf(0.01, fill57.light_energy + rim_e57)) < 7.0:
+			push_error("SELFTEST: v0245 death_star vacuum lighting check failed (blur=%.2f dist=%.0f ssil=%.2f sky_c=%.2f ratio=%.2f)" % [
+				sun57.shadow_blur, sun57.directional_shadow_max_distance, we57.environment.ssil_intensity, we57.environment.ambient_light_sky_contribution, sun57.light_energy / maxf(0.01, fill57.light_energy + rim_e57)
+			])
+			ok = false
+		cfx57.call("apply_theater", we57, sun57, fill57, "coruscant")
+		rim57 = rig57.find_child("CinemaRimLight", true, false) as DirectionalLight3D
+		if fill57.rotation_degrees.x < 30.0 or (fill57.light_color.r - fill57.light_color.b) < 0.20 or rim57 == null or (rim57.light_color.b - rim57.light_color.r) < 0.20:
+			push_error("SELFTEST: v0245 coruscant warm citylight bounce / blue limb rim check failed")
+			ok = false
+		cfx57.call("apply_theater", we57, sun57, fill57, "endor_executor")
+		if fill57.rotation_degrees.x < 20.0 or (fill57.light_color.b - fill57.light_color.r) < 0.30:
+			push_error("SELFTEST: v0245 endor_executor cool planetary bounce check failed")
+			ok = false
+		rig57.queue_free()
+		var cfx_src57 := FileAccess.get_file_as_string("res://scripts/autoload/cinema_fx.gd")
+		var orb_idx57 := cfx_src57.find("if (atmo_blend < 0.45)")
+		if orb_idx57 < 0 or ("studio_band" in cfx_src57.substr(orb_idx57, 900)):
+			push_error("SELFTEST: v0245 ORBITAL_ATMO_SKY_SHADER must not apply studio_band in orbital branch")
+			ok = false
+	var ds_sh57: ShaderMaterial = cat.call("get_ds_trench_shader_mat") as ShaderMaterial
+	var ds_sm57: StandardMaterial3D = cat.call("get_ds_trench_mat") as StandardMaterial3D
+	if ds_sh57 == null or ds_sm57 == null:
+		push_error("SELFTEST: v0245 missing Death Star trench materials")
+		ok = false
+	else:
+		var bt57: Color = ds_sh57.get_shader_parameter("base_tint") as Color
+		var br57: float = float(ds_sh57.get_shader_parameter("base_roughness"))
+		var bm57: float = float(ds_sh57.get_shader_parameter("base_metallic"))
+		if bt57.b < bt57.r or br57 > 0.62 or bm57 < 0.25 or ds_sm57.albedo_color.r < 1.10 or ds_sm57.albedo_color.b < ds_sm57.albedo_color.r:
+			push_error("SELFTEST: v0245 Death Star cool-steel material calibration check failed (tint=%s rough=%.2f met=%.2f sm=%s)" % [str(bt57), br57, bm57, str(ds_sm57.albedo_color)])
+			ok = false
+	var vfx57 := (ResourceLoader.load("res://scripts/vfx/space_vfx.gd") as GDScript).new() as Node3D
+	root.add_child(vfx57)
+	vfx57.call("_init_bolt_light_pool")
+	var bl57: Array = vfx57.get("_bolt_lights") as Array
+	if bl57.is_empty() or (bl57[0] as OmniLight3D).omni_attenuation < 1.75:
+		push_error("SELFTEST: v0245 SpaceVFX bolt pool omni_attenuation must be >= 1.75")
+		ok = false
+	if cfx57 != null:
+		cfx57.set("_active_theater", "death_star")
+		vfx57.set("_bolt_dark_check_cd", 0.0)
+		vfx57.call("_refresh_bolt_dark_mul", 0.5)
+		if float(vfx57.call("get_bolt_dark_multiplier")) > 1.30:
+			push_error("SELFTEST: v0245 death_star bolt dark multiplier must be <= 1.30 (got %.2f)" % float(vfx57.call("get_bolt_dark_multiplier")))
+			ok = false
+	vfx57.queue_free()
+	var ps_src57 := FileAccess.get_file_as_string("res://scripts/flight/player_starfighter.gd")
+	var ck_gl_idx57 := ps_src57.find("func _sync_curved_cockpit_glass")
+	if ck_gl_idx57 < 0 or not ("ibl_planet_bounce" in ps_src57.substr(ck_gl_idx57, 2600)):
+		push_error("SELFTEST: v0245 _sync_curved_cockpit_glass must sample ibl_planet_bounce in orbital space")
+		ok = false
+	await process_frame
+
+	print("SELFTEST_STATUS: ok=%s (57/57, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=26, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, v0234FiresprayLiveriesAtAt20DegSideGunsExegolAllEraHDTheaterCards, v0235FourAAACockpitsDelta7FiresprayUWingArc170, v0236DynamicBlasterBoltIllumination, v0237HangarLaunchFadeToBlack, v0237SmoothHitReaction, v0240AllMapsAndAsteroidsGeonosisAAA, v0241Cloudflare2ServerMPAndILMOrbitalKit, v0242AAAPorvidenceAndCisMissileFrigate, v0243N1SnowspeederCockpitsBuzzDroidsAndCinematicAI, v0244Eta2PitchExteriorBuzzAndIonDisable, v0245SpaceVacuumLightingAndDeathStarTrench, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:
