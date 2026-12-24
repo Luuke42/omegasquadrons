@@ -476,7 +476,7 @@ const COCKPITS: Dictionary = {
 	"delta7": {"glb": "res://assets/fotg/cockpits/delta7.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(0.42, 0.76, 0.90)},
 	"btlb_ywing": {"glb": "res://assets/fotg/cockpits/ywing.glb", "eye": Vector3(0.0, 0.02, 0.12), "accent": Color(0.42, 0.76, 0.90)},
 	"z95": {"glb": "res://assets/fotg/cockpits/z95.glb", "eye": Vector3(0.02, -0.02, 0.14), "accent": Color(0.42, 0.76, 0.90)},
-	"ghost": {"glb": "res://assets/fotg/cockpits/falcon.glb", "eye": Vector3(0.0, 0.06, 0.12), "accent": Color(0.42, 0.78, 0.46)},
+	"ghost": {"glb": "res://assets/fotg/cockpits/ghost.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(0.92, 0.56, 0.18)},
 	"umbaran_fighter": {"glb": "res://assets/fotg/cockpits/tie_phantom.glb", "eye": Vector3(0.0, 0.02, 0.12), "accent": Color(0.36, 0.76, 0.80)},
 	"hyena": {"glb": "res://assets/fotg/cockpits/tie_bomber.glb", "eye": Vector3(0.02, 0.02, 0.12), "accent": Color(0.84, 0.36, 0.16)},
 	"xwing_t70": {"glb": "res://assets/fotg/cockpits/starfighter.glb", "eye": Vector3(0.02, -0.02, 0.14), "accent": Color(0.88, 0.54, 0.20)},
@@ -901,7 +901,7 @@ func get_cockpit_style(ship_key: String, glb_path: String = "") -> int:
 		return 2
 	if ("cockpits/tie_" in gp):
 		return 2
-	if sk == "awing" or sk == "rz2_awing" or sk == "n1" or sk == "delta7" or sk == "delta7b" or sk.begins_with("eta2_") or sk == "vwing" or sk == "vwing_airspeeder" or sk == "z95" or sk == "t47" or sk == "snowspeeder" or sk == "cloud_car" or sk == "nantex" or sk.begins_with("naboo_") or sk == "aurek":
+	if sk == "awing" or sk == "rz2_awing" or sk == "n1" or sk == "delta7" or sk == "delta7b" or sk.begins_with("eta2_") or sk == "vwing" or sk == "vwing_airspeeder" or sk == "z95" or sk == "t47" or sk == "snowspeeder" or sk == "cloud_car" or sk == "ghost" or sk == "nantex" or sk.begins_with("naboo_") or sk == "aurek":
 		return 0
 	return 1
 
@@ -3040,7 +3040,7 @@ func _tune_cockpit_mats(node: Node, accent: Color = Color(0.32, 0.88, 1.0), glb_
 						dup_fx.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 						dup_fx.cull_mode = BaseMaterial3D.CULL_DISABLED
 						mi.set_surface_override_material(s, dup_fx)
-					elif ("cockpits/laat.glb" in plow) or ("cockpits/delta7.glb" in plow) or ("cockpits/firespray.glb" in plow) or ("cockpits/uwing.glb" in plow) or ("cockpits/arc170.glb" in plow) or ("cockpits/n1.glb" in plow) or ("cockpits/snowspeeder.glb" in plow) or ("cockpits/cloud_car.glb" in plow):
+					elif ("cockpits/laat.glb" in plow) or ("cockpits/delta7.glb" in plow) or ("cockpits/firespray.glb" in plow) or ("cockpits/uwing.glb" in plow) or ("cockpits/arc170.glb" in plow) or ("cockpits/n1.glb" in plow) or ("cockpits/snowspeeder.glb" in plow) or ("cockpits/cloud_car.glb" in plow) or ("cockpits/ghost.glb" in plow):
 						# Preserve authored 2K Blender PBR materials on film-reference AAA cockpits
 						var dup_aaa := sm.duplicate() as StandardMaterial3D
 						dup_aaa.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
