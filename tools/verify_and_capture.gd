@@ -1423,7 +1423,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 
 	# 17. v0.10.0 / v0.11.0 / v0.17.0 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.24.6\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.24.7\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -3054,7 +3054,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	if upd30 != null and upd30.get_script() is GDScript:
 		upd_fb30 = str((upd30.get_script() as GDScript).get_script_constant_map().get("FALLBACK_VERSION", ""))
 	var th30: Array = cat.get("THEATERS")
-	if str(st.get("app_version")) != "0.24.6" or upd_fb30 != "0.24.6" or all_ships.size() != 82 or th30.size() != 26 or ost_count != 15:
+	if str(st.get("app_version")) != "0.24.7" or upd_fb30 != "0.24.7" or all_ships.size() != 82 or th30.size() != 26 or ost_count != 15:
 		push_error("SELFTEST: v0190 release integrity mismatch (app_ver=%s upd_fb=%s ships=%d theaters=%d classical=%d)" % [
 			str(st.get("app_version")), upd_fb30, all_ships.size(), th30.size(), ost_count
 		])
@@ -6610,7 +6610,55 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		ok = false
 	await process_frame
 
-	print("SELFTEST_STATUS: ok=%s (57/57, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=26, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, v0234FiresprayLiveriesAtAt20DegSideGunsExegolAllEraHDTheaterCards, v0235FourAAACockpitsDelta7FiresprayUWingArc170, v0236DynamicBlasterBoltIllumination, v0237HangarLaunchFadeToBlack, v0237SmoothHitReaction, v0240AllMapsAndAsteroidsGeonosisAAA, v0241Cloudflare2ServerMPAndILMOrbitalKit, v0242AAAPorvidenceAndCisMissileFrigate, v0243N1SnowspeederCockpitsBuzzDroidsAndCinematicAI, v0244Eta2PitchExteriorBuzzAndIonDisable, v0245SpaceVacuumLightingAndDeathStarTrench, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	# 58. v0.24.7: Per-World Star Wars 3D Film LUT Library (8 Presets) & Optical Profiles
+	if cfx57 != null:
+		var exp_luts58 := {
+			"hoth": "arctic_bleach",
+			"tatooine": "desert_bleach",
+			"geonosis": "geonosis_dust",
+			"bespin_sunset": "bespin_sunset",
+			"mandalore": "ember_noir",
+			"kamino": "storm_noir",
+			"exegol": "storm_noir",
+			"scarif": "rogue_one_teal",
+			"death_star": "kodak_2383",
+		}
+		for tid58 in exp_luts58.keys():
+			var got_lid58: String = str(cfx57.call("get_lut_id_for_theater", tid58))
+			if got_lid58 != str(exp_luts58[tid58]):
+				push_error("SELFTEST: v0247 LUT mapping mismatch for '%s' (got=%s exp=%s)" % [tid58, got_lid58, str(exp_luts58[tid58])])
+				ok = false
+		var kodak58: ImageTexture3D = cfx57.call("get_cinema_lut", "kodak_2383") as ImageTexture3D
+		var bespin58: ImageTexture3D = cfx57.call("get_cinema_lut", "bespin_sunset") as ImageTexture3D
+		for lid58 in ["kodak_2383", "arctic_bleach", "desert_bleach", "geonosis_dust", "bespin_sunset", "ember_noir", "storm_noir", "rogue_one_teal"]:
+			var lt58: ImageTexture3D = cfx57.call("get_cinema_lut", lid58) as ImageTexture3D
+			if lt58 == null or lt58.get_width() != 32 or lt58.get_depth() != 32:
+				push_error("SELFTEST: v0247 3D LUT '%s' failed to generate 32x32x32 ImageTexture3D" % lid58)
+				ok = false
+		var rig58 := Node3D.new()
+		var we58 := WorldEnvironment.new()
+		var sun58 := DirectionalLight3D.new()
+		var fill58 := DirectionalLight3D.new()
+		rig58.add_child(we58)
+		rig58.add_child(sun58)
+		rig58.add_child(fill58)
+		root.add_child(rig58)
+		cfx57.call("apply_theater", we58, sun58, fill58, "bespin_sunset")
+		if we58.environment == null or we58.environment.adjustment_color_correction != bespin58 or bespin58 == kodak58:
+			push_error("SELFTEST: v0247 apply_theater('bespin_sunset') must bind distinct bespin_sunset 3D LUT")
+			ok = false
+		rig58.queue_free()
+	var lfx58 := (ResourceLoader.load("res://scripts/vfx/cockpit_lens_fx.gd") as GDScript).new() as CanvasLayer
+	root.add_child(lfx58)
+	lfx58.call("set_filmic_profile", "bespin_sunset")
+	var fst58: Dictionary = lfx58.call("get_filmic_state") as Dictionary
+	if not bool(fst58.get("enabled", false)) or float(fst58.get("grain_strength", 0.0)) < 0.018:
+		push_error("SELFTEST: v0247 CockpitLensFX bespin_sunset filmic profile invalid: %s" % str(fst58))
+		ok = false
+	lfx58.queue_free()
+	await process_frame
+
+	print("SELFTEST_STATUS: ok=%s (58/58, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=26, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, v0234FiresprayLiveriesAtAt20DegSideGunsExegolAllEraHDTheaterCards, v0235FourAAACockpitsDelta7FiresprayUWingArc170, v0236DynamicBlasterBoltIllumination, v0237HangarLaunchFadeToBlack, v0237SmoothHitReaction, v0240AllMapsAndAsteroidsGeonosisAAA, v0241Cloudflare2ServerMPAndILMOrbitalKit, v0242AAAPorvidenceAndCisMissileFrigate, v0243N1SnowspeederCockpitsBuzzDroidsAndCinematicAI, v0244Eta2PitchExteriorBuzzAndIonDisable, v0245SpaceVacuumLightingAndDeathStarTrench, v0247PerWorldStarWars3DFilmLUTs, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:

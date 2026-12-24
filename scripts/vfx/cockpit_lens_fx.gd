@@ -452,29 +452,46 @@ func set_filmic_profile(theater_id: String) -> void:
 		_edge_glow_col = Color(1.0, 0.78, 0.50) if tid == "geonosis" else Color(0.98, 0.64, 0.34)
 		_edge_glow_strength = 0.024 if tid == "geonosis" else 0.042
 		_grain_warmth = 0.28 if tid == "geonosis" else 0.36
-	elif tid in ["hoth", "starkiller_base", "kamino"]:
-		# Crisp Frostbite arctic/storm optical framing
-		_vignette_strength = 0.28
-		_grain_strength = 0.038 * mob_grain_mul
-		_vignette_tint = Color(0.018, 0.032, 0.062)
-		_edge_glow_col = Color(0.76, 0.88, 1.0)
-		_edge_glow_strength = 0.035
-		_grain_warmth = 0.14
-	elif tid in ["mandalore", "mustafar", "exegol", "umbara"]:
-		# Gritty atmospheric dramatic vignette + high-contrast film stock
-		_vignette_strength = 0.36
-		_grain_strength = 0.048 * mob_grain_mul
-		_vignette_tint = Color(0.035, 0.016, 0.022)
-		_edge_glow_col = Color(0.96, 0.44, 0.18) if tid in ["mandalore", "mustafar"] else Color(0.38, 0.64, 0.96)
-		_edge_glow_strength = 0.048
-		_grain_warmth = 0.28
-	elif tid in ["bespin_sunset", "bespin_day", "scarif", "mon_cala"]:
-		_vignette_strength = 0.26
+	elif tid in ["hoth", "starkiller_base"]:
+		# Crisp Episode V / VII arctic bleach-bypass Panavision optical framing
+		_vignette_strength = 0.25
 		_grain_strength = 0.036 * mob_grain_mul
-		_vignette_tint = Color(0.042, 0.026, 0.024)
-		_edge_glow_col = Color(1.0, 0.76, 0.48) if tid == "bespin_sunset" else Color(0.84, 0.94, 1.0)
-		_edge_glow_strength = 0.044
-		_grain_warmth = 0.24
+		_vignette_tint = Color(0.014, 0.024, 0.044)
+		_edge_glow_col = Color(0.80, 0.90, 1.0)
+		_edge_glow_strength = 0.018
+		_grain_warmth = 0.10
+	elif tid in ["kamino", "exegol", "umbara"]:
+		# Storm-noir cinema vignette + crisp silver-halide rain grain
+		_vignette_strength = 0.32
+		_grain_strength = 0.042 * mob_grain_mul
+		_vignette_tint = Color(0.010, 0.018, 0.034)
+		_edge_glow_col = Color(0.46, 0.72, 0.96)
+		_edge_glow_strength = 0.022
+		_grain_warmth = 0.10
+	elif tid in ["mandalore", "mustafar", "sullust"]:
+		# Volcanic ash-ember noir vignette + high-contrast 35mm stock
+		_vignette_strength = 0.34
+		_grain_strength = 0.044 * mob_grain_mul
+		_vignette_tint = Color(0.034, 0.014, 0.014)
+		_edge_glow_col = Color(1.0, 0.42, 0.14)
+		_edge_glow_strength = 0.034
+		_grain_warmth = 0.28
+	elif tid == "bespin_sunset":
+		# Episode V Cloud City golden-hour Panavision: deep plum-mahogany corners + warm coral sunset halation
+		_vignette_strength = 0.28
+		_grain_strength = 0.036 * mob_grain_mul
+		_vignette_tint = Color(0.052, 0.022, 0.036)
+		_edge_glow_col = Color(1.0, 0.68, 0.34)
+		_edge_glow_strength = 0.032
+		_grain_warmth = 0.26
+	elif tid in ["bespin_day", "scarif", "mon_cala"]:
+		# Rogue One ARRI Alexa 65 clean optical vignette + restrained 35mm film grain
+		_vignette_strength = 0.24
+		_grain_strength = 0.032 * mob_grain_mul
+		_vignette_tint = Color(0.016, 0.028, 0.034)
+		_edge_glow_col = Color(0.86, 0.94, 0.98)
+		_edge_glow_strength = 0.024
+		_grain_warmth = 0.16
 	elif tid in ["death_star", "endor_executor", "hoth_asteroids", "fondor", "atollon"]:
 		# Original Trilogy (1977-1983) 35mm Panavision / Kodak 5247 orbital cinema film look
 		_vignette_strength = 0.25

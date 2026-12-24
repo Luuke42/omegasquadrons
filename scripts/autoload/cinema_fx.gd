@@ -2376,6 +2376,7 @@ static var _aaa_terrain_shader: Shader = null
 static var _distant_atmo_ship_shader: Shader = null
 static var _panavision_shader: Shader = null
 static var _kodak_lut: ImageTexture3D = null
+static var _film_luts: Dictionary = {}
 static var _cloud_vol_shader: Shader = null
 static var _cloud_shape_3d: ImageTexture3D = null
 static var _cloud_detail_3d: ImageTexture3D = null
@@ -2662,36 +2663,100 @@ static func _smoothstep_scalar(e0: float, e1: float, x: float) -> float:
 	var t: float = clampf((x - e0) / maxf(0.0001, e1 - e0), 0.0, 1.0)
 	return t * t * (3.0 - 2.0 * t)
 
-static func _get_kodak_2383_lut() -> ImageTexture3D:
-	if _kodak_lut != null:
-		return _kodak_lut
+static func get_lut_id_for_theater(theater: String) -> String:
+	var tid: String = theater.strip_edges().to_lower()
+	match tid:
+		"hoth", "starkiller_base":
+			return "arctic_bleach"
+		"tatooine", "jakku", "kessel":
+			return "desert_bleach"
+		"geonosis", "geonosis_rings":
+			return "geonosis_dust"
+		"bespin_sunset":
+			return "bespin_sunset"
+		"mandalore", "mustafar", "sullust":
+			return "ember_noir"
+		"kamino", "exegol", "umbara":
+			return "storm_noir"
+		"scarif", "mon_cala", "mon_calamari", "bespin_day", "corellia":
+			return "rogue_one_teal"
+		_:
+			return "kodak_2383"
+
+static func get_cinema_lut(lut_id: String = "kodak_2383") -> ImageTexture3D:
+	var key: String = lut_id if not lut_id.is_empty() else "kodak_2383"
+	if _film_luts.has(key):
+		return _film_luts[key] as ImageTexture3D
+	# Per-world Star Wars 35mm / ARRI DI Color Grading 3D LUT specs (zero runtime GPU overhead!)
+	var toe_p: float = 1.06
+	var sc_mix: float = 0.16
+	var bleach_mix: float = 0.0
+	var shd_r: float = 0.95
+	var shd_g: float = 0.985
+	var shd_b: float = 1.045
+	var hi_r: float = 1.025
+	var hi_g: float = 1.005
+	var hi_b: float = 0.965
+	var lift: float = 0.0
+	match key:
+		"arctic_bleach":
+			toe_p = 1.07; sc_mix = 0.20; bleach_mix = 0.14
+			shd_r = 0.90; shd_g = 0.97; shd_b = 1.08
+			hi_r = 1.01; hi_g = 1.01; hi_b = 1.02
+		"desert_bleach":
+			toe_p = 1.02; sc_mix = 0.14; bleach_mix = 0.10; lift = 0.012
+			shd_r = 0.98; shd_g = 0.95; shd_b = 0.92
+			hi_r = 1.045; hi_g = 1.01; hi_b = 0.935
+		"geonosis_dust":
+			toe_p = 1.06; sc_mix = 0.18; bleach_mix = 0.06; lift = 0.004
+			shd_r = 1.03; shd_g = 0.92; shd_b = 0.88
+			hi_r = 1.05; hi_g = 0.99; hi_b = 0.91
+		"bespin_sunset":
+			toe_p = 1.10; sc_mix = 0.24; bleach_mix = 0.04
+			shd_r = 0.96; shd_g = 0.86; shd_b = 1.05
+			hi_r = 1.07; hi_g = 0.96; hi_b = 0.86
+		"ember_noir":
+			toe_p = 1.11; sc_mix = 0.24; bleach_mix = 0.16
+			shd_r = 0.92; shd_g = 0.94; shd_b = 1.02
+			hi_r = 1.08; hi_g = 0.96; hi_b = 0.85
+		"storm_noir":
+			toe_p = 1.10; sc_mix = 0.22; bleach_mix = 0.18
+			shd_r = 0.88; shd_g = 0.96; shd_b = 1.08
+			hi_r = 0.97; hi_g = 1.01; hi_b = 1.06
+		"rogue_one_teal":
+			toe_p = 1.06; sc_mix = 0.18; bleach_mix = 0.08
+			shd_r = 0.91; shd_g = 0.99; shd_b = 1.05
+			hi_r = 1.04; hi_g = 1.00; hi_b = 0.94
 	var sz: int = 32
 	var inv: float = 1.0 / float(sz - 1)
 	var slices: Array[Image] = []
 	slices.resize(sz)
 	for iz in range(sz):
 		var b_in: float = float(iz) * inv
-		var b_toe: float = pow(b_in, 1.06)
+		var b_toe: float = pow(b_in, toe_p)
 		var b_sc: float = b_in * b_in * (3.0 - 2.0 * b_in)
-		var b_base: float = lerpf(b_toe, b_sc, 0.16)
+		var b_base: float = clampf(lerpf(b_toe, b_sc, sc_mix) * (1.0 - lift) + lift, 0.0, 1.0)
 		var buf := PackedByteArray()
 		buf.resize(sz * sz * 3)
 		var ptr: int = 0
 		for iy in range(sz):
 			var g_in: float = float(iy) * inv
-			var g_toe: float = pow(g_in, 1.06)
+			var g_toe: float = pow(g_in, toe_p)
 			var g_sc: float = g_in * g_in * (3.0 - 2.0 * g_in)
-			var g_base: float = lerpf(g_toe, g_sc, 0.16)
+			var g_base: float = clampf(lerpf(g_toe, g_sc, sc_mix) * (1.0 - lift) + lift, 0.0, 1.0)
 			for ix in range(sz):
 				var r_in: float = float(ix) * inv
-				var r_toe: float = pow(r_in, 1.06)
+				var r_toe: float = pow(r_in, toe_p)
 				var r_sc: float = r_in * r_in * (3.0 - 2.0 * r_in)
-				var r_base: float = lerpf(r_toe, r_sc, 0.16)
+				var r_base: float = clampf(lerpf(r_toe, r_sc, sc_mix) * (1.0 - lift) + lift, 0.0, 1.0)
 				var luma: float = clampf(r_base * 0.2126 + g_base * 0.7152 + b_base * 0.0722, 0.0, 1.0)
+				var r_bl: float = lerpf(r_base, luma, bleach_mix)
+				var g_bl: float = lerpf(g_base, luma, bleach_mix)
+				var b_bl: float = lerpf(b_base, luma, bleach_mix)
 				var sp_t: float = _smoothstep_scalar(0.06, 0.78, luma)
-				var r_out: float = clampf(r_base * lerpf(0.95, 1.025, sp_t), 0.0, 1.0)
-				var g_out: float = clampf(g_base * lerpf(0.985, 1.005, sp_t), 0.0, 1.0)
-				var b_out: float = clampf(b_base * lerpf(1.045, 0.965, sp_t), 0.0, 1.0)
+				var r_out: float = clampf(r_bl * lerpf(shd_r, hi_r, sp_t), 0.0, 1.0)
+				var g_out: float = clampf(g_bl * lerpf(shd_g, hi_g, sp_t), 0.0, 1.0)
+				var b_out: float = clampf(b_bl * lerpf(shd_b, hi_b, sp_t), 0.0, 1.0)
 				buf[ptr] = int(roundf(r_out * 255.0))
 				buf[ptr + 1] = int(roundf(g_out * 255.0))
 				buf[ptr + 2] = int(roundf(b_out * 255.0))
@@ -2700,8 +2765,14 @@ static func _get_kodak_2383_lut() -> ImageTexture3D:
 	var tex3d := ImageTexture3D.new()
 	var err: Error = tex3d.create(Image.FORMAT_RGB8, sz, sz, sz, false, slices)
 	if err == OK:
-		_kodak_lut = tex3d
-	return _kodak_lut
+		_film_luts[key] = tex3d
+		if key == "kodak_2383":
+			_kodak_lut = tex3d
+		return tex3d
+	return null
+
+static func _get_kodak_2383_lut() -> ImageTexture3D:
+	return get_cinema_lut("kodak_2383")
 
 static func _unpack_atlas_to_tex3d(res_path: String, slice_sz: int, cols: int, rows: int) -> ImageTexture3D:
 	if not ResourceLoader.exists(res_path):
@@ -3202,10 +3273,10 @@ func _build_profile(theater: String) -> Dictionary:
 			d["orb_amb"] = 0.036
 			d["surf_amb"] = 0.22
 			d["orb_exp"] = 0.94
-			d["surf_exp"] = 0.96
+			d["surf_exp"] = 0.95
 			d["grade_bright"] = 0.99
 			d["grade_contrast"] = 1.15
-			d["grade_sat"] = 1.16
+			d["grade_sat"] = 1.06
 			d["orb_sat"] = 0.96
 			d["glow_hdr_threshold"] = 1.48
 			d["glow_intensity"] = 0.45
@@ -3255,11 +3326,14 @@ func _build_profile(theater: String) -> Dictionary:
 			d["cloud_sharpness"] = 0.42
 			d["mie_strength"] = 0.58
 			d["sky_gain"] = 0.88
-			d["surf_amb"] = 0.17
-			d["surf_exp"] = 0.96
-			d["grade_bright"] = 0.98
-			d["grade_contrast"] = 1.13
-			d["grade_sat"] = 1.10
+			d["surf_amb"] = 0.16
+			d["surf_exp"] = 0.90
+			d["grade_bright"] = 0.97
+			d["grade_contrast"] = 1.18
+			d["grade_sat"] = 1.04
+			d["glow_hdr_threshold"] = 1.44
+			d["glow_intensity"] = 0.46
+			d["glow_bloom"] = 0.065
 			d["fog_col"] = Color(0.86, 0.54, 0.30)
 			d["fog_density"] = 0.00018
 			d["fog_begin"] = 140.0
@@ -3310,7 +3384,9 @@ func _build_profile(theater: String) -> Dictionary:
 			d["mie_strength"] = 0.46
 			d["sky_gain"] = 0.92
 			d["surf_amb"] = 0.24
-			d["surf_exp"] = 0.95
+			d["surf_exp"] = 0.94
+			d["grade_contrast"] = 1.14
+			d["grade_sat"] = 0.98
 			d["fog_col"] = Color(0.80, 0.86, 0.94)
 			d["fog_density"] = 0.00010
 			d["fog_begin"] = 360.0
@@ -3361,10 +3437,10 @@ func _build_profile(theater: String) -> Dictionary:
 			d["mie_strength"] = 0.32
 			d["sky_gain"] = 0.96
 			d["surf_amb"] = 0.16
-			d["surf_exp"] = 0.96
-			d["grade_bright"] = 0.99
-			d["grade_contrast"] = 1.12
-			d["grade_sat"] = 1.05
+			d["surf_exp"] = 0.91
+			d["grade_bright"] = 0.98
+			d["grade_contrast"] = 1.15
+			d["grade_sat"] = 0.95
 			d["fog_col"] = Color(0.80, 0.88, 0.97)
 			d["fog_density"] = 0.000048
 			d["fog_begin"] = 1100.0
@@ -3426,8 +3502,8 @@ func _build_profile(theater: String) -> Dictionary:
 			d["surf_amb"] = 0.16
 			d["surf_exp"] = 0.95
 			d["grade_bright"] = 0.99
-			d["grade_contrast"] = 1.16
-			d["grade_sat"] = 1.03
+			d["grade_contrast"] = 1.18
+			d["grade_sat"] = 0.99
 			d["fog_col"] = Color(0.62, 0.40, 0.24)
 			d["fog_density"] = 0.00012
 			d["fog_begin"] = 360.0
@@ -3485,8 +3561,8 @@ func _build_profile(theater: String) -> Dictionary:
 			d["surf_amb"] = 0.13
 			d["surf_exp"] = 0.95
 			d["grade_bright"] = 0.99
-			d["grade_contrast"] = 1.18
-			d["grade_sat"] = 1.09
+			d["grade_contrast"] = 1.14
+			d["grade_sat"] = 0.97
 			d["fog_col"] = Color(0.88, 0.76, 0.62)
 			d["fog_density"] = 0.000024
 			d["fog_begin"] = 1400.0
@@ -3708,11 +3784,14 @@ func _build_profile(theater: String) -> Dictionary:
 			d["cloud_scale"] = 2.0
 			d["mie_strength"] = 0.28
 			d["sky_gain"] = 1.08
-			d["surf_amb"] = 0.26
-			d["surf_exp"] = 1.06
-			d["grade_bright"] = 1.02
-			d["grade_contrast"] = 1.15
-			d["grade_sat"] = 1.12
+			d["surf_amb"] = 0.24
+			d["surf_exp"] = 0.98
+			d["grade_bright"] = 0.99
+			d["grade_contrast"] = 1.18
+			d["grade_sat"] = 1.02
+			d["glow_hdr_threshold"] = 1.42
+			d["glow_intensity"] = 0.50
+			d["glow_bloom"] = 0.070
 			d["fog_col"] = Color(0.50, 0.24, 0.12)
 			d["fog_density"] = 0.00016
 			d["fog_begin"] = 240.0
@@ -3787,10 +3866,12 @@ func _build_profile(theater: String) -> Dictionary:
 			d["mie_strength"] = 0.28
 			d["sky_gain"] = 0.88
 			d["surf_amb"] = 0.16
-			d["surf_exp"] = 0.98
+			d["surf_exp"] = 0.94
 			d["grade_bright"] = 0.99
-			d["grade_contrast"] = 1.10
-			d["grade_sat"] = 0.98
+			d["grade_contrast"] = 1.16
+			d["grade_sat"] = 0.92
+			d["glow_hdr_threshold"] = 1.42
+			d["glow_intensity"] = 0.48
 			d["fog_col"] = Color(0.24, 0.34, 0.44)
 			d["fog_density"] = 0.00030
 			d["fog_begin"] = 140.0
@@ -3944,8 +4025,8 @@ func _build_profile(theater: String) -> Dictionary:
 			d["surf_amb"] = 0.13
 			d["surf_exp"] = 0.96
 			d["grade_bright"] = 0.99
-			d["grade_contrast"] = 1.17
-			d["grade_sat"] = 1.08
+			d["grade_contrast"] = 1.14
+			d["grade_sat"] = 0.98
 			d["fog_col"] = Color(0.86, 0.73, 0.56)
 			d["fog_density"] = 0.000026
 			d["fog_begin"] = 1400.0
@@ -4277,11 +4358,13 @@ func _build_profile(theater: String) -> Dictionary:
 			d["cloud_sharpness"] = 0.58
 			d["mie_strength"] = 0.08
 			d["sky_gain"] = 1.05
-			d["surf_amb"] = 0.28
-			d["surf_exp"] = 1.06
-			d["grade_bright"] = 1.02
-			d["grade_contrast"] = 1.14
-			d["grade_sat"] = 0.90
+			d["surf_amb"] = 0.26
+			d["surf_exp"] = 1.02
+			d["grade_bright"] = 1.00
+			d["grade_contrast"] = 1.17
+			d["grade_sat"] = 0.88
+			d["glow_hdr_threshold"] = 1.40
+			d["glow_intensity"] = 0.50
 			d["fog_col"] = Color(0.16, 0.23, 0.34)
 			d["fog_density"] = 0.00014
 			d["fog_begin"] = 340.0
@@ -4434,7 +4517,8 @@ func apply_theater(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fil
 	env.adjustment_brightness = float(p.get("grade_bright", 0.99))
 	env.adjustment_contrast = float(p.get("grade_contrast", 1.09))
 	env.adjustment_saturation = float(p.get("orb_sat", p.get("grade_sat", 1.08)) if orb_start else p.get("grade_sat", 1.08))
-	var lut: ImageTexture3D = _get_kodak_2383_lut()
+	var lut_id: String = str(p.get("lut_id", get_lut_id_for_theater(theater)))
+	var lut: ImageTexture3D = get_cinema_lut(lut_id)
 	if lut != null:
 		env.adjustment_color_correction = lut
 
