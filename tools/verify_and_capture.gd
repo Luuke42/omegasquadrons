@@ -1423,7 +1423,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 
 	# 17. v0.10.0 / v0.11.0 / v0.17.0 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.24.8\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.24.9\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -3054,7 +3054,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	if upd30 != null and upd30.get_script() is GDScript:
 		upd_fb30 = str((upd30.get_script() as GDScript).get_script_constant_map().get("FALLBACK_VERSION", ""))
 	var th30: Array = cat.get("THEATERS")
-	if str(st.get("app_version")) != "0.24.8" or upd_fb30 != "0.24.8" or all_ships.size() != 82 or th30.size() != 26 or ost_count != 15:
+	if str(st.get("app_version")) != "0.24.9" or upd_fb30 != "0.24.9" or all_ships.size() != 82 or th30.size() != 26 or ost_count != 15:
 		push_error("SELFTEST: v0190 release integrity mismatch (app_ver=%s upd_fb=%s ships=%d theaters=%d classical=%d)" % [
 			str(st.get("app_version")), upd_fb30, all_ships.size(), th30.size(), ost_count
 		])
@@ -6709,7 +6709,93 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		cc_ck_node59.queue_free()
 	await process_frame
 
-	print("SELFTEST_STATUS: ok=%s (59/59, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=26, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, v0234FiresprayLiveriesAtAt20DegSideGunsExegolAllEraHDTheaterCards, v0235FourAAACockpitsDelta7FiresprayUWingArc170, v0236DynamicBlasterBoltIllumination, v0237HangarLaunchFadeToBlack, v0237SmoothHitReaction, v0240AllMapsAndAsteroidsGeonosisAAA, v0241Cloudflare2ServerMPAndILMOrbitalKit, v0242AAAPorvidenceAndCisMissileFrigate, v0243N1SnowspeederCockpitsBuzzDroidsAndCinematicAI, v0244Eta2PitchExteriorBuzzAndIonDisable, v0245SpaceVacuumLightingAndDeathStarTrench, v0247PerWorldStarWars3DFilmLUTs, v0248CloudCarAAAExteriorAndKennerNativeCockpit, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	# 60. v0.24.9: Authentic Star Wars Era x Faction Cockpit UI, Gunsights & XHigh Black-Tinted Cloud Car Exterior
+	var dh_scr60: GDScript = ResourceLoader.load("res://scripts/flight/cockpit_diegetic_hud.gd") as GDScript
+	var expected_themes60: Dictionary = {
+		"xwing": "ot_rebel",
+		"falcon": "ot_rebel_corellian",
+		"uwing": "ot_rebel_emerald",
+		"snowspeeder": "ot_rebel_hoth",
+		"cloud_car": "ot_bespin",
+		"tie_interceptor": "ot_empire",
+		"lambda": "ot_empire_shuttle",
+		"arc170": "pt_republic",
+		"laat": "pt_republic_gunship",
+		"n1": "pt_naboo",
+		"vulture": "pt_cis",
+		"xwing_t70": "st_resistance",
+		"fo_tie": "st_first_order",
+		"firespray": "scum_bounty",
+		"aurek": "or_republic",
+		"sith_fighter": "or_sith",
+	}
+	for sid60 in expected_themes60.keys():
+		var si60: Dictionary = cat.call("get_ship", sid60) as Dictionary
+		var got_th60: String = str(dh_scr60.call("resolve_theme_id", sid60, si60))
+		if got_th60 != str(expected_themes60[sid60]):
+			push_error("SELFTEST: v0249 ship=%s resolved theme=%s expected=%s" % [sid60, got_th60, str(expected_themes60[sid60])])
+			ok = false
+	var t_reb60: Dictionary = dh_scr60.call("get_theme_spec", "ot_rebel") as Dictionary
+	var t_imp60: Dictionary = dh_scr60.call("get_theme_spec", "ot_empire") as Dictionary
+	var t_rep60: Dictionary = dh_scr60.call("get_theme_spec", "pt_republic") as Dictionary
+	var t_cis60: Dictionary = dh_scr60.call("get_theme_spec", "pt_cis") as Dictionary
+	if str(t_reb60.get("frame_style", "")) != "ot_crt" or str(t_imp60.get("frame_style", "")) != "ot_imperial" or str(t_rep60.get("frame_style", "")) != "pt_holo" or str(t_cis60.get("frame_style", "")) != "pt_cis":
+		push_error("SELFTEST: v0249 era/faction frame_style separation broken")
+		ok = false
+	if str(t_reb60.get("radar_shape", "")) != "circle_crt" or str(t_imp60.get("radar_shape", "")) != "oct_imp" or str(t_rep60.get("radar_shape", "")) != "circle_holo" or str(t_cis60.get("radar_shape", "")) != "hex_cis":
+		push_error("SELFTEST: v0249 era/faction radar_shape separation broken")
+		ok = false
+	if str(t_reb60.get("reticle_style", "")) != "ot_rebel" or str(t_imp60.get("reticle_style", "")) != "ot_empire" or str(t_rep60.get("reticle_style", "")) != "pt_republic" or str(t_cis60.get("reticle_style", "")) != "pt_cis":
+		push_error("SELFTEST: v0249 era/faction reticle_style separation broken")
+		ok = false
+	for sid_all60 in all_ships.keys():
+		var th_id_all60: String = str(dh_scr60.call("resolve_theme_id", str(sid_all60), all_ships[sid_all60]))
+		var th_d60: Dictionary = dh_scr60.call("get_theme_spec", th_id_all60) as Dictionary
+		if str(th_d60.get("frame_style", "")).is_empty() or str(th_d60.get("radar_shape", "")).is_empty() or str(th_d60.get("reticle_style", "")).is_empty() or not th_d60.has("dash_light"):
+			push_error("SELFTEST: v0249 ship=%s resolved incomplete theme=%s" % [str(sid_all60), th_id_all60])
+			ok = false
+	var dh_src60: String = FileAccess.get_file_as_string("res://scripts/flight/cockpit_diegetic_hud.gd")
+	if "sp_d.get(\"accent\"" in dh_src60 or "sp_d[\"accent\"]" in dh_src60:
+		push_error("SELFTEST: v0249 cockpit_diegetic_hud.gd must not read rainbow per-ability accent colors")
+		ok = false
+	var fhud_src60: String = FileAccess.get_file_as_string("res://scripts/ui/flight_hud.gd")
+	if not ("_cockpit_reticle_style" in fhud_src60 and "\"ot_empire\":" in fhud_src60 and "\"pt_republic\":" in fhud_src60 and "\"pt_cis\":" in fhud_src60):
+		push_error("SELFTEST: v0249 flight_hud.gd missing Era x Faction cockpit gunsight reticle styles")
+		ok = false
+	# Verify Storm IV Cloud Car exterior canopy glass stays opaque jet-black tinted AFTER ShipCatalog.instantiate_glb()!
+	var cc_ext_inst60: Node3D = cat.call("instantiate_glb", "res://assets/fotg/cloud_car.glb", 8.0, 180.0, true, cc_sh59, true) as Node3D
+	var cc_glass_found60 := false
+	var cc_glass_ok60 := false
+	if cc_ext_inst60 != null:
+		var cc_estk60: Array[Node] = [cc_ext_inst60]
+		while not cc_estk60.is_empty():
+			var ne60: Node = cc_estk60.pop_back()
+			if ne60 is MeshInstance3D and (ne60 as MeshInstance3D).mesh != null:
+				var mie60 := ne60 as MeshInstance3D
+				for sie60 in range(mie60.mesh.get_surface_count()):
+					var me60 := mie60.get_active_material(sie60)
+					if me60 is StandardMaterial3D and "canopyglass" in me60.resource_name.to_lower():
+						cc_glass_found60 = true
+						var sme60 := me60 as StandardMaterial3D
+						if sme60.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED:
+							var c_avg60: Color = sme60.albedo_color
+							if sme60.albedo_texture != null:
+								var gimg60: Image = sme60.albedo_texture.get_image()
+								if gimg60 != null and not gimg60.is_empty():
+									if gimg60.is_compressed():
+										gimg60.decompress()
+									var px60: Color = gimg60.get_pixel(gimg60.get_width() / 2, gimg60.get_height() / 2)
+									c_avg60 = Color(c_avg60.r * px60.r, c_avg60.g * px60.g, c_avg60.b * px60.b)
+							if c_avg60.r <= 0.12 and c_avg60.g <= 0.12 and c_avg60.b <= 0.12:
+								cc_glass_ok60 = true
+			for che60 in ne60.get_children():
+				cc_estk60.append(che60)
+		cc_ext_inst60.free()
+	if not cc_glass_found60 or not cc_glass_ok60:
+		push_error("SELFTEST: v0249 Cloud Car exterior Cloudcar_CanopyGlass must stay opaque jet-black tinted after instantiate_glb (found=%s ok=%s)" % [str(cc_glass_found60), str(cc_glass_ok60)])
+		ok = false
+
+	print("SELFTEST_STATUS: ok=%s (60/60, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=26, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, v0234FiresprayLiveriesAtAt20DegSideGunsExegolAllEraHDTheaterCards, v0235FourAAACockpitsDelta7FiresprayUWingArc170, v0236DynamicBlasterBoltIllumination, v0237HangarLaunchFadeToBlack, v0237SmoothHitReaction, v0240AllMapsAndAsteroidsGeonosisAAA, v0241Cloudflare2ServerMPAndILMOrbitalKit, v0242AAAPorvidenceAndCisMissileFrigate, v0243N1SnowspeederCockpitsBuzzDroidsAndCinematicAI, v0244Eta2PitchExteriorBuzzAndIonDisable, v0245SpaceVacuumLightingAndDeathStarTrench, v0247PerWorldStarWars3DFilmLUTs, v0248CloudCarAAAExteriorAndKennerNativeCockpit, v0249EraFactionStarWarsCockpitUIAndXHighCloudCar, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:

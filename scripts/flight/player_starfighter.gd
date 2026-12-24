@@ -2642,26 +2642,30 @@ func _setup_desktop_cockpit_lights() -> void:
 	if _desktop_cockpit == null or _ck_dash_light != null:
 		return
 	var sl := ship_id.to_lower()
-	var dash_col := Color(0.42, 0.82, 1.0)
-	if "vulture" in sl or "tridroid" in sl or "hyena" in sl or "tie_droid" in sl:
-		dash_col = Color(1.0, 0.26, 0.16)
+	var dash_col := Color(0.84, 0.64, 0.36)
+	if _diegetic_hud != null and is_instance_valid(_diegetic_hud) and _diegetic_hud.has_method("get_theme"):
+		var theme_v: Variant = _diegetic_hud.call("get_theme")
+		if theme_v is Dictionary and (theme_v as Dictionary).has("dash_light"):
+			dash_col = (theme_v as Dictionary)["dash_light"]
+	elif "vulture" in sl or "tridroid" in sl or "hyena" in sl or "tie_droid" in sl:
+		dash_col = Color(0.82, 0.38, 0.20)
 	elif "laat" in sl:
-		dash_col = Color(0.95, 0.84, 0.72)
+		dash_col = Color(0.82, 0.70, 0.54)
 	elif "firespray" in sl:
-		dash_col = Color(1.0, 0.56, 0.30)
+		dash_col = Color(0.84, 0.46, 0.26)
 	elif "uwing" in sl:
-		dash_col = Color(0.76, 0.94, 0.82)
+		dash_col = Color(0.52, 0.78, 0.56)
 	elif "snowspeeder" in sl or "vwing_airspeeder" in sl:
-		dash_col = Color(1.0, 0.42, 0.34)
+		dash_col = Color(0.86, 0.44, 0.32)
 	elif sl == "n1" or "naboo" in sl:
-		dash_col = Color(0.56, 0.84, 1.0)
+		dash_col = Color(0.54, 0.78, 0.94)
 	elif "tie" in sl or "lambda" in sl or "sentinel" in sl:
-		dash_col = Color(0.96, 0.42, 0.24)
+		dash_col = Color(0.76, 0.34, 0.26)
 	var c_mask := _cockpit_layer()
 
 	_ck_dash_light = OmniLight3D.new()
 	_ck_dash_light.light_color = dash_col
-	_ck_dash_light.light_energy = 0.85
+	_ck_dash_light.light_energy = 0.76
 	_ck_dash_light.omni_range = 3.2
 	_ck_dash_light.light_cull_mask = c_mask
 	_ck_dash_light.shadow_enabled = false

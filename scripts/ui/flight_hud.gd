@@ -83,6 +83,8 @@ var _intermission_sub: String = ""
 var _paused: bool = false
 var _cinematic_hud_hidden: bool = false
 var _cockpit_mode: bool = false
+var _cockpit_reticle_style: String = "ot_rebel"
+var _cockpit_reticle_col: Color = Color(0.90, 0.72, 0.42, 0.88)
 
 var _top_right: PanelContainer
 var _cam_btn: _SwHudIconBtn
@@ -1574,6 +1576,14 @@ func set_tactical(cam: Camera3D, player: Node3D, contacts: Array, lead: Dictiona
 	_cam = cam
 	_player = player
 	_cockpit_mode = (player != null and is_instance_valid(player) and player.has_method("is_in_cockpit_view") and bool(player.call("is_in_cockpit_view")))
+	if _cockpit_mode:
+		var dh: Variant = player.get("_diegetic_hud")
+		if dh != null and is_instance_valid(dh) and dh.has_method("get_theme"):
+			var th_v: Variant = dh.call("get_theme")
+			if th_v is Dictionary:
+				var th_d: Dictionary = th_v
+				_cockpit_reticle_style = str(th_d.get("reticle_style", "ot_rebel"))
+				_cockpit_reticle_col = th_d.get("reticle_col", Color(0.90, 0.72, 0.42, 0.88))
 	_contacts = contacts
 	_lead_info = lead
 	_lock_target = lock_tgt
@@ -2239,18 +2249,102 @@ class _Order42Canvas extends Control:
 		if hud._aim_stick.length() > 0.03:
 			var s_off := hud._aim_stick.limit_length(1.0) * 68.0
 			var sp_pt := Vector2(cx, cy) + s_off
-			draw_dashed_line(Vector2(cx, cy), sp_pt, Color(0.75, 0.94, 1.0, 0.40), 1.0, 4.0)
-			draw_arc(sp_pt, 5.5, 0.0, TAU, 16, Color(0.86, 0.98, 1.0, 0.82), 1.4, true)
+			var st_col: Color = hud._cockpit_reticle_col if hud._cockpit_mode else Color(0.86, 0.98, 1.0, 0.82)
+			draw_dashed_line(Vector2(cx, cy), sp_pt, Color(st_col.r, st_col.g, st_col.b, 0.38), 1.0, 4.0)
+			draw_arc(sp_pt, 5.5, 0.0, TAU, 16, Color(st_col.r, st_col.g, st_col.b, 0.84), 1.4, true)
 			draw_circle(sp_pt, 1.8, Color.WHITE)
 
-		# Bore sight circle + 4 inward ticks (glowing Star Wars cobalt-ice ring)
-		var bc := SwUiTheme.ALERT_RED if on_tgt else SwUiTheme.HOLO_ICE
-		SwUiTheme.draw_glow_ring(self, Vector2(cx, cy), 16.0, bc, 1.35, 36)
-		draw_line(Vector2(cx - 23, cy), Vector2(cx - 11, cy), bc, 1.4)
-		draw_line(Vector2(cx + 11, cy), Vector2(cx + 23, cy), bc, 1.4)
-		draw_line(Vector2(cx, cy - 23), Vector2(cx, cy - 11), bc, 1.4)
-		draw_line(Vector2(cx, cy + 11), Vector2(cx, cy + 23), bc, 1.4)
-		draw_circle(Vector2(cx, cy), 2.1, SwUiTheme.HOLO_WHITE)
+		# Bore sight reticle: authentic Era x Faction cockpit gunsight in cockpit view,
+		# clean Star Wars cobalt-ice ring in 3rd-person view.
+		var ret_sh := Color(0.01, 0.015, 0.022, 0.72)
+		if hud._cockpit_mode:
+			var rc: Color = SwUiTheme.ALERT_RED if on_tgt else hud._cockpit_reticle_col
+			var r_ctr := Vector2(cx, cy)
+			match hud._cockpit_reticle_style:
+				"ot_empire":
+					# Original Trilogy Sienar TIE / Imperial angular octagonal gunsight
+					var oct_pts := PackedVector2Array()
+					var r_o: float = 19.0
+					for oi in range(9):
+						var ang: float = PI * 0.125 + float(oi % 8) * (TAU / 8.0)
+						oct_pts.append(r_ctr + Vector2(cos(ang) * r_o, sin(ang) * r_o))
+					draw_polyline(oct_pts, ret_sh, 3.2, true)
+					draw_polyline(oct_pts, rc, 1.45, true)
+					for d_sgn in [Vector2(-1.0, -1.0), Vector2(1.0, -1.0), Vector2(-1.0, 1.0), Vector2(1.0, 1.0)]:
+						var dv: Vector2 = (d_sgn as Vector2).normalized()
+						draw_line(r_ctr + dv * 23.0, r_ctr + dv * 9.0, ret_sh, 3.0)
+						draw_line(r_ctr + dv * 23.0, r_ctr + dv * 9.0, rc, 1.45)
+					draw_line(Vector2(cx - 6.0, cy), Vector2(cx + 6.0, cy), ret_sh, 2.6)
+					draw_line(Vector2(cx, cy - 6.0), Vector2(cx, cy + 6.0), ret_sh, 2.6)
+					draw_line(Vector2(cx - 6.0, cy), Vector2(cx + 6.0, cy), rc, 1.2)
+					draw_line(Vector2(cx, cy - 6.0), Vector2(cx, cy + 6.0), rc, 1.2)
+					draw_circle(r_ctr, 1.8, rc)
+				"pt_republic":
+					# Prequel Republic & Jedi sleek thin-hairline concentric holo gunsight
+					draw_arc(r_ctr, 17.5, 0.0, TAU, 40, ret_sh, 2.8, true)
+					draw_arc(r_ctr, 17.5, 0.0, TAU, 40, rc, 1.2, true)
+					for qi in range(4):
+						var qa0: float = float(qi) * (PI * 0.5) + 0.28
+						var qa1: float = qa0 + (PI * 0.5) - 0.56
+						draw_arc(r_ctr, 10.5, qa0, qa1, 12, ret_sh, 2.4, true)
+						draw_arc(r_ctr, 10.5, qa0, qa1, 12, Color(rc.r, rc.g, rc.b, rc.a * 0.85), 1.05, true)
+					for ai in range(4):
+						var ang_v: float = PI * 0.25 + float(ai) * (PI * 0.5)
+						var dv_v := Vector2(cos(ang_v), sin(ang_v))
+						draw_line(r_ctr + dv_v * 14.0, r_ctr + dv_v * 22.0, ret_sh, 2.6)
+						draw_line(r_ctr + dv_v * 14.0, r_ctr + dv_v * 22.0, rc, 1.15)
+					draw_circle(r_ctr, 1.9, Color(0.95, 0.98, 1.0, 0.92))
+				"pt_cis":
+					# Prequel CIS Separatist / Sith hexagonal droid-optic scanner sight
+					var hex_pts := PackedVector2Array()
+					var r_h: float = 18.5
+					for hi in range(7):
+						var ang_h: float = float(hi % 6) * (TAU / 6.0)
+						hex_pts.append(r_ctr + Vector2(cos(ang_h) * r_h, sin(ang_h) * r_h))
+					draw_polyline(hex_pts, ret_sh, 3.2, true)
+					draw_polyline(hex_pts, rc, 1.4, true)
+					for ti in range(3):
+						var ang_t: float = -PI * 0.5 + float(ti) * (TAU / 3.0)
+						var dv_t := Vector2(cos(ang_t), sin(ang_t))
+						var pv_t := Vector2(-dv_t.y, dv_t.x)
+						var chev_t := PackedVector2Array([
+							r_ctr + dv_t * 23.0 - pv_t * 4.2,
+							r_ctr + dv_t * 11.5,
+							r_ctr + dv_t * 23.0 + pv_t * 4.2,
+						])
+						draw_polyline(chev_t, ret_sh, 2.8, true)
+						draw_polyline(chev_t, rc, 1.35, true)
+					draw_circle(r_ctr, 2.0, rc)
+				_:
+					# Original Trilogy Rebel / Resistance / Bespin 1977 ANH open targeting brackets
+					var bw: float = 20.0
+					var bh: float = 15.0
+					var lip: float = 6.5
+					var br_l := PackedVector2Array([Vector2(cx - bw + lip, cy - bh), Vector2(cx - bw, cy - bh), Vector2(cx - bw, cy + bh), Vector2(cx - bw + lip, cy + bh)])
+					var br_r := PackedVector2Array([Vector2(cx + bw - lip, cy - bh), Vector2(cx + bw, cy - bh), Vector2(cx + bw, cy + bh), Vector2(cx + bw - lip, cy + bh)])
+					draw_polyline(br_l, ret_sh, 3.2, true)
+					draw_polyline(br_r, ret_sh, 3.2, true)
+					draw_polyline(br_l, rc, 1.45, true)
+					draw_polyline(br_r, rc, 1.45, true)
+					draw_arc(r_ctr, 8.5, 0.0, TAU, 28, ret_sh, 2.5, true)
+					draw_arc(r_ctr, 8.5, 0.0, TAU, 28, Color(rc.r, rc.g, rc.b, rc.a * 0.82), 1.1, true)
+					draw_line(Vector2(cx - 25.0, cy), Vector2(cx - 12.0, cy), ret_sh, 2.6)
+					draw_line(Vector2(cx + 12.0, cy), Vector2(cx + 25.0, cy), ret_sh, 2.6)
+					draw_line(Vector2(cx, cy - 19.0), Vector2(cx, cy - 11.0), ret_sh, 2.6)
+					draw_line(Vector2(cx, cy + 11.0), Vector2(cx, cy + 19.0), ret_sh, 2.6)
+					draw_line(Vector2(cx - 25.0, cy), Vector2(cx - 12.0, cy), rc, 1.25)
+					draw_line(Vector2(cx + 12.0, cy), Vector2(cx + 25.0, cy), rc, 1.25)
+					draw_line(Vector2(cx, cy - 19.0), Vector2(cx, cy - 11.0), rc, 1.25)
+					draw_line(Vector2(cx, cy + 11.0), Vector2(cx, cy + 19.0), rc, 1.25)
+					draw_circle(r_ctr, 1.9, Color(0.96, 0.92, 0.80, 0.94))
+		else:
+			var bc := SwUiTheme.ALERT_RED if on_tgt else SwUiTheme.HOLO_ICE
+			SwUiTheme.draw_glow_ring(self, Vector2(cx, cy), 16.0, bc, 1.35, 36)
+			draw_line(Vector2(cx - 23, cy), Vector2(cx - 11, cy), bc, 1.4)
+			draw_line(Vector2(cx + 11, cy), Vector2(cx + 23, cy), bc, 1.4)
+			draw_line(Vector2(cx, cy - 23), Vector2(cx, cy - 11), bc, 1.4)
+			draw_line(Vector2(cx, cy + 11), Vector2(cx, cy + 23), bc, 1.4)
+			draw_circle(Vector2(cx, cy), 2.1, SwUiTheme.HOLO_WHITE)
 
 		# Hit-confirm flash
 		if hud._hit_confirm_t > 0.0:
