@@ -475,6 +475,14 @@ func set_filmic_profile(theater_id: String) -> void:
 		_edge_glow_col = Color(1.0, 0.76, 0.48) if tid == "bespin_sunset" else Color(0.84, 0.94, 1.0)
 		_edge_glow_strength = 0.044
 		_grain_warmth = 0.24
+	elif tid in ["death_star", "endor_executor", "hoth_asteroids", "fondor", "atollon"]:
+		# Original Trilogy (1977-1983) 35mm Panavision / Kodak 5247 orbital cinema film look
+		_vignette_strength = 0.25
+		_grain_strength = 0.036 * mob_grain_mul
+		_vignette_tint = Color(0.010, 0.013, 0.020)
+		_edge_glow_col = Color(0.76, 0.84, 0.94)
+		_edge_glow_strength = 0.008
+		_grain_warmth = 0.14
 	else:
 		# Deep Space theaters: clean Panavision vignette + delicate 35mm cinema grain
 		_vignette_strength = 0.24

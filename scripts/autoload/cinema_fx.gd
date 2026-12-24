@@ -3073,7 +3073,7 @@ func _build_profile(theater: String) -> Dictionary:
 			d["orb_exp"] = 0.94
 			d["grade_bright"] = 0.99
 			d["grade_contrast"] = 1.15
-			d["grade_sat"] = 1.08
+			d["grade_sat"] = 0.96
 			d["glow_hdr_threshold"] = 1.46
 			d["glow_intensity"] = 0.46
 			d["glow_strength"] = 0.90
@@ -3096,9 +3096,9 @@ func _build_profile(theater: String) -> Dictionary:
 			d["planet_limb_gain"] = 0.58
 			d["planet_cloud_amt"] = 0.10
 			d["planet_atmo_col"] = Color(0.95, 0.58, 0.26)
-			d["ibl_planet_bounce"] = Color(0.32, 0.38, 0.48)
-			d["ibl_under_col"] = Color(0.08, 0.10, 0.14)
-			d["ibl_intensity"] = 0.58
+			d["ibl_planet_bounce"] = Color(0.46, 0.52, 0.62)
+			d["ibl_under_col"] = Color(0.18, 0.22, 0.28)
+			d["ibl_intensity"] = 0.64
 			d["moon_tex"] = "res://assets/planets/endor_globe.jpg"
 			d["moon_dir"] = Vector3(-0.44, 0.18, -0.88).normalized()
 			d["moon_ang_rad"] = 0.13
@@ -3107,23 +3107,23 @@ func _build_profile(theater: String) -> Dictionary:
 			d["nebula_a"] = Color(0.03, 0.06, 0.14)
 			d["nebula_b"] = Color(0.10, 0.05, 0.07)
 			d["nebula_strength"] = 0.28
-			d["orb_amb"] = 0.052
-			d["orb_exp"] = 0.94
-			d["grade_bright"] = 0.99
-			d["grade_contrast"] = 1.15
-			d["grade_sat"] = 1.03
+			d["orb_amb"] = 0.058
+			d["orb_exp"] = 1.04
+			d["grade_bright"] = 1.00
+			d["grade_contrast"] = 1.14
+			d["grade_sat"] = 0.94
 			d["glow_hdr_threshold"] = 1.44
 			d["glow_intensity"] = 0.48
 			d["glow_strength"] = 0.92
 			d["glow_bloom"] = 0.065
-			d["orb_sun_col"] = Color(0.95, 0.98, 1.0)
-			d["orb_sun_e"] = 3.65
+			d["orb_sun_col"] = Color(0.96, 0.98, 1.0)
+			d["orb_sun_e"] = 4.25
 			d["orb_sun_rot"] = Vector3(-43.0, 116.0, 0.0)
-			d["orb_fill_col"] = Color(0.34, 0.44, 0.58)
-			d["orb_fill_e"] = 0.28
+			d["orb_fill_col"] = Color(0.46, 0.54, 0.66)
+			d["orb_fill_e"] = 0.42
 			d["orb_fill_rot"] = Vector3(24.0, -64.0, 0.0)
-			d["orb_rim_col"] = Color(0.72, 0.82, 0.96)
-			d["orb_rim_e"] = 0.16
+			d["orb_rim_col"] = Color(0.76, 0.84, 0.96)
+			d["orb_rim_e"] = 0.18
 			d["orb_rim_rot"] = Vector3(-16.0, -68.0, 0.0)
 		"naboo":
 			d["tex"] = "res://assets/planets/naboo_globe.jpg"
@@ -3206,6 +3206,7 @@ func _build_profile(theater: String) -> Dictionary:
 			d["grade_bright"] = 0.99
 			d["grade_contrast"] = 1.15
 			d["grade_sat"] = 1.16
+			d["orb_sat"] = 0.96
 			d["glow_hdr_threshold"] = 1.48
 			d["glow_intensity"] = 0.45
 			d["glow_strength"] = 0.88
@@ -3871,7 +3872,7 @@ func _build_profile(theater: String) -> Dictionary:
 			d["orb_exp"] = 0.94
 			d["grade_bright"] = 0.99
 			d["grade_contrast"] = 1.16
-			d["grade_sat"] = 1.07
+			d["grade_sat"] = 0.97
 			d["glow_hdr_threshold"] = 1.46
 			d["glow_intensity"] = 0.45
 			d["glow_strength"] = 0.89
@@ -3903,7 +3904,7 @@ func _build_profile(theater: String) -> Dictionary:
 			d["orb_exp"] = 0.94
 			d["grade_bright"] = 0.99
 			d["grade_contrast"] = 1.16
-			d["grade_sat"] = 1.05
+			d["grade_sat"] = 0.95
 			d["glow_hdr_threshold"] = 1.44
 			d["glow_intensity"] = 0.46
 			d["glow_strength"] = 0.90
@@ -4013,7 +4014,7 @@ func _build_profile(theater: String) -> Dictionary:
 			d["orb_exp"] = 0.94
 			d["grade_bright"] = 0.99
 			d["grade_contrast"] = 1.16
-			d["grade_sat"] = 1.06
+			d["grade_sat"] = 0.96
 			d["glow_hdr_threshold"] = 1.46
 			d["glow_intensity"] = 0.46
 			d["glow_strength"] = 0.90
@@ -4432,7 +4433,7 @@ func apply_theater(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fil
 	env.adjustment_enabled = true
 	env.adjustment_brightness = float(p.get("grade_bright", 0.99))
 	env.adjustment_contrast = float(p.get("grade_contrast", 1.09))
-	env.adjustment_saturation = float(p.get("grade_sat", 1.08))
+	env.adjustment_saturation = float(p.get("orb_sat", p.get("grade_sat", 1.08)) if orb_start else p.get("grade_sat", 1.08))
 	var lut: ImageTexture3D = _get_kodak_2383_lut()
 	if lut != null:
 		env.adjustment_color_correction = lut
@@ -4454,9 +4455,9 @@ func apply_theater(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fil
 	var is_space_theater: bool = orb_start and (not theater.begins_with("hangar"))
 	env.ssao_enabled = not is_mob
 	env.ssao_radius = 1.55 if is_space_theater else 1.4
-	env.ssao_intensity = 1.92 if theater == "death_star" else (1.78 if is_space_theater else 1.6)
+	env.ssao_intensity = 1.68 if theater == "death_star" else (1.78 if is_space_theater else 1.6)
 	env.ssil_enabled = not is_mob
-	env.ssil_intensity = 0.18 if theater == "death_star" else (0.28 if is_space_theater else 0.78)
+	env.ssil_intensity = 0.24 if theater == "death_star" else (0.28 if is_space_theater else 0.78)
 	env.ssr_enabled = not is_mob
 	env.ssr_max_steps = 48
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY

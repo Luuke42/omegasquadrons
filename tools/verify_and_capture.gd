@@ -1423,7 +1423,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 
 	# 17. v0.10.0 / v0.11.0 / v0.17.0 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.24.5\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.24.6\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -3054,7 +3054,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	if upd30 != null and upd30.get_script() is GDScript:
 		upd_fb30 = str((upd30.get_script() as GDScript).get_script_constant_map().get("FALLBACK_VERSION", ""))
 	var th30: Array = cat.get("THEATERS")
-	if str(st.get("app_version")) != "0.24.5" or upd_fb30 != "0.24.5" or all_ships.size() != 82 or th30.size() != 26 or ost_count != 15:
+	if str(st.get("app_version")) != "0.24.6" or upd_fb30 != "0.24.6" or all_ships.size() != 82 or th30.size() != 26 or ost_count != 15:
 		push_error("SELFTEST: v0190 release integrity mismatch (app_ver=%s upd_fb=%s ships=%d theaters=%d classical=%d)" % [
 			str(st.get("app_version")), upd_fb30, all_ships.size(), th30.size(), ost_count
 		])
@@ -6559,6 +6559,16 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		cfx57.call("apply_theater", we57, sun57, fill57, "endor_executor")
 		if fill57.rotation_degrees.x < 20.0 or (fill57.light_color.b - fill57.light_color.r) < 0.30:
 			push_error("SELFTEST: v0245 endor_executor cool planetary bounce check failed")
+			ok = false
+		for ot_id57 in ["death_star", "endor_executor", "hoth_asteroids", "fondor", "atollon"]:
+			var otp57: Dictionary = cfx57.call("get_theater_profile", ot_id57) as Dictionary
+			if float(otp57.get("grade_sat", 2.0)) > 0.98:
+				push_error("SELFTEST: v0246 OT space theater '%s' grade_sat must be <= 0.98 (got %.2f)" % [ot_id57, float(otp57.get("grade_sat", 2.0))])
+				ok = false
+		var ds_p57: Dictionary = cfx57.call("get_theater_profile", "death_star") as Dictionary
+		var sc_p57: Dictionary = cfx57.call("get_theater_profile", "scarif") as Dictionary
+		if float(ds_p57.get("orb_exp", 0.0)) < 1.00 or float(ds_p57.get("orb_sun_e", 0.0)) < 4.00 or float(ds_p57.get("orb_fill_e", 0.0)) < 0.38 or float(sc_p57.get("orb_sat", 2.0)) > 0.98:
+			push_error("SELFTEST: v0246 brightened death_star trench / scarif orb_sat check failed")
 			ok = false
 		rig57.queue_free()
 		var cfx_src57 := FileAccess.get_file_as_string("res://scripts/autoload/cinema_fx.gd")

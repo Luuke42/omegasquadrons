@@ -430,6 +430,9 @@ func _apply_altitude(delta: float, instant: bool) -> void:
 		var surf_exp: float = float(_profile.get("surf_exp", 0.90))
 		var orb_exp: float = float(_profile.get("orb_exp", 0.94))
 		env.tonemap_exposure = lerpf(orb_exp, surf_exp, atmo_blend)
+		var surf_sat: float = float(_profile.get("grade_sat", 1.08))
+		var orb_sat: float = float(_profile.get("orb_sat", surf_sat))
+		env.adjustment_saturation = lerpf(orb_sat, surf_sat, atmo_blend)
 		if not SquadronState.is_mobile_mode():
 			env.ssil_intensity = lerpf(0.28, 0.78, atmo_blend)
 			env.ssao_intensity = lerpf(1.78, 1.60, atmo_blend)

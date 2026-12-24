@@ -3066,7 +3066,7 @@ func apply_gunmetal_ds2(node: Node) -> void:
 
 func get_ds_trench_mat() -> StandardMaterial3D:
 	if _ds_trench_shared_mat == null:
-		_ds_trench_shared_mat = make_triplanar_pbr("res://assets/textures/deathstar_hull", Color(1.12, 1.16, 1.22), 0.010, true, 0.28, 0.56, 1.18, Color(0.92, 0.96, 1.0), 0.62)
+		_ds_trench_shared_mat = make_triplanar_pbr("res://assets/textures/deathstar_hull", Color(1.16, 1.20, 1.26), 0.010, true, 0.28, 0.56, 1.18, Color(0.92, 0.96, 1.0), 0.62)
 		_ds_trench_shared_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	return _ds_trench_shared_mat
 
@@ -3081,8 +3081,8 @@ func get_ds_trench_shader_mat() -> ShaderMaterial:
 			_ds_trench_shader_mat.set_shader_parameter("has_detail_tex", 1.0)
 		else:
 			_ds_trench_shader_mat.set_shader_parameter("has_detail_tex", 0.0)
-		_ds_trench_shader_mat.set_shader_parameter("base_tint", Color(0.68, 0.72, 0.78))
-		_ds_trench_shader_mat.set_shader_parameter("brightness_gain", 0.96)
+		_ds_trench_shader_mat.set_shader_parameter("base_tint", Color(0.76, 0.80, 0.85))
+		_ds_trench_shader_mat.set_shader_parameter("brightness_gain", 1.08)
 		_ds_trench_shader_mat.set_shader_parameter("base_metallic", 0.30)
 		_ds_trench_shader_mat.set_shader_parameter("base_roughness", 0.54)
 		_ds_trench_shader_mat.set_shader_parameter("detail_tex_scale", 0.013)

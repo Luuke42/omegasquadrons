@@ -7,8 +7,8 @@ uniform float detail_tex_scale = 0.013;
 uniform float detail_tex_blend = 0.90;
 
 // Clean 1977 ILM / Rogue Squadron III / Order42 cool-neutral styrene-steel plating
-uniform vec3 base_tint : source_color = vec3(0.68, 0.72, 0.78);
-uniform float brightness_gain = 0.96;
+uniform vec3 base_tint : source_color = vec3(0.76, 0.80, 0.85);
+uniform float brightness_gain = 1.08;
 uniform float base_metallic = 0.30;
 uniform float base_roughness = 0.54;
 
@@ -80,13 +80,13 @@ void fragment() {
 	float groove = ds_panel_grid(tri_uv, p_tone);
 	float weather = (ds_fbm2(tri_uv * 0.06) - 0.5) * 0.06;
 
-	// Analytical contact AO + Meridian Trench vertical canyon depth gradient (deep dark floor, bright rim)
+	// Analytical contact AO + Meridian Trench vertical canyon depth gradient (legible floor, crisp rim)
 	float vert_face = 1.0 - aw.y;
-	float deck_ao = 1.0 - vert_face * (1.0 - smoothstep(0.0, 4.0, abs(w_pos.y - deck_y))) * 0.34;
+	float deck_ao = 1.0 - vert_face * (1.0 - smoothstep(0.0, 4.0, abs(w_pos.y - deck_y))) * 0.24;
 	float wall_prox = 1.0 - smoothstep(0.0, 10.0, abs(abs(w_pos.x) - trench_half_w));
-	float trench_corner_ao = 1.0 - (1.0 - smoothstep(0.0, 7.5, abs(w_pos.y - trench_floor_y))) * wall_prox * 0.48;
+	float trench_corner_ao = 1.0 - (1.0 - smoothstep(0.0, 7.5, abs(w_pos.y - trench_floor_y))) * wall_prox * 0.30;
 	float depth_hi = max(trench_floor_y + 12.0, deck_y - 4.0);
-	float trench_depth = mix(0.56, 1.0, smoothstep(trench_floor_y, depth_hi, w_pos.y));
+	float trench_depth = mix(0.76, 1.0, smoothstep(trench_floor_y, depth_hi, w_pos.y));
 
 	vec3 col = base_tint * brightness_gain;
 	if (has_detail_tex > 0.5) {
@@ -137,6 +137,6 @@ void fragment() {
 	METALLIC = base_metallic;
 	ROUGHNESS = r_out;
 	SPECULAR = 0.58;
-	AO = clamp(deck_ao * trench_corner_ao, 0.28, 1.0);
+	AO = clamp(deck_ao * trench_corner_ao, 0.44, 1.0);
 	EMISSION = win_em;
 }
