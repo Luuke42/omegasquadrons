@@ -58,6 +58,9 @@ uniform vec3 moon_atmo_col : source_color = vec3(0.65, 0.82, 0.96);
 // Continuous Space <-> Atmosphere transition controls
 uniform float atmo_blend = 0.0;
 uniform float cloud_veil = 0.0;
+uniform float strat_limb_amt = 0.0;
+uniform float cloud_horizon_veil = 0.0;
+uniform float reentry_sky_glow = 0.0;
 
 // Atmospheric sky parameters
 uniform sampler2D atmo_sky_tex : source_color, filter_linear_mipmap, repeat_enable;
@@ -530,15 +533,59 @@ void sky() {
 		}
 	}
 
-	// Stratospheric blend: horizon scatters earlier, zenith holds dark indigo longer
-	float atmo_h = smoothstep(0.0, 0.56, atmo_blend);
-	float atmo_z = smoothstep(0.22, 0.88, atmo_blend);
-	float local_atmo = mix(atmo_h, atmo_z, pow(clamp(d.y, 0.0, 1.0), 0.72));
+	// Stratospheric blend: horizon holds lush daylight while zenith darkens early into cobalt-indigo & stars
+	float atmo_h = smoothstep(0.0, 0.48, atmo_blend);
+	float atmo_z = smoothstep(0.28, 0.94, atmo_blend);
+	float up_pow = pow(clamp(d.y, 0.0, 1.0), 0.58);
+	float local_atmo = mix(atmo_h, atmo_z, up_pow);
+	// Upper stratosphere cobalt deepening & progressive zenith-down star emergence
+	if (strat_limb_amt > 0.005 && d.y > 0.02) {
+		float upper_k = smoothstep(0.08, 0.72, d.y) * strat_limb_amt;
+		atmo_col = mix(atmo_col, atmo_col * vec3(0.46, 0.62, 1.16), upper_k * 0.52);
+		float star_emerge = smoothstep(0.14, 0.76, d.y) * strat_limb_amt * (1.0 - smoothstep(0.52, 0.96, atmo_blend));
+		atmo_col += space_stars_only * (star_emerge * 1.15);
+	}
 	// Below horizon, preserve photorealistic AI globe until cloud-deck crossfade completes
 	if (d.y < 0.0) {
-		local_atmo = clamp(local_atmo * (1.0 - p_vis_a * 0.92), 0.0, 1.0);
+		local_atmo = clamp(local_atmo * (1.0 - p_vis_a * 0.94), 0.0, 1.0);
 	}
 	vec3 final_col = mix(space_col, atmo_col, local_atmo);
+
+	// Curved glowing Rayleigh atmospheric limb band hugging the receding/approaching planet horizon!
+	if (strat_limb_amt > 0.005) {
+		float limb_y = mix(-0.34, -0.015, clamp(atmo_blend, 0.0, 1.0));
+		float dy_limb = d.y - limb_y;
+		float limb_core = exp(-pow(dy_limb / 0.048, 2.0));
+		float limb_halo = exp(-pow(max(dy_limb, 0.0) / 0.19, 2.0)) * smoothstep(-0.08, 0.02, dy_limb);
+		float sun_limb_fwd = pow(max(dot(d, normalize(sun_dir)), 0.0), 4.0);
+		vec3 limb_col = mix(planet_atmo_col, horizon_col * 1.15, 0.42) + sun_col * (sun_limb_fwd * 0.42 * clamp(sun_gain * 0.35, 0.0, 1.0));
+		float limb_vis = (1.0 - p_vis_a * 0.65) * strat_limb_amt;
+		final_col += limb_col * (limb_core * 0.46 + limb_halo * 0.24) * limb_vis;
+	}
+
+	// Sunlit procedural volumetric cloud-top horizon sea (eliminates hard flat ocean/terrain mesh edge!)
+	if (cloud_horizon_veil > 0.005) {
+		float ch_band = exp(-pow((d.y + 0.055) / 0.165, 2.0));
+		float ch_below = smoothstep(0.06, -0.24, d.y) * smoothstep(-0.62, -0.18, d.y);
+		float ch_mask = clamp(max(ch_band * 0.92, ch_below * 0.72), 0.0, 1.0);
+		if (ch_mask > 0.005) {
+			vec2 ch_uv = d.xz / (abs(d.y) + 0.22) * 0.62 + vec2(TIME * 0.014, -TIME * 0.009);
+			float cn1 = fbm2(ch_uv);
+			float cn2 = fbm2(ch_uv * 2.4 + vec2(cn1 * 0.9, -cn1 * 0.7));
+			float c_billow = smoothstep(0.26, 0.84, cn1 * 0.65 + cn2 * 0.35);
+			float sun_fwd_c = pow(max(dot(d, normalize(sun_dir)), 0.0), 5.0) * clamp(sun_gain * 0.36, 0.0, 1.0);
+			vec3 ch_col = mix(cloud_shd_col * 1.08, cloud_lit_col * 1.04, clamp(0.38 + c_billow * 0.56 + sun_fwd_c * 0.35, 0.0, 1.0));
+			ch_col += sun_col * (sun_fwd_c * 0.32 * (0.4 + 0.6 * c_billow));
+			final_col = mix(final_col, ch_col, clamp(ch_mask * cloud_horizon_veil * (0.62 + 0.38 * c_billow), 0.0, 0.94));
+		}
+	}
+
+	// Subtle directional re-entry plasma sky scatter during hypersonic descent
+	if (reentry_sky_glow > 0.005) {
+		float re_band = exp(-pow((d.y + 0.12) / 0.36, 2.0));
+		vec3 re_col = mix(vec3(1.0, 0.36, 0.08), vec3(1.0, 0.78, 0.36), clamp(re_band, 0.0, 1.0));
+		final_col += re_col * (re_band * reentry_sky_glow * 0.16);
+	}
 	if (AT_CUBEMAP_PASS) {
 		if (ibl_studio_mode > 0.5) {
 			// Hangar HDR studio softboxes (3 overhead light-strips + cool cyan side fill + warm floor bounce)
@@ -579,7 +626,13 @@ void sky() {
 			final_col += (storm_floor + storm_glint + sun_hi) * atmo_w;
 		}
 	}
-	final_col = mix(final_col, cloud_lit_col * 0.90, clamp(cloud_veil * 0.52, 0.0, 0.52));
+	if (cloud_veil > 0.005) {
+		float cv_sun = pow(max(dot(d, normalize(sun_dir)), 0.0), 4.0) * clamp(sun_gain * 0.34, 0.0, 1.0);
+		float cv_wisp = n3(d * 4.6 + vec3(TIME * 0.08, -TIME * 0.12, TIME * 0.05));
+		vec3 cv_col = mix(cloud_shd_col * 1.15, cloud_lit_col * 1.05, clamp(0.45 + cv_wisp * 0.45 + cv_sun * 0.40, 0.0, 1.0));
+		cv_col += sun_col * (cv_sun * 0.28);
+		final_col = mix(final_col, cv_col, clamp(cloud_veil * (0.72 + 0.28 * cv_wisp), 0.0, 0.88));
+	}
 	COLOR = final_col;
 }
 """
@@ -4719,6 +4772,9 @@ func apply_theater(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fil
 
 	sm.set_shader_parameter("atmo_blend", atmo_b)
 	sm.set_shader_parameter("cloud_veil", 0.0)
+	sm.set_shader_parameter("strat_limb_amt", 0.0)
+	sm.set_shader_parameter("cloud_horizon_veil", 0.0)
+	sm.set_shader_parameter("reentry_sky_glow", 0.0)
 	sm.set_shader_parameter("zenith_col", p["zenith_col"])
 	sm.set_shader_parameter("mid_col", p["mid_col"])
 	sm.set_shader_parameter("horizon_col", p["horizon_col"])

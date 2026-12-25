@@ -284,6 +284,8 @@ var _shield_regen_delay: float = 0.0
 var _atmo_reentry: float = 0.0
 var _atmo_turb: float = 0.0
 var _dive_slipstream: float = 0.0
+var _atmo_ascent: float = 0.0
+var _atmo_blend_live: float = 1.0
 var _dust_mm: MultiMeshInstance3D = null
 var _dust_offsets: Array[Vector3] = []
 
@@ -664,10 +666,18 @@ func _update_astromech(delta: float) -> void:
 			_astro_hold_t = _astro_rng.randf_range(2.2, 5.4)
 			_astro_target_yaw = deg_to_rad(_astro_rng.randf_range(-115.0, 115.0))
 
-func set_atmosphere_feel(reentry: float, turb: float, slipstream: float) -> void:
+func set_atmosphere_feel(reentry: float, turb: float, slipstream: float, ascent: float = 0.0, atmo_blend: float = -1.0) -> void:
 	_atmo_reentry = clampf(reentry, 0.0, 1.0)
 	_atmo_turb = clampf(turb, 0.0, 1.0)
 	_dive_slipstream = clampf(slipstream, 0.0, 1.0)
+	_atmo_ascent = clampf(ascent, 0.0, 1.0)
+	if atmo_blend >= 0.0:
+		_atmo_blend_live = clampf(atmo_blend, 0.0, 1.0)
+		var want_atmo_bank: bool = _atmo_blend_live >= 0.42
+		if _atmo_bank_enabled != want_atmo_bank:
+			set_atmo_bank_enabled(want_atmo_bank)
+	if _desktop_cockpit != null and _desktop_cockpit.visible and (not is_processing() or _in_preview):
+		_sync_curved_cockpit_glass(_desktop_cockpit)
 
 func set_cloud_cover_density(density: float) -> void:
 	_base_cloud_cover_density = clampf(density, 0.0, 1.0)
@@ -2990,18 +3000,30 @@ func _sync_curved_cockpit_glass(ck_root: Node3D) -> void:
 		var up_ref := Vector3.UP if absf(sun_fwd.y) < 0.96 else Vector3.RIGHT
 		_ck_sun_light.transform = Transform3D(Basis.IDENTITY.looking_at(sun_fwd, up_ref), sun_pos)
 		_ck_sun_light.light_color = sun_col_v
-		# Smoothly eclipse direct sunlight when sun falls behind the ship's solid armored floor
+		# Smoothly eclipse direct sunlight when sun falls behind the ship's solid armored floor (and diffuse inside thick clouds)
 		var floor_vis: float = smoothstep(-0.34, 0.14, ship_sun.y)
 		var eta_scale: float = 0.72 if ship_id.begins_with("eta2") else 1.0
-		_ck_sun_light.light_energy = clampf(_ck_sun_energy * 1.68 * eta_scale, 1.45, 4.2) * floor_vis
+		var cloud_dim: float = 1.0 - _atmo_turb * 0.42
+		_ck_sun_light.light_energy = clampf(_ck_sun_energy * 1.68 * eta_scale, 1.45, 4.2) * floor_vis * cloud_dim
+		var re_flick: float = 0.84 + 0.16 * sin(_elapsed * 29.0)
 		if _ck_rim_light != null and is_instance_valid(_ck_rim_light):
-			_ck_rim_light.light_color = _cached_sky_col
+			var rim_c: Color = _cached_sky_col
+			if _atmo_reentry > 0.01:
+				rim_c = rim_c.lerp(Color(1.0, 0.44, 0.10), clampf(_atmo_reentry * 0.92, 0.0, 0.92))
+			elif _atmo_ascent > 0.01:
+				rim_c = rim_c.lerp(Color(0.58, 0.84, 1.0), clampf(_atmo_ascent * 0.65, 0.0, 0.65))
+			_ck_rim_light.light_color = rim_c
 			var sky_lum: float = clampf((_cached_sky_col.r + _cached_sky_col.g + _cached_sky_col.b) / 1.4, 0.35, 1.0)
-			_ck_rim_light.light_energy = (0.12 if ship_id.begins_with("eta2") else 0.24) * sky_lum
+			_ck_rim_light.light_energy = (0.12 if ship_id.begins_with("eta2") else 0.24) * sky_lum + _atmo_reentry * 1.15 * re_flick + _atmo_turb * 0.26 + _atmo_ascent * 0.34
 		if _ck_spec_light != null and is_instance_valid(_ck_spec_light):
-			_ck_spec_light.light_color = _cached_sky_col.lerp(sun_col_v, 0.35).lerp(Color(0.88, 0.93, 1.0), 0.35)
+			var sp_c: Color = _cached_sky_col.lerp(sun_col_v, 0.35).lerp(Color(0.88, 0.93, 1.0), 0.35)
+			if _atmo_reentry > 0.01:
+				sp_c = sp_c.lerp(Color(1.0, 0.56, 0.16), clampf(_atmo_reentry * 0.88, 0.0, 0.88))
+			elif _atmo_ascent > 0.01:
+				sp_c = sp_c.lerp(Color(0.76, 0.92, 1.0), clampf(_atmo_ascent * 0.60, 0.0, 0.60))
+			_ck_spec_light.light_color = sp_c
 			var spec_e: float = 0.10 if ship_id.begins_with("eta2") else 0.16
-			_ck_spec_light.light_energy = spec_e * clampf(0.65 + floor_vis * 0.55, 0.65, 1.2)
+			_ck_spec_light.light_energy = spec_e * clampf(0.65 + floor_vis * 0.55, 0.65, 1.2) + _atmo_reentry * 0.42 * re_flick + _atmo_ascent * 0.14
 	var ref_node: Node3D = ck_root.get_meta("cockpit_ref_node", null) as Node3D
 	if ref_node == null or not is_instance_valid(ref_node):
 		ref_node = ck_root.get_meta("curved_canopy_mesh", null) as Node3D
@@ -3023,6 +3045,9 @@ func _sync_curved_cockpit_glass(ck_root: Node3D) -> void:
 				sm.set_shader_parameter("ck_muzzle_int", m_int)
 				sm.set_shader_parameter("ck_damage", _ck_glass_damage)
 				sm.set_shader_parameter("ck_hit_flash", _ck_hit_crack_flash)
+				sm.set_shader_parameter("ck_reentry", _atmo_reentry)
+				sm.set_shader_parameter("ck_cloud_mist", _atmo_turb)
+				sm.set_shader_parameter("ck_ascent", _atmo_ascent)
 	elif fallback_mat != null:
 		fallback_mat.set_shader_parameter("ck_sun_dir", local_sun)
 		fallback_mat.set_shader_parameter("ck_sun_col", sun_col_v)
@@ -3032,6 +3057,9 @@ func _sync_curved_cockpit_glass(ck_root: Node3D) -> void:
 		fallback_mat.set_shader_parameter("ck_muzzle_int", m_int)
 		fallback_mat.set_shader_parameter("ck_damage", _ck_glass_damage)
 		fallback_mat.set_shader_parameter("ck_hit_flash", _ck_hit_crack_flash)
+		fallback_mat.set_shader_parameter("ck_reentry", _atmo_reentry)
+		fallback_mat.set_shader_parameter("ck_cloud_mist", _atmo_turb)
+		fallback_mat.set_shader_parameter("ck_ascent", _atmo_ascent)
 
 const COCKPIT_BASE_FOV: float = 66.0
 const COCKPIT_BOOST_FOV: float = 73.0
@@ -3701,7 +3729,7 @@ func _process(raw_delta: float) -> void:
 		_hit_sfx_cd = maxf(0.0, _hit_sfx_cd - delta)
 	# Smooth low-frequency trauma envelope + critically-damped hit spring (zero frame-1 twitch)
 	var buzz_shake_p := (0.045 if _buzz_droids.size() > 0 else 0.0)
-	var env_shake_p := _atmo_reentry * 0.14 + _atmo_turb * 0.08 + buzz_shake_p
+	var env_shake_p := _atmo_reentry * 0.16 + _atmo_ascent * 0.11 + _atmo_turb * 0.09 + buzz_shake_p
 	if _shake_mag > 0.001:
 		_shake_mag *= exp(-3.4 * delta)
 		if _shake_mag < 0.001:
@@ -4267,7 +4295,7 @@ func _process(raw_delta: float) -> void:
 			var use_ck: bool = (cam_mode == 2 and not _free_orbit_active and _cam_look_mode == "normal")
 			if use_ck:
 				var force_fov_ck: float = 3.5 if _force_reflex_t > 0.0 else 0.0
-				var tgt_cfov := (38.0 if is_zoom else (COCKPIT_BOOST_FOV if boost_t > 0.0 else COCKPIT_BASE_FOV)) + force_fov_ck + _fov_punch
+				var tgt_cfov := (38.0 if is_zoom else (COCKPIT_BOOST_FOV if boost_t > 0.0 else COCKPIT_BASE_FOV)) + _atmo_reentry * 4.2 + _atmo_ascent * 3.4 + _atmo_turb * 1.8 + force_fov_ck + _fov_punch
 				camera.fov = lerpf(camera.fov, tgt_cfov, 1.0 - exp(-8.0 * delta))
 				_cockpit_sway_x = lerpf(_cockpit_sway_x, -yaw_cmd * 0.045, 1.0 - exp(-7.0 * delta))
 				_cockpit_sway_y = lerpf(_cockpit_sway_y, pitch_cmd * 0.032, 1.0 - exp(-7.0 * delta))
@@ -4367,7 +4395,7 @@ func _process(raw_delta: float) -> void:
 						target_fov = (44.0 if is_zoom else 62.0) + _fov_punch
 					else:
 						var force_fov_ch: float = 4.0 if _force_reflex_t > 0.0 else 0.0
-						target_fov = (40.0 if is_zoom else (76.0 if boost_k > 0.5 else 64.0)) + _atmo_reentry * 7.5 + _atmo_turb * 3.0 + force_fov_ch + _fov_punch
+						target_fov = (40.0 if is_zoom else (76.0 if boost_k > 0.5 else 64.0)) + _atmo_reentry * 7.8 + _atmo_ascent * 5.2 + _atmo_turb * 3.2 + force_fov_ch + _fov_punch
 					fov_rate = 10.5 if is_zoom else 5.8
 					var shk_vec: Vector3 = ship_right * local_shk_x + _chase_up * local_shk_y - _chase_fwd * local_shk_z
 					var cam_pos: Vector3 = global_position - _chase_fwd * _chase_back + _chase_up * _chase_height + ship_right * _chase_side + shk_vec

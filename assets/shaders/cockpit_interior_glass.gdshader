@@ -22,6 +22,11 @@ uniform float has_dash_refl = 0.0;
 uniform float ck_damage = 0.0;
 uniform float ck_hit_flash = 0.0;
 
+// Dynamic Planet <-> Space atmospheric transition effects on canopy glass (mobile-safe procedural)
+uniform float ck_reentry = 0.0;
+uniform float ck_cloud_mist = 0.0;
+uniform float ck_ascent = 0.0;
+
 varying vec3 v_ck_pos;
 varying vec3 v_ck_norm;
 varying vec3 v_ck_view;
@@ -36,6 +41,26 @@ vec2 hash22(vec2 p) {
 	vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
 	p3 += dot(p3, p3.yzx + 33.33);
 	return fract((p3.xx + p3.yz) * p3.zy);
+}
+
+float glass_n2(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash12(i), hash12(i + vec2(1.0, 0.0)), f.x),
+	           mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+
+float glass_fbm(vec2 p) {
+	float v = 0.0;
+	float a = 0.52;
+	mat2 rot = mat2(vec2(0.80, -0.60), vec2(0.60, 0.80));
+	for (int i = 0; i < 4; i++) {
+		v += a * glass_n2(p);
+		p = rot * p * 2.06 + vec2(1.7, -1.3);
+		a *= 0.49;
+	}
+	return v;
 }
 
 float seg_dist(vec2 p, vec2 a, vec2 b) {
@@ -366,8 +391,49 @@ void fragment() {
 	vec3 muzzle_refl = ck_muzzle_col * (ck_muzzle_int * (0.14 + 0.46 * fres) * fwd_hemisphere);
 	float edge_bevel = cockpit_style == 2 ? smoothstep(0.32, 0.62, center_r) * 0.14 : 0.0;
 
+	// 6. Bidirectional Planet <-> Space organic FBM canopy rim VFX (ZERO periodic sine rings/spokes!)
+	vec3 atmo_glass_col = vec3(0.0);
+	float atmo_glass_a = 0.0;
+	if ((ck_reentry > 0.01 || ck_cloud_mist > 0.01 || ck_ascent > 0.01) && fwd_hemisphere > 0.05) {
+		// Organic streaming coordinates flowing back over the sloped windscreen (-y -> +y)
+		vec2 stream_uv = vec2(p_ang.x * 3.1, p_ang.y * 1.45);
+		float n_warp = glass_fbm(stream_uv * 1.3 + vec2(0.0, -TIME * 2.6));
+		float rim_tight = smoothstep(0.42, 1.06, edge_r + (n_warp - 0.5) * 0.22) * fwd_hemisphere;
+		float rim_wide = smoothstep(0.36, 1.02, edge_r + (n_warp - 0.5) * 0.28) * fwd_hemisphere;
+		if (ck_reentry > 0.01) {
+			// Organic turbulent fiery plasma licking irregularly around outer canopy frame & nose lip!
+			float f1 = glass_fbm(stream_uv * 2.2 + vec2(n_warp * 1.2, -TIME * 5.2));
+			float f2 = glass_fbm(stream_uv * 4.6 + vec2(-f1 * 1.1, -TIME * 8.4));
+			float flame_d = smoothstep(0.26, 0.86, f1 * 0.58 + f2 * 0.42) * rim_wide;
+			float hot_core = smoothstep(0.54, 0.92, f2 * 0.65 + f1 * 0.35) * rim_tight;
+			float flick = 0.86 + 0.14 * sin(TIME * 21.0 + f1 * 5.0);
+			vec3 pl_col = mix(vec3(0.95, 0.16, 0.03), vec3(1.0, 0.48, 0.08), smoothstep(0.10, 0.58, flame_d));
+			pl_col = mix(pl_col, vec3(1.0, 0.92, 0.64), clamp(hot_core * 1.25, 0.0, 1.0));
+			atmo_glass_col += pl_col * (flame_d * 1.75 + hot_core * 1.45) * flick * ck_reentry;
+			atmo_glass_a += (flame_d * 0.28 + hot_core * 0.16) * ck_reentry;
+		}
+		if (ck_cloud_mist > 0.01) {
+			// Soft organic sunlit cloud-deck condensation & fine wind-streaked moisture beads near frame seals
+			float m_turb = glass_fbm(vec2(p_ang.x * 5.4, p_ang.y * 1.8 - TIME * 4.2));
+			float m_streak = glass_n2(vec2(p_ang.x * 26.0, p_ang.y * 4.2 - TIME * 9.5));
+			float mist_v = (0.42 + 0.58 * smoothstep(0.28, 0.84, m_turb * 0.65 + m_streak * 0.35)) * rim_tight;
+			vec3 mist_c = mix(ck_sky_col * 0.85 + vec3(0.26, 0.30, 0.34), ck_sun_col * 0.92 + vec3(0.18), 0.44);
+			atmo_glass_col += mist_c * (mist_v * ck_cloud_mist * 0.72);
+			atmo_glass_a += mist_v * ck_cloud_mist * 0.20;
+		}
+		if (ck_ascent > 0.01) {
+			// Delicate wispy supersonic Mach vapor & stratosphere rim sheen (NEVER a thick white ring!)
+			float a_turb = glass_fbm(vec2(p_ang.x * 4.2, p_ang.y * 1.6 - TIME * 7.2));
+			float a_streak = glass_n2(vec2(p_ang.x * 18.0, p_ang.y * 2.8 - TIME * 12.5));
+			float mach_v = smoothstep(0.36, 0.88, a_turb * 0.62 + a_streak * 0.38) * rim_tight * (0.45 + 0.55 * fres);
+			vec3 mach_c = mix(vec3(0.46, 0.78, 1.0), vec3(0.92, 0.97, 1.0), smoothstep(0.35, 0.85, a_turb));
+			atmo_glass_col += mach_c * (mach_v * ck_ascent * 0.78);
+			atmo_glass_a += mach_v * ck_ascent * 0.13;
+		}
+	}
+
 	float base_a = clamp((0.020 + fres * 0.15 + (tight_glint * 0.28 + curve_streak * 0.18) * sun_above + edge_bevel * 0.30 + ck_muzzle_int * 0.09 * fwd_hemisphere) * reticle_clear, 0.010, 0.32);
-	float final_a = clamp(base_a + dash_refl_a + scratch_a + crack_a, 0.010, 0.80);
+	float final_a = clamp(base_a + dash_refl_a + scratch_a + crack_a + atmo_glass_a, 0.010, 0.82);
 
 	// Premultiplied additive compensation for live instrument reflections (never darkens bright sky)
 	vec3 dash_refl_albedo = clamp(dash_refl_energy / max(final_a, 0.045), vec3(0.0), vec3(2.4));
@@ -377,7 +443,8 @@ void fragment() {
 		+ sun_refl
 		+ dash_refl_albedo
 		+ muzzle_refl
-		+ scratch_col;
+		+ scratch_col
+		+ atmo_glass_col;
 
 	vec3 final_col = mix(base_glass_col, vec3(0.025, 0.022, 0.020), clamp(cr_dark * 0.72, 0.0, 0.72)) + crack_col;
 

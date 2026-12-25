@@ -787,7 +787,7 @@ func _ready() -> void:
 	_player.set_enemy_targets(_enemy_units)
 	_seed_cinematic_laser_fire()
 
-	if tid_m == "scarif" or tid_m == "bespin_sunset" or tid_m == "bespin_day" or tid_m == "hoth" or tid_m == "geonosis" or tid_m == "mandalore" or tid_m == "kamino" or tid_m == "umbara" or tid_m == "jakku" or tid_m == "tatooine" or tid_m == "mon_cala":
+	if tid_m == "scarif" or tid_m == "bespin_sunset" or tid_m == "bespin_day" or tid_m == "hoth" or tid_m == "geonosis" or tid_m == "mandalore" or tid_m == "kamino" or tid_m == "umbara" or tid_m == "jakku" or tid_m == "tatooine" or tid_m == "mon_cala" or tid_m == "mustafar" or tid_m == "exegol":
 		_atmo_transition = AtmosphereTransition.new()
 		add_child(_atmo_transition)
 		_atmo_transition.setup(_world_env, _key_sun, _fill, _player, _surface_root, tid_m, _orbital_root, tid_m == "scarif")
@@ -908,8 +908,8 @@ func _apply_theater_map_bounds(pl: PlayerStarfighter, tid_m: String, flr_y: floa
 	if tid_m == "death_star":
 		pl.set_map_bounds(Vector3(-880.0, -4.0, -2240.0), Vector3(880.0, 680.0, 560.0), Vector3(0.0, 125.0, -900.0))
 	elif tid_m == "geonosis":
-		# Vast 20 km x 20 km real-world DEM combat sector (deep -205m floor clears Trippa arches; 1280m atmospheric ceiling)
-		pl.set_map_bounds(Vector3(-8400.0, -205.0, -9000.0), Vector3(8400.0, 1280.0, 7800.0), Vector3(0.0, 140.0, -600.0))
+		# Vast 20 km x 20 km real-world DEM combat sector (deep -205m floor clears Trippa arches; full 4800m orbit ceiling!)
+		pl.set_map_bounds(Vector3(-8400.0, -205.0, -9000.0), Vector3(8400.0, 4800.0, 7800.0), Vector3(0.0, 140.0, -600.0))
 	elif tid_m == "jakku" or tid_m == "tatooine" or tid_m == "hoth":
 		# Vast 20 km x 20 km real-world DEM combat sector (16.8 km x 16.8 km playable space!)
 		pl.set_map_bounds(Vector3(-8400.0, flr_y + 10.0, -9000.0), Vector3(8400.0, 5600.0, 7800.0), Vector3(0.0, 140.0, -600.0))
@@ -7318,7 +7318,7 @@ func setup_scarif_shield_bounce_preview() -> void:
 	if _atmo_transition != null:
 		_atmo_transition.update_now()
 
-func set_altitude_preview(y_pos: float, pitch_deg: float, reentry_override: float = -1.0, cloud_override: float = -1.0) -> void:
+func set_altitude_preview(y_pos: float, pitch_deg: float, reentry_override: float = -1.0, cloud_override: float = -1.0, ascent_override: float = -1.0) -> void:
 	if _player == null:
 		return
 	var tid: String = str(_theater["id"])
@@ -7354,7 +7354,7 @@ func set_altitude_preview(y_pos: float, pitch_deg: float, reentry_override: floa
 			var look_w := _player.global_position + (-_player.global_transform.basis.z) * (ext * 6.0) + _player.global_transform.basis.y * (ext * 0.08)
 			_player.set_preview_camera(cam_w, look_w, _player.global_transform.basis.y, 66.0 if reentry_override > 0.2 else 62.0)
 	if _atmo_transition != null:
-		_atmo_transition.set_preview_state(reentry_override, cloud_override)
+		_atmo_transition.set_preview_state(reentry_override, cloud_override, ascent_override)
 		_atmo_transition.update_now()
 		_hud.set_altitude_status(y_pos, _atmo_transition.get_phase_label())
 

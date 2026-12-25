@@ -1423,7 +1423,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 
 	# 17. v0.10.0 / v0.11.0 / v0.17.0 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.25.5\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.25.6\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -3054,7 +3054,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	if upd30 != null and upd30.get_script() is GDScript:
 		upd_fb30 = str((upd30.get_script() as GDScript).get_script_constant_map().get("FALLBACK_VERSION", ""))
 	var th30: Array = cat.get("THEATERS")
-	if str(st.get("app_version")) != "0.25.5" or upd_fb30 != "0.25.5" or all_ships.size() != 82 or th30.size() != 26 or ost_count != 15:
+	if str(st.get("app_version")) != "0.25.6" or upd_fb30 != "0.25.6" or all_ships.size() != 82 or th30.size() != 26 or ost_count != 15:
 		push_error("SELFTEST: v0190 release integrity mismatch (app_ver=%s upd_fb=%s ships=%d theaters=%d classical=%d)" % [
 			str(st.get("app_version")), upd_fb30, all_ships.size(), th30.size(), ost_count
 		])
@@ -7006,7 +7006,70 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		else:
 			ext66.free()
 
-	print("SELFTEST_STATUS: ok=%s (66/66, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=26, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, v0234FiresprayLiveriesAtAt20DegSideGunsExegolAllEraHDTheaterCards, v0235FourAAACockpitsDelta7FiresprayUWingArc170, v0236DynamicBlasterBoltIllumination, v0237HangarLaunchFadeToBlack, v0237SmoothHitReaction, v0240AllMapsAndAsteroidsGeonosisAAA, v0241Cloudflare2ServerMPAndILMOrbitalKit, v0242AAAPorvidenceAndCisMissileFrigate, v0243N1SnowspeederCockpitsBuzzDroidsAndCinematicAI, v0244Eta2PitchExteriorBuzzAndIonDisable, v0245SpaceVacuumLightingAndDeathStarTrench, v0247PerWorldStarWars3DFilmLUTs, v0248CloudCarAAAExteriorAndKennerNativeCockpit, v0249EraFactionStarWarsCockpitUIAndXHighCloudCar, v0250BiggerBuzzDroidsDarkEta2AndCockpitShadows, v0251AsymmetricCockpitLaserOrigins, v0252CockpitGlassReflectionsScratchesAndDamage, v0253GhostAAACockpitAndNativeHUD, v0254FourXHighCockpitsPbrAndRealExteriorShells, v0255BWingAndGauntletXHighCockpits, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	# 67. v0.25.6: XHigh Bidirectional Planet <-> Space Transition (Ascent Mach Cone, Parabolic Re-Entry Bow Shock, 3D Cloud Passage, Curved Stratosphere Limb, Glass & Audio)
+	st.set("selected_era", "gcw")
+	st.set("selected_map_id", "scarif")
+	st.set("selected_ship_id", "xwing")
+	st.set("selected_faction", "alliance")
+	st.set("arriving_from_hyperspace", false)
+	var b67_res := ResourceLoader.load("res://scenes/starfighter_battle.tscn") as PackedScene
+	var b67 := b67_res.instantiate()
+	root.add_child(b67)
+	await process_frame
+	await process_frame
+	var pl67 := b67.get("_player") as Node3D
+	var at67 := b67.get("_atmo_transition") as Node
+	if pl67 == null or at67 == null:
+		push_error("SELFTEST: v0256 Scarif missing player or AtmosphereTransition")
+		ok = false
+	else:
+		pl67.set_process(false)
+		# Ascent check (Planet -> Space)
+		pl67.position = Vector3(0.0, 1120.0, 320.0)
+		pl67.rotation_degrees = Vector3(26.0, 0.0, 0.0)
+		pl67.set("velocity_world", Vector3(0.0, 175.0, -180.0))
+		pl67.set("speed", 220.0)
+		at67.call("set_preview_state", -1.0, -1.0, -1.0)
+		at67.call("update_now")
+		var ph_up67: String = str(at67.call("get_phase_label"))
+		var asc67: float = float(at67.call("get_ascent_mach"))
+		var re_up67: float = float(at67.call("get_reentry_heat"))
+		if ph_up67 != "ASCENT" or asc67 < 0.50 or re_up67 > 0.25:
+			push_error("SELFTEST: v0256 ascent separation failed (phase=%s asc=%.2f re=%.2f)" % [ph_up67, asc67, re_up67])
+			ok = false
+		# Descent check (Space -> Planet)
+		pl67.position = Vector3(0.0, 1200.0, 320.0)
+		pl67.rotation_degrees = Vector3(-32.0, 0.0, 0.0)
+		pl67.set("velocity_world", Vector3(0.0, -175.0, -180.0))
+		at67.call("update_now")
+		var ph_dn67: String = str(at67.call("get_phase_label"))
+		var re_dn67: float = float(at67.call("get_reentry_heat"))
+		var asc_dn67: float = float(at67.call("get_ascent_mach"))
+		if ph_dn67 != "RE-ENTRY" or re_dn67 < 0.50 or asc_dn67 > 0.25:
+			push_error("SELFTEST: v0256 reentry separation failed (phase=%s re=%.2f asc=%.2f)" % [ph_dn67, re_dn67, asc_dn67])
+			ok = false
+		# Cloud passage active at 885m, hidden cleanly in orbit at 1480m and surface at 180m
+		pl67.position = Vector3(0.0, 885.0, 320.0)
+		at67.call("update_now")
+		if str(at67.call("get_phase_label")) != "CLOUD DECK" or not bool(at67.call("is_cloud_deck_visible_in_space")):
+			push_error("SELFTEST: v0256 3D volumetric cloud passage inactive at y=885m")
+			ok = false
+		pl67.position = Vector3(0.0, 1480.0, 320.0)
+		at67.call("update_now")
+		if str(at67.call("get_phase_label")) != "ORBIT" or bool(at67.call("is_cloud_deck_visible_in_space")):
+			push_error("SELFTEST: v0256 cloud deck leaked into orbit at y=1480m")
+			ok = false
+		if at67.find_child("VolumetricCloudPassageField", true, false) == null or pl67.find_child("SupersonicMachCone", true, false) == null:
+			push_error("SELFTEST: v0256 missing VolumetricCloudPassageField or SupersonicMachCone rig")
+			ok = false
+	b67.free()
+	await process_frame
+	var glass_src67: String = FileAccess.get_file_as_string("res://assets/shaders/cockpit_interior_glass.gdshader")
+	if not ("ck_reentry" in glass_src67 and "ck_cloud_mist" in glass_src67 and "ck_ascent" in glass_src67):
+		push_error("SELFTEST: v0256 cockpit glass shader missing bidirectional atmospheric uniforms")
+		ok = false
+
+	print("SELFTEST_STATUS: ok=%s (67/67, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=26, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, v0234FiresprayLiveriesAtAt20DegSideGunsExegolAllEraHDTheaterCards, v0235FourAAACockpitsDelta7FiresprayUWingArc170, v0236DynamicBlasterBoltIllumination, v0237HangarLaunchFadeToBlack, v0237SmoothHitReaction, v0240AllMapsAndAsteroidsGeonosisAAA, v0241Cloudflare2ServerMPAndILMOrbitalKit, v0242AAAPorvidenceAndCisMissileFrigate, v0243N1SnowspeederCockpitsBuzzDroidsAndCinematicAI, v0244Eta2PitchExteriorBuzzAndIonDisable, v0245SpaceVacuumLightingAndDeathStarTrench, v0247PerWorldStarWars3DFilmLUTs, v0248CloudCarAAAExteriorAndKennerNativeCockpit, v0249EraFactionStarWarsCockpitUIAndXHighCloudCar, v0250BiggerBuzzDroidsDarkEta2AndCockpitShadows, v0251AsymmetricCockpitLaserOrigins, v0252CockpitGlassReflectionsScratchesAndDamage, v0253GhostAAACockpitAndNativeHUD, v0254FourXHighCockpitsPbrAndRealExteriorShells, v0255BWingAndGauntletXHighCockpits, v0256BidirectionalPlanetSpaceTransition, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:

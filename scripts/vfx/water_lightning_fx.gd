@@ -418,7 +418,17 @@ void fragment() {
 	vec3 fog_c = is_storm > 0.5
 		? (mix(deep_col * 1.25, haze_col * 0.62, 0.68) * (1.0 + lightning_boost * 0.16) + sun_tint * sun_mie)
 		: mix(deep_col * 1.38, haze_col * 0.48, 0.46);
-	ALBEDO = mix(base, fog_c, clamp(exp_fog, 0.0, 1.0));
+	vec3 ocean_out = mix(base, fog_c, clamp(exp_fog, 0.0, 1.0));
+	// Seamless high-altitude cloud-deck mist dissolve (zero impact on surface <= 460m; eliminates hard ocean edge!)
+	float alt_cloud_k = smoothstep(460.0, 880.0, CAMERA_POSITION_WORLD.y);
+	if (alt_cloud_k > 0.005) {
+		float far_diss = smoothstep(1400.0, 4800.0, cam_dist);
+		float edge_rim = smoothstep(3200.0, 5600.0, cam_dist);
+		float veil_k = clamp(max(max(alt_cloud_k * (0.28 + 0.72 * far_diss), edge_rim * smoothstep(460.0, 620.0, CAMERA_POSITION_WORLD.y) * 0.96), smoothstep(785.0, 950.0, CAMERA_POSITION_WORLD.y) * 0.97), 0.0, 0.985);
+		vec3 deck_c = mix(haze_col * 1.04, vec3(0.86, 0.93, 0.97), is_storm > 0.5 ? 0.22 : 0.54);
+		ocean_out = mix(ocean_out, deck_c, veil_k);
+	}
+	ALBEDO = ocean_out;
 }
 """
 
@@ -529,7 +539,17 @@ void fragment() {
 	vec3 fog_c = is_storm > 0.5
 		? (mix(deep_col * 1.25, haze_col * 0.62, 0.68) * (1.0 + lightning_boost * 0.16) + sun_tint * sun_mie)
 		: mix(deep_col * 1.38, haze_col * 0.48, 0.46);
-	ALBEDO = mix(base, fog_c, clamp(exp_fog, 0.0, 1.0));
+	vec3 ocean_out = mix(base, fog_c, clamp(exp_fog, 0.0, 1.0));
+	// Seamless high-altitude cloud-deck mist dissolve (zero impact on surface <= 460m; eliminates hard ocean edge!)
+	float alt_cloud_k = smoothstep(460.0, 880.0, CAMERA_POSITION_WORLD.y);
+	if (alt_cloud_k > 0.005) {
+		float far_diss = smoothstep(1400.0, 4800.0, cam_dist);
+		float edge_rim = smoothstep(3200.0, 5600.0, cam_dist);
+		float veil_k = clamp(max(max(alt_cloud_k * (0.28 + 0.72 * far_diss), edge_rim * smoothstep(460.0, 620.0, CAMERA_POSITION_WORLD.y) * 0.96), smoothstep(785.0, 950.0, CAMERA_POSITION_WORLD.y) * 0.97), 0.0, 0.985);
+		vec3 deck_c = mix(haze_col * 1.04, vec3(0.86, 0.93, 0.97), is_storm > 0.5 ? 0.22 : 0.54);
+		ocean_out = mix(ocean_out, deck_c, veil_k);
+	}
+	ALBEDO = ocean_out;
 }
 """
 

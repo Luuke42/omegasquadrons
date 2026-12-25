@@ -21,8 +21,11 @@ var _stinger: AudioStreamPlayer
 var _ambience: AudioStreamPlayer
 var _engine: AudioStreamPlayer
 var _atmo_player: AudioStreamPlayer
+var _atmo_cloud_player: AudioStreamPlayer
 var _sandstorm_player: AudioStreamPlayer
 var _sandstorm_wav: AudioStreamWAV = null
+var _reentry_wav: AudioStreamWAV = null
+var _cloud_rush_wav: AudioStreamWAV = null
 var _pool: Array[AudioStreamPlayer] = []
 var _pool_i: int = 0
 var _audio_3d_root: Node3D = null
@@ -317,6 +320,14 @@ func _ready() -> void:
 	_atmo_player.finished.connect(func():
 		if _atmo_player.stream != null and _atmo_player.get_meta("active", false):
 			_atmo_player.play()
+	)
+
+	_atmo_cloud_player = AudioStreamPlayer.new()
+	_atmo_cloud_player.volume_db = -60.0
+	add_child(_atmo_cloud_player)
+	_atmo_cloud_player.finished.connect(func():
+		if _atmo_cloud_player.stream != null and _atmo_cloud_player.get_meta("active", false):
+			_atmo_cloud_player.play()
 	)
 
 	_sandstorm_player = AudioStreamPlayer.new()
@@ -754,32 +765,144 @@ func stop_engine() -> void:
 	_cur_engine_ship = ""
 	_engine.stop()
 
-func update_atmosphere_fx(reentry: float, cloud_turb: float) -> void:
-	var intensity := clampf(maxf(reentry, cloud_turb * 0.85), 0.0, 1.0)
-	if intensity < 0.02:
-		if _atmo_player.get_meta("active", false):
+func _get_reentry_roar_stream() -> AudioStreamWAV:
+	if _reentry_wav != null:
+		return _reentry_wav
+	# Seamless 4.0s hypersonic atmospheric re-entry bow-shock plasma roar + ionized crackle
+	var sr: int = 22050
+	var n: int = int(sr * 4.0)
+	var raw: PackedFloat32Array = PackedFloat32Array()
+	raw.resize(n)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 25602
+	var lp1: float = 0.0
+	var lp2: float = 0.0
+	var bp1: float = 0.0
+	var hp_prev: float = 0.0
+	var inv_n: float = 1.0 / float(n)
+	for i in range(n):
+		var ph: float = float(i) * inv_n * TAU
+		var wn: float = rng.randf_range(-1.0, 1.0)
+		lp1 += (wn - lp1) * 0.055
+		lp2 += (lp1 - lp2) * 0.032
+		var rumble: float = lp2 * 3.8 * (0.82 + 0.18 * sin(ph * 3.0) + 0.10 * sin(ph * 7.0 + 1.1))
+		bp1 += ((wn - lp1) - bp1) * 0.14
+		var plasma_sizzle: float = bp1 * (0.48 + 0.32 * sin(ph * 5.0 + 0.6))
+		var hi_crackle: float = (wn - hp_prev) * 0.16 * (1.0 if absf(wn) > 0.86 else 0.18)
+		hp_prev = wn
+		raw[i] = clampf((rumble + plasma_sizzle + hi_crackle) * 0.58, -0.96, 0.96)
+	var xfade: int = int(sr * 0.25)
+	for i in range(xfade):
+		var t: float = float(i) / float(xfade)
+		var w: float = t * t * (3.0 - 2.0 * t)
+		raw[i] = lerpf(raw[n - xfade + i], raw[i], w)
+	var pcm := PackedByteArray()
+	pcm.resize(n * 2)
+	for i in range(n):
+		var iv: int = clampi(int(roundf(raw[i] * 32767.0)), -32768, 32767)
+		pcm[i * 2] = iv & 0xFF
+		pcm[i * 2 + 1] = (iv >> 8) & 0xFF
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = sr
+	wav.stereo = false
+	wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	wav.loop_begin = 0
+	wav.loop_end = n
+	wav.data = pcm
+	_reentry_wav = wav
+	return wav
+
+func _get_cloud_rush_stream() -> AudioStreamWAV:
+	if _cloud_rush_wav != null:
+		return _cloud_rush_wav
+	# Seamless 4.0s high-altitude supersonic Mach vapor whoosh & volumetric cloud wind shear
+	var sr: int = 22050
+	var n: int = int(sr * 4.0)
+	var raw: PackedFloat32Array = PackedFloat32Array()
+	raw.resize(n)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 25603
+	var lp1: float = 0.0
+	var bp1: float = 0.0
+	var bp2: float = 0.0
+	var inv_n: float = 1.0 / float(n)
+	for i in range(n):
+		var ph: float = float(i) * inv_n * TAU
+		var wn: float = rng.randf_range(-1.0, 1.0)
+		lp1 += (wn - lp1) * 0.08
+		bp1 += ((wn - lp1) - bp1) * 0.22
+		bp2 += (bp1 - bp2) * 0.16
+		var gust: float = 0.72 + 0.28 * sin(ph * 2.0 + 0.4)
+		var whistle: float = sin(ph * 420.0 + sin(ph * 2.0) * 18.0) * 0.055 * (0.5 + 0.5 * sin(ph * 3.0))
+		raw[i] = clampf((lp1 * 1.4 + bp2 * 2.1) * gust * 0.56 + whistle, -0.94, 0.94)
+	var xfade: int = int(sr * 0.25)
+	for i in range(xfade):
+		var t: float = float(i) / float(xfade)
+		var w: float = t * t * (3.0 - 2.0 * t)
+		raw[i] = lerpf(raw[n - xfade + i], raw[i], w)
+	var pcm := PackedByteArray()
+	pcm.resize(n * 2)
+	for i in range(n):
+		var iv: int = clampi(int(roundf(raw[i] * 32767.0)), -32768, 32767)
+		pcm[i * 2] = iv & 0xFF
+		pcm[i * 2 + 1] = (iv >> 8) & 0xFF
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = sr
+	wav.stereo = false
+	wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	wav.loop_begin = 0
+	wav.loop_end = n
+	wav.data = pcm
+	_cloud_rush_wav = wav
+	return wav
+
+func update_atmosphere_fx(reentry: float, cloud_turb: float, ascent: float = 0.0, atmo_blend: float = 1.0) -> void:
+	# Layer 1: Hypersonic Re-Entry Plasma Roar (Space -> Planet)
+	var re_i: float = clampf(reentry, 0.0, 1.0)
+	if re_i < 0.02:
+		if _atmo_player != null and _atmo_player.get_meta("active", false):
 			_atmo_player.volume_db = lerpf(_atmo_player.volume_db, -60.0, 0.14)
 			if _atmo_player.volume_db <= -55.0:
 				_atmo_player.set_meta("active", false)
 				_atmo_player.stop()
-		return
-	var s := _load_stream("res://assets/fotg/sfx/hyperspace_tunnel.mp3")
-	if s == null:
-		return
-	if not _atmo_player.get_meta("active", false) or _atmo_player.stream != s or not _atmo_player.playing:
-		_atmo_player.set_meta("active", true)
-		_atmo_player.stream = s
-		_atmo_player.volume_db = -48.0
-		_atmo_player.play()
-	var tgt_vol := lerpf(-42.0, -10.0, intensity)
-	var tgt_pitch := lerpf(0.72, 1.24, clampf(reentry * 0.85 + cloud_turb * 0.35, 0.0, 1.0))
-	_atmo_player.volume_db = lerpf(_atmo_player.volume_db, tgt_vol, 0.12)
-	_atmo_player.pitch_scale = lerpf(_atmo_player.pitch_scale, tgt_pitch, 0.12)
+	elif _atmo_player != null:
+		var s_re := _get_reentry_roar_stream()
+		if not _atmo_player.get_meta("active", false) or _atmo_player.stream != s_re or not _atmo_player.playing:
+			_atmo_player.set_meta("active", true)
+			_atmo_player.stream = s_re
+			_atmo_player.volume_db = -48.0
+			_atmo_player.play()
+		_atmo_player.volume_db = lerpf(_atmo_player.volume_db, lerpf(-38.0, -7.5, re_i), 0.14)
+		_atmo_player.pitch_scale = lerpf(_atmo_player.pitch_scale, lerpf(0.84, 1.28, re_i), 0.12)
+
+	# Layer 2: Bidirectional Cloud Passage & Supersonic Mach Ascent Whoosh (fades cleanly to eerie vacuum silence in orbit!)
+	var air_k: float = clampf(maxf(cloud_turb * 0.92, ascent * 0.88) * clampf(atmo_blend * 1.45 + 0.12, 0.0, 1.0), 0.0, 1.0)
+	if air_k < 0.02:
+		if _atmo_cloud_player != null and _atmo_cloud_player.get_meta("active", false):
+			_atmo_cloud_player.volume_db = lerpf(_atmo_cloud_player.volume_db, -60.0, 0.14)
+			if _atmo_cloud_player.volume_db <= -55.0:
+				_atmo_cloud_player.set_meta("active", false)
+				_atmo_cloud_player.stop()
+	elif _atmo_cloud_player != null:
+		var s_cl := _get_cloud_rush_stream()
+		if not _atmo_cloud_player.get_meta("active", false) or _atmo_cloud_player.stream != s_cl or not _atmo_cloud_player.playing:
+			_atmo_cloud_player.set_meta("active", true)
+			_atmo_cloud_player.stream = s_cl
+			_atmo_cloud_player.volume_db = -48.0
+			_atmo_cloud_player.play()
+		_atmo_cloud_player.volume_db = lerpf(_atmo_cloud_player.volume_db, lerpf(-40.0, -10.5, air_k), 0.14)
+		var air_pitch: float = lerpf(0.82, 1.38, clampf(ascent * 0.85 + cloud_turb * 0.35, 0.0, 1.0))
+		_atmo_cloud_player.pitch_scale = lerpf(_atmo_cloud_player.pitch_scale, air_pitch, 0.12)
 
 func stop_atmosphere_fx() -> void:
 	if _atmo_player != null:
 		_atmo_player.set_meta("active", false)
 		_atmo_player.stop()
+	if _atmo_cloud_player != null:
+		_atmo_cloud_player.set_meta("active", false)
+		_atmo_cloud_player.stop()
 	stop_sandstorm_ambience()
 
 func _get_sandstorm_stream() -> AudioStreamWAV:
