@@ -27,12 +27,13 @@ const REAL_CONTROLLER_TOKENS: Array[String] = [
 	"nintendo",
 ]
 
-var app_version: String = "0.25.13"
+var app_version: String = "0.25.14"
 var music_muted: bool = false
 var fullscreen_enabled: bool = true
 var mobile_preview_enabled: bool = false
 var mobile_control_mode: String = "auto" # "auto", "touch", "gamepad"
-var mobile_gfx_quality: String = "balanced" # "performance", "balanced", "high"
+var mobile_gfx_quality: String = "performance" # "performance", "balanced", "high"
+var _mobile_gfx_migrated_v2514: bool = false
 var mobile_ui_scale_mode: String = "auto" # "auto", "125", "150", "175", "100"
 var mobile_auto_aim: bool = true
 var active_input_mode: String = "kbm" # "touch", "gamepad", "kbm"
@@ -360,7 +361,7 @@ func get_mobile_control_label() -> String:
 
 func get_mobile_gfx_label() -> String:
 	if mobile_gfx_quality == "performance":
-		return "PERFORMANCE"
+		return "FAST (ROGUE 3D)"
 	if mobile_gfx_quality == "high":
 		return "HIGH"
 	return "BALANCED"
@@ -578,8 +579,17 @@ func load_settings() -> void:
 	mp_round_seconds = clampf(float(cfg.get_value("mp", "round_seconds", 240.0)), 120.0, 600.0)
 	var mcm := str(cfg.get_value("mobile", "control_mode", "auto"))
 	mobile_control_mode = mcm if (mcm == "auto" or mcm == "touch" or mcm == "gamepad") else "auto"
-	var mgfx := str(cfg.get_value("mobile", "gfx_quality", "balanced"))
-	mobile_gfx_quality = mgfx if (mgfx == "performance" or mgfx == "balanced" or mgfx == "high") else "balanced"
+	var mgfx := str(cfg.get_value("mobile", "gfx_quality", "performance"))
+	_mobile_gfx_migrated_v2514 = bool(cfg.get_value("mobile", "gfx_migrated_v2514", false))
+	mobile_gfx_quality = mgfx if (mgfx == "performance" or mgfx == "balanced" or mgfx == "high") else "performance"
+	# One-time upgrade for existing Android installs (Galaxy A14 & midrange Mali/Adreno) to Rogue-3D fast default
+	if not _mobile_gfx_migrated_v2514 and (OS.has_feature("android") or OS.has_feature("ios")):
+		if mobile_gfx_quality == "balanced":
+			mobile_gfx_quality = "performance"
+		_mobile_gfx_migrated_v2514 = true
+		cfg.set_value("mobile", "gfx_quality", mobile_gfx_quality)
+		cfg.set_value("mobile", "gfx_migrated_v2514", true)
+		cfg.save(SETTINGS_PATH)
 	var mus := str(cfg.get_value("mobile", "ui_scale_mode", "auto"))
 	mobile_ui_scale_mode = mus if (mus == "auto" or mus == "125" or mus == "150" or mus == "175" or mus == "100") else "auto"
 	mobile_auto_aim = bool(cfg.get_value("mobile", "auto_aim", true))
@@ -607,6 +617,7 @@ func save_settings() -> void:
 	cfg.set_value("mp", "round_seconds", mp_round_seconds)
 	cfg.set_value("mobile", "control_mode", mobile_control_mode)
 	cfg.set_value("mobile", "gfx_quality", mobile_gfx_quality)
+	cfg.set_value("mobile", "gfx_migrated_v2514", true)
 	cfg.set_value("mobile", "ui_scale_mode", mobile_ui_scale_mode)
 	cfg.set_value("mobile", "auto_aim", mobile_auto_aim)
 	cfg.set_value("audio", "music_muted", music_muted)

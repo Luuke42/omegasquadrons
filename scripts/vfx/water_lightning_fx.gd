@@ -986,7 +986,9 @@ func setup_ocean(parent_root: Node3D, mode: String, ocean_y: float, sun_dir: Vec
 	_near_mat.set_shader_parameter("wake_points", _wake_points)
 	_near_mat.set_shader_parameter("pier_zones", pier_zones)
 
-	var near_subdiv: int = 96 if SquadronState.is_mobile_mode() else NEAR_SUBDIV
+	var is_mob_o: bool = SquadronState.is_mobile_mode()
+	var is_mob_perf_o: bool = is_mob_o and SquadronState.mobile_gfx_quality == "performance"
+	var near_subdiv: int = 48 if is_mob_perf_o else (80 if is_mob_o else NEAR_SUBDIV)
 	var near_pm := PlaneMesh.new()
 	near_pm.size = Vector2(NEAR_SIZE, NEAR_SIZE)
 	near_pm.subdivide_width = near_subdiv
@@ -1045,7 +1047,8 @@ func _setup_spray_pool(parent: Node3D) -> void:
 	_spray_mm.use_colors = true
 	_spray_mm.use_custom_data = true
 	_spray_mm.mesh = quad
-	_spray_pool_size = 96 if SquadronState.is_mobile_mode() else SPRAY_POOL_SIZE
+	var is_mob_sp: bool = SquadronState.is_mobile_mode()
+	_spray_pool_size = 36 if (is_mob_sp and SquadronState.mobile_gfx_quality == "performance") else (72 if is_mob_sp else SPRAY_POOL_SIZE)
 	_spray_mm.instance_count = _spray_pool_size
 	_spray_mm.visible_instance_count = _spray_pool_size
 

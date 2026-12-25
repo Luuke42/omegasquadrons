@@ -104,6 +104,7 @@ uniform float scarif_ds_ang = 0.38;
 
 // Starkiller Base solar-drain darkening (0.0 daylight -> 0.5 crimson twilight -> 1.0 starry night)
 uniform float starkiller_dark_t = 0.0;
+uniform float mobile_fast_sky = 0.0;
 
 float hash31(vec3 p) {
 	p = fract(p * 0.1031);
@@ -135,10 +136,10 @@ vec3 star_layer(vec3 d, float scale, float thresh, float radius, float gain) {
 	float core = exp(-(dist * dist) / (r_safe * r_safe * 0.14));
 	float airy = 0.18 * exp(-dist / (r_safe * 0.55)) * (1.0 - smoothstep(r_safe * 1.4, r_safe * 2.6, dist));
 
-	// Rare 4-point optical diffraction spikes strictly on brightest 8% stars
+	// Rare 4-point optical diffraction spikes strictly on brightest 8% stars (desktop only)
 	float bright_frac = (h - thresh) / max(0.0001, 1.0 - thresh);
 	float spike = 0.0;
-	if (bright_frac > 0.92) {
+	if (mobile_fast_sky < 0.5 && bright_frac > 0.92) {
 		vec3 ref_u = abs(d.y) > 0.94 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
 		vec3 st_r = normalize(cross(ref_u, d));
 		vec3 st_u = normalize(cross(d, st_r));
@@ -184,12 +185,13 @@ float fbm2(vec2 p) {
 	float v = 0.0;
 	float a = 0.52;
 	mat2 rot = mat2(vec2(0.80, 0.60), vec2(-0.60, 0.80));
-	for (int i = 0; i < 6; i++) {
+	int octs = (mobile_fast_sky > 0.5) ? 2 : 6;
+	for (int i = 0; i < octs; i++) {
 		v += a * n2(p);
 		p = rot * p * 2.04 + vec2(1.7, -1.2);
 		a *= 0.49;
 	}
-	return v;
+	return (mobile_fast_sky > 0.5) ? (v * 1.28) : v;
 }
 
 vec4 sample_globe(vec3 d, sampler2D tex, vec3 center_dir, vec3 up_hint, float roll_rad, float ang_rad, float disc_r, float gain, vec3 atmo_c, float limb_g, vec3 l_dir, float shield_s, float cloud_amt, float night_city) {
@@ -233,9 +235,9 @@ vec4 sample_globe(vec3 d, sampler2D tex, vec3 center_dir, vec3 up_hint, float ro
 
 	vec3 col = tcol * gain;
 
-	// Rotating procedural cloud wisps (subtle sunlit veil only; skipped on ecumenopolis night globes!)
+	// Rotating procedural cloud wisps (subtle sunlit veil only; skipped on ecumenopolis night globes & mobile fast sky!)
 	float cl_val = 0.0;
-	if (cloud_amt > 0.01 && night_city < 0.15 && solid_mask > 0.005) {
+	if (mobile_fast_sky < 0.5 && cloud_amt > 0.01 && night_city < 0.15 && solid_mask > 0.005) {
 		vec2 sun_proj = vec2(dot(ld_n, pr), -dot(ld_n, pu));
 		vec2 cl_uv = (p_uv - vec2(0.5)) * 9.5 + vec2(TIME * 0.0022, -TIME * 0.0007);
 		cl_val = smoothstep(0.52, 0.78, fbm2(cl_uv)) * solid_mask * cloud_amt;
@@ -310,11 +312,14 @@ vec3 apply_atmo_moon(vec3 d, vec3 sky_c, vec3 m_dir_raw, float m_ang, vec3 m_col
 	float z = sqrt(max(0.0, 1.0 - min(1.0, r * r)));
 	vec3 sph_n = normalize(mr * u_x + mu * u_y - m_dir * z);
 
-	// Multi-scale procedural lunar highlands, maria & craters (zero extra samplers)
-	float maria = smoothstep(0.32, 0.72, n3(sph_n * 3.8 + m_dir * 4.3));
-	float craters = n3(sph_n * 11.5 + vec3(2.1, -1.4, 3.7)) * 0.55 + n3(sph_n * 24.0 - vec3(1.3, 4.2, 0.8)) * 0.45;
-	float crater_rim = smoothstep(0.56, 0.82, craters) * 0.22 - smoothstep(0.20, 0.44, craters) * 0.16;
-	float albedo = clamp(mix(0.64, 1.04, maria) + crater_rim, 0.48, 1.15);
+	// Multi-scale procedural lunar highlands, maria & craters (simplified on mobile fast sky)
+	float albedo = 0.86;
+	if (mobile_fast_sky < 0.5) {
+		float maria = smoothstep(0.32, 0.72, n3(sph_n * 3.8 + m_dir * 4.3));
+		float craters = n3(sph_n * 11.5 + vec3(2.1, -1.4, 3.7)) * 0.55 + n3(sph_n * 24.0 - vec3(1.3, 4.2, 0.8)) * 0.45;
+		float crater_rim = smoothstep(0.56, 0.82, craters) * 0.22 - smoothstep(0.20, 0.44, craters) * 0.16;
+		albedo = clamp(mix(0.64, 1.04, maria) + crater_rim, 0.48, 1.15);
+	}
 
 	// Sun-side gibbous phase lighting so sunlit side always faces sun_dir cleanly
 	vec3 s_perp = s_dir - m_dir * dot(s_dir, m_dir);
@@ -368,49 +373,58 @@ vec3 apply_scarif_death_star(vec3 d, vec3 sky_c) {
 void sky() {
 	vec3 d = normalize(EYEDIR);
 
-	// 1. Deep space starfield & subtle nebula
-	float band = pow(clamp(1.0 - abs(d.y * 0.72 + d.x * 0.45), 0.0, 1.0), 2.5);
-	float neb = n3(d * 3.0) * 0.55 + n3(d * 6.8 + 3.1) * 0.45;
-	float dust = smoothstep(0.34, 0.80, n3(d * 10.5 - 2.4));
+	// 1. Deep space starfield & subtle nebula (skip completely on pure daylight surface skies!)
 	vec3 space_col = vec3(0.003, 0.005, 0.012);
-	space_col += mix(nebula_a, nebula_b, n3(d * 2.1 + 7.1)) * band * neb * (1.0 - dust * 0.48) * nebula_strength;
-	space_col += haze_tint * pow(clamp(1.0 - abs(d.y), 0.0, 1.0), 3.6) * 0.48;
-
-	vec3 s1 = star_layer(d, 136.0, 0.936, 0.148, 2.55);
-	vec3 s2 = star_layer(d, 255.0, 0.950, 0.165, 1.55);
-	vec3 s3 = star_layer(d, 62.0, 0.985, 0.095, 3.85);
-	space_col += s1 + s2 + s3;
 	vec3 space_stars_only = space_col;
-
-	// 2. Companion moon / second AI globe (occludes stars cleanly)
-	if (moon_enabled > 0.5 && planet_alpha > 0.005) {
-		vec4 ms = sample_globe(d, moon_tex, moon_dir, vec3(0.0, 1.0, 0.0), 0.0, moon_ang_rad, moon_disc_r, moon_gain, moon_atmo_col, 0.48, space_sun_dir, 0.0, 0.0, 0.0);
-		space_col = mix(space_col, ms.rgb, ms.a * planet_alpha);
-	}
-
-	// 3. Primary photorealistic AI planet globe (occludes stars cleanly)
 	float p_vis_a = 0.0;
-	if (planet_enabled > 0.5 && planet_alpha > 0.005) {
-		vec4 ps = sample_globe(d, planet_tex, planet_dir, planet_up, planet_roll, planet_ang_rad, planet_disc_r, planet_gain, planet_atmo_col, planet_limb_gain, planet_sun_dir, planet_shield_strength, planet_cloud_amt, planet_night_city);
-		p_vis_a = ps.a * planet_alpha;
-		space_col = mix(space_col, ps.rgb, p_vis_a);
-	}
-
-	// 3b. Crisp directional sun disc, tight luminous Mie corona, and subtle horizontal anamorphic glint
 	vec3 s_dir_n = normalize(space_sun_dir);
-	float sd_s = max(dot(d, s_dir_n), 0.0);
-	float s_vis = (1.0 - p_vis_a) * space_sun_gain;
-	if (s_vis > 0.001 && sd_s > 0.001) {
-		float s_disc = smoothstep(0.9992, 0.99985, sd_s) * 14.0;
-		float s_corona = pow(sd_s, 180.0) * 1.45 + pow(sd_s, 18.0) * 0.16;
-		vec3 s_up_ref = abs(s_dir_n.y) > 0.95 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
-		vec3 s_right = normalize(cross(s_up_ref, s_dir_n));
-		vec3 s_up = normalize(cross(s_dir_n, s_right));
-		float s_x = dot(d, s_right);
-		float s_y = dot(d, s_up);
-		float s_streak = exp(-abs(s_y) * 115.0) * exp(-abs(s_x) * 8.5) * smoothstep(0.92, 0.996, sd_s) * 1.35;
-		vec3 s_flare_col = mix(space_sun_col, vec3(0.76, 0.90, 1.0), 0.35);
-		space_col += (space_sun_col * (s_disc + s_corona) + s_flare_col * s_streak) * s_vis;
+	if (atmo_blend < 0.995 || starkiller_dark_t > 0.01 || planet_alpha > 0.005) {
+		float band = pow(clamp(1.0 - abs(d.y * 0.72 + d.x * 0.45), 0.0, 1.0), 2.5);
+		if (mobile_fast_sky > 0.5) {
+			float neb_m = n3(d * 3.2);
+			space_col += mix(nebula_a, nebula_b, neb_m) * band * neb_m * nebula_strength;
+			space_col += haze_tint * pow(clamp(1.0 - abs(d.y), 0.0, 1.0), 3.6) * 0.42;
+			space_col += star_layer(d, 136.0, 0.934, 0.155, 2.75);
+		} else {
+			float neb = n3(d * 3.0) * 0.55 + n3(d * 6.8 + 3.1) * 0.45;
+			float dust = smoothstep(0.34, 0.80, n3(d * 10.5 - 2.4));
+			space_col += mix(nebula_a, nebula_b, n3(d * 2.1 + 7.1)) * band * neb * (1.0 - dust * 0.48) * nebula_strength;
+			space_col += haze_tint * pow(clamp(1.0 - abs(d.y), 0.0, 1.0), 3.6) * 0.48;
+			vec3 s1 = star_layer(d, 136.0, 0.936, 0.148, 2.55);
+			vec3 s2 = star_layer(d, 255.0, 0.950, 0.165, 1.55);
+			vec3 s3 = star_layer(d, 62.0, 0.985, 0.095, 3.85);
+			space_col += s1 + s2 + s3;
+		}
+		space_stars_only = space_col;
+
+		// 2. Companion moon / second AI globe (occludes stars cleanly)
+		if (moon_enabled > 0.5 && planet_alpha > 0.005) {
+			vec4 ms = sample_globe(d, moon_tex, moon_dir, vec3(0.0, 1.0, 0.0), 0.0, moon_ang_rad, moon_disc_r, moon_gain, moon_atmo_col, 0.48, space_sun_dir, 0.0, 0.0, 0.0);
+			space_col = mix(space_col, ms.rgb, ms.a * planet_alpha);
+		}
+
+		// 3. Primary photorealistic AI planet globe (occludes stars cleanly)
+		if (planet_enabled > 0.5 && planet_alpha > 0.005) {
+			vec4 ps = sample_globe(d, planet_tex, planet_dir, planet_up, planet_roll, planet_ang_rad, planet_disc_r, planet_gain, planet_atmo_col, planet_limb_gain, planet_sun_dir, planet_shield_strength, planet_cloud_amt, planet_night_city);
+			p_vis_a = ps.a * planet_alpha;
+			space_col = mix(space_col, ps.rgb, p_vis_a);
+		}
+
+		// 3b. Crisp directional sun disc, tight luminous Mie corona, and subtle horizontal anamorphic glint
+		float sd_s = max(dot(d, s_dir_n), 0.0);
+		float s_vis = (1.0 - p_vis_a) * space_sun_gain;
+		if (s_vis > 0.001 && sd_s > 0.001) {
+			float s_disc = smoothstep(0.9992, 0.99985, sd_s) * 14.0;
+			float s_corona = pow(sd_s, 180.0) * 1.45 + pow(sd_s, 18.0) * 0.16;
+			vec3 s_up_ref = abs(s_dir_n.y) > 0.95 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
+			vec3 s_right = normalize(cross(s_up_ref, s_dir_n));
+			vec3 s_up = normalize(cross(s_dir_n, s_right));
+			float s_x = dot(d, s_right);
+			float s_y = dot(d, s_up);
+			float s_streak = exp(-abs(s_y) * 115.0) * exp(-abs(s_x) * 8.5) * smoothstep(0.92, 0.996, sd_s) * 1.35;
+			vec3 s_flare_col = mix(space_sun_col, vec3(0.76, 0.90, 1.0), 0.35);
+			space_col += (space_sun_col * (s_disc + s_corona) + s_flare_col * s_streak) * s_vis;
+		}
 	}
 
 	// 4. Full atmospheric sky (photorealistic 360 equirectangular skybox + HDR Mie sun/corona)
@@ -2458,6 +2472,7 @@ var _storm_pulse_t: float = 0.0
 var _ext_storm_flash_hold: float = 0.0
 var _active_cloud_fields: Array[Dictionary] = []
 var _active_cloud_mats: Array[ShaderMaterial] = []
+var _all_volumetric_boxes: Array[Dictionary] = []
 
 func _get_puff_tex() -> ImageTexture:
 	if _puff_tex != null:
@@ -2554,9 +2569,12 @@ func _ready() -> void:
 	_missile_ribbon_shader = Shader.new()
 	_missile_ribbon_shader.code = MISSILE_SMOKE_RIBBON_SHADER
 	var vp: Viewport = get_viewport()
-	vp.msaa_3d = Viewport.MSAA_2X
-	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
-	RenderingServer.directional_shadow_atlas_set_size(4096, true)
+	if is_mobile_gfx():
+		apply_mobile_graphics(null, null, vp)
+	else:
+		vp.msaa_3d = Viewport.MSAA_2X
+		vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
+		RenderingServer.directional_shadow_atlas_set_size(4096, true)
 
 func _process(delta: float) -> void:
 	if _ext_storm_flash_hold > 0.0:
@@ -2607,6 +2625,7 @@ func pulse_active_cloud_lightning(world_pos: Vector3, intensity: float, col: Col
 func clear_active_cloud_fields() -> void:
 	_active_cloud_fields.clear()
 	_active_cloud_mats.clear()
+	_all_volumetric_boxes.clear()
 
 func get_active_cloud_tint() -> Color:
 	if _active_cloud_fields.is_empty():
@@ -2915,14 +2934,15 @@ func _create_volumetric_cloud_box(node_name: String, box_center: Vector3, box_si
 	mat.set_shader_parameter("box_min", bmin)
 	mat.set_shader_parameter("box_max", bmax)
 	var is_mob: bool = is_mobile_gfx()
+	var mspec_v: Dictionary = get_mobile_gfx_spec() if is_mob else {}
 	var is_vr_compact: bool = VRManager.is_vr_or_preview() and VRManager.vr_preset != "ultra_pcvr"
-	var def_march: int = 12 if is_mob else (14 if is_vr_compact else 18)
+	var def_march: int = int(mspec_v.get("cloud_steps", 8)) if is_mob else (14 if is_vr_compact else 18)
 	var def_sun: int = 1
-	var eff_steps: int = int(params.get("max_steps", params.get("march_steps", def_march)))
+	var eff_steps: int = mini(def_march, int(params.get("max_steps", params.get("march_steps", def_march)))) if is_mob else int(params.get("max_steps", params.get("march_steps", def_march)))
 	mat.set_shader_parameter("max_steps", eff_steps)
 	mat.set_shader_parameter("march_steps", eff_steps)
 	mat.set_shader_parameter("sun_steps", int(params.get("sun_steps", def_sun)))
-	var max_dist_cap: float = 3200.0 if is_mob else 4400.0
+	var max_dist_cap: float = 2200.0 if is_mob else 4400.0
 	for k in params.keys():
 		var ks := str(k)
 		if ks == "march_steps" or ks == "max_steps" or ks == "sun_steps":
@@ -2930,8 +2950,26 @@ func _create_volumetric_cloud_box(node_name: String, box_center: Vector3, box_si
 		if ks == "max_ray_dist":
 			mat.set_shader_parameter(ks, minf(float(params[k]), max_dist_cap))
 			continue
+		if is_mob and ks == "godray_strength" and str(mspec_v.get("volumetrics", "off")) != "full":
+			mat.set_shader_parameter(ks, 0.0)
+			continue
 		mat.set_shader_parameter(ks, params[k])
 	mi.material_override = mat
+	var vol_mode: String = str(mspec_v.get("volumetrics", "full")) if is_mob else "full"
+	var box_index: int = _all_volumetric_boxes.size()
+	if is_mob:
+		if vol_mode == "off":
+			mi.visible = false
+		elif vol_mode == "lite" and box_index > 0:
+			# On mobile Balanced, run at most 1 volumetric volume per theater (never double-raymarch!)
+			mi.visible = false
+	_all_volumetric_boxes.append({
+		"node": weakref(mi),
+		"mat": mat,
+		"base_steps": int(params.get("max_steps", params.get("march_steps", 12))),
+		"base_godray": float(params.get("godray_strength", 0.0)),
+		"idx": box_index,
+	})
 	if register_active:
 		_active_cloud_mats.append(mat)
 		_active_cloud_fields.append({
@@ -4521,11 +4559,28 @@ func is_mobile_gfx() -> bool:
 func get_mobile_gfx_spec() -> Dictionary:
 	match SquadronState.mobile_gfx_quality:
 		"performance":
-			return {"scale": 0.70, "min_scale": 0.58, "msaa": Viewport.MSAA_DISABLED, "shadow_size": 512, "shadow_splits": DirectionalLight3D.SHADOW_ORTHOGONAL, "shadow_dist": 420.0, "shadow_blur": 0.4}
+			# Rogue Squadron 3D ultra-fluid preset for Galaxy A14 / budget Mali & Adreno GPUs:
+			# Crisp ~50% 3D resolution (native 1080p HUD), zero shadow/bloom/FXAA/raymarch overhead!
+			return {
+				"scale": 0.50, "min_scale": 0.36, "msaa": Viewport.MSAA_DISABLED, "fxaa": false,
+				"shadows": false, "shadow_size": 512, "shadow_splits": DirectionalLight3D.SHADOW_ORTHOGONAL,
+				"shadow_dist": 360.0, "shadow_blur": 0.0, "glow": false, "lut": false,
+				"volumetrics": "off", "cloud_steps": 6, "bolt_lights": 0, "max_tex": 512,
+			}
 		"high":
-			return {"scale": 0.90, "min_scale": 0.74, "msaa": Viewport.MSAA_2X, "shadow_size": 1024, "shadow_splits": DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS, "shadow_dist": 950.0, "shadow_blur": 0.7}
+			return {
+				"scale": 0.78, "min_scale": 0.60, "msaa": Viewport.MSAA_DISABLED, "fxaa": true,
+				"shadows": true, "shadow_size": 1024, "shadow_splits": DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS,
+				"shadow_dist": 760.0, "shadow_blur": 0.55, "glow": true, "lut": true,
+				"volumetrics": "full", "cloud_steps": 10, "bolt_lights": 6, "max_tex": 1024,
+			}
 		_:
-			return {"scale": 0.80, "min_scale": 0.64, "msaa": Viewport.MSAA_DISABLED, "shadow_size": 1024, "shadow_splits": DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS, "shadow_dist": 680.0, "shadow_blur": 0.55}
+			return {
+				"scale": 0.62, "min_scale": 0.48, "msaa": Viewport.MSAA_DISABLED, "fxaa": false,
+				"shadows": true, "shadow_size": 512, "shadow_splits": DirectionalLight3D.SHADOW_ORTHOGONAL,
+				"shadow_dist": 480.0, "shadow_blur": 0.35, "glow": false, "lut": true,
+				"volumetrics": "lite", "cloud_steps": 6, "bolt_lights": 2, "max_tex": 768,
+			}
 
 func apply_mobile_graphics(world_env: WorldEnvironment, key_sun: DirectionalLight3D, vp: Viewport = null) -> void:
 	if not is_mobile_gfx() or VRManager.is_vr_or_preview():
@@ -4536,20 +4591,62 @@ func apply_mobile_graphics(world_env: WorldEnvironment, key_sun: DirectionalLigh
 		target_vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 		target_vp.scaling_3d_scale = float(spec["scale"])
 		target_vp.msaa_3d = int(spec["msaa"])
-		target_vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
-	RenderingServer.directional_shadow_atlas_set_size(int(spec["shadow_size"]), true)
+		target_vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if bool(spec.get("fxaa", false)) else Viewport.SCREEN_SPACE_AA_DISABLED
+	RenderingServer.directional_shadow_atlas_set_size(int(spec["shadow_size"]), false)
 	if world_env != null and world_env.environment != null:
 		var env: Environment = world_env.environment
 		env.ssao_enabled = false
 		env.ssil_enabled = false
 		env.ssr_enabled = false
-		env.glow_enabled = true
-		env.set_glow_level(4, 0.0)
-		env.set_glow_level(5, 0.0)
+		env.volumetric_fog_enabled = false
+		var want_glow: bool = bool(spec.get("glow", false))
+		env.glow_enabled = want_glow
+		if want_glow:
+			env.set_glow_level(1, 0.45)
+			env.set_glow_level(2, 0.85)
+			env.set_glow_level(3, 0.0)
+			env.set_glow_level(4, 0.0)
+			env.set_glow_level(5, 0.0)
+		var want_lut: bool = bool(spec.get("lut", false))
+		env.adjustment_enabled = want_lut
+		env.tonemap_mode = Environment.TONE_MAPPER_AGX if want_lut else Environment.TONE_MAPPER_FILMIC
+		if env.sky != null and env.sky.sky_material is ShaderMaterial:
+			(env.sky.sky_material as ShaderMaterial).set_shader_parameter("mobile_fast_sky", 1.0)
 	if key_sun != null:
-		key_sun.directional_shadow_mode = int(spec["shadow_splits"])
-		key_sun.directional_shadow_max_distance = float(spec["shadow_dist"])
-		key_sun.shadow_blur = float(spec["shadow_blur"])
+		var want_sh: bool = bool(spec.get("shadows", false))
+		key_sun.shadow_enabled = want_sh
+		if want_sh:
+			key_sun.directional_shadow_mode = int(spec["shadow_splits"])
+			key_sun.directional_shadow_max_distance = float(spec["shadow_dist"])
+			key_sun.shadow_blur = float(spec["shadow_blur"])
+	# Live-toggle 3D raymarched volumetric cloud/sandstorm/weather boxes when mobile preset changes
+	var vol_mode: String = str(spec.get("volumetrics", "off"))
+	var c_steps: int = int(spec.get("cloud_steps", 6))
+	for vb in _all_volumetric_boxes:
+		var wr: WeakRef = vb.get("node") as WeakRef
+		if wr == null:
+			continue
+		var vn: Object = wr.get_ref()
+		if not (vn is MeshInstance3D) or not is_instance_valid(vn):
+			continue
+		var vmi: MeshInstance3D = vn as MeshInstance3D
+		var b_idx: int = int(vb.get("idx", 0))
+		if vol_mode == "off":
+			vmi.visible = false
+		elif vol_mode == "lite":
+			vmi.visible = (b_idx == 0)
+			var vm: ShaderMaterial = vb.get("mat") as ShaderMaterial
+			if vm != null:
+				vm.set_shader_parameter("max_steps", c_steps)
+				vm.set_shader_parameter("march_steps", c_steps)
+				vm.set_shader_parameter("godray_strength", 0.0)
+		else:
+			vmi.visible = true
+			var vm2: ShaderMaterial = vb.get("mat") as ShaderMaterial
+			if vm2 != null:
+				vm2.set_shader_parameter("max_steps", mini(c_steps, int(vb.get("base_steps", 10))))
+				vm2.set_shader_parameter("march_steps", mini(c_steps, int(vb.get("base_steps", 10))))
+				vm2.set_shader_parameter("godray_strength", float(vb.get("base_godray", 0.0)))
 
 func apply_theater(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fill_light: DirectionalLight3D, theater: String) -> void:
 	_current_theater_id = theater
@@ -4694,6 +4791,7 @@ func apply_theater(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fil
 	var sky := Sky.new()
 	var sm := ShaderMaterial.new()
 	sm.shader = _unified_sky_shader
+	sm.set_shader_parameter("mobile_fast_sky", 1.0 if is_mob else 0.0)
 	sm.set_shader_parameter("nebula_a", p["nebula_a"])
 	sm.set_shader_parameter("nebula_b", p["nebula_b"])
 	sm.set_shader_parameter("haze_tint", p["haze_tint"])
@@ -5720,7 +5818,8 @@ static func build_volumetric_billow_plumes(
 
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_val
-	var puff_cnt: int = 12 if is_mob else 18
+	var is_mob_perf: bool = is_mob and SquadronState.mobile_gfx_quality == "performance"
+	var puff_cnt: int = 6 if is_mob_perf else (10 if is_mob else 18)
 	var ref_cam := Vector3(0.0, 125.0, 420.0)
 	var items: Array = []
 	var has_bounds: bool = false
@@ -5804,6 +5903,7 @@ func build_weather_particles(kind: String) -> GPUParticles3D:
 	p.name = "WeatherGPU_" + kind
 	var is_compact: bool = VRManager.is_vr_or_preview() and VRManager.vr_preset != "ultra_pcvr"
 	var is_mob: bool = is_mobile_gfx()
+	var is_mob_perf: bool = is_mob and SquadronState.mobile_gfx_quality == "performance"
 	p.local_coords = false
 	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	p.visibility_aabb = AABB(Vector3(-400.0, -200.0, -400.0), Vector3(800.0, 400.0, 800.0))
@@ -5820,7 +5920,7 @@ func build_weather_particles(kind: String) -> GPUParticles3D:
 	mat.billboard_mode = BaseMaterial3D.BILLBOARD_DISABLED
 
 	if kind == "rain":
-		p.amount = 220 if is_mob else (480 if is_compact else 740)
+		p.amount = 95 if is_mob_perf else (180 if is_mob else (480 if is_compact else 740))
 		p.lifetime = 0.95
 		pm.direction = Vector3(-0.26, -1.0, 0.08).normalized()
 		pm.initial_velocity_min = 135.0

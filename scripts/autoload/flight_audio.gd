@@ -365,6 +365,7 @@ const SFX_MAP: Dictionary = {
 	"shield_break": ["res://assets/fotg/sfx/exp_shockwave.mp3"],
 	"thunder": ["res://assets/fotg/sfx/thunder_strike.mp3"],
 	"seismic_drop": ["res://assets/fotg/sfx/seismic_drop.mp3"],
+	"seismic_blast": ["res://assets/fotg/sfx/seismic_blast.mp3"],
 }
 
 const LASER_MAP: Dictionary = {
@@ -390,12 +391,135 @@ const LASER_MAP: Dictionary = {
 	"shield_break": ["res://assets/fotg/sfx/exp_shockwave.mp3"],
 	"thunder": ["res://assets/fotg/sfx/thunder_strike.mp3"],
 	"seismic_drop": ["res://assets/fotg/sfx/seismic_drop.mp3"],
+	"seismic_blast": ["res://assets/fotg/sfx/seismic_blast.mp3"],
 }
+
+var _battle_bus_name: String = "BattleMix"
+var _seismic_bus_name: String = "SeismicDry"
+var _battle_bus_idx: int = -1
+var _battle_lp_fx: AudioEffectLowPassFilter = null
+var _seismic_player: AudioStreamPlayer = null
+var _seismic_player_3d: AudioStreamPlayer3D = null
+var _seismic_vac_state: String = "idle" # "idle", "suck", "hold", "recover"
+var _seismic_vac_t: float = 0.0
+var _seismic_vac_dur: float = 0.78
+
+func _setup_seismic_audio_buses() -> void:
+	_battle_bus_idx = AudioServer.get_bus_index(_battle_bus_name)
+	if _battle_bus_idx < 0:
+		AudioServer.add_bus()
+		_battle_bus_idx = AudioServer.bus_count - 1
+		AudioServer.set_bus_name(_battle_bus_idx, _battle_bus_name)
+		AudioServer.set_bus_send(_battle_bus_idx, "Master")
+	var has_lp: bool = false
+	for ei in range(AudioServer.get_bus_effect_count(_battle_bus_idx)):
+		var fx: AudioEffect = AudioServer.get_bus_effect(_battle_bus_idx, ei)
+		if fx is AudioEffectLowPassFilter:
+			_battle_lp_fx = fx as AudioEffectLowPassFilter
+			has_lp = true
+			break
+	if not has_lp:
+		_battle_lp_fx = AudioEffectLowPassFilter.new()
+		_battle_lp_fx.cutoff_hz = 20500.0
+		_battle_lp_fx.resonance = 0.65
+		AudioServer.add_bus_effect(_battle_bus_idx, _battle_lp_fx)
+		AudioServer.set_bus_effect_enabled(_battle_bus_idx, AudioServer.get_bus_effect_count(_battle_bus_idx) - 1, false)
+	if AudioServer.get_bus_index(_seismic_bus_name) < 0:
+		AudioServer.add_bus()
+		var s_idx: int = AudioServer.bus_count - 1
+		AudioServer.set_bus_name(s_idx, _seismic_bus_name)
+		AudioServer.set_bus_send(s_idx, "Master")
+
+func _set_battle_lp_enabled(enabled: bool, cutoff_hz: float = 20500.0) -> void:
+	if _battle_bus_idx < 0 or _battle_lp_fx == null:
+		return
+	_battle_lp_fx.cutoff_hz = clampf(cutoff_hz, 120.0, 20500.0)
+	for ei in range(AudioServer.get_bus_effect_count(_battle_bus_idx)):
+		if AudioServer.get_bus_effect(_battle_bus_idx, ei) == _battle_lp_fx:
+			AudioServer.set_bus_effect_enabled(_battle_bus_idx, ei, enabled)
+			break
+
+func trigger_seismic_vacuum(implosion_dur: float = 0.82) -> void:
+	# Authentic Episode II Jango Fett acoustic vacuum: sucks ALL surrounding music, engines & SFX into
+	# muffled dead silence right before the Seismic Charge BWOOOOM!
+	if _battle_bus_idx < 0:
+		_setup_seismic_audio_buses()
+	_seismic_vac_state = "suck"
+	_seismic_vac_t = 0.0
+	_seismic_vac_dur = maxf(0.35, implosion_dur)
+	if _seismic_player != null:
+		var s_drop: AudioStream = _pick_stream(SFX_MAP.get("seismic_drop", []))
+		if s_drop != null:
+			_seismic_player.stream = s_drop
+			_seismic_player.volume_db = -7.5
+			_seismic_player.pitch_scale = 1.0
+			_seismic_player.play()
+
+func trigger_seismic_detonation(world_pos: Vector3, use_3d: bool = false) -> void:
+	if _battle_bus_idx < 0:
+		_setup_seismic_audio_buses()
+	# Keep surrounding battle audio suppressed briefly so the pure BWOOOOM rips out of dead vacuum silence!
+	_seismic_vac_state = "hold"
+	_seismic_vac_t = 0.0
+	AudioServer.set_bus_volume_db(_battle_bus_idx, -48.0)
+	_set_battle_lp_enabled(true, 160.0)
+	var s_blast: AudioStream = _pick_stream(SFX_MAP.get("seismic_blast", []))
+	if s_blast == null:
+		s_blast = _pick_stream(SFX_MAP.get("seismic_drop", []))
+	if s_blast == null:
+		return
+	if use_3d and _seismic_player_3d != null and is_instance_valid(_seismic_player_3d) and _seismic_player_3d.is_inside_tree():
+		_seismic_player_3d.global_position = world_pos
+		_seismic_player_3d.stream = s_blast
+		_seismic_player_3d.volume_db = -1.5
+		_seismic_player_3d.pitch_scale = 1.0
+		_seismic_player_3d.play()
+	elif _seismic_player != null:
+		_seismic_player.stream = s_blast
+		_seismic_player.volume_db = -2.0
+		_seismic_player.pitch_scale = 1.0
+		_seismic_player.play()
+
+func get_seismic_vacuum_state() -> String:
+	return _seismic_vac_state
+
+func _process(delta: float) -> void:
+	if _seismic_vac_state == "idle" or _battle_bus_idx < 0:
+		return
+	_seismic_vac_t += delta
+	if _seismic_vac_state == "suck":
+		# Pull all surrounding battle audio into muffled dead vacuum over first 52% of implosion, then hold pure silence!
+		var pull_dur: float = maxf(0.18, _seismic_vac_dur * 0.52)
+		var u: float = clampf(_seismic_vac_t / pull_dur, 0.0, 1.0)
+		var ease_u: float = u * u * (3.0 - 2.0 * u)
+		AudioServer.set_bus_volume_db(_battle_bus_idx, lerpf(0.0, -48.0, ease_u))
+		var lp_hz: float = exp(lerpf(log(18000.0), log(160.0), ease_u))
+		_set_battle_lp_enabled(true, lp_hz)
+		if _seismic_vac_t >= _seismic_vac_dur + 0.35:
+			_seismic_vac_state = "recover"
+			_seismic_vac_t = 0.0
+	elif _seismic_vac_state == "hold":
+		# Brief 0.28s pure silence hold under the initial BWOOOOM transient, then surge back!
+		if _seismic_vac_t >= 0.28:
+			_seismic_vac_state = "recover"
+			_seismic_vac_t = 0.0
+	elif _seismic_vac_state == "recover":
+		var r_u: float = clampf(_seismic_vac_t / 0.65, 0.0, 1.0)
+		var ease_r: float = 1.0 - pow(1.0 - r_u, 2.2)
+		AudioServer.set_bus_volume_db(_battle_bus_idx, lerpf(-48.0, 0.0, ease_r))
+		var lp_r: float = exp(lerpf(log(160.0), log(20500.0), ease_r))
+		_set_battle_lp_enabled(r_u < 0.99, lp_r)
+		if r_u >= 1.0:
+			AudioServer.set_bus_volume_db(_battle_bus_idx, 0.0)
+			_set_battle_lp_enabled(false, 20500.0)
+			_seismic_vac_state = "idle"
 
 func _ready() -> void:
 	_rng.randomize()
+	_setup_seismic_audio_buses()
 	reload_custom_music()
 	_music = AudioStreamPlayer.new()
+	_music.bus = _battle_bus_name
 	_music.volume_db = MUSIC_BASE_DB
 	add_child(_music)
 	_music.finished.connect(func():
@@ -416,14 +540,17 @@ func _ready() -> void:
 		_music.stream_paused = true
 
 	_music_fade = AudioStreamPlayer.new()
+	_music_fade.bus = _battle_bus_name
 	_music_fade.volume_db = -60.0
 	add_child(_music_fade)
 
 	_stinger = AudioStreamPlayer.new()
+	_stinger.bus = _battle_bus_name
 	_stinger.volume_db = -5.5
 	add_child(_stinger)
 
 	_ambience = AudioStreamPlayer.new()
+	_ambience.bus = _battle_bus_name
 	_ambience.volume_db = -16.5
 	add_child(_ambience)
 	_ambience.finished.connect(func():
@@ -432,6 +559,7 @@ func _ready() -> void:
 	)
 
 	_engine = AudioStreamPlayer.new()
+	_engine.bus = _battle_bus_name
 	_engine.volume_db = -18.0
 	add_child(_engine)
 	_engine.finished.connect(func():
@@ -440,6 +568,7 @@ func _ready() -> void:
 	)
 
 	_atmo_player = AudioStreamPlayer.new()
+	_atmo_player.bus = _battle_bus_name
 	_atmo_player.volume_db = -60.0
 	add_child(_atmo_player)
 	_atmo_player.finished.connect(func():
@@ -448,6 +577,7 @@ func _ready() -> void:
 	)
 
 	_atmo_cloud_player = AudioStreamPlayer.new()
+	_atmo_cloud_player.bus = _battle_bus_name
 	_atmo_cloud_player.volume_db = -60.0
 	add_child(_atmo_cloud_player)
 	_atmo_cloud_player.finished.connect(func():
@@ -456,6 +586,7 @@ func _ready() -> void:
 	)
 
 	_sandstorm_player = AudioStreamPlayer.new()
+	_sandstorm_player.bus = _battle_bus_name
 	_sandstorm_player.volume_db = -60.0
 	add_child(_sandstorm_player)
 	_sandstorm_player.finished.connect(func():
@@ -463,13 +594,19 @@ func _ready() -> void:
 			_sandstorm_player.play()
 	)
 
+	_seismic_player = AudioStreamPlayer.new()
+	_seismic_player.bus = _seismic_bus_name
+	_seismic_player.volume_db = -2.0
+	add_child(_seismic_player)
+
 	for _i in range(16):
 		var p := AudioStreamPlayer.new()
+		p.bus = _battle_bus_name
 		add_child(p)
 		_pool.append(p)
 
 	# Pre-warm core impact/explosion SFX so the first hit never hitches on disk/audio decode
-	for warm_kind in ["shield_hit", "hull_hit", "exp_fighter", "shield_break", "warn", "seismic_drop"]:
+	for warm_kind in ["shield_hit", "hull_hit", "exp_fighter", "shield_break", "warn", "seismic_drop", "seismic_blast"]:
 		var warm_paths: Array = SFX_MAP.get(warm_kind, [])
 		for wp in warm_paths:
 			_load_stream(str(wp))
@@ -518,6 +655,7 @@ func _build_pool_3d() -> void:
 	for i in range(12):
 		var p3d: AudioStreamPlayer3D = AudioStreamPlayer3D.new()
 		p3d.name = "Sfx3D_%d" % i
+		p3d.bus = _battle_bus_name
 		p3d.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
 		p3d.unit_size = 38.0
 		p3d.max_distance = 480.0
@@ -539,6 +677,7 @@ func _build_exp_pool_3d() -> void:
 	for i in range(EXP_POOL_3D_SIZE):
 		var p3d: AudioStreamPlayer3D = AudioStreamPlayer3D.new()
 		p3d.name = "Exp3D_%d" % i
+		p3d.bus = _battle_bus_name
 		p3d.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
 		p3d.unit_size = EXP_UNIT_SIZE_FIGHTER
 		p3d.max_distance = EXP_MAX_DISTANCE
@@ -549,6 +688,16 @@ func _build_exp_pool_3d() -> void:
 		p3d.doppler_tracking = AudioStreamPlayer3D.DOPPLER_TRACKING_DISABLED
 		_audio_3d_root.add_child(p3d)
 		_exp_pool_3d.append(p3d)
+	if _seismic_player_3d != null and is_instance_valid(_seismic_player_3d):
+		_seismic_player_3d.queue_free()
+	_seismic_player_3d = AudioStreamPlayer3D.new()
+	_seismic_player_3d.name = "SeismicDry3D"
+	_seismic_player_3d.bus = _seismic_bus_name
+	_seismic_player_3d.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
+	_seismic_player_3d.unit_size = 180.0
+	_seismic_player_3d.max_distance = 2800.0
+	_seismic_player_3d.max_db = 0.0
+	_audio_3d_root.add_child(_seismic_player_3d)
 
 func _ensure_audio_3d_root() -> void:
 	if _audio_3d_root != null and is_instance_valid(_audio_3d_root) and _audio_3d_root.is_inside_tree():

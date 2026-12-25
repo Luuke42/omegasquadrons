@@ -827,19 +827,20 @@ void fragment() {
 	bay_glow.position = Vector3(0.0, 7.5, -34.0)
 	_hangar_stage_root.add_child(bay_glow)
 
-	var side_fill_l := OmniLight3D.new()
-	side_fill_l.light_color = Color(0.34, 0.72, 1.0) if kind == "venator" else (Color(1.0, 0.78, 0.50) if kind == "rebel" else Color(0.84, 0.90, 1.0))
-	side_fill_l.light_energy = 9.0
-	side_fill_l.omni_range = 40.0
-	side_fill_l.position = Vector3(-18.0, 8.5, -6.0)
-	_hangar_stage_root.add_child(side_fill_l)
+	if not (is_mob_gfx and SquadronState.mobile_gfx_quality == "performance"):
+		var side_fill_l := OmniLight3D.new()
+		side_fill_l.light_color = Color(0.34, 0.72, 1.0) if kind == "venator" else (Color(1.0, 0.78, 0.50) if kind == "rebel" else Color(0.84, 0.90, 1.0))
+		side_fill_l.light_energy = 9.0
+		side_fill_l.omni_range = 40.0
+		side_fill_l.position = Vector3(-18.0, 8.5, -6.0)
+		_hangar_stage_root.add_child(side_fill_l)
 
-	var side_fill_r := OmniLight3D.new()
-	side_fill_r.light_color = Color(0.34, 0.72, 1.0) if kind == "venator" else (Color(0.76, 0.86, 1.0) if kind == "rebel" else Color(0.84, 0.90, 1.0))
-	side_fill_r.light_energy = 9.0
-	side_fill_r.omni_range = 40.0
-	side_fill_r.position = Vector3(18.0, 8.5, -8.0)
-	_hangar_stage_root.add_child(side_fill_r)
+		var side_fill_r := OmniLight3D.new()
+		side_fill_r.light_color = Color(0.34, 0.72, 1.0) if kind == "venator" else (Color(0.76, 0.86, 1.0) if kind == "rebel" else Color(0.84, 0.90, 1.0))
+		side_fill_r.light_energy = 9.0
+		side_fill_r.omni_range = 40.0
+		side_fill_r.position = Vector3(18.0, 8.5, -8.0)
+		_hangar_stage_root.add_child(side_fill_r)
 
 	# Warm golden overhead work-light pool (skipped on Android/iOS to stay safely <= 8 Forward Mobile lights)
 	if (kind == "venator" or kind == "rebel") and not is_mob_os:

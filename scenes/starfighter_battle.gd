@@ -28,6 +28,10 @@ var _enemy_units: Array[Node3D] = []
 var _ally_units: Array[Node3D] = []
 var _all_bots: Array[AiSquadronShip] = []
 var _bot_respawn_queue: Array[Dictionary] = []
+var _wing_form_cd: float = 18.0
+var _wing_form_units: Array[AiSquadronShip] = []
+var _wing_form_target: Node3D = null
+var _wing_form_is_cap: bool = false
 var _explorer_cap_respawn_queue: Array[Dictionary] = []
 var _explorer_watchdog_t: float = 0.0
 var _enemy_caps: Array[SquadronCapital] = []
@@ -1135,10 +1139,10 @@ func _update_mobile_drs(delta: float) -> void:
 	if not SquadronState.is_mobile_mode() or VRManager.is_vr_or_preview() or _paused:
 		return
 	var fps_now := clampf(1.0 / maxf(0.004, delta), 5.0, 120.0)
-	_mobile_drs_ema_fps = lerpf(_mobile_drs_ema_fps, fps_now, 0.08)
+	_mobile_drs_ema_fps = lerpf(_mobile_drs_ema_fps, fps_now, 0.14)
 	_mobile_drs_cooldown = maxf(0.0, _mobile_drs_cooldown - delta)
 	_mobile_drs_timer += delta
-	if _mobile_drs_timer < 1.2 or _mobile_drs_cooldown > 0.0:
+	if _mobile_drs_timer < 0.65 or _mobile_drs_cooldown > 0.0:
 		return
 	_mobile_drs_timer = 0.0
 	var vp := get_viewport()
@@ -1147,12 +1151,12 @@ func _update_mobile_drs(delta: float) -> void:
 	var spec: Dictionary = CinemaFX.get_mobile_gfx_spec()
 	var max_s: float = float(spec["scale"])
 	var min_s: float = float(spec["min_scale"])
-	if _mobile_drs_ema_fps < 27.0 and vp.scaling_3d_scale > min_s + 0.02:
+	if _mobile_drs_ema_fps < 34.0 and vp.scaling_3d_scale > min_s + 0.015:
 		vp.scaling_3d_scale = maxf(min_s, vp.scaling_3d_scale - 0.06)
-		_mobile_drs_cooldown = 2.0
-	elif _mobile_drs_ema_fps > 52.0 and vp.scaling_3d_scale < max_s - 0.02:
+		_mobile_drs_cooldown = 1.4
+	elif _mobile_drs_ema_fps > 54.0 and vp.scaling_3d_scale < max_s - 0.015:
 		vp.scaling_3d_scale = minf(max_s, vp.scaling_3d_scale + 0.04)
-		_mobile_drs_cooldown = 6.0
+		_mobile_drs_cooldown = 5.0
 
 func _pick_theater_music_key(tid_m: String) -> String:
 	if SquadronState.selected_ship_id == "clawcraft" and bool(_theater.get("orbital", true)):
@@ -2388,7 +2392,7 @@ func _build_theater_world() -> void:
 			))
 			var acc_low := ShipCatalog.instantiate_glb("res://assets/og/acclamator.glb", 560.0, 172.0)
 			acc_low.name = "GeonosisLandedAcclamatorWest"
-			acc_low.position = Vector3(-340.0, acc_w_y + 42.0, 620.0)
+			acc_low.position = Vector3(-340.0, acc_w_y + 56.0, 620.0)
 			_surface_root.add_child(acc_low)
 			var acc_e_y := minf(_sample_geonosis_canyon_y(340.0, 620.0), minf(
 				minf(_sample_geonosis_canyon_y(260.0, 520.0), _sample_geonosis_canyon_y(420.0, 520.0)),
@@ -2396,7 +2400,7 @@ func _build_theater_world() -> void:
 			))
 			var acc := ShipCatalog.instantiate_glb("res://assets/og/acclamator.glb", 560.0, -172.0)
 			acc.name = "GeonosisLandedAcclamatorEast"
-			acc.position = Vector3(340.0, acc_e_y + 42.0, 620.0)
+			acc.position = Vector3(340.0, acc_e_y + 56.0, 620.0)
 			_surface_root.add_child(acc)
 
 			# 5b. 4 Real Grounded Destructible Republic SPHA-T Artillery Walkers firing electric-cyan beams at Core Ship!
@@ -6626,7 +6630,7 @@ func _spawn_fleet() -> void:
 		else:
 			enemy.position = Vector3(220.0, 185.0, -620.0)
 		fleet_parent.add_child(enemy)
-		var e_cap_name: String = "Interdictor" if tid == "atollon" else ("Shield Gate" if tid == "scarif" else ("Trade Federation Core Ship" if tid == "geonosis" else ("Mega-Class Supremacy" if tid == "supremacy_dqar" else ("Yuuzhan Vong Worldship" if tid == "vong_coruscant" else "Enemy Flagship"))))
+		var e_cap_name: String = "ISD Chimaera" if tid == "atollon" else ("Shield Gate" if tid == "scarif" else ("Trade Federation Core Ship" if tid == "geonosis" else ("Mega-Class Supremacy" if tid == "supremacy_dqar" else ("Yuuzhan Vong Worldship" if tid == "vong_coruscant" else "Enemy Flagship"))))
 		enemy.setup(e_cap_name, e_cap_glb, "empire", e_ext, _vfx, e_rot)
 		if _arriving_live:
 			_deferred_cap_colliders.append(enemy)
@@ -6696,9 +6700,13 @@ func _spawn_fleet() -> void:
 	var is_mp: bool = SquadronState.mp_rotating_mode or SquadronState.mp_online_match
 	var emp_cnt: int = (5 if player_fac == "empire" else 6) if is_mp else 6
 	var ally_cnt: int = (5 if player_fac == "alliance" else 6) if is_mp else 5
-	if SquadronState.is_mobile_mode() and SquadronState.mobile_gfx_quality != "high" and not is_mp:
-		emp_cnt = 4
-		ally_cnt = 3
+	if SquadronState.is_mobile_mode() and not is_mp:
+		if SquadronState.mobile_gfx_quality == "performance":
+			emp_cnt = 3
+			ally_cnt = 2
+		elif SquadronState.mobile_gfx_quality != "high":
+			emp_cnt = 4
+			ally_cnt = 3
 	_bot_spawn_seq = 0
 	if _arriving_live:
 		for i in range(emp_cnt):
@@ -7843,6 +7851,192 @@ func _on_player_ion_stunned(dur: float) -> void:
 	if _hud != null:
 		_hud.trigger_emp_static(dur)
 		_hud.show_notice("ION HIT - ENGINES STUTTERING!", Color(0.34, 0.90, 1.0), 1.8)
+
+func _resolve_player_attack_run_target() -> Dictionary:
+	if _player == null or not is_instance_valid(_player) or not _player.alive:
+		return {}
+	var in_atmo_reentry: bool = (_atmo_transition != null and is_instance_valid(_atmo_transition) and _atmo_transition.is_reentry_guidance_active())
+	if _player.speed < 32.0 or _arriving_live or in_atmo_reentry:
+		return {}
+	if _vulture_perches != null and _vulture_perches.is_perched():
+		return {}
+	var p_pos: Vector3 = _player.global_position
+	var p_fwd: Vector3 = (-_player.global_transform.basis.z).normalized()
+	var player_fac: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
+
+	# 1. Check player's actively locked target first (capital subsystem, capital hull, or enemy fighter/walker ahead)
+	var lt: Node3D = _player.locked_target
+	if lt != null and is_instance_valid(lt) and (lt.get("alive") == null or bool(lt.get("alive"))):
+		var lt_fac: String = str(lt.get("faction")) if lt.get("faction") != null else ""
+		if lt_fac != player_fac:
+			var lt_pos: Vector3 = lt.call("get_hull_world_center") as Vector3 if lt.has_method("get_hull_world_center") else lt.global_position
+			var to_lt: Vector3 = lt_pos - p_pos
+			var d_lt: float = to_lt.length()
+			var is_cap_lt: bool = (lt is SquadronCapital) or (lt.get("is_shield_gen") != null) or (lt.get("parent_capital") != null) or _extra_subsystems.has(lt)
+			var max_d: float = 1950.0 if is_cap_lt else 1350.0
+			var min_d: float = 240.0 if is_cap_lt else 180.0
+			if d_lt >= min_d and d_lt <= max_d and p_fwd.dot(to_lt.normalized()) > (0.76 if is_cap_lt else 0.72):
+				var lbl: String = str(lt.get("display_name")) if lt.get("display_name") != null else (str(lt.get("callsign")) if lt.get("callsign") != null else "TARGET")
+				return {"target": lt, "is_capital": is_cap_lt, "label": lbl.to_upper()}
+
+	# 2. Iconic Capital-Ship Attack Run detection: player diving/aiming toward an alive enemy Capital Ship!
+	var best_cap_tgt: Node3D = null
+	var best_cap_lbl: String = "CAPITAL SHIP"
+	var best_score: float = -1.0
+	for ec in _enemy_caps:
+		if ec == null or not is_instance_valid(ec) or not ec.alive:
+			continue
+		var c_pos: Vector3 = ec.get_hull_world_center() if ec.has_method("get_hull_world_center") else ec.global_position
+		var to_c: Vector3 = c_pos - p_pos
+		var d_c: float = to_c.length()
+		if d_c < 260.0 or d_c > 1950.0:
+			continue
+		var align_c: float = p_fwd.dot(to_c.normalized())
+		if align_c < 0.80:
+			continue
+		var score: float = align_c * 2.0 - (d_c / 2400.0)
+		if score > best_score:
+			best_score = score
+			best_cap_tgt = ec
+			best_cap_lbl = ec.display_name.to_upper()
+			var subs: Array[Node3D] = ec.get_alive_subsystems()
+			if not subs.is_empty():
+				var best_sub: Node3D = subs[0]
+				var best_sd: float = 1.0e9
+				for s_n in subs:
+					var sd: float = p_pos.distance_to(s_n.global_position)
+					if sd < best_sd:
+						best_sd = sd
+						best_sub = s_n
+				best_cap_tgt = best_sub
+	if best_cap_tgt != null:
+		return {"target": best_cap_tgt, "is_capital": true, "label": best_cap_lbl}
+	return {}
+
+func get_player_formation_wingmen() -> Array[AiSquadronShip]:
+	var active: Array[AiSquadronShip] = []
+	for w in _wing_form_units:
+		if w != null and is_instance_valid(w) and w.is_in_player_formation():
+			active.append(w)
+	return active
+
+func trigger_wingman_attack_formation(target_node: Node3D = null, is_capital_run: bool = false, target_label: String = "", desired_count: int = 0) -> int:
+	if _player == null or not is_instance_valid(_player) or not _player.alive:
+		return 0
+	var tgt: Node3D = target_node
+	var is_cap: bool = is_capital_run
+	var lbl: String = target_label
+	if tgt == null or not is_instance_valid(tgt):
+		var resolved: Dictionary = _resolve_player_attack_run_target()
+		if resolved.is_empty():
+			return 0
+		tgt = resolved["target"] as Node3D
+		is_cap = bool(resolved["is_capital"])
+		lbl = str(resolved["label"])
+	var player_fac: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
+	var p_pos: Vector3 = _player.global_position
+	var cands: Array[Dictionary] = []
+	for b in _all_bots:
+		if b == null or not is_instance_valid(b) or not b.alive:
+			continue
+		if b.faction != player_fac or b.custom_flight_controlled or b.is_hyperspace_exiting:
+			continue
+		if b.is_spinning_out() or b.is_ion_disabled() or b.is_rescuing_player() or b.is_in_player_formation():
+			continue
+		if str(b.get("_flight_class")) == "shuttle":
+			continue
+		var d_b: float = b.global_position.distance_to(p_pos)
+		if d_b <= 1650.0:
+			cands.append({"bot": b, "dist": d_b})
+	if cands.is_empty():
+		return 0
+	cands.sort_custom(func(a: Dictionary, b_d: Dictionary) -> bool: return float(a["dist"]) < float(b_d["dist"]))
+	var want_n: int = clampi(desired_count, 1, 3) if desired_count > 0 else (randi_range(2, 3) if is_cap else randi_range(1, 3))
+	want_n = mini(want_n, cands.size())
+	var p_ext_scale: float = maxf(1.0, float(_player.get("_extent")) / 14.0)
+	var slot_defs: Array = [
+		[Vector3(22.0, -2.5, 11.0), 1.0],
+		[Vector3(-22.0, 2.0, 14.0), -1.0],
+		[Vector3(40.0, 8.5, 26.0), 1.0],
+	]
+	_wing_form_units.clear()
+	_wing_form_target = tgt
+	_wing_form_is_cap = is_cap
+	var dur: float = randf_range(9.5, 13.5) if is_cap else randf_range(8.0, 11.5)
+	for i in range(want_n):
+		var wb: AiSquadronShip = cands[i]["bot"] as AiSquadronShip
+		var sdef: Array = slot_defs[i] as Array
+		var soff: Vector3 = (sdef[0] as Vector3) * p_ext_scale
+		var bside: float = float(sdef[1])
+		wb.assign_player_formation(soff, tgt, dur + float(i) * 0.45, is_cap, bside)
+		_wing_form_units.append(wb)
+	if _hud != null and not _wing_form_units.is_empty():
+		var lead_cs: String = _wing_form_units[0].callsign
+		var t_txt: String = lbl if not lbl.is_empty() else ("CAPITAL SHIP" if is_cap else "TARGET")
+		if _wing_form_units.size() == 1:
+			_hud.show_notice("%s: ON YOUR WING - ENGAGING %s!" % [lead_cs, t_txt], Color(0.42, 0.94, 1.0), 2.8)
+		else:
+			_hud.show_notice("%s + %d WINGMEN: FORMING UP ON %s!" % [lead_cs, _wing_form_units.size() - 1, t_txt], Color(0.42, 0.94, 1.0), 2.8)
+		FlightAudio.play_sfx("ui_select", -10.0)
+	return _wing_form_units.size()
+
+func _update_wingman_attack_formation(delta: float) -> void:
+	if _player == null or not is_instance_valid(_player):
+		return
+	# Prune finished/dead wingmen from active formation
+	for i in range(_wing_form_units.size() - 1, -1, -1):
+		var wb: AiSquadronShip = _wing_form_units[i]
+		if wb == null or not is_instance_valid(wb) or not wb.is_in_player_formation():
+			_wing_form_units.remove_at(i)
+
+	if not _wing_form_units.is_empty():
+		var in_atmo_reentry_u: bool = (_atmo_transition != null and is_instance_valid(_atmo_transition) and _atmo_transition.is_reentry_guidance_active())
+		if not _player.alive or _arriving_live or in_atmo_reentry_u:
+			for wb in _wing_form_units:
+				if wb != null and is_instance_valid(wb):
+					wb.release_player_formation(false)
+			_wing_form_units.clear()
+			_wing_form_target = null
+			return
+		var tgt_ok: bool = _wing_form_target != null and is_instance_valid(_wing_form_target) and (_wing_form_target.get("alive") == null or bool(_wing_form_target.get("alive")))
+		if not tgt_ok:
+			var fresh: Dictionary = _resolve_player_attack_run_target()
+			if not fresh.is_empty():
+				_wing_form_target = fresh["target"] as Node3D
+				_wing_form_is_cap = bool(fresh["is_capital"])
+				for wb in _wing_form_units:
+					wb.update_player_formation_target(_wing_form_target, _wing_form_is_cap)
+			else:
+				for wb in _wing_form_units:
+					wb.release_player_formation(true)
+				_wing_form_units.clear()
+				_wing_form_target = null
+		else:
+			# Keep wingmen synced if player explicitly switches locked target mid-run
+			var lt_now: Node3D = _player.locked_target
+			if lt_now != null and is_instance_valid(lt_now) and lt_now != _wing_form_target and (lt_now.get("alive") == null or bool(lt_now.get("alive"))):
+				var p_fac_f: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
+				var lt_fac_f: String = str(lt_now.get("faction")) if lt_now.get("faction") != null else ""
+				if lt_fac_f != p_fac_f:
+					_wing_form_target = lt_now
+					_wing_form_is_cap = (lt_now is SquadronCapital) or (lt_now.get("is_shield_gen") != null) or (lt_now.get("parent_capital") != null) or _extra_subsystems.has(lt_now)
+					for wb in _wing_form_units:
+						wb.update_player_formation_target(_wing_form_target, _wing_form_is_cap)
+		return
+
+	# Rare trigger check once global cooldown expires
+	_wing_form_cd -= delta
+	if _wing_form_cd > 0.0:
+		return
+	var run_info: Dictionary = _resolve_player_attack_run_target()
+	if run_info.is_empty():
+		_wing_form_cd = 1.8
+		return
+	var joined: int = trigger_wingman_attack_formation(run_info["target"] as Node3D, bool(run_info["is_capital"]), str(run_info["label"]))
+	if joined > 0:
+		_wing_form_cd = randf_range(40.0, 64.0)
+	else:
+		_wing_form_cd = 6.0
 
 func _on_ai_friendly_fire_hit(victim: Node3D, shooter: Node3D, fatal: bool) -> void:
 	if _hud == null or victim == null or not is_instance_valid(victim):
@@ -9861,6 +10055,8 @@ func _process(delta: float) -> void:
 			if _weather_gpu_aux != null and is_instance_valid(_weather_gpu_aux):
 				_weather_gpu_aux.global_position = _player.global_position + Vector3(0.0, 6.0, 0.0)
 	_update_physical_collisions(delta)
+	if _engaged and not _paused and not _round_over:
+		_update_wingman_attack_formation(delta)
 
 	# Process bot respawn queue (keep 50% NPC hero cap & player hero uniqueness safe on respawn)
 	var player_fac_rq: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"

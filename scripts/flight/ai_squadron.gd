@@ -92,6 +92,13 @@ var _rescue_t: float = 0.0
 var _rescue_target: Node3D = null
 var _rescue_announced: bool = false
 var _rescue_scraped_buzz: bool = false
+var _wing_form_active: bool = false
+var _wing_form_t: float = 0.0
+var _wing_form_slot_offset: Vector3 = Vector3.ZERO
+var _wing_form_target: Node3D = null
+var _wing_form_is_capital: bool = false
+var _wing_form_torp_fired: bool = false
+var _wing_form_side: float = 1.0
 var _spinning_out: bool = false
 var _spin_t: float = 0.0
 var _spin_from_player: bool = false
@@ -1045,6 +1052,52 @@ func is_panicking() -> bool:
 func is_rescuing_player() -> bool:
 	return alive and _state == "rescue_player"
 
+func is_in_player_formation() -> bool:
+	return alive and _wing_form_active and _state == "wingman_form"
+
+func assign_player_formation(slot_offset: Vector3, target_node: Node3D, duration: float, is_capital_run: bool = false, break_side: float = 1.0) -> void:
+	if not alive or _spinning_out or _ion_disabled_t > 0.0 or custom_flight_controlled:
+		return
+	if _active_rescuer == self:
+		_active_rescuer = null
+	_wing_form_active = true
+	_wing_form_t = maxf(2.5, duration)
+	_wing_form_slot_offset = slot_offset
+	_wing_form_target = target_node
+	_wing_form_is_capital = is_capital_run
+	_wing_form_torp_fired = false
+	_wing_form_side = 1.0 if break_side >= 0.0 else -1.0
+	_state = "wingman_form"
+	_chase_t = 0.0
+	_panic_t = 0.0
+	if target_node != null and is_instance_valid(target_node):
+		_current_target = target_node
+
+func update_player_formation_target(target_node: Node3D, is_capital_run: bool = false) -> void:
+	if not _wing_form_active:
+		return
+	_wing_form_target = target_node
+	_wing_form_is_capital = is_capital_run
+	if target_node != null and is_instance_valid(target_node):
+		_current_target = target_node
+
+func release_player_formation(peel_off: bool = true) -> void:
+	var was_active: bool = _wing_form_active
+	_wing_form_active = false
+	_wing_form_t = 0.0
+	_wing_form_target = null
+	_wing_form_is_capital = false
+	_wing_form_torp_fired = false
+	if was_active and _state == "wingman_form":
+		if peel_off and alive and not _spinning_out and _ion_disabled_t <= 0.0:
+			_state = "evade"
+			_state_t = randf_range(1.6, 2.4)
+			_barrel_roll_dir = _wing_form_side
+			_barrel_roll_vis = TAU * _wing_form_side
+			_evade_dir = (-global_transform.basis.z * 0.46 + global_transform.basis.x * (_wing_form_side * 0.78) + Vector3.UP * randf_range(0.30, 0.56)).normalized()
+		else:
+			_state = "dogfight"
+
 func is_spinning_out() -> bool:
 	return alive and _spinning_out
 
@@ -1120,6 +1173,9 @@ func apply_ion_disable(duration: float = 4.4, from_player: bool = false) -> void
 	_state = "ion_disabled"
 	_chase_t = 0.0
 	_burst_left = 0
+	_wing_form_active = false
+	_wing_form_t = 0.0
+	_wing_form_target = null
 	if _active_rescuer == self:
 		_active_rescuer = null
 	if not was_disabled:
@@ -1228,6 +1284,9 @@ func _force_kill_now(from_player: bool) -> void:
 	_spinning_out = false
 	_ion_disabled_t = 0.0
 	_clear_ion_disable_fx()
+	_wing_form_active = false
+	_wing_form_t = 0.0
+	_wing_form_target = null
 	if _active_rescuer == self:
 		_active_rescuer = null
 	deaths += 1
@@ -1257,6 +1316,9 @@ func _begin_death_spin(from_player: bool) -> void:
 	_spin_t = randf_range(0.95, 1.55)
 	_spin_from_player = from_player
 	_chase_t = 0.0
+	_wing_form_active = false
+	_wing_form_t = 0.0
+	_wing_form_target = null
 	if _active_rescuer == self:
 		_active_rescuer = null
 	var side_s: float = 1.0 if randf() > 0.5 else -1.0
@@ -1409,6 +1471,11 @@ func respawn_at(pos: Vector3) -> void:
 	_state = "dogfight"
 	_state_t = 0.0
 	_chase_t = 0.0
+	_wing_form_active = false
+	_wing_form_t = 0.0
+	_wing_form_target = null
+	_wing_form_is_capital = false
+	_wing_form_torp_fired = false
 	_turn_ang_vel = Vector3.ZERO
 	_speed = _cruise_speed
 	_barrel_roll_vis = 0.0
@@ -1597,7 +1664,7 @@ func _process(delta: float) -> void:
 	_chase_t = maxf(0.0, _chase_t - delta)
 	if _target_pick_t <= 0.0:
 		_target_pick_t = randf_range(0.85, 1.65)
-		if _state != "rescue_player":
+		if _state != "rescue_player" and _state != "wingman_form":
 			_current_target = _pick_target()
 
 	var cur_pos: Vector3 = global_position
@@ -1629,7 +1696,7 @@ func _process(delta: float) -> void:
 		if _active_rescuer != null and (not is_instance_valid(_active_rescuer) or not _active_rescuer.alive or _active_rescuer._state != "rescue_player"):
 			_active_rescuer = null
 		var p_buzz_cnt: int = int(_player_target.call("get_buzz_droid_count")) if _player_target.has_method("get_buzz_droid_count") else 0
-		if _state != "rescue_player" and _active_rescuer == null and _rescue_global_cd <= 0.0 and _panic_t <= 0.0:
+		if _state != "rescue_player" and _state != "wingman_form" and _active_rescuer == null and _rescue_global_cd <= 0.0 and _panic_t <= 0.0:
 			var chaser_u: AiSquadronShip = _find_player_chaser()
 			var need_rescue: bool = (p_buzz_cnt > 0) or (chaser_u != null and _count_player_chasers() >= 1)
 			if need_rescue and cur_pos.distance_to(_player_target.global_position) < 920.0:
@@ -1690,6 +1757,56 @@ func _process(delta: float) -> void:
 						if _active_rescuer == self:
 							_active_rescuer = null
 
+	# 2b. Rare Short-Duration Wingman Attack-Run Formation (1-3 allies form up beside player & fire on player's target!)
+	var in_player_form: bool = false
+	var wf_slot_dist: float = 9999.0
+	if _wing_form_active and _state == "wingman_form":
+		if not is_player_ally:
+			release_player_formation(false)
+		else:
+			_wing_form_t -= delta
+			var wf_tgt_alive: bool = (
+				_wing_form_target != null
+				and is_instance_valid(_wing_form_target)
+				and (_wing_form_target.get("alive") == null or bool(_wing_form_target.get("alive")))
+			)
+			var wf_tgt_pos: Vector3 = Vector3.ZERO
+			if wf_tgt_alive:
+				if _wing_form_target.has_method("get_hull_world_center"):
+					wf_tgt_pos = _wing_form_target.call("get_hull_world_center") as Vector3
+				else:
+					wf_tgt_pos = _wing_form_target.global_position
+			var too_close_cap: bool = _wing_form_is_capital and wf_tgt_alive and (cur_pos.distance_to(wf_tgt_pos) < 165.0)
+			if _wing_form_t <= 0.0 or not wf_tgt_alive or too_close_cap:
+				release_player_formation(true)
+			else:
+				in_player_form = true
+				_current_target = _wing_form_target
+				var pf_pos: Vector3 = _player_target.global_position
+				var pf_basis: Basis = _player_target.global_transform.basis
+				var pf_fwd: Vector3 = (-pf_basis.z).normalized()
+				var slot_w: Vector3 = pf_pos + pf_basis * _wing_form_slot_offset
+				var to_slot: Vector3 = slot_w - cur_pos
+				wf_slot_dist = to_slot.length()
+				var p_spd_wf: float = _cruise_speed
+				if _player_target.get("speed") != null:
+					p_spd_wf = maxf(35.0, float(_player_target.get("speed")))
+				elif _player_target.get("velocity_world") != null:
+					p_spd_wf = maxf(35.0, (_player_target.get("velocity_world") as Vector3).length())
+				if wf_slot_dist > 54.0:
+					desired_dir = to_slot.normalized()
+					tgt_spd = clampf(p_spd_wf + clampf(wf_slot_dist * 0.45, 24.0, 96.0), _cruise_speed * 0.92, _cruise_speed * 1.44)
+				else:
+					var slot_blend: float = clampf((wf_slot_dist - 6.0) / 48.0, 0.0, 1.0)
+					var lead_dir: Vector3 = pf_fwd
+					if wf_slot_dist < 42.0 and wf_tgt_pos.distance_to(cur_pos) < 1350.0:
+						var to_tgt_n: Vector3 = (wf_tgt_pos - cur_pos).normalized()
+						if to_tgt_n.dot(pf_fwd) > 0.76:
+							lead_dir = pf_fwd.lerp(to_tgt_n, 0.35).normalized()
+					desired_dir = lead_dir.lerp(to_slot.normalized(), slot_blend).normalized() if wf_slot_dist > 0.5 else lead_dir
+					var along_err: float = pf_fwd.dot(slot_w - cur_pos)
+					tgt_spd = clampf(p_spd_wf + clampf(along_err * 1.15, -36.0, 48.0), _cruise_speed * 0.65, _cruise_speed * 1.38)
+
 	var dist_center: float = cur_pos.distance_to(_center)
 	var eff_turn_rate: float = _max_turn_rate
 	var eff_turn_resp: float = _turn_resp
@@ -1697,6 +1814,9 @@ func _process(delta: float) -> void:
 	if _state == "rescue_player":
 		eff_turn_rate = _max_turn_rate * 1.22
 		eff_turn_resp = maxf(_turn_resp, 4.2)
+	elif in_player_form:
+		eff_turn_rate = _max_turn_rate * 1.28
+		eff_turn_resp = maxf(_turn_resp, 4.8)
 	elif dist_center > maxf(950.0, _orbit_r * 2.4):
 		desired_dir = (_center - cur_pos).normalized()
 		_state = "patrol"
@@ -1893,7 +2013,7 @@ func _process(delta: float) -> void:
 		else:
 			_barrel_roll_vis -= signf(_barrel_roll_vis) * roll_spd
 
-	if _state != "rescue_player":
+	if _state != "rescue_player" and not in_player_form:
 		var turn_load: float = clampf(ang_spd / maxf(0.1, _max_turn_rate), 0.0, 1.0)
 		tgt_spd *= (1.0 - turn_load * 0.08)
 	var spd_resp: float = 2.0 if _flight_class == "interceptor" else (1.55 if _flight_class == "fighter" else 1.20)
@@ -1957,33 +2077,33 @@ func _process(delta: float) -> void:
 	_fire_cd -= delta
 	_burst_cd = maxf(0.0, _burst_cd - delta)
 	var ready_to_shoot: bool = (_burst_left > 0 and _burst_cd <= 0.0) or (_fire_cd <= 0.0)
-	if ready_to_shoot and _vfx != null and _current_target != null and is_instance_valid(_current_target) and bool(_current_target.get("alive")):
-		var tpos_f: Vector3 = _current_target.global_position
+	if ready_to_shoot and _vfx != null and _current_target != null and is_instance_valid(_current_target) and (_current_target.get("alive") == null or bool(_current_target.get("alive"))):
+		var tpos_f: Vector3 = _current_target.call("get_hull_world_center") as Vector3 if _current_target.has_method("get_hull_world_center") else _current_target.global_position
 		var dist_tf: float = nxt_pos.distance_to(tpos_f)
 		var tgt_cloud_c: float = 0.0
 		if _current_target.get("cloud_cover_density") != null:
 			tgt_cloud_c = float(_current_target.get("cloud_cover_density"))
-		var max_fire_d: float = 320.0 if tgt_cloud_c > 0.42 else 780.0
+		var max_fire_d: float = 320.0 if tgt_cloud_c > 0.42 else (1380.0 if (in_player_form and _wing_form_is_capital) else (920.0 if in_player_form else 780.0))
 		if dist_tf < max_fire_d:
 			var tvel_f: Vector3 = Vector3.ZERO
 			if _current_target.get("velocity_world") != null:
 				tvel_f = _current_target.get("velocity_world")
 			var aim_dir: Vector3 = (tpos_f + tvel_f * minf(dist_tf / 600.0, 0.6) - nxt_pos).normalized()
 			var ang_to: float = new_fwd.angle_to(aim_dir)
-			var fire_cone: float = 0.44 if _state == "rescue_player" else 0.34
+			var fire_cone: float = 0.54 if in_player_form else (0.44 if _state == "rescue_player" else 0.34)
 			if ang_to < fire_cone:
 				if _burst_left <= 0:
-					_burst_left = 4 if _state == "rescue_player" else _burst_shots_cfg
+					_burst_left = 4 if (_state == "rescue_player" or in_player_form) else _burst_shots_cfg
 				_burst_left -= 1
 				if _burst_left > 0:
-					_burst_cd = 0.10 if _state == "rescue_player" else (0.13 if _flight_class == "interceptor" else 0.17)
+					_burst_cd = 0.10 if (_state == "rescue_player" or in_player_form) else (0.13 if _flight_class == "interceptor" else 0.17)
 				else:
-					_fire_cd = (0.42 if _state == "rescue_player" else randf_range(0.75, 1.55)) * (1.45 if tgt_cloud_c > 0.42 else 1.0)
-				var sp_mul: float = (0.48 if _state == "rescue_player" else (1.0 + tgt_cloud_c * 1.85)) * (1.85 if _panic_t > 0.0 else 1.0)
+					_fire_cd = (0.42 if _state == "rescue_player" else (randf_range(0.45, 0.85) if in_player_form else randf_range(0.75, 1.55))) * (1.45 if tgt_cloud_c > 0.42 else 1.0)
+				var sp_mul: float = (0.48 if (_state == "rescue_player" or in_player_form) else (1.0 + tgt_cloud_c * 1.85)) * (1.85 if _panic_t > 0.0 else 1.0)
 				var spread: Vector3 = Vector3(randf_range(-0.036, 0.036), randf_range(-0.028, 0.028), randf_range(-0.036, 0.036)) * sp_mul
 				var bolt_d: Vector3 = (aim_dir + spread).normalized()
 				var is_vs_player: bool = _current_target.is_in_group("player")
-				var dmg: float = 5.5 if is_vs_player else (28.0 if _state == "rescue_player" else 14.0)
+				var dmg: float = 5.5 if is_vs_player else (28.0 if _state == "rescue_player" else (18.0 if in_player_form else 14.0))
 				var muzzle_p: Vector3 = nxt_pos + new_fwd * (_extent * 0.50)
 				var cm_n: Marker3D = null
 				if not _cannon_markers.is_empty():
@@ -1997,7 +2117,12 @@ func _process(delta: float) -> void:
 				if fire_ion_shot:
 					_ion_fire_cd = randf_range(6.5, 11.5)
 				var b_col: Color = Color(0.24, 0.86, 1.0) if fire_ion_shot else _laser_col
-				_vfx.fire_bolt(muzzle_p, bolt_d, 620.0, b_col, 1.25 if fire_ion_shot else 1.0, 1.25 if fire_ion_shot else 1.0, faction, dmg, false, null, self, allow_ff, fire_ion_shot)
+				_vfx.fire_bolt(muzzle_p, bolt_d, 640.0 if in_player_form else 620.0, b_col, 1.25 if fire_ion_shot else 1.0, 1.25 if fire_ion_shot else 1.0, faction, dmg, false, null, self, allow_ff, fire_ion_shot)
+				# Coordinated Capital-Ship Attack Run: settled wingmen also loose 1 proton torpedo alongside the player!
+				if in_player_form and _wing_form_is_capital and not _wing_form_torp_fired and wf_slot_dist < 85.0 and dist_tf < 960.0 and _vfx.has_method("fire_torpedo"):
+					_wing_form_torp_fired = true
+					var t_col := Color(0.26, 0.86, 1.0) if faction == "alliance" else Color(1.0, 0.34, 0.16)
+					_vfx.fire_torpedo(nxt_pos + new_fwd * (_extent * 0.55), aim_dir, 430.0, t_col, faction, 95.0, false, _current_target, "proton")
 				if cam_a != null and is_instance_valid(cam_a):
 					var fire_cam_d: float = nxt_pos.distance_to(cam_a.global_position)
 					if cm_n != null and fire_cam_d < 450.0:

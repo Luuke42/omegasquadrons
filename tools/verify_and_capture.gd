@@ -1423,7 +1423,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 
 	# 17. v0.10.0 / v0.11.0 / v0.17.0 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.25.13\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.25.14\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -3054,7 +3054,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	if upd30 != null and upd30.get_script() is GDScript:
 		upd_fb30 = str((upd30.get_script() as GDScript).get_script_constant_map().get("FALLBACK_VERSION", ""))
 	var th30: Array = cat.get("THEATERS")
-	if str(st.get("app_version")) != "0.25.13" or upd_fb30 != "0.25.13" or all_ships.size() != 82 or th30.size() != 26 or ost_count != 15:
+	if str(st.get("app_version")) != "0.25.14" or upd_fb30 != "0.25.14" or all_ships.size() != 82 or th30.size() != 26 or ost_count != 15:
 		push_error("SELFTEST: v0190 release integrity mismatch (app_ver=%s upd_fb=%s ships=%d theaters=%d classical=%d)" % [
 			str(st.get("app_version")), upd_fb30, all_ships.size(), th30.size(), ost_count
 		])
@@ -7451,7 +7451,99 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	b74.free()
 	await process_frame
 
-	print("SELFTEST_STATUS: ok=%s (74/74, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=26, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, v0234FiresprayLiveriesAtAt20DegSideGunsExegolAllEraHDTheaterCards, v0235FourAAACockpitsDelta7FiresprayUWingArc170, v0236DynamicBlasterBoltIllumination, v0237HangarLaunchFadeToBlack, v0237SmoothHitReaction, v0240AllMapsAndAsteroidsGeonosisAAA, v0241Cloudflare2ServerMPAndILMOrbitalKit, v0242AAAPorvidenceAndCisMissileFrigate, v0243N1SnowspeederCockpitsBuzzDroidsAndCinematicAI, v0244Eta2PitchExteriorBuzzAndIonDisable, v0245SpaceVacuumLightingAndDeathStarTrench, v0247PerWorldStarWars3DFilmLUTs, v0248CloudCarAAAExteriorAndKennerNativeCockpit, v0249EraFactionStarWarsCockpitUIAndXHighCloudCar, v0250BiggerBuzzDroidsDarkEta2AndCockpitShadows, v0251AsymmetricCockpitLaserOrigins, v0252CockpitGlassReflectionsScratchesAndDamage, v0253GhostAAACockpitAndNativeHUD, v0254FourXHighCockpitsPbrAndRealExteriorShells, v0255BWingAndGauntletXHighCockpits, v0256BidirectionalPlanetSpaceTransition, v0257Z95HeadhunterXHighCockpit, v0257DeathStarSeamlessMoonScale, v0258ElevenPointXHighWave, v0259GamepadRemapAndDpadLook, v02511SquadronsL3BoostDriftAnd23Abilities, v02512SquadronsPowerManagement, v02513EndorDs2StraightSuperlaser, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	# 75. v0.25.14: Galaxy A14 / Android Rogue-3D perf preset, Seismic Charge acoustic vacuum, Falcon flush turret muzzles, Atollon ISD Chimaera
+	var prev_mgfx75: String = str(st.get("mobile_gfx_quality"))
+	st.set("mobile_gfx_quality", "performance")
+	var mspec75: Dictionary = cfx.call("get_mobile_gfx_spec") as Dictionary
+	if float(mspec75.get("scale", 1.0)) > 0.55 or bool(mspec75.get("shadows", true)) or bool(mspec75.get("glow", true)) or str(mspec75.get("volumetrics", "full")) != "off" or int(mspec75.get("bolt_lights", 8)) != 0:
+		push_error("SELFTEST: v02514 mobile performance spec mismatch: %s" % str(mspec75))
+		ok = false
+	st.set("mobile_gfx_quality", prev_mgfx75)
+	var atollon_th75: Dictionary = cat.call("get_theater", "atollon") as Dictionary
+	if str(atollon_th75.get("enemy_cap", "")) != "res://assets/fotg/isd.glb":
+		push_error("SELFTEST: v02514 Atollon enemy_cap must use high-detail isd.glb, got %s" % str(atollon_th75.get("enemy_cap", "")))
+		ok = false
+	var falc_sp75: Dictionary = cat.call("get_ship", "falcon") as Dictionary
+	var falc_c75: Array = falc_sp75.get("cannons", []) as Array
+	if falc_c75.size() < 2 or absf(float((falc_c75[0] as Array)[1])) > 0.085 or absf(float((falc_c75[1] as Array)[1])) > 0.085:
+		push_error("SELFTEST: v02514 Falcon cannon Y markers still floating above/below turret: %s" % str(falc_c75))
+		ok = false
+	if AudioServer.get_bus_index("BattleMix") < 0 or AudioServer.get_bus_index("SeismicDry") < 0:
+		push_error("SELFTEST: v02514 FlightAudio missing BattleMix/SeismicDry buses for seismic vacuum")
+		ok = false
+	else:
+		fa.call("trigger_seismic_vacuum", 0.80)
+		if str(fa.call("get_seismic_vacuum_state")) != "suck":
+			push_error("SELFTEST: v02514 trigger_seismic_vacuum did not enter suck state")
+			ok = false
+		fa.call("trigger_seismic_detonation", Vector3.ZERO, false)
+		var b_idx75: int = AudioServer.get_bus_index("BattleMix")
+		if AudioServer.get_bus_volume_db(b_idx75) > -30.0:
+			push_error("SELFTEST: v02514 seismic detonation did not suppress BattleMix into acoustic vacuum")
+			ok = false
+		AudioServer.set_bus_volume_db(b_idx75, 0.0)
+		fa.set("_seismic_vac_state", "idle")
+
+	# 76. v0.25.14: Rare 1-3 Wingman Attack-Run Formation alongside player firing at player's capital-ship target & clean peel-off!
+	st.set("selected_era", "gcw")
+	st.set("selected_map_id", "scarif")
+	st.set("selected_ship_id", "xwing")
+	st.set("selected_faction", "alliance")
+	st.set("arriving_from_hyperspace", false)
+	st.set("splitscreen_enabled", false)
+	st.set("explorer_mode", false)
+	var b76 := (ResourceLoader.load("res://scenes/starfighter_battle.tscn") as PackedScene).instantiate() as Node3D
+	root.add_child(b76)
+	await process_frame
+	await process_frame
+	var pl76 := b76.get("_player") as Node3D
+	var ecaps76: Variant = b76.get("_enemy_caps")
+	var vfx76: Variant = b76.get("_vfx")
+	var cap_tgt76: Node3D = null
+	if ecaps76 is Array and not (ecaps76 as Array).is_empty():
+		cap_tgt76 = (ecaps76 as Array)[0] as Node3D
+	if pl76 == null or cap_tgt76 == null:
+		push_error("SELFTEST: v02514 Wingman Formation test missing player or enemy capital on Scarif")
+		ok = false
+	else:
+		var cpos76: Vector3 = cap_tgt76.call("get_hull_world_center") as Vector3 if cap_tgt76.has_method("get_hull_world_center") else cap_tgt76.global_position
+		pl76.global_position = cpos76 + Vector3(0.0, 20.0, 620.0)
+		pl76.look_at(cpos76, Vector3.UP)
+		pl76.set("speed", 120.0)
+		var joined76: int = int(b76.call("trigger_wingman_attack_formation", cap_tgt76, true, "ISD DEVASTATOR", 2))
+		var wf_arr76: Array = b76.call("get_player_formation_wingmen") as Array
+		if joined76 < 1 or joined76 > 3 or wf_arr76.size() != joined76:
+			push_error("SELFTEST: v02514 Wingman Formation expected 1..3 wingmen, got joined=%d active=%d" % [joined76, wf_arr76.size()])
+			ok = false
+		else:
+			# Place wingmen close to their assigned slots and tick formation flight + coordinated fire!
+			for wi76 in range(wf_arr76.size()):
+				var wn76: Node3D = wf_arr76[wi76] as Node3D
+				var soff76: Vector3 = wn76.get("_wing_form_slot_offset") as Vector3
+				wn76.global_position = pl76.global_position + pl76.global_transform.basis * soff76
+				wn76.look_at(cpos76, Vector3.UP)
+				wn76.set("_fire_cd", 0.0)
+			var bolts_before76: int = (vfx76.get("_bolts") as Array).size() if (vfx76 != null and vfx76.get("_bolts") is Array) else 0
+			for _f76 in range(6):
+				await process_frame
+			var bolts_after76: int = (vfx76.get("_bolts") as Array).size() if (vfx76 != null and vfx76.get("_bolts") is Array) else 0
+			var any_torp76: bool = false
+			for wn76b in wf_arr76:
+				if bool(wn76b.get("_wing_form_torp_fired")):
+					any_torp76 = true
+			if bolts_after76 <= bolts_before76 and not any_torp76:
+				push_error("SELFTEST: v02514 Formation wingmen did not open coordinated fire on capital target (bolts %d->%d, torp=%s)" % [bolts_before76, bolts_after76, str(any_torp76)])
+				ok = false
+			# Verify clean peel-off release
+			for wn76c in wf_arr76:
+				wn76c.call("release_player_formation", true)
+				if bool(wn76c.call("is_in_player_formation")) or str(wn76c.call("get_ai_state")) != "evade":
+					push_error("SELFTEST: v02514 Formation wingman did not peel off cleanly on release")
+					ok = false
+	b76.free()
+	await process_frame
+
+	print("SELFTEST_STATUS: ok=%s (76/76, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=26, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, v0234FiresprayLiveriesAtAt20DegSideGunsExegolAllEraHDTheaterCards, v0235FourAAACockpitsDelta7FiresprayUWingArc170, v0236DynamicBlasterBoltIllumination, v0237HangarLaunchFadeToBlack, v0237SmoothHitReaction, v0240AllMapsAndAsteroidsGeonosisAAA, v0241Cloudflare2ServerMPAndILMOrbitalKit, v0242AAAPorvidenceAndCisMissileFrigate, v0243N1SnowspeederCockpitsBuzzDroidsAndCinematicAI, v0244Eta2PitchExteriorBuzzAndIonDisable, v0245SpaceVacuumLightingAndDeathStarTrench, v0247PerWorldStarWars3DFilmLUTs, v0248CloudCarAAAExteriorAndKennerNativeCockpit, v0249EraFactionStarWarsCockpitUIAndXHighCloudCar, v0250BiggerBuzzDroidsDarkEta2AndCockpitShadows, v0251AsymmetricCockpitLaserOrigins, v0252CockpitGlassReflectionsScratchesAndDamage, v0253GhostAAACockpitAndNativeHUD, v0254FourXHighCockpitsPbrAndRealExteriorShells, v0255BWingAndGauntletXHighCockpits, v0256BidirectionalPlanetSpaceTransition, v0257Z95HeadhunterXHighCockpit, v0257DeathStarSeamlessMoonScale, v0258ElevenPointXHighWave, v0259GamepadRemapAndDpadLook, v02511SquadronsL3BoostDriftAnd23Abilities, v02512SquadronsPowerManagement, v02513EndorDs2StraightSuperlaser, v02514MobileRogue3DSeismicVacuumFalconMuzzleAtollonIsdWingmanFormation, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:

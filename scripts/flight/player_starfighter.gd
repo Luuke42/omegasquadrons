@@ -3056,7 +3056,16 @@ func _update_auto_turrets() -> void:
 	if best_tgt == null:
 		return
 	_rear_turret_cd = 0.16 if od_on else 0.42
-	var mount_base: Vector3 = (global_position + ship_up * (_extent * 0.24) + tail_dir * (_extent * 0.06)) if is_dorsal else (global_position + tail_dir * (_extent * 0.42) + ship_up * (_extent * 0.14))
+	# Anchor dorsal & rear auto-turrets flush onto the real turret cupola (ZERO floating muzzle orbs in mid-air!)
+	var mount_base: Vector3 = Vector3.ZERO
+	if is_dorsal:
+		if not is_in_cockpit_view() and (ship_id == "falcon" or ship_id == "yt2400") and not _cannon_markers.is_empty() and is_instance_valid(_cannon_markers[0]):
+			mount_base = _cannon_markers[0].global_position
+		else:
+			var dorsal_h: float = 0.080 if (ship_id == "falcon" or ship_id == "yt2400") else 0.095
+			mount_base = global_position + ship_up * (_extent * dorsal_h) + tail_dir * (_extent * 0.04)
+	else:
+		mount_base = global_position + tail_dir * (_extent * 0.34) + ship_up * (_extent * 0.055)
 	if is_in_cockpit_view() and (ship_id == "falcon" or ship_id == "yt2400"):
 		# Starboard cockpit perspective: central dorsal turret sits to the pilot's LEFT
 		mount_base -= ship_right * (_extent * 0.24)
@@ -3064,12 +3073,12 @@ func _update_auto_turrets() -> void:
 	var lead_pt: Vector3 = best_tgt.global_position + tvel * minf(best_d / 640.0, 0.85)
 	var is_ion_turret: bool = (ship_id == "ywing" or ship_id == "btlb_ywing")
 	var t_col: Color = Color(0.24, 0.84, 1.0) if is_ion_turret else laser_color.lerp(Color(1.0, 0.96, 0.82), 0.32 if od_on else 0.16)
-	var barrel_sep: float = maxf(0.45, _extent * 0.08)
+	var barrel_sep: float = clampf(_extent * 0.018, 0.22, 0.52) if is_dorsal else clampf(_extent * 0.024, 0.24, 0.58)
 	for side in [-1.0, 1.0]:
 		var m_pos: Vector3 = mount_base + ship_right * (side * barrel_sep)
 		var b_dir: Vector3 = (lead_pt - m_pos).normalized()
 		_vfx.fire_bolt(m_pos, b_dir, 640.0, t_col, 1.28, 1.18, faction, 22.0, true, null, self, false, is_ion_turret)
-		_vfx.spawn_muzzle_flash(self, to_local(m_pos), t_col, clampf(_extent * 0.055, 0.45, 0.95))
+		_vfx.spawn_muzzle_flash(self, to_local(m_pos), t_col, clampf(_extent * 0.036, 0.42, 0.85))
 	FlightAudio.play_laser_3d(mount_base, ship_id, -9.5)
 
 func get_ability_hud_specs() -> Array[Dictionary]:

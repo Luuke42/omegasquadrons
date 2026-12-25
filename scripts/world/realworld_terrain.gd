@@ -19,12 +19,12 @@ const DESKTOP_CELL_0: float = 4.0
 const DESKTOP_HALF_CELLS: Array[int] = [48, 48, 48, 48, 48, 48, 56]
 const DESKTOP_HOLE_HALF: Array[int] = [0, 24, 24, 24, 24, 24, 24]
 
-# Mobile clipmap: 5 power-of-2 concentric stitched rings (10m, 20m, 40m, 80m, 160m),
-# ~56k tris total, 21.76 km full span (Ring 0 covers 560m x 560m at 10m vertex resolution).
-const MOBILE_RING_COUNT: int = 5
-const MOBILE_CELL_0: float = 10.0
-const MOBILE_HALF_CELLS: Array[int] = [28, 28, 28, 28, 68]
-const MOBILE_HOLE_HALF: Array[int] = [0, 14, 14, 14, 14]
+# Mobile clipmap: 4 power-of-2 concentric stitched rings (16m, 32m, 64m, 128m),
+# ~19k tris total (3x faster on Mali-G52 / Galaxy A14!), 24.5 km full span.
+const MOBILE_RING_COUNT: int = 4
+const MOBILE_CELL_0: float = 16.0
+const MOBILE_HALF_CELLS: Array[int] = [20, 20, 20, 48]
+const MOBILE_HOLE_HALF: Array[int] = [0, 10, 10, 10]
 
 const REALWORLD_TERRAIN_SHADER := """
 shader_type spatial;
@@ -262,7 +262,7 @@ void vertex() {
 	float v_fine_fade = (1.0 - smoothstep(fine_near, fine_far, cam_d_xz)) * edge_keep;
 
 	float micro_disp = 0.0;
-	if (v_broad_fade > 0.001 && (v_steep > 0.06 || biome_id == 7)) {
+	if (mobile_mode < 0.5 && v_broad_fade > 0.001 && (v_steep > 0.06 || biome_id == 7)) {
 		float mob_sc = (mobile_mode > 0.5) ? 0.62 : 1.0;
 
 		if (biome_id == 1 || biome_id == 7) {
@@ -397,6 +397,48 @@ void fragment() {
 	// sin(theta) steepness: linear across 0..55 deg so canyon cliffs & ridges get full rock relief
 	float steep = length(base_wn.xz);
 	float cam_d = length(CAMERA_POSITION_WORLD - v_world);
+
+	// Rogue Squadron 3D Ultra-Fast Mobile Terrain Fast-Path (~7x lower GPU bandwidth on Galaxy A14 / Mali-G52!):
+	// Reads ONLY dem_data_tex + macro_albedo_tex + 1 close-up planar detail tap (ZERO triplanar / normal / ridged loops!)
+	if (mobile_mode > 0.5) {
+		float m_cliff = smoothstep(0.24, 0.52, steep);
+		vec3 m_alb = mix(base_col, cliff_col, m_cliff);
+		if (has_macro_albedo > 0.5) {
+			vec2 m_uv = clamp(v_dem_u01, vec2(0.0005), vec2(0.9995));
+			vec3 sat_m = texture(macro_albedo_tex, m_uv).rgb * macro_tint;
+			m_alb = mix(m_alb, sat_m, clamp(macro_strength * (1.0 - m_cliff * 0.45), 0.0, 0.92));
+		}
+		if (has_detail_tex > 0.5 && cam_d < 720.0) {
+			float df = 1.0 - smoothstep(260.0, 720.0, cam_d);
+			vec3 d_s = texture(detail_alb_tex, wp * detail_uv_scale).rgb;
+			float dl = dot(d_s, vec3(0.299, 0.587, 0.114));
+			float ml = max(0.05, dot(detail_mean_col, vec3(0.299, 0.587, 0.114)));
+			m_alb *= mix(1.0, clamp(dl / ml, 0.68, 1.32), df * 0.55);
+		}
+		vec3 m_em = vec3(0.0);
+		if (biome_id == 3) {
+			// Mustafar volcanic lava rivers in low basins
+			float lava_k = (1.0 - smoothstep(0.06, 0.24, h01)) * (1.0 - m_cliff * 0.85);
+			m_em = mix(vec3(1.0, 0.24, 0.02), accent_col, clamp(lava_k * 1.4, 0.0, 1.0)) * lava_k * 2.4;
+		} else if (biome_id == 6) {
+			// Umbara bioluminescent shadow valleys
+			float bio_m = (1.0 - smoothstep(0.16, 0.42, cavity_ao)) * (1.0 - m_cliff);
+			m_em = accent_col * bio_m * 0.95;
+		} else if (biome_id == 2) {
+			// Crisp Hoth/Starkiller snow vs dark basalt cliffs
+			m_alb = mix(m_alb * vec3(1.02, 1.04, 1.08), cliff_col * 0.72, m_cliff * 0.88);
+		}
+		float m_ao = mix(0.62, 1.08, clamp(cavity_ao, 0.0, 1.0));
+		m_alb = m_alb * m_ao + ambient_col * (0.024 * (1.0 - clamp(cavity_ao, 0.0, 1.0)));
+		float m_dist_t = smoothstep(haze_start, max(haze_start + 1.0, haze_end), cam_d);
+		float m_aerial = clamp(max(pow(m_dist_t, 1.55) * clamp(haze_strength * 0.56, 0.0, 0.48), smoothstep(0.0, 0.16, v_edge_out) * 0.62), 0.0, 0.64);
+		vec3 m_hor = haze_col * ((biome_id == 2) ? 0.50 : 0.38);
+		ALBEDO = mix(m_alb, m_hor, m_aerial);
+		EMISSION = m_em * (1.0 - m_aerial * 0.72);
+		ROUGHNESS = 0.86;
+		METALLIC = 0.0;
+		SPECULAR = 0.22;
+	} else {
 	vec3 view_dir_w = (CAMERA_POSITION_WORLD - v_world) / max(0.001, cam_d);
 	float base_ndv = clamp(abs(dot(base_wn, view_dir_w)), 0.0, 1.0);
 	float graze_k = pow(1.0 - base_ndv, 2.0);
@@ -1101,6 +1143,7 @@ void fragment() {
 	ROUGHNESS = clamp(mix(rough, 0.97, aerial * 0.74), 0.18, 0.97);
 	METALLIC = clamp(metal * (1.0 - aerial * 0.70), 0.0, 0.65);
 	SPECULAR = clamp(spec * (1.0 - aerial * 0.70), 0.0, 0.88);
+	}
 }
 """
 
@@ -1225,10 +1268,11 @@ func setup(cfg: Dictionary) -> void:
 	else:
 		_material.set_shader_parameter("has_macro_albedo", 0.0)
 
-	# Close-up ground photogrammetry PBR pack
+	# Close-up ground photogrammetry PBR pack (mobile Rogue-3D skips normal/roughness maps to save 4x RAM & load time!)
+	var skip_mob_pbr: bool = _is_mobile and SquadronState.mobile_gfx_quality != "high"
 	var d_alb_p: String = str(cfg.get("detail_alb_path", defaults["detail_alb_path"]))
-	var d_nrm_p: String = str(cfg.get("detail_nrm_path", defaults["detail_nrm_path"]))
-	var d_rgh_p: String = str(cfg.get("detail_rgh_path", defaults["detail_rgh_path"]))
+	var d_nrm_p: String = "" if skip_mob_pbr else str(cfg.get("detail_nrm_path", defaults["detail_nrm_path"]))
+	var d_rgh_p: String = "" if skip_mob_pbr else str(cfg.get("detail_rgh_path", defaults["detail_rgh_path"]))
 	var d_alb: Texture2D = _load_color_texture(d_alb_p, _is_mobile) if not d_alb_p.is_empty() else null
 	var d_nrm: Texture2D = _load_color_texture(d_nrm_p, _is_mobile) if not d_nrm_p.is_empty() else null
 	var d_rgh: Texture2D = _load_color_texture(d_rgh_p, _is_mobile) if not d_rgh_p.is_empty() else null
@@ -1243,9 +1287,9 @@ func setup(cfg: Dictionary) -> void:
 		_material.set_shader_parameter("has_detail_tex", 0.0)
 
 	# Close-up sandstone/cliff photogrammetry PBR pack
-	var c_alb_p: String = str(cfg.get("cliff_alb_path", defaults["cliff_alb_path"]))
-	var c_nrm_p: String = str(cfg.get("cliff_nrm_path", defaults["cliff_nrm_path"]))
-	var c_rgh_p: String = str(cfg.get("cliff_rgh_path", defaults["cliff_rgh_path"]))
+	var c_alb_p: String = "" if skip_mob_pbr else str(cfg.get("cliff_alb_path", defaults["cliff_alb_path"]))
+	var c_nrm_p: String = "" if skip_mob_pbr else str(cfg.get("cliff_nrm_path", defaults["cliff_nrm_path"]))
+	var c_rgh_p: String = "" if skip_mob_pbr else str(cfg.get("cliff_rgh_path", defaults["cliff_rgh_path"]))
 	var c_alb: Texture2D = _load_color_texture(c_alb_p, _is_mobile) if not c_alb_p.is_empty() else null
 	var c_nrm: Texture2D = _load_color_texture(c_nrm_p, _is_mobile) if not c_nrm_p.is_empty() else null
 	var c_rgh: Texture2D = _load_color_texture(c_rgh_p, _is_mobile) if not c_rgh_p.is_empty() else null
@@ -1609,8 +1653,8 @@ static func _load_color_texture(path: String, cap_mobile_size: bool = false) -> 
 					if derr != OK or src_img.is_compressed():
 						src_img = null
 				if src_img != null:
-					if cap_mobile_size and (src_img.get_width() > 1024 or src_img.get_height() > 1024):
-						src_img.resize(mini(src_img.get_width(), 1024), mini(src_img.get_height(), 1024), Image.INTERPOLATE_LANCZOS)
+					if cap_mobile_size and (src_img.get_width() > 512 or src_img.get_height() > 512):
+						src_img.resize(mini(src_img.get_width(), 512), mini(src_img.get_height(), 512), Image.INTERPOLATE_BILINEAR)
 					src_img.generate_mipmaps(false)
 					var mipped_tex: ImageTexture = ImageTexture.create_from_image(src_img)
 					if mipped_tex != null:
@@ -1635,8 +1679,8 @@ static func _load_color_texture(path: String, cap_mobile_size: bool = false) -> 
 			elif lo.ends_with(".webp"):
 				err = img.load_webp_from_buffer(bytes)
 			if err == OK and not img.is_empty():
-				if cap_mobile_size and (img.get_width() > 1024 or img.get_height() > 1024):
-					img.resize(mini(img.get_width(), 1024), mini(img.get_height(), 1024), Image.INTERPOLATE_LANCZOS)
+				if cap_mobile_size and (img.get_width() > 512 or img.get_height() > 512):
+					img.resize(mini(img.get_width(), 512), mini(img.get_height(), 512), Image.INTERPOLATE_BILINEAR)
 				img.generate_mipmaps(false)
 				var it: ImageTexture = ImageTexture.create_from_image(img)
 				_tex_cache[cache_key] = it

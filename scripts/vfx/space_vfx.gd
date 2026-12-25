@@ -911,7 +911,16 @@ func _update_bolt_lights(cam: Camera3D) -> void:
 		return
 
 	var is_mob: bool = SquadronState.is_mobile_mode()
-	var max_slots: int = mini(BOLT_LIGHT_POOL_MOBILE if is_mob else BOLT_LIGHT_POOL_DESKTOP, _bolt_lights.size())
+	var mob_slots: int = int(CinemaFX.get_mobile_gfx_spec().get("bolt_lights", BOLT_LIGHT_POOL_MOBILE)) if is_mob else BOLT_LIGHT_POOL_DESKTOP
+	var max_slots: int = mini(mob_slots, _bolt_lights.size())
+	if max_slots <= 0:
+		if _active_bolt_lights > 0:
+			for ol in _bolt_lights:
+				if ol != null and is_instance_valid(ol) and ol.visible:
+					ol.visible = false
+					ol.light_energy = 0.0
+			_active_bolt_lights = 0
+		return
 	var max_dist: float = BOLT_LIGHT_MAX_DIST_MOBILE if is_mob else BOLT_LIGHT_MAX_DIST_DESKTOP
 	var has_cam: bool = (cam != null and is_instance_valid(cam))
 	var cam_pos: Vector3 = cam.global_position if has_cam else Vector3.ZERO
@@ -1215,21 +1224,22 @@ func spawn_muzzle_flash(parent_node: Node3D, local_pos: Vector3, col: Color, sca
 
 	var core_mi := MeshInstance3D.new()
 	core_mi.mesh = _muzzle_sphere_mesh
-	core_mi.scale = Vector3.ONE * scale_val * 0.90
+	core_mi.scale = Vector3.ONE * scale_val * 0.52
 	core_mi.material_override = core_mat
 	core_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	holder.add_child(core_mi)
 
 	var ray := MeshInstance3D.new()
 	ray.mesh = _muzzle_ray_mesh
-	ray.scale = Vector3.ONE * scale_val * 1.15
+	ray.scale = Vector3.ONE * scale_val * 0.94
 	ray.rotation_degrees = Vector3(0.0, 0.0, randf() * 90.0)
 	ray.material_override = mat
 	ray.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	holder.add_child(ray)
 
 	var has_light := false
-	if _active_muzzle_lights < 4:
+	var allow_mlight: bool = not (SquadronState.is_mobile_mode() and SquadronState.mobile_gfx_quality == "performance")
+	if allow_mlight and _active_muzzle_lights < 4:
 		var ol := OmniLight3D.new()
 		ol.light_color = col.lerp(Color(1.0, 0.96, 0.90), 0.35)
 		ol.light_energy = 2.8 * scale_val
@@ -1579,10 +1589,12 @@ func spawn_explosion(pos: Vector3, scale_val: float = 1.0, col: Color = Color(1.
 			"spin": Vector3(randf_range(-6.0, 6.0), randf_range(-6.0, 6.0), randf_range(-6.0, 6.0)),
 		})
 
-	# Dynamic warm flash illuminating nearby hulls (ZERO volumetric fog blowout!)
+	# Dynamic warm flash illuminating nearby hulls (disabled on mobile Rogue-3D performance preset!)
 	var flash := OmniLight3D.new()
 	flash.light_color = col.lerp(Color(1.0, 0.85, 0.52), 0.35)
-	flash.light_energy = 4.8 * scale_val
+	var allow_exp_lt: bool = not (is_mob and SquadronState.mobile_gfx_quality == "performance")
+	flash.light_energy = (4.8 * scale_val) if allow_exp_lt else 0.0
+	flash.visible = allow_exp_lt
 	flash.omni_range = 38.0 * scale_val
 	flash.light_volumetric_fog_energy = 0.0
 	root.add_child(flash)
@@ -1693,6 +1705,10 @@ func spawn_seismic_charge(origin: Vector3, drop_vel: Vector3, faction: String, i
 	_seismic_charges.append(entry)
 	if instant_blast:
 		_detonate_seismic(entry)
+	else:
+		# Episode II acoustic vacuum: suck all surrounding music/engines/SFX into silence before detonation!
+		if FlightAudio.has_method("trigger_seismic_vacuum"):
+			FlightAudio.call("trigger_seismic_vacuum", 0.82)
 
 func _detonate_seismic(sc: Dictionary) -> void:
 	sc["detonated"] = true
@@ -1701,10 +1717,13 @@ func _detonate_seismic(sc: Dictionary) -> void:
 	(sc["core"] as MeshInstance3D).visible = true
 	var root: Node3D = sc["node"]
 	var blast_pos := root.global_position
-	if FlightAudio.get("_audio_3d_root") != null:
-		FlightAudio.play_sfx_3d(blast_pos, "seismic_drop", -6.5, 2400.0)
+	var use_3d_s: bool = FlightAudio.get("_audio_3d_root") != null
+	if FlightAudio.has_method("trigger_seismic_detonation"):
+		FlightAudio.call("trigger_seismic_detonation", blast_pos, use_3d_s)
+	elif use_3d_s:
+		FlightAudio.play_sfx_3d(blast_pos, "seismic_blast", -3.0, 2400.0)
 	else:
-		FlightAudio.play_sfx("seismic_drop", -7.5)
+		FlightAudio.play_sfx("seismic_blast", -3.5)
 	var fac: String = str(sc["faction"])
 	var is_p: bool = bool(sc["is_player"])
 	seismic_charge_detonated.emit(blast_pos, 260.0)
