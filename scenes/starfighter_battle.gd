@@ -8674,6 +8674,24 @@ func _build_endor_superlaser(ds2: Node3D, target_pos: Vector3) -> void:
 	var dish_xf: Transform3D = dish_mi.global_transform
 	var dish_center_w: Vector3 = dish_xf * dish_c
 	var radial_w: Vector3 = dish_center_w - ds2.global_position
+	var want_dir_w: Vector3 = (target_pos - ds2.global_position).normalized()
+	if radial_w.length_squared() > 1.0 and want_dir_w.length_squared() > 0.5:
+		var cur_n: Vector3 = radial_w.normalized()
+		# Step 1: Yaw Death Star II cleanly around world UP to face the Rebel fleet azimuth (keeps equatorial trench level)
+		var cur_h := Vector3(cur_n.x, 0.0, cur_n.z)
+		var want_h := Vector3(want_dir_w.x, 0.0, want_dir_w.z)
+		if cur_h.length_squared() > 0.0001 and want_h.length_squared() > 0.0001:
+			var yaw_q := Quaternion(cur_h.normalized(), want_h.normalized())
+			ds2.global_transform.basis = (Basis(yaw_q) * ds2.global_transform.basis).orthonormalized()
+			dish_xf = dish_mi.global_transform
+			dish_center_w = dish_xf * dish_c
+			cur_n = (dish_center_w - ds2.global_position).normalized()
+		# Step 2: Pitch Death Star II cleanly in the target vertical plane so focal-to-target superlaser has ZERO kink!
+		var pitch_q := Quaternion(cur_n, want_dir_w)
+		ds2.global_transform.basis = (Basis(pitch_q) * ds2.global_transform.basis).orthonormalized()
+		dish_xf = dish_mi.global_transform
+		dish_center_w = dish_xf * dish_c
+		radial_w = dish_center_w - ds2.global_position
 	var dish_norm_w: Vector3 = radial_w.normalized() if radial_w.length_squared() > 1.0 else (target_pos - dish_center_w).normalized()
 	var scale_w: float = dish_xf.basis.x.length()
 	var rim_r_w: float = (maxf(dish_aabb.size.x, dish_aabb.size.y) * 0.465) * scale_w
