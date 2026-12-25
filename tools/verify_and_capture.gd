@@ -1423,7 +1423,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 
 	# 17. v0.10.0 / v0.11.0 / v0.17.0 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.25.8\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.25.9\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -3054,7 +3054,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	if upd30 != null and upd30.get_script() is GDScript:
 		upd_fb30 = str((upd30.get_script() as GDScript).get_script_constant_map().get("FALLBACK_VERSION", ""))
 	var th30: Array = cat.get("THEATERS")
-	if str(st.get("app_version")) != "0.25.8" or upd_fb30 != "0.25.8" or all_ships.size() != 82 or th30.size() != 26 or ost_count != 15:
+	if str(st.get("app_version")) != "0.25.9" or upd_fb30 != "0.25.9" or all_ships.size() != 82 or th30.size() != 26 or ost_count != 15:
 		push_error("SELFTEST: v0190 release integrity mismatch (app_ver=%s upd_fb=%s ships=%d theaters=%d classical=%d)" % [
 			str(st.get("app_version")), upd_fb30, all_ships.size(), th30.size(), ost_count
 		])
@@ -7201,7 +7201,87 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	paused = false
 	await process_frame
 
-	print("SELFTEST_STATUS: ok=%s (70/70, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=26, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, v0234FiresprayLiveriesAtAt20DegSideGunsExegolAllEraHDTheaterCards, v0235FourAAACockpitsDelta7FiresprayUWingArc170, v0236DynamicBlasterBoltIllumination, v0237HangarLaunchFadeToBlack, v0237SmoothHitReaction, v0240AllMapsAndAsteroidsGeonosisAAA, v0241Cloudflare2ServerMPAndILMOrbitalKit, v0242AAAPorvidenceAndCisMissileFrigate, v0243N1SnowspeederCockpitsBuzzDroidsAndCinematicAI, v0244Eta2PitchExteriorBuzzAndIonDisable, v0245SpaceVacuumLightingAndDeathStarTrench, v0247PerWorldStarWars3DFilmLUTs, v0248CloudCarAAAExteriorAndKennerNativeCockpit, v0249EraFactionStarWarsCockpitUIAndXHighCloudCar, v0250BiggerBuzzDroidsDarkEta2AndCockpitShadows, v0251AsymmetricCockpitLaserOrigins, v0252CockpitGlassReflectionsScratchesAndDamage, v0253GhostAAACockpitAndNativeHUD, v0254FourXHighCockpitsPbrAndRealExteriorShells, v0255BWingAndGauntletXHighCockpits, v0256BidirectionalPlanetSpaceTransition, v0257Z95HeadhunterXHighCockpit, v0257DeathStarSeamlessMoonScale, v0258ElevenPointXHighWave, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	# 71. v0.25.9: Gamepad Face-Button Remap (Triangle=Lights, Circle=FireMode, Square=Wings/VultureLand, Cross=Drift, Select=Cam) + 4-Way D-Pad Look + Vulture Terrain Surface Landing
+	var ps_src71: String = FileAccess.get_file_as_string("res://scripts/flight/player_starfighter.gd")
+	var pad_map_ok71: bool = (
+		("Input.is_joy_button_pressed(jid, JOY_BUTTON_A)" in ps_src71)
+		and ("Input.is_joy_button_pressed(jid, JOY_BUTTON_Y)" in ps_src71)
+		and ("Input.is_joy_button_pressed(jid, JOY_BUTTON_B)" in ps_src71)
+		and ("Input.is_joy_button_pressed(jid, JOY_BUTTON_X)" in ps_src71)
+		and ("want_dpad_look = \"rear\"" in ps_src71)
+		and ("want_dpad_look = \"down\"" in ps_src71)
+		and ("want_dpad_look = \"left\"" in ps_src71)
+		and ("want_dpad_look = \"right\"" in ps_src71)
+	)
+	if not pad_map_ok71:
+		push_error("SELFTEST: v0259 gamepad remap or 4-way D-pad look missing in player_starfighter.gd")
+		ok = false
+	st.set("selected_era", "clone_wars")
+	st.set("selected_map_id", "geonosis")
+	st.set("selected_ship_id", "vulture")
+	st.set("selected_faction", "empire")
+	st.set("arriving_from_hyperspace", false)
+	var b71 := (ResourceLoader.load("res://scenes/starfighter_battle.tscn") as PackedScene).instantiate() as Node3D
+	root.add_child(b71)
+	await process_frame
+	await process_frame
+	var pl71 := b71.get("_player") as Node3D
+	if pl71 == null:
+		push_error("SELFTEST: v0259 geonosis vulture battle missing player")
+		ok = false
+	else:
+		# Cockpit 4-way D-Pad look: Left/Right/Down inside cockpit, Up=Rear cuts outside headrest, None restores cockpit
+		pl71.call("set_camera_mode", 2, false)
+		pl71.call("set_dpad_look_preview", "left")
+		if not bool(pl71.call("is_in_cockpit_view")) or float(pl71.get("_cockpit_look_yaw")) < 1.4 or str(pl71.call("get_camera_mode_label")) != "LOOK LEFT":
+			push_error("SELFTEST: v0259 cockpit D-pad left failed")
+			ok = false
+		pl71.call("set_dpad_look_preview", "right")
+		if not bool(pl71.call("is_in_cockpit_view")) or float(pl71.get("_cockpit_look_yaw")) > -1.4 or str(pl71.call("get_camera_mode_label")) != "LOOK RIGHT":
+			push_error("SELFTEST: v0259 cockpit D-pad right failed")
+			ok = false
+		pl71.call("set_dpad_look_preview", "down")
+		if not bool(pl71.call("is_in_cockpit_view")) or float(pl71.get("_cockpit_look_pitch")) > -0.6 or str(pl71.call("get_camera_mode_label")) != "LOOK DOWN":
+			push_error("SELFTEST: v0259 cockpit D-pad down failed")
+			ok = false
+		pl71.call("set_dpad_look_preview", "rear")
+		if bool(pl71.call("is_in_cockpit_view")) or str(pl71.call("get_camera_mode_label")) != "REAR VIEW":
+			push_error("SELFTEST: v0259 cockpit D-pad up/rear did not switch to rear view")
+			ok = false
+		pl71.call("set_dpad_look_preview", "none")
+		if not bool(pl71.call("is_in_cockpit_view")) or str(pl71.call("get_camera_mode_label")) != "COCKPIT":
+			push_error("SELFTEST: v0259 cockpit D-pad release did not restore cockpit view")
+			ok = false
+		# Exterior 4-way D-Pad look
+		pl71.call("set_camera_mode", 0, false)
+		for dp_pair71 in [["rear", "REAR VIEW"], ["left", "LOOK LEFT"], ["right", "LOOK RIGHT"], ["down", "LOOK DOWN"]]:
+			pl71.call("set_dpad_look_preview", str(dp_pair71[0]))
+			await process_frame
+			if str(pl71.call("get_camera_mode_label")) != str(dp_pair71[1]):
+				push_error("SELFTEST: v0259 exterior D-pad %s label mismatch (%s)" % [str(dp_pair71[0]), str(pl71.call("get_camera_mode_label"))])
+				ok = false
+		pl71.call("set_dpad_look_preview", "none")
+		# Vulture Droid terrain surface landing & takeoff via Square/X (toggle_wings_fold)
+		var gs71: Dictionary = b71.call("sample_ground_surface_at", 120.0, -180.0) as Dictionary
+		if not bool(gs71.get("valid", false)):
+			push_error("SELFTEST: v0259 Geonosis sample_ground_surface_at invalid")
+			ok = false
+		else:
+			var gy71: float = float(gs71.get("y", -120.0))
+			pl71.global_position = Vector3(120.0, gy71 + 32.0, -180.0)
+			pl71.call("toggle_wings_fold")
+			if not bool(pl71.call("is_vulture_walking")):
+				push_error("SELFTEST: v0259 Vulture Droid failed to land on Geonosis terrain via toggle_wings_fold")
+				ok = false
+			else:
+				pl71.call("toggle_wings_fold")
+				if bool(pl71.call("is_vulture_walking")):
+					push_error("SELFTEST: v0259 Vulture Droid failed to take off from Geonosis terrain")
+					ok = false
+	b71.free()
+	await process_frame
+
+	print("SELFTEST_STATUS: ok=%s (71/71, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=26, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, v0234FiresprayLiveriesAtAt20DegSideGunsExegolAllEraHDTheaterCards, v0235FourAAACockpitsDelta7FiresprayUWingArc170, v0236DynamicBlasterBoltIllumination, v0237HangarLaunchFadeToBlack, v0237SmoothHitReaction, v0240AllMapsAndAsteroidsGeonosisAAA, v0241Cloudflare2ServerMPAndILMOrbitalKit, v0242AAAPorvidenceAndCisMissileFrigate, v0243N1SnowspeederCockpitsBuzzDroidsAndCinematicAI, v0244Eta2PitchExteriorBuzzAndIonDisable, v0245SpaceVacuumLightingAndDeathStarTrench, v0247PerWorldStarWars3DFilmLUTs, v0248CloudCarAAAExteriorAndKennerNativeCockpit, v0249EraFactionStarWarsCockpitUIAndXHighCloudCar, v0250BiggerBuzzDroidsDarkEta2AndCockpitShadows, v0251AsymmetricCockpitLaserOrigins, v0252CockpitGlassReflectionsScratchesAndDamage, v0253GhostAAACockpitAndNativeHUD, v0254FourXHighCockpitsPbrAndRealExteriorShells, v0255BWingAndGauntletXHighCockpits, v0256BidirectionalPlanetSpaceTransition, v0257Z95HeadhunterXHighCockpit, v0257DeathStarSeamlessMoonScale, v0258ElevenPointXHighWave, v0259GamepadRemapAndDpadLook, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:

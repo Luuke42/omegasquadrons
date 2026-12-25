@@ -8425,6 +8425,21 @@ func _update_physical_collisions(_delta: float) -> void:
 	if _player2 != null:
 		_update_physical_collisions_for(_player2, _hud2)
 
+func sample_ground_surface_at(wx: float, wz: float) -> Dictionary:
+	var tid: String = str(_theater.get("id", ""))
+	if not (tid in ["hoth", "geonosis", "umbara", "jakku", "tatooine", "mandalore", "starkiller_base", "exegol", "mustafar"]):
+		return {"valid": false}
+	var y_c: float = _sample_surface_ground_y(tid, wx, wz)
+	var eps: float = 3.5
+	var y_l: float = _sample_surface_ground_y(tid, wx - eps, wz)
+	var y_r: float = _sample_surface_ground_y(tid, wx + eps, wz)
+	var y_d: float = _sample_surface_ground_y(tid, wx, wz - eps)
+	var y_u: float = _sample_surface_ground_y(tid, wx, wz + eps)
+	var n: Vector3 = Vector3(y_l - y_r, 2.0 * eps, y_d - y_u).normalized()
+	if n.length_squared() < 0.001:
+		n = Vector3.UP
+	return {"valid": true, "y": y_c, "normal": n}
+
 func _sample_surface_ground_y(tid: String, wx: float, wz: float) -> float:
 	match tid:
 		"hoth":

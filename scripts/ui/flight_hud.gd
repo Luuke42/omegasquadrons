@@ -350,7 +350,8 @@ func _build_buttons() -> void:
 	_cam_btn.icon_state = 0
 	_cam_btn.icon_radius = 10.5 if is_mob else 8.5
 	_cam_btn.text = ""
-	_cam_btn.tooltip_text = "Camera [C]"
+	_cam_btn.tooltip_text = "Camera [C / Select]"
+	_cam_btn.focus_mode = Control.FOCUS_NONE
 	_cam_btn.custom_minimum_size = Vector2(btn_w, btn_h)
 	SwUiTheme.style_button(_cam_btn, false, false)
 	_cam_btn.pressed.connect(func(): camera_toggle_requested.emit())
@@ -362,7 +363,8 @@ func _build_buttons() -> void:
 	pause_btn.icon_kind = "pause"
 	pause_btn.icon_radius = 10.0 if is_mob else 8.0
 	pause_btn.text = ""
-	pause_btn.tooltip_text = "Pause [ESC]"
+	pause_btn.tooltip_text = "Pause [ESC / Start]"
+	pause_btn.focus_mode = Control.FOCUS_NONE
 	pause_btn.custom_minimum_size = Vector2(btn_w, btn_h)
 	SwUiTheme.style_button(pause_btn, false, is_mob)
 	pause_btn.pressed.connect(func(): set_pause_open(not is_pause_open()))
@@ -376,6 +378,7 @@ func _build_buttons() -> void:
 	map_btn.icon_radius = 10.5 if is_mob else 8.5
 	map_btn.text = ""
 	map_btn.tooltip_text = "Map [M]"
+	map_btn.focus_mode = Control.FOCUS_NONE
 	map_btn.custom_minimum_size = Vector2(btn_w, btn_h)
 	SwUiTheme.style_button(map_btn, false, false)
 	map_btn.pressed.connect(func():
@@ -392,6 +395,7 @@ func _build_buttons() -> void:
 	h_btn.icon_radius = 10.5 if is_mob else 8.5
 	h_btn.text = ""
 	h_btn.tooltip_text = "Hangar"
+	h_btn.focus_mode = Control.FOCUS_NONE
 	h_btn.custom_minimum_size = Vector2(btn_w, btn_h)
 	SwUiTheme.style_button(h_btn, false, false)
 	h_btn.pressed.connect(func():
@@ -780,7 +784,8 @@ func _build_pause_overlay() -> void:
 	_pause_mobile_box.add_child(_pause_mobile_ui_btn)
 
 	var hint := Label.new()
-	hint.text = "Mouse=Aim | W/S=Throttle | A/D=Roll | I=Invert Y | C/Select=View | F11=Fullscreen\nLMB/Space=Fire | Q/Shift/E=Skills | U/[X]=Link | F/[Y]=Wings | L=Lights | TAB=Scores"
+	hint.text = "KBM: Mouse=Aim | W/S=Throttle | A/D=Roll | C=Cam | U=Link | F=Wings | L=Lights | TAB=Scores\nPAD: Tri/Y=Lights | Cir/B=FireMode | Sqr/X=Wings/Land | X/A=Drift | Sel=Cam | D-Pad=Look | R3=FreeLook"
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint.add_theme_font_size_override("font_size", 12 if is_mob_p else 10)
 	hint.add_theme_color_override("font_color", SwUiTheme.TEXT_SOFT)
@@ -920,7 +925,7 @@ func _refresh_pause_labels() -> void:
 		if SquadronState.is_mobile_platform():
 			_pause_hint_lbl.text = "Left Stick=Throttle+Roll | Right Stick=Aim | Top Buttons=Fire & Skills\nConnect Bluetooth/USB Gamepad to Auto-Switch"
 		else:
-			_pause_hint_lbl.text = "Mouse=Aim | W/S=Throttle | A/D=Roll | I=Invert Y | C/Select=View | F11=Fullscreen\nLMB/Space=Fire | Q/Shift/E=Skills | U/[X]=Link | F/[Y]=Wings | L=Lights | TAB=Scores"
+			_pause_hint_lbl.text = "KBM: Mouse=Aim | W/S=Throttle | A/D=Roll | C=Cam | U=Link | F=Wings | L=Lights | TAB=Scores\nPAD: Tri/Y=Lights | Cir/B=FireMode | Sqr/X=Wings/Land | X/A=Drift | Sel=Cam | D-Pad=Look | R3=FreeLook"
 
 func set_input_hint_mode(mode: String) -> void:
 	_input_hint_mode = mode

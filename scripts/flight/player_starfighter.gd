@@ -94,8 +94,11 @@ var _pad_dpad_left_prev: bool = false
 var _pad_dpad_right_prev: bool = false
 var _pad_l3_prev: bool = false
 var _pad_select_prev: bool = false
-var _pad_link_prev: bool = false
+var _pad_b_prev: bool = false
+var _pad_x_prev: bool = false
 var _pad_r3_prev: bool = false
+var _dpad_look_dir: String = "none" # "none", "rear", "left", "right", "down"
+var _dpad_look_override: String = ""
 var _kbm_prev: Dictionary = {}
 var _kb2_prev: Dictionary = {}
 var ship_id: String = "xwing"
@@ -533,8 +536,11 @@ func set_input_device(dev_id: String) -> void:
 	_pad_dpad_right_prev = false
 	_pad_l3_prev = false
 	_pad_select_prev = false
-	_pad_link_prev = false
+	_pad_b_prev = false
+	_pad_x_prev = false
 	_pad_r3_prev = false
+	_dpad_look_dir = "none"
+	_dpad_look_override = ""
 	_pad_chord_slot = -1
 	_pad_chord_timer = 0.0
 	_pad_chord_consumed = false
@@ -729,7 +735,7 @@ func toggle_wings_fold() -> void:
 		if _vulture_walking:
 			_exit_vulture_walker_mode(false)
 			return
-		var hit: Dictionary = _probe_vulture_landing_surface(85.0)
+		var hit: Dictionary = _probe_vulture_landing_surface(95.0)
 		if not hit.is_empty():
 			_enter_vulture_walker_mode(hit["position"] as Vector3, hit["normal"] as Vector3, hit.get("collider", null) as Node3D)
 			return
@@ -767,6 +773,14 @@ func _align_basis_to_normal(surf_normal: Vector3, ref_fwd: Vector3) -> Basis:
 	var back_v: Vector3 = right_v.cross(up_v).normalized()
 	return Basis(right_v, up_v, back_v).orthonormalized()
 
+func _sample_parent_ground_surface(wx: float, wz: float) -> Dictionary:
+	var par: Node = get_parent()
+	if par != null and is_instance_valid(par) and par.has_method("sample_ground_surface_at"):
+		var res: Variant = par.call("sample_ground_surface_at", wx, wz)
+		if res is Dictionary and bool((res as Dictionary).get("valid", false)):
+			return res as Dictionary
+	return {}
+
 func _probe_vulture_landing_surface(max_dist: float) -> Dictionary:
 	var best_hit: Dictionary = {}
 	var best_d2: float = max_dist * max_dist + 1.0
@@ -801,8 +815,21 @@ func _probe_vulture_landing_surface(max_dist: float) -> Dictionary:
 						"normal": hnorm.normalized(),
 						"collider": hit.get("collider", null) as Node3D,
 					}
-	if best_hit.is_empty():
-		if not _crash_in_space and not _crash_is_water and global_position.y <= _crash_floor_y + max_dist:
+	if not _crash_in_space and not _crash_is_water:
+		var gs: Dictionary = _sample_parent_ground_surface(origin.x, origin.z)
+		if not gs.is_empty():
+			var gy: float = float(gs.get("y", _crash_floor_y))
+			var gn: Vector3 = (gs.get("normal", Vector3.UP) as Vector3).normalized()
+			var gp: Vector3 = Vector3(origin.x, gy, origin.z)
+			var gd: float = origin.y - gy
+			if gd >= -12.0 and gd <= max_dist and origin.distance_squared_to(gp) < best_d2:
+				best_d2 = origin.distance_squared_to(gp)
+				best_hit = {
+					"position": gp,
+					"normal": gn if gn.length_squared() > 0.001 else Vector3.UP,
+					"collider": null,
+				}
+		elif best_hit.is_empty() and global_position.y <= _crash_floor_y + max_dist:
 			best_hit = {
 				"position": Vector3(global_position.x, _crash_floor_y, global_position.z),
 				"normal": Vector3.UP,
@@ -835,7 +862,7 @@ func _enter_vulture_walker_mode(hit_pos: Vector3, hit_norm: Vector3, hit_col: No
 	if _wing_trails != null:
 		_wing_trails.clear_trails()
 	FlightAudio.play_sfx("sfoils", -9.0)
-	hud_notice.emit("WALKER MODE - WASD/STICK TO WALK  |  [F/Y] TAKEOFF", Color(1.0, 0.56, 0.28), 2.4)
+	hud_notice.emit("WALKER MODE - WASD/STICK TO WALK  |  [F / SQUARE] TAKEOFF", Color(1.0, 0.56, 0.28), 2.4)
 
 func _exit_vulture_walker_mode(with_boost: bool = false) -> void:
 	if not _vulture_walking:
@@ -941,7 +968,17 @@ func _update_vulture_walking(delta: float, fwd_in: float, turn_in: float, aim_x:
 			got_hit = true
 
 	if not got_hit and not _crash_in_space and not _crash_is_water:
-		if next_pos.y <= _crash_floor_y + 14.0 and norm_u.y > 0.5:
+		var gs_w: Dictionary = _sample_parent_ground_surface(next_pos.x, next_pos.z)
+		if not gs_w.is_empty():
+			var gy_w: float = float(gs_w.get("y", _crash_floor_y))
+			if next_pos.y <= gy_w + 18.0 and norm_u.y > 0.35:
+				got_hit = true
+				hit_pos = Vector3(next_pos.x, gy_w, next_pos.z)
+				hit_norm = (gs_w.get("normal", Vector3.UP) as Vector3).normalized()
+				if hit_norm.length_squared() < 0.001:
+					hit_norm = Vector3.UP
+				hit_col = null
+		elif next_pos.y <= _crash_floor_y + 14.0 and norm_u.y > 0.5:
 			got_hit = true
 			hit_pos = Vector3(next_pos.x, _crash_floor_y, next_pos.z)
 			hit_norm = Vector3.UP
@@ -3076,9 +3113,29 @@ func set_paused(p: bool) -> void:
 	if p:
 		aim_stick = Vector2.ZERO
 		clear_touch_inputs()
+		if _dpad_look_dir != "none" and _dpad_look_override.is_empty():
+			var was_rear: bool = (_dpad_look_dir == "rear")
+			_dpad_look_dir = "none"
+			if was_rear and cam_mode == 2 and vr_rig == null and alive:
+				_sync_camera_mode_state(true)
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	elif not _in_preview and not VRManager.vr_active and _uses_kbm() and not SquadronState.is_mobile_platform():
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	else:
+		# Latch currently held gamepad buttons so closing Pause/Overlays with Circle/B or Start never triggers a flight action
+		var jid_u: int = _get_joy_id()
+		if jid_u >= 0:
+			_pad_l1_prev = Input.is_joy_button_pressed(jid_u, JOY_BUTTON_LEFT_SHOULDER)
+			_pad_r1_prev = Input.is_joy_button_pressed(jid_u, JOY_BUTTON_RIGHT_SHOULDER)
+			_pad_y_prev = Input.is_joy_button_pressed(jid_u, JOY_BUTTON_Y)
+			_pad_b_prev = Input.is_joy_button_pressed(jid_u, JOY_BUTTON_B)
+			_pad_x_prev = Input.is_joy_button_pressed(jid_u, JOY_BUTTON_X)
+			_pad_select_prev = Input.is_joy_button_pressed(jid_u, JOY_BUTTON_BACK)
+			_pad_l3_prev = Input.is_joy_button_pressed(jid_u, JOY_BUTTON_LEFT_STICK)
+			_pad_r3_prev = Input.is_joy_button_pressed(jid_u, JOY_BUTTON_RIGHT_STICK)
+			_pad_chord_slot = -1
+			_pad_chord_timer = 0.0
+			_pad_chord_consumed = _pad_l1_prev or _pad_r1_prev
+		if not _in_preview and not VRManager.vr_active and _uses_kbm() and not SquadronState.is_mobile_platform():
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 func add_camera_shake(amount: float) -> void:
 	var clamped: float = clampf(amount, 0.0, 1.0)
@@ -3177,9 +3234,59 @@ func _toggle_free_orbit() -> void:
 	FlightAudio.play_sfx("ui_switch", -11.0)
 	hud_notice.emit("CAM: " + get_camera_mode_label(), Color(0.55, 0.90, 1.0), 1.6)
 
+func get_dpad_look_dir() -> String:
+	return _dpad_look_dir
+
+func _capture_cam_blend_start(dur: float = 0.16) -> void:
+	if camera == null or not is_inside_tree():
+		return
+	var inv_s := global_transform.affine_inverse()
+	var loc := inv_s * camera.global_transform
+	_cam_from_local_pos = loc.origin
+	_cam_from_local_basis = loc.basis.orthonormalized()
+	_cam_from_fov = camera.fov
+	_cam_blend_t = 0.0
+	_cam_blend_dur = dur
+
+func set_dpad_look_preview(dir: String) -> void:
+	var norm_d: String = dir.to_lower()
+	if not (norm_d in ["none", "rear", "left", "right", "down"]):
+		norm_d = "none"
+	_dpad_look_override = "" if norm_d == "none" else norm_d
+	var prev_d: String = _dpad_look_dir
+	_dpad_look_dir = norm_d
+	if (prev_d == "rear") != (_dpad_look_dir == "rear") and cam_mode == 2 and vr_rig == null and alive:
+		_sync_camera_mode_state(true)
+	if cam_mode == 2 and _dpad_look_dir != "rear":
+		if _dpad_look_dir == "left":
+			_cockpit_look_yaw = 1.72
+			_cockpit_look_pitch = 0.06
+		elif _dpad_look_dir == "right":
+			_cockpit_look_yaw = -1.72
+			_cockpit_look_pitch = 0.06
+		elif _dpad_look_dir == "down":
+			_cockpit_look_yaw = 0.0
+			_cockpit_look_pitch = -0.78
+		else:
+			_cockpit_look_yaw = 0.0
+			_cockpit_look_pitch = 0.0
+		if camera != null and vr_rig == null and is_inside_tree():
+			_apply_cockpit_camera_now()
+	else:
+		_orbit_local_init = false
+		_cam_blend_t = 1.0
+
 func get_camera_mode_label() -> String:
 	if _free_orbit_active:
 		return "FREE ORBIT"
+	if _dpad_look_dir == "rear":
+		return "REAR VIEW"
+	if _dpad_look_dir == "left":
+		return "LOOK LEFT"
+	if _dpad_look_dir == "right":
+		return "LOOK RIGHT"
+	if _dpad_look_dir == "down":
+		return "LOOK DOWN"
 	if _cockpit_free_look_active:
 		return "COCKPIT LOOK"
 	if _cam_look_mode == "rear":
@@ -3193,7 +3300,7 @@ func get_camera_mode_label() -> String:
 	return "FAR"
 
 func is_in_cockpit_view() -> bool:
-	return (vr_rig != null) or (cam_mode == 2 and not _free_orbit_active and _cam_look_mode == "normal" and alive)
+	return (vr_rig != null) or (cam_mode == 2 and not _free_orbit_active and _cam_look_mode == "normal" and _dpad_look_dir != "rear" and alive)
 
 func update_cockpit_diegetic_hud(contacts: Array, speed_f: float, alt_text: String) -> void:
 	if _diegetic_hud == null or not is_instance_valid(_diegetic_hud) or _desktop_cockpit == null or not is_instance_valid(_desktop_cockpit) or not _desktop_cockpit.visible:
@@ -3849,7 +3956,7 @@ func _apply_cockpit_camera_now() -> void:
 	var head_off_x: float = clampf(-sin(look_yaw) * 0.040, -0.040, 0.040)
 	var head_off_y: float = clampf(sin(look_pitch) * 0.022 + absf(look_yaw_norm) * 0.010, -0.032, 0.036)
 	var head_off_z: float = clampf(-absf(look_yaw_norm) * 0.026 - maxf(0.0, -look_pitch_norm) * 0.014, -0.040, 0.040)
-	var sway_scale: float = 0.35 if _cockpit_free_look_active else 1.0
+	var sway_scale: float = 0.35 if (_cockpit_free_look_active or _dpad_look_dir != "none") else 1.0
 	var ck_off := Vector3(
 		_cockpit_sway_x * 0.25 * sway_scale + head_off_x + ck_shk_x,
 		COCKPIT_GLASS_LIFT_Y + _cockpit_sway_y * 0.25 * sway_scale + head_off_y + ck_shk_y,
@@ -3876,7 +3983,7 @@ func _build_look_xf(eye: Vector3, target: Vector3, up_vec: Vector3) -> Transform
 func _sync_camera_mode_state(immediate: bool = false) -> void:
 	if vr_rig != null or camera == null:
 		return
-	var use_ck: bool = (cam_mode == 2 and not _free_orbit_active and _cam_look_mode == "normal" and alive)
+	var use_ck: bool = (cam_mode == 2 and not _free_orbit_active and _cam_look_mode == "normal" and _dpad_look_dir != "rear" and alive)
 	# Capture current camera transform in ship-local space BEFORE changing mode
 	if not immediate and is_inside_tree():
 		var inv_s := global_transform.affine_inverse()
@@ -4049,6 +4156,8 @@ func _trigger_death() -> void:
 	_cockpit_look_target_pitch = 0.0
 	_cockpit_look_yaw = 0.0
 	_cockpit_look_pitch = 0.0
+	_dpad_look_dir = "none"
+	_dpad_look_override = ""
 	_ck_low_hp_phase = 0.0
 	if _ck_low_hp_light != null and is_instance_valid(_ck_low_hp_light):
 		_ck_low_hp_light.light_energy = 0.0
@@ -4309,6 +4418,8 @@ func _do_respawn() -> void:
 	_cockpit_look_target_pitch = 0.0
 	_cockpit_look_yaw = 0.0
 	_cockpit_look_pitch = 0.0
+	_dpad_look_dir = "none"
+	_dpad_look_override = ""
 	_update_cockpit_low_hp_warning(0.0, false)
 	_fov_punch = 0.0
 	_recoil = 0.0
@@ -4820,7 +4931,7 @@ func _process(raw_delta: float) -> void:
 			_free_orbit_pitch = clampf(_free_orbit_pitch + orb_y * delta * 1.9, -1.15, 1.25)
 		pad_zoom = Input.get_joy_axis(jid, JOY_AXIS_TRIGGER_LEFT) > 0.4
 		pad_fire = Input.get_joy_axis(jid, JOY_AXIS_TRIGGER_RIGHT) > 0.35
-		pad_drift = Input.is_joy_button_pressed(jid, JOY_BUTTON_B)
+		pad_drift = Input.is_joy_button_pressed(jid, JOY_BUTTON_A)
 
 	# Mix in native OpenXR controller inputs seamlessly
 	if VRManager.vr_active and player_index == 0:
@@ -4907,38 +5018,62 @@ func _process(raw_delta: float) -> void:
 				_pad_chord_consumed = false
 		_pad_l1_prev = pad_l1
 		_pad_r1_prev = pad_r1
+		# Face buttons (PS / Xbox):
+		#   Triangle / Y  = Headlights toggle
+		#   Circle / B    = Fire mode cycle (SINGLE / DUAL / LINKED / QUAD)
+		#   Square / X    = Wings fold / Vulture Droid land & takeoff near ground or hull
+		#   Cross / A     = Drift (held, polled above)
+		#   Select / Back = Cycle camera (FAR / NEAR / COCKPIT)
 		var pad_y: bool = Input.is_joy_button_pressed(jid, JOY_BUTTON_Y)
 		if pad_y and not _pad_y_prev:
-			toggle_wings_fold()
+			toggle_headlights()
 		_pad_y_prev = pad_y
+		var pad_b: bool = Input.is_joy_button_pressed(jid, JOY_BUTTON_B)
+		if pad_b and not _pad_b_prev:
+			toggle_fire_link()
+		_pad_b_prev = pad_b
+		var pad_x: bool = Input.is_joy_button_pressed(jid, JOY_BUTTON_X)
+		if pad_x and not _pad_x_prev:
+			toggle_wings_fold()
+		_pad_x_prev = pad_x
 		var pad_select: bool = Input.is_joy_button_pressed(jid, JOY_BUTTON_BACK)
 		if pad_select and not _pad_select_prev:
 			cycle_camera()
 		_pad_select_prev = pad_select
-		var pad_dpad_down: bool = Input.is_joy_button_pressed(jid, JOY_BUTTON_DPAD_DOWN)
-		if pad_dpad_down and not _pad_dpad_down_prev:
-			cycle_camera()
-		_pad_dpad_down_prev = pad_dpad_down
-		var pad_dpad_up: bool = Input.is_joy_button_pressed(jid, JOY_BUTTON_DPAD_UP)
-		if pad_dpad_up and not _pad_dpad_up_prev:
-			toggle_headlights()
-		_pad_dpad_up_prev = pad_dpad_up
-		var pad_dpad_left: bool = Input.is_joy_button_pressed(jid, JOY_BUTTON_DPAD_LEFT)
-		if pad_dpad_left and not _pad_dpad_left_prev:
-			toggle_wings_fold()
-		_pad_dpad_left_prev = pad_dpad_left
-		var pad_dpad_right: bool = Input.is_joy_button_pressed(jid, JOY_BUTTON_DPAD_RIGHT)
-		if pad_dpad_right and not _pad_dpad_right_prev:
-			toggle_fire_link()
-		_pad_dpad_right_prev = pad_dpad_right
 		var pad_l3: bool = Input.is_joy_button_pressed(jid, JOY_BUTTON_LEFT_STICK)
 		if pad_l3 and not _pad_l3_prev:
 			hud_visibility_toggle_requested.emit()
 		_pad_l3_prev = pad_l3
-		var pad_lnk: bool = Input.is_joy_button_pressed(jid, JOY_BUTTON_X)
-		if pad_lnk and not _pad_link_prev:
-			toggle_fire_link()
-		_pad_link_prev = pad_lnk
+
+	# D-Pad 4-way hold-to-look (UP = Rear / Check Six, LEFT = Look Left, RIGHT = Look Right, DOWN = Look Down)
+	var want_dpad_look: String = "none"
+	if not _dpad_look_override.is_empty():
+		want_dpad_look = _dpad_look_override
+	elif jid >= 0 and not _free_orbit_active:
+		var dp_up: bool = Input.is_joy_button_pressed(jid, JOY_BUTTON_DPAD_UP)
+		var dp_down: bool = Input.is_joy_button_pressed(jid, JOY_BUTTON_DPAD_DOWN)
+		var dp_left: bool = Input.is_joy_button_pressed(jid, JOY_BUTTON_DPAD_LEFT)
+		var dp_right: bool = Input.is_joy_button_pressed(jid, JOY_BUTTON_DPAD_RIGHT)
+		if dp_up:
+			want_dpad_look = "rear"
+		elif dp_down:
+			want_dpad_look = "down"
+		elif dp_left:
+			want_dpad_look = "left"
+		elif dp_right:
+			want_dpad_look = "right"
+	if want_dpad_look != _dpad_look_dir:
+		var prev_dpad: String = _dpad_look_dir
+		_dpad_look_dir = want_dpad_look
+		if (prev_dpad == "rear") != (_dpad_look_dir == "rear"):
+			if cam_mode == 2 and vr_rig == null and not _free_orbit_active and _cam_look_mode == "normal":
+				_sync_camera_mode_state(true)
+			elif not _free_orbit_active and _cam_look_mode == "normal":
+				_capture_cam_blend_start(0.16)
+				_orbit_local_init = false
+		elif cam_mode != 2 and not _free_orbit_active and _cam_look_mode == "normal":
+			_capture_cam_blend_start(0.16)
+			_orbit_local_init = false
 
 	# Inverted Y-axis default: +1 means mouse DOWN / stick DOWN / Arrow DOWN pitches nose UP
 	var kb2_zoom := use_kb2 and Input.is_key_pressed(KEY_SEMICOLON)
@@ -5002,8 +5137,8 @@ func _process(raw_delta: float) -> void:
 		var ab_agil_mul: float = (1.35 if _force_reflex_t > 0.0 else 1.0) * (1.28 if _evade_jammer_t > 0.0 else 1.0)
 		var turn_rate: float = 1.62 * agility * sweet_mul * ab_agil_mul
 
-		# Boost-Drift power slide when holding airbrake (S) + turning or Space/B while boosting
-		var drifting: bool = (boost_t > 0.0 and ((use_kbm and Input.is_key_pressed(KEY_SPACE)) or pad_drift)) or (use_kbm and Input.is_key_pressed(KEY_S) and absf(yaw_cmd) > 0.35)
+		# Boost-Drift / Inertial Power-Slide when holding Cross/A (while boosting or maneuvering) or KBM Space/S+turn
+		var drifting: bool = (boost_t > 0.0 and ((use_kbm and Input.is_key_pressed(KEY_SPACE)) or pad_drift)) or (pad_drift and (absf(yaw_cmd) > 0.20 or absf(pitch_cmd) > 0.20)) or (use_kbm and Input.is_key_pressed(KEY_S) and absf(yaw_cmd) > 0.35)
 		drift_factor = lerpf(drift_factor, 1.0 if drifting else 0.0, 1.0 - exp(-5.0 * delta))
 
 		# Auto-bank into turns & gentle auto-level when flying in atmospheric theaters (order42 feel)
@@ -5158,7 +5293,7 @@ func _process(raw_delta: float) -> void:
 				camera.position = vr_rig.cockpit_eye
 				camera.rotation = Vector3.ZERO
 		elif camera != null:
-			var use_ck: bool = (cam_mode == 2 and not _free_orbit_active and _cam_look_mode == "normal")
+			var use_ck: bool = (cam_mode == 2 and not _free_orbit_active and _cam_look_mode == "normal" and _dpad_look_dir != "rear")
 			if use_ck:
 				var force_fov_ck: float = 3.5 if _force_reflex_t > 0.0 else 0.0
 				var tgt_cfov := (38.0 if is_zoom else (COCKPIT_BOOST_FOV if boost_t > 0.0 else COCKPIT_BASE_FOV)) + _atmo_reentry * 4.2 + _atmo_ascent * 3.4 + _atmo_turb * 1.8 + force_fov_ck + _fov_punch
@@ -5166,7 +5301,13 @@ func _process(raw_delta: float) -> void:
 				_cockpit_sway_x = lerpf(_cockpit_sway_x, -yaw_cmd * 0.045, 1.0 - exp(-7.0 * delta))
 				_cockpit_sway_y = lerpf(_cockpit_sway_y, pitch_cmd * 0.032, 1.0 - exp(-7.0 * delta))
 				_cockpit_sway_roll = lerpf(_cockpit_sway_roll, -yaw_cmd * 0.03, 1.0 - exp(-7.0 * delta))
-				if _cockpit_free_look_active:
+				if _dpad_look_dir == "left" or _dpad_look_dir == "right" or _dpad_look_dir == "down":
+					var dp_yaw: float = 1.72 if _dpad_look_dir == "left" else (-1.72 if _dpad_look_dir == "right" else 0.0)
+					var dp_pitch: float = -0.78 if _dpad_look_dir == "down" else 0.06
+					var dp_k: float = 1.0 - exp(-15.0 * delta)
+					_cockpit_look_yaw = lerpf(_cockpit_look_yaw, dp_yaw, dp_k)
+					_cockpit_look_pitch = lerpf(_cockpit_look_pitch, dp_pitch, dp_k)
+				elif _cockpit_free_look_active:
 					var look_k: float = 1.0 - exp(-12.5 * delta)
 					_cockpit_look_yaw = lerpf(_cockpit_look_yaw, _cockpit_look_target_yaw, look_k)
 					_cockpit_look_pitch = lerpf(_cockpit_look_pitch, _cockpit_look_target_pitch, look_k)
@@ -5213,7 +5354,7 @@ func _process(raw_delta: float) -> void:
 					target_xf = _build_look_xf(cam_p, global_position, ship_up)
 					target_fov = 64.0
 					fov_rate = 7.0
-				elif _cam_look_mode == "rear":
+				elif _cam_look_mode == "rear" or _dpad_look_dir == "rear":
 					_chase_init = false
 					var want_loc_r := Vector3(0.0, _extent * 0.28, -_extent * 1.32)
 					if not _orbit_local_init:
@@ -5225,6 +5366,33 @@ func _process(raw_delta: float) -> void:
 					target_xf = _build_look_xf(cam_pr, global_position - ship_fwd * (_extent * 4.5), ship_up)
 					target_fov = 70.0
 					fov_rate = 8.0
+				elif _dpad_look_dir == "left" or _dpad_look_dir == "right":
+					_chase_init = false
+					var side_s: float = 1.0 if _dpad_look_dir == "left" else -1.0
+					var want_loc_s := Vector3(side_s * _extent * 1.28, _extent * 0.24, _extent * 0.26)
+					if not _orbit_local_init:
+						_orbit_local_off = want_loc_s
+						_orbit_local_init = true
+					else:
+						_orbit_local_off = _orbit_local_off.lerp(want_loc_s, 1.0 - exp(-15.0 * delta))
+					var cam_ps := global_transform * _orbit_local_off
+					var look_ps := global_position - ship_right * (side_s * _extent * 4.8) + ship_fwd * (_extent * 0.35)
+					target_xf = _build_look_xf(cam_ps, look_ps, ship_up)
+					target_fov = 68.0
+					fov_rate = 9.0
+				elif _dpad_look_dir == "down":
+					_chase_init = false
+					var want_loc_d := Vector3(0.0, _extent * 1.48, _extent * 0.62)
+					if not _orbit_local_init:
+						_orbit_local_off = want_loc_d
+						_orbit_local_init = true
+					else:
+						_orbit_local_off = _orbit_local_off.lerp(want_loc_d, 1.0 - exp(-14.0 * delta))
+					var cam_pd := global_transform * _orbit_local_off
+					var look_pd := global_position - ship_up * (_extent * 4.2) + ship_fwd * (_extent * 0.90)
+					target_xf = _build_look_xf(cam_pd, look_pd, ship_fwd)
+					target_fov = 70.0
+					fov_rate = 9.0
 				elif _cam_look_mode == "top":
 					_chase_init = false
 					var want_loc_t := Vector3(0.0, _extent * 1.95, _extent * 0.25)
