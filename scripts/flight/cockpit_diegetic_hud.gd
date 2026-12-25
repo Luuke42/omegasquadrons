@@ -618,7 +618,9 @@ func _detect_native_mode(glb_path: String, targets: Array[Dictionary]) -> String
 		return "lambda_native"
 	if "cockpits/v19.glb" in glb_low:
 		return "v19_native"
-	if ("cockpits/starfighter.glb" in glb_low) or ("cockpits/z95.glb" in glb_low):
+	if "cockpits/z95.glb" in glb_low:
+		return "z95_native"
+	if "cockpits/starfighter.glb" in glb_low:
 		return "xwing_native"
 	if ("cockpits/tie_interceptor.glb" in glb_low) or ("cockpits/tie_bomber.glb" in glb_low) or ("cockpits/tie_phantom.glb" in glb_low):
 		return "tie_native"
@@ -667,6 +669,8 @@ func _detect_native_mode(glb_path: String, targets: Array[Dictionary]) -> String
 			return "bwing_native"
 		if "gauntlet" in mlow:
 			return "gauntlet_native"
+		if "z95" in mlow or "z-95" in mlow:
+			return "z95_native"
 		if ("a-wing" in mlow) or ("awing" in mlow):
 			return "awing_native"
 	return "awing_native"
@@ -1230,6 +1234,8 @@ class _DiegeticCanvas extends Control:
 				_draw_vwing_native(font)
 			"gauntlet_native":
 				_draw_gauntlet_native(font)
+			"z95_native":
+				_draw_z95_native(font)
 			_:
 				if owner_hud._layout_id == "cloud_car":
 					_draw_cloud_car_vertical(font)
@@ -4512,6 +4518,218 @@ class _DiegeticCanvas extends Control:
 			if oi % 4 == 3 and not amsg.is_empty() and bool(al["flash"]):
 				ocol = red
 			draw_rect(Rect2(ox, 452.0, 10.0, 20.0), ocol, true)
+
+	# =========================================================================
+	# NATIVE 18: z95_native (z95.glb) - Star Wars Jedi: Survivor Z-95 Headhunter
+	# Exact 512x512 8-screen atlas: Olive-green center targeting CRT w/ red
+	# threat cone + dual medallions, twin cantilevered circular cyan-blue radar
+	# scopes (large right + compact left), cyan brow digital strip, vertical
+	# bar gauge, starboard cyan MFD, port amber switchboard & lower keypad!
+	# =========================================================================
+	func _draw_z95_native(font: Font) -> void:
+		var t: float = owner_hud._anim_time
+		var bg_d := Color(0.012, 0.016, 0.022, 1.0)
+		var olive_bg := Color(0.068, 0.112, 0.062, 1.0)
+		var olive_grid := Color(0.24, 0.36, 0.20, 0.85)
+		var olive_hi := Color(0.76, 0.88, 0.56, 1.0)
+		var cyan_bg := Color(0.014, 0.048, 0.095, 1.0)
+		var cyan_dim := Color(0.10, 0.34, 0.58, 0.90)
+		var cyan := Color(0.22, 0.72, 1.00, 1.0)
+		var cyan_hi := Color(0.64, 0.92, 1.00, 1.0)
+		var amb := Color(0.96, 0.58, 0.14, 1.0)
+		var amb_hi := Color(1.00, 0.82, 0.36, 1.0)
+		var red := Color(0.94, 0.20, 0.14, 1.0)
+		var red_dark := Color(0.42, 0.06, 0.05, 0.92)
+		var grn := Color(0.32, 0.88, 0.36, 1.0)
+		var wht := Color(0.92, 0.96, 1.00, 1.0)
+		var gr := Color(0.06, 0.10, 0.14, 0.92)
+
+		var shd_pct: int = roundi(owner_hud._shield_f * 100.0)
+		var hul_pct: int = roundi(owner_hud._hull_f * 100.0)
+		var spd_pct: int = roundi(owner_hud._speed_f * 100.0)
+		var heat_pct: int = roundi(owner_hud._heat_f * 100.0)
+		var al: Dictionary = _active_alert(t)
+		var amsg: String = str(al["msg"])
+		var hull_col: Color = olive_hi if owner_hud._hull_f > 0.50 else (amb_hi if owner_hud._hull_f > 0.28 else red)
+		var shd_col: Color = cyan_hi if owner_hud._shield_f > 0.30 else red
+
+		_draw_bg_grid(512.0, 512.0, bg_d, Color(0.020, 0.032, 0.046, 0.30))
+
+		# 1. Z95_MAIN_CRT (10..274, 10..242): Hero olive-green targeting CRT (Jedi: Survivor ref!)
+		draw_rect(Rect2(10.0, 10.0, 264.0, 232.0), olive_bg, true)
+		draw_rect(Rect2(12.0, 12.0, 260.0, 228.0), olive_grid, false, 2.4)
+		# Main left tactical corridor frame (x=20..192, y=22..228)
+		var c_rect := Rect2(22.0, 24.0, 166.0, 204.0)
+		draw_rect(c_rect, Color(0.050, 0.088, 0.048, 1.0), true)
+		# Perspective vertical grid rails + scrolling range lines
+		for gi in range(6):
+			var gx: float = c_rect.position.x + float(gi) * (c_rect.size.x / 5.0)
+			draw_line(Vector2(gx, c_rect.position.y), Vector2(gx, c_rect.end.y), olive_grid, 1.2)
+		var scroll_y: float = fmod(t * (28.0 + owner_hud._speed_f * 36.0), 26.0)
+		for hi_i in range(8):
+			var hy: float = c_rect.position.y + fmod(float(hi_i) * 26.0 + scroll_y, c_rect.size.y)
+			draw_line(Vector2(c_rect.position.x, hy), Vector2(c_rect.end.x, hy), Color(olive_grid.r, olive_grid.g, olive_grid.b, 0.55), 1.1)
+		# Iconic crimson forward threat/targeting cone inside the green grid!
+		var apex := Vector2(105.0, 74.0)
+		var cone_poly := PackedVector2Array([
+			apex,
+			Vector2(172.0, 218.0),
+			Vector2(38.0, 218.0),
+		])
+		var cone_alpha: float = 0.52 + 0.24 * owner_hud._lock_progress + (0.14 if owner_hud._enemy_count > 0 else 0.0)
+		draw_colored_polygon(cone_poly, Color(0.72, 0.10, 0.08, clampf(cone_alpha, 0.38, 0.84)))
+		cone_poly.append(apex)
+		draw_polyline(cone_poly, red, 1.8, true)
+		# Friendly lead fighter icon at cone apex (white/pale yellow Z-95 silhouette)
+		draw_line(apex + Vector2(0.0, -14.0), apex + Vector2(0.0, 12.0), olive_hi, 2.4, true)
+		draw_line(apex + Vector2(-14.0, 2.0), apex + Vector2(14.0, 2.0), olive_hi, 2.6, true)
+		draw_line(apex + Vector2(-6.0, 8.0), apex + Vector2(6.0, 8.0), olive_hi, 1.8, true)
+		# Animated enemy silhouettes inside threat sector (bottom half of cone)
+		var n_tgt: int = clampi(owner_hud._enemy_count, 2, 3)
+		for ti in range(n_tgt):
+			var tx: float = 68.0 + float(ti) * 38.0 + sin(t * 1.6 + float(ti) * 2.1) * 8.0
+			var ty: float = 178.0 + cos(t * 1.3 + float(ti) * 1.7) * 14.0
+			draw_line(Vector2(tx - 9.0, ty - 7.0), Vector2(tx - 9.0, ty + 7.0), amb_hi, 2.0)
+			draw_line(Vector2(tx + 9.0, ty - 7.0), Vector2(tx + 9.0, ty + 7.0), amb_hi, 2.0)
+			draw_line(Vector2(tx - 9.0, ty), Vector2(tx + 9.0, ty), amb_hi, 1.8)
+			draw_circle(Vector2(tx, ty), 3.0, red)
+		# Warning triangle + telemetry at top of green grid
+		var tri_c := Vector2(66.0, 44.0)
+		draw_polyline(PackedVector2Array([tri_c + Vector2(0.0, -7.0), tri_c + Vector2(7.0, 6.0), tri_c + Vector2(-7.0, 6.0), tri_c + Vector2(0.0, -7.0)]), olive_hi, 1.8, true)
+		draw_string(font, Vector2(96.0, 48.0), "LOCK" if owner_hud._lock_progress >= 0.85 else ("TGT %02d" % owner_hud._enemy_count), HORIZONTAL_ALIGNMENT_LEFT, 86, 12, amb_hi if owner_hud._lock_progress >= 0.85 else olive_hi)
+		draw_rect(c_rect, olive_hi, false, 1.8)
+		# Right-hand vertical strip inside Z95_MAIN_CRT: 2 circular red/gold medallions + status pips!
+		draw_circle(Vector2(210.0, 34.0), 4.0, red)
+		draw_circle(Vector2(224.0, 34.0), 3.0, amb_hi)
+		draw_rect(Rect2(236.0, 31.0, 18.0, 6.0), olive_hi, true)
+		# Upper circular red threat medallion
+		var m1 := Vector2(228.0, 84.0)
+		_draw_ellipse_fill(m1, 24.0, 24.0, 24, red_dark)
+		_draw_ellipse_arc(m1, 24.0, 24.0, 0.0, TAU, 24, amb_hi if owner_hud._lock_progress >= 0.85 else red, 2.4)
+		var m1_tri := PackedVector2Array([m1 + Vector2(-11.0, -7.0), m1 + Vector2(11.0, -7.0), m1 + Vector2(0.0, 13.0), m1 + Vector2(-11.0, -7.0)])
+		draw_polyline(m1_tri, amb_hi, 2.0, true)
+		# Mid vertical fine crosshair divider
+		draw_line(Vector2(228.0, 114.0), Vector2(228.0, 158.0), olive_grid, 1.4)
+		draw_line(Vector2(204.0, 136.0), Vector2(252.0, 136.0), olive_grid, 1.4)
+		_draw_ellipse_arc(Vector2(228.0, 136.0), 10.0, 10.0, 0.0, TAU, 16, olive_hi, 1.4)
+		# Lower circular shield/hull medallion
+		var m2 := Vector2(228.0, 194.0)
+		_draw_ellipse_fill(m2, 24.0, 24.0, 24, red_dark if owner_hud._hull_f < 0.40 else Color(0.18, 0.06, 0.05, 0.92))
+		_draw_seg_shield_ring(m2, 23.0, 23.0, owner_hud._shield_f, amb_hi if owner_hud._shield_f > 0.25 else red, olive_grid, 3.8)
+		_draw_wireframe_silhouette(m2, 0.28, 0.28, hull_col, olive_hi, "xwing")
+		draw_string(font, Vector2(194.0, 232.0), "H%02d" % clampi(hul_pct, 0, 99), HORIZONTAL_ALIGNMENT_CENTER, 68, 12, hull_col)
+
+		# 2. Z95_RADAR_RIGHT (286..502, 10..226): Signature large circular cyan-blue tactical radar scope!
+		var rr_c := Vector2(394.0, 118.0)
+		draw_rect(Rect2(286.0, 10.0, 216.0, 216.0), cyan_bg, true)
+		_draw_ellipse_fill(rr_c, 104.0, 104.0, 40, Color(0.018, 0.088, 0.195, 1.0))
+		# Outer & inner concentric glowing blue sector arcs
+		_draw_ellipse_arc(rr_c, 98.0, 98.0, 0.0, TAU, 40, cyan_hi, 2.8)
+		_draw_ellipse_arc(rr_c, 72.0, 72.0, 0.0, TAU, 36, cyan, 1.6)
+		_draw_ellipse_arc(rr_c, 42.0, 42.0, 0.0, TAU, 28, cyan_dim, 1.4)
+		# Iconic Jedi: Survivor diagonal crossing blue orbital flight-path lines!
+		draw_line(rr_c + Vector2(-84.0, -52.0), rr_c + Vector2(88.0, 42.0), cyan_hi, 2.2, true)
+		draw_line(rr_c + Vector2(-46.0, 86.0), rr_c + Vector2(54.0, -84.0), cyan_hi, 2.0, true)
+		draw_line(rr_c + Vector2(-94.0, 14.0), rr_c + Vector2(94.0, -18.0), cyan, 1.3, true)
+		# Live rotating radar sweep beam + enemy target blips
+		var sw_a: float = fmod(t * 1.85, TAU)
+		var sw_poly := PackedVector2Array([
+			rr_c,
+			rr_c + Vector2(cos(sw_a) * 94.0, sin(sw_a) * 94.0),
+			rr_c + Vector2(cos(sw_a - 0.38) * 94.0, sin(sw_a - 0.38) * 94.0),
+		])
+		draw_colored_polygon(sw_poly, Color(cyan_hi.r, cyan_hi.g, cyan_hi.b, 0.20))
+		draw_line(rr_c, rr_c + Vector2(cos(sw_a) * 94.0, sin(sw_a) * 94.0), cyan_hi, 2.4, true)
+		for ri in range(clampi(owner_hud._enemy_count, 3, 6)):
+			var ba: float = float(ri) * 1.18 + t * 0.25
+			var br: float = 28.0 + fmod(float(ri) * 23.0, 58.0)
+			var bp := rr_c + Vector2(cos(ba) * br, sin(ba) * br)
+			draw_line(bp + Vector2(-5.0, -5.0), bp + Vector2(5.0, 5.0), cyan_hi if ri > 0 else amb_hi, 2.0)
+			draw_line(bp + Vector2(-5.0, 5.0), bp + Vector2(5.0, -5.0), cyan_hi if ri > 0 else amb_hi, 2.0)
+		draw_circle(rr_c, 4.5, wht)
+
+		# 3. Z95_RADAR_LEFT (10..154, 254..398): Signature compact upper-left circular cyan-blue pod!
+		var rl_c := Vector2(82.0, 326.0)
+		draw_rect(Rect2(10.0, 254.0, 144.0, 144.0), cyan_bg, true)
+		_draw_ellipse_fill(rl_c, 68.0, 68.0, 32, Color(0.018, 0.080, 0.185, 1.0))
+		_draw_seg_shield_ring(rl_c, 62.0, 62.0, owner_hud._shield_f, shd_col, cyan_dim, 6.5)
+		_draw_ellipse_arc(rl_c, 44.0, 44.0, 0.0, TAU, 28, cyan, 1.6)
+		draw_line(rl_c + Vector2(-52.0, 0.0), rl_c + Vector2(52.0, 0.0), cyan_dim, 1.3)
+		draw_line(rl_c + Vector2(0.0, -52.0), rl_c + Vector2(0.0, 52.0), cyan_dim, 1.3)
+		_draw_wireframe_silhouette(rl_c, 0.56, 0.56, hull_col, cyan_hi, "xwing")
+		if owner_hud._lock_progress > 0.05:
+			_draw_ellipse_arc(rl_c, 50.0, 50.0, -PI * 0.5, -PI * 0.5 + TAU * owner_hud._lock_progress, 24, red if owner_hud._lock_progress >= 1.0 else amb_hi, 3.0)
+
+		# 4. Z95_BROW_STRIP (164..384, 254..306): Top glare-shield twin cyan digital readouts + crimson reticle!
+		_draw_screen_box(164.0, 254.0, 384.0, 306.0, Color(0.012, 0.022, 0.036), cyan_dim, cyan, 4.0)
+		draw_rect(Rect2(172.0, 259.0, 144.0, 42.0), cyan_bg, true)
+		draw_rect(Rect2(172.0, 259.0, 144.0, 42.0), cyan, false, 1.6)
+		draw_line(Vector2(172.0, 280.0), Vector2(316.0, 280.0), cyan_dim, 1.2)
+		draw_string(font, Vector2(178.0, 274.0), "SPD %03d  SHD %03d" % [spd_pct, shd_pct], HORIZONTAL_ALIGNMENT_LEFT, 134, 11, cyan_hi)
+		var z_alt: String = owner_hud._alt_text if not owner_hud._alt_text.is_empty() else "ORBITAL"
+		draw_string(font, Vector2(178.0, 294.0), "HUL %03d  %s" % [hul_pct, z_alt.left(6)], HORIZONTAL_ALIGNMENT_LEFT, 134, 11, cyan_hi)
+		# Right glowing crimson star-reticle indicator square (exact Jedi: Survivor ref!)
+		var rb := Rect2(326.0, 260.0, 48.0, 40.0)
+		var al_hot: bool = (not amsg.is_empty() and bool(al["flash"])) or owner_hud._lock_progress >= 0.85
+		draw_rect(rb, Color(0.32, 0.04, 0.03) if al_hot else Color(0.12, 0.025, 0.02), true)
+		draw_rect(rb, amb_hi if al_hot else red, false, 2.0)
+		var rc := rb.get_center()
+		draw_line(rc + Vector2(-12.0, -10.0), rc + Vector2(12.0, 10.0), amb_hi if al_hot else red, 2.2)
+		draw_line(rc + Vector2(-12.0, 10.0), rc + Vector2(12.0, -10.0), amb_hi if al_hot else red, 2.2)
+		draw_circle(rc, 4.0, wht if al_hot else red)
+
+		# 5. Z95_RIGHT_GAUGE (394..434, 238..398): Vertical segmented green-yellow-red bar gauge beside main CRT!
+		draw_rect(Rect2(394.0, 238.0, 40.0, 160.0), Color(0.016, 0.024, 0.018), true)
+		draw_rect(Rect2(394.0, 238.0, 40.0, 160.0), olive_grid, false, 1.8)
+		var g_val: float = owner_hud._heat_f if owner_hud._heat_f > 0.06 else owner_hud._speed_f
+		var g_segs: int = 12
+		var lit_g: int = clampi(roundi(g_val * float(g_segs)), 1, g_segs)
+		for gi in range(g_segs):
+			var gy: float = 384.0 - float(gi) * 12.2
+			var seg_c: Color = grn if gi < 6 else (amb_hi if gi < 9 else red)
+			if owner_hud._overheated:
+				seg_c = red
+			draw_rect(Rect2(400.0, gy, 28.0, 9.2), seg_c if gi < lit_g else Color(0.06, 0.09, 0.06), true)
+
+		# 6. Z95_SIDE_BLUE_R (164..366, 316..404): Starboard diagonal cyan-blue MFD + ability tiles!
+		_draw_screen_box(164.0, 316.0, 366.0, 404.0, cyan_bg, cyan_dim, cyan, 4.0)
+		draw_string(font, Vector2(170.0, 332.0), "Z-95 HEADHUNTER | %s" % owner_hud._fire_link.left(6), HORIZONTAL_ALIGNMENT_LEFT, 190, 11, cyan_hi)
+		_draw_ability_tiles(170.0, 338.0, 190.0, 58.0, font, 11, 4.0)
+
+		# 7. Z95_SIDE_LEFT_L (10..250, 408..502): Port console warm backlit amber keys + 3 glowing blue status rings!
+		_draw_screen_box(10.0, 408.0, 250.0, 502.0, Color(0.016, 0.018, 0.022), cyan_dim, amb, 4.0)
+		# Left 3 glowing cobalt-blue rotary status rings (signature Jedi: Survivor port wall!)
+		for bi in range(3):
+			var bc := Vector2(36.0 + float(bi) * 32.0, 440.0)
+			_draw_ellipse_arc(bc, 11.0, 11.0, 0.0, TAU, 20, cyan_hi if bi < 2 else amb_hi, 2.6)
+			draw_circle(bc, 4.0, cyan_bg)
+		# 6 warm backlit amber/orange illuminated tactile rocker squares on right!
+		var port_lbls: Array[String] = ["SHD", "ENG", "WPN", "LNK", "BST", "ALM"]
+		var port_on: Array[bool] = [owner_hud._shield_f > 0.25, owner_hud._speed_f > 0.25, not owner_hud._overheated, true, owner_hud._boosting or owner_hud._boost_f > 0.9, not amsg.is_empty()]
+		for pi in range(6):
+			var px: float = 128.0 + float(pi % 3) * 38.0
+			var py: float = 418.0 + float(pi / 3) * 38.0
+			var is_on: bool = port_on[pi]
+			var kcol: Color = (red if pi == 5 else (amb_hi if pi % 2 == 0 else amb)) if is_on else Color(0.14, 0.09, 0.05)
+			draw_rect(Rect2(px, py, 32.0, 30.0), kcol, true)
+			draw_rect(Rect2(px, py, 32.0, 30.0), Color(0.04, 0.03, 0.02), false, 1.8)
+			draw_string(font, Vector2(px, py + 20.0), port_lbls[pi], HORIZONTAL_ALIGNMENT_CENTER, 32, 10, Color(0.05, 0.03, 0.01) if is_on else amb)
+		_draw_seg_hbar(20.0, 474.0, 96.0, 14.0, 8, owner_hud._speed_f, cyan_hi, gr)
+
+		# 8. Z95_LOWER_AUX (260..502, 422..502): Lower 4x3 backlit amber/cyan keypad + weapon/boost telemetry!
+		_draw_screen_box(260.0, 422.0, 502.0, 502.0, Color(0.014, 0.018, 0.024), cyan_dim, cyan, 4.0)
+		var kp_cols: Array[Color] = [amb_hi, amb, cyan_hi, wht, amb, cyan, amb_hi, cyan_hi, red, amb_hi, cyan, wht]
+		for kr in range(3):
+			for kc in range(4):
+				var idx: int = kr * 4 + kc
+				var kx: float = 270.0 + float(kc) * 26.0
+				var ky: float = 430.0 + float(kr) * 22.0
+				draw_rect(Rect2(kx, ky, 20.0, 16.0), kp_cols[idx], true)
+				draw_rect(Rect2(kx, ky, 20.0, 16.0), Color(0.04, 0.05, 0.06), false, 1.4)
+		draw_string(font, Vector2(382.0, 444.0), "WPN %3d%%" % heat_pct, HORIZONTAL_ALIGNMENT_LEFT, 112, 11, red if owner_hud._overheated else amb_hi)
+		_draw_seg_hbar(382.0, 450.0, 108.0, 12.0, 8, owner_hud._heat_f, red if owner_hud._overheated else amb_hi, gr)
+		draw_string(font, Vector2(382.0, 478.0), "BST %3d%%" % roundi((1.0 if owner_hud._boosting else owner_hud._boost_f) * 100.0), HORIZONTAL_ALIGNMENT_LEFT, 112, 11, cyan_hi)
+		_draw_seg_hbar(382.0, 484.0, 108.0, 10.0, 8, 1.0 if owner_hud._boosting else owner_hud._boost_f, cyan_hi, gr)
 
 	# =========================================================================
 	# CUSTOM 1: cloud_car (legacy vertical fallback)

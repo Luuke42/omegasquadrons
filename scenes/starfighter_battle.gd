@@ -906,7 +906,8 @@ func _apply_theater_map_bounds(pl: PlayerStarfighter, tid_m: String, flr_y: floa
 	if pl == null:
 		return
 	if tid_m == "death_star":
-		pl.set_map_bounds(Vector3(-880.0, -4.0, -2240.0), Vector3(880.0, 680.0, 560.0), Vector3(0.0, 125.0, -900.0))
+		# Vast 6.4 km x 6.0 km playable Death Star surface sector over a 39 km curved armored moon cap!
+		pl.set_map_bounds(Vector3(-3200.0, -4.0, -4200.0), Vector3(3200.0, 2400.0, 1800.0), Vector3(0.0, 145.0, -900.0))
 	elif tid_m == "geonosis":
 		# Vast 20 km x 20 km real-world DEM combat sector (deep -205m floor clears Trippa arches; full 4800m orbit ceiling!)
 		pl.set_map_bounds(Vector3(-8400.0, -205.0, -9000.0), Vector3(8400.0, 4800.0, 7800.0), Vector3(0.0, 140.0, -600.0))
@@ -2670,24 +2671,23 @@ func _build_theater_world() -> void:
 				var ev2: Vector2 = ex_xz as Vector2
 				_vfx.spawn_explosion(Vector3(ev2.x, _sample_geonosis_canyon_y(ev2.x, ev2.y) + 2.5, ev2.y), 3.4, Color(1.0, 0.52, 0.14))
 		"death_star":
-			# Photorealistic AI Yavin Prime + Yavin IV moon render in the skybox above a sprawling ILM-lit trench canyon.
+			# Photorealistic AI Yavin Prime + Yavin IV moon render in the skybox above a vast 39km curved ILM Death Star.
 			var ds_dbl_shd: bool = not CinemaFX.is_mobile_gfx()
-			for i in range(-2, 11):
+			# Extended 6.2km Hero Meridian Trench (18 segments curving naturally over BOTH far horizons!)
+			for i in range(-4, 14):
+				var tz_seg: float = 380.0 - float(i) * 345.0
 				var tr := ShipCatalog.instantiate_glb("res://assets/og/ds_trench01.glb", 380.0, 0.0)
-				tr.position = Vector3(0.0, 56.0, 380.0 - float(i) * 345.0)
-				if ds_dbl_shd:
+				if i >= -2 and i <= 9:
+					tr.position = Vector3(0.0, 56.0, tz_seg)
+				else:
+					var cy_t: float = _ds_surface_y(0.0, tz_seg)
+					var cn_t: Vector3 = _ds_surface_normal(0.0, tz_seg)
+					tr.position = Vector3(0.0, cy_t - 60.0, tz_seg)
+					var fwd_t: Vector3 = cn_t.cross(Vector3.RIGHT).normalized()
+					tr.basis = Basis(Vector3.RIGHT, cn_t, -fwd_t).orthonormalized()
+				if ds_dbl_shd and i >= -2 and i <= 10:
 					_set_shadow_mode_recursive(tr, GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED)
 				add_child(tr)
-			for row in range(-1, 9):
-				var rz := 260.0 - float(row) * 355.0
-				for lane_x_v in [-1095.0, -730.0, -365.0, 365.0, 730.0, 1095.0]:
-					var lane_x: float = float(lane_x_v)
-					var rot_idx: int = absi((row * 3 + int(lane_x / 365.0)) % 3) + 1
-					var plate := ShipCatalog.instantiate_glb("res://assets/og/ds_trench01.glb", 380.0, float(rot_idx) * 90.0)
-					plate.position = Vector3(lane_x, 68.0, rz)
-					if ds_dbl_shd and absf(lane_x) <= 730.0:
-						_set_shadow_mode_recursive(plate, GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED)
-					add_child(plate)
 			_build_death_star_trench_greebles()
 			_build_death_star_horizon_shell()
 			# Episode IV Climax: AAA Blender 5.3 Armored Thermal Exhaust Port at Trench Terminus (Z = -2060)!
@@ -3382,63 +3382,97 @@ func _set_shadow_mode_recursive(node: Node, mode: GeometryInstance3D.ShadowCasti
 	for ch in node.get_children():
 		_set_shadow_mode_recursive(ch, mode)
 
-func _build_death_star_horizon_shell() -> void:
-	var base_mat: Material = ShipCatalog.get_ds_trench_mat()
-	var shell_mat: Material = base_mat.duplicate() as Material
-	if shell_mat is StandardMaterial3D:
-		var sm_std: StandardMaterial3D = shell_mat as StandardMaterial3D
-		sm_std.cull_mode = BaseMaterial3D.CULL_DISABLED
-		# Clean 1977 ILM / Rogue Squadron III / Order42 cool-neutral battleship steel
-		sm_std.albedo_color = Color(0.84, 0.88, 0.93)
-	elif shell_mat is ShaderMaterial:
-		var sm_sh: ShaderMaterial = shell_mat as ShaderMaterial
-		if sm_sh.shader != null:
-			var ulist: Array = sm_sh.shader.get_shader_uniform_list()
-			for u_any in ulist:
-				if u_any is Dictionary:
-					var uname: String = str((u_any as Dictionary).get("name", ""))
-					if uname == "base_tint" or uname == "albedo_tint" or uname == "hull_tint" or uname == "albedo_col":
-						sm_sh.set_shader_parameter(uname, Color(0.84, 0.88, 0.93))
+const DS_CENTER_Z := -900.0
+const DS_MOON_RADIUS := 52000.0
+const DS_FLAT_CORE_R := 560.0
 
-	# 1. Solid trench sub-floor slab sealing underside against space/void
+func _ds_surface_y(wx: float, wz: float) -> float:
+	var dx: float = wx
+	var dz: float = wz - DS_CENTER_Z
+	var r: float = sqrt(dx * dx + dz * dz)
+	var reff: float = maxf(0.0, r - DS_FLAT_CORE_R)
+	return 115.0 - (reff * reff) / (2.0 * DS_MOON_RADIUS)
+
+func _ds_surface_normal(wx: float, wz: float) -> Vector3:
+	var dx: float = wx
+	var dz: float = wz - DS_CENTER_Z
+	var r: float = sqrt(dx * dx + dz * dz)
+	if r <= DS_FLAT_CORE_R + 1.0:
+		return Vector3.UP
+	var reff: float = r - DS_FLAT_CORE_R
+	var slope: float = reff / DS_MOON_RADIUS
+	return Vector3((dx / r) * slope, 1.0, (dz / r) * slope).normalized()
+
+func _ds_normal_basis(n: Vector3, yaw_rad: float, scl: Vector3) -> Basis:
+	var ref_z: Vector3 = Vector3(sin(yaw_rad), 0.0, cos(yaw_rad))
+	var bx: Vector3 = n.cross(ref_z).normalized()
+	if bx.length_squared() < 0.001:
+		bx = Vector3.RIGHT
+	var bz: Vector3 = bx.cross(n).normalized()
+	return Basis(bx * scl.x, n * scl.y, bz * scl.z)
+
+func _build_death_star_horizon_shell() -> void:
+	# Unified ILM styrene-steel shader across BOTH trench and entire 39km curved Death Star moon (ZERO material seam!)
+	var shell_mat: Material = ShipCatalog.get_ds_trench_shader_mat()
+
+	# 1. Solid extended trench sub-floor slab sealing full 6.2km meridian canyon against space/void
 	var sub_floor := MeshInstance3D.new()
 	sub_floor.name = "DeathStarTrenchSubFloor"
 	var sf_box := BoxMesh.new()
-	sf_box.size = Vector3(170.0, 18.0, 5200.0)
+	sf_box.size = Vector3(210.0, 22.0, 6800.0)
 	sub_floor.mesh = sf_box
-	sub_floor.position = Vector3(0.0, -22.0, -900.0)
-	sub_floor.material_override = ShipCatalog.get_ds_trench_shader_mat()
+	sub_floor.position = Vector3(0.0, -24.0, -1350.0)
+	sub_floor.material_override = shell_mat
 	sub_floor.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(sub_floor)
 
-	# 2. Curved moon-sized Death Star horizon shell (48 azimuth x 12 radial rings)
-	var center_pt := Vector3(0.0, 0.0, -750.0)
-	var r_inner := 1050.0
-	var r_outer := 7600.0
-	var az_segs := 48
-	var rad_rings := 12
+	# 2. Seamless 39km Curved Moon-Scale Death Star Hull Cap (R = 52 km, outer radius = 19.5 km!)
+	#    Starts flush right beneath the hero trench rim (|x| >= 148m, tucked 1.5m under trench lip)
+	#    and curves naturally over its own geometric horizon (-3,335m drop at 19.5km -> ZERO saucer edge!).
+	var center_pt := Vector3(0.0, 0.0, DS_CENTER_Z)
+	var r_inner := 148.0
+	var r_outer := 19500.0
+	var az_segs := 96
+	var rad_rings := 28
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for ri in range(rad_rings):
 		var t0 := float(ri) / float(rad_rings)
 		var t1 := float(ri + 1) / float(rad_rings)
-		var r0 := lerpf(r_inner, r_outer, t0 * t0 * 0.55 + t0 * 0.45)
-		var r1 := lerpf(r_inner, r_outer, t1 * t1 * 0.55 + t1 * 0.45)
-		var y0 := 34.0 - pow(maxf(0.0, r0 - 950.0), 2.0) / 48000.0
-		var y1 := 34.0 - pow(maxf(0.0, r1 - 950.0), 2.0) / 48000.0
+		# Dense radial rings near the playable 150m..4500m core, smoothly widening toward 19.5km horizon
+		var r0 := lerpf(r_inner, r_outer, pow(t0, 2.25))
+		var r1 := lerpf(r_inner, r_outer, pow(t1, 2.25))
 		for ai in range(az_segs):
 			var a0 := float(ai) / float(az_segs) * TAU
 			var a1 := float(ai + 1) / float(az_segs) * TAU
-			var p00 := Vector3(center_pt.x + cos(a0) * r0, y0, center_pt.z + sin(a0) * r0)
-			var p10 := Vector3(center_pt.x + cos(a0) * r1, y1, center_pt.z + sin(a0) * r1)
-			var p01 := Vector3(center_pt.x + cos(a1) * r0, y0, center_pt.z + sin(a1) * r0)
-			var p11 := Vector3(center_pt.x + cos(a1) * r1, y1, center_pt.z + sin(a1) * r1)
-			st.set_uv(Vector2(p00.x, p00.z) * 0.01); st.add_vertex(p00)
-			st.set_uv(Vector2(p11.x, p11.z) * 0.01); st.add_vertex(p11)
-			st.set_uv(Vector2(p10.x, p10.z) * 0.01); st.add_vertex(p10)
-			st.set_uv(Vector2(p00.x, p00.z) * 0.01); st.add_vertex(p00)
-			st.set_uv(Vector2(p01.x, p01.z) * 0.01); st.add_vertex(p01)
-			st.set_uv(Vector2(p11.x, p11.z) * 0.01); st.add_vertex(p11)
+			var x00 := center_pt.x + cos(a0) * r0
+			var z00 := center_pt.z + sin(a0) * r0
+			var x10 := center_pt.x + cos(a0) * r1
+			var z10 := center_pt.z + sin(a0) * r1
+			var x01 := center_pt.x + cos(a1) * r0
+			var z01 := center_pt.z + sin(a1) * r0
+			var x11 := center_pt.x + cos(a1) * r1
+			var z11 := center_pt.z + sin(a1) * r1
+			# Notch ONLY the open central Meridian Trench corridor (|x| < 56m within trench Z span)
+			var mid_x := (x00 + x10 + x01 + x11) * 0.25
+			var mid_z := (z00 + z10 + z01 + z11) * 0.25
+			if absf(mid_x) < 62.0 and mid_z > -4250.0 and mid_z < 1850.0:
+				continue
+			# Subtle 1.8m tuck under hero ds_trench01 rim lip inside |x| < 188m prevents z-fighting while sealing gaps
+			var tuck00: float = -1.8 if (absf(x00) < 188.0 and z00 > -4250.0 and z00 < 1850.0) else 0.0
+			var tuck10: float = -1.8 if (absf(x10) < 188.0 and z10 > -4250.0 and z10 < 1850.0) else 0.0
+			var tuck01: float = -1.8 if (absf(x01) < 188.0 and z01 > -4250.0 and z01 < 1850.0) else 0.0
+			var tuck11: float = -1.8 if (absf(x11) < 188.0 and z11 > -4250.0 and z11 < 1850.0) else 0.0
+			var p00 := Vector3(x00, _ds_surface_y(x00, z00) + tuck00, z00)
+			var p10 := Vector3(x10, _ds_surface_y(x10, z10) + tuck10, z10)
+			var p01 := Vector3(x01, _ds_surface_y(x01, z01) + tuck01, z01)
+			var p11 := Vector3(x11, _ds_surface_y(x11, z11) + tuck11, z11)
+			st.set_uv(Vector2(x00, z00) * 0.01); st.add_vertex(p00)
+			st.set_uv(Vector2(x11, z11) * 0.01); st.add_vertex(p11)
+			st.set_uv(Vector2(x10, z10) * 0.01); st.add_vertex(p10)
+			st.set_uv(Vector2(x00, z00) * 0.01); st.add_vertex(p00)
+			st.set_uv(Vector2(x01, z01) * 0.01); st.add_vertex(p01)
+			st.set_uv(Vector2(x11, z11) * 0.01); st.add_vertex(p11)
 	st.generate_normals()
 	var shell_mi := MeshInstance3D.new()
 	shell_mi.name = "DeathStarHorizonCurvedShell"
@@ -3447,39 +3481,137 @@ func _build_death_star_horizon_shell() -> void:
 	shell_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(shell_mi)
 
-	# 3. 320 distant stepped surface towers curving around the horizon (1 draw call)
+	# 3. Load 4 XHigh Blender 5.3 Beveled ILM Death Star Surface Superstructure Modules (ZERO primitive cubes!)
+	var mod_meshes: Array[Mesh] = []
+	var mod_names: Array[String] = ["DS_Mod_ArmorPlateau", "DS_Mod_BunkerComplex", "DS_Mod_BastionBlock", "DS_Mod_CitadelTower"]
+	if ResourceLoader.exists("res://assets/env/ds_surface_modules_aaa.glb"):
+		var kit_scn := ResourceLoader.load("res://assets/env/ds_surface_modules_aaa.glb") as PackedScene
+		if kit_scn != null:
+			var kit_root := kit_scn.instantiate() as Node3D
+			if kit_root != null:
+				for mn in mod_names:
+					var m_node := kit_root.find_child(mn, true, false) as MeshInstance3D
+					if m_node != null and m_node.mesh != null:
+						mod_meshes.append(m_node.mesh)
+				kit_root.queue_free()
+	if mod_meshes.is_empty():
+		# Fallback to existing AAA greeble GLB if kit missing
+		if ResourceLoader.exists("res://assets/env/ds_trench_greeble_aaa.glb"):
+			var g_scn := ResourceLoader.load("res://assets/env/ds_trench_greeble_aaa.glb") as PackedScene
+			if g_scn != null:
+				var g_tmp := g_scn.instantiate() as Node3D
+				if g_tmp != null:
+					mod_meshes.append(ExtendedTheaters._bake_scene_to_array_mesh(g_tmp))
+					g_tmp.queue_free()
+	if mod_meshes.is_empty():
+		var fb_b := BoxMesh.new()
+		fb_b.size = Vector3(1.0, 1.0, 1.0)
+		mod_meshes.append(fb_b)
+
+	# 4. Seamless Concentric Curved Death Star Superstructure Carpet (r = 165m -> 13,600m!)
+	#    NO rectangular plateau cliff! NO bare cubes! Smooth organic density & height taper to the curved horizon!
+	var is_mob_ds: bool = CinemaFX.is_mobile_gfx()
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 1978
-	var t_box := BoxMesh.new()
-	t_box.size = Vector3(1.0, 1.0, 1.0)
-	var htow_xfs: Array[Transform3D] = []
-	var tries := 0
-	while htow_xfs.size() < 320 and tries < 900:
-		tries += 1
-		var ang := rng.randf_range(0.0, TAU)
-		var r := rng.randf_range(1220.0, 4600.0)
-		var tx := center_pt.x + cos(ang) * r
-		var tz := center_pt.z + sin(ang) * r
-		if absf(tx) < 180.0:
+	rng.seed = 19770525
+	var buckets: Array = []
+	for _bi in range(mod_meshes.size()):
+		buckets.append([])
+
+	# 4a. Dense Flanking Trench-Border Armor Carpet (|x| = 185..1,650m, Z = -4,000..+1,700m)
+	#     Seamlessly merges the hero ds_trench01 rims into endless multi-tiered Death Star architecture!
+	var near_step_x: float = 215.0 if is_mob_ds else 168.0
+	var near_step_z: float = 220.0 if is_mob_ds else 172.0
+	var gx: float = -1650.0
+	while gx <= 1650.0:
+		var gz: float = -3950.0
+		while gz <= 1650.0:
+			var jx: float = gx + rng.randf_range(-28.0, 28.0)
+			var jz: float = gz + rng.randf_range(-28.0, 28.0)
+			var dist_c: float = Vector2(jx, jz - DS_CENTER_Z).length()
+			# Leave open Meridian Trench corridor + 3 crisp Episode IV transverse service sub-trenches!
+			var in_main_tr: bool = absf(jx) < 192.0 and jz > -4180.0 and jz < 1650.0
+			var in_cross_tr: bool = (absf(jz + 320.0) < 42.0 or absf(jz + 1480.0) < 44.0 or absf(jz + 2820.0) < 46.0) and absf(jx) > 220.0
+			if not in_main_tr and not in_cross_tr and dist_c < 2950.0:
+				var sy: float = _ds_surface_y(jx, jz)
+				var sn: Vector3 = _ds_surface_normal(jx, jz)
+				var roll_m: float = rng.randf()
+				var m_idx: int = 0 if roll_m < 0.36 else (1 if roll_m < 0.64 else (2 if roll_m < 0.84 else 3))
+				m_idx = m_idx % mod_meshes.size()
+				var yaw_q: float = float(rng.randi_range(0, 3)) * (PI * 0.5)
+				var fp_w: float = rng.randf_range(128.0, 198.0) if m_idx != 3 else rng.randf_range(68.0, 118.0)
+				var fp_d: float = rng.randf_range(128.0, 198.0) if m_idx != 3 else rng.randf_range(68.0, 118.0)
+				var h_scl: float = rng.randf_range(26.0, 62.0) if m_idx != 3 else rng.randf_range(68.0, 138.0)
+				# Extra dramatic Polar Reactor Citadel flanking the Exhaust Port terminus (Z = -2250..-2550)
+				if jz < -2180.0 and jz > -2560.0 and absf(jx) < 520.0:
+					h_scl *= 1.38
+				var xf := Transform3D(_ds_normal_basis(sn, yaw_q, Vector3(fp_w, h_scl, fp_d)), Vector3(jx, sy - 4.0, jz))
+				(buckets[m_idx] as Array).append(xf)
+			gz += near_step_z
+		gx += near_step_x
+
+	# 4b. Concentric Outer Curved Moon Rings (r = 1,650m -> 13,600m, smooth organic radial taper!)
+	var ring_defs: Array = [
+		# [r_min, r_max, count_desktop, count_mobile, w_min, w_max, h_min, h_max, tower_prob]
+		[1550.0,  3400.0, 620, 220, 150.0, 250.0, 26.0, 74.0, 0.18],
+		[3400.0,  6600.0, 660, 250, 195.0, 340.0, 18.0, 52.0, 0.10],
+		[6600.0, 10200.0, 480, 170, 250.0, 430.0, 12.0, 34.0, 0.04],
+		[10200.0, 13800.0, 300, 100, 300.0, 500.0,  7.0, 20.0, 0.00],
+	]
+	for rd in ring_defs:
+		var r_lo: float = float(rd[0])
+		var r_hi: float = float(rd[1])
+		var cnt: int = int(rd[3]) if is_mob_ds else int(rd[2])
+		var w_lo: float = float(rd[4])
+		var w_hi: float = float(rd[5])
+		var h_lo: float = float(rd[6])
+		var h_hi: float = float(rd[7])
+		var tw_p: float = float(rd[8])
+		for _ci in range(cnt):
+			var ang: float = rng.randf_range(0.0, TAU)
+			# Area-weighted radial distribution so outer rings never thin out abruptly!
+			var u_r: float = rng.randf()
+			var r_cur: float = sqrt(lerpf(r_lo * r_lo, r_hi * r_hi, u_r))
+			var tx: float = center_pt.x + cos(ang) * r_cur
+			var tz: float = center_pt.z + sin(ang) * r_cur
+			if absf(tx) < 195.0 and tz > -4250.0 and tz < 1750.0:
+				continue
+			if absf(tx) < 1640.0 and tz > -3940.0 and tz < 1640.0:
+				continue
+			var ty: float = _ds_surface_y(tx, tz)
+			var tn: Vector3 = _ds_surface_normal(tx, tz)
+			var roll_o: float = rng.randf()
+			var m_idx: int = 3 if roll_o < tw_p else (0 if roll_o < 0.50 else (1 if roll_o < 0.78 else 2))
+			m_idx = m_idx % mod_meshes.size()
+			var yaw_q: float = float(rng.randi_range(0, 3)) * (PI * 0.5)
+			var fw: float = rng.randf_range(w_lo, w_hi)
+			var fd: float = rng.randf_range(w_lo, w_hi)
+			var fh: float = rng.randf_range(h_lo, h_hi) * (1.45 if m_idx == 3 else 1.0)
+			# Smoothly flatten near r = 12,000..13,800m so structures melt seamlessly into the curved moon limb!
+			var edge_fade: float = 1.0 - smoothstep(11500.0, 13800.0, r_cur)
+			fh = maxf(5.0, fh * edge_fade)
+			var xf := Transform3D(_ds_normal_basis(tn, yaw_q, Vector3(fw, fh, fd)), Vector3(tx, ty - 5.0, tz))
+			(buckets[m_idx] as Array).append(xf)
+
+	# Commit each module bucket as ONE GPU-instanced MultiMeshInstance3D (4 draw calls total for ~2,300 AAA structures!)
+	var mmi_names: Array[String] = ["DeathStarHorizonTowers", "DeathStarSurfaceBunkers", "DeathStarSurfaceBastions", "DeathStarSurfaceCitadels"]
+	var big_aabb := AABB(Vector3(-15000.0, -3600.0, -16000.0), Vector3(30000.0, 4200.0, 30000.0))
+	for bi in range(mod_meshes.size()):
+		var arr_xfs: Array = buckets[bi] as Array
+		if arr_xfs.is_empty():
 			continue
-		var ty := 34.0 - pow(maxf(0.0, r - 950.0), 2.0) / 48000.0
-		var w := rng.randf_range(42.0, 145.0)
-		var h := rng.randf_range(38.0, 165.0)
-		var d := rng.randf_range(42.0, 145.0)
-		htow_xfs.append(Transform3D(Basis().scaled(Vector3(w, h, d)), Vector3(tx, ty + h * 0.45, tz)))
-	var htow_mm := MultiMesh.new()
-	htow_mm.transform_format = MultiMesh.TRANSFORM_3D
-	htow_mm.mesh = t_box
-	htow_mm.instance_count = htow_xfs.size()
-	for i in range(htow_xfs.size()):
-		htow_mm.set_instance_transform(i, htow_xfs[i])
-	var htow_mmi := MultiMeshInstance3D.new()
-	htow_mmi.name = "DeathStarHorizonTowers"
-	htow_mmi.multimesh = htow_mm
-	htow_mmi.material_override = shell_mat
-	htow_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	htow_mmi.custom_aabb = AABB(Vector3(-5000.0, -500.0, -5800.0), Vector3(10000.0, 800.0, 10000.0))
-	add_child(htow_mmi)
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = mod_meshes[bi]
+		mm.instance_count = arr_xfs.size()
+		for ii in range(arr_xfs.size()):
+			mm.set_instance_transform(ii, arr_xfs[ii] as Transform3D)
+		var mmi := MultiMeshInstance3D.new()
+		mmi.name = mmi_names[bi] if bi < mmi_names.size() else ("DeathStarSurfaceKit_%d" % bi)
+		mmi.multimesh = mm
+		mmi.material_override = shell_mat
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if is_mob_ds else (GeometryInstance3D.SHADOW_CASTING_SETTING_ON if bi == 3 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+		mmi.custom_aabb = big_aabb
+		add_child(mmi)
 
 func _build_death_star_trench_greebles() -> void:
 	var trench_mat: Material = ShipCatalog.get_ds_trench_shader_mat()
@@ -3585,18 +3717,21 @@ func _build_death_star_trench_greebles() -> void:
 		var px := side * rng.randf_range(68.0, 118.0)
 		var pz := 390.0 - float(i) * 136.0 + rng.randf_range(-18.0, 18.0)
 		tower_specs.append({"pos": Vector3(px, 128.0, pz), "h": 34.0, "yaw": -90.0 * side, "shadow": not is_mob_ds})
-	# 6 outer surface deck towers across flanking Death Star plateaus
+	# 16 outer surface deck XX-9 towers spanning the expanded curved Death Star plains
 	var outer_pts: Array = [
-		Vector3(-240.0, 136.0, 140.0),
-		Vector3(265.0, 136.0, 40.0),
-		Vector3(-340.0, 136.0, -480.0),
-		Vector3(380.0, 136.0, -680.0),
-		Vector3(-280.0, 136.0, -1240.0),
-		Vector3(310.0, 136.0, -1480.0),
+		Vector2(-240.0, 140.0), Vector2(265.0, 40.0),
+		Vector2(-340.0, -480.0), Vector2(380.0, -680.0),
+		Vector2(-280.0, -1240.0), Vector2(310.0, -1480.0),
+		Vector2(-680.0, 520.0), Vector2(720.0, 380.0),
+		Vector2(-920.0, -240.0), Vector2(960.0, -520.0),
+		Vector2(-1280.0, -1120.0), Vector2(1340.0, -1380.0),
+		Vector2(-860.0, -2080.0), Vector2(910.0, -2260.0),
+		Vector2(-1560.0, -2420.0), Vector2(1620.0, -2640.0),
 	]
 	for oi in range(outer_pts.size()):
-		var op: Vector3 = outer_pts[oi] as Vector3
-		tower_specs.append({"pos": op, "h": 38.0, "yaw": 18.0 if op.x < 0.0 else -18.0, "shadow": false})
+		var op2: Vector2 = outer_pts[oi] as Vector2
+		var oy_s: float = _ds_surface_y(op2.x, op2.y) + 18.0
+		tower_specs.append({"pos": Vector3(op2.x, oy_s, op2.y), "h": 42.0, "yaw": 18.0 if op2.x < 0.0 else -18.0, "shadow": false})
 	# 6 lower trench defense batteries (inner shelves at |x|=42, leaving central lane |x|<32 clean)
 	for i in range(6):
 		var side := -1.0 if (i % 2 == 0) else 1.0

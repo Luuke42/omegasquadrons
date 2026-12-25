@@ -1423,7 +1423,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 
 	# 17. v0.10.0 / v0.11.0 / v0.17.0 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.25.6\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.25.7\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -3054,7 +3054,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	if upd30 != null and upd30.get_script() is GDScript:
 		upd_fb30 = str((upd30.get_script() as GDScript).get_script_constant_map().get("FALLBACK_VERSION", ""))
 	var th30: Array = cat.get("THEATERS")
-	if str(st.get("app_version")) != "0.25.6" or upd_fb30 != "0.25.6" or all_ships.size() != 82 or th30.size() != 26 or ost_count != 15:
+	if str(st.get("app_version")) != "0.25.7" or upd_fb30 != "0.25.7" or all_ships.size() != 82 or th30.size() != 26 or ost_count != 15:
 		push_error("SELFTEST: v0190 release integrity mismatch (app_ver=%s upd_fb=%s ships=%d theaters=%d classical=%d)" % [
 			str(st.get("app_version")), upd_fb30, all_ships.size(), th30.size(), ost_count
 		])
@@ -4316,12 +4316,12 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		if sp_ds348.z >= bmax_ds348.z or sp_ds348.z <= bmin_ds348.z or absf(sp_ds348.x) >= bmax_ds348.x:
 			push_error("SELFTEST: v0175 death_star spawn %s outside bounds [%s..%s]" % [str(sp_ds348), str(bmin_ds348), str(bmax_ds348)])
 			ok = false
-		pds348.global_position = Vector3(960.0, 120.0, -700.0)
+		pds348.global_position = Vector3(bmax_ds348.x + 80.0, 120.0, -700.0)
 		pds348.rotation_degrees = Vector3(0.0, -90.0, 0.0)
 		for _ti in range(25):
 			pds348.call("_apply_map_boundary_turnback", 0.033)
 		var turn_fwd348: Vector3 = -pds348.global_transform.basis.z
-		if float(pds348.get("_map_turnback_t")) <= 0.0 or turn_fwd348.x >= 0.0 or pds348.global_position.x > 1095.0:
+		if float(pds348.get("_map_turnback_t")) <= 0.0 or turn_fwd348.x >= 0.0 or pds348.global_position.x > bmax_ds348.x + 215.0:
 			push_error("SELFTEST: v0175 death_star map-edge turnaround failed (t=%.2f fwd=%s pos=%s)" % [float(pds348.get("_map_turnback_t")), str(turn_fwd348), str(pds348.global_position)])
 			ok = false
 		# Verify swapped mobile touch layout: FIRE left, BOOST/CAM/LINK/WINGS right
@@ -7069,7 +7069,71 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		push_error("SELFTEST: v0256 cockpit glass shader missing bidirectional atmospheric uniforms")
 		ok = false
 
-	print("SELFTEST_STATUS: ok=%s (67/67, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=26, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, v0234FiresprayLiveriesAtAt20DegSideGunsExegolAllEraHDTheaterCards, v0235FourAAACockpitsDelta7FiresprayUWingArc170, v0236DynamicBlasterBoltIllumination, v0237HangarLaunchFadeToBlack, v0237SmoothHitReaction, v0240AllMapsAndAsteroidsGeonosisAAA, v0241Cloudflare2ServerMPAndILMOrbitalKit, v0242AAAPorvidenceAndCisMissileFrigate, v0243N1SnowspeederCockpitsBuzzDroidsAndCinematicAI, v0244Eta2PitchExteriorBuzzAndIonDisable, v0245SpaceVacuumLightingAndDeathStarTrench, v0247PerWorldStarWars3DFilmLUTs, v0248CloudCarAAAExteriorAndKennerNativeCockpit, v0249EraFactionStarWarsCockpitUIAndXHighCloudCar, v0250BiggerBuzzDroidsDarkEta2AndCockpitShadows, v0251AsymmetricCockpitLaserOrigins, v0252CockpitGlassReflectionsScratchesAndDamage, v0253GhostAAACockpitAndNativeHUD, v0254FourXHighCockpitsPbrAndRealExteriorShells, v0255BWingAndGauntletXHighCockpits, v0256BidirectionalPlanetSpaceTransition, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	# 68. v0.25.7: XHigh AAA Z-95 Headhunter Cockpit (Jedi: Survivor ref) + z95_native HUD + Real z-95.glb Exterior Shell
+	var sp68: Dictionary = cat.call("get_cockpit_spec", "z95") as Dictionary
+	if str(sp68.get("glb", "")) != "res://assets/fotg/cockpits/z95.glb" or not ResourceLoader.exists("res://assets/fotg/cockpits/z95.glb"):
+		push_error("SELFTEST: v0257 z95 cockpit GLB invalid or missing: %s" % str(sp68.get("glb", "")))
+		ok = false
+	else:
+		var ck68: Node3D = cat.call("instantiate_cockpit", "z95") as Node3D
+		if ck68 == null:
+			push_error("SELFTEST: v0257 instantiate_cockpit('z95') returned null")
+			ok = false
+		else:
+			var has_gl68: bool = ck68.find_child("Z95_CanopyGlass", true, false) != null
+			var has_hd68: bool = ck68.find_child("Z95_Console_HUD", true, false) != null
+			var gm68: Variant = ck68.get_meta("cockpit_glass_mats") if ck68.has_meta("cockpit_glass_mats") else []
+			if not has_gl68 or not has_hd68 or not (gm68 is Array) or (gm68 as Array).is_empty():
+				push_error("SELFTEST: v0257 z95 missing Z95_CanopyGlass/Z95_Console_HUD (gl=%s hd=%s)" % [str(has_gl68), str(has_hd68)])
+				ok = false
+			var hud68: Node3D = hud_scr63.new() as Node3D
+			ck68.add_child(hud68)
+			hud68.call("setup", "z95", ck68, sp68)
+			if str(hud68.get("_mode")) != "z95_native":
+				push_error("SELFTEST: v0257 z95 native HUD mismatch (got=%s exp=z95_native)" % str(hud68.get("_mode")))
+				ok = false
+			ck68.free()
+		var ext68: Node3D = cat.call("instantiate_cockpit_exterior_shell", "z95") as Node3D
+		if ext68 == null:
+			push_error("SELFTEST: v0257 instantiate_cockpit_exterior_shell('z95') returned null")
+			ok = false
+		else:
+			ext68.free()
+
+	# 69. v0.25.7: Seamless 39km Curved Death Star Moon Surface + AAA Kit Modules + Expanded Playable Bounds
+	if not ResourceLoader.exists("res://assets/env/ds_surface_modules_aaa.glb"):
+		push_error("SELFTEST: v0257 missing assets/env/ds_surface_modules_aaa.glb")
+		ok = false
+	st.set("selected_era", "gcw")
+	st.set("selected_map_id", "death_star")
+	st.set("selected_ship_id", "xwing")
+	st.set("selected_faction", "alliance")
+	st.set("arriving_from_hyperspace", false)
+	var b69 := (ResourceLoader.load("res://scenes/starfighter_battle.tscn") as PackedScene).instantiate() as Node3D
+	root.add_child(b69)
+	await process_frame
+	await process_frame
+	var pl69 := b69.get("_player") as Node3D
+	var sh69 := b69.find_child("DeathStarHorizonCurvedShell", true, false) as MeshInstance3D
+	var tw69 := b69.find_child("DeathStarHorizonTowers", true, false) as MultiMeshInstance3D
+	if pl69 == null or sh69 == null or tw69 == null:
+		push_error("SELFTEST: v0257 death_star missing player/shell/towers")
+		ok = false
+	else:
+		var bmax69: Vector3 = pl69.get("_map_bounds_max") as Vector3
+		if bmax69.x < 3000.0 or bmax69.y < 2000.0:
+			push_error("SELFTEST: v0257 death_star playable bounds too small: %s" % str(bmax69))
+			ok = false
+		if not (sh69.material_override is ShaderMaterial):
+			push_error("SELFTEST: v0257 DeathStarHorizonCurvedShell must use unified ds_trench_hull ShaderMaterial")
+			ok = false
+		if tw69.multimesh == null or tw69.multimesh.mesh is BoxMesh or tw69.multimesh.instance_count < 120:
+			push_error("SELFTEST: v0257 DeathStarHorizonTowers must use AAA non-BoxMesh kit (count=%d)" % (tw69.multimesh.instance_count if tw69.multimesh != null else 0))
+			ok = false
+	b69.free()
+	await process_frame
+
+	print("SELFTEST_STATUS: ok=%s (69/69, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=26, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, v0234FiresprayLiveriesAtAt20DegSideGunsExegolAllEraHDTheaterCards, v0235FourAAACockpitsDelta7FiresprayUWingArc170, v0236DynamicBlasterBoltIllumination, v0237HangarLaunchFadeToBlack, v0237SmoothHitReaction, v0240AllMapsAndAsteroidsGeonosisAAA, v0241Cloudflare2ServerMPAndILMOrbitalKit, v0242AAAPorvidenceAndCisMissileFrigate, v0243N1SnowspeederCockpitsBuzzDroidsAndCinematicAI, v0244Eta2PitchExteriorBuzzAndIonDisable, v0245SpaceVacuumLightingAndDeathStarTrench, v0247PerWorldStarWars3DFilmLUTs, v0248CloudCarAAAExteriorAndKennerNativeCockpit, v0249EraFactionStarWarsCockpitUIAndXHighCloudCar, v0250BiggerBuzzDroidsDarkEta2AndCockpitShadows, v0251AsymmetricCockpitLaserOrigins, v0252CockpitGlassReflectionsScratchesAndDamage, v0253GhostAAACockpitAndNativeHUD, v0254FourXHighCockpitsPbrAndRealExteriorShells, v0255BWingAndGauntletXHighCockpits, v0256BidirectionalPlanetSpaceTransition, v0257Z95HeadhunterXHighCockpit, v0257DeathStarSeamlessMoonScale, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:
