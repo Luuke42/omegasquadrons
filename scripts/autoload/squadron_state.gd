@@ -1,7 +1,7 @@
 extends Node
 
 # Persistent state, flight settings, 2-player splitscreen config & multiplayer room context
-# for Omega Squadrons (v0.25.11). Strictly 7-bit ASCII.
+# for Omega Squadrons (v0.25.12). Strictly 7-bit ASCII.
 
 signal active_input_mode_changed(new_mode: String)
 signal mobile_settings_changed()
@@ -27,7 +27,7 @@ const REAL_CONTROLLER_TOKENS: Array[String] = [
 	"nintendo",
 ]
 
-var app_version: String = "0.25.11"
+var app_version: String = "0.25.12"
 var music_muted: bool = false
 var fullscreen_enabled: bool = true
 var mobile_preview_enabled: bool = false
@@ -64,6 +64,7 @@ var invert_flight_y: bool = true
 var mouse_sensitivity: float = 1.0
 var auto_level_roll: bool = true
 var default_cam_mode: int = 0 # 0 = CHASE, 1 = CLOSE, 2 = COCKPIT 3D
+var dpad_mode: String = "look" # "look" = 4-way look-around (default), "power" = Squadrons power management
 
 # Persistent 2-Player Local Splitscreen settings
 var splitscreen_enabled: bool = false
@@ -546,6 +547,8 @@ func load_settings() -> void:
 	mouse_sensitivity = clampf(float(cfg.get_value("flight", "mouse_sensitivity", 1.0)), 0.3, 2.5)
 	auto_level_roll = bool(cfg.get_value("flight", "auto_level_roll", true))
 	default_cam_mode = clampi(int(cfg.get_value("flight", "default_cam_mode", 0)), 0, 2)
+	var dpm := str(cfg.get_value("flight", "dpad_mode", "look"))
+	dpad_mode = dpm if (dpm == "look" or dpm == "power") else "look"
 	splitscreen_enabled = bool(cfg.get_value("splitscreen", "enabled", false))
 	if OS.has_feature("android") or OS.has_feature("ios"):
 		splitscreen_enabled = false
@@ -590,6 +593,7 @@ func save_settings() -> void:
 	cfg.set_value("flight", "mouse_sensitivity", mouse_sensitivity)
 	cfg.set_value("flight", "auto_level_roll", auto_level_roll)
 	cfg.set_value("flight", "default_cam_mode", default_cam_mode)
+	cfg.set_value("flight", "dpad_mode", dpad_mode)
 	cfg.set_value("splitscreen", "enabled", splitscreen_enabled)
 	cfg.set_value("splitscreen", "layout", splitscreen_layout)
 	cfg.set_value("splitscreen", "mode", splitscreen_mode)
@@ -621,6 +625,14 @@ func set_music_muted(muted: bool, save: bool = true) -> void:
 	music_muted_changed.emit(music_muted)
 	if save:
 		save_settings()
+
+func toggle_dpad_mode() -> String:
+	dpad_mode = "power" if dpad_mode == "look" else "look"
+	save_settings()
+	return dpad_mode
+
+func get_dpad_mode_label() -> String:
+	return "POWER MGMT" if dpad_mode == "power" else "LOOK AROUND"
 
 func toggle_music_muted() -> bool:
 	set_music_muted(not music_muted, true)

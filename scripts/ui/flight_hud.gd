@@ -102,6 +102,7 @@ var _pause_sens_lbl: Label
 var _pause_auto_btn: Button
 var _pause_auto_aim_btn: Button = null
 var _pause_cam_btn: Button
+var _pause_dpad_mode_btn: Button = null
 var _pause_music_btn: Button = null
 var _pause_fullscreen_btn: Button
 var _pause_next_btn: Button
@@ -575,6 +576,22 @@ func _build_pause_overlay() -> void:
 	)
 	vb.add_child(_pause_cam_btn)
 
+	_pause_dpad_mode_btn = Button.new()
+	_pause_dpad_mode_btn.text = "D-PAD: LOOK AROUND"
+	_pause_dpad_mode_btn.custom_minimum_size = Vector2(0, 40 if is_mob_p else 36)
+	if is_mob_p:
+		_pause_dpad_mode_btn.add_theme_font_size_override("font_size", 13)
+		_pause_dpad_mode_btn.clip_text = true
+	_pause_dpad_mode_btn.focus_mode = Control.FOCUS_ALL
+	_pause_dpad_mode_btn.pressed.connect(func():
+		FlightAudio.play_sfx("ui_click", -10.0)
+		if SquadronState.has_method("toggle_dpad_mode"):
+			SquadronState.toggle_dpad_mode()
+		_refresh_pause_labels()
+		settings_changed.emit()
+	)
+	vb.add_child(_pause_dpad_mode_btn)
+
 	_pause_music_btn = Button.new()
 	_pause_music_btn.text = "MUSIC [M]: ON"
 	_pause_music_btn.custom_minimum_size = Vector2(0, 40 if is_mob_p else 36)
@@ -784,7 +801,7 @@ func _build_pause_overlay() -> void:
 	_pause_mobile_box.add_child(_pause_mobile_ui_btn)
 
 	var hint := Label.new()
-	hint.text = "KBM: Mouse=Aim | W/S=Throttle | A/D=Roll | Shift=Boost/Drift | Q/R/E=Skills | C=Cam | U=Link | F=Wings | L=Lights\nPAD: L3=Boost/Drift | L1/R1=Skills | Tri/Y=Lights | Cir/B=FireMode | Sqr/X=Wings/Land | X/A=HUD | Sel=Cam | D-Pad=Look | R3=FreeLook"
+	hint.text = "KBM: Mouse=Aim | W/S=Throttle | A/D=Roll | Shift=Boost/Drift | X/F1-F4=Power | Q/R/E=Skills | C=Cam | U=Link | F=Wings | L=Lights\nPAD: L3=Boost/Drift | L1/R1=Skills | X/A=Power (Hold=HUD) | Tri/Y=Lights | Cir/B=FireMode | Sqr/X=Wings/Land | Sel=Cam | D-Pad=Look/Power | R3=Look"
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint.add_theme_font_size_override("font_size", 12 if is_mob_p else 10)
@@ -905,6 +922,9 @@ func _refresh_pause_labels() -> void:
 		_pause_split_layout_btn.text = "SPLIT: HORIZONTAL (TOP/BOT)" if SquadronState.splitscreen_layout == "horizontal" else "SPLIT: VERTICAL (LEFT/RIGHT)"
 	if _pause_cam_btn != null:
 		_pause_cam_btn.text = "VIEW [C/SEL]: " + SquadronState.get_cam_mode_label(SquadronState.default_cam_mode) + "  (FAR/NEAR/COCKPIT)"
+	if _pause_dpad_mode_btn != null:
+		var dp_lbl: String = SquadronState.get_dpad_mode_label() if SquadronState.has_method("get_dpad_mode_label") else "LOOK AROUND"
+		_pause_dpad_mode_btn.text = "D-PAD: " + dp_lbl + ("  (UP=ENG L=WPN R=SHD DN=BAL)" if SquadronState.dpad_mode == "power" else "  (4-WAY LOOK AROUND)")
 	if _pause_p1_ctrl_btn != null:
 		_pause_p1_ctrl_btn.text = "P1: " + SquadronState.get_input_device_label(SquadronState.p1_input_device, true)
 	if _pause_p2_ctrl_btn != null:
@@ -925,7 +945,7 @@ func _refresh_pause_labels() -> void:
 		if SquadronState.is_mobile_platform():
 			_pause_hint_lbl.text = "Left Stick=Throttle+Roll | Right Stick=Aim | Top Buttons=Fire & Skills\nConnect Bluetooth/USB Gamepad to Auto-Switch"
 		else:
-			_pause_hint_lbl.text = "KBM: Mouse=Aim | W/S=Throttle | A/D=Roll | Shift=Boost/Drift | Q/R/E=Skills | C=Cam | U=Link | F=Wings | L=Lights\nPAD: L3=Boost/Drift | L1/R1=Skills | Tri/Y=Lights | Cir/B=FireMode | Sqr/X=Wings/Land | X/A=HUD | Sel=Cam | D-Pad=Look | R3=FreeLook"
+			_pause_hint_lbl.text = "KBM: Mouse=Aim | W/S=Throttle | A/D=Roll | Shift=Boost/Drift | X/F1-F4=Power | Q/R/E=Skills | C=Cam | U=Link | F=Wings | L=Lights\nPAD: L3=Boost/Drift | L1/R1=Skills | X/A=Power (Hold=HUD) | Tri/Y=Lights | Cir/B=FireMode | Sqr/X=Wings/Land | Sel=Cam | D-Pad=Look/Power | R3=Look"
 
 func set_input_hint_mode(mode: String) -> void:
 	_input_hint_mode = mode
@@ -2650,15 +2670,64 @@ class _Order42Canvas extends Control:
 			var pw := (84.0 if is_mob_hud else 72.0) if show_wing_icon else (64.0 if is_mob_hud else 56.0)
 			var ph := 22.0 if is_mob_hud else 20.0
 			var pill_y := (h - (30.0 if is_mob_hud else 26.0)) if hud._input_hint_mode == "touch" else (bst_y - ph - 5.0)
-			draw_rect(Rect2(cx - pw * 0.5, pill_y, pw, ph), SwUiTheme.BG_MATTE, true)
-			draw_rect(Rect2(cx - pw * 0.5, pill_y + ph - 1.5, pw, 1.5), SwUiTheme.AMBER_ACCENT, true)
+			var has_pwr_w: bool = (hud._player != null and is_instance_valid(hud._player) and hud._player.has_method("get_power_pips"))
+			var pwr_w: float = (154.0 if is_mob_hud else 142.0) if has_pwr_w else 0.0
+			var gap_p: float = 8.0 if has_pwr_w else 0.0
+			var total_pw: float = pw + gap_p + pwr_w
+			var link_x0: float = cx - total_pw * 0.5
+			var link_cx: float = link_x0 + pw * 0.5
+			draw_rect(Rect2(link_x0, pill_y, pw, ph), SwUiTheme.BG_MATTE, true)
+			draw_rect(Rect2(link_x0, pill_y + ph - 1.5, pw, 1.5), SwUiTheme.AMBER_ACCENT, true)
 			if show_wing_icon:
-				_HudIcons.draw_hud_icon(self, "link", Vector2(cx - pw * 0.24, pill_y + ph * 0.48), 7.5 if is_mob_hud else 6.8, SwUiTheme.AMBER_SOFT, link_state)
-				draw_line(Vector2(cx, pill_y + 4.0), Vector2(cx, pill_y + ph - 5.0), Color(1.0, 1.0, 1.0, 0.20), 1.0)
+				_HudIcons.draw_hud_icon(self, "link", Vector2(link_cx - pw * 0.24, pill_y + ph * 0.48), 7.5 if is_mob_hud else 6.8, SwUiTheme.AMBER_SOFT, link_state)
+				draw_line(Vector2(link_cx, pill_y + 4.0), Vector2(link_cx, pill_y + ph - 5.0), Color(1.0, 1.0, 1.0, 0.20), 1.0)
 				var wf_st: int = 1 if (hud._player != null and is_instance_valid(hud._player) and bool(hud._player.get("_wings_folded"))) else 0
-				_HudIcons.draw_hud_icon(self, "wings", Vector2(cx + pw * 0.24, pill_y + ph * 0.48), 7.2 if is_mob_hud else 6.5, SwUiTheme.AMBER_SOFT, wf_st)
+				_HudIcons.draw_hud_icon(self, "wings", Vector2(link_cx + pw * 0.24, pill_y + ph * 0.48), 7.2 if is_mob_hud else 6.5, SwUiTheme.AMBER_SOFT, wf_st)
 			else:
-				_HudIcons.draw_hud_icon(self, "link", Vector2(cx, pill_y + ph * 0.48), 7.8 if is_mob_hud else 7.0, SwUiTheme.AMBER_SOFT, link_state)
+				_HudIcons.draw_hud_icon(self, "link", Vector2(link_cx, pill_y + ph * 0.48), 7.8 if is_mob_hud else 7.0, SwUiTheme.AMBER_SOFT, link_state)
+			if has_pwr_w:
+				# Squadrons 3-System Power Distribution Widget (WPN / ENG / SHD) paired cleanly beside Fire-Link pill
+				var pwr_x0: float = link_x0 + pw + gap_p
+				var pips_d: Dictionary = hud._player.call("get_power_pips") as Dictionary
+				var pm: int = int(pips_d.get("mode", 0))
+				var p_has_shd: bool = bool(pips_d.get("has_shd", true))
+				var p_acc: Color = Color(0.76, 0.96, 1.0) if pm == 1 else (Color(1.0, 0.42, 0.26) if pm == 2 else (Color(0.30, 0.84, 1.0) if pm == 3 else SwUiTheme.AMBER_ACCENT))
+				draw_rect(Rect2(pwr_x0, pill_y, pwr_w, ph), SwUiTheme.BG_MATTE, true)
+				draw_rect(Rect2(pwr_x0, pill_y + ph - 1.5, pwr_w, 1.5), p_acc, true)
+				var p_key: String = ("DPAD" if SquadronState.dpad_mode == "power" else "A") if hud._input_hint_mode.begins_with("pad") else ("X" if hud._input_hint_mode == "kbm" else "X/A")
+				var pk_w: float = 28.0 if p_key.length() > 3 else 22.0
+				draw_string(font, Vector2(pwr_x0 + 2.0, pill_y + ph - 5.5), p_key, HORIZONTAL_ALIGNMENT_CENTER, int(pk_w), 7 + (1 if is_mob_hud else 0), SwUiTheme.AUREBESH_SAND)
+				draw_line(Vector2(pwr_x0 + pk_w + 2.0, pill_y + 4.0), Vector2(pwr_x0 + pk_w + 2.0, pill_y + ph - 5.0), Color(1.0, 1.0, 1.0, 0.18), 1.0)
+				var ch_defs: Array = [
+					["W", int(pips_d.get("wpn", 4)), Color(1.0, 0.36, 0.24), pm == 2, true],
+					["E", int(pips_d.get("eng", 4)), Color(0.84, 0.98, 1.0), pm == 1, true],
+					["S", int(pips_d.get("shd", 4)), Color(0.28, 0.84, 1.0), pm == 3, p_has_shd],
+				]
+				var ch_area_x: float = pwr_x0 + pk_w + 6.0
+				var ch_area_w: float = pwr_w - pk_w - 10.0
+				var ch_slot_w: float = ch_area_w / 3.0
+				for ci in range(3):
+					var ch: Array = ch_defs[ci] as Array
+					var ch_x: float = ch_area_x + float(ci) * ch_slot_w
+					var ch_lbl: String = str(ch[0])
+					var ch_val: int = int(ch[1])
+					var ch_col: Color = ch[2] as Color
+					var ch_hi: bool = bool(ch[3])
+					var ch_en: bool = bool(ch[4])
+					draw_string(font, Vector2(ch_x, pill_y + ph - 5.5), ch_lbl, HORIZONTAL_ALIGNMENT_LEFT, 10, 8 + (1 if is_mob_hud else 0), (ch_col if ch_hi else SwUiTheme.HOLO_WHITE) if ch_en else Color(0.36, 0.40, 0.46, 0.72))
+					var bar_x0: float = ch_x + 10.0
+					var bar_w_tot: float = maxf(16.0, ch_slot_w - 13.0)
+					var pip_cnt: int = 4
+					var pip_gap: float = 1.5
+					var pip_w: float = (bar_w_tot - pip_gap * float(pip_cnt - 1)) / float(pip_cnt)
+					var lit_pips: int = clampi(int(roundf(float(ch_val) * 0.5)), 0, pip_cnt) if ch_en else 0
+					var pip_h: float = 7.0 if is_mob_hud else 6.0
+					var pip_y: float = pill_y + (ph - pip_h) * 0.5 - 1.0
+					for pi in range(pip_cnt):
+						var px_i: float = bar_x0 + float(pi) * (pip_w + pip_gap)
+						var is_lit: bool = pi < lit_pips
+						var pc: Color = (ch_col if ch_hi else Color(ch_col.r, ch_col.g, ch_col.b, 0.80)) if is_lit else Color(1.0, 1.0, 1.0, 0.10 if ch_en else 0.04)
+						draw_rect(Rect2(px_i, pip_y, pip_w, pip_h), pc, true)
 			if hud._input_hint_mode != "touch":
 				# Universal Squadrons Boost / Drift Capacitor Gauge directly above ability tiles
 				var row_w: float = float(n_ab) * tw + float(n_ab - 1) * gap_ab

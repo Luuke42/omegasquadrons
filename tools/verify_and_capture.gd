@@ -1423,7 +1423,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 
 	# 17. v0.10.0 / v0.11.0 / v0.17.0 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.25.11\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.25.12\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -3054,7 +3054,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	if upd30 != null and upd30.get_script() is GDScript:
 		upd_fb30 = str((upd30.get_script() as GDScript).get_script_constant_map().get("FALLBACK_VERSION", ""))
 	var th30: Array = cat.get("THEATERS")
-	if str(st.get("app_version")) != "0.25.11" or upd_fb30 != "0.25.11" or all_ships.size() != 82 or th30.size() != 26 or ost_count != 15:
+	if str(st.get("app_version")) != "0.25.12" or upd_fb30 != "0.25.12" or all_ships.size() != 82 or th30.size() != 26 or ost_count != 15:
 		push_error("SELFTEST: v0190 release integrity mismatch (app_ver=%s upd_fb=%s ships=%d theaters=%d classical=%d)" % [
 			str(st.get("app_version")), upd_fb30, all_ships.size(), th30.size(), ost_count
 		])
@@ -7352,7 +7352,76 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	b72.free()
 	await process_frame
 
-	print("SELFTEST_STATUS: ok=%s (72/72, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=26, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, v0234FiresprayLiveriesAtAt20DegSideGunsExegolAllEraHDTheaterCards, v0235FourAAACockpitsDelta7FiresprayUWingArc170, v0236DynamicBlasterBoltIllumination, v0237HangarLaunchFadeToBlack, v0237SmoothHitReaction, v0240AllMapsAndAsteroidsGeonosisAAA, v0241Cloudflare2ServerMPAndILMOrbitalKit, v0242AAAPorvidenceAndCisMissileFrigate, v0243N1SnowspeederCockpitsBuzzDroidsAndCinematicAI, v0244Eta2PitchExteriorBuzzAndIonDisable, v0245SpaceVacuumLightingAndDeathStarTrench, v0247PerWorldStarWars3DFilmLUTs, v0248CloudCarAAAExteriorAndKennerNativeCockpit, v0249EraFactionStarWarsCockpitUIAndXHighCloudCar, v0250BiggerBuzzDroidsDarkEta2AndCockpitShadows, v0251AsymmetricCockpitLaserOrigins, v0252CockpitGlassReflectionsScratchesAndDamage, v0253GhostAAACockpitAndNativeHUD, v0254FourXHighCockpitsPbrAndRealExteriorShells, v0255BWingAndGauntletXHighCockpits, v0256BidirectionalPlanetSpaceTransition, v0257Z95HeadhunterXHighCockpit, v0257DeathStarSeamlessMoonScale, v0258ElevenPointXHighWave, v0259GamepadRemapAndDpadLook, v02511SquadronsL3BoostDriftAnd23Abilities, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	# 73. v0.25.12: Squadrons 3-System Power Management (ENGINES / WEAPONS / SHIELDS / BALANCED) + D-Pad Mode Toggle
+	st.set("selected_era", "gcw")
+	st.set("selected_map_id", "scarif")
+	st.set("selected_ship_id", "xwing")
+	st.set("selected_faction", "alliance")
+	st.set("arriving_from_hyperspace", false)
+	var prev_dp73: String = str(st.get("dpad_mode"))
+	var b73 := (ResourceLoader.load("res://scenes/starfighter_battle.tscn") as PackedScene).instantiate() as Node3D
+	root.add_child(b73)
+	await process_frame
+	await process_frame
+	var pl73 := b73.get("_player") as Node3D
+	var hud73: Node = b73.get("_hud") as Node
+	if pl73 == null or hud73 == null:
+		push_error("SELFTEST: v02512 missing player or hud")
+		ok = false
+	else:
+		if not bool(pl73.call("has_shield_power_channel")) or int(pl73.call("get_power_mode")) != 0:
+			push_error("SELFTEST: v02512 X-Wing should start BALANCED with shield channel enabled")
+			ok = false
+		# Cycle through BALANCED -> ENGINES -> WEAPONS -> SHIELDS -> BALANCED
+		pl73.call("cycle_power_mode")
+		if int(pl73.call("get_power_mode")) != 1 or float(pl73.call("get_power_speed_mul")) < 1.14 or float(pl73.call("get_power_boost_recharge_mul")) < 1.95:
+			push_error("SELFTEST: v02512 ENGINES power mode multipliers invalid")
+			ok = false
+		pl73.call("cycle_power_mode")
+		if int(pl73.call("get_power_mode")) != 2 or float(pl73.call("get_power_weapon_dmg_mul")) < 1.24 or float(pl73.call("get_power_weapon_cool_mul")) < 1.65:
+			push_error("SELFTEST: v02512 WEAPONS power mode multipliers invalid")
+			ok = false
+		pl73.call("cycle_power_mode")
+		if int(pl73.call("get_power_mode")) != 3 or float(pl73.call("get_power_shield_regen_rate")) < 28.0 or float(pl73.call("get_power_shield_cap_mul")) < 1.15 or float(pl73.call("get_power_shield_dmg_mul")) > 0.86:
+			push_error("SELFTEST: v02512 SHIELDS power mode multipliers invalid")
+			ok = false
+		pl73.call("cycle_power_mode")
+		if int(pl73.call("get_power_mode")) != 0:
+			push_error("SELFTEST: v02512 X-Wing 4th cycle should return to BALANCED")
+			ok = false
+		# Shieldless TIE/ln Fighter shunts cleanly between BALANCED / ENGINES / WEAPONS (no Shields mode)
+		pl73.call("respawn_as_ship", "tie_fighter")
+		if bool(pl73.call("has_shield_power_channel")):
+			push_error("SELFTEST: v02512 TIE/ln Fighter should use 2-channel Engine/Weapon power shunt")
+			ok = false
+		pl73.call("set_power_mode", 3, true)
+		if int(pl73.call("get_power_mode")) != 0:
+			push_error("SELFTEST: v02512 Shieldless TIE should reject SHIELDS power mode")
+			ok = false
+		pl73.call("cycle_power_mode")
+		var m_tie_1: int = int(pl73.call("get_power_mode"))
+		pl73.call("cycle_power_mode")
+		var m_tie_2: int = int(pl73.call("get_power_mode"))
+		pl73.call("cycle_power_mode")
+		var m_tie_3: int = int(pl73.call("get_power_mode"))
+		if m_tie_1 != 1 or m_tie_2 != 2 or m_tie_3 != 0:
+			push_error("SELFTEST: v02512 Shieldless TIE cycle expected 1->2->0, got %d->%d->%d" % [m_tie_1, m_tie_2, m_tie_3])
+			ok = false
+		# Pause Menu D-Pad mode toggle (look <-> power)
+		if hud73.get("_pause_dpad_mode_btn") == null:
+			push_error("SELFTEST: v02512 FlightHUD missing _pause_dpad_mode_btn")
+			ok = false
+		var t1_dp: String = str(st.call("toggle_dpad_mode"))
+		var t2_dp: String = str(st.call("toggle_dpad_mode"))
+		if t1_dp == prev_dp73 or t2_dp != prev_dp73:
+			push_error("SELFTEST: v02512 SquadronState.toggle_dpad_mode failed (%s -> %s -> %s)" % [prev_dp73, t1_dp, t2_dp])
+			ok = false
+	st.set("dpad_mode", prev_dp73)
+	st.call("save_settings")
+	b73.free()
+	await process_frame
+
+	print("SELFTEST_STATUS: ok=%s (73/73, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=26, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, v0234FiresprayLiveriesAtAt20DegSideGunsExegolAllEraHDTheaterCards, v0235FourAAACockpitsDelta7FiresprayUWingArc170, v0236DynamicBlasterBoltIllumination, v0237HangarLaunchFadeToBlack, v0237SmoothHitReaction, v0240AllMapsAndAsteroidsGeonosisAAA, v0241Cloudflare2ServerMPAndILMOrbitalKit, v0242AAAPorvidenceAndCisMissileFrigate, v0243N1SnowspeederCockpitsBuzzDroidsAndCinematicAI, v0244Eta2PitchExteriorBuzzAndIonDisable, v0245SpaceVacuumLightingAndDeathStarTrench, v0247PerWorldStarWars3DFilmLUTs, v0248CloudCarAAAExteriorAndKennerNativeCockpit, v0249EraFactionStarWarsCockpitUIAndXHighCloudCar, v0250BiggerBuzzDroidsDarkEta2AndCockpitShadows, v0251AsymmetricCockpitLaserOrigins, v0252CockpitGlassReflectionsScratchesAndDamage, v0253GhostAAACockpitAndNativeHUD, v0254FourXHighCockpitsPbrAndRealExteriorShells, v0255BWingAndGauntletXHighCockpits, v0256BidirectionalPlanetSpaceTransition, v0257Z95HeadhunterXHighCockpit, v0257DeathStarSeamlessMoonScale, v0258ElevenPointXHighWave, v0259GamepadRemapAndDpadLook, v02511SquadronsL3BoostDriftAnd23Abilities, v02512SquadronsPowerManagement, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:

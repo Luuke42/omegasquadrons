@@ -93,6 +93,8 @@ var _pad_dpad_down_prev: bool = false
 var _pad_dpad_left_prev: bool = false
 var _pad_dpad_right_prev: bool = false
 var _pad_a_prev: bool = false
+var _pad_a_hold_t: float = 0.0
+var _pad_a_hud_fired: bool = false
 var _pad_l3_prev: bool = false
 var _pad_select_prev: bool = false
 var _pad_b_prev: bool = false
@@ -251,6 +253,12 @@ var _boost_first_hold_t: float = 0.0
 var touch_boost_held: bool = false
 const BOOST_MIN_IGNITE: float = 0.25
 const DRIFT_MAX_DURATION: float = 2.40
+const POWER_BALANCED: int = 0
+const POWER_ENGINES: int = 1
+const POWER_WEAPONS: int = 2
+const POWER_SHIELDS: int = 3
+const PAD_A_HOLD_HUD_SEC: float = 0.45
+var power_mode: int = POWER_BALANCED
 var rapid_fire_t: float = 0.0
 var _missile_ripple_left: int = 0
 var _missile_ripple_cd: float = 0.0
@@ -549,6 +557,8 @@ func set_input_device(dev_id: String) -> void:
 	_pad_dpad_left_prev = false
 	_pad_dpad_right_prev = false
 	_pad_a_prev = false
+	_pad_a_hold_t = 0.0
+	_pad_a_hud_fired = false
 	_pad_l3_prev = false
 	_pad_select_prev = false
 	_pad_b_prev = false
@@ -1098,6 +1108,145 @@ func _configure_ship_abilities_and_boost(raw_ab: Array) -> void:
 	_boost_first_hold = false
 	_boost_first_hold_t = 0.0
 	touch_boost_held = false
+	power_mode = POWER_BALANCED
+
+func has_shield_power_channel() -> bool:
+	return max_shield >= 60.0
+
+func get_power_mode() -> int:
+	return power_mode
+
+func get_power_mode_label() -> String:
+	match power_mode:
+		POWER_ENGINES:
+			return "ENGINES"
+		POWER_WEAPONS:
+			return "WEAPONS"
+		POWER_SHIELDS:
+			return "SHIELDS"
+		_:
+			return "BALANCED"
+
+func get_power_pips() -> Dictionary:
+	var has_shd: bool = has_shield_power_channel()
+	if has_shd:
+		match power_mode:
+			POWER_ENGINES:
+				return {"wpn": 2, "eng": 8, "shd": 2, "max": 8, "has_shd": true, "mode": power_mode}
+			POWER_WEAPONS:
+				return {"wpn": 8, "eng": 2, "shd": 2, "max": 8, "has_shd": true, "mode": power_mode}
+			POWER_SHIELDS:
+				return {"wpn": 2, "eng": 2, "shd": 8, "max": 8, "has_shd": true, "mode": power_mode}
+			_:
+				return {"wpn": 4, "eng": 4, "shd": 4, "max": 8, "has_shd": true, "mode": power_mode}
+	match power_mode:
+		POWER_ENGINES:
+			return {"wpn": 2, "eng": 8, "shd": 0, "max": 8, "has_shd": false, "mode": power_mode}
+		POWER_WEAPONS:
+			return {"wpn": 8, "eng": 2, "shd": 0, "max": 8, "has_shd": false, "mode": power_mode}
+		_:
+			return {"wpn": 4, "eng": 4, "shd": 0, "max": 8, "has_shd": false, "mode": power_mode}
+
+func set_power_mode(mode: int, silent: bool = false) -> void:
+	var tgt: int = clampi(mode, POWER_BALANCED, POWER_SHIELDS)
+	if tgt == POWER_SHIELDS and not has_shield_power_channel():
+		if not silent:
+			FlightAudio.play_sfx("ui_switch", -13.0)
+			hud_notice.emit("NO DEFLECTOR SHIELDS - POWER SHUNT: ENGINES / WEAPONS", Color(1.0, 0.78, 0.34), 1.6)
+		tgt = POWER_BALANCED
+	if power_mode == tgt:
+		return
+	power_mode = tgt
+	if not silent:
+		FlightAudio.play_sfx("ui_switch", -10.5)
+		var p_col := Color(0.92, 0.88, 0.72)
+		if power_mode == POWER_ENGINES:
+			p_col = Color(0.76, 0.96, 1.0)
+		elif power_mode == POWER_WEAPONS:
+			p_col = Color(1.0, 0.44, 0.28)
+		elif power_mode == POWER_SHIELDS:
+			p_col = Color(0.32, 0.84, 1.0)
+		hud_notice.emit("POWER: " + get_power_mode_label(), p_col, 1.4)
+
+func cycle_power_mode() -> void:
+	if has_shield_power_channel():
+		set_power_mode((power_mode + 1) % 4, false)
+	else:
+		var next_m: int = POWER_ENGINES if power_mode == POWER_BALANCED else (POWER_WEAPONS if power_mode == POWER_ENGINES else POWER_BALANCED)
+		set_power_mode(next_m, false)
+
+func get_power_speed_mul() -> float:
+	if power_mode == POWER_ENGINES:
+		return 1.15
+	if power_mode == POWER_WEAPONS:
+		return 0.93
+	if power_mode == POWER_SHIELDS and has_shield_power_channel():
+		return 0.94
+	return 1.0
+
+func get_power_agility_mul() -> float:
+	if power_mode == POWER_ENGINES:
+		return 1.14
+	if power_mode == POWER_WEAPONS or (power_mode == POWER_SHIELDS and has_shield_power_channel()):
+		return 0.95
+	return 1.0
+
+func get_power_boost_recharge_mul() -> float:
+	if power_mode == POWER_ENGINES:
+		return 2.0
+	if power_mode == POWER_WEAPONS or (power_mode == POWER_SHIELDS and has_shield_power_channel()):
+		return 0.68
+	return 1.0
+
+func get_power_boost_delay_mul() -> float:
+	if power_mode == POWER_ENGINES:
+		return 0.78
+	if power_mode == POWER_WEAPONS or (power_mode == POWER_SHIELDS and has_shield_power_channel()):
+		return 1.15
+	return 1.0
+
+func get_power_weapon_dmg_mul() -> float:
+	if power_mode == POWER_WEAPONS:
+		return 1.25
+	if power_mode == POWER_ENGINES or (power_mode == POWER_SHIELDS and has_shield_power_channel()):
+		return 0.88
+	return 1.0
+
+func get_power_weapon_cool_mul() -> float:
+	if power_mode == POWER_WEAPONS:
+		return 1.70
+	if power_mode == POWER_ENGINES or (power_mode == POWER_SHIELDS and has_shield_power_channel()):
+		return 0.78
+	return 1.0
+
+func get_power_weapon_heat_mul() -> float:
+	if power_mode == POWER_WEAPONS:
+		return 0.84
+	if power_mode == POWER_ENGINES or (power_mode == POWER_SHIELDS and has_shield_power_channel()):
+		return 1.12
+	return 1.0
+
+func get_power_shield_regen_rate() -> float:
+	if power_mode == POWER_SHIELDS and has_shield_power_channel():
+		return 30.0
+	if power_mode == POWER_ENGINES or power_mode == POWER_WEAPONS:
+		return 7.0
+	return 14.0
+
+func get_power_shield_delay() -> float:
+	if power_mode == POWER_SHIELDS and has_shield_power_channel():
+		return 2.0
+	return 3.2
+
+func get_power_shield_cap_mul() -> float:
+	if power_mode == POWER_SHIELDS and has_shield_power_channel():
+		return 1.18
+	return 1.0
+
+func get_power_shield_dmg_mul() -> float:
+	if power_mode == POWER_SHIELDS and has_shield_power_channel():
+		return 0.85
+	return 1.0
 
 func is_boost_active() -> bool:
 	return boost_active or boost_t > 0.0
@@ -1124,7 +1273,7 @@ func _update_universal_boost(delta: float, held: bool, steer_mag: float) -> void
 		if (not held) or _drift_hold_t >= DRIFT_MAX_DURATION or _vulture_walking:
 			drift_active = false
 			_drift_hold_t = 0.0
-			boost_cooldown_t = maxf(boost_cooldown_t, _boost_recharge_delay * 0.70)
+			boost_cooldown_t = maxf(boost_cooldown_t, _boost_recharge_delay * get_power_boost_delay_mul() * 0.70)
 			# Crisp Squadrons snap-out thrust punch along new heading
 			speed = maxf(speed, base_speed * 1.12)
 			punch_fov(2.2)
@@ -1142,7 +1291,7 @@ func _update_universal_boost(delta: float, held: bool, steer_mag: float) -> void
 			drift_active = true
 			_drift_hold_t = 0.0
 			_boost_first_hold = false
-			boost_cooldown_t = _boost_recharge_delay
+			boost_cooldown_t = _boost_recharge_delay * get_power_boost_delay_mul()
 			FlightAudio.play_sfx("sfoils", -10.0)
 			punch_fov(-3.0)
 			add_camera_shake(0.14)
@@ -1154,7 +1303,7 @@ func _update_universal_boost(delta: float, held: bool, steer_mag: float) -> void
 			boost_active = false
 			boost_t = 0.0
 			_boost_first_hold = false
-			boost_cooldown_t = _boost_recharge_delay
+			boost_cooldown_t = _boost_recharge_delay * get_power_boost_delay_mul()
 		return
 
 	if just_pressed:
@@ -1182,7 +1331,7 @@ func _update_universal_boost(delta: float, held: bool, steer_mag: float) -> void
 		if boost_cooldown_t > 0.0:
 			boost_cooldown_t = maxf(0.0, boost_cooldown_t - delta)
 		else:
-			boost_energy = minf(1.0, boost_energy + _boost_recharge_rate * delta)
+			boost_energy = minf(1.0, boost_energy + _boost_recharge_rate * get_power_boost_recharge_mul() * delta)
 
 func clear_touch_inputs() -> void:
 	touch_yaw = 0.0
@@ -3272,17 +3421,25 @@ func set_paused(p: bool) -> void:
 			_pad_l1_prev = Input.is_joy_button_pressed(jid_u, JOY_BUTTON_LEFT_SHOULDER)
 			_pad_r1_prev = Input.is_joy_button_pressed(jid_u, JOY_BUTTON_RIGHT_SHOULDER)
 			_pad_a_prev = Input.is_joy_button_pressed(jid_u, JOY_BUTTON_A)
+			_pad_a_hold_t = 0.0
+			_pad_a_hud_fired = _pad_a_prev
 			_pad_y_prev = Input.is_joy_button_pressed(jid_u, JOY_BUTTON_Y)
 			_pad_b_prev = Input.is_joy_button_pressed(jid_u, JOY_BUTTON_B)
 			_pad_x_prev = Input.is_joy_button_pressed(jid_u, JOY_BUTTON_X)
 			_pad_select_prev = Input.is_joy_button_pressed(jid_u, JOY_BUTTON_BACK)
 			_pad_l3_prev = Input.is_joy_button_pressed(jid_u, JOY_BUTTON_LEFT_STICK)
 			_pad_r3_prev = Input.is_joy_button_pressed(jid_u, JOY_BUTTON_RIGHT_STICK)
+			_pad_dpad_up_prev = Input.is_joy_button_pressed(jid_u, JOY_BUTTON_DPAD_UP)
+			_pad_dpad_down_prev = Input.is_joy_button_pressed(jid_u, JOY_BUTTON_DPAD_DOWN)
+			_pad_dpad_left_prev = Input.is_joy_button_pressed(jid_u, JOY_BUTTON_DPAD_LEFT)
+			_pad_dpad_right_prev = Input.is_joy_button_pressed(jid_u, JOY_BUTTON_DPAD_RIGHT)
 			_boost_btn_prev = _pad_l3_prev or (_uses_kbm() and Input.is_key_pressed(KEY_SHIFT))
 			_pad_chord_slot = -1
 			_pad_chord_timer = 0.0
 			_pad_chord_consumed = _pad_l1_prev or _pad_r1_prev
 		else:
+			_pad_a_hold_t = 0.0
+			_pad_a_hud_fired = false
 			_boost_btn_prev = _uses_kbm() and Input.is_key_pressed(KEY_SHIFT)
 		if not _in_preview and not VRManager.vr_active and _uses_kbm() and not SquadronState.is_mobile_platform():
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -4248,13 +4405,15 @@ func apply_hit(dmg: float, _from_player: bool = false) -> void:
 func apply_damage(dmg: float) -> void:
 	if not alive or dmg <= 0.0 or spawn_invuln_t > 0.0:
 		return
-	_shield_regen_delay = 3.2
+	_shield_regen_delay = get_power_shield_delay()
 	var shield_hit := false
 	var can_sfx: bool = (_hit_sfx_cd <= 0.0)
 	if shield > 0.0:
-		var absorb := minf(shield, dmg)
+		var shd_dmg: float = dmg * get_power_shield_dmg_mul()
+		var absorb := minf(shield, shd_dmg)
 		shield -= absorb
-		dmg -= absorb
+		var soaked_ratio: float = clampf(absorb / maxf(0.001, shd_dmg), 0.0, 1.0)
+		dmg = maxf(0.0, dmg * (1.0 - soaked_ratio))
 		shield_hit = true
 		if can_sfx:
 			FlightAudio.play_sfx("shield_hit", -10.5)
@@ -4518,6 +4677,17 @@ func _do_respawn() -> void:
 	alive = true
 	_reset_ability_runtime_state()
 	_respawn_choice_emitted = false
+	power_mode = POWER_BALANCED
+	_pad_a_hold_t = 0.0
+	_pad_a_hud_fired = false
+	boost_energy = 1.0
+	boost_cooldown_t = 0.0
+	boost_active = false
+	boost_t = 0.0
+	drift_active = false
+	_drift_hold_t = 0.0
+	_boost_first_hold = false
+	_boost_first_hold_t = 0.0
 	_vulture_walking = false
 	_walk_surface_body = null
 	_walk_speed_cur = 0.0
@@ -4798,6 +4968,16 @@ func _unhandled_input(event: InputEvent) -> void:
 			_toggle_free_orbit()
 		elif event.physical_keycode == KEY_L:
 			toggle_headlights()
+		elif event.physical_keycode == KEY_X:
+			cycle_power_mode()
+		elif event.physical_keycode == KEY_F1:
+			set_power_mode(POWER_WEAPONS)
+		elif event.physical_keycode == KEY_F2:
+			set_power_mode(POWER_ENGINES)
+		elif event.physical_keycode == KEY_F3:
+			set_power_mode(POWER_SHIELDS)
+		elif event.physical_keycode == KEY_F4:
+			set_power_mode(POWER_BALANCED)
 		elif event.physical_keycode == KEY_Q or event.physical_keycode == KEY_1:
 			trigger_ability(0)
 		elif event.physical_keycode == KEY_2:
@@ -4960,13 +5140,14 @@ func _process(raw_delta: float) -> void:
 	fire_cd = maxf(0.0, fire_cd - delta)
 	_recoil = maxf(0.0, _recoil - delta * 6.0)
 	_shield_regen_delay = maxf(0.0, _shield_regen_delay - delta)
-	if _shield_regen_delay <= 0.0 and shield < max_shield:
-		shield = minf(max_shield, shield + delta * 14.0)
-	elif _shield_overcharge_t <= 0.0 and shield > max_shield:
-		shield = maxf(max_shield, shield - maxf(12.0, max_shield * 0.12) * delta)
+	var shd_cap: float = max_shield * get_power_shield_cap_mul()
+	if _shield_regen_delay <= 0.0 and shield < shd_cap:
+		shield = minf(shd_cap, shield + delta * get_power_shield_regen_rate())
+	elif _shield_overcharge_t <= 0.0 and shield > shd_cap:
+		shield = maxf(shd_cap, shield - maxf(12.0, max_shield * 0.12) * delta)
 
 	# Weapon heat cooling
-	var cool_rate := (0.34 if not overheated else 0.42) * (1.8 if _force_reflex_t > 0.0 else 1.0)
+	var cool_rate := (0.34 if not overheated else 0.42) * (1.8 if _force_reflex_t > 0.0 else 1.0) * get_power_weapon_cool_mul()
 	weapon_heat = maxf(0.0, weapon_heat - delta * cool_rate)
 	if overheated and weapon_heat <= 0.22:
 		overheated = false
@@ -5190,7 +5371,7 @@ func _process(raw_delta: float) -> void:
 		#   Triangle / Y  = Headlights toggle
 		#   Circle / B    = Fire mode cycle (SINGLE / DUAL / LINKED / QUAD)
 		#   Square / X    = Wings fold / Vulture Droid land & takeoff near ground or hull
-		#   Cross / A     = Toggle HUD visibility
+		#   Cross / A     = Tap: Cycle Power Preset | Hold (>=0.45s): Toggle HUD visibility
 		#   L3            = Squadrons Boost (tap) & Drift (press/hold while boosting)
 		#   Select / Back = Cycle camera (FAR / NEAR / COCKPIT)
 		var pad_y: bool = Input.is_joy_button_pressed(jid, JOY_BUTTON_Y)
@@ -5206,8 +5387,20 @@ func _process(raw_delta: float) -> void:
 			toggle_wings_fold()
 		_pad_x_prev = pad_x
 		var pad_a: bool = Input.is_joy_button_pressed(jid, JOY_BUTTON_A)
-		if pad_a and not _pad_a_prev:
-			hud_visibility_toggle_requested.emit()
+		if pad_a:
+			if not _pad_a_prev:
+				_pad_a_hold_t = 0.0
+				_pad_a_hud_fired = false
+			else:
+				_pad_a_hold_t += delta
+				if _pad_a_hold_t >= PAD_A_HOLD_HUD_SEC and not _pad_a_hud_fired:
+					_pad_a_hud_fired = true
+					hud_visibility_toggle_requested.emit()
+		elif _pad_a_prev:
+			if not _pad_a_hud_fired:
+				cycle_power_mode()
+			_pad_a_hold_t = 0.0
+			_pad_a_hud_fired = false
 		_pad_a_prev = pad_a
 		var pad_select: bool = Input.is_joy_button_pressed(jid, JOY_BUTTON_BACK)
 		if pad_select and not _pad_select_prev:
@@ -5215,23 +5408,37 @@ func _process(raw_delta: float) -> void:
 		_pad_select_prev = pad_select
 		_pad_l3_prev = Input.is_joy_button_pressed(jid, JOY_BUTTON_LEFT_STICK)
 
-	# D-Pad 4-way hold-to-look (UP = Rear / Check Six, LEFT = Look Left, RIGHT = Look Right, DOWN = Look Down)
+	# D-Pad: either 4-Way Hold-to-Look (default) OR Squadrons Power Management (Pause Menu toggle)
 	var want_dpad_look: String = "none"
 	if not _dpad_look_override.is_empty():
 		want_dpad_look = _dpad_look_override
-	elif jid >= 0 and not _free_orbit_active:
+	elif jid >= 0:
 		var dp_up: bool = Input.is_joy_button_pressed(jid, JOY_BUTTON_DPAD_UP)
 		var dp_down: bool = Input.is_joy_button_pressed(jid, JOY_BUTTON_DPAD_DOWN)
 		var dp_left: bool = Input.is_joy_button_pressed(jid, JOY_BUTTON_DPAD_LEFT)
 		var dp_right: bool = Input.is_joy_button_pressed(jid, JOY_BUTTON_DPAD_RIGHT)
-		if dp_up:
-			want_dpad_look = "rear"
-		elif dp_down:
-			want_dpad_look = "down"
-		elif dp_left:
-			want_dpad_look = "left"
-		elif dp_right:
-			want_dpad_look = "right"
+		if SquadronState.dpad_mode == "power":
+			if dp_up and not _pad_dpad_up_prev:
+				set_power_mode(POWER_ENGINES)
+			elif dp_left and not _pad_dpad_left_prev:
+				set_power_mode(POWER_WEAPONS)
+			elif dp_right and not _pad_dpad_right_prev:
+				set_power_mode(POWER_SHIELDS)
+			elif dp_down and not _pad_dpad_down_prev:
+				set_power_mode(POWER_BALANCED)
+		elif not _free_orbit_active:
+			if dp_up:
+				want_dpad_look = "rear"
+			elif dp_down:
+				want_dpad_look = "down"
+			elif dp_left:
+				want_dpad_look = "left"
+			elif dp_right:
+				want_dpad_look = "right"
+		_pad_dpad_up_prev = dp_up
+		_pad_dpad_down_prev = dp_down
+		_pad_dpad_left_prev = dp_left
+		_pad_dpad_right_prev = dp_right
 	if want_dpad_look != _dpad_look_dir:
 		var prev_dpad: String = _dpad_look_dir
 		_dpad_look_dir = want_dpad_look
@@ -5312,7 +5519,7 @@ func _process(raw_delta: float) -> void:
 		# Sweet-spot combat throttle agility curve (peak 1.28x turn authority at 45-60% throttle!)
 		var sweet_dist: float = absf(throttle - 0.52)
 		var sweet_mul: float = lerpf(1.28, 0.90, clampf(sweet_dist / 0.48, 0.0, 1.0))
-		var ab_agil_mul: float = (1.35 if _force_reflex_t > 0.0 else 1.0) * (1.28 if _evade_jammer_t > 0.0 else 1.0)
+		var ab_agil_mul: float = (1.35 if _force_reflex_t > 0.0 else 1.0) * (1.28 if _evade_jammer_t > 0.0 else 1.0) * get_power_agility_mul()
 		var turn_rate: float = 1.62 * agility * sweet_mul * ab_agil_mul
 
 		# Squadrons Boost-Drift power slide (L3/Shift during boost) or KBM airbrake slide (S+turn)
@@ -5351,7 +5558,8 @@ func _process(raw_delta: float) -> void:
 		_vel_dir = _vel_dir.lerp(nose_fwd, 1.0 - exp(-align_rate * delta)).normalized()
 		var combat_wings_closed_spd: float = 1.08 if (_wings_folded and _has_foldable_combat_wings()) else 1.0
 		var evade_spd_mul: float = 1.18 if _evade_jammer_t > 0.0 else 1.0
-		var tgt_spd: float = (base_speed * 0.96) if drift_active else (lerpf(base_speed * 0.42, boost_speed if boost_t > 0.0 else base_speed, throttle) * (1.0 + _dive_slipstream * 0.38) * combat_wings_closed_spd * evade_spd_mul)
+		var pwr_spd_mul: float = get_power_speed_mul()
+		var tgt_spd: float = (base_speed * 0.96 * pwr_spd_mul) if drift_active else (lerpf(base_speed * 0.42, boost_speed if boost_t > 0.0 else base_speed, throttle) * (1.0 + _dive_slipstream * 0.38) * combat_wings_closed_spd * evade_spd_mul * pwr_spd_mul)
 		var spd_rate: float = 1.2 if drift_active else 4.2
 		speed = lerpf(speed, tgt_spd, 1.0 - exp(-spd_rate * delta))
 		velocity_world = _vel_dir * speed
@@ -5443,7 +5651,7 @@ func _process(raw_delta: float) -> void:
 				var lp_d := get_lead_point(680.0)
 				if not lp_d.is_empty() and float(lp_d["angle"]) < 0.09:
 					shot_dir = ((lp_d["point"] as Vector3) - muzzle).normalized()
-			_vfx.fire_bolt(muzzle, shot_dir, bolt_spd, bolt_col, 1.0, 1.0, faction, 16.0 * dmg_mul, true)
+			_vfx.fire_bolt(muzzle, shot_dir, bolt_spd, bolt_col, 1.0, 1.0, faction, 16.0 * dmg_mul * get_power_weapon_dmg_mul(), true)
 			if use_ck_ov:
 				_vfx.spawn_muzzle_flash(self, ck_ov["local"] as Vector3, bolt_col, clampf(_extent / 12.0, 0.75, 1.45))
 			else:
@@ -5455,7 +5663,7 @@ func _process(raw_delta: float) -> void:
 		_cannon_i += count
 		var combat_wings_closed: bool = _wings_folded and _has_foldable_combat_wings()
 		var wing_heat_mul: float = 2.15 if combat_wings_closed else 1.0
-		weapon_heat = minf(1.0, weapon_heat + heat_per_shot * heat_mul * (0.35 if rf_on else 1.0) * wing_heat_mul)
+		weapon_heat = minf(1.0, weapon_heat + heat_per_shot * heat_mul * (0.35 if rf_on else 1.0) * wing_heat_mul * get_power_weapon_heat_mul())
 		if weapon_heat >= 1.0:
 			overheated = true
 			FlightAudio.play_sfx("warn", -9.0)

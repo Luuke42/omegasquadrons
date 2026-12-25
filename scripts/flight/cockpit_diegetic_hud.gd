@@ -70,6 +70,8 @@ var _lock_progress: float = 0.0
 var _alt_text: String = ""
 var _buzz_count: int = 0
 var _enemy_count: int = 0
+var _power_mode: int = 0
+var _power_pips: Dictionary = {"wpn": 4, "eng": 4, "shd": 4, "max": 8, "has_shd": true, "mode": 0}
 var _radar_blips: Array[Dictionary] = []
 
 
@@ -1104,6 +1106,10 @@ func update_telemetry(
 			bst_min = clampf(float(player.call("get_boost_min_ignite")), 0.05, 0.8)
 		if player.has_method("is_drift_active"):
 			drf_act = bool(player.call("is_drift_active"))
+		if player.has_method("get_power_mode"):
+			_power_mode = int(player.call("get_power_mode"))
+		if player.has_method("get_power_pips"):
+			_power_pips = player.call("get_power_pips") as Dictionary
 
 	if cds.size() >= 1:
 		_cds[0] = maxf(0.0, float(cds[0]))
@@ -4866,7 +4872,8 @@ class _DiegeticCanvas extends Control:
 			draw_circle(bc, 4.0, cyan_bg)
 		# 6 warm backlit amber/orange illuminated tactile rocker squares on right!
 		var port_lbls: Array[String] = ["SHD", "ENG", "WPN", "LNK", "BST", "ALM"]
-		var port_on: Array[bool] = [owner_hud._shield_f > 0.25, owner_hud._speed_f > 0.25, not owner_hud._overheated, true, owner_hud._boosting or owner_hud._boost_f > 0.9, not amsg.is_empty()]
+		var pm_z: int = owner_hud._power_mode
+		var port_on: Array[bool] = [pm_z == 3 or (pm_z == 0 and owner_hud._shield_f > 0.25), pm_z == 1 or (pm_z == 0 and owner_hud._speed_f > 0.25), pm_z == 2 or (pm_z == 0 and not owner_hud._overheated), true, owner_hud._boosting or owner_hud._boost_f > 0.9, not amsg.is_empty()]
 		for pi in range(6):
 			var px: float = 128.0 + float(pi % 3) * 38.0
 			var py: float = 418.0 + float(pi / 3) * 38.0
@@ -5081,8 +5088,9 @@ class _DiegeticCanvas extends Control:
 			draw_rect(Rect2(436.0, 68.0, 66.0, 28.0), c_al["col"] as Color, false, 1.5)
 			draw_string(font, Vector2(436.0, 86.0), str(c_al["msg"]).left(8), HORIZONTAL_ALIGNMENT_CENTER, 66, 10, hi)
 		else:
-			draw_string(font, Vector2(438.0, 58.0), "RNG", HORIZONTAL_ALIGNMENT_CENTER, 62, 9, acc)
-			draw_string(font, Vector2(438.0, 76.0), "1.5K", HORIZONTAL_ALIGNMENT_CENTER, 62, 12, hi)
+			var pwr_tag: String = "ENG" if owner_hud._power_mode == 1 else ("WPN" if owner_hud._power_mode == 2 else ("SHD" if owner_hud._power_mode == 3 else "BAL"))
+			draw_string(font, Vector2(438.0, 58.0), "PWR", HORIZONTAL_ALIGNMENT_CENTER, 62, 9, acc)
+			draw_string(font, Vector2(438.0, 76.0), pwr_tag, HORIZONTAL_ALIGNMENT_CENTER, 62, 12, hi if owner_hud._power_mode != 0 else sec)
 
 		_draw_ability_tiles(270.0, 174.0, 228.0, 66.0, font, 14, 5.0)
 
