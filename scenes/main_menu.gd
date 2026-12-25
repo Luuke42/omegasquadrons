@@ -236,8 +236,43 @@ func _ready() -> void:
 			_boot_fade_frames = 0
 			_boot_fade_smooth = 0
 	_hangar_astro_rng.randomize()
+	var open_next_battle_hangar: bool = bool(SquadronState.get("pending_next_battle_hangar"))
+	var used_meta_next_hangar: bool = false
+	if not open_next_battle_hangar and SquadronState.has_meta("pending_next_battle_hangar"):
+		open_next_battle_hangar = bool(SquadronState.get_meta("pending_next_battle_hangar", false))
+		used_meta_next_hangar = open_next_battle_hangar
+	if open_next_battle_hangar:
+		if used_meta_next_hangar:
+			SquadronState.set_meta("pending_next_battle_hangar", false)
+		else:
+			SquadronState.set("pending_next_battle_hangar", false)
+		_selected_battle_idx = ShipCatalog.get_theater_index(SquadronState.selected_map_id)
+		if not ShipCatalog.THEATERS.is_empty():
+			var next_th: Dictionary = ShipCatalog.THEATERS[clampi(_selected_battle_idx, 0, ShipCatalog.THEATERS.size() - 1)]
+			SquadronState.selected_map_id = str(next_th.get("id", SquadronState.selected_map_id))
+			SquadronState.selected_era = str(next_th.get("era", SquadronState.selected_era))
+			if SquadronState.selected_faction != "empire":
+				SquadronState.selected_faction = "alliance"
+			var is_emp_next: bool = (SquadronState.selected_faction == "empire")
+			var next_pool: Array = next_th.get("enemy_ships" if is_emp_next else "ally_ships", [])
+			if next_pool.is_empty():
+				next_pool = [str(next_th.get("enemy_ship" if is_emp_next else "ship", "xwing"))]
+			var cur_ship_valid: bool = false
+			for ps_next in next_pool:
+				if str(ps_next) == SquadronState.selected_ship_id:
+					cur_ship_valid = true
+					break
+			if not cur_ship_valid and not next_pool.is_empty():
+				SquadronState.selected_ship_id = str(next_pool[0])
+		_flow_mode = "explorer" if SquadronState.explorer_mode else "battle"
+		_active_tab = "explorer" if _flow_mode == "explorer" else "assault"
+		_hangar_show_all_ships = false
+		SquadronState.mp_rotating_mode = false
+		SquadronState.mp_online_match = false
 	FlightAudio.stop_engine()
-	FlightAudio.play_random_menu_music(0.65)
+	if FlightAudio.has_signal("track_changed") and not FlightAudio.is_connected("track_changed", _on_music_track_changed):
+		FlightAudio.connect("track_changed", _on_music_track_changed)
+	FlightAudio.play_random_ost(true, 0.65)
 	FlightAudio.set_hangar_ambience(true)
 	_build_hangar_stage()
 	_selected_battle_idx = ShipCatalog.get_theater_index(SquadronState.selected_map_id)
@@ -245,8 +280,12 @@ func _ready() -> void:
 	_build_galaxy_overlay()
 	_build_update_dialog()
 	_build_credits_dialog()
-	if FlightAudio.has_signal("track_changed") and not FlightAudio.is_connected("track_changed", _on_music_track_changed):
-		FlightAudio.connect("track_changed", _on_music_track_changed)
+	if open_next_battle_hangar:
+		_hangar_user_yaw_deg = 0.0
+		_refresh_level_screen_ui()
+		_refresh_faction_screen_ui()
+		_set_menu_screen("hangar")
+		SquadronState.save_settings()
 	_sync_now_playing_label()
 	NetClient.servers_updated.connect(_on_servers_updated)
 	if not NetClient.welcome_received.is_connected(_on_mp_welcome):
@@ -2700,11 +2739,11 @@ func _build_ui() -> void:
 	_now_playing_next_btn.icon_radius = 7.0
 	_now_playing_next_btn.custom_minimum_size = Vector2(28, 28)
 	_now_playing_next_btn.focus_mode = Control.FOCUS_ALL
-	_now_playing_next_btn.tooltip_text = "Next classical track"
+	_now_playing_next_btn.tooltip_text = "Next soundtrack track"
 	SwUiTheme.style_button(_now_playing_next_btn, false, false)
 	_now_playing_next_btn.pressed.connect(func():
 		FlightAudio.play_sfx("ui_click", -10.0)
-		FlightAudio.play_random_menu_music(0.55)
+		FlightAudio.play_random_ost(true, 0.55)
 		_sync_now_playing_label()
 	)
 	np_row.add_child(_now_playing_next_btn)
@@ -4371,10 +4410,12 @@ func _on_music_track_changed(_title: String, _composer: String, _track_id: Strin
 func _sync_now_playing_label() -> void:
 	if _now_playing_lbl == null or not is_instance_valid(_now_playing_lbl):
 		return
-	var lbl: String = FlightAudio.get_current_track_label()
+	var lbl: String = FlightAudio.get_current_track_display_name()
+	if lbl.is_empty() and not _launch_active:
+		lbl = FlightAudio.play_random_ost(false, 0.55)
 	if lbl.is_empty():
-		_now_playing_lbl.text = "CLASSICAL SOUNDTRACK"
-		_now_playing_lbl.tooltip_text = "Classical Soundtrack"
+		_now_playing_lbl.text = ""
+		_now_playing_lbl.tooltip_text = ""
 		return
 	var prefix: String = "MUTED  |  " if bool(SquadronState.music_muted) else ""
 	_now_playing_lbl.text = prefix + lbl

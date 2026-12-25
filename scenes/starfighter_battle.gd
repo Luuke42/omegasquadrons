@@ -166,6 +166,7 @@ var _scarif_ds_alpha: float = 0.0
 var _scarif_ds_announced: bool = false
 var _scarif_walkers: Array[Node3D] = []
 const SCARIF_WATER_Y: float = -171.0
+const SCARIF_ORBIT_Y_SHIFT: float = 900.0
 const SCARIF_CITADEL_XZ := Vector2(0.0, -340.0)
 const SCARIF_TERRAIN_CENTER := Vector2(0.0, -80.0)
 const SCARIF_TERRAIN_SIZE: float = 4200.0
@@ -238,7 +239,20 @@ var _scarif_act_labels: Array[String] = [
 var _endor_laser_root: Node3D = null
 var _endor_laser_mats: Array[ShaderMaterial] = []
 var _endor_laser_light: OmniLight3D = null
-var _endor_laser_t: float = 3.2
+var _endor_laser_t: float = 1.95
+var _endor_laser_cycle_dur: float = 26.0
+var _endor_laser_focal_w: Vector3 = Vector3.ZERO
+var _endor_laser_beam_k: float = 1.0
+var _endor_laser_main_beams: Array[MeshInstance3D] = []
+var _endor_laser_imp_core: MeshInstance3D = null
+var _endor_laser_imp_halo: MeshInstance3D = null
+var _endor_laser_sparks: MultiMeshInstance3D = null
+var _endor_laser_target: SquadronCapital = null
+var _endor_laser_target_pos: Vector3 = Vector3(-680.0, 138.0, -780.0)
+var _endor_laser_impact_fired: bool = false
+var _endor_laser_charge_announced: bool = false
+var _endor_ds2_targets: Array[SquadronCapital] = []
+var _endor_ds2_reinforce_idx: int = 0
 var _geo_spha_mats: Array[ShaderMaterial] = []
 var _geo_laser_t: float = 0.0
 var _geo_core_ship: Node3D = null
@@ -479,10 +493,10 @@ const SCARIF_PLANETARY_SHIELD_SHADER := """
 shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, cull_disabled, fog_disabled;
 
-uniform vec3 impact_pos = vec3(0.0, 1410.0, -520.0);
+uniform vec3 impact_pos = vec3(0.0, 2310.0, -520.0);
 uniform float impact_t = 1.5;
 uniform float collapse_t = 0.0;
-uniform vec3 gate_pos = vec3(0.0, 1410.0, -520.0);
+uniform vec3 gate_pos = vec3(0.0, 2310.0, -520.0);
 uniform float shimmer_gain = 1.0;
 
 varying vec3 v_world;
@@ -612,6 +626,8 @@ void fragment() {
 """
 
 func _ready() -> void:
+	if get_tree() != null and get_tree().paused:
+		get_tree().paused = false
 	process_priority = 5
 	_scene_unique_heroes.clear()
 	_pending_col_jobs.clear()
@@ -684,6 +700,8 @@ func _ready() -> void:
 	_hud.next_map_requested.connect(_rotate_to_next_map)
 	if _hud.has_signal("next_chronological_map_requested"):
 		_hud.next_chronological_map_requested.connect(_launch_next_chronological_map)
+	if _hud.has_method("set_next_chronological_map_label"):
+		_hud.set_next_chronological_map_label(_get_next_chronological_button_label())
 	if _hud.has_signal("rematch_requested"):
 		_hud.rematch_requested.connect(_restart_current_battle)
 	_hud.settings_changed.connect(func():
@@ -711,7 +729,7 @@ func _ready() -> void:
 	_player.enable_engine_audio = true
 	_player.add_to_group("player")
 	if tid_m == "scarif":
-		_player.spawn_pos = Vector3(0.0, 1680.0, 520.0)
+		_player.spawn_pos = Vector3(0.0, 1680.0 + SCARIF_ORBIT_Y_SHIFT, 520.0)
 		_player.position = _player.spawn_pos
 		_player.rotation_degrees = Vector3(-10.0, 0.0, 0.0)
 	elif tid_m == "death_star":
@@ -790,6 +808,8 @@ func _ready() -> void:
 	if tid_m == "scarif" or tid_m == "bespin_sunset" or tid_m == "bespin_day" or tid_m == "hoth" or tid_m == "geonosis" or tid_m == "mandalore" or tid_m == "kamino" or tid_m == "umbara" or tid_m == "jakku" or tid_m == "tatooine" or tid_m == "mon_cala" or tid_m == "mustafar" or tid_m == "exegol":
 		_atmo_transition = AtmosphereTransition.new()
 		add_child(_atmo_transition)
+		var bz_surf_y: float = _sample_surface_ground_y(tid_m, 0.0, -400.0) + 120.0
+		_atmo_transition.set_battle_zone_center(Vector3(0.0, bz_surf_y, -400.0))
 		_atmo_transition.setup(_world_env, _key_sun, _fill, _player, _surface_root, tid_m, _orbital_root, tid_m == "scarif")
 		if tid_m == "scarif" and _planetary_shield_dome != null:
 			_atmo_transition.register_orbital_shield_dome(_planetary_shield_dome)
@@ -909,13 +929,13 @@ func _apply_theater_map_bounds(pl: PlayerStarfighter, tid_m: String, flr_y: floa
 		# Vast 6.4 km x 6.0 km playable Death Star surface sector over a 39 km curved armored moon cap!
 		pl.set_map_bounds(Vector3(-3200.0, -4.0, -4200.0), Vector3(3200.0, 2400.0, 1800.0), Vector3(0.0, 145.0, -900.0))
 	elif tid_m == "geonosis":
-		# Vast 20 km x 20 km real-world DEM combat sector (deep -205m floor clears Trippa arches; full 4800m orbit ceiling!)
-		pl.set_map_bounds(Vector3(-8400.0, -205.0, -9000.0), Vector3(8400.0, 4800.0, 7800.0), Vector3(0.0, 140.0, -600.0))
+		# Vast 20 km x 20 km real-world DEM combat sector (deep -205m floor clears Trippa arches; full 5600m orbit ceiling!)
+		pl.set_map_bounds(Vector3(-8400.0, -205.0, -9000.0), Vector3(8400.0, 5600.0, 7800.0), Vector3(0.0, 140.0, -600.0))
 	elif tid_m == "jakku" or tid_m == "tatooine" or tid_m == "hoth":
-		# Vast 20 km x 20 km real-world DEM combat sector (16.8 km x 16.8 km playable space!)
+		# Vast 20 km x 20 km real-world DEM combat sector (16.8 km x 16.8 km playable space; generous 5600m orbit ceiling!)
 		pl.set_map_bounds(Vector3(-8400.0, flr_y + 10.0, -9000.0), Vector3(8400.0, 5600.0, 7800.0), Vector3(0.0, 140.0, -600.0))
 	else:
-		pl.set_map_bounds(Vector3(-2800.0, flr_y + 10.0, -3400.0), Vector3(2800.0, 4800.0, 2400.0), Vector3(0.0, 160.0, -500.0))
+		pl.set_map_bounds(Vector3(-2800.0, flr_y + 10.0, -3400.0), Vector3(2800.0, 5600.0, 2400.0), Vector3(0.0, 160.0, -500.0))
 
 func _setup_splitscreen_player2_and_viewports(tid_m: String) -> void:
 	var p1_fac: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
@@ -978,6 +998,7 @@ func _setup_splitscreen_player2_and_viewports(tid_m: String) -> void:
 	# Build shared full-screen overlay layer for Pause / Scoreboard / Intermission
 	_shared_overlay_layer = CanvasLayer.new()
 	_shared_overlay_layer.layer = 30
+	_shared_overlay_layer.process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(_shared_overlay_layer)
 	for ov in _hud.get_shared_overlays():
 		if ov.get_parent() != null:
@@ -1085,6 +1106,8 @@ func _on_vr_state_changed(active: bool, preview_mode: bool) -> void:
 		CinemaFX.apply_theater(_world_env, _key_sun, _fill, str(_theater.get("id", "coruscant")))
 
 func _exit_tree() -> void:
+	if get_tree() != null and get_tree().paused:
+		get_tree().paused = false
 	FlightAudio.stop_engine()
 	FlightAudio.stop_atmosphere_fx()
 	FlightAudio.set_audio_3d_parent(null)
@@ -1192,7 +1215,7 @@ func _add_hero_wingman(ship_id: String, pos: Vector3, rot_deg: Vector3, extent_m
 
 func _get_scarif_shield_y(wx: float, wz: float) -> float:
 	var r := Vector2(wx, wz + 520.0).length()
-	return 1410.0 - (r * r) / 32000.0
+	return (1410.0 + SCARIF_ORBIT_Y_SHIFT) - (r * r) / 32000.0
 
 func _trigger_scarif_shield_impact(hit_pos: Vector3) -> void:
 	_scarif_impact_pos = hit_pos
@@ -1259,13 +1282,14 @@ func _build_scarif_planetary_shield() -> void:
 	_planetary_shield_dome = MeshInstance3D.new()
 	_planetary_shield_dome.name = "ScarifPlanetaryShieldMembrane"
 	_planetary_shield_dome.mesh = st.commit()
-	_planetary_shield_dome.position = Vector3(0.0, 1410.0, -520.0)
+	var sc_gate_pos := Vector3(0.0, 1410.0 + SCARIF_ORBIT_Y_SHIFT, -520.0)
+	_planetary_shield_dome.position = sc_gate_pos
 	var sh := Shader.new()
 	sh.code = SCARIF_PLANETARY_SHIELD_SHADER
 	_scarif_shield_mat = ShaderMaterial.new()
 	_scarif_shield_mat.shader = sh
-	_scarif_shield_mat.set_shader_parameter("gate_pos", Vector3(0.0, 1410.0, -520.0))
-	_scarif_shield_mat.set_shader_parameter("impact_pos", Vector3(0.0, 1410.0, -520.0))
+	_scarif_shield_mat.set_shader_parameter("gate_pos", sc_gate_pos)
+	_scarif_shield_mat.set_shader_parameter("impact_pos", sc_gate_pos)
 	_scarif_shield_mat.set_shader_parameter("impact_t", 1.5)
 	_scarif_shield_mat.set_shader_parameter("collapse_t", 0.0)
 	_scarif_shield_mat.set_shader_parameter("shimmer_gain", 1.0)
@@ -1454,17 +1478,18 @@ func _build_theater_world() -> void:
 					_apply_distant_atmo_ship(sil_isd, Color(0.18, 0.28, 0.44), 0.52, 0.48, 0.60)
 					CinemaFX._disable_shadow_recursive(sil_isd)
 					add_child(sil_isd)
-			for reb_esc in [
-				["res://assets/fotg/nebulon-b.glb", 320.0, Vector3(-420.0, 215.0, -380.0), 148.0],
-				["res://assets/fotg/cr90.glb", 185.0, Vector3(-210.0, 88.0, -240.0), 162.0],
-				["res://assets/fotg/gr75.glb", 135.0, Vector3(-860.0, 220.0, -480.0), 142.0],
-			]:
-				if ResourceLoader.exists(str(reb_esc[0])):
-					var re_ship := ShipCatalog.instantiate_glb(str(reb_esc[0]), float(reb_esc[1]), float(reb_esc[3]))
-					re_ship.position = reb_esc[2] as Vector3
-					if CinemaFX.is_mobile_gfx():
-						CinemaFX._disable_shadow_recursive(re_ship)
-					add_child(re_ship)
+			# Destructible Rebel Cruiser Fleet clearly in view of the Death Star II Superlaser (ROTJ)!
+			_endor_ds2_targets.clear()
+			_endor_ds2_reinforce_idx = 0
+			_endor_laser_target = null
+			_endor_laser_impact_fired = false
+			_endor_laser_charge_announced = false
+			if ResourceLoader.exists("res://assets/fotg/gr75.glb"):
+				var gr75_ship := ShipCatalog.instantiate_glb("res://assets/fotg/gr75.glb", 135.0, 142.0)
+				gr75_ship.position = Vector3(-860.0, 220.0, -480.0)
+				if CinemaFX.is_mobile_gfx():
+					CinemaFX._disable_shadow_recursive(gr75_ship)
+				add_child(gr75_ship)
 			# Iconic Endor Sanctuary Moon -> Death Star II Cyan Planetary Shield Projector Beam!
 			var sh_beam_sh := Shader.new()
 			sh_beam_sh.code = ExtendedTheaters.PLASMA_BEAM_SHADER
@@ -1495,11 +1520,16 @@ func _build_theater_world() -> void:
 			var s_x := s_ref.cross(s_up).normalized()
 			var s_z := s_x.cross(s_up).normalized()
 			sh_beam.global_transform = Transform3D(Basis(s_x, s_up, s_z), s_mid)
-			var liberty_pos := Vector3(-680.0, 138.0, -780.0)
+
 			var lib_glb: String = "res://assets/env/mc80_liberty_aaa.glb" if ResourceLoader.exists("res://assets/env/mc80_liberty_aaa.glb") else "res://assets/fotg/mc40.glb"
-			var liberty := ShipCatalog.instantiate_glb(lib_glb, 520.0, 62.0)
-			liberty.position = liberty_pos
-			add_child(liberty)
+			var liberty_cap: SquadronCapital = _spawn_endor_rebel_cruiser("MC80 Liberty", lib_glb, 520.0, Vector3(-680.0, 138.0, -780.0), 62.0, false)
+			if ResourceLoader.exists("res://assets/fotg/mc40.glb"):
+				_spawn_endor_rebel_cruiser("MC40a Star Cruiser", "res://assets/fotg/mc40.glb", 390.0, Vector3(-1080.0, 265.0, -1160.0), 48.0, false)
+			if ResourceLoader.exists("res://assets/fotg/nebulon-b.glb"):
+				_spawn_endor_rebel_cruiser("Nebulon-B Redemption", "res://assets/fotg/nebulon-b.glb", 330.0, Vector3(-420.0, 225.0, -420.0), 148.0, false)
+			if ResourceLoader.exists("res://assets/fotg/cr90.glb"):
+				_spawn_endor_rebel_cruiser("CR90 Tantive Escort", "res://assets/fotg/cr90.glb", 210.0, Vector3(-230.0, 102.0, -280.0), 162.0, false)
+
 			add_child(CinemaFX.build_volumetric_billow_plumes(
 				[Vector3(180.0, 155.0, -860.0), Vector3(-540.0, 145.0, -680.0)],
 				[260.0, 230.0],
@@ -1509,7 +1539,9 @@ func _build_theater_world() -> void:
 				Vector3(0.4, 0.3, 0.8),
 				1983
 			))
-			_build_endor_superlaser(ds2, liberty_pos + Vector3(0.0, 6.0, 0.0))
+			_endor_laser_target = liberty_cap
+			var first_tgt_pos: Vector3 = liberty_cap.get_hull_world_center() if (liberty_cap != null and is_instance_valid(liberty_cap)) else Vector3(-680.0, 144.0, -780.0)
+			_build_endor_superlaser(ds2, first_tgt_pos)
 			_add_hero_wingman("xwing", Vector3(58.0, 154.0, 260.0), Vector3(-5.0, -12.0, 24.0))
 			_add_hero_wingman("tie_interceptor", Vector3(-38.0, 152.0, 140.0), Vector3(8.0, 156.0, -32.0))
 			_add_hero_wingman("tie_interceptor", Vector3(88.0, 178.0, 110.0), Vector3(14.0, -162.0, 24.0))
@@ -1776,7 +1808,7 @@ func _build_theater_world() -> void:
 			var p_fac_h: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
 			var h_exec := SquadronCapital.new()
 			h_exec.defer_collision_bake = _arriving_live
-			h_exec.position = Vector3(240.0, 1760.0, -1420.0)
+			h_exec.position = Vector3(240.0, 1760.0 + SCARIF_ORBIT_Y_SHIFT, -1420.0)
 			_orbital_root.add_child(h_exec)
 			h_exec.setup("SSD Executor", "res://assets/fotg/executor.glb", "empire", 2400.0, _vfx, -24.0)
 			if _arriving_live:
@@ -1788,7 +1820,7 @@ func _build_theater_world() -> void:
 
 			_hoth_orbital_tyrant = SquadronCapital.new()
 			_hoth_orbital_tyrant.defer_collision_bake = _arriving_live
-			_hoth_orbital_tyrant.position = Vector3(-520.0, 1620.0, -680.0)
+			_hoth_orbital_tyrant.position = Vector3(-520.0, 1620.0 + SCARIF_ORBIT_Y_SHIFT, -680.0)
 			_orbital_root.add_child(_hoth_orbital_tyrant)
 			_hoth_orbital_tyrant.setup("ISD Tyrant", "res://assets/fotg/isd.glb", "empire", 880.0, _vfx, 18.0)
 			if _arriving_live:
@@ -1804,7 +1836,7 @@ func _build_theater_world() -> void:
 
 			var h_aveng := SquadronCapital.new()
 			h_aveng.defer_collision_bake = _arriving_live
-			h_aveng.position = Vector3(640.0, 1660.0, -760.0)
+			h_aveng.position = Vector3(640.0, 1660.0 + SCARIF_ORBIT_Y_SHIFT, -760.0)
 			_orbital_root.add_child(h_aveng)
 			h_aveng.setup("ISD Avenger", "res://assets/fotg/isd.glb", "empire", 840.0, _vfx, -32.0)
 			if _arriving_live:
@@ -1962,7 +1994,7 @@ func _build_theater_world() -> void:
 			var p_fac_sc: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
 			_scarif_isd1 = SquadronCapital.new()
 			_scarif_isd1.defer_collision_bake = _arriving_live
-			_scarif_isd1.position = Vector3(-240.0, 1650.0, -520.0)
+			_scarif_isd1.position = Vector3(-240.0, 1650.0 + SCARIF_ORBIT_Y_SHIFT, -520.0)
 			_orbital_root.add_child(_scarif_isd1)
 			_scarif_isd1.setup("ISD Persecutor", "res://assets/fotg/isd.glb", "empire", 520.0, _vfx, 6.0)
 			if _arriving_live:
@@ -1978,7 +2010,7 @@ func _build_theater_world() -> void:
 
 			_scarif_isd2 = SquadronCapital.new()
 			_scarif_isd2.defer_collision_bake = _arriving_live
-			_scarif_isd2.position = Vector3(245.0, 1625.0, -520.0)
+			_scarif_isd2.position = Vector3(245.0, 1625.0 + SCARIF_ORBIT_Y_SHIFT, -520.0)
 			_orbital_root.add_child(_scarif_isd2)
 			_scarif_isd2.setup("ISD Intimidator", "res://assets/fotg/isd.glb", "empire", 520.0, _vfx, -12.0)
 			if _arriving_live:
@@ -1994,7 +2026,7 @@ func _build_theater_world() -> void:
 
 			_scarif_hammerhead = ShipCatalog.instantiate_glb("res://assets/fotg/hammerhead.glb", 195.0, 0.0)
 			_scarif_hammerhead.name = "HammerheadLightmaker"
-			_scarif_hammerhead.position = Vector3(-620.0, 1645.0, -520.0)
+			_scarif_hammerhead.position = Vector3(-620.0, 1645.0 + SCARIF_ORBIT_Y_SHIFT, -520.0)
 			_scarif_hammerhead.rotation_degrees = Vector3.ZERO
 			_attach_scarif_hammerhead_engines(_scarif_hammerhead)
 			_orbital_root.add_child(_scarif_hammerhead)
@@ -6456,7 +6488,7 @@ func _spawn_fleet() -> void:
 		var a_cap_ext: float = 880.0 if tid == "scarif" else _recommended_capital_extent(a_cap_glb)
 		var a_cap_rot: float = 148.0 if tid == "scarif" else 162.0
 		if tid == "scarif":
-			ally.position = Vector3(-940.0, 1780.0, -280.0)
+			ally.position = Vector3(-940.0, 1780.0 + SCARIF_ORBIT_Y_SHIFT, -280.0)
 		elif tid == "coruscant":
 			ally.position = Vector3(-1280.0, 135.0, -140.0)
 		elif tid == "naboo":
@@ -6531,7 +6563,7 @@ func _spawn_fleet() -> void:
 			e_ext = 680.0
 			e_rot = -32.0
 		elif tid == "scarif":
-			enemy.position = Vector3(0.0, 1410.0, -520.0)
+			enemy.position = Vector3(0.0, 1410.0 + SCARIF_ORBIT_Y_SHIFT, -520.0)
 			e_ext = 640.0
 			e_rot = 0.0
 		elif tid == "bespin_sunset" or tid == "bespin_day":
@@ -6658,9 +6690,9 @@ func _spawn_fleet() -> void:
 			_scarif_gate = enemy
 
 	_fleet_parent = fleet_parent
-	_sq_center_e = Vector3(40.0, 1665.0, -240.0) if tid == "scarif" else (Vector3(40.0, 145.0, -480.0) if tid == "geonosis" else (Vector3(110.0, 285.0, -480.0) if tid == "mandalore" else (Vector3(-420.0, -5.0, -480.0) if tid == "tatooine" else Vector3(40.0, 130.0, -180.0))))
-	_sq_center_a = Vector3(-60.0, 1675.0, -160.0) if tid == "scarif" else (Vector3(-60.0, 145.0, 60.0) if tid == "geonosis" else (Vector3(-90.0, 245.0, -140.0) if tid == "mandalore" else (Vector3(160.0, -15.0, 120.0) if tid == "tatooine" else Vector3(-60.0, 135.0, -100.0))))
-	_min_floor_y = 1320.0 if tid == "scarif" else (-140.0 if tid == "hoth" or tid == "geonosis" or tid == "umbara" or tid == "jakku" or tid == "mandalore" or tid == "starkiller_base" else (-155.0 if tid == "tatooine" else (-150.0 if tid == "bespin_sunset" or tid == "bespin_day" or tid == "kamino" or tid == "mon_cala" else -160.0)))
+	_sq_center_e = Vector3(40.0, 1665.0 + SCARIF_ORBIT_Y_SHIFT, -240.0) if tid == "scarif" else (Vector3(40.0, 145.0, -480.0) if tid == "geonosis" else (Vector3(110.0, 285.0, -480.0) if tid == "mandalore" else (Vector3(-420.0, -5.0, -480.0) if tid == "tatooine" else Vector3(40.0, 130.0, -180.0))))
+	_sq_center_a = Vector3(-60.0, 1675.0 + SCARIF_ORBIT_Y_SHIFT, -160.0) if tid == "scarif" else (Vector3(-60.0, 145.0, 60.0) if tid == "geonosis" else (Vector3(-90.0, 245.0, -140.0) if tid == "mandalore" else (Vector3(160.0, -15.0, 120.0) if tid == "tatooine" else Vector3(-60.0, 135.0, -100.0))))
+	_min_floor_y = (1320.0 + SCARIF_ORBIT_Y_SHIFT) if tid == "scarif" else (-140.0 if tid == "hoth" or tid == "geonosis" or tid == "umbara" or tid == "jakku" or tid == "mandalore" or tid == "starkiller_base" else (-155.0 if tid == "tatooine" else (-150.0 if tid == "bespin_sunset" or tid == "bespin_day" or tid == "kamino" or tid == "mon_cala" else -160.0)))
 	var is_mp: bool = SquadronState.mp_rotating_mode or SquadronState.mp_online_match
 	var emp_cnt: int = (5 if player_fac == "empire" else 6) if is_mp else 6
 	var ally_cnt: int = (5 if player_fac == "alliance" else 6) if is_mp else 5
@@ -6695,6 +6727,11 @@ func _spawn_fleet() -> void:
 			_scarif_isd1.set_enemy_targets(isd_tgts)
 		if _scarif_isd2 != null and is_instance_valid(_scarif_isd2):
 			_scarif_isd2.set_enemy_targets(isd_tgts)
+	elif tid == "endor_executor":
+		var reb_tgts: Array[Node3D] = _enemy_units if player_fac == "alliance" else _ally_units
+		for rc_cap in _endor_ds2_targets:
+			if rc_cap != null and is_instance_valid(rc_cap):
+				rc_cap.set_enemy_targets(reb_tgts)
 	if player_fac == "alliance":
 		if enemy != null:
 			_enemy_units.append_array(enemy.get_alive_subsystems())
@@ -6909,7 +6946,7 @@ func _seed_cinematic_laser_fire() -> void:
 	var is_cw: bool = (str(_theater.get("era", "")) == "clone_wars") or (tid == "coruscant" or tid == "naboo")
 	var ally_col := Color(0.22, 0.78, 1.0) if is_cw else Color(1.0, 0.22, 0.16)
 	var enemy_col := Color(1.0, 0.20, 0.16) if is_cw else Color(0.22, 1.0, 0.34)
-	var base_y: float = 1615.0 if tid == "scarif" else (62.0 if tid == "geonosis" else 96.0)
+	var base_y: float = (1615.0 + SCARIF_ORBIT_Y_SHIFT) if tid == "scarif" else (62.0 if tid == "geonosis" else 96.0)
 	for i in range(14):
 		var fx := -220.0 + float(i) * 34.0
 		if tid == "geonosis" and absf(fx) < 75.0:
@@ -6968,13 +7005,14 @@ func _spawn_scarif_isd_collision_debris() -> void:
 	if _scarif_debris_spawned:
 		return
 	_scarif_debris_spawned = true
-	_spawn_scarif_debris_piece("res://assets/og/isd_debris_bridge.glb", 115.0, Vector3(205.0, 1685.0, -565.0), Vector3(26.0, 16.0, 14.0), Vector3(0.42, 0.58, -0.36), 6.2)
-	_spawn_scarif_debris_piece("res://assets/og/isd_debris_mid.glb", 135.0, Vector3(145.0, 1620.0, -510.0), Vector3(-14.0, -28.0, 22.0), Vector3(-0.32, 0.44, 0.52), 6.2)
-	_spawn_scarif_debris_piece("res://assets/og/isd_debris_bow.glb", 105.0, Vector3(175.0, 1605.0, -475.0), Vector3(18.0, -34.0, 30.0), Vector3(0.36, -0.42, 0.28), 6.2)
+	var oy: float = SCARIF_ORBIT_Y_SHIFT
+	_spawn_scarif_debris_piece("res://assets/og/isd_debris_bridge.glb", 115.0, Vector3(205.0, 1685.0 + oy, -565.0), Vector3(26.0, 16.0, 14.0), Vector3(0.42, 0.58, -0.36), 6.2)
+	_spawn_scarif_debris_piece("res://assets/og/isd_debris_mid.glb", 135.0, Vector3(145.0, 1620.0 + oy, -510.0), Vector3(-14.0, -28.0, 22.0), Vector3(-0.32, 0.44, 0.52), 6.2)
+	_spawn_scarif_debris_piece("res://assets/og/isd_debris_bow.glb", 105.0, Vector3(175.0, 1605.0 + oy, -475.0), Vector3(18.0, -34.0, 30.0), Vector3(0.36, -0.42, 0.28), 6.2)
 	if _vfx != null:
-		_vfx.spawn_explosion(Vector3(145.0, 1620.0, -525.0), 8.2, Color(1.0, 0.54, 0.14), true)
-		_vfx.spawn_explosion(Vector3(215.0, 1682.0, -580.0), 7.6, Color(1.0, 0.46, 0.10), true)
-		_vfx.spawn_explosion(Vector3(175.0, 1595.0, -490.0), 6.4, Color(1.0, 0.62, 0.18), true)
+		_vfx.spawn_explosion(Vector3(145.0, 1620.0 + oy, -525.0), 8.2, Color(1.0, 0.54, 0.14), true)
+		_vfx.spawn_explosion(Vector3(215.0, 1682.0 + oy, -580.0), 7.6, Color(1.0, 0.46, 0.10), true)
+		_vfx.spawn_explosion(Vector3(175.0, 1595.0 + oy, -490.0), 6.4, Color(1.0, 0.62, 0.18), true)
 	FlightAudio.play_sfx("exp_capital", -3.0)
 	if _player != null:
 		_player.add_camera_shake(0.78)
@@ -6983,6 +7021,7 @@ func _shatter_scarif_gate() -> void:
 	if _scarif_gate_shattered:
 		return
 	_scarif_gate_shattered = true
+	var oy: float = SCARIF_ORBIT_Y_SHIFT
 	if _scarif_gate != null and is_instance_valid(_scarif_gate):
 		_scarif_gate.visible = false
 		_scarif_gate.alive = false
@@ -6991,29 +7030,29 @@ func _shatter_scarif_gate() -> void:
 		_scarif_skybox_gate.visible = false
 	# Shattered Shield Gate perimeter ring chunks + burning ISD stern wreckage (keeping center dive path open!)
 	var ring_debris: Array = [
-		["res://assets/og/tdebris01.glb", 140.0, Vector3(-250.0, 1415.0, -520.0), Vector3(-34.0, 12.0, 18.0), Vector3(0.35, 0.48, -0.28)],
-		["res://assets/og/tdebris02.glb", 135.0, Vector3(255.0, 1408.0, -515.0), Vector3(36.0, -14.0, 16.0), Vector3(-0.28, 0.40, 0.36)],
-		["res://assets/og/tdebris03.glb", 125.0, Vector3(-165.0, 1412.0, -735.0), Vector3(-24.0, 10.0, -28.0), Vector3(0.42, -0.34, 0.25)],
-		["res://assets/og/tdebris01.glb", 120.0, Vector3(175.0, 1404.0, -305.0), Vector3(22.0, -18.0, 32.0), Vector3(-0.36, 0.32, -0.44)],
-		["res://assets/og/isd_debris_stern.glb", 155.0, Vector3(-190.0, 1375.0, -455.0), Vector3(-28.0, -32.0, 22.0), Vector3(0.26, 0.34, -0.40)],
-		["res://assets/og/tdebris02.glb", 115.0, Vector3(210.0, 1392.0, -680.0), Vector3(26.0, -22.0, -24.0), Vector3(-0.40, -0.28, 0.34)],
+		["res://assets/og/tdebris01.glb", 140.0, Vector3(-250.0, 1415.0 + oy, -520.0), Vector3(-34.0, 12.0, 18.0), Vector3(0.35, 0.48, -0.28)],
+		["res://assets/og/tdebris02.glb", 135.0, Vector3(255.0, 1408.0 + oy, -515.0), Vector3(36.0, -14.0, 16.0), Vector3(-0.28, 0.40, 0.36)],
+		["res://assets/og/tdebris03.glb", 125.0, Vector3(-165.0, 1412.0 + oy, -735.0), Vector3(-24.0, 10.0, -28.0), Vector3(0.42, -0.34, 0.25)],
+		["res://assets/og/tdebris01.glb", 120.0, Vector3(175.0, 1404.0 + oy, -305.0), Vector3(22.0, -18.0, 32.0), Vector3(-0.36, 0.32, -0.44)],
+		["res://assets/og/isd_debris_stern.glb", 155.0, Vector3(-190.0, 1375.0 + oy, -455.0), Vector3(-28.0, -32.0, 22.0), Vector3(0.26, 0.34, -0.40)],
+		["res://assets/og/tdebris02.glb", 115.0, Vector3(210.0, 1392.0 + oy, -680.0), Vector3(26.0, -22.0, -24.0), Vector3(-0.40, -0.28, 0.34)],
 	]
 	for rd in ring_debris:
 		_spawn_scarif_debris_piece(str(rd[0]), float(rd[1]), rd[2] as Vector3, rd[3] as Vector3, rd[4] as Vector3, 12.8)
 	if _orbital_root != null:
 		_orbital_root.add_child(CinemaFX.build_smoke_plumes(
 			[
-				Vector3(-235.0, 1395.0, -520.0),
-				Vector3(240.0, 1390.0, -515.0),
-				Vector3(-125.0, 1385.0, -710.0),
-				Vector3(145.0, 1388.0, -330.0),
+				Vector3(-235.0, 1395.0 + oy, -520.0),
+				Vector3(240.0, 1390.0 + oy, -515.0),
+				Vector3(-125.0, 1385.0 + oy, -710.0),
+				Vector3(145.0, 1388.0 + oy, -330.0),
 			],
 			Color(0.10, 0.10, 0.12), Color(0.36, 0.30, 0.26), Color(1.0, 0.52, 0.14), 210.0, 1.35
 		))
 	if _vfx != null:
-		_vfx.spawn_explosion(Vector3(0.0, 1410.0, -520.0), 11.5, Color(0.36, 0.92, 1.0), true)
-		_vfx.spawn_explosion(Vector3(-185.0, 1412.0, -520.0), 8.5, Color(1.0, 0.54, 0.14), true)
-		_vfx.spawn_explosion(Vector3(195.0, 1408.0, -510.0), 8.5, Color(1.0, 0.48, 0.12), true)
+		_vfx.spawn_explosion(Vector3(0.0, 1410.0 + oy, -520.0), 11.5, Color(0.36, 0.92, 1.0), true)
+		_vfx.spawn_explosion(Vector3(-185.0, 1412.0 + oy, -520.0), 8.5, Color(1.0, 0.54, 0.14), true)
+		_vfx.spawn_explosion(Vector3(195.0, 1408.0 + oy, -510.0), 8.5, Color(1.0, 0.48, 0.12), true)
 
 func _enter_scarif_act2() -> void:
 	if _scarif_act >= 2:
@@ -7043,25 +7082,26 @@ func _start_scarif_hammerhead_ram() -> void:
 
 func _apply_scarif_ram_pose(t: float, spawn_fx: bool, dt: float) -> void:
 	# 4-Stage Rogue One Hammerhead Corvette -> ISD Persecutor -> ISD Intimidator -> Shield Gate sequence (0..16s)
+	var oy: float = SCARIF_ORBIT_Y_SHIFT
 	if t < 4.0:
-		# Stage 3A (0.0..4.0s): Full burn charge nose-first from (-620,1645,-520) into Persecutor port flank
+		# Stage 3A (0.0..4.0s): Full burn charge nose-first into Persecutor port flank
 		var u := clampf(t / 4.0, 0.0, 1.0)
 		var e := u * u * (2.2 - 1.2 * u)
 		_set_scarif_hh_thrust(lerpf(1.2, 3.5, clampf(u * 1.6, 0.0, 1.0)))
 		if _scarif_hammerhead != null and is_instance_valid(_scarif_hammerhead):
-			_scarif_hammerhead.position = Vector3(lerpf(-620.0, -398.0, e), lerpf(1645.0, 1650.0, e), -520.0)
+			_scarif_hammerhead.position = Vector3(lerpf(-620.0, -398.0, e), lerpf(1645.0 + oy, 1650.0 + oy, e), -520.0)
 			_scarif_hammerhead.rotation_degrees = Vector3(0.0, 0.0, lerpf(0.0, -3.0, e))
 		if _scarif_isd1 != null and is_instance_valid(_scarif_isd1):
-			_scarif_isd1.position = Vector3(-240.0, 1650.0, -520.0)
+			_scarif_isd1.position = Vector3(-240.0, 1650.0 + oy, -520.0)
 			_scarif_isd1.rotation_degrees = Vector3.ZERO
 		if _scarif_isd2 != null and is_instance_valid(_scarif_isd2):
-			_scarif_isd2.position = Vector3(245.0, 1625.0, -520.0)
+			_scarif_isd2.position = Vector3(245.0, 1625.0 + oy, -520.0)
 			_scarif_isd2.rotation_degrees = Vector3.ZERO
 		if spawn_fx and t >= 3.8 and not _scarif_hh_impacted:
 			_scarif_hh_impacted = true
 			if _vfx != null:
-				_vfx.spawn_explosion(Vector3(-312.0, 1650.0, -520.0), 6.8, Color(1.0, 0.56, 0.16), true)
-				_vfx.spawn_explosion(Vector3(-308.0, 1656.0, -502.0), 4.6, Color(0.45, 0.92, 1.0), true)
+				_vfx.spawn_explosion(Vector3(-312.0, 1650.0 + oy, -520.0), 6.8, Color(1.0, 0.56, 0.16), true)
+				_vfx.spawn_explosion(Vector3(-308.0, 1656.0 + oy, -502.0), 4.6, Color(0.45, 0.92, 1.0), true)
 			FlightAudio.play_sfx("exp_capital", -4.5)
 			if _player != null:
 				_player.add_camera_shake(0.68)
@@ -7070,7 +7110,7 @@ func _apply_scarif_ram_pose(t: float, spawn_fx: bool, dt: float) -> void:
 		var u := clampf((t - 4.0) / 4.5, 0.0, 1.0)
 		var e := u * u * (3.0 - 2.0 * u)
 		_set_scarif_hh_thrust(3.5)
-		var p1_pos := Vector3(lerpf(-240.0, 110.0, e), lerpf(1650.0, 1585.0, e), lerpf(-520.0, -535.0, e))
+		var p1_pos := Vector3(lerpf(-240.0, 110.0, e), lerpf(1650.0 + oy, 1585.0 + oy, e), lerpf(-520.0, -535.0, e))
 		var p1_rot := Vector3(lerpf(0.0, -8.0, e), lerpf(0.0, 22.0, e), lerpf(0.0, -22.0, e))
 		if _scarif_isd1 != null and is_instance_valid(_scarif_isd1):
 			_scarif_isd1.position = p1_pos
@@ -7080,14 +7120,14 @@ func _apply_scarif_ram_pose(t: float, spawn_fx: bool, dt: float) -> void:
 			_scarif_hammerhead.rotation_degrees = Vector3(0.0, lerpf(0.0, 14.0, e), lerpf(-3.0, -14.0, e))
 		var hit_u := clampf((u - 0.42) / 0.58, 0.0, 1.0)
 		if _scarif_isd2 != null and is_instance_valid(_scarif_isd2):
-			_scarif_isd2.position = Vector3(lerpf(245.0, 205.0, hit_u), lerpf(1625.0, 1560.0, hit_u), lerpf(-520.0, -510.0, hit_u))
+			_scarif_isd2.position = Vector3(lerpf(245.0, 205.0, hit_u), lerpf(1625.0 + oy, 1560.0 + oy, hit_u), lerpf(-520.0, -510.0, hit_u))
 			_scarif_isd2.rotation_degrees = Vector3(lerpf(0.0, -12.0, hit_u), lerpf(0.0, -8.0, hit_u), lerpf(0.0, 18.0, hit_u))
 		if spawn_fx and u >= 0.48:
 			_spawn_scarif_isd_collision_debris()
 			_scarif_ram_boom_cd -= dt
 			if _scarif_ram_boom_cd <= 0.0 and _vfx != null:
 				_scarif_ram_boom_cd = 0.42
-				var seam := p1_pos.lerp(Vector3(215.0, 1595.0, -520.0), 0.58)
+				var seam := p1_pos.lerp(Vector3(215.0, 1595.0 + oy, -520.0), 0.58)
 				_vfx.spawn_explosion(seam + Vector3(randf_range(-42.0, 42.0), randf_range(-18.0, 44.0), randf_range(-52.0, 52.0)), randf_range(4.8, 7.2), Color(1.0, 0.52, 0.14), true)
 	elif t < 12.8:
 		# Stage 3C (8.5..12.8s): Hammerhead breaks away port-up while twin locked burning ISDs plunge into Shield Gate
@@ -7096,29 +7136,29 @@ func _apply_scarif_ram_pose(t: float, spawn_fx: bool, dt: float) -> void:
 		var dive_e := pow(u, 1.45)
 		_set_scarif_hh_thrust(lerpf(3.5, 1.6, u))
 		if _scarif_hammerhead != null and is_instance_valid(_scarif_hammerhead):
-			_scarif_hammerhead.position = Vector3(lerpf(-52.0, -480.0, e), lerpf(1589.0, 1740.0, e), lerpf(-521.0, -340.0, e))
+			_scarif_hammerhead.position = Vector3(lerpf(-52.0, -480.0, e), lerpf(1589.0 + oy, 1740.0 + oy, e), lerpf(-521.0, -340.0, e))
 			_scarif_hammerhead.rotation_degrees = Vector3(lerpf(0.0, 14.0, e), lerpf(14.0, 148.0, e), lerpf(-14.0, 24.0, e))
 		if _scarif_isd1 != null and is_instance_valid(_scarif_isd1):
-			_scarif_isd1.position = Vector3(lerpf(110.0, -38.0, dive_e), lerpf(1585.0, 1345.0, dive_e), lerpf(-535.0, -515.0, dive_e))
+			_scarif_isd1.position = Vector3(lerpf(110.0, -38.0, dive_e), lerpf(1585.0 + oy, 1345.0 + oy, dive_e), lerpf(-535.0, -515.0, dive_e))
 			_scarif_isd1.rotation_degrees = Vector3(lerpf(-8.0, -44.0, dive_e), lerpf(22.0, 34.0, dive_e), lerpf(-22.0, -36.0, dive_e))
 		if _scarif_isd2 != null and is_instance_valid(_scarif_isd2):
-			_scarif_isd2.position = Vector3(lerpf(205.0, 58.0, dive_e), lerpf(1560.0, 1338.0, dive_e), lerpf(-510.0, -525.0, dive_e))
+			_scarif_isd2.position = Vector3(lerpf(205.0, 58.0, dive_e), lerpf(1560.0 + oy, 1338.0 + oy, dive_e), lerpf(-510.0, -525.0, dive_e))
 			_scarif_isd2.rotation_degrees = Vector3(lerpf(-12.0, -40.0, dive_e), lerpf(-8.0, -24.0, dive_e), lerpf(18.0, 28.0, dive_e))
 		if spawn_fx:
 			_spawn_scarif_isd_collision_debris()
 			_scarif_ram_boom_cd -= dt
 			if _scarif_ram_boom_cd <= 0.0 and _vfx != null:
 				_scarif_ram_boom_cd = 0.36
-				_vfx.spawn_explosion(Vector3(randf_range(-85.0, 85.0), lerpf(1540.0, 1385.0, dive_e), randf_range(-575.0, -465.0)), randf_range(5.4, 8.0), Color(1.0, 0.50, 0.12), true)
+				_vfx.spawn_explosion(Vector3(randf_range(-85.0, 85.0), lerpf(1540.0 + oy, 1385.0 + oy, dive_e), randf_range(-575.0, -465.0)), randf_range(5.4, 8.0), Color(1.0, 0.50, 0.12), true)
 			if t >= 11.4 and not _scarif_gate_crashed:
 				_scarif_gate_crashed = true
-				_trigger_scarif_shield_impact(Vector3(0.0, 1410.0, -520.0))
+				_trigger_scarif_shield_impact(Vector3(0.0, 1410.0 + oy, -520.0))
 				FlightAudio.play_sfx("shield_break", -3.0)
 				FlightAudio.play_sfx("exp_capital", -2.0)
 				if _vfx != null:
-					_vfx.spawn_explosion(Vector3(0.0, 1415.0, -520.0), 10.5, Color(0.32, 0.90, 1.0), true)
-					_vfx.spawn_explosion(Vector3(-48.0, 1425.0, -505.0), 9.2, Color(1.0, 0.54, 0.14), true)
-					_vfx.spawn_explosion(Vector3(56.0, 1422.0, -535.0), 8.8, Color(1.0, 0.46, 0.10), true)
+					_vfx.spawn_explosion(Vector3(0.0, 1415.0 + oy, -520.0), 10.5, Color(0.32, 0.90, 1.0), true)
+					_vfx.spawn_explosion(Vector3(-48.0, 1425.0 + oy, -505.0), 9.2, Color(1.0, 0.54, 0.14), true)
+					_vfx.spawn_explosion(Vector3(56.0, 1422.0 + oy, -535.0), 8.8, Color(1.0, 0.46, 0.10), true)
 				if _player != null:
 					_player.add_camera_shake(1.0)
 				if _lens_fx != null:
@@ -7128,20 +7168,20 @@ func _apply_scarif_ram_pose(t: float, spawn_fx: bool, dt: float) -> void:
 		var u := clampf((t - 12.8) / 3.2, 0.0, 1.0)
 		_set_scarif_hh_thrust(1.2)
 		if _scarif_hammerhead != null and is_instance_valid(_scarif_hammerhead):
-			_scarif_hammerhead.position = Vector3(-480.0 - u * 90.0, 1740.0 + u * 25.0, -340.0 + u * 60.0)
+			_scarif_hammerhead.position = Vector3(-480.0 - u * 90.0, 1740.0 + oy + u * 25.0, -340.0 + u * 60.0)
 			_scarif_hammerhead.rotation_degrees = Vector3(14.0, 148.0, 24.0)
 		if spawn_fx:
 			_spawn_scarif_isd_collision_debris()
 			_shatter_scarif_gate()
 		if _scarif_isd1 != null and is_instance_valid(_scarif_isd1):
 			_scarif_isd1.alive = false
-			_scarif_isd1.position = Vector3(lerpf(-38.0, -165.0, u), lerpf(1345.0, 1145.0, u), lerpf(-515.0, -490.0, u))
+			_scarif_isd1.position = Vector3(lerpf(-38.0, -165.0, u), lerpf(1345.0 + oy, 1145.0 + oy, u), lerpf(-515.0, -490.0, u))
 			_scarif_isd1.rotation_degrees = Vector3(lerpf(-44.0, -58.0, u), 34.0, lerpf(-36.0, -48.0, u))
 			_scarif_isd1.visible = (u < 0.96)
 			_scarif_isd1.set_colliders_enabled(u < 0.96)
 		if _scarif_isd2 != null and is_instance_valid(_scarif_isd2):
 			_scarif_isd2.alive = false
-			_scarif_isd2.position = Vector3(lerpf(58.0, 185.0, u), lerpf(1338.0, 1140.0, u), lerpf(-525.0, -545.0, u))
+			_scarif_isd2.position = Vector3(lerpf(58.0, 185.0, u), lerpf(1338.0 + oy, 1140.0 + oy, u), lerpf(-525.0, -545.0, u))
 			_scarif_isd2.rotation_degrees = Vector3(lerpf(-40.0, -54.0, u), -24.0, lerpf(28.0, 42.0, u))
 			_scarif_isd2.visible = (u < 0.96)
 			_scarif_isd2.set_colliders_enabled(u < 0.96)
@@ -7234,7 +7274,7 @@ func _update_scarif_sequence(delta: float) -> void:
 
 	# Post-breach Scarif Surface Death Star I reveal + Acts 5 & 6
 	if _planetary_shield_broken:
-		if _player != null and is_instance_valid(_player) and _player.global_position.y < 820.0:
+		if _player != null and is_instance_valid(_player) and _player.global_position.y < 920.0:
 			if _scarif_ds_alpha < 1.0:
 				_scarif_ds_alpha = minf(1.0, _scarif_ds_alpha + delta / 3.5)
 				_set_scarif_surface_ds_alpha(_scarif_ds_alpha)
@@ -7246,7 +7286,7 @@ func _update_scarif_sequence(delta: float) -> void:
 			_scarif_act = 5
 			if _scarif_reinforce == null:
 				_scarif_reinforce = SquadronCapital.new()
-				_scarif_reinforce.position = Vector3(740.0, 1780.0, -1380.0)
+				_scarif_reinforce.position = Vector3(740.0, 1780.0 + SCARIF_ORBIT_Y_SHIFT, -1380.0)
 				_orbital_root.add_child(_scarif_reinforce)
 				_scarif_reinforce.setup("ISD Avenger", "res://assets/fotg/isd.glb", "empire", 880.0, _vfx, -22.0)
 				_enemy_units.append(_scarif_reinforce)
@@ -7393,9 +7433,10 @@ func setup_scarif_hammerhead_preview(ram_t: float) -> void:
 		_scarif_hh_impacted = true
 	if _scarif_ram_t >= 6.16:
 		_spawn_scarif_isd_collision_debris()
+	var oy: float = SCARIF_ORBIT_Y_SHIFT
 	if _scarif_ram_t >= 11.4 and _scarif_ram_t < 12.8:
 		_scarif_gate_crashed = true
-		_trigger_scarif_shield_impact(Vector3(0.0, 1410.0, -520.0))
+		_trigger_scarif_shield_impact(Vector3(0.0, 1410.0 + oy, -520.0))
 	elif _scarif_ram_t >= 12.8:
 		_scarif_gate_crashed = true
 		_scarif_impact_t = 1.5
@@ -7405,25 +7446,25 @@ func setup_scarif_hammerhead_preview(ram_t: float) -> void:
 	_apply_scarif_ram_pose(_scarif_ram_t, true, 0.016)
 	if _scarif_ram_t >= 4.0 and _scarif_ram_t < 8.5:
 		if _vfx != null:
-			_vfx.spawn_explosion(Vector3(145.0, 1620.0, -520.0), 8.6, Color(1.0, 0.56, 0.16), false)
-			_vfx.spawn_explosion(Vector3(212.0, 1672.0, -565.0), 7.4, Color(1.0, 0.46, 0.10), false)
-			_vfx.spawn_explosion(Vector3(-85.0, 1618.0, -520.0), 5.2, Color(1.0, 0.62, 0.22), false)
-		_player.position = Vector3(-165.0, 1755.0, 265.0)
+			_vfx.spawn_explosion(Vector3(145.0, 1620.0 + oy, -520.0), 8.6, Color(1.0, 0.56, 0.16), false)
+			_vfx.spawn_explosion(Vector3(212.0, 1672.0 + oy, -565.0), 7.4, Color(1.0, 0.46, 0.10), false)
+			_vfx.spawn_explosion(Vector3(-85.0, 1618.0 + oy, -520.0), 5.2, Color(1.0, 0.62, 0.22), false)
+		_player.position = Vector3(-165.0, 1755.0 + oy, 265.0)
 		_player.rotation_degrees = Vector3(-10.0, -10.0, -14.0)
-		var cam_w := Vector3(-235.0, 1795.0, 305.0)
-		var look_w := Vector3(12.0, 1595.0, -520.0)
+		var cam_w := Vector3(-235.0, 1795.0 + oy, 305.0)
+		var look_w := Vector3(12.0, 1595.0 + oy, -520.0)
 		_player.set_preview_camera(cam_w, look_w, Vector3.UP, 58.0)
 		if _hud != null:
 			_hud.show_notice("HAMMERHEAD CORVETTE RAMMING ISD PERSECUTOR!", Color(1.0, 0.86, 0.36), 4.0)
 	else:
 		if _vfx != null:
-			_vfx.spawn_explosion(Vector3(0.0, 1415.0, -520.0), 11.8, Color(0.38, 0.94, 1.0), false)
-			_vfx.spawn_explosion(Vector3(-42.0, 1425.0, -505.0), 9.5, Color(1.0, 0.54, 0.14), false)
-			_vfx.spawn_explosion(Vector3(58.0, 1418.0, -535.0), 9.0, Color(1.0, 0.48, 0.12), false)
-		_player.position = Vector3(28.0, 1710.0, 420.0)
+			_vfx.spawn_explosion(Vector3(0.0, 1415.0 + oy, -520.0), 11.8, Color(0.38, 0.94, 1.0), false)
+			_vfx.spawn_explosion(Vector3(-42.0, 1425.0 + oy, -505.0), 9.5, Color(1.0, 0.54, 0.14), false)
+			_vfx.spawn_explosion(Vector3(58.0, 1418.0 + oy, -535.0), 9.0, Color(1.0, 0.48, 0.12), false)
+		_player.position = Vector3(28.0, 1710.0 + oy, 420.0)
 		_player.rotation_degrees = Vector3(-16.0, 4.0, -12.0)
-		var cam_w2 := Vector3(12.0, 1765.0, 480.0)
-		var look_w2 := Vector3(0.0, 1410.0, -520.0)
+		var cam_w2 := Vector3(12.0, 1765.0 + oy, 480.0)
+		var look_w2 := Vector3(0.0, 1410.0 + oy, -520.0)
 		_player.set_preview_camera(cam_w2, look_w2, Vector3.UP, 64.0)
 		if _hud != null:
 			_hud.show_notice("SHIELD GATE DESTROYED - DIVE TO SCARIF SURFACE!", Color(0.38, 0.96, 1.0), 4.5)
@@ -7460,13 +7501,13 @@ func set_altitude_preview(y_pos: float, pitch_deg: float, reentry_override: floa
 	_player.set_process(false)
 	var pz: float = 520.0
 	if tid == "scarif":
-		if y_pos < 1350.0:
-			_break_scarif_shield_immediate(y_pos > 1050.0)
-		if y_pos >= 1000.0 and y_pos <= 1400.0:
+		if y_pos < 2250.0:
+			_break_scarif_shield_immediate(y_pos > 1600.0)
+		if y_pos >= 1250.0 and y_pos <= 2350.0:
 			pz = 320.0
-		elif y_pos > 650.0 and y_pos < 1000.0:
+		elif y_pos > 650.0 and y_pos < 1250.0:
 			pz = 320.0
-		elif y_pos <= 400.0:
+		elif y_pos <= 500.0:
 			pz = 380.0
 	elif tid == "geonosis" and y_pos < 20.0:
 		pz = 260.0
@@ -7582,15 +7623,25 @@ func _on_explosion_spawned(pos: Vector3, scale_val: float, col: Color) -> void:
 	var inten := clampf((1.0 - dist / 680.0) * scale_val * 0.28, 0.0, 0.72)
 	_lens_fx.trigger_flare(col, inten, Vector2(sp.x / sz.x, sp.y / sz.y), 0.36)
 
+func _is_online_multiplayer() -> bool:
+	return NetClient.is_online()
+
 func _return_to_main_menu() -> void:
+	if get_tree() != null and get_tree().paused:
+		get_tree().paused = false
+	_paused = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	FlightAudio.fade_out_music(0.4)
 	NetClient.disconnect_room()
+	SquadronState.pending_next_battle_hangar = false
 	SquadronState.mp_rotating_mode = false
 	SquadronState.mp_online_match = false
 	SquadronState.go_to("res://scenes/main_menu.tscn")
 
 func _restart_current_battle() -> void:
+	if get_tree() != null and get_tree().paused:
+		get_tree().paused = false
+	_paused = false
 	FlightAudio.fade_out_music(0.4)
 	SquadronState.go_to("res://scenes/starfighter_battle.tscn")
 
@@ -7632,6 +7683,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_return_to_main_menu()
 
 func _on_pause_toggled(is_p: bool) -> void:
+	var is_online_mp: bool = _is_online_multiplayer()
 	_paused = is_p
 	if _player != null:
 		_player.set_paused(is_p)
@@ -7639,6 +7691,19 @@ func _on_pause_toggled(is_p: bool) -> void:
 		_player2.set_paused(is_p)
 	if _touch_controls != null:
 		_touch_controls.set_suppressed(is_p)
+	if is_p:
+		if not is_online_mp:
+			if get_tree() != null:
+				get_tree().paused = true
+			FlightAudio.stop_engine()
+			FlightAudio.stop_atmosphere_fx()
+	else:
+		if get_tree() != null and get_tree().paused:
+			get_tree().paused = false
+		for jid in Input.get_connected_joypads():
+			_pad_start_prev[jid] = Input.is_joy_button_pressed(int(jid), JOY_BUTTON_START)
+		if not is_online_mp and _player != null and is_instance_valid(_player) and _player.alive and _player.enable_engine_audio and not _hs_prestage_held:
+			FlightAudio.start_engine(_player.ship_id)
 
 func _on_player_destroyed() -> void:
 	_player_deaths += 1
@@ -7886,20 +7951,27 @@ func _on_cap_subsystem_destroyed(cap_name: String, sub_name: String, fac: String
 	_check_match_end()
 
 func _on_cap_destroyed(cap_name: String, fac: String, by_player: bool) -> void:
+	var is_ds2_cinematic: bool = false
+	for dc_cand in _endor_ds2_targets:
+		if dc_cand != null and is_instance_valid(dc_cand) and dc_cand.display_name == cap_name and dc_cand.faction == fac and dc_cand.is_ds2_target:
+			is_ds2_cinematic = true
+			break
 	var player_fac: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
+	var ticket_hit: int = 8 if is_ds2_cinematic else 45
 	if fac != player_fac:
 		if not SquadronState.explorer_mode:
-			_enemy_tickets = maxi(0, _enemy_tickets - 45)
+			_enemy_tickets = maxi(0, _enemy_tickets - ticket_hit)
 		if by_player:
 			_player_score += 600
-		_hud.show_notice("%s DESTROYED!" % cap_name.to_upper(), Color(1.0, 0.86, 0.36), 3.8)
-		_hud.push_killfeed("%s DESTROYED" % cap_name.to_upper() if SquadronState.explorer_mode else "%s DESTROYED (-45)" % cap_name.to_upper(), Color(1.0, 0.86, 0.36))
+		if not is_ds2_cinematic:
+			_hud.show_notice("%s DESTROYED!" % cap_name.to_upper(), Color(1.0, 0.86, 0.36), 3.8)
+			_hud.push_killfeed("%s DESTROYED" % cap_name.to_upper() if SquadronState.explorer_mode else "%s DESTROYED (-%d)" % [cap_name.to_upper(), ticket_hit], Color(1.0, 0.86, 0.36))
 		if str(_theater["id"]) == "scarif" and _scarif_act < 3 and (cap_name == "ISD Persecutor" or cap_name == "Shield Gate" or cap_name == "Enemy Flagship"):
 			_start_scarif_hammerhead_ram()
 	else:
 		if not SquadronState.explorer_mode:
-			_ally_tickets = maxi(0, _ally_tickets - 45)
-	if SquadronState.explorer_mode:
+			_ally_tickets = maxi(0, _ally_tickets - ticket_hit)
+	if SquadronState.explorer_mode and not is_ds2_cinematic:
 		# Endless Explorer Mode: enqueue destroyed capital ships to jump back in as fresh reinforcements!
 		for c_cand in _enemy_units + _ally_units:
 			if c_cand is SquadronCapital and is_instance_valid(c_cand):
@@ -7931,6 +8003,9 @@ func _end_round(title_txt: String) -> void:
 	# Explorer Mode battles run infinitely -- never trigger victory/defeat/time-up round end!
 	if _round_over or SquadronState.explorer_mode:
 		return
+	if get_tree() != null and get_tree().paused:
+		get_tree().paused = false
+	_paused = false
 	_round_over = true
 	_intermission_t = 18.0
 	_match_end_title = title_txt
@@ -7973,16 +8048,28 @@ func _launch_next_chronological_map() -> void:
 	if nxt.is_empty():
 		_restart_current_battle()
 		return
+	if get_tree() != null and get_tree().paused:
+		get_tree().paused = false
+	_paused = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	FlightAudio.fade_out_music(0.4)
+	NetClient.disconnect_room()
 	SquadronState.mp_rotating_mode = false
+	SquadronState.mp_online_match = false
 	SquadronState.selected_map_id = str(nxt.get("id", "death_star"))
 	SquadronState.selected_era = str(nxt.get("era", "gcw"))
 	var p_fac: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
 	var pool_key: String = "enemy_ships" if p_fac == "empire" else "ally_ships"
 	var fallback_ship_key: String = "enemy_ship" if p_fac == "empire" else "ship"
 	var valid_ships: Array = nxt.get(pool_key, [str(nxt.get(fallback_ship_key, "xwing"))]) as Array
+	if valid_ships.is_empty():
+		p_fac = "alliance"
+		valid_ships = nxt.get("ally_ships", [str(nxt.get("ship", "xwing"))]) as Array
+	SquadronState.selected_faction = p_fac
 	if not (SquadronState.selected_ship_id in valid_ships):
 		SquadronState.selected_ship_id = str(valid_ships[0]) if not valid_ships.is_empty() else str(nxt.get(fallback_ship_key, "xwing"))
-	SquadronState.launch_via_hyperspace("res://scenes/starfighter_battle.tscn")
+	SquadronState.pending_next_battle_hangar = true
+	SquadronState.go_to("res://scenes/main_menu.tscn")
 
 func _get_next_map_dict() -> Dictionary:
 	var plist := ShipCatalog.get_playlist_maps(SquadronState.mp_playlist_era)
@@ -7993,16 +8080,30 @@ func _get_next_map_name() -> String:
 	return str(_get_next_map_dict().get("name", "Coruscant")).split(":")[0]
 
 func _rotate_to_next_map() -> void:
+	if get_tree() != null and get_tree().paused:
+		get_tree().paused = false
+	_paused = false
 	var plist := ShipCatalog.get_playlist_maps(SquadronState.mp_playlist_era)
 	SquadronState.mp_map_index = (SquadronState.mp_map_index + 1) % plist.size()
 	var nxt: Dictionary = plist[SquadronState.mp_map_index]
 	SquadronState.selected_map_id = str(nxt["id"])
 	SquadronState.selected_era = str(nxt["era"])
-	var valid_ships: Array = nxt.get("ally_ships", [str(nxt["ship"])])
+	var p_fac: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
+	var pool_key: String = "enemy_ships" if p_fac == "empire" else "ally_ships"
+	var fallback_ship_key: String = "enemy_ship" if p_fac == "empire" else "ship"
+	var valid_ships: Array = nxt.get(pool_key, [str(nxt.get(fallback_ship_key, "xwing"))]) as Array
+	if valid_ships.is_empty():
+		p_fac = "alliance"
+		valid_ships = nxt.get("ally_ships", [str(nxt.get("ship", "xwing"))]) as Array
+	SquadronState.selected_faction = p_fac
 	if not (SquadronState.selected_ship_id in valid_ships):
-		SquadronState.selected_ship_id = str(nxt["ship"])
+		SquadronState.selected_ship_id = str(valid_ships[0]) if not valid_ships.is_empty() else str(nxt.get(fallback_ship_key, "xwing"))
 	FlightAudio.fade_out_music(0.45)
-	SquadronState.go_to("res://scenes/starfighter_battle.tscn")
+	if not NetClient.is_online():
+		SquadronState.pending_next_battle_hangar = true
+		SquadronState.go_to("res://scenes/main_menu.tscn")
+	else:
+		SquadronState.go_to("res://scenes/starfighter_battle.tscn")
 
 func _collect_scoreboard_rows() -> Array:
 	var rows: Array = []
@@ -8449,6 +8550,100 @@ func _orient_cylinder_between(mi: MeshInstance3D, p0: Vector3, p1: Vector3) -> v
 	var fwd := right.cross(d).normalized()
 	mi.global_transform = Transform3D(Basis(right, d, fwd), (p0 + p1) * 0.5)
 
+func _spawn_endor_rebel_cruiser(c_name: String, glb: String, ext: float, pos: Vector3, rot_y: float, is_reinforcement: bool = false) -> SquadronCapital:
+	if not ResourceLoader.exists(glb):
+		return null
+	var cap := SquadronCapital.new()
+	cap.name = "EndorRebelCruiser_" + c_name.replace(" ", "_").replace("-", "_")
+	cap.defer_collision_bake = _arriving_live and not is_reinforcement
+	cap.is_ds2_target = true
+	cap.auto_free_on_superlaser = true
+	cap.neutral_observer = SquadronState.explorer_mode
+	cap.position = pos
+	add_child(cap)
+	cap.setup(c_name, glb, "alliance", ext, _vfx, rot_y)
+	if cap.defer_collision_bake:
+		_deferred_cap_colliders.append(cap)
+	cap.subsystem_destroyed.connect(_on_cap_subsystem_destroyed)
+	cap.capital_destroyed.connect(_on_cap_destroyed)
+	cap.superlaser_annihilated.connect(_on_endor_ds2_cruiser_annihilated)
+	_endor_ds2_targets.append(cap)
+	var player_fac: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
+	if player_fac != "alliance":
+		_enemy_units.append(cap)
+		_enemy_units.append_array(cap.get_alive_subsystems())
+		_enemy_caps.append(cap)
+		_radar_contacts.append({"node": cap, "team": "enemy"})
+		cap.set_enemy_targets(_ally_units)
+	else:
+		_ally_units.append(cap)
+		_radar_contacts.append({"node": cap, "team": "capital"})
+		cap.set_enemy_targets(_enemy_units)
+	if is_reinforcement:
+		if _vfx != null:
+			_vfx.spawn_explosion(pos, 7.2, Color(0.36, 0.90, 1.0), false)
+		if _hud != null:
+			_hud.show_notice("REBEL REINFORCEMENT ARRIVED: %s" % c_name.to_upper(), Color(0.42, 0.92, 1.0), 3.0)
+	return cap
+
+func _on_endor_ds2_cruiser_annihilated(cap: Node3D) -> void:
+	if cap == null:
+		return
+	_endor_ds2_targets.erase(cap)
+	_ally_units.erase(cap)
+	_enemy_units.erase(cap)
+	_enemy_caps.erase(cap)
+	_remove_node_from_radar(cap)
+	if _endor_laser_target == cap:
+		_endor_laser_target = null
+	if _player != null and is_instance_valid(_player):
+		if _player.locked_target == cap:
+			_player.locked_target = null
+			_player.lock_progress = 0.0
+		if _player.missile_seek_target == cap:
+			_player.missile_seek_target = null
+
+func _acquire_next_endor_ds2_target() -> SquadronCapital:
+	for ti in range(_endor_ds2_targets.size() - 1, -1, -1):
+		var cand: SquadronCapital = _endor_ds2_targets[ti]
+		if cand == null or not is_instance_valid(cand) or not cand.alive or cand.is_dying():
+			_endor_ds2_targets.remove_at(ti)
+	if not _endor_ds2_targets.is_empty():
+		return _endor_ds2_targets[0]
+	# Spawn fresh Rebel reinforcement cruiser in clear DS2 sightline so long battles stay alive!
+	var rein_specs: Array = [
+		["MC80 Independence", "res://assets/env/mc80_liberty_aaa.glb", 510.0, Vector3(-760.0, 175.0, -880.0), 58.0],
+		["MC40a Mon Karren", "res://assets/fotg/mc40.glb", 390.0, Vector3(-1120.0, 295.0, -1240.0), 44.0],
+		["Nebulon-B Vigilance", "res://assets/fotg/nebulon-b.glb", 330.0, Vector3(-480.0, 240.0, -540.0), 142.0],
+		["MC80 Defiance", "res://assets/env/mc80_liberty_aaa.glb", 500.0, Vector3(-920.0, 125.0, -980.0), 66.0],
+	]
+	var sp: Array = rein_specs[_endor_ds2_reinforce_idx % rein_specs.size()] as Array
+	var wave_num: int = int(_endor_ds2_reinforce_idx / rein_specs.size()) + 1
+	_endor_ds2_reinforce_idx += 1
+	var glb_p: String = str(sp[1])
+	if not ResourceLoader.exists(glb_p):
+		glb_p = "res://assets/fotg/mc40.glb"
+	var cname: String = str(sp[0]) if wave_num <= 1 else ("%s-%d" % [str(sp[0]), wave_num])
+	var jitter := Vector3(randf_range(-90.0, 90.0), randf_range(-35.0, 45.0), randf_range(-90.0, 90.0))
+	return _spawn_endor_rebel_cruiser(cname, glb_p, float(sp[2]), (sp[3] as Vector3) + jitter, float(sp[4]), true)
+
+func _aim_endor_superlaser_at(target_pos: Vector3) -> void:
+	_endor_laser_target_pos = target_pos
+	var main_len: float = maxf(40.0, _endor_laser_focal_w.distance_to(target_pos))
+	for bmi in _endor_laser_main_beams:
+		if bmi == null or not is_instance_valid(bmi):
+			continue
+		var bcm: CylinderMesh = bmi.mesh as CylinderMesh
+		if bcm != null:
+			bcm.height = main_len
+		_orient_cylinder_between(bmi, _endor_laser_focal_w, target_pos)
+	if _endor_laser_imp_core != null and is_instance_valid(_endor_laser_imp_core):
+		_endor_laser_imp_core.global_position = target_pos
+	if _endor_laser_imp_halo != null and is_instance_valid(_endor_laser_imp_halo):
+		_endor_laser_imp_halo.global_position = target_pos
+	if _endor_laser_sparks != null and is_instance_valid(_endor_laser_sparks):
+		_endor_laser_sparks.global_position = target_pos
+
 func _build_endor_superlaser(ds2: Node3D, target_pos: Vector3) -> void:
 	var dish_node: Node = ds2.find_child("DS2_Dish", true, false)
 	var dish_mi: MeshInstance3D = dish_node as MeshInstance3D
@@ -8472,11 +8667,14 @@ func _build_endor_superlaser(ds2: Node3D, target_pos: Vector3) -> void:
 	var u_w := ref_u.cross(dish_norm_w).normalized()
 	var v_w := dish_norm_w.cross(u_w).normalized()
 	var focal_w := dish_center_w + dish_norm_w * (rim_r_w * 0.94)
+	_endor_laser_focal_w = focal_w
+	_endor_laser_beam_k = beam_k
 
 	_endor_laser_root = Node3D.new()
 	_endor_laser_root.name = "EndorSuperlaser"
 	add_child(_endor_laser_root)
 	_endor_laser_mats.clear()
+	_endor_laser_main_beams.clear()
 
 	var beam_sh := Shader.new()
 	beam_sh.code = SUPERLASER_BEAM_SHADER
@@ -8549,7 +8747,7 @@ func _build_endor_superlaser(ds2: Node3D, target_pos: Vector3) -> void:
 	foc_core_mat.set_shader_parameter("intensity", 7.2)
 	_endor_laser_mats.append(foc_core_mat)
 	var foc_core := MeshInstance3D.new()
-	var fsm := SphereMesh.new(); fsm.radius = 16.0 * beam_k; fsm.height = 32.0 * beam_k; fsm.radial_segments = 18; fsm.rings = 12
+	var fsm := SphereMesh.new(); fsm.radius = 16.0 * beam_k; fsm.height = 32.0 * beam_k; fsm.radial_segments = 24; fsm.rings = 14
 	foc_core.mesh = fsm; foc_core.material_override = foc_core_mat; foc_core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_endor_laser_root.add_child(foc_core)
 	foc_core.global_position = focal_w
@@ -8561,13 +8759,13 @@ func _build_endor_superlaser(ds2: Node3D, target_pos: Vector3) -> void:
 	foc_halo_mat.set_shader_parameter("intensity", 3.4)
 	_endor_laser_mats.append(foc_halo_mat)
 	var foc_halo := MeshInstance3D.new()
-	var fhm := SphereMesh.new(); fhm.radius = 44.0 * beam_k; fhm.height = 88.0 * beam_k; fhm.radial_segments = 18; fhm.rings = 12
+	var fhm := SphereMesh.new(); fhm.radius = 44.0 * beam_k; fhm.height = 88.0 * beam_k; fhm.radial_segments = 24; fhm.rings = 14
 	foc_halo.mesh = fhm; foc_halo.material_override = foc_halo_mat; foc_halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_endor_laser_root.add_child(foc_halo)
 	foc_halo.global_position = focal_w
 
-	# 4. Main 3-layer volumetric superlaser beam straight into MC80 Liberty (tapered from distant DS2!)
-	var main_len: float = focal_w.distance_to(target_pos)
+	# 4. Main 3-layer volumetric superlaser beam dynamically aimed at active Rebel cruiser target!
+	var main_len: float = maxf(40.0, focal_w.distance_to(target_pos))
 	var layers: Array = [
 		[5.5 * beam_k * 0.72, 5.5, Color(0.90, 1.0, 0.94), Color(1.0, 1.0, 1.0), 6.5],
 		[13.5 * beam_k * 0.72, 13.5, Color(0.16, 1.0, 0.44), Color(0.84, 1.0, 0.90), 4.0],
@@ -8586,25 +8784,23 @@ func _build_endor_superlaser(ds2: Node3D, target_pos: Vector3) -> void:
 		bcm.top_radius = float(ld[1])
 		bcm.bottom_radius = float(ld[0])
 		bcm.height = main_len
-		bcm.radial_segments = 16
+		bcm.radial_segments = 24
 		bmi.mesh = bcm
 		bmi.material_override = lm
 		bmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_endor_laser_root.add_child(bmi)
-		_orient_cylinder_between(bmi, focal_w, target_pos)
+		_endor_laser_main_beams.append(bmi)
 
-	# 5. Tight impact flare + fiery orange hull-shatter sparks so Liberty stays visible as beam slices through
-	var imp_core := MeshInstance3D.new()
-	var ism := SphereMesh.new(); ism.radius = 18.0; ism.height = 36.0; ism.radial_segments = 18; ism.rings = 12
-	imp_core.mesh = ism; imp_core.material_override = foc_core_mat; imp_core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_endor_laser_root.add_child(imp_core)
-	imp_core.global_position = target_pos
+	# 5. Blinding impact flare + hull-shatter sparks dynamically repositioned onto active target hull
+	_endor_laser_imp_core = MeshInstance3D.new()
+	var ism := SphereMesh.new(); ism.radius = 22.0; ism.height = 44.0; ism.radial_segments = 24; ism.rings = 14
+	_endor_laser_imp_core.mesh = ism; _endor_laser_imp_core.material_override = foc_core_mat; _endor_laser_imp_core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_endor_laser_root.add_child(_endor_laser_imp_core)
 
-	var imp_halo := MeshInstance3D.new()
-	var ihm := SphereMesh.new(); ihm.radius = 44.0; ihm.height = 88.0; ihm.radial_segments = 18; ihm.rings = 12
-	imp_halo.mesh = ihm; imp_halo.material_override = foc_halo_mat; imp_halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_endor_laser_root.add_child(imp_halo)
-	imp_halo.global_position = target_pos
+	_endor_laser_imp_halo = MeshInstance3D.new()
+	var ihm := SphereMesh.new(); ihm.radius = 54.0; ihm.height = 108.0; ihm.radial_segments = 24; ihm.rings = 14
+	_endor_laser_imp_halo.mesh = ihm; _endor_laser_imp_halo.material_override = foc_halo_mat; _endor_laser_imp_halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_endor_laser_root.add_child(_endor_laser_imp_halo)
 
 	var sh_mm := MultiMesh.new()
 	sh_mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -8617,41 +8813,82 @@ func _build_endor_superlaser(ds2: Node3D, target_pos: Vector3) -> void:
 		var s_dist: float = sh_rng.randf_range(22.0, 74.0)
 		var s_len: float = sh_rng.randf_range(0.65, 1.55)
 		var sb := Basis().looking_at(s_dir, Vector3.UP).scaled_local(Vector3(1.0, 1.0, s_len))
-		sh_mm.set_instance_transform(si, Transform3D(sb, target_pos + s_dir * s_dist))
+		sh_mm.set_instance_transform(si, Transform3D(sb, s_dir * s_dist))
 	var sh_mat := StandardMaterial3D.new()
 	sh_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	sh_mat.albedo_color = Color(1.0, 0.62, 0.18)
 	sh_mat.emission_enabled = true
 	sh_mat.emission = Color(1.0, 0.48, 0.10)
 	sh_mat.emission_energy_multiplier = 6.2
-	var sh_mmi := MultiMeshInstance3D.new()
-	sh_mmi.name = "EndorHullShatterSparks"
-	sh_mmi.multimesh = sh_mm
-	sh_mmi.material_override = sh_mat
-	sh_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_endor_laser_root.add_child(sh_mmi)
-	if _vfx != null:
-		_vfx.spawn_explosion(target_pos + Vector3(24.0, 12.0, 16.0), 4.6, Color(1.0, 0.50, 0.12))
-		_vfx.spawn_explosion(target_pos + Vector3(-28.0, -8.0, 22.0), 3.8, Color(1.0, 0.44, 0.10))
+	_endor_laser_sparks = MultiMeshInstance3D.new()
+	_endor_laser_sparks.name = "EndorHullShatterSparks"
+	_endor_laser_sparks.multimesh = sh_mm
+	_endor_laser_sparks.material_override = sh_mat
+	_endor_laser_sparks.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_endor_laser_root.add_child(_endor_laser_sparks)
 
-	_endor_laser_t = 3.2
+	_aim_endor_superlaser_at(target_pos)
+	_endor_laser_t = 1.95
+	_endor_laser_impact_fired = false
+	_endor_laser_charge_announced = false
 	_update_endor_superlaser(0.0)
 
 func _update_endor_superlaser(delta: float) -> void:
-	if _endor_laser_root == null:
+	if _endor_laser_root == null or _paused:
 		return
-	_endor_laser_t = fmod(_endor_laser_t + delta, 18.0)
+	_endor_laser_t += delta
+	if _endor_laser_t >= _endor_laser_cycle_dur:
+		_endor_laser_t = fmod(_endor_laser_t, _endor_laser_cycle_dur)
+		_endor_laser_impact_fired = false
+		_endor_laser_charge_announced = false
+		_endor_laser_target = null
 	var ph: float = _endor_laser_t
+
+	# Acquire next surviving Rebel capital cruiser target at the start of each charge cycle
+	if ph < 2.25 and not _endor_laser_impact_fired:
+		if _endor_laser_target == null or not is_instance_valid(_endor_laser_target) or not _endor_laser_target.alive or _endor_laser_target.is_dying():
+			_endor_laser_target = _acquire_next_endor_ds2_target()
+		if _endor_laser_target != null and is_instance_valid(_endor_laser_target):
+			_aim_endor_superlaser_at(_endor_laser_target.get_hull_world_center())
+			if ph >= 0.30 and ph < 1.80 and not _endor_laser_charge_announced:
+				_endor_laser_charge_announced = true
+				if _hud != null:
+					_hud.show_notice("DEATH STAR II SUPERLASER TARGETING %s!" % _endor_laser_target.display_name.to_upper(), Color(0.36, 1.0, 0.56), 3.0)
+	elif ph < 5.4 and _endor_laser_target != null and is_instance_valid(_endor_laser_target) and _endor_laser_target.alive:
+		_aim_endor_superlaser_at(_endor_laser_target.get_hull_world_center())
+
+	# Trigger TRUE catastrophic capital ship destruction on superlaser beam impact!
+	if ph >= 2.25 and not _endor_laser_impact_fired:
+		_endor_laser_impact_fired = true
+		if _endor_laser_target != null and is_instance_valid(_endor_laser_target) and _endor_laser_target.alive and not _endor_laser_target.is_dying():
+			var tpos: Vector3 = _endor_laser_target.get_hull_world_center()
+			var bdir: Vector3 = (tpos - _endor_laser_focal_w).normalized()
+			var tname: String = _endor_laser_target.display_name.to_upper()
+			_aim_endor_superlaser_at(tpos)
+			_endor_laser_target.trigger_superlaser_destruction(tpos, bdir)
+			if _hud != null:
+				_hud.show_notice("DEATH STAR II SUPERLASER DESTROYED %s!" % tname, Color(0.34, 1.0, 0.54), 4.2)
+				_hud.push_killfeed("DEATH STAR II  X  %s" % tname, Color(0.32, 1.0, 0.52))
+			if _player != null and is_instance_valid(_player):
+				_player.add_camera_shake(0.75)
+			if _lens_fx != null and _player != null and is_instance_valid(_player):
+				var pcam := _player.get_active_camera()
+				if pcam != null and not pcam.is_position_behind(tpos):
+					var sz := get_viewport().get_visible_rect().size
+					if sz.x > 10.0 and sz.y > 10.0:
+						var sp := pcam.unproject_position(tpos)
+						_lens_fx.trigger_flare(Color(0.24, 1.0, 0.50), 0.78, Vector2(clampf(sp.x / sz.x, 0.05, 0.95), clampf(sp.y / sz.y, 0.05, 0.95)), 0.85)
+
 	var main_w: float = 0.0
 	var dish_w: float = 0.0
-	if ph < 2.2:
-		dish_w = clampf(ph / 1.8, 0.0, 1.0)
-		main_w = clampf((ph - 1.5) / 0.7, 0.0, 1.0)
-	elif ph < 6.8:
+	if ph < 2.25:
+		dish_w = clampf(ph / 1.65, 0.0, 1.0)
+		main_w = clampf((ph - 1.55) / 0.70, 0.0, 1.0)
+	elif ph < 5.20:
 		dish_w = 1.0
 		main_w = 1.0
-	elif ph < 8.4:
-		var fd: float = 1.0 - (ph - 6.8) / 1.6
+	elif ph < 6.80:
+		var fd: float = 1.0 - (ph - 5.20) / 1.60
 		dish_w = clampf(fd, 0.0, 1.0)
 		main_w = clampf(fd, 0.0, 1.0)
 	_endor_laser_root.visible = dish_w > 0.02 or main_w > 0.02
@@ -9626,7 +9863,7 @@ func _process(delta: float) -> void:
 					if rep_bot != null:
 						rep_bot.callsign = b_cs
 				else:
-					var sy: float = 1665.0 if tid == "scarif" else 145.0
+					var sy: float = (1665.0 + SCARIF_ORBIT_Y_SHIFT) if tid == "scarif" else 145.0
 					bu.respawn_at(Vector3(randf_range(-420.0, 420.0), sy + randf_range(-30.0, 80.0), randf_range(-480.0, 260.0)))
 			_bot_respawn_queue.remove_at(bi)
 
@@ -9864,8 +10101,14 @@ func _sync_player_hud(pl: PlayerStarfighter, hud: FlightHUD, sub_txt: String, al
 			disp_alt = maxf(0.0, pl.global_position.y - g_alt)
 		hud.set_altitude_status(disp_alt, ph)
 		alt_lbl = "%s  %dM" % [ph, int(maxf(0.0, disp_alt))]
+		var bz_pos: Vector3 = _atmo_transition.get_battle_zone_center()
+		var show_bz: bool = pl.global_position.y >= 1150.0
+		var guide_on: bool = (pl == _player) and _atmo_transition.is_reentry_guidance_active()
+		var guide_str: float = _atmo_transition.get_reentry_guidance_strength() if guide_on else 0.0
+		hud.set_battle_zone_guidance(show_bz, bz_pos, guide_on, guide_str)
 	else:
 		hud.set_altitude_status(0.0, "")
+		hud.set_battle_zone_guidance(false, Vector3.ZERO, false, 0.0)
 	hud.set_tickets(_ally_tickets, _enemy_tickets, 100)
 	var lead_d: Dictionary = pl.get_lead_point(680.0)
 	var spd_f: float = clampf(pl.speed / maxf(1.0, pl.boost_speed), 0.0, 1.0)

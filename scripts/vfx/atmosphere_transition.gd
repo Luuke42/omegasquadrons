@@ -2,7 +2,7 @@ class_name AtmosphereTransition
 extends Node3D
 
 # XHigh Seamless Bidirectional Orbit <-> Stratosphere (Re-Entry / Mach Ascent) <-> 3D Volumetric Cloud Passage <-> Surface controller.
-# Strictly 7-bit ASCII. Zero hint_screen_texture. Zero flat rectangular cloud ceilings.
+# Strictly 7-bit ASCII. Zero screen-capture shaders. Zero flat rectangular cloud ceilings.
 
 const REENTRY_PLASMA_SHADER := """
 shader_type spatial;
@@ -258,9 +258,10 @@ void fragment() {
 }
 """
 
-var orbit_y: float = 1650.0
-var cloud_deck_y: float = 885.0
-var surface_clear_y: float = 540.0
+var orbit_y: float = 2350.0
+var cloud_top_y: float = 1280.0
+var cloud_deck_y: float = 965.0
+var surface_clear_y: float = 650.0
 
 var _world_env: WorldEnvironment = null
 var _key_sun: DirectionalLight3D = null
@@ -302,8 +303,12 @@ var _reentry_override: float = -1.0
 var _cloud_override: float = -1.0
 var _ascent_override: float = -1.0
 var _last_phase: String = "ORBIT"
-var _base_dir: Vector3 = Vector3(0.0, -0.52, -0.85)
-var _base_ang_rad: float = 0.68
+var _base_dir: Vector3 = Vector3(0.0, -1.0, 0.0)
+var _base_ang_rad: float = 0.92
+var _current_planet_dir: Vector3 = Vector3(0.0, -1.0, 0.0)
+var _battle_center: Vector3 = Vector3(0.0, 0.0, -400.0)
+var _guidance_active: bool = false
+var _guidance_strength: float = 0.0
 var _base_shield: float = 0.0
 var _shield_val: float = 0.0
 var _shield_collapsed: bool = false
@@ -356,6 +361,21 @@ func setup(p_world_env: WorldEnvironment, p_key_sun: DirectionalLight3D, p_fill:
 func register_orbital_shield_dome(node: Node3D) -> void:
 	_shield_dome_node = node
 
+func set_battle_zone_center(pos: Vector3) -> void:
+	_battle_center = pos
+
+func get_battle_zone_center() -> Vector3:
+	return _battle_center
+
+func get_current_planet_dir() -> Vector3:
+	return _current_planet_dir
+
+func is_reentry_guidance_active() -> bool:
+	return _guidance_active
+
+func get_reentry_guidance_strength() -> float:
+	return _guidance_strength
+
 func set_planetary_shield(strength: float) -> void:
 	_shield_val = clampf(strength, 0.0, 1.0)
 	if _sky_mat != null:
@@ -386,7 +406,7 @@ func is_cloud_deck_visible_in_space() -> bool:
 
 func _build_cloud_deck() -> void:
 	# True 3D Volumetric Cloud-Passage Field (1 MultiMesh draw call, 56 organic sunlit FBM cumulus billows).
-	# Active ONLY during atmospheric cloud-layer passage (y = 580..1210m); strictly hidden on surface & in space!
+	# Active ONLY during atmospheric cloud-layer passage (y = 580..1380m); strictly hidden on surface & in space!
 	_cloud_root = Node3D.new()
 	_cloud_root.name = "AtmoCloudDeck"
 	_cloud_root.visible = false
@@ -420,9 +440,9 @@ func _build_cloud_deck() -> void:
 	for i in range(count):
 		var wx: float = rng.randf_range(-260.0, 260.0)
 		var wz: float = rng.randf_range(-260.0, 260.0)
-		# Concentrate billowing cloud banks densely around cloud_deck_y (700m..1075m)
+		# Concentrate billowing cloud banks densely across stretched cloud deck (720m..1220m)
 		var layer_u: float = float(i) / maxf(1.0, float(count - 1))
-		var wy: float = lerpf(695.0, 1075.0, layer_u) + rng.randf_range(-22.0, 22.0)
+		var wy: float = lerpf(720.0, 1220.0, layer_u) + rng.randf_range(-28.0, 28.0)
 		var sx: float = rng.randf_range(58.0, 124.0)
 		var sy: float = sx * rng.randf_range(0.58, 0.84)
 		var seed_v: float = rng.randf()
@@ -721,36 +741,35 @@ func _apply_altitude(delta: float, instant: bool) -> void:
 	var spd: float = float(_player.get("speed")) if _player.get("speed") != null else 110.0
 	var nose_y: float = -_player.global_transform.basis.z.y
 
-	# Smooth altitude atmosphere curve (1.0 on surface <= 480m -> 0.0 in orbit >= 1460m)
-	var raw_atmo: float = clampf(1.0 - (y - 480.0) / 980.0, 0.0, 1.0)
+	# Stretched altitude atmosphere curve (1.0 on surface <= 560m -> 0.0 in full orbit >= 2350m)
+	var raw_atmo: float = clampf(1.0 - (y - 560.0) / 1790.0, 0.0, 1.0)
 	var atmo_blend: float = _smoothstep(0.0, 1.0, raw_atmo)
 	_atmo_blend_cur = atmo_blend
-	var orbit_prog: float = clampf((1680.0 - y) / 860.0, 0.0, 1.0)
 
-	# 1. Dense 3D Volumetric Cloud-Passage Envelope peaking cleanly across y = 840..985m (masks surface<->globe handoff!)
-	var d_cloud: float = (y - cloud_deck_y) / 142.0
+	# 1. Dense 3D Volumetric Cloud-Passage Envelope peaking cleanly across y = 650..1280m (masks surface<->globe handoff!)
+	var d_cloud: float = (y - cloud_deck_y) / 185.0
 	var cloud_bell: float = exp(-d_cloud * d_cloud)
-	# Broad plateau around the exact 930..985m handoff zone so neither surface nor orbital root ever pops in clear air!
-	var handoff_mask: float = exp(-pow((y - 958.0) / 72.0, 2.0)) * 0.94
+	# Broad plateau around the exact 990..1090m handoff zone so neither surface nor orbital root ever pops in clear air!
+	var handoff_mask: float = exp(-pow((y - 1045.0) / 88.0, 2.0)) * 0.96
 	var tgt_cloud: float = clampf(maxf(cloud_bell, handoff_mask), 0.0, 1.0)
 	if _cloud_override >= 0.0:
 		tgt_cloud = clampf(_cloud_override, 0.0, 1.0)
 
-	# 2. Bidirectional Vertical Motion Separation:
-	#    - DESCENT (Space -> Planet, vel.y < 0 or pitched down): Fiery atmospheric Re-Entry Bow Shock (940m..1580m)
-	#    - ASCENT  (Planet -> Space, vel.y > 0 or pitched up):   Supersonic Mach Vapor Cone & Stratosphere Ionization (660m..1460m)
-	var band_re: float = exp(-pow((y - 1210.0) / 245.0, 2.0))
+	# 2. Bidirectional Vertical Motion Separation (stretched dramatic ascent & re-entry envelope y = 1280..2350m!):
+	#    - DESCENT (Space -> Planet, vel.y < 0 or pitched down): Sustained fiery Re-Entry Bow Shock (1220m..2380m)
+	#    - ASCENT  (Planet -> Space, vel.y > 0 or pitched up):   Sustained Supersonic Mach Cone & Ionization (1060m..2280m)
+	var band_re: float = exp(-pow((y - 1820.0) / 420.0, 2.0))
 	var climb_signal: float = clampf((vel.y / 105.0) * 0.72 + maxf(0.0, nose_y) * 0.55, 0.0, 1.0)
 	var dive_signal: float = clampf((-vel.y / 105.0) * 0.78 + maxf(0.0, -nose_y) * 0.52, 0.0, 1.0)
 	var spd_k: float = clampf(spd / 195.0, 0.25, 1.25)
 
 	# Suppress fiery re-entry plasma while actively climbing UP into space!
-	var tgt_reentry: float = clampf(band_re * dive_signal * spd_k * 1.42 * (1.0 - climb_signal * 0.88), 0.0, 1.0)
+	var tgt_reentry: float = clampf(band_re * dive_signal * spd_k * 1.46 * (1.0 - climb_signal * 0.88), 0.0, 1.0)
 	if _reentry_override >= 0.0:
 		tgt_reentry = clampf(_reentry_override, 0.0, 1.0)
 
-	var band_asc: float = exp(-pow((y - 1040.0) / 285.0, 2.0))
-	var tgt_ascent: float = clampf(band_asc * climb_signal * spd_k * 1.38 * (1.0 - dive_signal * 0.85), 0.0, 1.0)
+	var band_asc: float = exp(-pow((y - 1650.0) / 460.0, 2.0))
+	var tgt_ascent: float = clampf(band_asc * climb_signal * spd_k * 1.42 * (1.0 - dive_signal * 0.85), 0.0, 1.0)
 	if _ascent_override >= 0.0:
 		tgt_ascent = clampf(_ascent_override, 0.0, 1.0)
 
@@ -759,24 +778,39 @@ func _apply_altitude(delta: float, instant: bool) -> void:
 		_ascent_mach = tgt_ascent
 		_cloud_passage = tgt_cloud
 	else:
-		_reentry_heat = lerpf(_reentry_heat, tgt_reentry, clampf(delta * 4.4, 0.0, 1.0))
-		_ascent_mach = lerpf(_ascent_mach, tgt_ascent, clampf(delta * 4.6, 0.0, 1.0))
-		_cloud_passage = lerpf(_cloud_passage, tgt_cloud, clampf(delta * 5.2, 0.0, 1.0))
+		_reentry_heat = lerpf(_reentry_heat, tgt_reentry, clampf(delta * 3.4, 0.0, 1.0))
+		_ascent_mach = lerpf(_ascent_mach, tgt_ascent, clampf(delta * 3.6, 0.0, 1.0))
+		_cloud_passage = lerpf(_cloud_passage, tgt_cloud, clampf(delta * 4.2, 0.0, 1.0))
 
-	# 3. Physically Stratified Sky, Curved Atmospheric Horizon Limb & Cloud-Top Sea Horizon Mask
-	var shield_alt_fade: float = _smoothstep(1160.0, 1480.0, y)
-	var strat_limb: float = _smoothstep(580.0, 960.0, y) * (1.0 - _smoothstep(1380.0, 1660.0, y))
-	# Cloud-top horizon sea fills the horizon band from y=600..1120m -> completely eliminates flat ocean edge cutoff!
-	var cloud_horiz: float = _smoothstep(560.0, 790.0, y) * (1.0 - _smoothstep(990.0, 1180.0, y))
+	# 3. Physically Stratified Sky, Stable World-Nadir (-Y) Planet Globe & Cloud-Top Sea Horizon Mask
+	#    Lock planet_up to world -Z (0, 0, -1) and planet_roll to 0.0 so downward planet_dir NEVER crosses
+	#    sample_globe's 0.94 gimbal singularity -> ZERO chaotic flipping or rotation snaps!
+	var shield_alt_fade: float = _smoothstep(1550.0, 2150.0, y)
+	var strat_limb: float = _smoothstep(640.0, 1180.0, y) * (1.0 - _smoothstep(2050.0, 2520.0, y))
+	# Cloud-top horizon sea fills the horizon band from y=600..1380m -> completely eliminates flat ocean edge cutoff!
+	var cloud_horiz: float = _smoothstep(600.0, 860.0, y) * (1.0 - _smoothstep(1180.0, 1380.0, y))
 	if _cloud_override >= 0.0:
 		cloud_horiz = maxf(cloud_horiz, _cloud_override * 0.85)
 
+	var horiz_to_bz := Vector2(_battle_center.x - ppos.x, _battle_center.z - ppos.z)
+	var dist_xz: float = horiz_to_bz.length()
+	var orb_tilt_w: float = _smoothstep(1120.0, 2550.0, y)
+	var lat_shift: Vector2 = horiz_to_bz / 16000.0
+	var max_lat: float = 0.34 * orb_tilt_w
+	var lat_len: float = lat_shift.length()
+	if lat_len > max_lat and lat_len > 0.0001:
+		lat_shift = lat_shift * (max_lat / lat_len)
+	var p_dir: Vector3 = Vector3(lat_shift.x, -1.0, lat_shift.y).normalized()
+	_current_planet_dir = p_dir
+
+	var high_orb_u: float = clampf((y - 1040.0) / 4360.0, 0.0, 1.0)
+	var p_ang: float = lerpf(1.82, 0.92, pow(high_orb_u, 0.72))
+	var p_alpha: float = _smoothstep(920.0, 1220.0, y)
+
 	if _sky_mat != null:
 		_sky_mat.set_shader_parameter("atmo_blend", atmo_blend)
-		var p_ang: float = lerpf(_base_ang_rad, 1.56, _smoothstep(0.0, 1.0, orbit_prog))
-		var nadir: Vector3 = Vector3(0.0, -0.992, -0.125).normalized()
-		var p_dir: Vector3 = _base_dir.slerp(nadir, orbit_prog * 0.92).normalized()
-		var p_alpha: float = _smoothstep(860.0, 1085.0, y)
+		_sky_mat.set_shader_parameter("planet_up", Vector3(0.0, 0.0, -1.0))
+		_sky_mat.set_shader_parameter("planet_roll", 0.0)
 		_sky_mat.set_shader_parameter("planet_ang_rad", p_ang)
 		_sky_mat.set_shader_parameter("planet_dir", p_dir)
 		_sky_mat.set_shader_parameter("planet_alpha", p_alpha)
@@ -791,16 +825,19 @@ func _apply_altitude(delta: float, instant: bool) -> void:
 	# 4. Seamless Surface <-> Orbital Handoff Masked Inside Peak Cloud Deck (ZERO Pop-In & strictly hidden in space!)
 	var has_orbital_scene: bool = (_orbital_root != null and is_instance_valid(_orbital_root) and _orbital_root.get_child_count() > 0)
 	if _surface_root != null and is_instance_valid(_surface_root):
-		_surface_root.visible = (y < 1030.0) if (_theater_id == "geonosis") else (y < 972.0)
+		_surface_root.visible = (y < 1095.0) if (_theater_id == "geonosis") else (y < 1045.0)
 	if CinemaFX.has_method("set_surface_cloud_fade"):
-		CinemaFX.set_surface_cloud_fade(_smoothstep(970.0, 660.0, y))
+		CinemaFX.set_surface_cloud_fade(_smoothstep(1045.0, 680.0, y))
 	if _orbital_root != null and is_instance_valid(_orbital_root):
-		_orbital_root.visible = has_orbital_scene and (y > 960.0)
+		_orbital_root.visible = has_orbital_scene and (y > 1030.0)
 	if _shield_dome_node != null and is_instance_valid(_shield_dome_node):
-		_shield_dome_node.visible = (not _shield_collapsed and y > 960.0)
+		_shield_dome_node.visible = (not _shield_collapsed and y > 1030.0)
 
-	# 5. Update 3D Volumetric Cloud-Passage Field (world-space wrapping billows strictly inside y = 560..1210m!)
-	var cloud_field_vis: bool = (y > 560.0 and y < 1210.0) and (_cloud_passage > 0.02 or cloud_horiz > 0.08)
+	# 4b. Gentle Off-Course Re-Entry Corridor Guidance (soft yaw trim + lateral slipstream funnel back into battle!)
+	_apply_reentry_corridor_guidance(delta, instant, ppos, vel, nose_y, horiz_to_bz, dist_xz)
+
+	# 5. Update 3D Volumetric Cloud-Passage Field (world-space wrapping billows strictly inside y = 580..1380m!)
+	var cloud_field_vis: bool = (y > 580.0 and y < 1380.0) and (_cloud_passage > 0.02 or cloud_horiz > 0.08)
 	if _cloud_root != null:
 		_cloud_root.visible = cloud_field_vis
 	if cloud_field_vis and _cloud_mm != null and _cloud_mm.multimesh != null and _cloud_mat != null:
@@ -816,7 +853,7 @@ func _apply_altitude(delta: float, instant: bool) -> void:
 			var sx: float = float(c["sx"])
 			var sy: float = float(c["sy"])
 			# Vertical bell weight per billow so upper/lower deck boundaries feather smoothly
-			var dy_norm: float = absf(cy - cloud_deck_y) / 215.0
+			var dy_norm: float = absf(cy - cloud_deck_y) / 285.0
 			var y_w: float = clampf(1.0 - dy_norm * dy_norm * 0.55, 0.25, 1.0)
 			mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(sx, sy, 1.0)), Vector3(cx, cy, cz)))
 			mm.set_instance_custom_data(i, Color(float(c["seed"]), sx / 120.0, float(c["spin"]), y_w))
@@ -835,7 +872,7 @@ func _apply_altitude(delta: float, instant: bool) -> void:
 			_bow_mat.set_shader_parameter("intensity", _reentry_heat)
 		if _mach_mat != null:
 			_mach_mat.set_shader_parameter("intensity", _ascent_mach)
-			_mach_mat.set_shader_parameter("upper_ion", _smoothstep(940.0, 1340.0, y))
+			_mach_mat.set_shader_parameter("upper_ion", _smoothstep(1450.0, 2180.0, y))
 
 		var use_ascent_wing: bool = _ascent_mach > _reentry_heat
 		var wing_int: float = _ascent_mach if use_ascent_wing else _reentry_heat
@@ -977,14 +1014,72 @@ func _apply_altitude(delta: float, instant: bool) -> void:
 	if not instant:
 		FlightAudio.update_atmosphere_fx(_reentry_heat, _cloud_passage, _ascent_mach, atmo_blend)
 
-	if y >= 1380.0:
+	if y >= orbit_y:
 		_last_phase = "ORBIT"
-	elif y >= 1020.0:
+	elif y >= cloud_top_y:
 		if _ascent_mach > _reentry_heat + 0.04 or (vel.y > 18.0 and _reentry_override < 0.1):
 			_last_phase = "ASCENT"
 		else:
 			_last_phase = "RE-ENTRY"
-	elif y >= 680.0:
+	elif y >= surface_clear_y:
 		_last_phase = "CLOUD DECK"
 	else:
 		_last_phase = "SURFACE"
+
+func _apply_reentry_corridor_guidance(delta: float, instant: bool, ppos: Vector3, vel: Vector3, nose_y: float, horiz_to_bz: Vector2, dist_xz: float) -> void:
+	_guidance_active = false
+	_guidance_strength = 0.0
+	if _player == null or not is_instance_valid(_player):
+		return
+	if _reentry_override >= 0.0 or _cloud_override >= 0.0 or _ascent_override >= 0.0:
+		return
+	if bool(_player.get("paused")) or bool(_player.get("_in_preview")) or bool(_player.get("_vulture_walking")) or bool(_player.get("_free_orbit_active")):
+		return
+	if _player.get("alive") != null and not bool(_player.get("alive")):
+		return
+	var y: float = ppos.y
+	var shield_blocking: bool = (_theater_id == "scarif" and not _shield_collapsed)
+	var is_descending: bool = (vel.y < -10.0 or nose_y < -0.08)
+	var descent_ok: bool = (not shield_blocking) and (y >= 850.0) and is_descending and (dist_xz > 460.0)
+	var high_drift_ok: bool = (y >= 1150.0) and (dist_xz > 1800.0)
+	if not descent_ok and not high_drift_ok:
+		return
+	var d_w: float = 0.0
+	if descent_ok:
+		d_w = _smoothstep(460.0, 2100.0, dist_xz) * _smoothstep(850.0, 1120.0, y)
+	var l_w: float = 0.0
+	if high_drift_ok:
+		l_w = _smoothstep(1800.0, 3800.0, dist_xz) * _smoothstep(1150.0, 1500.0, y)
+	var raw_w: float = clampf(maxf(d_w, l_w), 0.0, 1.0)
+	if raw_w <= 0.04:
+		return
+	_guidance_active = true
+	_guidance_strength = raw_w
+	if instant or delta <= 0.0:
+		return
+	var yaw_in: float = absf(float(_player.get("_last_yaw_cmd"))) if _player.get("_last_yaw_cmd") != null else 0.0
+	var pitch_in: float = absf(float(_player.get("_last_pitch_cmd"))) if _player.get("_last_pitch_cmd") != null else 0.0
+	var steer_mag: float = clampf(yaw_in + pitch_in * 0.7, 0.0, 1.0)
+	# Never yank controls harshly out of player hands: yield smoothly to active pilot input!
+	var eff_w: float = raw_w * lerpf(1.0, 0.25, steer_mag)
+	var horiz_dir := Vector3(horiz_to_bz.x / maxf(1.0, dist_xz), 0.0, horiz_to_bz.y / maxf(1.0, dist_xz))
+
+	# 1. Gentle yaw trim nudging horizontal heading smoothly toward the battle zone corridor
+	var cur_fwd: Vector3 = -_player.global_transform.basis.z
+	var fwd_xz := Vector3(cur_fwd.x, 0.0, cur_fwd.z)
+	if fwd_xz.length_squared() > 0.03:
+		var fn: Vector3 = fwd_xz.normalized()
+		var sin_y: float = fn.cross(horiz_dir).y
+		var cos_y: float = clampf(fn.dot(horiz_dir), -1.0, 1.0)
+		var yaw_err: float = atan2(sin_y, cos_y)
+		var yaw_step: float = clampf(yaw_err, -0.85, 0.85) * (0.42 * eff_w) * minf(delta, 0.05)
+		if absf(yaw_step) > 0.00001:
+			var rot_y := Basis(Vector3.UP, yaw_step)
+			_player.global_transform.basis = (rot_y * _player.global_transform.basis).orthonormalized()
+			var vd_v: Variant = _player.get("_vel_dir")
+			if vd_v is Vector3:
+				_player.set("_vel_dir", (rot_y * (vd_v as Vector3)).normalized())
+
+	# 2. Subtle aerodynamic re-entry corridor lateral slipstream funnel back into the heart of the battle
+	var lat_pull_spd: float = clampf(dist_xz * (0.046 if descent_ok else 0.028), 0.0, 86.0) * eff_w
+	_player.global_position += horiz_dir * (lat_pull_spd * minf(delta, 0.05))

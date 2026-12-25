@@ -31,6 +31,7 @@ extends Node3D
 const REDRAW_INTERVAL: float = 0.05
 const RADAR_RANGE: float = 1450.0
 const MAX_RADAR_BLIPS: int = 24
+const LOW_HULL_THRESHOLD: float = 0.35
 
 var _mode: String = "cockpit_custom"
 var _layout_id: String = "lambda"
@@ -46,6 +47,7 @@ var _vp: SubViewport = null
 var _canvas: _DiegeticCanvas = null
 var _redraw_accum: float = 0.0
 var _anim_time: float = 0.0
+var _low_hull_phase: float = 0.0
 var _force_redraw: bool = true
 var _was_visible: bool = false
 
@@ -1157,6 +1159,12 @@ func _process(delta: float) -> void:
 		_was_visible = true
 		_force_redraw = true
 	_anim_time += delta
+	if _hull_f <= LOW_HULL_THRESHOLD:
+		var sev: float = clampf((LOW_HULL_THRESHOLD - _hull_f) / 0.20, 0.0, 1.0)
+		var hz: float = lerpf(1.6, 3.2, sev)
+		_low_hull_phase = fmod(_low_hull_phase + delta * hz * TAU, TAU)
+	else:
+		_low_hull_phase = 0.0
 	_redraw_accum += delta
 	if _force_redraw or _redraw_accum >= REDRAW_INTERVAL:
 		_redraw_accum = 0.0
@@ -1243,15 +1251,26 @@ class _DiegeticCanvas extends Control:
 					_draw_v19_console(font)
 				else:
 					_draw_custom_3panel(font)
+		if owner_hud._hull_f <= CockpitDiegeticHUD.LOW_HULL_THRESHOLD:
+			_draw_low_hull_warning_overlays(font)
+
+	func _low_hull_pulse() -> float:
+		if owner_hud == null or owner_hud._hull_f > CockpitDiegeticHUD.LOW_HULL_THRESHOLD:
+			return 0.0
+		var sev: float = clampf((CockpitDiegeticHUD.LOW_HULL_THRESHOLD - owner_hud._hull_f) / 0.20, 0.0, 1.0)
+		var raw_s: float = 0.5 + 0.5 * sin(owner_hud._low_hull_phase)
+		return pow(raw_s, lerpf(1.45, 2.0, sev))
 
 	# Theme-disciplined status ink helpers (NEVER inject off-palette rainbow colors!)
 	func _hull_color(hf: float) -> Color:
 		var th: Dictionary = _th()
-		if hf > 0.50:
+		if hf > 0.55:
 			return th["secondary"] as Color
-		if hf > 0.25:
+		if hf > CockpitDiegeticHUD.LOW_HULL_THRESHOLD:
 			return th["warn"] as Color
-		return th["alert"] as Color
+		var al: Color = th["alert"] as Color
+		var p: float = _low_hull_pulse()
+		return al.lerp(Color(1.0, 0.14, 0.10, 1.0), 0.50 + 0.50 * p)
 
 	func _heat_color(heat_f: float, ovht: bool, t: float) -> Color:
 		var th: Dictionary = _th()
@@ -1283,15 +1302,140 @@ class _DiegeticCanvas extends Control:
 		var hi_c: Color = th["text_hi"] as Color
 		if owner_hud._buzz_count > 0:
 			return {"msg": "BUZZ (%d)" % owner_hud._buzz_count, "col": al_c, "flash": sin(t * 14.0) > -0.25}
+		if owner_hud._hull_f <= CockpitDiegeticHUD.LOW_HULL_THRESHOLD:
+			var p_low: float = _low_hull_pulse()
+			return {"msg": "HULL CRIT", "col": Color(1.0, 0.14, 0.10, 1.0), "flash": p_low > 0.28}
 		if owner_hud._overheated:
 			return {"msg": "OVHT!", "col": al_c, "flash": sin(t * 16.0) > -0.25}
-		if owner_hud._hull_f < 0.25:
-			return {"msg": "HULL CRIT", "col": al_c, "flash": sin(t * 14.0) > -0.25}
 		if owner_hud._shield_f < 0.18:
 			return {"msg": "SHD LOW", "col": wn_c, "flash": sin(t * 12.0) > -0.20}
 		if owner_hud._boosting:
 			return {"msg": "BOOST", "col": hi_c, "flash": true}
 		return {"msg": "", "col": th["primary"] as Color, "flash": false}
+
+	func _draw_hull_crit_frame(r: Rect2, font: Font, draw_badge: bool = true, badge_at_top: bool = true) -> void:
+		var p: float = _low_hull_pulse()
+		var crim_hi := Color(1.0, 0.15, 0.10, 0.34 + 0.66 * p)
+		var crim_glow := Color(0.95, 0.08, 0.05, 0.08 + 0.22 * p)
+		var inset_r: Rect2 = r.grow(-1.5)
+		var edge_t: float = minf(7.0, minf(inset_r.size.x, inset_r.size.y) * 0.09)
+		# Translucent crimson warning rim glow along the four edges (leaves center gauges crisp & legible)
+		draw_rect(Rect2(inset_r.position.x, inset_r.position.y, inset_r.size.x, edge_t), crim_glow, true)
+		draw_rect(Rect2(inset_r.position.x, inset_r.position.y + inset_r.size.y - edge_t, inset_r.size.x, edge_t), crim_glow, true)
+		draw_rect(Rect2(inset_r.position.x, inset_r.position.y + edge_t, edge_t, maxf(0.0, inset_r.size.y - edge_t * 2.0)), crim_glow, true)
+		draw_rect(Rect2(inset_r.position.x + inset_r.size.x - edge_t, inset_r.position.y + edge_t, edge_t, maxf(0.0, inset_r.size.y - edge_t * 2.0)), crim_glow, true)
+		draw_rect(inset_r, crim_hi, false, 2.2)
+		# Bold military caution L-brackets at all 4 corners
+		var br: float = clampf(minf(inset_r.size.x, inset_r.size.y) * 0.14, 8.0, 18.0)
+		var x0: float = inset_r.position.x
+		var y0: float = inset_r.position.y
+		var x1: float = x0 + inset_r.size.x
+		var y1: float = y0 + inset_r.size.y
+		var b_col := Color(1.0, 0.22, 0.14, 0.45 + 0.55 * p)
+		draw_line(Vector2(x0, y0 + br), Vector2(x0, y0), b_col, 3.0)
+		draw_line(Vector2(x0, y0), Vector2(x0 + br, y0), b_col, 3.0)
+		draw_line(Vector2(x1 - br, y0), Vector2(x1, y0), b_col, 3.0)
+		draw_line(Vector2(x1, y0), Vector2(x1, y0 + br), b_col, 3.0)
+		draw_line(Vector2(x0, y1 - br), Vector2(x0, y1), b_col, 3.0)
+		draw_line(Vector2(x0, y1), Vector2(x0 + br, y1), b_col, 3.0)
+		draw_line(Vector2(x1 - br, y1), Vector2(x1, y1), b_col, 3.0)
+		draw_line(Vector2(x1, y1 - br), Vector2(x1, y1), b_col, 3.0)
+		if draw_badge and p > 0.26 and inset_r.size.x >= 72.0 and inset_r.size.y >= 40.0:
+			var bw: float = clampf(inset_r.size.x * 0.58, 66.0, 118.0)
+			var bh: float = 18.0
+			var bx: float = x0 + (inset_r.size.x - bw) * 0.5
+			var by: float = (y0 + 4.0) if badge_at_top else (y1 - bh - 4.0)
+			draw_rect(Rect2(bx, by, bw, bh), Color(0.56, 0.05, 0.03, 0.94), true)
+			draw_rect(Rect2(bx, by, bw, bh), Color(1.0, 0.24, 0.16, 1.0), false, 1.6)
+			draw_string(font, Vector2(bx, by + 13.5), "HULL CRIT", HORIZONTAL_ALIGNMENT_CENTER, int(bw), 11, Color(1.0, 0.96, 0.94, 1.0))
+
+	func _draw_hull_crit_ring(center: Vector2, r: float, font: Font, draw_badge: bool = false) -> void:
+		var p: float = _low_hull_pulse()
+		_draw_ellipse_arc(center, r, r, 0.0, TAU, 36, Color(1.0, 0.14, 0.10, 0.32 + 0.68 * p), 3.4)
+		_draw_ellipse_arc(center, maxf(8.0, r - 4.5), maxf(8.0, r - 4.5), 0.0, TAU, 32, Color(0.95, 0.08, 0.05, 0.10 + 0.24 * p), 5.0)
+		if draw_badge and p > 0.26 and r >= 48.0:
+			var bw: float = 82.0
+			var bh: float = 17.0
+			var bx: float = center.x - bw * 0.5
+			var by: float = center.y - r * 0.56
+			draw_rect(Rect2(bx, by, bw, bh), Color(0.56, 0.05, 0.03, 0.94), true)
+			draw_rect(Rect2(bx, by, bw, bh), Color(1.0, 0.24, 0.16, 1.0), false, 1.5)
+			draw_string(font, Vector2(bx, by + 13.0), "HULL CRIT", HORIZONTAL_ALIGNMENT_CENTER, int(bw), 10, Color(1.0, 0.96, 0.94, 1.0))
+
+	func _draw_low_hull_warning_overlays(font: Font) -> void:
+		# Strictly visual silent Master-Caution crimson flash across EVERY native & custom cockpit display!
+		match owner_hud._mode:
+			"awing_native":
+				_draw_hull_crit_frame(Rect2(12.0, 102.0, 202.0, 248.0), font, true, false)
+				_draw_hull_crit_frame(Rect2(293.0, 11.0, 208.0, 84.0), font, false)
+			"n1_native":
+				_draw_hull_crit_ring(Vector2(128.0, 130.0), 114.0, font, false)
+				_draw_hull_crit_ring(Vector2(256.0, 350.0), 84.0, font, true)
+				_draw_hull_crit_frame(Rect2(362.0, 270.0, 136.0, 108.0), font, false)
+			"snowspeeder_native":
+				_draw_hull_crit_frame(Rect2(10.0, 190.0, 212.0, 152.0), font, false)
+				_draw_hull_crit_frame(Rect2(238.0, 10.0, 264.0, 74.0), font, false)
+				_draw_hull_crit_ring(Vector2(324.0, 186.0), 82.0, font, true)
+			"cloud_car_native":
+				_draw_hull_crit_frame(Rect2(164.0, 14.0, 184.0, 172.0), font, true, true)
+				_draw_hull_crit_frame(Rect2(14.0, 202.0, 484.0, 56.0), font, false)
+			"xwing_native":
+				_draw_hull_crit_frame(Rect2(13.0, 344.0, 146.0, 106.0), font, true, false)
+				_draw_hull_crit_frame(Rect2(133.0, 208.0, 110.0, 84.0), font, false)
+			"tie_native":
+				_draw_hull_crit_frame(Rect2(143.0, 220.0, 230.0, 81.0), font, false)
+				_draw_hull_crit_frame(Rect2(12.0, 331.0, 170.0, 156.0), font, true, false)
+			"ywing_native":
+				_draw_hull_crit_frame(Rect2(8.0, 19.0, 225.0, 174.0), font, true, true)
+				_draw_hull_crit_frame(Rect2(34.0, 397.0, 92.0, 93.0), font, false)
+			"bwing_native":
+				_draw_hull_crit_frame(Rect2(8.0, 8.0, 336.0, 204.0), font, false)
+				_draw_hull_crit_frame(Rect2(308.0, 234.0, 168.0, 168.0), font, true, true)
+			"laat_native":
+				_draw_hull_crit_frame(Rect2(262.0, 10.0, 240.0, 232.0), font, true, true)
+				_draw_hull_crit_frame(Rect2(216.0, 366.0, 164.0, 132.0), font, false)
+			"delta7_native":
+				_draw_hull_crit_frame(Rect2(8.0, 8.0, 244.0, 376.0), font, true, true)
+				_draw_hull_crit_frame(Rect2(178.0, 398.0, 152.0, 104.0), font, false)
+			"firespray_native":
+				_draw_hull_crit_ring(Vector2(288.0, 96.0), 75.0, font, true)
+				_draw_hull_crit_frame(Rect2(18.0, 208.0, 236.0, 56.0), font, false)
+				_draw_hull_crit_frame(Rect2(430.0, 266.0, 72.0, 108.0), font, false)
+			"arc170_native":
+				_draw_hull_crit_frame(Rect2(10.0, 10.0, 236.0, 146.0), font, true, true)
+				_draw_hull_crit_frame(Rect2(10.0, 266.0, 156.0, 156.0), font, false)
+			"uwing_native":
+				_draw_hull_crit_frame(Rect2(10.0, 10.0, 292.0, 188.0), font, true, true)
+				_draw_hull_crit_frame(Rect2(184.0, 404.0, 198.0, 98.0), font, false)
+			"ghost_native":
+				_draw_hull_crit_frame(Rect2(8.0, 8.0, 228.0, 168.0), font, true, true)
+				_draw_hull_crit_frame(Rect2(388.0, 8.0, 116.0, 168.0), font, false)
+			"ewing_native":
+				_draw_hull_crit_frame(Rect2(212.0, 168.0, 288.0, 288.0), font, true, true)
+				_draw_hull_crit_frame(Rect2(8.0, 296.0, 188.0, 160.0), font, false)
+			"lambda_native":
+				_draw_hull_crit_frame(Rect2(8.0, 8.0, 496.0, 124.0), font, true, true)
+				_draw_hull_crit_frame(Rect2(8.0, 142.0, 240.0, 124.0), font, false)
+			"v19_native":
+				_draw_hull_crit_frame(Rect2(184.0, 8.0, 144.0, 128.0), font, false)
+				_draw_hull_crit_frame(Rect2(8.0, 344.0, 160.0, 160.0), font, true, true)
+			"vwing_native":
+				_draw_hull_crit_frame(Rect2(8.0, 8.0, 320.0, 220.0), font, true, true)
+			"gauntlet_native":
+				_draw_hull_crit_frame(Rect2(22.0, 6.0, 468.0, 156.0), font, false)
+				_draw_hull_crit_frame(Rect2(12.0, 170.0, 224.0, 168.0), font, true, true)
+			"z95_native":
+				_draw_hull_crit_frame(Rect2(10.0, 10.0, 254.0, 234.0), font, true, true)
+				_draw_hull_crit_frame(Rect2(164.0, 254.0, 220.0, 52.0), font, false)
+			_:
+				if owner_hud._layout_id == "cloud_car":
+					_draw_hull_crit_frame(Rect2(8.0, 8.0, 304.0, 432.0), font, true, true)
+				elif owner_hud._layout_id == "v19":
+					_draw_hull_crit_frame(Rect2(18.0, 18.0, 136.0, 316.0), font, false)
+					_draw_hull_crit_frame(Rect2(166.0, 18.0, 180.0, 208.0), font, true, true)
+				else:
+					_draw_hull_crit_frame(Rect2(8.0, 8.0, 240.0, 240.0), font, true, true)
+					_draw_hull_crit_frame(Rect2(264.0, 8.0, 240.0, 240.0), font, false)
 
 	func _draw_bg_grid(w: float, h: float, bg: Color, scan: Color) -> void:
 		var th: Dictionary = _th()
@@ -2808,7 +2952,7 @@ class _DiegeticCanvas extends Control:
 		var heat_pct: int = roundi(owner_hud._heat_f * 100.0)
 		var al: Dictionary = _active_alert(t)
 		var amsg: String = str(al["msg"])
-		var hull_col: Color = lime_hi if owner_hud._hull_f > 0.45 else (amb if owner_hud._hull_f > 0.22 else red)
+		var hull_col: Color = lime_hi if owner_hud._hull_f > 0.55 else (amb if owner_hud._hull_f > 0.35 else red)
 		var shd_col: Color = lime if owner_hud._shield_f > 0.25 else red
 		var heat_col: Color = red if owner_hud._overheated else (amb if owner_hud._heat_f > 0.70 else olive_hi)
 
@@ -4308,7 +4452,7 @@ class _DiegeticCanvas extends Control:
 		var heat_pct: int = roundi(owner_hud._heat_f * 100.0)
 		var al: Dictionary = _active_alert(t)
 		var amsg: String = str(al["msg"])
-		var hull_col: Color = amb_hi if owner_hud._hull_f > 0.45 else (neon_o if owner_hud._hull_f > 0.22 else red)
+		var hull_col: Color = amb_hi if owner_hud._hull_f > 0.55 else (neon_o if owner_hud._hull_f > 0.35 else red)
 		var shd_col: Color = teal_hi if owner_hud._shield_f > 0.28 else red
 		var heat_col: Color = red if owner_hud._overheated else (neon_o if owner_hud._heat_f > 0.68 else amb)
 
@@ -4550,7 +4694,7 @@ class _DiegeticCanvas extends Control:
 		var heat_pct: int = roundi(owner_hud._heat_f * 100.0)
 		var al: Dictionary = _active_alert(t)
 		var amsg: String = str(al["msg"])
-		var hull_col: Color = olive_hi if owner_hud._hull_f > 0.50 else (amb_hi if owner_hud._hull_f > 0.28 else red)
+		var hull_col: Color = olive_hi if owner_hud._hull_f > 0.55 else (amb_hi if owner_hud._hull_f > 0.35 else red)
 		var shd_col: Color = cyan_hi if owner_hud._shield_f > 0.30 else red
 
 		_draw_bg_grid(512.0, 512.0, bg_d, Color(0.020, 0.032, 0.046, 0.30))

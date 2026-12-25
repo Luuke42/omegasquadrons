@@ -31,13 +31,27 @@ var _pool_i: int = 0
 var _audio_3d_root: Node3D = null
 var _pool_3d: Array[AudioStreamPlayer3D] = []
 var _pool_3d_i: int = 0
+var _exp_pool_3d: Array[AudioStreamPlayer3D] = []
+var _exp_pool_3d_i: int = 0
+var _recent_exp_times_ms: Array[int] = []
+var _last_exp_pos: Vector3 = Vector3(1.0e9, 1.0e9, 1.0e9)
+var _last_exp_ms: int = 0
 var _cache: Dictionary = {}
 var _cur_track: String = ""
 var _cur_engine_ship: String = ""
 var _rng := RandomNumberGenerator.new()
 
-const MUSIC_BASE_DB: float = -9.5
+const MUSIC_BASE_DB: float = -8.5
 const CUSTOM_MUSIC_DIR: String = "user://music"
+const EXP_POOL_3D_SIZE: int = 16
+const EXP_UNIT_SIZE_FIGHTER: float = 95.0
+const EXP_UNIT_SIZE_CAPITAL: float = 240.0
+const EXP_MAX_DISTANCE: float = 2200.0
+const EXP_PANNING_STRENGTH: float = 1.35
+const EXP_FILTER_CUTOFF_HZ: float = 2600.0
+const EXP_FILTER_DB: float = -18.0
+const EXP_BASE_DB_FIGHTER: float = -15.5
+const EXP_BASE_DB_CAPITAL: float = -12.5
 
 var _music_muted: bool = false
 var _custom_music_files: Dictionary = {}
@@ -138,6 +152,117 @@ const MENU_CLASSICAL_IDS: Array = [
 	"bach_toccata_fugue",
 	"bach_adagio",
 ]
+
+# Real bundled in-app OGG/MP3 soundtrack tracks shipped in both Desktop and Android builds.
+# Automatically discovered whenever classical MP3 recordings are excluded (e.g. Android APK).
+const BUNDLED_OST_TRACKS: Dictionary = {
+	"rs_01_main_fanfare": {
+		"path": "res://assets/music/rogue_ost/rs_01_main_fanfare_theme.ogg",
+		"title": "Main Fanfare Theme",
+		"composer": "Omega Squadrons OST",
+	},
+	"rs_02_hangar_briefing": {
+		"path": "res://assets/music/rogue_ost/rs_02_hangar_briefing.ogg",
+		"title": "Hangar Briefing",
+		"composer": "Omega Squadrons OST",
+	},
+	"rs_03_rogue_assault": {
+		"path": "res://assets/music/rogue_ost/rs_03_rogue_assault_theme.ogg",
+		"title": "Rogue Assault Theme",
+		"composer": "Omega Squadrons OST",
+	},
+	"rs_04_orbital_clash": {
+		"path": "res://assets/music/rogue_ost/rs_04_orbital_fleet_clash.ogg",
+		"title": "Orbital Fleet Clash",
+		"composer": "Omega Squadrons OST",
+	},
+	"rs_05_hoth_march": {
+		"path": "res://assets/music/rogue_ost/rs_05_hoth_snowspeeder_march.ogg",
+		"title": "Hoth Snowspeeder March",
+		"composer": "Omega Squadrons OST",
+	},
+	"rs_06_trench_chase": {
+		"path": "res://assets/music/rogue_ost/rs_06_trench_reactor_chase.ogg",
+		"title": "Trench Reactor Chase",
+		"composer": "Omega Squadrons OST",
+	},
+	"rs_07_endor_scarif": {
+		"path": "res://assets/music/rogue_ost/rs_07_endor_scarif_strike.ogg",
+		"title": "Endor & Scarif Strike",
+		"composer": "Omega Squadrons OST",
+	},
+	"rs_08_dark_armada": {
+		"path": "res://assets/music/rogue_ost/rs_08_dark_armada_sith.ogg",
+		"title": "Dark Armada",
+		"composer": "Omega Squadrons OST",
+	},
+	"rs_12_thrawn_toccata": {
+		"path": "res://assets/music/rogue_ost/rs_12_thrawn_toccata_star_cluster.ogg",
+		"title": "Thrawn Toccata",
+		"composer": "Omega Squadrons OST",
+	},
+	"og_adventure": {
+		"path": "res://assets/og/audio/adventure.mp3",
+		"title": "Galactic Adventure",
+		"composer": "OpenGalaxy OST",
+	},
+	"og_battle": {
+		"path": "res://assets/og/audio/battle.mp3",
+		"title": "Starfighter Battle",
+		"composer": "OpenGalaxy OST",
+	},
+	"og_chase": {
+		"path": "res://assets/og/audio/chase.mp3",
+		"title": "Trench Chase",
+		"composer": "OpenGalaxy OST",
+	},
+	"og_deathstar": {
+		"path": "res://assets/og/audio/deathstar.ogg",
+		"title": "Death Star Assault",
+		"composer": "OpenGalaxy OST",
+	},
+	"og_endor": {
+		"path": "res://assets/og/audio/endor.ogg",
+		"title": "Battle of Endor",
+		"composer": "OpenGalaxy OST",
+	},
+	"og_hoth": {
+		"path": "res://assets/og/audio/hoth.ogg",
+		"title": "Battle of Hoth",
+		"composer": "OpenGalaxy OST",
+	},
+}
+
+const BUNDLED_SPECIAL_TRACKS: Dictionary = {
+	"victory": {
+		"path": "res://assets/music/rogue_ost/rs_09_victory_fanfare.ogg",
+		"title": "Victory Fanfare",
+		"composer": "Omega Squadrons OST",
+	},
+	"defeat": {
+		"path": "res://assets/music/rogue_ost/rs_10_defeat_elegy.ogg",
+		"title": "Defeat Elegy",
+		"composer": "Omega Squadrons OST",
+	},
+}
+
+const CLASSICAL_TO_BUNDLED_FALLBACK: Dictionary = {
+	"mars": "rs_05_hoth_march",
+	"jupiter": "rs_01_main_fanfare",
+	"mercury": "rs_06_trench_chase",
+	"saturn": "rs_08_dark_armada",
+	"neptune": "rs_02_hangar_briefing",
+	"dvorak_newworld4": "rs_04_orbital_clash",
+	"dvorak_scherzo": "rs_03_rogue_assault",
+	"bald_mountain": "rs_08_dark_armada",
+	"scheherazade_festival": "rs_07_endor_scarif",
+	"mountain_king": "og_deathstar",
+	"vivaldi_summer_storm": "og_chase",
+	"beethoven_7_allegretto": "og_endor",
+	"rachmaninoff_paganini": "og_adventure",
+	"bach_toccata_fugue": "rs_12_thrawn_toccata",
+	"bach_adagio": "rs_02_hangar_briefing",
+}
 
 # Curated classical soundtrack assignment for every one of the 26 theaters.
 const THEATER_MUSIC_MAP: Dictionary = {
@@ -277,7 +402,7 @@ func _ready() -> void:
 		if _music_muted:
 			return
 		if _menu_shuffle_active:
-			play_random_menu_music(0.75)
+			play_random_ost(true, 0.75)
 		elif _music_should_loop and _music.stream != null:
 			_music.play()
 	)
@@ -383,49 +508,105 @@ func _play_stream(stream: AudioStream, vol_db: float, pitch: float = 1.0) -> voi
 	p.play()
 
 func _build_pool_3d() -> void:
+	for p_old in _pool_3d:
+		if p_old != null and is_instance_valid(p_old):
+			p_old.queue_free()
 	_pool_3d.clear()
 	_pool_3d_i = 0
 	if _audio_3d_root == null or not is_instance_valid(_audio_3d_root):
 		return
-	for ch in _audio_3d_root.get_children():
-		ch.queue_free()
 	for i in range(12):
 		var p3d: AudioStreamPlayer3D = AudioStreamPlayer3D.new()
 		p3d.name = "Sfx3D_%d" % i
 		p3d.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
 		p3d.unit_size = 38.0
 		p3d.max_distance = 480.0
+		p3d.panning_strength = 1.25
+		p3d.attenuation_filter_cutoff_hz = 3200.0
+		p3d.attenuation_filter_db = -14.0
 		p3d.doppler_tracking = AudioStreamPlayer3D.DOPPLER_TRACKING_IDLE_STEP
 		_audio_3d_root.add_child(p3d)
 		_pool_3d.append(p3d)
+
+func _build_exp_pool_3d() -> void:
+	for p_old in _exp_pool_3d:
+		if p_old != null and is_instance_valid(p_old):
+			p_old.queue_free()
+	_exp_pool_3d.clear()
+	_exp_pool_3d_i = 0
+	if _audio_3d_root == null or not is_instance_valid(_audio_3d_root):
+		return
+	for i in range(EXP_POOL_3D_SIZE):
+		var p3d: AudioStreamPlayer3D = AudioStreamPlayer3D.new()
+		p3d.name = "Exp3D_%d" % i
+		p3d.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
+		p3d.unit_size = EXP_UNIT_SIZE_FIGHTER
+		p3d.max_distance = EXP_MAX_DISTANCE
+		p3d.panning_strength = EXP_PANNING_STRENGTH
+		p3d.attenuation_filter_cutoff_hz = EXP_FILTER_CUTOFF_HZ
+		p3d.attenuation_filter_db = EXP_FILTER_DB
+		p3d.max_db = -8.5
+		p3d.doppler_tracking = AudioStreamPlayer3D.DOPPLER_TRACKING_DISABLED
+		_audio_3d_root.add_child(p3d)
+		_exp_pool_3d.append(p3d)
+
+func _ensure_audio_3d_root() -> void:
+	if _audio_3d_root != null and is_instance_valid(_audio_3d_root) and _audio_3d_root.is_inside_tree():
+		if _exp_pool_3d.size() != EXP_POOL_3D_SIZE:
+			_build_exp_pool_3d()
+		if _pool_3d.size() != 12:
+			_build_pool_3d()
+		return
+	var cs: Node = get_tree().current_scene if get_tree() != null else null
+	if cs is Node3D and is_instance_valid(cs) and cs.is_inside_tree():
+		set_audio_3d_parent(cs as Node3D)
+		return
+	if _audio_3d_root != null and is_instance_valid(_audio_3d_root):
+		_audio_3d_root.queue_free()
+	_audio_3d_root = Node3D.new()
+	_audio_3d_root.name = "FlightAudio3DPool"
+	add_child(_audio_3d_root)
+	_build_pool_3d()
+	_build_exp_pool_3d()
 
 func set_audio_3d_parent(parent_node: Node3D) -> void:
 	if _audio_3d_root != null and not is_instance_valid(_audio_3d_root):
 		_audio_3d_root = null
 		_pool_3d.clear()
 		_pool_3d_i = 0
+		_exp_pool_3d.clear()
+		_exp_pool_3d_i = 0
 	if parent_node == null or not is_instance_valid(parent_node):
 		if _audio_3d_root != null and is_instance_valid(_audio_3d_root):
 			for p3d in _pool_3d:
 				if p3d != null and is_instance_valid(p3d) and p3d.playing:
 					p3d.stop()
+			for pe3d in _exp_pool_3d:
+				if pe3d != null and is_instance_valid(pe3d) and pe3d.playing:
+					pe3d.stop()
 			if _audio_3d_root.get_parent() != null:
 				_audio_3d_root.get_parent().remove_child(_audio_3d_root)
 			_audio_3d_root.queue_free()
 		_audio_3d_root = null
 		_pool_3d.clear()
 		_pool_3d_i = 0
+		_exp_pool_3d.clear()
+		_exp_pool_3d_i = 0
 		return
 	if _audio_3d_root == null:
 		_audio_3d_root = Node3D.new()
 		_audio_3d_root.name = "FlightAudio3DPool"
 		parent_node.add_child(_audio_3d_root)
 		_build_pool_3d()
+		_build_exp_pool_3d()
 		return
 	if _audio_3d_root.get_parent() != parent_node:
 		for p3d in _pool_3d:
 			if p3d != null and is_instance_valid(p3d) and p3d.playing:
 				p3d.stop()
+		for pe3d in _exp_pool_3d:
+			if pe3d != null and is_instance_valid(pe3d) and pe3d.playing:
+				pe3d.stop()
 		if _audio_3d_root.get_parent() != null:
 			_audio_3d_root.get_parent().remove_child(_audio_3d_root)
 		parent_node.add_child(_audio_3d_root)
@@ -437,6 +618,14 @@ func set_audio_3d_parent(parent_node: Node3D) -> void:
 				break
 	if need_rebuild:
 		_build_pool_3d()
+	var need_exp_rebuild: bool = _exp_pool_3d.size() != EXP_POOL_3D_SIZE
+	if not need_exp_rebuild:
+		for pe3d in _exp_pool_3d:
+			if pe3d == null or not is_instance_valid(pe3d):
+				need_exp_rebuild = true
+				break
+	if need_exp_rebuild:
+		_build_exp_pool_3d()
 
 func _play_stream_3d(world_pos: Vector3, stream: AudioStream, vol_db: float, pitch: float = 1.0, unit_sz: float = 38.0, max_dist: float = 480.0) -> void:
 	if stream == null:
@@ -476,19 +665,66 @@ func get_current_track_info() -> Dictionary:
 		"id": _cur_track_id,
 		"title": _cur_track_title,
 		"composer": _cur_track_composer,
-		"label": get_current_track_label(),
+		"label": get_current_track_display_name(),
 	}
 
-func get_current_track_label() -> String:
+func get_current_track_display_name() -> String:
 	if _cur_track_title.is_empty():
 		return ""
 	if _cur_track_composer.is_empty():
 		return _cur_track_title
-	return "%s - %s" % [_cur_track_composer, _cur_track_title]
+	return "%s - %s" % [_cur_track_title, _cur_track_composer]
+
+func get_current_track_label() -> String:
+	return get_current_track_display_name()
+
+func _get_track_meta(track_id: String) -> Dictionary:
+	if CLASSICAL_TRACKS.has(track_id):
+		return CLASSICAL_TRACKS[track_id] as Dictionary
+	if BUNDLED_OST_TRACKS.has(track_id):
+		return BUNDLED_OST_TRACKS[track_id] as Dictionary
+	if BUNDLED_SPECIAL_TRACKS.has(track_id):
+		return BUNDLED_SPECIAL_TRACKS[track_id] as Dictionary
+	return {}
+
+func _is_track_resource_available(track_id: String) -> bool:
+	var meta: Dictionary = _get_track_meta(track_id)
+	if meta.is_empty():
+		return false
+	var p: String = str(meta.get("path", ""))
+	if not p.is_empty() and ResourceLoader.exists(p):
+		return true
+	return _load_custom_stream(track_id, [p] if not p.is_empty() else []) != null
+
+func get_playable_ost_ids() -> Array[String]:
+	var classical_avail: Array[String] = []
+	for cid_any in MENU_CLASSICAL_IDS:
+		var cid: String = str(cid_any)
+		if _is_track_resource_available(cid):
+			classical_avail.append(cid)
+	if not classical_avail.is_empty():
+		return classical_avail
+	var bundled_avail: Array[String] = []
+	for bid_any in BUNDLED_OST_TRACKS.keys():
+		var bid: String = str(bid_any)
+		if _is_track_resource_available(bid):
+			bundled_avail.append(bid)
+	return bundled_avail
+
+func _shuffled_ids(ids: Array[String]) -> Array[String]:
+	var out: Array[String] = ids.duplicate()
+	for i in range(out.size() - 1, 0, -1):
+		var j: int = _rng.randi_range(0, i)
+		var tmp: String = out[i]
+		out[i] = out[j]
+		out[j] = tmp
+	return out
 
 func _resolve_classical_id(track: String) -> String:
 	var tk: String = track.strip_edges()
 	if CLASSICAL_TRACKS.has(tk):
+		return tk
+	if BUNDLED_OST_TRACKS.has(tk) or BUNDLED_SPECIAL_TRACKS.has(tk):
 		return tk
 	if THEATER_MUSIC_MAP.has(tk):
 		return str(THEATER_MUSIC_MAP[tk])
@@ -572,6 +808,8 @@ func set_music_muted(muted: bool) -> void:
 		_music.stream_paused = false
 		if not _cur_track.is_empty() and _music.stream != null and not _music.playing:
 			_music.play()
+		elif _menu_shuffle_active and _music.stream == null:
+			play_random_ost(false, 0.45)
 
 func fade_out_music(fade_sec: float = 1.25) -> void:
 	_menu_shuffle_active = false
@@ -601,16 +839,35 @@ func fade_out_music(fade_sec: float = 1.25) -> void:
 		_music_fade.volume_db = -60.0
 	)
 
+func play_random_ost(exclude_current: bool = true, fade_sec: float = 0.65) -> String:
+	var candidates: Array[String] = get_playable_ost_ids()
+	var fallback_ids: Array[String] = []
+	for bid_any in BUNDLED_OST_TRACKS.keys():
+		var bid: String = str(bid_any)
+		if not (bid in candidates) and _is_track_resource_available(bid):
+			fallback_ids.append(bid)
+	var primary_shuf: Array[String] = _shuffled_ids(candidates)
+	var fallback_shuf: Array[String] = _shuffled_ids(fallback_ids)
+	var ordered: Array[String] = []
+	var skip_id: String = _last_menu_track_id if not _last_menu_track_id.is_empty() else _cur_track_id
+	var deferred_cur: String = ""
+	for tid in primary_shuf:
+		if exclude_current and primary_shuf.size() > 1 and tid == skip_id:
+			deferred_cur = tid
+			continue
+		ordered.append(tid)
+	if not deferred_cur.is_empty():
+		ordered.append(deferred_cur)
+	for fid in fallback_shuf:
+		ordered.append(fid)
+	for chosen_id in ordered:
+		if _play_track_internal(chosen_id, false, fade_sec, true):
+			_last_menu_track_id = _cur_track_id
+			return get_current_track_display_name()
+	return get_current_track_display_name()
+
 func play_random_menu_music(fade_sec: float = 0.75) -> Dictionary:
-	var pool: Array = MENU_CLASSICAL_IDS
-	if pool.is_empty():
-		return get_current_track_info()
-	var chosen_id: String = str(pool[_rng.randi_range(0, pool.size() - 1)])
-	if pool.size() > 1 and chosen_id == _last_menu_track_id:
-		var alt_idx: int = (_rng.randi_range(1, pool.size() - 1) + pool.find(chosen_id)) % pool.size()
-		chosen_id = str(pool[alt_idx])
-	_last_menu_track_id = chosen_id
-	_play_track_internal(chosen_id, false, fade_sec, true)
+	play_random_ost(true, fade_sec)
 	return get_current_track_info()
 
 func play_theater_music(theater_id: String, explorer_peaceful: bool = false, fade_sec: float = 1.0) -> Dictionary:
@@ -621,33 +878,68 @@ func play_theater_music(theater_id: String, explorer_peaceful: bool = false, fad
 func play_music(track: String, loop_track: bool = true, fade_sec: float = 0.85) -> void:
 	_play_track_internal(track, loop_track, fade_sec, false)
 
-func _play_track_internal(track: String, loop_track: bool, fade_sec: float, is_menu_shuffle: bool) -> void:
-	var cid: String = _resolve_classical_id(track)
-	if _cur_track == cid and _music_should_loop == loop_track and _menu_shuffle_active == is_menu_shuffle and (_music.playing or (_music_muted and _music.stream != null)):
-		return
-	var meta: Dictionary = CLASSICAL_TRACKS.get(cid, {})
-	var list: Array = [str(meta.get("path", "res://assets/music/dvorak_newworld4.mp3"))]
-	if MUSIC_MAP.has(track):
-		list = MUSIC_MAP[track]
-	var s: AudioStream = _load_custom_stream(track, list)
-	if s == null:
-		s = _load_custom_stream(cid, list)
+func _try_load_track_stream(track_id: String, orig_track: String) -> AudioStream:
+	var meta: Dictionary = _get_track_meta(track_id)
+	var list: Array = []
+	var meta_path: String = str(meta.get("path", ""))
+	if not meta_path.is_empty():
+		list.append(meta_path)
+	if MUSIC_MAP.has(orig_track) and CLASSICAL_TRACKS.has(track_id):
+		list = MUSIC_MAP[orig_track]
+	var s: AudioStream = _load_custom_stream(orig_track, list)
+	if s == null and track_id != orig_track:
+		s = _load_custom_stream(track_id, list)
 	if s == null:
 		for p in list:
 			s = _load_stream(str(p))
 			if s != null:
 				break
+	if s != null and s.get_length() <= 0.5:
+		return null
+	return s
+
+func _play_track_internal(track: String, loop_track: bool, fade_sec: float, is_menu_shuffle: bool) -> bool:
+	var cid: String = _resolve_classical_id(track)
+	var effective_id: String = cid
+	var s: AudioStream = _try_load_track_stream(effective_id, track)
 	if s == null:
-		return
+		# Graceful bundled OGG/MP3 fallback (e.g. Android builds where assets/music/*.mp3 is excluded)
+		var fallback_key: String = ""
+		if BUNDLED_SPECIAL_TRACKS.has(track):
+			fallback_key = track
+		elif CLASSICAL_TO_BUNDLED_FALLBACK.has(cid):
+			fallback_key = str(CLASSICAL_TO_BUNDLED_FALLBACK[cid])
+		if not fallback_key.is_empty():
+			s = _try_load_track_stream(fallback_key, fallback_key)
+			if s != null:
+				effective_id = fallback_key
+	if s == null:
+		for bid_any in BUNDLED_OST_TRACKS.keys():
+			var bid: String = str(bid_any)
+			s = _try_load_track_stream(bid, bid)
+			if s != null:
+				effective_id = bid
+				break
+	if s == null:
+		return false
+
+	if _cur_track == effective_id and _music_should_loop == loop_track and _menu_shuffle_active == is_menu_shuffle and not _cur_track_title.is_empty() and (_music.playing or (_music_muted and _music.stream != null)):
+		if not _music_muted and _music.stream_paused:
+			_music.stream_paused = false
+		return true
+
+	var meta: Dictionary = _get_track_meta(effective_id)
 	if s is AudioStreamOggVorbis:
 		(s as AudioStreamOggVorbis).loop = loop_track
 	elif s is AudioStreamMP3:
 		(s as AudioStreamMP3).loop = loop_track
+	elif s is AudioStreamWAV:
+		(s as AudioStreamWAV).loop_mode = AudioStreamWAV.LOOP_FORWARD if loop_track else AudioStreamWAV.LOOP_DISABLED
 	if _music_tween != null and _music_tween.is_running():
 		_music_tween.kill()
-	_cur_track = cid
-	_cur_track_id = cid
-	_cur_track_title = str(meta.get("title", cid))
+	_cur_track = effective_id
+	_cur_track_id = effective_id
+	_cur_track_title = str(meta.get("title", effective_id))
 	_cur_track_composer = str(meta.get("composer", ""))
 	_music_should_loop = loop_track
 	_menu_shuffle_active = is_menu_shuffle
@@ -658,8 +950,9 @@ func _play_track_internal(track: String, loop_track: bool, fade_sec: float, is_m
 		_music.volume_db = -80.0
 		_music.play()
 		_music.stream_paused = true
-		return
+		return true
 
+	_music.stream_paused = false
 	var do_crossfade: bool = fade_sec > 0.05 and _music.playing and _music.stream != null
 	if do_crossfade:
 		var old_stream := _music.stream
@@ -669,7 +962,7 @@ func _play_track_internal(track: String, loop_track: bool, fade_sec: float, is_m
 		_music_fade.volume_db = old_vol
 		_music_fade.play(old_pos)
 		_music.stream = s
-		_music.volume_db = -42.0
+		_music.volume_db = -32.0
 		_music.play()
 		_music_tween = create_tween().set_parallel(true)
 		_music_tween.tween_property(_music, "volume_db", MUSIC_BASE_DB, fade_sec).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
@@ -680,7 +973,7 @@ func _play_track_internal(track: String, loop_track: bool, fade_sec: float, is_m
 	elif fade_sec > 0.05:
 		_music_fade.stop()
 		_music.stream = s
-		_music.volume_db = -38.0
+		_music.volume_db = -24.0
 		_music.play()
 		_music_tween = create_tween()
 		_music_tween.tween_property(_music, "volume_db", MUSIC_BASE_DB, fade_sec).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
@@ -689,6 +982,7 @@ func _play_track_internal(track: String, loop_track: bool, fade_sec: float, is_m
 		_music.stream = s
 		_music.volume_db = MUSIC_BASE_DB
 		_music.play()
+	return true
 
 func play_stinger(kind: String, vol_db: float = -5.5) -> void:
 	if _music_muted:
@@ -990,7 +1284,82 @@ func stop_sandstorm_ambience() -> void:
 	_sandstorm_player.set_meta("active", false)
 	_sandstorm_player.stop()
 
+func _compute_explosion_overlap_duck_db() -> float:
+	var now_ms: int = Time.get_ticks_msec()
+	var kept: Array[int] = []
+	for ts in _recent_exp_times_ms:
+		if now_ms - ts <= 260:
+			kept.append(ts)
+	_recent_exp_times_ms = kept
+	var active_3d: int = 0
+	for p3d in _exp_pool_3d:
+		if p3d != null and is_instance_valid(p3d) and p3d.playing:
+			active_3d += 1
+	var overlap_n: int = maxi(active_3d, _recent_exp_times_ms.size())
+	return clampf(-float(overlap_n) * 1.65, -9.5, 0.0)
+
+func play_explosion(big: bool = false, world_pos: Variant = null, vol_offset_db: float = 0.0) -> void:
+	var now_ms: int = Time.get_ticks_msec()
+	if world_pos is Vector3:
+		var wp_chk: Vector3 = world_pos as Vector3
+		if now_ms - _last_exp_ms < 42 and wp_chk.distance_squared_to(_last_exp_pos) < 144.0:
+			return
+		var vp: Viewport = get_viewport()
+		var cam: Camera3D = vp.get_camera_3d() if vp != null else null
+		if cam != null and is_instance_valid(cam):
+			if cam.global_position.distance_to(wp_chk) > EXP_MAX_DISTANCE + 80.0:
+				return
+		_last_exp_pos = wp_chk
+		_last_exp_ms = now_ms
+
+	var kind: String = "exp_capital" if big else "exp_fighter"
+	var paths: Array = SFX_MAP.get(kind, [])
+	var s: AudioStream = _pick_stream(paths)
+	if s == null:
+		return
+
+	var duck_db: float = _compute_explosion_overlap_duck_db()
+	_recent_exp_times_ms.append(now_ms)
+	var base_db: float = EXP_BASE_DB_CAPITAL if big else EXP_BASE_DB_FIGHTER
+	var max_allowed_db: float = -10.0 if big else -12.5
+	var final_db: float = clampf(base_db + vol_offset_db + duck_db, -36.0, max_allowed_db)
+	var pitch: float = _rng.randf_range(0.86, 1.02) if big else _rng.randf_range(0.92, 1.09)
+
+	if world_pos is Vector3:
+		_ensure_audio_3d_root()
+		if not _exp_pool_3d.is_empty():
+			var chosen: AudioStreamPlayer3D = null
+			for off in range(_exp_pool_3d.size()):
+				var idx: int = (_exp_pool_3d_i + off) % _exp_pool_3d.size()
+				var cand: AudioStreamPlayer3D = _exp_pool_3d[idx]
+				if cand != null and is_instance_valid(cand) and cand.is_inside_tree() and not cand.playing:
+					chosen = cand
+					_exp_pool_3d_i = (idx + 1) % _exp_pool_3d.size()
+					break
+			if chosen == null:
+				chosen = _exp_pool_3d[_exp_pool_3d_i]
+				_exp_pool_3d_i = (_exp_pool_3d_i + 1) % _exp_pool_3d.size()
+			if chosen != null and is_instance_valid(chosen) and chosen.is_inside_tree():
+				chosen.global_position = world_pos as Vector3
+				chosen.stream = s
+				chosen.volume_db = final_db
+				chosen.pitch_scale = pitch
+				chosen.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
+				chosen.unit_size = EXP_UNIT_SIZE_CAPITAL if big else EXP_UNIT_SIZE_FIGHTER
+				chosen.max_distance = EXP_MAX_DISTANCE
+				chosen.panning_strength = EXP_PANNING_STRENGTH
+				chosen.attenuation_filter_cutoff_hz = EXP_FILTER_CUTOFF_HZ
+				chosen.attenuation_filter_db = EXP_FILTER_DB
+				chosen.max_db = -6.5 if big else -8.5
+				chosen.play()
+				return
+
+	_play_stream(s, clampf(final_db - 2.5, -38.0, -13.5), pitch)
+
 func play_sfx(kind: String, vol_db: float = -8.5) -> void:
+	if kind == "exp_capital" or kind == "exp_fighter":
+		play_explosion(kind == "exp_capital", null, clampf((vol_db + 6.0) * 0.35, -4.0, 2.0))
+		return
 	var paths: Array = SFX_MAP.get(kind, [])
 	var s := _pick_stream(paths)
 	if s != null:
@@ -1053,6 +1422,9 @@ func play_flyby_3d(world_pos: Vector3, ship_id: String, vol_db: float = -2.0, pi
 		_play_stream_3d(world_pos, s, vol_db, use_pitch, 45.0, 420.0)
 
 func play_sfx_3d(world_pos: Vector3, kind: String, vol_db: float = -4.0, max_dist: float = 560.0) -> void:
+	if kind == "exp_capital" or kind == "exp_fighter":
+		play_explosion(kind == "exp_capital", world_pos, clampf((vol_db + 5.0) * 0.35, -4.0, 2.0))
+		return
 	if _audio_3d_root == null or not is_instance_valid(_audio_3d_root) or not _audio_3d_root.is_inside_tree():
 		return
 	var paths: Array = SFX_MAP.get(kind, [])

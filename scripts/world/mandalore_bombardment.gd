@@ -170,11 +170,16 @@ float n2(vec2 p) {
 	);
 }
 
-float fbm_ring(vec2 p, float is_mob) {
-	float v = 0.55 * n2(p);
-	v += 0.30 * n2(p * 2.15 + vec2(2.4, -1.7));
+float fbm_ring(vec2 p, float px_p, float is_mob) {
+	float b1 = 1.0 - smoothstep(0.14, 0.48, px_p);
+	float b2 = 1.0 - smoothstep(0.14, 0.48, px_p * 2.15);
+	float v = 0.55 * mix(0.5, n2(p), b1);
+	v += 0.30 * mix(0.5, n2(p * 2.15 + vec2(2.4, -1.7)), b2);
 	if (is_mob < 0.5) {
-		v += 0.15 * n2(p * 4.35 + vec2(-1.9, 3.1));
+		float b3 = 1.0 - smoothstep(0.14, 0.48, px_p * 4.35);
+		v += 0.15 * mix(0.5, n2(p * 4.35 + vec2(-1.9, 3.1)), b3);
+	} else {
+		v += 0.15 * 0.5;
 	}
 	return v;
 }
@@ -187,15 +192,17 @@ void fragment() {
 	}
 	float ang = atan(p.y, p.x);
 	vec2 np = vec2(cos(ang) * 3.1 + seed, sin(ang) * 3.1 - progress * 2.4) + p * 3.2;
-	float turb = fbm_ring(np, mobile_mode);
+	float px_np = max(length(dFdx(np)), length(dFdy(np)));
+	float turb = fbm_ring(np, px_np, mobile_mode);
 	float broken = smoothstep(0.24, 0.84, turb);
+	float graze_fade = smoothstep(0.02, 0.16, abs(dot(normalize(NORMAL), normalize(VIEW))));
 	float ring_center = mix(0.56, 0.74, progress);
 	float ring_width = mix(0.20, 0.15, progress);
 	float band = exp(-pow((r - ring_center) / ring_width, 2.0));
 	float inner_skirt = smoothstep(0.20, 0.58, r) * (1.0 - smoothstep(0.62, 0.90, r)) * 0.36;
 	float edge_guard = (1.0 - smoothstep(0.76, 0.95, r)) * smoothstep(0.12, 0.38, r);
 	float fade_env = smoothstep(0.0, 0.10, progress) * pow(max(1.0 - clamp(progress, 0.0, 1.0), 0.0), 1.45);
-	float dens = (band * (0.35 + 0.95 * broken) + inner_skirt * broken) * edge_guard * fade_env;
+	float dens = (band * (0.35 + 0.95 * broken) + inner_skirt * broken) * edge_guard * fade_env * graze_fade;
 	if (dens < 0.012) {
 		discard;
 	}
@@ -351,14 +358,19 @@ float n2(vec2 p) {
 	);
 }
 
-float fbm_mist(vec2 p, float is_mob) {
-	float v = 0.54 * n2(p);
+float fbm_mist(vec2 p, float px_p, float is_mob) {
+	float b1 = 1.0 - smoothstep(0.14, 0.48, px_p);
+	float b2 = 1.0 - smoothstep(0.14, 0.48, px_p * 2.02);
+	float v = 0.54 * mix(0.5, n2(p), b1);
 	mat2 rot = mat2(vec2(0.80, 0.60), vec2(-0.60, 0.80));
 	p = rot * p * 2.02 + vec2(1.4, -0.9);
-	v += 0.30 * n2(p);
+	v += 0.30 * mix(0.5, n2(p), b2);
 	if (is_mob < 0.5) {
+		float b3 = 1.0 - smoothstep(0.14, 0.48, px_p * 4.14);
 		p = rot * p * 2.05 + vec2(-1.1, 1.8);
-		v += 0.16 * n2(p);
+		v += 0.16 * mix(0.5, n2(p), b3);
+	} else {
+		v += 0.16 * 0.5;
 	}
 	return v;
 }
@@ -369,12 +381,14 @@ void fragment() {
 	if (r >= 0.88) {
 		discard;
 	}
+	float px_p = max(length(dFdx(p)), length(dFdy(p)));
 	vec2 drift = vec2(mist_t * 0.035 + seed * 1.9, -mist_t * 0.022 + seed * 0.7);
-	float w1 = fbm_mist(p * 2.1 + drift, mobile_mode);
-	float w2 = fbm_mist(p * 3.6 - drift * 0.7 + vec2(2.8, 1.3), mobile_mode);
+	float w1 = fbm_mist(p * 2.1 + drift, px_p * 2.1, mobile_mode);
+	float w2 = fbm_mist(p * 3.6 - drift * 0.7 + vec2(2.8, 1.3), px_p * 3.6, mobile_mode);
 	float wisp = smoothstep(0.28, 0.82, w1 * 0.68 + w2 * 0.32);
 	float radial = pow(max(1.0 - smoothstep(0.14, 0.86, r), 0.0), 1.85);
-	float alpha = radial * wisp * base_opacity;
+	float graze_fade = smoothstep(0.02, 0.18, abs(dot(normalize(NORMAL), normalize(VIEW))));
+	float alpha = radial * wisp * base_opacity * graze_fade;
 	if (alpha < 0.008) {
 		discard;
 	}

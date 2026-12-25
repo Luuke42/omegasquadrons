@@ -120,6 +120,11 @@ var _cam_look_mode: String = "normal"
 var _free_orbit_active: bool = false
 var _free_orbit_yaw: float = 0.62
 var _free_orbit_pitch: float = 0.24
+var _cockpit_free_look_active: bool = false
+var _cockpit_look_target_yaw: float = 0.0
+var _cockpit_look_target_pitch: float = 0.0
+var _cockpit_look_yaw: float = 0.0
+var _cockpit_look_pitch: float = 0.0
 var _chase_init: bool = false
 var _chase_fwd: Vector3 = Vector3.FORWARD
 var _chase_up: Vector3 = Vector3.UP
@@ -152,6 +157,12 @@ var _diegetic_hud: Node3D = null
 var _ck_dash_light: OmniLight3D = null
 var _ck_muzzle_light: OmniLight3D = null
 var _ck_alert_light: OmniLight3D = null
+var _ck_low_hp_light: OmniLight3D = null
+var _ck_warn_lamp_root: Node3D = null
+var _ck_warn_lamp_mesh: MeshInstance3D = null
+var _ck_warn_lamp_mat: StandardMaterial3D = null
+var _ck_low_hp_phase: float = 0.0
+var _ck_eye_pos: Vector3 = Vector3(0.0, 0.02, 0.12)
 var _ck_sun_light: SpotLight3D = null
 var _ck_rim_light: OmniLight3D = null
 var _ck_spec_light: OmniLight3D = null
@@ -977,7 +988,10 @@ func has_foldable_wings() -> bool:
 	return _has_foldable_combat_wings() or (_vulture_anim != null)
 
 func is_free_orbit_active() -> bool:
-	return _free_orbit_active
+	return _free_orbit_active or _cockpit_free_look_active
+
+func is_cockpit_free_look_active() -> bool:
+	return _cockpit_free_look_active
 
 func set_touch_inputs(yaw_v: float, pitch_v: float, roll_v: float, thr_v: float, fire_v: bool, zoom_v: bool = false, walk_fwd_v: float = 0.0) -> void:
 	touch_yaw = clampf(yaw_v, -1.0, 1.0)
@@ -1271,8 +1285,21 @@ func _make_buzz_spark_cluster(sc: float, with_light: bool, light_layer_mask: int
 	spark_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	spark_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	spark_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	spark_mat.albedo_color = Color(1.0, 0.86, 0.38, 0.95)
-	spark_mat.emission_enabled = true; spark_mat.emission = Color(1.0, 0.68, 0.18); spark_mat.emission_energy_multiplier = 6.8
+	spark_mat.albedo_color = Color(1.0, 0.84, 0.34, 0.96)
+	spark_mat.emission_enabled = true
+	spark_mat.emission = Color(1.0, 0.62, 0.14)
+	spark_mat.emission_energy_multiplier = 7.4
+
+	var hot_mat := StandardMaterial3D.new()
+	hot_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	hot_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	hot_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	hot_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	hot_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	hot_mat.albedo_color = Color(1.0, 0.96, 0.78, 0.98)
+	hot_mat.emission_enabled = true
+	hot_mat.emission = Color(1.0, 0.88, 0.56)
+	hot_mat.emission_energy_multiplier = 9.0
 
 	var arc_mat := StandardMaterial3D.new()
 	arc_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -1280,39 +1307,118 @@ func _make_buzz_spark_cluster(sc: float, with_light: bool, light_layer_mask: int
 	arc_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	arc_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	arc_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	arc_mat.albedo_color = Color(0.54, 0.92, 1.0, 0.92)
-	arc_mat.emission_enabled = true; arc_mat.emission = Color(0.32, 0.84, 1.0); arc_mat.emission_energy_multiplier = 6.2
+	arc_mat.albedo_color = Color(0.54, 0.92, 1.0, 0.94)
+	arc_mat.emission_enabled = true
+	arc_mat.emission = Color(0.28, 0.82, 1.0)
+	arc_mat.emission_energy_multiplier = 6.8
 
+	# White-hot weld contact kernel
 	var sp_core := MeshInstance3D.new()
-	var spm := SphereMesh.new(); spm.radius = 0.055 * sc; spm.height = 0.11 * sc; spm.radial_segments = 10; spm.rings = 6
-	sp_core.mesh = spm; sp_core.material_override = spark_mat; sp_core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var spm := SphereMesh.new()
+	spm.radius = 0.052 * sc
+	spm.height = 0.104 * sc
+	spm.radial_segments = 24
+	spm.rings = 12
+	sp_core.mesh = spm
+	sp_core.material_override = hot_mat
+	sp_core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	sp_grp.add_child(sp_core)
-	for si in range(7):
+
+	# Directional welding spark spray fanning backward/upward along the saw tangent
+	for si in range(11):
 		var ray := MeshInstance3D.new()
-		var rm := BoxMesh.new(); rm.size = Vector3(0.009 * sc, (0.24 + float(si % 3) * 0.14) * sc, 0.009 * sc)
+		var rm := CylinderMesh.new()
+		var r_len: float = (0.20 + float(si % 4) * 0.11) * sc
+		rm.top_radius = 0.0018 * sc
+		rm.bottom_radius = 0.0062 * sc
+		rm.height = r_len
+		rm.radial_segments = 6
 		ray.mesh = rm
-		ray.position = Vector3(cos(float(si) * 1.15) * 0.06 * sc, 0.08 * sc, sin(float(si) * 1.15) * 0.06 * sc)
-		ray.rotation_degrees = Vector3(float(si) * 38.0 - 50.0, float(si) * 51.0, 24.0 + float(si) * 33.0)
-		ray.material_override = spark_mat
+		var fan_a: float = -0.68 + (float(si) / 10.0) * 1.36
+		var elev_a: float = 0.32 + float((si * 3) % 5) * 0.16
+		var dir_v := Vector3(sin(fan_a) * 0.55 - 0.18, sin(elev_a) * 0.78 + 0.25, cos(fan_a) * 0.82 + 0.35).normalized()
+		ray.position = dir_v * (r_len * 0.54 + 0.03 * sc)
+		ray.basis = Basis.IDENTITY.looking_at(dir_v, Vector3.UP if absf(dir_v.y) < 0.92 else Vector3.RIGHT) * Basis(Vector3.RIGHT, PI * 0.5)
+		ray.material_override = hot_mat if (si % 3 == 0) else spark_mat
 		ray.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		sp_grp.add_child(ray)
 
+	# Crackling electric cyan short-circuit arc cluster
 	var arc_grp := Node3D.new()
-	for ai in range(4):
+	for ai in range(6):
 		var bolt := MeshInstance3D.new()
-		var bm := BoxMesh.new(); bm.size = Vector3(0.008 * sc, (0.30 + float(ai % 2) * 0.15) * sc, 0.008 * sc)
+		var bm := CylinderMesh.new()
+		bm.top_radius = 0.0022 * sc
+		bm.bottom_radius = 0.0052 * sc
+		bm.height = (0.28 + float(ai % 3) * 0.12) * sc
+		bm.radial_segments = 6
 		bolt.mesh = bm
-		bolt.position = Vector3(cos(float(ai) * 1.6) * 0.09 * sc, 0.07 * sc, sin(float(ai) * 1.6) * 0.09 * sc)
-		bolt.rotation_degrees = Vector3(float(ai) * 44.0 - 40.0, float(ai) * 62.0, float(ai) * 39.0)
+		bolt.position = Vector3(cos(float(ai) * 1.05) * 0.08 * sc, 0.07 * sc, sin(float(ai) * 1.05) * 0.08 * sc)
+		bolt.rotation_degrees = Vector3(float(ai) * 38.0 - 45.0, float(ai) * 58.0, float(ai) * 41.0)
 		bolt.material_override = arc_mat
 		bolt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		arc_grp.add_child(bolt)
 	sp_grp.add_child(arc_grp)
 
+	# Glowing orange cut-heat hull scorch seam disc (24-segment layered incandescent weld pool)
+	var scorch_mat := StandardMaterial3D.new()
+	scorch_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	scorch_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	scorch_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	scorch_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	scorch_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	scorch_mat.albedo_color = Color(1.0, 0.42, 0.08, 0.0)
+	scorch_mat.emission_enabled = true
+	scorch_mat.emission = Color(1.0, 0.38, 0.06)
+	scorch_mat.emission_energy_multiplier = 0.0
+
+	var scorch_grp := Node3D.new()
+	var sc_outer := MeshInstance3D.new()
+	var sc_om := CylinderMesh.new()
+	sc_om.top_radius = 0.105 * sc
+	sc_om.bottom_radius = 0.115 * sc
+	sc_om.height = 0.008 * sc
+	sc_om.radial_segments = 24
+	sc_outer.mesh = sc_om
+	sc_outer.material_override = scorch_mat
+	sc_outer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	scorch_grp.add_child(sc_outer)
+
+	var sc_slit := MeshInstance3D.new()
+	var sc_sm := CapsuleMesh.new()
+	sc_sm.radius = 0.024 * sc
+	sc_sm.height = 0.19 * sc
+	sc_sm.radial_segments = 24
+	sc_sm.rings = 8
+	sc_slit.mesh = sc_sm
+	sc_slit.rotation_degrees = Vector3(90.0, 18.0, 0.0)
+	sc_slit.position.y = 0.005 * sc
+	sc_slit.material_override = scorch_mat
+	sc_slit.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	scorch_grp.add_child(sc_slit)
+
+	# Magnetic-foot high-G grip spark burst cluster (flares when rolling / boosting!)
+	var grip_grp := Node3D.new()
+	grip_grp.visible = false
+	for gi in range(6):
+		var gr := MeshInstance3D.new()
+		var grm := CylinderMesh.new()
+		grm.top_radius = 0.0018 * sc
+		grm.bottom_radius = 0.0055 * sc
+		grm.height = (0.18 + float(gi % 2) * 0.10) * sc
+		grm.radial_segments = 6
+		gr.mesh = grm
+		var ga: float = float(gi) * (TAU / 6.0) + 0.35
+		gr.position = Vector3(cos(ga) * 0.24 * sc, 0.035 * sc, sin(ga) * 0.24 * sc)
+		gr.rotation_degrees = Vector3(58.0, rad_to_deg(ga), 22.0)
+		gr.material_override = arc_mat if (gi % 2 == 0) else spark_mat
+		gr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		grip_grp.add_child(gr)
+
 	var ol: OmniLight3D = null
 	if with_light:
 		ol = OmniLight3D.new()
-		ol.light_color = Color(1.0, 0.68, 0.22)
+		ol.light_color = Color(1.0, 0.62, 0.18)
 		ol.light_energy = 2.2
 		ol.omni_range = maxf(2.2, sc * 3.8)
 		ol.light_volumetric_fog_energy = 0.0
@@ -1320,7 +1426,14 @@ func _make_buzz_spark_cluster(sc: float, with_light: bool, light_layer_mask: int
 		if light_layer_mask != 0:
 			ol.light_cull_mask = light_layer_mask
 		sp_grp.add_child(ol)
-	return {"spark": sp_grp, "arc": arc_grp, "light": ol}
+	return {
+		"spark": sp_grp,
+		"arc": arc_grp,
+		"light": ol,
+		"scorch": scorch_grp,
+		"scorch_mat": scorch_mat,
+		"grip_spark": grip_grp,
+	}
 
 func _make_buzz_droid_mesh(sc: float, with_light: bool = false, instant_open: bool = false, light_layer_mask: int = 0) -> Dictionary:
 	_ensure_buzz_scenes()
@@ -1360,8 +1473,13 @@ func _make_buzz_droid_mesh(sc: float, with_light: bool = false, instant_open: bo
 				sh_r.rotation.z = deg_to_rad(58.0)
 	else:
 		var fallback_mi := MeshInstance3D.new()
-		var sm := SphereMesh.new(); sm.radius = 0.42 * sc; sm.height = 0.84 * sc
-		fallback_mi.mesh = sm; fallback_mi.position.y = 0.42 * sc
+		var sm := SphereMesh.new()
+		sm.radius = 0.42 * sc
+		sm.height = 0.84 * sc
+		sm.radial_segments = 24
+		sm.rings = 16
+		fallback_mi.mesh = sm
+		fallback_mi.position.y = 0.42 * sc
 		root.add_child(fallback_mi)
 
 	var spark_sc: float = 1.0 if (saw_n != null and is_instance_valid(saw_n)) else sc
@@ -1373,6 +1491,18 @@ func _make_buzz_droid_mesh(sc: float, with_light: bool = false, instant_open: bo
 	else:
 		sp_grp.position = Vector3(-0.32 * sc, 0.14 * sc, -0.26 * sc)
 		root.add_child(sp_grp)
+
+	var scorch_n: Node3D = fx_d["scorch"] as Node3D
+	if scorch_n != null:
+		scorch_n.scale = Vector3.ONE * (sc if (saw_n != null and is_instance_valid(saw_n)) else 1.0)
+		scorch_n.position = Vector3(-0.34 * sc, 0.014 * sc, -0.22 * sc)
+		root.add_child(scorch_n)
+
+	var grip_n: Node3D = fx_d["grip_spark"] as Node3D
+	if grip_n != null:
+		grip_n.scale = Vector3.ONE * (sc if (saw_n != null and is_instance_valid(saw_n)) else 1.0)
+		grip_n.position = Vector3(0.0, 0.02 * sc, 0.0)
+		root.add_child(grip_n)
 
 	return {
 		"node": root,
@@ -1391,9 +1521,29 @@ func _make_buzz_droid_mesh(sc: float, with_light: bool = false, instant_open: bo
 		"spark": sp_grp,
 		"arc": fx_d["arc"],
 		"light": fx_d["light"],
+		"scorch": scorch_n,
+		"scorch_mat": fx_d["scorch_mat"],
+		"grip_spark": grip_n,
+		"scale_val": sc,
+		"is_cockpit": false,
 		"phase": randf() * TAU,
 		"unfold_t": 1.0 if instant_open else 0.0,
 		"crawl_t": 1.0 if instant_open else 0.0,
+		"gait_phase": randf(),
+		"gait_blend": 0.0,
+		"prev_pos": Vector3.ZERO,
+		"pos_init": false,
+		"sab_t": 0.48 if instant_open else randf_range(0.0, 0.35),
+		"scan_yaw": 0.0,
+		"scan_pitch": -0.10 if instant_open else 0.0,
+		"scan_target_yaw": 0.0,
+		"scan_target_pitch": -0.12,
+		"scan_hold_t": randf_range(0.45, 1.35),
+		"hunker_f": 0.0,
+		"sway_lat": 0.0,
+		"scorch_heat": 0.85 if instant_open else 0.0,
+		"repos_cd": randf_range(4.8, 8.2),
+		"anchor_pos": Vector3.ZERO,
 		"start_pos": Vector3.ZERO,
 		"target_pos": Vector3.ZERO,
 		"base_rot": Vector3.ZERO,
@@ -1621,10 +1771,14 @@ func _sync_cockpit_buzz_droids() -> void:
 		var cn: Node3D = cinfo["node"] as Node3D
 		_desktop_cockpit.add_child(cn)
 		_set_visual_layers(cn, c_mask)
+		cinfo["is_cockpit"] = true
 		cinfo["start_pos"] = ck_starts[ci]
 		cinfo["target_pos"] = ck_targets[ci]
+		cinfo["anchor_pos"] = ck_targets[ci]
 		cinfo["base_rot"] = ck_rots[ci]
 		cn.position = ck_targets[ci] if _buzz_preview_mode else ck_starts[ci]
+		cinfo["prev_pos"] = cn.position
+		cinfo["pos_init"] = true
 		cn.rotation_degrees = ck_rots[ci]
 		_buzz_cockpit_droids.append(cinfo)
 
@@ -1672,10 +1826,14 @@ func _attach_buzz_swarm(count: int) -> void:
 		# Start slightly farther out on the wing/nose so each droid actively scuttles inward toward the cockpit/astromech!
 		var start_p: Vector3 = tgt_p + Vector3(signf(tgt_p.x) * (_extent * 0.14), 0.02 * _extent, -0.12 * _extent)
 		var b_rot: Vector3 = Vector3(randf_range(-8, 8), atan2(-tgt_p.x, -tgt_p.z) * 57.2958 + randf_range(-24, 24), randf_range(-10, 10))
+		dinfo["is_cockpit"] = false
 		dinfo["start_pos"] = start_p
 		dinfo["target_pos"] = tgt_p
+		dinfo["anchor_pos"] = tgt_p
 		dinfo["base_rot"] = b_rot
 		dn.position = tgt_p if _buzz_preview_mode else start_p
+		dinfo["prev_pos"] = dn.position
+		dinfo["pos_init"] = true
 		dn.rotation_degrees = b_rot
 		_buzz_droids.append(dinfo)
 	if vr_rig != null:
@@ -1684,10 +1842,14 @@ func _attach_buzz_swarm(count: int) -> void:
 			var vn: Node3D = vinfo["node"] as Node3D
 			vr_rig.add_child(vn)
 			var vp_t := Vector3(-0.66, -0.02, -1.80) if vi == 0 else Vector3(0.64, 0.02, -1.86)
+			vinfo["is_cockpit"] = true
 			vinfo["start_pos"] = vp_t + Vector3(-0.36 if vi == 0 else 0.36, -0.04, -0.40)
 			vinfo["target_pos"] = vp_t
+			vinfo["anchor_pos"] = vp_t
 			vinfo["base_rot"] = Vector3(42.0, 148.0 if vi == 0 else -148.0, -30.0 if vi == 0 else 30.0)
 			vn.position = vp_t if _buzz_preview_mode else (vinfo["start_pos"] as Vector3)
+			vinfo["prev_pos"] = vn.position
+			vinfo["pos_init"] = true
 			vn.rotation_degrees = vinfo["base_rot"] as Vector3
 			_buzz_droids.append(vinfo)
 	_sync_cockpit_buzz_droids()
@@ -1745,40 +1907,102 @@ func trigger_buzz_droid_attack(instant_attach: bool = false, pop_head_now: bool 
 	_buzz_missile_active = true
 	FlightAudio.play_sfx("torpedo", -7.5)
 
-func shake_off_buzz_droids(_reason: String = "boost") -> void:
+func _launch_detached_buzz_droid(bd: Dictionary, parent_n: Node, is_ck_layer: bool, violent_mul: float) -> void:
+	var bn: Node3D = bd.get("node", null) as Node3D
+	if bn == null or not is_instance_valid(bn):
+		return
+	var wxf := bn.global_transform
+	if bn.get_parent() != null:
+		bn.get_parent().remove_child(bn)
+	if parent_n == null:
+		bn.queue_free()
+		return
+	parent_n.add_child(bn)
+	bn.global_transform = wxf
+	var scorch_n: Node3D = bd.get("scorch", null) as Node3D
+	if scorch_n != null and is_instance_valid(scorch_n):
+		scorch_n.visible = false
+	var grip_n: Node3D = bd.get("grip_spark", null) as Node3D
+	if grip_n != null and is_instance_valid(grip_n):
+		grip_n.visible = false
+	var out_dir: Vector3
+	if is_ck_layer:
+		var side_s: float = signf((bd.get("target_pos", Vector3.LEFT) as Vector3).x)
+		if absf(side_s) < 0.1:
+			side_s = 1.0
+		out_dir = (global_transform.basis.x * side_s * 0.72 + global_transform.basis.y * 0.48 + global_transform.basis.z * 0.50).normalized()
+	else:
+		out_dir = (wxf.origin - global_position).normalized()
+		if out_dir.length_squared() < 0.01:
+			out_dir = global_transform.basis.y
+	var back_spd: float = randf_range(26.0, 44.0) * violent_mul if not is_ck_layer else randf_range(7.0, 11.5) * violent_mul
+	var out_spd: float = randf_range(16.0, 28.0) * violent_mul if not is_ck_layer else randf_range(3.2, 5.8) * violent_mul
+	var up_spd: float = randf_range(5.0, 14.0) * violent_mul if not is_ck_layer else randf_range(1.4, 2.8) * violent_mul
+	var launch_vel: Vector3 = velocity_world * (0.28 if not is_ck_layer else 0.76) + out_dir * out_spd + global_transform.basis.z * back_spd + global_transform.basis.y * up_spd
+	var spin_v := Vector3(
+		(1.0 if randf() > 0.5 else -1.0) * randf_range(13.0, 22.0),
+		(1.0 if randf() > 0.5 else -1.0) * randf_range(14.0, 24.0),
+		(1.0 if randf() > 0.5 else -1.0) * randf_range(12.0, 21.0)
+	)
+	_detached_debris.append({
+		"node": bn,
+		"vel": launch_vel,
+		"spin": spin_v,
+		"life": 1.35 if is_ck_layer else 2.9,
+		"is_buzz_droid": true,
+		"is_cockpit_buzz": is_ck_layer,
+		"flail_t": randf() * TAU,
+		"spark_cd": randf_range(0.02, 0.08),
+		"spark_flip": false,
+		"core": bd.get("core", null),
+		"shell_l": bd.get("shell_l", null),
+		"shell_r": bd.get("shell_r", null),
+		"leg_l": bd.get("leg_l", null),
+		"leg_r": bd.get("leg_r", null),
+		"leg_rear": bd.get("leg_rear", null),
+		"arm_saw": bd.get("arm_saw", null),
+		"saw": bd.get("saw", null),
+		"arm_pincer": bd.get("arm_pincer", null),
+		"arm_drill": bd.get("arm_drill", null),
+		"v_drill": bd.get("v_drill", null),
+		"spark": bd.get("spark", null),
+		"arc": bd.get("arc", null),
+		"light": bd.get("light", null),
+	})
+
+func shake_off_buzz_droids(reason: String = "boost") -> void:
 	var parent_n := get_parent()
 	if _buzz_missile_node != null and is_instance_valid(_buzz_missile_node):
 		_buzz_missile_node.queue_free()
 	_buzz_missile_node = null
 	_buzz_missile_active = false
+	var violent_mul: float = 1.28 if (reason == "scrape" or reason == "wingman_scrape") else 1.0
+	var keep_ck_fling: bool = (parent_n != null and is_in_cockpit_view() and not _buzz_preview_mode)
 	for cbd in _buzz_cockpit_droids:
-		var cbn: Node3D = cbd.get("node", null) as Node3D
-		if cbn != null and is_instance_valid(cbn):
-			cbn.queue_free()
+		if keep_ck_fling:
+			_launch_detached_buzz_droid(cbd, parent_n, true, violent_mul)
+		else:
+			var cbn: Node3D = cbd.get("node", null) as Node3D
+			if cbn != null and is_instance_valid(cbn):
+				cbn.queue_free()
 	_buzz_cockpit_droids.clear()
 	for bd in _buzz_droids:
-		var bn: Node3D = bd.get("node", null) as Node3D
-		if bn == null or not is_instance_valid(bn):
-			continue
-		var wpos := bn.global_position
-		bn.get_parent().remove_child(bn)
-		if parent_n != null:
-			parent_n.add_child(bn)
-			bn.global_position = wpos
-			var out_dir := (wpos - global_position).normalized()
-			if out_dir.length_squared() < 0.01:
-				out_dir = Vector3.UP
-			_detached_debris.append({
-				"node": bn,
-				"vel": out_dir * randf_range(16.0, 28.0) + global_transform.basis.z * randf_range(18.0, 34.0) + Vector3(0.0, randf_range(4.0, 12.0), 0.0),
-				"spin": Vector3(randf_range(-12, 12), randf_range(-12, 12), randf_range(-12, 12)),
-				"life": 3.0,
-			})
-		else:
-			bn.queue_free()
+		_launch_detached_buzz_droid(bd, parent_n, false, violent_mul)
 	_buzz_droids.clear()
 	_buzz_roll_accum = 0.0
 	_buzz_next_timer = randf_range(38.0, 82.0)
+
+static func _tripod_leg_sample(phase_u: float) -> Vector2:
+	# Alternating 3-leg metachronal tripod wave: lift -> swing forward -> plant -> push back
+	var u: float = fposmod(phase_u, 1.0)
+	if u < 0.34:
+		var p: float = u / 0.34
+		var lift: float = sin(p * PI)
+		var stride: float = lerpf(-1.0, 1.0, p * p * (3.0 - 2.0 * p))
+		return Vector2(stride, lift)
+	var p2: float = (u - 0.34) / 0.66
+	var stride2: float = lerpf(1.0, -1.0, p2)
+	return Vector2(stride2, 0.0)
 
 func _animate_single_buzz_droid(bd: Dictionary, delta: float) -> void:
 	var bn: Node3D = bd.get("node", null) as Node3D
@@ -1786,85 +2010,269 @@ func _animate_single_buzz_droid(bd: Dictionary, delta: float) -> void:
 		return
 	var ph: float = float(bd.get("phase", 0.0))
 	var t_now: float = _elapsed + ph
+	var sc: float = maxf(0.25, float(bd.get("scale_val", 1.0)))
+	var is_ck: bool = bool(bd.get("is_cockpit", false))
 
-	# 1. Smooth Episode III Clamshell Unfold (-58 deg/+58 deg -> 0 deg open!) + menacing threat flutter
-	var uf: float = clampf(float(bd.get("unfold_t", 1.0)) + delta * 2.4, 0.0, 1.0)
+	# 0. Compute live centrifugal & roll/boost G-force strain (hunker down & splay wide!)
+	var g_stress: float = 0.0
+	var lat_g_dir: float = 0.0
+	if not _buzz_preview_mode:
+		var roll_rate: float = _ang_vel.z
+		var turn_g: float = Vector2(_ang_vel.x, _ang_vel.y).length()
+		var roll_s: float = clampf(absf(roll_rate) / 2.1 + absf(_last_roll_in) * 0.52 + _buzz_roll_accum * 0.16, 0.0, 1.35)
+		var boost_s: float = 0.95 if boost_t > 0.0 else 0.0
+		g_stress = clampf(maxf(roll_s, maxf(turn_g * 0.44, boost_s)), 0.0, 1.0)
+		lat_g_dir = clampf(-roll_rate * 0.42 - _ang_vel.y * 0.32, -1.0, 1.0)
+	var hunker_tgt: float = clampf((g_stress - 0.20) / 0.62, 0.0, 1.0)
+	var hunker_f: float = lerpf(float(bd.get("hunker_f", 0.0)), hunker_tgt, 1.0 - exp(-8.5 * delta))
+	bd["hunker_f"] = hunker_f
+	var sway_lat: float = lerpf(float(bd.get("sway_lat", 0.0)), lat_g_dir * (0.45 + 0.55 * hunker_f), 1.0 - exp(-9.0 * delta))
+	bd["sway_lat"] = sway_lat
+
+	# 1. Smooth Episode III Clamshell Unfold (-58/+58 deg -> open!) + high-G streamline tuck
+	var uf: float = clampf(float(bd.get("unfold_t", 1.0)) + delta * 2.35, 0.0, 1.0)
 	bd["unfold_t"] = uf
 	var uf_ease: float = 1.0 - pow(1.0 - uf, 3.0)
+	var uf_snap: float = sin(uf * PI) * 0.075
 	var sh_l: Node3D = bd.get("shell_l", null) as Node3D
 	var sh_r: Node3D = bd.get("shell_r", null) as Node3D
-	var sh_waggle: float = sin(t_now * 7.5) * 0.085 * uf_ease
+	var hunker_tuck: float = deg_to_rad(26.0) * hunker_f
+	var sh_flare: float = (0.065 + sin(t_now * 6.8) * 0.055) * uf_ease * (1.0 - hunker_f * 0.75)
 	if sh_l != null and is_instance_valid(sh_l):
-		sh_l.rotation.z = lerpf(deg_to_rad(-58.0), 0.0, uf_ease) + sh_waggle
+		sh_l.rotation.z = lerpf(deg_to_rad(-58.0), sh_flare + uf_snap, uf_ease) - hunker_tuck
 	if sh_r != null and is_instance_valid(sh_r):
-		sh_r.rotation.z = lerpf(deg_to_rad(58.0), 0.0, uf_ease) - sh_waggle
+		sh_r.rotation.z = lerpf(deg_to_rad(58.0), -(sh_flare + uf_snap), uf_ease) + hunker_tuck
 
-	# 2. Active Spider-Crawl across hull/canopy before clamping down to saw!
-	var ct: float = clampf(float(bd.get("crawl_t", 1.0)) + delta * 0.62, 0.0, 1.0)
-	bd["crawl_t"] = ct
-	var is_crawling: bool = (ct < 0.99)
+	# 2. Hull Surface Crawl + Periodic Seam Repositioning (strictly outside glass & crosshair!)
+	var prev_pos: Vector3 = (bd.get("prev_pos", bn.position) as Vector3) if bool(bd.get("pos_init", false)) else bn.position
+	var ct: float = float(bd.get("crawl_t", 1.0))
+	if ct < 1.0:
+		var crawl_rate: float = (0.72 if is_ck else 0.64) * (1.0 - hunker_f * 0.78)
+		ct = clampf(ct + delta * crawl_rate, 0.0, 1.0)
+		bd["crawl_t"] = ct
+	elif not _buzz_preview_mode and hunker_f < 0.25 and uf_ease > 0.92:
+		var r_cd: float = float(bd.get("repos_cd", 6.0)) - delta
+		if r_cd <= 0.0:
+			var anch: Vector3 = bd.get("anchor_pos", bn.position) as Vector3
+			var next_t: Vector3
+			if is_ck:
+				var side_s: float = -1.0 if anch.x < 0.0 else 1.0
+				next_t = Vector3(
+					anch.x + randf_range(-0.08, 0.08),
+					clampf(anch.y + randf_range(-0.04, 0.05), -0.14, 0.08),
+					minf(-1.38, anch.z + randf_range(-0.18, 0.06))
+				)
+				if absf(next_t.x) < 0.48:
+					next_t.x = side_s * 0.50
+			else:
+				var span: float = _extent * 0.055
+				next_t = anch + Vector3(randf_range(-span, span), 0.0, randf_range(-span, span))
+			bd["start_pos"] = bn.position
+			bd["target_pos"] = next_t
+			bd["crawl_t"] = 0.0
+			ct = 0.0
+			r_cd = randf_range(5.2, 8.8)
+		bd["repos_cd"] = r_cd
+
 	var s_pos: Vector3 = bd.get("start_pos", bn.position) as Vector3
 	var t_pos: Vector3 = bd.get("target_pos", bn.position) as Vector3
-	var crawl_wob: float = (1.0 - ct) * sin(t_now * 16.0) * 0.03
-	bn.position = s_pos.lerp(t_pos, 1.0 - pow(1.0 - ct, 2.0)) + Vector3(crawl_wob, absf(crawl_wob) * 0.5, 0.0)
-	var b_rot: Vector3 = bd.get("base_rot", Vector3.ZERO) as Vector3
-	bn.rotation_degrees = b_rot + Vector3(sin(t_now * 9.0) * 3.5, sin(t_now * 5.2) * (10.0 if is_crawling else 6.0), cos(t_now * 11.0) * 3.0)
+	var crawl_u: float = ct * ct * (3.0 - 2.0 * ct)
+	var desired_pos: Vector3 = s_pos.lerp(t_pos, crawl_u)
+	var move_dist: float = desired_pos.distance_to(prev_pos)
+	var move_spd: float = move_dist / maxf(0.001, delta)
+	var stride_len: float = maxf(0.14, sc * 0.36)
+	var gait_phase: float = float(bd.get("gait_phase", 0.0)) + (move_dist / stride_len)
+	bd["gait_phase"] = fposmod(gait_phase, 100.0)
+	var want_gait: float = clampf(move_spd / maxf(0.18, sc * 0.42), 0.0, 1.0) * (1.0 - hunker_f * 0.85)
+	var gait_rate: float = 15.0 if want_gait > float(bd.get("gait_blend", 0.0)) else 11.5
+	var gait_blend: float = lerpf(float(bd.get("gait_blend", 0.0)), want_gait, 1.0 - exp(-gait_rate * delta))
+	bd["gait_blend"] = gait_blend
+	bd["prev_pos"] = desired_pos
+	bd["pos_init"] = true
 
-	# 3. Core chassis aggressive bob/hunch + alternating spider-leg stepping gait!
+	var step_bob: float = absf(sin(gait_phase * TAU)) * 0.014 * sc * gait_blend
+	var g_vib: Vector3 = Vector3(sin(t_now * 52.0), cos(t_now * 47.0) * 0.4, sin(t_now * 61.0)) * (0.006 * sc * hunker_f)
+	bn.position = desired_pos + Vector3(0.0, step_bob, 0.0) + g_vib
+	if is_ck and bn.position.z > -1.32:
+		bn.position.z = -1.32
+	var b_rot: Vector3 = bd.get("base_rot", Vector3.ZERO) as Vector3
+	var crawl_yaw_sway: float = sin(gait_phase * TAU) * 5.5 * gait_blend
+	var g_lean_deg: float = sway_lat * 11.0 * hunker_f
+	bn.rotation_degrees = b_rot + Vector3(
+		sin(gait_phase * TAU * 2.0) * 2.2 * gait_blend,
+		crawl_yaw_sway,
+		g_lean_deg
+	)
+
+	# 3. Dynamic Pistoeka Eye-Dome Scanning & Rhythmic Plunge-Cut Sabotage Cycle
+	var sab_t: float = float(bd.get("sab_t", 0.0))
+	var can_cut: bool = (uf_ease > 0.72 and gait_blend < 0.32 and hunker_f < 0.55)
+	if can_cut:
+		sab_t = fposmod(sab_t + delta * 0.46, 1.0)
+	else:
+		sab_t = lerpf(sab_t, 0.08, 1.0 - exp(-5.0 * delta))
+	bd["sab_t"] = sab_t
+
+	# Plunge-cut envelope: 0.00..0.22 windup -> 0.24..0.76 active plunge-cut -> 0.78..1.00 recoil/glance
+	var cut_active: float = 0.0
+	var windup_f: float = 0.0
+	if can_cut:
+		if sab_t < 0.24:
+			windup_f = sin(clampf(sab_t / 0.24, 0.0, 1.0) * PI)
+		elif sab_t < 0.78:
+			var cp: float = (sab_t - 0.24) / 0.54
+			cut_active = smoothstep(0.0, 0.14, cp) * (1.0 - smoothstep(0.84, 1.0, cp))
+		cut_active *= (1.0 - hunker_f * 0.85)
+
+	# Eye-dome snappy servo scan holds (targets hull seams & flicks menacingly toward pilot canopy!)
+	var scan_hold_t: float = float(bd.get("scan_hold_t", 0.8)) - delta
+	if scan_hold_t <= 0.0:
+		if cut_active > 0.55:
+			# Focus down toward active saw kerf on hull seam
+			bd["scan_target_yaw"] = randf_range(0.14, 0.36)
+			bd["scan_target_pitch"] = randf_range(-0.22, -0.10)
+			scan_hold_t = randf_range(0.32, 0.65)
+		elif is_ck and randf() < 0.48:
+			# Menacing head-cocked glance straight toward pilot canopy!
+			var toward_pilot: float = -0.34 if (bn.position.x < 0.0) else 0.34
+			bd["scan_target_yaw"] = toward_pilot + randf_range(-0.10, 0.10)
+			bd["scan_target_pitch"] = randf_range(0.14, 0.26)
+			scan_hold_t = randf_range(0.55, 1.15)
+		else:
+			bd["scan_target_yaw"] = randf_range(-0.48, 0.48)
+			bd["scan_target_pitch"] = randf_range(-0.20, 0.14)
+			scan_hold_t = randf_range(0.45, 1.10)
+	bd["scan_hold_t"] = scan_hold_t
+	var scan_yaw: float = lerpf(float(bd.get("scan_yaw", 0.0)), float(bd.get("scan_target_yaw", 0.0)), 1.0 - exp(-11.0 * delta))
+	var scan_pitch: float = lerpf(float(bd.get("scan_pitch", 0.0)), float(bd.get("scan_target_pitch", -0.10)), 1.0 - exp(-10.5 * delta))
+	bd["scan_yaw"] = scan_yaw
+	bd["scan_pitch"] = scan_pitch
+
 	var core_n: Node3D = bd.get("core", null) as Node3D
+	var core_yaw: float = scan_yaw * (1.0 - hunker_f * 0.72) + sin(t_now * 34.0) * 0.022 * cut_active
+	var core_pitch: float = scan_pitch * (1.0 - hunker_f * 0.65) - 0.16 * cut_active + 0.08 * windup_f + 0.09 * hunker_f + sin(t_now * 44.0) * 0.018 * cut_active
+	var core_roll: float = sway_lat * 0.22 + sin(gait_phase * TAU) * 0.06 * gait_blend + sin(t_now * 48.0) * 0.024 * hunker_f
 	if core_n != null and is_instance_valid(core_n):
 		var by: float = float(bd.get("core_base_y", 0.42))
-		core_n.position.y = by + sin(t_now * (18.0 if is_crawling else 13.0)) * (0.022 if is_crawling else 0.015)
-		core_n.rotation.x = sin(t_now * 10.0) * 0.09
+		var crawl_dip: float = -absf(cos(gait_phase * TAU)) * 0.018 * gait_blend
+		core_n.position.y = by - 0.095 * hunker_f - 0.044 * cut_active + 0.018 * windup_f + crawl_dip
+		core_n.rotation = Vector3(core_pitch, core_yaw, core_roll)
+
+	# 4. Articulated Alternating Tripod Spider-Leg Gait + Planted Counter-Compensation + High-G Splay!
 	var leg_l: Node3D = bd.get("leg_l", null) as Node3D
 	var leg_r: Node3D = bd.get("leg_r", null) as Node3D
 	var leg_rear: Node3D = bd.get("leg_rear", null) as Node3D
-	var gait_amp: float = 0.28 if is_crawling else 0.06
-	var gait_spd: float = 16.0 if is_crawling else 8.0
-	if leg_l != null and is_instance_valid(leg_l):
-		leg_l.rotation.y = sin(t_now * gait_spd) * gait_amp
-		leg_l.rotation.z = maxf(0.0, cos(t_now * gait_spd)) * gait_amp * 0.75
-	if leg_r != null and is_instance_valid(leg_r):
-		leg_r.rotation.y = -sin(t_now * gait_spd) * gait_amp
-		leg_r.rotation.z = -maxf(0.0, -cos(t_now * gait_spd)) * gait_amp * 0.75
-	if leg_rear != null and is_instance_valid(leg_rear):
-		leg_rear.rotation.x = cos(t_now * gait_spd) * gait_amp * 0.65
+	var samp_l: Vector2 = _tripod_leg_sample(gait_phase)
+	var samp_r: Vector2 = _tripod_leg_sample(gait_phase + 0.35)
+	var samp_b: Vector2 = _tripod_leg_sample(gait_phase + 0.68)
+	var pod_fold: float = (1.0 - uf_ease) * 0.55
+	var splay_ang: float = 0.28 * hunker_f + 0.08 * cut_active
+	var grip_jit: float = sin(t_now * 54.0) * 0.022 * hunker_f
 
-	# 4. Frantic Buzz-Saw spinning (local X), Saw-Arm hacking, Pincer snapping, Plasma-Drill jabbing & Ventral Drill spinning!
+	if leg_l != null and is_instance_valid(leg_l):
+		var l_stride: float = samp_l.x * 0.36 * gait_blend
+		var l_lift: float = samp_l.y * 0.34 * gait_blend
+		var l_planted: float = 1.0 - clampf(samp_l.y * gait_blend, 0.0, 1.0)
+		leg_l.rotation.y = -l_stride - core_yaw * 0.88 * l_planted
+		leg_l.rotation.z = -l_lift - splay_ang - core_roll * 0.65 * l_planted + pod_fold + grip_jit
+		leg_l.rotation.x = -core_pitch * 0.55 * l_planted
+	if leg_r != null and is_instance_valid(leg_r):
+		var r_stride: float = samp_r.x * 0.36 * gait_blend
+		var r_lift: float = samp_r.y * 0.34 * gait_blend
+		var r_planted: float = 1.0 - clampf(samp_r.y * gait_blend, 0.0, 1.0)
+		leg_r.rotation.y = r_stride - core_yaw * 0.88 * r_planted
+		leg_r.rotation.z = r_lift + splay_ang - core_roll * 0.65 * r_planted - pod_fold - grip_jit
+		leg_r.rotation.x = -core_pitch * 0.55 * r_planted
+	if leg_rear != null and is_instance_valid(leg_rear):
+		var b_stride: float = samp_b.x * 0.32 * gait_blend
+		var b_lift: float = samp_b.y * 0.30 * gait_blend
+		var b_planted: float = 1.0 - clampf(samp_b.y * gait_blend, 0.0, 1.0)
+		leg_rear.rotation.x = -b_lift + b_stride * 0.65 - splay_ang * 0.85 - core_pitch * 0.72 * b_planted + pod_fold * 0.85
+		leg_rear.rotation.y = -core_yaw * 0.85 * b_planted + sin(gait_phase * TAU) * 0.14 * gait_blend
+		leg_rear.rotation.z = -core_roll * 0.55 * b_planted + grip_jit
+
+	# 5. High-RPM Buzz-Saw Plunge-Cuts, Twin Pincer Snapping, Plasma-Drill Jabbing & Ventral Boring!
 	var arm_saw: Node3D = bd.get("arm_saw", null) as Node3D
 	if arm_saw != null and is_instance_valid(arm_saw):
-		arm_saw.rotation.z = -0.12 + sin(t_now * 15.0) * 0.16 * uf_ease
-		arm_saw.rotation.y = cos(t_now * 9.5) * 0.18 * uf_ease
+		var saw_plunge: float = (-0.28 * cut_active) + (0.24 * windup_f) + (0.30 * hunker_f)
+		var saw_stroke: float = sin(t_now * 16.5) * (0.14 * cut_active + 0.04 * (1.0 - hunker_f))
+		var saw_jitter: float = sin(t_now * 62.0) * 0.032 * cut_active
+		arm_saw.rotation.z = (-0.08 + saw_plunge + saw_stroke + saw_jitter) * uf_ease
+		arm_saw.rotation.y = (0.16 * cut_active + cos(t_now * 10.5) * (0.14 * cut_active + 0.06)) * uf_ease * (1.0 - hunker_f * 0.7)
+		arm_saw.rotation.x = (-0.18 * cut_active + 0.10 * windup_f + saw_jitter * 0.8) * uf_ease
 	var saw_n: Node3D = bd.get("saw", null) as Node3D
 	if saw_n != null and is_instance_valid(saw_n):
-		saw_n.rotate_object_local(Vector3.RIGHT, delta * 46.0)
+		# Always >= 32 rad/s when unfolded; surges to 58 rad/s under load during plunge-cuts!
+		var saw_rpm: float = lerpf(34.0, 58.0 + 8.0 * sin(t_now * 21.0), cut_active) * maxf(0.35, uf_ease)
+		saw_n.rotate_object_local(Vector3.RIGHT, delta * saw_rpm)
 	var arm_pinc: Node3D = bd.get("arm_pincer", null) as Node3D
 	if arm_pinc != null and is_instance_valid(arm_pinc):
-		arm_pinc.rotation.z = 0.08 + sin(t_now * 13.5 + 1.4) * 0.22 * uf_ease
-		arm_pinc.rotation.y = sin(t_now * 7.8) * 0.20 * uf_ease
+		var pinc_snap: float = sin(t_now * 12.5 + 1.2) * 0.22 + sin(t_now * 25.0) * 0.08 * cut_active
+		var pinc_lean: float = 0.22 * cut_active - 0.24 * hunker_f
+		arm_pinc.rotation.z = (0.06 + pinc_lean + pinc_snap * (1.0 - hunker_f * 0.7)) * uf_ease
+		arm_pinc.rotation.y = (-0.14 * cut_active + sin(t_now * 8.2) * 0.18) * uf_ease * (1.0 - hunker_f * 0.75)
+		arm_pinc.rotation.x = (-0.15 * cut_active + 0.12 * windup_f) * uf_ease
 	var arm_drill: Node3D = bd.get("arm_drill", null) as Node3D
 	if arm_drill != null and is_instance_valid(arm_drill):
-		arm_drill.rotation.x = -0.06 + sin(t_now * 21.0 + 0.7) * 0.14 * uf_ease
-		arm_drill.rotation.y = cos(t_now * 6.5) * 0.14 * uf_ease
+		var drill_jab: float = sin(t_now * 26.0 + 0.5) * (0.16 * cut_active + 0.04)
+		arm_drill.rotation.x = (-0.12 * cut_active + drill_jab + 0.20 * hunker_f) * uf_ease
+		arm_drill.rotation.y = (cos(t_now * 7.2) * 0.15) * uf_ease * (1.0 - hunker_f * 0.75)
 	var v_drill: Node3D = bd.get("v_drill", null) as Node3D
 	if v_drill != null and is_instance_valid(v_drill):
-		v_drill.rotate_y(delta * 38.0)
+		var vd_rpm: float = lerpf(32.0, 54.0, cut_active) * maxf(0.25, uf_ease)
+		v_drill.rotate_y(delta * vd_rpm)
 
-	# 5. Blazing Welding Spark Shower + Crackling Electric Short-Circuit Arcs + Flickering OmniLight!
+	# 6. Synchronized Directional Welding Sparks + Glowing Orange Cut-Heat Scorch + Grip Sparks!
+	var scorch_heat: float = float(bd.get("scorch_heat", 0.0))
+	if cut_active > 0.25:
+		scorch_heat = lerpf(scorch_heat, clampf(0.55 + 0.45 * cut_active, 0.0, 1.0), 1.0 - exp(-9.5 * delta))
+	else:
+		scorch_heat = maxf(0.0, scorch_heat * exp(-2.1 * delta) - delta * 0.08)
+	bd["scorch_heat"] = scorch_heat
+	var scorch_n: Node3D = bd.get("scorch", null) as Node3D
+	var scorch_mat: StandardMaterial3D = bd.get("scorch_mat", null) as StandardMaterial3D
+	if scorch_n != null and is_instance_valid(scorch_n) and scorch_mat != null:
+		var sc_vis: bool = (scorch_heat > 0.04 and uf_ease > 0.5 and gait_blend < 0.45)
+		scorch_n.visible = sc_vis
+		if sc_vis:
+			var sc_pulse: float = 0.86 + 0.14 * sin(t_now * 31.0)
+			var base_sc: float = sc if (saw_n != null and is_instance_valid(saw_n)) else 1.0
+			scorch_n.scale = Vector3.ONE * base_sc * lerpf(0.55, 1.18, scorch_heat) * sc_pulse
+			var glow_col: Color = Color(0.88, 0.16, 0.02).lerp(Color(1.0, 0.62, 0.14), scorch_heat)
+			scorch_mat.albedo_color = Color(glow_col.r, glow_col.g, glow_col.b, clampf(scorch_heat * 0.92, 0.0, 0.92))
+			scorch_mat.emission = glow_col
+			scorch_mat.emission_energy_multiplier = scorch_heat * 7.8 * sc_pulse
+
 	var sp_grp: Node3D = bd.get("spark", null) as Node3D
 	if sp_grp != null and is_instance_valid(sp_grp):
-		var fl := (0.65 + 0.75 * absf(sin(_elapsed * 34.0 + ph))) * uf_ease
-		sp_grp.scale = Vector3.ONE * maxf(0.05, fl)
-		sp_grp.rotation.y += delta * 18.0
+		var sp_drive: float = maxf(cut_active, 0.18 * uf_ease * (1.0 - hunker_f))
+		var burst_fl: float = (0.35 + 0.95 * absf(sin(_elapsed * 42.0 + ph))) * sp_drive * uf_ease
+		sp_grp.visible = (burst_fl > 0.08)
+		sp_grp.scale = Vector3.ONE * maxf(0.08, burst_fl * 1.15)
+		sp_grp.rotation.y = sin(t_now * 23.0) * 0.45
+		sp_grp.rotation.x = cos(t_now * 29.0) * 0.28
+
+	var grip_n: Node3D = bd.get("grip_spark", null) as Node3D
+	var grip_active: bool = (hunker_f > 0.32 and uf_ease > 0.6 and sin(_elapsed * 38.0 + ph * 2.1) > -0.25)
+	if grip_n != null and is_instance_valid(grip_n):
+		grip_n.visible = grip_active
+		if grip_active:
+			var g_base: float = sc if (saw_n != null and is_instance_valid(saw_n)) else 1.0
+			grip_n.scale = Vector3.ONE * g_base * (0.65 + 0.60 * hunker_f)
+			grip_n.rotation.y += delta * 24.0
+
 	var arc_n: Node3D = bd.get("arc", null) as Node3D
 	if arc_n != null and is_instance_valid(arc_n):
-		var arc_on: bool = (uf_ease > 0.5 and sin(_elapsed * 27.0 + ph * 3.1) > -0.15)
+		var arc_on: bool = (uf_ease > 0.5 and (cut_active > 0.35 or hunker_f > 0.48) and sin(_elapsed * 31.0 + ph * 3.1) > -0.10)
 		arc_n.visible = arc_on
 		if arc_on:
-			arc_n.rotation = Vector3(sin(_elapsed * 41.0 + ph), _elapsed * 22.0, cos(_elapsed * 33.0 + ph))
+			arc_n.rotation = Vector3(sin(_elapsed * 44.0 + ph), _elapsed * 26.0, cos(_elapsed * 36.0 + ph))
+
 	var ol_n: OmniLight3D = bd.get("light", null) as OmniLight3D
 	if ol_n != null and is_instance_valid(ol_n):
-		ol_n.light_energy = (1.1 + 2.4 * absf(sin(_elapsed * 37.0 + ph))) * uf_ease
+		var light_drive: float = maxf(cut_active * 1.15, maxf(scorch_heat * 0.45, 0.72 if grip_active else 0.0))
+		ol_n.light_color = Color(0.45, 0.86, 1.0) if (grip_active and cut_active < 0.25) else Color(1.0, 0.58, 0.16)
+		ol_n.light_energy = (0.35 + 2.85 * light_drive * (0.65 + 0.35 * absf(sin(_elapsed * 39.0 + ph)))) * uf_ease
 
 func advance_buzz_preview(dt: float) -> void:
 	_elapsed += dt
@@ -1880,7 +2288,7 @@ func _update_buzz_visuals_and_debris(delta: float, apply_dmg: bool) -> void:
 		var afl := 0.80 + 0.52 * absf(sin(_elapsed * 37.0))
 		_buzz_socket_arc.scale = Vector3.ONE * afl
 		_buzz_socket_arc.rotation.y += delta * 11.0
-	# Update detached astromech head & flung buzz droids in world space
+	# Update detached astromech head & violently flung Buzz Droids with flailing limbs + electric/orange sparks!
 	var keep_debris: Array[Dictionary] = []
 	for dd in _detached_debris:
 		var dn: Node3D = dd.get("node", null) as Node3D
@@ -1896,6 +2304,58 @@ func _update_buzz_visuals_and_debris(delta: float, apply_dmg: bool) -> void:
 		dn.rotate_x(spv.x * delta)
 		dn.rotate_y(spv.y * delta)
 		dn.rotate_z(spv.z * delta)
+		if bool(dd.get("is_buzz_droid", false)):
+			var ft: float = float(dd.get("flail_t", 0.0)) + delta * 28.0
+			dd["flail_t"] = ft
+			var fl_l: Node3D = dd.get("leg_l", null) as Node3D
+			var fl_r: Node3D = dd.get("leg_r", null) as Node3D
+			var fl_b: Node3D = dd.get("leg_rear", null) as Node3D
+			var f_shl: Node3D = dd.get("shell_l", null) as Node3D
+			var f_shr: Node3D = dd.get("shell_r", null) as Node3D
+			var f_saw_a: Node3D = dd.get("arm_saw", null) as Node3D
+			var f_saw: Node3D = dd.get("saw", null) as Node3D
+			var f_pinc: Node3D = dd.get("arm_pincer", null) as Node3D
+			var f_drl: Node3D = dd.get("arm_drill", null) as Node3D
+			var f_sp: Node3D = dd.get("spark", null) as Node3D
+			var f_arc: Node3D = dd.get("arc", null) as Node3D
+			var f_ol: OmniLight3D = dd.get("light", null) as OmniLight3D
+			if fl_l != null and is_instance_valid(fl_l):
+				fl_l.rotation = Vector3(sin(ft * 1.1) * 0.65, cos(ft * 0.9) * 0.72, -0.35 + sin(ft * 1.4) * 0.58)
+			if fl_r != null and is_instance_valid(fl_r):
+				fl_r.rotation = Vector3(cos(ft * 1.2) * 0.65, -sin(ft * 0.95) * 0.72, 0.35 + cos(ft * 1.3) * 0.58)
+			if fl_b != null and is_instance_valid(fl_b):
+				fl_b.rotation = Vector3(sin(ft * 1.35) * 0.78, cos(ft * 1.05) * 0.52, sin(ft * 0.85) * 0.42)
+			if f_shl != null and is_instance_valid(f_shl):
+				f_shl.rotation.z = -0.22 + sin(ft * 0.75) * 0.42
+			if f_shr != null and is_instance_valid(f_shr):
+				f_shr.rotation.z = 0.22 - sin(ft * 0.75 + 0.6) * 0.42
+			if f_saw_a != null and is_instance_valid(f_saw_a):
+				f_saw_a.rotation = Vector3(sin(ft * 1.1) * 0.55, cos(ft * 0.9) * 0.52, sin(ft * 1.25) * 0.60)
+			if f_saw != null and is_instance_valid(f_saw):
+				f_saw.rotate_object_local(Vector3.RIGHT, delta * 52.0)
+			if f_pinc != null and is_instance_valid(f_pinc):
+				f_pinc.rotation = Vector3(cos(ft * 1.2) * 0.55, sin(ft * 1.0) * 0.52, cos(ft * 1.3) * 0.62)
+			if f_drl != null and is_instance_valid(f_drl):
+				f_drl.rotation = Vector3(sin(ft * 1.4) * 0.55, cos(ft * 1.1) * 0.45, 0.0)
+			if f_sp != null and is_instance_valid(f_sp):
+				f_sp.visible = true
+				f_sp.scale = Vector3.ONE * (0.75 + 0.65 * absf(sin(ft * 1.6)))
+				f_sp.rotation.y += delta * 24.0
+			if f_arc != null and is_instance_valid(f_arc):
+				f_arc.visible = (sin(ft * 1.9) > -0.35)
+				f_arc.rotation = Vector3(sin(ft * 1.5), ft * 0.9, cos(ft * 1.3))
+			if f_ol != null and is_instance_valid(f_ol):
+				f_ol.light_color = Color(0.36, 0.88, 1.0) if (sin(ft * 1.7) > 0.0) else Color(1.0, 0.56, 0.14)
+				f_ol.light_energy = 1.6 + 1.8 * absf(sin(ft * 1.8))
+			if _vfx != null and not bool(dd.get("is_cockpit_buzz", false)):
+				var scd: float = float(dd.get("spark_cd", 0.0)) - delta
+				if scd <= 0.0:
+					scd = randf_range(0.09, 0.15)
+					var flip_s: bool = not bool(dd.get("spark_flip", false))
+					dd["spark_flip"] = flip_s
+					var trail_col: Color = Color(0.32, 0.88, 1.0) if flip_s else Color(1.0, 0.58, 0.14)
+					_vfx.spawn_explosion(dn.global_position, randf_range(0.24, 0.42), trail_col, false)
+				dd["spark_cd"] = scd
 		dd["life"] = life_l
 		keep_debris.append(dd)
 	_detached_debris = keep_debris
@@ -1908,7 +2368,8 @@ func _update_buzz_visuals_and_debris(delta: float, apply_dmg: bool) -> void:
 			var target_now := global_position + global_transform.basis.x * 3.8 + global_transform.basis.y * 1.6 - global_transform.basis.z * 2.5
 			var u := clampf(_buzz_missile_t, 0.0, 1.0)
 			_buzz_missile_node.global_position = _buzz_missile_from.lerp(target_now, u)
-			_buzz_missile_node.look_at(target_now, Vector3.UP)
+			if _buzz_missile_node.global_position.distance_squared_to(target_now) > 0.01:
+				_buzz_missile_node.look_at(target_now, Vector3.UP)
 			if _buzz_missile_t >= 1.0:
 				var det_p := _buzz_missile_node.global_position
 				_buzz_missile_node.queue_free()
@@ -2552,6 +3013,9 @@ func apply_collision_bounce(push_normal: Vector3, dmg: float, notice_msg: String
 			global_transform.basis = global_transform.basis.orthonormalized().slerp(target_b, 0.55).orthonormalized()
 	speed = maxf(base_speed * 0.38, speed * 0.58)
 	add_camera_shake(0.62)
+	if _buzz_droids.size() > 0 or _buzz_missile_active:
+		shake_off_buzz_droids("scrape")
+		hud_notice.emit("BUZZ DROIDS SCRAPED OFF!", Color(0.42, 0.92, 1.0), 1.8)
 	if _vfx != null:
 		_vfx.spawn_explosion(global_position - n * (_extent * 0.35), 1.1, Color(1.0, 0.66, 0.24), false)
 	if dmg > 0.0:
@@ -2643,6 +3107,11 @@ func set_preview_camera(world_pos: Vector3, look_pt: Vector3, up_vec: Vector3, f
 	camera.look_at_from_position(world_pos, look_pt, up_vec)
 
 func set_free_orbit_preview(yaw_rad: float, pitch_rad: float) -> void:
+	_cockpit_free_look_active = false
+	_cockpit_look_target_yaw = 0.0
+	_cockpit_look_target_pitch = 0.0
+	_cockpit_look_yaw = 0.0
+	_cockpit_look_pitch = 0.0
 	_free_orbit_active = true
 	_cam_look_mode = "normal"
 	_free_orbit_yaw = yaw_rad
@@ -2664,8 +3133,41 @@ func set_free_orbit_preview(yaw_rad: float, pitch_rad: float) -> void:
 		camera.fov = 64.0
 		camera.look_at_from_position(target_p, global_position, ship_up)
 
+func set_cockpit_free_look_preview(yaw_rad: float, pitch_rad: float) -> void:
+	cam_mode = 2
+	_free_orbit_active = false
+	_cam_look_mode = "normal"
+	_cockpit_free_look_active = true
+	_cockpit_look_target_yaw = clampf(yaw_rad, -COCKPIT_LOOK_MAX_YAW, COCKPIT_LOOK_MAX_YAW)
+	_cockpit_look_target_pitch = clampf(pitch_rad, COCKPIT_LOOK_MIN_PITCH, COCKPIT_LOOK_MAX_PITCH)
+	_cockpit_look_yaw = _cockpit_look_target_yaw
+	_cockpit_look_pitch = _cockpit_look_target_pitch
+	_sync_camera_mode_state(true)
+	if camera != null and vr_rig == null and is_inside_tree():
+		_apply_cockpit_camera_now()
+
 func _toggle_free_orbit() -> void:
 	cam_user_switched = true
+	var in_desktop_ck: bool = (cam_mode == 2 and vr_rig == null and _cam_look_mode == "normal" and alive and not _free_orbit_active)
+	if _cockpit_free_look_active or in_desktop_ck:
+		_free_orbit_active = false
+		_cockpit_free_look_active = not _cockpit_free_look_active
+		aim_stick = Vector2.ZERO
+		_touch_orbit_delta = Vector2.ZERO
+		if _cockpit_free_look_active:
+			_cockpit_look_target_yaw = clampf(_cockpit_look_yaw, -COCKPIT_LOOK_MAX_YAW, COCKPIT_LOOK_MAX_YAW)
+			_cockpit_look_target_pitch = clampf(_cockpit_look_pitch, COCKPIT_LOOK_MIN_PITCH, COCKPIT_LOOK_MAX_PITCH)
+			FlightAudio.play_sfx("ui_switch", -11.0)
+			hud_notice.emit("COCKPIT LOOK (R3 TO CENTER)", Color(0.55, 0.90, 1.0), 2.0)
+		else:
+			_cockpit_look_target_yaw = 0.0
+			_cockpit_look_target_pitch = 0.0
+			FlightAudio.play_sfx("ui_switch", -11.0)
+			hud_notice.emit("COCKPIT LOOK: OFF", Color(0.55, 0.90, 1.0), 1.4)
+		return
+	_cockpit_free_look_active = false
+	_cockpit_look_target_yaw = 0.0
+	_cockpit_look_target_pitch = 0.0
 	_free_orbit_active = not _free_orbit_active
 	if _free_orbit_active:
 		_cam_look_mode = "normal"
@@ -2678,6 +3180,8 @@ func _toggle_free_orbit() -> void:
 func get_camera_mode_label() -> String:
 	if _free_orbit_active:
 		return "FREE ORBIT"
+	if _cockpit_free_look_active:
+		return "COCKPIT LOOK"
 	if _cam_look_mode == "rear":
 		return "REAR VIEW"
 	if _cam_look_mode == "top":
@@ -2717,7 +3221,8 @@ func _ensure_desktop_cockpit() -> void:
 	_desktop_cockpit = ShipCatalog.instantiate_cockpit(ship_id)
 	add_child(_desktop_cockpit)
 	var sp := ShipCatalog.get_cockpit_spec(ship_id)
-	_desktop_cockpit.position = -(sp.get("eye", Vector3(0.0, 0.02, 0.12)) as Vector3)
+	_ck_eye_pos = sp.get("eye", Vector3(0.0, 0.02, 0.12)) as Vector3
+	_desktop_cockpit.position = -_ck_eye_pos
 	_diegetic_hud = DIEGETIC_HUD_SCR.new() as Node3D
 	_diegetic_hud.name = "CockpitDiegeticHUD"
 	_desktop_cockpit.add_child(_diegetic_hud)
@@ -2896,6 +3401,259 @@ func _setup_desktop_cockpit_lights() -> void:
 	_ck_alert_light.position = Vector3(0.0, 0.18, -0.22)
 	add_child(_ck_alert_light)
 
+	# Dedicated low-health silent red cockpit warning beacon + sculpted Master-Caution brow lamp!
+	_build_cockpit_warn_lamp(_ck_eye_pos, c_mask)
+
+static func _st_add_oriented_quad(st: SurfaceTool, p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, out_hint: Vector3) -> void:
+	var n_chk: Vector3 = Plane(p0, p1, p2).normal
+	if n_chk.dot(out_hint) >= 0.0:
+		st.add_vertex(p0); st.add_vertex(p1); st.add_vertex(p2)
+		st.add_vertex(p0); st.add_vertex(p2); st.add_vertex(p3)
+	else:
+		st.add_vertex(p0); st.add_vertex(p2); st.add_vertex(p1)
+		st.add_vertex(p0); st.add_vertex(p3); st.add_vertex(p2)
+
+static func _build_stadium_ring_pts(rx: float, ry: float, half_flat: float, segs: int) -> Array[Vector2]:
+	var pts: Array[Vector2] = []
+	for i in range(segs):
+		var a: float = (float(i) / float(segs)) * TAU
+		var ca: float = cos(a)
+		var sa: float = sin(a)
+		var px: float = ca * rx + (half_flat if ca >= 0.0 else -half_flat)
+		var py: float = sa * ry
+		pts.append(Vector2(px, py))
+	return pts
+
+static func _build_master_caution_housing_mesh() -> ArrayMesh:
+	# Multi-layered chamfered glare-shield annunciator hood & mounting cowl (32-segment stadium profile)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var segs: int = 32
+	var r_back: Array[Vector2] = _build_stadium_ring_pts(0.0115, 0.0108, 0.0190, segs)
+	var r_mid: Array[Vector2] = _build_stadium_ring_pts(0.0110, 0.0102, 0.0182, segs)
+	var r_front: Array[Vector2] = _build_stadium_ring_pts(0.0094, 0.0086, 0.0168, segs)
+	var r_inner: Array[Vector2] = _build_stadium_ring_pts(0.0074, 0.0066, 0.0154, segs)
+	var z_back: float = -0.022
+	var z_mid: float = -0.004
+	var z_front: float = 0.0025
+	var z_recess: float = -0.0035
+	for i in range(segs):
+		var j: int = (i + 1) % segs
+		var p_dir := Vector3((r_mid[i].x + r_mid[j].x) * 0.5, (r_mid[i].y + r_mid[j].y) * 0.5, 0.0).normalized()
+		# Outer cowl barrel (back -> mid -> chamfered front lip)
+		var b0 := Vector3(r_back[i].x, r_back[i].y, z_back)
+		var b1 := Vector3(r_back[j].x, r_back[j].y, z_back)
+		var m0 := Vector3(r_mid[i].x, r_mid[i].y, z_mid)
+		var m1 := Vector3(r_mid[j].x, r_mid[j].y, z_mid)
+		var f0 := Vector3(r_front[i].x, r_front[i].y, z_front + (0.0042 if r_front[i].y > 0.0 else 0.0))
+		var f1 := Vector3(r_front[j].x, r_front[j].y, z_front + (0.0042 if r_front[j].y > 0.0 else 0.0))
+		var in0 := Vector3(r_inner[i].x, r_inner[i].y, z_recess)
+		var in1 := Vector3(r_inner[j].x, r_inner[j].y, z_recess)
+		_st_add_oriented_quad(st, b0, b1, m1, m0, p_dir)
+		_st_add_oriented_quad(st, m0, m1, f1, f0, (p_dir + Vector3(0.0, 0.0, 0.55)).normalized())
+		# Recessed inner bevel leading down to ruby lens pocket
+		_st_add_oriented_quad(st, f0, f1, in1, in0, (-p_dir * 0.65 + Vector3(0.0, 0.0, 0.75)).normalized())
+		# Rear closure cap (strictly -Z outward normal)
+		var rc := Vector3(0.0, 0.0, z_back)
+		if Plane(rc, b0, b1).normal.z <= 0.0:
+			st.add_vertex(rc); st.add_vertex(b0); st.add_vertex(b1)
+		else:
+			st.add_vertex(rc); st.add_vertex(b1); st.add_vertex(b0)
+	st.generate_normals()
+	return st.commit()
+
+static func _build_master_caution_bezel_mesh() -> ArrayMesh:
+	# Machined brushed-titanium inner retaining bezel collar + twin protective cage ribs (32 segments)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var segs: int = 32
+	var r_out: Array[Vector2] = _build_stadium_ring_pts(0.0080, 0.0072, 0.0158, segs)
+	var r_in: Array[Vector2] = _build_stadium_ring_pts(0.0064, 0.0056, 0.0144, segs)
+	var z_f: float = 0.0012
+	var z_b: float = -0.0032
+	for i in range(segs):
+		var j: int = (i + 1) % segs
+		var p_dir := Vector3((r_out[i].x + r_out[j].x) * 0.5, (r_out[i].y + r_out[j].y) * 0.5, 0.0).normalized()
+		var o0 := Vector3(r_out[i].x, r_out[i].y, z_f)
+		var o1 := Vector3(r_out[j].x, r_out[j].y, z_f)
+		var i0 := Vector3(r_in[i].x, r_in[i].y, z_f + 0.0006)
+		var i1 := Vector3(r_in[j].x, r_in[j].y, z_f + 0.0006)
+		var ib0 := Vector3(r_in[i].x, r_in[i].y, z_b)
+		var ib1 := Vector3(r_in[j].x, r_in[j].y, z_b)
+		_st_add_oriented_quad(st, o0, o1, i1, i0, Vector3(0.0, 0.0, 1.0))
+		_st_add_oriented_quad(st, i0, i1, ib1, ib0, -p_dir)
+	st.generate_normals()
+	return st.commit()
+
+static func _build_master_caution_lens_mesh() -> ArrayMesh:
+	# Sculpted convex 32-segment stadium Fresnel ruby warning lens with smooth optical ribs
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var segs: int = 32
+	var rings: int = 5
+	var ring_pts: Array = []
+	for ri in range(rings):
+		var frac: float = float(ri) / float(rings - 1)
+		var scale_r: float = lerpf(1.0, 0.16, frac)
+		var bulge: float = sin(frac * PI * 0.5) * 0.0046
+		var rib: float = sin(frac * PI * 3.0) * 0.00035
+		var pts: Array[Vector2] = _build_stadium_ring_pts(0.0063 * scale_r, 0.0055 * scale_r, 0.0143 * lerpf(1.0, 0.62, frac), segs)
+		var ring_3d: Array[Vector3] = []
+		for p in pts:
+			ring_3d.append(Vector3(p.x, p.y, -0.0022 + bulge + rib))
+		ring_pts.append(ring_3d)
+	for ri in range(rings - 1):
+		var ra: Array = ring_pts[ri] as Array
+		var rb: Array = ring_pts[ri + 1] as Array
+		for i in range(segs):
+			var j: int = (i + 1) % segs
+			var a0: Vector3 = ra[i] as Vector3
+			var a1: Vector3 = ra[j] as Vector3
+			var b0: Vector3 = rb[i] as Vector3
+			var b1: Vector3 = rb[j] as Vector3
+			_st_add_oriented_quad(st, a0, a1, b1, b0, Vector3(0.0, 0.0, 1.0))
+	var top_r: Array = ring_pts[rings - 1] as Array
+	var apex := Vector3(0.0, 0.0, 0.0026)
+	for i in range(segs):
+		var j: int = (i + 1) % segs
+		var p0: Vector3 = top_r[i] as Vector3
+		var p1: Vector3 = top_r[j] as Vector3
+		var n_chk: Vector3 = Plane(apex, p0, p1).normal
+		if n_chk.z >= 0.0:
+			st.add_vertex(apex); st.add_vertex(p0); st.add_vertex(p1)
+		else:
+			st.add_vertex(apex); st.add_vertex(p1); st.add_vertex(p0)
+	st.generate_normals()
+	return st.commit()
+
+func _build_cockpit_warn_lamp(eye_pos: Vector3, c_mask: int) -> void:
+	if _desktop_cockpit == null or not is_instance_valid(_desktop_cockpit):
+		return
+	var mount_pos: Vector3 = eye_pos + Vector3(0.0, -0.08, -0.38)
+
+	_ck_low_hp_light = OmniLight3D.new()
+	_ck_low_hp_light.name = "CockpitLowHullWarningLight"
+	_ck_low_hp_light.light_color = Color(1.0, 0.09, 0.05)
+	_ck_low_hp_light.light_energy = 0.0
+	_ck_low_hp_light.light_specular = 1.45
+	_ck_low_hp_light.omni_range = 2.15
+	_ck_low_hp_light.omni_attenuation = 1.15
+	_ck_low_hp_light.light_cull_mask = c_mask
+	_ck_low_hp_light.shadow_enabled = false
+	_ck_low_hp_light.light_volumetric_fog_energy = 0.0
+	_ck_low_hp_light.position = mount_pos
+	_desktop_cockpit.add_child(_ck_low_hp_light)
+
+	# Keep the sculpted Master-Caution indicator hidden inside bespoke cockpits so it NEVER floats over
+	# authored brow displays; the real native cockpit HUD flashes crimson while _ck_low_hp_light pulses red!
+	_ck_warn_lamp_root = Node3D.new()
+	_ck_warn_lamp_root.name = "CockpitMasterCautionLamp"
+	_ck_warn_lamp_root.position = mount_pos
+	_ck_warn_lamp_root.rotation_degrees = Vector3(16.0, 0.0, 0.0)
+	_ck_warn_lamp_root.visible = false
+	_desktop_cockpit.add_child(_ck_warn_lamp_root)
+
+	var cowl_mat := StandardMaterial3D.new()
+	cowl_mat.albedo_color = Color(0.08, 0.09, 0.11)
+	cowl_mat.metallic = 0.85
+	cowl_mat.roughness = 0.36
+	cowl_mat.clearcoat_enabled = true
+	cowl_mat.clearcoat = 0.18
+
+	var bezel_mat := StandardMaterial3D.new()
+	bezel_mat.albedo_color = Color(0.32, 0.35, 0.39)
+	bezel_mat.metallic = 0.90
+	bezel_mat.roughness = 0.26
+
+	_ck_warn_lamp_mat = StandardMaterial3D.new()
+	_ck_warn_lamp_mat.albedo_color = Color(0.22, 0.02, 0.015)
+	_ck_warn_lamp_mat.metallic = 0.08
+	_ck_warn_lamp_mat.roughness = 0.10
+	_ck_warn_lamp_mat.clearcoat_enabled = true
+	_ck_warn_lamp_mat.clearcoat = 0.94
+	_ck_warn_lamp_mat.clearcoat_roughness = 0.05
+	_ck_warn_lamp_mat.emission_enabled = true
+	_ck_warn_lamp_mat.emission = Color(1.0, 0.10, 0.06)
+	_ck_warn_lamp_mat.emission_energy_multiplier = 0.0
+
+	var hood_mi := MeshInstance3D.new()
+	hood_mi.name = "MasterCautionHood"
+	hood_mi.mesh = _build_master_caution_housing_mesh()
+	hood_mi.material_override = cowl_mat
+	hood_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_ck_warn_lamp_root.add_child(hood_mi)
+
+	var bezel_mi := MeshInstance3D.new()
+	bezel_mi.name = "MasterCautionBezel"
+	bezel_mi.mesh = _build_master_caution_bezel_mesh()
+	bezel_mi.material_override = bezel_mat
+	bezel_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_ck_warn_lamp_root.add_child(bezel_mi)
+
+	_ck_warn_lamp_mesh = MeshInstance3D.new()
+	_ck_warn_lamp_mesh.name = "MasterCautionLens"
+	_ck_warn_lamp_mesh.mesh = _build_master_caution_lens_mesh()
+	_ck_warn_lamp_mesh.material_override = _ck_warn_lamp_mat
+	_ck_warn_lamp_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_ck_warn_lamp_root.add_child(_ck_warn_lamp_mesh)
+
+	# Four machined 24-segment corner fastener collars & twin subtle wire guard dividers
+	var bolt_mesh := CylinderMesh.new()
+	bolt_mesh.top_radius = 0.0014
+	bolt_mesh.bottom_radius = 0.0016
+	bolt_mesh.height = 0.0022
+	bolt_mesh.radial_segments = 24
+	for bx in [-0.0235, 0.0235]:
+		for by in [-0.0056, 0.0056]:
+			var b_mi := MeshInstance3D.new()
+			b_mi.mesh = bolt_mesh
+			b_mi.position = Vector3(bx, by, 0.0022)
+			b_mi.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+			b_mi.material_override = bezel_mat
+			b_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_ck_warn_lamp_root.add_child(b_mi)
+
+	var bar_mesh := CylinderMesh.new()
+	bar_mesh.top_radius = 0.00075
+	bar_mesh.bottom_radius = 0.00075
+	bar_mesh.height = 0.0124
+	bar_mesh.radial_segments = 24
+	for gx in [-0.0072, 0.0072]:
+		var g_mi := MeshInstance3D.new()
+		g_mi.mesh = bar_mesh
+		g_mi.position = Vector3(gx, 0.0, 0.0028)
+		g_mi.material_override = cowl_mat
+		g_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_ck_warn_lamp_root.add_child(g_mi)
+
+	_set_visual_layers(_ck_warn_lamp_root, c_mask)
+
+func _update_cockpit_low_hp_warning(delta: float, show_ck_l: bool) -> void:
+	# Strictly visual silent low-health crimson warning beacon (ZERO audio!)
+	var hull_frac: float = clampf(hull / maxf(1.0, max_hull), 0.0, 1.0)
+	var low_hp: bool = alive and hull_frac <= COCKPIT_LOW_HP_THRESHOLD
+	if low_hp:
+		var sev: float = clampf((COCKPIT_LOW_HP_THRESHOLD - hull_frac) / 0.20, 0.0, 1.0)
+		var hz: float = lerpf(1.6, 3.2, sev)
+		_ck_low_hp_phase = fmod(_ck_low_hp_phase + delta * hz * TAU, TAU)
+		var pulse: float = pow(0.5 + 0.5 * sin(_ck_low_hp_phase), lerpf(1.55, 2.20, sev))
+		if _ck_low_hp_light != null and is_instance_valid(_ck_low_hp_light):
+			_ck_low_hp_light.visible = show_ck_l
+			_ck_low_hp_light.light_color = Color(1.0, 0.10, 0.06)
+			_ck_low_hp_light.light_energy = lerpf(0.14, lerpf(2.40, 4.40, sev), pulse) if show_ck_l else 0.0
+		if _ck_warn_lamp_mat != null:
+			_ck_warn_lamp_mat.albedo_color = Color(0.24, 0.02, 0.015).lerp(Color(1.0, 0.16, 0.10), pulse * 0.88)
+			_ck_warn_lamp_mat.emission = Color(1.0, 0.10, 0.06)
+			_ck_warn_lamp_mat.emission_energy_multiplier = lerpf(0.35, lerpf(5.0, 8.6, sev), pulse)
+	else:
+		_ck_low_hp_phase = 0.0
+		if _ck_low_hp_light != null and is_instance_valid(_ck_low_hp_light):
+			_ck_low_hp_light.visible = show_ck_l
+			_ck_low_hp_light.light_energy = 0.0
+		if _ck_warn_lamp_mat != null:
+			_ck_warn_lamp_mat.albedo_color = Color(0.22, 0.02, 0.015)
+			_ck_warn_lamp_mat.emission_energy_multiplier = 0.0
+
 func set_crash_fx(cfx: StarshipCrashFX, in_space: bool, floor_y: float, is_water: bool) -> void:
 	_crash_fx = cfx
 	_crash_in_space = in_space
@@ -2905,6 +3663,11 @@ func set_crash_fx(cfx: StarshipCrashFX, in_space: bool, floor_y: float, is_water
 func set_cockpit_fire_preview(col: Color) -> void:
 	cam_mode = 2
 	_free_orbit_active = false
+	_cockpit_free_look_active = false
+	_cockpit_look_target_yaw = 0.0
+	_cockpit_look_target_pitch = 0.0
+	_cockpit_look_yaw = 0.0
+	_cockpit_look_pitch = 0.0
 	_cam_look_mode = "normal"
 	_sync_camera_mode_state(true)
 	_ck_muzzle_col = col
@@ -3065,6 +3828,10 @@ const COCKPIT_BASE_FOV: float = 66.0
 const COCKPIT_BOOST_FOV: float = 73.0
 const COCKPIT_GLASS_FORWARD_Z: float = -0.095
 const COCKPIT_GLASS_LIFT_Y: float = 0.012
+const COCKPIT_LOOK_MAX_YAW: float = 2.23402144    # 128 deg
+const COCKPIT_LOOK_MIN_PITCH: float = -0.90757121 # -52 deg
+const COCKPIT_LOOK_MAX_PITCH: float = 1.18682389  # +68 deg
+const COCKPIT_LOW_HP_THRESHOLD: float = 0.35
 
 func _apply_cockpit_camera_now() -> void:
 	if camera == null:
@@ -3074,8 +3841,25 @@ func _apply_cockpit_camera_now() -> void:
 	var ck_shk_y: float = clampf(_hit_spring_pos.y * 0.016 + ck_rumble * 0.0038 * cos(_shake_time * 0.87 + 0.5), -0.020, 0.020)
 	var ck_shk_z: float = clampf(_hit_spring_pos.z * 0.015, -0.016, 0.022)
 	var ck_shk_roll: float = clampf(_hit_roll_pos * 0.32 + ck_rumble * 0.006 * sin(_shake_time * 0.74), -0.020, 0.020)
-	var ck_off := Vector3(_cockpit_sway_x * 0.25 + ck_shk_x, COCKPIT_GLASS_LIFT_Y + _cockpit_sway_y * 0.25 + ck_shk_y, COCKPIT_GLASS_FORWARD_Z + _recoil * 0.05 + ck_shk_z)
-	var ck_basis := Basis.from_euler(Vector3(_cockpit_sway_y + ck_shk_y * 0.55, _cockpit_sway_x - ck_shk_x * 0.45, _cockpit_sway_roll + ck_shk_roll))
+	var look_yaw: float = _cockpit_look_yaw
+	var look_pitch: float = _cockpit_look_pitch
+	var look_yaw_norm: float = clampf(look_yaw / COCKPIT_LOOK_MAX_YAW, -1.0, 1.0)
+	var look_pitch_norm: float = clampf(look_pitch / COCKPIT_LOOK_MAX_PITCH, -1.0, 1.0)
+	# Subtle natural head-offset parallax (+-0.04m) so turning reveals side consoles, canopy rails, wings & headrest
+	var head_off_x: float = clampf(-sin(look_yaw) * 0.040, -0.040, 0.040)
+	var head_off_y: float = clampf(sin(look_pitch) * 0.022 + absf(look_yaw_norm) * 0.010, -0.032, 0.036)
+	var head_off_z: float = clampf(-absf(look_yaw_norm) * 0.026 - maxf(0.0, -look_pitch_norm) * 0.014, -0.040, 0.040)
+	var sway_scale: float = 0.35 if _cockpit_free_look_active else 1.0
+	var ck_off := Vector3(
+		_cockpit_sway_x * 0.25 * sway_scale + head_off_x + ck_shk_x,
+		COCKPIT_GLASS_LIFT_Y + _cockpit_sway_y * 0.25 * sway_scale + head_off_y + ck_shk_y,
+		COCKPIT_GLASS_FORWARD_Z + _recoil * 0.05 + head_off_z + ck_shk_z
+	)
+	var ck_basis := Basis.from_euler(Vector3(
+		look_pitch + _cockpit_sway_y * sway_scale + ck_shk_y * 0.55,
+		look_yaw + _cockpit_sway_x * sway_scale - ck_shk_x * 0.45,
+		_cockpit_sway_roll * sway_scale + ck_shk_roll
+	))
 	camera.global_transform = global_transform * Transform3D(ck_basis, ck_off)
 
 func _build_look_xf(eye: Vector3, target: Vector3, up_vec: Vector3) -> Transform3D:
@@ -3132,6 +3916,11 @@ func _sync_camera_mode_state(immediate: bool = false) -> void:
 		if is_inside_tree():
 			_apply_cockpit_camera_now()
 	else:
+		_cockpit_free_look_active = false
+		_cockpit_look_target_yaw = 0.0
+		_cockpit_look_target_pitch = 0.0
+		_cockpit_look_yaw = 0.0
+		_cockpit_look_pitch = 0.0
 		if _desktop_cockpit != null:
 			_desktop_cockpit.visible = false
 		camera.cull_mask = LAYER_WORLD | LAYER_P1_EXT | LAYER_P2_EXT
@@ -3159,6 +3948,9 @@ func _sync_camera_mode_state(immediate: bool = false) -> void:
 func set_camera_mode(mode_idx: int, persist: bool = true) -> void:
 	cam_mode = clampi(mode_idx, 0, 2)
 	_free_orbit_active = false
+	_cockpit_free_look_active = false
+	_cockpit_look_target_yaw = 0.0
+	_cockpit_look_target_pitch = 0.0
 	_cam_look_mode = "normal"
 	_sync_camera_mode_state(false)
 	if persist and not _in_preview:
@@ -3173,8 +3965,14 @@ func cycle_camera() -> void:
 	cam_user_switched = true
 	if _free_orbit_active or _cam_look_mode != "normal":
 		_free_orbit_active = false
+		_cockpit_free_look_active = false
+		_cockpit_look_target_yaw = 0.0
+		_cockpit_look_target_pitch = 0.0
 		_cam_look_mode = "normal"
 	else:
+		_cockpit_free_look_active = false
+		_cockpit_look_target_yaw = 0.0
+		_cockpit_look_target_pitch = 0.0
 		cam_mode = (cam_mode + 1) % 3
 	_sync_camera_mode_state(false)
 	if not _in_preview:
@@ -3246,6 +4044,17 @@ func _trigger_death() -> void:
 		_model.visible = false
 	if _desktop_cockpit != null:
 		_desktop_cockpit.visible = false
+	_cockpit_free_look_active = false
+	_cockpit_look_target_yaw = 0.0
+	_cockpit_look_target_pitch = 0.0
+	_cockpit_look_yaw = 0.0
+	_cockpit_look_pitch = 0.0
+	_ck_low_hp_phase = 0.0
+	if _ck_low_hp_light != null and is_instance_valid(_ck_low_hp_light):
+		_ck_low_hp_light.light_energy = 0.0
+		_ck_low_hp_light.visible = false
+	if _ck_warn_lamp_mat != null:
+		_ck_warn_lamp_mat.emission_energy_multiplier = 0.0
 	if _headlight_spot != null and is_instance_valid(_headlight_spot):
 		_headlight_spot.visible = false
 	if _headlight_fill != null and is_instance_valid(_headlight_fill):
@@ -3321,12 +4130,24 @@ func respawn_as_ship(new_ship_id: String) -> void:
 			_desktop_cockpit.queue_free()
 		_desktop_cockpit = null
 		_diegetic_hud = null
-		for ck_l in [_ck_dash_light, _ck_muzzle_light, _ck_alert_light]:
+		_ck_low_hp_light = null
+		_ck_warn_lamp_root = null
+		_ck_warn_lamp_mesh = null
+		_ck_warn_lamp_mat = null
+		_ck_low_hp_phase = 0.0
+		for ck_l in [_ck_dash_light, _ck_muzzle_light, _ck_alert_light, _ck_rim_light, _ck_spec_light]:
 			var ck_node: OmniLight3D = ck_l as OmniLight3D
 			if ck_node != null and is_instance_valid(ck_node):
 				if ck_node.get_parent() != null:
 					ck_node.get_parent().remove_child(ck_node)
 				ck_node.queue_free()
+		if _ck_sun_light != null and is_instance_valid(_ck_sun_light):
+			if _ck_sun_light.get_parent() != null:
+				_ck_sun_light.get_parent().remove_child(_ck_sun_light)
+			_ck_sun_light.queue_free()
+		_ck_sun_light = null
+		_ck_rim_light = null
+		_ck_spec_light = null
 		_ck_dash_light = null
 		_ck_muzzle_light = null
 		_ck_alert_light = null
@@ -3482,6 +4303,13 @@ func _do_respawn() -> void:
 	_hit_sfx_cd = 0.0
 	_ck_alert_flash = 0.0
 	_ck_alert_smooth = 0.0
+	_ck_low_hp_phase = 0.0
+	_cockpit_free_look_active = false
+	_cockpit_look_target_yaw = 0.0
+	_cockpit_look_target_pitch = 0.0
+	_cockpit_look_yaw = 0.0
+	_cockpit_look_pitch = 0.0
+	_update_cockpit_low_hp_warning(0.0, false)
 	_fov_punch = 0.0
 	_recoil = 0.0
 	_bank_vis = 0.0
@@ -3638,6 +4466,10 @@ func _input(event: InputEvent) -> void:
 			if _free_orbit_active:
 				_free_orbit_yaw -= mm.relative.x * 0.0055 * SquadronState.mouse_sensitivity
 				_free_orbit_pitch = clampf(_free_orbit_pitch + mm.relative.y * 0.0045 * SquadronState.mouse_sensitivity, -1.1, 1.2)
+			elif _cockpit_free_look_active:
+				_cockpit_look_target_yaw = clampf(_cockpit_look_target_yaw - mm.relative.x * 0.0048 * SquadronState.mouse_sensitivity, -COCKPIT_LOOK_MAX_YAW, COCKPIT_LOOK_MAX_YAW)
+				_cockpit_look_target_pitch = clampf(_cockpit_look_target_pitch - mm.relative.y * 0.0042 * SquadronState.mouse_sensitivity, COCKPIT_LOOK_MIN_PITCH, COCKPIT_LOOK_MAX_PITCH)
+				_touched_input = true
 			else:
 				aim_stick.x = clampf(aim_stick.x + mm.relative.x * 0.0042 * SquadronState.mouse_sensitivity, -1.0, 1.0)
 				aim_stick.y = clampf(aim_stick.y + mm.relative.y * 0.0042 * SquadronState.mouse_sensitivity, -1.0, 1.0)
@@ -3678,12 +4510,18 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event.physical_keycode == KEY_B:
 			cam_user_switched = true
 			_free_orbit_active = false
+			_cockpit_free_look_active = false
+			_cockpit_look_target_yaw = 0.0
+			_cockpit_look_target_pitch = 0.0
 			_cam_look_mode = "normal" if _cam_look_mode == "rear" else "rear"
 			_sync_camera_mode_state(false)
 			hud_notice.emit("CAM: " + get_camera_mode_label(), Color(0.55, 0.90, 1.0), 1.4)
 		elif event.physical_keycode == KEY_N:
 			cam_user_switched = true
 			_free_orbit_active = false
+			_cockpit_free_look_active = false
+			_cockpit_look_target_yaw = 0.0
+			_cockpit_look_target_pitch = 0.0
 			_cam_look_mode = "normal" if _cam_look_mode == "top" else "top"
 			_sync_camera_mode_state(false)
 			hud_notice.emit("CAM: " + get_camera_mode_label(), Color(0.55, 0.90, 1.0), 1.4)
@@ -3809,6 +4647,7 @@ func _process(raw_delta: float) -> void:
 		else:
 			_ck_alert_light.light_color = _ck_alert_col
 			_ck_alert_light.light_energy = _ck_alert_smooth * 3.8
+	_update_cockpit_low_hp_warning(delta, show_ck_l)
 	if show_ck_l:
 		_sync_curved_cockpit_glass(_desktop_cockpit)
 	if vr_rig != null and is_instance_valid(vr_rig):
@@ -3896,11 +4735,21 @@ func _process(raw_delta: float) -> void:
 				if Input.is_key_pressed(KEY_D): roll_in -= 1.0
 				if Input.is_key_pressed(KEY_W): throttle = minf(1.0, throttle + delta * 0.85); _touched_input = true
 				if Input.is_key_pressed(KEY_S): throttle = maxf(0.20, throttle - delta * 0.85); _touched_input = true
-				if Input.is_key_pressed(KEY_LEFT): key_yaw += 1.0
-				if Input.is_key_pressed(KEY_RIGHT): key_yaw -= 1.0
-				# Arrow DOWN pulls nose UP when Y-inverted (matching flight yoke / order42)
-				if Input.is_key_pressed(KEY_DOWN): key_pitch += 1.0
-				if Input.is_key_pressed(KEY_UP): key_pitch -= 1.0
+				if _cockpit_free_look_active:
+					if Input.is_key_pressed(KEY_LEFT):
+						_cockpit_look_target_yaw = clampf(_cockpit_look_target_yaw + delta * 2.2, -COCKPIT_LOOK_MAX_YAW, COCKPIT_LOOK_MAX_YAW)
+					if Input.is_key_pressed(KEY_RIGHT):
+						_cockpit_look_target_yaw = clampf(_cockpit_look_target_yaw - delta * 2.2, -COCKPIT_LOOK_MAX_YAW, COCKPIT_LOOK_MAX_YAW)
+					if Input.is_key_pressed(KEY_UP):
+						_cockpit_look_target_pitch = clampf(_cockpit_look_target_pitch + delta * 1.8, COCKPIT_LOOK_MIN_PITCH, COCKPIT_LOOK_MAX_PITCH)
+					if Input.is_key_pressed(KEY_DOWN):
+						_cockpit_look_target_pitch = clampf(_cockpit_look_target_pitch - delta * 1.8, COCKPIT_LOOK_MIN_PITCH, COCKPIT_LOOK_MAX_PITCH)
+				else:
+					if Input.is_key_pressed(KEY_LEFT): key_yaw += 1.0
+					if Input.is_key_pressed(KEY_RIGHT): key_yaw -= 1.0
+					# Arrow DOWN pulls nose UP when Y-inverted (matching flight yoke / order42)
+					if Input.is_key_pressed(KEY_DOWN): key_pitch += 1.0
+					if Input.is_key_pressed(KEY_UP): key_pitch -= 1.0
 			if use_kb2:
 				if Input.is_key_pressed(KEY_J): key_yaw += 1.0
 				if Input.is_key_pressed(KEY_L): key_yaw -= 1.0
@@ -3954,10 +4803,16 @@ func _process(raw_delta: float) -> void:
 			else:
 				if absf(g_lx) > 0.01: roll_in -= g_lx
 				if absf(g_ly) > 0.01: throttle = clampf(throttle - g_ly * delta * 0.9, 0.20, 1.0)
-				if absf(pad_rx) > 0.14:
-					key_yaw -= signf(pad_rx) * pow(clampf((absf(pad_rx) - 0.14) / 0.86, 0.0, 1.0), 1.38)
-				if absf(pad_ry) > 0.14:
-					key_pitch += signf(pad_ry) * pow(clampf((absf(pad_ry) - 0.14) / 0.86, 0.0, 1.0), 1.38)
+				if _cockpit_free_look_active:
+					var ck_lx: float = signf(pad_rx) * ((absf(pad_rx) - 0.12) / 0.88) if absf(pad_rx) > 0.12 else 0.0
+					var ck_ly: float = signf(pad_ry) * ((absf(pad_ry) - 0.12) / 0.88) if absf(pad_ry) > 0.12 else 0.0
+					_cockpit_look_target_yaw = clampf(_cockpit_look_target_yaw - ck_lx * delta * 2.55, -COCKPIT_LOOK_MAX_YAW, COCKPIT_LOOK_MAX_YAW)
+					_cockpit_look_target_pitch = clampf(_cockpit_look_target_pitch - ck_ly * delta * 2.05, COCKPIT_LOOK_MIN_PITCH, COCKPIT_LOOK_MAX_PITCH)
+				else:
+					if absf(pad_rx) > 0.14:
+						key_yaw -= signf(pad_rx) * pow(clampf((absf(pad_rx) - 0.14) / 0.86, 0.0, 1.0), 1.38)
+					if absf(pad_ry) > 0.14:
+						key_pitch += signf(pad_ry) * pow(clampf((absf(pad_ry) - 0.14) / 0.86, 0.0, 1.0), 1.38)
 		else:
 			var orb_x: float = signf(pad_rx) * ((absf(pad_rx) - 0.12) / 0.88) if absf(pad_rx) > 0.12 else 0.0
 			var orb_y: float = signf(pad_ry) * ((absf(pad_ry) - 0.12) / 0.88) if absf(pad_ry) > 0.12 else 0.0
@@ -3985,6 +4840,17 @@ func _process(raw_delta: float) -> void:
 				_free_orbit_yaw -= _touch_orbit_delta.x * 0.0065
 				_free_orbit_pitch = clampf(_free_orbit_pitch + _touch_orbit_delta.y * 0.0055, -1.15, 1.25)
 				_touch_orbit_delta = Vector2.ZERO
+		elif _cockpit_free_look_active:
+			if _touch_orbit_delta.length_squared() > 0.0001:
+				_cockpit_look_target_yaw = clampf(_cockpit_look_target_yaw - _touch_orbit_delta.x * 0.0062, -COCKPIT_LOOK_MAX_YAW, COCKPIT_LOOK_MAX_YAW)
+				_cockpit_look_target_pitch = clampf(_cockpit_look_target_pitch - _touch_orbit_delta.y * 0.0052, COCKPIT_LOOK_MIN_PITCH, COCKPIT_LOOK_MAX_PITCH)
+				_touch_orbit_delta = Vector2.ZERO
+			if absf(touch_roll) > 0.001:
+				roll_in += touch_roll
+				_touched_input = true
+			if touch_throttle >= 0.0:
+				throttle = clampf(touch_throttle, 0.20, 1.0)
+				_touched_input = true
 		elif _vulture_walking:
 			if absf(touch_walk_fwd) > 0.05:
 				walk_fwd_in += clampf(touch_walk_fwd, -1.0, 1.0)
@@ -4081,7 +4947,7 @@ func _process(raw_delta: float) -> void:
 	var y_sign: float = 1.0 if SquadronState.invert_flight_y else -1.0
 	var pitch_cmd := clampf((key_pitch + aim_stick.y * 1.18) * y_sign * zoom_sens, -1.0, 1.0)
 	var yaw_cmd := clampf((key_yaw - aim_stick.x * 1.18) * zoom_sens, -1.0, 1.0)
-	if player_index == 0 and not _vulture_walking and not _free_orbit_active and SquadronState.has_method("should_use_touch_auto_aim") and SquadronState.should_use_touch_auto_aim():
+	if player_index == 0 and not _vulture_walking and not _free_orbit_active and not _cockpit_free_look_active and SquadronState.has_method("should_use_touch_auto_aim") and SquadronState.should_use_touch_auto_aim():
 		var aa_lead: Dictionary = _find_touch_auto_aim_lead(680.0 + speed * 0.45)
 		if not aa_lead.is_empty():
 			var mag_active: bool = touch_fire or absf(touch_yaw) > 0.04 or absf(touch_pitch) > 0.04
@@ -4300,6 +5166,18 @@ func _process(raw_delta: float) -> void:
 				_cockpit_sway_x = lerpf(_cockpit_sway_x, -yaw_cmd * 0.045, 1.0 - exp(-7.0 * delta))
 				_cockpit_sway_y = lerpf(_cockpit_sway_y, pitch_cmd * 0.032, 1.0 - exp(-7.0 * delta))
 				_cockpit_sway_roll = lerpf(_cockpit_sway_roll, -yaw_cmd * 0.03, 1.0 - exp(-7.0 * delta))
+				if _cockpit_free_look_active:
+					var look_k: float = 1.0 - exp(-12.5 * delta)
+					_cockpit_look_yaw = lerpf(_cockpit_look_yaw, _cockpit_look_target_yaw, look_k)
+					_cockpit_look_pitch = lerpf(_cockpit_look_pitch, _cockpit_look_target_pitch, look_k)
+				else:
+					var rec_k: float = 1.0 - exp(-10.5 * delta)
+					_cockpit_look_yaw = lerpf(_cockpit_look_yaw, 0.0, rec_k)
+					_cockpit_look_pitch = lerpf(_cockpit_look_pitch, 0.0, rec_k)
+					if absf(_cockpit_look_yaw) < 0.0005:
+						_cockpit_look_yaw = 0.0
+					if absf(_cockpit_look_pitch) < 0.0005:
+						_cockpit_look_pitch = 0.0
 				_apply_cockpit_camera_now()
 			else:
 				var ship_fwd := -global_transform.basis.z

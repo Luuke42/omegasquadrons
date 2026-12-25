@@ -8,6 +8,7 @@ extends Node3D
 
 signal subsystem_destroyed(cap_name: String, sub_name: String, faction: String, by_player: bool)
 signal capital_destroyed(cap_name: String, faction: String, by_player: bool)
+signal superlaser_annihilated(cap: Node3D)
 
 const BREACH_FURNACE_SHADER: String = """
 shader_type spatial;
@@ -194,12 +195,62 @@ void fragment() {
 }
 """
 
+const SUPERLASER_RING_SHADER: String = """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, fog_disabled;
+
+uniform vec3 outer_col : source_color = vec3(0.18, 1.0, 0.44);
+uniform vec3 core_col : source_color = vec3(0.96, 1.0, 0.94);
+uniform float progress = 0.0;
+uniform float gain = 5.4;
+uniform float mode = 0.0; // 0=expanding radial shockwave ring, 1=core breach flash orb
+
+void fragment() {
+	if (mode > 0.5) {
+		float ndv = clamp(abs(dot(normalize(NORMAL), normalize(VIEW))), 0.0, 1.0);
+		float core = pow(ndv, 1.35);
+		float rim = pow(1.0 - ndv, 2.2);
+		float fade = pow(clamp(1.0 - progress, 0.0, 1.0), 1.55);
+		float e = (core * 1.45 + rim * 0.85) * fade;
+		if (e < 0.004) {
+			discard;
+		}
+		vec3 col = mix(outer_col, core_col, clamp(core * 0.88 + (1.0 - progress) * 0.35, 0.0, 1.0));
+		ALBEDO = col * e * gain;
+		ALPHA = clamp(e * 0.95, 0.0, 0.96);
+	} else {
+		vec2 p = UV * 2.0 - vec2(1.0);
+		float r = length(p);
+		if (r >= 0.98) {
+			discard;
+		}
+		float ang = atan(p.y, p.x);
+		float ring_r = mix(0.20, 0.88, clamp(progress, 0.0, 1.0));
+		float band_w = mix(0.18, 0.065, clamp(progress, 0.0, 1.0));
+		float d_ring = abs(r - ring_r) / max(0.015, band_w);
+		float turb = 0.78 + 0.22 * sin(ang * 11.0 + TIME * 6.5) * cos(ang * 7.0 - TIME * 4.2);
+		float ring_e = exp(-d_ring * d_ring * 2.6) * turb;
+		float inner_wake = smoothstep(0.0, ring_r, r) * (1.0 - smoothstep(ring_r, ring_r + band_w * 0.8, r)) * 0.28;
+		float fade = pow(clamp(1.0 - progress, 0.0, 1.0), 1.25);
+		float e = (ring_e + inner_wake) * fade * (1.0 - smoothstep(0.84, 0.98, r));
+		if (e < 0.004) {
+			discard;
+		}
+		vec3 col = mix(outer_col, core_col, clamp(ring_e * 0.78 + (1.0 - progress) * 0.40, 0.0, 1.0));
+		ALBEDO = col * e * gain;
+		ALPHA = clamp(e * 0.92, 0.0, 0.94);
+	}
+}
+"""
+
 static var _furnace_shader: Shader = null
 static var _arc_shader: Shader = null
 static var _fallback_eng_shader: Shader = null
 static var _hull_shield_shader: Shader = null
+static var _superlaser_ring_shader: Shader = null
 static var _shared_arc_mesh: ArrayMesh = null
 static var _shared_pit_disc_mesh: ArrayMesh = null
+static var _shared_ring_disc_mesh: ArrayMesh = null
 
 const CAPITAL_HARDPOINTS: Dictionary = {
 	"isd.glb": [
@@ -375,6 +426,8 @@ var max_hp: float = 2800.0
 var alive: bool = true
 var neutral_observer: bool = false
 var scripted_cinema: bool = false
+var is_ds2_target: bool = false
+var auto_free_on_superlaser: bool = true
 var defer_collision_bake: bool = false
 var shields_up: bool = true
 var shields: float = 0.0
@@ -395,6 +448,15 @@ var _enemy_targets: Array[Node3D] = []
 var _dying: bool = false
 var _death_t: float = 0.0
 var _death_boom_cd: float = 0.0
+var _superlaser_dying: bool = false
+var _superlaser_t: float = 0.0
+var _superlaser_dur: float = 2.40
+var _superlaser_cascade_cd: float = 0.0
+var _superlaser_cascade_step: int = 0
+var _superlaser_breakup_done: bool = false
+var _superlaser_spin_vel: Vector3 = Vector3.ZERO
+var _superlaser_drift_vel: Vector3 = Vector3.ZERO
+var _superlaser_cloud: Node3D = null
 var _extent: float = 400.0
 var min_sink_y: float = -99999.0
 var _glb_path: String = ""
@@ -427,10 +489,15 @@ static func _ensure_breach_resources() -> void:
 	if _hull_shield_shader == null:
 		_hull_shield_shader = Shader.new()
 		_hull_shield_shader.code = HULL_SHIELD_OVERLAY_SHADER
+	if _superlaser_ring_shader == null:
+		_superlaser_ring_shader = Shader.new()
+		_superlaser_ring_shader.code = SUPERLASER_RING_SHADER
 	if _shared_arc_mesh == null:
 		_shared_arc_mesh = _build_arc_spark_mesh()
 	if _shared_pit_disc_mesh == null:
 		_shared_pit_disc_mesh = _build_radial_disc_mesh(24)
+	if _shared_ring_disc_mesh == null:
+		_shared_ring_disc_mesh = _build_radial_disc_mesh(36)
 
 static func _build_radial_disc_mesh(segs: int) -> ArrayMesh:
 	var st := SurfaceTool.new()
@@ -1419,6 +1486,91 @@ func apply_hit(dmg: float, from_player: bool) -> void:
 	var fallback_pos: Vector3 = global_position + fallback_n * (hit_radius * 0.72)
 	apply_hit_at(dmg, from_player, fallback_pos, fallback_n)
 
+func is_dying() -> bool:
+	return _dying or _superlaser_dying
+
+func get_hull_world_center() -> Vector3:
+	return get_hull_broadphase_center()
+
+func trigger_superlaser_destruction(impact_pos: Vector3, beam_dir: Vector3 = Vector3.ZERO) -> void:
+	if not alive or _dying or _superlaser_dying:
+		return
+	if not _spawn_saved:
+		_spawn_pos = position
+		_spawn_rot = rotation
+		_spawn_saved = true
+	_ensure_breach_resources()
+	_dying = true
+	_superlaser_dying = true
+	_superlaser_t = 0.0
+	_superlaser_cascade_cd = 0.04
+	_superlaser_cascade_step = 0
+	_superlaser_breakup_done = false
+	hp = 0.0
+	shields = 0.0
+	shields_up = false
+	_shield_hit_flash = 0.0
+	_sync_hull_shield_overlay()
+	_sync_hull_damage_shader()
+	_update_progressive_damage_sites()
+	CollisionBaker.set_colliders_enabled(self, false)
+	for sub in _subsystems:
+		if sub != null and is_instance_valid(sub) and bool(sub.get("alive")):
+			sub.set("alive", false)
+			sub.set("hp", 0.0)
+			var tms: Variant = sub.get("target_meshes")
+			if tms is Array:
+				for tm in (tms as Array):
+					if tm is Node3D and is_instance_valid(tm):
+						(tm as Node3D).visible = false
+						CollisionBaker.set_colliders_enabled(tm as Node, false)
+	hardpoints_left = 0
+
+	var bdir: Vector3 = beam_dir.normalized() if beam_dir.length_squared() > 0.01 else Vector3(0.35, -0.22, 0.90).normalized()
+	_superlaser_drift_vel = bdir * clampf(_extent * 0.065, 14.0, 38.0) + Vector3(0.0, -clampf(_extent * 0.042, 8.0, 24.0), 0.0)
+	var roll_sgn: float = 1.0 if (randi() % 2 == 0) else -1.0
+	_superlaser_spin_vel = Vector3(randf_range(-0.18, -0.09), randf_range(-0.08, 0.08), roll_sgn * randf_range(0.16, 0.28))
+
+	var ctr_w: Vector3 = impact_pos if impact_pos.length_squared() > 0.01 else get_hull_world_center()
+	var fx_parent: Node = get_parent() if get_parent() != null else self
+	var cloud := _SuperlaserDebrisCloud.new()
+	cloud.name = "SuperlaserWreckCloud_" + name
+	fx_parent.add_child(cloud)
+	cloud.setup_impact_flash(ctr_w, _extent, bdir, _vfx)
+	_superlaser_cloud = cloud
+
+	capital_destroyed.emit(display_name, faction, false)
+	if _vfx != null:
+		var blast_s: float = clampf(_extent * 0.028, 7.5, 16.5)
+		_vfx.spawn_explosion(ctr_w, blast_s, Color(0.24, 1.0, 0.50), true)
+		_vfx.spawn_explosion(ctr_w + Vector3(randf_range(-24.0, 24.0), randf_range(-12.0, 18.0), randf_range(-24.0, 24.0)), blast_s * 0.82, Color(1.0, 0.72, 0.24), false)
+		_vfx.spawn_explosion(ctr_w + Vector3(randf_range(-28.0, 28.0), randf_range(-16.0, 14.0), randf_range(-28.0, 28.0)), blast_s * 0.68, Color(1.0, 0.44, 0.12), false)
+	FlightAudio.play_sfx_3d(ctr_w, "exp_capital", 1.5, 5400.0)
+
+func _spawn_superlaser_hull_explosion(step_idx: int) -> void:
+	if _vfx == null:
+		return
+	var ab: AABB = _hull_local_aabb
+	var ctr_l: Vector3 = ab.get_center() if ab.size.length_squared() > 1.0 else Vector3.ZERO
+	var sz_l: Vector3 = ab.size if ab.size.length_squared() > 1.0 else Vector3(_extent * 0.35, _extent * 0.22, _extent * 0.90)
+	var axis_z: bool = sz_l.z >= sz_l.x
+	var span_frac: float = clampf(0.14 + float(step_idx) * 0.095, 0.14, 0.48)
+	var h_xf: Transform3D = _hull_root.global_transform if (_hull_root != null and is_instance_valid(_hull_root) and _hull_root.is_inside_tree()) else global_transform
+	var boom_s: float = clampf(_extent * 0.020, 4.8, 11.8)
+	for sgn in [-1.0, 1.0]:
+		var off_l := Vector3(
+			randf_range(-sz_l.x * 0.24, sz_l.x * 0.24),
+			randf_range(-sz_l.y * 0.22, sz_l.y * 0.32),
+			randf_range(-sz_l.z * 0.24, sz_l.z * 0.24)
+		)
+		if axis_z:
+			off_l.z = sgn * sz_l.z * span_frac + randf_range(-sz_l.z * 0.06, sz_l.z * 0.06)
+		else:
+			off_l.x = sgn * sz_l.x * span_frac + randf_range(-sz_l.x * 0.06, sz_l.x * 0.06)
+		var wp: Vector3 = h_xf * (ctr_l + off_l)
+		var col: Color = Color(0.28, 1.0, 0.52) if ((step_idx % 3 == 0) and sgn < 0.0) else Color(1.0, randf_range(0.42, 0.68), 0.14)
+		_vfx.spawn_explosion(wp, boom_s * randf_range(0.75, 1.22), col, step_idx % 2 == 0 and sgn > 0.0)
+
 func _start_death(by_player: bool) -> void:
 	if _dying:
 		return
@@ -1452,6 +1604,42 @@ func _process(delta: float) -> void:
 		_shield_hit_flash = maxf(0.0, _shield_hit_flash - delta / 0.45)
 		_sync_hull_shield_overlay()
 	if _dying:
+		if _superlaser_dying:
+			_superlaser_t += delta
+			_superlaser_cascade_cd -= delta
+			var prog: float = clampf(_superlaser_t / _superlaser_dur, 0.0, 1.0)
+			# Ship shudders, pitches & rolls violently apart as core breach cascades bow-to-stern
+			var accel_k: float = 0.65 + prog * 1.65
+			rotation += _superlaser_spin_vel * accel_k * delta
+			position += _superlaser_drift_vel * (0.70 + prog * 0.80) * delta
+			if _superlaser_cascade_cd <= 0.0 and _superlaser_t < 2.15:
+				_superlaser_cascade_cd = randf_range(0.14, 0.22)
+				_spawn_superlaser_hull_explosion(_superlaser_cascade_step)
+				_superlaser_cascade_step += 1
+			if not _superlaser_breakup_done and _superlaser_t >= 1.55:
+				_superlaser_breakup_done = true
+				var ctr_b: Vector3 = get_hull_world_center()
+				if _superlaser_cloud != null and is_instance_valid(_superlaser_cloud) and _superlaser_cloud.has_method("spawn_breakup_debris"):
+					var h_xf_b: Transform3D = _hull_root.global_transform if (_hull_root != null and is_instance_valid(_hull_root) and _hull_root.is_inside_tree()) else global_transform
+					_superlaser_cloud.call("spawn_breakup_debris", ctr_b, h_xf_b, _hull_local_aabb, _extent, _superlaser_drift_vel)
+				if _vfx != null:
+					var final_s: float = clampf(_extent * 0.032, 8.8, 18.5)
+					_vfx.spawn_explosion(ctr_b, final_s, Color(1.0, 0.86, 0.42), true)
+					_vfx.spawn_explosion(ctr_b + Vector3(0.0, _extent * 0.04, 0.0), final_s * 0.82, Color(0.28, 1.0, 0.54), false)
+				FlightAudio.play_sfx_3d(ctr_b, "exp_capital", 2.0, 5600.0)
+			if _superlaser_t >= 1.65 and _hull_root != null and is_instance_valid(_hull_root):
+				var collapse_u: float = clampf((_superlaser_t - 1.65) / maxf(0.1, _superlaser_dur - 1.65), 0.0, 1.0)
+				var s_rem: float = maxf(0.01, 1.0 - collapse_u * collapse_u)
+				_hull_root.scale = Vector3.ONE * s_rem
+			if _superlaser_t >= _superlaser_dur:
+				alive = false
+				visible = false
+				_superlaser_dying = false
+				CollisionBaker.set_colliders_enabled(self, false)
+				superlaser_annihilated.emit(self)
+				if auto_free_on_superlaser:
+					queue_free()
+			return
 		if scripted_cinema:
 			return
 		_death_t += delta
@@ -1871,3 +2059,195 @@ class _CapitalSubsystem extends Node3D:
 			_smoke_nodes[si].scale = Vector3.ONE * sc * lerpf(1.20, 3.10, ph)
 			_smoke_mats[si].set_shader_parameter("opacity", sin(ph * PI) * 0.76)
 			_smoke_mats[si].set_shader_parameter("ember_amt", pow(1.0 - ph, 1.55) * 0.68)
+
+
+class _SuperlaserDebrisCloud extends Node3D:
+	const DEBRIS_GLBS: Array[String] = [
+		"res://assets/og/tdebris01.glb",
+		"res://assets/og/tdebris02.glb",
+		"res://assets/og/tdebris03.glb",
+		"res://assets/og/debris05.glb",
+		"res://assets/og/debris06.glb",
+		"res://assets/og/debris07.glb",
+		"res://assets/og/debris08.glb",
+	]
+	var _vfx: SpaceVFX = null
+	var _t: float = 0.0
+	var _max_life: float = 14.5
+	var _extent: float = 400.0
+	var _flash_node: MeshInstance3D = null
+	var _flash_mat: ShaderMaterial = null
+	var _ring_nodes: Array[MeshInstance3D] = []
+	var _ring_mats: Array[ShaderMaterial] = []
+	var _light: OmniLight3D = null
+	var _debris_chunks: Array[Dictionary] = []
+	var _afterburn_cd: float = 0.45
+
+	func setup_impact_flash(center_w: Vector3, ext: float, beam_dir: Vector3, p_vfx: SpaceVFX) -> void:
+		SquadronCapital._ensure_breach_resources()
+		position = center_w
+		_extent = maxf(120.0, ext)
+		_vfx = p_vfx
+		_t = 0.0
+
+		# 1. Blinding emerald-to-white core breach flash sphere (32x16 smooth sphere)
+		_flash_mat = ShaderMaterial.new()
+		_flash_mat.shader = SquadronCapital._superlaser_ring_shader
+		_flash_mat.set_shader_parameter("mode", 1.0)
+		_flash_mat.set_shader_parameter("outer_col", Color(0.18, 1.0, 0.48))
+		_flash_mat.set_shader_parameter("core_col", Color(1.0, 1.0, 0.96))
+		_flash_mat.set_shader_parameter("progress", 0.0)
+		_flash_mat.set_shader_parameter("gain", 6.8)
+		_flash_node = MeshInstance3D.new()
+		_flash_node.name = "SuperlaserCoreFlash"
+		var sph := SphereMesh.new()
+		sph.radius = 1.0
+		sph.height = 2.0
+		sph.radial_segments = 32
+		sph.rings = 16
+		_flash_node.mesh = sph
+		_flash_node.scale = Vector3.ONE * (_extent * 0.14)
+		_flash_node.material_override = _flash_mat
+		_flash_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(_flash_node)
+
+		# 2. Dual-axis expanding plasma shockwave rings (beam-orthogonal emerald + equatorial fire-emerald)
+		var ring_cols: Array = [
+			[Color(0.16, 1.0, 0.46), Color(0.96, 1.0, 0.96), 5.8],
+			[Color(1.0, 0.62, 0.18), Color(0.92, 1.0, 0.88), 4.6],
+		]
+		var bd: Vector3 = beam_dir.normalized() if beam_dir.length_squared() > 0.01 else Vector3(0.3, -0.2, 0.9).normalized()
+		var ref_u: Vector3 = Vector3.UP if absf(bd.y) < 0.92 else Vector3.RIGHT
+		var rx: Vector3 = ref_u.cross(bd).normalized()
+		var rz: Vector3 = bd.cross(rx).normalized()
+		var ring_bases: Array[Basis] = [
+			Basis(rx, bd, rz),
+			Basis.from_euler(Vector3(0.28, 0.45, -0.22)),
+		]
+		for ri in range(2):
+			var rc: Array = ring_cols[ri] as Array
+			var rmat := ShaderMaterial.new()
+			rmat.shader = SquadronCapital._superlaser_ring_shader
+			rmat.set_shader_parameter("mode", 0.0)
+			rmat.set_shader_parameter("outer_col", rc[0])
+			rmat.set_shader_parameter("core_col", rc[1])
+			rmat.set_shader_parameter("progress", 0.0)
+			rmat.set_shader_parameter("gain", float(rc[2]))
+			var rmi := MeshInstance3D.new()
+			rmi.name = "SuperlaserShockRing_%d" % ri
+			rmi.mesh = SquadronCapital._shared_ring_disc_mesh
+			rmi.basis = ring_bases[ri]
+			rmi.scale = Vector3.ONE * (_extent * 0.22)
+			rmi.material_override = rmat
+			rmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(rmi)
+			_ring_nodes.append(rmi)
+			_ring_mats.append(rmat)
+
+		# 3. Blinding emerald-white OmniLight illuminating surrounding ships during core breach
+		_light = OmniLight3D.new()
+		_light.light_color = Color(0.42, 1.0, 0.68)
+		_light.light_energy = 42.0
+		_light.omni_range = _extent * 3.8
+		_light.light_volumetric_fog_energy = 0.0
+		_light.shadow_enabled = false
+		add_child(_light)
+
+	func spawn_breakup_debris(center_w: Vector3, hull_xf: Transform3D, hull_aabb: AABB, ext: float, base_drift: Vector3) -> void:
+		var avail: Array[String] = []
+		for gp in DEBRIS_GLBS:
+			if ResourceLoader.exists(gp):
+				avail.append(gp)
+		if avail.is_empty():
+			return
+		var sz_l: Vector3 = hull_aabb.size if hull_aabb.size.length_squared() > 1.0 else Vector3(ext * 0.36, ext * 0.22, ext * 0.90)
+		var ctr_l: Vector3 = hull_aabb.get_center() if hull_aabb.size.length_squared() > 1.0 else Vector3.ZERO
+		var count: int = 5 if SquadronState.is_mobile_mode() else 8
+		for ci in range(count):
+			var gp: String = avail[ci % avail.size()]
+			var chunk_ext: float = ext * randf_range(0.14, 0.26)
+			var piece: Node3D = ShipCatalog.instantiate_glb(gp, chunk_ext, randf() * 360.0, false)
+			CinemaFX._disable_shadow_recursive(piece)
+			var frac: float = (float(ci) / maxf(1.0, float(count - 1))) - 0.5
+			var loc_off := Vector3(
+				randf_range(-sz_l.x * 0.30, sz_l.x * 0.30),
+				randf_range(-sz_l.y * 0.28, sz_l.y * 0.28),
+				frac * sz_l.z * 0.78
+			)
+			var wp: Vector3 = hull_xf * (ctr_l + loc_off)
+			var rel_p: Vector3 = wp - position
+			piece.position = rel_p
+			add_child(piece)
+			var out_dir: Vector3 = (wp - center_w).normalized()
+			if out_dir.length_squared() < 0.01:
+				out_dir = Vector3(randf_range(-1.0, 1.0), randf_range(-0.6, 0.8), randf_range(-1.0, 1.0)).normalized()
+			var vel: Vector3 = base_drift * 0.75 + out_dir * randf_range(ext * 0.08, ext * 0.22) + Vector3(randf_range(-12.0, 12.0), randf_range(-16.0, 10.0), randf_range(-12.0, 12.0))
+			var spin := Vector3(randf_range(-0.65, 0.65), randf_range(-0.75, 0.75), randf_range(-0.65, 0.65))
+			_debris_chunks.append({
+				"node": piece,
+				"vel": vel,
+				"spin": spin,
+				"base_scale": piece.scale,
+			})
+		# Re-ignite a fiery amber secondary shockwave pulse right as the hull shatters!
+		if _ring_mats.size() >= 2:
+			_ring_mats[1].set_shader_parameter("outer_col", Color(1.0, 0.54, 0.12))
+			_ring_mats[1].set_shader_parameter("core_col", Color(1.0, 0.96, 0.78))
+			_ring_mats[1].set_shader_parameter("gain", 6.2)
+
+	func _process(delta: float) -> void:
+		_t += delta
+		# Animate blinding emerald-to-white core flash (0.0 .. 1.9s)
+		if _flash_node != null and is_instance_valid(_flash_node) and _flash_mat != null:
+			var fu: float = clampf(_t / 1.90, 0.0, 1.0)
+			if fu >= 1.0:
+				_flash_node.visible = false
+			else:
+				var f_rad: float = lerpf(_extent * 0.14, _extent * 0.82, 1.0 - pow(1.0 - fu, 2.4))
+				_flash_node.scale = Vector3.ONE * f_rad
+				_flash_mat.set_shader_parameter("progress", fu)
+
+		# Animate dual-axis expanding plasma shockwave rings (0.0 .. 2.35s)
+		for ri in range(_ring_nodes.size()):
+			var rn: MeshInstance3D = _ring_nodes[ri]
+			var rm: ShaderMaterial = _ring_mats[ri]
+			var delay: float = 0.0 if ri == 0 else 0.22
+			var ru: float = clampf((_t - delay) / 2.10, 0.0, 1.0)
+			if _t < delay or ru >= 1.0:
+				rn.visible = false
+			else:
+				rn.visible = true
+				var r_scale: float = lerpf(_extent * 0.22, _extent * 2.45, pow(ru, 0.72))
+				rn.scale = Vector3.ONE * r_scale
+				rm.set_shader_parameter("progress", ru)
+
+		if _light != null and is_instance_valid(_light):
+			var lu: float = clampf(1.0 - _t / 2.25, 0.0, 1.0)
+			_light.light_energy = 42.0 * lu * lu
+			_light.visible = lu > 0.01
+
+		# Tumble flaming debris chunks outward & emit lingering fireballs in the wreck field
+		if not _debris_chunks.is_empty():
+			var fade_k: float = clampf((_max_life - _t) / 2.5, 0.0, 1.0)
+			for dc in _debris_chunks:
+				var dn: Node3D = dc["node"] as Node3D
+				if dn == null or not is_instance_valid(dn):
+					continue
+				dn.position += (dc["vel"] as Vector3) * delta
+				var sp: Vector3 = dc["spin"] as Vector3
+				dn.rotate_x(sp.x * delta)
+				dn.rotate_y(sp.y * delta)
+				dn.rotate_z(sp.z * delta)
+				if fade_k < 0.99:
+					dn.scale = (dc["base_scale"] as Vector3) * maxf(0.01, fade_k)
+			if _t < 7.8 and _vfx != null:
+				_afterburn_cd -= delta
+				if _afterburn_cd <= 0.0:
+					_afterburn_cd = randf_range(0.55, 1.15)
+					var pick: Dictionary = _debris_chunks[randi() % _debris_chunks.size()]
+					var pn: Node3D = pick["node"] as Node3D
+					if pn != null and is_instance_valid(pn):
+						_vfx.spawn_explosion(pn.global_position, clampf(_extent * 0.011, 2.8, 6.2), Color(1.0, 0.46, 0.12), false)
+
+		if _t >= _max_life:
+			queue_free()

@@ -20,7 +20,7 @@ func get_realworld_terrain() -> Node3D:
 
 const MUSTAFAR_LAVA_SHADER := """
 shader_type spatial;
-render_mode cull_back, specular_schlick_ggx;
+render_mode cull_back, diffuse_burley, specular_schlick_ggx;
 
 uniform float time_scale = 0.065;
 varying vec3 v_wpos;
@@ -35,10 +35,11 @@ float h21(vec2 p) {
 	return fract(p.x * p.y);
 }
 
+// Quintic C2 value noise eliminates polygonal grid kinks on foreground lava flow
 float n2(vec2 p) {
 	vec2 i = floor(p);
 	vec2 f = fract(p);
-	f = f * f * (3.0 - 2.0 * f);
+	f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
 	return mix(
 		mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x),
 		mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x),
@@ -46,42 +47,80 @@ float n2(vec2 p) {
 	);
 }
 
-float fbm(vec2 p) {
+// Analytically band-limited FBM: each octave smoothly converges to its mean (0.5)
+// before its feature wavelength falls below the pixel footprint (ZERO lava shimmer!)
+float fbm_aa(vec2 p, float px_p, int octaves) {
 	float v = 0.0;
 	float a = 0.5;
+	float w_sum = 0.0;
+	float freq = 1.0;
 	mat2 r = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8));
 	for (int i = 0; i < 5; i++) {
-		v += a * n2(p);
+		if (i >= octaves) {
+			break;
+		}
+		float band = 1.0 - smoothstep(0.14, 0.48, px_p * freq);
+		float s_val = (band > 0.005) ? mix(0.5, n2(p), band) : 0.5;
+		v += a * s_val;
+		w_sum += a;
 		p = r * p * 2.04 + vec2(1.7, -1.1);
+		freq *= 2.04;
 		a *= 0.5;
 	}
-	return v;
+	return v / max(0.0001, w_sum);
 }
 
 void fragment() {
-	// Episode III Mustafar molten river: flowing incandescent magma with drifting dark cooling basalt rafts
+	// Episode III Mustafar molten river: band-limited incandescent magma & drifting cooling basalt rafts
 	vec2 wp = v_wpos.xz * 0.0052;
+	float cam_d = length(CAMERA_POSITION_WORLD - v_wpos);
+	vec3 view_dir_w = (CAMERA_POSITION_WORLD - v_wpos) / max(0.001, cam_d);
+	float ndv = clamp(abs(dot(vec3(0.0, 1.0, 0.0), view_dir_w)), 0.0, 1.0);
+	float graze_aa = pow(1.0 - ndv, 2.0);
+	float dist_aa = smoothstep(140.0, 1200.0, cam_d);
+	float px_wp = max(max(length(dFdx(wp)), length(dFdy(wp))), cam_d * 0.0052 * 0.0014);
+
 	vec2 flow = vec2(TIME * time_scale * 0.16, TIME * time_scale * 0.58);
-	vec2 warp = vec2(fbm(wp * 1.4 + flow * 0.65), fbm(wp * 1.4 + vec2(5.2, 1.3) - flow * 0.48));
-	float f1 = fbm(wp * 1.9 + warp * 1.15 + flow);
-	float f2 = fbm(wp * 4.6 - warp * 0.72 + flow * 1.45);
-	float ridge = 1.0 - abs((f1 * 0.64 + f2 * 0.36) * 2.0 - 1.0);
-	// Cooling crust rafts occupy ~42%, fiery flowing lava & incandescent fissures ~58%
-	float molten = smoothstep(0.50, 0.86, ridge);
-	float white_vein = smoothstep(0.84, 0.97, ridge);
-	float crust_crack = smoothstep(0.28, 0.52, ridge) * 0.34;
-	float rock_tex = fbm(wp * 14.0 + warp * 0.35);
+	vec2 warp = vec2(
+		fbm_aa(wp * 1.4 + flow * 0.65, px_wp * 1.4, 4),
+		fbm_aa(wp * 1.4 + vec2(5.2, 1.3) - flow * 0.48, px_wp * 1.4, 4)
+	);
+	float f1 = fbm_aa(wp * 1.9 + warp * 1.15 + flow, px_wp * 1.9, 5);
+	float f2 = fbm_aa(wp * 4.6 - warp * 0.72 + flow * 1.45, px_wp * 4.6, 5);
+	float f_mix = f1 * 0.64 + f2 * 0.36;
+	// Smooth rounded ridge normalized strictly to [0, 1] so incandescent magma contrast stays vivid!
+	float s = f_mix * 2.0 - 1.0;
+	float ridge_soft = mix(0.012, 0.065, max(dist_aa, graze_aa * 0.65));
+	float r_peak = 1.0 - sqrt(ridge_soft);
+	float r_trough = 1.0 - sqrt(1.0 + ridge_soft);
+	float ridge = clamp((1.0 - sqrt(s * s + ridge_soft) - r_trough) / max(0.001, r_peak - r_trough), 0.0, 1.0);
+	float r_fw = clamp(fwidth(ridge) * 1.45 + dist_aa * 0.14, 0.0, 0.24);
+
+	// Distance-filtered cooling basalt rafts vs blazing incandescent magma & golden-white veins
+	float molten = smoothstep(0.50 - r_fw * 0.45, 0.85 + r_fw * 0.45, ridge);
+	float vein_sharp = smoothstep(0.83 - r_fw * 0.55, 0.96 + r_fw * 0.55, ridge);
+	float white_vein = mix(vein_sharp, molten * 0.42, smoothstep(380.0, 1850.0, cam_d));
+	float crust_crack = smoothstep(0.28 - r_fw * 0.35, 0.52 + r_fw * 0.35, ridge) * 0.34;
+	float rock_tex = fbm_aa(wp * 14.0 + warp * 0.35, px_wp * 14.0, 3);
+
 	vec3 crust = vec3(0.025, 0.018, 0.016) + vec3(0.042, 0.020, 0.014) * rock_tex;
 	vec3 magma_deep = vec3(0.62, 0.055, 0.005);
-	vec3 magma_mid = vec3(0.96, 0.26, 0.018);
-	vec3 magma_hot = vec3(1.0, 0.68, 0.14);
+	vec3 magma_mid = vec3(0.98, 0.28, 0.018);
+	vec3 magma_hot = vec3(1.0, 0.72, 0.16);
 	vec3 lava_col = mix(magma_deep, magma_mid, molten);
 	lava_col = mix(lava_col, magma_hot, white_vein);
-	float e_mul = crust_crack * 0.34 + molten * 1.12 + white_vein * 0.95;
-	ALBEDO = mix(crust, vec3(0.14, 0.026, 0.008), molten * 0.65);
-	ROUGHNESS = mix(0.92, 0.36, molten);
-	METALLIC = 0.14;
-	EMISSION = lava_col * e_mul;
+	float e_mul = crust_crack * 0.34 + molten * 1.16 + white_vein * 1.05;
+
+	// Match Mustafar caldera volcanic aerial haze at far distance
+	float aerial = pow(smoothstep(950.0, 6200.0, cam_d), 1.45) * 0.44;
+	vec3 haze_tint = vec3(0.42, 0.14, 0.045) * 0.38;
+	vec3 base_alb = mix(crust, vec3(0.14, 0.026, 0.008), molten * 0.65);
+
+	ALBEDO = mix(base_alb, haze_tint, aerial);
+	ROUGHNESS = clamp(mix(0.92, 0.52, molten) + dist_aa * 0.22 + graze_aa * 0.20 + aerial * 0.12, 0.48, 0.97);
+	METALLIC = 0.04 * (1.0 - dist_aa * 0.6);
+	SPECULAR = mix(0.26, 0.10, max(dist_aa, graze_aa));
+	EMISSION = lava_col * e_mul * (1.0 - aerial * 0.55);
 }
 """
 
@@ -2167,6 +2206,7 @@ func _build_mustafar(surface_root: Node3D, vfx: SpaceVFX, perch_ctrl: VulturePer
 			var hty: float = _sample_mustafar_caldera_y(hp.x, hp.y)
 			var hcy := hty - 0.10 * hext - (hcaabb.position.y if hcaabb.size.length_squared() > 0.01 else -hext * 0.45)
 			hcrag.position = Vector3(hp.x, hcy, hp.y)
+			_apply_aniso_recursive(hcrag)
 			CinemaFX._disable_shadow_recursive(hcrag)
 			surface_root.add_child(hcrag)
 			CollisionBaker.attach_mesh_colliders(hcrag, 2, false, 3.0)
@@ -2179,6 +2219,7 @@ func _build_mustafar(surface_root: Node3D, vfx: SpaceVFX, perch_ctrl: VulturePer
 		var mty: float = _sample_mustafar_caldera_y(mine_xz.x, mine_xz.y)
 		var mine_y := mty - 3.5 - (maabb.position.y if maabb.size.length_squared() > 0.01 else 0.0)
 		mine.position = Vector3(mine_xz.x, mine_y, mine_xz.y)
+		_apply_aniso_recursive(mine)
 		surface_root.add_child(mine)
 		CollisionBaker.attach_mesh_colliders(mine, 2, false, 2.5)
 
@@ -2190,6 +2231,7 @@ func _build_mustafar(surface_root: Node3D, vfx: SpaceVFX, perch_ctrl: VulturePer
 		var vaabb := ShipCatalog._calc_aabb(vcastle)
 		var vty: float = _sample_mustafar_caldera_y(vader_xz.x, vader_xz.y)
 		vcastle.position = Vector3(vader_xz.x, vty - 4.0 - (vaabb.position.y if vaabb.size.length_squared() > 0.01 else 0.0), vader_xz.y)
+		_apply_aniso_recursive(vcastle)
 		surface_root.add_child(vcastle)
 		CollisionBaker.attach_mesh_colliders(vcastle, 2, false, 3.0)
 		var v_glow := OmniLight3D.new()
@@ -2217,6 +2259,7 @@ func _build_mustafar(surface_root: Node3D, vfx: SpaceVFX, perch_ctrl: VulturePer
 			var m_aabb := ShipCatalog._calc_aabb(march)
 			var m_gy: float = maxf(-136.0, _sample_mustafar_caldera_y(mxz.x, mxz.y))
 			march.position = Vector3(mxz.x, m_gy - 4.5 - (m_aabb.position.y if m_aabb.size.length_squared() > 0.01 else 0.0), mxz.y)
+			_apply_aniso_recursive(march)
 			surface_root.add_child(march)
 			CollisionBaker.attach_mesh_colliders(march, 2, false, 3.0)
 

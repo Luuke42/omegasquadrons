@@ -312,11 +312,12 @@ uniform vec3 core_col : source_color = vec3(1.0, 0.99, 0.96);
 uniform float gain = 4.6;
 uniform float core_scale = 8.4;
 uniform float sheath_scale = 3.6;
+uniform float expand_scale = 1.0;
 
 void vertex() {
 	vec3 world_v = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	float cam_d = length(world_v - CAMERA_POSITION_WORLD);
-	float min_expand = clamp(cam_d * 0.0018, 0.0, 1.6);
+	float min_expand = clamp(cam_d * 0.0018 * expand_scale, 0.0, 1.6 * expand_scale);
 	float xy_len = length(VERTEX.xy);
 	if (xy_len > 0.0001) {
 		vec2 rad_dir = VERTEX.xy / xy_len;
@@ -599,12 +600,16 @@ var _torp_orb_shader: Shader
 var _torp_plume_shader: Shader
 var _bolt_mat_cache: Dictionary = {}
 var _bolt_core_mat_cache: Dictionary = {}
+var _bolt_player_mat_cache: Dictionary = {}
+var _bolt_player_core_mat_cache: Dictionary = {}
 var _muzzle_mat_cache: Dictionary = {}
 var _torp_orb_cache: Dictionary = {}
 var _torp_plume_cache: Dictionary = {}
 var _torp_trail_mat: StandardMaterial3D
 var _bolt_outer_mesh: ArrayMesh
 var _bolt_core_mesh: ArrayMesh
+var _bolt_player_outer_mesh: ArrayMesh
+var _bolt_player_core_mesh: ArrayMesh
 var _muzzle_sphere_mesh: SphereMesh
 var _muzzle_ray_mesh: QuadMesh
 var _torp_inner_mesh: SphereMesh
@@ -709,31 +714,42 @@ func _build_torn_shard_mesh() -> ArrayMesh:
 	st.generate_normals()
 	return st.commit()
 
-func _build_crossed_bolt_mesh(bolt_len: float, bolt_w: float, z_start: float = 0.0) -> ArrayMesh:
+func _build_crossed_bolt_mesh(bolt_len: float, bolt_w: float, z_start: float = 0.0, tapered: bool = false) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var hw := bolt_w * 0.5
-	var z_end := z_start - bolt_len
+	var z_stops: PackedFloat32Array = PackedFloat32Array([0.0, 0.12, 0.86, 1.0]) if tapered else PackedFloat32Array([0.0, 1.0])
+	var w_stops: PackedFloat32Array = PackedFloat32Array([0.24, 1.0, 0.86, 0.18]) if tapered else PackedFloat32Array([1.0, 1.0])
 	for deg in [0.0, 60.0, 120.0]:
 		var ang := deg_to_rad(deg)
-		var rx := cos(ang) * hw
-		var ry := sin(ang) * hw
-		var p00 := Vector3(-rx, -ry, z_start)
-		var p10 := Vector3(rx, ry, z_start)
-		var p01 := Vector3(-rx, -ry, z_end)
-		var p11 := Vector3(rx, ry, z_end)
-		var n := Vector3(-sin(ang), cos(ang), 0.0)
-		st.set_normal(n); st.set_uv(Vector2(0.0, 0.0)); st.add_vertex(p00)
-		st.set_normal(n); st.set_uv(Vector2(1.0, 0.0)); st.add_vertex(p10)
-		st.set_normal(n); st.set_uv(Vector2(1.0, 1.0)); st.add_vertex(p11)
-		st.set_normal(n); st.set_uv(Vector2(0.0, 0.0)); st.add_vertex(p00)
-		st.set_normal(n); st.set_uv(Vector2(1.0, 1.0)); st.add_vertex(p11)
-		st.set_normal(n); st.set_uv(Vector2(0.0, 1.0)); st.add_vertex(p01)
+		var cx := cos(ang)
+		var sy := sin(ang)
+		var n := Vector3(-sy, cx, 0.0)
+		for si in range(z_stops.size() - 1):
+			var u0: float = z_stops[si]
+			var u1: float = z_stops[si + 1]
+			var hw0: float = hw * w_stops[si]
+			var hw1: float = hw * w_stops[si + 1]
+			var z0: float = z_start - bolt_len * u0
+			var z1: float = z_start - bolt_len * u1
+			var p00 := Vector3(-cx * hw0, -sy * hw0, z0)
+			var p10 := Vector3(cx * hw0, sy * hw0, z0)
+			var p01 := Vector3(-cx * hw1, -sy * hw1, z1)
+			var p11 := Vector3(cx * hw1, sy * hw1, z1)
+			st.set_normal(n); st.set_uv(Vector2(0.0, u0)); st.add_vertex(p00)
+			st.set_normal(n); st.set_uv(Vector2(1.0, u0)); st.add_vertex(p10)
+			st.set_normal(n); st.set_uv(Vector2(1.0, u1)); st.add_vertex(p11)
+			st.set_normal(n); st.set_uv(Vector2(0.0, u0)); st.add_vertex(p00)
+			st.set_normal(n); st.set_uv(Vector2(1.0, u1)); st.add_vertex(p11)
+			st.set_normal(n); st.set_uv(Vector2(0.0, u1)); st.add_vertex(p01)
 	return st.commit()
 
 func _ready() -> void:
-	_bolt_outer_mesh = _build_crossed_bolt_mesh(36.0, 1.89, 0.0)
-	_bolt_core_mesh = _build_crossed_bolt_mesh(34.0, 0.68, -1.0)
+	_bolt_outer_mesh = _build_crossed_bolt_mesh(36.0, 1.89, 0.0, false)
+	_bolt_core_mesh = _build_crossed_bolt_mesh(34.0, 0.68, -1.0, false)
+	# Sleek Episode IV / Squadrons razor-sharp player blaster bolt (~45-47% slimmer + tapered lance tips)
+	_bolt_player_outer_mesh = _build_crossed_bolt_mesh(36.0, 1.04, 0.0, true)
+	_bolt_player_core_mesh = _build_crossed_bolt_mesh(34.6, 0.36, -0.7, true)
 	_muzzle_sphere_mesh = SphereMesh.new()
 	_muzzle_sphere_mesh.radius = 0.42
 	_muzzle_sphere_mesh.height = 0.84
@@ -1073,8 +1089,31 @@ func spawn_shield_ripple(pos: Vector3, normal: Vector3, radius: float, col: Colo
 func _col_key(col: Color) -> String:
 	return "%d_%d_%d" % [int(roundf(col.r * 20.0)), int(roundf(col.g * 20.0)), int(roundf(col.b * 20.0))]
 
-func _get_bolt_mats(col: Color) -> Array[ShaderMaterial]:
+func _get_bolt_mats(col: Color, is_player: bool = false) -> Array[ShaderMaterial]:
 	var key := _col_key(col)
+	if is_player:
+		if not _bolt_player_mat_cache.has(key):
+			var pom := ShaderMaterial.new()
+			pom.shader = _bolt_shader
+			pom.set_shader_parameter("bolt_col", col)
+			pom.set_shader_parameter("core_col", col.lerp(Color(1.0, 0.99, 0.96), 0.84))
+			pom.set_shader_parameter("gain", 5.5)
+			pom.set_shader_parameter("core_scale", 10.8)
+			pom.set_shader_parameter("sheath_scale", 5.2)
+			pom.set_shader_parameter("expand_scale", 0.48)
+			_bolt_player_mat_cache[key] = pom
+
+			var pcm := ShaderMaterial.new()
+			pcm.shader = _bolt_shader
+			pcm.set_shader_parameter("bolt_col", col.lerp(Color(1.0, 0.98, 0.94), 0.88))
+			pcm.set_shader_parameter("core_col", Color(1.0, 1.0, 0.99))
+			pcm.set_shader_parameter("gain", 8.4)
+			pcm.set_shader_parameter("core_scale", 14.6)
+			pcm.set_shader_parameter("sheath_scale", 7.4)
+			pcm.set_shader_parameter("expand_scale", 0.42)
+			_bolt_player_core_mat_cache[key] = pcm
+		return [_bolt_player_mat_cache[key] as ShaderMaterial, _bolt_player_core_mat_cache[key] as ShaderMaterial]
+
 	if not _bolt_mat_cache.has(key):
 		var om := ShaderMaterial.new()
 		om.shader = _bolt_shader
@@ -1083,6 +1122,7 @@ func _get_bolt_mats(col: Color) -> Array[ShaderMaterial]:
 		om.set_shader_parameter("gain", 4.6)
 		om.set_shader_parameter("core_scale", 8.2)
 		om.set_shader_parameter("sheath_scale", 3.6)
+		om.set_shader_parameter("expand_scale", 1.0)
 		_bolt_mat_cache[key] = om
 
 		var cm := ShaderMaterial.new()
@@ -1092,6 +1132,7 @@ func _get_bolt_mats(col: Color) -> Array[ShaderMaterial]:
 		cm.set_shader_parameter("gain", 6.8)
 		cm.set_shader_parameter("core_scale", 11.2)
 		cm.set_shader_parameter("sheath_scale", 5.0)
+		cm.set_shader_parameter("expand_scale", 1.0)
 		_bolt_core_mat_cache[key] = cm
 	return [_bolt_mat_cache[key] as ShaderMaterial, _bolt_core_mat_cache[key] as ShaderMaterial]
 
@@ -1113,10 +1154,12 @@ func fire_bolt(origin: Vector3, dir: Vector3, speed: float, col: Color, length_m
 	var holder := Node3D.new()
 	holder.look_at_from_position(origin, origin + n_dir, ref_up)
 
-	var mats := _get_bolt_mats(col)
+	var mats := _get_bolt_mats(col, is_player)
+	var use_outer_mesh: ArrayMesh = _bolt_player_outer_mesh if (is_player and _bolt_player_outer_mesh != null) else _bolt_outer_mesh
+	var use_core_mesh: ArrayMesh = _bolt_player_core_mesh if (is_player and _bolt_player_core_mesh != null) else _bolt_core_mesh
 
 	var outer := MeshInstance3D.new()
-	outer.mesh = _bolt_outer_mesh
+	outer.mesh = use_outer_mesh
 	outer.rotation_degrees = Vector3.ZERO
 	outer.scale = Vector3(width_mul, width_mul, length_mul)
 	outer.position = Vector3.ZERO
@@ -1125,7 +1168,7 @@ func fire_bolt(origin: Vector3, dir: Vector3, speed: float, col: Color, length_m
 	holder.add_child(outer)
 
 	var core := MeshInstance3D.new()
-	core.mesh = _bolt_core_mesh
+	core.mesh = use_core_mesh
 	core.rotation_degrees = Vector3.ZERO
 	core.scale = Vector3(width_mul, width_mul, length_mul)
 	core.position = Vector3.ZERO
@@ -1353,7 +1396,9 @@ func _ensure_3d_explosion_resources() -> void:
 
 func spawn_explosion(pos: Vector3, scale_val: float = 1.0, col: Color = Color(1.0, 0.56, 0.14), with_sound: bool = false) -> void:
 	if with_sound:
-		FlightAudio.play_sfx("exp_capital" if scale_val >= 4.0 else "exp_fighter", -11.5)
+		var is_big_exp: bool = scale_val >= 4.0
+		var size_gain_db: float = -3.5 if scale_val < 1.2 else (0.0 if is_big_exp else clampf((scale_val - 1.5) * 0.65, -2.5, 1.0))
+		FlightAudio.play_explosion(is_big_exp, pos, size_gain_db)
 	_ensure_3d_explosion_resources()
 	var is_mob: bool = SquadronState.is_mobile_mode()
 	var max_exp: int = MAX_EXPLOSIONS_MOBILE if is_mob else MAX_EXPLOSIONS_DESKTOP
@@ -1570,10 +1615,7 @@ func spawn_fighter_kill_explosion(pos: Vector3, ship_extent: float = 10.0, col: 
 	# Unmistakable high-visibility 3D starfighter kill detonation: punchy fireball + shockwave + crisp kill boom!
 	var main_s: float = clampf(ship_extent * 0.34, 3.2, 5.4)
 	spawn_explosion(pos, main_s, col, false)
-	if by_player:
-		FlightAudio.play_sfx("exp_fighter", -6.2)
-	else:
-		FlightAudio.play_sfx_3d(pos, "exp_fighter", -5.0, 1100.0)
+	FlightAudio.play_explosion(false, pos, 1.5 if by_player else -0.5)
 	# Crisp offset secondary fuel-tank rupture pop so kills read unmistakably at 300-900m range
 	if not SquadronState.is_mobile_mode():
 		var off := Vector3(randf_range(-3.5, 3.5), randf_range(-2.2, 3.2), randf_range(-3.5, 3.5))
@@ -1658,10 +1700,13 @@ func _detonate_seismic(sc: Dictionary) -> void:
 	(sc["ring"] as MeshInstance3D).visible = true
 	(sc["core"] as MeshInstance3D).visible = true
 	var root: Node3D = sc["node"]
-	FlightAudio.play_sfx("seismic_drop", -1.5)
+	var blast_pos := root.global_position
+	if FlightAudio.get("_audio_3d_root") != null:
+		FlightAudio.play_sfx_3d(blast_pos, "seismic_drop", -6.5, 2400.0)
+	else:
+		FlightAudio.play_sfx("seismic_drop", -7.5)
 	var fac: String = str(sc["faction"])
 	var is_p: bool = bool(sc["is_player"])
-	var blast_pos := root.global_position
 	seismic_charge_detonated.emit(blast_pos, 260.0)
 	for t in _targets:
 		if not is_instance_valid(t) or not t.has_method("apply_hit"):
