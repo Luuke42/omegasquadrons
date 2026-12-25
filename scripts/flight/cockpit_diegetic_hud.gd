@@ -1094,21 +1094,38 @@ func update_telemetry(
 	_alt_text = alt_text
 	_buzz_count = maxi(0, buzz_count)
 
-	if cds.size() >= 3:
+	var bst_e: float = 1.0
+	var bst_min: float = 0.25
+	var drf_act: bool = false
+	if player != null and is_instance_valid(player):
+		if player.has_method("get_boost_energy"):
+			bst_e = clampf(float(player.call("get_boost_energy")), 0.0, 1.0)
+		if player.has_method("get_boost_min_ignite"):
+			bst_min = clampf(float(player.call("get_boost_min_ignite")), 0.05, 0.8)
+		if player.has_method("is_drift_active"):
+			drf_act = bool(player.call("is_drift_active"))
+
+	if cds.size() >= 1:
 		_cds[0] = maxf(0.0, float(cds[0]))
+	if cds.size() >= 2:
 		_cds[1] = maxf(0.0, float(cds[1]))
+	if cds.size() >= 3:
 		_cds[2] = maxf(0.0, float(cds[2]))
+
 	if ability_specs.size() == 3:
 		_ability_specs = ability_specs
+	elif ability_specs.size() == 2:
+		var boost_spec: Dictionary = {
+			"label": "DRIFT" if drf_act else "BOOST",
+			"max_cd": 1.0,
+			"active": _boosting or drf_act,
+			"accent": Color(0.36, 0.88, 1.0),
+			"icon_kind": "boost",
+		}
+		_ability_specs = [ability_specs[0], ability_specs[1], boost_spec]
+		_cds[2] = 0.0 if (bst_e >= bst_min or _boosting or drf_act) else clampf(1.0 - bst_e, 0.0, 1.0)
 
-	_boost_f = 1.0
-	if not _boosting:
-		for si in range(3):
-			var sp_d: Dictionary = _ability_specs[si] as Dictionary
-			if str(sp_d.get("label", "")).to_upper() == "BOOST":
-				var mcd: float = maxf(0.1, float(sp_d.get("max_cd", 7.5)))
-				_boost_f = clampf(1.0 - _cds[si] / mcd, 0.0, 1.0)
-				break
+	_boost_f = bst_e
 
 	_radar_blips.clear()
 	_enemy_count = 0

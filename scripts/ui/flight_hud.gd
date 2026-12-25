@@ -784,7 +784,7 @@ func _build_pause_overlay() -> void:
 	_pause_mobile_box.add_child(_pause_mobile_ui_btn)
 
 	var hint := Label.new()
-	hint.text = "KBM: Mouse=Aim | W/S=Throttle | A/D=Roll | C=Cam | U=Link | F=Wings | L=Lights | TAB=Scores\nPAD: Tri/Y=Lights | Cir/B=FireMode | Sqr/X=Wings/Land | X/A=HUD | L3=Drift | Sel=Cam | D-Pad=Look | R3=FreeLook"
+	hint.text = "KBM: Mouse=Aim | W/S=Throttle | A/D=Roll | Shift=Boost/Drift | Q/R/E=Skills | C=Cam | U=Link | F=Wings | L=Lights\nPAD: L3=Boost/Drift | L1/R1=Skills | Tri/Y=Lights | Cir/B=FireMode | Sqr/X=Wings/Land | X/A=HUD | Sel=Cam | D-Pad=Look | R3=FreeLook"
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint.add_theme_font_size_override("font_size", 12 if is_mob_p else 10)
@@ -925,7 +925,7 @@ func _refresh_pause_labels() -> void:
 		if SquadronState.is_mobile_platform():
 			_pause_hint_lbl.text = "Left Stick=Throttle+Roll | Right Stick=Aim | Top Buttons=Fire & Skills\nConnect Bluetooth/USB Gamepad to Auto-Switch"
 		else:
-			_pause_hint_lbl.text = "KBM: Mouse=Aim | W/S=Throttle | A/D=Roll | C=Cam | U=Link | F=Wings | L=Lights | TAB=Scores\nPAD: Tri/Y=Lights | Cir/B=FireMode | Sqr/X=Wings/Land | X/A=HUD | L3=Drift | Sel=Cam | D-Pad=Look | R3=FreeLook"
+			_pause_hint_lbl.text = "KBM: Mouse=Aim | W/S=Throttle | A/D=Roll | Shift=Boost/Drift | Q/R/E=Skills | C=Cam | U=Link | F=Wings | L=Lights\nPAD: L3=Boost/Drift | L1/R1=Skills | Tri/Y=Lights | Cir/B=FireMode | Sqr/X=Wings/Land | X/A=HUD | Sel=Cam | D-Pad=Look | R3=FreeLook"
 
 func set_input_hint_mode(mode: String) -> void:
 	_input_hint_mode = mode
@@ -1596,7 +1596,7 @@ func set_vitals(hull_pct: float, shield_pct: float, cds: Array[float]) -> void:
 	_cds = cds
 
 func set_ability_specs(specs: Array) -> void:
-	if specs.size() == 3:
+	if specs.size() >= 1 and specs.size() <= 3:
 		_ability_specs = specs
 
 func set_subsystems(subs: Array) -> void:
@@ -2584,16 +2584,20 @@ class _Order42Canvas extends Control:
 			draw_rect(Rect2(w - 18.0, ky, 2.0, kf_h), Color(kc.r, kc.g, kc.b, ka), true)
 			draw_string(font, Vector2(kf_x + 6.0, ky + (14.5 if is_mob_hud else 12.5)), str(kf["text"]), HORIZONTAL_ALIGNMENT_RIGHT, int(kf_w - 14.0), 9 + mob_f, Color(kc.r, kc.g, kc.b, ka))
 
-		# 5. BOTTOM-CENTER ABILITY TILES + FIRE-LINK PILL + SHORT TACTICAL NOTICE
+		# 5. BOTTOM-CENTER ABILITY TILES (2 OR 3 DYNAMIC) + SQUADRONS BOOST/DRIFT BAR + FIRE-LINK PILL + SHORT TACTICAL NOTICE
 		var tw := 94.0 if compact else 114.0
 		var th := 26.0 if compact else 30.0
 		var tile_y := h - th - (10.0 if compact else 16.0)
-		var stride := tw + (6.0 if compact else 8.0)
+		var gap_ab := 6.0 if compact else 8.0
+		var stride := tw + gap_ab
+		var n_ab: int = clampi(hud._ability_specs.size(), 1, 3)
+		var bst_h := 15.0 if is_mob_hud else 14.0
+		var bst_y := tile_y - bst_h - 6.0
 		var has_emerg: bool = (hud._buzz_count > 0 or hud._overheated)
 		if hud._notice_t > 0.0 and not hud._notice_text.is_empty():
 			var np := clampf(hud._notice_t / 0.4, 0.0, 1.0)
 			var nh := 22.0 if is_mob_hud else 18.0
-			var ny: float = (h - ((74.0 if is_mob_hud else 68.0) if has_emerg else (48.0 if is_mob_hud else 46.0))) if hud._cockpit_mode else (tile_y - ((64.0 if is_mob_hud else 58.0) if hud._buzz_count > 0 else (44.0 if is_mob_hud else 40.0)))
+			var ny: float = (h - ((74.0 if is_mob_hud else 68.0) if has_emerg else (48.0 if is_mob_hud else 46.0))) if hud._cockpit_mode else (bst_y - ((76.0 if is_mob_hud else 70.0) if hud._buzz_count > 0 else (54.0 if is_mob_hud else 49.0)))
 			var nw := minf(380.0 if is_mob_hud else 320.0, w - 40.0)
 			draw_rect(Rect2(cx - nw * 0.5, ny, nw, nh), Color(SwUiTheme.BG_MATTE.r, SwUiTheme.BG_MATTE.g, SwUiTheme.BG_MATTE.b, 0.86 * np), true)
 			draw_rect(Rect2(cx - nw * 0.5, ny, 2.5, nh), Color(SwUiTheme.AMBER_ACCENT.r, SwUiTheme.AMBER_ACCENT.g, SwUiTheme.AMBER_ACCENT.b, 0.90 * np), true)
@@ -2603,8 +2607,8 @@ class _Order42Canvas extends Control:
 			var is_buzz_al: bool = hud._buzz_count > 0
 			var bw_pill := (346.0 if is_buzz_al else 296.0) if is_mob_hud else (306.0 if is_buzz_al else 248.0)
 			var bh_pill := (24.0 if is_buzz_al else 20.0) if is_mob_hud else (20.0 if is_buzz_al else 16.0)
-			var by_pill: float = (h - (52.0 if is_mob_hud else 50.0)) if hud._cockpit_mode else (tile_y - (46.0 if is_mob_hud else 42.0))
-			var wing_key := "[D-LEFT]" if hud._input_hint_mode.begins_with("pad") else "[F]"
+			var by_pill: float = (h - (52.0 if is_mob_hud else 50.0)) if hud._cockpit_mode else (bst_y - (56.0 if is_mob_hud else 51.0))
+			var wing_key := "[SQR]" if hud._input_hint_mode.begins_with("pad") else "[F]"
 			var alert_txt: String = ("BUZZ DROIDS (%d) - BOOST / %s WINGS / ROLL" % [hud._buzz_count, wing_key]) if is_buzz_al else "WEAPONS OVERHEATED"
 			var bg_al: Color = Color(0.18, 0.03, 0.025, 0.90) if is_buzz_al else SwUiTheme.BG_MATTE
 			draw_rect(Rect2(cx - bw_pill * 0.5, by_pill, bw_pill, bh_pill), bg_al, true)
@@ -2615,15 +2619,27 @@ class _Order42Canvas extends Control:
 			SwUiTheme.draw_crimson_glyph(self, Vector2(cx - bw_pill * 0.5 + 14.0, by_pill + bh_pill * 0.5), 5.4 if is_buzz_al else 4.8)
 			draw_string(font, Vector2(cx - bw_pill * 0.5 + 24.0, by_pill + (16.5 if is_mob_hud else 14.0)), alert_txt, HORIZONTAL_ALIGNMENT_CENTER, int(bw_pill - 28.0), (9 if is_buzz_al else 8) + mob_f, SwUiTheme.HOLO_WHITE)
 		if not hud._cockpit_mode:
-			var key_badges: Array[String] = ["L1/Q", "L+R/SHF", "R1/E"]
+			var key_badges: Array[String] = []
+			if n_ab <= 2:
+				if hud._input_hint_mode.begins_with("pad"):
+					key_badges = ["L1", "R1"]
+				elif hud._input_hint_mode == "kb2":
+					key_badges = ["KP1", "KP2"]
+				elif hud._input_hint_mode == "kbm":
+					key_badges = ["Q", "E"]
+				else:
+					key_badges = ["L1/Q", "R1/E"]
+			else:
+				if hud._input_hint_mode.begins_with("pad"):
+					key_badges = ["L1", "L+R", "R1"]
+				elif hud._input_hint_mode == "kb2":
+					key_badges = ["KP1", "KP2", "KP3"]
+				elif hud._input_hint_mode == "kbm":
+					key_badges = ["Q", "R", "E"]
+				else:
+					key_badges = ["L1/Q", "L+R/R", "R1/E"]
 			var has_fold_wings := (hud._player != null and is_instance_valid(hud._player) and hud._player.has_method("has_foldable_wings") and bool(hud._player.call("has_foldable_wings")))
 			var show_wing_icon: bool = has_fold_wings and (hud._input_hint_mode.begins_with("pad") or hud._input_hint_mode == "kb2")
-			if hud._input_hint_mode.begins_with("pad"):
-				key_badges = ["L1", "L+R", "R1"]
-			elif hud._input_hint_mode == "kb2":
-				key_badges = ["KP1", "KP2", "KP3"]
-			elif hud._input_hint_mode == "kbm":
-				key_badges = ["Q", "SHF", "E"]
 			var link_state: int = 0
 			if hud._player != null and is_instance_valid(hud._player):
 				link_state = int(hud._player.get("fire_link_mode"))
@@ -2633,7 +2649,7 @@ class _Order42Canvas extends Control:
 				link_state = 1
 			var pw := (84.0 if is_mob_hud else 72.0) if show_wing_icon else (64.0 if is_mob_hud else 56.0)
 			var ph := 22.0 if is_mob_hud else 20.0
-			var pill_y := (h - (30.0 if is_mob_hud else 26.0)) if hud._input_hint_mode == "touch" else (tile_y - (25.0 if is_mob_hud else 23.0))
+			var pill_y := (h - (30.0 if is_mob_hud else 26.0)) if hud._input_hint_mode == "touch" else (bst_y - ph - 5.0)
 			draw_rect(Rect2(cx - pw * 0.5, pill_y, pw, ph), SwUiTheme.BG_MATTE, true)
 			draw_rect(Rect2(cx - pw * 0.5, pill_y + ph - 1.5, pw, 1.5), SwUiTheme.AMBER_ACCENT, true)
 			if show_wing_icon:
@@ -2644,9 +2660,45 @@ class _Order42Canvas extends Control:
 			else:
 				_HudIcons.draw_hud_icon(self, "link", Vector2(cx, pill_y + ph * 0.48), 7.8 if is_mob_hud else 7.0, SwUiTheme.AMBER_SOFT, link_state)
 			if hud._input_hint_mode != "touch":
-				for si in range(3):
+				# Universal Squadrons Boost / Drift Capacitor Gauge directly above ability tiles
+				var row_w: float = float(n_ab) * tw + float(n_ab - 1) * gap_ab
+				var bst_w: float = maxf(212.0, row_w)
+				var bst_x: float = cx - bst_w * 0.5
+				var bst_e: float = 1.0
+				var bst_min: float = 0.25
+				var bst_act: bool = hud._boosting
+				var drf_act: bool = false
+				if hud._player != null and is_instance_valid(hud._player):
+					if hud._player.has_method("get_boost_energy"):
+						bst_e = clampf(float(hud._player.call("get_boost_energy")), 0.0, 1.0)
+					if hud._player.has_method("get_boost_min_ignite"):
+						bst_min = clampf(float(hud._player.call("get_boost_min_ignite")), 0.05, 0.8)
+					if hud._player.has_method("is_boost_active"):
+						bst_act = bool(hud._player.call("is_boost_active"))
+					if hud._player.has_method("is_drift_active"):
+						drf_act = bool(hud._player.call("is_drift_active"))
+				var bst_rdy: bool = (bst_e >= bst_min) or bst_act or drf_act
+				var bst_key: String = "L3" if hud._input_hint_mode.begins_with("pad") else ("SHF" if hud._input_hint_mode == "kbm" else ("BKSP" if hud._input_hint_mode == "kb2" else "L3/SHF"))
+				var bst_col: Color = Color(1.0, 0.78, 0.24) if drf_act else (Color(0.72, 0.98, 1.0) if bst_act else (Color(0.32, 0.88, 1.0) if bst_rdy else Color(0.46, 0.56, 0.66)))
+				draw_rect(Rect2(bst_x, bst_y, bst_w, bst_h), SwUiTheme.BG_MATTE, true)
+				draw_rect(Rect2(bst_x, bst_y, bst_w, bst_h), Color(bst_col.r, bst_col.g, bst_col.b, 0.82 if (bst_act or drf_act) else 0.44), false, 1.0)
+				var lbl_l_w: float = 42.0 if bst_key.length() > 3 else 28.0
+				var lbl_r_w: float = 38.0
+				var trk_x: float = bst_x + lbl_l_w + 4.0
+				var trk_w: float = maxf(40.0, bst_w - lbl_l_w - lbl_r_w - 10.0)
+				var trk_y: float = bst_y + 3.0
+				var trk_h: float = bst_h - 6.0
+				draw_rect(Rect2(trk_x, trk_y, trk_w, trk_h), Color(1.0, 1.0, 1.0, 0.10), true)
+				if bst_e > 0.005:
+					draw_rect(Rect2(trk_x, trk_y, trk_w * bst_e, trk_h), bst_col, true)
+				var tick_x: float = trk_x + trk_w * bst_min
+				draw_line(Vector2(tick_x, bst_y + 1.5), Vector2(tick_x, bst_y + bst_h - 1.5), Color(1.0, 1.0, 1.0, 0.55), 1.0)
+				draw_string(font, Vector2(bst_x + 4.0, bst_y + bst_h - 2.5), bst_key, HORIZONTAL_ALIGNMENT_LEFT, int(lbl_l_w), 8 + mob_f, Color(bst_col.r, bst_col.g, bst_col.b, 0.95))
+				var bst_st: String = "DRIFT" if drf_act else ("BOOST" if bst_act else ("RDY" if bst_rdy else ("%d%%" % int(roundf(bst_e * 100.0)))))
+				draw_string(font, Vector2(bst_x + bst_w - lbl_r_w - 3.0, bst_y + bst_h - 2.5), bst_st, HORIZONTAL_ALIGNMENT_RIGHT, int(lbl_r_w), 8 + mob_f, bst_col)
+				for si in range(n_ab):
 					var sp_d: Dictionary = hud._ability_specs[si]
-					var cd_v: float = hud._cds[si]
+					var cd_v: float = hud._cds[si] if si < hud._cds.size() else 0.0
 					var max_cd: float = maxf(0.1, float(sp_d.get("max_cd", 8.0)))
 					var ready: bool = cd_v <= 0.05
 					var act: bool = bool(sp_d.get("active", false))
@@ -2654,7 +2706,8 @@ class _Order42Canvas extends Control:
 					var ik_s: String = str(sp_d.get("icon_kind", ""))
 					var acc: Color = sp_d.get("accent", Color(0.36, 0.88, 1.0))
 					var fill_f: float = 1.0 if ready else clampf(1.0 - cd_v / max_cd, 0.0, 1.0)
-					_draw_chamfer_tile(cx + float(si - 1) * stride, tile_y, tw, th, key_badges[si], lbl_s, fill_f, ready, act, acc, font, cd_v, ik_s)
+					var tile_cx: float = cx + (float(si) - float(n_ab - 1) * 0.5) * stride
+					_draw_chamfer_tile(tile_cx, tile_y, tw, th, key_badges[si], lbl_s, fill_f, ready, act, acc, font, cd_v, ik_s)
 
 class _PauseKeyRelay extends Node:
 	var hud: FlightHUD = null

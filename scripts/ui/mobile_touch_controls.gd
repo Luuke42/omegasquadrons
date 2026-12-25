@@ -173,11 +173,12 @@ func _release_all_touches() -> void:
 		_player.clear_touch_inputs()
 
 func _resolve_ability_mapping() -> Dictionary:
-	# Maps player's 3 ship-specific abilities onto HVY/TORPEDO (left secondary), BOOST (right primary), and AUX/REPAIR (right secondary)
-	var slots: Array[String] = ["repair", "boost", "torpedo"]
+	# Universal Boost + Drift occupies the dedicated cyan BOOST button on all 82 ships;
+	# remaining ship abilities map cleanly onto HVY/TORPEDO (left secondary) and AUX/REPAIR (right secondary).
+	var slots: Array[String] = ["repair", "torpedo"]
 	if _player != null and is_instance_valid(_player):
 		slots = _player.ability_slots
-	var boost_slot: int = slots.find("boost")
+	var n_s: int = maxi(1, slots.size())
 	var repair_slot: int = slots.find("repair")
 	var torp_slot: int = slots.find("torpedo")
 	if torp_slot == -1:
@@ -191,25 +192,21 @@ func _resolve_ability_mapping() -> Dictionary:
 	if torp_slot == -1:
 		torp_slot = slots.find("tow_cable")
 	var used: Array[int] = []
-	if boost_slot != -1:
-		used.append(boost_slot)
-	if repair_slot != -1 and not (repair_slot in used):
+	if repair_slot != -1:
 		used.append(repair_slot)
 	if torp_slot != -1 and not (torp_slot in used):
 		used.append(torp_slot)
-	for i in range(3):
+	for i in range(n_s):
 		if not (i in used):
-			if boost_slot == -1:
-				boost_slot = i
+			if torp_slot == -1:
+				torp_slot = i
 			elif repair_slot == -1:
 				repair_slot = i
-			elif torp_slot == -1:
-				torp_slot = i
 			used.append(i)
 	return {
-		"boost": clampi(boost_slot, 0, 2),
-		"repair": clampi(repair_slot, 0, 2),
-		"torpedo": clampi(torp_slot, 0, 2),
+		"boost": -1,
+		"repair": clampi(repair_slot if repair_slot != -1 else 0, 0, n_s - 1),
+		"torpedo": clampi(torp_slot if torp_slot != -1 else maxi(0, n_s - 1), 0, n_s - 1),
 	}
 
 func _compute_layout() -> Dictionary:
@@ -378,7 +375,7 @@ func _handle_touch_down(idx: int, pos: Vector2, g: Dictionary) -> bool:
 	var boost_r: Rect2 = g["boost_rect"]
 	if boost_r.grow(6.0).has_point(pos):
 		_pressed_btns[idx] = "boost"
-		_player.trigger_ability(int(ab_map["boost"]))
+		_player.set_touch_boost_held(true)
 		return true
 	var rep_r: Rect2 = g["repair_rect"]
 	if rep_r.grow(6.0).has_point(pos):
@@ -494,6 +491,8 @@ func _handle_touch_up(idx: int) -> bool:
 		_orbit_finger = -1
 		consumed = true
 	if _pressed_btns.has(idx):
+		if str(_pressed_btns[idx]) == "boost" and _player != null and is_instance_valid(_player):
+			_player.set_touch_boost_held(false)
 		_pressed_btns.erase(idx)
 		consumed = true
 	if consumed:
@@ -742,15 +741,34 @@ class _TouchOverlayCanvas extends Control:
 		for ad in ab_defs:
 			var slot: int = int(ad["slot"])
 			var rect_a: Rect2 = ad["rect"]
-			var sp: Dictionary = specs[slot] if slot < specs.size() else {"label": str(ad["key"]), "max_cd": 8.0, "active": false}
-			var cd_v: float = float(cds[slot]) if slot < cds.size() else 0.0
-			var max_cd: float = maxf(0.1, float(sp.get("max_cd", 8.0)))
-			var ready: bool = cd_v <= 0.05
-			var act: bool = bool(sp.get("active", false))
-			var pressed_a: bool = str(ad["key"]) in ctrl._pressed_btns.values()
-			var fill_f: float = 1.0 if ready else clampf(1.0 - cd_v / max_cd, 0.0, 1.0)
+			var is_univ_boost: bool = (str(ad["key"]) == "boost" and slot < 0)
+			var sp: Dictionary = {"label": "BOOST", "max_cd": 1.0, "active": false}
+			var cd_v: float = 0.0
+			var max_cd: float = 1.0
+			var ready: bool = true
+			var act: bool = false
+			var fill_f: float = 1.0
 			var bg_c: Color = ad["bg"]
 			var bd_c: Color = ad["bdr"]
+			if is_univ_boost:
+				var bst_e_m: float = float(p.call("get_boost_energy")) if (p != null and is_instance_valid(p) and p.has_method("get_boost_energy")) else 1.0
+				var bst_min_m: float = float(p.call("get_boost_min_ignite")) if (p != null and is_instance_valid(p) and p.has_method("get_boost_min_ignite")) else 0.25
+				var bst_act_m: bool = bool(p.call("is_boost_active")) if (p != null and is_instance_valid(p) and p.has_method("is_boost_active")) else false
+				var drf_act_m: bool = bool(p.call("is_drift_active")) if (p != null and is_instance_valid(p) and p.has_method("is_drift_active")) else false
+				act = bst_act_m or drf_act_m
+				ready = (bst_e_m >= bst_min_m) or act
+				fill_f = clampf(bst_e_m, 0.0, 1.0)
+				if drf_act_m:
+					bg_c = Color(0.68, 0.46, 0.08, 0.72)
+					bd_c = Color(1.0, 0.80, 0.24, 0.94)
+			else:
+				sp = specs[slot] if slot >= 0 and slot < specs.size() else {"label": str(ad["key"]), "max_cd": 8.0, "active": false}
+				cd_v = float(cds[slot]) if slot >= 0 and slot < cds.size() else 0.0
+				max_cd = maxf(0.1, float(sp.get("max_cd", 8.0)))
+				ready = cd_v <= 0.05
+				act = bool(sp.get("active", false))
+				fill_f = 1.0 if ready else clampf(1.0 - cd_v / max_cd, 0.0, 1.0)
+			var pressed_a: bool = str(ad["key"]) in ctrl._pressed_btns.values()
 			var raw_lbl: String = str(sp.get("label", ""))
 			if raw_lbl.to_upper() == "RAPID":
 				bg_c = Color(0.68, 0.50, 0.10, 0.62)
@@ -760,7 +778,7 @@ class _TouchOverlayCanvas extends Control:
 			var ic_col: Color = Color.WHITE if (ready or act) else SwUiTheme.TEXT_MUTED
 			var ic_center := rect_a.position + Vector2(rect_a.size.x * 0.5, rect_a.size.y * 0.45)
 			_HudIcons.draw_hud_icon(self, ic_kind, ic_center, minf(rect_a.size.y * 0.28, 12.0), ic_col, 0)
-			if not ready and not act:
+			if not is_univ_boost and not ready and not act:
 				draw_string(font, Vector2(rect_a.position.x + rect_a.size.x - 22.0, rect_a.position.y + 13.0), "%d" % int(ceilf(cd_v)), HORIZONTAL_ALIGNMENT_RIGHT, 17, 11, SwUiTheme.HOLO_WHITE)
 
 		# 5. Compact Utility Pills (pure vector icons reflecting live state)

@@ -233,9 +233,24 @@ var barrel_count: int = 2
 var fire_link_mode: int = 1
 var weapon_heat: float = 0.0
 var overheated: bool = false
-var ability_slots: Array[String] = ["repair", "boost", "torpedo"]
+var ability_slots: Array[String] = ["repair", "torpedo"]
 var ability_cd: Array[float] = [0.0, 0.0, 0.0]
 var boost_t: float = 0.0
+var boost_energy: float = 1.0
+var boost_cooldown_t: float = 0.0
+var boost_active: bool = false
+var drift_active: bool = false
+var _drift_hold_t: float = 0.0
+var _boost_burn_rate: float = 0.285
+var _boost_recharge_rate: float = 0.143
+var _boost_recharge_delay: float = 1.5
+var _boost_ignite_cost: float = 0.10
+var _boost_btn_prev: bool = false
+var _boost_first_hold: bool = false
+var _boost_first_hold_t: float = 0.0
+var touch_boost_held: bool = false
+const BOOST_MIN_IGNITE: float = 0.25
+const DRIFT_MAX_DURATION: float = 2.40
 var rapid_fire_t: float = 0.0
 var _missile_ripple_left: int = 0
 var _missile_ripple_cd: float = 0.0
@@ -375,9 +390,7 @@ func setup(p_ship_id: String, p_faction: String, p_vfx: SpaceVFX) -> void:
 	barrel_count = int(spec.get("barrels", 2))
 	fire_link_mode = 1 if barrel_count >= 2 else 0
 	var raw_ab: Array = spec.get("abilities", ["repair", "boost", "torpedo"])
-	ability_slots.clear()
-	for si in range(3):
-		ability_slots.append(str(raw_ab[si]))
+	_configure_ship_abilities_and_boost(raw_ab)
 	rapid_fire_t = 0.0
 	_reset_ability_runtime_state()
 	speed = base_speed * throttle
@@ -546,6 +559,10 @@ func set_input_device(dev_id: String) -> void:
 	_pad_chord_slot = -1
 	_pad_chord_timer = 0.0
 	_pad_chord_consumed = false
+	_boost_btn_prev = false
+	_boost_first_hold = false
+	_boost_first_hold_t = 0.0
+	touch_boost_held = false
 
 func _ext_layer() -> int:
 	return LAYER_P2_EXT if player_index == 1 else LAYER_P1_EXT
@@ -854,6 +871,9 @@ func _enter_vulture_walker_mode(hit_pos: Vector3, hit_norm: Vector3, hit_col: No
 	if _model != null:
 		_model.rotation.z = 0.0
 	boost_t = 0.0
+	boost_active = false
+	drift_active = false
+	_drift_hold_t = 0.0
 	drift_factor = 0.0
 	speed = 0.0
 	velocity_world = Vector3.ZERO
@@ -1041,6 +1061,129 @@ func set_touch_inputs(yaw_v: float, pitch_v: float, roll_v: float, thr_v: float,
 	touch_zoom = zoom_v
 	touch_walk_fwd = clampf(walk_fwd_v, -1.0, 1.0)
 
+func _configure_ship_abilities_and_boost(raw_ab: Array) -> void:
+	# Boost + Drift is a universal core flight system (L3 / Shift / Touch) across all 82 ships.
+	# Filter out legacy "boost" ability entries so ships cleanly have either 2 (L1/R1) or 3 (L1/L1+R1/R1) combat abilities.
+	ability_slots.clear()
+	for ab_any in raw_ab:
+		var ab_s: String = str(ab_any)
+		if ab_s != "boost" and not ab_s.is_empty():
+			ability_slots.append(ab_s)
+	if ability_slots.is_empty():
+		ability_slots = ["repair", "torpedo"]
+	ability_cd = [0.0, 0.0, 0.0]
+	# Class-tuned Squadrons-style Boost Capacitor (interceptors burn longer & recharge faster; heavies carry heavier cooldown)
+	if base_speed >= 140.0:
+		_boost_burn_rate = 1.0 / 4.0
+		_boost_recharge_rate = 1.0 / 6.0
+		_boost_recharge_delay = 1.30
+		_boost_ignite_cost = 0.10
+	elif base_speed >= 115.0:
+		_boost_burn_rate = 1.0 / 3.5
+		_boost_recharge_rate = 1.0 / 7.0
+		_boost_recharge_delay = 1.50
+		_boost_ignite_cost = 0.10
+	else:
+		_boost_burn_rate = 1.0 / 2.8
+		_boost_recharge_rate = 1.0 / 8.5
+		_boost_recharge_delay = 1.80
+		_boost_ignite_cost = 0.12
+	boost_energy = 1.0
+	boost_cooldown_t = 0.0
+	boost_active = false
+	boost_t = 0.0
+	drift_active = false
+	_drift_hold_t = 0.0
+	_boost_btn_prev = false
+	_boost_first_hold = false
+	_boost_first_hold_t = 0.0
+	touch_boost_held = false
+
+func is_boost_active() -> bool:
+	return boost_active or boost_t > 0.0
+
+func is_drift_active() -> bool:
+	return drift_active
+
+func get_boost_energy() -> float:
+	return boost_energy
+
+func get_boost_min_ignite() -> float:
+	return BOOST_MIN_IGNITE
+
+func set_touch_boost_held(held: bool) -> void:
+	touch_boost_held = held
+
+func _update_universal_boost(delta: float, held: bool, steer_mag: float) -> void:
+	var just_pressed: bool = held and not _boost_btn_prev
+	var just_released: bool = (not held) and _boost_btn_prev
+	_boost_btn_prev = held
+
+	if drift_active:
+		_drift_hold_t += delta
+		if (not held) or _drift_hold_t >= DRIFT_MAX_DURATION or _vulture_walking:
+			drift_active = false
+			_drift_hold_t = 0.0
+			boost_cooldown_t = maxf(boost_cooldown_t, _boost_recharge_delay * 0.70)
+			# Crisp Squadrons snap-out thrust punch along new heading
+			speed = maxf(speed, base_speed * 1.12)
+			punch_fov(2.2)
+		return
+
+	if boost_active:
+		if just_released:
+			_boost_first_hold = false
+		if _boost_first_hold:
+			_boost_first_hold_t += delta
+		var enter_drift: bool = (just_pressed and not _boost_first_hold) or (_boost_first_hold and held and _boost_first_hold_t >= 0.36 and steer_mag > 0.35)
+		if enter_drift and not _vulture_walking:
+			boost_active = false
+			boost_t = 0.0
+			drift_active = true
+			_drift_hold_t = 0.0
+			_boost_first_hold = false
+			boost_cooldown_t = _boost_recharge_delay
+			FlightAudio.play_sfx("sfoils", -10.0)
+			punch_fov(-3.0)
+			add_camera_shake(0.14)
+			return
+		boost_energy = maxf(0.0, boost_energy - _boost_burn_rate * delta)
+		boost_t = maxf(0.05, boost_energy / maxf(0.05, _boost_burn_rate))
+		if boost_energy <= 0.001:
+			boost_energy = 0.0
+			boost_active = false
+			boost_t = 0.0
+			_boost_first_hold = false
+			boost_cooldown_t = _boost_recharge_delay
+		return
+
+	if just_pressed:
+		if boost_energy >= BOOST_MIN_IGNITE:
+			if _vulture_walking:
+				_exit_vulture_walker_mode(true)
+			boost_active = true
+			boost_energy = maxf(0.0, boost_energy - _boost_ignite_cost)
+			boost_t = maxf(0.25, boost_energy / maxf(0.05, _boost_burn_rate))
+			boost_cooldown_t = 0.0
+			_boost_first_hold = true
+			_boost_first_hold_t = 0.0
+			add_camera_shake(0.26)
+			punch_fov(6.0)
+			FlightAudio.play_sfx("afterburner", -8.0)
+			trigger_astromech_alert()
+			if _buzz_droids.size() > 0 or _buzz_missile_active:
+				shake_off_buzz_droids("boost")
+		else:
+			FlightAudio.play_sfx("ui_switch", -14.0)
+	else:
+		# Keep decaying manual boost_t if set directly by scripts/tests
+		if boost_t > 0.0:
+			boost_t = maxf(0.0, boost_t - delta)
+		if boost_cooldown_t > 0.0:
+			boost_cooldown_t = maxf(0.0, boost_cooldown_t - delta)
+		else:
+			boost_energy = minf(1.0, boost_energy + _boost_recharge_rate * delta)
+
 func clear_touch_inputs() -> void:
 	touch_yaw = 0.0
 	touch_pitch = 0.0
@@ -1049,6 +1192,7 @@ func clear_touch_inputs() -> void:
 	touch_fire = false
 	touch_zoom = false
 	touch_walk_fwd = 0.0
+	touch_boost_held = false
 	_touch_orbit_delta = Vector2.ZERO
 
 func add_touch_orbit(d: Vector2) -> void:
@@ -2781,7 +2925,7 @@ func _update_auto_turrets() -> void:
 
 func get_ability_hud_specs() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
-	for slot in range(3):
+	for slot in range(ability_slots.size()):
 		var ab: String = ability_slots[slot]
 		if ab == "repair":
 			out.append({"label": "REPAIR", "max_cd": 14.0, "active": false, "accent": Color(0.28, 0.94, 0.56), "icon_kind": "repair"})
@@ -2817,7 +2961,7 @@ func get_ability_hud_specs() -> Array[Dictionary]:
 	return out
 
 func trigger_ability(slot: int) -> void:
-	if slot < 0 or slot >= 3 or ability_cd[slot] > 0.0:
+	if slot < 0 or slot >= ability_slots.size() or ability_cd[slot] > 0.0:
 		return
 	var ab: String = ability_slots[slot]
 	if _is_lockable_missile_ability(ab):
@@ -3134,9 +3278,12 @@ func set_paused(p: bool) -> void:
 			_pad_select_prev = Input.is_joy_button_pressed(jid_u, JOY_BUTTON_BACK)
 			_pad_l3_prev = Input.is_joy_button_pressed(jid_u, JOY_BUTTON_LEFT_STICK)
 			_pad_r3_prev = Input.is_joy_button_pressed(jid_u, JOY_BUTTON_RIGHT_STICK)
+			_boost_btn_prev = _pad_l3_prev or (_uses_kbm() and Input.is_key_pressed(KEY_SHIFT))
 			_pad_chord_slot = -1
 			_pad_chord_timer = 0.0
 			_pad_chord_consumed = _pad_l1_prev or _pad_r1_prev
+		else:
+			_boost_btn_prev = _uses_kbm() and Input.is_key_pressed(KEY_SHIFT)
 		if not _in_preview and not VRManager.vr_active and _uses_kbm() and not SquadronState.is_mobile_platform():
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
@@ -4148,6 +4295,9 @@ func _trigger_death() -> void:
 	_walk_head_yaw = 0.0
 	aim_stick = Vector2.ZERO
 	boost_t = 0.0
+	boost_active = false
+	drift_active = false
+	_drift_hold_t = 0.0
 	rapid_fire_t = 0.0
 	_reset_ability_runtime_state()
 	if _model != null:
@@ -4191,6 +4341,14 @@ func respawn_as_ship(new_ship_id: String) -> void:
 	var target_sid: String = new_ship_id if not new_ship_id.is_empty() else ship_id
 	_vulture_walking = false
 	_respawn_choice_emitted = false
+	boost_energy = 1.0
+	boost_cooldown_t = 0.0
+	boost_active = false
+	boost_t = 0.0
+	drift_active = false
+	_drift_hold_t = 0.0
+	_boost_first_hold = false
+	_boost_first_hold_t = 0.0
 	_walk_surface_body = null
 	_walk_speed_cur = 0.0
 	_walk_yaw_vel = 0.0
@@ -4215,11 +4373,7 @@ func respawn_as_ship(new_ship_id: String) -> void:
 		barrel_count = int(spec.get("barrels", 2))
 		fire_link_mode = 1 if barrel_count >= 2 else 0
 		var raw_ab: Array = spec.get("abilities", ["repair", "boost", "torpedo"])
-		ability_slots.clear()
-		for si in range(3):
-			ability_slots.append(str(raw_ab[si]))
-		ability_cd = [0.0, 0.0, 0.0]
-		boost_t = 0.0
+		_configure_ship_abilities_and_boost(raw_ab)
 		rapid_fire_t = 0.0
 		fire_cd = 0.0
 		max_hull = float(spec["hull"])
@@ -4603,7 +4757,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			elif event.physical_keycode == KEY_KP_2 or event.physical_keycode == KEY_8:
 				trigger_ability(1)
 			elif event.physical_keycode == KEY_KP_3 or event.physical_keycode == KEY_9:
-				trigger_ability(2)
+				if ability_slots.size() >= 3:
+					trigger_ability(2)
 			elif event.physical_keycode == KEY_P or event.physical_keycode == KEY_KP_4:
 				toggle_wings_fold()
 			elif event.physical_keycode == KEY_SLASH or event.physical_keycode == KEY_KP_5:
@@ -4648,7 +4803,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event.physical_keycode == KEY_2:
 			trigger_ability(1)
 		elif event.physical_keycode == KEY_3:
-			trigger_ability(2)
+			if ability_slots.size() >= 3:
+				trigger_ability(2)
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
 		zooming = event.pressed
 
@@ -4769,11 +4925,10 @@ func _process(raw_delta: float) -> void:
 		if vr_ck != null and vr_ck.visible:
 			_sync_curved_cockpit_glass(vr_ck)
 
-	for i in range(3):
+	for i in range(ability_cd.size()):
 		ability_cd[i] = maxf(0.0, ability_cd[i] - delta)
 	_collision_cd = maxf(0.0, _collision_cd - delta)
 	_rear_turret_cd = maxf(0.0, _rear_turret_cd - delta)
-	boost_t = maxf(0.0, boost_t - delta)
 	rapid_fire_t = maxf(0.0, rapid_fire_t - delta)
 	_force_reflex_t = maxf(0.0, _force_reflex_t - delta)
 	_turret_overdrive_t = maxf(0.0, _turret_overdrive_t - delta)
@@ -4889,7 +5044,7 @@ func _process(raw_delta: float) -> void:
 	# Full per-controller gamepad support with cross-axis gate on Left Stick
 	var pad_zoom: bool = false
 	var pad_fire: bool = false
-	var pad_drift: bool = false
+	var pad_l3_held: bool = false
 	if jid >= 0:
 		var pad_lx: float = Input.get_joy_axis(jid, JOY_AXIS_LEFT_X)
 		var pad_ly: float = Input.get_joy_axis(jid, JOY_AXIS_LEFT_Y)
@@ -4934,7 +5089,7 @@ func _process(raw_delta: float) -> void:
 			_free_orbit_pitch = clampf(_free_orbit_pitch + orb_y * delta * 1.9, -1.15, 1.25)
 		pad_zoom = Input.get_joy_axis(jid, JOY_AXIS_TRIGGER_LEFT) > 0.4
 		pad_fire = Input.get_joy_axis(jid, JOY_AXIS_TRIGGER_RIGHT) > 0.35
-		pad_drift = Input.is_joy_button_pressed(jid, JOY_BUTTON_LEFT_STICK)
+		pad_l3_held = Input.is_joy_button_pressed(jid, JOY_BUTTON_LEFT_STICK)
 
 	# Mix in native OpenXR controller inputs seamlessly
 	if VRManager.vr_active and player_index == 0:
@@ -4990,11 +5145,21 @@ func _process(raw_delta: float) -> void:
 		walk_fwd_in = clampf(walk_fwd_in, -1.0, 1.0)
 		walk_turn_in = clampf(walk_turn_in, -1.0, 1.0)
 
-	# Battlefront II gamepad shoulder chord (90ms): L1 = Slot 0, L1+R1 = Slot 1, R1 = Slot 2
+	# Dynamic 2-or-3 ship ability triggers on L1 / R1:
+	# - 2-ability ships: L1 = Slot 0 (instant 0ms), R1 = Slot 1 (instant 0ms)
+	# - 3-ability ships: L1 = Slot 0, L1+R1 chord (90ms) = Slot 1, R1 = Slot 2
 	if jid >= 0:
 		var pad_l1: bool = Input.is_joy_button_pressed(jid, JOY_BUTTON_LEFT_SHOULDER)
 		var pad_r1: bool = Input.is_joy_button_pressed(jid, JOY_BUTTON_RIGHT_SHOULDER)
-		if pad_l1 and pad_r1:
+		if ability_slots.size() <= 2:
+			if pad_l1 and not _pad_l1_prev:
+				trigger_ability(0)
+			if pad_r1 and not _pad_r1_prev:
+				trigger_ability(1)
+			_pad_chord_slot = -1
+			_pad_chord_timer = 0.0
+			_pad_chord_consumed = false
+		elif pad_l1 and pad_r1:
 			if not _pad_chord_consumed:
 				trigger_ability(1)
 				_pad_chord_slot = -1
@@ -5026,7 +5191,7 @@ func _process(raw_delta: float) -> void:
 		#   Circle / B    = Fire mode cycle (SINGLE / DUAL / LINKED / QUAD)
 		#   Square / X    = Wings fold / Vulture Droid land & takeoff near ground or hull
 		#   Cross / A     = Toggle HUD visibility
-		#   L3 (held)     = Drift / Power-Slide (polled above, keeps Right Stick free for steering!)
+		#   L3            = Squadrons Boost (tap) & Drift (press/hold while boosting)
 		#   Select / Back = Cycle camera (FAR / NEAR / COCKPIT)
 		var pad_y: bool = Input.is_joy_button_pressed(jid, JOY_BUTTON_Y)
 		if pad_y and not _pad_y_prev:
@@ -5110,27 +5275,35 @@ func _process(raw_delta: float) -> void:
 		_touched_input = true
 
 	if input_device == "auto":
-		if Input.is_action_just_pressed("boost"):
-			trigger_ability(1)
 		if Input.is_action_just_pressed("torpedo"):
-			trigger_ability(2)
+			trigger_ability(ability_slots.size() - 1)
 		if Input.is_action_just_pressed("repair"):
-			var rep_idx: int = ability_slots.find("repair")
-			if rep_idx != -1:
-				trigger_ability(rep_idx)
+			if ability_slots.size() >= 3:
+				trigger_ability(1)
+			else:
+				var rep_idx: int = ability_slots.find("repair")
+				if rep_idx != -1:
+					trigger_ability(rep_idx)
 		if Input.is_action_just_pressed("camera_toggle") or _key_just(KEY_C, _kbm_prev):
 			cycle_camera()
 	elif input_device == "kbm":
-		if _key_just(KEY_SHIFT, _kbm_prev):
-			trigger_ability(1)
 		if _key_just(KEY_E, _kbm_prev):
-			trigger_ability(2)
+			trigger_ability(ability_slots.size() - 1)
 		if _key_just(KEY_R, _kbm_prev):
-			var rep_idx2: int = ability_slots.find("repair")
-			if rep_idx2 != -1:
-				trigger_ability(rep_idx2)
+			if ability_slots.size() >= 3:
+				trigger_ability(1)
+			else:
+				var rep_idx2: int = ability_slots.find("repair")
+				if rep_idx2 != -1:
+					trigger_ability(rep_idx2)
 		if _key_just(KEY_C, _kbm_prev) or _key_just(KEY_V, _kbm_prev):
 			cycle_camera()
+
+	# Universal Squadrons-style Boost (tap) & Drift (press/hold while boosting) on L3 / Shift / Touch
+	var kbm_boost_held: bool = use_kbm and Input.is_key_pressed(KEY_SHIFT)
+	var kb2_boost_held: bool = use_kb2 and (Input.is_key_pressed(KEY_BACKSPACE) or (ability_slots.size() <= 2 and (Input.is_key_pressed(KEY_KP_3) or Input.is_key_pressed(KEY_9))))
+	var want_boost_held: bool = pad_l3_held or kbm_boost_held or kb2_boost_held or (player_index == 0 and touch_boost_held)
+	_update_universal_boost(delta, want_boost_held, maxf(absf(yaw_cmd), absf(pitch_cmd)))
 
 	var intro_w: float = 0.0 if (_touched_input or _vulture_walking) else clampf(1.0 - (_elapsed - 0.8) / 0.6, 0.0, 1.0)
 	if _vulture_walking:
@@ -5142,9 +5315,10 @@ func _process(raw_delta: float) -> void:
 		var ab_agil_mul: float = (1.35 if _force_reflex_t > 0.0 else 1.0) * (1.28 if _evade_jammer_t > 0.0 else 1.0)
 		var turn_rate: float = 1.62 * agility * sweet_mul * ab_agil_mul
 
-		# Boost-Drift / Inertial Power-Slide when holding L3 (while boosting or maneuvering) or KBM Space/S+turn
-		var drifting: bool = (boost_t > 0.0 and ((use_kbm and Input.is_key_pressed(KEY_SPACE)) or pad_drift)) or (pad_drift and (absf(yaw_cmd) > 0.20 or absf(pitch_cmd) > 0.20)) or (use_kbm and Input.is_key_pressed(KEY_S) and absf(yaw_cmd) > 0.35)
-		drift_factor = lerpf(drift_factor, 1.0 if drifting else 0.0, 1.0 - exp(-5.0 * delta))
+		# Squadrons Boost-Drift power slide (L3/Shift during boost) or KBM airbrake slide (S+turn)
+		var kbm_slide: bool = use_kbm and Input.is_key_pressed(KEY_S) and absf(yaw_cmd) > 0.35
+		var drifting: bool = drift_active or kbm_slide
+		drift_factor = lerpf(drift_factor, 1.0 if drifting else 0.0, 1.0 - exp((-11.0 if drifting else -6.0) * delta))
 
 		# Auto-bank into turns & gentle auto-level when flying in atmospheric theaters (order42 feel)
 		var roll_rate_cmd: float = roll_in * roll_speed * 0.72 * ab_agil_mul
@@ -5157,7 +5331,8 @@ func _process(raw_delta: float) -> void:
 			global_transform.basis = Basis(Vector3.UP, cur_bank * 0.55 * delta * clampf(speed / 65.0, 0.0, 1.0)) * global_transform.basis
 
 		# Spring-damped angular momentum with FIXED roll sign (+Vector3.BACK: A=left, D=right!)
-		var tgt_ang: Vector3 = Vector3(pitch_cmd * turn_rate * (1.22 if drifting else 1.0), yaw_cmd * turn_rate * 0.86 * (1.22 if drifting else 1.0), roll_rate_cmd)
+		var drift_turn_mul: float = 1.30 if drift_active else (1.22 if drifting else 1.0)
+		var tgt_ang: Vector3 = Vector3(pitch_cmd * turn_rate * drift_turn_mul, yaw_cmd * turn_rate * 0.86 * drift_turn_mul, roll_rate_cmd)
 		_ang_vel = _ang_vel.lerp(tgt_ang, 1.0 - exp(-10.5 * delta))
 		rotate_object_local(Vector3.RIGHT, _ang_vel.x * delta)
 		rotate_object_local(Vector3.UP, _ang_vel.y * delta)
@@ -5172,12 +5347,13 @@ func _process(raw_delta: float) -> void:
 
 		# Velocity & inertial drift slide
 		nose_fwd = -global_transform.basis.z
-		var align_rate: float = lerpf(6.8, 1.65, drift_factor)
+		var align_rate: float = lerpf(6.8, 1.25 if drift_active else 1.65, drift_factor)
 		_vel_dir = _vel_dir.lerp(nose_fwd, 1.0 - exp(-align_rate * delta)).normalized()
 		var combat_wings_closed_spd: float = 1.08 if (_wings_folded and _has_foldable_combat_wings()) else 1.0
 		var evade_spd_mul: float = 1.18 if _evade_jammer_t > 0.0 else 1.0
-		var tgt_spd: float = lerpf(base_speed * 0.42, boost_speed if boost_t > 0.0 else base_speed, throttle) * (1.0 + _dive_slipstream * 0.38) * combat_wings_closed_spd * evade_spd_mul
-		speed = lerpf(speed, tgt_spd, 1.0 - exp(-4.2 * delta))
+		var tgt_spd: float = (base_speed * 0.96) if drift_active else (lerpf(base_speed * 0.42, boost_speed if boost_t > 0.0 else base_speed, throttle) * (1.0 + _dive_slipstream * 0.38) * combat_wings_closed_spd * evade_spd_mul)
+		var spd_rate: float = 1.2 if drift_active else 4.2
+		speed = lerpf(speed, tgt_spd, 1.0 - exp(-spd_rate * delta))
 		velocity_world = _vel_dir * speed
 		global_position += velocity_world * delta
 		_apply_map_boundary_turnback(delta)

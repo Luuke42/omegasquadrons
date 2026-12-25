@@ -1423,7 +1423,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 
 	# 17. v0.10.0 / v0.11.0 / v0.17.0 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.25.10\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.25.11\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -3054,7 +3054,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	if upd30 != null and upd30.get_script() is GDScript:
 		upd_fb30 = str((upd30.get_script() as GDScript).get_script_constant_map().get("FALLBACK_VERSION", ""))
 	var th30: Array = cat.get("THEATERS")
-	if str(st.get("app_version")) != "0.25.10" or upd_fb30 != "0.25.10" or all_ships.size() != 82 or th30.size() != 26 or ost_count != 15:
+	if str(st.get("app_version")) != "0.25.11" or upd_fb30 != "0.25.11" or all_ships.size() != 82 or th30.size() != 26 or ost_count != 15:
 		push_error("SELFTEST: v0190 release integrity mismatch (app_ver=%s upd_fb=%s ships=%d theaters=%d classical=%d)" % [
 			str(st.get("app_version")), upd_fb30, all_ships.size(), th30.size(), ost_count
 		])
@@ -5587,11 +5587,15 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 			if absf(frac42 - 0.5) >= 0.02:
 				push_error("SELFTEST: v0220 FlightHUD.get_target_health_fraction failed (got %.3f, expected 0.500)" % frac42)
 				ok = false
+			var torp_slot42: int = (pl_h42.get("ability_slots") as Array).find("torpedo")
+			if torp_slot42 < 0:
+				push_error("SELFTEST: v0220 X-Wing missing torpedo ability slot")
+				ok = false
 			var pre_torps42: int = (vfx42.get("_torpedoes") as Array).size()
 			pl_h42.set("locked_target", enemy42)
-			pl_h42.call("trigger_ability", 2) # Press 1: arm seeker
+			pl_h42.call("trigger_ability", torp_slot42) # Press 1: arm seeker
 			var post_p1_torps: int = (vfx42.get("_torpedoes") as Array).size()
-			var p1_cd: float = float((pl_h42.get("ability_cd") as Array)[2])
+			var p1_cd: float = float((pl_h42.get("ability_cd") as Array)[torp_slot42])
 			if not bool(pl_h42.get("missile_seeking")) or p1_cd > 0.001 or post_p1_torps != pre_torps42:
 				push_error("SELFTEST: v0220 missile Press 1 should arm seeker only (seek=%s cd=%.2f torps=%d->%d)" % [str(pl_h42.get("missile_seeking")), p1_cd, pre_torps42, post_p1_torps])
 				ok = false
@@ -5601,9 +5605,9 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 			if lp42 < 0.98:
 				push_error("SELFTEST: v0220 missile lock failed to charge (got %.2f)" % lp42)
 				ok = false
-			pl_h42.call("trigger_ability", 2) # Press 2: fire homing torpedo!
+			pl_h42.call("trigger_ability", torp_slot42) # Press 2: fire homing torpedo!
 			var post_p2_torps: Array = vfx42.get("_torpedoes") as Array
-			var p2_cd: float = float((pl_h42.get("ability_cd") as Array)[2])
+			var p2_cd: float = float((pl_h42.get("ability_cd") as Array)[torp_slot42])
 			var hom_ok42: bool = false
 			if post_p2_torps.size() == pre_torps42 + 1:
 				var last_t42: Dictionary = post_p2_torps[post_p2_torps.size() - 1] as Dictionary
@@ -7204,7 +7208,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	# 71. v0.25.10: Gamepad Face-Button Remap (Triangle=Lights, Circle=FireMode, Square=Wings/VultureLand, Cross=HUD, L3=Drift, Select=Cam) + 4-Way D-Pad Look + Vulture Terrain Surface Landing
 	var ps_src71: String = FileAccess.get_file_as_string("res://scripts/flight/player_starfighter.gd")
 	var pad_map_ok71: bool = (
-		("pad_drift = Input.is_joy_button_pressed(jid, JOY_BUTTON_LEFT_STICK)" in ps_src71)
+		("pad_l3_held = Input.is_joy_button_pressed(jid, JOY_BUTTON_LEFT_STICK)" in ps_src71)
 		and ("var pad_a: bool = Input.is_joy_button_pressed(jid, JOY_BUTTON_A)" in ps_src71)
 		and ("Input.is_joy_button_pressed(jid, JOY_BUTTON_Y)" in ps_src71)
 		and ("Input.is_joy_button_pressed(jid, JOY_BUTTON_B)" in ps_src71)
@@ -7282,7 +7286,73 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	b71.free()
 	await process_frame
 
-	print("SELFTEST_STATUS: ok=%s (71/71, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=26, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, v0234FiresprayLiveriesAtAt20DegSideGunsExegolAllEraHDTheaterCards, v0235FourAAACockpitsDelta7FiresprayUWingArc170, v0236DynamicBlasterBoltIllumination, v0237HangarLaunchFadeToBlack, v0237SmoothHitReaction, v0240AllMapsAndAsteroidsGeonosisAAA, v0241Cloudflare2ServerMPAndILMOrbitalKit, v0242AAAPorvidenceAndCisMissileFrigate, v0243N1SnowspeederCockpitsBuzzDroidsAndCinematicAI, v0244Eta2PitchExteriorBuzzAndIonDisable, v0245SpaceVacuumLightingAndDeathStarTrench, v0247PerWorldStarWars3DFilmLUTs, v0248CloudCarAAAExteriorAndKennerNativeCockpit, v0249EraFactionStarWarsCockpitUIAndXHighCloudCar, v0250BiggerBuzzDroidsDarkEta2AndCockpitShadows, v0251AsymmetricCockpitLaserOrigins, v0252CockpitGlassReflectionsScratchesAndDamage, v0253GhostAAACockpitAndNativeHUD, v0254FourXHighCockpitsPbrAndRealExteriorShells, v0255BWingAndGauntletXHighCockpits, v0256BidirectionalPlanetSpaceTransition, v0257Z95HeadhunterXHighCockpit, v0257DeathStarSeamlessMoonScale, v0258ElevenPointXHighWave, v0259GamepadRemapAndDpadLook, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	# 72. v0.25.11: Squadrons-style Universal L3/Shift Boost + Drift Capacitor + Dynamic 2/3 Ship Abilities
+	st.set("selected_era", "gcw")
+	st.set("selected_map_id", "scarif")
+	st.set("selected_ship_id", "xwing")
+	st.set("selected_faction", "alliance")
+	st.set("arriving_from_hyperspace", false)
+	var b72 := (ResourceLoader.load("res://scenes/starfighter_battle.tscn") as PackedScene).instantiate() as Node3D
+	root.add_child(b72)
+	await process_frame
+	await process_frame
+	var pl72 := b72.get("_player") as Node3D
+	if pl72 == null:
+		push_error("SELFTEST: v02511 scarif battle missing player")
+		ok = false
+	else:
+		var slots72_x: Array = pl72.get("ability_slots") as Array
+		var specs72_x: Array = pl72.call("get_ability_hud_specs") as Array
+		if slots72_x.size() != 2 or ("boost" in slots72_x) or specs72_x.size() != 2:
+			push_error("SELFTEST: v02511 X-Wing should have 2 non-boost abilities (got %s)" % str(slots72_x))
+			ok = false
+		# Tap L3 -> Boost ignites & stays active after release
+		pl72.call("_update_universal_boost", 0.016, true, 0.0)
+		if not bool(pl72.call("is_boost_active")) or float(pl72.call("get_boost_energy")) >= 0.99:
+			push_error("SELFTEST: v02511 Tap L3 failed to ignite universal boost")
+			ok = false
+		pl72.call("_update_universal_boost", 0.05, false, 0.0)
+		if not bool(pl72.call("is_boost_active")):
+			push_error("SELFTEST: v02511 Boost should remain active after releasing L3")
+			ok = false
+		# 2nd Press & Hold L3 while boosting -> enters Squadrons Drift!
+		pl72.call("_update_universal_boost", 0.05, true, 0.8)
+		if not bool(pl72.call("is_drift_active")) or bool(pl72.get("boost_active")):
+			push_error("SELFTEST: v02511 Pressing L3 during boost did not enter Squadrons Drift")
+			ok = false
+		# Release L3 -> exits Drift & starts recharge cooldown
+		pl72.call("_update_universal_boost", 0.05, false, 0.0)
+		if bool(pl72.call("is_drift_active")) or float(pl72.get("boost_cooldown_t")) <= 0.1:
+			push_error("SELFTEST: v02511 Releasing L3 did not exit Drift or set boost cooldown")
+			ok = false
+		# Below 25% energy lockout prevents boost spam
+		pl72.set("boost_energy", 0.12)
+		pl72.set("boost_cooldown_t", 0.0)
+		pl72.call("_update_universal_boost", 0.016, true, 0.0)
+		if bool(pl72.get("boost_active")):
+			push_error("SELFTEST: v02511 Boost allowed below 25% minimum ignition energy")
+			ok = false
+		pl72.call("_update_universal_boost", 0.016, false, 0.0)
+		# Recharge works after cooldown
+		var e_before72: float = float(pl72.call("get_boost_energy"))
+		pl72.call("_update_universal_boost", 1.5, false, 0.0)
+		if float(pl72.call("get_boost_energy")) <= e_before72 + 0.10:
+			push_error("SELFTEST: v02511 Boost capacitor failed to recharge")
+			ok = false
+		# 3-ability ship (Y-Wing) keeps all 3 abilities AND has universal L3 Boost!
+		pl72.call("respawn_as_ship", "ywing")
+		var slots72_y: Array = pl72.get("ability_slots") as Array
+		if slots72_y.size() != 3 or ("boost" in slots72_y):
+			push_error("SELFTEST: v02511 Y-Wing should keep all 3 non-boost abilities (got %s)" % str(slots72_y))
+			ok = false
+		pl72.call("_update_universal_boost", 0.016, true, 0.0)
+		if not bool(pl72.call("is_boost_active")):
+			push_error("SELFTEST: v02511 3-ability Y-Wing failed to ignite universal L3 boost")
+			ok = false
+	b72.free()
+	await process_frame
+
+	print("SELFTEST_STATUS: ok=%s (72/72, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=26, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, v0234FiresprayLiveriesAtAt20DegSideGunsExegolAllEraHDTheaterCards, v0235FourAAACockpitsDelta7FiresprayUWingArc170, v0236DynamicBlasterBoltIllumination, v0237HangarLaunchFadeToBlack, v0237SmoothHitReaction, v0240AllMapsAndAsteroidsGeonosisAAA, v0241Cloudflare2ServerMPAndILMOrbitalKit, v0242AAAPorvidenceAndCisMissileFrigate, v0243N1SnowspeederCockpitsBuzzDroidsAndCinematicAI, v0244Eta2PitchExteriorBuzzAndIonDisable, v0245SpaceVacuumLightingAndDeathStarTrench, v0247PerWorldStarWars3DFilmLUTs, v0248CloudCarAAAExteriorAndKennerNativeCockpit, v0249EraFactionStarWarsCockpitUIAndXHighCloudCar, v0250BiggerBuzzDroidsDarkEta2AndCockpitShadows, v0251AsymmetricCockpitLaserOrigins, v0252CockpitGlassReflectionsScratchesAndDamage, v0253GhostAAACockpitAndNativeHUD, v0254FourXHighCockpitsPbrAndRealExteriorShells, v0255BWingAndGauntletXHighCockpits, v0256BidirectionalPlanetSpaceTransition, v0257Z95HeadhunterXHighCockpit, v0257DeathStarSeamlessMoonScale, v0258ElevenPointXHighWave, v0259GamepadRemapAndDpadLook, v02511SquadronsL3BoostDriftAnd23Abilities, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:
