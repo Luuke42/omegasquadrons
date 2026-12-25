@@ -92,6 +92,7 @@ var _pad_dpad_up_prev: bool = false
 var _pad_dpad_down_prev: bool = false
 var _pad_dpad_left_prev: bool = false
 var _pad_dpad_right_prev: bool = false
+var _pad_a_prev: bool = false
 var _pad_l3_prev: bool = false
 var _pad_select_prev: bool = false
 var _pad_b_prev: bool = false
@@ -534,6 +535,7 @@ func set_input_device(dev_id: String) -> void:
 	_pad_dpad_down_prev = false
 	_pad_dpad_left_prev = false
 	_pad_dpad_right_prev = false
+	_pad_a_prev = false
 	_pad_l3_prev = false
 	_pad_select_prev = false
 	_pad_b_prev = false
@@ -3125,6 +3127,7 @@ func set_paused(p: bool) -> void:
 		if jid_u >= 0:
 			_pad_l1_prev = Input.is_joy_button_pressed(jid_u, JOY_BUTTON_LEFT_SHOULDER)
 			_pad_r1_prev = Input.is_joy_button_pressed(jid_u, JOY_BUTTON_RIGHT_SHOULDER)
+			_pad_a_prev = Input.is_joy_button_pressed(jid_u, JOY_BUTTON_A)
 			_pad_y_prev = Input.is_joy_button_pressed(jid_u, JOY_BUTTON_Y)
 			_pad_b_prev = Input.is_joy_button_pressed(jid_u, JOY_BUTTON_B)
 			_pad_x_prev = Input.is_joy_button_pressed(jid_u, JOY_BUTTON_X)
@@ -4931,7 +4934,7 @@ func _process(raw_delta: float) -> void:
 			_free_orbit_pitch = clampf(_free_orbit_pitch + orb_y * delta * 1.9, -1.15, 1.25)
 		pad_zoom = Input.get_joy_axis(jid, JOY_AXIS_TRIGGER_LEFT) > 0.4
 		pad_fire = Input.get_joy_axis(jid, JOY_AXIS_TRIGGER_RIGHT) > 0.35
-		pad_drift = Input.is_joy_button_pressed(jid, JOY_BUTTON_A)
+		pad_drift = Input.is_joy_button_pressed(jid, JOY_BUTTON_LEFT_STICK)
 
 	# Mix in native OpenXR controller inputs seamlessly
 	if VRManager.vr_active and player_index == 0:
@@ -5018,11 +5021,12 @@ func _process(raw_delta: float) -> void:
 				_pad_chord_consumed = false
 		_pad_l1_prev = pad_l1
 		_pad_r1_prev = pad_r1
-		# Face buttons (PS / Xbox):
+		# Face & stick buttons (PS / Xbox):
 		#   Triangle / Y  = Headlights toggle
 		#   Circle / B    = Fire mode cycle (SINGLE / DUAL / LINKED / QUAD)
 		#   Square / X    = Wings fold / Vulture Droid land & takeoff near ground or hull
-		#   Cross / A     = Drift (held, polled above)
+		#   Cross / A     = Toggle HUD visibility
+		#   L3 (held)     = Drift / Power-Slide (polled above, keeps Right Stick free for steering!)
 		#   Select / Back = Cycle camera (FAR / NEAR / COCKPIT)
 		var pad_y: bool = Input.is_joy_button_pressed(jid, JOY_BUTTON_Y)
 		if pad_y and not _pad_y_prev:
@@ -5036,14 +5040,15 @@ func _process(raw_delta: float) -> void:
 		if pad_x and not _pad_x_prev:
 			toggle_wings_fold()
 		_pad_x_prev = pad_x
+		var pad_a: bool = Input.is_joy_button_pressed(jid, JOY_BUTTON_A)
+		if pad_a and not _pad_a_prev:
+			hud_visibility_toggle_requested.emit()
+		_pad_a_prev = pad_a
 		var pad_select: bool = Input.is_joy_button_pressed(jid, JOY_BUTTON_BACK)
 		if pad_select and not _pad_select_prev:
 			cycle_camera()
 		_pad_select_prev = pad_select
-		var pad_l3: bool = Input.is_joy_button_pressed(jid, JOY_BUTTON_LEFT_STICK)
-		if pad_l3 and not _pad_l3_prev:
-			hud_visibility_toggle_requested.emit()
-		_pad_l3_prev = pad_l3
+		_pad_l3_prev = Input.is_joy_button_pressed(jid, JOY_BUTTON_LEFT_STICK)
 
 	# D-Pad 4-way hold-to-look (UP = Rear / Check Six, LEFT = Look Left, RIGHT = Look Right, DOWN = Look Down)
 	var want_dpad_look: String = "none"
@@ -5137,7 +5142,7 @@ func _process(raw_delta: float) -> void:
 		var ab_agil_mul: float = (1.35 if _force_reflex_t > 0.0 else 1.0) * (1.28 if _evade_jammer_t > 0.0 else 1.0)
 		var turn_rate: float = 1.62 * agility * sweet_mul * ab_agil_mul
 
-		# Boost-Drift / Inertial Power-Slide when holding Cross/A (while boosting or maneuvering) or KBM Space/S+turn
+		# Boost-Drift / Inertial Power-Slide when holding L3 (while boosting or maneuvering) or KBM Space/S+turn
 		var drifting: bool = (boost_t > 0.0 and ((use_kbm and Input.is_key_pressed(KEY_SPACE)) or pad_drift)) or (pad_drift and (absf(yaw_cmd) > 0.20 or absf(pitch_cmd) > 0.20)) or (use_kbm and Input.is_key_pressed(KEY_S) and absf(yaw_cmd) > 0.35)
 		drift_factor = lerpf(drift_factor, 1.0 if drifting else 0.0, 1.0 - exp(-5.0 * delta))
 
