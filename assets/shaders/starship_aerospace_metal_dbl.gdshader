@@ -46,10 +46,20 @@ uniform vec3 ck_dash_col : source_color = vec3(0.32, 0.88, 1.0);
 uniform vec3 ck_muzzle_col : source_color = vec3(0.28, 1.0, 0.44);
 uniform float ck_muzzle_int = 0.0;
 
+// Optional cockpit exterior-shell cutout in pilot-eye metric space (active when ck_cut_active > 0.5)
+uniform float ck_cut_active = 0.0;
+uniform vec3 ck_basis_x = vec3(1.0, 0.0, 0.0);
+uniform vec3 ck_basis_y = vec3(0.0, 1.0, 0.0);
+uniform vec3 ck_basis_z = vec3(0.0, 0.0, 1.0);
+uniform vec3 ck_origin = vec3(0.0);
+uniform vec3 ck_cut_min = vec3(-0.70, -0.75, -0.90);
+uniform vec3 ck_cut_max = vec3(0.70, 0.70, 1.40);
+
 varying vec3 v_obj_pos;
 varying vec3 v_obj_norm;
 varying vec3 v_world_norm;
 varying vec3 v_local_view;
+varying vec3 v_ck_eye_pos;
 
 vec3 sample_brushed_tri(vec3 p_in, vec3 n) {
 	vec3 p = vec3(p_in.x * 1.15, p_in.y * 1.15, p_in.z * 0.36);
@@ -117,9 +127,19 @@ void vertex() {
 	} else {
 		v_local_view = vec3(0.0, 0.0, -1.0);
 	}
+	if (ck_cut_active > 0.5) {
+		v_ck_eye_pos = ck_basis_x * VERTEX.x + ck_basis_y * VERTEX.y + ck_basis_z * VERTEX.z + ck_origin;
+	} else {
+		v_ck_eye_pos = vec3(999.0);
+	}
 }
 
 void fragment() {
+	if (ck_cut_active > 0.5) {
+		if (all(greaterThan(v_ck_eye_pos, ck_cut_min)) && all(lessThan(v_ck_eye_pos, ck_cut_max))) {
+			discard;
+		}
+	}
 	vec4 tex_a = has_albedo_tex > 0.5 ? texture(albedo_tex, UV) : vec4(1.0);
 	vec3 col = tex_a.rgb * albedo_tint.rgb;
 
@@ -289,6 +309,13 @@ void fragment() {
 		float ck_dash_glow = (1.0 - smoothstep(-0.36, 0.18, v_obj_pos.y)) * smoothstep(-0.25, 0.68, v_obj_pos.z) * (0.45 + 0.55 * max(-ck_n.z, 0.0));
 		ck_em += ck_dash_col * (0.048 * ck_dash_glow * ck_tub_fade);
 		ck_em += ck_muzzle_col * (ck_muzzle_int * (0.14 * max(ck_n.z, 0.0) + 0.10 * ck_strut_clear) * ck_tub_fade);
+		// Physically distinct cockpit metal vs molded plastic reflections
+		float ck_bare_m = smoothstep(0.46, 0.78, m_out) * (1.0 - soot_mask);
+		float ck_plastic = (1.0 - ck_bare_m) * (1.0 - soot_mask) * (1.0 - smoothstep(0.68, 0.86, r_out));
+		r_out = mix(r_out, clamp(r_out * 0.68, 0.16, 0.36), ck_bare_m * 0.75);
+		m_out = mix(m_out, max(m_out, 0.82), ck_bare_m * 0.65);
+		CLEARCOAT = max(CLEARCOAT, 0.62 * ck_plastic);
+		CLEARCOAT_ROUGHNESS = mix(CLEARCOAT_ROUGHNESS, 0.10, ck_plastic * 0.85);
 		metal_midtone_lift *= 0.18;
 		anodized_rim_lift *= 0.35;
 	}

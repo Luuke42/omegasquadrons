@@ -287,13 +287,13 @@ void fragment() {
 	// 2. Real Live Instrument Dashboard Reflection on lower sloped windscreen (physically additive glass glow!)
 	vec3 dash_refl_energy = vec3(0.0);
 	float dash_refl_a = 0.0;
-	float horiz_band = 1.0 - smoothstep(0.58, 1.04, abs(p_ang.x));
-	float lower_band = smoothstep(0.36, -0.02, p_ang.y) * smoothstep(-0.56, -0.20, p_ang.y) * horiz_band * fwd_hemisphere;
+	float horiz_band = 1.0 - smoothstep(0.46, 0.82, abs(p_ang.x));
+	float lower_band = smoothstep(0.32, -0.04, p_ang.y) * smoothstep(-0.56, -0.20, p_ang.y) * horiz_band * fwd_hemisphere;
 	if (has_dash_refl > 0.5 && lower_band > 0.005) {
 		// Physically mirrored upside-down console reflection with smooth 9-tap soft glass blur
 		vec2 r_uv = vec2(clamp(p_ang.x * 0.72 + 0.50, 0.03, 0.97), clamp(1.0 - (p_ang.y + 0.18) * 1.48, 0.03, 0.97));
-		vec2 b1 = vec2(0.006, 0.008);
-		vec2 b2 = vec2(0.014, 0.018);
+		vec2 b1 = vec2(0.009, 0.011);
+		vec2 b2 = vec2(0.020, 0.024);
 		vec3 samp = texture(dash_refl_tex, r_uv).rgb * 0.20;
 		samp += texture(dash_refl_tex, r_uv + vec2( b1.x,  0.0)).rgb * 0.12;
 		samp += texture(dash_refl_tex, r_uv + vec2(-b1.x,  0.0)).rgb * 0.12;
@@ -306,12 +306,12 @@ void fragment() {
 
 		float s_peak = max(samp.r, max(samp.g, samp.b));
 		float s_lum = dot(samp, vec3(0.299, 0.587, 0.114));
-		float lit_mask = smoothstep(0.055, 0.24, max(s_lum, s_peak * 0.90));
-		float center_fade = mix(0.45, 1.0, smoothstep(0.05, 0.18, center_r));
-		float refl_w = lower_band * lit_mask * (0.62 + 0.38 * fres) * center_fade;
+		float lit_mask = smoothstep(0.065, 0.26, max(s_lum, s_peak * 0.90));
+		float center_fade = mix(0.40, 1.0, smoothstep(0.06, 0.22, center_r));
+		float refl_w = lower_band * lit_mask * (0.58 + 0.42 * fres) * center_fade;
 		// Pure reflected light energy so glowing instruments never darken bright daylight skies
-		dash_refl_energy = samp * (0.20 * refl_w);
-		dash_refl_a = clamp(refl_w * 0.04, 0.0, 0.035);
+		dash_refl_energy = samp * (0.115 * refl_w);
+		dash_refl_a = clamp(refl_w * 0.028, 0.0, 0.024);
 	} else {
 		float gauge_bars = 0.52 + 0.48 * sin(p_ang.x * 26.0) * cos(p_ang.y * 22.0);
 		float fb_w = lower_band * (0.44 + 0.56 * fres) * gauge_bars;

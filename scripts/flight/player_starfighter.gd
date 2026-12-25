@@ -58,6 +58,8 @@ const LAYER_P1_COCKPIT: int = 2
 const LAYER_P2_COCKPIT: int = 4
 const LAYER_P1_EXT: int = 8
 const LAYER_P2_EXT: int = 16
+const LAYER_P1_CK_EXT: int = 32
+const LAYER_P2_CK_EXT: int = 64
 
 const HEADLIGHT_CONE_SHADER := """
 shader_type spatial;
@@ -145,12 +147,14 @@ var cloud_cover_density: float = 0.0
 var _base_cloud_cover_density: float = 0.0
 var tow_cable_active: bool = false
 var _desktop_cockpit: Node3D = null
+var _desktop_cockpit_ext: Node3D = null
 var _diegetic_hud: Node3D = null
 var _ck_dash_light: OmniLight3D = null
 var _ck_muzzle_light: OmniLight3D = null
 var _ck_alert_light: OmniLight3D = null
 var _ck_sun_light: SpotLight3D = null
 var _ck_rim_light: OmniLight3D = null
+var _ck_spec_light: OmniLight3D = null
 var _ck_sun_energy: float = 2.0
 var _ck_muzzle_flash: float = 0.0
 var _ck_muzzle_col: Color = Color(1.0, 0.24, 0.18)
@@ -528,6 +532,9 @@ func _ext_layer() -> int:
 func _cockpit_layer() -> int:
 	return LAYER_P2_COCKPIT if player_index == 1 else LAYER_P1_COCKPIT
 
+func _cockpit_ext_layer() -> int:
+	return LAYER_P2_CK_EXT if player_index == 1 else LAYER_P1_CK_EXT
+
 func _other_ext_layer() -> int:
 	return LAYER_P1_EXT if player_index == 1 else LAYER_P2_EXT
 
@@ -591,7 +598,7 @@ func _enable_cockpit_rig() -> void:
 	if vr_rig.xr_cam != null:
 		vr_rig.xr_cam.cull_mask = LAYER_WORLD | _cockpit_layer() | _other_ext_layer()
 	if camera != null:
-		camera.cull_mask = LAYER_WORLD | _cockpit_layer() | _other_ext_layer()
+		camera.cull_mask = LAYER_WORLD | _cockpit_layer() | _cockpit_ext_layer() | _other_ext_layer()
 		camera.top_level = false
 		camera.near = 0.04
 		camera.far = 85000.0
@@ -2708,6 +2715,10 @@ func _ensure_desktop_cockpit() -> void:
 	_bind_cockpit_glass_reflection_tex(_desktop_cockpit)
 	_set_visual_layers(_desktop_cockpit, _cockpit_layer())
 	_configure_cockpit_shadows(_desktop_cockpit)
+	_desktop_cockpit_ext = ShipCatalog.instantiate_cockpit_exterior_shell(ship_id)
+	if _desktop_cockpit_ext != null:
+		_desktop_cockpit.add_child(_desktop_cockpit_ext)
+		_set_visual_layers(_desktop_cockpit_ext, _cockpit_ext_layer())
 	_setup_desktop_cockpit_lights()
 
 func _bind_cockpit_glass_reflection_tex(ck_root: Node3D) -> void:
@@ -2795,6 +2806,7 @@ func _setup_desktop_cockpit_lights() -> void:
 	_ck_sun_light.name = "CockpitSunShadowLight"
 	_ck_sun_light.light_color = Color(1.0, 0.95, 0.86)
 	_ck_sun_light.light_energy = 2.0 if is_eta2 else 2.6
+	_ck_sun_light.light_specular = 1.45
 	_ck_sun_light.spot_range = 9.5
 	_ck_sun_light.spot_angle = 54.0
 	_ck_sun_light.spot_attenuation = 0.22
@@ -2814,6 +2826,7 @@ func _setup_desktop_cockpit_lights() -> void:
 	_ck_rim_light.name = "CockpitSkyBounceLight"
 	_ck_rim_light.light_color = _cached_sky_col
 	_ck_rim_light.light_energy = 0.12 if is_eta2 else 0.24
+	_ck_rim_light.light_specular = 1.55
 	_ck_rim_light.omni_range = 3.2
 	_ck_rim_light.light_cull_mask = c_mask
 	_ck_rim_light.shadow_enabled = false
@@ -2821,10 +2834,25 @@ func _setup_desktop_cockpit_lights() -> void:
 	_ck_rim_light.position = Vector3(0.0, 0.56, -0.42)
 	add_child(_ck_rim_light)
 
+	# Crisp forward canopy specular catch-light so brushed metal bezels & molded clearcoat plastic gleam realistically even in space
+	_ck_spec_light = OmniLight3D.new()
+	_ck_spec_light.name = "CockpitSpecularCatchLight"
+	_ck_spec_light.light_color = _cached_sky_col.lerp(Color(0.86, 0.92, 1.0), 0.45)
+	_ck_spec_light.light_energy = 0.09 if is_eta2 else 0.14
+	_ck_spec_light.light_specular = 2.0
+	_ck_spec_light.omni_range = 2.6
+	_ck_spec_light.omni_attenuation = 1.45
+	_ck_spec_light.light_cull_mask = c_mask
+	_ck_spec_light.shadow_enabled = false
+	_ck_spec_light.light_volumetric_fog_energy = 0.0
+	_ck_spec_light.position = Vector3(0.18, 0.44, -0.76)
+	add_child(_ck_spec_light)
+
 	# Intimate instrument-console glow light illuminating glare shield, stick & lower struts in shadow
 	_ck_dash_light = OmniLight3D.new()
 	_ck_dash_light.light_color = dash_col
 	_ck_dash_light.light_energy = 0.36 if is_eta2 else 0.56
+	_ck_dash_light.light_specular = 1.45
 	_ck_dash_light.omni_range = 1.75
 	_ck_dash_light.omni_attenuation = 1.35
 	_ck_dash_light.light_cull_mask = c_mask
@@ -2837,6 +2865,7 @@ func _setup_desktop_cockpit_lights() -> void:
 	_ck_muzzle_light = OmniLight3D.new()
 	_ck_muzzle_light.light_color = laser_color
 	_ck_muzzle_light.light_energy = 0.0
+	_ck_muzzle_light.light_specular = 1.75
 	_ck_muzzle_light.omni_range = 5.2
 	_ck_muzzle_light.light_cull_mask = c_mask
 	_ck_muzzle_light.shadow_enabled = use_shadows
@@ -2888,6 +2917,8 @@ func _sync_hull_damage_visual(force: bool = false) -> void:
 	if force or absf(frac - _last_hull_dmg_frac) >= 0.025 or (frac <= 0.001 and _last_hull_dmg_frac > 0.001):
 		_last_hull_dmg_frac = frac
 		ShipCatalog.set_hull_damage_frac(_model, frac)
+		if _desktop_cockpit_ext != null and is_instance_valid(_desktop_cockpit_ext):
+			ShipCatalog.set_hull_damage_frac(_desktop_cockpit_ext, frac)
 
 func _sync_curved_cockpit_glass(ck_root: Node3D) -> void:
 	if ck_root == null or not is_instance_valid(ck_root):
@@ -2967,6 +2998,10 @@ func _sync_curved_cockpit_glass(ck_root: Node3D) -> void:
 			_ck_rim_light.light_color = _cached_sky_col
 			var sky_lum: float = clampf((_cached_sky_col.r + _cached_sky_col.g + _cached_sky_col.b) / 1.4, 0.35, 1.0)
 			_ck_rim_light.light_energy = (0.12 if ship_id.begins_with("eta2") else 0.24) * sky_lum
+		if _ck_spec_light != null and is_instance_valid(_ck_spec_light):
+			_ck_spec_light.light_color = _cached_sky_col.lerp(sun_col_v, 0.35).lerp(Color(0.88, 0.93, 1.0), 0.35)
+			var spec_e: float = 0.10 if ship_id.begins_with("eta2") else 0.16
+			_ck_spec_light.light_energy = spec_e * clampf(0.65 + floor_vis * 0.55, 0.65, 1.2)
 	var ref_node: Node3D = ck_root.get_meta("cockpit_ref_node", null) as Node3D
 	if ref_node == null or not is_instance_valid(ref_node):
 		ref_node = ck_root.get_meta("curved_canopy_mesh", null) as Node3D
@@ -3057,7 +3092,7 @@ func _sync_camera_mode_state(immediate: bool = false) -> void:
 		if _desktop_cockpit != null:
 			_desktop_cockpit.visible = true
 			_sync_cockpit_buzz_droids()
-		camera.cull_mask = LAYER_WORLD | _cockpit_layer() | _other_ext_layer()
+		camera.cull_mask = LAYER_WORLD | _cockpit_layer() | _cockpit_ext_layer() | _other_ext_layer()
 		camera.near = 0.04
 		_cam_blend_t = 1.0
 		_orbit_local_init = false

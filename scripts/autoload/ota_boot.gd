@@ -10,7 +10,7 @@ const STATE_FILE: String = "user://ota/ota_state.cfg"
 const LOCAL_OTA_COMPAT: int = 1
 const STREAM_CHUNK_BYTES: int = 262144
 
-var base_version: String = "0.25.3"
+var base_version: String = "0.25.4"
 var base_assets_hash: String = ""
 var ota_active: bool = false
 var active_version: String = ""

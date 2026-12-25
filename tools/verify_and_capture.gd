@@ -1363,7 +1363,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		if not (cp1.get("_model") as Node3D).visible or not (cp2.get("_model") as Node3D).visible:
 			push_error("SELFTEST: exterior _model hidden in splitscreen cockpit mode")
 			ok = false
-		if c1.cull_mask != (1 | 2 | 16) or c2.cull_mask != (1 | 4 | 8):
+		if c1.cull_mask != (1 | 2 | 16 | 32) or c2.cull_mask != (1 | 4 | 8 | 64):
 			push_error("SELFTEST: cockpit cull_mask mismatch (p1=%d, p2=%d)" % [c1.cull_mask, c2.cull_mask])
 			ok = false
 		# Verify in-flight cycle_camera() order: 2 (COCKPIT) -> 0 (FAR) -> 1 (NEAR) -> 2 (COCKPIT)
@@ -1423,7 +1423,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 
 	# 17. v0.10.0 / v0.11.0 / v0.17.0 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.25.3\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.25.4\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -3054,7 +3054,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	if upd30 != null and upd30.get_script() is GDScript:
 		upd_fb30 = str((upd30.get_script() as GDScript).get_script_constant_map().get("FALLBACK_VERSION", ""))
 	var th30: Array = cat.get("THEATERS")
-	if str(st.get("app_version")) != "0.25.3" or upd_fb30 != "0.25.3" or all_ships.size() != 82 or th30.size() != 26 or ost_count != 15:
+	if str(st.get("app_version")) != "0.25.4" or upd_fb30 != "0.25.4" or all_ships.size() != 82 or th30.size() != 26 or ost_count != 15:
 		push_error("SELFTEST: v0190 release integrity mismatch (app_ver=%s upd_fb=%s ships=%d theaters=%d classical=%d)" % [
 			str(st.get("app_version")), upd_fb30, all_ships.size(), th30.size(), ost_count
 		])
@@ -3705,7 +3705,10 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		ok = false
 	var native_cases34: Array = [
 		["awing", "awing_native"],
-		["vwing", "awing_native"],
+		["vwing", "vwing_native"],
+		["v19", "v19_native"],
+		["ewing", "ewing_native"],
+		["lambda", "lambda_native"],
 		["n1", "n1_native"],
 		["snowspeeder", "snowspeeder_native"],
 		["xwing", "xwing_native"],
@@ -3762,10 +3765,8 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 			ok = false
 	var custom_cases34: Array = [
 		["falcon", "falcon", 3],
-		["v19", "v19", 1],
 		["eta2_anakin", "eta2", 3],
 		["bwing", "bwing", 3],
-		["lambda", "lambda", 3],
 	]
 	for cc34 in custom_cases34:
 		var sid34: String = str(cc34[0])
@@ -6919,7 +6920,51 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 			ok = false
 		ghost_ck64.free()
 
-	print("SELFTEST_STATUS: ok=%s (64/64, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=26, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, v0234FiresprayLiveriesAtAt20DegSideGunsExegolAllEraHDTheaterCards, v0235FourAAACockpitsDelta7FiresprayUWingArc170, v0236DynamicBlasterBoltIllumination, v0237HangarLaunchFadeToBlack, v0237SmoothHitReaction, v0240AllMapsAndAsteroidsGeonosisAAA, v0241Cloudflare2ServerMPAndILMOrbitalKit, v0242AAAPorvidenceAndCisMissileFrigate, v0243N1SnowspeederCockpitsBuzzDroidsAndCinematicAI, v0244Eta2PitchExteriorBuzzAndIonDisable, v0245SpaceVacuumLightingAndDeathStarTrench, v0247PerWorldStarWars3DFilmLUTs, v0248CloudCarAAAExteriorAndKennerNativeCockpit, v0249EraFactionStarWarsCockpitUIAndXHighCloudCar, v0250BiggerBuzzDroidsDarkEta2AndCockpitShadows, v0251AsymmetricCockpitLaserOrigins, v0252CockpitGlassReflectionsScratchesAndDamage, v0253GhostAAACockpitAndNativeHUD, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	# 65. v0.25.4: 4 XHigh AAA Cockpits (E-Wing, Lambda T-4a, V-19 Torrent, Alpha-3 V-Wing) + Realistic Metal/Plastic PBR + Real Exterior Ship Shells
+	var v0254_cases: Array = [
+		["ewing", "res://assets/fotg/cockpits/ewing.glb", "Ewing_Canopy_Glass", "Ewing_Console_HUD", "ewing_native"],
+		["lambda", "res://assets/fotg/cockpits/lambda.glb", "Lambda_Canopy_Glass", "Lambda_Console_HUD", "lambda_native"],
+		["nu_shuttle", "res://assets/fotg/cockpits/lambda.glb", "Lambda_Canopy_Glass", "Lambda_Console_HUD", "lambda_native"],
+		["v19", "res://assets/fotg/cockpits/v19.glb", "V19_Canopy_Glass", "V19_Console_HUD", "v19_native"],
+		["vwing", "res://assets/fotg/cockpits/vwing.glb", "VWing_Canopy_Glass", "VWing_Console_HUD", "vwing_native"],
+	]
+	for vc65 in v0254_cases:
+		var sid65: String = str(vc65[0])
+		var exp_glb65: String = str(vc65[1])
+		var glass_n65: String = str(vc65[2])
+		var hud_n65: String = str(vc65[3])
+		var exp_mode65: String = str(vc65[4])
+		var sp65: Dictionary = cat.call("get_cockpit_spec", sid65) as Dictionary
+		if str(sp65.get("glb", "")) != exp_glb65 or not ResourceLoader.exists(exp_glb65):
+			push_error("SELFTEST: v0254 %s cockpit GLB invalid or missing: %s" % [sid65, str(sp65.get("glb", ""))])
+			ok = false
+			continue
+		var ck65: Node3D = cat.call("instantiate_cockpit", sid65) as Node3D
+		if ck65 == null:
+			push_error("SELFTEST: v0254 instantiate_cockpit('%s') returned null" % sid65)
+			ok = false
+			continue
+		var has_gl65: bool = ck65.find_child(glass_n65, true, false) != null
+		var has_hd65: bool = ck65.find_child(hud_n65, true, false) != null
+		var gm65: Variant = ck65.get_meta("cockpit_glass_mats") if ck65.has_meta("cockpit_glass_mats") else []
+		if not has_gl65 or not has_hd65 or not (gm65 is Array) or (gm65 as Array).is_empty():
+			push_error("SELFTEST: v0254 %s missing expected glass/HUD (%s=%s %s=%s)" % [sid65, glass_n65, str(has_gl65), hud_n65, str(has_hd65)])
+			ok = false
+		var hud65: Node3D = hud_scr63.new() as Node3D
+		ck65.add_child(hud65)
+		hud65.call("setup", sid65, ck65, sp65)
+		if str(hud65.get("_mode")) != exp_mode65:
+			push_error("SELFTEST: v0254 %s native HUD mismatch (got=%s exp=%s)" % [sid65, str(hud65.get("_mode")), exp_mode65])
+			ok = false
+		ck65.free()
+		var ext65: Node3D = cat.call("instantiate_cockpit_exterior_shell", sid65) as Node3D
+		if ext65 == null:
+			push_error("SELFTEST: v0254 instantiate_cockpit_exterior_shell('%s') returned null" % sid65)
+			ok = false
+		else:
+			ext65.free()
+
+	print("SELFTEST_STATUS: ok=%s (65/65, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=26, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, v0234FiresprayLiveriesAtAt20DegSideGunsExegolAllEraHDTheaterCards, v0235FourAAACockpitsDelta7FiresprayUWingArc170, v0236DynamicBlasterBoltIllumination, v0237HangarLaunchFadeToBlack, v0237SmoothHitReaction, v0240AllMapsAndAsteroidsGeonosisAAA, v0241Cloudflare2ServerMPAndILMOrbitalKit, v0242AAAPorvidenceAndCisMissileFrigate, v0243N1SnowspeederCockpitsBuzzDroidsAndCinematicAI, v0244Eta2PitchExteriorBuzzAndIonDisable, v0245SpaceVacuumLightingAndDeathStarTrench, v0247PerWorldStarWars3DFilmLUTs, v0248CloudCarAAAExteriorAndKennerNativeCockpit, v0249EraFactionStarWarsCockpitUIAndXHighCloudCar, v0250BiggerBuzzDroidsDarkEta2AndCockpitShadows, v0251AsymmetricCockpitLaserOrigins, v0252CockpitGlassReflectionsScratchesAndDamage, v0253GhostAAACockpitAndNativeHUD, v0254FourXHighCockpitsPbrAndRealExteriorShells, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:

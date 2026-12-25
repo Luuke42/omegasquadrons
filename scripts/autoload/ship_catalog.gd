@@ -462,8 +462,8 @@ const COCKPITS: Dictionary = {
 	"laat": {"glb": "res://assets/fotg/cockpits/laat.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(0.84, 0.56, 0.24)},
 	"eta2_anakin": {"glb": "res://assets/fotg/cockpits/eta2_anakin.glb", "eye": Vector3(0.0, 0.24, -0.06), "rot_x": -11.0, "accent": Color(0.42, 0.76, 0.90)},
 	"eta2_obiwan": {"glb": "res://assets/fotg/cockpits/eta2_obiwan.glb", "eye": Vector3(0.0, 0.24, -0.06), "rot_x": -11.0, "accent": Color(0.42, 0.76, 0.90)},
-	"v19": {"glb": "res://assets/fotg/cockpits/v19.glb", "eye": Vector3(0.0, 0.02, 0.10), "accent": Color(0.42, 0.76, 0.90)},
-	"vwing": {"glb": "res://assets/fotg/cockpits/vwing.glb", "eye": Vector3(0.0, 0.02, 0.10), "accent": Color(0.42, 0.76, 0.90)},
+	"v19": {"glb": "res://assets/fotg/cockpits/v19.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(0.92, 0.72, 0.34)},
+	"vwing": {"glb": "res://assets/fotg/cockpits/vwing.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(0.90, 0.66, 0.24)},
 	"tie_fighter": {"glb": "res://assets/fotg/cockpits/tie_interceptor.glb", "eye": Vector3(0.02, 0.02, 0.12), "accent": Color(0.84, 0.28, 0.18)},
 	"tie_interceptor": {"glb": "res://assets/fotg/cockpits/tie_interceptor.glb", "eye": Vector3(0.02, 0.02, 0.12), "accent": Color(0.84, 0.28, 0.18)},
 	"tie_defender": {"glb": "res://assets/fotg/cockpits/tie_interceptor.glb", "eye": Vector3(0.02, 0.02, 0.12), "accent": Color(0.84, 0.28, 0.18)},
@@ -482,13 +482,13 @@ const COCKPITS: Dictionary = {
 	"xwing_t70": {"glb": "res://assets/fotg/cockpits/starfighter.glb", "eye": Vector3(0.02, -0.02, 0.14), "accent": Color(0.88, 0.54, 0.20)},
 	"xwing_t70_blue": {"glb": "res://assets/fotg/cockpits/starfighter.glb", "eye": Vector3(0.02, -0.02, 0.14), "accent": Color(0.88, 0.54, 0.20)},
 	"xwing_t70_orange": {"glb": "res://assets/fotg/cockpits/starfighter.glb", "eye": Vector3(0.02, -0.02, 0.14), "accent": Color(0.88, 0.54, 0.20)},
-	"ewing": {"glb": "res://assets/fotg/cockpits/ewing.glb", "eye": Vector3(0.0, 0.02, 0.12), "accent": Color(0.90, 0.62, 0.20)},
+	"ewing": {"glb": "res://assets/fotg/cockpits/ewing.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(0.95, 0.62, 0.24)},
 	"ravenclaw": {"glb": "res://assets/fotg/cockpits/falcon.glb", "eye": Vector3(0.0, 0.05, 0.12), "accent": Color(0.42, 0.78, 0.46)},
-	"lambda": {"glb": "res://assets/fotg/cockpits/lambda.glb", "eye": Vector3(0.0, 0.04, 0.10), "accent": Color(0.74, 0.78, 0.82)},
+	"lambda": {"glb": "res://assets/fotg/cockpits/lambda.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(0.84, 0.24, 0.16)},
 	"tie_phantom": {"glb": "res://assets/fotg/cockpits/tie_phantom.glb", "eye": Vector3(0.0, 0.02, 0.12), "accent": Color(0.84, 0.28, 0.18)},
 	"tie_avenger": {"glb": "res://assets/fotg/cockpits/tie_interceptor.glb", "eye": Vector3(0.02, 0.02, 0.12), "accent": Color(0.84, 0.28, 0.18)},
 	"tie_advanced": {"glb": "res://assets/fotg/cockpits/tie_interceptor.glb", "eye": Vector3(0.02, 0.02, 0.12), "accent": Color(0.84, 0.28, 0.18)},
-	"sentinel_shuttle": {"glb": "res://assets/fotg/cockpits/lambda.glb", "eye": Vector3(0.0, 0.04, 0.10), "accent": Color(0.74, 0.78, 0.82)},
+	"sentinel_shuttle": {"glb": "res://assets/fotg/cockpits/lambda.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(0.84, 0.24, 0.16)},
 	"delta7b": {"glb": "res://assets/fotg/cockpits/delta7.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(0.42, 0.76, 0.90)},
 	"eta2_yoda": {"glb": "res://assets/fotg/cockpits/eta2_anakin.glb", "eye": Vector3(0.0, 0.24, -0.06), "rot_x": -11.0, "accent": Color(0.42, 0.76, 0.90)},
 	"eta2_ahsoka": {"glb": "res://assets/fotg/cockpits/eta2_obiwan.glb", "eye": Vector3(0.0, 0.24, -0.06), "rot_x": -11.0, "accent": Color(0.42, 0.76, 0.90)},
@@ -497,12 +497,12 @@ const COCKPITS: Dictionary = {
 	"eta2_utapau": {"glb": "res://assets/fotg/cockpits/eta2_obiwan.glb", "eye": Vector3(0.0, 0.24, -0.06), "rot_x": -11.0, "accent": Color(0.42, 0.76, 0.90)},
 	"vulture_tpm": {"glb": "res://assets/fotg/cockpits/tie_phantom.glb", "eye": Vector3(0.0, 0.02, 0.12), "accent": Color(0.84, 0.36, 0.16)},
 	"nantex": {"glb": "res://assets/fotg/cockpits/tie_phantom.glb", "eye": Vector3(0.0, 0.02, 0.12), "accent": Color(0.84, 0.36, 0.16)},
-	"cis_shuttle": {"glb": "res://assets/fotg/cockpits/lambda.glb", "eye": Vector3(0.0, 0.04, 0.10), "accent": Color(0.84, 0.36, 0.16)},
+	"cis_shuttle": {"glb": "res://assets/fotg/cockpits/lambda.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(0.84, 0.36, 0.16)},
 	"belbullab22": {"glb": "res://assets/fotg/cockpits/tie_phantom.glb", "eye": Vector3(0.0, 0.02, 0.12), "accent": Color(0.84, 0.36, 0.16)},
 	"scimitar": {"glb": "res://assets/fotg/cockpits/firespray.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(0.88, 0.18, 0.16)},
 	"t6_shuttle": {"glb": "res://assets/fotg/cockpits/uwing.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(0.42, 0.76, 0.90)},
 	"naboo_cruiser": {"glb": "res://assets/fotg/cockpits/n1.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(0.46, 0.76, 0.94)},
-	"nu_shuttle": {"glb": "res://assets/fotg/cockpits/lambda.glb", "eye": Vector3(0.0, 0.04, 0.10), "accent": Color(0.42, 0.76, 0.90)},
+	"nu_shuttle": {"glb": "res://assets/fotg/cockpits/lambda.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(0.42, 0.76, 0.90)},
 	"moldycrow": {"glb": "res://assets/fotg/cockpits/falcon.glb", "eye": Vector3(0.0, 0.05, 0.12), "accent": Color(0.42, 0.78, 0.46)},
 	"yt2400": {"glb": "res://assets/fotg/cockpits/falcon.glb", "eye": Vector3(0.0, 0.06, 0.12), "accent": Color(0.42, 0.78, 0.46)},
 	"xj_wing": {"glb": "res://assets/fotg/cockpits/starfighter.glb", "eye": Vector3(0.02, -0.02, 0.14), "accent": Color(0.90, 0.62, 0.20)},
@@ -511,8 +511,8 @@ const COCKPITS: Dictionary = {
 	"tie_interceptor_royal": {"glb": "res://assets/fotg/cockpits/tie_interceptor.glb", "eye": Vector3(0.02, 0.02, 0.12), "accent": Color(0.84, 0.28, 0.18)},
 	"tie_hunter": {"glb": "res://assets/fotg/cockpits/tie_interceptor.glb", "eye": Vector3(0.02, 0.02, 0.12), "accent": Color(0.84, 0.28, 0.18)},
 	"tie_reaper": {"glb": "res://assets/fotg/cockpits/tie_bomber.glb", "eye": Vector3(0.02, 0.02, 0.12), "accent": Color(0.84, 0.28, 0.18)},
-	"assault_gunboat": {"glb": "res://assets/fotg/cockpits/lambda.glb", "eye": Vector3(0.0, 0.04, 0.10), "accent": Color(0.74, 0.78, 0.82)},
-	"missile_boat": {"glb": "res://assets/fotg/cockpits/lambda.glb", "eye": Vector3(0.0, 0.04, 0.10), "accent": Color(0.74, 0.78, 0.82)},
+	"assault_gunboat": {"glb": "res://assets/fotg/cockpits/lambda.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(0.84, 0.26, 0.18)},
+	"missile_boat": {"glb": "res://assets/fotg/cockpits/lambda.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(0.84, 0.26, 0.18)},
 	"vt49": {"glb": "res://assets/fotg/cockpits/firespray.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(0.74, 0.78, 0.82)},
 	"skipray": {"glb": "res://assets/fotg/cockpits/firespray.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(0.74, 0.78, 0.82)},
 	"punishing_one": {"glb": "res://assets/fotg/cockpits/falcon.glb", "eye": Vector3(0.0, 0.05, 0.12), "accent": Color(0.88, 0.30, 0.14)},
@@ -527,7 +527,7 @@ const COCKPITS: Dictionary = {
 	"fo_tie_sf": {"glb": "res://assets/fotg/cockpits/tie_interceptor.glb", "eye": Vector3(0.02, 0.02, 0.12), "accent": Color(0.90, 0.20, 0.18)},
 	"fo_tie_interceptor": {"glb": "res://assets/fotg/cockpits/tie_interceptor.glb", "eye": Vector3(0.02, 0.02, 0.12), "accent": Color(0.90, 0.20, 0.18)},
 	"fo_tie_bomber": {"glb": "res://assets/fotg/cockpits/tie_bomber.glb", "eye": Vector3(0.02, 0.02, 0.12), "accent": Color(0.90, 0.20, 0.18)},
-	"vong_coralskipper": {"glb": "res://assets/fotg/cockpits/ewing.glb", "eye": Vector3(0.0, 0.02, 0.12), "accent": Color(0.82, 0.42, 0.18)},
+	"vong_coralskipper": {"glb": "res://assets/fotg/cockpits/tie_phantom.glb", "eye": Vector3(0.0, 0.02, 0.12), "accent": Color(0.82, 0.42, 0.18)},
 	"vong_gunship": {"glb": "res://assets/fotg/cockpits/firespray.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(0.82, 0.42, 0.18)},
 	"vwing_airspeeder": {"glb": "res://assets/fotg/cockpits/snowspeeder.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(0.90, 0.62, 0.20)},
 	"tie_droid": {"glb": "res://assets/fotg/cockpits/tie_interceptor.glb", "eye": Vector3(0.02, 0.02, 0.12), "accent": Color(0.84, 0.28, 0.18)},
@@ -905,6 +905,30 @@ func get_cockpit_style(ship_key: String, glb_path: String = "") -> int:
 		return 0
 	return 1
 
+const COCKPIT_EXT_MOUNTS: Dictionary = {
+	"ewing": {"seat": Vector3(0.0, 0.66, 0.12), "cut_min": Vector3(-0.84, -0.78, -1.92), "cut_max": Vector3(0.84, 1.05, 2.35), "hide_ck": []},
+	"lambda": {"seat": Vector3(0.0, -0.52, -2.10), "cut_min": Vector3(-1.18, -0.95, -0.96), "cut_max": Vector3(1.18, 0.96, 2.15), "hide_ck": ["Lambda_Nose_Cowling"]},
+	"nu_shuttle": {"seat": Vector3(0.0, 1.56, -3.72), "cut_min": Vector3(-1.38, -0.95, -1.65), "cut_max": Vector3(1.38, 1.45, 2.40), "hide_ck": ["Lambda_Nose_Cowling"]},
+	"sentinel_shuttle": {"seat": Vector3(0.0, -0.95, -6.95), "cut_min": Vector3(-1.25, -0.95, -1.05), "cut_max": Vector3(1.25, 1.05, 2.20), "hide_ck": ["Lambda_Nose_Cowling"]},
+	"ghost": {"seat": Vector3(0.0, 0.72, -10.65), "cut_min": Vector3(-2.15, -1.15, -2.95), "cut_max": Vector3(2.15, 1.35, 2.55), "hide_ck": ["Ghost_Exterior_Hull"]},
+	"cloud_car": {"seat": Vector3(-2.55, 0.90, 1.92), "cut_min": Vector3(-0.86, -0.82, -1.02), "cut_max": Vector3(0.86, 0.88, 1.65), "hide_ck": ["CloudCar_VisibleExterior"]},
+	"snowspeeder": {"seat": Vector3(0.0, 0.44, -0.28), "cut_min": Vector3(-0.74, -0.72, -1.12), "cut_max": Vector3(0.74, 0.76, 1.95), "hide_ck": ["Snowspeeder_Exterior_Hull"]},
+	"n1": {"seat": Vector3(0.0, 0.36, -1.10), "cut_min": Vector3(-0.64, -0.62, -0.86), "cut_max": Vector3(0.64, 0.65, 1.35), "hide_ck": ["N1_Exterior_Hull", "N1_Astromech_Unit"]},
+	"arc170": {"seat": Vector3(0.0, 0.50, -0.52), "cut_min": Vector3(-0.82, -0.78, -1.25), "cut_max": Vector3(0.82, 0.92, 3.25), "hide_ck": ["Arc170_Exterior_Hull"]},
+	"uwing": {"seat": Vector3(0.0, 0.68, -2.55), "cut_min": Vector3(-1.28, -0.82, -1.95), "cut_max": Vector3(1.28, 1.25, 2.40), "hide_ck": ["Uwing_Exterior_Nose"]},
+	"delta7": {"seat": Vector3(0.0, 0.50, 2.02), "cut_min": Vector3(-0.68, -0.62, -0.82), "cut_max": Vector3(0.68, 0.72, 1.50), "hide_ck": ["Delta7_Exterior_Nose_Wings", "Delta7_R4P17_Dome"]},
+	"delta7b": {"seat": Vector3(0.0, 0.50, 2.02), "cut_min": Vector3(-0.68, -0.62, -0.82), "cut_max": Vector3(0.68, 0.72, 1.50), "hide_ck": ["Delta7_Exterior_Nose_Wings", "Delta7_R4P17_Dome"]},
+	"firespray": {"seat": Vector3(0.0, 3.35, -2.65), "cut_min": Vector3(-1.22, -1.15, -1.25), "cut_max": Vector3(1.22, 1.10, 2.25), "hide_ck": []},
+	"firespray_boba": {"seat": Vector3(0.0, 3.35, -2.65), "cut_min": Vector3(-1.22, -1.15, -1.25), "cut_max": Vector3(1.22, 1.10, 2.25), "hide_ck": []},
+	"laat": {"seat": Vector3(0.0, 1.06, -3.45), "cut_min": Vector3(-0.92, -0.82, -0.92), "cut_max": Vector3(0.92, 0.90, 2.55), "hide_ck": ["LAAT_Exterior_Nose"]},
+	"v19": {"seat": Vector3(0.0, 2.66, -0.35), "cut_min": Vector3(-0.74, -0.68, -0.98), "cut_max": Vector3(0.74, 0.74, 1.55), "hide_ck": []},
+	"vwing": {"seat": Vector3(0.0, 1.08, 1.48), "cut_min": Vector3(-0.78, -0.78, -1.18), "cut_max": Vector3(0.78, 0.85, 1.78), "hide_ck": []},
+	"vwing_airspeeder": {"seat": Vector3(0.0, 0.94, -1.30), "cut_min": Vector3(-0.78, -0.76, -1.25), "cut_max": Vector3(0.78, 0.85, 1.80), "hide_ck": ["Snowspeeder_Exterior_Hull"]},
+	"cis_shuttle": {"seat": Vector3(0.0, -3.55, -7.25), "cut_min": Vector3(-1.32, -0.95, -1.65), "cut_max": Vector3(1.32, 1.25, 2.25), "hide_ck": ["Lambda_Nose_Cowling"]},
+	"assault_gunboat": {"seat": Vector3(0.0, -0.78, -1.55), "cut_min": Vector3(-1.20, -0.92, -1.40), "cut_max": Vector3(1.20, 0.98, 2.25), "hide_ck": ["Lambda_Nose_Cowling"]},
+	"missile_boat": {"seat": Vector3(0.0, -0.42, -2.65), "cut_min": Vector3(-1.20, -0.92, -1.48), "cut_max": Vector3(1.20, 0.98, 2.25), "hide_ck": ["Lambda_Nose_Cowling"]},
+}
+
 func instantiate_cockpit(ship_id: String) -> Node3D:
 	var root := Node3D.new()
 	root.name = "VrCockpitModel"
@@ -931,6 +955,17 @@ func instantiate_cockpit(ship_id: String) -> Node3D:
 			ck.transform = Transform3D(Basis(Vector3.RIGHT, deg_to_rad(rot_x_deg)), Vector3.ZERO) * ck.transform
 		root.add_child(ck)
 		root.set_meta("cockpit_ref_node", ck)
+		var ext_spec: Dictionary = get_ship(ship_id)
+		var liv_id: String = str(ext_spec.get("livery_tex", ""))
+		if liv_id.is_empty() and ship_id.to_lower() == "eta2_yoda":
+			liv_id = "eta2_mustafar"
+		if not liv_id.is_empty() and ("eta2_" in path.to_lower()):
+			_apply_livery_textures(ck, liv_id)
+		var ext_m: Dictionary = COCKPIT_EXT_MOUNTS.get(ship_id.to_lower(), {}) as Dictionary
+		if not ext_m.is_empty():
+			var hide_list: Array = ext_m.get("hide_ck", []) as Array
+			if not hide_list.is_empty():
+				_hide_named_nodes_recursive(ck, hide_list)
 		_tune_cockpit_mats(ck, accent, path, ck_style, synced_mats, glass_mats, eye_pos)
 		if "cockpits/awing.glb" in path:
 			_attach_awing_cockpit_canopy(ck, root, accent, synced_mats, glass_mats)
@@ -950,6 +985,110 @@ func instantiate_cockpit(ship_id: String) -> Node3D:
 	il.position = eye_pos + Vector3(0.0, 0.08, -0.24)
 	root.add_child(il)
 	return root
+
+var _discard_surface_mat: ShaderMaterial = null
+
+func _get_discard_surface_mat() -> ShaderMaterial:
+	if _discard_surface_mat == null:
+		var sh := Shader.new()
+		sh.code = "shader_type spatial;\nrender_mode unshaded, depth_draw_never;\nvoid fragment() { discard; }\n"
+		_discard_surface_mat = ShaderMaterial.new()
+		_discard_surface_mat.shader = sh
+		_discard_surface_mat.resource_name = "cockpit_ext_hidden_surface"
+	return _discard_surface_mat
+
+func _hide_named_nodes_recursive(node: Node, names: Array) -> void:
+	if node == null:
+		return
+	var nlow: String = node.name.to_lower()
+	for raw_n in names:
+		if nlow == str(raw_n).to_lower():
+			if node is Node3D:
+				(node as Node3D).visible = false
+			return
+	for ch in node.get_children():
+		_hide_named_nodes_recursive(ch, names)
+
+func instantiate_cockpit_exterior_shell(ship_id: String) -> Node3D:
+	var ext_m: Dictionary = COCKPIT_EXT_MOUNTS.get(ship_id.to_lower(), {}) as Dictionary
+	if ext_m.is_empty():
+		return null
+	var sspec: Dictionary = get_ship(ship_id)
+	var ext_glb: String = str(sspec.get("glb", ""))
+	if ext_glb.is_empty():
+		return null
+	var ext_extent: float = float(sspec.get("extent", 12.0))
+	var ext_rot_y: float = float(sspec.get("rot_y", 180.0))
+	var shell: Node3D = instantiate_glb(ext_glb, ext_extent, ext_rot_y, false, sspec, true)
+	if shell == null:
+		return null
+	var seat: Vector3 = ext_m.get("seat", Vector3.ZERO) as Vector3
+	var cut_min: Vector3 = ext_m.get("cut_min", Vector3(-0.75, -0.75, -0.90)) as Vector3
+	var cut_max: Vector3 = ext_m.get("cut_max", Vector3(0.75, 0.75, 1.50)) as Vector3
+	var wrap := Node3D.new()
+	wrap.name = "CockpitExteriorShell"
+	shell.position = -seat
+	wrap.add_child(shell)
+	_apply_cockpit_ext_cutout_recursive(shell, shell.transform, cut_min, cut_max)
+	return wrap
+
+func _apply_cockpit_ext_cutout_recursive(node: Node, cur_xf: Transform3D, cut_min: Vector3, cut_max: Vector3) -> void:
+	if node == null:
+		return
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var nlow: String = mi.name.to_lower()
+		var is_skip_node: bool = (("gear" in nlow) or ("canopy" in nlow) or ("glass" in nlow) or ("cockpit" in nlow) or ("pilot" in nlow) or ("helmet" in nlow) or ("visor" in nlow)) and not ("hull" in nlow)
+		if is_skip_node:
+			mi.visible = false
+			return
+		if mi.mesh != null:
+			for s in range(mi.mesh.get_surface_count()):
+				var mat: Material = mi.get_active_material(s)
+				if mat == null:
+					continue
+				var mlow: String = mat.resource_name.to_lower()
+				var is_ext_glass_or_pilot: bool = (
+					(mat == _ext_canopy_glass_mat)
+					or ("glass" in mlow) or ("canopy" in mlow) or ("window" in mlow)
+					or ("clone_helmet" in mlow) or ("clone_stripe" in mlow) or ("clone_visor" in mlow)
+					or ("cockpit_tub" in mlow) or ("cockpit_holo" in mlow) or ("pilot" in mlow)
+				)
+				if mat is ShaderMaterial and (mat as ShaderMaterial).shader == _get_shader_ext_canopy_glass():
+					is_ext_glass_or_pilot = true
+				if is_ext_glass_or_pilot:
+					mi.set_surface_override_material(s, _get_discard_surface_mat())
+				elif mat is ShaderMaterial:
+					var dup_sm := mat.duplicate() as ShaderMaterial
+					dup_sm.set_shader_parameter("ck_cut_active", 1.0)
+					dup_sm.set_shader_parameter("ck_basis_x", cur_xf.basis.x)
+					dup_sm.set_shader_parameter("ck_basis_y", cur_xf.basis.y)
+					dup_sm.set_shader_parameter("ck_basis_z", cur_xf.basis.z)
+					dup_sm.set_shader_parameter("ck_origin", cur_xf.origin)
+					dup_sm.set_shader_parameter("ck_cut_min", cut_min)
+					dup_sm.set_shader_parameter("ck_cut_max", cut_max)
+					mi.set_surface_override_material(s, dup_sm)
+				elif mat is StandardMaterial3D:
+					var std_m := mat as StandardMaterial3D
+					var sh_mat := ShaderMaterial.new()
+					sh_mat.shader = _get_shader_starship_metal(true)
+					sh_mat.resource_name = std_m.resource_name + "_ck_ext"
+					_copy_std_pbr_to_shader(std_m, sh_mat, Color.WHITE, false, 1.0, false, false, 0.0)
+					sh_mat.set_shader_parameter("metal_strength", 0.0)
+					sh_mat.set_shader_parameter("is_jedi_pbr", 1.0)
+					sh_mat.set_shader_parameter("cockpit_style", -1)
+					sh_mat.set_shader_parameter("ck_cut_active", 1.0)
+					sh_mat.set_shader_parameter("ck_basis_x", cur_xf.basis.x)
+					sh_mat.set_shader_parameter("ck_basis_y", cur_xf.basis.y)
+					sh_mat.set_shader_parameter("ck_basis_z", cur_xf.basis.z)
+					sh_mat.set_shader_parameter("ck_origin", cur_xf.origin)
+					sh_mat.set_shader_parameter("ck_cut_min", cut_min)
+					sh_mat.set_shader_parameter("ck_cut_max", cut_max)
+					mi.set_surface_override_material(s, sh_mat)
+	for ch in node.get_children():
+		var next_xf: Transform3D = (cur_xf * (ch as Node3D).transform) if ch is Node3D else cur_xf
+		_apply_cockpit_ext_cutout_recursive(ch, next_xf, cut_min, cut_max)
 
 func _get_ext_canopy_glass_mat() -> Material:
 	if SquadronState.is_mobile_mode():
@@ -3040,11 +3179,12 @@ func _tune_cockpit_mats(node: Node, accent: Color = Color(0.32, 0.88, 1.0), glb_
 						dup_fx.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 						dup_fx.cull_mode = BaseMaterial3D.CULL_DISABLED
 						mi.set_surface_override_material(s, dup_fx)
-					elif ("cockpits/laat.glb" in plow) or ("cockpits/delta7.glb" in plow) or ("cockpits/firespray.glb" in plow) or ("cockpits/uwing.glb" in plow) or ("cockpits/arc170.glb" in plow) or ("cockpits/n1.glb" in plow) or ("cockpits/snowspeeder.glb" in plow) or ("cockpits/cloud_car.glb" in plow) or ("cockpits/ghost.glb" in plow):
-						# Preserve authored 2K Blender PBR materials on film-reference AAA cockpits
+					elif ("cockpits/laat.glb" in plow) or ("cockpits/delta7.glb" in plow) or ("cockpits/firespray.glb" in plow) or ("cockpits/uwing.glb" in plow) or ("cockpits/arc170.glb" in plow) or ("cockpits/n1.glb" in plow) or ("cockpits/snowspeeder.glb" in plow) or ("cockpits/cloud_car.glb" in plow) or ("cockpits/ghost.glb" in plow) or ("cockpits/ewing.glb" in plow) or ("cockpits/lambda.glb" in plow) or ("cockpits/v19.glb" in plow) or ("cockpits/vwing.glb" in plow):
+						# Preserve authored 2K Blender PBR materials & enhance physically distinct metal vs molded-plastic specular response
 						var dup_aaa := sm.duplicate() as StandardMaterial3D
 						dup_aaa.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 						dup_aaa.cull_mode = BaseMaterial3D.CULL_DISABLED
+						_enhance_aaa_cockpit_pbr_mat(dup_aaa, mlow)
 						mi.set_surface_override_material(s, dup_aaa)
 					else:
 						var is_awing_body: bool = (("a-wing" in mlow) or ("awing" in mlow)) and not ("n1.glb" in plow)
@@ -3073,6 +3213,85 @@ func _tune_cockpit_mats(node: Node, accent: Color = Color(0.32, 0.88, 1.0), glb_
 						synced_mats.append(ck_mat)
 	for ch in node.get_children():
 		_tune_cockpit_mats(ch, accent, glb_path, ck_style, synced_mats, glass_mats, eye_pos)
+
+func _enhance_aaa_cockpit_pbr_mat(mat: StandardMaterial3D, mlow: String) -> void:
+	if mat == null:
+		return
+	var is_lens: bool = ("led" in mlow) or ("jewel" in mlow) or ("lens" in mlow) or ("optic" in mlow) or ("lamp" in mlow) or ("indicator" in mlow) or ("acrylic" in mlow) or ("visor" in mlow) or ("r7_eye" in mlow) or ("beacon" in mlow)
+	var is_leather: bool = ("leather" in mlow) or ("cushion" in mlow) or ("pad" in mlow) or ("fabric" in mlow) or ("cloth" in mlow) or ("bolster" in mlow) or ("seat_trim" in mlow) or ("headrest" in mlow)
+	var is_rubber: bool = ("hose" in mlow) or ("rubber" in mlow) or ("grip" in mlow) or ("gasket" in mlow) or ("boot" in mlow) or ("seal" in mlow)
+	var has_r_tex: bool = mat.roughness_texture != null
+	var has_m_tex: bool = mat.metallic_texture != null
+	var is_bare_metal_name: bool = ("chrome" in mlow) or ("steel" in mlow) or ("titanium" in mlow) or ("brass" in mlow) or ("copper" in mlow) or ("alloy" in mlow) or ("alum" in mlow) or ("machined" in mlow) or ("silver" in mlow) or ("nickel" in mlow) or ("bare_metal" in mlow)
+	var is_bare_metal: bool = is_bare_metal_name or ((not has_m_tex) and mat.metallic >= 0.76)
+	var is_plastic_name: bool = ("plastic" in mlow) or ("abs" in mlow) or ("pvc" in mlow) or ("poly" in mlow) or ("bakelite" in mlow) or ("switch" in mlow) or ("button" in mlow) or ("key" in mlow) or ("wire" in mlow) or ("cable" in mlow) or ("casing" in mlow) or ("bezel" in mlow) or ("cap" in mlow) or ("knob" in mlow) or ("toggle" in mlow)
+	var is_plastic: bool = is_plastic_name or ((not has_m_tex) and mat.metallic < 0.22 and not is_bare_metal_name)
+	var prev_cc: float = mat.clearcoat if mat.clearcoat_enabled else 0.0
+	var prev_ccr: float = mat.clearcoat_roughness if mat.clearcoat_enabled else 0.30
+
+	if is_lens:
+		if not has_m_tex:
+			mat.metallic = 0.0
+		mat.metallic_specular = 0.88
+		if not has_r_tex:
+			mat.roughness = minf(mat.roughness, 0.10)
+		mat.clearcoat_enabled = true
+		mat.clearcoat = 1.0
+		mat.clearcoat_roughness = 0.03
+	elif is_leather:
+		if not has_m_tex:
+			mat.metallic = 0.0
+		mat.metallic_specular = 0.42
+		if not has_r_tex:
+			mat.roughness = clampf(mat.roughness, 0.56, 0.82)
+		if ("leather" in mlow) or ("bolster" in mlow) or ("headrest" in mlow):
+			mat.clearcoat_enabled = true
+			mat.clearcoat = maxf(prev_cc, 0.16)
+			mat.clearcoat_roughness = 0.42
+	elif is_rubber:
+		if not has_m_tex:
+			mat.metallic = 0.0
+		mat.metallic_specular = 0.56
+		if not has_r_tex:
+			mat.roughness = clampf(mat.roughness, 0.36, 0.56)
+		mat.clearcoat_enabled = true
+		mat.clearcoat = maxf(prev_cc, 0.24)
+		mat.clearcoat_roughness = 0.28
+	elif is_bare_metal and not is_plastic_name:
+		if not has_m_tex:
+			mat.metallic = maxf(mat.metallic, 0.86)
+		mat.metallic_specular = 0.92
+		if has_r_tex:
+			mat.roughness = clampf(mat.roughness * 0.90, 0.14, 0.95)
+		else:
+			var is_chrome: bool = ("chrome" in mlow) or ("mirror" in mlow) or ("polish" in mlow)
+			mat.roughness = clampf(mat.roughness, 0.08, 0.16) if is_chrome else clampf(mat.roughness, 0.16, 0.34)
+		if mat.clearcoat_enabled and mat.clearcoat < 0.15:
+			mat.clearcoat_enabled = false
+	elif is_plastic:
+		# Molded aerospace plastic / Bakelite / PVC: true dielectric with crisp clearcoat specular highlight
+		if not has_m_tex:
+			mat.metallic = 0.0
+		mat.metallic_specular = 0.68
+		if has_r_tex:
+			mat.roughness = clampf(mat.roughness * 0.92, 0.18, 0.95)
+		else:
+			mat.roughness = clampf(mat.roughness, 0.20, 0.42)
+		mat.clearcoat_enabled = true
+		mat.clearcoat = maxf(prev_cc, 0.72)
+		mat.clearcoat_roughness = minf(prev_ccr, 0.11)
+	else:
+		# Painted / anodized aerospace metal panels & structural frames: metallic body + subtle satin enamel sheen
+		if not has_m_tex:
+			mat.metallic = clampf(mat.metallic, 0.36, 0.74)
+		mat.metallic_specular = 0.80
+		if has_r_tex:
+			mat.roughness = clampf(mat.roughness * 0.92, 0.20, 0.95)
+		else:
+			mat.roughness = clampf(mat.roughness, 0.24, 0.46)
+		mat.clearcoat_enabled = true
+		mat.clearcoat = maxf(prev_cc, 0.26)
+		mat.clearcoat_roughness = minf(prev_ccr, 0.20)
 
 func instantiate_glb(path: String, extent: float, rot_y_deg: float = 0.0, with_engine_glow: bool = false, engine_spec: Dictionary = {}, in_flight: bool = true) -> Node3D:
 	var root := Node3D.new()
