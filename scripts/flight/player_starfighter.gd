@@ -336,6 +336,7 @@ var _dust_offsets: Array[Vector3] = []
 const WING_FOLD_DURATION: float = 0.88
 const WING_UNFOLD_DURATION: float = 1.48
 var _wing_pivots: Array[Dictionary] = []
+var _cockpit_ext_wing_pivots: Array[Dictionary] = []
 var _wings_folded: bool = false
 var _wings_want_prev: bool = false
 var _wings_fold_t: float = 0.0
@@ -1084,6 +1085,8 @@ func set_wings_folded_instant(folded: bool) -> void:
 	_wings_unfold_sfx_pending = false
 	if not _wing_pivots.is_empty():
 		ShipCatalog.set_wing_fold_amount(_wing_pivots, _wings_fold_t)
+	if not _cockpit_ext_wing_pivots.is_empty():
+		ShipCatalog.set_wing_fold_amount(_cockpit_ext_wing_pivots, _wings_fold_t)
 	if _vulture_anim != null:
 		_vulture_anim.apply_pose(_wings_fold_t, _vulture_t, 0.0)
 
@@ -1098,6 +1101,8 @@ func set_wings_hyperspace_arrival(hold_delay: float = 0.34, play_open_sfx: bool 
 	_wings_unfold_hold_t = maxf(0.0, hold_delay)
 	_wings_unfold_sfx_pending = play_open_sfx
 	ShipCatalog.set_wing_fold_amount(_wing_pivots, 1.0)
+	if not _cockpit_ext_wing_pivots.is_empty():
+		ShipCatalog.set_wing_fold_amount(_cockpit_ext_wing_pivots, 1.0)
 
 func has_foldable_wings() -> bool:
 	return _has_foldable_combat_wings() or (_vulture_anim != null)
@@ -1523,6 +1528,8 @@ func _update_wing_fold(delta: float) -> void:
 		_wings_fold_t = 1.0
 		_wings_fold_eval_last = 1.0
 		ShipCatalog.set_wing_fold_amount(_wing_pivots, 1.0)
+		if not _cockpit_ext_wing_pivots.is_empty():
+			ShipCatalog.set_wing_fold_amount(_cockpit_ext_wing_pivots, 1.0)
 		if _wings_unfold_hold_t <= 0.0 and _wings_unfold_sfx_pending:
 			_wings_unfold_sfx_pending = false
 			FlightAudio.play_sfx("sfoils", -9.5)
@@ -1538,6 +1545,8 @@ func _update_wing_fold(delta: float) -> void:
 	_wings_fold_t = u * u * u * (u * (u * 6.0 - 15.0) + 10.0)
 	_wings_fold_eval_last = _wings_fold_t
 	ShipCatalog.set_wing_fold_amount(_wing_pivots, _wings_fold_t)
+	if not _cockpit_ext_wing_pivots.is_empty():
+		ShipCatalog.set_wing_fold_amount(_cockpit_ext_wing_pivots, _wings_fold_t)
 
 func get_beam_muzzle_locals() -> Array[Vector3]:
 	var out: Array[Vector3] = []
@@ -4016,6 +4025,9 @@ func _ensure_desktop_cockpit() -> void:
 	if _desktop_cockpit_ext != null:
 		_desktop_cockpit.add_child(_desktop_cockpit_ext)
 		_set_visual_layers(_desktop_cockpit_ext, _cockpit_ext_layer())
+		_cockpit_ext_wing_pivots = ShipCatalog.setup_wing_pivots(_desktop_cockpit_ext, ship_id, false)
+		if not _cockpit_ext_wing_pivots.is_empty():
+			ShipCatalog.set_wing_fold_amount(_cockpit_ext_wing_pivots, _wings_fold_t)
 	_setup_desktop_cockpit_lights()
 
 func _bind_cockpit_glass_reflection_tex(ck_root: Node3D) -> void:

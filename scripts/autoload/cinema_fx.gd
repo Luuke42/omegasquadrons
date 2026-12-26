@@ -359,15 +359,20 @@ vec3 apply_scarif_death_star(vec3 d, vec3 sky_c) {
 		return sky_c;
 	}
 	// Lower limb dissolves gracefully into clouds & Scarif horizon mist
-	float horizon_vis = smoothstep(0.03, 0.24, d.y);
-	// Authentic Rogue One daytime Rayleigh veil: sunlit left arc & concave dish emerge softly
-	// through pale blue atmospheric scattering while shadowed right half melts into azure sky
+	float horizon_vis = smoothstep(0.015, 0.18, d.y);
+	// Authentic Rogue One daytime Rayleigh veil: crisp steel hull, concave dish, & equatorial trench
+	// clearly legible through sunlit azure scattering (remember ds_s is linear via source_color!)
 	float ds_luma = dot(ds_s.rgb, vec3(0.299, 0.587, 0.114));
-	float trans_k = mix(0.36, 0.58, smoothstep(0.12, 0.48, d.y));
-	vec3 ds_lit = sky_c * 0.88 + ds_s.rgb * vec3(0.93, 0.98, 1.05) * trans_k;
-	float lit_w = smoothstep(0.012, 0.20, ds_luma);
-	float blend_k = clamp(disc_a * scarif_ds_alpha * horizon_vis * mix(0.28, 0.94, lit_w), 0.0, 0.96);
-	return mix(sky_c, max(sky_c * 0.94, ds_lit), blend_k);
+	float ds_gamma = pow(clamp(ds_luma, 0.0, 1.0), 0.46);
+	vec3 ds_steel = pow(clamp(ds_s.rgb, vec3(0.0), vec3(1.0)), vec3(0.58));
+	// Enhance local tonal relief between sunlit armor plates and the concave superlaser dish / trench
+	float relief = smoothstep(0.06, 0.72, ds_gamma);
+	float elev_clear = smoothstep(0.06, 0.36, d.y);
+	// Atmospheric in-scattering veil: cool azure-slate haze over shadowed hemisphere, crisp steel over sunlit dish
+	vec3 atmo_veil = sky_c * mix(0.52, 0.28, elev_clear) * vec3(0.86, 0.94, 1.08);
+	vec3 ds_lit = atmo_veil + ds_steel * vec3(0.88, 0.95, 1.04) * mix(0.66, 1.08, elev_clear);
+	float blend_k = clamp(disc_a * scarif_ds_alpha * horizon_vis * mix(0.62, 0.96, relief), 0.0, 0.96);
+	return mix(sky_c, ds_lit, blend_k);
 }
 
 void sky() {
@@ -4172,35 +4177,37 @@ func _build_profile(theater: String) -> Dictionary:
 			d["orb_rim_e"] = 0.24
 			d["orb_rim_rot"] = Vector3(-12.0, 96.0, 0.0)
 		"fondor":
-			d["tex"] = "res://assets/planets/corellia_globe.jpg"
+			d["tex"] = "res://assets/planets/fondor_globe.jpg"
 			d["disc_r"] = 0.82
-			d["planet_dir"] = Vector3(0.34, -0.38, -0.86).normalized()
-			d["planet_ang_rad"] = 0.56
-			d["planet_atmo_col"] = Color(0.42, 0.74, 0.98)
-			d["planet_night_city"] = 0.35
-			d["ibl_planet_bounce"] = Color(0.36, 0.56, 0.80)
-			d["ibl_under_col"] = Color(0.16, 0.24, 0.34)
-			d["ibl_intensity"] = 0.58
-			d["nebula_a"] = Color(0.03, 0.06, 0.14)
-			d["nebula_b"] = Color(0.10, 0.06, 0.10)
-			d["orb_amb"] = 0.034
-			d["orb_exp"] = 0.94
-			d["grade_bright"] = 0.99
-			d["grade_contrast"] = 1.16
-			d["grade_sat"] = 0.96
-			d["glow_hdr_threshold"] = 1.46
-			d["glow_intensity"] = 0.46
-			d["glow_strength"] = 0.90
-			d["glow_bloom"] = 0.065
-			d["orb_sun_col"] = Color(0.99, 0.95, 0.88)
-			d["orb_sun_e"] = 4.55
-			d["orb_sun_rot"] = Vector3(-24.0, 96.0, 0.0)
-			d["orb_fill_col"] = Color(0.32, 0.56, 0.84)
-			d["orb_fill_e"] = 0.38
-			d["orb_fill_rot"] = Vector3(22.0, 158.0, 0.0)
-			d["orb_rim_col"] = Color(1.0, 0.72, 0.40)
-			d["orb_rim_e"] = 0.24
-			d["orb_rim_rot"] = Vector3(-12.0, -84.0, 0.0)
+			d["planet_dir"] = Vector3(-0.36, -0.58, -0.73).normalized()
+			d["planet_ang_rad"] = 0.78
+			d["planet_gain"] = 1.24
+			d["planet_limb_gain"] = 0.92
+			d["planet_atmo_col"] = Color(0.32, 0.78, 1.0)
+			d["planet_night_city"] = 0.88
+			d["ibl_planet_bounce"] = Color(0.36, 0.56, 0.84)
+			d["ibl_under_col"] = Color(0.18, 0.24, 0.36)
+			d["ibl_intensity"] = 0.60
+			d["nebula_a"] = Color(0.03, 0.05, 0.14)
+			d["nebula_b"] = Color(0.12, 0.07, 0.14)
+			d["orb_amb"] = 0.036
+			d["orb_exp"] = 0.96
+			d["grade_bright"] = 1.00
+			d["grade_contrast"] = 1.18
+			d["grade_sat"] = 0.97
+			d["glow_hdr_threshold"] = 1.42
+			d["glow_intensity"] = 0.48
+			d["glow_strength"] = 0.92
+			d["glow_bloom"] = 0.070
+			d["orb_sun_col"] = Color(1.0, 0.96, 0.90)
+			d["orb_sun_e"] = 4.75
+			d["orb_sun_rot"] = Vector3(-26.0, 62.0, 0.0)
+			d["orb_fill_col"] = Color(0.30, 0.58, 0.88)
+			d["orb_fill_e"] = 0.40
+			d["orb_fill_rot"] = Vector3(32.0, -142.0, 0.0)
+			d["orb_rim_col"] = Color(1.0, 0.72, 0.38)
+			d["orb_rim_e"] = 0.26
+			d["orb_rim_rot"] = Vector3(-14.0, -118.0, 0.0)
 		"star_forge":
 			d["tex"] = "res://assets/planets/scarif_globe.jpg"
 			d["disc_r"] = 0.78

@@ -384,7 +384,8 @@ func set_planetary_shield(strength: float) -> void:
 func set_planetary_shield_collapsed(collapsed: bool) -> void:
 	_shield_collapsed = collapsed
 	if _shield_dome_node != null and is_instance_valid(_shield_dome_node):
-		_shield_dome_node.visible = not collapsed
+		var in_orbit_y: bool = (_player == null or not is_instance_valid(_player) or _player.global_position.y > 1100.0)
+		_shield_dome_node.visible = (not collapsed) and in_orbit_y
 
 func set_preview_state(reentry_ov: float, cloud_ov: float, ascent_ov: float = -1.0) -> void:
 	_reentry_override = reentry_ov
@@ -831,7 +832,7 @@ func _apply_altitude(delta: float, instant: bool) -> void:
 	if _orbital_root != null and is_instance_valid(_orbital_root):
 		_orbital_root.visible = has_orbital_scene and (y > 1030.0)
 	if _shield_dome_node != null and is_instance_valid(_shield_dome_node):
-		_shield_dome_node.visible = (not _shield_collapsed and y > 1030.0)
+		_shield_dome_node.visible = (not _shield_collapsed and y > 1100.0)
 
 	# 4b. Gentle Off-Course Re-Entry Corridor Guidance (soft yaw trim + lateral slipstream funnel back into battle!)
 	_apply_reentry_corridor_guidance(delta, instant, ppos, vel, nose_y, horiz_to_bz, dist_xz)

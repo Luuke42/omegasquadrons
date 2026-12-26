@@ -657,6 +657,10 @@ var _stage_basis: Basis = Basis.IDENTITY
 var _stage_is_surface: bool = false
 var _stage_ground_y: float = -140.0
 var _scarif_orbit_mode: bool = false
+var _scarif_citadel_base: Vector3 = Vector3(0.0, -153.0, -340.0)
+var _scarif_citadel_top: Vector3 = Vector3(0.0, 325.0, -340.0)
+var _scarif_crash_tie: Node3D = null
+var _scarif_beach_wrecks: Array[Node3D] = []
 
 var _gen_hero_squad: Array[Dictionary] = []
 var _gen_foe_squad: Array[Dictionary] = []
@@ -850,6 +854,8 @@ func stop_and_cleanup() -> void:
 	_gen_rift_mesh = null
 	_gen_rift_mat = null
 	_gen_plumes = null
+	_scarif_crash_tie = null
+	_scarif_beach_wrecks.clear()
 	_fired_milestones.clear()
 
 	if _player != null and is_instance_valid(_player):
@@ -2706,12 +2712,38 @@ func _sample_safe_ground_y(wx: float, wz: float) -> float:
 	return -135.0
 
 
-func _clamp_cam_y(p: Vector3, min_clear: float = 55.0) -> Vector3:
+func _clamp_cam_y(p: Vector3, min_clear: float = -1.0) -> Vector3:
 	if _stage_is_surface:
+		var eff_clear: float = min_clear if min_clear >= 0.0 else float(_gen_spec.get("surface_min_cam_clear", 55.0))
 		var gy: float = _sample_safe_ground_y(p.x, p.z)
-		if p.y < gy + min_clear:
-			p.y = gy + min_clear
+		if p.y < gy + eff_clear:
+			p.y = gy + eff_clear
 	return p
+
+
+func _spec_v3(key: String, fallback: Vector3 = Vector3.ZERO) -> Vector3:
+	var v: Variant = _gen_spec.get(key, fallback)
+	if v is Vector3:
+		return v as Vector3
+	return fallback
+
+
+func _set_generic_camera(cam_p: Vector3, look_p: Vector3, fov_deg: float, roll_deg: float, shake_amp: float, t: float) -> void:
+	var cam_off_key: String = "cam1_off" if _act == 1 else ("cam2_off" if _act == 2 else "cam3_off")
+	var look_off_key: String = "look1_off" if _act == 1 else ("look2_off" if _act == 2 else "look3_off")
+	var c_eff: Vector3 = cam_p + _stage_basis * _spec_v3(cam_off_key, Vector3.ZERO)
+	var l_eff: Vector3 = look_p + _stage_basis * _spec_v3(look_off_key, Vector3.ZERO)
+	if _act == 1 and _gen_spec.has("world_look_act1"):
+		var wl1: Vector3 = _spec_v3("world_look_act1", l_eff)
+		var w1: float = clampf(float(_gen_spec.get("world_look_act1_w", 0.35)), 0.0, 1.0)
+		l_eff = l_eff.lerp(wl1, w1)
+	elif (_act == 2 or _act == 3) and _gen_spec.has("world_look_target"):
+		var wlt: Vector3 = _spec_v3("world_look_target", l_eff)
+		var ww: float = clampf(float(_gen_spec.get("world_look_weight", 0.38)), 0.0, 1.0)
+		l_eff = l_eff.lerp(wlt, ww)
+	c_eff = _clamp_cam_y(c_eff)
+	var fov_eff: float = clampf(fov_deg + float(_gen_spec.get("fov_bias", 0.0)), 32.0, 78.0)
+	_set_camera_cinematic(c_eff, l_eff, fov_eff, roll_deg, shake_amp, t)
 
 
 func _compute_theater_stage_anchor() -> void:
@@ -2721,7 +2753,7 @@ func _compute_theater_stage_anchor() -> void:
 	_stage_basis = Basis(Vector3.UP, deg_to_rad(yaw_d))
 	_scarif_orbit_mode = false
 
-	# Explicit Scarif orbital vs surface detection so outro NEVER spawns underground or in hidden layer!
+	# Explicit Scarif orbital vs surface detection so outro NEVER spawns underground or orbital shield on surface!
 	if _theater_id == "scarif":
 		var orb_flag: Variant = _battle.get("_scarif_in_orbit")
 		if orb_flag is bool:
@@ -2736,6 +2768,14 @@ func _compute_theater_stage_anchor() -> void:
 			_stage_is_surface = false
 			_stage_ground_y = 2280.0
 			_stage_center = Vector3(120.0, 2560.0, -220.0)
+			# Only in high orbit: switch Rebel surface outro to orbital Shield Gate shatter!
+			if _gen_archetype == "scarif_rebel_surface":
+				_gen_archetype = "heroic_defense_break"
+				_gen_spec["target_glb"] = "res://assets/fotg/shield-gate.glb"
+				_gen_spec["target_ext"] = 540.0
+				_gen_spec["escort_glb"] = "res://assets/env/mc75_profundity_aaa.glb"
+				_gen_spec["escort_ext"] = 600.0
+				_gen_spec["has_transmission_beam"] = true
 			if _player != null and is_instance_valid(_player) and _player.global_position.y < 1600.0:
 				_player.global_position = Vector3(0.0, 2580.0, 520.0)
 				_adjusted_player_atmo = true
@@ -2745,6 +2785,48 @@ func _compute_theater_stage_anchor() -> void:
 			_stage_is_surface = true
 			_stage_ground_y = -171.0
 			_stage_center = Vector3(sp.x, _stage_ground_y + alt_above, sp.z)
+			# Strictly hide orbital shield dome, orbital shield gate, and orbital root on Scarif surface!
+			var sh_dome: Node3D = _battle.get("_planetary_shield_dome") as Node3D
+			if sh_dome != null and is_instance_valid(sh_dome):
+				sh_dome.visible = false
+			var sc_gate: Node3D = _battle.get("_scarif_gate") as Node3D
+			if sc_gate != null and is_instance_valid(sc_gate):
+				sc_gate.visible = false
+			var orb_root: Node3D = _battle.get("_orbital_root") as Node3D
+			if orb_root != null and is_instance_valid(orb_root):
+				orb_root.visible = false
+			# On Scarif Imperial surface victory, reveal the real film-accurate skybox Death Star I on the horizon!
+			if _winner == "empire" and bool(_gen_spec.get("use_skybox_emitter", false)):
+				var cfx_sc := _get_cinema_fx()
+				var we_sc: WorldEnvironment = _battle.get("_world_env") as WorldEnvironment
+				if we_sc == null:
+					we_sc = _battle.find_child("WorldEnvironment", true, false) as WorldEnvironment
+				if cfx_sc != null and we_sc != null and cfx_sc.has_method("set_scarif_surface_death_star"):
+					cfx_sc.call("set_scarif_surface_death_star", we_sc, 1.0)
+				# Gently thin volumetric sky cumulus so the looming Death Star dish & emerald beam stay crystal-clear
+				if _surface_root != null and is_instance_valid(_surface_root):
+					var sc_clouds: Node = _surface_root.find_child("SkyCumulusLayer", true, false)
+					if sc_clouds != null:
+						for ch in sc_clouds.get_children():
+							if ch is MeshInstance3D:
+								var cmat := (ch as MeshInstance3D).material_override as ShaderMaterial
+								if cmat != null:
+									cmat.set_shader_parameter("opacity", 0.34)
+			# Measure live ScarifCitadelTower spire height so transmission beam erupts dead-center on its antenna dish
+			_scarif_citadel_base = Vector3(0.0, -153.0, -340.0)
+			_scarif_citadel_top = Vector3(0.0, 325.0, -340.0)
+			if _surface_root != null and is_instance_valid(_surface_root):
+				var cit_n: Node3D = _surface_root.find_child("ScarifCitadelTower", true, false) as Node3D
+				if cit_n != null and is_instance_valid(cit_n):
+					var sc_cat := _get_ship_catalog()
+					var cp: Vector3 = cit_n.global_position
+					_scarif_citadel_base = Vector3(cp.x, -153.0, cp.z)
+					if sc_cat != null and sc_cat.has_method("_calc_aabb"):
+						var ca: AABB = sc_cat.call("_calc_aabb", cit_n) as AABB
+						if ca.size.y > 40.0:
+							_scarif_citadel_top = Vector3(cp.x, cp.y + ca.position.y + ca.size.y - 6.0, cp.z)
+						else:
+							_scarif_citadel_top = Vector3(cp.x, -153.0 + 478.0, cp.z)
 			if _player != null and is_instance_valid(_player) and _player.global_position.y > 480.0:
 				_player.global_position = Vector3(sp.x, _stage_ground_y + 210.0, sp.z + 180.0)
 				_adjusted_player_atmo = true
@@ -3053,6 +3135,8 @@ func _build_generic_outro() -> void:
 	_spawn_env_props()
 
 	match _gen_archetype:
+		"scarif_rebel_surface":
+			_build_arch_scarif_rebel_surface()
 		"superweapon_kill":
 			_build_arch_superweapon_kill()
 		"superlaser_execution":
@@ -3071,16 +3155,107 @@ func _build_generic_outro() -> void:
 			_build_arch_capital_kill()
 
 
+func _build_arch_scarif_rebel_surface() -> void:
+	# Bespoke Rogue One Scarif Surface Rebel Victory: ZERO orbital shield gate or MC75 on the beach!
+	# Frames the live 480m Scarif Citadel Tower, turquoise tropical lagoon, burning Imperial beach AT-ACTs,
+	# spiraling TIE Interceptor, blazing cyan Death Star Plans Transmission Beam, and Blue Squadron flyby.
+	var hero_ids: Array[String] = _pick_generic_trio(true, true)
+	var sq_sc: float = float(_gen_spec.get("squad_scale", 1.52))
+	_gen_hero_squad = _spawn_generic_squadron(hero_ids, "OutroScarifBlue", sq_sc)
+
+	var cit_b: Vector3 = _scarif_citadel_base
+	var cit_t: Vector3 = _scarif_citadel_top
+	var laser_c: Color = _gen_spec.get("ally_laser", Color(1.0, 0.24, 0.16)) as Color
+	var foe_l: Color = _gen_spec.get("enemy_laser", Color(0.24, 1.0, 0.34)) as Color
+	var fire_c: Color = _gen_spec.get("fire_col", Color(1.0, 0.52, 0.14)) as Color
+	var beam_c: Color = Color(0.24, 0.92, 1.0)
+
+	# 1. Two smoking/burning destroyed Imperial beach AT-ACT wrecks flanking the Citadel beach approaches
+	var sc := _get_ship_catalog()
+	var atact_glb: String = "res://assets/env/at_act_walker_aaa.glb"
+	if not ResourceLoader.exists(atact_glb):
+		atact_glb = "res://assets/fotg/at_at.glb"
+	var wreck_specs: Array = [
+		[Vector3(cit_b.x - 185.0, -165.0, cit_b.z + 250.0), 44.0, 32.0, -24.0],
+		[Vector3(cit_b.x + 210.0, -165.0, cit_b.z + 205.0), 44.0, -42.0, 26.0],
+	]
+	var smoke_pts: Array = []
+	for wi in range(wreck_specs.size()):
+		var ws: Array = wreck_specs[wi]
+		var wp: Vector3 = ws[0] as Vector3
+		var wy: float = maxf(-168.0, _sample_safe_ground_y(wp.x, wp.z))
+		wp.y = wy + 12.0
+		if sc != null and ResourceLoader.exists(atact_glb):
+			var wn: Node3D = sc.call("instantiate_glb", atact_glb, float(ws[1]), float(ws[2]), false) as Node3D
+			if wn != null:
+				wn.name = "OutroScarifAtActWreck_%d" % wi
+				wn.position = wp
+				wn.rotation_degrees = Vector3(14.0, float(ws[2]), float(ws[3]))
+				_tint_wreck_dark(wn)
+				_outro_root.add_child(wn)
+				_scarif_beach_wrecks.append(wn)
+				_actor_count += 1
+		smoke_pts.append(wp + Vector3(0.0, 14.0, 0.0))
+		_spawn_fireball_actor(wp + Vector3(-8.0, 18.0, 4.0), 34.0, 0.45 + float(wi) * 0.55, 2.4, 3.2 + float(wi) * 2.4, 7, fire_c)
+		_spawn_fireball_actor(wp + Vector3(12.0, 26.0, -8.0), 42.0, 1.55 + float(wi) * 0.45, 2.5, 7.1 + float(wi) * 3.1, 7, fire_c)
+
+	# Lagoon reef crash explosion where the crippled TIE goes down in Act 2
+	var reef_hit := Vector3(cit_b.x + 255.0, -158.0, cit_b.z + 75.0)
+	_spawn_fireball_actor(reef_hit, 72.0, 4.85, 2.4, 14.2, 6, fire_c)
+	_spawn_shockwave_ring(reef_hit + Vector3(0.0, 8.0, 0.0), 220.0, 4.92, 1.9, Color(0.56, 0.94, 1.0), Vector3(0.0, 18.0, 0.0), 6)
+	smoke_pts.append(reef_hit + Vector3(0.0, 10.0, 0.0))
+	_spawn_generic_smoke_plumes(smoke_pts, [290.0, 320.0, 240.0], [34.0, 38.0, 28.0], fire_c, 1901)
+
+	# 2. Crippled TIE Interceptor spiraling past the Citadel spire into the reef in Act 2
+	_scarif_crash_tie = _spawn_fighter_glb("tie_interceptor", 1.65, "OutroScarifCrippledTie")
+	_scarif_crash_tie.visible = false
+
+	# 3. Blazing Rogue One Cyan Death Star Plans Transmission Beam erupting from Citadel antenna dish!
+	var tb_core := _spawn_superlaser_beam(beam_c, Color(0.95, 1.0, 1.0), 8.5, 6.2)
+	tb_core["kind"] = "scarif_citadel_core"
+	_gen_superbeams.append(tb_core)
+	var tb_sh := _spawn_superlaser_beam(Color(0.14, 0.68, 1.0), Color(0.62, 0.96, 1.0), 22.0, 2.5)
+	tb_sh["kind"] = "scarif_citadel_sheath"
+	_gen_superbeams.append(tb_sh)
+
+	var hmat := ShaderMaterial.new()
+	hmat.shader = _sh_halo
+	hmat.set_shader_parameter("halo_col", beam_c)
+	hmat.set_shader_parameter("gain", 5.8)
+	hmat.set_shader_parameter("alpha_mul", 0.96)
+	var dish_flare := MeshInstance3D.new()
+	dish_flare.name = "OutroScarifDishFlare"
+	dish_flare.mesh = _mesh_quad
+	dish_flare.material_override = hmat
+	dish_flare.scale = Vector3.ONE * 115.0
+	dish_flare.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	dish_flare.visible = false
+	_outro_root.add_child(dish_flare)
+	_gen_superbeams.append({"node": dish_flare, "mat": hmat, "kind": "scarif_dish_flare"})
+
+	# Rising cyan transmission pulse rings around the Citadel dish
+	_spawn_shockwave_ring(cit_t + Vector3(0.0, 12.0, 0.0), 260.0, 3.52, 1.85, beam_c, Vector3(0.0, 0.0, 0.0), 6)
+	_spawn_shockwave_ring(cit_t + Vector3(0.0, 95.0, 0.0), 340.0, 4.35, 2.10, Color(0.55, 0.96, 1.0), Vector3(0.0, 24.0, 0.0), 6)
+
+	# 4. Act 1 & Act 3 Blue Squadron blaster streaks + scattered Imperial flak across the beach
+	_spawn_dynamic_squad_bolts(_gen_hero_squad.size(), laser_c, 5, "gen_hero_idx")
+	for fi in range(6):
+		var fp0 := Vector3(cit_b.x - 190.0 + float(fi) * 78.0, -125.0 + float(fi % 2) * 35.0, cit_b.z + 240.0)
+		var fp1 := Vector3(cit_b.x - 120.0 + float(fi) * 65.0, 120.0 + float(fi % 3) * 45.0, cit_b.z + 520.0)
+		_spawn_bolt_actor(fp0, fp1, foe_l, float(fi) * 0.25, 0.92, 0.65, 0.72, 62.0, 1)
+
+
 func _build_arch_superweapon_kill() -> void:
 	var is_ally: bool = (_winner == "alliance")
 	var hero_ids: Array[String] = _pick_generic_trio(is_ally, true)
-	_gen_hero_squad = _spawn_generic_squadron(hero_ids, "OutroHeroSW", 1.48)
+	_gen_hero_squad = _spawn_generic_squadron(hero_ids, "OutroHeroSW", float(_gen_spec.get("squad_scale", 1.48)))
 
+	var sw_pos: Vector3 = _sw(Vector3(0.0, 48.0, -780.0) + _spec_v3("target_pos_off"))
 	var tgt_glb: String = str(_gen_spec.get("target_glb", "res://assets/og/ds_globe.glb"))
 	var tgt_ext: float = float(_gen_spec.get("target_ext", 760.0))
-	if not tgt_glb.is_empty() and not bool(_gen_spec.get("use_skybox_target", false)):
+	if not tgt_glb.is_empty() and not bool(_gen_spec.get("use_skybox_target", false)) and not bool(_gen_spec.get("hide_primary_cap", false)):
 		_gen_primary_cap = _spawn_capital_glb(tgt_glb, tgt_ext, "empire", "OutroSuperweaponTarget")
-		_gen_primary_cap.position = _sw(Vector3(0.0, 48.0, -780.0))
+		_gen_primary_cap.position = sw_pos
 
 	# Optional Executor plunging alongside Death Star II on Endor!
 	if bool(_gen_spec.get("has_executor_dive", false)) and ResourceLoader.exists("res://assets/fotg/executor.glb"):
@@ -3090,11 +3265,11 @@ func _build_arch_superweapon_kill() -> void:
 	# Victorious escort flagship in Act 3
 	var esc_glb: String = str(_gen_spec.get("escort_glb", "res://assets/fotg/cr90.glb"))
 	var esc_ext: float = float(_gen_spec.get("escort_ext", 360.0))
-	var esc_n := _spawn_capital_glb(esc_glb, esc_ext, _winner, "OutroVictoryEscort")
-	esc_n.visible = false
-	_gen_secondary_caps.append({"node": esc_n, "kind": "act3_escort"})
+	if not esc_glb.is_empty() and not bool(_gen_spec.get("hide_escort", false)):
+		var esc_n := _spawn_capital_glb(esc_glb, esc_ext, _winner, "OutroVictoryEscort")
+		esc_n.visible = false
+		_gen_secondary_caps.append({"node": esc_n, "kind": "act3_escort"})
 
-	var sw_pos: Vector3 = _sw(Vector3(0.0, 48.0, -780.0))
 	var torp_c: Color = _gen_spec.get("torp_col", Color(1.0, 0.84, 0.30)) as Color
 	var fire_c: Color = _gen_spec.get("fire_col", Color(1.0, 0.46, 0.12)) as Color
 	var shock_c: Color = _gen_spec.get("shock_col", Color(1.0, 0.72, 0.28)) as Color
@@ -3138,18 +3313,19 @@ func _build_arch_superweapon_kill() -> void:
 func _build_arch_superlaser_execution() -> void:
 	var is_ally: bool = (_winner == "alliance")
 	var hero_ids: Array[String] = _pick_generic_trio(is_ally, true)
-	_gen_hero_squad = _spawn_generic_squadron(hero_ids, "OutroHeroSL", 1.48)
+	_gen_hero_squad = _spawn_generic_squadron(hero_ids, "OutroHeroSL", float(_gen_spec.get("squad_scale", 1.48)))
 
 	var emit_glb: String = str(_gen_spec.get("emitter_glb", "res://assets/og/ds_globe.glb"))
 	var emit_ext: float = float(_gen_spec.get("emitter_ext", 840.0))
-	if not emit_glb.is_empty() and not bool(_gen_spec.get("use_skybox_emitter", false)):
+	if not emit_glb.is_empty() and not bool(_gen_spec.get("use_skybox_emitter", false)) and not bool(_gen_spec.get("hide_primary_cap", false)):
 		_gen_primary_cap = _spawn_capital_glb(emit_glb, emit_ext, "empire", "OutroSuperlaserEmitter")
-		_gen_primary_cap.position = _sw(Vector3(-340.0, 150.0, -760.0))
+		_gen_primary_cap.position = _sw(Vector3(-340.0, 150.0, -760.0) + _spec_v3("target_pos_off"))
 
 	var vic_glb: String = str(_gen_spec.get("victim_glb", "res://assets/env/mc80_homeone_aaa.glb"))
 	var vic_ext: float = float(_gen_spec.get("victim_ext", 560.0))
-	var vic_n := _spawn_capital_glb(vic_glb, vic_ext, "alliance", "OutroSuperlaserVictim")
-	_gen_secondary_caps.append({"node": vic_n, "kind": "victim"})
+	if not vic_glb.is_empty() and not bool(_gen_spec.get("hide_escort", false)):
+		var vic_n := _spawn_capital_glb(vic_glb, vic_ext, "alliance", "OutroSuperlaserVictim")
+		_gen_secondary_caps.append({"node": vic_n, "kind": "victim"})
 
 	var beam_c: Color = _gen_spec.get("beam_col", Color(0.18, 1.0, 0.38)) as Color
 	var core_c: Color = _gen_spec.get("core_col", Color(0.92, 1.0, 0.94)) as Color
@@ -3185,7 +3361,7 @@ func _build_arch_superlaser_execution() -> void:
 		_outro_root.add_child(fmi)
 		_gen_superbeams.append({"node": fmi, "mat": hmat, "kind": fl_k})
 
-	var vic_pos: Vector3 = _sw(Vector3(240.0, -10.0, -490.0))
+	var vic_pos: Vector3 = _sw(Vector3(240.0, -10.0, -490.0) + _spec_v3("escort_pos_off"))
 	var fb_specs: Array = [
 		[Vector3(0.0, 12.0, 0.0), 195.0, 4.05, 2.6, 2.2, 6],
 		[Vector3(-72.0, 38.0, 25.0), 155.0, 4.30, 2.5, 4.6, 6],
@@ -3208,11 +3384,12 @@ func _build_arch_superlaser_execution() -> void:
 func _build_arch_capital_kill() -> void:
 	var is_ally: bool = (_winner == "alliance")
 	var hero_ids: Array[String] = _pick_generic_trio(is_ally, true)
-	_gen_hero_squad = _spawn_generic_squadron(hero_ids, "OutroHeroCap", 1.46)
+	_gen_hero_squad = _spawn_generic_squadron(hero_ids, "OutroHeroCap", float(_gen_spec.get("squad_scale", 1.46)))
 
 	var tgt_glb: String = str(_gen_spec.get("target_glb", "res://assets/fotg/isd.glb"))
 	var tgt_ext: float = float(_gen_spec.get("target_ext", 680.0))
-	_gen_primary_cap = _spawn_capital_glb(tgt_glb, tgt_ext, "empire" if is_ally else "alliance", "OutroDoomedCapital")
+	if not tgt_glb.is_empty() and not bool(_gen_spec.get("hide_primary_cap", false)):
+		_gen_primary_cap = _spawn_capital_glb(tgt_glb, tgt_ext, "empire" if is_ally else "alliance", "OutroDoomedCapital")
 
 	# Exegol chain-reaction: spawn 2 flanking Xyston Star Destroyers with ventral axial cannons!
 	if bool(_gen_spec.get("has_xyston_chain", false)):
@@ -3224,11 +3401,12 @@ func _build_arch_capital_kill() -> void:
 	# Intact winning escort cruiser in Act 3
 	var esc_glb: String = str(_gen_spec.get("escort_glb", "res://assets/env/mc80_homeone_aaa.glb"))
 	var esc_ext: float = float(_gen_spec.get("escort_ext", 520.0))
-	var esc_n := _spawn_capital_glb(esc_glb, esc_ext, _winner, "OutroWinnerCruiser")
-	esc_n.visible = false
-	_gen_secondary_caps.append({"node": esc_n, "kind": "act3_escort"})
+	if not esc_glb.is_empty() and not bool(_gen_spec.get("hide_escort", false)):
+		var esc_n := _spawn_capital_glb(esc_glb, esc_ext, _winner, "OutroWinnerCruiser")
+		esc_n.visible = false
+		_gen_secondary_caps.append({"node": esc_n, "kind": "act3_escort"})
 
-	var cap_base: Vector3 = _sw(Vector3(20.0, 26.0, -560.0))
+	var cap_base: Vector3 = _sw(Vector3(20.0, 26.0, -560.0) + _spec_v3("target_pos_off"))
 	var fire_c: Color = _gen_spec.get("fire_col", Color(1.0, 0.46, 0.12)) as Color
 	var shock_c: Color = _gen_spec.get("shock_col", Color(1.0, 0.66, 0.24)) as Color
 	var laser_c: Color = _gen_spec.get("ally_laser" if is_ally else "enemy_laser", Color(1.0, 0.24, 0.16)) as Color
@@ -3284,7 +3462,7 @@ func _build_arch_capital_kill() -> void:
 func _build_arch_evacuation_escape() -> void:
 	var is_ally: bool = (_winner == "alliance")
 	var hero_ids: Array[String] = _pick_generic_trio(is_ally, true)
-	_gen_hero_squad = _spawn_generic_squadron(hero_ids, "OutroHeroEvac", 1.46)
+	_gen_hero_squad = _spawn_generic_squadron(hero_ids, "OutroHeroEvac", float(_gen_spec.get("squad_scale", 1.46)))
 
 	var foe_ids: Array[String] = _pick_generic_trio(not is_ally, false)
 	_gen_foe_squad = _spawn_generic_squadron(foe_ids, "OutroFoePursuer", 1.32)
@@ -3292,13 +3470,15 @@ func _build_arch_evacuation_escape() -> void:
 	# Hero escaping transport / Millennium Falcon / Phoenix Pelta!
 	var esc_glb: String = str(_gen_spec.get("escape_glb", "res://assets/fotg/gr75.glb"))
 	var esc_ext: float = float(_gen_spec.get("escape_ext", 165.0))
-	_gen_primary_cap = _spawn_capital_glb(esc_glb, esc_ext, _winner, "OutroEscapeHeroVessel")
+	if not esc_glb.is_empty() and not bool(_gen_spec.get("hide_primary_cap", false)):
+		_gen_primary_cap = _spawn_capital_glb(esc_glb, esc_ext, _winner, "OutroEscapeHeroVessel")
 
 	# Pursuing enemy capital warship looming in the background
 	var pur_glb: String = str(_gen_spec.get("pursuer_glb", "res://assets/fotg/isd.glb"))
 	var pur_ext: float = float(_gen_spec.get("pursuer_ext", 660.0))
-	var pur_n := _spawn_capital_glb(pur_glb, pur_ext, "empire", "OutroPursuingCruiser")
-	_gen_secondary_caps.append({"node": pur_n, "kind": "pursuer"})
+	if not pur_glb.is_empty() and not bool(_gen_spec.get("hide_escort", false)):
+		var pur_n := _spawn_capital_glb(pur_glb, pur_ext, "empire", "OutroPursuingCruiser")
+		_gen_secondary_caps.append({"node": pur_n, "kind": "pursuer"})
 
 	# Hyperspace streak tunnel cone + blinding jump flash halo!
 	var jump_c: Color = _gen_spec.get("jump_col", Color(0.32, 0.90, 1.0)) as Color
@@ -3361,18 +3541,20 @@ func _build_arch_evacuation_escape() -> void:
 func _build_arch_heroic_defense() -> void:
 	var is_ally: bool = (_winner == "alliance")
 	var hero_ids: Array[String] = _pick_generic_trio(is_ally, true)
-	_gen_hero_squad = _spawn_generic_squadron(hero_ids, "OutroHeroDef", 1.48)
+	_gen_hero_squad = _spawn_generic_squadron(hero_ids, "OutroHeroDef", float(_gen_spec.get("squad_scale", 1.48)))
 
 	var tgt_glb: String = str(_gen_spec.get("target_glb", "res://assets/fotg/isd.glb"))
 	var tgt_ext: float = float(_gen_spec.get("target_ext", 620.0))
-	_gen_primary_cap = _spawn_capital_glb(tgt_glb, tgt_ext, "empire", "OutroInvaderTarget")
+	if not tgt_glb.is_empty() and not bool(_gen_spec.get("hide_primary_cap", false)):
+		_gen_primary_cap = _spawn_capital_glb(tgt_glb, tgt_ext, "empire", "OutroInvaderTarget")
 
 	var esc_glb: String = str(_gen_spec.get("escort_glb", "res://assets/fotg/cr90.glb"))
 	var esc_ext: float = float(_gen_spec.get("escort_ext", 420.0))
-	var esc_n := _spawn_capital_glb(esc_glb, esc_ext, "alliance", "OutroDefenderFlagship")
-	_gen_secondary_caps.append({"node": esc_n, "kind": "defender_escort"})
+	if not esc_glb.is_empty() and not bool(_gen_spec.get("hide_escort", false)):
+		var esc_n := _spawn_capital_glb(esc_glb, esc_ext, "alliance", "OutroDefenderFlagship")
+		_gen_secondary_caps.append({"node": esc_n, "kind": "defender_escort"})
 
-	var tgt_pos: Vector3 = _sw(Vector3(35.0, 32.0, -560.0))
+	var tgt_pos: Vector3 = _sw(Vector3(35.0, 32.0, -560.0) + _spec_v3("target_pos_off"))
 	var fire_c: Color = _gen_spec.get("fire_col", Color(1.0, 0.48, 0.12)) as Color
 	var shock_c: Color = _gen_spec.get("shock_col", Color(0.36, 0.90, 1.0)) as Color
 	var laser_c: Color = _gen_spec.get("ally_laser", Color(1.0, 0.24, 0.16)) as Color
@@ -3411,17 +3593,19 @@ func _build_arch_heroic_defense() -> void:
 
 func _build_arch_orbital_glassing() -> void:
 	var hero_ids: Array[String] = _pick_generic_trio(false, true)
-	_gen_hero_squad = _spawn_generic_squadron(hero_ids, "OutroHeroGlass", 1.48)
+	_gen_hero_squad = _spawn_generic_squadron(hero_ids, "OutroHeroGlass", float(_gen_spec.get("squad_scale", 1.48)))
 
 	var vic_glb: String = str(_gen_spec.get("victor_glb", "res://assets/fotg/isd.glb"))
 	var vic_ext: float = float(_gen_spec.get("victor_ext", 680.0))
-	_gen_primary_cap = _spawn_capital_glb(vic_glb, vic_ext, "empire", "OutroOrbitalDreadnought")
+	if not vic_glb.is_empty() and not bool(_gen_spec.get("hide_primary_cap", false)):
+		_gen_primary_cap = _spawn_capital_glb(vic_glb, vic_ext, "empire", "OutroOrbitalDreadnought")
 
 	# 2 flanking menacing warships forming the classic Imperial wedge
-	for wi in range(2):
-		var side_s: float = -1.0 if wi == 0 else 1.0
-		var wn := _spawn_capital_glb(vic_glb, vic_ext * 0.78, "empire", "OutroOrbitalFlank_%d" % wi)
-		_gen_secondary_caps.append({"node": wn, "kind": "wedge_flank", "side": side_s})
+	if not vic_glb.is_empty() and not bool(_gen_spec.get("hide_escort", false)):
+		for wi in range(2):
+			var side_s: float = -1.0 if wi == 0 else 1.0
+			var wn := _spawn_capital_glb(vic_glb, vic_ext * 0.78, "empire", "OutroOrbitalFlank_%d" % wi)
+			_gen_secondary_caps.append({"node": wn, "kind": "wedge_flank", "side": side_s})
 
 	var beam_c: Color = _gen_spec.get("beam_col", Color(0.24, 1.0, 0.36)) as Color
 	var fire_c: Color = _gen_spec.get("fire_col", Color(1.0, 0.42, 0.10)) as Color
@@ -3456,24 +3640,26 @@ func _build_arch_orbital_glassing() -> void:
 
 func _build_arch_blockade_lockdown() -> void:
 	var hero_ids: Array[String] = _pick_generic_trio(false, true)
-	_gen_hero_squad = _spawn_generic_squadron(hero_ids, "OutroHeroBlockade", 1.48)
+	_gen_hero_squad = _spawn_generic_squadron(hero_ids, "OutroHeroBlockade", float(_gen_spec.get("squad_scale", 1.48)))
 
 	# Doomed allied cruiser breaking under blockade fire
 	var doom_glb: String = str(_gen_spec.get("doomed_glb", "res://assets/fotg/cr90.glb"))
 	var doom_ext: float = float(_gen_spec.get("doomed_ext", 480.0))
-	_gen_primary_cap = _spawn_capital_glb(doom_glb, doom_ext, "alliance", "OutroBrokenAlliedShip")
+	if not doom_glb.is_empty() and not bool(_gen_spec.get("hide_primary_cap", false)):
+		_gen_primary_cap = _spawn_capital_glb(doom_glb, doom_ext, "alliance", "OutroBrokenAlliedShip")
 
 	# 2 dominating enemy battlecruisers closing the blockade vise
 	var vic_glb: String = str(_gen_spec.get("victor_glb", "res://assets/fotg/isd.glb"))
 	var vic_ext: float = float(_gen_spec.get("victor_ext", 720.0))
-	for bi in range(2):
-		var side_s: float = -1.0 if bi == 0 else 1.0
-		var vn := _spawn_capital_glb(vic_glb, vic_ext * (1.0 if bi == 0 else 0.84), "empire", "OutroBlockadeVictor_%d" % bi)
-		_gen_secondary_caps.append({"node": vn, "kind": "blockade_victor", "side": side_s})
+	if not vic_glb.is_empty() and not bool(_gen_spec.get("hide_escort", false)):
+		for bi in range(2):
+			var side_s: float = -1.0 if bi == 0 else 1.0
+			var vn := _spawn_capital_glb(vic_glb, vic_ext * (1.0 if bi == 0 else 0.84), "empire", "OutroBlockadeVictor_%d" % bi)
+			_gen_secondary_caps.append({"node": vn, "kind": "blockade_victor", "side": side_s})
 
 	var fire_c: Color = _gen_spec.get("fire_col", Color(1.0, 0.42, 0.10)) as Color
 	var laser_c: Color = _gen_spec.get("enemy_laser", Color(0.24, 1.0, 0.34)) as Color
-	var doom_p: Vector3 = _sw(Vector3(45.0, 12.0, -490.0))
+	var doom_p: Vector3 = _sw(Vector3(45.0, 12.0, -490.0) + _spec_v3("target_pos_off"))
 
 	# Optional Hoth Asteroids ISD cyan tractor capture beam!
 	if bool(_gen_spec.get("has_tractor_beam", false)):
@@ -3675,6 +3861,8 @@ func _apply_generic_theater_frame(t: float, emit_live_fx: bool, prev_t: float) -
 	_update_generic_props(t)
 
 	match _gen_archetype:
+		"scarif_rebel_surface":
+			_frame_arch_scarif_rebel_surface(t, emit_live_fx, prev_t)
 		"superweapon_kill":
 			_frame_arch_superweapon_kill(t, emit_live_fx, prev_t)
 		"superlaser_execution":
@@ -3693,16 +3881,121 @@ func _apply_generic_theater_frame(t: float, emit_live_fx: bool, prev_t: float) -
 			_frame_arch_capital_kill(t, emit_live_fx, prev_t)
 
 
+func _frame_arch_scarif_rebel_surface(t: float, emit_live_fx: bool, prev_t: float) -> void:
+	var cit_b: Vector3 = _scarif_citadel_base
+	var cit_t: Vector3 = _scarif_citadel_top
+	var beam_c: Color = Color(0.24, 0.92, 1.0)
+
+	# Keep Scarif orbital shield & orbital root strictly hidden on surface!
+	if _battle != null and is_instance_valid(_battle):
+		var sh_d: Node3D = _battle.get("_planetary_shield_dome") as Node3D
+		if sh_d != null and is_instance_valid(sh_d):
+			sh_d.visible = false
+		var sc_g: Node3D = _battle.get("_scarif_gate") as Node3D
+		if sc_g != null and is_instance_valid(sc_g):
+			sc_g.visible = false
+
+	# Drive the blazing cyan Rogue One Death Star Plans transmission spire in Acts 2 & 3!
+	var beam_on: bool = (t >= 3.45)
+	var tr_u: float = clampf((t - 3.45) / 0.65, 0.0, 1.0)
+	var pulse_w: float = 0.88 + 0.16 * sin(t * 16.0)
+	for sb in _gen_superbeams:
+		var kind: String = str(sb["kind"])
+		var mi: MeshInstance3D = sb["node"] as MeshInstance3D
+		if kind == "scarif_citadel_core" or kind == "scarif_citadel_sheath":
+			mi.visible = beam_on
+			if beam_on:
+				var p_bot: Vector3 = cit_t + Vector3(0.0, -4.0, 0.0)
+				var p_top: Vector3 = cit_t + Vector3(0.0, 1850.0, 0.0)
+				var mat: ShaderMaterial = sb["mat"] as ShaderMaterial
+				mat.set_shader_parameter("sim_t", t)
+				mat.set_shader_parameter("fill_u", tr_u)
+				mat.set_shader_parameter("intensity", (6.2 if kind == "scarif_citadel_core" else 2.5) * pulse_w)
+				_orient_cyl(mi, p_bot, p_top, float(sb["radius"]) * (0.90 + 0.14 * sin(t * 22.0)))
+		elif kind == "scarif_dish_flare":
+			mi.visible = beam_on
+			if beam_on:
+				mi.global_position = cit_t + Vector3(0.0, 6.0, 0.0)
+				mi.scale = Vector3.ONE * lerpf(55.0, 138.0, tr_u) * pulse_w
+				(sb["mat"] as ShaderMaterial).set_shader_parameter("alpha_mul", tr_u * 0.95)
+
+	if _gen_plumes != null and is_instance_valid(_gen_plumes):
+		_gen_plumes.visible = true
+
+	# Crippled TIE Interceptor spiraling past the Citadel into the turquoise lagoon reef in Act 2
+	if _scarif_crash_tie != null and is_instance_valid(_scarif_crash_tie):
+		var show_tie: bool = (_act == 2 and t >= 3.55 and t <= 4.92)
+		_scarif_crash_tie.visible = show_tie
+		if show_tie:
+			var ut: float = clampf((t - 3.55) / 1.35, 0.0, 1.0)
+			var tp0 := Vector3(cit_b.x - 140.0, 210.0, cit_b.z + 185.0)
+			var tp1 := Vector3(cit_b.x + 255.0, -158.0, cit_b.z + 75.0)
+			var tc1 := tp0.lerp(tp1, 0.38) + Vector3(55.0, 48.0, 35.0)
+			var tc2 := tp0.lerp(tp1, 0.72) + Vector3(72.0, -45.0, -18.0)
+			var tp_now: Vector3 = _bezier3(tp0, tc1, tc2, tp1, ut)
+			var tp_fwd: Vector3 = _bezier3_tangent(tp0, tc1, tc2, tp1, ut)
+			_safe_look_at_from_position(_scarif_crash_tie, tp_now, tp_now + tp_fwd * 40.0, Vector3.UP)
+			_scarif_crash_tie.rotate_object_local(Vector3.BACK, ut * 11.5)
+
+	if _trigger_milestone_once("scarif_tx_ignite", emit_live_fx, prev_t, t, 3.50):
+		_play_sfx_safe("exp_fighter", -2.0)
+		_trigger_flare_safe(beam_c, 0.92, Vector2(0.50, 0.36), 1.15)
+	if _trigger_milestone_once("scarif_reef_crash", emit_live_fx, prev_t, t, 4.86):
+		_play_sfx_safe("exp_capital", -2.0)
+		_trigger_flare_safe(Color(1.0, 0.54, 0.16), 0.72, Vector2(0.68, 0.62), 0.85)
+
+	if _act == 1:
+		# Act 1 (0.0..3.4s): Low tropical beach strike past burning AT-ACTs toward the towering Citadel
+		var u1: float = clampf(t / GEN_ACT1_END, 0.0, 1.0)
+		var p0 := Vector3(cit_b.x - 245.0, -95.0, cit_b.z + 520.0)
+		var p1 := Vector3(cit_b.x + 185.0, -28.0, cit_b.z + 95.0)
+		var c1 := p0.lerp(p1, 0.35) + Vector3(-42.0, -22.0, 0.0)
+		var c2 := p0.lerp(p1, 0.72) + Vector3(36.0, 28.0, 0.0)
+		var lead_p: Vector3 = _bezier3(p0, c1, c2, p1, u1)
+		var lead_f: Vector3 = _bezier3_tangent(p0, c1, c2, p1, u1)
+		_position_formation(_gen_hero_squad, lead_p, lead_f, Vector3.UP, t, 0.94, true)
+		var cam_p: Vector3 = lead_p - lead_f * 66.0 + Vector3(-28.0, 22.0, 18.0)
+		var look_p: Vector3 = lead_p.lerp(Vector3(cit_b.x, 45.0, cit_b.z), 0.44)
+		_set_generic_camera(cam_p, look_p, lerpf(56.0, 50.0, u1), lerpf(-3.2, -1.0, u1), 0.28, t)
+	elif _act == 2:
+		# Act 2 (3.4..6.6s): Heroic upward crane framing the full 480m Citadel Tower & blazing cyan transmission beam!
+		var u2: float = clampf((t - GEN_ACT1_END) / (GEN_ACT2_END - GEN_ACT1_END), 0.0, 1.0)
+		_position_formation(_gen_hero_squad, Vector3.ZERO, Vector3.FORWARD, Vector3.UP, t, 1.0, false)
+		var cam_p := Vector3(cit_b.x + lerpf(-285.0, -215.0, u2), lerpf(-72.0, 88.0, u2), cit_b.z + lerpf(510.0, 575.0, u2))
+		var look_p := Vector3(cit_b.x + 12.0, lerpf(75.0, 235.0, u2), cit_b.z)
+		var sh: float = 0.24 + exp(-pow((t - 3.58) / 0.45, 2.0)) * 1.45 + exp(-pow((t - 4.88) / 0.38, 2.0)) * 1.10
+		_set_generic_camera(cam_p, look_p, lerpf(56.0, 52.0, u2), lerpf(1.6, -0.8, u2), sh, t)
+	else:
+		# Act 3 (6.6..9.5s): Sunlit turquoise lagoon flyby with Blue Squadron sweeping past the Citadel & cyan beam!
+		var u3: float = clampf((t - GEN_ACT2_END) / (OUTRO_DURATION - GEN_ACT2_END), 0.0, 1.0)
+		var p0 := Vector3(cit_b.x - 210.0, -45.0, cit_b.z + 490.0)
+		var p1 := Vector3(cit_b.x + 245.0, 68.0, cit_b.z + 250.0)
+		var c1 := p0.lerp(p1, 0.35) + Vector3(-24.0, 18.0, 15.0)
+		var c2 := p0.lerp(p1, 0.72) + Vector3(28.0, 32.0, -12.0)
+		var lead_p: Vector3 = _bezier3(p0, c1, c2, p1, u3)
+		var lead_f: Vector3 = _bezier3_tangent(p0, c1, c2, p1, u3)
+		_position_formation(_gen_hero_squad, lead_p, lead_f, Vector3.UP, t, 1.08, true)
+		var cam_p := Vector3(cit_b.x + lerpf(185.0, 265.0, u3), lerpf(-58.0, -24.0, u3), cit_b.z + lerpf(620.0, 690.0, u3))
+		var look_p: Vector3 = Vector3(cit_b.x, 95.0, cit_b.z).lerp(lead_p, 0.42)
+		_set_generic_camera(cam_p, look_p, lerpf(54.0, 58.0, u3), lerpf(-1.2, 0.6, u3), 0.14, t)
+
+	_update_generic_shockwaves(t, _act)
+	_update_generic_hero_bolts(t, _act)
+	_update_static_bolts(t, _act)
+	_update_generic_fireballs(t, _act, cit_b)
+
+
 func _frame_arch_superweapon_kill(t: float, emit_live_fx: bool, prev_t: float) -> void:
-	var sw_pos: Vector3 = _sw(Vector3(0.0, 48.0, -780.0))
+	var sw_pos: Vector3 = _sw(Vector3(0.0, 48.0, -780.0) + _spec_v3("target_pos_off"))
 	var shock_c: Color = _gen_spec.get("shock_col", Color(1.0, 0.72, 0.28)) as Color
+	var yaw_bias: float = float(_gen_spec.get("cap_yaw_bias", 0.0))
 
 	if _gen_primary_cap != null and is_instance_valid(_gen_primary_cap):
 		# Superweapon visibly shatters and disappears inside the Act 2 Praxis blast wave!
 		_gen_primary_cap.visible = (t < 4.45)
 		_gen_primary_cap.global_position = sw_pos
 		var wobble: float = maxf(0.0, (t - 2.6) * 2.4)
-		_gen_primary_cap.rotation_degrees = Vector3(sin(t * 9.0) * wobble, float(_gen_spec.get("stage_yaw_deg", 0.0)) + t * 2.2, cos(t * 7.0) * wobble)
+		_gen_primary_cap.rotation_degrees = Vector3(sin(t * 9.0) * wobble, float(_gen_spec.get("stage_yaw_deg", 0.0)) + yaw_bias + t * 2.2, cos(t * 7.0) * wobble)
 
 	for sc_d in _gen_secondary_caps:
 		var sn: Node3D = sc_d["node"] as Node3D
@@ -3715,7 +4008,7 @@ func _frame_arch_superweapon_kill(t: float, emit_live_fx: bool, prev_t: float) -
 		elif kind == "act3_escort":
 			sn.visible = (_act == 3)
 			var u3: float = clampf((t - GEN_ACT2_END) / (OUTRO_DURATION - GEN_ACT2_END), 0.0, 1.0)
-			sn.global_position = _sw(Vector3(lerpf(-320.0, -240.0, u3), lerpf(42.0, 68.0, u3), lerpf(-580.0, -480.0, u3)))
+			sn.global_position = _sw(Vector3(lerpf(-320.0, -240.0, u3), lerpf(42.0, 68.0, u3), lerpf(-580.0, -480.0, u3)) + _spec_v3("escort_pos_off"))
 			sn.rotation_degrees = Vector3(4.0, float(_gen_spec.get("stage_yaw_deg", 0.0)) + 146.0, -4.0)
 
 	# Milestones
@@ -3739,7 +4032,7 @@ func _frame_arch_superweapon_kill(t: float, emit_live_fx: bool, prev_t: float) -
 		_position_formation(_gen_hero_squad, lead_p, lead_f, Vector3.UP, t, 0.92, true)
 		var cam_p: Vector3 = _clamp_cam_y(lead_p - lead_f * 68.0 + _stage_basis * Vector3(-22.0, 18.0, 0.0))
 		var look_p: Vector3 = lead_p.lerp(sw_pos, 0.48)
-		_set_camera_cinematic(cam_p, look_p, lerpf(56.0, 48.0, u1), lerpf(-3.5, 2.2, u1), 0.26 + exp(-pow((t - 2.65) / 0.42, 2.0)) * 1.4, t)
+		_set_generic_camera(cam_p, look_p, lerpf(56.0, 48.0, u1), lerpf(-3.5, 2.2, u1), 0.26 + exp(-pow((t - 2.65) / 0.42, 2.0)) * 1.4, t)
 	elif _act == 2:
 		var u2: float = clampf((t - GEN_ACT1_END) / (GEN_ACT2_END - GEN_ACT1_END), 0.0, 1.0)
 		var p0: Vector3 = _sw(Vector3(-35.0, 22.0, -490.0))
@@ -3752,7 +4045,7 @@ func _frame_arch_superweapon_kill(t: float, emit_live_fx: bool, prev_t: float) -
 		var cam_p: Vector3 = _clamp_cam_y(_sw(Vector3(lerpf(125.0, 195.0, u2), lerpf(72.0, 120.0, u2), lerpf(40.0, 225.0, u2))))
 		var look_p: Vector3 = sw_pos.lerp(lead_p, 0.34)
 		var shock_sh: float = 0.35 + exp(-pow((t - 3.72) / 0.65, 2.0)) * 2.45
-		_set_camera_cinematic(cam_p, look_p, lerpf(58.0, 64.0, u2), lerpf(2.8, -1.6, u2), shock_sh, t)
+		_set_generic_camera(cam_p, look_p, lerpf(58.0, 64.0, u2), lerpf(2.8, -1.6, u2), shock_sh, t)
 	else:
 		var u3: float = clampf((t - GEN_ACT2_END) / (OUTRO_DURATION - GEN_ACT2_END), 0.0, 1.0)
 		var p0: Vector3 = _sw(Vector3(-125.0, 52.0, 35.0))
@@ -3764,7 +4057,7 @@ func _frame_arch_superweapon_kill(t: float, emit_live_fx: bool, prev_t: float) -
 		_position_formation(_gen_hero_squad, lead_p, lead_f, Vector3.UP, t, 1.05, true)
 		var cam_p: Vector3 = _clamp_cam_y(_sw(Vector3(lerpf(-25.0, -75.0, u3), lerpf(38.0, 72.0, u3), lerpf(155.0, 225.0, u3))))
 		var look_p: Vector3 = lead_p.lerp(_sw(Vector3(24.0, 78.0, -440.0)), 0.48)
-		_set_camera_cinematic(cam_p, look_p, lerpf(54.0, 58.0, u3), lerpf(-1.4, 0.6, u3), 0.14, t)
+		_set_generic_camera(cam_p, look_p, lerpf(54.0, 58.0, u3), lerpf(-1.4, 0.6, u3), 0.14, t)
 
 	_update_generic_torpedoes(t, _act)
 	_update_generic_shockwaves(t, _act)
@@ -3778,15 +4071,17 @@ func _frame_arch_superlaser_execution(t: float, emit_live_fx: bool, prev_t: floa
 	var is_far_h: bool = bool(_gen_spec.get("emitter_far_horizon", false))
 	var is_high_o: bool = bool(_gen_spec.get("emitter_high_orbit", false))
 	var use_sky_e: bool = bool(_gen_spec.get("use_skybox_emitter", false))
-	var emit_pos: Vector3 = _sw(Vector3(-740.0, 420.0, -1480.0)) if is_far_h else (_sw(Vector3(-420.0, 290.0, -920.0)) if (is_high_o or use_sky_e) else _sw(Vector3(-340.0, 150.0, -760.0)))
+	var t_off: Vector3 = _spec_v3("target_pos_off")
+	var e_off: Vector3 = _spec_v3("escort_pos_off")
+	var emit_pos: Vector3 = _sw((Vector3(-740.0, 420.0, -1480.0) if is_far_h else (Vector3(-420.0, 290.0, -920.0) if (is_high_o or use_sky_e) else Vector3(-340.0, 150.0, -760.0))) + t_off)
 	var focus_pos: Vector3 = emit_pos + _stage_basis * (Vector3(245.0, -95.0, 290.0) if is_far_h else (Vector3(165.0, -52.0, 130.0) if (is_high_o or use_sky_e) else Vector3(170.0, -28.0, 125.0)))
-	var vic_pos: Vector3 = _sw(Vector3(240.0, -10.0, -490.0))
+	var vic_pos: Vector3 = _sw(Vector3(240.0, -10.0, -490.0) + e_off)
 	var beam_c: Color = _gen_spec.get("beam_col", Color(0.18, 1.0, 0.38)) as Color
 
 	if _gen_primary_cap != null and is_instance_valid(_gen_primary_cap):
 		_gen_primary_cap.visible = true
 		_gen_primary_cap.global_position = emit_pos
-		var emit_yaw: float = float(_gen_spec.get("stage_yaw_deg", 0.0)) + (24.0 if is_far_h else 156.0)
+		var emit_yaw: float = float(_gen_spec.get("stage_yaw_deg", 0.0)) + float(_gen_spec.get("cap_yaw_bias", 0.0)) + (24.0 if is_far_h else 156.0)
 		_gen_primary_cap.rotation_degrees = Vector3(8.0, emit_yaw, -4.0)
 
 	for sc_d in _gen_secondary_caps:
@@ -3858,14 +4153,14 @@ func _frame_arch_superlaser_execution(t: float, emit_live_fx: bool, prev_t: floa
 		var lead_p: Vector3 = p0.lerp(p1, u1)
 		_position_formation(_gen_hero_squad, lead_p, (p1 - p0).normalized(), Vector3.UP, t, 1.05, true)
 		var cam_p: Vector3 = _clamp_cam_y(_sw(Vector3(lerpf(65.0, 20.0, u1), lerpf(42.0, 74.0, u1), lerpf(-220.0, -310.0, u1))))
-		_set_camera_cinematic(cam_p, focus_pos.lerp(emit_pos, 0.42), lerpf(54.0, 44.0, u1), lerpf(-1.5, 2.0, u1), 0.24 + u1 * 0.45, t)
+		_set_generic_camera(cam_p, focus_pos.lerp(emit_pos, 0.42), lerpf(54.0, 44.0, u1), lerpf(-1.5, 2.0, u1), 0.24 + u1 * 0.45, t)
 	elif _act == 2:
 		var u2: float = clampf((t - GEN_ACT1_END) / (GEN_ACT2_END - GEN_ACT1_END), 0.0, 1.0)
 		_position_formation(_gen_hero_squad, Vector3.ZERO, Vector3.FORWARD, Vector3.UP, t, 1.0, false)
 		var cam_p: Vector3 = _clamp_cam_y(_sw(Vector3(lerpf(95.0, 185.0, u2), lerpf(85.0, 118.0, u2), lerpf(75.0, 165.0, u2))))
 		var look_p: Vector3 = focus_pos.lerp(vic_pos, lerpf(0.45, 0.78, u2))
 		var sh: float = 0.30 + exp(-pow((t - 4.12) / 0.58, 2.0)) * 2.35
-		_set_camera_cinematic(cam_p, look_p, lerpf(58.0, 52.0, u2), lerpf(1.8, -1.2, u2), sh, t)
+		_set_generic_camera(cam_p, look_p, lerpf(58.0, 52.0, u2), lerpf(1.8, -1.2, u2), sh, t)
 	else:
 		var u3: float = clampf((t - GEN_ACT2_END) / (OUTRO_DURATION - GEN_ACT2_END), 0.0, 1.0)
 		var p0: Vector3 = _sw(Vector3(-160.0, 48.0, -65.0))
@@ -3877,7 +4172,7 @@ func _frame_arch_superlaser_execution(t: float, emit_live_fx: bool, prev_t: floa
 		_position_formation(_gen_hero_squad, lead_p, lead_f, Vector3.UP, t, 1.15, true)
 		var cam_p: Vector3 = _clamp_cam_y(_sw(Vector3(lerpf(35.0, -35.0, u3), lerpf(42.0, 76.0, u3), lerpf(165.0, 235.0, u3))))
 		var look_p: Vector3 = emit_pos.lerp(vic_pos, 0.45) + Vector3(0.0, 24.0, 0.0)
-		_set_camera_cinematic(cam_p, look_p, lerpf(56.0, 60.0, u3), lerpf(1.4, -0.6, u3), 0.14, t)
+		_set_generic_camera(cam_p, look_p, lerpf(56.0, 60.0, u3), lerpf(1.4, -0.6, u3), 0.14, t)
 
 	_update_generic_shockwaves(t, _act)
 	_update_generic_debris(t, _act)
@@ -3886,10 +4181,13 @@ func _frame_arch_superlaser_execution(t: float, emit_live_fx: bool, prev_t: floa
 
 
 func _frame_arch_capital_kill(t: float, emit_live_fx: bool, prev_t: float) -> void:
-	var cap_base: Vector3 = _sw(Vector3(20.0, 26.0, -560.0))
+	var cap_base: Vector3 = _sw(Vector3(20.0, 26.0, -560.0) + _spec_v3("target_pos_off"))
 	var plunge_u: float = clampf((t - 2.40) / (OUTRO_DURATION - 2.40), 0.0, 1.0)
 	var plunge_drop: float = (180.0 if bool(_gen_spec.get("plunge_to_ground", false)) else 95.0) * plunge_u * plunge_u
 	var cap_pos: Vector3 = cap_base + Vector3(0.0, -plunge_drop, -plunge_u * 65.0)
+	if _stage_is_surface:
+		var floor_y: float = _sample_safe_ground_y(cap_pos.x, cap_pos.z) + float(_gen_spec.get("plunge_floor_clear", 34.0))
+		cap_pos.y = maxf(cap_pos.y, floor_y)
 	var cap_pitch: float = -34.0 * plunge_u
 	var cap_roll: float = 24.0 * plunge_u
 	var cap_rot_b := Basis.from_euler(Vector3(deg_to_rad(cap_pitch), 0.0, deg_to_rad(cap_roll)))
@@ -3897,7 +4195,7 @@ func _frame_arch_capital_kill(t: float, emit_live_fx: bool, prev_t: float) -> vo
 	if _gen_primary_cap != null and is_instance_valid(_gen_primary_cap):
 		_gen_primary_cap.visible = true
 		_gen_primary_cap.global_position = cap_pos
-		_gen_primary_cap.rotation_degrees = Vector3(cap_pitch, float(_gen_spec.get("stage_yaw_deg", 0.0)) + 152.0, cap_roll)
+		_gen_primary_cap.rotation_degrees = Vector3(cap_pitch, float(_gen_spec.get("stage_yaw_deg", 0.0)) + float(_gen_spec.get("cap_yaw_bias", 0.0)) + 152.0, cap_roll)
 
 	if _gen_rift_mesh != null and is_instance_valid(_gen_rift_mesh):
 		var show_r: bool = (_act == 2 or _act == 3)
@@ -3924,7 +4222,7 @@ func _frame_arch_capital_kill(t: float, emit_live_fx: bool, prev_t: float) -> vo
 		elif kind == "act3_escort":
 			sn.visible = (_act == 3)
 			var u3: float = clampf((t - GEN_ACT2_END) / (OUTRO_DURATION - GEN_ACT2_END), 0.0, 1.0)
-			sn.global_position = _sw(Vector3(lerpf(-380.0, -280.0, u3), lerpf(78.0, 108.0, u3), lerpf(-440.0, -340.0, u3)))
+			sn.global_position = _sw(Vector3(lerpf(-380.0, -280.0, u3), lerpf(78.0, 108.0, u3), lerpf(-440.0, -340.0, u3)) + _spec_v3("escort_pos_off"))
 			sn.rotation_degrees = Vector3(3.0, float(_gen_spec.get("stage_yaw_deg", 0.0)) + 148.0, -4.0)
 
 	if _trigger_milestone_once("cap_boom", emit_live_fx, prev_t, t, 3.62):
@@ -3941,13 +4239,13 @@ func _frame_arch_capital_kill(t: float, emit_live_fx: bool, prev_t: float) -> vo
 		var lead_f: Vector3 = _bezier3_tangent(p0, c1, c2, p1, u1)
 		_position_formation(_gen_hero_squad, lead_p, lead_f, Vector3.UP, t, 0.94, true)
 		var cam_p: Vector3 = _clamp_cam_y(lead_p - lead_f * 64.0 + _stage_basis * Vector3(-28.0, 20.0, 0.0))
-		_set_camera_cinematic(cam_p, lead_p.lerp(cap_pos, 0.46), lerpf(56.0, 50.0, u1), lerpf(-3.8, -1.6, u1), 0.28, t)
+		_set_generic_camera(cam_p, lead_p.lerp(cap_pos, 0.46), lerpf(56.0, 50.0, u1), lerpf(-3.8, -1.6, u1), 0.28, t)
 	elif _act == 2:
 		var u2: float = clampf((t - GEN_ACT1_END) / (GEN_ACT2_END - GEN_ACT1_END), 0.0, 1.0)
 		_position_formation(_gen_hero_squad, Vector3.ZERO, Vector3.FORWARD, Vector3.UP, t, 1.0, false)
 		var cam_p: Vector3 = _clamp_cam_y(_sw(Vector3(lerpf(210.0, 285.0, u2), lerpf(-18.0, 42.0, u2), lerpf(-65.0, 85.0, u2))))
 		var sh: float = 0.30 + exp(-pow((t - 3.72) / 0.62, 2.0)) * 2.15
-		_set_camera_cinematic(cam_p, cap_pos + Vector3(0.0, 16.0, 0.0), lerpf(56.0, 50.0, u2), lerpf(2.2, -1.0, u2), sh, t)
+		_set_generic_camera(cam_p, cap_pos + Vector3(0.0, 16.0, 0.0), lerpf(56.0, 50.0, u2), lerpf(2.2, -1.0, u2), sh, t)
 	else:
 		var u3: float = clampf((t - GEN_ACT2_END) / (OUTRO_DURATION - GEN_ACT2_END), 0.0, 1.0)
 		var p0: Vector3 = _sw(Vector3(-125.0, 56.0, 30.0))
@@ -3958,7 +4256,7 @@ func _frame_arch_capital_kill(t: float, emit_live_fx: bool, prev_t: float) -> vo
 		var lead_f: Vector3 = _bezier3_tangent(p0, c1, c2, p1, u3)
 		_position_formation(_gen_hero_squad, lead_p, lead_f, Vector3.UP, t, 1.05, true)
 		var cam_p: Vector3 = _clamp_cam_y(_sw(Vector3(lerpf(-20.0, -75.0, u3), lerpf(38.0, 74.0, u3), lerpf(150.0, 225.0, u3))))
-		_set_camera_cinematic(cam_p, cap_pos.lerp(lead_p, 0.56) + Vector3(0.0, 18.0, 0.0), lerpf(55.0, 59.0, u3), lerpf(-1.4, 0.6, u3), 0.14, t)
+		_set_generic_camera(cam_p, cap_pos.lerp(lead_p, 0.56) + Vector3(0.0, 18.0, 0.0), lerpf(55.0, 59.0, u3), lerpf(-1.4, 0.6, u3), 0.14, t)
 
 	_update_generic_torpedoes(t, _act)
 	_update_generic_shockwaves(t, _act)
@@ -4038,7 +4336,7 @@ func _frame_arch_evacuation_escape(t: float, emit_live_fx: bool, prev_t: float) 
 		var foe_p: Vector3 = esc_pos - esc_dir * 165.0 + _stage_basis * Vector3(-42.0, 36.0, 0.0)
 		_position_formation(_gen_foe_squad, foe_p, esc_dir, Vector3.UP, t, 1.05, true)
 		var cam_p: Vector3 = _clamp_cam_y(esc_pos + _stage_basis * Vector3(115.0, 26.0, 130.0))
-		_set_camera_cinematic(cam_p, esc_pos + esc_dir * 25.0, lerpf(55.0, 50.0, u1), lerpf(-2.4, 1.5, u1), 0.24, t)
+		_set_generic_camera(cam_p, esc_pos + esc_dir * 25.0, lerpf(55.0, 50.0, u1), lerpf(-2.4, 1.5, u1), 0.24, t)
 	elif _act == 2:
 		var u2: float = clampf((t - GEN_ACT1_END) / (GEN_ACT2_END - GEN_ACT1_END), 0.0, 1.0)
 		var p0: Vector3 = _sw(Vector3(-85.0, 42.0, -180.0))
@@ -4049,7 +4347,7 @@ func _frame_arch_evacuation_escape(t: float, emit_live_fx: bool, prev_t: float) 
 		var cam_p: Vector3 = _clamp_cam_y(_sw(Vector3(lerpf(120.0, 75.0, u2), lerpf(48.0, 82.0, u2), lerpf(-40.0, -120.0, u2))))
 		var look_p: Vector3 = esc_p1.lerp(lead_p, 0.32)
 		var sh: float = 0.22 + exp(-pow((t - 5.52) / 0.35, 2.0)) * 1.65
-		_set_camera_cinematic(cam_p, look_p, lerpf(56.0, 62.0, u2), lerpf(2.2, -1.5, u2), sh, t)
+		_set_generic_camera(cam_p, look_p, lerpf(56.0, 62.0, u2), lerpf(2.2, -1.5, u2), sh, t)
 	else:
 		var u3: float = clampf((t - GEN_ACT2_END) / (OUTRO_DURATION - GEN_ACT2_END), 0.0, 1.0)
 		var p0: Vector3 = _sw(Vector3(-165.0, 38.0, -70.0))
@@ -4061,7 +4359,7 @@ func _frame_arch_evacuation_escape(t: float, emit_live_fx: bool, prev_t: float) 
 		_position_formation(_gen_hero_squad, lead_p, lead_f, Vector3.UP, t, 1.18, true)
 		_position_formation(_gen_foe_squad, Vector3.ZERO, Vector3.FORWARD, Vector3.UP, t, 1.0, false)
 		var cam_p: Vector3 = _clamp_cam_y(_sw(Vector3(lerpf(-20.0, -85.0, u3), lerpf(38.0, 78.0, u3), lerpf(155.0, 230.0, u3))))
-		_set_camera_cinematic(cam_p, esc_p1.lerp(lead_p, 0.42), lerpf(54.0, 58.0, u3), lerpf(-1.2, 0.8, u3), 0.14, t)
+		_set_generic_camera(cam_p, esc_p1.lerp(lead_p, 0.42), lerpf(54.0, 58.0, u3), lerpf(-1.2, 0.8, u3), 0.14, t)
 
 	_update_generic_shockwaves(t, _act)
 	_update_generic_hero_bolts(t, _act)
@@ -4070,10 +4368,13 @@ func _frame_arch_evacuation_escape(t: float, emit_live_fx: bool, prev_t: float) 
 
 
 func _frame_arch_heroic_defense(t: float, emit_live_fx: bool, prev_t: float) -> void:
-	var tgt_base: Vector3 = _sw(Vector3(35.0, 32.0, -560.0))
+	var tgt_base: Vector3 = _sw(Vector3(35.0, 32.0, -560.0) + _spec_v3("target_pos_off"))
 	var dmg_u: float = clampf((t - 2.60) / (OUTRO_DURATION - 2.60), 0.0, 1.0)
 	var drop_y: float = (160.0 if bool(_gen_spec.get("plunge_to_ground", false)) else 72.0) * dmg_u * dmg_u
 	var tgt_pos: Vector3 = tgt_base + Vector3(dmg_u * 42.0, -drop_y, -dmg_u * 55.0)
+	if _stage_is_surface:
+		var floor_y: float = _sample_safe_ground_y(tgt_pos.x, tgt_pos.z) + float(_gen_spec.get("plunge_floor_clear", 34.0))
+		tgt_pos.y = maxf(tgt_pos.y, floor_y)
 	var t_pitch: float = -24.0 * dmg_u
 	var t_roll: float = 28.0 * dmg_u
 	var t_rot_b := Basis.from_euler(Vector3(deg_to_rad(t_pitch), 0.0, deg_to_rad(t_roll)))
@@ -4081,14 +4382,14 @@ func _frame_arch_heroic_defense(t: float, emit_live_fx: bool, prev_t: float) -> 
 	if _gen_primary_cap != null and is_instance_valid(_gen_primary_cap):
 		_gen_primary_cap.visible = true
 		_gen_primary_cap.global_position = tgt_pos
-		_gen_primary_cap.rotation_degrees = Vector3(t_pitch, float(_gen_spec.get("stage_yaw_deg", 0.0)) + 156.0, t_roll)
+		_gen_primary_cap.rotation_degrees = Vector3(t_pitch, float(_gen_spec.get("stage_yaw_deg", 0.0)) + float(_gen_spec.get("cap_yaw_bias", 0.0)) + 156.0, t_roll)
 
 	for sc_d in _gen_secondary_caps:
 		var en: Node3D = sc_d["node"] as Node3D
 		if str(sc_d["kind"]) == "defender_escort":
 			en.visible = (_act == 2 or _act == 3)
 			var u23: float = clampf((t - GEN_ACT1_END) / (OUTRO_DURATION - GEN_ACT1_END), 0.0, 1.0)
-			en.global_position = _sw(Vector3(lerpf(-420.0, -280.0, u23), lerpf(98.0, 132.0, u23), lerpf(-480.0, -360.0, u23)))
+			en.global_position = _sw(Vector3(lerpf(-420.0, -280.0, u23), lerpf(98.0, 132.0, u23), lerpf(-480.0, -360.0, u23)) + _spec_v3("escort_pos_off"))
 			en.rotation_degrees = Vector3(3.0, float(_gen_spec.get("stage_yaw_deg", 0.0)) + 144.0, -4.0)
 
 	# Scarif cyan Death Star plans data transmission spire shooting continuously skyward!
@@ -4123,13 +4424,13 @@ func _frame_arch_heroic_defense(t: float, emit_live_fx: bool, prev_t: float) -> 
 		var lead_f: Vector3 = _bezier3_tangent(p0, c1, c2, p1, u1)
 		_position_formation(_gen_hero_squad, lead_p, lead_f, Vector3.UP, t, 0.92, true)
 		var cam_p: Vector3 = _clamp_cam_y(lead_p - lead_f * 62.0 + _stage_basis * Vector3(-24.0, 18.0, 0.0))
-		_set_camera_cinematic(cam_p, lead_p.lerp(tgt_pos, 0.48), lerpf(56.0, 50.0, u1), lerpf(-3.2, -1.2, u1), 0.26, t)
+		_set_generic_camera(cam_p, lead_p.lerp(tgt_pos, 0.48), lerpf(56.0, 50.0, u1), lerpf(-3.2, -1.2, u1), 0.26, t)
 	elif _act == 2:
 		var u2: float = clampf((t - GEN_ACT1_END) / (GEN_ACT2_END - GEN_ACT1_END), 0.0, 1.0)
 		_position_formation(_gen_hero_squad, Vector3.ZERO, Vector3.FORWARD, Vector3.UP, t, 1.0, false)
 		var cam_p: Vector3 = _clamp_cam_y(_sw(Vector3(lerpf(195.0, 265.0, u2), lerpf(18.0, 68.0, u2), lerpf(-45.0, 95.0, u2))))
 		var sh: float = 0.28 + exp(-pow((t - 3.66) / 0.58, 2.0)) * 2.0
-		_set_camera_cinematic(cam_p, tgt_pos + Vector3(0.0, 32.0, 0.0), lerpf(56.0, 51.0, u2), lerpf(2.0, -0.8, u2), sh, t)
+		_set_generic_camera(cam_p, tgt_pos + Vector3(0.0, 32.0, 0.0), lerpf(56.0, 51.0, u2), lerpf(2.0, -0.8, u2), sh, t)
 	else:
 		var u3: float = clampf((t - GEN_ACT2_END) / (OUTRO_DURATION - GEN_ACT2_END), 0.0, 1.0)
 		var p0: Vector3 = _sw(Vector3(-125.0, 58.0, 30.0))
@@ -4140,7 +4441,7 @@ func _frame_arch_heroic_defense(t: float, emit_live_fx: bool, prev_t: float) -> 
 		var lead_f: Vector3 = _bezier3_tangent(p0, c1, c2, p1, u3)
 		_position_formation(_gen_hero_squad, lead_p, lead_f, Vector3.UP, t, 1.05, true)
 		var cam_p: Vector3 = _clamp_cam_y(_sw(Vector3(lerpf(-25.0, -78.0, u3), lerpf(40.0, 76.0, u3), lerpf(155.0, 225.0, u3))))
-		_set_camera_cinematic(cam_p, tgt_pos.lerp(lead_p, 0.56) + Vector3(0.0, 16.0, 0.0), lerpf(55.0, 59.0, u3), lerpf(-1.2, 0.6, u3), 0.14, t)
+		_set_generic_camera(cam_p, tgt_pos.lerp(lead_p, 0.56) + Vector3(0.0, 16.0, 0.0), lerpf(55.0, 59.0, u3), lerpf(-1.2, 0.6, u3), 0.14, t)
 
 	_update_generic_torpedoes(t, _act)
 	_update_generic_shockwaves(t, _act)
@@ -4151,11 +4452,11 @@ func _frame_arch_heroic_defense(t: float, emit_live_fx: bool, prev_t: float) -> 
 
 func _frame_arch_orbital_glassing(t: float, emit_live_fx: bool, prev_t: float) -> void:
 	var adv_u: float = clampf(t / OUTRO_DURATION, 0.0, 1.0)
-	var cap_pos: Vector3 = _sw(Vector3(0.0, lerpf(245.0, 185.0, adv_u), lerpf(-760.0, -580.0, adv_u)))
+	var cap_pos: Vector3 = _sw(Vector3(0.0, lerpf(245.0, 185.0, adv_u), lerpf(-760.0, -580.0, adv_u)) + _spec_v3("target_pos_off"))
 	if _gen_primary_cap != null and is_instance_valid(_gen_primary_cap):
 		_gen_primary_cap.visible = true
 		_gen_primary_cap.global_position = cap_pos
-		_gen_primary_cap.rotation_degrees = Vector3(10.0, float(_gen_spec.get("stage_yaw_deg", 0.0)) + 168.0, -2.0)
+		_gen_primary_cap.rotation_degrees = Vector3(10.0, float(_gen_spec.get("stage_yaw_deg", 0.0)) + float(_gen_spec.get("cap_yaw_bias", 0.0)) + 168.0, -2.0)
 
 	for sc_d in _gen_secondary_caps:
 		var wn: Node3D = sc_d["node"] as Node3D
@@ -4196,14 +4497,14 @@ func _frame_arch_orbital_glassing(t: float, emit_live_fx: bool, prev_t: float) -
 		var u1: float = clampf(t / GEN_ACT1_END, 0.0, 1.0)
 		_position_formation(_gen_hero_squad, Vector3.ZERO, Vector3.FORWARD, Vector3.UP, t, 1.0, false)
 		var cam_p: Vector3 = _clamp_cam_y(_sw(Vector3(lerpf(140.0, 85.0, u1), lerpf(-55.0, -25.0, u1), lerpf(40.0, -35.0, u1))))
-		_set_camera_cinematic(cam_p, cap_pos + Vector3(0.0, -18.0, 0.0), lerpf(58.0, 48.0, u1), lerpf(2.0, -1.2, u1), 0.24, t)
+		_set_generic_camera(cam_p, cap_pos + Vector3(0.0, -18.0, 0.0), lerpf(58.0, 48.0, u1), lerpf(2.0, -1.2, u1), 0.24, t)
 	elif _act == 2:
 		var u2: float = clampf((t - GEN_ACT1_END) / (GEN_ACT2_END - GEN_ACT1_END), 0.0, 1.0)
 		_position_formation(_gen_hero_squad, Vector3.ZERO, Vector3.FORWARD, Vector3.UP, t, 1.0, false)
 		var cam_p: Vector3 = _clamp_cam_y(_sw(Vector3(lerpf(-235.0, -165.0, u2), lerpf(28.0, 62.0, u2), lerpf(35.0, 125.0, u2))))
 		var look_p: Vector3 = _sw(Vector3(0.0, lerpf(65.0, impact_y_off + 90.0, u2), -560.0))
 		var sh: float = 0.34 + exp(-pow((t - 4.10) / 0.85, 2.0)) * 1.95
-		_set_camera_cinematic(cam_p, look_p, lerpf(60.0, 54.0, u2), lerpf(-2.4, 1.4, u2), sh, t)
+		_set_generic_camera(cam_p, look_p, lerpf(60.0, 54.0, u2), lerpf(-2.4, 1.4, u2), sh, t)
 	else:
 		var u3: float = clampf((t - GEN_ACT2_END) / (OUTRO_DURATION - GEN_ACT2_END), 0.0, 1.0)
 		var p0: Vector3 = _sw(Vector3(-165.0, 32.0, -65.0))
@@ -4214,7 +4515,7 @@ func _frame_arch_orbital_glassing(t: float, emit_live_fx: bool, prev_t: float) -
 		var lead_f: Vector3 = _bezier3_tangent(p0, c1, c2, p1, u3)
 		_position_formation(_gen_hero_squad, lead_p, lead_f, Vector3.UP, t, 1.15, true)
 		var cam_p: Vector3 = _clamp_cam_y(_sw(Vector3(lerpf(40.0, -35.0, u3), lerpf(28.0, 64.0, u3), lerpf(165.0, 235.0, u3))))
-		_set_camera_cinematic(cam_p, cap_pos.lerp(lead_p, 0.42), lerpf(56.0, 60.0, u3), lerpf(1.4, -0.5, u3), 0.16, t)
+		_set_generic_camera(cam_p, cap_pos.lerp(lead_p, 0.42), lerpf(56.0, 60.0, u3), lerpf(1.4, -0.5, u3), 0.16, t)
 
 	_update_generic_shockwaves(t, _act)
 	_update_generic_hero_bolts(t, _act)
@@ -4222,7 +4523,7 @@ func _frame_arch_orbital_glassing(t: float, emit_live_fx: bool, prev_t: float) -
 
 
 func _frame_arch_blockade_lockdown(t: float, emit_live_fx: bool, prev_t: float) -> void:
-	var doom_base: Vector3 = _sw(Vector3(45.0, 12.0, -490.0))
+	var doom_base: Vector3 = _sw(Vector3(45.0, 12.0, -490.0) + _spec_v3("target_pos_off"))
 	var dmg_u: float = clampf((t - 2.20) / (OUTRO_DURATION - 2.20), 0.0, 1.0)
 	var doom_pos: Vector3 = doom_base + Vector3(0.0, -dmg_u * 65.0, 0.0)
 	var d_rot_b := Basis.from_euler(Vector3(deg_to_rad(-22.0 * dmg_u), 0.0, deg_to_rad(32.0 * dmg_u)))
@@ -4230,15 +4531,15 @@ func _frame_arch_blockade_lockdown(t: float, emit_live_fx: bool, prev_t: float) 
 	if _gen_primary_cap != null and is_instance_valid(_gen_primary_cap):
 		_gen_primary_cap.visible = (t < 5.65 or bool(_gen_spec.get("has_tractor_beam", false)))
 		_gen_primary_cap.global_position = doom_pos
-		_gen_primary_cap.rotation_degrees = Vector3(-22.0 * dmg_u, float(_gen_spec.get("stage_yaw_deg", 0.0)) + 132.0, 32.0 * dmg_u)
+		_gen_primary_cap.rotation_degrees = Vector3(-22.0 * dmg_u, float(_gen_spec.get("stage_yaw_deg", 0.0)) + float(_gen_spec.get("cap_yaw_bias", 0.0)) + 132.0, 32.0 * dmg_u)
 
-	var left_vic_pos: Vector3 = _sw(Vector3(-340.0, 96.0, -680.0))
+	var left_vic_pos: Vector3 = _sw(Vector3(-340.0, 96.0, -680.0) + _spec_v3("escort_pos_off"))
 	for sc_d in _gen_secondary_caps:
 		var vn: Node3D = sc_d["node"] as Node3D
 		if str(sc_d["kind"]) == "blockade_victor":
 			var side_s: float = float(sc_d["side"])
 			vn.visible = true
-			var vp: Vector3 = _sw(Vector3(side_s * 365.0, 96.0 + (22.0 if side_s < 0.0 else -16.0), -695.0 + t * 18.0))
+			var vp: Vector3 = _sw(Vector3(side_s * 365.0, 96.0 + (22.0 if side_s < 0.0 else -16.0), -695.0 + t * 18.0) + _spec_v3("escort_pos_off"))
 			if side_s < 0.0:
 				left_vic_pos = vp
 			vn.global_position = vp
@@ -4269,13 +4570,13 @@ func _frame_arch_blockade_lockdown(t: float, emit_live_fx: bool, prev_t: float) 
 		var lead_p: Vector3 = p0.lerp(p1, u1)
 		_position_formation(_gen_hero_squad, lead_p, (p1 - p0).normalized(), Vector3.UP, t, 1.0, true)
 		var cam_p: Vector3 = _clamp_cam_y(_sw(Vector3(lerpf(185.0, 110.0, u1), lerpf(42.0, 74.0, u1), lerpf(-85.0, -165.0, u1))))
-		_set_camera_cinematic(cam_p, doom_pos.lerp(left_vic_pos, 0.25), lerpf(56.0, 48.0, u1), lerpf(2.2, -1.4, u1), 0.26, t)
+		_set_generic_camera(cam_p, doom_pos.lerp(left_vic_pos, 0.25), lerpf(56.0, 48.0, u1), lerpf(2.2, -1.4, u1), 0.26, t)
 	elif _act == 2:
 		var u2: float = clampf((t - GEN_ACT1_END) / (GEN_ACT2_END - GEN_ACT1_END), 0.0, 1.0)
 		_position_formation(_gen_hero_squad, Vector3.ZERO, Vector3.FORWARD, Vector3.UP, t, 1.0, false)
 		var cam_p: Vector3 = _clamp_cam_y(_sw(Vector3(lerpf(225.0, 295.0, u2), lerpf(16.0, 68.0, u2), lerpf(-25.0, 115.0, u2))))
 		var sh: float = 0.28 + exp(-pow((t - 3.92) / 0.60, 2.0)) * 2.15
-		_set_camera_cinematic(cam_p, doom_pos + Vector3(0.0, 18.0, 0.0), lerpf(58.0, 52.0, u2), lerpf(-2.0, 1.4, u2), sh, t)
+		_set_generic_camera(cam_p, doom_pos + Vector3(0.0, 18.0, 0.0), lerpf(58.0, 52.0, u2), lerpf(-2.0, 1.4, u2), sh, t)
 	else:
 		var u3: float = clampf((t - GEN_ACT2_END) / (OUTRO_DURATION - GEN_ACT2_END), 0.0, 1.0)
 		var p0: Vector3 = _sw(Vector3(-175.0, 46.0, -65.0))
@@ -4286,7 +4587,7 @@ func _frame_arch_blockade_lockdown(t: float, emit_live_fx: bool, prev_t: float) 
 		var lead_f: Vector3 = _bezier3_tangent(p0, c1, c2, p1, u3)
 		_position_formation(_gen_hero_squad, lead_p, lead_f, Vector3.UP, t, 1.16, true)
 		var cam_p: Vector3 = _clamp_cam_y(_sw(Vector3(lerpf(35.0, -45.0, u3), lerpf(36.0, 74.0, u3), lerpf(165.0, 240.0, u3))))
-		_set_camera_cinematic(cam_p, left_vic_pos.lerp(doom_pos, 0.45) + Vector3(0.0, 16.0, 0.0), lerpf(56.0, 60.0, u3), lerpf(1.4, -0.6, u3), 0.14, t)
+		_set_generic_camera(cam_p, left_vic_pos.lerp(doom_pos, 0.45) + Vector3(0.0, 16.0, 0.0), lerpf(56.0, 60.0, u3), lerpf(1.4, -0.6, u3), 0.14, t)
 
 	_update_generic_shockwaves(t, _act)
 	_update_generic_debris(t, _act)

@@ -7933,6 +7933,11 @@ func _update_scarif_sequence(delta: float) -> void:
 		_scarif_ram_t += delta
 		_apply_scarif_ram_pose(_scarif_ram_t, true, delta)
 
+	# Strictly keep orbital planetary shield membrane hidden on Scarif surface or after shield collapse
+	if _planetary_shield_dome != null and is_instance_valid(_planetary_shield_dome):
+		if _planetary_shield_broken or (_player != null and is_instance_valid(_player) and _player.global_position.y < 1100.0):
+			_planetary_shield_dome.visible = false
+
 	# Post-breach Scarif Surface Death Star I reveal + Acts 5 & 6
 	if _planetary_shield_broken:
 		if _player != null and is_instance_valid(_player) and _player.global_position.y < 920.0:

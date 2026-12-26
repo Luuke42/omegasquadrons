@@ -63,6 +63,7 @@ var _hangar_ship_next_btn: Button = null
 var _hangar_all_ships_btn: Button = null
 var _hangar_p2_row: HBoxContainer = null
 var _hangar_p2_lbl: Label = null
+var _hangar_split_btn: Button = null
 var _options_gfx_col: VBoxContainer = null
 var _options_split_col: VBoxContainer = null
 var _credits_starfield: _StarfieldBackdrop = null
@@ -170,6 +171,7 @@ var _launch_target_scene: String = ""
 var _launch_flash_rect: ColorRect = null
 var _launch_engine_light: OmniLight3D = null
 var _launch_start_yaw: float = 0.0
+var _launch_start_fold_t: float = 1.0
 var _launch_preview_mode: bool = false
 var _ship_base_y: float = 0.0
 var _ship_base_pos: Vector3 = Vector3(1.8, 0.0, 3.5)
@@ -520,9 +522,17 @@ func _validate_p2_ship_for_theater(save_if_changed: bool = true) -> String:
 			break
 	if cur_p2.is_empty() or not in_pool or not ShipCatalog.SHIPS.has(cur_p2):
 		var chosen: String = str(p2_pool[0])
-		if p2_pool.size() > 1 and chosen == SquadronState.selected_ship_id:
+		# Iconic co-op wingman defaults (e.g. Anakin <-> Obi-Wan on Coruscant!)
+		if SquadronState.splitscreen_mode != "versus":
+			if SquadronState.selected_ship_id == "eta2_anakin" and p2_pool.has("eta2_obiwan"):
+				chosen = "eta2_obiwan"
+			elif SquadronState.selected_ship_id == "eta2_obiwan" and p2_pool.has("eta2_anakin"):
+				chosen = "eta2_anakin"
+			elif p2_pool.size() > 1 and chosen == SquadronState.selected_ship_id:
+				chosen = str(p2_pool[1])
+		elif p2_pool.size() > 1 and chosen == SquadronState.selected_ship_id:
 			chosen = str(p2_pool[1])
-		elif p2_pool.size() > 1 and not ShipCatalog.SHIPS.has(chosen):
+		if p2_pool.size() > 1 and not ShipCatalog.SHIPS.has(chosen):
 			chosen = str(p2_pool[1])
 		SquadronState.p2_ship_id = chosen
 		if save_if_changed:
@@ -1434,6 +1444,7 @@ func _start_hangar_launch(target_scene: String) -> void:
 	_launch_t = 0.0
 	_launch_target_scene = target_scene
 	_launch_start_yaw = _ship_pivot.rotation.y
+	_launch_start_fold_t = _hangar_fold_t
 	if _p1_badge != null:
 		_p1_badge.visible = false
 	if _p2_badge != null:
@@ -1510,9 +1521,12 @@ func _apply_launch_frame(t: float) -> void:
 			_hangar_fold_t = uf1
 			ShipCatalog.set_wing_fold_amount(_hangar_wing_pivots, uf1)
 		else:
+			var lf_u: float = clampf(t / 0.65, 0.0, 1.0)
+			var lf_e: float = lf_u * lf_u * lf_u * (lf_u * (lf_u * 6.0 - 15.0) + 10.0)
+			var f1: float = lerpf(_launch_start_fold_t, 1.0, lf_e)
 			_hangar_wings_folded = true
-			_hangar_fold_t = 1.0
-			ShipCatalog.set_wing_fold_amount(_hangar_wing_pivots, 1.0)
+			_hangar_fold_t = f1
+			ShipCatalog.set_wing_fold_amount(_hangar_wing_pivots, f1)
 	if _hangar_hero_node != null and is_instance_valid(_hangar_hero_node) and ShipCatalog.has_landing_gear(_hangar_hero_node):
 		ShipCatalog.set_landing_gear_state(_hangar_hero_node, 1.0 - clampf((t - 0.18) / 0.90, 0.0, 1.0))
 	if _hangar_vulture_anim != null and _hangar_hero_node != null:
@@ -1536,7 +1550,9 @@ func _apply_launch_frame(t: float) -> void:
 				var uf2: float = 1.0 - clampf((t - 1.15) / 1.00, 0.0, 1.0)
 				ShipCatalog.set_wing_fold_amount(_hangar_wing_pivots_p2, uf2)
 			else:
-				ShipCatalog.set_wing_fold_amount(_hangar_wing_pivots_p2, 1.0)
+				var lf2_u: float = clampf(t / 0.65, 0.0, 1.0)
+				var lf2_e: float = lf2_u * lf2_u * lf2_u * (lf2_u * (lf2_u * 6.0 - 15.0) + 10.0)
+				ShipCatalog.set_wing_fold_amount(_hangar_wing_pivots_p2, lerpf(_launch_start_fold_t, 1.0, lf2_e))
 		if _hangar_hero_p2 != null and is_instance_valid(_hangar_hero_p2) and ShipCatalog.has_landing_gear(_hangar_hero_p2):
 			ShipCatalog.set_landing_gear_state(_hangar_hero_p2, 1.0 - clampf((t - 0.18) / 0.90, 0.0, 1.0))
 		if _hangar_vulture_anim_p2 != null and _hangar_hero_p2 != null:
@@ -3713,10 +3729,33 @@ func _build_hangar_screen(is_mob_ui: bool) -> void:
 	)
 	util_vb.add_child(_hangar_all_ships_btn)
 
-	# Row 2: Optional Splitscreen P2 Ship Switcher + Controls Hint
+	# Row 2: Desktop 1-Click 2P Local Splitscreen Toggle + P2 Ship Switcher + Controls Hint
 	var sub_row := HBoxContainer.new()
 	sub_row.add_theme_constant_override("separation", 10)
 	sd_vb.add_child(sub_row)
+
+	_hangar_split_btn = Button.new()
+	_hangar_split_btn.name = "HangarSplitscreenBtn"
+	_hangar_split_btn.text = "2P SPLIT: OFF"
+	_hangar_split_btn.custom_minimum_size = Vector2(118, 24)
+	_hangar_split_btn.add_theme_font_size_override("font_size", 10)
+	_hangar_split_btn.focus_mode = Control.FOCUS_ALL
+	_hangar_split_btn.visible = not is_mob_ui and not SquadronState.is_mobile_platform()
+	SwUiTheme.style_button(_hangar_split_btn, false, false)
+	_hangar_split_btn.pressed.connect(func():
+		FlightAudio.play_sfx("ui_switch", -9.5)
+		SquadronState.splitscreen_enabled = not SquadronState.splitscreen_enabled
+		if SquadronState.splitscreen_enabled:
+			var p2_def: String = _validate_p2_ship_for_theater(false)
+			if SquadronState.splitscreen_mode != "versus" and SquadronState.selected_ship_id == "eta2_anakin" and _get_p2_ship_pool().has("eta2_obiwan"):
+				SquadronState.p2_ship_id = "eta2_obiwan"
+				p2_def = "eta2_obiwan"
+			_set_showcase_ship_p2(p2_def)
+		SquadronState.save_settings()
+		_refresh_hangar_layout()
+		_refresh_hangar_screen_ui()
+	)
+	sub_row.add_child(_hangar_split_btn)
 
 	_hangar_p2_row = HBoxContainer.new()
 	_hangar_p2_row.add_theme_constant_override("separation", 6)
@@ -3818,8 +3857,13 @@ func _refresh_hangar_screen_ui() -> void:
 		_hangar_all_ships_btn.visible = (_flow_mode == "explorer")
 		_hangar_all_ships_btn.text = ("ALL %d SHIPS" % ShipCatalog.SHIPS.size()) if _hangar_show_all_ships else "THEATER SHIPS"
 		SwUiTheme.style_button(_hangar_all_ships_btn, _hangar_show_all_ships, false)
+	if _hangar_split_btn != null:
+		var allow_split_btn: bool = (_flow_mode != "multiplayer") and (not SquadronState.is_mobile_platform()) and (not SquadronState.mobile_preview_enabled)
+		_hangar_split_btn.visible = allow_split_btn
+		_hangar_split_btn.text = "2P SPLIT: ON" if SquadronState.splitscreen_enabled else "2P SPLIT: OFF"
+		SwUiTheme.style_button(_hangar_split_btn, SquadronState.splitscreen_enabled, false)
 	if _hangar_p2_row != null:
-		_hangar_p2_row.visible = SquadronState.splitscreen_enabled
+		_hangar_p2_row.visible = SquadronState.splitscreen_enabled and (_flow_mode != "multiplayer")
 		if SquadronState.splitscreen_enabled and _hangar_p2_lbl != null:
 			_hangar_p2_lbl.text = "P2: %s" % _short_ship_label(SquadronState.p2_ship_id)
 
@@ -4491,6 +4535,14 @@ func _switch_tab(tab: String) -> void:
 		_:
 			_set_menu_screen("home")
 
+func _sync_selected_theater_by_id(tid: String) -> Dictionary:
+	var idx: int = ShipCatalog.get_theater_index(tid)
+	_selected_battle_idx = clampi(idx, 0, maxi(0, ShipCatalog.THEATERS.size() - 1))
+	var th: Dictionary = ShipCatalog.THEATERS[_selected_battle_idx]
+	SquadronState.selected_map_id = str(th["id"])
+	SquadronState.selected_era = str(th.get("era", "gcw"))
+	return th
+
 func _on_mp_welcome(info: Dictionary) -> void:
 	SquadronState.mp_rotating_mode = true
 	SquadronState.mp_online_match = true
@@ -4499,9 +4551,7 @@ func _on_mp_welcome(info: Dictionary) -> void:
 	if NetClient.is_valid_room_id(rid_w):
 		SquadronState.mp_room_id = rid_w
 	var mid: String = NetClient.normalize_map_id(str(info.get("mapId", SquadronState.selected_map_id)))
-	var th := ShipCatalog.get_theater(mid)
-	SquadronState.selected_map_id = str(th["id"])
-	SquadronState.selected_era = str(th["era"])
+	_sync_selected_theater_by_id(mid)
 	SquadronState.selected_faction = str(info.get("faction", SquadronState.selected_faction))
 	_start_hangar_launch("res://scenes/starfighter_battle.tscn")
 
@@ -4632,18 +4682,26 @@ func _build_galaxy_overlay() -> void:
 			pbtn.texture_normal = ResourceLoader.load(str(gp["card"])) as Texture2D
 		var pid: String = gp["id"]
 		var kind: String = gp["kind"]
+		pbtn.mouse_entered.connect(func():
+			if _galaxy_overlay != null and _galaxy_overlay.visible and not _launch_active:
+				pbtn.grab_focus()
+		)
 		pbtn.pressed.connect(func():
 			FlightAudio.play_sfx("hyperspace", -8.0)
 			FlightAudio.set_hangar_ambience(false)
 			SquadronState.explorer_mode = true
+			SquadronState.mp_online_match = false
+			SquadronState.mp_rotating_mode = false
 			if kind == "mission":
 				SquadronState.selected_mission_id = pid
+				_close_galaxy_map()
 				_start_hangar_launch("res://scenes/flight_mission.tscn")
 			else:
-				var th := ShipCatalog.get_theater(pid)
-				SquadronState.selected_map_id = pid
+				var th: Dictionary = _sync_selected_theater_by_id(pid)
 				if not ShipCatalog.SHIPS.has(SquadronState.selected_ship_id):
-					SquadronState.selected_ship_id = str(th["ship"])
+					_set_showcase_ship(str(th["ship"]))
+				_close_galaxy_map()
+				SquadronState.save_settings()
 				_start_hangar_launch("res://scenes/starfighter_battle.tscn")
 		)
 		frame.add_child(pbtn)

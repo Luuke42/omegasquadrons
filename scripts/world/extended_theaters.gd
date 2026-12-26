@@ -713,6 +713,8 @@ var _seismic_cd: float = 3.2
 var _lightning_cd: float = 1.4
 var _welding_lights: Array[OmniLight3D] = []
 var _welding_arcs: Array[Dictionary] = []
+var _fondor_core_arcs: Array[Dictionary] = []
+var _fondor_projectors_alive: int = 0
 var _exegol_bolts: Array[Node3D] = []
 var _exegol_light: OmniLight3D = null
 var _exegol_core_mat: ShaderMaterial = null
@@ -1616,7 +1618,7 @@ func build_theater(
 		"lucrehulk_dock":
 			_build_lucrehulk_dock(battle_root, vfx, radar_contacts, enemy_units, extra_subs, perch_ctrl)
 		"fondor":
-			_build_fondor(battle_root, vfx)
+			_build_fondor(battle_root, vfx, radar_contacts, enemy_units, extra_subs)
 		"star_forge":
 			_build_star_forge(battle_root, vfx, radar_contacts, enemy_units, extra_subs)
 		"geonosis_rings":
@@ -1687,21 +1689,30 @@ func _build_lucrehulk_dock(
 	vfx.spawn_explosion(Vector3(-420.0, 260.0, -1180.0), 5.2, Color(1.0, 0.56, 0.14))
 	vfx.spawn_explosion(Vector3(490.0, 185.0, -1090.0), 4.8, Color(1.0, 0.48, 0.12))
 
-func _build_fondor(root: Node3D, vfx: SpaceVFX) -> void:
+func _build_fondor(
+	root: Node3D,
+	vfx: SpaceVFX,
+	radar_contacts: Array = [],
+	enemy_units: Array[Node3D] = [],
+	extra_subs: Array = []
+) -> void:
 	var dock := Node3D.new()
 	dock.name = "FondorDrydockRoot"
-	dock.position = Vector3(0.0, 130.0, -680.0)
-	dock.rotation_degrees = Vector3(0.0, -24.0, 0.0)
+	dock.position = Vector3(-110.0, 58.0, -1560.0)
+	dock.rotation_degrees = Vector3(0.0, 14.0, 0.0)
 	root.add_child(dock)
 
-	# Sculpted AAA Battlefront II Fondor Imperial Orbital Drydock (1:1 meters, 960m long, clear bay |X|<210.4, |Y|<140.7)
+	# Sculpted AAA Battlefront II (2017) Fondor Orbital Ring Shipyard Drydock (1:1 meters, ~2280m span)
+	# Hero Pier Arm #0 extends along local +Z (Z=416..1136) with 100% open 700m fly-through tunnel!
 	_welding_lights.clear()
 	_welding_arcs.clear()
+	_fondor_core_arcs.clear()
+	_fondor_projectors_alive = 0
 	var drydock := _instantiate_exact_glb("res://assets/env/fondor_drydock.glb")
 	if drydock != null:
 		drydock.name = "FondorDrydockMesh"
 		drydock.scale = Vector3.ONE
-		# Boost built-in drydock work-lamp & bridge gallery glow fixtures
+		# Calibrate Frostbite-style HDR emissive fixtures across tunnel LEDs, cyan ring bays & terrace windows
 		var fd_stack: Array[Node] = [drydock]
 		while not fd_stack.is_empty():
 			var f_cur: Node = fd_stack.pop_back()
@@ -1713,54 +1724,131 @@ func _build_fondor(root: Node3D, vfx: SpaceVFX) -> void:
 						if fmat is StandardMaterial3D:
 							var fstd: StandardMaterial3D = fmat as StandardMaterial3D
 							var fnm: String = fstd.resource_name.to_lower()
-							if "worklamp" in fnm or "bridgegallery" in fnm:
-								var fdup: StandardMaterial3D = fstd.duplicate() as StandardMaterial3D
+							if "tunnelled" in fnm:
+								var fdup := fstd.duplicate() as StandardMaterial3D
 								fdup.emission_enabled = true
-								fdup.emission = Color(1.0, 0.64, 0.22) if ("worklamp" in fnm) else Color(1.0, 0.82, 0.46)
-								fdup.emission_energy_multiplier = maxf(fdup.emission_energy_multiplier * 1.45, 3.8)
+								fdup.emission = Color(0.84, 0.96, 1.0)
+								fdup.emission_energy_multiplier = 3.2
+								fmi.set_surface_override_material(s, fdup)
+							elif "hangarglow" in fnm:
+								var fdup := fstd.duplicate() as StandardMaterial3D
+								fdup.emission_enabled = true
+								fdup.emission = Color(0.42, 0.86, 1.0)
+								fdup.emission_energy_multiplier = 2.6
+								fmi.set_surface_override_material(s, fdup)
+							elif "warmwindow" in fnm or "worklamp" in fnm or "bridgegallery" in fnm:
+								var fdup := fstd.duplicate() as StandardMaterial3D
+								fdup.emission_enabled = true
+								fdup.emission = Color(1.0, 0.76, 0.36)
+								fdup.emission_energy_multiplier = 2.4
+								fmi.set_surface_override_material(s, fdup)
+							elif "statusred" in fnm:
+								var fdup := fstd.duplicate() as StandardMaterial3D
+								fdup.emission_enabled = true
+								fdup.emission = Color(1.0, 0.20, 0.14)
+								fdup.emission_energy_multiplier = 3.4
+								fmi.set_surface_override_material(s, fdup)
+							elif "reactorcyan" in fnm:
+								var fdup := fstd.duplicate() as StandardMaterial3D
+								fdup.emission_enabled = true
+								fdup.emission = Color(0.24, 0.86, 1.0)
+								fdup.emission_energy_multiplier = 5.4
+								fmi.set_surface_override_material(s, fdup)
+							elif "durasteelhull" in fnm:
+								var fdup := fstd.duplicate() as StandardMaterial3D
+								fdup.emission_energy_multiplier = maxf(fdup.emission_energy_multiplier, 1.8)
 								fmi.set_surface_override_material(s, fdup)
 			for fch in f_cur.get_children():
 				fd_stack.append(fch)
 		dock.add_child(drydock)
 
-	for sx in [-1.0, 1.0]:
-		var xf := float(sx)
-		# Docked cargo pod rows flanking outer shipyard gantry walls (clears |X| <= 281 hull)
-		for pi in range(3):
-			var gp := "res://assets/og/container_a.glb" if pi % 2 == 0 else "res://assets/og/container_i.glb"
-			if ResourceLoader.exists(gp):
-				var cpod := ShipCatalog.instantiate_glb(gp, 38.0, 90.0 * xf, false)
-				cpod.position = Vector3(xf * 308.0, -112.0, -260.0 + float(pi) * 260.0)
-				CinemaFX._disable_shadow_recursive(cpod)
-				dock.add_child(cpod)
+	# 1. Docked Imperial Star Destroyer #0 clamped snugly in Berth #0 right beside Hero Pier Arm #0!
+	#    Starboard terraced wedge flank runs parallel to Pier #0 (-X = -84m) at X = -152m (ZERO clipping!)
+	#    and fills BOTH giant panoramic tunnel viewing windows vertically (matching BF2 uploaded_media_1 & 2)!
+	if ResourceLoader.exists("res://assets/fotg/isd.glb"):
+		var isd_dock := ShipCatalog.instantiate_glb("res://assets/fotg/isd.glb", 840.0, 164.0)
+		isd_dock.name = "FondorDockedISD0"
+		isd_dock.position = Vector3(-258.0, 18.0, 842.0)
+		if CinemaFX.is_mobile_gfx():
+			CinemaFX._disable_shadow_recursive(isd_dock)
+		dock.add_child(isd_dock)
 
-	# 8 warm amber-orange industrial work-light strips tucked cleanly along inner drydock frame ribs
-	var work_housing_mat: StandardMaterial3D = _make_pbr_mat(Color(0.20, 0.22, 0.26), 0.72, 0.42)
-	var work_strip_mat := StandardMaterial3D.new()
-	work_strip_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	work_strip_mat.albedo_color = Color(1.0, 0.74, 0.34)
-	work_strip_mat.emission_enabled = true
-	work_strip_mat.emission = Color(1.0, 0.56, 0.16)
-	work_strip_mat.emission_energy_multiplier = 3.8
-	for wi in range(4):
-		var wz: float = -315.0 + float(wi) * 210.0
-		var wy: float = 82.0 if (wi % 2 == 0) else -68.0
-		for sx_w in [-1.0, 1.0]:
-			var sxf: float = float(sx_w)
-			var wpos := Vector3(sxf * 204.0, wy, wz)
-			_make_box(dock, Vector3(3.6, 5.2, 54.0), wpos + Vector3(sxf * 1.4, 0.0, 0.0), work_housing_mat)
-			_make_box(dock, Vector3(1.6, 2.6, 48.0), wpos, work_strip_mat)
-			if wi == 1 or wi == 2:
-				var al := OmniLight3D.new()
-				al.light_color = Color(1.0, 0.60, 0.18)
-				al.light_energy = 11.5
-				al.omni_range = 310.0
-				al.light_volumetric_fog_energy = 0.0
-				al.shadow_enabled = false
-				al.position = wpos + Vector3(-sxf * 26.0, 0.0, 0.0)
-				dock.add_child(al)
+		# Second Docked / Departing ISD at Pier #2 (240 deg berth, echoing BF2 orbital overview!)
+		var berth2_ang := deg_to_rad(240.0)
+		var isd_dock2 := ShipCatalog.instantiate_glb("res://assets/fotg/isd.glb", 820.0, 164.0 + 240.0)
+		isd_dock2.name = "FondorDockedISD1"
+		var b2_loc := Vector3(-278.0, 18.0, 935.0)
+		isd_dock2.position = Vector3(
+			b2_loc.x * cos(berth2_ang) + b2_loc.z * sin(berth2_ang),
+			b2_loc.y,
+			-b2_loc.x * sin(berth2_ang) + b2_loc.z * cos(berth2_ang)
+		)
+		CinemaFX._disable_shadow_recursive(isd_dock2)
+		dock.add_child(isd_dock2)
 
-	# 6 pulsing blue-white industrial welding-arc spark glows along drydock gantry ribs
+	# 2. Crisp Battlefront II Interior Tunnel Lighting (zero volumetric fog blowout!)
+	#    Cool cyan-white LED fill + warm copper bounce lighting up overhead pipes, ribs & power cores!
+	var tunnel_light_specs: Array = [
+		[Vector3(0.0, 6.0, 1080.0), Color(0.84, 0.94, 1.0), 14.0, 195.0],
+		[Vector3(-8.0, 8.0, 915.0), Color(0.56, 0.86, 1.0), 16.0, 210.0],
+		[Vector3(14.0, -4.0, 815.0), Color(1.0, 0.68, 0.36), 11.0, 175.0],
+		[Vector3(-8.0, 8.0, 680.0), Color(0.56, 0.86, 1.0), 16.0, 210.0],
+		[Vector3(12.0, -4.0, 560.0), Color(1.0, 0.70, 0.38), 11.0, 175.0],
+		[Vector3(0.0, 8.0, 445.0), Color(0.84, 0.94, 1.0), 14.0, 215.0],
+		# Cool cyan inner orbital ring aperture radiance + subtle warm ISD flank illumination outside windows
+		[Vector3(0.0, 18.0, 0.0), Color(0.42, 0.84, 1.0), 22.0, 420.0],
+		[Vector3(-125.0, 22.0, 780.0), Color(0.76, 0.88, 1.0), 16.0, 320.0],
+	]
+	for tls in tunnel_light_specs:
+		var tl := OmniLight3D.new()
+		tl.light_color = tls[1] as Color
+		tl.light_energy = float(tls[2])
+		tl.omni_range = float(tls[3])
+		tl.light_volumetric_fog_energy = 0.0
+		tl.shadow_enabled = false
+		tl.position = tls[0] as Vector3
+		dock.add_child(tl)
+
+	# 3. Crackling Blue Electrical Plasma Arcs on Tunnel Power Core Nodes (BF2 uploaded_media_2!)
+	#    Strictly mounted high in ceiling bay (Y >= +19.5m) & named with "Lightning" so zero collision!
+	var arc_sh := Shader.new()
+	arc_sh.code = FORCE_BOLT_SHADER
+	var arc_core_mat := ShaderMaterial.new()
+	arc_core_mat.shader = arc_sh
+	arc_core_mat.set_shader_parameter("core_col", Color(0.95, 0.99, 1.0))
+	arc_core_mat.set_shader_parameter("bolt_col", Color(0.28, 0.78, 1.0))
+	arc_core_mat.set_shader_parameter("violet_col", Color(0.36, 0.56, 1.0))
+	arc_core_mat.set_shader_parameter("is_core", 1.0)
+	arc_core_mat.set_shader_parameter("intensity", 4.6)
+	var arc_glow_mat := ShaderMaterial.new()
+	arc_glow_mat.shader = arc_sh
+	arc_glow_mat.set_shader_parameter("core_col", Color(0.76, 0.94, 1.0))
+	arc_glow_mat.set_shader_parameter("bolt_col", Color(0.22, 0.72, 1.0))
+	arc_glow_mat.set_shader_parameter("violet_col", Color(0.32, 0.50, 1.0))
+	arc_glow_mat.set_shader_parameter("is_core", 0.0)
+	arc_glow_mat.set_shader_parameter("intensity", 2.0)
+
+	var core_arc_specs: Array = [
+		[Vector3(-9.5, 23.0, 680.0), Vector3(0.0, 0.0, 90.0), 12.0],
+		[Vector3(9.5, 23.0, 680.0), Vector3(0.0, 0.0, -90.0), 12.0],
+		[Vector3(-9.5, 23.0, 915.0), Vector3(0.0, 0.0, 90.0), 12.0],
+		[Vector3(9.5, 23.0, 915.0), Vector3(0.0, 0.0, -90.0), 12.0],
+	]
+	for cai in range(core_arc_specs.size()):
+		var cas: Array = core_arc_specs[cai]
+		var bolt_n: Node3D = _build_jagged_force_bolt(4100 + cai * 29, float(cas[2]), arc_core_mat, arc_glow_mat)
+		bolt_n.name = "FondorCoreLightningBolt_%d" % cai
+		bolt_n.position = cas[0] as Vector3
+		bolt_n.rotation_degrees = cas[1] as Vector3
+		bolt_n.scale = Vector3(0.14, 1.0, 0.14)
+		dock.add_child(bolt_n)
+		_fondor_core_arcs.append({
+			"node": bolt_n,
+			"phase": float(cai) * 1.67 + 0.3,
+			"freq": 13.0 + float(cai) * 3.8,
+		})
+
+	# 4. 6 Pulsing Blue-White Industrial Welding Arcs along Crimson Clamps locking Docked ISD #0!
 	var weld_sh := Shader.new()
 	weld_sh.code = WELD_FLARE_SHADER
 	var spark_mat := StandardMaterial3D.new()
@@ -1768,19 +1856,19 @@ func _build_fondor(root: Node3D, vfx: SpaceVFX) -> void:
 	spark_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	spark_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	spark_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-	spark_mat.albedo_color = Color(1.0, 0.82, 0.42, 0.88)
+	spark_mat.albedo_color = Color(1.0, 0.84, 0.44, 0.90)
 	spark_mat.emission_enabled = true
 	spark_mat.emission = Color(1.0, 0.68, 0.24)
 	spark_mat.emission_energy_multiplier = 5.4
 	var weld_rng := RandomNumberGenerator.new()
 	weld_rng.seed = 4077
 	var weld_specs: Array = [
-		Vector3(-192.0, 56.0, -252.0),
-		Vector3(192.0, 44.0, -84.0),
-		Vector3(-192.0, -48.0, 84.0),
-		Vector3(192.0, -52.0, 252.0),
-		Vector3(-188.0, 32.0, 268.0),
-		Vector3(188.0, 62.0, -268.0),
+		Vector3(-156.0, 48.0, 565.0),
+		Vector3(-192.0, 46.0, 705.0),
+		Vector3(-254.0, 48.0, 615.0),
+		Vector3(-158.0, -34.0, 585.0),
+		Vector3(-134.0, 26.0, 825.0),
+		Vector3(-136.0, -14.0, 965.0),
 	]
 	for w_idx in range(weld_specs.size()):
 		var wp: Vector3 = weld_specs[w_idx] as Vector3
@@ -1790,32 +1878,31 @@ func _build_fondor(root: Node3D, vfx: SpaceVFX) -> void:
 		wmat.set_shader_parameter("warm_col", Color(1.0, 0.66, 0.22))
 		wmat.set_shader_parameter("intensity", 1.15)
 		var fquad := QuadMesh.new()
-		fquad.size = Vector2(26.0, 26.0)
+		fquad.size = Vector2(28.0, 28.0)
 		var fmi := MeshInstance3D.new()
-		fmi.name = "FondorWeldArc_%d" % w_idx
+		fmi.name = "FondorWeldFlare_%d" % w_idx
 		fmi.mesh = fquad
 		fmi.material_override = wmat
 		fmi.position = wp
 		fmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		dock.add_child(fmi)
 
-		# Radiating welding spark needle cluster (1 MultiMesh per arc)
 		var sp_mm := MultiMesh.new()
 		sp_mm.transform_format = MultiMesh.TRANSFORM_3D
 		var sp_bm := BoxMesh.new()
-		sp_bm.size = Vector3(0.32, 0.32, 7.5)
+		sp_bm.size = Vector3(0.32, 0.32, 8.2)
 		sp_mm.mesh = sp_bm
 		sp_mm.instance_count = 8
-		var inward_x: float = -signf(wp.x)
 		for si in range(8):
 			var sdir := Vector3(
-				inward_x * weld_rng.randf_range(0.35, 1.0),
-				weld_rng.randf_range(-0.85, 0.65),
-				weld_rng.randf_range(-0.75, 0.75)
+				weld_rng.randf_range(-0.9, 0.9),
+				weld_rng.randf_range(-0.9, 0.7),
+				weld_rng.randf_range(-0.8, 0.8)
 			).normalized()
 			var sb := Basis().looking_at(sdir, Vector3.UP)
-			sp_mm.set_instance_transform(si, Transform3D(sb, sdir * weld_rng.randf_range(4.0, 14.0)))
+			sp_mm.set_instance_transform(si, Transform3D(sb, sdir * weld_rng.randf_range(4.0, 15.0)))
 		var sp_mmi := MultiMeshInstance3D.new()
+		sp_mmi.name = "FondorWeldSpark_%d" % w_idx
 		sp_mmi.multimesh = sp_mm
 		sp_mmi.material_override = spark_mat
 		sp_mmi.position = wp
@@ -1824,11 +1911,11 @@ func _build_fondor(root: Node3D, vfx: SpaceVFX) -> void:
 
 		var wl := OmniLight3D.new()
 		wl.light_color = Color(0.84, 0.92, 1.0) if (w_idx % 2 == 0) else Color(1.0, 0.70, 0.28)
-		wl.light_energy = 10.0
-		wl.omni_range = 260.0
+		wl.light_energy = 11.0
+		wl.omni_range = 280.0
 		wl.light_volumetric_fog_energy = 0.0
 		wl.shadow_enabled = false
-		wl.position = wp + Vector3(inward_x * 24.0, 0.0, 0.0)
+		wl.position = wp + Vector3(0.0, -8.0, 0.0)
 		dock.add_child(wl)
 		_welding_lights.append(wl)
 		_welding_arcs.append({
@@ -1839,40 +1926,65 @@ func _build_fondor(root: Node3D, vfx: SpaceVFX) -> void:
 			"freq": 15.0 + float(w_idx) * 4.7,
 		})
 
-	var isd_dock := ShipCatalog.instantiate_glb("res://assets/fotg/isd.glb", 780.0, 180.0)
-	isd_dock.position = Vector3(0.0, -10.0, 0.0)
-	if CinemaFX.is_mobile_gfx():
-		CinemaFX._disable_shadow_recursive(isd_dock)
-	dock.add_child(isd_dock)
+	# 5. Bake Exact Concave Trimesh Colliders around Ring, Piers, Clamps & Docked ISDs
+	#    (Hero Pier Arm #0's 700m Fly-Through Tunnel Bore & Crater Ramp remain 100% OPEN & COLLISION-FREE!)
 	CollisionBaker.attach_mesh_colliders(dock, 2, false, 2.5)
 
-	for st in [
-		["res://assets/og/golan1.glb", 260.0, Vector3(-620.0, 210.0, -520.0), 32.0],
-		["res://assets/og/golan2.glb", 320.0, Vector3(640.0, 160.0, -860.0), -44.0],
-		["res://assets/og/golan3.glb", 360.0, Vector3(-480.0, -80.0, -1240.0), 18.0],
-		["res://assets/env/raider_corvette_aaa.glb", 185.0, Vector3(380.0, 90.0, -280.0), -138.0],
-	]:
-		if ResourceLoader.exists(str(st[0])):
-			var sn := ShipCatalog.instantiate_glb(str(st[0]), float(st[1]), float(st[3]))
-			sn.position = st[2]
-			CinemaFX._disable_shadow_recursive(sn)
-			root.add_child(sn)
-			CollisionBaker.attach_mesh_colliders(sn, 2, false, 2.5)
+	# 6. 3 Destructible BF2 Starfighter Assault Shield Projectors mounted atop Drydock Clamps & Hero Pier!
+	var proj_glb := "res://assets/env/imperial_void_shield_gen_aaa.glb"
+	var proj_specs: Array = [
+		["FondorShieldProjAlpha", "SHIELD PROJECTOR ALPHA", Vector3(-168.0, 72.0, 442.0)],
+		["FondorShieldProjBeta", "SHIELD PROJECTOR BETA", Vector3(0.0, 68.0, 780.0)],
+		["FondorShieldProjGamma", "SHIELD PROJECTOR GAMMA", Vector3(172.0, 72.0, 434.0)],
+	]
+	for ps in proj_specs:
+		var sp_node := ReactorCoreTarget.new()
+		sp_node.name = str(ps[0])
+		dock.add_child(sp_node)
+		sp_node.position = ps[2] as Vector3
+		sp_node.setup_shield_gen(str(ps[1]), "empire", 280.0, 24.0, vfx, proj_glb)
+		_fondor_projectors_alive += 1
+		sp_node.core_destroyed.connect(func(p_name: String, wp: Vector3):
+			_fondor_projectors_alive = maxi(0, _fondor_projectors_alive - 1)
+			objective_ticket_delta.emit("empire", 20)
+			if _fondor_projectors_alive == 0:
+				reactor_destroyed_notice.emit("ALL SHIELD PROJECTORS DESTROYED - IMPERIAL DRYDOCK EXPOSED!", Color(0.32, 1.0, 0.62))
+			else:
+				reactor_destroyed_notice.emit("%s DESTROYED (%d REMAINING)" % [p_name, _fondor_projectors_alive], Color(0.32, 0.88, 1.0))
+			if vfx != null:
+				vfx.spawn_explosion(wp, 8.2, Color(0.34, 0.88, 1.0), true)
+		)
+		enemy_units.append(sp_node)
+		extra_subs.append(sp_node)
+		radar_contacts.append({"node": sp_node, "team": "capital"})
+
+	# 7. Battlefront II Orbital Fleet Staging around the Ring Aperture & Clamp Berths!
+	#    - Mon Calamari Cruiser dramatically sweeping high over the central ring aperture (uploaded_media_7!)
+	#    - Imperial Arquitens Light Cruiser, Raider Corvette & Gozanti patrolling the clamp berths (uploaded_media_6 & 10!)
+	var escort_specs: Array = [
+		["res://assets/env/mc80_liberty_aaa.glb", 540.0, Vector3(-42.0, 178.0, -28.0), 124.0, true],
+		["res://assets/fotg/arquitens.glb", 265.0, Vector3(455.0, 108.0, 910.0), -142.0, true],
+		["res://assets/env/raider_corvette_aaa.glb", 195.0, Vector3(310.0, -76.0, 620.0), -118.0, true],
+		["res://assets/fotg/gozanti.glb", 92.0, Vector3(-465.0, 152.0, 560.0), 48.0, true],
+		["res://assets/fotg/cr90.glb", 195.0, Vector3(-520.0, 235.0, 180.0), 154.0, true],
+	]
+	for es in escort_specs:
+		var egp: String = str(es[0])
+		if ResourceLoader.exists(egp):
+			var en := ShipCatalog.instantiate_glb(egp, float(es[1]), float(es[3]))
+			en.position = es[2] as Vector3
+			CinemaFX._disable_shadow_recursive(en)
+			dock.add_child(en)
+			if bool(es[4]):
+				CollisionBaker.attach_mesh_colliders(en, 2, false, 2.5)
+
+	# Distant Orbital Defense Armada silhouettes framing Fondor deep-space horizon
 	_spawn_distant_skybox_fleet(root, "FondorFleet", [
-		["res://assets/fotg/isd.glb", 1520.0, Vector3(-1980.0, 540.0, -3250.0), Vector3(4.0, 30.0, -4.0)],
-		["res://assets/fotg/isd.glb", 1640.0, Vector3(2120.0, 620.0, -3780.0), Vector3(3.0, -36.0, 5.0)],
-		["res://assets/fotg/isd.glb", 1280.0, Vector3(180.0, 840.0, -4180.0), Vector3(2.0, -18.0, -3.0)],
-	], Color(0.24, 0.22, 0.28), 0.46, 0.44, 0.66)
-	root.add_child(CinemaFX.build_volumetric_billow_plumes(
-		[Vector3(-140.0, 125.0, -460.0), Vector3(150.0, 95.0, -760.0)],
-		[220.0, 240.0],
-		[28.0, 32.0],
-		Color(0.22, 0.24, 0.30),
-		Color(1.0, 0.62, 0.24),
-		Vector3(0.4, 0.2, 0.8),
-		4088
-	))
-	vfx.spawn_explosion(Vector3(165.0, 185.0, -520.0), 4.6, Color(1.0, 0.56, 0.14))
+		["res://assets/fotg/isd.glb", 1520.0, Vector3(-2450.0, 580.0, -3750.0), Vector3(4.0, 30.0, -4.0)],
+		["res://assets/fotg/isd.glb", 1640.0, Vector3(2480.0, 640.0, -4120.0), Vector3(3.0, -36.0, 5.0)],
+		["res://assets/fotg/arquitens.glb", 620.0, Vector3(-1180.0, 620.0, -3280.0), Vector3(2.0, 22.0, -3.0)],
+	], Color(0.22, 0.24, 0.34), 0.48, 0.44, 0.66)
+	vfx.spawn_explosion(dock.global_transform * Vector3(-390.0, 215.0, 420.0), 4.6, Color(1.0, 0.56, 0.14))
 
 func _build_star_forge(root: Node3D, vfx: SpaceVFX, radar_contacts: Array, enemy_units: Array[Node3D], extra_subs: Array) -> void:
 	var star_pos := Vector3(0.0, -760.0, -1580.0)
@@ -3291,6 +3403,16 @@ func update_effects(delta: float, vfx: SpaceVFX, lens_fx: CockpitLensFX, player:
 			for s_i in [-1.0, 1.0]:
 				var loc_e := Vector3(sin(ar) * 475.0 * float(s_i), randf_range(-38.0, -4.0), cos(ar) * 475.0)
 				vfx.spawn_explosion(_lucrehulk_root.global_transform * loc_e, 7.2, Color(1.0, 0.54, 0.14), true)
+	if not _fondor_core_arcs.is_empty():
+		for fa_any in _fondor_core_arcs:
+			var fa: Dictionary = fa_any as Dictionary
+			var fn: Node3D = fa.get("node") as Node3D
+			if fn != null and is_instance_valid(fn):
+				var fph: float = float(fa.get("phase", 0.0))
+				var ffq: float = float(fa.get("freq", 14.0))
+				var flk: float = sin(_anim_t * ffq + fph) * 0.5 + sin(_anim_t * 3.2 + fph * 2.3) * 0.5
+				fn.visible = (flk > -0.18)
+				fn.rotation_degrees.y = fmod(_anim_t * 210.0 + fph * 95.0, 360.0)
 	if not _welding_arcs.is_empty():
 		for wa_any in _welding_arcs:
 			var wa: Dictionary = wa_any as Dictionary
