@@ -1423,7 +1423,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 
 	# 17. v0.10.0 / v0.11.0 / v0.17.0 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.25.17\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.25.18\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -3054,7 +3054,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	if upd30 != null and upd30.get_script() is GDScript:
 		upd_fb30 = str((upd30.get_script() as GDScript).get_script_constant_map().get("FALLBACK_VERSION", ""))
 	var th30: Array = cat.get("THEATERS")
-	if str(st.get("app_version")) != "0.25.17" or upd_fb30 != "0.25.17" or all_ships.size() != 87 or th30.size() != 28 or ost_count != 15:
+	if str(st.get("app_version")) != "0.25.18" or upd_fb30 != "0.25.18" or all_ships.size() != 87 or th30.size() != 28 or ost_count != 15:
 		push_error("SELFTEST: v0190 release integrity mismatch (app_ver=%s upd_fb=%s ships=%d theaters=%d classical=%d)" % [
 			str(st.get("app_version")), upd_fb30, all_ships.size(), th30.size(), ost_count
 		])
@@ -8043,13 +8043,61 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		bl_inst84.queue_free()
 		await process_frame
 
+	# 85. v0.25.18: THIRD_PARTY_LICENSES.md Compliance + Drift-Safe Blaster Velocity Inheritance, Quadratic Lead Solver & Weapon-Class Speed Tiering
+	var lic_txt85: String = FileAccess.get_file_as_string("res://THIRD_PARTY_LICENSES.md")
+	var rd_txt85: String = FileAccess.get_file_as_string("res://README.md")
+	for req_l85 in ["The Walt Disney Company", "Lucasfilm Ltd. LLC", "Electronic Arts", "CC BY 4.0", "CC BY-NC-SA 4.0", "Quiznos323", "sketchfab.com/3d-models/", "GNU AGPL-3.0", "github.com/Luuke42/omegasquadrons/issues"]:
+		if not (req_l85 in lic_txt85):
+			push_error("SELFTEST: v02518 THIRD_PARTY_LICENSES.md missing required token: %s" % req_l85)
+			ok = false
+	if not ("THIRD_PARTY_LICENSES.md" in rd_txt85) or not ("Lucasfilm Ltd. LLC" in rd_txt85):
+		push_error("SELFTEST: v02518 README.md missing THIRD_PARTY_LICENSES.md or Lucasfilm disclaimer")
+		ok = false
+	var spd_aw85: float = float(cat.call("get_ship_bolt_speed", "awing"))
+	var spd_xw85: float = float(cat.call("get_ship_bolt_speed", "xwing"))
+	var spd_arc85: float = float(cat.call("get_ship_bolt_speed", "arc170"))
+	var spd_yw85: float = float(cat.call("get_ship_bolt_speed", "ywing"))
+	var spd_fal85: float = float(cat.call("get_ship_bolt_speed", "falcon"))
+	if absf(spd_aw85 - 1020.0) > 0.1 or absf(spd_xw85 - 940.0) > 0.1 or absf(spd_arc85 - 900.0) > 0.1 or absf(spd_yw85 - 860.0) > 0.1 or absf(spd_fal85 - 860.0) > 0.1:
+		push_error("SELFTEST: v02518 weapon-class bolt speeds mismatch (aw=%.1f xw=%.1f arc=%.1f yw=%.1f fal=%.1f)" % [spd_aw85, spd_xw85, spd_arc85, spd_yw85, spd_fal85])
+		ok = false
+	var t_stat85: float = float(cat.call("solve_intercept_time", Vector3(0.0, 0.0, -940.0), Vector3.ZERO, 940.0, 1.60))
+	var t_rec85: float = float(cat.call("solve_intercept_time", Vector3(0.0, 0.0, -800.0), Vector3(0.0, 0.0, -200.0), 1000.0, 1.60))
+	var t_app85: float = float(cat.call("solve_intercept_time", Vector3(0.0, 0.0, -1200.0), Vector3(0.0, 0.0, 200.0), 1000.0, 1.60))
+	var t_crs85: float = float(cat.call("solve_intercept_time", Vector3(0.0, 0.0, -800.0), Vector3(200.0, 0.0, 0.0), 1000.0, 1.60))
+	var crs_err85: float = absf((Vector3(0.0, 0.0, -800.0) + Vector3(200.0, 0.0, 0.0) * t_crs85).length() - 1000.0 * t_crs85)
+	if absf(t_stat85 - 1.0) > 0.002 or absf(t_rec85 - 1.0) > 0.002 or absf(t_app85 - 1.0) > 0.002 or crs_err85 > 0.15:
+		push_error("SELFTEST: v02518 solve_intercept_time inaccurate (stat=%.4f rec=%.4f app=%.4f crs_err=%.3f)" % [t_stat85, t_rec85, t_app85, crs_err85])
+		ok = false
+	var pl_cls85 = load("res://scripts/flight/player_starfighter.gd")
+	var pl_chk85: Node3D = pl_cls85.new() as Node3D
+	root.add_child(pl_chk85)
+	pl_chk85.set("ship_id", "awing")
+	pl_chk85.set("velocity_world", Vector3(0.0, 0.0, -260.0))
+	var eff_fwd85: float = float(pl_chk85.call("get_effective_bolt_speed", Vector3(0.0, 0.0, -1.0)))
+	pl_chk85.set("velocity_world", Vector3(260.0, 0.0, 0.0))
+	var eff_drift85: float = float(pl_chk85.call("get_effective_bolt_speed", Vector3(0.0, 0.0, -1.0)))
+	pl_chk85.set("velocity_world", Vector3(0.0, 0.0, 180.0))
+	var eff_back85: float = float(pl_chk85.call("get_effective_bolt_speed", Vector3(0.0, 0.0, -1.0)))
+	pl_chk85.free()
+	if absf(eff_fwd85 - 1241.0) > 0.5 or absf(eff_drift85 - 1020.0) > 0.5 or absf(eff_back85 - 1020.0) > 0.5:
+		push_error("SELFTEST: v02518 drift-safe bolt velocity inheritance mismatch (fwd=%.1f drift=%.1f back=%.1f)" % [eff_fwd85, eff_drift85, eff_back85])
+		ok = false
+	var sb_src85: String = FileAccess.get_file_as_string("res://scenes/starfighter_battle.gd")
+	var fm_src85: String = FileAccess.get_file_as_string("res://scenes/flight_mission.gd")
+	var cap_src85: String = FileAccess.get_file_as_string("res://scripts/flight/capital_ship.gd")
+	var ds_src85: String = FileAccess.get_file_as_string("res://scripts/flight/ds_turbolaser_tower.gd")
+	if ("680.0 + speed * 0.45" in ps_src84) or ("best_d / 640.0" in ps_src84) or ("pl.get_lead_point(880.0)" in sb_src85) or ("pl.get_lead_point(880.0)" in fm_src85) or not ("580.0" in cap_src85) or not ("600.0" in ds_src85) or not ("spd_len_mul" in vfx_src84):
+		push_error("SELFTEST: v02518 stale lead speeds, turbolaser speeds, or spd_len_mul contract failed")
+		ok = false
+
 	st.set("selected_map_id", prev_map83)
 	st.set("selected_ship_id", prev_ship83)
 	st.set("selected_era", prev_era83)
 	st.set("selected_faction", prev_fac83)
 	st.set("arriving_from_hyperspace", prev_hyp83)
 
-	print("SELFTEST_STATUS: ok=%s (84/84, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=28, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, v0234FiresprayLiveriesAtAt20DegSideGunsExegolAllEraHDTheaterCards, v0235FourAAACockpitsDelta7FiresprayUWingArc170, v0236DynamicBlasterBoltIllumination, v0237HangarLaunchFadeToBlack, v0237SmoothHitReaction, v0240AllMapsAndAsteroidsGeonosisAAA, v0241Cloudflare2ServerMPAndILMOrbitalKit, v0242AAAPorvidenceAndCisMissileFrigate, v0243N1SnowspeederCockpitsBuzzDroidsAndCinematicAI, v0244Eta2PitchExteriorBuzzAndIonDisable, v0245SpaceVacuumLightingAndDeathStarTrench, v0247PerWorldStarWars3DFilmLUTs, v0248CloudCarAAAExteriorAndKennerNativeCockpit, v0249EraFactionStarWarsCockpitUIAndXHighCloudCar, v0250BiggerBuzzDroidsDarkEta2AndCockpitShadows, v0251AsymmetricCockpitLaserOrigins, v0252CockpitGlassReflectionsScratchesAndDamage, v0253GhostAAACockpitAndNativeHUD, v0254FourXHighCockpitsPbrAndRealExteriorShells, v0255BWingAndGauntletXHighCockpits, v0256BidirectionalPlanetSpaceTransition, v0257Z95HeadhunterXHighCockpit, v0257DeathStarSeamlessMoonScale, v0258ElevenPointXHighWave, v0259GamepadRemapAndDpadLook, v02511SquadronsL3BoostDriftAnd23Abilities, v02512SquadronsPowerManagement, v02513EndorDs2StraightSuperlaser, v02514MobileRogue3DSeismicVacuumFalconMuzzleAtollonIsdWingmanFormation, v02515SlimLasersAtAtGroundPursuerMissTwinMissileSpinNarkina5SintaGlacierWowPassScarifRamGroundSketchfabFleetPloKoonRazorCrestGeonosisOutro, v02516ScarifSurfaceAndRamAAAFilmSpeedWalkersGreyAtAtCannonsRealMeshJakkuMandaloreDestructibleCity, v02517All87AndGroundMuzzlesAll28OutrosFilmRefLasers2sLegalIntro, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	print("SELFTEST_STATUS: ok=%s (85/85, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=28, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, v0234FiresprayLiveriesAtAt20DegSideGunsExegolAllEraHDTheaterCards, v0235FourAAACockpitsDelta7FiresprayUWingArc170, v0236DynamicBlasterBoltIllumination, v0237HangarLaunchFadeToBlack, v0237SmoothHitReaction, v0240AllMapsAndAsteroidsGeonosisAAA, v0241Cloudflare2ServerMPAndILMOrbitalKit, v0242AAAPorvidenceAndCisMissileFrigate, v0243N1SnowspeederCockpitsBuzzDroidsAndCinematicAI, v0244Eta2PitchExteriorBuzzAndIonDisable, v0245SpaceVacuumLightingAndDeathStarTrench, v0247PerWorldStarWars3DFilmLUTs, v0248CloudCarAAAExteriorAndKennerNativeCockpit, v0249EraFactionStarWarsCockpitUIAndXHighCloudCar, v0250BiggerBuzzDroidsDarkEta2AndCockpitShadows, v0251AsymmetricCockpitLaserOrigins, v0252CockpitGlassReflectionsScratchesAndDamage, v0253GhostAAACockpitAndNativeHUD, v0254FourXHighCockpitsPbrAndRealExteriorShells, v0255BWingAndGauntletXHighCockpits, v0256BidirectionalPlanetSpaceTransition, v0257Z95HeadhunterXHighCockpit, v0257DeathStarSeamlessMoonScale, v0258ElevenPointXHighWave, v0259GamepadRemapAndDpadLook, v02511SquadronsL3BoostDriftAnd23Abilities, v02512SquadronsPowerManagement, v02513EndorDs2StraightSuperlaser, v02514MobileRogue3DSeismicVacuumFalconMuzzleAtollonIsdWingmanFormation, v02515SlimLasersAtAtGroundPursuerMissTwinMissileSpinNarkina5SintaGlacierWowPassScarifRamGroundSketchfabFleetPloKoonRazorCrestGeonosisOutro, v02516ScarifSurfaceAndRamAAAFilmSpeedWalkersGreyAtAtCannonsRealMeshJakkuMandaloreDestructibleCity, v02517All87AndGroundMuzzlesAll28OutrosFilmRefLasers2sLegalIntro, v02518ThirdPartyLicensesAndDriftSafeBlasterBallistics, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:

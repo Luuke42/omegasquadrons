@@ -67,10 +67,10 @@
 
 ---
 
-## Licence & Credits
+## License, Credits & Legal Notice
 
-- **Code:** GNU AGPL-3.0-or-later ([LICENSE](https://github.com/Luuke42/omegasquadrons/blob/main/LICENSE))
-- **Starfighter, Capital Ship & Walker Assets:** [Fate of the Galaxy](https://www.fateofthegalaxy.net/) community PBR models, CC BY 4.0 Sketchfab creators (full attribution in the in-game **CREDITS** screen), and custom Blender AAA assets.
-- **Classical Music:** Public Domain / CC0 orchestral recordings (Holst, Dvorak, Mussorgsky, Rimsky-Korsakov, Grieg, Vivaldi, Beethoven, Bach, Rachmaninoff, Wagner, Stravinsky — full attribution in the in-game **CREDITS** screen).
+- **Source Code & Original Assets:** GNU AGPL-3.0-or-later ([gnu.org/licenses/agpl-3.0](https://www.gnu.org/licenses/agpl-3.0.en.html))
+- **Third-Party 3D Models, Audio & Terrain Data:** Third-party assets retain their respective original licenses (**CC BY 4.0**, **CC BY-NC-SA 4.0**, **CC0 / Public Domain**, or non-commercial community fan-mod terms) and are **not** relicensed under AGPL-3.0. See **[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)** (and the in-game **CREDITS** screen) for every creator, direct source URL, license link, and modification log.
+- **Classical Music:** 15 curated Public Domain / CC0 orchestral recordings (Holst, Dvorak, Mussorgsky, Rimsky-Korsakov, Grieg, Vivaldi, Beethoven, Bach, Rachmaninoff — full attribution in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) and in-game **CREDITS**).
 
-*Star Wars, Rogue Squadron, and Battlefront are trademarks of their respective owners. This open-source project is not affiliated with or endorsed by them.*
+> **Non-Commercial Fan Project Disclaimer:** Omega Squadrons is an independent, non-commercial, open-source fan project with zero monetization (no sales, ads, or donations). It is **not** affiliated with, endorsed, sponsored, or approved by **The Walt Disney Company**, **Lucasfilm Ltd. LLC**, or **Electronic Arts Inc.** *Star Wars*, *Rogue Squadron*, *Battlefront*, and all related trademarks belong to their respective owners. Rights holders may request immediate removal or attribution updates via [GitHub Issues](https://github.com/Luuke42/omegasquadrons/issues).

@@ -385,7 +385,7 @@ static func get_flight_class_profile(p_ship_id: String, spec: Dictionary = {}) -
 	var cls: String = "fighter"
 	if sl in ["lambda", "sentinel_shuttle", "nu_shuttle", "cis_shuttle", "t6_shuttle", "naboo_cruiser"]:
 		cls = "shuttle"
-	elif sl in ["falcon", "ghost", "ebon_hawk", "yt2400", "moldycrow", "ravenclaw", "vt49"]:
+	elif sl in ["falcon", "ghost", "ebon_hawk", "yt2400", "razor_crest", "twilight", "moldycrow", "ravenclaw", "vt49"]:
 		cls = "hero_freighter"
 	elif sl in ["laat", "uwing", "tie_reaper", "vong_gunship"]:
 		cls = "gunship"
@@ -393,7 +393,7 @@ static func get_flight_class_profile(p_ship_id: String, spec: Dictionary = {}) -
 		cls = "bomber"
 	elif sl in ["arc170", "bwing", "firespray", "firespray_boba", "gauntlet", "scimitar", "sith_fury", "mist_hunter", "punishing_one", "skipray", "assault_gunboat", "missile_boat"]:
 		cls = "heavy_fighter"
-	elif sl in ["awing", "rz2_awing", "vwing", "vwing_airspeeder", "delta7", "delta7b", "tridroid", "nantex", "tie_interceptor", "tie_interceptor_181", "tie_interceptor_royal", "fo_tie_interceptor", "tie_defender", "tie_avenger", "tie_phantom", "tie_droid", "sith_interceptor", "vong_coralskipper"] or sl.begins_with("eta2"):
+	elif sl in ["awing", "rz2_awing", "vwing", "vwing_airspeeder", "delta7", "delta7b", "delta7_plokoon", "n1", "fang_fighter", "ewing", "aurek", "tridroid", "nantex", "tie_interceptor", "tie_interceptor_181", "tie_interceptor_royal", "fo_tie_interceptor", "tie_defender", "tie_avenger", "tie_phantom", "tie_droid", "sith_interceptor", "vong_coralskipper"] or sl.begins_with("eta2"):
 		cls = "interceptor"
 
 	match cls:
@@ -1065,8 +1065,9 @@ func get_player_engage_shots() -> int:
 	return _player_engage_shots
 
 func compute_vs_player_shot_dir(muzzle_pos: Vector3, target_pos: Vector3, target_vel: Vector3, bolt_spd: float, shot_index: int, sp_mul: float = 1.0, force_warning_miss: bool = false) -> Vector3:
-	var dist_tf: float = maxf(1.0, muzzle_pos.distance_to(target_pos))
-	var lead_pt: Vector3 = target_pos + target_vel * minf(dist_tf / maxf(120.0, bolt_spd), 0.45)
+	var rel_tf: Vector3 = target_pos - muzzle_pos
+	var lead_t: float = ShipCatalog.solve_intercept_time(rel_tf, target_vel, bolt_spd, 0.65)
+	var lead_pt: Vector3 = target_pos + target_vel * lead_t
 	var to_lead: Vector3 = (lead_pt - muzzle_pos).normalized()
 	var ref_up: Vector3 = Vector3.UP if absf(to_lead.y) < 0.92 else Vector3.RIGHT
 	var right_v: Vector3 = to_lead.cross(ref_up).normalized()
@@ -2156,7 +2157,10 @@ func _process(delta: float) -> void:
 			var tvel_f: Vector3 = Vector3.ZERO
 			if _current_target.get("velocity_world") != null:
 				tvel_f = _current_target.get("velocity_world")
-			var aim_dir: Vector3 = (tpos_f + tvel_f * minf(dist_tf / 820.0, 0.5) - nxt_pos).normalized()
+			var base_ai_spd: float = ShipCatalog.get_ship_bolt_speed(ship_id) * (0.94 if in_player_form else 0.90)
+			var b_spd_ai: float = base_ai_spd + maxf(0.0, velocity_world.dot(new_fwd)) * 0.75
+			var lead_t_ai: float = ShipCatalog.solve_intercept_time(tpos_f - nxt_pos, tvel_f, b_spd_ai, 0.85)
+			var aim_dir: Vector3 = (tpos_f + tvel_f * lead_t_ai - nxt_pos).normalized()
 			var ang_to: float = new_fwd.angle_to(aim_dir)
 			var fire_cone: float = 0.54 if in_player_form else (0.44 if _state == "rescue_player" else 0.34)
 			if ang_to < fire_cone:
@@ -2177,7 +2181,6 @@ func _process(delta: float) -> void:
 					_cannon_i += 1
 					if is_instance_valid(cm_n):
 						muzzle_p = cm_n.global_position
-				var b_spd_ai: float = 860.0 if in_player_form else 820.0
 				var bolt_d: Vector3
 				if is_vs_player:
 					_player_engage_shots += 1

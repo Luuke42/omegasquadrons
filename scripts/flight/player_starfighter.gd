@@ -3057,7 +3057,7 @@ func _fire_ion_cannon_burst() -> void:
 	var ship_right: Vector3 = global_transform.basis.x
 	var ship_up: Vector3 = global_transform.basis.y
 	var ion_col := Color(0.20, 0.78, 1.0)
-	var bolt_spd: float = 760.0 + speed * 0.45
+	var bolt_spd: float = 820.0 + maxf(0.0, velocity_world.dot(fwd)) * 0.85
 	var tgt: Node3D = null
 	if locked_target != null and is_instance_valid(locked_target) and bool(locked_target.get("alive")) and str(locked_target.get("faction")) != faction:
 		tgt = locked_target
@@ -3068,9 +3068,9 @@ func _fire_ion_cannon_burst() -> void:
 	var soft_homing: Node3D = null
 	var ion_dmg: float = 52.0
 	if tgt != null:
-		var dist: float = global_position.distance_to(tgt.global_position)
 		var tvel: Vector3 = tgt.get("velocity_world") if tgt.get("velocity_world") != null else Vector3.ZERO
-		var lead_pt: Vector3 = tgt.global_position + tvel * minf(dist / bolt_spd, 0.75)
+		var lead_t_ion: float = ShipCatalog.solve_intercept_time(tgt.global_position - global_position, tvel, bolt_spd, 1.40)
+		var lead_pt: Vector3 = tgt.global_position + tvel * lead_t_ion
 		var ang: float = fwd.angle_to((lead_pt - global_position).normalized())
 		if ang < 0.20:
 			aim_pt = lead_pt
@@ -3302,7 +3302,10 @@ func _update_auto_turrets() -> void:
 		# Starboard cockpit perspective: central dorsal/ventral turret sits to the pilot's LEFT
 		mount_base -= ship_right * (_extent * 0.24)
 	var tvel: Vector3 = best_tgt.get("velocity_world") if best_tgt.get("velocity_world") != null else Vector3.ZERO
-	var lead_pt: Vector3 = best_tgt.global_position + tvel * minf(best_d / 640.0, 0.85)
+	var turret_dir0: Vector3 = (best_tgt.global_position - mount_base).normalized()
+	var turret_spd: float = 840.0 + maxf(0.0, velocity_world.dot(turret_dir0)) * 0.65
+	var turret_lead_t: float = ShipCatalog.solve_intercept_time(best_tgt.global_position - mount_base, tvel, turret_spd, 1.25)
+	var lead_pt: Vector3 = best_tgt.global_position + tvel * turret_lead_t
 	var is_ion_turret: bool = (ship_id == "ywing" or ship_id == "btlb_ywing")
 	var t_col: Color = Color(0.24, 0.84, 1.0) if is_ion_turret else laser_color.lerp(Color(1.0, 0.96, 0.82), 0.32 if od_on else 0.16)
 	var barrel_sep: float = (_extent * 0.027) if ship_id == "arc170" else (clampf(_extent * 0.014, 0.14, 0.36) if use_rear_mount else clampf(_extent * 0.012, 0.14, 0.34))
@@ -3313,7 +3316,8 @@ func _update_auto_turrets() -> void:
 		var loc_off := Vector3(side * barrel_sep, 0.0, 0.0)
 		var m_pos: Vector3 = (turret_mk.global_transform * loc_off) if attach_to_marker else (mount_base + ship_right * (side * barrel_sep))
 		var b_dir: Vector3 = (lead_pt - m_pos).normalized()
-		_vfx.fire_bolt(m_pos, b_dir, 840.0, t_col, 1.10, 0.96, faction, bolt_dmg, true, null, self, false, is_ion_turret)
+		var b_spd_t: float = 840.0 + maxf(0.0, velocity_world.dot(b_dir)) * 0.65
+		_vfx.fire_bolt(m_pos, b_dir, b_spd_t, t_col, 1.10, 0.96, faction, bolt_dmg, true, null, self, false, is_ion_turret)
 		if attach_to_marker:
 			_vfx.spawn_muzzle_flash(turret_mk, loc_off, t_col, clampf(_extent * 0.036, 0.42, 0.85))
 		else:
@@ -5093,24 +5097,36 @@ func _do_respawn() -> void:
 	player_respawned.emit()
 	hud_notice.emit("REINFORCEMENT LAUNCHED", Color(0.45, 0.96, 0.65), 1.8)
 
-func get_lead_point(bolt_speed: float = 880.0) -> Dictionary:
+func get_base_bolt_speed() -> float:
+	return ShipCatalog.get_ship_bolt_speed(ship_id)
+
+func get_effective_bolt_speed(shot_dir: Vector3 = Vector3.ZERO) -> float:
+	var dir: Vector3 = shot_dir.normalized() if shot_dir.length_squared() > 0.0001 else (-global_transform.basis.z)
+	# Drift-safe forward velocity inheritance: crisp boost shots with zero lateral crosshair deflection!
+	var fwd_proj: float = maxf(0.0, velocity_world.dot(dir))
+	return get_base_bolt_speed() + fwd_proj * 0.85
+
+func get_lead_point(bolt_speed: float = -1.0) -> Dictionary:
 	if locked_target == null or not is_instance_valid(locked_target) or not bool(locked_target.get("alive")):
 		return {}
+	var eff_spd: float = bolt_speed if bolt_speed > 0.0 else get_effective_bolt_speed()
 	var tpos := locked_target.global_position
-	var dist := global_position.distance_to(tpos)
-	var t_flight := dist / maxf(120.0, bolt_speed)
+	var rel := tpos - global_position
+	var dist := rel.length()
 	var vel := Vector3.ZERO
 	if locked_target.get("velocity_world") != null:
 		vel = locked_target.get("velocity_world")
-	var lead := tpos + vel * minf(t_flight, 0.85)
+	var t_flight: float = ShipCatalog.solve_intercept_time(rel, vel, eff_spd, 1.60)
+	var lead := tpos + vel * t_flight
 	var fwd := -global_transform.basis.z
 	var ang := fwd.angle_to((lead - global_position).normalized())
 	return {"target": locked_target, "point": lead, "dist": dist, "angle": ang}
 
-func _find_touch_auto_aim_lead(bolt_speed: float = 680.0) -> Dictionary:
+func _find_touch_auto_aim_lead(bolt_speed: float = -1.0) -> Dictionary:
+	var eff_spd: float = bolt_speed if bolt_speed > 0.0 else get_effective_bolt_speed()
 	var fwd: Vector3 = -global_transform.basis.z
 	if locked_target != null and is_instance_valid(locked_target) and bool(locked_target.get("alive")) and str(locked_target.get("faction")) != faction:
-		var lp_d: Dictionary = get_lead_point(bolt_speed)
+		var lp_d: Dictionary = get_lead_point(eff_spd)
 		if not lp_d.is_empty():
 			var lang: float = float(lp_d["angle"])
 			var ldist: float = float(lp_d["dist"])
@@ -5128,14 +5144,15 @@ func _find_touch_auto_aim_lead(bolt_speed: float = 680.0) -> Dictionary:
 		if str(t.get("faction")) == faction:
 			continue
 		var tpos: Vector3 = t.global_position
-		var dist: float = global_position.distance_to(tpos)
+		var rel: Vector3 = tpos - global_position
+		var dist: float = rel.length()
 		if dist < 20.0 or dist > 2400.0:
 			continue
 		var vel: Vector3 = Vector3.ZERO
 		if t.get("velocity_world") != null:
 			vel = t.get("velocity_world")
-		var t_flight: float = dist / maxf(120.0, bolt_speed)
-		var lead_pt: Vector3 = tpos + vel * minf(t_flight, 0.85)
+		var t_flight: float = ShipCatalog.solve_intercept_time(rel, vel, eff_spd, 1.60)
+		var lead_pt: Vector3 = tpos + vel * t_flight
 		var to_lead: Vector3 = (lead_pt - global_position).normalized()
 		var ang: float = fwd.angle_to(to_lead)
 		if ang <= TOUCH_AUTO_AIM_CONE_RAD and ang < best_ang:
@@ -5784,7 +5801,7 @@ func _process(raw_delta: float) -> void:
 	var pitch_cmd := clampf((key_pitch + aim_stick.y * 1.18) * y_sign * zoom_sens, -1.0, 1.0)
 	var yaw_cmd := clampf((key_yaw - aim_stick.x * 1.18) * zoom_sens, -1.0, 1.0)
 	if player_index == 0 and not _vulture_walking and not _free_orbit_active and not _cockpit_free_look_active and SquadronState.has_method("should_use_touch_auto_aim") and SquadronState.should_use_touch_auto_aim():
-		var aa_lead: Dictionary = _find_touch_auto_aim_lead(680.0 + speed * 0.45)
+		var aa_lead: Dictionary = _find_touch_auto_aim_lead(get_effective_bolt_speed())
 		if not aa_lead.is_empty():
 			var mag_active: bool = touch_fire or absf(touch_yaw) > 0.04 or absf(touch_pitch) > 0.04
 			if mag_active:
@@ -5965,17 +5982,19 @@ func _process(raw_delta: float) -> void:
 				if is_instance_valid(cm_node):
 					muzzle = cm_node.global_position
 			var shot_dir := ((ck_aim_origin + fwd * float(ck_ov["converge_dist"])) - muzzle).normalized() if use_ck_ov else fwd
-			var bolt_spd: float = 880.0 + speed * 0.45
+			var bolt_spd: float = get_effective_bolt_speed(shot_dir)
 			if player_index == 0 and SquadronState.has_method("should_use_touch_auto_aim") and SquadronState.should_use_touch_auto_aim():
 				var aa_d: Dictionary = _find_touch_auto_aim_lead(bolt_spd)
 				if not aa_d.is_empty():
 					var to_aa: Vector3 = ((aa_d["point"] as Vector3) - muzzle).normalized()
 					if fwd.angle_to(to_aa) <= TOUCH_AUTO_AIM_CONE_RAD + 0.03:
 						shot_dir = to_aa
+						bolt_spd = get_effective_bolt_speed(shot_dir)
 			elif locked_target != null and is_instance_valid(locked_target):
-				var lp_d := get_lead_point(880.0)
+				var lp_d := get_lead_point(bolt_spd)
 				if not lp_d.is_empty() and float(lp_d["angle"]) < 0.09:
 					shot_dir = ((lp_d["point"] as Vector3) - muzzle).normalized()
+					bolt_spd = get_effective_bolt_speed(shot_dir)
 			_vfx.fire_bolt(muzzle, shot_dir, bolt_spd, bolt_col, 1.0, 1.0, faction, 16.0 * dmg_mul * get_power_weapon_dmg_mul(), true)
 			if use_ck_ov:
 				_vfx.spawn_muzzle_flash(self, ck_ov["local"] as Vector3, bolt_col, clampf(_extent / 12.0, 0.75, 1.45))

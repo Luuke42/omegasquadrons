@@ -1724,7 +1724,7 @@ func _process(delta: float) -> void:
 			if picked != null and is_instance_valid(picked) and bool(picked.get("alive")) and not (neutral_observer and picked.is_in_group("player")):
 				if orig.distance_to(picked.global_position) < 2200.0:
 					dir = (picked.global_position - orig).normalized()
-		_vfx.fire_bolt(orig, dir, 760.0, col, 1.50, 1.12, faction, 10.0, false)
+		_vfx.fire_bolt(orig, dir, 580.0, col, 1.65, 1.28, faction, 10.0, false)
 
 
 func respawn_reinforcement() -> void:

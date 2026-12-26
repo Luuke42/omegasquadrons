@@ -11200,7 +11200,7 @@ func _sync_player_hud(pl: PlayerStarfighter, hud: FlightHUD, sub_txt: String, al
 		hud.set_altitude_status(0.0, "")
 		hud.set_battle_zone_guidance(false, Vector3.ZERO, false, 0.0)
 	hud.set_tickets(_ally_tickets, _enemy_tickets, 100)
-	var lead_d: Dictionary = pl.get_lead_point(880.0)
+	var lead_d: Dictionary = pl.get_lead_point()
 	var spd_f: float = clampf(pl.speed / maxf(1.0, pl.boost_speed), 0.0, 1.0)
 	var tactical_contacts: Array = _build_tactical_contacts_for_player(pl, alive_subs)
 	hud.set_tactical(

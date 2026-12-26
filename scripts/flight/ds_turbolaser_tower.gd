@@ -191,7 +191,7 @@ func _fire_once(aim_pos: Vector3) -> void:
 			r_ax = r_ax.normalized()
 		var u_ax: Vector3 = r_ax.cross(dir).normalized()
 		dir = (dir + r_ax * _rng.randf_range(-scatter_rad, scatter_rad) + u_ax * _rng.randf_range(-scatter_rad, scatter_rad)).normalized()
-	_vfx.fire_bolt(orig, dir, 720.0, Color(0.24, 1.0, 0.36), 1.45, 1.08, faction, 8.0, false)
+	_vfx.fire_bolt(orig, dir, 600.0, Color(0.24, 1.0, 0.36), 1.55, 1.26, faction, 8.0, false)
 	if flak_airburst_enabled and not _test_target_valid and _rng.randf() < 0.42:
 		var flak_d: float = orig.distance_to(aim_pos)
 		if flak_d > 70.0 and flak_d < 980.0:

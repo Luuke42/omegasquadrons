@@ -1021,6 +1021,61 @@ func attach_muzzle_markers(model_root: Node3D, pivots: Array, ship_id: String, e
 func get_ship(id: String) -> Dictionary:
 	return SHIPS.get(id, SHIPS["xwing"])
 
+func get_ship_weapon_class(ship_id: String) -> String:
+	var sl: String = ship_id.to_lower()
+	if sl in ["lambda", "sentinel_shuttle", "nu_shuttle", "cis_shuttle", "t6_shuttle", "naboo_cruiser", "falcon", "ghost", "ebon_hawk", "yt2400", "razor_crest", "twilight", "moldycrow", "ravenclaw", "vt49", "laat", "uwing", "tie_reaper", "vong_gunship", "ywing", "btlb_ywing", "bwing", "tie_bomber", "fo_tie_bomber", "hyena", "sith_bomber"]:
+		return "heavy"
+	if sl in ["arc170", "firespray", "firespray_boba", "gauntlet", "scimitar", "sith_fury", "mist_hunter", "punishing_one", "skipray", "assault_gunboat", "missile_boat"]:
+		return "heavy_fighter"
+	if sl in ["awing", "rz2_awing", "vwing", "vwing_airspeeder", "delta7", "delta7b", "delta7_plokoon", "n1", "tridroid", "nantex", "fang_fighter", "ewing", "aurek", "tie_interceptor", "tie_interceptor_181", "tie_interceptor_royal", "fo_tie_interceptor", "tie_defender", "tie_avenger", "tie_phantom", "tie_droid", "sith_interceptor", "vong_coralskipper"] or sl.begins_with("eta2"):
+		return "interceptor"
+	return "fighter"
+
+func get_ship_bolt_speed(ship_id: String) -> float:
+	var spec: Dictionary = get_ship(ship_id)
+	if spec.has("bolt_speed"):
+		return float(spec["bolt_speed"])
+	match get_ship_weapon_class(ship_id):
+		"interceptor":
+			return 1020.0
+		"heavy_fighter":
+			return 900.0
+		"heavy":
+			return 860.0
+		_:
+			return 940.0
+
+func solve_intercept_time(rel_pos: Vector3, target_vel: Vector3, proj_speed: float, max_time: float = 1.60) -> float:
+	var s: float = maxf(120.0, proj_speed)
+	var dist: float = rel_pos.length()
+	if dist <= 0.001:
+		return 0.0
+	var fallback_t: float = clampf(dist / s, 0.0, max_time)
+	var v_sq: float = target_vel.length_squared()
+	if v_sq < 0.01:
+		return fallback_t
+	var a: float = v_sq - s * s
+	var b: float = 2.0 * rel_pos.dot(target_vel)
+	var c: float = dist * dist
+	if absf(a) < 1.0e-4:
+		if absf(b) < 1.0e-4:
+			return fallback_t
+		var t_lin: float = -c / b
+		return clampf(t_lin, 0.0, max_time) if t_lin > 0.0 else fallback_t
+	var disc: float = b * b - 4.0 * a * c
+	if disc < 0.0:
+		return fallback_t
+	var sd: float = sqrt(disc)
+	var inv_2a: float = 0.5 / a
+	var t1: float = (-b - sd) * inv_2a
+	var t2: float = (-b + sd) * inv_2a
+	var best_t: float = -1.0
+	if t1 > 0.0:
+		best_t = t1
+	if t2 > 0.0 and (best_t < 0.0 or t2 < best_t):
+		best_t = t2
+	return clampf(best_t, 0.0, max_time) if best_t > 0.0 else fallback_t
+
 func get_theater(id: String) -> Dictionary:
 	for t in THEATERS:
 		if t["id"] == id:

@@ -5167,7 +5167,7 @@ func _build_credits_dialog() -> void:
 	_add_credits_line(roll, "LEGAL & NON-COMMERCIAL FAN PROJECT NOTICE", SwUiTheme.AMBER_ACCENT, 14 if is_mob_c else 17)
 	_add_credits_line(roll, "Omega Squadrons is a free, non-commercial, open-source fan project with zero monetization (no sales, ads, or donations).", SwUiTheme.TEXT_SOFT, 11 if is_mob_c else 13)
 	_add_credits_line(roll, "NOT affiliated with, endorsed, sponsored, or approved by The Walt Disney Company, Lucasfilm Ltd. LLC, or Electronic Arts.", SwUiTheme.TEXT_SOFT, 11 if is_mob_c else 13)
-	_add_credits_line(roll, "Star Wars, Battlefront, Rogue Squadron & related marks belong to their respective owners. Third-party assets retain their original Creative Commons / Public Domain licenses.", SwUiTheme.HOLO_ICE, 10 if is_mob_c else 12)
+	_add_credits_line(roll, "Star Wars, Battlefront, Rogue Squadron & related marks belong to their respective owners. Third-party assets retain their original CC BY 4.0 / CC BY-NC-SA 4.0 / Public Domain licenses (see THIRD_PARTY_LICENSES.md).", SwUiTheme.HOLO_ICE, 10 if is_mob_c else 12)
 	_add_credits_line(roll, "Rights holders may request immediate removal or attribution updates via github.com/Luuke42/omegasquadrons.", SwUiTheme.AUREBESH_SAND, 10 if is_mob_c else 12)
 
 	_add_credits_gap(roll, 22.0)

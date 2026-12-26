@@ -1542,7 +1542,9 @@ func fire_bolt(origin: Vector3, dir: Vector3, speed: float, col: Color, length_m
 	var heavy_l_boost: float = 1.18 if is_heavy else (1.06 if is_ion else 1.0)
 	var vis_outer_w: float = eff_w * era_w * float(spec["sheath_w_boost"]) * heavy_w_boost
 	var vis_core_w: float = eff_w * era_core_w * (1.28 if is_heavy else (1.08 if is_ion else 1.0))
-	var vis_l: float = eff_l * era_l * heavy_l_boost
+	# Subtle optical length coupling: snappy fast interceptor bolts stretch slightly leaner; heavy bolts stay compact & punchy.
+	var spd_len_mul: float = 1.0 if is_heavy else clampf(lerpf(0.92, 1.09, (speed - 760.0) / 480.0), 0.90, 1.10)
+	var vis_l: float = eff_l * era_l * heavy_l_boost * spd_len_mul
 
 	var outer := MeshInstance3D.new()
 	outer.mesh = use_outer_mesh

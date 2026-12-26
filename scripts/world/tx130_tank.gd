@@ -745,7 +745,9 @@ func _find_dorsal_turret_target() -> Dictionary:
 		var score := d2 * weight
 		if score < best_score:
 			best_score = score
-			var lead_t := clampf(sqrt(d2) / 680.0, 0.08, 0.55)
+			var bolt_ref: float = 780.0 if is_air else 720.0
+			var sc_node := get_node_or_null("/root/ShipCatalog")
+			var lead_t: float = float(sc_node.call("solve_intercept_time", c.global_position - global_position, vel, bolt_ref, 0.85)) if (sc_node != null and sc_node.has_method("solve_intercept_time")) else clampf(sqrt(d2) / bolt_ref, 0.08, 0.85)
 			best_pos = c.global_position + vel * lead_t
 			found = true
 
