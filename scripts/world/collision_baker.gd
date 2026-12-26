@@ -364,16 +364,20 @@ static func process_bake_jobs(jobs: Array[Dictionary], budget_usec: int = 3500) 
 	while cursor < total:
 		var job: Dictionary = jobs[cursor]
 		cursor += 1
-		var root_n: Node3D = job.get("root", null) as Node3D
-		if root_n == null or not is_instance_valid(root_n):
+		var raw_root: Variant = job.get("root", null)
+		if not is_instance_valid(raw_root) or not (raw_root is Node3D):
 			continue
+		var root_n: Node3D = raw_root as Node3D
 		var layer_mask: int = int(job.get("layer_mask", 2))
 		var dynamic_body: bool = bool(job.get("dynamic_body", false))
 		var min_extent: float = float(job.get("min_extent", 2.5))
 		var kind: String = str(job.get("kind", "mesh"))
 		if kind == "mesh":
-			var mi: MeshInstance3D = job.get("node", null) as MeshInstance3D
-			if mi == null or not is_instance_valid(mi) or mi.mesh == null or mi.get_node_or_null("SolidCollider") != null:
+			var raw_mi: Variant = job.get("node", null)
+			if not is_instance_valid(raw_mi) or not (raw_mi is MeshInstance3D):
+				continue
+			var mi: MeshInstance3D = raw_mi as MeshInstance3D
+			if mi.mesh == null or mi.get_node_or_null("SolidCollider") != null:
 				continue
 			var aabb: AABB = mi.mesh.get_aabb()
 			var sc: Vector3 = _get_world_scale_vec(mi, root_n)
@@ -394,8 +398,11 @@ static func process_bake_jobs(jobs: Array[Dictionary], budget_usec: int = 3500) 
 					mi.add_child(body)
 					baked += 1
 		elif kind == "multimesh":
-			var mmi: MultiMeshInstance3D = job.get("node", null) as MultiMeshInstance3D
-			if mmi == null or not is_instance_valid(mmi) or mmi.get_node_or_null("SolidCollider") != null:
+			var raw_mmi: Variant = job.get("node", null)
+			if not is_instance_valid(raw_mmi) or not (raw_mmi is MultiMeshInstance3D):
+				continue
+			var mmi: MultiMeshInstance3D = raw_mmi as MultiMeshInstance3D
+			if mmi.get_node_or_null("SolidCollider") != null:
 				continue
 			var mm_body := _build_multimesh_body(mmi, root_n, layer_mask, dynamic_body, min_extent)
 			if mm_body != null:

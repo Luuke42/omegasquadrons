@@ -311,7 +311,7 @@ var _ground_pos: Vector3 = Vector3.ZERO
 var _yaw: float = 0.0
 var _move_speed: float = 10.5
 var _turn_rate: float = 0.42
-var _walk_scale: Vector3 = Vector3(1.42, 1.66, 1.54)
+var _walk_scale: Vector3 = Vector3(1.52, 1.52, 1.52)
 var _walk_phase: float = 0.0
 var _last_stomp_idx: int = -999
 var _head_yaw: float = 0.0
@@ -503,8 +503,8 @@ func setup(
 		max_hp = 480.0
 		hp = 480.0
 		hit_radius = 38.0
-		_center_h = 38.0
-		_walk_scale = Vector3(1.42, 1.66, 1.54)
+		_center_h = 35.0
+		_walk_scale = Vector3(1.52, 1.52, 1.52)
 		_move_speed = (ATACT_RAW_STRIDE_PER_CYCLE * _walk_scale.z) / ATACT_CYCLE_PERIOD
 		_turn_rate = 0.36
 		_walk_phase = fposmod(float(walker_idx) * 1.95, TAU)
@@ -637,6 +637,7 @@ func setup(
 		_atst_last_step_idx = int(floorf((_walk_phase / TAU) * 2.0))
 
 func _tune_walker_materials(root_n: Node3D) -> void:
+	var is_atact := (walker_kind == "atact")
 	for mi_n in root_n.find_children("*", "MeshInstance3D", true, false):
 		var mi := mi_n as MeshInstance3D
 		if mi != null:
@@ -646,8 +647,22 @@ func _tune_walker_materials(root_n: Node3D) -> void:
 					var mat := mi.get_active_material(si)
 					if mat is StandardMaterial3D:
 						var sm := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
-						sm.roughness = maxf(sm.roughness, 0.56)
-						sm.metallic = minf(sm.metallic, 0.48)
+						if is_atact:
+							# Preserve authored 2K Rogue One PBR ORM metallic/roughness & crimson visor glow
+							if sm.emission_enabled:
+								sm.roughness = minf(sm.roughness, 0.14)
+							else:
+								if sm.metallic_texture == null:
+									sm.metallic = minf(sm.metallic, 0.48)
+								if sm.roughness_texture == null:
+									sm.roughness = maxf(sm.roughness, 0.52)
+								if sm.ao_enabled:
+									sm.ao_light_affect = maxf(sm.ao_light_affect, 0.42)
+								if sm.normal_enabled:
+									sm.normal_scale = maxf(sm.normal_scale, 0.85)
+						else:
+							sm.roughness = maxf(sm.roughness, 0.56)
+							sm.metallic = minf(sm.metallic, 0.48)
 						mi.set_surface_override_material(si, sm)
 
 func _find_first_skeleton(root_n: Node3D) -> Skeleton3D:
@@ -2254,7 +2269,7 @@ func get_side_cannon_muzzle_world(side: float) -> Vector3:
 			var sg_xf: Transform3D = _skel.global_transform * _skel.get_bone_global_pose(bi_sg)
 			if walker_kind == "atact":
 				# Exact measured Rogue One AT-ACT cheek blaster tip in atat_side_gun_l/r local space
-				return sg_xf * Vector3(0.0, 6.479, 4.353)
+				return sg_xf * Vector3(0.0, 6.478, 4.345)
 			# Exact measured ESB AT-AT cheek medium cannon tip in atat_side_gun_l/r local space
 			var sx_off: float = -0.274 if side < 0.0 else 0.274
 			return sg_xf * Vector3(sx_off, 4.996, 1.066)

@@ -333,10 +333,16 @@ var _dust_mm: MultiMeshInstance3D = null
 var _dust_offsets: Array[Vector3] = []
 
 # Articulated S-Foil / Wing Folding state & real cannon/torpedo markers
+const WING_FOLD_DURATION: float = 0.88
+const WING_UNFOLD_DURATION: float = 1.48
 var _wing_pivots: Array[Dictionary] = []
 var _wings_folded: bool = false
 var _wings_want_prev: bool = false
 var _wings_fold_t: float = 0.0
+var _wings_fold_u: float = 0.0
+var _wings_fold_eval_last: float = 0.0
+var _wings_unfold_hold_t: float = 0.0
+var _wings_unfold_sfx_pending: bool = false
 var _vulture_anim: VultureAnimator = null
 var _vulture_t: float = 0.0
 var _vulture_walking: bool = false
@@ -460,6 +466,10 @@ func setup(p_ship_id: String, p_faction: String, p_vfx: SpaceVFX) -> void:
 	_wings_folded = false
 	_wings_want_prev = false
 	_wings_fold_t = 0.0
+	_wings_fold_u = 0.0
+	_wings_fold_eval_last = 0.0
+	_wings_unfold_hold_t = 0.0
+	_wings_unfold_sfx_pending = false
 	if ShipCatalog.has_landing_gear(_model):
 		if not SquadronState.arriving_from_hyperspace:
 			_gear_deploy_t = 1.0
@@ -1066,11 +1076,28 @@ func _update_vulture_walking(delta: float, fwd_in: float, turn_in: float, aim_x:
 func set_wings_folded_instant(folded: bool) -> void:
 	_wings_folded = folded
 	_wings_want_prev = folded
-	_wings_fold_t = 1.0 if folded else 0.0
+	var v: float = 1.0 if folded else 0.0
+	_wings_fold_u = v
+	_wings_fold_t = v
+	_wings_fold_eval_last = v
+	_wings_unfold_hold_t = 0.0
+	_wings_unfold_sfx_pending = false
 	if not _wing_pivots.is_empty():
 		ShipCatalog.set_wing_fold_amount(_wing_pivots, _wings_fold_t)
 	if _vulture_anim != null:
 		_vulture_anim.apply_pose(_wings_fold_t, _vulture_t, 0.0)
+
+func set_wings_hyperspace_arrival(hold_delay: float = 0.34, play_open_sfx: bool = true) -> void:
+	if ShipCatalog.is_landing_only_wing_ship(ship_id) or _wing_pivots.is_empty():
+		return
+	_wings_folded = false
+	_wings_want_prev = false
+	_wings_fold_u = 1.0
+	_wings_fold_t = 1.0
+	_wings_fold_eval_last = 1.0
+	_wings_unfold_hold_t = maxf(0.0, hold_delay)
+	_wings_unfold_sfx_pending = play_open_sfx
+	ShipCatalog.set_wing_fold_amount(_wing_pivots, 1.0)
 
 func has_foldable_wings() -> bool:
 	return _has_foldable_combat_wings() or (_vulture_anim != null)
@@ -1479,12 +1506,37 @@ func _update_wing_fold(delta: float) -> void:
 		return
 	if _wing_pivots.is_empty():
 		return
+	# Sync normalized hydraulic travel if external code or selftests wrote _wings_fold_t directly
+	if absf(_wings_fold_t - _wings_fold_eval_last) > 0.004:
+		_wings_fold_u = clampf(_wings_fold_t, 0.0, 1.0)
+		_wings_fold_eval_last = _wings_fold_t
+		_wings_unfold_hold_t = 0.0
 	var want_fold: bool = false if ShipCatalog.is_landing_only_wing_ship(ship_id) else (_wings_folded or (boost_t > 0.0))
 	if want_fold != _wings_want_prev:
 		_wings_want_prev = want_fold
+		_wings_unfold_hold_t = 0.0
+		_wings_unfold_sfx_pending = false
+		FlightAudio.play_sfx("sfoils", -9.5)
+	if not want_fold and _wings_unfold_hold_t > 0.0:
+		_wings_unfold_hold_t = maxf(0.0, _wings_unfold_hold_t - delta)
+		_wings_fold_u = 1.0
+		_wings_fold_t = 1.0
+		_wings_fold_eval_last = 1.0
+		ShipCatalog.set_wing_fold_amount(_wing_pivots, 1.0)
+		if _wings_unfold_hold_t <= 0.0 and _wings_unfold_sfx_pending:
+			_wings_unfold_sfx_pending = false
+			FlightAudio.play_sfx("sfoils", -9.5)
+		return
+	if not want_fold and _wings_unfold_sfx_pending:
+		_wings_unfold_sfx_pending = false
 		FlightAudio.play_sfx("sfoils", -9.5)
 	var tgt := 1.0 if want_fold else 0.0
-	_wings_fold_t = lerpf(_wings_fold_t, tgt, 1.0 - exp(-5.6 * delta))
+	var dur: float = WING_FOLD_DURATION if want_fold else WING_UNFOLD_DURATION
+	_wings_fold_u = move_toward(_wings_fold_u, tgt, delta / maxf(0.15, dur))
+	var u: float = clampf(_wings_fold_u, 0.0, 1.0)
+	# Quintic smootherstep hydraulic S-curve: zero initial jerk, silky mid-sweep, cushioned lock-in!
+	_wings_fold_t = u * u * u * (u * (u * 6.0 - 15.0) + 10.0)
+	_wings_fold_eval_last = _wings_fold_t
 	ShipCatalog.set_wing_fold_amount(_wing_pivots, _wings_fold_t)
 
 func get_beam_muzzle_locals() -> Array[Vector3]:
@@ -5016,6 +5068,10 @@ func _do_respawn() -> void:
 	_wings_folded = false
 	_wings_want_prev = false
 	_wings_fold_t = 0.0
+	_wings_fold_u = 0.0
+	_wings_fold_eval_last = 0.0
+	_wings_unfold_hold_t = 0.0
+	_wings_unfold_sfx_pending = false
 	if ShipCatalog.has_landing_gear(_model):
 		if not SquadronState.arriving_from_hyperspace:
 			_gear_deploy_t = 1.0

@@ -10,13 +10,15 @@ signal arrival_exited_hyperspace
 
 const EXIT_SFX_PATH: String = "res://assets/fotg/sfx/hyperspace_exit.mp3"
 const STARLINES_DURATION: float = 0.55
-const CAM_EASE_DURATION: float = 1.60
+const CAM_EASE_DURATION: float = 1.85
 const WINGMAN_HOLD_TIME: float = 4.20
 const WINGMAN_TOTAL_TIME: float = 4.80
-const SNAP_DURATION_FIGHTER: float = 0.20
-const SNAP_DURATION_CAP: float = 0.22
+const SNAP_DURATION_FIGHTER: float = 0.34
+const SNAP_DURATION_CAP: float = 0.28
+const WING_UNFOLD_HOLD_DELAY: float = 0.34
+const WING_UNFOLD_DURATION: float = 1.48
 const ARRIVAL_WARMUP_FRAMES: int = 3
-const ARRIVAL_WARMUP_MAX_FRAMES: int = 6
+const ARRIVAL_WARMUP_MAX_FRAMES: int = 24
 
 # Legacy ARRIVAL_TUNNEL_SHADER dome removed: lightspeed runs exclusively in hyperspace_sequence.gd
 # so battle fog/clouds/skybox can NEVER bleed into the hyperspace tunnel.
@@ -179,11 +181,14 @@ func start_arrival(player: Node3D, theater_id: String, faction: String, era: Str
 	_init_shared_materials()
 	_capture_player_frame()
 
-	# Fold player wings instantaneously so PlayerStarfighter smoothly unfolds them to attack mode
-	# (V-19 Torrent & Lambda Shuttle fold wings ONLY when landing / parked in hangar).
+	# Lock player wings cleanly folded during prestage/warmup & initial starlines burst, then glide open
+	# via quintic smootherstep S-curve (V-19 Torrent & Lambda Shuttle fold wings ONLY when landing/parked).
 	var p_sid_arr := str(_player.get("ship_id"))
 	var p_fold_arr: float = 0.0 if ShipCatalog.is_landing_only_wing_ship(p_sid_arr) else 1.0
-	_set_player_wings_fold_state(p_fold_arr, false, p_fold_arr > 0.5)
+	if p_fold_arr > 0.5 and _player.has_method("set_wings_hyperspace_arrival"):
+		_player.call("set_wings_hyperspace_arrival", WING_UNFOLD_HOLD_DELAY, true)
+	else:
+		_set_player_wings_fold_state(p_fold_arr, false, p_fold_arr > 0.5)
 
 	_use_cam_ease = _can_ease_camera()
 	_warmup_frames_left = 0 if pre_warmed else ARRIVAL_WARMUP_FRAMES
@@ -224,6 +229,8 @@ func set_prestage_hold(held: bool) -> void:
 	if SquadronState.has_method("fade_out_scene_overlay"):
 		SquadronState.fade_out_scene_overlay(0.0)
 	_sync_prestage_pose()
+	if _player != null and is_instance_valid(_player) and _player.has_method("set_wings_hyperspace_arrival"):
+		_player.call("set_wings_hyperspace_arrival", WING_UNFOLD_HOLD_DELAY, true)
 	if _star_mat != null:
 		_star_mat.set_shader_parameter("intensity", 1.22)
 		_star_mat.set_shader_parameter("flow", _warmup_star_flow)
@@ -244,6 +251,10 @@ func _sync_prestage_pose() -> void:
 	var wp_fwd := -wp_basis.z
 	var wp_right := wp_basis.x
 	var wp_up := wp_basis.y
+	var wp_spd_v: Variant = _player.get("speed")
+	var wp_spd: float = maxf(90.0, float(wp_spd_v)) if wp_spd_v != null else 125.0
+	if _player.has_method("set_wings_hyperspace_arrival"):
+		_player.call("set_wings_hyperspace_arrival", WING_UNFOLD_HOLD_DELAY, true)
 	for i in range(_escorts.size()):
 		var ed: Dictionary = _escorts[i]
 		var wn: Node3D = ed.get("node", null) as Node3D
@@ -257,7 +268,7 @@ func _sync_prestage_pose() -> void:
 		ed["cur_pos"] = wp_wn
 		ed["cur_basis"] = wp_basis
 		ed["form_basis"] = wp_basis
-		ed["cur_vel"] = wp_fwd * 125.0
+		ed["cur_vel"] = wp_fwd * wp_spd
 		_escorts[i] = ed
 
 func set_world_ready(is_ready: bool) -> void:
@@ -554,6 +565,8 @@ func _spawn_escort_wingmen(is_preview: bool) -> void:
 			streak_n.global_transform.basis = _spawn_basis * Basis().scaled(Vector3(0.32, 0.32, 2.4))
 			streak_n.global_position = wnode.global_position - _flat_fwd * (wext * 0.85)
 
+		var p_spd_init_v: Variant = _player.get("speed") if (_player != null and is_instance_valid(_player)) else 125.0
+		var p_spd_init: float = maxf(90.0, float(p_spd_init_v)) if p_spd_init_v != null else 125.0
 		_escorts.append({
 			"node": wnode,
 			"pivots": pivots,
@@ -564,7 +577,7 @@ func _spawn_escort_wingmen(is_preview: bool) -> void:
 			"boost_offset": 0.0,
 			"landing_only": land_only_w,
 			"cur_pos": wnode.global_position,
-			"cur_vel": _flat_fwd * 120.0,
+			"cur_vel": _flat_fwd * p_spd_init,
 			"cur_basis": _spawn_basis,
 			"form_basis": _spawn_basis,
 			"pos_lag": 1.65 + float(i % 4) * 0.22,
@@ -880,11 +893,15 @@ func _process(raw_delta: float) -> void:
 		if _player != null and is_instance_valid(_player):
 			_capture_player_frame()
 			_lock_hero_camera_frame0()
+			if _player.has_method("set_wings_hyperspace_arrival"):
+				_player.call("set_wings_hyperspace_arrival", WING_UNFOLD_HOLD_DELAY, true)
 			var wp_pos := _player.global_position
 			var wp_basis := _player.global_transform.basis.orthonormalized()
 			var wp_fwd := -wp_basis.z
 			var wp_right := wp_basis.x
 			var wp_up := wp_basis.y
+			var wp_spd_w_v: Variant = _player.get("speed")
+			var wp_spd_w: float = maxf(90.0, float(wp_spd_w_v)) if wp_spd_w_v != null else 125.0
 			for i in range(_escorts.size()):
 				var ed: Dictionary = _escorts[i]
 				var wn: Node3D = ed.get("node", null) as Node3D
@@ -898,7 +915,7 @@ func _process(raw_delta: float) -> void:
 				ed["cur_pos"] = wp_wn
 				ed["cur_basis"] = wp_basis
 				ed["form_basis"] = wp_basis
-				ed["cur_vel"] = wp_fwd * 125.0
+				ed["cur_vel"] = wp_fwd * wp_spd_w
 				_escorts[i] = ed
 		if (_world_ready and _cap_prep_pending.is_empty() and _warmup_total_frames >= ARRIVAL_WARMUP_FRAMES and _warmup_smooth_frames >= 2) or _warmup_total_frames >= ARRIVAL_WARMUP_MAX_FRAMES:
 			_warmup_frames_left = 0
@@ -954,8 +971,9 @@ func _process(raw_delta: float) -> void:
 				var hero_xf := Transform3D.IDENTITY.looking_at((hero["look"] as Vector3) - (hero["pos"] as Vector3), _player.global_transform.basis.y.normalized())
 				hero_xf.origin = hero["pos"] as Vector3
 				var chase_xf := cam.global_transform
-				var chase_fov: float = 64.0
-				var e := smoothstep(0.0, 1.0, clampf(_elapsed / CAM_EASE_DURATION, 0.0, 1.0))
+				var chase_fov: float = cam.fov
+				var ce: float = clampf(_elapsed / CAM_EASE_DURATION, 0.0, 1.0)
+				var e: float = ce * ce * ce * (ce * (ce * 6.0 - 15.0) + 10.0)
 				cam.global_transform = hero_xf.interpolate_with(chase_xf, e)
 				cam.fov = lerpf(float(hero["fov"]), chase_fov, e)
 		else:
@@ -985,7 +1003,7 @@ func _process(raw_delta: float) -> void:
 			var st: float = float(ed["snap_t"]) + delta
 			ed["snap_t"] = st
 			var snap_p := clampf(st / SNAP_DURATION_FIGHTER, 0.0, 1.0)
-			var z_scale := lerpf(6.5, 1.0, 1.0 - pow(1.0 - snap_p, 3.0))
+			var z_scale := lerpf(6.5, 1.0, 1.0 - pow(1.0 - snap_p, 4.0))
 
 			var off: Vector3 = ed["offset"] as Vector3
 			var sway_ph: float = float(ed.get("sway_phase", 0.0))
@@ -1057,8 +1075,10 @@ func _process(raw_delta: float) -> void:
 
 			var pivots: Array = ed["pivots"] as Array
 			if not pivots.is_empty() and not bool(ed.get("landing_only", false)):
-				var fold_t := 1.0 - clampf((_elapsed - 0.35) / 1.4, 0.0, 1.0)
-				ShipCatalog.set_wing_fold_amount(pivots, fold_t)
+				var w_start: float = WING_UNFOLD_HOLD_DELAY + float(i) * 0.06
+				var u_w: float = clampf((_elapsed - w_start) / WING_UNFOLD_DURATION, 0.0, 1.0)
+				var s_w: float = u_w * u_w * u_w * (u_w * (u_w * 6.0 - 15.0) + 10.0)
+				ShipCatalog.set_wing_fold_amount(pivots, 1.0 - s_w)
 
 			_escorts[i] = ed
 			if _elapsed >= total_end:
@@ -1083,13 +1103,10 @@ func _process(raw_delta: float) -> void:
 			continue
 		var st_c: float = minf(1.0, float(cd["snap_t"]) + delta / SNAP_DURATION_CAP)
 		cd["snap_t"] = st_c
-		var z_sc := lerpf(6.5, 1.0, 1.0 - pow(1.0 - st_c, 3.0))
+		var z_sc := lerpf(6.5, 1.0, 1.0 - pow(1.0 - st_c, 4.0))
 		cn.scale = Vector3(1.0, 1.0, z_sc)
 		if st_c >= 1.0 and not bool(cd.get("col_enabled", false)):
-			if not bool(cd.get("col_baked", false)):
-				cd["col_baked"] = true
-				CollisionBaker.attach_mesh_colliders(cn, 2, true, 4.0)
-			else:
+			if bool(cd.get("col_baked", false)):
 				CollisionBaker.set_colliders_enabled(cn, true)
 			cd["col_enabled"] = true
 		cn.global_position += (cd["drift_dir"] as Vector3) * float(cd["drift_spd"]) * delta

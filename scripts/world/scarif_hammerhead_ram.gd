@@ -18,7 +18,8 @@ const GLB_GATE_ARC := "res://assets/env/scarif_isd_gate_arc_aaa.glb"
 # Synchronized Rogue One cinema timeline milestones (seconds)
 # Verified against all 5 hero cinema beats (3.2s, 6.1s, 7.4s, 10.8s, 13.6s) and Selftest #80 (6.45s, 13.60s)
 const T_HH_IMPACT := 2.60
-const T_FIRST_GRIND := 4.50
+const T_FIRST_GRIND := 5.38
+const T_NECK_IMPACT := 5.95
 const T_BRIDGE_SEVER := 6.30
 const T_PEEL_AND_DIVE := 8.80
 const T_GATE_IMPACT := 11.40
@@ -28,19 +29,22 @@ const T_COLLAPSE_END := 16.00
 const T_SEQUENCE_END := 16.50
 
 # Audited local anchors in ISD1/ISD2 HullRoot space (extent=520.0):
-# - ISD bow tip at (0, -32, +260), stern at Z=-260
+# - ISD bow tip at (0, -34.4, +260), stern at Z=-260
 # - ISD1 mid-aft -X wedge rim at (-108, -24, -68), inward flank normal yaw = +16 deg
 # - Hammerhead (+X prow at +97.5) buried 11m into flank: (-191.2, -24.0, -44.2)
-# - ISD2 Sub_Bridge center at (0, +53.2, -198.5), bridge neck shear base at (0, +42.0, -198.0)
+# - ISD2 Sub_Bridge center at (0, +53.2, -198.5), narrow neck shear pivot at (0, +33.0, -198.0)
 const HH_BITE_LOCAL := Vector3(-108.0, -24.0, -68.0)
 const HH_LOCK_POS_LOCAL := Vector3(-191.2, -24.0, -44.2)
 const HH_LOCK_ROT_LOCAL_DEG := Vector3(0.0, 16.0, -3.0)
 const ISD1_HULL_YAW_DEG := 6.0
 const ISD2_HULL_YAW_DEG := -12.0
-const ISD2_BRIDGE_NECK_LOCAL := Vector3(0.0, 44.0, -198.0)
-const ISD2_NECK_WOUND_LOCAL := Vector3(0.0, 38.0, -198.0)
-const ISD2_SEAM_GASH_LOCAL := Vector3(-12.0, 26.0, -172.0)
-const ISD1_BOW_GASH_LOCAL := Vector3(0.0, -24.0, 205.0)
+const ISD1_BOW_TIP_LOCAL := Vector3(0.0, -34.4, 260.0)
+const ISD2_BRIDGE_PIVOT_LOCAL := Vector3(0.0, 33.0, -198.0)
+const ISD2_SEV_BRIDGE_OFFSET := Vector3(0.0, 5.2, 2.0)
+const ISD2_BRIDGE_NECK_LOCAL := Vector3(0.0, 38.2, -196.0)
+const ISD2_NECK_WOUND_LOCAL := Vector3(0.0, 32.0, -198.0)
+const ISD2_SEAM_GASH_LOCAL := Vector3(-18.0, 22.0, -190.0)
+const ISD1_BOW_GASH_LOCAL := Vector3(0.0, -33.5, 244.0)
 const GATE_LOCAL_CENTER := Vector3(0.0, 1410.0, -520.0)
 
 const SPARK_COUNT := 520
@@ -142,21 +146,23 @@ void vertex() {
 }
 
 void fragment() {
-	float u = abs(UV.x * 2.0 - 1.0);
 	float v = clamp(UV.y, 0.0, 1.0);
-	float across = exp(-u * u * 9.5);
-	float head = smoothstep(0.0, 0.14, v) * (1.0 - smoothstep(0.78, 1.0, v));
-	float e = across * head * v_col.a;
-	if (e < 0.008) {
+	float half_w = mix(0.16, 0.88, pow(v, 0.65));
+	float u = abs(UV.x * 2.0 - 1.0) / max(0.06, half_w);
+	float across = exp(-u * u * 7.8);
+	float tail_env = smoothstep(0.0, 0.58, v) * (1.0 - smoothstep(0.86, 1.0, v));
+	float head_dot = exp(-pow((v - 0.86) / 0.085, 2.0)) * exp(-u * u * 4.2) * 1.40;
+	float e = (across * tail_env * 0.82 + head_dot) * v_col.a;
+	if (e < 0.01) {
 		discard;
 	}
-	vec3 core_hot = vec3(1.0, 0.98, 0.84);
-	if (v_col.b > v_col.r * 1.15) {
-		core_hot = vec3(0.92, 0.99, 1.0);
-	}
-	vec3 hot = mix(v_col.rgb, core_hot, clamp(across * smoothstep(0.30, 0.86, v) * 0.92, 0.0, 0.96));
-	ALBEDO = hot * e * 6.4;
-	ALPHA = clamp(e, 0.0, 0.98);
+	bool is_cyan = (v_col.b > v_col.r * 1.15);
+	vec3 tail_col = is_cyan ? vec3(0.06, 0.48, 1.0) : vec3(0.95, 0.24, 0.02);
+	vec3 head_col = is_cyan ? vec3(0.92, 0.99, 1.0) : vec3(1.0, 0.96, 0.78);
+	vec3 hot = mix(tail_col, v_col.rgb, smoothstep(0.08, 0.68, v));
+	hot = mix(hot, head_col, clamp(smoothstep(0.66, 0.92, v) * across + head_dot * 0.42, 0.0, 1.0));
+	ALBEDO = hot * e * 5.6;
+	ALPHA = clamp(e, 0.0, 0.96);
 }
 """
 
@@ -198,6 +204,35 @@ varying vec4 v_col;
 varying float v_heat;
 varying float v_vent;
 
+float sm_hash21(vec2 p) {
+	p = fract(p * vec2(127.1, 311.7));
+	p += dot(p, p + 34.23);
+	return fract(p.x * p.y);
+}
+
+float sm_vnoise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	vec2 u = f * f * (3.0 - 2.0 * f);
+	return mix(
+		mix(sm_hash21(i), sm_hash21(i + vec2(1.0, 0.0)), u.x),
+		mix(sm_hash21(i + vec2(0.0, 1.0)), sm_hash21(i + vec2(1.0, 1.0)), u.x),
+		u.y
+	);
+}
+
+float sm_fbm(vec2 p) {
+	float v = 0.0;
+	float a = 0.52;
+	mat2 m = mat2(vec2(0.80, 0.60), vec2(-0.60, 0.80));
+	for (int i = 0; i < 4; i++) {
+		v += a * sm_vnoise(p);
+		p = m * p * 2.02 + vec2(1.7, 9.2);
+		a *= 0.50;
+	}
+	return v;
+}
+
 void vertex() {
 	v_col = COLOR;
 	v_heat = COLOR.r;
@@ -220,34 +255,33 @@ void vertex() {
 void fragment() {
 	vec2 p = UV * 2.0 - vec2(1.0);
 	float r = length(p);
-	if (r >= 0.95) {
+	if (r >= 0.96) {
 		discard;
 	}
-	float ang = atan(p.y, p.x);
-	float warp = 0.20 * sin(ang * 3.0 + sim_t * 1.4 + v_col.b * 18.0)
-		+ 0.13 * cos(ang * 5.0 - sim_t * 2.1 + v_col.b * 11.0)
-		+ 0.09 * sin(ang * 7.0 + r * 6.0 - sim_t * 2.6);
-	float rw = clamp(r + warp * smoothstep(0.12, 0.72, r), 0.0, 1.0);
-	float n1 = sin(ang * 5.0 + sim_t * 1.9 + v_col.b * 14.0);
-	float n2 = cos(r * 9.0 - sim_t * 2.8 - ang * 3.0 + v_col.b * 9.0);
-	float n3 = sin((p.x * 6.0 - p.y * 5.0) + sim_t * 2.4 + v_col.b * 21.0);
-	float wisp = clamp(0.46 + 0.24 * n1 + 0.18 * n2 + 0.16 * n3, 0.0, 1.0);
-	float radial = pow(1.0 - smoothstep(0.02, 0.80, rw), 2.35) * (0.35 + 0.65 * wisp);
-	float core = exp(-rw * rw * 8.5) * v_heat;
-	vec3 soot_dark = vec3(0.055, 0.045, 0.042);
-	vec3 soot_lit = vec3(0.28, 0.18, 0.12);
-	vec3 vent_col = vec3(0.52, 0.68, 0.82);
+	float seed_ang = v_col.b * 6.28318 + sim_t * 0.16;
+	float cs = cos(seed_ang);
+	float sn = sin(seed_ang);
+	vec2 pr = vec2(p.x * cs - p.y * sn, p.x * sn + p.y * cs);
+	vec2 seed_off = vec2(v_col.b * 17.3, fract(v_col.b * 7.13) * 19.7);
+	float n_warp = sm_fbm(pr * 2.1 + seed_off - vec2(0.0, sim_t * 0.35));
+	float n_billow = sm_fbm(pr * 2.8 + vec2(n_warp * 1.15) + seed_off * 0.6);
+	float rw = clamp(r + (n_warp - 0.52) * 0.42 * smoothstep(0.15, 0.78, r), 0.0, 1.0);
+	float radial = pow(1.0 - smoothstep(0.06, 0.88, rw), 2.15) * (0.42 + 0.58 * n_billow);
+	float core = exp(-rw * rw * 6.2) * (0.55 + 0.45 * n_billow) * v_heat;
+	vec3 soot_dark = vec3(0.055, 0.050, 0.052);
+	vec3 soot_lit = vec3(0.24, 0.18, 0.14);
+	vec3 vent_col = vec3(0.54, 0.70, 0.84);
 	vec3 base_col = mix(
-		mix(soot_dark, soot_lit, clamp(wisp * 0.72 + (1.0 - p.y) * 0.20, 0.0, 1.0)),
+		mix(soot_dark, soot_lit, clamp(n_billow * 0.78 + (0.5 - p.y * 0.5) * 0.18, 0.0, 1.0)),
 		vent_col,
 		clamp(v_vent, 0.0, 1.0)
 	);
-	vec3 fire_o = vec3(1.85, 0.50, 0.05);
-	vec3 fire_w = vec3(2.55, 1.95, 0.75);
-	vec3 col = mix(base_col, fire_o, smoothstep(0.14, 0.52, core));
-	col = mix(col, fire_w, smoothstep(0.58, 0.96, core));
-	float alpha = clamp(radial * v_col.a, 0.0, 0.56);
-	if (alpha < 0.018) {
+	vec3 fire_o = vec3(1.65, 0.44, 0.05);
+	vec3 fire_w = vec3(2.35, 1.70, 0.62);
+	vec3 col = mix(base_col, fire_o, smoothstep(0.18, 0.56, core));
+	col = mix(col, fire_w, smoothstep(0.62, 0.98, core));
+	float alpha = clamp(radial * v_col.a, 0.0, 0.52);
+	if (alpha < 0.016) {
 		discard;
 	}
 	ALBEDO = col;
@@ -497,9 +531,16 @@ var _did_shield_break: bool = false
 var _boom_cd: float = 0.0
 var _last_t: float = -1.0
 
-# Cached ISD2 bridge & engine mesh references (for reversible buckling, severing & power-down)
+# Cached ISD2 bridge, split hull-stub & engine mesh references (reversible neck-pivot buckling & clean decapitation)
 var _isd2_bridge_meshes: Array[Node3D] = []
 var _isd2_bridge_base_xfs: Array[Transform3D] = []
+var _isd2_bridge_p2hr: Array[Transform3D] = []
+var _isd2_bridge_hr2p: Array[Transform3D] = []
+var _isd2_hull_mi: MeshInstance3D = null
+var _isd2_hull_orig_mesh: Mesh = null
+var _isd2_hull_decap_mesh: ArrayMesh = null
+var _isd2_hull_stub_mi: MeshInstance3D = null
+var _isd2_hull_decap_active: bool = false
 var _isd2_engine_nodes: Array[Node3D] = []
 var _isd1_engine_nodes: Array[Node3D] = []
 
@@ -548,11 +589,18 @@ var _gate_shock2_mat: ShaderMaterial = null
 var _shield_overload_mesh: MeshInstance3D = null
 var _shield_overload_mat: ShaderMaterial = null
 
-# Precomputed anchor transforms for zero-seam stage continuity
+# Precomputed anchor transforms & physical spline tracks for zero-seam stage continuity
 var _hh_lock_local_xf: Transform3D = Transform3D.IDENTITY
 var _isd1_hull_rot_xf: Transform3D = Transform3D.IDENTITY
 var _isd2_hull_rot_xf: Transform3D = Transform3D.IDENTITY
 var _bridge_detach_xf: Transform3D = Transform3D.IDENTITY
+var _bridge_detach_hull_basis: Basis = Basis.IDENTITY
+var _bridge_push_dir_w: Vector3 = Vector3.RIGHT
+var _track_t: PackedFloat32Array = PackedFloat32Array()
+var _track_p1: Array[Vector3] = []
+var _track_r1: Array[Vector3] = []
+var _track_p2: Array[Vector3] = []
+var _track_r2: Array[Vector3] = []
 var _piv_start_pos: Vector3 = Vector3.ZERO
 var _rel_isd1_xf: Transform3D = Transform3D.IDENTITY
 var _rel_isd2_xf: Transform3D = Transform3D.IDENTITY
@@ -575,12 +623,77 @@ static func _smoothstep01(u: float) -> float:
 
 
 static func _eval_crunch_progress(u: float) -> float:
-	# Realistic titanic mass inertia: slow initial shove -> builds momentum ->
-	# agonizing metallic crunch deceleration on ISD-2 superstructure contact -> shears cleanly through!
+	# Realistic titanic mass inertia curve preserved for compatibility
 	var c := clampf(u, 0.0, 1.0)
 	var inertia := pow(c, 1.48)
 	var crunch_dip := -0.055 * sin(clampf((c - 0.50) / 0.36, 0.0, 1.0) * PI)
 	return clampf(inertia + crunch_dip * smoothstep(0.42, 0.56, c), 0.0, 1.0)
+
+
+static func _eval_bridge_buckle_xf(u: float) -> Transform3D:
+	# Rigid-body buckle around real conning-tower neck pivot (0, 33, -198) in ISD-2 HullRoot space.
+	# Pushes starboard (+X) and tilts top starboard (-Z rot) strictly under physical ISD-1 prow impact!
+	var b := clampf(u, 0.0, 1.0)
+	return _make_xf(
+		Vector3(b * 6.5, b * 1.4, b * 1.8),
+		Vector3(b * 4.5, -b * 5.5, -b * 12.0)
+	)
+
+
+func _solve_isd1_pos_for_bow(isd2_xf: Transform3D, r1_deg: Vector3, bow_in_isd2: Vector3) -> Vector3:
+	var isd2_hull_xf := isd2_xf * _isd2_hull_rot_xf
+	var target_bow_w := isd2_hull_xf * bow_in_isd2
+	var r1_hull_basis := (_make_xf(Vector3.ZERO, r1_deg) * _isd1_hull_rot_xf).basis
+	return target_bow_w - (r1_hull_basis * ISD1_BOW_TIP_LOCAL)
+
+
+static func _eval_track_vec3(times: PackedFloat32Array, vals: Array[Vector3], t: float) -> Vector3:
+	var n := times.size()
+	if n == 0:
+		return Vector3.ZERO
+	if n == 1 or t <= times[0]:
+		return vals[0]
+	if t >= times[n - 1]:
+		return vals[n - 1]
+	var seg := 0
+	for i in range(n - 1):
+		if t >= times[i] and t <= times[i + 1]:
+			seg = i
+			break
+	var t0 := times[seg]
+	var t1 := times[seg + 1]
+	var dt := maxf(0.0001, t1 - t0)
+	var u := clampf((t - t0) / dt, 0.0, 1.0)
+	var p0 := vals[seg]
+	var p1 := vals[seg + 1]
+	# C1 Catmull-Rom / finite-difference tangents with overshoot clamp for smooth titanic inertia
+	var m0 := (p1 - p0) / dt
+	if seg > 0:
+		var dt_prev := maxf(0.0001, t0 - times[seg - 1])
+		var s_prev := (p0 - vals[seg - 1]) / dt_prev
+		m0 = (s_prev + m0) * 0.5
+	var m1 := (p1 - p0) / dt
+	if seg + 2 < n:
+		var dt_next := maxf(0.0001, times[seg + 2] - t1)
+		var s_next := (vals[seg + 2] - p1) / dt_next
+		m1 = (m1 + s_next) * 0.5
+	var u2 := u * u
+	var u3 := u2 * u
+	var h00 := 2.0 * u3 - 3.0 * u2 + 1.0
+	var h10 := u3 - 2.0 * u2 + u
+	var h01 := -2.0 * u3 + 3.0 * u2
+	var h11 := u3 - u2
+	return p0 * h00 + m0 * (dt * h10) + p1 * h01 + m1 * (dt * h11)
+
+
+static func _xf_to_ancestor(n: Node3D, anc: Node3D) -> Transform3D:
+	var xf := Transform3D.IDENTITY
+	var cur: Node = n
+	while cur != null and cur != anc:
+		if cur is Node3D:
+			xf = (cur as Node3D).transform * xf
+		cur = cur.get_parent()
+	return xf
 
 
 func setup(ctx: Dictionary) -> void:
@@ -628,13 +741,72 @@ func _precompute_anchors() -> void:
 	_isd1_hull_rot_xf = _make_xf(Vector3.ZERO, Vector3(0.0, ISD1_HULL_YAW_DEG, 0.0))
 	_isd2_hull_rot_xf = _make_xf(Vector3.ZERO, Vector3(0.0, ISD2_HULL_YAW_DEG, 0.0))
 
-	# Exact bridge-sever transform at t = T_BRIDGE_SEVER (6.30s)
-	var isd2_slice_xf := _make_xf(Vector3(224.0, 1610.0 + _oy, -408.0), Vector3(3.0, -2.5, 5.5))
-	_bridge_detach_xf = isd2_slice_xf * _isd2_hull_rot_xf * _make_xf(ISD2_BRIDGE_NECK_LOCAL, Vector3.ZERO)
+	# Physically solved 7-knot Rogue One scissor-slice trajectory (t = 2.60 .. 8.80s):
+	# Guarantees ISD-1's real razor bow tip (+Z=260, Y=-34.4) physically drives:
+	#   t=4.60: visibly closing from port (-142, 18, -142) - ZERO contact, bridge intact!
+	#   t=5.15 (T_FIRST_GRIND): first bite into ISD-2 port superstructure (-86, 25, -172)
+	#   t=5.95 (T_NECK_IMPACT): direct physical slam into bridge neck port wall (-20, 36.5, -193)
+	#   t=6.30 (T_BRIDGE_SEVER): razor prow carves clean through bridge neck (+14, 38.0, -197)
+	#   t=7.45: massive starboard follow-through carve (+76, 26.0, -196), shoving _sev_bridge away!
+	#   t=8.80 (T_PEEL_AND_DIVE): deeply locked composite wreck (+92, -6.0, -190) ready for plunge!
+	_track_t = PackedFloat32Array([
+		T_HH_IMPACT, 4.60, T_FIRST_GRIND, T_NECK_IMPACT, T_BRIDGE_SEVER, 7.45, T_PEEL_AND_DIVE
+	])
+	_track_p2 = [
+		Vector3(232.0, 1618.0 + _oy, -455.0),
+		Vector3(229.0, 1615.0 + _oy, -432.0),
+		Vector3(227.0, 1613.0 + _oy, -422.0),
+		Vector3(225.0, 1611.0 + _oy, -412.0),
+		Vector3(224.0, 1610.0 + _oy, -408.0),
+		Vector3(212.0, 1592.0 + _oy, -424.0),
+		Vector3(198.0, 1568.0 + _oy, -446.0),
+	]
+	_track_r2 = [
+		Vector3(0.0, 0.0, 0.0),
+		Vector3(0.0, 0.0, 0.0),
+		Vector3(0.0, 0.0, 0.0),
+		Vector3(1.0, -1.0, 2.0),
+		Vector3(3.0, -2.5, 5.5),
+		Vector3(9.5, -10.0, 15.5),
+		Vector3(16.0, -18.0, 26.0),
+	]
+	_track_r1 = [
+		Vector3(0.0, 0.0, 0.0),
+		Vector3(-1.5, 50.0, -5.0),
+		Vector3(-2.8, 63.0, -7.5),
+		Vector3(-4.0, 69.0, -10.5),
+		Vector3(-4.2, 71.5, -12.0),
+		Vector3(-1.5, 76.0, -16.0),
+		Vector3(11.0, 79.0, -21.0),
+	]
+	var bow_targets: Array[Vector3] = [
+		Vector3.ZERO,
+		Vector3(-138.0, 18.0, -146.0),
+		Vector3(-64.0, 27.5, -178.0),
+		Vector3(-20.0, 36.5, -193.0),
+		Vector3(14.0, 38.0, -197.0),
+		Vector3(76.0, 26.0, -196.0),
+		Vector3(92.0, -6.0, -190.0),
+	]
+	_track_p1 = [Vector3(-240.0, 1650.0 + _oy, -520.0)]
+	for ki in range(1, _track_t.size()):
+		var isd2_k_xf := _make_xf(_track_p2[ki], _track_r2[ki])
+		_track_p1.append(_solve_isd1_pos_for_bow(isd2_k_xf, _track_r1[ki], bow_targets[ki]))
+
+	# Exact flush bridge-sever world transform at t = T_BRIDGE_SEVER (6.30s) matching buckled intact bridge!
+	var isd2_sever_xf := _make_xf(_track_p2[4], _track_r2[4])
+	var isd2_sever_hull_xf := isd2_sever_xf * _isd2_hull_rot_xf
+	_bridge_detach_hull_basis = isd2_sever_hull_xf.basis
+	var piv_xf := Transform3D(Basis.IDENTITY, ISD2_BRIDGE_PIVOT_LOCAL)
+	var sev_off_xf := Transform3D(Basis.IDENTITY, ISD2_SEV_BRIDGE_OFFSET)
+	_bridge_detach_xf = isd2_sever_hull_xf * piv_xf * _eval_bridge_buckle_xf(1.0) * sev_off_xf
+	# Knock vector driven physically by ISD-1's slicing prow (+X starboard, clear dorsal lift & fwd sweep)
+	_bridge_push_dir_w = (_bridge_detach_hull_basis * Vector3(0.82, 0.44, 0.36)).normalized()
 
 	# Locked composite wreck transforms at t = T_PEEL_AND_DIVE (8.80s)
-	var isd1_lock_xf := _make_xf(Vector3(78.0, 1624.0 + _oy, -638.0), Vector3(12.0, 78.0, -22.0))
-	var isd2_lock_xf := _make_xf(Vector3(198.0, 1568.0 + _oy, -446.0), Vector3(16.0, -18.0, 26.0))
+	var last_i := _track_t.size() - 1
+	var isd1_lock_xf := _make_xf(_track_p1[last_i], _track_r1[last_i])
+	var isd2_lock_xf := _make_xf(_track_p2[last_i], _track_r2[last_i])
 	_hh_lock_end_xf = isd1_lock_xf * _isd1_hull_rot_xf * _hh_lock_local_xf
 
 	_piv_start_pos = Vector3(138.0, 1595.0 + _oy, -535.0)
@@ -644,12 +816,110 @@ func _precompute_anchors() -> void:
 	_last_shear_pos = _bridge_detach_xf.origin
 
 
+func _split_isd2_hull_bridge_stub(hull_mi: MeshInstance3D, hull_root: Node3D) -> void:
+	# Cleanly partitions ISD-2's main hull mesh at the narrow conning-tower neck (y > 33.5, z < -155
+	# in HullRoot space) into a decapitated hull + companion upper bridge-underside stub.
+	# Eliminates the leftover floating T-wing/rear-fin shard baked inside isd.glb's hull mesh!
+	if hull_mi == null or hull_mi.mesh == null or hull_root == null:
+		return
+	var orig_mesh: Mesh = hull_mi.mesh
+	var xf_to_hr := _xf_to_ancestor(hull_mi, hull_root)
+	var decap_mesh := ArrayMesh.new()
+	var stub_mesh := ArrayMesh.new()
+	var stub_tri_cnt := 0
+
+	for s in range(orig_mesh.get_surface_count()):
+		var arrs: Array = orig_mesh.surface_get_arrays(s)
+		if arrs.size() <= Mesh.ARRAY_VERTEX or not (arrs[Mesh.ARRAY_VERTEX] is PackedVector3Array):
+			continue
+		var verts: PackedVector3Array = arrs[Mesh.ARRAY_VERTEX] as PackedVector3Array
+		var mat: Material = hull_mi.get_active_material(s)
+		if mat == null:
+			mat = orig_mesh.surface_get_material(s)
+		var has_idx: bool = (arrs.size() > Mesh.ARRAY_INDEX and arrs[Mesh.ARRAY_INDEX] is PackedInt32Array and (arrs[Mesh.ARRAY_INDEX] as PackedInt32Array).size() >= 3)
+		if has_idx:
+			var idxs: PackedInt32Array = arrs[Mesh.ARRAY_INDEX] as PackedInt32Array
+			var decap_idx := PackedInt32Array()
+			var stub_idx := PackedInt32Array()
+			var tri_i := 0
+			var ic := idxs.size()
+			while tri_i + 2 < ic:
+				var i0 := idxs[tri_i]
+				var i1 := idxs[tri_i + 1]
+				var i2 := idxs[tri_i + 2]
+				var p0 := xf_to_hr * verts[i0]
+				var p1 := xf_to_hr * verts[i1]
+				var p2 := xf_to_hr * verts[i2]
+				var avg_z := (p0.z + p1.z + p2.z) * 0.3333333
+				var avg_y := (p0.y + p1.y + p2.y) * 0.3333333
+				var max_y := maxf(p0.y, maxf(p1.y, p2.y))
+				var is_stub := (avg_z < -155.0) and (avg_y > 33.2 or max_y > 35.5)
+				if is_stub:
+					stub_idx.append(i0); stub_idx.append(i1); stub_idx.append(i2)
+					stub_tri_cnt += 1
+				else:
+					decap_idx.append(i0); decap_idx.append(i1); decap_idx.append(i2)
+				tri_i += 3
+			if decap_idx.size() >= 3:
+				var d_arrs := arrs.duplicate()
+				d_arrs[Mesh.ARRAY_INDEX] = decap_idx
+				decap_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, d_arrs)
+				if mat != null:
+					decap_mesh.surface_set_material(decap_mesh.get_surface_count() - 1, mat)
+			if stub_idx.size() >= 3:
+				var s_arrs := arrs.duplicate()
+				s_arrs[Mesh.ARRAY_INDEX] = stub_idx
+				stub_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, s_arrs)
+				if mat != null:
+					stub_mesh.surface_set_material(stub_mesh.get_surface_count() - 1, mat)
+		else:
+			decap_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrs)
+			if mat != null:
+				decap_mesh.surface_set_material(decap_mesh.get_surface_count() - 1, mat)
+
+	if stub_tri_cnt <= 0 or decap_mesh.get_surface_count() == 0:
+		return
+
+	_isd2_hull_mi = hull_mi
+	_isd2_hull_orig_mesh = orig_mesh
+	_isd2_hull_decap_mesh = decap_mesh
+	_isd2_hull_decap_active = false
+
+	_isd2_hull_stub_mi = MeshInstance3D.new()
+	_isd2_hull_stub_mi.name = "ISD2HullBridgeStub"
+	_isd2_hull_stub_mi.mesh = stub_mesh
+	_isd2_hull_stub_mi.transform = hull_mi.transform
+	_isd2_hull_stub_mi.cast_shadow = hull_mi.cast_shadow
+	_isd2_hull_stub_mi.visible = false
+	var h_parent := hull_mi.get_parent()
+	if h_parent != null:
+		h_parent.add_child(_isd2_hull_stub_mi)
+		var p2hr := _xf_to_ancestor(h_parent as Node3D, hull_root) if (h_parent is Node3D) else Transform3D.IDENTITY
+		_isd2_bridge_meshes.append(_isd2_hull_stub_mi)
+		_isd2_bridge_base_xfs.append(_isd2_hull_stub_mi.transform)
+		_isd2_bridge_p2hr.append(p2hr)
+		_isd2_bridge_hr2p.append(p2hr.affine_inverse())
+
+
 func _discover_ship_subnodes() -> void:
 	_isd2_bridge_meshes.clear()
 	_isd2_bridge_base_xfs.clear()
+	_isd2_bridge_p2hr.clear()
+	_isd2_bridge_hr2p.clear()
+	_isd2_hull_mi = null
+	_isd2_hull_orig_mesh = null
+	_isd2_hull_decap_mesh = null
+	if _isd2_hull_stub_mi != null and is_instance_valid(_isd2_hull_stub_mi):
+		_isd2_hull_stub_mi.queue_free()
+	_isd2_hull_stub_mi = null
+	_isd2_hull_decap_active = false
 	_isd2_engine_nodes.clear()
 	_isd1_engine_nodes.clear()
 	if _isd2 != null and is_instance_valid(_isd2):
+		var isd2_hr := _isd2.get_node_or_null("HullRoot") as Node3D
+		if isd2_hr == null:
+			isd2_hr = _isd2
+		var found_hull_mi: MeshInstance3D = null
 		var stk: Array[Node] = [_isd2]
 		while not stk.is_empty():
 			var cur: Node = stk.pop_back()
@@ -657,12 +927,20 @@ func _discover_ship_subnodes() -> void:
 			if cur is Node3D:
 				if ("sub_bridge" in nlow) or ("sub_shieldgen" in nlow):
 					var bn := cur as Node3D
+					var par := bn.get_parent() as Node3D
+					var p2hr := _xf_to_ancestor(par, isd2_hr) if par != null else Transform3D.IDENTITY
 					_isd2_bridge_meshes.append(bn)
 					_isd2_bridge_base_xfs.append(bn.transform)
+					_isd2_bridge_p2hr.append(p2hr)
+					_isd2_bridge_hr2p.append(p2hr.affine_inverse())
+				elif nlow == "hull" and cur is MeshInstance3D and found_hull_mi == null:
+					found_hull_mi = cur as MeshInstance3D
 				elif ("enginebank" in nlow) or ("engineglow" in nlow) or ("capitalengine" in nlow):
 					_isd2_engine_nodes.append(cur as Node3D)
 			for ch in cur.get_children():
 				stk.append(ch)
+		if found_hull_mi != null:
+			_split_isd2_hull_bridge_stub(found_hull_mi, isd2_hr)
 	if _isd1 != null and is_instance_valid(_isd1):
 		var stk1: Array[Node] = [_isd1]
 		while not stk1.is_empty():
@@ -674,7 +952,7 @@ func _discover_ship_subnodes() -> void:
 				stk1.append(ch1)
 
 
-func _instantiate_aaa_glb(glb_path: String, scale_val: float, node_name: String) -> Node3D:
+func _instantiate_aaa_glb(glb_path: String, scale_val: float, node_name: String, scale_vec: Vector3 = Vector3.ZERO, hull_tint: Color = Color.WHITE) -> Node3D:
 	var holder := Node3D.new()
 	holder.name = node_name
 	if not ResourceLoader.exists(glb_path):
@@ -685,13 +963,13 @@ func _instantiate_aaa_glb(glb_path: String, scale_val: float, node_name: String)
 	var inst := (res as PackedScene).instantiate() as Node3D
 	if inst == null:
 		return holder
-	inst.scale = Vector3.ONE * scale_val
-	_prepare_aaa_materials(inst)
+	inst.scale = scale_vec if scale_vec.length_squared() > 0.001 else (Vector3.ONE * scale_val)
+	_prepare_aaa_materials(inst, hull_tint)
 	holder.add_child(inst)
 	return holder
 
 
-func _prepare_aaa_materials(root_node: Node) -> void:
+func _prepare_aaa_materials(root_node: Node, hull_tint: Color = Color.WHITE) -> void:
 	var stk: Array[Node] = [root_node]
 	while not stk.is_empty():
 		var cur: Node = stk.pop_back()
@@ -702,19 +980,22 @@ func _prepare_aaa_materials(root_node: Node) -> void:
 				for s in range(mi.mesh.get_surface_count()):
 					var mat := mi.get_active_material(s)
 					if mat is StandardMaterial3D:
-						var sm := mat as StandardMaterial3D
+						var sm := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
 						sm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 						if sm.normal_enabled:
 							sm.normal_scale = maxf(sm.normal_scale, 1.12)
 						var mlow: String = sm.resource_name.to_lower()
 						if "molten" in mlow:
-							sm.emission_energy_multiplier = maxf(sm.emission_energy_multiplier, 6.2)
+							sm.emission_energy_multiplier = maxf(sm.emission_energy_multiplier, 5.8)
 						elif "gatecyan" in mlow:
-							sm.emission_energy_multiplier = maxf(sm.emission_energy_multiplier, 6.6)
+							sm.emission_energy_multiplier = maxf(sm.emission_energy_multiplier, 6.4)
 						elif "bridgeviewport" in mlow:
-							sm.emission_energy_multiplier = maxf(sm.emission_energy_multiplier, 3.6)
+							sm.emission_energy_multiplier = maxf(sm.emission_energy_multiplier, 3.4)
 						elif "deckinterior" in mlow:
-							sm.emission_energy_multiplier = maxf(sm.emission_energy_multiplier, 3.8)
+							sm.emission_energy_multiplier = maxf(sm.emission_energy_multiplier, 3.6)
+						elif ("hull" in mlow) and not ("scorch" in mlow) and hull_tint != Color.WHITE:
+							sm.albedo_color = sm.albedo_color * hull_tint
+						mi.set_surface_override_material(s, sm)
 		for ch in cur.get_children():
 			stk.append(ch)
 
@@ -727,20 +1008,26 @@ func _build_fx_rig() -> void:
 	var parent_n: Node3D = _orbital_root if (_orbital_root != null and is_instance_valid(_orbital_root)) else self
 	parent_n.add_child(_fx_root)
 
-	# 1. Bespoke Blender 5.3 sculpted AAA destruction props (v2 cinema overhaul)
-	_sev_bridge = _instantiate_aaa_glb(GLB_SEVERED_BRIDGE, 1.06, "SeveredISDBridgeAAA")
+	# 1. Bespoke Blender 5.3 sculpted AAA destruction props (matched scale & Imperial grey to isd.glb!)
+	_sev_bridge = _instantiate_aaa_glb(
+		GLB_SEVERED_BRIDGE, 1.0, "SeveredISDBridgeAAA",
+		Vector3(0.95, 0.86, 1.12), Color(0.75, 0.77, 0.81)
+	)
 	_fx_root.add_child(_sev_bridge)
 
-	_seam_gash = _instantiate_aaa_glb(GLB_HULL_GASH, 1.32, "ISDSeamMoltenGashAAA")
+	_seam_gash = _instantiate_aaa_glb(GLB_HULL_GASH, 0.50, "ISDSeamMoltenGashAAA", Vector3.ZERO, Color(0.76, 0.78, 0.82))
 	_fx_root.add_child(_seam_gash)
 
-	_bow_gash = _instantiate_aaa_glb(GLB_HULL_GASH, 0.80, "ISDBowMoltenGashAAA")
+	_bow_gash = _instantiate_aaa_glb(GLB_HULL_GASH, 0.28, "ISDBowMoltenGashAAA", Vector3.ZERO, Color(0.76, 0.78, 0.82))
 	_fx_root.add_child(_bow_gash)
 
-	_prow_gash = _instantiate_aaa_glb(GLB_HULL_GASH, 0.56, "HHProwWeldGashAAA")
+	_prow_gash = _instantiate_aaa_glb(GLB_HULL_GASH, 0.52, "HHProwWeldGashAAA", Vector3.ZERO, Color(0.76, 0.78, 0.82))
 	_fx_root.add_child(_prow_gash)
 
-	_neck_wound = _instantiate_aaa_glb(GLB_HULL_GASH, 0.54, "ISD2BridgeNeckWoundAAA")
+	_neck_wound = _instantiate_aaa_glb(
+		GLB_HULL_GASH, 0.38, "ISD2BridgeNeckWoundAAA",
+		Vector3(0.36, 0.32, 0.42), Color(0.76, 0.78, 0.82)
+	)
 	_fx_root.add_child(_neck_wound)
 
 	# 2. 5 Monumental Buckled Shattered Shield Gate Armored Orbital Ring Arcs (varied scale & twist!)
@@ -769,32 +1056,43 @@ func _build_fx_rig() -> void:
 		})
 
 	# 3. 14 High-Detail Beveled ISD Hull Slabs & Ruptured Turbolaser Wrecks
+	# ISD bridge-shear chunks spawn strictly on/after prow-to-neck impact (6.03..6.52s) at realistic scale!
 	_debris_chunks.clear()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 20161216
 	for di in range(14):
 		var is_gate_chunk: bool = (di >= 8)
 		var glb_p: String = GLB_HULL_SLAB if (di % 2 == 0) else GLB_GIRDER_WRECK
-		var scl: float = rng.randf_range(0.72, 1.12) if not is_gate_chunk else rng.randf_range(0.95, 1.38)
-		var dn := _instantiate_aaa_glb(glb_p, scl, "ISDDebrisChunkAAA_%d" % di)
+		var scl: float = rng.randf_range(0.18, 0.30) if not is_gate_chunk else rng.randf_range(0.95, 1.38)
+		var dn := _instantiate_aaa_glb(glb_p, scl, "ISDDebrisChunkAAA_%d" % di, Vector3.ZERO, Color(0.76, 0.78, 0.82))
 		_fx_root.add_child(dn)
 		var ang_d: float = float(di) * (TAU / 8.0) + 0.34
-		var vel_d := Vector3(
-			cos(ang_d) * rng.randf_range(38.0, 68.0) + (28.0 if not is_gate_chunk else 0.0),
-			rng.randf_range(-14.0, 38.0),
-			sin(ang_d) * rng.randf_range(36.0, 64.0) + (18.0 if not is_gate_chunk else 0.0)
-		)
+		var vel_d: Vector3
+		if is_gate_chunk:
+			vel_d = Vector3(
+				cos(ang_d) * rng.randf_range(42.0, 74.0),
+				rng.randf_range(-16.0, 40.0),
+				sin(ang_d) * rng.randf_range(42.0, 74.0)
+			)
+		else:
+			# Physically knocked starboard (+X_isd2) & fanned by ISD-1's advancing wedge prow!
+			var local_v := Vector3(
+				rng.randf_range(44.0, 92.0),
+				rng.randf_range(10.0, 48.0),
+				rng.randf_range(-28.0, 44.0)
+			)
+			vel_d = _bridge_detach_hull_basis * local_v
 		_debris_chunks.append({
 			"node": dn,
 			"is_gate": is_gate_chunk,
 			"ang": ang_d,
 			"vel": vel_d,
 			"spin_deg": Vector3(
-				rng.randf_range(-52.0, 52.0),
 				rng.randf_range(-62.0, 62.0),
-				rng.randf_range(-50.0, 50.0)
+				rng.randf_range(-72.0, 72.0),
+				rng.randf_range(-58.0, 58.0)
 			),
-			"spawn_t": T_GATE_SHATTER if is_gate_chunk else (T_FIRST_GRIND + 0.85 + float(di % 4) * 0.24),
+			"spawn_t": T_GATE_SHATTER if is_gate_chunk else (T_NECK_IMPACT + 0.08 + float(di) * 0.07),
 		})
 
 	# 4. Pooled High-Density VFX: 520 Molten Sparks, 64 Tumbling Shrapnel, 64 Wispy Plumes, 16 Deck Flashes
@@ -993,39 +1291,64 @@ func _build_spark_pool(rng: RandomNumberGenerator) -> void:
 
 	_spark_seeds.clear()
 	for i in range(SPARK_COUNT):
-		# Stream 0 (0..159): HH prow bite curtain
-		# Stream 1 (160..399): ISD1/ISD2 scissor-slice roaring molten fountain
-		# Stream 2 (400..459): Severed bridge & torn shield dome trail
+		# Stream 0 (0..139): HH prow bite shower
+		# Stream 1 (140..399): Focused molten steel grinder shower streaming off live ISD-1/ISD-2 shear seam!
+		# Stream 2 (400..459): Severed bridge neck embers + sparse cyan electrical arcs
 		# Stream 3 (460..519): Shield gate cyan/gold shatter spark burst
-		var stream_id: int = 0 if i < 160 else (1 if i < 400 else (2 if i < 460 else 3))
-		var dir := Vector3(rng.randf_range(-1.0, 1.0), rng.randf_range(-0.35, 1.0), rng.randf_range(-1.0, 1.0)).normalized()
-		var c_hot := Color(1.0, 0.96, 0.76) if (i % 3 == 0) else (Color(1.0, 0.68, 0.14) if (i % 3 == 1) else Color(1.0, 0.38, 0.05))
+		var stream_id: int = 0 if i < 140 else (1 if i < 400 else (2 if i < 460 else 3))
+		var dir := Vector3.UP
+		var c_hot := Color(1.0, 0.94, 0.68) if (i % 4 == 0) else (Color(1.0, 0.64, 0.12) if (i % 4 <= 2) else Color(1.0, 0.36, 0.04))
+		var spd: float = 80.0
+		var len_s: float = 7.0
+		var wid_s: float = 0.36
+		var off_s := Vector3.ZERO
 		if stream_id == 0:
 			# Fan backward & outward from Hammerhead prow bite along ISD-1 port hull!
-			dir = Vector3(rng.randf_range(-1.0, -0.18), rng.randf_range(-0.75, 0.95), rng.randf_range(-0.95, 0.95)).normalized()
+			dir = Vector3(rng.randf_range(-1.0, -0.22), rng.randf_range(-0.55, 0.85), rng.randf_range(-0.85, 0.85)).normalized()
+			spd = rng.randf_range(42.0, 108.0)
+			len_s = rng.randf_range(4.2, 10.5)
+			wid_s = rng.randf_range(0.24, 0.50)
+			off_s = Vector3(rng.randf_range(-10.0, 10.0), rng.randf_range(-8.0, 10.0), rng.randf_range(-14.0, 14.0))
 		elif stream_id == 1:
-			# Roaring curtain erupting upward & outward along ISD-1/ISD-2 grinding trench!
-			dir = Vector3(rng.randf_range(-0.85, 1.0), rng.randf_range(0.28, 1.0), rng.randf_range(-0.90, 0.90)).normalized()
+			# Fine directional metallic grinder spray streaming in ISD-2 local (+X prow push, +Y/+-Z deflection)!
+			var is_backspray := (i % 5 == 0)
+			var dx := rng.randf_range(-0.55, -0.05) if is_backspray else rng.randf_range(0.26, 1.0)
+			var dy := rng.randf_range(0.16, 0.92)
+			var dz := rng.randf_range(-0.68, 0.68)
+			dir = Vector3(dx, dy, dz).normalized()
+			spd = rng.randf_range(66.0, 165.0)
+			len_s = rng.randf_range(5.5, 15.5)
+			wid_s = rng.randf_range(0.36, 0.72)
+			off_s = Vector3(rng.randf_range(-10.0, 6.0), rng.randf_range(-5.0, 7.0), rng.randf_range(-12.0, 12.0))
 		elif stream_id == 2:
-			# Trailing molten slag + cyan electrical dome sparks off tumbling severed bridge!
+			# Tight molten drips & sparse cyan electrical sparks off tumbling severed bridge neck!
 			if i % 4 == 0:
-				c_hot = Color(0.28, 0.88, 1.0)
-			dir = Vector3(rng.randf_range(-0.9, 0.9), rng.randf_range(-0.85, 0.65), rng.randf_range(-0.9, 0.9)).normalized()
+				c_hot = Color(0.24, 0.86, 1.0)
+			dir = Vector3(rng.randf_range(-0.75, 0.85), rng.randf_range(-0.85, 0.45), rng.randf_range(-0.75, 0.75)).normalized()
+			spd = rng.randf_range(28.0, 76.0)
+			len_s = rng.randf_range(2.8, 7.6)
+			wid_s = rng.randf_range(0.18, 0.38)
+			off_s = Vector3(rng.randf_range(-12.0, 12.0), rng.randf_range(-10.0, 4.0), rng.randf_range(-12.0, 12.0))
 		else:
 			# Radial shield gate shatter burst (electric cyan + gold-white plasma)
 			var ga: float = rng.randf() * TAU
 			dir = Vector3(cos(ga), rng.randf_range(-0.32, 0.72), sin(ga)).normalized()
 			if i % 2 == 0:
 				c_hot = Color(0.22, 0.88, 1.0)
+			spd = rng.randf_range(120.0, 245.0)
+			len_s = rng.randf_range(7.0, 18.0)
+			wid_s = rng.randf_range(0.36, 0.82)
+			off_s = Vector3(rng.randf_range(-34.0, 34.0), rng.randf_range(-10.0, 14.0), rng.randf_range(-42.0, 42.0))
 		_spark_seeds.append({
 			"stream": stream_id,
 			"dir": dir,
-			"speed": rng.randf_range(82.0, 195.0) if stream_id == 1 else (rng.randf_range(120.0, 260.0) if stream_id == 3 else rng.randf_range(54.0, 138.0)),
-			"rate": rng.randf_range(0.85, 1.85),
+			"speed": spd,
+			"rate": rng.randf_range(1.15, 2.35) if stream_id == 1 else rng.randf_range(0.90, 1.85),
 			"phase": rng.randf(),
-			"length": rng.randf_range(14.0, 38.0) if stream_id != 0 else rng.randf_range(10.0, 26.0),
-			"width": rng.randf_range(1.1, 2.5),
-			"off": Vector3(rng.randf_range(-34.0, 34.0), rng.randf_range(-10.0, 14.0), rng.randf_range(-42.0, 42.0)),
+			"length": len_s,
+			"width": wid_s,
+			"off": off_s,
+			"seam_u": rng.randf(),
 			"col": c_hot,
 		})
 
@@ -1469,17 +1792,8 @@ func start_ram() -> void:
 func _eval_ship_xforms(t: float) -> Dictionary:
 	var p1_0 := Vector3(-240.0, 1650.0 + _oy, -520.0)
 	var r1_0 := Vector3.ZERO
-	var p1_slice := Vector3(12.0, 1678.0 + _oy, -672.0)
-	var r1_slice := Vector3(-3.5, 68.0, -14.0)
-	var p1_lock := Vector3(78.0, 1624.0 + _oy, -638.0)
-	var r1_lock := Vector3(12.0, 78.0, -22.0)
-
 	var p2_0 := Vector3(245.0, 1625.0 + _oy, -520.0)
 	var p2_pre := Vector3(232.0, 1618.0 + _oy, -455.0)
-	var p2_slice := Vector3(224.0, 1610.0 + _oy, -408.0)
-	var p2_lock := Vector3(198.0, 1568.0 + _oy, -446.0)
-	var r2_slice := Vector3(3.0, -2.5, 5.5)
-	var r2_lock := Vector3(16.0, -18.0, 26.0)
 
 	if t < T_HH_IMPACT:
 		var u := clampf(t / T_HH_IMPACT, 0.0, 1.0)
@@ -1495,37 +1809,20 @@ func _eval_ship_xforms(t: float) -> Dictionary:
 		return {"isd1": isd1_xf, "isd2": isd2_xf, "hh": Transform3D(Basis(q_hh), p_hh)}
 
 	if t < T_PEEL_AND_DIVE:
-		var p1: Vector3
-		var r1: Vector3
-		var p2: Vector3
-		var r2: Vector3
-		if t < T_BRIDGE_SEVER:
-			var u1 := clampf((t - T_HH_IMPACT) / (T_BRIDGE_SEVER - T_HH_IMPACT), 0.0, 1.0)
-			var e1 := _eval_crunch_progress(u1)
-			p1 = p1_0.lerp(p1_slice, e1)
-			r1 = r1_0.lerp(r1_slice, e1)
-			p2 = p2_pre.lerp(p2_slice, u1)
-			r2 = Vector3.ZERO
-			if u1 > 0.56:
-				var ju := _smoothstep01((u1 - 0.56) / 0.44)
-				r2 = r2_slice * ju
-		else:
-			var u2 := clampf((t - T_BRIDGE_SEVER) / (T_PEEL_AND_DIVE - T_BRIDGE_SEVER), 0.0, 1.0)
-			var e2 := _smoothstep01(u2)
-			p1 = p1_slice.lerp(p1_lock, e2)
-			r1 = r1_slice.lerp(r1_lock, e2)
-			p2 = p2_slice.lerp(p2_lock, e2)
-			r2 = r2_slice.lerp(r2_lock, e2)
+		var p1 := _eval_track_vec3(_track_t, _track_p1, t)
+		var r1 := _eval_track_vec3(_track_t, _track_r1, t)
+		var p2 := _eval_track_vec3(_track_t, _track_p2, t)
+		var r2 := _eval_track_vec3(_track_t, _track_r2, t)
 		var isd1_xf := _make_xf(p1, r1)
 		var isd2_xf := _make_xf(p2, r2)
 		# High-frequency full-burn engine & hull-grind tremor on the straining Hammerhead!
-		var vib_amp := 0.36 if t < T_BRIDGE_SEVER else 0.24
+		var vib_amp := 0.34 if t < T_BRIDGE_SEVER else 0.22
 		var vib_pos := Vector3(
 			sin(t * 58.0) * vib_amp * 0.5,
 			sin(t * 73.0 + 1.1) * vib_amp,
 			cos(t * 64.0 + 0.7) * vib_amp * 0.65
 		)
-		var vib_rot := Vector3(sin(t * 49.0) * 0.32, 0.0, cos(t * 53.0) * 0.48)
+		var vib_rot := Vector3(sin(t * 49.0) * 0.30, 0.0, cos(t * 53.0) * 0.44)
 		var hh_xf := isd1_xf * _isd1_hull_rot_xf * _hh_lock_local_xf * _make_xf(vib_pos, vib_rot)
 		return {"isd1": isd1_xf, "isd2": isd2_xf, "hh": hh_xf}
 
@@ -1589,9 +1886,19 @@ func apply_pose(t_raw: float, spawn_fx: bool = true, dt: float = 0.016) -> void:
 	var isd1_hull_xf := isd1_xf * _isd1_hull_rot_xf
 	var isd2_hull_xf := isd2_xf * _isd2_hull_rot_xf
 	var bite_world := isd1_hull_xf * HH_BITE_LOCAL
-	var seam_xf := isd2_hull_xf * _make_xf(ISD2_SEAM_GASH_LOCAL, Vector3(0.0, 86.0, 10.0))
+	var bow_world := isd1_hull_xf * ISD1_BOW_TIP_LOCAL
+	var bow_in_isd2 := isd2_hull_xf.affine_inverse() * bow_world
+	# Active contact point stays strictly inside ISD-2's real superstructure/neck envelope (never floating in open air!)
+	var entry_in_isd2 := Vector3(-44.0, 23.0, -188.0)
+	var live_cut_in_isd2 := Vector3(
+		clampf(bow_in_isd2.x, -44.0, 44.0),
+		clampf(bow_in_isd2.y, 20.0, 36.0),
+		clampf(bow_in_isd2.z, -204.0, -180.0)
+	)
+	var entry_world := isd2_hull_xf * entry_in_isd2
+	var contact_world := isd2_hull_xf * live_cut_in_isd2
 	var neck_xf := isd2_hull_xf * _make_xf(ISD2_NECK_WOUND_LOCAL, Vector3(0.0, 90.0, 0.0))
-	_last_shear_pos = seam_xf.origin
+	_last_shear_pos = contact_world
 
 	# 1. Apply exact transforms to ISD1, ISD2, Hammerhead
 	var submerged := (t >= T_SEQUENCE_END - 0.05)
@@ -1645,36 +1952,63 @@ func apply_pose(t_raw: float, spawn_fx: bool = true, dt: float = 0.016) -> void:
 		_prow_weld_light.light_energy = weld_e
 		_prow_weld_light.position = bite_world + Vector3(-22.0, 12.0, 6.0)
 
-	# 4. Deep Cavernous Multi-Deck Molten Hull Breaches on Live Scissor-Slice Seam (active t >= 4.50s)
+	# 4. Molten Hull Breaches strictly embedded inside ISD-2's real superstructure BEHIND ISD-1's advancing prow!
 	var show_seam := (t >= T_FIRST_GRIND and not submerged)
 	if _seam_gash != null and is_instance_valid(_seam_gash):
-		_seam_gash.visible = show_seam
-		if show_seam:
-			var g_grow := _smoothstep01((t - T_FIRST_GRIND) / 1.15)
-			_seam_gash.transform = seam_xf.scaled_local(Vector3(0.68 + 0.32 * g_grow, 0.74 + 0.26 * g_grow, 0.50 + 0.50 * g_grow))
+		var show_hull_scar := show_seam and (bow_in_isd2.x > -46.0)
+		_seam_gash.visible = show_hull_scar
+		if show_hull_scar:
+			# Embed flush inside ISD-2's real terraced citadel wall (x in [-42..+42], y=21) strictly behind bow X!
+			var cut_x_end := clampf(bow_in_isd2.x, -38.0, 40.0)
+			var cut_len := maxf(10.0, cut_x_end - (-42.0))
+			var cut_span := clampf(cut_len / 86.0, 0.14, 0.96)
+			var mid_local := Vector3((-42.0 + cut_x_end) * 0.5, 21.5, -193.0)
+			var live_seam_xf := isd2_hull_xf * _make_xf(mid_local, Vector3(0.0, 88.0, 4.0))
+			_seam_gash.transform = live_seam_xf.scaled_local(Vector3(0.54, 0.44, cut_span))
 	if _bow_gash != null and is_instance_valid(_bow_gash):
 		_bow_gash.visible = show_seam
 		if show_seam:
-			_bow_gash.transform = isd1_hull_xf * _make_xf(ISD1_BOW_GASH_LOCAL, Vector3(0.0, 0.0, -12.0))
+			var bg_grow := _smoothstep01((t - T_FIRST_GRIND) / 0.70)
+			_bow_gash.transform = (isd1_hull_xf * _make_xf(ISD1_BOW_GASH_LOCAL, Vector3(0.0, 0.0, -8.0))).scaled_local(
+				Vector3.ONE * (0.45 + 0.55 * bg_grow)
+			)
 	if _shear_light != null and is_instance_valid(_shear_light):
 		if show_seam:
 			var pulse := 0.84 + 0.16 * sin(t * 32.0)
 			var decay := 1.0 - clampf((t - T_GATE_SHATTER) / 3.5, 0.0, 0.72)
-			_shear_light.light_energy = 58.0 * pulse * decay
-			_shear_light.position = seam_xf.origin + Vector3(-6.0, 34.0, 18.0)
+			var ramp_in := _smoothstep01((t - T_FIRST_GRIND) / 0.35)
+			_shear_light.light_energy = 54.0 * pulse * decay * ramp_in
+			_shear_light.position = contact_world + Vector3(0.0, 26.0, 14.0)
 		else:
 			_shear_light.light_energy = 0.0
 
-	# 5. ICONIC ROGUE ONE BRIDGE-TOWER BUCKLE (5.45..6.30s) -> DECAPITATION (t >= 6.30s, reversible!)
+	# 5. PHYSICAL CONTACT BRIDGE-TOWER BUCKLE (5.95..6.30s ONLY!) -> CLEAN DECAPITATION (t >= 6.30s, ZERO duplicate!)
 	var severed := (t >= T_BRIDGE_SEVER)
-	var buckle_u := _smoothstep01((t - 5.45) / (T_BRIDGE_SEVER - 5.45)) if (not severed and t > 5.45) else 0.0
-	var buckle_xf := _make_xf(Vector3(buckle_u * 4.5, -buckle_u * 1.2, buckle_u * 2.5), Vector3(buckle_u * 4.5, -buckle_u * 5.0, -buckle_u * 9.5))
+	var buckle_u := _smoothstep01((t - T_NECK_IMPACT) / (T_BRIDGE_SEVER - T_NECK_IMPACT)) if (not severed and t > T_NECK_IMPACT) else 0.0
+	var need_decap_split := severed or (buckle_u > 0.001)
+	if _isd2_hull_mi != null and is_instance_valid(_isd2_hull_mi) and _isd2_hull_decap_mesh != null:
+		if need_decap_split and not _isd2_hull_decap_active:
+			_isd2_hull_mi.mesh = _isd2_hull_decap_mesh
+			_isd2_hull_decap_active = true
+		elif (not need_decap_split) and _isd2_hull_decap_active and _isd2_hull_orig_mesh != null:
+			_isd2_hull_mi.mesh = _isd2_hull_orig_mesh
+			_isd2_hull_decap_active = false
+
+	var piv_xf := Transform3D(Basis.IDENTITY, ISD2_BRIDGE_PIVOT_LOCAL)
+	var piv_inv := piv_xf.affine_inverse()
+	var buckle_xf := _eval_bridge_buckle_xf(buckle_u)
 	for bi in range(_isd2_bridge_meshes.size()):
 		var bm: Node3D = _isd2_bridge_meshes[bi]
 		if is_instance_valid(bm):
-			bm.visible = not severed
+			if bm == _isd2_hull_stub_mi:
+				bm.visible = (need_decap_split and not severed)
+			else:
+				bm.visible = not severed
 			if bi < _isd2_bridge_base_xfs.size():
-				bm.transform = _isd2_bridge_base_xfs[bi] * buckle_xf if (buckle_u > 0.001) else _isd2_bridge_base_xfs[bi]
+				if buckle_u > 0.001 and bi < _isd2_bridge_p2hr.size():
+					bm.transform = _isd2_bridge_hr2p[bi] * piv_xf * buckle_xf * piv_inv * _isd2_bridge_p2hr[bi] * _isd2_bridge_base_xfs[bi]
+				else:
+					bm.transform = _isd2_bridge_base_xfs[bi]
 
 	for en2 in _isd2_engine_nodes:
 		if is_instance_valid(en2):
@@ -1689,19 +2023,18 @@ func apply_pose(t_raw: float, spawn_fx: bool = true, dt: float = 0.016) -> void:
 		_sev_bridge.visible = severed
 		if severed:
 			var b_age := maxf(0.0, t - T_BRIDGE_SEVER)
-			# Sweeps diagonally upward and toward the camera-right foreground in heroic slow-mo tumble!
-			sev_bridge_pos = _bridge_detach_xf.origin + Vector3(
-				34.0 * b_age,
-				30.0 * b_age - 1.8 * b_age * b_age,
-				44.0 * b_age
-			)
+			# C1-smooth physical knock-off driven by ISD-1's advancing wedge prow (zero jump at t=6.30s!)
+			var tau_push := 0.42
+			var s_push := 28.0 * b_age + (84.0 - 28.0) * (b_age - tau_push * (1.0 - exp(-b_age / tau_push)))
+			sev_bridge_pos = _bridge_detach_xf.origin + _bridge_push_dir_w * s_push + Vector3(0.0, -1.4 * b_age * b_age, 0.0)
+			var b_rot := 0.45 * b_age + 0.55 * (b_age - 0.35 * (1.0 - exp(-b_age / 0.35)))
 			var base_q := _bridge_detach_xf.basis.get_rotation_quaternion()
-			var tumble_q := _make_xf(Vector3.ZERO, Vector3(34.0 * b_age, -20.0 * b_age, -48.0 * b_age)).basis.get_rotation_quaternion()
+			var tumble_q := _make_xf(Vector3.ZERO, Vector3(20.0 * b_rot, -14.0 * b_rot, -48.0 * b_rot)).basis.get_rotation_quaternion()
 			_sev_bridge.transform = Transform3D(Basis(tumble_q * base_q), sev_bridge_pos)
 	if _bridge_fire_light != null and is_instance_valid(_bridge_fire_light):
 		if severed and t < T_GATE_SHATTER + 1.5:
-			_bridge_fire_light.light_energy = 32.0 * (0.85 + 0.15 * sin(t * 26.0))
-			_bridge_fire_light.position = sev_bridge_pos + Vector3(0.0, -14.0, 16.0)
+			_bridge_fire_light.light_energy = 28.0 * (0.85 + 0.15 * sin(t * 26.0))
+			_bridge_fire_light.position = sev_bridge_pos + Vector3(0.0, -10.0, 12.0)
 		else:
 			_bridge_fire_light.light_energy = 0.0
 
@@ -1816,12 +2149,12 @@ func apply_pose(t_raw: float, spawn_fx: bool = true, dt: float = 0.016) -> void:
 			var pos_d := base_p + vel_v * d_age + Vector3(0.0, -4.0 * d_age * d_age, 0.0)
 			dn.transform = _make_xf(pos_d, sp_deg * d_age)
 
-	# 8. Update All Deterministic High-Density VFX Pools
+	# 8. Update All Deterministic High-Density VFX Pools (strictly bound to real live prow contact!)
 	var gate_w := Vector3(GATE_LOCAL_CENTER.x, GATE_LOCAL_CENTER.y + _oy, GATE_LOCAL_CENTER.z)
-	_update_spark_pool(t, bite_world, seam_xf.origin, sev_bridge_pos, gate_w, isd1_hull_xf)
-	_update_shrapnel_pool(t, bite_world, seam_xf.origin, gate_w)
-	_update_smoke_pool(t, bite_world, seam_xf.origin, neck_xf.origin, sev_bridge_pos, gate_w)
-	_update_deck_flash_pool(t, bite_world, isd2_hull_xf, gate_w)
+	_update_spark_pool(t, bite_world, entry_world, contact_world, neck_xf.origin, sev_bridge_pos, gate_w, isd1_hull_xf, isd2_hull_xf)
+	_update_shrapnel_pool(t, bite_world, contact_world, gate_w, isd2_hull_xf)
+	_update_smoke_pool(t, bite_world, entry_world, contact_world, neck_xf.origin, sev_bridge_pos, gate_w)
+	_update_deck_flash_pool(t, bite_world, entry_world, contact_world, isd2_hull_xf, gate_w)
 
 	# 9. Planetary Shield Collapse Callback (12.6..16.0s -> collapse_t 0.0..1.0)
 	if gate_shat and _cb_collapse_progress.is_valid():
@@ -1830,10 +2163,13 @@ func apply_pose(t_raw: float, spawn_fx: bool = true, dt: float = 0.016) -> void:
 
 	# 10. One-Shot Cinematic Milestones & Crisp Offset Secondary Deck Explosions (NEVER smothering hero action!)
 	if spawn_fx:
-		_trigger_milestones_and_booms(t, dt, bite_world, seam_xf.origin, sev_bridge_pos, isd1_xf.origin, isd2_xf.origin)
+		_trigger_milestones_and_booms(t, dt, bite_world, contact_world, neck_xf.origin, isd1_xf.origin, isd2_xf.origin)
 
 
-func _update_spark_pool(t: float, bite_w: Vector3, seam_w: Vector3, bridge_w: Vector3, gate_w: Vector3, isd1_hull_xf: Transform3D) -> void:
+func _update_spark_pool(
+	t: float, bite_w: Vector3, entry_w: Vector3, contact_w: Vector3, neck_w: Vector3,
+	bridge_w: Vector3, gate_w: Vector3, isd1_hull_xf: Transform3D, isd2_hull_xf: Transform3D
+) -> void:
 	if _spark_mm == null or _spark_mm.multimesh == null:
 		return
 	var any_active := (t >= T_HH_IMPACT and t < T_SEQUENCE_END - 0.1)
@@ -1842,51 +2178,63 @@ func _update_spark_pool(t: float, bite_w: Vector3, seam_w: Vector3, bridge_w: Ve
 		return
 	var mm := _spark_mm.multimesh
 	var zero_xf := Transform3D(Basis.from_scale(Vector3(0.0001, 0.0001, 0.0001)), Vector3.ZERO)
+	var grind_ramp := _smoothstep01((t - T_FIRST_GRIND) / 0.28)
+	var neck_boost := 1.0 + 0.55 * sin(clampf((t - T_NECK_IMPACT) / 0.65, 0.0, 1.0) * PI) if (t >= T_NECK_IMPACT and t <= T_NECK_IMPACT + 0.65) else 1.0
 
 	for i in range(_spark_seeds.size()):
 		var sd: Dictionary = _spark_seeds[i]
 		var st_id: int = int(sd["stream"])
 		var active := false
 		var orig := Vector3.ZERO
+		var dir: Vector3 = sd["dir"] as Vector3
+		var alpha_mult := 1.0
 		if st_id == 0:
 			active = (t >= T_HH_IMPACT and t < T_PEEL_AND_DIVE + 0.4)
-			orig = bite_w + (isd1_hull_xf.basis * (sd["off"] as Vector3) * 0.28)
+			orig = bite_w + (isd1_hull_xf.basis * (sd["off"] as Vector3) * 0.45)
+			dir = (isd1_hull_xf.basis * dir).normalized()
 		elif st_id == 1:
-			active = (t >= T_FIRST_GRIND and t < T_GATE_SHATTER + 2.2)
-			orig = seam_w + (sd["off"] as Vector3)
+			active = (t >= T_FIRST_GRIND and t < T_GATE_SHATTER + 1.8)
+			# Concentrate 70% right at the live slicing prow contact tip, 30% trailing back along the cut!
+			var su: float = float(sd["seam_u"])
+			var base_c := contact_w if (su > 0.30) else entry_w.lerp(contact_w, su / 0.30)
+			if t >= T_NECK_IMPACT and t < T_BRIDGE_SEVER + 0.45 and (i % 3 == 0):
+				base_c = neck_w.lerp(contact_w, 0.35)
+			orig = base_c + (isd2_hull_xf.basis * (sd["off"] as Vector3) * 0.55)
+			dir = (isd2_hull_xf.basis * dir).normalized()
+			alpha_mult = grind_ramp * minf(1.2, neck_boost)
 		elif st_id == 2:
-			active = (t >= T_BRIDGE_SEVER and t < T_GATE_SHATTER + 2.0)
-			orig = bridge_w + (sd["off"] as Vector3) * 0.42
+			active = (t >= T_BRIDGE_SEVER and t < T_GATE_SHATTER + 1.6)
+			orig = bridge_w + (sd["off"] as Vector3) * 0.55
+			alpha_mult = _smoothstep01((t - T_BRIDGE_SEVER) / 0.14)
 		else:
 			active = (t >= T_GATE_IMPACT and t < T_COLLAPSE_END)
 			var off_g: Vector3 = sd["off"] as Vector3
 			orig = gate_w + Vector3(off_g.x * 4.5, off_g.y * 1.4, off_g.z * 4.5)
 
-		if not active:
+		if not active or alpha_mult < 0.02:
 			mm.set_instance_transform(i, zero_xf)
 			mm.set_instance_color(i, Color(0.0, 0.0, 0.0, 0.0))
 			continue
 
 		var age: float = fposmod(t * float(sd["rate"]) + float(sd["phase"]), 1.0)
-		var dir: Vector3 = sd["dir"] as Vector3
-		var spd: float = float(sd["speed"])
-		var p := orig + dir * (spd * age) + Vector3(0.0, -34.0 * age * age, 0.0)
-		var vel := (dir * spd + Vector3(0.0, -68.0 * age, 0.0)).normalized()
+		var spd: float = float(sd["speed"]) * (0.95 if st_id != 1 else (0.78 + 0.28 * neck_boost))
+		var p := orig + dir * (spd * age) + Vector3(0.0, -28.0 * age * age, 0.0)
+		var vel := (dir * spd + Vector3(0.0, -56.0 * age, 0.0)).normalized()
 		if vel.length_squared() < 0.001:
 			vel = Vector3.UP
 		var ref_v := Vector3.RIGHT if absf(vel.y) > 0.92 else Vector3.UP
 		var x_ax := vel.cross(ref_v).normalized()
 		var z_ax := x_ax.cross(vel).normalized()
-		var len_s := float(sd["length"]) * (1.18 - 0.52 * age)
-		var wid_s := float(sd["width"]) * (1.0 - 0.42 * age)
+		var len_s := float(sd["length"]) * (1.05 - 0.55 * age)
+		var wid_s := float(sd["width"]) * (1.0 - 0.45 * age)
 		var b := Basis(x_ax * wid_s, vel * len_s, z_ax * wid_s)
 		mm.set_instance_transform(i, Transform3D(b, p))
-		var fade := sin(clampf(age, 0.0, 1.0) * PI)
+		var fade := pow(sin(clampf(age, 0.0, 1.0) * PI), 0.85) * alpha_mult
 		var col: Color = sd["col"] as Color
-		mm.set_instance_color(i, Color(col.r, col.g, col.b, fade))
+		mm.set_instance_color(i, Color(col.r, col.g, col.b, clampf(fade, 0.0, 1.0)))
 
 
-func _update_shrapnel_pool(t: float, bite_w: Vector3, seam_w: Vector3, gate_w: Vector3) -> void:
+func _update_shrapnel_pool(t: float, bite_w: Vector3, contact_w: Vector3, gate_w: Vector3, isd2_hull_xf: Transform3D) -> void:
 	if _shrapnel_mm == null or _shrapnel_mm.multimesh == null:
 		return
 	var any_active := (t >= T_HH_IMPACT and t < T_SEQUENCE_END - 0.1)
@@ -1901,6 +2249,7 @@ func _update_shrapnel_pool(t: float, bite_w: Vector3, seam_w: Vector3, gate_w: V
 		var grp: int = int(sd["grp"])
 		var active := false
 		var orig := Vector3.ZERO
+		var dir_s: Vector3 = sd["dir"] as Vector3
 		var age := 0.0
 		if grp == 0:
 			active = (t >= T_HH_IMPACT and t < T_PEEL_AND_DIVE + 0.5)
@@ -1908,8 +2257,9 @@ func _update_shrapnel_pool(t: float, bite_w: Vector3, seam_w: Vector3, gate_w: V
 			age = fposmod((t - T_HH_IMPACT) * float(sd["rate"]) + float(sd["phase"]), 1.0) * 2.2
 		elif grp == 1:
 			active = (t >= T_FIRST_GRIND and t < T_GATE_SHATTER + 1.8)
-			orig = seam_w
-			age = fposmod((t - T_FIRST_GRIND) * float(sd["rate"]) + float(sd["phase"]), 1.0) * 2.6
+			orig = contact_w
+			dir_s = (isd2_hull_xf.basis * Vector3(absf(dir_s.x) * 0.9 + 0.25, maxf(0.12, dir_s.y), dir_s.z * 0.7)).normalized()
+			age = fposmod((t - T_FIRST_GRIND) * float(sd["rate"]) + float(sd["phase"]), 1.0) * 2.2
 		else:
 			active = (t >= T_GATE_SHATTER and t < T_COLLAPSE_END)
 			var ag: float = float(sd["ang"])
@@ -1921,19 +2271,21 @@ func _update_shrapnel_pool(t: float, bite_w: Vector3, seam_w: Vector3, gate_w: V
 			mm.set_instance_color(i, Color(0.0, 0.0, 0.0, 0.0))
 			continue
 
-		var dir_s: Vector3 = sd["dir"] as Vector3
 		var spd: float = float(sd["spd"])
 		var pos := orig + dir_s * (spd * age) + Vector3(0.0, -9.5 * age * age, 0.0)
 		var sp_v: Vector3 = sd["spin"] as Vector3
-		var sz_v: Vector3 = sd["sz"] as Vector3
+		var sz_v: Vector3 = (sd["sz"] as Vector3) * (0.72 if grp == 1 else 1.0)
 		var rot_b := Basis.from_euler(sp_v * (age + float(sd["phase"]) * 4.0))
 		mm.set_instance_transform(i, Transform3D(rot_b.scaled(sz_v), pos))
-		var fade := 1.0 if grp == 2 else sin(clampf(age / 2.6, 0.0, 1.0) * PI)
+		var fade := 1.0 if grp == 2 else sin(clampf(age / 2.2, 0.0, 1.0) * PI)
 		var cyan_flag := 0.85 if (grp == 2 and i % 2 == 0) else 0.0
 		mm.set_instance_color(i, Color(float(sd["glow"]), float(sd["tone"]), cyan_flag, clampf(fade, 0.0, 1.0)))
 
 
-func _update_smoke_pool(t: float, bite_w: Vector3, seam_w: Vector3, neck_w: Vector3, bridge_w: Vector3, gate_w: Vector3) -> void:
+func _update_smoke_pool(
+	t: float, bite_w: Vector3, entry_w: Vector3, contact_w: Vector3,
+	neck_w: Vector3, bridge_w: Vector3, gate_w: Vector3
+) -> void:
 	if _smoke_mm == null or _smoke_mm.multimesh == null:
 		return
 	var any_active := (t >= T_HH_IMPACT and t < T_SEQUENCE_END - 0.05)
@@ -1944,21 +2296,28 @@ func _update_smoke_pool(t: float, bite_w: Vector3, seam_w: Vector3, neck_w: Vect
 		_smoke_mat.set_shader_parameter("sim_t", t)
 	var mm := _smoke_mm.multimesh
 	var zero_xf := Transform3D(Basis.from_scale(Vector3(0.0001, 0.0001, 0.0001)), Vector3.ZERO)
+	var grind_ramp := _smoothstep01((t - T_FIRST_GRIND) / 0.35)
+	var sever_ramp := _smoothstep01((t - T_BRIDGE_SEVER) / 0.25)
 
 	for i in range(_smoke_seeds.size()):
 		var sd: Dictionary = _smoke_seeds[i]
 		var src_id: int = int(sd["src"])
 		var active := false
 		var orig := Vector3.ZERO
+		var env_a := 1.0
 		if src_id == 0:
 			active = (t >= T_FIRST_GRIND)
-			orig = seam_w + (sd["off"] as Vector3)
+			var u_cut := float(sd["seed_b"])
+			orig = entry_w.lerp(contact_w, u_cut) + (sd["off"] as Vector3) * 0.48
+			env_a = grind_ramp
 		elif src_id == 1:
 			active = (t >= T_BRIDGE_SEVER)
-			orig = neck_w + (sd["off"] as Vector3) * 0.45
+			orig = neck_w + (sd["off"] as Vector3) * 0.36
+			env_a = sever_ramp
 		elif src_id == 2:
 			active = (t >= T_BRIDGE_SEVER)
-			orig = bridge_w + (sd["off"] as Vector3) * 0.35
+			orig = bridge_w + (sd["off"] as Vector3) * 0.30
+			env_a = sever_ramp
 		elif src_id == 3:
 			active = (t >= T_HH_IMPACT and t < T_PEEL_AND_DIVE + 0.8)
 			orig = bite_w + (sd["off"] as Vector3) * 0.30
@@ -1967,23 +2326,26 @@ func _update_smoke_pool(t: float, bite_w: Vector3, seam_w: Vector3, neck_w: Vect
 			var off_g: Vector3 = sd["off"] as Vector3
 			orig = gate_w + Vector3(off_g.x * 5.2, off_g.y * 1.4, off_g.z * 5.2)
 
-		if not active:
+		if not active or env_a < 0.02:
 			mm.set_instance_transform(i, zero_xf)
 			mm.set_instance_color(i, Color(0.0, 0.0, 0.0, 0.0))
 			continue
 
 		var ph: float = fposmod(t * float(sd["rate"]) + float(sd["phase"]), 1.0)
 		var drift: Vector3 = sd["drift"] as Vector3
-		var pos := orig + drift * ph
-		var sz: float = float(sd["base_sz"]) * lerpf(0.68, 2.25, ph)
+		var pos := orig + drift * ph * 0.78
+		var sz: float = float(sd["base_sz"]) * lerpf(0.58, 1.85, ph)
 		mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * sz), pos))
 		var vent_f: float = float(sd["vent"])
-		var heat: float = pow(1.0 - ph, 1.95) * (0.12 if vent_f > 0.5 else (0.92 if src_id <= 1 else 0.72))
-		var alpha: float = sin(ph * PI) * (0.48 if vent_f > 0.5 else 0.56)
+		var heat: float = pow(1.0 - ph, 1.95) * (0.12 if vent_f > 0.5 else (0.88 if src_id <= 1 else 0.68))
+		var alpha: float = sin(ph * PI) * (0.42 if vent_f > 0.5 else 0.48) * env_a
 		mm.set_instance_color(i, Color(heat, vent_f, float(sd["seed_b"]), alpha))
 
 
-func _update_deck_flash_pool(t: float, bite_w: Vector3, isd2_hull_xf: Transform3D, gate_w: Vector3) -> void:
+func _update_deck_flash_pool(
+	t: float, bite_w: Vector3, entry_w: Vector3, contact_w: Vector3,
+	isd2_hull_xf: Transform3D, gate_w: Vector3
+) -> void:
 	if _deck_flash_mm == null or _deck_flash_mm.multimesh == null:
 		return
 	var any_active := (t >= T_HH_IMPACT and t < T_COLLAPSE_END)
@@ -2005,7 +2367,9 @@ func _update_deck_flash_pool(t: float, bite_w: Vector3, isd2_hull_xf: Transform3
 			pos = bite_w + (sd["off"] as Vector3)
 		elif kind == 1:
 			active = (t >= T_FIRST_GRIND and t < T_GATE_SHATTER + 1.2)
-			pos = isd2_hull_xf * (sd["off"] as Vector3)
+			# Flash strictly along the ALREADY-CUT deck trench behind ISD-1's prow!
+			var u_cut := float(sd["phase"])
+			pos = entry_w.lerp(contact_w, u_cut) + isd2_hull_xf.basis * Vector3(0.0, 4.0, (u_cut - 0.5) * 14.0)
 		else:
 			active = (t >= T_GATE_IMPACT and t < T_COLLAPSE_END)
 			pos = gate_w + (sd["off"] as Vector3)
@@ -2017,10 +2381,10 @@ func _update_deck_flash_pool(t: float, bite_w: Vector3, isd2_hull_xf: Transform3
 
 		var ph: float = fposmod(t * float(sd["rate"]) + float(sd["phase"]), 1.0)
 		var pulse := pow(sin(ph * PI), 2.2)
-		var sz := float(sd["sz"]) * lerpf(0.55, 1.35, ph)
+		var sz := float(sd["sz"]) * lerpf(0.48, 1.12, ph)
 		mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * sz), pos))
 		var is_cy: bool = bool(sd["cyan"])
-		var col := Color(0.28, 0.90, 1.0, pulse * 0.92) if is_cy else Color(1.0, 0.62, 0.14, pulse * 0.90)
+		var col := Color(0.28, 0.90, 1.0, pulse * 0.92) if is_cy else Color(1.0, 0.62, 0.14, pulse * 0.82)
 		mm.set_instance_color(i, col)
 
 
@@ -2030,9 +2394,9 @@ func _play_sfx(sfx_key: String, db: float = 0.0) -> void:
 		fa.call("play_sfx", sfx_key, db)
 
 
-func _trigger_milestones_and_booms(t: float, dt: float, bite_w: Vector3, seam_w: Vector3, bridge_w: Vector3, p1: Vector3, p2: Vector3) -> void:
-	# Tight, crisp secondary deck explosions offset safely behind/flanking the hero contact zone so
-	# sculpted Blender molten hull tears, severed bridge & sparks are NEVER buried under opaque fireballs!
+func _trigger_milestones_and_booms(t: float, dt: float, bite_w: Vector3, contact_w: Vector3, neck_w: Vector3, p1: Vector3, p2: Vector3) -> void:
+	# Tight, crisp secondary deck explosions strictly at/behind real physical prow impact
+	# so sculpted molten hull tears, prow-to-neck contact & severed bridge are NEVER obscured!
 	if t >= T_HH_IMPACT and not _did_hh_impact:
 		_did_hh_impact = true
 		if _vfx != null and _vfx.has_method("spawn_explosion"):
@@ -2046,7 +2410,7 @@ func _trigger_milestones_and_booms(t: float, dt: float, bite_w: Vector3, seam_w:
 	if t >= T_FIRST_GRIND and not _did_first_grind:
 		_did_first_grind = true
 		if _vfx != null and _vfx.has_method("spawn_explosion"):
-			_vfx.call("spawn_explosion", seam_w + Vector3(68.0, 6.0, -78.0), 2.0, Color(1.0, 0.56, 0.12), true)
+			_vfx.call("spawn_explosion", contact_w + Vector3(-10.0, 8.0, -12.0), 1.6, Color(1.0, 0.56, 0.12), true)
 		_play_sfx("exp_capital", -3.0)
 		if _player != null and _player.has_method("add_camera_shake"):
 			_player.call("add_camera_shake", 0.80)
@@ -2056,7 +2420,7 @@ func _trigger_milestones_and_booms(t: float, dt: float, bite_w: Vector3, seam_w:
 	if t >= T_BRIDGE_SEVER and not _did_bridge_sever:
 		_did_bridge_sever = true
 		if _vfx != null and _vfx.has_method("spawn_explosion"):
-			_vfx.call("spawn_explosion", seam_w + Vector3(74.0, 14.0, -64.0), 2.2, Color(1.0, 0.52, 0.10), true)
+			_vfx.call("spawn_explosion", neck_w + Vector3(8.0, 6.0, -14.0), 1.7, Color(1.0, 0.52, 0.10), true)
 		_play_sfx("exp_capital", -2.2)
 		if _player != null and _player.has_method("add_camera_shake"):
 			_player.call("add_camera_shake", 0.92)
@@ -2095,15 +2459,14 @@ func _trigger_milestones_and_booms(t: float, dt: float, bite_w: Vector3, seam_w:
 		if _cb_shield_break.is_valid():
 			_cb_shield_break.call()
 
-	# Crisp secondary chain explosions walking along the outer torn decks & plunging flanks
+	# Crisp secondary chain explosions localized along the active torn seam & plunging flanks
 	if t >= T_FIRST_GRIND and t < T_SEQUENCE_END - 0.8 and _vfx != null and _vfx.has_method("spawn_explosion"):
 		_boom_cd -= dt
 		if _boom_cd <= 0.0:
-			_boom_cd = 0.58 if t < T_PEEL_AND_DIVE else 0.64
-			var ctr := seam_w if t < T_PEEL_AND_DIVE else p1.lerp(p2, 0.5)
-			var side_s := -1.0 if randf() < 0.5 else 1.0
-			var off := Vector3(side_s * randf_range(64.0, 110.0), randf_range(-18.0, 22.0), randf_range(-88.0, -32.0))
-			_vfx.call("spawn_explosion", ctr + off, randf_range(1.6, 2.5), Color(1.0, 0.52, 0.10), true)
+			_boom_cd = 0.65 if t < T_PEEL_AND_DIVE else 0.64
+			var ctr := contact_w if t < T_PEEL_AND_DIVE else p1.lerp(p2, 0.5)
+			var off := Vector3(randf_range(-26.0, 18.0), randf_range(-8.0, 14.0), randf_range(-34.0, -10.0))
+			_vfx.call("spawn_explosion", ctr + off, randf_range(1.2, 1.9), Color(1.0, 0.52, 0.10), true)
 
 
 func break_shield_immediate(with_gate_debris: bool = false) -> void:
@@ -2147,24 +2510,25 @@ func get_recommended_preview_camera(ram_t: float) -> Dictionary:
 			"notice_col": Color(1.0, 0.86, 0.36),
 		}
 	if ram_t < 6.7:
-		# Shot 2 (t=6.1s): Dramatic dorsal 3/4 view of ISD-1 razor prow carving straight through ISD-2 & molten deck breach!
+		# Shot 2 (t=4.5..6.6s): Hero starboard-dorsal 3/4 view reading Hammerhead overdrive on left,
+		# ISD-1's razor prow slamming straight into ISD-2's bridge neck, ZERO distant escort clutter!
 		return {
-			"cam_pos": Vector3(88.0, 1785.0 + _oy, -195.0),
-			"look_pos": Vector3(222.0, 1638.0 + _oy, -560.0),
-			"fov": 46.0,
-			"player_pos": Vector3(110.0, 1765.0 + _oy, -260.0),
-			"player_rot": Vector3(-14.0, 16.0, -14.0),
+			"cam_pos": Vector3(282.0, 1812.0 + _oy, -58.0),
+			"look_pos": Vector3(124.0, 1648.0 + _oy, -578.0),
+			"fov": 50.0,
+			"player_pos": Vector3(255.0, 1788.0 + _oy, -125.0),
+			"player_rot": Vector3(-14.0, -16.0, -12.0),
 			"notice": "",
 			"notice_col": Color(1.0, 0.76, 0.28),
 		}
 	if ram_t < 9.2:
-		# Shot 3 (t=7.4s): Hero close-mid framing of severed ISD-2 conning tower tumbling past camera above grinding ISDs!
+		# Shot 3 (t=6.7..9.1s): Smooth ILM dolly push-in as ISD-1 slices through & severed bridge tumbles right!
 		return {
-			"cam_pos": Vector3(205.0, 1738.0 + _oy, -245.0),
-			"look_pos": Vector3(255.0, 1646.0 + _oy, -555.0),
-			"fov": 50.0,
-			"player_pos": Vector3(180.0, 1720.0 + _oy, -305.0),
-			"player_rot": Vector3(-10.0, 12.0, -12.0),
+			"cam_pos": Vector3(352.0, 1784.0 + _oy, -162.0),
+			"look_pos": Vector3(215.0, 1654.0 + _oy, -582.0),
+			"fov": 47.0,
+			"player_pos": Vector3(320.0, 1758.0 + _oy, -222.0),
+			"player_rot": Vector3(-12.0, -18.0, -10.0),
 			"notice": "",
 			"notice_col": Color(1.0, 0.80, 0.32),
 		}
