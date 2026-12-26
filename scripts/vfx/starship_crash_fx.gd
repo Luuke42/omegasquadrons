@@ -16,6 +16,10 @@ var _flame_mat: StandardMaterial3D = null
 var _spark_mat: StandardMaterial3D = null
 var _debris_mat: StandardMaterial3D = null
 var _water_splash_mat: StandardMaterial3D = null
+var _water_fx: Node3D = null
+
+func set_water_fx(wfx: Node3D) -> void:
+	_water_fx = wfx
 
 static func get_crash_archetype(ship_id: String) -> String:
 	var sl := ship_id.to_lower()
@@ -225,6 +229,8 @@ func spawn_crash(ship_id: String, world_xf: Transform3D, vel: Vector3, vfx: Spac
 			"age": 0.0,
 			"life": max_life + 1.2,
 			"gravity": 0.0 if in_space else 18.0,
+			"floor_y": floor_y,
+			"is_water": is_water,
 		})
 
 	_active.append({
@@ -284,11 +290,17 @@ func _process(delta: float) -> void:
 
 		var hit_floor: bool = (grav > 0.0) and (n.global_position.y <= float(c["floor_y"]))
 		if hit_floor or age >= float(c["max_life"]):
-			if vfx != null and is_instance_valid(vfx):
-				if hit_floor and bool(c["is_water"]):
-					vfx.spawn_explosion(n.global_position, 3.4, Color(0.68, 0.92, 1.0), true)
-				else:
-					vfx.spawn_explosion(n.global_position, 3.2 if str(c["arch"]) == "asymmetric_heavy" else 2.5, Color(1.0, 0.58, 0.16), true)
+			var fl_y: float = float(c["floor_y"])
+			var splash_pos := Vector3(n.global_position.x, fl_y, n.global_position.z)
+			if hit_floor and bool(c["is_water"]):
+				var has_geyser: bool = (_water_fx != null and is_instance_valid(_water_fx) and _water_fx.has_method("trigger_aircraft_crash_geyser"))
+				if has_geyser:
+					var g_scale: float = clampf(float(c.get("ext", 11.0)) / 10.5, 0.78, 2.5)
+					_water_fx.call("trigger_aircraft_crash_geyser", splash_pos, vel, g_scale)
+				if vfx != null and is_instance_valid(vfx):
+					vfx.spawn_explosion(splash_pos + Vector3(0.0, 2.5, 0.0), 1.9 if has_geyser else 3.4, Color(0.76, 0.90, 1.0), true)
+			elif vfx != null and is_instance_valid(vfx):
+				vfx.spawn_explosion(n.global_position, 3.2 if str(c["arch"]) == "asymmetric_heavy" else 2.5, Color(1.0, 0.58, 0.16), true)
 			n.queue_free()
 			_active.remove_at(i)
 
@@ -301,13 +313,22 @@ func _process(delta: float) -> void:
 		var pa: float = float(pd["age"]) + delta
 		pd["age"] = pa
 		var pv: Vector3 = pd["vel"]
-		pv.y -= float(pd["gravity"]) * delta
+		var pgrav: float = float(pd["gravity"])
+		pv.y -= pgrav * delta
 		pd["vel"] = pv
 		pn.global_position += pv * delta
 		var pa_v: Vector3 = pd["ang"]
 		pn.rotate_x(pa_v.x * delta)
 		pn.rotate_y(pa_v.y * delta)
 		pn.rotate_z(pa_v.z * delta)
+		var p_fl_y: float = float(pd.get("floor_y", -99999.0))
+		var p_hit_water: bool = bool(pd.get("is_water", false)) and (pgrav > 0.0) and (pn.global_position.y <= p_fl_y)
+		if p_hit_water:
+			if _water_fx != null and is_instance_valid(_water_fx) and _water_fx.has_method("add_bolt_water_impact"):
+				_water_fx.call("add_bolt_water_impact", Vector3(pn.global_position.x, p_fl_y, pn.global_position.z), Color(0.86, 0.92, 0.98), 0.82)
+			pn.queue_free()
+			_pieces.remove_at(pi)
+			continue
 		if pa >= float(pd["life"]):
 			pn.queue_free()
 			_pieces.remove_at(pi)

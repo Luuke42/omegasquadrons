@@ -484,6 +484,22 @@ func set_filmic_profile(theater_id: String) -> void:
 		_edge_glow_col = Color(1.0, 0.68, 0.34)
 		_edge_glow_strength = 0.032
 		_grain_warmth = 0.26
+	elif tid == "sinta_glacier":
+		# Episode IX Sinta Glacier Colony: deep glacial sapphire-cyan corners + luminous ice-edge refraction framing
+		_vignette_strength = 0.28
+		_grain_strength = 0.032 * mob_grain_mul
+		_vignette_tint = Color(0.008, 0.024, 0.042)
+		_edge_glow_col = Color(0.30, 0.88, 1.0)
+		_edge_glow_strength = 0.022
+		_grain_warmth = 0.06
+	elif tid == "narkina_5":
+		# Andor Hebrides storm-slate Panavision cinema framing: moody cool slate vignette + fine silver film grain
+		_vignette_strength = 0.30
+		_grain_strength = 0.038 * mob_grain_mul
+		_vignette_tint = Color(0.014, 0.020, 0.028)
+		_edge_glow_col = Color(0.64, 0.76, 0.86)
+		_edge_glow_strength = 0.016
+		_grain_warmth = 0.08
 	elif tid in ["bespin_day", "scarif", "mon_cala"]:
 		# Rogue One ARRI Alexa 65 clean optical vignette + restrained 35mm film grain
 		_vignette_strength = 0.24
@@ -514,6 +530,14 @@ func set_filmic_enabled(enabled: bool) -> void:
 	_filmic_enabled = enabled
 	if _filmic_rect != null:
 		_filmic_rect.visible = enabled
+
+func set_tunnel_framing(factor: float) -> void:
+	if _filmic_theater != "sinta_glacier":
+		return
+	var k: float = clampf(factor, 0.0, 1.0)
+	_vignette_strength = lerpf(0.28, 0.37, k)
+	_edge_glow_strength = lerpf(0.022, 0.044, k)
+	_push_filmic_uniforms()
 
 func get_filmic_state() -> Dictionary:
 	return {

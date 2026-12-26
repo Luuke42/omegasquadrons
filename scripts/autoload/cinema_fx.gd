@@ -1842,24 +1842,25 @@ void fragment() {
 	float n1 = vb_fbm(p * 2.15 + flow, mobile_mode);
 	float n2 = vb_fbm(p * 4.35 - flow * 1.28 + vec2(3.17, -2.41), mobile_mode);
 
-	// fBM edge breakup + soft non-reversed radial falloff (kills stacked-bead look)
-	float r_turb = (n1 * 0.65 + n2 * 0.35 - 0.5) * 0.42;
+	// fBM edge breakup + soft non-reversed radial falloff (kills stacked-bead look & quad border edges)
+	float r_turb = (n1 * 0.62 + n2 * 0.38 - 0.5) * 0.48;
 	float d_norm = clamp(r + r_turb, 0.0, 1.0);
-	float radial = pow(1.0 - smoothstep(0.12, 1.0, d_norm), 1.45);
-	float outer_guard = 1.0 - smoothstep(0.74, 0.99, r);
-	float billow = clamp(0.42 + n1 * 0.68 + n2 * 0.28, 0.0, 1.32);
+	float radial = pow(1.0 - smoothstep(0.10, 0.96, d_norm), 1.55);
+	float outer_guard = pow(1.0 - smoothstep(0.56, 0.95, r), 1.35);
+	float billow = clamp(0.40 + n1 * 0.72 + n2 * 0.32, 0.0, 1.38);
 	float cam_fade = smoothstep(14.0, 56.0, length(CAMERA_POSITION_WORLD - v_world));
-	float top_feather = 1.0 - smoothstep(0.68, 1.0, v_t) * 0.52;
-	float base_feather = 0.72 + 0.28 * smoothstep(0.0, 0.08, v_t);
-	float alpha_final = clamp(radial * billow * outer_guard * 1.26, 0.0, 1.0) * v_alpha_w * top_feather * base_feather * cam_fade;
+	float top_feather = 1.0 - smoothstep(0.64, 1.0, v_t) * 0.56;
+	float base_feather = 0.70 + 0.30 * smoothstep(0.0, 0.09, v_t);
+	float alpha_final = clamp(radial * billow * outer_guard * 1.24, 0.0, 1.0) * v_alpha_w * top_feather * base_feather * cam_fade;
 	if (alpha_final < 0.012) {
 		discard;
 	}
 
-	float lobe_lit = clamp((-p.y * 0.32 + 0.44) + n1 * 0.42 + (n2 - 0.5) * 0.24, 0.0, 1.0);
-	vec3 smoke_lo = dark_col * 0.56;
-	vec3 smoke_hi = mix(dark_col * 1.52 + vec3(0.05, 0.045, 0.04), dark_col * 1.18 + vec3(0.03, 0.028, 0.028), v_t);
-	vec3 col = mix(smoke_lo, smoke_hi, lobe_lit);
+	float lobe_lit = clamp((-p.y * 0.36 - p.x * 0.16 + 0.46) + n1 * 0.44 + (n2 - 0.5) * 0.28, 0.0, 1.0);
+	float rim_lobe = smoothstep(0.54, 0.92, lobe_lit) * smoothstep(0.18, 0.78, r);
+	vec3 smoke_lo = dark_col * 0.52;
+	vec3 smoke_hi = mix(dark_col * 1.62 + vec3(0.055, 0.055, 0.058), dark_col * 1.28 + vec3(0.042, 0.046, 0.052), v_t);
+	vec3 col = mix(smoke_lo, smoke_hi, lobe_lit) + vec3(0.06, 0.068, 0.078) * rim_lobe * (0.35 + 0.65 * v_t);
 
 	float ember_h = 1.0 - smoothstep(0.0, 0.22, v_t);
 	float ember_core = pow(clamp(1.0 - r * 0.92, 0.0, 1.0), 1.45) * (0.48 + 0.72 * n2) * clamp(-p.y * 0.35 + 0.65, 0.2, 1.0);
@@ -2738,7 +2739,7 @@ static func _smoothstep_scalar(e0: float, e1: float, x: float) -> float:
 static func get_lut_id_for_theater(theater: String) -> String:
 	var tid: String = theater.strip_edges().to_lower()
 	match tid:
-		"hoth", "starkiller_base":
+		"hoth", "starkiller_base", "narkina_5":
 			return "arctic_bleach"
 		"tatooine", "jakku", "kessel":
 			return "desert_bleach"
@@ -2748,7 +2749,7 @@ static func get_lut_id_for_theater(theater: String) -> String:
 			return "bespin_sunset"
 		"mandalore", "mustafar", "sullust":
 			return "ember_noir"
-		"kamino", "exegol", "umbara":
+		"kamino", "exegol", "umbara", "sinta_glacier":
 			return "storm_noir"
 		"scarif", "mon_cala", "mon_calamari", "bespin_day", "corellia":
 			return "rogue_one_teal"
@@ -4426,6 +4427,91 @@ func _build_profile(theater: String) -> Dictionary:
 			d["orb_rim_col"] = Color(0.68, 0.84, 1.0)
 			d["orb_rim_e"] = 0.22
 			d["orb_rim_rot"] = Vector3(-12.0, -88.0, 0.0)
+		"narkina_5":
+			d["tex"] = "res://assets/planets/narkina_5_globe.png"
+			d["disc_r"] = 0.84
+			d["planet_dir"] = Vector3(0.08, -0.34, -0.94).normalized()
+			d["planet_ang_rad"] = 0.66
+			d["planet_atmo_col"] = Color(0.64, 0.72, 0.82)
+			d["ibl_planet_bounce"] = Color(0.56, 0.62, 0.70)
+			d["ibl_under_col"] = Color(0.32, 0.38, 0.46)
+			d["ibl_intensity"] = 0.72
+			d["orbital_start"] = false
+			d["zenith_col"] = Color(0.40, 0.44, 0.50)
+			d["mid_col"] = Color(0.60, 0.64, 0.70)
+			d["horizon_col"] = Color(0.76, 0.79, 0.83)
+			d["ground_col"] = Color(0.24, 0.30, 0.37)
+			d["cloud_lit_col"] = Color(0.86, 0.88, 0.91)
+			d["cloud_shd_col"] = Color(0.44, 0.48, 0.54)
+			d["sun_dir"] = Vector3(-0.36, 0.32, -0.88).normalized()
+			d["sun_col"] = Color(0.94, 0.96, 1.0)
+			d["sun_size"] = 0.036
+			d["sun_gain"] = 0.42
+			d["cloud_cover"] = 0.82
+			d["cloud_scale"] = 2.0
+			d["cloud_sharpness"] = 0.24
+			d["mie_strength"] = 0.34
+			d["sky_gain"] = 0.96
+			d["surf_amb"] = 0.34
+			d["surf_exp"] = 0.96
+			d["grade_bright"] = 1.00
+			d["grade_contrast"] = 1.12
+			d["grade_sat"] = 0.88
+			d["glow_hdr_threshold"] = 1.44
+			d["glow_intensity"] = 0.44
+			d["fog_col"] = Color(0.54, 0.60, 0.67)
+			d["fog_density"] = 0.00022
+			d["fog_begin"] = 380.0
+			d["fog_end"] = 6600.0
+			d["fog_depth_max"] = 0.86
+			d["fog_aerial"] = 0.42
+			d["fog_sun_scatter"] = 0.14
+			d["fog_energy"] = 0.90
+			d["fog_height"] = -118.0
+			d["fog_height_density"] = 0.00062
+			d["fog_sky_affect"] = 0.10
+			d["vol_fog_density"] = 0.00010
+			d["vol_fog_albedo"] = Color(0.62, 0.68, 0.75)
+			d["surf_sun_col"] = Color(0.92, 0.95, 1.0)
+			d["surf_sun_e"] = 2.15
+			d["surf_sun_rot"] = Vector3(-28.0, -34.0, 0.0)
+			d["surf_fill_col"] = Color(0.56, 0.64, 0.74)
+			d["surf_fill_e"] = 0.78
+			d["surf_fill_rot"] = Vector3(32.0, 146.0, 0.0)
+			d["orb_amb"] = 0.036
+			d["orb_exp"] = 0.94
+			d["orb_sun_col"] = Color(0.96, 0.98, 1.0)
+			d["orb_sun_e"] = 4.30
+			d["orb_sun_rot"] = Vector3(-24.0, -78.0, 0.0)
+		"sinta_glacier":
+			d["tex"] = ""
+			d["planet_enabled"] = 0.0
+			d["orbital_start"] = true
+			d["nebula_a"] = Color(0.032, 0.145, 0.225)
+			d["nebula_b"] = Color(0.088, 0.345, 0.440)
+			d["haze_tint"] = Color(0.024, 0.118, 0.175)
+			d["nebula_strength"] = 1.62
+			d["ibl_planet_bounce"] = Color(0.16, 0.62, 0.78)
+			d["ibl_under_col"] = Color(0.08, 0.36, 0.48)
+			d["ibl_intensity"] = 0.74
+			d["orb_amb"] = 0.085
+			d["orb_exp"] = 0.96
+			d["grade_bright"] = 1.00
+			d["grade_contrast"] = 1.15
+			d["grade_sat"] = 1.08
+			d["glow_hdr_threshold"] = 1.08
+			d["glow_intensity"] = 0.68
+			d["glow_strength"] = 1.06
+			d["glow_bloom"] = 0.14
+			d["orb_sun_col"] = Color(0.76, 0.95, 1.0)
+			d["orb_sun_e"] = 3.65
+			d["orb_sun_rot"] = Vector3(-22.0, -52.0, 0.0)
+			d["orb_fill_col"] = Color(0.16, 0.72, 0.88)
+			d["orb_fill_e"] = 0.88
+			d["orb_fill_rot"] = Vector3(18.0, 148.0, 0.0)
+			d["orb_rim_col"] = Color(0.32, 0.94, 1.0)
+			d["orb_rim_e"] = 0.62
+			d["orb_rim_rot"] = Vector3(-14.0, 174.0, 0.0)
 		"exegol":
 			d["tex"] = "res://assets/planets/umbara_globe.jpg"
 			d["disc_r"] = 0.80
@@ -5091,6 +5177,13 @@ func build_skybox_battle(theater_id: String, era: String, _sun_d: Vector3, haze_
 			min_f = 0.22
 			max_f = 0.54
 			mie_g = 0.16
+		"narkina_5":
+			haze_low = Color(0.72, 0.76, 0.81)
+			haze_high = Color(0.54, 0.60, 0.68)
+			atmo_d = 0.00018
+			min_f = 0.30
+			max_f = 0.62
+			mie_g = 0.14
 		"geonosis":
 			haze_low = Color(0.92, 0.66, 0.42)
 			haze_high = Color(0.76, 0.54, 0.38)
@@ -5932,6 +6025,28 @@ func build_weather_particles(kind: String) -> GPUParticles3D:
 		p.draw_pass_1 = bm
 		mat.albedo_color = Color(0.74, 0.88, 1.0, 0.32)
 		mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	elif kind == "cryo_crystals":
+		# Zero-G shimmering diamond-dust ice motes (Sinta Glacier Colony canyons & pure-ice tunnels)
+		p.amount = 160 if is_mob_perf else (240 if is_mob else (360 if is_compact else 560))
+		p.lifetime = 3.8
+		p.preprocess = 1.6
+		pm.emission_box_extents = Vector3(210.0, 110.0, 210.0)
+		pm.direction = Vector3(0.08, 0.04, 0.98).normalized()
+		pm.spread = 48.0
+		pm.initial_velocity_min = 4.0
+		pm.initial_velocity_max = 18.0
+		pm.gravity = Vector3.ZERO
+		pm.turbulence_enabled = true
+		pm.turbulence_noise_strength = 3.2
+		pm.scale_min = 0.35
+		pm.scale_max = 1.15
+		var cqm := QuadMesh.new()
+		cqm.size = Vector2(0.42, 0.42)
+		p.draw_pass_1 = cqm
+		mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		mat.albedo_color = Color(0.62, 0.96, 1.0, 0.62)
+		mat.albedo_texture = _get_puff_tex()
 	elif kind == "space_dust":
 		# Cold blue-slate asteroid belt ice/rock motes drifting past cockpit (Hoth Asteroid Field)
 		p.amount = 140 if is_mob else (260 if is_compact else 420)
@@ -6553,7 +6668,7 @@ func get_theater_preload_textures(theater: String) -> Array[String]:
 		raw.append(s_tex)
 	if theater == "scarif":
 		raw.append("res://assets/planets/death_star_1_globe.png")
-	if theater in ["bespin_sunset", "bespin_day", "scarif", "hoth", "kamino", "exegol", "mandalore", "geonosis", "umbara", "jakku", "starkiller_base", "mustafar", "sullust", "tatooine", "naboo"]:
+	if theater in ["bespin_sunset", "bespin_day", "scarif", "hoth", "kamino", "exegol", "mandalore", "geonosis", "umbara", "jakku", "starkiller_base", "mustafar", "sullust", "tatooine", "naboo", "narkina_5"]:
 		raw.append("res://assets/vfx/cloud_shape_64.png")
 		raw.append("res://assets/vfx/cloud_detail_32.png")
 		raw.append("res://assets/vfx/cloud_weather_256.png")

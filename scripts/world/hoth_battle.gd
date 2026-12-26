@@ -850,7 +850,7 @@ func update_battle(delta: float, paused: bool) -> void:
 			var muz: Node3D = td["muzzle"] as Node3D
 			var origin := muz.global_position if (muz != null and is_instance_valid(muz)) else (troot.global_position + Vector3(0.0, 8.5, 0.0))
 			var bdir := (aim_p - origin).normalized()
-			_vfx.fire_bolt(origin, bdir, 460.0 if is_pt else 430.0, Color(1.0, 0.24, 0.16), 1.35 if is_pt else 0.95, 1.15 if is_pt else 0.85, "alliance", 4.0 if is_pt else 2.0, false)
+			_vfx.fire_bolt(origin, bdir, 680.0 if is_pt else 640.0, Color(1.0, 0.24, 0.16), 1.15 if is_pt else 0.90, 0.92 if is_pt else 0.76, "alliance", 4.0 if is_pt else 2.0, false)
 
 	# 5. GR-75 Evacuation Transports ascending into orbit
 	if _gr75_launched_count < 4:

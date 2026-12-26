@@ -1423,7 +1423,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 
 	# 17. v0.10.0 / v0.11.0 / v0.17.0 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.25.14\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.25.15\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -1652,10 +1652,10 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	st.set("splitscreen_enabled", prev_split19)
 	st.call("save_settings")
 
-	# 20. v0.12.0+ Extended Theaters (26 total including v0.21.0 20km Tatooine: Beggar's Canyon) & Flyable Lucrehulk Interior
+	# 20. v0.12.0+ Extended Theaters (28 total including v0.25.15 Narkina 5 & Sinta Glacier Colony) & Flyable Lucrehulk Interior
 	var th_all: Array = cat.get("THEATERS")
-	if th_all.size() != 26:
-		push_error("SELFTEST: expected 26 chronological theaters, got %d" % th_all.size())
+	if th_all.size() != 28:
+		push_error("SELFTEST: expected 28 chronological theaters, got %d" % th_all.size())
 		ok = false
 	for th_d in th_all:
 		var th_id := str(th_d.get("id", ""))
@@ -3054,7 +3054,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	if upd30 != null and upd30.get_script() is GDScript:
 		upd_fb30 = str((upd30.get_script() as GDScript).get_script_constant_map().get("FALLBACK_VERSION", ""))
 	var th30: Array = cat.get("THEATERS")
-	if str(st.get("app_version")) != "0.25.14" or upd_fb30 != "0.25.14" or all_ships.size() != 82 or th30.size() != 26 or ost_count != 15:
+	if str(st.get("app_version")) != "0.25.15" or upd_fb30 != "0.25.15" or all_ships.size() != 87 or th30.size() != 28 or ost_count != 15:
 		push_error("SELFTEST: v0190 release integrity mismatch (app_ver=%s upd_fb=%s ships=%d theaters=%d classical=%d)" % [
 			str(st.get("app_version")), upd_fb30, all_ships.size(), th30.size(), ost_count
 		])
@@ -4280,7 +4280,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		else:
 			var bbb348: AABB = ob348.get_aabb()
 			var bratio348: float = bbb348.size.z / maxf(0.01, bbb348.size.x)
-			if bbb348.size.z < 30.0 or bratio348 < 18.0:
+			if bbb348.size.z < 20.0 or bratio348 < 18.0:
 				push_error("SELFTEST: v0175 blaster bolt not elongated (size=%s ratio=%.2f)" % [str(bbb348.size), bratio348])
 				ok = false
 	vfx348.queue_free()
@@ -4772,8 +4772,8 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 				ok = false
 		tested_eg3410 += 1
 		snode3410.queue_free()
-	if tested_eg3410 != 82:
-		push_error("SELFTEST: v0177 expected 82 ships tested for engine glow, got %d" % tested_eg3410)
+	if tested_eg3410 != 87:
+		push_error("SELFTEST: v0177 expected 87 ships tested for engine glow, got %d" % tested_eg3410)
 		ok = false
 	for pair3410 in [["eta2_anakin", "eta2_mace"], ["eta2_obiwan", "eta2_ahsoka"], ["eta2_obiwan", "eta2_mustafar"], ["eta2_obiwan", "eta2_utapau"], ["vulture", "vulture_tpm"]]:
 		var sa3410: Dictionary = all_ships[pair3410[0]] as Dictionary
@@ -6112,13 +6112,13 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	var wps47: Array[Vector3] = [Vector3.ZERO, Vector3(0.0, 0.0, 200.0)]
 	var tpool47: Array[Node3D] = []
 	atat_chk47.call("setup", "atat", "AT-AT Test", "empire", wps47, 0.0, 0, null, Callable(), 0.0, Callable(), tpool47, dummy_p47)
+	atat_chk47.call("set_ground_bombard_target", Vector3(12.0, -4.0, 180.0))
 	atat_chk47.call("step_for_test", 1.8, true)
 	var dbg47: Dictionary = atat_chk47.call("get_debug_state") as Dictionary
 	var hy47: float = absf(rad_to_deg(float(dbg47.get("head_yaw", 0.0))))
-	var hp47: float = absf(rad_to_deg(float(dbg47.get("head_pitch", 0.0))))
-	var sgp47: float = rad_to_deg(float(dbg47.get("side_gun_pitch", 0.0)))
-	if not bool(dbg47.get("has_side_gun_bones", false)) or hy47 > 20.5 or hp47 > 20.5 or sgp47 > -20.0:
-		push_error("SELFTEST: v0234 AT-AT head/side-cannon invariant failed (bones=%s hy=%.1f hp=%.1f side_p=%.1f)" % [str(dbg47.get("has_side_gun_bones", false)), hy47, hp47, sgp47])
+	var hp47_raw: float = rad_to_deg(float(dbg47.get("head_pitch", 0.0)))
+	if not bool(dbg47.get("has_side_gun_bones", false)) or hy47 > 20.5 or hp47_raw < -0.5 or hp47_raw > 20.5:
+		push_error("SELFTEST: v02515 AT-AT downward/level head pitch invariant failed (bones=%s hy=%.1f hp=%.1f)" % [str(dbg47.get("has_side_gun_bones", false)), hy47, hp47_raw])
 		ok = false
 	dummy_p47.queue_free()
 	atat_chk47.queue_free()
@@ -7543,7 +7543,228 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	b76.free()
 	await process_frame
 
-	print("SELFTEST_STATUS: ok=%s (76/76, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=26, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, v0234FiresprayLiveriesAtAt20DegSideGunsExegolAllEraHDTheaterCards, v0235FourAAACockpitsDelta7FiresprayUWingArc170, v0236DynamicBlasterBoltIllumination, v0237HangarLaunchFadeToBlack, v0237SmoothHitReaction, v0240AllMapsAndAsteroidsGeonosisAAA, v0241Cloudflare2ServerMPAndILMOrbitalKit, v0242AAAPorvidenceAndCisMissileFrigate, v0243N1SnowspeederCockpitsBuzzDroidsAndCinematicAI, v0244Eta2PitchExteriorBuzzAndIonDisable, v0245SpaceVacuumLightingAndDeathStarTrench, v0247PerWorldStarWars3DFilmLUTs, v0248CloudCarAAAExteriorAndKennerNativeCockpit, v0249EraFactionStarWarsCockpitUIAndXHighCloudCar, v0250BiggerBuzzDroidsDarkEta2AndCockpitShadows, v0251AsymmetricCockpitLaserOrigins, v0252CockpitGlassReflectionsScratchesAndDamage, v0253GhostAAACockpitAndNativeHUD, v0254FourXHighCockpitsPbrAndRealExteriorShells, v0255BWingAndGauntletXHighCockpits, v0256BidirectionalPlanetSpaceTransition, v0257Z95HeadhunterXHighCockpit, v0257DeathStarSeamlessMoonScale, v0258ElevenPointXHighWave, v0259GamepadRemapAndDpadLook, v02511SquadronsL3BoostDriftAnd23Abilities, v02512SquadronsPowerManagement, v02513EndorDs2StraightSuperlaser, v02514MobileRogue3DSeismicVacuumFalconMuzzleAtollonIsdWingmanFormation, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	# 77. v0.25.15: Slim/Fast Laser Bolts, AT-AT Ground Target Focus (Never Upward) & Pursuer First-4-Shots Warning Near-Misses
+	var vfx_src77 := FileAccess.get_file_as_string("res://scripts/vfx/space_vfx.gd")
+	var ai_src77 := FileAccess.get_file_as_string("res://scripts/flight/ai_squadron.gd")
+	var pl_src77 := FileAccess.get_file_as_string("res://scripts/flight/player_starfighter.gd")
+	if not ("0.86" in vfx_src77 and "0.68" in vfx_src77 and "clampf(width_mul, 0.35, 1.38)" in vfx_src77):
+		push_error("SELFTEST: v02515 SpaceVFX slim laser bolt constants missing")
+		ok = false
+	if not ("880.0" in pl_src77) or not ("compute_vs_player_shot_dir" in ai_src77):
+		push_error("SELFTEST: v02515 fast player laser speed or pursuer near-miss warning helper missing")
+		ok = false
+	var ai_cls77 = load("res://scripts/flight/ai_squadron.gd")
+	var ai_chk77: Node3D = ai_cls77.new()
+	root.add_child(ai_chk77)
+	ai_chk77.global_position = Vector3(0.0, 0.0, 240.0)
+	var dummy_t77 := Node3D.new()
+	root.add_child(dummy_t77)
+	dummy_t77.global_position = Vector3(0.0, 0.0, 0.0)
+	var warn_misses77: int = 0
+	for s77 in range(4):
+		var sdir77: Vector3 = ai_chk77.call("compute_vs_player_shot_dir", ai_chk77.global_position, dummy_t77.global_position, Vector3.ZERO, 680.0, s77) as Vector3
+		var closest_pt77: Vector3 = ai_chk77.global_position + sdir77 * 240.0
+		if closest_pt77.distance_to(dummy_t77.global_position) >= 7.5:
+			warn_misses77 += 1
+	if warn_misses77 < 4:
+		push_error("SELFTEST: v02515 Pursuer first 4 shots must visibly miss past player (only %d/4 missed)" % warn_misses77)
+		ok = false
+	dummy_t77.queue_free()
+	ai_chk77.queue_free()
+	await process_frame
+
+	# 78. v0.25.15: Episode III CIS Vulture Droid Twin Missiles + Jedi Interceptor Spin Counter-Collision
+	st.set("selected_era", "clone_wars")
+	st.set("selected_map_id", "coruscant")
+	st.set("selected_ship_id", "eta2_anakin")
+	st.set("selected_faction", "alliance")
+	st.set("arriving_from_hyperspace", false)
+	st.set("splitscreen_enabled", false)
+	st.set("explorer_mode", false)
+	var b78 := (ResourceLoader.load("res://scenes/starfighter_battle.tscn") as PackedScene).instantiate() as Node3D
+	root.add_child(b78)
+	await process_frame
+	await process_frame
+	var pl78 := b78.get("_player") as Node3D
+	if pl78 == null or not bool(pl78.call("is_jedi_interceptor")):
+		push_error("SELFTEST: v02515 Anakin Eta-2 not recognized as Jedi Interceptor")
+		ok = false
+	else:
+		var fwd78: Vector3 = (-pl78.global_transform.basis.z).normalized()
+		pl78.call("launch_discord_missile_from", pl78.global_position - fwd78 * 195.0, null)
+		var twin_cnt78: int = int(pl78.call("get_incoming_twin_missile_count"))
+		if twin_cnt78 != 2:
+			push_error("SELFTEST: v02515 CIS Vulture Droid must launch 2 paired missiles simultaneously (got %d)" % twin_cnt78)
+			ok = false
+		else:
+			# Simulate Anakin spinning his Jedi Interceptor so both curving missiles cross & collide mid-air!
+			pl78.set("_last_roll_in", 1.0)
+			pl78.set("_twin_missile_spin_accum", 1.95)
+			for _f78 in range(32):
+				pl78.call("_update_buzz_visuals_and_debris", 0.05, true)
+			var spin_cnt78: int = int(pl78.call("get_twin_missile_spin_counter_count"))
+			var buzz_cnt78: int = int(pl78.call("get_buzz_droid_count"))
+			if spin_cnt78 < 1 or buzz_cnt78 != 0:
+				push_error("SELFTEST: v02515 Jedi Interceptor spin counter did not collide twin missiles cleanly (counters=%d buzz=%d)" % [spin_cnt78, buzz_cnt78])
+				ok = false
+	b78.free()
+	await process_frame
+
+	# 79. v0.25.15: New Triple-A Maps #27 Narkina 5 (Mirror Lake + 6 Prisons + Rescue Wakes) & #28 Sinta Glacier Colony (Fly-Through Ice Tunnel)
+	st.set("selected_era", "gcw")
+	st.set("selected_map_id", "narkina_5")
+	st.set("selected_ship_id", "uwing")
+	st.set("selected_faction", "alliance")
+	st.set("arriving_from_hyperspace", false)
+	st.set("explorer_mode", true)
+	var b79n := (ResourceLoader.load("res://scenes/starfighter_battle.tscn") as PackedScene).instantiate() as Node3D
+	root.add_child(b79n)
+	await process_frame
+	await process_frame
+	var wl79 := b79n.get("_water_lightning") as Node3D
+	var ndir79 := b79n.get("_narkina_director") as Node3D
+	var surf79n := b79n.get("_surface_root") as Node3D
+	var hero_p79: Node = surf79n.find_child("Narkina5_Facility5_Hero", true, false) if surf79n != null else null
+	var n_allies79: Array = (ndir79.call("get_ally_units") as Array) if (ndir79 != null and ndir79.has_method("get_ally_units")) else []
+	var n_subs79: Array = (ndir79.call("get_extra_subsystems") as Array) if (ndir79 != null and ndir79.has_method("get_extra_subsystems")) else []
+	var n_yaws79: Array = (ndir79.call("get_pier_yaws") as Array) if (ndir79 != null and ndir79.has_method("get_pier_yaws")) else []
+	if wl79 == null or not bool(wl79.get("_is_mirror_lake")) or hero_p79 == null or ndir79 == null or n_allies79.size() < 2 or n_subs79.size() < 9 or n_yaws79.size() < 6:
+		push_error("SELFTEST: v02515 Narkina 5 mirror lake, 850m hero prison, or Narkina5Director incomplete (wl=%s mirror=%s hero=%s dir=%s allies=%d subs=%d yaws=%d)" % [
+			str(wl79 != null), str(wl79.get("_is_mirror_lake") if wl79 != null else false), str(hero_p79 != null), str(ndir79 != null), n_allies79.size(), n_subs79.size(), n_yaws79.size()
+		])
+		ok = false
+	b79n.free()
+	await process_frame
+
+	st.set("selected_era", "sequel")
+	st.set("selected_map_id", "sinta_glacier")
+	st.set("selected_ship_id", "falcon")
+	st.set("selected_faction", "alliance")
+	st.set("arriving_from_hyperspace", false)
+	st.set("explorer_mode", true)
+	var b79s := (ResourceLoader.load("res://scenes/starfighter_battle.tscn") as PackedScene).instantiate() as Node3D
+	root.add_child(b79s)
+	await process_frame
+	await process_frame
+	var gl79 := b79s.find_child("SintaGlacierColonyMonolith", true, false) as Node3D
+	var shards79: Variant = b79s.get("_sinta_ice_shards")
+	var sdir79 := b79s.get("_sinta_director") as Node3D
+	var s_subs79: Array = (sdir79.call("get_extra_subsystems") as Array) if (sdir79 != null and sdir79.has_method("get_extra_subsystems")) else []
+	var tf_atr79: float = float(sdir79.call("get_tunnel_factor", Vector3(0.0, 56.0, -5600.0))) if (sdir79 != null and sdir79.has_method("get_tunnel_factor")) else 0.0
+	if gl79 == null or not (shards79 is Array and (shards79 as Array).size() >= 18) or sdir79 == null or s_subs79.size() < 5 or tf_atr79 < 0.80:
+		push_error("SELFTEST: v02515 Sinta Glacier monolith or SintaGlacierDirector incomplete (gl=%s shards=%d dir=%s subs=%d tf_atr=%.2f)" % [
+			str(gl79 != null), (shards79 as Array).size() if shards79 is Array else 0, str(sdir79 != null), s_subs79.size(), tf_atr79
+		])
+		ok = false
+	b79s.free()
+	await process_frame
+
+	# 80. v0.25.15: Scarif Hammerhead Corvette -> Twin ISD Scissor-Slice -> Severed Bridge -> Shield Gate Obliteration
+	st.set("selected_era", "gcw")
+	st.set("selected_map_id", "scarif")
+	st.set("selected_ship_id", "xwing")
+	st.set("selected_faction", "alliance")
+	st.set("arriving_from_hyperspace", false)
+	st.set("explorer_mode", false)
+	var b80 := (ResourceLoader.load("res://scenes/starfighter_battle.tscn") as PackedScene).instantiate() as Node3D
+	root.add_child(b80)
+	await process_frame
+	await process_frame
+	var ram80: Node = b80.get("_scarif_ram_ctrl") as Node
+	if ram80 == null:
+		push_error("SELFTEST: v02515 ScarifHammerheadRamController missing on scarif")
+		ok = false
+	else:
+		b80.call("setup_scarif_hammerhead_preview", 6.45)
+		await process_frame
+		if not bool(ram80.call("is_bridge_severed")):
+			push_error("SELFTEST: v02515 ScarifHammerheadRam did not sever ISD2 bridge tower at t=6.45s")
+			ok = false
+		b80.call("setup_scarif_hammerhead_preview", 13.60)
+		await process_frame
+		if not bool(ram80.call("is_gate_shattered")) or not bool(b80.get("_planetary_shield_broken")):
+			push_error("SELFTEST: v02515 ScarifHammerheadRam did not shatter Shield Gate & break planetary shield at t=13.60s")
+			ok = false
+	var sgb80: Node = b80.get("_scarif_ground_battle") as Node
+	if sgb80 == null:
+		push_error("SELFTEST: v02515 ScarifGroundBattle controller missing on scarif")
+		ok = false
+	else:
+		sgb80.call("step_for_test", 1.2)
+		var dbg80: Dictionary = sgb80.call("get_debug_state") as Dictionary
+		if int(dbg80.get("depots", 0)) < 4 or int(dbg80.get("beachheads", 0)) < 4 or int(dbg80.get("wrecks", 0)) < 2 or int(dbg80.get("uwings", 0)) < 2 or int(dbg80.get("shore_turrets_alive", 0)) < 6:
+			push_error("SELFTEST: v02515 ScarifGroundBattle state incomplete: %s" % JSON.stringify(dbg80))
+			ok = false
+	b80.free()
+	await process_frame
+
+	# 81. v0.25.15: New Sketchfab AAA Ships (RZ-2 A-Wing, Razor Crest + Cockpit, Fang Fighter, Twilight, Delta-7B, Delta-7A Plo Koon) & Capital/Ground Fleet
+	for nsid81 in ["rz2_awing", "razor_crest", "fang_fighter", "twilight", "delta7b", "delta7_plokoon"]:
+		var nsp81: Dictionary = cat.call("get_ship", nsid81) as Dictionary
+		var nglb81: String = str(nsp81.get("glb", ""))
+		if nglb81.is_empty() or not ResourceLoader.exists(nglb81):
+			push_error("SELFTEST: v02515 new ship %s missing GLB: %s" % [nsid81, nglb81])
+			ok = false
+		else:
+			var ninst81: Node3D = cat.call("instantiate_glb", nglb81, float(nsp81.get("extent", 12.0)), float(nsp81.get("rot_y", 180.0)), true, nsp81) as Node3D
+			if ninst81 == null:
+				push_error("SELFTEST: v02515 failed to instantiate %s" % nsid81)
+				ok = false
+			else:
+				if (nsid81 == "delta7b" or nsid81 == "delta7_plokoon") and ninst81.find_child("AstromechDome*", true, false) == null:
+					push_error("SELFTEST: v02515 %s missing AstromechDome node" % nsid81)
+					ok = false
+				if nsid81 == "razor_crest" and ninst81.find_child("LandingGear*", true, false) == null:
+					push_error("SELFTEST: v02515 Razor Crest missing LandingGear node")
+					ok = false
+				ninst81.free()
+		var nck81: Node3D = cat.call("instantiate_cockpit", nsid81) as Node3D
+		if nck81 == null:
+			push_error("SELFTEST: v02515 failed to instantiate cockpit for %s" % nsid81)
+			ok = false
+		else:
+			nck81.free()
+	for cap81 in [
+		"res://assets/env/mc75_profundity_aaa.glb",
+		"res://assets/env/mc80_homeone_aaa.glb",
+		"res://assets/env/mc95_cruiser_aaa.glb",
+		"res://assets/env/nebulon_c_frigate_aaa.glb",
+		"res://assets/env/raider_corvette_aaa.glb",
+		"res://assets/env/at_ap_walker_aaa.glb",
+		"res://assets/env/tatooine_sandcrawler.glb",
+		"res://assets/fotg/gr75.glb",
+	]:
+		if not ResourceLoader.exists(cap81):
+			push_error("SELFTEST: v02515 fleet/ground GLB missing: %s" % cap81)
+			ok = false
+
+	# 82. v0.25.15: Geonosis Battlefront II 3-Act Outro Cutscenes (Republic & CIS Victory) + Razor Crest Film-Ref Cockpit Native MFD
+	var outro_scr82: Script = ResourceLoader.load("res://scripts/world/battle_outro_director.gd") as Script
+	if outro_scr82 == null:
+		push_error("SELFTEST: v02515 battle_outro_director.gd failed to load")
+		ok = false
+	else:
+		if not bool(outro_scr82.call("has_outro_for_theater", "geonosis")):
+			push_error("SELFTEST: v02515 BattleOutroDirector does not report Geonosis outro support")
+			ok = false
+	var rc_ck82: Node3D = cat.call("instantiate_cockpit", "razor_crest") as Node3D
+	if rc_ck82 == null:
+		push_error("SELFTEST: v02515 Razor Crest film-ref cockpit failed to instantiate")
+		ok = false
+	else:
+		root.add_child(rc_ck82)
+		var hud_scr82: Script = ResourceLoader.load("res://scripts/flight/cockpit_diegetic_hud.gd") as Script
+		var rc_hud82: Node = hud_scr82.new() as Node
+		rc_ck82.add_child(rc_hud82)
+		var rc_spec82: Dictionary = cat.call("get_cockpit_spec", "razor_crest") as Dictionary
+		rc_hud82.call("setup", "razor_crest", rc_ck82, rc_spec82)
+		var rc_mode82: String = str(rc_hud82.get("_mode"))
+		if rc_mode82 != "razor_crest_native":
+			push_error("SELFTEST: v02515 Razor Crest cockpit native MFD failed to bind (mode=%s)" % rc_mode82)
+			ok = false
+		rc_ck82.free()
+
+	print("SELFTEST_STATUS: ok=%s (82/82, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=28, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, v0234FiresprayLiveriesAtAt20DegSideGunsExegolAllEraHDTheaterCards, v0235FourAAACockpitsDelta7FiresprayUWingArc170, v0236DynamicBlasterBoltIllumination, v0237HangarLaunchFadeToBlack, v0237SmoothHitReaction, v0240AllMapsAndAsteroidsGeonosisAAA, v0241Cloudflare2ServerMPAndILMOrbitalKit, v0242AAAPorvidenceAndCisMissileFrigate, v0243N1SnowspeederCockpitsBuzzDroidsAndCinematicAI, v0244Eta2PitchExteriorBuzzAndIonDisable, v0245SpaceVacuumLightingAndDeathStarTrench, v0247PerWorldStarWars3DFilmLUTs, v0248CloudCarAAAExteriorAndKennerNativeCockpit, v0249EraFactionStarWarsCockpitUIAndXHighCloudCar, v0250BiggerBuzzDroidsDarkEta2AndCockpitShadows, v0251AsymmetricCockpitLaserOrigins, v0252CockpitGlassReflectionsScratchesAndDamage, v0253GhostAAACockpitAndNativeHUD, v0254FourXHighCockpitsPbrAndRealExteriorShells, v0255BWingAndGauntletXHighCockpits, v0256BidirectionalPlanetSpaceTransition, v0257Z95HeadhunterXHighCockpit, v0257DeathStarSeamlessMoonScale, v0258ElevenPointXHighWave, v0259GamepadRemapAndDpadLook, v02511SquadronsL3BoostDriftAnd23Abilities, v02512SquadronsPowerManagement, v02513EndorDs2StraightSuperlaser, v02514MobileRogue3DSeismicVacuumFalconMuzzleAtollonIsdWingmanFormation, v02515SlimLasersAtAtGroundPursuerMissTwinMissileSpinNarkina5SintaGlacierWowPassScarifRamGroundSketchfabFleetPloKoonRazorCrestGeonosisOutro, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:

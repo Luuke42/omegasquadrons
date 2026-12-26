@@ -745,11 +745,11 @@ func _build_crossed_bolt_mesh(bolt_len: float, bolt_w: float, z_start: float = 0
 	return st.commit()
 
 func _ready() -> void:
-	_bolt_outer_mesh = _build_crossed_bolt_mesh(36.0, 1.89, 0.0, false)
-	_bolt_core_mesh = _build_crossed_bolt_mesh(34.0, 0.68, -1.0, false)
-	# Sleek Episode IV / Squadrons razor-sharp player blaster bolt (~45-47% slimmer + tapered lance tips)
-	_bolt_player_outer_mesh = _build_crossed_bolt_mesh(36.0, 1.04, 0.0, true)
-	_bolt_player_core_mesh = _build_crossed_bolt_mesh(34.6, 0.36, -0.7, true)
+	# Sleek Episode IV / Rogue One razor-sharp blaster & turbolaser bolts (slim tapered lances so starfighters stay readable!)
+	_bolt_outer_mesh = _build_crossed_bolt_mesh(26.0, 0.86, 0.0, true)
+	_bolt_core_mesh = _build_crossed_bolt_mesh(24.8, 0.28, -0.6, true)
+	_bolt_player_outer_mesh = _build_crossed_bolt_mesh(26.0, 0.68, 0.0, true)
+	_bolt_player_core_mesh = _build_crossed_bolt_mesh(24.8, 0.22, -0.6, true)
 	_muzzle_sphere_mesh = SphereMesh.new()
 	_muzzle_sphere_mesh.radius = 0.42
 	_muzzle_sphere_mesh.height = 0.84
@@ -1106,20 +1106,20 @@ func _get_bolt_mats(col: Color, is_player: bool = false) -> Array[ShaderMaterial
 			pom.shader = _bolt_shader
 			pom.set_shader_parameter("bolt_col", col)
 			pom.set_shader_parameter("core_col", col.lerp(Color(1.0, 0.99, 0.96), 0.84))
-			pom.set_shader_parameter("gain", 5.5)
-			pom.set_shader_parameter("core_scale", 10.8)
-			pom.set_shader_parameter("sheath_scale", 5.2)
-			pom.set_shader_parameter("expand_scale", 0.48)
+			pom.set_shader_parameter("gain", 4.8)
+			pom.set_shader_parameter("core_scale", 11.4)
+			pom.set_shader_parameter("sheath_scale", 5.8)
+			pom.set_shader_parameter("expand_scale", 0.34)
 			_bolt_player_mat_cache[key] = pom
 
 			var pcm := ShaderMaterial.new()
 			pcm.shader = _bolt_shader
 			pcm.set_shader_parameter("bolt_col", col.lerp(Color(1.0, 0.98, 0.94), 0.88))
 			pcm.set_shader_parameter("core_col", Color(1.0, 1.0, 0.99))
-			pcm.set_shader_parameter("gain", 8.4)
-			pcm.set_shader_parameter("core_scale", 14.6)
-			pcm.set_shader_parameter("sheath_scale", 7.4)
-			pcm.set_shader_parameter("expand_scale", 0.42)
+			pcm.set_shader_parameter("gain", 7.4)
+			pcm.set_shader_parameter("core_scale", 15.2)
+			pcm.set_shader_parameter("sheath_scale", 8.0)
+			pcm.set_shader_parameter("expand_scale", 0.28)
 			_bolt_player_core_mat_cache[key] = pcm
 		return [_bolt_player_mat_cache[key] as ShaderMaterial, _bolt_player_core_mat_cache[key] as ShaderMaterial]
 
@@ -1128,20 +1128,20 @@ func _get_bolt_mats(col: Color, is_player: bool = false) -> Array[ShaderMaterial
 		om.shader = _bolt_shader
 		om.set_shader_parameter("bolt_col", col)
 		om.set_shader_parameter("core_col", col.lerp(Color(1.0, 0.99, 0.96), 0.80))
-		om.set_shader_parameter("gain", 4.6)
-		om.set_shader_parameter("core_scale", 8.2)
-		om.set_shader_parameter("sheath_scale", 3.6)
-		om.set_shader_parameter("expand_scale", 1.0)
+		om.set_shader_parameter("gain", 4.0)
+		om.set_shader_parameter("core_scale", 9.8)
+		om.set_shader_parameter("sheath_scale", 4.8)
+		om.set_shader_parameter("expand_scale", 0.42)
 		_bolt_mat_cache[key] = om
 
 		var cm := ShaderMaterial.new()
 		cm.shader = _bolt_shader
 		cm.set_shader_parameter("bolt_col", col.lerp(Color(1.0, 0.98, 0.94), 0.85))
 		cm.set_shader_parameter("core_col", Color(1.0, 1.0, 0.98))
-		cm.set_shader_parameter("gain", 6.8)
-		cm.set_shader_parameter("core_scale", 11.2)
-		cm.set_shader_parameter("sheath_scale", 5.0)
-		cm.set_shader_parameter("expand_scale", 1.0)
+		cm.set_shader_parameter("gain", 6.2)
+		cm.set_shader_parameter("core_scale", 13.0)
+		cm.set_shader_parameter("sheath_scale", 6.4)
+		cm.set_shader_parameter("expand_scale", 0.34)
 		_bolt_core_mat_cache[key] = cm
 	return [_bolt_mat_cache[key] as ShaderMaterial, _bolt_core_mat_cache[key] as ShaderMaterial]
 
@@ -1167,10 +1167,12 @@ func fire_bolt(origin: Vector3, dir: Vector3, speed: float, col: Color, length_m
 	var use_outer_mesh: ArrayMesh = _bolt_player_outer_mesh if (is_player and _bolt_player_outer_mesh != null) else _bolt_outer_mesh
 	var use_core_mesh: ArrayMesh = _bolt_player_core_mesh if (is_player and _bolt_player_core_mesh != null) else _bolt_core_mesh
 
+	var eff_w: float = clampf(width_mul, 0.35, 1.38)
+	var eff_l: float = clampf(length_mul, 0.45, 1.85)
 	var outer := MeshInstance3D.new()
 	outer.mesh = use_outer_mesh
 	outer.rotation_degrees = Vector3.ZERO
-	outer.scale = Vector3(width_mul, width_mul, length_mul)
+	outer.scale = Vector3(eff_w, eff_w, eff_l)
 	outer.position = Vector3.ZERO
 	outer.material_override = mats[0]
 	outer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -1179,22 +1181,22 @@ func fire_bolt(origin: Vector3, dir: Vector3, speed: float, col: Color, length_m
 	var core := MeshInstance3D.new()
 	core.mesh = use_core_mesh
 	core.rotation_degrees = Vector3.ZERO
-	core.scale = Vector3(width_mul, width_mul, length_mul)
+	core.scale = Vector3(eff_w, eff_w, eff_l)
 	core.position = Vector3.ZERO
 	core.material_override = mats[1]
 	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	holder.add_child(core)
 
 	add_child(holder)
-	var bolt_life: float = 3.4 if homing_target != null else 2.4
+	var bolt_life: float = 3.2 if homing_target != null else 2.15
 	_bolts.append({
 		"node": holder,
 		"vel": n_dir * speed,
 		"speed": speed,
 		"col": col,
-		"len_m": 36.0 * maxf(0.25, length_mul),
-		"len_mul": maxf(0.25, length_mul),
-		"width_mul": maxf(0.25, width_mul),
+		"len_m": 26.0 * eff_l,
+		"len_mul": eff_l,
+		"width_mul": eff_w,
 		"life": bolt_life,
 		"max_life": bolt_life,
 		"faction": faction,

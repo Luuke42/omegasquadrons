@@ -32,8 +32,9 @@ const ATAT_RAW_STRIDE_PER_CYCLE: float = (ATAT_HALF_STRIDE_RAW * 2.0) / ATAT_STA
 const ATAT_BEAT_STOMP_U: float = 0.22
 const ATAT_REST_HEAD_PITCH: float = 0.98
 const ATAT_MAX_HEAD_YAW: float = deg_to_rad(20.0)
+const ATAT_MIN_HEAD_PITCH: float = 0.0
 const ATAT_MAX_HEAD_PITCH: float = deg_to_rad(20.0)
-const ATAT_SIDE_GUN_MAX_UP: float = deg_to_rad(75.0)
+const ATAT_SIDE_GUN_MAX_UP: float = deg_to_rad(28.0)
 const ATAT_LEG_BEAT_STARTS: Array[float] = [0.25, 0.75, 0.0, 0.5]
 const ATAT_LEG_SPECS: Array = [
 	{"name": "fl", "hx": 4.12, "hz": 9.35, "kdz": -0.17, "is_front": true, "is_left": true},
@@ -1103,10 +1104,10 @@ func _apply_atact_pose(walk_phase: float, stride_amp: float, head_yaw: float, he
 	var body_pitch := (1.0 if active_is_front else -1.0) * 0.024 * amp * stomp_pulse + sin(u * TAU * 2.0) * 0.010 * amp + _stagger_pitch * stag_osc
 	var body_roll := side_shift * 0.026 * amp + sin(walk_phase * 5.2) * 0.032 * tow + _stagger_roll * stag_osc
 
-	# Stabilized armored head strictly clamped to +/-20 deg Blickwinkel; twin cheek side cannons pitch freely upward!
+	# Stabilized armored head NEVER pitches upward (0 deg horizontal to +20 deg downward onto ground targets!)
 	var hy_cl := clampf(head_yaw, -ATAT_MAX_HEAD_YAW, ATAT_MAX_HEAD_YAW)
-	var hp_cl := clampf(head_pitch, -ATAT_MAX_HEAD_PITCH, ATAT_MAX_HEAD_PITCH)
-	var eff_hp := clampf(hp_cl - body_pitch * 0.55, -ATAT_MAX_HEAD_PITCH, ATAT_MAX_HEAD_PITCH)
+	var hp_cl := clampf(head_pitch, ATAT_MIN_HEAD_PITCH, ATAT_MAX_HEAD_PITCH)
+	var eff_hp := clampf(hp_cl - body_pitch * 0.55, ATAT_MIN_HEAD_PITCH, ATAT_MAX_HEAD_PITCH)
 	_skel.set_bone_pose_position(_b_head, _rest_head_pos + Vector3(0.0, -stomp_dip * 0.35, -_recoil_t * 0.85))
 	_skel.set_bone_pose_rotation(
 		_b_head,
@@ -1974,6 +1975,9 @@ func _find_combat_target() -> Dictionary:
 		if is_instance_valid(n):
 			candidates.append(n)
 
+	var best_g_pos := Vector3.ZERO
+	var best_g_score := 1.0e18
+	var found_ground_unit := false
 	for c in candidates:
 		if c == self or not is_instance_valid(c):
 			continue
@@ -1982,37 +1986,55 @@ func _find_combat_target() -> Dictionary:
 		var c_fac := str(c.get("faction")) if c.get("faction") != null else ""
 		if c_fac.is_empty() or c_fac == faction:
 			continue
-		# Ground-relative altitude cap works on ALL ground maps (Geonosis, Hoth, Scarif, Tatooine)
+		# Ground-relative altitude cap: AT-AT/AT-ACT focus strictly on ground & very low-altitude targets!
 		var rel_alt := c.global_position.y - _ground_pos.y
-		if rel_alt > 320.0:
+		var is_ground_walker: bool = (c.get("walker_kind") != null)
+		if _is_quadruped():
+			if not is_ground_walker and rel_alt > 46.0:
+				continue
+		elif rel_alt > 320.0:
 			continue
 		var d2 := c.global_position.distance_squared_to(global_position)
 		if d2 >= max_r2:
 			continue
-		var is_ground_walker: bool = (c.get("walker_kind") != null)
-		var weight: float = 0.20 if is_ground_walker else (0.45 if rel_alt < 85.0 else 1.45)
-		var score_d2: float = d2 * weight
-		if score_d2 >= best_score:
+		if _is_quadruped() and not is_ground_walker and d2 > 480.0 * 480.0:
 			continue
 		var dx := c.global_position.x - _ground_pos.x
 		var dz := c.global_position.z - _ground_pos.z
 		var rel_yaw := wrapf(atan2(dx, dz) - _yaw, -PI, PI)
-		if absf(rel_yaw) <= max_arc:
-			best_score = score_d2
-			var vel := Vector3.ZERO
-			if c.get("velocity_world") is Vector3:
-				vel = c.get("velocity_world") as Vector3
-			elif c.get("_vel") is Vector3:
-				vel = c.get("_vel") as Vector3
-			best_pos = c.global_position + vel * 0.25
-			found = true
-	if not found and _has_ground_target and (_is_quadruped() or _is_atte()):
+		var eff_arc: float = ATAT_MAX_HEAD_YAW if (_is_quadruped() and not is_ground_walker) else max_arc
+		if absf(rel_yaw) > eff_arc:
+			continue
+		var vel := Vector3.ZERO
+		if c.get("velocity_world") is Vector3:
+			vel = c.get("velocity_world") as Vector3
+		elif c.get("_vel") is Vector3:
+			vel = c.get("_vel") as Vector3
+		var aim_pt := c.global_position + vel * 0.25
+		if is_ground_walker or rel_alt <= 22.0:
+			if d2 < best_g_score:
+				best_g_score = d2
+				best_g_pos = aim_pt
+				found_ground_unit = true
+		else:
+			var weight: float = 0.45 if rel_alt < 85.0 else 1.45
+			var score_d2: float = d2 * weight
+			if score_d2 < best_score:
+				best_score = score_d2
+				best_pos = aim_pt
+				found = true
+	if found_ground_unit:
+		return {"found": true, "pos": best_g_pos, "head_y": head_y}
+	# Quadruped walkers (AT-AT / AT-ACT) primarily bombard ground objectives (Echo Base / beach defenses),
+	# only breaking off briefly if a very low-flying target passes right down their forward chin guns!
+	var prefer_ground_obj: bool = _has_ground_target and (_is_quadruped() or (_is_atte() and not found))
+	if prefer_ground_obj and (not found or (_is_quadruped() and best_score > 260.0 * 260.0 * 0.45)):
 		var gdx := _primary_ground_target.x - _ground_pos.x
 		var gdz := _primary_ground_target.z - _ground_pos.z
 		var gd := sqrt(gdx * gdx + gdz * gdz)
 		var g_ry := wrapf(atan2(gdx, gdz) - _yaw, -PI, PI)
-		if gd < 1850.0 and absf(g_ry) <= 1.15:
-			best_pos = _primary_ground_target + Vector3(_rng.randf_range(-28.0, 28.0), _rng.randf_range(-6.0, 12.0), _rng.randf_range(-28.0, 28.0))
+		if gd < 2100.0 and absf(g_ry) <= 1.20:
+			best_pos = _primary_ground_target + Vector3(_rng.randf_range(-28.0, 28.0), _rng.randf_range(-4.0, 6.0), _rng.randf_range(-28.0, 28.0))
 			found = true
 	return {"found": found, "pos": best_pos, "head_y": head_y}
 
@@ -2351,8 +2373,10 @@ func _advance_sim(dt: float, allow_combat: bool) -> void:
 					var bi_f := int(_leg_bones[li_s]["foot"])
 					if bi_f >= 0:
 						var fpos := (_skel.global_transform * _skel.get_bone_global_pose(bi_f)).origin
-						var puff_col := Color(0.86, 0.92, 0.98) if _snow_mode else Color(0.82, 0.78, 0.68)
-						_vfx.spawn_explosion(Vector3(fpos.x, _ground_pos.y + 0.8, fpos.z), 0.92, puff_col, false)
+						var wading_water: bool = (not _snow_mode) and (_ground_pos.y <= _water_y + 1.8)
+						if not wading_water:
+							var puff_col := Color(0.86, 0.92, 0.98) if _snow_mode else Color(0.82, 0.78, 0.68)
+							_vfx.spawn_explosion(Vector3(fpos.x, _ground_pos.y + 0.8, fpos.z), 0.78 if _snow_mode else 0.48, puff_col, false)
 	elif walker_kind == "atst":
 		var prev_step := int(floorf((_walk_phase - dt * 2.55) / PI))
 		var next_step := int(floorf(_walk_phase / PI))
@@ -2367,8 +2391,8 @@ func _advance_sim(dt: float, allow_combat: bool) -> void:
 	if _shield_active_fn.is_valid():
 		shield_up = bool(_shield_active_fn.call())
 
-	var want_hy := sin(_elapsed * 0.45 + float(_walker_idx) * 1.9) * (0.26 if _is_quadruped() else 0.36)
-	var want_hp := (0.04 if _is_quadruped() else 0.02) + cos(_elapsed * 0.35 + float(_walker_idx)) * 0.05
+	var want_hy := sin(_elapsed * 0.45 + float(_walker_idx) * 1.9) * (0.24 if _is_quadruped() else 0.36)
+	var want_hp := (deg_to_rad(7.0) + cos(_elapsed * 0.35 + float(_walker_idx)) * deg_to_rad(3.5)) if _is_quadruped() else (0.02 + cos(_elapsed * 0.35 + float(_walker_idx)) * 0.05)
 	var want_side_p := 0.0
 	_use_side_cannons = false
 	var tgt_info := {"found": false, "pos": Vector3.ZERO, "head_y": _ground_pos.y + 44.0}
@@ -2382,13 +2406,13 @@ func _advance_sim(dt: float, allow_combat: bool) -> void:
 			var hdist := maxf(10.0, sqrt(dx * dx + dz * dz))
 			var ry := wrapf(atan2(dx, dz) - _yaw, -PI, PI)
 			if _is_quadruped():
-				# AT-AT / AT-ACT armored head max +/-20 deg Blickwinkel; cheek side cannons pitch freely upward!
+				# AT-AT / AT-ACT armored head NEVER points upward (strictly 0..+20 deg level/downward onto ground targets!)
 				var raw_p := -atan2(dy, hdist)
 				want_hy = clampf(ry, -ATAT_MAX_HEAD_YAW, ATAT_MAX_HEAD_YAW)
-				want_hp = clampf(raw_p, -ATAT_MAX_HEAD_PITCH, ATAT_MAX_HEAD_PITCH)
+				want_hp = clampf(raw_p, ATAT_MIN_HEAD_PITCH, ATAT_MAX_HEAD_PITCH)
 				var total_side_p := clampf(raw_p, -ATAT_SIDE_GUN_MAX_UP, ATAT_MAX_HEAD_PITCH)
-				want_side_p = clampf(total_side_p - want_hp, -(ATAT_SIDE_GUN_MAX_UP - ATAT_MAX_HEAD_PITCH), deg_to_rad(15.0))
-				_use_side_cannons = (raw_p < -ATAT_MAX_HEAD_PITCH * 0.92) and (_b_side_gun_l >= 0 and _b_side_gun_r >= 0)
+				want_side_p = clampf(total_side_p - want_hp, -ATAT_SIDE_GUN_MAX_UP, deg_to_rad(15.0))
+				_use_side_cannons = (raw_p < -deg_to_rad(4.0)) and (_b_side_gun_l >= 0 and _b_side_gun_r >= 0)
 			elif _is_atte():
 				want_hy = clampf(ry, -1.35, 1.35)
 				want_hp = clampf(-atan2(dy, hdist), -0.45, 0.25)
@@ -2404,7 +2428,7 @@ func _advance_sim(dt: float, allow_combat: bool) -> void:
 	_head_pitch = lerpf(_head_pitch, want_hp, slew)
 	if _is_quadruped():
 		_head_yaw = clampf(_head_yaw, -ATAT_MAX_HEAD_YAW, ATAT_MAX_HEAD_YAW)
-		_head_pitch = clampf(_head_pitch, -ATAT_MAX_HEAD_PITCH, ATAT_MAX_HEAD_PITCH)
+		_head_pitch = clampf(_head_pitch, ATAT_MIN_HEAD_PITCH, ATAT_MAX_HEAD_PITCH)
 		_side_gun_pitch = lerpf(_side_gun_pitch, want_side_p, clampf(dt * 4.8, 0.0, 1.0))
 
 	if _is_quadruped():
@@ -2470,13 +2494,13 @@ func _advance_sim(dt: float, allow_combat: bool) -> void:
 		_fire_cd -= dt
 		if _fire_cd <= 0.0 and bool(tgt_info["found"]):
 			if _is_quadruped():
-				_fire_cd = _rng.randf_range(1.15, 1.85)
+				_fire_cd = _rng.randf_range(1.75, 2.75)
 			elif _is_atte():
-				_fire_cd = _rng.randf_range(1.45, 2.25)
+				_fire_cd = _rng.randf_range(1.95, 2.95)
 			elif walker_kind == "homing_spider":
-				_fire_cd = _rng.randf_range(1.25, 1.95)
+				_fire_cd = _rng.randf_range(1.65, 2.55)
 			else:
-				_fire_cd = _rng.randf_range(0.95, 1.65)
+				_fire_cd = _rng.randf_range(1.35, 2.25)
 			_flash_t = 0.14
 			_recoil_t = 0.28
 			var tp2: Vector3 = tgt_info["pos"] as Vector3
@@ -2484,11 +2508,11 @@ func _advance_sim(dt: float, allow_combat: bool) -> void:
 			var bolt_col := Color(0.24, 0.74, 1.0) if _is_atte() else Color(1.0, 0.22, 0.16)
 			for side_s in sides:
 				var muz := get_muzzle_world(float(side_s))
-				var aim := tp2 + Vector3(_rng.randf_range(-10.0, 10.0), _rng.randf_range(-6.0, 6.0), _rng.randf_range(-10.0, 10.0))
+				var aim := tp2 + Vector3(_rng.randf_range(-10.0, 10.0), _rng.randf_range(-4.0, 4.0), _rng.randf_range(-10.0, 10.0))
 				var dir := (aim - muz).normalized()
-				var spd := 430.0 if _is_quadruped() else (460.0 if _is_atte() else 440.0)
-				var lmul := 1.45 if _is_quadruped() else (1.95 if _is_atte() else 1.15)
-				var wmul := 1.25 if _is_quadruped() else (1.55 if _is_atte() else 0.95)
+				var spd := 640.0 if _is_quadruped() else (680.0 if _is_atte() else 650.0)
+				var lmul := 1.18 if _is_quadruped() else (1.45 if _is_atte() else 0.98)
+				var wmul := 0.92 if _is_quadruped() else (1.12 if _is_atte() else 0.80)
 				var dmg := 12.0 if _is_heavy_walker() else 6.0
 				_vfx.fire_bolt(muz, dir, spd, bolt_col, lmul, wmul, faction, dmg, false)
 				var near_fx := _player_ref == null or not is_instance_valid(_player_ref) or _player_ref.global_position.distance_squared_to(muz) < 950.0 * 950.0

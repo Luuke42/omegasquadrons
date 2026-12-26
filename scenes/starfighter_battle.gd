@@ -108,6 +108,16 @@ var _jakku_plunging_isd: Node3D = null
 var _jakku_plunge_origin: Vector3 = Vector3(1080.0, 620.0, -1820.0)
 var _jakku_plunge_t: float = 0.0
 var _kamino_squall_t: float = 0.0
+const BATTLE_OUTRO_SCR := preload("res://scripts/world/battle_outro_director.gd")
+const NARKINA5_DIRECTOR_SCR := preload("res://scripts/world/narkina5_director.gd")
+const SINTA_GLACIER_DIRECTOR_SCR := preload("res://scripts/world/sinta_glacier_director.gd")
+var _narkina_rescue_ships: Array[Dictionary] = []
+var _narkina_wake_cd: float = 0.0
+var _narkina_director: Node3D = null
+var _sinta_director: Node3D = null
+var _sinta_tunnel_hl_active: bool = false
+var _outro_director: Node3D = null
+var _sinta_ice_shards: Array[Dictionary] = []
 var _arriving_live: bool = false
 var _hs_prestage_held: bool = false
 var _hs_prestage_frozen: bool = false
@@ -139,6 +149,8 @@ var _atmo_transition: AtmosphereTransition = null
 var _planetary_shield_dome: MeshInstance3D = null
 var _planetary_shield_broken: bool = false
 
+const SCARIF_RAM_SCR := preload("res://scripts/world/scarif_hammerhead_ram.gd")
+
 # Scarif 6-Act Cinematic Sequence state
 var _scarif_act: int = 1
 var _scarif_timer: float = 0.0
@@ -146,6 +158,7 @@ var _scarif_isd1: SquadronCapital = null
 var _scarif_isd2: SquadronCapital = null
 var _scarif_gate: SquadronCapital = null
 var _scarif_hammerhead: Node3D = null
+var _scarif_ram_ctrl: ScarifHammerheadRam = null
 var _scarif_death_star: Node3D = null
 var _scarif_beam: MeshInstance3D = null
 var _scarif_reinforce: SquadronCapital = null
@@ -228,6 +241,8 @@ const SCARIF_WADING_SEGS: Array = [
 	[Vector2(355.0, -180.0), Vector2(475.0, -310.0)],
 ]
 const SCARIF_WALKER_SCR := preload("res://scripts/world/scarif_walker.gd")
+const SCARIF_GROUND_BATTLE_SCR := preload("res://scripts/world/scarif_ground_battle.gd")
+var _scarif_ground_battle: Node3D = null
 const REALWORLD_TERRAIN_SCR := preload("res://scripts/world/realworld_terrain.gd")
 var _realworld_terrain: Node3D = null
 var _scarif_act_labels: Array[String] = [
@@ -274,6 +289,7 @@ var _geo_spha_targets: Array[Node3D] = []
 var _geo_spha_breach_announced: bool = false
 var _geo_hc_collapses: Array[Dictionary] = []
 var _geo_spha_beams: Array[Dictionary] = []
+var _geo_ataps: Array[Dictionary] = []
 var _geo_laats: Array[Dictionary] = []
 var _geo_hailfires: Array[Dictionary] = []
 var _geo_attes: Array[Vector3] = []
@@ -772,14 +788,22 @@ func _ready() -> void:
 		_player.spawn_pos = Vector3(0.0, 32.0, 430.0)
 		_player.position = _player.spawn_pos
 		_player.rotation_degrees = Vector3(-5.0, 0.0, 0.0)
+	elif tid_m == "narkina_5":
+		_player.spawn_pos = Vector3(0.0, -74.0, 740.0)
+		_player.position = _player.spawn_pos
+		_player.rotation_degrees = Vector3(-4.0, 0.0, 0.0)
+	elif tid_m == "sinta_glacier":
+		_player.spawn_pos = Vector3(0.0, 56.0, 5400.0)
+		_player.position = _player.spawn_pos
+		_player.rotation_degrees = Vector3(-1.5, 0.0, 0.0)
 	else:
 		_player.spawn_pos = Vector3(0.0, 125.0, 420.0)
 		_player.position = _player.spawn_pos
 	add_child(_player)
 	_player.setup(SquadronState.selected_ship_id, SquadronState.selected_faction, _vfx)
 	var is_orb_t: bool = bool(_theater.get("orbital", false))
-	var is_wat_t: bool = (tid_m == "kamino" or tid_m == "scarif" or tid_m == "mon_cala")
-	var flr_y_t: float = -175.0 if (tid_m == "kamino" or tid_m == "mon_cala") else (-171.0 if tid_m == "scarif" else (-14.0 if tid_m == "death_star" else (-205.0 if tid_m == "geonosis" else (-155.0 if tid_m == "tatooine" else (-132.0 if tid_m == "mandalore" else -135.0)))))
+	var is_wat_t: bool = (tid_m == "kamino" or tid_m == "scarif" or tid_m == "mon_cala" or tid_m == "narkina_5")
+	var flr_y_t: float = -175.0 if (tid_m == "kamino" or tid_m == "mon_cala") else (-148.0 if tid_m == "narkina_5" else (-171.0 if tid_m == "scarif" else (-14.0 if tid_m == "death_star" else (-205.0 if tid_m == "geonosis" else (-155.0 if tid_m == "tatooine" else (-132.0 if tid_m == "mandalore" else -135.0))))))
 	_player.set_crash_fx(_crash_fx, is_orb_t, flr_y_t, is_wat_t)
 	_apply_theater_map_bounds(_player, tid_m, flr_y_t)
 	_player.set_atmo_bank_enabled(not is_orb_t)
@@ -809,7 +833,7 @@ func _ready() -> void:
 	_player.set_enemy_targets(_enemy_units)
 	_seed_cinematic_laser_fire()
 
-	if tid_m == "scarif" or tid_m == "bespin_sunset" or tid_m == "bespin_day" or tid_m == "hoth" or tid_m == "geonosis" or tid_m == "mandalore" or tid_m == "kamino" or tid_m == "umbara" or tid_m == "jakku" or tid_m == "tatooine" or tid_m == "mon_cala" or tid_m == "mustafar" or tid_m == "exegol":
+	if tid_m == "scarif" or tid_m == "bespin_sunset" or tid_m == "bespin_day" or tid_m == "hoth" or tid_m == "geonosis" or tid_m == "mandalore" or tid_m == "kamino" or tid_m == "umbara" or tid_m == "jakku" or tid_m == "tatooine" or tid_m == "mon_cala" or tid_m == "mustafar" or tid_m == "exegol" or tid_m == "narkina_5":
 		_atmo_transition = AtmosphereTransition.new()
 		add_child(_atmo_transition)
 		var bz_surf_y: float = _sample_surface_ground_y(tid_m, 0.0, -400.0) + 120.0
@@ -935,6 +959,12 @@ func _apply_theater_map_bounds(pl: PlayerStarfighter, tid_m: String, flr_y: floa
 	elif tid_m == "geonosis":
 		# Vast 20 km x 20 km real-world DEM combat sector (deep -205m floor clears Trippa arches; full 5600m orbit ceiling!)
 		pl.set_map_bounds(Vector3(-8400.0, -205.0, -9000.0), Vector3(8400.0, 5600.0, 7800.0), Vector3(0.0, 140.0, -600.0))
+	elif tid_m == "sinta_glacier":
+		# Colossal 20 km floating glacier continent + 5-route pure-ice tunnel network & 1.4 km Central Ice Atrium!
+		pl.set_map_bounds(Vector3(-19500.0, -8200.0, -21000.0), Vector3(19500.0, 9200.0, 15000.0), Vector3(0.0, 150.0, -5600.0))
+	elif tid_m == "narkina_5":
+		# Vast Andor mirror lake with 6 monumental 850m brutalist hydro-prisons & distant quarry headlands!
+		pl.set_map_bounds(Vector3(-5600.0, flr_y + 10.0, -6000.0), Vector3(5600.0, 5600.0, 3200.0), Vector3(-40.0, -30.0, -580.0))
 	elif tid_m == "jakku" or tid_m == "tatooine" or tid_m == "hoth":
 		# Vast 20 km x 20 km real-world DEM combat sector (16.8 km x 16.8 km playable space; generous 5600m orbit ceiling!)
 		pl.set_map_bounds(Vector3(-8400.0, flr_y + 10.0, -9000.0), Vector3(8400.0, 5600.0, 7800.0), Vector3(0.0, 140.0, -600.0))
@@ -966,7 +996,7 @@ func _setup_splitscreen_player2_and_viewports(tid_m: String) -> void:
 		_player2.rotation_degrees = _player.rotation_degrees
 	add_child(_player2)
 	_player2.setup(p2_ship, p2_fac, _vfx)
-	var flr_y_p2: float = -175.0 if (tid_m == "kamino" or tid_m == "mon_cala") else (-171.0 if tid_m == "scarif" else (-14.0 if tid_m == "death_star" else (-132.0 if tid_m == "mandalore" else -135.0)))
+	var flr_y_p2: float = -175.0 if (tid_m == "kamino" or tid_m == "mon_cala") else (-148.0 if tid_m == "narkina_5" else (-171.0 if tid_m == "scarif" else (-14.0 if tid_m == "death_star" else (-132.0 if tid_m == "mandalore" else -135.0))))
 	_apply_theater_map_bounds(_player2, tid_m, flr_y_p2)
 	_player2.set_atmo_bank_enabled(not bool(_theater.get("orbital", false)))
 	_player2.player_damaged.connect(func(d: float):
@@ -1432,7 +1462,7 @@ func _build_theater_world() -> void:
 				var b_orig := Vector3(-1180.0 + float(bi % 12) * 210.0, 48.0 + float(bi % 5) * 86.0, -180.0 - float(bi % 6) * 255.0)
 				var b_dir := Vector3(0.84 if from_cis else -0.82, rng_cor_y(bi), -0.32 if from_cis else 0.36).normalized()
 				var b_col := Color(1.0, 0.18, 0.14) if from_cis else (Color(0.24, 0.78, 1.0) if (bi % 4 != 3) else Color(0.24, 1.0, 0.36))
-				_vfx.fire_bolt(b_orig, b_dir, 460.0, b_col, 3.0, 2.2, "empire" if from_cis else "alliance", 0.0, false)
+				_vfx.fire_bolt(b_orig, b_dir, 720.0, b_col, 1.55, 1.08, "empire" if from_cis else "alliance", 0.0, false)
 			# Volumetric flak & burning cruiser plumes across the wide Coruscant capital battle corridors
 			add_child(CinemaFX.build_volumetric_billow_plumes(
 				[
@@ -1623,7 +1653,7 @@ func _build_theater_world() -> void:
 			for tbi in range(6):
 				var tb_o := Vector3(-160.0 + float(tbi) * 74.0, 132.0 + float(tbi % 3) * 28.0, -60.0 - float(tbi) * 75.0)
 				var tb_d := Vector3(-0.32 if (tbi % 2 == 0) else 0.28, -0.08 + float(tbi % 2) * 0.14, 0.92).normalized()
-				_vfx.fire_bolt(tb_o, tb_d, 380.0, Color(0.20, 1.0, 0.34), 2.8, 2.0, "empire", 0.0, false)
+				_vfx.fire_bolt(tb_o, tb_d, 680.0, Color(0.20, 1.0, 0.34), 1.45, 1.02, "empire", 0.0, false)
 			_vfx.spawn_explosion(Vector3(140.0, 215.0, -360.0), 5.6, Color(1.0, 0.56, 0.14))
 			_vfx.spawn_explosion(Vector3(-190.0, 178.0, -480.0), 4.4, Color(1.0, 0.48, 0.12))
 		"bespin_day":
@@ -1744,7 +1774,7 @@ func _build_theater_world() -> void:
 			for tbi in range(6):
 				var tb_o := Vector3(-140.0 + float(tbi) * 68.0, 136.0 + float(tbi % 3) * 26.0, -50.0 - float(tbi) * 72.0)
 				var tb_d := Vector3(0.30 if (tbi % 2 == 0) else -0.26, -0.06 + float(tbi % 2) * 0.12, 0.93).normalized()
-				_vfx.fire_bolt(tb_o, tb_d, 380.0, Color(0.20, 1.0, 0.34), 2.8, 2.0, "empire", 0.0, false)
+				_vfx.fire_bolt(tb_o, tb_d, 680.0, Color(0.20, 1.0, 0.34), 1.45, 1.02, "empire", 0.0, false)
 			_vfx.spawn_explosion(Vector3(175.0, 225.0, -340.0), 6.2, Color(1.0, 0.62, 0.16))
 		"hoth":
 			# --- SURFACE WORLD (Episode V / Battlefront-2015 Echo Base: 20 km Finse Norway DEM, V-150 Cliff, Trenches, IK AT-ATs & Wreck) ---
@@ -1979,6 +2009,14 @@ func _build_theater_world() -> void:
 				_radar_contacts.append({"node": xw_surf, "team": "ally"})
 				surf_allies.append(xw_surf)
 			_spawn_scarif_walkers(surf_allies, surf_ties)
+			_scarif_ground_battle = SCARIF_GROUND_BATTLE_SCR.new() as Node3D
+			_scarif_ground_battle.name = "ScarifGroundBattle"
+			_surface_root.add_child(_scarif_ground_battle)
+			_scarif_ground_battle.call("setup", _surface_root, _vfx, _player, _scarif_walkers, Callable(self, "_sample_scarif_island_y"), SCARIF_WATER_Y, _enemy_units, _ally_units, _radar_contacts, SquadronState.selected_faction, CinemaFX.is_mobile_gfx())
+			_scarif_ground_battle.connect("notice_requested", func(m: String, c: Color, d: float):
+				if _hud != null:
+					_hud.show_notice(m, c, d))
+			_scarif_ground_battle.connect("ticket_delta_requested", Callable(self, "_apply_objective_ticket_delta"))
 
 			# --- ORBITAL WORLD (Curved Parallel Planetary Shield, Shield Gate, Twin ISDs & Hammerhead) ---
 			_scarif_act = 1
@@ -2034,6 +2072,46 @@ func _build_theater_world() -> void:
 			_scarif_hammerhead.rotation_degrees = Vector3.ZERO
 			_attach_scarif_hammerhead_engines(_scarif_hammerhead)
 			_orbital_root.add_child(_scarif_hammerhead)
+
+			_scarif_ram_ctrl = SCARIF_RAM_SCR.new()
+			_scarif_ram_ctrl.name = "ScarifHammerheadRamController"
+			_orbital_root.add_child(_scarif_ram_ctrl)
+			_scarif_ram_ctrl.setup({
+				"orbital_root": _orbital_root,
+				"isd1": _scarif_isd1,
+				"isd2": _scarif_isd2,
+				"hammerhead": _scarif_hammerhead,
+				"gate": _scarif_gate,
+				"skybox_gate": _scarif_skybox_gate,
+				"vfx": _vfx,
+				"player": _player,
+				"lens_fx": _lens_fx,
+				"orbit_y_shift": SCARIF_ORBIT_Y_SHIFT,
+				"on_hh_impact": func() -> void: _scarif_hh_impacted = true,
+				"on_isd_collision": func() -> void: _scarif_debris_spawned = true,
+				"on_gate_crash": func(gpos: Vector3) -> void:
+					_scarif_gate_crashed = true
+					_trigger_scarif_shield_impact(gpos),
+				"on_gate_shatter": func() -> void: _scarif_gate_shattered = true,
+				"on_shield_break": func() -> void:
+					if not _planetary_shield_broken:
+						_planetary_shield_broken = true
+						_scarif_act = 4
+						if _hud != null:
+							_hud.show_notice("SHIELD GATE DESTROYED - DIVE TO SCARIF SURFACE!", Color(0.38, 0.96, 1.0), 5.5),
+				"on_collapse_progress": func(u: float) -> void:
+					_scarif_collapse_t = u
+					if _scarif_shield_mat != null:
+						_scarif_shield_mat.set_shader_parameter("collapse_t", _scarif_collapse_t)
+					if _atmo_transition != null:
+						_atmo_transition.set_planetary_shield(1.0 - _scarif_collapse_t)
+					if _scarif_collapse_t >= 1.0:
+						if _planetary_shield_dome != null and is_instance_valid(_planetary_shield_dome):
+							_planetary_shield_dome.visible = false
+						if _atmo_transition != null:
+							_atmo_transition.set_planetary_shield(0.0)
+							_atmo_transition.set_planetary_shield_collapsed(true),
+			})
 
 			_add_hero_wingman("xwing", Vector3(68.0, 1682.0, 290.0), Vector3(-12.0, -14.0, 22.0), 1.0, _orbital_root)
 			_add_hero_wingman("uwing", Vector3(-62.0, 1690.0, 265.0), Vector3(-10.0, 16.0, -18.0), 1.0, _orbital_root)
@@ -2262,6 +2340,7 @@ func _build_theater_world() -> void:
 			_geo_dust_mat = null
 			_geo_spha_beams.clear()
 			_geo_spha_targets.clear()
+			_geo_ataps.clear()
 			_geo_spha_breach_announced = false
 			_geo_hc_collapses.clear()
 			_geo_laats.clear()
@@ -2779,6 +2858,10 @@ func _build_theater_world() -> void:
 			_build_kamino_world()
 		"mon_cala":
 			_build_mon_cala_world()
+		"narkina_5":
+			_build_narkina_5_world()
+		"sinta_glacier":
+			_build_sinta_glacier_world()
 		"umbara":
 			_build_umbara_world()
 		"atollon":
@@ -4024,6 +4107,9 @@ func _spawn_scarif_walkers(surf_allies: Array[Node3D], surf_ties: Array[Node3D])
 			wps.append(pt as Vector3)
 		_surface_root.add_child(w)
 		w.call("setup", "atact", str(ar[0]), "empire", wps, deg_to_rad(float(ar[2])), i, _vfx, ground_cb, SCARIF_WATER_Y, shield_cb, tgt_pool, _player, SquadronState.explorer_mode)
+		var b_aim_dir := Vector3(sin(deg_to_rad(float(ar[2]))), 0.0, cos(deg_to_rad(float(ar[2])))).normalized()
+		var b_tgt_xz := (wps[0] as Vector3) + b_aim_dir * 420.0
+		w.call("set_ground_bombard_target", Vector3(b_tgt_xz.x, maxf(SCARIF_WATER_Y + 2.0, _sample_scarif_island_y(b_tgt_xz.x, b_tgt_xz.z)) + 4.0, b_tgt_xz.z))
 		w.connect("destroyed", Callable(self, "_on_ground_unit_destroyed"))
 		_vfx.register_target(w)
 		_scarif_walkers.append(w)
@@ -4671,7 +4757,7 @@ func _build_mon_cala_world() -> void:
 	mc_home.defer_collision_bake = _arriving_live
 	mc_home.position = Vector3(-520.0, 1640.0, -760.0)
 	_orbital_root.add_child(mc_home)
-	mc_home.setup("MC80 Home One", "res://assets/fotg/homeone.glb", "alliance", 820.0, _vfx, 152.0)
+	mc_home.setup("MC80 Home One", "res://assets/env/mc80_homeone_aaa.glb", "alliance", 820.0, _vfx, 152.0)
 	if _arriving_live:
 		_deferred_cap_colliders.append(mc_home)
 	_radar_contacts.append({"node": mc_home, "team": "capital"})
@@ -4700,6 +4786,393 @@ func _build_mon_cala_world() -> void:
 
 	if _hud != null and not SquadronState.explorer_mode:
 		_hud.show_notice("MON CALAMARI: DESTROY TOP SHIELD GEN, THEN 2 FEET TO TOPPLE EACH DEVASTATOR!", Color(0.32, 0.88, 1.0), 5.5)
+
+func _build_narkina_5_world() -> void:
+	# Narkina 5 (Andor, 5 BBY): Iconic brutalist octagonal hydro-prisons on a vast cold glassy mirror lake,
+	# dark charcoal uprising smoke plumes, pale limestone quarry cliffs, and Rebel prisoner rescue ships carving wakes!
+	var n_prof := CinemaFX.get_theater_profile("narkina_5")
+	var n_sun: Vector3 = (n_prof.get("sun_dir", Vector3(-0.36, 0.32, -0.88)) as Vector3).normalized()
+	var n_haze: Color = n_prof.get("fog_col", Color(0.68, 0.72, 0.77))
+	var lake_y: float = -148.0
+
+	_water_lightning = WATER_LIGHTNING_SCR.new()
+	_surface_root.add_child(_water_lightning)
+	_water_lightning.call("setup_ocean", _surface_root, "narkina_5", lake_y, n_sun, n_haze)
+	if _crash_fx != null and is_instance_valid(_crash_fx) and _crash_fx.has_method("set_water_fx"):
+		_crash_fx.call("set_water_fx", _water_lightning)
+
+	# Soft overcast cloud canopy high above the cold hydro-electric lake
+	var n_clouds := CinemaFX.build_sky_cumulus_layer({
+		"top": Color(0.84, 0.87, 0.91),
+		"mid": Color(0.62, 0.67, 0.74),
+		"shadow": Color(0.36, 0.41, 0.49),
+		"sun_tint": Color(0.92, 0.95, 1.0),
+		"haze": n_haze,
+		"sun_dir": n_sun,
+		"box_center": Vector3(0.0, 560.0, -1400.0),
+		"box_size": Vector3(15000.0, 720.0, 15000.0),
+		"opacity": 0.68,
+		"coverage": 0.72,
+		"density_mult": 0.012,
+		"storm_darkening": 0.22,
+		"layered_sky_strength": 1.0,
+		"godray_strength": 0.16,
+		"tunnel_arch_strength": 0.0,
+		"hero_clear_pos": Vector3(-40.0, -20.0, -580.0),
+		"hero_clear_radius": 920.0,
+		"hero_clear_strength": 0.68,
+	}, 94)
+	_surface_root.add_child(n_clouds)
+
+	# 6 monumental 850m film-scale octagonal Imperial Narkina 5 hydro-electric prison complexes (y_scale=0.65 -> ~80m walls!)
+	var prison_specs: Array = [
+		["Narkina5_Facility5_Hero", Vector3(-40.0, lake_y, -580.0), 850.0, 12.0, true, 0.65],
+		["Narkina5_Facility3_West", Vector3(-1950.0, lake_y, -1850.0), 800.0, 38.0, true, 0.65],
+		["Narkina5_Facility7_East", Vector3(2050.0, lake_y, -1720.0), 810.0, -24.0, true, 0.65],
+		["Narkina5_Facility2_FarWest", Vector3(-3450.0, lake_y, -3350.0), 780.0, 52.0, false, 0.65],
+		["Narkina5_Facility4_FarCenter", Vector3(240.0, lake_y, -3650.0), 790.0, -8.0, false, 0.65],
+		["Narkina5_Facility6_FarEast", Vector3(3550.0, lake_y, -3280.0), 785.0, 29.0, false, 0.65],
+	]
+	var plume_origins: Array = []
+	var plume_heights: Array = []
+	var plume_radii: Array = []
+	var has_prison_glb: bool = ResourceLoader.exists("res://assets/env/narkina5_prison_aaa.glb")
+	for pi in range(prison_specs.size()):
+		var psp: Array = prison_specs[pi]
+		var p_pos: Vector3 = psp[1] as Vector3
+		var p_ext: float = float(psp[2])
+		var p_yaw: float = float(psp[3])
+		var is_smoking: bool = bool(psp[4])
+		var y_sc: float = float(psp[5])
+		if has_prison_glb:
+			var p_inst: Node3D = ShipCatalog.instantiate_glb("res://assets/env/narkina5_prison_aaa.glb", p_ext, p_yaw, false)
+			p_inst.name = str(psp[0])
+			p_inst.scale = Vector3(1.0, y_sc, 1.0)
+			# Seat the octagonal foundation deep in the mirror lake so raw waterline Y=0 sits exactly at lake_y
+			p_inst.position = Vector3(p_pos.x, lake_y - p_ext * 0.0175 * y_sc, p_pos.z)
+			_apply_aniso_recursive_battle(p_inst)
+			CinemaFX._disable_shadow_recursive(p_inst)
+			_surface_root.add_child(p_inst)
+		if is_smoking:
+			plume_origins.append(Vector3(p_pos.x + 22.0, lake_y + 58.0, p_pos.z - 14.0))
+			plume_heights.append(510.0 if pi == 0 else (455.0 if pi == 1 else 430.0))
+			plume_radii.append(33.0 if pi == 0 else (30.0 if pi == 1 else 28.0))
+			# Subtle dim ember flicker deep inside the uprising shaft (keep Andor pure dark charcoal smoke aesthetic!)
+			var riot_lt := OmniLight3D.new()
+			riot_lt.light_color = Color(1.0, 0.48, 0.18)
+			riot_lt.light_energy = 5.5 if pi == 0 else 3.8
+			riot_lt.omni_range = 190.0
+			riot_lt.light_volumetric_fog_energy = 0.0
+			riot_lt.shadow_enabled = false
+			riot_lt.position = Vector3(p_pos.x + 18.0, lake_y + 52.0, p_pos.z - 12.0)
+			_surface_root.add_child(riot_lt)
+
+	# Tightened strongly wind-sheared dark charcoal uprising smoke plumes curling northeast across the brooding sky
+	if not plume_origins.is_empty():
+		_surface_root.add_child(CinemaFX.build_volumetric_billow_plumes(
+			plume_origins,
+			plume_heights,
+			plume_radii,
+			Color(0.055, 0.062, 0.074),
+			Color(0.095, 0.105, 0.122),
+			Vector3(0.92, 0.0, -0.39),
+			5051
+		))
+
+	# 6 varied asymmetric stepped limestone quarry headlands across 2 far depth planes (4,800-6,450m)
+	if ResourceLoader.exists("res://assets/env/narkina5_quarry_cliffs_aaa.glb"):
+		var cliff_specs: Array = [
+			["Narkina5_QuarryHeadlandNW", Vector3(-3950.0, lake_y, -4820.0), 3450.0, 26.0, 0.28],
+			["Narkina5_QuarryHeadlandNorth", Vector3(480.0, lake_y, -5180.0), 3850.0, -11.0, 0.24],
+			["Narkina5_QuarryHeadlandNE", Vector3(4420.0, lake_y, -4680.0), 3320.0, -44.0, 0.30],
+			["Narkina5_QuarryFarRidgeWest", Vector3(-5650.0, lake_y, -2680.0), 3650.0, 78.0, 0.22],
+			["Narkina5_QuarryFarRidgeCenter", Vector3(-1650.0, lake_y, -6450.0), 4200.0, 14.0, 0.20],
+			["Narkina5_QuarryFarRidgeEast", Vector3(5850.0, lake_y, -2520.0), 3580.0, -68.0, 0.23],
+		]
+		for csp in cliff_specs:
+			var cl_ext: float = float(csp[2])
+			var y_squash: float = float(csp[4])
+			var cl_n: Node3D = ShipCatalog.instantiate_glb("res://assets/env/narkina5_quarry_cliffs_aaa.glb", cl_ext, float(csp[3]), false)
+			cl_n.name = str(csp[0])
+			cl_n.scale = Vector3(cl_n.scale.x, cl_n.scale.y * y_squash, cl_n.scale.z)
+			var base_p: Vector3 = csp[1] as Vector3
+			cl_n.position = Vector3(base_p.x, lake_y + cl_ext * 0.0308 * y_squash, base_p.z)
+			_apply_aniso_recursive_battle(cl_n)
+			CinemaFX._disable_shadow_recursive(cl_n)
+			_surface_root.add_child(cl_n)
+
+	# Narkina5Director runs live escortable U-Wing/GR-75 transports, Gozanti TIE drops, Hydro-Reactors, AA flak & Warden Shuttle!
+	_narkina_rescue_ships.clear()
+	_narkina_wake_cd = 0.0
+	_narkina_director = NARKINA5_DIRECTOR_SCR.new() as Node3D
+	_narkina_director.name = "Narkina5Director"
+	_surface_root.add_child(_narkina_director)
+	_narkina_director.call("setup", self, _surface_root, _water_lightning, _vfx, Callable(self, "_on_narkina_gozanti_tie_dropped"), _crash_fx, prison_specs)
+	_narkina_director.connect("ticket_delta_requested", func(team: String, loss: int) -> void:
+		_apply_objective_ticket_delta(team, loss)
+	)
+	_narkina_director.connect("notice_requested", func(msg: String, col: Color, dur: float) -> void:
+		if _hud != null and is_instance_valid(_hud) and not SquadronState.explorer_mode:
+			_hud.show_notice(msg, col, dur)
+	)
+	var player_fac_n: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
+	for sub_n in (_narkina_director.call("get_extra_subsystems") as Array):
+		if sub_n != null and is_instance_valid(sub_n):
+			_extra_subsystems.append(sub_n)
+	for en_n in (_narkina_director.call("get_enemy_units") as Array):
+		if en_n != null and is_instance_valid(en_n):
+			if player_fac_n == "alliance":
+				if not _enemy_units.has(en_n):
+					_enemy_units.append(en_n)
+			else:
+				if not _ally_units.has(en_n):
+					_ally_units.append(en_n)
+	for al_n in (_narkina_director.call("get_ally_units") as Array):
+		if al_n != null and is_instance_valid(al_n):
+			if player_fac_n == "alliance":
+				if not _ally_units.has(al_n):
+					_ally_units.append(al_n)
+			else:
+				if not _enemy_units.has(al_n):
+					_enemy_units.append(al_n)
+	for rc_entry in (_narkina_director.call("get_radar_entries") as Array):
+		_radar_contacts.append(rc_entry)
+
+	# Hero Rebel U-Wing & X-Wing escort framing the dramatic approach over the mirror lake
+	_add_hero_wingman("xwing", Vector3(-54.0, -70.0, 672.0), Vector3(-4.0, 10.0, -14.0), 1.0, _surface_root)
+	_add_hero_wingman("uwing", Vector3(62.0, -66.0, 654.0), Vector3(-3.0, -12.0, 12.0), 1.0, _surface_root)
+
+	# Orbital Imperial picket cruiser + Rebel evacuation frigate for seamless lake-to-orbit flight!
+	var n_orb_imp := SquadronCapital.new()
+	n_orb_imp.defer_collision_bake = _arriving_live
+	n_orb_imp.position = Vector3(520.0, 1660.0, -860.0)
+	_orbital_root.add_child(n_orb_imp)
+	n_orb_imp.setup("Imperial Patrol Cruiser", "res://assets/fotg/arquitens.glb", "empire", 340.0, _vfx, -28.0)
+	if _arriving_live:
+		_deferred_cap_colliders.append(n_orb_imp)
+	_radar_contacts.append({"node": n_orb_imp, "team": "enemy"})
+
+	var n_orb_reb := SquadronCapital.new()
+	n_orb_reb.defer_collision_bake = _arriving_live
+	n_orb_reb.position = Vector3(-560.0, 1620.0, -740.0)
+	_orbital_root.add_child(n_orb_reb)
+	n_orb_reb.setup("Rebel Extraction Frigate", "res://assets/fotg/nebulon-b.glb", "alliance", 420.0, _vfx, 146.0)
+	if _arriving_live:
+		_deferred_cap_colliders.append(n_orb_reb)
+	_radar_contacts.append({"node": n_orb_reb, "team": "capital"})
+
+	if _hud != null and not SquadronState.explorer_mode:
+		_hud.show_notice("NARKINA 5: COVER THE PRISON BREAK - ESCORT REBEL RESCUE TRANSPORTS!", Color(0.76, 0.88, 1.0), 5.5)
+
+func _update_narkina_rescue_ships(delta: float, force_wake: bool = false) -> void:
+	if _narkina_rescue_ships.is_empty():
+		return
+	_narkina_wake_cd -= delta
+	var emit_wake: bool = force_wake or (_narkina_wake_cd <= 0.0)
+	if emit_wake:
+		_narkina_wake_cd = 0.14
+	for rd in _narkina_rescue_ships:
+		var rn: Node3D = rd.get("node", null) as Node3D
+		if rn == null or not is_instance_valid(rn):
+			continue
+		var ph: float = float(rd["phase"]) + delta * float(rd["spd"])
+		rd["phase"] = ph
+		var c: Vector3 = rd["center"] as Vector3
+		var rx: float = float(rd["rx"])
+		var rz: float = float(rd["rz"])
+		var px: float = c.x + cos(ph) * rx
+		var pz: float = c.z + sin(ph) * rz
+		var py: float = c.y + sin(ph * 2.0) * 2.4
+		var vx: float = -sin(ph) * rx * float(rd["spd"])
+		var vz: float = cos(ph) * rz * float(rd["spd"])
+		var fwd := Vector3(vx, 0.0, vz).normalized()
+		rn.position = Vector3(px, py, pz)
+		if fwd.length_squared() > 0.01:
+			rn.look_at(rn.position + fwd * 40.0, Vector3.UP)
+			rn.rotate_object_local(Vector3.FORWARD, -0.26)
+		if emit_wake and _water_lightning != null and _water_lightning.has_method("add_external_wake_point"):
+			var right_v := fwd.cross(Vector3.UP).normalized()
+			var wake_p := Vector3(px, -148.0, pz) - fwd * 12.0 + right_v * (4.5 if (int(ph * 10.0) % 2 == 0) else -4.5)
+			_water_lightning.call("add_external_wake_point", wake_p, 0.92)
+
+func _make_sinta_glacial_ice_shader_mat(is_shard: bool) -> ShaderMaterial:
+	var sh_path := "res://scripts/world/sinta_glacial_ice.gdshader"
+	if not ResourceLoader.exists(sh_path):
+		return null
+	var sh: Shader = ResourceLoader.load(sh_path) as Shader
+	if sh == null:
+		return null
+	var smat := ShaderMaterial.new()
+	smat.shader = sh
+	smat.resource_name = "SintaIceShardShader" if is_shard else "SintaIceGlacierShader"
+	if ResourceLoader.exists("res://assets/env/sinta_ice_tile_normal.jpg"):
+		var n_tex: Texture2D = ResourceLoader.load("res://assets/env/sinta_ice_tile_normal.jpg") as Texture2D
+		if n_tex != null:
+			smat.set_shader_parameter("ice_normal_tex", n_tex)
+	if ResourceLoader.exists("res://assets/env/sinta_ice_tile_depth.jpg"):
+		var d_tex: Texture2D = ResourceLoader.load("res://assets/env/sinta_ice_tile_depth.jpg") as Texture2D
+		if d_tex != null:
+			smat.set_shader_parameter("ice_depth_tex", d_tex)
+	smat.set_shader_parameter("is_shard_mode", 1.0 if is_shard else 0.0)
+	smat.set_shader_parameter("portal_front_z", -1950.0)
+	smat.set_shader_parameter("portal_rear_z", -9250.0)
+	smat.set_shader_parameter("cavern_center_y", 56.0)
+	smat.set_shader_parameter("mist_start", 6400.0)
+	smat.set_shader_parameter("mist_end", 26000.0)
+	if is_shard:
+		smat.set_shader_parameter("sss_strength", 0.48)
+		smat.set_shader_parameter("mist_max", 0.22)
+	return smat
+
+func _apply_sinta_materials_recursive(node: Node, ice_mat: ShaderMaterial) -> void:
+	if node == null:
+		return
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.mesh != null:
+			for s in range(mi.mesh.get_surface_count()):
+				var mat: Material = mi.get_active_material(s)
+				var mname: String = mat.resource_name if mat != null else ""
+				var mlow: String = mname.to_lower()
+				if ice_mat != null and ("sintaice" in mlow):
+					mi.set_surface_override_material(s, ice_mat)
+				elif mat is StandardMaterial3D:
+					var std := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
+					std.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+					if "sintaportalglow" in mlow:
+						std.albedo_color = Color(0.42, 0.96, 1.0)
+						std.emission_enabled = true
+						std.emission = Color(0.32, 0.95, 1.0)
+						std.emission_energy_multiplier = 3.2
+					elif "sintacolonyglow" in mlow:
+						std.emission_enabled = true
+						std.emission_energy_multiplier = 4.2
+					mi.set_surface_override_material(s, std)
+	for ch in node.get_children():
+		_apply_sinta_materials_recursive(ch, ice_mat)
+
+func _build_sinta_glacier_world() -> void:
+	# Sinta Glacier Colony (Episode IX, 35 ABY): Colossal 20 km backlit turquoise-emerald floating
+	# alpine glacier continent with branching 3D pure-ice tunnel network & 1.4 km Central Ice Atrium!
+	_sinta_ice_shards.clear()
+	var glacier_ice_mat: ShaderMaterial = _make_sinta_glacial_ice_shader_mat(false)
+	var shard_ice_mat: ShaderMaterial = _make_sinta_glacial_ice_shader_mat(true)
+
+	if ResourceLoader.exists("res://assets/env/sinta_glacier_colony_aaa.glb"):
+		var gl_ext: float = 20000.0
+		var gl_inst: Node3D = ShipCatalog.instantiate_glb("res://assets/env/sinta_glacier_colony_aaa.glb", gl_ext, 0.0, false)
+		gl_inst.name = "SintaGlacierColonyMonolith"
+		# Align Blender tunnel network origin (0, 0, +12.0 -> glTF 0, +12.0, 0) to exact world (0, 56.0, -5600.0)
+		var raw_max_d: float = maxf(0.01, float(gl_inst.get_meta("raw_max_d", 2000.0)))
+		var raw_center: Vector3 = gl_inst.get_meta("raw_center", Vector3(0.0, 85.0, -5.41)) as Vector3
+		var scale_f: float = gl_ext / raw_max_d
+		var bore_local: Vector3 = (Vector3(0.0, 12.0, 0.0) - raw_center) * scale_f
+		gl_inst.position = Vector3(0.0, 56.0, -5600.0) - bore_local
+		_apply_sinta_materials_recursive(gl_inst, glacier_ice_mat)
+		CinemaFX._disable_shadow_recursive(gl_inst)
+		add_child(gl_inst)
+
+	# Balanced cinematic backlighting behind 20 km spires + moody cyan pure-ice tunnel network & Atrium skylights!
+	var light_specs: Array = [
+		[Vector3(-3200.0, 3600.0, -11800.0), Color(0.18, 0.90, 0.96), 38.0, 18500.0],
+		[Vector3(2400.0, 2600.0, -11400.0), Color(0.12, 0.72, 0.88), 20.0, 15500.0],
+		[Vector3(-800.0, -3000.0, -6000.0), Color(0.10, 0.66, 0.84), 24.0, 13500.0],
+		[Vector3(0.0, 68.0, -1520.0), Color(0.20, 0.88, 1.0), 11.0, 1450.0],
+		[Vector3(0.0, 60.0, -1980.0), Color(0.26, 0.95, 1.0), 18.0, 1600.0],
+		[Vector3(-160.0, 74.0, -3550.0), Color(0.16, 0.82, 0.96), 12.0, 1850.0],
+		[Vector3(0.0, 340.0, -5600.0), Color(0.22, 0.94, 1.0), 26.0, 2500.0],
+		[Vector3(0.0, 95.0, -5600.0), Color(0.16, 0.84, 0.98), 14.0, 1900.0],
+		[Vector3(160.0, 74.0, -7650.0), Color(0.16, 0.82, 0.96), 12.0, 1850.0],
+		[Vector3(0.0, 60.0, -9220.0), Color(0.26, 0.95, 1.0), 18.0, 1600.0],
+		[Vector3(-3400.0, 72.0, -4750.0), Color(0.16, 0.84, 0.98), 13.0, 1950.0],
+		[Vector3(-6415.0, 56.0, -3240.0), Color(0.24, 0.94, 1.0), 16.0, 1500.0],
+		[Vector3(3450.0, 72.0, -4800.0), Color(0.16, 0.84, 0.98), 13.0, 1950.0],
+		[Vector3(6490.0, 56.0, -3295.0), Color(0.24, 0.94, 1.0), 16.0, 1500.0],
+	]
+	for lsp in light_specs:
+		var lt := OmniLight3D.new()
+		lt.light_color = lsp[1] as Color
+		lt.light_energy = float(lsp[2])
+		lt.omni_range = float(lsp[3])
+		lt.light_volumetric_fog_energy = 0.0
+		lt.shadow_enabled = false
+		lt.position = lsp[0] as Vector3
+		add_child(lt)
+
+	# 36 slowly drifting colossal cleaved crystalline icebergs framing the 20 km glacier continent
+	# (approach corridor, all 4 tunnel mouths, Finalizer flagship & clean wide silhouette kept 100% clear!)
+	if ResourceLoader.exists("res://assets/env/sinta_ice_shard_aaa.glb"):
+		var rng_s := RandomNumberGenerator.new()
+		rng_s.seed = 9035
+		for si in range(36):
+			var ang: float = (float(si) / 36.0) * TAU + rng_s.randf_range(-0.10, 0.10)
+			var sx: float = 0.0
+			var sy: float = 0.0
+			var sz: float = 0.0
+			if si < 8:
+				var side_f: float = -1.0 if (si % 2 == 0) else 1.0
+				sx = side_f * rng_s.randf_range(7800.0, 12800.0)
+				sy = rng_s.randf_range(-3400.0, 3200.0)
+				sz = rng_s.randf_range(600.0, 4200.0)
+			else:
+				var dist_r: float = rng_s.randf_range(11200.0, 16800.0)
+				sx = cos(ang) * dist_r * 1.18
+				sz = -5600.0 + sin(ang) * dist_r * 0.85
+				sy = rng_s.randf_range(-4400.0, 4800.0)
+			# Strict clearance around 20km massif, tunnel approaches & Finalizer flagship!
+			if absf(sx) < 1600.0 and sy > -900.0 and sy < 1000.0 and sz > -11500.0 and sz < 6200.0:
+				sx = 2800.0 if sx >= 0.0 else -2800.0
+			if absf(sx) < 11200.0 and sz > -10800.0 and sz < 3600.0 and sy > -4400.0 and sy < 6000.0:
+				sx = (12200.0 if sx >= 0.0 else -12200.0)
+			if Vector3(sx, sy, sz).distance_to(Vector3(7800.0, 2650.0, -1800.0)) < 3200.0:
+				sy -= 3800.0
+			var shard_ext: float = rng_s.randf_range(280.0, 1350.0)
+			var sh_n: Node3D = ShipCatalog.instantiate_glb("res://assets/env/sinta_ice_shard_aaa.glb", shard_ext, rng_s.randf_range(0.0, 360.0), false)
+			sh_n.name = "SintaIceShard_%d" % si
+			sh_n.position = Vector3(sx, sy, sz)
+			sh_n.rotation_degrees = Vector3(rng_s.randf_range(-40.0, 40.0), rng_s.randf_range(0.0, 360.0), rng_s.randf_range(-40.0, 40.0))
+			_apply_sinta_materials_recursive(sh_n, shard_ice_mat)
+			CinemaFX._disable_shadow_recursive(sh_n)
+			add_child(sh_n)
+			var sp_v := Vector3(rng_s.randf_range(-0.04, 0.04), rng_s.randf_range(-0.05, 0.05), rng_s.randf_range(-0.035, 0.035))
+			_sinta_ice_shards.append({"node": sh_n, "spin": sp_v})
+			_tumbling_asteroids.append({"node": sh_n, "spin": sp_v, "extent": shard_ext, "respawn_t": 0.0})
+
+	# Hero Resistance T-70 X-Wing wingmen flanking the player approach toward the 20 km glacier
+	_add_hero_wingman("xwing_t70_orange", Vector3(-76.0, 72.0, 5260.0), Vector3(-2.0, 10.0, -14.0), 1.0, self)
+	_add_hero_wingman("xwing_t70_blue", Vector3(80.0, 44.0, 5230.0), Vector3(1.0, -11.0, 16.0), 1.0, self)
+
+	# Zero-G shimmering diamond-dust cryo ice motes across the 20 km glacier & pure-ice tunnels!
+	_weather_gpu = CinemaFX.build_weather_particles("cryo_crystals")
+	add_child(_weather_gpu)
+
+	_sinta_tunnel_hl_active = false
+	_sinta_director = SINTA_GLACIER_DIRECTOR_SCR.new() as Node3D
+	_sinta_director.name = "SintaGlacierDirector"
+	add_child(_sinta_director)
+	_sinta_director.call("setup", self, self, _vfx, glacier_ice_mat, Callable(self, "_on_narkina_gozanti_tie_dropped"))
+	_sinta_director.connect("notice_requested", func(msg: String, col: Color, dur: float) -> void:
+		if _hud != null and is_instance_valid(_hud) and not SquadronState.explorer_mode:
+			_hud.show_notice(msg, col, dur)
+	)
+	_sinta_director.connect("ticket_delta_requested", func(team: String, loss: int) -> void:
+		_apply_objective_ticket_delta(team, loss)
+	)
+	var player_fac_s: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
+	for sub_s in (_sinta_director.call("get_extra_subsystems") as Array):
+		if sub_s != null and is_instance_valid(sub_s):
+			_extra_subsystems.append(sub_s)
+			if player_fac_s == "alliance":
+				if not _enemy_units.has(sub_s):
+					_enemy_units.append(sub_s)
+			else:
+				if not _ally_units.has(sub_s):
+					_ally_units.append(sub_s)
+	for rc_s in (_sinta_director.call("get_radar_entries") as Array):
+		_radar_contacts.append(rc_s)
+
+	if _hud != null and not SquadronState.explorer_mode:
+		_hud.show_notice("SINTA GLACIER COLONY: WEAVE THROUGH THE 20 KM ICE TUNNEL NETWORK!", Color(0.32, 0.94, 1.0), 5.5)
 
 func _build_kamino_world() -> void:
 	# Stormy slate-teal towering 6-wave Gerstner ocean + wingtip skim physics + forked 3D lightning + Tipoca City spires
@@ -5460,7 +5933,7 @@ void fragment() {
 		var bz := -180.0 - float(bi % 4) * 145.0
 		var b_dir := Vector3(rng.randf_range(-0.35, 0.35), rng.randf_range(0.32, 0.72), rng.randf_range(-0.55, 0.45)).normalized()
 		var b_col := Color(0.18, 1.0, 0.48) if (bi % 2 == 0) else Color(0.22, 0.94, 1.0)
-		_vfx.fire_bolt(Vector3(bx, -55.0 + float(bi % 3) * 42.0, bz), b_dir, 340.0, b_col, 2.5, 1.65, "empire", 0.0, false)
+		_vfx.fire_bolt(Vector3(bx, -55.0 + float(bi % 3) * 42.0, bz), b_dir, 640.0, b_col, 1.40, 1.00, "empire", 0.0, false)
 
 func _build_atollon_world() -> void:
 	# Thrawn's Blockade: Interdictor Cruiser + 4 glowing Gravity Well Domes vs Phoenix Squadron
@@ -6029,7 +6502,7 @@ func _build_jakku_world() -> void:
 		var ao: Vector3 = _jakku_aa_origins[ai]
 		var aim_x: float = 0.36 if ao.x < 0.0 else -0.36
 		var ad: Vector3 = Vector3(aim_x + sin(float(ai) * 2.1) * 0.14, 0.84, -0.34).normalized()
-		_vfx.fire_bolt(ao + ad * (35.0 + float(ai % 3) * 40.0), ad, 360.0, Color(1.0, 0.34, 0.10), 2.8, 2.2, "empire", 0.0, false)
+		_vfx.fire_bolt(ao + ad * (35.0 + float(ai % 3) * 40.0), ad, 640.0, Color(1.0, 0.34, 0.10), 1.45, 1.05, "empire", 0.0, false)
 
 	# 5. Volumetric multi-puff smoke plumes drifting dramatically downwind across the golden dunes
 	var rib0_y: float = _sample_jakku_dune_y(360.0, -380.0)
@@ -6480,9 +6953,9 @@ func _recommended_capital_extent(glb_path: String) -> float:
 func _spawn_fleet() -> void:
 	var tid: String = str(_theater["id"])
 	var player_fac: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
-	var fleet_parent: Node3D = _orbital_root if tid == "scarif" else ( _surface_root if (tid == "bespin_sunset" or tid == "bespin_day" or tid == "hoth" or tid == "geonosis" or tid == "mandalore" or tid == "kamino" or tid == "mon_cala" or tid == "umbara" or tid == "jakku" or tid == "tatooine" or tid == "mustafar" or tid == "exegol" or tid == "starkiller_base") else self )
+	var fleet_parent: Node3D = _orbital_root if tid == "scarif" else ( _surface_root if (tid == "bespin_sunset" or tid == "bespin_day" or tid == "hoth" or tid == "geonosis" or tid == "mandalore" or tid == "kamino" or tid == "mon_cala" or tid == "narkina_5" or tid == "umbara" or tid == "jakku" or tid == "tatooine" or tid == "mustafar" or tid == "exegol" or tid == "starkiller_base") else self )
 	var ally: SquadronCapital = null
-	var a_cap_glb: String = "res://assets/fotg/homeone.glb" if tid == "scarif" else str(_theater.get("ally_cap", ""))
+	var a_cap_glb: String = "res://assets/env/mc75_profundity_aaa.glb" if tid == "scarif" else str(_theater.get("ally_cap", ""))
 	if tid == "hoth":
 		a_cap_glb = "" # GR-75 evacuation transports launch dynamically from Echo Base!
 	if not a_cap_glb.is_empty():
@@ -6524,6 +6997,11 @@ func _spawn_fleet() -> void:
 			ally.position = Vector3(-780.0, 130.0, -40.0)
 		elif tid == "exegol":
 			ally.position = Vector3(-820.0, 150.0, 80.0)
+		elif tid == "narkina_5":
+			ally.position = Vector3(-680.0, 48.0, 360.0)
+			a_cap_name = "Rebel Rescue Transport"
+			a_cap_ext = 115.0
+			a_cap_rot = 156.0
 		else:
 			ally.position = Vector3(-340.0, 90.0, 180.0)
 		fleet_parent.add_child(ally)
@@ -6615,6 +7093,15 @@ func _spawn_fleet() -> void:
 			enemy.position = Vector3(-960.0, 240.0, -1180.0)
 			e_ext = 340.0
 			e_rot = 26.0
+		elif tid == "narkina_5":
+			enemy.position = Vector3(760.0, 185.0, -1180.0)
+			e_ext = 285.0
+			e_rot = -28.0
+		elif tid == "sinta_glacier":
+			enemy.position = Vector3(5350.0, 2850.0, -3450.0)
+			enemy.rotation_degrees.x = 9.0
+			e_ext = 2250.0
+			e_rot = -38.0
 		elif tid == "vong_coruscant":
 			enemy.position = Vector3(0.0, 220.0, -1850.0)
 			e_ext = 2200.0
@@ -6692,11 +7179,13 @@ func _spawn_fleet() -> void:
 		_radar_contacts.append({"node": enemy, "team": "capital"})
 		if tid == "scarif":
 			_scarif_gate = enemy
+			if _scarif_ram_ctrl != null and is_instance_valid(_scarif_ram_ctrl):
+				_scarif_ram_ctrl.set_gate(_scarif_gate, _scarif_skybox_gate)
 
 	_fleet_parent = fleet_parent
-	_sq_center_e = Vector3(40.0, 1665.0 + SCARIF_ORBIT_Y_SHIFT, -240.0) if tid == "scarif" else (Vector3(40.0, 145.0, -480.0) if tid == "geonosis" else (Vector3(110.0, 285.0, -480.0) if tid == "mandalore" else (Vector3(-420.0, -5.0, -480.0) if tid == "tatooine" else Vector3(40.0, 130.0, -180.0))))
-	_sq_center_a = Vector3(-60.0, 1675.0 + SCARIF_ORBIT_Y_SHIFT, -160.0) if tid == "scarif" else (Vector3(-60.0, 145.0, 60.0) if tid == "geonosis" else (Vector3(-90.0, 245.0, -140.0) if tid == "mandalore" else (Vector3(160.0, -15.0, 120.0) if tid == "tatooine" else Vector3(-60.0, 135.0, -100.0))))
-	_min_floor_y = (1320.0 + SCARIF_ORBIT_Y_SHIFT) if tid == "scarif" else (-140.0 if tid == "hoth" or tid == "geonosis" or tid == "umbara" or tid == "jakku" or tid == "mandalore" or tid == "starkiller_base" else (-155.0 if tid == "tatooine" else (-150.0 if tid == "bespin_sunset" or tid == "bespin_day" or tid == "kamino" or tid == "mon_cala" else -160.0)))
+	_sq_center_e = Vector3(40.0, 1665.0 + SCARIF_ORBIT_Y_SHIFT, -240.0) if tid == "scarif" else (Vector3(40.0, 145.0, -480.0) if tid == "geonosis" else (Vector3(110.0, 285.0, -480.0) if tid == "mandalore" else (Vector3(-420.0, -5.0, -480.0) if tid == "tatooine" else (Vector3(420.0, 260.0, 1950.0) if tid == "sinta_glacier" else (Vector3(-40.0, 20.0, -580.0) if tid == "narkina_5" else Vector3(40.0, 130.0, -180.0))))))
+	_sq_center_a = Vector3(-60.0, 1675.0 + SCARIF_ORBIT_Y_SHIFT, -160.0) if tid == "scarif" else (Vector3(-60.0, 145.0, 60.0) if tid == "geonosis" else (Vector3(-90.0, 245.0, -140.0) if tid == "mandalore" else (Vector3(160.0, -15.0, 120.0) if tid == "tatooine" else (Vector3(-320.0, 140.0, 3600.0) if tid == "sinta_glacier" else (Vector3(-160.0, 10.0, 320.0) if tid == "narkina_5" else Vector3(-60.0, 135.0, -100.0))))))
+	_min_floor_y = (1320.0 + SCARIF_ORBIT_Y_SHIFT) if tid == "scarif" else (-7600.0 if tid == "sinta_glacier" else (-136.0 if tid == "narkina_5" else (-140.0 if tid == "hoth" or tid == "geonosis" or tid == "umbara" or tid == "jakku" or tid == "mandalore" or tid == "starkiller_base" else (-155.0 if tid == "tatooine" else (-150.0 if tid == "bespin_sunset" or tid == "bespin_day" or tid == "kamino" or tid == "mon_cala" else -160.0)))))
 	var is_mp: bool = SquadronState.mp_rotating_mode or SquadronState.mp_online_match
 	var emp_cnt: int = (5 if player_fac == "empire" else 6) if is_mp else 6
 	var ally_cnt: int = (5 if player_fac == "alliance" else 6) if is_mp else 5
@@ -6846,8 +7335,8 @@ func _spawn_single_bot(fac: String, slot_idx: int) -> AiSquadronShip:
 		bot.set_ground_height_fn(Callable(self, "_sample_geonosis_canyon_y"))
 	elif tid == "hoth" or tid == "tatooine" or tid == "jakku":
 		bot.set_ground_height_fn(func(wx: float, wz: float) -> float: return _sample_surface_ground_y(tid, wx, wz))
-	var crash_flr: float = -175.0 if (tid == "kamino" or tid == "mon_cala") else (-171.0 if tid == "scarif" else (-132.0 if tid == "mandalore" else -135.0))
-	bot.set_crash_fx(_crash_fx, bool(_theater.get("orbital", false)), crash_flr, tid == "kamino" or tid == "scarif" or tid == "mon_cala")
+	var crash_flr: float = -175.0 if (tid == "kamino" or tid == "mon_cala") else (-148.0 if tid == "narkina_5" else (-171.0 if tid == "scarif" else (-132.0 if tid == "mandalore" else -135.0)))
+	bot.set_crash_fx(_crash_fx, bool(_theater.get("orbital", false)), crash_flr, tid == "kamino" or tid == "scarif" or tid == "mon_cala" or tid == "narkina_5")
 	var sq_ctr: Vector3 = _sq_center_e if fac == "empire" else _sq_center_a
 	var r_lo: float = 190.0 if fac == "empire" else 160.0
 	var r_hi: float = 420.0 if fac == "empire" else 360.0
@@ -6911,6 +7400,9 @@ func _bake_world_collisions(_tid: String) -> void:
 				continue
 			if CollisionBaker.is_non_solid_node(ch):
 				continue
+			if ch.name == "SintaGlacierColonyMonolith":
+				CollisionBaker.attach_mesh_colliders(ch as Node3D, 2, false, 2.5)
+				continue
 			_pending_col_jobs.append_array(CollisionBaker.collect_bake_jobs(ch as Node3D, 2, false, 2.5))
 		if _orbital_root != null:
 			for och in _orbital_root.get_children():
@@ -6955,27 +7447,27 @@ func _seed_cinematic_laser_fire() -> void:
 	var ally_col := Color(0.22, 0.78, 1.0) if is_cw else Color(1.0, 0.22, 0.16)
 	var enemy_col := Color(1.0, 0.20, 0.16) if is_cw else Color(0.22, 1.0, 0.34)
 	var base_y: float = (1615.0 + SCARIF_ORBIT_Y_SHIFT) if tid == "scarif" else (62.0 if tid == "geonosis" else 96.0)
-	for i in range(14):
-		var fx := -220.0 + float(i) * 34.0
+	for i in range(8):
+		var fx := -220.0 + float(i) * 58.0
 		if tid == "geonosis" and absf(fx) < 75.0:
 			fx += 110.0 if (i % 2 == 0) else -110.0
 		var fy := base_y + float(i % 4) * 26.0
 		var fz := (-520.0 if tid == "geonosis" else -320.0) + float(i % 3) * 150.0
 		var d := Vector3(0.42 - float(i % 5) * 0.16, -0.06 + float(i % 3) * 0.05, 1.0).normalized()
-		_vfx.fire_bolt(Vector3(fx, fy, fz), d, 190.0, enemy_col, 2.2, 1.45, "empire", 0.0, false)
-		var ox := 190.0 - float(i) * 30.0
+		_vfx.fire_bolt(Vector3(fx, fy, fz), d, 580.0, enemy_col, 1.25, 0.90, "empire", 0.0, false)
+		var ox := 190.0 - float(i) * 52.0
 		if tid == "geonosis" and absf(ox) < 75.0:
 			ox += 115.0 if (i % 2 == 0) else -115.0
 		var oy := base_y + 16.0 + float(i % 3) * 28.0
 		var oz := (-60.0 if tid == "geonosis" else 190.0) - float(i % 4) * 95.0
 		var d2 := Vector3(-0.28 + float(i % 4) * 0.14, 0.04, -1.0).normalized()
-		_vfx.fire_bolt(Vector3(ox, oy, oz), d2, 200.0, ally_col, 2.0, 1.4, "alliance", 0.0, false)
+		_vfx.fire_bolt(Vector3(ox, oy, oz), d2, 600.0, ally_col, 1.20, 0.88, "alliance", 0.0, false)
 	if tid == "scarif":
-		for i in range(6):
-			var sx := -210.0 + float(i) * 85.0
+		for i in range(4):
+			var sx := -210.0 + float(i) * 125.0
 			var sy := 115.0 + float(i % 3) * 28.0
 			var d3 := Vector3(0.18 - float(i % 3) * 0.16, -0.08, -1.0).normalized()
-			_vfx.fire_bolt(Vector3(sx, sy, 140.0), d3, 220.0, ally_col, 2.0, 1.4, "alliance", 0.0, false)
+			_vfx.fire_bolt(Vector3(sx, sy, 140.0), d3, 620.0, ally_col, 1.20, 0.88, "alliance", 0.0, false)
 
 func _set_scarif_hh_thrust(mult: float) -> void:
 	var m := clampf(mult, 0.6, 4.0)
@@ -7085,11 +7577,16 @@ func _start_scarif_hammerhead_ram() -> void:
 		_scarif_isd2.scripted_cinema = true
 	if _scarif_gate != null and is_instance_valid(_scarif_gate):
 		_scarif_gate.scripted_cinema = true
+	if _scarif_ram_ctrl != null and is_instance_valid(_scarif_ram_ctrl):
+		_scarif_ram_ctrl.start_ram()
 	if _hud != null:
 		_hud.show_notice("HAMMERHEAD CORVETTE FULL BURN - RAMMING ISD PERSECUTOR!", Color(1.0, 0.86, 0.36), 4.6)
 
 func _apply_scarif_ram_pose(t: float, spawn_fx: bool, dt: float) -> void:
-	# 4-Stage Rogue One Hammerhead Corvette -> ISD Persecutor -> ISD Intimidator -> Shield Gate sequence (0..16s)
+	# 4-Stage Rogue One Hammerhead Corvette -> ISD Persecutor -> ISD Intimidator -> Shield Gate sequence (0..16.5s)
+	if _scarif_ram_ctrl != null and is_instance_valid(_scarif_ram_ctrl):
+		_scarif_ram_ctrl.apply_pose(t, spawn_fx, dt)
+		return
 	var oy: float = SCARIF_ORBIT_Y_SHIFT
 	if t < 4.0:
 		# Stage 3A (0.0..4.0s): Full burn charge nose-first into Persecutor port flank
@@ -7220,6 +7717,8 @@ func _apply_scarif_ram_pose(t: float, spawn_fx: bool, dt: float) -> void:
 		dn.rotation = (dd["spin"] as Vector3) * age
 
 func _break_scarif_shield_immediate(with_gate_debris: bool = false) -> void:
+	if _scarif_ram_ctrl != null and is_instance_valid(_scarif_ram_ctrl):
+		_scarif_ram_ctrl.break_shield_immediate(with_gate_debris)
 	_planetary_shield_broken = true
 	_scarif_act = maxi(_scarif_act, 4)
 	_scarif_collapse_t = 1.0
@@ -7256,6 +7755,8 @@ func _update_scarif_sequence(delta: float) -> void:
 	if _scarif_preview_locked:
 		return
 	_scarif_timer += delta
+	if _scarif_ground_battle != null and is_instance_valid(_scarif_ground_battle):
+		_scarif_ground_battle.call("update_battle", delta, false)
 
 	# Advance dynamic shield impact shockwave ripple
 	if _scarif_impact_t < 1.5:
@@ -7368,6 +7869,24 @@ func setup_scarif_surface_ds_preview() -> void:
 	if _hud != null:
 		_hud.show_notice("DEATH STAR DETECTED IN SCARIF SKY!", Color(0.76, 0.90, 1.0), 4.5)
 
+func setup_sinta_glacier_preview(cam_pos: Vector3, look_pos: Vector3, fov: float = 52.0, show_player: bool = false, player_pos: Vector3 = Vector3.ZERO, player_rot_deg: Vector3 = Vector3.ZERO) -> void:
+	if _player == null or str(_theater["id"]) != "sinta_glacier":
+		return
+	_player.set_process(false)
+	_player.set_physics_process(false)
+	_player.visible = show_player
+	if show_player:
+		_player.cam_mode = 0
+		if _player.has_method("_sync_camera_mode_state"):
+			_player.call("_sync_camera_mode_state", true)
+		_player.position = player_pos
+		_player.rotation_degrees = player_rot_deg
+	if _hud != null:
+		_hud.visible = false
+	if _touch_controls != null:
+		_touch_controls.set_suppressed(true)
+	_player.set_preview_camera(cam_pos, look_pos, Vector3.UP, fov)
+
 func setup_scarif_ground_battle_preview(cam_pos: Vector3, look_pos: Vector3, advance_t: float = 0.0, fov: float = 58.0) -> void:
 	if _player == null or str(_theater["id"]) != "scarif":
 		return
@@ -7387,6 +7906,8 @@ func setup_scarif_ground_battle_preview(cam_pos: Vector3, look_pos: Vector3, adv
 		for w in _scarif_walkers:
 			if is_instance_valid(w) and w.has_method("step_for_test"):
 				w.call("step_for_test", advance_t, true)
+		if _scarif_ground_battle != null and is_instance_valid(_scarif_ground_battle):
+			_scarif_ground_battle.call("step_for_test", advance_t)
 	_player.set_preview_camera(cam_pos, look_pos, Vector3.UP, fov)
 
 func _apply_starkiller_drain_state(drain_t: float) -> void:
@@ -7436,7 +7957,18 @@ func setup_scarif_hammerhead_preview(ram_t: float) -> void:
 	_scarif_preview_locked = true
 	_player.set_process(false)
 	_start_scarif_hammerhead_ram()
-	_scarif_ram_t = clampf(ram_t, 0.0, 16.0)
+	_scarif_ram_t = clampf(ram_t, 0.0, 16.5)
+	if _scarif_ram_ctrl != null and is_instance_valid(_scarif_ram_ctrl):
+		_apply_scarif_ram_pose(_scarif_ram_t, true, 0.016)
+		var cam_info: Dictionary = _scarif_ram_ctrl.get_recommended_preview_camera(_scarif_ram_t)
+		_player.position = cam_info["player_pos"] as Vector3
+		_player.rotation_degrees = cam_info["player_rot"] as Vector3
+		_player.set_preview_camera(cam_info["cam_pos"] as Vector3, cam_info["look_pos"] as Vector3, Vector3.UP, float(cam_info["fov"]))
+		if _hud != null:
+			_hud.show_notice(str(cam_info["notice"]), cam_info["notice_col"] as Color, 4.5)
+		if _atmo_transition != null:
+			_atmo_transition.update_now()
+		return
 	if _scarif_ram_t >= 3.8:
 		_scarif_hh_impacted = true
 	if _scarif_ram_t >= 6.16:
@@ -7639,6 +8171,7 @@ func _return_to_main_menu() -> void:
 		get_tree().paused = false
 	_paused = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	FlightAudio.set_cavern_reverb(0.0)
 	FlightAudio.fade_out_music(0.4)
 	NetClient.disconnect_room()
 	SquadronState.pending_next_battle_hangar = false
@@ -7646,10 +8179,22 @@ func _return_to_main_menu() -> void:
 	SquadronState.mp_online_match = false
 	SquadronState.go_to("res://scenes/main_menu.tscn")
 
+func _on_narkina_gozanti_tie_dropped(world_pos: Vector3, forward_dir: Vector3) -> void:
+	if _all_bots.size() >= 18:
+		return
+	var tie_bot: AiSquadronShip = _spawn_single_bot("empire", _all_bots.size())
+	if tie_bot != null and is_instance_valid(tie_bot):
+		tie_bot.global_position = world_pos
+		if forward_dir.length_squared() > 0.01:
+			tie_bot.look_at(world_pos + forward_dir * 40.0, Vector3.UP)
+
 func _restart_current_battle() -> void:
+	if _outro_director != null and is_instance_valid(_outro_director):
+		_outro_director.call("stop_and_cleanup")
 	if get_tree() != null and get_tree().paused:
 		get_tree().paused = false
 	_paused = false
+	FlightAudio.set_cavern_reverb(0.0)
 	FlightAudio.fade_out_music(0.4)
 	SquadronState.go_to("res://scenes/starfighter_battle.tscn")
 
@@ -8205,6 +8750,17 @@ func _end_round(title_txt: String) -> void:
 	_match_end_title = title_txt
 	_match_end_fly_t = 3.0
 	_match_end_wiped = false
+	var tid_outro: String = str(_theater.get("id", SquadronState.selected_map_id))
+	if BATTLE_OUTRO_SCR.has_outro_for_theater(tid_outro):
+		var p_won: bool = (title_txt == "VICTORY")
+		var p_fac: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
+		var win_fac: String = p_fac if p_won else ("empire" if p_fac == "alliance" else "alliance")
+		var p_ship: String = _player.ship_id if (_player != null and is_instance_valid(_player)) else SquadronState.selected_ship_id
+		if _outro_director == null or not is_instance_valid(_outro_director):
+			_outro_director = BATTLE_OUTRO_SCR.new() as Node3D
+			add_child(_outro_director)
+		_outro_director.call("start_outro", self, tid_outro, win_fac, p_won, p_ship)
+		_match_end_fly_t = float(_outro_director.call("get_duration"))
 	if _hud != null:
 		if _hud.is_pause_open():
 			_hud.set_pause_open(false)
@@ -8246,6 +8802,7 @@ func _launch_next_chronological_map() -> void:
 		get_tree().paused = false
 	_paused = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	FlightAudio.set_cavern_reverb(0.0)
 	FlightAudio.fade_out_music(0.4)
 	NetClient.disconnect_room()
 	SquadronState.mp_rotating_mode = false
@@ -8611,8 +9168,8 @@ class _GroundTargetUnit extends Node3D:
 		if _fire_cd <= 0.0:
 			_fire_cd = randf_range(1.6, 3.0)
 			var hdir := Vector3(randf_range(-0.18, 0.18), randf_range(0.04, 0.14), 1.0).normalized()
-			_vfx.fire_bolt(global_position + Vector3(-6.0, 34.0, 44.0), hdir, 260.0, Color(1.0, 0.18, 0.14), 2.5, 1.7, "empire", 8.0, false)
-			_vfx.fire_bolt(global_position + Vector3(6.0, 34.0, 44.0), hdir, 260.0, Color(1.0, 0.18, 0.14), 2.5, 1.7, "empire", 8.0, false)
+			_vfx.fire_bolt(global_position + Vector3(-6.0, 34.0, 44.0), hdir, 560.0, Color(1.0, 0.18, 0.14), 1.35, 0.96, "empire", 8.0, false)
+			_vfx.fire_bolt(global_position + Vector3(6.0, 34.0, 44.0), hdir, 560.0, Color(1.0, 0.18, 0.14), 1.35, 0.96, "empire", 8.0, false)
 
 func _update_physical_collisions(_delta: float) -> void:
 	_update_physical_collisions_for(_player, _hud)
@@ -8658,7 +9215,7 @@ func _sample_surface_ground_y(tid: String, wx: float, wz: float) -> float:
 			if _realworld_terrain != null and is_instance_valid(_realworld_terrain) and bool(_realworld_terrain.call("is_ready")):
 				return float(_realworld_terrain.call("sample_height", wx, wz))
 			return -146.0
-		"kamino", "scarif", "mon_cala":
+		"kamino", "scarif", "mon_cala", "narkina_5":
 			return -148.0
 		"bespin_sunset", "bespin_day":
 			return -155.0
@@ -8679,7 +9236,7 @@ func _update_physical_collisions_for(pl: PlayerStarfighter, hud: FlightHUD) -> v
 		return
 	var ppos := pl.global_position
 	var tid: String = str(_theater["id"])
-	var has_floor := (tid in ["hoth", "geonosis", "umbara", "jakku", "tatooine", "mandalore", "bespin_sunset", "bespin_day", "mustafar", "exegol", "starkiller_base"]) or (tid in ["kamino", "scarif", "mon_cala"] and _water_lightning == null and ppos.y < 400.0)
+	var has_floor := (tid in ["hoth", "geonosis", "umbara", "jakku", "tatooine", "mandalore", "bespin_sunset", "bespin_day", "mustafar", "exegol", "starkiller_base"]) or (tid in ["kamino", "scarif", "mon_cala", "narkina_5"] and _water_lightning == null and ppos.y < 400.0)
 	var warn_low := false
 	if has_floor:
 		var floor_y := _sample_surface_ground_y(tid, ppos.x, ppos.z)
@@ -8698,10 +9255,10 @@ func _update_physical_collisions_for(pl: PlayerStarfighter, hud: FlightHUD) -> v
 					pl.global_position += Vector3(terr_n.x, 0.0, terr_n.z) * 6.5
 			pl.global_position.y = maxf(pl.global_position.y, floor_y + 5.0)
 			pl.apply_collision_bounce(terr_n, 22.0, "SURFACE IMPACT - PULL UP!")
-	elif _water_lightning != null and ((tid == "kamino") or (tid == "mon_cala") or (tid == "scarif" and ppos.y < 400.0)):
-		var wy_ref := -175.0 if (tid == "kamino" or tid == "mon_cala") else -171.0
-		var wy_live: float = wy_ref + float(WATER_LIGHTNING_SCR.sample_wave_height(ppos.x, ppos.z, float(WATER_LIGHTNING_SCR.sim_time), tid == "kamino"))
-		if ppos.y < wy_live + (26.0 if tid == "kamino" else 22.0):
+	elif _water_lightning != null and ((tid == "kamino") or (tid == "mon_cala") or (tid == "narkina_5" and ppos.y < 400.0) or (tid == "scarif" and ppos.y < 400.0)):
+		var wy_ref := -175.0 if (tid == "kamino" or tid == "mon_cala") else (-148.0 if tid == "narkina_5" else -171.0)
+		var wy_live: float = wy_ref + float(WATER_LIGHTNING_SCR.sample_wave_height(ppos.x, ppos.z, float(WATER_LIGHTNING_SCR.sim_time), tid == "kamino", tid == "narkina_5"))
+		if ppos.y < wy_live + (26.0 if tid == "kamino" else (18.0 if tid == "narkina_5" else 22.0)):
 			warn_low = true
 	if hud != null:
 		hud.set_altitude_warning(warn_low)
@@ -8727,9 +9284,16 @@ func _update_physical_collisions_for(pl: PlayerStarfighter, hud: FlightHUD) -> v
 			var hit_n: Vector3 = col_hit["normal"] as Vector3
 			var safe_p: Vector3 = col_hit["safe_pos"] as Vector3
 			pl.global_position = safe_p + hit_n * maxf(1.8, sweep_r * 0.55)
-			pl.deflect_velocity_from_normal(hit_n)
-			var impact_k: float = clampf(absf((-pl.global_transform.basis.z).dot(hit_n)), 0.35, 1.0)
-			pl.apply_collision_bounce(hit_n, 55.0 * impact_k, "HULL COLLISION!")
+			var grazing_sin: float = absf((-pl.global_transform.basis.z).dot(hit_n))
+			if tid == "sinta_glacier" and grazing_sin < 0.42 and pl.has_method("apply_glancing_ice_scrape"):
+				var scrape_dmg: float = clampf(12.0 * (grazing_sin / 0.42), 4.0, 12.0)
+				pl.call("apply_glancing_ice_scrape", hit_n, scrape_dmg)
+				if _vfx != null and is_instance_valid(_vfx):
+					_vfx.spawn_explosion(safe_p, 0.95, Color(0.50, 0.94, 1.0), false)
+			else:
+				pl.deflect_velocity_from_normal(hit_n)
+				var impact_k: float = clampf(grazing_sin, 0.35, 1.0)
+				pl.apply_collision_bounce(hit_n, 55.0 * impact_k, "HULL COLLISION!")
 	_prev_collision_pos[iid] = pl.global_position
 
 class _RemotePeerShip extends Node3D:
@@ -9275,6 +9839,84 @@ func _build_geonosis_core_takedown(core_pos: Vector3, p_fac_geo: String = "allia
 		})
 		_vfx.spawn_explosion(p1 + Vector3(0.0, 12.0, 8.0), 3.4, Color(1.0, 0.56, 0.14))
 
+	# 4 Animated Republic AT-AP Artillery Walkers (at_ap_walker_aaa.glb) flanking the South Ridge & firing mass-driver bolts!
+	_geo_ataps.clear()
+	if ResourceLoader.exists("res://assets/env/at_ap_walker_aaa.glb"):
+		var atap_specs: Array = [
+			[Vector2(-325.0, 275.0), true],
+			[Vector2(-155.0, 245.0), false],
+			[Vector2(175.0, 240.0), false],
+			[Vector2(330.0, 270.0), true],
+		]
+		for ai in range(atap_specs.size()):
+			var ae: Array = atap_specs[ai] as Array
+			var axz: Vector2 = ae[0] as Vector2
+			var walk_anim: bool = bool(ae[1])
+			var afwd_h := Vector3(core_pos.x - axz.x, 0.0, core_pos.z - axz.y).normalized()
+			var aright_h := afwd_h.cross(Vector3.UP).normalized()
+			var ay_g: float = _sample_geonosis_canyon_y(axz.x, axz.y)
+			for cx_a in [-4.5, 4.5]:
+				for cz_a in [-5.5, 5.5]:
+					var agp := Vector2(axz.x + aright_h.x * cx_a + afwd_h.x * cz_a, axz.y + aright_h.z * cx_a + afwd_h.z * cz_a)
+					ay_g = minf(ay_g, _sample_geonosis_canyon_y(agp.x, agp.y))
+			var atap_pos := Vector3(axz.x, ay_g - 0.35, axz.y)
+			var atap_n := _instantiate_raw_glb_scaled("res://assets/env/at_ap_walker_aaa.glb", 26.0, 0.0, not SquadronState.is_mobile_mode())
+			if atap_n != null:
+				atap_n.name = "GeonosisATAP_%d" % ai
+				atap_n.position = atap_pos
+				atap_n.basis = Basis(aright_h, Vector3.UP, -afwd_h)
+				_surface_root.add_child(atap_n)
+				var ap_list: Array[Node] = atap_n.find_children("*", "AnimationPlayer", true, false)
+				for ap_node in ap_list:
+					var ap := ap_node as AnimationPlayer
+					if ap == null:
+						continue
+					var want_clip: String = "Armature|Walker Walk" if walk_anim else "Armature|Idle"
+					var chosen_clip: String = ""
+					for aname in ap.get_animation_list():
+						if aname == want_clip or (walk_anim and "Walk" in aname) or ((not walk_anim) and "Idle" in aname):
+							chosen_clip = aname
+							break
+					if chosen_clip.is_empty() and ap.get_animation_list().size() > 0:
+						chosen_clip = ap.get_animation_list()[0]
+					if not chosen_clip.is_empty():
+						var anim_res: Animation = ap.get_animation(chosen_clip)
+						if anim_res != null:
+							anim_res.loop_mode = Animation.LOOP_LINEAR
+						ap.play(chosen_clip)
+						ap.advance(float(ai) * 0.65)
+				var atap_tgt := ExtendedTheaters.ReactorCoreTarget.new()
+				atap_tgt.name = "GeonosisATAPTarget_%d" % ai
+				_surface_root.add_child(atap_tgt)
+				atap_tgt.position = atap_pos + Vector3(0.0, 10.5, 0.0)
+				atap_tgt.setup_core("REPUBLIC AT-AP %d" % (ai + 1), "alliance", 120.0, 14.0, Color(0.24, 0.82, 1.0), _vfx, false, true, true)
+				var atap_ref: Node3D = atap_n
+				var atap_idx: int = ai
+				atap_tgt.core_destroyed.connect(func(n_ap: String, wp_ap: Vector3):
+					if _vfx != null:
+						_vfx.spawn_explosion(wp_ap + Vector3(0.0, 4.0, 0.0), 3.8, Color(1.0, 0.56, 0.14), true)
+					if is_instance_valid(atap_ref):
+						_tint_hull_materials(atap_ref, Color(0.20, 0.18, 0.17), 0.94, 0.35)
+						atap_ref.position.y -= 1.8
+						atap_ref.rotation_degrees.z += (24.0 if (atap_idx % 2 == 0) else -24.0)
+					_apply_objective_ticket_delta("alliance", 6)
+					if p_fac_geo == "empire":
+						_player_score += 150
+					if _hud != null:
+						_hud.show_notice("%s DESTROYED!" % n_ap, Color(0.38, 0.92, 1.0) if p_fac_geo == "empire" else Color(1.0, 0.48, 0.34), 2.8)
+				)
+				if p_fac_geo == "empire":
+					_enemy_units.append(atap_tgt)
+					_radar_contacts.append({"node": atap_tgt, "team": "enemy"})
+				else:
+					_ally_units.append(atap_tgt)
+					_radar_contacts.append({"node": atap_tgt, "team": "ally"})
+				var muz_w: Vector3 = atap_pos + Vector3(0.0, 14.5, 0.0) + afwd_h * 18.0
+				_geo_ataps.append({
+					"node": atap_n, "target": atap_tgt, "muzzle": muz_w, "fwd": afwd_h,
+					"cd": 0.9 + float(ai) * 0.72,
+				})
+
 func _geo_bezier(p0: Vector3, c1: Vector3, c2: Vector3, p1: Vector3, t: float) -> Vector3:
 	var u := 1.0 - t
 	return u * u * u * p0 + 3.0 * u * u * t * c1 + 3.0 * u * t * t * c2 + t * t * t * p1
@@ -9396,7 +10038,7 @@ func trigger_geonosis_core_crash(start_t: float = 0.0) -> void:
 		_hud.show_notice("CORE SHIP DESTABILIZED - STAND BACK!", Color(1.0, 0.58, 0.18), 5.0)
 	_apply_geonosis_core_pose()
 
-func _apply_geonosis_core_pose() -> void:
+func _apply_geonosis_core_pose(dt: float = 0.0) -> void:
 	if _geo_core_ship == null or not is_instance_valid(_geo_core_ship):
 		return
 	var ct := _geo_core_crash_t
@@ -9446,6 +10088,21 @@ func _apply_geonosis_core_pose() -> void:
 			bs.scale = Vector3(1.0, blen, 1.0)
 			fc.global_position = p1
 			fh.global_position = p1
+	if dt > 0.0:
+		for apd in _geo_ataps:
+			var atgt: Node3D = apd.get("target", null) as Node3D
+			if atgt != null and (not is_instance_valid(atgt) or not bool(atgt.get("alive"))):
+				continue
+			var acd: float = float(apd["cd"]) - dt
+			if acd <= 0.0:
+				apd["cd"] = randf_range(2.2, 3.6)
+				if _vfx != null and not SquadronState.explorer_mode:
+					var m_ap: Vector3 = apd["muzzle"] as Vector3
+					var aim_ap: Vector3 = pos + Vector3(randf_range(-110.0, 110.0), randf_range(-115.0, -45.0), randf_range(-90.0, 90.0))
+					var dir_ap: Vector3 = (aim_ap - m_ap).normalized()
+					_vfx.spawn_bolt(m_ap, dir_ap, 780.0, Color(0.24, 0.84, 1.0), "alliance", 14.0, false, 1.35, 0.85)
+			else:
+				apd["cd"] = acd
 
 func _apply_geonosis_sandstorm_state(intensity: float, alt_factor: float = 1.0) -> void:
 	var k: float = clampf(intensity, 0.0, 1.0)
@@ -9545,7 +10202,7 @@ func _update_geonosis_battle(delta: float) -> void:
 		if _geo_core_crash_t < 6.0 and fmod(_geo_core_crash_t, 0.34) < dt and _geo_core_ship != null:
 			var ep := _geo_core_ship.position + Vector3(randf_range(-175.0, 175.0), randf_range(-90.0, 60.0), randf_range(95.0, 195.0))
 			_vfx.spawn_explosion(ep, 6.4, Color(1.0, 0.56, 0.14), true)
-	_apply_geonosis_core_pose()
+	_apply_geonosis_core_pose(dt)
 
 	# 2. Dynamically swooping LAAT/i Gunships with wingtip-mounted forward-gated emerald composite beams & missiles
 	for ld in _geo_laats:
@@ -9793,11 +10450,11 @@ func _process(delta: float) -> void:
 	if _lens_fx != null and _player != null:
 		var rain_t: float = 0.84 if (tid == "kamino") else (0.58 if tid == "exegol" else 0.0)
 		var spray_t: float = 0.0
-		if tid == "kamino" or tid == "mon_cala" or (tid == "scarif" and _player.global_position.y < -120.0):
-			var fl_y: float = -175.0 if (tid == "kamino" or tid == "mon_cala") else -171.0
+		if tid == "kamino" or tid == "mon_cala" or (tid == "narkina_5" and _player.global_position.y < -100.0) or (tid == "scarif" and _player.global_position.y < -120.0):
+			var fl_y: float = -175.0 if (tid == "kamino" or tid == "mon_cala") else (-148.0 if tid == "narkina_5" else -171.0)
 			if _water_lightning != null:
-				fl_y += float(WATER_LIGHTNING_SCR.sample_wave_height(_player.global_position.x, _player.global_position.z, float(WATER_LIGHTNING_SCR.sim_time), tid == "kamino"))
-			var spray_band: float = 58.0 if tid == "kamino" else 36.0
+				fl_y += float(WATER_LIGHTNING_SCR.sample_wave_height(_player.global_position.x, _player.global_position.z, float(WATER_LIGHTNING_SCR.sim_time), tid == "kamino", tid == "narkina_5"))
+			var spray_band: float = 58.0 if tid == "kamino" else (24.0 if tid == "narkina_5" else 36.0)
 			spray_t = clampf(1.0 - (_player.global_position.y - fl_y) / spray_band, 0.0, 1.0)
 		var lflash: float = 0.0
 		if _kamino_flash != null and is_instance_valid(_kamino_flash):
@@ -9821,12 +10478,12 @@ func _process(delta: float) -> void:
 		if _vfx != null and not _paused:
 			_coruscant_battle_cd -= delta
 			if _coruscant_battle_cd <= 0.0:
-				_coruscant_battle_cd = randf_range(0.18, 0.42)
+				_coruscant_battle_cd = randf_range(0.45, 0.98)
 				var from_cis: bool = (randi() % 2 == 0)
 				var bo := Vector3(randf_range(-1080.0, 1080.0), randf_range(40.0, 420.0), randf_range(-1680.0, -180.0))
 				var bd := Vector3(0.84 if from_cis else -0.84, randf_range(-0.18, 0.22), randf_range(-0.34, 0.34)).normalized()
 				var bc := Color(1.0, 0.18, 0.14) if from_cis else Color(0.24, 0.80, 1.0)
-				_vfx.fire_bolt(bo, bd, 500.0, bc, 3.2, 2.2, "empire" if from_cis else "alliance", 0.0, false)
+				_vfx.fire_bolt(bo, bd, 760.0, bc, 1.55, 1.08, "empire" if from_cis else "alliance", 0.0, false)
 				if randf() < 0.22:
 					_vfx.spawn_explosion(bo + bd * randf_range(160.0, 380.0), randf_range(2.8, 4.8), Color(1.0, 0.52, 0.14), false)
 	elif tid == "death_star":
@@ -9846,10 +10503,10 @@ func _process(delta: float) -> void:
 		if _vfx != null and not _paused:
 			_ambient_aa_cd -= delta
 			if _ambient_aa_cd <= 0.0:
-				_ambient_aa_cd = randf_range(0.45, 0.95)
+				_ambient_aa_cd = randf_range(0.95, 1.85)
 				var co := Vector3(-470.0 if (randi() % 2 == 0) else 520.0, -110.0, -320.0)
 				var cd := (Vector3(randf_range(-180.0, 180.0), -30.0, -680.0) - co).normalized()
-				_vfx.fire_bolt(co, cd, 460.0, Color(0.24, 0.88, 1.0), 3.0, 2.0, "alliance", 0.0, false)
+				_vfx.fire_bolt(co, cd, 700.0, Color(0.24, 0.88, 1.0), 1.45, 1.02, "alliance", 0.0, false)
 	elif tid == "bespin_sunset" or tid == "bespin_day":
 		if _bespin_evac_node != null and is_instance_valid(_bespin_evac_node) and not _paused:
 			_bespin_evac_node.position += Vector3(-9.0, 14.0, 18.0) * delta
@@ -9858,31 +10515,55 @@ func _process(delta: float) -> void:
 		if _vfx != null and not _paused:
 			_ambient_aa_cd -= delta
 			if _ambient_aa_cd <= 0.0:
-				_ambient_aa_cd = randf_range(0.45, 0.95)
+				_ambient_aa_cd = randf_range(1.05, 2.05)
 				var b_o := Vector3(randf_range(-520.0, 520.0), randf_range(80.0, 190.0), randf_range(-1080.0, -420.0))
 				var b_d := Vector3(randf_range(-0.45, 0.45), randf_range(0.22, 0.65), randf_range(0.35, 0.85)).normalized()
-				_vfx.fire_bolt(b_o, b_d, 440.0, Color(0.22, 1.0, 0.34), 2.8, 2.0, "empire", 0.0, false)
+				_vfx.fire_bolt(b_o, b_d, 680.0, Color(0.22, 1.0, 0.34), 1.40, 1.00, "empire", 0.0, false)
 	elif tid == "endor_executor":
 		_update_endor_superlaser(delta)
 		if _vfx != null and not _paused:
 			_endor_battle_cd -= delta
 			if _endor_battle_cd <= 0.0:
-				_endor_battle_cd = randf_range(0.22, 0.48)
+				_endor_battle_cd = randf_range(0.55, 1.15)
 				var from_imp: bool = (randi() % 2 == 0)
 				var eo := Vector3(randf_range(-780.0, 820.0), randf_range(40.0, 320.0), randf_range(-1480.0, -240.0))
 				var ed := Vector3(-0.78 if from_imp else 0.78, randf_range(-0.18, 0.24), randf_range(-0.35, 0.45)).normalized()
-				_vfx.fire_bolt(eo, ed, 520.0, Color(0.22, 1.0, 0.34) if from_imp else Color(1.0, 0.24, 0.16), 3.4, 2.2, "empire" if from_imp else "alliance", 0.0, false)
+				_vfx.fire_bolt(eo, ed, 780.0, Color(0.22, 1.0, 0.34) if from_imp else Color(1.0, 0.24, 0.16), 1.60, 1.10, "empire" if from_imp else "alliance", 0.0, false)
 	elif tid == "geonosis":
 		_update_geonosis_battle(delta)
+	elif tid == "narkina_5":
+		if not _paused:
+			_update_narkina_rescue_ships(delta)
+			if _narkina_director != null and is_instance_valid(_narkina_director):
+				_narkina_director.call("step", delta, _player, _all_bots, _narkina_rescue_ships, _enemy_tickets)
+	elif tid == "sinta_glacier":
+		for sh_d in _sinta_ice_shards:
+			var sn_i: Node3D = sh_d["node"] as Node3D
+			var sp_i: Vector3 = sh_d["spin"] as Vector3
+			if is_instance_valid(sn_i):
+				sn_i.rotate_x(sp_i.x * delta)
+				sn_i.rotate_y(sp_i.y * delta)
+				sn_i.rotate_z(sp_i.z * delta)
+		if _sinta_director != null and is_instance_valid(_sinta_director):
+			_sinta_director.call("step", delta, _player, _all_bots, _enemy_units, _paused)
+			if _player != null and is_instance_valid(_player):
+				var tf_s: float = float(_sinta_director.call("get_tunnel_factor", _player.global_position))
+				FlightAudio.set_cavern_reverb(tf_s)
+				if _lens_fx != null and is_instance_valid(_lens_fx) and _lens_fx.has_method("set_tunnel_framing"):
+					_lens_fx.call("set_tunnel_framing", tf_s)
+				var want_hl: bool = tf_s > 0.28
+				if want_hl != _sinta_tunnel_hl_active:
+					_sinta_tunnel_hl_active = want_hl
+					_player.set_headlights_enabled(want_hl, true)
 	elif tid == "kamino" and _water_lightning != null:
 		_kamino_squall_t += delta
 		if _vfx != null and not _paused:
 			_ambient_aa_cd -= delta
 			if _ambient_aa_cd <= 0.0:
-				_ambient_aa_cd = randf_range(0.45, 0.90)
+				_ambient_aa_cd = randf_range(1.05, 1.95)
 				var ko := Vector3(randf_range(-520.0, 520.0), -18.0, -820.0)
 				var kd := Vector3(randf_range(-0.38, 0.38), randf_range(0.55, 0.92), randf_range(-0.35, 0.42)).normalized()
-				_vfx.fire_bolt(ko, kd, 440.0, Color(0.26, 0.84, 1.0), 2.8, 2.0, "alliance", 0.0, false)
+				_vfx.fire_bolt(ko, kd, 680.0, Color(0.26, 0.84, 1.0), 1.40, 1.00, "alliance", 0.0, false)
 	elif tid == "umbara" and not _umbara_searchlights.is_empty():
 		_umbara_t += delta
 		for sd in _umbara_searchlights:
@@ -9893,37 +10574,37 @@ func _process(delta: float) -> void:
 		if _vfx != null and not _paused:
 			_ambient_aa_cd -= delta
 			if _ambient_aa_cd <= 0.0:
-				_ambient_aa_cd = randf_range(0.32, 0.72)
+				_ambient_aa_cd = randf_range(0.75, 1.55)
 				var uo := Vector3(randf_range(-260.0, 260.0), -64.0, randf_range(-1150.0, -720.0))
 				var ud := Vector3(randf_range(-0.42, 0.42), randf_range(0.52, 0.90), randf_range(-0.35, 0.55)).normalized()
-				_vfx.fire_bolt(uo, ud, 420.0, Color(0.18, 1.0, 0.54) if (randi() % 2 == 0) else Color(0.22, 0.92, 1.0), 2.8, 1.9, "empire", 0.0, false)
+				_vfx.fire_bolt(uo, ud, 660.0, Color(0.18, 1.0, 0.54) if (randi() % 2 == 0) else Color(0.22, 0.92, 1.0), 1.40, 0.98, "empire", 0.0, false)
 	elif tid == "mandalore":
 		if _mandalore_bombardment != null and is_instance_valid(_mandalore_bombardment):
 			_mandalore_bombardment.update_bombardment(delta, _paused or _round_over)
 		if _vfx != null and not _paused:
 			_ambient_aa_cd -= delta
 			if _ambient_aa_cd <= 0.0:
-				_ambient_aa_cd = randf_range(0.45, 0.95)
+				_ambient_aa_cd = randf_range(1.00, 1.95)
 				var mo := Vector3(randf_range(-420.0, 420.0), -110.0, randf_range(-1240.0, -520.0))
 				var md := Vector3(randf_range(-0.35, 0.35), randf_range(0.68, 0.96), randf_range(-0.35, 0.45)).normalized()
-				_vfx.fire_bolt(mo, md, 460.0, Color(0.26, 0.84, 1.0), 2.6, 1.8, "alliance", 0.0, false)
+				_vfx.fire_bolt(mo, md, 700.0, Color(0.26, 0.84, 1.0), 1.38, 0.96, "alliance", 0.0, false)
 	elif tid == "tatooine":
 		if _vfx != null and not _paused:
 			_ambient_aa_cd -= delta
 			if _ambient_aa_cd <= 0.0:
-				_ambient_aa_cd = randf_range(0.55, 1.15)
+				_ambient_aa_cd = randf_range(1.15, 2.25)
 				var to := Vector3(randf_range(-340.0, 340.0), _sample_tatooine_canyon_y(0.0, -240.0) + 28.0, randf_range(-560.0, 120.0))
 				var td := Vector3(randf_range(-0.42, 0.42), randf_range(0.48, 0.88), randf_range(-0.45, 0.45)).normalized()
-				_vfx.fire_bolt(to, td, 440.0, Color(0.22, 1.0, 0.34), 2.6, 1.9, "empire", 0.0, false)
+				_vfx.fire_bolt(to, td, 680.0, Color(0.22, 1.0, 0.34), 1.38, 0.98, "empire", 0.0, false)
 	elif tid == "atollon":
 		if _vfx != null and not _paused:
 			_ambient_aa_cd -= delta
 			if _ambient_aa_cd <= 0.0:
-				_ambient_aa_cd = randf_range(0.32, 0.68)
+				_ambient_aa_cd = randf_range(0.75, 1.50)
 				var from_e_at: bool = (randi() % 2 == 0)
 				var ato := Vector3(randf_range(-480.0, 560.0), randf_range(90.0, 260.0), randf_range(-920.0, -260.0))
 				var atd := Vector3(randf_range(-0.65, 0.65), randf_range(-0.18, 0.22), 0.72 if from_e_at else -0.72).normalized()
-				_vfx.fire_bolt(ato, atd, 480.0, Color(0.22, 1.0, 0.34) if from_e_at else Color(1.0, 0.24, 0.16), 3.2, 2.0, "empire" if from_e_at else "alliance", 0.0, false)
+				_vfx.fire_bolt(ato, atd, 740.0, Color(0.22, 1.0, 0.34) if from_e_at else Color(1.0, 0.24, 0.16), 1.55, 1.05, "empire" if from_e_at else "alliance", 0.0, false)
 	elif tid == "jakku":
 		_jakku_t += delta
 		if _jakku_plunging_isd != null and is_instance_valid(_jakku_plunging_isd) and not _paused:
@@ -9940,11 +10621,11 @@ func _process(delta: float) -> void:
 		if not _jakku_aa_origins.is_empty() and _vfx != null and not _paused:
 			_jakku_aa_cd -= delta
 			if _jakku_aa_cd <= 0.0:
-				_jakku_aa_cd = randf_range(0.24, 0.52)
+				_jakku_aa_cd = randf_range(0.60, 1.25)
 				var ao: Vector3 = _jakku_aa_origins[randi() % _jakku_aa_origins.size()]
 				var cross_x: float = randf_range(0.18, 0.56) if ao.x < 0.0 else randf_range(-0.56, -0.18)
 				var ad: Vector3 = Vector3(cross_x, randf_range(0.72, 0.94), randf_range(-0.46, 0.22)).normalized()
-				_vfx.fire_bolt(ao, ad, 360.0, Color(1.0, 0.34, 0.10), 2.8, 2.2, "empire", 0.0, false)
+				_vfx.fire_bolt(ao, ad, 640.0, Color(1.0, 0.34, 0.10), 1.45, 1.05, "empire", 0.0, false)
 	elif tid == "starkiller_base":
 		if not _starkiller_preview_locked and not _paused:
 			_starkiller_drain_t = clampf(_starkiller_drain_t + delta / 220.0, 0.0, 1.0)
@@ -10025,8 +10706,8 @@ func _process(delta: float) -> void:
 					if right_a.length_squared() < 0.01:
 						right_a = Vector3.RIGHT
 					# Twin green Imperial turbolaser salvo with real travel-time delayed shatter!
-					_vfx.fire_bolt(isd_orig - right_a * 14.0, dir_a, b_spd, Color(0.24, 1.0, 0.34), 3.4, 2.2, "empire", 0.0, false)
-					_vfx.fire_bolt(isd_orig + right_a * 14.0, dir_a, b_spd, Color(0.24, 1.0, 0.34), 3.4, 2.2, "empire", 0.0, false)
+					_vfx.fire_bolt(isd_orig - right_a * 14.0, dir_a, b_spd, Color(0.24, 1.0, 0.34), 1.60, 1.12, "empire", 0.0, false)
+					_vfx.fire_bolt(isd_orig + right_a * 14.0, dir_a, b_spd, Color(0.24, 1.0, 0.34), 1.60, 1.12, "empire", 0.0, false)
 					_ast_pending_impacts.append({"ast": pick_ast, "t": clampf(dist_a / b_spd, 0.15, 2.2)})
 	if _ext_theater != null:
 		_ext_theater.call("update_effects", delta, _vfx, _lens_fx, _player)
@@ -10140,9 +10821,17 @@ func _process(delta: float) -> void:
 
 	# Rotating 6v6 Multiplayer timer & cinematic match-end wipe reveal
 	if _round_over:
+		if _outro_director != null and is_instance_valid(_outro_director) and bool(_outro_director.call("is_active")):
+			if Input.is_key_pressed(KEY_SPACE) or Input.is_joy_button_pressed(0, JOY_BUTTON_A):
+				if bool(_outro_director.call("request_skip")):
+					_match_end_fly_t = 0.001
+			elif not bool(_outro_director.call("step", delta)):
+				_match_end_fly_t = 0.001
 		if _match_end_fly_t > 0.0:
 			_match_end_fly_t -= delta
 			if _match_end_fly_t <= 0.0 and not _match_end_wiped:
+				if _outro_director != null and is_instance_valid(_outro_director):
+					_outro_director.call("stop_and_cleanup")
 				_match_end_wiped = true
 				var next_n := _get_next_map_name()
 				var reveal_cb := func():
@@ -10209,6 +10898,10 @@ func _process(delta: float) -> void:
 		sub_txt = "NEW REPUBLIC SECTOR - YUUZHAN VONG WAR"
 	elif tid == "starkiller_base" or tid == "supremacy_dqar" or tid == "exegol":
 		sub_txt = "SEQUEL SECTOR"
+	elif tid == "sinta_glacier":
+		sub_txt = "UNKNOWN REGIONS - SINTA GLACIER COLONY"
+	elif tid == "narkina_5":
+		sub_txt = "NARKINA 5 SECTOR - ONE WAY OUT"
 	elif tid == "death_star":
 		sub_txt = "YAVIN SECTOR"
 	elif tid == "mandalore":
@@ -10231,6 +10924,14 @@ func _process(delta: float) -> void:
 	for xs in _extra_subsystems:
 		if xs != null and is_instance_valid(xs) and bool(xs.get("alive")):
 			alive_subs.append(xs)
+	if _narkina_director != null and is_instance_valid(_narkina_director) and _narkina_director.has_method("get_extra_subsystems"):
+		for nsub in (_narkina_director.call("get_extra_subsystems") as Array):
+			if nsub != null and is_instance_valid(nsub) and bool(nsub.get("alive")) and not alive_subs.has(nsub):
+				alive_subs.append(nsub)
+	if _sinta_director != null and is_instance_valid(_sinta_director) and _sinta_director.has_method("get_extra_subsystems"):
+		for ssub in (_sinta_director.call("get_extra_subsystems") as Array):
+			if ssub != null and is_instance_valid(ssub) and bool(ssub.get("alive")) and not alive_subs.has(ssub):
+				alive_subs.append(ssub)
 	_sync_player_hud(_player, _hud, sub_txt, alive_subs)
 	if _player2 != null and _hud2 != null:
 		_sync_player_hud(_player2, _hud2, sub_txt, alive_subs)
@@ -10339,7 +11040,7 @@ func _sync_player_hud(pl: PlayerStarfighter, hud: FlightHUD, sub_txt: String, al
 		hud.set_altitude_status(0.0, "")
 		hud.set_battle_zone_guidance(false, Vector3.ZERO, false, 0.0)
 	hud.set_tickets(_ally_tickets, _enemy_tickets, 100)
-	var lead_d: Dictionary = pl.get_lead_point(680.0)
+	var lead_d: Dictionary = pl.get_lead_point(880.0)
 	var spd_f: float = clampf(pl.speed / maxf(1.0, pl.boost_speed), 0.0, 1.0)
 	var tactical_contacts: Array = _build_tactical_contacts_for_player(pl, alive_subs)
 	hud.set_tactical(

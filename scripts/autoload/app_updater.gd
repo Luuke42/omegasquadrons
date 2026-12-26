@@ -11,7 +11,7 @@ signal progress_changed(state: String, pct: float, message: String)
 
 const RELEASES_API: String = "https://api.github.com/repos/Luuke42/omegasquadrons/releases?per_page=15"
 const RELEASES_PAGE: String = "https://github.com/Luuke42/omegasquadrons/releases"
-const FALLBACK_VERSION: String = "0.25.14"
+const FALLBACK_VERSION: String = "0.25.15"
 const USER_AGENT: String = "OmegaSquadrons-Updater"
 
 var checking: bool = false

@@ -25,6 +25,9 @@ var kills: int = 0
 var deaths: int = 0
 var score: int = 0
 var ground_height_fn: Callable = Callable()
+var tunnel_leash_bypass: bool = false
+var corridor_steer_fn: Callable = Callable()
+var pillar_bait_tight_ray: bool = false
 
 var _player_target: Node3D = null
 var _enemy_pool: Array[Node3D] = []
@@ -99,6 +102,8 @@ var _wing_form_target: Node3D = null
 var _wing_form_is_capital: bool = false
 var _wing_form_torp_fired: bool = false
 var _wing_form_side: float = 1.0
+var _player_engage_shots: int = 0
+var _player_engage_reset_t: float = 0.0
 var _spinning_out: bool = false
 var _spin_t: float = 0.0
 var _spin_from_player: bool = false
@@ -1052,6 +1057,28 @@ func is_panicking() -> bool:
 func is_rescuing_player() -> bool:
 	return alive and _state == "rescue_player"
 
+func get_player_engage_shots() -> int:
+	return _player_engage_shots
+
+func compute_vs_player_shot_dir(muzzle_pos: Vector3, target_pos: Vector3, target_vel: Vector3, bolt_spd: float, shot_index: int, sp_mul: float = 1.0, force_warning_miss: bool = false) -> Vector3:
+	var dist_tf: float = maxf(1.0, muzzle_pos.distance_to(target_pos))
+	var lead_pt: Vector3 = target_pos + target_vel * minf(dist_tf / maxf(120.0, bolt_spd), 0.45)
+	var to_lead: Vector3 = (lead_pt - muzzle_pos).normalized()
+	var ref_up: Vector3 = Vector3.UP if absf(to_lead.y) < 0.92 else Vector3.RIGHT
+	var right_v: Vector3 = to_lead.cross(ref_up).normalized()
+	var up_v: Vector3 = right_v.cross(to_lead).normalized()
+	# First 4 shots of every pursuit/engagement ALWAYS visibly streak past the player's canopy/wings as warning shots;
+	# afterwards ~62% of shots remain thrilling visible near-misses so you always notice & can evade a pursuer!
+	var do_near_miss: bool = force_warning_miss or (shot_index <= 4) or (randf() < 0.62)
+	if do_near_miss:
+		var side_s: float = 1.0 if ((shot_index % 2) == 0) else -1.0
+		var lat_m: float = randf_range(10.0, 17.5) if shot_index <= 4 else randf_range(8.5, 16.0)
+		var vert_m: float = randf_range(-2.5, 9.5)
+		var miss_pt: Vector3 = lead_pt + right_v * (lat_m * side_s) + up_v * vert_m
+		return (miss_pt - muzzle_pos).normalized()
+	var spread: Vector3 = Vector3(randf_range(-0.048, 0.048), randf_range(-0.036, 0.036), randf_range(-0.048, 0.048)) * sp_mul
+	return (to_lead + spread).normalized()
+
 func is_in_player_formation() -> bool:
 	return alive and _wing_form_active and _state == "wingman_form"
 
@@ -1088,6 +1115,8 @@ func release_player_formation(peel_off: bool = true) -> void:
 	_wing_form_target = null
 	_wing_form_is_capital = false
 	_wing_form_torp_fired = false
+	_player_engage_shots = 0
+	_player_engage_reset_t = 0.0
 	if was_active and _state == "wingman_form":
 		if peel_off and alive and not _spinning_out and _ion_disabled_t <= 0.0:
 			_state = "evade"
@@ -1173,6 +1202,8 @@ func apply_ion_disable(duration: float = 4.4, from_player: bool = false) -> void
 	_state = "ion_disabled"
 	_chase_t = 0.0
 	_burst_left = 0
+	_player_engage_shots = 0
+	_player_engage_reset_t = 0.0
 	_wing_form_active = false
 	_wing_form_t = 0.0
 	_wing_form_target = null
@@ -1351,7 +1382,8 @@ func _check_obstacle_avoid_or_crash(cur_pos: Vector3, cur_fwd: Vector3, delta: f
 	if space == null:
 		return false
 	# Tunnel-visioned chasers look much closer ahead & react late -> baited into asteroids/walls/bridges!
-	var look_d: float = (52.0 if _ai_archetype == "imperial_tie" else 60.0) if is_tunnel else 135.0
+	var tight_bait: bool = pillar_bait_tight_ray and (_state == "chase" or _was_chasing_player_t > 0.0)
+	var look_d: float = 34.0 if tight_bait else ((52.0 if _ai_archetype == "imperial_tie" else 60.0) if is_tunnel else 135.0)
 	var rq := PhysicsRayQueryParameters3D.create(cur_pos + cur_fwd * (_extent * 0.45), cur_pos + cur_fwd * look_d, 2)
 	rq.collide_with_areas = false
 	rq.collide_with_bodies = true
@@ -1366,9 +1398,9 @@ func _check_obstacle_avoid_or_crash(cur_pos: Vector3, cur_fwd: Vector3, delta: f
 		_trigger_obstacle_crash(hpos)
 		return true
 	# Steer away smoothly (delayed/weaker if tunnel-visioned so close-pass baiting actually works!)
-	var avoid_v: Vector3 = (hnrm + Vector3.UP * 0.45).normalized()
-	_obs_steer = avoid_v * (0.55 if is_tunnel else 1.45)
-	_obs_steer_t = 0.35 if is_tunnel else 0.65
+	var avoid_v: Vector3 = (hnrm + Vector3.UP * (0.12 if corridor_steer_fn.is_valid() else 0.45)).normalized()
+	_obs_steer = avoid_v * (0.36 if tight_bait else (0.55 if is_tunnel else 1.45))
+	_obs_steer_t = 0.22 if tight_bait else (0.35 if is_tunnel else 0.65)
 	return false
 
 func _check_midair_swarm_collision(cur_pos: Vector3, delta: float) -> bool:
@@ -1476,6 +1508,8 @@ func respawn_at(pos: Vector3) -> void:
 	_wing_form_target = null
 	_wing_form_is_capital = false
 	_wing_form_torp_fired = false
+	_player_engage_shots = 0
+	_player_engage_reset_t = 0.0
 	_turn_ang_vel = Vector3.ZERO
 	_speed = _cruise_speed
 	_barrel_roll_vis = 0.0
@@ -1647,6 +1681,10 @@ func _process(delta: float) -> void:
 	_panic_t = maxf(0.0, _panic_t - delta)
 	_was_chasing_player_t = maxf(0.0, _was_chasing_player_t - delta)
 	_buzz_launch_cd = maxf(0.0, _buzz_launch_cd - delta)
+	if _player_engage_reset_t > 0.0:
+		_player_engage_reset_t = maxf(0.0, _player_engage_reset_t - delta)
+		if _player_engage_reset_t <= 0.0:
+			_player_engage_shots = 0
 	if _rescue_global_cd > 0.0:
 		_rescue_global_cd = maxf(0.0, _rescue_global_cd - delta * 0.14)
 	if _midair_global_cd > 0.0:
@@ -1817,7 +1855,7 @@ func _process(delta: float) -> void:
 	elif in_player_form:
 		eff_turn_rate = _max_turn_rate * 1.28
 		eff_turn_resp = maxf(_turn_resp, 4.8)
-	elif dist_center > maxf(950.0, _orbit_r * 2.4):
+	elif not tunnel_leash_bypass and dist_center > maxf(950.0, _orbit_r * 2.4):
 		desired_dir = (_center - cur_pos).normalized()
 		_state = "patrol"
 		_chase_t = 0.0
@@ -1875,6 +1913,8 @@ func _process(delta: float) -> void:
 				keep_chase = true
 			elif _state != "chase" and cur_chasers < 3 and dist_t >= 110.0 and dist_t <= 590.0:
 				_state = "chase"
+				_player_engage_shots = 0
+				_player_engage_reset_t = 0.0
 				_chase_t = randf_range(6.0, 10.5) if _flight_class == "interceptor" else randf_range(4.8, 8.2)
 				keep_chase = true
 
@@ -1957,6 +1997,17 @@ func _process(delta: float) -> void:
 		if _tunnel_vision_t <= 0.55 and _panic_t <= 0.0:
 			eff_turn_resp = maxf(eff_turn_resp, 4.6)
 
+	# Blend gentle tunnel corridor-centering & tangent steering when inside 3D ice caves/tunnels
+	if corridor_steer_fn.is_valid():
+		var c_steer_v: Variant = corridor_steer_fn.call(cur_pos, cur_fwd)
+		if c_steer_v is Vector3:
+			var c_steer: Vector3 = c_steer_v as Vector3
+			var c_len: float = c_steer.length()
+			if c_len > 0.01:
+				desired_dir = (desired_dir + c_steer).normalized()
+				if c_len > 0.45:
+					eff_turn_resp = maxf(eff_turn_resp, 4.4)
+
 	# Keep above terrain/cloud floor cleanly (with tunnel-vision late pull-up allowing canyon-floor bait crashes!)
 	var eff_floor_y: float = _min_y
 	var clear_h: float = 65.0
@@ -1976,7 +2027,7 @@ func _process(delta: float) -> void:
 		if ground_height_fn.is_valid() and not chasing_tunnel and cur_pos.y < eff_floor_y + 34.0:
 			eff_turn_rate = maxf(eff_turn_rate, 2.15)
 			eff_turn_resp = maxf(eff_turn_resp, 5.0)
-	elif cur_pos.y > maxf(_center.y + 380.0, eff_floor_y + 420.0):
+	elif not tunnel_leash_bypass and cur_pos.y > maxf(_center.y + 380.0, eff_floor_y + 420.0):
 		desired_dir = (desired_dir - Vector3(0.0, 0.45, 0.0)).normalized()
 
 	# Aerodynamic angular-velocity momentum for wide, film-authentic banked curves (zero UFO snap-180s)
@@ -2047,13 +2098,13 @@ func _process(delta: float) -> void:
 	var cam_a: Camera3D = _update_spatial_audio(delta)
 	_update_ion_streak(delta, cam_a)
 
-	# 3. Active CIS Tri-Fighter / Vulture Droid Discord-Missile Buzz-Droid Ambush Run!
+	# 3. Active CIS Vulture / Tri-Fighter Droid Twin Discord-Missile Ambush Run (always 2 paired missiles!)
 	if _ai_archetype == "cis_droid" and can_chase_player and _buzz_launch_cd <= 0.0 and _player_target.has_method("launch_discord_missile_from"):
 		var d_pl_b: float = nxt_pos.distance_to(_player_target.global_position)
-		if d_pl_b >= 150.0 and d_pl_b <= 460.0 and new_fwd.angle_to((_player_target.global_position - nxt_pos).normalized()) < 0.48:
+		if d_pl_b >= 135.0 and d_pl_b <= 520.0 and new_fwd.angle_to((_player_target.global_position - nxt_pos).normalized()) < 0.52:
 			var launched: bool = bool(_player_target.call("launch_discord_missile_from", nxt_pos + new_fwd * (_extent * 0.6), self))
 			if launched:
-				_buzz_launch_cd = randf_range(24.0, 42.0)
+				_buzz_launch_cd = randf_range(20.0, 36.0)
 				_state = "evade"
 				_state_t = 2.2
 				_barrel_roll_dir = 1.0 if randf() > 0.5 else -1.0
@@ -2088,20 +2139,18 @@ func _process(delta: float) -> void:
 			var tvel_f: Vector3 = Vector3.ZERO
 			if _current_target.get("velocity_world") != null:
 				tvel_f = _current_target.get("velocity_world")
-			var aim_dir: Vector3 = (tpos_f + tvel_f * minf(dist_tf / 600.0, 0.6) - nxt_pos).normalized()
+			var aim_dir: Vector3 = (tpos_f + tvel_f * minf(dist_tf / 820.0, 0.5) - nxt_pos).normalized()
 			var ang_to: float = new_fwd.angle_to(aim_dir)
 			var fire_cone: float = 0.54 if in_player_form else (0.44 if _state == "rescue_player" else 0.34)
 			if ang_to < fire_cone:
 				if _burst_left <= 0:
-					_burst_left = 4 if (_state == "rescue_player" or in_player_form) else _burst_shots_cfg
+					_burst_left = 3 if (_state == "rescue_player" or in_player_form) else mini(2, maxi(1, _burst_shots_cfg))
 				_burst_left -= 1
 				if _burst_left > 0:
-					_burst_cd = 0.10 if (_state == "rescue_player" or in_player_form) else (0.13 if _flight_class == "interceptor" else 0.17)
+					_burst_cd = 0.13 if (_state == "rescue_player" or in_player_form) else (0.16 if _flight_class == "interceptor" else 0.20)
 				else:
-					_fire_cd = (0.42 if _state == "rescue_player" else (randf_range(0.45, 0.85) if in_player_form else randf_range(0.75, 1.55))) * (1.45 if tgt_cloud_c > 0.42 else 1.0)
+					_fire_cd = (0.68 if _state == "rescue_player" else (randf_range(0.75, 1.30) if in_player_form else randf_range(1.45, 2.55))) * (1.45 if tgt_cloud_c > 0.42 else 1.0)
 				var sp_mul: float = (0.48 if (_state == "rescue_player" or in_player_form) else (1.0 + tgt_cloud_c * 1.85)) * (1.85 if _panic_t > 0.0 else 1.0)
-				var spread: Vector3 = Vector3(randf_range(-0.036, 0.036), randf_range(-0.028, 0.028), randf_range(-0.036, 0.036)) * sp_mul
-				var bolt_d: Vector3 = (aim_dir + spread).normalized()
 				var is_vs_player: bool = _current_target.is_in_group("player")
 				var dmg: float = 5.5 if is_vs_player else (28.0 if _state == "rescue_player" else (18.0 if in_player_form else 14.0))
 				var muzzle_p: Vector3 = nxt_pos + new_fwd * (_extent * 0.50)
@@ -2111,13 +2160,22 @@ func _process(delta: float) -> void:
 					_cannon_i += 1
 					if is_instance_valid(cm_n):
 						muzzle_p = cm_n.global_position
+				var b_spd_ai: float = 860.0 if in_player_form else 820.0
+				var bolt_d: Vector3
+				if is_vs_player:
+					_player_engage_shots += 1
+					_player_engage_reset_t = 4.8
+					bolt_d = compute_vs_player_shot_dir(muzzle_p, tpos_f, tvel_f, b_spd_ai, _player_engage_shots, sp_mul)
+				else:
+					var spread: Vector3 = Vector3(randf_range(-0.036, 0.036), randf_range(-0.028, 0.028), randf_range(-0.036, 0.036)) * sp_mul
+					bolt_d = (aim_dir + spread).normalized()
 				# Overeager enemy fighters can accidentally hit their own crossing squadmates!
 				var allow_ff: bool = (not is_player_ally) and (_state == "chase" or _panic_t > 0.0 or _ai_archetype in ["imperial_tie", "cis_droid"])
 				var fire_ion_shot: bool = _has_ion_weapons and _ion_fire_cd <= 0.0 and not is_vs_player
 				if fire_ion_shot:
-					_ion_fire_cd = randf_range(6.5, 11.5)
+					_ion_fire_cd = randf_range(7.5, 13.0)
 				var b_col: Color = Color(0.24, 0.86, 1.0) if fire_ion_shot else _laser_col
-				_vfx.fire_bolt(muzzle_p, bolt_d, 640.0 if in_player_form else 620.0, b_col, 1.25 if fire_ion_shot else 1.0, 1.25 if fire_ion_shot else 1.0, faction, dmg, false, null, self, allow_ff, fire_ion_shot)
+				_vfx.fire_bolt(muzzle_p, bolt_d, b_spd_ai, b_col, 1.12 if fire_ion_shot else 0.92, 1.02 if fire_ion_shot else 0.84, faction, dmg, false, null, self, allow_ff, fire_ion_shot)
 				# Coordinated Capital-Ship Attack Run: settled wingmen also loose 1 proton torpedo alongside the player!
 				if in_player_form and _wing_form_is_capital and not _wing_form_torp_fired and wf_slot_dist < 85.0 and dist_tf < 960.0 and _vfx.has_method("fire_torpedo"):
 					_wing_form_torp_fired = true

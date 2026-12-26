@@ -624,6 +624,8 @@ func _detect_native_mode(glb_path: String, targets: Array[Dictionary]) -> String
 		return "v19_native"
 	if "cockpits/z95.glb" in glb_low:
 		return "z95_native"
+	if "cockpits/razor_crest.glb" in glb_low:
+		return "razor_crest_native"
 	if "cockpits/starfighter.glb" in glb_low:
 		return "xwing_native"
 	if ("cockpits/tie_interceptor.glb" in glb_low) or ("cockpits/tie_bomber.glb" in glb_low) or ("cockpits/tie_phantom.glb" in glb_low):
@@ -675,6 +677,8 @@ func _detect_native_mode(glb_path: String, targets: Array[Dictionary]) -> String
 			return "gauntlet_native"
 		if "z95" in mlow or "z-95" in mlow:
 			return "z95_native"
+		if "razorcrest" in mlow or "razor_crest" in mlow:
+			return "razor_crest_native"
 		if ("a-wing" in mlow) or ("awing" in mlow):
 			return "awing_native"
 	return "awing_native"
@@ -1267,6 +1271,8 @@ class _DiegeticCanvas extends Control:
 				_draw_gauntlet_native(font)
 			"z95_native":
 				_draw_z95_native(font)
+			"razor_crest_native":
+				_draw_razor_crest_native(font)
 			_:
 				if owner_hud._layout_id == "cloud_car":
 					_draw_cloud_car_vertical(font)
@@ -4898,6 +4904,81 @@ class _DiegeticCanvas extends Control:
 		_draw_seg_hbar(382.0, 450.0, 108.0, 12.0, 8, owner_hud._heat_f, red if owner_hud._overheated else amb_hi, gr)
 		draw_string(font, Vector2(382.0, 478.0), "BST %3d%%" % roundi((1.0 if owner_hud._boosting else owner_hud._boost_f) * 100.0), HORIZONTAL_ALIGNMENT_LEFT, 112, 11, cyan_hi)
 		_draw_seg_hbar(382.0, 484.0, 108.0, 10.0, 8, 1.0 if owner_hud._boosting else owner_hud._boost_f, cyan_hi, gr)
+
+	# =========================================================================
+	# NATIVE 19: razor_crest_native (cockpits/razor_crest.glb) - The Mandalorian
+	# Full 512x512 central recessed MFD quad (UV [0,1]x[0,1]) with warm amber/teal
+	# Guild tactical radar, shield/hull vertical columns, throttle/boost/heat
+	# telemetry, power-mode badge, ability tiles, and silent crimson low-hull alert!
+	# =========================================================================
+	func _draw_razor_crest_native(font: Font) -> void:
+		var t: float = owner_hud._anim_time
+		var bg_d := Color(0.018, 0.022, 0.020, 1.0)
+		var bg_s := Color(0.028, 0.044, 0.036, 1.0)
+		var amb := Color(0.95, 0.62, 0.20, 1.0)
+		var amb_hi := Color(1.00, 0.84, 0.46, 1.0)
+		var amb_dim := Color(0.38, 0.24, 0.09, 0.90)
+		var teal := Color(0.28, 0.86, 0.72, 1.0)
+		var teal_dim := Color(0.10, 0.34, 0.28, 0.90)
+		var gr := Color(0.14, 0.18, 0.16, 0.85)
+		var red := Color(1.0, 0.22, 0.14, 1.0)
+		var hull_col: Color = _hull_color(owner_hud._hull_f)
+		var shd_col: Color = teal if owner_hud._shield_f >= 0.22 else red
+		var heat_col: Color = _heat_color(owner_hud._heat_f, owner_hud._overheated, t)
+		var spd_col: Color = amb_hi if owner_hud._boosting else teal
+		var shd_pct: int = roundi(owner_hud._shield_f * 100.0)
+		var hul_pct: int = roundi(owner_hud._hull_f * 100.0)
+		var spd_pct: int = roundi(owner_hud._speed_f * 100.0)
+		var heat_pct: int = roundi(owner_hud._heat_f * 100.0)
+		var pwr_tag: String = "ENG" if owner_hud._power_mode == 1 else ("WPN" if owner_hud._power_mode == 2 else ("SHD" if owner_hud._power_mode == 3 else "BAL"))
+
+		_draw_bg_grid(512.0, 512.0, bg_d, Color(0.030, 0.040, 0.035, 1.0))
+		_draw_chamfer_panel(6.0, 6.0, 500.0, 500.0, 16.0, bg_s, amb_dim, amb)
+
+		# Header strip: ST-70 RAZOR CREST | PWR | FIRE LINK
+		draw_rect(Rect2(14.0, 14.0, 484.0, 38.0), Color(0.045, 0.034, 0.018, 0.95), true)
+		draw_rect(Rect2(14.0, 14.0, 484.0, 38.0), amb_dim, false, 1.6)
+		draw_string(font, Vector2(24.0, 38.0), "ST-70 RAZOR CREST", HORIZONTAL_ALIGNMENT_LEFT, 230, 16, amb_hi)
+		draw_string(font, Vector2(262.0, 38.0), "PWR:%s" % pwr_tag, HORIZONTAL_ALIGNMENT_CENTER, 96, 14, teal)
+		draw_string(font, Vector2(368.0, 38.0), owner_hud._fire_link.left(7), HORIZONTAL_ALIGNMENT_RIGHT, 118, 14, amb)
+
+		# Left column: Shield & Hull segmented vertical bars
+		_draw_screen_box(16.0, 60.0, 128.0, 380.0, bg_d, teal_dim, teal, 8.0)
+		draw_string(font, Vector2(20.0, 82.0), "SHD", HORIZONTAL_ALIGNMENT_CENTER, 48, 12, shd_col)
+		draw_string(font, Vector2(74.0, 82.0), "HUL", HORIZONTAL_ALIGNMENT_CENTER, 48, 12, hull_col)
+		draw_string(font, Vector2(20.0, 102.0), "%d%%" % shd_pct, HORIZONTAL_ALIGNMENT_CENTER, 48, 13, shd_col)
+		draw_string(font, Vector2(74.0, 102.0), "%d%%" % hul_pct, HORIZONTAL_ALIGNMENT_CENTER, 48, 13, hull_col)
+		_draw_seg_vbar(28.0, 114.0, 32.0, 250.0, 12, owner_hud._shield_f, shd_col, gr)
+		_draw_seg_vbar(82.0, 114.0, 32.0, 250.0, 12, owner_hud._hull_f, hull_col, gr)
+
+		# Center tactical Guild radar scope
+		_draw_screen_box(136.0, 60.0, 376.0, 380.0, Color(0.015, 0.024, 0.020, 1.0), amb_dim, amb, 10.0, 24.0)
+		_draw_radar_scope(Vector2(256.0, 224.0), 104.0, 104.0, amb, teal)
+		var al_rc: Dictionary = _active_alert(t)
+		var amsg_rc: String = str(al_rc["msg"])
+		if not amsg_rc.is_empty() and bool(al_rc["flash"]):
+			draw_rect(Rect2(166.0, 72.0, 180.0, 26.0), Color(0.28, 0.04, 0.02, 0.92), true)
+			draw_rect(Rect2(166.0, 72.0, 180.0, 26.0), al_rc["col"] as Color, false, 1.8)
+			draw_string(font, Vector2(166.0, 90.0), amsg_rc, HORIZONTAL_ALIGNMENT_CENTER, 180, 14, al_rc["col"] as Color)
+		else:
+			draw_string(font, Vector2(146.0, 88.0), "CONTACTS: %02d" % owner_hud._enemy_count, HORIZONTAL_ALIGNMENT_CENTER, 220, 13, amb_hi)
+		draw_string(font, Vector2(146.0, 366.0), "THR %3d%%  |  WPN %3d%%" % [spd_pct, heat_pct], HORIZONTAL_ALIGNMENT_CENTER, 220, 12, teal)
+
+		# Right column: Speed / Boost & Weapon Heat segmented vertical bars
+		_draw_screen_box(384.0, 60.0, 496.0, 380.0, bg_d, amb_dim, amb, 8.0)
+		draw_string(font, Vector2(388.0, 82.0), "SPD", HORIZONTAL_ALIGNMENT_CENTER, 48, 12, spd_col)
+		draw_string(font, Vector2(442.0, 82.0), "WPN", HORIZONTAL_ALIGNMENT_CENTER, 48, 12, heat_col)
+		draw_string(font, Vector2(388.0, 102.0), "%d%%" % spd_pct, HORIZONTAL_ALIGNMENT_CENTER, 48, 13, spd_col)
+		draw_string(font, Vector2(442.0, 102.0), "%d%%" % heat_pct, HORIZONTAL_ALIGNMENT_CENTER, 48, 13, heat_col)
+		_draw_seg_vbar(396.0, 114.0, 32.0, 250.0, 12, owner_hud._speed_f, spd_col, gr, amb_hi)
+		_draw_seg_vbar(450.0, 114.0, 32.0, 250.0, 12, owner_hud._heat_f, heat_col, gr, red)
+
+		# Bottom strip: Special Systems ability tiles
+		_draw_screen_box(16.0, 390.0, 496.0, 496.0, bg_d, amb_dim, amb, 8.0)
+		_draw_ability_tiles(26.0, 400.0, 460.0, 86.0, font, 16, 8.0)
+
+		if owner_hud._hull_f <= CockpitDiegeticHUD.LOW_HULL_THRESHOLD:
+			_draw_hull_crit_frame(Rect2(10.0, 10.0, 492.0, 492.0), font, true, true)
 
 	# =========================================================================
 	# CUSTOM 1: cloud_car (legacy vertical fallback)

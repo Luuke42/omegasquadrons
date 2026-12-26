@@ -9,6 +9,8 @@ extends Node3D
 const GLB_PATH: String = "res://assets/env/ds_turbolaser_xx9.glb"
 const MODEL_RAW_HEIGHT: float = 32.0
 
+signal tower_destroyed(tower_node: Node3D, by_player: bool)
+
 var display_name: String = "XX-9 TURBOLASER"
 var faction: String = "empire"
 var alive: bool = true
@@ -16,6 +18,10 @@ var hp: float = 120.0
 var max_hp: float = 120.0
 var hit_radius: float = 12.0
 var neutral_observer: bool = false
+var low_alt_scatter_y: float = -99999.0
+var low_alt_scatter_mult: float = 1.85
+var flak_airburst_enabled: bool = false
+var _powered_down: bool = false
 
 var _vfx: SpaceVFX = null
 var _targets: Array = []
@@ -106,7 +112,17 @@ func _apply_aniso_recursive(node: Node) -> void:
 func set_targets(enemy_pool: Array) -> void:
 	_targets = enemy_pool
 
-func apply_hit(dmg: float, _from_player: bool) -> void:
+func set_powered_down(off: bool) -> void:
+	_powered_down = off
+	if off:
+		neutral_observer = true
+		if _gun_pivot != null and is_instance_valid(_gun_pivot):
+			_gun_pivot.rotation.x = deg_to_rad(-8.0)
+
+func apply_hit_at(dmg: float, from_player: bool, _hit_pos: Vector3 = Vector3.ZERO, _hit_normal: Vector3 = Vector3.UP) -> void:
+	apply_hit(dmg, from_player)
+
+func apply_hit(dmg: float, from_player: bool) -> void:
 	if not alive:
 		return
 	hp -= dmg
@@ -120,7 +136,10 @@ func apply_hit(dmg: float, _from_player: bool) -> void:
 		if _vfx != null:
 			var boom_pos: Vector3 = global_position + Vector3(0.0, 26.0 * _height_scale, 0.0)
 			_vfx.spawn_explosion(boom_pos, clampf(2.6 * _height_scale, 1.8, 4.4), Color(1.0, 0.54, 0.16), true)
-		FlightAudio.play_sfx_3d(global_position + Vector3(0.0, 26.0 * _height_scale, 0.0), "exp_fighter", -6.0, 1400.0)
+		var aud: Node = get_node_or_null("/root/FlightAudio") if is_inside_tree() else null
+		if aud != null and aud.has_method("play_sfx_3d"):
+			aud.call("play_sfx_3d", global_position + Vector3(0.0, 26.0 * _height_scale, 0.0), "exp_fighter", -6.0, 1400.0)
+		tower_destroyed.emit(self, from_player)
 
 func step_for_test(dt: float, force_target: Vector3) -> void:
 	_test_target_valid = true
@@ -153,7 +172,7 @@ func _pick_target_pos() -> Dictionary:
 	return {"ok": found, "pos": best_pos}
 
 func _fire_once(aim_pos: Vector3) -> void:
-	if _vfx == null or _head == null or _gun_pivot == null:
+	if _vfx == null or _head == null or _gun_pivot == null or _powered_down:
 		return
 	var mz: Node3D = _muzzle_l if (_alt_barrel % 2 == 0) else _muzzle_r
 	_alt_barrel += 1
@@ -161,13 +180,33 @@ func _fire_once(aim_pos: Vector3) -> void:
 	var fwd: Vector3 = (-_gun_pivot.global_transform.basis.z).normalized()
 	var to_t: Vector3 = (aim_pos - orig).normalized()
 	var dir: Vector3 = fwd if fwd.dot(to_t) < 0.72 else to_t
-	_vfx.fire_bolt(orig, dir, 480.0, Color(0.24, 1.0, 0.36), 2.3, 1.85, faction, 8.0, false)
+	var scatter_rad: float = deg_to_rad(1.6)
+	if aim_pos.y < low_alt_scatter_y:
+		scatter_rad *= maxf(1.0, low_alt_scatter_mult)
+	if scatter_rad > 0.001 and not _test_target_valid:
+		var r_ax: Vector3 = dir.cross(Vector3.UP)
+		if r_ax.length_squared() < 0.001:
+			r_ax = Vector3.RIGHT
+		else:
+			r_ax = r_ax.normalized()
+		var u_ax: Vector3 = r_ax.cross(dir).normalized()
+		dir = (dir + r_ax * _rng.randf_range(-scatter_rad, scatter_rad) + u_ax * _rng.randf_range(-scatter_rad, scatter_rad)).normalized()
+	_vfx.fire_bolt(orig, dir, 720.0, Color(0.24, 1.0, 0.36), 1.45, 1.08, faction, 8.0, false)
+	if flak_airburst_enabled and not _test_target_valid and _rng.randf() < 0.42:
+		var flak_d: float = orig.distance_to(aim_pos)
+		if flak_d > 70.0 and flak_d < 980.0:
+			var flak_off := Vector3(_rng.randf_range(-24.0, 24.0), _rng.randf_range(-10.0, 18.0), _rng.randf_range(-24.0, 24.0))
+			var flak_pos: Vector3 = aim_pos + flak_off
+			flak_pos.y = maxf(flak_pos.y, low_alt_scatter_y - 12.0)
+			_vfx.spawn_explosion(flak_pos, _rng.randf_range(0.75, 1.25), Color(0.96, 0.56, 0.22), false)
 	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
 	if cam != null and cam.global_position.distance_squared_to(orig) < 550.0 * 550.0:
-		FlightAudio.play_sfx_3d(orig, "turbolaser", -10.5, 750.0)
+		var aud: Node = get_node_or_null("/root/FlightAudio") if is_inside_tree() else null
+		if aud != null and aud.has_method("play_sfx_3d"):
+			aud.call("play_sfx_3d", orig, "turbolaser", -10.5, 750.0)
 
 func _process(delta: float) -> void:
-	if not alive or _head == null or _gun_pivot == null:
+	if not alive or _powered_down or _head == null or _gun_pivot == null:
 		return
 	var dt: float = clampf(delta, 0.0, 0.25)
 	var t_info: Dictionary = _pick_target_pos()

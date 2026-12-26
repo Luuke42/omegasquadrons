@@ -10,7 +10,13 @@ const NEAR_SUBDIV: int = 184
 const NEAR_STEP: float = 8.0
 const FAR_SIZE: float = 24000.0
 const FAR_SUBDIV: int = 16
-const MAX_WAKE_POINTS: int = 10
+const MAX_WAKE_POINTS: int = 48
+const MAX_BOLT_RIPPLES: int = 16
+const MAX_CRASH_GEYSERS: int = 6
+const BOLT_RIPPLE_DURATION: float = 2.45
+const BOLT_PLUME_DURATION: float = 0.68
+const CRASH_RIPPLE_DURATION: float = 5.5
+const MIRROR_OVERHEAD_WAKE_ALT: float = 52.0
 const SPRAY_POOL_SIZE: int = 240
 const SKIM_CLEARANCE: float = 6.8
 const SKIM_CLEARANCE_STORM: float = 7.4
@@ -44,6 +50,14 @@ const SCARIF_WAVES: Array = [
 	[-0.898431, -0.439115, 0.241661, 0.18, 2.40, 0.50, 4.90],
 ]
 
+# Narkina 5 sum(amp) = 0.18m (ultra-calm glassy hydro-electric mirror lake, zero watercolor blotches).
+const NARKINA_WAVES: Array = [
+	[0.920505, 0.390731, 0.028000, 0.075, 0.44, 0.18, 0.30],
+	[-0.453990, 0.891007, 0.051000, 0.052, 0.58, 0.16, 1.90],
+	[0.342020, -0.939693, 0.092000, 0.033, 0.74, 0.13, 3.60],
+	[-0.866025, -0.500000, 0.168000, 0.020, 0.96, 0.10, 5.10],
+]
+
 const NEAR_OCEAN_SHADER := """
 shader_type spatial;
 render_mode unshaded, fog_disabled;
@@ -55,18 +69,35 @@ uniform vec3 foam_col : source_color = vec3(0.68, 0.78, 0.84);
 uniform vec3 haze_col : source_color = vec3(0.24, 0.34, 0.44);
 uniform vec3 sun_dir = vec3(-0.34, 0.30, -0.89);
 uniform float world_size = 5600.0;
+uniform float near_extent = 2400.0;
 uniform float is_storm = 1.0;
+uniform float is_mirror_lake = 0.0;
 uniform float u_wave_time = 0.0;
 uniform float lightning_boost = 0.0;
 uniform vec3 lightning_pos = vec3(0.0, 0.0, 0.0);
 uniform float has_wake = 0.0;
+uniform float has_bolt_ripples = 0.0;
+uniform float has_crash_ripples = 0.0;
+uniform float has_spot_pools = 0.0;
 uniform float mobile_mode = 0.0;
 uniform sampler2D scarif_bathymetry_tex : filter_linear, repeat_disable;
 uniform float has_bathymetry = 0.0;
 uniform vec2 bathy_center_xz = vec2(0.0, -80.0);
 uniform float bathy_size = 4200.0;
-uniform vec4 wake_points[10];
-uniform vec4 pier_zones[3];
+uniform vec4 wake_points[48];
+uniform vec4 wake_dirs[48];
+uniform vec4 bolt_ripples[16];
+uniform vec4 bolt_ripple_cols[16];
+uniform vec4 crash_ripples[6];
+uniform vec4 crash_ripple_meta[6];
+uniform vec4 pier_zones[6];
+uniform float pier_yaws[6];
+uniform vec4 spot_pools[6];
+uniform vec4 spot_cols[6];
+uniform vec3 mirror_zenith_col : source_color = vec3(0.260, 0.312, 0.382);
+uniform vec3 mirror_cloud_dark : source_color = vec3(0.315, 0.365, 0.435);
+uniform vec3 mirror_cloud_break : source_color = vec3(0.780, 0.822, 0.872);
+uniform float mirror_sky_contrast = 1.28;
 
 varying vec3 v_world;
 varying vec2 v_base_xz;
@@ -112,6 +143,65 @@ float oc_fbm2(vec2 p) {
 	return v;
 }
 
+float sd_octagon(vec2 p, float r) {
+	const vec3 k = vec3(-0.9238795325, 0.3826834323, 0.4142135623);
+	p = abs(p);
+	p -= 2.0 * min(dot(vec2(k.x, k.y), p), 0.0) * vec2(k.x, k.y);
+	p -= 2.0 * min(dot(vec2(-k.x, k.y), p), 0.0) * vec2(-k.x, k.y);
+	p -= vec2(clamp(p.x, -k.z * r, k.z * r), r);
+	return length(p) * sign(p.y);
+}
+
+vec2 eval_rain_layer(vec2 wp, float cell_sz, float t, float seed_off, out float spark) {
+	vec2 p = wp / cell_sz;
+	vec2 id = floor(p);
+	vec2 f = fract(p);
+	float h1 = oc_hash(id + vec2(seed_off, seed_off * 1.73));
+	float h2 = oc_hash(id * 1.37 + vec2(seed_off * 2.1, -seed_off));
+	float h3 = oc_hash(id * 0.79 + vec2(-seed_off * 1.3, seed_off * 0.6));
+	vec2 ctr = vec2(0.32 + h1 * 0.36, 0.32 + h2 * 0.36);
+	vec2 d = f - ctr;
+	float dist = length(d);
+	float lt = fract(t * (0.95 + h3 * 0.42) + h1 * 7.13 + h2 * 3.71);
+	float r_cur = lt * 0.30;
+	float w_ring = mix(0.028, 0.064, lt);
+	float rd = (dist - r_cur) / w_ring;
+	float env = smoothstep(0.0, 0.08, lt) * (1.0 - lt) * (1.0 - lt) * step(0.16, h3);
+	float g = exp(-(rd * rd)) * env;
+	spark = g * (1.0 - lt);
+	vec2 rdir = d / max(dist, 0.001);
+	return rdir * (-rd * g);
+}
+
+vec3 eval_andor_sky(vec3 dir, vec3 sdir, float t, vec3 zen_c, vec3 dark_c, vec3 break_c, vec3 hor_c, float contrast_k, out float sun_r_out) {
+	float elev = clamp(dir.y, 0.0, 1.0);
+	float sun_dot = max(dot(dir, sdir), 0.0);
+	vec2 proj = dir.xz / (elev + 0.165);
+	vec2 wind_proj = vec2(proj.x * 0.56 + proj.y * 0.24, -proj.x * 0.20 + proj.y * 1.12);
+	vec2 drift_hi = vec2(t * 0.010, -t * 0.005);
+	vec2 drift_lo = vec2(t * 0.018, -t * 0.009);
+	float warp = oc_fbm(wind_proj * 0.28 + drift_hi * 0.65);
+	vec2 uv_hi = wind_proj * 0.42 + vec2(warp * 0.92, -warp * 0.60) + drift_hi;
+	float hi_deck = oc_fbm(uv_hi);
+	vec2 uv_lo = wind_proj * 0.66 + vec2(hi_deck * 0.80, -warp * 0.66) + drift_lo;
+	float lo_n = oc_fbm(uv_lo);
+	float ridge = 1.0 - abs(2.0 * lo_n - 1.0);
+	float storm_field = lo_n * 0.54 + hi_deck * 0.30 + ridge * 0.16;
+	float storm_thick = smoothstep(0.30, 0.70, storm_field);
+	float deep_belly = smoothstep(0.50, 0.84, storm_field);
+	float silver_rift = smoothstep(0.46, 0.16, storm_field);
+	float sun_break = pow(sun_dot, 4.2) * (0.28 + 0.72 * silver_rift);
+	sun_r_out = sun_break;
+	vec3 mid_c = mix(dark_c, break_c, 0.34);
+	vec3 rift_sky = mix(mid_c * 1.15, break_c, clamp(0.28 + silver_rift * 0.68 * min(contrast_k, 1.35), 0.0, 1.0));
+	vec3 belly_col = mix(dark_c, mid_c, clamp((1.0 - storm_thick) * 0.52 + ridge * 0.22, 0.0, 1.0));
+	belly_col = mix(belly_col, zen_c * 0.80, deep_belly * 0.68);
+	vec3 col = mix(rift_sky, belly_col, clamp(storm_thick * 0.92, 0.0, 0.96));
+	float hor_veil = exp(-pow(elev / 0.048, 1.55));
+	col = mix(col, hor_c, clamp(hor_veil * 0.96, 0.0, 0.98));
+	return col;
+}
+
 void gerstner_accum(vec2 xz, vec2 dir, float k, float amp, float spd, float q, float ph, float t,
 		inout vec3 disp, inout vec3 dpdx, inout vec3 dpdz, inout float crest) {
 	float theta = k * (dir.x * xz.x + dir.y * xz.y) + spd * t + ph;
@@ -133,8 +223,8 @@ void gerstner_accum(vec2 xz, vec2 dir, float k, float amp, float spd, float q, f
 }
 
 void vertex() {
-	vec2 u = VERTEX.xz / 2400.0;
-	vec2 warped = sign(u) * (0.17 * abs(u) + 0.83 * u * u) * 2400.0;
+	vec2 u = VERTEX.xz / max(near_extent, 100.0);
+	vec2 warped = sign(u) * (0.17 * abs(u) + 0.83 * u * u) * near_extent;
 	VERTEX.xz = warped;
 	vec3 base_w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	vec2 xz = base_w.xz;
@@ -150,6 +240,11 @@ void vertex() {
 		gerstner_accum(xz, vec2(0.951057, -0.309017), 0.043332, 2.15, 1.98, 0.98, 4.95, u_wave_time, disp, dpdx, dpdz, crest);
 		gerstner_accum(xz, vec2(-0.798636, -0.601815), 0.065450, 1.25, 2.45, 0.88, 0.90, u_wave_time, disp, dpdx, dpdz, crest);
 		gerstner_accum(xz, vec2(0.224951, -0.974370), 0.101342, 0.72, 3.05, 0.78, 2.70, u_wave_time, disp, dpdx, dpdz, crest);
+	} else if (is_mirror_lake > 0.5) {
+		gerstner_accum(xz, vec2(0.920505, 0.390731), 0.028000, 0.075, 0.44, 0.18, 0.30, u_wave_time, disp, dpdx, dpdz, crest);
+		gerstner_accum(xz, vec2(-0.453990, 0.891007), 0.051000, 0.052, 0.58, 0.16, 1.90, u_wave_time, disp, dpdx, dpdz, crest);
+		gerstner_accum(xz, vec2(0.342020, -0.939693), 0.092000, 0.033, 0.74, 0.13, 3.60, u_wave_time, disp, dpdx, dpdz, crest);
+		gerstner_accum(xz, vec2(-0.866025, -0.500000), 0.168000, 0.020, 0.96, 0.10, 5.10, u_wave_time, disp, dpdx, dpdz, crest);
 	} else {
 		gerstner_accum(xz, vec2(0.860160, 0.510025), 0.042454, 0.82, 1.15, 0.66, 0.20, u_wave_time, disp, dpdx, dpdz, crest);
 		gerstner_accum(xz, vec2(-0.521985, 0.852955), 0.071399, 0.50, 1.48, 0.62, 1.70, u_wave_time, disp, dpdx, dpdz, crest);
@@ -158,7 +253,7 @@ void vertex() {
 	}
 
 	float edge_dist = max(abs(VERTEX.x), abs(VERTEX.z));
-	float edge_taper = 1.0 - smoothstep(1850.0, 2380.0, edge_dist);
+	float edge_taper = 1.0 - smoothstep(near_extent * 0.77, near_extent * 0.992, edge_dist);
 	VERTEX.x += disp.x * edge_taper;
 	VERTEX.z += disp.z * edge_taper;
 	VERTEX.y += disp.y * edge_taper;
@@ -182,12 +277,13 @@ void fragment() {
 	float cam_dist = length(CAMERA_POSITION_WORLD.xz - wp);
 	float detail_atten = exp(-cam_dist * 0.00075);
 
-	// Dual-layer scrolling micro-ripples gated & squared-attenuated to prevent distant diamond aliasing.
+	// Dual-layer scrolling micro-ripples + mirror-lake crisp wind capillaries & cold-drizzle rain micro-rings!
 	vec3 micro_n = vec3(0.0);
+	float rain_spark = 0.0;
 	if (detail_atten > 0.05) {
-		vec2 rwp = is_storm > 0.5 ? (mat2(vec2(0.866, 0.500), vec2(-0.500, 0.866)) * wp) : wp;
-		vec2 rp1 = rwp * (is_storm > 0.5 ? 0.048 : 0.072) + vec2(u_wave_time * 0.55, -u_wave_time * 0.38);
-		vec2 rp2 = rwp * (is_storm > 0.5 ? 0.118 : 0.16) + vec2(-u_wave_time * 0.82, u_wave_time * 0.64);
+		vec2 rwp = is_storm > 0.5 ? (mat2(vec2(0.866, 0.500), vec2(-0.500, 0.866)) * wp) : (is_mirror_lake > 0.5 ? vec2(wp.x * 0.82, wp.y * 1.38) : wp);
+		vec2 rp1 = rwp * (is_storm > 0.5 ? 0.048 : (is_mirror_lake > 0.5 ? 0.22 : 0.072)) + vec2(u_wave_time * (is_mirror_lake > 0.5 ? 0.28 : 0.55), -u_wave_time * (is_mirror_lake > 0.5 ? 0.19 : 0.38));
+		vec2 rp2 = rwp * (is_storm > 0.5 ? 0.118 : (is_mirror_lake > 0.5 ? 0.54 : 0.16)) + vec2(-u_wave_time * (is_mirror_lake > 0.5 ? 0.36 : 0.82), u_wave_time * (is_mirror_lake > 0.5 ? 0.26 : 0.64));
 		float eps1 = mix(0.18, 0.42, 1.0 - detail_atten);
 		float eps2 = mix(0.26, 0.58, 1.0 - detail_atten);
 		float rn0;
@@ -198,11 +294,12 @@ void fragment() {
 			rnx = oc_noise(rp1 + vec2(eps1, 0.0)) * 0.60 + oc_noise(rp2 + vec2(eps2, 0.0)) * 0.40;
 			rnz = oc_noise(rp1 + vec2(0.0, eps1)) * 0.60 + oc_noise(rp2 + vec2(0.0, eps2)) * 0.40;
 		} else {
-			rn0 = oc_fbm2(rp1) * 0.66 + oc_noise(rp2) * 0.34;
-			rnx = oc_fbm2(rp1 + vec2(eps1, 0.0)) * 0.66 + oc_noise(rp2 + vec2(eps2, 0.0)) * 0.34;
-			rnz = oc_fbm2(rp1 + vec2(0.0, eps1)) * 0.66 + oc_noise(rp2 + vec2(0.0, eps2)) * 0.34;
+			rn0 = oc_fbm2(rp1) * 0.62 + oc_noise(rp2) * 0.38;
+			rnx = oc_fbm2(rp1 + vec2(eps1, 0.0)) * 0.62 + oc_noise(rp2 + vec2(eps2, 0.0)) * 0.38;
+			rnz = oc_fbm2(rp1 + vec2(0.0, eps1)) * 0.62 + oc_noise(rp2 + vec2(0.0, eps2)) * 0.38;
 		}
-		float ripple_str = (is_storm > 0.5 ? 1.48 : 1.08) * detail_atten * detail_atten;
+		float mirror_gust = is_mirror_lake > 0.5 ? (0.28 + 0.72 * smoothstep(0.30, 0.78, oc_fbm2(wp * 0.0032 + vec2(u_wave_time * 0.015, -u_wave_time * 0.010)))) : 1.0;
+		float ripple_str = (is_storm > 0.5 ? 1.48 : (is_mirror_lake > 0.5 ? 0.16 * mirror_gust : 1.08)) * detail_atten * detail_atten;
 		vec2 g_r = vec2(rn0 - rnx, rn0 - rnz) * ripple_str;
 		if (is_storm > 0.5) {
 			g_r = mat2(vec2(0.866, -0.500), vec2(0.500, 0.866)) * g_r;
@@ -210,34 +307,290 @@ void fragment() {
 		micro_n = vec3(g_r.x, 0.0, g_r.y);
 	}
 
-	// Dynamic wake foam rings & churning trails directly behind skimming wingtips.
+	// 2-layer tiled procedural cold-drizzle rain-ripple micro-ring field (0.6-1.4m rings within 380m)
+	if (is_mirror_lake > 0.5 && cam_dist < 385.0) {
+		float rain_atten = (1.0 - smoothstep(135.0, 380.0, cam_dist)) * (1.0 - mobile_mode * 0.55);
+		if (rain_atten > 0.01) {
+			float sp1 = 0.0;
+			float sp2 = 0.0;
+			vec2 rn1 = eval_rain_layer(wp, 1.95, u_wave_time, 13.7, sp1);
+			vec2 wp_rot = mat2(vec2(0.7986, 0.6018), vec2(-0.6018, 0.7986)) * wp;
+			vec2 rn2 = eval_rain_layer(wp_rot, 2.45, u_wave_time + 1.37, 41.3, sp2);
+			rn2 = mat2(vec2(0.7986, -0.6018), vec2(0.6018, 0.7986)) * rn2;
+			vec2 r_tot = (rn1 * 0.58 + rn2 * 0.42) * 0.24 * rain_atten;
+			micro_n += vec3(r_tot.x, 0.0, r_tot.y);
+			rain_spark = clamp((sp1 + sp2) * 0.65 * rain_atten, 0.0, 1.0);
+		}
+	}
+
+	// Dynamic wake foam rings & bead-free continuous aerodynamic Kelvin V-wakes!
 	float wake_foam = 0.0;
 	float wake_chop = 0.0;
 	vec2 wake_jitter = vec2(0.0);
 	float foam_fine = oc_noise(wp * 0.28 + vec2(-u_wave_time * 0.45, u_wave_time * 0.38));
 	if (has_wake > 0.5) {
 		float wake_n_t = oc_fbm2(wp * 0.16 + vec2(-u_wave_time * 0.6, u_wave_time * 0.45));
-		for (int i = 0; i < 10; i++) {
+		float wake_fine2 = oc_noise(wp * 0.36 + vec2(u_wave_time * 0.42, -u_wave_time * 0.31));
+		vec2 wake_slope_sum = vec2(0.0);
+		float wake_slope_w = 0.0;
+		for (int i = 0; i < 48; i++) {
 			vec4 wk = wake_points[i];
 			if (wk.w <= 0.01) {
 				continue;
 			}
 			vec2 dvec = wp - wk.xz;
-			float d = length(dvec);
+			float d2 = dot(dvec, dvec);
+			if (d2 > 2400.0) {
+				continue;
+			}
+			float d = sqrt(d2);
 			float age = clamp(1.0 - wk.w, 0.0, 1.0);
-			float core_r = mix(3.4, 9.5, age);
-			float ring_r = mix(3.8, 18.5, age);
-			float ring_w = mix(1.6, 4.2, age);
-			float froth = smoothstep(0.28, 0.82, wake_n_t * 0.72 + foam_fine * 0.38);
-			float core_f = exp(-(d * d) / (core_r * core_r)) * wk.w * (0.35 + froth * 0.88);
-			float rd = (d - ring_r) / ring_w;
-			float ring_f = exp(-(rd * rd)) * wk.w * (0.24 + froth * 0.92);
-			wake_foam = max(wake_foam, core_f * 1.05 + ring_f * 0.82);
-			wake_chop = max(wake_chop, (core_f + ring_f) * 0.7);
+			float froth = smoothstep(0.24, 0.80, wake_n_t * 0.66 + foam_fine * 0.34);
+			vec4 wd = wake_dirs[i];
+			if (is_mirror_lake > 0.5 && wd.z > 0.01) {
+				vec2 fdir = wd.xy;
+				vec2 rdir = vec2(-fdir.y, fdir.x);
+				float along = dot(dvec, fdir);
+				float across = dot(dvec, rdir);
+				float sp = wd.z;
+				// Continuous age interpolation along track eliminates stepped width beads
+				float local_age = clamp(age - along * (0.0055 / max(sp, 0.5)), 0.0, 1.0);
+				float local_w = clamp(1.0 - local_age, 0.0, 1.0);
+				float along_len = mix(22.0, 42.0, local_age) * sp;
+				float along_env = exp(-(along * along) / max(along_len * along_len, 16.0));
+				float v_half = mix(1.5, 17.8, pow(local_age, 0.88)) * sp;
+				float v_w = mix(0.70, 2.00, local_age) * sp;
+				float arm_d = abs(abs(across) - v_half) / max(v_w, 0.45);
+				float wispy = smoothstep(0.18, 0.84, wake_n_t * 0.58 + wake_fine2 * 0.42);
+				float v_arm = exp(-(arm_d * arm_d)) * along_env * local_w * (0.48 + wispy * 0.70);
+				float v_half2 = v_half * 0.54;
+				float arm_d2 = abs(abs(across) - v_half2) / max(v_w * 1.15, 0.55);
+				float v_arm2 = exp(-(arm_d2 * arm_d2)) * along_env * local_w * (0.20 + wispy * 0.38) * (1.0 - local_age * 0.35);
+				float ctr_w = mix(1.8, 5.8, local_age) * sp;
+				float ctr_f = exp(-(across * across) / max(ctr_w * ctr_w, 2.0)) * along_env * local_w * (0.12 + wake_fine2 * 0.28);
+				float loc_foam = clamp(v_arm * 0.86 + v_arm2 * 0.42 + ctr_f * 0.30, 0.0, 0.90);
+				wake_foam = max(wake_foam, loc_foam);
+				wake_chop = max(wake_chop, clamp(v_arm * 0.78 + v_arm2 * 0.48 + ctr_f * 0.42, 0.0, 1.0));
+				float side_sign = across >= 0.0 ? 1.0 : -1.0;
+				float v_slope = -((abs(across) - v_half) / max(v_w, 0.45)) * v_arm * 0.34;
+				// World-space phase prevents zebra/bead modulation across adjacent wake samples!
+				float world_ph = dot(wp, fdir) * 0.28 + abs(across) * 0.42 - u_wave_time * 2.2;
+				float cross_rip = sin(world_ph) * 0.09 * along_env * local_w * exp(-(across * across) / max((v_half + 4.0) * (v_half + 4.0), 8.0));
+				float sw = along_env * local_w;
+				wake_slope_sum += (rdir * (side_sign * v_slope + side_sign * cross_rip) + fdir * (cross_rip * 0.35)) * sw;
+				wake_slope_w += sw;
+			} else {
+				float core_r = mix(is_mirror_lake > 0.5 ? 3.2 : 3.4, is_mirror_lake > 0.5 ? 12.5 : 9.5, age);
+				float ring_r = mix(is_mirror_lake > 0.5 ? 4.0 : 3.8, is_mirror_lake > 0.5 ? 24.0 : 18.5, age);
+				float ring_w = mix(1.4, 3.8, age);
+				float core_f = exp(-(d * d) / (core_r * core_r)) * wk.w * (0.35 + froth * 0.88);
+				float rd = (d - ring_r) / ring_w;
+				float ring_f = exp(-(rd * rd)) * wk.w * (0.26 + froth * 0.92);
+				wake_foam = max(wake_foam, core_f * 1.05 + ring_f * 0.86);
+				wake_chop = max(wake_chop, (core_f + ring_f) * 0.75);
+				if (is_mirror_lake > 0.5) {
+					vec2 rad_n = dvec / max(d, 0.001);
+					float sw_r = wk.w * exp(-(rd * rd));
+					wake_slope_sum += rad_n * (-rd * 0.28) * sw_r;
+					wake_slope_w += sw_r;
+				}
+			}
 		}
 		wake_foam = clamp(wake_foam, 0.0, 1.0);
-		wake_jitter = vec2(wake_n_t - 0.5, oc_noise(wp * 0.21 + vec2(3.4, -2.2)) - 0.5) * wake_chop * 0.9;
+		vec2 avg_slope = wake_slope_sum / max(wake_slope_w, 1.0);
+		wake_jitter = vec2(wake_n_t - 0.5, oc_noise(wp * 0.21 + vec2(3.4, -2.2)) - 0.5) * wake_chop * 0.72 + avg_slope;
 	}
+
+	// Organic damped laser-bolt & aircraft-crash tsunami water ripples (ZERO vinyl LP bullseyes!)
+	float bolt_foam = 0.0;
+	vec2 bolt_n_off = vec2(0.0);
+	vec3 bolt_glint = vec3(0.0);
+	float b_warp_n = (has_bolt_ripples > 0.5 || has_crash_ripples > 0.5) ? oc_fbm2(wp * 0.12 + vec2(u_wave_time * 0.22, -u_wave_time * 0.16)) : 0.5;
+	float b_froth = (has_bolt_ripples > 0.5 || has_crash_ripples > 0.5) ? smoothstep(0.28, 0.86, oc_fbm2(wp * 0.26 + vec2(u_wave_time * 0.38, -u_wave_time * 0.31)) * 0.62 + foam_fine * 0.38) : 0.0;
+	if (has_bolt_ripples > 0.5) {
+		vec2 cam_xz_b = CAMERA_POSITION_WORLD.xz;
+		for (int bi = 0; bi < 16; bi++) {
+			vec4 br = bolt_ripples[bi];
+			if (br.w <= 0.001 || br.w >= 0.999) {
+				continue;
+			}
+			vec2 bdvec = wp - br.xz;
+			float bd2 = dot(bdvec, bdvec);
+			if (bd2 > 2800.0) {
+				continue;
+			}
+			float bd = sqrt(bd2);
+			float age = br.w;
+			vec4 bc = bolt_ripple_cols[bi];
+			float bstr = bc.a;
+			float fade_a = (1.0 - smoothstep(0.42, 1.0, age)) * bstr;
+			vec2 brdir = bdvec / max(bd, 0.001);
+			// Strong organic radial warp + angular wave breakup kills geometric LP-record circles
+			float ang_b = atan(bdvec.y, bdvec.x);
+			float ang_brk = 0.52 + 0.48 * oc_noise(vec2(ang_b * 3.6 + float(bi) * 2.13, bd * 0.09 - age * 2.0));
+			float bd_org = bd + (b_warp_n - 0.5) * mix(1.8, 5.2, age) + (ang_brk - 0.72) * mix(1.2, 3.6, age);
+
+			// 3 gently damped physical wave crests (~55% softer slope gain than before)
+			float r1 = age * 40.0;
+			float w1 = mix(1.35, 3.30, age);
+			float d1 = (bd_org - r1) / w1;
+			float g1 = exp(-(d1 * d1));
+			float s1 = -d1 * g1 * 0.58;
+
+			float a2 = max(0.0, age - 0.11);
+			float r2 = a2 * 32.0;
+			float w2 = mix(1.25, 2.95, a2);
+			float d2 = (bd_org - r2) / w2;
+			float g2 = exp(-(d2 * d2)) * step(0.11, age) * 0.72;
+			float s2 = -d2 * g2 * 0.44;
+
+			float a3 = max(0.0, age - 0.24);
+			float r3 = a3 * 25.0;
+			float w3 = mix(1.20, 2.65, a3);
+			float d3 = (bd_org - r3) / w3;
+			float g3 = exp(-(d3 * d3)) * step(0.24, age) * 0.52;
+			float s3 = -d3 * g3 * 0.32;
+
+			float slope_sum = (s1 + s2 + s3) * fade_a * ang_brk;
+			float cap_mask = smoothstep(r1 + 2.0, max(0.0, r1 - 11.0), bd_org) * smoothstep(0.0, 2.5, bd_org) * (1.0 - smoothstep(0.36, 0.92, age));
+			float cap_osc = sin(bd_org * 0.95 - age * 14.0) * 0.09 * cap_mask * bstr * ang_brk;
+			bolt_n_off += brdir * (slope_sum * 0.62 + cap_osc * 0.28);
+
+			// Natural silver-white splash crater foam + sparse broken crest froth
+			float splash_fade = 1.0 - smoothstep(0.06, 0.58, age);
+			float splash_r = mix(2.2, 7.6, clamp(age * 2.1, 0.0, 1.0));
+			float center_foam = exp(-(bd * bd) / (splash_r * splash_r)) * splash_fade * (0.46 + 0.66 * b_froth) * bstr;
+			float crest_lace = smoothstep(0.36, 0.86, b_froth + (1.0 - age) * 0.18) * ang_brk;
+			float ring_foam = (g1 * 0.42 + g2 * 0.22 + g3 * 0.10) * fade_a * crest_lace;
+			float loc_bfoam = clamp(center_foam * 1.02 + ring_foam * 0.72, 0.0, 0.90);
+			bolt_foam = max(bolt_foam, loc_bfoam);
+
+			// Brief laser steam-core flash strictly gated by physical foam (ZERO pastel saucers!)
+			vec2 to_cam_xz = normalize(cam_xz_b - br.xz + vec2(0.0001));
+			float glint_env = exp(-age * 11.5) * bstr;
+			float core_flash = exp(-(bd * bd) / (mix(2.8, 7.2, age) * mix(2.8, 7.2, age))) * clamp(loc_bfoam * 1.45, 0.0, 1.0);
+			float silver_slope = max(0.0, dot(brdir, to_cam_xz) * slope_sum) * 0.24;
+			bolt_glint += bc.rgb * core_flash * glint_env * 0.95 + vec3(0.76, 0.84, 0.92) * silver_slope;
+		}
+	}
+
+	// Long-life aircraft crash tsunami wave rings (5.5s, up to 95m) + lingering whitewater crater foam slick!
+	if (has_crash_ripples > 0.5) {
+		for (int ci = 0; ci < 6; ci++) {
+			vec4 cr = crash_ripples[ci];
+			vec4 cm = crash_ripple_meta[ci];
+			if (cm.w < 0.5 || cr.w <= 0.001 || cr.w >= 0.999) {
+				continue;
+			}
+			float csc = clamp(cm.x, 0.75, 2.5);
+			vec2 cdvec = wp - cr.xz;
+			float max_r = 108.0 * min(csc, 1.55);
+			float cd2 = dot(cdvec, cdvec);
+			if (cd2 > max_r * max_r) {
+				continue;
+			}
+			float cd = sqrt(cd2);
+			float cage = cr.w;
+			float cfade = 1.0 - smoothstep(0.55, 1.0, cage);
+			vec2 crdir = cdvec / max(cd, 0.001);
+			float c_ang = atan(cdvec.y, cdvec.x);
+			float c_brk = 0.56 + 0.44 * oc_noise(vec2(c_ang * 4.2 + float(ci) * 3.1, cd * 0.06 - cage * 2.5));
+			float cd_org = cd + (b_warp_n - 0.5) * mix(2.8, 8.2, cage);
+
+			float tr1 = pow(cage, 0.78) * 95.0 * clamp(csc, 0.85, 1.48);
+			float tw1 = mix(2.4, 6.2, cage);
+			float td1 = (cd_org - tr1) / tw1;
+			float tg1 = exp(-(td1 * td1));
+			float ts1 = -td1 * tg1 * 0.68;
+
+			float ca2 = max(0.0, cage - 0.08);
+			float tr2 = pow(ca2, 0.78) * 76.0 * clamp(csc, 0.85, 1.48);
+			float tw2 = mix(2.1, 5.4, ca2);
+			float td2 = (cd_org - tr2) / tw2;
+			float tg2 = exp(-(td2 * td2)) * step(0.08, cage) * 0.72;
+			float ts2 = -td2 * tg2 * 0.48;
+
+			float ca3 = max(0.0, cage - 0.18);
+			float tr3 = pow(ca3, 0.78) * 58.0 * clamp(csc, 0.85, 1.48);
+			float tw3 = mix(1.9, 4.8, ca3);
+			float td3 = (cd_org - tr3) / tw3;
+			float tg3 = exp(-(td3 * td3)) * step(0.18, cage) * 0.50;
+			float ts3 = -td3 * tg3 * 0.34;
+
+			bolt_n_off += crdir * (ts1 + ts2 + ts3) * cfade * c_brk * 0.72;
+
+			// Lingering turbulent whitewater crater slick + foamy tsunami leading crest
+			float slick_r = mix(7.0, 23.0, pow(cage, 0.48)) * clamp(csc, 0.85, 1.75);
+			float slick_fade = 1.0 - smoothstep(0.62, 1.0, cage);
+			float slick = exp(-(cd_org * cd_org) / max(slick_r * slick_r, 12.0)) * slick_fade * (0.48 + 0.68 * b_froth);
+			float t_crest_f = (tg1 * 0.56 + tg2 * 0.30) * cfade * smoothstep(0.30, 0.84, b_froth) * c_brk;
+			bolt_foam = max(bolt_foam, clamp(slick * 1.12 + t_crest_f * 0.86, 0.0, 0.96));
+		}
+	}
+
+	// True Octagonal Hydro-Intake Whitewater Aprons, 24 Sluice Boils & Intake Suction Ripples (evaluated BEFORE wave_n!)
+	float mirror_intake_foam = 0.0;
+	float mirror_contact_ao = 0.0;
+	vec2 intake_n_off = vec2(0.0);
+	if (is_mirror_lake > 0.5) {
+		for (int j = 0; j < 6; j++) {
+			vec4 pz = pier_zones[j];
+			if (pz.w <= 0.5) {
+				continue;
+			}
+			vec2 dv = wp - pz.xy;
+			float sc_p = clamp(pz.z / 120.0, 1.0, 2.35);
+			float max_d = pz.z + 44.0 * sc_p;
+			if (dot(dv, dv) > max_d * max_d) {
+				continue;
+			}
+			float pyaw = pier_yaws[j];
+			float cy = cos(pyaw);
+			float sy = sin(pyaw);
+			// Inverse Godot Y-rotation into prison local XZ frame
+			vec2 loc = vec2(dv.x * cy - dv.y * sy, dv.x * sy + dv.y * cy);
+			// Align prison flat walls (at 22.5 deg + s*45 deg) to sd_octagon axis faces (0 deg + s*45 deg)
+			vec2 oct_p = vec2(loc.x * 0.92387953 + loc.y * 0.38268343, -loc.x * 0.38268343 + loc.y * 0.92387953);
+			float r_ap = pz.z * 0.92387953;
+			float d_wall = sd_octagon(oct_p, r_ap);
+			float d_wall_n = d_wall / sc_p;
+			if (d_wall_n > -4.0 && d_wall_n < 36.0) {
+				float ang_o = atan(oct_p.y, oct_p.x);
+				float sec = mod(ang_o + 0.39269908, 0.78539816) - 0.39269908;
+				float u_face = sec / 0.39269908;
+				// 3 sluice boil lobes per octagonal face (24 total aligned with grated sluice bays!)
+				float sl_ctr = exp(-pow(u_face / 0.21, 2.0));
+				float sl_flank = exp(-pow((abs(u_face) - 0.52) / 0.16, 2.0));
+				float sluice_lobe = clamp(sl_ctr * 1.12 + sl_flank * 0.94, 0.0, 1.18);
+
+				// Inward-scrolling radial suction foam streaks & turbulent eddies (+u_wave_time moves INTO turbines!)
+				float ang_u = ang_o * max(pz.z * 0.12, 8.0);
+				float suct_n1 = oc_fbm2(vec2(d_wall_n * 0.20 + u_wave_time * 3.2, ang_u * 0.55));
+				float suct_n2 = oc_noise(vec2(d_wall_n * 0.46 + u_wave_time * 4.6, ang_u * 1.25));
+				float suct_froth = smoothstep(0.20, 0.78, suct_n1 * 0.58 + suct_n2 * 0.42);
+
+				// Tier 1 (0-4m scaled): Dark wet contact-AO meniscus + dense boiling whitewater lapping all 8 walls & 24 sluices
+				float c_ao = (1.0 - smoothstep(-1.0, 4.4, d_wall_n)) * smoothstep(-4.0, -0.4, d_wall_n) * pz.w;
+				mirror_contact_ao = max(mirror_contact_ao, c_ao);
+				float boil_reach = 4.6 + sluice_lobe * 4.8;
+				float boil_core = smoothstep(-3.5, 0.2, d_wall_n) * (1.0 - smoothstep(0.8, boil_reach, d_wall_n)) * (0.44 + 0.62 * sluice_lobe) * (0.52 + 0.48 * suct_froth);
+
+				// Tier 2 (2-18m scaled): Inward-scrolling radial suction foam streaks & turbulent eddies
+				float streak_reach = 14.5 + sluice_lobe * 8.2;
+				float streak_band = smoothstep(0.2, 2.6, d_wall_n) * (1.0 - smoothstep(4.2, streak_reach, d_wall_n)) * (0.24 + 0.84 * sluice_lobe) * smoothstep(0.26, 0.78, suct_n1 * 0.56 + suct_n2 * 0.44);
+				mirror_intake_foam = max(mirror_intake_foam, clamp((boil_core * 1.14 + streak_band * 0.88) * pz.w, 0.0, 1.0));
+
+				// Tier 3 (4-34m scaled): Permanent intake suction normal-perturbation ripples breaking reflections around all 6 bases!
+				float rip_env = smoothstep(0.4, 4.2, d_wall_n) * (1.0 - smoothstep(15.0, 34.0, d_wall_n)) * (0.42 + 0.58 * sluice_lobe) * pz.w;
+				if (rip_env > 0.005) {
+					vec2 rad_d = dv / max(length(dv), 0.001);
+					float suct_wave = sin(d_wall_n * 1.15 + u_wave_time * 3.6 + suct_n1 * 3.0) * 0.19 + (suct_n2 - 0.5) * 0.28;
+					intake_n_off += rad_d * suct_wave * rip_env;
+				}
+			}
+		}
+	}
+
 	vec3 p_disp = vec3(0.0);
 	vec3 p_dpdx = vec3(1.0, 0.0, 0.0);
 	vec3 p_dpdz = vec3(0.0, 0.0, 1.0);
@@ -255,6 +608,11 @@ void fragment() {
 		gerstner_accum(bxz, vec2(0.951057, -0.309017), 0.043332, 2.15, 1.98, 0.98, 4.95, u_wave_time, p_disp, p_dpdx, p_dpdz, p_crest);
 		gerstner_accum(bxz, vec2(-0.798636, -0.601815), 0.065450, 1.25, 2.45, 0.88, 0.90, u_wave_time, p_disp, p_dpdx, p_dpdz, p_crest);
 		gerstner_accum(bxz, vec2(0.224951, -0.974370), 0.101342, 0.72, 3.05, 0.78, 2.70, u_wave_time, p_disp, p_dpdx, p_dpdz, p_crest);
+	} else if (is_mirror_lake > 0.5) {
+		gerstner_accum(bxz, vec2(0.920505, 0.390731), 0.028000, 0.075, 0.44, 0.18, 0.30, u_wave_time, p_disp, p_dpdx, p_dpdz, p_crest);
+		gerstner_accum(bxz, vec2(-0.453990, 0.891007), 0.051000, 0.052, 0.58, 0.16, 1.90, u_wave_time, p_disp, p_dpdx, p_dpdz, p_crest);
+		gerstner_accum(bxz, vec2(0.342020, -0.939693), 0.092000, 0.033, 0.74, 0.13, 3.60, u_wave_time, p_disp, p_dpdx, p_dpdz, p_crest);
+		gerstner_accum(bxz, vec2(-0.866025, -0.500000), 0.168000, 0.020, 0.96, 0.10, 5.10, u_wave_time, p_disp, p_dpdx, p_dpdz, p_crest);
 	} else {
 		gerstner_accum(bxz, vec2(0.860160, 0.510025), 0.042454, 0.82, 1.15, 0.66, 0.20, u_wave_time, p_disp, p_dpdx, p_dpdz, p_crest);
 		gerstner_accum(bxz, vec2(-0.521985, 0.852955), 0.071399, 0.50, 1.48, 0.62, 1.70, u_wave_time, p_disp, p_dpdx, p_dpdz, p_crest);
@@ -273,7 +631,7 @@ void fragment() {
 	} else {
 		px_wave_n = normalize(mix(vec3(0.0, 1.0, 0.0), near_n, v_edge_taper));
 	}
-	vec3 wave_n = normalize(px_wave_n + micro_n + vec3(wake_jitter.x, 0.0, wake_jitter.y));
+	vec3 wave_n = normalize(px_wave_n + micro_n + vec3(wake_jitter.x + bolt_n_off.x + intake_n_off.x, 0.0, wake_jitter.y + bolt_n_off.y + intake_n_off.y));
 	float px_crest = p_crest * v_edge_taper;
 
 	vec2 foam_uv = wp * (is_storm > 0.5 ? 0.045 : 0.058) + vec2(u_wave_time * 0.32, -u_wave_time * 0.24);
@@ -314,9 +672,9 @@ void fragment() {
 		float far_whitecap = smoothstep(0.58, 0.88, far_crest * 0.46 + smoothstep(0.68, 0.96, h_norm) * 0.38) * 0.21 * far_atten;
 		crest_foam = mix(far_whitecap, near_foam, v_edge_taper);
 
-		// Tipoca City stilt surge foam around the 3 cloning complexes.
+		// Tipoca City stilt surge foam around the cloning complexes.
 		float pier_foam = 0.0;
-		for (int j = 0; j < 3; j++) {
+		for (int j = 0; j < 6; j++) {
 			vec4 pz = pier_zones[j];
 			if (pz.w <= 0.5) {
 				continue;
@@ -336,6 +694,13 @@ void fragment() {
 		}
 		crest_foam = clamp(crest_foam + pier_foam * 0.95 * v_edge_taper, 0.0, 1.0);
 		base = mix(base, foam_col * 0.70, crest_foam * 0.72);
+	} else if (is_mirror_lake > 0.5) {
+		// Narkina 5 (Andor): Cold glassy hydro-electric mirror lake with dark contact-AO meniscus & churning octagonal hydro-intake apron!
+		float wind_band = oc_fbm2(vec2(wp.x * 0.0014 + u_wave_time * 0.006, wp.y * 0.0048 - u_wave_time * 0.004));
+		base = mix(deep_col, shallow_col, smoothstep(0.28, 0.78, wind_band) * 0.54);
+		base *= (1.0 - mirror_contact_ao * 0.52);
+		crest_foam = clamp(mirror_intake_foam, 0.0, 1.0);
+		base = mix(base, foam_col * 0.96, crest_foam * 0.92);
 	} else {
 		vec3 water_col = deep_col;
 		float shore_foam = 0.0;
@@ -354,7 +719,6 @@ void fragment() {
 			float lacy_s = smoothstep(0.30, 0.78, foam_tex + (1.0 - smoothstep(0.0, 0.65, depth)) * 0.42);
 			shore_foam = (1.0 - smoothstep(0.05, 1.45, depth + (foam_tex - 0.5) * 0.55)) * lacy_s * in_map;
 		} else {
-			// Organic sunlit coral-sea underwater shoal banks (Mon Calamari) fading seamlessly to deep ocean before tile edge
 			float shoal_n = oc_fbm2(wp * 0.00058 + vec2(2.4, -1.7));
 			float shoal_w = smoothstep(0.40, 0.80, shoal_n) * v_edge_taper;
 			water_col = mix(deep_col, shallow_col, shoal_w * 0.72);
@@ -369,23 +733,25 @@ void fragment() {
 		base = mix(base, foam_col, clamp(shore_foam * 0.86 + crest_foam, 0.0, 0.95));
 	}
 
-	// Blend bright churning white wingtip wake foam over the water surface.
-	vec3 wake_col = mix(vec3(0.86, 0.96, 1.0), vec3(1.0, 1.0, 1.0), wake_foam);
+	// Blend bright churning white wingtip wake foam & laser/crash impact foam over the water surface.
+	float combined_dyn_foam = clamp(max(wake_foam, bolt_foam), 0.0, 1.0);
+	vec3 wake_col = mix(vec3(0.76, 0.84, 0.91), vec3(0.94, 0.97, 1.0), combined_dyn_foam);
 	if (is_storm > 0.5) {
 		wake_col *= (0.86 + lightning_boost * 0.45);
 	}
-	base = mix(base, wake_col, clamp(wake_foam * 0.92, 0.0, 0.96));
+	base = mix(base, wake_col, clamp(combined_dyn_foam * 0.92, 0.0, 0.96));
 
 	vec3 view_w = normalize(CAMERA_POSITION_WORLD - v_world);
 	vec3 ld = normalize(sun_dir);
 	vec3 half_v = normalize(ld + view_w);
-	float fres = pow(clamp(1.0 - dot(wave_n, view_w), 0.0, 1.0), is_storm > 0.5 ? 3.2 : 3.8);
+	float ndv_w = clamp(dot(wave_n, view_w), 0.0, 1.0);
+	float fres = pow(1.0 - ndv_w, is_storm > 0.5 ? 3.2 : (is_mirror_lake > 0.5 ? 3.5 : 3.8));
 
-	float spec_pow = is_storm > 0.5 ? mix(42.0, 120.0, detail_atten * v_edge_taper) : 240.0;
-	float spec_gain = is_storm > 0.5 ? (1.75 + lightning_boost * 1.45) : 4.4;
+	float spec_pow = is_storm > 0.5 ? mix(42.0, 120.0, detail_atten * v_edge_taper) : (is_mirror_lake > 0.5 ? mix(54.0, 165.0, detail_atten) : 240.0);
+	float spec_gain = is_storm > 0.5 ? (1.75 + lightning_boost * 1.45) : (is_mirror_lake > 0.5 ? 0.52 : 4.4);
 	float spec = pow(max(dot(wave_n, half_v), 0.0), spec_pow) * spec_gain;
-	float spec_broad = pow(max(dot(wave_n, half_v), 0.0), is_storm > 0.5 ? 14.0 : 22.0) * (is_storm > 0.5 ? 0.30 : 0.36);
-	vec3 sun_tint = is_storm > 0.5 ? vec3(0.76, 0.88, 1.0) : vec3(1.0, 0.95, 0.80);
+	float spec_broad = pow(max(dot(wave_n, half_v), 0.0), is_storm > 0.5 ? 14.0 : (is_mirror_lake > 0.5 ? 14.0 : 22.0)) * (is_storm > 0.5 ? 0.30 : (is_mirror_lake > 0.5 ? 0.13 : 0.36));
+	vec3 sun_tint = is_storm > 0.5 ? vec3(0.76, 0.88, 1.0) : (is_mirror_lake > 0.5 ? vec3(0.74, 0.80, 0.88) : vec3(1.0, 0.95, 0.80));
 
 	// Dynamic lightning surface glint radiating outward from strike impact XZ.
 	vec3 lt_glint = vec3(0.0);
@@ -401,23 +767,140 @@ void fragment() {
 		lt_glint = vec3(0.62, 0.84, 1.0) * (lt_spec + lt_sheen + lt_pool) * lightning_boost;
 	}
 
-	float fres_w = is_storm > 0.5 ? 0.58 : 0.42;
-	vec3 sky_refl = is_storm > 0.5
-		? (haze_col * (1.0 + lightning_boost * 0.52))
-		: mix(deep_col * 1.48, haze_col * 0.68, 0.50);
-	float foam_mask = clamp(crest_foam + wake_foam, 0.0, 1.0);
-	float slope_lit = is_storm > 0.5 ? (0.48 + 0.64 * clamp(dot(wave_n, ld) * 0.5 + 0.5, 0.0, 1.0)) : (0.68 + 0.42 * clamp(dot(wave_n, ld), 0.0, 1.0));
-	base *= slope_lit;
-	base = mix(base, sky_refl, fres * fres_w * (1.0 - foam_mask * 0.55));
-	base += sun_tint * (spec + spec_broad) * (1.0 - wake_foam * 0.5) + lt_glint;
+	float foam_mask = clamp(crest_foam + combined_dyn_foam, 0.0, 1.0);
+	if (is_mirror_lake > 0.5) {
+		// Mirror-coherent Hebrides storm sky reflection matching ANDOR_SKY_CANOPY_SHADER directly overhead!
+		vec3 refl_d = reflect(-view_w, wave_n);
+		refl_d.y = abs(refl_d.y);
+		float sun_r = 0.0;
+		vec3 sky_refl_m = eval_andor_sky(refl_d, ld, u_wave_time, mirror_zenith_col, mirror_cloud_dark, mirror_cloud_break, haze_col, mirror_sky_contrast, sun_r);
+
+		// Shimmering flared octagonal architectural reflections + SOLID sun-occlusion mask (kills glare piercing Facility 5!)
+		float prison_refl = 0.0;
+		float prison_occ = 0.0;
+		float prison_rib_acc = 1.0;
+		float prison_deck_glint = 0.0;
+		float smoke_refl = 0.0;
+		vec2 sun_xz_dir = normalize(ld.xz + vec2(0.0001));
+		for (int j = 0; j < 6; j++) {
+			vec4 pz = pier_zones[j];
+			if (pz.w <= 0.5) {
+				continue;
+			}
+			vec2 cam_to_p = pz.xy - CAMERA_POSITION_WORLD.xz;
+			float cdist = max(length(cam_to_p), 1.0);
+			vec2 fwd_p = cam_to_p / cdist;
+			vec2 rgt_p = vec2(-fwd_p.y, fwd_p.x);
+			vec2 rel_p = wp - pz.xy;
+			float along_cam = -dot(rel_p, fwd_p);
+			// Physical camera-right ripple distortion
+			float side_off = dot(rel_p, rgt_p) + dot(wave_n.xz, rgt_p) * 18.0;
+			float stretch_len = pz.z * mix(0.85, 2.85, clamp(1.0 - ndv_w * 1.45, 0.0, 1.0));
+			if (along_cam > -pz.z * 0.45 && along_cam < stretch_len) {
+				float u_len = clamp(along_cam / max(stretch_len, 1.0), 0.0, 1.0);
+				// Smooth rippled dark brutalist silhouette (75% softer ribs - zero digital barcode grid!)
+				float half_w = pz.z * mix(0.95, 1.14, smoothstep(0.0, 0.78, u_len)) * (1.0 - smoothstep(0.84, 1.0, u_len) * 0.14);
+				float col_m = (1.0 - smoothstep(half_w * 0.62, half_w * 1.04, abs(side_off))) * smoothstep(-pz.z * 0.38, pz.z * 0.14, along_cam) * (1.0 - smoothstep(0.12, 1.0, u_len));
+				float occ_m = (1.0 - smoothstep(half_w * 0.78, half_w * 1.24, abs(side_off))) * smoothstep(-pz.z * 0.45, pz.z * 0.08, along_cam) * (1.0 - smoothstep(0.55, 1.0, u_len));
+				if (col_m * pz.w > prison_refl) {
+					prison_refl = col_m * pz.w;
+					float soft_rib_x = side_off + wave_n.x * 26.0 + (foam_tex - 0.5) * 14.0;
+					prison_rib_acc = 0.955 + 0.045 * cos(soft_rib_x * (6.283185 / max(pz.z * 0.28, 12.0)));
+					float parapet_band = exp(-pow((u_len - 0.66) / 0.14, 2.0));
+					prison_deck_glint = parapet_band * col_m * pz.w * 0.14;
+				}
+				prison_occ = max(prison_occ, occ_m * pz.w);
+			}
+			// Extended frontal reflection-lane sun occlusion so bright sun path never cuts through dark prison reflection!
+			float occ_ext_len = pz.z * 3.1;
+			if (along_cam > -pz.z * 0.45 && along_cam < occ_ext_len) {
+				float oe_u = clamp(along_cam / max(occ_ext_len, 1.0), 0.0, 1.0);
+				float oe_w = pz.z * mix(1.08, 1.32, oe_u);
+				float oe_m = (1.0 - smoothstep(oe_w * 0.62, oe_w * 1.15, abs(side_off))) * smoothstep(-pz.z * 0.45, pz.z * 0.05, along_cam) * (1.0 - smoothstep(0.45, 1.0, oe_u));
+				prison_occ = max(prison_occ, oe_m * pz.w);
+			}
+			// Direct cast sun shadow behind the 34m brutalist wall along -sun_dir.xz
+			float along_sun = -dot(rel_p, sun_xz_dir);
+			float across_sun = abs(dot(rel_p, vec2(-sun_xz_dir.y, sun_xz_dir.x)));
+			if (along_sun > -pz.z * 0.4 && along_sun < pz.z * 2.2) {
+				float su_occ = (1.0 - smoothstep(pz.z * 0.72, pz.z * 1.12, across_sun)) * (1.0 - smoothstep(pz.z * 0.9, pz.z * 2.15, along_sun));
+				prison_occ = max(prison_occ, su_occ * pz.w);
+			}
+			// Soft reflected charcoal smoke plume streak drifting slightly downwind (+X, -Z) for smoking prisons (j < 3)
+			if (j < 3) {
+				vec2 sm_center = pz.xy + vec2(44.0, -32.0);
+				vec2 rel_sm = wp - sm_center;
+				float sm_along = -dot(rel_sm, fwd_p);
+				float sm_side = dot(rel_sm, rgt_p) + dot(wave_n.xz, rgt_p) * 24.0;
+				float sm_len = pz.z * 6.0;
+				if (sm_along > 0.0 && sm_along < sm_len) {
+					float su = sm_along / sm_len;
+					float sw = pz.z * mix(0.45, 1.02, su);
+					float sm_m = (1.0 - smoothstep(sw * 0.22, sw, abs(sm_side))) * (1.0 - smoothstep(0.08, 1.0, su));
+					smoke_refl = max(smoke_refl, sm_m * 0.42 * pz.w);
+				}
+			}
+		}
+
+		float sun_occ_k = 1.0 - clamp(prison_occ, 0.0, 1.0) * 0.92;
+		sky_refl_m += mirror_cloud_break * sun_r * 0.20 * sun_occ_k;
+		vec3 dark_refl_col = vec3(0.055, 0.070, 0.090) * prison_rib_acc;
+		dark_refl_col += vec3(0.32, 0.46, 0.58) * prison_deck_glint * 0.48;
+		sky_refl_m = mix(sky_refl_m, dark_refl_col, clamp(prison_refl * 0.88 + smoke_refl * 0.46, 0.0, 0.92));
+
+		float lane_calm = 1.0 - smoothstep(0.28, 0.82, oc_fbm2(wp * 0.0024 + vec2(3.1, -1.7)));
+		float refl_w = clamp(0.18 + 0.78 * fres + lane_calm * 0.12 * (1.0 - ndv_w), 0.18, 0.94);
+		float slope_m = 0.76 + 0.26 * clamp(dot(wave_n, ld), 0.0, 1.0);
+		base *= slope_m;
+		// Strong reflection suppression (0.92) keeps hydro-intake whitewater crisp even at grazing angles!
+		base = mix(base, sky_refl_m, refl_w * (1.0 - foam_mask * 0.92));
+		base += sun_tint * (spec + spec_broad) * sun_occ_k * (1.0 - foam_mask * 0.85) + bolt_glint;
+		base += vec3(0.62, 0.70, 0.80) * rain_spark * 0.16 * (1.0 - foam_mask * 0.7) * sun_occ_k;
+
+		// Subtle feathered sweeping searchlight wet-rippled lake pools (55% softer, stronger wave breakup!)
+		if (has_spot_pools > 0.5) {
+			for (int si = 0; si < 6; si++) {
+				vec4 sp_p = spot_pools[si];
+				if (sp_p.w <= 0.01) {
+					continue;
+				}
+				vec2 sdv = wp - sp_p.xy;
+				float max_sr = sp_p.z * 3.1;
+				if (dot(sdv, sdv) > max_sr * max_sr) {
+					continue;
+				}
+				vec4 sp_c = spot_cols[si];
+				float cs = cos(sp_c.a);
+				float sn = sin(sp_c.a);
+				vec2 sloc = vec2(sdv.x * cs + sdv.y * sn, -sdv.x * sn + sdv.y * cs);
+				// Wide feathered grazing ellipse broken up organically by surface ripples!
+				vec2 ellip = vec2(sloc.x / max(sp_p.z * 2.15, 6.0), sloc.y / max(sp_p.z * 1.25, 6.0));
+				ellip += wave_n.xz * 0.72;
+				float er2 = dot(ellip, ellip);
+				float pool_k = exp(-er2 * 1.25) * sp_p.w * 0.44;
+				float rip_n = oc_fbm2(wp * 0.085 + vec2(u_wave_time * 0.24, -u_wave_time * 0.18));
+				float rip_catch = 0.34 + 0.66 * smoothstep(0.24, 0.82, rip_n + dot(wave_n.xz, vec2(cs, sn)) * 3.4);
+				base += sp_c.rgb * pool_k * (0.28 + 0.46 * fres + 0.42 * rip_catch) * (1.0 - foam_mask * 0.32);
+			}
+		}
+	} else {
+		float fres_w = is_storm > 0.5 ? 0.58 : 0.42;
+		vec3 sky_refl = is_storm > 0.5
+			? (haze_col * (1.0 + lightning_boost * 0.52))
+			: mix(deep_col * 1.48, haze_col * 0.68, 0.50);
+		float slope_lit = is_storm > 0.5 ? (0.48 + 0.64 * clamp(dot(wave_n, ld) * 0.5 + 0.5, 0.0, 1.0)) : (0.68 + 0.42 * clamp(dot(wave_n, ld), 0.0, 1.0));
+		base *= slope_lit;
+		base = mix(base, sky_refl, fres * fres_w * (1.0 - foam_mask * 0.55));
+		base += sun_tint * (spec + spec_broad) * (1.0 - combined_dyn_foam * 0.5) + lt_glint + bolt_glint;
+	}
 
 	float horiz_blend = smoothstep(900.0, 3200.0, cam_dist);
 	float near_mist = (1.0 - exp(-cam_dist * 0.00024)) * 0.42;
-	float exp_fog = is_storm > 0.5 ? clamp(mix(near_mist, 1.0, horiz_blend), 0.0, 1.0) : (smoothstep(2400.0, 11800.0, cam_dist) * 0.72);
+	float exp_fog = is_storm > 0.5 ? clamp(mix(near_mist, 1.0, horiz_blend), 0.0, 1.0) : (is_mirror_lake > 0.5 ? smoothstep(3000.0, 11800.0, cam_dist) : (smoothstep(2400.0, 11800.0, cam_dist) * 0.72));
 	float sun_mie = is_storm > 0.5 ? pow(max(dot(-view_w, ld), 0.0), 3.6) * 0.065 * (1.0 - horiz_blend * 0.75) : 0.0;
 	vec3 fog_c = is_storm > 0.5
 		? (mix(deep_col * 1.25, haze_col * 0.62, 0.68) * (1.0 + lightning_boost * 0.16) + sun_tint * sun_mie)
-		: mix(deep_col * 1.38, haze_col * 0.48, 0.46);
+		: (is_mirror_lake > 0.5 ? haze_col : mix(deep_col * 1.38, haze_col * 0.48, 0.46));
 	vec3 ocean_out = mix(base, fog_c, clamp(exp_fog, 0.0, 1.0));
 	// Seamless high-altitude cloud-deck mist dissolve (zero impact on surface <= 460m; eliminates hard ocean edge!)
 	float alt_cloud_k = smoothstep(460.0, 880.0, CAMERA_POSITION_WORLD.y);
@@ -425,7 +908,7 @@ void fragment() {
 		float far_diss = smoothstep(1400.0, 4800.0, cam_dist);
 		float edge_rim = smoothstep(3200.0, 5600.0, cam_dist);
 		float veil_k = clamp(max(max(alt_cloud_k * (0.28 + 0.72 * far_diss), edge_rim * smoothstep(460.0, 620.0, CAMERA_POSITION_WORLD.y) * 0.96), smoothstep(785.0, 950.0, CAMERA_POSITION_WORLD.y) * 0.97), 0.0, 0.985);
-		vec3 deck_c = mix(haze_col * 1.04, vec3(0.86, 0.93, 0.97), is_storm > 0.5 ? 0.22 : 0.54);
+		vec3 deck_c = mix(haze_col * 1.04, vec3(0.86, 0.93, 0.97), is_storm > 0.5 ? 0.22 : (is_mirror_lake > 0.5 ? 0.16 : 0.54));
 		ocean_out = mix(ocean_out, deck_c, veil_k);
 	}
 	ALBEDO = ocean_out;
@@ -443,13 +926,77 @@ uniform vec3 foam_col : source_color = vec3(0.68, 0.78, 0.84);
 uniform vec3 haze_col : source_color = vec3(0.24, 0.34, 0.44);
 uniform vec3 sun_dir = vec3(-0.34, 0.30, -0.89);
 uniform float world_size = 5600.0;
+uniform float near_extent = 2400.0;
 uniform float is_storm = 1.0;
+uniform float is_mirror_lake = 0.0;
 uniform float u_wave_time = 0.0;
 uniform float lightning_boost = 0.0;
 uniform vec2 near_center_xz = vec2(0.0, 0.0);
-uniform float near_half_size = 2365.0;
+uniform float near_half_size = 2396.0;
+uniform vec3 mirror_zenith_col : source_color = vec3(0.260, 0.312, 0.382);
+uniform vec3 mirror_cloud_dark : source_color = vec3(0.315, 0.365, 0.435);
+uniform vec3 mirror_cloud_break : source_color = vec3(0.780, 0.822, 0.872);
+uniform float mirror_sky_contrast = 1.28;
 
 varying vec3 v_world;
+
+float fc_hash(vec2 p) {
+	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+	p3 += dot(p3, p3.yzx + 33.33);
+	return fract((p3.x + p3.y) * p3.z);
+}
+
+float fc_noise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+	float a = fc_hash(i);
+	float b = fc_hash(i + vec2(1.0, 0.0));
+	float c = fc_hash(i + vec2(0.0, 1.0));
+	float d = fc_hash(i + vec2(1.0, 1.0));
+	return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+float fc_fbm(vec2 p) {
+	float v = 0.0;
+	float a = 0.52;
+	mat2 r = mat2(vec2(0.824, 0.567), vec2(-0.567, 0.824));
+	for (int i = 0; i < 3; i++) {
+		v += a * fc_noise(p);
+		p = r * p * 2.03 + vec2(7.31, -4.17);
+		a *= 0.48;
+	}
+	return v;
+}
+
+vec3 eval_andor_sky_far(vec3 dir, vec3 sdir, float t, vec3 zen_c, vec3 dark_c, vec3 break_c, vec3 hor_c, float contrast_k) {
+	float elev = clamp(dir.y, 0.0, 1.0);
+	float sun_dot = max(dot(dir, sdir), 0.0);
+	vec2 proj = dir.xz / (elev + 0.165);
+	vec2 wind_proj = vec2(proj.x * 0.56 + proj.y * 0.24, -proj.x * 0.20 + proj.y * 1.12);
+	vec2 drift_hi = vec2(t * 0.010, -t * 0.005);
+	vec2 drift_lo = vec2(t * 0.018, -t * 0.009);
+	float warp = fc_fbm(wind_proj * 0.28 + drift_hi * 0.65);
+	vec2 uv_hi = wind_proj * 0.42 + vec2(warp * 0.92, -warp * 0.60) + drift_hi;
+	float hi_deck = fc_fbm(uv_hi);
+	vec2 uv_lo = wind_proj * 0.66 + vec2(hi_deck * 0.80, -warp * 0.66) + drift_lo;
+	float lo_n = fc_fbm(uv_lo);
+	float ridge = 1.0 - abs(2.0 * lo_n - 1.0);
+	float storm_field = lo_n * 0.54 + hi_deck * 0.30 + ridge * 0.16;
+	float storm_thick = smoothstep(0.30, 0.70, storm_field);
+	float deep_belly = smoothstep(0.50, 0.84, storm_field);
+	float silver_rift = smoothstep(0.46, 0.16, storm_field);
+	float sun_break = pow(sun_dot, 4.2) * (0.28 + 0.72 * silver_rift);
+	vec3 mid_c = mix(dark_c, break_c, 0.34);
+	vec3 rift_sky = mix(mid_c * 1.15, break_c, clamp(0.28 + silver_rift * 0.68 * min(contrast_k, 1.35), 0.0, 1.0));
+	vec3 belly_col = mix(dark_c, mid_c, clamp((1.0 - storm_thick) * 0.52 + ridge * 0.22, 0.0, 1.0));
+	belly_col = mix(belly_col, zen_c * 0.80, deep_belly * 0.68);
+	vec3 col = mix(rift_sky, belly_col, clamp(storm_thick * 0.92, 0.0, 0.96));
+	col += break_c * sun_break * 0.20;
+	float hor_veil = exp(-pow(elev / 0.048, 1.55));
+	col = mix(col, hor_c, clamp(hor_veil * 0.96, 0.0, 0.98));
+	return col;
+}
 
 void gerstner_accum(vec2 xz, vec2 dir, float k, float amp, float spd, float q, float ph, float t,
 		inout vec3 disp, inout vec3 dpdx, inout vec3 dpdz, inout float crest) {
@@ -505,27 +1052,35 @@ void fragment() {
 		float atten = exp(-cam_dist * 0.00055);
 		float s1 = sin(wp.x * 0.014 + wp.y * 0.009 + u_wave_time * 0.7);
 		float s2 = cos(-wp.x * 0.011 + wp.y * 0.017 + u_wave_time * 0.9);
-		wave_n = normalize(vec3(s1 * 0.045 * atten, 1.0, s2 * 0.045 * atten));
-		// Smooth open ocean beyond the inner lagoon shelf (matches NEAR_OCEAN_SHADER outer fade seamlessly!)
+		float amp_f = is_mirror_lake > 0.5 ? 0.014 : 0.045;
+		wave_n = normalize(vec3(s1 * amp_f * atten, 1.0, s2 * amp_f * atten));
 		base = deep_col;
 	}
 
 	vec3 view_w = normalize(CAMERA_POSITION_WORLD - v_world);
 	vec3 ld = normalize(sun_dir);
 	vec3 half_v = normalize(ld + view_w);
-	float fres = pow(clamp(1.0 - dot(wave_n, view_w), 0.0, 1.0), is_storm > 0.5 ? 3.2 : 3.8);
-	float spec_pow = is_storm > 0.5 ? 42.0 : 240.0;
-	float spec_gain = is_storm > 0.5 ? (1.75 + lightning_boost * 1.45) : 4.4;
+	float ndv_f = clamp(dot(wave_n, view_w), 0.0, 1.0);
+	float fres = pow(1.0 - ndv_f, is_storm > 0.5 ? 3.2 : (is_mirror_lake > 0.5 ? 3.5 : 3.8));
+	float spec_pow = is_storm > 0.5 ? 42.0 : (is_mirror_lake > 0.5 ? 54.0 : 240.0);
+	float spec_gain = is_storm > 0.5 ? (1.75 + lightning_boost * 1.45) : (is_mirror_lake > 0.5 ? 0.46 : 4.4);
 	float spec = pow(max(dot(wave_n, half_v), 0.0), spec_pow) * spec_gain;
-	float spec_broad = pow(max(dot(wave_n, half_v), 0.0), is_storm > 0.5 ? 14.0 : 22.0) * (is_storm > 0.5 ? 0.30 : 0.36);
-	vec3 sun_tint = is_storm > 0.5 ? vec3(0.76, 0.88, 1.0) : vec3(1.0, 0.95, 0.80);
-	float fres_w = is_storm > 0.5 ? 0.58 : 0.42;
-	vec3 sky_refl = is_storm > 0.5
-		? (haze_col * (1.0 + lightning_boost * 0.52))
-		: mix(deep_col * 1.48, haze_col * 0.68, 0.50);
-	float slope_lit = is_storm > 0.5 ? (0.48 + 0.64 * clamp(dot(wave_n, ld) * 0.5 + 0.5, 0.0, 1.0)) : (0.68 + 0.42 * clamp(dot(wave_n, ld), 0.0, 1.0));
+	float spec_broad = pow(max(dot(wave_n, half_v), 0.0), is_storm > 0.5 ? 14.0 : (is_mirror_lake > 0.5 ? 14.0 : 22.0)) * (is_storm > 0.5 ? 0.30 : (is_mirror_lake > 0.5 ? 0.11 : 0.36));
+	vec3 sun_tint = is_storm > 0.5 ? vec3(0.76, 0.88, 1.0) : (is_mirror_lake > 0.5 ? vec3(0.74, 0.80, 0.88) : vec3(1.0, 0.95, 0.80));
+	float fres_w = is_storm > 0.5 ? 0.58 : (is_mirror_lake > 0.5 ? 0.82 : 0.42);
+	vec3 sky_refl;
+	if (is_storm > 0.5) {
+		sky_refl = haze_col * (1.0 + lightning_boost * 0.52);
+	} else if (is_mirror_lake > 0.5) {
+		vec3 refl_f = reflect(-view_w, wave_n);
+		refl_f.y = abs(refl_f.y);
+		sky_refl = eval_andor_sky_far(refl_f, ld, u_wave_time, mirror_zenith_col, mirror_cloud_dark, mirror_cloud_break, haze_col, mirror_sky_contrast);
+	} else {
+		sky_refl = mix(deep_col * 1.48, haze_col * 0.68, 0.50);
+	}
+	float slope_lit = is_storm > 0.5 ? (0.48 + 0.64 * clamp(dot(wave_n, ld) * 0.5 + 0.5, 0.0, 1.0)) : (0.76 + 0.26 * clamp(dot(wave_n, ld), 0.0, 1.0));
 	base *= slope_lit;
-	base = mix(base, sky_refl, fres * fres_w * (1.0 - crest_foam * 0.55));
+	base = mix(base, sky_refl, clamp((is_mirror_lake > 0.5 ? 0.18 : 0.0) + fres * fres_w, 0.0, 0.94) * (1.0 - crest_foam * 0.55));
 	base += sun_tint * (spec + spec_broad);
 	if (is_storm > 0.5 && lightning_boost > 0.01) {
 		float lt_sheen = pow(max(dot(wave_n, half_v), 0.0), 10.0) * 0.42 * exp(-cam_dist * 0.00045);
@@ -534,11 +1089,11 @@ void fragment() {
 
 	float horiz_blend = smoothstep(900.0, 3200.0, cam_dist);
 	float near_mist = (1.0 - exp(-cam_dist * 0.00024)) * 0.42;
-	float exp_fog = is_storm > 0.5 ? clamp(mix(near_mist, 1.0, horiz_blend), 0.0, 1.0) : (smoothstep(2400.0, 11800.0, cam_dist) * 0.72);
+	float exp_fog = is_storm > 0.5 ? clamp(mix(near_mist, 1.0, horiz_blend), 0.0, 1.0) : (is_mirror_lake > 0.5 ? smoothstep(3000.0, 11800.0, cam_dist) : (smoothstep(2400.0, 11800.0, cam_dist) * 0.72));
 	float sun_mie = is_storm > 0.5 ? pow(max(dot(-view_w, ld), 0.0), 3.6) * 0.065 * (1.0 - horiz_blend * 0.75) : 0.0;
 	vec3 fog_c = is_storm > 0.5
 		? (mix(deep_col * 1.25, haze_col * 0.62, 0.68) * (1.0 + lightning_boost * 0.16) + sun_tint * sun_mie)
-		: mix(deep_col * 1.38, haze_col * 0.48, 0.46);
+		: (is_mirror_lake > 0.5 ? haze_col : mix(deep_col * 1.38, haze_col * 0.48, 0.46));
 	vec3 ocean_out = mix(base, fog_c, clamp(exp_fog, 0.0, 1.0));
 	// Seamless high-altitude cloud-deck mist dissolve (zero impact on surface <= 460m; eliminates hard ocean edge!)
 	float alt_cloud_k = smoothstep(460.0, 880.0, CAMERA_POSITION_WORLD.y);
@@ -546,7 +1101,7 @@ void fragment() {
 		float far_diss = smoothstep(1400.0, 4800.0, cam_dist);
 		float edge_rim = smoothstep(3200.0, 5600.0, cam_dist);
 		float veil_k = clamp(max(max(alt_cloud_k * (0.28 + 0.72 * far_diss), edge_rim * smoothstep(460.0, 620.0, CAMERA_POSITION_WORLD.y) * 0.96), smoothstep(785.0, 950.0, CAMERA_POSITION_WORLD.y) * 0.97), 0.0, 0.985);
-		vec3 deck_c = mix(haze_col * 1.04, vec3(0.86, 0.93, 0.97), is_storm > 0.5 ? 0.22 : 0.54);
+		vec3 deck_c = mix(haze_col * 1.04, vec3(0.86, 0.93, 0.97), is_storm > 0.5 ? 0.22 : (is_mirror_lake > 0.5 ? 0.16 : 0.54));
 		ocean_out = mix(ocean_out, deck_c, veil_k);
 	}
 	ALBEDO = ocean_out;
@@ -640,6 +1195,223 @@ void fragment() {
 }
 """
 
+const BOLT_SPLASH_PLUME_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, fog_disabled;
+
+uniform float u_age = 0.0;
+uniform float u_height = 12.0;
+uniform float u_seed = 0.0;
+uniform float u_strength = 1.0;
+uniform vec3 u_bolt_col : source_color = vec3(0.25, 1.0, 0.35);
+uniform vec3 u_sun_dir = vec3(-0.36, 0.32, -0.88);
+
+varying float v_h;
+varying vec2 v_uv;
+varying float v_ndv;
+varying float v_shell;
+varying float v_sun_lit;
+varying float v_backlit;
+
+float bp_hash(vec2 p) {
+	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+	p3 += dot(p3, p3.yzx + 33.33);
+	return fract((p3.x + p3.y) * p3.z);
+}
+
+float bp_noise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(bp_hash(i), bp_hash(i + vec2(1.0, 0.0)), f.x),
+	           mix(bp_hash(i + vec2(0.0, 1.0)), bp_hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+
+void vertex() {
+	float age = clamp(u_age, 0.0, 1.0);
+	float h01 = clamp(UV.y, 0.0, 1.0);
+	float is_inner = COLOR.r;
+	float ang = UV.x * 6.2831853;
+	// Fast ballistic upward launch peaking at age ~0.28, followed by real gravity collapse & outward fan!
+	float rise = sin(pow(clamp(age * 1.18, 0.0, 1.0), 0.72) * 3.14159265);
+	float crown_expand = smoothstep(0.08, 0.96, age);
+	float flute_w = mix(0.18, 1.0, smoothstep(0.0, 0.42, h01));
+	float flute = 1.0 + flute_w * (0.34 * sin(ang * 5.0 + u_seed * 3.1 + h01 * 4.5) + 0.24 * cos(ang * 9.0 - u_seed * 2.3 + h01 * 3.2));
+	float r_scale = (is_inner > 0.5)
+		? (mix(0.95, 1.38, crown_expand * h01) * flute)
+		: (mix(1.0, 1.85, crown_expand * pow(h01, 0.85)) * flute);
+	VERTEX.x *= r_scale;
+	VERTEX.z *= r_scale;
+	float shell_h = (is_inner > 0.5 ? 1.0 : 0.62) * u_height;
+	float y_raw = VERTEX.y * max(0.08, rise) * shell_h * (0.82 + 0.24 * sin(ang * 3.0 + u_seed * 1.9));
+	// Gravity droop pulls upper water droplets & outer collar downward after peak
+	float grav_drop = max(0.0, age - 0.22) * max(0.0, age - 0.22) * shell_h * (is_inner > 0.5 ? 0.52 : 0.82) * h01;
+	VERTEX.y = max(0.0, y_raw - grav_drop);
+	v_h = h01;
+	v_uv = UV;
+	v_shell = is_inner;
+	vec3 n_w = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	vec3 pos_w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	vec3 vw = normalize(MAIN_CAM_INV_VIEW_MATRIX[3].xyz - pos_w);
+	vec3 ld = normalize(u_sun_dir);
+	v_ndv = abs(dot(n_w, vw));
+	v_sun_lit = clamp(dot(n_w, ld) * 0.55 + 0.45, 0.0, 1.0);
+	v_backlit = pow(clamp(dot(-vw, ld), 0.0, 1.0), 2.4);
+}
+
+void fragment() {
+	float age = clamp(u_age, 0.0, 1.0);
+	float h01 = v_h;
+	// Upward ballistic jet streaks early, reversing into falling water filaments after apex
+	float flow_v = mix(-age * 7.2, age * 4.4, smoothstep(0.24, 0.72, age));
+	float n1 = bp_noise(vec2(v_uv.x * 18.0 + u_seed, h01 * 7.5 + flow_v));
+	float n2 = bp_noise(vec2(v_uv.x * 38.0 - u_seed * 1.7, h01 * 16.0 + flow_v * 1.45));
+	float n3 = bp_noise(vec2(v_uv.x * 9.0 + u_seed * 0.5, h01 * 3.0 + flow_v * 0.55));
+	float streak = n1 * 0.48 + n2 * 0.34 + n3 * 0.18;
+
+	// Upper-45% vertical filament & droplet alpha breakup kills any rigid cone silhouette!
+	float upper_zone = smoothstep(0.45, 0.96, h01);
+	float fil_n = bp_noise(vec2(v_uv.x * 26.0 + u_seed * 2.7, h01 * 5.2 + flow_v * 0.8));
+	float drop_n = bp_noise(vec2(v_uv.x * 52.0 - u_seed * 3.1, h01 * 28.0 + flow_v * 1.6));
+	float breakup = mix(1.0, smoothstep(0.32, 0.82, fil_n * 0.62 + drop_n * 0.38), upper_zone);
+	float top_fade = (1.0 - smoothstep(0.38, 0.98, h01 + (0.54 - streak) * 0.52)) * breakup;
+	float base_fade = smoothstep(0.0, 0.14, h01 + (streak - 0.42) * 0.10);
+	float life_fade = smoothstep(0.0, 0.05, age) * (1.0 - smoothstep(0.56, 1.0, age));
+	float core_w = (0.24 + 0.76 * pow(clamp(v_ndv, 0.0, 1.0), 0.88));
+	float shell_w = v_shell > 0.5 ? 0.86 : 0.72;
+	float alpha = top_fade * base_fade * life_fade * core_w * shell_w * smoothstep(0.24, 0.86, streak + (1.0 - h01) * 0.24) * clamp(u_strength, 0.45, 1.45);
+	if (alpha < 0.012) {
+		discard;
+	}
+	// Directional cold sky/sun shading: wet slate core + bright backlit silver-white spray rim!
+	vec3 wet_slate = vec3(0.28, 0.35, 0.43);
+	vec3 spray_bright = vec3(0.84, 0.90, 0.95);
+	float lit_k = clamp(0.24 + v_sun_lit * 0.44 + v_backlit * 0.34 + streak * 0.28 + h01 * 0.16, 0.0, 1.0);
+	vec3 col = mix(wet_slate, spray_bright, lit_k);
+	// Brief laser steam-core flash strictly at lower churning base
+	float flash_k = exp(-age * 11.5) * (1.0 - smoothstep(0.0, 0.34, h01)) * clamp(u_strength, 0.4, 1.4);
+	col += u_bolt_col * flash_k * 0.95;
+	ALBEDO = col;
+	ALPHA = clamp(alpha, 0.0, 0.80);
+}
+"""
+
+const CRASH_GEYSER_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, fog_disabled;
+
+uniform float u_age = 0.0;
+uniform float u_height = 38.0;
+uniform float u_scale = 1.0;
+uniform float u_seed = 0.0;
+uniform vec2 u_lean_xz = vec2(0.0, 0.0);
+uniform vec3 u_sun_dir = vec3(-0.36, 0.32, -0.88);
+uniform float u_is_crown = 0.0;
+
+varying float v_h;
+varying vec2 v_uv;
+varying float v_ndv;
+varying float v_tier;
+varying float v_sun_lit;
+varying float v_backlit;
+
+float cg_hash(vec2 p) {
+	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+	p3 += dot(p3, p3.yzx + 33.33);
+	return fract((p3.x + p3.y) * p3.z);
+}
+
+float cg_noise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(cg_hash(i), cg_hash(i + vec2(1.0, 0.0)), f.x),
+	           mix(cg_hash(i + vec2(0.0, 1.0)), cg_hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+
+void vertex() {
+	float age = clamp(u_age, 0.0, 1.0);
+	float h01 = clamp(UV.y, 0.0, 1.0);
+	float tier = COLOR.r;
+	float ang = UV.x * 6.2831853;
+	float flute = 1.0 + mix(0.18, 0.95, smoothstep(0.0, 0.4, h01)) * (
+		0.32 * sin(ang * 5.0 + u_seed * 2.9 + h01 * 4.2) +
+		0.24 * cos(ang * 8.0 - u_seed * 1.7 + h01 * 5.1) +
+		0.14 * sin(ang * 13.0 + u_seed * 4.3)
+	);
+	if (u_is_crown > 0.5) {
+		float c_age = clamp(age * 2.6, 0.0, 1.0);
+		float c_rise = sin(pow(c_age, 0.62) * 3.14159265);
+		float crown_flute = 1.0 + mix(0.08, 0.42, smoothstep(0.0, 0.45, h01)) * (
+			0.14 * sin(ang * 5.0 + u_seed * 2.9 + h01 * 3.2) +
+			0.10 * cos(ang * 9.0 - u_seed * 1.7 + h01 * 4.1)
+		);
+		float r_exp = (1.0 + c_age * 1.95 * pow(h01, 0.78)) * u_scale * crown_flute;
+		VERTEX.x *= r_exp;
+		VERTEX.z *= r_exp;
+		float ch = u_height * 0.36;
+		VERTEX.y = max(0.0, VERTEX.y * max(0.05, c_rise) * ch - c_age * c_age * ch * 0.45 * h01);
+		VERTEX.xz += u_lean_xz * h01 * (0.35 + c_age * 0.85) * 8.5 * u_scale;
+	} else {
+		// Multi-jet towering ballistic water column: rockets up to peak at age ~0.26 then collapses heavily under gravity!
+		float launch = smoothstep(0.0, 0.22, age);
+		float collapse = smoothstep(0.32, 1.0, age);
+		float h_env = launch * (1.0 - collapse * 0.76);
+		float tier_h = mix(0.54, 1.0, tier) * u_height;
+		float spread = (1.0 + smoothstep(0.12, 0.95, age) * mix(1.45, 0.72, tier) * pow(h01, 0.85)) * u_scale * flute;
+		VERTEX.x *= spread;
+		VERTEX.z *= spread;
+		float y_raw = VERTEX.y * max(0.06, h_env) * tier_h * (0.84 + 0.22 * sin(ang * 3.0 + u_seed * 2.3));
+		float grav = max(0.0, age - 0.24) * max(0.0, age - 0.24) * tier_h * mix(0.88, 0.48, tier) * h01;
+		VERTEX.y = max(0.0, y_raw - grav);
+		// Lean physically along aircraft impact velocity XZ!
+		VERTEX.xz += u_lean_xz * pow(h01, 1.15) * (0.45 + age * 1.15) * (u_height * 0.32);
+	}
+	v_h = h01;
+	v_uv = UV;
+	v_tier = tier;
+	vec3 n_w = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	vec3 pos_w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	vec3 vw = normalize(MAIN_CAM_INV_VIEW_MATRIX[3].xyz - pos_w);
+	vec3 ld = normalize(u_sun_dir);
+	v_ndv = abs(dot(n_w, vw));
+	v_sun_lit = clamp(dot(n_w, ld) * 0.55 + 0.45, 0.0, 1.0);
+	v_backlit = pow(clamp(dot(-vw, ld), 0.0, 1.0), 2.2);
+}
+
+void fragment() {
+	float age = clamp(u_age, 0.0, 1.0);
+	float h01 = v_h;
+	float flow = mix(-age * 9.5, age * 7.2, smoothstep(0.22, 0.55, age));
+	float n1 = cg_noise(vec2(v_uv.x * 20.0 + u_seed, h01 * 8.0 + flow));
+	float n2 = cg_noise(vec2(v_uv.x * 44.0 - u_seed * 1.9, h01 * 18.0 + flow * 1.4));
+	float n3 = cg_noise(vec2(v_uv.x * 10.0 + u_seed * 0.7, h01 * 3.5 + flow * 0.6));
+	float streak = n1 * 0.46 + n2 * 0.34 + n3 * 0.20;
+
+	// Upper-50% ragged vertical ballistic water-filament & droplet breakup
+	float upper_z = smoothstep(0.42, 0.96, h01);
+	float fil = cg_noise(vec2(v_uv.x * 28.0 + u_seed * 3.1, h01 * 6.0 + flow * 0.9));
+	float drp = cg_noise(vec2(v_uv.x * 58.0 - u_seed * 2.4, h01 * 32.0 + flow * 1.7));
+	float brk = mix(1.0, smoothstep(0.28, 0.80, fil * 0.60 + drp * 0.40), upper_z);
+
+	float top_fade = (1.0 - smoothstep(0.36, 0.98, h01 + (0.55 - streak) * 0.52)) * brk;
+	float base_fade = smoothstep(0.0, 0.12, h01 + (streak - 0.42) * 0.10);
+	float life_fade = (u_is_crown > 0.5)
+		? (smoothstep(0.0, 0.04, age) * (1.0 - smoothstep(0.24, 0.46, age)))
+		: (smoothstep(0.0, 0.04, age) * (1.0 - smoothstep(0.58, 1.0, age)));
+	float core_w = 0.34 + 0.66 * pow(clamp(v_ndv, 0.0, 1.0), 0.72);
+	float alpha = top_fade * base_fade * life_fade * core_w * smoothstep(0.16, 0.80, streak + (1.0 - h01) * 0.32) * 0.94;
+	if (alpha < 0.012) {
+		discard;
+	}
+	vec3 wet_core = vec3(0.32, 0.39, 0.46);
+	vec3 silver_spray = vec3(0.90, 0.94, 0.98);
+	float lit = clamp(0.28 + v_sun_lit * 0.44 + v_backlit * 0.34 + streak * 0.28 + h01 * 0.16, 0.0, 1.0);
+	ALBEDO = mix(wet_core, silver_spray, lit);
+	ALPHA = clamp(alpha, 0.0, 0.92);
+}
+"""
+
 const LIGHTNING_BOLT_SHADER := """
 shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, cull_disabled, fog_disabled;
@@ -726,12 +1498,31 @@ var _near_mat: ShaderMaterial = null
 var _far_mat: ShaderMaterial = null
 var _ocean_mode: String = "kamino"
 var _is_storm: bool = true
+var _is_mirror_lake: bool = false
 var _ocean_y: float = 0.0
 var _ocean_active: bool = false
 var _wake_points: Array[Vector4] = []
+var _wake_dirs: Array[Vector4] = []
 var _wake_write_idx: int = 0
 var _wake_spawn_cd: float = 0.0
 var _last_wake_pos: Vector3 = Vector3(1e9, 1e9, 1e9)
+var _bolt_ripples: Array[Vector4] = []
+var _bolt_ripple_cols: Array[Vector4] = []
+var _bolt_ripple_idx: int = 0
+var _bolt_plume_mesh: ArrayMesh = null
+var _bolt_plume_shader: Shader = null
+var _bolt_plumes: Array[Dictionary] = []
+var _crash_ripples: Array[Vector4] = []
+var _crash_ripple_meta: Array[Vector4] = []
+var _crash_geyser_idx: int = 0
+var _crash_column_mesh: ArrayMesh = null
+var _crash_crown_mesh: ArrayMesh = null
+var _crash_geyser_shader: Shader = null
+var _crash_geysers: Array[Dictionary] = []
+var _pier_yaws: Array[float] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+var _spot_pools: Array[Vector4] = []
+var _spot_cols: Array[Vector4] = []
+var _ocean_sun_dir: Vector3 = Vector3(-0.36, 0.32, -0.88).normalized()
 var _spray_cd: float = 0.0
 var _spindrift_cd: float = 0.0
 var _splash_sfx_cd: float = 0.0
@@ -879,11 +1670,43 @@ func _ready() -> void:
 
 func _init_wake_buffer() -> void:
 	_wake_points.clear()
+	_wake_dirs.clear()
 	for _i in range(MAX_WAKE_POINTS):
 		_wake_points.append(Vector4(0.0, 0.0, 0.0, 0.0))
+		_wake_dirs.append(Vector4(0.0, -1.0, 0.0, 0.0))
+	_bolt_ripples.clear()
+	_bolt_ripple_cols.clear()
+	for _j in range(MAX_BOLT_RIPPLES):
+		_bolt_ripples.append(Vector4(0.0, 0.0, 0.0, 0.0))
+		_bolt_ripple_cols.append(Vector4(0.25, 1.0, 0.35, 0.0))
+	_bolt_ripple_idx = 0
+	_crash_ripples.clear()
+	_crash_ripple_meta.clear()
+	for _c in range(MAX_CRASH_GEYSERS):
+		_crash_ripples.append(Vector4(0.0, 0.0, 0.0, 0.0))
+		_crash_ripple_meta.append(Vector4(1.0, 0.0, 0.0, 0.0))
+	_crash_geyser_idx = 0
+	_spot_pools.clear()
+	_spot_cols.clear()
+	for _s in range(6):
+		_spot_pools.append(Vector4(0.0, 0.0, 10.0, 0.0))
+		_spot_cols.append(Vector4(0.85, 0.92, 1.0, 0.0))
+	for pl in _bolt_plumes:
+		pl["active"] = false
+		var mi: Node3D = pl.get("node", null) as Node3D
+		if mi != null and is_instance_valid(mi):
+			mi.visible = false
+	for cg in _crash_geysers:
+		cg["active"] = false
+		var cn: Node3D = cg.get("col_node", null) as Node3D
+		if cn != null and is_instance_valid(cn):
+			cn.visible = false
+		var wn: Node3D = cg.get("crown_node", null) as Node3D
+		if wn != null and is_instance_valid(wn):
+			wn.visible = false
 
-static func _eval_gerstner_disp(x0: float, z0: float, t: float, is_storm: bool) -> Vector3:
-	var waves: Array = KAMINO_WAVES if is_storm else SCARIF_WAVES
+static func _eval_gerstner_disp(x0: float, z0: float, t: float, is_storm: bool, is_mirror_lake: bool = false) -> Vector3:
+	var waves: Array = KAMINO_WAVES if is_storm else (NARKINA_WAVES if is_mirror_lake else SCARIF_WAVES)
 	var dx: float = 0.0
 	var dy: float = 0.0
 	var dz: float = 0.0
@@ -904,15 +1727,642 @@ static func _eval_gerstner_disp(x0: float, z0: float, t: float, is_storm: bool) 
 		dy += amp * sin(theta)
 	return Vector3(dx, dy, dz)
 
-static func sample_wave_height(wx: float, wz: float, t: float, is_storm: bool) -> float:
+static func sample_wave_height(wx: float, wz: float, t: float, is_storm: bool, is_mirror_lake: bool = false) -> float:
 	# Fixed-point inversion recovers undisplaced grid (x0, z0) matching GPU Gerstner vertices.
 	var x0: float = wx
 	var z0: float = wz
 	for _iter in range(5):
-		var d: Vector3 = _eval_gerstner_disp(x0, z0, t, is_storm)
+		var d: Vector3 = _eval_gerstner_disp(x0, z0, t, is_storm, is_mirror_lake)
 		x0 = wx - d.x
 		z0 = wz - d.z
-	return _eval_gerstner_disp(x0, z0, t, is_storm).y
+	return _eval_gerstner_disp(x0, z0, t, is_storm, is_mirror_lake).y
+
+func set_pier_zones(zones: Array, yaws: Array = []) -> void:
+	if _near_mat == null:
+		return
+	var packed: Array[Vector4] = []
+	var packed_yaws: Array[float] = []
+	for i in range(6):
+		if i < zones.size() and zones[i] is Vector4:
+			packed.append(zones[i] as Vector4)
+		else:
+			packed.append(Vector4(0.0, 0.0, 1.0, 0.0))
+		if i < yaws.size():
+			packed_yaws.append(float(yaws[i]))
+		else:
+			packed_yaws.append(0.0)
+	_pier_yaws = packed_yaws
+	_near_mat.set_shader_parameter("pier_zones", packed)
+	_near_mat.set_shader_parameter("pier_yaws", packed_yaws)
+
+func set_searchlight_pools(pools: Array, cols: Array) -> void:
+	if _near_mat == null:
+		return
+	var p_arr: Array[Vector4] = []
+	var c_arr: Array[Vector4] = []
+	var any_on: float = 0.0
+	for i in range(6):
+		if i < pools.size() and pools[i] is Vector4:
+			var pv: Vector4 = pools[i] as Vector4
+			p_arr.append(pv)
+			if pv.w > 0.01:
+				any_on = 1.0
+		else:
+			p_arr.append(Vector4(0.0, 0.0, 10.0, 0.0))
+		if i < cols.size() and cols[i] is Vector4:
+			c_arr.append(cols[i] as Vector4)
+		elif i < cols.size() and cols[i] is Color:
+			var cc: Color = cols[i] as Color
+			c_arr.append(Vector4(cc.r, cc.g, cc.b, cc.a))
+		else:
+			c_arr.append(Vector4(0.84, 0.92, 1.0, 0.0))
+	_spot_pools = p_arr
+	_spot_cols = c_arr
+	_near_mat.set_shader_parameter("has_spot_pools", any_on)
+	_near_mat.set_shader_parameter("spot_pools", p_arr)
+	_near_mat.set_shader_parameter("spot_cols", c_arr)
+
+func set_mirror_sky_palette(zenith_col: Color, cloud_dark_col: Color, cloud_break_col: Color, horizon_col: Color, contrast: float = 1.32) -> void:
+	if _near_mat != null:
+		_near_mat.set_shader_parameter("mirror_zenith_col", zenith_col)
+		_near_mat.set_shader_parameter("mirror_cloud_dark", cloud_dark_col)
+		_near_mat.set_shader_parameter("mirror_cloud_break", cloud_break_col)
+		_near_mat.set_shader_parameter("haze_col", horizon_col)
+		_near_mat.set_shader_parameter("mirror_sky_contrast", clampf(contrast, 0.6, 2.2))
+	if _far_mat != null:
+		_far_mat.set_shader_parameter("mirror_zenith_col", zenith_col)
+		_far_mat.set_shader_parameter("mirror_cloud_dark", cloud_dark_col)
+		_far_mat.set_shader_parameter("mirror_cloud_break", cloud_break_col)
+		_far_mat.set_shader_parameter("haze_col", horizon_col)
+		_far_mat.set_shader_parameter("mirror_sky_contrast", clampf(contrast, 0.6, 2.2))
+
+func add_external_wake_point(world_pos: Vector3, strength: float = 0.85, fwd_dir: Vector3 = Vector3.ZERO, spread: float = 1.0) -> void:
+	if not _ocean_active:
+		return
+	var f_xz := Vector2(fwd_dir.x, fwd_dir.z)
+	var has_dir: bool = f_xz.length_squared() > 0.001
+	var dir_v := Vector4(0.0, -1.0, 0.0, 0.0)
+	if has_dir:
+		f_xz = f_xz.normalized()
+		dir_v = Vector4(f_xz.x, f_xz.y, clampf(spread, 0.45, 2.2), clampf(strength, 0.15, 1.0))
+	_push_wake_point(world_pos.x, _ocean_y, world_pos.z, clampf(strength, 0.1, 1.0), dir_v)
+
+func add_external_wake_spray(world_pos: Vector3, fwd_dir: Vector3, strength: float = 0.85) -> void:
+	if not _ocean_active:
+		return
+	var wy: float = _ocean_y + sample_wave_height(world_pos.x, world_pos.z, sim_time, _is_storm, _is_mirror_lake)
+	var fwd_xz := Vector3(fwd_dir.x, 0.0, fwd_dir.z)
+	if fwd_xz.length_squared() < 0.001:
+		fwd_xz = Vector3.FORWARD
+	else:
+		fwd_xz = fwd_xz.normalized()
+	var right_xz := fwd_xz.cross(Vector3.UP).normalized()
+	var s_k: float = clampf(strength, 0.25, 1.25)
+	var mist_c := Color(0.90, 0.95, 1.0, 0.92)
+	for side in [-1.0, 1.0]:
+		var side_f: float = float(side)
+		var p_pos: Vector3 = Vector3(world_pos.x, wy + 0.8, world_pos.z) + right_xz * (side_f * 3.8)
+		var p_vel: Vector3 = -fwd_xz * _rng.randf_range(10.0, 22.0) + right_xz * (side_f * _rng.randf_range(7.0, 16.0)) + Vector3.UP * _rng.randf_range(5.5, 13.5) * s_k
+		_spawn_spray_particle(
+			p_pos,
+			p_vel,
+			_rng.randf_range(2.2, 3.8) * s_k,
+			_rng.randf_range(6.5, 12.0) * s_k,
+			_rng.randf_range(0.65, 1.15),
+			_rng.randf_range(0.36, 0.56) * s_k,
+			mist_c,
+			_rng.randf_range(0.0, TAU),
+			_rng.randf_range(-1.1, 1.1),
+			_rng.randf_range(0.0, 99.0),
+			0.0,
+			0.75
+		)
+
+func _build_bolt_plume_mesh() -> ArrayMesh:
+	# 2-shell 24x14 concave-flared outer splash collar (COLOR.r=0) + inner rising ballistic water spire (COLOR.r=1)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rad_segs: int = 24
+	var h_segs: int = 14
+	for shell_i in range(2):
+		var is_inner: bool = (shell_i == 1)
+		var c_tag := Color(1.0 if is_inner else 0.0, 1.0, 1.0, 1.0)
+		for hi in range(h_segs):
+			var v0: float = float(hi) / float(h_segs)
+			var v1: float = float(hi + 1) / float(h_segs)
+			var r0: float
+			var r1: float
+			if is_inner:
+				# Inner ballistic water spire: dense base widening softly in upper turbulent plume (NO origami cone tip!)
+				r0 = lerpf(1.55, 0.68, pow(v0, 0.72)) + sin(v0 * PI) * 0.42
+				r1 = lerpf(1.55, 0.68, pow(v1, 0.72)) + sin(v1 * PI) * 0.42
+			else:
+				# Outer concave-flared splash bowl collar fanning outward as water erupts
+				r0 = 1.65 + 2.85 * pow(v0, 1.48)
+				r1 = 1.65 + 2.85 * pow(v1, 1.48)
+			for si in range(rad_segs):
+				var u0: float = float(si) / float(rad_segs)
+				var u1: float = float(si + 1) / float(rad_segs)
+				var a0: float = u0 * TAU
+				var a1: float = u1 * TAU
+				var ny: float = 0.14 if is_inner else -0.22
+				var n0 := Vector3(cos(a0), ny, sin(a0)).normalized()
+				var n1 := Vector3(cos(a1), ny, sin(a1)).normalized()
+				var p00 := Vector3(cos(a0) * r0, v0, sin(a0) * r0)
+				var p10 := Vector3(cos(a1) * r0, v0, sin(a1) * r0)
+				var p01 := Vector3(cos(a0) * r1, v1, sin(a0) * r1)
+				var p11 := Vector3(cos(a1) * r1, v1, sin(a1) * r1)
+				st.set_color(c_tag); st.set_normal(n0); st.set_uv(Vector2(u0, v0)); st.add_vertex(p00)
+				st.set_color(c_tag); st.set_normal(n1); st.set_uv(Vector2(u1, v0)); st.add_vertex(p10)
+				st.set_color(c_tag); st.set_normal(n1); st.set_uv(Vector2(u1, v1)); st.add_vertex(p11)
+				st.set_color(c_tag); st.set_normal(n0); st.set_uv(Vector2(u0, v0)); st.add_vertex(p00)
+				st.set_color(c_tag); st.set_normal(n1); st.set_uv(Vector2(u1, v1)); st.add_vertex(p11)
+				st.set_color(c_tag); st.set_normal(n0); st.set_uv(Vector2(u0, v1)); st.add_vertex(p01)
+	return st.commit()
+
+func _build_crash_column_mesh() -> ArrayMesh:
+	# 3 nested multi-jet ballistic water column shells (28x16 segs) for towering aircraft crash geysers!
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rad_segs: int = 28
+	var h_segs: int = 16
+	var tiers: Array = [
+		[1.0, 3.6, 1.35, 1.15],
+		[0.5, 5.4, 2.75, 1.85],
+		[0.0, 6.8, 10.6, 0.85],
+	]
+	for tspec in tiers:
+		var t_tag: float = float(tspec[0])
+		var rb: float = float(tspec[1])
+		var rt: float = float(tspec[2])
+		var bulge: float = float(tspec[3])
+		var c_tag := Color(t_tag, 1.0, 1.0, 1.0)
+		for hi in range(h_segs):
+			var v0: float = float(hi) / float(h_segs)
+			var v1: float = float(hi + 1) / float(h_segs)
+			var r0: float = lerpf(rb, rt, pow(v0, 1.25 if t_tag < 0.25 else 0.72)) + sin(v0 * PI) * bulge
+			var r1: float = lerpf(rb, rt, pow(v1, 1.25 if t_tag < 0.25 else 0.72)) + sin(v1 * PI) * bulge
+			for si in range(rad_segs):
+				var u0: float = float(si) / float(rad_segs)
+				var u1: float = float(si + 1) / float(rad_segs)
+				var a0: float = u0 * TAU
+				var a1: float = u1 * TAU
+				var ny: float = -0.18 if t_tag < 0.25 else 0.16
+				var n0 := Vector3(cos(a0), ny, sin(a0)).normalized()
+				var n1 := Vector3(cos(a1), ny, sin(a1)).normalized()
+				var p00 := Vector3(cos(a0) * r0, v0, sin(a0) * r0)
+				var p10 := Vector3(cos(a1) * r0, v0, sin(a1) * r0)
+				var p01 := Vector3(cos(a0) * r1, v1, sin(a0) * r1)
+				var p11 := Vector3(cos(a1) * r1, v1, sin(a1) * r1)
+				st.set_color(c_tag); st.set_normal(n0); st.set_uv(Vector2(u0, v0)); st.add_vertex(p00)
+				st.set_color(c_tag); st.set_normal(n1); st.set_uv(Vector2(u1, v0)); st.add_vertex(p10)
+				st.set_color(c_tag); st.set_normal(n1); st.set_uv(Vector2(u1, v1)); st.add_vertex(p11)
+				st.set_color(c_tag); st.set_normal(n0); st.set_uv(Vector2(u0, v0)); st.add_vertex(p00)
+				st.set_color(c_tag); st.set_normal(n1); st.set_uv(Vector2(u1, v1)); st.add_vertex(p11)
+				st.set_color(c_tag); st.set_normal(n0); st.set_uv(Vector2(u0, v1)); st.add_vertex(p01)
+	return st.commit()
+
+func _build_crash_crown_mesh() -> ArrayMesh:
+	# Wide outward-curling toroidal spray crown erupting at aircraft splashdown (24x10 segs)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rad_segs: int = 24
+	var h_segs: int = 10
+	var c_tag := Color(0.0, 1.0, 1.0, 1.0)
+	for hi in range(h_segs):
+		var v0: float = float(hi) / float(h_segs)
+		var v1: float = float(hi + 1) / float(h_segs)
+		var r0: float = 4.6 + 11.8 * pow(v0, 1.12)
+		var r1: float = 4.6 + 11.8 * pow(v1, 1.12)
+		var y0: float = sin(v0 * PI * 0.84)
+		var y1: float = sin(v1 * PI * 0.84)
+		for si in range(rad_segs):
+			var u0: float = float(si) / float(rad_segs)
+			var u1: float = float(si + 1) / float(rad_segs)
+			var a0: float = u0 * TAU
+			var a1: float = u1 * TAU
+			var n0 := Vector3(cos(a0), 0.35, sin(a0)).normalized()
+			var n1 := Vector3(cos(a1), 0.35, sin(a1)).normalized()
+			var p00 := Vector3(cos(a0) * r0, y0, sin(a0) * r0)
+			var p10 := Vector3(cos(a1) * r0, y0, sin(a1) * r0)
+			var p01 := Vector3(cos(a0) * r1, y1, sin(a0) * r1)
+			var p11 := Vector3(cos(a1) * r1, y1, sin(a1) * r1)
+			st.set_color(c_tag); st.set_normal(n0); st.set_uv(Vector2(u0, v0)); st.add_vertex(p00)
+			st.set_color(c_tag); st.set_normal(n1); st.set_uv(Vector2(u1, v0)); st.add_vertex(p10)
+			st.set_color(c_tag); st.set_normal(n1); st.set_uv(Vector2(u1, v1)); st.add_vertex(p11)
+			st.set_color(c_tag); st.set_normal(n0); st.set_uv(Vector2(u0, v0)); st.add_vertex(p00)
+			st.set_color(c_tag); st.set_normal(n1); st.set_uv(Vector2(u1, v1)); st.add_vertex(p11)
+			st.set_color(c_tag); st.set_normal(n0); st.set_uv(Vector2(u0, v1)); st.add_vertex(p01)
+	return st.commit()
+
+func _setup_bolt_plume_pool(parent: Node3D) -> void:
+	_bolt_plumes.clear()
+	if _bolt_plume_mesh == null:
+		_bolt_plume_mesh = _build_bolt_plume_mesh()
+	if _bolt_plume_shader == null:
+		_bolt_plume_shader = Shader.new()
+		_bolt_plume_shader.code = BOLT_SPLASH_PLUME_SHADER
+	var pool_root := Node3D.new()
+	pool_root.name = "BoltWaterPlumePool"
+	parent.add_child(pool_root)
+	for i in range(MAX_BOLT_RIPPLES):
+		var mat := ShaderMaterial.new()
+		mat.shader = _bolt_plume_shader
+		mat.set_shader_parameter("u_age", 1.0)
+		mat.set_shader_parameter("u_height", 12.0)
+		mat.set_shader_parameter("u_seed", float(i) * 2.13 + 0.7)
+		mat.set_shader_parameter("u_strength", 1.0)
+		mat.set_shader_parameter("u_bolt_col", Color(0.25, 1.0, 0.35))
+		mat.set_shader_parameter("u_sun_dir", _ocean_sun_dir)
+		var mi := MeshInstance3D.new()
+		mi.name = "BoltPlume_%d" % i
+		mi.mesh = _bolt_plume_mesh
+		mi.material_override = mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.extra_cull_margin = 48.0
+		mi.visible = false
+		pool_root.add_child(mi)
+		_bolt_plumes.append({
+			"node": mi,
+			"mat": mat,
+			"active": false,
+			"age": 0.0,
+			"dur": BOLT_PLUME_DURATION,
+			"height": 12.0,
+			"strength": 1.0,
+		})
+
+func _setup_crash_geyser_pool(parent: Node3D) -> void:
+	_crash_geysers.clear()
+	if _crash_column_mesh == null:
+		_crash_column_mesh = _build_crash_column_mesh()
+	if _crash_crown_mesh == null:
+		_crash_crown_mesh = _build_crash_crown_mesh()
+	if _crash_geyser_shader == null:
+		_crash_geyser_shader = Shader.new()
+		_crash_geyser_shader.code = CRASH_GEYSER_SHADER
+	var pool_root := Node3D.new()
+	pool_root.name = "CrashWaterGeyserPool"
+	parent.add_child(pool_root)
+	for i in range(MAX_CRASH_GEYSERS):
+		var col_mat := ShaderMaterial.new()
+		col_mat.shader = _crash_geyser_shader
+		col_mat.set_shader_parameter("u_age", 1.0)
+		col_mat.set_shader_parameter("u_height", 38.0)
+		col_mat.set_shader_parameter("u_scale", 1.0)
+		col_mat.set_shader_parameter("u_seed", float(i) * 3.17 + 1.1)
+		col_mat.set_shader_parameter("u_lean_xz", Vector2.ZERO)
+		col_mat.set_shader_parameter("u_sun_dir", _ocean_sun_dir)
+		col_mat.set_shader_parameter("u_is_crown", 0.0)
+		var col_mi := MeshInstance3D.new()
+		col_mi.name = "CrashGeyserColumn_%d" % i
+		col_mi.mesh = _crash_column_mesh
+		col_mi.material_override = col_mat
+		col_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		col_mi.extra_cull_margin = 160.0
+		col_mi.visible = false
+		pool_root.add_child(col_mi)
+
+		var crw_mat := ShaderMaterial.new()
+		crw_mat.shader = _crash_geyser_shader
+		crw_mat.set_shader_parameter("u_age", 1.0)
+		crw_mat.set_shader_parameter("u_height", 38.0)
+		crw_mat.set_shader_parameter("u_scale", 1.0)
+		crw_mat.set_shader_parameter("u_seed", float(i) * 3.17 + 4.7)
+		crw_mat.set_shader_parameter("u_lean_xz", Vector2.ZERO)
+		crw_mat.set_shader_parameter("u_sun_dir", _ocean_sun_dir)
+		crw_mat.set_shader_parameter("u_is_crown", 1.0)
+		var crw_mi := MeshInstance3D.new()
+		crw_mi.name = "CrashGeyserCrown_%d" % i
+		crw_mi.mesh = _crash_crown_mesh
+		crw_mi.material_override = crw_mat
+		crw_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		crw_mi.extra_cull_margin = 160.0
+		crw_mi.visible = false
+		pool_root.add_child(crw_mi)
+
+		_crash_geysers.append({
+			"col_node": col_mi,
+			"col_mat": col_mat,
+			"crown_node": crw_mi,
+			"crown_mat": crw_mat,
+			"active": false,
+			"age": 0.0,
+			"dur": 4.4,
+			"height": 38.0,
+			"scale": 1.0,
+		})
+
+func trigger_aircraft_crash_geyser(world_pos: Vector3, impact_vel: Vector3 = Vector3.ZERO, scale_factor: float = 1.0) -> void:
+	if not _ocean_active:
+		return
+	var sc: float = clampf(scale_factor, 0.72, 2.8)
+	var idx: int = _crash_geyser_idx
+	_crash_geyser_idx = (_crash_geyser_idx + 1) % MAX_CRASH_GEYSERS
+	var wy: float = _ocean_y + sample_wave_height(world_pos.x, world_pos.z, sim_time, _is_storm, _is_mirror_lake)
+	var lean_v := Vector2(impact_vel.x, impact_vel.z)
+	if lean_v.length() > 1.0:
+		lean_v = lean_v.normalized() * clampf(lean_v.length() / 75.0, 0.15, 0.92)
+	else:
+		lean_v = Vector2(0.28, -0.18)
+
+	# Stage 1: Long-life damped tsunami wave ring (5.5s, expanding to 95m) + lingering whitewater crater slick
+	_crash_ripples[idx] = Vector4(world_pos.x, wy, world_pos.z, 0.012)
+	_crash_ripple_meta[idx] = Vector4(sc, lean_v.x, lean_v.y, 1.0)
+
+	# Stage 2: Towering multi-jet ballistic water column (34-42m TIEs, 68-82m Gozantis!) + outward spray crown
+	var base_h: float = _rng.randf_range(34.0, 42.0) * lerpf(1.0, 1.98, clampf((sc - 1.0) / 1.4, 0.0, 1.0))
+	if sc < 1.0:
+		base_h *= sc
+	var dur: float = _rng.randf_range(3.8, 5.2) * lerpf(1.0, 1.15, clampf(sc - 1.0, 0.0, 1.0))
+	if idx < _crash_geysers.size():
+		var cg: Dictionary = _crash_geysers[idx]
+		var col_n: MeshInstance3D = cg["col_node"] as MeshInstance3D
+		var col_m: ShaderMaterial = cg["col_mat"] as ShaderMaterial
+		var crw_n: MeshInstance3D = cg["crown_node"] as MeshInstance3D
+		var crw_m: ShaderMaterial = cg["crown_mat"] as ShaderMaterial
+		var ry: float = _rng.randf_range(0.0, TAU)
+		var gpos := Vector3(world_pos.x, wy - 0.8, world_pos.z)
+		if is_instance_valid(col_n) and col_m != null:
+			col_n.global_position = gpos
+			col_n.rotation.y = ry
+			col_n.visible = true
+			col_m.set_shader_parameter("u_age", 0.02)
+			col_m.set_shader_parameter("u_height", base_h)
+			col_m.set_shader_parameter("u_scale", lerpf(1.0, 1.75, clampf((sc - 1.0) / 1.4, 0.0, 1.0)))
+			col_m.set_shader_parameter("u_lean_xz", lean_v)
+			col_m.set_shader_parameter("u_sun_dir", _ocean_sun_dir)
+		if is_instance_valid(crw_n) and crw_m != null:
+			crw_n.global_position = gpos
+			crw_n.rotation.y = ry + 0.45
+			crw_n.visible = true
+			crw_m.set_shader_parameter("u_age", 0.02)
+			crw_m.set_shader_parameter("u_height", base_h)
+			crw_m.set_shader_parameter("u_scale", lerpf(1.0, 1.85, clampf((sc - 1.0) / 1.4, 0.0, 1.0)))
+			crw_m.set_shader_parameter("u_lean_xz", lean_v)
+			crw_m.set_shader_parameter("u_sun_dir", _ocean_sun_dir)
+		cg["active"] = true
+		cg["age"] = 0.02
+		cg["dur"] = dur
+		cg["height"] = base_h
+		cg["scale"] = sc
+
+	# Stage 3: Falling WaterSprayPool mist curtain & billowing splash droplets
+	var is_mob_c: bool = false
+	var st_n: Node = get_node_or_null("/root/SquadronState") if is_inside_tree() else null
+	if st_n != null and st_n.has_method("is_mobile_mode"):
+		is_mob_c = bool(st_n.call("is_mobile_mode"))
+	var n_mist: int = 12 if is_mob_c else 26
+	var spray_hi := Color(0.86, 0.92, 0.96, 0.95)
+	var spray_lo := Color(0.66, 0.74, 0.82, 0.88)
+	for mi in range(n_mist):
+		var ang: float = (float(mi) / float(n_mist)) * TAU + _rng.randf_range(-0.18, 0.18)
+		var rdir := Vector3(cos(ang), 0.0, sin(ang))
+		var is_col: bool = (mi % 2 == 0)
+		var up_v: float = _rng.randf_range(30.0, 56.0) if is_col else _rng.randf_range(12.0, 28.0)
+		var out_v: float = _rng.randf_range(4.0, 15.0) if is_col else _rng.randf_range(16.0, 36.0)
+		var lean3 := Vector3(lean_v.x, 0.0, lean_v.y) * _rng.randf_range(8.0, 22.0)
+		_spawn_spray_particle(
+			Vector3(world_pos.x, wy + 1.2, world_pos.z) + rdir * _rng.randf_range(1.2, 6.5 * sc),
+			rdir * (out_v * minf(sc, 1.8)) + Vector3.UP * (up_v * minf(sc, 1.85)) + lean3,
+			_rng.randf_range(3.8, 7.2) * minf(sc, 1.8),
+			_rng.randf_range(13.0, 24.0) * minf(sc, 1.85),
+			_rng.randf_range(1.6, 3.1),
+			_rng.randf_range(0.46, 0.70),
+			spray_hi if is_col else spray_lo,
+			_rng.randf_range(0.0, TAU),
+			_rng.randf_range(-1.4, 1.4),
+			_rng.randf_range(0.0, 99.0),
+			0.0,
+			1.15
+		)
+	_push_ocean_uniforms()
+
+func set_crash_geyser_preview(world_pos: Vector3, impact_vel: Vector3 = Vector3(32.0, -40.0, -24.0), scale_factor: float = 1.0, age_frac: float = 0.24) -> void:
+	if not _ocean_active:
+		return
+	var sc: float = clampf(scale_factor, 0.72, 2.8)
+	var af: float = clampf(age_frac, 0.04, 0.88)
+	var idx: int = _crash_geyser_idx
+	_crash_geyser_idx = (_crash_geyser_idx + 1) % MAX_CRASH_GEYSERS
+	var wy: float = _ocean_y + sample_wave_height(world_pos.x, world_pos.z, sim_time, _is_storm, _is_mirror_lake)
+	var lean_v := Vector2(impact_vel.x, impact_vel.z)
+	if lean_v.length() > 1.0:
+		lean_v = lean_v.normalized() * clampf(lean_v.length() / 75.0, 0.15, 0.92)
+	else:
+		lean_v = Vector2(0.32, -0.22)
+	_crash_ripples[idx] = Vector4(world_pos.x, wy, world_pos.z, af * 0.82)
+	_crash_ripple_meta[idx] = Vector4(sc, lean_v.x, lean_v.y, 1.0)
+	var base_h: float = 39.0 * lerpf(1.0, 1.98, clampf((sc - 1.0) / 1.4, 0.0, 1.0))
+	if sc < 1.0:
+		base_h *= sc
+	if idx < _crash_geysers.size():
+		var cg: Dictionary = _crash_geysers[idx]
+		var col_n: MeshInstance3D = cg["col_node"] as MeshInstance3D
+		var col_m: ShaderMaterial = cg["col_mat"] as ShaderMaterial
+		var crw_n: MeshInstance3D = cg["crown_node"] as MeshInstance3D
+		var crw_m: ShaderMaterial = cg["crown_mat"] as ShaderMaterial
+		var gpos := Vector3(world_pos.x, wy - 0.8, world_pos.z)
+		if is_instance_valid(col_n) and col_m != null:
+			col_n.global_position = gpos
+			col_n.rotation.y = float(idx) * 1.1
+			col_n.visible = true
+			col_m.set_shader_parameter("u_age", af)
+			col_m.set_shader_parameter("u_height", base_h)
+			col_m.set_shader_parameter("u_scale", lerpf(1.0, 1.75, clampf((sc - 1.0) / 1.4, 0.0, 1.0)))
+			col_m.set_shader_parameter("u_lean_xz", lean_v)
+			col_m.set_shader_parameter("u_sun_dir", _ocean_sun_dir)
+		if is_instance_valid(crw_n) and crw_m != null:
+			crw_n.global_position = gpos
+			crw_n.rotation.y = float(idx) * 1.1 + 0.5
+			crw_n.visible = (af < 0.44)
+			crw_m.set_shader_parameter("u_age", af)
+			crw_m.set_shader_parameter("u_height", base_h)
+			crw_m.set_shader_parameter("u_scale", lerpf(1.0, 1.85, clampf((sc - 1.0) / 1.4, 0.0, 1.0)))
+			crw_m.set_shader_parameter("u_lean_xz", lean_v)
+			crw_m.set_shader_parameter("u_sun_dir", _ocean_sun_dir)
+		cg["active"] = true
+		cg["age"] = af * 4.4
+		cg["dur"] = 4.4
+		cg["height"] = base_h
+		cg["scale"] = sc
+	# Deterministic billowing spray mist around the geyser column & base
+	var spray_c := Color(0.84, 0.90, 0.95, 0.88)
+	for mi in range(18):
+		var ang: float = (float(mi) / 18.0) * TAU + float(idx) * 0.4
+		var rdir := Vector3(cos(ang), 0.0, sin(ang))
+		var h_frac: float = float(mi % 5) / 4.0
+		var y_off: float = 2.0 + h_frac * base_h * 0.68
+		var rad: float = (3.5 + (1.0 - h_frac) * 12.0 + af * 10.0) * minf(sc, 1.6)
+		var lean3 := Vector3(lean_v.x, 0.0, lean_v.y) * (h_frac * base_h * 0.28)
+		_spawn_spray_particle(
+			Vector3(world_pos.x, wy + y_off, world_pos.z) + rdir * rad + lean3,
+			rdir * 6.0 + Vector3.UP * 4.0,
+			5.2 * minf(sc, 1.5),
+			16.0 * minf(sc, 1.6),
+			2.2,
+			0.38,
+			spray_c,
+			float(mi) * 0.6,
+			0.3,
+			float(idx * 23 + mi),
+			clampf(af * 0.65, 0.12, 0.52),
+			0.6
+		)
+	_update_spray_pool(0.0, true)
+	_push_ocean_uniforms()
+
+func _update_crash_geysers(delta: float) -> void:
+	for cg in _crash_geysers:
+		if not bool(cg["active"]):
+			continue
+		var age: float = float(cg["age"]) + delta
+		var dur: float = maxf(0.5, float(cg["dur"]))
+		cg["age"] = age
+		var col_n: MeshInstance3D = cg["col_node"] as MeshInstance3D
+		var col_m: ShaderMaterial = cg["col_mat"] as ShaderMaterial
+		var crw_n: MeshInstance3D = cg["crown_node"] as MeshInstance3D
+		var crw_m: ShaderMaterial = cg["crown_mat"] as ShaderMaterial
+		if age >= dur or not is_instance_valid(col_n):
+			cg["active"] = false
+			if is_instance_valid(col_n):
+				col_n.visible = false
+			if is_instance_valid(crw_n):
+				crw_n.visible = false
+			continue
+		var u: float = clampf(age / dur, 0.0, 1.0)
+		if col_m != null:
+			col_m.set_shader_parameter("u_age", u)
+		if crw_m != null and is_instance_valid(crw_n):
+			crw_m.set_shader_parameter("u_age", u)
+			crw_n.visible = (u < 0.48)
+
+func add_bolt_water_impact(world_pos: Vector3, bolt_col: Color, strength: float = 1.0) -> void:
+	if not _ocean_active:
+		return
+	var s_val: float = clampf(strength, 0.25, 2.0)
+	var idx: int = _bolt_ripple_idx
+	_bolt_ripple_idx = (_bolt_ripple_idx + 1) % MAX_BOLT_RIPPLES
+	var wy: float = _ocean_y + sample_wave_height(world_pos.x, world_pos.z, sim_time, _is_storm, _is_mirror_lake)
+	_bolt_ripples[idx] = Vector4(world_pos.x, wy, world_pos.z, 0.015)
+	_bolt_ripple_cols[idx] = Vector4(bolt_col.r, bolt_col.g, bolt_col.b, s_val)
+	if idx < _bolt_plumes.size():
+		var pl: Dictionary = _bolt_plumes[idx]
+		var mi: MeshInstance3D = pl["node"] as MeshInstance3D
+		var mat: ShaderMaterial = pl["mat"] as ShaderMaterial
+		if is_instance_valid(mi) and mat != null:
+			var h_m: float = _rng.randf_range(9.5, 14.5) * clampf(s_val, 0.72, 1.38)
+			mi.global_position = Vector3(world_pos.x, wy - 0.5, world_pos.z)
+			mi.rotation.y = _rng.randf_range(0.0, TAU)
+			mi.visible = true
+			pl["active"] = true
+			pl["age"] = 0.02
+			pl["dur"] = BOLT_PLUME_DURATION * _rng.randf_range(0.92, 1.12)
+			pl["height"] = h_m
+			pl["strength"] = s_val
+			mat.set_shader_parameter("u_age", 0.03)
+			mat.set_shader_parameter("u_height", h_m)
+			mat.set_shader_parameter("u_strength", s_val)
+			mat.set_shader_parameter("u_bolt_col", Color(bolt_col.r, bolt_col.g, bolt_col.b))
+			mat.set_shader_parameter("u_sun_dir", _ocean_sun_dir)
+	# Burst of silvery-white mist & water droplets fanning outward from the vertical plume
+	var spray_col := Color(0.86, 0.91, 0.96, 0.95)
+	var mist_col := Color(0.72, 0.80, 0.88, 0.88)
+	var n_drops: int = 7 if SquadronState.is_mobile_mode() else 12
+	for di in range(n_drops):
+		var ang: float = (float(di) / float(n_drops)) * TAU + _rng.randf_range(-0.22, 0.22)
+		var rdir := Vector3(cos(ang), 0.0, sin(ang))
+		var is_jet: bool = (di % 3 == 0)
+		var up_v: float = _rng.randf_range(16.0, 28.0) if is_jet else _rng.randf_range(8.0, 17.0)
+		var out_v: float = _rng.randf_range(2.2, 7.5) if is_jet else _rng.randf_range(8.0, 17.0)
+		_spawn_spray_particle(
+			Vector3(world_pos.x, wy + 0.6, world_pos.z) + rdir * _rng.randf_range(0.5, 2.4),
+			rdir * out_v + Vector3.UP * (up_v * clampf(s_val, 0.75, 1.30)),
+			_rng.randf_range(1.8, 3.2) * clampf(s_val, 0.8, 1.25),
+			_rng.randf_range(5.4, 10.5) * clampf(s_val, 0.8, 1.25),
+			_rng.randf_range(0.50, 0.88),
+			_rng.randf_range(0.46, 0.68),
+			spray_col if is_jet else mist_col,
+			_rng.randf_range(0.0, TAU),
+			_rng.randf_range(-1.6, 1.6),
+			_rng.randf_range(0.0, 99.0),
+			0.0,
+			1.30
+		)
+	_push_ocean_uniforms()
+
+func set_bolt_impact_preview(world_pos: Vector3, bolt_col: Color, age_frac: float = 0.24, strength: float = 1.0) -> void:
+	if not _ocean_active:
+		return
+	var s_val: float = clampf(strength, 0.25, 2.0)
+	var a_val: float = clampf(age_frac, 0.02, 0.92)
+	var idx: int = _bolt_ripple_idx
+	_bolt_ripple_idx = (_bolt_ripple_idx + 1) % MAX_BOLT_RIPPLES
+	var wy: float = _ocean_y + sample_wave_height(world_pos.x, world_pos.z, sim_time, _is_storm, _is_mirror_lake)
+	_bolt_ripples[idx] = Vector4(world_pos.x, wy, world_pos.z, a_val)
+	_bolt_ripple_cols[idx] = Vector4(bolt_col.r, bolt_col.g, bolt_col.b, s_val)
+	if idx < _bolt_plumes.size():
+		var pl: Dictionary = _bolt_plumes[idx]
+		var mi: MeshInstance3D = pl["node"] as MeshInstance3D
+		var mat: ShaderMaterial = pl["mat"] as ShaderMaterial
+		if is_instance_valid(mi) and mat != null:
+			var p_age: float = clampf(a_val * 1.32, 0.08, 0.86)
+			var h_m: float = 12.2 * clampf(s_val, 0.75, 1.38)
+			mi.global_position = Vector3(world_pos.x, wy - 0.5, world_pos.z)
+			mi.rotation.y = float(idx) * 1.15
+			mi.visible = (a_val < 0.72)
+			pl["active"] = mi.visible
+			pl["age"] = p_age * BOLT_PLUME_DURATION
+			pl["dur"] = BOLT_PLUME_DURATION
+			pl["height"] = h_m
+			pl["strength"] = s_val
+			mat.set_shader_parameter("u_age", p_age)
+			mat.set_shader_parameter("u_height", h_m)
+			mat.set_shader_parameter("u_strength", s_val)
+			mat.set_shader_parameter("u_bolt_col", Color(bolt_col.r, bolt_col.g, bolt_col.b))
+			mat.set_shader_parameter("u_sun_dir", _ocean_sun_dir)
+	# Deterministic soft spray mist hugging the active splash column base & crown (only while rising!)
+	if a_val < 0.44:
+		var spray_col := Color(0.80, 0.86, 0.92, 0.85)
+		for di in range(8):
+			var ang: float = (float(di) / 8.0) * TAU + float(idx) * 0.55
+			var rdir := Vector3(cos(ang), 0.0, sin(ang))
+			var lift: float = (1.1 + float(di % 3) * 2.4) * sin(clampf(a_val * 2.4, 0.15, 0.92) * PI)
+			var rad: float = 1.4 + a_val * 7.2 + float(di % 2) * 1.1
+			_spawn_spray_particle(
+				Vector3(world_pos.x, wy + lift, world_pos.z) + rdir * rad,
+				rdir * 4.2 + Vector3.UP * 4.5,
+				3.2 * s_val,
+				9.0 * s_val,
+				0.82,
+				0.30,
+				spray_col,
+				float(di) * 0.7,
+				0.4,
+				float(idx * 17 + di),
+				clampf(a_val * 0.55, 0.08, 0.48),
+				0.6
+			)
+	_update_spray_pool(0.0, true)
+	_push_ocean_uniforms()
+
+func _update_bolt_plumes(delta: float) -> void:
+	for pl in _bolt_plumes:
+		if not bool(pl["active"]):
+			continue
+		var age: float = float(pl["age"]) + delta
+		var dur: float = maxf(0.15, float(pl["dur"]))
+		pl["age"] = age
+		var mi: MeshInstance3D = pl["node"] as MeshInstance3D
+		var mat: ShaderMaterial = pl["mat"] as ShaderMaterial
+		if age >= dur or not is_instance_valid(mi):
+			pl["active"] = false
+			if is_instance_valid(mi):
+				mi.visible = false
+			continue
+		var u: float = clampf(age / dur, 0.0, 1.0)
+		if mat != null:
+			mat.set_shader_parameter("u_age", u)
 
 func set_scarif_bathymetry(tex: ImageTexture, center_xz: Vector2, size_val: float) -> void:
 	if _near_mat != null and tex != null:
@@ -927,6 +2377,7 @@ func setup_ocean(parent_root: Node3D, mode: String, ocean_y: float, sun_dir: Vec
 		_ocean_root = null
 	_ocean_mode = mode.to_lower()
 	_is_storm = (_ocean_mode == "kamino")
+	_is_mirror_lake = (_ocean_mode == "narkina_5")
 	_ocean_y = ocean_y
 	_ocean_active = true
 	_init_wake_buffer()
@@ -943,15 +2394,16 @@ func setup_ocean(parent_root: Node3D, mode: String, ocean_y: float, sun_dir: Vec
 	var sdir: Vector3 = sun_dir.normalized() if sun_dir.length_squared() > 0.001 else (
 		Vector3(-0.34, 0.30, -0.89).normalized() if _is_storm else Vector3(-0.32, 0.44, -0.84).normalized()
 	)
+	_ocean_sun_dir = sdir
 	var is_mon_cala: bool = (_ocean_mode == "mon_cala" or _ocean_mode == "mon_calamari")
-	var deep_c: Color = Color(0.010, 0.026, 0.040) if _is_storm else (Color(0.008, 0.12, 0.28) if is_mon_cala else Color(0.01, 0.16, 0.34))
-	var shallow_c: Color = Color(0.034, 0.078, 0.100) if _is_storm else (Color(0.03, 0.42, 0.58) if is_mon_cala else Color(0.04, 0.62, 0.68))
+	var deep_c: Color = Color(0.010, 0.026, 0.040) if _is_storm else (Color(0.042, 0.072, 0.102) if _is_mirror_lake else (Color(0.008, 0.12, 0.28) if is_mon_cala else Color(0.01, 0.16, 0.34)))
+	var shallow_c: Color = Color(0.034, 0.078, 0.100) if _is_storm else (Color(0.088, 0.130, 0.172) if _is_mirror_lake else (Color(0.03, 0.42, 0.58) if is_mon_cala else Color(0.04, 0.62, 0.68)))
 	var reef_c: Color = Color(0.14, 0.78, 0.74)
-	var foam_c: Color = Color(0.68, 0.78, 0.84) if _is_storm else Color(0.94, 0.98, 1.0)
+	var foam_c: Color = Color(0.68, 0.78, 0.84) if _is_storm else (Color(0.84, 0.88, 0.92) if _is_mirror_lake else Color(0.94, 0.98, 1.0))
 	var haz_c: Color = (
 		haze_col if (haze_col.r + haze_col.g + haze_col.b) > 0.45 else Color(0.24, 0.34, 0.44)
 	) if _is_storm else (
-		haze_col if (haze_col.r + haze_col.g + haze_col.b) > 0.01 else Color(0.62, 0.86, 0.96)
+		haze_col if (haze_col.r + haze_col.g + haze_col.b) > 0.01 else (Color(0.546, 0.596, 0.652) if _is_mirror_lake else Color(0.62, 0.86, 0.96))
 	)
 	if _is_storm:
 		_kamino_haze_col = haz_c
@@ -960,10 +2412,12 @@ func setup_ocean(parent_root: Node3D, mode: String, ocean_y: float, sun_dir: Vec
 		pier_zones.append(Vector4(0.0, -900.0, 155.0, 1.0))
 		pier_zones.append(Vector4(-640.0, -760.0, 115.0, 1.0))
 		pier_zones.append(Vector4(660.0, -820.0, 120.0, 1.0))
+		pier_zones.append(Vector4(0.0, 0.0, 1.0, 0.0))
+		pier_zones.append(Vector4(0.0, 0.0, 1.0, 0.0))
+		pier_zones.append(Vector4(0.0, 0.0, 1.0, 0.0))
 	else:
-		pier_zones.append(Vector4(0.0, 0.0, 1.0, 0.0))
-		pier_zones.append(Vector4(0.0, 0.0, 1.0, 0.0))
-		pier_zones.append(Vector4(0.0, 0.0, 1.0, 0.0))
+		for _pz_i in range(6):
+			pier_zones.append(Vector4(0.0, 0.0, 1.0, 0.0))
 
 	var near_sh := Shader.new()
 	near_sh.code = NEAR_OCEAN_SHADER
@@ -975,22 +2429,36 @@ func setup_ocean(parent_root: Node3D, mode: String, ocean_y: float, sun_dir: Vec
 	_near_mat.set_shader_parameter("foam_col", foam_c)
 	_near_mat.set_shader_parameter("haze_col", haz_c)
 	_near_mat.set_shader_parameter("sun_dir", sdir)
-	_near_mat.set_shader_parameter("world_size", 5600.0)
+	var near_half_ext: float = 4400.0 if _is_mirror_lake else (NEAR_SIZE * 0.5)
+	_near_mat.set_shader_parameter("world_size", 9600.0 if _is_mirror_lake else 5600.0)
+	_near_mat.set_shader_parameter("near_extent", near_half_ext)
 	_near_mat.set_shader_parameter("is_storm", 1.0 if _is_storm else 0.0)
+	_near_mat.set_shader_parameter("is_mirror_lake", 1.0 if _is_mirror_lake else 0.0)
 	_near_mat.set_shader_parameter("u_wave_time", sim_time)
 	_near_mat.set_shader_parameter("lightning_boost", 0.0)
 	_near_mat.set_shader_parameter("lightning_pos", Vector3(0.0, _ocean_y, 0.0))
 	_near_mat.set_shader_parameter("has_wake", 0.0)
+	_near_mat.set_shader_parameter("has_bolt_ripples", 0.0)
+	_near_mat.set_shader_parameter("has_crash_ripples", 0.0)
+	_near_mat.set_shader_parameter("has_spot_pools", 0.0)
 	_near_mat.set_shader_parameter("has_bathymetry", 0.0)
 	_near_mat.set_shader_parameter("mobile_mode", 1.0 if SquadronState.is_mobile_mode() else 0.0)
 	_near_mat.set_shader_parameter("wake_points", _wake_points)
+	_near_mat.set_shader_parameter("wake_dirs", _wake_dirs)
+	_near_mat.set_shader_parameter("bolt_ripples", _bolt_ripples)
+	_near_mat.set_shader_parameter("bolt_ripple_cols", _bolt_ripple_cols)
+	_near_mat.set_shader_parameter("crash_ripples", _crash_ripples)
+	_near_mat.set_shader_parameter("crash_ripple_meta", _crash_ripple_meta)
 	_near_mat.set_shader_parameter("pier_zones", pier_zones)
+	_near_mat.set_shader_parameter("pier_yaws", _pier_yaws)
+	_near_mat.set_shader_parameter("spot_pools", _spot_pools)
+	_near_mat.set_shader_parameter("spot_cols", _spot_cols)
 
 	var is_mob_o: bool = SquadronState.is_mobile_mode()
 	var is_mob_perf_o: bool = is_mob_o and SquadronState.mobile_gfx_quality == "performance"
 	var near_subdiv: int = 48 if is_mob_perf_o else (80 if is_mob_o else NEAR_SUBDIV)
 	var near_pm := PlaneMesh.new()
-	near_pm.size = Vector2(NEAR_SIZE, NEAR_SIZE)
+	near_pm.size = Vector2(near_half_ext * 2.0, near_half_ext * 2.0)
 	near_pm.subdivide_width = near_subdiv
 	near_pm.subdivide_depth = near_subdiv
 	_near_ocean = MeshInstance3D.new()
@@ -1014,10 +2482,11 @@ func setup_ocean(parent_root: Node3D, mode: String, ocean_y: float, sun_dir: Vec
 	_far_mat.set_shader_parameter("sun_dir", sdir)
 	_far_mat.set_shader_parameter("world_size", 5600.0)
 	_far_mat.set_shader_parameter("is_storm", 1.0 if _is_storm else 0.0)
+	_far_mat.set_shader_parameter("is_mirror_lake", 1.0 if _is_mirror_lake else 0.0)
 	_far_mat.set_shader_parameter("u_wave_time", sim_time)
 	_far_mat.set_shader_parameter("lightning_boost", 0.0)
 	_far_mat.set_shader_parameter("near_center_xz", Vector2.ZERO)
-	_far_mat.set_shader_parameter("near_half_size", 2365.0)
+	_far_mat.set_shader_parameter("near_half_size", near_half_ext - 4.0)
 
 	var far_pm := PlaneMesh.new()
 	far_pm.size = Vector2(FAR_SIZE, FAR_SIZE)
@@ -1028,10 +2497,12 @@ func setup_ocean(parent_root: Node3D, mode: String, ocean_y: float, sun_dir: Vec
 	_far_ocean.mesh = far_pm
 	_far_ocean.material_override = _far_mat
 	_far_ocean.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_far_ocean.position = Vector3(0.0, _ocean_y, 0.0)
+	_far_ocean.position = Vector3(0.0, _ocean_y - 0.12, 0.0)
 	_ocean_root.add_child(_far_ocean)
 
 	_setup_spray_pool(_ocean_root)
+	_setup_bolt_plume_pool(_ocean_root)
+	_setup_crash_geyser_pool(_ocean_root)
 
 func _setup_spray_pool(parent: Node3D) -> void:
 	var spray_sh := Shader.new()
@@ -1091,7 +2562,7 @@ func _snap_ocean_to(pos: Vector3) -> void:
 	var sz: float = floor(pos.z / 8.0 + 0.5) * 8.0
 	_near_ocean.position = Vector3(sx, _ocean_y, sz)
 	if _far_ocean != null and is_instance_valid(_far_ocean):
-		_far_ocean.position = Vector3(sx, _ocean_y, sz)
+		_far_ocean.position = Vector3(sx, _ocean_y - 0.12, sz)
 	if _far_mat != null:
 		_far_mat.set_shader_parameter("near_center_xz", Vector2(sx, sz))
 
@@ -1118,9 +2589,28 @@ func _push_ocean_uniforms() -> void:
 			if _wake_points[i].w > 0.01:
 				wake_on = 1.0
 				break
+		var bolt_on: float = 0.0
+		for bi in range(MAX_BOLT_RIPPLES):
+			var bw: float = _bolt_ripples[bi].w
+			if bw > 0.001 and bw < 0.999:
+				bolt_on = 1.0
+				break
+		var crash_on: float = 0.0
+		for ci in range(MAX_CRASH_GEYSERS):
+			var cw: float = _crash_ripples[ci].w
+			if _crash_ripple_meta[ci].w > 0.5 and cw > 0.001 and cw < 0.999:
+				crash_on = 1.0
+				break
 		_near_mat.set_shader_parameter("u_wave_time", sim_time)
 		_near_mat.set_shader_parameter("has_wake", wake_on)
+		_near_mat.set_shader_parameter("has_bolt_ripples", bolt_on)
+		_near_mat.set_shader_parameter("has_crash_ripples", crash_on)
 		_near_mat.set_shader_parameter("wake_points", _wake_points)
+		_near_mat.set_shader_parameter("wake_dirs", _wake_dirs)
+		_near_mat.set_shader_parameter("bolt_ripples", _bolt_ripples)
+		_near_mat.set_shader_parameter("bolt_ripple_cols", _bolt_ripple_cols)
+		_near_mat.set_shader_parameter("crash_ripples", _crash_ripples)
+		_near_mat.set_shader_parameter("crash_ripple_meta", _crash_ripple_meta)
 		_near_mat.set_shader_parameter("lightning_boost", _current_lt_boost)
 		_near_mat.set_shader_parameter("lightning_pos", _current_lt_pos)
 		if _is_storm:
@@ -1131,8 +2621,9 @@ func _push_ocean_uniforms() -> void:
 		if _is_storm:
 			_far_mat.set_shader_parameter("haze_col", _kamino_haze_col)
 
-func _push_wake_point(wx: float, wy: float, wz: float, strength: float = 1.0) -> void:
+func _push_wake_point(wx: float, wy: float, wz: float, strength: float = 1.0, dir_info: Vector4 = Vector4(0.0, -1.0, 0.0, 0.0)) -> void:
 	_wake_points[_wake_write_idx] = Vector4(wx, wy, wz, clampf(strength, 0.0, 1.0))
+	_wake_dirs[_wake_write_idx] = dir_info
 	_wake_write_idx = (_wake_write_idx + 1) % MAX_WAKE_POINTS
 	_last_wake_pos = Vector3(wx, wy, wz)
 
@@ -1180,7 +2671,7 @@ func _update_spray_pool(delta: float, freeze_motion: bool) -> void:
 			vel.y -= gravity * float(p.get("grav_scale", 1.0)) * delta
 			vel *= maxf(0.0, 1.0 - delta * 0.85)
 			var pos: Vector3 = p["pos"] + vel * delta
-			var wy: float = _ocean_y + sample_wave_height(pos.x, pos.z, sim_time, _is_storm)
+			var wy: float = _ocean_y + sample_wave_height(pos.x, pos.z, sim_time, _is_storm, _is_mirror_lake)
 			if pos.y < wy - 0.5:
 				pos.y = wy - 0.5
 				vel.y = absf(vel.y) * 0.18
@@ -1247,12 +2738,36 @@ func update_water_physics(delta: float, players: Array, _vfx: Node3D, _hud_map: 
 	var dt: float = maxf(delta, 0.0)
 	sim_time += dt
 
-	# Age active wake points smoothly down to 0.
+	# Age active wake points smoothly down to 0 (mirror lake wakes linger longer for long trailing V-ribbons!).
+	var wake_decay: float = 0.22 if _is_mirror_lake else 0.42
 	for i in range(MAX_WAKE_POINTS):
 		var wk: Vector4 = _wake_points[i]
 		if wk.w > 0.0:
-			wk.w = maxf(0.0, wk.w - dt * 0.42)
+			wk.w = maxf(0.0, wk.w - dt * wake_decay)
 			_wake_points[i] = wk
+
+	# Age active laser bolt water-impact shockwave rings.
+	for bi in range(MAX_BOLT_RIPPLES):
+		var br: Vector4 = _bolt_ripples[bi]
+		if br.w > 0.001 and br.w < 1.0:
+			br.w += dt / BOLT_RIPPLE_DURATION
+			if br.w >= 1.0:
+				br.w = 0.0
+			_bolt_ripples[bi] = br
+	_update_bolt_plumes(dt)
+
+	# Age long-life aircraft crash tsunami wave rings & multi-stage geyser columns.
+	for ci in range(MAX_CRASH_GEYSERS):
+		var cr: Vector4 = _crash_ripples[ci]
+		if _crash_ripple_meta[ci].w > 0.5 and cr.w > 0.001 and cr.w < 1.0:
+			cr.w += dt / CRASH_RIPPLE_DURATION
+			if cr.w >= 1.0:
+				cr.w = 0.0
+				var cm: Vector4 = _crash_ripple_meta[ci]
+				cm.w = 0.0
+				_crash_ripple_meta[ci] = cm
+			_crash_ripples[ci] = cr
+	_update_crash_geysers(dt)
 
 	_wake_spawn_cd = maxf(0.0, _wake_spawn_cd - dt)
 	_spray_cd = maxf(0.0, _spray_cd - dt)
@@ -1291,9 +2806,9 @@ func update_water_physics(delta: float, players: Array, _vfx: Node3D, _hud_map: 
 		var right_tip: Vector3 = pl.global_transform * Vector3(extent * 0.48, 0.0, 0.0)
 		var belly_pt: Vector3 = pl.global_position - up * (extent * 0.14)
 
-		var wy_l: float = _ocean_y + sample_wave_height(left_tip.x, left_tip.z, sim_time, _is_storm)
-		var wy_r: float = _ocean_y + sample_wave_height(right_tip.x, right_tip.z, sim_time, _is_storm)
-		var wy_b: float = _ocean_y + sample_wave_height(belly_pt.x, belly_pt.z, sim_time, _is_storm)
+		var wy_l: float = _ocean_y + sample_wave_height(left_tip.x, left_tip.z, sim_time, _is_storm, _is_mirror_lake)
+		var wy_r: float = _ocean_y + sample_wave_height(right_tip.x, right_tip.z, sim_time, _is_storm, _is_mirror_lake)
+		var wy_b: float = _ocean_y + sample_wave_height(belly_pt.x, belly_pt.z, sim_time, _is_storm, _is_mirror_lake)
 
 		var cl_l: float = left_tip.y - wy_l
 		var cl_r: float = right_tip.y - wy_r
@@ -1312,6 +2827,22 @@ func update_water_physics(delta: float, players: Array, _vfx: Node3D, _hud_map: 
 
 		var left_skim: bool = (cl_l <= skim_clr and cl_b > BELLY_SKIM_MIN)
 		var right_skim: bool = (cl_r <= skim_clr and cl_b > BELLY_SKIM_MIN)
+		if _is_mirror_lake and not (left_skim or right_skim) and cl_b > BELLY_SKIM_MIN and cl_b <= MIRROR_OVERHEAD_WAKE_ALT:
+			# Narkina 5 overhead aerodynamic downwash V-wake & mist trail when flying low over mirror lake!
+			var alt_k: float = clampf(1.0 - (cl_b / MIRROR_OVERHEAD_WAKE_ALT), 0.18, 1.0)
+			var wash_pos := Vector3(pl.global_position.x, wy_b, pl.global_position.z)
+			if _wake_spawn_cd <= 0.0 or wash_pos.distance_to(_last_wake_pos) >= 12.0:
+				var f2 := Vector2(fwd.x, fwd.z)
+				if f2.length_squared() > 0.001:
+					f2 = f2.normalized()
+				else:
+					f2 = Vector2(0.0, -1.0)
+				var sp_w: float = clampf(0.72 + extent * 0.032 + (1.0 - alt_k) * 0.35, 0.75, 1.65)
+				_push_wake_point(wash_pos.x, wy_b, wash_pos.z, clampf(0.38 + alt_k * 0.62, 0.38, 1.0), Vector4(f2.x, f2.y, sp_w, alt_k))
+				_wake_spawn_cd = 0.075
+			if cl_b <= 24.0 and _spray_cd <= 0.0:
+				_spawn_rooster_tail_burst(wash_pos - fwd * (extent * 0.35), fwd, right if (_rng.randf() > 0.5) else -right, ship_spd, alt_k * 0.62)
+				_spray_cd = 0.065
 		if left_skim or right_skim:
 			var skim_l_k: float = clampf(1.0 - maxf(cl_l, 0.0) / skim_clr, 0.25, 1.0) if left_skim else 0.0
 			var skim_r_k: float = clampf(1.0 - maxf(cl_r, 0.0) / skim_clr, 0.25, 1.0) if right_skim else 0.0
@@ -1321,7 +2852,9 @@ func update_water_physics(delta: float, players: Array, _vfx: Node3D, _hud_map: 
 
 			var contact_tip: Vector3 = Vector3(left_tip.x, wy_l, left_tip.z) if skim_l_k >= skim_r_k else Vector3(right_tip.x, wy_r, right_tip.z)
 			if _wake_spawn_cd <= 0.0 or contact_tip.distance_to(_last_wake_pos) >= 6.5:
-				_push_wake_point(contact_tip.x, contact_tip.y, contact_tip.z, 1.0)
+				var f2s := Vector2(fwd.x, fwd.z)
+				var d_inf := Vector4(f2s.normalized().x, f2s.normalized().y, 1.05, 1.0) if (_is_mirror_lake and f2s.length_squared() > 0.001) else Vector4(0.0, -1.0, 0.0, 0.0)
+				_push_wake_point(contact_tip.x, contact_tip.y, contact_tip.z, 1.0, d_inf)
 				_wake_spawn_cd = 0.055
 
 			if _spray_cd <= 0.0:
@@ -1432,9 +2965,10 @@ func trigger_water_skim_preview(player: Node3D) -> void:
 		var back_d: float = u * 135.0
 		var drift_d: float = u * u * 14.0
 		var wp: Vector3 = contact - fwd_xz * back_d + out_xz * drift_d
-		var wy: float = _ocean_y + sample_wave_height(wp.x, wp.z, sim_time, _is_storm)
+		var wy: float = _ocean_y + sample_wave_height(wp.x, wp.z, sim_time, _is_storm, _is_mirror_lake)
 		var strength: float = lerpf(1.0, 0.22, u)
 		_wake_points[i] = Vector4(wp.x, wy, wp.z, strength)
+		_wake_dirs[i] = Vector4(fwd_xz.x, fwd_xz.z, 1.05 if _is_mirror_lake else 0.0, strength)
 	_wake_write_idx = 0
 	_last_wake_pos = contact
 

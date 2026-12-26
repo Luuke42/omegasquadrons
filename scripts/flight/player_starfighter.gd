@@ -251,6 +251,11 @@ var _boost_btn_prev: bool = false
 var _boost_first_hold: bool = false
 var _boost_first_hold_t: float = 0.0
 var touch_boost_held: bool = false
+var _env_cooling_bonus: float = 1.0
+var _cryo_slip_boost_t: float = 0.0
+var _cryo_slip_spd_mul: float = 1.0
+var _cryo_slip_sfx_cd: float = 0.0
+var _sinta_slingshot_t: float = 0.0
 const BOOST_MIN_IGNITE: float = 0.25
 const DRIFT_MAX_DURATION: float = 2.40
 const POWER_BALANCED: int = 0
@@ -363,10 +368,20 @@ static var _buzz_droid_scene: PackedScene = null
 static var _discord_missile_scene: PackedScene = null
 var _buzz_next_timer: float = 60.0
 var _buzz_missile_node: Node3D = null
+var _buzz_missile_node_r: Node3D = null
 var _buzz_missile_t: float = 0.0
 var _buzz_missile_active: bool = false
 var _buzz_missile_from: Vector3 = Vector3.ZERO
+var _buzz_missile_from_r: Vector3 = Vector3.ZERO
 var _buzz_missile_to: Vector3 = Vector3.ZERO
+var _buzz_missile_side_axis: Vector3 = Vector3.RIGHT
+var _twin_missile_spin_accum: float = 0.0
+var _twin_missile_colliding: bool = false
+var _twin_missile_collide_t: float = 0.0
+var _twin_missile_collide_l0: Vector3 = Vector3.ZERO
+var _twin_missile_collide_r0: Vector3 = Vector3.ZERO
+var _twin_missile_puff_cd: float = 0.0
+var _twin_missile_spin_counters: int = 0
 var _buzz_droids: Array[Dictionary] = []
 var _buzz_cockpit_droids: Array[Dictionary] = []
 var _buzz_head_popped: bool = false
@@ -1331,7 +1346,7 @@ func _update_universal_boost(delta: float, held: bool, steer_mag: float) -> void
 		if boost_cooldown_t > 0.0:
 			boost_cooldown_t = maxf(0.0, boost_cooldown_t - delta)
 		else:
-			boost_energy = minf(1.0, boost_energy + _boost_recharge_rate * get_power_boost_recharge_mul() * delta)
+			boost_energy = minf(1.0, boost_energy + _boost_recharge_rate * get_power_boost_recharge_mul() * _env_cooling_bonus * delta)
 
 func clear_touch_inputs() -> void:
 	touch_yaw = 0.0
@@ -1521,7 +1536,7 @@ func fire_preview_salvo(with_torpedo: bool = false) -> void:
 				var ck_ov: Dictionary = _get_cockpit_muzzle_override(ci) if in_ck else {"use": false}
 				var m_pos: Vector3 = (global_transform * (ck_ov["local"] as Vector3)) if bool(ck_ov.get("use", false)) else cm.global_position
 				var b_dir: Vector3 = ((aim_origin + fwd * float(ck_ov["converge_dist"])) - m_pos).normalized() if bool(ck_ov.get("use", false)) else fwd
-				_vfx.fire_bolt(m_pos, b_dir, 680.0, laser_color, 1.0, 1.0, faction, 18.0, true)
+				_vfx.fire_bolt(m_pos, b_dir, 880.0, laser_color, 1.0, 1.0, faction, 18.0, true)
 				if bool(ck_ov.get("use", false)):
 					_vfx.spawn_muzzle_flash(self, ck_ov["local"] as Vector3, laser_color, clampf(_extent / 12.0, 0.78, 1.45))
 				else:
@@ -1538,7 +1553,13 @@ func _clear_buzz_state() -> void:
 	if _buzz_missile_node != null and is_instance_valid(_buzz_missile_node):
 		_buzz_missile_node.queue_free()
 	_buzz_missile_node = null
+	if _buzz_missile_node_r != null and is_instance_valid(_buzz_missile_node_r):
+		_buzz_missile_node_r.queue_free()
+	_buzz_missile_node_r = null
 	_buzz_missile_active = false
+	_twin_missile_spin_accum = 0.0
+	_twin_missile_colliding = false
+	_twin_missile_collide_t = 0.0
 	for bd in _buzz_droids:
 		var bn: Node3D = bd.get("node", null) as Node3D
 		if bn != null and is_instance_valid(bn):
@@ -2192,20 +2213,53 @@ func _attach_buzz_swarm(count: int) -> void:
 		_buzz_head_delay = 1.15
 	FlightAudio.play_sfx("warn", -7.0)
 
-func launch_discord_missile_from(from_pos: Vector3, _attacker: Node3D = null) -> bool:
+func is_jedi_interceptor() -> bool:
+	return ship_id.begins_with("eta2") or ship_id.begins_with("delta7")
+
+func get_incoming_twin_missile_count() -> int:
+	if not _buzz_missile_active:
+		return 0
+	var cnt: int = 0
+	if _buzz_missile_node != null and is_instance_valid(_buzz_missile_node):
+		cnt += 1
+	if _buzz_missile_node_r != null and is_instance_valid(_buzz_missile_node_r):
+		cnt += 1
+	return cnt
+
+func get_twin_missile_spin_counter_count() -> int:
+	return _twin_missile_spin_counters
+
+func launch_discord_missile_from(from_pos: Vector3, attacker: Node3D = null) -> bool:
 	if not alive or _buzz_missile_active or not _buzz_droids.is_empty():
 		return false
 	var parent_n := get_parent()
 	if parent_n == null:
 		return false
+	# Episode III: CIS Vulture / Tri-Fighter droids ALWAYS fire 2 paired curving missiles simultaneously!
+	var side_ax: Vector3 = attacker.global_transform.basis.x.normalized() if (attacker != null and is_instance_valid(attacker)) else global_transform.basis.x.normalized()
+	if side_ax.length_squared() < 0.01:
+		side_ax = Vector3.RIGHT
+	_buzz_missile_side_axis = side_ax
 	_buzz_missile_node = _make_discord_missile()
+	_buzz_missile_node_r = _make_discord_missile()
 	parent_n.add_child(_buzz_missile_node)
-	_buzz_missile_from = from_pos
-	_buzz_missile_to = global_position + global_transform.basis.x * 4.0 + global_transform.basis.y * 2.0 - global_transform.basis.z * 3.5
+	parent_n.add_child(_buzz_missile_node_r)
+	_buzz_missile_from = from_pos - side_ax * 8.5
+	_buzz_missile_from_r = from_pos + side_ax * 8.5
+	_buzz_missile_to = global_position + global_transform.basis.y * 1.6 - global_transform.basis.z * 2.5
 	_buzz_missile_node.global_position = _buzz_missile_from
+	_buzz_missile_node_r.global_position = _buzz_missile_from_r
 	_buzz_missile_t = 0.0
 	_buzz_missile_active = true
-	FlightAudio.play_sfx("torpedo", -7.0)
+	_twin_missile_spin_accum = 0.0
+	_twin_missile_colliding = false
+	_twin_missile_collide_t = 0.0
+	_twin_missile_puff_cd = 0.0
+	FlightAudio.play_sfx("torpedo", -6.5)
+	if is_jedi_interceptor():
+		hud_notice.emit("TWIN CIS MISSILES INBOUND - SPIN TO COLLIDE!", Color(1.0, 0.72, 0.24), 2.4)
+	else:
+		hud_notice.emit("TWIN CIS MISSILES INBOUND!", Color(1.0, 0.56, 0.22), 2.0)
 	return true
 
 func wingman_scrape_buzz_droids(_wingman_name: String = "Wingman") -> int:
@@ -2230,14 +2284,24 @@ func trigger_buzz_droid_attack(instant_attach: bool = false, pop_head_now: bool 
 	var parent_n := get_parent()
 	if parent_n == null:
 		return
+	_buzz_missile_side_axis = global_transform.basis.x.normalized()
 	_buzz_missile_node = _make_discord_missile()
+	_buzz_missile_node_r = _make_discord_missile()
 	parent_n.add_child(_buzz_missile_node)
-	_buzz_missile_from = global_position + global_transform.basis.x * 24.0 + global_transform.basis.y * 8.0 - global_transform.basis.z * 78.0
-	_buzz_missile_to = global_position + global_transform.basis.x * 4.5 + global_transform.basis.y * 2.2 - global_transform.basis.z * 4.0
+	parent_n.add_child(_buzz_missile_node_r)
+	var base_from := global_position + global_transform.basis.y * 8.0 - global_transform.basis.z * 115.0
+	_buzz_missile_from = base_from - _buzz_missile_side_axis * 16.0
+	_buzz_missile_from_r = base_from + _buzz_missile_side_axis * 16.0
+	_buzz_missile_to = global_position + global_transform.basis.y * 2.2 - global_transform.basis.z * 4.0
 	_buzz_missile_node.global_position = _buzz_missile_from
+	_buzz_missile_node_r.global_position = _buzz_missile_from_r
 	_buzz_missile_t = 0.0
 	_buzz_missile_active = true
-	FlightAudio.play_sfx("torpedo", -7.5)
+	_twin_missile_spin_accum = 0.0
+	_twin_missile_colliding = false
+	_twin_missile_collide_t = 0.0
+	_twin_missile_puff_cd = 0.0
+	FlightAudio.play_sfx("torpedo", -7.0)
 
 func _launch_detached_buzz_droid(bd: Dictionary, parent_n: Node, is_ck_layer: bool, violent_mul: float) -> void:
 	var bn: Node3D = bd.get("node", null) as Node3D
@@ -2307,7 +2371,12 @@ func shake_off_buzz_droids(reason: String = "boost") -> void:
 	if _buzz_missile_node != null and is_instance_valid(_buzz_missile_node):
 		_buzz_missile_node.queue_free()
 	_buzz_missile_node = null
+	if _buzz_missile_node_r != null and is_instance_valid(_buzz_missile_node_r):
+		_buzz_missile_node_r.queue_free()
+	_buzz_missile_node_r = null
 	_buzz_missile_active = false
+	_twin_missile_colliding = false
+	_twin_missile_spin_accum = 0.0
 	var violent_mul: float = 1.28 if (reason == "scrape" or reason == "wingman_scrape") else 1.0
 	var keep_ck_fling: bool = (parent_n != null and is_in_cockpit_view() and not _buzz_preview_mode)
 	for cbd in _buzz_cockpit_droids:
@@ -2695,23 +2764,108 @@ func _update_buzz_visuals_and_debris(delta: float, apply_dmg: bool) -> void:
 	if not apply_dmg:
 		return
 	if _buzz_missile_active:
-		if _buzz_missile_node != null and is_instance_valid(_buzz_missile_node):
-			_buzz_missile_t += delta / 1.45
-			var target_now := global_position + global_transform.basis.x * 3.8 + global_transform.basis.y * 1.6 - global_transform.basis.z * 2.5
-			var u := clampf(_buzz_missile_t, 0.0, 1.0)
-			_buzz_missile_node.global_position = _buzz_missile_from.lerp(target_now, u)
-			if _buzz_missile_node.global_position.distance_squared_to(target_now) > 0.01:
-				_buzz_missile_node.look_at(target_now, Vector3.UP)
-			if _buzz_missile_t >= 1.0:
-				var det_p := _buzz_missile_node.global_position
-				_buzz_missile_node.queue_free()
-				_buzz_missile_node = null
-				_buzz_missile_active = false
-				if _vfx != null:
-					_vfx.spawn_explosion(det_p, 0.55, Color(1.0, 0.62, 0.18))
-				_attach_buzz_swarm(randi_range(3, 6))
+		var has_l: bool = (_buzz_missile_node != null and is_instance_valid(_buzz_missile_node))
+		var has_r: bool = (_buzz_missile_node_r != null and is_instance_valid(_buzz_missile_node_r))
+		if has_l or has_r:
+			# Episode III Anakin Spin Counter: spinning in a Jedi Interceptor makes both curving missiles whip past your wings & collide into each other!
+			if is_jedi_interceptor() and not _twin_missile_colliding:
+				var spin_drive: float = maxf(absf(_last_roll_in), absf(_ang_vel.z) * 0.55)
+				if spin_drive > 0.52:
+					_twin_missile_spin_accum += spin_drive * delta * 3.5
+				else:
+					_twin_missile_spin_accum = maxf(0.0, _twin_missile_spin_accum - delta * 1.1)
+				if _twin_missile_spin_accum >= 1.65 and _buzz_missile_t >= 0.25 and has_l and has_r:
+					_twin_missile_colliding = true
+					_twin_missile_collide_t = 0.0
+					_twin_missile_collide_l0 = _buzz_missile_node.global_position
+					_twin_missile_collide_r0 = _buzz_missile_node_r.global_position
+
+			_twin_missile_puff_cd -= delta
+			var emit_puff: bool = (_twin_missile_puff_cd <= 0.0 and _vfx != null)
+			if emit_puff:
+				_twin_missile_puff_cd = 0.08
+
+			if _twin_missile_colliding:
+				_twin_missile_collide_t += delta / 0.36
+				var cu: float = clampf(_twin_missile_collide_t, 0.0, 1.0)
+				# Both missiles cross sharply behind/above the spinning Jedi Interceptor and slam straight into each other!
+				var clash_pt: Vector3 = global_position + global_transform.basis.z * 14.0 + global_transform.basis.y * 3.2
+				var arc_sw: float = sin(cu * PI) * 8.5
+				if has_l:
+					var lp: Vector3 = _twin_missile_collide_l0.lerp(clash_pt, cu) - global_transform.basis.x * arc_sw
+					_buzz_missile_node.global_position = lp
+					if lp.distance_squared_to(clash_pt) > 0.04:
+						_buzz_missile_node.look_at(clash_pt, Vector3.UP)
+					if emit_puff:
+						_vfx.spawn_explosion(lp, 0.20, Color(0.92, 0.88, 0.80), false)
+				if has_r:
+					var rp: Vector3 = _twin_missile_collide_r0.lerp(clash_pt, cu) + global_transform.basis.x * arc_sw
+					_buzz_missile_node_r.global_position = rp
+					if rp.distance_squared_to(clash_pt) > 0.04:
+						_buzz_missile_node_r.look_at(clash_pt, Vector3.UP)
+					if emit_puff:
+						_vfx.spawn_explosion(rp, 0.20, Color(0.92, 0.88, 0.80), false)
+				if cu >= 1.0:
+					if has_l:
+						_buzz_missile_node.queue_free()
+					if has_r:
+						_buzz_missile_node_r.queue_free()
+					_buzz_missile_node = null
+					_buzz_missile_node_r = null
+					_buzz_missile_active = false
+					_twin_missile_colliding = false
+					_twin_missile_spin_accum = 0.0
+					_twin_missile_spin_counters += 1
+					if _vfx != null:
+						_vfx.spawn_explosion(clash_pt, 2.8, Color(1.0, 0.56, 0.14), true)
+						_vfx.spawn_explosion(clash_pt + global_transform.basis.y * 2.2, 1.8, Color(1.0, 0.86, 0.42), false)
+					FlightAudio.play_sfx("exp_medium", -4.5)
+					_shake_mag = maxf(_shake_mag, 0.24)
+					hud_notice.emit("TWIN MISSILES COLLIDED!", Color(0.36, 0.98, 0.72), 2.4)
+			else:
+				_buzz_missile_t += delta / 2.55
+				var u := clampf(_buzz_missile_t, 0.0, 1.0)
+				var s_ax: Vector3 = global_transform.basis.x.normalized()
+				var u_ax: Vector3 = global_transform.basis.y.normalized()
+				var bow_lat: float = sin(u * PI) * 24.0
+				var bow_up: float = sin(u * PI) * 5.5
+				var tgt_l := global_position - s_ax * 3.4 + u_ax * 1.4 - global_transform.basis.z * 2.2
+				var tgt_r := global_position + s_ax * 3.4 + u_ax * 1.4 - global_transform.basis.z * 2.2
+				if has_l:
+					var pos_l: Vector3 = _buzz_missile_from.lerp(tgt_l, u) - s_ax * bow_lat + u_ax * bow_up
+					_buzz_missile_node.global_position = pos_l
+					if pos_l.distance_squared_to(tgt_l) > 0.04:
+						_buzz_missile_node.look_at(tgt_l, Vector3.UP)
+					if emit_puff:
+						_vfx.spawn_explosion(pos_l, 0.18, Color(0.90, 0.86, 0.78), false)
+				if has_r:
+					var pos_r: Vector3 = _buzz_missile_from_r.lerp(tgt_r, u) + s_ax * bow_lat - u_ax * (bow_up * 0.6)
+					_buzz_missile_node_r.global_position = pos_r
+					if pos_r.distance_squared_to(tgt_r) > 0.04:
+						_buzz_missile_node_r.look_at(tgt_r, Vector3.UP)
+					if emit_puff:
+						_vfx.spawn_explosion(pos_r, 0.18, Color(0.90, 0.86, 0.78), false)
+				if _buzz_missile_t >= 1.0:
+					var det_p: Vector3 = _buzz_missile_node.global_position if has_l else _buzz_missile_node_r.global_position
+					var det_pr: Vector3 = _buzz_missile_node_r.global_position if has_r else det_p
+					if has_l:
+						_buzz_missile_node.queue_free()
+					if has_r:
+						_buzz_missile_node_r.queue_free()
+					_buzz_missile_node = null
+					_buzz_missile_node_r = null
+					_buzz_missile_active = false
+					_twin_missile_spin_accum = 0.0
+					if _vfx != null:
+						_vfx.spawn_explosion(det_p, 0.85, Color(1.0, 0.62, 0.18), false)
+						_vfx.spawn_explosion(det_pr, 0.85, Color(1.0, 0.56, 0.14), false)
+					if ship_id in BUZZ_SHIPS:
+						_attach_buzz_swarm(randi_range(3, 6))
+					else:
+						apply_hit(18.0, false)
 		else:
 			_buzz_missile_active = false
+			_twin_missile_colliding = false
 	elif _buzz_droids.size() > 0:
 		# Rapid hard barrel roll (~300 deg sustained roll) shakes off latched Buzz Droids!
 		if absf(_last_roll_in) > 0.65:
@@ -3077,7 +3231,7 @@ func _update_auto_turrets() -> void:
 	for side in [-1.0, 1.0]:
 		var m_pos: Vector3 = mount_base + ship_right * (side * barrel_sep)
 		var b_dir: Vector3 = (lead_pt - m_pos).normalized()
-		_vfx.fire_bolt(m_pos, b_dir, 640.0, t_col, 1.28, 1.18, faction, 22.0, true, null, self, false, is_ion_turret)
+		_vfx.fire_bolt(m_pos, b_dir, 840.0, t_col, 1.10, 0.96, faction, 22.0, true, null, self, false, is_ion_turret)
 		_vfx.spawn_muzzle_flash(self, to_local(m_pos), t_col, clampf(_extent * 0.036, 0.42, 0.85))
 	FlightAudio.play_laser_3d(mount_base, ship_id, -9.5)
 
@@ -3368,6 +3522,70 @@ func apply_collision_bounce(push_normal: Vector3, dmg: float, notice_msg: String
 			spawn_invuln_t = saved_inv
 	if not notice_msg.is_empty():
 		hud_notice.emit(notice_msg, Color(1.0, 0.44, 0.24), 1.8)
+
+func set_env_cooling_bonus(mult: float) -> void:
+	_env_cooling_bonus = clampf(mult, 0.5, 3.0)
+
+func apply_cryo_slipstream(dt: float, push_dir: Vector3, boost_k: float = 1.0) -> void:
+	if not alive or _vulture_walking or _in_preview:
+		return
+	var k: float = clampf(boost_k, 0.1, 2.0)
+	var pd: Vector3 = push_dir.normalized() if push_dir.length_squared() > 0.001 else (-global_transform.basis.z)
+	_vel_dir = _vel_dir.lerp(pd, 1.0 - exp(-2.8 * k * dt)).normalized()
+	_cryo_slip_boost_t = maxf(_cryo_slip_boost_t, 0.28)
+	_cryo_slip_spd_mul = maxf(_cryo_slip_spd_mul, 1.0 + 0.42 * k)
+	boost_energy = minf(1.0, boost_energy + dt * 0.52 * k)
+	boost_cooldown_t = 0.0
+	weapon_heat = maxf(0.0, weapon_heat - dt * 0.90 * k)
+	if overheated and weapon_heat <= 0.22:
+		overheated = false
+	punch_fov(clampf(dt * 14.0 * k, 0.0, 1.6))
+	add_camera_shake(0.09 * k)
+	if _cryo_slip_sfx_cd <= 0.0:
+		_cryo_slip_sfx_cd = 1.45
+		FlightAudio.play_sfx("afterburner", -13.5)
+
+func apply_glancing_ice_scrape(hit_n: Vector3, dmg: float) -> void:
+	if not alive or _vulture_walking:
+		return
+	var n: Vector3 = hit_n.normalized() if hit_n.length_squared() > 0.01 else Vector3.UP
+	deflect_velocity_from_normal(n)
+	if _collision_cd > 0.0:
+		return
+	_collision_cd = 0.34
+	global_position += n * maxf(3.2, _extent * 0.28)
+	speed = maxf(base_speed * 0.78, speed * 0.88)
+	add_camera_shake(0.28)
+	if _buzz_droids.size() > 0 or _buzz_missile_active:
+		shake_off_buzz_droids("scrape")
+		hud_notice.emit("BUZZ DROIDS SCRAPED OFF!", Color(0.42, 0.92, 1.0), 1.8)
+	if _vfx != null:
+		_vfx.spawn_explosion(global_position - n * (_extent * 0.30), 0.75, Color(0.42, 0.95, 1.0), false)
+	FlightAudio.play_sfx("shield_hit", -11.5)
+	if dmg > 0.0:
+		var saved_inv: float = spawn_invuln_t
+		if saved_inv > 0.0 and _elapsed >= 1.2:
+			spawn_invuln_t = 0.0
+		apply_damage(dmg)
+		if saved_inv > 0.0 and _elapsed >= 1.2 and alive:
+			spawn_invuln_t = saved_inv
+
+func trigger_sinta_skip_slingshot(exit_dir: Vector3) -> void:
+	if not alive or _vulture_walking or _in_preview:
+		return
+	var ed: Vector3 = exit_dir.normalized() if exit_dir.length_squared() > 0.01 else (-global_transform.basis.z)
+	_sinta_slingshot_t = 1.35
+	_vel_dir = _vel_dir.lerp(ed, 0.55).normalized()
+	speed = maxf(speed, boost_speed * 1.38)
+	boost_energy = minf(1.0, boost_energy + 0.36)
+	boost_cooldown_t = 0.0
+	weapon_heat = maxf(0.0, weapon_heat - 0.50)
+	_break_enemy_locks_and_homing()
+	punch_fov(7.5)
+	add_camera_shake(0.36)
+	FlightAudio.play_sfx("hyperspace_exit", -7.0)
+	if _vfx != null:
+		_vfx.spawn_shield_ripple(global_position + ed * 14.0, ed, maxf(24.0, _extent * 2.2), Color(0.32, 0.96, 1.0))
 
 func set_map_bounds(b_min: Vector3, b_max: Vector3, center: Vector3) -> void:
 	_map_bounds_enabled = true
@@ -4786,7 +5004,7 @@ func _do_respawn() -> void:
 	player_respawned.emit()
 	hud_notice.emit("REINFORCEMENT LAUNCHED", Color(0.45, 0.96, 0.65), 1.8)
 
-func get_lead_point(bolt_speed: float = 680.0) -> Dictionary:
+func get_lead_point(bolt_speed: float = 880.0) -> Dictionary:
 	if locked_target == null or not is_instance_valid(locked_target) or not bool(locked_target.get("alive")):
 		return {}
 	var tpos := locked_target.global_position
@@ -5022,6 +5240,14 @@ func _process(raw_delta: float) -> void:
 	if spawn_invuln_t > 0.0:
 		spawn_invuln_t = maxf(0.0, spawn_invuln_t - delta)
 	_fov_punch = lerpf(_fov_punch, 0.0, 1.0 - exp(-9.0 * delta))
+	if _cryo_slip_sfx_cd > 0.0:
+		_cryo_slip_sfx_cd = maxf(0.0, _cryo_slip_sfx_cd - delta)
+	if _cryo_slip_boost_t > 0.0:
+		_cryo_slip_boost_t = maxf(0.0, _cryo_slip_boost_t - delta)
+	else:
+		_cryo_slip_spd_mul = lerpf(_cryo_slip_spd_mul, 1.0, 1.0 - exp(-5.0 * delta))
+	if _sinta_slingshot_t > 0.0:
+		_sinta_slingshot_t = maxf(0.0, _sinta_slingshot_t - delta)
 	if _hit_sfx_cd > 0.0:
 		_hit_sfx_cd = maxf(0.0, _hit_sfx_cd - delta)
 	# Smooth low-frequency trauma envelope + critically-damped hit spring (zero frame-1 twitch)
@@ -5156,7 +5382,7 @@ func _process(raw_delta: float) -> void:
 		shield = maxf(shd_cap, shield - maxf(12.0, max_shield * 0.12) * delta)
 
 	# Weapon heat cooling
-	var cool_rate := (0.34 if not overheated else 0.42) * (1.8 if _force_reflex_t > 0.0 else 1.0) * get_power_weapon_cool_mul()
+	var cool_rate := (0.34 if not overheated else 0.42) * (1.8 if _force_reflex_t > 0.0 else 1.0) * get_power_weapon_cool_mul() * _env_cooling_bonus
 	weapon_heat = maxf(0.0, weapon_heat - delta * cool_rate)
 	if overheated and weapon_heat <= 0.22:
 		overheated = false
@@ -5568,7 +5794,8 @@ func _process(raw_delta: float) -> void:
 		var combat_wings_closed_spd: float = 1.08 if (_wings_folded and _has_foldable_combat_wings()) else 1.0
 		var evade_spd_mul: float = 1.18 if _evade_jammer_t > 0.0 else 1.0
 		var pwr_spd_mul: float = get_power_speed_mul()
-		var tgt_spd: float = (base_speed * 0.96 * pwr_spd_mul) if drift_active else (lerpf(base_speed * 0.42, boost_speed if boost_t > 0.0 else base_speed, throttle) * (1.0 + _dive_slipstream * 0.38) * combat_wings_closed_spd * evade_spd_mul * pwr_spd_mul)
+		var sinta_spd_mul: float = _cryo_slip_spd_mul * (1.26 if _sinta_slingshot_t > 0.0 else 1.0)
+		var tgt_spd: float = (base_speed * 0.96 * pwr_spd_mul * sinta_spd_mul) if drift_active else (lerpf(base_speed * 0.42, boost_speed if boost_t > 0.0 else base_speed, throttle) * (1.0 + _dive_slipstream * 0.38) * combat_wings_closed_spd * evade_spd_mul * pwr_spd_mul * sinta_spd_mul)
 		var spd_rate: float = 1.2 if drift_active else 4.2
 		speed = lerpf(speed, tgt_spd, 1.0 - exp(-spd_rate * delta))
 		velocity_world = _vel_dir * speed
@@ -5649,7 +5876,7 @@ func _process(raw_delta: float) -> void:
 				if is_instance_valid(cm_node):
 					muzzle = cm_node.global_position
 			var shot_dir := ((ck_aim_origin + fwd * float(ck_ov["converge_dist"])) - muzzle).normalized() if use_ck_ov else fwd
-			var bolt_spd: float = 680.0 + speed * 0.45
+			var bolt_spd: float = 880.0 + speed * 0.45
 			if player_index == 0 and SquadronState.has_method("should_use_touch_auto_aim") and SquadronState.should_use_touch_auto_aim():
 				var aa_d: Dictionary = _find_touch_auto_aim_lead(bolt_spd)
 				if not aa_d.is_empty():
@@ -5657,7 +5884,7 @@ func _process(raw_delta: float) -> void:
 					if fwd.angle_to(to_aa) <= TOUCH_AUTO_AIM_CONE_RAD + 0.03:
 						shot_dir = to_aa
 			elif locked_target != null and is_instance_valid(locked_target):
-				var lp_d := get_lead_point(680.0)
+				var lp_d := get_lead_point(880.0)
 				if not lp_d.is_empty() and float(lp_d["angle"]) < 0.09:
 					shot_dir = ((lp_d["point"] as Vector3) - muzzle).normalized()
 			_vfx.fire_bolt(muzzle, shot_dir, bolt_spd, bolt_col, 1.0, 1.0, faction, 16.0 * dmg_mul * get_power_weapon_dmg_mul(), true)

@@ -1,0 +1,48 @@
+[remap]
+
+importer="texture"
+type="CompressedTexture2D"
+uid="uid://biblk4u0qc4io"
+path.s3tc="res://.godot/imported/scarif_rebel_beachhead_aaa_rebel_olive_alb.jpg-727b5f7bb246ee2b37bb27b25ed4873a.s3tc.ctex"
+path.etc2="res://.godot/imported/scarif_rebel_beachhead_aaa_rebel_olive_alb.jpg-727b5f7bb246ee2b37bb27b25ed4873a.etc2.ctex"
+metadata={
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
+}
+generator_parameters={
+"md5": "9ca7f8ecae3925cfd3c3cb94c4f203c5"
+}
+
+[deps]
+
+source_file="res://assets/env/scarif_rebel_beachhead_aaa_rebel_olive_alb.jpg"
+dest_files=["res://.godot/imported/scarif_rebel_beachhead_aaa_rebel_olive_alb.jpg-727b5f7bb246ee2b37bb27b25ed4873a.s3tc.ctex", "res://.godot/imported/scarif_rebel_beachhead_aaa_rebel_olive_alb.jpg-727b5f7bb246ee2b37bb27b25ed4873a.etc2.ctex"]
+
+[params]
+
+compress/mode=2
+compress/high_quality=false
+compress/high_quality_mode=0
+compress/lossy_quality=0.7
+compress/uastc_level=0
+compress/rdo_quality_loss=0.0
+compress/hdr_compression=1
+compress/normal_map=0
+compress/channel_pack=0
+mipmaps/generate=true
+mipmaps/limit=-1
+mipmaps/preserve_alpha_test_coverage=false
+mipmaps/alpha_test_threshold=0.5
+roughness/mode=0
+roughness/src_normal=""
+process/channel_remap/red=0
+process/channel_remap/green=1
+process/channel_remap/blue=2
+process/channel_remap/alpha=3
+process/fix_alpha_border=true
+process/premult_alpha=false
+process/normal_map_invert_y=false
+process/hdr_as_srgb=false
+process/hdr_clamp_exposure=false
+process/size_limit=0
+detect_3d/compress_to=1

@@ -866,7 +866,7 @@ func _sync_mission_hud(pl: PlayerStarfighter, hud: FlightHUD, status: String, al
 	else:
 		hud.set_altitude_status(0.0, "")
 	hud.set_tickets(100, mini(100, alive_enemies * 12), 100)
-	var lead_d: Dictionary = pl.get_lead_point(680.0)
+	var lead_d: Dictionary = pl.get_lead_point(880.0)
 	var spd_f: float = clampf(pl.speed / maxf(1.0, pl.boost_speed), 0.0, 1.0)
 	hud.set_tactical(
 		pl.get_active_camera(),

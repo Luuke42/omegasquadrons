@@ -1850,7 +1850,7 @@ func _build_fondor(root: Node3D, vfx: SpaceVFX) -> void:
 		["res://assets/og/golan1.glb", 260.0, Vector3(-620.0, 210.0, -520.0), 32.0],
 		["res://assets/og/golan2.glb", 320.0, Vector3(640.0, 160.0, -860.0), -44.0],
 		["res://assets/og/golan3.glb", 360.0, Vector3(-480.0, -80.0, -1240.0), 18.0],
-		["res://assets/og/raider_corvette.glb", 185.0, Vector3(380.0, 90.0, -280.0), -138.0],
+		["res://assets/env/raider_corvette_aaa.glb", 185.0, Vector3(380.0, 90.0, -280.0), -138.0],
 	]:
 		if ResourceLoader.exists(str(st[0])):
 			var sn := ShipCatalog.instantiate_glb(str(st[0]), float(st[1]), float(st[3]))
@@ -3360,11 +3360,11 @@ func update_effects(delta: float, vfx: SpaceVFX, lens_fx: CockpitLensFX, player:
 		_exegol_citizens_arrived = true
 		reactor_destroyed_notice.emit("IT'S NOT A NAVY - IT'S JUST PEOPLE! CITIZENS' FLEET ARRIVING!", Color(0.42, 0.92, 1.0))
 		var cit_ships: Array = [
-			["res://assets/env/mc80_liberty_aaa.glb", 440.0, Vector3(-520.0, 240.0, 320.0), 172.0],
-			["res://assets/fotg/homeone.glb", 560.0, Vector3(460.0, 280.0, 280.0), -168.0],
-			["res://assets/fotg/nebulon-b.glb", 260.0, Vector3(-240.0, 195.0, 380.0), 178.0],
+			["res://assets/env/mc75_profundity_aaa.glb", 540.0, Vector3(-560.0, 250.0, 320.0), 172.0],
+			["res://assets/env/mc80_homeone_aaa.glb", 580.0, Vector3(460.0, 285.0, 280.0), -168.0],
+			["res://assets/env/mc95_cruiser_aaa.glb", 520.0, Vector3(-80.0, 315.0, 420.0), 179.0],
+			["res://assets/env/nebulon_c_frigate_aaa.glb", 290.0, Vector3(-260.0, 195.0, 380.0), 176.0],
 			["res://assets/fotg/cr90.glb", 165.0, Vector3(220.0, 210.0, 360.0), -174.0],
-			["res://assets/fotg/cr90.glb", 160.0, Vector3(-60.0, 270.0, 410.0), 180.0],
 			["res://assets/fotg/gr75.glb", 120.0, Vector3(680.0, 225.0, 240.0), -162.0],
 		]
 		for cs in cit_ships:

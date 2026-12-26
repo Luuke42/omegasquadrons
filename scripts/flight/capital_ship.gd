@@ -333,6 +333,29 @@ const CAPITAL_HARDPOINTS: Dictionary = {
 		{"name": "FWD SHIELD GEN", "part_kind": "blister_gen", "tint": Color(0.62, 0.62, 0.58), "pos": Vector3(0.0, 0.068, -0.18), "part_ext": 0.044, "y_embed": 0.20, "hp": 240.0, "shield_gen": true},
 		{"name": "DORSAL BATTERY", "part_glb": "res://assets/og/turret_4.glb", "tint": Color(0.58, 0.58, 0.54), "pos": Vector3(0.0, 0.072, 0.0), "part_ext": 0.042, "y_embed": 0.18, "hp": 240.0, "shield_gen": false},
 	],
+	"mc75_profundity_aaa.glb": [
+		{"name": "AFT SHIELD GEN", "part_kind": "blister_gen", "tint": Color(0.58, 0.62, 0.66), "pos": Vector3(0.0, 0.145, -0.22), "part_ext": 0.044, "y_embed": 0.18, "hp": 240.0, "shield_gen": true},
+		{"name": "FWD SHIELD GEN", "part_kind": "blister_gen", "tint": Color(0.58, 0.62, 0.66), "pos": Vector3(0.0, 0.135, 0.22), "part_ext": 0.042, "y_embed": 0.18, "hp": 240.0, "shield_gen": true},
+		{"name": "DORSAL BATTERY", "part_glb": "res://assets/og/turret_4.glb", "tint": Color(0.56, 0.60, 0.64), "pos": Vector3(0.0, 0.142, 0.0), "part_ext": 0.040, "y_embed": 0.16, "hp": 240.0, "shield_gen": false},
+	],
+	"mc80_homeone_aaa.glb": [
+		{"name": "AFT SHIELD GEN", "part_kind": "blister_gen", "tint": Color(0.60, 0.60, 0.58), "pos": Vector3(0.0, 0.078, -0.24), "part_ext": 0.044, "y_embed": 0.18, "hp": 240.0, "shield_gen": true},
+		{"name": "FWD SHIELD GEN", "part_kind": "blister_gen", "tint": Color(0.60, 0.60, 0.58), "pos": Vector3(0.0, 0.068, 0.24), "part_ext": 0.042, "y_embed": 0.18, "hp": 240.0, "shield_gen": true},
+		{"name": "DORSAL BATTERY", "part_glb": "res://assets/og/turret_4.glb", "tint": Color(0.58, 0.58, 0.56), "pos": Vector3(0.0, 0.072, 0.0), "part_ext": 0.040, "y_embed": 0.16, "hp": 240.0, "shield_gen": false},
+	],
+	"mc95_cruiser_aaa.glb": [
+		{"name": "AFT SHIELD GEN", "part_kind": "blister_gen", "tint": Color(0.56, 0.60, 0.66), "pos": Vector3(0.0, 0.088, -0.24), "part_ext": 0.044, "y_embed": 0.18, "hp": 240.0, "shield_gen": true},
+		{"name": "FWD SHIELD GEN", "part_kind": "blister_gen", "tint": Color(0.56, 0.60, 0.66), "pos": Vector3(0.0, 0.082, 0.22), "part_ext": 0.042, "y_embed": 0.18, "hp": 240.0, "shield_gen": true},
+		{"name": "DORSAL BATTERY", "part_glb": "res://assets/og/turret_4.glb", "tint": Color(0.56, 0.60, 0.66), "pos": Vector3(0.0, 0.086, 0.0), "part_ext": 0.040, "y_embed": 0.16, "hp": 240.0, "shield_gen": false},
+	],
+	"nebulon_c_frigate_aaa.glb": [
+		{"name": "FWD SHIELD GEN", "part_kind": "blister_gen", "tint": Color(0.58, 0.60, 0.64), "pos": Vector3(0.0, 0.220, 0.26), "part_ext": 0.048, "y_embed": 0.18, "hp": 200.0, "shield_gen": true},
+		{"name": "AFT TURBOLASER", "part_glb": "res://assets/og/turret_4.glb", "tint": Color(0.58, 0.60, 0.64), "pos": Vector3(0.0, 0.210, -0.26), "part_ext": 0.044, "y_embed": 0.18, "hp": 200.0, "shield_gen": false},
+	],
+	"raider_corvette_aaa.glb": [
+		{"name": "BRIDGE SHIELD", "part_kind": "geodesic_dome", "tint": Color(0.54, 0.58, 0.64), "pos": Vector3(0.0, 0.082, -0.20), "part_ext": 0.046, "y_embed": 0.24, "hp": 190.0, "shield_gen": true},
+		{"name": "DORSAL TURRET", "part_glb": "res://assets/og/turret_2.glb", "tint": Color(0.54, 0.58, 0.64), "pos": Vector3(0.0, 0.068, 0.14), "part_ext": 0.050, "y_embed": 0.16, "hp": 190.0, "shield_gen": false},
+	],
 	"cr90.glb": [
 		{"name": "DORSAL TURRET", "part_glb": "res://assets/og/turret_2.glb", "tint": Color(0.58, 0.62, 0.66), "pos": Vector3(0.0, 0.036, 0.0), "part_ext": 0.052, "y_embed": 0.18, "hp": 180.0, "shield_gen": false},
 		{"name": "COMMS ARRAY", "part_kind": "blister_gen", "tint": Color(0.58, 0.62, 0.66), "pos": Vector3(0.0, 0.044, 0.22), "part_ext": 0.048, "y_embed": 0.22, "hp": 180.0, "shield_gen": true},
@@ -1685,7 +1708,7 @@ func _process(delta: float) -> void:
 		return
 	_broadside_cd -= delta
 	if _broadside_cd <= 0.0:
-		_broadside_cd = randf_range(0.40, 0.85)
+		_broadside_cd = randf_range(1.05, 2.05)
 		var th_d: Dictionary = ShipCatalog.get_theater(SquadronState.selected_map_id)
 		var is_cw: bool = (str(th_d.get("era", "")) == "clone_wars")
 		var col: Color
@@ -1701,7 +1724,7 @@ func _process(delta: float) -> void:
 			if picked != null and is_instance_valid(picked) and bool(picked.get("alive")) and not (neutral_observer and picked.is_in_group("player")):
 				if orig.distance_to(picked.global_position) < 2200.0:
 					dir = (picked.global_position - orig).normalized()
-		_vfx.fire_bolt(orig, dir, 520.0, col, 2.2, 1.85, faction, 10.0, false)
+		_vfx.fire_bolt(orig, dir, 760.0, col, 1.50, 1.12, faction, 10.0, false)
 
 
 func respawn_reinforcement() -> void:

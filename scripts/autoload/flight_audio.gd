@@ -264,7 +264,7 @@ const CLASSICAL_TO_BUNDLED_FALLBACK: Dictionary = {
 	"bach_adagio": "rs_02_hangar_briefing",
 }
 
-# Curated classical soundtrack assignment for every one of the 26 theaters.
+# Curated classical soundtrack assignment for every one of the 28 theaters.
 const THEATER_MUSIC_MAP: Dictionary = {
 	"star_forge": "bald_mountain",
 	"naboo": "jupiter",
@@ -276,6 +276,7 @@ const THEATER_MUSIC_MAP: Dictionary = {
 	"coruscant": "dvorak_newworld4",
 	"mustafar": "bald_mountain",
 	"atollon": "bach_toccata_fugue",
+	"narkina_5": "beethoven_7_allegretto",
 	"scarif": "scheherazade_festival",
 	"tatooine": "dvorak_scherzo",
 	"death_star": "mars",
@@ -291,6 +292,7 @@ const THEATER_MUSIC_MAP: Dictionary = {
 	"vong_coruscant": "saturn",
 	"starkiller_base": "mountain_king",
 	"supremacy_dqar": "mars",
+	"sinta_glacier": "mercury",
 	"exegol": "bald_mountain",
 }
 
@@ -338,6 +340,10 @@ const ENGINE_MAP: Dictionary = {
 	"tie_droid": "res://assets/fotg/sfx/eng_tie.mp3",
 	"vulture": "res://assets/fotg/sfx/eng_vulture.mp3",
 	"tridroid": "res://assets/fotg/sfx/eng_vulture.mp3",
+	"rz2_awing": "res://assets/fotg/sfx/engine_awing.wav",
+	"razor_crest": "res://assets/fotg/sfx/engine_largeship.wav",
+	"fang_fighter": "res://assets/fotg/sfx/engine_awing.wav",
+	"twilight": "res://assets/fotg/sfx/engine_largeship.wav",
 }
 
 const SFX_MAP: Dictionary = {
@@ -398,6 +404,8 @@ var _battle_bus_name: String = "BattleMix"
 var _seismic_bus_name: String = "SeismicDry"
 var _battle_bus_idx: int = -1
 var _battle_lp_fx: AudioEffectLowPassFilter = null
+var _battle_rev_fx: AudioEffectReverb = null
+var _battle_rev_amt: float = 0.0
 var _seismic_player: AudioStreamPlayer = null
 var _seismic_player_3d: AudioStreamPlayer3D = null
 var _seismic_vac_state: String = "idle" # "idle", "suck", "hold", "recover"
@@ -412,23 +420,52 @@ func _setup_seismic_audio_buses() -> void:
 		AudioServer.set_bus_name(_battle_bus_idx, _battle_bus_name)
 		AudioServer.set_bus_send(_battle_bus_idx, "Master")
 	var has_lp: bool = false
+	var has_rev: bool = false
 	for ei in range(AudioServer.get_bus_effect_count(_battle_bus_idx)):
 		var fx: AudioEffect = AudioServer.get_bus_effect(_battle_bus_idx, ei)
 		if fx is AudioEffectLowPassFilter:
 			_battle_lp_fx = fx as AudioEffectLowPassFilter
 			has_lp = true
-			break
+		elif fx is AudioEffectReverb:
+			_battle_rev_fx = fx as AudioEffectReverb
+			has_rev = true
 	if not has_lp:
 		_battle_lp_fx = AudioEffectLowPassFilter.new()
 		_battle_lp_fx.cutoff_hz = 20500.0
 		_battle_lp_fx.resonance = 0.65
 		AudioServer.add_bus_effect(_battle_bus_idx, _battle_lp_fx)
 		AudioServer.set_bus_effect_enabled(_battle_bus_idx, AudioServer.get_bus_effect_count(_battle_bus_idx) - 1, false)
+	if not has_rev:
+		_battle_rev_fx = AudioEffectReverb.new()
+		_battle_rev_fx.room_size = 0.74
+		_battle_rev_fx.damping = 0.36
+		_battle_rev_fx.spread = 0.85
+		_battle_rev_fx.dry = 1.0
+		_battle_rev_fx.wet = 0.0
+		AudioServer.add_bus_effect(_battle_bus_idx, _battle_rev_fx)
+		AudioServer.set_bus_effect_enabled(_battle_bus_idx, AudioServer.get_bus_effect_count(_battle_bus_idx) - 1, false)
 	if AudioServer.get_bus_index(_seismic_bus_name) < 0:
 		AudioServer.add_bus()
 		var s_idx: int = AudioServer.bus_count - 1
 		AudioServer.set_bus_name(s_idx, _seismic_bus_name)
 		AudioServer.set_bus_send(s_idx, "Master")
+
+func set_cavern_reverb(amount: float) -> void:
+	var target_a: float = clampf(amount, 0.0, 1.0)
+	if absf(target_a - _battle_rev_amt) < 0.008 and target_a > 0.01:
+		return
+	_battle_rev_amt = target_a
+	if _battle_bus_idx < 0:
+		_setup_seismic_audio_buses()
+	if _battle_bus_idx < 0 or _battle_rev_fx == null:
+		return
+	var en: bool = target_a > 0.02
+	_battle_rev_fx.wet = target_a * 0.28
+	_battle_rev_fx.room_size = lerpf(0.55, 0.78, target_a)
+	for ei in range(AudioServer.get_bus_effect_count(_battle_bus_idx)):
+		if AudioServer.get_bus_effect(_battle_bus_idx, ei) == _battle_rev_fx:
+			AudioServer.set_bus_effect_enabled(_battle_bus_idx, ei, en)
+			break
 
 func _set_battle_lp_enabled(enabled: bool, cutoff_hz: float = 20500.0) -> void:
 	if _battle_bus_idx < 0 or _battle_lp_fx == null:
