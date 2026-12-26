@@ -5161,6 +5161,15 @@ func _build_credits_dialog() -> void:
 	_add_credits_line(roll, "Engineering & 3D Asset Pipelines  -  Gemini 4 Neon & Carbon / Claude Opus", SwUiTheme.TEXT_SOFT, 12 if is_mob_c else 14)
 	_add_credits_line(roll, "Code License: GNU AGPL-3.0-or-later  |  Runtime: Godot Engine 4.8 (MIT)", SwUiTheme.HOLO_ICE, 11 if is_mob_c else 13)
 
+	_add_credits_gap(roll, 18.0)
+	_add_credits_divider(roll)
+	_add_credits_gap(roll, 12.0)
+	_add_credits_line(roll, "LEGAL & NON-COMMERCIAL FAN PROJECT NOTICE", SwUiTheme.AMBER_ACCENT, 14 if is_mob_c else 17)
+	_add_credits_line(roll, "Omega Squadrons is a free, non-commercial, open-source fan project with zero monetization (no sales, ads, or donations).", SwUiTheme.TEXT_SOFT, 11 if is_mob_c else 13)
+	_add_credits_line(roll, "NOT affiliated with, endorsed, sponsored, or approved by The Walt Disney Company, Lucasfilm Ltd. LLC, or Electronic Arts.", SwUiTheme.TEXT_SOFT, 11 if is_mob_c else 13)
+	_add_credits_line(roll, "Star Wars, Battlefront, Rogue Squadron & related marks belong to their respective owners. Third-party assets retain their original Creative Commons / Public Domain licenses.", SwUiTheme.HOLO_ICE, 10 if is_mob_c else 12)
+	_add_credits_line(roll, "Rights holders may request immediate removal or attribution updates via github.com/Luuke42/omegasquadrons.", SwUiTheme.AUREBESH_SAND, 10 if is_mob_c else 12)
+
 	_add_credits_gap(roll, 22.0)
 	_add_credits_divider(roll)
 	_add_credits_gap(roll, 14.0)
@@ -5170,12 +5179,14 @@ func _build_credits_dialog() -> void:
 	# Strictly alphabetical list of all 3D models, audio packs, classical works & terrain datasets
 	var all_assets: Array = [
 		["A-Wing RZ-1 & 3D Cockpit", "Fate of the Galaxy / OpenGalaxy Community", "Community Fan Mod (Non-Commercial)"],
-		["AAT Armored Assault Tank", "ARKON-83 (Sketchfab)", "CC BY 4.0"],
+		["A-Wing RZ-2 Resistance Interceptor", "Blue-Six6 (Sketchfab) / Blender AAA Livery", "CC BY 4.0"],
+		["AAT Armored Assault Tank", "ARKON MAREK / ARKON-83 (Sketchfab)", "CC BY 4.0"],
 		["Acclamator-Class Assault Ship", "OpenGalaxy / FOTG Community", "Community Fan Mod (Non-Commercial)"],
 		["Adagio in D Minor, BWV 974 (Bach / Marcello)", "Constantin Stephan (2019)", "Public Domain / CC0"],
 		["Alpha-3 Nimbus V-Wing & Clone Wars Fleet", "Omega Squadrons / Blender AAA Custom", "GNU AGPL-3.0"],
 		["ARC-170 Starfighter & 3D Cockpit", "Fate of the Galaxy Community", "Community Fan Mod (Non-Commercial)"],
-		["AT-ACT & AT-AT Walkers (14-Bone Rigged)", "Fate of the Galaxy / Escape Order 42", "Community Fan Mod / AGPL-3.0"],
+		["AT-ACT & AT-AT Walkers (14-Bone Rigged)", "Fate of the Galaxy / Escape Order 42 / Blender AAA", "Community Fan Mod / AGPL-3.0"],
+		["AT-AP All Terrain Attack Pod Walker", "ARKON MAREK / ARKON-83 (Sketchfab)", "CC BY 4.0"],
 		["AT-ST Walker (10-Bone Rigged)", "super7 (Sketchfab) / Order 42 Rig", "CC BY 4.0"],
 		["AT-TE Tactical Enforcer Walker", "R3negadeAidan (Sketchfab)", "CC BY 4.0"],
 		["Aurek Tactical Striker & Old Republic Fleet", "OpenGalaxy Community", "Community Fan Mod (Non-Commercial)"],
@@ -5183,17 +5194,20 @@ func _build_credits_dialog() -> void:
 		["Bespin Cloud City & Tibanna Gas Mines", "Omega Squadrons / Blender AAA Custom", "GNU AGPL-3.0"],
 		["BTL-A4 Y-Wing & 3D Cockpit", "Fate of the Galaxy Community", "Community Fan Mod (Non-Commercial)"],
 		["BTL-B Clone Wars Republic Y-Wing", "Sketchfab Community / Blender AAA Remaster", "CC BY 4.0"],
-		["Coruscant Skyline Buildings", "Daniel (Sketchfab)", "CC BY 4.0"],
+		["Clone Turbo Tank (HAVw A6 Juggernaut)", "bruhepic925 (Sketchfab) / Blender AAA Remaster", "CC BY 4.0"],
+		["Coruscant Skyline Buildings", "Daniel / DanielAndersson (Sketchfab)", "CC BY 4.0"],
 		["CR90 Corellian Corvette & Nebulon-B Frigate", "Fate of the Galaxy Community", "Community Fan Mod (Non-Commercial)"],
 		["Death Star Trench & Surface Modules", "OpenGalaxy / Omega Squadrons AAA", "Community Fan Mod / AGPL-3.0"],
-		["Delta-7 & Delta-7B Aethersprite Jedi Starfighters", "DrEgguin (Sketchfab) / Blender AAA Remaster", "CC BY 4.0"],
+		["Delta-7 & Delta-7B Aethersprite (Anakin / Obi-Wan / Plo Koon)", "DrEgguin & Teck S. (Sketchfab) / Blender AAA", "CC BY 4.0"],
 		["Dwarf Spider Droid & Homing Spider Droid", "Mind Mulch for The Masses (Sketchfab)", "CC BY 4.0"],
 		["E-Wing & Z-95 Headhunter", "Fate of the Galaxy Community", "Community Fan Mod (Non-Commercial)"],
 		["Ebon Hawk & Sith Fury-Class Interceptor", "OpenGalaxy Community", "Community Fan Mod (Non-Commercial)"],
 		["Eta-2 Actis-Class Interceptor (7 Variants)", "Rowen Halpern (Sketchfab)", "CC BY 4.0"],
-		["Executor-Class Super Star Destroyer", "Daniel (Sketchfab)", "CC BY 4.0"],
+		["Executor-Class Super Star Destroyer", "Daniel / DanielAndersson (Sketchfab)", "CC BY 4.0"],
 		["Firespray-31 Patrol Craft & Ghost VCX-100", "Fate of the Galaxy Community", "Community Fan Mod (Non-Commercial)"],
+		["G9 Rigger Freighter (The Twilight)", "A308 Digital (Sketchfab)", "CC BY 4.0"],
 		["Gozanti-Class Light Cruiser", "Cpt.Kirk (Sketchfab)", "CC BY 4.0"],
+		["GR-75 Medium Transport", "Daniel / DanielAndersson (Sketchfab)", "CC BY 4.0"],
 		["Hailfire Droid Tank (Rigged)", "Pedro Valim (Sketchfab) / Order 42 Rig", "CC BY 4.0"],
 		["Home One, Venator & Imperial Hangars", "Omega Squadrons / Blender AAA Custom", "GNU AGPL-3.0"],
 		["Hoth, Jakku & Tatooine 20 km Real-World DEMs", "ESA Copernicus / AWS Open Data Terrain Tiles", "Open Data / CC BY 4.0"],
@@ -5201,11 +5215,16 @@ func _build_credits_dialog() -> void:
 		["LAAT/i Republic Gunship & Coruscant Corps", "smithson17 & Just Ryk (Sketchfab)", "CC BY 4.0"],
 		["Lambda-Class T-4a Imperial Shuttle", "Fate of the Galaxy Community", "Community Fan Mod (Non-Commercial)"],
 		["Lucrehulk-Class Battleship & Core Ship", "Orbital Ring-Dock & ThrillDaWill (Sketchfab)", "CC BY 4.0"],
+		["MC75 Profundity, MC95 & Nebulon-C Capital Fleet", "daltourdart (Sketchfab) / Blender AAA Remaster", "CC BY 4.0"],
 		["Millennium Falcon YT-1300 & 3D Cockpit", "Fate of the Galaxy Community", "Community Fan Mod (Non-Commercial)"],
+		["Mon Calamari Star Cruiser (MC80 Home One)", "Cpt.Kirk (Sketchfab) / Blender AAA Remaster", "CC BY 4.0"],
 		["Munificent-Class Frigate & Vulture Droid", "A308 Digital / lolqeeeeeeeeee (Sketchfab)", "CC BY 4.0"],
 		["N-1 Naboo Starfighter & Royal Cruiser", "Fate of the Galaxy / OpenGalaxy Community", "Community Fan Mod (Non-Commercial)"],
+		["Narkina 5 Imperial Prison & Sinta Glacier Colony", "Omega Squadrons / Blender AAA Custom", "GNU AGPL-3.0"],
 		["Night on Bald Mountain (Modest Mussorgsky)", "Public Domain Orchestral Archive", "Public Domain / CC0"],
 		["Poe Dameron Black One & Resistance T-70 X-Wings (3 Liveries)", "Sketchfab Community / Blender AAA Remaster", "CC BY 4.0"],
+		["Raider-Class Imperial Corvette", "Daniel / DanielAndersson (Sketchfab)", "CC BY 4.0"],
+		["Razor Crest ST-70 Gunship & 3D Cockpit", "Quiznos323 (Sketchfab) / Blender AAA Chrome", "CC BY-NC-SA 4.0"],
 		["Rhapsody on a Theme of Paganini (Rachmaninoff)", "Public Domain Orchestral Archive", "Public Domain / CC0"],
 		["Scarif Citadel, Shield Gate & Archipelago", "Omega Squadrons / Blender AAA Custom", "GNU AGPL-3.0"],
 		["Scheherazade: IV. Festival at Baghdad", "Nikolai Rimsky-Korsakov / PD Archive", "Public Domain / CC0"],
@@ -5214,10 +5233,12 @@ func _build_credits_dialog() -> void:
 		["Starfighter Combat SFX & Engine Audio", "Fate of the Galaxy / OpenGalaxy Audio Team", "Community Fan Mod (Non-Commercial)"],
 		["Symphony No. 7, II. Allegretto (Beethoven)", "Public Domain Orchestral Archive", "Public Domain / CC0"],
 		["Symphony No. 9 'New World' III & IV (Dvorak)", "Public Domain Orchestral Archive", "Public Domain / CC0"],
+		["Tatooine Sandcrawler", "tegnemaskin (Sketchfab)", "CC BY 4.0"],
 		["The Four Seasons: Summer Presto (Vivaldi)", "The Modena Chamber Orchestra", "Public Domain / CC0"],
 		["The Planets: Mars, Mercury, Jupiter, Saturn, Neptune", "Gustav Holst / Public Domain Archive", "Public Domain / CC0"],
 		["TIE Fighter, Interceptor, Bomber, Defender & Droid", "Fate of the Galaxy / Omega Squadrons", "Community Fan Mod / AGPL-3.0"],
 		["Toccata & Fugue in D Minor, BWV 565 (J.S. Bach)", "Public Domain Organ Archive", "Public Domain / CC0"],
+		["TX-130 Saber-Class Republic Fighter Tank", "LarsH. (Sketchfab) / Blender AAA Remaster", "CC BY 4.0"],
 		["V-19 Torrent, V-Wing Airspeeder & World Devastator", "Fate of the Galaxy / Omega Squadrons AAA", "Community Fan Mod / AGPL-3.0"],
 		["Venator-Class Republic Star Destroyer", "ForkyForklift (Sketchfab)", "CC BY 4.0"],
 		["X-Wing T-65B, XJ-Wing & First Order / Vong Fleets", "Fate of the Galaxy / OpenGalaxy Community", "Community Fan Mod (Non-Commercial)"],

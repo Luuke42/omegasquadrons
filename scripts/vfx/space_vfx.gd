@@ -100,39 +100,40 @@ void fragment() {
 	// Realistic blackbody temperature evolution with high-contrast turbulent fissures:
 	// Early stage shows roaring molten-orange/gold plasma veins framed by hot crimson billows
 	// (avoiding flat whiteout), cooling naturally into glowing ember cracks inside frayed dark 3D smoke.
-	float heat_env = pow(max(0.0, 1.0 - clamp(t * 1.18, 0.0, 1.0)), 1.48);
+	float heat_env = pow(max(0.0, 1.0 - clamp(t * 1.18, 0.0, 1.0)), 1.42);
 	// Drive white-hot core strictly through sharp volcanic fissures (eliminates flat white snowball blowout!)
-	float fissure_hot = pow(clamp(fissure, 0.0, 1.0), 2.15) * pow(ndv, 1.55);
-	float core_bias = pow(ndv, 1.35) * 0.28 + crevice * 0.44 + fissure * 0.68 + fissure_hot * 0.62;
-	float cool_crust = smoothstep(0.04, 0.66, t) * (0.48 + (1.0 - ndv) * 0.46 + v_disp * 0.40);
-	float temp = clamp(heat_env * (0.38 + core_bias * 0.72) - cool_crust * 0.86, 0.0, 1.08);
+	float fissure_hot = pow(clamp(fissure, 0.0, 1.0), 2.10) * pow(ndv, 1.50);
+	float core_bias = pow(ndv, 1.30) * 0.24 + crevice * 0.48 + fissure * 0.72 + fissure_hot * 0.68;
+	// Earlier outer billowing charcoal soot ridges framing the blazing molten plasma core (Battlefront daylight contrast!)
+	float cool_crust = smoothstep(0.015, 0.42, t) * (0.42 + (1.0 - ndv) * 0.52 + v_disp * 0.56);
+	float temp = clamp(heat_env * (0.36 + core_bias * 0.76) - cool_crust * 0.92, 0.0, 1.08);
 
 	float sky_lit = clamp(normalize(v_world_nrm).y * 0.5 + 0.5, 0.0, 1.0);
-	vec3 c_ash_dark = vec3(0.055, 0.042, 0.036);
-	vec3 c_ash_lit = vec3(0.20, 0.165, 0.140);
-	vec3 c_smoke = mix(c_ash_dark, c_ash_lit, clamp(sky_lit * 0.62 + n1 * 0.38, 0.0, 1.0));
-	vec3 c_char = vec3(0.76, 0.13, 0.018);
-	vec3 c_molten = vec3(1.52, 0.44, 0.045);
-	vec3 c_white = vec3(2.05, 1.48, 0.68);
+	vec3 c_ash_dark = vec3(0.018, 0.014, 0.014);
+	vec3 c_ash_lit = vec3(0.115, 0.092, 0.082);
+	vec3 c_smoke = mix(c_ash_dark, c_ash_lit, clamp(sky_lit * 0.52 + n1 * 0.48, 0.0, 1.0));
+	vec3 c_char = vec3(0.95, 0.14, 0.014);
+	vec3 c_molten = vec3(2.05, 0.52, 0.036);
+	vec3 c_white = vec3(2.95, 2.08, 0.92);
 
-	vec3 c_char_t = mix(c_char, tint_col * 0.74, tint_mix);
-	vec3 c_molten_t = mix(c_molten, tint_col * 1.65, tint_mix);
-	vec3 c_white_t = mix(c_white, mix(tint_col * 1.45 + vec3(0.70), vec3(2.05, 2.25, 2.45), 0.50), tint_mix);
+	vec3 c_char_t = mix(c_char, tint_col * 0.80, tint_mix);
+	vec3 c_molten_t = mix(c_molten, tint_col * 1.90, tint_mix);
+	vec3 c_white_t = mix(c_white, mix(tint_col * 1.55 + vec3(0.80), vec3(2.55, 2.70, 2.85), 0.54), tint_mix);
 
-	vec3 col = mix(c_smoke, c_char_t, smoothstep(0.16, 0.36, temp));
-	col = mix(col, c_molten_t, smoothstep(0.36, 0.68, temp));
-	col = mix(col, c_white_t, smoothstep(0.78, 1.06, temp));
-	float hdr_mul = 1.0 + smoothstep(0.62, 1.08, temp) * 0.48;
+	vec3 col = mix(c_smoke, c_char_t, smoothstep(0.19, 0.34, temp));
+	col = mix(col, c_molten_t, smoothstep(0.34, 0.62, temp));
+	col = mix(col, c_white_t, smoothstep(0.72, 1.02, temp));
+	float hdr_mul = 1.0 + smoothstep(0.54, 1.04, temp) * 0.68;
 
-	// Soft 3D volumetric Fresnel silhouette + turbulent cellular edge breakup (no round bubble rim!)
-	float edge_soft = pow(ndv, mix(0.76, 1.65, smoothstep(0.16, 0.85, t)));
-	float turb_dens = clamp(n1 * 0.62 + n2 * 0.52 + (1.0 - v_disp) * 0.18, 0.0, 1.32);
-	float rim_erode = (1.0 - ndv) * (0.28 + 0.34 * smoothstep(0.20, 0.85, t));
-	float erode_lo = smoothstep(0.32, 0.96, t) * 0.86 + rim_erode;
-	float erode_hi = erode_lo + 0.36;
+	// Soft 3D volumetric Fresnel silhouette + aggressive turbulent cellular edge breakup (zero round bubble rim in bright sky!)
+	float edge_soft = pow(ndv, mix(0.92, 1.80, smoothstep(0.10, 0.82, t)));
+	float turb_dens = clamp(n1 * 0.58 + n2 * 0.58 + (1.0 - v_disp) * 0.16, 0.0, 1.32);
+	float rim_erode = (1.0 - ndv) * (0.44 + 0.34 * smoothstep(0.14, 0.80, t));
+	float erode_lo = smoothstep(0.24, 0.94, t) * 0.86 + rim_erode;
+	float erode_hi = erode_lo + 0.30;
 	float dissolve = smoothstep(erode_lo, erode_hi, turb_dens);
 	float life_fade = 1.0 - smoothstep(0.74, 1.0, t);
-	float alpha = clamp(edge_soft * dissolve * life_fade * opacity, 0.0, 0.94);
+	float alpha = clamp(edge_soft * dissolve * life_fade * opacity, 0.0, 0.96);
 	if (alpha < 0.015) {
 		discard;
 	}
@@ -264,19 +265,19 @@ void fragment() {
 	float across = abs(UV.x * 2.0 - 1.0);
 	float along = clamp(UV.y, 0.0, 1.0);
 	float head_tip = smoothstep(0.0, 0.14, along);
-	float tail_fade = pow(max(0.0, 1.0 - along), 1.65);
-	float cross_g = exp(-across * across * 6.5);
+	float tail_fade = pow(max(0.0, 1.0 - along), 1.55);
+	float cross_g = exp(-across * across * 5.8);
 	float e = head_tip * tail_fade * cross_g * clamp(heat * 1.25, 0.0, 1.0);
 	if (e < 0.004) {
 		discard;
 	}
-	vec3 c_red = vec3(1.0, 0.24, 0.04);
-	vec3 c_amb = vec3(1.0, 0.68, 0.18);
-	vec3 c_wht = vec3(1.0, 0.97, 0.88);
+	vec3 c_red = vec3(1.0, 0.16, 0.02);
+	vec3 c_amb = vec3(1.0, 0.52, 0.06);
+	vec3 c_wht = vec3(1.0, 0.96, 0.82);
 	vec3 col = mix(c_red, c_amb, smoothstep(0.12, 0.55, heat));
-	col = mix(col, c_wht, smoothstep(0.55, 0.95, heat) * (1.0 - along * 0.55));
+	col = mix(col, c_wht, smoothstep(0.62, 0.98, heat) * (1.0 - along * 0.65) * exp(-across * across * 9.0));
 	ALBEDO = col * e * gain;
-	ALPHA = clamp(e, 0.0, 0.96);
+	ALPHA = 1.0;
 }
 """
 
@@ -305,61 +306,164 @@ void fragment() {
 
 const LASER_BOLT_SHADER := """
 shader_type spatial;
-render_mode unshaded, blend_add, cull_disabled, depth_draw_never, fog_disabled;
+render_mode unshaded, blend_mix, cull_disabled, depth_draw_never, fog_disabled;
 
-uniform vec3 bolt_col : source_color = vec3(1.0, 0.22, 0.16);
+uniform vec3 bolt_col : source_color = vec3(1.0, 0.01, 0.025);
 uniform vec3 core_col : source_color = vec3(1.0, 0.99, 0.96);
 uniform float gain = 4.6;
-uniform float core_scale = 8.4;
-uniform float sheath_scale = 3.6;
+uniform float core_gain = 1.75;
+uniform float sheath_gain = 0.88;
+uniform float core_scale = 6.2;
+uniform float sheath_scale = 2.4;
+uniform float halo_scale = 1.9;
 uniform float expand_scale = 1.0;
+uniform float ripple_amp = 0.04;
+uniform float ripple_freq = 24.0;
+uniform float tail_softness = 0.36;
+uniform float is_core_pass = 0.0;
+
+varying float v_dist_boost;
 
 void vertex() {
 	vec3 world_v = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	float cam_d = length(world_v - CAMERA_POSITION_WORLD);
-	float min_expand = clamp(cam_d * 0.0018 * expand_scale, 0.0, 1.6 * expand_scale);
+	// Keep close/cockpit bolts razor-thin (<45m), smoothly boost optical readability at combat distance (>120m)
+	float far_ramp = smoothstep(45.0, 145.0, cam_d);
+	float min_expand = clamp(cam_d * 0.0021 * expand_scale * far_ramp, 0.0, 1.55 * expand_scale);
 	float xy_len = length(VERTEX.xy);
-	if (xy_len > 0.0001) {
+	if (xy_len > 0.0001 && min_expand > 0.0001) {
 		vec2 rad_dir = VERTEX.xy / xy_len;
 		float sx = max(length(MODEL_MATRIX[0].xyz), 0.01);
 		VERTEX.xy += rad_dir * (min_expand / sx);
 	}
+	v_dist_boost = 1.0 + smoothstep(120.0, 480.0, cam_d) * 0.48;
 }
 
 void fragment() {
-	float across = abs(UV.x - 0.5);
+	float across = abs(UV.x * 2.0 - 1.0);
 	float along = clamp(UV.y, 0.0, 1.0);
-	float end_taper = smoothstep(0.0, 0.09, along) * (1.0 - smoothstep(0.88, 1.0, along));
-	float core_mask = exp(-pow(across * core_scale, 2.0));
-	float sheath = exp(-pow(across * sheath_scale, 2.0));
-	float shimmer = 0.96 + 0.04 * sin(along * 16.0 - TIME * 34.0);
-	vec3 col = mix(bolt_col, core_col, clamp(core_mask * 0.72, 0.0, 0.92));
-	ALBEDO = col * (sheath * 0.62 + core_mask * 1.32) * gain * end_taper * shimmer;
-	ALPHA = clamp((sheath * 0.85 + core_mask * 0.55) * end_taper, 0.0, 1.0);
+	float edge_cut = 1.0 - smoothstep(0.84, 1.0, across);
+	// Asymmetric plasma lance: wispy tapered trailing tail (u=0) -> taut shaft -> crisp needle tip (u=1)
+	float tail_env = pow(smoothstep(0.0, max(tail_softness, 0.12), along), 1.32);
+	float head_env = 1.0 - smoothstep(0.90, 1.0, along);
+	float head_boost = 1.0 + 0.30 * exp(-pow((along - 0.89) / 0.13, 2.0));
+	float shimmer = 1.0 - ripple_amp + ripple_amp * (
+		0.62 * sin(along * ripple_freq - TIME * 46.0) +
+		0.38 * cos(along * ripple_freq * 1.73 - TIME * 72.0)
+	);
+
+	// Hyper-saturated chromatic optical sheath (blend_mix replaces desaturating bright cloud channels while emitting rich HDR color!)
+	float inner_sheath = exp(-pow(across * sheath_scale, 2.0));
+	float outer_halo = exp(-across * halo_scale) * (1.0 - smoothstep(0.36, 0.98, across));
+	float env = tail_env * head_env * edge_cut;
+	float alpha_v = clamp((inner_sheath * 0.86 + outer_halo * 0.38) * env, 0.0, 0.92);
+	if (alpha_v < 0.006) {
+		discard;
+	}
+	// Constant hyper-saturated HDR radiance across sheath (never dims to dark gray at translucent outer edge!)
+	float hdr_rad = mix(2.4, 4.6, clamp(inner_sheath * 1.15, 0.0, 1.0)) * sheath_gain * (gain * 0.32) * head_boost * shimmer * v_dist_boost;
+	ALBEDO = bolt_col * hdr_rad;
+	ALPHA = alpha_v;
+}
+"""
+
+const LASER_BOLT_CORE_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_add, cull_disabled, depth_draw_never, fog_disabled;
+
+uniform vec3 bolt_col : source_color = vec3(1.0, 0.01, 0.025);
+uniform vec3 core_col : source_color = vec3(1.0, 0.99, 0.96);
+uniform float gain = 4.6;
+uniform float core_gain = 1.85;
+uniform float core_scale = 2.85;
+uniform float expand_scale = 0.18;
+uniform float ripple_amp = 0.03;
+uniform float ripple_freq = 24.0;
+uniform float tail_softness = 0.28;
+
+varying float v_dist_boost;
+
+void vertex() {
+	vec3 world_v = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	float cam_d = length(world_v - CAMERA_POSITION_WORLD);
+	float far_ramp = smoothstep(45.0, 145.0, cam_d);
+	float min_expand = clamp(cam_d * 0.0019 * expand_scale * far_ramp, 0.0, 0.55 * expand_scale);
+	float xy_len = length(VERTEX.xy);
+	if (xy_len > 0.0001 && min_expand > 0.0001) {
+		vec2 rad_dir = VERTEX.xy / xy_len;
+		float sx = max(length(MODEL_MATRIX[0].xyz), 0.01);
+		VERTEX.xy += rad_dir * (min_expand / sx);
+	}
+	v_dist_boost = 1.0 + smoothstep(120.0, 480.0, cam_d) * 0.42;
+}
+
+void fragment() {
+	float across = abs(UV.x * 2.0 - 1.0);
+	float along = clamp(UV.y, 0.0, 1.0);
+	float edge_cut = 1.0 - smoothstep(0.78, 1.0, across);
+	float core_along = smoothstep(0.06, max(tail_softness, 0.14), along) * (1.0 - smoothstep(0.92, 1.0, along));
+	float head_boost = 1.0 + 0.34 * exp(-pow((along - 0.89) / 0.13, 2.0));
+	float shimmer = 1.0 - ripple_amp + ripple_amp * (
+		0.62 * sin(along * ripple_freq - TIME * 46.0) +
+		0.38 * cos(along * ripple_freq * 1.73 - TIME * 72.0)
+	);
+	float filament = exp(-pow(across * core_scale, 2.0)) * core_along * head_boost * edge_cut;
+	if (filament < 0.005) {
+		discard;
+	}
+	vec3 c_mix = mix(bolt_col, core_col, clamp(filament * 1.45, 0.0, 0.99));
+	ALBEDO = c_mix * filament * core_gain * gain * shimmer * v_dist_boost;
+	ALPHA = 1.0;
+}
+"""
+
+const MUZZLE_CORE_3D_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, fog_disabled;
+
+uniform vec3 orb_col : source_color = vec3(1.0, 0.015, 0.035);
+uniform vec3 core_col : source_color = vec3(1.0, 0.99, 0.96);
+uniform float power = 4.2;
+uniform float gain = 6.8;
+uniform float fade = 1.0;
+
+void fragment() {
+	float ndv = clamp(abs(dot(normalize(NORMAL), normalize(VIEW))), 0.0, 1.0);
+	float rim = pow(ndv, power);
+	float hot = pow(ndv, power * 1.80);
+	float e = rim * clamp(fade, 0.0, 1.0);
+	if (e < 0.004) {
+		discard;
+	}
+	vec3 col = mix(orb_col, core_col, clamp(hot * 1.35, 0.0, 0.99));
+	ALBEDO = col * e * gain;
+	ALPHA = 1.0;
 }
 """
 
 const MUZZLE_FLASH_SHADER := """
 shader_type spatial;
-render_mode unshaded, blend_add, depth_draw_never, cull_disabled, fog_disabled;
+render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, fog_disabled;
 
-uniform vec3 flash_col : source_color = vec3(1.0, 0.34, 0.20);
-uniform float gain = 7.2;
+uniform vec3 flash_col : source_color = vec3(1.0, 0.012, 0.032);
+uniform float gain = 4.6;
 uniform float fade = 1.0;
+uniform float glint_strength = 0.20;
+uniform float glint_roll = 0.0;
 
 void vertex() {
 	float sx = length(MODEL_MATRIX[0].xyz);
 	float sy = length(MODEL_MATRIX[1].xyz);
 	float sz = length(MODEL_MATRIX[2].xyz);
-	float rot_z = atan(MODEL_MATRIX[0].y, MODEL_MATRIX[0].x);
-	float c = cos(rot_z);
-	float s = sin(rot_z);
+	float c = cos(glint_roll);
+	float s = sin(glint_roll);
 	vec3 inst_pos = MODEL_MATRIX[3].xyz;
 	vec3 cam_pos_w = MAIN_CAM_INV_VIEW_MATRIX[3].xyz;
+	vec3 cam_up_w = normalize(MAIN_CAM_INV_VIEW_MATRIX[1].xyz);
 	vec3 to_cam = cam_pos_w - inst_pos;
 	float dist = max(length(to_cam), 0.001);
 	vec3 fwd_w = to_cam / dist;
-	vec3 ref_up = abs(fwd_w.y) > 0.985 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
+	vec3 ref_up = abs(dot(fwd_w, cam_up_w)) > 0.985 ? normalize(MAIN_CAM_INV_VIEW_MATRIX[0].xyz) : cam_up_w;
 	vec3 right_w = normalize(cross(ref_up, fwd_w));
 	vec3 up_w = cross(fwd_w, right_w);
 	mat4 bm = mat4(
@@ -379,15 +483,26 @@ void vertex() {
 void fragment() {
 	vec2 p = UV * 2.0 - vec2(1.0);
 	float r = length(p);
-	float core = exp(-r * r * 14.0);
-	float halo = exp(-r * r * 3.8) * 0.55;
-	float sp_x = exp(-abs(p.y) * 26.0) * exp(-abs(p.x) * 2.8);
-	float sp_y = exp(-abs(p.x) * 26.0) * exp(-abs(p.y) * 2.8);
-	float edge = 1.0 - smoothstep(0.45, 0.96, r);
-	float e = (core * 1.45 + halo + (sp_x + sp_y) * 0.65) * edge * fade;
-	vec3 col = mix(flash_col, vec3(1.0, 0.98, 0.92), clamp(core * 1.1, 0.0, 0.95));
-	ALBEDO = col * e * gain;
-	ALPHA = clamp(e, 0.0, 1.0);
+	if (r >= 0.99) {
+		discard;
+	}
+	float edge = 1.0 - smoothstep(0.42, 0.98, r);
+	// Exact Takodana T-70 pinpoint optical bloom: razor-tiny white-hot dot + lush deep-ruby translucent circular lens halo!
+	float pinpoint = exp(-r * r * 68.0);
+	float inner_flare = exp(-r * r * 12.5);
+	float bloom_halo = exp(-r * 2.95) * 0.78 * edge;
+	float anam_h = exp(-abs(p.y) * 30.0) * exp(-abs(p.x) * 4.0) * glint_strength;
+	float star_v = exp(-abs(p.x) * 36.0) * exp(-abs(p.y) * 6.8) * (glint_strength * 0.34);
+	float alpha_v = clamp((pinpoint * 1.15 + inner_flare * 0.72 + bloom_halo * 0.44 + (anam_h + star_v) * 0.45) * edge * fade, 0.0, 0.96);
+	if (alpha_v < 0.005) {
+		discard;
+	}
+	// Pure hyper-saturated ruby/emerald/cobalt lens halo surrounding razor-tiny white pinpoint!
+	float white_mix = clamp(pinpoint * 1.35, 0.0, 0.98);
+	vec3 base_col = mix(flash_col, vec3(1.0, 0.99, 0.96), white_mix);
+	float hdr_e = mix(2.6, 8.8, white_mix) * (gain * 0.28) * (0.85 + inner_flare * 0.55);
+	ALBEDO = base_col * hdr_e;
+	ALPHA = alpha_v;
 }
 """
 
@@ -595,7 +710,10 @@ var _targets: Array[Node3D] = []
 var _seismic_shader: Shader
 var _comp_beam_shader: Shader
 var _bolt_shader: Shader
+var _bolt_core_shader: Shader
 var _muzzle_shader: Shader
+var _muzzle_core_shader: Shader
+var _era_laser_override: String = ""
 var _torp_orb_shader: Shader
 var _torp_plume_shader: Shader
 var _bolt_mat_cache: Dictionary = {}
@@ -718,8 +836,9 @@ func _build_crossed_bolt_mesh(bolt_len: float, bolt_w: float, z_start: float = 0
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var hw := bolt_w * 0.5
-	var z_stops: PackedFloat32Array = PackedFloat32Array([0.0, 0.12, 0.86, 1.0]) if tapered else PackedFloat32Array([0.0, 1.0])
-	var w_stops: PackedFloat32Array = PackedFloat32Array([0.24, 1.0, 0.86, 0.18]) if tapered else PackedFloat32Array([1.0, 1.0])
+	# Smooth 7-stop aerodynamic plasma lance: wispy tail (u=0) -> taut shaft -> crisp needle tip (u=1)
+	var z_stops: PackedFloat32Array = PackedFloat32Array([0.0, 0.14, 0.35, 0.65, 0.88, 0.96, 1.0]) if tapered else PackedFloat32Array([0.0, 1.0])
+	var w_stops: PackedFloat32Array = PackedFloat32Array([0.14, 0.54, 0.84, 0.96, 1.0, 0.62, 0.12]) if tapered else PackedFloat32Array([1.0, 1.0])
 	for deg in [0.0, 60.0, 120.0]:
 		var ang := deg_to_rad(deg)
 		var cx := cos(ang)
@@ -745,18 +864,18 @@ func _build_crossed_bolt_mesh(bolt_len: float, bolt_w: float, z_start: float = 0
 	return st.commit()
 
 func _ready() -> void:
-	# Sleek Episode IV / Rogue One razor-sharp blaster & turbolaser bolts (slim tapered lances so starfighters stay readable!)
+	# Film-reference razor-sleek tapered plasma lances (outer bloom sheath + hair-thin incandescent filament core)
 	_bolt_outer_mesh = _build_crossed_bolt_mesh(26.0, 0.86, 0.0, true)
-	_bolt_core_mesh = _build_crossed_bolt_mesh(24.8, 0.28, -0.6, true)
+	_bolt_core_mesh = _build_crossed_bolt_mesh(23.8, 0.26, -1.8, true)
 	_bolt_player_outer_mesh = _build_crossed_bolt_mesh(26.0, 0.68, 0.0, true)
-	_bolt_player_core_mesh = _build_crossed_bolt_mesh(24.8, 0.22, -0.6, true)
+	_bolt_player_core_mesh = _build_crossed_bolt_mesh(23.8, 0.22, -1.8, true)
 	_muzzle_sphere_mesh = SphereMesh.new()
-	_muzzle_sphere_mesh.radius = 0.42
-	_muzzle_sphere_mesh.height = 0.84
-	_muzzle_sphere_mesh.radial_segments = 16
-	_muzzle_sphere_mesh.rings = 8
+	_muzzle_sphere_mesh.radius = 0.14
+	_muzzle_sphere_mesh.height = 0.28
+	_muzzle_sphere_mesh.radial_segments = 24
+	_muzzle_sphere_mesh.rings = 12
 	_muzzle_ray_mesh = QuadMesh.new()
-	_muzzle_ray_mesh.size = Vector2(2.6, 2.6)
+	_muzzle_ray_mesh.size = Vector2(1.44, 1.44)
 	_torp_inner_mesh = SphereMesh.new()
 	_torp_inner_mesh.radius = 0.85
 	_torp_inner_mesh.height = 1.70
@@ -807,8 +926,12 @@ func _ready() -> void:
 
 	_bolt_shader = Shader.new()
 	_bolt_shader.code = LASER_BOLT_SHADER
+	_bolt_core_shader = Shader.new()
+	_bolt_core_shader.code = LASER_BOLT_CORE_SHADER
 	_muzzle_shader = Shader.new()
 	_muzzle_shader.code = MUZZLE_FLASH_SHADER
+	_muzzle_core_shader = Shader.new()
+	_muzzle_core_shader.code = MUZZLE_CORE_3D_SHADER
 	_torp_orb_shader = Shader.new()
 	_torp_orb_shader.code = TORPEDO_ORB_SHADER
 	_torp_plume_shader = Shader.new()
@@ -851,9 +974,9 @@ func _init_bolt_light_pool() -> void:
 		ol.shadow_enabled = false
 		ol.light_volumetric_fog_energy = 0.0
 		ol.light_indirect_energy = 0.0
-		ol.light_specular = 1.35
-		ol.omni_attenuation = 1.95
-		ol.omni_range = 42.0
+		ol.light_specular = 2.15
+		ol.omni_attenuation = 1.75
+		ol.omni_range = 48.0
 		ol.light_energy = 0.0
 		ol.visible = false
 		add_child(ol)
@@ -898,6 +1021,202 @@ func _refresh_bolt_dark_mul(delta: float) -> void:
 			base_mul += sun_dark_bonus
 	_bolt_dark_mul = clampf(base_mul, 1.0, 2.15)
 
+func _get_squadron_state() -> Node:
+	return get_node_or_null("/root/SquadronState")
+
+func _get_cinema_fx() -> Node:
+	return get_node_or_null("/root/CinemaFX")
+
+func _get_flight_audio() -> Node:
+	return get_node_or_null("/root/FlightAudio")
+
+func _get_ship_catalog() -> Node:
+	return get_node_or_null("/root/ShipCatalog")
+
+func _is_mobile_mode_safe() -> bool:
+	var ss: Node = _get_squadron_state()
+	if ss != null and ss.has_method("is_mobile_mode"):
+		return bool(ss.call("is_mobile_mode"))
+	return false
+
+func _is_mobile_perf_safe() -> bool:
+	var ss: Node = _get_squadron_state()
+	if ss != null and ss.has_method("is_mobile_mode") and bool(ss.call("is_mobile_mode")):
+		return str(ss.get("mobile_gfx_quality")) == "performance"
+	return false
+
+func set_era_laser_profile(era_id: String) -> void:
+	_era_laser_override = era_id.strip_edges().to_lower()
+
+func get_active_era_laser_profile() -> String:
+	var raw_era: String = _era_laser_override
+	if raw_era == "":
+		var ss: Node = _get_squadron_state()
+		if ss != null:
+			var map_id: String = str(ss.get("selected_map_id")).to_lower()
+			if map_id in ["starkiller_base", "starkiller", "supremacy_dqar", "exegol", "sinta_glacier", "crait", "takodana", "dqar"]:
+				return "sequel"
+			raw_era = str(ss.get("selected_era")).to_lower()
+	if raw_era in ["sequel", "tfa", "tlj", "tros", "resistance", "first_order"]:
+		return "sequel"
+	if raw_era in ["clone_wars", "prequel", "tcw", "republic", "cis"]:
+		return "clone_wars"
+	if raw_era in ["old_republic", "kotor", "swtor"]:
+		return "old_republic"
+	return "gcw"
+
+func get_era_laser_profile_spec(era_id: String = "") -> Dictionary:
+	var eid: String = era_id.strip_edges().to_lower() if era_id != "" else get_active_era_laser_profile()
+	if eid == "sequel":
+		# TFA / TLJ / TROS (Takodana T-70 reference): ultra-razor-slim white needle + deep ruby-crimson/lime-emerald halo
+		return {
+			"era": "sequel",
+			"width_scale": 0.58,
+			"sheath_w_boost": 1.62,
+			"core_width_scale": 0.38,
+			"len_scale": 1.22,
+			"outer_gain": 3.55,
+			"core_gain": 4.2,
+			"outer_core_scale": 6.8,
+			"outer_sheath_scale": 2.40,
+			"outer_halo_scale": 1.85,
+			"core_core_scale": 2.95,
+			"core_sheath_scale": 5.5,
+			"ripple_amp": 0.036,
+			"ripple_freq": 26.0,
+			"tail_softness": 0.38,
+			"muzzle_core_scale": 0.62,
+			"muzzle_halo_scale": 0.88,
+			"muzzle_gain": 4.4,
+			"muzzle_glint": 0.18,
+			"muzzle_embers": true,
+		}
+	if eid == "clone_wars" or eid == "old_republic":
+		# Prequel Trilogy / TCW / KOTOR: energetic high-voltage plasma lances with lively electric core shimmer
+		return {
+			"era": eid,
+			"width_scale": 0.72,
+			"sheath_w_boost": 1.56,
+			"core_width_scale": 0.46,
+			"len_scale": 1.10,
+			"outer_gain": 3.70,
+			"core_gain": 4.4,
+			"outer_core_scale": 5.8,
+			"outer_sheath_scale": 2.20,
+			"outer_halo_scale": 1.72,
+			"core_core_scale": 2.65,
+			"core_sheath_scale": 4.8,
+			"ripple_amp": 0.078,
+			"ripple_freq": 32.0,
+			"tail_softness": 0.34,
+			"muzzle_core_scale": 0.72,
+			"muzzle_halo_scale": 0.96,
+			"muzzle_gain": 4.6,
+			"muzzle_glint": 0.28,
+			"muzzle_embers": false,
+		}
+	# Original Trilogy / Rogue One (GCW): iconic ILM optical rotoscope crisp white filament + warm scarlet / electric emerald
+	return {
+		"era": "gcw",
+		"width_scale": 0.68,
+		"sheath_w_boost": 1.58,
+		"core_width_scale": 0.42,
+		"len_scale": 1.04,
+		"outer_gain": 3.65,
+		"core_gain": 4.3,
+		"outer_core_scale": 6.2,
+		"outer_sheath_scale": 2.30,
+		"outer_halo_scale": 1.80,
+		"core_core_scale": 2.75,
+		"core_sheath_scale": 5.0,
+		"ripple_amp": 0.025,
+		"ripple_freq": 18.0,
+		"tail_softness": 0.30,
+		"muzzle_core_scale": 0.68,
+		"muzzle_halo_scale": 0.92,
+		"muzzle_gain": 4.5,
+		"muzzle_glint": 0.24,
+		"muzzle_embers": false,
+	}
+
+func _grade_bolt_colors(col: Color, era_id: String, is_ion: bool) -> Dictionary:
+	if is_ion:
+		return {
+			"sheath": Color(0.05, 0.66, 1.0),
+			"core": Color(0.92, 0.99, 1.0),
+			"light": Color(0.24, 0.84, 1.0),
+		}
+	var r: float = col.r
+	var g: float = col.g
+	var b: float = col.b
+	# Classify chromatic laser family and enforce hyper-saturated optical bloom sheath (prevents AgX pastel washout!)
+	var is_red: bool = (r > 0.72 and g < 0.36 and b < 0.32)
+	var is_orange: bool = (r > 0.78 and g >= 0.36 and g < 0.72 and b < 0.34)
+	var is_green: bool = (g > 0.72 and r < 0.45 and b < 0.58)
+	var is_blue: bool = (b > 0.72 and r < 0.46 and g < 0.92)
+	var is_purple: bool = (r > 0.48 and b > 0.72 and g < 0.45)
+
+	var sheath_c: Color = col
+	var core_c: Color = Color(1.0, 0.99, 0.96)
+	var light_c: Color = col
+	if is_red:
+		if era_id == "sequel":
+			# TFA Takodana jewel-deep ruby-crimson optical glow around razor white filament
+			sheath_c = Color(1.0, 0.008, 0.024)
+			core_c = Color(1.0, 0.97, 0.96)
+			light_c = Color(1.0, 0.05, 0.08)
+		elif era_id == "clone_wars" or era_id == "old_republic":
+			# Fiery CIS / Sith scarlet-orange plasma
+			sheath_c = Color(1.0, 0.068, 0.008)
+			core_c = Color(1.0, 0.97, 0.88)
+			light_c = Color(1.0, 0.14, 0.03)
+		else:
+			# Classic OT ILM warm scarlet-red optical rotoscope (cuts crisply across bright sunlit clouds!)
+			sheath_c = Color(1.0, 0.022, 0.012)
+			core_c = Color(1.0, 0.98, 0.94)
+			light_c = Color(1.0, 0.08, 0.04)
+	elif is_green:
+		if era_id == "sequel":
+			# Searing First Order lime-emerald
+			sheath_c = Color(0.055, 1.0, 0.065)
+			core_c = Color(0.95, 1.0, 0.92)
+			light_c = Color(0.10, 1.0, 0.12)
+		elif era_id == "clone_wars" or era_id == "old_republic":
+			# Radiant LAAT / Jedi emerald-jade
+			sheath_c = Color(0.020, 1.0, 0.14)
+			core_c = Color(0.93, 1.0, 0.95)
+			light_c = Color(0.06, 1.0, 0.22)
+		else:
+			# Classic Battlefront / OT TIE Fighter electric emerald-green (vivid bounce-light on grey metallic hulls!)
+			sheath_c = Color(0.012, 1.0, 0.075)
+			core_c = Color(0.94, 1.0, 0.94)
+			light_c = Color(0.04, 1.0, 0.15)
+	elif is_blue:
+		if era_id == "clone_wars" or era_id == "old_republic":
+			# Vivid Republic sapphire-cobalt plasma (ARC-170, TX-130, Z-95, Aurek)
+			sheath_c = Color(0.014, 0.34, 1.0)
+			core_c = Color(0.92, 0.98, 1.0)
+			light_c = Color(0.06, 0.44, 1.0)
+		else:
+			sheath_c = Color(0.020, 0.48, 1.0)
+			core_c = Color(0.93, 0.98, 1.0)
+			light_c = Color(0.08, 0.58, 1.0)
+	elif is_purple:
+		sheath_c = Color(0.58, 0.09, 1.0)
+		core_c = Color(0.98, 0.94, 1.0)
+		light_c = Color(0.68, 0.28, 1.0)
+	elif is_orange:
+		sheath_c = Color(1.0, 0.26, 0.03)
+		core_c = Color(1.0, 0.98, 0.88)
+		light_c = Color(1.0, 0.42, 0.14)
+	else:
+		# Preserve any custom hue while deepening optical chromatic saturation
+		var max_c: float = maxf(maxf(r, g), maxf(b, 0.001))
+		sheath_c = Color(pow(clampf(r / max_c, 0.0, 1.0), 1.65), pow(clampf(g / max_c, 0.0, 1.0), 1.65), pow(clampf(b / max_c, 0.0, 1.0), 1.65))
+		core_c = sheath_c.lerp(Color(1.0, 0.99, 0.97), 0.90)
+		light_c = col
+	return {"sheath": sheath_c, "core": core_c, "light": light_c}
+
 func _update_bolt_lights(cam: Camera3D) -> void:
 	if _bolt_lights.is_empty():
 		_init_bolt_light_pool()
@@ -910,8 +1229,11 @@ func _update_bolt_lights(cam: Camera3D) -> void:
 			_active_bolt_lights = 0
 		return
 
-	var is_mob: bool = SquadronState.is_mobile_mode()
-	var mob_slots: int = int(CinemaFX.get_mobile_gfx_spec().get("bolt_lights", BOLT_LIGHT_POOL_MOBILE)) if is_mob else BOLT_LIGHT_POOL_DESKTOP
+	var is_mob: bool = _is_mobile_mode_safe()
+	var cfx_n: Node = _get_cinema_fx()
+	var mob_slots: int = BOLT_LIGHT_POOL_DESKTOP
+	if is_mob:
+		mob_slots = int((cfx_n.call("get_mobile_gfx_spec") as Dictionary).get("bolt_lights", BOLT_LIGHT_POOL_MOBILE)) if (cfx_n != null and cfx_n.has_method("get_mobile_gfx_spec")) else BOLT_LIGHT_POOL_MOBILE
 	var max_slots: int = mini(mob_slots, _bolt_lights.size())
 	if max_slots <= 0:
 		if _active_bolt_lights > 0:
@@ -1019,12 +1341,16 @@ func _update_bolt_lights(cam: Camera3D) -> void:
 			var salvo_boost: float = 1.0 + cnt_f * 0.28
 			var heavy_scale: float = clampf(0.84 + float(cl["len_mul"]) * 0.28 + float(cl["width_mul"]) * 0.14, 1.0, 2.40)
 			var dist_fade: float = 1.0
+			var near_hull_boost: float = 1.0
 			if has_cam:
-				dist_fade = clampf(1.0 - maxf(0.0, float(cl["dist"]) - max_dist * 0.68) / maxf(1.0, max_dist * 0.32), 0.0, 1.0)
-			var energy_val: float = clampf(5.2 * heavy_scale * salvo_boost * _bolt_dark_mul * dist_fade * float(cl["life_fade"]), 0.0, 15.0)
-			var range_val: float = clampf(34.0 * heavy_scale * (1.0 + cnt_f * 0.08) * dark_range_mul, 26.0, 72.0)
+				var cl_d: float = float(cl["dist"])
+				dist_fade = clampf(1.0 - maxf(0.0, cl_d - max_dist * 0.68) / maxf(1.0, max_dist * 0.32), 0.0, 1.0)
+				# Battlefront hull-graze bounce light: bolts streaking past nearby ships cast vivid saturated glow onto metallic plating
+				near_hull_boost = lerpf(1.48, 1.0, clampf((cl_d - 16.0) / 72.0, 0.0, 1.0))
+			var energy_val: float = clampf(7.8 * heavy_scale * salvo_boost * _bolt_dark_mul * near_hull_boost * dist_fade * float(cl["life_fade"]), 0.0, 19.5)
+			var range_val: float = clampf(38.0 * heavy_scale * (1.0 + cnt_f * 0.08) * dark_range_mul, 28.0, 74.0)
 			ol.global_position = cl["pos"] as Vector3
-			ol.light_color = (cl["col"] as Color).lerp(Color(1.0, 0.98, 0.94), 0.04)
+			ol.light_color = cl["col"] as Color
 			ol.omni_range = range_val
 			ol.light_energy = energy_val
 			ol.visible = energy_val > 0.05
@@ -1098,58 +1424,95 @@ func spawn_shield_ripple(pos: Vector3, normal: Vector3, radius: float, col: Colo
 func _col_key(col: Color) -> String:
 	return "%d_%d_%d" % [int(roundf(col.r * 20.0)), int(roundf(col.g * 20.0)), int(roundf(col.b * 20.0))]
 
-func _get_bolt_mats(col: Color, is_player: bool = false) -> Array[ShaderMaterial]:
-	var key := _col_key(col)
+func _get_bolt_mats(col: Color, is_player: bool = false, era_id: String = "", is_ion: bool = false, is_heavy: bool = false) -> Array[ShaderMaterial]:
+	var eid: String = era_id if era_id != "" else get_active_era_laser_profile()
+	var spec: Dictionary = get_era_laser_profile_spec(eid)
+	var graded: Dictionary = _grade_bolt_colors(col, eid, is_ion)
+	var sheath_col: Color = graded["sheath"] as Color
+	var core_col: Color = graded["core"] as Color
+	var key := "%s_%s_%d_%d" % [eid, _col_key(col), 1 if is_ion else 0, 1 if is_heavy else 0]
+	var rip_amp: float = 0.135 if is_ion else float(spec["ripple_amp"])
+	var rip_freq: float = 44.0 if is_ion else float(spec["ripple_freq"])
+	var heavy_gain: float = 1.14 if is_heavy else 1.0
+	var ion_gain: float = 1.12 if is_ion else 1.0
+	var tail_soft: float = 0.24 if is_heavy else float(spec["tail_softness"])
+
 	if is_player:
 		if not _bolt_player_mat_cache.has(key):
 			var pom := ShaderMaterial.new()
 			pom.shader = _bolt_shader
-			pom.set_shader_parameter("bolt_col", col)
-			pom.set_shader_parameter("core_col", col.lerp(Color(1.0, 0.99, 0.96), 0.84))
-			pom.set_shader_parameter("gain", 4.8)
-			pom.set_shader_parameter("core_scale", 11.4)
-			pom.set_shader_parameter("sheath_scale", 5.8)
-			pom.set_shader_parameter("expand_scale", 0.34)
+			pom.render_priority = 0
+			pom.set_shader_parameter("bolt_col", sheath_col)
+			pom.set_shader_parameter("core_col", core_col)
+			pom.set_shader_parameter("gain", float(spec["outer_gain"]) * heavy_gain * ion_gain)
+			pom.set_shader_parameter("core_gain", 1.25)
+			pom.set_shader_parameter("sheath_gain", 0.96 if is_ion else 0.92)
+			pom.set_shader_parameter("core_scale", float(spec["outer_core_scale"]))
+			pom.set_shader_parameter("sheath_scale", float(spec["outer_sheath_scale"]))
+			pom.set_shader_parameter("halo_scale", float(spec["outer_halo_scale"]))
+			pom.set_shader_parameter("expand_scale", 0.56 if is_heavy else 0.44)
+			pom.set_shader_parameter("ripple_amp", rip_amp)
+			pom.set_shader_parameter("ripple_freq", rip_freq)
+			pom.set_shader_parameter("tail_softness", tail_soft)
+			pom.set_shader_parameter("is_core_pass", 0.0)
 			_bolt_player_mat_cache[key] = pom
 
 			var pcm := ShaderMaterial.new()
-			pcm.shader = _bolt_shader
-			pcm.set_shader_parameter("bolt_col", col.lerp(Color(1.0, 0.98, 0.94), 0.88))
-			pcm.set_shader_parameter("core_col", Color(1.0, 1.0, 0.99))
-			pcm.set_shader_parameter("gain", 7.4)
-			pcm.set_shader_parameter("core_scale", 15.2)
-			pcm.set_shader_parameter("sheath_scale", 8.0)
-			pcm.set_shader_parameter("expand_scale", 0.28)
+			pcm.shader = _bolt_core_shader
+			pcm.render_priority = 1
+			pcm.set_shader_parameter("bolt_col", sheath_col.lerp(core_col, 0.38))
+			pcm.set_shader_parameter("core_col", core_col)
+			pcm.set_shader_parameter("gain", float(spec["core_gain"]) * heavy_gain * ion_gain)
+			pcm.set_shader_parameter("core_gain", 1.85)
+			pcm.set_shader_parameter("core_scale", float(spec["core_core_scale"]))
+			pcm.set_shader_parameter("expand_scale", 0.24 if is_heavy else 0.16)
+			pcm.set_shader_parameter("ripple_amp", rip_amp * 0.72)
+			pcm.set_shader_parameter("ripple_freq", rip_freq)
+			pcm.set_shader_parameter("tail_softness", maxf(0.18, tail_soft * 0.78))
 			_bolt_player_core_mat_cache[key] = pcm
 		return [_bolt_player_mat_cache[key] as ShaderMaterial, _bolt_player_core_mat_cache[key] as ShaderMaterial]
 
 	if not _bolt_mat_cache.has(key):
 		var om := ShaderMaterial.new()
 		om.shader = _bolt_shader
-		om.set_shader_parameter("bolt_col", col)
-		om.set_shader_parameter("core_col", col.lerp(Color(1.0, 0.99, 0.96), 0.80))
-		om.set_shader_parameter("gain", 4.0)
-		om.set_shader_parameter("core_scale", 9.8)
-		om.set_shader_parameter("sheath_scale", 4.8)
-		om.set_shader_parameter("expand_scale", 0.42)
+		om.render_priority = 0
+		om.set_shader_parameter("bolt_col", sheath_col)
+		om.set_shader_parameter("core_col", core_col)
+		om.set_shader_parameter("gain", float(spec["outer_gain"]) * 0.96 * heavy_gain * ion_gain)
+		om.set_shader_parameter("core_gain", 1.15)
+		om.set_shader_parameter("sheath_gain", 0.96 if is_ion else 0.92)
+		om.set_shader_parameter("core_scale", float(spec["outer_core_scale"]) * 0.94)
+		om.set_shader_parameter("sheath_scale", float(spec["outer_sheath_scale"]) * 0.94)
+		om.set_shader_parameter("halo_scale", float(spec["outer_halo_scale"]) * 0.94)
+		om.set_shader_parameter("expand_scale", 0.68 if is_heavy else 0.54)
+		om.set_shader_parameter("ripple_amp", rip_amp)
+		om.set_shader_parameter("ripple_freq", rip_freq)
+		om.set_shader_parameter("tail_softness", tail_soft)
+		om.set_shader_parameter("is_core_pass", 0.0)
 		_bolt_mat_cache[key] = om
 
 		var cm := ShaderMaterial.new()
-		cm.shader = _bolt_shader
-		cm.set_shader_parameter("bolt_col", col.lerp(Color(1.0, 0.98, 0.94), 0.85))
-		cm.set_shader_parameter("core_col", Color(1.0, 1.0, 0.98))
-		cm.set_shader_parameter("gain", 6.2)
-		cm.set_shader_parameter("core_scale", 13.0)
-		cm.set_shader_parameter("sheath_scale", 6.4)
-		cm.set_shader_parameter("expand_scale", 0.34)
+		cm.shader = _bolt_core_shader
+		cm.render_priority = 1
+		cm.set_shader_parameter("bolt_col", sheath_col.lerp(core_col, 0.36))
+		cm.set_shader_parameter("core_col", core_col)
+		cm.set_shader_parameter("gain", float(spec["core_gain"]) * 0.94 * heavy_gain * ion_gain)
+		cm.set_shader_parameter("core_gain", 1.75)
+		cm.set_shader_parameter("core_scale", float(spec["core_core_scale"]) * 0.96)
+		cm.set_shader_parameter("expand_scale", 0.28 if is_heavy else 0.20)
+		cm.set_shader_parameter("ripple_amp", rip_amp * 0.72)
+		cm.set_shader_parameter("ripple_freq", rip_freq)
+		cm.set_shader_parameter("tail_softness", maxf(0.18, tail_soft * 0.78))
 		_bolt_core_mat_cache[key] = cm
 	return [_bolt_mat_cache[key] as ShaderMaterial, _bolt_core_mat_cache[key] as ShaderMaterial]
 
 func _ensure_vfx_textures() -> void:
-	if _pyro_tex == null:
-		_pyro_tex = CinemaFX._load_tex("res://assets/vfx/explosion_pyro_atlas.png")
-	if _puff_tex == null:
-		_puff_tex = CinemaFX._load_tex("res://assets/vfx/explosion_smoke_puff.png")
+	var cfx_n: Node = _get_cinema_fx()
+	if cfx_n != null and cfx_n.has_method("_load_tex"):
+		if _pyro_tex == null:
+			_pyro_tex = cfx_n.call("_load_tex", "res://assets/vfx/explosion_pyro_atlas.png") as Texture2D
+		if _puff_tex == null:
+			_puff_tex = cfx_n.call("_load_tex", "res://assets/vfx/explosion_smoke_puff.png") as Texture2D
 
 func register_target(t: Node3D) -> void:
 	if not _targets.has(t):
@@ -1163,16 +1526,28 @@ func fire_bolt(origin: Vector3, dir: Vector3, speed: float, col: Color, length_m
 	var holder := Node3D.new()
 	holder.look_at_from_position(origin, origin + n_dir, ref_up)
 
-	var mats := _get_bolt_mats(col, is_player)
+	var era_id: String = get_active_era_laser_profile()
+	var spec: Dictionary = get_era_laser_profile_spec(era_id)
+	var is_heavy: bool = (width_mul >= 1.25 and not is_ion)
+	var mats := _get_bolt_mats(col, is_player, era_id, is_ion, is_heavy)
 	var use_outer_mesh: ArrayMesh = _bolt_player_outer_mesh if (is_player and _bolt_player_outer_mesh != null) else _bolt_outer_mesh
 	var use_core_mesh: ArrayMesh = _bolt_player_core_mesh if (is_player and _bolt_player_core_mesh != null) else _bolt_core_mesh
 
 	var eff_w: float = clampf(width_mul, 0.35, 1.38)
 	var eff_l: float = clampf(length_mul, 0.45, 1.85)
+	var era_w: float = float(spec["width_scale"])
+	var era_core_w: float = float(spec["core_width_scale"])
+	var era_l: float = float(spec["len_scale"])
+	var heavy_w_boost: float = lerpf(1.0, 1.52, clampf((width_mul - 1.25) / 0.95, 0.0, 1.0)) if is_heavy else (1.12 if is_ion else 1.0)
+	var heavy_l_boost: float = 1.18 if is_heavy else (1.06 if is_ion else 1.0)
+	var vis_outer_w: float = eff_w * era_w * float(spec["sheath_w_boost"]) * heavy_w_boost
+	var vis_core_w: float = eff_w * era_core_w * (1.28 if is_heavy else (1.08 if is_ion else 1.0))
+	var vis_l: float = eff_l * era_l * heavy_l_boost
+
 	var outer := MeshInstance3D.new()
 	outer.mesh = use_outer_mesh
 	outer.rotation_degrees = Vector3.ZERO
-	outer.scale = Vector3(eff_w, eff_w, eff_l)
+	outer.scale = Vector3(vis_outer_w, vis_outer_w, vis_l)
 	outer.position = Vector3.ZERO
 	outer.material_override = mats[0]
 	outer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -1181,21 +1556,22 @@ func fire_bolt(origin: Vector3, dir: Vector3, speed: float, col: Color, length_m
 	var core := MeshInstance3D.new()
 	core.mesh = use_core_mesh
 	core.rotation_degrees = Vector3.ZERO
-	core.scale = Vector3(eff_w, eff_w, eff_l)
+	core.scale = Vector3(vis_core_w, vis_core_w, vis_l)
 	core.position = Vector3.ZERO
 	core.material_override = mats[1]
 	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	holder.add_child(core)
 
 	add_child(holder)
+	var graded_l: Color = (_grade_bolt_colors(col, era_id, is_ion)["light"] as Color)
 	var bolt_life: float = 3.2 if homing_target != null else 2.15
 	_bolts.append({
 		"node": holder,
 		"vel": n_dir * speed,
 		"speed": speed,
-		"col": col,
-		"len_m": 26.0 * eff_l,
-		"len_mul": eff_l,
+		"col": graded_l,
+		"len_m": 26.0 * vis_l,
+		"len_mul": vis_l,
 		"width_mul": eff_w,
 		"life": bolt_life,
 		"max_life": bolt_life,
@@ -1209,43 +1585,79 @@ func fire_bolt(origin: Vector3, dir: Vector3, speed: float, col: Color, length_m
 	})
 
 func spawn_muzzle_flash(parent_node: Node3D, local_pos: Vector3, col: Color, scale_val: float = 1.0) -> void:
+	var era_id: String = get_active_era_laser_profile()
+	var spec: Dictionary = get_era_laser_profile_spec(era_id)
+	var is_ion_m: bool = (col.b > 0.85 and col.g > 0.72 and col.r < 0.42)
+	var graded: Dictionary = _grade_bolt_colors(col, era_id, is_ion_m)
+	var flash_col: Color = graded["sheath"] as Color
+	var core_col: Color = graded["core"] as Color
+	var light_col: Color = graded["light"] as Color
+	var eff_scale: float = clampf(scale_val, 0.35, 2.5)
+
 	var holder := Node3D.new()
 	var mat := ShaderMaterial.new()
 	mat.shader = _muzzle_shader
-	mat.set_shader_parameter("flash_col", col)
-	mat.set_shader_parameter("gain", 7.8)
+	mat.render_priority = 1
+	mat.set_shader_parameter("flash_col", flash_col)
+	mat.set_shader_parameter("gain", float(spec["muzzle_gain"]))
 	mat.set_shader_parameter("fade", 1.0)
+	mat.set_shader_parameter("glint_strength", float(spec["muzzle_glint"]))
+	mat.set_shader_parameter("glint_roll", randf_range(-0.14, 0.14))
 
 	var core_mat := ShaderMaterial.new()
-	core_mat.shader = _torp_orb_shader
-	core_mat.set_shader_parameter("orb_col", col)
-	core_mat.set_shader_parameter("core_col", Color(1.0, 0.99, 0.96))
-	core_mat.set_shader_parameter("power", 2.4)
-	core_mat.set_shader_parameter("gain", 8.2)
-	core_mat.set_shader_parameter("pulse_amp", 0.0)
+	core_mat.shader = _muzzle_core_shader
+	core_mat.render_priority = 2
+	core_mat.set_shader_parameter("orb_col", flash_col)
+	core_mat.set_shader_parameter("core_col", core_col)
+	core_mat.set_shader_parameter("power", 4.2)
+	core_mat.set_shader_parameter("gain", 6.8)
+	core_mat.set_shader_parameter("fade", 1.0)
 
+	# Tiny incandescent pinpoint core (cannon silhouette stays crisp behind the flare!)
 	var core_mi := MeshInstance3D.new()
 	core_mi.mesh = _muzzle_sphere_mesh
-	core_mi.scale = Vector3.ONE * scale_val * 0.52
+	var core_base_s: float = eff_scale * float(spec["muzzle_core_scale"])
+	core_mi.scale = Vector3.ONE * core_base_s
 	core_mi.material_override = core_mat
 	core_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	holder.add_child(core_mi)
 
+	# Lush saturated optical bloom halo billboard with whisper-delicate camera-horizontal glint
 	var ray := MeshInstance3D.new()
 	ray.mesh = _muzzle_ray_mesh
-	ray.scale = Vector3.ONE * scale_val * 0.94
-	ray.rotation_degrees = Vector3(0.0, 0.0, randf() * 90.0)
+	var halo_base_s: float = eff_scale * float(spec["muzzle_halo_scale"])
+	ray.scale = Vector3.ONE * halo_base_s
 	ray.material_override = mat
 	ray.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	holder.add_child(ray)
 
+	# Subtle Sequel-era micro plasma ember flecks right at cannon ignition (desktop only, crisp & restrained)
+	var embers: Array[Dictionary] = []
+	if bool(spec.get("muzzle_embers", false)) and not _is_mobile_mode_safe() and _muzzle_flashes.size() < 14:
+		var ember_mat := ShaderMaterial.new()
+		ember_mat.shader = _spark_shader
+		ember_mat.set_shader_parameter("heat", 0.85)
+		ember_mat.set_shader_parameter("gain", 4.6)
+		for ei in range(2):
+			var em := MeshInstance3D.new()
+			em.mesh = _spark_mesh
+			var e_dir := Vector3(randf_range(-0.85, 0.85), randf_range(-0.85, 0.85), randf_range(-1.0, -0.35)).normalized()
+			var ref_u := Vector3.UP if absf(e_dir.y) < 0.94 else Vector3.RIGHT
+			em.look_at_from_position(e_dir * (0.14 * eff_scale), e_dir * (1.2 * eff_scale), ref_u)
+			var ew: float = 0.08 * eff_scale
+			em.scale = Vector3(ew, ew, 0.28 * eff_scale)
+			em.material_override = ember_mat
+			em.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			holder.add_child(em)
+			embers.append({"node": em, "vel": e_dir * randf_range(5.5, 11.5) * eff_scale, "mat": ember_mat})
+
 	var has_light := false
-	var allow_mlight: bool = not (SquadronState.is_mobile_mode() and SquadronState.mobile_gfx_quality == "performance")
+	var allow_mlight: bool = not _is_mobile_perf_safe()
 	if allow_mlight and _active_muzzle_lights < 4:
 		var ol := OmniLight3D.new()
-		ol.light_color = col.lerp(Color(1.0, 0.96, 0.90), 0.35)
-		ol.light_energy = 2.8 * scale_val
-		ol.omni_range = 14.0 * scale_val
+		ol.light_color = light_col.lerp(Color(1.0, 0.96, 0.90), 0.22)
+		ol.light_energy = 2.6 * eff_scale
+		ol.omni_range = 12.5 * eff_scale
 		ol.light_volumetric_fog_energy = 0.0
 		holder.add_child(ol)
 		_active_muzzle_lights += 1
@@ -1260,11 +1672,17 @@ func spawn_muzzle_flash(parent_node: Node3D, local_pos: Vector3, col: Color, sca
 
 	_muzzle_flashes.append({
 		"node": holder,
+		"core_mi": core_mi,
+		"core_mat": core_mat,
+		"core_base_s": core_base_s,
+		"ray_mi": ray,
+		"halo_base_s": halo_base_s,
 		"mat": mat,
+		"embers": embers,
 		"has_light": has_light,
 		"t": 0.0,
-		"dur": 0.068,
-		"base_s": scale_val,
+		"dur": 0.096,
+		"base_s": eff_scale,
 	})
 
 func fire_torpedo(origin: Vector3, dir: Vector3, speed: float, col: Color, faction: String = "alliance", damage: float = 135.0, is_player: bool = false, homing_target: Node3D = null, kind: String = "proton") -> void:
@@ -1277,7 +1695,8 @@ func fire_torpedo(origin: Vector3, dir: Vector3, speed: float, col: Color, facti
 
 	# 3D ordnance body (proton torpedo or concussion missile)
 	var ord_path := "res://assets/og/ord_rocket.glb" if kind == "concussion" else "res://assets/og/ord_torpedo.glb"
-	var body := ShipCatalog.instantiate_glb(ord_path, 2.2, 180.0, false, {}, false)
+	var sc_n: Node = _get_ship_catalog()
+	var body: Node3D = (sc_n.call("instantiate_glb", ord_path, 2.2, 180.0, false, {}, false) as Node3D) if (sc_n != null and sc_n.has_method("instantiate_glb")) else Node3D.new()
 	holder.add_child(body)
 
 	var key := _col_key(col)
@@ -1322,11 +1741,12 @@ func fire_torpedo(origin: Vector3, dir: Vector3, speed: float, col: Color, facti
 	var sp_mat := ShaderMaterial.new()
 	sp_mat.shader = _muzzle_shader
 	sp_mat.set_shader_parameter("flash_col", col)
-	sp_mat.set_shader_parameter("gain", 6.8)
+	sp_mat.set_shader_parameter("gain", 6.2)
 	sp_mat.set_shader_parameter("fade", 0.95)
+	sp_mat.set_shader_parameter("glint_strength", 0.65)
 	var spq := MeshInstance3D.new()
 	spq.mesh = _muzzle_ray_mesh
-	spq.scale = Vector3(5.2, 5.2, 1.0)
+	spq.scale = Vector3(7.6, 7.6, 1.0)
 	spq.material_override = sp_mat
 	spq.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	holder.add_child(spq)
@@ -1410,9 +1830,11 @@ func spawn_explosion(pos: Vector3, scale_val: float = 1.0, col: Color = Color(1.
 	if with_sound:
 		var is_big_exp: bool = scale_val >= 4.0
 		var size_gain_db: float = -3.5 if scale_val < 1.2 else (0.0 if is_big_exp else clampf((scale_val - 1.5) * 0.65, -2.5, 1.0))
-		FlightAudio.play_explosion(is_big_exp, pos, size_gain_db)
+		var fa_n: Node = _get_flight_audio()
+		if fa_n != null and fa_n.has_method("play_explosion"):
+			fa_n.call("play_explosion", is_big_exp, pos, size_gain_db)
 	_ensure_3d_explosion_resources()
-	var is_mob: bool = SquadronState.is_mobile_mode()
+	var is_mob: bool = _is_mobile_mode_safe()
 	var max_exp: int = MAX_EXPLOSIONS_MOBILE if is_mob else MAX_EXPLOSIONS_DESKTOP
 	while _explosions.size() >= max_exp:
 		var old_e: Dictionary = _explosions[0]
@@ -1546,28 +1968,30 @@ func spawn_explosion(pos: Vector3, scale_val: float = 1.0, col: Color = Color(1.
 	flash_sph.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(flash_sph)
 
-	# 5. 3D Velocity-Stretched HDR Glowing Spark Needles shooting radially with drag & gravity
+	# 5. 3D Velocity-Stretched HDR Glowing Spark Needles + Battlefront Incandescent Ember Shower
 	var spark_mat := ShaderMaterial.new()
 	spark_mat.shader = _spark_shader
 	spark_mat.set_shader_parameter("heat", 1.0)
-	spark_mat.set_shader_parameter("gain", 6.4)
-	var spark_cnt: int = (6 if scale_val < 1.0 else (10 if is_mob else 14))
+	spark_mat.set_shader_parameter("gain", 7.4)
+	var spark_cnt: int = (10 if scale_val < 1.0 else (14 if is_mob else (26 if scale_val >= 2.0 else 20)))
 	var sparks: Array[Dictionary] = []
 	for si in range(spark_cnt):
 		var sp := MeshInstance3D.new()
 		sp.mesh = _spark_mesh
-		var s_w: float = scale_val * randf_range(0.62, 1.25)
-		var dir := Vector3(randf_range(-1.0, 1.0), randf_range(-0.55, 1.0), randf_range(-1.0, 1.0)).normalized()
-		var spd: float = scale_val * randf_range(34.0, 72.0)
+		var is_ember_fleck: bool = (si >= (spark_cnt >> 1))
+		var s_w: float = scale_val * (randf_range(0.32, 0.62) if is_ember_fleck else randf_range(0.58, 1.15))
+		var dir := Vector3(randf_range(-1.0, 1.0), randf_range(-0.62, 1.0), randf_range(-1.0, 1.0)).normalized()
+		var spd: float = scale_val * (randf_range(26.0, 88.0) if is_ember_fleck else randf_range(34.0, 74.0))
 		var vel: Vector3 = dir * spd
-		var init_len: float = clampf(spd * 0.088, 1.2 * scale_val, 8.2 * scale_val)
+		var len_k: float = 0.046 if is_ember_fleck else 0.088
+		var init_len: float = clampf(spd * len_k, (0.55 if is_ember_fleck else 1.2) * scale_val, (4.2 if is_ember_fleck else 8.2) * scale_val)
 		sp.material_override = spark_mat
 		sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var ref_u: Vector3 = Vector3.UP if absf(dir.y) < 0.96 else Vector3.RIGHT
-		sp.look_at_from_position(dir * scale_val * 2.8, dir * scale_val * 12.0, ref_u)
+		sp.look_at_from_position(dir * scale_val * (randf_range(1.6, 4.4) if is_ember_fleck else 2.8), dir * scale_val * 12.0, ref_u)
 		sp.scale = Vector3(s_w, s_w, init_len)
 		root.add_child(sp)
-		sparks.append({"node": sp, "vel": vel, "w": s_w})
+		sparks.append({"node": sp, "vel": vel, "w": s_w, "len_k": len_k})
 
 	# 6. 3D Tumbling Torn Armor Hull Shards with cooling molten orange edges
 	var shard_mat := ShaderMaterial.new()
@@ -1594,7 +2018,7 @@ func spawn_explosion(pos: Vector3, scale_val: float = 1.0, col: Color = Color(1.
 	# Dynamic warm flash illuminating nearby hulls (disabled on mobile Rogue-3D performance preset!)
 	var flash := OmniLight3D.new()
 	flash.light_color = col.lerp(Color(1.0, 0.85, 0.52), 0.35)
-	var allow_exp_lt: bool = not (is_mob and SquadronState.mobile_gfx_quality == "performance")
+	var allow_exp_lt: bool = not _is_mobile_perf_safe()
 	flash.light_energy = (4.8 * scale_val) if allow_exp_lt else 0.0
 	flash.visible = allow_exp_lt
 	flash.omni_range = 38.0 * scale_val
@@ -1629,9 +2053,11 @@ func spawn_fighter_kill_explosion(pos: Vector3, ship_extent: float = 10.0, col: 
 	# Unmistakable high-visibility 3D starfighter kill detonation: punchy fireball + shockwave + crisp kill boom!
 	var main_s: float = clampf(ship_extent * 0.34, 3.2, 5.4)
 	spawn_explosion(pos, main_s, col, false)
-	FlightAudio.play_explosion(false, pos, 1.5 if by_player else -0.5)
+	var fa_k: Node = _get_flight_audio()
+	if fa_k != null and fa_k.has_method("play_explosion"):
+		fa_k.call("play_explosion", false, pos, 1.5 if by_player else -0.5)
 	# Crisp offset secondary fuel-tank rupture pop so kills read unmistakably at 300-900m range
-	if not SquadronState.is_mobile_mode():
+	if not _is_mobile_mode_safe():
 		var off := Vector3(randf_range(-3.5, 3.5), randf_range(-2.2, 3.2), randf_range(-3.5, 3.5))
 		spawn_explosion(pos + off, main_s * 0.56, Color(1.0, 0.80, 0.34), false)
 
@@ -1709,8 +2135,9 @@ func spawn_seismic_charge(origin: Vector3, drop_vel: Vector3, faction: String, i
 		_detonate_seismic(entry)
 	else:
 		# Episode II acoustic vacuum: suck all surrounding music/engines/SFX into silence before detonation!
-		if FlightAudio.has_method("trigger_seismic_vacuum"):
-			FlightAudio.call("trigger_seismic_vacuum", 0.82)
+		var fa_s: Node = _get_flight_audio()
+		if fa_s != null and fa_s.has_method("trigger_seismic_vacuum"):
+			fa_s.call("trigger_seismic_vacuum", 0.82)
 
 func _detonate_seismic(sc: Dictionary) -> void:
 	sc["detonated"] = true
@@ -1719,13 +2146,15 @@ func _detonate_seismic(sc: Dictionary) -> void:
 	(sc["core"] as MeshInstance3D).visible = true
 	var root: Node3D = sc["node"]
 	var blast_pos := root.global_position
-	var use_3d_s: bool = FlightAudio.get("_audio_3d_root") != null
-	if FlightAudio.has_method("trigger_seismic_detonation"):
-		FlightAudio.call("trigger_seismic_detonation", blast_pos, use_3d_s)
-	elif use_3d_s:
-		FlightAudio.play_sfx_3d(blast_pos, "seismic_blast", -3.0, 2400.0)
-	else:
-		FlightAudio.play_sfx("seismic_blast", -3.5)
+	var fa_d: Node = _get_flight_audio()
+	if fa_d != null:
+		var use_3d_s: bool = fa_d.get("_audio_3d_root") != null
+		if fa_d.has_method("trigger_seismic_detonation"):
+			fa_d.call("trigger_seismic_detonation", blast_pos, use_3d_s)
+		elif use_3d_s and fa_d.has_method("play_sfx_3d"):
+			fa_d.call("play_sfx_3d", blast_pos, "seismic_blast", -3.0, 2400.0)
+		elif fa_d.has_method("play_sfx"):
+			fa_d.call("play_sfx", "seismic_blast", -3.5)
 	var fac: String = str(sc["faction"])
 	var is_p: bool = bool(sc["is_player"])
 	seismic_charge_detonated.emit(blast_pos, 260.0)
@@ -2047,10 +2476,11 @@ func _process(delta: float) -> void:
 			n.queue_free()
 			_bolts.remove_at(i)
 
-	# Update muzzle flashes (attached to moving cannon tips)
+	# Update muzzle flashes (attached to moving cannon tips; clamp step so shader/frame hiccups never eat a shot flash!)
+	var mf_dt: float = minf(delta, 0.033)
 	for i in range(_muzzle_flashes.size() - 1, -1, -1):
 		var mf: Dictionary = _muzzle_flashes[i]
-		mf["t"] = float(mf["t"]) + delta
+		mf["t"] = float(mf["t"]) + mf_dt
 		var u := clampf(float(mf["t"]) / float(mf["dur"]), 0.0, 1.0)
 		var mnode: Node3D = mf["node"]
 		if not is_instance_valid(mnode) or u >= 1.0:
@@ -2060,9 +2490,28 @@ func _process(delta: float) -> void:
 				mnode.queue_free()
 			_muzzle_flashes.remove_at(i)
 			continue
-		var fade_v: float = pow(1.0 - u, 1.8)
+		# Brief blazing ignition plateau (u < 0.18) then snappy optical decay so every shot pops clearly at 60fps & 24fps!
+		var decay_u: float = clampf((u - 0.18) / 0.82, 0.0, 1.0)
+		var fade_v: float = pow(1.0 - decay_u, 1.75)
 		(mf["mat"] as ShaderMaterial).set_shader_parameter("fade", fade_v)
-		mnode.scale = Vector3.ONE * lerpf(0.75, 1.38, u)
+		var cmat: ShaderMaterial = mf.get("core_mat", null) as ShaderMaterial
+		if cmat != null:
+			cmat.set_shader_parameter("fade", pow(1.0 - decay_u, 2.15))
+		var cmi: MeshInstance3D = mf.get("core_mi", null) as MeshInstance3D
+		if cmi != null and is_instance_valid(cmi):
+			cmi.scale = Vector3.ONE * float(mf.get("core_base_s", 0.8)) * lerpf(1.05, 0.30, decay_u)
+		var rmi: MeshInstance3D = mf.get("ray_mi", null) as MeshInstance3D
+		if rmi != null and is_instance_valid(rmi):
+			rmi.scale = Vector3.ONE * float(mf.get("halo_base_s", 0.9)) * lerpf(0.92, 1.22, pow(u, 0.45))
+		var emb_arr: Array = mf.get("embers", []) as Array
+		for emb_any in emb_arr:
+			var emb: Dictionary = emb_any as Dictionary
+			var en: MeshInstance3D = emb.get("node", null) as MeshInstance3D
+			if en != null and is_instance_valid(en):
+				en.position += (emb["vel"] as Vector3) * mf_dt
+			var emat: ShaderMaterial = emb.get("mat", null) as ShaderMaterial
+			if emat != null:
+				emat.set_shader_parameter("heat", clampf((1.0 - u) * 0.92, 0.0, 1.0))
 
 	# Update dedicated 3D proton / concussion torpedoes & curved exhaust wake ribbons
 	var cam := get_viewport().get_camera_3d()
@@ -2210,7 +2659,7 @@ func _process(delta: float) -> void:
 				core_mi.scale = Vector3.ONE * core_r
 				core_mi.position.y += bs * 1.45 * delta
 				core_mat.set_shader_parameter("age", core_u)
-				core_mat.set_shader_parameter("disp_amp", lerpf(0.24, 0.56, core_u))
+				core_mat.set_shader_parameter("disp_amp", lerpf(0.38, 0.68, core_u))
 
 		# 2. Secondary 3D Turbulent Fire/Smoke Lobes expanding & billowing upward in 3D space
 		var lobes_arr: Array = e.get("lobes", []) as Array
@@ -2232,7 +2681,7 @@ func _process(delta: float) -> void:
 				var l_r: float = lerpf(float(lb["r0"]), float(lb["r1"]), pow(l_u, 0.54))
 				l_node.scale = Vector3.ONE * l_r
 				l_mat.set_shader_parameter("age", l_u)
-				l_mat.set_shader_parameter("disp_amp", lerpf(0.28, 0.62, l_u))
+				l_mat.set_shader_parameter("disp_amp", lerpf(0.42, 0.72, l_u))
 
 		# 3. 3D Velocity-Stretched HDR Spark Needles with radial drag, slight gravity & blackbody cooling
 		var drag_k: float = exp(-delta * 1.55)
@@ -2248,7 +2697,8 @@ func _process(delta: float) -> void:
 			var spd_now: float = vel_s.length()
 			if spd_now > 0.25:
 				var w_s: float = float(sp_d["w"])
-				var len_s: float = clampf(spd_now * 0.088, 0.35 * bs, 8.2 * bs)
+				var lk: float = float(sp_d.get("len_k", 0.088))
+				var len_s: float = clampf(spd_now * lk, 0.35 * bs, 8.2 * bs)
 				spn.scale = Vector3(w_s, w_s, len_s)
 			spn.visible = sp_heat > 0.01
 

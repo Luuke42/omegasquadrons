@@ -222,8 +222,14 @@ var _atte_b_turret_yaw: int = -1
 var _atte_b_turret_pitch: int = -1
 var _atte_b_ball_l: int = -1
 var _atte_b_ball_r: int = -1
+var _atte_b_ball_bl: int = -1
+var _atte_b_ball_br: int = -1
+var _atte_b_ball_rear_l: int = -1
+var _atte_b_ball_rear_r: int = -1
 var _atte_ball_cd: float = 0.65
 var _atte_ball_side: int = 0
+var _atte_rear_ball_cd: float = 0.85
+var _atte_rear_ball_side: int = 0
 var _atte_rest_hips_pos: Vector3 = Vector3.ZERO
 var _atte_rest_hips_q: Quaternion = Quaternion.IDENTITY
 var _atte_rest_head_q: Quaternion = Quaternion.IDENTITY
@@ -247,9 +253,12 @@ var _atap_walk_len: float = ATAP_CLIP_LEN
 var _atap_b_body: int = -1
 var _atap_b_gun_top: int = -1
 var _atap_b_gun_top_end: int = -1
+var _atap_b_gun_bottom: int = -1
 var _atap_b_foot_l: int = -1
 var _atap_b_foot_r: int = -1
 var _atap_b_foot_front: int = -1
+var _atap_sec_cd: float = 0.85
+var _atap_sec_toggle: bool = false
 var _atap_mode: String = "walk"
 var _atap_brace_u: float = 0.0
 var _atap_mode_t: float = 0.0
@@ -283,11 +292,13 @@ var _spider_beam_t: float = 0.0
 var _spider_beam_dur: float = 0.55
 var _spider_beam_end: Vector3 = Vector3.ZERO
 var _spider_beam_sweep: Vector3 = Vector3.ZERO
+var _spider_under_cd: float = 0.75
 
 var _wake_rings: Array[MeshInstance3D] = []
 var _wake_mats: Array[ShaderMaterial] = []
 var _muzzle_flashes: Array[MeshInstance3D] = []
 var _flash_t: float = 0.0
+var _flash_use_side_cannons: bool = false
 
 var _col_body: AnimatableBody3D = null
 var _col_standing_shapes: Array[CollisionShape3D] = []
@@ -426,6 +437,22 @@ func _get_ring_material() -> ShaderMaterial:
 	sm.shader = _shared_ring_shader
 	return sm
 
+func _is_mobile_gfx() -> bool:
+	var cfx := get_node_or_null("/root/CinemaFX")
+	if cfx != null and cfx.has_method("is_mobile_gfx"):
+		return bool(cfx.call("is_mobile_gfx"))
+	return OS.get_name() == "Android" or OS.get_name() == "iOS"
+
+func _play_sfx_3d(world_pos: Vector3, kind: String, vol_db: float, max_dist: float) -> void:
+	var fa := get_node_or_null("/root/FlightAudio")
+	if fa != null and fa.has_method("play_sfx_3d"):
+		fa.call("play_sfx_3d", world_pos, kind, vol_db, max_dist)
+
+func _play_laser_3d(world_pos: Vector3, preset: String, vol_db: float) -> void:
+	var fa := get_node_or_null("/root/FlightAudio")
+	if fa != null and fa.has_method("play_laser_3d"):
+		fa.call("play_laser_3d", world_pos, preset, vol_db)
+
 func _sample_ground(wx: float, wz: float) -> float:
 	if _ground_fn.is_valid():
 		return float(_ground_fn.call(wx, wz))
@@ -458,7 +485,7 @@ func setup(
 	_target_pool = target_pool
 	_player_ref = player_ref
 	neutral_observer = neutral_obs
-	_is_mobile = CinemaFX.is_mobile_gfx()
+	_is_mobile = _is_mobile_gfx()
 	_snow_mode = (kind == "atat") or (_water_y < -400.0)
 	_rng.seed = 201600 + walker_idx * 97 + (17 if _is_quadruped() else 53)
 
@@ -948,7 +975,12 @@ func _build_atte_rig() -> void:
 	_skel = _find_first_skeleton(_model_root)
 	_atte_b_ball_l = -1
 	_atte_b_ball_r = -1
+	_atte_b_ball_bl = -1
+	_atte_b_ball_br = -1
+	_atte_b_ball_rear_l = -1
+	_atte_b_ball_rear_r = -1
 	_atte_ball_cd = 0.45 + float(_walker_idx % 4) * 0.16
+	_atte_rear_ball_cd = 0.75 + float(_walker_idx % 3) * 0.18
 	_atte_leg_chains.clear()
 	_atte_pistons.clear()
 
@@ -1001,6 +1033,14 @@ func _build_atte_rig() -> void:
 				_atte_b_ball_r = bi
 			elif bn.begins_with("Right_Front_Top_BallTurret") and _atte_b_ball_r < 0:
 				_atte_b_ball_r = bi
+			elif bn.begins_with("Left_Front_Bottom_BallTurret_End"):
+				_atte_b_ball_bl = bi
+			elif bn.begins_with("Right_Front_Bottom_BallTurret_End"):
+				_atte_b_ball_br = bi
+			elif bn.begins_with("Left_Back_BallTurret_End"):
+				_atte_b_ball_rear_l = bi
+			elif bn.begins_with("Right_Back_BallTurret_End"):
+				_atte_b_ball_rear_r = bi
 
 		# Upright atte.glb skeleton space (at Action t=0): +X = Left, +Y = Forward, -Z = Up!
 		# Alternating Tripod Gait: Group A (0.00) = LF + RM + LB; Group B (0.50) = RF + LM + RB
@@ -1098,6 +1138,7 @@ func _build_atap_rig() -> void:
 		_atap_b_body = _skel.find_bone("Body_01")
 		_atap_b_gun_top = _skel.find_bone("GunTop_02")
 		_atap_b_gun_top_end = _skel.find_bone("GunTop_end_019")
+		_atap_b_gun_bottom = _skel.find_bone("GunBottom_03")
 		_atap_b_foot_l = _skel.find_bone("FootBack.L_014")
 		_atap_b_foot_r = _skel.find_bone("FootBack.R_010")
 		_atap_b_foot_front = _skel.find_bone("FootFront_07")
@@ -1273,8 +1314,8 @@ func _build_spider_optics_and_beam(is_homing: bool) -> void:
 	halo_mat.emission = Color(1.0, 0.14, 0.06)
 	halo_mat.emission_energy_multiplier = 2.4
 
-	var eye_r: float = 0.24 if is_homing else 0.18
-	var eye_pos: Vector3 = Vector3(0.0, 0.45, 1.55) if is_homing else Vector3(0.0, 0.52, 0.88)
+	var eye_r: float = 0.22 if is_homing else 0.10
+	var eye_pos: Vector3 = Vector3(0.0, -0.17, 1.33) if is_homing else Vector3(0.0, 0.14, 0.39)
 	var eye_sm := SphereMesh.new()
 	eye_sm.radius = eye_r
 	eye_sm.height = eye_r * 2.0
@@ -1304,7 +1345,7 @@ func _build_spider_optics_and_beam(is_homing: bool) -> void:
 	if not is_homing:
 		return
 
-	# Heated crimson top dish emitter at turret-local Vector3(0.0, 3.35, 0.95)
+	# Heated crimson top dish emitter at exact measured turret-local barrel tip (-0.098, 1.801, 1.754)
 	_spider_dish_mat = StandardMaterial3D.new()
 	_spider_dish_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_spider_dish_mat.albedo_color = Color(1.0, 0.30, 0.16)
@@ -1312,7 +1353,7 @@ func _build_spider_optics_and_beam(is_homing: bool) -> void:
 	_spider_dish_mat.emission = Color(1.0, 0.18, 0.10)
 	_spider_dish_mat.emission_energy_multiplier = 2.8
 
-	var dish_pos := Vector3(0.0, 3.35, 0.95)
+	var dish_pos := Vector3(-0.098, 1.801, 1.754)
 	var dish_sm := SphereMesh.new()
 	dish_sm.radius = 0.22
 	dish_sm.height = 0.44
@@ -1400,7 +1441,22 @@ func _build_spider_optics_and_beam(is_homing: bool) -> void:
 
 func _build_muzzle_flashes() -> void:
 	var qm := SphereMesh.new()
-	qm.radius = 2.8 if _is_quadruped() else (2.2 if _is_atte() else 1.25)
+	var flash_r := 1.25
+	if walker_kind == "atat":
+		flash_r = 2.4
+	elif walker_kind == "atact":
+		flash_r = 1.65
+	elif _is_atte():
+		flash_r = 1.95
+	elif _is_atap():
+		flash_r = 1.85
+	elif walker_kind == "homing_spider":
+		flash_r = 0.92
+	elif walker_kind == "dwarf_spider":
+		flash_r = 0.46
+	elif walker_kind == "atst":
+		flash_r = 0.56
+	qm.radius = flash_r
 	qm.height = qm.radius * 2.0
 	qm.radial_segments = 10
 	qm.rings = 6
@@ -2140,33 +2196,93 @@ func _apply_spider_pose(walk_phase: float, stride_amp: float, turret_yaw: float,
 		_model_root.rotation = Vector3(sin(walk_phase) * 0.04 * amp, 0.0, cos(walk_phase) * 0.04 * amp)
 
 func get_atte_ball_muzzle_world(is_right: bool) -> Vector3:
+	return get_atte_ball_slot_muzzle_world(1 if is_right else 0)
+
+func get_atte_ball_slot_muzzle_world(slot_idx: int) -> Vector3:
 	if _skel != null:
-		var bi := _atte_b_ball_r if is_right else _atte_b_ball_l
+		var bi := -1
+		match slot_idx:
+			0:
+				bi = _atte_b_ball_l
+			1:
+				bi = _atte_b_ball_r
+			2:
+				bi = _atte_b_ball_bl
+			3:
+				bi = _atte_b_ball_br
+			4:
+				bi = _atte_b_ball_rear_l
+			5:
+				bi = _atte_b_ball_rear_r
 		if bi >= 0:
 			return (_skel.global_transform * _skel.get_bone_global_pose(bi)).origin
-	return _rig_pivot.to_global(Vector3(4.8 if is_right else -4.8, 9.2, 13.5))
+	var is_rear := (slot_idx >= 4)
+	var is_right := (slot_idx % 2 == 1)
+	var fy := 8.26 if (slot_idx == 2 or slot_idx == 3) else 11.43
+	var fz := -16.83 if is_rear else (19.24 if (slot_idx == 2 or slot_idx == 3) else 18.66)
+	var fx := (-1.66 if is_right else 1.65) if is_rear else (-2.45 if is_right else 2.45)
+	return _rig_pivot.to_global(Vector3(fx, fy, fz))
+
+func get_atap_top_muzzle_world() -> Vector3:
+	if _skel != null:
+		if _atap_b_gun_top_end >= 0:
+			var ag: Transform3D = _skel.global_transform * _skel.get_bone_global_pose(_atap_b_gun_top_end)
+			return ag * Vector3(0.0, 4.430, -0.030)
+		if _atap_b_gun_top >= 0:
+			var tg: Transform3D = _skel.global_transform * _skel.get_bone_global_pose(_atap_b_gun_top)
+			return tg * Vector3(0.0, 6.830, -0.030)
+	return _rig_pivot.to_global(Vector3(0.0, 17.226, 14.116))
+
+func get_atap_chin_muzzle_world() -> Vector3:
+	if _skel != null and _atap_b_gun_bottom >= 0:
+		var bg: Transform3D = _skel.global_transform * _skel.get_bone_global_pose(_atap_b_gun_bottom)
+		return bg * Vector3(0.0, 3.509, -0.220)
+	return _rig_pivot.to_global(Vector3(0.0, 10.344, 12.784))
+
+func get_homing_spider_underside_muzzle_world() -> Vector3:
+	if _spider_has_skel and _skel != null and _spider_b_turret >= 0:
+		var tg: Transform3D = _skel.global_transform * _skel.get_bone_global_pose(_spider_b_turret)
+		return tg * Vector3(-0.156, -2.236, 2.405)
+	return _rig_pivot.to_global(Vector3(-0.289, 2.616, 4.450))
 
 func get_side_cannon_muzzle_world(side: float) -> Vector3:
 	if _skel != null:
+		if absf(side) <= 0.1 and _b_side_gun_l >= 0 and _b_side_gun_r >= 0:
+			return 0.5 * (get_side_cannon_muzzle_world(-1.0) + get_side_cannon_muzzle_world(1.0))
 		var bi_sg: int = _b_side_gun_l if side < 0.0 else _b_side_gun_r
 		if bi_sg >= 0:
 			var sg_xf: Transform3D = _skel.global_transform * _skel.get_bone_global_pose(bi_sg)
-			return sg_xf * Vector3(0.0, 5.15, 0.0)
+			if walker_kind == "atact":
+				# Exact measured Rogue One AT-ACT cheek blaster tip in atat_side_gun_l/r local space
+				return sg_xf * Vector3(0.0, 6.479, 4.353)
+			# Exact measured ESB AT-AT cheek medium cannon tip in atat_side_gun_l/r local space
+			var sx_off: float = -0.274 if side < 0.0 else 0.274
+			return sg_xf * Vector3(sx_off, 4.996, 1.066)
 	if _skel != null and _b_head >= 0:
 		var hg: Transform3D = _skel.global_transform * _skel.get_bone_global_pose(_b_head)
-		return hg * Vector3(side * 4.75, 11.5, 6.2)
-	return global_position + Vector3(side * 4.75, 4.0, 12.0)
+		if walker_kind == "atact":
+			return hg * Vector3(side * 3.45, 7.65, 12.85)
+		return hg * Vector3(side * 4.92, 9.35, 6.80)
+	return global_position + Vector3(side * 4.9, 4.0, 12.0)
 
 func get_muzzle_world(side: float) -> Vector3:
 	if _is_quadruped() and _skel != null and _b_head >= 0:
-		if _use_side_cannons and absf(side) > 0.1 and _b_side_gun_l >= 0 and _b_side_gun_r >= 0:
+		# Film-Ref Rogue One AT-ACT has NO chin heavy cannons - ALWAYS fires strictly from cheek blasters!
+		if walker_kind == "atact":
+			return get_side_cannon_muzzle_world(side)
+		if _use_side_cannons and _b_side_gun_l >= 0 and _b_side_gun_r >= 0:
 			return get_side_cannon_muzzle_world(side)
 		var hg: Transform3D = _skel.global_transform * _skel.get_bone_global_pose(_b_head)
-		return hg * Vector3(side * 1.9, 11.9, 10.2)
+		return hg * Vector3(side * 1.90, 11.826, 10.273)
 	if walker_kind == "atst":
 		if _atst_has_skel and _skel != null and _atst_b_head >= 0:
 			var hg2: Transform3D = _skel.global_transform * _skel.get_bone_global_pose(_atst_b_head)
-			return hg2 * Vector3(side * 0.28, -0.25, 2.98)
+			# Exact measured twin chin blaster tips on atst_rigged.glb (offset +0.15 in head X)
+			if side < -0.1:
+				return hg2 * Vector3(0.014, -0.285, 2.987)
+			if side > 0.1:
+				return hg2 * Vector3(0.284, -0.276, 2.980)
+			return hg2 * Vector3(0.149, -0.280, 2.984)
 		if not _atst_muzzles.is_empty():
 			var idx := 0 if side < 0.0 else 1
 			if idx < _atst_muzzles.size() and is_instance_valid(_atst_muzzles[idx]):
@@ -2174,19 +2290,24 @@ func get_muzzle_world(side: float) -> Vector3:
 	if _is_atte():
 		if _skel != null and _atte_b_turret_pitch >= 0:
 			var bg: Transform3D = _skel.global_transform * _skel.get_bone_global_pose(_atte_b_turret_pitch)
-			return bg * Vector3(3.4, 0.0, 0.0)
-		return _rig_pivot.to_global(Vector3(0.0, 15.5, 11.0))
+			# Exact measured Turret_Barrel_11 mass-driver barrel tip (+6.052 along bone X)
+			return bg * Vector3(6.052, 0.0, 0.0)
+		return _rig_pivot.to_global(Vector3(0.0, 15.80, 23.35))
 	if _is_atap():
+		# Primary braced axial heavy mass-driver sniper cannon tip (weighted to Body_01, Z = +21.68m)
+		if _skel != null and _atap_b_body >= 0:
+			var ab: Transform3D = _skel.global_transform * _skel.get_bone_global_pose(_atap_b_body)
+			return ab * Vector3(0.0, 11.620, 0.600)
 		if _skel != null and _atap_b_gun_top_end >= 0:
-			var ag: Transform3D = _skel.global_transform * _skel.get_bone_global_pose(_atap_b_gun_top_end)
-			return ag * Vector3(0.0, 3.8, 0.0)
-		return _rig_pivot.to_global(Vector3(0.0, 17.5, 14.0))
+			return get_atap_top_muzzle_world()
+		return _rig_pivot.to_global(Vector3(0.0, 14.69, 21.68))
 	if _is_spider():
 		var is_h := (walker_kind == "homing_spider")
 		if _spider_has_skel and _skel != null and _spider_b_turret >= 0:
 			var tg: Transform3D = _skel.global_transform * _skel.get_bone_global_pose(_spider_b_turret)
-			return tg * (Vector3(0.0, 3.35, 0.95) if is_h else Vector3(0.0, 0.25, 1.05))
-		return _rig_pivot.to_global(Vector3(0.0, 12.95 if is_h else 3.2, 1.76 if is_h else 2.2))
+			# Exact measured Homing Spider top dish laser tip & Dwarf Spider forward blaster tip
+			return tg * (Vector3(-0.098, 1.801, 1.754) if is_h else Vector3(0.038, -0.060, 1.276))
+		return _rig_pivot.to_global(Vector3(-0.18 if is_h else 0.09, 10.09 if is_h else 2.33, 3.24 if is_h else 2.22))
 	return global_position + Vector3(side * 2.5, 4.0, 12.0)
 
 # ---------------------------------------------------------------------------
@@ -2535,7 +2656,7 @@ func _step_ragdoll_physics(dt: float) -> void:
 			_walker_blast(_rd_pos + _rd_basis * Vector3(0.0, 4.0, 8.0 if _is_quadruped() else 2.0), plume_sc * 0.78, false)
 			_spawn_impact_debris(_slam_impact_loc, 5 if _is_mobile else 8, 1.35)
 			if _player_ref != null and is_instance_valid(_player_ref):
-				FlightAudio.play_sfx_3d(global_position, "exp_capital" if _is_heavy_walker() else "exp_fighter", -1.5, 820.0)
+				_play_sfx_3d(global_position, "exp_capital" if _is_heavy_walker() else "exp_fighter", -1.5, 820.0)
 				var pd_s := _player_ref.global_position.distance_to(global_position)
 				if pd_s < 460.0 and _player_ref.has_method("add_camera_shake"):
 					_player_ref.call("add_camera_shake", clampf((1.0 - pd_s / 460.0) * (0.65 if _is_heavy_walker() else 0.35), 0.12, 0.65))
@@ -2797,7 +2918,7 @@ func _find_combat_target() -> Dictionary:
 			found = true
 	return {"found": found, "pos": best_pos, "head_y": head_y}
 
-func _find_ground_ball_target() -> Dictionary:
+func _find_ground_ball_target(rear_arc: bool = false) -> Dictionary:
 	var best_pos := Vector3.ZERO
 	var found := false
 	var max_r2 := 520.0 * 520.0
@@ -2819,7 +2940,8 @@ func _find_ground_ball_target() -> Dictionary:
 		var dx := c.global_position.x - _ground_pos.x
 		var dz := c.global_position.z - _ground_pos.z
 		var rel_yaw := wrapf(atan2(dx, dz) - _yaw, -PI, PI)
-		if absf(rel_yaw) <= 1.35:
+		var in_arc := (absf(rel_yaw) >= deg_to_rad(100.0)) if rear_arc else (absf(rel_yaw) <= 1.35)
+		if in_arc:
 			best_d2 = d2
 			best_pos = c.global_position
 			found = true
@@ -3213,7 +3335,7 @@ func _advance_sim(dt: float, allow_combat: bool) -> void:
 		if stomp_idx != _last_stomp_idx:
 			_last_stomp_idx = stomp_idx
 			if sfx_in_range:
-				FlightAudio.play_sfx_3d(_ground_pos, "atat_step", -3.2, 520.0)
+				_play_sfx_3d(_ground_pos, "atat_step", -3.2, 520.0)
 			if fx_in_range and _skel != null and _leg_bones.size() == 4 and is_inside_tree():
 				# Map exact beat index (0:RL, 1:FL, 2:RR, 3:FR) to _leg_bones order (0:FL, 1:FR, 2:RL, 3:RR)
 				var beat_to_leg := [2, 0, 3, 1]
@@ -3232,7 +3354,7 @@ func _advance_sim(dt: float, allow_combat: bool) -> void:
 		if tri_idx != _atte_last_tripod_idx:
 			_atte_last_tripod_idx = tri_idx
 			if sfx_in_range:
-				FlightAudio.play_sfx_3d(_ground_pos, "atat_step", -5.5, 420.0)
+				_play_sfx_3d(_ground_pos, "atat_step", -5.5, 420.0)
 			if fx_in_range and _skel != null and not _atte_leg_chains.is_empty() and is_inside_tree():
 				var grp_a := (posmod(tri_idx, 2) == 0)
 				var puff_legs := [0, 3, 4] if grp_a else [1, 2, 5]
@@ -3248,7 +3370,7 @@ func _advance_sim(dt: float, allow_combat: bool) -> void:
 			if ap_step != _atap_last_step_idx:
 				_atap_last_step_idx = ap_step
 				if sfx_in_range:
-					FlightAudio.play_sfx_3d(_ground_pos, "atst_step", -5.0, 360.0)
+					_play_sfx_3d(_ground_pos, "atst_step", -5.0, 360.0)
 				if fx_in_range and _skel != null and is_inside_tree():
 					var bi_af := _atap_b_foot_l if (posmod(ap_step, 2) == 0) else _atap_b_foot_r
 					if bi_af >= 0:
@@ -3259,7 +3381,7 @@ func _advance_sim(dt: float, allow_combat: bool) -> void:
 		if step_idx != _atst_last_step_idx:
 			_atst_last_step_idx = step_idx
 			if sfx_in_range:
-				FlightAudio.play_sfx_3d(_ground_pos, "atst_step", -5.2, 360.0)
+				_play_sfx_3d(_ground_pos, "atst_step", -5.2, 360.0)
 			if fx_in_range and is_inside_tree():
 				var st_pos := _ground_pos
 				if _atst_has_skel and _skel != null and _atst_leg_bones.size() == 2:
@@ -3277,7 +3399,7 @@ func _advance_sim(dt: float, allow_combat: bool) -> void:
 	var want_hy := sin(_elapsed * 0.45 + float(_walker_idx) * 1.9) * (0.24 if _is_quadruped() else 0.42)
 	var want_hp := (deg_to_rad(7.0) + cos(_elapsed * 0.35 + float(_walker_idx)) * deg_to_rad(3.5)) if _is_quadruped() else (0.02 + cos(_elapsed * 0.35 + float(_walker_idx)) * 0.05)
 	var want_side_p := 0.0
-	_use_side_cannons = false
+	_use_side_cannons = (walker_kind == "atact") and (_b_side_gun_l >= 0 and _b_side_gun_r >= 0)
 	var tgt_info := {"found": false, "pos": Vector3.ZERO, "head_y": _ground_pos.y + 44.0}
 	if allow_combat and not neutral_observer and not shield_up:
 		tgt_info = _find_combat_target()
@@ -3295,7 +3417,10 @@ func _advance_sim(dt: float, allow_combat: bool) -> void:
 				want_hp = clampf(raw_p, ATAT_MIN_HEAD_PITCH, ATAT_MAX_HEAD_PITCH)
 				var total_side_p := clampf(raw_p, -ATAT_SIDE_GUN_MAX_UP, ATAT_MAX_HEAD_PITCH)
 				want_side_p = clampf(total_side_p - want_hp, -ATAT_SIDE_GUN_MAX_UP, deg_to_rad(15.0))
-				_use_side_cannons = (raw_p < -deg_to_rad(4.0)) and (_b_side_gun_l >= 0 and _b_side_gun_r >= 0)
+				if walker_kind == "atact":
+					_use_side_cannons = (_b_side_gun_l >= 0 and _b_side_gun_r >= 0)
+				else:
+					_use_side_cannons = (raw_p < -deg_to_rad(4.0)) and (_b_side_gun_l >= 0 and _b_side_gun_r >= 0)
 			elif _is_atte():
 				want_hy = clampf(ry, -1.35, 1.35)
 				want_hp = clampf(-atan2(dy, hdist), -0.45, 0.25)
@@ -3330,24 +3455,140 @@ func _advance_sim(dt: float, allow_combat: bool) -> void:
 
 	_update_wake_rings()
 
+	if allow_combat and not neutral_observer and not shield_up and _vfx != null:
+		_fire_cd -= dt
+		var atap_ready_fire := (not _is_atap()) or (_atap_brace_u >= 0.95)
+		if _fire_cd <= 0.0 and bool(tgt_info["found"]) and atap_ready_fire:
+			if _is_quadruped():
+				_fire_cd = _rng.randf_range(1.75, 2.75)
+			elif _is_atte():
+				_fire_cd = _rng.randf_range(1.95, 2.95)
+			elif _is_atap():
+				_fire_cd = _rng.randf_range(2.10, 3.10)
+			elif walker_kind == "homing_spider":
+				_fire_cd = _rng.randf_range(1.65, 2.55)
+			else:
+				_fire_cd = _rng.randf_range(1.05, 1.85)
+			_flash_t = 0.14
+			_flash_use_side_cannons = _use_side_cannons or (walker_kind == "atact")
+			_recoil_t = 0.36 if _is_atap() else (0.30 if _is_heavy_walker() else 0.24)
+			if walker_kind == "atst":
+				_atst_fire_side = -_atst_fire_side
+			var tp2: Vector3 = tgt_info["pos"] as Vector3
+			var sides: Array = [0.0] if (_is_atte() or _is_atap() or _is_spider()) else [-1.0, 1.0]
+			var bolt_col := Color(0.24, 0.78, 1.0) if (_is_atte() or _is_atap()) else Color(1.0, 0.22, 0.16)
+			for side_s in sides:
+				var muz := get_muzzle_world(float(side_s))
+				var aim := tp2 + Vector3(_rng.randf_range(-10.0, 10.0), _rng.randf_range(-4.0, 4.0), _rng.randf_range(-10.0, 10.0))
+				var dir := (aim - muz).normalized()
+				var spd := 640.0 if _is_quadruped() else (760.0 if _is_atap() else (680.0 if _is_atte() else 650.0))
+				var lmul := 1.18 if _is_quadruped() else (1.55 if _is_atap() else (1.45 if _is_atte() else 0.98))
+				var wmul := 0.92 if _is_quadruped() else (1.12 if (_is_atte() or _is_atap()) else 0.80)
+				var dmg := 15.0 if _is_atap() else (12.0 if _is_heavy_walker() else 6.0)
+				_vfx.fire_bolt(muz, dir, spd, bolt_col, lmul, wmul, faction, dmg, false)
+				var near_fx := _player_ref == null or not is_instance_valid(_player_ref) or _player_ref.global_position.distance_squared_to(muz) < 950.0 * 950.0
+				if (_is_atte() or _is_atap()) and near_fx:
+					_vfx.spawn_explosion(muz, 0.85 if _is_atap() else 0.78, Color(0.56, 0.84, 1.0), false)
+				elif walker_kind == "homing_spider" and _spider_beam_root != null:
+					_spider_beam_t = _spider_beam_dur
+					var b_dist := minf(560.0, muz.distance_to(aim))
+					_spider_beam_end = muz + dir * maxf(18.0, b_dist)
+					_spider_beam_sweep = Vector3(_rng.randf_range(-9.0, 9.0), _rng.randf_range(-2.2, 2.2), _rng.randf_range(-9.0, 9.0))
+					if near_fx:
+						_vfx.spawn_explosion(_spider_beam_end, 0.92, Color(1.0, 0.24, 0.14), false)
+			var mid_muz := get_muzzle_world(0.0)
+			if _player_ref != null and is_instance_valid(_player_ref) and _player_ref.global_position.distance_squared_to(mid_muz) < 420.0 * 420.0:
+				if _is_heavy_walker() or _is_atap():
+					_play_sfx_3d(mid_muz, "atat", -3.0, 520.0)
+				else:
+					_play_laser_3d(mid_muz, "vulture" if _is_spider() else "tie_fighter", -4.5)
+
+		# Episode II AT-TE 4 front + 2 rear ball-turrets: rapid green anti-personnel bolts from exact End bones
+		if _is_atte():
+			_atte_ball_cd -= dt
+			if _atte_ball_cd <= 0.0:
+				_atte_ball_cd = _rng.randf_range(0.42, 0.72)
+				var btgt := _find_ground_ball_target(false)
+				var bpos := Vector3.ZERO
+				var has_btgt := bool(btgt["found"])
+				if has_btgt:
+					bpos = btgt["pos"] as Vector3
+				elif bool(tgt_info["found"]) and ((tgt_info["pos"] as Vector3).y < _ground_pos.y + 95.0):
+					has_btgt = true
+					bpos = tgt_info["pos"] as Vector3
+				if has_btgt:
+					var bmuz := get_atte_ball_slot_muzzle_world(_atte_ball_side % 4)
+					_atte_ball_side = (_atte_ball_side + 1) % 4
+					var baim := bpos + Vector3(_rng.randf_range(-6.0, 6.0), _rng.randf_range(-2.5, 4.5), _rng.randf_range(-6.0, 6.0))
+					var bdir := (baim - bmuz).normalized()
+					var bcol := Color(0.22, 1.0, 0.36)
+					_vfx.fire_bolt(bmuz, bdir, 480.0, bcol, 0.95, 0.78, faction, 5.0, false)
+					if _vfx.has_method("spawn_muzzle_flash"):
+						_vfx.spawn_muzzle_flash(null, bmuz, bcol, 0.95)
+					if _player_ref != null and is_instance_valid(_player_ref) and _player_ref.global_position.distance_squared_to(bmuz) < 340.0 * 340.0:
+						_play_laser_3d(bmuz, "xwing", -8.5)
+			_atte_rear_ball_cd -= dt
+			if _atte_rear_ball_cd <= 0.0:
+				_atte_rear_ball_cd = _rng.randf_range(0.55, 0.95)
+				var rtgt := _find_ground_ball_target(true)
+				if bool(rtgt["found"]):
+					var rmuz := get_atte_ball_slot_muzzle_world(4 + (_atte_rear_ball_side % 2))
+					_atte_rear_ball_side = 1 - _atte_rear_ball_side
+					var rpos: Vector3 = rtgt["pos"] as Vector3
+					var rdir := (rpos + Vector3(_rng.randf_range(-5.0, 5.0), _rng.randf_range(-2.0, 4.0), _rng.randf_range(-5.0, 5.0)) - rmuz).normalized()
+					var rcol := Color(0.22, 1.0, 0.36)
+					_vfx.fire_bolt(rmuz, rdir, 480.0, rcol, 0.92, 0.76, faction, 5.0, false)
+					if _vfx.has_method("spawn_muzzle_flash"):
+						_vfx.spawn_muzzle_flash(null, rmuz, rcol, 0.90)
+
+		# Episode III AT-AP secondary dorsal heavy blaster (GunTop_02) & chin blaster (GunBottom_03)
+		if _is_atap() and bool(tgt_info["found"]):
+			_atap_sec_cd -= dt
+			if _atap_sec_cd <= 0.0:
+				_atap_sec_cd = _rng.randf_range(0.75, 1.35)
+				_atap_sec_toggle = not _atap_sec_toggle
+				var smuz := get_atap_top_muzzle_world() if _atap_sec_toggle else get_atap_chin_muzzle_world()
+				var stp: Vector3 = tgt_info["pos"] as Vector3
+				var sdir := (stp + Vector3(_rng.randf_range(-7.0, 7.0), _rng.randf_range(-3.0, 3.0), _rng.randf_range(-7.0, 7.0)) - smuz).normalized()
+				var scol := Color(0.24, 0.84, 1.0)
+				_vfx.fire_bolt(smuz, sdir, 660.0, scol, 1.05, 0.82, faction, 8.0, false)
+				if _vfx.has_method("spawn_muzzle_flash"):
+					_vfx.spawn_muzzle_flash(null, smuz, scol, 1.05)
+
+		# Episode II Homing Spider underside rapid anti-personnel blaster cannon
+		if walker_kind == "homing_spider" and bool(tgt_info["found"]):
+			_spider_under_cd -= dt
+			if _spider_under_cd <= 0.0:
+				_spider_under_cd = _rng.randf_range(0.65, 1.15)
+				var umuz := get_homing_spider_underside_muzzle_world()
+				var utp: Vector3 = tgt_info["pos"] as Vector3
+				var udir := (utp + Vector3(_rng.randf_range(-6.0, 6.0), _rng.randf_range(-2.5, 2.5), _rng.randf_range(-6.0, 6.0)) - umuz).normalized()
+				var ucol := Color(1.0, 0.22, 0.16)
+				_vfx.fire_bolt(umuz, udir, 620.0, ucol, 0.92, 0.72, faction, 5.5, false)
+				if _vfx.has_method("spawn_muzzle_flash"):
+					_vfx.spawn_muzzle_flash(null, umuz, ucol, 0.85)
+
 	if _flash_t > 0.0:
-		_flash_t = maxf(0.0, _flash_t - dt)
 		var f_on := _flash_t > 0.0
 		for ci in range(_muzzle_flashes.size()):
 			var fm := _muzzle_flashes[ci]
 			fm.visible = f_on
 			if f_on:
 				var side_s := 0.0 if _muzzle_flashes.size() == 1 else (-1.0 if ci == 0 else 1.0)
-				fm.global_position = get_muzzle_world(side_s)
+				if _is_quadruped() and _flash_use_side_cannons and _b_side_gun_l >= 0 and _b_side_gun_r >= 0:
+					fm.global_position = get_side_cannon_muzzle_world(side_s)
+				else:
+					fm.global_position = get_muzzle_world(side_s)
 				var sc := 0.8 + (_flash_t / 0.14) * 0.6
 				fm.scale = Vector3(sc, sc, sc)
+		_flash_t = maxf(0.0, _flash_t - dt)
+		if _flash_t <= 0.0:
+			for fm in _muzzle_flashes:
+				fm.visible = false
 
 	if _spider_beam_t > 0.0 and _spider_beam_root != null and is_instance_valid(_spider_beam_root):
-		_spider_beam_t = maxf(0.0, _spider_beam_t - dt)
-		if _spider_beam_t <= 0.0 or not is_inside_tree():
+		if not is_inside_tree():
 			_spider_beam_root.visible = false
-			if _spider_dish_mat != null:
-				_spider_dish_mat.emission_energy_multiplier = 2.8
 		else:
 			var b_frac := 1.0 - (_spider_beam_t / maxf(0.01, _spider_beam_dur))
 			var b_env := lerpf(0.38, 1.0, _smoothstep(0.0, 0.08, b_frac)) * (1.0 - _smoothstep(0.74, 1.0, b_frac))
@@ -3377,75 +3618,11 @@ func _advance_sim(dt: float, allow_combat: bool) -> void:
 					_spider_dish_mat.emission_energy_multiplier = lerpf(2.8, 8.2, b_pulse)
 			else:
 				_spider_beam_root.visible = false
-
-	if allow_combat and not neutral_observer and not shield_up and _vfx != null:
-		_fire_cd -= dt
-		var atap_ready_fire := (not _is_atap()) or (_atap_brace_u >= 0.95)
-		if _fire_cd <= 0.0 and bool(tgt_info["found"]) and atap_ready_fire:
-			if _is_quadruped():
-				_fire_cd = _rng.randf_range(1.75, 2.75)
-			elif _is_atte():
-				_fire_cd = _rng.randf_range(1.95, 2.95)
-			elif _is_atap():
-				_fire_cd = _rng.randf_range(2.10, 3.10)
-			elif walker_kind == "homing_spider":
-				_fire_cd = _rng.randf_range(1.65, 2.55)
-			else:
-				_fire_cd = _rng.randf_range(1.05, 1.85)
-			_flash_t = 0.14
-			_recoil_t = 0.36 if _is_atap() else (0.30 if _is_heavy_walker() else 0.24)
-			if walker_kind == "atst":
-				_atst_fire_side = -_atst_fire_side
-			var tp2: Vector3 = tgt_info["pos"] as Vector3
-			var sides: Array = [0.0] if (_is_atte() or _is_atap() or _is_spider()) else [-1.0, 1.0]
-			var bolt_col := Color(0.24, 0.78, 1.0) if (_is_atte() or _is_atap()) else Color(1.0, 0.22, 0.16)
-			for side_s in sides:
-				var muz := get_muzzle_world(float(side_s))
-				var aim := tp2 + Vector3(_rng.randf_range(-10.0, 10.0), _rng.randf_range(-4.0, 4.0), _rng.randf_range(-10.0, 10.0))
-				var dir := (aim - muz).normalized()
-				var spd := 640.0 if _is_quadruped() else (760.0 if _is_atap() else (680.0 if _is_atte() else 650.0))
-				var lmul := 1.18 if _is_quadruped() else (1.55 if _is_atap() else (1.45 if _is_atte() else 0.98))
-				var wmul := 0.92 if _is_quadruped() else (1.12 if (_is_atte() or _is_atap()) else 0.80)
-				var dmg := 15.0 if _is_atap() else (12.0 if _is_heavy_walker() else 6.0)
-				_vfx.fire_bolt(muz, dir, spd, bolt_col, lmul, wmul, faction, dmg, false)
-				var near_fx := _player_ref == null or not is_instance_valid(_player_ref) or _player_ref.global_position.distance_squared_to(muz) < 950.0 * 950.0
-				if (_is_atte() or _is_atap()) and near_fx:
-					_vfx.spawn_explosion(muz, 0.85 if _is_atap() else 0.78, Color(0.56, 0.84, 1.0), false)
-				elif walker_kind == "homing_spider" and _spider_beam_root != null:
-					_spider_beam_t = _spider_beam_dur
-					var b_dist := minf(560.0, muz.distance_to(aim))
-					_spider_beam_end = muz + dir * maxf(18.0, b_dist)
-					_spider_beam_sweep = Vector3(_rng.randf_range(-9.0, 9.0), _rng.randf_range(-2.2, 2.2), _rng.randf_range(-9.0, 9.0))
-					if near_fx:
-						_vfx.spawn_explosion(_spider_beam_end, 0.92, Color(1.0, 0.24, 0.14), false)
-			var mid_muz := get_muzzle_world(0.0)
-			if _player_ref != null and is_instance_valid(_player_ref) and _player_ref.global_position.distance_squared_to(mid_muz) < 420.0 * 420.0:
-				if _is_heavy_walker() or _is_atap():
-					FlightAudio.play_sfx_3d(mid_muz, "atat", -3.0, 520.0)
-				else:
-					FlightAudio.play_laser_3d(mid_muz, "vulture" if _is_spider() else "tie_fighter", -4.5)
-
-		# Episode II AT-TE front ball-turrets: alternating green anti-personnel laser bolts toward nearby ground enemies
-		if _is_atte():
-			_atte_ball_cd -= dt
-			if _atte_ball_cd <= 0.0:
-				_atte_ball_cd = _rng.randf_range(0.42, 0.72)
-				var btgt := _find_ground_ball_target()
-				var bpos := Vector3.ZERO
-				var has_btgt := bool(btgt["found"])
-				if has_btgt:
-					bpos = btgt["pos"] as Vector3
-				elif bool(tgt_info["found"]) and ((tgt_info["pos"] as Vector3).y < _ground_pos.y + 95.0):
-					has_btgt = true
-					bpos = tgt_info["pos"] as Vector3
-				if has_btgt:
-					var bmuz := get_atte_ball_muzzle_world(_atte_ball_side == 1)
-					_atte_ball_side = 1 - _atte_ball_side
-					var baim := bpos + Vector3(_rng.randf_range(-6.0, 6.0), _rng.randf_range(-2.5, 4.5), _rng.randf_range(-6.0, 6.0))
-					var bdir := (baim - bmuz).normalized()
-					_vfx.fire_bolt(bmuz, bdir, 480.0, Color(0.22, 1.0, 0.36), 0.95, 0.78, faction, 5.0, false)
-					if _player_ref != null and is_instance_valid(_player_ref) and _player_ref.global_position.distance_squared_to(bmuz) < 340.0 * 340.0:
-						FlightAudio.play_laser_3d(bmuz, "xwing", -8.5)
+		_spider_beam_t = maxf(0.0, _spider_beam_t - dt)
+		if _spider_beam_t <= 0.0:
+			_spider_beam_root.visible = false
+			if _spider_dish_mat != null:
+				_spider_dish_mat.emission_energy_multiplier = 2.8
 
 func _process(delta: float) -> void:
 	if not is_visible_in_tree():

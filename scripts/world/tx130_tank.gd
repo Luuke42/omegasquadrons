@@ -234,6 +234,7 @@ var _dorsal_fire_cd: float = 1.2
 var _dorsal_burst_rem: int = 0
 var _dorsal_burst_cd: float = 0.0
 var _dorsal_burst_aim: Vector3 = Vector3.ZERO
+var _dorsal_barrel_side: float = 1.0
 var _shots_fired: int = 0
 var _dorsal_shots_fired: int = 0
 
@@ -468,9 +469,9 @@ func _build_repulsor_fx() -> void:
 func _build_muzzle_flashes() -> void:
 	_ensure_shared_fx()
 	var specs := [
-		["MuzzleFlash_L", Color(0.20, 0.88, 1.0), 1.15],
-		["MuzzleFlash_R", Color(0.20, 0.88, 1.0), 1.15],
-		["MuzzleFlash_Dorsal", Color(0.24, 1.0, 0.62), 0.72],
+		["MuzzleFlash_L", Color(0.20, 0.88, 1.0), 1.05],
+		["MuzzleFlash_R", Color(0.20, 0.88, 1.0), 1.05],
+		["MuzzleFlash_Dorsal", Color(0.24, 1.0, 0.62), 0.56],
 	]
 	for si in range(specs.size()):
 		var sp: Array = specs[si]
@@ -544,14 +545,27 @@ func get_muzzle_world(slot: String) -> Vector3:
 	if slot == "left":
 		if _muzzle_l != null and is_inside_tree():
 			return _muzzle_l.global_position
-		return _hull_pivot.to_global(Vector3(1.78 * _hero_scale, 1.44 * _hero_scale, 2.08 * _hero_scale))
+		if _cannon_pod_l != null and is_inside_tree():
+			return _cannon_pod_l.to_global(Vector3(0.0008, 0.0739, 4.3437))
+		return _hull_pivot.to_global(Vector3(1.782 * _hero_scale, 1.480 * _hero_scale, 2.065 * _hero_scale))
 	if slot == "right":
 		if _muzzle_r != null and is_inside_tree():
 			return _muzzle_r.global_position
-		return _hull_pivot.to_global(Vector3(-1.78 * _hero_scale, 1.44 * _hero_scale, 2.08 * _hero_scale))
+		if _cannon_pod_r != null and is_inside_tree():
+			return _cannon_pod_r.to_global(Vector3(-0.0008, 0.0739, 4.3437))
+		return _hull_pivot.to_global(Vector3(-1.782 * _hero_scale, 1.480 * _hero_scale, 2.065 * _hero_scale))
+	if slot == "dorsal_l":
+		if _dorsal_gun_pitch != null and is_inside_tree():
+			return _dorsal_gun_pitch.to_global(Vector3(0.0583, -0.0017, 1.020))
+	if slot == "dorsal_r":
+		if _dorsal_gun_pitch != null and is_inside_tree():
+			return _dorsal_gun_pitch.to_global(Vector3(-0.0583, -0.0017, 1.020))
+	if _dorsal_gun_pitch != null and is_inside_tree():
+		# Exact alternating twin dorsal barrel tip tracking DorsalTurret yaw, DorsalGunPitch elevation & recoil
+		return _dorsal_gun_pitch.to_global(Vector3(_dorsal_barrel_side * 0.0583, -0.0017, 1.020))
 	if _muzzle_dorsal != null and is_inside_tree():
 		return _muzzle_dorsal.global_position
-	return _hull_pivot.to_global(Vector3(0.0, 2.38 * _hero_scale, -0.55 * _hero_scale))
+	return _hull_pivot.to_global(Vector3(0.0, 2.374 * _hero_scale, -0.577 * _hero_scale))
 
 
 func _spawn_hover_dust_plume(side_sign: float, spd_ratio: float) -> void:
@@ -765,6 +779,7 @@ func _fire_main_cannon_barrel(is_left: bool, aim_pos: Vector3) -> void:
 func _fire_dorsal_shot(aim_pos: Vector3) -> void:
 	if _vfx == null:
 		return
+	_dorsal_barrel_side = -_dorsal_barrel_side
 	var muz := get_muzzle_world("dorsal")
 	var spread := Vector3(_rng.randf_range(-4.5, 4.5), _rng.randf_range(-3.0, 3.0), _rng.randf_range(-4.5, 4.5))
 	var dir := (aim_pos + spread - muz).normalized()
@@ -1157,22 +1172,33 @@ func _advance_sim(dt: float, allow_combat: bool) -> void:
 		main_tgt = _find_main_cannon_target()
 		if bool(main_tgt["found"]):
 			var tp: Vector3 = main_tgt["pos"] as Vector3
-			var dx := tp.x - global_position.x
-			var dy := tp.y - (global_position.y + 0.4)
-			var dz := tp.z - global_position.z
-			var hdist := maxf(10.0, sqrt(dx * dx + dz * dz))
-			# Negative X-rotation elevates +Z barrel upward toward +Y; keep heavy side cannons sleek & tactical (-18..+12 deg)!
-			want_cannon_p = clampf(-atan2(dy, hdist) - _slope_pitch, deg_to_rad(-18.0), deg_to_rad(12.0))
+			if _hull_pivot != null and is_inside_tree():
+				var loc_m := _hull_pivot.to_local(tp) - Vector3(0.0, 1.45 * _hero_scale, 0.0)
+				var hdist := maxf(10.0, Vector2(loc_m.x, loc_m.z).length())
+				want_cannon_p = clampf(-atan2(loc_m.y, hdist), deg_to_rad(-18.0), deg_to_rad(12.0))
+			else:
+				var dx := tp.x - global_position.x
+				var dy := tp.y - (global_position.y + 0.4)
+				var dz := tp.z - global_position.z
+				var hdist := maxf(10.0, sqrt(dx * dx + dz * dz))
+				want_cannon_p = clampf(-atan2(dy, hdist) - _slope_pitch, deg_to_rad(-18.0), deg_to_rad(12.0))
 
 		dorsal_tgt = _find_dorsal_turret_target()
 		if bool(dorsal_tgt["found"]):
 			var dtp: Vector3 = dorsal_tgt["pos"] as Vector3
-			var ddx := dtp.x - global_position.x
-			var ddy := dtp.y - (global_position.y + 1.8)
-			var ddz := dtp.z - global_position.z
-			var dh := maxf(10.0, sqrt(ddx * ddx + ddz * ddz))
-			want_dorsal_y = wrapf(atan2(ddx, ddz) - _yaw, -PI, PI)
-			want_dorsal_p = clampf(-atan2(ddy, dh), deg_to_rad(-62.0), deg_to_rad(15.0))
+			if _hull_pivot != null and _dorsal_turret != null and is_inside_tree():
+				var tur_orig := _hull_pivot.to_local(_dorsal_turret.global_position)
+				var loc_d := _hull_pivot.to_local(dtp) - tur_orig
+				var dh := maxf(10.0, Vector2(loc_d.x, loc_d.z).length())
+				want_dorsal_y = wrapf(atan2(loc_d.x, loc_d.z), -PI, PI)
+				want_dorsal_p = clampf(-atan2(loc_d.y, dh), deg_to_rad(-62.0), deg_to_rad(15.0))
+			else:
+				var ddx := dtp.x - global_position.x
+				var ddy := dtp.y - (global_position.y + 1.8)
+				var ddz := dtp.z - global_position.z
+				var dh := maxf(10.0, sqrt(ddx * ddx + ddz * ddz))
+				want_dorsal_y = wrapf(atan2(ddx, ddz) - _yaw, -PI, PI)
+				want_dorsal_p = clampf(-atan2(ddy, dh), deg_to_rad(-62.0), deg_to_rad(15.0))
 
 	_cannon_pitch = lerpf(_cannon_pitch, want_cannon_p, clampf(dt * 4.8, 0.0, 1.0))
 	var d_yaw_err := wrapf(want_dorsal_y - _dorsal_yaw, -PI, PI)
@@ -1227,12 +1253,12 @@ func _advance_sim(dt: float, allow_combat: bool) -> void:
 				_dorsal_burst_rem = 3
 				_dorsal_burst_cd = 0.0
 
-	# 5. Update Muzzle Flashes
-	_update_flash(_flash_l, _flash_l_mat, _flash_l_t, "left", 1.15, dt)
+	# 5. Update Muzzle Flashes (locked directly to live recoiling/pitching barrel tips!)
+	_update_flash(_flash_l, _flash_l_mat, _flash_l_t, "left", 1.05, dt)
 	_flash_l_t = maxf(0.0, _flash_l_t - dt)
-	_update_flash(_flash_r, _flash_r_mat, _flash_r_t, "right", 1.15, dt)
+	_update_flash(_flash_r, _flash_r_mat, _flash_r_t, "right", 1.05, dt)
 	_flash_r_t = maxf(0.0, _flash_r_t - dt)
-	_update_flash(_flash_dorsal, _flash_d_mat, _flash_d_t, "dorsal", 0.72, dt)
+	_update_flash(_flash_dorsal, _flash_d_mat, _flash_d_t, "dorsal", 0.56, dt)
 	_flash_d_t = maxf(0.0, _flash_d_t - dt)
 
 

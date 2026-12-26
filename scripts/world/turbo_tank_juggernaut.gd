@@ -219,6 +219,8 @@ var _laser_dorsal_cd: float = 0.85
 var _laser_front_cd: float = 1.15
 var _laser_sponson_cd: float = 1.40
 var _sponson_toggle: bool = false
+var _front_barrel_toggle: int = 0
+var _sponson_barrel_toggle: int = 0
 
 # Damage, destruction & burning hulk state
 var _dmg_smoke_cd: float = 0.0
@@ -683,17 +685,17 @@ func _process(delta: float) -> void:
 		var is_dark: bool = (_theater == "umbara" or _theater == "exegol" or _theater == "kamino")
 		_beacon_light.light_energy = (4.0 + 14.0 * pow(pulse, 3.0)) if is_dark else (2.0 + 5.0 * pow(pulse, 3.0))
 
-	# 5. Combat Director: Rocket Barrages (Ground + Skyward AA) & Heavy Laser Turrets!
-	if not neutral_observer:
-		_process_rocket_barrage_director(dt)
-		_process_laser_turrets(dt)
-
-	# Smoothly articulate dorsal RocketPod_L & RocketPod_R elevation toward target firing angle
+	# 5. Smoothly articulate dorsal RocketPod_L & RocketPod_R elevation BEFORE launching rockets (zero 1-frame lag!)
 	_pod_pitch = lerpf(_pod_pitch, _pod_pitch_target, minf(1.0, dt * 3.8))
 	if _rocket_pod_l != null and is_instance_valid(_rocket_pod_l):
 		_rocket_pod_l.rotation.x = _pod_pitch
 	if _rocket_pod_r != null and is_instance_valid(_rocket_pod_r):
 		_rocket_pod_r.rotation.x = _pod_pitch
+
+	# 6. Combat Director: Rocket Barrages (Ground + Skyward AA) & Heavy Laser Turrets!
+	if not neutral_observer:
+		_process_rocket_barrage_director(dt)
+		_process_laser_turrets(dt)
 
 	# Progressive battle-damage smoke when below 55% HP
 	if hp < max_hp * 0.55:
@@ -705,6 +707,8 @@ func _process(delta: float) -> void:
 
 
 func _spawn_wheel_wake_puffs() -> void:
+	if _chassis_pivot == null:
+		return
 	var dust_col: Color = Color(0.76, 0.44, 0.25)
 	var rim_col: Color = Color(0.94, 0.64, 0.40)
 	var op_mul: float = 0.68
@@ -929,22 +933,57 @@ func _process_rocket_barrage_director(dt: float) -> void:
 			_salvo_cd = _rng.randf_range(4.6, 6.4)
 
 
+func _get_rocket_tube_local_muzzle(tube_idx: int) -> Vector3:
+	# Exact measured front launch tube centers on havw_a6_juggernaut_aaa.glb (2 rows x 4 cols, 24 deg rest tilt)
+	var col_xs := [-0.820, -0.275, 0.275, 0.820]
+	var lx: float = float(col_xs[tube_idx % 4])
+	var is_upper: bool = ((tube_idx / 4) % 2) == 1
+	var ly: float = 2.740 if is_upper else 2.192
+	var lz: float = 4.859 if is_upper else 5.104
+	return Vector3(lx, ly, lz)
+
+
 func _get_rocket_tube_world_origin(pod_side: int, tube_idx: int) -> Dictionary:
 	var pod_node: Node3D = _rocket_pod_l if pod_side == 0 else _rocket_pod_r
-	var col_xs := [-0.82, -0.275, 0.275, 0.82]
-	var row_ys := [-0.30, 0.30]
-	var lx: float = float(col_xs[tube_idx % 4])
-	var ly: float = float(row_ys[(tube_idx / 4) % 2])
+	var local_muzzle := _get_rocket_tube_local_muzzle(tube_idx)
 	if pod_node != null and is_instance_valid(pod_node):
-		# In glTF space (+Z forward, +Y up): launch face is ~5.0m forward and ~2.6m up along tilted pod
-		var local_muzzle := Vector3(lx, 2.55 + ly, 4.95)
 		var w_pos := pod_node.to_global(local_muzzle)
-		var launch_dir := (pod_node.global_transform.basis * Vector3(0.0, sin(deg_to_rad(28.0)), cos(deg_to_rad(28.0)))).normalized()
-		return {"pos": w_pos, "dir": launch_dir}
+		# Exact 24-degree resting tube elevation in RocketPod local space (+Z forward, +Y up)
+		var launch_dir := (pod_node.global_transform.basis * Vector3(0.0, sin(deg_to_rad(24.0)), cos(deg_to_rad(24.0)))).normalized()
+		return {"pos": w_pos, "dir": launch_dir, "local": local_muzzle, "pod": pod_node}
 	var sx: float = 2.68 if pod_side == 0 else -2.68
-	var fallback_p := _chassis_pivot.to_global(Vector3(sx + lx, 21.8 + ly, 4.8) * _scale_mul)
-	var fwd := (global_transform.basis * Vector3(0.0, 0.50, 0.86)).normalized()
-	return {"pos": fallback_p, "dir": fwd}
+	var fallback_p := _chassis_pivot.to_global(Vector3(sx + local_muzzle.x, 18.95 + local_muzzle.y, 3.11 + local_muzzle.z) * _scale_mul)
+	var fwd := (global_transform.basis * Vector3(0.0, sin(deg_to_rad(24.0)), cos(deg_to_rad(24.0)))).normalized()
+	return {"pos": fallback_p, "dir": fwd, "local": local_muzzle, "pod": null}
+
+
+func get_dorsal_muzzle_world() -> Vector3:
+	if _turret_dorsal != null and is_instance_valid(_turret_dorsal):
+		return _turret_dorsal.to_global(Vector3(0.0, 2.580, 7.575))
+	return _chassis_pivot.to_global(Vector3(0.0, 23.20, 6.34) * _scale_mul)
+
+
+func get_front_muzzle_world(barrel_idx: int = 0) -> Vector3:
+	var offs := [
+		Vector3(-0.220, 1.380, 5.490),
+		Vector3(0.220, 1.380, 5.490),
+		Vector3(-0.220, 0.980, 5.490),
+		Vector3(0.220, 0.980, 5.490),
+	]
+	var loc: Vector3 = offs[posmod(barrel_idx, 4)]
+	if _turret_front != null and is_instance_valid(_turret_front):
+		return _turret_front.to_global(loc)
+	return _chassis_pivot.to_global(Vector3(loc.x, 19.86 + loc.y, 17.47 + loc.z) * _scale_mul)
+
+
+func get_sponson_muzzle_world(use_left: bool, barrel_idx: int = 0) -> Vector3:
+	var sp: Node3D = _sponson_l if use_left else _sponson_r
+	var s_sign: float = 1.0 if use_left else -1.0
+	var by: float = 0.360 if (barrel_idx % 2 == 0) else -0.360
+	var loc := Vector3(s_sign * 1.720, by, 5.040)
+	if sp != null and is_instance_valid(sp):
+		return sp.to_global(loc)
+	return _chassis_pivot.to_global(Vector3(s_sign * 8.57, 17.35 + by, 4.81) * _scale_mul)
 
 
 func _launch_single_rocket(q: Dictionary) -> void:
@@ -958,8 +997,11 @@ func _launch_single_rocket(q: Dictionary) -> void:
 
 	var muzzle := _get_rocket_tube_world_origin(pod_side, tube_idx)
 	var origin: Vector3 = muzzle["pos"] as Vector3
+	var tube_dir: Vector3 = (muzzle["dir"] as Vector3).normalized()
+	var local_muzzle: Vector3 = muzzle["local"] as Vector3
+	var pod_node: Node3D = muzzle["pod"] as Node3D
 
-	# Compute initial velocity for exhilarating high-arc ground barrage OR steep skyward AA streak!
+	# Compute initial velocity so rocket blasts straight out of its open launch tube, then curves cleanly onto target!
 	var to_tgt := tgt_pos - origin
 	var horiz_d := Vector2(to_tgt.x, to_tgt.z).length()
 	var spd: float = _rng.randf_range(165.0, 210.0) if is_aa else _rng.randf_range(135.0, 168.0)
@@ -967,27 +1009,29 @@ func _launch_single_rocket(q: Dictionary) -> void:
 	var flight_t: float = clampf(to_tgt.length() / maxf(40.0, spd), 1.15, 3.6 if is_aa else 3.2)
 
 	var vel: Vector3
+	var target_vel: Vector3
 	if is_aa:
-		# Launch boldly upward & fan out into dramatic curving skyward arcs!
+		# Launch straight out along the elevated AA tube axis, then steer boldly into skyward AA arc!
 		var launch_dir := (to_tgt.normalized() + Vector3(_rng.randf_range(-0.14, 0.14), 0.34, _rng.randf_range(-0.14, 0.14))).normalized()
-		vel = launch_dir * spd
+		target_vel = launch_dir * spd
+		vel = tube_dir * (spd * 0.92)
 	else:
-		# Exact ballistic parabola hitting tgt_pos in flight_t seconds!
+		# Exact ballistic parabola hitting tgt_pos in flight_t seconds, starting cleanly along tube axis!
 		var vx: float = to_tgt.x / flight_t
 		var vz: float = to_tgt.z / flight_t
 		var vy: float = (to_tgt.y + 0.5 * grav * flight_t * flight_t) / flight_t
-		# Guarantee exhilarating high arcing trajectory even on close targets!
 		vy = maxf(vy, clampf(horiz_d * 0.24, 34.0, 92.0))
-		vel = Vector3(vx, vy, vz)
+		target_vel = Vector3(vx, vy, vz)
+		vel = tube_dir * maxf(85.0, target_vel.length() * 0.78)
 		flight_t = clampf(flight_t * 1.18, 1.4, 4.2)
 
-	# Build blazing rocket visual node (missile body + glowing fiery core + additive exhaust flame!)
+	# Build blazing rocket visual node emerging directly from the open launch tube mouth!
 	var holder := Node3D.new()
 	holder.top_level = true
 	add_child(holder)
-	holder.global_position = origin
-	var ref_up := Vector3.UP if absf(vel.normalized().y) < 0.96 else Vector3.RIGHT
-	holder.look_at(origin + vel.normalized(), ref_up)
+	holder.global_position = origin + tube_dir * 0.65
+	var ref_up := Vector3.UP if absf(tube_dir.y) < 0.96 else Vector3.RIGHT
+	holder.look_at(holder.global_position + tube_dir, ref_up)
 
 	var body_mi := MeshInstance3D.new()
 	body_mi.mesh = _mesh_rocket_body
@@ -1020,10 +1064,13 @@ func _launch_single_rocket(q: Dictionary) -> void:
 	trail_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(trail_mi)
 
-	# Launch muzzle flash, recoil kick & backblast smoke puff at rocket pod!
+	# Launch muzzle flash glued directly to the firing launch tube mouth, recoil kick & backblast smoke puff!
 	if _vfx != null and _vfx.has_method("spawn_muzzle_flash"):
-		_vfx.call("spawn_muzzle_flash", null, origin, Color(1.0, 0.58, 0.16), 2.8)
-	_spawn_dust_puff(origin - vel.normalized() * 3.5, 2.8 * _scale_mul, Color(0.55, 0.50, 0.45), Color(1.0, 0.56, 0.18), -vel.normalized() * 14.0 + Vector3(0.0, 5.0, 0.0), 0.95, 0.62)
+		if pod_node != null and is_instance_valid(pod_node):
+			_vfx.call("spawn_muzzle_flash", pod_node, local_muzzle, Color(1.0, 0.58, 0.16), 2.3)
+		else:
+			_vfx.call("spawn_muzzle_flash", null, origin, Color(1.0, 0.58, 0.16), 2.3)
+	_spawn_dust_puff(origin - tube_dir * 3.2, 2.6 * _scale_mul, Color(0.55, 0.50, 0.45), Color(1.0, 0.56, 0.18), -tube_dir * 14.0 + Vector3(0.0, 5.0, 0.0), 0.95, 0.62)
 	_recoil_pitch = clampf(_recoil_pitch + deg_to_rad(0.42), -0.05, 0.05)
 	_recoil_roll = clampf(_recoil_roll + (0.008 if pod_side == 0 else -0.008), -0.04, 0.04)
 	_play_3d_sfx(origin, "torpedo", -3.0, 820.0)
@@ -1040,8 +1087,9 @@ func _launch_single_rocket(q: Dictionary) -> void:
 		"history": [origin],
 		"sample_cd": 0.0,
 		"puff_cd": 0.0,
-		"pos": origin,
+		"pos": holder.global_position,
 		"vel": vel,
+		"target_vel": target_vel,
 		"grav": grav,
 		"is_aa": is_aa,
 		"target_pos": tgt_pos,
@@ -1086,8 +1134,11 @@ func _update_active_rockets(dt: float) -> void:
 		var max_life: float = float(r["max_life"])
 		r["age"] = age
 
-		# Guidance & ballistic physics
-		if is_aa:
+		# Guidance & ballistic physics (short 0.14s tube-clearance phase before curving cleanly onto target!)
+		if age < 0.14:
+			var tv: Vector3 = r.get("target_vel", vel) as Vector3
+			vel = vel.lerp(tv, minf(1.0, dt * 8.0))
+		elif is_aa:
 			var tgt_p: Vector3 = r["target_pos"] as Vector3
 			var ht: Node3D = r.get("homing", null) as Node3D
 			if ht != null and is_instance_valid(ht) and (ht.get("alive") == null or bool(ht.get("alive"))):
@@ -1100,6 +1151,9 @@ func _update_active_rockets(dt: float) -> void:
 			var weave := Vector3(sin(age * 9.0 + ws), cos(age * 7.5 + ws) * 0.4, cos(age * 8.5 - ws)) * 0.06
 			vel = (vel.normalized().lerp((desired + weave).normalized(), minf(1.0, dt * 2.6))).normalized() * minf(spd + 22.0 * dt, 240.0)
 		else:
+			if age < 0.28:
+				var tv2: Vector3 = r.get("target_vel", vel) as Vector3
+				vel = vel.lerp(tv2, minf(1.0, dt * 11.0))
 			vel.y -= float(r["grav"]) * dt
 			# Mild corkscrew flutter for authentic Star Wars Clone Wars rocket swarm look!
 			var ws2: float = float(r["weave_seed"])
@@ -1269,6 +1323,8 @@ func _process_laser_turrets(dt: float) -> void:
 	var desired_dorsal_yaw: float = sin(_elapsed * 0.48 + float(_unit_idx)) * 1.15
 	if dorsal_tgt != null:
 		var loc_t := _chassis_pivot.to_local(dorsal_tgt.global_position)
+		if _turret_dorsal != null and is_instance_valid(_turret_dorsal):
+			loc_t -= _chassis_pivot.to_local(_turret_dorsal.global_position)
 		desired_dorsal_yaw = atan2(loc_t.x, loc_t.z)
 	_dorsal_yaw = lerp_angle(_dorsal_yaw, desired_dorsal_yaw, minf(1.0, dt * 2.8))
 	if _turret_dorsal != null and is_instance_valid(_turret_dorsal):
@@ -1284,7 +1340,9 @@ func _process_laser_turrets(dt: float) -> void:
 	var desired_front_yaw: float = sin(_elapsed * 0.65 + 1.2 + float(_unit_idx)) * 0.55
 	if front_tgt != null:
 		var loc_f := _chassis_pivot.to_local(front_tgt.global_position)
-		if loc_f.z > 10.0:
+		if _turret_front != null and is_instance_valid(_turret_front):
+			loc_f -= _chassis_pivot.to_local(_turret_front.global_position)
+		if loc_f.z > 6.0:
 			desired_front_yaw = clampf(atan2(loc_f.x, loc_f.z), deg_to_rad(-72.0), deg_to_rad(72.0))
 	_front_yaw = lerp_angle(_front_yaw, desired_front_yaw, minf(1.0, dt * 3.4))
 	if _turret_front != null and is_instance_valid(_turret_front):
@@ -1313,25 +1371,31 @@ func _process_laser_turrets(dt: float) -> void:
 func _fire_dorsal_laser(target: Node3D) -> void:
 	if _vfx == null or not _vfx.has_method("fire_bolt"):
 		return
-	var origin: Vector3
+	var local_tip := Vector3(0.0, 2.580, 7.575)
+	var origin := get_dorsal_muzzle_world()
+	var barrel_fwd: Vector3
 	var aim_dir: Vector3
 	if _turret_dorsal != null and is_instance_valid(_turret_dorsal):
-		origin = _turret_dorsal.to_global(Vector3(0.0, 2.58, 7.6))
-		aim_dir = (_turret_dorsal.global_transform.basis * Vector3(0.0, 0.24, 0.97)).normalized()
+		barrel_fwd = (_turret_dorsal.global_transform.basis * Vector3(0.0, 0.0, 1.0)).normalized()
+		aim_dir = (_turret_dorsal.global_transform.basis * Vector3(0.0, 0.14, 0.99)).normalized()
 	else:
-		origin = _chassis_pivot.to_global(Vector3(0.0, 23.2, 2.0) * _scale_mul)
-		aim_dir = (global_transform.basis * Vector3(0.0, 0.22, 0.97)).normalized()
+		barrel_fwd = (global_transform.basis * Vector3(0.0, 0.0, 1.0)).normalized()
+		aim_dir = (global_transform.basis * Vector3(0.0, 0.14, 0.99)).normalized()
 
 	if target != null and is_instance_valid(target):
-		aim_dir = (target.global_position + Vector3(_rng.randf_range(-6.0, 6.0), _rng.randf_range(-4.0, 4.0), _rng.randf_range(-6.0, 6.0)) - origin).normalized()
+		var to_t := (target.global_position + Vector3(_rng.randf_range(-6.0, 6.0), _rng.randf_range(-4.0, 4.0), _rng.randf_range(-6.0, 6.0)) - origin).normalized()
+		if to_t.dot(barrel_fwd) > 0.78:
+			aim_dir = to_t
 	else:
-		# Sweeping AA/suppressing fire across battlefield airspace!
-		aim_dir = (aim_dir + Vector3(_rng.randf_range(-0.14, 0.14), _rng.randf_range(0.06, 0.34), _rng.randf_range(-0.14, 0.14))).normalized()
+		aim_dir = (aim_dir + Vector3(_rng.randf_range(-0.10, 0.10), _rng.randf_range(0.04, 0.24), _rng.randf_range(-0.10, 0.10))).normalized()
 
 	var bolt_col := Color(0.24, 0.68, 1.0)
 	_vfx.call("fire_bolt", origin, aim_dir, 660.0, bolt_col, 1.55, 1.18, faction, 26.0, false, null, self)
 	if _vfx.has_method("spawn_muzzle_flash"):
-		_vfx.call("spawn_muzzle_flash", null, origin, bolt_col, 2.2)
+		if _turret_dorsal != null and is_instance_valid(_turret_dorsal):
+			_vfx.call("spawn_muzzle_flash", _turret_dorsal, local_tip, bolt_col, 2.1)
+		else:
+			_vfx.call("spawn_muzzle_flash", null, origin, bolt_col, 2.1)
 	_play_3d_laser(origin, bolt_col, -6.5)
 	_laser_shots_fired += 1
 
@@ -1340,24 +1404,41 @@ func _fire_front_blaster(target: Node3D) -> void:
 	if _vfx == null or not _vfx.has_method("fire_bolt"):
 		return
 	var bolt_col := Color(0.26, 0.74, 1.0)
-	for bx: float in [-0.32, 0.32]:
-		var origin: Vector3
+	# Cycle upper pair (0,1) and lower pair (2,3) across the exact 4 rotary barrels!
+	var pair_base := (_front_barrel_toggle % 2) * 2
+	_front_barrel_toggle = (_front_barrel_toggle + 1) % 2
+	var rotary_tips := [
+		Vector3(-0.220, 1.380, 5.490),
+		Vector3(0.220, 1.380, 5.490),
+		Vector3(-0.220, 0.980, 5.490),
+		Vector3(0.220, 0.980, 5.490),
+	]
+	for bi_off in range(2):
+		var bidx := pair_base + bi_off
+		var local_tip: Vector3 = rotary_tips[bidx]
+		var origin := get_front_muzzle_world(bidx)
+		var barrel_fwd: Vector3
 		var aim_dir: Vector3
 		if _turret_front != null and is_instance_valid(_turret_front):
-			origin = _turret_front.to_global(Vector3(bx, 1.18, 5.5))
+			barrel_fwd = (_turret_front.global_transform.basis * Vector3(0.0, 0.0, 1.0)).normalized()
 			aim_dir = (_turret_front.global_transform.basis * Vector3(0.0, -0.04, 1.0)).normalized()
 		else:
-			origin = _chassis_pivot.to_global(Vector3(bx, 20.0, 22.0) * _scale_mul)
+			barrel_fwd = (global_transform.basis * Vector3(0.0, 0.0, 1.0)).normalized()
 			aim_dir = (global_transform.basis * Vector3(0.0, -0.04, 1.0)).normalized()
 
 		if target != null and is_instance_valid(target):
-			aim_dir = (target.global_position + Vector3(_rng.randf_range(-5.0, 5.0), _rng.randf_range(-2.0, 3.0), _rng.randf_range(-5.0, 5.0)) - origin).normalized()
+			var to_t := (target.global_position + Vector3(_rng.randf_range(-5.0, 5.0), _rng.randf_range(-2.0, 3.0), _rng.randf_range(-5.0, 5.0)) - origin).normalized()
+			if to_t.dot(barrel_fwd) > 0.78:
+				aim_dir = to_t
 		else:
-			aim_dir = (aim_dir + Vector3(_rng.randf_range(-0.12, 0.12), _rng.randf_range(-0.08, 0.08), _rng.randf_range(-0.08, 0.08))).normalized()
+			aim_dir = (aim_dir + Vector3(_rng.randf_range(-0.08, 0.08), _rng.randf_range(-0.06, 0.06), _rng.randf_range(-0.06, 0.06))).normalized()
 
 		_vfx.call("fire_bolt", origin, aim_dir, 620.0, bolt_col, 1.25, 0.92, faction, 16.0, false, null, self)
-		if bx > 0.0 and _vfx.has_method("spawn_muzzle_flash"):
-			_vfx.call("spawn_muzzle_flash", null, origin, bolt_col, 1.65)
+		if _vfx.has_method("spawn_muzzle_flash"):
+			if _turret_front != null and is_instance_valid(_turret_front):
+				_vfx.call("spawn_muzzle_flash", _turret_front, local_tip, bolt_col, 1.35)
+			else:
+				_vfx.call("spawn_muzzle_flash", null, origin, bolt_col, 1.35)
 	_play_3d_laser(global_position, bolt_col, -8.0)
 	_laser_shots_fired += 2
 
@@ -1368,24 +1449,32 @@ func _fire_sponson_laser(use_left: bool) -> void:
 	var sp: Node3D = _sponson_l if use_left else _sponson_r
 	var s_sign: float = 1.0 if use_left else -1.0
 	var bolt_col := Color(0.24, 0.96, 0.44)
-	var origin: Vector3
+	var bidx := _sponson_barrel_toggle % 2
+	_sponson_barrel_toggle = (_sponson_barrel_toggle + 1) % 2
+	var by: float = 0.360 if (bidx == 0) else -0.360
+	var local_tip := Vector3(s_sign * 1.720, by, 5.040)
+	var origin := get_sponson_muzzle_world(use_left, bidx)
+	var barrel_fwd: Vector3
 	var aim_dir: Vector3
 	if sp != null and is_instance_valid(sp):
-		origin = sp.to_global(Vector3(s_sign * 1.72, 0.0, 5.1))
-		aim_dir = (sp.global_transform.basis * Vector3(s_sign * 0.22, _rng.randf_range(-0.08, 0.14), 0.96)).normalized()
+		barrel_fwd = (sp.global_transform.basis * Vector3(0.0, 0.0, 1.0)).normalized()
+		aim_dir = (sp.global_transform.basis * Vector3(s_sign * 0.08, _rng.randf_range(-0.06, 0.10), 0.99)).normalized()
 	else:
-		origin = _chassis_pivot.to_global(Vector3(s_sign * 8.6, 17.2, 4.0) * _scale_mul)
-		aim_dir = (global_transform.basis * Vector3(s_sign * 0.24, 0.04, 0.96)).normalized()
+		barrel_fwd = (global_transform.basis * Vector3(0.0, 0.0, 1.0)).normalized()
+		aim_dir = (global_transform.basis * Vector3(s_sign * 0.10, 0.04, 0.99)).normalized()
 
 	var tgt := _pick_enemy_target(false, 820.0)
 	if tgt != null:
 		var to_t := (tgt.global_position - origin).normalized()
-		if to_t.dot(aim_dir) > 0.35:
+		if to_t.dot(barrel_fwd) > 0.72:
 			aim_dir = to_t
 
 	_vfx.call("fire_bolt", origin, aim_dir, 600.0, bolt_col, 1.28, 0.94, faction, 18.0, false, null, self)
 	if _vfx.has_method("spawn_muzzle_flash"):
-		_vfx.call("spawn_muzzle_flash", null, origin, bolt_col, 1.6)
+		if sp != null and is_instance_valid(sp):
+			_vfx.call("spawn_muzzle_flash", sp, local_tip, bolt_col, 1.35)
+		else:
+			_vfx.call("spawn_muzzle_flash", null, origin, bolt_col, 1.35)
 	_laser_shots_fired += 1
 
 

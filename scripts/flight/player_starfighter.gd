@@ -350,6 +350,8 @@ var _model_walker_foot_y: float = 2.6
 var _walk_gait_phase: float = 0.0
 var _cannon_markers: Array[Marker3D] = []
 var _torpedo_markers: Array[Marker3D] = []
+var _rear_turret_marker: Marker3D = null
+var _dorsal_turret_marker: Marker3D = null
 var _torp_i: int = 0
 var _pad_y_prev: bool = false
 
@@ -450,6 +452,8 @@ func setup(p_ship_id: String, p_faction: String, p_vfx: SpaceVFX) -> void:
 	_torpedo_markers.clear()
 	for tm in m_dict.get("torpedoes", []):
 		_torpedo_markers.append(tm as Marker3D)
+	_rear_turret_marker = m_dict.get("rear_turret", null) as Marker3D
+	_dorsal_turret_marker = m_dict.get("dorsal_turret", null) as Marker3D
 	_torp_i = 0
 	if _cannon_markers.size() > barrel_count:
 		barrel_count = _cannon_markers.size()
@@ -1485,6 +1489,17 @@ func _update_wing_fold(delta: float) -> void:
 
 func get_beam_muzzle_locals() -> Array[Vector3]:
 	var out: Array[Vector3] = []
+	if ship_id == "laat" and _cannon_markers.size() >= 4:
+		# LAAT/i Gunship composite-beam turrets are the twin wingtip ball turrets (slots 2 & 3)
+		var ck_shift: Vector3 = Vector3.ZERO
+		if is_in_cockpit_view() and ShipCatalog.COCKPIT_EXT_MOUNTS.has("laat"):
+			ck_shift = -(ShipCatalog.COCKPIT_EXT_MOUNTS["laat"].get("seat", Vector3.ZERO) as Vector3)
+		for bi in [2, 3]:
+			var bcm: Marker3D = _cannon_markers[bi]
+			if is_instance_valid(bcm):
+				out.append(to_local(bcm.global_position) + ck_shift)
+		if out.size() >= 2:
+			return out
 	for cm in _cannon_markers:
 		if is_instance_valid(cm):
 			out.append(to_local(cm.global_position))
@@ -1521,6 +1536,13 @@ func _get_cockpit_muzzle_override(cm_idx: int) -> Dictionary:
 			Vector3(-0.75, -0.35, -3.00),
 		]
 		return {"use": true, "local": p_m[cm_idx % p_m.size()], "converge_dist": 240.0}
+	if ship_id == "laat" and not _cannon_markers.is_empty():
+		# LAAT/i Gunship: tandem nose cockpit is shifted by -seat on CockpitExteriorShell; align chin cannons & wingtip ball turrets!
+		var seat: Vector3 = ShipCatalog.COCKPIT_EXT_MOUNTS.get("laat", {}).get("seat", Vector3(0.0, 1.06, -3.45)) as Vector3
+		var cm: Marker3D = _cannon_markers[cm_idx % _cannon_markers.size()]
+		if is_instance_valid(cm):
+			var loc_p: Vector3 = to_local(cm.global_position) - seat
+			return {"use": true, "local": loc_p, "converge_dist": 240.0}
 	return {"use": false}
 
 func fire_preview_salvo(with_torpedo: bool = false) -> void:
@@ -3064,21 +3086,33 @@ func _fire_ion_cannon_burst() -> void:
 		Vector3(-0.18, -0.08, -0.48),
 		Vector3(0.18, -0.08, -0.48),
 	]
-	for bi in range(4):
-		var muzzle: Vector3 = global_position + ship_right * (offsets[bi].x * _extent) + ship_up * (offsets[bi].y * _extent) + fwd * (-offsets[bi].z * _extent)
+	var use_dorsal_ion: bool = (ship_id == "ywing" or ship_id == "btlb_ywing") and _dorsal_turret_marker != null and is_instance_valid(_dorsal_turret_marker) and not is_in_cockpit_view()
+	var ion_shots: int = 2 if use_dorsal_ion else clampi(maxi(2, _cannon_markers.size()), 2, 4)
+	for bi in range(ion_shots):
+		var muzzle: Vector3 = global_position + ship_right * (offsets[bi % offsets.size()].x * _extent) + ship_up * (offsets[bi % offsets.size()].y * _extent) + fwd * (-offsets[bi % offsets.size()].z * _extent)
 		var cm_node: Marker3D = null
+		var flash_local: Vector3 = Vector3.ZERO
 		var cm_idx_ion: int = bi % maxi(1, _cannon_markers.size())
 		var ck_ov_ion: Dictionary = _get_cockpit_muzzle_override(cm_idx_ion) if is_in_cockpit_view() else {"use": false}
-		if bool(ck_ov_ion.get("use", false)):
-			muzzle = global_transform * (ck_ov_ion["local"] as Vector3) + ship_up * ((0.03 if bi < 2 else -0.03) * _extent)
+		if use_dorsal_ion:
+			var side_ion: float = -1.0 if (bi == 0) else 1.0
+			var ion_sep: float = clampf(_extent * 0.011, 0.14, 0.24)
+			cm_node = _dorsal_turret_marker
+			flash_local = Vector3(side_ion * ion_sep, 0.0, 0.0)
+			muzzle = cm_node.global_transform * flash_local
+		elif bool(ck_ov_ion.get("use", false)):
+			muzzle = global_transform * (ck_ov_ion["local"] as Vector3)
 		elif not _cannon_markers.is_empty():
 			cm_node = _cannon_markers[cm_idx_ion]
 			if is_instance_valid(cm_node):
-				muzzle = cm_node.global_position + ship_up * ((0.05 if bi < 2 else -0.05) * _extent)
+				muzzle = cm_node.global_position
 		var aim_org_ion: Vector3 = camera.global_position if (camera != null and is_instance_valid(camera)) else global_position
 		var shot_dir: Vector3 = ((aim_pt - muzzle).normalized()) if has_aim_pt else (((aim_org_ion + fwd * float(ck_ov_ion["converge_dist"])) - muzzle).normalized() if bool(ck_ov_ion.get("use", false)) else fwd)
 		_vfx.fire_bolt(muzzle, shot_dir, bolt_spd, ion_col, 1.55, 1.65, faction, ion_dmg, true, soft_homing, self, false, true)
-		_vfx.spawn_muzzle_flash(self, to_local(muzzle), ion_col, clampf(_extent / 11.0, 0.85, 1.55))
+		if cm_node != null and is_instance_valid(cm_node):
+			_vfx.spawn_muzzle_flash(cm_node, flash_local, ion_col, clampf(_extent / 11.0, 0.85, 1.55))
+		else:
+			_vfx.spawn_muzzle_flash(self, to_local(muzzle), ion_col, clampf(_extent / 11.0, 0.85, 1.55))
 		bolt_emitted.emit(muzzle, shot_dir, ion_col)
 	_recoil = 0.30
 	_ck_muzzle_col = ion_col
@@ -3179,6 +3213,7 @@ func _update_auto_turrets() -> void:
 	var tail_dir: Vector3 = global_transform.basis.z
 	var ship_up: Vector3 = global_transform.basis.y
 	var ship_right: Vector3 = global_transform.basis.x
+	var is_ventral_turret_ship: bool = (ship_id == "fo_tie_sf")
 	var best_tgt: Node3D = null
 	var best_score: float = 1.0e20
 	var best_d: float = max_range
@@ -3195,7 +3230,9 @@ func _update_auto_turrets() -> void:
 			continue
 		var rel_n: Vector3 = rel / dist
 		var in_arc: bool = false
-		if is_dorsal:
+		if is_ventral_turret_ship:
+			in_arc = od_on or (rel_n.dot(-ship_up) > -0.45) or (rel_n.dot(fwd) < 0.35)
+		elif is_dorsal:
 			in_arc = od_on or (rel_n.dot(ship_up) > -0.45) or (rel_n.dot(fwd) < 0.30)
 		else:
 			in_arc = (rel_n.dot(fwd) < 0.35)
@@ -3210,29 +3247,77 @@ func _update_auto_turrets() -> void:
 	if best_tgt == null:
 		return
 	_rear_turret_cd = 0.16 if od_on else 0.42
-	# Anchor dorsal & rear auto-turrets flush onto the real turret cupola (ZERO floating muzzle orbs in mid-air!)
+	# Anchor dorsal, ventral & rear auto-turrets strictly onto the real measured Marker3D turret mounts!
+	var to_tgt_n: Vector3 = (best_tgt.global_position - global_position).normalized()
+	var turret_mk: Marker3D = null
+	var single_barrel_turret: bool = false
+	var use_rear_mount: bool = false
+	if ship_id == "laat":
+		if to_tgt_n.dot(tail_dir) > 0.25 and _rear_turret_marker != null and is_instance_valid(_rear_turret_marker):
+			turret_mk = _rear_turret_marker
+			single_barrel_turret = true
+			use_rear_mount = true
+		elif _cannon_markers.size() >= 4:
+			var ball_idx: int = 2 if to_tgt_n.dot(ship_right) >= 0.0 else 3
+			if is_instance_valid(_cannon_markers[ball_idx]):
+				turret_mk = _cannon_markers[ball_idx]
+				single_barrel_turret = true
+	elif ship_id == "falcon" or ship_id == "yt2400":
+		if to_tgt_n.dot(ship_up) < -0.15 and _rear_turret_marker != null and is_instance_valid(_rear_turret_marker):
+			turret_mk = _rear_turret_marker
+			use_rear_mount = true
+		elif _dorsal_turret_marker != null and is_instance_valid(_dorsal_turret_marker):
+			turret_mk = _dorsal_turret_marker
+	elif ship_id == "ywing" or ship_id == "btlb_ywing" or ship_id == "ebon_hawk" or ship_id == "fo_tie_sf":
+		if _dorsal_turret_marker != null and is_instance_valid(_dorsal_turret_marker):
+			turret_mk = _dorsal_turret_marker
+		elif _rear_turret_marker != null and is_instance_valid(_rear_turret_marker):
+			turret_mk = _rear_turret_marker
+			use_rear_mount = true
+	elif is_dorsal:
+		if to_tgt_n.dot(tail_dir) > 0.35 and _rear_turret_marker != null and is_instance_valid(_rear_turret_marker):
+			turret_mk = _rear_turret_marker
+			use_rear_mount = true
+		elif _dorsal_turret_marker != null and is_instance_valid(_dorsal_turret_marker):
+			turret_mk = _dorsal_turret_marker
+		elif _rear_turret_marker != null and is_instance_valid(_rear_turret_marker):
+			turret_mk = _rear_turret_marker
+			use_rear_mount = true
+	else:
+		if _rear_turret_marker != null and is_instance_valid(_rear_turret_marker):
+			turret_mk = _rear_turret_marker
+			use_rear_mount = true
+
+	var in_ck_turret: bool = is_in_cockpit_view()
 	var mount_base: Vector3 = Vector3.ZERO
-	if is_dorsal:
-		if not is_in_cockpit_view() and (ship_id == "falcon" or ship_id == "yt2400") and not _cannon_markers.is_empty() and is_instance_valid(_cannon_markers[0]):
-			mount_base = _cannon_markers[0].global_position
-		else:
-			var dorsal_h: float = 0.080 if (ship_id == "falcon" or ship_id == "yt2400") else 0.095
-			mount_base = global_position + ship_up * (_extent * dorsal_h) + tail_dir * (_extent * 0.04)
+	var attach_to_marker: bool = (turret_mk != null and is_instance_valid(turret_mk) and not (in_ck_turret and (ship_id == "falcon" or ship_id == "yt2400")))
+	if turret_mk != null and is_instance_valid(turret_mk):
+		mount_base = turret_mk.global_position
+	elif is_dorsal:
+		var dorsal_h: float = 0.080 if (ship_id == "falcon" or ship_id == "yt2400") else 0.095
+		mount_base = global_position + ship_up * (_extent * dorsal_h) + tail_dir * (_extent * 0.04)
 	else:
 		mount_base = global_position + tail_dir * (_extent * 0.34) + ship_up * (_extent * 0.055)
-	if is_in_cockpit_view() and (ship_id == "falcon" or ship_id == "yt2400"):
-		# Starboard cockpit perspective: central dorsal turret sits to the pilot's LEFT
+	if in_ck_turret and (ship_id == "falcon" or ship_id == "yt2400"):
+		# Starboard cockpit perspective: central dorsal/ventral turret sits to the pilot's LEFT
 		mount_base -= ship_right * (_extent * 0.24)
 	var tvel: Vector3 = best_tgt.get("velocity_world") if best_tgt.get("velocity_world") != null else Vector3.ZERO
 	var lead_pt: Vector3 = best_tgt.global_position + tvel * minf(best_d / 640.0, 0.85)
 	var is_ion_turret: bool = (ship_id == "ywing" or ship_id == "btlb_ywing")
 	var t_col: Color = Color(0.24, 0.84, 1.0) if is_ion_turret else laser_color.lerp(Color(1.0, 0.96, 0.82), 0.32 if od_on else 0.16)
-	var barrel_sep: float = clampf(_extent * 0.018, 0.22, 0.52) if is_dorsal else clampf(_extent * 0.024, 0.24, 0.58)
-	for side in [-1.0, 1.0]:
-		var m_pos: Vector3 = mount_base + ship_right * (side * barrel_sep)
+	var barrel_sep: float = (_extent * 0.027) if ship_id == "arc170" else (clampf(_extent * 0.014, 0.14, 0.36) if use_rear_mount else clampf(_extent * 0.012, 0.14, 0.34))
+	var sides: Array = [0.0] if single_barrel_turret else [-1.0, 1.0]
+	var bolt_dmg: float = 34.0 if single_barrel_turret else 22.0
+	for side_v in sides:
+		var side: float = float(side_v)
+		var loc_off := Vector3(side * barrel_sep, 0.0, 0.0)
+		var m_pos: Vector3 = (turret_mk.global_transform * loc_off) if attach_to_marker else (mount_base + ship_right * (side * barrel_sep))
 		var b_dir: Vector3 = (lead_pt - m_pos).normalized()
-		_vfx.fire_bolt(m_pos, b_dir, 840.0, t_col, 1.10, 0.96, faction, 22.0, true, null, self, false, is_ion_turret)
-		_vfx.spawn_muzzle_flash(self, to_local(m_pos), t_col, clampf(_extent * 0.036, 0.42, 0.85))
+		_vfx.fire_bolt(m_pos, b_dir, 840.0, t_col, 1.10, 0.96, faction, bolt_dmg, true, null, self, false, is_ion_turret)
+		if attach_to_marker:
+			_vfx.spawn_muzzle_flash(turret_mk, loc_off, t_col, clampf(_extent * 0.036, 0.42, 0.85))
+		else:
+			_vfx.spawn_muzzle_flash(self, to_local(m_pos), t_col, clampf(_extent * 0.036, 0.42, 0.85))
 	FlightAudio.play_laser_3d(mount_base, ship_id, -9.5)
 
 func get_ability_hud_specs() -> Array[Dictionary]:
@@ -4837,6 +4922,8 @@ func respawn_as_ship(new_ship_id: String) -> void:
 		_vulture_anim = null
 		_cannon_markers.clear()
 		_torpedo_markers.clear()
+		_rear_turret_marker = null
+		_dorsal_turret_marker = null
 		_astromech_dome = null
 		_cannon_i = 0
 		_torp_i = 0
@@ -4851,6 +4938,8 @@ func respawn_as_ship(new_ship_id: String) -> void:
 			_cannon_markers.append(cm as Marker3D)
 		for tm in m_dict.get("torpedoes", []):
 			_torpedo_markers.append(tm as Marker3D)
+		_rear_turret_marker = m_dict.get("rear_turret", null) as Marker3D
+		_dorsal_turret_marker = m_dict.get("dorsal_turret", null) as Marker3D
 		if _cannon_markers.size() > barrel_count:
 			barrel_count = _cannon_markers.size()
 		_wings_folded = false

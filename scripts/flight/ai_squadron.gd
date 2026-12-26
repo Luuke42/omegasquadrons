@@ -68,6 +68,7 @@ var _min_y: float = -60.0
 var _wing_pivots: Array[Dictionary] = []
 var _wings_fold_t: float = 0.0
 var _cannon_markers: Array[Marker3D] = []
+var _torpedo_markers: Array[Marker3D] = []
 var _cannon_i: int = 0
 var _extent: float = 10.0
 var _crash_fx: StarshipCrashFX = null
@@ -534,6 +535,9 @@ func setup(p_ship_id: String, p_faction: String, center: Vector3, orbit_r: float
 	_cannon_markers.clear()
 	for cm in m_dict.get("cannons", []):
 		_cannon_markers.append(cm as Marker3D)
+	_torpedo_markers.clear()
+	for tm in m_dict.get("torpedoes", []):
+		_torpedo_markers.append(tm as Marker3D)
 	_place_start()
 	_last_pos = global_position if is_inside_tree() else position
 	_fire_cd = randf_range(0.65, 1.55)
@@ -1452,7 +1456,13 @@ func _process_death_spin(delta: float) -> void:
 		_vfx.spawn_explosion(nxt_pos, clampf(_extent * 0.10, 0.75, 1.5), Color(1.0, 0.46, 0.12), false)
 		if randf() < 0.28:
 			var wild_d: Vector3 = (-global_transform.basis.z + Vector3(randf_range(-0.35, 0.35), randf_range(-0.35, 0.35), randf_range(-0.35, 0.35))).normalized()
-			_vfx.fire_bolt(nxt_pos + wild_d * (_extent * 0.5), wild_d, 560.0, _laser_col, 1.0, 1.0, faction, 14.0, false, null, self, true)
+			var wild_m: Vector3 = nxt_pos + wild_d * (_extent * 0.5)
+			if not _cannon_markers.is_empty():
+				var wcm: Marker3D = _cannon_markers[_cannon_i % _cannon_markers.size()]
+				_cannon_i += 1
+				if is_instance_valid(wcm):
+					wild_m = wcm.global_position
+			_vfx.fire_bolt(wild_m, wild_d, 560.0, _laser_col, 1.0, 1.0, faction, 14.0, false, null, self, true)
 	# Collateral hit on ground, obstacle, or nearby enemy fighter!
 	if _check_midair_swarm_collision(nxt_pos, delta):
 		return
@@ -1778,7 +1788,14 @@ func _process(delta: float) -> void:
 							_rescue_scraped_buzz = true
 							var scrape_dir: Vector3 = (p_pos + p_up * 2.5 - cur_pos).normalized()
 							if _vfx != null:
-								_vfx.fire_bolt(cur_pos + new_fwd_fallback(cur_fwd) * (_extent * 0.5), scrape_dir, 680.0, _laser_col, 1.1, 1.0, faction, 0.0, false)
+								var scrape_m: Vector3 = cur_pos + new_fwd_fallback(cur_fwd) * (_extent * 0.5)
+								var scrape_cm: Marker3D = null
+								if not _cannon_markers.is_empty() and is_instance_valid(_cannon_markers[0]):
+									scrape_cm = _cannon_markers[0]
+									scrape_m = scrape_cm.global_position
+								_vfx.fire_bolt(scrape_m, scrape_dir, 680.0, _laser_col, 1.1, 1.0, faction, 0.0, false)
+								if scrape_cm != null:
+									_vfx.spawn_muzzle_flash(scrape_cm, Vector3.ZERO, _laser_col, clampf(_extent / 12.0, 0.65, 1.25))
 							_player_target.call("wingman_scrape_buzz_droids", callsign)
 							cinematic_event.emit("wingman_buzz_scrape", self, _player_target)
 				else:
@@ -2180,11 +2197,14 @@ func _process(delta: float) -> void:
 				if in_player_form and _wing_form_is_capital and not _wing_form_torp_fired and wf_slot_dist < 85.0 and dist_tf < 960.0 and _vfx.has_method("fire_torpedo"):
 					_wing_form_torp_fired = true
 					var t_col := Color(0.26, 0.86, 1.0) if faction == "alliance" else Color(1.0, 0.34, 0.16)
-					_vfx.fire_torpedo(nxt_pos + new_fwd * (_extent * 0.55), aim_dir, 430.0, t_col, faction, 95.0, false, _current_target, "proton")
+					var torp_p: Vector3 = nxt_pos + new_fwd * (_extent * 0.55)
+					if not _torpedo_markers.is_empty() and is_instance_valid(_torpedo_markers[0]):
+						torp_p = _torpedo_markers[0].global_position
+					_vfx.fire_torpedo(torp_p, aim_dir, 430.0, t_col, faction, 95.0, false, _current_target, "proton")
 				if cam_a != null and is_instance_valid(cam_a):
 					var fire_cam_d: float = nxt_pos.distance_to(cam_a.global_position)
 					if cm_n != null and fire_cam_d < 450.0:
-						_vfx.spawn_muzzle_flash(cm_n, Vector3.ZERO, _laser_col, clampf(_extent / 12.0, 0.65, 1.25))
+						_vfx.spawn_muzzle_flash(cm_n, Vector3.ZERO, b_col, clampf(_extent / 12.0, 0.65, 1.25))
 					if fire_cam_d < 420.0 and _laser_sfx_cd <= 0.0:
 						FlightAudio.play_laser_3d(muzzle_p, ship_id, -5.5)
 						_laser_sfx_cd = 0.20
