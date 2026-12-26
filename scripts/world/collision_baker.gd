@@ -63,6 +63,9 @@ const NON_SOLID_TOKENS: Array[String] = [
 	"squall",
 	"skylight",
 	"skydome",
+	"horizonveil",
+	"junglecanopy",
+	"sandveil",
 ]
 
 const SKIPPED_SCRIPT_FILES: Array[String] = [
@@ -78,10 +81,14 @@ const SKIPPED_SCRIPT_FILES: Array[String] = [
 	"wingtip_trails.gd",
 	"vr_cockpit_rig.gd",
 	"scarif_walker.gd",
+	"tx130_tank.gd",
+	"turbo_tank_juggernaut.gd",
 	"realworld_terrain.gd",
 	"narkina5_director.gd",
 	"sinta_glacier_director.gd",
 	"battle_outro_director.gd",
+	"scarif_surface_overhaul.gd",
+	"jakku_director.gd",
 ]
 
 const MAX_SWEEP_DIST_SQ: float = 260.0 * 260.0

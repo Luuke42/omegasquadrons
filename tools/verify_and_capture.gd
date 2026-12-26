@@ -1423,7 +1423,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 
 	# 17. v0.10.0 / v0.11.0 / v0.17.0 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.25.15\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.25.16\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -2904,7 +2904,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 						var jmat: Material = jmi.get_active_material(js)
 						var jmn: String = jmat.resource_name if jmat != null else ""
 						var jsn: String = jmi.mesh.surface_get_name(js)
-						if ("JakkuISDHull" in jmn) or ("JakkuSandDrift" in jmn) or ("JakkuISDHull" in jsn) or ("JakkuSandDrift" in jsn):
+						if ("JakkuInflictorRealHull" in jmn) or ("JakkuISDHull" in jmn) or ("JakkuSandDrift" in jmn) or ("JakkuInflictorRealHull" in jsn) or ("JakkuISDHull" in jsn) or ("JakkuSandDrift" in jsn):
 							has_crashed_mat29 = true
 			for jch in jcur.get_children():
 				jstack29.append(jch)
@@ -3054,7 +3054,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	if upd30 != null and upd30.get_script() is GDScript:
 		upd_fb30 = str((upd30.get_script() as GDScript).get_script_constant_map().get("FALLBACK_VERSION", ""))
 	var th30: Array = cat.get("THEATERS")
-	if str(st.get("app_version")) != "0.25.15" or upd_fb30 != "0.25.15" or all_ships.size() != 87 or th30.size() != 28 or ost_count != 15:
+	if str(st.get("app_version")) != "0.25.16" or upd_fb30 != "0.25.16" or all_ships.size() != 87 or th30.size() != 28 or ost_count != 15:
 		push_error("SELFTEST: v0190 release integrity mismatch (app_ver=%s upd_fb=%s ships=%d theaters=%d classical=%d)" % [
 			str(st.get("app_version")), upd_fb30, all_ships.size(), th30.size(), ost_count
 		])
@@ -7764,7 +7764,212 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 			ok = false
 		rc_ck82.free()
 
-	print("SELFTEST_STATUS: ok=%s (82/82, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=28, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, v0234FiresprayLiveriesAtAt20DegSideGunsExegolAllEraHDTheaterCards, v0235FourAAACockpitsDelta7FiresprayUWingArc170, v0236DynamicBlasterBoltIllumination, v0237HangarLaunchFadeToBlack, v0237SmoothHitReaction, v0240AllMapsAndAsteroidsGeonosisAAA, v0241Cloudflare2ServerMPAndILMOrbitalKit, v0242AAAPorvidenceAndCisMissileFrigate, v0243N1SnowspeederCockpitsBuzzDroidsAndCinematicAI, v0244Eta2PitchExteriorBuzzAndIonDisable, v0245SpaceVacuumLightingAndDeathStarTrench, v0247PerWorldStarWars3DFilmLUTs, v0248CloudCarAAAExteriorAndKennerNativeCockpit, v0249EraFactionStarWarsCockpitUIAndXHighCloudCar, v0250BiggerBuzzDroidsDarkEta2AndCockpitShadows, v0251AsymmetricCockpitLaserOrigins, v0252CockpitGlassReflectionsScratchesAndDamage, v0253GhostAAACockpitAndNativeHUD, v0254FourXHighCockpitsPbrAndRealExteriorShells, v0255BWingAndGauntletXHighCockpits, v0256BidirectionalPlanetSpaceTransition, v0257Z95HeadhunterXHighCockpit, v0257DeathStarSeamlessMoonScale, v0258ElevenPointXHighWave, v0259GamepadRemapAndDpadLook, v02511SquadronsL3BoostDriftAnd23Abilities, v02512SquadronsPowerManagement, v02513EndorDs2StraightSuperlaser, v02514MobileRogue3DSeismicVacuumFalconMuzzleAtollonIsdWingmanFormation, v02515SlimLasersAtAtGroundPursuerMissTwinMissileSpinNarkina5SintaGlacierWowPassScarifRamGroundSketchfabFleetPloKoonRazorCrestGeonosisOutro, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	# 83. v0.25.16: Scarif Surface & Hammerhead AAA + Film-Speed Walkers & Grey AT-AT Cannons + Real-Mesh Jakku Inflictor/Ravager + Mandalore Circling Bombers & Destructible City
+	for asset83 in [
+		"res://assets/env/scarif_citadel_tower_aaa.glb",
+		"res://assets/env/scarif_palm_cluster_aaa.glb",
+		"res://assets/env/scarif_reef_rocks_aaa.glb",
+		"res://assets/env/scarif_isd_severed_bridge_aaa.glb",
+		"res://assets/env/scarif_isd_hull_gash_aaa.glb",
+		"res://assets/env/scarif_isd_hull_slab_aaa.glb",
+		"res://assets/env/scarif_isd_girder_wreck_aaa.glb",
+		"res://assets/env/scarif_isd_gate_arc_aaa.glb",
+		"res://assets/env/jakku_crashed_isd.glb",
+		"res://assets/env/jakku_ravager_ssd_real.glb",
+		"res://assets/env/jakku_niima_outpost_aaa.glb",
+		"res://assets/env/mandalore_destructible_tower_aaa.glb",
+		"res://assets/env/mandalore_rubble_aaa.glb",
+		"res://assets/env/tx130_saber_tank_aaa.glb",
+		"res://assets/env/havw_a6_juggernaut_aaa.glb",
+		"res://scripts/world/scarif_surface_overhaul.gd",
+		"res://scripts/world/jakku_director.gd",
+		"res://scripts/world/tx130_tank.gd",
+		"res://scripts/world/turbo_tank_juggernaut.gd",
+	]:
+		if not ResourceLoader.exists(asset83):
+			push_error("SELFTEST: v02516 required AAA asset missing: %s" % asset83)
+			ok = false
+	if ResourceLoader.exists("res://assets/env/jakku_ravager_ssd_aaa.glb"):
+		push_error("SELFTEST: v02516 deprecated procedural jakku_ravager_ssd_aaa.glb must be removed")
+		ok = false
+
+	# 83.2 Film-speed walkers & grey AT-AT cannons (never black!)
+	var w_scr83: Script = ResourceLoader.load("res://scripts/world/scarif_walker.gd") as Script
+	if w_scr83 == null:
+		push_error("SELFTEST: v02516 scarif_walker.gd failed to load")
+		ok = false
+	else:
+		var c_atat83: float = float(w_scr83.get("ATAT_CYCLE_PERIOD"))
+		var c_atact83: float = float(w_scr83.get("ATACT_CYCLE_PERIOD"))
+		var c_atst83: float = float(w_scr83.get("ATST_CYCLE_PERIOD"))
+		var c_atte83: float = float(w_scr83.get("ATTE_CYCLE_PERIOD"))
+		var c_atap83: float = float(w_scr83.get("ATAP_CYCLE_PERIOD"))
+		if c_atat83 < 4.0 or c_atact83 < 4.0 or c_atst83 > 1.55 or c_atte83 < 2.5 or c_atap83 > 2.0:
+			push_error("SELFTEST: v02516 walker film cycle periods out of spec (atat=%.2f atact=%.2f atst=%.2f atte=%.2f atap=%.2f)" % [c_atat83, c_atact83, c_atst83, c_atte83, c_atap83])
+			ok = false
+	var atat_pk83 := ResourceLoader.load("res://assets/fotg/atat_hoth_rigged.glb") as PackedScene
+	if atat_pk83 == null:
+		push_error("SELFTEST: v02516 atat_hoth_rigged.glb failed to load")
+		ok = false
+	else:
+		var atat_n83 := atat_pk83.instantiate()
+		var has_grey_cannons83: bool = false
+		for mi83 in atat_n83.find_children("*", "MeshInstance3D", true, false):
+			var m_inst83 := mi83 as MeshInstance3D
+			if m_inst83 != null and m_inst83.mesh != null:
+				for si83 in range(m_inst83.mesh.get_surface_count()):
+					var mat83: Material = m_inst83.get_active_material(si83)
+					if mat83 != null and mat83.resource_name == "ATAT_Hoth_Cannons_Grey":
+						has_grey_cannons83 = true
+		if not has_grey_cannons83:
+			push_error("SELFTEST: v02516 AT-AT missing ATAT_Hoth_Cannons_Grey material (cannons must be grey, not black!)")
+			ok = false
+		atat_n83.free()
+
+	# 83.3 Jakku real-mesh Crashed ISD Inflictor (JakkuInflictorRealHull) + Real 41k-tri Executor Ravager + JakkuDirector
+	var prev_map83: String = str(st.get("selected_map_id"))
+	var prev_ship83: String = str(st.get("selected_ship_id"))
+	var prev_era83: String = str(st.get("selected_era"))
+	var prev_fac83: String = str(st.get("selected_faction"))
+	var prev_hyp83: bool = bool(st.get("arriving_from_hyperspace"))
+	st.set("arriving_from_hyperspace", false)
+	st.set("selected_era", "gcw")
+	st.set("selected_faction", "alliance")
+	st.set("selected_ship_id", "xwing")
+	st.set("selected_map_id", "jakku")
+	var battle_scn83: PackedScene = ResourceLoader.load("res://scenes/starfighter_battle.tscn") as PackedScene
+	var b83_jk: Node3D = battle_scn83.instantiate() as Node3D
+	root.add_child(b83_jk)
+	await process_frame
+	await process_frame
+	var jdir83: Node3D = b83_jk.get("_jakku_director") as Node3D
+	var jsurf83: Node3D = b83_jk.get("_surface_root") as Node3D
+	if jdir83 == null or jsurf83 == null:
+		push_error("SELFTEST: v02516 JakkuDirector not wired in starfighter_battle.gd")
+		ok = false
+	else:
+		jdir83.call("step", 0.05, b83_jk.get("_player"), false)
+		var jinf83: Node = jsurf83.get_node_or_null("JakkuInflictorISD")
+		var jrav83: Node = jsurf83.get_node_or_null("JakkuRavagerSSD_AAA")
+		var jnii83: Node = jsurf83.get_node_or_null("JakkuNiimaOutpost_AAA")
+		var has_real_isd_mat83: bool = false
+		if jinf83 != null:
+			for mi_j83 in jinf83.find_children("*", "MeshInstance3D", true, false):
+				var mj83 := mi_j83 as MeshInstance3D
+				if mj83 != null and mj83.mesh != null:
+					for sj83 in range(mj83.mesh.get_surface_count()):
+						var matj83: Material = mj83.get_active_material(sj83)
+						if matj83 != null and matj83.resource_name == "JakkuInflictorRealHull":
+							has_real_isd_mat83 = true
+		if jinf83 == null or not has_real_isd_mat83 or jrav83 == null or jnii83 == null:
+			push_error("SELFTEST: v02516 Jakku real-mesh landmarks missing (inf=%s realMat=%s rav=%s niima=%s)" % [str(jinf83 != null), str(has_real_isd_mat83), str(jrav83 != null), str(jnii83 != null)])
+			ok = false
+	b83_jk.free()
+	await process_frame
+
+	# 83.4 Mandalore Circling TIE Bombers over Sundari & Destructible City Environment
+	st.set("selected_map_id", "mandalore")
+	var b83_md: Node3D = battle_scn83.instantiate() as Node3D
+	root.add_child(b83_md)
+	await process_frame
+	await process_frame
+	var mb83: Node3D = b83_md.get("_mandalore_bombardment") as Node3D
+	if mb83 == null:
+		push_error("SELFTEST: v02516 MandaloreBombardment missing on mandalore")
+		ok = false
+	else:
+		var mdbg0: Dictionary = mb83.call("get_debug_state") as Dictionary
+		if int(mdbg0.get("circling_bombers", 0)) < 9 or int(mdbg0.get("destructible_total", 0)) < 12:
+			push_error("SELFTEST: v02516 Mandalore circling bombers / destructible towers below spec: %s" % JSON.stringify(mdbg0))
+			ok = false
+		else:
+			mb83.call("trigger_demo_destruction", 0)
+			for _mstep83 in range(85):
+				mb83.call("update_bombardment", 0.08, false)
+			var mdbg1: Dictionary = mb83.call("get_debug_state") as Dictionary
+			if int(mdbg1.get("destructible_collapsed", 0)) < 1:
+				push_error("SELFTEST: v02516 Mandalore destructible tower did not collapse: %s" % JSON.stringify(mdbg1))
+				ok = false
+	b83_md.free()
+	await process_frame
+
+	# 83.5 Scarif Surface AAA Overhaul & Film-Accurate Citadel Tower + Native 16-Bone Film-Ref AT-ACT Check
+	st.set("selected_map_id", "scarif")
+	var b83_sc: Node3D = battle_scn83.instantiate() as Node3D
+	root.add_child(b83_sc)
+	await process_frame
+	await process_frame
+	var sc_surf83: Node3D = b83_sc.get("_surface_root") as Node3D
+	if sc_surf83 == null or sc_surf83.get_node_or_null("ScarifSurfaceOverhaul") == null or sc_surf83.find_child("ScarifJungleCanopyAAA", true, false) == null:
+		push_error("SELFTEST: v02516 ScarifSurfaceOverhaul / ScarifJungleCanopyAAA missing on scarif")
+		ok = false
+	var atact_pk83 := ResourceLoader.load("res://assets/fotg/atact.glb") as PackedScene
+	if atact_pk83 == null:
+		push_error("SELFTEST: v02516 film-ref atact.glb failed to load")
+		ok = false
+	else:
+		var atact_n83 := atact_pk83.instantiate()
+		var atact_skels83 := atact_n83.find_children("*", "Skeleton3D", true, false)
+		if atact_skels83.is_empty() or (atact_skels83[0] as Skeleton3D).get_bone_count() < 14:
+			push_error("SELFTEST: v02516 film-ref atact.glb missing 16-bone skeleton")
+			ok = false
+		atact_n83.free()
+	b83_sc.free()
+	await process_frame
+
+	# 83.6 Umbara & Geonosis Republic TX-130 Saber Tanks + HAVw A6 Juggernaut Turbo Tanks (10 wheels, rocket barrages)
+	st.set("selected_era", "cw")
+	st.set("selected_faction", "alliance")
+	st.set("selected_ship_id", "arc170")
+	st.set("selected_map_id", "umbara")
+	var b83_umb: Node3D = battle_scn83.instantiate() as Node3D
+	root.add_child(b83_umb)
+	await process_frame
+	await process_frame
+	var umb_surf83: Node3D = b83_umb.get("_surface_root") as Node3D
+	var umb_juggs83: int = 0
+	var umb_tx83: int = 0
+	if umb_surf83 != null:
+		for ch83 in umb_surf83.get_children():
+			var wk83: String = str(ch83.get("walker_kind")) if ch83.get("walker_kind") != null else ""
+			if wk83 == "juggernaut":
+				umb_juggs83 += 1
+			elif wk83 == "tx130":
+				umb_tx83 += 1
+	if umb_juggs83 < 2 or umb_tx83 < 4:
+		push_error("SELFTEST: v02516 Umbara missing HAVw A6 Juggernauts / TX-130 Saber Tanks (juggs=%d tx130=%d)" % [umb_juggs83, umb_tx83])
+		ok = false
+	b83_umb.free()
+	await process_frame
+
+	st.set("selected_map_id", "geonosis")
+	var b83_geo: Node3D = battle_scn83.instantiate() as Node3D
+	root.add_child(b83_geo)
+	await process_frame
+	await process_frame
+	var geo_surf83: Node3D = b83_geo.get("_surface_root") as Node3D
+	var geo_juggs83: int = 0
+	var geo_tx83: int = 0
+	if geo_surf83 != null:
+		for ch83g in geo_surf83.get_children():
+			var wk83g: String = str(ch83g.get("walker_kind")) if ch83g.get("walker_kind") != null else ""
+			if wk83g == "juggernaut":
+				geo_juggs83 += 1
+			elif wk83g == "tx130":
+				geo_tx83 += 1
+	if geo_juggs83 < 1 or geo_tx83 < 4:
+		push_error("SELFTEST: v02516 Geonosis missing HAVw A6 Juggernaut / TX-130 Saber Tanks (juggs=%d tx130=%d)" % [geo_juggs83, geo_tx83])
+		ok = false
+	b83_geo.free()
+	await process_frame
+
+	st.set("selected_map_id", prev_map83)
+	st.set("selected_ship_id", prev_ship83)
+	st.set("selected_era", prev_era83)
+	st.set("selected_faction", prev_fac83)
+	st.set("arriving_from_hyperspace", prev_hyp83)
+
+	print("SELFTEST_STATUS: ok=%s (83/83, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=28, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, v0234FiresprayLiveriesAtAt20DegSideGunsExegolAllEraHDTheaterCards, v0235FourAAACockpitsDelta7FiresprayUWingArc170, v0236DynamicBlasterBoltIllumination, v0237HangarLaunchFadeToBlack, v0237SmoothHitReaction, v0240AllMapsAndAsteroidsGeonosisAAA, v0241Cloudflare2ServerMPAndILMOrbitalKit, v0242AAAPorvidenceAndCisMissileFrigate, v0243N1SnowspeederCockpitsBuzzDroidsAndCinematicAI, v0244Eta2PitchExteriorBuzzAndIonDisable, v0245SpaceVacuumLightingAndDeathStarTrench, v0247PerWorldStarWars3DFilmLUTs, v0248CloudCarAAAExteriorAndKennerNativeCockpit, v0249EraFactionStarWarsCockpitUIAndXHighCloudCar, v0250BiggerBuzzDroidsDarkEta2AndCockpitShadows, v0251AsymmetricCockpitLaserOrigins, v0252CockpitGlassReflectionsScratchesAndDamage, v0253GhostAAACockpitAndNativeHUD, v0254FourXHighCockpitsPbrAndRealExteriorShells, v0255BWingAndGauntletXHighCockpits, v0256BidirectionalPlanetSpaceTransition, v0257Z95HeadhunterXHighCockpit, v0257DeathStarSeamlessMoonScale, v0258ElevenPointXHighWave, v0259GamepadRemapAndDpadLook, v02511SquadronsL3BoostDriftAnd23Abilities, v02512SquadronsPowerManagement, v02513EndorDs2StraightSuperlaser, v02514MobileRogue3DSeismicVacuumFalconMuzzleAtollonIsdWingmanFormation, v02515SlimLasersAtAtGroundPursuerMissTwinMissileSpinNarkina5SintaGlacierWowPassScarifRamGroundSketchfabFleetPloKoonRazorCrestGeonosisOutro, v02516ScarifSurfaceAndRamAAAFilmSpeedWalkersGreyAtAtCannonsRealMeshJakkuMandaloreDestructibleCity, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:

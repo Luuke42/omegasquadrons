@@ -598,6 +598,8 @@ func try_toggle_tow_cable(player_node: Node3D) -> bool:
 	return true
 
 func _release_tow_cable(msg: String = "", col: Color = Color(1.0, 0.72, 0.30)) -> void:
+	if _tow_target != null and is_instance_valid(_tow_target) and _tow_target.alive:
+		_tow_target.set_tow_cinch(0.0)
 	_tow_target = null
 	_tow_cum_rad = 0.0
 	_tow_lap_announced = 0
@@ -637,6 +639,8 @@ func _update_tow_cable(dt: float) -> void:
 	_tow_last_ang = ang
 	_tow_cum_rad += dang
 	var laps := absf(_tow_cum_rad) / TAU
+	# Visually cinch the trapped AT-AT's legs inward & rock its hull as the cable tightens!
+	_tow_target.set_tow_cinch(clampf(laps / 2.25, 0.0, 1.0))
 
 	if laps >= 1.0 and _tow_lap_announced < 1:
 		_tow_lap_announced = 1

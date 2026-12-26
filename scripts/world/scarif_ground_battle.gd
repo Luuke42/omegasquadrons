@@ -72,13 +72,13 @@ const IMPACT_GEYSER_SHADER := """
 shader_type spatial;
 render_mode unshaded, blend_mix, depth_draw_never, cull_disabled;
 
-uniform vec3 base_col : source_color = vec3(0.46, 0.88, 0.92);
-uniform vec3 crest_col : source_color = vec3(0.96, 0.99, 1.0);
-uniform vec3 flash_col : source_color = vec3(1.0, 0.62, 0.20);
+uniform vec3 base_col : source_color = vec3(0.32, 0.84, 0.88);
+uniform vec3 crest_col : source_color = vec3(0.98, 1.0, 1.0);
+uniform vec3 flash_col : source_color = vec3(1.0, 0.68, 0.24);
 uniform float progress = 0.0;
 uniform float is_water = 1.0;
 uniform float seed = 0.0;
-uniform float opacity = 0.92;
+uniform float opacity = 0.90;
 
 float g_hash(vec2 p) {
 	p = fract(p * vec2(127.1, 311.7));
@@ -135,39 +135,41 @@ void fragment() {
 	float x = (UV.x - 0.5) * 2.0;
 	float ax = abs(x);
 
-	// Fast ballistic rise (0..0.28) followed by gravity mist cascade (0.28..1.0)
-	float rise_h = smoothstep(0.0, 0.26, p) * (1.0 - smoothstep(0.68, 1.0, p) * 0.28);
+	// Fast ballistic rise (0..0.28) followed by lacy gravity water-droplet cascade (0.28..1.0)
+	float rise_h = smoothstep(0.0, 0.25, p) * (1.0 - smoothstep(0.64, 1.0, p) * 0.32);
 	float y_norm = y / max(0.08, rise_h);
-	if (y_norm > 1.08) {
+	if (y_norm > 1.06) {
 		discard;
 	}
 
-	// Tapering tall narrow water-column silhouette: crisp turbulent base skirt, narrow jet core, mist crown
-	float flare_base = exp(-y_norm * 5.8) * (is_water > 0.5 ? 0.28 : 0.42);
-	float flare_top = smoothstep(0.42, 0.96, y_norm) * (is_water > 0.5 ? (0.18 + p * 0.26) : (0.26 + p * 0.34));
-	float col_w = clamp((is_water > 0.5 ? 0.19 : 0.30) + flare_base + flare_top + p * 0.12, 0.14, is_water > 0.5 ? 0.66 : 0.90);
+	// Crisp dramatic ballistic plume silhouette: aerated base apron, narrow jet stem, mist crown
+	float flare_base = exp(-y_norm * 6.2) * (is_water > 0.5 ? 0.30 : 0.38);
+	float flare_top = smoothstep(0.38, 0.96, y_norm) * (is_water > 0.5 ? (0.16 + p * 0.28) : (0.22 + p * 0.30));
+	float col_w = clamp((is_water > 0.5 ? 0.16 : 0.25) + flare_base + flare_top + p * 0.10, 0.12, is_water > 0.5 ? 0.62 : 0.80);
 
-	float flow_y = y_norm * 3.4 - p * (is_water > 0.5 ? 2.8 : 2.1);
-	float n1 = g_fbm(vec2(x * 3.2 + seed * 4.1, flow_y + seed * 2.3));
-	float n2 = g_fbm(vec2(x * 7.6 - seed * 2.7, flow_y * 1.9 + n1 * 0.9));
-	float streak = g_noise(vec2(x * 16.0 + seed * 9.0, y_norm * 2.6 - p * 3.8));
+	float flow_y = y_norm * 3.8 - p * (is_water > 0.5 ? 3.2 : 2.2);
+	float n1 = g_fbm(vec2(x * 3.6 + seed * 4.1, flow_y + seed * 2.3));
+	float n2 = g_fbm(vec2(x * 8.4 - seed * 2.7, flow_y * 2.1 + n1 * 0.9));
+	float streak = g_noise(vec2(x * 20.0 + seed * 9.0, y_norm * 3.2 - p * 4.2));
+	float droplets = smoothstep(0.32, 0.82, g_noise(vec2(x * 26.0 - seed * 5.0, y_norm * 14.0 + p * 3.0)));
 
 	float edge_jitter = (n1 - 0.5) * 0.28 + (n2 - 0.5) * 0.14;
-	float mask_x = 1.0 - smoothstep(col_w * 0.42, col_w + edge_jitter, ax);
-	float mask_top = 1.0 - smoothstep(0.76, 1.04, y_norm + (n1 - 0.5) * 0.24);
+	float mask_x = 1.0 - smoothstep(col_w * 0.38, col_w + edge_jitter, ax);
+	float mask_top = 1.0 - smoothstep(0.72, 1.02, y_norm + (n1 - 0.5) * 0.28);
 	float mask_bot = smoothstep(0.0, 0.06, y);
 
-	float density = mask_x * mask_top * mask_bot * (0.58 + 0.42 * n2 + 0.24 * streak);
-	float life_a = smoothstep(0.0, 0.07, p) * (1.0 - smoothstep(0.56, 1.0, p));
-	float a = clamp(density * life_a * opacity, 0.0, 0.92);
+	float breakup = mix(1.0, 0.45 + 0.55 * droplets, smoothstep(0.45, 0.95, y_norm));
+	float density = mask_x * mask_top * mask_bot * breakup * (0.54 + 0.44 * n2 + 0.28 * streak);
+	float life_a = smoothstep(0.0, 0.06, p) * (1.0 - smoothstep(0.54, 1.0, p));
+	float a = clamp(density * life_a * opacity, 0.0, 0.90);
 	if (a < 0.02) {
 		discard;
 	}
 
-	vec3 col = mix(base_col, crest_col, clamp(y_norm * 0.68 + n2 * 0.35 + streak * 0.20, 0.0, 1.0));
-	// Incandescent core flash at base during first 0.24s of impact
-	float flash_m = (1.0 - smoothstep(0.0, 0.28, p)) * exp(-y_norm * 3.6) * exp(-ax * ax * 4.2);
-	col += flash_col * flash_m * (is_water > 0.5 ? 0.85 : 2.60);
+	vec3 col = mix(base_col, crest_col, clamp(y_norm * 0.72 + n2 * 0.36 + streak * 0.22, 0.0, 1.0));
+	// Crisp backlit sunlit water sparkle or fiery sand mortar base flash
+	float flash_m = (1.0 - smoothstep(0.0, 0.26, p)) * exp(-y_norm * 3.8) * exp(-ax * ax * 4.4);
+	col += flash_col * flash_m * (is_water > 0.5 ? 0.55 : 2.80);
 	ALBEDO = col;
 	ALPHA = a;
 }
@@ -228,6 +230,7 @@ var _ring_plane: PlaneMesh = null
 
 var _elapsed: float = 0.0
 var _geyser_cd: float = 0.35
+var _walker_splash_cd: float = 0.45
 var _atact_sync_cd: float = 0.0
 var _skirmish_cd: float = 0.42
 var _uwing_preseeded: bool = false
@@ -567,39 +570,34 @@ func _build_rogue_one_smoke_columns() -> void:
 	var heights: Array = []
 	var radii: Array = []
 
-	# 1-2. Rising directly from the two downed Zeta-class shuttle beach wrecks!
+	# Sleek, atmospheric Rogue One battle smoke ribbons rising cleanly from wrecks & outer pads
+	# without smudging out the bright sunlit tropical turquoise sky!
 	for wi in range(_wrecks.size()):
 		var wp: Vector3 = (_wrecks[wi] as Dictionary)["pos"] as Vector3
-		origins.append(wp + Vector3(0.0, 4.5, 0.0))
-		heights.append(295.0 if wi == 0 else 270.0)
-		radii.append(25.0 if wi == 0 else 23.0)
+		origins.append(wp + Vector3(0.0, 3.5, 0.0))
+		heights.append(125.0 if wi == 0 else 135.0)
+		radii.append(7.2 if wi == 0 else 7.8)
 
-	# 3. Burning cargo edge on South Landing Pad SW-0608
-	origins.append(Vector3(-34.0, pad_y + 4.0, 456.0))
-	heights.append(245.0)
-	radii.append(21.0)
-
-	# 4-5. Burning outer Landing Pads SW-0614 & SE-0602 framing wide archipelago vistas
+	# Outer Landing Pads SW-0614 & SE-0602 framing wide tropical archipelago vistas
 	origins.append(Vector3(-738.0, pad_y + 4.0, 118.0))
-	heights.append(280.0)
-	radii.append(24.0)
+	heights.append(185.0)
+	radii.append(11.5)
 
 	origins.append(Vector3(736.0, pad_y + 4.0, 106.0))
-	heights.append(275.0)
-	radii.append(24.0)
+	heights.append(180.0)
+	radii.append(11.0)
 
-	# 6. Beachhead shellfire smoke column near East Citadel reef approach
-	var reef_y: float = maxf(_water_y + 2.0, _sample_ground(195.0, -145.0) + 2.0)
-	origins.append(Vector3(195.0, reef_y, -145.0))
-	heights.append(225.0)
-	radii.append(20.0)
+	# Distant NE-0519 battle plume framing far Citadel horizon
+	origins.append(Vector3(595.0, pad_y + 4.0, -860.0))
+	heights.append(190.0)
+	radii.append(12.0)
 
 	var plumes := CinemaFX.build_volumetric_billow_plumes(
 		origins,
 		heights,
 		radii,
-		Color(0.052, 0.058, 0.068),
-		Color(0.115, 0.125, 0.140),
+		Color(0.165, 0.190, 0.220),
+		Color(0.380, 0.435, 0.485),
 		Vector3(0.76, 0.0, -0.44),
 		201612
 	)
@@ -906,18 +904,18 @@ func spawn_impact_geyser(wx: float, wz: float, scale_mul: float = 1.0, with_blas
 	g_mat.set_shader_parameter("seed", _rng.randf_range(0.0, 100.0))
 	g_mat.set_shader_parameter("progress", 0.0)
 	if is_water:
-		g_mat.set_shader_parameter("base_col", Color(0.42, 0.88, 0.94))
-		g_mat.set_shader_parameter("crest_col", Color(0.96, 0.99, 1.0))
-		g_mat.set_shader_parameter("flash_col", Color(1.0, 0.68, 0.28))
-		g_mat.set_shader_parameter("opacity", 0.90)
+		g_mat.set_shader_parameter("base_col", Color(0.28, 0.84, 0.88))
+		g_mat.set_shader_parameter("crest_col", Color(0.98, 1.0, 1.0))
+		g_mat.set_shader_parameter("flash_col", Color(0.76, 0.98, 1.0))
+		g_mat.set_shader_parameter("opacity", 0.88)
 	else:
-		g_mat.set_shader_parameter("base_col", Color(0.28, 0.24, 0.19))
-		g_mat.set_shader_parameter("crest_col", Color(0.76, 0.70, 0.56))
-		g_mat.set_shader_parameter("flash_col", Color(1.0, 0.52, 0.12))
-		g_mat.set_shader_parameter("opacity", 0.92)
+		g_mat.set_shader_parameter("base_col", Color(0.36, 0.30, 0.22))
+		g_mat.set_shader_parameter("crest_col", Color(0.86, 0.80, 0.66))
+		g_mat.set_shader_parameter("flash_col", Color(1.0, 0.56, 0.14))
+		g_mat.set_shader_parameter("opacity", 0.90)
 
-	r_mi.position = Vector3(wx, _water_y + 0.30, wz)
-	var ring_d: float = w_col * 1.95
+	r_mi.position = Vector3(wx, _water_y + 0.35, wz)
+	var ring_d: float = w_col * 2.15
 	r_mi.scale = Vector3(ring_d, 1.0, ring_d)
 	r_mi.visible = is_water
 	r_mat.set_shader_parameter("progress", 0.0)
@@ -927,10 +925,11 @@ func spawn_impact_geyser(wx: float, wz: float, scale_mul: float = 1.0, with_blas
 	g["dur"] = _rng.randf_range(1.9, 2.6) if is_water else _rng.randf_range(1.5, 2.2)
 	g["is_water"] = is_water
 
-	if with_blast_vfx and _vfx != null:
-		var exp_col := Color(0.84, 0.96, 1.0) if is_water else Color(1.0, 0.54, 0.14)
+	# Only spawn fiery blast VFX on dry land! Water impacts use crisp translucent turquoise/white
+	# ballistic water columns + expanding foam rings (eliminating muddy brown smoke balls in water!).
+	if with_blast_vfx and not is_water and _vfx != null:
 		var near_p: bool = _player == null or not is_instance_valid(_player) or _player.global_position.distance_squared_to(Vector3(wx, base_y, wz)) < 680.0 * 680.0
-		_vfx.spawn_explosion(Vector3(wx, base_y + (2.5 if is_water else 3.2), wz), (2.2 if is_water else 2.6) * scale_mul, exp_col, near_p and not is_water)
+		_vfx.spawn_explosion(Vector3(wx, base_y + 2.8, wz), 1.65 * scale_mul, Color(1.0, 0.56, 0.14), near_p)
 
 
 func _update_geysers(dt: float) -> void:
@@ -1251,13 +1250,32 @@ func update_battle(delta: float, paused: bool) -> void:
 	# 4. Active Rebel Beachheads vs Imperial Shore Turrets firefight tracers
 	_update_beachhead_firefights(dt)
 
-	# 5. Explosive sand & turquoise water-column impact geysers
+	# 5. Explosive sand & turquoise water-column impact geysers + AT-ACT wading stride splashes
 	_update_geysers(dt)
 	if not _neutral_obs:
 		_geyser_cd -= dt
 		if _geyser_cd <= 0.0:
-			_geyser_cd = _rng.randf_range(0.95, 1.75) if _is_mobile else _rng.randf_range(0.52, 1.08)
+			_geyser_cd = _rng.randf_range(0.95, 1.75) if _is_mobile else _rng.randf_range(0.55, 1.12)
 			_trigger_ambient_battle_geyser()
+	_walker_splash_cd -= dt
+	if _walker_splash_cd <= 0.0:
+		_walker_splash_cd = _rng.randf_range(1.10, 1.85) if _is_mobile else _rng.randf_range(0.58, 1.10)
+		_trigger_atact_wading_splash()
+
+
+func _trigger_atact_wading_splash() -> void:
+	var atacts: Array = []
+	for w in _walkers:
+		if is_instance_valid(w) and bool(w.get("alive")) and str(w.get("walker_kind")) == "atact":
+			atacts.append(w)
+	if atacts.is_empty():
+		return
+	var aw: Node3D = atacts[_rng.randi() % atacts.size()] as Node3D
+	var wp: Vector3 = aw.global_position
+	var sx: float = wp.x + _rng.randf_range(-10.0, 10.0)
+	var sz: float = wp.z + _rng.randf_range(-12.0, 12.0)
+	if _sample_ground(sx, sz) <= _water_y + 0.35:
+		spawn_impact_geyser(sx, sz, _rng.randf_range(0.42, 0.62), false)
 
 
 func step_for_test(dt: float) -> void:

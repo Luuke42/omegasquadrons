@@ -111,10 +111,12 @@ var _kamino_squall_t: float = 0.0
 const BATTLE_OUTRO_SCR := preload("res://scripts/world/battle_outro_director.gd")
 const NARKINA5_DIRECTOR_SCR := preload("res://scripts/world/narkina5_director.gd")
 const SINTA_GLACIER_DIRECTOR_SCR := preload("res://scripts/world/sinta_glacier_director.gd")
+const JAKKU_DIRECTOR_SCR := preload("res://scripts/world/jakku_director.gd")
 var _narkina_rescue_ships: Array[Dictionary] = []
 var _narkina_wake_cd: float = 0.0
 var _narkina_director: Node3D = null
 var _sinta_director: Node3D = null
+var _jakku_director: Node3D = null
 var _sinta_tunnel_hl_active: bool = false
 var _outro_director: Node3D = null
 var _sinta_ice_shards: Array[Dictionary] = []
@@ -241,6 +243,8 @@ const SCARIF_WADING_SEGS: Array = [
 	[Vector2(355.0, -180.0), Vector2(475.0, -310.0)],
 ]
 const SCARIF_WALKER_SCR := preload("res://scripts/world/scarif_walker.gd")
+const TX130_TANK_SCR := preload("res://scripts/world/tx130_tank.gd")
+const TURBO_TANK_SCR := preload("res://scripts/world/turbo_tank_juggernaut.gd")
 const SCARIF_GROUND_BATTLE_SCR := preload("res://scripts/world/scarif_ground_battle.gd")
 var _scarif_ground_battle: Node3D = null
 const REALWORLD_TERRAIN_SCR := preload("res://scripts/world/realworld_terrain.gd")
@@ -2017,6 +2021,10 @@ func _build_theater_world() -> void:
 				if _hud != null:
 					_hud.show_notice(m, c, d))
 			_scarif_ground_battle.connect("ticket_delta_requested", Callable(self, "_apply_objective_ticket_delta"))
+			if ResourceLoader.exists("res://scripts/world/scarif_surface_overhaul.gd"):
+				var sc_ov_scr := ResourceLoader.load("res://scripts/world/scarif_surface_overhaul.gd") as Script
+				if sc_ov_scr != null:
+					sc_ov_scr.call("apply_to_scene", self, _surface_root, _water_lightning)
 
 			# --- ORBITAL WORLD (Curved Parallel Planetary Shield, Shield Gate, Twin ISDs & Hammerhead) ---
 			_scarif_act = 1
@@ -2518,6 +2526,64 @@ func _build_theater_world() -> void:
 				_vfx.register_target(atte_w)
 				_geo_walkers.append(atte_w)
 				_geo_attes.append(ap)
+
+			# 6b. 4 Agile Republic TX-130 Saber-Class Fighter Tanks flanking the AT-TE advance across Trippa Flats!
+			var tx_geo_routes: Array = [
+				[Vector2(-295.0, 120.0), Vector2(-265.0, -165.0), Vector2(-175.0, -290.0), Vector2(-190.0, 20.0)],
+				[Vector2(290.0, 115.0), Vector2(255.0, -175.0), Vector2(165.0, -305.0), Vector2(185.0, 15.0)],
+				[Vector2(-135.0, 55.0), Vector2(-115.0, -235.0), Vector2(-30.0, -345.0), Vector2(-55.0, -30.0)],
+				[Vector2(140.0, 45.0), Vector2(120.0, -250.0), Vector2(35.0, -360.0), Vector2(60.0, -35.0)],
+			]
+			var tx_geo_tgts: Array[Node3D] = _enemy_units if p_fac_geo != "empire" else _ally_units
+			for txi in range(tx_geo_routes.size()):
+				var tx_wps: Array[Vector3] = []
+				for w2 in (tx_geo_routes[txi] as Array):
+					var v2: Vector2 = w2 as Vector2
+					tx_wps.append(Vector3(v2.x, _sample_geonosis_canyon_y(v2.x, v2.y), v2.y))
+				var tx_n := TX130_TANK_SCR.new() as Node3D
+				_surface_root.add_child(tx_n)
+				tx_n.call("setup", "TX-130 SABER %d" % (txi + 1), "alliance", tx_wps, PI, txi, _vfx, geo_ground_cb, tx_geo_tgts, _player, SquadronState.explorer_mode, Color(0.86, 0.54, 0.34), 1.70)
+				var hc_txz2: Vector2 = (hardcell_specs[txi % hardcell_specs.size()] as Array)[0] as Vector2
+				tx_n.call("set_ground_bombard_target", Vector3(hc_txz2.x, _sample_geonosis_canyon_y(hc_txz2.x, hc_txz2.y) + 38.0, hc_txz2.y))
+				tx_n.connect("destroyed", Callable(self, "_on_ground_unit_destroyed"))
+				if p_fac_geo == "empire":
+					_enemy_units.append(tx_n)
+					_radar_contacts.append({"node": tx_n, "team": "enemy"})
+				else:
+					_ally_units.append(tx_n)
+					_radar_contacts.append({"node": tx_n, "team": "ally"})
+				_vfx.register_target(tx_n)
+				_geo_walkers.append(tx_n)
+
+			# 6c. Rolling Republic HAVw A6 Juggernaut Clone Turbo Tank thundering across Trippa Flats!
+			var geo_jugg := TURBO_TANK_SCR.new() as Node3D
+			var geo_jugg_wps: Array[Vector3] = [
+				Vector3(-55.0, 0.0, 65.0),
+				Vector3(-42.0, 0.0, -310.0),
+				Vector3(115.0, 0.0, -360.0),
+				Vector3(110.0, 0.0, 45.0),
+			]
+			var geo_bombard_pts: Array[Vector3] = []
+			for hc_s in hardcell_specs:
+				var hxz_j: Vector2 = (hc_s as Array)[0] as Vector2
+				geo_bombard_pts.append(Vector3(hxz_j.x, _sample_geonosis_canyon_y(hxz_j.x, hxz_j.y) + 28.0, hxz_j.y))
+			_surface_root.add_child(geo_jugg)
+			geo_jugg.call("setup", "HAVw A6 JUGGERNAUT 1", "alliance", geo_jugg_wps, 0.0, 10, _vfx, geo_ground_cb, tx_geo_tgts, _player, {
+				"theater": "geonosis",
+				"cruise_speed": 20.5,
+				"loop_circuit": true,
+				"headlights": true,
+				"bombard_targets": geo_bombard_pts,
+				"neutral_observer": SquadronState.explorer_mode,
+			})
+			geo_jugg.connect("destroyed", Callable(self, "_on_ground_unit_destroyed"))
+			if p_fac_geo == "empire":
+				_enemy_units.append(geo_jugg)
+				_radar_contacts.append({"node": geo_jugg, "team": "enemy"})
+			else:
+				_ally_units.append(geo_jugg)
+				_radar_contacts.append({"node": geo_jugg, "team": "ally"})
+			_vfx.register_target(geo_jugg)
 
 			# 7. 7 Properly Scaled (14.5m), Grounded, Slope-Aligned & Destructible CIS Hailfire Droid Wheel-Tanks!
 			var hf_glb := "res://assets/fotg/hailfire_rigged.glb" if ResourceLoader.exists("res://assets/fotg/hailfire_rigged.glb") else "res://assets/fotg/hailfire.glb"
@@ -5814,6 +5880,83 @@ func _build_umbara_world() -> void:
 		_extra_subsystems.append(mhc_t)
 		_radar_contacts.append({"node": mhc_t, "team": "enemy"})
 
+	# 4b. 2 Rolling Republic HAVw A6 Juggernaut Clone Turbo Tanks + 4 501st TX-130 Saber Tanks assaulting Umbara!
+	var p_fac_umb: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
+	var umb_ground_cb := Callable(self, "_sample_umbara_canyon_y")
+	var umb_rep_tgts: Array[Node3D] = _enemy_units if p_fac_umb != "empire" else _ally_units
+	var umb_bombard_pts: Array[Vector3] = [
+		Vector3(-225.0, _sample_umbara_canyon_y(-225.0, -760.0), -760.0),
+		Vector3(235.0, _sample_umbara_canyon_y(235.0, -780.0), -780.0),
+		Vector3(-190.0, _sample_umbara_canyon_y(-190.0, -1140.0), -1140.0),
+		Vector3(205.0, _sample_umbara_canyon_y(205.0, -1160.0), -1160.0),
+	]
+	var umb_jugg_loops: Array = [
+		{
+			"name": "HAVw A6 JUGGERNAUT ALPHA",
+			"speed": 19.5,
+			"wps": [
+				Vector3(-110.0, 0.0, -230.0),
+				Vector3(-95.0, 0.0, -560.0),
+				Vector3(120.0, 0.0, -640.0),
+				Vector3(135.0, 0.0, -260.0),
+			] as Array[Vector3],
+		},
+		{
+			"name": "HAVw A6 JUGGERNAUT BRAVO",
+			"speed": 18.0,
+			"wps": [
+				Vector3(145.0, 0.0, -390.0),
+				Vector3(130.0, 0.0, -730.0),
+				Vector3(-125.0, 0.0, -760.0),
+				Vector3(-135.0, 0.0, -420.0),
+			] as Array[Vector3],
+		},
+	]
+	for ji in range(umb_jugg_loops.size()):
+		var jd: Dictionary = umb_jugg_loops[ji]
+		var jugg := TURBO_TANK_SCR.new() as Node3D
+		_surface_root.add_child(jugg)
+		jugg.call("setup", str(jd["name"]), "alliance", jd["wps"], 0.0, ji, _vfx, umb_ground_cb, umb_rep_tgts, _player, {
+			"theater": "umbara",
+			"cruise_speed": float(jd["speed"]),
+			"loop_circuit": true,
+			"headlights": true,
+			"bombard_targets": umb_bombard_pts,
+			"neutral_observer": SquadronState.explorer_mode,
+		})
+		jugg.connect("destroyed", Callable(self, "_on_ground_unit_destroyed"))
+		if p_fac_umb == "empire":
+			_enemy_units.append(jugg)
+			_radar_contacts.append({"node": jugg, "team": "enemy"})
+		else:
+			_ally_units.append(jugg)
+			_radar_contacts.append({"node": jugg, "team": "ally"})
+		_vfx.register_target(jugg)
+
+	var tx_umb_routes: Array = [
+		[Vector2(-155.0, -470.0), Vector2(-175.0, -640.0), Vector2(-95.0, -720.0), Vector2(-80.0, -520.0)],
+		[Vector2(160.0, -485.0), Vector2(180.0, -655.0), Vector2(100.0, -735.0), Vector2(85.0, -535.0)],
+		[Vector2(-65.0, -560.0), Vector2(-135.0, -700.0), Vector2(-45.0, -775.0), Vector2(20.0, -620.0)],
+		[Vector2(70.0, -575.0), Vector2(140.0, -715.0), Vector2(55.0, -790.0), Vector2(-15.0, -635.0)],
+	]
+	for txi in range(tx_umb_routes.size()):
+		var tx_wps: Array[Vector3] = []
+		for w2 in (tx_umb_routes[txi] as Array):
+			var v2: Vector2 = w2 as Vector2
+			tx_wps.append(Vector3(v2.x, _sample_umbara_canyon_y(v2.x, v2.y), v2.y))
+		var tx_n := TX130_TANK_SCR.new() as Node3D
+		_surface_root.add_child(tx_n)
+		tx_n.call("setup", "501ST TX-130 SABER %d" % (txi + 1), "alliance", tx_wps, PI, 20 + txi, _vfx, umb_ground_cb, umb_rep_tgts, _player, SquadronState.explorer_mode, Color(0.24, 0.72, 0.92), 1.70)
+		tx_n.call("set_ground_bombard_target", base_pos + Vector3(0.0, 26.0, 0.0))
+		tx_n.connect("destroyed", Callable(self, "_on_ground_unit_destroyed"))
+		if p_fac_umb == "empire":
+			_enemy_units.append(tx_n)
+			_radar_contacts.append({"node": tx_n, "team": "enemy"})
+		else:
+			_ally_units.append(tx_n)
+			_radar_contacts.append({"node": tx_n, "team": "ally"})
+		_vfx.register_target(tx_n)
+
 	# 5. Sculpted AAA Umbaran Circular Airbase seated flush on the raised (0, -88, -950) plateau
 	if ResourceLoader.exists("res://assets/env/umbara_airbase.glb"):
 		var airbase := ShipCatalog.instantiate_glb("res://assets/env/umbara_airbase.glb", 380.0, 0.0, false)
@@ -6327,7 +6470,9 @@ func _build_jakku_world() -> void:
 		var inflictor: Node3D = _instantiate_raw_glb_scaled("res://assets/env/jakku_crashed_isd.glb", 1350.0, 0.0, false)
 		if inflictor != null:
 			inflictor.name = "JakkuInflictorISD"
-			inflictor.position = Vector3(inf_xz.x, inf_ground_y - 10.5, inf_xz.y)
+			# Sink forward ~46% of the pitched 1350m real-mesh ISD prow deeply into the real Jakku dunes
+			# so the bow plunges underground while the colossal dead ion thruster bells rest heavy over the sand!
+			inflictor.position = Vector3(inf_xz.x, inf_ground_y - 165.0, inf_xz.y)
 			inflictor.rotation_degrees = Vector3.ZERO
 			_apply_jakku_isd_weathered_tint(inflictor)
 			_surface_root.add_child(inflictor)
@@ -6553,6 +6698,13 @@ func _build_jakku_world() -> void:
 		ow_n.position = Vector3(ow_xz.x, ow_y - 0.10 * ow_ext - (ow_aabb.position.y if ow_aabb.size.length_squared() > 0.01 else -ow_ext * 0.35), ow_xz.y)
 		CinemaFX._disable_shadow_recursive(ow_n)
 		_surface_root.add_child(ow_n)
+
+	# 7. Jakku AAA Graveyard Director (seamless Inflictor sand apron, real 41k-tri Executor Ravager,
+	#    Niima Outpost, dune sand-veil ribbons, sun shafts, scavenger weld arcs & desert transports)
+	_jakku_director = JAKKU_DIRECTOR_SCR.new() as Node3D
+	_jakku_director.name = "JakkuDirector"
+	_surface_root.add_child(_jakku_director)
+	_jakku_director.call("setup", self, _surface_root, _vfx, Callable(self, "_sample_jakku_dune_y"))
 
 
 func _sample_tatooine_canyon_y(wx: float, wz: float) -> float:
@@ -8608,12 +8760,18 @@ func _on_ground_unit_destroyed(unit: Node3D, by_player: bool) -> void:
 		"homing_spider", "atst":
 			t_loss = 6
 			sc_add = 150
+		"tx130":
+			t_loss = 8
+			sc_add = 200
 		"atte":
 			t_loss = 12
 			sc_add = 250
 		"atat", "atact":
 			t_loss = 20
 			sc_add = 300
+		"juggernaut":
+			t_loss = 24
+			sc_add = 450
 	var u_fac: String = str(unit.get("faction")) if unit.get("faction") != null else "empire"
 	var player_fac: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
 	_apply_objective_ticket_delta(u_fac, t_loss)
@@ -10607,6 +10765,8 @@ func _process(delta: float) -> void:
 				_vfx.fire_bolt(ato, atd, 740.0, Color(0.22, 1.0, 0.34) if from_e_at else Color(1.0, 0.24, 0.16), 1.55, 1.05, "empire" if from_e_at else "alliance", 0.0, false)
 	elif tid == "jakku":
 		_jakku_t += delta
+		if _jakku_director != null and is_instance_valid(_jakku_director):
+			_jakku_director.call("step", delta, _player, _paused)
 		if _jakku_plunging_isd != null and is_instance_valid(_jakku_plunging_isd) and not _paused:
 			_jakku_plunge_t = fmod(_jakku_plunge_t + delta, 55.0)
 			var descent_u: float = clampf(_jakku_plunge_t / 46.0, 0.0, 1.0)
