@@ -4,7 +4,12 @@ extends Node3D
 # Uses photorealistic AI skybox planets & seamless zero-loading Orbit <-> Re-Entry <-> Clouds <-> Surface transitions.
 # Strictly 7-bit ASCII.
 
+const _BF2CompositorFX := preload("res://scripts/vfx/bf2_compositor_fx.gd")
+const _BF2DecalKit := preload("res://scripts/vfx/bf2_decal_kit.gd")
+
 var _world_env: WorldEnvironment
+var _bf2_comp_fx: CompositorEffect = null
+var _bf2_prev_cam_fwd: Vector3 = Vector3.FORWARD
 var _key_sun: DirectionalLight3D
 var _fill: DirectionalLight3D
 var _vfx: SpaceVFX
@@ -674,8 +679,12 @@ func _ready() -> void:
 	_fill = DirectionalLight3D.new()
 	add_child(_fill)
 	CinemaFX.apply_theater(_world_env, _key_sun, _fill, tid_m)
+	CinemaFX.apply_pc_graphics(_world_env, _key_sun, get_viewport())
 	CinemaFX.apply_mobile_graphics(_world_env, _key_sun, get_viewport())
 	VRManager.apply_vr_graphics(_world_env, _key_sun, get_viewport())
+	_bf2_comp_fx = _BF2CompositorFX.apply_to_world_env(_world_env, get_viewport(), SquadronState.pc_gfx_quality, VRManager.is_vr_or_preview(), SquadronState.is_mobile_mode())
+	if SquadronState.has_signal("pc_settings_changed") and not SquadronState.pc_settings_changed.is_connected(_on_pc_settings_changed):
+		SquadronState.pc_settings_changed.connect(_on_pc_settings_changed)
 	if not VRManager.vr_state_changed.is_connected(_on_vr_state_changed):
 		VRManager.vr_state_changed.connect(_on_vr_state_changed)
 
@@ -828,6 +837,7 @@ func _ready() -> void:
 		CollisionBaker.defer_queue.clear()
 		CollisionBaker.defer_active = true
 	_build_theater_world()
+	_BF2DecalKit.dress_landmark_decals(tid_m, self, _orbital_root if tid_m == "fondor" else null)
 	_spawn_fleet()
 	_bake_world_collisions(tid_m)
 	CollisionBaker.defer_active = false
@@ -1134,6 +1144,10 @@ func _apply_splitscreen_layout() -> void:
 	if _hud2 != null:
 		_hud2.set_split_pane(1, "P2  |  " + SquadronState.get_input_device_label(SquadronState.p2_input_device, true), SquadronState.p2_input_device, false)
 
+func _on_pc_settings_changed() -> void:
+	CinemaFX.apply_pc_graphics(_world_env, _key_sun, get_viewport())
+	_bf2_comp_fx = _BF2CompositorFX.apply_to_world_env(_world_env, get_viewport(), SquadronState.pc_gfx_quality, VRManager.is_vr_or_preview(), SquadronState.is_mobile_mode())
+
 func _on_vr_state_changed(active: bool, preview_mode: bool) -> void:
 	var in_vr: bool = active or preview_mode
 	if _hud != null:
@@ -1142,6 +1156,8 @@ func _on_vr_state_changed(active: bool, preview_mode: bool) -> void:
 		VRManager.apply_vr_graphics(_world_env, _key_sun, get_viewport())
 	else:
 		CinemaFX.apply_theater(_world_env, _key_sun, _fill, str(_theater.get("id", "coruscant")))
+		CinemaFX.apply_pc_graphics(_world_env, _key_sun, get_viewport())
+	_bf2_comp_fx = _BF2CompositorFX.apply_to_world_env(_world_env, get_viewport(), SquadronState.pc_gfx_quality, in_vr, SquadronState.is_mobile_mode())
 
 func _exit_tree() -> void:
 	if get_tree() != null and get_tree().paused:
@@ -1151,10 +1167,14 @@ func _exit_tree() -> void:
 	FlightAudio.set_audio_3d_parent(null)
 	if VRManager.vr_state_changed.is_connected(_on_vr_state_changed):
 		VRManager.vr_state_changed.disconnect(_on_vr_state_changed)
+	if SquadronState.has_signal("pc_settings_changed") and SquadronState.pc_settings_changed.is_connected(_on_pc_settings_changed):
+		SquadronState.pc_settings_changed.disconnect(_on_pc_settings_changed)
 	if SquadronState.active_input_mode_changed.is_connected(_on_mobile_input_mode_changed):
 		SquadronState.active_input_mode_changed.disconnect(_on_mobile_input_mode_changed)
 	if SquadronState.mobile_settings_changed.is_connected(_on_mobile_settings_changed):
 		SquadronState.mobile_settings_changed.disconnect(_on_mobile_settings_changed)
+	_BF2DecalKit.clear_live_decals()
+	_bf2_comp_fx = null
 	_unwire_multiplayer_signals()
 	CollisionBaker.defer_active = false
 	CollisionBaker.defer_queue.clear()
@@ -10606,6 +10626,26 @@ func _process(delta: float) -> void:
 		_start_level_music(1.15)
 	_update_mobile_drs(delta)
 	_update_spatial_bot_audio(delta)
+	if _bf2_comp_fx != null and _bf2_comp_fx.has_method("update_frame_params"):
+		var cam_bf2: Camera3D = _player.get_active_camera() if (_player != null and is_instance_valid(_player)) else (get_viewport().get_camera_3d() if get_viewport() != null else null)
+		if cam_bf2 != null and is_instance_valid(cam_bf2):
+			var sun_w: Vector3 = _key_sun.global_transform.basis.z.normalized() if (_key_sun != null and is_instance_valid(_key_sun)) else Vector3(0.3, 0.7, 0.6).normalized()
+			var cur_fwd: Vector3 = -cam_bf2.global_transform.basis.z
+			var d_fwd: Vector3 = cur_fwd - _bf2_prev_cam_fwd
+			_bf2_prev_cam_fwd = cur_fwd
+			var inv_dt: float = 1.0 / maxf(delta, 0.004)
+			var ang_xy := Vector2(clampf(d_fwd.dot(cam_bf2.global_transform.basis.x) * inv_dt, -2.5, 2.5), clampf(d_fwd.dot(cam_bf2.global_transform.basis.y) * inv_dt, -2.5, 2.5))
+			var boost_bf2: float = 0.0
+			var is_cock_bf2: bool = false
+			if _player != null and is_instance_valid(_player):
+				is_cock_bf2 = (_player.cam_mode == 2)
+				var sp_cur: float = _player.speed
+				var sp_max: float = maxf(1.0, _player.boost_speed)
+				boost_bf2 = clampf(maxf(_player.boost_t, (sp_cur / sp_max - 0.72) * 1.45), 0.0, 1.0)
+			if _outro_director != null and is_instance_valid(_outro_director) and bool(_outro_director.get("active")):
+				boost_bf2 = 0.0
+				ang_xy *= 0.25
+			_bf2_comp_fx.call("update_frame_params", sun_w, cam_bf2, boost_bf2, ang_xy, is_cock_bf2)
 	if _touch_controls != null and _player != null:
 		var sup_t: bool = _paused or _round_over or (_hud != null and (_hud.is_cinematic_hud_hidden() or _hud.is_respawn_picker_open())) or (not _player.alive) or (_hyperspace_arrival != null and is_instance_valid(_hyperspace_arrival) and bool(_hyperspace_arrival.call("is_blocking_controls")))
 		_touch_controls.set_suppressed(sup_t)

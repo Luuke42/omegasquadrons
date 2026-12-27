@@ -178,6 +178,8 @@ var _aztec_shader: Shader = null
 var _aztec_dbl_shader: Shader = null
 var _executor_shader: Shader = null
 var _ds_trench_shader: Shader = null
+var _arch_weather_shader: Shader = null
+var _arch_weather_dbl_shader: Shader = null
 var _turbine_stator_shader: Shader = null
 var _ext_canopy_glass_mat: Material = null
 var _awing_mfd_tex: Texture2D = null
@@ -1361,32 +1363,448 @@ func _get_shader_cockpit_interior_glass() -> Shader:
 		_curved_cockpit_glass_shader = _load_shader_res("res://assets/shaders/cockpit_interior_glass.gdshader", CURVED_COCKPIT_GLASS_SHADER)
 	return _curved_cockpit_glass_shader
 
+const BF2_WEATHER_FUNCS_GLSL := """
+float bf2_hash31(vec3 p) {
+	p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+	p += dot(p, p.yxz + 33.33);
+	return fract((p.x + p.y) * p.z);
+}
+
+float bf2_noise3(vec3 p) {
+	vec3 i = floor(p);
+	vec3 f = fract(p);
+	vec3 u = f * f * (3.0 - 2.0 * f);
+	float n000 = bf2_hash31(i + vec3(0.0, 0.0, 0.0));
+	float n100 = bf2_hash31(i + vec3(1.0, 0.0, 0.0));
+	float n010 = bf2_hash31(i + vec3(0.0, 1.0, 0.0));
+	float n110 = bf2_hash31(i + vec3(1.0, 1.0, 0.0));
+	float n001 = bf2_hash31(i + vec3(0.0, 0.0, 1.0));
+	float n101 = bf2_hash31(i + vec3(1.0, 0.0, 1.0));
+	float n011 = bf2_hash31(i + vec3(0.0, 1.0, 1.0));
+	float n111 = bf2_hash31(i + vec3(1.0, 1.0, 1.0));
+	float nx00 = mix(n000, n100, u.x);
+	float nx10 = mix(n010, n110, u.x);
+	float nx01 = mix(n001, n101, u.x);
+	float nx11 = mix(n011, n111, u.x);
+	return mix(mix(nx00, nx10, u.y), mix(nx01, nx11, u.y), u.z);
+}
+
+vec4 bf2_eval_weather(vec3 pos, vec3 nrm, float macro_freq, float hi_fade, float mid_fade) {
+	float n_macro = bf2_noise3(pos * macro_freq);
+	float n_meso = mix(0.5, bf2_noise3(pos * (macro_freq * 3.15) + vec3(17.4, -9.2, 23.1)), mid_fade);
+	float blotch = clamp(n_macro * 0.64 + n_meso * 0.36, 0.0, 1.0);
+	float vert_w = 1.0 - smoothstep(0.45, 0.80, abs(nrm.y));
+	vec3 st_wall = vec3(pos.x * macro_freq * 5.6, pos.y * macro_freq * 1.15, pos.z * macro_freq * 5.6);
+	vec3 st_deck = vec3(pos.x * macro_freq * 4.6, pos.y * macro_freq * 4.6, pos.z * macro_freq * 1.25);
+	vec3 st_p = mix(st_deck, st_wall, vert_w);
+	float s_raw = bf2_noise3(st_p + vec3(-5.7, 13.2, 8.9));
+	float streak = smoothstep(0.50, 0.84, s_raw) * smoothstep(0.30, 0.72, blotch) * (0.28 + 0.72 * hi_fade);
+	float wear = (1.0 - smoothstep(0.24, 0.54, blotch)) * (1.0 - streak * 0.78);
+	float soot = smoothstep(0.52, 0.84, blotch) * 0.68 + streak * 0.62;
+	return vec4(blotch, streak, wear, clamp(soot, 0.0, 1.0));
+}
+
+float bf2_spec_aa_rough(float r_in, vec3 n_view, vec3 v_view, float is_mob) {
+	float ndv = clamp(abs(dot(n_view, v_view)), 0.0, 1.0);
+	float graze_aa = pow(1.0 - ndv, 3.0) * 0.14;
+	if (is_mob > 0.5) {
+		return clamp(r_in + graze_aa, 0.16, 0.94);
+	}
+	vec3 dndx = dFdx(n_view);
+	vec3 dndy = dFdy(n_view);
+	float n_var = clamp(dot(dndx, dndx) + dot(dndy, dndy), 0.0, 1.0);
+	float toksvig = clamp(sqrt(n_var) * 0.58, 0.0, 0.36);
+	return clamp(sqrt(r_in * r_in + toksvig * toksvig) + graze_aa, 0.16, 0.94);
+}
+"""
+
+const ARCH_BF2_WEATHER_SHADER_BODY := """
+uniform sampler2D albedo_tex : source_color, hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D rough_tex : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D metal_tex : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D ao_tex : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D emission_tex : source_color, hint_default_black, filter_linear_mipmap_anisotropic, repeat_enable;
+
+uniform vec4 albedo_tint : source_color = vec4(1.0);
+uniform vec3 emission_tint : source_color = vec3(1.0);
+uniform float emission_energy = 0.0;
+
+uniform float has_albedo_tex = 1.0;
+uniform float has_normal_tex = 0.0;
+uniform float has_rough_tex = 0.0;
+uniform float has_metal_tex = 0.0;
+uniform float has_ao_tex = 0.0;
+uniform float has_emission_tex = 0.0;
+uniform vec4 rough_channel_mask = vec4(0.0, 1.0, 0.0, 0.0);
+uniform vec4 metal_channel_mask = vec4(0.0, 0.0, 1.0, 0.0);
+uniform vec4 ao_channel_mask = vec4(1.0, 0.0, 0.0, 0.0);
+uniform float ao_strength = 1.0;
+
+uniform float base_metallic = 0.42;
+uniform float base_roughness = 0.56;
+uniform float normal_scale = 1.10;
+uniform vec3 uv1_scale = vec3(1.0, 1.0, 1.0);
+uniform vec3 uv1_offset = vec3(0.0, 0.0, 0.0);
+
+uniform float bf2_weather_amt = 1.0;
+uniform float bf2_world_scale = 0.011;
+uniform float bf2_albedo_ground = 0.74;
+uniform float mobile_mode = 0.0;
+
+varying vec3 v_world_pos;
+varying vec3 v_world_norm;
+""" + BF2_WEATHER_FUNCS_GLSL + """
+void vertex() {
+	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	vec3 wn = mat3(MODEL_MATRIX) * NORMAL;
+	v_world_norm = length(wn) > 0.0001 ? normalize(wn) : vec3(0.0, 1.0, 0.0);
+}
+
+void fragment() {
+	vec2 uv = UV * uv1_scale.xy + uv1_offset.xy;
+	vec4 tex_a = has_albedo_tex > 0.5 ? texture(albedo_tex, uv) : vec4(1.0);
+	vec3 col = tex_a.rgb * albedo_tint.rgb;
+
+	float r_in = base_roughness;
+	if (has_rough_tex > 0.5) {
+		r_in = clamp(r_in * dot(texture(rough_tex, uv), rough_channel_mask), 0.06, 1.0);
+	}
+	float m_in = base_metallic;
+	if (has_metal_tex > 0.5) {
+		m_in = clamp(m_in * dot(texture(metal_tex, uv), metal_channel_mask), 0.0, 1.0);
+	}
+	float ao_val = 1.0;
+	if (has_ao_tex > 0.5) {
+		ao_val = mix(1.0, dot(texture(ao_tex, uv), ao_channel_mask), ao_strength);
+	}
+
+	float nm_edge = 0.0;
+	if (has_normal_tex > 0.5) {
+		vec3 nm = texture(normal_tex, uv).rgb;
+		nm_edge = clamp(length(nm.xy * 2.0 - 1.0), 0.0, 1.0);
+		NORMAL_MAP = nm;
+		NORMAL_MAP_DEPTH = normal_scale;
+	}
+
+	float r_out = r_in;
+	float m_out = m_in;
+	float bf2_w = clamp(bf2_weather_amt, 0.0, 1.25);
+	vec3 w_norm = normalize(v_world_norm + vec3(0.0, 0.0001, 0.0));
+	if (bf2_w > 0.01) {
+		float cam_dist = length(v_world_pos - CAMERA_POSITION_WORLD);
+		float hi_fade = 1.0 - smoothstep(160.0, 680.0, cam_dist);
+		float mid_fade = 1.0 - smoothstep(750.0, 2900.0, cam_dist);
+		vec4 wth = bf2_eval_weather(v_world_pos, w_norm, bf2_world_scale, hi_fade, mid_fade);
+		float sector_v = mix(0.5, bf2_noise3(floor(v_world_pos * (bf2_world_scale * 2.4)) * 0.71), mid_fade);
+		float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+		float max_c = max(col.r, max(col.g, col.b));
+		float min_c = min(col.r, min(col.g, col.b));
+		float sat = (max_c - min_c) / max(max_c, 0.0001);
+		float neutral_metal = 1.0 - smoothstep(0.14, 0.34, sat);
+
+		// Ground chalky light-grey CAD tiles to Frostbite slate-steel while preserving copper/crimson hue
+		float ground_k = mix(1.0, bf2_albedo_ground, neutral_metal * smoothstep(0.14, 0.48, lum));
+		vec3 bf2_tint = mix(vec3(0.90, 0.95, 1.04), vec3(0.68, 0.64, 0.60), wth.w);
+		float panel_shift = (0.68 + (1.0 - wth.x) * 0.38) * (0.86 + (sector_v - 0.5) * 0.32);
+		float seam_cav = pow(clamp(ao_val, 0.15, 1.0), 1.55);
+		float grime_cut = 1.0 - wth.y * 0.44;
+		vec3 w_col = col * ground_k * bf2_tint * panel_shift * grime_cut * mix(1.0, seam_cav, 0.52);
+		// Soft highlight shoulder prevents white blowout under direct space sun
+		w_col = w_col / (vec3(1.0) + max(w_col - vec3(0.40), vec3(0.0)) * (0.62 * neutral_metal));
+		col = mix(col, w_col, min(bf2_w, 1.0));
+
+		// Frostbite PBR roughness stretch: crisp bare steel bevels (0.18..0.32) vs matte soot/grime (0.72..0.88)
+		float cav_mask = 1.0 - smoothstep(0.44, 0.86, ao_val);
+		float bevel_wear = clamp((wth.z * 0.72 + smoothstep(0.14, 0.48, nm_edge) * 0.60 * hi_fade) * (1.0 - cav_mask) * (1.0 - wth.w * 0.72), 0.0, 1.0);
+		float soot_heavy = clamp(wth.w * 0.88 + cav_mask * 0.65, 0.0, 1.0);
+		float stretched_r = clamp(0.46 + (r_in - 0.52) * 1.55, 0.20, 0.86);
+		stretched_r = mix(stretched_r, 0.19, bevel_wear * 0.82);
+		stretched_r = mix(stretched_r, 0.87, soot_heavy * 0.80);
+		r_out = mix(r_in, clamp(stretched_r, 0.18, 0.88), min(bf2_w, 1.0));
+
+		float stretched_m = clamp(mix(max(m_in, 0.48 * neutral_metal), 0.80, bevel_wear * 0.70), 0.08, 0.92);
+		stretched_m = mix(stretched_m, m_in * 0.30, soot_heavy * 0.72);
+		m_out = mix(m_in, stretched_m, min(bf2_w, 1.0));
+		ao_val = clamp(ao_val * mix(1.0, 1.0 - wth.y * 0.28 - wth.w * 0.18, min(bf2_w, 1.0)), 0.16, 1.0);
+	}
+
+	r_out = bf2_spec_aa_rough(r_out, NORMAL, VIEW, mobile_mode);
+
+	float ndv = clamp(abs(dot(NORMAL, VIEW)), 0.0, 1.0);
+	float sm_k = clamp(1.0 - r_out, 0.0, 1.0);
+	float rim_f = pow(1.0 - ndv, 4.4) * (0.25 + 0.75 * sm_k);
+	vec3 rim_em = (col * 0.055 + vec3(0.62, 0.78, 0.96) * 0.032) * rim_f * clamp(m_out, 0.2, 1.0);
+
+	vec3 base_em = vec3(0.0);
+	if (emission_energy > 0.001) {
+		if (has_emission_tex > 0.5) {
+			base_em = texture(emission_tex, uv).rgb * emission_tint * emission_energy;
+		} else {
+			base_em = emission_tint * emission_energy;
+		}
+	}
+
+	ALBEDO = col;
+	METALLIC = m_out;
+	ROUGHNESS = r_out;
+	SPECULAR = mix(0.52, 0.78, m_out);
+	AO = clamp(ao_val, 0.18, 1.0);
+	EMISSION = base_em + rim_em;
+}
+"""
+
+func _patch_shader_with_bf2_weather(base_sh: Shader, kind: String) -> Shader:
+	if base_sh == null:
+		return base_sh
+	var code: String = base_sh.code.replace("\r\n", "\n")
+	if code.is_empty() or ("bf2_weather_amt" in code):
+		return base_sh
+	var ok: bool = false
+	if kind == "ds_trench":
+		var a1: String = "uniform float mobile_mode = 0.0;"
+		var a2: String = "void vertex() {"
+		var a3: String = "\tALBEDO = col;\n\tMETALLIC = base_metallic;\n\tROUGHNESS = r_out;\n\tSPECULAR = 0.58;\n\tAO = clamp(deck_ao * trench_corner_ao, 0.44, 1.0);\n\tEMISSION = win_em;"
+		if (a1 in code) and (a2 in code) and (a3 in code):
+			code = code.replace(a1, a1 + "\nuniform float bf2_weather_amt = 1.0;")
+			code = code.replace(a2, BF2_WEATHER_FUNCS_GLSL + "\n" + a2)
+			var ds_frag_inj: String = """\tfloat m_out = base_metallic;
+\tfloat ao_out = deck_ao * trench_corner_ao;
+\tfloat bf2_w = clamp(bf2_weather_amt, 0.0, 1.25);
+\tif (bf2_w > 0.01) {
+\t\tfloat bf2_cdist = length(v_world_pos - CAMERA_POSITION_WORLD);
+\t\tfloat bf2_hi_f = 1.0 - smoothstep(180.0, 740.0, bf2_cdist);
+\t\tfloat bf2_mid_f = 1.0 - smoothstep(900.0, 3400.0, bf2_cdist);
+\t\tvec4 wth = bf2_eval_weather(v_world_pos, w_norm, 0.0068, bf2_hi_f, bf2_mid_f);
+\t\tfloat sec_n = mix(0.5, bf2_noise3(floor(v_world_pos / 26.0) * 0.73), bf2_mid_f);
+\t\tvec3 bf2_tint = mix(vec3(0.92, 0.96, 1.04), vec3(0.74, 0.71, 0.68), wth.w);
+\t\tfloat blotch_m = (0.74 + (1.0 - wth.x) * 0.30) * (0.90 + (sec_n - 0.5) * 0.24);
+\t\tfloat cav_dark = 1.0 - groove * 0.28 - wth.y * 0.34;
+\t\tvec3 w_col = col * bf2_tint * blotch_m * clamp(cav_dark, 0.38, 1.06);
+\t\tw_col = w_col / (vec3(1.0) + max(w_col - vec3(0.42), vec3(0.0)) * 0.62);
+\t\tcol = mix(col, w_col, min(bf2_w, 1.0));
+\t\tfloat wear_hi = clamp(wth.z * (0.55 + 0.45 * r_var) * (1.0 - groove * 0.85), 0.0, 1.0);
+\t\tfloat soot_lo = clamp(wth.w * 0.82 + groove * 0.55, 0.0, 1.0);
+\t\tfloat r_bf2 = clamp(0.48 + (r_var - 0.5) * 0.34, 0.24, 0.84);
+\t\tr_bf2 = mix(r_bf2, 0.20, wear_hi * 0.82);
+\t\tr_bf2 = mix(r_bf2, 0.86, soot_lo * 0.78);
+\t\tr_out = mix(r_out, clamp(r_bf2, 0.18, 0.88), min(bf2_w, 1.0));
+\t\tfloat m_bf2 = clamp(mix(base_metallic, 0.70, wear_hi * 0.72), 0.16, 0.78);
+\t\tm_bf2 = mix(m_bf2, 0.14, soot_lo * 0.75);
+\t\tm_out = mix(base_metallic, m_bf2, min(bf2_w, 1.0));
+\t\tao_out *= mix(1.0, clamp(1.0 - groove * 0.44 - wth.y * 0.20, 0.36, 1.0), min(bf2_w, 1.0));
+\t}
+\tr_out = bf2_spec_aa_rough(r_out, NORMAL, VIEW, mobile_mode);
+\tALBEDO = col;
+\tMETALLIC = m_out;
+\tROUGHNESS = r_out;
+\tSPECULAR = mix(0.54, 0.76, m_out);
+\tAO = clamp(ao_out, 0.24, 1.0);
+\tEMISSION = win_em;"""
+			code = code.replace(a3, ds_frag_inj)
+			ok = true
+	elif kind == "capital_aztec":
+		var a1: String = "varying vec3 v_world_norm;"
+		var a2: String = "\tv_obj_pos = VERTEX;"
+		var a3: String = "\t// Grazing ILM warship rim (tight Fresnel so shadowed flanks retain BF2 deep-space chiaroscuro)"
+		var a4: String = "\tAO = clamp(ao_val * mix(0.84, 1.0, az.g), 0.25, 1.0);"
+		if (a1 in code) and (a2 in code) and (a3 in code) and (a4 in code):
+			code = code.replace(a1, "uniform float bf2_weather_amt = 1.0;\n" + a1 + "\nvarying vec3 v_world_pos;\n" + BF2_WEATHER_FUNCS_GLSL)
+			code = code.replace(a2, a2 + "\n\tv_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;")
+			var az_inj: String = """\tfloat bf2_ao_mul = 1.0;
+\tfloat bf2_w = clamp(bf2_weather_amt, 0.0, 1.25) * metal_strength;
+\tif (bf2_w > 0.01) {
+\t\tfloat bf2_cdist = length(v_world_pos - CAMERA_POSITION_WORLD);
+\t\tfloat bf2_hi_f = 1.0 - smoothstep(260.0, 1150.0, bf2_cdist);
+\t\tfloat bf2_mid_f = 1.0 - smoothstep(1100.0, 4200.0, bf2_cdist);
+\t\tvec3 bf2_p = v_obj_pos * max(aztec_scale * 0.26, 0.004);
+\t\tvec4 wth = bf2_eval_weather(bf2_p, normalize(v_obj_norm + vec3(0.0, 0.0001, 0.0)), 1.0, bf2_hi_f, bf2_mid_f);
+\t\tfloat lum_c = dot(col, vec3(0.2126, 0.7152, 0.0722));
+\t\tfloat max_c = max(col.r, max(col.g, col.b));
+\t\tfloat min_c = min(col.r, min(col.g, col.b));
+\t\tfloat sat_c = (max_c - min_c) / max(max_c, 0.0001);
+\t\tfloat neut_c = 1.0 - smoothstep(0.14, 0.34, sat_c);
+\t\tvec3 bf2_tint = mix(vec3(0.94, 0.98, 1.04), vec3(0.78, 0.75, 0.72), wth.w);
+\t\tfloat ground_c = mix(1.0, 0.84, neut_c * smoothstep(0.28, 0.68, lum_c));
+\t\tfloat cav_c = mix(0.76, 1.0, az.g);
+\t\tvec3 w_col = col * ground_c * bf2_tint * (0.78 + (1.0 - wth.x) * 0.28) * (1.0 - wth.y * 0.30) * cav_c;
+\t\tw_col = w_col / (vec3(1.0) + max(w_col - vec3(0.48), vec3(0.0)) * (0.42 * neut_c));
+\t\tcol = mix(col, w_col, min(bf2_w, 1.0));
+\t\tfloat wear_c = clamp(wth.z * smoothstep(0.52, 0.88, az.r) * az.g * (1.0 - scorch_mask), 0.0, 1.0);
+\t\tfloat soot_c = clamp(wth.w * 0.78 + (1.0 - az.g) * 0.65, 0.0, 1.0);
+\t\tfloat r_bf2 = mix(r_out, 0.20, wear_c * 0.82);
+\t\tr_bf2 = mix(r_bf2, 0.86, soot_c * 0.74);
+\t\tr_out = mix(r_out, clamp(r_bf2, 0.18, 0.88), min(bf2_w, 1.0));
+\t\tfloat m_bf2 = mix(m_out, 0.74, wear_c * 0.68);
+\t\tm_bf2 = mix(m_bf2, 0.16, soot_c * 0.65);
+\t\tm_out = mix(m_out, clamp(m_bf2, 0.14, 0.82), min(bf2_w, 1.0));
+\t\tbf2_ao_mul = mix(1.0, clamp(1.0 - wth.y * 0.20 - (1.0 - az.g) * 0.22, 0.45, 1.0), min(bf2_w, 1.0));
+\t}
+\tr_out = bf2_spec_aa_rough(r_out, NORMAL, VIEW, mobile_mode);
+"""
+			code = code.replace(a3, az_inj + a3)
+			code = code.replace(a4, "\tAO = clamp(ao_val * mix(0.72, 1.0, az.g) * bf2_ao_mul, 0.18, 1.0);")
+			ok = true
+	elif kind == "starship_metal":
+		var a1: String = "varying vec3 v_ck_eye_pos;"
+		var a2: String = "\tv_obj_pos = VERTEX;"
+		var a3: String = "\t// Grazing Schlick Fresnel aerospace metallic rim + subtle dark-hull legibility (keeps BF2 shadow contrast crisp)"
+		var a4: String = "\tALBEDO = col;\n\tMETALLIC = m_out;\n\tROUGHNESS = r_out;"
+		if (a1 in code) and (a2 in code) and (a3 in code) and (a4 in code):
+			code = code.replace(a1, "uniform float bf2_weather_amt = 0.72;\n" + a1 + "\nvarying vec3 v_world_pos;\n" + BF2_WEATHER_FUNCS_GLSL)
+			code = code.replace(a2, a2 + "\n\tv_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;")
+			var sm_inj: String = """\tfloat bf2_w = clamp(bf2_weather_amt, 0.0, 1.2) * metal_strength * (1.0 - is_chrome_craft) * (cockpit_style < 0 ? 1.0 : 0.0);
+\tif (bf2_w > 0.01) {
+\t\tfloat bf2_cdist = length(v_world_pos - CAMERA_POSITION_WORLD);
+\t\tfloat bf2_hi_f = 1.0 - smoothstep(38.0, 195.0, bf2_cdist);
+\t\tfloat bf2_mid_f = 1.0 - smoothstep(180.0, 760.0, bf2_cdist);
+\t\tvec3 bf2_p = v_obj_pos * max(grain_scale * 0.55, 0.08);
+\t\tvec4 wth = bf2_eval_weather(bf2_p, normalize(v_obj_norm + vec3(0.0, 0.0001, 0.0)), 1.0, bf2_hi_f, bf2_mid_f);
+\t\tfloat neut_s = 1.0 - smoothstep(0.16, 0.38, sat);
+\t\tvec3 bf2_tint = mix(vec3(0.96, 0.99, 1.03), vec3(0.80, 0.77, 0.73), wth.w);
+\t\tvec3 w_col = col * bf2_tint * (0.84 + (1.0 - wth.x) * 0.22) * (1.0 - wth.y * 0.24);
+\t\tw_col = w_col / (vec3(1.0) + max(w_col - vec3(0.56), vec3(0.0)) * (0.30 * neut_s));
+\t\tcol = mix(col, w_col, min(bf2_w, 1.0));
+\t\tfloat wear_s = clamp(wth.z * (1.0 - soot_mask) * (1.0 - scorch_mask), 0.0, 1.0);
+\t\tfloat soot_s = clamp(wth.w * 0.74, 0.0, 1.0);
+\t\tfloat r_bf2 = mix(r_out, mix(0.20, 0.26, rough_profile), wear_s * 0.65);
+\t\tr_bf2 = mix(r_bf2, 0.85, soot_s * 0.68);
+\t\tr_out = mix(r_out, clamp(r_bf2, 0.16, 0.88), min(bf2_w, 1.0));
+\t\tfloat m_bf2 = mix(m_out, max(m_out, 0.76), wear_s * 0.45 * neut_s);
+\t\tm_bf2 = mix(m_bf2, m_out * 0.42, soot_s * 0.55);
+\t\tm_out = mix(m_out, clamp(m_bf2, 0.10, 0.94), min(bf2_w, 1.0));
+\t\tao_val *= mix(1.0, 1.0 - wth.y * 0.18, min(bf2_w, 1.0));
+\t}
+"""
+			code = code.replace(a3, sm_inj + a3)
+			code = code.replace(a4, "\tif (is_chrome_craft < 0.5) {\n\t\tr_out = bf2_spec_aa_rough(r_out, NORMAL, VIEW, mobile_mode);\n\t}\n" + a4)
+			ok = true
+	elif kind == "executor":
+		var a1: String = "varying vec3 v_exec_obj_norm;"
+		var a2: String = "\tv_exec_obj_norm = NORMAL;"
+		var a3: String = "\tfloat ndv = clamp(abs(dot(NORMAL, VIEW)), 0.0, 1.0);"
+		if (a1 in code) and (a2 in code) and (a3 in code):
+			code = code.replace(a1, "uniform float bf2_weather_amt = 1.0;\n" + a1 + "\nvarying vec3 v_world_pos;\n" + BF2_WEATHER_FUNCS_GLSL)
+			code = code.replace(a2, a2 + "\n\tv_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;")
+			var ex_inj: String = """\tfloat bf2_w = clamp(bf2_weather_amt, 0.0, 1.25);
+\tif (bf2_w > 0.01) {
+\t\tfloat bf2_cdist = length(v_world_pos - CAMERA_POSITION_WORLD);
+\t\tfloat bf2_hi_f = 1.0 - smoothstep(260.0, 1200.0, bf2_cdist);
+\t\tfloat bf2_mid_f = 1.0 - smoothstep(1200.0, 4600.0, bf2_cdist);
+\t\tvec4 wth = bf2_eval_weather(exec_p, exec_n, 0.014, bf2_hi_f, bf2_mid_f);
+\t\tvec3 bf2_tint = mix(vec3(0.94, 0.98, 1.04), vec3(0.76, 0.73, 0.70), wth.w);
+\t\tvec3 w_col = col * bf2_tint * (0.78 + (1.0 - wth.x) * 0.28) * (1.0 - wth.y * 0.28);
+\t\tcol = mix(col, w_col, min(bf2_w, 1.0));
+\t\tfloat r_bf2 = mix(r_out, 0.20, wth.z * exec_macro.y * 0.78);
+\t\tr_bf2 = mix(r_bf2, 0.86, clamp(wth.w * 0.78 + (1.0 - exec_macro.y) * 0.55, 0.0, 1.0) * 0.74);
+\t\tr_out = mix(r_out, clamp(r_bf2, 0.18, 0.88), min(bf2_w, 1.0));
+\t\tm_out = mix(m_out, clamp(mix(m_out, 0.72, wth.z * 0.55) * (1.0 - wth.w * 0.45), 0.16, 0.78), min(bf2_w, 1.0));
+\t}
+\tr_out = bf2_spec_aa_rough(r_out, NORMAL, VIEW, mobile_mode);
+"""
+			code = code.replace(a3, ex_inj + a3)
+			ok = true
+	if not ok:
+		return base_sh
+	var patched := Shader.new()
+	patched.code = code
+	return patched
+
+func _get_shader_arch_weathering(dbl: bool = false) -> Shader:
+	if dbl:
+		if _arch_weather_dbl_shader == null:
+			_arch_weather_dbl_shader = Shader.new()
+			_arch_weather_dbl_shader.code = "shader_type spatial;\nrender_mode blend_mix, depth_draw_opaque, cull_disabled, specular_schlick_ggx;\n" + ARCH_BF2_WEATHER_SHADER_BODY
+		return _arch_weather_dbl_shader
+	if _arch_weather_shader == null:
+		_arch_weather_shader = Shader.new()
+		_arch_weather_shader.code = "shader_type spatial;\nrender_mode blend_mix, depth_draw_opaque, cull_back, specular_schlick_ggx;\n" + ARCH_BF2_WEATHER_SHADER_BODY
+	return _arch_weather_shader
+
+func apply_bf2_architecture_weathering(node: Node, weather_amt: float = 1.0, world_scale: float = 0.011) -> int:
+	if node == null or not is_instance_valid(node):
+		return 0
+	if SquadronState.is_mobile_mode():
+		return 0
+	var upgraded: int = 0
+	var stk: Array[Node] = [node]
+	while not stk.is_empty():
+		var cur: Node = stk.pop_back()
+		if cur is MeshInstance3D:
+			var mi := cur as MeshInstance3D
+			if mi.mesh != null:
+				for s in range(mi.mesh.get_surface_count()):
+					var mat: Material = mi.get_active_material(s)
+					if not (mat is StandardMaterial3D):
+						continue
+					var sm := mat as StandardMaterial3D
+					if sm.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED:
+						continue
+					if sm.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+						continue
+					var mlow: String = sm.resource_name.to_lower()
+					# Skip pure emissive fixtures, glass, foliage, water, holographic screens
+					var is_skip: bool = (
+						("tunnelled" in mlow) or ("hangarglow" in mlow) or ("warmwindow" in mlow)
+						or ("worklamp" in mlow) or ("bridgegallery" in mlow) or ("statusred" in mlow)
+						or ("reactorcyan" in mlow) or ("glass" in mlow) or ("canopy" in mlow)
+						or ("glow" in mlow) or ("laser" in mlow) or ("plasma" in mlow)
+						or ("holo" in mlow) or ("beacon" in mlow) or ("light" in mlow)
+						or ("leaf" in mlow) or ("palm" in mlow) or ("foliage" in mlow)
+						or ("water" in mlow) or ("shield" in mlow)
+					)
+					if is_skip:
+						continue
+					# Skip non-textured uniform glowing lights (keep textured architectural hulls with window emission maps!)
+					if sm.emission_enabled and sm.emission_texture == null and sm.albedo_texture == null:
+						continue
+					var is_dbl: bool = (sm.cull_mode == BaseMaterial3D.CULL_DISABLED)
+					var sh_mat := ShaderMaterial.new()
+					sh_mat.shader = _get_shader_arch_weathering(is_dbl)
+					_copy_std_pbr_to_shader(sm, sh_mat, Color.WHITE, false, 1.05, false, true, 2.2)
+					sh_mat.set_shader_parameter("uv1_scale", sm.uv1_scale)
+					sh_mat.set_shader_parameter("uv1_offset", sm.uv1_offset)
+					var is_colored_accent: bool = ("copper" in mlow) or ("bronze" in mlow) or ("brass" in mlow) or ("crimson" in mlow) or ("clamp" in mlow) or ("pipe" in mlow)
+					var eff_w: float = weather_amt * (0.55 if is_colored_accent else 1.0)
+					var eff_ground: float = 0.94 if is_colored_accent else 0.68
+					if "darkstructure" in mlow:
+						eff_ground = 0.86
+					sh_mat.set_shader_parameter("bf2_weather_amt", eff_w)
+					sh_mat.set_shader_parameter("bf2_world_scale", world_scale)
+					sh_mat.set_shader_parameter("bf2_albedo_ground", eff_ground)
+					sh_mat.set_shader_parameter("mobile_mode", 0.0)
+					mi.set_surface_override_material(s, sh_mat)
+					upgraded += 1
+		for ch in cur.get_children():
+			stk.append(ch)
+	return upgraded
+
 func _get_shader_starship_metal(dbl: bool) -> Shader:
 	if dbl:
 		if _metal_dbl_shader == null:
-			_metal_dbl_shader = _load_shader_res("res://assets/shaders/starship_aerospace_metal_dbl.gdshader")
+			_metal_dbl_shader = _patch_shader_with_bf2_weather(_load_shader_res("res://assets/shaders/starship_aerospace_metal_dbl.gdshader"), "starship_metal")
 		return _metal_dbl_shader
 	if _metal_shader == null:
-		_metal_shader = _load_shader_res("res://assets/shaders/starship_aerospace_metal.gdshader")
+		_metal_shader = _patch_shader_with_bf2_weather(_load_shader_res("res://assets/shaders/starship_aerospace_metal.gdshader"), "starship_metal")
 	return _metal_shader
 
 func _get_shader_capital_aztec(dbl: bool) -> Shader:
 	if dbl:
 		if _aztec_dbl_shader == null:
-			_aztec_dbl_shader = _load_shader_res("res://assets/shaders/capital_aztec_hull_dbl.gdshader")
+			_aztec_dbl_shader = _patch_shader_with_bf2_weather(_load_shader_res("res://assets/shaders/capital_aztec_hull_dbl.gdshader"), "capital_aztec")
 		return _aztec_dbl_shader
 	if _aztec_shader == null:
-		_aztec_shader = _load_shader_res("res://assets/shaders/capital_aztec_hull.gdshader")
+		_aztec_shader = _patch_shader_with_bf2_weather(_load_shader_res("res://assets/shaders/capital_aztec_hull.gdshader"), "capital_aztec")
 	return _aztec_shader
 
 func _get_shader_executor_hull() -> Shader:
 	if _executor_shader == null:
-		_executor_shader = _load_shader_res("res://assets/shaders/executor_ilm_hull.gdshader")
+		_executor_shader = _patch_shader_with_bf2_weather(_load_shader_res("res://assets/shaders/executor_ilm_hull.gdshader"), "executor")
 	return _executor_shader
 
 func _get_shader_ds_trench() -> Shader:
 	if _ds_trench_shader == null:
-		_ds_trench_shader = _load_shader_res("res://assets/shaders/ds_trench_hull.gdshader")
+		_ds_trench_shader = _patch_shader_with_bf2_weather(_load_shader_res("res://assets/shaders/ds_trench_hull.gdshader"), "ds_trench")
 	return _ds_trench_shader
 
 func _get_shader_turbine_stator() -> Shader:
@@ -1736,7 +2154,12 @@ func _make_starship_metal_mat(sm: StandardMaterial3D, raw_max_d: float, prof: St
 	sh_mat.set_shader_parameter("is_chrome_craft", 1.0 if is_chrome else 0.0)
 	sh_mat.set_shader_parameter("is_jedi_pbr", 1.0 if is_jedi else 0.0)
 	sh_mat.set_shader_parameter("damage_frac", 0.0)
-	sh_mat.set_shader_parameter("mobile_mode", 1.0 if SquadronState.is_mobile_mode() else 0.0)
+	var is_mob_sm: bool = SquadronState.is_mobile_mode()
+	sh_mat.set_shader_parameter("mobile_mode", 1.0 if is_mob_sm else 0.0)
+	var bf2_sm_w: float = 0.0
+	if (not is_mob_sm) and (not is_chrome) and ck_style < 0:
+		bf2_sm_w = 0.90 if prof == "weathered" else (0.28 if is_jedi else (0.68 if prof == "anodized" else 0.58))
+	sh_mat.set_shader_parameter("bf2_weather_amt", bf2_sm_w)
 	sh_mat.set_shader_parameter("cockpit_style", ck_style)
 	sh_mat.set_shader_parameter("ck_dash_col", ck_dash)
 	sh_mat.set_shader_parameter("suppress_blue_emission", 1.0 if suppress_blue_em else 0.0)
@@ -1757,7 +2180,9 @@ func _make_capital_aztec_mat(sm: StandardMaterial3D, raw_max_d: float, dbl: bool
 	sh_mat.set_shader_parameter("aztec_strength", 1.0)
 	sh_mat.set_shader_parameter("metal_strength", 1.0)
 	sh_mat.set_shader_parameter("damage_frac", 0.0)
-	sh_mat.set_shader_parameter("mobile_mode", 1.0 if SquadronState.is_mobile_mode() else 0.0)
+	var is_mob_cap: bool = SquadronState.is_mobile_mode()
+	sh_mat.set_shader_parameter("mobile_mode", 1.0 if is_mob_cap else 0.0)
+	sh_mat.set_shader_parameter("bf2_weather_amt", 0.0 if is_mob_cap else 1.0)
 	return sh_mat
 
 func _make_executor_role_mat(role_id: int, raw_max_d: float, res_name: String) -> ShaderMaterial:
@@ -1770,7 +2195,9 @@ func _make_executor_role_mat(role_id: int, raw_max_d: float, res_name: String) -
 	sh_mat.set_shader_parameter("exec_role", role_id)
 	sh_mat.set_shader_parameter("pos_scale", ps)
 	sh_mat.set_shader_parameter("damage_frac", 0.0)
-	sh_mat.set_shader_parameter("mobile_mode", 1.0 if SquadronState.is_mobile_mode() else 0.0)
+	var is_mob_ex: bool = SquadronState.is_mobile_mode()
+	sh_mat.set_shader_parameter("mobile_mode", 1.0 if is_mob_ex else 0.0)
+	sh_mat.set_shader_parameter("bf2_weather_amt", 0.0 if is_mob_ex else 1.0)
 	return sh_mat
 
 func _is_capital_hull_glb(plow: String) -> bool:
@@ -3644,17 +4071,19 @@ func get_ds_trench_shader_mat() -> ShaderMaterial:
 			_ds_trench_shader_mat.set_shader_parameter("has_detail_tex", 1.0)
 		else:
 			_ds_trench_shader_mat.set_shader_parameter("has_detail_tex", 0.0)
-		_ds_trench_shader_mat.set_shader_parameter("base_tint", Color(0.76, 0.80, 0.85))
-		_ds_trench_shader_mat.set_shader_parameter("brightness_gain", 1.08)
-		_ds_trench_shader_mat.set_shader_parameter("base_metallic", 0.30)
-		_ds_trench_shader_mat.set_shader_parameter("base_roughness", 0.54)
+		_ds_trench_shader_mat.set_shader_parameter("base_tint", Color(0.62, 0.66, 0.72))
+		_ds_trench_shader_mat.set_shader_parameter("brightness_gain", 0.96)
+		_ds_trench_shader_mat.set_shader_parameter("base_metallic", 0.44)
+		_ds_trench_shader_mat.set_shader_parameter("base_roughness", 0.48)
 		_ds_trench_shader_mat.set_shader_parameter("detail_tex_scale", 0.013)
 		_ds_trench_shader_mat.set_shader_parameter("detail_tex_blend", 0.90)
 		_ds_trench_shader_mat.set_shader_parameter("deck_y", 118.0)
 		_ds_trench_shader_mat.set_shader_parameter("trench_floor_y", 0.0)
 		_ds_trench_shader_mat.set_shader_parameter("trench_half_w", 52.0)
 		_ds_trench_shader_mat.set_shader_parameter("allow_micro_windows", 1.0)
-	_ds_trench_shader_mat.set_shader_parameter("mobile_mode", 1.0 if SquadronState.is_mobile_mode() else 0.0)
+	var is_mob_ds: bool = SquadronState.is_mobile_mode()
+	_ds_trench_shader_mat.set_shader_parameter("mobile_mode", 1.0 if is_mob_ds else 0.0)
+	_ds_trench_shader_mat.set_shader_parameter("bf2_weather_amt", 0.0 if is_mob_ds else 1.0)
 	return _ds_trench_shader_mat
 
 func _ds2_mat_recursive(node: Node, raw_max_d: float) -> void:
@@ -3885,6 +4314,9 @@ func _enhance_pbr_recursive(node: Node, path_hint: String = "", raw_max_d: float
 						sm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 						if sm.normal_enabled:
 							sm.normal_scale = maxf(sm.normal_scale, 0.95)
+						if ("fondor_drydock.glb" in plow) and not is_mobile:
+							apply_bf2_architecture_weathering(mi, 1.0, 0.011)
+							break
 						if ("razor_crest.glb" in plow) and not ("glass" in sm.resource_name.to_lower()):
 							sm.metallic = maxf(sm.metallic, 0.94)
 							sm.roughness = minf(sm.roughness, 0.24)

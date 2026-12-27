@@ -1595,6 +1595,43 @@ func build_flyable_lucrehulk(
 		radar_contacts.append({"node": sg, "team": "capital"})
 
 	CollisionBaker.attach_mesh_colliders(root, 2, false, 2.5)
+	# Frostbite BF2 interior ReflectionProbe + dusty-gold FogVolume inside Lucrehulk Core Cathedral & Hangar Jaws
+	CinemaFX.attach_bf2_interior_lighting(root, Vector3(0.0, -14.0, 120.0), Vector3(440.0, 160.0, 560.0), {
+		"node_name": "BF2InteriorLighting_LucrehulkCore",
+		"ambient_color": Color(0.10, 0.075, 0.045),
+		"ambient_energy": 0.78,
+		"probe_intensity": 0.86,
+		"blend_distance": 16.0,
+		"max_distance": 450.0,
+		"fog_density": 0.0075,
+		"fog_albedo": Color(0.92, 0.72, 0.42),
+		"fog_emission": Color(0.04, 0.025, 0.008),
+		"fog_edge_fade": 0.25,
+		"godrays": [
+			{
+				"name": "LucrehulkCoreShaft0",
+				"pos": Vector3(-55.0, 52.0, -109.0),
+				"target": Vector3(0.0, -28.0, -109.0),
+				"color": Color(1.0, 0.76, 0.42),
+				"energy": 11.0,
+				"vol_energy": 6.2,
+				"range": 175.0,
+				"angle": 34.0,
+				"shadows": false,
+			},
+			{
+				"name": "LucrehulkCoreShaft1",
+				"pos": Vector3(55.0, 52.0, -109.0),
+				"target": Vector3(0.0, -28.0, -109.0),
+				"color": Color(1.0, 0.68, 0.34),
+				"energy": 10.0,
+				"vol_energy": 5.8,
+				"range": 175.0,
+				"angle": 34.0,
+				"shadows": false,
+			},
+		],
+	})
 	return root
 
 func build_theater(
@@ -1631,8 +1668,50 @@ func build_theater(
 			_build_starkiller_base(surface_root, vfx, radar_contacts, enemy_units, extra_subs)
 		"supremacy_dqar":
 			_build_supremacy_dqar(battle_root, vfx)
+		"sinta_glacier":
+			attach_sinta_glacier_interior(battle_root)
 		"exegol":
 			_build_exegol(surface_root, vfx, radar_contacts, enemy_units, extra_subs)
+
+static func attach_sinta_glacier_interior(root: Node3D) -> Node3D:
+	if root == null:
+		return null
+	return CinemaFX.attach_bf2_interior_lighting(root, Vector3(0.0, 110.0, -5600.0), Vector3(1100.0, 480.0, 7800.0), {
+		"node_name": "BF2InteriorLighting_SintaGlacier",
+		"ambient_color": Color(0.08, 0.24, 0.30),
+		"ambient_energy": 0.85,
+		"probe_intensity": 0.90,
+		"blend_distance": 32.0,
+		"max_distance": 1200.0,
+		"fog_density": 0.0065,
+		"fog_albedo": Color(0.45, 0.88, 1.0),
+		"fog_emission": Color(0.06, 0.18, 0.24),
+		"fog_edge_fade": 0.10,
+		"godrays": [
+			{
+				"name": "SintaAtriumSkylightSpot0",
+				"pos": Vector3(-220.0, 350.0, -140.0),
+				"target": Vector3(-120.0, -160.0, 20.0),
+				"color": Color(0.56, 0.94, 1.0),
+				"energy": 18.0,
+				"vol_energy": 8.0,
+				"range": 720.0,
+				"angle": 34.0,
+				"shadows": false,
+			},
+			{
+				"name": "SintaAtriumSkylightSpot1",
+				"pos": Vector3(240.0, 340.0, -60.0),
+				"target": Vector3(140.0, -160.0, 60.0),
+				"color": Color(0.48, 0.92, 1.0),
+				"energy": 16.0,
+				"vol_energy": 7.5,
+				"range": 720.0,
+				"angle": 32.0,
+				"shadows": false,
+			},
+		],
+	})
 
 func _build_lucrehulk_dock(
 	root: Node3D,
@@ -1650,6 +1729,18 @@ func _build_lucrehulk_dock(
 		spire_node.scale = Vector3.ONE
 		root.add_child(spire_node)
 		CollisionBaker.attach_mesh_colliders(spire_node, 2, false, 3.0)
+		CinemaFX.attach_bf2_interior_lighting(spire_node, Vector3(0.0, 40.0, 0.0), Vector3(520.0, 420.0, 520.0), {
+			"node_name": "BF2InteriorLighting_SpireCore",
+			"ambient_color": Color(0.11, 0.08, 0.05),
+			"ambient_energy": 0.72,
+			"probe_intensity": 0.82,
+			"blend_distance": 24.0,
+			"max_distance": 600.0,
+			"fog_density": 0.0045,
+			"fog_albedo": Color(0.90, 0.72, 0.42),
+			"fog_emission": Color(0.03, 0.02, 0.006),
+			"fog_edge_fade": 0.35,
+		})
 
 	var docked_specs: Array = [
 		["res://assets/fotg/lucrehulk.glb", 1120.0, Vector3(-760.0, 520.0, -1480.0), 18.0],
@@ -1799,10 +1890,11 @@ func _build_fondor(
 		[Vector3(0.0, 18.0, 0.0), Color(0.42, 0.84, 1.0), 22.0, 420.0],
 		[Vector3(-125.0, 22.0, 780.0), Color(0.76, 0.88, 1.0), 16.0, 320.0],
 	]
+	var tunnel_omni_mul: float = 1.0 if CinemaFX.is_mobile_gfx() else 0.42
 	for tls in tunnel_light_specs:
 		var tl := OmniLight3D.new()
 		tl.light_color = tls[1] as Color
-		tl.light_energy = float(tls[2])
+		tl.light_energy = float(tls[2]) * tunnel_omni_mul
 		tl.omni_range = float(tls[3])
 		tl.light_volumetric_fog_energy = 0.0
 		tl.shadow_enabled = false
@@ -1929,6 +2021,97 @@ func _build_fondor(
 	# 5. Bake Exact Concave Trimesh Colliders around Ring, Piers, Clamps & Docked ISDs
 	#    (Hero Pier Arm #0's 700m Fly-Through Tunnel Bore & Crater Ramp remain 100% OPEN & COLLISION-FREE!)
 	CollisionBaker.attach_mesh_colliders(dock, 2, false, 2.5)
+
+	# 5b. Battlefront II Frostbite Fondor Tunnel Interior Lighting:
+	#     Box-projected dark-steel ReflectionProbe + blue-grey FogVolume + 3 diagonal viewport god-ray shafts
+	#     + warm copper-orange reactor coil accent lights (auto-skipped on Mobile!).
+	CinemaFX.attach_bf2_interior_lighting(dock, Vector3(0.0, 2.0, 776.0), Vector3(115.0, 72.0, 730.0), {
+		"node_name": "BF2InteriorLighting_FondorTunnel",
+		"ambient_color": Color(0.05, 0.07, 0.10),
+		"ambient_energy": 0.56,
+		"probe_intensity": 0.78,
+		"blend_distance": 12.0,
+		"max_distance": 450.0,
+		"fog_density": 0.0115,
+		"fog_albedo": Color(0.56, 0.72, 0.90),
+		"fog_emission": Color(0.008, 0.014, 0.022),
+		"fog_edge_fade": 0.14,
+		"godrays": [
+			{
+				"name": "FondorViewportGodray0",
+				"pos": Vector3(-44.0, 15.5, -96.0),
+				"target": Vector3(12.0, -23.0, -76.0),
+				"color": Color(0.70, 0.88, 1.0),
+				"energy": 9.0,
+				"vol_energy": 13.0,
+				"range": 135.0,
+				"angle": 24.0,
+				"attenuation": 1.35,
+				"angle_attenuation": 1.55,
+				"shadows": true,
+			},
+			{
+				"name": "FondorViewportGodray1",
+				"pos": Vector3(-44.0, 15.5, 108.0),
+				"target": Vector3(12.0, -23.0, 128.0),
+				"color": Color(0.72, 0.90, 1.0),
+				"energy": 9.0,
+				"vol_energy": 13.0,
+				"range": 135.0,
+				"angle": 24.0,
+				"attenuation": 1.35,
+				"angle_attenuation": 1.55,
+				"shadows": true,
+			},
+			{
+				"name": "FondorViewportGodray2",
+				"pos": Vector3(-44.0, 15.0, 174.0),
+				"target": Vector3(12.0, -23.0, 194.0),
+				"color": Color(0.68, 0.86, 1.0),
+				"energy": 8.5,
+				"vol_energy": 12.0,
+				"range": 135.0,
+				"angle": 23.0,
+				"attenuation": 1.35,
+				"angle_attenuation": 1.55,
+				"shadows": true,
+			},
+		],
+		"accents": [
+			{
+				"name": "FondorCopperReactorAccent0",
+				"pos": Vector3(14.0, 13.0, -96.0),
+				"color": Color(1.0, 0.48, 0.14),
+				"energy": 8.0,
+				"range": 85.0,
+				"vol_energy": 2.4,
+			},
+			{
+				"name": "FondorCopperReactorAccent1",
+				"pos": Vector3(-12.0, -8.0, -186.0),
+				"color": Color(1.0, 0.46, 0.12),
+				"energy": 7.5,
+				"range": 80.0,
+				"vol_energy": 2.0,
+			},
+			{
+				"name": "FondorCopperReactorAccent2",
+				"pos": Vector3(14.0, 13.0, 139.0),
+				"color": Color(1.0, 0.48, 0.14),
+				"energy": 8.0,
+				"range": 85.0,
+				"vol_energy": 2.4,
+			},
+			{
+				"name": "FondorCopperReactorAccent3",
+				"pos": Vector3(16.0, -6.0, 39.0),
+				"color": Color(1.0, 0.50, 0.16),
+				"energy": 7.0,
+				"range": 80.0,
+				"vol_energy": 2.0,
+			},
+		],
+	})
 
 	# 6. 3 Destructible BF2 Starfighter Assault Shield Projectors mounted atop Drydock Clamps & Hero Pier!
 	var proj_glb := "res://assets/env/imperial_void_shield_gen_aaa.glb"

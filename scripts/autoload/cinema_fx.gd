@@ -2578,9 +2578,7 @@ func _ready() -> void:
 	if is_mobile_gfx():
 		apply_mobile_graphics(null, null, vp)
 	else:
-		vp.msaa_3d = Viewport.MSAA_2X
-		vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
-		RenderingServer.directional_shadow_atlas_set_size(4096, true)
+		apply_pc_graphics(null, null, vp)
 
 func _process(delta: float) -> void:
 	if _ext_storm_flash_hold > 0.0:
@@ -4741,6 +4739,270 @@ func apply_mobile_graphics(world_env: WorldEnvironment, key_sun: DirectionalLigh
 				vm2.set_shader_parameter("march_steps", mini(c_steps, int(vb.get("base_steps", 10))))
 				vm2.set_shader_parameter("godray_strength", float(vb.get("base_godray", 0.0)))
 
+func get_pc_gfx_spec() -> Dictionary:
+	match SquadronState.pc_gfx_quality:
+		"balanced":
+			return {
+				"shadow_size": 2048,
+				"shadow_splits": DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS,
+				"msaa": Viewport.MSAA_2X,
+				"fxaa": true,
+				"ssao": true,
+				"ssil": false,
+				"ssr": false,
+				"ssr_steps": 24,
+				"vol_fog": false,
+				"space_depth_fog": false,
+				"godray_shadows": false,
+				"high_tier": false,
+			}
+		"high":
+			return {
+				"shadow_size": 4096,
+				"shadow_splits": DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS,
+				"msaa": Viewport.MSAA_2X,
+				"fxaa": true,
+				"ssao": true,
+				"ssil": true,
+				"ssr": true,
+				"ssr_steps": 32,
+				"vol_fog": true,
+				"space_depth_fog": true,
+				"godray_shadows": false,
+				"high_tier": true,
+			}
+		_:
+			return {
+				"shadow_size": 4096,
+				"shadow_splits": DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS,
+				"msaa": Viewport.MSAA_2X,
+				"fxaa": true,
+				"ssao": true,
+				"ssil": true,
+				"ssr": true,
+				"ssr_steps": 48,
+				"vol_fog": true,
+				"space_depth_fog": true,
+				"godray_shadows": true,
+				"high_tier": true,
+			}
+
+func _is_space_vol_landmark(theater: String) -> bool:
+	return theater.begins_with("hangar") or theater in ["fondor", "death_star", "lucrehulk_dock", "sinta_glacier", "naboo"]
+
+func _compute_space_haze_color(p: Dictionary) -> Color:
+	var neb_a: Color = p.get("nebula_a", Color(0.03, 0.06, 0.14)) as Color
+	var neb_b: Color = p.get("nebula_b", Color(0.08, 0.06, 0.14)) as Color
+	var h_tint: Color = p.get("haze_tint", Color(0.02, 0.05, 0.12)) as Color
+	var p_atmo: Color = p.get("planet_atmo_col", Color(0.28, 0.62, 0.92)) as Color
+	var space_haze: Color = neb_a.lerp(neb_b, 0.35).lerp(h_tint, 0.30).lerp(Color(p_atmo.r * 0.24, p_atmo.g * 0.24, p_atmo.b * 0.24), 0.28)
+	var sh_lum: float = space_haze.get_luminance()
+	if sh_lum > 0.135:
+		var sc: float = 0.135 / sh_lum
+		space_haze = Color(space_haze.r * sc, space_haze.g * sc, space_haze.b * sc)
+	elif sh_lum < 0.035:
+		space_haze = space_haze.lerp(Color(0.05, 0.08, 0.14), 0.55)
+	return space_haze
+
+func apply_pc_graphics(world_env: WorldEnvironment, key_sun: DirectionalLight3D, vp: Viewport = null) -> void:
+	if is_mobile_gfx() or VRManager.is_vr_or_preview():
+		return
+	var spec: Dictionary = get_pc_gfx_spec()
+	var target_vp: Viewport = vp if vp != null else get_viewport()
+	if target_vp != null:
+		target_vp.msaa_3d = int(spec["msaa"])
+		target_vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if bool(spec.get("fxaa", true)) else Viewport.SCREEN_SPACE_AA_DISABLED
+	RenderingServer.directional_shadow_atlas_set_size(int(spec["shadow_size"]), true)
+	if world_env != null and world_env.environment != null:
+		var env: Environment = world_env.environment
+		var high_tier: bool = bool(spec.get("high_tier", true))
+		var p: Dictionary = get_theater_profile(_active_theater) if not _active_theater.is_empty() else {}
+		var orb_start: bool = bool(p.get("orbital_start", true))
+		var is_space_theater: bool = orb_start and (not _active_theater.begins_with("hangar"))
+		env.ssao_enabled = bool(spec.get("ssao", true))
+		if high_tier:
+			env.ssao_radius = 2.2
+			env.ssao_intensity = 2.15
+			env.ssao_detail = 0.65
+			env.ssao_horizon = 0.04
+		else:
+			env.ssao_radius = 1.6
+			env.ssao_intensity = 1.50
+			env.ssao_detail = 0.40
+			env.ssao_horizon = 0.06
+		env.ssil_enabled = bool(spec.get("ssil", true))
+		if env.ssil_enabled:
+			env.ssil_radius = 6.5
+			env.ssil_intensity = 0.24 if _active_theater == "death_star" else (0.55 if is_space_theater else 0.95)
+		env.ssr_enabled = bool(spec.get("ssr", true))
+		env.ssr_max_steps = int(spec.get("ssr_steps", 48))
+		var want_vf: bool = bool(spec.get("vol_fog", true))
+		if not want_vf:
+			env.volumetric_fog_enabled = false
+		elif not _active_theater.is_empty():
+			if orb_start:
+				env.volumetric_fog_enabled = _is_space_vol_landmark(_active_theater)
+			else:
+				env.volumetric_fog_enabled = true
+		if is_space_theater:
+			env.fog_enabled = bool(spec.get("space_depth_fog", true))
+	if key_sun != null:
+		key_sun.shadow_enabled = true
+		key_sun.directional_shadow_mode = int(spec["shadow_splits"])
+		key_sun.directional_shadow_blend_splits = true
+
+func attach_bf2_interior_lighting(parent: Node3D, local_center: Vector3, box_size: Vector3, cfg: Dictionary = {}) -> Node3D:
+	if is_mobile_gfx() or parent == null:
+		return null
+	var node_name: String = str(cfg.get("node_name", "BF2InteriorLighting"))
+	var existing: Node = parent.get_node_or_null(node_name)
+	if existing is Node3D and is_instance_valid(existing):
+		return existing as Node3D
+
+	var root := Node3D.new()
+	root.name = node_name
+	root.position = local_center
+	parent.add_child(root)
+
+	# 1. Box-projected interior ReflectionProbe blocks outer bright skybox from leaking through steel walls
+	var probe := ReflectionProbe.new()
+	probe.name = "InteriorReflectionProbe"
+	probe.box_projection = true
+	probe.interior = true
+	probe.ambient_mode = ReflectionProbe.AMBIENT_COLOR
+	probe.ambient_color = cfg.get("ambient_color", Color(0.06, 0.08, 0.11)) as Color
+	probe.ambient_color_energy = float(cfg.get("ambient_energy", 0.74))
+	probe.intensity = float(cfg.get("probe_intensity", 0.88))
+	probe.size = box_size
+	probe.blend_distance = float(cfg.get("blend_distance", 12.0))
+	probe.max_distance = float(cfg.get("max_distance", 450.0))
+	probe.update_mode = ReflectionProbe.UPDATE_ONCE
+	probe.enable_shadows = bool(cfg.get("probe_shadows", false))
+	root.add_child(probe)
+
+	# 2. Local FogVolume for confined Frostbite interior atmosphere (Desktop Ultra/High non-VR)
+	var pc_spec: Dictionary = get_pc_gfx_spec()
+	var is_vr: bool = VRManager.is_vr_or_preview()
+	if (not is_vr) and bool(pc_spec.get("vol_fog", true)):
+		var fv := FogVolume.new()
+		fv.name = "InteriorFogVolume"
+		fv.shape = RenderingServer.FOG_VOLUME_SHAPE_BOX
+		fv.size = box_size * float(cfg.get("fog_scale", 0.96))
+		var fmat := FogMaterial.new()
+		fmat.density = float(cfg.get("fog_density", 0.0085))
+		fmat.albedo = cfg.get("fog_albedo", Color(0.58, 0.72, 0.88)) as Color
+		fmat.emission = cfg.get("fog_emission", Color(0.0, 0.0, 0.0)) as Color
+		fmat.height_falloff = float(cfg.get("fog_height_falloff", 0.0))
+		fmat.edge_fade = float(cfg.get("fog_edge_fade", 0.35))
+		fv.material = fmat
+		root.add_child(fv)
+
+	# 3. Optional volumetric god-ray SpotLight3Ds pouring through viewport bays & skylight chimneys
+	var allow_spot_sh: bool = (not is_vr) and bool(pc_spec.get("godray_shadows", false))
+	var godrays: Array = cfg.get("godrays", []) as Array
+	for gi in range(godrays.size()):
+		if not (godrays[gi] is Dictionary):
+			continue
+		var gr: Dictionary = godrays[gi] as Dictionary
+		var sp := SpotLight3D.new()
+		sp.name = str(gr.get("name", "BF2GodraySpot_%d" % gi))
+		var sp_pos: Vector3 = gr.get("pos", Vector3.ZERO) as Vector3
+		if gr.has("target"):
+			var tgt: Vector3 = gr["target"] as Vector3
+			var dir_v: Vector3 = tgt - sp_pos
+			if dir_v.length_squared() > 0.0001:
+				dir_v = dir_v.normalized()
+				var up_v: Vector3 = Vector3.FORWARD if absf(dir_v.dot(Vector3.UP)) > 0.96 else Vector3.UP
+				sp.transform = Transform3D(Basis.looking_at(dir_v, up_v), sp_pos)
+			else:
+				sp.position = sp_pos
+		else:
+			sp.position = sp_pos
+			if gr.has("rot_deg"):
+				sp.rotation_degrees = gr["rot_deg"] as Vector3
+		sp.light_color = gr.get("color", Color(0.76, 0.88, 1.0)) as Color
+		sp.light_energy = float(gr.get("energy", 12.0))
+		sp.light_volumetric_fog_energy = float(gr.get("vol_energy", 7.2))
+		sp.spot_range = float(gr.get("range", 150.0))
+		sp.spot_angle = float(gr.get("angle", 30.0))
+		sp.spot_attenuation = float(gr.get("attenuation", 1.15))
+		sp.spot_angle_attenuation = float(gr.get("angle_attenuation", 1.20))
+		sp.shadow_enabled = allow_spot_sh and bool(gr.get("shadows", true))
+		if sp.shadow_enabled:
+			sp.shadow_bias = 0.04
+			sp.shadow_normal_bias = 0.85
+			sp.shadow_blur = 0.85
+		root.add_child(sp)
+
+	# 4. Optional warm/cool interior accent OmniLight3Ds (e.g. copper reactor coils)
+	var accents: Array = cfg.get("accents", []) as Array
+	for ai in range(accents.size()):
+		if not (accents[ai] is Dictionary):
+			continue
+		var ac: Dictionary = accents[ai] as Dictionary
+		var ol := OmniLight3D.new()
+		ol.name = str(ac.get("name", "BF2AccentOmni_%d" % ai))
+		ol.position = ac.get("pos", Vector3.ZERO) as Vector3
+		ol.light_color = ac.get("color", Color(1.0, 0.52, 0.18)) as Color
+		ol.light_energy = float(ac.get("energy", 10.0))
+		ol.omni_range = float(ac.get("range", 105.0))
+		ol.light_volumetric_fog_energy = float(ac.get("vol_energy", 1.8))
+		ol.shadow_enabled = false
+		root.add_child(ol)
+
+	return root
+
+func _attach_sinta_glacier_interior_if_needed(world_env: WorldEnvironment, theater: String, is_mob: bool) -> void:
+	if world_env == null:
+		return
+	var parent_n: Node = world_env.get_parent()
+	if not (parent_n is Node3D):
+		return
+	var p3d: Node3D = parent_n as Node3D
+	var existing: Node = p3d.get_node_or_null("BF2InteriorLighting_SintaGlacier")
+	if theater != "sinta_glacier" or is_mob:
+		if existing != null and is_instance_valid(existing):
+			existing.queue_free()
+		return
+	if existing != null and is_instance_valid(existing):
+		return
+	attach_bf2_interior_lighting(p3d, Vector3(0.0, 110.0, -5600.0), Vector3(1100.0, 480.0, 7800.0), {
+		"node_name": "BF2InteriorLighting_SintaGlacier",
+		"ambient_color": Color(0.08, 0.24, 0.30),
+		"ambient_energy": 0.85,
+		"probe_intensity": 0.90,
+		"blend_distance": 32.0,
+		"max_distance": 1200.0,
+		"fog_density": 0.0065,
+		"fog_albedo": Color(0.45, 0.88, 1.0),
+		"fog_emission": Color(0.06, 0.18, 0.24),
+		"fog_edge_fade": 0.10,
+		"godrays": [
+			{
+				"name": "SintaAtriumSkylightSpot0",
+				"pos": Vector3(-220.0, 350.0, -140.0),
+				"target": Vector3(-120.0, -160.0, 20.0),
+				"color": Color(0.56, 0.94, 1.0),
+				"energy": 18.0,
+				"vol_energy": 8.0,
+				"range": 720.0,
+				"angle": 34.0,
+				"shadows": false,
+			},
+			{
+				"name": "SintaAtriumSkylightSpot1",
+				"pos": Vector3(240.0, 340.0, -60.0),
+				"target": Vector3(140.0, -160.0, 60.0),
+				"color": Color(0.48, 0.92, 1.0),
+				"energy": 16.0,
+				"vol_energy": 7.5,
+				"range": 720.0,
+				"angle": 32.0,
+				"shadows": false,
+			},
+		],
+	})
+
 func apply_theater(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fill_light: DirectionalLight3D, theater: String) -> void:
 	_current_theater_id = theater
 	_active_theater = theater
@@ -4780,13 +5042,28 @@ func apply_theater(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fil
 	env.set_glow_level(5, 0.0 if is_mob else 0.18)
 
 	var is_space_theater: bool = orb_start and (not theater.begins_with("hangar"))
-	env.ssao_enabled = not is_mob
-	env.ssao_radius = 1.55 if is_space_theater else 1.4
-	env.ssao_intensity = 1.68 if theater == "death_star" else (1.78 if is_space_theater else 1.6)
-	env.ssil_enabled = not is_mob
-	env.ssil_intensity = 0.24 if theater == "death_star" else (0.28 if is_space_theater else 0.78)
-	env.ssr_enabled = not is_mob
-	env.ssr_max_steps = 48
+	var is_vr: bool = VRManager.is_vr_or_preview()
+	var pc_spec: Dictionary = get_pc_gfx_spec()
+	var pc_high_tier: bool = (not is_mob) and bool(pc_spec.get("high_tier", true))
+	if not is_mob and not is_vr:
+		RenderingServer.directional_shadow_atlas_set_size(int(pc_spec["shadow_size"]), true)
+
+	env.ssao_enabled = (not is_mob) and bool(pc_spec.get("ssao", true))
+	if pc_high_tier:
+		env.ssao_radius = 2.2
+		env.ssao_intensity = 2.15
+		env.ssao_detail = 0.65
+		env.ssao_horizon = 0.04
+	else:
+		env.ssao_radius = 1.6
+		env.ssao_intensity = 1.50
+		env.ssao_detail = 0.40
+		env.ssao_horizon = 0.06
+	env.ssil_enabled = (not is_mob) and bool(pc_spec.get("ssil", true))
+	env.ssil_radius = 6.5
+	env.ssil_intensity = 0.24 if theater == "death_star" else (0.55 if is_space_theater else 0.95)
+	env.ssr_enabled = (not is_mob) and bool(pc_spec.get("ssr", true))
+	env.ssr_max_steps = int(pc_spec.get("ssr_steps", 48))
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.ambient_light_color = Color(0.015, 0.022, 0.036) if is_space_theater else Color(0.10, 0.12, 0.16)
 	env.ambient_light_sky_contribution = 0.82 if is_space_theater else 1.0
@@ -4794,15 +5071,46 @@ func apply_theater(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fil
 	env.ambient_light_energy = float(p["orb_amb"] if orb_start else p["surf_amb"])
 
 	if orb_start:
-		env.fog_enabled = false
-		if not is_mob:
-			env.volumetric_fog_enabled = theater.begins_with("hangar")
+		var space_haze: Color = _compute_space_haze_color(p)
+		if is_space_theater and (not is_mob) and bool(pc_spec.get("space_depth_fog", true)):
+			# Battlefront II space battle tactical depth haze: 0% sky impact, crisp far capital ship scale!
+			env.fog_enabled = true
+			env.fog_mode = Environment.FOG_MODE_DEPTH
+			env.fog_light_color = space_haze
+			env.fog_light_energy = 0.85
+			env.fog_sun_scatter = 0.08
+			env.fog_depth_begin = 680.0
+			env.fog_depth_end = 5200.0
+			env.fog_depth_curve = 1.25
+			env.fog_density = 0.34 if theater in ["fondor", "death_star", "sinta_glacier"] else 0.24
+			env.fog_aerial_perspective = 0.12
+			env.fog_height = -10000.0
+			env.fog_height_density = 0.0
+			env.fog_sky_affect = 0.0
+		else:
+			env.fog_enabled = false
+		if (not is_mob) and (not is_vr) and bool(pc_spec.get("vol_fog", true)):
 			if theater.begins_with("hangar"):
+				env.volumetric_fog_enabled = true
 				env.volumetric_fog_density = 0.0022
 				env.volumetric_fog_albedo = Color(0.68, 0.80, 0.96)
 				env.volumetric_fog_anisotropy = 0.65
 				env.volumetric_fog_length = 80.0
 				env.volumetric_fog_sky_affect = 0.08
+			elif _is_space_vol_landmark(theater):
+				# Ultra-low vacuum base density so outer space stays 100% clear while local FogVolumes shine!
+				env.volumetric_fog_enabled = true
+				env.volumetric_fog_density = 0.00004
+				env.volumetric_fog_albedo = space_haze.lerp(Color(0.56, 0.72, 0.88), 0.45)
+				env.volumetric_fog_anisotropy = 0.72
+				env.volumetric_fog_length = 950.0
+				env.volumetric_fog_detail_spread = 2.0
+				env.volumetric_fog_sky_affect = 0.0
+				env.volumetric_fog_ambient_inject = 0.0
+			else:
+				env.volumetric_fog_enabled = false
+		else:
+			env.volumetric_fog_enabled = false
 	else:
 		# FOG_MODE_DEPTH with fog_depth_begin >= 115m guarantees 0.0% fog washout on player fighter (12-28m)
 		env.fog_enabled = true
@@ -4818,16 +5126,17 @@ func apply_theater(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fil
 		env.fog_height = float(p.get("fog_height", -55.0))
 		env.fog_height_density = float(p.get("fog_height_density", 0.0014))
 		env.fog_sky_affect = float(p.get("fog_sky_affect", 0.08))
-		if not is_mob:
-			var vf_d: float = float(p.get("vol_fog_density", 0.0))
-			env.volumetric_fog_enabled = vf_d > 0.00001
-			if env.volumetric_fog_enabled:
-				env.volumetric_fog_density = vf_d
-				env.volumetric_fog_albedo = p.get("vol_fog_albedo", p["fog_col"]) as Color
-				env.volumetric_fog_anisotropy = float(p.get("vol_fog_aniso", 0.52))
-				env.volumetric_fog_detail_spread = 3.2
-				env.volumetric_fog_length = 2400.0
-				env.volumetric_fog_sky_affect = float(p.get("vol_fog_sky_affect", 0.08))
+		if (not is_mob) and (not is_vr) and bool(pc_spec.get("vol_fog", true)):
+			var vf_d: float = maxf(float(p.get("vol_fog_density", 0.0)), 0.00018)
+			env.volumetric_fog_enabled = true
+			env.volumetric_fog_density = vf_d
+			env.volumetric_fog_albedo = p.get("vol_fog_albedo", p["fog_col"]) as Color
+			env.volumetric_fog_anisotropy = maxf(float(p.get("vol_fog_aniso", 0.68)), 0.68)
+			env.volumetric_fog_detail_spread = 3.0
+			env.volumetric_fog_length = 2400.0
+			env.volumetric_fog_sky_affect = minf(float(p.get("vol_fog_sky_affect", 0.05)), 0.05)
+		else:
+			env.volumetric_fog_enabled = false
 
 	key_sun.shadow_enabled = true
 	if is_mob:
@@ -4841,25 +5150,33 @@ func apply_theater(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fil
 		key_sun.directional_shadow_blend_splits = true
 		if is_space_theater:
 			key_sun.directional_shadow_max_distance = 2600.0 if theater == "death_star" else 2400.0
-			key_sun.directional_shadow_split_1 = 0.08
-			key_sun.directional_shadow_split_2 = 0.22
-			key_sun.directional_shadow_split_3 = 0.50
-			key_sun.shadow_blur = 0.28 if theater == "death_star" else 0.34
-			key_sun.shadow_bias = 0.035
-			key_sun.shadow_normal_bias = 0.85 if theater == "death_star" else 0.95
+			key_sun.directional_shadow_split_1 = 0.032
+			key_sun.directional_shadow_split_2 = 0.14
+			key_sun.directional_shadow_split_3 = 0.42
+			key_sun.shadow_blur = 0.24
+			key_sun.shadow_bias = 0.022
+			key_sun.shadow_normal_bias = 0.48 if theater == "death_star" else 0.52
+			key_sun.light_volumetric_fog_energy = 0.45
 		else:
-			key_sun.directional_shadow_max_distance = 1600.0
-			key_sun.shadow_blur = 1.1
-			key_sun.shadow_normal_bias = 1.4
+			key_sun.directional_shadow_max_distance = 1750.0
+			key_sun.directional_shadow_split_1 = 0.038
+			key_sun.directional_shadow_split_2 = 0.16
+			key_sun.directional_shadow_split_3 = 0.45
+			key_sun.shadow_blur = 0.72
+			key_sun.shadow_bias = 0.026
+			key_sun.shadow_normal_bias = 0.68
+			key_sun.light_volumetric_fog_energy = 1.15
 	var sun_rot: Vector3 = (p["orb_sun_rot"] if orb_start else p["surf_sun_rot"]) as Vector3
 	var space_sun_v: Vector3 = (Basis.from_euler(Vector3(deg_to_rad(sun_rot.x), deg_to_rad(sun_rot.y), deg_to_rad(sun_rot.z))) * Vector3(0.0, 0.0, 1.0)).normalized()
 	key_sun.light_color = (p["orb_sun_col"] if orb_start else p["surf_sun_col"]) as Color
-	key_sun.light_energy = float(p["orb_sun_e"] if orb_start else p["surf_sun_e"])
+	key_sun.light_energy = float(p["orb_sun_e"] if orb_start else p["surf_sun_e"]) * (1.0 if is_mob else 1.08)
 	key_sun.rotation_degrees = sun_rot
 
 	fill_light.shadow_enabled = false
+	fill_light.light_volumetric_fog_energy = 0.0
 	fill_light.light_color = (p["orb_fill_col"] if orb_start else p["surf_fill_col"]) as Color
-	fill_light.light_energy = float(p["orb_fill_e"] if orb_start else p["surf_fill_e"])
+	var fill_contrast_mul: float = 1.0 if is_mob else (0.72 if orb_start else 0.82)
+	fill_light.light_energy = float(p["orb_fill_e"] if orb_start else p["surf_fill_e"]) * fill_contrast_mul
 	var fill_rot_def: Vector3 = Vector3(24.0, 128.0, 0.0) if orb_start else Vector3(16.0, 134.0, 0.0)
 	var fill_rot: Vector3 = (p.get("orb_fill_rot", fill_rot_def) if orb_start else p.get("surf_fill_rot", fill_rot_def)) as Vector3
 	fill_light.rotation_degrees = fill_rot
@@ -4874,9 +5191,11 @@ func apply_theater(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fil
 			sun_parent.add_child(rim_light)
 		rim_light.shadow_enabled = false
 		rim_light.light_bake_mode = Light3D.BAKE_DISABLED
+		rim_light.light_volumetric_fog_energy = 0.0
 		rim_light.light_specular = 1.0 if is_space_theater else 0.85
 		rim_light.light_color = (p.get("orb_rim_col", Color(0.62, 0.82, 1.0)) if orb_start else p.get("surf_rim_col", Color(0.84, 0.90, 1.0))) as Color
-		rim_light.light_energy = float(p.get("orb_rim_e", 0.22) if orb_start else p.get("surf_rim_e", 0.44))
+		var rim_contrast_mul: float = 1.0 if is_mob else (0.78 if is_space_theater else 1.0)
+		rim_light.light_energy = float(p.get("orb_rim_e", 0.22) if orb_start else p.get("surf_rim_e", 0.44)) * rim_contrast_mul
 		var rim_rot_def := Vector3(-18.0, wrapf(sun_rot.y + 150.0, -180.0, 180.0), 0.0)
 		var rim_rot: Vector3 = (p.get("orb_rim_rot", rim_rot_def) if orb_start else p.get("surf_rim_rot", rim_rot_def)) as Vector3
 		rim_light.rotation_degrees = rim_rot
@@ -5008,6 +5327,7 @@ func apply_theater(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fil
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	world_env.environment = env
+	_attach_sinta_glacier_interior_if_needed(world_env, theater, is_mob)
 	if world_env.get_parent() != null and not is_hangar:
 		ensure_panavision_vignette(world_env.get_parent())
 

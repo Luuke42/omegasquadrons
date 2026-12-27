@@ -5,6 +5,7 @@ extends Node
 
 signal active_input_mode_changed(new_mode: String)
 signal mobile_settings_changed()
+signal pc_settings_changed()
 signal music_muted_changed(muted: bool)
 
 const SETTINGS_PATH: String = "user://settings.cfg"
@@ -27,13 +28,14 @@ const REAL_CONTROLLER_TOKENS: Array[String] = [
 	"nintendo",
 ]
 
-var app_version: String = "0.25.20"
+var app_version: String = "0.26.0"
 var music_muted: bool = false
 var fullscreen_enabled: bool = true
 var mobile_preview_enabled: bool = false
 var mobile_control_mode: String = "auto" # "auto", "touch", "gamepad"
 var mobile_gfx_quality: String = "performance" # "performance", "balanced", "high"
 var _mobile_gfx_migrated_v2514: bool = false
+var pc_gfx_quality: String = "ultra" # "ultra", "high", "balanced"
 var mobile_ui_scale_mode: String = "auto" # "auto", "125", "150", "175", "100"
 var mobile_auto_aim: bool = true
 var active_input_mode: String = "kbm" # "touch", "gamepad", "kbm"
@@ -366,6 +368,34 @@ func get_mobile_gfx_label() -> String:
 		return "HIGH"
 	return "BALANCED"
 
+func get_pc_gfx_label() -> String:
+	if pc_gfx_quality == "balanced":
+		return "BALANCED"
+	if pc_gfx_quality == "high":
+		return "HIGH"
+	return "ULTRA"
+
+func set_pc_gfx_quality(q: String) -> void:
+	var nq: String = q.strip_edges().to_lower()
+	if nq != "ultra" and nq != "high" and nq != "balanced":
+		nq = "ultra"
+	if pc_gfx_quality == nq:
+		return
+	pc_gfx_quality = nq
+	save_settings()
+	pc_settings_changed.emit()
+
+func cycle_pc_gfx_quality() -> String:
+	if pc_gfx_quality == "ultra":
+		pc_gfx_quality = "high"
+	elif pc_gfx_quality == "high":
+		pc_gfx_quality = "balanced"
+	else:
+		pc_gfx_quality = "ultra"
+	save_settings()
+	pc_settings_changed.emit()
+	return pc_gfx_quality
+
 func get_effective_mobile_ui_scale() -> float:
 	if not is_mobile_platform() or VRManager.is_vr_or_preview():
 		return 1.0
@@ -593,6 +623,8 @@ func load_settings() -> void:
 	var mus := str(cfg.get_value("mobile", "ui_scale_mode", "auto"))
 	mobile_ui_scale_mode = mus if (mus == "auto" or mus == "125" or mus == "150" or mus == "175" or mus == "100") else "auto"
 	mobile_auto_aim = bool(cfg.get_value("mobile", "auto_aim", true))
+	var pgfx := str(cfg.get_value("graphics", "pc_gfx_quality", "ultra")).strip_edges().to_lower()
+	pc_gfx_quality = pgfx if (pgfx == "ultra" or pgfx == "high" or pgfx == "balanced") else "ultra"
 	music_muted = bool(cfg.get_value("audio", "music_muted", false))
 	fullscreen_enabled = bool(cfg.get_value("display", "fullscreen_enabled", true))
 
@@ -620,6 +652,7 @@ func save_settings() -> void:
 	cfg.set_value("mobile", "gfx_migrated_v2514", true)
 	cfg.set_value("mobile", "ui_scale_mode", mobile_ui_scale_mode)
 	cfg.set_value("mobile", "auto_aim", mobile_auto_aim)
+	cfg.set_value("graphics", "pc_gfx_quality", pc_gfx_quality)
 	cfg.set_value("audio", "music_muted", music_muted)
 	cfg.save(SETTINGS_PATH)
 

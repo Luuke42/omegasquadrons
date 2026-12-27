@@ -282,85 +282,184 @@ def generate_fondor_planet_globe():
 
 
 # ---------------------------------------------------------------------------
-# Crisp 2K Battlefront II Imperial Shipyard PBR Texture Suite
+# Crisp 2K Battlefront II (2017) Fondor Imperial Shipyard PBR Texture Suite
+# Moody dark gunmetal-slate steel, asymmetric multi-scale hull armor plates,
+# heavy directional grime streaks, exhaust soot, rust-red armor trim accents,
+# deep recessed bays, and strong roughness contrast (0.18..0.82)!
 # ---------------------------------------------------------------------------
+def _make_irregular_panel_grid(uu, vv, rows=6, cols=6, seed=13):
+    """Build asymmetric staggered rectilinear hull plates (zero uniform square tile!)."""
+    # Non-uniform row heights via smooth monotonic warp of v
+    row_f = vv * float(rows)
+    row_id = np.floor(row_f).astype(np.int32)
+    fy = row_f - row_id
+    # Stagger each row horizontally by a deterministic fraction + vary column count per row
+    row_shift = _h2(row_id, np.zeros_like(row_id), seed) * 0.85
+    row_scale = 0.70 + 0.65 * _h2(row_id, np.ones_like(row_id) * 7, seed + 5)
+    col_f = (uu * float(cols) * row_scale + row_shift)
+    col_id = np.floor(col_f).astype(np.int32)
+    fx = col_f - col_id
+    return col_id, row_id, fx, fy
+
+
 def generate_fondor_textures():
     t0 = time.time()
 
-    # 1. 2048x2048 Brushed Imperial Durasteel Armor Plating (matching uploaded_media_3 & 10)
+    # 1. 2048x2048 Battlefront II Dark Gunmetal-Slate Shipyard Armor Plating
     W = 2048
     u = (np.arange(W, dtype=np.float32) + 0.5) / W
     v = (np.arange(W, dtype=np.float32) + 0.5) / W
     uu, vv = np.meshgrid(u, v)
 
-    # Multi-scale architectural hull plating grid (clean rectilinear Imperial panels)
-    gx1, gy1 = np.floor(uu * 8.0).astype(np.int32), np.floor(vv * 8.0).astype(np.int32)
-    fx1, fy1 = (uu * 8.0) - gx1, (vv * 8.0) - gy1
-    h1 = _h2(gx1, gy1, 13)
-    h1b = _h2(gx1, gy1, 37)
+    # Asymmetric multi-scale staggered hull armor plating (3 nested architectural tiers)
+    gx1, gy1, fx1, fy1 = _make_irregular_panel_grid(uu, vv, rows=6, cols=5, seed=13)
+    h1 = _h2(gx1, gy1, 19)
+    h1b = _h2(gx1, gy1, 41)
+    h1c = _h2(gx1, gy1, 71)
 
-    gx2, gy2 = np.floor(uu * 24.0).astype(np.int32), np.floor(vv * 16.0).astype(np.int32)
-    fx2, fy2 = (uu * 24.0) - gx2, (vv * 16.0) - gy2
-    h2 = _h2(gx2, gy2, 61)
+    gx2, gy2, fx2, fy2 = _make_irregular_panel_grid(uu, vv, rows=14, cols=12, seed=53)
+    h2 = _h2(gx2, gy2, 67)
+    h2b = _h2(gx2, gy2, 89)
 
-    gx3, gy3 = np.floor(uu * 64.0).astype(np.int32), np.floor(vv * 64.0).astype(np.int32)
-    fx3, fy3 = (uu * 64.0) - gx3, (vv * 64.0) - gy3
+    gx3, gy3 = np.floor(uu * 48.0).astype(np.int32), np.floor(vv * 36.0).astype(np.int32)
+    fx3, fy3 = (uu * 48.0) - gx3, (vv * 36.0) - gy3
+    h3 = _h2(gx3, gy3, 101)
 
-    seam1 = ((fx1 < 0.014) | (fx1 > 0.986) | (fy1 < 0.014) | (fy1 > 0.986)).astype(np.float32)
-    bevel1 = ((fx1 < 0.032) | (fx1 > 0.968) | (fy1 < 0.032) | (fy1 > 0.968)).astype(np.float32) * (1.0 - seam1)
-    seam2 = ((fx2 < 0.028) | (fy2 < 0.024)).astype(np.float32) * 0.56
-    seam3 = ((fx3 < 0.045) | (fy3 < 0.045)).astype(np.float32) * 0.22
+    # Multi-tier beveled seams & deep expansion channels
+    seam1 = ((fx1 < 0.014) | (fx1 > 0.986) | (fy1 < 0.016) | (fy1 > 0.984)).astype(np.float32)
+    bevel1 = ((fx1 < 0.036) | (fx1 > 0.964) | (fy1 < 0.038) | (fy1 > 0.962)).astype(np.float32) * (1.0 - seam1)
+    seam2 = ((fx2 < 0.024) | (fx2 > 0.976) | (fy2 < 0.024) | (fy2 > 0.976)).astype(np.float32) * 0.62
+    bevel2 = ((fx2 < 0.048) | (fx2 > 0.952) | (fy2 < 0.048) | (fy2 > 0.952)).astype(np.float32) * (1.0 - np.clip(seam1 + seam2, 0.0, 1.0))
+    seam3 = ((fx3 < 0.035) | (fy3 < 0.035)).astype(np.float32) * 0.26
     seam = np.clip(seam1 + seam2 + seam3, 0.0, 1.0)
 
-    # Fine rivets & service access hatch grooves
-    rx = (np.abs(fx1 - 0.052) < 0.006) | (np.abs(fx1 - 0.948) < 0.006)
-    ry = (np.abs(fy1 - 0.052) < 0.006) | (np.abs(fy1 - 0.948) < 0.006)
+    # Dark recessed mechanical service bays & louvered exhaust vents (~16% of secondary panels!)
+    recess_bay = (
+        (h2b > 0.80)
+        & (fx2 > 0.12) & (fx2 < 0.88)
+        & (fy2 > 0.14) & (fy2 < 0.86)
+    ).astype(np.float32)
+    louver_bars = (((fy2 * 10.0) % 1.0) < 0.42).astype(np.float32)
+    vent_slats = recess_bay * louver_bars
+
+    # Subtle warm oxidized-iron vs cool slate panel alloy shifts (ZERO random red polka-dot squares in tile;
+    # crisp architectural rust-red armor trim is sculpted cleanly on real 3D trim beams & docking clamps!)
+    ox_plate = ((h1c > 0.84) & (recess_bay < 0.5) & (seam < 0.25)).astype(np.float32)
+
+    # Fine rivets & bolted collar studs along primary plate edges
+    rx = (np.abs(fx1 - 0.055) < 0.006) | (np.abs(fx1 - 0.945) < 0.006)
+    ry = (np.abs(fy1 - 0.055) < 0.006) | (np.abs(fy1 - 0.945) < 0.006)
     rdot = (
-        (rx & (np.abs((fy1 * 16.0) % 1.0 - 0.5) < 0.22))
-        | (ry & (np.abs((fx1 * 16.0) % 1.0 - 0.5) < 0.22))
+        (rx & (np.abs((fy1 * 18.0) % 1.0 - 0.5) < 0.20))
+        | (ry & (np.abs((fx1 * 18.0) % 1.0 - 0.5) < 0.20))
     )
-    rivets = (rdot & (seam < 0.15)).astype(np.float32)
+    rivets = (rdot & (seam < 0.15) & (recess_bay < 0.5)).astype(np.float32)
 
-    # Brushed metallic directional streaks & subtle orbital weathering (sleek cohesive silver-grey durasteel!)
-    grime = fbm2(uu * 8.0, vv * 8.0, octaves=4, s=83)
-    streak = fbm2(uu * 32.0, vv * 5.0, octaves=3, s=107)
-    brush = noise2(uu * 240.0, vv * 42.0, s=127)
+    # Heavy multi-directional orbital grime streaks, soot plumes & brushed steel micro-grain!
+    macro_var = fbm2(uu * 3.0, vv * 3.0, octaves=4, s=79)
+    grime = fbm2(uu * 9.0, vv * 9.0, octaves=5, s=83)
+    streak_v = fbm2(uu * 28.0, vv * 4.5, octaves=4, s=107)
+    streak_h = fbm2(uu * 4.5, vv * 28.0, octaves=4, s=113)
+    soot_mask = np.clip((fbm2(uu * 12.0 + 3.1, vv * 6.0 - 1.7, octaves=4, s=131) - 0.44) * 2.4, 0.0, 1.0)
+    # Trailing exhaust grime beneath recessed vents & along seams
+    vent_trail = np.clip(
+        np.roll(recess_bay, 14, axis=0) * 0.45
+        + np.roll(recess_bay, 32, axis=0) * 0.30
+        + np.roll(recess_bay, 54, axis=0) * 0.18,
+        0.0, 1.0,
+    ) * (0.45 + 0.55 * streak_v)
+    brush = noise2(uu * 260.0, vv * 36.0, s=127)
+    edge_wear = np.clip((bevel1 * 0.85 + bevel2 * 0.45) * (0.45 + 0.75 * grime), 0.0, 1.0)
 
-    # Gleaming Battlefront II brushed battleship-silver-grey durasteel (matching uploaded_media_3, 10, 11!)
-    # ZERO noisy rust checkerboard spots -> crisp monumental Imperial steel architecture!
+    # Deep moody Battlefront II Imperial gunmetal-slate base (#424A54 .. #5D6774, 16-20% panel variation!)
     luma = (
-        0.58
-        + 0.055 * (h1 - 0.5)
-        + 0.028 * (h2 - 0.5)
-        + 0.045 * bevel1
-        - 0.16 * seam
-        - 0.052 * grime * streak
-        + 0.022 * (brush - 0.5)
-        + 0.025 * rivets
+        0.35
+        + 0.120 * (h1 - 0.5)
+        + 0.068 * (h2 - 0.5)
+        + 0.025 * (h3 - 0.5)
+        + 0.055 * (macro_var - 0.5)
+        + 0.072 * edge_wear
+        - 0.145 * seam
+        - 0.165 * recess_bay
+        + 0.058 * vent_slats
+        - 0.090 * grime * (0.55 * streak_v + 0.45 * streak_h)
+        - 0.095 * soot_mask * streak_v
+        - 0.095 * vent_trail
+        + 0.024 * (brush - 0.5)
+        + 0.032 * rivets
     )
-    alb_r = np.clip(luma * 0.96, 0.10, 0.86)
-    alb_g = np.clip(luma * 0.98, 0.10, 0.88)
-    alb_b = np.clip(luma * 1.03, 0.12, 0.92)
+    # Cool battleship-slate base tint with subtle warm gunmetal/rust-oxide weathering on selected plates
+    warm_shift = (h1b - 0.5) * 0.06 + soot_mask * 0.04 + ox_plate * 0.075
+    alb_r = np.clip(luma * (0.93 + warm_shift), 0.05, 0.66)
+    alb_g = np.clip(luma * (0.97 + warm_shift * 0.25), 0.05, 0.68)
+    alb_b = np.clip(luma * (1.06 - warm_shift * 0.55), 0.06, 0.72)
 
+    # High PBR Roughness contrast (0.18 brushed steel highlights .. 0.82 dusty matte bays & soot!)
     rough = np.clip(
-        0.34 + 0.11 * h1b + 0.12 * grime * streak + 0.22 * seam - 0.06 * bevel1,
-        0.24,
-        0.78,
+        0.34
+        + 0.24 * (h1b - 0.35)
+        + 0.16 * (h2 - 0.5)
+        + 0.24 * grime * streak_v
+        + 0.22 * soot_mask
+        + 0.26 * vent_trail
+        + 0.30 * recess_bay
+        + 0.26 * seam
+        + 0.08 * ox_plate
+        - 0.17 * edge_wear
+        - 0.10 * vent_slats
+        - 0.05 * rivets,
+        0.18,
+        0.82,
     )
-    metal = np.clip(0.62 + 0.08 * h1 - 0.20 * seam - 0.12 * grime * streak, 0.30, 0.82)
-    ht = np.clip(0.55 + 0.11 * h1 + 0.06 * h2 - 0.34 * seam + 0.09 * rivets + 0.04 * bevel1, 0.0, 1.0)
-    ao = np.clip(0.94 - 0.34 * seam - 0.08 * grime * streak, 0.46, 1.0)
+    metal = np.clip(
+        0.68
+        + 0.16 * (h1 - 0.35)
+        + 0.14 * edge_wear
+        - 0.28 * seam
+        - 0.24 * soot_mask
+        - 0.22 * grime * streak_v
+        - 0.20 * vent_trail
+        - 0.14 * ox_plate
+        - 0.16 * (recess_bay * (1.0 - vent_slats)),
+        0.24,
+        0.88,
+    )
+    ht = np.clip(
+        0.54
+        + 0.14 * h1
+        + 0.08 * h2
+        + 0.03 * h3
+        - 0.38 * seam
+        - 0.28 * recess_bay
+        + 0.16 * vent_slats
+        + 0.10 * rivets
+        + 0.06 * bevel1
+        + 0.03 * bevel2
+        + 0.02 * (brush - 0.5),
+        0.0,
+        1.0,
+    )
+    ao = np.clip(
+        0.95
+        - 0.42 * seam
+        - 0.45 * recess_bay * (1.0 - 0.45 * vent_slats)
+        - 0.16 * soot_mask
+        - 0.14 * vent_trail
+        - 0.08 * grime * streak_v,
+        0.24,
+        1.0,
+    )
 
-    # Crisp tiny Imperial recessed architectural window slits (subtle, refined scale)
-    win_row = ((fy1 > 0.46) & (fy1 < 0.49) & (h1b > 0.72)).astype(np.float32)
-    mull = (((uu * 288.0) % 1.0) > 0.34).astype(np.float32)
+    # Crisp tiny Imperial recessed architectural window slits (sharp white & warm-amber!)
+    win_row = ((fy1 > 0.46) & (fy1 < 0.488) & (h1b > 0.68) & (recess_bay < 0.5)).astype(np.float32)
+    mull = (((uu * 288.0) % 1.0) > 0.36).astype(np.float32)
     w_id = np.floor(uu * 288.0).astype(np.int32)
-    w_lit = (_h2(w_id, gy1, 151) > 0.46).astype(np.float32)
+    w_lit = (_h2(w_id, gy1, 151) > 0.44).astype(np.float32)
     win = win_row * mull * w_lit * (1.0 - seam)
     warm_pick = (_h2(w_id, gy1, 173) > 0.42).astype(np.float32)
-    emi_r = win * (0.78 * (1.0 - warm_pick) + 1.00 * warm_pick)
-    emi_g = win * (0.90 * (1.0 - warm_pick) + 0.74 * warm_pick)
-    emi_b = win * (1.00 * (1.0 - warm_pick) + 0.32 * warm_pick)
+    emi_r = win * (0.80 * (1.0 - warm_pick) + 1.00 * warm_pick)
+    emi_g = win * (0.92 * (1.0 - warm_pick) + 0.74 * warm_pick)
+    emi_b = win * (1.00 * (1.0 - warm_pick) + 0.30 * warm_pick)
 
     hull_paths = {
         "alb": os.path.join(TEX_DIR, "fd_hull_albedo.jpg"),
@@ -368,10 +467,10 @@ def generate_fondor_textures():
         "orm": os.path.join(TEX_DIR, "fd_hull_orm.jpg"),
         "emi": os.path.join(TEX_DIR, "fd_hull_emit.jpg"),
     }
-    save_jpg(hull_paths["alb"], np.stack([alb_r * 255, alb_g * 255, alb_b * 255], axis=-1).astype(np.uint8), 86)
-    save_jpg(hull_paths["nrm"], make_normal_from_height(ht, strength=8.0), 86)
-    save_jpg(hull_paths["orm"], np.stack([ao * 255, rough * 255, metal * 255], axis=-1).astype(np.uint8), 84)
-    save_jpg(hull_paths["emi"], np.stack([emi_r * 255, emi_g * 255, emi_b * 255], axis=-1).astype(np.uint8), 84)
+    save_jpg(hull_paths["alb"], np.stack([alb_r * 255, alb_g * 255, alb_b * 255], axis=-1).astype(np.uint8), 88)
+    save_jpg(hull_paths["nrm"], make_normal_from_height(ht, strength=9.5), 88)
+    save_jpg(hull_paths["orm"], np.stack([ao * 255, rough * 255, metal * 255], axis=-1).astype(np.uint8), 86)
+    save_jpg(hull_paths["emi"], np.stack([emi_r * 255, emi_g * 255, emi_b * 255], axis=-1).astype(np.uint8), 86)
 
     # Windowless armor deck (reuses exact same 2K maps -> zero extra GLB bytes!)
     armor_paths = {
@@ -380,82 +479,89 @@ def generate_fondor_textures():
         "orm": hull_paths["orm"],
     }
 
-    # 2. 1024x1024 Dark Structural Gunmetal + Industrial Floor Grating / Vents
+    # 2. 1024x1024 Dark Oiled Gunmetal Structure + Industrial Floor Grating / Vents
     M = 1024
     mu = (np.arange(M, dtype=np.float32) + 0.5) / M
     mv = (np.arange(M, dtype=np.float32) + 0.5) / M
     muu, mvv = np.meshgrid(mu, mv)
-    dg_x = np.floor(muu * 12.0).astype(np.int32)
-    dg_y = np.floor(mvv * 12.0).astype(np.int32)
-    dfx, dfy = (muu * 12.0) - dg_x, (mvv * 12.0) - dg_y
-    dh = _h2(dg_x, dg_y, 211)
-    # Grating bars across half of tiles
-    rib_u = ((muu * 96.0) % 1.0 < 0.34).astype(np.float32)
-    rib_v = ((mvv * 32.0) % 1.0 < 0.22).astype(np.float32)
+    dg_x, dg_y, dfx, dfy = _make_irregular_panel_grid(muu, mvv, rows=10, cols=10, seed=211)
+    dh = _h2(dg_x, dg_y, 217)
+    rib_u = ((muu * 88.0) % 1.0 < 0.32).astype(np.float32)
+    rib_v = ((mvv * 28.0) % 1.0 < 0.22).astype(np.float32)
     grate = np.clip(rib_u + rib_v, 0.0, 1.0)
-    dseam = ((dfx < 0.03) | (dfx > 0.97) | (dfy < 0.03) | (dfy > 0.97)).astype(np.float32)
+    dseam = ((dfx < 0.028) | (dfx > 0.972) | (dfy < 0.028) | (dfy > 0.972)).astype(np.float32)
     dgrime = fbm2(muu * 12.0, mvv * 12.0, octaves=4, s=223)
-    dluma = np.clip(0.18 + 0.075 * grate + 0.04 * dh - 0.05 * dseam - 0.03 * dgrime, 0.06, 0.38)
-    d_ht = np.clip(0.35 + 0.35 * grate + 0.08 * dh - 0.24 * dseam, 0.0, 1.0)
-    d_rgh = np.clip(0.40 + 0.14 * dgrime - 0.08 * grate + 0.18 * dseam, 0.24, 0.80)
-    d_met = np.clip(0.70 + 0.08 * grate - 0.16 * dgrime, 0.40, 0.88)
-    d_ao = np.clip(0.58 + 0.34 * grate - 0.22 * dseam, 0.28, 1.0)
+    dstreak = fbm2(muu * 24.0, mvv * 5.0, octaves=3, s=239)
+    dluma = np.clip(0.13 + 0.095 * grate + 0.055 * (dh - 0.5) - 0.05 * dseam - 0.045 * dgrime * dstreak, 0.04, 0.32)
+    d_ht = np.clip(0.32 + 0.38 * grate + 0.09 * dh - 0.28 * dseam, 0.0, 1.0)
+    d_rgh = np.clip(0.46 + 0.24 * dgrime * dstreak - 0.22 * grate + 0.20 * dseam, 0.20, 0.82)
+    d_met = np.clip(0.74 + 0.12 * grate - 0.26 * dgrime * dstreak - 0.16 * dseam, 0.34, 0.90)
+    d_ao = np.clip(0.48 + 0.44 * grate - 0.26 * dseam - 0.10 * dgrime, 0.22, 1.0)
     dark_paths = {
         "alb": os.path.join(TEX_DIR, "fd_dark_albedo.jpg"),
         "nrm": os.path.join(TEX_DIR, "fd_dark_normal.jpg"),
         "orm": os.path.join(TEX_DIR, "fd_dark_orm.jpg"),
     }
-    save_jpg(dark_paths["alb"], np.stack([dluma * 0.92 * 255, dluma * 0.97 * 255, dluma * 1.08 * 255], axis=-1).astype(np.uint8), 84)
-    save_jpg(dark_paths["nrm"], make_normal_from_height(d_ht, strength=7.5), 84)
-    save_jpg(dark_paths["orm"], np.stack([d_ao * 255, d_rgh * 255, d_met * 255], axis=-1).astype(np.uint8), 82)
+    save_jpg(dark_paths["alb"], np.stack([dluma * 0.90 * 255, dluma * 0.96 * 255, dluma * 1.08 * 255], axis=-1).astype(np.uint8), 86)
+    save_jpg(dark_paths["nrm"], make_normal_from_height(d_ht, strength=8.8), 86)
+    save_jpg(dark_paths["orm"], np.stack([d_ao * 255, d_rgh * 255, d_met * 255], axis=-1).astype(np.uint8), 84)
 
-    # 3. 1024x1024 Weathered Imperial Shipyard Crimson Clamp Steel (#8C2420!)
-    cgx, cgy = np.floor(muu * 8.0).astype(np.int32), np.floor(mvv * 8.0).astype(np.int32)
-    cfx, cfy = (muu * 8.0) - cgx, (mvv * 8.0) - cgy
-    ch1 = _h2(cgx, cgy, 307)
-    cseam = ((cfx < 0.022) | (cfx > 0.978) | (cfy < 0.022) | (cfy > 0.978)).astype(np.float32)
-    cedge = ((cfx < 0.055) | (cfx > 0.945) | (cfy < 0.055) | (cfy > 0.945)).astype(np.float32) * (1.0 - cseam)
+    # 3. 1024x1024 Weathered Battlefront II Rust-Red / Crimson Shipyard Armor Steel (#72201B)
+    cgx, cgy, cfx, cfy = _make_irregular_panel_grid(muu, mvv, rows=6, cols=6, seed=307)
+    ch1 = _h2(cgx, cgy, 311)
+    cseam = ((cfx < 0.020) | (cfx > 0.980) | (cfy < 0.020) | (cfy > 0.980)).astype(np.float32)
+    cedge = ((cfx < 0.056) | (cfx > 0.944) | (cfy < 0.056) | (cfy > 0.944)).astype(np.float32) * (1.0 - cseam)
     cwear_n = fbm2(muu * 18.0, mvv * 18.0, octaves=4, s=313)
-    cstreak = fbm2(muu * 32.0, mvv * 5.0, octaves=3, s=331)
-    # Metallic edge paint-chipping revealing steel beneath red shipyard primer!
-    chip = np.clip(((cwear_n + cedge * 0.38) - 0.68) * 3.8, 0.0, 1.0)
-    red_r = (0.52 + 0.08 * (ch1 - 0.5) - 0.14 * cseam - 0.09 * cstreak) * (1.0 - chip) + 0.34 * chip
-    red_g = (0.14 + 0.03 * (ch1 - 0.5) - 0.05 * cseam - 0.04 * cstreak) * (1.0 - chip) + 0.36 * chip
-    red_b = (0.12 + 0.03 * (ch1 - 0.5) - 0.04 * cseam - 0.03 * cstreak) * (1.0 - chip) + 0.40 * chip
-    c_rgh = np.clip(0.46 - 0.16 * chip + 0.14 * cstreak + 0.22 * cseam, 0.24, 0.84)
-    c_met = np.clip(0.42 + 0.44 * chip - 0.18 * cseam, 0.20, 0.90)
-    c_ht = np.clip(0.56 + 0.08 * ch1 - 0.30 * cseam - 0.12 * chip, 0.0, 1.0)
-    c_ao = np.clip(0.92 - 0.36 * cseam - 0.10 * cstreak, 0.42, 1.0)
+    cstreak = fbm2(muu * 30.0, mvv * 5.0, octaves=4, s=331)
+    csoot = np.clip((fbm2(muu * 10.0, mvv * 10.0, octaves=4, s=347) - 0.45) * 2.3, 0.0, 1.0)
+    # Metallic edge paint-chipping revealing dark steel beneath rust-red shipyard armor!
+    chip = np.clip(((cwear_n + cedge * 0.45) - 0.65) * 4.0, 0.0, 1.0)
+    red_r = (0.44 + 0.09 * (ch1 - 0.5) - 0.14 * cseam - 0.11 * cstreak - 0.09 * csoot) * (1.0 - chip) + 0.28 * chip
+    red_g = (0.115 + 0.028 * (ch1 - 0.5) - 0.04 * cseam - 0.04 * cstreak - 0.03 * csoot) * (1.0 - chip) + 0.30 * chip
+    red_b = (0.10 + 0.025 * (ch1 - 0.5) - 0.035 * cseam - 0.03 * cstreak - 0.03 * csoot) * (1.0 - chip) + 0.34 * chip
+    c_rgh = np.clip(0.54 - 0.30 * chip + 0.18 * cstreak + 0.16 * csoot + 0.22 * cseam, 0.20, 0.84)
+    c_met = np.clip(0.36 + 0.50 * chip - 0.18 * cseam - 0.12 * csoot, 0.18, 0.88)
+    c_ht = np.clip(0.56 + 0.10 * ch1 - 0.34 * cseam - 0.14 * chip, 0.0, 1.0)
+    c_ao = np.clip(0.92 - 0.40 * cseam - 0.14 * cstreak - 0.12 * csoot, 0.34, 1.0)
     crimson_paths = {
         "alb": os.path.join(TEX_DIR, "fd_crimson_albedo.jpg"),
         "nrm": os.path.join(TEX_DIR, "fd_crimson_normal.jpg"),
         "orm": os.path.join(TEX_DIR, "fd_crimson_orm.jpg"),
     }
-    save_jpg(crimson_paths["alb"], np.stack([np.clip(red_r * 255, 0, 255), np.clip(red_g * 255, 0, 255), np.clip(red_b * 255, 0, 255)], axis=-1).astype(np.uint8), 85)
-    save_jpg(crimson_paths["nrm"], make_normal_from_height(c_ht, strength=7.2), 84)
-    save_jpg(crimson_paths["orm"], np.stack([c_ao * 255, c_rgh * 255, c_met * 255], axis=-1).astype(np.uint8), 82)
+    save_jpg(crimson_paths["alb"], np.stack([np.clip(red_r * 255, 0, 255), np.clip(red_g * 255, 0, 255), np.clip(red_b * 255, 0, 255)], axis=-1).astype(np.uint8), 86)
+    save_jpg(crimson_paths["nrm"], make_normal_from_height(c_ht, strength=8.2), 86)
+    save_jpg(crimson_paths["orm"], np.stack([c_ao * 255, c_rgh * 255, c_met * 255], axis=-1).astype(np.uint8), 84)
 
-    # 4. 1024x1024 Rusty-Copper / Oxidized Bronze Industrial Tunnel Coolant Pipe PBR (#6E3E2A!)
+    # 4. 1024x1024 Rusty-Copper / Oxidized Bronze Industrial Tunnel Coolant Pipe PBR (#5C3220)
     p_band = ((mvv * 10.0) % 1.0)
     weld = ((p_band < 0.035) | (p_band > 0.965)).astype(np.float32)
     p_grime = fbm2(muu * 14.0, mvv * 14.0, octaves=4, s=401)
     p_rust = fbm2(muu * 26.0, mvv * 9.0, octaves=4, s=419)
-    p_brush = noise2(muu * 160.0, mvv * 24.0, s=433)
-    cop_r = np.clip(0.42 + 0.12 * p_rust - 0.11 * p_grime - 0.12 * weld + 0.03 * p_brush, 0.10, 0.65)
-    cop_g = np.clip(0.23 + 0.06 * p_rust - 0.07 * p_grime - 0.08 * weld + 0.02 * p_brush, 0.06, 0.42)
-    cop_b = np.clip(0.15 + 0.03 * p_rust - 0.05 * p_grime - 0.05 * weld + 0.01 * p_brush, 0.04, 0.30)
-    cop_rgh = np.clip(0.36 + 0.24 * p_grime + 0.14 * p_rust + 0.16 * weld, 0.24, 0.84)
-    cop_met = np.clip(0.76 - 0.28 * p_grime - 0.16 * weld, 0.34, 0.88)
-    cop_ht = np.clip(0.54 + 0.14 * weld - 0.16 * p_grime + 0.06 * p_rust, 0.0, 1.0)
-    cop_ao = np.clip(0.92 - 0.24 * weld - 0.14 * p_grime, 0.45, 1.0)
+    p_brush = noise2(muu * 180.0, mvv * 24.0, s=433)
+    cop_r = np.clip(0.36 + 0.12 * p_rust - 0.12 * p_grime - 0.13 * weld + 0.035 * p_brush, 0.07, 0.56)
+    cop_g = np.clip(0.19 + 0.055 * p_rust - 0.075 * p_grime - 0.08 * weld + 0.02 * p_brush, 0.04, 0.36)
+    cop_b = np.clip(0.12 + 0.03 * p_rust - 0.05 * p_grime - 0.05 * weld + 0.01 * p_brush, 0.03, 0.25)
+    cop_rgh = np.clip(0.32 + 0.32 * p_grime + 0.16 * p_rust + 0.18 * weld, 0.20, 0.84)
+    cop_met = np.clip(0.80 - 0.32 * p_grime - 0.18 * weld, 0.32, 0.90)
+    cop_ht = np.clip(0.54 + 0.16 * weld - 0.18 * p_grime + 0.06 * p_rust, 0.0, 1.0)
+    cop_ao = np.clip(0.92 - 0.28 * weld - 0.16 * p_grime, 0.38, 1.0)
     copper_paths = {
         "alb": os.path.join(TEX_DIR, "fd_copper_albedo.jpg"),
         "nrm": os.path.join(TEX_DIR, "fd_copper_normal.jpg"),
         "orm": os.path.join(TEX_DIR, "fd_copper_orm.jpg"),
     }
-    save_jpg(copper_paths["alb"], np.stack([cop_r * 255, cop_g * 255, cop_b * 255], axis=-1).astype(np.uint8), 85)
-    save_jpg(copper_paths["nrm"], make_normal_from_height(cop_ht, strength=6.8), 84)
-    save_jpg(copper_paths["orm"], np.stack([cop_ao * 255, cop_rgh * 255, cop_met * 255], axis=-1).astype(np.uint8), 82)
+    save_jpg(copper_paths["alb"], np.stack([cop_r * 255, cop_g * 255, cop_b * 255], axis=-1).astype(np.uint8), 86)
+    save_jpg(copper_paths["nrm"], make_normal_from_height(cop_ht, strength=7.8), 86)
+    save_jpg(copper_paths["orm"], np.stack([cop_ao * 255, cop_rgh * 255, cop_met * 255], axis=-1).astype(np.uint8), 84)
+
+    # Sync freshly baked textures directly into assets/env/fondor_drydock_fd_*.jpg
+    env_dir = os.path.dirname(OUT_GLB)
+    for grp in (hull_paths, dark_paths, crimson_paths, copper_paths):
+        for p_src in grp.values():
+            dst_name = "fondor_drydock_" + os.path.basename(p_src)
+            p_dst = os.path.join(env_dir, dst_name)
+            with open(p_src, "rb") as fs, open(p_dst, "wb") as fd:
+                fd.write(fs.read())
 
     print("Generated Battlefront II Fondor 2K PBR texture suite in %.2fs" % (time.time() - t0))
     return hull_paths, armor_paths, dark_paths, crimson_paths, copper_paths
@@ -534,18 +640,18 @@ def build_solid_mat(name, base_col, metal=0.82, rough=0.28, emit_col=None, emit_
 # ---------------------------------------------------------------------------
 # Hard-Surface BMesh Helpers (All >= 24 Segments on Curved Forms + Bevels!)
 # ---------------------------------------------------------------------------
-def add_box_uvs(bm, uv_layer, scale=0.012):
+def add_box_uvs(bm, uv_layer, scale=0.0080):
     for f in bm.faces:
         n = f.normal
         ax, ay, az = abs(n.x), abs(n.y), abs(n.z)
         for loop in f.loops:
             p = loop.vert.co
             if az >= ax and az >= ay:
-                loop[uv_layer].uv = (p.x * scale, p.y * scale)
+                loop[uv_layer].uv = (p.x * scale + 0.13, p.y * scale + 0.07)
             elif ax >= ay and ax >= az:
-                loop[uv_layer].uv = (p.y * scale, p.z * scale)
+                loop[uv_layer].uv = (p.y * scale + 0.31, p.z * scale + 0.19)
             else:
-                loop[uv_layer].uv = (p.x * scale, p.z * scale)
+                loop[uv_layer].uv = (p.x * scale + 0.47, p.z * scale + 0.29)
 
 
 def bm_chamfer_box(bm, mat4, sx, sy, sz, bevel=0.0, mat_idx=0):
@@ -1194,6 +1300,19 @@ def build_hero_pier_arm(bm, is_hero_tunnel=True, ang_rad=0.0):
             bm_strut(bm, (sx * 37.5, yp, 6.5), (sx * 26.8, yp, 21.0), 3.6, 2.0, mat_idx=5, xform=rot_m)
             bm_strut(bm, (sx * 37.5, yp, -4.5), (sx * 26.8, yp, -17.8), 3.6, 2.0, mat_idx=5, xform=rot_m)
             bm_chamfer_box(bm, rot_m @ Matrix.Translation((sx * 38.0, yp, 1.0)), 3.6, 10.0, 13.0, bevel=0.0, mat_idx=5)
+    # Battlefront II exterior pier prow armor relief: dark recessed cheek bays & weathered rust-red armor trim!
+    # Strictly positioned outside tunnel bore (|X| >= 44m or Z >= +30m / Z <= -24m)!
+    bm_chamfer_box(bm, rot_m @ Matrix.Translation((0.0, y_tip - 0.8, 35.5)), 128.0, 3.2, 11.0, bevel=1.0, mat_idx=2)
+    bm_chamfer_box(bm, rot_m @ Matrix.Translation((0.0, y_tip - 1.2, 43.2)), 112.0, 2.6, 4.4, bevel=0.6, mat_idx=3)
+    bm_chamfer_box(bm, rot_m @ Matrix.Translation((0.0, y_tip - 0.8, -32.0)), 120.0, 3.2, 9.0, bevel=1.0, mat_idx=2)
+    for sx in (-1.0, 1.0):
+        # Recessed dark armor casing & weathered rust-red trim framing the outer prow cheeks
+        bm_chamfer_box(bm, rot_m @ Matrix.Translation((sx * 64.0, y_tip - 0.8, 3.0)), 32.0, 3.4, 34.0, bevel=1.2, mat_idx=2)
+        bm_chamfer_box(bm, rot_m @ Matrix.Translation((sx * 64.0, y_tip - 1.4, 18.0)), 30.0, 2.6, 4.2, bevel=0.6, mat_idx=3)
+        bm_chamfer_box(bm, rot_m @ Matrix.Translation((sx * 64.0, y_tip - 1.4, -14.0)), 30.0, 2.6, 4.2, bevel=0.6, mat_idx=3)
+        # Longitudinal weathered rust-red shipyard stripe along upper outer pier flank shoulder
+        bm_chamfer_box(bm, rot_m @ Matrix.Translation((sx * 82.8, y_mid, 30.5)), 3.2, y_len - 48.0, 4.8, bevel=0.7, mat_idx=3)
+        bm_chamfer_box(bm, rot_m @ Matrix.Translation((sx * 82.8, y_mid, -26.5)), 3.2, y_len - 48.0, 4.0, bevel=0.6, mat_idx=2)
 
     # 5b. 26 Octagonal Sloped Heavy Rib Frames + DIAGONAL WHITE-CYAN LED LIGHT-BAR STRIPS!
     #     (Exact visual signature of uploaded_media_0, 1, 2!)
@@ -1557,7 +1676,7 @@ def build_fondor_drydock(mats):
     assert len(win_intr) == 0, "Found %d vertices blocking panoramic ISD windows!" % len(win_intr)
 
     # Generate clean triplanar box UVs, triangulate, recalculate outward normals
-    add_box_uvs(bm, uv_layer, scale=0.012)
+    add_box_uvs(bm, uv_layer, scale=0.0080)
     bmesh.ops.triangulate(bm, faces=bm.faces)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
 
@@ -1607,14 +1726,14 @@ def main():
     hull_p, armor_p, dark_p, crimson_p, copper_p = generate_fondor_textures()
 
     mats = [
-        build_pbr_mat("Mat_FD_DurasteelHull", hull_p, emit_strength=2.2, normal_strength=1.15),
-        build_pbr_mat("Mat_FD_ArmorDeck", armor_p, emit_strength=0.0, normal_strength=1.15),
-        build_pbr_mat("Mat_FD_DarkStructure", dark_p, emit_strength=0.0, normal_strength=1.20),
-        build_pbr_mat("Mat_FD_CrimsonClamp", crimson_p, emit_strength=0.0, normal_strength=1.15),
-        build_pbr_mat("Mat_FD_CopperPipe", copper_p, emit_strength=0.0, normal_strength=1.15),
+        build_pbr_mat("Mat_FD_DurasteelHull", hull_p, emit_strength=2.5, normal_strength=1.35),
+        build_pbr_mat("Mat_FD_ArmorDeck", armor_p, emit_strength=0.0, normal_strength=1.35),
+        build_pbr_mat("Mat_FD_DarkStructure", dark_p, emit_strength=0.0, normal_strength=1.35),
+        build_pbr_mat("Mat_FD_CrimsonClamp", crimson_p, emit_strength=0.0, normal_strength=1.30),
+        build_pbr_mat("Mat_FD_CopperPipe", copper_p, emit_strength=0.0, normal_strength=1.25),
         build_solid_mat("Mat_FD_TunnelLED", (0.86, 0.96, 1.0), metal=0.1, rough=0.15, emit_col=(0.82, 0.95, 1.0), emit_strength=4.8),
         build_solid_mat("Mat_FD_HangarGlow", (0.58, 0.88, 1.0), metal=0.1, rough=0.18, emit_col=(0.48, 0.86, 1.0), emit_strength=3.8),
-        build_solid_mat("Mat_FD_WarmWindow", (1.0, 0.78, 0.42), metal=0.1, rough=0.22, emit_col=(1.0, 0.72, 0.30), emit_strength=3.6),
+        build_solid_mat("Mat_FD_WarmWindow", (1.0, 0.78, 0.42), metal=0.1, rough=0.22, emit_col=(1.0, 0.72, 0.30), emit_strength=3.8),
         build_solid_mat("Mat_FD_StatusRed", (1.0, 0.24, 0.16), metal=0.1, rough=0.20, emit_col=(1.0, 0.20, 0.14), emit_strength=4.4),
         build_solid_mat("Mat_FD_ReactorCyan", (0.34, 0.88, 1.0), metal=0.1, rough=0.15, emit_col=(0.24, 0.84, 1.0), emit_strength=6.2),
     ]

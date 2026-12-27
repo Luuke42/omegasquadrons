@@ -1,6 +1,8 @@
 extends Node3D
 
 const _HudIcons := preload("res://scripts/ui/sw_hud_icons.gd")
+const _BF2CompositorFX := preload("res://scripts/vfx/bf2_compositor_fx.gd")
+const _BF2DecalKit := preload("res://scripts/vfx/bf2_decal_kit.gd")
 
 # Omega Squadrons (v0.16.0) - Photorealistic 3D Orbital Hangar Menu, Chronological Battle Selector,
 # 16 Flight Missions, 3D Ship Switcher, Native OpenXR 6DOF VR Mode & 18-Planet Galaxy Explorer Overlay.
@@ -118,6 +120,8 @@ var _hangar_wings_btn: Button = null
 var _mobile_ctrl_btn: Button = null
 var _mobile_gfx_btn: Button = null
 var _mobile_ui_btn: Button = null
+var _pc_gfx_btn: Button = null
+var _bf2_comp_fx: CompositorEffect = null
 var _hangar_cockpit_preview: bool = false
 var _hangar_cockpit_node: Node3D = null
 var _hangar_cockpit_btn: Button = null
@@ -379,6 +383,14 @@ func _on_mobile_settings_changed() -> void:
 		_mobile_ui_btn.text = "UI: " + SquadronState.get_mobile_ui_scale_label()
 	CinemaFX.apply_mobile_graphics(_world_env, _key_sun, get_viewport())
 
+func _apply_menu_pc_graphics() -> void:
+	if _world_env == null or _key_sun == null:
+		return
+	CinemaFX.apply_pc_graphics(_world_env, _key_sun, get_viewport())
+	_bf2_comp_fx = _BF2CompositorFX.apply_to_world_env(_world_env, get_viewport(), SquadronState.pc_gfx_quality, VRManager.is_vr_or_preview(), SquadronState.is_mobile_mode())
+	if _pc_gfx_btn != null and is_instance_valid(_pc_gfx_btn):
+		_pc_gfx_btn.text = "PC GRAPHICS: " + SquadronState.get_pc_gfx_label()
+
 func _on_vr_state_changed(active: bool, _preview_mode: bool) -> void:
 	if active:
 		_setup_hangar_vr()
@@ -437,6 +449,7 @@ func _teardown_hangar_vr() -> void:
 	if _cam != null:
 		_cam.current = true
 	CinemaFX.apply_theater(_world_env, _key_sun, _fill, "hangar")
+	_apply_menu_pc_graphics()
 	CinemaFX.apply_mobile_graphics(_world_env, _key_sun, get_viewport())
 
 func open_tab(tab_id: String) -> void:
@@ -551,6 +564,7 @@ func _build_hangar_stage() -> void:
 	_fill = DirectionalLight3D.new()
 	add_child(_fill)
 	CinemaFX.apply_theater(_world_env, _key_sun, _fill, "hangar")
+	_apply_menu_pc_graphics()
 	CinemaFX.apply_mobile_graphics(_world_env, _key_sun, get_viewport())
 
 	# Showcase Starfighter P1 pivot centered on standardized deck pad (1.8, 0, 3.5)
@@ -631,6 +645,7 @@ func _rebuild_hangar_environment(kind: String) -> void:
 	_hangar_parked_nodes.clear()
 	if _world_env != null and _key_sun != null and _fill != null:
 		CinemaFX.apply_theater(_world_env, _key_sun, _fill, "hangar_" + kind)
+		_apply_menu_pc_graphics()
 		CinemaFX.apply_mobile_graphics(_world_env, _key_sun, get_viewport())
 	if _hangar_stage_root != null and is_instance_valid(_hangar_stage_root):
 		_hangar_stage_root.queue_free()
@@ -901,6 +916,15 @@ void fragment() {
 		for bg_it in bg_items:
 			_spawn_hangar_bg_item(bg_it)
 	_sync_contact_shadows()
+	_BF2DecalKit.dress_landmark_decals("hangar_" + kind, _hangar_stage_root)
+	if not is_mob_os and not is_mob_gfx:
+		CinemaFX.attach_bf2_interior_lighting(_hangar_stage_root, Vector3(0.0, 9.5, -4.0), Vector3(64.0, 24.0, 72.0), {
+			"ambient_col": Color(0.11, 0.14, 0.20) if kind == "imperial" else (Color(0.14, 0.12, 0.10) if kind == "rebel" else Color(0.10, 0.14, 0.19)),
+			"ambient_energy": 0.48,
+			"fog_density": 0.0038,
+			"fog_albedo": Color(0.56, 0.68, 0.84) if kind != "rebel" else Color(0.76, 0.68, 0.56),
+			"fog_edge_fade": 0.32,
+		})
 
 func _spawn_hangar_bg_item(item: Dictionary) -> void:
 	if _hangar_stage_root == null or not is_instance_valid(_hangar_stage_root):
@@ -4041,6 +4065,20 @@ func _rebuild_options_columns() -> void:
 		_sync_display_btn()
 		_options_gfx_col.add_child(_display_btn)
 
+		_pc_gfx_btn = Button.new()
+		_pc_gfx_btn.name = "OptionsPcGfxQualityBtn"
+		_pc_gfx_btn.text = "PC GRAPHICS: " + SquadronState.get_pc_gfx_label()
+		_pc_gfx_btn.custom_minimum_size = Vector2(0, 36)
+		_pc_gfx_btn.add_theme_font_size_override("font_size", 11)
+		_pc_gfx_btn.focus_mode = Control.FOCUS_ALL
+		SwUiTheme.style_button(_pc_gfx_btn, false, false)
+		_pc_gfx_btn.pressed.connect(func():
+			FlightAudio.play_sfx("ui_click", -10.0)
+			SquadronState.cycle_pc_gfx_quality()
+			_apply_menu_pc_graphics()
+		)
+		_options_gfx_col.add_child(_pc_gfx_btn)
+
 	var gfx_row := HBoxContainer.new()
 	gfx_row.add_theme_constant_override("separation", 8)
 	_options_gfx_col.add_child(gfx_row)
@@ -5930,6 +5968,9 @@ func _select_battle_index(idx: int) -> void:
 
 func _process(raw_delta: float) -> void:
 	var delta: float = minf(raw_delta, 0.05)
+	if _bf2_comp_fx != null and _bf2_comp_fx.has_method("update_frame_params") and _cam != null and is_instance_valid(_cam):
+		var sun_m: Vector3 = _key_sun.global_transform.basis.z.normalized() if (_key_sun != null and is_instance_valid(_key_sun)) else Vector3(0.3, 0.7, 0.6).normalized()
+		_bf2_comp_fx.call("update_frame_params", sun_m, _cam, 0.0, Vector2.ZERO, false)
 	if _boot_fade_waiting:
 		_boot_fade_frames += 1
 		var is_mob_bf: bool = OS.has_feature("android") or OS.has_feature("ios")
