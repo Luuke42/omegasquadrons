@@ -5098,14 +5098,16 @@ func apply_theater(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fil
 				env.volumetric_fog_length = 80.0
 				env.volumetric_fog_sky_affect = 0.08
 			elif _is_space_vol_landmark(theater):
-				# Ultra-low vacuum base density so outer space stays 100% clear while local FogVolumes shine!
+				# Exact zero global density keeps outer space 100% pitch-black crisp while
+				# sky_affect = 1.0 lets local interior FogVolumes haze over open tunnel exits
+				# and side viewports seamlessly (zero hard black skybox hexagon cutout!).
 				env.volumetric_fog_enabled = true
-				env.volumetric_fog_density = 0.00004
-				env.volumetric_fog_albedo = space_haze.lerp(Color(0.56, 0.72, 0.88), 0.45)
+				env.volumetric_fog_density = 0.0
+				env.volumetric_fog_albedo = space_haze.lerp(Color(0.50, 0.66, 0.84), 0.45)
 				env.volumetric_fog_anisotropy = 0.72
 				env.volumetric_fog_length = 950.0
 				env.volumetric_fog_detail_spread = 2.0
-				env.volumetric_fog_sky_affect = 0.0
+				env.volumetric_fog_sky_affect = 1.0
 				env.volumetric_fog_ambient_inject = 0.0
 			else:
 				env.volumetric_fog_enabled = false

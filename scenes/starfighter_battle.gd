@@ -10283,7 +10283,7 @@ func _apply_geonosis_core_pose(dt: float = 0.0) -> void:
 					var m_ap: Vector3 = apd["muzzle"] as Vector3
 					var aim_ap: Vector3 = pos + Vector3(randf_range(-110.0, 110.0), randf_range(-115.0, -45.0), randf_range(-90.0, 90.0))
 					var dir_ap: Vector3 = (aim_ap - m_ap).normalized()
-					_vfx.spawn_bolt(m_ap, dir_ap, 780.0, Color(0.24, 0.84, 1.0), "alliance", 14.0, false, 1.35, 0.85)
+					_vfx.fire_bolt(m_ap, dir_ap, 780.0, Color(0.24, 0.84, 1.0), 1.35, 0.85, "alliance", 14.0, false)
 			else:
 				apd["cd"] = acd
 

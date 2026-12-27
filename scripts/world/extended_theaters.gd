@@ -2032,10 +2032,10 @@ func _build_fondor(
 		"probe_intensity": 0.78,
 		"blend_distance": 12.0,
 		"max_distance": 450.0,
-		"fog_density": 0.0115,
-		"fog_albedo": Color(0.56, 0.72, 0.90),
-		"fog_emission": Color(0.008, 0.014, 0.022),
-		"fog_edge_fade": 0.14,
+		"fog_density": 0.0052,
+		"fog_albedo": Color(0.46, 0.62, 0.80),
+		"fog_emission": Color(0.004, 0.007, 0.012),
+		"fog_edge_fade": 0.28,
 		"godrays": [
 			{
 				"name": "FondorViewportGodray0",
