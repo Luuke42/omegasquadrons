@@ -218,11 +218,21 @@ vec4 sample_globe(vec3 d, sampler2D tex, vec3 center_dir, vec3 up_hint, float ro
 	float u_x = dot(perp_n, pr) * r;
 	float u_y = dot(perp_n, pu) * r;
 	vec2 p_uv = vec2(0.5, 0.5) + vec2(u_x, -u_y) * 0.485;
-	vec3 tcol = texture(tex, clamp(p_uv, vec2(0.002), vec2(0.998))).rgb;
+	vec4 tsamp = texture(tex, clamp(p_uv, vec2(0.002), vec2(0.998)));
+	float corner_a = texture(tex, vec2(0.01, 0.01)).a;
+	float is_rgba_cutout = step(corner_a, 0.5);
+	float alpha_mask = smoothstep(0.45, 0.92, tsamp.a);
+	float rim_trim = mix(1.0, 1.0 - smoothstep(disc_r - 0.008, disc_r + 0.006, r), is_rgba_cutout);
+	vec3 tcol = mix(tsamp.rgb, tsamp.rgb * tsamp.a * rim_trim, is_rgba_cutout);
 	float luma = dot(tcol, vec3(0.299, 0.587, 0.114));
 
 	float solid_mask = 1.0 - smoothstep(disc_r - 0.025, disc_r + 0.025, r);
-	float halo_mask = smoothstep(0.014, 0.088, luma) * (1.0 - smoothstep(0.90, 1.02, r));
+	if (is_rgba_cutout > 0.5) {
+		// RGBA cutout globes (e.g. narkina_5_globe.png): alpha silhouette + cutout fringe trim
+		// guarantees 100% star occlusion across pitch-black night crescents with zero outer bright outline.
+		solid_mask = alpha_mask * rim_trim;
+	}
+	float halo_mask = smoothstep(0.014, 0.088, luma) * (1.0 - smoothstep(0.90, 1.02, r)) * mix(1.0, alpha_mask * rim_trim, is_rgba_cutout);
 
 	// Spherical normal reconstruction on visible hemisphere
 	float disc_safe = max(0.08, disc_r);
@@ -262,12 +272,13 @@ vec4 sample_globe(vec3 d, sampler2D tex, vec3 center_dir, vec3 up_hint, float ro
 	// Keep real high-res ecumenopolis city web intact (no blocky procedural squares)
 	float limb_in = pow(max(0.0, 1.0 - z_c), 5.2) * solid_mask;
 	float limb_out = (1.0 - solid_mask) * exp(-pow(max(r - disc_r, 0.0) / 0.042, 2.0)) * (1.0 - smoothstep(disc_r, disc_r + 0.11, r));
-	float sunset = exp(-pow((ndl - 0.02) / 0.18, 2.0)) * solid_mask;
+	float sunset = exp(-pow((ndl - 0.02) / 0.18, 2.0)) * solid_mask * smoothstep(0.008, 0.08, luma);
 	float atmo_lit = 0.06 + 0.84 * smoothstep(-0.16, 0.65, ndl);
 	col += (atmo_c * (limb_in * 0.34 + limb_out * 0.90) * atmo_lit + vec3(1.0, 0.42, 0.16) * sunset * limb_in * 0.24) * limb_g;
 
 	float exo_cov = limb_out * clamp(limb_g, 0.0, 1.2) * 0.55;
-	float cov = clamp(max(max(solid_mask, halo_mask), exo_cov), 0.0, 1.0) * (1.0 - smoothstep(0.98, 1.12, r));
+	float outer_fade = 1.0 - smoothstep(max(0.98, disc_r + 0.025), 1.12, r);
+	float cov = clamp(max(max(solid_mask, halo_mask), exo_cov), 0.0, 1.0) * outer_fade;
 
 	// Optional Scarif Rogue One planetary energy shield (delicate cyan-turquoise sheen + ultra-fine hex lattice)
 	if (shield_s > 0.01 && r < disc_r * 1.035) {
@@ -4434,54 +4445,54 @@ func _build_profile(theater: String) -> Dictionary:
 			d["orb_rim_rot"] = Vector3(-12.0, -88.0, 0.0)
 		"narkina_5":
 			d["tex"] = "res://assets/planets/narkina_5_globe.png"
-			d["disc_r"] = 0.84
+			d["disc_r"] = 0.962
 			d["planet_dir"] = Vector3(0.08, -0.34, -0.94).normalized()
 			d["planet_ang_rad"] = 0.66
-			d["planet_atmo_col"] = Color(0.64, 0.72, 0.82)
-			d["ibl_planet_bounce"] = Color(0.56, 0.62, 0.70)
-			d["ibl_under_col"] = Color(0.32, 0.38, 0.46)
+			d["planet_atmo_col"] = Color(0.36, 0.68, 0.98)
+			d["ibl_planet_bounce"] = Color(0.40, 0.62, 0.88)
+			d["ibl_under_col"] = Color(0.18, 0.34, 0.54)
 			d["ibl_intensity"] = 0.72
 			d["orbital_start"] = false
-			d["zenith_col"] = Color(0.40, 0.44, 0.50)
-			d["mid_col"] = Color(0.60, 0.64, 0.70)
-			d["horizon_col"] = Color(0.76, 0.79, 0.83)
-			d["ground_col"] = Color(0.24, 0.30, 0.37)
-			d["cloud_lit_col"] = Color(0.86, 0.88, 0.91)
-			d["cloud_shd_col"] = Color(0.44, 0.48, 0.54)
+			d["zenith_col"] = Color(0.07, 0.29, 0.72)
+			d["mid_col"] = Color(0.22, 0.50, 0.86)
+			d["horizon_col"] = Color(0.60, 0.78, 0.94)
+			d["ground_col"] = Color(0.14, 0.26, 0.42)
+			d["cloud_lit_col"] = Color(0.99, 0.99, 1.00)
+			d["cloud_shd_col"] = Color(0.32, 0.46, 0.66)
 			d["sun_dir"] = Vector3(-0.36, 0.32, -0.88).normalized()
-			d["sun_col"] = Color(0.94, 0.96, 1.0)
-			d["sun_size"] = 0.036
-			d["sun_gain"] = 0.42
-			d["cloud_cover"] = 0.82
-			d["cloud_scale"] = 2.0
-			d["cloud_sharpness"] = 0.24
+			d["sun_col"] = Color(1.0, 0.97, 0.92)
+			d["sun_size"] = 0.020
+			d["sun_gain"] = 1.75
+			d["cloud_cover"] = 0.48
+			d["cloud_scale"] = 2.1
+			d["cloud_sharpness"] = 0.46
 			d["mie_strength"] = 0.34
-			d["sky_gain"] = 0.96
-			d["surf_amb"] = 0.34
+			d["sky_gain"] = 1.00
+			d["surf_amb"] = 0.28
 			d["surf_exp"] = 0.96
 			d["grade_bright"] = 1.00
-			d["grade_contrast"] = 1.12
-			d["grade_sat"] = 0.88
+			d["grade_contrast"] = 1.13
+			d["grade_sat"] = 1.06
 			d["glow_hdr_threshold"] = 1.44
 			d["glow_intensity"] = 0.44
-			d["fog_col"] = Color(0.54, 0.60, 0.67)
-			d["fog_density"] = 0.00022
-			d["fog_begin"] = 380.0
-			d["fog_end"] = 6600.0
-			d["fog_depth_max"] = 0.86
-			d["fog_aerial"] = 0.42
+			d["fog_col"] = Color(0.54, 0.72, 0.89)
+			d["fog_density"] = 0.00015
+			d["fog_begin"] = 440.0
+			d["fog_end"] = 7400.0
+			d["fog_depth_max"] = 0.74
+			d["fog_aerial"] = 0.35
 			d["fog_sun_scatter"] = 0.14
-			d["fog_energy"] = 0.90
+			d["fog_energy"] = 0.88
 			d["fog_height"] = -118.0
-			d["fog_height_density"] = 0.00062
-			d["fog_sky_affect"] = 0.10
-			d["vol_fog_density"] = 0.00010
-			d["vol_fog_albedo"] = Color(0.62, 0.68, 0.75)
-			d["surf_sun_col"] = Color(0.92, 0.95, 1.0)
-			d["surf_sun_e"] = 2.15
+			d["fog_height_density"] = 0.00050
+			d["fog_sky_affect"] = 0.07
+			d["vol_fog_density"] = 0.00006
+			d["vol_fog_albedo"] = Color(0.58, 0.76, 0.92)
+			d["surf_sun_col"] = Color(0.99, 0.97, 0.94)
+			d["surf_sun_e"] = 2.75
 			d["surf_sun_rot"] = Vector3(-28.0, -34.0, 0.0)
-			d["surf_fill_col"] = Color(0.56, 0.64, 0.74)
-			d["surf_fill_e"] = 0.78
+			d["surf_fill_col"] = Color(0.32, 0.56, 0.88)
+			d["surf_fill_e"] = 0.66
 			d["surf_fill_rot"] = Vector3(32.0, 146.0, 0.0)
 			d["orb_amb"] = 0.036
 			d["orb_exp"] = 0.94
@@ -5507,12 +5518,12 @@ func build_skybox_battle(theater_id: String, era: String, _sun_d: Vector3, haze_
 			max_f = 0.54
 			mie_g = 0.16
 		"narkina_5":
-			haze_low = Color(0.72, 0.76, 0.81)
-			haze_high = Color(0.54, 0.60, 0.68)
-			atmo_d = 0.00018
-			min_f = 0.30
-			max_f = 0.62
-			mie_g = 0.14
+			haze_low = Color(0.68, 0.82, 0.94)
+			haze_high = Color(0.34, 0.58, 0.86)
+			atmo_d = 0.00015
+			min_f = 0.24
+			max_f = 0.56
+			mie_g = 0.18
 		"geonosis":
 			haze_low = Color(0.92, 0.66, 0.42)
 			haze_high = Color(0.76, 0.54, 0.38)

@@ -556,6 +556,8 @@ var _starlines_mat: ShaderMaterial = null
 var _vortex_light: OmniLight3D = null
 var _hull_key_light: DirectionalLight3D = null
 var _hull_rim_light: DirectionalLight3D = null
+var _hs_sweep_lights: Array[Dictionary] = []
+var _preview_tunnel_t: float = 1.35
 var _player_ship: Node3D = null
 var _selected_ship_id: String = "xwing"
 var _player_ext: float = 12.5
@@ -607,6 +609,10 @@ var _preview_mode: bool = false
 var _preview_phase: String = ""
 var _pending_preview_phase: String = ""
 var _rng := RandomNumberGenerator.new()
+
+static func _smootherstep(u: float) -> float:
+	var c: float = clampf(u, 0.0, 1.0)
+	return c * c * c * (c * (c * 6.0 - 15.0) + 10.0)
 
 func _ready() -> void:
 	_rng.randomize()
@@ -691,6 +697,11 @@ func set_preview_state(phase: String) -> void:
 		return
 	_apply_preview_state(phase)
 
+func set_preview_tunnel_time(t_sec: float) -> void:
+	_preview_tunnel_t = maxf(0.0, t_sec)
+	if is_node_ready() and _preview_mode and _preview_phase != "loading" and _preview_phase != "starlines":
+		_apply_preview_state("tunnel")
+
 func _set_tunnel_visibility(show_tunnel: bool, show_backdrop: bool, show_starlines: bool) -> void:
 	for tn in _tunnel_nodes:
 		if tn != null and is_instance_valid(tn):
@@ -710,14 +721,86 @@ func _set_stage_visuals_loading() -> void:
 	_starlines_mat.set_shader_parameter("intensity", 0.0)
 	if _vortex_light != null:
 		_vortex_light.light_energy = 0.0
+	for sl in _hs_sweep_lights:
+		var ln: OmniLight3D = sl.get("node", null) as OmniLight3D
+		if ln != null and is_instance_valid(ln):
+			ln.light_energy = 0.0
 	if _hull_key_light != null:
 		_hull_key_light.light_color = Color(1.0, 0.94, 0.86)
 		_hull_key_light.light_energy = 2.35
+		_hull_key_light.rotation_degrees = Vector3(-28.0, -24.0, 0.0)
 	if _hull_rim_light != null:
 		_hull_rim_light.light_color = Color(0.40, 0.70, 1.0)
 		_hull_rim_light.light_energy = 0.72
+		_hull_rim_light.rotation_degrees = Vector3(14.0, 152.0, 0.0)
 	if _camera != null:
 		_camera.fov = 64.0
+
+func _update_dynamic_hyperspace_lights(t: float, tunnel_weight: float, exit_boost: float = 0.0) -> void:
+	var w: float = clampf(tunnel_weight, 0.0, 1.0)
+	var eb: float = clampf(exit_boost, 0.0, 1.0)
+	var sc: float = maxf(1.0, _player_ext / 12.5)
+
+	# Layered organic multi-frequency harmonic plasma flux (smooth wave swells, zero harsh strobe)
+	var flux_a: float = 0.5 + 0.5 * sin(t * 2.75)
+	var flux_b: float = 0.5 + 0.5 * sin(t * 4.55 + 1.38)
+	var flux_c: float = 0.5 + 0.5 * cos(t * 6.85 + 0.62)
+	var wave_hi: float = flux_a * 0.50 + flux_b * 0.34 + flux_c * 0.16
+	var wave_alt: float = (1.0 - flux_a) * 0.48 + flux_b * 0.34 + (1.0 - flux_c) * 0.18
+
+	if _hull_key_light != null:
+		var hs_key_col: Color = Color(0.24, 0.60, 1.0).lerp(Color(0.86, 0.96, 1.0), wave_hi)
+		hs_key_col = hs_key_col.lerp(FLASH_HANDOFF_COLOR, eb)
+		var hs_key_e: float = lerpf(0.48, 1.36, wave_hi) + eb * 0.95
+		_hull_key_light.light_color = Color(1.0, 0.94, 0.86).lerp(hs_key_col, w)
+		_hull_key_light.light_energy = lerpf(2.35, hs_key_e, w)
+		var key_yaw: float = -24.0 + (sin(t * 1.55) * 38.0 + cos(t * 2.55) * 14.0) * w
+		var key_pitch: float = -28.0 + sin(t * 1.25 + 0.7) * 16.0 * w
+		_hull_key_light.rotation_degrees = Vector3(key_pitch, key_yaw, 0.0)
+
+	if _hull_rim_light != null:
+		var hs_rim_col: Color = Color(0.10, 0.38, 1.0).lerp(Color(0.46, 0.90, 1.0), wave_alt)
+		hs_rim_col = hs_rim_col.lerp(FLASH_HANDOFF_COLOR, eb * 0.75)
+		var hs_rim_e: float = lerpf(0.38, 1.48, wave_alt) + eb * 0.75
+		_hull_rim_light.light_color = Color(0.40, 0.70, 1.0).lerp(hs_rim_col, w)
+		_hull_rim_light.light_energy = lerpf(0.72, hs_rim_e, w)
+		var rim_yaw: float = 152.0 + cos(t * 1.85 + 1.1) * 36.0 * w
+		_hull_rim_light.rotation_degrees = Vector3(14.0 + sin(t * 1.35) * 12.0 * w, rim_yaw, 0.0)
+
+	if _vortex_light != null:
+		var vor_col: Color = Color(0.32, 0.74, 1.0).lerp(Color(0.92, 0.98, 1.0), wave_hi * 0.78)
+		_vortex_light.light_color = vor_col.lerp(FLASH_HANDOFF_COLOR, eb)
+		_vortex_light.light_energy = (lerpf(1.20, 3.45, wave_hi) + eb * 1.95) * w
+		_vortex_light.position = Vector3(
+			sin(t * 1.75) * 6.5 * sc,
+			(5.5 + cos(t * 1.35) * 3.8) * sc,
+			(-32.0 + sin(t * 2.75) * 10.0) * sc
+		)
+
+	# Traveling hyperspace streak OmniLight3D pulses racing front-to-back (-Z -> +Z) past the squadron!
+	for sl in _hs_sweep_lights:
+		var ln: OmniLight3D = sl.get("node", null) as OmniLight3D
+		if ln == null or not is_instance_valid(ln):
+			continue
+		if w <= 0.001:
+			ln.light_energy = 0.0
+			continue
+		var spd: float = float(sl["speed"])
+		var ph: float = float(sl["phase"])
+		var u: float = fposmod(t * spd + ph, 1.0)
+		var z_pos: float = lerpf(-58.0, 44.0, u) * sc
+		var x_pos: float = (float(sl["x"]) + sin(u * TAU + ph * 6.283) * 2.8) * sc
+		var y_pos: float = (float(sl["y"]) + cos(u * TAU + ph * 6.283) * 2.0) * sc
+		ln.position = Vector3(x_pos, y_pos, z_pos)
+		ln.omni_range = float(sl["range"]) * sc
+		# Smooth bell envelope so wrap-around at tunnel ends is completely seamless, peaking crisply past the hull
+		var env: float = pow(maxf(0.0, sin(u * PI)), 0.70)
+		var hot_pass: float = exp(-pow((u - 0.56) / 0.20, 2.0))
+		var col_far: Color = sl["col_far"] as Color
+		var col_near: Color = sl["col_near"] as Color
+		var c_eff: Color = col_far.lerp(col_near, clampf(0.18 + hot_pass * 0.82, 0.0, 1.0))
+		ln.light_color = c_eff.lerp(FLASH_HANDOFF_COLOR, eb * 0.65)
+		ln.light_energy = float(sl["peak_e"]) * env * (0.68 + 0.62 * hot_pass + eb * 0.55) * w
 
 func _apply_preview_state(phase: String) -> void:
 	_preview_mode = true
@@ -753,28 +836,22 @@ func _apply_preview_state(phase: String) -> void:
 		_place_wingmen_at(1.8)
 	else:
 		_set_tunnel_visibility(true, false, false)
+		var pt: float = _preview_tunnel_t
 		_tunnel_outer_mat.set_shader_parameter("intensity", 1.0)
-		_tunnel_outer_mat.set_shader_parameter("time_override", 1.35)
+		_tunnel_outer_mat.set_shader_parameter("time_override", pt)
 		_tunnel_cyl_mat.set_shader_parameter("intensity", 0.36)
-		_tunnel_cyl_mat.set_shader_parameter("time_override", 1.35)
+		_tunnel_cyl_mat.set_shader_parameter("time_override", pt)
 		_tunnel_inner_mat.set_shader_parameter("intensity", 0.42)
-		_tunnel_inner_mat.set_shader_parameter("time_override", 1.35)
+		_tunnel_inner_mat.set_shader_parameter("time_override", pt)
 		_vortex_core_mat.set_shader_parameter("intensity", 0.92)
-		_vortex_core_mat.set_shader_parameter("time_override", 1.35)
+		_vortex_core_mat.set_shader_parameter("time_override", pt)
 		_star_backdrop_mat.set_shader_parameter("alpha_val", 0.0)
 		_starlines_mat.set_shader_parameter("intensity", 0.0)
-		if _vortex_light != null:
-			_vortex_light.light_energy = 1.85
-			_vortex_light.light_color = Color(0.55, 0.82, 1.0)
-		if _hull_key_light != null:
-			_hull_key_light.light_color = Color(0.54, 0.78, 1.0)
-			_hull_key_light.light_energy = 1.25
-		if _hull_rim_light != null:
-			_hull_rim_light.light_color = Color(0.16, 0.48, 1.0)
-			_hull_rim_light.light_energy = 0.85
+		_update_dynamic_hyperspace_lights(pt, 1.0, 0.0)
 		if _world_env != null and _world_env.environment != null:
-			_world_env.environment.ambient_light_color = Color(0.14, 0.36, 0.90)
-			_world_env.environment.ambient_light_energy = 0.34
+			var amb_p: float = 0.5 + 0.5 * sin(pt * 2.95)
+			_world_env.environment.ambient_light_color = Color(0.10, 0.34, 0.92).lerp(Color(0.30, 0.66, 1.0), amb_p * 0.55)
+			_world_env.environment.ambient_light_energy = 0.19 + amb_p * 0.15
 		if _camera != null:
 			_camera.fov = 64.0
 		_place_wingmen_at(0.0)
@@ -854,6 +931,60 @@ func _build_environment() -> void:
 	_vortex_light.light_volumetric_fog_energy = 0.0
 	_vortex_light.position = Vector3(0.0, 6.0, -34.0)
 	_hs_world_root.add_child(_vortex_light)
+
+	# Traveling hyperspace streak OmniLight3D pulses (3 desktop, 2 mobile) rushing front-to-back past hulls
+	_hs_sweep_lights.clear()
+	var is_mob_hs: bool = OS.has_feature("android") or OS.has_feature("ios") or SquadronState.is_mobile_mode()
+	var sweep_specs: Array[Dictionary] = [
+		{
+			"name": "HyperspaceSweepLight_0",
+			"speed": 1.48,
+			"phase": 0.08,
+			"x": -8.2,
+			"y": 5.8,
+			"range": 48.0,
+			"peak_e": 18.5,
+			"col_near": Color(0.86, 0.97, 1.0),
+			"col_far": Color(0.16, 0.76, 1.0),
+		},
+		{
+			"name": "HyperspaceSweepLight_1",
+			"speed": 1.18,
+			"phase": 0.43,
+			"x": 9.0,
+			"y": 4.2,
+			"range": 50.0,
+			"peak_e": 17.5,
+			"col_near": Color(0.32, 0.84, 1.0),
+			"col_far": Color(0.08, 0.42, 1.0),
+		},
+	]
+	if not is_mob_hs:
+		sweep_specs.append({
+			"name": "HyperspaceSweepLight_2",
+			"speed": 1.88,
+			"phase": 0.74,
+			"x": 4.8,
+			"y": -4.6,
+			"range": 46.0,
+			"peak_e": 16.5,
+			"col_near": Color(0.96, 0.99, 1.0),
+			"col_far": Color(0.24, 0.72, 1.0),
+		})
+	for sp in sweep_specs:
+		var sl := OmniLight3D.new()
+		sl.name = str(sp["name"])
+		sl.light_color = sp["col_far"] as Color
+		sl.light_energy = 0.0
+		sl.omni_range = float(sp["range"])
+		sl.omni_attenuation = 1.62
+		sl.shadow_enabled = false
+		sl.light_volumetric_fog_energy = 0.0
+		sl.position = Vector3(float(sp["x"]), float(sp["y"]), -58.0)
+		_hs_world_root.add_child(sl)
+		var ent: Dictionary = sp.duplicate()
+		ent["node"] = sl
+		_hs_sweep_lights.append(ent)
 
 func _build_player_ship() -> void:
 	var sid: String = str(SquadronState.selected_ship_id)
@@ -1210,11 +1341,26 @@ func _place_wingmen_cruise(t: float, settle: float = 1.0) -> void:
 		var bp: Vector3 = wm["base"] as Vector3
 		var ph: float = float(wm.get("phase", 0.0))
 		wn.position = bp + Vector3(
-			sin(t * 0.65 + ph) * 0.65 * amp,
-			cos(t * 0.85 + ph * 1.3) * 0.42 * amp,
-			sin(t * 0.50 + ph * 0.7) * 0.90 * amp
+			sin(t * 0.60 + ph) * 0.58 * amp,
+			cos(t * 0.78 + ph * 1.3) * 0.36 * amp,
+			sin(t * 0.46 + ph * 0.7) * 0.78 * amp
 		)
-		wn.rotation_degrees = Vector3(0.0, 0.0, sin(t * 0.65 + ph) * 2.2 * amp)
+		wn.rotation_degrees = Vector3(0.0, 0.0, sin(t * 0.60 + ph) * 1.9 * amp)
+
+func _place_player_drift(t: float, amp: float) -> void:
+	if _player_ship == null or not is_instance_valid(_player_ship):
+		return
+	var a: float = clampf(amp, 0.0, 1.0)
+	_player_ship.position = Vector3(
+		sin(t * 0.68) * 0.24 * a,
+		cos(t * 0.86 + 0.5) * 0.16 * a,
+		0.0
+	)
+	_player_ship.rotation_degrees = Vector3(
+		cos(t * 0.72) * 0.45 * a,
+		0.0,
+		sin(t * 0.68) * 1.45 * a
+	)
 
 func _build_status_ui() -> void:
 	_ui_layer = CanvasLayer.new()
@@ -1461,7 +1607,7 @@ func _process(raw_delta: float) -> void:
 			return
 		_dissolve_t += delta
 		var dp: float = clampf(_dissolve_t / HANDOFF_DISSOLVE_DURATION, 0.0, 1.0)
-		var alpha_left: float = pow(1.0 - dp, 1.85)
+		var alpha_left: float = 1.0 - _smootherstep(dp)
 		if _hs_svc != null and is_instance_valid(_hs_svc):
 			_hs_svc.modulate.a = alpha_left
 		if _starlines_mat != null:
@@ -1482,6 +1628,7 @@ func _process(raw_delta: float) -> void:
 	_position_hero_camera(_elapsed)
 
 	if _stage == STAGE_LOADING:
+		_place_player_drift(_elapsed, 0.65)
 		_place_wingmen_cruise(_elapsed, 1.0)
 		var bar_frac: float = 0.0
 		if _prestage_state == 0:
@@ -1527,8 +1674,8 @@ func _process(raw_delta: float) -> void:
 
 	if _stage == STAGE_TUNNEL:
 		_tunnel_t += delta
-		var punch_in: float = smoothstep(0.08, 0.34, _tunnel_t)
-		var streak_in: float = smoothstep(0.0, 0.12, _tunnel_t) * (1.0 - smoothstep(0.18, 0.40, _tunnel_t))
+		var punch_in: float = _smootherstep((_tunnel_t - 0.06) / 0.34)
+		var streak_in: float = _smootherstep(_tunnel_t / 0.14) * (1.0 - _smootherstep((_tunnel_t - 0.18) / 0.28))
 		_tunnel_outer_mat.set_shader_parameter("intensity", punch_in)
 		_tunnel_cyl_mat.set_shader_parameter("intensity", 0.90 * punch_in)
 		_tunnel_inner_mat.set_shader_parameter("intensity", 0.92 * punch_in)
@@ -1537,24 +1684,24 @@ func _process(raw_delta: float) -> void:
 			_starlines_node.visible = streak_in > 0.005
 		_starlines_mat.set_shader_parameter("intensity", streak_in * 1.32)
 		_starlines_mat.set_shader_parameter("flow", _tunnel_t * 3.8)
-		_starlines_mat.set_shader_parameter("pupil_radius", lerpf(0.18, 0.07, clampf(_tunnel_t / 0.34, 0.0, 1.0)))
+		_starlines_mat.set_shader_parameter("pupil_radius", lerpf(0.18, 0.07, _smootherstep(_tunnel_t / 0.36)))
 
-		if _hull_key_light != null:
-			_hull_key_light.light_color = Color(1.0, 0.94, 0.86).lerp(Color(0.54, 0.78, 1.0), punch_in)
-			_hull_key_light.light_energy = lerpf(2.35, 1.25, punch_in)
-		if _hull_rim_light != null:
-			_hull_rim_light.light_color = Color(0.40, 0.70, 1.0).lerp(Color(0.16, 0.48, 1.0), punch_in)
-			_hull_rim_light.light_energy = lerpf(0.72, 0.85, punch_in)
-		if _vortex_light != null:
-			_vortex_light.light_energy = (1.75 + sin(_tunnel_t * 5.2) * 0.25) * punch_in
+		_update_dynamic_hyperspace_lights(_tunnel_t, punch_in, 0.0)
+		if _world_env != null and _world_env.environment != null:
+			var amb_wave: float = 0.5 + 0.5 * sin(_tunnel_t * 2.95)
+			_world_env.environment.ambient_light_color = Color(0.22, 0.34, 0.54).lerp(Color(0.10, 0.34, 0.92).lerp(Color(0.30, 0.66, 1.0), amb_wave * 0.55), punch_in)
+			_world_env.environment.ambient_light_energy = lerpf(0.32, 0.19 + amb_wave * 0.15, punch_in)
 		if _camera != null:
-			var fov_kick: float = sin(clampf(_tunnel_t / 0.42, 0.0, 1.0) * PI)
+			var fov_kick: float = sin(_smootherstep(_tunnel_t / 0.50) * PI)
 			_camera.fov = 64.0 + fov_kick * 6.5
 		if _tunnel_audio != null and is_instance_valid(_tunnel_audio):
-			_tunnel_audio.volume_db = lerpf(-24.0, -11.5, clampf(_tunnel_t / 0.28, 0.0, 1.0))
+			_tunnel_audio.volume_db = lerpf(-24.0, -11.5, _smootherstep(_tunnel_t / 0.32))
 		if _status_root != null:
-			_status_root.modulate.a = 1.0 - smoothstep(0.12, 0.60, _tunnel_t)
-		_place_wingmen_cruise(_elapsed, 1.0 - punch_in)
+			_status_root.modulate.a = 1.0 - _smootherstep((_tunnel_t - 0.12) / 0.48)
+		# Keep graceful low-frequency breathing during tunnel cruise and smoothly damp to zero before exit handoff
+		var exit_settle: float = 1.0 - _smootherstep((_tunnel_t - (TUNNEL_DURATION - 0.52)) / 0.46)
+		_place_player_drift(_elapsed, 0.65 * exit_settle)
+		_place_wingmen_cruise(_elapsed, lerpf(1.0, 0.55, punch_in) * exit_settle)
 
 		# Refresh the already-compiled battle framebuffer right behind the opaque tunnel before drop-out!
 		if _prestage_supported and not _battle_unfrozen_for_exit and _tunnel_t >= (TUNNEL_DURATION - TUNNEL_UNFREEZE_LEAD):
@@ -1578,17 +1725,17 @@ func _process(raw_delta: float) -> void:
 	_burst_t += delta
 	_handoff_t += delta
 	var fp: float = clampf(_handoff_t / FLASH_HANDOFF_DURATION, 0.0, 1.0)
+	var fp_e: float = _smootherstep(fp)
+	_place_player_drift(_elapsed, 0.0)
 	_place_wingmen_at(0.0)
-	_starlines_mat.set_shader_parameter("intensity", smoothstep(0.0, 0.65, fp) * 1.45)
+	_starlines_mat.set_shader_parameter("intensity", _smootherstep(fp / 0.65) * 1.45)
 	_starlines_mat.set_shader_parameter("flow", 1.2 + fp * 4.5)
-	_starlines_mat.set_shader_parameter("pupil_radius", lerpf(0.09, 0.05, fp))
-	if _vortex_light != null:
-		_vortex_light.light_energy = lerpf(1.85, 3.60, fp)
-		_vortex_light.light_color = Color(0.55, 0.82, 1.0).lerp(FLASH_HANDOFF_COLOR, fp)
+	_starlines_mat.set_shader_parameter("pupil_radius", lerpf(0.09, 0.05, fp_e))
+	_update_dynamic_hyperspace_lights(_tunnel_t + _handoff_t, 1.0, fp_e)
 	if _tunnel_audio != null and is_instance_valid(_tunnel_audio):
-		_tunnel_audio.volume_db = lerpf(-11.5, -22.0, fp)
+		_tunnel_audio.volume_db = lerpf(-11.5, -22.0, fp_e)
 	if not _prestage_supported and SquadronState.has_method("begin_scene_fade"):
-		SquadronState.begin_scene_fade(FLASH_HANDOFF_COLOR, smoothstep(0.0, 1.0, fp))
+		SquadronState.begin_scene_fade(FLASH_HANDOFF_COLOR, fp_e)
 	if fp >= 1.0:
 		if not _prestage_supported and SquadronState.has_method("begin_scene_fade"):
 			SquadronState.begin_scene_fade(FLASH_HANDOFF_COLOR, 1.0)

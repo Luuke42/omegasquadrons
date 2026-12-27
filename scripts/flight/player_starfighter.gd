@@ -246,6 +246,11 @@ var boost_cooldown_t: float = 0.0
 var boost_active: bool = false
 var drift_active: bool = false
 var _drift_hold_t: float = 0.0
+var _drift_vel_vec: Vector3 = Vector3.ZERO
+var _drift_exit_blend_t: float = 0.0
+var _drift_flare_t: float = 0.0
+var _drift_rcs_cd: float = 0.0
+var _eng_base_col: Color = Color(1.0, 0.16, 0.44)
 var _boost_burn_rate: float = 0.285
 var _boost_recharge_rate: float = 0.143
 var _boost_recharge_delay: float = 1.5
@@ -260,7 +265,7 @@ var _cryo_slip_spd_mul: float = 1.0
 var _cryo_slip_sfx_cd: float = 0.0
 var _sinta_slingshot_t: float = 0.0
 const BOOST_MIN_IGNITE: float = 0.25
-const DRIFT_MAX_DURATION: float = 2.40
+const DRIFT_MAX_DURATION: float = 2.65
 const POWER_BALANCED: int = 0
 const POWER_ENGINES: int = 1
 const POWER_WEAPONS: int = 2
@@ -515,6 +520,7 @@ func setup(p_ship_id: String, p_faction: String, p_vfx: SpaceVFX) -> void:
 	# Calibrated engine rim light (ZERO volumetric fog blowout & subtle hull wash)
 	_eng_light = OmniLight3D.new()
 	var ec: Color = spec.get("engine", Color(1.0, 0.16, 0.44))
+	_eng_base_col = ec
 	_eng_light.light_color = ec
 	_eng_light.light_energy = 0.45
 	_eng_light.omni_range = _extent * 0.75
@@ -931,6 +937,10 @@ func _enter_vulture_walker_mode(hit_pos: Vector3, hit_norm: Vector3, hit_col: No
 	boost_active = false
 	drift_active = false
 	_drift_hold_t = 0.0
+	_drift_vel_vec = Vector3.ZERO
+	_drift_exit_blend_t = 0.0
+	_drift_flare_t = 0.0
+	_drift_rcs_cd = 0.0
 	drift_factor = 0.0
 	speed = 0.0
 	velocity_world = Vector3.ZERO
@@ -1172,6 +1182,10 @@ func _configure_ship_abilities_and_boost(raw_ab: Array) -> void:
 	boost_t = 0.0
 	drift_active = false
 	_drift_hold_t = 0.0
+	_drift_vel_vec = Vector3.ZERO
+	_drift_exit_blend_t = 0.0
+	_drift_flare_t = 0.0
+	_drift_rcs_cd = 0.0
 	_boost_btn_prev = false
 	_boost_first_hold = false
 	_boost_first_hold_t = 0.0
@@ -1331,6 +1345,36 @@ func get_boost_min_ignite() -> float:
 func set_touch_boost_held(held: bool) -> void:
 	touch_boost_held = held
 
+func _emit_drift_thruster_flare(is_exit: bool) -> void:
+	_drift_flare_t = 0.34 if is_exit else 0.44
+	if _eng_light != null and is_instance_valid(_eng_light) and not _cloak_active:
+		_eng_light.light_color = Color(0.56, 0.94, 1.0)
+		_eng_light.light_energy = 2.55 if is_exit else 2.20
+	if _vfx == null or _cloak_active or not is_inside_tree():
+		return
+	var ion_col := Color(0.56, 0.94, 1.0)
+	var rcs_col := Color(0.76, 0.96, 1.0)
+	var rear_z: float = _extent * 0.44
+	var fl_sc: float = clampf(_extent / 8.5, 1.10, 2.10) * (1.22 if is_exit else 1.0)
+	_vfx.spawn_muzzle_flash(self, Vector3(0.0, 0.0, rear_z), ion_col, fl_sc)
+	if not is_exit:
+		var side_s: float = -1.0 if _last_yaw_cmd >= 0.0 else 1.0
+		var rcs_sc: float = clampf(_extent / 13.0, 0.65, 1.25)
+		_vfx.spawn_muzzle_flash(self, Vector3(side_s * _extent * 0.32, 0.0, -_extent * 0.28), rcs_col, rcs_sc)
+		_vfx.spawn_muzzle_flash(self, Vector3(-side_s * _extent * 0.32, 0.0, _extent * 0.24), rcs_col, rcs_sc * 0.90)
+
+func _emit_drift_rcs_puff(yaw_c: float, pitch_c: float) -> void:
+	if _vfx == null or _cloak_active or not is_inside_tree():
+		return
+	var rcs_col := Color(0.68, 0.94, 1.0)
+	var rcs_sc: float = clampf(_extent / 16.5, 0.48, 0.92)
+	if absf(yaw_c) >= absf(pitch_c):
+		var sx: float = -1.0 if yaw_c > 0.0 else 1.0
+		_vfx.spawn_muzzle_flash(self, Vector3(sx * _extent * 0.30, 0.0, -_extent * 0.26), rcs_col, rcs_sc)
+	else:
+		var sy: float = -1.0 if pitch_c > 0.0 else 1.0
+		_vfx.spawn_muzzle_flash(self, Vector3(0.0, sy * _extent * 0.14, -_extent * 0.30), rcs_col, rcs_sc)
+
 func _update_universal_boost(delta: float, held: bool, steer_mag: float) -> void:
 	var just_pressed: bool = held and not _boost_btn_prev
 	var just_released: bool = (not held) and _boost_btn_prev
@@ -1341,10 +1385,25 @@ func _update_universal_boost(delta: float, held: bool, steer_mag: float) -> void
 		if (not held) or _drift_hold_t >= DRIFT_MAX_DURATION or _vulture_walking:
 			drift_active = false
 			_drift_hold_t = 0.0
+			_drift_exit_blend_t = 0.42
 			boost_cooldown_t = maxf(boost_cooldown_t, _boost_recharge_delay * get_power_boost_delay_mul() * 0.70)
-			# Crisp Squadrons snap-out thrust punch along new heading
-			speed = maxf(speed, base_speed * 1.12)
-			punch_fov(2.2)
+			# Crisp Squadrons snap-out boost impulse along new nose heading!
+			var exit_b: Basis = global_transform.basis if is_inside_tree() else transform.basis
+			var exit_fwd: Vector3 = -exit_b.z
+			var exit_spd: float = maxf(speed, base_speed * 1.32)
+			var exit_dir: Vector3 = _vel_dir.lerp(exit_fwd, 0.58)
+			if exit_dir.length_squared() < 0.001:
+				exit_dir = exit_fwd
+			else:
+				exit_dir = exit_dir.normalized()
+			_vel_dir = exit_dir
+			speed = exit_spd
+			_drift_vel_vec = _vel_dir * speed
+			punch_fov(3.2)
+			add_camera_shake(0.18)
+			if not _vulture_walking:
+				FlightAudio.play_sfx("afterburner", -10.5)
+				_emit_drift_thruster_flare(true)
 		return
 
 	if boost_active:
@@ -1352,17 +1411,33 @@ func _update_universal_boost(delta: float, held: bool, steer_mag: float) -> void
 			_boost_first_hold = false
 		if _boost_first_hold:
 			_boost_first_hold_t += delta
-		var enter_drift: bool = (just_pressed and not _boost_first_hold) or (_boost_first_hold and held and _boost_first_hold_t >= 0.36 and steer_mag > 0.35)
+		# Crisp 2nd-press pure drift entry (even straight ahead!), plus deliberate hold+hard-steer fallback
+		var enter_drift: bool = (just_pressed and not _boost_first_hold) or (_boost_first_hold and held and _boost_first_hold_t >= 0.55 and steer_mag > 0.78)
 		if enter_drift and not _vulture_walking:
 			boost_active = false
 			boost_t = 0.0
 			drift_active = true
 			_drift_hold_t = 0.0
+			_drift_exit_blend_t = 0.0
+			_drift_rcs_cd = 0.08
 			_boost_first_hold = false
 			boost_cooldown_t = _boost_recharge_delay * get_power_boost_delay_mul()
-			FlightAudio.play_sfx("sfoils", -10.0)
-			punch_fov(-3.0)
-			add_camera_shake(0.14)
+			# Lock high-speed Newtonian slide momentum vector (>= 1.50x base_speed!)
+			var cur_vel: Vector3 = _vel_dir * speed
+			if cur_vel.length_squared() < 0.01:
+				var ent_b: Basis = global_transform.basis if is_inside_tree() else transform.basis
+				cur_vel = (-ent_b.z) * maxf(speed, base_speed * 1.50)
+			var min_drift_spd: float = base_speed * 1.50
+			if cur_vel.length() < min_drift_spd:
+				cur_vel = cur_vel.normalized() * min_drift_spd
+			_drift_vel_vec = cur_vel
+			_vel_dir = _drift_vel_vec.normalized()
+			speed = _drift_vel_vec.length()
+			FlightAudio.play_sfx("sfoils", -9.5)
+			FlightAudio.play_sfx("hyperspace_exit", -16.0)
+			punch_fov(-2.2)
+			add_camera_shake(0.18)
+			_emit_drift_thruster_flare(false)
 			return
 		boost_energy = maxf(0.0, boost_energy - _boost_burn_rate * delta)
 		boost_t = maxf(0.05, boost_energy / maxf(0.05, _boost_burn_rate))
@@ -4952,6 +5027,9 @@ func trigger_wing_rip(side: float = 0.0, dur: float = 3.85) -> bool:
 	boost_t = 0.0
 	drift_active = false
 	_drift_hold_t = 0.0
+	_drift_vel_vec = Vector3.ZERO
+	_drift_exit_blend_t = 0.0
+	_drift_flare_t = 0.0
 	if _cloak_active:
 		_end_cloak(false, false)
 	_sync_hull_damage_visual(true)
@@ -5113,6 +5191,9 @@ func _trigger_death() -> void:
 	boost_active = false
 	drift_active = false
 	_drift_hold_t = 0.0
+	_drift_vel_vec = Vector3.ZERO
+	_drift_exit_blend_t = 0.0
+	_drift_flare_t = 0.0
 	rapid_fire_t = 0.0
 	_reset_ability_runtime_state()
 	_ion_stun_t = 0.0
@@ -5166,6 +5247,9 @@ func respawn_as_ship(new_ship_id: String) -> void:
 	boost_t = 0.0
 	drift_active = false
 	_drift_hold_t = 0.0
+	_drift_vel_vec = Vector3.ZERO
+	_drift_exit_blend_t = 0.0
+	_drift_flare_t = 0.0
 	_boost_first_hold = false
 	_boost_first_hold_t = 0.0
 	_walk_surface_body = null
@@ -5313,6 +5397,7 @@ func respawn_as_ship(new_ship_id: String) -> void:
 
 		_eng_light = OmniLight3D.new()
 		var ec: Color = spec.get("engine", Color(1.0, 0.16, 0.44))
+		_eng_base_col = ec
 		_eng_light.light_color = ec
 		_eng_light.light_energy = 0.45
 		_eng_light.omni_range = _extent * 0.75
@@ -5356,6 +5441,9 @@ func _do_respawn() -> void:
 	boost_t = 0.0
 	drift_active = false
 	_drift_hold_t = 0.0
+	_drift_vel_vec = Vector3.ZERO
+	_drift_exit_blend_t = 0.0
+	_drift_flare_t = 0.0
 	_boost_first_hold = false
 	_boost_first_hold_t = 0.0
 	_vulture_walking = false
@@ -6264,19 +6352,21 @@ func _process(raw_delta: float) -> void:
 		var drifting: bool = (not _wing_ripped) and (drift_active or kbm_slide)
 		drift_factor = lerpf(drift_factor, 1.0 if drifting else 0.0, 1.0 - exp((-11.0 if drifting else -6.0) * delta))
 
-		# Auto-bank into turns & gentle auto-level when flying in atmospheric theaters (order42 feel)
+		# Auto-bank into turns & gentle auto-level when flying in atmospheric theaters (disabled during pure drift so nose whips freely!)
 		var roll_rate_cmd: float = roll_in * roll_speed * 0.72 * ab_agil_mul
 		var nose_fwd: Vector3 = -global_transform.basis.z
-		if (not _wing_ripped) and _atmo_bank_enabled and SquadronState.auto_level_roll and absf(roll_in) < 0.05 and absf(nose_fwd.y) < 0.88:
+		if (not _wing_ripped) and (not drift_active) and _atmo_bank_enabled and SquadronState.auto_level_roll and absf(roll_in) < 0.05 and absf(nose_fwd.y) < 0.88:
 			var cur_bank: float = asin(clampf(global_transform.basis.x.dot(Vector3.UP), -1.0, 1.0))
 			var target_bank: float = clampf(yaw_cmd * 0.56, -0.56, 0.56)
 			roll_rate_cmd += (target_bank - cur_bank) * 2.25
 			# Gentle coordinated turn around world UP
 			global_transform.basis = Basis(Vector3.UP, cur_bank * 0.55 * delta * clampf(speed / 65.0, 0.0, 1.0)) * global_transform.basis
 
-		# Spring-damped angular momentum with FIXED roll sign (+Vector3.BACK: A=left, D=right!)
-		var drift_turn_mul: float = 1.30 if drift_active else (1.22 if drifting else 1.0)
-		var tgt_ang: Vector3 = Vector3(pitch_cmd * turn_rate * drift_turn_mul, yaw_cmd * turn_rate * 0.86 * drift_turn_mul, roll_rate_cmd)
+		# Spring-damped angular momentum with razor-sharp Pure Drift whip authority (FIXED roll sign: A=left, D=right!)
+		var drift_pitch_mul: float = 1.75 if drift_active else (1.22 if drifting else 1.0)
+		var drift_yaw_mul: float = 1.90 if drift_active else (1.22 if drifting else 1.0)
+		var drift_roll_mul: float = 1.45 if drift_active else 1.0
+		var tgt_ang: Vector3 = Vector3(pitch_cmd * turn_rate * drift_pitch_mul, yaw_cmd * turn_rate * 0.86 * drift_yaw_mul, roll_rate_cmd * drift_roll_mul)
 		if _wing_ripped:
 			# Limited desperate fight-back control (~54% -> 34%) battling relentless asymmetric roll/yaw/dive torque!
 			var rip_u: float = clampf(_wing_rip_t / maxf(0.1, _wing_rip_dur), 0.0, 1.0)
@@ -6294,13 +6384,14 @@ func _process(raw_delta: float) -> void:
 				yaw_cmd * turn_rate * 0.84 * ctrl_auth + asym_yaw,
 				roll_in * roll_speed * 0.62 * ctrl_auth + asym_roll
 			) + buffet
-		_ang_vel = _ang_vel.lerp(tgt_ang, 1.0 - exp((-6.2 if _wing_ripped else -10.5) * delta))
+		var ang_damp: float = -6.2 if _wing_ripped else (-13.5 if drift_active else -10.5)
+		_ang_vel = _ang_vel.lerp(tgt_ang, 1.0 - exp(ang_damp * delta))
 		rotate_object_local(Vector3.RIGHT, _ang_vel.x * delta)
 		rotate_object_local(Vector3.UP, _ang_vel.y * delta)
 		rotate_object_local(Vector3.BACK, _ang_vel.z * delta)
 
 		# Keep initial screenshot framing in heroic Battlefront II bank, fading smoothly instead of stepping at 1.2s
-		var base_bank: float = clampf(yaw_cmd * 0.42 + roll_in * 0.22, -0.62, 0.62)
+		var base_bank: float = clampf(yaw_cmd * (0.52 if drift_active else 0.42) + roll_in * 0.22, -0.70, 0.70)
 		if _wing_ripped:
 			base_bank = clampf(-_wing_rip_side * 0.28 + sin(_elapsed * 17.0) * 0.06, -0.55, 0.55)
 		var tgt_bank: float = lerpf(base_bank, -0.14, intro_w)
@@ -6308,30 +6399,71 @@ func _process(raw_delta: float) -> void:
 		if _model != null:
 			_model.rotation.z = _bank_vis
 
-		# Velocity & inertial drift slide
+		# Velocity & True Newtonian Pure Drift slide (decoupled momentum vector allows full 180-deg reverse strafing!)
 		nose_fwd = -global_transform.basis.z
-		var align_rate: float = 2.6 if _wing_ripped else lerpf(6.8, 1.25 if drift_active else 1.65, drift_factor)
-		_vel_dir = _vel_dir.lerp(nose_fwd, 1.0 - exp(-align_rate * delta)).normalized()
-		var combat_wings_closed_spd: float = 1.08 if (_wings_folded and _has_foldable_combat_wings()) else 1.0
-		var evade_spd_mul: float = 1.18 if _evade_jammer_t > 0.0 else 1.0
-		var pwr_spd_mul: float = get_power_speed_mul()
-		var sinta_spd_mul: float = _cryo_slip_spd_mul * (1.26 if _sinta_slingshot_t > 0.0 else 1.0)
-		var tgt_spd: float = (base_speed * 0.96 * pwr_spd_mul * sinta_spd_mul) if drift_active else (lerpf(base_speed * 0.42, boost_speed if boost_t > 0.0 else base_speed, throttle) * (1.0 + _dive_slipstream * 0.38) * combat_wings_closed_spd * evade_spd_mul * pwr_spd_mul * sinta_spd_mul)
-		if _wing_ripped:
-			var rip_u_s: float = clampf(_wing_rip_t / maxf(0.1, _wing_rip_dur), 0.0, 1.0)
-			tgt_spd = base_speed * lerpf(0.84, 0.58, rip_u_s) * (0.94 + 0.08 * sin(_elapsed * 19.0))
-		var spd_rate: float = 1.2 if drift_active else (2.4 if _wing_ripped else 4.2)
-		speed = lerpf(speed, tgt_spd, 1.0 - exp(-spd_rate * delta))
-		velocity_world = _vel_dir * speed
+		if _drift_exit_blend_t > 0.0:
+			_drift_exit_blend_t = maxf(0.0, _drift_exit_blend_t - delta)
+		if drift_active and not _wing_ripped:
+			if _drift_vel_vec.length_squared() < 0.01:
+				_drift_vel_vec = _vel_dir * maxf(speed, base_speed * 1.50)
+			var drift_spd: float = maxf(base_speed * 0.68, _drift_vel_vec.length() * exp(-0.22 * delta))
+			var drift_dir: Vector3 = _drift_vel_vec.normalized()
+			var pure_align_a: float = 1.0 - exp(-0.12 * delta)
+			var blended_dir: Vector3 = drift_dir.lerp(nose_fwd, pure_align_a)
+			if blended_dir.length_squared() < 0.0001:
+				blended_dir = drift_dir
+			else:
+				blended_dir = blended_dir.normalized()
+			_drift_vel_vec = blended_dir * drift_spd
+			_vel_dir = blended_dir
+			speed = drift_spd
+			velocity_world = _drift_vel_vec
+			_drift_rcs_cd -= delta
+			if _drift_rcs_cd <= 0.0 and (absf(yaw_cmd) + absf(pitch_cmd) > 0.28):
+				_drift_rcs_cd = 0.24 if SquadronState.is_mobile_mode() else 0.14
+				_emit_drift_rcs_puff(yaw_cmd, pitch_cmd)
+		else:
+			var align_rate: float = 2.6 if _wing_ripped else (10.5 if _drift_exit_blend_t > 0.0 else lerpf(6.8, 1.65, drift_factor))
+			var next_dir: Vector3 = _vel_dir.lerp(nose_fwd, 1.0 - exp(-align_rate * delta))
+			_vel_dir = next_dir.normalized() if next_dir.length_squared() > 0.0001 else nose_fwd
+			var combat_wings_closed_spd: float = 1.08 if (_wings_folded and _has_foldable_combat_wings()) else 1.0
+			var evade_spd_mul: float = 1.18 if _evade_jammer_t > 0.0 else 1.0
+			var pwr_spd_mul: float = get_power_speed_mul()
+			var sinta_spd_mul: float = _cryo_slip_spd_mul * (1.26 if _sinta_slingshot_t > 0.0 else 1.0)
+			var tgt_spd: float = lerpf(base_speed * 0.42, boost_speed if boost_t > 0.0 else base_speed, throttle) * (1.0 + _dive_slipstream * 0.38) * combat_wings_closed_spd * evade_spd_mul * pwr_spd_mul * sinta_spd_mul
+			if _wing_ripped:
+				var rip_u_s: float = clampf(_wing_rip_t / maxf(0.1, _wing_rip_dur), 0.0, 1.0)
+				tgt_spd = base_speed * lerpf(0.84, 0.58, rip_u_s) * (0.94 + 0.08 * sin(_elapsed * 19.0))
+			var spd_rate: float = 2.4 if _wing_ripped else (2.2 if _drift_exit_blend_t > 0.0 else 4.2)
+			speed = lerpf(speed, tgt_spd, 1.0 - exp(-spd_rate * delta))
+			velocity_world = _vel_dir * speed
+			_drift_vel_vec = velocity_world
 		if _wing_ripped and not _crash_in_space:
 			var rip_u_g: float = clampf(_wing_rip_t / maxf(0.1, _wing_rip_dur), 0.0, 1.0)
 			velocity_world.y -= lerpf(7.5, 24.0, rip_u_g)
 		global_position += velocity_world * delta
 		_apply_map_boundary_turnback(delta)
 
+		# Smooth ion exhaust rim-light flare decay after drift ignition / snap-out exit
+		if _drift_flare_t > 0.0:
+			_drift_flare_t = maxf(0.0, _drift_flare_t - delta)
+			if _eng_light != null and is_instance_valid(_eng_light) and not _cloak_active:
+				var fl_u: float = clampf(_drift_flare_t / 0.44, 0.0, 1.0)
+				_eng_light.light_color = _eng_base_col.lerp(Color(0.56, 0.94, 1.0), fl_u)
+				_eng_light.light_energy = lerpf(0.45, 2.35, fl_u * fl_u)
+		elif drift_active and _eng_light != null and is_instance_valid(_eng_light) and not _cloak_active:
+			_eng_light.light_color = _eng_base_col.lerp(Color(0.52, 0.90, 1.0), 0.55)
+			_eng_light.light_energy = 0.92 + 0.25 * sin(_elapsed * 22.0)
+		elif _eng_light != null and is_instance_valid(_eng_light) and not _cloak_active:
+			_eng_light.light_color = _eng_base_col
+			_eng_light.light_energy = 0.85 if boost_t > 0.0 else 0.45
+
 		if enable_engine_audio:
 			if _wing_ripped:
 				FlightAudio.update_engine(clampf(0.46 + 0.34 * sin(_elapsed * 21.0), 0.16, 0.85), false)
+			elif drift_active:
+				var drift_eng_f: float = clampf(0.42 + (absf(_ang_vel.y) + absf(_ang_vel.x)) * 0.18, 0.35, 1.15)
+				FlightAudio.update_engine(drift_eng_f, false)
 			else:
 				FlightAudio.update_engine(speed / maxf(1.0, base_speed), boost_t > 0.0)
 		_update_wing_fold(delta)
@@ -6352,7 +6484,7 @@ func _process(raw_delta: float) -> void:
 	if _wing_trails != null:
 		var g_load: float = absf(_ang_vel.x) + absf(_ang_vel.y)
 		var show_trails: bool = (vr_rig == null) and alive and (not _vulture_walking) and (not _cloak_active)
-		_wing_trails.update_trails(delta, g_load, boost_t > 0.0, show_trails)
+		_wing_trails.update_trails(delta, g_load, (boost_t > 0.0) or drift_active, show_trails)
 	# Auto defensive dorsal & rear tail-turrets for multi-crew craft
 	_update_auto_turrets()
 
@@ -6463,7 +6595,8 @@ func _process(raw_delta: float) -> void:
 			var use_ck: bool = (cam_mode == 2 and not _free_orbit_active and _cam_look_mode == "normal" and _dpad_look_dir != "rear")
 			if use_ck:
 				var force_fov_ck: float = 3.5 if _force_reflex_t > 0.0 else 0.0
-				var tgt_cfov := (38.0 if is_zoom else (COCKPIT_BOOST_FOV if boost_t > 0.0 else COCKPIT_BASE_FOV)) + _atmo_reentry * 4.2 + _atmo_ascent * 3.4 + _atmo_turb * 1.8 + force_fov_ck + _fov_punch
+				var drift_fov_ck: float = 3.2 * drift_factor if (drift_active and not is_zoom) else 0.0
+				var tgt_cfov := (38.0 if is_zoom else (COCKPIT_BOOST_FOV if boost_t > 0.0 else COCKPIT_BASE_FOV)) + _atmo_reentry * 4.2 + _atmo_ascent * 3.4 + _atmo_turb * 1.8 + force_fov_ck + drift_fov_ck + _fov_punch
 				camera.fov = lerpf(camera.fov, tgt_cfov, 1.0 - exp(-8.0 * delta))
 				_cockpit_sway_x = lerpf(_cockpit_sway_x, -yaw_cmd * 0.045, 1.0 - exp(-7.0 * delta))
 				_cockpit_sway_y = lerpf(_cockpit_sway_y, pitch_cmd * 0.032, 1.0 - exp(-7.0 * delta))
@@ -6578,19 +6711,35 @@ func _process(raw_delta: float) -> void:
 					var p_back: float = float(_cam_prof.get("close_back", 0.96)) if is_close else float(_cam_prof.get("back", 1.46))
 					var p_h: float = float(_cam_prof.get("close_height", 0.29)) if is_close else float(_cam_prof.get("height", 0.40))
 					var p_look_up: float = float(_cam_prof.get("look_up", 0.14))
-					var want_back: float = _extent * p_back + boost_k * _extent * 0.16 + _recoil * 1.4 + (_extent * 0.18 if _wing_ripped else 0.0)
+					# Cinematic Pure Drift chase-camera lag & side-profile framing (reticle stays dead-center!)
+					var drift_cam_w: float = clampf(drift_factor, 0.0, 1.0) if drift_active else clampf(drift_factor * 0.40, 0.0, 1.0)
+					var drift_vel_dir: Vector3 = _drift_vel_vec.normalized() if _drift_vel_vec.length_squared() > 0.01 else _vel_dir
+					var slip_right: float = clampf(drift_vel_dir.dot(ship_right), -1.0, 1.0)
+					var cam_target_fwd: Vector3 = ship_fwd
+					if drift_cam_w > 0.01 and not _vulture_walking:
+						var vel_blend: float = 0.38 * drift_cam_w
+						var raw_fwd: Vector3 = ship_fwd * (1.0 - vel_blend) + drift_vel_dir * vel_blend
+						if raw_fwd.length_squared() < 0.08:
+							var lat_sign: float = -1.0 if yaw_cmd >= 0.0 else 1.0
+							raw_fwd = (ship_fwd + ship_right * (lat_sign * 0.42)).normalized()
+						else:
+							raw_fwd = raw_fwd.normalized()
+						cam_target_fwd = raw_fwd
+					var want_back: float = _extent * p_back + boost_k * _extent * 0.16 + drift_cam_w * _extent * 0.22 + _recoil * 1.4 + (_extent * 0.18 if _wing_ripped else 0.0)
 					var want_h: float = _extent * p_h - pitch_cmd * _extent * 0.08 + (_extent * 0.07 if _wing_ripped else 0.0)
-					var want_side: float = -yaw_cmd * _extent * 0.22 + _extent * 0.08 * intro_w + (_wing_rip_side * _extent * 0.14 if _wing_ripped else 0.0)
+					var want_side: float = -yaw_cmd * _extent * 0.22 - slip_right * _extent * 0.32 * drift_cam_w + _extent * 0.08 * intro_w + (_wing_rip_side * _extent * 0.14 if _wing_ripped else 0.0)
 					var desired_up: Vector3 = ship_up
 					var stiffness: float = 13.0 if (is_zoom or is_close) else 7.4
+					if drift_cam_w > 0.01 and not _vulture_walking:
+						stiffness = lerpf(stiffness, 5.2, drift_cam_w)
 					if _vulture_walking:
 						want_back = _extent * 1.15 + _recoil * 0.8
 						want_h = _extent * 0.42
 						want_side = 0.0
 						desired_up = _walk_normal.normalized() if _walk_normal.length_squared() > 0.001 else ship_up
 						stiffness = 11.0
-					if not _chase_init or _chase_fwd.dot(ship_fwd) < -0.92:
-						_chase_fwd = ship_fwd
+					if not _chase_init or ((not drift_active) and _chase_fwd.dot(cam_target_fwd) < -0.92):
+						_chase_fwd = cam_target_fwd
 						_chase_up = desired_up
 						_chase_back = want_back
 						_chase_height = want_h
@@ -6599,7 +6748,8 @@ func _process(raw_delta: float) -> void:
 					var fwd_a: float = 1.0 - exp(-stiffness * delta)
 					var up_rate: float = 0.85 if _wing_ripped else maxf(3.4, stiffness * 0.44)
 					var up_a: float = 1.0 - exp(-up_rate * delta)
-					_chase_fwd = _chase_fwd.lerp(ship_fwd, fwd_a).normalized()
+					var next_cfwd: Vector3 = _chase_fwd.lerp(cam_target_fwd, fwd_a)
+					_chase_fwd = next_cfwd.normalized() if next_cfwd.length_squared() > 0.0001 else cam_target_fwd
 					_chase_up = _chase_up.lerp(desired_up, up_a).normalized()
 					_chase_back = lerpf(_chase_back, want_back, fwd_a)
 					_chase_height = lerpf(_chase_height, want_h, fwd_a)
@@ -6609,7 +6759,8 @@ func _process(raw_delta: float) -> void:
 						target_fov = (44.0 if is_zoom else 62.0) + _fov_punch
 					else:
 						var force_fov_ch: float = 4.0 if _force_reflex_t > 0.0 else 0.0
-						target_fov = (40.0 if is_zoom else (76.0 if boost_k > 0.5 else 64.0)) + _atmo_reentry * 7.8 + _atmo_ascent * 5.2 + _atmo_turb * 3.2 + force_fov_ch + _fov_punch
+						var drift_fov_ch: float = (4.5 * drift_cam_w) if not is_zoom else 0.0
+						target_fov = (40.0 if is_zoom else (76.0 if boost_k > 0.5 else 64.0)) + _atmo_reentry * 7.8 + _atmo_ascent * 5.2 + _atmo_turb * 3.2 + force_fov_ch + drift_fov_ch + _fov_punch
 					fov_rate = 10.5 if is_zoom else 5.8
 					var shk_vec: Vector3 = ship_right * local_shk_x + _chase_up * local_shk_y - _chase_fwd * local_shk_z
 					var cam_pos: Vector3 = global_position - _chase_fwd * _chase_back + _chase_up * _chase_height + ship_right * _chase_side + shk_vec
@@ -6617,8 +6768,10 @@ func _process(raw_delta: float) -> void:
 					var look_up_h: float = _extent * (0.22 if _vulture_walking else p_look_up)
 					var look_pt: Vector3 = global_position + ship_fwd * look_dist + _chase_up * look_up_h
 					target_xf = _build_look_xf(cam_pos, look_pt, _chase_up)
-					if absf(shk_roll) > 0.0005:
-						target_xf.basis = target_xf.basis * Basis(Vector3.BACK, shk_roll)
+					var drift_bank_roll: float = clampf(-slip_right * 0.085 - yaw_cmd * 0.045, -0.11, 0.11) * drift_cam_w if not _vulture_walking else 0.0
+					var total_roll: float = shk_roll + drift_bank_roll
+					if absf(total_roll) > 0.0005:
+						target_xf.basis = target_xf.basis * Basis(Vector3.BACK, total_roll)
 
 				if _cam_blend_t < 1.0:
 					_cam_blend_t = minf(1.0, _cam_blend_t + delta / maxf(0.05, _cam_blend_dur))
@@ -6703,6 +6856,32 @@ func _update_speed_dust(delta: float) -> void:
 		return
 	var mm := _dust_mm.multimesh
 	var streak_len := clampf(speed / 50.0, 1.2, 6.2)
+	var use_vec_dust: bool = (drift_factor > 0.05) and velocity_world.length_squared() > 1.0
+	if use_vec_dust:
+		var loc_flow: Vector3 = -(global_transform.basis.inverse() * velocity_world)
+		var flow_dir: Vector3 = loc_flow.normalized()
+		var ref_u: Vector3 = Vector3.UP if absf(flow_dir.y) < 0.96 else Vector3.RIGHT
+		var sx: Vector3 = ref_u.cross(flow_dir).normalized()
+		var sy: Vector3 = flow_dir.cross(sx).normalized()
+		var dust_b := Basis(sx, sy, flow_dir * streak_len)
+		var step_v: Vector3 = loc_flow * (delta * 1.22)
+		for i in range(_dust_offsets.size()):
+			var p := _dust_offsets[i] + step_v
+			if p.x > 56.0:
+				p.x -= 112.0
+			elif p.x < -56.0:
+				p.x += 112.0
+			if p.y > 30.0:
+				p.y -= 60.0
+			elif p.y < -30.0:
+				p.y += 60.0
+			if p.z > 28.0:
+				p.z -= 143.0
+			elif p.z < -115.0:
+				p.z += 143.0
+			_dust_offsets[i] = p
+			mm.set_instance_transform(i, Transform3D(dust_b, p))
+		return
 	for i in range(_dust_offsets.size()):
 		var p := _dust_offsets[i]
 		p.z += speed * delta * 1.22

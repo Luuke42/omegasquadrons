@@ -28,9 +28,9 @@ var _canvas: Control
 var _title_text: String = "STARFIGHTER ASSAULT"
 var _sub_text: String = ""
 var _ship_name: String = "X-WING"
-var _ally_tickets: int = 100
-var _enemy_tickets: int = 100
-var _max_tickets: int = 100
+var _ally_tickets: int = 240
+var _enemy_tickets: int = 240
+var _max_tickets: int = 240
 var _explorer_active: bool = false
 var _explorer_engaged: bool = false
 var _hull_frac: float = 1.0
@@ -1695,7 +1695,7 @@ func set_tactical(cam: Camera3D, player: Node3D, contacts: Array, lead: Dictiona
 			_cam_btn.icon_state = cm
 			_cam_btn.queue_redraw()
 
-func set_tickets(ally_t: int, enemy_t: int, max_t: int) -> void:
+func set_tickets(ally_t: int, enemy_t: int, max_t: int = 240) -> void:
 	_ally_tickets = ally_t
 	_enemy_tickets = enemy_t
 	_max_tickets = max(1, max_t)
@@ -2108,8 +2108,8 @@ class _Order42Canvas extends Control:
 			var tk_h := 5.0 if is_maj else 2.5
 			draw_line(Vector2(tx_tk, 11.0), Vector2(tx_tk, 11.0 + tk_h), Color(1.0, 1.0, 1.0, 0.52 if is_maj else 0.22), 1.0)
 		draw_string(font, Vector2(tx0 + 8, 30 if is_mob_hud else 29), hud._title_text, HORIZONTAL_ALIGNMENT_CENTER, int(tw_top - 16), (11 if narrow else 12) + mob_f, SwUiTheme.AMBER_SOFT)
-		var ally_p := float(hud._ally_tickets) / float(max(1, hud._max_tickets))
-		var emp_p := float(hud._enemy_tickets) / float(max(1, hud._max_tickets))
+		var ally_p := clampf(float(hud._ally_tickets) / float(max(1, hud._max_tickets)), 0.0, 1.0)
+		var emp_p := clampf(float(hud._enemy_tickets) / float(max(1, hud._max_tickets)), 0.0, 1.0)
 		var bar_y := 42.0 if is_mob_hud else 40.0
 		draw_rect(Rect2(tx0 + 24.0, bar_y, bar_w, 4.5), Color(1.0, 1.0, 1.0, 0.12), true)
 		draw_rect(Rect2(tx0 + 24.0 + bar_w * (1.0 - ally_p), bar_y, bar_w * ally_p, 4.5), Color(0.92, 0.94, 0.96, 0.92), true)

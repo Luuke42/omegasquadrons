@@ -58,26 +58,28 @@ const DEFAULT_PRISON_SPECS: Array = [
 	["Narkina5_Facility6_FarEast", Vector3(3550.0, -148.0, -3280.0), 785.0, 29.0, false, 0.65],
 ]
 
-# Calibrated Hebrides / Andor sky palette (sRGB values tuned for linear unshaded output):
-# zenith linear ~(0.052, 0.078, 0.122), storm_dark ~(0.080, 0.110, 0.160),
-# cloud_mid ~(0.175, 0.215, 0.275), cloud_break ~(0.580, 0.650, 0.740),
-# horizon_mist ~(0.265, 0.320, 0.390) - identical to WaterLightningFX haze_col!
-const SKY_ZENITH_COL: Color = Color(0.260, 0.312, 0.382)
-const SKY_STORM_DARK_COL: Color = Color(0.315, 0.365, 0.435)
-const SKY_CLOUD_MID_COL: Color = Color(0.452, 0.496, 0.556)
-const SKY_CLOUD_BREAK_COL: Color = Color(0.780, 0.822, 0.872)
-const SKY_HORIZON_MIST_COL: Color = Color(0.546, 0.596, 0.652)
+# Crisp North-Atlantic / Scottish Highlands / Lofoten coastal blue sky + sunlit cumulus clouds palette:
+# Rich cobalt-cerulean zenith, luminous clear sky blue, cool blue-slate cloud undersides,
+# bright sunlit white-ivory cloud crowns, and crisp silvery-blue horizon mist (matched to lake haze_col!)
+const SKY_ZENITH_COL: Color = Color(0.068, 0.278, 0.688)
+const SKY_MID_BLUE_COL: Color = Color(0.215, 0.495, 0.848)
+const SKY_STORM_DARK_COL: Color = Color(0.285, 0.425, 0.625)
+const SKY_CLOUD_MID_COL: Color = Color(0.695, 0.780, 0.875)
+const SKY_CLOUD_BREAK_COL: Color = Color(0.985, 0.988, 0.996)
+const SKY_HORIZON_MIST_COL: Color = Color(0.555, 0.728, 0.892)
+const LAKE_CLOUD_REFL_COL: Color = Color(0.820, 0.885, 0.955)
 
 const ANDOR_SKY_CANOPY_SHADER := """
 shader_type spatial;
 render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, fog_disabled;
 
 uniform vec3 sun_dir = vec3(-0.36, 0.32, -0.88);
-uniform vec3 zenith_col : source_color = vec3(0.260, 0.312, 0.382);
-uniform vec3 storm_dark_col : source_color = vec3(0.315, 0.365, 0.435);
-uniform vec3 cloud_mid_col : source_color = vec3(0.452, 0.496, 0.556);
-uniform vec3 cloud_break_col : source_color = vec3(0.780, 0.822, 0.872);
-uniform vec3 horizon_mist_col : source_color = vec3(0.546, 0.596, 0.652);
+uniform vec3 zenith_col : source_color = vec3(0.068, 0.278, 0.688);
+uniform vec3 mid_blue_col : source_color = vec3(0.215, 0.495, 0.848);
+uniform vec3 storm_dark_col : source_color = vec3(0.325, 0.455, 0.635);
+uniform vec3 cloud_mid_col : source_color = vec3(0.715, 0.790, 0.880);
+uniform vec3 cloud_break_col : source_color = vec3(0.980, 0.985, 0.995);
+uniform vec3 horizon_mist_col : source_color = vec3(0.565, 0.735, 0.895);
 uniform float u_time = 0.0;
 uniform float canopy_opacity = 1.0;
 
@@ -112,6 +114,19 @@ float sk_fbm(vec2 p) {
 	return v;
 }
 
+float sk_billow(vec2 p) {
+	float v = 0.0;
+	float a = 0.52;
+	mat2 rot = mat2(vec2(0.80, 0.60), vec2(-0.60, 0.80));
+	for (int i = 0; i < 5; i++) {
+		float n = sk_noise(p);
+		v += a * (1.0 - abs(2.0 * n - 1.0));
+		p = rot * p * 2.08 + vec2(-3.71, 6.23);
+		a *= 0.48;
+	}
+	return v;
+}
+
 void vertex() {
 	v_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
@@ -132,7 +147,16 @@ void fragment() {
 	float elev = clamp(dir.y, 0.0, 1.0);
 	float sun_dot = max(dot(dir, sdir), 0.0);
 
-	// Sweeping high-latitude Hebrides/Andor perspective stratocumulus banks (synchronized with lake eval_andor_sky!)
+	// 1. Crisp cold North-Atlantic / Scottish Highlands Rayleigh blue sky gradient
+	vec3 sky_blue = mix(mid_blue_col, zenith_col, pow(elev, 0.54));
+	float low_atmo = pow(1.0 - elev, 3.2);
+	sky_blue = mix(sky_blue, horizon_mist_col, low_atmo * 0.64);
+	// Realistic crisp compact solar disc + subtle multi-lobe Mie atmospheric corona
+	float sun_corona = pow(sun_dot, 12.0) * 0.22 + pow(sun_dot, 88.0) * 0.58;
+	float sun_disc = smoothstep(0.99945, 0.99990, sun_dot) * 2.10;
+	sky_blue += vec3(1.0, 0.98, 0.93) * (sun_corona + sun_disc);
+
+	// 2. Macro cloud envelope synchronized with lake eval_andor_sky (low storm_field = clouds, high = open blue sky)
 	vec2 proj = dir.xz / (elev + 0.165);
 	vec2 wind_proj = vec2(proj.x * 0.56 + proj.y * 0.24, -proj.x * 0.20 + proj.y * 1.12);
 	vec2 drift_hi = vec2(u_time * 0.010, -u_time * 0.005);
@@ -141,45 +165,53 @@ void fragment() {
 	float warp = sk_fbm(wind_proj * 0.28 + drift_hi * 0.65);
 	vec2 uv_hi = wind_proj * 0.42 + vec2(warp * 0.92, -warp * 0.60) + drift_hi;
 	float hi_deck = sk_fbm(uv_hi);
-
-	// Domain-warped ridge/billow shaping for sculpted 3D Hebrides storm underbellies & crisp silver rifts
 	vec2 uv_lo = wind_proj * 0.66 + vec2(hi_deck * 0.80, -warp * 0.66) + drift_lo;
 	float lo_n = sk_fbm(uv_lo);
 	float ridge = 1.0 - abs(2.0 * lo_n - 1.0);
-	vec2 sun_step = normalize(sdir.xz + vec2(0.0001)) * 0.15;
-	float lo_toward_sun = sk_fbm(uv_lo + sun_step);
-	float rim_lit = clamp((lo_n - lo_toward_sun) * 3.8 + 0.22, 0.0, 1.0);
-
 	float storm_field = lo_n * 0.54 + hi_deck * 0.30 + ridge * 0.16;
-	float storm_thick = smoothstep(0.30, 0.70, storm_field);
-	float deep_belly = smoothstep(0.50, 0.84, storm_field);
-	float silver_rift = smoothstep(0.46, 0.16, storm_field);
-	float sun_break = pow(sun_dot, 4.2) * (0.28 + 0.72 * silver_rift);
-	float silver_lining = smoothstep(0.26, 0.56, storm_field) * (1.0 - smoothstep(0.54, 0.78, storm_field)) * rim_lit;
+	float macro_cloud = 1.0 - storm_field;
 
-	// Sculpted silver-steel cloud breaks (capped cleanly below chalk white!)
-	vec3 rift_sky = mix(cloud_mid_col * 1.15, cloud_break_col, clamp(0.28 + silver_rift * 0.68 + sun_break * 0.30, 0.0, 1.0));
-	// Deep brooding Hebrides slate-indigo storm undersides
-	vec3 belly_col = mix(storm_dark_col, cloud_mid_col, clamp(rim_lit * 0.48 + (1.0 - storm_thick) * 0.34 + ridge * 0.16, 0.0, 1.0));
-	belly_col = mix(belly_col, zenith_col * 0.80, deep_belly * 0.72);
+	// 3. Isotropic billowy cumulus / stratocumulus sculpting (crisp voluminous clouds + open blue sky everywhere!)
+	vec2 cum_uv = dir.xz / (elev + 0.22) * 0.95 + vec2(u_time * 0.012, -u_time * 0.006);
+	float cum_warp = sk_fbm(cum_uv * 0.58 + vec2(1.4, -2.1));
+	vec2 puff_uv = cum_uv + vec2(cum_warp * 0.46, -cum_warp * 0.40);
+	float puff_lo = sk_fbm(puff_uv * 1.18);
+	float puff_billow = sk_billow(puff_uv * 2.05);
+	float puff_fine = sk_fbm(puff_uv * 4.60 + vec2(2.7, -4.3));
 
-	vec3 col = mix(rift_sky, belly_col, clamp(storm_thick * 0.92, 0.0, 0.96));
-	col += mix(cloud_break_col, vec3(0.76, 0.78, 0.82), pow(sun_dot, 3.0) * 0.40) * (silver_lining * 0.44 + sun_break * 0.24);
+	// Combine lake-coherent macro placement with evenly distributed billowing cumulus clusters
+	float cloud_field = clamp(macro_cloud * 0.32 + puff_lo * 0.40 + puff_billow * 0.28 - (1.0 - puff_fine) * 0.06, 0.0, 1.0);
 
-	// Subtle brooding diagonal crepuscular light shafts slanting down from northern cloud breaks
-	float az = atan(dir.x, -dir.z);
-	float ray_u = az * 5.2 + elev * 4.6 - u_time * 0.022;
-	float rays_n = sk_noise(vec2(ray_u, 1.7)) * 0.58 + sk_noise(vec2(ray_u * 2.4 + 2.3, 4.1)) * 0.42;
-	float rays_mask = smoothstep(0.48, 0.84, rays_n) * smoothstep(0.015, 0.09, elev) * (1.0 - smoothstep(0.20, 0.42, elev));
-	float ray_bias = 0.24 + 0.76 * pow(sun_dot, 2.0);
-	col += cloud_break_col * rays_mask * ray_bias * 0.18;
+	// Directional 3D sun-side relief across cumulus puffs (gleaming white crowns vs cool coastal blue-slate undersides)
+	vec2 sun_step = normalize(sdir.xz + vec2(0.0001)) * 0.12;
+	float puff_sun = sk_fbm((puff_uv + sun_step) * 1.18) * 0.55 + sk_billow((puff_uv + sun_step) * 2.05) * 0.45;
+	float puff_here = puff_lo * 0.55 + puff_billow * 0.45;
+	float sun_facing = clamp((puff_here - puff_sun) * 5.2 + 0.54, 0.0, 1.0);
 
-	// Distant dark rain-squall curtains descending along the far storm horizon
-	float squall_n = sk_noise(vec2(az * 3.1 - 0.8, 7.4));
-	float squall_m = smoothstep(0.54, 0.84, squall_n) * smoothstep(0.008, 0.05, elev) * (1.0 - smoothstep(0.11, 0.24, elev));
-	col = mix(col, storm_dark_col * 0.76, squall_m * 0.46);
+	// Delicate high-altitude wispy coastal cirrus in the clear blue sky
+	float cirrus_n = sk_fbm(vec2(cum_uv.x * 1.35 + cum_warp * 0.65, cum_uv.y * 0.52) + drift_hi * 1.4);
+	float cirrus = smoothstep(0.62, 0.85, cirrus_n) * smoothstep(0.08, 0.30, elev) * 0.18;
+	vec3 col = mix(sky_blue, cloud_break_col, cirrus);
 
-	// Seamless cold-silver horizon mist veil matching WaterLightningFX haze_col identically (zero ruler seam!)
+	// Crisp sculpted cumulus banks (~46% clouds / ~54% vivid cerulean-cobalt blue sky across all headings!)
+	float cloud_cov = smoothstep(0.435, 0.595, cloud_field) * smoothstep(0.014, 0.095, elev);
+	float cloud_thick = smoothstep(0.49, 0.72, cloud_field);
+	float silver_rim = smoothstep(0.41, 0.52, cloud_field) * (1.0 - smoothstep(0.53, 0.66, cloud_field)) * (0.45 + 0.55 * sun_facing);
+	float sun_fwd = pow(sun_dot, 6.0);
+
+	// High-contrast sunlit cumulus shading: crisp white-ivory crowns & edges, sculpted cool blue-slate bases
+	vec3 cloud_under = mix(storm_dark_col, cloud_mid_col, clamp(0.20 + sun_facing * 0.46 + puff_fine * 0.18, 0.0, 1.0));
+	vec3 cloud_crown = mix(cloud_mid_col, cloud_break_col, clamp(0.48 + sun_facing * 0.50 + puff_billow * 0.18, 0.0, 1.0));
+	vec3 cloud_col = mix(cloud_under, cloud_crown, clamp(0.24 + sun_facing * 0.62 + (1.0 - cloud_thick) * 0.24, 0.0, 1.0));
+	cloud_col += vec3(1.0, 0.98, 0.94) * (silver_rim * 0.30 + sun_fwd * (0.20 + 0.28 * (1.0 - cloud_thick)));
+
+	// Distance aerial softening near horizon so far clouds settle cleanly into coastal blue haze
+	float dist_haze = pow(1.0 - elev, 4.4);
+	cloud_col = mix(cloud_col, mix(horizon_mist_col, cloud_break_col, 0.52), dist_haze * 0.56);
+
+	col = mix(col, cloud_col, clamp(cloud_cov * 0.96, 0.0, 0.98));
+
+	// Seamless silvery-blue horizon mist veil matching WaterLightningFX haze_col identically (zero ruler seam!)
 	float hor_veil = exp(-pow(elev / 0.048, 1.55));
 	col = mix(col, horizon_mist_col, clamp(hor_veil * 0.96, 0.0, 0.98));
 
@@ -1050,7 +1082,7 @@ func _find_world_env() -> WorldEnvironment:
 func _build_dramatic_andor_sky() -> void:
 	var sun_d := Vector3(-0.36, 0.32, -0.88).normalized()
 
-	# 1. Unify WorldEnvironment sky & fog horizon with our moody Hebrides palette
+	# 1. Unify WorldEnvironment sky & fog horizon with our crisp North-Atlantic blue sky palette
 	var wenv: WorldEnvironment = _find_world_env()
 	if wenv != null and wenv.environment != null:
 		var env: Environment = wenv.environment
@@ -1061,23 +1093,23 @@ func _build_dramatic_andor_sky() -> void:
 		if env.sky != null and env.sky.sky_material is ShaderMaterial:
 			var sm: ShaderMaterial = env.sky.sky_material as ShaderMaterial
 			sm.set_shader_parameter("zenith_col", SKY_ZENITH_COL)
-			sm.set_shader_parameter("mid_col", SKY_CLOUD_MID_COL)
+			sm.set_shader_parameter("mid_col", SKY_MID_BLUE_COL)
 			sm.set_shader_parameter("horizon_col", SKY_HORIZON_MIST_COL)
 			sm.set_shader_parameter("cloud_lit_col", SKY_CLOUD_BREAK_COL)
 			sm.set_shader_parameter("cloud_shd_col", SKY_STORM_DARK_COL)
-			sm.set_shader_parameter("cloud_cover", 0.76)
-			sm.set_shader_parameter("cloud_scale", 2.4)
-			sm.set_shader_parameter("cloud_sharpness", 0.66)
-			sm.set_shader_parameter("sun_gain", 0.48)
+			sm.set_shader_parameter("cloud_cover", 0.50)
+			sm.set_shader_parameter("cloud_scale", 2.1)
+			sm.set_shader_parameter("cloud_sharpness", 0.44)
+			sm.set_shader_parameter("sun_gain", 1.65)
 			sm.set_shader_parameter("mie_strength", 0.36)
 
-	# 2. Hide legacy pale SkyCumulusLayer box so our brooding Hebrides storm canopy renders cleanly
+	# 2. Hide legacy pale SkyCumulusLayer box so our crisp coastal blue-and-cloud canopy renders cleanly
 	if _surface_root != null and is_instance_valid(_surface_root):
 		var cum: Node = _surface_root.get_node_or_null("SkyCumulusLayer")
 		if cum is Node3D:
 			(cum as Node3D).visible = false
 
-	# 3. Build custom layered procedural Andor Hebrides brooding storm sky dome
+	# 3. Build custom layered procedural Andor coastal blue sky + sunlit clouds dome
 	var sh := Shader.new()
 	sh.code = ANDOR_SKY_CANOPY_SHADER
 	_sky_mat = ShaderMaterial.new()
@@ -1085,6 +1117,7 @@ func _build_dramatic_andor_sky() -> void:
 	_sky_mat.render_priority = -24
 	_sky_mat.set_shader_parameter("sun_dir", sun_d)
 	_sky_mat.set_shader_parameter("zenith_col", SKY_ZENITH_COL)
+	_sky_mat.set_shader_parameter("mid_blue_col", SKY_MID_BLUE_COL)
 	_sky_mat.set_shader_parameter("storm_dark_col", SKY_STORM_DARK_COL)
 	_sky_mat.set_shader_parameter("cloud_mid_col", SKY_CLOUD_MID_COL)
 	_sky_mat.set_shader_parameter("cloud_break_col", SKY_CLOUD_BREAK_COL)
@@ -1114,41 +1147,17 @@ func _sync_mirror_water_palette() -> void:
 		_water_fx.call(
 			"set_mirror_sky_palette",
 			SKY_ZENITH_COL,
-			SKY_STORM_DARK_COL,
-			SKY_CLOUD_BREAK_COL,
+			SKY_MID_BLUE_COL,
+			LAKE_CLOUD_REFL_COL,
 			SKY_HORIZON_MIST_COL,
-			1.28
+			1.24
 		)
 
 
 func _build_environment_atmosphere() -> void:
 	var is_mob: bool = _is_mobile_mode()
-	# Pure authentic Andor horizon: 8 slanted distant rain-squall curtains + 6 low shoreline mist ribbons (ZERO non-Andor pointy spires!)
-	var n_squalls: int = 4 if is_mob else 8
-	var sq_mesh := QuadMesh.new()
-	sq_mesh.size = Vector2(1480.0, 820.0)
-	var center_ref := Vector3(0.0, LAKE_Y + 340.0, -580.0)
-	for si in range(n_squalls):
-		var az: float = deg_to_rad(-145.0 + float(si) * (290.0 / float(maxi(1, n_squalls - 1))))
-		var dist: float = 3400.0 + float(si % 3) * 650.0
-		var smat := ShaderMaterial.new()
-		smat.shader = _rain_squall_shader
-		smat.set_shader_parameter("squall_col", Color(0.24, 0.30, 0.38))
-		smat.set_shader_parameter("opacity", 0.26 if (si % 2 == 0) else 0.20)
-		smat.set_shader_parameter("u_time", 0.0)
-		smat.set_shader_parameter("u_seed", float(si) * 3.71 + 1.2)
-		_squall_mats.append(smat)
-		var sq := MeshInstance3D.new()
-		sq.name = "RainSquallCurtain_%d" % si
-		sq.mesh = sq_mesh
-		sq.material_override = smat
-		sq.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		var sq_pos := Vector3(sin(az) * dist, LAKE_Y + 340.0, -580.0 - cos(az) * dist)
-		_world_props_root.add_child(sq)
-		sq.look_at_from_position(sq_pos, center_ref, Vector3.UP)
-		sq.rotate_object_local(Vector3.FORWARD, deg_to_rad(11.0))
-
 	# Low Shoreline Mist Ribbons hugging the distant stepped limestone quarry cliffs (4,800-6,400m)
+	# (Keep the crisp blue sky free of dark slanted rain-squall quads!)
 	var n_mist: int = 3 if is_mob else 6
 	var mr_mesh := QuadMesh.new()
 	mr_mesh.size = Vector2(2200.0, 170.0)
@@ -1159,7 +1168,7 @@ func _build_environment_atmosphere() -> void:
 		var mmat := ShaderMaterial.new()
 		mmat.shader = _mist_ribbon_shader
 		mmat.set_shader_parameter("mist_col", SKY_HORIZON_MIST_COL)
-		mmat.set_shader_parameter("opacity", 0.22)
+		mmat.set_shader_parameter("opacity", 0.14)
 		mmat.set_shader_parameter("u_time", 0.0)
 		mmat.set_shader_parameter("u_seed", float(mi) * 2.41 + 0.5)
 		_mist_mats.append(mmat)

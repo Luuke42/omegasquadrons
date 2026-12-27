@@ -103,6 +103,7 @@ var _wing_form_t: float = 0.0
 var _wing_form_slot_offset: Vector3 = Vector3.ZERO
 var _wing_form_target: Node3D = null
 var _wing_form_is_capital: bool = false
+const AI_VS_CAPITAL_DMG_SCALE: float = 0.38
 var _wing_form_torp_fired: bool = false
 var _wing_form_side: float = 1.0
 var _player_engage_shots: int = 0
@@ -2220,7 +2221,10 @@ func _process(delta: float) -> void:
 					_fire_cd = (0.68 if _state == "rescue_player" else (randf_range(0.75, 1.30) if in_player_form else randf_range(1.45, 2.55))) * (1.45 if tgt_cloud_c > 0.42 else 1.0)
 				var sp_mul: float = (0.48 if (_state == "rescue_player" or in_player_form) else (1.0 + tgt_cloud_c * 1.85)) * (1.85 if _panic_t > 0.0 else 1.0)
 				var is_vs_player: bool = _current_target.is_in_group("player")
+				var is_vs_capital: bool = _is_capital_or_subsystem_target(_current_target) or (in_player_form and _wing_form_is_capital)
 				var dmg: float = 5.5 if is_vs_player else (28.0 if _state == "rescue_player" else (18.0 if in_player_form else 14.0))
+				if is_vs_capital and not is_vs_player:
+					dmg *= AI_VS_CAPITAL_DMG_SCALE
 				var muzzle_p: Vector3 = nxt_pos + new_fwd * (_extent * 0.50)
 				var cm_n: Marker3D = null
 				if not _cannon_markers.is_empty():
@@ -2250,7 +2254,7 @@ func _process(delta: float) -> void:
 					var torp_p: Vector3 = nxt_pos + new_fwd * (_extent * 0.55)
 					if not _torpedo_markers.is_empty() and is_instance_valid(_torpedo_markers[0]):
 						torp_p = _torpedo_markers[0].global_position
-					_vfx.fire_torpedo(torp_p, aim_dir, 430.0, t_col, faction, 95.0, false, _current_target, "proton")
+					_vfx.fire_torpedo(torp_p, aim_dir, 430.0, t_col, faction, 95.0 * AI_VS_CAPITAL_DMG_SCALE, false, _current_target, "proton")
 				if cam_a != null and is_instance_valid(cam_a):
 					var fire_cam_d: float = nxt_pos.distance_to(cam_a.global_position)
 					if cm_n != null and fire_cam_d < 450.0:
@@ -2264,6 +2268,17 @@ func _process(delta: float) -> void:
 		else:
 			_burst_left = 0
 			_fire_cd = 0.35
+
+func _is_capital_or_subsystem_target(tgt: Node3D) -> bool:
+	if tgt == null or not is_instance_valid(tgt):
+		return false
+	if tgt is SquadronCapital:
+		return true
+	if tgt.get("parent_cap") != null or tgt.get("is_shield_gen") != null:
+		return true
+	if tgt.has_method("get_alive_subsystems"):
+		return true
+	return false
 
 func new_fwd_fallback(v: Vector3) -> Vector3:
 	return v.normalized() if v.length_squared() > 0.001 else Vector3.FORWARD

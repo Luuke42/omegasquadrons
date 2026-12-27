@@ -151,6 +151,7 @@ var _spawn_basis: Basis = Basis.IDENTITY
 var _star_dome: MeshInstance3D = null
 var _star_mat: ShaderMaterial = null
 var _entry_light: OmniLight3D = null
+var _reversion_sweep_light: OmniLight3D = null
 var _ring_shader: Shader = null
 var _sphere_shader: Shader = null
 var _flash_mat_base: StandardMaterial3D = null
@@ -161,6 +162,10 @@ var _cap_prep_pending: Array[Dictionary] = []
 var _caps_live: Array[Dictionary] = []
 var _flashes: Array[Dictionary] = []
 var _warmup_star_flow: float = 0.20
+
+static func _smootherstep(u: float) -> float:
+	var c: float = clampf(u, 0.0, 1.0)
+	return c * c * c * (c * (c * 6.0 - 15.0) + 10.0)
 
 func _ready() -> void:
 	# Strictly after PlayerStarfighter (-10), strictly before battle scene (5) and FlightHUD (10)
@@ -235,7 +240,12 @@ func set_prestage_hold(held: bool) -> void:
 		_star_mat.set_shader_parameter("intensity", 1.22)
 		_star_mat.set_shader_parameter("flow", _warmup_star_flow)
 	if _entry_light != null and is_instance_valid(_entry_light):
-		_entry_light.light_energy = 7.5
+		_entry_light.position = Vector3(0.0, _player_ext * 0.65, -_player_ext * 2.6)
+		_entry_light.light_color = Color(0.90, 0.97, 1.0)
+		_entry_light.light_energy = 8.8
+	if _reversion_sweep_light != null and is_instance_valid(_reversion_sweep_light):
+		_reversion_sweep_light.position = Vector3(-_player_ext * 0.55, _player_ext * 0.95, -_player_ext * 4.6)
+		_reversion_sweep_light.light_energy = 0.0
 	if not _exit_sfx_fired:
 		_exit_sfx_fired = true
 		_play_exit_sfx(-5.5)
@@ -436,12 +446,27 @@ func _build_exit_dome_and_light() -> void:
 
 	_entry_light = OmniLight3D.new()
 	_entry_light.name = "ArrivalFlashLight"
-	_entry_light.light_color = Color(0.62, 0.88, 1.0)
+	_entry_light.light_color = Color(0.90, 0.97, 1.0)
 	_entry_light.light_energy = 0.0
-	_entry_light.omni_range = 85.0
+	_entry_light.omni_range = maxf(95.0, _player_ext * 6.5)
+	_entry_light.omni_attenuation = 1.25
+	_entry_light.shadow_enabled = false
 	_entry_light.light_volumetric_fog_energy = 0.0
-	_entry_light.position = Vector3(0.0, _player_ext * 0.4, -_player_ext * 0.9)
+	_entry_light.position = Vector3(0.0, _player_ext * 0.65, -_player_ext * 2.6)
 	_player.add_child(_entry_light)
+
+	var is_mob_perf: bool = SquadronState.is_mobile_mode() and SquadronState.mobile_gfx_quality == "performance"
+	if not is_mob_perf:
+		_reversion_sweep_light = OmniLight3D.new()
+		_reversion_sweep_light.name = "ArrivalSquadronSweepLight"
+		_reversion_sweep_light.light_color = Color(0.38, 0.84, 1.0)
+		_reversion_sweep_light.light_energy = 0.0
+		_reversion_sweep_light.omni_range = maxf(125.0, _player_ext * 9.5)
+		_reversion_sweep_light.omni_attenuation = 1.15
+		_reversion_sweep_light.shadow_enabled = false
+		_reversion_sweep_light.light_volumetric_fog_energy = 0.0
+		_reversion_sweep_light.position = Vector3(-_player_ext * 0.55, _player_ext * 0.95, -_player_ext * 4.6)
+		_player.add_child(_reversion_sweep_light)
 
 func _play_exit_sfx(vol_db: float) -> void:
 	if ResourceLoader.exists(EXIT_SFX_PATH):
@@ -926,7 +951,12 @@ func _process(raw_delta: float) -> void:
 				_star_mat.set_shader_parameter("intensity", 1.22)
 				_star_mat.set_shader_parameter("flow", _warmup_star_flow)
 			if _entry_light != null and is_instance_valid(_entry_light):
-				_entry_light.light_energy = 7.5
+				_entry_light.position = Vector3(0.0, _player_ext * 0.65, -_player_ext * 2.6)
+				_entry_light.light_color = Color(0.90, 0.97, 1.0)
+				_entry_light.light_energy = 8.8
+			if _reversion_sweep_light != null and is_instance_valid(_reversion_sweep_light):
+				_reversion_sweep_light.position = Vector3(-_player_ext * 0.55, _player_ext * 0.95, -_player_ext * 4.6)
+				_reversion_sweep_light.light_energy = 0.0
 			if not _exit_sfx_fired:
 				_exit_sfx_fired = true
 				_play_exit_sfx(-5.5)
@@ -952,13 +982,40 @@ func _process(raw_delta: float) -> void:
 			_star_dome.queue_free()
 			_star_dome = null
 
+	# Crisp traveling reversion flash light pulse sweeping front-to-back over the arriving squadron!
 	if _entry_light != null and is_instance_valid(_entry_light):
-		if _elapsed < 0.48:
-			var lp := clampf(_elapsed / 0.48, 0.0, 1.0)
-			_entry_light.light_energy = 7.5 * pow(1.0 - lp, 1.8)
+		if _elapsed < 0.78:
+			var lp: float = clampf(_elapsed / 0.78, 0.0, 1.0)
+			var lp_e: float = _smootherstep(lp)
+			_entry_light.position = Vector3(
+				sin(lp * PI) * _player_ext * 0.28,
+				lerpf(_player_ext * 0.65, _player_ext * 0.14, lp_e),
+				lerpf(-_player_ext * 2.6, _player_ext * 4.0, lp_e)
+			)
+			var col_hi: Color = Color(0.92, 0.98, 1.0).lerp(Color(0.36, 0.84, 1.0), clampf(lp * 1.45, 0.0, 1.0))
+			_entry_light.light_color = col_hi.lerp(Color(0.16, 0.52, 1.0), clampf((lp - 0.55) / 0.45, 0.0, 1.0))
+			_entry_light.light_energy = 8.8 * (0.48 + 0.52 * sin(lp * PI)) * pow(1.0 - lp, 1.35)
 		else:
 			_entry_light.queue_free()
 			_entry_light = null
+
+	if _reversion_sweep_light != null and is_instance_valid(_reversion_sweep_light):
+		if _elapsed < 0.98:
+			var sw_u: float = clampf((_elapsed - 0.12) / 0.86, 0.0, 1.0)
+			if sw_u > 0.0:
+				var sw_e: float = _smootherstep(sw_u)
+				_reversion_sweep_light.position = Vector3(
+					lerpf(-_player_ext * 0.65, _player_ext * 0.65, sw_e),
+					lerpf(_player_ext * 0.95, _player_ext * 0.25, sw_e),
+					lerpf(-_player_ext * 4.6, _player_ext * 3.4, sw_e)
+				)
+				_reversion_sweep_light.light_color = Color(0.56, 0.90, 1.0).lerp(Color(0.20, 0.60, 1.0), sw_e)
+				_reversion_sweep_light.light_energy = 6.2 * sin(sw_u * PI) * (1.0 - sw_u * 0.35)
+			else:
+				_reversion_sweep_light.light_energy = 0.0
+		else:
+			_reversion_sweep_light.queue_free()
+			_reversion_sweep_light = null
 
 	# Smoothly ease camera from Rogue One low-rear framing into PlayerStarfighter chase camera
 	if _use_cam_ease and _player != null and is_instance_valid(_player):
@@ -1003,7 +1060,7 @@ func _process(raw_delta: float) -> void:
 			var st: float = float(ed["snap_t"]) + delta
 			ed["snap_t"] = st
 			var snap_p := clampf(st / SNAP_DURATION_FIGHTER, 0.0, 1.0)
-			var z_scale := lerpf(6.5, 1.0, 1.0 - pow(1.0 - snap_p, 4.0))
+			var z_scale := lerpf(6.5, 1.0, 1.0 - pow(1.0 - snap_p, 5.0))
 
 			var off: Vector3 = ed["offset"] as Vector3
 			var sway_ph: float = float(ed.get("sway_phase", 0.0))
@@ -1021,12 +1078,13 @@ func _process(raw_delta: float) -> void:
 
 			var peel_f := 0.0
 			if _elapsed <= hold_end:
-				var sway_x: float = sin(_elapsed * 1.15 + sway_ph) * 2.4
-				var sway_y: float = cos(_elapsed * 0.92 + sway_ph * 1.3) * 1.4
-				var sway_z: float = sin(_elapsed * 0.78 + sway_ph * 0.7) * 2.0
+				var sway_env: float = _smootherstep(_elapsed / 0.95)
+				var sway_x: float = sin(_elapsed * 0.88 + sway_ph) * 2.1 * sway_env
+				var sway_y: float = cos(_elapsed * 0.72 + sway_ph * 1.3) * 1.2 * sway_env
+				var sway_z: float = sin(_elapsed * 0.62 + sway_ph * 0.7) * 1.7 * sway_env
 				var target_pos: Vector3 = p_pos + form_basis.x * (off.x + sway_x) + form_basis.y * (off.y + sway_y) + (-form_basis.z) * (-off.z + sway_z)
 				if snap_p < 1.0:
-					cur_pos = cur_pos.lerp(target_pos, 1.0 - exp(-delta * 14.0))
+					cur_pos = cur_pos.lerp(target_pos, 1.0 - exp(-delta * 12.0))
 					cur_vel = p_fwd * p_spd
 				else:
 					var err: Vector3 = target_pos - cur_pos
@@ -1039,7 +1097,7 @@ func _process(raw_delta: float) -> void:
 					cur_pos += cur_vel * delta
 				var vel_dir: Vector3 = cur_vel.normalized() if cur_vel.length_squared() > 1.0 else p_fwd
 				var lat_err: float = (target_pos - cur_pos).dot(form_basis.x)
-				var bank_rad: float = clampf(-lat_err * 0.018 + sin(_elapsed * 1.1 + sway_ph) * 0.055, -0.55, 0.55)
+				var bank_rad: float = clampf(-lat_err * 0.016 + sin(_elapsed * 0.85 + sway_ph) * 0.045 * sway_env, -0.52, 0.52)
 				var ref_up: Vector3 = Vector3.UP if absf(vel_dir.dot(Vector3.UP)) < 0.94 else form_basis.y
 				var des_basis: Basis = Basis.looking_at(vel_dir, ref_up).orthonormalized() * Basis(Vector3.BACK, bank_rad)
 				cur_basis = cur_basis.slerp(des_basis, 1.0 - exp(-delta * rot_lag)).orthonormalized()
@@ -1050,18 +1108,19 @@ func _process(raw_delta: float) -> void:
 					ed["peel_right"] = cur_basis.x.normalized()
 					ed["peel_up"] = cur_basis.y.normalized()
 				peel_f = clampf((_elapsed - hold_end) / maxf(0.35, total_end - hold_end), 0.0, 1.0)
+				var peel_e: float = _smootherstep(peel_f)
 				var pfwd: Vector3 = ed["peel_fwd"] as Vector3
 				var pright: Vector3 = ed["peel_right"] as Vector3
 				var pup: Vector3 = ed["peel_up"] as Vector3
 				var pdir: float = float(ed["peel_dir"])
-				var peel_spd: float = p_spd * (1.2 + peel_f * 2.8)
-				var peel_vel: Vector3 = pfwd * peel_spd + pright * (pdir * peel_f * 165.0) + pup * (peel_f * 52.0)
-				cur_vel = cur_vel.lerp(peel_vel, 1.0 - exp(-delta * 4.5))
+				var peel_spd: float = p_spd * (1.0 + peel_e * 2.75)
+				var peel_vel: Vector3 = pfwd * peel_spd + pright * (pdir * peel_e * 172.0) + pup * (peel_e * 54.0)
+				cur_vel = cur_vel.lerp(peel_vel, 1.0 - exp(-delta * 4.2))
 				cur_pos += cur_vel * delta
 				var p_vdir: Vector3 = cur_vel.normalized() if cur_vel.length_squared() > 1.0 else pfwd
 				var p_up: Vector3 = pup if absf(p_vdir.dot(pup)) < 0.94 else Vector3.UP
-				var peel_basis: Basis = Basis.looking_at(p_vdir, p_up).orthonormalized() * Basis(Vector3.BACK, pdir * peel_f * 0.65)
-				cur_basis = cur_basis.slerp(peel_basis, 1.0 - exp(-delta * 3.8)).orthonormalized()
+				var peel_basis: Basis = Basis.looking_at(p_vdir, p_up).orthonormalized() * Basis(Vector3.BACK, pdir * peel_e * 0.68)
+				cur_basis = cur_basis.slerp(peel_basis, 1.0 - exp(-delta * 3.6)).orthonormalized()
 
 			ed["cur_pos"] = cur_pos
 			ed["cur_vel"] = cur_vel
@@ -1070,7 +1129,7 @@ func _process(raw_delta: float) -> void:
 
 			wn.global_position = cur_pos
 			wn.global_transform.basis = cur_basis
-			var fade_s := 1.0 - smoothstep(0.68, 1.0, peel_f)
+			var fade_s := 1.0 - _smootherstep((peel_f - 0.66) / 0.34)
 			wn.scale = Vector3(fade_s, fade_s, z_scale * fade_s)
 
 			var pivots: Array = ed["pivots"] as Array
@@ -1103,13 +1162,13 @@ func _process(raw_delta: float) -> void:
 			continue
 		var st_c: float = minf(1.0, float(cd["snap_t"]) + delta / SNAP_DURATION_CAP)
 		cd["snap_t"] = st_c
-		var z_sc := lerpf(6.5, 1.0, 1.0 - pow(1.0 - st_c, 4.0))
+		var z_sc := lerpf(6.5, 1.0, 1.0 - pow(1.0 - st_c, 5.0))
 		cn.scale = Vector3(1.0, 1.0, z_sc)
 		if st_c >= 1.0 and not bool(cd.get("col_enabled", false)):
 			if bool(cd.get("col_baked", false)):
 				CollisionBaker.set_colliders_enabled(cn, true)
 			cd["col_enabled"] = true
-		cn.global_position += (cd["drift_dir"] as Vector3) * float(cd["drift_spd"]) * delta
+		cn.global_position += (cd["drift_dir"] as Vector3) * float(cd["drift_spd"]) * _smootherstep(st_c) * delta
 		_caps_live[i] = cd
 
 	# Update additive entry flashes & shockwave rings
@@ -1145,6 +1204,9 @@ func _clear_all() -> void:
 	if _entry_light != null and is_instance_valid(_entry_light):
 		_entry_light.queue_free()
 	_entry_light = null
+	if _reversion_sweep_light != null and is_instance_valid(_reversion_sweep_light):
+		_reversion_sweep_light.queue_free()
+	_reversion_sweep_light = null
 	for ed in _escorts:
 		var wn: Node3D = ed.get("node", null) as Node3D
 		if wn != null and is_instance_valid(wn):

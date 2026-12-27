@@ -42,14 +42,16 @@ var _explorer_watchdog_t: float = 0.0
 var _enemy_caps: Array[SquadronCapital] = []
 var _ds_turbolasers: Array = []
 var _radar_contacts: Array = []
-var _ally_tickets: int = 100
-var _enemy_tickets: int = 100
+const MATCH_START_TICKETS: int = 240
+const MATCH_ROUND_TIME_CAP: float = 360.0
+var _ally_tickets: int = MATCH_START_TICKETS
+var _enemy_tickets: int = MATCH_START_TICKETS
 var _player_kills: int = 0
 var _player_deaths: int = 0
 var _player_score: int = 0
 var _round_over: bool = false
 var _intermission_t: float = 0.0
-var _mp_round_remaining: float = 240.0
+var _mp_round_remaining: float = MATCH_ROUND_TIME_CAP
 const WATER_LIGHTNING_SCR := preload("res://scripts/vfx/water_lightning_fx.gd")
 const HYPERSPACE_ARRIVAL_SCR := preload("res://scripts/vfx/hyperspace_arrival.gd")
 const MOBILE_TOUCH_SCR := preload("res://scripts/ui/mobile_touch_controls.gd")
@@ -70,6 +72,7 @@ var _extra_subsystems: Array = []
 var _match_end_fly_t: float = 0.0
 var _match_end_title: String = ""
 var _match_end_wiped: bool = false
+var _outro_pending_black: bool = false
 var _mobile_drs_timer: float = 0.0
 var _mobile_drs_ema_fps: float = 60.0
 var _mobile_drs_cooldown: float = 0.0
@@ -670,7 +673,7 @@ func _ready() -> void:
 	FlightAudio.set_audio_3d_parent(self)
 	if not _arriving_live:
 		_start_level_music(0.85)
-	_mp_round_remaining = SquadronState.mp_round_seconds
+	_mp_round_remaining = maxf(MATCH_ROUND_TIME_CAP, float(SquadronState.mp_round_seconds))
 
 	_world_env = WorldEnvironment.new()
 	add_child(_world_env)
@@ -1024,9 +1027,10 @@ func _setup_splitscreen_player2_and_viewports(tid_m: String) -> void:
 	_player2.player_destroyed.connect(func():
 		if not SquadronState.explorer_mode:
 			if is_vs:
-				_enemy_tickets = maxi(0, _enemy_tickets - 5)
+				_enemy_tickets = maxi(0, _enemy_tickets - 4)
 			else:
-				_ally_tickets = maxi(0, _ally_tickets - 5)
+				_ally_tickets = maxi(0, _ally_tickets - 4)
+			_check_match_end()
 	)
 	_player2.hud_notice.connect(func(msg: String, col: Color, dur: float):
 		if _hud2 != null: _hud2.show_notice(msg, col, dur)
@@ -1776,7 +1780,7 @@ func _build_theater_world() -> void:
 				silo.core_destroyed.connect(func(sn: String, wp: Vector3):
 					if _hud != null:
 						_hud.show_notice("%s DESTROYED - TIBANNA SUPPLY CUT!" % sn, Color(1.0, 0.72, 0.24), 3.6)
-					_apply_objective_ticket_delta("empire", 20)
+					_apply_objective_ticket_delta("empire", 14)
 					if _vfx != null:
 						_vfx.spawn_explosion(wp, 7.2, Color(1.0, 0.56, 0.14), true)
 				)
@@ -2045,7 +2049,9 @@ func _build_theater_world() -> void:
 			_scarif_ground_battle.connect("notice_requested", func(m: String, c: Color, d: float):
 				if _hud != null:
 					_hud.show_notice(m, c, d))
-			_scarif_ground_battle.connect("ticket_delta_requested", Callable(self, "_apply_objective_ticket_delta"))
+			_scarif_ground_battle.connect("ticket_delta_requested", func(team_d: String, d_val: int):
+				_apply_objective_ticket_delta(team_d, maxi(2, int(roundf(float(abs(d_val)) * 0.5))))
+			)
 			if ResourceLoader.exists("res://scripts/world/scarif_surface_overhaul.gd"):
 				var sc_ov_scr := ResourceLoader.load("res://scripts/world/scarif_surface_overhaul.gd") as Script
 				if sc_ov_scr != null:
@@ -2436,12 +2442,12 @@ func _build_theater_world() -> void:
 							[wp_hc + Vector3(0.0, 8.0, 0.0)], [320.0], [46.0],
 							Color(0.16, 0.12, 0.10), Color(1.0, 0.50, 0.14), Vector3(0.88, 0.0, 0.46), 310 + hci
 						))
-						_apply_objective_ticket_delta("empire", 15)
+						_apply_objective_ticket_delta("empire", 10)
 						if p_fac_geo != "empire":
 							_player_score += 350
 						if _hud != null:
 							_hud.show_notice("%s DESTROYED!" % n_hc, Color(1.0, 0.80, 0.32), 3.4)
-							_hud.push_killfeed("%s DESTROYED (-15)" % n_hc, Color(1.0, 0.78, 0.30))
+							_hud.push_killfeed("%s DESTROYED (-10)" % n_hc, Color(1.0, 0.78, 0.30))
 						if _player != null:
 							_player.add_camera_shake(0.50)
 					)
@@ -2479,11 +2485,11 @@ func _build_theater_world() -> void:
 			core_tgt.position = core_pos + Vector3(-18.0, -112.0, 278.0)
 			core_tgt.setup_core("CORE SHIP STABILIZER", "empire", 640.0, 74.0, Color(1.0, 0.56, 0.14), _vfx, false, true, true)
 			core_tgt.core_destroyed.connect(func(_n: String, _wp: Vector3):
-				_apply_objective_ticket_delta("empire", 25)
+				_apply_objective_ticket_delta("empire", 20)
 				if p_fac_geo != "empire":
 					_player_score += 500
 				if _hud != null:
-					_hud.push_killfeed("CORE SHIP DESTROYED (-25)", Color(1.0, 0.72, 0.24))
+					_hud.push_killfeed("CORE SHIP DESTROYED (-20)", Color(1.0, 0.72, 0.24))
 				if _player != null:
 					_player.add_camera_shake(0.90)
 				trigger_geonosis_core_crash(0.0)
@@ -2657,11 +2663,11 @@ func _build_theater_world() -> void:
 						hf_ref.rotation_degrees.z += 38.0
 					if hf_idx < _geo_hailfires.size():
 						_geo_hailfires[hf_idx]["alive"] = false
-					_apply_objective_ticket_delta("empire", 5)
+					_apply_objective_ticket_delta("empire", 2)
 					if p_fac_geo != "empire":
 						_player_score += 150
 					if _hud != null:
-						_hud.push_killfeed("%s DESTROYED (-5)" % n_hf, Color(1.0, 0.72, 0.28))
+						_hud.push_killfeed("%s DESTROYED (-2)" % n_hf, Color(1.0, 0.72, 0.28))
 				)
 				if p_fac_geo != "empire":
 					_enemy_units.append(hf_tgt)
@@ -2908,7 +2914,7 @@ func _build_theater_world() -> void:
 				if _vfx != null:
 					_vfx.spawn_explosion(wp, 14.0, Color(1.0, 0.62, 0.18), true)
 					_vfx.spawn_explosion(wp + Vector3(0.0, 32.0, 90.0), 9.5, Color(1.0, 0.44, 0.12), true)
-				_apply_objective_ticket_delta("empire", 100)
+				_apply_objective_ticket_delta("empire", MATCH_START_TICKETS)
 			)
 			var port_light := OmniLight3D.new()
 			port_light.light_color = Color(1.0, 0.46, 0.14)
@@ -5337,7 +5343,7 @@ func _build_kamino_world() -> void:
 		tr_t.core_destroyed.connect(func(tn: String, wp: Vector3):
 			if _hud != null:
 				_hud.show_notice("%s DESTROYED - TIPOCA DOME SECURED!" % tn, Color(0.36, 0.90, 1.0), 3.6)
-			_apply_objective_ticket_delta("empire", 18)
+			_apply_objective_ticket_delta("empire", 12)
 			if _vfx != null:
 				_vfx.spawn_explosion(wp, 7.6, Color(1.0, 0.56, 0.16), true)
 		)
@@ -5897,7 +5903,7 @@ func _build_umbara_world() -> void:
 		mhc_t.core_destroyed.connect(func(mn: String, wp: Vector3):
 			if _hud != null:
 				_hud.show_notice("%s DESTROYED!" % mn, Color(0.28, 0.92, 1.0), 3.0)
-			_apply_objective_ticket_delta("empire", 14)
+			_apply_objective_ticket_delta("empire", 8)
 			if _vfx != null:
 				_vfx.spawn_explosion(wp, 6.2, Color(0.28, 0.90, 1.0), true)
 		)
@@ -8371,6 +8377,7 @@ func _on_narkina_gozanti_tie_dropped(world_pos: Vector3, forward_dir: Vector3) -
 			tie_bot.look_at(world_pos + forward_dir * 40.0, Vector3.UP)
 
 func _restart_current_battle() -> void:
+	_outro_pending_black = false
 	if _outro_director != null and is_instance_valid(_outro_director):
 		_outro_director.call("stop_and_cleanup")
 	if get_tree() != null and get_tree().paused:
@@ -8401,7 +8408,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			if _round_over:
 				if _hud != null and _hud.is_intermission_open():
 					_return_to_main_menu()
-				elif _match_end_fly_t > 0.0:
+				elif (not _outro_pending_black) and _match_end_fly_t > 0.0:
 					_match_end_fly_t = 0.01
 				return
 			if _hud != null and _hud.is_respawn_picker_open():
@@ -8443,7 +8450,8 @@ func _on_pause_toggled(is_p: bool) -> void:
 func _on_player_destroyed() -> void:
 	_player_deaths += 1
 	if not SquadronState.explorer_mode:
-		_ally_tickets = maxi(0, _ally_tickets - 5)
+		_ally_tickets = maxi(0, _ally_tickets - 4)
+		_check_match_end()
 
 func _on_player_respawn_choice_needed() -> void:
 	if _player == null or _hud == null or _round_over:
@@ -8504,7 +8512,7 @@ func _on_ai_destroyed(unit: AiSquadronShip, by_player: bool) -> void:
 	var player_fac: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
 	if unit.faction != player_fac:
 		if not SquadronState.explorer_mode:
-			_enemy_tickets = maxi(0, _enemy_tickets - 5)
+			_enemy_tickets = maxi(0, _enemy_tickets - 3)
 		if by_player:
 			_player_kills += 1
 			_player_score += 100
@@ -8521,7 +8529,7 @@ func _on_ai_destroyed(unit: AiSquadronShip, by_player: bool) -> void:
 				_player.add_camera_shake(0.16)
 	else:
 		if not SquadronState.explorer_mode:
-			_ally_tickets = maxi(0, _ally_tickets - 4)
+			_ally_tickets = maxi(0, _ally_tickets - 3)
 		_hud.push_killfeed("%s LOST" % unit.callsign, Color(1.0, 0.46, 0.38))
 	if unit.is_squad_leader:
 		for wb in _all_bots:
@@ -8781,26 +8789,26 @@ func _on_ai_friendly_fire_hit(victim: Node3D, shooter: Node3D, fatal: bool) -> v
 
 func _on_ground_unit_destroyed(unit: Node3D, by_player: bool) -> void:
 	var wk: String = str(unit.get("walker_kind")) if unit.get("walker_kind") != null else ""
-	var t_loss: int = 20
+	var t_loss: int = 12
 	var sc_add: int = 300
 	match wk:
 		"dwarf_spider":
-			t_loss = 3
+			t_loss = 2
 			sc_add = 75
 		"homing_spider", "atst":
-			t_loss = 6
+			t_loss = 3
 			sc_add = 150
 		"tx130":
-			t_loss = 8
+			t_loss = 4
 			sc_add = 200
 		"atte":
-			t_loss = 12
+			t_loss = 8
 			sc_add = 250
 		"atat", "atact":
-			t_loss = 20
+			t_loss = 14
 			sc_add = 300
 		"juggernaut":
-			t_loss = 24
+			t_loss = 16
 			sc_add = 450
 	var u_fac: String = str(unit.get("faction")) if unit.get("faction") != null else "empire"
 	var player_fac: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
@@ -8820,8 +8828,8 @@ func _on_ground_unit_destroyed(unit: Node3D, by_player: bool) -> void:
 
 func _apply_objective_ticket_delta(team_damaged: String, loss: int) -> void:
 	if SquadronState.explorer_mode:
-		_ally_tickets = 100
-		_enemy_tickets = 100
+		_ally_tickets = MATCH_START_TICKETS
+		_enemy_tickets = MATCH_START_TICKETS
 		return
 	var player_fac: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
 	var amt: int = maxi(0, loss)
@@ -8841,11 +8849,11 @@ func _on_cap_subsystem_destroyed(cap_name: String, sub_name: String, fac: String
 	var player_fac: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
 	if fac != player_fac:
 		if not SquadronState.explorer_mode:
-			_enemy_tickets = maxi(0, _enemy_tickets - 15)
+			_enemy_tickets = maxi(0, _enemy_tickets - 12)
 		if by_player:
 			_player_score += 250
-		_hud.show_notice("%s DESTROYED" % sub_name if SquadronState.explorer_mode else "%s DESTROYED (-15 TICKETS)" % sub_name, Color(0.42, 0.94, 1.0), 3.0)
-		_hud.push_killfeed("%s DOWN" % sub_name if SquadronState.explorer_mode else "%s DOWN (-15)" % sub_name, Color(0.42, 0.94, 1.0))
+		_hud.show_notice("%s DESTROYED" % sub_name if SquadronState.explorer_mode else "%s DESTROYED (-12 TICKETS)" % sub_name, Color(0.42, 0.94, 1.0), 3.0)
+		_hud.push_killfeed("%s DOWN" % sub_name if SquadronState.explorer_mode else "%s DOWN (-12)" % sub_name, Color(0.42, 0.94, 1.0))
 		if str(_theater["id"]) == "atollon" and not _atollon_escaped and "GRAV" in sub_name.to_upper():
 			var grav_left := 0
 			for ec in _enemy_caps:
@@ -8858,7 +8866,7 @@ func _on_cap_subsystem_destroyed(cap_name: String, sub_name: String, fac: String
 					_vfx.spawn_explosion(Vector3(-560.0, 85.0, -260.0), 6.2, Color(0.38, 0.88, 1.0), false)
 					_vfx.spawn_explosion(Vector3(-240.0, 165.0, -140.0), 4.8, Color(0.38, 0.88, 1.0), false)
 				if not SquadronState.explorer_mode:
-					_enemy_tickets = maxi(0, _enemy_tickets - 35)
+					_enemy_tickets = maxi(0, _enemy_tickets - 24)
 		if str(_theater["id"]) == "scarif" and _scarif_act < 3 and "SHIELD" in sub_name.to_upper():
 			var is_isd1 := (cap_name == "ISD Persecutor")
 			var is_gate := (cap_name == "Shield Gate" or cap_name == "Enemy Flagship")
@@ -8871,7 +8879,7 @@ func _on_cap_subsystem_destroyed(cap_name: String, sub_name: String, fac: String
 					_enter_scarif_act2()
 	else:
 		if not SquadronState.explorer_mode:
-			_ally_tickets = maxi(0, _ally_tickets - 15)
+			_ally_tickets = maxi(0, _ally_tickets - 12)
 		_hud.show_notice("ALLY %s LOST (%s)" % [sub_name, cap_name], Color(1.0, 0.46, 0.34), 2.8)
 	if _player != null:
 		_player.add_camera_shake(0.55)
@@ -8884,7 +8892,7 @@ func _on_cap_destroyed(cap_name: String, fac: String, by_player: bool) -> void:
 			is_ds2_cinematic = true
 			break
 	var player_fac: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
-	var ticket_hit: int = 8 if is_ds2_cinematic else 45
+	var ticket_hit: int = 6 if is_ds2_cinematic else 30
 	if fac != player_fac:
 		if not SquadronState.explorer_mode:
 			_enemy_tickets = maxi(0, _enemy_tickets - ticket_hit)
@@ -8918,8 +8926,8 @@ func _on_cap_destroyed(cap_name: String, fac: String, by_player: bool) -> void:
 
 func _check_match_end() -> void:
 	if SquadronState.explorer_mode:
-		_ally_tickets = 100
-		_enemy_tickets = 100
+		_ally_tickets = MATCH_START_TICKETS
+		_enemy_tickets = MATCH_START_TICKETS
 		return
 	if _round_over:
 		return
@@ -8938,6 +8946,51 @@ func _end_round(title_txt: String) -> void:
 	_match_end_title = title_txt
 	_match_end_fly_t = 3.0
 	_match_end_wiped = false
+	_outro_pending_black = false
+	if _hud != null:
+		if _hud.is_pause_open():
+			_hud.set_pause_open(false)
+		if _hud.is_respawn_picker_open():
+			_hud.close_respawn_picker()
+	if _touch_controls != null:
+		_touch_controls.set_suppressed(true)
+	FlightAudio.play_music("victory" if title_txt == "VICTORY" else "defeat", false, 0.20)
+	if NetClient.is_online():
+		NetClient.send_match_end()
+	if _hud != null:
+		_hud.set_scoreboard_data(_collect_scoreboard_rows(), "ROUND SUMMARY  |  " + title_txt)
+	var tid_outro: String = str(_theater.get("id", SquadronState.selected_map_id))
+	var has_outro: bool = BATTLE_OUTRO_SCR.has_outro_for_theater(tid_outro)
+	var is_headless: bool = (DisplayServer.get_name() == "headless")
+	if has_outro and _sw_wipe != null and _sw_wipe.has_method("fade_to_black_then") and not is_headless:
+		# Pre-cutscene black curtain: fade cleanly to black BEFORE loading outro GLBs so there is zero hitch or frame-1 snap!
+		_outro_pending_black = true
+		_match_end_fly_t = 0.0
+		_sw_wipe.call("fade_to_black_then", 0.30, Callable(self, "_begin_outro_behind_black").bind(title_txt), 0.42, 2)
+	elif has_outro:
+		_begin_outro_behind_black(title_txt)
+	else:
+		if _hud != null:
+			_hud.set_cinematic_hud_hidden(true)
+		if _hud2 != null:
+			_hud2.set_cinematic_hud_hidden(true)
+		if _lens_fx != null:
+			_lens_fx.trigger_flare(Color(0.38, 0.90, 1.0) if title_txt == "VICTORY" else Color(1.0, 0.36, 0.22), 0.65, Vector2(0.5, 0.46), 0.85)
+
+func _begin_outro_behind_black(title_txt: String) -> void:
+	if not _round_over:
+		_outro_pending_black = false
+		return
+	if _hud != null and is_instance_valid(_hud):
+		if _hud.is_pause_open():
+			_hud.set_pause_open(false)
+		if _hud.is_respawn_picker_open():
+			_hud.close_respawn_picker()
+		_hud.set_cinematic_hud_hidden(true)
+	if _hud2 != null and is_instance_valid(_hud2):
+		_hud2.set_cinematic_hud_hidden(true)
+	if _touch_controls != null and is_instance_valid(_touch_controls):
+		_touch_controls.set_suppressed(true)
 	var tid_outro: String = str(_theater.get("id", SquadronState.selected_map_id))
 	if BATTLE_OUTRO_SCR.has_outro_for_theater(tid_outro):
 		var p_won: bool = (title_txt == "VICTORY")
@@ -8949,20 +9002,31 @@ func _end_round(title_txt: String) -> void:
 			add_child(_outro_director)
 		_outro_director.call("start_outro", self, tid_outro, win_fac, p_won, p_ship)
 		_match_end_fly_t = float(_outro_director.call("get_duration"))
-	if _hud != null:
-		if _hud.is_pause_open():
-			_hud.set_pause_open(false)
-		if _hud.is_respawn_picker_open():
-			_hud.close_respawn_picker()
-		_hud.set_cinematic_hud_hidden(true)
-	if _touch_controls != null:
-		_touch_controls.set_suppressed(true)
-	if _lens_fx != null:
-		_lens_fx.trigger_flare(Color(0.38, 0.90, 1.0) if title_txt == "VICTORY" else Color(1.0, 0.36, 0.22), 0.65, Vector2(0.5, 0.46), 0.85)
-	FlightAudio.play_music("victory" if title_txt == "VICTORY" else "defeat", false, 0.20)
-	if NetClient.is_online():
-		NetClient.send_match_end()
-	_hud.set_scoreboard_data(_collect_scoreboard_rows(), "ROUND SUMMARY  |  " + title_txt)
+	else:
+		_match_end_fly_t = 3.0
+	_outro_pending_black = false
+
+func _reveal_round_summary_after_wipe() -> void:
+	if _outro_director != null and is_instance_valid(_outro_director):
+		_outro_director.call("stop_and_cleanup")
+	if _player != null and is_instance_valid(_player):
+		_player.set_paused(true)
+	if _player2 != null and is_instance_valid(_player2):
+		_player2.set_paused(true)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	var next_n := _get_next_map_name()
+	var sub_im: String = ""
+	if SquadronState.mp_rotating_mode and NetClient.is_online():
+		sub_im = "NEXT BATTLE: %s IN %ds" % [next_n.to_upper(), maxi(0, int(ceilf(_intermission_t)))]
+	elif SquadronState.mp_rotating_mode:
+		sub_im = "NEXT BATTLE: %s  |  ALLIES %d - %d ENEMIES" % [next_n.to_upper(), _ally_tickets, _enemy_tickets]
+	else:
+		sub_im = "%s  |  ALLIES %d - %d ENEMIES" % [str(_theater["name"]).to_upper(), _ally_tickets, _enemy_tickets]
+	if _hud != null and is_instance_valid(_hud):
+		_hud.set_scoreboard_data(_collect_scoreboard_rows(), "ROUND SUMMARY  |  " + _match_end_title)
+		if _hud.has_method("set_next_chronological_map_label"):
+			_hud.set_next_chronological_map_label(_get_next_chronological_button_label())
+		_hud.set_intermission(true, _match_end_title, sub_im)
 
 func _get_next_chronological_theater() -> Dictionary:
 	var ths: Array = ShipCatalog.THEATERS
@@ -10745,7 +10809,8 @@ func _process(delta: float) -> void:
 		if not _paused:
 			_update_narkina_rescue_ships(delta)
 			if _narkina_director != null and is_instance_valid(_narkina_director):
-				_narkina_director.call("step", delta, _player, _all_bots, _narkina_rescue_ships, _enemy_tickets)
+				var narkina_pct: int = int(roundf(float(_enemy_tickets) * 100.0 / float(MATCH_START_TICKETS)))
+				_narkina_director.call("step", delta, _player, _all_bots, _narkina_rescue_ships, narkina_pct)
 	elif tid == "sinta_glacier":
 		for sh_d in _sinta_ice_shards:
 			var sn_i: Node3D = sh_d["node"] as Node3D
@@ -10991,8 +11056,8 @@ func _process(delta: float) -> void:
 
 	# Endless Explorer Mode reinforcement loop: respawn destroyed capital ships & guarantee squadrons never die out!
 	if SquadronState.explorer_mode and not _paused:
-		_ally_tickets = 100
-		_enemy_tickets = 100
+		_ally_tickets = MATCH_START_TICKETS
+		_enemy_tickets = MATCH_START_TICKETS
 		for ci in range(_explorer_cap_respawn_queue.size() - 1, -1, -1):
 			var cq: Dictionary = _explorer_cap_respawn_queue[ci]
 			cq["t"] = float(cq["t"]) - delta
@@ -11031,48 +11096,40 @@ func _process(delta: float) -> void:
 			var tgt_q := Basis.from_euler(tr).get_rotation_quaternion()
 			rn.global_transform.basis = Basis(cur_q.slerp(tgt_q, a_peer))
 
-	# Rotating 6v6 Multiplayer timer & cinematic match-end wipe reveal
+	# Rotating 6v6 Multiplayer timer & cinematic match-end single dark wipe reveal
 	if _round_over:
-		if _outro_director != null and is_instance_valid(_outro_director) and bool(_outro_director.call("is_active")):
-			if Input.is_key_pressed(KEY_SPACE) or Input.is_joy_button_pressed(0, JOY_BUTTON_A):
-				if bool(_outro_director.call("request_skip")):
-					_match_end_fly_t = 0.001
-			elif not bool(_outro_director.call("step", delta)):
-				_match_end_fly_t = 0.001
-		if _match_end_fly_t > 0.0:
-			_match_end_fly_t -= delta
-			if _match_end_fly_t <= 0.0 and not _match_end_wiped:
-				if _outro_director != null and is_instance_valid(_outro_director):
-					_outro_director.call("stop_and_cleanup")
-				_match_end_wiped = true
-				var next_n := _get_next_map_name()
-				var reveal_cb := func():
-					if _player != null:
-						_player.set_paused(true)
-					if _player2 != null:
-						_player2.set_paused(true)
-					Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-					var sub_im: String = ""
-					if SquadronState.mp_rotating_mode and NetClient.is_online():
-						sub_im = "NEXT BATTLE: %s IN %ds" % [next_n.to_upper(), maxi(0, int(ceilf(_intermission_t)))]
-					elif SquadronState.mp_rotating_mode:
-						sub_im = "NEXT BATTLE: %s  |  ALLIES %d - %d ENEMIES" % [next_n.to_upper(), _ally_tickets, _enemy_tickets]
+		if _outro_pending_black:
+			pass
+		else:
+			var outro_running: bool = (_outro_director != null and is_instance_valid(_outro_director) and bool(_outro_director.call("is_active")))
+			if outro_running:
+				var dbg_o: Dictionary = _outro_director.call("get_debug_state") as Dictionary
+				var cur_ot: float = float(dbg_o.get("t", 0.0))
+				if not _match_end_wiped and (Input.is_key_pressed(KEY_SPACE) or Input.is_joy_button_pressed(0, JOY_BUTTON_A)):
+					if cur_ot >= 2.0:
+						_match_end_fly_t = 0.001
+				# Keep outro gliding smoothly right up to 0.05s before end (prevents premature snap before dark wipe covers!)
+				var max_ot: float = float(_outro_director.call("get_duration")) - 0.05
+				if cur_ot < max_ot:
+					_outro_director.call("step", minf(delta, max_ot - cur_ot))
+			if _match_end_fly_t > 0.0 and not _match_end_wiped:
+				_match_end_fly_t -= delta
+				var wipe_lead_t: float = 0.62 if outro_running else 0.0
+				if _match_end_fly_t <= wipe_lead_t:
+					_match_end_wiped = true
+					_match_end_fly_t = 0.0
+					if _sw_wipe != null and _sw_wipe.has_method("play_single_dark_wipe"):
+						_sw_wipe.call("play_single_dark_wipe", "diagonal", 0.62, Callable(self, "_reveal_round_summary_after_wipe"), 0.24)
+					elif _sw_wipe != null:
+						_sw_wipe.play_wipe("diagonal", 0.62, Callable(self, "_reveal_round_summary_after_wipe"))
 					else:
-						sub_im = "%s  |  ALLIES %d - %d ENEMIES" % [str(_theater["name"]).to_upper(), _ally_tickets, _enemy_tickets]
-					_hud.set_scoreboard_data(_collect_scoreboard_rows(), "ROUND SUMMARY  |  " + _match_end_title)
-					if _hud.has_method("set_next_chronological_map_label"):
-						_hud.set_next_chronological_map_label(_get_next_chronological_button_label())
-					_hud.set_intermission(true, _match_end_title, sub_im)
-				if _sw_wipe != null:
-					_sw_wipe.play_wipe("diagonal", 0.90, reveal_cb)
-				else:
-					reveal_cb.call()
-		elif _match_end_wiped and SquadronState.mp_rotating_mode and NetClient.is_online():
-			_intermission_t -= delta
-			_hud.update_intermission_sub("NEXT BATTLE: %s IN %ds" % [_get_next_map_name().to_upper(), maxi(0, int(ceilf(_intermission_t)))])
-			if _intermission_t <= 0.0:
-				_rotate_to_next_map()
-				return
+						_reveal_round_summary_after_wipe()
+			elif _match_end_wiped and SquadronState.mp_rotating_mode and NetClient.is_online():
+				_intermission_t -= delta
+				_hud.update_intermission_sub("NEXT BATTLE: %s IN %ds" % [_get_next_map_name().to_upper(), maxi(0, int(ceilf(_intermission_t)))])
+				if _intermission_t <= 0.0:
+					_rotate_to_next_map()
+					return
 	elif SquadronState.mp_rotating_mode and not SquadronState.explorer_mode and not _paused:
 		_mp_round_remaining -= delta
 		if _mp_round_remaining <= 0.0:
@@ -11251,7 +11308,7 @@ func _sync_player_hud(pl: PlayerStarfighter, hud: FlightHUD, sub_txt: String, al
 	else:
 		hud.set_altitude_status(0.0, "")
 		hud.set_battle_zone_guidance(false, Vector3.ZERO, false, 0.0)
-	hud.set_tickets(_ally_tickets, _enemy_tickets, 100)
+	hud.set_tickets(_ally_tickets, _enemy_tickets, MATCH_START_TICKETS)
 	var lead_d: Dictionary = pl.get_lead_point()
 	var spd_f: float = clampf(pl.speed / maxf(1.0, pl.boost_speed), 0.0, 1.0)
 	var tactical_contacts: Array = _build_tactical_contacts_for_player(pl, alive_subs)

@@ -444,8 +444,9 @@ const CAPITAL_HARDPOINTS: Dictionary = {
 var display_name: String = "Star Destroyer"
 var faction: String = "empire"
 var hit_radius: float = 110.0
-var hp: float = 2800.0
-var max_hp: float = 2800.0
+var hp: float = 6200.0
+var max_hp: float = 6200.0
+const SUBSYSTEM_HP_SCALE: float = 2.6
 var alive: bool = true
 var neutral_observer: bool = false
 var scripted_cinema: bool = false
@@ -810,7 +811,7 @@ func setup(p_name: String, glb: String, p_faction: String, extent: float, p_vfx:
 	_extent = extent
 	_glb_path = glb
 	hit_radius = extent * 0.28
-	max_hp = maxf(1800.0, extent * 5.2)
+	max_hp = maxf(6200.0, extent * 16.5)
 	hp = max_hp
 	_last_dmg_frac = -1.0
 
@@ -835,7 +836,7 @@ func setup(p_name: String, glb: String, p_faction: String, extent: float, p_vfx:
 
 	_total_shield_gens = get_shield_gens_alive()
 	if _total_shield_gens > 0:
-		max_shields = maxf(900.0, extent * 2.6)
+		max_shields = maxf(2350.0, extent * 6.8)
 		shields = max_shields
 		shields_up = true
 	else:
@@ -1271,7 +1272,7 @@ func _build_subsystems(custom_list: Array) -> void:
 		node.vfx = _vfx
 		node.display_name = str(d.get("name", "SUBSYSTEM"))
 		node.faction = faction
-		node.hp = float(d.get("hp", 220.0))
+		node.hp = float(d.get("hp", 220.0)) * SUBSYSTEM_HP_SCALE
 		node.max_hp = node.hp
 		node.is_shield_gen = bool(d.get("shield_gen", false))
 		node.is_critical_weakpoint = bool(d.get("critical_weakpoint", false))
@@ -1431,7 +1432,7 @@ func _trigger_shield_flash(hit_pos: Vector3, has_pos: bool = true, flash_val: fl
 func _absorb_shield_hit(dmg: float, hit_pos: Vector3, _hit_normal: Vector3 = Vector3.ZERO) -> float:
 	if not shields_up or _emp_t > 0.0 or shields <= 0.01 or dmg <= 0.0:
 		return dmg
-	_shield_regen_cd = 7.5
+	_shield_regen_cd = 6.0
 	var absorbed: float = minf(shields, dmg)
 	shields = maxf(0.0, shields - absorbed)
 	var overflow: float = dmg - absorbed
@@ -1464,7 +1465,7 @@ func _on_sub_destroyed(sub: Node3D, by_player: bool) -> void:
 	if bool(sub.get("is_critical_weakpoint")):
 		hp = 0.0
 	else:
-		hp -= max_hp * 0.20
+		hp -= max_hp * 0.14
 	_sync_hull_damage_shader()
 	_update_progressive_damage_sites()
 	subsystem_destroyed.emit(display_name, str(sub.get("display_name")), faction, by_player)
@@ -1701,7 +1702,7 @@ func _process(delta: float) -> void:
 			else:
 				var cap_sh: float = max_shields * (float(alive_sg_r) / float(_total_shield_gens))
 				if shields < cap_sh:
-					shields = minf(cap_sh, shields + max_shields * 0.035 * delta)
+					shields = minf(cap_sh, shields + max_shields * 0.042 * delta)
 					shields_up = shields > 0.01
 					_sync_hull_shield_overlay()
 	if scripted_cinema and (not shields_up or _dying):
@@ -1766,8 +1767,8 @@ class _CapitalSubsystem extends Node3D:
 	var vfx: SpaceVFX = null
 	var display_name: String = "SUBSYSTEM"
 	var faction: String = "empire"
-	var hp: float = 220.0
-	var max_hp: float = 220.0
+	var hp: float = 572.0
+	var max_hp: float = 572.0
 	var hit_radius: float = 26.0
 	var wreck_scale: float = 12.0
 	var alive: bool = true

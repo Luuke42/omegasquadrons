@@ -545,6 +545,16 @@ void fragment() {
 
 var _active: bool = false
 var _skipped: bool = false
+var _finished: bool = false
+var _hold_end_frame: bool = false
+var _in_seek_preview: bool = false
+var _cam_has_prev: bool = false
+var _cam_prev_act: int = -1
+var _cam_step_dt: float = 0.016
+var _cam_smooth_pos: Vector3 = Vector3.ZERO
+var _cam_smooth_look: Vector3 = Vector3.ZERO
+var _cam_smooth_fov: float = 55.0
+var _cam_smooth_roll: float = 0.0
 var _battle: Node3D = null
 var _theater_id: String = ""
 var _winner: String = "alliance"
@@ -687,8 +697,22 @@ var _fired_milestones: Dictionary = {}
 # PUBLIC API
 # =============================================================================
 
+static func _smootherstep(u: float) -> float:
+	var c: float = clampf(u, 0.0, 1.0)
+	return c * c * c * (c * (c * 6.0 - 15.0) + 10.0)
+
+
+static func _cine_ease(u: float, blend: float = 0.55) -> float:
+	var c: float = clampf(u, 0.0, 1.0)
+	return lerpf(c, _smootherstep(c), clampf(blend, 0.0, 1.0))
+
+
 static func has_outro_for_theater(theater_id: String) -> bool:
 	return THEATER_REG.is_supported(theater_id)
+
+
+func set_hold_end_frame(hold: bool) -> void:
+	_hold_end_frame = hold
 
 
 func start_outro(battle_node: Node3D, theater_id: String, winner_faction: String, player_won: bool, player_ship_id: String) -> void:
@@ -707,6 +731,11 @@ func start_outro(battle_node: Node3D, theater_id: String, winner_faction: String
 	_last_step_t = -1.0
 	_active = true
 	_skipped = false
+	_finished = false
+	_in_seek_preview = false
+	_cam_has_prev = false
+	_cam_prev_act = -1
+	_cam_step_dt = 0.016
 	_actor_count = 0
 	_fired_milestones.clear()
 
@@ -731,21 +760,31 @@ func start_outro(battle_node: Node3D, theater_id: String, winner_faction: String
 		_build_generic_outro()
 
 	_build_cinematic_overlay()
+	_in_seek_preview = true
 	_apply_timeline(0.0, false)
+	_in_seek_preview = false
 
 
 func step(dt: float) -> bool:
-	if not _active:
+	if not _active or _finished:
 		return false
 	if _skipped:
-		stop_and_cleanup()
+		if not _hold_end_frame:
+			stop_and_cleanup()
+		else:
+			_finished = true
 		return false
-	var step_dt: float = clampf(dt, 0.0, 0.1)
+	var step_dt: float = clampf(dt, 0.0, 0.05)
+	_cam_step_dt = step_dt
 	var prev_t: float = _t
 	_t = minf(_t + step_dt, OUTRO_DURATION)
+	_in_seek_preview = false
 	_apply_timeline(_t, true, prev_t)
 	if _t >= OUTRO_DURATION:
-		stop_and_cleanup()
+		if _hold_end_frame:
+			_finished = true
+		else:
+			stop_and_cleanup()
 		return false
 	return true
 
@@ -755,21 +794,27 @@ func seek_preview(t_sec: float) -> void:
 		return
 	_t = clampf(t_sec, 0.0, OUTRO_DURATION)
 	_last_step_t = _t
+	_in_seek_preview = true
+	_cam_has_prev = false
 	_apply_timeline(_t, false)
+	_in_seek_preview = false
 
 
 func request_skip() -> bool:
-	if not _active:
+	if not _active or _finished:
 		return false
 	if _t < SKIP_MIN_TIME:
 		return false
 	_skipped = true
-	stop_and_cleanup()
+	if _hold_end_frame:
+		_finished = true
+	else:
+		stop_and_cleanup()
 	return true
 
 
 func is_active() -> bool:
-	return _active
+	return _active and not _finished
 
 
 func get_duration() -> float:
@@ -876,6 +921,9 @@ func stop_and_cleanup() -> void:
 				_cam.transform = _saved_cam_xf
 
 	_active = false
+	_finished = false
+	_cam_has_prev = false
+	_cam_prev_act = -1
 	_actor_count = 0
 
 
@@ -1216,39 +1264,38 @@ func _update_cinematic_overlay(t: float) -> void:
 	if _ui_layer == null or not is_instance_valid(_ui_layer):
 		return
 
-	# Letterbox bars smooth slide-in over 0.35s
+	# Letterbox bars smooth quintic slide-in over 0.35s (no double fade-in or outro-end fade-to-black; StarWarsWipe owns transitions!)
 	var lb_u: float = clampf(t / LETTERBOX_IN_DUR, 0.0, 1.0)
-	var lb_ease: float = 1.0 - pow(1.0 - lb_u, 3.0)
+	var lb_ease: float = _smootherstep(lb_u)
 	var bar_f: float = LETTERBOX_BAR_FRAC * lb_ease
 	if _bar_top != null:
 		_bar_top.anchor_bottom = bar_f
 	if _bar_bottom != null:
 		_bar_bottom.anchor_top = 1.0 - bar_f
 
-	# Crisp 0.14s micro cross-dip between Act 1->2 and Act 2->3
+	# Subtle C2-smooth micro cross-dip strictly between Act 1->2 and Act 2->3 (never at outro start or end)
 	var cut1: float = (REP_ACT1_END if _winner == "alliance" else CIS_ACT1_END) if _theater_id == "geonosis" else GEN_ACT1_END
 	var cut2: float = (REP_ACT2_END if _winner == "alliance" else CIS_ACT2_END) if _theater_id == "geonosis" else GEN_ACT2_END
 	var d_cut: float = minf(absf(t - cut1), absf(t - cut2))
 	var dip_a: float = 0.0
 	if d_cut < CUT_FLASH_HALF_DUR:
-		dip_a = pow(1.0 - d_cut / CUT_FLASH_HALF_DUR, 1.35) * 0.82
+		dip_a = _smootherstep(1.0 - d_cut / CUT_FLASH_HALF_DUR) * 0.68
 	if _cut_flash_rect != null:
-		_cut_flash_rect.color = Color(0.03, 0.022, 0.016, dip_a)
+		_cut_flash_rect.color = Color(0.025, 0.020, 0.016, dip_a)
 
 	# Act 3 Battlefront II Victory Banner Reveal (t = 6.6..9.5s)
 	var b_u: float = clampf((t - BANNER_REVEAL_START) / BANNER_REVEAL_DUR, 0.0, 1.0)
-	var b_ease: float = b_u * b_u * (3.0 - 2.0 * b_u)
+	var b_ease: float = _smootherstep(b_u)
 	if _banner_holder != null:
 		_banner_holder.visible = b_u > 0.002
 		_banner_holder.modulate = Color(1.0, 1.0, 1.0, b_ease)
 	if _banner_bar_mat != null:
-		var bar_rev: float = clampf((t - (BANNER_REVEAL_START + 0.10)) / 0.55, 0.0, 1.0)
-		bar_rev = 1.0 - pow(1.0 - bar_rev, 3.0)
+		var bar_rev: float = _smootherstep((t - (BANNER_REVEAL_START + 0.10)) / 0.55)
 		_banner_bar_mat.set_shader_parameter("reveal", bar_rev)
 
 	# Subtle corner skip hint after t >= 2.0s
 	if _skip_lbl != null:
-		var sk_u: float = clampf((t - SKIP_MIN_TIME) / 0.45, 0.0, 1.0)
+		var sk_u: float = _smootherstep((t - SKIP_MIN_TIME) / 0.45)
 		_skip_lbl.add_theme_color_override("font_color", Color(0.84, 0.88, 0.94, sk_u * 0.72))
 
 
@@ -2056,15 +2103,42 @@ func _apply_timeline(t: float, emit_live_fx: bool, prev_t: float = -1.0) -> void
 func _set_camera_cinematic(cam_pos: Vector3, look_pos: Vector3, fov_deg: float, roll_deg: float = 0.0, shake_amp: float = 0.0, t: float = 0.0) -> void:
 	if _cam == null or not is_instance_valid(_cam):
 		return
+	var target_pos: Vector3 = cam_pos
+	var target_look: Vector3 = look_pos
+	var target_fov: float = fov_deg
+	var target_roll: float = roll_deg
+	if not _in_seek_preview and _cam_has_prev and _cam_prev_act == _act:
+		var k_cam: float = 1.0 - exp(-_cam_step_dt * 12.5)
+		_cam_smooth_pos = _cam_smooth_pos.lerp(target_pos, k_cam)
+		_cam_smooth_look = _cam_smooth_look.lerp(target_look, k_cam)
+		_cam_smooth_fov = lerpf(_cam_smooth_fov, target_fov, k_cam)
+		_cam_smooth_roll = lerpf(_cam_smooth_roll, target_roll, k_cam)
+	else:
+		_cam_smooth_pos = target_pos
+		_cam_smooth_look = target_look
+		_cam_smooth_fov = target_fov
+		_cam_smooth_roll = target_roll
+		_cam_has_prev = true
+		_cam_prev_act = _act
+
+	# Silky Steadicam float for ambient motion + weighty low-frequency blast rumble ONLY on shockwaves (zero 7Hz buzz!)
 	var shake_v := Vector3.ZERO
 	if shake_amp > 0.001:
-		shake_v = Vector3(
-			sin(t * 27.3) * 0.65 + cos(t * 43.1) * 0.35,
-			cos(t * 31.7) * 0.65 + sin(t * 51.4) * 0.35,
-			sin(t * 19.9) * 0.45
-		) * shake_amp
-	var p_eff: Vector3 = cam_pos + shake_v
-	var l_eff: Vector3 = look_pos + shake_v * 0.25
+		var float_amp: float = minf(shake_amp, 0.42) * 0.40
+		shake_v += Vector3(
+			sin(t * 1.45) * 0.65 + cos(t * 2.10) * 0.35,
+			cos(t * 1.25) * 0.65 + sin(t * 1.95) * 0.35,
+			sin(t * 1.10) * 0.35
+		) * float_amp
+		var impact_amp: float = maxf(0.0, shake_amp - 0.45)
+		if impact_amp > 0.001:
+			shake_v += Vector3(
+				sin(t * 7.8) * 0.62 + cos(t * 11.4) * 0.38,
+				cos(t * 8.6) * 0.62 + sin(t * 12.2) * 0.38,
+				sin(t * 6.4) * 0.40
+			) * (impact_amp * 0.72)
+	var p_eff: Vector3 = _cam_smooth_pos + shake_v
+	var l_eff: Vector3 = _cam_smooth_look + shake_v * 0.22
 	var dir_v: Vector3 = l_eff - p_eff
 	if dir_v.length_squared() <= 0.01:
 		dir_v = Vector3.FORWARD
@@ -2073,10 +2147,10 @@ func _set_camera_cinematic(cam_pos: Vector3, look_pos: Vector3, fov_deg: float, 
 	if absf(dir_n.dot(up_n)) > 0.985:
 		up_n = Vector3.RIGHT
 	_cam.top_level = true
-	_cam.fov = fov_deg
+	_cam.fov = _cam_smooth_fov
 	var base_xf := Transform3D.IDENTITY.looking_at(dir_n, up_n)
-	if absf(roll_deg) > 0.01:
-		base_xf.basis = base_xf.basis.rotated(-base_xf.basis.z, deg_to_rad(roll_deg))
+	if absf(_cam_smooth_roll) > 0.01:
+		base_xf.basis = base_xf.basis.rotated(-base_xf.basis.z, deg_to_rad(_cam_smooth_roll))
 	base_xf.origin = p_eff
 	_cam.global_transform = base_xf
 
@@ -2279,7 +2353,7 @@ func _apply_geonosis_republic_frame(t: float, emit_live_fx: bool, prev_t: float)
 	var acc_w: Vector3 = _get_acc_west_center()
 
 	if _act == 2:
-		var u2: float = clampf((t - REP_ACT1_END) / (REP_ACT2_END - REP_ACT1_END), 0.0, 1.0)
+		var u2: float = _cine_ease((t - REP_ACT1_END) / (REP_ACT2_END - REP_ACT1_END), 0.35)
 		# Sweep low and heroic right over GeonosisLandedAcclamatorWest prow heading NE toward the smoking Core Ship!
 		var path_p0: Vector3 = acc_w + Vector3(-130.0, 74.0, 155.0)
 		var path_p1: Vector3 = acc_w + Vector3(170.0, 124.0, -355.0)
@@ -2291,7 +2365,7 @@ func _apply_geonosis_republic_frame(t: float, emit_live_fx: bool, prev_t: float)
 		lead_right = lead_right.normalized() if lead_right.length_squared() > 0.001 else Vector3.RIGHT
 		lead_up = lead_right.cross(lead_fwd).normalized()
 	elif _act == 3:
-		var u3: float = clampf((t - REP_ACT2_END) / (OUTRO_DURATION - REP_ACT2_END), 0.0, 1.0)
+		var u3: float = _cine_ease((t - REP_ACT2_END) / (OUTRO_DURATION - REP_ACT2_END), 0.35)
 		# Sweep proudly through foreground-midground sunlit sky right across the crane shot!
 		var base_y3: float = _sample_geo_y(-60.0, 80.0)
 		var p3_0 := Vector3(-155.0, base_y3 + 278.0, -125.0)
@@ -2310,10 +2384,10 @@ func _apply_geonosis_republic_frame(t: float, emit_live_fx: bool, prev_t: float)
 		if show_squad:
 			var off_v: Vector3 = sd["off"] as Vector3
 			var spread: float = 0.92 if _act == 2 else 1.25
-			var bob_y: float = sin(t * 2.4 + float(sd["idx"]) * 1.4) * 1.4
+			var bob_y: float = sin(t * 0.95 + float(sd["idx"]) * 1.4) * 1.05
 			var sp: Vector3 = lead_pos + lead_right * (off_v.x * spread) + lead_up * (off_v.y * spread + bob_y) - lead_fwd * (off_v.z * spread)
 			_safe_look_at_from_position(sn, sp, sp + lead_fwd * 120.0, lead_up)
-			var bank_r: float = float(sd["bank"]) + sin(t * 1.6 + float(sd["idx"])) * 0.06
+			var bank_r: float = float(sd["bank"]) + sin(t * 0.82 + float(sd["idx"])) * 0.045
 			sn.rotate_object_local(Vector3.BACK, bank_r)
 
 	# Sweeping saturated emerald wingtip beams on both LAAT/i Gunships in Act 2
@@ -2363,7 +2437,7 @@ func _apply_geonosis_republic_frame(t: float, emit_live_fx: bool, prev_t: float)
 	if _act == 1:
 		# Act 1 (0.0..3.5s): South Ridge tripod flanking full AT-AP & SPHA-T artillery line with unobstructed Core Ship crash!
 		_tune_geonosis_atmosphere(0.30, 0.72)
-		var u1: float = clampf(t / REP_ACT1_END, 0.0, 1.0)
+		var u1: float = _cine_ease(t / REP_ACT1_END, 0.55)
 		var ridge_y: float = _sample_geo_y(68.0, 428.0)
 		var cam_p := Vector3(lerpf(42.0, 74.0, u1), ridge_y + lerpf(48.0, 54.0, u1), lerpf(442.0, 404.0, u1))
 		var look_p: Vector3 = core_pos + Vector3(-65.0, -45.0, 95.0)
@@ -2375,7 +2449,7 @@ func _apply_geonosis_republic_frame(t: float, emit_live_fx: bool, prev_t: float)
 	elif _act == 2:
 		# Act 2 (3.5..6.8s): Low Heroic Port-Rear 3/4 Tracking Shot over Landed Acclamator West toward smoking Core Ship!
 		_tune_geonosis_atmosphere(0.32, 0.68)
-		var u2: float = clampf((t - REP_ACT1_END) / (REP_ACT2_END - REP_ACT1_END), 0.0, 1.0)
+		var u2: float = _cine_ease((t - REP_ACT1_END) / (REP_ACT2_END - REP_ACT1_END), 0.55)
 		# Camera rides off the WEST/PORT-REAR quarter looking NE across ALL 5 ships, Acclamator prow below, & Core Ship plume ahead!
 		var side_d: float = lerpf(-58.0, -46.0, u2)
 		var fwd_d: float = lerpf(-64.0, -44.0, u2)
@@ -2388,7 +2462,7 @@ func _apply_geonosis_republic_frame(t: float, emit_live_fx: bool, prev_t: float)
 	else:
 		# Act 3 (6.8..9.5s): High Sunlit Backlit Geonosis Crane Establishing Shot!
 		_tune_geonosis_atmosphere(0.26, 0.52)
-		var u3: float = clampf((t - REP_ACT2_END) / (OUTRO_DURATION - REP_ACT2_END), 0.0, 1.0)
+		var u3: float = _cine_ease((t - REP_ACT2_END) / (OUTRO_DURATION - REP_ACT2_END), 0.60)
 		var canyon_y: float = _sample_geo_y(-45.0, 180.0)
 		var cam_p := Vector3(lerpf(-25.0, -95.0, u3), canyon_y + lerpf(255.0, 355.0, u3), lerpf(145.0, 285.0, u3))
 		var look_p := Vector3(lerpf(295.0, 320.0, u3), _geo_core_origin.y + lerpf(115.0, 165.0, u3), -1340.0)
@@ -2482,7 +2556,7 @@ func _apply_geonosis_cis_frame(t: float, emit_live_fx: bool, prev_t: float) -> v
 	var swarm_up := Vector3.UP
 
 	if _act == 2:
-		var u2: float = clampf((t - CIS_ACT1_END) / (CIS_ACT2_END - CIS_ACT1_END), 0.0, 1.0)
+		var u2: float = _cine_ease((t - CIS_ACT1_END) / (CIS_ACT2_END - CIS_ACT1_END), 0.35)
 		# Fast low canyon sweep bringing the 7-ship CIS swarm close and menacing right across the camera & burning Acclamator!
 		var sp0: Vector3 = acc_w + Vector3(215.0, 122.0, -195.0)
 		var sp1: Vector3 = acc_w + Vector3(-55.0, 146.0, 195.0)
@@ -2499,10 +2573,10 @@ func _apply_geonosis_cis_frame(t: float, emit_live_fx: bool, prev_t: float) -> v
 		sn.visible = (_act == 2)
 		if _act == 2:
 			var off_v: Vector3 = cs["off"] as Vector3
-			var weave: float = sin(t * 3.2 + float(cs["idx"]) * 1.5) * 2.2
-			var p_s: Vector3 = swarm_lead_p + swarm_right * (off_v.x + weave) + swarm_up * (off_v.y + cos(t * 2.6 + float(cs["idx"])) * 1.6) - swarm_fwd * off_v.z
+			var weave: float = sin(t * 1.15 + float(cs["idx"]) * 1.5) * 1.65
+			var p_s: Vector3 = swarm_lead_p + swarm_right * (off_v.x + weave) + swarm_up * (off_v.y + cos(t * 0.95 + float(cs["idx"])) * 1.15) - swarm_fwd * off_v.z
 			_safe_look_at_from_position(sn, p_s, p_s + swarm_fwd * 120.0, swarm_up)
-			sn.rotate_object_local(Vector3.BACK, float(cs["bank"]) + sin(t * 2.1 + float(cs["idx"])) * 0.08)
+			sn.rotate_object_local(Vector3.BACK, float(cs["bank"]) + sin(t * 0.90 + float(cs["idx"])) * 0.055)
 
 	# Scorching crimson CIS blaster bolts from the swarm across the burning Acclamator
 	for bm in _bolts:
@@ -2632,7 +2706,7 @@ func _apply_geonosis_cis_frame(t: float, emit_live_fx: bool, prev_t: float) -> v
 			on.rotate_object_local(Vector3.BACK, -0.45 * signf(float(od["speed"])))
 
 	var canyon_y3_cis: float = _sample_geo_y(60.0, -120.0)
-	var u3_cis: float = clampf((t - CIS_ACT2_END) / (OUTRO_DURATION - CIS_ACT2_END), 0.0, 1.0)
+	var u3_cis: float = _cine_ease((t - CIS_ACT2_END) / (OUTRO_DURATION - CIS_ACT2_END), 0.55)
 	var cam3_cis := Vector3(lerpf(120.0, 70.0, u3_cis), canyon_y3_cis + lerpf(320.0, 385.0, u3_cis), lerpf(40.0, -75.0, u3_cis))
 	for ed in _cis_escort_droids:
 		var en: Node3D = ed["node"] as Node3D
@@ -2640,7 +2714,7 @@ func _apply_geonosis_cis_frame(t: float, emit_live_fx: bool, prev_t: float) -> v
 		if _act == 3:
 			var eo: Vector3 = ed["off"] as Vector3
 			var eidx: int = int(ed["idx"])
-			var ep_now: Vector3 = cam3_cis + eo + Vector3(sin(t * 1.4 + float(eidx)) * 18.0 + u3_cis * 55.0 * (1.0 if eidx % 2 == 0 else -1.0), u3_cis * 130.0, -u3_cis * 180.0)
+			var ep_now: Vector3 = cam3_cis + eo + Vector3(sin(t * 0.92 + float(eidx)) * 14.0 + u3_cis * 55.0 * (1.0 if eidx % 2 == 0 else -1.0), u3_cis * 130.0, -u3_cis * 180.0)
 			var ep_nxt: Vector3 = ep_now + (core_pos - ep_now).normalized() * 80.0 + Vector3(0.0, 38.0, 0.0)
 			_safe_look_at_from_position(en, ep_now, ep_nxt, Vector3.UP)
 			en.rotate_object_local(Vector3.BACK, -0.34 if eidx % 2 == 0 else 0.34)
@@ -2657,7 +2731,7 @@ func _apply_geonosis_cis_frame(t: float, emit_live_fx: bool, prev_t: float) -> v
 	if _act == 1:
 		# Act 1 (0.0..3.3s): Unobstructed SE low angle showcasing colossal ascending Core Ship + blazing blue-white ventral thruster + golden dust ring!
 		_tune_geonosis_atmosphere(0.26, 0.64)
-		var u1: float = clampf(t / CIS_ACT1_END, 0.0, 1.0)
+		var u1: float = _cine_ease(t / CIS_ACT1_END, 0.55)
 		var fl_y: float = _sample_geo_y(785.0, -755.0)
 		var cam_p := Vector3(lerpf(765.0, 815.0, u1), fl_y + lerpf(46.0, 38.0, u1), lerpf(-735.0, -685.0, u1))
 		var look_p: Vector3 = core_pos + Vector3(12.0, lerpf(-195.0, -135.0, u1), 20.0)
@@ -2667,7 +2741,7 @@ func _apply_geonosis_cis_frame(t: float, emit_live_fx: bool, prev_t: float) -> v
 	elif _act == 2:
 		# Act 2 (3.3..6.6s): Clean exterior fast sweeping cam framing tight menacing CIS swarm over burning Acclamator + arching Hailfire rockets + fleeing LAATs!
 		_tune_geonosis_atmosphere(0.30, 0.62)
-		var u2: float = clampf((t - CIS_ACT1_END) / (CIS_ACT2_END - CIS_ACT1_END), 0.0, 1.0)
+		var u2: float = _cine_ease((t - CIS_ACT1_END) / (CIS_ACT2_END - CIS_ACT1_END), 0.55)
 		var cam_p: Vector3 = acc_w + Vector3(lerpf(185.0, 152.0, u2), lerpf(142.0, 132.0, u2), lerpf(-135.0, 52.0, u2))
 		var look_p: Vector3 = swarm_lead_p.lerp(acc_w + Vector3(-25.0, 88.0, 12.0), 0.34)
 		var fov2: float = lerpf(56.0, 52.0, u2)
@@ -3712,10 +3786,11 @@ func _position_formation(squad_arr: Array[Dictionary], lead_pos: Vector3, lead_f
 			continue
 		var off_v: Vector3 = sd["off"] as Vector3
 		var idx_f: float = float(sd["idx"])
-		var bob_y: float = sin(t * 2.4 + idx_f * 1.5) * 1.6
-		var sp: Vector3 = lead_pos + right_n * (off_v.x * spread_mul) + up_n * (off_v.y * spread_mul + bob_y) - fwd_n * (off_v.z * spread_mul)
+		var bob_y: float = sin(t * 0.95 + idx_f * 1.5) * 1.15
+		var bob_x: float = cos(t * 0.72 + idx_f * 1.9) * 0.85
+		var sp: Vector3 = lead_pos + right_n * (off_v.x * spread_mul + bob_x) + up_n * (off_v.y * spread_mul + bob_y) - fwd_n * (off_v.z * spread_mul)
 		_safe_look_at_from_position(sn, sp, sp + fwd_n * 120.0, up_n)
-		sn.rotate_object_local(Vector3.BACK, float(sd["bank"]) + sin(t * 1.8 + idx_f) * 0.08)
+		sn.rotate_object_local(Vector3.BACK, float(sd["bank"]) + sin(t * 0.80 + idx_f) * 0.055)
 
 
 func _update_generic_shockwaves(t: float, cur_act: int) -> void:
@@ -3946,7 +4021,7 @@ func _frame_arch_scarif_rebel_surface(t: float, emit_live_fx: bool, prev_t: floa
 
 	if _act == 1:
 		# Act 1 (0.0..3.4s): Low tropical beach strike past burning AT-ACTs toward the towering Citadel
-		var u1: float = clampf(t / GEN_ACT1_END, 0.0, 1.0)
+		var u1: float = _cine_ease(t / GEN_ACT1_END, 0.38)
 		var p0 := Vector3(cit_b.x - 245.0, -95.0, cit_b.z + 520.0)
 		var p1 := Vector3(cit_b.x + 185.0, -28.0, cit_b.z + 95.0)
 		var c1 := p0.lerp(p1, 0.35) + Vector3(-42.0, -22.0, 0.0)
@@ -3959,7 +4034,7 @@ func _frame_arch_scarif_rebel_surface(t: float, emit_live_fx: bool, prev_t: floa
 		_set_generic_camera(cam_p, look_p, lerpf(56.0, 50.0, u1), lerpf(-3.2, -1.0, u1), 0.28, t)
 	elif _act == 2:
 		# Act 2 (3.4..6.6s): Heroic upward crane framing the full 480m Citadel Tower & blazing cyan transmission beam!
-		var u2: float = clampf((t - GEN_ACT1_END) / (GEN_ACT2_END - GEN_ACT1_END), 0.0, 1.0)
+		var u2: float = _cine_ease((t - GEN_ACT1_END) / (GEN_ACT2_END - GEN_ACT1_END), 0.55)
 		_position_formation(_gen_hero_squad, Vector3.ZERO, Vector3.FORWARD, Vector3.UP, t, 1.0, false)
 		var cam_p := Vector3(cit_b.x + lerpf(-285.0, -215.0, u2), lerpf(-72.0, 88.0, u2), cit_b.z + lerpf(510.0, 575.0, u2))
 		var look_p := Vector3(cit_b.x + 12.0, lerpf(75.0, 235.0, u2), cit_b.z)
@@ -3967,7 +4042,7 @@ func _frame_arch_scarif_rebel_surface(t: float, emit_live_fx: bool, prev_t: floa
 		_set_generic_camera(cam_p, look_p, lerpf(56.0, 52.0, u2), lerpf(1.6, -0.8, u2), sh, t)
 	else:
 		# Act 3 (6.6..9.5s): Sunlit turquoise lagoon flyby with Blue Squadron sweeping past the Citadel & cyan beam!
-		var u3: float = clampf((t - GEN_ACT2_END) / (OUTRO_DURATION - GEN_ACT2_END), 0.0, 1.0)
+		var u3: float = _cine_ease((t - GEN_ACT2_END) / (OUTRO_DURATION - GEN_ACT2_END), 0.45)
 		var p0 := Vector3(cit_b.x - 210.0, -45.0, cit_b.z + 490.0)
 		var p1 := Vector3(cit_b.x + 245.0, 68.0, cit_b.z + 250.0)
 		var c1 := p0.lerp(p1, 0.35) + Vector3(-24.0, 18.0, 15.0)
@@ -4022,7 +4097,7 @@ func _frame_arch_superweapon_kill(t: float, emit_live_fx: bool, prev_t: float) -
 	var lead_p := _sw(Vector3.ZERO)
 	var lead_f := _sd(Vector3.FORWARD)
 	if _act == 1:
-		var u1: float = clampf(t / GEN_ACT1_END, 0.0, 1.0)
+		var u1: float = _cine_ease(t / GEN_ACT1_END, 0.38)
 		var p0: Vector3 = _sw(Vector3(-45.0, 34.0, 180.0))
 		var p1: Vector3 = _sw(Vector3(18.0, 26.0, -440.0))
 		var c1: Vector3 = p0.lerp(p1, 0.35) + _stage_basis * Vector3(-28.0, -14.0, 0.0)
@@ -4034,7 +4109,7 @@ func _frame_arch_superweapon_kill(t: float, emit_live_fx: bool, prev_t: float) -
 		var look_p: Vector3 = lead_p.lerp(sw_pos, 0.48)
 		_set_generic_camera(cam_p, look_p, lerpf(56.0, 48.0, u1), lerpf(-3.5, 2.2, u1), 0.26 + exp(-pow((t - 2.65) / 0.42, 2.0)) * 1.4, t)
 	elif _act == 2:
-		var u2: float = clampf((t - GEN_ACT1_END) / (GEN_ACT2_END - GEN_ACT1_END), 0.0, 1.0)
+		var u2: float = _cine_ease((t - GEN_ACT1_END) / (GEN_ACT2_END - GEN_ACT1_END), 0.45)
 		var p0: Vector3 = _sw(Vector3(-35.0, 22.0, -490.0))
 		var p1: Vector3 = _sw(Vector3(85.0, 86.0, 95.0))
 		var c1: Vector3 = p0.lerp(p1, 0.36) + _stage_basis * Vector3(32.0, 22.0, 0.0)
@@ -4047,7 +4122,7 @@ func _frame_arch_superweapon_kill(t: float, emit_live_fx: bool, prev_t: float) -
 		var shock_sh: float = 0.35 + exp(-pow((t - 3.72) / 0.65, 2.0)) * 2.45
 		_set_generic_camera(cam_p, look_p, lerpf(58.0, 64.0, u2), lerpf(2.8, -1.6, u2), shock_sh, t)
 	else:
-		var u3: float = clampf((t - GEN_ACT2_END) / (OUTRO_DURATION - GEN_ACT2_END), 0.0, 1.0)
+		var u3: float = _cine_ease((t - GEN_ACT2_END) / (OUTRO_DURATION - GEN_ACT2_END), 0.45)
 		var p0: Vector3 = _sw(Vector3(-125.0, 52.0, 35.0))
 		var p1: Vector3 = _sw(Vector3(120.0, 108.0, -210.0))
 		var c1: Vector3 = p0.lerp(p1, 0.34) + _stage_basis * Vector3(-18.0, 16.0, 0.0)
@@ -4147,13 +4222,17 @@ func _frame_arch_superlaser_execution(t: float, emit_live_fx: bool, prev_t: floa
 
 	# Escorts / Act 3 triumphant ace flyby
 	if _act == 1:
-		var u1: float = clampf(t / GEN_ACT1_END, 0.0, 1.0)
+		var u1: float = _cine_ease(t / GEN_ACT1_END, 0.35)
 		var p0: Vector3 = _sw(Vector3(-90.0, 68.0, -340.0))
 		var p1: Vector3 = _sw(Vector3(145.0, 110.0, -560.0))
-		var lead_p: Vector3 = p0.lerp(p1, u1)
-		_position_formation(_gen_hero_squad, lead_p, (p1 - p0).normalized(), Vector3.UP, t, 1.05, true)
-		var cam_p: Vector3 = _clamp_cam_y(_sw(Vector3(lerpf(65.0, 20.0, u1), lerpf(42.0, 74.0, u1), lerpf(-220.0, -310.0, u1))))
-		_set_generic_camera(cam_p, focus_pos.lerp(emit_pos, 0.42), lerpf(54.0, 44.0, u1), lerpf(-1.5, 2.0, u1), 0.24 + u1 * 0.45, t)
+		var c1: Vector3 = p0.lerp(p1, 0.35) + _stage_basis * Vector3(-22.0, -12.0, 0.0)
+		var c2: Vector3 = p0.lerp(p1, 0.70) + _stage_basis * Vector3(18.0, 16.0, 0.0)
+		var lead_p: Vector3 = _bezier3(p0, c1, c2, p1, u1)
+		var lead_f: Vector3 = _bezier3_tangent(p0, c1, c2, p1, u1)
+		_position_formation(_gen_hero_squad, lead_p, lead_f, Vector3.UP, t, 1.05, true)
+		var cam_u1: float = _cine_ease(t / GEN_ACT1_END, 0.55)
+		var cam_p: Vector3 = _clamp_cam_y(_sw(Vector3(lerpf(65.0, 20.0, cam_u1), lerpf(42.0, 74.0, cam_u1), lerpf(-220.0, -310.0, cam_u1))))
+		_set_generic_camera(cam_p, focus_pos.lerp(emit_pos, 0.42), lerpf(54.0, 44.0, cam_u1), lerpf(-1.5, 2.0, cam_u1), 0.24 + cam_u1 * 0.45, t)
 	elif _act == 2:
 		var u2: float = clampf((t - GEN_ACT1_END) / (GEN_ACT2_END - GEN_ACT1_END), 0.0, 1.0)
 		_position_formation(_gen_hero_squad, Vector3.ZERO, Vector3.FORWARD, Vector3.UP, t, 1.0, false)
@@ -4230,7 +4309,7 @@ func _frame_arch_capital_kill(t: float, emit_live_fx: bool, prev_t: float) -> vo
 		_trigger_flare_safe(_gen_spec.get("fire_col", Color(1.0, 0.48, 0.14)) as Color, 0.90, Vector2(0.52, 0.46), 1.05)
 
 	if _act == 1:
-		var u1: float = clampf(t / GEN_ACT1_END, 0.0, 1.0)
+		var u1: float = _cine_ease(t / GEN_ACT1_END, 0.38)
 		var p0: Vector3 = _sw(Vector3(-125.0, 72.0, 85.0))
 		var p1: Vector3 = _sw(Vector3(145.0, 96.0, -520.0))
 		var c1: Vector3 = p0.lerp(p1, 0.36) + _stage_basis * Vector3(-34.0, -22.0, 0.0)
@@ -4241,13 +4320,13 @@ func _frame_arch_capital_kill(t: float, emit_live_fx: bool, prev_t: float) -> vo
 		var cam_p: Vector3 = _clamp_cam_y(lead_p - lead_f * 64.0 + _stage_basis * Vector3(-28.0, 20.0, 0.0))
 		_set_generic_camera(cam_p, lead_p.lerp(cap_pos, 0.46), lerpf(56.0, 50.0, u1), lerpf(-3.8, -1.6, u1), 0.28, t)
 	elif _act == 2:
-		var u2: float = clampf((t - GEN_ACT1_END) / (GEN_ACT2_END - GEN_ACT1_END), 0.0, 1.0)
+		var u2: float = _cine_ease((t - GEN_ACT1_END) / (GEN_ACT2_END - GEN_ACT1_END), 0.55)
 		_position_formation(_gen_hero_squad, Vector3.ZERO, Vector3.FORWARD, Vector3.UP, t, 1.0, false)
 		var cam_p: Vector3 = _clamp_cam_y(_sw(Vector3(lerpf(210.0, 285.0, u2), lerpf(-18.0, 42.0, u2), lerpf(-65.0, 85.0, u2))))
 		var sh: float = 0.30 + exp(-pow((t - 3.72) / 0.62, 2.0)) * 2.15
 		_set_generic_camera(cam_p, cap_pos + Vector3(0.0, 16.0, 0.0), lerpf(56.0, 50.0, u2), lerpf(2.2, -1.0, u2), sh, t)
 	else:
-		var u3: float = clampf((t - GEN_ACT2_END) / (OUTRO_DURATION - GEN_ACT2_END), 0.0, 1.0)
+		var u3: float = _cine_ease((t - GEN_ACT2_END) / (OUTRO_DURATION - GEN_ACT2_END), 0.45)
 		var p0: Vector3 = _sw(Vector3(-125.0, 56.0, 30.0))
 		var p1: Vector3 = _sw(Vector3(125.0, 118.0, -210.0))
 		var c1: Vector3 = p0.lerp(p1, 0.35) + _stage_basis * Vector3(-18.0, 16.0, 0.0)
@@ -4338,16 +4417,20 @@ func _frame_arch_evacuation_escape(t: float, emit_live_fx: bool, prev_t: float) 
 		var cam_p: Vector3 = _clamp_cam_y(esc_pos + _stage_basis * Vector3(115.0, 26.0, 130.0))
 		_set_generic_camera(cam_p, esc_pos + esc_dir * 25.0, lerpf(55.0, 50.0, u1), lerpf(-2.4, 1.5, u1), 0.24, t)
 	elif _act == 2:
-		var u2: float = clampf((t - GEN_ACT1_END) / (GEN_ACT2_END - GEN_ACT1_END), 0.0, 1.0)
+		var u2: float = _cine_ease((t - GEN_ACT1_END) / (GEN_ACT2_END - GEN_ACT1_END), 0.35)
 		var p0: Vector3 = _sw(Vector3(-85.0, 42.0, -180.0))
 		var p1: Vector3 = _sw(Vector3(120.0, 96.0, -490.0))
-		var lead_p: Vector3 = p0.lerp(p1, u2)
-		_position_formation(_gen_hero_squad, lead_p, (p1 - p0).normalized(), Vector3.UP, t, 1.05, true)
+		var c1: Vector3 = p0.lerp(p1, 0.35) + _stage_basis * Vector3(-24.0, 14.0, 0.0)
+		var c2: Vector3 = p0.lerp(p1, 0.72) + _stage_basis * Vector3(22.0, 20.0, 0.0)
+		var lead_p: Vector3 = _bezier3(p0, c1, c2, p1, u2)
+		var lead_f: Vector3 = _bezier3_tangent(p0, c1, c2, p1, u2)
+		_position_formation(_gen_hero_squad, lead_p, lead_f, Vector3.UP, t, 1.05, true)
 		_position_formation(_gen_foe_squad, Vector3.ZERO, Vector3.FORWARD, Vector3.UP, t, 1.0, false)
-		var cam_p: Vector3 = _clamp_cam_y(_sw(Vector3(lerpf(120.0, 75.0, u2), lerpf(48.0, 82.0, u2), lerpf(-40.0, -120.0, u2))))
+		var cam_u2: float = _cine_ease((t - GEN_ACT1_END) / (GEN_ACT2_END - GEN_ACT1_END), 0.55)
+		var cam_p: Vector3 = _clamp_cam_y(_sw(Vector3(lerpf(120.0, 75.0, cam_u2), lerpf(48.0, 82.0, cam_u2), lerpf(-40.0, -120.0, cam_u2))))
 		var look_p: Vector3 = esc_p1.lerp(lead_p, 0.32)
 		var sh: float = 0.22 + exp(-pow((t - 5.52) / 0.35, 2.0)) * 1.65
-		_set_generic_camera(cam_p, look_p, lerpf(56.0, 62.0, u2), lerpf(2.2, -1.5, u2), sh, t)
+		_set_generic_camera(cam_p, look_p, lerpf(56.0, 62.0, cam_u2), lerpf(2.2, -1.5, cam_u2), sh, t)
 	else:
 		var u3: float = clampf((t - GEN_ACT2_END) / (OUTRO_DURATION - GEN_ACT2_END), 0.0, 1.0)
 		var p0: Vector3 = _sw(Vector3(-165.0, 38.0, -70.0))
@@ -4415,7 +4498,7 @@ func _frame_arch_heroic_defense(t: float, emit_live_fx: bool, prev_t: float) -> 
 		_trigger_flare_safe(_gen_spec.get("shock_col", Color(0.36, 0.90, 1.0)) as Color, 0.88, Vector2(0.54, 0.44), 1.00)
 
 	if _act == 1:
-		var u1: float = clampf(t / GEN_ACT1_END, 0.0, 1.0)
+		var u1: float = _cine_ease(t / GEN_ACT1_END, 0.38)
 		var p0: Vector3 = _sw(Vector3(-115.0, 58.0, 95.0))
 		var p1: Vector3 = _sw(Vector3(125.0, 84.0, -460.0))
 		var c1: Vector3 = p0.lerp(p1, 0.35) + _stage_basis * Vector3(-28.0, -14.0, 0.0)
@@ -4426,13 +4509,13 @@ func _frame_arch_heroic_defense(t: float, emit_live_fx: bool, prev_t: float) -> 
 		var cam_p: Vector3 = _clamp_cam_y(lead_p - lead_f * 62.0 + _stage_basis * Vector3(-24.0, 18.0, 0.0))
 		_set_generic_camera(cam_p, lead_p.lerp(tgt_pos, 0.48), lerpf(56.0, 50.0, u1), lerpf(-3.2, -1.2, u1), 0.26, t)
 	elif _act == 2:
-		var u2: float = clampf((t - GEN_ACT1_END) / (GEN_ACT2_END - GEN_ACT1_END), 0.0, 1.0)
+		var u2: float = _cine_ease((t - GEN_ACT1_END) / (GEN_ACT2_END - GEN_ACT1_END), 0.55)
 		_position_formation(_gen_hero_squad, Vector3.ZERO, Vector3.FORWARD, Vector3.UP, t, 1.0, false)
 		var cam_p: Vector3 = _clamp_cam_y(_sw(Vector3(lerpf(195.0, 265.0, u2), lerpf(18.0, 68.0, u2), lerpf(-45.0, 95.0, u2))))
 		var sh: float = 0.28 + exp(-pow((t - 3.66) / 0.58, 2.0)) * 2.0
 		_set_generic_camera(cam_p, tgt_pos + Vector3(0.0, 32.0, 0.0), lerpf(56.0, 51.0, u2), lerpf(2.0, -0.8, u2), sh, t)
 	else:
-		var u3: float = clampf((t - GEN_ACT2_END) / (OUTRO_DURATION - GEN_ACT2_END), 0.0, 1.0)
+		var u3: float = _cine_ease((t - GEN_ACT2_END) / (OUTRO_DURATION - GEN_ACT2_END), 0.45)
 		var p0: Vector3 = _sw(Vector3(-125.0, 58.0, 30.0))
 		var p1: Vector3 = _sw(Vector3(125.0, 122.0, -210.0))
 		var c1: Vector3 = p0.lerp(p1, 0.34) + _stage_basis * Vector3(-18.0, 16.0, 0.0)
@@ -4494,19 +4577,19 @@ func _frame_arch_orbital_glassing(t: float, emit_live_fx: bool, prev_t: float) -
 		_trigger_flare_safe(_gen_spec.get("fire_col", Color(1.0, 0.40, 0.10)) as Color, 0.88, Vector2(0.50, 0.56), 1.00)
 
 	if _act == 1:
-		var u1: float = clampf(t / GEN_ACT1_END, 0.0, 1.0)
+		var u1: float = _cine_ease(t / GEN_ACT1_END, 0.55)
 		_position_formation(_gen_hero_squad, Vector3.ZERO, Vector3.FORWARD, Vector3.UP, t, 1.0, false)
 		var cam_p: Vector3 = _clamp_cam_y(_sw(Vector3(lerpf(140.0, 85.0, u1), lerpf(-55.0, -25.0, u1), lerpf(40.0, -35.0, u1))))
 		_set_generic_camera(cam_p, cap_pos + Vector3(0.0, -18.0, 0.0), lerpf(58.0, 48.0, u1), lerpf(2.0, -1.2, u1), 0.24, t)
 	elif _act == 2:
-		var u2: float = clampf((t - GEN_ACT1_END) / (GEN_ACT2_END - GEN_ACT1_END), 0.0, 1.0)
+		var u2: float = _cine_ease((t - GEN_ACT1_END) / (GEN_ACT2_END - GEN_ACT1_END), 0.55)
 		_position_formation(_gen_hero_squad, Vector3.ZERO, Vector3.FORWARD, Vector3.UP, t, 1.0, false)
 		var cam_p: Vector3 = _clamp_cam_y(_sw(Vector3(lerpf(-235.0, -165.0, u2), lerpf(28.0, 62.0, u2), lerpf(35.0, 125.0, u2))))
 		var look_p: Vector3 = _sw(Vector3(0.0, lerpf(65.0, impact_y_off + 90.0, u2), -560.0))
 		var sh: float = 0.34 + exp(-pow((t - 4.10) / 0.85, 2.0)) * 1.95
 		_set_generic_camera(cam_p, look_p, lerpf(60.0, 54.0, u2), lerpf(-2.4, 1.4, u2), sh, t)
 	else:
-		var u3: float = clampf((t - GEN_ACT2_END) / (OUTRO_DURATION - GEN_ACT2_END), 0.0, 1.0)
+		var u3: float = _cine_ease((t - GEN_ACT2_END) / (OUTRO_DURATION - GEN_ACT2_END), 0.45)
 		var p0: Vector3 = _sw(Vector3(-165.0, 32.0, -65.0))
 		var p1: Vector3 = _sw(Vector3(175.0, 96.0, -345.0))
 		var c1: Vector3 = p0.lerp(p1, 0.35) + _stage_basis * Vector3(-20.0, 14.0, 0.0)
@@ -4564,13 +4647,17 @@ func _frame_arch_blockade_lockdown(t: float, emit_live_fx: bool, prev_t: float) 
 		_trigger_flare_safe(_gen_spec.get("fire_col", Color(1.0, 0.42, 0.10)) as Color, 0.90, Vector2(0.54, 0.46), 1.00)
 
 	if _act == 1:
-		var u1: float = clampf(t / GEN_ACT1_END, 0.0, 1.0)
+		var u1: float = _cine_ease(t / GEN_ACT1_END, 0.35)
 		var p0: Vector3 = _sw(Vector3(-125.0, 62.0, -140.0))
 		var p1: Vector3 = _sw(Vector3(165.0, 88.0, -440.0))
-		var lead_p: Vector3 = p0.lerp(p1, u1)
-		_position_formation(_gen_hero_squad, lead_p, (p1 - p0).normalized(), Vector3.UP, t, 1.0, true)
-		var cam_p: Vector3 = _clamp_cam_y(_sw(Vector3(lerpf(185.0, 110.0, u1), lerpf(42.0, 74.0, u1), lerpf(-85.0, -165.0, u1))))
-		_set_generic_camera(cam_p, doom_pos.lerp(left_vic_pos, 0.25), lerpf(56.0, 48.0, u1), lerpf(2.2, -1.4, u1), 0.26, t)
+		var c1: Vector3 = p0.lerp(p1, 0.36) + _stage_basis * Vector3(-24.0, -12.0, 0.0)
+		var c2: Vector3 = p0.lerp(p1, 0.72) + _stage_basis * Vector3(22.0, 16.0, 0.0)
+		var lead_p: Vector3 = _bezier3(p0, c1, c2, p1, u1)
+		var lead_f: Vector3 = _bezier3_tangent(p0, c1, c2, p1, u1)
+		_position_formation(_gen_hero_squad, lead_p, lead_f, Vector3.UP, t, 1.0, true)
+		var cam_u1: float = _cine_ease(t / GEN_ACT1_END, 0.55)
+		var cam_p: Vector3 = _clamp_cam_y(_sw(Vector3(lerpf(185.0, 110.0, cam_u1), lerpf(42.0, 74.0, cam_u1), lerpf(-85.0, -165.0, cam_u1))))
+		_set_generic_camera(cam_p, doom_pos.lerp(left_vic_pos, 0.25), lerpf(56.0, 48.0, cam_u1), lerpf(2.2, -1.4, cam_u1), 0.26, t)
 	elif _act == 2:
 		var u2: float = clampf((t - GEN_ACT1_END) / (GEN_ACT2_END - GEN_ACT1_END), 0.0, 1.0)
 		_position_formation(_gen_hero_squad, Vector3.ZERO, Vector3.FORWARD, Vector3.UP, t, 1.0, false)

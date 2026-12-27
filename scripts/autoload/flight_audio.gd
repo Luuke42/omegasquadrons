@@ -1,7 +1,7 @@
 extends Node
 
 # 100% Authentic FotG, Open-Galaxy & Classical Symphonic Audio Engine (v0.19.0).
-# Features 15 Public Domain / CC0 orchestral classical recordings (matching Order 42),
+# Features 14 Public Domain / CC0 orchestral classical recordings (matching Order 42),
 # per-theater curated mappings across all 25 battles, randomized main menu shuffle with
 # Now Playing metadata signal, smooth launch fade-out, and post-loading level music start.
 # Strictly 7-bit ASCII.
@@ -56,7 +56,7 @@ const EXP_BASE_DB_CAPITAL: float = -12.5
 var _music_muted: bool = false
 var _custom_music_files: Dictionary = {}
 
-# 15 curated Public Domain / CC0 classical orchestral works (same library as Order 42).
+# 14 curated Public Domain / CC0 classical orchestral works (same library as Order 42).
 const CLASSICAL_TRACKS: Dictionary = {
 	"mars": {
 		"path": "res://assets/music/mars.mp3",
@@ -97,11 +97,6 @@ const CLASSICAL_TRACKS: Dictionary = {
 		"path": "res://assets/music/bald_mountain.mp3",
 		"title": "Night on Bald Mountain",
 		"composer": "Modest Mussorgsky",
-	},
-	"scheherazade_festival": {
-		"path": "res://assets/music/scheherazade_festival.mp3",
-		"title": "Scheherazade: IV. Festival at Baghdad",
-		"composer": "Nikolai Rimsky-Korsakov",
 	},
 	"mountain_king": {
 		"path": "res://assets/music/mountain_king.mp3",
@@ -144,7 +139,6 @@ const MENU_CLASSICAL_IDS: Array = [
 	"dvorak_newworld4",
 	"dvorak_scherzo",
 	"bald_mountain",
-	"scheherazade_festival",
 	"mountain_king",
 	"vivaldi_summer_storm",
 	"beethoven_7_allegretto",
@@ -255,7 +249,6 @@ const CLASSICAL_TO_BUNDLED_FALLBACK: Dictionary = {
 	"dvorak_newworld4": "rs_04_orbital_clash",
 	"dvorak_scherzo": "rs_03_rogue_assault",
 	"bald_mountain": "rs_08_dark_armada",
-	"scheherazade_festival": "rs_07_endor_scarif",
 	"mountain_king": "og_deathstar",
 	"vivaldi_summer_storm": "og_chase",
 	"beethoven_7_allegretto": "og_endor",
@@ -277,7 +270,7 @@ const THEATER_MUSIC_MAP: Dictionary = {
 	"mustafar": "bald_mountain",
 	"atollon": "bach_toccata_fugue",
 	"narkina_5": "beethoven_7_allegretto",
-	"scarif": "scheherazade_festival",
+	"scarif": "jupiter",
 	"tatooine": "dvorak_scherzo",
 	"death_star": "mars",
 	"fondor": "mercury",
@@ -288,7 +281,7 @@ const THEATER_MUSIC_MAP: Dictionary = {
 	"endor_executor": "dvorak_newworld4",
 	"mandalore": "beethoven_7_allegretto",
 	"jakku": "saturn",
-	"mon_cala": "scheherazade_festival",
+	"mon_cala": "dvorak_newworld4",
 	"vong_coruscant": "saturn",
 	"starkiller_base": "mountain_king",
 	"supremacy_dqar": "mars",
@@ -300,14 +293,14 @@ const MUSIC_MAP: Dictionary = {
 	"menu": ["res://assets/music/jupiter.mp3"],
 	"hangar": ["res://assets/music/bach_adagio.mp3"],
 	"explorer": ["res://assets/music/bach_adagio.mp3"],
-	"rogue": ["res://assets/music/scheherazade_festival.mp3"],
+	"rogue": ["res://assets/music/dvorak_newworld4.mp3"],
 	"battle": ["res://assets/music/dvorak_scherzo.mp3"],
 	"space": ["res://assets/music/dvorak_newworld4.mp3"],
 	"hoth": ["res://assets/music/mars.mp3"],
 	"death_star": ["res://assets/music/mars.mp3"],
 	"chase": ["res://assets/music/vivaldi_summer_storm.mp3"],
 	"endor": ["res://assets/music/dvorak_newworld4.mp3"],
-	"scarif": ["res://assets/music/scheherazade_festival.mp3"],
+	"scarif": ["res://assets/music/jupiter.mp3"],
 	"dark_armada": ["res://assets/music/bald_mountain.mp3"],
 	"thrawn": ["res://assets/music/bach_toccata_fugue.mp3"],
 	"victory": ["res://assets/music/jupiter.mp3"],
