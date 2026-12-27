@@ -37,11 +37,14 @@ var _recent_exp_times_ms: Array[int] = []
 var _last_exp_pos: Vector3 = Vector3(1.0e9, 1.0e9, 1.0e9)
 var _last_exp_ms: int = 0
 var _cache: Dictionary = {}
+var _stream_paths: Dictionary = {}
 var _cur_track: String = ""
+var _cur_music_gain_db: float = 0.0
 var _cur_engine_ship: String = ""
+var _cur_engine_gain_db: float = 0.0
 var _rng := RandomNumberGenerator.new()
 
-const MUSIC_BASE_DB: float = -8.5
+const MUSIC_BASE_DB: float = -9.0
 const CUSTOM_MUSIC_DIR: String = "user://music"
 const EXP_POOL_3D_SIZE: int = 16
 const EXP_UNIT_SIZE_FIGHTER: float = 95.0
@@ -50,8 +53,134 @@ const EXP_MAX_DISTANCE: float = 2200.0
 const EXP_PANNING_STRENGTH: float = 1.35
 const EXP_FILTER_CUTOFF_HZ: float = 2600.0
 const EXP_FILTER_DB: float = -18.0
-const EXP_BASE_DB_FIGHTER: float = -15.5
-const EXP_BASE_DB_CAPITAL: float = -12.5
+const EXP_BASE_DB_FIGHTER: float = -13.0
+const EXP_BASE_DB_CAPITAL: float = -10.5
+
+# Forensic per-asset loudness calibration (v0.27.2) measured across all 127 audio files.
+# Normalizes each category to a consistent active RMS target with safe peak headroom:
+#   Engines:    -15.5 dBFS   | Blasters/Lasers: -14.5 dBFS
+#   Explosions: -11.5 dBFS   | Impacts/Specials: -13.5 dBFS
+#   UI/Alerts:  -15.0 dBFS   | Music/OST:       -17.0 dBFS
+const STREAM_GAIN_DB: Dictionary = {
+	# --- Engines (target -15.5 dBFS active RMS) ---
+	"res://assets/fotg/sfx/eng_xwing.mp3": -2.7,
+	"res://assets/fotg/sfx/engine_awing.wav": -2.8,
+	"res://assets/fotg/sfx/engine_largeship.wav": -7.2,
+	"res://assets/fotg/sfx/eng_n1.mp3": -1.7,
+	"res://assets/fotg/sfx/eng_falcon.mp3": 0.5,
+	"res://assets/fotg/sfx/engine04_snowspeeder.wav": 0.6,
+	"res://assets/fotg/sfx/eng_tie.mp3": -0.3,
+	"res://assets/fotg/sfx/eng_tie_steady.wav": 1.7,
+	"res://assets/fotg/sfx/eng_lambda.mp3": 2.2,
+	"res://assets/fotg/sfx/eng_vulture.mp3": 10.5,
+	# --- Lasers, Blasters & Heavy Cannons (target -14.5 dBFS) ---
+	"res://assets/fotg/sfx/xwing_laser.mp3": 0.4,
+	"res://assets/og/audio/weapon02_xwinglaser.wav": -1.2,
+	"res://assets/fotg/sfx/awing_laser.mp3": 1.3,
+	"res://assets/fotg/sfx/tie_laser.mp3": 0.3,
+	"res://assets/fotg/sfx/tie_laser2.mp3": 2.2,
+	"res://assets/og/audio/weapon01_tiefighterlaser.wav": -3.2,
+	"res://assets/fotg/sfx/falcon_laser.mp3": 0.5,
+	"res://assets/fotg/sfx/yt1300_laser.mp3": 0.9,
+	"res://assets/fotg/sfx/heavy_laser.mp3": 0.3,
+	"res://assets/fotg/sfx/blaster1.mp3": 0.3,
+	"res://assets/fotg/sfx/blaster2.mp3": 2.8,
+	"res://assets/og/audio/weapon04_n1laser.wav": -1.5,
+	"res://assets/og/audio/weapon05_snowspeederlaser.wav": 0.5,
+	"res://assets/fotg/sfx/atat_laser.mp3": 2.0,
+	"res://assets/fotg/sfx/turbolaser.mp3": 2.2,
+	"res://assets/og/audio/Turbolaser.wav": 0.8,
+	"res://assets/og/audio/turbolaser_ac.wav": -6.8,
+	"res://assets/og/audio/turbolaser_af.wav": -4.5,
+	"res://assets/fotg/sfx/weapon_ioncannon.wav": -7.2,
+	"res://assets/fotg/sfx/weapon_plasma.wav": -2.8,
+	"res://assets/fotg/sfx/stormtrooper_blaster.mp3": -5.5,
+	# --- Explosions & Impacts (target -11.5 dBFS / hits -13.5 dBFS) ---
+	"res://assets/fotg/sfx/exp_fighter1.mp3": -3.2,
+	"res://assets/fotg/sfx/exp_fighter2.mp3": -7.2,
+	"res://assets/fotg/sfx/exp_medium.mp3": -2.0,
+	"res://assets/fotg/sfx/mid_explosion_01.wav": -1.2,
+	"res://assets/fotg/sfx/mid_explosion_02.wav": -1.5,
+	"res://assets/fotg/sfx/mid_explosion_03.wav": 0.2,
+	"res://assets/fotg/sfx/mid_explosion_04.wav": -0.3,
+	"res://assets/fotg/sfx/proton_explosion1.wav": -2.5,
+	"res://assets/fotg/sfx/proton_explosion2.wav": -2.5,
+	"res://assets/fotg/sfx/exp_heavy.mp3": -4.0,
+	"res://assets/fotg/sfx/exp_capital.mp3": 0.4,
+	"res://assets/fotg/sfx/exp_shockwave.mp3": 0.8,
+	"res://assets/fotg/sfx/exp_underwater.mp3": -1.0,
+	"res://assets/fotg/sfx/impact02_unshieldedhit.wav": -7.8,
+	"res://assets/fotg/sfx/impact03_crash.wav": -3.8,
+	"res://assets/fotg/sfx/shield_hit.mp3": 3.2,
+	# --- Specials, Hyperspace, Flyby, Walkers & Ambience ---
+	"res://assets/fotg/sfx/afterburner.mp3": -4.8,
+	"res://assets/fotg/sfx/torpedo.mp3": -1.0,
+	"res://assets/og/audio/weapon03_protontorpedo.wav": 0.8,
+	"res://assets/fotg/sfx/weapon_counter_measure.wav": -4.2,
+	"res://assets/fotg/sfx/hyperdrive_jump.mp3": -2.0,
+	"res://assets/fotg/sfx/hyperspace_tunnel.mp3": -6.2,
+	"res://assets/fotg/sfx/hyperspace_exit.mp3": 1.5,
+	"res://assets/fotg/sfx/tie_flyby.mp3": -0.4,
+	"res://assets/fotg/sfx/vulture_flyby.mp3": 1.4,
+	"res://assets/fotg/sfx/atat_step.mp3": 0.2,
+	"res://assets/fotg/sfx/atst_step.mp3": 0.0,
+	"res://assets/fotg/sfx/seismic_drop.mp3": -0.5,
+	"res://assets/fotg/sfx/seismic_blast.mp3": -1.2,
+	"res://assets/fotg/sfx/sfoils.mp3": 0.2,
+	"res://assets/fotg/sfx/wings_open.wav": 2.2,
+	"res://assets/fotg/sfx/wings_close.wav": 2.0,
+	"res://assets/fotg/sfx/r2d2.wav": 1.4,
+	"res://assets/fotg/sfx/r5.wav": -2.2,
+	"res://assets/fotg/sfx/hangar.mp3": -1.5,
+	"res://assets/fotg/sfx/thunder_strike.mp3": 2.8,
+	"res://assets/fotg/sfx/rain_heavy.mp3": 6.0,
+	# --- UI & Warnings (target -15.0 dBFS) ---
+	"res://assets/fotg/sfx/beep01_toggle.wav": 4.0,
+	"res://assets/og/audio/shortbeep.wav": -6.5,
+	"res://assets/fotg/sfx/beep06_positive.wav": -4.8,
+	"res://assets/fotg/sfx/beep03_weaponchange.wav": 5.2,
+	"res://assets/fotg/sfx/beep_alert.mp3": -5.2,
+	"res://assets/fotg/sfx/beep_warning.mp3": 4.8,
+	"res://assets/fotg/sfx/target_lock.mp3": -0.5,
+	# --- Classical & Bundled Music Tracks (target -17.0 dBFS active RMS) ---
+	"res://assets/music/bach_adagio.mp3": 2.8,
+	"res://assets/music/dvorak_newworld4.mp3": 1.8,
+	"res://assets/music/dvorak_scherzo.mp3": 2.0,
+	"res://assets/music/vivaldi_summer_storm.mp3": 2.0,
+	"res://assets/music/beethoven_7_allegretto.mp3": 1.6,
+	"res://assets/music/mercury.mp3": 1.2,
+	"res://assets/music/jupiter.mp3": 0.8,
+	"res://assets/music/saturn.mp3": 0.2,
+	"res://assets/music/neptune.mp3": 0.2,
+	"res://assets/music/bach_toccata_fugue.mp3": -0.2,
+	"res://assets/music/mars.mp3": -0.8,
+	"res://assets/music/bald_mountain.mp3": -1.8,
+	"res://assets/music/rachmaninoff_paganini.mp3": -2.4,
+	"res://assets/music/mountain_king.mp3": -3.0,
+	"res://assets/music/rogue_ost/rs_01_main_fanfare_theme.ogg": -3.8,
+	"res://assets/music/rogue_ost/rs_02_hangar_briefing.ogg": -2.4,
+	"res://assets/music/rogue_ost/rs_03_rogue_assault_theme.ogg": -2.6,
+	"res://assets/music/rogue_ost/rs_04_orbital_fleet_clash.ogg": -2.2,
+	"res://assets/music/rogue_ost/rs_05_hoth_snowspeeder_march.ogg": -2.2,
+	"res://assets/music/rogue_ost/rs_06_trench_reactor_chase.ogg": -2.2,
+	"res://assets/music/rogue_ost/rs_07_endor_scarif_strike.ogg": -1.9,
+	"res://assets/music/rogue_ost/rs_08_dark_armada_sith.ogg": -1.9,
+	"res://assets/music/rogue_ost/rs_09_victory_fanfare.ogg": -3.6,
+	"res://assets/music/rogue_ost/rs_10_defeat_elegy.ogg": -3.9,
+	"res://assets/music/rogue_ost/rs_11_hyperspace_arrival_stinger.ogg": -5.2,
+	"res://assets/music/rogue_ost/rs_12_thrawn_toccata_star_cluster.ogg": -2.4,
+	"res://assets/og/audio/adventure.mp3": -5.0,
+	"res://assets/og/audio/battle.mp3": -0.4,
+	"res://assets/og/audio/chase.mp3": -4.2,
+	"res://assets/og/audio/deathstar.ogg": -0.2,
+	"res://assets/og/audio/endor.ogg": -7.9,
+	"res://assets/og/audio/hoth.ogg": -4.4,
+	"res://assets/voices/ackbar_nonnah_brief.mp3": -1.5,
+	"res://assets/voices/ackbar_sullust_brief.mp3": -1.5,
+	"res://assets/voices/ackbar_sullust_intro.mp3": -1.5,
+	"res://assets/voices/ackbar_sullust_outro.mp3": -1.5,
+	"res://assets/voices/ackbar_sullust_shield_down.mp3": -1.5,
+}
 
 var _music_muted: bool = false
 var _custom_music_files: Dictionary = {}
@@ -342,13 +471,20 @@ const ENGINE_MAP: Dictionary = {
 const SFX_MAP: Dictionary = {
 	"afterburner": ["res://assets/fotg/sfx/afterburner.mp3"],
 	"torpedo": ["res://assets/fotg/sfx/torpedo.mp3", "res://assets/og/audio/weapon03_protontorpedo.wav"],
+	"ion_cannon": ["res://assets/fotg/sfx/weapon_ioncannon.wav"],
+	"countermeasure": ["res://assets/fotg/sfx/weapon_counter_measure.wav"],
+	"plasma_beam": ["res://assets/fotg/sfx/weapon_plasma.wav"],
 	"lock": ["res://assets/fotg/sfx/target_lock.mp3"],
 	"repair": ["res://assets/fotg/sfx/r2d2.wav", "res://assets/fotg/sfx/r5.wav"],
 	"sfoils": ["res://assets/fotg/sfx/sfoils.mp3", "res://assets/fotg/sfx/wings_open.wav"],
+	"sfoils_close": ["res://assets/fotg/sfx/wings_close.wav", "res://assets/fotg/sfx/sfoils.mp3"],
 	"shield_hit": ["res://assets/fotg/sfx/shield_hit.mp3"],
 	"hull_hit": ["res://assets/fotg/sfx/impact02_unshieldedhit.wav"],
-	"exp_fighter": ["res://assets/fotg/sfx/exp_fighter1.mp3", "res://assets/fotg/sfx/exp_fighter2.mp3", "res://assets/fotg/sfx/mid_explosion_01.wav"],
-	"exp_capital": ["res://assets/fotg/sfx/exp_capital.mp3", "res://assets/fotg/sfx/exp_shockwave.mp3"],
+	"crash_impact": ["res://assets/fotg/sfx/impact03_crash.wav"],
+	"exp_medium": ["res://assets/fotg/sfx/exp_medium.mp3", "res://assets/fotg/sfx/mid_explosion_02.wav", "res://assets/fotg/sfx/mid_explosion_03.wav"],
+	"exp_fighter": ["res://assets/fotg/sfx/exp_fighter1.mp3", "res://assets/fotg/sfx/exp_fighter2.mp3", "res://assets/fotg/sfx/mid_explosion_01.wav", "res://assets/fotg/sfx/mid_explosion_02.wav", "res://assets/fotg/sfx/mid_explosion_03.wav", "res://assets/fotg/sfx/mid_explosion_04.wav"],
+	"exp_capital": ["res://assets/fotg/sfx/exp_capital.mp3", "res://assets/fotg/sfx/exp_heavy.mp3", "res://assets/fotg/sfx/proton_explosion1.wav", "res://assets/fotg/sfx/proton_explosion2.wav", "res://assets/fotg/sfx/exp_shockwave.mp3"],
+	"exp_underwater": ["res://assets/fotg/sfx/exp_underwater.mp3"],
 	"hyperspace": ["res://assets/fotg/sfx/hyperdrive_jump.mp3"],
 	"hyperspace_exit": ["res://assets/fotg/sfx/hyperspace_exit.mp3"],
 	"ui_click": ["res://assets/fotg/sfx/beep01_toggle.wav", "res://assets/og/audio/shortbeep.wav"],
@@ -357,7 +493,7 @@ const SFX_MAP: Dictionary = {
 	"warn": ["res://assets/fotg/sfx/beep_warning.mp3", "res://assets/fotg/sfx/beep_alert.mp3"],
 	"flyby_tie": ["res://assets/fotg/sfx/tie_flyby.mp3"],
 	"flyby_vulture": ["res://assets/fotg/sfx/vulture_flyby.mp3"],
-	"turbolaser": ["res://assets/fotg/sfx/turbolaser.mp3", "res://assets/og/audio/Turbolaser.wav"],
+	"turbolaser": ["res://assets/fotg/sfx/turbolaser.mp3", "res://assets/og/audio/Turbolaser.wav", "res://assets/og/audio/turbolaser_ac.wav", "res://assets/og/audio/turbolaser_af.wav"],
 	"atat": ["res://assets/fotg/sfx/atat_laser.mp3"],
 	"atat_step": ["res://assets/fotg/sfx/atat_step.mp3"],
 	"atst_step": ["res://assets/fotg/sfx/atst_step.mp3"],
@@ -442,6 +578,42 @@ func _setup_seismic_audio_buses() -> void:
 		var s_idx: int = AudioServer.bus_count - 1
 		AudioServer.set_bus_name(s_idx, _seismic_bus_name)
 		AudioServer.set_bus_send(s_idx, "Master")
+	# Master safety limiter prevents digital clipping during dense battle peaks
+	var m_idx: int = AudioServer.get_bus_index("Master")
+	if m_idx >= 0:
+		var has_lim: bool = false
+		for mi in range(AudioServer.get_bus_effect_count(m_idx)):
+			if AudioServer.get_bus_effect(m_idx, mi) is AudioEffectLimiter:
+				has_lim = true
+				break
+		if not has_lim:
+			var lim := AudioEffectLimiter.new()
+			lim.ceiling_db = -0.8
+			lim.threshold_db = -2.0
+			lim.soft_clip_db = 1.5
+			lim.soft_clip_ratio = 8.0
+			AudioServer.add_bus_effect(m_idx, lim)
+
+func get_battle_bus_name() -> String:
+	if _battle_bus_idx < 0:
+		_setup_seismic_audio_buses()
+	return _battle_bus_name
+
+func get_path_gain_db(path: String) -> float:
+	if path.is_empty():
+		return 0.0
+	return float(STREAM_GAIN_DB.get(path, 0.0))
+
+func get_stream_gain_db(stream: AudioStream) -> float:
+	if stream == null:
+		return 0.0
+	var sp: String = stream.resource_path
+	if sp.is_empty():
+		sp = str(_stream_paths.get(stream.get_instance_id(), ""))
+	return get_path_gain_db(sp)
+
+func get_engine_gain_db(ship_id: String) -> float:
+	return get_path_gain_db(_resolve_engine_path(ship_id))
 
 func set_cavern_reverb(amount: float) -> void:
 	var target_a: float = clampf(amount, 0.0, 1.0)
@@ -481,7 +653,7 @@ func trigger_seismic_vacuum(implosion_dur: float = 0.82) -> void:
 		var s_drop: AudioStream = _pick_stream(SFX_MAP.get("seismic_drop", []))
 		if s_drop != null:
 			_seismic_player.stream = s_drop
-			_seismic_player.volume_db = -7.5
+			_seismic_player.volume_db = -7.5 + get_stream_gain_db(s_drop)
 			_seismic_player.pitch_scale = 1.0
 			_seismic_player.play()
 
@@ -501,12 +673,12 @@ func trigger_seismic_detonation(world_pos: Vector3, use_3d: bool = false) -> voi
 	if use_3d and _seismic_player_3d != null and is_instance_valid(_seismic_player_3d) and _seismic_player_3d.is_inside_tree():
 		_seismic_player_3d.global_position = world_pos
 		_seismic_player_3d.stream = s_blast
-		_seismic_player_3d.volume_db = -1.5
+		_seismic_player_3d.volume_db = -1.5 + get_stream_gain_db(s_blast)
 		_seismic_player_3d.pitch_scale = 1.0
 		_seismic_player_3d.play()
 	elif _seismic_player != null:
 		_seismic_player.stream = s_blast
-		_seismic_player.volume_db = -2.0
+		_seismic_player.volume_db = -2.0 + get_stream_gain_db(s_blast)
 		_seismic_player.pitch_scale = 1.0
 		_seismic_player.play()
 
@@ -636,7 +808,7 @@ func _ready() -> void:
 		_pool.append(p)
 
 	# Pre-warm core impact/explosion SFX so the first hit never hitches on disk/audio decode
-	for warm_kind in ["shield_hit", "hull_hit", "exp_fighter", "shield_break", "warn", "seismic_drop", "seismic_blast"]:
+	for warm_kind in ["shield_hit", "hull_hit", "crash_impact", "exp_fighter", "exp_medium", "ion_cannon", "countermeasure", "shield_break", "warn", "seismic_drop", "seismic_blast"]:
 		var warm_paths: Array = SFX_MAP.get(warm_kind, [])
 		for wp in warm_paths:
 			_load_stream(str(wp))
@@ -651,6 +823,7 @@ func _load_stream(path: String) -> AudioStream:
 	var res = ResourceLoader.load(path)
 	if res is AudioStream:
 		_cache[path] = res
+		_stream_paths[(res as AudioStream).get_instance_id()] = path
 		return res
 	return null
 
@@ -670,7 +843,7 @@ func _play_stream(stream: AudioStream, vol_db: float, pitch: float = 1.0) -> voi
 	var p: AudioStreamPlayer = _pool[_pool_i]
 	_pool_i = (_pool_i + 1) % _pool.size()
 	p.stream = stream
-	p.volume_db = vol_db
+	p.volume_db = clampf(vol_db + get_stream_gain_db(stream), -60.0, 2.0)
 	p.pitch_scale = pitch
 	p.play()
 
@@ -819,7 +992,7 @@ func _play_stream_3d(world_pos: Vector3, stream: AudioStream, vol_db: float, pit
 		return
 	p3d.global_position = world_pos
 	p3d.stream = stream
-	p3d.volume_db = vol_db
+	p3d.volume_db = clampf(vol_db + get_stream_gain_db(stream), -60.0, 4.0)
 	p3d.pitch_scale = clampf(pitch, 0.25, 3.0)
 	p3d.unit_size = unit_sz
 	p3d.max_distance = max_dist
@@ -983,7 +1156,7 @@ func set_music_muted(muted: bool) -> void:
 		_music.volume_db = -80.0
 		_music.stream_paused = true
 	else:
-		_music.volume_db = MUSIC_BASE_DB
+		_music.volume_db = MUSIC_BASE_DB + _cur_music_gain_db
 		_music.stream_paused = false
 		if not _cur_track.is_empty() and _music.stream != null and not _music.playing:
 			_music.play()
@@ -997,6 +1170,7 @@ func fade_out_music(fade_sec: float = 1.25) -> void:
 	_cur_track_id = ""
 	_cur_track_title = ""
 	_cur_track_composer = ""
+	_cur_music_gain_db = 0.0
 	if _music_tween != null and _music_tween.is_running():
 		_music_tween.kill()
 	if _music_muted or fade_sec <= 0.05 or (not _music.playing and not _music_fade.playing):
@@ -1120,6 +1294,8 @@ func _play_track_internal(track: String, loop_track: bool, fade_sec: float, is_m
 	_cur_track_id = effective_id
 	_cur_track_title = str(meta.get("title", effective_id))
 	_cur_track_composer = str(meta.get("composer", ""))
+	_cur_music_gain_db = get_stream_gain_db(s)
+	var target_music_db: float = clampf(MUSIC_BASE_DB + _cur_music_gain_db, -24.0, -3.0)
 	_music_should_loop = loop_track
 	_menu_shuffle_active = is_menu_shuffle
 	track_changed.emit(_cur_track_title, _cur_track_composer, _cur_track_id)
@@ -1144,7 +1320,7 @@ func _play_track_internal(track: String, loop_track: bool, fade_sec: float, is_m
 		_music.volume_db = -32.0
 		_music.play()
 		_music_tween = create_tween().set_parallel(true)
-		_music_tween.tween_property(_music, "volume_db", MUSIC_BASE_DB, fade_sec).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		_music_tween.tween_property(_music, "volume_db", target_music_db, fade_sec).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 		_music_tween.tween_property(_music_fade, "volume_db", -56.0, fade_sec).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
 		_music_tween.chain().tween_callback(func():
 			_music_fade.stop()
@@ -1155,11 +1331,11 @@ func _play_track_internal(track: String, loop_track: bool, fade_sec: float, is_m
 		_music.volume_db = -24.0
 		_music.play()
 		_music_tween = create_tween()
-		_music_tween.tween_property(_music, "volume_db", MUSIC_BASE_DB, fade_sec).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		_music_tween.tween_property(_music, "volume_db", target_music_db, fade_sec).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	else:
 		_music_fade.stop()
 		_music.stream = s
-		_music.volume_db = MUSIC_BASE_DB
+		_music.volume_db = target_music_db
 		_music.play()
 	return true
 
@@ -1175,7 +1351,7 @@ func play_stinger(kind: String, vol_db: float = -5.5) -> void:
 	if s is AudioStreamOggVorbis:
 		(s as AudioStreamOggVorbis).loop = false
 	_stinger.stream = s
-	_stinger.volume_db = vol_db
+	_stinger.volume_db = clampf(vol_db + get_stream_gain_db(s), -60.0, 0.0)
 	_stinger.play()
 
 func set_hangar_ambience(on: bool) -> void:
@@ -1184,6 +1360,7 @@ func set_hangar_ambience(on: bool) -> void:
 		var s := _load_stream("res://assets/fotg/sfx/hangar.mp3")
 		if s != null and (not _ambience.playing or _ambience.stream != s):
 			_ambience.stream = s
+			_ambience.volume_db = -16.5 + get_stream_gain_db(s)
 			_ambience.play()
 	else:
 		_ambience.stop()
@@ -1241,9 +1418,10 @@ func start_engine(ship_id: String) -> void:
 	_engine.set_meta("active", true)
 	if s != null and (_cur_engine_ship != ship_id or not _engine.playing):
 		_cur_engine_ship = ship_id
+		_cur_engine_gain_db = get_stream_gain_db(s)
 		_engine.stream = s
 		_engine.pitch_scale = 0.92
-		_engine.volume_db = -17.0
+		_engine.volume_db = clampf(-17.0 + _cur_engine_gain_db, -42.0, -4.0)
 		_engine.play()
 
 func update_engine(speed_frac: float, boosting: bool) -> void:
@@ -1251,7 +1429,7 @@ func update_engine(speed_frac: float, boosting: bool) -> void:
 		return
 	var f := clampf(speed_frac, 0.0, 1.4)
 	var tgt_pitch := lerpf(0.78, 1.24, clampf(f, 0.0, 1.0)) + (0.14 if boosting else 0.0)
-	var tgt_vol := lerpf(-22.0, -13.5, clampf(f, 0.0, 1.0)) + (2.5 if boosting else 0.0)
+	var tgt_vol := clampf(lerpf(-21.0, -13.0, clampf(f, 0.0, 1.0)) + (2.4 if boosting else 0.0) + _cur_engine_gain_db, -44.0, -4.0)
 	_engine.pitch_scale = lerpf(_engine.pitch_scale, tgt_pitch, 0.14)
 	_engine.volume_db = lerpf(_engine.volume_db, tgt_vol, 0.14)
 
@@ -1369,7 +1547,7 @@ func update_atmosphere_fx(reentry: float, cloud_turb: float, ascent: float = 0.0
 			_atmo_player.stream = s_re
 			_atmo_player.volume_db = -48.0
 			_atmo_player.play()
-		_atmo_player.volume_db = lerpf(_atmo_player.volume_db, lerpf(-38.0, -7.5, re_i), 0.14)
+		_atmo_player.volume_db = lerpf(_atmo_player.volume_db, lerpf(-38.0, -10.0, re_i), 0.14)
 		_atmo_player.pitch_scale = lerpf(_atmo_player.pitch_scale, lerpf(0.84, 1.28, re_i), 0.12)
 
 	# Layer 2: Bidirectional Cloud Passage & Supersonic Mach Ascent Whoosh (fades cleanly to eerie vacuum silence in orbit!)
@@ -1387,7 +1565,7 @@ func update_atmosphere_fx(reentry: float, cloud_turb: float, ascent: float = 0.0
 			_atmo_cloud_player.stream = s_cl
 			_atmo_cloud_player.volume_db = -48.0
 			_atmo_cloud_player.play()
-		_atmo_cloud_player.volume_db = lerpf(_atmo_cloud_player.volume_db, lerpf(-40.0, -10.5, air_k), 0.14)
+		_atmo_cloud_player.volume_db = lerpf(_atmo_cloud_player.volume_db, lerpf(-40.0, -12.5, air_k), 0.14)
 		var air_pitch: float = lerpf(0.82, 1.38, clampf(ascent * 0.85 + cloud_turb * 0.35, 0.0, 1.0))
 		_atmo_cloud_player.pitch_scale = lerpf(_atmo_cloud_player.pitch_scale, air_pitch, 0.12)
 
@@ -1522,7 +1700,8 @@ func play_explosion(big: bool = false, world_pos: Variant = null, vol_offset_db:
 	var duck_db: float = _compute_explosion_overlap_duck_db()
 	_recent_exp_times_ms.append(now_ms)
 	var base_db: float = EXP_BASE_DB_CAPITAL if big else EXP_BASE_DB_FIGHTER
-	var max_allowed_db: float = -10.0 if big else -12.5
+	var max_allowed_db: float = -7.5 if big else -10.5
+	var stream_trim_db: float = get_stream_gain_db(s)
 	var final_db: float = clampf(base_db + vol_offset_db + duck_db, -36.0, max_allowed_db)
 	var pitch: float = _rng.randf_range(0.86, 1.02) if big else _rng.randf_range(0.92, 1.09)
 
@@ -1543,7 +1722,7 @@ func play_explosion(big: bool = false, world_pos: Variant = null, vol_offset_db:
 			if chosen != null and is_instance_valid(chosen) and chosen.is_inside_tree():
 				chosen.global_position = world_pos as Vector3
 				chosen.stream = s
-				chosen.volume_db = final_db
+				chosen.volume_db = clampf(final_db + stream_trim_db, -42.0, -3.5)
 				chosen.pitch_scale = pitch
 				chosen.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
 				chosen.unit_size = EXP_UNIT_SIZE_CAPITAL if big else EXP_UNIT_SIZE_FIGHTER
@@ -1551,11 +1730,11 @@ func play_explosion(big: bool = false, world_pos: Variant = null, vol_offset_db:
 				chosen.panning_strength = EXP_PANNING_STRENGTH
 				chosen.attenuation_filter_cutoff_hz = EXP_FILTER_CUTOFF_HZ
 				chosen.attenuation_filter_db = EXP_FILTER_DB
-				chosen.max_db = -6.5 if big else -8.5
+				chosen.max_db = -4.5 if big else -7.5
 				chosen.play()
 				return
 
-	_play_stream(s, clampf(final_db - 2.5, -38.0, -13.5), pitch)
+	_play_stream(s, clampf(final_db - 2.5, -38.0, -11.5), pitch)
 
 func play_sfx(kind: String, vol_db: float = -8.5) -> void:
 	if kind == "exp_capital" or kind == "exp_fighter":

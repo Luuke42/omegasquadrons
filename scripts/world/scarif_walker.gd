@@ -33,7 +33,7 @@ const DWARF_SPIDER_GLB := "res://assets/fotg/dwarf_spider.glb"
 
 # Film-reference stride & cadence constants (strictly locked: speed = world_stride / cycle_period)
 const ATAT_HALF_STRIDE_RAW: float = 5.2
-const ATACT_HALF_STRIDE_RAW: float = 5.5
+const ATACT_HALF_STRIDE_RAW: float = 6.2
 const ATAT_STANCE_FRAC: float = 0.75
 const ATAT_RAW_STRIDE_PER_CYCLE: float = (ATAT_HALF_STRIDE_RAW * 2.0) / ATAT_STANCE_FRAC
 const ATACT_RAW_STRIDE_PER_CYCLE: float = (ATACT_HALF_STRIDE_RAW * 2.0) / ATAT_STANCE_FRAC
@@ -504,7 +504,7 @@ func setup(
 		hp = 480.0
 		hit_radius = 38.0
 		_center_h = 35.0
-		_walk_scale = Vector3(1.52, 1.52, 1.52)
+		_walk_scale = Vector3(1.26, 1.26, 1.26)
 		_move_speed = (ATACT_RAW_STRIDE_PER_CYCLE * _walk_scale.z) / ATACT_CYCLE_PERIOD
 		_turn_rate = 0.36
 		_walk_phase = fposmod(float(walker_idx) * 1.95, TAU)
@@ -842,23 +842,44 @@ func _build_atact_rig() -> void:
 		if _b_head >= 0:
 			_rest_head_pos = _skel.get_bone_rest(_b_head).origin
 		_leg_bones.clear()
+		var use_skel_leg_rest := (walker_kind == "atact")
 		for ls in ATAT_LEG_SPECS:
 			var lname: String = str(ls["name"])
 			var bi_u: int = _skel.find_bone("atat_%s_upper" % lname)
 			var bi_l: int = _skel.find_bone("atat_%s_lower" % lname)
 			var bi_f: int = _skel.find_bone("atat_%s_foot" % lname)
 			var kdz: float = float(ls["kdz"])
+			var hx_v: float = float(ls["hx"])
+			var hz_v: float = float(ls["hz"])
+			var hip_dy_v: float = -7.8
+			var l1_v: float = sqrt(9.7 * 9.7 + kdz * kdz)
+			var l2_v: float = 10.3
+			var rest_ta_v: float = atan2(kdz, 9.7)
+			var ankle_ry_v: float = -29.8
+			if use_skel_leg_rest and bi_u >= 0 and bi_l >= 0 and bi_f >= 0:
+				var u_o: Vector3 = _skel.get_bone_rest(bi_u).origin
+				var l_o: Vector3 = _skel.get_bone_rest(bi_l).origin
+				var f_o: Vector3 = _skel.get_bone_rest(bi_f).origin
+				hx_v = u_o.x
+				hip_dy_v = u_o.y
+				hz_v = u_o.z
+				l1_v = sqrt(l_o.y * l_o.y + l_o.z * l_o.z)
+				l2_v = sqrt(f_o.y * f_o.y + f_o.z * f_o.z)
+				rest_ta_v = atan2(l_o.z, maxf(0.1, -l_o.y))
+				ankle_ry_v = _rest_body_pos.y + u_o.y + l_o.y + f_o.y
 			_leg_bones.append({
 				"upper": bi_u,
 				"lower": bi_l,
 				"foot": bi_f,
-				"hx": float(ls["hx"]),
-				"hz": float(ls["hz"]),
+				"hx": hx_v,
+				"hz": hz_v,
+				"hip_dy": hip_dy_v,
+				"ankle_rest_y": ankle_ry_v,
 				"is_front": bool(ls["is_front"]),
 				"is_left": bool(ls["is_left"]),
-				"l1": sqrt(9.7 * 9.7 + kdz * kdz),
-				"l2": 10.3,
-				"rest_thigh_a": atan2(kdz, 9.7),
+				"l1": l1_v,
+				"l2": l2_v,
+				"rest_thigh_a": rest_ta_v,
 				"beat_start": ATAT_LEG_BEAT_STARTS[_leg_bones.size()],
 			})
 
@@ -1771,12 +1792,14 @@ func _apply_atact_pose(walk_phase: float, stride_amp: float, head_yaw: float, he
 
 		var hx: float = float(lb["hx"])
 		var hz: float = float(lb["hz"])
+		var hip_dy: float = float(lb.get("hip_dy", -7.8))
+		var ankle_rest_y: float = float(lb.get("ankle_rest_y", -29.8))
 		var l1: float = float(lb["l1"])
 		var l2: float = float(lb["l2"])
 		var rest_ta: float = float(lb["rest_thigh_a"])
 
-		var hip_wy := -2.0 + body_y_off + (-7.8 * cos_p - hz * sin_p) + hx * sin_r
-		var hip_wz := body_z + (-7.8 * sin_p + hz * cos_p)
+		var hip_wy := _rest_body_pos.y + body_y_off + (hip_dy * cos_p - hz * sin_p) + hx * sin_r
+		var hip_wz := body_z + (hip_dy * sin_p + hz * cos_p)
 		var tgt_az := hz + z_norm * half_stride
 		# Per-foot world terrain height conforming so all 4 feet plant flush on Hoth/Jakku slopes!
 		var foot_g_off := 0.0
@@ -1789,7 +1812,7 @@ func _apply_atact_pose(walk_phase: float, stride_amp: float, head_yaw: float, he
 			if not _snow_mode:
 				fy_w = maxf(_water_y - 3.6, fy_w)
 			foot_g_off = clampf((fy_w - _ground_pos.y) * sy_inv, -4.6, 4.6)
-		var tgt_ay := -29.8 + foot_lift_y + foot_g_off
+		var tgt_ay := ankle_rest_y + foot_lift_y + foot_g_off
 		var dz := tgt_az - hip_wz
 		var dy_down := maxf(4.0, hip_wy - tgt_ay)
 		var d := clampf(sqrt(dz * dz + dy_down * dy_down), absf(l1 - l2) + 0.6, l1 + l2 - 0.06)
@@ -2268,8 +2291,8 @@ func get_side_cannon_muzzle_world(side: float) -> Vector3:
 		if bi_sg >= 0:
 			var sg_xf: Transform3D = _skel.global_transform * _skel.get_bone_global_pose(bi_sg)
 			if walker_kind == "atact":
-				# Exact measured Rogue One AT-ACT cheek blaster tip in atat_side_gun_l/r local space
-				return sg_xf * Vector3(0.0, 6.478, 4.345)
+				# Exact measured Rogue One AT-ACT v5 cheek blaster tip in atat_side_gun_l/r local space
+				return sg_xf * Vector3(0.0, 5.8133, 3.8992)
 			# Exact measured ESB AT-AT cheek medium cannon tip in atat_side_gun_l/r local space
 			var sx_off: float = -0.274 if side < 0.0 else 0.274
 			return sg_xf * Vector3(sx_off, 4.996, 1.066)

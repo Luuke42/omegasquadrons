@@ -1423,7 +1423,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 
 	# 17. v0.10.0 / v0.11.0 / v0.17.0 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.27.1\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.27.2\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -3054,7 +3054,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	if upd30 != null and upd30.get_script() is GDScript:
 		upd_fb30 = str((upd30.get_script() as GDScript).get_script_constant_map().get("FALLBACK_VERSION", ""))
 	var th30: Array = cat.get("THEATERS")
-	if str(st.get("app_version")) != "0.27.1" or upd_fb30 != "0.27.1" or all_ships.size() != 87 or th30.size() != 28 or ost_count != 14:
+	if str(st.get("app_version")) != "0.27.2" or upd_fb30 != "0.27.2" or all_ships.size() != 87 or th30.size() != 28 or ost_count != 14:
 		push_error("SELFTEST: v0190 release integrity mismatch (app_ver=%s upd_fb=%s ships=%d theaters=%d classical=%d)" % [
 			str(st.get("app_version")), upd_fb30, all_ships.size(), th30.size(), ost_count
 		])
@@ -8104,8 +8104,8 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	if not ("T_NECK_IMPACT" in hr_src86) or not ("_split_isd2_hull_bridge_stub" in hr_src86) or not ("_solve_isd1_pos_for_bow" in hr_src86):
 		push_error("SELFTEST: v02519 scarif_hammerhead_ram.gd missing physical neck-impact or decapitation partition")
 		ok = false
-	if not ("_walk_scale = Vector3(1.52, 1.52, 1.52)" in sw_src84):
-		push_error("SELFTEST: v02519 scarif_walker.gd AT-ACT scale is not uniform 1.52")
+	if not ("_walk_scale = Vector3(1.26, 1.26, 1.26)" in sw_src84):
+		push_error("SELFTEST: v02519 scarif_walker.gd AT-ACT scale is not uniform 1.26")
 		ok = false
 	# Verify live Scarif Hammerhead does NOT sever bridge prematurely at t=5.60s and DOES sever cleanly at t=6.45s
 	st.set("selected_map_id", "scarif")
@@ -8499,13 +8499,106 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	b92_fd.free()
 	await process_frame
 
+	# 93. v0.27.2: Hybrid AAA Deep-Space Panoramas + 127-File Audio Loudness Calibration + Rogue One AT-ACT v5.1
+	var cfx93: Node = root.get_node_or_null("CinemaFX")
+	if cfx93 == null:
+		push_error("SELFTEST: v0272 CinemaFX autoload missing")
+		ok = false
+	else:
+		for sec93 in ["core", "outer_rim", "dark_sith", "ice_nebula", "amber_dust"]:
+			var bg_p93 := "res://assets/skyboxes/deep_space_%s.jpg" % sec93
+			var mk_p93 := "res://assets/skyboxes/deep_space_%s_mask.jpg" % sec93
+			if not ResourceLoader.exists(bg_p93) or not ResourceLoader.exists(mk_p93):
+				push_error("SELFTEST: v0272 missing deep-space panorama or mask for sector '%s'" % sec93)
+				ok = false
+			else:
+				var bt93 := ResourceLoader.load(bg_p93) as Texture2D
+				var mt93 := ResourceLoader.load(mk_p93) as Texture2D
+				if bt93 == null or mt93 == null or bt93.get_width() < 1024 or mt93.get_width() < 512:
+					push_error("SELFTEST: v0272 deep-space texture invalid for sector '%s'" % sec93)
+					ok = false
+		var p_fd93: Dictionary = cfx93.call("get_theater_profile", "fondor") as Dictionary
+		var p_en93: Dictionary = cfx93.call("get_theater_profile", "endor_executor") as Dictionary
+		var p_sf93: Dictionary = cfx93.call("get_theater_profile", "star_forge") as Dictionary
+		var p_sg93: Dictionary = cfx93.call("get_theater_profile", "sinta_glacier") as Dictionary
+		var p_gr93: Dictionary = cfx93.call("get_theater_profile", "geonosis_rings") as Dictionary
+		if str(p_fd93.get("space_sector", "")) != "core" or float(p_fd93.get("far_body_type", 0.0)) < 1.5:
+			push_error("SELFTEST: v0272 Fondor deep-space sector/ringed giant mismatch")
+			ok = false
+		if str(p_en93.get("space_sector", "")) != "outer_rim" or str(p_sf93.get("space_sector", "")) != "dark_sith" or float(p_sf93.get("far_body_type", 0.0)) < 0.5:
+			push_error("SELFTEST: v0272 Endor/StarForge deep-space sector/landmark mismatch")
+			ok = false
+		if str(p_sg93.get("space_sector", "")) != "ice_nebula" or float(p_sg93.get("space_bg_gain", 1.0)) > 0.65 or str(p_gr93.get("space_sector", "")) != "amber_dust":
+			push_error("SELFTEST: v0272 Sinta/GeonosisRings deep-space profile mismatch")
+			ok = false
+	var fa93: Node = root.get_node_or_null("FlightAudio")
+	if fa93 == null:
+		push_error("SELFTEST: v0272 FlightAudio autoload missing")
+		ok = false
+	else:
+		var vul_db93: float = float(fa93.call("get_engine_gain_db", "vulture"))
+		var laat_db93: float = float(fa93.call("get_engine_gain_db", "laat"))
+		if vul_db93 < 8.0 or laat_db93 > -6.0:
+			push_error("SELFTEST: v0272 engine loudness calibration out of range (vulture=%.1f laat=%.1f)" % [vul_db93, laat_db93])
+			ok = false
+		var has_lim93 := false
+		var mb93 := AudioServer.get_bus_index("Master")
+		if mb93 >= 0:
+			for ei93 in range(AudioServer.get_bus_effect_count(mb93)):
+				if AudioServer.get_bus_effect(mb93, ei93) is AudioEffectLimiter:
+					has_lim93 = true
+					break
+		if not has_lim93:
+			push_error("SELFTEST: v0272 Master bus missing AudioEffectLimiter")
+			ok = false
+		var sfx_map93: Dictionary = {}
+		if fa93.get_script() is GDScript:
+			sfx_map93 = (fa93.get_script() as GDScript).get_script_constant_map().get("SFX_MAP", {}) as Dictionary
+		for sk93 in ["exp_medium", "ion_cannon", "countermeasure", "plasma_beam", "crash_impact", "sfoils_close"]:
+			if not sfx_map93.has(sk93):
+				push_error("SELFTEST: v0272 FlightAudio SFX_MAP missing newly wired authentic key '%s'" % sk93)
+				ok = false
+			else:
+				var arr93: Array = sfx_map93[sk93] as Array
+				if arr93.is_empty() or not ResourceLoader.exists(str(arr93[0])):
+					push_error("SELFTEST: v0272 SFX_MAP['%s'] asset missing: %s" % [sk93, str(arr93)])
+					ok = false
+	var ai93_src: String = FileAccess.get_file_as_string("res://scripts/flight/ai_squadron.gd")
+	var out93_src: String = FileAccess.get_file_as_string("res://scripts/world/battle_outro_director.gd")
+	if not ai93_src.contains("get_battle_bus_name") or not ai93_src.contains("get_engine_gain_db"):
+		push_error("SELFTEST: v0272 ai_squadron.gd missing BattleMix routing or calibrated engine gain")
+		ok = false
+	if out93_src.contains("at_act_walker_aaa.glb") or not out93_src.contains("res://assets/fotg/atact.glb"):
+		push_error("SELFTEST: v0272 battle_outro_director.gd still pointing at nonexistent AT-ACT GLB")
+		ok = false
+	var atact_scn93 := ResourceLoader.load("res://assets/fotg/atact.glb") as PackedScene
+	if atact_scn93 == null:
+		push_error("SELFTEST: v0272 failed to load res://assets/fotg/atact.glb")
+		ok = false
+	else:
+		var atact_inst93 := atact_scn93.instantiate() as Node3D
+		var sk93_n: Skeleton3D = atact_inst93.find_child("Skeleton3D", true, false) as Skeleton3D
+		if sk93_n == null or sk93_n.get_bone_count() != 16:
+			push_error("SELFTEST: v0272 AT-ACT v5.1 Skeleton3D missing or wrong bone count (%d)" % (sk93_n.get_bone_count() if sk93_n != null else 0))
+			ok = false
+		else:
+			var b_lo93: int = sk93_n.find_bone("atat_fl_lower")
+			var b_ft93: int = sk93_n.find_bone("atat_fl_foot")
+			var leg_span93: float = (absf(sk93_n.get_bone_rest(b_lo93).origin.y) + absf(sk93_n.get_bone_rest(b_ft93).origin.y)) if (b_lo93 >= 0 and b_ft93 >= 0) else 0.0
+			var ab93: AABB = cat.call("_calc_aabb", atact_inst93)
+			var leg_ratio93: float = leg_span93 / maxf(1.0, ab93.size.y)
+			if leg_ratio93 < 0.54 or leg_ratio93 > 0.72:
+				push_error("SELFTEST: v0272 AT-ACT v5.1 giraffe leg/height ratio %.3f out of Rogue One range [0.54..0.72]" % leg_ratio93)
+				ok = false
+		atact_inst93.free()
+
 	st.set("selected_map_id", prev_map83)
 	st.set("selected_ship_id", prev_ship83)
 	st.set("selected_era", prev_era83)
 	st.set("selected_faction", prev_fac83)
 	st.set("arriving_from_hyperspace", prev_hyp83)
 
-	print("SELFTEST_STATUS: ok=%s (92/92, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=28, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, v0234FiresprayLiveriesAtAt20DegSideGunsExegolAllEraHDTheaterCards, v0235FourAAACockpitsDelta7FiresprayUWingArc170, v0236DynamicBlasterBoltIllumination, v0237HangarLaunchFadeToBlack, v0237SmoothHitReaction, v0240AllMapsAndAsteroidsGeonosisAAA, v0241Cloudflare2ServerMPAndILMOrbitalKit, v0242AAAPorvidenceAndCisMissileFrigate, v0243N1SnowspeederCockpitsBuzzDroidsAndCinematicAI, v0244Eta2PitchExteriorBuzzAndIonDisable, v0245SpaceVacuumLightingAndDeathStarTrench, v0247PerWorldStarWars3DFilmLUTs, v0248CloudCarAAAExteriorAndKennerNativeCockpit, v0249EraFactionStarWarsCockpitUIAndXHighCloudCar, v0250BiggerBuzzDroidsDarkEta2AndCockpitShadows, v0251AsymmetricCockpitLaserOrigins, v0252CockpitGlassReflectionsScratchesAndDamage, v0253GhostAAACockpitAndNativeHUD, v0254FourXHighCockpitsPbrAndRealExteriorShells, v0255BWingAndGauntletXHighCockpits, v0256BidirectionalPlanetSpaceTransition, v0257Z95HeadhunterXHighCockpit, v0257DeathStarSeamlessMoonScale, v0258ElevenPointXHighWave, v0259GamepadRemapAndDpadLook, v02511SquadronsL3BoostDriftAnd23Abilities, v02512SquadronsPowerManagement, v02513EndorDs2StraightSuperlaser, v02514MobileRogue3DSeismicVacuumFalconMuzzleAtollonIsdWingmanFormation, v02515SlimLasersAtAtGroundPursuerMissTwinMissileSpinNarkina5SintaGlacierWowPassScarifRamGroundSketchfabFleetPloKoonRazorCrestGeonosisOutro, v02516ScarifSurfaceAndRamAAAFilmSpeedWalkersGreyAtAtCannonsRealMeshJakkuMandaloreDestructibleCity, v02517All87AndGroundMuzzlesAll28OutrosFilmRefLasers2sLegalIntro, v02518ThirdPartyLicensesAndDriftSafeBlasterBallistics, v02519SmoothHyperspaceSFoilsPhysicalHammerheadBridgeFilmRefAtAct, v02520FondorBf2ShipyardHangarSplitNarkina5XWingScarifSurfaceOutro56Overhaul, v0260Battlefront2FrostbiteGraphicsOverhaul, v0262AAAWingRipTerminalFlightIonHalo, v0263ThirteenPointPolishWave, v0270SevenPillarAAADroidHeadlights, v0271FondorMonumental4ISDColorAndSteadyTieAudio, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	print("SELFTEST_STATUS: ok=%s (93/93, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=28, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, v0234FiresprayLiveriesAtAt20DegSideGunsExegolAllEraHDTheaterCards, v0235FourAAACockpitsDelta7FiresprayUWingArc170, v0236DynamicBlasterBoltIllumination, v0237HangarLaunchFadeToBlack, v0237SmoothHitReaction, v0240AllMapsAndAsteroidsGeonosisAAA, v0241Cloudflare2ServerMPAndILMOrbitalKit, v0242AAAPorvidenceAndCisMissileFrigate, v0243N1SnowspeederCockpitsBuzzDroidsAndCinematicAI, v0244Eta2PitchExteriorBuzzAndIonDisable, v0245SpaceVacuumLightingAndDeathStarTrench, v0247PerWorldStarWars3DFilmLUTs, v0248CloudCarAAAExteriorAndKennerNativeCockpit, v0249EraFactionStarWarsCockpitUIAndXHighCloudCar, v0250BiggerBuzzDroidsDarkEta2AndCockpitShadows, v0251AsymmetricCockpitLaserOrigins, v0252CockpitGlassReflectionsScratchesAndDamage, v0253GhostAAACockpitAndNativeHUD, v0254FourXHighCockpitsPbrAndRealExteriorShells, v0255BWingAndGauntletXHighCockpits, v0256BidirectionalPlanetSpaceTransition, v0257Z95HeadhunterXHighCockpit, v0257DeathStarSeamlessMoonScale, v0258ElevenPointXHighWave, v0259GamepadRemapAndDpadLook, v02511SquadronsL3BoostDriftAnd23Abilities, v02512SquadronsPowerManagement, v02513EndorDs2StraightSuperlaser, v02514MobileRogue3DSeismicVacuumFalconMuzzleAtollonIsdWingmanFormation, v02515SlimLasersAtAtGroundPursuerMissTwinMissileSpinNarkina5SintaGlacierWowPassScarifRamGroundSketchfabFleetPloKoonRazorCrestGeonosisOutro, v02516ScarifSurfaceAndRamAAAFilmSpeedWalkersGreyAtAtCannonsRealMeshJakkuMandaloreDestructibleCity, v02517All87AndGroundMuzzlesAll28OutrosFilmRefLasers2sLegalIntro, v02518ThirdPartyLicensesAndDriftSafeBlasterBallistics, v02519SmoothHyperspaceSFoilsPhysicalHammerheadBridgeFilmRefAtAct, v02520FondorBf2ShipyardHangarSplitNarkina5XWingScarifSurfaceOutro56Overhaul, v0260Battlefront2FrostbiteGraphicsOverhaul, v0262AAAWingRipTerminalFlightIonHalo, v0263ThirteenPointPolishWave, v0270SevenPillarAAADroidHeadlights, v0271FondorMonumental4ISDColorAndSteadyTieAudio, v0272DeepSpaceAudioCalibAndAtActV5, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:

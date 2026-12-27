@@ -9,11 +9,25 @@ extends Node
 const ORBITAL_ATMO_SKY_SHADER := """
 shader_type sky;
 
-// Deep space backdrop
+// Deep space backdrop (hybrid baked equirectangular panorama + live vector starfield)
 uniform vec3 nebula_a : source_color = vec3(0.04, 0.11, 0.24);
 uniform vec3 nebula_b : source_color = vec3(0.14, 0.07, 0.22);
 uniform vec3 haze_tint : source_color = vec3(0.02, 0.05, 0.12);
 uniform float nebula_strength = 0.62;
+uniform sampler2D space_bg_tex : source_color, filter_linear, repeat_enable;
+uniform sampler2D space_mask_tex : filter_linear, repeat_enable;
+uniform float space_bg_enabled = 0.0;
+uniform float space_bg_gain = 1.0;
+uniform float space_sky_rot_y = 0.0;
+uniform float space_sky_tilt_x = 0.0;
+
+// 360-degree celestial landmarks on planet-opposing hemisphere (0=none, 1=cratered moon, 2=ringed gas giant)
+uniform float far_body_type = 0.0;
+uniform vec3 far_body_dir = vec3(0.45, 0.22, 0.86);
+uniform float far_body_ang = 0.075;
+uniform vec3 far_body_col : source_color = vec3(0.76, 0.72, 0.66);
+uniform vec3 far_body_ring_col : source_color = vec3(0.84, 0.78, 0.68);
+uniform float far_body_ring_tilt = 0.42;
 
 // Primary photorealistic AI planet
 uniform sampler2D planet_tex : source_color, filter_linear_mipmap, repeat_disable;
@@ -122,47 +136,228 @@ float n3(vec3 p) {
 	               mix(hash31(i + vec3(0,1,1)), hash31(i + vec3(1,1,1)), f.x), f.y), f.z);
 }
 
-vec3 star_layer(vec3 d, float scale, float thresh, float radius, float gain) {
+vec3 rotate_sky_dir(vec3 d, float rot_y, float tilt_x) {
+	float cy = cos(rot_y);
+	float sy = sin(rot_y);
+	vec3 r1 = vec3(d.x * cy + d.z * sy, d.y, -d.x * sy + d.z * cy);
+	float cx = cos(tilt_x);
+	float sx = sin(tilt_x);
+	return vec3(r1.x, r1.y * cx - r1.z * sx, r1.y * sx + r1.z * cx);
+}
+
+vec2 dir_to_equirect_uv(vec3 d) {
+	float u = fract(atan(d.x, -d.z) * 0.159154943 + 0.5);
+	float v = clamp(acos(clamp(d.y, -1.0, 1.0)) * 0.318309886, 0.001, 0.999);
+	return vec2(u, v);
+}
+
+vec3 star_layer(vec3 d, float scale, float thresh, float radius, float gain, float density_boost, float cluster_mode) {
 	vec3 g = d * scale;
 	vec3 cell = floor(g);
 	vec3 f = fract(g) - 0.5;
 	float h = hash31(cell);
-	if (h < thresh) return vec3(0.0);
-	vec3 jit = vec3(hash31(cell + 1.3), hash31(cell + 5.7), hash31(cell + 9.1)) - 0.5;
-	vec3 delta = f - jit * 0.52;
-	float dist = length(delta);
-	float r_safe = max(radius, 0.012);
-	// Tight Gaussian pinpoint core + delicate Airy optical halo
-	float core = exp(-(dist * dist) / (r_safe * r_safe * 0.14));
-	float airy = 0.18 * exp(-dist / (r_safe * 0.55)) * (1.0 - smoothstep(r_safe * 1.4, r_safe * 2.6, dist));
+	// Density coupling: organically enrich stars along galactic band & inside open/globular clusters
+	float p_eff = clamp((1.0 - thresh) * (1.0 + max(0.0, density_boost)), 0.001, 0.88);
+	float dyn_thresh = 1.0 - p_eff;
+	if (h < dyn_thresh) return vec3(0.0);
 
-	// Rare 4-point optical diffraction spikes strictly on brightest 8% stars (desktop only)
-	float bright_frac = (h - thresh) / max(0.0001, 1.0 - thresh);
+	vec3 jit = vec3(hash31(cell + 1.3), hash31(cell + 5.7), hash31(cell + 9.1)) - 0.5;
+	vec3 delta = f - jit * 0.58;
+	float dist = length(delta);
+
+	// True astronomical power-law magnitude hierarchy:
+	// Many delicate faint micro-stars, crisp mid-magnitude stars, rare luminous navigational beacons
+	float u_mag = hash31(cell + 17.3);
+	float mag_pow = pow(u_mag, 3.2);
+	float mag = (0.20 + mag_pow * 3.85) * gain;
+	float r_safe = max(radius * mix(0.66, 1.24, sqrt(mag_pow)), 0.012);
+
+	// Tight Gaussian pinpoint core + delicate optical Airy halo
+	float core = exp(-(dist * dist) / (r_safe * r_safe * 0.125));
+	float airy_r = r_safe * mix(0.54, 0.92, mag_pow);
+	float airy = mix(0.14, 0.36, mag_pow) * exp(-dist / max(0.008, airy_r)) * (1.0 - smoothstep(r_safe * 1.4, r_safe * 3.2, dist));
+
+	// Rare 4-point optical diffraction spikes strictly on top navigational hero stars (desktop only)
 	float spike = 0.0;
-	if (mobile_fast_sky < 0.5 && bright_frac > 0.92) {
+	if (mobile_fast_sky < 0.5 && cluster_mode < 0.5 && u_mag > 0.925 && gain > 2.2) {
 		vec3 ref_u = abs(d.y) > 0.94 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
 		vec3 st_r = normalize(cross(ref_u, d));
 		vec3 st_u = normalize(cross(d, st_r));
 		float adx = abs(dot(delta, st_r));
 		float ady = abs(dot(delta, st_u));
 		float rad_z = abs(dot(delta, d));
-		float sp_z = 1.0 - smoothstep(r_safe * 0.6, r_safe * 1.8, rad_z);
-		float sp_m = smoothstep(0.92, 0.985, bright_frac) * sp_z * (1.0 - smoothstep(0.28, 0.48, max(adx, ady)));
-		spike = (exp(-adx * 28.0) * exp(-ady * 4.5) + exp(-ady * 28.0) * exp(-adx * 4.5)) * sp_m * 0.55;
+		float sp_z = 1.0 - smoothstep(r_safe * 0.65, r_safe * 2.0, rad_z);
+		float sp_m = smoothstep(0.925, 0.99, u_mag) * sp_z * (1.0 - smoothstep(0.26, 0.48, max(adx, ady)));
+		spike = (exp(-adx * 30.0) * exp(-ady * 5.2) + exp(-ady * 30.0) * exp(-adx * 5.2)) * sp_m * 0.48;
 	}
 
-	// Planckian O/B/A/F/G/K/M blackbody star tinting
+	// Planckian O/B/A/F/G/K/M spectral tinting with color-preserving Airy halos for AgX tonemapping
 	float tk = hash31(cell + 23.1);
-	vec3 c_ob = vec3(0.74, 0.86, 1.0);
-	vec3 c_af = vec3(0.98, 0.98, 1.0);
-	vec3 c_g = vec3(1.0, 0.94, 0.80);
-	vec3 c_km = vec3(1.0, 0.76, 0.56);
-	vec3 st_col = mix(c_ob, c_af, smoothstep(0.05, 0.30, tk));
-	st_col = mix(st_col, c_g, smoothstep(0.45, 0.72, tk));
-	st_col = mix(st_col, c_km, smoothstep(0.78, 0.96, tk));
+	if (cluster_mode > 0.5) {
+		tk *= 0.40;
+	}
+	vec3 h_ob = vec3(0.45, 0.72, 1.00);
+	vec3 h_af = vec3(0.92, 0.95, 1.00);
+	vec3 h_g = vec3(1.00, 0.88, 0.56);
+	vec3 h_km = vec3(1.00, 0.56, 0.24);
+	vec3 halo_col = mix(h_ob, h_af, smoothstep(0.06, 0.34, tk));
+	halo_col = mix(halo_col, h_g, smoothstep(0.48, 0.74, tk));
+	halo_col = mix(halo_col, h_km, smoothstep(0.76, 0.95, tk));
+	vec3 core_col = mix(vec3(1.0), halo_col, 0.38);
 
-	float mag = (0.65 + hash31(cell + 17.3) * 1.35) * gain;
-	return st_col * (core + airy + spike) * mag;
+	return (core_col * core + halo_col * (airy + spike)) * mag;
+}
+
+float eval_far_ring_density(float r_rad) {
+	if (r_rad < 1.24 || r_rad > 2.44) {
+		return 0.0;
+	}
+	float inner_c = smoothstep(1.24, 1.34, r_rad) * (1.0 - smoothstep(1.48, 1.54, r_rad)) * 0.28;
+	float b_ring = smoothstep(1.48, 1.55, r_rad) * (1.0 - smoothstep(1.91, 1.96, r_rad)) * 0.88;
+	float a_ring = smoothstep(2.01, 2.06, r_rad) * (1.0 - smoothstep(2.36, 2.43, r_rad)) * 0.66;
+	float encke = 1.0 - 0.85 * exp(-pow((r_rad - 2.27) / 0.016, 2.0));
+	float ringlets = 0.78 + 0.14 * sin(r_rad * 76.0) + 0.08 * sin(r_rad * 168.0 + 1.2);
+	return clamp((inner_c + b_ring + a_ring * encke) * ringlets, 0.0, 0.92);
+}
+
+vec3 apply_far_body(vec3 d, vec3 space_c, vec3 s_dir_n) {
+	if (far_body_type < 0.5) {
+		return space_c;
+	}
+	vec3 fb_dir = normalize(far_body_dir);
+	float cos_a = clamp(dot(d, fb_dir), -1.0, 1.0);
+	float ang = acos(cos_a);
+	float fb_ang = max(0.015, far_body_ang);
+	float is_ringed = step(1.5, far_body_type);
+	float max_ang = fb_ang * mix(1.18, 2.75, is_ringed);
+	if (ang >= max_ang) {
+		return space_c;
+	}
+
+	float sin_fb = sin(fb_ang);
+	float dist_c = 1.0 / max(0.015, sin_fb);
+	vec3 c_pos = fb_dir * dist_c;
+
+	vec3 ref_u = abs(fb_dir.y) > 0.94 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
+	vec3 vr = normalize(cross(fb_dir, ref_u));
+	vec3 vu = normalize(cross(vr, fb_dir));
+	float ct = cos(far_body_ring_tilt);
+	float st = sin(far_body_ring_tilt);
+	vec3 rolled_u = normalize(vu * ct + vr * st);
+	vec3 p_axis = normalize(rolled_u * 0.920 - fb_dir * 0.391);
+	vec3 p_x = normalize(cross(p_axis, fb_dir));
+	vec3 p_z = normalize(cross(p_x, p_axis));
+
+	float b_sph = dot(d, c_pos);
+	float c_sph = dist_c * dist_c - 1.0;
+	float disc_sph = b_sph * b_sph - c_sph;
+	float r_norm = sin(ang) / max(0.015, sin_fb);
+	float sph_a = 1.0 - smoothstep(0.978, 1.016, r_norm);
+	float t_sph = (disc_sph > 0.0) ? (b_sph - sqrt(disc_sph)) : 1e6;
+
+	vec3 sph_col = vec3(0.0);
+	vec3 limb_add = vec3(0.0);
+	if (sph_a > 0.002 || (is_ringed > 0.5 && r_norm < 1.14)) {
+		float t_eff = (disc_sph > 0.0) ? t_sph : b_sph;
+		vec3 hit_p = normalize(d * t_eff - c_pos);
+		float ndl = dot(hit_p, s_dir_n);
+		float ndv = clamp(dot(hit_p, -d), 0.0, 1.0);
+
+		if (is_ringed < 0.5) {
+			float alb = 0.86;
+			if (mobile_fast_sky < 0.5) {
+				float maria = smoothstep(0.30, 0.74, n3(hit_p * 3.6 + fb_dir * 5.2));
+				float cr1 = n3(hit_p * 11.0 + vec3(1.7, -2.3, 4.1));
+				float cr2 = n3(hit_p * 24.0 - vec3(3.1, 1.4, -2.2));
+				float cr_val = cr1 * 0.60 + cr2 * 0.40;
+				float cr_rel = smoothstep(0.56, 0.84, cr_val) * 0.24 - smoothstep(0.18, 0.42, cr_val) * 0.20;
+				alb = clamp(mix(0.56, 1.06, maria) + cr_rel, 0.42, 1.18);
+			} else {
+				float maria_m = smoothstep(0.32, 0.72, n3(hit_p * 3.8 + fb_dir * 4.1));
+				alb = mix(0.62, 1.04, maria_m);
+			}
+			float lit = smoothstep(-0.04, 0.16, ndl) * (0.28 + 0.72 * pow(max(ndl, 0.0), 0.72));
+			float limb_dark = 0.78 + 0.22 * pow(ndv, 0.40);
+			sph_col = far_body_col * alb * limb_dark * (lit * 1.15 + 0.002);
+		} else {
+			float lat = dot(hit_p, p_axis);
+			float lon_x = dot(hit_p, p_x);
+			float lon_z = dot(hit_p, p_z);
+			float turb = 0.0;
+			if (mobile_fast_sky < 0.5) {
+				turb = (n3(vec3(lon_x * 3.2, lat * 12.0, lon_z * 3.2) + fb_dir * 2.7) - 0.5) * 0.09;
+			} else {
+				turb = sin(lon_x * 9.0 + lat * 18.0) * 0.025;
+			}
+			float b_lat = lat + turb;
+			float b1 = 0.5 + 0.5 * sin(b_lat * 20.0 + 0.6);
+			float b2 = 0.5 + 0.5 * sin(b_lat * 44.0 - 1.3);
+			float eq_zone = exp(-pow(b_lat / 0.26, 2.0));
+			float pole_dark = 1.0 - smoothstep(0.58, 0.96, abs(lat)) * 0.34;
+			vec3 belt_dark = far_body_col * vec3(0.66, 0.62, 0.58);
+			vec3 zone_lit = mix(far_body_col * 1.24, vec3(0.96, 0.94, 0.90), 0.28);
+			vec3 gas_alb = mix(belt_dark, zone_lit, clamp(b1 * 0.58 + b2 * 0.24 + eq_zone * 0.28, 0.0, 1.0)) * pole_dark;
+
+			float ring_shd = 0.0;
+			float s_den = dot(s_dir_n, p_axis);
+			if (abs(s_den) > 0.002) {
+				float s_t = -dot(hit_p, p_axis) / s_den;
+				if (s_t > 0.0) {
+					float sr_rad = length(hit_p + s_dir_n * s_t);
+					ring_shd = eval_far_ring_density(sr_rad);
+				}
+			}
+
+			float lit = smoothstep(-0.08, 0.22, ndl) * pow(max(ndl + 0.04, 0.0), 0.78) * (1.0 - ring_shd * 0.80);
+			float twilight = exp(-pow((ndl - 0.01) / 0.14, 2.0)) * (1.0 - ring_shd * 0.75);
+			float limb_d = 0.62 + 0.38 * pow(ndv, 0.48);
+			vec3 ray_col = mix(far_body_col, vec3(0.42, 0.74, 1.0), 0.55);
+			float limb_in = pow(1.0 - ndv, 3.8) * smoothstep(-0.14, 0.55, ndl) * (1.0 - ring_shd * 0.65);
+			sph_col = gas_alb * limb_d * (lit * 1.12 + 0.002) + far_body_col * vec3(1.1, 0.68, 0.38) * twilight * 0.14 + ray_col * limb_in * 0.42;
+
+			float exo = (1.0 - sph_a) * exp(-pow(max(r_norm - 1.0, 0.0) / 0.036, 2.0)) * (1.0 - smoothstep(1.0, 1.12, r_norm));
+			limb_add = ray_col * exo * smoothstep(-0.16, 0.50, ndl) * 0.38;
+		}
+	}
+
+	vec3 ring_col = vec3(0.0);
+	float ring_a = 0.0;
+	bool ring_in_front = true;
+	if (is_ringed > 0.5) {
+		float r_den = dot(d, p_axis);
+		if (abs(r_den) > 0.001) {
+			float t_ring = dot(c_pos, p_axis) / r_den;
+			if (t_ring > 0.0) {
+				vec3 r_pos = d * t_ring - c_pos;
+				float r_rad = length(r_pos);
+				float rd = eval_far_ring_density(r_rad);
+				if (rd > 0.004) {
+					ring_in_front = (t_ring < t_sph);
+					float s_proj = dot(r_pos, s_dir_n);
+					float p_shd = 0.0;
+					if (s_proj < 0.0) {
+						float perp_d = length(r_pos - s_dir_n * s_proj);
+						p_shd = 1.0 - smoothstep(0.97, 1.03, perp_d);
+					}
+					float rad_t = clamp((r_rad - 1.24) / 1.20, 0.0, 1.0);
+					vec3 r_tint = mix(far_body_ring_col * vec3(0.84, 0.80, 0.76), far_body_ring_col * 1.12, smoothstep(0.18, 0.65, rad_t));
+					float phase_scatter = 0.68 + 0.32 * max(dot(d, s_dir_n) * 0.5 + 0.5, 0.0);
+					ring_col = r_tint * phase_scatter * (1.0 - p_shd * 0.96) * 0.96;
+					ring_a = clamp(rd * 0.86, 0.0, 0.86);
+				}
+			}
+		}
+	}
+
+	vec3 out_c = space_c;
+	if (ring_in_front) {
+		out_c = mix(out_c, sph_col, sph_a) + limb_add;
+		out_c = mix(out_c, ring_col, ring_a);
+	} else {
+		out_c = mix(out_c, ring_col, ring_a);
+		out_c = mix(out_c, sph_col, sph_a) + limb_add;
+	}
+	return out_c;
 }
 
 vec2 grad2(vec2 ip) {
@@ -389,29 +584,71 @@ vec3 apply_scarif_death_star(vec3 d, vec3 sky_c) {
 void sky() {
 	vec3 d = normalize(EYEDIR);
 
-	// 1. Deep space starfield & subtle nebula (skip completely on pure daylight surface skies!)
-	vec3 space_col = vec3(0.003, 0.005, 0.012);
+	// 1. Deep space hybrid baked astronomical panorama + razor-sharp vector starfield (skip on pure daylight!)
+	vec3 space_col = vec3(0.0018, 0.0026, 0.0055);
 	vec3 space_stars_only = space_col;
 	float p_vis_a = 0.0;
 	vec3 s_dir_n = normalize(space_sun_dir);
 	if (atmo_blend < 0.995 || starkiller_dark_t > 0.01 || planet_alpha > 0.005) {
-		float band = pow(clamp(1.0 - abs(d.y * 0.72 + d.x * 0.45), 0.0, 1.0), 2.5);
-		if (mobile_fast_sky > 0.5) {
-			float neb_m = n3(d * 3.2);
-			space_col += mix(nebula_a, nebula_b, neb_m) * band * neb_m * nebula_strength;
-			space_col += haze_tint * pow(clamp(1.0 - abs(d.y), 0.0, 1.0), 3.6) * 0.42;
-			space_col += star_layer(d, 136.0, 0.934, 0.155, 2.75);
+		vec3 d_sky = rotate_sky_dir(d, space_sky_rot_y, space_sky_tilt_x);
+		float bg_ibl_scale = AT_CUBEMAP_PASS ? 0.32 : 1.0;
+		float star_ibl_scale = AT_CUBEMAP_PASS ? 0.42 : 1.0;
+		float gal_dens = 0.0;
+		float dust_occ = 0.0;
+		float cluster_dens = 0.0;
+
+		if (space_bg_enabled > 0.5) {
+			vec2 eq_uv = dir_to_equirect_uv(d_sky);
+			vec3 bg_tex = textureLod(space_bg_tex, eq_uv, 0.0).rgb * space_bg_gain * bg_ibl_scale;
+			space_col = bg_tex;
+			if (mobile_fast_sky > 0.5) {
+				// Mobile fast path: single texture lookup + lightweight 2-layer vector starfield (zero 3D noise!)
+				float bg_lum = dot(bg_tex, vec3(0.299, 0.587, 0.114));
+				gal_dens = smoothstep(0.005, 0.065, bg_lum);
+				vec3 ms1 = star_layer(d_sky, 134.0, 0.946, 0.138, 2.75, gal_dens * 1.8, 0.0);
+				vec3 ms2 = star_layer(d_sky, 60.0, 0.986, 0.092, 4.10, gal_dens * 0.7, 0.0);
+				space_col += (ms1 + ms2) * star_ibl_scale;
+			} else {
+				// Desktop Vulkan path: full R=galactic density, G=dark dust occlusion, B=open/globular clusters
+				vec3 m_val = textureLod(space_mask_tex, eq_uv, 0.0).rgb;
+				gal_dens = m_val.r;
+				dust_occ = m_val.g;
+				cluster_dens = m_val.b;
+				float bg_star_vis = 1.0 - dust_occ * 0.88;
+				float hero_star_vis = 1.0 - dust_occ * 0.62;
+				vec3 s_hero = star_layer(d_sky, 58.0, 0.986, 0.088, 4.55, gal_dens * 0.9, 0.0) * hero_star_vis;
+				vec3 s_mid = star_layer(d_sky, 132.0, 0.948, 0.125, 2.55, gal_dens * 2.3, 0.0) * bg_star_vis;
+				vec3 s_dust = star_layer(d_sky, 268.0, 0.962, 0.148, 1.48, gal_dens * 3.4, 0.0) * bg_star_vis;
+				vec3 s_cl = vec3(0.0);
+				if (cluster_dens > 0.04) {
+					s_cl = star_layer(d_sky, 336.0, 0.948, 0.155, 2.15, cluster_dens * 6.5, 1.0) * cluster_dens * bg_star_vis;
+				}
+				space_col += (s_hero + s_mid + s_dust + s_cl) * star_ibl_scale;
+			}
 		} else {
-			float neb = n3(d * 3.0) * 0.55 + n3(d * 6.8 + 3.1) * 0.45;
-			float dust = smoothstep(0.34, 0.80, n3(d * 10.5 - 2.4));
-			space_col += mix(nebula_a, nebula_b, n3(d * 2.1 + 7.1)) * band * neb * (1.0 - dust * 0.48) * nebula_strength;
-			space_col += haze_tint * pow(clamp(1.0 - abs(d.y), 0.0, 1.0), 3.6) * 0.48;
-			vec3 s1 = star_layer(d, 136.0, 0.936, 0.148, 2.55);
-			vec3 s2 = star_layer(d, 255.0, 0.950, 0.165, 1.55);
-			vec3 s3 = star_layer(d, 62.0, 0.985, 0.095, 3.85);
-			space_col += s1 + s2 + s3;
+			float band = pow(clamp(1.0 - abs(d_sky.y * 0.72 + d_sky.x * 0.45), 0.0, 1.0), 2.5);
+			if (mobile_fast_sky > 0.5) {
+				float neb_m = n3(d_sky * 3.2);
+				space_col += mix(nebula_a, nebula_b, neb_m) * band * neb_m * nebula_strength * bg_ibl_scale;
+				space_col += haze_tint * pow(clamp(1.0 - abs(d_sky.y), 0.0, 1.0), 3.6) * 0.42 * bg_ibl_scale;
+				space_col += star_layer(d_sky, 136.0, 0.938, 0.145, 2.75, band * 1.4, 0.0) * star_ibl_scale;
+			} else {
+				float neb = n3(d_sky * 3.0) * 0.55 + n3(d_sky * 6.8 + 3.1) * 0.45;
+				float dust = smoothstep(0.34, 0.80, n3(d_sky * 10.5 - 2.4));
+				space_col += mix(nebula_a, nebula_b, n3(d_sky * 2.1 + 7.1)) * band * neb * (1.0 - dust * 0.48) * nebula_strength * bg_ibl_scale;
+				space_col += haze_tint * pow(clamp(1.0 - abs(d_sky.y), 0.0, 1.0), 3.6) * 0.48 * bg_ibl_scale;
+				vec3 s1 = star_layer(d_sky, 132.0, 0.946, 0.130, 2.55, band * 1.8, 0.0);
+				vec3 s2 = star_layer(d_sky, 260.0, 0.958, 0.150, 1.50, band * 2.4, 0.0);
+				vec3 s3 = star_layer(d_sky, 58.0, 0.986, 0.090, 4.30, band * 0.8, 0.0);
+				space_col += (s1 + s2 + s3) * (1.0 - dust * 0.65 * band) * star_ibl_scale;
+			}
 		}
 		space_stars_only = space_col;
+
+		// 1b. 360-degree distant celestial landmark on planet-opposing hemisphere (occludes stars cleanly)
+		if (far_body_type > 0.5 && planet_alpha > 0.005) {
+			space_col = mix(space_col, apply_far_body(d, space_col, s_dir_n), planet_alpha);
+		}
 
 		// 2. Companion moon / second AI globe (occludes stars cleanly)
 		if (moon_enabled > 0.5 && planet_alpha > 0.005) {
@@ -4636,6 +4873,8 @@ func _build_profile(theater: String) -> Dictionary:
 			d["tex"] = "res://assets/planets/coruscant_globe.jpg"
 			d["disc_r"] = 0.80
 
+	_apply_space_sector_profile(theater, d)
+
 	# Global physical horizon law (v0.23.2): across EVERY planetary map, distant ground & horizon
 	# fog MUST stay visibly darker than the sky band right above the horizon (never brighter!).
 	var hor_c: Color = d.get("horizon_col", Color(0.78, 0.88, 0.96)) as Color
@@ -4654,6 +4893,156 @@ func _build_profile(theater: String) -> Dictionary:
 		var g_sc: float = (hor_lum * 0.56) / gnd_lum
 		d["ground_col"] = Color(gnd_c.r * g_sc, gnd_c.g * g_sc, gnd_c.b * g_sc)
 	return d
+
+func _apply_space_sector_profile(theater: String, d: Dictionary) -> void:
+	# Assign sector-specific baked deep-space panorama, unique sky orientation, and
+	# tasteful planet-opposing celestial landmarks across all 28+ Star Wars theaters.
+	var sector := "outer_rim"
+	var rot_y := 0.0
+	var tilt_x := 0.0
+	var bg_gain := 1.05
+
+	match theater:
+		"coruscant":
+			sector = "core"; rot_y = 0.25; tilt_x = 0.14; bg_gain = 0.80
+		"fondor":
+			sector = "core"; rot_y = 1.05; tilt_x = -0.18; bg_gain = 0.82
+		"corellia":
+			sector = "core"; rot_y = 2.15; tilt_x = 0.22; bg_gain = 0.78
+		"hangar":
+			sector = "core"; rot_y = 0.65; tilt_x = 0.08; bg_gain = 0.72
+		"hangar_rebel":
+			sector = "core"; rot_y = 1.80; tilt_x = -0.12; bg_gain = 0.72
+		"hangar_venator":
+			sector = "core"; rot_y = -0.75; tilt_x = 0.16; bg_gain = 0.72
+		"hangar_imperial":
+			sector = "core"; rot_y = 2.65; tilt_x = -0.10; bg_gain = 0.68
+		"endor_executor":
+			sector = "outer_rim"; rot_y = 0.06; tilt_x = 0.04; bg_gain = 0.92
+		"death_star":
+			sector = "outer_rim"; rot_y = -0.32; tilt_x = 0.10; bg_gain = 0.88
+		"hoth_asteroids":
+			sector = "outer_rim"; rot_y = 0.55; tilt_x = -0.14; bg_gain = 0.88
+		"hoth":
+			sector = "outer_rim"; rot_y = 0.95; tilt_x = 0.18; bg_gain = 0.84
+		"atollon":
+			sector = "outer_rim"; rot_y = -0.58; tilt_x = -0.10; bg_gain = 0.86
+		"scarif":
+			sector = "outer_rim"; rot_y = 0.42; tilt_x = 0.18; bg_gain = 0.86
+		"tatooine":
+			sector = "outer_rim"; rot_y = 1.45; tilt_x = -0.16; bg_gain = 0.84
+		"jakku":
+			sector = "outer_rim"; rot_y = 2.05; tilt_x = 0.14; bg_gain = 0.84
+		"narkina_5":
+			sector = "outer_rim"; rot_y = -1.15; tilt_x = 0.10; bg_gain = 0.84
+		"bespin_day":
+			sector = "outer_rim"; rot_y = 1.75; tilt_x = -0.22; bg_gain = 0.82
+		"bespin_sunset":
+			sector = "outer_rim"; rot_y = 1.95; tilt_x = -0.18; bg_gain = 0.82
+		"naboo":
+			sector = "outer_rim"; rot_y = -1.65; tilt_x = 0.15; bg_gain = 0.84
+		"kamino":
+			sector = "outer_rim"; rot_y = 2.45; tilt_x = -0.20; bg_gain = 0.82
+		"geonosis":
+			sector = "outer_rim"; rot_y = -2.10; tilt_x = 0.12; bg_gain = 0.84
+		"mon_cala", "mon_calamari":
+			sector = "outer_rim"; rot_y = 2.85; tilt_x = 0.08; bg_gain = 0.84
+		"lucrehulk_dock":
+			sector = "outer_rim"; rot_y = -0.46; tilt_x = 0.16; bg_gain = 0.88
+		"exegol":
+			sector = "dark_sith"; rot_y = 0.18; tilt_x = 0.10; bg_gain = 0.90
+		"mustafar":
+			sector = "dark_sith"; rot_y = 0.95; tilt_x = -0.14; bg_gain = 0.88
+		"umbara":
+			sector = "dark_sith"; rot_y = -0.82; tilt_x = 0.20; bg_gain = 0.86
+		"vong_coruscant":
+			sector = "dark_sith"; rot_y = 1.65; tilt_x = -0.12; bg_gain = 0.88
+		"star_forge":
+			sector = "dark_sith"; rot_y = -1.35; tilt_x = 0.16; bg_gain = 0.92
+		"starkiller_base":
+			sector = "dark_sith"; rot_y = 2.30; tilt_x = -0.18; bg_gain = 0.84
+		"supremacy_dqar":
+			sector = "dark_sith"; rot_y = -0.45; tilt_x = 0.14; bg_gain = 0.90
+		"mandalore":
+			sector = "dark_sith"; rot_y = 2.85; tilt_x = 0.12; bg_gain = 0.84
+		"sullust":
+			sector = "dark_sith"; rot_y = -2.20; tilt_x = -0.16; bg_gain = 0.86
+		"sinta_glacier":
+			sector = "ice_nebula"; rot_y = 0.15; tilt_x = 0.08; bg_gain = 0.52
+		"geonosis_rings":
+			sector = "amber_dust"; rot_y = 0.32; tilt_x = -0.12; bg_gain = 0.84
+		_:
+			sector = "outer_rim"; rot_y = 0.35; tilt_x = 0.08; bg_gain = 0.84
+
+	d["space_sector"] = sector
+	d["space_bg_tex"] = "res://assets/skyboxes/deep_space_%s.jpg" % sector
+	d["space_mask_tex"] = "res://assets/skyboxes/deep_space_%s_mask.jpg" % sector
+	d["space_bg_gain"] = bg_gain
+	d["space_sky_rot_y"] = rot_y
+	d["space_sky_tilt_x"] = tilt_x
+
+	# 360-degree distant celestial landmarks on planet-opposing hemisphere (selected orbital theaters)
+	d["far_body_type"] = 0.0
+	d["far_body_dir"] = Vector3(0.42, 0.24, 0.87).normalized()
+	d["far_body_ang"] = 0.072
+	d["far_body_col"] = Color(0.76, 0.72, 0.66)
+	d["far_body_ring_col"] = Color(0.84, 0.78, 0.68)
+	d["far_body_ring_tilt"] = 0.42
+
+	match theater:
+		"fondor":
+			d["far_body_type"] = 2.0
+			d["far_body_dir"] = Vector3(-0.30, 0.22, 0.93).normalized()
+			d["far_body_ang"] = 0.078
+			d["far_body_col"] = Color(0.76, 0.72, 0.64)
+			d["far_body_ring_col"] = Color(0.88, 0.81, 0.68)
+			d["far_body_ring_tilt"] = 0.44
+		"coruscant":
+			d["far_body_type"] = 1.0
+			d["far_body_dir"] = Vector3(0.40, 0.26, 0.88).normalized()
+			d["far_body_ang"] = 0.066
+			d["far_body_col"] = Color(0.82, 0.85, 0.90)
+		"hoth_asteroids":
+			d["far_body_type"] = 2.0
+			d["far_body_dir"] = Vector3(-0.48, 0.24, 0.84).normalized()
+			d["far_body_ang"] = 0.074
+			d["far_body_col"] = Color(0.64, 0.78, 0.92)
+			d["far_body_ring_col"] = Color(0.78, 0.88, 0.98)
+			d["far_body_ring_tilt"] = -0.38
+		"atollon":
+			d["far_body_type"] = 1.0
+			d["far_body_dir"] = Vector3(0.42, 0.28, 0.86).normalized()
+			d["far_body_ang"] = 0.062
+			d["far_body_col"] = Color(0.86, 0.74, 0.58)
+		"supremacy_dqar":
+			d["far_body_type"] = 1.0
+			d["far_body_dir"] = Vector3(-0.38, 0.26, 0.89).normalized()
+			d["far_body_ang"] = 0.066
+			d["far_body_col"] = Color(0.76, 0.82, 0.88)
+		"scarif":
+			d["far_body_type"] = 1.0
+			d["far_body_dir"] = Vector3(-0.46, 0.24, 0.85).normalized()
+			d["far_body_ang"] = 0.060
+			d["far_body_col"] = Color(0.76, 0.88, 0.92)
+		"star_forge":
+			d["far_body_type"] = 1.0
+			d["far_body_dir"] = Vector3(0.48, 0.24, 0.84).normalized()
+			d["far_body_ang"] = 0.084
+			d["far_body_col"] = Color(0.88, 0.54, 0.34)
+		"lucrehulk_dock":
+			d["far_body_type"] = 2.0
+			d["far_body_dir"] = Vector3(0.36, 0.26, 0.90).normalized()
+			d["far_body_ang"] = 0.076
+			d["far_body_col"] = Color(0.72, 0.78, 0.84)
+			d["far_body_ring_col"] = Color(0.88, 0.82, 0.68)
+			d["far_body_ring_tilt"] = 0.34
+
+	# Safety check: keep distant landmark cleanly in planet-opposing hemisphere
+	if float(d["far_body_type"]) > 0.5:
+		var p_dir: Vector3 = (d.get("planet_dir", Vector3(0.0, -0.4, -0.9)) as Vector3).normalized()
+		var fb_d: Vector3 = (d["far_body_dir"] as Vector3).normalized()
+		if fb_d.dot(p_dir) > -0.25:
+			d["far_body_dir"] = (-p_dir + Vector3(0.32, 0.28, 0.0)).normalized()
 
 func is_mobile_gfx() -> bool:
 	return SquadronState.is_mobile_mode()
@@ -5278,6 +5667,28 @@ func apply_theater(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fil
 	sm.set_shader_parameter("nebula_b", p["nebula_b"])
 	sm.set_shader_parameter("haze_tint", p["haze_tint"])
 	sm.set_shader_parameter("nebula_strength", float(p["nebula_strength"]))
+
+	var bg_path: String = str(p.get("space_bg_tex", ""))
+	var mask_path: String = str(p.get("space_mask_tex", ""))
+	var bg_tex: Texture2D = _load_tex(bg_path) if not bg_path.is_empty() else null
+	var mask_tex: Texture2D = _load_tex(mask_path) if (not is_mob and not mask_path.is_empty()) else null
+	if bg_tex != null:
+		sm.set_shader_parameter("space_bg_tex", bg_tex)
+		if mask_tex != null:
+			sm.set_shader_parameter("space_mask_tex", mask_tex)
+		sm.set_shader_parameter("space_bg_enabled", 1.0)
+	else:
+		sm.set_shader_parameter("space_bg_enabled", 0.0)
+	sm.set_shader_parameter("space_bg_gain", float(p.get("space_bg_gain", 1.05)))
+	sm.set_shader_parameter("space_sky_rot_y", float(p.get("space_sky_rot_y", 0.0)))
+	sm.set_shader_parameter("space_sky_tilt_x", float(p.get("space_sky_tilt_x", 0.0)))
+
+	sm.set_shader_parameter("far_body_type", float(p.get("far_body_type", 0.0)))
+	sm.set_shader_parameter("far_body_dir", p.get("far_body_dir", Vector3(0.42, 0.24, 0.87)))
+	sm.set_shader_parameter("far_body_ang", float(p.get("far_body_ang", 0.072)))
+	sm.set_shader_parameter("far_body_col", p.get("far_body_col", Color(0.76, 0.72, 0.66)))
+	sm.set_shader_parameter("far_body_ring_col", p.get("far_body_ring_col", Color(0.84, 0.78, 0.68)))
+	sm.set_shader_parameter("far_body_ring_tilt", float(p.get("far_body_ring_tilt", 0.42)))
 
 	var ptex: Texture2D = _load_tex(str(p["tex"]))
 	if ptex != null and float(p.get("planet_enabled", 1.0)) > 0.5:
@@ -7043,6 +7454,12 @@ func get_theater_preload_textures(theater: String) -> Array[String]:
 	var m_tex: String = str(p.get("moon_tex", ""))
 	if not m_tex.is_empty():
 		raw.append(m_tex)
+	var sp_bg: String = str(p.get("space_bg_tex", ""))
+	if not sp_bg.is_empty():
+		raw.append(sp_bg)
+	var sp_mask: String = str(p.get("space_mask_tex", ""))
+	if not sp_mask.is_empty():
+		raw.append(sp_mask)
 	var sky_map := {
 		"hoth": "res://assets/skyboxes/sky_hoth.jpg",
 		"bespin_sunset": "res://assets/skyboxes/sky_bespin_sunset.jpg",

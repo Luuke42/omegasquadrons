@@ -550,11 +550,12 @@ func setup(p_ship_id: String, p_faction: String, center: Vector3, orbit_r: float
 	_target_pick_t = randf_range(0.2, 1.2)
 	_eng_3d = AudioStreamPlayer3D.new()
 	_eng_3d.name = "EngineAudio3D"
+	_eng_3d.bus = FlightAudio.get_battle_bus_name()
 	_eng_3d.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
 	_eng_3d.unit_size = 24.0
 	_eng_3d.max_distance = 360.0
 	_eng_3d.doppler_tracking = AudioStreamPlayer3D.DOPPLER_TRACKING_IDLE_STEP
-	_eng_3d.volume_db = -12.5
+	_eng_3d.volume_db = clampf(-12.5 + FlightAudio.get_engine_gain_db(ship_id), -36.0, -3.0)
 	var eng_stream: AudioStream = FlightAudio.get_engine_stream(ship_id)
 	if eng_stream != null:
 		_eng_3d.stream = eng_stream
@@ -1695,7 +1696,7 @@ func _update_spatial_audio(delta: float) -> Camera3D:
 			_eng_3d.play()
 		var spd_ratio: float = clampf(cur_spd / maxf(1.0, _cruise_speed), 0.65, 1.45)
 		var eng_pitch: float = clampf(0.86 + (spd_ratio - 0.85) * 0.42, 0.78, 1.32)
-		var eng_vol: float = -9.5 if _state == "chase" else -12.5
+		var eng_vol: float = clampf((-9.5 if _state == "chase" else -12.5) + FlightAudio.get_engine_gain_db(ship_id), -36.0, -3.0)
 		_eng_3d.pitch_scale = lerpf(_eng_3d.pitch_scale, eng_pitch, clampf(delta * 4.0, 0.0, 1.0))
 		_eng_3d.volume_db = lerpf(_eng_3d.volume_db, eng_vol, clampf(delta * 4.0, 0.0, 1.0))
 

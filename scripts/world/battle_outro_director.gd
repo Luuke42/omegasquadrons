@@ -3288,7 +3288,7 @@ func _build_arch_scarif_rebel_surface() -> void:
 
 	# 1. Two smoking/burning destroyed Imperial beach AT-ACT wrecks flanking the Citadel beach approaches
 	var sc := _get_ship_catalog()
-	var atact_glb: String = "res://assets/env/at_act_walker_aaa.glb"
+	var atact_glb: String = "res://assets/fotg/atact.glb"
 	if not ResourceLoader.exists(atact_glb):
 		atact_glb = "res://assets/fotg/at_at.glb"
 	var wreck_specs: Array = [

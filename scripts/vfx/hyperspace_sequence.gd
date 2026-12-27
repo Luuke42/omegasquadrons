@@ -1417,8 +1417,9 @@ func _start_tunnel_audio() -> void:
 	if not (res is AudioStream):
 		return
 	_tunnel_audio = AudioStreamPlayer.new()
+	_tunnel_audio.bus = FlightAudio.get_battle_bus_name()
 	_tunnel_audio.stream = res as AudioStream
-	_tunnel_audio.volume_db = -24.0
+	_tunnel_audio.volume_db = clampf(-16.0 + FlightAudio.get_path_gain_db(TUNNEL_SFX_PATH), -36.0, -8.0)
 	add_child(_tunnel_audio)
 	_tunnel_audio.finished.connect(func():
 		if _tunnel_audio != null and _tunnel_audio.stream != null and not _transitioned:

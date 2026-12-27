@@ -3300,8 +3300,7 @@ func _fire_ion_cannon_burst() -> void:
 	if vr_rig != null:
 		vr_rig.trigger_muzzle_flash(ion_col)
 	add_camera_shake(0.22)
-	FlightAudio.play_sfx("shield_hit", -8.0)
-	FlightAudio.play_laser(ship_id, -9.5)
+	FlightAudio.play_sfx("ion_cannon", -7.5)
 	hud_notice.emit("ION CANNON BURST", Color(0.28, 0.84, 1.0), 1.6)
 
 func _apply_cloak_materials_recursive(node: Node) -> void:
@@ -3667,7 +3666,7 @@ func trigger_ability(slot: int) -> void:
 		if _vfx != null:
 			_vfx.fire_composite_beam(self, 2.2, faction, true)
 			add_camera_shake(0.38)
-			FlightAudio.play_sfx("torpedo", -6.0)
+			FlightAudio.play_sfx("plasma_beam", -6.5)
 			hud_notice.emit("COMPOSITE BEAM ENGAGED", Color(0.30, 1.0, 0.46), 2.0)
 	elif ab == "tow_cable":
 		ability_cd[slot] = 1.6
@@ -3731,7 +3730,7 @@ func trigger_ability(slot: int) -> void:
 		_refresh_effective_cloud_cover()
 		add_camera_shake(0.20)
 		punch_fov(4.5)
-		FlightAudio.play_sfx("afterburner", -9.0)
+		FlightAudio.play_sfx("countermeasure", -7.5)
 		if _buzz_droids.size() > 0 or _buzz_missile_active:
 			shake_off_buzz_droids("boost")
 		hud_notice.emit("ECM JAMMER - EVASIVE SURGE", Color(0.88, 0.56, 1.0), 1.8)
@@ -5123,8 +5122,8 @@ func trigger_wing_rip(side: float = 0.0, dur: float = 3.85) -> bool:
 		vr_rig.trigger_damage_flash(Color(1.0, 0.14, 0.08))
 	trigger_astromech_alert()
 	FlightAudio.play_explosion(false, stump_wpos, -0.5)
-	FlightAudio.play_sfx("hull_hit", -4.5)
-	FlightAudio.play_sfx("warn", -6.0)
+	FlightAudio.play_sfx("crash_impact", -5.5)
+	FlightAudio.play_sfx("warn", -6.5)
 	wing_ripped.emit(s_dir, _wing_rip_dur)
 	var side_lbl: String = "STARBOARD" if s_dir > 0.0 else "PORT"
 	hud_notice.emit("%s WING SHEARED - CONTROL FAILING!" % side_lbl, Color(1.0, 0.24, 0.14), 3.2)
