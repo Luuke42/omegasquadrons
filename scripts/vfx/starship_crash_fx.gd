@@ -2,6 +2,7 @@ class_name StarshipCrashFX
 extends Node3D
 
 const WingShearFX := preload("res://scripts/vfx/wing_shear_fx.gd")
+const _BattlefieldPersistenceFX := preload("res://scripts/vfx/battlefield_persistence_fx.gd")
 
 # Archetype-specific 3D burning starship crash animations (order42 StarshipCrashSystem parity):
 # - tie: high-RPM barrel-roll corkscrew + sheared solar wing panel
@@ -19,9 +20,13 @@ var _spark_mat: StandardMaterial3D = null
 var _debris_mat: StandardMaterial3D = null
 var _water_splash_mat: StandardMaterial3D = null
 var _water_fx: Node3D = null
+var _persistence_fx: Node3D = null
 
 func set_water_fx(wfx: Node3D) -> void:
 	_water_fx = wfx
+
+func set_persistence_fx(pfx: Node3D) -> void:
+	_persistence_fx = pfx
 
 static func get_crash_archetype(ship_id: String) -> String:
 	var sl := ship_id.to_lower()
@@ -350,6 +355,17 @@ func _process(delta: float) -> void:
 					_water_fx.call("trigger_aircraft_crash_geyser", splash_pos, vel, g_scale)
 				if vfx != null and is_instance_valid(vfx):
 					vfx.spawn_explosion(splash_pos + Vector3(0.0, 2.5, 0.0), 1.9 if has_geyser else 3.4, Color(0.76, 0.90, 1.0), true)
+			elif hit_floor and not bool(c["is_water"]):
+				var crater_parent: Node3D = get_parent() as Node3D
+				if crater_parent == null or not is_instance_valid(crater_parent):
+					crater_parent = self
+				var cr_rad: float = clampf(float(c.get("ext", 11.0)) * 0.62, 4.5, 16.0)
+				if _persistence_fx != null and is_instance_valid(_persistence_fx) and _persistence_fx.has_method("spawn_ground_crater"):
+					_persistence_fx.call("spawn_ground_crater", crater_parent, splash_pos, Vector3.UP, cr_rad, vfx)
+				else:
+					_BattlefieldPersistenceFX.spawn_ground_crater_static(crater_parent, splash_pos, Vector3.UP, cr_rad, vfx)
+				if vfx != null and is_instance_valid(vfx):
+					vfx.spawn_explosion(splash_pos, 3.2 if str(c["arch"]) == "asymmetric_heavy" else 2.5, Color(1.0, 0.58, 0.16), true)
 			elif vfx != null and is_instance_valid(vfx):
 				vfx.spawn_explosion(n.global_position, 3.2 if str(c["arch"]) == "asymmetric_heavy" else 2.5, Color(1.0, 0.58, 0.16), true)
 			n.queue_free()

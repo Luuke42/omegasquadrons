@@ -98,7 +98,7 @@ static func stamp_scorch(
 		sz = Vector3(r * 3.6, depth, r * 0.85)
 		yaw = 0.0
 	var b: Basis = _basis_from_normal(world_normal, tangent, yaw)
-	var dec: Decal = _create_decal_node(style, sz, 0.92, 0.45, 240.0 + r * 24.0)
+	var dec: Decal = _create_decal_node(style, sz, 0.92, 0.45, 240.0 + r * 24.0, Color.WHITE, 1.95)
 	dec.name = "BF2LiveDecal_%s" % style
 	parent.add_child(dec)
 	if dec.is_inside_tree():
@@ -543,7 +543,8 @@ static func _create_decal_node(
 	albedo_mix: float = 0.90,
 	normal_fade: float = 0.45,
 	fade_dist: float = 1200.0,
-	mod_col: Color = Color.WHITE
+	mod_col: Color = Color.WHITE,
+	emissive_energy: float = 1.15
 ) -> Decal:
 	var pack: Dictionary = get_style_textures(style)
 	var dec := Decal.new()
@@ -551,6 +552,9 @@ static func _create_decal_node(
 	dec.texture_albedo = pack["albedo"] as Texture2D
 	dec.texture_normal = pack["normal"] as Texture2D
 	dec.texture_orm = pack["orm"] as Texture2D
+	if pack.has("emission"):
+		dec.texture_emission = pack["emission"] as Texture2D
+		dec.emission_energy = maxf(0.0, emissive_energy)
 	dec.albedo_mix = clampf(albedo_mix, 0.0, 1.0)
 	dec.normal_fade = clampf(normal_fade, 0.0, 0.99)
 	dec.upper_fade = 0.22
@@ -972,18 +976,24 @@ static func _gen_impact_crater() -> Dictionary:
 	var inv_n: float = 1.0 / float(n)
 	var g1 := _make_grid(10, 1013)
 	var g2 := _make_grid(28, 1151)
+	var g3 := _make_grid(44, 1483)
 	var ray_lut := _make_angular_ray_lut(512, 18, 36, 1297)
 	var l1x: Array = _precompute_axis_lut(n, 10.0, 10)
 	var l2x: Array = _precompute_axis_lut(n, 28.0, 28)
+	var l3x: Array = _precompute_axis_lut(n, 44.0, 44)
 	var l1y: Array = _precompute_axis_lut(n, 10.0, 10)
 	var l2y: Array = _precompute_axis_lut(n, 28.0, 28)
+	var l3y: Array = _precompute_axis_lut(n, 44.0, 44)
 	var i1x: PackedInt32Array = l1x[0]; var j1x: PackedInt32Array = l1x[1]; var u1x: PackedFloat32Array = l1x[2]
 	var i2x: PackedInt32Array = l2x[0]; var j2x: PackedInt32Array = l2x[1]; var u2x: PackedFloat32Array = l2x[2]
+	var i3x: PackedInt32Array = l3x[0]; var j3x: PackedInt32Array = l3x[1]; var u3x: PackedFloat32Array = l3x[2]
 	var i1y: PackedInt32Array = l1y[0]; var j1y: PackedInt32Array = l1y[1]; var u1y: PackedFloat32Array = l1y[2]
 	var i2y: PackedInt32Array = l2y[0]; var j2y: PackedInt32Array = l2y[1]; var u2y: PackedFloat32Array = l2y[2]
+	var i3y: PackedInt32Array = l3y[0]; var j3y: PackedInt32Array = l3y[1]; var u3y: PackedFloat32Array = l3y[2]
 
 	var alb := PackedByteArray(); alb.resize(n * n * 4)
 	var orm := PackedByteArray(); orm.resize(n * n * 3)
+	var emi := PackedByteArray(); emi.resize(n * n * 3)
 	var ht := PackedFloat32Array(); ht.resize(n * n)
 	var ang_scale: float = 512.0 / TAU
 
@@ -992,6 +1002,7 @@ static func _gen_impact_crater() -> Dictionary:
 		var dy2: float = dy * dy
 		var r1a: int = i1y[y] * 10; var r1b: int = j1y[y] * 10; var vy1: float = u1y[y]
 		var r2a: int = i2y[y] * 28; var r2b: int = j2y[y] * 28; var vy2: float = u2y[y]
+		var r3a: int = i3y[y] * 44; var r3b: int = j3y[y] * 44; var vy3: float = u3y[y]
 		var row_i: int = y * n
 		for x in range(n):
 			var dx: float = (float(x) + 0.5) * inv_n * 2.0 - 1.0
@@ -1000,9 +1011,10 @@ static func _gen_impact_crater() -> Dictionary:
 			if dist >= 0.99:
 				ht[idx] = 0.0
 				var z4: int = idx * 4
-				alb[z4] = 32; alb[z4 + 1] = 28; alb[z4 + 2] = 24; alb[z4 + 3] = 0
+				alb[z4] = 28; alb[z4 + 1] = 25; alb[z4 + 2] = 22; alb[z4 + 3] = 0
 				var z3: int = idx * 3
 				orm[z3] = 255; orm[z3 + 1] = 238; orm[z3 + 2] = 4
+				emi[z3] = 0; emi[z3 + 1] = 0; emi[z3 + 2] = 0
 				continue
 
 			var a1: float = g1[r1a + i1x[x]]; var b1: float = g1[r1a + j1x[x]]
@@ -1015,31 +1027,49 @@ static func _gen_impact_crater() -> Dictionary:
 			var t2x: float = u2x[x]
 			var n2: float = (a2 + (b2 - a2) * t2x) + ((c2 + (d2 - c2) * t2x) - (a2 + (b2 - a2) * t2x)) * vy2
 
-			var fbm: float = n1 * 0.58 + n2 * 0.42
+			var a3: float = g3[r3a + i3x[x]]; var b3: float = g3[r3a + j3x[x]]
+			var c3: float = g3[r3b + i3x[x]]; var d3: float = g3[r3b + j3x[x]]
+			var t3x: float = u3x[x]
+			var n3: float = (a3 + (b3 - a3) * t3x) + ((c3 + (d3 - c3) * t3x) - (a3 + (b3 - a3) * t3x)) * vy3
+
+			var fbm: float = n1 * 0.54 + n2 * 0.32 + n3 * 0.14
 			var ai: int = int((atan2(dy, dx) + PI) * ang_scale) & 511
 			var ejecta_ray: float = ray_lut[ai]
 
-			var ray_w: float = 0.0 if dist < 0.24 else (1.0 if dist > 0.80 else (dist - 0.24) / 0.56)
-			var wr: float = dist + (fbm - 0.5) * 0.22 - (ejecta_ray - 0.48) * 0.22 * ray_w
+			var ray_w: float = 0.0 if dist < 0.22 else (1.0 if dist > 0.78 else (dist - 0.22) / 0.56)
+			var wr: float = dist + (fbm - 0.5) * 0.20 - (ejecta_ray - 0.48) * 0.24 * ray_w
 			var edge_clip: float = 1.0 - smoothstep(0.82, 0.98, dist)
-			var pit: float = 1.0 - smoothstep(0.14, 0.38, wr)
-			var ejecta_rim: float = smoothstep(0.26, 0.42, wr) * (1.0 - smoothstep(0.44, 0.66, wr))
-			var ash_throw: float = (1.0 - smoothstep(0.32, 0.90, wr)) * (0.42 + 0.58 * ejecta_ray)
-			var alpha: float = clampf((pit * 0.95 + ejecta_rim * 0.84 + ash_throw * 0.68) * edge_clip, 0.0, 0.95)
 
-			var col_r: float = (0.17 + ejecta_rim * 0.11) * (0.74 + 0.46 * fbm)
-			var col_g: float = (0.14 + ejecta_rim * 0.09) * (0.74 + 0.46 * fbm)
-			var col_b: float = (0.12 + ejecta_rim * 0.07) * (0.74 + 0.46 * fbm)
-			col_r = col_r * (1.0 - pit * 0.84) + 0.048 * pit * 0.84
-			col_g = col_g * (1.0 - pit * 0.84) + 0.044 * pit * 0.84
-			col_b = col_b * (1.0 - pit * 0.84) + 0.042 * pit * 0.84
+			# Deep recessed pit, steep craggy inner scarp, sharp raised ejecta lip, streaky outer blast apron
+			var pit: float = 1.0 - smoothstep(0.16, 0.37, wr)
+			var inner_scarp: float = smoothstep(0.28, 0.38, wr) * (1.0 - smoothstep(0.39, 0.48, wr))
+			var ejecta_rim: float = smoothstep(0.33, 0.44, wr) * (1.0 - smoothstep(0.46, 0.65, wr))
+			var ash_throw: float = (1.0 - smoothstep(0.34, 0.92, wr)) * (0.44 + 0.56 * ejecta_ray)
+			var alpha: float = clampf((pit * 0.97 + inner_scarp * 0.92 + ejecta_rim * 0.88 + ash_throw * 0.72) * edge_clip, 0.0, 0.96)
 
-			var glass_slag: float = smoothstep(0.78, 0.94, n2) * pit
-			var ao_v: float = clampf(1.0 - pit * 0.78 - ash_throw * 0.26, 0.18, 1.0)
-			var rgh_v: float = clampf(0.92 - glass_slag * 0.46 + (n2 - 0.5) * 0.08, 0.40, 0.98)
-			var met_v: float = 0.02 + glass_slag * 0.12
+			# Ridged cracked magma-ember veins embedded in carbonized central ash floor
+			var crack_a: float = pow(clampf(1.0 - absf(n2 * 2.0 - 1.0), 0.0, 1.0), 3.6)
+			var crack_b: float = pow(clampf(1.0 - absf(n3 * 2.0 - 1.0), 0.0, 1.0), 4.0)
+			var ember_vein: float = clampf((crack_a * 0.85 + crack_b * 0.65) * pit * (1.0 - smoothstep(0.08, 0.36, wr)), 0.0, 1.0)
+			var pale_ash_ring: float = inner_scarp * smoothstep(0.45, 0.82, fbm) * 0.34
 
-			ht[idx] = (-pit * 0.76 + ejecta_rim * 0.48 + (n2 - 0.5) * 0.20 * (pit + ejecta_rim)) * edge_clip
+			# High-contrast carbonized crater bed vs pale shocked ash inner lip vs dark burnt ejecta rays
+			var col_r: float = (0.145 + ejecta_rim * 0.135 + pale_ash_ring * 0.28) * (0.72 + 0.48 * fbm)
+			var col_g: float = (0.120 + ejecta_rim * 0.105 + pale_ash_ring * 0.25) * (0.72 + 0.48 * fbm)
+			var col_b: float = (0.105 + ejecta_rim * 0.082 + pale_ash_ring * 0.22) * (0.72 + 0.48 * fbm)
+			col_r = col_r * (1.0 - pit * 0.86) + 0.032 * pit * 0.86 + ember_vein * 0.62
+			col_g = col_g * (1.0 - pit * 0.86) + 0.028 * pit * 0.86 + ember_vein * 0.22
+			col_b = col_b * (1.0 - pit * 0.86) + 0.028 * pit * 0.86 + ember_vein * 0.04
+
+			var glass_slag: float = smoothstep(0.74, 0.92, n2) * (pit + inner_scarp * 0.5)
+			var ao_v: float = clampf(1.0 - pit * 0.84 - ash_throw * 0.28 + ejecta_rim * 0.12, 0.14, 1.0)
+			var rgh_v: float = clampf(0.92 - glass_slag * 0.48 + (n3 - 0.5) * 0.08, 0.36, 0.98)
+			var met_v: float = clampf(0.02 + glass_slag * 0.18, 0.02, 0.24)
+
+			# Sharper rim-lip normal relief (deep concave pit, steep escarpment wall, sharp craggy ejecta ridge)
+			var ridge_bump: float = (n2 - 0.5) * 0.28 * ejecta_rim + (n3 - 0.5) * 0.18 * (pit + inner_scarp)
+			ht[idx] = (-pit * 1.12 + ejecta_rim * 0.78 + inner_scarp * 0.26 + ridge_bump - ember_vein * 0.16) * edge_clip
+
 			var o4: int = idx * 4
 			alb[o4] = int(clampf(col_r * 255.0, 0.0, 255.0))
 			alb[o4 + 1] = int(clampf(col_g * 255.0, 0.0, 255.0))
@@ -1050,4 +1080,17 @@ static func _gen_impact_crater() -> Dictionary:
 			orm[o3 + 1] = int(clampf(rgh_v * 255.0, 0.0, 255.0))
 			orm[o3 + 2] = int(clampf(met_v * 255.0, 0.0, 255.0))
 
-	return _finalize_pack(alb, orm, ht, n, 3.6)
+			# Central glowing ember-ash emission map (crisp fiery veins inside pit, zero outside)
+			var em_hot: float = smoothstep(0.18, 0.95, ember_vein) * edge_clip
+			var em_r: float = clampf(em_hot * 1.15, 0.0, 1.0)
+			var em_g: float = clampf(pow(em_hot, 1.55) * 0.56, 0.0, 1.0)
+			var em_b: float = clampf(pow(em_hot, 2.40) * 0.14, 0.0, 1.0)
+			emi[o3] = int(em_r * 255.0)
+			emi[o3 + 1] = int(em_g * 255.0)
+			emi[o3 + 2] = int(em_b * 255.0)
+
+	var pack: Dictionary = _finalize_pack(alb, orm, ht, n, 5.4)
+	var eimg := Image.create_from_data(n, n, false, Image.FORMAT_RGB8, emi)
+	eimg.generate_mipmaps()
+	pack["emission"] = ImageTexture.create_from_image(eimg)
+	return pack

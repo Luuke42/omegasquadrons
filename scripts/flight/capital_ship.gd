@@ -10,6 +10,8 @@ signal subsystem_destroyed(cap_name: String, sub_name: String, faction: String, 
 signal capital_destroyed(cap_name: String, faction: String, by_player: bool)
 signal superlaser_annihilated(cap: Node3D)
 
+const _BattlefieldPersistenceFX := preload("res://scripts/vfx/battlefield_persistence_fx.gd")
+
 const BREACH_FURNACE_SHADER: String = """
 shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, cull_disabled, fog_disabled;
@@ -488,6 +490,8 @@ var _hull_root: Node3D = null
 var _model_root: Node3D = null
 var _breach_anchors: Array[Vector3] = []
 var _breach_sites: Array[Dictionary] = []
+var _subsystem_breaches: Array[Node3D] = []
+var _wreck_spawned: bool = false
 var _breach_t: float = 0.0
 var _last_dmg_frac: float = -1.0
 var _spawn_pos: Vector3 = Vector3.ZERO
@@ -1444,11 +1448,84 @@ func _absorb_shield_hit(dmg: float, hit_pos: Vector3, _hit_normal: Vector3 = Vec
 	_sync_hull_shield_overlay()
 	return overflow
 
+func _fire_vfx_shockwave(pos: Vector3, normal: Vector3, radius: float, col: Color) -> void:
+	if _vfx == null or not is_instance_valid(_vfx) or not _vfx.has_method("spawn_shockwave_ring"):
+		return
+	var args_meta: Array = []
+	for md in _vfx.get_method_list():
+		if str(md.get("name", "")) == "spawn_shockwave_ring":
+			args_meta = md.get("args", []) as Array
+			break
+	if args_meta.is_empty():
+		_vfx.call("spawn_shockwave_ring")
+		return
+	var call_args: Array = []
+	for ai in range(args_meta.size()):
+		var ad: Dictionary = args_meta[ai] as Dictionary
+		var aname: String = str(ad.get("name", "")).to_lower()
+		var atype: int = int(ad.get("type", TYPE_NIL))
+		if ai == 0:
+			call_args.append(pos)
+		elif atype == TYPE_COLOR or ("col" in aname) or ("tint" in aname):
+			call_args.append(col)
+		elif atype == TYPE_VECTOR3 or ("norm" in aname) or ("axis" in aname) or ("dir" in aname):
+			call_args.append(normal)
+		elif atype == TYPE_FLOAT or atype == TYPE_INT or ("rad" in aname) or ("scale" in aname) or ("size" in aname) or ("dur" in aname):
+			if "dur" in aname or "time" in aname or "life" in aname:
+				call_args.append(clampf(radius * 0.012, 0.85, 2.4))
+			elif "gain" in aname or "int" in aname or "str" in aname:
+				call_args.append(1.4)
+			elif "scale" in aname and not ("rad" in aname):
+				call_args.append(clampf(radius * 0.14, 1.8, 18.0))
+			else:
+				call_args.append(radius)
+		elif atype == TYPE_BOOL:
+			call_args.append(true)
+		else:
+			break
+	_vfx.callv("spawn_shockwave_ring", call_args)
+
+func _estimate_subsystem_local_normal(sub: Node3D) -> Vector3:
+	var low_n: String = str(sub.get("display_name")).to_lower()
+	var ctr: Vector3 = _hull_local_aabb.get_center() if _hull_local_aabb.size.length_squared() > 1.0 else Vector3.ZERO
+	var sz: Vector3 = _hull_local_aabb.size if _hull_local_aabb.size.length_squared() > 1.0 else Vector3(_extent * 0.4, _extent * 0.25, _extent)
+	var rel: Vector3 = sub.position - ctr
+	if ("ventral" in low_n) and (rel.y < -sz.y * 0.12):
+		return Vector3.DOWN
+	if bool(sub.get("is_shield_gen")) or ("bridge" in low_n) or ("dome" in low_n):
+		return Vector3.UP
+	var lat_f: float = clampf(rel.x / maxf(1.0, sz.x), -0.5, 0.5)
+	var fwd_f: float = clampf(rel.z / maxf(1.0, sz.z), -0.5, 0.5)
+	return Vector3(lat_f * 0.22, 1.0, fwd_f * 0.12).normalized()
+
+func _spawn_persistent_capital_wreck(shock_col: Color = Color(1.0, 0.58, 0.16)) -> void:
+	if _wreck_spawned:
+		return
+	_wreck_spawned = true
+	var world_parent: Node3D = get_parent() as Node3D
+	var w_pos: Vector3 = get_hull_world_center()
+	var w_basis: Basis = _hull_root.global_transform.basis if (_hull_root != null and is_instance_valid(_hull_root) and _hull_root.is_inside_tree()) else global_transform.basis
+	if world_parent != null and is_instance_valid(world_parent):
+		_BattlefieldPersistenceFX.spawn_capital_wreck_static(world_parent, w_pos, w_basis, _extent, faction, _vfx)
+	_fire_vfx_shockwave(w_pos, Vector3.UP, clampf(_extent * 0.85, 90.0, 480.0), shock_col)
+
 func _on_sub_destroyed(sub: Node3D, by_player: bool) -> void:
 	hardpoints_left = get_alive_subsystems().size()
 	var sub_is_sg: bool = bool(sub.get("is_shield_gen")) or ("shield" in str(sub.get("display_name")).to_lower())
+	var sw_col: Color = Color(0.32, 0.86, 1.0) if sub_is_sg else Color(1.0, 0.52, 0.14)
 	if _vfx != null:
-		_vfx.spawn_explosion(sub.global_position, clampf(_extent * 0.011, 2.8, 5.8), Color(0.32, 0.86, 1.0) if sub_is_sg else Color(1.0, 0.52, 0.14), true)
+		_vfx.spawn_explosion(sub.global_position, clampf(_extent * 0.011, 2.8, 5.8), sw_col, true)
+	var anchor_parent: Node3D = _hull_root if (_hull_root != null and is_instance_valid(_hull_root)) else self
+	var local_nrm: Vector3 = _estimate_subsystem_local_normal(sub)
+	var breach_rad: float = clampf(float(sub.get("wreck_scale")) * 0.72, 5.2, _extent * 0.055)
+	var seat_pos: Vector3 = sub.position - local_nrm * (breach_rad * 0.56)
+	var breach_n: Node3D = _BattlefieldPersistenceFX.spawn_subsystem_breach_static(anchor_parent, seat_pos, local_nrm, breach_rad, _vfx)
+	if breach_n != null:
+		_subsystem_breaches.append(breach_n)
+		if sub.has_method("set_persistence_breach"):
+			sub.call("set_persistence_breach", breach_n)
+	var world_nrm: Vector3 = (anchor_parent.global_transform.basis * local_nrm).normalized() if anchor_parent.is_inside_tree() else local_nrm
+	_fire_vfx_shockwave(sub.global_position, world_nrm, clampf(breach_rad * 4.5, 24.0, 120.0), sw_col)
 	var alive_sg: int = get_shield_gens_alive()
 	if alive_sg <= 0:
 		var was_up: bool = shields_up or shields > 0.01
@@ -1615,6 +1692,7 @@ func _start_death(by_player: bool) -> void:
 	capital_destroyed.emit(display_name, faction, by_player)
 	if _vfx != null:
 		_vfx.spawn_explosion(global_position, 9.0, Color(1.0, 0.56, 0.14), true)
+	_fire_vfx_shockwave(get_hull_world_center(), Vector3.UP, clampf(_extent * 0.62, 70.0, 340.0), Color(1.0, 0.62, 0.18))
 
 func _process(delta: float) -> void:
 	if not _spawn_saved:
@@ -1646,6 +1724,7 @@ func _process(delta: float) -> void:
 				if _superlaser_cloud != null and is_instance_valid(_superlaser_cloud) and _superlaser_cloud.has_method("spawn_breakup_debris"):
 					var h_xf_b: Transform3D = _hull_root.global_transform if (_hull_root != null and is_instance_valid(_hull_root) and _hull_root.is_inside_tree()) else global_transform
 					_superlaser_cloud.call("spawn_breakup_debris", ctr_b, h_xf_b, _hull_local_aabb, _extent, _superlaser_drift_vel)
+				_spawn_persistent_capital_wreck(Color(0.28, 1.0, 0.54))
 				if _vfx != null:
 					var final_s: float = clampf(_extent * 0.032, 8.8, 18.5)
 					_vfx.spawn_explosion(ctr_b, final_s, Color(1.0, 0.86, 0.42), true)
@@ -1676,6 +1755,7 @@ func _process(delta: float) -> void:
 			var off := Vector3(randf_range(-_extent * 0.28, _extent * 0.28), randf_range(-_extent * 0.08, _extent * 0.12), randf_range(-_extent * 0.30, _extent * 0.30))
 			_vfx.spawn_explosion(global_position + off, randf_range(4.2, 7.6), Color(1.0, 0.50, 0.12), true)
 		if _death_t >= 4.6:
+			_spawn_persistent_capital_wreck(Color(1.0, 0.58, 0.16))
 			alive = false
 			visible = false
 			CollisionBaker.set_colliders_enabled(self, false)
@@ -1734,6 +1814,7 @@ func respawn_reinforcement() -> void:
 		position = _spawn_pos
 		rotation = _spawn_rot
 	_dying = false
+	_wreck_spawned = false
 	_death_t = 0.0
 	_death_boom_cd = 0.0
 	_emp_t = 0.0
@@ -1750,6 +1831,10 @@ func respawn_reinforcement() -> void:
 		if br != null and is_instance_valid(br):
 			br.queue_free()
 	_breach_sites.clear()
+	for sb in _subsystem_breaches:
+		if sb != null and is_instance_valid(sb):
+			sb.queue_free()
+	_subsystem_breaches.clear()
 	hardpoints_left = 0
 	for s in _subsystems:
 		if s != null and is_instance_valid(s) and s.has_method("restore_part"):
@@ -1775,6 +1860,7 @@ class _CapitalSubsystem extends Node3D:
 	var is_shield_gen: bool = false
 	var is_critical_weakpoint: bool = false
 	var target_meshes: Array[Node3D] = []
+	var _persistence_breach: Node3D = null
 	var _wreck_root: Node3D = null
 	var _smoke_nodes: Array[MeshInstance3D] = []
 	var _smoke_mats: Array[ShaderMaterial] = []
@@ -1812,6 +1898,9 @@ class _CapitalSubsystem extends Node3D:
 	func apply_hit(dmg: float, from_player: bool) -> void:
 		apply_hit_at(dmg, from_player, global_position, Vector3.UP)
 
+	func set_persistence_breach(breach_n: Node3D) -> void:
+		_persistence_breach = breach_n
+
 	func destroy_part(from_player: bool) -> void:
 		if not alive:
 			return
@@ -1822,9 +1911,10 @@ class _CapitalSubsystem extends Node3D:
 			if m != null and is_instance_valid(m):
 				m.visible = false
 				CollisionBaker.set_colliders_enabled(m, false)
-		_spawn_wreckage()
 		if parent_cap != null and is_instance_valid(parent_cap):
 			parent_cap._on_sub_destroyed(self, from_player)
+		else:
+			_spawn_wreckage()
 
 	func restore_part() -> void:
 		alive = true
@@ -1833,6 +1923,9 @@ class _CapitalSubsystem extends Node3D:
 			if m != null and is_instance_valid(m):
 				m.visible = true
 				CollisionBaker.set_colliders_enabled(m, true)
+		if _persistence_breach != null and is_instance_valid(_persistence_breach):
+			_persistence_breach.queue_free()
+		_persistence_breach = null
 		if _wreck_root != null and is_instance_valid(_wreck_root):
 			_wreck_root.queue_free()
 		_wreck_root = null

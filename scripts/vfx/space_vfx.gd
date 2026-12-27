@@ -167,6 +167,57 @@ void fragment() {
 }
 """
 
+const POOLED_SHOCKWAVE_RING_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_back, fog_disabled;
+
+uniform float progress = 0.0;
+uniform float intensity = 0.92;
+uniform float ring_thickness = 0.22;
+uniform float seed_v = 0.0;
+uniform vec3 ring_col : source_color = vec3(0.58, 0.88, 1.0);
+
+varying vec3 v_world;
+
+void vertex() {
+	v_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+
+void fragment() {
+	float prog = clamp(progress, 0.0, 1.0);
+	float u_rad = clamp(UV.y, 0.0, 1.0);
+	float ang = UV.x * 6.2831853;
+	float ndv = clamp(abs(dot(normalize(NORMAL), normalize(VIEW))), 0.0, 1.0);
+
+	// Razor-sleek dual-edge ionized shockwave front + delicate inner harmonic ripple
+	float lead_w = clamp(0.065 + ring_thickness * 0.12, 0.055, 0.16);
+	float lead_band = exp(-pow((u_rad - 0.84) / lead_w, 2.0));
+	float inner_band = exp(-pow((u_rad - 0.38) / (lead_w * 1.35), 2.0)) * 0.34;
+	float edge_feather = smoothstep(0.0, 0.22, u_rad) * (1.0 - smoothstep(0.90, 1.0, u_rad));
+
+	// High-energy ionized plasma angular ripple
+	float rip_a = 0.5 + 0.5 * sin(ang * 16.0 + prog * 18.0 + seed_v);
+	float rip_b = 0.5 + 0.5 * cos(ang * 31.0 - prog * 26.0 - seed_v * 1.7 + u_rad * 9.0);
+	float ripple = 0.66 + 0.34 * (rip_a * 0.58 + rip_b * 0.42);
+
+	// Volumetric Fresnel curvature + silky ease-out fade (zero whiteout blowout, zero pop-out)
+	float vol_shade = pow(ndv, 1.15);
+	float fade_in = smoothstep(0.0, 0.07, prog);
+	float fade_out = pow(max(0.0, 1.0 - prog), 1.55);
+	float cam_d = length(v_world - CAMERA_POSITION_WORLD);
+	float cam_safe = smoothstep(3.2, 10.5, cam_d);
+
+	float e = (lead_band * 1.05 + inner_band) * edge_feather * ripple * vol_shade * fade_in * fade_out * cam_safe * intensity;
+	if (e < 0.004) {
+		discard;
+	}
+	vec3 hot_core = mix(vec3(0.88, 0.97, 1.0), vec3(1.0, 0.95, 0.84), clamp(ring_col.r - ring_col.b, 0.0, 1.0));
+	vec3 col = mix(ring_col, hot_core, clamp(lead_band * 0.46 + pow(ndv, 2.2) * 0.14, 0.0, 0.72));
+	ALBEDO = col * e * 1.48;
+	ALPHA = clamp(e * 0.65, 0.0, 0.72);
+}
+"""
+
 const EXP_FLASH_3D_SHADER := """
 shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, cull_back, fog_disabled;
@@ -932,6 +983,10 @@ var _shard_shader: Shader = null
 var _shield_ripple_shader: Shader = null
 var _shield_ripples: Array[Dictionary] = []
 var _shield_ripple_cursor: int = 0
+var _shockwave_ring_mesh: ArrayMesh = null
+var _shockwave_ring_shader: Shader = null
+var _shockwave_rings: Array[Dictionary] = []
+var _shockwave_ring_cursor: int = 0
 var _bolt_lights: Array[OmniLight3D] = []
 var _active_bolt_lights: int = 0
 var _bolt_dark_mul: float = 1.45
@@ -951,6 +1006,7 @@ var _sun_sync_cd: float = 0.0
 var _sun_synced: bool = false
 const TORPEDO_TRAIL_MAX: int = 24
 const SHIELD_RIPPLE_POOL_SIZE: int = 16
+const SHOCKWAVE_RING_POOL_SIZE: int = 8
 const BOLT_LIGHT_POOL_DESKTOP: int = 24
 const BOLT_LIGHT_POOL_MOBILE: int = 8
 const BOLT_LIGHT_MAX_DIST_DESKTOP: float = 480.0
@@ -1156,6 +1212,7 @@ func _ready() -> void:
 	_comp_beam_shader = Shader.new()
 	_comp_beam_shader.code = COMP_BEAM_SHADER
 	_init_shield_ripple_pool()
+	_init_shockwave_ring_pool()
 	_init_bolt_light_pool()
 	_ensure_vfx_textures()
 	call_deferred("_refresh_scene_sun_lighting", 0.0, true)
@@ -1618,6 +1675,136 @@ func spawn_shield_ripple(pos: Vector3, normal: Vector3, radius: float, col: Colo
 	slot["t"] = 0.0
 	slot["dur"] = 0.42
 	slot["radius"] = eff_r
+
+func _build_shockwave_ring_mesh(radial_segs: int = 48, profile_segs: int = 12) -> ArrayMesh:
+	# 48-segment sculpted volumetric annular shockwave torus-disc (smooth analytic normals)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var r_segs: int = maxi(48, radial_segs)
+	var p_segs: int = maxi(8, profile_segs)
+	var r_center: float = 0.90
+	var r_half: float = 0.10
+	var y_half: float = 0.038
+	for ri in range(r_segs):
+		var u0: float = float(ri) / float(r_segs)
+		var u1: float = float(ri + 1) / float(r_segs)
+		var th0: float = u0 * TAU
+		var th1: float = u1 * TAU
+		var ct0: float = cos(th0); var st0: float = sin(th0)
+		var ct1: float = cos(th1); var st1: float = sin(th1)
+		for pi in range(p_segs):
+			var ph0: float = (float(pi) / float(p_segs)) * TAU
+			var ph1: float = (float(pi + 1) / float(p_segs)) * TAU
+			var cp0: float = cos(ph0); var sp0: float = sin(ph0)
+			var cp1: float = cos(ph1); var sp1: float = sin(ph1)
+
+			var rad0: float = r_center + r_half * cp0
+			var rad1: float = r_center + r_half * cp1
+			var y0: float = y_half * sp0
+			var y1: float = y_half * sp1
+			var rv0: float = clampf((rad0 - (r_center - r_half)) / maxf(0.001, r_half * 2.0), 0.0, 1.0)
+			var rv1: float = clampf((rad1 - (r_center - r_half)) / maxf(0.001, r_half * 2.0), 0.0, 1.0)
+
+			var p00 := Vector3(ct0 * rad0, y0, st0 * rad0)
+			var p10 := Vector3(ct1 * rad0, y0, st1 * rad0)
+			var p01 := Vector3(ct0 * rad1, y1, st0 * rad1)
+			var p11 := Vector3(ct1 * rad1, y1, st1 * rad1)
+
+			var n00 := Vector3(ct0 * cp0, sp0 * 2.1, st0 * cp0).normalized()
+			var n10 := Vector3(ct1 * cp0, sp0 * 2.1, st1 * cp0).normalized()
+			var n01 := Vector3(ct0 * cp1, sp1 * 2.1, st0 * cp1).normalized()
+			var n11 := Vector3(ct1 * cp1, sp1 * 2.1, st1 * cp1).normalized()
+
+			st.set_normal(n00); st.set_uv(Vector2(u0, rv0)); st.add_vertex(p00)
+			st.set_normal(n10); st.set_uv(Vector2(u1, rv0)); st.add_vertex(p10)
+			st.set_normal(n11); st.set_uv(Vector2(u1, rv1)); st.add_vertex(p11)
+
+			st.set_normal(n00); st.set_uv(Vector2(u0, rv0)); st.add_vertex(p00)
+			st.set_normal(n11); st.set_uv(Vector2(u1, rv1)); st.add_vertex(p11)
+			st.set_normal(n01); st.set_uv(Vector2(u0, rv1)); st.add_vertex(p01)
+	return st.commit()
+
+func _init_shockwave_ring_pool() -> void:
+	if _shockwave_ring_mesh == null:
+		_shockwave_ring_mesh = _build_shockwave_ring_mesh(48, 12)
+	if _shockwave_ring_shader == null:
+		_shockwave_ring_shader = Shader.new()
+		_shockwave_ring_shader.code = POOLED_SHOCKWAVE_RING_SHADER
+	for old_sr in _shockwave_rings:
+		var old_n: MeshInstance3D = old_sr.get("node", null) as MeshInstance3D
+		if old_n != null and is_instance_valid(old_n):
+			old_n.queue_free()
+	_shockwave_rings.clear()
+	_shockwave_ring_cursor = 0
+	for i in range(SHOCKWAVE_RING_POOL_SIZE):
+		var mi := MeshInstance3D.new()
+		mi.name = "VolumetricShockwaveRing_%d" % i
+		mi.mesh = _shockwave_ring_mesh
+		var rmat := ShaderMaterial.new()
+		rmat.shader = _shockwave_ring_shader
+		rmat.render_priority = 3
+		rmat.set_shader_parameter("progress", 0.0)
+		rmat.set_shader_parameter("ring_col", Color(0.58, 0.88, 1.0))
+		rmat.set_shader_parameter("ring_thickness", 0.22)
+		rmat.set_shader_parameter("intensity", 0.92)
+		rmat.set_shader_parameter("seed_v", float(i) * 2.17)
+		mi.material_override = rmat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.visible = false
+		add_child(mi)
+		_shockwave_rings.append({
+			"node": mi,
+			"mat": rmat,
+			"active": false,
+			"t": 0.0,
+			"dur": 0.55,
+			"max_radius": 24.0,
+			"thickness": 0.22,
+		})
+
+func spawn_shockwave_ring(
+	pos: Vector3,
+	normal: Vector3,
+	max_radius: float,
+	col: Color = Color(0.58, 0.88, 1.0),
+	duration: float = 0.55,
+	ring_thickness: float = 0.22
+) -> void:
+	if _shockwave_rings.is_empty():
+		_init_shockwave_ring_pool()
+	if _shockwave_rings.is_empty():
+		return
+	var slot: Dictionary = _shockwave_rings[_shockwave_ring_cursor]
+	_shockwave_ring_cursor = (_shockwave_ring_cursor + 1) % _shockwave_rings.size()
+
+	var n_dir: Vector3 = normal.normalized()
+	if n_dir.length_squared() < 0.0001:
+		n_dir = Vector3.UP
+	var ref_v: Vector3 = Vector3.RIGHT if absf(n_dir.y) > 0.94 else Vector3.UP
+	var x_v: Vector3 = n_dir.cross(ref_v).normalized()
+	var z_v: Vector3 = x_v.cross(n_dir).normalized()
+	var b: Basis = Basis(x_v, n_dir, z_v).orthonormalized()
+
+	var eff_r: float = clampf(max_radius, 4.0, 320.0)
+	var eff_dur: float = clampf(duration, 0.16, 2.2)
+	var eff_thick: float = clampf(ring_thickness, 0.06, 0.65)
+	var mi: MeshInstance3D = slot["node"] as MeshInstance3D
+	var rmat: ShaderMaterial = slot["mat"] as ShaderMaterial
+	mi.global_transform = Transform3D(b, pos)
+	var init_r: float = eff_r * 0.10
+	mi.scale = Vector3(init_r, eff_r * eff_thick * 1.15, init_r)
+	mi.visible = true
+	rmat.set_shader_parameter("progress", 0.0)
+	rmat.set_shader_parameter("ring_col", col)
+	rmat.set_shader_parameter("ring_thickness", eff_thick)
+	rmat.set_shader_parameter("intensity", 0.94 if eff_r < 32.0 else 0.84)
+	rmat.set_shader_parameter("seed_v", randf_range(0.0, TAU))
+
+	slot["active"] = true
+	slot["t"] = 0.0
+	slot["dur"] = eff_dur
+	slot["max_radius"] = eff_r
+	slot["thickness"] = eff_thick
 
 func _col_key(col: Color) -> String:
 	return "%d_%d_%d" % [int(roundf(col.r * 20.0)), int(roundf(col.g * 20.0)), int(roundf(col.b * 20.0))]
@@ -2487,6 +2674,12 @@ func spawn_explosion(pos: Vector3, scale_val: float = 1.0, col: Color = Color(1.
 		"dur": total_dur,
 		"fire_dur": fire_dur,
 	})
+	if scale_val >= 1.6:
+		var ring_nrm: Vector3 = Vector3(randf_range(-0.32, 0.32), 1.0, randf_range(-0.32, 0.32)).normalized()
+		var ring_c: Color = Color(0.42, 0.90, 1.0) if is_ion_blast else (Color(0.38, 1.0, 0.56) if is_green_blast else col.lerp(Color(1.0, 0.84, 0.48), 0.45))
+		var ring_rad: float = clampf(scale_val * 18.5, 22.0, 145.0)
+		var ring_dur: float = clampf(0.48 + scale_val * 0.06, 0.50, 0.90)
+		spawn_shockwave_ring(pos, ring_nrm, ring_rad, ring_c, ring_dur, 0.22)
 	explosion_spawned.emit(pos, scale_val, col)
 
 func spawn_smoke_plume(pos: Vector3, drift_vel: Vector3 = Vector3(0.0, 4.0, 0.0), scale_val: float = 2.0, duration: float = 6.5, ember_amt: float = 0.36, ember_col: Color = Color(1.0, 0.44, 0.10)) -> void:
@@ -2725,6 +2918,7 @@ func _detonate_seismic(sc: Dictionary) -> void:
 			fa_d.call("play_sfx", "seismic_blast", -3.5)
 	var fac: String = str(sc["faction"])
 	var is_p: bool = bool(sc["is_player"])
+	spawn_shockwave_ring(blast_pos, Vector3.UP, 265.0, Color(0.32, 0.92, 1.0), 1.35, 0.16)
 	seismic_charge_detonated.emit(blast_pos, 260.0)
 	for t in _targets:
 		if not is_instance_valid(t) or not t.has_method("apply_hit"):
@@ -3211,6 +3405,28 @@ func _process(delta: float) -> void:
 		var cur_s: float = base_r * lerpf(0.35, 1.45, pow(u_r, 0.68)) * 2.0
 		sr_mi.scale = Vector3(cur_s, cur_s, 1.0)
 		(sr_slot["mat"] as ShaderMaterial).set_shader_parameter("progress", u_r)
+
+	# Update pooled 3D volumetric expanding shockwave rings (zero per-frame allocations)
+	for swi in range(_shockwave_rings.size()):
+		var sw_slot: Dictionary = _shockwave_rings[swi]
+		if not bool(sw_slot["active"]):
+			continue
+		var sw_t: float = float(sw_slot["t"]) + delta
+		sw_slot["t"] = sw_t
+		var sw_dur: float = float(sw_slot["dur"])
+		var sw_u: float = clampf(sw_t / maxf(0.05, sw_dur), 0.0, 1.0)
+		var sw_mi: MeshInstance3D = sw_slot["node"] as MeshInstance3D
+		if sw_u >= 1.0:
+			sw_slot["active"] = false
+			sw_mi.visible = false
+			continue
+		var sw_max_r: float = float(sw_slot["max_radius"])
+		var sw_thick: float = float(sw_slot["thickness"])
+		var sw_ease: float = 1.0 - pow(1.0 - sw_u, 2.55)
+		var sw_r: float = sw_max_r * lerpf(0.10, 1.0, sw_ease)
+		var sw_h: float = sw_max_r * sw_thick * lerpf(1.15, 0.30, sw_u)
+		sw_mi.scale = Vector3(sw_r, sw_h, sw_r)
+		(sw_slot["mat"] as ShaderMaterial).set_shader_parameter("progress", sw_u)
 
 	for i in range(_explosions.size() - 1, -1, -1):
 		var e: Dictionary = _explosions[i]

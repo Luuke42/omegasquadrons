@@ -389,8 +389,33 @@ func _apply_menu_pc_graphics() -> void:
 		return
 	CinemaFX.apply_pc_graphics(_world_env, _key_sun, get_viewport())
 	_bf2_comp_fx = _BF2CompositorFX.apply_to_world_env(_world_env, get_viewport(), SquadronState.pc_gfx_quality, VRManager.is_vr_or_preview(), SquadronState.is_mobile_mode())
+	_sync_menu_bokeh_dof()
 	if _pc_gfx_btn != null and is_instance_valid(_pc_gfx_btn):
 		_pc_gfx_btn.text = "PC GRAPHICS: " + SquadronState.get_pc_gfx_label()
+
+func _sync_menu_bokeh_dof() -> void:
+	if _world_env == null or not is_instance_valid(_world_env):
+		return
+	var allow_dof: bool = (not SquadronState.is_mobile_mode()) and (not SquadronState.is_mobile_platform()) and (not VRManager.is_vr_or_preview()) and (not _hangar_cockpit_preview) and (not _launch_active) and (SquadronState.pc_gfx_quality == "ultra" or SquadronState.pc_gfx_quality == "high")
+	if not allow_dof:
+		if _world_env.camera_attributes != null:
+			_world_env.camera_attributes = null
+		return
+	var attrs: CameraAttributesPractical = _world_env.camera_attributes as CameraAttributesPractical
+	if attrs == null:
+		attrs = CameraAttributesPractical.new()
+		_world_env.camera_attributes = attrs
+	attrs.dof_blur_near_enabled = false
+	attrs.dof_blur_far_enabled = true
+	if _in_briefing_room:
+		attrs.dof_blur_far_distance = 13.5
+		attrs.dof_blur_far_transition = 12.0
+		attrs.dof_blur_amount = 0.058 if SquadronState.pc_gfx_quality == "ultra" else 0.042
+	else:
+		var hero_d: float = _hangar_ext_cam_pos.distance_to(_ship_base_pos) if _ship_base_pos != Vector3.ZERO else 25.0
+		attrs.dof_blur_far_distance = maxf(24.0, hero_d + 16.0)
+		attrs.dof_blur_far_transition = 26.0
+		attrs.dof_blur_amount = 0.048 if SquadronState.pc_gfx_quality == "ultra" else 0.036
 
 func _on_vr_state_changed(active: bool, _preview_mode: bool) -> void:
 	if active:
@@ -832,10 +857,46 @@ void fragment() {
 	hero_spot.spot_angle = 58.0 if is_split_env else 44.0
 	hero_spot.spot_attenuation = 0.85
 	hero_spot.shadow_enabled = not is_mob_gfx
-	hero_spot.shadow_blur = 1.4
+	hero_spot.shadow_reverse_cull_face = true
+	hero_spot.shadow_bias = 0.08
+	hero_spot.shadow_normal_bias = 2.2
+	hero_spot.shadow_blur = 1.8
 	hero_spot.position = Vector3(-6.0, 17.5, 9.0)
 	hero_spot.look_at_from_position(hero_spot.position, Vector3(1.0 if is_split_env else 0.0, 1.4, -2.0), Vector3.UP)
 	_hangar_stage_root.add_child(hero_spot)
+
+	# Pillar 2 AAA Hangar Multi-Bounce GI: ReflectionProbe + colored upward floor-bounce fills (Desktop non-mobile)
+	if not is_mob_gfx and not is_mob_os:
+		var h_probe := ReflectionProbe.new()
+		h_probe.name = "HangarReflectionProbe"
+		h_probe.size = Vector3(68.0, 28.0, 72.0)
+		h_probe.position = Vector3(0.0, 10.5, -4.0)
+		h_probe.interior = false
+		h_probe.update_mode = ReflectionProbe.UPDATE_ONCE
+		h_probe.intensity = 1.05
+		h_probe.ambient_mode = ReflectionProbe.AMBIENT_DISABLED
+		h_probe.box_projection = true
+		_hangar_stage_root.add_child(h_probe)
+
+		var bay_floor_bounce := OmniLight3D.new()
+		bay_floor_bounce.name = "HangarBayFloorBounce"
+		bay_floor_bounce.light_color = Color(0.28, 0.72, 1.0) if kind == "venator" else (Color(0.42, 0.76, 1.0) if kind == "rebel" else Color(0.56, 0.78, 1.0))
+		bay_floor_bounce.light_energy = 4.2
+		bay_floor_bounce.omni_range = 34.0
+		bay_floor_bounce.omni_attenuation = 1.15
+		bay_floor_bounce.shadow_enabled = false
+		bay_floor_bounce.position = Vector3(0.0, 0.65, -8.5)
+		_hangar_stage_root.add_child(bay_floor_bounce)
+
+		var deck_under_bounce := OmniLight3D.new()
+		deck_under_bounce.name = "HangarDeckWarmBounce"
+		deck_under_bounce.light_color = Color(1.0, 0.80, 0.56) if kind == "rebel" else (Color(0.86, 0.90, 0.98) if kind == "venator" else Color(0.68, 0.78, 0.92))
+		deck_under_bounce.light_energy = 3.2
+		deck_under_bounce.omni_range = 24.0
+		deck_under_bounce.omni_attenuation = 1.25
+		deck_under_bounce.shadow_enabled = false
+		deck_under_bounce.position = Vector3(1.8, 0.55, 5.2)
+		_hangar_stage_root.add_child(deck_under_bounce)
 
 	var rim_spot := SpotLight3D.new()
 	rim_spot.light_color = Color(0.36, 0.78, 1.0) if kind != "imperial" else Color(0.70, 0.88, 1.0)
@@ -1346,6 +1407,7 @@ func _set_briefing_room_mode(want_briefing: bool, snap: bool = false) -> void:
 		_cam_glide_from_fov = _cam_cur_fov
 		_cam_glide_t = 0.0
 		_cam_glide_active = true
+	_sync_menu_bokeh_dof()
 
 func set_briefing_room_preview(active: bool) -> void:
 	if _hangar_cockpit_preview:
@@ -1466,6 +1528,7 @@ func _start_hangar_launch(target_scene: String) -> void:
 	_cam_cur_fov = _hangar_ext_cam_fov
 	_launch_active = true
 	_launch_preview_mode = false
+	_sync_menu_bokeh_dof()
 	_launch_t = 0.0
 	_launch_target_scene = target_scene
 	_launch_start_yaw = _ship_pivot.rotation.y
@@ -1929,6 +1992,7 @@ func _toggle_hangar_cockpit(force_val: int = -1) -> void:
 	var want: bool = (not _hangar_cockpit_preview) if force_val < 0 else (force_val == 1)
 	if want == _hangar_cockpit_preview and (_hangar_cockpit_node != null or not want):
 		_sync_hangar_cockpit_btn()
+		_sync_menu_bokeh_dof()
 		return
 	_hangar_cockpit_preview = want
 	if want:
@@ -1945,6 +2009,7 @@ func _toggle_hangar_cockpit(force_val: int = -1) -> void:
 		_hangar_cockpit_node = null
 		_refresh_hangar_layout()
 	_sync_hangar_cockpit_btn()
+	_sync_menu_bokeh_dof()
 
 func _rebuild_hangar_cockpit() -> void:
 	if _hangar_cockpit_node != null and is_instance_valid(_hangar_cockpit_node):
@@ -3894,6 +3959,7 @@ func _refresh_hangar_screen_ui() -> void:
 
 	_sync_hangar_wings_btn()
 	_sync_hangar_cockpit_btn()
+	_sync_menu_bokeh_dof()
 
 	# Configure primary Deploy button based on active mode
 	var deploy_lbl: String = "DEPLOY 2P SPLITSCREEN" if SquadronState.splitscreen_enabled else "DEPLOY TO BATTLE"
@@ -5779,6 +5845,7 @@ func _build_battle_selector_tab() -> void:
 		_toggle_hangar_cockpit()
 	)
 	_sync_hangar_cockpit_btn()
+	_sync_menu_bokeh_dof()
 	ship_hdr_row.add_child(_hangar_cockpit_btn)
 
 	var ship_grid := GridContainer.new()

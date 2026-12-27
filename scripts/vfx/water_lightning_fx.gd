@@ -13,6 +13,9 @@ const FAR_SUBDIV: int = 16
 const MAX_WAKE_POINTS: int = 48
 const MAX_BOLT_RIPPLES: int = 16
 const MAX_CRASH_GEYSERS: int = 6
+const MAX_REFL_FLASHES: int = 12
+const SHIP_REFL_SLOTS: int = 2
+const SHIP_REFL_TTL: float = 0.35
 const BOLT_RIPPLE_DURATION: float = 2.45
 const BOLT_PLUME_DURATION: float = 0.68
 const CRASH_RIPPLE_DURATION: float = 5.5
@@ -94,6 +97,9 @@ uniform vec4 pier_zones[6];
 uniform float pier_yaws[6];
 uniform vec4 spot_pools[6];
 uniform vec4 spot_cols[6];
+uniform float has_refl_flashes = 0.0;
+uniform vec4 refl_flash_pos[12];
+uniform vec4 refl_flash_col[12];
 uniform vec3 mirror_zenith_col : source_color = vec3(0.260, 0.312, 0.382);
 uniform vec3 mirror_cloud_dark : source_color = vec3(0.315, 0.365, 0.435);
 uniform vec3 mirror_cloud_break : source_color = vec3(0.780, 0.822, 0.872);
@@ -894,6 +900,90 @@ void fragment() {
 		base += sun_tint * (spec + spec_broad) * (1.0 - combined_dyn_foam * 0.5) + lt_glint + bolt_glint;
 	}
 
+	// Real-Time Dynamic Water Reflections for Explosions, Blaster Bolts & Low-Flying Ships (Pillar 4A)
+	if (has_refl_flashes > 0.5) {
+		int max_rf = mobile_mode > 0.5 ? 4 : 12;
+		vec3 dyn_refl_accum = vec3(0.0);
+		vec2 v_fwd_xz = v_world.xz - CAMERA_POSITION_WORLD.xz;
+		float v_fwd_len = max(length(v_fwd_xz), 0.001);
+		vec2 fwd_xz = v_fwd_xz / v_fwd_len;
+		vec2 rgt_xz = vec2(-fwd_xz.y, fwd_xz.x);
+		vec3 t_rgt = normalize(vec3(rgt_xz.x, -dot(wave_n.xz, rgt_xz) / max(wave_n.y, 0.25), rgt_xz.y));
+		vec3 t_fwd = normalize(cross(wave_n, t_rgt));
+		// Physical dielectric Fresnel: dark at steep incidence, vivid mirror surge at grazing angles
+		float f_graz = (is_mirror_lake > 0.5 ? 0.10 : 0.06) + (is_mirror_lake > 0.5 ? 0.90 : 0.94) * pow(1.0 - ndv_w, 3.0);
+		float r_var = clamp(foam_mask * 0.52 + (1.0 - detail_atten) * 0.34, 0.0, 1.0);
+		// Biome-calibrated GGX roughness: razor-crisp mirror columns on Narkina V, sparkling Scarif, glossy wet Kamino swells
+		float base_ax = is_mirror_lake > 0.5 ? mix(0.048, 0.095, r_var) : (is_storm > 0.5 ? mix(0.135, 0.215, r_var) : mix(0.115, 0.185, r_var));
+		float base_ay = is_mirror_lake > 0.5 ? mix(0.115, 0.195, r_var) : (is_storm > 0.5 ? mix(0.170, 0.255, r_var) : mix(0.150, 0.235, r_var));
+		float reach_mul = is_mirror_lake > 0.5 ? 6.8 : (is_storm > 0.5 ? 3.8 : 4.6);
+		float atten_mul = is_mirror_lake > 0.5 ? 1.85 : (is_storm > 0.5 ? 1.20 : 1.45);
+		// Fine capillary ripple chop slices Narkina V reflection columns into sparkling liquid ribbons
+		float cap_chop = is_mirror_lake > 0.5 ? (0.72 + 0.42 * smoothstep(0.22, 0.84, oc_fbm2(wp * vec2(0.14, 0.42) + vec2(u_wave_time * 0.45, -u_wave_time * 0.32)) + dot(wave_n.xz, fwd_xz) * 4.5)) : 1.0;
+
+		for (int ri = 0; ri < 12; ri++) {
+			if (ri >= max_rf) {
+				break;
+			}
+			vec4 rc = refl_flash_col[ri];
+			if (rc.a <= 0.004) {
+				continue;
+			}
+			vec4 rp = refl_flash_pos[ri];
+			float rad = max(rp.w, 14.0);
+			vec2 to_l_xz = rp.xz - v_world.xz;
+			float horiz_d2 = dot(to_l_xz, to_l_xz);
+			float max_r = rad * reach_mul;
+			if (horiz_d2 > max_r * max_r) {
+				continue;
+			}
+			float horiz_d = sqrt(horiz_d2);
+			float h_above = max(rp.y - v_world.y, 2.2);
+			vec3 to_l = vec3(to_l_xz.x, h_above, to_l_xz.y);
+			float dist3 = length(to_l);
+			vec3 L = to_l / max(dist3, 0.001);
+			vec3 H = normalize(L + view_w);
+
+			float ndh_raw = dot(wave_n, H);
+			float h_n = max(ndh_raw, 0.0001);
+			float h_x = dot(t_rgt, H);
+			float h_y = dot(t_fwd, H);
+			float ndl = dot(wave_n, L);
+			float front_vis = smoothstep(is_storm > 0.5 ? 0.02 : -0.06, is_storm > 0.5 ? 0.28 : 0.16, ndl) * smoothstep(0.0, 0.05, ndh_raw);
+
+			float src_w = mix(0.78, 1.24, clamp(rad / 240.0, 0.0, 1.0));
+			float ax = clamp(base_ax * src_w, 0.038, 0.28);
+			float ay = clamp(base_ay * src_w, 0.075, 0.34);
+			float term1 = (h_x * h_x) / (ax * ax) + (h_y * h_y) / (ay * ay) + h_n * h_n;
+			float ggx_core = (1.0 / max(term1 * term1, 0.0001)) * (0.40 / pow(max(ax * ay, 0.002), 0.34));
+
+			// Tight secondary glint halo (strictly capped roughness so storm swells stay dark obsidian!)
+			float ax2 = min(ax * 1.62, 0.36);
+			float ay2 = min(ay * 1.72, 0.42);
+			float term2 = (h_x * h_x) / (ax2 * ax2) + (h_y * h_y) / (ay2 * ay2) + h_n * h_n;
+			float ggx_sheen = (1.0 / max(term2 * term2, 0.0001)) * (0.065 / pow(max(ax2 * ay2, 0.004), 0.32));
+
+			float d_norm = dist3 / max(rad * atten_mul, 24.0);
+			float win_fade = 1.0 - smoothstep(max_r * 0.58, max_r, horiz_d);
+			float spec_atten = (1.0 / (1.0 + d_norm * d_norm * 1.35)) * win_fade;
+			float spec_k = (ggx_core * cap_chop + ggx_sheen) * f_graz * spec_atten * front_vis * (1.0 - foam_mask * 0.68);
+
+			// Tight localized diffuse water & whitewater illumination directly underneath blasts (zero pastel wash!)
+			float glow_r = rad * (is_mirror_lake > 0.5 ? 0.26 : (is_storm > 0.5 ? 0.34 : 0.30));
+			float fireball_glow = exp(-(horiz_d2 + h_above * h_above * 0.75) / max(glow_r * glow_r, 48.0));
+			float wave_catch = is_storm > 0.5 ? pow(max(ndl, 0.0), 1.65) : (0.28 + 0.72 * max(ndl, 0.0));
+			float glow_base = is_mirror_lake > 0.5 ? 0.055 : (is_storm > 0.5 ? 0.075 : 0.085);
+			float glow_k = fireball_glow * wave_catch * mix(glow_base, 0.44, foam_mask);
+
+			vec3 l_hdr = rc.rgb * rc.a;
+			dyn_refl_accum += l_hdr * (spec_k + glow_k);
+		}
+		// Hue-preserving luminance soft-knee keeps crimson/green/cyan/orange reflections vivid when multiple lights overlap
+		float refl_peak = max(dyn_refl_accum.r, max(dyn_refl_accum.g, dyn_refl_accum.b));
+		float refl_scale = 1.0 / (1.0 + refl_peak * (is_storm > 0.5 ? 0.36 : 0.24));
+		base += dyn_refl_accum * refl_scale;
+	}
+
 	float horiz_blend = smoothstep(900.0, 3200.0, cam_dist);
 	float near_mist = (1.0 - exp(-cam_dist * 0.00024)) * 0.42;
 	float exp_fog = is_storm > 0.5 ? clamp(mix(near_mist, 1.0, horiz_blend), 0.0, 1.0) : (is_mirror_lake > 0.5 ? smoothstep(3000.0, 11800.0, cam_dist) : (smoothstep(2400.0, 11800.0, cam_dist) * 0.72));
@@ -1522,6 +1612,17 @@ var _crash_geysers: Array[Dictionary] = []
 var _pier_yaws: Array[float] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 var _spot_pools: Array[Vector4] = []
 var _spot_cols: Array[Vector4] = []
+var _refl_flash_pos: Array[Vector4] = []
+var _refl_flash_col: Array[Vector4] = []
+var _refl_age: PackedFloat32Array = PackedFloat32Array()
+var _refl_dur: PackedFloat32Array = PackedFloat32Array()
+var _refl_intensity: PackedFloat32Array = PackedFloat32Array()
+var _refl_radius: PackedFloat32Array = PackedFloat32Array()
+var _refl_active: PackedByteArray = PackedByteArray()
+var _refl_cursor: int = SHIP_REFL_SLOTS
+var _refl_has_any: bool = false
+var _refl_dirty: bool = false
+var _refl_last_tick_frame: int = -1
 var _ocean_sun_dir: Vector3 = Vector3(-0.36, 0.32, -0.88).normalized()
 var _spray_cd: float = 0.0
 var _spindrift_cd: float = 0.0
@@ -1668,7 +1769,182 @@ func _ready() -> void:
 	_rng.randomize()
 	_init_wake_buffer()
 
+func _process(delta: float) -> void:
+	if _ocean_active:
+		_update_reflection_flashes(maxf(delta, 0.0))
+
+func _init_refl_buffer() -> void:
+	_refl_flash_pos.resize(MAX_REFL_FLASHES)
+	_refl_flash_col.resize(MAX_REFL_FLASHES)
+	_refl_age.resize(MAX_REFL_FLASHES)
+	_refl_dur.resize(MAX_REFL_FLASHES)
+	_refl_intensity.resize(MAX_REFL_FLASHES)
+	_refl_radius.resize(MAX_REFL_FLASHES)
+	_refl_active.resize(MAX_REFL_FLASHES)
+	for ri in range(MAX_REFL_FLASHES):
+		_refl_flash_pos[ri] = Vector4(0.0, 0.0, 0.0, 60.0)
+		_refl_flash_col[ri] = Vector4(0.0, 0.0, 0.0, 0.0)
+		_refl_age[ri] = 0.0
+		_refl_dur[ri] = 0.45
+		_refl_intensity[ri] = 0.0
+		_refl_radius[ri] = 60.0
+		_refl_active[ri] = 0
+	_refl_cursor = SHIP_REFL_SLOTS
+	_refl_has_any = false
+	_refl_dirty = true
+	_refl_last_tick_frame = -1
+
+func _is_ocean_mobile_mode() -> bool:
+	var st_n: Node = get_node_or_null("/root/SquadronState") if is_inside_tree() else null
+	if st_n != null and st_n.has_method("is_mobile_mode"):
+		return bool(st_n.call("is_mobile_mode"))
+	return false
+
+func _push_refl_uniforms() -> void:
+	if _near_mat == null:
+		return
+	if _refl_has_any:
+		_near_mat.set_shader_parameter("has_refl_flashes", 1.0)
+		_near_mat.set_shader_parameter("refl_flash_pos", _refl_flash_pos)
+		_near_mat.set_shader_parameter("refl_flash_col", _refl_flash_col)
+	else:
+		_near_mat.set_shader_parameter("has_refl_flashes", 0.0)
+	_refl_dirty = false
+
+func _update_reflection_flashes(delta: float) -> void:
+	if not _ocean_active:
+		return
+	var cur_frame: int = Engine.get_process_frames()
+	if cur_frame == _refl_last_tick_frame:
+		return
+	_refl_last_tick_frame = cur_frame
+	if not _refl_has_any and not _refl_dirty:
+		return
+	if _refl_flash_pos.size() < MAX_REFL_FLASHES:
+		_init_refl_buffer()
+	var dt: float = maxf(delta, 0.0)
+	var any_on: bool = false
+	for ri in range(MAX_REFL_FLASHES):
+		if _refl_active[ri] == 0:
+			continue
+		var age: float = _refl_age[ri] + dt
+		var dur: float = maxf(_refl_dur[ri], 0.05)
+		_refl_age[ri] = age
+		if ri < SHIP_REFL_SLOTS:
+			if age >= dur:
+				_refl_active[ri] = 0
+				_refl_flash_col[ri] = Vector4(0.0, 0.0, 0.0, 0.0)
+				_refl_dirty = true
+			elif age > dur * 0.55:
+				var tail_u: float = clampf((age - dur * 0.55) / maxf(dur * 0.45, 0.02), 0.0, 1.0)
+				var sc_cur: Vector4 = _refl_flash_col[ri]
+				var next_a: float = sc_cur.w * (1.0 - tail_u * 0.35)
+				_refl_flash_col[ri] = Vector4(sc_cur.x, sc_cur.y, sc_cur.z, next_a)
+				if next_a > 0.004:
+					any_on = true
+				_refl_dirty = true
+			else:
+				if _refl_flash_col[ri].w > 0.004:
+					any_on = true
+		else:
+			var u: float = age / dur
+			if u >= 1.0:
+				_refl_active[ri] = 0
+				_refl_flash_col[ri] = Vector4(0.0, 0.0, 0.0, 0.0)
+				_refl_dirty = true
+			else:
+				var fade: float = clampf((1.0 - u) * (1.0 - u * 0.62), 0.0, 1.0)
+				var cc: Vector4 = _refl_flash_col[ri]
+				_refl_flash_col[ri] = Vector4(cc.x, cc.y, cc.z, fade)
+				if fade > 0.004:
+					any_on = true
+				_refl_dirty = true
+	if _refl_has_any != any_on:
+		_refl_has_any = any_on
+		_refl_dirty = true
+	if _refl_dirty:
+		_push_refl_uniforms()
+
+func register_reflection_flash(world_pos: Vector3, col: Color, intensity: float = 1.6, radius: float = 160.0, duration: float = 0.45) -> void:
+	if not _ocean_active or intensity <= 0.005:
+		return
+	if _refl_flash_pos.size() < MAX_REFL_FLASHES:
+		_init_refl_buffer()
+	var max_slots: int = 4 if _is_ocean_mobile_mode() else MAX_REFL_FLASHES
+	var span: int = maxi(1, max_slots - SHIP_REFL_SLOTS)
+	var chosen: int = -1
+	for off in range(span):
+		var cand: int = SHIP_REFL_SLOTS + ((_refl_cursor - SHIP_REFL_SLOTS + off) % span)
+		if _refl_active[cand] == 0:
+			chosen = cand
+			break
+	if chosen < 0:
+		var weakest_score: float = 1e9
+		chosen = SHIP_REFL_SLOTS
+		for si in range(SHIP_REFL_SLOTS, max_slots):
+			var sc_val: float = _refl_flash_col[si].w * maxf(_refl_intensity[si], 0.1)
+			if sc_val < weakest_score:
+				weakest_score = sc_val
+				chosen = si
+	_refl_cursor = SHIP_REFL_SLOTS + ((chosen - SHIP_REFL_SLOTS + 1) % span)
+	var rad: float = clampf(radius, 18.0, 520.0)
+	var inten: float = clampf(intensity, 0.05, 5.0)
+	var dur: float = maxf(duration, 0.06)
+	_refl_active[chosen] = 1
+	_refl_age[chosen] = 0.0
+	_refl_dur[chosen] = dur
+	_refl_intensity[chosen] = inten
+	_refl_radius[chosen] = rad
+	_refl_flash_pos[chosen] = Vector4(world_pos.x, world_pos.y, world_pos.z, rad)
+	_refl_flash_col[chosen] = Vector4(col.r * inten, col.g * inten, col.b * inten, 1.0)
+	_refl_has_any = true
+	_refl_dirty = true
+	_push_refl_uniforms()
+
+func set_ship_reflection_glint(slot_idx: int, world_pos: Vector3, engine_col: Color, intensity: float = 1.0, radius: float = 95.0) -> void:
+	if not _ocean_active:
+		return
+	if _refl_flash_pos.size() < MAX_REFL_FLASHES:
+		_init_refl_buffer()
+	var idx: int = clampi(slot_idx, 0, SHIP_REFL_SLOTS - 1)
+	var alt: float = world_pos.y - _ocean_y
+	if intensity <= 0.005 or alt > 180.0:
+		if _refl_active[idx] != 0:
+			_refl_active[idx] = 0
+			_refl_flash_col[idx] = Vector4(0.0, 0.0, 0.0, 0.0)
+			var any_rem: bool = false
+			for ri in range(MAX_REFL_FLASHES):
+				if _refl_active[ri] != 0 and _refl_flash_col[ri].w > 0.004:
+					any_rem = true
+					break
+			_refl_has_any = any_rem
+			_refl_dirty = true
+			_push_refl_uniforms()
+		return
+	var alt_k: float = clampf(1.0 - maxf(alt - 24.0, 0.0) / 146.0, 0.0, 1.0)
+	if alt_k <= 0.004:
+		return
+	var inten: float = clampf(intensity, 0.0, 4.0)
+	var rad: float = clampf(radius, 18.0, 320.0)
+	_refl_active[idx] = 1
+	_refl_age[idx] = 0.0
+	_refl_dur[idx] = SHIP_REFL_TTL
+	_refl_intensity[idx] = inten
+	_refl_radius[idx] = rad
+	_refl_flash_pos[idx] = Vector4(world_pos.x, world_pos.y, world_pos.z, rad)
+	_refl_flash_col[idx] = Vector4(engine_col.r * inten, engine_col.g * inten, engine_col.b * inten, alt_k)
+	_refl_has_any = true
+	_refl_dirty = true
+	_push_refl_uniforms()
+
+func register_bolt_ripple(world_pos: Vector3, bolt_col: Color = Color(0.25, 1.0, 0.35), strength: float = 1.0) -> void:
+	add_bolt_water_impact(world_pos, bolt_col, strength)
+
+func register_crash_impact(world_pos: Vector3, impact_vel: Vector3 = Vector3.ZERO, scale_factor: float = 1.0) -> void:
+	trigger_aircraft_crash_geyser(world_pos, impact_vel, scale_factor)
+
 func _init_wake_buffer() -> void:
+	_init_refl_buffer()
 	_wake_points.clear()
 	_wake_dirs.clear()
 	for _i in range(MAX_WAKE_POINTS):
@@ -2136,6 +2412,13 @@ func trigger_aircraft_crash_geyser(world_pos: Vector3, impact_vel: Vector3 = Vec
 			0.0,
 			1.15
 		)
+	register_reflection_flash(
+		Vector3(world_pos.x, wy + 18.0 * minf(sc, 1.8), world_pos.z),
+		Color(1.0, 0.50, 0.14),
+		clampf(2.35 * minf(sc, 1.8), 1.5, 3.6),
+		220.0 * minf(sc, 1.85),
+		1.25
+	)
 	_push_ocean_uniforms()
 
 func set_crash_geyser_preview(world_pos: Vector3, impact_vel: Vector3 = Vector3(32.0, -40.0, -24.0), scale_factor: float = 1.0, age_frac: float = 0.24) -> void:
@@ -2208,6 +2491,14 @@ func set_crash_geyser_preview(world_pos: Vector3, impact_vel: Vector3 = Vector3(
 			float(idx * 23 + mi),
 			clampf(af * 0.65, 0.12, 0.52),
 			0.6
+		)
+	if af < 0.65:
+		register_reflection_flash(
+			Vector3(world_pos.x, wy + 18.0 * minf(sc, 1.8), world_pos.z),
+			Color(1.0, 0.52, 0.14),
+			clampf(2.25 * minf(sc, 1.8) * (1.0 - af * 0.65), 0.9, 3.4),
+			220.0 * minf(sc, 1.85),
+			2.5
 		)
 	_update_spray_pool(0.0, true)
 	_push_ocean_uniforms()
@@ -2289,6 +2580,13 @@ func add_bolt_water_impact(world_pos: Vector3, bolt_col: Color, strength: float 
 			0.0,
 			1.30
 		)
+	register_reflection_flash(
+		Vector3(world_pos.x, wy + 5.5, world_pos.z),
+		bolt_col,
+		clampf(1.55 * s_val, 0.85, 2.8),
+		130.0 * clampf(s_val, 0.75, 1.5),
+		0.42
+	)
 	_push_ocean_uniforms()
 
 func set_bolt_impact_preview(world_pos: Vector3, bolt_col: Color, age_frac: float = 0.24, strength: float = 1.0) -> void:
@@ -2343,6 +2641,14 @@ func set_bolt_impact_preview(world_pos: Vector3, bolt_col: Color, age_frac: floa
 				clampf(a_val * 0.55, 0.08, 0.48),
 				0.6
 			)
+	if a_val < 0.55:
+		register_reflection_flash(
+			Vector3(world_pos.x, wy + 5.5, world_pos.z),
+			bolt_col,
+			clampf(1.50 * s_val * (1.0 - a_val * 0.75), 0.7, 2.6),
+			130.0 * clampf(s_val, 0.75, 1.5),
+			2.0
+		)
 	_update_spray_pool(0.0, true)
 	_push_ocean_uniforms()
 
@@ -2453,6 +2759,10 @@ func setup_ocean(parent_root: Node3D, mode: String, ocean_y: float, sun_dir: Vec
 	_near_mat.set_shader_parameter("pier_yaws", _pier_yaws)
 	_near_mat.set_shader_parameter("spot_pools", _spot_pools)
 	_near_mat.set_shader_parameter("spot_cols", _spot_cols)
+	_near_mat.set_shader_parameter("has_refl_flashes", 0.0)
+	_near_mat.set_shader_parameter("refl_flash_pos", _refl_flash_pos)
+	_near_mat.set_shader_parameter("refl_flash_col", _refl_flash_col)
+	_refl_dirty = false
 
 	var is_mob_o: bool = SquadronState.is_mobile_mode()
 	var is_mob_perf_o: bool = is_mob_o and SquadronState.mobile_gfx_quality == "performance"
@@ -2922,6 +3232,7 @@ func update_water_physics(delta: float, players: Array, _vfx: Node3D, _hud_map: 
 		_update_atmo_fx_safe(0.0, 0.0)
 
 	_update_spray_pool(dt, false)
+	_update_reflection_flashes(dt)
 	_push_ocean_uniforms()
 
 func trigger_water_skim_preview(player: Node3D) -> void:

@@ -6,7 +6,7 @@ extends Node3D
 # Uses soft additive Gaussian cross-feather + near-camera fade so foreground wingtips never slash lens.
 # Strictly 7-bit ASCII.
 
-const MAX_POINTS: int = 26
+const MAX_POINTS: int = 34
 
 const WINGTIP_TRAIL_SHADER: String = """
 shader_type spatial;
@@ -14,24 +14,57 @@ render_mode unshaded, blend_add, depth_draw_never, cull_disabled, fog_disabled;
 
 varying vec3 v_world;
 
+float h21(vec2 p) {
+	p = fract(p * vec2(123.34, 456.21));
+	p += dot(p, p + 45.32);
+	return fract(p.x * p.y);
+}
+
+float n2(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(
+		mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x),
+		mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x),
+		f.y
+	);
+}
+
 void vertex() {
 	v_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 
 void fragment() {
-	float v_edge = clamp(abs(UV.x * 2.0 - 1.0), 0.0, 1.0);
-	float across_g = exp(-pow((UV.x - 0.5) * 3.2, 2.0));
-	float across_t = pow(max(0.0, 1.0 - v_edge * v_edge), 2.0);
-	float across = across_g * (0.35 + 0.65 * across_t);
-	float head_in = smoothstep(0.0, 0.08, clamp(UV.y, 0.0, 1.0));
-	float cam_fade = smoothstep(5.5, 16.5, length(v_world - CAMERA_POSITION_WORLD));
-	float a = COLOR.a * across * head_in * cam_fade;
+	float along = clamp(UV.y, 0.0, 1.0);
+	// Helical spinning tip-vortex condensation filament twisting cleanly along wake
+	float helix_off = (sin(along * 26.0 - TIME * 16.0) * 0.085 + cos(along * 15.0 - TIME * 11.0) * 0.045) * smoothstep(0.04, 0.55, along);
+	float ux = clamp(UV.x + helix_off, 0.0, 1.0);
+	float v_edge = clamp(abs(ux * 2.0 - 1.0), 0.0, 1.0);
+	// Tight aerodynamic condensation core near wingtip expanding slightly into swirling turbulent vapor wake
+	float core_w = mix(3.8, 2.25, along);
+	float across_g = exp(-pow((ux - 0.5) * core_w, 2.0));
+	float across_t = pow(max(0.0, 1.0 - v_edge * v_edge), 1.85);
+	float turb_a = n2(vec2(ux * 3.8 + sin(along * 12.0) * 0.4, along * 11.0 - TIME * 4.6));
+	float turb_b = n2(vec2(ux * 7.2 - cos(along * 18.0) * 0.35, along * 22.0 - TIME * 8.2));
+	float vortex_tex = mix(0.84, 0.58 + 0.62 * (turb_a * 0.65 + turb_b * 0.35), smoothstep(0.06, 0.72, along));
+	float across = across_g * (0.38 + 0.62 * across_t) * vortex_tex;
+
+	float head_in = smoothstep(0.0, 0.06, along);
+	float tail_out = pow(max(0.0, 1.0 - along), 0.85);
+	float cam_d = length(v_world - CAMERA_POSITION_WORLD);
+	float cam_fade = smoothstep(4.2, 13.5, cam_d);
+	float a = COLOR.a * across * head_in * tail_out * cam_fade;
 	if (a < 0.002) {
 		discard;
 	}
-	vec3 col = mix(COLOR.rgb, vec3(1.0), across * 0.28);
-	ALBEDO = col * (0.92 + 0.36 * across);
-	ALPHA = clamp(a, 0.0, 0.62);
+	// Sunlit silver-white atmospheric Mie sheen over delicate blue-ice condensation core
+	vec3 silver_mie = vec3(0.95, 0.98, 1.0);
+	float core_pin = exp(-pow((ux - 0.5) * 6.2, 2.0)) * (1.0 - along * 0.65);
+	vec3 col = mix(COLOR.rgb, silver_mie, clamp(0.46 + across * 0.32 + core_pin * 0.22, 0.0, 0.98));
+	float mie_gain = 1.05 + core_pin * 0.62 + across * 0.35;
+	ALBEDO = col * mie_gain;
+	ALPHA = clamp(a * 1.18, 0.0, 0.72);
 }
 """
 
@@ -65,37 +98,122 @@ func setup(ship_id: String, extent: float, trail_col: Color = Color(0.76, 0.90, 
 	_meshes.clear()
 	_im_meshes.clear()
 
-	if ship_id == "xwing":
+	var sid: String = ship_id.strip_edges().to_lower()
+	if sid == "xwing" or sid.begins_with("xwing_t70") or sid == "xj_wing":
 		_tip_offsets = [
-			Vector3(-0.46, 0.08, 0.14) * extent,
-			Vector3(0.46, 0.08, 0.14) * extent,
-			Vector3(-0.46, -0.08, 0.14) * extent,
-			Vector3(0.46, -0.08, 0.14) * extent,
+			Vector3(-0.44, 0.14, 0.16) * extent,
+			Vector3(0.44, 0.14, 0.16) * extent,
+			Vector3(-0.44, -0.14, 0.16) * extent,
+			Vector3(0.44, -0.14, 0.16) * extent,
 		]
-	elif ship_id == "arc170":
+	elif sid == "arc170":
 		_tip_offsets = [
 			Vector3(-0.48, 0.02, 0.08) * extent,
 			Vector3(0.48, 0.02, 0.08) * extent,
 		]
-	elif ship_id == "n1" or ship_id == "delta7":
+	elif sid == "uwing":
 		_tip_offsets = [
-			Vector3(-0.34, 0.0, 0.18) * extent,
-			Vector3(0.34, 0.0, 0.18) * extent,
+			Vector3(-0.46, 0.01, 0.10) * extent,
+			Vector3(0.46, 0.01, 0.10) * extent,
 		]
-	elif ship_id == "tie_fighter" or ship_id == "tie_interceptor" or ship_id == "tie_defender" or ship_id == "tie_bomber":
+	elif sid == "bwing":
 		_tip_offsets = [
-			Vector3(-0.28, 0.24, 0.12) * extent,
-			Vector3(0.28, 0.24, 0.12) * extent,
+			Vector3(-0.24, 0.02, 0.08) * extent,
+			Vector3(0.24, 0.02, 0.08) * extent,
+			Vector3(0.0, -0.46, 0.10) * extent,
 		]
-	elif ship_id == "falcon" or ship_id == "ghost":
+	elif sid == "ywing" or sid == "btlb_ywing":
 		_tip_offsets = [
-			Vector3(-0.36, 0.0, 0.22) * extent,
-			Vector3(0.36, 0.0, 0.22) * extent,
+			Vector3(-0.25, -0.01, 0.42) * extent,
+			Vector3(0.25, -0.01, 0.42) * extent,
 		]
-	elif ship_id == "laat":
+	elif sid == "awing" or sid == "rz2_awing":
 		_tip_offsets = [
-			Vector3(-0.44, 0.08, 0.06) * extent,
-			Vector3(0.44, 0.08, 0.06) * extent,
+			Vector3(-0.34, 0.01, 0.36) * extent,
+			Vector3(0.34, 0.01, 0.36) * extent,
+		]
+	elif sid == "n1":
+		_tip_offsets = [
+			Vector3(-0.34, -0.01, 0.24) * extent,
+			Vector3(0.34, -0.01, 0.24) * extent,
+		]
+	elif sid.begins_with("delta7"):
+		_tip_offsets = [
+			Vector3(-0.32, -0.02, 0.26) * extent,
+			Vector3(0.32, -0.02, 0.26) * extent,
+		]
+	elif sid.begins_with("eta2"):
+		_tip_offsets = [
+			Vector3(-0.38, 0.11, 0.18) * extent,
+			Vector3(0.38, 0.11, 0.18) * extent,
+			Vector3(-0.38, -0.11, 0.18) * extent,
+			Vector3(0.38, -0.11, 0.18) * extent,
+		]
+	elif sid == "razor_crest":
+		_tip_offsets = [
+			Vector3(-0.42, 0.12, 0.14) * extent,
+			Vector3(0.42, 0.12, 0.14) * extent,
+		]
+	elif sid == "gauntlet":
+		_tip_offsets = [
+			Vector3(-0.48, 0.0, 0.12) * extent,
+			Vector3(0.48, 0.0, 0.12) * extent,
+		]
+	elif sid == "fang_fighter":
+		_tip_offsets = [
+			Vector3(-0.44, 0.0, 0.14) * extent,
+			Vector3(0.44, 0.0, 0.14) * extent,
+		]
+	elif sid == "twilight":
+		_tip_offsets = [
+			Vector3(0.46, 0.02, 0.10) * extent,
+			Vector3(0.0, -0.42, 0.12) * extent,
+		]
+	elif sid == "tie_striker" or sid == "tie_reaper":
+		_tip_offsets = [
+			Vector3(-0.46, 0.0, 0.12) * extent,
+			Vector3(0.46, 0.0, 0.12) * extent,
+		]
+	elif sid == "tie_interceptor" or sid == "fo_tie_silencer" or sid == "fo_tie_whisper":
+		_tip_offsets = [
+			Vector3(-0.34, 0.22, -0.12) * extent,
+			Vector3(0.34, 0.22, -0.12) * extent,
+			Vector3(-0.34, -0.22, -0.12) * extent,
+			Vector3(0.34, -0.22, -0.12) * extent,
+		]
+	elif sid.begins_with("tie_") or sid.begins_with("fo_tie"):
+		_tip_offsets = [
+			Vector3(-0.29, 0.24, 0.12) * extent,
+			Vector3(0.29, 0.24, 0.12) * extent,
+			Vector3(-0.29, -0.24, 0.12) * extent,
+			Vector3(0.29, -0.24, 0.12) * extent,
+		]
+	elif sid == "falcon" or sid == "ghost":
+		_tip_offsets = [
+			Vector3(-0.38, 0.0, 0.22) * extent,
+			Vector3(0.38, 0.0, 0.22) * extent,
+		]
+	elif sid == "laat":
+		_tip_offsets = [
+			Vector3(-0.45, 0.08, 0.06) * extent,
+			Vector3(0.45, 0.08, 0.06) * extent,
+		]
+	elif sid == "snowspeeder":
+		_tip_offsets = [
+			Vector3(-0.44, -0.01, 0.22) * extent,
+			Vector3(0.44, -0.01, 0.22) * extent,
+		]
+	elif sid.begins_with("vwing"):
+		_tip_offsets = [
+			Vector3(-0.32, 0.22, 0.18) * extent,
+			Vector3(0.32, 0.22, 0.18) * extent,
+			Vector3(-0.32, -0.22, 0.18) * extent,
+			Vector3(0.32, -0.22, 0.18) * extent,
+		]
+	elif sid == "z95":
+		_tip_offsets = [
+			Vector3(-0.45, 0.01, 0.12) * extent,
+			Vector3(0.45, 0.01, 0.12) * extent,
 		]
 	else:
 		_tip_offsets = [
@@ -169,18 +287,18 @@ func update_trails(delta: float, g_load: float, boosting: bool, is_visible_mode:
 		return
 
 	# Physics-gated atmospheric condensation: zero emission in straight level flight unless slicing through humid cloud cover
-	var turn_k: float = clampf((g_load - 0.10) * 1.4, 0.0, 1.0)
+	var turn_k: float = clampf((g_load - 0.08) * 1.55, 0.0, 1.0)
 	var boost_k: float = 1.0 if boosting else 0.0
-	var cloud_k: float = clampf((_cloud_humidity - 0.14) * 1.45, 0.0, 1.0)
+	var cloud_k: float = clampf((_cloud_humidity - 0.12) * 1.55, 0.0, 1.0)
 	var base_alpha: float = 0.0
-	if turn_k > 0.16 or boost_k > 0.25 or cloud_k > 0.05:
-		var turn_a: float = smoothstep(0.16, 0.75, turn_k) * 0.34
-		var boost_a: float = smoothstep(0.25, 0.85, boost_k) * 0.26
-		var cloud_a: float = smoothstep(0.05, 0.78, cloud_k) * 0.36
-		var atmo_scale: float = smoothstep(0.35, 0.85, _atmo_blend)
-		base_alpha = clampf((turn_a + boost_a + cloud_a) * atmo_scale, 0.0, 0.56)
+	if turn_k > 0.14 or boost_k > 0.25 or cloud_k > 0.05:
+		var turn_a: float = smoothstep(0.14, 0.68, turn_k) * 0.44
+		var boost_a: float = smoothstep(0.25, 0.85, boost_k) * 0.32
+		var cloud_a: float = smoothstep(0.05, 0.78, cloud_k) * 0.40
+		var atmo_scale: float = smoothstep(0.35, 0.82, _atmo_blend)
+		base_alpha = clampf((turn_a + boost_a + cloud_a) * atmo_scale, 0.0, 0.68)
 
-	var half_w: float = clampf(_extent * ((0.0055 if not boosting else 0.0105) + cloud_k * 0.0085), 0.04, 0.22)
+	var half_w: float = clampf(_extent * ((0.0072 if not boosting else 0.0128) + turn_k * 0.0045 + cloud_k * 0.0095), 0.055, 0.28)
 	var ship_up: Vector3 = global_transform.basis.y
 	var cam: Camera3D = get_viewport().get_camera_3d()
 	var cam_pos: Vector3 = cam.global_position if cam != null else global_position + Vector3(0.0, 10.0, 20.0)
@@ -188,7 +306,7 @@ func update_trails(delta: float, g_load: float, boosting: bool, is_visible_mode:
 	_sample_cd -= delta
 	var push_now: bool = _sample_cd <= 0.0
 	if push_now:
-		_sample_cd = 0.024
+		_sample_cd = 0.020
 
 	for ti in range(_tip_offsets.size()):
 		var p_arr: PackedVector3Array = _hist_pos[ti]

@@ -82,6 +82,9 @@ uniform float cloud_shadow_strength = 0.0;
 uniform float cloud_shadow_scale = 0.00042;
 uniform vec2 cloud_wind_vel = vec2(14.0, 6.5);
 uniform vec3 cloud_shadow_tint : source_color = vec3(0.54, 0.66, 0.90);
+uniform vec2 cloud_wind_offset = vec2(0.0, 0.0);
+uniform float cloud_wind_sync_active = 0.0;
+uniform float cloud_cover_scale = 1.0;
 
 // Physical near-range crystalline snow glint (Hoth/Starkiller, strictly distance-faded & shimmer-free)
 uniform float snow_glint_strength = 0.0;
@@ -168,14 +171,16 @@ float rw_aa_band(float wavelength_m, float foot_m) {
 
 // Smooth zero-aliasing 2-octave low-frequency analytical FBM cloud-shadow mask in world XZ.
 // Wavelengths >= 380m ensure zero sub-pixel aliasing or ground shimmer at any camera distance.
-float rw_cloud_shadow(vec2 wp_xz, float sc, vec2 wind_vel, float t) {
-	vec2 p_adv = wp_xz + wind_vel * t;
+float rw_cloud_shadow(vec2 wp_xz, float sc, vec2 wind_vel, float t, vec2 wind_off, float sync_on, float cov_sc) {
+	vec2 p_adv = wp_xz + ((sync_on > 0.5) ? wind_off : (wind_vel * t));
 	// Orient sweeping cumulus cloud streets diagonally (~34 deg) across dunes, snow plains & islands
 	vec2 cp = vec2(p_adv.x * 0.829 + p_adv.y * 0.559, -p_adv.x * 0.559 + p_adv.y * 0.829) * sc;
 	vec2 p1 = cp * vec2(2.75, 1.48) + vec2(1.18, -0.74);
 	vec2 p2 = vec2(cp.x * 0.60 - cp.y * 0.80, cp.x * 0.80 + cp.y * 0.60) * vec2(5.40, 3.25) + vec2(-2.40, 3.85);
 	float fbm = rw_n2(p1) * 0.68 + rw_n2(p2) * 0.32;
-	return smoothstep(0.37, 0.61, fbm);
+	float lo = clamp(0.37 + (1.0 - cov_sc) * 0.14, 0.16, 0.62);
+	float hi = clamp(lo + 0.24, lo + 0.08, 0.92);
+	return smoothstep(lo, hi, fbm);
 }
 
 // Reconstruct full tangent-space slope from RG normal map (BC5 / EAC RG safe)
@@ -1154,7 +1159,7 @@ void fragment() {
 	float cloud_vis = 0.0;
 	if (cloud_shadow_strength > 0.005) {
 		float c_haze = (1.0 - smoothstep(haze_start * 0.85, max(haze_start + 120.0, haze_end * 0.92), cam_d)) * (1.0 - edge_flat);
-		float cloud_sh = rw_cloud_shadow(wp, cloud_shadow_scale, cloud_wind_vel, TIME) * c_haze;
+		float cloud_sh = rw_cloud_shadow(wp, cloud_shadow_scale, cloud_wind_vel, TIME, cloud_wind_offset, cloud_wind_sync_active, cloud_cover_scale) * c_haze;
 		cloud_vis = clamp(cloud_sh * cloud_shadow_strength, 0.0, 1.0);
 		float c_dark = mix(1.0, 0.48, clamp(cloud_vis * 1.92, 0.0, 0.96));
 		float t_peak = max(0.08, max(cloud_shadow_tint.r, max(cloud_shadow_tint.g, cloud_shadow_tint.b)));
@@ -1274,6 +1279,9 @@ uniform float cloud_shadow_strength = 0.0;
 uniform float cloud_shadow_scale = 0.00042;
 uniform vec2 cloud_wind_vel = vec2(14.0, 6.5);
 uniform vec3 cloud_shadow_tint : source_color = vec3(0.54, 0.66, 0.90);
+uniform vec2 cloud_wind_offset = vec2(0.0, 0.0);
+uniform float cloud_wind_sync_active = 0.0;
+uniform float cloud_cover_scale = 1.0;
 
 varying vec3 v_world;
 varying vec3 v_wnrm;
@@ -1297,13 +1305,15 @@ float sc_n2(vec2 p) {
 	);
 }
 
-float sc_cloud_shadow(vec2 wp_xz, float sc, vec2 wind_vel, float t) {
-	vec2 p_adv = wp_xz + wind_vel * t;
+float sc_cloud_shadow(vec2 wp_xz, float sc, vec2 wind_vel, float t, vec2 wind_off, float sync_on, float cov_sc) {
+	vec2 p_adv = wp_xz + ((sync_on > 0.5) ? wind_off : (wind_vel * t));
 	vec2 cp = vec2(p_adv.x * 0.829 + p_adv.y * 0.559, -p_adv.x * 0.559 + p_adv.y * 0.829) * sc;
 	vec2 p1 = cp * vec2(2.75, 1.48) + vec2(1.18, -0.74);
 	vec2 p2 = vec2(cp.x * 0.60 - cp.y * 0.80, cp.x * 0.80 + cp.y * 0.60) * vec2(5.40, 3.25) + vec2(-2.40, 3.85);
 	float fbm = sc_n2(p1) * 0.68 + sc_n2(p2) * 0.32;
-	return smoothstep(0.37, 0.61, fbm);
+	float lo = clamp(0.37 + (1.0 - cov_sc) * 0.14, 0.16, 0.62);
+	float hi = clamp(lo + 0.24, lo + 0.08, 0.92);
+	return smoothstep(lo, hi, fbm);
 }
 
 vec2 sc_unpack_nrm(vec2 rg) {
@@ -1411,7 +1421,7 @@ void fragment() {
 	float cloud_vis = 0.0;
 	if (cloud_shadow_strength > 0.005) {
 		float c_haze = 1.0 - smoothstep(haze_start * 0.85, max(haze_start + 120.0, haze_end * 0.92), cam_d);
-		float c_sh = sc_cloud_shadow(v_world.xz, cloud_shadow_scale, cloud_wind_vel, TIME) * c_haze;
+		float c_sh = sc_cloud_shadow(v_world.xz, cloud_shadow_scale, cloud_wind_vel, TIME, cloud_wind_offset, cloud_wind_sync_active, cloud_cover_scale) * c_haze;
 		cloud_vis = clamp(c_sh * cloud_shadow_strength, 0.0, 1.0);
 		float c_dark = mix(1.0, 0.48, clamp(cloud_vis * 1.92, 0.0, 0.96));
 		float t_peak = max(0.08, max(cloud_shadow_tint.r, max(cloud_shadow_tint.g, cloud_shadow_tint.b)));
@@ -1849,6 +1859,19 @@ func get_snap_step() -> float:
 
 func get_current_anchor_xz() -> Vector2:
 	return Vector2(_last_anchor_x, _last_anchor_z)
+
+
+func set_cloud_wind_sync(wind_offset: Vector2, cover_scale: float = 1.0) -> void:
+	var cov: float = clampf(cover_scale, 0.25, 2.0)
+	if _material != null:
+		_material.set_shader_parameter("cloud_wind_offset", wind_offset)
+		_material.set_shader_parameter("cloud_wind_sync_active", 1.0)
+		_material.set_shader_parameter("cloud_cover_scale", cov)
+	for sm in _scatter_materials:
+		if sm != null:
+			sm.set_shader_parameter("cloud_wind_offset", wind_offset)
+			sm.set_shader_parameter("cloud_wind_sync_active", 1.0)
+			sm.set_shader_parameter("cloud_cover_scale", cov)
 
 
 func _clear_rings() -> void:

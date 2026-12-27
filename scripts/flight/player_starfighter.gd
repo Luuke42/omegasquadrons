@@ -2,6 +2,7 @@ class_name PlayerStarfighter
 extends Node3D
 
 const WingShearFX := preload("res://scripts/vfx/wing_shear_fx.gd")
+const MachEnginePlume := preload("res://scripts/vfx/mach_engine_plume.gd")
 
 # Superior-feel 6DOF starfighter controller surpassing both order42 & Battlefront II (2017):
 # - Fluid mouse virtual-stick steering (nonlinear precision curve) + keyboard + full gamepad
@@ -120,6 +121,7 @@ var paused: bool = false
 var suppress_cam_update: bool = false
 var headlights_enabled: bool = false
 var _eng_light: OmniLight3D = null
+var _mach_plume: Node3D = null
 var _headlight_spot: SpotLight3D = null
 var _headlight_fill: SpotLight3D = null
 var _headlight_cones: Array[MeshInstance3D] = []
@@ -527,6 +529,7 @@ func setup(p_ship_id: String, p_faction: String, p_vfx: SpaceVFX) -> void:
 	_eng_light.light_volumetric_fog_energy = 0.0
 	_eng_light.position = Vector3(0.0, 0.0, float(spec.get("eng_z", 0.35)) * _extent + _extent * 0.16)
 	add_child(_eng_light)
+	_attach_mach_plumes(spec)
 
 	# Lightweight Battlefront II speed-dust streaks wrapping around the player
 	_build_speed_dust()
@@ -1404,6 +1407,10 @@ func _update_universal_boost(delta: float, held: bool, steer_mag: float) -> void
 			if not _vulture_walking:
 				FlightAudio.play_sfx("afterburner", -10.5)
 				_emit_drift_thruster_flare(true)
+				if _vfx != null and not _cloak_active and is_inside_tree() and _vfx.has_method("spawn_shockwave_ring"):
+					var d_fwd: Vector3 = -global_transform.basis.z
+					var d_pos: Vector3 = global_position - d_fwd * (_extent * 0.48)
+					_vfx.call("spawn_shockwave_ring", d_pos, d_fwd, clampf(_extent * 1.35, 11.0, 26.0), Color(0.46, 0.92, 1.0), 0.42, 0.22)
 		return
 
 	if boost_active:
@@ -1462,6 +1469,10 @@ func _update_universal_boost(delta: float, held: bool, steer_mag: float) -> void
 			add_camera_shake(0.26)
 			punch_fov(6.0)
 			FlightAudio.play_sfx("afterburner", -8.0)
+			if _vfx != null and not _cloak_active and is_inside_tree() and _vfx.has_method("spawn_shockwave_ring"):
+				var b_fwd: Vector3 = -global_transform.basis.z
+				var b_pos: Vector3 = global_position - b_fwd * (_extent * 0.46)
+				_vfx.call("spawn_shockwave_ring", b_pos, b_fwd, clampf(_extent * 1.15, 9.5, 22.0), Color(0.58, 0.90, 1.0), 0.38, 0.20)
 			trigger_astromech_alert()
 			if _buzz_droids.size() > 0 or _buzz_missile_active:
 				shake_off_buzz_droids("boost")
@@ -1490,33 +1501,49 @@ func clear_touch_inputs() -> void:
 func add_touch_orbit(d: Vector2) -> void:
 	_touch_orbit_delta += d
 
+func _attach_mach_plumes(spec: Dictionary) -> void:
+	if _mach_plume != null and is_instance_valid(_mach_plume):
+		if _mach_plume.get_parent() != null:
+			_mach_plume.get_parent().remove_child(_mach_plume)
+		_mach_plume.queue_free()
+	_mach_plume = null
+	if _model == null or not is_instance_valid(_model):
+		return
+	var plume_node: Node3D = MachEnginePlume.new()
+	plume_node.name = "MachEnginePlume"
+	_model.add_child(plume_node)
+	plume_node.call("setup_from_ship_model", _model, spec, _extent, SquadronState.is_mobile_mode())
+	plume_node.call("set_visual_layers", _ext_layer())
+	_mach_plume = plume_node
+
 func _build_headlights() -> void:
 	if _headlight_spot != null and is_instance_valid(_headlight_spot):
 		return
 	headlights_enabled = false
 	_headlight_spot = SpotLight3D.new()
 	_headlight_spot.name = "HeadlightSpot"
-	_headlight_spot.position = Vector3(0.0, -_extent * 0.02, -_extent * 0.58)
-	_headlight_spot.spot_range = 780.0
+	_headlight_spot.position = Vector3(0.0, -_extent * 0.02, -_extent * 0.74)
+	_headlight_spot.spot_range = 320.0
 	_headlight_spot.spot_angle = 32.0
 	_headlight_spot.spot_attenuation = 0.50
-	_headlight_spot.light_energy = 95.0
+	_headlight_spot.light_energy = 75.0
 	_headlight_spot.light_color = Color(0.92, 0.97, 1.0)
 	_headlight_spot.shadow_enabled = (not VRManager.is_vr_or_preview()) and (not SquadronState.is_mobile_mode())
-	_headlight_spot.shadow_bias = 0.14
-	_headlight_spot.shadow_normal_bias = 1.6
-	_headlight_spot.shadow_blur = 1.2
+	_headlight_spot.shadow_reverse_cull_face = true
+	_headlight_spot.shadow_bias = 0.24
+	_headlight_spot.shadow_normal_bias = 2.6
+	_headlight_spot.shadow_blur = 2.4
 	_headlight_spot.light_volumetric_fog_energy = 3.2
 	_headlight_spot.visible = false
 	add_child(_headlight_spot)
 
 	_headlight_fill = SpotLight3D.new()
 	_headlight_fill.name = "HeadlightFill"
-	_headlight_fill.position = Vector3(0.0, 0.0, -_extent * 0.56)
-	_headlight_fill.spot_range = 240.0
-	_headlight_fill.spot_angle = 48.0
-	_headlight_fill.spot_attenuation = 0.65
-	_headlight_fill.light_energy = 18.0
+	_headlight_fill.position = Vector3(0.0, 0.0, -_extent * 0.64)
+	_headlight_fill.spot_range = 760.0
+	_headlight_fill.spot_angle = 38.0
+	_headlight_fill.spot_attenuation = 0.58
+	_headlight_fill.light_energy = 38.0
 	_headlight_fill.light_color = Color(0.90, 0.96, 1.0)
 	_headlight_fill.shadow_enabled = false
 	_headlight_fill.light_volumetric_fog_energy = 1.8
@@ -3304,6 +3331,8 @@ func _start_cloak(dur: float) -> void:
 	_cloak_pulse_cd = 0.0
 	if _eng_light != null and is_instance_valid(_eng_light):
 		_eng_light.visible = false
+	if _mach_plume != null and is_instance_valid(_mach_plume):
+		_mach_plume.visible = false
 	if _wing_trails != null and is_instance_valid(_wing_trails):
 		_wing_trails.clear_trails()
 	_break_enemy_locks_and_homing()
@@ -3322,6 +3351,8 @@ func _end_cloak(show_notice: bool = false, broken_by_fire: bool = false) -> void
 	_cloak_saved_mats.clear()
 	if _eng_light != null and is_instance_valid(_eng_light):
 		_eng_light.visible = true
+	if _mach_plume != null and is_instance_valid(_mach_plume):
+		_mach_plume.visible = alive and (not _vulture_walking)
 	_refresh_effective_cloud_cover()
 	if was_active and show_notice:
 		FlightAudio.play_sfx("sfoils", -10.5)
@@ -5352,6 +5383,11 @@ func respawn_as_ship(new_ship_id: String) -> void:
 				_eng_light.get_parent().remove_child(_eng_light)
 			_eng_light.queue_free()
 		_eng_light = null
+		if _mach_plume != null and is_instance_valid(_mach_plume):
+			if _mach_plume.get_parent() != null:
+				_mach_plume.get_parent().remove_child(_mach_plume)
+			_mach_plume.queue_free()
+		_mach_plume = null
 
 		_wing_pivots.clear()
 		_vulture_anim = null
@@ -5404,6 +5440,7 @@ func respawn_as_ship(new_ship_id: String) -> void:
 		_eng_light.light_volumetric_fog_energy = 0.0
 		_eng_light.position = Vector3(0.0, 0.0, float(spec.get("eng_z", 0.35)) * _extent + _extent * 0.16)
 		add_child(_eng_light)
+		_attach_mach_plumes(spec)
 
 		_build_headlights()
 		if prev_lights:
@@ -6457,6 +6494,17 @@ func _process(raw_delta: float) -> void:
 		elif _eng_light != null and is_instance_valid(_eng_light) and not _cloak_active:
 			_eng_light.light_color = _eng_base_col
 			_eng_light.light_energy = 0.85 if boost_t > 0.0 else 0.45
+
+		if _mach_plume != null and is_instance_valid(_mach_plume):
+			var show_plume: bool = alive and (not _cloak_active) and (not _vulture_walking)
+			_mach_plume.visible = show_plume
+			if show_plume:
+				var boost_u: float = 1.0 if (boost_active or boost_t > 0.05) else clampf(boost_t * 4.0, 0.0, 1.0)
+				var drift_u: float = clampf((0.85 if drift_active else 0.0) + clampf(_drift_flare_t / 0.44, 0.0, 1.0), 0.0, 1.0)
+				var is_ion_st: bool = _ion_stun_t > 0.05
+				var eng_over: bool = (power_mode == POWER_ENGINES)
+				var eff_thr: float = clampf(throttle, 0.12, 1.0)
+				_mach_plume.call("update_plume", delta, eff_thr, boost_u, drift_u, is_ion_st, eng_over)
 
 		if enable_engine_audio:
 			if _wing_ripped:

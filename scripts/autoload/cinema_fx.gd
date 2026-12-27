@@ -4801,6 +4801,85 @@ func get_pc_gfx_spec() -> Dictionary:
 func _is_space_vol_landmark(theater: String) -> bool:
 	return theater.begins_with("hangar") or theater in ["fondor", "death_star", "lucrehulk_dock", "sinta_glacier", "naboo"]
 
+# Pillar 2: Per-theater Frostbite GTAO/SSAO + Multi-Bounce Colored SSIL calibration
+func _get_theater_gi_profile(theater_id: String, is_space_theater: bool) -> Dictionary:
+	var tid: String = theater_id.strip_edges().to_lower()
+	match tid:
+		"death_star":
+			return {"ssao_r": 2.6, "ssao_i": 2.35, "ssao_p": 1.45, "ssao_d": 0.78, "ssao_h": 0.035, "ssao_sh": 0.96, "ssil_r": 7.5, "ssil_i": 0.24, "bounce_col": Color(0.28, 0.36, 0.48), "bounce_e": 0.24}
+		"fondor", "lucrehulk_dock":
+			return {"ssao_r": 2.8, "ssao_i": 2.30, "ssao_p": 1.38, "ssao_d": 0.74, "ssao_h": 0.04, "ssao_sh": 0.95, "ssil_r": 8.5, "ssil_i": 0.72, "bounce_col": Color(0.32, 0.62, 0.94), "bounce_e": 0.36}
+		"sinta_glacier":
+			return {"ssao_r": 2.5, "ssao_i": 2.10, "ssao_p": 1.32, "ssao_d": 0.72, "ssao_h": 0.04, "ssao_sh": 0.94, "ssil_r": 9.0, "ssil_i": 0.88, "bounce_col": Color(0.24, 0.78, 0.98), "bounce_e": 0.44}
+		"coruscant", "endor_executor", "supremacy_dqar", "atollon", "vong_coruscant":
+			return {"ssao_r": 2.4, "ssao_i": 2.15, "ssao_p": 1.35, "ssao_d": 0.72, "ssao_h": 0.04, "ssao_sh": 0.95, "ssil_r": 8.0, "ssil_i": 0.62, "bounce_col": Color(0.74, 0.62, 0.46) if tid == "coruscant" else Color(0.34, 0.54, 0.82), "bounce_e": 0.30}
+		"bespin_sunset", "bespin_day":
+			return {"ssao_r": 2.2, "ssao_i": 1.95, "ssao_p": 1.28, "ssao_d": 0.68, "ssao_h": 0.045, "ssao_sh": 0.94, "ssil_r": 9.2, "ssil_i": 1.15, "bounce_col": Color(1.0, 0.56, 0.28) if tid == "bespin_sunset" else Color(0.96, 0.88, 0.72), "bounce_e": 0.54}
+		"geonosis", "tatooine", "jakku":
+			return {"ssao_r": 2.4, "ssao_i": 2.10, "ssao_p": 1.35, "ssao_d": 0.70, "ssao_h": 0.045, "ssao_sh": 0.95, "ssil_r": 8.8, "ssil_i": 1.12, "bounce_col": Color(0.96, 0.62, 0.34) if tid == "geonosis" else Color(0.95, 0.80, 0.56), "bounce_e": 0.48}
+		"scarif", "narkina_5", "mon_cala", "kamino":
+			return {"ssao_r": 2.3, "ssao_i": 2.05, "ssao_p": 1.32, "ssao_d": 0.70, "ssao_h": 0.045, "ssao_sh": 0.95, "ssil_r": 8.6, "ssil_i": 1.05, "bounce_col": Color(0.24, 0.82, 0.88) if tid == "scarif" else (Color(0.38, 0.66, 0.94) if tid == "narkina_5" else Color(0.32, 0.52, 0.76)), "bounce_e": 0.46}
+		"hoth", "starkiller_base":
+			return {"ssao_r": 2.3, "ssao_i": 2.00, "ssao_p": 1.30, "ssao_d": 0.70, "ssao_h": 0.045, "ssao_sh": 0.95, "ssil_r": 8.8, "ssil_i": 1.18, "bounce_col": Color(0.72, 0.86, 1.0), "bounce_e": 0.52}
+		"mustafar":
+			return {"ssao_r": 2.5, "ssao_i": 2.25, "ssao_p": 1.40, "ssao_d": 0.74, "ssao_h": 0.04, "ssao_sh": 0.95, "ssil_r": 8.6, "ssil_i": 1.10, "bounce_col": Color(1.0, 0.36, 0.10), "bounce_e": 0.56}
+		_:
+			if tid.begins_with("hangar"):
+				return {"ssao_r": 2.1, "ssao_i": 2.20, "ssao_p": 1.35, "ssao_d": 0.75, "ssao_h": 0.04, "ssao_sh": 0.96, "ssil_r": 8.2, "ssil_i": 1.08, "bounce_col": Color(0.46, 0.72, 0.96), "bounce_e": 0.38}
+			return {"ssao_r": 2.3, "ssao_i": 2.10, "ssao_p": 1.34, "ssao_d": 0.70, "ssao_h": 0.04, "ssao_sh": 0.95, "ssil_r": 8.0, "ssil_i": 0.62 if is_space_theater else 1.00, "bounce_col": Color(0.36, 0.56, 0.84), "bounce_e": 0.34}
+
+func _apply_theater_gi_to_env(env: Environment, theater_id: String, is_space_theater: bool, spec: Dictionary, high_tier: bool) -> void:
+	if env == null:
+		return
+	var is_vr: bool = VRManager.is_vr_or_preview()
+	var is_ultra: bool = (SquadronState.pc_gfx_quality == "ultra") and (not is_vr)
+	var gp: Dictionary = _get_theater_gi_profile(theater_id, is_space_theater)
+	env.ssao_enabled = (not is_vr) and bool(spec.get("ssao", true))
+	if env.ssao_enabled:
+		if high_tier:
+			env.ssao_radius = float(gp.get("ssao_r", 2.3))
+			env.ssao_intensity = float(gp.get("ssao_i", 2.15))
+			env.ssao_power = float(gp.get("ssao_p", 1.35))
+			env.ssao_detail = float(gp.get("ssao_d", 0.72)) if is_ultra else minf(0.62, float(gp.get("ssao_d", 0.70)))
+			env.ssao_horizon = float(gp.get("ssao_h", 0.04))
+			env.ssao_sharpness = float(gp.get("ssao_sh", 0.95))
+		else:
+			env.ssao_radius = 1.6
+			env.ssao_intensity = 1.50
+			env.ssao_power = 1.25
+			env.ssao_detail = 0.42
+			env.ssao_horizon = 0.06
+			env.ssao_sharpness = 0.92
+	env.ssil_enabled = (not is_vr) and bool(spec.get("ssil", true))
+	if env.ssil_enabled:
+		var base_r: float = float(gp.get("ssil_r", 8.2))
+		env.ssil_radius = base_r if is_ultra else minf(6.5, base_r * 0.80)
+		env.ssil_intensity = float(gp.get("ssil_i", 0.95)) * (1.0 if is_ultra else 0.82)
+		env.ssil_sharpness = 0.94
+		env.ssil_normal_rejection = 0.92
+
+func apply_theater_bounce_lights(env_parent: Node3D, theater_id: String, quality_mode: String = "ultra") -> DirectionalLight3D:
+	if env_parent == null or not is_instance_valid(env_parent) or is_mobile_gfx() or VRManager.is_vr_or_preview():
+		return null
+	if quality_mode == "balanced":
+		return null
+	var existing: Node = env_parent.get_node_or_null("TheaterPlanetaryBounceLight")
+	var bl: DirectionalLight3D = existing as DirectionalLight3D
+	if bl == null:
+		bl = DirectionalLight3D.new()
+		bl.name = "TheaterPlanetaryBounceLight"
+		bl.shadow_enabled = false
+		bl.light_volumetric_fog_energy = 0.0
+		env_parent.add_child(bl)
+	var p: Dictionary = get_theater_profile(theater_id)
+	var is_space: bool = bool(p.get("orbital_start", true)) and (not theater_id.begins_with("hangar"))
+	var gp: Dictionary = _get_theater_gi_profile(theater_id, is_space)
+	bl.light_color = gp.get("bounce_col", Color(0.36, 0.56, 0.84)) as Color
+	bl.light_energy = float(gp.get("bounce_e", 0.36)) * (1.0 if quality_mode == "ultra" else 0.78)
+	# Upward planetary albedo bounce illuminating ship undersides & capital bellies
+	bl.rotation_degrees = Vector3(68.0, 142.0, 0.0)
+	return bl
+
 func _compute_space_haze_color(p: Dictionary) -> Color:
 	var neb_a: Color = p.get("nebula_a", Color(0.03, 0.06, 0.14)) as Color
 	var neb_b: Color = p.get("nebula_b", Color(0.08, 0.06, 0.14)) as Color
@@ -4830,21 +4909,7 @@ func apply_pc_graphics(world_env: WorldEnvironment, key_sun: DirectionalLight3D,
 		var p: Dictionary = get_theater_profile(_active_theater) if not _active_theater.is_empty() else {}
 		var orb_start: bool = bool(p.get("orbital_start", true))
 		var is_space_theater: bool = orb_start and (not _active_theater.begins_with("hangar"))
-		env.ssao_enabled = bool(spec.get("ssao", true))
-		if high_tier:
-			env.ssao_radius = 2.2
-			env.ssao_intensity = 2.15
-			env.ssao_detail = 0.65
-			env.ssao_horizon = 0.04
-		else:
-			env.ssao_radius = 1.6
-			env.ssao_intensity = 1.50
-			env.ssao_detail = 0.40
-			env.ssao_horizon = 0.06
-		env.ssil_enabled = bool(spec.get("ssil", true))
-		if env.ssil_enabled:
-			env.ssil_radius = 6.5
-			env.ssil_intensity = 0.24 if _active_theater == "death_star" else (0.55 if is_space_theater else 0.95)
+		_apply_theater_gi_to_env(env, _active_theater, is_space_theater, spec, high_tier)
 		env.ssr_enabled = bool(spec.get("ssr", true))
 		env.ssr_max_steps = int(spec.get("ssr_steps", 48))
 		var want_vf: bool = bool(spec.get("vol_fog", true))
@@ -4940,9 +5005,10 @@ func attach_bf2_interior_lighting(parent: Node3D, local_center: Vector3, box_siz
 		sp.spot_angle_attenuation = float(gr.get("angle_attenuation", 1.20))
 		sp.shadow_enabled = allow_spot_sh and bool(gr.get("shadows", true))
 		if sp.shadow_enabled:
-			sp.shadow_bias = 0.04
-			sp.shadow_normal_bias = 0.85
-			sp.shadow_blur = 0.85
+			sp.shadow_reverse_cull_face = true
+			sp.shadow_bias = 0.08
+			sp.shadow_normal_bias = 1.8
+			sp.shadow_blur = 1.8
 		root.add_child(sp)
 
 	# 4. Optional warm/cool interior accent OmniLight3Ds (e.g. copper reactor coils)
@@ -5059,20 +5125,11 @@ func apply_theater(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fil
 	if not is_mob and not is_vr:
 		RenderingServer.directional_shadow_atlas_set_size(int(pc_spec["shadow_size"]), true)
 
-	env.ssao_enabled = (not is_mob) and bool(pc_spec.get("ssao", true))
-	if pc_high_tier:
-		env.ssao_radius = 2.2
-		env.ssao_intensity = 2.15
-		env.ssao_detail = 0.65
-		env.ssao_horizon = 0.04
+	if is_mob:
+		env.ssao_enabled = false
+		env.ssil_enabled = false
 	else:
-		env.ssao_radius = 1.6
-		env.ssao_intensity = 1.50
-		env.ssao_detail = 0.40
-		env.ssao_horizon = 0.06
-	env.ssil_enabled = (not is_mob) and bool(pc_spec.get("ssil", true))
-	env.ssil_radius = 6.5
-	env.ssil_intensity = 0.24 if theater == "death_star" else (0.55 if is_space_theater else 0.95)
+		_apply_theater_gi_to_env(env, theater, is_space_theater, pc_spec, pc_high_tier)
 	env.ssr_enabled = (not is_mob) and bool(pc_spec.get("ssr", true))
 	env.ssr_max_steps = int(pc_spec.get("ssr_steps", 48))
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY

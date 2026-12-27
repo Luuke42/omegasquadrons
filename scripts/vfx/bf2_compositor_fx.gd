@@ -1,14 +1,15 @@
 class_name BF2CompositorFX
 extends CompositorEffect
 
-# Battlefront II (2017) / ILM Panavision Vulkan Compute Post-FX for Godot 4.8 Forward+.
+# Battlefront II (2017) / ILM Panavision Anamorphic Film Optics v2 Vulkan Compute Post-FX for Godot 4.8 Forward+.
 # Runs on EFFECT_CALLBACK_TYPE_POST_TRANSPARENT directly on HDR color + depth buffers
 # before AgX tonemapping via native RenderingDevice Vulkan compute shaders:
-#   1. ILM Anamorphic Horizontal Lens Streaks (2-stage half-res bright-extract + exponential sweep)
-#   2. Screen-Space Contact Shadows / Micro-Occlusion (6-step short-range Reverse-Z raymarch)
-#   3. Per-Pixel Radial / Rotational Flight Motion Blur (center crosshair r < 0.22 razor-sharp)
-#   4. Subtle Filmic Monochrome Micro-Grain & Extreme-Corner Chromatic Micro-Fringe
-# Safe no-op on Mobile, Headless, Compatibility renderer, and stereo VR motion-blur skip.
+#   1. Dual-Tint ILM Panavision Anamorphic Horizontal Lens Streaks (cool cyan + warm golden-amber optical coating)
+#   2. True 35mm Kodak Vision3 Film Halation (warm scarlet-amber film-base scatter tightly around HDR peaks > 2.2)
+#   3. Screen-Space Contact Shadows / Micro-Occlusion (8-step blue-noise short-range Reverse-Z raymarch + penumbra)
+#   4. Per-Pixel Radial / Rotational Flight Motion Blur (center crosshair r < 0.22 razor-sharp)
+#   5. Subtle Filmic Monochrome Micro-Grain & Extreme-Corner Chromatic Micro-Fringe
+# Safe no-op on Mobile, Headless, Compatibility renderer, and stereo VR motion-blur/CA skip.
 # Strictly 7-bit ASCII.
 
 const CONTEXT_NAME: StringName = &"BF2CompositorFX"
@@ -89,8 +90,14 @@ vec3 tint_anamorphic(vec3 c, float coat_k) {
 		return vec3(0.0);
 	}
 	vec3 src_hue = c / mx;
-	vec3 optical_coat = vec3(0.55, 0.82, 1.0);
-	return mix(src_hue, optical_coat, coat_k) * mx;
+	// Dual-tint Panavision optical coating: cool ion/laser peaks get electric-cyan coating;
+	// warm explosions, suns & Rebel engines get golden-amber anamorphic coating
+	float warm_t = smoothstep(0.12, 0.58, src_hue.r - src_hue.b);
+	vec3 cool_coat = vec3(0.42, 0.84, 1.0);
+	vec3 warm_coat = vec3(1.0, 0.72, 0.36);
+	vec3 optical_coat = mix(cool_coat, warm_coat, warm_t);
+	float eff_coat = clamp(coat_k, 0.0, 0.78);
+	return mix(src_hue, optical_coat, eff_coat) * mx;
 }
 
 void main() {
@@ -158,7 +165,7 @@ layout(set = 0, binding = 4, std140) uniform ParamsUBO {
 	vec4 sun_and_cs;    // xyz = sun_view_dir, w = contact_shadow_strength
 	vec4 motion_p;      // x = boost_blur, y = ang_vel_x, z = ang_vel_y, w = is_cockpit
 	vec4 fx_p;          // x = anamorphic_strength, y = grain_strength, z = ca_strength, w = time_s
-	vec4 screen_p;      // x = width, y = height, z = is_stereo, w = enable_flags
+	vec4 screen_p;      // x = width, y = height, z = is_stereo, w = halation_strength
 } ubo;
 
 vec3 reconstruct_view_pos(vec2 uv, float raw_d) {
@@ -243,11 +250,11 @@ float compute_contact_shadow(ivec2 px, ivec2 sz, vec2 uv, vec2 inv_sz, float raw
 		return 0.0;
 	}
 
-	// Scale world ray length cleanly so screen-space march covers 1..18 px from cockpit to 420m
+	// Scale world ray length cleanly so screen-space march covers 1..20 px from cockpit to 420m
 	float px_world = (2.0 * lin_z) / max(abs(ubo.proj[0][0]) * ubo.screen_p.x, 1.0);
-	float ray_len = clamp(px_world * 18.0, 0.035, 13.5);
+	float ray_len = clamp(px_world * 20.0, 0.032, 14.5);
 
-	vec3 p_start = view_pos + view_n * (px_world * 1.40) + sun_v * (px_world * 0.85);
+	vec3 p_start = view_pos + view_n * (px_world * 1.35) + sun_v * (px_world * 0.80);
 	// Keep ray strictly in front of near plane even when sun is behind camera
 	if (sun_v.z > 0.001) {
 		float max_z_step = max(0.0, (-p_start.z - max(0.06, -p_start.z * 0.35)) / sun_v.z);
@@ -261,22 +268,23 @@ float compute_contact_shadow(ivec2 px, ivec2 sz, vec2 uv, vec2 inv_sz, float raw
 	vec2 uv_end = project_to_uv(p_end);
 	vec2 screen_delta_px = (uv_end - uv) * ubo.screen_p.xy;
 	float screen_len_px = length(screen_delta_px);
-	float ray_vis = smoothstep(0.9, 2.4, screen_len_px);
+	float ray_vis = smoothstep(0.85, 2.2, screen_len_px);
 	if (ray_vis <= 0.001) {
 		return 0.0;
 	}
-	if (screen_len_px > 18.0) {
-		ray_len *= (18.0 / screen_len_px);
+	if (screen_len_px > 20.0) {
+		ray_len *= (20.0 / screen_len_px);
 		p_end = p_start + sun_v * ray_len;
 	}
 
-	float jitter = ign_hash(vec2(px));
-	float min_bias = max(0.005, px_world * 1.55);
-	float max_thick = clamp(ray_len * 0.52, 0.045, 4.2);
+	// Blue-noise-like dual-prime interleaved gradient hash for zero-banding 8-step contact march
+	float jitter = fract(ign_hash(vec2(px)) + ign_hash(vec2(px) * 0.5 + vec2(11.3, 27.7)) * 0.25);
+	float min_bias = max(0.0045, px_world * 1.48);
+	float max_thick = clamp(ray_len * 0.50, 0.042, 4.4);
 
 	float occ = 0.0;
-	for (int s = 0; s < 6; s++) {
-		float t = (float(s) + 0.30 + jitter * 0.68) / 6.0;
+	for (int s = 0; s < 8; s++) {
+		float t = (float(s) + 0.22 + jitter * 0.72) / 8.0;
 		vec3 rp = mix(p_start, p_end, t);
 		vec2 ruv = project_to_uv(rp);
 		if (ruv.x <= 0.002 || ruv.x >= 0.998 || ruv.y <= 0.002 || ruv.y >= 0.998) {
@@ -290,10 +298,11 @@ float compute_contact_shadow(ivec2 px, ivec2 sz, vec2 uv, vec2 inv_sz, float raw
 		float ray_lin_z = -rp.z;
 		float diff = ray_lin_z - sample_lin_z;
 		if (diff > min_bias && diff < max_thick) {
-			float near_ok = smoothstep(min_bias, min_bias * 2.4, diff);
-			float thick_ok = 1.0 - smoothstep(max_thick * 0.58, max_thick, diff);
-			float step_fade = 1.0 - t * 0.32;
-			occ = max(occ, near_ok * thick_ok * step_fade);
+			float near_ok = smoothstep(min_bias, min_bias * 2.25, diff);
+			float thick_ok = 1.0 - smoothstep(max_thick * 0.56, max_thick, diff);
+			// Smooth distance penumbra attenuation: close hull struts & greebles cast crisp shadows, distant contacts feather softly
+			float penumbra = 1.0 - smoothstep(0.22, 1.0, t) * 0.42;
+			occ = max(occ, near_ok * thick_ok * penumbra);
 			if (occ > 0.96) {
 				break;
 			}
@@ -387,14 +396,41 @@ void main() {
 		}
 	}
 
-	// 4. Additive ILM Anamorphic Horizontal Lens Streaks (HDR pre-tonemap)
+	// 4. Additive Dual-Tint ILM Panavision Anamorphic Horizontal Lens Streaks (HDR pre-tonemap)
 	float ana_str = ubo.fx_p.x;
+	vec3 streak_hdr = vec3(0.0);
+	if (ana_str > 0.001 || ubo.screen_p.w > 0.001) {
+		streak_hdr = max(textureLod(src_streak, uv, 0.0).rgb, vec3(0.0));
+	}
 	if (ana_str > 0.001) {
-		vec3 streak = max(textureLod(src_streak, uv, 0.0).rgb, vec3(0.0));
-		col += streak * ana_str;
+		col += streak_hdr * ana_str;
 	}
 
-	// 5. Ultra-fine shadow-weighted animated monochrome film grain (perceptual ~0.008, zero space snow)
+	// 4B. True 35mm Kodak Vision3 Film Halation tightly around ultra-bright HDR peaks (> 2.2)
+	float hal_str = ubo.screen_p.w;
+	if (hal_str > 0.001) {
+		vec2 hal_r1 = inv_sz * 2.2;
+		vec2 hal_r2 = inv_sz * 4.8;
+		vec3 h0 = max(textureLod(src_color, clamp(uv + vec2( hal_r1.x,  hal_r1.y), vec2(0.001), vec2(0.999)), 0.0).rgb, vec3(0.0));
+		vec3 h1 = max(textureLod(src_color, clamp(uv + vec2(-hal_r1.x,  hal_r1.y), vec2(0.001), vec2(0.999)), 0.0).rgb, vec3(0.0));
+		vec3 h2 = max(textureLod(src_color, clamp(uv + vec2( hal_r2.x, -hal_r2.y), vec2(0.001), vec2(0.999)), 0.0).rgb, vec3(0.0));
+		vec3 h3 = max(textureLod(src_color, clamp(uv + vec2(-hal_r2.x, -hal_r2.y), vec2(0.001), vec2(0.999)), 0.0).rgb, vec3(0.0));
+		float p0 = max(0.0, max(h0.r, max(h0.g, h0.b)) - 2.2);
+		float p1 = max(0.0, max(h1.r, max(h1.g, h1.b)) - 2.2);
+		float p2 = max(0.0, max(h2.r, max(h2.g, h2.b)) - 2.2);
+		float p3 = max(0.0, max(h3.r, max(h3.g, h3.b)) - 2.2);
+		float local_peak = (p0 + p1) * 0.34 + (p2 + p3) * 0.16;
+		float streak_peak = max(0.0, max(streak_hdr.r, max(streak_hdr.g, streak_hdr.b)) - 0.55);
+		float hal_raw = local_peak * 0.72 + streak_peak * 0.28;
+		if (hal_raw > 0.001) {
+			float hal_e = hal_raw / (1.0 + hal_raw * 0.45);
+			float self_peak = max(col.r, max(col.g, col.b));
+			float ring_bias = 1.0 - smoothstep(3.5, 9.0, self_peak) * 0.45;
+			col += vec3(1.0, 0.24, 0.08) * (hal_e * hal_str * ring_bias);
+		}
+	}
+
+	// 5. Ultra-fine shadow-weighted animated monochrome film grain (perceptual ~0.0095, zero space snow)
 	float grain_amp = ubo.fx_p.y;
 	if (grain_amp > 0.0001) {
 		float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
@@ -414,8 +450,9 @@ var anamorphic_threshold: float = 1.85
 var anamorphic_strength: float = 0.28
 var anamorphic_span: float = 1.0
 var anamorphic_coat_strength: float = 0.24
+var halation_strength: float = 0.14
 var contact_shadow_strength: float = 0.42
-var grain_strength: float = 0.008
+var grain_strength: float = 0.0095
 var chromatic_fringe_strength: float = 0.0012
 var vr_mode: bool = false
 var quality_preset: String = "ultra"
@@ -578,23 +615,27 @@ static func apply_to_world_env(
 
 func _apply_quality_profile(q: String, is_vr: bool) -> void:
 	anamorphic_threshold = 1.85
-	anamorphic_coat_strength = 0.24
-	grain_strength = 0.008
+	anamorphic_coat_strength = 0.26
+	grain_strength = 0.0095
 	chromatic_fringe_strength = 0.0 if is_vr else 0.0012
 	match q:
 		"ultra":
 			anamorphic_strength = 0.26 if is_vr else 0.30
 			anamorphic_span = 0.90 if is_vr else 1.05
-			contact_shadow_strength = 0.36 if is_vr else 0.42
+			halation_strength = 0.10 if is_vr else 0.14
+			contact_shadow_strength = 0.36 if is_vr else 0.44
 		"high":
 			anamorphic_strength = 0.24 if is_vr else 0.27
 			anamorphic_span = 0.85 if is_vr else 0.95
+			halation_strength = 0.08 if is_vr else 0.12
 			contact_shadow_strength = 0.32 if is_vr else 0.38
+			grain_strength = 0.009
 		"balanced":
 			anamorphic_strength = 0.22
 			anamorphic_span = 0.80
+			halation_strength = 0.05 if is_vr else 0.08
 			contact_shadow_strength = 0.0 if is_vr else 0.28
-			grain_strength = 0.006
+			grain_strength = 0.0065
 			chromatic_fringe_strength = 0.0
 
 func update_frame_params(
@@ -815,7 +856,8 @@ func _pack_ubo_bytes(
 	ca_str: float,
 	t_sec: float,
 	size: Vector2i,
-	is_stereo: float
+	is_stereo: float,
+	hal_str: float
 ) -> PackedByteArray:
 	var f: PackedFloat32Array = PackedFloat32Array()
 	f.resize(48)
@@ -835,8 +877,8 @@ func _pack_ubo_bytes(
 	f[36] = boost_b; f[37] = ang_v.x; f[38] = ang_v.y; f[39] = is_ck
 	# fx_p
 	f[40] = ana_strength; f[41] = grain_amp; f[42] = ca_str; f[43] = t_sec
-	# screen_p
-	f[44] = float(size.x); f[45] = float(size.y); f[46] = is_stereo; f[47] = 1.0
+	# screen_p (w = halation_strength)
+	f[44] = float(size.x); f[45] = float(size.y); f[46] = is_stereo; f[47] = hal_str
 	return f.to_byte_array()
 
 func _render_callback(p_effect_callback_type: int, p_render_data: RenderData) -> void:
@@ -939,7 +981,8 @@ func _render_callback(p_effect_callback_type: int, p_render_data: RenderData) ->
 			0.0 if is_stereo > 0.5 else chromatic_fringe_strength,
 			t_sec,
 			size,
-			is_stereo
+			is_stereo,
+			halation_strength
 		)
 		rd.buffer_update(ubo_rid, 0, ubo_bytes.size(), ubo_bytes)
 

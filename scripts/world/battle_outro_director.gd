@@ -592,6 +592,8 @@ var _saved_cam_fov: float = 65.0
 var _saved_cam_near: float = 0.1
 var _saved_cam_far: float = 20000.0
 var _saved_cam_xf: Transform3D = Transform3D.IDENTITY
+var _saved_cam_attrs: CameraAttributes = null
+var _outro_cam_attrs: CameraAttributesPractical = null
 
 # Temporary outro scene hierarchy (100% freed on stop_and_cleanup)
 var _outro_root: Node3D = null
@@ -919,6 +921,12 @@ func stop_and_cleanup() -> void:
 			_cam.far = _saved_cam_far
 			if not _saved_cam_top_level:
 				_cam.transform = _saved_cam_xf
+	# Guarantee 100% Bokeh DoF cleanup so outro CameraAttributes never leak into gameplay
+	if _cam != null and is_instance_valid(_cam):
+		if _outro_cam_attrs != null and _cam.attributes == _outro_cam_attrs:
+			_cam.attributes = _saved_cam_attrs
+	_outro_cam_attrs = null
+	_saved_cam_attrs = null
 
 	_active = false
 	_finished = false
@@ -981,6 +989,24 @@ func _cache_battle_refs() -> void:
 		_cam = get_viewport().get_camera_3d()
 
 
+func _should_enable_outro_bokeh() -> bool:
+	if DisplayServer.get_name() == "headless":
+		return false
+	if OS.has_feature("android") or OS.has_feature("ios") or OS.has_feature("mobile"):
+		return false
+	var ss: Node = _get_squadron_state()
+	if ss != null:
+		if ss.has_method("is_mobile_mode") and bool(ss.call("is_mobile_mode")):
+			return false
+		var pc_q: String = str(ss.get("pc_gfx_quality")).strip_edges().to_lower()
+		if pc_q != "" and pc_q != "ultra" and pc_q != "high":
+			return false
+	var vr: Node = get_node_or_null("/root/VRManager")
+	if vr != null and vr.has_method("is_vr_or_preview") and bool(vr.call("is_vr_or_preview")):
+		return false
+	return true
+
+
 func _lock_player_and_hud() -> void:
 	_adjusted_player_atmo = false
 	if _player != null and is_instance_valid(_player):
@@ -997,6 +1023,16 @@ func _lock_player_and_hud() -> void:
 		_saved_cam_near = _cam.near
 		_saved_cam_far = _cam.far
 		_saved_cam_xf = _cam.transform
+		_saved_cam_attrs = _cam.attributes
+		_outro_cam_attrs = null
+		if _should_enable_outro_bokeh():
+			_outro_cam_attrs = CameraAttributesPractical.new()
+			_outro_cam_attrs.dof_blur_near_enabled = false
+			_outro_cam_attrs.dof_blur_far_enabled = true
+			_outro_cam_attrs.dof_blur_far_distance = 160.0
+			_outro_cam_attrs.dof_blur_far_transition = 95.0
+			_outro_cam_attrs.dof_blur_amount = 0.045
+			_cam.attributes = _outro_cam_attrs
 		_cam.top_level = true
 		_cam.near = 0.45
 		_cam.far = 28000.0
@@ -2153,6 +2189,12 @@ func _set_camera_cinematic(cam_pos: Vector3, look_pos: Vector3, fov_deg: float, 
 		base_xf.basis = base_xf.basis.rotated(-base_xf.basis.z, deg_to_rad(_cam_smooth_roll))
 	base_xf.origin = p_eff
 	_cam.global_transform = base_xf
+
+	if _outro_cam_attrs != null:
+		var focal_dist: float = clampf(p_eff.distance_to(l_eff), 18.0, 2400.0)
+		_outro_cam_attrs.dof_blur_far_distance = focal_dist + 42.0
+		_outro_cam_attrs.dof_blur_far_transition = maxf(48.0, focal_dist * 0.48)
+		_outro_cam_attrs.dof_blur_amount = 0.045
 
 	if _realworld_terrain != null and is_instance_valid(_realworld_terrain) and _realworld_terrain.has_method("update_camera_anchor"):
 		_realworld_terrain.call("update_camera_anchor", p_eff)

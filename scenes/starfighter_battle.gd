@@ -6,10 +6,14 @@ extends Node3D
 
 const _BF2CompositorFX := preload("res://scripts/vfx/bf2_compositor_fx.gd")
 const _BF2DecalKit := preload("res://scripts/vfx/bf2_decal_kit.gd")
+const _VolumetricCloudDeck := preload("res://scripts/vfx/volumetric_cloud_deck.gd")
+const _BattlefieldPersistenceFX := preload("res://scripts/vfx/battlefield_persistence_fx.gd")
 
 var _world_env: WorldEnvironment
 var _bf2_comp_fx: CompositorEffect = null
 var _bf2_prev_cam_fwd: Vector3 = Vector3.FORWARD
+var _vol_cloud_deck: Node3D = null
+var _persistence_fx: Node3D = null
 var _key_sun: DirectionalLight3D
 var _fill: DirectionalLight3D
 var _vfx: SpaceVFX
@@ -685,6 +689,7 @@ func _ready() -> void:
 	CinemaFX.apply_pc_graphics(_world_env, _key_sun, get_viewport())
 	CinemaFX.apply_mobile_graphics(_world_env, _key_sun, get_viewport())
 	VRManager.apply_vr_graphics(_world_env, _key_sun, get_viewport())
+	CinemaFX.apply_theater_bounce_lights(self, tid_m, SquadronState.pc_gfx_quality)
 	_bf2_comp_fx = _BF2CompositorFX.apply_to_world_env(_world_env, get_viewport(), SquadronState.pc_gfx_quality, VRManager.is_vr_or_preview(), SquadronState.is_mobile_mode())
 	if SquadronState.has_signal("pc_settings_changed") and not SquadronState.pc_settings_changed.is_connected(_on_pc_settings_changed):
 		SquadronState.pc_settings_changed.connect(_on_pc_settings_changed)
@@ -708,11 +713,23 @@ func _ready() -> void:
 	_lens_fx = COCKPIT_LENS_SCR.new()
 	add_child(_lens_fx)
 	_lens_fx.set_filmic_profile(str(_theater.get("id", "")))
+	if tid_m == "mustafar" and _lens_fx.has_method("set_ambient_heat_shimmer"):
+		_lens_fx.call("set_ambient_heat_shimmer", 0.28, Color(1.0, 0.42, 0.12))
 	var old_vig: Node = get_node_or_null("PanavisionVignetteLayer")
 	if old_vig is CanvasLayer:
 		(old_vig as CanvasLayer).visible = false
+	_persistence_fx = _BattlefieldPersistenceFX.get_or_create(self)
+	if _VolumetricCloudDeck.supports_theater(tid_m):
+		_vol_cloud_deck = _VolumetricCloudDeck.new()
+		_vol_cloud_deck.name = "VolumetricCloudDeck"
+		add_child(_vol_cloud_deck)
+		var vcd_prof: Dictionary = CinemaFX.get_theater_profile(tid_m)
+		var vcd_sun: Vector3 = (vcd_prof.get("sun_dir", Vector3(-0.45, 0.38, -0.80)) as Vector3).normalized()
+		_vol_cloud_deck.call("setup", tid_m, vcd_sun, SquadronState.pc_gfx_quality, SquadronState.is_mobile_mode(), VRManager.is_vr_or_preview(), vcd_prof)
 	_crash_fx = STARSHIP_CRASH_SCR.new()
 	add_child(_crash_fx)
+	if _crash_fx.has_method("set_persistence_fx"):
+		_crash_fx.call("set_persistence_fx", _persistence_fx)
 	_sw_wipe = STAR_WARS_WIPE_SCR.new()
 	add_child(_sw_wipe)
 	_ext_theater = EXTENDED_THEATERS_SCR.new()
@@ -1183,6 +1200,7 @@ func _exit_tree() -> void:
 	if SquadronState.mobile_settings_changed.is_connected(_on_mobile_settings_changed):
 		SquadronState.mobile_settings_changed.disconnect(_on_mobile_settings_changed)
 	_BF2DecalKit.clear_live_decals()
+	_BattlefieldPersistenceFX.clear_all_static()
 	_bf2_comp_fx = null
 	_unwire_multiplayer_signals()
 	CollisionBaker.defer_active = false
@@ -8336,13 +8354,21 @@ func setup_scarif_hyperspace_arrival_preview() -> void:
 	_hyperspace_arrival.call("setup_preview_snapshot", _player, "scarif", "alliance", "gcw")
 
 func _on_explosion_spawned(pos: Vector3, scale_val: float, col: Color) -> void:
+	if _water_lightning != null and is_instance_valid(_water_lightning) and _water_lightning.has_method("register_reflection_flash") and scale_val >= 0.85:
+		var rf_int: float = clampf(scale_val * 0.95, 0.85, 3.2)
+		var rf_rad: float = clampf(115.0 + scale_val * 38.0, 120.0, 340.0)
+		var rf_dur: float = clampf(0.32 + scale_val * 0.14, 0.35, 1.15)
+		_water_lightning.call("register_reflection_flash", pos, col, rf_int, rf_rad, rf_dur)
 	if _lens_fx == null or _player == null or scale_val < 1.35:
 		return
 	var cam := _player.get_active_camera()
-	if cam == null or cam.is_position_behind(pos):
+	if cam == null:
 		return
 	var dist := cam.global_position.distance_to(pos)
-	if dist > 680.0:
+	if dist < 145.0 and scale_val >= 1.5 and _lens_fx.has_method("trigger_combat_soot"):
+		var proximity_k: float = clampf(1.0 - dist / 145.0, 0.15, 1.0)
+		_lens_fx.call("trigger_combat_soot", proximity_k * 0.62, proximity_k * 0.70, col)
+	if cam.is_position_behind(pos) or dist > 680.0:
 		return
 	var sz := get_viewport().get_visible_rect().size
 	if sz.x < 10.0 or sz.y < 10.0:
@@ -8378,6 +8404,7 @@ func _on_narkina_gozanti_tie_dropped(world_pos: Vector3, forward_dir: Vector3) -
 
 func _restart_current_battle() -> void:
 	_outro_pending_black = false
+	_BattlefieldPersistenceFX.clear_all_static()
 	if _outro_director != null and is_instance_valid(_outro_director):
 		_outro_director.call("stop_and_cleanup")
 	if get_tree() != null and get_tree().paused:
@@ -10734,8 +10761,30 @@ func _process(delta: float) -> void:
 		if _kamino_flash != null and is_instance_valid(_kamino_flash):
 			lflash = clampf(_kamino_flash.light_energy / 8.0, 0.0, 1.0)
 		var cloud_d: float = CinemaFX.sample_active_cloud_density(_player.global_position)
+		if _vol_cloud_deck != null and is_instance_valid(_vol_cloud_deck):
+			if lflash > 0.02 and _kamino_flash != null and is_instance_valid(_kamino_flash):
+				_vol_cloud_deck.call("set_lightning_flash", lflash, _kamino_flash.global_position)
+			var vcam: Camera3D = _player.get_active_camera()
+			var vcam_pos: Vector3 = vcam.global_position if (vcam != null and is_instance_valid(vcam)) else _player.global_position
+			var atmo_b_live: float = clampf(float(_player.get("_atmo_blend_live")), 0.0, 1.0)
+			var vcd_d: float = float(_vol_cloud_deck.call("update_deck", delta, vcam_pos, _player.global_position, atmo_b_live))
+			cloud_d = maxf(cloud_d, vcd_d)
+			if _realworld_terrain != null and is_instance_valid(_realworld_terrain) and _realworld_terrain.has_method("set_cloud_wind_sync"):
+				_realworld_terrain.call("set_cloud_wind_sync", _vol_cloud_deck.call("get_wind_offset"), float(_vol_cloud_deck.call("get_cover_scale")))
+		if _water_lightning != null and is_instance_valid(_water_lightning) and _water_lightning.has_method("set_ship_reflection_glint") and _player.alive:
+			var wf_y: float = -175.0 if (tid == "kamino" or tid == "mon_cala") else (-148.0 if tid == "narkina_5" else -171.0)
+			var alt_w: float = _player.global_position.y - wf_y
+			var glint_k: float = clampf(1.0 - maxf(0.0, alt_w) / 170.0, 0.0, 1.0)
+			if glint_k > 0.02:
+				var ec_glint: Color = _player.get("_eng_base_col") as Color
+				var g_int: float = (0.52 + (0.68 if _player.boost_t > 0.0 else 0.0)) * glint_k
+				_water_lightning.call("set_ship_reflection_glint", 0, _player.global_position, ec_glint, g_int, 115.0)
+			else:
+				_water_lightning.call("set_ship_reflection_glint", 0, _player.global_position, Color.BLACK, 0.0, 10.0)
 		_player.set_cloud_cover_density(cloud_d)
 		_lens_fx.set_cloud_immersion(cloud_d, CinemaFX.get_active_cloud_tint(), CinemaFX.get_active_cloud_sun_col())
+		if _lens_fx.has_method("set_ocean_spray"):
+			_lens_fx.call("set_ocean_spray", spray_t)
 		if tid != "geonosis":
 			var weather_grit: float = 0.0
 			if tid == "jakku" or tid == "tatooine":

@@ -6,7 +6,7 @@ extends CanvasLayer
 # - Smooth radial high-speed wind streaks & elliptical canopy condensation mist (no box seams)
 # - Electric silver-white glint on Kamino lightning flashes
 # - Silky exponential horizontal anamorphic lens flares on explosions, thunder & boost
-# Compatible with both Desktop Forward+ and Mobile Vulkan (no hint_screen_texture).
+# Compatible with both Desktop Forward+ and Mobile Vulkan (no screen-copy texture).
 # ZERO trick displays or combo-line overlays. Strictly 7-bit ASCII.
 
 const COCKPIT_RAIN_SHADER := """
@@ -33,6 +33,11 @@ uniform vec3 cloud_sun_col = vec3(1.0, 0.90, 0.66);
 uniform float breakout_flash = 0.0;
 uniform float sandstorm_amount = 0.0;
 uniform vec3 sandstorm_col = vec3(0.96, 0.64, 0.34);
+uniform float spray_amount = 0.0;
+uniform float soot_amount = 0.0;
+uniform float heat_shimmer = 0.0;
+uniform vec3 heat_col = vec3(1.0, 0.56, 0.22);
+uniform float mobile_mode = 0.0;
 
 float h11(float p) {
 	p = fract(p * 0.1031);
@@ -51,6 +56,24 @@ float h21(vec2 p) {
 	p = fract(p * vec2(123.34, 456.21));
 	p += dot(p, p + 45.32);
 	return fract(p.x * p.y);
+}
+
+float vnoise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	vec2 u = f * f * (3.0 - 2.0 * f);
+	float a = h21(i);
+	float b = h21(i + vec2(1.0, 0.0));
+	float c = h21(i + vec2(0.0, 1.0));
+	float d = h21(i + vec2(1.0, 1.0));
+	return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+float fbm2(vec2 p) {
+	float v = 0.62 * vnoise(p);
+	p = mat2(vec2(0.80, 0.60), vec2(-0.60, 0.80)) * p * 2.07 + vec2(4.7, -3.1);
+	v += 0.38 * vnoise(p);
+	return v;
 }
 
 // Evaluate one tiled layer of organic refractive pear/teardrop water beads + soft wake trail.
@@ -178,6 +201,74 @@ float radial_streak_layer(vec2 uv01, float r_phase, float speed_f, vec2 s_g) {
 	return across * along * active * rim_env * clamp(speed_f, 0.0, 1.2);
 }
 
+// Fine aerated saltwater sea-spray micro-droplets bursting upward & radially from lower canopy edge
+// Returns vec4(shade_mask, sheen_mask, spec_sparkle, radial_tail)
+vec4 sea_spray_drop_layer(vec2 uv_a, vec2 uv01, float grid_scale, float time_val, float speed_f, float seed, vec2 f_off, float r_phase, vec2 s_g, float s_roll) {
+	vec2 centered = uv01 - vec2(0.5);
+	float r_e = length(centered * vec2(1.06, 1.24));
+	// Keep center 50% crosshair strictly crystal-clear; bias spray density toward lower canopy & flanks
+	float outer_keep = smoothstep(0.31, 0.56, r_e);
+	if (outer_keep <= 0.001) {
+		return vec4(0.0);
+	}
+	float lower_w = 0.44 + 0.86 * smoothstep(0.26, 0.94, uv01.y);
+
+	vec2 spray_origin = vec2(0.5 - s_g.x * 0.08, 0.74 + s_g.y * 0.06);
+	vec2 burst_vec = uv01 - spray_origin;
+	vec2 burst_dir = normalize(burst_vec + vec2(0.0001));
+	vec2 steer_v = vec2(-s_g.x * 1.15, s_g.y * 0.90);
+	vec2 roll_v = vec2(-centered.y, centered.x) * (s_roll * 0.85);
+	vec2 total_flow = burst_dir * (0.58 + speed_f * 1.15) + steer_v + roll_v;
+	float flow_mag = length(total_flow);
+	vec2 flow_dir = flow_mag > 0.001 ? (total_flow / flow_mag) : vec2(0.0, -1.0);
+
+	vec2 st = uv_a * grid_scale;
+	vec2 rad_shift = burst_dir * (r_phase * (0.28 + r_e * 0.52));
+	vec2 roll_shift = vec2(-centered.y, centered.x) * (s_roll * 0.28);
+	vec2 gv = st - f_off * (0.48 * (grid_scale / 18.5)) - rad_shift - roll_shift;
+	vec2 id = floor(gv);
+	vec2 f = fract(gv) - vec2(0.5);
+
+	vec2 rnd = h22(id + vec2(seed * 19.3, seed * 37.7));
+	if (rnd.x < 0.34) {
+		return vec4(0.0);
+	}
+	float life_t = fract(time_val * (0.22 + rnd.y * 0.34) + rnd.x * 7.9);
+	float life_fade = smoothstep(0.0, 0.14, life_t) * (1.0 - smoothstep(0.70, 1.0, life_t));
+
+	vec2 dp = (rnd - vec2(0.5)) * 0.48;
+	vec2 q = f - dp;
+	vec2 tail_dir = -flow_dir;
+	vec2 side_dir = vec2(-tail_dir.y, tail_dir.x);
+	float along = dot(q, tail_dir);
+	float across = dot(q, side_dir);
+
+	float r_base = mix(0.042, 0.086, rnd.y);
+	float flow_k = clamp(flow_mag * 0.65, 0.0, 1.0);
+	float stretch = mix(1.18, 2.45, flow_k);
+	vec2 pq = vec2(across, along / stretch);
+	float d = length(pq);
+
+	float body = 1.0 - smoothstep(r_base * 0.56, r_base, d);
+	vec2 n_xy = pq / max(r_base, 0.001);
+	float rim_ring = smoothstep(r_base * 0.52, r_base * 0.86, d) * (1.0 - smoothstep(r_base * 0.86, r_base * 1.08, d));
+	float l_dot = dot(normalize(n_xy + vec2(0.0001)), normalize(vec2(-0.55, -0.78)));
+	float dark_m = rim_ring * smoothstep(0.08, 0.86, -l_dot) * 0.46;
+	float bright_m = rim_ring * smoothstep(0.08, 0.88, l_dot) * 0.90;
+
+	vec2 sp_off = pq - vec2(-r_base * 0.24, -r_base * 0.22);
+	float spec = exp(-dot(sp_off, sp_off) / max(0.00005, r_base * r_base * 0.032));
+
+	float t_len = mix(0.14, 0.42, flow_k) * (0.65 + 0.55 * rnd.y);
+	float t_along = smoothstep(0.0, r_base * 0.48, along) * (1.0 - smoothstep(r_base * 0.48, t_len, along));
+	float t_w = r_base * mix(0.28, 0.09, clamp(along / max(0.04, t_len), 0.0, 1.0));
+	float t_x = exp(-(across * across) / max(0.00010, t_w * t_w));
+	float tail = t_along * t_x * (0.45 + 0.55 * flow_k);
+
+	float mask = outer_keep * lower_w * life_fade;
+	return vec4((body * 0.04 + dark_m * 0.42) * mask, (body * 0.06 + bright_m * 0.78) * mask, (spec * 1.35 + bright_m * 0.52) * mask, tail * mask * 0.58);
+}
+
 void fragment() {
 	vec2 uv01 = UV;
 	vec2 uv_a = vec2(uv01.x * aspect, uv01.y);
@@ -290,6 +381,118 @@ void fragment() {
 		accum_a = clamp(accum_a + ga * (1.0 - accum_a), 0.0, 1.0);
 	}
 
+	// 3d. Low-Altitude Ocean Sea-Spray: aerated lower-edge saltwater mist + glittering radial micro-droplets (Pillar 4B)
+	if (spray_amount > 0.01) {
+		float sp_ck = mix(0.42, 1.0, in_cockpit);
+		float sp_rim = smoothstep(0.32, 0.72, r_ell);
+		// Strictly biased toward lower canopy arch & side glass where wave spray whips up (zero upper-sky wash!)
+		float lower_arch = smoothstep(0.40, 0.96, uv01.y);
+		float side_arch = smoothstep(0.28, 0.52, abs(uv01.x - 0.5)) * smoothstep(0.26, 0.72, uv01.y);
+		float mist_zone = clamp(sp_rim * (lower_arch * 0.92 + side_arch * 0.55), 0.0, 1.0);
+
+		vec2 dir_out_s = normalize((uv01 - vec2(0.5, 0.74)) + vec2(0.0001));
+		vec2 mist_uv = uv_a * 5.2 - dir_out_s * (radial_phase * 0.85) - flow_offset * 0.45 + vec2(-steer_g.x * 0.34, steer_g.y * 0.24);
+		float mist_n = fbm2(mist_uv);
+		float mist_fine = vnoise(uv_a * 13.0 - dir_out_s * (radial_phase * 1.45) + vec2(sim_time * 0.55, -sim_time * 0.42));
+		float foam_wisp = smoothstep(0.30, 0.86, mist_n * 0.62 + mist_fine * 0.38);
+		float sp_streak = radial_streak_layer(uv01, radial_phase * 1.38, max(speed_factor, 0.52), steer_g) * clamp(0.32 + 0.85 * lower_arch + 0.35 * side_arch, 0.0, 1.0);
+
+		vec3 mist_rgb = mix(vec3(0.62, 0.86, 0.96), vec3(0.95, 0.99, 1.0), clamp(foam_wisp * 0.68 + lightning_flash * 0.40, 0.0, 1.0));
+		float mist_a = clamp((mist_zone * (0.10 + 0.24 * foam_wisp) + sp_streak * sp_rim * 0.34) * spray_amount * sp_ck, 0.0, mix(0.20, 0.34, in_cockpit));
+		accum_col += mist_rgb * mist_a;
+		accum_a = clamp(accum_a + mist_a * (1.0 - accum_a), 0.0, 1.0);
+
+		// Crisp glittering radial sea-spray micro-droplets bursting upward from lower canopy edge
+		vec4 sd1 = sea_spray_drop_layer(uv_a, uv01, 16.0, sim_time, speed_factor, 4.1, flow_offset, radial_phase, steer_g, steer_roll);
+		vec4 sd2 = mobile_mode > 0.5 ? vec4(0.0) : sea_spray_drop_layer(uv_a, uv01, 25.0, sim_time * 1.15 + 2.7, speed_factor * 1.08, 7.3, flow_offset * 1.10, radial_phase * 1.12, steer_g, steer_roll);
+		float sp_shd = (sd1.x * 1.05 + sd2.x * 0.74) * spray_amount * sp_ck;
+		float sp_shn = (sd1.y * 1.10 + sd2.y * 0.82) * spray_amount * sp_ck;
+		float sp_glt = (sd1.z * 1.35 + sd2.z * 1.02) * spray_amount * sp_ck;
+		float sp_tal = (sd1.w * 1.00 + sd2.w * 0.72) * spray_amount * sp_ck;
+
+		float s_dk_a = clamp(sp_shd * 0.44, 0.0, 0.30);
+		accum_col = accum_col * (1.0 - s_dk_a) + vec3(0.02, 0.06, 0.12) * s_dk_a;
+		accum_a = clamp(accum_a + s_dk_a * (1.0 - accum_a), 0.0, 1.0);
+
+		float s_wt_a = clamp(sp_shn * 0.44 + sp_tal * 0.34, 0.0, 0.44);
+		accum_col += mix(vec3(0.72, 0.90, 0.99), vec3(0.97, 0.99, 1.0), lightning_flash * 0.5) * s_wt_a;
+		accum_a = clamp(accum_a + s_wt_a * (1.0 - accum_a), 0.0, 1.0);
+
+		float s_sp_a = clamp(sp_glt * (0.76 + lightning_flash * 0.30), 0.0, 0.88);
+		accum_col += vec3(0.96, 1.0, 1.0) * s_sp_a;
+		accum_a = clamp(accum_a + s_sp_a * (1.0 - accum_a), 0.0, 1.0);
+	}
+
+	// 3e. Combat Soot / Carbon Scorch Wisps & Warm Glowing Ash Specks (strictly outer perimeter; center 50% clear!)
+	if (soot_amount > 0.008) {
+		float soot_rim = smoothstep(0.42, 0.86, r_ell);
+		if (soot_rim > 0.002) {
+			vec2 c_soot = (uv01 - vec2(0.5)) * vec2(aspect, 1.0);
+			vec2 ash_dir = normalize(c_soot + vec2(0.0001));
+			vec2 drift_s = ash_dir * (radial_phase * 0.28) + flow_offset * 0.24 + vec2(-steer_g.x * 0.20, steer_g.y * 0.14);
+			// Seamless anisotropic multi-octave smoky tendrils (zero atan seam, zero hard folded edges!)
+			vec2 s_rad_uv = vec2(dot(c_soot, ash_dir) * 2.6 - radial_phase * 0.18, dot(c_soot, vec2(-ash_dir.y, ash_dir.x)) * 5.8);
+			float warp_s = fbm2(uv_a * 3.4 - drift_s * 0.85) - 0.5;
+			float smoke_lo = fbm2(uv_a * 4.2 - drift_s + vec2(warp_s * 0.42, -warp_s * 0.36));
+			float smoke_hi = fbm2(uv_a * 9.5 - drift_s * 1.45 + vec2(-warp_s * 0.35, warp_s * 0.28));
+			float wisp_ray = vnoise(s_rad_uv * 0.65 + uv_a * 2.4 - drift_s * 0.9);
+			float raw_wisp = smoke_lo * 0.48 + smoke_hi * 0.32 + wisp_ray * 0.20;
+			float tendrils = pow(smoothstep(0.32, 0.88, raw_wisp), 1.35);
+			float st_a = clamp(tendrils * soot_rim * soot_amount * mix(0.44, 0.72, in_cockpit), 0.0, mix(0.24, 0.38, in_cockpit));
+			vec3 soot_rgb = mix(vec3(0.14, 0.075, 0.038), vec3(0.024, 0.020, 0.018), smoothstep(0.18, 0.80, tendrils));
+			accum_col = accum_col * (1.0 - st_a) + soot_rgb * st_a;
+			accum_a = clamp(accum_a + st_a * (1.0 - accum_a), 0.0, 1.0);
+
+			// Tiny warm glowing ash / ember specks whipping off the outer canopy perimeter
+			vec2 ash_gv = uv_a * 16.5 - ash_dir * (radial_phase * 1.15) - flow_offset * 0.65 + vec2(-steer_g.x * 0.45, steer_g.y * 0.35);
+			vec2 aid = floor(ash_gv);
+			vec2 af = fract(ash_gv) - vec2(0.5);
+			vec2 arnd = h22(aid + vec2(31.7, 53.1));
+			if (arnd.x > 0.70) {
+				vec2 aq = af - (arnd - vec2(0.5)) * 0.46;
+				vec2 a_side = vec2(-ash_dir.y, ash_dir.x);
+				float a_al = dot(aq, ash_dir);
+				float a_ac = dot(aq, a_side);
+				float ember_d = length(vec2(a_ac * 1.65, a_al * 0.50));
+				float ember = (1.0 - smoothstep(0.040, 0.120, ember_d));
+				float ember_core = (1.0 - smoothstep(0.012, 0.046, ember_d));
+				float flicker = 0.62 + 0.38 * sin(sim_time * (8.0 + arnd.y * 10.0) + arnd.x * 24.0);
+				float em_a = clamp((ember * 0.85 + ember_core * 0.55) * flicker * soot_rim * soot_amount * mix(0.60, 0.98, in_cockpit), 0.0, 0.86);
+				vec3 em_col = mix(vec3(1.0, 0.44, 0.08), vec3(1.0, 0.90, 0.46), clamp(arnd.y * 0.6 + ember_core * 0.65, 0.0, 1.0));
+				accum_col += em_col * em_a;
+				accum_a = clamp(accum_a + em_a * (1.0 - accum_a), 0.0, 1.0);
+			}
+		}
+	}
+
+	// 3f. Thermal Heat-Shimmer / Blast Ripples & Iridescent Rim Glint (organic convection waves; center clear!)
+	if (heat_shimmer > 0.008) {
+		float heat_rim = smoothstep(0.42, 0.86, r_ell);
+		if (heat_rim > 0.002) {
+			vec2 h_uv = uv_a * 4.6 + vec2(-steer_g.x * 0.22, sim_time * 1.85);
+			float h_warp = mobile_mode > 0.5 ? vnoise(h_uv) : fbm2(h_uv);
+			float h_break = fbm2(uv_a * 3.1 - vec2(sim_time * 0.45, sim_time * 0.85));
+			// Broken rising refractive convection wave ribbons (zero concentric target rings!)
+			float conv1 = 0.5 + 0.5 * sin(uv_a.y * 26.0 + sim_time * 7.8 + h_warp * 3.6 + uv_a.x * 4.5);
+			float conv2 = 0.5 + 0.5 * sin((uv_a.y * 16.0 - uv_a.x * 7.2) + sim_time * 6.2 - h_warp * 3.1);
+			float wave_patch = smoothstep(0.28, 0.84, h_break);
+			float sharp_ridge = pow(clamp(conv1 * 0.58 + conv2 * 0.42, 0.0, 1.0), 3.6) * wave_patch;
+			float soft_glint = smoothstep(0.42, 0.88, h_warp * 0.65 + conv1 * 0.35) * wave_patch * 0.32;
+
+			// Warm thermal amber-copper glass glint with delicate thin-film iridescence on peaks
+			float irid_ph = conv1 * 2.2 + h_warp * 2.4;
+			vec3 irid_tint = vec3(
+				0.96 + 0.04 * sin(irid_ph),
+				0.66 + 0.22 * sin(irid_ph + 1.4),
+				0.34 + 0.24 * sin(irid_ph + 3.0)
+			);
+			vec3 therm_rgb = mix(heat_col, mix(vec3(1.0, 0.86, 0.56), irid_tint, 0.45), clamp(sharp_ridge * 0.75, 0.0, 0.82));
+			float h_a = clamp((sharp_ridge * 0.30 + soft_glint * 0.22) * heat_rim * heat_shimmer * mix(0.55, 0.92, in_cockpit), 0.0, mix(0.18, 0.30, in_cockpit));
+			accum_col += therm_rgb * h_a;
+			accum_a = clamp(accum_a + h_a * (1.0 - accum_a), 0.0, 1.0);
+		}
+	}
+
 	// 4. Silky Panavision horizontal sapphire anamorphic lens flare + explosion pulse
 	if (flare_intensity > 0.002) {
 		vec2 fp = (uv01 - flare_pos) * vec2(aspect, 1.0);
@@ -319,7 +522,7 @@ render_mode blend_mix;
 // - Smooth elliptical anamorphic lens vignette with per-theater shadow tint
 // - Native-pixel 24fps 35mm cinema film grain (fine organic silver-halide texture)
 // - Subtle sunlit atmospheric edge halation on dusty/icy worlds
-// Strictly zero hint_screen_texture for 100% Desktop Forward+ & Android Mali-G52 safety!
+// Strictly zero screen-copy texture for 100% Desktop Forward+ & Android Mali-G52 safety!
 uniform float sim_time = 0.0;
 uniform float vignette_strength = 0.28;
 uniform float grain_strength = 0.042;
@@ -409,6 +612,16 @@ var _was_in_dense_cloud: bool = false
 var _sandstorm_blend: float = 0.0
 var _sandstorm_raw: float = 0.0
 var _sandstorm_col: Color = Color(0.96, 0.64, 0.34)
+var _spray_blend: float = 0.0
+var _ocean_spray_raw: float = 0.0
+var _soot_amount: float = 0.0
+var _heat_burst: float = 0.0
+var _heat_burst_col: Color = Color(1.0, 0.56, 0.22)
+var _ambient_heat_raw: float = 0.0
+var _ambient_heat_blend: float = 0.0
+var _ambient_heat_col: Color = Color(1.0, 0.48, 0.16)
+var _last_weather_tick_frame: int = -1
+var _weather_dirty: bool = false
 
 func _ready() -> void:
 	layer = 16
@@ -555,6 +768,97 @@ func set_sandstorm_intensity(intensity: float, tint: Color = Color(0.96, 0.64, 0
 	if _sandstorm_raw > _sandstorm_blend and _sim_time < 0.15:
 		_sandstorm_blend = _sandstorm_raw
 
+func set_ocean_spray(amount: float) -> void:
+	_ocean_spray_raw = clampf(amount, 0.0, 1.0)
+	if _ocean_spray_raw > _spray_blend and _sim_time < 0.15:
+		_spray_blend = _ocean_spray_raw
+	_weather_dirty = true
+
+func trigger_combat_soot(amount: float = 0.65, heat_burst: float = 0.55, heat_tint: Color = Color(1.0, 0.56, 0.22)) -> void:
+	var a_clamped: float = clampf(amount, 0.0, 1.0)
+	var h_clamped: float = clampf(heat_burst, 0.0, 1.0)
+	_soot_amount = clampf(maxf(_soot_amount, a_clamped) + minf(_soot_amount, a_clamped) * 0.28, 0.0, 1.0)
+	if h_clamped > 0.005:
+		_heat_burst = clampf(maxf(_heat_burst, h_clamped), 0.0, 1.0)
+		_heat_burst_col = heat_tint
+	_weather_dirty = true
+	if _mat != null:
+		_push_uniforms()
+
+func set_ambient_heat_shimmer(amount: float, tint: Color = Color(1.0, 0.48, 0.16)) -> void:
+	_ambient_heat_raw = clampf(amount, 0.0, 1.0)
+	_ambient_heat_col = tint
+	if _ambient_heat_raw > _ambient_heat_blend and _sim_time < 0.15:
+		_ambient_heat_blend = _ambient_heat_raw
+	_weather_dirty = true
+
+func trigger_canopy_weather_preview(cockpit_mode: bool = true, spray: float = 0.88, soot: float = 0.65, heat: float = 0.68, heat_tint: Color = Color(1.0, 0.56, 0.22), steer_yaw: float = 0.38, steer_pitch: float = -0.16, steer_roll: float = 0.20) -> void:
+	_preview_locked = true
+	_in_cockpit = cockpit_mode
+	_rain_blend = clampf(spray * 0.22, 0.0, 0.30)
+	_spray_blend = clampf(spray, 0.0, 1.0)
+	_ocean_spray_raw = _spray_blend
+	_soot_amount = clampf(soot, 0.0, 1.0)
+	_heat_burst = clampf(heat, 0.0, 1.0)
+	_heat_burst_col = heat_tint
+	_ambient_heat_blend = 0.0
+	_ambient_heat_raw = 0.0
+	_boost_blend = 0.12
+	_speed = 165.0
+	_lightning_flash = 0.18
+	_steer_vel = Vector2(clampf(steer_yaw, -1.0, 1.0), clampf(steer_pitch, -1.0, 1.0))
+	_steer_roll_s = clampf(steer_roll, -1.0, 1.0)
+	_flow_offset = Vector2(-_steer_vel.x * 1.1, _steer_vel.y * 0.8 + 0.25)
+	_radial_phase = 2.15
+	_sim_time = 2.85
+	if _rect != null:
+		_rect.visible = true
+	_push_uniforms()
+
+func get_canopy_weather_state() -> Dictionary:
+	return {
+		"spray_amount": _spray_blend,
+		"soot_amount": _soot_amount,
+		"heat_shimmer": clampf(maxf(_ambient_heat_blend, _heat_burst), 0.0, 1.0),
+		"heat_burst": _heat_burst,
+		"ambient_heat": _ambient_heat_blend,
+	}
+
+func _process(delta: float) -> void:
+	if _preview_locked:
+		return
+	var cur_f: int = Engine.get_process_frames()
+	if cur_f == _last_weather_tick_frame:
+		return
+	if _spray_blend <= 0.005 and _ocean_spray_raw <= 0.005 and _soot_amount <= 0.004 and _heat_burst <= 0.004 and _ambient_heat_blend <= 0.004 and _ambient_heat_raw <= 0.004 and not _weather_dirty:
+		return
+	var dt: float = minf(maxf(delta, 0.0), 0.05)
+	_sim_time += dt
+	_tick_canopy_weather(dt, 0.0)
+	_last_weather_tick_frame = cur_f
+	_push_uniforms()
+
+func _tick_canopy_weather(dt: float, spray_target: float) -> void:
+	var sp_tgt: float = clampf(maxf(_ocean_spray_raw, spray_target), 0.0, 1.0)
+	var sp_rate: float = 5.2 if sp_tgt > _spray_blend else 2.4
+	_spray_blend = lerpf(_spray_blend, sp_tgt, 1.0 - exp(-sp_rate * dt))
+	if _spray_blend < 0.003 and sp_tgt <= 0.001:
+		_spray_blend = 0.0
+
+	# Smooth ~4.5s combat soot decay off canopy perimeter
+	if _soot_amount > 0.0:
+		_soot_amount = maxf(0.0, _soot_amount - dt * (0.14 + _soot_amount * 0.20))
+
+	# Smooth ~1.4s blast thermal shimmer decay
+	if _heat_burst > 0.0:
+		_heat_burst = maxf(0.0, _heat_burst - dt * (0.44 + _heat_burst * 0.65))
+
+	var ah_rate: float = 3.8 if _ambient_heat_raw > _ambient_heat_blend else 2.2
+	_ambient_heat_blend = lerpf(_ambient_heat_blend, _ambient_heat_raw, 1.0 - exp(-ah_rate * dt))
+	if _ambient_heat_blend < 0.003 and _ambient_heat_raw <= 0.001:
+		_ambient_heat_blend = 0.0
+	_weather_dirty = false
+
 func _push_filmic_uniforms() -> void:
 	if _filmic_mat == null or _filmic_rect == null:
 		return
@@ -663,8 +967,20 @@ func _push_uniforms() -> void:
 	_mat.set_shader_parameter("breakout_flash", _breakout_flash)
 	_mat.set_shader_parameter("sandstorm_amount", _sandstorm_blend)
 	_mat.set_shader_parameter("sandstorm_col", Vector3(_sandstorm_col.r, _sandstorm_col.g, _sandstorm_col.b))
+	var eff_heat: float = clampf(maxf(_ambient_heat_blend, _heat_burst), 0.0, 1.0)
+	var heat_blend_k: float = clampf(_heat_burst / maxf(_heat_burst + _ambient_heat_blend, 0.001), 0.0, 1.0)
+	var eff_heat_col: Color = _ambient_heat_col.lerp(_heat_burst_col, heat_blend_k)
+	_mat.set_shader_parameter("spray_amount", _spray_blend)
+	_mat.set_shader_parameter("soot_amount", _soot_amount)
+	_mat.set_shader_parameter("heat_shimmer", eff_heat)
+	_mat.set_shader_parameter("heat_col", Vector3(eff_heat_col.r, eff_heat_col.g, eff_heat_col.b))
+	var is_mob_lens: bool = false
+	var st_node: Node = get_node_or_null("/root/SquadronState") if is_inside_tree() else null
+	if st_node != null and st_node.has_method("is_mobile_mode"):
+		is_mob_lens = bool(st_node.call("is_mobile_mode"))
+	_mat.set_shader_parameter("mobile_mode", 1.0 if is_mob_lens else 0.0)
 
-	_rect.visible = (_rain_blend > 0.01) or (_boost_blend > 0.01) or (best_f_inten > 0.004) or (_cloud_density > 0.01) or (_breakout_flash > 0.005) or (_sandstorm_blend > 0.01)
+	_rect.visible = (_rain_blend > 0.01) or (_boost_blend > 0.01) or (best_f_inten > 0.004) or (_cloud_density > 0.01) or (_breakout_flash > 0.005) or (_sandstorm_blend > 0.01) or (_spray_blend > 0.01) or (_soot_amount > 0.008) or (eff_heat > 0.008)
 	_push_filmic_uniforms()
 
 func update_state(delta: float, rain_target: float, spray_target: float, speed_val: float, in_cockpit: bool, lightning_flash: float = 0.0, boosting: bool = false, steer_yaw: float = 0.0, steer_pitch: float = 0.0, steer_roll: float = 0.0) -> void:
@@ -676,9 +992,11 @@ func update_state(delta: float, rain_target: float, spray_target: float, speed_v
 	_speed = speed_val
 	_in_cockpit = in_cockpit
 	_lightning_flash = clampf(lightning_flash, 0.0, 1.0)
-	var tgt: float = clampf(maxf(rain_target, spray_target * 1.15), 0.0, 1.0)
+	var tgt: float = clampf(maxf(rain_target, spray_target * 0.45), 0.0, 1.0)
 	var r_rate: float = 3.6 if tgt > _rain_blend else 2.2
 	_rain_blend = lerpf(_rain_blend, tgt, 1.0 - exp(-r_rate * dt))
+	_tick_canopy_weather(dt, spray_target)
+	_last_weather_tick_frame = Engine.get_process_frames()
 	var b_tgt: float = 1.0 if boosting else 0.0
 	_boost_blend = lerpf(_boost_blend, b_tgt, 1.0 - exp(-6.0 * dt))
 	var c_rate: float = 5.4 if _cloud_density_raw > _cloud_density else 3.2
