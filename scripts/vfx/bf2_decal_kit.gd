@@ -176,21 +176,21 @@ static func _add_local_decal(
 	return dec
 
 static func _dress_fondor(grp: Node3D) -> void:
-	# Coordinates in FondorDrydockRoot local space (1:1 meters):
-	# Hero Pier Arm #0 spans Z = 416..1136; tunnel floor Y = -22, walls |X| = 36,
-	# outer pier walls |X| = 84, dorsal flight deck Y = 44..56, prow bulkhead Z = 1136.
-	# Note: bay_stripe_warning runs horizontally along local X (long) x Z (narrow band).
+	# Coordinates in FondorDrydockRoot local space (2.15x monumental scale = ~4.9 km shipyard):
+	# Base architectural coordinates are scaled by FD_SCALE = 2.15 so every stripe, streak & scorch
+	# stays flush on the 1,505m tunnel floor, walls, prow & dorsal deck.
+	const FD_SCALE: float = 2.15
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 201701
 
-	# 1. Tunnel Interior Deck: worn warning bay stripes across corridor width (X=34m long x Z=7.5m band)
+	# 1. Tunnel Interior Deck: worn warning bay stripes across corridor width
 	var stripe_zs: Array[float] = [475.0, 595.0, 715.0, 835.0, 955.0, 1068.0]
 	for sz in stripe_zs:
 		_add_local_decal(
 			grp, "bay_stripe_warning",
-			Vector3(0.0, -21.5, sz), Vector3.UP,
-			Vector3(34.0, 10.0, 7.6), Vector3.BACK, 0.0,
-			0.86, 0.50, 950.0, Color(0.94, 0.90, 0.84, 0.90)
+			Vector3(0.0, -21.5, sz) * FD_SCALE, Vector3.UP,
+			Vector3(34.0, 10.0, 7.6) * FD_SCALE, Vector3.BACK, 0.0,
+			0.86, 0.50, 950.0 * FD_SCALE, Color(0.94, 0.90, 0.84, 0.90)
 		)
 
 	var tun_oil_specs: Array = [
@@ -204,8 +204,8 @@ static func _dress_fondor(grp: Node3D) -> void:
 	for os in tun_oil_specs:
 		_add_local_decal(
 			grp, "oil_grime_streak",
-			os[0] as Vector3, Vector3.UP, os[1] as Vector3,
-			Vector3.BACK, float(os[2]), 0.88, 0.50, 900.0
+			(os[0] as Vector3) * FD_SCALE, Vector3.UP, (os[1] as Vector3) * FD_SCALE,
+			Vector3.BACK, float(os[2]), 0.88, 0.50, 900.0 * FD_SCALE
 		)
 
 	var tun_scorch_zs: Array[float] = [445.0, 620.0, 795.0, 965.0, 1085.0]
@@ -214,31 +214,31 @@ static func _dress_fondor(grp: Node3D) -> void:
 		var rad: float = rng.randf_range(16.0, 26.0)
 		_add_local_decal(
 			grp, "scorch_blast",
-			Vector3(sx, -21.5, tun_scorch_zs[idx]), Vector3.UP,
-			Vector3(rad, 10.0, rad), Vector3.ZERO, rng.randf_range(0.0, TAU),
-			0.92, 0.50, 950.0
+			Vector3(sx, -21.5, tun_scorch_zs[idx]) * FD_SCALE, Vector3.UP,
+			Vector3(rad, 10.0, rad) * FD_SCALE, Vector3.ZERO, rng.randf_range(0.0, TAU),
+			0.92, 0.50, 950.0 * FD_SCALE
 		)
 
-	# 2. Tunnel Interior Side Walls (|X| = 36): vertical industrial coolant/oil streaks & scorch hits
+	# 2. Tunnel Interior Side Walls (|X| = 36 * FD_SCALE): vertical industrial coolant/oil streaks & scorch hits
 	var wall_zs: Array[float] = [490.0, 610.0, 740.0, 875.0, 1005.0, 1088.0]
 	for wi in range(wall_zs.size()):
 		var wz: float = wall_zs[wi]
 		var side_x: float = 1.0 if (wi % 2 == 0) else -1.0
 		_add_local_decal(
 			grp, "oil_grime_streak",
-			Vector3(side_x * 36.5, 4.0, wz), Vector3(-side_x, 0.0, 0.0),
-			Vector3(16.0, 16.0, 36.0), Vector3.DOWN, 0.0,
-			0.86, 0.42, 900.0
+			Vector3(side_x * 36.5, 4.0, wz) * FD_SCALE, Vector3(-side_x, 0.0, 0.0),
+			Vector3(16.0, 16.0, 36.0) * FD_SCALE, Vector3.DOWN, 0.0,
+			0.86, 0.42, 900.0 * FD_SCALE
 		)
 		if wi % 2 == 1:
 			_add_local_decal(
 				grp, "scorch_blast",
-				Vector3(-side_x * 36.5, 2.0, wz + 22.0), Vector3(side_x, 0.0, 0.0),
-				Vector3(22.0, 16.0, 22.0), Vector3.DOWN, rng.randf_range(0.0, TAU),
-				0.90, 0.42, 900.0
+				Vector3(-side_x * 36.5, 2.0, wz + 22.0) * FD_SCALE, Vector3(side_x, 0.0, 0.0),
+				Vector3(22.0, 16.0, 22.0) * FD_SCALE, Vector3.DOWN, rng.randf_range(0.0, TAU),
+				0.90, 0.42, 900.0 * FD_SCALE
 			)
 
-	# 3. Exterior Pier Prow Bulkhead (Z = 1136), Flanks (|X| = 84) & Dorsal Flight Deck (Y = 46..56)
+	# 3. Exterior Pier Prow Bulkhead, Flanks & Dorsal Flight Deck (2.15x monumental scale)
 	var prow_decals: Array = [
 		["oil_grime_streak", Vector3(-56.0, 8.0, 1136.0), Vector3(0.0, 0.0, 1.0), Vector3(26.0, 20.0, 48.0), Vector3.DOWN, 0.0],
 		["oil_grime_streak", Vector3(58.0, 6.0, 1136.0), Vector3(0.0, 0.0, 1.0), Vector3(28.0, 20.0, 50.0), Vector3.DOWN, 0.0],
@@ -248,8 +248,8 @@ static func _dress_fondor(grp: Node3D) -> void:
 	]
 	for pd in prow_decals:
 		_add_local_decal(
-			grp, str(pd[0]), pd[1] as Vector3, pd[2] as Vector3, pd[3] as Vector3,
-			pd[4] as Vector3, float(pd[5]), 0.88, 0.42, 1900.0
+			grp, str(pd[0]), (pd[1] as Vector3) * FD_SCALE, pd[2] as Vector3, (pd[3] as Vector3) * FD_SCALE,
+			pd[4] as Vector3, float(pd[5]), 0.88, 0.42, 1900.0 * FD_SCALE
 		)
 
 	var flank_zs: Array[float] = [520.0, 680.0, 840.0, 995.0, 1085.0]
@@ -258,17 +258,17 @@ static func _dress_fondor(grp: Node3D) -> void:
 		for side_f in [-1.0, 1.0]:
 			_add_local_decal(
 				grp, "oil_grime_streak",
-				Vector3(side_f * 84.0, 4.0, fz), Vector3(side_f, 0.0, 0.0),
-				Vector3(36.0, 22.0, 56.0), Vector3.DOWN, 0.0,
-				0.82, 0.40, 2100.0
+				Vector3(side_f * 84.0, 4.0, fz) * FD_SCALE, Vector3(side_f, 0.0, 0.0),
+				Vector3(36.0, 22.0, 56.0) * FD_SCALE, Vector3.DOWN, 0.0,
+				0.82, 0.40, 2100.0 * FD_SCALE
 			)
 		if fi == 1 or fi == 3 or fi == 4:
 			var sc_side: float = -1.0 if (fi % 2 == 0) else 1.0
 			_add_local_decal(
 				grp, "scorch_blast",
-				Vector3(sc_side * 84.0, 10.0, fz + 32.0), Vector3(sc_side, 0.0, 0.0),
-				Vector3(46.0, 22.0, 46.0), Vector3.DOWN, rng.randf_range(0.0, TAU),
-				0.90, 0.40, 2100.0
+				Vector3(sc_side * 84.0, 10.0, fz + 32.0) * FD_SCALE, Vector3(sc_side, 0.0, 0.0),
+				Vector3(46.0, 22.0, 46.0) * FD_SCALE, Vector3.DOWN, rng.randf_range(0.0, TAU),
+				0.90, 0.40, 2100.0 * FD_SCALE
 			)
 
 	var dorsal_zs: Array[float] = [510.0, 690.0, 870.0, 1045.0]
@@ -277,22 +277,22 @@ static func _dress_fondor(grp: Node3D) -> void:
 		if di % 2 == 0:
 			_add_local_decal(
 				grp, "bay_stripe_warning",
-				Vector3(0.0, 48.0, dz), Vector3.UP,
-				Vector3(56.0, 24.0, 12.0), Vector3.BACK, 0.0,
-				0.82, 0.45, 2200.0
+				Vector3(0.0, 48.0, dz) * FD_SCALE, Vector3.UP,
+				Vector3(56.0, 24.0, 12.0) * FD_SCALE, Vector3.BACK, 0.0,
+				0.82, 0.45, 2200.0 * FD_SCALE
 			)
 		else:
 			_add_local_decal(
 				grp, "oil_grime_streak",
-				Vector3(0.0, 48.0, dz), Vector3.UP,
-				Vector3(34.0, 24.0, 62.0), Vector3.BACK, 0.0,
-				0.82, 0.45, 2200.0
+				Vector3(0.0, 48.0, dz) * FD_SCALE, Vector3.UP,
+				Vector3(34.0, 24.0, 62.0) * FD_SCALE, Vector3.BACK, 0.0,
+				0.82, 0.45, 2200.0 * FD_SCALE
 			)
 		_add_local_decal(
 			grp, "scorch_blast",
-			Vector3(36.0 if (di % 2 == 0) else -38.0, 48.0, dz + 28.0), Vector3.UP,
-			Vector3(40.0, 24.0, 40.0), Vector3.ZERO, rng.randf_range(0.0, TAU),
-			0.88, 0.45, 2200.0
+			Vector3(36.0 if (di % 2 == 0) else -38.0, 48.0, dz + 28.0) * FD_SCALE, Vector3.UP,
+			Vector3(40.0, 24.0, 40.0) * FD_SCALE, Vector3.ZERO, rng.randf_range(0.0, TAU),
+			0.88, 0.45, 2200.0 * FD_SCALE
 		)
 
 static func _dress_hangar(grp: Node3D) -> void:

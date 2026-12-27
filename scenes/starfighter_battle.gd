@@ -7189,7 +7189,7 @@ func _spawn_fleet() -> void:
 		elif tid == "mustafar":
 			ally.position = Vector3(-680.0, 240.0, -120.0)
 		elif tid == "fondor":
-			ally.position = Vector3(-480.0, 110.0, 140.0)
+			ally.position = Vector3(-520.0, 130.0, 260.0)
 		elif tid == "endor_executor":
 			ally.position = Vector3(-780.0, 95.0, 80.0)
 		elif tid == "jakku":
@@ -7258,7 +7258,7 @@ func _spawn_fleet() -> void:
 			e_ext = 320.0
 			e_rot = -32.0
 		elif tid == "fondor":
-			enemy.position = Vector3(880.0, 270.0, -640.0)
+			enemy.position = Vector3(1420.0, 340.0, -760.0)
 			e_ext = 900.0
 			e_rot = -32.0
 		elif tid == "kamino":

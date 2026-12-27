@@ -305,7 +305,7 @@ def _make_irregular_panel_grid(uu, vv, rows=6, cols=6, seed=13):
 def generate_fondor_textures():
     t0 = time.time()
 
-    # 1. 2048x2048 Battlefront II Dark Gunmetal-Slate Shipyard Armor Plating
+    # 1. 2048x2048 Battlefront II Imperial Kuat Durasteel Shipyard Armor Plating (matched to ISD hull grey!)
     W = 2048
     u = (np.arange(W, dtype=np.float32) + 0.5) / W
     v = (np.arange(W, dtype=np.float32) + 0.5) / W
@@ -371,58 +371,60 @@ def generate_fondor_textures():
     brush = noise2(uu * 260.0, vv * 36.0, s=127)
     edge_wear = np.clip((bevel1 * 0.85 + bevel2 * 0.45) * (0.45 + 0.75 * grime), 0.0, 1.0)
 
-    # Deep moody Battlefront II Imperial gunmetal-slate base (#424A54 .. #5D6774, 16-20% panel variation!)
+    # Exact 1:1 Imperial Kuat Durasteel Cool-Grey matching isd.glb's rendered effective albedo
+    # (isd.glb Image_0 0.756 * cap_tint Color(0.74, 0.77, 0.82) -> effective sRGB ~0.55..0.62)!
+    # Preserves crisp multi-tier panel variation, deep recessed seams/vents & subtle directional orbital grime!
     luma = (
-        0.35
-        + 0.120 * (h1 - 0.5)
-        + 0.068 * (h2 - 0.5)
-        + 0.025 * (h3 - 0.5)
-        + 0.055 * (macro_var - 0.5)
-        + 0.072 * edge_wear
-        - 0.145 * seam
-        - 0.165 * recess_bay
-        + 0.058 * vent_slats
-        - 0.090 * grime * (0.55 * streak_v + 0.45 * streak_h)
-        - 0.095 * soot_mask * streak_v
-        - 0.095 * vent_trail
-        + 0.024 * (brush - 0.5)
-        + 0.032 * rivets
+        0.605
+        + 0.088 * (h1 - 0.5)
+        + 0.048 * (h2 - 0.5)
+        + 0.018 * (h3 - 0.5)
+        + 0.042 * (macro_var - 0.5)
+        + 0.046 * edge_wear
+        - 0.215 * seam
+        - 0.245 * recess_bay
+        + 0.095 * vent_slats
+        - 0.072 * grime * (0.55 * streak_v + 0.45 * streak_h)
+        - 0.078 * soot_mask * streak_v
+        - 0.068 * vent_trail
+        + 0.018 * (brush - 0.5)
+        + 0.024 * rivets
     )
-    # Cool battleship-slate base tint with subtle warm gunmetal/rust-oxide weathering on selected plates
-    warm_shift = (h1b - 0.5) * 0.06 + soot_mask * 0.04 + ox_plate * 0.075
-    alb_r = np.clip(luma * (0.93 + warm_shift), 0.05, 0.66)
-    alb_g = np.clip(luma * (0.97 + warm_shift * 0.25), 0.05, 0.68)
-    alb_b = np.clip(luma * (1.06 - warm_shift * 0.55), 0.06, 0.72)
+    # Cool neutral-blue Imperial Kuat durasteel hue matching isd.glb Color(0.74, 0.77, 0.82) (zero beige/warm cast!)
+    warm_shift = (h1b - 0.5) * 0.030 + soot_mask * 0.022 + ox_plate * 0.036
+    alb_r = np.clip(luma * (0.922 + warm_shift), 0.11, 0.76)
+    alb_g = np.clip(luma * (0.968 + warm_shift * 0.20), 0.12, 0.79)
+    alb_b = np.clip(luma * (1.045 - warm_shift * 0.40), 0.14, 0.84)
 
-    # High PBR Roughness contrast (0.18 brushed steel highlights .. 0.82 dusty matte bays & soot!)
+    # Satin Imperial warship durasteel roughness & metallic response matching isd.glb + capital_aztec
     rough = np.clip(
-        0.34
-        + 0.24 * (h1b - 0.35)
-        + 0.16 * (h2 - 0.5)
-        + 0.24 * grime * streak_v
-        + 0.22 * soot_mask
-        + 0.26 * vent_trail
-        + 0.30 * recess_bay
-        + 0.26 * seam
-        + 0.08 * ox_plate
-        - 0.17 * edge_wear
-        - 0.10 * vent_slats
+        0.56
+        + 0.18 * (h1b - 0.40)
+        + 0.12 * (h2 - 0.5)
+        + 0.16 * grime * streak_v
+        + 0.16 * soot_mask
+        + 0.18 * vent_trail
+        + 0.22 * recess_bay
+        + 0.20 * seam
+        + 0.06 * ox_plate
+        - 0.18 * edge_wear
+        - 0.08 * vent_slats
         - 0.05 * rivets,
-        0.18,
-        0.82,
+        0.26,
+        0.86,
     )
     metal = np.clip(
-        0.68
-        + 0.16 * (h1 - 0.35)
+        0.38
+        + 0.12 * (h1 - 0.40)
         + 0.14 * edge_wear
-        - 0.28 * seam
-        - 0.24 * soot_mask
-        - 0.22 * grime * streak_v
-        - 0.20 * vent_trail
-        - 0.14 * ox_plate
-        - 0.16 * (recess_bay * (1.0 - vent_slats)),
-        0.24,
-        0.88,
+        - 0.16 * seam
+        - 0.14 * soot_mask
+        - 0.12 * grime * streak_v
+        - 0.10 * vent_trail
+        - 0.08 * ox_plate
+        - 0.10 * (recess_bay * (1.0 - vent_slats)),
+        0.16,
+        0.64,
     )
     ht = np.clip(
         0.54
@@ -492,17 +494,17 @@ def generate_fondor_textures():
     dseam = ((dfx < 0.028) | (dfx > 0.972) | (dfy < 0.028) | (dfy > 0.972)).astype(np.float32)
     dgrime = fbm2(muu * 12.0, mvv * 12.0, octaves=4, s=223)
     dstreak = fbm2(muu * 24.0, mvv * 5.0, octaves=3, s=239)
-    dluma = np.clip(0.13 + 0.095 * grate + 0.055 * (dh - 0.5) - 0.05 * dseam - 0.045 * dgrime * dstreak, 0.04, 0.32)
+    dluma = np.clip(0.24 + 0.115 * grate + 0.055 * (dh - 0.5) - 0.07 * dseam - 0.050 * dgrime * dstreak, 0.08, 0.46)
     d_ht = np.clip(0.32 + 0.38 * grate + 0.09 * dh - 0.28 * dseam, 0.0, 1.0)
-    d_rgh = np.clip(0.46 + 0.24 * dgrime * dstreak - 0.22 * grate + 0.20 * dseam, 0.20, 0.82)
-    d_met = np.clip(0.74 + 0.12 * grate - 0.26 * dgrime * dstreak - 0.16 * dseam, 0.34, 0.90)
-    d_ao = np.clip(0.48 + 0.44 * grate - 0.26 * dseam - 0.10 * dgrime, 0.22, 1.0)
+    d_rgh = np.clip(0.54 + 0.20 * dgrime * dstreak - 0.18 * grate + 0.16 * dseam, 0.28, 0.84)
+    d_met = np.clip(0.50 + 0.12 * grate - 0.18 * dgrime * dstreak - 0.12 * dseam, 0.22, 0.72)
+    d_ao = np.clip(0.52 + 0.40 * grate - 0.24 * dseam - 0.08 * dgrime, 0.24, 1.0)
     dark_paths = {
         "alb": os.path.join(TEX_DIR, "fd_dark_albedo.jpg"),
         "nrm": os.path.join(TEX_DIR, "fd_dark_normal.jpg"),
         "orm": os.path.join(TEX_DIR, "fd_dark_orm.jpg"),
     }
-    save_jpg(dark_paths["alb"], np.stack([dluma * 0.90 * 255, dluma * 0.96 * 255, dluma * 1.08 * 255], axis=-1).astype(np.uint8), 86)
+    save_jpg(dark_paths["alb"], np.stack([dluma * 0.90 * 255, dluma * 0.96 * 255, dluma * 1.07 * 255], axis=-1).astype(np.uint8), 86)
     save_jpg(dark_paths["nrm"], make_normal_from_height(d_ht, strength=8.8), 86)
     save_jpg(dark_paths["orm"], np.stack([d_ao * 255, d_rgh * 255, d_met * 255], axis=-1).astype(np.uint8), 84)
 
@@ -514,13 +516,13 @@ def generate_fondor_textures():
     cwear_n = fbm2(muu * 18.0, mvv * 18.0, octaves=4, s=313)
     cstreak = fbm2(muu * 30.0, mvv * 5.0, octaves=4, s=331)
     csoot = np.clip((fbm2(muu * 10.0, mvv * 10.0, octaves=4, s=347) - 0.45) * 2.3, 0.0, 1.0)
-    # Metallic edge paint-chipping revealing dark steel beneath rust-red shipyard armor!
-    chip = np.clip(((cwear_n + cedge * 0.45) - 0.65) * 4.0, 0.0, 1.0)
-    red_r = (0.44 + 0.09 * (ch1 - 0.5) - 0.14 * cseam - 0.11 * cstreak - 0.09 * csoot) * (1.0 - chip) + 0.28 * chip
-    red_g = (0.115 + 0.028 * (ch1 - 0.5) - 0.04 * cseam - 0.04 * cstreak - 0.03 * csoot) * (1.0 - chip) + 0.30 * chip
-    red_b = (0.10 + 0.025 * (ch1 - 0.5) - 0.035 * cseam - 0.03 * cstreak - 0.03 * csoot) * (1.0 - chip) + 0.34 * chip
-    c_rgh = np.clip(0.54 - 0.30 * chip + 0.18 * cstreak + 0.16 * csoot + 0.22 * cseam, 0.20, 0.84)
-    c_met = np.clip(0.36 + 0.50 * chip - 0.18 * cseam - 0.12 * csoot, 0.18, 0.88)
+    # Metallic edge paint-chipping revealing light Kuat durasteel beneath weathered rust-red shipyard armor!
+    chip = np.clip(((cwear_n + cedge * 0.45) - 0.66) * 4.0, 0.0, 1.0)
+    red_r = (0.50 + 0.08 * (ch1 - 0.5) - 0.14 * cseam - 0.10 * cstreak - 0.08 * csoot) * (1.0 - chip) + 0.64 * chip
+    red_g = (0.185 + 0.032 * (ch1 - 0.5) - 0.05 * cseam - 0.04 * cstreak - 0.03 * csoot) * (1.0 - chip) + 0.66 * chip
+    red_b = (0.165 + 0.028 * (ch1 - 0.5) - 0.04 * cseam - 0.035 * cstreak - 0.03 * csoot) * (1.0 - chip) + 0.70 * chip
+    c_rgh = np.clip(0.58 - 0.24 * chip + 0.16 * cstreak + 0.14 * csoot + 0.20 * cseam, 0.26, 0.86)
+    c_met = np.clip(0.28 + 0.26 * chip - 0.14 * cseam - 0.10 * csoot, 0.14, 0.62)
     c_ht = np.clip(0.56 + 0.10 * ch1 - 0.34 * cseam - 0.14 * chip, 0.0, 1.0)
     c_ao = np.clip(0.92 - 0.40 * cseam - 0.14 * cstreak - 0.12 * csoot, 0.34, 1.0)
     crimson_paths = {
@@ -538,11 +540,11 @@ def generate_fondor_textures():
     p_grime = fbm2(muu * 14.0, mvv * 14.0, octaves=4, s=401)
     p_rust = fbm2(muu * 26.0, mvv * 9.0, octaves=4, s=419)
     p_brush = noise2(muu * 180.0, mvv * 24.0, s=433)
-    cop_r = np.clip(0.36 + 0.12 * p_rust - 0.12 * p_grime - 0.13 * weld + 0.035 * p_brush, 0.07, 0.56)
-    cop_g = np.clip(0.19 + 0.055 * p_rust - 0.075 * p_grime - 0.08 * weld + 0.02 * p_brush, 0.04, 0.36)
-    cop_b = np.clip(0.12 + 0.03 * p_rust - 0.05 * p_grime - 0.05 * weld + 0.01 * p_brush, 0.03, 0.25)
-    cop_rgh = np.clip(0.32 + 0.32 * p_grime + 0.16 * p_rust + 0.18 * weld, 0.20, 0.84)
-    cop_met = np.clip(0.80 - 0.32 * p_grime - 0.18 * weld, 0.32, 0.90)
+    cop_r = np.clip(0.42 + 0.12 * p_rust - 0.11 * p_grime - 0.12 * weld + 0.035 * p_brush, 0.10, 0.62)
+    cop_g = np.clip(0.23 + 0.06 * p_rust - 0.07 * p_grime - 0.08 * weld + 0.02 * p_brush, 0.06, 0.42)
+    cop_b = np.clip(0.15 + 0.035 * p_rust - 0.05 * p_grime - 0.05 * weld + 0.01 * p_brush, 0.04, 0.30)
+    cop_rgh = np.clip(0.36 + 0.30 * p_grime + 0.16 * p_rust + 0.16 * weld, 0.22, 0.84)
+    cop_met = np.clip(0.66 - 0.28 * p_grime - 0.16 * weld, 0.26, 0.82)
     cop_ht = np.clip(0.54 + 0.16 * weld - 0.18 * p_grime + 0.06 * p_rust, 0.0, 1.0)
     cop_ao = np.clip(0.92 - 0.28 * weld - 0.16 * p_grime, 0.38, 1.0)
     copper_paths = {
@@ -1675,8 +1677,18 @@ def build_fondor_drydock(mats):
     print("PANORAMIC ISD WINDOW CHECK: intruding_verts=%d" % len(win_intr))
     assert len(win_intr) == 0, "Found %d vertices blocking panoramic ISD windows!" % len(win_intr)
 
-    # Generate clean triplanar box UVs, triangulate, recalculate outward normals
-    add_box_uvs(bm, uv_layer, scale=0.0080)
+    # Scale entire orbital shipyard to true Battlefront II monumental capital-docking scale (2.15x = ~4.9 km span!)
+    # So 1,548m radial piers, 103m x 69m fly-through tunnel & 173m-tall crimson clamp jaws comfortably dock
+    # MULTIPLE full-sized 880m Imperial Star Destroyers simultaneously with zero clipping!
+    SHIPYARD_WORLD_SCALE = 2.15
+    bmesh.ops.scale(
+        bm,
+        vec=(SHIPYARD_WORLD_SCALE, SHIPYARD_WORLD_SCALE, SHIPYARD_WORLD_SCALE),
+        verts=bm.verts,
+    )
+
+    # Generate crisp 1:1-meter triplanar box UVs AFTER monumental scaling (zero texture stretching!), triangulate, normals
+    add_box_uvs(bm, uv_layer, scale=0.0072)
     bmesh.ops.triangulate(bm, faces=bm.faces)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
 
@@ -1741,21 +1753,23 @@ def main():
     obj, tri_count = build_fondor_drydock(mats)
     sz_mb = export_glb(obj)
 
-    # Save local coordinate manifest for Godot wiring (Godot X=X_b, Y=Z_b, Z=-Y_b)
+    # Save local coordinate manifest for Godot wiring (Godot X=X_b, Y=Z_b, Z=-Y_b, scaled by 2.15x)
+    sc = 2.15
     manifest = {
+        "shipyard_world_scale": sc,
         "tri_count": tri_count,
         "glb_mb": round(sz_mb, 2),
-        "ring_inner_r": 195.0,
-        "ring_outer_r": 428.0,
-        "apron_outer_r": 548.0,
-        "pier_tip_z_godot": 1136.0,
-        "tunnel_entry_outer_local_godot": [0.0, 0.0, 1128.0],
-        "tunnel_mid_local_godot": [0.0, 0.0, 775.0],
-        "tunnel_exit_inner_local_godot": [0.0, 0.0, 422.0],
-        "tunnel_clear_width": 48.0,
-        "tunnel_clear_height": 32.0,
-        "power_cores_local_godot": [[0.0, 22.8, 680.0], [0.0, 22.8, 915.0]],
-        "panoramic_windows_z_godot": [[610.0, 750.0], [850.0, 980.0]],
+        "ring_inner_r": round(195.0 * sc, 1),
+        "ring_outer_r": round(428.0 * sc, 1),
+        "apron_outer_r": round(548.0 * sc, 1),
+        "pier_tip_z_godot": round(1136.0 * sc, 1),
+        "tunnel_entry_outer_local_godot": [0.0, 0.0, round(1128.0 * sc, 1)],
+        "tunnel_mid_local_godot": [0.0, 0.0, round(775.0 * sc, 1)],
+        "tunnel_exit_inner_local_godot": [0.0, 0.0, round(422.0 * sc, 1)],
+        "tunnel_clear_width": round(48.0 * sc, 1),
+        "tunnel_clear_height": round(32.0 * sc, 1),
+        "power_cores_local_godot": [[0.0, round(22.8 * sc, 1), round(680.0 * sc, 1)], [0.0, round(22.8 * sc, 1), round(915.0 * sc, 1)]],
+        "panoramic_windows_z_godot": [[round(610.0 * sc, 1), round(750.0 * sc, 1)], [round(850.0 * sc, 1), round(980.0 * sc, 1)]],
     }
     man_path = os.path.join(SCRATCH_DIR, "fondor_manifest.json")
     with open(man_path, "w", encoding="ascii") as f:

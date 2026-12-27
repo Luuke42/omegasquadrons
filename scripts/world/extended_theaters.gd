@@ -1787,14 +1787,16 @@ func _build_fondor(
 	enemy_units: Array[Node3D] = [],
 	extra_subs: Array = []
 ) -> void:
+	const FD_SCALE: float = 2.15
 	var dock := Node3D.new()
 	dock.name = "FondorDrydockRoot"
-	dock.position = Vector3(-110.0, 58.0, -1560.0)
+	# Keeps Hero Pier #0 outer tunnel mouth (local Z=+2442m) ~460m straight ahead of player spawn
+	dock.position = Vector3(-426.0, 58.0, -2828.0)
 	dock.rotation_degrees = Vector3(0.0, 14.0, 0.0)
 	root.add_child(dock)
 
-	# Sculpted AAA Battlefront II (2017) Fondor Orbital Ring Shipyard Drydock (1:1 meters, ~2280m span)
-	# Hero Pier Arm #0 extends along local +Z (Z=416..1136) with 100% open 700m fly-through tunnel!
+	# Sculpted AAA Battlefront II (2017) Fondor Orbital Ring Shipyard Drydock (2.15x monumental scale, ~4.9 km span!)
+	# Hero Pier Arm #0 extends along local +Z (Z=894..2442m) with 100% open 1,505m x 103m x 69m fly-through tunnel!
 	_welding_lights.clear()
 	_welding_arcs.clear()
 	_fondor_core_arcs.clear()
@@ -1853,44 +1855,51 @@ func _build_fondor(
 				fd_stack.append(fch)
 		dock.add_child(drydock)
 
-	# 1. Docked Imperial Star Destroyer #0 clamped snugly in Berth #0 right beside Hero Pier Arm #0!
-	#    Starboard terraced wedge flank runs parallel to Pier #0 (-X = -84m) at X = -152m (ZERO clipping!)
-	#    and fills BOTH giant panoramic tunnel viewing windows vertically (matching BF2 uploaded_media_1 & 2)!
+	# 1. Four Full-Sized 880m Docked Imperial Star Destroyers berthed cleanly around the 4.9 km Orbital Shipyard!
+	#    Each ISD sits completely inside its 1,548m pier berth between upper (Y=+120m) & lower (Y=-99m) crimson
+	#    docking clamp booms with ZERO triangle clipping (38.4m+ BVH clearance!). Berth #0-Port's ISD starboard
+	#    flank runs parallel 44m outside Hero Pier #0's twin giant panoramic viewing windows!
 	if ResourceLoader.exists("res://assets/fotg/isd.glb"):
-		var isd_dock := ShipCatalog.instantiate_glb("res://assets/fotg/isd.glb", 840.0, 164.0)
-		isd_dock.name = "FondorDockedISD0"
-		isd_dock.position = Vector3(-258.0, 18.0, 842.0)
+		var berth_isd_pos := Vector3(-475.0, 48.0, 1695.0)
+		var isd_dock0 := ShipCatalog.instantiate_glb("res://assets/fotg/isd.glb", 880.0, 162.5)
+		isd_dock0.name = "FondorDockedISD0"
+		isd_dock0.position = berth_isd_pos
 		if CinemaFX.is_mobile_gfx():
-			CinemaFX._disable_shadow_recursive(isd_dock)
-		dock.add_child(isd_dock)
+			CinemaFX._disable_shadow_recursive(isd_dock0)
+		dock.add_child(isd_dock0)
 
-		# Second Docked / Departing ISD at Pier #2 (240 deg berth, echoing BF2 orbital overview!)
-		var berth2_ang := deg_to_rad(240.0)
-		var isd_dock2 := ShipCatalog.instantiate_glb("res://assets/fotg/isd.glb", 820.0, 164.0 + 240.0)
-		isd_dock2.name = "FondorDockedISD1"
-		var b2_loc := Vector3(-278.0, 18.0, 935.0)
-		isd_dock2.position = Vector3(
-			b2_loc.x * cos(berth2_ang) + b2_loc.z * sin(berth2_ang),
-			b2_loc.y,
-			-b2_loc.x * sin(berth2_ang) + b2_loc.z * cos(berth2_ang)
-		)
-		CinemaFX._disable_shadow_recursive(isd_dock2)
-		dock.add_child(isd_dock2)
+		# Pier #1 Port (120 deg), Pier #2 Port (240 deg) & Pier #1 Starboard (120 deg mirrored)
+		# Using exact berth pivots prevents rotated-AABB scale drift & guarantees identical zero-clip clearance!
+		var extra_berths: Array = [
+			["FondorBerth1Pivot", 120.0, "FondorDockedISD1", berth_isd_pos, 162.5],
+			["FondorBerth2Pivot", 240.0, "FondorDockedISD2", berth_isd_pos, 162.5],
+			["FondorBerth1StbdPivot", 120.0, "FondorDockedISD3", Vector3(-berth_isd_pos.x, berth_isd_pos.y, berth_isd_pos.z), -162.5],
+		]
+		for eb in extra_berths:
+			var bp := Node3D.new()
+			bp.name = str(eb[0])
+			bp.rotation_degrees.y = float(eb[1])
+			dock.add_child(bp)
+			var isd_extra := ShipCatalog.instantiate_glb("res://assets/fotg/isd.glb", 880.0, float(eb[4]))
+			isd_extra.name = str(eb[2])
+			isd_extra.position = eb[3] as Vector3
+			CinemaFX._disable_shadow_recursive(isd_extra)
+			bp.add_child(isd_extra)
 
-	# 2. Crisp Battlefront II Interior Tunnel Lighting (zero volumetric fog blowout!)
+	# 2. Crisp Battlefront II Interior Tunnel Lighting (scaled cleanly to 1,505m x 103m x 69m tunnel!)
 	#    Cool cyan-white LED fill + warm copper bounce lighting up overhead pipes, ribs & power cores!
 	var tunnel_light_specs: Array = [
-		[Vector3(0.0, 6.0, 1080.0), Color(0.84, 0.94, 1.0), 14.0, 195.0],
-		[Vector3(-8.0, 8.0, 915.0), Color(0.56, 0.86, 1.0), 16.0, 210.0],
-		[Vector3(14.0, -4.0, 815.0), Color(1.0, 0.68, 0.36), 11.0, 175.0],
-		[Vector3(-8.0, 8.0, 680.0), Color(0.56, 0.86, 1.0), 16.0, 210.0],
-		[Vector3(12.0, -4.0, 560.0), Color(1.0, 0.70, 0.38), 11.0, 175.0],
-		[Vector3(0.0, 8.0, 445.0), Color(0.84, 0.94, 1.0), 14.0, 215.0],
-		# Cool cyan inner orbital ring aperture radiance + subtle warm ISD flank illumination outside windows
-		[Vector3(0.0, 18.0, 0.0), Color(0.42, 0.84, 1.0), 22.0, 420.0],
-		[Vector3(-125.0, 22.0, 780.0), Color(0.76, 0.88, 1.0), 16.0, 320.0],
+		[Vector3(0.0, 6.0, 1080.0) * FD_SCALE, Color(0.84, 0.94, 1.0), 18.0, 195.0 * FD_SCALE],
+		[Vector3(-8.0, 8.0, 915.0) * FD_SCALE, Color(0.56, 0.86, 1.0), 21.0, 210.0 * FD_SCALE],
+		[Vector3(14.0, -4.0, 815.0) * FD_SCALE, Color(1.0, 0.68, 0.36), 15.0, 175.0 * FD_SCALE],
+		[Vector3(-8.0, 8.0, 680.0) * FD_SCALE, Color(0.56, 0.86, 1.0), 21.0, 210.0 * FD_SCALE],
+		[Vector3(12.0, -4.0, 560.0) * FD_SCALE, Color(1.0, 0.70, 0.38), 15.0, 175.0 * FD_SCALE],
+		[Vector3(0.0, 8.0, 445.0) * FD_SCALE, Color(0.84, 0.94, 1.0), 18.0, 215.0 * FD_SCALE],
+		# Cool cyan inner orbital ring aperture radiance + subtle cool ISD flank illumination outside windows
+		[Vector3(0.0, 18.0, 0.0) * FD_SCALE, Color(0.42, 0.84, 1.0), 28.0, 460.0 * FD_SCALE],
+		[Vector3(-125.0, 22.0, 780.0) * FD_SCALE, Color(0.76, 0.88, 1.0), 20.0, 340.0 * FD_SCALE],
 	]
-	var tunnel_omni_mul: float = 1.0 if CinemaFX.is_mobile_gfx() else 0.42
+	var tunnel_omni_mul: float = 0.85 if CinemaFX.is_mobile_gfx() else 0.30
 	for tls in tunnel_light_specs:
 		var tl := OmniLight3D.new()
 		tl.light_color = tls[1] as Color
@@ -1902,7 +1911,7 @@ func _build_fondor(
 		dock.add_child(tl)
 
 	# 3. Crackling Blue Electrical Plasma Arcs on Tunnel Power Core Nodes (BF2 uploaded_media_2!)
-	#    Strictly mounted high in ceiling bay (Y >= +19.5m) & named with "Lightning" so zero collision!
+	#    Strictly mounted high in ceiling bay (Y >= +42m) & named with "Lightning" so zero collision!
 	var arc_sh := Shader.new()
 	arc_sh.code = FORCE_BOLT_SHADER
 	var arc_core_mat := ShaderMaterial.new()
@@ -1921,10 +1930,10 @@ func _build_fondor(
 	arc_glow_mat.set_shader_parameter("intensity", 2.0)
 
 	var core_arc_specs: Array = [
-		[Vector3(-9.5, 23.0, 680.0), Vector3(0.0, 0.0, 90.0), 12.0],
-		[Vector3(9.5, 23.0, 680.0), Vector3(0.0, 0.0, -90.0), 12.0],
-		[Vector3(-9.5, 23.0, 915.0), Vector3(0.0, 0.0, 90.0), 12.0],
-		[Vector3(9.5, 23.0, 915.0), Vector3(0.0, 0.0, -90.0), 12.0],
+		[Vector3(-9.5, 23.0, 680.0) * FD_SCALE, Vector3(0.0, 0.0, 90.0), 12.0 * FD_SCALE],
+		[Vector3(9.5, 23.0, 680.0) * FD_SCALE, Vector3(0.0, 0.0, -90.0), 12.0 * FD_SCALE],
+		[Vector3(-9.5, 23.0, 915.0) * FD_SCALE, Vector3(0.0, 0.0, 90.0), 12.0 * FD_SCALE],
+		[Vector3(9.5, 23.0, 915.0) * FD_SCALE, Vector3(0.0, 0.0, -90.0), 12.0 * FD_SCALE],
 	]
 	for cai in range(core_arc_specs.size()):
 		var cas: Array = core_arc_specs[cai]
@@ -1932,7 +1941,7 @@ func _build_fondor(
 		bolt_n.name = "FondorCoreLightningBolt_%d" % cai
 		bolt_n.position = cas[0] as Vector3
 		bolt_n.rotation_degrees = cas[1] as Vector3
-		bolt_n.scale = Vector3(0.14, 1.0, 0.14)
+		bolt_n.scale = Vector3(0.18, 1.0, 0.18)
 		dock.add_child(bolt_n)
 		_fondor_core_arcs.append({
 			"node": bolt_n,
@@ -1955,12 +1964,12 @@ func _build_fondor(
 	var weld_rng := RandomNumberGenerator.new()
 	weld_rng.seed = 4077
 	var weld_specs: Array = [
-		Vector3(-156.0, 48.0, 565.0),
-		Vector3(-192.0, 46.0, 705.0),
-		Vector3(-254.0, 48.0, 615.0),
-		Vector3(-158.0, -34.0, 585.0),
-		Vector3(-134.0, 26.0, 825.0),
-		Vector3(-136.0, -14.0, 965.0),
+		Vector3(-433.0, 96.0, 1615.0),
+		Vector3(-433.0, -76.0, 1615.0),
+		Vector3(-232.0, 20.0, 1480.0),
+		Vector3(-235.0, -14.0, 1740.0),
+		Vector3(-238.0, 12.0, 1945.0),
+		Vector3(-560.0, 42.0, 1595.0),
 	]
 	for w_idx in range(weld_specs.size()):
 		var wp: Vector3 = weld_specs[w_idx] as Vector3
@@ -1968,9 +1977,9 @@ func _build_fondor(
 		wmat.shader = weld_sh
 		wmat.set_shader_parameter("flare_col", Color(0.76, 0.94, 1.0))
 		wmat.set_shader_parameter("warm_col", Color(1.0, 0.66, 0.22))
-		wmat.set_shader_parameter("intensity", 1.15)
+		wmat.set_shader_parameter("intensity", 1.25)
 		var fquad := QuadMesh.new()
-		fquad.size = Vector2(28.0, 28.0)
+		fquad.size = Vector2(42.0, 42.0)
 		var fmi := MeshInstance3D.new()
 		fmi.name = "FondorWeldFlare_%d" % w_idx
 		fmi.mesh = fquad
@@ -1982,7 +1991,7 @@ func _build_fondor(
 		var sp_mm := MultiMesh.new()
 		sp_mm.transform_format = MultiMesh.TRANSFORM_3D
 		var sp_bm := BoxMesh.new()
-		sp_bm.size = Vector3(0.32, 0.32, 8.2)
+		sp_bm.size = Vector3(0.45, 0.45, 11.5)
 		sp_mm.mesh = sp_bm
 		sp_mm.instance_count = 8
 		for si in range(8):
@@ -1992,7 +2001,7 @@ func _build_fondor(
 				weld_rng.randf_range(-0.8, 0.8)
 			).normalized()
 			var sb := Basis().looking_at(sdir, Vector3.UP)
-			sp_mm.set_instance_transform(si, Transform3D(sb, sdir * weld_rng.randf_range(4.0, 15.0)))
+			sp_mm.set_instance_transform(si, Transform3D(sb, sdir * weld_rng.randf_range(6.0, 22.0)))
 		var sp_mmi := MultiMeshInstance3D.new()
 		sp_mmi.name = "FondorWeldSpark_%d" % w_idx
 		sp_mmi.multimesh = sp_mm
@@ -2003,11 +2012,11 @@ func _build_fondor(
 
 		var wl := OmniLight3D.new()
 		wl.light_color = Color(0.84, 0.92, 1.0) if (w_idx % 2 == 0) else Color(1.0, 0.70, 0.28)
-		wl.light_energy = 11.0
-		wl.omni_range = 280.0
+		wl.light_energy = 15.0
+		wl.omni_range = 420.0
 		wl.light_volumetric_fog_energy = 0.0
 		wl.shadow_enabled = false
-		wl.position = wp + Vector3(0.0, -8.0, 0.0)
+		wl.position = wp + Vector3(0.0, -12.0, 0.0)
 		dock.add_child(wl)
 		_welding_lights.append(wl)
 		_welding_arcs.append({
@@ -2019,113 +2028,113 @@ func _build_fondor(
 		})
 
 	# 5. Bake Exact Concave Trimesh Colliders around Ring, Piers, Clamps & Docked ISDs
-	#    (Hero Pier Arm #0's 700m Fly-Through Tunnel Bore & Crater Ramp remain 100% OPEN & COLLISION-FREE!)
-	CollisionBaker.attach_mesh_colliders(dock, 2, false, 2.5)
+	#    (Hero Pier Arm #0's 1,505m Fly-Through Tunnel Bore & Crater Ramp remain 100% OPEN & COLLISION-FREE!)
+	CollisionBaker.attach_mesh_colliders(dock, 2, false, 3.2)
 
 	# 5b. Battlefront II Frostbite Fondor Tunnel Interior Lighting:
 	#     Box-projected dark-steel ReflectionProbe + blue-grey FogVolume + 3 diagonal viewport god-ray shafts
-	#     + warm copper-orange reactor coil accent lights (auto-skipped on Mobile!).
-	CinemaFX.attach_bf2_interior_lighting(dock, Vector3(0.0, 2.0, 776.0), Vector3(115.0, 72.0, 730.0), {
+	#     + warm copper-orange reactor coil accent lights (scaled to 2.15x, auto-skipped on Mobile!).
+	CinemaFX.attach_bf2_interior_lighting(dock, Vector3(0.0, 2.0, 776.0) * FD_SCALE, Vector3(115.0, 72.0, 730.0) * FD_SCALE, {
 		"node_name": "BF2InteriorLighting_FondorTunnel",
 		"ambient_color": Color(0.05, 0.07, 0.10),
-		"ambient_energy": 0.56,
-		"probe_intensity": 0.78,
-		"blend_distance": 12.0,
-		"max_distance": 450.0,
-		"fog_density": 0.0052,
+		"ambient_energy": 0.58,
+		"probe_intensity": 0.80,
+		"blend_distance": 24.0,
+		"max_distance": 1100.0,
+		"fog_density": 0.0026,
 		"fog_albedo": Color(0.46, 0.62, 0.80),
 		"fog_emission": Color(0.004, 0.007, 0.012),
 		"fog_edge_fade": 0.28,
 		"godrays": [
 			{
 				"name": "FondorViewportGodray0",
-				"pos": Vector3(-44.0, 15.5, -96.0),
-				"target": Vector3(12.0, -23.0, -76.0),
+				"pos": Vector3(-44.0, 15.5, -96.0) * FD_SCALE,
+				"target": Vector3(12.0, -23.0, -76.0) * FD_SCALE,
 				"color": Color(0.70, 0.88, 1.0),
-				"energy": 9.0,
-				"vol_energy": 13.0,
-				"range": 135.0,
-				"angle": 24.0,
-				"attenuation": 1.35,
-				"angle_attenuation": 1.55,
+				"energy": 14.0,
+				"vol_energy": 14.0,
+				"range": 145.0 * FD_SCALE,
+				"angle": 25.0,
+				"attenuation": 1.30,
+				"angle_attenuation": 1.50,
 				"shadows": true,
 			},
 			{
 				"name": "FondorViewportGodray1",
-				"pos": Vector3(-44.0, 15.5, 108.0),
-				"target": Vector3(12.0, -23.0, 128.0),
+				"pos": Vector3(-44.0, 15.5, 108.0) * FD_SCALE,
+				"target": Vector3(12.0, -23.0, 128.0) * FD_SCALE,
 				"color": Color(0.72, 0.90, 1.0),
-				"energy": 9.0,
-				"vol_energy": 13.0,
-				"range": 135.0,
-				"angle": 24.0,
-				"attenuation": 1.35,
-				"angle_attenuation": 1.55,
+				"energy": 14.0,
+				"vol_energy": 14.0,
+				"range": 145.0 * FD_SCALE,
+				"angle": 25.0,
+				"attenuation": 1.30,
+				"angle_attenuation": 1.50,
 				"shadows": true,
 			},
 			{
 				"name": "FondorViewportGodray2",
-				"pos": Vector3(-44.0, 15.0, 174.0),
-				"target": Vector3(12.0, -23.0, 194.0),
+				"pos": Vector3(-44.0, 15.0, 174.0) * FD_SCALE,
+				"target": Vector3(12.0, -23.0, 194.0) * FD_SCALE,
 				"color": Color(0.68, 0.86, 1.0),
-				"energy": 8.5,
-				"vol_energy": 12.0,
-				"range": 135.0,
-				"angle": 23.0,
-				"attenuation": 1.35,
-				"angle_attenuation": 1.55,
+				"energy": 13.0,
+				"vol_energy": 13.0,
+				"range": 145.0 * FD_SCALE,
+				"angle": 24.0,
+				"attenuation": 1.30,
+				"angle_attenuation": 1.50,
 				"shadows": true,
 			},
 		],
 		"accents": [
 			{
 				"name": "FondorCopperReactorAccent0",
-				"pos": Vector3(14.0, 13.0, -96.0),
+				"pos": Vector3(14.0, 13.0, -96.0) * FD_SCALE,
 				"color": Color(1.0, 0.48, 0.14),
-				"energy": 8.0,
-				"range": 85.0,
+				"energy": 12.0,
+				"range": 90.0 * FD_SCALE,
 				"vol_energy": 2.4,
 			},
 			{
 				"name": "FondorCopperReactorAccent1",
-				"pos": Vector3(-12.0, -8.0, -186.0),
+				"pos": Vector3(-12.0, -8.0, -186.0) * FD_SCALE,
 				"color": Color(1.0, 0.46, 0.12),
-				"energy": 7.5,
-				"range": 80.0,
+				"energy": 11.0,
+				"range": 85.0 * FD_SCALE,
 				"vol_energy": 2.0,
 			},
 			{
 				"name": "FondorCopperReactorAccent2",
-				"pos": Vector3(14.0, 13.0, 139.0),
+				"pos": Vector3(14.0, 13.0, 139.0) * FD_SCALE,
 				"color": Color(1.0, 0.48, 0.14),
-				"energy": 8.0,
-				"range": 85.0,
+				"energy": 12.0,
+				"range": 90.0 * FD_SCALE,
 				"vol_energy": 2.4,
 			},
 			{
 				"name": "FondorCopperReactorAccent3",
-				"pos": Vector3(16.0, -6.0, 39.0),
+				"pos": Vector3(16.0, -6.0, 39.0) * FD_SCALE,
 				"color": Color(1.0, 0.50, 0.16),
-				"energy": 7.0,
-				"range": 80.0,
+				"energy": 10.5,
+				"range": 85.0 * FD_SCALE,
 				"vol_energy": 2.0,
 			},
 		],
 	})
 
-	# 6. 3 Destructible BF2 Starfighter Assault Shield Projectors mounted atop Drydock Clamps & Hero Pier!
+	# 6. 3 Destructible BF2 Starfighter Assault Shield Projectors seated FLUSH on 2.15x Ring Parapet & Pier #0 Rib!
 	var proj_glb := "res://assets/env/imperial_void_shield_gen_aaa.glb"
 	var proj_specs: Array = [
-		["FondorShieldProjAlpha", "SHIELD PROJECTOR ALPHA", Vector3(-168.0, 72.0, 442.0)],
-		["FondorShieldProjBeta", "SHIELD PROJECTOR BETA", Vector3(0.0, 68.0, 780.0)],
-		["FondorShieldProjGamma", "SHIELD PROJECTOR GAMMA", Vector3(172.0, 72.0, 434.0)],
+		["FondorShieldProjAlpha", "SHIELD PROJECTOR ALPHA", Vector3(-348.3, 170.0, 791.2)],
+		["FondorShieldProjBeta", "SHIELD PROJECTOR BETA", Vector3(0.0, 126.5, 1651.2)],
+		["FondorShieldProjGamma", "SHIELD PROJECTOR GAMMA", Vector3(348.3, 170.0, 791.2)],
 	]
 	for ps in proj_specs:
 		var sp_node := ReactorCoreTarget.new()
 		sp_node.name = str(ps[0])
 		dock.add_child(sp_node)
 		sp_node.position = ps[2] as Vector3
-		sp_node.setup_shield_gen(str(ps[1]), "empire", 280.0, 24.0, vfx, proj_glb)
+		sp_node.setup_shield_gen(str(ps[1]), "empire", 280.0, 34.0, vfx, proj_glb)
 		_fondor_projectors_alive += 1
 		sp_node.core_destroyed.connect(func(p_name: String, wp: Vector3):
 			_fondor_projectors_alive = maxi(0, _fondor_projectors_alive - 1)
@@ -2141,15 +2150,13 @@ func _build_fondor(
 		extra_subs.append(sp_node)
 		radar_contacts.append({"node": sp_node, "team": "capital"})
 
-	# 7. Battlefront II Orbital Fleet Staging around the Ring Aperture & Clamp Berths!
-	#    - Mon Calamari Cruiser dramatically sweeping high over the central ring aperture (uploaded_media_7!)
-	#    - Imperial Arquitens Light Cruiser, Raider Corvette & Gozanti patrolling the clamp berths (uploaded_media_6 & 10!)
+	# 7. Battlefront II Orbital Fleet Staging around the 4.9 km Ring Aperture & Clamp Berths (ZERO overlap verified!)
 	var escort_specs: Array = [
-		["res://assets/env/mc80_liberty_aaa.glb", 540.0, Vector3(-42.0, 178.0, -28.0), 124.0, true],
-		["res://assets/fotg/arquitens.glb", 265.0, Vector3(455.0, 108.0, 910.0), -142.0, true],
-		["res://assets/env/raider_corvette_aaa.glb", 195.0, Vector3(310.0, -76.0, 620.0), -118.0, true],
-		["res://assets/fotg/gozanti.glb", 92.0, Vector3(-465.0, 152.0, 560.0), 48.0, true],
-		["res://assets/fotg/cr90.glb", 195.0, Vector3(-520.0, 235.0, 180.0), 154.0, true],
+		["res://assets/env/mc80_liberty_aaa.glb", 680.0, Vector3(-75.0, 395.0, -45.0), 124.0, true],
+		["res://assets/fotg/arquitens.glb", 310.0, Vector3(780.0, 185.0, 1820.0), -142.0, true],
+		["res://assets/env/raider_corvette_aaa.glb", 220.0, Vector3(580.0, -145.0, 1340.0), -118.0, true],
+		["res://assets/fotg/gozanti.glb", 110.0, Vector3(-860.0, 295.0, 1260.0), 48.0, true],
+		["res://assets/fotg/cr90.glb", 220.0, Vector3(-980.0, 440.0, 420.0), 154.0, true],
 	]
 	for es in escort_specs:
 		var egp: String = str(es[0])
@@ -2163,11 +2170,11 @@ func _build_fondor(
 
 	# Distant Orbital Defense Armada silhouettes framing Fondor deep-space horizon
 	_spawn_distant_skybox_fleet(root, "FondorFleet", [
-		["res://assets/fotg/isd.glb", 1520.0, Vector3(-2450.0, 580.0, -3750.0), Vector3(4.0, 30.0, -4.0)],
-		["res://assets/fotg/isd.glb", 1640.0, Vector3(2480.0, 640.0, -4120.0), Vector3(3.0, -36.0, 5.0)],
-		["res://assets/fotg/arquitens.glb", 620.0, Vector3(-1180.0, 620.0, -3280.0), Vector3(2.0, 22.0, -3.0)],
+		["res://assets/fotg/isd.glb", 1680.0, Vector3(-3650.0, 740.0, -5650.0), Vector3(4.0, 30.0, -4.0)],
+		["res://assets/fotg/isd.glb", 1780.0, Vector3(3480.0, 820.0, -5920.0), Vector3(3.0, -36.0, 5.0)],
+		["res://assets/fotg/arquitens.glb", 680.0, Vector3(-1680.0, 760.0, -4980.0), Vector3(2.0, 22.0, -3.0)],
 	], Color(0.22, 0.24, 0.34), 0.48, 0.44, 0.66)
-	vfx.spawn_explosion(dock.global_transform * Vector3(-390.0, 215.0, 420.0), 4.6, Color(1.0, 0.56, 0.14))
+	vfx.spawn_explosion(dock.global_transform * Vector3(-620.0, 320.0, 920.0), 5.6, Color(1.0, 0.56, 0.14))
 
 func _build_star_forge(root: Node3D, vfx: SpaceVFX, radar_contacts: Array, enemy_units: Array[Node3D], extra_subs: Array) -> void:
 	var star_pos := Vector3(0.0, -760.0, -1580.0)

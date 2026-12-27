@@ -324,13 +324,13 @@ const ENGINE_MAP: Dictionary = {
 	"eta2_anakin": "res://assets/fotg/sfx/eng_n1.mp3",
 	"eta2_obiwan": "res://assets/fotg/sfx/eng_n1.mp3",
 	"v19": "res://assets/fotg/sfx/eng_xwing.mp3",
-	"vwing": "res://assets/fotg/sfx/eng_tie.mp3",
+	"vwing": "res://assets/fotg/sfx/eng_tie_steady.wav",
 	"vwing_airspeeder": "res://assets/fotg/sfx/engine04_snowspeeder.wav",
-	"tie_fighter": "res://assets/fotg/sfx/eng_tie.mp3",
-	"tie_interceptor": "res://assets/fotg/sfx/eng_tie.mp3",
-	"tie_bomber": "res://assets/fotg/sfx/eng_tie.mp3",
-	"tie_defender": "res://assets/fotg/sfx/eng_tie.mp3",
-	"tie_droid": "res://assets/fotg/sfx/eng_tie.mp3",
+	"tie_fighter": "res://assets/fotg/sfx/eng_tie_steady.wav",
+	"tie_interceptor": "res://assets/fotg/sfx/eng_tie_steady.wav",
+	"tie_bomber": "res://assets/fotg/sfx/eng_tie_steady.wav",
+	"tie_defender": "res://assets/fotg/sfx/eng_tie_steady.wav",
+	"tie_droid": "res://assets/fotg/sfx/eng_tie_steady.wav",
 	"vulture": "res://assets/fotg/sfx/eng_vulture.mp3",
 	"tridroid": "res://assets/fotg/sfx/eng_vulture.mp3",
 	"rz2_awing": "res://assets/fotg/sfx/engine_awing.wav",
@@ -1194,7 +1194,7 @@ func _resolve_engine_path(ship_id: String) -> String:
 		return p
 	var sl: String = ship_id.to_lower()
 	if "tie" in sl or "fo_tie" in sl or "clawcraft" in sl or "sith_fighter" in sl or "sith_interceptor" in sl:
-		return "res://assets/fotg/sfx/eng_tie.mp3"
+		return "res://assets/fotg/sfx/eng_tie_steady.wav"
 	if "eta2" in sl or "delta7" in sl or "naboo" in sl or "aurek" in sl:
 		return "res://assets/fotg/sfx/eng_n1.mp3"
 	if "vulture" in sl or "hyena" in sl or "nantex" in sl or "belbullab" in sl or "vong" in sl:
@@ -1207,11 +1207,33 @@ func _resolve_engine_path(ship_id: String) -> String:
 		return "res://assets/fotg/sfx/eng_xwing.mp3"
 	return "res://assets/fotg/sfx/eng_xwing.mp3"
 
+func _ensure_engine_stream_loop(s: AudioStream) -> void:
+	if s == null:
+		return
+	if s is AudioStreamMP3:
+		(s as AudioStreamMP3).loop = true
+	elif s is AudioStreamOggVorbis:
+		(s as AudioStreamOggVorbis).loop = true
+	elif s is AudioStreamWAV:
+		var w := s as AudioStreamWAV
+		if w.loop_mode == AudioStreamWAV.LOOP_DISABLED:
+			if w.loop_end <= 0 and (w.format == AudioStreamWAV.FORMAT_16_BITS or w.format == AudioStreamWAV.FORMAT_8_BITS):
+				var bytes_per_frame: int = (2 if w.format == AudioStreamWAV.FORMAT_16_BITS else 1) * (2 if w.stereo else 1)
+				if bytes_per_frame > 0 and w.data.size() > 0:
+					w.loop_begin = 0
+					w.loop_end = int(w.data.size() / bytes_per_frame)
+					w.loop_mode = AudioStreamWAV.LOOP_FORWARD
+			elif w.loop_end > 0:
+				w.loop_mode = AudioStreamWAV.LOOP_FORWARD
+
 func get_engine_stream(ship_id: String) -> AudioStream:
 	var p: String = _resolve_engine_path(ship_id)
 	var s: AudioStream = _load_stream(p)
+	if s == null and p == "res://assets/fotg/sfx/eng_tie_steady.wav":
+		s = _load_stream("res://assets/fotg/sfx/eng_tie.mp3")
 	if s == null:
 		s = _load_stream("res://assets/fotg/sfx/eng_xwing.mp3")
+	_ensure_engine_stream_loop(s)
 	return s
 
 func start_engine(ship_id: String) -> void:

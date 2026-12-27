@@ -1956,10 +1956,12 @@ func apply_bf2_architecture_weathering(node: Node, weather_amt: float = 1.0, wor
 					sh_mat.set_shader_parameter("uv1_scale", sm.uv1_scale)
 					sh_mat.set_shader_parameter("uv1_offset", sm.uv1_offset)
 					var is_colored_accent: bool = ("copper" in mlow) or ("bronze" in mlow) or ("brass" in mlow) or ("crimson" in mlow) or ("clamp" in mlow) or ("pipe" in mlow)
-					var eff_w: float = weather_amt * (0.55 if is_colored_accent else 1.0)
-					var eff_ground: float = 0.94 if is_colored_accent else 0.68
+					var is_fondor_isd_hull: bool = ("durasteelhull" in mlow) or ("armordeck" in mlow)
+					var eff_w: float = weather_amt * (0.50 if is_colored_accent else (0.72 if is_fondor_isd_hull else 1.0))
+					var eff_ground: float = 0.94 if is_colored_accent else (0.88 if is_fondor_isd_hull else 0.68)
 					if "darkstructure" in mlow:
-						eff_ground = 0.86
+						eff_w = weather_amt * 0.72
+						eff_ground = 0.88
 					sh_mat.set_shader_parameter("bf2_weather_amt", eff_w)
 					sh_mat.set_shader_parameter("bf2_world_scale", world_scale)
 					sh_mat.set_shader_parameter("bf2_albedo_ground", eff_ground)
