@@ -939,6 +939,7 @@ var _bolt_dark_check_cd: float = 0.0
 var _pyro_tex: Texture2D = null
 var _puff_tex: Texture2D = null
 var _smoke_plumes: Array[Dictionary] = []
+var _fighter_puffs: Array[Dictionary] = []
 var _sun_dir_world: Vector3 = Vector3(0.45, 0.78, 0.43).normalized()
 var _sun_col: Color = Color(1.20, 1.08, 0.92)
 var _ambient_col: Color = Color(0.20, 0.23, 0.28)
@@ -958,6 +959,8 @@ const MAX_EXPLOSIONS_DESKTOP: int = 34
 const MAX_EXPLOSIONS_MOBILE: int = 16
 const MAX_SMOKE_PLUMES_DESKTOP: int = 24
 const MAX_SMOKE_PLUMES_MOBILE: int = 10
+const MAX_FIGHTER_PUFFS_DESKTOP: int = 44
+const MAX_FIGHTER_PUFFS_MOBILE: int = 16
 const BF2_PYRO_ATLAS_PATH: String = "res://assets/vfx/bf2_pyro_8x8.png"
 const BF2_SMOKE_LIT_ATLAS_PATH: String = "res://assets/vfx/bf2_smoke_lit_4x4.png"
 const SHIELD_RIPPLE_SHADER_PATH: String = "res://assets/shaders/capital_shield_ripple.gdshader"
@@ -2558,6 +2561,62 @@ func spawn_smoke_plume(pos: Vector3, drift_vel: Vector3 = Vector3(0.0, 4.0, 0.0)
 		"dur": maxf(1.0, duration),
 	})
 
+func spawn_fighter_smoke_puff(pos: Vector3, drift_vel: Vector3 = Vector3.ZERO, size_m: float = 1.5, duration: float = 1.35, ember_amt: float = 0.56, ember_col: Color = Color(1.0, 0.44, 0.10)) -> void:
+	_ensure_vfx_textures()
+	if _puff_tex == null or _soot_shader == null:
+		return
+	if not _sun_synced:
+		_refresh_scene_sun_lighting(0.0, true)
+	var is_mob: bool = _is_mobile_mode_safe()
+	var max_p: int = MAX_FIGHTER_PUFFS_MOBILE if is_mob else MAX_FIGHTER_PUFFS_DESKTOP
+	while _fighter_puffs.size() >= max_p:
+		var old_fp: Dictionary = _fighter_puffs[0]
+		var old_n: Node3D = old_fp.get("node", null) as Node3D
+		if old_n != null and is_instance_valid(old_n):
+			old_n.queue_free()
+		_fighter_puffs.remove_at(0)
+
+	var sz0: float = clampf(size_m, 0.45, 3.8)
+	var sm_mat := ShaderMaterial.new()
+	sm_mat.shader = _soot_shader
+	sm_mat.render_priority = 0
+	sm_mat.set_shader_parameter("puff_tex", _puff_tex)
+	sm_mat.set_shader_parameter("cell_idx", float(randi() % 16))
+	var r0: float = randf_range(0.0, TAU)
+	sm_mat.set_shader_parameter("roll_angle", r0)
+	sm_mat.set_shader_parameter("flip_x", 1.0 if (randf() > 0.5) else 0.0)
+	sm_mat.set_shader_parameter("ember_col", ember_col)
+	sm_mat.set_shader_parameter("ember_amt", ember_amt)
+	sm_mat.set_shader_parameter("opacity", 0.0)
+	sm_mat.set_shader_parameter("soft_fade_dist", 0.0 if is_mob else clampf(sz0 * 1.4, 1.4, 5.5))
+	sm_mat.set_shader_parameter("mobile_fast", 1.0 if is_mob else 0.0)
+	_apply_sun_to_smoke_mat(sm_mat)
+	# Rich dark charcoal battle-soot tint so fighter damage trails read vividly against bright clouds & space
+	sm_mat.set_shader_parameter("lit_col", Color(0.28, 0.25, 0.24))
+	sm_mat.set_shader_parameter("dark_col", Color(0.05, 0.045, 0.05))
+
+	var mi := MeshInstance3D.new()
+	mi.mesh = _quad_mesh
+	mi.position = pos
+	mi.scale = Vector3.ONE * sz0
+	mi.material_override = sm_mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	_fighter_puffs.append({
+		"node": mi,
+		"mat": sm_mat,
+		"vel": drift_vel + Vector3(randf_range(-1.6, 1.6), randf_range(-1.0, 1.8), randf_range(-1.6, 1.6)),
+		"sz0": sz0,
+		"sz1": sz0 * 2.55,
+		"roll": r0,
+		"roll_spd": randf_range(-1.2, 1.2),
+		"ember0": ember_amt,
+		"op_peak": randf_range(0.68, 0.84),
+		"t": 0.0,
+		"dur": maxf(0.45, duration),
+	})
+
+
 func spawn_fighter_kill_explosion(pos: Vector3, ship_extent: float = 10.0, col: Color = Color(1.0, 0.62, 0.16), by_player: bool = false) -> void:
 	# Unmistakable high-visibility 3D starfighter kill detonation: punchy fireball + shockwave + crisp kill boom!
 	var main_s: float = clampf(ship_extent * 0.34, 3.2, 5.4)
@@ -2962,7 +3021,10 @@ func _process(delta: float) -> void:
 					ai_friendly_fire_hit.emit(t, b_shooter, not bool(t.get("alive")))
 					hit = true
 				elif t.is_in_group("player"):
-					t.call("apply_hit", float(b["damage"]), false)
+					if t.has_method("apply_hit_at"):
+						t.call("apply_hit_at", float(b["damage"]), false, imp_pos, hit_n)
+					else:
+						t.call("apply_hit", float(b["damage"]), false)
 					if b_is_ion and t.has_method("apply_ion_stun"):
 						t.call("apply_ion_stun", 1.35)
 					hit = true
@@ -3343,6 +3405,32 @@ func _process(delta: float) -> void:
 		if pu >= 1.0:
 			(pl["node"] as Node3D).queue_free()
 			_smoke_plumes.remove_at(i)
+
+	# Update sleek fighter-scale dark soot & ember damage trail puffs
+	for i in range(_fighter_puffs.size() - 1, -1, -1):
+		var fp: Dictionary = _fighter_puffs[i]
+		var fnode: MeshInstance3D = fp["node"] as MeshInstance3D
+		if fnode == null or not is_instance_valid(fnode):
+			_fighter_puffs.remove_at(i)
+			continue
+		var ft: float = float(fp["t"]) + delta
+		fp["t"] = ft
+		var fu: float = clampf(ft / float(fp["dur"]), 0.0, 1.0)
+		var fvel: Vector3 = (fp["vel"] as Vector3) * exp(-1.25 * delta)
+		fp["vel"] = fvel
+		fnode.position += fvel * delta
+		var fsz: float = lerpf(float(fp["sz0"]), float(fp["sz1"]), pow(fu, 0.68))
+		fnode.scale = Vector3.ONE * fsz
+		var fr: float = float(fp["roll"]) + float(fp["roll_spd"]) * delta
+		fp["roll"] = fr
+		var fmat: ShaderMaterial = fp["mat"] as ShaderMaterial
+		var fade_a: float = smoothstep(0.0, 0.10, fu) * (1.0 - smoothstep(0.48, 1.0, fu))
+		fmat.set_shader_parameter("opacity", float(fp["op_peak"]) * fade_a)
+		fmat.set_shader_parameter("ember_amt", float(fp["ember0"]) * pow(maxf(0.0, 1.0 - fu), 2.1))
+		fmat.set_shader_parameter("roll_angle", fr)
+		if fu >= 1.0:
+			fnode.queue_free()
+			_fighter_puffs.remove_at(i)
 
 	for i in range(_seismic_charges.size() - 1, -1, -1):
 		var sc: Dictionary = _seismic_charges[i]

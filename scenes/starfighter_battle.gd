@@ -864,6 +864,11 @@ func _ready() -> void:
 		_vfx.connect("ai_ion_disabled", _on_ai_ion_disabled)
 	if _player != null and _player.has_signal("ion_stunned"):
 		_player.connect("ion_stunned", _on_player_ion_stunned)
+	if _player != null and _player.has_signal("wing_ripped"):
+		_player.connect("wing_ripped", func(_s: float, _d: float):
+			if _hud != null:
+				_hud.notify_damage(false)
+		)
 	if tid_m in ["umbara", "kamino", "sullust", "exegol"]:
 		_player.set_headlights_enabled(true, true)
 		if _player2 != null:
@@ -10642,6 +10647,8 @@ func _process(delta: float) -> void:
 				var sp_cur: float = _player.speed
 				var sp_max: float = maxf(1.0, _player.boost_speed)
 				boost_bf2 = clampf(maxf(_player.boost_t, (sp_cur / sp_max - 0.72) * 1.45), 0.0, 1.0)
+				if _player.has_method("is_wing_ripped") and bool(_player.call("is_wing_ripped")):
+					boost_bf2 = maxf(boost_bf2, 0.35 + 0.48 * float(_player.call("get_wing_rip_fraction")))
 			if _outro_director != null and is_instance_valid(_outro_director) and bool(_outro_director.get("active")):
 				boost_bf2 = 0.0
 				ang_xy *= 0.25

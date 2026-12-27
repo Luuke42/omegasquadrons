@@ -1,6 +1,8 @@
 class_name AiSquadronShip
 extends Node3D
 
+const WingShearFX := preload("res://scripts/vfx/wing_shear_fx.gd")
+
 # Smart 3D Dogfighting AI starfighter (Order42-inspired pursuit, evade, banking & respawns).
 # Respects neutral_observer for Galaxy Explorer mode! Strictly 7-bit ASCII.
 
@@ -110,6 +112,9 @@ var _spin_t: float = 0.0
 var _spin_from_player: bool = false
 var _spin_axis: Vector3 = Vector3(0.4, 0.2, 1.0)
 var _spin_drift: Vector3 = Vector3.ZERO
+var _ai_wing_rip_data: Dictionary = {}
+var _ai_wing_rip_stump: Node3D = null
+var _ai_wing_rip_age: float = 0.0
 var _ai_archetype: String = "standard"
 var _ion_disabled_t: float = 0.0
 var _ion_from_player: bool = false
@@ -1313,11 +1318,23 @@ func _find_player_chaser() -> AiSquadronShip:
 				best = u
 	return best
 
+func _clear_ai_wing_rip() -> void:
+	if not _ai_wing_rip_data.is_empty():
+		WingShearFX.restore_model(_ai_wing_rip_data)
+		_ai_wing_rip_data = {}
+	if _ai_wing_rip_stump != null and is_instance_valid(_ai_wing_rip_stump):
+		if _ai_wing_rip_stump.get_parent() != null:
+			_ai_wing_rip_stump.get_parent().remove_child(_ai_wing_rip_stump)
+		_ai_wing_rip_stump.queue_free()
+	_ai_wing_rip_stump = null
+	_ai_wing_rip_age = 0.0
+
 func _force_kill_now(from_player: bool) -> void:
 	if not alive:
 		return
 	alive = false
 	_spinning_out = false
+	_clear_ai_wing_rip()
 	_ion_disabled_t = 0.0
 	_clear_ion_disable_fx()
 	_wing_form_active = false
@@ -1360,6 +1377,28 @@ func _begin_death_spin(from_player: bool) -> void:
 	var side_s: float = 1.0 if randf() > 0.5 else -1.0
 	_spin_axis = Vector3(randf_range(1.6, 3.2) * side_s, randf_range(-2.2, 2.2), randf_range(6.5, 10.5) * side_s)
 	_spin_drift = (velocity_world.normalized() if velocity_world.length_squared() > 1.0 else (-global_transform.basis.z)) * maxf(85.0, _speed * 0.92) + Vector3(randf_range(-18.0, 18.0), randf_range(-26.0, -8.0), randf_range(-18.0, 18.0))
+	# Detach REAL wing geometry & attach sculpted molten stump during AI death spin!
+	if _model != null and is_instance_valid(_model) and DisplayServer.get_name() != "headless":
+		_clear_ai_wing_rip()
+		_ai_wing_rip_data = WingShearFX.detach_real_wing(_model, _wing_pivots, ship_id, side_s, _extent, _cannon_markers, true)
+		if bool(_ai_wing_rip_data.get("ok", false)):
+			var is_dr_ai: bool = StarshipCrashFX.get_crash_archetype(ship_id) == "droid"
+			var st_loc: Vector3 = _ai_wing_rip_data.get("root_local", Vector3(side_s * _extent * 0.22, 0.0, 0.0)) as Vector3
+			var st_sc: float = float(_ai_wing_rip_data.get("stump_scale", clampf(_extent * 0.12, 0.5, 1.7)))
+			_ai_wing_rip_stump = WingShearFX.build_torn_wing_stump(side_s, st_sc, is_dr_ai, false, 1)
+			_ai_wing_rip_stump.position = st_loc
+			_model.add_child(_ai_wing_rip_stump)
+			_ai_wing_rip_age = 0.0
+			if _crash_fx != null and is_instance_valid(_crash_fx):
+				var mwxf: Transform3D = _model.global_transform
+				for pd_any in (_ai_wing_rip_data.get("detached_pieces", []) as Array):
+					var pd: Dictionary = pd_any as Dictionary
+					var pn: Node3D = pd.get("node", null) as Node3D
+					if pn == null:
+						continue
+					var lxf: Transform3D = pd.get("local_xf", Transform3D.IDENTITY) as Transform3D
+					var vb: Vector3 = pd.get("vel_bias", Vector3(side_s * 20.0, 8.0, 10.0)) as Vector3
+					_crash_fx.spawn_detached_wing_piece(pn, mwxf * lxf, velocity_world * 0.65 + mwxf.basis * vb, Vector3(randf_range(-7.0, 7.0), randf_range(-8.0, 8.0), randf_range(-10.0, 10.0)), _vfx, _crash_in_space, _crash_floor_y, _crash_is_water, is_dr_ai, _extent * 0.42, 3.6)
 	if _vfx != null:
 		_vfx.spawn_explosion(global_position, clampf(_extent * 0.14, 1.2, 2.2), Color(1.0, 0.54, 0.14), false)
 
@@ -1450,11 +1489,18 @@ func _process_death_spin(delta: float) -> void:
 	rotate_object_local(Vector3.FORWARD, _spin_axis.z * delta)
 	velocity_world = _spin_drift
 	_last_pos = nxt_pos
-	# Trail thick fireballs + occasional wild stray bolt!
+	_ai_wing_rip_age += delta
+	if _ai_wing_rip_stump != null and is_instance_valid(_ai_wing_rip_stump):
+		WingShearFX.update_stump_fx(_ai_wing_rip_stump, _ai_wing_rip_age, 0.85, clampf(_ai_wing_rip_age / 1.6, 0.0, 1.0))
+	# Trail thick sunlit smoke + fireballs + occasional wild stray bolt!
 	_dmg_smoke_cd -= delta
 	if _dmg_smoke_cd <= 0.0 and _vfx != null:
-		_dmg_smoke_cd = 0.09
-		_vfx.spawn_explosion(nxt_pos, clampf(_extent * 0.10, 0.75, 1.5), Color(1.0, 0.46, 0.12), false)
+		_dmg_smoke_cd = 0.055
+		var sp_pos: Vector3 = _ai_wing_rip_stump.global_position if (_ai_wing_rip_stump != null and is_instance_valid(_ai_wing_rip_stump)) else nxt_pos
+		if _vfx.has_method("spawn_fighter_smoke_puff"):
+			_vfx.call("spawn_fighter_smoke_puff", sp_pos, velocity_world * 0.10 + Vector3(0.0, 1.5, 0.0), clampf(_extent * 0.14, 1.0, 2.2), 1.35, 0.60, Color(1.0, 0.46, 0.12))
+		else:
+			_vfx.spawn_explosion(sp_pos, clampf(_extent * 0.06, 0.45, 0.95), Color(1.0, 0.46, 0.12), false)
 		if randf() < 0.28:
 			var wild_d: Vector3 = (-global_transform.basis.z + Vector3(randf_range(-0.35, 0.35), randf_range(-0.35, 0.35), randf_range(-0.35, 0.35))).normalized()
 			var wild_m: Vector3 = nxt_pos + wild_d * (_extent * 0.5)
@@ -1558,6 +1604,7 @@ func respawn_at(pos: Vector3) -> void:
 	_rescue_scraped_buzz = false
 	_spinning_out = false
 	_spin_t = 0.0
+	_clear_ai_wing_rip()
 	_ion_disabled_t = 0.0
 	_ion_from_player = false
 	_clear_ion_disable_fx()

@@ -1984,6 +1984,37 @@ class _Order42Canvas extends Control:
 				var sw := w * (0.35 + 0.55 * absf(cos(float(ei) * 2.7 + hud._time * 23.0)))
 				draw_rect(Rect2(sx, sy, sw, sh), Color(0.76, 0.94, 1.0, flash_a * 0.72), true)
 
+		# Terminal Wing-Rip Structural Failure Feedback: pulsing crimson outer rim + directional damage gauge (ZERO trick banners!)
+		var p_wing_rip: bool = (hud._player != null and is_instance_valid(hud._player) and hud._player.has_method("is_wing_ripped") and bool(hud._player.call("is_wing_ripped")))
+		if p_wing_rip:
+			var rip_f: float = float(hud._player.call("get_wing_rip_fraction")) if hud._player.has_method("get_wing_rip_fraction") else 0.5
+			var rip_side: float = float(hud._player.call("get_wing_rip_side")) if hud._player.has_method("get_wing_rip_side") else 1.0
+			var rip_rem: float = float(hud._player.call("get_wing_rip_remaining")) if hud._player.has_method("get_wing_rip_remaining") else 2.0
+			var rp: float = 0.48 + 0.52 * sin(hud._time * (14.0 + rip_f * 10.0))
+			var rw: float = 18.0 + rip_f * 26.0
+			var ra: float = (0.14 + 0.16 * rp) * (0.65 + 0.35 * rip_f)
+			for ri in range(3):
+				var rt0: float = float(ri) / 3.0
+				var rt1: float = float(ri + 1) / 3.0
+				var rin: float = rw * rt0
+				var rout: float = rw * rt1
+				var rthk: float = rout - rin
+				var rba: float = ra * pow(1.0 - rt0, 1.65)
+				var rcol := Color(1.0, 0.14, 0.08, rba)
+				draw_rect(Rect2(rin, rin, maxf(0.0, w - rin * 2.0), rthk), rcol, true)
+				draw_rect(Rect2(rin, h - rout, maxf(0.0, w - rin * 2.0), rthk), rcol, true)
+				draw_rect(Rect2(rin, rout, rthk, maxf(0.0, h - rout * 2.0)), rcol, true)
+				draw_rect(Rect2(w - rout, rout, rthk, maxf(0.0, h - rout * 2.0)), rcol, true)
+			# Compact diegetic structural-failure telemetry bar at top-center below tickets (leaves center sight 100% clear)
+			var bw_r: float = 248.0
+			var bx_r: float = cx - bw_r * 0.5
+			var by_r: float = 72.0
+			draw_rect(Rect2(bx_r, by_r, bw_r, 24.0), Color(0.08, 0.015, 0.012, 0.84), true)
+			draw_rect(Rect2(bx_r, by_r, bw_r, 24.0), Color(1.0, 0.24, 0.14, 0.55 + 0.45 * rp), false, 1.5)
+			var side_t: String = "STBD WING LOST" if rip_side > 0.0 else "PORT WING LOST"
+			draw_string(font, Vector2(bx_r + 8.0, by_r + 14.0), "%s  -  CORE %.1fs" % [side_t, rip_rem], HORIZONTAL_ALIGNMENT_CENTER, int(bw_r - 16.0), 10, Color(1.0, 0.86, 0.78, 0.96))
+			draw_rect(Rect2(bx_r + 8.0, by_r + 18.0, (bw_r - 16.0) * (1.0 - rip_f), 3.0), Color(1.0, 0.28, 0.12, 0.95), true)
+
 		# Episode III Buzz Droid Sabotage Visual Feedback: pulsing crimson rim + crackling electric short-circuit arcs & welding sparks
 		if hud._buzz_count > 0:
 			var b_sev: float = clampf(0.45 + float(hud._buzz_count) * 0.12, 0.50, 1.0)

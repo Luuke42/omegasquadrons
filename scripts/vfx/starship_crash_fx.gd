@@ -1,6 +1,8 @@
 class_name StarshipCrashFX
 extends Node3D
 
+const WingShearFX := preload("res://scripts/vfx/wing_shear_fx.gd")
+
 # Archetype-specific 3D burning starship crash animations (order42 StarshipCrashSystem parity):
 # - tie: high-RPM barrel-roll corkscrew + sheared solar wing panel
 # - snub_sfoil: asymmetric snap-roll spiral dive + sheared S-foil blade
@@ -127,32 +129,84 @@ func _char_wreck_recursive(node: Node) -> void:
 	for ch in node.get_children():
 		_char_wreck_recursive(ch)
 
+func spawn_detached_wing_piece(
+	piece_node: Node3D,
+	world_xf: Transform3D,
+	vel: Vector3,
+	ang_vel: Vector3,
+	vfx: SpaceVFX,
+	in_space: bool = false,
+	floor_y: float = -135.0,
+	is_water: bool = false,
+	is_droid: bool = false,
+	piece_extent: float = 4.0,
+	max_life: float = 4.8
+) -> Node3D:
+	if piece_node == null or not is_instance_valid(piece_node):
+		return null
+	_ensure_mats()
+	if piece_node.get_parent() != null:
+		piece_node.get_parent().remove_child(piece_node)
+	add_child(piece_node)
+	piece_node.global_transform = world_xf
+	# Attach sculpted molten fire core at the torn inner edge of the flying wing
+	var flame_sc: float = clampf(piece_extent * 0.28, 0.35, 1.35)
+	var plume: Node3D = WingShearFX.build_torn_wing_stump(1.0, flame_sc, is_droid, false, 1)
+	plume.name = "DetachedWingBurn"
+	piece_node.add_child(plume)
+	_pieces.append({
+		"node": piece_node,
+		"stump": plume,
+		"vel": vel,
+		"ang": ang_vel,
+		"age": 0.0,
+		"life": max_life,
+		"gravity": 0.0 if in_space else 21.0,
+		"drag": 0.14 if in_space else 0.42,
+		"floor_y": floor_y,
+		"is_water": is_water,
+		"is_droid": is_droid,
+		"vfx": vfx,
+		"smoke_cd": 0.05,
+		"spark_cd": 0.14,
+		"ext": piece_extent,
+	})
+	return piece_node
+
+
 func spawn_crash(ship_id: String, world_xf: Transform3D, vel: Vector3, vfx: SpaceVFX, in_space: bool = false, floor_y: float = -135.0, is_water: bool = false, max_life_override: float = -1.0) -> Node3D:
 	_ensure_mats()
 	var spec := ShipCatalog.get_ship(ship_id)
 	var ext: float = float(spec.get("extent", 11.0))
 	var arch := get_crash_archetype(ship_id)
 	var side: float = 1.0 if randf() > 0.5 else -1.0
+	var is_droid: bool = (arch == "droid")
 
-	# In space, lightweight TIEs / interceptors / droids immediately disintegrate into blazing sheared fragments
-	# instead of leaving an intact-looking ship flying straight (prevents players shooting already-dead targets!).
+	# In space, lightweight TIEs / interceptors / droids immediately disintegrate into real sheared wing fragments
 	if in_space and max_life_override <= 0.0 and arch in ["tie", "razor_interceptor", "droid"]:
-		var frag_cnt: int = 2 if SquadronState.is_mobile_mode() else 3
-		for fi in range(frag_cnt):
-			var piece := _make_sheared_piece(arch, ext * randf_range(0.85, 1.25))
-			add_child(piece)
-			var f_side: float = 1.0 if (fi % 2 == 0) else -1.0
-			var f_dir: Vector3 = (world_xf.basis.x * f_side * randf_range(0.65, 1.15) + world_xf.basis.y * randf_range(-0.65, 0.85) - world_xf.basis.z * randf_range(0.15, 0.65)).normalized()
-			piece.global_position = world_xf.origin + f_dir * (ext * 0.28)
-			piece.global_basis = world_xf.basis
-			_pieces.append({
-				"node": piece,
-				"vel": vel * 0.45 + f_dir * randf_range(34.0, 62.0),
-				"ang": Vector3(randf_range(-8.5, 8.5), randf_range(-9.0, 9.0), randf_range(-11.0, 11.0)),
-				"age": 0.0,
-				"life": randf_range(1.6, 2.5),
-				"gravity": 0.0,
-			})
+		var tmp_model := ShipCatalog.instantiate_glb(str(spec["glb"]), ext, float(spec.get("rot_y", 180.0)), false, spec)
+		if tmp_model != null:
+			var tmp_pivots: Array = ShipCatalog.setup_wing_pivots(tmp_model, ship_id, false)
+			var rip_a: Dictionary = WingShearFX.detach_real_wing(tmp_model, tmp_pivots, ship_id, side, ext, [], true)
+			var rip_b: Dictionary = WingShearFX.detach_real_wing(tmp_model, tmp_pivots, ship_id, -side, ext, [], true)
+			var spawned_any: bool = false
+			for rip_d in [rip_a, rip_b]:
+				var ps_side: float = float(rip_d.get("side", 1.0))
+				for pd_any in (rip_d.get("detached_pieces", []) as Array):
+					var pd: Dictionary = pd_any as Dictionary
+					var pn: Node3D = pd.get("node", null) as Node3D
+					if pn == null:
+						continue
+					var lxf: Transform3D = pd.get("local_xf", Transform3D.IDENTITY) as Transform3D
+					var p_wxf: Transform3D = world_xf * lxf
+					var f_dir: Vector3 = (world_xf.basis.x * ps_side * randf_range(0.65, 1.15) + world_xf.basis.y * randf_range(-0.55, 0.75) - world_xf.basis.z * randf_range(0.10, 0.55)).normalized()
+					var p_vel: Vector3 = vel * 0.48 + f_dir * randf_range(28.0, 56.0)
+					var p_ang := Vector3(randf_range(-7.5, 7.5), randf_range(-8.0, 8.0), randf_range(-10.5, 10.5))
+					spawn_detached_wing_piece(pn, p_wxf, p_vel, p_ang, vfx, true, floor_y, false, is_droid, ext * 0.42, randf_range(1.8, 2.8))
+					spawned_any = true
+			tmp_model.queue_free()
+			if spawned_any:
+				return null
 		return null
 
 	var max_active: int = 3 if SquadronState.is_mobile_mode() else 6
@@ -172,16 +226,14 @@ func spawn_crash(ship_id: String, world_xf: Transform3D, vel: Vector3, vfx: Spac
 		ShipCatalog.call("set_hull_damage_frac", wreck, 1.0)
 	_char_wreck_recursive(wreck)
 	root.add_child(wreck)
+	var wreck_pivots: Array = ShipCatalog.setup_wing_pivots(wreck, ship_id, false)
+	var wreck_rip: Dictionary = WingShearFX.detach_real_wing(wreck, wreck_pivots, ship_id, side, ext, [], true)
 
-	# Prominent burning plasma/fire core on the dying hulk so it reads IMMEDIATELY as destroyed!
-	var fire_core := MeshInstance3D.new()
-	var fsm := SphereMesh.new()
-	fsm.radius = maxf(1.35, ext * 0.34)
-	fsm.height = fsm.radius * 2.0
-	fire_core.mesh = fsm
-	fire_core.material_override = _spark_mat if arch == "droid" else _flame_mat
-	fire_core.position = Vector3(side * ext * 0.16, ext * 0.08, ext * 0.10)
-	fire_core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Sculpted burning torn wing-root stump on the dying hulk (zero primitive box/sphere stubs!)
+	var stump_pos: Vector3 = wreck_rip.get("root_local", Vector3(side * ext * 0.18, ext * 0.04, ext * 0.06)) as Vector3
+	var stump_sc: float = float(wreck_rip.get("stump_scale", clampf(ext * 0.12, 0.55, 1.8)))
+	var fire_core: Node3D = WingShearFX.build_torn_wing_stump(side, stump_sc, is_droid, false, 1)
+	fire_core.position = stump_pos
 	root.add_child(fire_core)
 
 	var ang_vel := Vector3.ZERO
@@ -215,23 +267,19 @@ func spawn_crash(ship_id: String, world_xf: Transform3D, vel: Vector3, vfx: Spac
 	if max_life_override > 0.0:
 		max_life = max_life_override
 
-	# Spawn 2 sheared wing / engine nacelle / hull fragments tumbling away
-	for pi in range(2):
-		var piece := _make_sheared_piece(arch, ext)
-		add_child(piece)
-		var ps: float = side if pi == 0 else -side
-		piece.global_position = world_xf.origin + world_xf.basis.x * (ps * ext * 0.35)
-		piece.global_basis = world_xf.basis
-		_pieces.append({
-			"node": piece,
-			"vel": vel * 0.62 + world_xf.basis.x * (ps * randf_range(26.0, 44.0)) + Vector3(0.0, randf_range(6.0, 18.0), 0.0),
-			"ang": Vector3(randf_range(-6.5, 6.5), randf_range(-7.0, 7.0), randf_range(-9.0, 9.0)),
-			"age": 0.0,
-			"life": max_life + 1.2,
-			"gravity": 0.0 if in_space else 18.0,
-			"floor_y": floor_y,
-			"is_water": is_water,
-		})
+	# Launch real detached wing piece(s) tumbling away from the wreck
+	var det_list: Array = wreck_rip.get("detached_pieces", []) as Array
+	for pd_any in det_list:
+		var pd: Dictionary = pd_any as Dictionary
+		var pn: Node3D = pd.get("node", null) as Node3D
+		if pn == null:
+			continue
+		var lxf: Transform3D = pd.get("local_xf", Transform3D.IDENTITY) as Transform3D
+		var vb_loc: Vector3 = pd.get("vel_bias", Vector3(side * 22.0, 10.0, 12.0)) as Vector3
+		var p_wxf: Transform3D = world_xf * lxf
+		var p_vel: Vector3 = vel * 0.62 + world_xf.basis * vb_loc
+		var p_ang := Vector3(randf_range(-6.5, 6.5), randf_range(-7.0, 7.0), randf_range(-9.5, 9.5))
+		spawn_detached_wing_piece(pn, p_wxf, p_vel, p_ang, vfx, in_space, floor_y, is_water, is_droid, ext * 0.42, max_life + 1.4)
 
 	_active.append({
 		"node": root,
@@ -272,16 +320,19 @@ func _process(delta: float) -> void:
 		n.rotate_object_local(Vector3.UP, av.y * delta)
 		n.rotate_object_local(Vector3.BACK, av.z * delta)
 
-		var fl: MeshInstance3D = c["fire"]
+		var fl: Node3D = c["fire"] as Node3D
 		if fl != null and is_instance_valid(fl):
-			fl.scale = Vector3.ONE * (0.90 + 0.35 * sin(age * 34.0))
+			WingShearFX.update_stump_fx(fl, age, clampf(vel.length() / 110.0, 0.3, 1.4), clampf(age / maxf(0.5, float(c["max_life"])), 0.0, 1.0))
 
 		var vfx: SpaceVFX = c["vfx"]
 		c["smoke_cd"] = float(c["smoke_cd"]) - delta
 		if float(c["smoke_cd"]) <= 0.0 and vfx != null and is_instance_valid(vfx):
-			c["smoke_cd"] = 0.22 if SquadronState.is_mobile_mode() else 0.14
-			var s_col := Color(0.32, 0.86, 1.0) if str(c["arch"]) == "droid" else Color(1.0, 0.54, 0.14)
-			vfx.spawn_explosion(n.global_position, 0.55, s_col, false)
+			c["smoke_cd"] = 0.12 if SquadronState.is_mobile_mode() else 0.055
+			var s_col := Color(0.32, 0.86, 1.0) if str(c["arch"]) == "droid" else Color(1.0, 0.50, 0.12)
+			if vfx.has_method("spawn_fighter_smoke_puff"):
+				vfx.call("spawn_fighter_smoke_puff", n.global_position, vel * 0.10 + Vector3(0.0, 1.8, 0.0), clampf(float(c["ext"]) * 0.15, 1.1, 2.4), 1.45, 0.56, s_col)
+			else:
+				vfx.spawn_explosion(n.global_position, 0.48, s_col, false)
 
 		c["sub_cd"] = float(c["sub_cd"]) - delta
 		if float(c["sub_cd"]) <= 0.0 and vfx != null and is_instance_valid(vfx):
@@ -314,6 +365,8 @@ func _process(delta: float) -> void:
 		pd["age"] = pa
 		var pv: Vector3 = pd["vel"]
 		var pgrav: float = float(pd["gravity"])
+		var pdrag: float = float(pd.get("drag", 0.18))
+		pv *= exp(-pdrag * delta)
 		pv.y -= pgrav * delta
 		pd["vel"] = pv
 		pn.global_position += pv * delta
@@ -321,11 +374,34 @@ func _process(delta: float) -> void:
 		pn.rotate_x(pa_v.x * delta)
 		pn.rotate_y(pa_v.y * delta)
 		pn.rotate_z(pa_v.z * delta)
+		var pstump: Node3D = pd.get("stump", null) as Node3D
+		if pstump != null and is_instance_valid(pstump):
+			WingShearFX.update_stump_fx(pstump, pa, clampf(pv.length() / 90.0, 0.25, 1.3), clampf(pa / maxf(0.5, float(pd["life"])), 0.0, 1.0))
+		var pvfx: SpaceVFX = pd.get("vfx", null) as SpaceVFX
+		if pvfx != null and is_instance_valid(pvfx):
+			var sm_cd: float = float(pd.get("smoke_cd", 0.08)) - delta
+			if sm_cd <= 0.0:
+				sm_cd = 0.12 if SquadronState.is_mobile_mode() else 0.055
+				var p_col := Color(0.32, 0.88, 1.0) if bool(pd.get("is_droid", false)) else Color(1.0, 0.46, 0.10)
+				if pvfx.has_method("spawn_fighter_smoke_puff"):
+					pvfx.call("spawn_fighter_smoke_puff", pn.global_position, pv * 0.10 + Vector3(0.0, 1.2, 0.0), clampf(float(pd.get("ext", 4.0)) * 0.20, 0.72, 1.55), 1.25, 0.55, p_col)
+			pd["smoke_cd"] = sm_cd
+			var sp_cd: float = float(pd.get("spark_cd", 0.22)) - delta
+			if sp_cd <= 0.0:
+				sp_cd = randf_range(0.22, 0.44)
+				var sp_col := Color(0.36, 0.90, 1.0) if bool(pd.get("is_droid", false)) else Color(1.0, 0.62, 0.16)
+				pvfx.spawn_explosion(pn.global_position, 0.42, sp_col, false)
+			pd["spark_cd"] = sp_cd
 		var p_fl_y: float = float(pd.get("floor_y", -99999.0))
-		var p_hit_water: bool = bool(pd.get("is_water", false)) and (pgrav > 0.0) and (pn.global_position.y <= p_fl_y)
-		if p_hit_water:
-			if _water_fx != null and is_instance_valid(_water_fx) and _water_fx.has_method("add_bolt_water_impact"):
-				_water_fx.call("add_bolt_water_impact", Vector3(pn.global_position.x, p_fl_y, pn.global_position.z), Color(0.86, 0.92, 0.98), 0.82)
+		var p_hit_floor: bool = (pgrav > 0.0) and (pn.global_position.y <= p_fl_y)
+		if p_hit_floor:
+			if bool(pd.get("is_water", false)):
+				if _water_fx != null and is_instance_valid(_water_fx) and _water_fx.has_method("add_bolt_water_impact"):
+					_water_fx.call("add_bolt_water_impact", Vector3(pn.global_position.x, p_fl_y, pn.global_position.z), Color(0.86, 0.94, 1.0), 1.15)
+				if pvfx != null and is_instance_valid(pvfx):
+					pvfx.spawn_explosion(Vector3(pn.global_position.x, p_fl_y + 1.5, pn.global_position.z), 1.2, Color(0.76, 0.90, 1.0), false)
+			elif pvfx != null and is_instance_valid(pvfx):
+				pvfx.spawn_explosion(pn.global_position, 1.35, Color(1.0, 0.54, 0.14), false)
 			pn.queue_free()
 			_pieces.remove_at(pi)
 			continue

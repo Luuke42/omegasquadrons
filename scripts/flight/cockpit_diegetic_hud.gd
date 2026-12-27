@@ -69,6 +69,8 @@ var _fire_link: String = "DUAL"
 var _lock_progress: float = 0.0
 var _alt_text: String = ""
 var _buzz_count: int = 0
+var _wing_ripped: bool = false
+var _ion_stunned: bool = false
 var _enemy_count: int = 0
 var _power_mode: int = 0
 var _power_pips: Dictionary = {"wpn": 4, "eng": 4, "shd": 4, "max": 8, "has_shd": true, "mode": 0}
@@ -1114,6 +1116,8 @@ func update_telemetry(
 			_power_mode = int(player.call("get_power_mode"))
 		if player.has_method("get_power_pips"):
 			_power_pips = player.call("get_power_pips") as Dictionary
+		_wing_ripped = player.has_method("is_wing_ripped") and bool(player.call("is_wing_ripped"))
+		_ion_stunned = player.has_method("is_ion_stunned") and bool(player.call("is_ion_stunned"))
 
 	if cds.size() >= 1:
 		_cds[0] = maxf(0.0, float(cds[0]))
@@ -1329,6 +1333,10 @@ class _DiegeticCanvas extends Control:
 		var al_c: Color = th["alert"] as Color
 		var wn_c: Color = th["warn"] as Color
 		var hi_c: Color = th["text_hi"] as Color
+		if owner_hud._wing_ripped:
+			return {"msg": "WING LOSS", "col": Color(1.0, 0.14, 0.08, 1.0), "flash": sin(t * 22.0) > -0.15}
+		if owner_hud._ion_stunned:
+			return {"msg": "ION STUN", "col": Color(0.28, 0.88, 1.0, 1.0), "flash": sin(t * 18.0) > -0.20}
 		if owner_hud._buzz_count > 0:
 			return {"msg": "BUZZ (%d)" % owner_hud._buzz_count, "col": al_c, "flash": sin(t * 14.0) > -0.25}
 		if owner_hud._hull_f <= CockpitDiegeticHUD.LOW_HULL_THRESHOLD:

@@ -1,6 +1,8 @@
 class_name PlayerStarfighter
 extends Node3D
 
+const WingShearFX := preload("res://scripts/vfx/wing_shear_fx.gd")
+
 # Superior-feel 6DOF starfighter controller surpassing both order42 & Battlefront II (2017):
 # - Fluid mouse virtual-stick steering (nonlinear precision curve) + keyboard + full gamepad
 # - Sweet-spot combat throttle agility curve (peak 1.28x turn rate around 45-60% throttle)
@@ -17,6 +19,7 @@ signal player_damaged(amount: float)
 signal bolt_emitted(origin: Vector3, dir: Vector3, col: Color)
 signal hud_notice(msg: String, col: Color, dur: float)
 signal ion_stunned(dur: float)
+signal wing_ripped(side: float, dur: float)
 signal tow_cable_requested(player_node: Node3D)
 signal camera_mode_changed(mode_idx: int)
 signal respawn_choice_needed()
@@ -402,6 +405,20 @@ var _buzz_preview_mode: bool = false
 var _detached_debris: Array[Dictionary] = []
 var _buzz_socket_arc: Node3D = null
 var _ion_stun_t: float = 0.0
+var _ion_arc_halo: Node3D = null
+var _wing_ripped: bool = false
+var _wing_rip_side: float = 1.0
+var _wing_rip_t: float = 0.0
+var _wing_rip_dur: float = 3.85
+var _wing_rip_data: Dictionary = {}
+var _wing_rip_ck_data: Dictionary = {}
+var _wing_rip_stump: Node3D = null
+var _wing_rip_ck_stump: Node3D = null
+var _wing_rip_disabled_cannons: Array[int] = []
+var _wing_rip_smoke_cd: float = 0.0
+var _wing_rip_blast_cd: float = 0.0
+var _wing_rip_damage_accum: float = 0.0
+var _wing_rip_last_hit_side: float = 0.0
 
 func _ready() -> void:
 	# Update player ship & camera strictly BEFORE AI (-8), HyperspaceArrival (-5), battle scene (5), and FlightHUD (10)
@@ -3663,14 +3680,35 @@ func apply_collision_bounce(push_normal: Vector3, dmg: float, notice_msg: String
 		hud_notice.emit("BUZZ DROIDS SCRAPED OFF!", Color(0.42, 0.92, 1.0), 1.8)
 	if _vfx != null:
 		_vfx.spawn_explosion(global_position - n * (_extent * 0.35), 1.1, Color(1.0, 0.66, 0.24), false)
+	if _wing_ripped:
+		var is_wat_hit: bool = _crash_is_water or ("WATER" in notice_msg.to_upper())
+		_detonate_wing_rip_crash(n, is_wat_hit)
+		return
+	var head_on_k: float = absf((-global_transform.basis.z).dot(n))
+	var scrape_side: float = global_transform.basis.x.dot(-n)
+	if absf(scrape_side) < 0.08:
+		scrape_side = 1.0 if randf() > 0.5 else -1.0
+	else:
+		scrape_side = 1.0 if scrape_side >= 0.0 else -1.0
+	_wing_rip_last_hit_side = scrape_side
 	if dmg > 0.0:
 		var saved_inv: float = spawn_invuln_t
 		if saved_inv > 0.0 and _elapsed >= 1.2:
 			spawn_invuln_t = 0.0
-		apply_damage(dmg)
+		var would_rip_glancing: bool = (head_on_k < 0.74 and dmg >= 16.0 and shield <= dmg * 0.4 and (hull - dmg) <= max_hull * 0.20)
+		var would_die_head_on: bool = (head_on_k >= 0.76 and shield <= 0.0 and (hull - dmg) <= 0.0)
+		if would_die_head_on:
+			hull = 0.0
+			_trigger_death()
+		elif would_rip_glancing:
+			shield = 0.0
+			if not trigger_wing_rip(scrape_side, randf_range(3.4, 4.2)):
+				apply_damage(dmg)
+		else:
+			apply_damage(dmg)
 		if saved_inv > 0.0 and _elapsed >= 1.2 and alive:
 			spawn_invuln_t = saved_inv
-	if not notice_msg.is_empty():
+	if not notice_msg.is_empty() and not _wing_ripped:
 		hud_notice.emit(notice_msg, Color(1.0, 0.44, 0.24), 1.8)
 
 func set_env_cooling_bonus(mult: float) -> void:
@@ -4028,7 +4066,11 @@ func _ensure_desktop_cockpit() -> void:
 		_cockpit_ext_wing_pivots = ShipCatalog.setup_wing_pivots(_desktop_cockpit_ext, ship_id, false)
 		if not _cockpit_ext_wing_pivots.is_empty():
 			ShipCatalog.set_wing_fold_amount(_cockpit_ext_wing_pivots, _wings_fold_t)
+		if _wing_ripped:
+			_apply_wing_rip_to_cockpit_ext()
 	_setup_desktop_cockpit_lights()
+	if _wing_ripped:
+		_apply_wing_rip_to_cockpit_ext()
 
 func _bind_cockpit_glass_reflection_tex(ck_root: Node3D) -> void:
 	if ck_root == null or not is_instance_valid(ck_root) or _diegetic_hud == null or not is_instance_valid(_diegetic_hud):
@@ -4425,10 +4467,10 @@ func _build_cockpit_warn_lamp(eye_pos: Vector3, c_mask: int) -> void:
 func _update_cockpit_low_hp_warning(delta: float, show_ck_l: bool) -> void:
 	# Strictly visual silent low-health crimson warning beacon (ZERO audio!)
 	var hull_frac: float = clampf(hull / maxf(1.0, max_hull), 0.0, 1.0)
-	var low_hp: bool = alive and hull_frac <= COCKPIT_LOW_HP_THRESHOLD
+	var low_hp: bool = alive and (hull_frac <= COCKPIT_LOW_HP_THRESHOLD or _wing_ripped)
 	if low_hp:
-		var sev: float = clampf((COCKPIT_LOW_HP_THRESHOLD - hull_frac) / 0.20, 0.0, 1.0)
-		var hz: float = lerpf(1.6, 3.2, sev)
+		var sev: float = 1.0 if _wing_ripped else clampf((COCKPIT_LOW_HP_THRESHOLD - hull_frac) / 0.20, 0.0, 1.0)
+		var hz: float = 4.6 if _wing_ripped else lerpf(1.6, 3.2, sev)
 		_ck_low_hp_phase = fmod(_ck_low_hp_phase + delta * hz * TAU, TAU)
 		var pulse: float = pow(0.5 + 0.5 * sin(_ck_low_hp_phase), lerpf(1.55, 2.20, sev))
 		if _ck_low_hp_light != null and is_instance_valid(_ck_low_hp_light):
@@ -4782,8 +4824,241 @@ func cycle_camera() -> void:
 func apply_hit(dmg: float, _from_player: bool = false) -> void:
 	apply_damage(dmg)
 
+func apply_hit_at(dmg: float, _from_player: bool = false, hit_pos: Vector3 = Vector3.ZERO, _hit_normal: Vector3 = Vector3.UP) -> void:
+	if hit_pos != Vector3.ZERO:
+		var rel_x: float = (hit_pos - global_position).dot(global_transform.basis.x)
+		if absf(rel_x) > 0.25:
+			_wing_rip_last_hit_side = 1.0 if rel_x >= 0.0 else -1.0
+	apply_damage(dmg)
+
+func is_wing_ripped() -> bool:
+	return alive and _wing_ripped
+
+func get_wing_rip_side() -> float:
+	return _wing_rip_side
+
+func get_wing_rip_fraction() -> float:
+	return clampf(_wing_rip_t / maxf(0.1, _wing_rip_dur), 0.0, 1.0) if _wing_ripped else 0.0
+
+func get_wing_rip_remaining() -> float:
+	return maxf(0.0, _wing_rip_dur - _wing_rip_t) if _wing_ripped else 0.0
+
+func _is_droid_ship() -> bool:
+	return StarshipCrashFX.get_crash_archetype(ship_id) == "droid"
+
+func _clear_ion_arc_halo() -> void:
+	if _ion_arc_halo != null and is_instance_valid(_ion_arc_halo):
+		if _ion_arc_halo.get_parent() != null:
+			_ion_arc_halo.get_parent().remove_child(_ion_arc_halo)
+		_ion_arc_halo.queue_free()
+	_ion_arc_halo = null
+
+func _clear_wing_rip_state() -> void:
+	if not _wing_rip_data.is_empty():
+		WingShearFX.restore_model(_wing_rip_data)
+		_wing_rip_data = {}
+	if not _wing_rip_ck_data.is_empty():
+		WingShearFX.restore_model(_wing_rip_ck_data)
+		_wing_rip_ck_data = {}
+	if _wing_rip_stump != null and is_instance_valid(_wing_rip_stump):
+		if _wing_rip_stump.get_parent() != null:
+			_wing_rip_stump.get_parent().remove_child(_wing_rip_stump)
+		_wing_rip_stump.queue_free()
+	_wing_rip_stump = null
+	if _wing_rip_ck_stump != null and is_instance_valid(_wing_rip_ck_stump):
+		if _wing_rip_ck_stump.get_parent() != null:
+			_wing_rip_ck_stump.get_parent().remove_child(_wing_rip_ck_stump)
+		_wing_rip_ck_stump.queue_free()
+	_wing_rip_ck_stump = null
+	_wing_ripped = false
+	_wing_rip_t = 0.0
+	_wing_rip_damage_accum = 0.0
+	_wing_rip_disabled_cannons.clear()
+
+func _apply_wing_rip_to_cockpit_ext() -> void:
+	if not _wing_ripped:
+		return
+	if _wing_rip_ck_stump != null and is_instance_valid(_wing_rip_ck_stump):
+		return
+	if _desktop_cockpit_ext != null and is_instance_valid(_desktop_cockpit_ext):
+		_wing_rip_ck_data = WingShearFX.detach_real_wing(_desktop_cockpit_ext, _cockpit_ext_wing_pivots, ship_id, _wing_rip_side, _extent, [], false)
+		var root_loc: Vector3 = _wing_rip_ck_data.get("root_local", Vector3(_wing_rip_side * _extent * 0.20, 0.0, 0.0)) as Vector3
+		var stump_sc: float = float(_wing_rip_ck_data.get("stump_scale", clampf(_extent * 0.11, 0.50, 1.8)))
+		_wing_rip_ck_stump = WingShearFX.build_torn_wing_stump(_wing_rip_side, stump_sc, _is_droid_ship(), true, _cockpit_ext_layer())
+		_wing_rip_ck_stump.position = root_loc
+		_desktop_cockpit_ext.add_child(_wing_rip_ck_stump)
+	elif _desktop_cockpit != null and is_instance_valid(_desktop_cockpit):
+		# Self-contained cockpit GLBs (X-Wing, TIE, A-Wing, Y-Wing, Eta-2): hide any built-in wing meshes on ripped side & mount burning stump right outside side glass!
+		var hidden_ck: Array[Node3D] = []
+		var stk: Array[Node] = [_desktop_cockpit]
+		var found_wing_loc := Vector3.ZERO
+		var found_wing: bool = false
+		while not stk.is_empty():
+			var cur: Node = stk.pop_back()
+			if cur == null or cur == _diegetic_hud:
+				continue
+			if cur is Node3D and cur != _desktop_cockpit:
+				var nl: String = String(cur.name).to_lower()
+				if ("wing" in nl or "foil" in nl or "pylon" in nl or "nacelle" in nl) and not ("cockpit" in nl) and not ("canopy" in nl) and not ("hull" in nl):
+					var wb_d: Dictionary = WingShearFX._calc_aabb_in_root(cur, _desktop_cockpit)
+					if bool(wb_d.get("valid", false)):
+						var wb: AABB = wb_d["aabb"]
+						if wb.get_center().x * _wing_rip_side > 0.45:
+							(cur as Node3D).visible = false
+							hidden_ck.append(cur as Node3D)
+							if not found_wing:
+								found_wing_loc = Vector3(_wing_rip_side * maxf(1.15, absf(wb.position.x if _wing_rip_side > 0.0 else wb.end.x)), clampf(wb.get_center().y, -0.35, 0.25), clampf(wb.get_center().z, -1.6, 0.35))
+								found_wing = true
+							continue
+			for ch in cur.get_children():
+				stk.append(ch)
+		_wing_rip_ck_data = {"hidden_nodes": hidden_ck, "sliced_meshes": []}
+		_wing_rip_ck_stump = WingShearFX.build_torn_wing_stump(_wing_rip_side, 0.34, _is_droid_ship(), true, _cockpit_layer())
+		_wing_rip_ck_stump.position = found_wing_loc if found_wing else Vector3(_wing_rip_side * 0.90, -0.22, -0.78)
+		_desktop_cockpit.add_child(_wing_rip_ck_stump)
+
+func trigger_wing_rip(side: float = 0.0, dur: float = 3.85) -> bool:
+	if not alive or _wing_ripped or _vulture_walking or _model == null or not is_instance_valid(_model):
+		return false
+	var s_dir: float = side
+	if absf(s_dir) < 0.05:
+		if absf(_wing_rip_last_hit_side) > 0.05:
+			s_dir = _wing_rip_last_hit_side
+		else:
+			s_dir = 1.0 if randf() > 0.5 else -1.0
+	else:
+		s_dir = 1.0 if s_dir >= 0.0 else -1.0
+
+	var rip_res: Dictionary = WingShearFX.detach_real_wing(_model, _wing_pivots, ship_id, s_dir, _extent, _cannon_markers, true)
+	if not bool(rip_res.get("ok", false)):
+		return false
+
+	_wing_ripped = true
+	_wing_rip_side = s_dir
+	_wing_rip_t = 0.0
+	_wing_rip_dur = clampf(dur, 2.2, 5.5)
+	_wing_rip_data = rip_res
+	_wing_rip_disabled_cannons.clear()
+	for ci_any in (rip_res.get("disabled_cannons", []) as Array):
+		_wing_rip_disabled_cannons.append(int(ci_any))
+	_wing_rip_smoke_cd = 0.02
+	_wing_rip_blast_cd = randf_range(0.60, 0.90)
+	_wing_rip_damage_accum = 0.0
+
+	# Pin hull at critical surviving threshold while player fights the dying ship
+	hull = clampf(max_hull * 0.05, 1.0, 8.0)
+	shield = 0.0
+	boost_active = false
+	boost_t = 0.0
+	drift_active = false
+	_drift_hold_t = 0.0
+	if _cloak_active:
+		_end_cloak(false, false)
+	_sync_hull_damage_visual(true)
+
+	# Mount sculpted torn structural bulkhead stump on exterior model
+	var root_loc: Vector3 = rip_res.get("root_local", Vector3(s_dir * _extent * 0.22, 0.0, _extent * 0.04)) as Vector3
+	var stump_sc: float = float(rip_res.get("stump_scale", clampf(_extent * 0.12, 0.55, 1.8)))
+	var is_dr: bool = _is_droid_ship()
+	_wing_rip_stump = WingShearFX.build_torn_wing_stump(s_dir, stump_sc, is_dr, false, _ext_layer())
+	_wing_rip_stump.position = root_loc
+	_model.add_child(_wing_rip_stump)
+
+	# Mirror exact wing tear & blazing stump onto 3D cockpit exterior/canopy!
+	if _desktop_cockpit != null and is_instance_valid(_desktop_cockpit):
+		_apply_wing_rip_to_cockpit_ext()
+
+	# Launch detached real wing mesh(es) tumbling dramatically past the ship/camera
+	var model_wxf: Transform3D = _model.global_transform
+	var det_list: Array = rip_res.get("detached_pieces", []) as Array
+	for pi_idx in range(det_list.size()):
+		var pd: Dictionary = det_list[pi_idx] as Dictionary
+		var pn: Node3D = pd.get("node", null) as Node3D
+		if pn == null:
+			continue
+		var lxf: Transform3D = pd.get("local_xf", Transform3D.IDENTITY) as Transform3D
+		var vb_loc: Vector3 = pd.get("vel_bias", Vector3(s_dir * 20.0, 9.0, 16.0)) as Vector3
+		var aabb_sz: Vector3 = pd.get("aabb_size", Vector3.ONE * (_extent * 0.35)) as Vector3
+		var p_wxf: Transform3D = model_wxf * lxf
+		# Slight rearward drag relative to player velocity makes detached wing sweep past cockpit/chase camera!
+		var p_vel: Vector3 = velocity_world * 0.72 + model_wxf.basis * vb_loc
+		var p_ang := Vector3(randf_range(-5.8, 5.8), s_dir * randf_range(3.5, 7.5), -s_dir * randf_range(5.5, 9.5))
+		var piece_ext: float = maxf(2.2, maxf(aabb_sz.x, maxf(aabb_sz.y, aabb_sz.z)))
+		if _crash_fx != null and is_instance_valid(_crash_fx):
+			_crash_fx.spawn_detached_wing_piece(pn, p_wxf, p_vel, p_ang, _vfx, _crash_in_space, _crash_floor_y, _crash_is_water, is_dr, piece_ext, _wing_rip_dur + 1.4)
+		else:
+			var parent_w: Node = get_parent()
+			if parent_w != null:
+				parent_w.add_child(pn)
+				pn.global_transform = p_wxf
+			else:
+				pn.queue_free()
+
+	# Immediate visceral shear blast, angular jolt, cockpit glass cracks & audio cue
+	var stump_wpos: Vector3 = _wing_rip_stump.global_position if is_inside_tree() else (global_transform * root_loc)
+	if _vfx != null:
+		var blast_col := Color(0.32, 0.88, 1.0) if is_dr else Color(1.0, 0.56, 0.14)
+		_vfx.spawn_explosion(stump_wpos, clampf(_extent * 0.068, 0.58, 0.96), blast_col, true)
+		if _vfx.has_method("spawn_fighter_smoke_puff"):
+			_vfx.call("spawn_fighter_smoke_puff", stump_wpos, Vector3(0.0, 1.8, 0.0), clampf(_extent * 0.16, 1.2, 2.2), 1.45, 0.78, blast_col)
+	_ang_vel.z += -s_dir * 2.45
+	_ang_vel.y += -s_dir * 0.75
+	_ang_vel.x -= 0.36
+	add_camera_shake(0.95)
+	punch_fov(4.8)
+	_ck_glass_damage = clampf(maxf(_ck_glass_damage, 0.92), 0.0, 1.0)
+	_ck_hit_crack_flash = 1.0
+	_ck_alert_col = Color(1.0, 0.14, 0.08)
+	_ck_alert_flash = 1.0
+	if vr_rig != null:
+		vr_rig.trigger_damage_flash(Color(1.0, 0.14, 0.08))
+	trigger_astromech_alert()
+	FlightAudio.play_explosion(false, stump_wpos, -0.5)
+	FlightAudio.play_sfx("hull_hit", -4.5)
+	FlightAudio.play_sfx("warn", -6.0)
+	wing_ripped.emit(s_dir, _wing_rip_dur)
+	var side_lbl: String = "STARBOARD" if s_dir > 0.0 else "PORT"
+	hud_notice.emit("%s WING SHEARED - CONTROL FAILING!" % side_lbl, Color(1.0, 0.24, 0.14), 3.2)
+	return true
+
+func _detonate_wing_rip_crash(impact_n: Vector3 = Vector3.UP, hit_water: bool = false) -> void:
+	if not alive:
+		return
+	var pos: Vector3 = global_position
+	if hit_water and _crash_fx != null and is_instance_valid(_crash_fx):
+		var wfx: Variant = _crash_fx.get("_water_fx")
+		if wfx != null and is_instance_valid(wfx) and wfx.has_method("trigger_aircraft_crash_geyser"):
+			wfx.call("trigger_aircraft_crash_geyser", pos, velocity_world, clampf(_extent / 10.0, 0.9, 2.4))
+	if _vfx != null:
+		var exp_c := Color(0.76, 0.92, 1.0) if hit_water else Color(1.0, 0.56, 0.14)
+		if _vfx.has_method("spawn_fighter_kill_explosion") and not hit_water:
+			_vfx.call("spawn_fighter_kill_explosion", pos, _extent * 1.15, exp_c, true)
+		else:
+			_vfx.spawn_explosion(pos, clampf(_extent * 0.36, 3.6, 5.8), exp_c, true)
+	if impact_n.length_squared() > 0.5 and not hit_water and not _crash_in_space:
+		var par: Node = get_parent()
+		if par != null:
+			var sc_d: Decal = BF2DecalKit.stamp_scorch(par, pos, impact_n, clampf(_extent * 0.85, 6.0, 18.0))
+			if sc_d != null:
+				sc_d.modulate = Color(0.08, 0.06, 0.05, 0.92)
+	_trigger_death()
+
 func apply_damage(dmg: float) -> void:
 	if not alive or dmg <= 0.0 or spawn_invuln_t > 0.0:
+		return
+	if _wing_ripped:
+		_wing_rip_damage_accum += dmg
+		add_camera_shake(0.32)
+		_ck_alert_flash = 1.0
+		_ck_alert_col = Color(1.0, 0.16, 0.10)
+		var thresh: float = maxf(26.0, max_hull * 0.26)
+		if _wing_rip_damage_accum >= thresh:
+			_wing_rip_damage_accum -= thresh
+			_wing_rip_t += 0.95
+			if _vfx != null and _wing_rip_stump != null and is_instance_valid(_wing_rip_stump):
+				_vfx.spawn_explosion(_wing_rip_stump.global_position, 1.35, Color(1.0, 0.52, 0.12), false)
+			if _wing_rip_t >= _wing_rip_dur:
+				_detonate_wing_rip_crash(Vector3.UP, false)
 		return
 	_shield_regen_delay = get_power_shield_delay()
 	var shield_hit := false
@@ -4818,7 +5093,8 @@ func apply_damage(dmg: float) -> void:
 	trigger_astromech_alert()
 	player_damaged.emit(dmg)
 	if hull <= 0.0:
-		_trigger_death()
+		if not trigger_wing_rip(_wing_rip_last_hit_side, randf_range(3.5, 4.3)):
+			_trigger_death()
 
 func _trigger_death() -> void:
 	if not alive:
@@ -4839,6 +5115,10 @@ func _trigger_death() -> void:
 	_drift_hold_t = 0.0
 	rapid_fire_t = 0.0
 	_reset_ability_runtime_state()
+	_ion_stun_t = 0.0
+	_clear_ion_arc_halo()
+	var was_ripped_death: bool = _wing_ripped
+	_clear_wing_rip_state()
 	if _model != null:
 		_model.visible = false
 	if _desktop_cockpit != null:
@@ -4863,7 +5143,7 @@ func _trigger_death() -> void:
 	for cone_mi in _headlight_cones:
 		if cone_mi != null and is_instance_valid(cone_mi):
 			cone_mi.visible = false
-	if _vfx != null:
+	if _vfx != null and not was_ripped_death:
 		_vfx.spawn_explosion(global_position, 3.8, Color(1.0, 0.56, 0.14), true)
 	if _crash_fx != null:
 		_death_wreck = _crash_fx.spawn_crash(ship_id, global_transform, velocity_world, _vfx, _crash_in_space, _crash_floor_y, _crash_is_water, 2.75)
@@ -4893,6 +5173,9 @@ func respawn_as_ship(new_ship_id: String) -> void:
 	_walk_yaw_vel = 0.0
 	_walk_head_yaw = 0.0
 	_death_wreck = null
+	_ion_stun_t = 0.0
+	_clear_ion_arc_halo()
+	_clear_wing_rip_state()
 	if target_sid != ship_id:
 		_reset_ability_runtime_state()
 		_clear_buzz_state()
@@ -5060,6 +5343,9 @@ func respawn_as_ship(new_ship_id: String) -> void:
 func _do_respawn() -> void:
 	alive = true
 	_reset_ability_runtime_state()
+	_ion_stun_t = 0.0
+	_clear_ion_arc_halo()
+	_clear_wing_rip_state()
 	_respawn_choice_emitted = false
 	power_mode = POWER_BALANCED
 	_pad_a_hold_t = 0.0
@@ -5395,6 +5681,10 @@ func apply_ion_stun(dur: float = 1.35) -> void:
 	_ion_stun_t = maxf(_ion_stun_t, dur)
 	_ck_alert_col = Color(0.24, 0.86, 1.0)
 	_ck_alert_flash = 1.0
+	add_camera_shake(0.32)
+	if _ion_arc_halo == null or not is_instance_valid(_ion_arc_halo):
+		_ion_arc_halo = WingShearFX.build_ion_stun_arc_halo(_extent, _ext_layer())
+		add_child(_ion_arc_halo)
 	if vr_rig != null:
 		vr_rig.trigger_damage_flash(Color(0.24, 0.86, 1.0))
 	FlightAudio.play_sfx("shield_hit", -6.5)
@@ -5409,6 +5699,12 @@ func _process(raw_delta: float) -> void:
 	if _ion_stun_t > 0.0:
 		_ion_stun_t = maxf(0.0, _ion_stun_t - delta)
 		speed = lerpf(speed, base_speed * 0.42, clampf(delta * 4.5, 0.0, 1.0))
+		if _ion_arc_halo != null and is_instance_valid(_ion_arc_halo):
+			WingShearFX.update_ion_stun_arc_halo(_ion_arc_halo, _ion_stun_t)
+			if _ion_stun_t <= 0.0:
+				_clear_ion_arc_halo()
+	elif _ion_arc_halo != null:
+		_clear_ion_arc_halo()
 	if paused or _in_preview:
 		return
 	if spawn_invuln_t > 0.0:
@@ -5426,7 +5722,8 @@ func _process(raw_delta: float) -> void:
 		_hit_sfx_cd = maxf(0.0, _hit_sfx_cd - delta)
 	# Smooth low-frequency trauma envelope + critically-damped hit spring (zero frame-1 twitch)
 	var buzz_shake_p := (0.045 if _buzz_droids.size() > 0 else 0.0)
-	var env_shake_p := _atmo_reentry * 0.16 + _atmo_ascent * 0.11 + _atmo_turb * 0.09 + buzz_shake_p
+	var rip_shake_p := (0.20 + 0.16 * get_wing_rip_fraction()) if _wing_ripped else 0.0
+	var env_shake_p := _atmo_reentry * 0.16 + _atmo_ascent * 0.11 + _atmo_turb * 0.09 + buzz_shake_p + rip_shake_p
 	if _shake_mag > 0.001:
 		_shake_mag *= exp(-3.4 * delta)
 		if _shake_mag < 0.001:
@@ -5918,28 +6215,59 @@ func _process(raw_delta: float) -> void:
 	# Universal Squadrons-style Boost (tap) & Drift (press/hold while boosting) on L3 / Shift / Touch
 	var kbm_boost_held: bool = use_kbm and Input.is_key_pressed(KEY_SHIFT)
 	var kb2_boost_held: bool = use_kb2 and (Input.is_key_pressed(KEY_BACKSPACE) or (ability_slots.size() <= 2 and (Input.is_key_pressed(KEY_KP_3) or Input.is_key_pressed(KEY_9))))
-	var want_boost_held: bool = pad_l3_held or kbm_boost_held or kb2_boost_held or (player_index == 0 and touch_boost_held)
+	var want_boost_held: bool = (not _wing_ripped) and (_ion_stun_t <= 0.0) and (pad_l3_held or kbm_boost_held or kb2_boost_held or (player_index == 0 and touch_boost_held))
 	_update_universal_boost(delta, want_boost_held, maxf(absf(yaw_cmd), absf(pitch_cmd)))
 
-	var intro_w: float = 0.0 if (_touched_input or _vulture_walking) else clampf(1.0 - (_elapsed - 0.8) / 0.6, 0.0, 1.0)
+	# Terminal Wing-Rip countdown, stump fire/arc animation, smoke plumes & secondary blasts
+	if _wing_ripped:
+		_wing_rip_t += delta
+		var rip_u_tick: float = clampf(_wing_rip_t / maxf(0.1, _wing_rip_dur), 0.0, 1.0)
+		var spd_f_rip: float = clampf(speed / maxf(1.0, base_speed), 0.25, 1.5)
+		WingShearFX.update_stump_fx(_wing_rip_stump, _elapsed, spd_f_rip, rip_u_tick)
+		WingShearFX.update_stump_fx(_wing_rip_ck_stump, _elapsed, spd_f_rip, rip_u_tick)
+		var stump_wpos: Vector3 = _wing_rip_stump.global_position if (_wing_rip_stump != null and is_instance_valid(_wing_rip_stump)) else (global_position + global_transform.basis.x * (_wing_rip_side * _extent * 0.24))
+		_wing_rip_smoke_cd -= delta
+		if _wing_rip_smoke_cd <= 0.0 and _vfx != null:
+			_wing_rip_smoke_cd = 0.085 if SquadronState.is_mobile_mode() else 0.036
+			var rip_col := Color(0.32, 0.88, 1.0) if _is_droid_ship() else Color(1.0, 0.44, 0.10)
+			if _vfx.has_method("spawn_fighter_smoke_puff"):
+				_vfx.call("spawn_fighter_smoke_puff", stump_wpos, velocity_world * 0.12 + Vector3(0.0, 1.2, 0.0), clampf(_extent * 0.13, 1.0, 1.9), 1.30, 0.62, rip_col)
+			else:
+				_vfx.spawn_explosion(stump_wpos, 0.34, rip_col, false)
+		_wing_rip_blast_cd -= delta
+		if _wing_rip_blast_cd <= 0.0 and _vfx != null:
+			_wing_rip_blast_cd = randf_range(0.68, 1.02)
+			var bcol := Color(0.34, 0.90, 1.0) if _is_droid_ship() else Color(1.0, 0.54, 0.14)
+			_vfx.spawn_explosion(stump_wpos, clampf(_extent * 0.044, 0.36, 0.62), bcol, false)
+			add_camera_shake(0.40)
+			punch_fov(2.0)
+			_ck_alert_col = Color(1.0, 0.14, 0.08)
+			_ck_alert_flash = 0.85
+			FlightAudio.play_sfx("hull_hit", -7.5)
+		if _wing_rip_t >= _wing_rip_dur:
+			_detonate_wing_rip_crash(Vector3.UP, false)
+			return
+
+	var intro_w: float = 0.0 if (_touched_input or _vulture_walking or _wing_ripped) else clampf(1.0 - (_elapsed - 0.8) / 0.6, 0.0, 1.0)
 	if _vulture_walking:
 		_update_vulture_walking(delta, walk_fwd_in, walk_turn_in, walk_aim_x)
 	else:
 		# Sweet-spot combat throttle agility curve (peak 1.28x turn authority at 45-60% throttle!)
 		var sweet_dist: float = absf(throttle - 0.52)
 		var sweet_mul: float = lerpf(1.28, 0.90, clampf(sweet_dist / 0.48, 0.0, 1.0))
-		var ab_agil_mul: float = (1.35 if _force_reflex_t > 0.0 else 1.0) * (1.28 if _evade_jammer_t > 0.0 else 1.0) * get_power_agility_mul()
+		var ion_agil_mul: float = 0.58 if _ion_stun_t > 0.0 else 1.0
+		var ab_agil_mul: float = (1.35 if _force_reflex_t > 0.0 else 1.0) * (1.28 if _evade_jammer_t > 0.0 else 1.0) * get_power_agility_mul() * ion_agil_mul
 		var turn_rate: float = 1.62 * agility * sweet_mul * ab_agil_mul
 
 		# Squadrons Boost-Drift power slide (L3/Shift during boost) or KBM airbrake slide (S+turn)
-		var kbm_slide: bool = use_kbm and Input.is_key_pressed(KEY_S) and absf(yaw_cmd) > 0.35
-		var drifting: bool = drift_active or kbm_slide
+		var kbm_slide: bool = (not _wing_ripped) and use_kbm and Input.is_key_pressed(KEY_S) and absf(yaw_cmd) > 0.35
+		var drifting: bool = (not _wing_ripped) and (drift_active or kbm_slide)
 		drift_factor = lerpf(drift_factor, 1.0 if drifting else 0.0, 1.0 - exp((-11.0 if drifting else -6.0) * delta))
 
 		# Auto-bank into turns & gentle auto-level when flying in atmospheric theaters (order42 feel)
 		var roll_rate_cmd: float = roll_in * roll_speed * 0.72 * ab_agil_mul
 		var nose_fwd: Vector3 = -global_transform.basis.z
-		if _atmo_bank_enabled and SquadronState.auto_level_roll and absf(roll_in) < 0.05 and absf(nose_fwd.y) < 0.88:
+		if (not _wing_ripped) and _atmo_bank_enabled and SquadronState.auto_level_roll and absf(roll_in) < 0.05 and absf(nose_fwd.y) < 0.88:
 			var cur_bank: float = asin(clampf(global_transform.basis.x.dot(Vector3.UP), -1.0, 1.0))
 			var target_bank: float = clampf(yaw_cmd * 0.56, -0.56, 0.56)
 			roll_rate_cmd += (target_bank - cur_bank) * 2.25
@@ -5949,13 +6277,32 @@ func _process(raw_delta: float) -> void:
 		# Spring-damped angular momentum with FIXED roll sign (+Vector3.BACK: A=left, D=right!)
 		var drift_turn_mul: float = 1.30 if drift_active else (1.22 if drifting else 1.0)
 		var tgt_ang: Vector3 = Vector3(pitch_cmd * turn_rate * drift_turn_mul, yaw_cmd * turn_rate * 0.86 * drift_turn_mul, roll_rate_cmd)
-		_ang_vel = _ang_vel.lerp(tgt_ang, 1.0 - exp(-10.5 * delta))
+		if _wing_ripped:
+			# Limited desperate fight-back control (~54% -> 34%) battling relentless asymmetric roll/yaw/dive torque!
+			var rip_u: float = clampf(_wing_rip_t / maxf(0.1, _wing_rip_dur), 0.0, 1.0)
+			var ctrl_auth: float = lerpf(0.54, 0.34, rip_u)
+			var asym_roll: float = -_wing_rip_side * lerpf(1.75, 3.65, rip_u)
+			var asym_yaw: float = -_wing_rip_side * lerpf(0.46, 0.90, rip_u)
+			var asym_pitch: float = lerpf(-0.24, -0.60, rip_u) if (not _crash_in_space) else (sin(_wing_rip_t * 3.8) * 0.30)
+			var buffet := Vector3(
+				sin(_elapsed * 19.0) * 0.24,
+				cos(_elapsed * 16.0) * 0.20,
+				sin(_elapsed * 23.0) * 0.34
+			)
+			tgt_ang = Vector3(
+				pitch_cmd * turn_rate * ctrl_auth + asym_pitch,
+				yaw_cmd * turn_rate * 0.84 * ctrl_auth + asym_yaw,
+				roll_in * roll_speed * 0.62 * ctrl_auth + asym_roll
+			) + buffet
+		_ang_vel = _ang_vel.lerp(tgt_ang, 1.0 - exp((-6.2 if _wing_ripped else -10.5) * delta))
 		rotate_object_local(Vector3.RIGHT, _ang_vel.x * delta)
 		rotate_object_local(Vector3.UP, _ang_vel.y * delta)
 		rotate_object_local(Vector3.BACK, _ang_vel.z * delta)
 
 		# Keep initial screenshot framing in heroic Battlefront II bank, fading smoothly instead of stepping at 1.2s
 		var base_bank: float = clampf(yaw_cmd * 0.42 + roll_in * 0.22, -0.62, 0.62)
+		if _wing_ripped:
+			base_bank = clampf(-_wing_rip_side * 0.28 + sin(_elapsed * 17.0) * 0.06, -0.55, 0.55)
 		var tgt_bank: float = lerpf(base_bank, -0.14, intro_w)
 		_bank_vis = lerpf(_bank_vis, tgt_bank, 1.0 - exp(-6.5 * delta))
 		if _model != null:
@@ -5963,21 +6310,30 @@ func _process(raw_delta: float) -> void:
 
 		# Velocity & inertial drift slide
 		nose_fwd = -global_transform.basis.z
-		var align_rate: float = lerpf(6.8, 1.25 if drift_active else 1.65, drift_factor)
+		var align_rate: float = 2.6 if _wing_ripped else lerpf(6.8, 1.25 if drift_active else 1.65, drift_factor)
 		_vel_dir = _vel_dir.lerp(nose_fwd, 1.0 - exp(-align_rate * delta)).normalized()
 		var combat_wings_closed_spd: float = 1.08 if (_wings_folded and _has_foldable_combat_wings()) else 1.0
 		var evade_spd_mul: float = 1.18 if _evade_jammer_t > 0.0 else 1.0
 		var pwr_spd_mul: float = get_power_speed_mul()
 		var sinta_spd_mul: float = _cryo_slip_spd_mul * (1.26 if _sinta_slingshot_t > 0.0 else 1.0)
 		var tgt_spd: float = (base_speed * 0.96 * pwr_spd_mul * sinta_spd_mul) if drift_active else (lerpf(base_speed * 0.42, boost_speed if boost_t > 0.0 else base_speed, throttle) * (1.0 + _dive_slipstream * 0.38) * combat_wings_closed_spd * evade_spd_mul * pwr_spd_mul * sinta_spd_mul)
-		var spd_rate: float = 1.2 if drift_active else 4.2
+		if _wing_ripped:
+			var rip_u_s: float = clampf(_wing_rip_t / maxf(0.1, _wing_rip_dur), 0.0, 1.0)
+			tgt_spd = base_speed * lerpf(0.84, 0.58, rip_u_s) * (0.94 + 0.08 * sin(_elapsed * 19.0))
+		var spd_rate: float = 1.2 if drift_active else (2.4 if _wing_ripped else 4.2)
 		speed = lerpf(speed, tgt_spd, 1.0 - exp(-spd_rate * delta))
 		velocity_world = _vel_dir * speed
+		if _wing_ripped and not _crash_in_space:
+			var rip_u_g: float = clampf(_wing_rip_t / maxf(0.1, _wing_rip_dur), 0.0, 1.0)
+			velocity_world.y -= lerpf(7.5, 24.0, rip_u_g)
 		global_position += velocity_world * delta
 		_apply_map_boundary_turnback(delta)
 
 		if enable_engine_audio:
-			FlightAudio.update_engine(speed / maxf(1.0, base_speed), boost_t > 0.0)
+			if _wing_ripped:
+				FlightAudio.update_engine(clampf(0.46 + 0.34 * sin(_elapsed * 21.0), 0.16, 0.85), false)
+			else:
+				FlightAudio.update_engine(speed / maxf(1.0, base_speed), boost_t > 0.0)
 		_update_wing_fold(delta)
 		if _gear_deploy_t > 0.0 and _model != null:
 			if _gear_retract_delay > 0.0:
@@ -6034,10 +6390,18 @@ func _process(raw_delta: float) -> void:
 		var bolt_col: Color = laser_color.lerp(Color(1.0, 0.96, 0.72), 0.38) if rf_on else laser_color
 		var ck_flash_x_sum: float = 0.0
 		var ck_flash_n: int = 0
+		var fired_any_shot: bool = false
+		var sparked_rip_stump: bool = false
 		for bi in range(count):
 			var muzzle := global_position + fwd * (_extent * 0.45)
 			var cm_node: Marker3D = null
 			var cm_idx: int = (_cannon_i + bi) % maxi(1, _cannon_markers.size())
+			if _wing_ripped and not _wing_rip_disabled_cannons.is_empty() and (cm_idx in _wing_rip_disabled_cannons) and _wing_rip_disabled_cannons.size() < _cannon_markers.size():
+				# Ripped-off wing cannon cannot fire: emit brief electrical short-circuit spark at torn root!
+				if not sparked_rip_stump and _wing_rip_stump != null and is_instance_valid(_wing_rip_stump):
+					sparked_rip_stump = true
+					_vfx.spawn_explosion(_wing_rip_stump.global_position, 0.34, Color(0.50, 0.92, 1.0), false)
+				continue
 			var ck_ov: Dictionary = _get_cockpit_muzzle_override(cm_idx) if in_ck_fire else {"use": false}
 			var use_ck_ov: bool = bool(ck_ov.get("use", false))
 			if use_ck_ov:
@@ -6064,6 +6428,7 @@ func _process(raw_delta: float) -> void:
 					shot_dir = ((lp_d["point"] as Vector3) - muzzle).normalized()
 					bolt_spd = get_effective_bolt_speed(shot_dir)
 			_vfx.fire_bolt(muzzle, shot_dir, bolt_spd, bolt_col, 1.0, 1.0, faction, 16.0 * dmg_mul * get_power_weapon_dmg_mul(), true)
+			fired_any_shot = true
 			if use_ck_ov:
 				_vfx.spawn_muzzle_flash(self, ck_ov["local"] as Vector3, bolt_col, clampf(_extent / 12.0, 0.75, 1.45))
 			else:
@@ -6073,18 +6438,19 @@ func _process(raw_delta: float) -> void:
 			var avg_fx: float = clampf((ck_flash_x_sum / float(ck_flash_n)) * 0.55, -2.4, 2.4)
 			_ck_muzzle_light.position = Vector3(avg_fx, 0.20, -1.65)
 		_cannon_i += count
-		var combat_wings_closed: bool = _wings_folded and _has_foldable_combat_wings()
-		var wing_heat_mul: float = 2.15 if combat_wings_closed else 1.0
-		weapon_heat = minf(1.0, weapon_heat + heat_per_shot * heat_mul * (0.35 if rf_on else 1.0) * wing_heat_mul * get_power_weapon_heat_mul())
-		if weapon_heat >= 1.0:
-			overheated = true
-			FlightAudio.play_sfx("warn", -9.0)
-		_recoil = 0.24
-		_ck_muzzle_col = bolt_col
-		_ck_muzzle_flash = 1.0
-		if vr_rig != null:
-			vr_rig.trigger_muzzle_flash(bolt_col)
-		FlightAudio.play_laser(ship_id, -10.5)
+		if fired_any_shot:
+			var combat_wings_closed: bool = _wings_folded and _has_foldable_combat_wings()
+			var wing_heat_mul: float = 2.15 if combat_wings_closed else 1.0
+			weapon_heat = minf(1.0, weapon_heat + heat_per_shot * heat_mul * (0.35 if rf_on else 1.0) * wing_heat_mul * get_power_weapon_heat_mul())
+			if weapon_heat >= 1.0:
+				overheated = true
+				FlightAudio.play_sfx("warn", -9.0)
+			_recoil = 0.24
+			_ck_muzzle_col = bolt_col
+			_ck_muzzle_flash = 1.0
+			if vr_rig != null:
+				vr_rig.trigger_muzzle_flash(bolt_col)
+			FlightAudio.play_laser(ship_id, -10.5)
 
 	# Dynamic zero-jitter camera rig (constant top_level, ship-local orbit smoothing, smooth mode transitions)
 	if not suppress_cam_update:
@@ -6212,9 +6578,9 @@ func _process(raw_delta: float) -> void:
 					var p_back: float = float(_cam_prof.get("close_back", 0.96)) if is_close else float(_cam_prof.get("back", 1.46))
 					var p_h: float = float(_cam_prof.get("close_height", 0.29)) if is_close else float(_cam_prof.get("height", 0.40))
 					var p_look_up: float = float(_cam_prof.get("look_up", 0.14))
-					var want_back: float = _extent * p_back + boost_k * _extent * 0.16 + _recoil * 1.4
-					var want_h: float = _extent * p_h - pitch_cmd * _extent * 0.08
-					var want_side: float = -yaw_cmd * _extent * 0.22 + _extent * 0.08 * intro_w
+					var want_back: float = _extent * p_back + boost_k * _extent * 0.16 + _recoil * 1.4 + (_extent * 0.18 if _wing_ripped else 0.0)
+					var want_h: float = _extent * p_h - pitch_cmd * _extent * 0.08 + (_extent * 0.07 if _wing_ripped else 0.0)
+					var want_side: float = -yaw_cmd * _extent * 0.22 + _extent * 0.08 * intro_w + (_wing_rip_side * _extent * 0.14 if _wing_ripped else 0.0)
 					var desired_up: Vector3 = ship_up
 					var stiffness: float = 13.0 if (is_zoom or is_close) else 7.4
 					if _vulture_walking:
@@ -6231,7 +6597,8 @@ func _process(raw_delta: float) -> void:
 						_chase_side = want_side
 						_chase_init = true
 					var fwd_a: float = 1.0 - exp(-stiffness * delta)
-					var up_a: float = 1.0 - exp(-maxf(3.4, stiffness * 0.44) * delta)
+					var up_rate: float = 0.85 if _wing_ripped else maxf(3.4, stiffness * 0.44)
+					var up_a: float = 1.0 - exp(-up_rate * delta)
 					_chase_fwd = _chase_fwd.lerp(ship_fwd, fwd_a).normalized()
 					_chase_up = _chase_up.lerp(desired_up, up_a).normalized()
 					_chase_back = lerpf(_chase_back, want_back, fwd_a)
