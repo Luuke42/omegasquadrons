@@ -71,6 +71,9 @@ var _alt_text: String = ""
 var _buzz_count: int = 0
 var _wing_ripped: bool = false
 var _ion_stunned: bool = false
+var _ion_was_stunned: bool = false
+var _ion_reboot_t: float = 0.0
+var _ion_glitch_phase: float = 0.0
 var _enemy_count: int = 0
 var _power_mode: int = 0
 var _power_pips: Dictionary = {"wpn": 4, "eng": 4, "shd": 4, "max": 8, "has_shd": true, "mode": 0}
@@ -1118,6 +1121,15 @@ func update_telemetry(
 			_power_pips = player.call("get_power_pips") as Dictionary
 		_wing_ripped = player.has_method("is_wing_ripped") and bool(player.call("is_wing_ripped"))
 		_ion_stunned = player.has_method("is_ion_stunned") and bool(player.call("is_ion_stunned"))
+		if _ion_stunned:
+			_ion_was_stunned = true
+			_ion_reboot_t = 0.0
+			_ion_glitch_phase += 0.38
+		elif _ion_was_stunned:
+			_ion_was_stunned = false
+			_ion_reboot_t = 0.68
+		elif _ion_reboot_t > 0.0:
+			_ion_reboot_t = maxf(0.0, _ion_reboot_t - 0.048)
 
 	if cds.size() >= 1:
 		_cds[0] = maxf(0.0, float(cds[0]))
@@ -1286,6 +1298,8 @@ class _DiegeticCanvas extends Control:
 					_draw_custom_3panel(font)
 		if owner_hud._hull_f <= CockpitDiegeticHUD.LOW_HULL_THRESHOLD:
 			_draw_low_hull_warning_overlays(font)
+		if owner_hud._ion_stunned or owner_hud._ion_reboot_t > 0.005:
+			_draw_ion_emp_glitch_overlay(font)
 
 	func _low_hull_pulse() -> float:
 		if owner_hud == null or owner_hud._hull_f > CockpitDiegeticHUD.LOW_HULL_THRESHOLD:
@@ -1473,6 +1487,45 @@ class _DiegeticCanvas extends Control:
 				else:
 					_draw_hull_crit_frame(Rect2(8.0, 8.0, 240.0, 240.0), font, true, true)
 					_draw_hull_crit_frame(Rect2(264.0, 8.0, 240.0, 240.0), font, false)
+
+	func _draw_ion_emp_glitch_overlay(font: Font) -> void:
+		# Authentic Star Wars CRT/Holo EMP static dropout during Ion Stun + 0.68s phosphor reboot scanline sweep!
+		var w: float = 512.0
+		var h: float = 512.0
+		var ph: float = owner_hud._ion_glitch_phase + owner_hud._anim_time * 22.0
+		if owner_hud._ion_stunned:
+			# Intermittent dark power-brownout veil + rolling horizontal CRT sync-tear bars
+			var brownout: float = 0.36 + 0.26 * absf(sin(ph * 1.9))
+			draw_rect(Rect2(0.0, 0.0, w, h), Color(0.01, 0.04, 0.07, brownout), true)
+			for i in range(18):
+				var fi: float = float(i)
+				var s_hash: float = fposmod(sin(fi * 17.3 + floorf(ph * 0.7) * 9.1) * 43758.5, 1.0)
+				var y_pos: float = fposmod(fi * 29.0 + ph * (28.0 + s_hash * 34.0), h)
+				var bar_h: float = 4.0 + s_hash * 14.0
+				var is_dark: bool = (i % 3 == 0)
+				if is_dark:
+					draw_rect(Rect2(0.0, y_pos, w, bar_h), Color(0.01, 0.02, 0.03, 0.74), true)
+				else:
+					var x_off: float = (s_hash - 0.5) * 90.0
+					var seg_w: float = 120.0 + s_hash * 360.0
+					draw_rect(Rect2(maxf(0.0, x_off), y_pos, minf(w, seg_w), maxf(2.0, bar_h * 0.34)), Color(0.28, 0.90, 1.0, 0.44 + 0.36 * s_hash), true)
+					draw_rect(Rect2(0.0, y_pos + 1.0, w, 1.5), Color(0.84, 0.98, 1.0, 0.62), true)
+			# Crisp EMP status badges positioned over both upper & lower native MFD regions!
+			var blink_on: bool = sin(ph * 2.4) > -0.35
+			if blink_on:
+				for br in [Rect2(24.0, 368.0, 134.0, 36.0), Rect2(168.0, 224.0, 176.0, 38.0)]:
+					draw_rect(br, Color(0.02, 0.14, 0.22, 0.94), true)
+					draw_rect(br, Color(0.32, 0.92, 1.0, 0.98), false, 2.0)
+					draw_string(font, Vector2(br.position.x, br.position.y + 16.0), "ION EMP FAULT", HORIZONTAL_ALIGNMENT_CENTER, int(br.size.x), 11, Color(0.86, 0.99, 1.0, 1.0))
+					draw_string(font, Vector2(br.position.x, br.position.y + 30.0), "REBOOTING...", HORIZONTAL_ALIGNMENT_CENTER, int(br.size.x), 9, Color(0.36, 0.88, 1.0, 0.94))
+		else:
+			# Crisp top-to-bottom phosphor power-on reboot sweep (0.68s -> 0.0s)
+			var prog: float = 1.0 - clampf(owner_hud._ion_reboot_t / 0.68, 0.0, 1.0)
+			var sweep_y: float = prog * h
+			if sweep_y < h:
+				draw_rect(Rect2(0.0, sweep_y, w, h - sweep_y), Color(0.01, 0.04, 0.07, 0.62 * (1.0 - prog)), true)
+			draw_rect(Rect2(0.0, maxf(0.0, sweep_y - 6.0), w, 12.0), Color(0.28, 0.92, 1.0, 0.42 * (1.0 - prog * 0.4)), true)
+			draw_rect(Rect2(0.0, sweep_y, w, 2.5), Color(0.92, 0.99, 1.0, 0.90), true)
 
 	func _draw_bg_grid(w: float, h: float, bg: Color, scan: Color) -> void:
 		var th: Dictionary = _th()

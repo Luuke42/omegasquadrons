@@ -10940,6 +10940,23 @@ func _process(delta: float) -> void:
 				weather_grit = 0.22 * clampf(1.0 - (_player.global_position.y + 40.0) / 340.0, 0.15, 1.0)
 			_lens_fx.set_sandstorm_intensity(weather_grit)
 		_lens_fx.update_state(delta, rain_t, spray_t, _player.speed, int(_player.cam_mode) == 2, lflash, _player.boost_t > 0.0, float(_player.get("_last_yaw_cmd")), float(_player.get("_last_pitch_cmd")), float(_player.get("_last_roll_in")))
+		if _player.has_method("set_cockpit_weather_state"):
+			var frost_t: float = 0.0
+			if tid == "hoth":
+				frost_t = 0.62 * clampf(1.0 - (_player.global_position.y + 40.0) / 420.0, 0.35, 1.0)
+			elif tid == "starkiller_base":
+				frost_t = 0.56 * clampf(1.0 - (_player.global_position.y + 60.0) / 460.0, 0.32, 1.0)
+			elif tid == "sinta_glacier":
+				frost_t = 0.78 + 0.18 * clampf(1.0 - absf(_player.global_position.y - 30.0) / 140.0, 0.0, 1.0)
+			var is_space_th: bool = not bool(_theater.get("has_atmosphere", false))
+			if tid in ["death_star", "endor_executor", "hoth_asteroids", "fondor", "atollon", "coruscant", "yavin", "exegol"]:
+				is_space_th = true
+			var fg: Dictionary = _lens_fx.get_active_flare_glint() if _lens_fx.has_method("get_active_flare_glint") else {}
+			var fg_col: Color = fg.get("color", Color(1.0, 0.24, 0.18)) as Color
+			var fg_int: float = float(fg.get("intensity", 0.0))
+			_player.call("set_cockpit_weather_state", maxf(rain_t, spray_t * 0.65), frost_t, lflash, is_space_th, fg_col, fg_int)
+			if fg_int > 0.45 and rain_t > 0.25 and _player.has_method("trigger_cockpit_rain_steam"):
+				_player.call("trigger_cockpit_rain_steam", 0.65)
 	if tid == "scarif":
 		_update_scarif_sequence(delta)
 	elif tid == "coruscant":

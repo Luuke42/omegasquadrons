@@ -58,6 +58,7 @@ void fragment() {
 """
 
 const DIEGETIC_HUD_SCR := preload("res://scripts/flight/cockpit_diegetic_hud.gd")
+const COCKPIT_DUST_SCR := preload("res://scripts/vfx/cockpit_dust_fx.gd")
 const LAYER_WORLD: int = 1
 const LAYER_P1_COCKPIT: int = 2
 const LAYER_P2_COCKPIT: int = 4
@@ -187,6 +188,30 @@ var _ck_alert_col: Color = Color(0.24, 0.88, 1.0)
 var _ck_glass_hits: int = 0
 var _ck_glass_damage: float = 0.0
 var _ck_hit_crack_flash: float = 0.0
+var _ck_fx_preview_locked: bool = false
+var _ck_rain_target: float = 0.0
+var _ck_rain_blend: float = 0.0
+var _ck_rain_flow: Vector2 = Vector2.ZERO
+var _ck_rain_rad: float = 0.0
+var _ck_rain_g: Vector2 = Vector2.ZERO
+var _ck_rain_roll_s: float = 0.0
+var _ck_prograde_s: Vector2 = Vector2.ZERO
+var _ck_lightning_flash: float = 0.0
+var _ck_rain_steam: float = 0.0
+var _ck_laser_glint_col: Color = Color(1.0, 0.24, 0.18)
+var _ck_laser_glint_int: float = 0.0
+var _ck_frost_target: float = 0.0
+var _ck_frost_blend: float = 0.0
+var _ck_melt_rain: float = 0.0
+var _ck_shd_wave_t: float = 1.0
+var _ck_shd_wave_int: float = 0.0
+var _ck_shd_wave_pos: Vector2 = Vector2.ZERO
+var _ck_shd_wave_col: Color = Color(0.26, 0.88, 1.0)
+var _pending_hit_world_pos: Vector3 = Vector3.ZERO
+var _ck_dust_fx: Node3D = null
+var _ck_is_space_theater: bool = true
+var _ck_ion_interior_halo: Node3D = null
+var _ck_prev_speed: float = 96.0
 var _cached_sun_light: DirectionalLight3D = null
 var _cached_world_env: WorldEnvironment = null
 var _cached_sky_col: Color = Color(0.49, 0.72, 0.92)
@@ -323,6 +348,7 @@ var _targets_ref: Array[Node3D] = []
 
 var camera: Camera3D
 var vr_rig: VrCockpitRig = null
+var _vr_snap_roll_cd: float = 0.0
 var _model: Node3D
 var _vfx: SpaceVFX
 var _ang_vel: Vector3 = Vector3.ZERO
@@ -3991,6 +4017,8 @@ func set_paused(p: bool) -> void:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 func add_camera_shake(amount: float) -> void:
+	if player_index == 0 and VRManager.is_vr_or_preview() and VRManager.vr_reduce_shake:
+		return
 	var shake_mul: float = SquadronState.get_camera_shake_mult() if SquadronState.has_method("get_camera_shake_mult") else 1.0
 	var clamped: float = clampf(amount * shake_mul, 0.0, 1.0)
 	if clamped <= 0.001:
@@ -4006,6 +4034,8 @@ func add_camera_shake(amount: float) -> void:
 	_hit_roll_vel = clampf(_hit_roll_vel + side_s * delta_imp * 0.40, -0.48, 0.48)
 
 func punch_fov(deg: float) -> void:
+	if player_index == 0 and VRManager.is_vr_or_preview() and VRManager.vr_reduce_shake:
+		return
 	_fov_punch = clampf(_fov_punch + deg, -5.0, 8.0)
 
 func set_preview_camera(world_pos: Vector3, look_pt: Vector3, up_vec: Vector3, fov_deg: float) -> void:
@@ -4371,6 +4401,14 @@ func _setup_desktop_cockpit_lights() -> void:
 
 	# Dedicated low-health silent red cockpit warning beacon + sculpted Master-Caution brow lamp!
 	_build_cockpit_warn_lamp(_ck_eye_pos, c_mask)
+
+	# Pillar 4: Inertial Zero-G / Sunlit Floating Cockpit Dust Motes (visible in Desktop 1st-person & Stereo VR!)
+	if _ck_dust_fx != null and is_instance_valid(_ck_dust_fx):
+		_ck_dust_fx.queue_free()
+	_ck_dust_fx = COCKPIT_DUST_SCR.new() as Node3D
+	_ck_dust_fx.name = "CockpitZeroGDustFX"
+	add_child(_ck_dust_fx)
+	_ck_dust_fx.call("setup", _ck_eye_pos, c_mask, _ck_is_space_theater)
 
 static func _st_add_oriented_quad(st: SurfaceTool, p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, out_hint: Vector3) -> void:
 	var n_chk: Vector3 = Plane(p0, p1, p2).normal
@@ -4763,6 +4801,17 @@ func _sync_curved_cockpit_glass(ck_root: Node3D) -> void:
 	var local_sun: Vector3 = (ref_node.global_transform.basis.orthonormalized().inverse() * world_sun_dir).normalized()
 	var dash_col_v: Color = _ck_dash_light.light_color if (_ck_dash_light != null and is_instance_valid(_ck_dash_light)) else (ck_root.get_meta("cockpit_accent", Color(0.32, 0.88, 1.0)) as Color)
 	var m_int: float = _ck_muzzle_flash * 0.72
+	var vr_flash_mul: float = 1.0
+	if player_index == 0 and VRManager.is_vr_or_preview() and VRManager.vr_reduce_flashes:
+		vr_flash_mul = 0.28
+	var eff_rain: float = clampf(maxf(_ck_rain_blend, _ck_melt_rain), 0.0, 1.0)
+	var eff_rain_spd: float = clampf((speed - 22.0) / 145.0, 0.0, 1.25) + (0.28 if boost_t > 0.0 else 0.0)
+	var shd_frac: float = clampf(shield / maxf(1.0, max_shield), 0.0, 1.0) if max_shield > 0.5 else 0.0
+	var eff_ion_t: float = clampf(_ion_stun_t / 0.45, 0.0, 1.0) * vr_flash_mul
+	if _ck_fx_preview_locked and _ck_ion_preview_t > 0.0:
+		eff_ion_t = clampf(_ck_ion_preview_t, 0.0, 1.0) * vr_flash_mul
+	var eff_shd_w_int: float = _ck_shd_wave_int * vr_flash_mul
+	var eff_lflash: float = _ck_lightning_flash * vr_flash_mul
 	if has_list:
 		var mats_arr: Array = synced_v as Array
 		for i in range(mats_arr.size()):
@@ -4779,6 +4828,24 @@ func _sync_curved_cockpit_glass(ck_root: Node3D) -> void:
 				sm.set_shader_parameter("ck_reentry", _atmo_reentry)
 				sm.set_shader_parameter("ck_cloud_mist", _atmo_turb)
 				sm.set_shader_parameter("ck_ascent", _atmo_ascent)
+				sm.set_shader_parameter("ck_rain", eff_rain)
+				sm.set_shader_parameter("ck_rain_speed", eff_rain_spd)
+				sm.set_shader_parameter("ck_rain_flow", _ck_rain_flow)
+				sm.set_shader_parameter("ck_rain_rad", _ck_rain_rad)
+				sm.set_shader_parameter("ck_rain_g", _ck_rain_g)
+				sm.set_shader_parameter("ck_rain_roll", _ck_rain_roll_s)
+				sm.set_shader_parameter("ck_prograde", _ck_prograde_s)
+				sm.set_shader_parameter("ck_lightning", eff_lflash)
+				sm.set_shader_parameter("ck_shield_frac", shd_frac)
+				sm.set_shader_parameter("ck_rain_steam", _ck_rain_steam)
+				sm.set_shader_parameter("ck_laser_glint_col", _ck_laser_glint_col)
+				sm.set_shader_parameter("ck_laser_glint_int", _ck_laser_glint_int * vr_flash_mul)
+				sm.set_shader_parameter("ck_frost", _ck_frost_blend)
+				sm.set_shader_parameter("ck_shd_wave_t", _ck_shd_wave_t)
+				sm.set_shader_parameter("ck_shd_wave_int", eff_shd_w_int)
+				sm.set_shader_parameter("ck_shd_wave_pos", _ck_shd_wave_pos)
+				sm.set_shader_parameter("ck_shd_wave_col", _ck_shd_wave_col)
+				sm.set_shader_parameter("ck_ion_t", eff_ion_t)
 	elif fallback_mat != null:
 		fallback_mat.set_shader_parameter("ck_sun_dir", local_sun)
 		fallback_mat.set_shader_parameter("ck_sun_col", sun_col_v)
@@ -4791,6 +4858,24 @@ func _sync_curved_cockpit_glass(ck_root: Node3D) -> void:
 		fallback_mat.set_shader_parameter("ck_reentry", _atmo_reentry)
 		fallback_mat.set_shader_parameter("ck_cloud_mist", _atmo_turb)
 		fallback_mat.set_shader_parameter("ck_ascent", _atmo_ascent)
+		fallback_mat.set_shader_parameter("ck_rain", eff_rain)
+		fallback_mat.set_shader_parameter("ck_rain_speed", eff_rain_spd)
+		fallback_mat.set_shader_parameter("ck_rain_flow", _ck_rain_flow)
+		fallback_mat.set_shader_parameter("ck_rain_rad", _ck_rain_rad)
+		fallback_mat.set_shader_parameter("ck_rain_g", _ck_rain_g)
+		fallback_mat.set_shader_parameter("ck_rain_roll", _ck_rain_roll_s)
+		fallback_mat.set_shader_parameter("ck_prograde", _ck_prograde_s)
+		fallback_mat.set_shader_parameter("ck_lightning", eff_lflash)
+		fallback_mat.set_shader_parameter("ck_shield_frac", shd_frac)
+		fallback_mat.set_shader_parameter("ck_rain_steam", _ck_rain_steam)
+		fallback_mat.set_shader_parameter("ck_laser_glint_col", _ck_laser_glint_col)
+		fallback_mat.set_shader_parameter("ck_laser_glint_int", _ck_laser_glint_int * vr_flash_mul)
+		fallback_mat.set_shader_parameter("ck_frost", _ck_frost_blend)
+		fallback_mat.set_shader_parameter("ck_shd_wave_t", _ck_shd_wave_t)
+		fallback_mat.set_shader_parameter("ck_shd_wave_int", eff_shd_w_int)
+		fallback_mat.set_shader_parameter("ck_shd_wave_pos", _ck_shd_wave_pos)
+		fallback_mat.set_shader_parameter("ck_shd_wave_col", _ck_shd_wave_col)
+		fallback_mat.set_shader_parameter("ck_ion_t", eff_ion_t)
 
 const COCKPIT_BASE_FOV: float = 66.0
 const COCKPIT_BOOST_FOV: float = 73.0
@@ -4953,15 +5038,157 @@ func cycle_camera() -> void:
 	camera_mode_changed.emit(cam_mode)
 	hud_notice.emit("CAM: " + get_camera_mode_label(), Color(0.55, 0.90, 1.0), 1.6)
 
+var _ck_ion_preview_t: float = 0.0
+
+func set_cockpit_weather_state(rain_target: float, frost_target: float, lightning_flash: float, is_space_theater: bool, laser_glint_col: Color = Color(1.0, 0.24, 0.18), laser_glint_int: float = 0.0) -> void:
+	if _ck_fx_preview_locked:
+		return
+	_ck_rain_target = clampf(rain_target, 0.0, 1.0)
+	_ck_frost_target = clampf(frost_target, 0.0, 1.0)
+	_ck_lightning_flash = clampf(lightning_flash, 0.0, 1.0)
+	_ck_is_space_theater = is_space_theater
+	if laser_glint_int > _ck_laser_glint_int:
+		_ck_laser_glint_col = laser_glint_col
+		_ck_laser_glint_int = clampf(laser_glint_int, 0.0, 1.2)
+
+func trigger_cockpit_rain_steam(amount: float = 0.72) -> void:
+	if _ck_rain_blend > 0.12 or _ck_melt_rain > 0.12 or _ck_rain_target > 0.12:
+		_ck_rain_steam = clampf(maxf(_ck_rain_steam, amount), 0.0, 1.0)
+
+func trigger_cockpit_shield_wave(hit_world_pos: Vector3, shield_soaked: bool) -> void:
+	var origin_2d := Vector2(randf_range(-0.48, 0.48), randf_range(-0.22, 0.36))
+	if hit_world_pos != Vector3.ZERO:
+		var loc: Vector3 = global_transform.basis.orthonormalized().inverse() * (hit_world_pos - global_position)
+		var denom: float = maxf(0.35, absf(loc.z) + 0.35)
+		origin_2d = Vector2(clampf(loc.x / denom, -0.82, 0.82), clampf(loc.y / denom, -0.52, 0.58))
+		if _ck_dust_fx != null and is_instance_valid(_ck_dust_fx):
+			_ck_dust_fx.call("apply_hit_impulse", -loc.normalized(), 0.75)
+	_ck_shd_wave_pos = origin_2d
+	_ck_shd_wave_t = 0.01
+	_ck_shd_wave_int = 1.0 if shield_soaked else 0.92
+	_ck_shd_wave_col = Color(0.26, 0.88, 1.0) if shield_soaked else Color(1.0, 0.36, 0.10)
+
+func trigger_cockpit_fx_preview(rain: float, frost: float, shd_wave_t: float, shd_wave_pos: Vector2, ion_t: float, lightning: float = 0.0, shd_col: Color = Color(0.26, 0.88, 1.0)) -> void:
+	_ck_fx_preview_locked = true
+	_ck_rain_blend = clampf(rain, 0.0, 1.0)
+	_ck_rain_target = _ck_rain_blend
+	_ck_frost_blend = clampf(frost, 0.0, 1.0)
+	_ck_frost_target = _ck_frost_blend
+	_ck_lightning_flash = clampf(lightning, 0.0, 1.0)
+	_ck_shd_wave_t = clampf(shd_wave_t, 0.0, 1.0)
+	_ck_shd_wave_pos = shd_wave_pos
+	_ck_shd_wave_col = shd_col
+	_ck_shd_wave_int = 1.0 if (shd_wave_t > 0.005 and shd_wave_t < 0.995) else 0.0
+	_ck_ion_preview_t = clampf(ion_t, 0.0, 1.0)
+	_ck_rain_g = Vector2(0.45, -0.18)
+	_ck_prograde_s = Vector2(-0.24, 0.08)
+	_ck_rain_flow = Vector2(-0.62, -0.85)
+	_ck_rain_rad = 1.45
+	if _desktop_cockpit != null:
+		_sync_curved_cockpit_glass(_desktop_cockpit)
+	if vr_rig != null and is_instance_valid(vr_rig):
+		var vr_ck := vr_rig.get_node_or_null("VrCockpitModel") as Node3D
+		if vr_ck != null:
+			_sync_curved_cockpit_glass(vr_ck)
+
+func get_cockpit_fx_state() -> Dictionary:
+	return {
+		"rain": maxf(_ck_rain_blend, _ck_melt_rain),
+		"melt_rain": _ck_melt_rain,
+		"frost": _ck_frost_blend,
+		"prograde": _ck_prograde_s,
+		"shd_wave_t": _ck_shd_wave_t,
+		"shd_wave_int": _ck_shd_wave_int,
+		"shd_wave_pos": _ck_shd_wave_pos,
+		"ion_t": clampf(_ion_stun_t / 0.45, 0.0, 1.0),
+		"ion_interior_active": (_ck_ion_interior_halo != null and is_instance_valid(_ck_ion_interior_halo)),
+		"dust_count": int(_ck_dust_fx.call("get_mote_count")) if (_ck_dust_fx != null and is_instance_valid(_ck_dust_fx)) else 0,
+	}
+
+func _update_cockpit_aaa_fx(delta: float, show_ck: bool) -> void:
+	var dt: float = minf(maxf(delta, 0.0), 0.05)
+	if not _ck_fx_preview_locked:
+		var r_rate: float = 3.2 if _ck_rain_target > _ck_rain_blend else 1.8
+		_ck_rain_blend = lerpf(_ck_rain_blend, _ck_rain_target, 1.0 - exp(-r_rate * dt))
+		if _ck_rain_blend < 0.004 and _ck_rain_target <= 0.001:
+			_ck_rain_blend = 0.0
+
+		var s_k: float = 1.0 - exp(-8.0 * dt)
+		_ck_rain_g.x = lerpf(_ck_rain_g.x, clampf(_last_yaw_cmd, -1.0, 1.0), s_k)
+		_ck_rain_g.y = lerpf(_ck_rain_g.y, clampf(_last_pitch_cmd, -1.0, 1.0), s_k)
+		_ck_rain_roll_s = lerpf(_ck_rain_roll_s, clampf(_last_roll_in, -1.0, 1.0), s_k)
+
+		# True 3D aerodynamic prograde stagnation point (shifts strongly sideways during Boost-Drift!)
+		var loc_v: Vector3 = global_transform.basis.orthonormalized().inverse() * _vel_dir
+		var vz: float = maxf(0.35, -loc_v.z)
+		var prog_tgt := Vector2(clampf(loc_v.x / vz, -0.68, 0.68), clampf(loc_v.y / vz, -0.48, 0.48))
+		_ck_prograde_s = _ck_prograde_s.lerp(prog_tgt, 1.0 - exp(-6.5 * dt))
+
+		var spd_f: float = clampf((speed - 22.0) / 145.0, 0.0, 1.25) + (0.28 if boost_t > 0.0 else 0.0)
+		_ck_rain_rad += dt * (0.26 + spd_f * 1.48)
+		_ck_rain_flow.x += (-_ck_rain_g.x * 1.38 - _ck_prograde_s.x * 0.95 - _ck_rain_roll_s * 0.48) * dt * (0.55 + minf(spd_f, 1.25) * 0.72)
+		_ck_rain_flow.y += (-0.28 * (1.0 - minf(spd_f, 1.0) * 0.58) - _ck_rain_g.y * 1.18 - _ck_prograde_s.y * 0.72) * dt
+
+		if _ck_rain_steam > 0.0:
+			_ck_rain_steam = maxf(0.0, _ck_rain_steam - dt * 0.68)
+		if _ck_laser_glint_int > 0.0:
+			_ck_laser_glint_int = maxf(0.0, _ck_laser_glint_int - dt * 2.8)
+
+		# Pillar 2: Dynamic Crystalline Frost growth on cold worlds + live melt-to-water on Boost / Heat!
+		var heat_melt: float = 0.0
+		if boost_t > 0.0:
+			heat_melt += 0.46
+		if weapon_heat > 0.42:
+			heat_melt += (weapon_heat - 0.42) * 0.55
+		if _atmo_reentry > 0.05:
+			heat_melt += _atmo_reentry * 1.2
+		if heat_melt > 0.01 and _ck_frost_blend > 0.01:
+			var prev_fr: float = _ck_frost_blend
+			_ck_frost_blend = maxf(0.0, _ck_frost_blend - dt * heat_melt)
+			var melted: float = maxf(0.0, prev_fr - _ck_frost_blend)
+			_ck_melt_rain = clampf(_ck_melt_rain + melted * 2.6, 0.0, 0.72)
+		else:
+			var speed_chill: float = lerpf(1.18, 0.62, clampf((speed - 35.0) / 170.0, 0.0, 1.0))
+			var fr_tgt: float = clampf(_ck_frost_target * speed_chill, 0.0, 0.96)
+			var fr_rate: float = 0.22 if fr_tgt > _ck_frost_blend else 0.55
+			_ck_frost_blend = lerpf(_ck_frost_blend, fr_tgt, 1.0 - exp(-fr_rate * dt))
+			if _ck_frost_blend < 0.004 and fr_tgt <= 0.001:
+				_ck_frost_blend = 0.0
+		if _ck_melt_rain > 0.0:
+			_ck_melt_rain = maxf(0.0, _ck_melt_rain - dt * 0.24)
+
+		# Pillar 3: Advance directional 3D deflector shield impact shockwave
+		if _ck_shd_wave_int > 0.002:
+			_ck_shd_wave_t += dt / 0.54
+			if _ck_shd_wave_t >= 1.0:
+				_ck_shd_wave_t = 1.0
+				_ck_shd_wave_int = 0.0
+
+	# Pillar 4: Update Zero-G / Cabin Floating Dust Motes in both Desktop 1st-Person and 6DOF VR
+	var show_dust: bool = show_ck or (vr_rig != null and is_instance_valid(vr_rig))
+	if _ck_dust_fx != null and is_instance_valid(_ck_dust_fx):
+		_ck_dust_fx.visible = show_dust
+		if show_dust:
+			var accel_kick: float = clampf((speed - _ck_prev_speed) / maxf(0.016, dt) * 0.012, -1.5, 1.8) + (0.45 if boost_t > 0.0 else 0.0)
+			var sun_c := _cached_sun_light.light_color if (_cached_sun_light != null and is_instance_valid(_cached_sun_light)) else Color(1.0, 0.95, 0.86)
+			var d_col := _ck_dash_light.light_color if (_ck_dash_light != null and is_instance_valid(_ck_dash_light)) else Color(0.42, 0.82, 1.0)
+			var eye_c := vr_rig.get_effective_eye_pos() if (vr_rig != null and is_instance_valid(vr_rig)) else _ck_eye_pos
+			var eff_ion_d: float = clampf(_ion_stun_t / 0.45, 0.0, 1.0)
+			_ck_dust_fx.call("update_dust", dt, _ang_vel, accel_kick, sun_c, d_col, _ck_muzzle_col, _ck_muzzle_flash, eff_ion_d, eye_c, _ck_is_space_theater)
+	_ck_prev_speed = speed
+
 func apply_hit(dmg: float, _from_player: bool = false) -> void:
+	_pending_hit_world_pos = Vector3.ZERO
 	apply_damage(dmg)
 
 func apply_hit_at(dmg: float, _from_player: bool = false, hit_pos: Vector3 = Vector3.ZERO, _hit_normal: Vector3 = Vector3.UP) -> void:
+	_pending_hit_world_pos = hit_pos
 	if hit_pos != Vector3.ZERO:
 		var rel_x: float = (hit_pos - global_position).dot(global_transform.basis.x)
 		if absf(rel_x) > 0.25:
 			_wing_rip_last_hit_side = 1.0 if rel_x >= 0.0 else -1.0
 	apply_damage(dmg)
+	_pending_hit_world_pos = Vector3.ZERO
 
 func is_wing_ripped() -> bool:
 	return alive and _wing_ripped
@@ -4978,12 +5205,111 @@ func get_wing_rip_remaining() -> float:
 func _is_droid_ship() -> bool:
 	return StarshipCrashFX.get_crash_archetype(ship_id) == "droid"
 
+func _build_cockpit_ion_interior_fx(layer_mask: int) -> Node3D:
+	# Razor-fine cockpit-scale electric cyan EMP spark filaments strictly along lower left/right glare-shield & side struts!
+	# Keeps center gunsight & MFD gauges 100% readable (zero giant exterior triangles in pilot's face!).
+	var root := Node3D.new()
+	root.name = "CockpitIonInteriorFX"
+	root.position = _ck_eye_pos
+
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	mat.albedo_color = Color(0.56, 0.94, 1.0, 0.92)
+	mat.emission_enabled = true
+	mat.emission = Color(0.32, 0.88, 1.0)
+	mat.emission_energy_multiplier = 3.8
+
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 990277
+	# 6 delicate hairline arcs jumping along outer left/right console rails & side canopy arches
+	var endpoints: Array = [
+		[Vector3(-0.34, -0.22, -0.58), Vector3(-0.46, -0.02, -0.64)],
+		[Vector3( 0.34, -0.22, -0.58), Vector3( 0.46, -0.02, -0.64)],
+		[Vector3(-0.42,  0.04, -0.56), Vector3(-0.28,  0.28, -0.66)],
+		[Vector3( 0.42,  0.04, -0.56), Vector3( 0.28,  0.28, -0.66)],
+		[Vector3(-0.26, -0.25, -0.52), Vector3(-0.10, -0.23, -0.56)],
+		[Vector3( 0.26, -0.25, -0.52), Vector3( 0.10, -0.23, -0.56)],
+	]
+	for pair in endpoints:
+		var a: Vector3 = pair[0] as Vector3
+		var b: Vector3 = pair[1] as Vector3
+		var segs: int = 8
+		var prev_p: Vector3 = a
+		for s in range(1, segs + 1):
+			var t: float = float(s) / float(segs)
+			var cur_p: Vector3 = a.lerp(b, t)
+			if s < segs:
+				var env_j: float = sin(t * PI)
+				cur_p += Vector3(rng.randf_range(-0.026, 0.026), rng.randf_range(-0.026, 0.026), rng.randf_range(-0.016, 0.016)) * env_j
+			var seg_d: Vector3 = (cur_p - prev_p).normalized()
+			var side_v: Vector3 = seg_d.cross(Vector3.FORWARD).normalized()
+			if side_v.length_squared() < 0.01:
+				side_v = seg_d.cross(Vector3.UP).normalized()
+			var up_v: Vector3 = seg_d.cross(side_v).normalized()
+			var hw: float = 0.0028
+			for axis in [side_v, up_v]:
+				var off: Vector3 = (axis as Vector3) * hw
+				st.add_vertex(prev_p - off); st.add_vertex(prev_p + off); st.add_vertex(cur_p + off)
+				st.add_vertex(prev_p - off); st.add_vertex(cur_p + off); st.add_vertex(cur_p - off)
+			prev_p = cur_p
+
+	var arc_mi := MeshInstance3D.new()
+	arc_mi.name = "CockpitHairlineIonArcs"
+	arc_mi.mesh = st.commit()
+	arc_mi.material_override = mat
+	arc_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	arc_mi.layers = layer_mask
+	root.add_child(arc_mi)
+
+	var ol := OmniLight3D.new()
+	ol.name = "CockpitIonFlickerLight"
+	ol.light_color = Color(0.28, 0.88, 1.0)
+	ol.light_energy = 1.6
+	ol.omni_range = 2.6
+	ol.shadow_enabled = false
+	ol.light_volumetric_fog_energy = 0.0
+	ol.light_cull_mask = layer_mask
+	ol.position = Vector3(0.0, -0.06, -0.45)
+	root.add_child(ol)
+
+	root.set_meta("arc_mi", arc_mi)
+	root.set_meta("ion_light", ol)
+	return root
+
+func _update_cockpit_ion_interior_fx(fx: Node3D, t_rem: float) -> void:
+	if fx == null or not is_instance_valid(fx):
+		return
+	var env: float = clampf(t_rem / 0.35, 0.0, 1.0)
+	var vr_mul: float = 0.28 if (player_index == 0 and VRManager.is_vr_or_preview() and VRManager.vr_reduce_flashes) else 1.0
+	var arc_mi := fx.get_meta("arc_mi") as MeshInstance3D if fx.has_meta("arc_mi") else null
+	if arc_mi != null and is_instance_valid(arc_mi):
+		var flick: float = 0.65 + 0.35 * absf(sin(t_rem * 46.0))
+		arc_mi.visible = (sin(t_rem * 58.0) > -0.55)
+		arc_mi.scale = Vector3(1.0 + 0.05 * sin(t_rem * 37.0), 1.0 + 0.05 * cos(t_rem * 41.0), 1.0) * env
+		var am := arc_mi.material_override as StandardMaterial3D
+		if am != null:
+			am.emission_energy_multiplier = 3.8 * flick * vr_mul
+	var ol := fx.get_meta("ion_light") as OmniLight3D if fx.has_meta("ion_light") else null
+	if ol != null and is_instance_valid(ol):
+		ol.light_energy = (0.8 + 1.4 * absf(sin(t_rem * 48.0))) * env * vr_mul
+
 func _clear_ion_arc_halo() -> void:
 	if _ion_arc_halo != null and is_instance_valid(_ion_arc_halo):
 		if _ion_arc_halo.get_parent() != null:
 			_ion_arc_halo.get_parent().remove_child(_ion_arc_halo)
 		_ion_arc_halo.queue_free()
 	_ion_arc_halo = null
+	if _ck_ion_interior_halo != null and is_instance_valid(_ck_ion_interior_halo):
+		if _ck_ion_interior_halo.get_parent() != null:
+			_ck_ion_interior_halo.get_parent().remove_child(_ck_ion_interior_halo)
+		_ck_ion_interior_halo.queue_free()
+	_ck_ion_interior_halo = null
 
 func _clear_wing_rip_state() -> void:
 	if not _wing_rip_data.is_empty():
@@ -5223,6 +5549,9 @@ func apply_damage(dmg: float) -> void:
 	_ck_hit_crack_flash = 1.0 if dmg > 0.0 else 0.55
 	_ck_alert_flash = 1.0
 	_ck_alert_col = Color(0.24, 0.88, 1.0) if (dmg <= 0.0 and shield_hit) else Color(1.0, 0.18, 0.14)
+	trigger_cockpit_shield_wave(_pending_hit_world_pos, dmg <= 0.0 and shield_hit)
+	if dmg > 0.0:
+		trigger_cockpit_rain_steam(0.62)
 	if vr_rig != null:
 		vr_rig.trigger_damage_flash(_ck_alert_col)
 	trigger_astromech_alert()
@@ -5540,6 +5869,13 @@ func _do_respawn() -> void:
 	_ck_glass_hits = 0
 	_ck_glass_damage = 0.0
 	_ck_hit_crack_flash = 0.0
+	_ck_frost_blend = 0.0
+	_ck_melt_rain = 0.0
+	_ck_rain_steam = 0.0
+	_ck_shd_wave_int = 0.0
+	_ck_shd_wave_t = 1.0
+	_ck_fx_preview_locked = false
+	_ck_ion_preview_t = 0.0
 	_sync_hull_damage_visual(true)
 	shield = max_shield
 	weapon_heat = 0.0
@@ -5836,6 +6172,11 @@ func apply_ion_stun(dur: float = 1.35) -> void:
 	if _ion_arc_halo == null or not is_instance_valid(_ion_arc_halo):
 		_ion_arc_halo = WingShearFX.build_ion_stun_arc_halo(_extent, _ext_layer())
 		add_child(_ion_arc_halo)
+	if _ck_ion_interior_halo == null or not is_instance_valid(_ck_ion_interior_halo):
+		_ck_ion_interior_halo = _build_cockpit_ion_interior_fx(_cockpit_layer())
+		add_child(_ck_ion_interior_halo)
+	if _ck_dust_fx != null and is_instance_valid(_ck_dust_fx):
+		_ck_dust_fx.call("apply_hit_impulse", Vector3(0.0, 0.3, 1.0), 0.9)
 	if vr_rig != null:
 		vr_rig.trigger_damage_flash(Color(0.24, 0.86, 1.0))
 	FlightAudio.play_sfx("shield_hit", -6.5)
@@ -5852,9 +6193,14 @@ func _process(raw_delta: float) -> void:
 		speed = lerpf(speed, base_speed * 0.42, clampf(delta * 4.5, 0.0, 1.0))
 		if _ion_arc_halo != null and is_instance_valid(_ion_arc_halo):
 			WingShearFX.update_ion_stun_arc_halo(_ion_arc_halo, _ion_stun_t)
-			if _ion_stun_t <= 0.0:
-				_clear_ion_arc_halo()
-	elif _ion_arc_halo != null:
+		if _ck_ion_interior_halo != null and is_instance_valid(_ck_ion_interior_halo):
+			var show_ion_ck: bool = (cam_mode == 2) or (vr_rig != null and is_instance_valid(vr_rig))
+			_ck_ion_interior_halo.visible = show_ion_ck
+			if show_ion_ck:
+				_update_cockpit_ion_interior_fx(_ck_ion_interior_halo, _ion_stun_t)
+		if _ion_stun_t <= 0.0:
+			_clear_ion_arc_halo()
+	elif _ion_arc_halo != null or _ck_ion_interior_halo != null:
 		_clear_ion_arc_halo()
 	if paused or _in_preview:
 		return
@@ -5955,6 +6301,7 @@ func _process(raw_delta: float) -> void:
 			_ck_alert_light.light_color = _ck_alert_col
 			_ck_alert_light.light_energy = _ck_alert_smooth * 3.8
 	_update_cockpit_low_hp_warning(delta, show_ck_l)
+	_update_cockpit_aaa_fx(delta, show_ck_l)
 	if show_ck_l:
 		_sync_curved_cockpit_glass(_desktop_cockpit)
 	if vr_rig != null and is_instance_valid(vr_rig):
@@ -6417,8 +6764,19 @@ func _process(raw_delta: float) -> void:
 
 		# Auto-bank into turns & gentle auto-level when flying in atmospheric theaters (disabled during pure drift so nose whips freely!)
 		var roll_rate_cmd: float = roll_in * roll_speed * 0.72 * ab_agil_mul
+		var vr_comfort_roll_mode: String = VRManager.vr_roll_comfort if (player_index == 0 and VRManager.is_vr_or_preview()) else "smooth"
+		if _vr_snap_roll_cd > 0.0:
+			_vr_snap_roll_cd = maxf(0.0, _vr_snap_roll_cd - delta)
+		if vr_comfort_roll_mode == "snap_30" and not _wing_ripped:
+			roll_rate_cmd = 0.0
+			if absf(roll_in) > 0.48 and _vr_snap_roll_cd <= 0.0:
+				rotate_object_local(Vector3.BACK, signf(roll_in) * (PI / 6.0))
+				_vr_snap_roll_cd = 0.26
+		elif vr_comfort_roll_mode == "damped" and not _wing_ripped:
+			roll_rate_cmd *= 0.55
 		var nose_fwd: Vector3 = -global_transform.basis.z
-		if (not _wing_ripped) and (not drift_active) and _atmo_bank_enabled and SquadronState.auto_level_roll and absf(roll_in) < 0.05 and absf(nose_fwd.y) < 0.88:
+		var want_auto_lvl: bool = SquadronState.auto_level_roll or (vr_comfort_roll_mode == "damped")
+		if (not _wing_ripped) and (not drift_active) and _atmo_bank_enabled and want_auto_lvl and absf(roll_in) < 0.05 and absf(nose_fwd.y) < 0.88:
 			var cur_bank: float = asin(clampf(global_transform.basis.x.dot(Vector3.UP), -1.0, 1.0))
 			var target_bank: float = clampf(yaw_cmd * 0.56, -0.56, 0.56)
 			roll_rate_cmd += (target_bank - cur_bank) * 2.25
@@ -6661,10 +7019,12 @@ func _process(raw_delta: float) -> void:
 	# Dynamic zero-jitter camera rig (constant top_level, ship-local orbit smoothing, smooth mode transitions)
 	if not suppress_cam_update:
 		if vr_rig != null:
+			vr_rig.update_comfort(delta, _ang_vel.y, _ang_vel.x, _ang_vel.z, boost_t > 0.0)
 			if not VRManager.vr_active and camera != null:
-				camera.fov = lerpf(camera.fov, 98.0 if boost_t > 0.0 else 92.0, 1.0 - exp(-5.8 * delta))
-				camera.position = vr_rig.cockpit_eye
-				camera.rotation = Vector3.ZERO
+				var preview_fov: float = 92.0 if VRManager.vr_reduce_shake else (98.0 if boost_t > 0.0 else 92.0)
+				camera.fov = lerpf(camera.fov, preview_fov, 1.0 - exp(-5.8 * delta))
+				camera.position = vr_rig.get_effective_eye_pos()
+				camera.rotation = Vector3(0.0, 0.0, vr_rig.xr_origin.rotation.z if vr_rig.xr_origin != null else 0.0)
 		elif camera != null:
 			var use_ck: bool = (cam_mode == 2 and not _free_orbit_active and _cam_look_mode == "normal" and _dpad_look_dir != "rear")
 			if use_ck:

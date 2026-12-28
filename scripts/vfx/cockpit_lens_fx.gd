@@ -38,6 +38,7 @@ uniform float soot_amount = 0.0;
 uniform float heat_shimmer = 0.0;
 uniform vec3 heat_col = vec3(1.0, 0.56, 0.22);
 uniform float mobile_mode = 0.0;
+uniform float preview_locked_u = 0.0;
 
 float h11(float p) {
 	p = fract(p * 0.1031);
@@ -289,10 +290,13 @@ void fragment() {
 	}
 
 	// 2. Three fine multi-scale glass raindrop layers + peripheral 3rd-person mask
+	// In 1st-person cockpit mode, true 3D canopy-locked raindrops render on cockpit_interior_glass.gdshader
+	// so 2D screen overlay dials down to subtle outer slipstream accent unless preview_locked is active.
 	if (rain_amount > 0.01) {
 		float periph_3p = smoothstep(0.42, 0.92, length((uv01 - vec2(0.5)) * vec2(1.4, 1.0)));
 		float rain_area_mask = mix(periph_3p, 1.0, in_cockpit);
-		float ck_mul = mix(0.16, 1.0, in_cockpit) * rain_area_mask;
+		float ck_2d_scale = mix(0.16, 1.0, in_cockpit) * mix(1.0, 0.24, in_cockpit * (1.0 - preview_locked_u));
+		float ck_mul = ck_2d_scale * rain_area_mask;
 		if (ck_mul > 0.003) {
 			vec4 d1 = drop_layer(uv_a, uv01, 11.5, sim_time, speed_factor, 1.0, 0.86, flow_offset, radial_phase, steer_g, steer_roll);
 			vec4 d2 = drop_layer(uv_a, uv01, 16.0, sim_time * 1.18 + 3.1, speed_factor * 1.05, 2.0, 0.72, flow_offset * 1.12, radial_phase * 1.08, steer_g, steer_roll);
@@ -926,6 +930,19 @@ func get_rain_physics_state() -> Dictionary:
 		"steer_roll": _steer_roll_s,
 	}
 
+func get_active_flare_glint() -> Dictionary:
+	var best_i: float = 0.0
+	var best_c: Color = Color(0.52, 0.88, 1.0)
+	for f in _flares:
+		var age: float = float(f["age"])
+		var life: float = maxf(0.05, float(f["life"]))
+		var k: float = clampf(1.0 - age / life, 0.0, 1.0)
+		var eff: float = float(f["intensity"]) * k * k
+		if eff > best_i:
+			best_i = eff
+			best_c = f["col"]
+	return {"intensity": best_i, "color": best_c}
+
 func _push_uniforms() -> void:
 	if _mat == null or _rect == null:
 		return
@@ -950,7 +967,11 @@ func _push_uniforms() -> void:
 	_mat.set_shader_parameter("rain_amount", _rain_blend)
 	_mat.set_shader_parameter("speed_factor", minf(spd_f, 1.25))
 	_mat.set_shader_parameter("in_cockpit", 1.0 if _in_cockpit else 0.0)
-	_mat.set_shader_parameter("lightning_flash", _lightning_flash)
+	var vr_flash_mul: float = 1.0
+	var vrm_lens: Node = get_node_or_null("/root/VRManager") if is_inside_tree() else null
+	if vrm_lens != null and bool(vrm_lens.call("is_vr_or_preview")) and bool(vrm_lens.get("vr_reduce_flashes")):
+		vr_flash_mul = 0.28
+	_mat.set_shader_parameter("lightning_flash", _lightning_flash * vr_flash_mul)
 	_mat.set_shader_parameter("boost_amount", _boost_blend)
 	_mat.set_shader_parameter("sim_time", _sim_time)
 	_mat.set_shader_parameter("aspect", asp)
@@ -960,11 +981,11 @@ func _push_uniforms() -> void:
 	_mat.set_shader_parameter("steer_roll", _steer_roll_s)
 	_mat.set_shader_parameter("flare_pos", best_f_pos)
 	_mat.set_shader_parameter("flare_col", Vector3(best_f_col.r, best_f_col.g, best_f_col.b))
-	_mat.set_shader_parameter("flare_intensity", best_f_inten)
+	_mat.set_shader_parameter("flare_intensity", best_f_inten * vr_flash_mul)
 	_mat.set_shader_parameter("cloud_immersion", _cloud_density)
 	_mat.set_shader_parameter("cloud_tint", Vector3(_cloud_tint.r, _cloud_tint.g, _cloud_tint.b))
 	_mat.set_shader_parameter("cloud_sun_col", Vector3(_cloud_sun_col.r, _cloud_sun_col.g, _cloud_sun_col.b))
-	_mat.set_shader_parameter("breakout_flash", _breakout_flash)
+	_mat.set_shader_parameter("breakout_flash", _breakout_flash * vr_flash_mul)
 	_mat.set_shader_parameter("sandstorm_amount", _sandstorm_blend)
 	_mat.set_shader_parameter("sandstorm_col", Vector3(_sandstorm_col.r, _sandstorm_col.g, _sandstorm_col.b))
 	var eff_heat: float = clampf(maxf(_ambient_heat_blend, _heat_burst), 0.0, 1.0)
@@ -979,6 +1000,7 @@ func _push_uniforms() -> void:
 	if st_node != null and st_node.has_method("is_mobile_mode"):
 		is_mob_lens = bool(st_node.call("is_mobile_mode"))
 	_mat.set_shader_parameter("mobile_mode", 1.0 if is_mob_lens else 0.0)
+	_mat.set_shader_parameter("preview_locked_u", 1.0 if _preview_locked else 0.0)
 
 	_rect.visible = (_rain_blend > 0.01) or (_boost_blend > 0.01) or (best_f_inten > 0.004) or (_cloud_density > 0.01) or (_breakout_flash > 0.005) or (_sandstorm_blend > 0.01) or (_spray_blend > 0.01) or (_soot_amount > 0.008) or (eff_heat > 0.008)
 	_push_filmic_uniforms()

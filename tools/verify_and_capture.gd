@@ -1423,7 +1423,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 
 	# 17. v0.10.0 / v0.11.0 / v0.17.0 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.27.6\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.27.7\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -3054,7 +3054,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	if upd30 != null and upd30.get_script() is GDScript:
 		upd_fb30 = str((upd30.get_script() as GDScript).get_script_constant_map().get("FALLBACK_VERSION", ""))
 	var th30: Array = cat.get("THEATERS")
-	if str(st.get("app_version")) != "0.27.6" or upd_fb30 != "0.27.6" or all_ships.size() != 87 or th30.size() != 28 or ost_count != 14:
+	if str(st.get("app_version")) != "0.27.7" or upd_fb30 != "0.27.7" or all_ships.size() != 87 or th30.size() != 28 or ost_count != 14:
 		push_error("SELFTEST: v0190 release integrity mismatch (app_ver=%s upd_fb=%s ships=%d theaters=%d classical=%d)" % [
 			str(st.get("app_version")), upd_fb30, all_ships.size(), th30.size(), ost_count
 		])
@@ -8927,13 +8927,129 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		else:
 			ck_nd97.free()
 
+	# 98. v0.27.7: VR Accessibility & Comfort Settings + dedicated Options -> VR menu tab
+	var vrm98 := root.get_node("VRManager")
+	var prev_vr98: Dictionary = vrm98.call("get_comfort_settings") as Dictionary
+	vrm98.call("reset_comfort_defaults")
+	if str(vrm98.get("vr_comfort_vignette")) != "medium" or not bool(vrm98.get("vr_reduce_shake")):
+		push_error("SELFTEST: v0277 VRManager comfort defaults mismatch")
+		ok = false
+	vrm98.call("cycle_comfort_vignette") # -> strong
+	vrm98.call("cycle_roll_comfort") # -> damped
+	vrm98.call("cycle_horizon_lock") # -> soft
+	vrm98.call("toggle_reduce_flashes") # -> true
+	vrm98.call("step_seat_height", 0.08)
+	vrm98.call("step_seat_depth", -0.06)
+	vrm98.call("cycle_hud_scale") # -> 1.20
+	vrm98.call("toggle_hud_high_contrast") # -> true
+	vrm98.call("toggle_swap_sticks") # -> true
+	st.call("load_settings")
+	if str(vrm98.get("vr_comfort_vignette")) != "strong" or str(vrm98.get("vr_roll_comfort")) != "damped" or str(vrm98.get("vr_horizon_lock")) != "soft" or not bool(vrm98.get("vr_reduce_flashes")) or absf(float(vrm98.get("vr_seat_height")) - 0.08) > 0.005 or absf(float(vrm98.get("vr_seat_depth")) + 0.06) > 0.005 or absf(float(vrm98.get("vr_hud_scale")) - 1.20) > 0.01 or not bool(vrm98.get("vr_hud_high_contrast")) or not bool(vrm98.get("vr_swap_sticks")):
+		push_error("SELFTEST: v0277 VR accessibility settings did not persist across save/load")
+		ok = false
+	var rig_scr98 := ResourceLoader.load("res://scripts/vr/vr_cockpit_rig.gd") as GDScript
+	var rig98: Node3D = rig_scr98.new() as Node3D
+	root.add_child(rig98)
+	rig98.call("setup", "xwing", null)
+	if rig98.find_child("VrComfortVignette", true, false) == null:
+		push_error("SELFTEST: v0277 VrCockpitRig missing VrComfortVignette dome")
+		ok = false
+	rig98.call("update_comfort", 0.25, 2.2, 1.4, 2.0, true)
+	if float(rig98.call("get_comfort_tunnel_amount")) <= 0.10:
+		push_error("SELFTEST: v0277 VrCockpitRig comfort vignette did not engage during high turn rate")
+		ok = false
+	var mm98_scn := ResourceLoader.load("res://scenes/main_menu.tscn") as PackedScene
+	var mm98 := mm98_scn.instantiate() as Node3D
+	root.add_child(mm98)
+	await process_frame
+	mm98.call("set_options_tab", "vr")
+	await process_frame
+	for vr_btn_n in ["OptionsTabBtn_vr", "OptionsPage_vr", "OptionsVrVignetteBtn", "OptionsVrRollComfortBtn", "OptionsVrHorizonLockBtn", "OptionsVrReduceShakeBtn", "OptionsVrReduceFlashesBtn", "OptionsVrHudScaleBtn", "OptionsVrHighContrastBtn", "OptionsVrSwapSticksBtn", "OptionsVrHeightIncBtn", "OptionsVrDepthIncBtn", "OptionsVrResetAllBtn"]:
+		if mm98.find_child(vr_btn_n, true, false) == null:
+			push_error("SELFTEST: v0277 Options -> VR tab missing node: %s" % vr_btn_n)
+			ok = false
+	mm98.free()
+	rig98.free()
+	vrm98.call("apply_comfort_dict", prev_vr98, true)
+	await process_frame
+
+	# 99. v0.27.7 Top-4 AAA Cockpit Effects: 3D Canopy Rain (Stick-Slip/Prograde/Ripples), Dynamic Frost + Boost Melt, Directional Shield Hex Shockwave, Ion EMP Arcs + MFD Glitch + Zero-G Cockpit Dust
+	st.set("selected_map_id", "hoth")
+	st.set("selected_ship_id", "xwing")
+	st.set("selected_era", "gcw")
+	st.set("selected_faction", "alliance")
+	st.set("arriving_from_hyperspace", false)
+	var b99_scn := ResourceLoader.load("res://scenes/starfighter_battle.tscn") as PackedScene
+	var b99 := b99_scn.instantiate() as Node3D
+	root.add_child(b99)
+	await process_frame
+	await process_frame
+	var p99: Node3D = b99.get("_player") as Node3D
+	if p99 == null:
+		push_error("SELFTEST: v0277 Top-4 cockpit FX player missing")
+		ok = false
+	else:
+		p99.set("cam_mode", 2)
+		p99.call("_sync_camera_mode_state", true)
+		# Verify Zero-G / cabin dust motes mounted on cockpit layer
+		var fx_init: Dictionary = p99.call("get_cockpit_fx_state") as Dictionary
+		if int(fx_init.get("dust_count", 0)) < 16:
+			push_error("SELFTEST: v0277 CockpitDustFX did not spawn dust motes")
+			ok = false
+		# Verify dynamic frost accumulation on cold theater + melt-to-water on boost
+		p99.call("set_cockpit_weather_state", 0.0, 0.90, 0.0, false)
+		for _fi in range(18):
+			p99.call("_update_cockpit_aaa_fx", 0.05, true)
+		var fx_cold: Dictionary = p99.call("get_cockpit_fx_state") as Dictionary
+		var frost_before: float = float(fx_cold.get("frost", 0.0))
+		if frost_before < 0.08:
+			push_error("SELFTEST: v0277 canopy frost did not accumulate on cold theater (got %.3f)" % frost_before)
+			ok = false
+		p99.set("boost_t", 1.2)
+		for _mi in range(10):
+			p99.call("_update_cockpit_aaa_fx", 0.05, true)
+		var fx_melt: Dictionary = p99.call("get_cockpit_fx_state") as Dictionary
+		if float(fx_melt.get("frost", 1.0)) >= frost_before or float(fx_melt.get("melt_rain", 0.0)) <= 0.01:
+			push_error("SELFTEST: v0277 canopy frost did not melt into water droplets during boost")
+			ok = false
+		p99.set("boost_t", 0.0)
+		# Verify directional 3D shield hex shockwave from world hit position
+		var hit_r: Vector3 = p99.global_position + p99.global_transform.basis.x * 10.0 - p99.global_transform.basis.z * 8.0
+		p99.call("trigger_cockpit_shield_wave", hit_r, true)
+		var fx_shd: Dictionary = p99.call("get_cockpit_fx_state") as Dictionary
+		var sw_pos: Vector2 = fx_shd.get("shd_wave_pos", Vector2.ZERO) as Vector2
+		if float(fx_shd.get("shd_wave_int", 0.0)) < 0.8 or sw_pos.x <= 0.15:
+			push_error("SELFTEST: v0277 directional 3D shield impact shockwave failed (int=%.2f pos=%s)" % [float(fx_shd.get("shd_wave_int", 0.0)), str(sw_pos)])
+			ok = false
+		# Verify 3D interior ion EMP arcs + MFD EMP glitch state
+		p99.set("spawn_invuln_t", 0.0)
+		p99.call("apply_ion_stun", 1.2)
+		var fx_ion: Dictionary = p99.call("get_cockpit_fx_state") as Dictionary
+		if not bool(fx_ion.get("ion_interior_active", false)) or float(fx_ion.get("ion_t", 0.0)) < 0.5:
+			push_error("SELFTEST: v0277 interior cockpit Ion EMP arcs failed to activate")
+			ok = false
+		# Verify 3D canopy rain shader uniforms exist & sync cleanly
+		var dk99: Node3D = p99.get("_desktop_cockpit") as Node3D
+		var sm_list99: Variant = dk99.get_meta("cockpit_glass_mats") if (dk99 != null and dk99.has_meta("cockpit_glass_mats")) else []
+		if not (sm_list99 is Array) or (sm_list99 as Array).is_empty():
+			push_error("SELFTEST: v0277 desktop cockpit missing cockpit_glass_mats")
+			ok = false
+		else:
+			p99.call("trigger_cockpit_fx_preview", 0.88, 0.65, 0.35, Vector2(0.42, 0.22), 0.85, 0.5)
+			var sm0: ShaderMaterial = (sm_list99 as Array)[0] as ShaderMaterial
+			if sm0 == null or float(sm0.get_shader_parameter("ck_rain")) < 0.8 or float(sm0.get_shader_parameter("ck_frost")) < 0.6 or float(sm0.get_shader_parameter("ck_ion_t")) < 0.7:
+				push_error("SELFTEST: v0277 3D canopy glass uniforms did not sync")
+				ok = false
+	b99.free()
+	await process_frame
+
 	st.set("selected_map_id", prev_map83)
 	st.set("selected_ship_id", prev_ship83)
 	st.set("selected_era", prev_era83)
 	st.set("selected_faction", prev_fac83)
 	st.set("arriving_from_hyperspace", prev_hyp83)
 
-	print("SELFTEST_STATUS: ok=%s (97/97, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=28, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, v0234FiresprayLiveriesAtAt20DegSideGunsExegolAllEraHDTheaterCards, v0235FourAAACockpitsDelta7FiresprayUWingArc170, v0236DynamicBlasterBoltIllumination, v0237HangarLaunchFadeToBlack, v0237SmoothHitReaction, v0240AllMapsAndAsteroidsGeonosisAAA, v0241Cloudflare2ServerMPAndILMOrbitalKit, v0242AAAPorvidenceAndCisMissileFrigate, v0243N1SnowspeederCockpitsBuzzDroidsAndCinematicAI, v0244Eta2PitchExteriorBuzzAndIonDisable, v0245SpaceVacuumLightingAndDeathStarTrench, v0247PerWorldStarWars3DFilmLUTs, v0248CloudCarAAAExteriorAndKennerNativeCockpit, v0249EraFactionStarWarsCockpitUIAndXHighCloudCar, v0250BiggerBuzzDroidsDarkEta2AndCockpitShadows, v0251AsymmetricCockpitLaserOrigins, v0252CockpitGlassReflectionsScratchesAndDamage, v0253GhostAAACockpitAndNativeHUD, v0254FourXHighCockpitsPbrAndRealExteriorShells, v0255BWingAndGauntletXHighCockpits, v0256BidirectionalPlanetSpaceTransition, v0257Z95HeadhunterXHighCockpit, v0257DeathStarSeamlessMoonScale, v0258ElevenPointXHighWave, v0259GamepadRemapAndDpadLook, v02511SquadronsL3BoostDriftAnd23Abilities, v02512SquadronsPowerManagement, v02513EndorDs2StraightSuperlaser, v02514MobileRogue3DSeismicVacuumFalconMuzzleAtollonIsdWingmanFormation, v02515SlimLasersAtAtGroundPursuerMissTwinMissileSpinNarkina5SintaGlacierWowPassScarifRamGroundSketchfabFleetPloKoonRazorCrestGeonosisOutro, v02516ScarifSurfaceAndRamAAAFilmSpeedWalkersGreyAtAtCannonsRealMeshJakkuMandaloreDestructibleCity, v02517All87AndGroundMuzzlesAll28OutrosFilmRefLasers2sLegalIntro, v02518ThirdPartyLicensesAndDriftSafeBlasterBallistics, v02519SmoothHyperspaceSFoilsPhysicalHammerheadBridgeFilmRefAtAct, v02520FondorBf2ShipyardHangarSplitNarkina5XWingScarifSurfaceOutro56Overhaul, v0260Battlefront2FrostbiteGraphicsOverhaul, v0262AAAWingRipTerminalFlightIonHalo, v0263ThirteenPointPolishWave, v0270SevenPillarAAADroidHeadlights, v0271FondorMonumental4ISDColorAndSteadyTieAudio, v0272DeepSpaceAudioCalibAndAtActV5, v0273MultiAgentAtActV6And72FotgSounds, v0273TabbedOptionsCustomPlaylistSlimPauseCisHangarXWingGearGeonosisCleanAnd18AgentStarkillerAAA, v0274ActiveOnlyRearGunners, v0276RestoredOrigFleetIlmPbrAnd10AAACockpits, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	print("SELFTEST_STATUS: ok=%s (99/99, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=28, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, v0234FiresprayLiveriesAtAt20DegSideGunsExegolAllEraHDTheaterCards, v0235FourAAACockpitsDelta7FiresprayUWingArc170, v0236DynamicBlasterBoltIllumination, v0237HangarLaunchFadeToBlack, v0237SmoothHitReaction, v0240AllMapsAndAsteroidsGeonosisAAA, v0241Cloudflare2ServerMPAndILMOrbitalKit, v0242AAAPorvidenceAndCisMissileFrigate, v0243N1SnowspeederCockpitsBuzzDroidsAndCinematicAI, v0244Eta2PitchExteriorBuzzAndIonDisable, v0245SpaceVacuumLightingAndDeathStarTrench, v0247PerWorldStarWars3DFilmLUTs, v0248CloudCarAAAExteriorAndKennerNativeCockpit, v0249EraFactionStarWarsCockpitUIAndXHighCloudCar, v0250BiggerBuzzDroidsDarkEta2AndCockpitShadows, v0251AsymmetricCockpitLaserOrigins, v0252CockpitGlassReflectionsScratchesAndDamage, v0253GhostAAACockpitAndNativeHUD, v0254FourXHighCockpitsPbrAndRealExteriorShells, v0255BWingAndGauntletXHighCockpits, v0256BidirectionalPlanetSpaceTransition, v0257Z95HeadhunterXHighCockpit, v0257DeathStarSeamlessMoonScale, v0258ElevenPointXHighWave, v0259GamepadRemapAndDpadLook, v02511SquadronsL3BoostDriftAnd23Abilities, v02512SquadronsPowerManagement, v02513EndorDs2StraightSuperlaser, v02514MobileRogue3DSeismicVacuumFalconMuzzleAtollonIsdWingmanFormation, v02515SlimLasersAtAtGroundPursuerMissTwinMissileSpinNarkina5SintaGlacierWowPassScarifRamGroundSketchfabFleetPloKoonRazorCrestGeonosisOutro, v02516ScarifSurfaceAndRamAAAFilmSpeedWalkersGreyAtAtCannonsRealMeshJakkuMandaloreDestructibleCity, v02517All87AndGroundMuzzlesAll28OutrosFilmRefLasers2sLegalIntro, v02518ThirdPartyLicensesAndDriftSafeBlasterBallistics, v02519SmoothHyperspaceSFoilsPhysicalHammerheadBridgeFilmRefAtAct, v02520FondorBf2ShipyardHangarSplitNarkina5XWingScarifSurfaceOutro56Overhaul, v0260Battlefront2FrostbiteGraphicsOverhaul, v0262AAAWingRipTerminalFlightIonHalo, v0263ThirteenPointPolishWave, v0270SevenPillarAAADroidHeadlights, v0271FondorMonumental4ISDColorAndSteadyTieAudio, v0272DeepSpaceAudioCalibAndAtActV5, v0273MultiAgentAtActV6And72FotgSounds, v0273TabbedOptionsCustomPlaylistSlimPauseCisHangarXWingGearGeonosisCleanAnd18AgentStarkillerAAA, v0274ActiveOnlyRearGunners, v0276RestoredOrigFleetIlmPbrAnd10AAACockpits, v0277VrAccessibilityAndOptionsVrTab, v0277AAACockpitEffects4Pillars, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:

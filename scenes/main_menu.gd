@@ -77,7 +77,7 @@ var _hangar_p2_lbl: Label = null
 var _hangar_split_btn: Button = null
 var _options_gfx_col: VBoxContainer = null
 var _options_split_col: VBoxContainer = null
-var _options_tab: String = "gameplay" # "gameplay", "splitscreen", "graphics", "audio"
+var _options_tab: String = "gameplay" # "gameplay", "splitscreen", "graphics", "audio", "vr"
 var _options_tab_btns: Dictionary = {}
 var _options_tab_pages: Dictionary = {}
 var _options_content_host: Control = null
@@ -4507,18 +4507,18 @@ func _build_options_screen(is_mob_ui: bool) -> void:
 	card.add_child(outer_vb)
 
 	var opt_hdr := Label.new()
-	opt_hdr.text = "OPTIONS  |  GAMEPLAY, SPLITSCREEN, GRAPHICS & AUDIO"
+	opt_hdr.text = "OPTIONS  |  GAMEPLAY, SPLITSCREEN, GRAPHICS, AUDIO & VR"
 	opt_hdr.add_theme_font_size_override("font_size", 14 if is_mob_ui else 18)
 	opt_hdr.add_theme_color_override("font_color", SwUiTheme.AMBER_SOFT)
 	outer_vb.add_child(opt_hdr)
 
-	# Sub-category Tab Bar (v0.27.3): GAMEPLAY | SPLITSCREEN | GRAPHICS | AUDIO
+	# Sub-category Tab Bar (v0.27.7): GAMEPLAY | SPLITSCREEN | GRAPHICS | AUDIO | VR
 	var tab_row := HBoxContainer.new()
 	tab_row.name = "OptionsCategoryTabs"
 	tab_row.add_theme_constant_override("separation", 8)
 	outer_vb.add_child(tab_row)
 	_options_tab_btns.clear()
-	for td_cat in [["gameplay", "GAMEPLAY"], ["splitscreen", "SPLITSCREEN"], ["graphics", "GRAPHICS"], ["audio", "AUDIO"]]:
+	for td_cat in [["gameplay", "GAMEPLAY"], ["splitscreen", "SPLITSCREEN"], ["graphics", "GRAPHICS"], ["audio", "AUDIO"], ["vr", "VR"]]:
 		var cid: String = str(td_cat[0])
 		var tb := Button.new()
 		tb.name = "OptionsTabBtn_" + cid
@@ -4583,7 +4583,7 @@ func _build_options_screen(is_mob_ui: bool) -> void:
 	_rebuild_options_columns()
 
 func set_options_tab(tab_id: String) -> void:
-	if not (tab_id in ["gameplay", "splitscreen", "graphics", "audio"]):
+	if not (tab_id in ["gameplay", "splitscreen", "graphics", "audio", "vr"]):
 		tab_id = "gameplay"
 	_options_tab = tab_id
 	for cid in _options_tab_btns.keys():
@@ -5055,48 +5055,21 @@ func _rebuild_options_columns() -> void:
 	)
 	gx_l.add_child(_mobile_ctrl_btn)
 
-	gx_r.add_child(_make_opt_sec_hdr("OPENXR 6DOF VR & GPU PRESETS"))
-	var vr_st := Label.new()
-	vr_st.text = "VR Status: " + VRManager.last_status
-	vr_st.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	vr_st.add_theme_font_size_override("font_size", 11)
-	vr_st.add_theme_color_override("font_color", SwUiTheme.TEXT_MUTED)
-	gx_r.add_child(vr_st)
+	gx_r.add_child(_make_opt_sec_hdr("VR & COMFORT SETTINGS"))
+	var gx_vr_info := Label.new()
+	gx_vr_info.text = "VR Mode, GPU Presets, Seat Calibration & Accessibility Comfort settings now live in the dedicated VR tab."
+	gx_vr_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	gx_vr_info.add_theme_font_size_override("font_size", 11)
+	gx_vr_info.add_theme_color_override("font_color", SwUiTheme.TEXT_MUTED)
+	gx_r.add_child(gx_vr_info)
 
-	var vr_row := HBoxContainer.new()
-	vr_row.add_theme_constant_override("separation", 6)
-	gx_r.add_child(vr_row)
-	var vr_go := _make_opt_btn("OptionsVrToggleBtn", "EXIT VR" if VRManager.vr_active else "START OPENXR VR", VRManager.vr_active, false, 36, 11)
-	vr_go.pressed.connect(func():
-		FlightAudio.play_sfx("ui_confirm", -9.5)
-		if VRManager.vr_active:
-			VRManager.disable_vr()
-		else:
-			VRManager.enable_openxr()
-		_rebuild_options_columns()
+	var gx_vr_jump := _make_opt_btn("OptionsOpenVrTabBtn", "OPEN VR & ACCESSIBILITY MENU ->", false, false, 38, 12)
+	gx_vr_jump.pressed.connect(func():
+		FlightAudio.play_sfx("ui_click", -10.0)
+		_pending_focus_name = "OptionsTabBtn_vr"
+		set_options_tab("vr")
 	)
-	vr_row.add_child(vr_go)
-
-	var vr_prev := _make_opt_btn("OptionsVrPreviewBtn", "VR PREVIEW: ON" if VRManager.vr_cockpit_preview else "VR PREVIEW: OFF", VRManager.vr_cockpit_preview, false, 36, 11)
-	vr_prev.pressed.connect(func():
-		FlightAudio.play_sfx("ui_switch", -10.0)
-		VRManager.set_cockpit_preview(not VRManager.vr_cockpit_preview)
-		_rebuild_options_columns()
-	)
-	vr_row.add_child(vr_prev)
-
-	var vp_row := HBoxContainer.new()
-	vp_row.add_theme_constant_override("separation", 6)
-	gx_r.add_child(vp_row)
-	for pr in [["gtx1650_ssw", "GTX1650 SSW"], ["gtx1650_90hz", "GTX1650 90Hz"], ["ultra_pcvr", "ULTRA PCVR"]]:
-		var pid: String = str(pr[0])
-		var pb := _make_opt_btn("OptionsVrPreset_" + pid, str(pr[1]), VRManager.vr_preset == pid, false, 34, 10)
-		pb.pressed.connect(func():
-			FlightAudio.play_sfx("ui_click", -10.0)
-			VRManager.set_preset(pid)
-			_rebuild_options_columns()
-		)
-		vp_row.add_child(pb)
+	gx_r.add_child(gx_vr_jump)
 
 	# =====================================================================
 	# TAB 4: AUDIO (Master, Music, SFX/Blasters & Engine Mixers)
@@ -5130,6 +5103,223 @@ func _rebuild_options_columns() -> void:
 		FlightAudio.play_laser("xwing", false)
 	)
 	au_r.add_child(b_test_sfx)
+
+	# =====================================================================
+	# TAB 5: VR (OpenXR 6DOF, GPU Presets, Seat Calibration & Accessibility)
+	# =====================================================================
+	var vr_pack := _make_options_two_col_page("OptionsPage_vr", is_mob_o)
+	var vr_page := vr_pack[0] as Control
+	var vr_l := vr_pack[1] as VBoxContainer
+	var vr_r := vr_pack[2] as VBoxContainer
+	_options_content_host.add_child(vr_page)
+	_options_tab_pages["vr"] = vr_page
+
+	vr_l.add_child(_make_opt_sec_hdr("OPENXR 6DOF VR & GPU PRESETS"))
+	var vr_st := Label.new()
+	vr_st.text = "VR Status: " + VRManager.last_status
+	vr_st.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vr_st.add_theme_font_size_override("font_size", 11)
+	vr_st.add_theme_color_override("font_color", SwUiTheme.TEXT_MUTED)
+	vr_l.add_child(vr_st)
+
+	var vr_row := HBoxContainer.new()
+	vr_row.add_theme_constant_override("separation", 6)
+	vr_l.add_child(vr_row)
+	var vr_go := _make_opt_btn("OptionsVrToggleBtn", "EXIT VR" if VRManager.vr_active else "START OPENXR VR", VRManager.vr_active, VRManager.vr_active, 38, 11)
+	vr_go.pressed.connect(func():
+		FlightAudio.play_sfx("ui_confirm", -9.5)
+		_pending_focus_name = "OptionsVrToggleBtn"
+		if VRManager.vr_active:
+			VRManager.disable_vr()
+		else:
+			VRManager.enable_openxr()
+		_rebuild_options_columns()
+	)
+	vr_row.add_child(vr_go)
+
+	var vr_prev := _make_opt_btn("OptionsVrPreviewBtn", "VR PREVIEW: ON" if VRManager.vr_cockpit_preview else "VR PREVIEW: OFF", VRManager.vr_cockpit_preview, false, 38, 11)
+	vr_prev.pressed.connect(func():
+		FlightAudio.play_sfx("ui_switch", -10.0)
+		_pending_focus_name = "OptionsVrPreviewBtn"
+		VRManager.set_cockpit_preview(not VRManager.vr_cockpit_preview)
+		_rebuild_options_columns()
+	)
+	vr_row.add_child(vr_prev)
+
+	var vp_row := HBoxContainer.new()
+	vp_row.add_theme_constant_override("separation", 6)
+	vr_l.add_child(vp_row)
+	for pr in [["gtx1650_ssw", "GTX1650 SSW"], ["gtx1650_90hz", "GTX1650 90Hz"], ["ultra_pcvr", "ULTRA PCVR"]]:
+		var pid: String = str(pr[0])
+		var pb := _make_opt_btn("OptionsVrPreset_" + pid, str(pr[1]), VRManager.vr_preset == pid, false, 34, 10)
+		pb.pressed.connect(func():
+			FlightAudio.play_sfx("ui_click", -10.0)
+			_pending_focus_name = "OptionsVrPreset_" + pid
+			VRManager.set_preset(pid)
+			_rebuild_options_columns()
+		)
+		vp_row.add_child(pb)
+
+	vr_l.add_child(_make_opt_sec_hdr("SEATED CALIBRATION & EYE OFFSET"))
+	var h_row := HBoxContainer.new()
+	h_row.add_theme_constant_override("separation", 6)
+	vr_l.add_child(h_row)
+	var b_hdec := _make_opt_btn("OptionsVrHeightDecBtn", "HEIGHT -4cm", false, false, 34, 10)
+	b_hdec.pressed.connect(func():
+		FlightAudio.play_sfx("ui_click", -10.0)
+		_pending_focus_name = "OptionsVrHeightDecBtn"
+		VRManager.step_seat_height(-0.04)
+		_rebuild_options_columns()
+	)
+	h_row.add_child(b_hdec)
+	var h_lbl := Label.new()
+	h_lbl.text = "SEAT Y: %+d cm" % int(roundf(VRManager.vr_seat_height * 100.0))
+	h_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	h_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	h_lbl.add_theme_font_size_override("font_size", 11)
+	h_lbl.add_theme_color_override("font_color", SwUiTheme.HOLO_WHITE)
+	h_row.add_child(h_lbl)
+	var b_hinc := _make_opt_btn("OptionsVrHeightIncBtn", "HEIGHT +4cm", false, false, 34, 10)
+	b_hinc.pressed.connect(func():
+		FlightAudio.play_sfx("ui_click", -10.0)
+		_pending_focus_name = "OptionsVrHeightIncBtn"
+		VRManager.step_seat_height(0.04)
+		_rebuild_options_columns()
+	)
+	h_row.add_child(b_hinc)
+
+	var d_row := HBoxContainer.new()
+	d_row.add_theme_constant_override("separation", 6)
+	vr_l.add_child(d_row)
+	var b_ddec := _make_opt_btn("OptionsVrDepthDecBtn", "FORWARD -3cm", false, false, 34, 10)
+	b_ddec.pressed.connect(func():
+		FlightAudio.play_sfx("ui_click", -10.0)
+		_pending_focus_name = "OptionsVrDepthDecBtn"
+		VRManager.step_seat_depth(-0.03)
+		_rebuild_options_columns()
+	)
+	d_row.add_child(b_ddec)
+	var d_lbl := Label.new()
+	d_lbl.text = "SEAT Z: %+d cm" % int(roundf(VRManager.vr_seat_depth * 100.0))
+	d_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	d_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	d_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	d_lbl.add_theme_font_size_override("font_size", 11)
+	d_lbl.add_theme_color_override("font_color", SwUiTheme.HOLO_WHITE)
+	d_row.add_child(d_lbl)
+	var b_dinc := _make_opt_btn("OptionsVrDepthIncBtn", "BACK +3cm", false, false, 34, 10)
+	b_dinc.pressed.connect(func():
+		FlightAudio.play_sfx("ui_click", -10.0)
+		_pending_focus_name = "OptionsVrDepthIncBtn"
+		VRManager.step_seat_depth(0.03)
+		_rebuild_options_columns()
+	)
+	d_row.add_child(b_dinc)
+
+	var rec_row := HBoxContainer.new()
+	rec_row.add_theme_constant_override("separation", 6)
+	vr_l.add_child(rec_row)
+	var b_recenter := _make_opt_btn("OptionsVrRecenterBtn", "RECENTER HMD [F8]", false, false, 34, 11)
+	b_recenter.pressed.connect(func():
+		FlightAudio.play_sfx("ui_confirm", -10.0)
+		_pending_focus_name = "OptionsVrRecenterBtn"
+		VRManager.recenter()
+	)
+	rec_row.add_child(b_recenter)
+	var b_seat_rst := _make_opt_btn("OptionsVrSeatResetBtn", "RESET SEAT", false, false, 34, 11)
+	b_seat_rst.pressed.connect(func():
+		FlightAudio.play_sfx("ui_click", -10.0)
+		_pending_focus_name = "OptionsVrSeatResetBtn"
+		VRManager.reset_seat_offset()
+		_rebuild_options_columns()
+	)
+	rec_row.add_child(b_seat_rst)
+
+	vr_r.add_child(_make_opt_sec_hdr("VR ACCESSIBILITY & MOTION COMFORT"))
+
+	var b_vig := _make_opt_btn("OptionsVrVignetteBtn", "COMFORT VIGNETTE (TUNNELING): " + VRManager.get_comfort_vignette_label(), VRManager.vr_comfort_vignette != "off", false, 36, 11)
+	b_vig.pressed.connect(func():
+		FlightAudio.play_sfx("ui_click", -10.0)
+		_pending_focus_name = "OptionsVrVignetteBtn"
+		VRManager.cycle_comfort_vignette()
+		_rebuild_options_columns()
+	)
+	vr_r.add_child(b_vig)
+
+	var b_rollc := _make_opt_btn("OptionsVrRollComfortBtn", "ROLL COMFORT MODE: " + VRManager.get_roll_comfort_label(), VRManager.vr_roll_comfort != "smooth", false, 36, 11)
+	b_rollc.pressed.connect(func():
+		FlightAudio.play_sfx("ui_click", -10.0)
+		_pending_focus_name = "OptionsVrRollComfortBtn"
+		VRManager.cycle_roll_comfort()
+		_rebuild_options_columns()
+	)
+	vr_r.add_child(b_rollc)
+
+	var b_hor := _make_opt_btn("OptionsVrHorizonLockBtn", "HORIZON STABILIZATION: " + VRManager.get_horizon_lock_label(), VRManager.vr_horizon_lock != "off", false, 36, 11)
+	b_hor.pressed.connect(func():
+		FlightAudio.play_sfx("ui_click", -10.0)
+		_pending_focus_name = "OptionsVrHorizonLockBtn"
+		VRManager.cycle_horizon_lock()
+		_rebuild_options_columns()
+	)
+	vr_r.add_child(b_hor)
+
+	var b_rshk := _make_opt_btn("OptionsVrReduceShakeBtn", "REDUCE CAMERA SHAKE (VR): " + ("ON (COMFORT)" if VRManager.vr_reduce_shake else "OFF"), VRManager.vr_reduce_shake, false, 36, 11)
+	b_rshk.pressed.connect(func():
+		FlightAudio.play_sfx("ui_click", -10.0)
+		_pending_focus_name = "OptionsVrReduceShakeBtn"
+		VRManager.toggle_reduce_shake()
+		_rebuild_options_columns()
+	)
+	vr_r.add_child(b_rshk)
+
+	var b_rfl := _make_opt_btn("OptionsVrReduceFlashesBtn", "DIM FLASHES / STROBES: " + ("ON (SAFE)" if VRManager.vr_reduce_flashes else "OFF"), VRManager.vr_reduce_flashes, false, 36, 11)
+	b_rfl.pressed.connect(func():
+		FlightAudio.play_sfx("ui_click", -10.0)
+		_pending_focus_name = "OptionsVrReduceFlashesBtn"
+		VRManager.toggle_reduce_flashes()
+		_rebuild_options_columns()
+	)
+	vr_r.add_child(b_rfl)
+
+	var hud_row := HBoxContainer.new()
+	hud_row.add_theme_constant_override("separation", 6)
+	vr_r.add_child(hud_row)
+	var b_huds := _make_opt_btn("OptionsVrHudScaleBtn", "3D HUD SCALE: " + VRManager.get_hud_scale_label(), absf(VRManager.vr_hud_scale - 1.0) > 0.01, false, 36, 11)
+	b_huds.pressed.connect(func():
+		FlightAudio.play_sfx("ui_click", -10.0)
+		_pending_focus_name = "OptionsVrHudScaleBtn"
+		VRManager.cycle_hud_scale()
+		_rebuild_options_columns()
+	)
+	hud_row.add_child(b_huds)
+	var b_hc := _make_opt_btn("OptionsVrHighContrastBtn", "HIGH-CONTRAST HUD: " + ("ON" if VRManager.vr_hud_high_contrast else "OFF"), VRManager.vr_hud_high_contrast, false, 36, 11)
+	b_hc.pressed.connect(func():
+		FlightAudio.play_sfx("ui_click", -10.0)
+		_pending_focus_name = "OptionsVrHighContrastBtn"
+		VRManager.toggle_hud_high_contrast()
+		_rebuild_options_columns()
+	)
+	hud_row.add_child(b_hc)
+
+	var b_swap := _make_opt_btn("OptionsVrSwapSticksBtn", "LEFT-HANDED VR STICKS: " + ("ON (SWAPPED)" if VRManager.vr_swap_sticks else "OFF (DEFAULT)"), VRManager.vr_swap_sticks, false, 36, 11)
+	b_swap.pressed.connect(func():
+		FlightAudio.play_sfx("ui_click", -10.0)
+		_pending_focus_name = "OptionsVrSwapSticksBtn"
+		VRManager.toggle_swap_sticks()
+		_rebuild_options_columns()
+	)
+	vr_r.add_child(b_swap)
+
+	var b_vr_rst := _make_opt_btn("OptionsVrResetAllBtn", "RESET VR ACCESSIBILITY DEFAULTS", false, false, 34, 10)
+	b_vr_rst.pressed.connect(func():
+		FlightAudio.play_sfx("ui_switch", -10.0)
+		_pending_focus_name = "OptionsVrResetAllBtn"
+		VRManager.reset_comfort_defaults()
+		_rebuild_options_columns()
+	)
+	vr_r.add_child(b_vr_rst)
 
 	_configure_touch_scroll_tree(_options_content_host)
 	set_options_tab(_options_tab)

@@ -4,6 +4,7 @@ extends Node
 # Strictly 7-bit ASCII.
 
 signal vr_state_changed(active: bool, preview_mode: bool)
+signal vr_comfort_changed()
 signal recenter_requested()
 
 var vr_active: bool = false
@@ -11,6 +12,18 @@ var vr_cockpit_preview: bool = false
 var vr_preset: String = "gtx1650_ssw"
 var last_status: String = "Ready (OpenXR - Virtual Desktop / Steam Link / ALVR)"
 var xr_interface: XRInterface = null
+
+# VR Accessibility & Comfort Settings (persisted via SquadronState user://settings.cfg [vr])
+var vr_comfort_vignette: String = "medium" # "off", "light", "medium", "strong"
+var vr_roll_comfort: String = "smooth" # "smooth", "damped", "snap_30"
+var vr_horizon_lock: String = "off" # "off", "soft", "strong"
+var vr_reduce_shake: bool = true
+var vr_reduce_flashes: bool = false
+var vr_seat_height: float = 0.0 # meters (-0.20 .. +0.20)
+var vr_seat_depth: float = 0.0 # meters (-0.15 .. +0.15)
+var vr_hud_scale: float = 1.0 # 0.85, 1.0, 1.20, 1.35
+var vr_hud_high_contrast: bool = false
+var vr_swap_sticks: bool = false
 
 # Polled live from XRController3D nodes inside VrCockpitRig
 var ctrl_pitch: float = 0.0
@@ -28,6 +41,9 @@ var ctrl_link_pressed: bool = false
 var ctrl_menu_pressed: bool = false
 
 func _ready() -> void:
+	var st_node: Node = get_node_or_null("/root/SquadronState")
+	if st_node != null and st_node.has_method("get_saved_vr_settings"):
+		apply_comfort_dict(st_node.call("get_saved_vr_settings") as Dictionary, false)
 	var all_args: PackedStringArray = OS.get_cmdline_args()
 	for ua in OS.get_cmdline_user_args():
 		all_args.append(ua)
@@ -132,7 +148,184 @@ func set_preset(preset_id: String) -> void:
 	last_status = "VR Preset: " + str(spec["label"])
 	if vr_active:
 		_apply_xr_driver_opts()
+	_persist_vr_settings()
 	vr_state_changed.emit(vr_active, vr_cockpit_preview)
+
+func _persist_vr_settings() -> void:
+	var st_node: Node = get_node_or_null("/root/SquadronState")
+	if st_node != null and st_node.has_method("save_settings"):
+		st_node.call("save_settings")
+
+func get_comfort_settings() -> Dictionary:
+	return {
+		"vr_preset": vr_preset,
+		"vr_comfort_vignette": vr_comfort_vignette,
+		"vr_roll_comfort": vr_roll_comfort,
+		"vr_horizon_lock": vr_horizon_lock,
+		"vr_reduce_shake": vr_reduce_shake,
+		"vr_reduce_flashes": vr_reduce_flashes,
+		"vr_seat_height": vr_seat_height,
+		"vr_seat_depth": vr_seat_depth,
+		"vr_hud_scale": vr_hud_scale,
+		"vr_hud_high_contrast": vr_hud_high_contrast,
+		"vr_swap_sticks": vr_swap_sticks,
+	}
+
+func apply_comfort_dict(d: Dictionary, emit_and_save: bool = true) -> void:
+	if d.is_empty():
+		return
+	var pr := str(d.get("vr_preset", vr_preset)).strip_edges().to_lower()
+	if pr in ["gtx1650_ssw", "gtx1650_90hz", "ultra_pcvr"]:
+		vr_preset = pr
+	var vig := str(d.get("vr_comfort_vignette", vr_comfort_vignette)).strip_edges().to_lower()
+	if vig in ["off", "light", "medium", "strong"]:
+		vr_comfort_vignette = vig
+	var rc := str(d.get("vr_roll_comfort", vr_roll_comfort)).strip_edges().to_lower()
+	if rc in ["smooth", "damped", "snap_30"]:
+		vr_roll_comfort = rc
+	var hl := str(d.get("vr_horizon_lock", vr_horizon_lock)).strip_edges().to_lower()
+	if hl in ["off", "soft", "strong"]:
+		vr_horizon_lock = hl
+	vr_reduce_shake = bool(d.get("vr_reduce_shake", vr_reduce_shake))
+	vr_reduce_flashes = bool(d.get("vr_reduce_flashes", vr_reduce_flashes))
+	vr_seat_height = snappedf(clampf(float(d.get("vr_seat_height", vr_seat_height)), -0.20, 0.20), 0.01)
+	vr_seat_depth = snappedf(clampf(float(d.get("vr_seat_depth", vr_seat_depth)), -0.15, 0.15), 0.01)
+	var hs: float = float(d.get("vr_hud_scale", vr_hud_scale))
+	vr_hud_scale = clampf(hs, 0.85, 1.35)
+	vr_hud_high_contrast = bool(d.get("vr_hud_high_contrast", vr_hud_high_contrast))
+	vr_swap_sticks = bool(d.get("vr_swap_sticks", vr_swap_sticks))
+	if emit_and_save:
+		_persist_vr_settings()
+		vr_comfort_changed.emit()
+
+func get_comfort_vignette_label() -> String:
+	match vr_comfort_vignette:
+		"off": return "OFF (FULL FOV)"
+		"light": return "LIGHT TUNNEL"
+		"strong": return "STRONG TUNNEL"
+		_: return "MEDIUM TUNNEL"
+
+func get_comfort_vignette_max_alpha() -> float:
+	match vr_comfort_vignette:
+		"off": return 0.0
+		"light": return 0.42
+		"strong": return 0.88
+		_: return 0.66
+
+func cycle_comfort_vignette() -> String:
+	var order: Array[String] = ["off", "light", "medium", "strong"]
+	var idx: int = order.find(vr_comfort_vignette)
+	vr_comfort_vignette = order[(idx + 1) % order.size()]
+	_persist_vr_settings()
+	vr_comfort_changed.emit()
+	return vr_comfort_vignette
+
+func get_roll_comfort_label() -> String:
+	match vr_roll_comfort:
+		"damped": return "DAMPED + AUTO-LEVEL"
+		"snap_30": return "SNAP ROLL (30 DEG)"
+		_: return "SMOOTH (FULL 6DOF)"
+
+func cycle_roll_comfort() -> String:
+	var order: Array[String] = ["smooth", "damped", "snap_30"]
+	var idx: int = order.find(vr_roll_comfort)
+	vr_roll_comfort = order[(idx + 1) % order.size()]
+	_persist_vr_settings()
+	vr_comfort_changed.emit()
+	return vr_roll_comfort
+
+func get_horizon_lock_label() -> String:
+	match vr_horizon_lock:
+		"soft": return "SOFT (35%)"
+		"strong": return "STRONG (70%)"
+		_: return "OFF (SHIP-LOCKED)"
+
+func get_horizon_lock_strength() -> float:
+	match vr_horizon_lock:
+		"soft": return 0.35
+		"strong": return 0.70
+		_: return 0.0
+
+func cycle_horizon_lock() -> String:
+	var order: Array[String] = ["off", "soft", "strong"]
+	var idx: int = order.find(vr_horizon_lock)
+	vr_horizon_lock = order[(idx + 1) % order.size()]
+	_persist_vr_settings()
+	vr_comfort_changed.emit()
+	return vr_horizon_lock
+
+func toggle_reduce_shake() -> bool:
+	vr_reduce_shake = not vr_reduce_shake
+	_persist_vr_settings()
+	vr_comfort_changed.emit()
+	return vr_reduce_shake
+
+func toggle_reduce_flashes() -> bool:
+	vr_reduce_flashes = not vr_reduce_flashes
+	_persist_vr_settings()
+	vr_comfort_changed.emit()
+	return vr_reduce_flashes
+
+func step_seat_height(delta_m: float) -> float:
+	vr_seat_height = snappedf(clampf(vr_seat_height + delta_m, -0.20, 0.20), 0.01)
+	_persist_vr_settings()
+	vr_comfort_changed.emit()
+	return vr_seat_height
+
+func step_seat_depth(delta_m: float) -> float:
+	vr_seat_depth = snappedf(clampf(vr_seat_depth + delta_m, -0.15, 0.15), 0.01)
+	_persist_vr_settings()
+	vr_comfort_changed.emit()
+	return vr_seat_depth
+
+func reset_seat_offset() -> void:
+	vr_seat_height = 0.0
+	vr_seat_depth = 0.0
+	_persist_vr_settings()
+	vr_comfort_changed.emit()
+
+func get_hud_scale_label() -> String:
+	return "%d%%" % int(roundf(vr_hud_scale * 100.0))
+
+func cycle_hud_scale() -> float:
+	var order: Array[float] = [0.85, 1.0, 1.20, 1.35]
+	var best_i: int = 1
+	var best_d: float = 99.0
+	for i in range(order.size()):
+		var d: float = absf(vr_hud_scale - order[i])
+		if d < best_d:
+			best_d = d
+			best_i = i
+	vr_hud_scale = order[(best_i + 1) % order.size()]
+	_persist_vr_settings()
+	vr_comfort_changed.emit()
+	return vr_hud_scale
+
+func toggle_hud_high_contrast() -> bool:
+	vr_hud_high_contrast = not vr_hud_high_contrast
+	_persist_vr_settings()
+	vr_comfort_changed.emit()
+	return vr_hud_high_contrast
+
+func toggle_swap_sticks() -> bool:
+	vr_swap_sticks = not vr_swap_sticks
+	_persist_vr_settings()
+	vr_comfort_changed.emit()
+	return vr_swap_sticks
+
+func reset_comfort_defaults() -> void:
+	vr_comfort_vignette = "medium"
+	vr_roll_comfort = "smooth"
+	vr_horizon_lock = "off"
+	vr_reduce_shake = true
+	vr_reduce_flashes = false
+	vr_seat_height = 0.0
+	vr_seat_depth = 0.0
+	vr_hud_scale = 1.0
+	vr_hud_high_contrast = false
+	vr_swap_sticks = false
+	_persist_vr_settings()
+	vr_comfort_changed.emit()
 
 func check_openxr_available() -> bool:
 	if OS.has_feature("android"):

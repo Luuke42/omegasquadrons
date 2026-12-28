@@ -33,6 +33,25 @@ var _vr_alert_smooth: float = 0.0
 var _vr_muzzle_col: Color = Color(1.0, 0.28, 0.22)
 var _vr_alert_col: Color = Color(0.24, 0.88, 1.0)
 
+const VR_COMFORT_VIGNETTE_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_mix, depth_draw_never, depth_test_disabled, cull_front;
+
+uniform float tunnel_amount = 0.0;
+uniform float inner_radius = 0.42;
+uniform float outer_radius = 0.78;
+
+void fragment() {
+	vec3 dir = normalize(VIEW);
+	// Forward in camera view space is +Z for VIEW vector pointing toward camera -> dot with (0,0,1)
+	float angle_r = acos(clamp(abs(dir.z), 0.0, 1.0));
+	float mask = smoothstep(inner_radius, outer_radius, angle_r);
+	float a = clamp(mask * tunnel_amount, 0.0, 0.94);
+	ALBEDO = vec3(0.01, 0.015, 0.025);
+	ALPHA = a;
+}
+"""
+
 var _prev_lgrip: bool = false
 var _prev_rgrip: bool = false
 var _grip_chord_slot: int = -1
@@ -40,6 +59,10 @@ var _grip_chord_timer: float = 0.0
 var _grip_chord_consumed: bool = false
 var _prev_link: bool = false
 var _prev_menu: bool = false
+var _vignette_mesh: MeshInstance3D = null
+var _vignette_mat: ShaderMaterial = null
+var _comfort_tunnel_s: float = 0.0
+var _horizon_roll_s: float = 0.0
 const VR_CHORD_WINDOW: float = 0.09
 
 func setup(ship_id: String, p_player: Node3D) -> void:
@@ -74,6 +97,88 @@ func setup(ship_id: String, p_player: Node3D) -> void:
 	_build_holo_hud()
 	_build_3d_radar()
 	_build_cockpit_lights(ship_id)
+	_build_comfort_vignette()
+	apply_comfort_settings()
+	if not VRManager.vr_comfort_changed.is_connected(apply_comfort_settings):
+		VRManager.vr_comfort_changed.connect(apply_comfort_settings)
+
+func _exit_tree() -> void:
+	if VRManager.vr_comfort_changed.is_connected(apply_comfort_settings):
+		VRManager.vr_comfort_changed.disconnect(apply_comfort_settings)
+
+func get_effective_eye_pos() -> Vector3:
+	return cockpit_eye + Vector3(0.0, VRManager.vr_seat_height, VRManager.vr_seat_depth)
+
+func _build_comfort_vignette() -> void:
+	if xr_cam == null:
+		return
+	var sh := Shader.new()
+	sh.code = VR_COMFORT_VIGNETTE_SHADER
+	_vignette_mat = ShaderMaterial.new()
+	_vignette_mat.shader = sh
+	_vignette_mat.render_priority = 120
+	_vignette_mesh = MeshInstance3D.new()
+	_vignette_mesh.name = "VrComfortVignette"
+	var sm := SphereMesh.new()
+	sm.radius = 0.14
+	sm.height = 0.28
+	sm.radial_segments = 24
+	sm.rings = 14
+	_vignette_mesh.mesh = sm
+	_vignette_mesh.material_override = _vignette_mat
+	_vignette_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_vignette_mesh.visible = false
+	xr_cam.add_child(_vignette_mesh)
+
+func apply_comfort_settings() -> void:
+	var eye_eff: Vector3 = get_effective_eye_pos()
+	if xr_origin != null:
+		xr_origin.position = eye_eff
+	var hud_s: float = clampf(VRManager.vr_hud_scale, 0.85, 1.35)
+	if _holo_root != null:
+		_holo_root.position = eye_eff + Vector3(0.0, 0.0, -1.32)
+		_holo_root.scale = Vector3.ONE * hud_s
+	if _radar_root != null:
+		_radar_root.position = eye_eff + Vector3(0.0, -0.22, -0.58)
+		_radar_root.scale = Vector3.ONE * lerpf(1.0, hud_s, 0.65)
+	if _vignette_mat != null:
+		match VRManager.vr_comfort_vignette:
+			"light":
+				_vignette_mat.set_shader_parameter("inner_radius", 0.56)
+				_vignette_mat.set_shader_parameter("outer_radius", 0.92)
+			"strong":
+				_vignette_mat.set_shader_parameter("inner_radius", 0.30)
+				_vignette_mat.set_shader_parameter("outer_radius", 0.62)
+			_:
+				_vignette_mat.set_shader_parameter("inner_radius", 0.42)
+				_vignette_mat.set_shader_parameter("outer_radius", 0.76)
+	if _vignette_mesh != null and VRManager.vr_comfort_vignette == "off":
+		_comfort_tunnel_s = 0.0
+		_vignette_mesh.visible = false
+
+func get_comfort_tunnel_amount() -> float:
+	return _comfort_tunnel_s
+
+func update_comfort(delta: float, yaw_rate: float, pitch_rate: float, roll_rate: float, boosting: bool) -> void:
+	var max_a: float = VRManager.get_comfort_vignette_max_alpha()
+	var motion_load: float = clampf(
+		absf(yaw_rate) * 0.38 + absf(pitch_rate) * 0.38 + absf(roll_rate) * 0.44 + (0.28 if boosting else 0.0),
+		0.0, 1.0
+	)
+	var tgt_t: float = motion_load * max_a
+	var rate: float = 8.5 if tgt_t > _comfort_tunnel_s else 3.2
+	_comfort_tunnel_s = lerpf(_comfort_tunnel_s, tgt_t, 1.0 - exp(-rate * delta))
+	if _vignette_mesh != null and _vignette_mat != null:
+		var show_v: bool = (_comfort_tunnel_s > 0.015) and (max_a > 0.01)
+		_vignette_mesh.visible = show_v
+		if show_v:
+			_vignette_mat.set_shader_parameter("tunnel_amount", _comfort_tunnel_s)
+
+	var h_str: float = VRManager.get_horizon_lock_strength()
+	var tgt_hroll: float = clampf(-roll_rate * 0.22 * h_str, -0.32, 0.32) if h_str > 0.01 else 0.0
+	_horizon_roll_s = lerpf(_horizon_roll_s, tgt_hroll, 1.0 - exp(-7.5 * delta))
+	if xr_origin != null:
+		xr_origin.rotation.z = _horizon_roll_s
 
 func _build_cockpit_lights(ship_id: String) -> void:
 	var sl := ship_id.to_lower()
@@ -345,10 +450,16 @@ func _poll_xr_controllers(delta: float) -> void:
 		if not l_grip and not r_grip:
 			_grip_chord_consumed = false
 
-	VRManager.ctrl_roll = -l_stick.x if absf(l_stick.x) > 0.14 else 0.0
-	VRManager.ctrl_throttle_delta = l_stick.y if absf(l_stick.y) > 0.16 else 0.0
-	VRManager.ctrl_yaw = -r_stick.x if absf(r_stick.x) > 0.14 else 0.0
-	VRManager.ctrl_pitch = -r_stick.y if absf(r_stick.y) > 0.14 else 0.0
+	if VRManager.vr_swap_sticks:
+		VRManager.ctrl_roll = -r_stick.x if absf(r_stick.x) > 0.14 else 0.0
+		VRManager.ctrl_throttle_delta = r_stick.y if absf(r_stick.y) > 0.16 else 0.0
+		VRManager.ctrl_yaw = -l_stick.x if absf(l_stick.x) > 0.14 else 0.0
+		VRManager.ctrl_pitch = -l_stick.y if absf(l_stick.y) > 0.14 else 0.0
+	else:
+		VRManager.ctrl_roll = -l_stick.x if absf(l_stick.x) > 0.14 else 0.0
+		VRManager.ctrl_throttle_delta = l_stick.y if absf(l_stick.y) > 0.16 else 0.0
+		VRManager.ctrl_yaw = -r_stick.x if absf(r_stick.x) > 0.14 else 0.0
+		VRManager.ctrl_pitch = -r_stick.y if absf(r_stick.y) > 0.14 else 0.0
 	VRManager.ctrl_fire = fire_on
 	VRManager.ctrl_slot0_pressed = s0_ev
 	VRManager.ctrl_slot1_pressed = s1_ev
@@ -374,12 +485,13 @@ func _process(delta: float) -> void:
 			_vr_alert_flash = 0.0
 	var vr_a_rate: float = 22.0 if _vr_alert_flash > _vr_alert_smooth else 5.5
 	_vr_alert_smooth = lerpf(_vr_alert_smooth, _vr_alert_flash, 1.0 - exp(-vr_a_rate * delta))
+	var flash_mul: float = 0.28 if VRManager.vr_reduce_flashes else 1.0
 	if _vr_muzzle_light != null:
 		_vr_muzzle_light.light_color = _vr_muzzle_col
-		_vr_muzzle_light.light_energy = _vr_muzzle_flash * 7.0
+		_vr_muzzle_light.light_energy = _vr_muzzle_flash * 7.0 * flash_mul
 	if _vr_alert_light != null:
 		_vr_alert_light.light_color = _vr_alert_col
-		_vr_alert_light.light_energy = _vr_alert_smooth * 3.8
+		_vr_alert_light.light_energy = _vr_alert_smooth * 3.8 * flash_mul
 
 func _update_arc(arr: Array[StandardMaterial3D], frac: float, lit_col: Color, dim_col: Color, lit_e: float) -> void:
 	var n: int = arr.size()
@@ -399,16 +511,18 @@ func update_telemetry(player: Node3D, contacts: Array, hull_f: float, shield_f: 
 	if player == null or not is_instance_valid(player):
 		return
 
-	var sh_col := Color(0.26, 0.62, 0.85, 0.72) if shield_f < 0.2 else Color(0.36, 0.92, 1.0, 0.84)
-	var hull_col := Color(0.22, 0.94, 0.48, 0.84) if hull_f > 0.5 else (Color(1.0, 0.72, 0.22, 0.84) if hull_f > 0.25 else Color(1.0, 0.24, 0.22, 0.88))
-	var spd_col := Color(0.92, 0.99, 1.0, 0.92) if boosting else Color(0.46, 0.91, 1.0, 0.84)
-	var heat_col := Color(1.0, 0.22, 0.18, 0.88) if overheated else (Color(1.0, 0.66, 0.20, 0.84) if heat_f > 0.65 else Color(0.35, 0.86, 1.0, 0.82))
-	var dim := Color(0.24, 0.58, 0.72, 0.18)
+	var hc: bool = VRManager.vr_hud_high_contrast
+	var e_mul: float = 1.45 if hc else 1.0
+	var sh_col := (Color(0.20, 0.96, 1.0, 0.96) if hc else (Color(0.26, 0.62, 0.85, 0.72) if shield_f < 0.2 else Color(0.36, 0.92, 1.0, 0.84)))
+	var hull_col := (Color(1.0, 0.92, 0.22, 0.96) if (hc and hull_f > 0.35) else (Color(0.22, 0.94, 0.48, 0.84) if hull_f > 0.5 else (Color(1.0, 0.72, 0.22, 0.84) if hull_f > 0.25 else Color(1.0, 0.24, 0.22, 0.94))))
+	var spd_col := Color(0.98, 1.0, 1.0, 0.98) if (boosting or hc) else Color(0.46, 0.91, 1.0, 0.84)
+	var heat_col := Color(1.0, 0.22, 0.18, 0.96) if overheated else (Color(1.0, 0.72, 0.16, 0.94) if (heat_f > 0.65 or hc) else Color(0.35, 0.86, 1.0, 0.82))
+	var dim := Color(0.24, 0.58, 0.72, 0.26 if hc else 0.18)
 
-	_update_arc(_shield_segs, shield_f, sh_col, dim, 2.8)
-	_update_arc(_hull_segs, hull_f, hull_col, dim, 2.7)
-	_update_arc(_speed_segs, speed_f, spd_col, dim, 3.0 if boosting else 2.6)
-	_update_arc(_heat_segs, heat_f, heat_col, dim, 3.0 if overheated else 2.6)
+	_update_arc(_shield_segs, shield_f, sh_col, dim, 2.8 * e_mul)
+	_update_arc(_hull_segs, hull_f, hull_col, dim, 2.7 * e_mul)
+	_update_arc(_speed_segs, speed_f, spd_col, dim, (3.0 if boosting else 2.6) * e_mul)
+	_update_arc(_heat_segs, heat_f, heat_col, dim, (3.0 if overheated else 2.6) * e_mul)
 
 	var on_tgt: bool = false
 	if not lead_info.is_empty():

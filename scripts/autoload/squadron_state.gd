@@ -31,7 +31,7 @@ const REAL_CONTROLLER_TOKENS: Array[String] = [
 	"nintendo",
 ]
 
-var app_version: String = "0.27.6"
+var app_version: String = "0.27.7"
 var music_muted: bool = false
 var fullscreen_enabled: bool = true
 var mobile_preview_enabled: bool = false
@@ -97,7 +97,8 @@ var p2_cam_mode: int = 0
 
 # Custom Battle Playlist state (v0.27.3 - unlimited ordered queue, duplicates & per-entry side supported!)
 var custom_playlist_active: bool = false
-var custom_playlist_entries: Array[Dictionary] = [] # [{"map_id": String, "faction": "alliance"|"empire"}]
+var custom_playlist_entries: Array[Dictionary] = []
+var _saved_vr_settings: Dictionary = {} # [{"map_id": String, "faction": "alliance"|"empire"}]
 var custom_playlist_index: int = 0
 
 # Multiplayer 6v6 & Rotating Map Room state (strictly 2 Cloudflare servers: cw-main & gcw-main)
@@ -674,6 +675,25 @@ func load_settings() -> void:
 					if not mid.is_empty():
 						custom_playlist_entries.append({"map_id": mid, "faction": fac})
 	fullscreen_enabled = bool(cfg.get_value("display", "fullscreen_enabled", true))
+	_saved_vr_settings = {
+		"vr_preset": str(cfg.get_value("vr", "preset", "gtx1650_ssw")),
+		"vr_comfort_vignette": str(cfg.get_value("vr", "comfort_vignette", "medium")),
+		"vr_roll_comfort": str(cfg.get_value("vr", "roll_comfort", "smooth")),
+		"vr_horizon_lock": str(cfg.get_value("vr", "horizon_lock", "off")),
+		"vr_reduce_shake": bool(cfg.get_value("vr", "reduce_shake", true)),
+		"vr_reduce_flashes": bool(cfg.get_value("vr", "reduce_flashes", false)),
+		"vr_seat_height": float(cfg.get_value("vr", "seat_height", 0.0)),
+		"vr_seat_depth": float(cfg.get_value("vr", "seat_depth", 0.0)),
+		"vr_hud_scale": float(cfg.get_value("vr", "hud_scale", 1.0)),
+		"vr_hud_high_contrast": bool(cfg.get_value("vr", "hud_high_contrast", false)),
+		"vr_swap_sticks": bool(cfg.get_value("vr", "swap_sticks", false)),
+	}
+	var vrm_node: Node = get_node_or_null("/root/VRManager") if is_inside_tree() else null
+	if vrm_node != null and vrm_node.has_method("apply_comfort_dict"):
+		vrm_node.call("apply_comfort_dict", _saved_vr_settings, false)
+
+func get_saved_vr_settings() -> Dictionary:
+	return _saved_vr_settings.duplicate()
 
 func save_settings() -> void:
 	var cfg := ConfigFile.new()
@@ -712,6 +732,21 @@ func save_settings() -> void:
 	cfg.set_value("audio", "sfx_volume", sfx_volume)
 	cfg.set_value("audio", "engine_volume", engine_volume)
 	cfg.set_value("playlist", "entries_json", JSON.stringify(custom_playlist_entries))
+	var vrm_save: Node = get_node_or_null("/root/VRManager") if is_inside_tree() else null
+	var vrs: Dictionary = vrm_save.call("get_comfort_settings") as Dictionary if (vrm_save != null and vrm_save.has_method("get_comfort_settings")) else _saved_vr_settings
+	if not vrs.is_empty():
+		_saved_vr_settings = vrs.duplicate()
+		cfg.set_value("vr", "preset", str(vrs.get("vr_preset", "gtx1650_ssw")))
+		cfg.set_value("vr", "comfort_vignette", str(vrs.get("vr_comfort_vignette", "medium")))
+		cfg.set_value("vr", "roll_comfort", str(vrs.get("vr_roll_comfort", "smooth")))
+		cfg.set_value("vr", "horizon_lock", str(vrs.get("vr_horizon_lock", "off")))
+		cfg.set_value("vr", "reduce_shake", bool(vrs.get("vr_reduce_shake", true)))
+		cfg.set_value("vr", "reduce_flashes", bool(vrs.get("vr_reduce_flashes", false)))
+		cfg.set_value("vr", "seat_height", float(vrs.get("vr_seat_height", 0.0)))
+		cfg.set_value("vr", "seat_depth", float(vrs.get("vr_seat_depth", 0.0)))
+		cfg.set_value("vr", "hud_scale", float(vrs.get("vr_hud_scale", 1.0)))
+		cfg.set_value("vr", "hud_high_contrast", bool(vrs.get("vr_hud_high_contrast", false)))
+		cfg.set_value("vr", "swap_sticks", bool(vrs.get("vr_swap_sticks", false)))
 	cfg.save(SETTINGS_PATH)
 
 func get_difficulty_label() -> String:
