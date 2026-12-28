@@ -6025,10 +6025,48 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 			var sc45: float = float(prof45.get("fog_sun_scatter", 0.0))
 			var hor_lum45: float = hor45.get_luminance() * sg45
 			var fog_lum45: float = fog45.get_luminance() * fe45
-			if hor_lum45 > 0.08 and (fog_lum45 > hor_lum45 * 0.78 or sc45 > 0.17):
+			if bool(cfx45.call("is_planet_surface_theater", mid45, prof45)):
+				# Planet haze has the colour of the sky at the horizon: darker haze draws a dark band in front of the sky, brighter haze glows
+				var sky45: Color = cfx45.call("get_visible_horizon_linear", mid45, prof45) as Color
+				var haze45: Color = fog45.srgb_to_linear() * fe45
+				var off45: float = maxf(absf(haze45.r - sky45.r), maxf(absf(haze45.g - sky45.g), absf(haze45.b - sky45.b)))
+				if off45 > 0.01 + sky45.get_luminance() * 0.03 or sc45 > 0.17:
+					push_error("SELFTEST: haze and sky differ at the horizon of %s (haze=%s sky=%s scatter=%.2f)" % [mid45, str(haze45), str(sky45), sc45])
+					ok = false
+				if float(prof45.get("sun_gain", 3.3)) > 0.02:
+					var rot45: Vector3 = prof45["surf_sun_rot"] as Vector3
+					var light45: Vector3 = Basis.from_euler(Vector3(deg_to_rad(rot45.x), deg_to_rad(rot45.y), deg_to_rad(rot45.z))).z
+					var angle45: float = rad_to_deg(light45.angle_to((prof45["sun_dir"] as Vector3).normalized()))
+					if angle45 > 1.0:
+						push_error("SELFTEST: %s is not lit by the sun in its sky (%.1f degrees apart)" % [mid45, angle45])
+						ok = false
+			elif hor_lum45 > 0.08 and (fog_lum45 > hor_lum45 * 0.78 or sc45 > 0.17):
 				push_error("SELFTEST: v0232 horizon law violated on %s (hor_lum=%.3f fog_lum=%.3f scatter=%.2f)" % [
 					mid45, hor_lum45, fog_lum45, sc45
 				])
+				ok = false
+
+		# The haze colour comes from this table, so a new sky picture needs a new entry in it
+		var skies45: Dictionary = cfx45.get("SKY_TEX_HORIZON") as Dictionary
+		for sky_p45 in skies45:
+			var img45 := Image.load_from_file(ProjectSettings.globalize_path(str(sky_p45)))
+			if img45 == null or img45.is_empty():
+				push_error("SELFTEST: sky picture missing: %s" % str(sky_p45))
+				ok = false
+				continue
+			var img_h45: int = img45.get_height()
+			var sum45 := Vector3.ZERO
+			var cnt45: int = 0
+			for py45 in range(int((0.5 - 2.0 / 180.0) * float(img_h45)), int(0.5 * float(img_h45))):
+				for px45 in range(0, img45.get_width(), 6):
+					var pc45: Color = img45.get_pixel(px45, py45).srgb_to_linear()
+					sum45 += Vector3(pc45.r, pc45.g, pc45.b)
+					cnt45 += 1
+			sum45 /= float(maxi(1, cnt45))
+			var mean45: Color = Color(sum45.x, sum45.y, sum45.z).linear_to_srgb()
+			var want45: Color = skies45[sky_p45] as Color
+			if maxf(absf(mean45.r - want45.r), maxf(absf(mean45.g - want45.g), absf(mean45.b - want45.b))) > 0.03:
+				push_error("SELFTEST: SKY_TEX_HORIZON for %s should be %s" % [str(sky_p45), str(mean45)])
 				ok = false
 
 	var r2_tile45 := ResourceLoader.load("res://assets/ui/menu_tile_options.jpg") as Texture2D

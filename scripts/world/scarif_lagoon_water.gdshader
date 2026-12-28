@@ -1,5 +1,9 @@
 shader_type spatial;
+#ifdef ENGINE_HAZE
+render_mode unshaded;
+#else
 render_mode unshaded, fog_disabled;
+#endif
 
 // Photorealistic Rogue One / Maldives Laamu Atoll Bathymetric Lagoon Water Shader v2.
 // Unified for NearGerstnerOcean (is_far_ocean = 0.0) and FarHorizonOcean (is_far_ocean = 1.0).
@@ -496,7 +500,11 @@ void fragment() {
 	float mist_k = clamp(max(dist_mist * 0.84, horiz_ramp * 0.985), 0.0, 0.988);
 	float sun_mie = pow(max(dot(-view_w, ld), 0.0), 4.0) * 0.14 * mist_k;
 	vec3 mist_target = haze_col + vec3(1.0, 0.96, 0.86) * sun_mie;
+#ifdef ENGINE_HAZE
+	vec3 ocean_out = base;
+#else
 	vec3 ocean_out = mix(base, mist_target, mist_k);
+#endif
 
 	// High-altitude cloud-deck dissolve (exact parity with WaterLightningFX during orbital dive!)
 	float alt_cloud_k = smoothstep(460.0, 880.0, CAMERA_POSITION_WORLD.y);

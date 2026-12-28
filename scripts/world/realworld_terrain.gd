@@ -1225,19 +1225,13 @@ void fragment() {
 	spec = spec * (1.0 - dist_aa * 0.34) * (1.0 - graze_aa * 0.32);
 	metal = metal * (1.0 - dist_aa * 0.38) * (1.0 - graze_aa * 0.38);
 
-	// Physical horizon law (v0.23.2): distant terrain softens toward a grounded DARKER-than-sky
-	// horizon silhouette (NEVER mixes full-bright sky haze into sun-lit ALBEDO or EMISSION!)
-	float dist_t = smoothstep(haze_start, max(haze_start + 1.0, haze_end), cam_d);
-	float dist_haze = pow(dist_t, 1.55) * clamp(haze_strength * 0.56, 0.0, 0.48);
-	float outer_haze = smoothstep(0.0, 0.16, v_edge_out) * 0.62;
-	float aerial = clamp(max(dist_haze, outer_haze), 0.0, 0.64);
-	vec3 horizon_ground_tint = haze_col * ((biome_id == 2) ? 0.50 : 0.38);
-
-	ALBEDO = mix(alb, horizon_ground_tint, aerial);
-	EMISSION = em * (1.0 - aerial * 0.72);
-	ROUGHNESS = clamp(mix(rough, 0.97, aerial * 0.74), 0.14, 0.97);
-	METALLIC = clamp(metal * (1.0 - aerial * 0.70), 0.0, 0.65);
-	SPECULAR = clamp(spec * (1.0 - aerial * 0.70), 0.0, 0.88);
+	// No haze is painted into the ground here: the scene fog has the colour of the sky at the horizon
+	// (CinemaFX._apply_natural_light) and covers terrain, wrecks and ships alike.
+	ALBEDO = alb;
+	EMISSION = em;
+	ROUGHNESS = clamp(rough, 0.14, 0.97);
+	METALLIC = clamp(metal, 0.0, 0.65);
+	SPECULAR = clamp(spec, 0.0, 0.88);
 	}
 }
 """
@@ -1446,16 +1440,13 @@ void fragment() {
 	rough = clamp(sqrt(r_sq), mix(0.32, 0.78, max(dist_aa, graze_k)), 0.97);
 	spec *= (1.0 - dist_aa * 0.36) * (1.0 - graze_k * 0.34);
 
-	float dist_t = smoothstep(haze_start, max(haze_start + 1.0, haze_end), cam_d);
-	float aerial = clamp(pow(dist_t, 1.55) * clamp(haze_strength * 0.56, 0.0, 0.48), 0.0, 0.64);
-	vec3 horizon_ground_tint = haze_col * ((snow_biome > 0.5) ? 0.50 : 0.38);
-
+	// Haze comes from the scene fog, same as on the terrain below.
 	NORMAL = normalize((VIEW_MATRIX * vec4(world_n, 0.0)).xyz);
-	ALBEDO = mix(alb, horizon_ground_tint, aerial);
-	EMISSION = em * (1.0 - aerial * 0.72);
-	ROUGHNESS = clamp(mix(rough, 0.97, aerial * 0.74), 0.24, 0.97);
-	METALLIC = clamp(metal * (1.0 - aerial * 0.70), 0.0, 0.75);
-	SPECULAR = clamp(spec * (1.0 - aerial * 0.70), 0.0, 0.80);
+	ALBEDO = alb;
+	EMISSION = em;
+	ROUGHNESS = clamp(rough, 0.24, 0.97);
+	METALLIC = clamp(metal, 0.0, 0.75);
+	SPECULAR = clamp(spec, 0.0, 0.80);
 }
 """
 
@@ -1684,6 +1675,8 @@ func setup(cfg: Dictionary) -> void:
 	# Build or retrieve cached 7-level (desktop) / 5-level (mobile) stitched clipmap ring meshes
 	var ring_meshes: Array = _get_or_build_clipmap_meshes(_is_mobile)
 	var cast_sh: bool = bool(cfg.get("cast_shadow", false))
+	# Ring 4 ends 3 km away. With a low sun the ridges out there throw visible shadows.
+	var last_shadow_ring: int = 2 if (SquadronState.pc_gfx_quality == "balanced" or VRManager.is_vr_or_preview()) else 4
 	var y_span: float = maxf(600.0, (_h_max - _h_min) + 1400.0)
 	var aabb_y_min: float = _h_min - 500.0
 	_total_tris = 0
@@ -1699,7 +1692,7 @@ func setup(cfg: Dictionary) -> void:
 		mi.name = "ClipmapRing%d_GeoDynamic" % r
 		mi.mesh = am
 		mi.material_override = _material
-		if cast_sh and not _is_mobile and r <= 2:
+		if cast_sh and not _is_mobile and r <= last_shadow_ring:
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		else:
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

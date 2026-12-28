@@ -63,7 +63,11 @@ const NARKINA_WAVES: Array = [
 
 const NEAR_OCEAN_SHADER := """
 shader_type spatial;
+#ifdef ENGINE_HAZE
+render_mode unshaded;
+#else
 render_mode unshaded, fog_disabled;
+#endif
 
 uniform vec3 deep_col : source_color = vec3(0.010, 0.026, 0.040);
 uniform vec3 shallow_col : source_color = vec3(0.034, 0.078, 0.100);
@@ -991,7 +995,12 @@ void fragment() {
 	vec3 fog_c = is_storm > 0.5
 		? (mix(deep_col * 1.25, haze_col * 0.62, 0.68) * (1.0 + lightning_boost * 0.16) + sun_tint * sun_mie)
 		: (is_mirror_lake > 0.5 ? haze_col : mix(deep_col * 1.38, haze_col * 0.48, 0.46));
+#ifdef ENGINE_HAZE
+	// The environment adds the haze; only a stormy sea carries extra spray in the air above the swell
+	vec3 ocean_out = is_storm > 0.5 ? mix(base, haze_col, horiz_blend * 0.55) : base;
+#else
 	vec3 ocean_out = mix(base, fog_c, clamp(exp_fog, 0.0, 1.0));
+#endif
 	// Seamless high-altitude cloud-deck mist dissolve (zero impact on surface <= 460m; eliminates hard ocean edge!)
 	float alt_cloud_k = smoothstep(460.0, 880.0, CAMERA_POSITION_WORLD.y);
 	if (alt_cloud_k > 0.005) {
@@ -1007,7 +1016,11 @@ void fragment() {
 
 const FAR_OCEAN_SHADER := """
 shader_type spatial;
+#ifdef ENGINE_HAZE
+render_mode unshaded;
+#else
 render_mode unshaded, fog_disabled;
+#endif
 
 uniform vec3 deep_col : source_color = vec3(0.010, 0.026, 0.040);
 uniform vec3 shallow_col : source_color = vec3(0.034, 0.078, 0.100);
@@ -1184,7 +1197,12 @@ void fragment() {
 	vec3 fog_c = is_storm > 0.5
 		? (mix(deep_col * 1.25, haze_col * 0.62, 0.68) * (1.0 + lightning_boost * 0.16) + sun_tint * sun_mie)
 		: (is_mirror_lake > 0.5 ? haze_col : mix(deep_col * 1.38, haze_col * 0.48, 0.46));
+#ifdef ENGINE_HAZE
+	// The environment adds the haze; only a stormy sea carries extra spray in the air above the swell
+	vec3 ocean_out = is_storm > 0.5 ? mix(base, haze_col, horiz_blend * 0.55) : base;
+#else
 	vec3 ocean_out = mix(base, fog_c, clamp(exp_fog, 0.0, 1.0));
+#endif
 	// Seamless high-altitude cloud-deck mist dissolve (zero impact on surface <= 460m; eliminates hard ocean edge!)
 	float alt_cloud_k = smoothstep(460.0, 880.0, CAMERA_POSITION_WORLD.y);
 	if (alt_cloud_k > 0.005) {
@@ -2726,7 +2744,7 @@ func setup_ocean(parent_root: Node3D, mode: String, ocean_y: float, sun_dir: Vec
 			pier_zones.append(Vector4(0.0, 0.0, 1.0, 0.0))
 
 	var near_sh := Shader.new()
-	near_sh.code = NEAR_OCEAN_SHADER
+	near_sh.code = CinemaFX.with_engine_haze(NEAR_OCEAN_SHADER)
 	_near_mat = ShaderMaterial.new()
 	_near_mat.shader = near_sh
 	_near_mat.set_shader_parameter("deep_col", deep_c)
@@ -2781,7 +2799,7 @@ func setup_ocean(parent_root: Node3D, mode: String, ocean_y: float, sun_dir: Vec
 	_ocean_root.add_child(_near_ocean)
 
 	var far_sh := Shader.new()
-	far_sh.code = FAR_OCEAN_SHADER
+	far_sh.code = CinemaFX.with_engine_haze(FAR_OCEAN_SHADER)
 	_far_mat = ShaderMaterial.new()
 	_far_mat.shader = far_sh
 	_far_mat.set_shader_parameter("deep_col", deep_c)

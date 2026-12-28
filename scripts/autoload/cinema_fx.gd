@@ -2542,8 +2542,10 @@ void fragment() {
 	// Crevice AO + subtle sky-ambient lift in deepest shadow folds
 	alb = mix(alb * crevice_ao, alb * crevice_ao + ambient_col * 0.06, 1.0 - crevice_ao * 0.5);
 
-	// Physical horizon law (v0.23.2): keep distant ground silhouette visibly darker than the sky above
-	float aerial = smoothstep(haze_start, max(haze_start + 1.0, haze_end), cam_d) * clamp(haze_strength * 0.72, 0.0, 0.52);
+	// Phones have no natural haze, so distance is painted into the ground there. On desktop the scene fog does it.
+	float aerial = (mobile_mode > 0.5)
+		? smoothstep(haze_start, max(haze_start + 1.0, haze_end), cam_d) * clamp(haze_strength * 0.72, 0.0, 0.52)
+		: 0.0;
 	ALBEDO = mix(alb, haze_col * 0.40, aerial);
 	EMISSION = em * (1.0 - aerial * 0.65);
 	ROUGHNESS = clamp(mix(rough, 0.95, aerial * 0.70), 0.12, 0.96);
@@ -3294,11 +3296,165 @@ static func _load_terrain_tex_static(p: String) -> Texture2D:
 			return res as Texture2D
 	return null
 
+# ---------------------------------------------------------------------------
+# Natural daylight on planet maps: one sun, one sky, one haze.
+#   - The key light shines from the sun that is visible in the sky.
+#   - Shade is filled by the sky panorama plus the light the ground throws back.
+#     The invisible helper suns (fill, rim, bounce) stay only where something
+#     really glows: lava, burning cities, lightning.
+#   - Haze has the colour of the sky right at the horizon, so distant terrain
+#     melts into the sky instead of ending in a dark band.
+# ---------------------------------------------------------------------------
+const THEATER_SKY_TEX: Dictionary = {
+	"hoth": "res://assets/skyboxes/sky_hoth.jpg",
+	"bespin_sunset": "res://assets/skyboxes/sky_bespin_sunset.jpg",
+	"bespin_day": "res://assets/skyboxes/sky_bespin_day.jpg",
+	"scarif": "res://assets/skyboxes/sky_scarif.jpg",
+	"chandrila": "res://assets/skyboxes/sky_scarif.jpg",
+	"corellia": "res://assets/skyboxes/sky_scarif.jpg",
+	"thyferra": "res://assets/skyboxes/sky_scarif.jpg",
+	"mon_cala": "res://assets/skyboxes/sky_scarif.jpg",
+	"mon_calamari": "res://assets/skyboxes/sky_scarif.jpg",
+	"geonosis": "res://assets/skyboxes/sky_geonosis.jpg",
+	"tatooine": "res://assets/skyboxes/sky_tatooine.jpg",
+	"kessel": "res://assets/skyboxes/sky_geonosis.jpg",
+	"sullust": "res://assets/skyboxes/sky_sullust.jpg",
+	"mandalore": "res://assets/skyboxes/sky_mandalore.jpg",
+	"jakku": "res://assets/skyboxes/sky_jakku.jpg",
+}
+
+# Mean colour (sRGB) of the lowest two degrees above the horizon in each panorama.
+const SKY_TEX_HORIZON: Dictionary = {
+	"res://assets/skyboxes/sky_hoth.jpg": Color(0.24, 0.43, 0.63),
+	"res://assets/skyboxes/sky_bespin_sunset.jpg": Color(0.79, 0.57, 0.42),
+	"res://assets/skyboxes/sky_bespin_day.jpg": Color(0.91, 0.79, 0.66),
+	"res://assets/skyboxes/sky_scarif.jpg": Color(0.43, 0.75, 0.85),
+	"res://assets/skyboxes/sky_geonosis.jpg": Color(0.85, 0.61, 0.38),
+	"res://assets/skyboxes/sky_tatooine.jpg": Color(0.66, 0.56, 0.50),
+	"res://assets/skyboxes/sky_sullust.jpg": Color(0.34, 0.22, 0.21),
+	"res://assets/skyboxes/sky_mandalore.jpg": Color(0.14, 0.09, 0.10),
+	"res://assets/skyboxes/sky_jakku.jpg": Color(0.98, 0.88, 0.71),
+}
+
+# key: factor on the sun energy (most visible suns stand lower than the old light did)
+# haze_km: distance after which haze has replaced 63 percent of the scenery
+# fill / rim / bounce: share of the helper lights that stays
+# sky: share of the ambient light taken from the panorama; the rest is amb_col * amb_e (ground bounce)
+const NATURAL_LIGHT: Dictionary = {
+	"tatooine": {"key": 1.35, "haze_km": 7.0, "sky": 0.80, "amb_col": Color(0.80, 0.62, 0.44), "amb_e": 1.25},
+	"jakku": {"key": 1.15, "haze_km": 8.0, "sky": 0.60, "amb_col": Color(0.80, 0.62, 0.44), "amb_e": 1.35},
+	"geonosis": {"key": 1.05, "haze_km": 8.0, "sky": 0.85, "amb_col": Color(0.76, 0.50, 0.34), "amb_e": 1.10},
+	"kessel": {"key": 1.0, "haze_km": 7.0, "sky": 0.80, "amb_col": Color(0.78, 0.60, 0.42), "amb_e": 1.10},
+	"hoth": {"key": 1.15, "haze_km": 8.0, "sky": 0.72, "amb_col": Color(0.88, 0.90, 0.93), "amb_e": 0.80},
+	"starkiller_base": {"key": 1.05, "haze_km": 8.0, "sky": 0.80, "amb_col": Color(0.84, 0.88, 0.93), "amb_e": 0.70},
+	"scarif": {"key": 1.15, "haze_km": 10.0, "sky": 0.80, "amb_col": Color(0.90, 0.86, 0.72), "amb_e": 1.10},
+	"mon_cala": {"key": 1.25, "haze_km": 10.0},
+	"mon_calamari": {"key": 1.25, "haze_km": 10.0},
+	"narkina_5": {"key": 1.20, "haze_km": 10.0},
+	"bespin_day": {"key": 1.10, "haze_km": 20.0, "sky": 0.75, "amb_col": Color(0.94, 0.93, 0.92), "amb_e": 1.0},
+	"bespin_sunset": {"key": 1.20, "haze_km": 14.0, "bounce": 0.6},
+	"mandalore": {"key": 1.35, "haze_km": 7.0, "fill": 1.0, "rim": 0.3, "bounce": 0.6, "sky": 0.80, "amb_col": Color(0.62, 0.40, 0.30), "amb_e": 0.60},
+	"mustafar": {"key": 1.30, "haze_km": 6.0, "fill": 0.9, "bounce": 1.0},
+	"sullust": {"key": 1.10, "haze_km": 6.0, "fill": 0.9, "bounce": 1.0},
+	"kamino": {"key": 1.35, "haze_km": 5.0, "fill": 0.5, "rim": 0.4},
+	"umbara": {"key": 1.50, "haze_km": 5.0, "fill": 1.0, "rim": 0.6, "bounce": 0.6},
+	"exegol": {"key": 1.0, "haze_km": 6.0, "fill": 1.0, "rim": 0.8, "bounce": 1.0},
+}
+const NATURAL_LIGHT_DEFAULT: Dictionary = {"key": 1.0, "haze_km": 8.0}
+
+func is_planet_surface_theater(theater: String, d: Dictionary) -> bool:
+	return theater == "scarif" or not bool(d.get("orbital_start", true))
+
+func _linear_luminance(c: Color) -> float:
+	return c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722
+
+func _mix_rgb(a: Color, b: Color, k: float) -> Color:
+	return Color(lerpf(a.r, b.r, k), lerpf(a.g, b.g, k), lerpf(a.b, b.b, k))
+
+# Same sums as the procedural branch of the sky shader, one degree above the horizon (all colours linear).
+func _procedural_horizon_linear(zenith: Color, mid: Color, horizon: Color, sun_gain: float) -> Color:
+	var warm_k: float = clampf(sun_gain * 0.32, 0.0, 1.0)
+	var sky_c: Color = _mix_rgb(_mix_rgb(mid, zenith, 0.081), horizon, 0.945)
+	var dust: Color = _mix_rgb(horizon, Color(1.0, 0.80, 0.48), warm_k)
+	var dust_k: float = 0.907 * (0.04 + 0.16 * warm_k)
+	sky_c = Color(sky_c.r + dust.r * dust_k, sky_c.g + dust.g * dust_k, sky_c.b + dust.b * dust_k)
+	return _mix_rgb(sky_c, horizon, 0.402)
+
+# Linear colour of the sky one degree above the horizon, exactly as the sky shader draws it.
+func get_visible_horizon_linear(theater: String, d: Dictionary) -> Color:
+	var horizon: Color = (d.get("horizon_col", Color(0.76, 0.88, 0.98)) as Color).srgb_to_linear()
+	var gain: float = maxf(0.05, float(d.get("sky_gain", 0.88)))
+	var tex_path: String = str(THEATER_SKY_TEX.get(theater, ""))
+	var c: Color
+	if SKY_TEX_HORIZON.has(tex_path):
+		c = _mix_rgb((SKY_TEX_HORIZON[tex_path] as Color).srgb_to_linear(), horizon, 0.38)
+	else:
+		var zenith: Color = (d.get("zenith_col", Color(0.06, 0.32, 0.78)) as Color).srgb_to_linear()
+		var mid: Color = (d.get("mid_col", Color(0.24, 0.58, 0.90)) as Color).srgb_to_linear()
+		c = _procedural_horizon_linear(zenith, mid, horizon, float(d.get("sun_gain", 3.3)))
+	return Color(c.r * gain, c.g * gain, c.b * gain)
+
+# Splits a linear colour into the sRGB fog colour plus the fog energy that the environment expects.
+func _set_haze_color(d: Dictionary, linear_c: Color) -> void:
+	var peak: float = maxf(1.0, maxf(linear_c.r, maxf(linear_c.g, linear_c.b)))
+	d["fog_col"] = Color(linear_c.r / peak, linear_c.g / peak, linear_c.b / peak).linear_to_srgb()
+	d["fog_energy"] = peak
+
+# Shaders with a haze formula of their own skip it behind #ifdef ENGINE_HAZE. Desktop defines the switch, so sea, land
+# and sky share the haze of the environment. Phones keep the cheaper formula in the shader.
+func with_engine_haze(shader_code: String) -> String:
+	return shader_code if is_mobile_gfx() else "#define ENGINE_HAZE\n" + shader_code
+
+func _apply_natural_light(theater: String, d: Dictionary) -> void:
+	if not is_planet_surface_theater(theater, d):
+		return
+	var n: Dictionary = NATURAL_LIGHT.get(theater, NATURAL_LIGHT_DEFAULT) as Dictionary
+	var sun_gain: float = float(d.get("sun_gain", 3.3))
+	# No sun is visible above Exegol (sun_gain 0), so its storm light keeps the direction of its profile.
+	if sun_gain > 0.02:
+		var sd: Vector3 = (d["sun_dir"] as Vector3).normalized()
+		d["surf_sun_rot"] = Vector3(rad_to_deg(-asin(clampf(sd.y, -1.0, 1.0))), rad_to_deg(atan2(sd.x, sd.z)), 0.0)
+	d["surf_sun_e"] = float(d.get("surf_sun_e", 2.55)) * float(n.get("key", 1.0))
+	if is_mobile_gfx():
+		return
+
+	d["surf_fill_e"] = float(d.get("surf_fill_e", 0.32)) * float(n.get("fill", 0.0))
+	d["surf_rim_e"] = float(d.get("surf_rim_e", 0.44)) * float(n.get("rim", 0.0))
+	d["surf_bounce_mul"] = float(n.get("bounce", 0.0))
+	d["surf_amb_sky"] = float(n.get("sky", 1.0))
+	if n.has("amb_col"):
+		d["surf_amb_col"] = n["amb_col"]
+		d["surf_amb"] = float(n.get("amb_e", 1.0))
+	d["surf_contrast"] = 1.0
+	d["surf_agx_contrast"] = 1.35
+
+	# Depth fog is smoothstep(begin, end, distance) ^ curve * density. With end = 2.75 * H and curve 0.35 it follows
+	# natural haze (1 - exp(-distance / H)) to within three percent and leaves the first 100 m around the ship clear.
+	_set_haze_color(d, get_visible_horizon_linear(theater, d))
+	d["fog_begin"] = 110.0
+	d["fog_end"] = float(n.get("haze_km", 8.0)) * 2750.0
+	d["fog_curve"] = 0.35
+	d["fog_depth_max"] = 0.94
+	d["fog_aerial"] = 0.0
+	d["fog_height_density"] = 0.0
+	d["fog_sky_affect"] = 0.0
+	# Around the sun the haze glows exactly as much as the sky behind it.
+	var scatter: float = 0.0
+	if sun_gain > 0.02:
+		var textured: bool = SKY_TEX_HORIZON.has(str(THEATER_SKY_TEX.get(theater, "")))
+		var glow: float = float(d.get("mie_strength", 0.54)) * float(d.get("sky_gain", 0.88)) * (0.396 if textured else 0.85)
+		glow *= _linear_luminance((d["sun_col"] as Color).srgb_to_linear())
+		var sun_l: float = float(d["surf_sun_e"]) * 1.08 * PI * _linear_luminance((d["surf_sun_col"] as Color).srgb_to_linear())
+		scatter = clampf(glow / maxf(0.01, sun_l), 0.0, 0.16)
+	d["fog_sun_scatter"] = scatter
+
 func get_theater_profile(theater: String) -> Dictionary:
-	if _profiles.has(theater):
-		return _profiles[theater]
+	# Phones keep their own light and haze, so the cache must not mix the two versions.
+	var cache_key: String = theater + ("|mobile" if is_mobile_gfx() else "")
+	if _profiles.has(cache_key):
+		return _profiles[cache_key]
 	var p := _build_profile(theater)
-	_profiles[theater] = p
+	_profiles[cache_key] = p
 	return p
 
 func _build_profile(theater: String) -> Dictionary:
@@ -5110,8 +5266,9 @@ func _build_profile(theater: String) -> Dictionary:
 
 	_apply_space_sector_profile(theater, d)
 
-	# Global physical horizon law (v0.23.2): across EVERY planetary map, distant ground & horizon
-	# fog MUST stay visibly darker than the sky band right above the horizon (never brighter!).
+	# Global horizon law (v0.23.2): ground and fog never outshine the sky band right above the horizon.
+	# It still rules space and phones; planet maps on desktop get haze in the colour of that band instead
+	# (see _apply_natural_light).
 	var hor_c: Color = d.get("horizon_col", Color(0.78, 0.88, 0.96)) as Color
 	var sg_v: float = maxf(0.15, float(d.get("sky_gain", 0.88)))
 	var hor_lum: float = maxf(0.02, hor_c.get_luminance() * sg_v)
@@ -5127,6 +5284,7 @@ func _build_profile(theater: String) -> Dictionary:
 	if gnd_lum > hor_lum * 0.56 and gnd_lum > 0.01:
 		var g_sc: float = (hor_lum * 0.56) / gnd_lum
 		d["ground_col"] = Color(gnd_c.r * g_sc, gnd_c.g * g_sc, gnd_c.b * g_sc)
+	_apply_natural_light(theater, d)
 	return d
 
 func _apply_space_sector_profile(theater: String, d: Dictionary) -> void:
@@ -5432,6 +5590,13 @@ func get_pc_gfx_spec() -> Dictionary:
 				"high_tier": true,
 			}
 
+# Below this density the volumetric fog hides less than a sixth of the view after 2.4 km. That is what the
+# distance haze already does, so clear-weather maps save the whole pass.
+const MIN_VISIBLE_VOL_FOG: float = 0.00007
+
+func has_visible_volumetric_fog(p: Dictionary) -> bool:
+	return float(p.get("vol_fog_density", 0.0)) >= MIN_VISIBLE_VOL_FOG
+
 func _is_space_vol_landmark(theater: String) -> bool:
 	return theater.begins_with("hangar") or theater in ["fondor", "death_star", "lucrehulk_dock", "sinta_glacier", "naboo"]
 
@@ -5511,7 +5676,11 @@ func apply_theater_bounce_lights(env_parent: Node3D, theater_id: String, quality
 	var is_space: bool = bool(p.get("orbital_start", true)) and (not theater_id.begins_with("hangar"))
 	var gp: Dictionary = _get_theater_gi_profile(theater_id, is_space)
 	bl.light_color = gp.get("bounce_col", Color(0.36, 0.56, 0.84)) as Color
-	bl.light_energy = float(gp.get("bounce_e", 0.36)) * (1.0 if quality_mode == "ultra" else 0.78)
+	var orbit_e: float = float(gp.get("bounce_e", 0.36)) * (1.0 if quality_mode == "ultra" else 0.78)
+	var surface_e: float = orbit_e * float(p.get("surf_bounce_mul", 1.0))
+	bl.set_meta("orbit_energy", orbit_e)
+	bl.set_meta("surface_energy", surface_e)
+	set_helper_light_energy(bl, orbit_e if bool(p.get("orbital_start", true)) else surface_e)
 	# Upward planetary albedo bounce illuminating ship undersides & capital bellies
 	bl.rotation_degrees = Vector3(68.0, 142.0, 0.0)
 	return bl
@@ -5555,7 +5724,7 @@ func apply_pc_graphics(world_env: WorldEnvironment, key_sun: DirectionalLight3D,
 			if orb_start:
 				env.volumetric_fog_enabled = _is_space_vol_landmark(_active_theater)
 			else:
-				env.volumetric_fog_enabled = true
+				env.volumetric_fog_enabled = has_visible_volumetric_fog(p)
 		if is_space_theater:
 			env.fog_enabled = bool(spec.get("space_depth_fog", true))
 	if key_sun != null:
@@ -5716,6 +5885,30 @@ func _attach_sinta_glacier_interior_if_needed(world_env: WorldEnvironment, theat
 		],
 	})
 
+# Low suns throw long shadows: ridges and wrecks need them out to a few kilometres.
+func get_surface_shadow_distance() -> float:
+	if VRManager.is_vr_or_preview():
+		return 1600.0
+	return 2400.0 if SquadronState.pc_gfx_quality == "balanced" else 4000.0
+
+# The three near cascades end at fixed distances, so a longer range does not cost sharpness around the ship.
+func set_sun_shadow_range(sun: DirectionalLight3D, max_distance: float) -> void:
+	sun.directional_shadow_max_distance = max_distance
+	sun.directional_shadow_split_1 = 66.0 / max_distance
+	sun.directional_shadow_split_2 = 280.0 / max_distance
+	sun.directional_shadow_split_3 = 1000.0 / max_distance
+
+const AGX_CONTRAST_DEFAULT: float = 1.25
+
+func set_agx_contrast(env: Environment, value: float) -> void:
+	if "tonemap_agx_contrast" in env:
+		env.set("tonemap_agx_contrast", value)
+
+# A directional light costs GPU time on every pixel even at energy zero, so an unused one is switched off.
+func set_helper_light_energy(light: DirectionalLight3D, energy: float) -> void:
+	light.light_energy = energy
+	light.visible = energy > 0.004
+
 func apply_theater(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fill_light: DirectionalLight3D, theater: String) -> void:
 	_current_theater_id = theater
 	_active_theater = theater
@@ -5734,6 +5927,10 @@ func apply_theater(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fil
 	env.adjustment_enabled = true
 	env.adjustment_brightness = float(p.get("grade_bright", 0.99))
 	env.adjustment_contrast = float(p.get("grade_contrast", 1.09))
+	if not orb_start and p.has("surf_contrast"):
+		# Contrast comes from the film curve here, a linear stretch would crush the shade to black.
+		env.adjustment_contrast = float(p["surf_contrast"])
+		set_agx_contrast(env, float(p.get("surf_agx_contrast", AGX_CONTRAST_DEFAULT)))
 	env.adjustment_saturation = float(p.get("orb_sat", p.get("grade_sat", 1.08)) if orb_start else p.get("grade_sat", 1.08))
 	var lut_id: String = str(p.get("lut_id", get_lut_id_for_theater(theater)))
 	var lut: ImageTexture3D = get_cinema_lut(lut_id)
@@ -5769,8 +5966,8 @@ func apply_theater(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fil
 	env.ssr_enabled = (not is_mob) and bool(pc_spec.get("ssr", true))
 	env.ssr_max_steps = int(pc_spec.get("ssr_steps", 48))
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_color = Color(0.015, 0.022, 0.036) if is_space_theater else Color(0.10, 0.12, 0.16)
-	env.ambient_light_sky_contribution = 0.82 if is_space_theater else 1.0
+	env.ambient_light_color = Color(0.015, 0.022, 0.036) if is_space_theater else (p.get("surf_amb_col", Color(0.10, 0.12, 0.16)) as Color)
+	env.ambient_light_sky_contribution = 0.82 if is_space_theater else float(p.get("surf_amb_sky", 1.0))
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.ambient_light_energy = float(p["orb_amb"] if orb_start else p["surf_amb"])
 
@@ -5834,7 +6031,7 @@ func apply_theater(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fil
 		env.fog_sky_affect = float(p.get("fog_sky_affect", 0.08))
 		if (not is_mob) and (not is_vr) and bool(pc_spec.get("vol_fog", true)):
 			var vf_d: float = maxf(float(p.get("vol_fog_density", 0.0)), 0.00018)
-			env.volumetric_fog_enabled = true
+			env.volumetric_fog_enabled = has_visible_volumetric_fog(p)
 			env.volumetric_fog_density = vf_d
 			env.volumetric_fog_albedo = p.get("vol_fog_albedo", p["fog_col"]) as Color
 			env.volumetric_fog_anisotropy = maxf(float(p.get("vol_fog_aniso", 0.68)), 0.68)
@@ -5864,10 +6061,7 @@ func apply_theater(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fil
 			key_sun.shadow_normal_bias = 0.48 if theater == "death_star" else 0.52
 			key_sun.light_volumetric_fog_energy = 0.45
 		else:
-			key_sun.directional_shadow_max_distance = 1750.0
-			key_sun.directional_shadow_split_1 = 0.038
-			key_sun.directional_shadow_split_2 = 0.16
-			key_sun.directional_shadow_split_3 = 0.45
+			set_sun_shadow_range(key_sun, get_surface_shadow_distance())
 			key_sun.shadow_blur = 0.72
 			key_sun.shadow_bias = 0.026
 			key_sun.shadow_normal_bias = 0.68
@@ -5882,7 +6076,7 @@ func apply_theater(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fil
 	fill_light.light_volumetric_fog_energy = 0.0
 	fill_light.light_color = (p["orb_fill_col"] if orb_start else p["surf_fill_col"]) as Color
 	var fill_contrast_mul: float = 1.0 if is_mob else (0.72 if orb_start else 0.82)
-	fill_light.light_energy = float(p["orb_fill_e"] if orb_start else p["surf_fill_e"]) * fill_contrast_mul
+	set_helper_light_energy(fill_light, float(p["orb_fill_e"] if orb_start else p["surf_fill_e"]) * fill_contrast_mul)
 	var fill_rot_def: Vector3 = Vector3(24.0, 128.0, 0.0) if orb_start else Vector3(16.0, 134.0, 0.0)
 	var fill_rot: Vector3 = (p.get("orb_fill_rot", fill_rot_def) if orb_start else p.get("surf_fill_rot", fill_rot_def)) as Vector3
 	fill_light.rotation_degrees = fill_rot
@@ -5901,7 +6095,7 @@ func apply_theater(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fil
 		rim_light.light_specular = 1.0 if is_space_theater else 0.85
 		rim_light.light_color = (p.get("orb_rim_col", Color(0.62, 0.82, 1.0)) if orb_start else p.get("surf_rim_col", Color(0.84, 0.90, 1.0))) as Color
 		var rim_contrast_mul: float = 1.0 if is_mob else (0.78 if is_space_theater else 1.0)
-		rim_light.light_energy = float(p.get("orb_rim_e", 0.22) if orb_start else p.get("surf_rim_e", 0.44)) * rim_contrast_mul
+		set_helper_light_energy(rim_light, float(p.get("orb_rim_e", 0.22) if orb_start else p.get("surf_rim_e", 0.44)) * rim_contrast_mul)
 		var rim_rot_def := Vector3(-18.0, wrapf(sun_rot.y + 150.0, -180.0, 180.0), 0.0)
 		var rim_rot: Vector3 = (p.get("orb_rim_rot", rim_rot_def) if orb_start else p.get("surf_rim_rot", rim_rot_def)) as Vector3
 		rim_light.rotation_degrees = rim_rot
@@ -5983,24 +6177,7 @@ func apply_theater(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fil
 	else:
 		sm.set_shader_parameter("moon_enabled", 0.0)
 
-	var sky_map := {
-		"hoth": "res://assets/skyboxes/sky_hoth.jpg",
-		"bespin_sunset": "res://assets/skyboxes/sky_bespin_sunset.jpg",
-		"bespin_day": "res://assets/skyboxes/sky_bespin_day.jpg",
-		"scarif": "res://assets/skyboxes/sky_scarif.jpg",
-		"chandrila": "res://assets/skyboxes/sky_scarif.jpg",
-		"corellia": "res://assets/skyboxes/sky_scarif.jpg",
-		"thyferra": "res://assets/skyboxes/sky_scarif.jpg",
-		"mon_cala": "res://assets/skyboxes/sky_scarif.jpg",
-		"mon_calamari": "res://assets/skyboxes/sky_scarif.jpg",
-		"geonosis": "res://assets/skyboxes/sky_geonosis.jpg",
-		"tatooine": "res://assets/skyboxes/sky_tatooine.jpg",
-		"kessel": "res://assets/skyboxes/sky_geonosis.jpg",
-		"sullust": "res://assets/skyboxes/sky_sullust.jpg",
-		"mandalore": "res://assets/skyboxes/sky_mandalore.jpg",
-		"jakku": "res://assets/skyboxes/sky_jakku.jpg",
-	}
-	var stex_path: String = str(sky_map.get(theater, ""))
+	var stex_path: String = str(THEATER_SKY_TEX.get(theater, ""))
 	var stex: Texture2D = _load_tex(stex_path) if not stex_path.is_empty() else null
 	if stex != null:
 		sm.set_shader_parameter("atmo_sky_tex", stex)
@@ -6074,6 +6251,29 @@ func set_scarif_surface_death_star(world_env: WorldEnvironment, alpha: float) ->
 				sm.set_shader_parameter("scarif_ds_tex", ds_tex)
 	sm.set_shader_parameter("scarif_ds_alpha", a)
 
+# Haze over Starkiller follows the sky band at the horizon from daylight through dusk into the polar night.
+# The dusk and night colours are the linear constants of the sky shader (twi_* and ngt_*).
+func _apply_starkiller_haze(env: Environment, t: float, sky_gain: float, sun_gain: float, mie: float, key_energy: float) -> void:
+	var p: Dictionary = get_theater_profile("starkiller_base")
+	var t_twi: float = _smoothstep_scalar(0.0, 0.52, t)
+	var t_ngt: float = _smoothstep_scalar(0.46, 1.0, t)
+	var zenith: Color = _mix_rgb(_mix_rgb((p["zenith_col"] as Color).srgb_to_linear(), Color(0.032, 0.065, 0.145), t_twi), Color(0.004, 0.007, 0.018), t_ngt)
+	var mid: Color = _mix_rgb(_mix_rgb((p["mid_col"] as Color).srgb_to_linear(), Color(0.11, 0.20, 0.34), t_twi), Color(0.010, 0.016, 0.034), t_ngt)
+	var horizon: Color = _mix_rgb(_mix_rgb((p["horizon_col"] as Color).srgb_to_linear(), Color(0.32, 0.44, 0.58), t_twi), Color(0.024, 0.034, 0.056), t_ngt)
+	var band: Color = _procedural_horizon_linear(zenith, mid, horizon, sun_gain * (1.0 - _smoothstep_scalar(0.35, 0.96, t)))
+	var haze: Dictionary = {}
+	_set_haze_color(haze, Color(band.r * sky_gain, band.g * sky_gain, band.b * sky_gain))
+	env.fog_light_color = haze["fog_col"] as Color
+	env.fog_light_energy = float(haze["fog_energy"])
+	env.fog_depth_begin = float(p["fog_begin"])
+	env.fog_depth_end = float(p["fog_end"])
+	env.fog_depth_curve = float(p["fog_curve"])
+	env.fog_density = float(p["fog_depth_max"])
+	env.fog_aerial_perspective = 0.0
+	env.fog_height_density = 0.0
+	var glow: float = mie * (1.0 - _smoothstep_scalar(0.50, 0.98, t) * 0.88) * sky_gain * 0.85
+	env.fog_sun_scatter = clampf(glow / maxf(0.01, key_energy * PI), 0.0, 0.16)
+
 func apply_starkiller_drain(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fill_light: DirectionalLight3D, drain_t: float) -> void:
 	# Three-act TFA Starkiller Base solar-drain progression:
 	# 1) 0.00..0.30: Crisp cold alpine daylight (icy steel-blue sky, silver-blue haze, crisp snow contrast)
@@ -6085,19 +6285,24 @@ func apply_starkiller_drain(world_env: WorldEnvironment, key_sun: DirectionalLig
 	var twi_peak: float = _smoothstep_scalar(0.28, 0.52, t) * (1.0 - _smoothstep_scalar(0.62, 0.88, t))
 	var day_boost_k: float = _smoothstep_scalar(0.06, 0.28, t) * (1.0 - _smoothstep_scalar(0.30, 0.52, t))
 	var drain_sun_dir: Vector3 = Vector3(-0.28, 0.30, -0.91).normalized()
+	var natural: bool = not is_mobile_gfx()
+	var light_plan: Dictionary = NATURAL_LIGHT["starkiller_base"] as Dictionary
+	var cur_key_e: float = lerpf(lerpf(3.15, 1.85, twi_k), 0.44, ngt_k) * float(light_plan.get("key", 1.0))
+	var cur_sky_gain: float = lerpf(lerpf(1.04, 0.96, twi_k), 0.94, ngt_k) + day_boost_k * 0.18
+	var cur_sun_gain: float = lerpf(lerpf(2.05, 1.25, twi_k), 0.35, ngt_k)
+	var cur_mie: float = lerpf(lerpf(0.30, 0.44, twi_k), 0.12, ngt_k)
 	if world_env != null and world_env.environment != null:
 		var env: Environment = world_env.environment
 		if env.sky != null:
 			var sm: ShaderMaterial = env.sky.sky_material as ShaderMaterial
 			if sm != null:
 				sm.set_shader_parameter("starkiller_dark_t", t)
-				var cur_sky_gain: float = lerpf(lerpf(1.04, 0.96, twi_k), 0.94, ngt_k) + day_boost_k * 0.18
 				sm.set_shader_parameter("sky_gain", cur_sky_gain)
 				sm.set_shader_parameter("sun_dir", drain_sun_dir)
 				var sky_sun_col: Color = Color(0.94, 0.97, 1.0).lerp(Color(1.0, 0.42, 0.22), twi_k).lerp(Color(0.56, 0.68, 0.90), ngt_k)
 				sm.set_shader_parameter("sun_col", sky_sun_col)
-				sm.set_shader_parameter("sun_gain", lerpf(lerpf(2.05, 1.25, twi_k), 0.35, ngt_k))
-				sm.set_shader_parameter("mie_strength", lerpf(lerpf(0.30, 0.44, twi_k), 0.12, ngt_k))
+				sm.set_shader_parameter("sun_gain", cur_sun_gain)
+				sm.set_shader_parameter("mie_strength", cur_mie)
 				sm.set_shader_parameter("cloud_cover", lerpf(lerpf(0.60, 0.52, twi_k), 0.34, ngt_k))
 				sm.set_shader_parameter("sun2_dir", drain_sun_dir)
 				sm.set_shader_parameter("sun2_col", Color(1.0, 0.42, 0.18).lerp(Color(0.96, 0.22, 0.10), ngt_k))
@@ -6117,6 +6322,10 @@ func apply_starkiller_drain(world_env: WorldEnvironment, key_sun: DirectionalLig
 		env.fog_aerial_perspective = lerpf(lerpf(0.34, 0.26, twi_k), 0.16, ngt_k)
 		env.fog_height = -52.0
 		env.fog_height_density = lerpf(lerpf(0.0013, 0.0017, twi_k), 0.0014, ngt_k)
+		if natural:
+			_apply_starkiller_haze(env, t, cur_sky_gain, cur_sun_gain, cur_mie, cur_key_e)
+			# Snow throws back what the dying sun still sends.
+			env.ambient_light_energy = float(light_plan.get("amb_e", 0.7)) * lerpf(lerpf(1.0, 0.55, twi_k), 0.12, ngt_k)
 		if env.volumetric_fog_enabled:
 			var vol_day: Color = Color(0.64, 0.76, 0.90)
 			var vol_twi: Color = Color(0.58, 0.36, 0.32)
@@ -6126,7 +6335,8 @@ func apply_starkiller_drain(world_env: WorldEnvironment, key_sun: DirectionalLig
 			env.volumetric_fog_anisotropy = lerpf(0.68, 0.74, ngt_k) + twi_peak * 0.09
 		env.tonemap_exposure = lerpf(lerpf(0.94, 0.98, twi_k), 1.06, ngt_k)
 		if env.adjustment_enabled:
-			env.adjustment_contrast = lerpf(lerpf(1.16, 1.18, twi_k), 1.14, ngt_k)
+			if not natural:
+				env.adjustment_contrast = lerpf(lerpf(1.16, 1.18, twi_k), 1.14, ngt_k)
 			env.adjustment_saturation = lerpf(lerpf(1.08, 1.06, twi_k), 1.08, ngt_k)
 		if env.glow_enabled:
 			env.glow_intensity = lerpf(lerpf(0.42, 0.50, twi_k), 0.56, ngt_k)
@@ -6135,7 +6345,7 @@ func apply_starkiller_drain(world_env: WorldEnvironment, key_sun: DirectionalLig
 		var sun_twi: Color = Color(1.0, 0.42, 0.22)
 		var sun_ngt: Color = Color(0.46, 0.64, 0.94)
 		key_sun.light_color = sun_day.lerp(sun_twi, twi_k).lerp(sun_ngt, ngt_k)
-		key_sun.light_energy = lerpf(lerpf(3.15, 1.85, twi_k), 0.44, ngt_k)
+		key_sun.light_energy = cur_key_e
 		key_sun.light_volumetric_fog_energy = lerpf(1.05, 0.55, ngt_k) + twi_peak * 0.85
 		var sp: Node = key_sun.get_parent()
 		if sp != null:
@@ -6145,13 +6355,14 @@ func apply_starkiller_drain(world_env: WorldEnvironment, key_sun: DirectionalLig
 				var rim_twi: Color = Color(0.98, 0.46, 0.24)
 				var rim_ngt: Color = Color(0.36, 0.58, 0.92)
 				rim.light_color = rim_day.lerp(rim_twi, twi_k).lerp(rim_ngt, ngt_k)
-				rim.light_energy = lerpf(lerpf(0.34, 0.38, twi_k), 0.22, ngt_k)
+				# By day the sky alone fills the shade, the helper lights only fade in with the polar night.
+				set_helper_light_energy(rim, lerpf(lerpf(0.34, 0.38, twi_k), 0.22, ngt_k) * (ngt_k if natural else 1.0))
 	if fill_light != null:
 		var fill_day: Color = Color(0.36, 0.56, 0.84)
 		var fill_twi: Color = Color(0.18, 0.32, 0.58)
 		var fill_ngt: Color = Color(0.14, 0.24, 0.44)
 		fill_light.light_color = fill_day.lerp(fill_twi, twi_k).lerp(fill_ngt, ngt_k)
-		fill_light.light_energy = lerpf(lerpf(0.30, 0.26, twi_k), 0.16, ngt_k)
+		set_helper_light_energy(fill_light, lerpf(lerpf(0.30, 0.26, twi_k), 0.16, ngt_k) * (ngt_k if natural else 1.0))
 
 func _disable_shadow_recursive(node: Node) -> void:
 	if node is GeometryInstance3D:

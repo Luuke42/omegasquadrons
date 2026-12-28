@@ -160,7 +160,9 @@ void fragment() {
 
 	// 5. Gentle Tropical Atmospheric Perspective Mist matching Lagoon Horizon
 	float atmo_k = clamp((1.0 - exp(-max(cam_dist - 880.0, 0.0) * 0.00024)) * 0.64, 0.0, 0.68);
+#ifndef ENGINE_HAZE
 	col = mix(col, horizon_col * 0.96, atmo_k);
+#endif
 
 	ALBEDO = col;
 	ROUGHNESS = clamp(rgh, 0.08, 0.98);

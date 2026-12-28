@@ -1956,7 +1956,8 @@ func _refresh_scene_sun_lighting(delta: float, force: bool = false) -> void:
 		is_day = true
 	if env != null:
 		var amb_c: Color = env.ambient_light_color
-		var amb_e: float = clampf(env.ambient_light_energy, 0.10, 1.50)
+		# Only the flat share of the ambient light has this colour, the rest comes from the sky
+		var amb_e: float = clampf(env.ambient_light_energy * (1.0 - env.ambient_light_sky_contribution), 0.10, 1.50)
 		var fog_on: bool = env.fog_enabled or env.volumetric_fog_enabled
 		if fog_on:
 			var fc: Color = env.volumetric_fog_albedo if env.volumetric_fog_enabled else env.fog_light_color

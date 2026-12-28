@@ -267,6 +267,8 @@ var _world_env: WorldEnvironment = null
 var _key_sun: DirectionalLight3D = null
 var _fill: DirectionalLight3D = null
 var _rim: DirectionalLight3D = null
+var _bounce: DirectionalLight3D = null
+var _surface_shadow_dist: float = 1600.0
 var _player: Node3D = null
 var _surface_root: Node3D = null
 var _orbital_root: Node3D = null
@@ -340,6 +342,10 @@ func setup(p_world_env: WorldEnvironment, p_key_sun: DirectionalLight3D, p_fill:
 	_orbital_root = p_orbital_root
 	_theater_id = p_theater_id
 	_profile = CinemaFX.get_theater_profile(p_theater_id)
+	_bounce = null
+	if _key_sun != null and _key_sun.get_parent() != null:
+		_bounce = _key_sun.get_parent().get_node_or_null("TheaterPlanetaryBounceLight") as DirectionalLight3D
+	_surface_shadow_dist = CinemaFX.get_surface_shadow_distance()
 	if _world_env != null and _world_env.environment != null and _world_env.environment.sky != null:
 		_sky_mat = _world_env.environment.sky.sky_material as ShaderMaterial
 	if _profile.has("planet_dir"):
@@ -727,6 +733,10 @@ func _smoothstep(e0: float, e1: float, x: float) -> float:
 	var t := clampf((x - e0) / maxf(0.0001, e1 - e0), 0.0, 1.0)
 	return t * t * (3.0 - 2.0 * t)
 
+# Turns a light the short way round between orbit and surface.
+func _lerp_rotation(a: Vector3, b: Vector3, k: float) -> Vector3:
+	return Vector3(lerpf(a.x, b.x, k), a.y + wrapf(b.y - a.y, -180.0, 180.0) * k, lerpf(a.z, b.z, k))
+
 func _wrap_rel(v: float, span: float) -> float:
 	var half: float = span * 0.5
 	return fposmod(v + half, span) - half
@@ -919,13 +929,18 @@ func _apply_altitude(delta: float, instant: bool) -> void:
 		var surf_amb: float = float(_profile.get("surf_amb", 0.30))
 		var orb_amb: float = float(_profile.get("orb_amb", 0.036))
 		env.ambient_light_energy = lerpf(orb_amb, surf_amb, atmo_blend) + _cloud_passage * 0.08
-		env.ambient_light_sky_contribution = lerpf(0.82, 1.0, atmo_blend)
+		env.ambient_light_sky_contribution = lerpf(0.82, float(_profile.get("surf_amb_sky", 1.0)), atmo_blend)
+		if _profile.has("surf_amb_col"):
+			env.ambient_light_color = Color(0.015, 0.022, 0.036).lerp(_profile["surf_amb_col"] as Color, atmo_blend)
 		var surf_exp: float = float(_profile.get("surf_exp", 0.90))
 		var orb_exp: float = float(_profile.get("orb_exp", 0.94))
 		env.tonemap_exposure = lerpf(orb_exp, surf_exp, atmo_blend)
 		var surf_sat: float = float(_profile.get("grade_sat", 1.08))
 		var orb_sat: float = float(_profile.get("orb_sat", surf_sat))
 		env.adjustment_saturation = lerpf(orb_sat, surf_sat, atmo_blend)
+		if _profile.has("surf_contrast"):
+			env.adjustment_contrast = lerpf(float(_profile.get("grade_contrast", 1.09)), float(_profile["surf_contrast"]), atmo_blend)
+			CinemaFX.set_agx_contrast(env, lerpf(CinemaFX.AGX_CONTRAST_DEFAULT, float(_profile.get("surf_agx_contrast", CinemaFX.AGX_CONTRAST_DEFAULT)), atmo_blend))
 		if not SquadronState.is_mobile_mode():
 			env.ssil_intensity = lerpf(0.28, 0.78, atmo_blend)
 			env.ssao_intensity = lerpf(1.78, 1.60, atmo_blend)
@@ -957,7 +972,9 @@ func _apply_altitude(delta: float, instant: bool) -> void:
 
 		if not SquadronState.is_mobile_mode():
 			var vf_base: float = float(_profile.get("vol_fog_density", 0.00022))
-			var vf_on: bool = (atmo_blend > 0.24 or _cloud_passage > 0.08) and vf_base > 0.00001 and not VRManager.should_disable_volumetric_fog()
+			# Clear-weather maps have no visible volumetric fog on the ground, only the cloud layer needs it there.
+			var vf_seen: bool = _cloud_passage > 0.08 or (atmo_blend > 0.24 and CinemaFX.has_visible_volumetric_fog(_profile))
+			var vf_on: bool = vf_seen and vf_base > 0.00001 and not VRManager.should_disable_volumetric_fog()
 			env.volumetric_fog_enabled = vf_on
 			if vf_on:
 				var vwf_k: float = _weather_fog_blend * _smoothstep(0.24, 0.95, atmo_blend)
@@ -978,20 +995,23 @@ func _apply_altitude(delta: float, instant: bool) -> void:
 		_key_sun.light_energy = base_se * (1.0 - _cloud_passage * 0.32)
 		var o_rot: Vector3 = _profile.get("orb_sun_rot", Vector3(-24.0, -48.0, 0.0)) as Vector3
 		var s_rot: Vector3 = _profile.get("surf_sun_rot", Vector3(-32.0, -42.0, 0.0)) as Vector3
-		_key_sun.rotation_degrees = o_rot.lerp(s_rot, atmo_blend)
+		_key_sun.rotation_degrees = _lerp_rotation(o_rot, s_rot, atmo_blend)
 		if not SquadronState.is_mobile_mode():
 			_key_sun.shadow_blur = lerpf(0.34, 1.10, atmo_blend)
-			_key_sun.directional_shadow_max_distance = lerpf(2400.0, 1600.0, atmo_blend)
+			CinemaFX.set_sun_shadow_range(_key_sun, lerpf(2400.0, _surface_shadow_dist, atmo_blend))
 			_key_sun.shadow_normal_bias = lerpf(0.95, 1.40, atmo_blend)
 
 	if _fill != null:
 		var of_col: Color = _profile.get("orb_fill_col", Color(0.32, 0.78, 1.0)) as Color
 		var sf_col: Color = _profile.get("surf_fill_col", Color(0.38, 0.80, 0.96)) as Color
 		_fill.light_color = of_col.lerp(sf_col, atmo_blend).lerp(Color(1.0, 0.46, 0.14), _reentry_heat * 0.55)
-		_fill.light_energy = lerpf(float(_profile.get("orb_fill_e", 0.26)), float(_profile.get("surf_fill_e", 0.32)), atmo_blend) + _reentry_heat * 0.52 + _cloud_passage * 0.24
+		CinemaFX.set_helper_light_energy(_fill, lerpf(float(_profile.get("orb_fill_e", 0.26)), float(_profile.get("surf_fill_e", 0.32)), atmo_blend) + _reentry_heat * 0.52 + _cloud_passage * 0.24)
 		var of_rot: Vector3 = _profile.get("orb_fill_rot", Vector3(24.0, 128.0, 0.0)) as Vector3
 		var sf_rot: Vector3 = _profile.get("surf_fill_rot", Vector3(16.0, 134.0, 0.0)) as Vector3
-		_fill.rotation_degrees = of_rot.lerp(sf_rot, atmo_blend)
+		_fill.rotation_degrees = _lerp_rotation(of_rot, sf_rot, atmo_blend)
+
+	if _bounce != null and is_instance_valid(_bounce) and _bounce.has_meta("surface_energy"):
+		CinemaFX.set_helper_light_energy(_bounce, lerpf(float(_bounce.get_meta("orbit_energy")), float(_bounce.get_meta("surface_energy")), atmo_blend))
 
 	if _rim == null and _key_sun != null and _key_sun.get_parent() != null:
 		_rim = _key_sun.get_parent().get_node_or_null("CinemaRimLight") as DirectionalLight3D
@@ -999,14 +1019,14 @@ func _apply_altitude(delta: float, instant: bool) -> void:
 		var or_col: Color = _profile.get("orb_rim_col", Color(0.76, 0.88, 1.0)) as Color
 		var sr_col: Color = _profile.get("surf_rim_col", Color(0.84, 0.90, 1.0)) as Color
 		_rim.light_color = or_col.lerp(sr_col, atmo_blend).lerp(Color(1.0, 0.52, 0.16), _reentry_heat * 0.65)
-		_rim.light_energy = lerpf(float(_profile.get("orb_rim_e", 0.24)), float(_profile.get("surf_rim_e", 0.44)), atmo_blend) + _reentry_heat * 0.45 + _ascent_mach * 0.28
+		CinemaFX.set_helper_light_energy(_rim, lerpf(float(_profile.get("orb_rim_e", 0.24)), float(_profile.get("surf_rim_e", 0.44)), atmo_blend) + _reentry_heat * 0.45 + _ascent_mach * 0.28)
 		var o_sr: Vector3 = _profile.get("orb_sun_rot", Vector3(-24.0, -48.0, 0.0)) as Vector3
 		var s_sr: Vector3 = _profile.get("surf_sun_rot", Vector3(-32.0, -42.0, 0.0)) as Vector3
 		var o_rim_def := Vector3(-18.0, wrapf(o_sr.y + 150.0, -180.0, 180.0), 0.0)
 		var s_rim_def := Vector3(-18.0, wrapf(s_sr.y + 150.0, -180.0, 180.0), 0.0)
 		var or_rot: Vector3 = _profile.get("orb_rim_rot", o_rim_def) as Vector3
 		var sr_rot: Vector3 = _profile.get("surf_rim_rot", s_rim_def) as Vector3
-		_rim.rotation_degrees = or_rot.lerp(sr_rot, atmo_blend)
+		_rim.rotation_degrees = _lerp_rotation(or_rot, sr_rot, atmo_blend)
 
 	# 9. Bidirectional player ship feel (cockpit glass plasma/mist/Mach, cabin glow, bank mode, buffet, FOV) & audio!
 	var slip: float = clampf(_reentry_heat * 0.72 + _ascent_mach * 0.42 + _cloud_passage * 0.25, 0.0, 1.0)
