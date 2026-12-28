@@ -553,7 +553,8 @@ static func apply_to_world_env(
 	vp: Viewport,
 	quality: String = "ultra",
 	is_vr: bool = false,
-	is_mobile: bool = false
+	is_mobile: bool = false,
+	is_space: bool = false
 ) -> BF2CompositorFX:
 	if world_env == null or not is_instance_valid(world_env):
 		return null
@@ -573,7 +574,8 @@ static func apply_to_world_env(
 			vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 			vp.scaling_3d_scale = 1.0
 		else:
-			match q:
+			# FSR 2 takes about a quarter of the frame on space maps, TAA a fraction of that.
+			match "high" if (is_space and q == "ultra") else q:
 				"ultra":
 					# Live Godot 4.8 winner: FSR 2.2 Native AA (1.0x) beat TAA+MSAA2X on sharpness, ghosting & GPU time
 					vp.msaa_3d = Viewport.MSAA_DISABLED

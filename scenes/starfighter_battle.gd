@@ -709,7 +709,7 @@ func _ready() -> void:
 	CinemaFX.apply_mobile_graphics(_world_env, _key_sun, get_viewport())
 	VRManager.apply_vr_graphics(_world_env, _key_sun, get_viewport())
 	CinemaFX.apply_theater_bounce_lights(self, tid_m, SquadronState.pc_gfx_quality)
-	_bf2_comp_fx = _BF2CompositorFX.apply_to_world_env(_world_env, get_viewport(), SquadronState.pc_gfx_quality, VRManager.is_vr_or_preview(), SquadronState.is_mobile_mode())
+	_bf2_comp_fx = _BF2CompositorFX.apply_to_world_env(_world_env, get_viewport(), SquadronState.pc_gfx_quality, VRManager.is_vr_or_preview(), SquadronState.is_mobile_mode(), CinemaFX.is_space_battle(str(_theater.get("id", ""))))
 	if SquadronState.has_signal("pc_settings_changed") and not SquadronState.pc_settings_changed.is_connected(_on_pc_settings_changed):
 		SquadronState.pc_settings_changed.connect(_on_pc_settings_changed)
 	if not VRManager.vr_state_changed.is_connected(_on_vr_state_changed):
@@ -1228,7 +1228,7 @@ func _apply_splitscreen_layout() -> void:
 
 func _on_pc_settings_changed() -> void:
 	CinemaFX.apply_pc_graphics(_world_env, _key_sun, get_viewport())
-	_bf2_comp_fx = _BF2CompositorFX.apply_to_world_env(_world_env, get_viewport(), SquadronState.pc_gfx_quality, VRManager.is_vr_or_preview(), SquadronState.is_mobile_mode())
+	_bf2_comp_fx = _BF2CompositorFX.apply_to_world_env(_world_env, get_viewport(), SquadronState.pc_gfx_quality, VRManager.is_vr_or_preview(), SquadronState.is_mobile_mode(), CinemaFX.is_space_battle(str(_theater.get("id", ""))))
 
 func _on_vr_state_changed(active: bool, preview_mode: bool) -> void:
 	var in_vr: bool = active or preview_mode
@@ -1239,7 +1239,7 @@ func _on_vr_state_changed(active: bool, preview_mode: bool) -> void:
 	else:
 		CinemaFX.apply_theater(_world_env, _key_sun, _fill, str(_theater.get("id", "coruscant")))
 		CinemaFX.apply_pc_graphics(_world_env, _key_sun, get_viewport())
-	_bf2_comp_fx = _BF2CompositorFX.apply_to_world_env(_world_env, get_viewport(), SquadronState.pc_gfx_quality, in_vr, SquadronState.is_mobile_mode())
+	_bf2_comp_fx = _BF2CompositorFX.apply_to_world_env(_world_env, get_viewport(), SquadronState.pc_gfx_quality, in_vr, SquadronState.is_mobile_mode(), CinemaFX.is_space_battle(str(_theater.get("id", ""))))
 
 func _exit_tree() -> void:
 	if get_tree() != null and get_tree().paused:
@@ -1581,20 +1581,6 @@ func _build_theater_world() -> void:
 				var b_dir := Vector3(0.84 if from_cis else -0.82, rng_cor_y(bi), -0.32 if from_cis else 0.36).normalized()
 				var b_col := Color(1.0, 0.18, 0.14) if from_cis else (Color(0.24, 0.78, 1.0) if (bi % 4 != 3) else Color(0.24, 1.0, 0.36))
 				_vfx.fire_bolt(b_orig, b_dir, 720.0, b_col, 1.55, 1.08, "empire" if from_cis else "alliance", 0.0, false)
-			# Volumetric flak & burning cruiser plumes across the wide Coruscant capital battle corridors
-			add_child(CinemaFX.build_volumetric_billow_plumes(
-				[
-					Vector3(-920.0, 180.0, -640.0), Vector3(-320.0, 260.0, -1240.0),
-					Vector3(460.0, 240.0, -1120.0), Vector3(820.0, 220.0, -580.0),
-					Vector3(180.0, 165.0, -480.0), Vector3(-1140.0, 280.0, -1380.0),
-				],
-				[280.0, 320.0, 300.0, 260.0, 240.0, 340.0],
-				[36.0, 42.0, 38.0, 34.0, 30.0, 44.0],
-				Color(0.08, 0.08, 0.11),
-				Color(1.0, 0.46, 0.14),
-				Vector3(0.6, 0.2, 0.7),
-				1903
-			))
 		"endor_executor":
 			# Photorealistic AI Endor + monumental ROTJ film Death Star II + 4 distant ISD silhouettes over Endor limb.
 			var ds2_film_path: String = "res://assets/env/death_star_ii_film.glb"
@@ -1682,15 +1668,6 @@ func _build_theater_world() -> void:
 			if ResourceLoader.exists("res://assets/fotg/cr90.glb"):
 				_spawn_endor_rebel_cruiser("CR90 Tantive Escort", "res://assets/fotg/cr90.glb", 210.0, Vector3(-230.0, 102.0, -280.0), 162.0, false)
 
-			add_child(CinemaFX.build_volumetric_billow_plumes(
-				[Vector3(180.0, 155.0, -860.0), Vector3(-540.0, 145.0, -680.0)],
-				[260.0, 230.0],
-				[36.0, 30.0],
-				Color(0.09, 0.10, 0.14),
-				Color(1.0, 0.48, 0.14),
-				Vector3(0.4, 0.3, 0.8),
-				1983
-			))
 			_endor_laser_target = liberty_cap
 			var first_tgt_pos: Vector3 = liberty_cap.get_hull_world_center() if (liberty_cap != null and is_instance_valid(liberty_cap)) else Vector3(-680.0, 144.0, -780.0)
 			_build_endor_superlaser(ds2, first_tgt_pos)
@@ -5091,16 +5068,7 @@ func _build_mon_cala_world() -> void:
 		_deferred_cap_colliders.append(mc_isd)
 	_radar_contacts.append({"node": mc_isd, "team": "capital"})
 
-	# Oily industrial World Devastator smelter plumes + ocean squall spray
-	_surface_root.add_child(CinemaFX.build_volumetric_billow_plumes(
-		[Vector3(-240.0, -40.0, -680.0), Vector3(280.0, -25.0, -820.0), Vector3(0.0, -10.0, -1240.0)],
-		[380.0, 420.0, 460.0],
-		[46.0, 52.0, 58.0],
-		Color(0.08, 0.09, 0.11),
-		Color(1.0, 0.46, 0.12),
-		Vector3(0.75, 0.0, 0.55),
-		1042
-	))
+	# Ocean squall spray (the smelter smoke belongs to each World Devastator, see world_devastator_battle.gd)
 	_weather_gpu = CinemaFX.build_weather_particles("sea_spray")
 	_surface_root.add_child(_weather_gpu)
 
@@ -8849,16 +8817,6 @@ func _shatter_scarif_gate() -> void:
 	]
 	for rd in ring_debris:
 		_spawn_scarif_debris_piece(str(rd[0]), float(rd[1]), rd[2] as Vector3, rd[3] as Vector3, rd[4] as Vector3, 12.8)
-	if _orbital_root != null:
-		_orbital_root.add_child(CinemaFX.build_smoke_plumes(
-			[
-				Vector3(-235.0, 1395.0 + oy, -520.0),
-				Vector3(240.0, 1390.0 + oy, -515.0),
-				Vector3(-125.0, 1385.0 + oy, -710.0),
-				Vector3(145.0, 1388.0 + oy, -330.0),
-			],
-			Color(0.10, 0.10, 0.12), Color(0.36, 0.30, 0.26), Color(1.0, 0.52, 0.14), 210.0, 1.35
-		))
 	if _vfx != null:
 		_vfx.spawn_explosion(Vector3(0.0, 1410.0 + oy, -520.0), 11.5, Color(0.36, 0.92, 1.0), true)
 		_vfx.spawn_explosion(Vector3(-185.0, 1412.0 + oy, -520.0), 8.5, Color(1.0, 0.54, 0.14), true)

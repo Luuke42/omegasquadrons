@@ -2718,6 +2718,7 @@ var _smoke_column_shader: Shader
 var _skybox_cap_atmo_shader: Shader
 var _missile_ribbon_shader: Shader
 var _puff_tex: ImageTexture = null
+var _dot_tex: ImageTexture = null
 var _sand_streak_tex: ImageTexture = null
 var _sand_streak_mesh: ArrayMesh = null
 var _tex_cache: Dictionary = {}
@@ -2756,6 +2757,20 @@ func _get_puff_tex() -> ImageTexture:
 	img.generate_mipmaps()
 	_puff_tex = ImageTexture.create_from_image(img)
 	return _puff_tex
+
+# Soft round dot for snow, spores and embers. A quad without a texture is drawn as a hard square.
+func _get_dot_tex() -> ImageTexture:
+	if _dot_tex != null:
+		return _dot_tex
+	var sz := 32
+	var img := Image.create(sz, sz, false, Image.FORMAT_RGBA8)
+	for y in range(sz):
+		for x in range(sz):
+			var r: float = Vector2(float(x) + 0.5 - 16.0, float(y) + 0.5 - 16.0).length() / 16.0
+			img.set_pixel(x, y, Color(1.0, 1.0, 1.0, 1.0 - smoothstep(0.20, 1.0, r)))
+	img.generate_mipmaps()
+	_dot_tex = ImageTexture.create_from_image(img)
+	return _dot_tex
 
 func _get_sand_streak_tex() -> ImageTexture:
 	if _sand_streak_tex != null:
@@ -2831,6 +2846,7 @@ func _ready() -> void:
 		apply_pc_graphics(null, null, vp)
 
 func _process(delta: float) -> void:
+	_update_room_fog(delta)
 	if _ext_storm_flash_hold > 0.0:
 		_ext_storm_flash_hold = maxf(0.0, _ext_storm_flash_hold - delta)
 		return
@@ -5600,6 +5616,35 @@ func has_visible_volumetric_fog(p: Dictionary) -> bool:
 func _is_space_vol_landmark(theater: String) -> bool:
 	return theater.begins_with("hangar") or theater in ["fondor", "death_star", "lucrehulk_dock", "sinta_glacier", "naboo"]
 
+func is_space_battle(theater: String) -> bool:
+	return not theater.begins_with("hangar") and not is_planet_surface_theater(theater, get_theater_profile(theater))
+
+const ROOM_FOG_FADE_S: float = 0.8
+
+# On space maps volumetric fog belongs to rooms (tunnels, hangars). It fades in once the camera is inside, so nobody
+# sees a glowing box from outside, and the whole pass is off while the camera is in open space.
+func _update_room_fog(delta: float) -> void:
+	if _active_world_env == null or _active_theater.begins_with("hangar") or not _is_space_vol_landmark(_active_theater):
+		return
+	var we: WorldEnvironment = _active_world_env.get_ref() as WorldEnvironment
+	if we == null or we.environment == null:
+		return
+	var allowed: bool = SquadronState.pc_gfx_quality != "balanced" and not is_mobile_gfx() and not VRManager.is_vr_or_preview()
+	var cam: Camera3D = get_viewport().get_camera_3d()
+	var in_use: bool = false
+	for n in get_tree().get_nodes_in_group("room_fog"):
+		var fv: FogVolume = n as FogVolume
+		var goal: float = 1.0
+		if cam != null:
+			var p: Vector3 = (fv.global_transform.affine_inverse() * cam.global_position).abs() - fv.size * 0.5
+			goal = 1.0 if maxf(p.x, maxf(p.y, p.z)) < 0.0 else 0.0
+		# (split screen has no camera in the main viewport, there the fog of every room stays on)
+		var k: float = move_toward(float(fv.get_meta("fade", 0.0)), goal, delta / ROOM_FOG_FADE_S)
+		fv.set_meta("fade", k)
+		(fv.material as FogMaterial).density = float(fv.get_meta("room_density")) * k
+		in_use = in_use or k > 0.0
+	we.environment.volumetric_fog_enabled = in_use and allowed
+
 # Pillar 2: Per-theater Frostbite GTAO/SSAO + Multi-Bounce Colored SSIL calibration
 func _get_theater_gi_profile(theater_id: String, is_space_theater: bool) -> Dictionary:
 	var tid: String = theater_id.strip_edges().to_lower()
@@ -5722,7 +5767,7 @@ func apply_pc_graphics(world_env: WorldEnvironment, key_sun: DirectionalLight3D,
 			env.volumetric_fog_enabled = false
 		elif not _active_theater.is_empty():
 			if orb_start:
-				env.volumetric_fog_enabled = _is_space_vol_landmark(_active_theater)
+				env.volumetric_fog_enabled = _active_theater.begins_with("hangar")
 			else:
 				env.volumetric_fog_enabled = has_visible_volumetric_fog(p)
 		if is_space_theater:
@@ -5764,13 +5809,16 @@ func attach_bf2_interior_lighting(parent: Node3D, local_center: Vector3, box_siz
 	# 2. Local FogVolume for confined Frostbite interior atmosphere (Desktop Ultra/High non-VR)
 	var pc_spec: Dictionary = get_pc_gfx_spec()
 	var is_vr: bool = VRManager.is_vr_or_preview()
-	if (not is_vr) and bool(pc_spec.get("vol_fog", true)):
+	var room_density: float = float(cfg.get("fog_density", 0.0085))
+	if (not is_vr) and bool(pc_spec.get("vol_fog", true)) and room_density > 0.0:
 		var fv := FogVolume.new()
 		fv.name = "InteriorFogVolume"
+		fv.add_to_group("room_fog")
+		fv.set_meta("room_density", room_density)
 		fv.shape = RenderingServer.FOG_VOLUME_SHAPE_BOX
 		fv.size = box_size * float(cfg.get("fog_scale", 0.96))
 		var fmat := FogMaterial.new()
-		fmat.density = float(cfg.get("fog_density", 0.0085))
+		fmat.density = room_density
 		fmat.albedo = cfg.get("fog_albedo", Color(0.58, 0.72, 0.88)) as Color
 		fmat.emission = cfg.get("fog_emission", Color(0.0, 0.0, 0.0)) as Color
 		fmat.height_falloff = float(cfg.get("fog_height_falloff", 0.0))
@@ -6002,7 +6050,8 @@ func apply_theater(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fil
 				# Exact zero global density keeps outer space 100% pitch-black crisp while
 				# sky_affect = 1.0 lets local interior FogVolumes haze over open tunnel exits
 				# and side viewports seamlessly (zero hard black skybox hexagon cutout!).
-				env.volumetric_fog_enabled = true
+				# _update_room_fog() switches the pass on while the camera is in a room.
+				env.volumetric_fog_enabled = false
 				env.volumetric_fog_density = 0.0
 				env.volumetric_fog_albedo = space_haze.lerp(Color(0.50, 0.66, 0.84), 0.45)
 				env.volumetric_fog_anisotropy = 0.72
@@ -7468,11 +7517,15 @@ func build_weather_particles(kind: String) -> GPUParticles3D:
 		pm.gravity = Vector3(8.0, -6.5, 4.0)
 		pm.turbulence_enabled = true
 		pm.turbulence_noise_strength = 3.2
+		pm.scale_min = 0.55
+		pm.scale_max = 1.25
 		var sm := QuadMesh.new()
 		sm.size = Vector2(0.48, 0.48)
 		p.draw_pass_1 = sm
 		mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-		mat.albedo_color = Color(0.92, 0.96, 1.0, 0.62)
+		mat.billboard_keep_scale = true
+		mat.albedo_color = Color(0.92, 0.96, 1.0, 0.72)
+		mat.albedo_texture = _get_dot_tex()
 	elif kind == "sandstorm":
 		# Turbulent wind-whipped golden sand ribbons & grit wisps (ZERO tan-rain sticks!)
 		p.amount = 180 if is_mob else (340 if is_compact else 520)
@@ -7554,6 +7607,7 @@ func build_weather_particles(kind: String) -> GPUParticles3D:
 		mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 		mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 		mat.albedo_color = Color(0.32, 0.92, 1.0, 0.68)
+		mat.albedo_texture = _get_dot_tex()
 		mat.emission_enabled = true
 		mat.emission = Color(0.28, 0.88, 1.0)
 		mat.emission_energy_multiplier = 2.8
@@ -7566,12 +7620,16 @@ func build_weather_particles(kind: String) -> GPUParticles3D:
 		pm.gravity = Vector3(6.0, 3.8, 0.0)
 		pm.turbulence_enabled = true
 		pm.turbulence_noise_strength = 3.6
+		pm.scale_min = 0.45
+		pm.scale_max = 1.20
 		var em := QuadMesh.new()
 		em.size = Vector2(0.55, 0.55)
 		p.draw_pass_1 = em
 		mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		mat.billboard_keep_scale = true
 		mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-		mat.albedo_color = Color(1.0, 0.64, 0.22, 0.72)
+		mat.albedo_color = Color(1.0, 0.64, 0.22, 0.85)
+		mat.albedo_texture = _get_dot_tex()
 		mat.emission_enabled = true
 		mat.emission = Color(1.0, 0.54, 0.16)
 		mat.emission_energy_multiplier = 3.2

@@ -1746,10 +1746,7 @@ func _build_lucrehulk_dock(
 			"probe_intensity": 0.82,
 			"blend_distance": 24.0,
 			"max_distance": 600.0,
-			"fog_density": 0.0045,
-			"fog_albedo": Color(0.90, 0.72, 0.42),
-			"fog_emission": Color(0.03, 0.02, 0.006),
-			"fog_edge_fade": 0.35,
+			"fog_density": 0.0, # the spire is a closed hull, fog around it would hang in open space
 		})
 
 	var docked_specs: Array = [
@@ -3204,15 +3201,6 @@ func _build_supremacy_dqar(root: Node3D, vfx: SpaceVFX) -> void:
 			re_n.position = res_esc[2] as Vector3
 			CinemaFX._disable_shadow_recursive(re_n)
 			root.add_child(re_n)
-	root.add_child(CinemaFX.build_volumetric_billow_plumes(
-		[Vector3(-420.0, 165.0, -1080.0), Vector3(440.0, 155.0, -1160.0)],
-		[280.0, 310.0],
-		[38.0, 42.0],
-		Color(0.10, 0.11, 0.14),
-		Color(1.0, 0.48, 0.14),
-		Vector3(0.5, 0.1, 0.8),
-		2017
-	))
 	_spawn_distant_skybox_fleet(root, "SupremacyFleet", [
 		["res://assets/og/finalizer.glb", 1580.0, Vector3(-2240.0, 560.0, -3420.0), Vector3(3.0, 24.0, -4.0)],
 		["res://assets/og/finalizer.glb", 1620.0, Vector3(2280.0, 520.0, -3680.0), Vector3(4.0, -28.0, 5.0)],
