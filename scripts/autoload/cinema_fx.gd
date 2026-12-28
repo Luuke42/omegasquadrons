@@ -1389,6 +1389,14 @@ float sample_sun_tap_fast(vec3 p_s, vec4 w_cur, vec3 wind_off, vec3 box_sz) {
 	return d_s * density_mult;
 }
 
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+#define DIFF_X dFdx
+#define DIFF_Y dFdy
+#else
+#define DIFF_X dFdxFine
+#define DIFF_Y dFdyFine
+#endif
+
 vec2 intersect_aabb(vec3 ro, vec3 rd, vec3 bmin, vec3 bmax) {
 	vec3 inv_d = 1.0 / (rd + vec3(1e-6 * sign(rd.x + 1e-8), 1e-6 * sign(rd.y + 1e-8), 1e-6 * sign(rd.z + 1e-8)));
 	vec3 t0 = (bmin - ro) * inv_d;
@@ -1422,9 +1430,6 @@ void fragment() {
 	vec2 hit = intersect_aabb(ro, rd, box_min, box_max);
 	float t_start = max(hit.x, max(4.0, near_fade_start));
 	float t_end = min(hit.y, min(scene_dist, max_ray_dist));
-	if (t_end <= t_start + 1.0) {
-		discard;
-	}
 
 	vec3 box_sz = max(box_max - box_min, vec3(1.0));
 	vec3 box_ctr = (box_min + box_max) * 0.5;
@@ -1435,8 +1440,11 @@ void fragment() {
 	vec2 phase = cloud_phase_lobes(cos_theta);
 	float shaft_phase = pow(max(cos_theta * 0.5 + 0.5, 0.0), 4.0) * godray_strength;
 
-	// Interleaved Gradient Noise (IGN) ray-start jitter eliminates step banding at 12..18 steps
-	float ign = fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
+	// The start of the ray is scattered to hide the steps. Each 2x2 block of pixels covers four different depths and
+	// shares the result at the end: as smooth as four times the steps, and without a pattern of dots.
+	vec2 quad_odd = step(0.5, fract(FRAGCOORD.xy * 0.5));
+	float ign = fract(52.9829189 * fract(dot(floor(FRAGCOORD.xy * 0.5), vec2(0.06711056, 0.00583715))));
+	ign = fract(ign + quad_odd.x * 0.5 + quad_odd.y * 0.25);
 
 	int step_cap = clamp(max_steps > 0 ? max_steps : march_steps, 8, 24);
 	float n_steps = float(step_cap);
@@ -1553,9 +1561,6 @@ void fragment() {
 
 	float final_a = clamp(opac_sum / 0.955, 0.0, 1.0);
 	float gr_alpha = clamp(godray_acc * 0.50, 0.0, 0.26);
-	if (final_a + gr_alpha < 0.004) {
-		discard;
-	}
 
 	vec3 cloud_col = opac_sum > 0.004 ? (accum_light / opac_sum) : sun_tint;
 	float avg_dist = hit_dist_sum / max(opac_sum, 0.004);
@@ -1566,8 +1571,16 @@ void fragment() {
 	vec3 out_rgb = mix(cloud_col, gr_col, clamp(gr_alpha / max(final_a + gr_alpha, 0.004), 0.0, 1.0));
 	float out_a = clamp(max(final_a, final_a + gr_alpha * (1.0 - final_a)) * opacity, 0.0, 0.985);
 
-	ALBEDO = out_rgb;
-	ALPHA = out_a;
+	// Blocks that straddle the edge of an object in front do not share, otherwise the object gets a bright fringe
+	vec4 px = vec4(out_rgb * out_a, out_a);
+	vec2 near = step(abs(vec2(DIFF_X(scene_dist), DIFF_Y(scene_dist))), vec2(4.0 + scene_dist * 0.10));
+	px += DIFF_X(px) * (0.5 - quad_odd.x) * near.x;
+	px += DIFF_Y(px) * (0.5 - quad_odd.y) * near.y;
+	if (px.a < 0.004) {
+		discard;
+	}
+	ALBEDO = px.rgb / px.a;
+	ALPHA = px.a;
 }
 """
 

@@ -277,6 +277,14 @@ float cloud_density_shadow(vec3 p, float slab_thick) {
 	return cloud_density(p, slab_thick, w_s, false, 9999.0, h_out);
 }
 
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+#define DIFF_X dFdx
+#define DIFF_Y dFdy
+#else
+#define DIFF_X dFdxFine
+#define DIFF_Y dFdyFine
+#endif
+
 void fragment() {
 	if (u_opacity <= 0.004) {
 		discard;
@@ -290,17 +298,13 @@ void fragment() {
 	float t_slab_far = u_max_ray_dist;
 	if (abs(rd.y) < 0.00005) {
 		if (ro.y < u_deck_y_min || ro.y > u_deck_y_max) {
-			discard;
+			t_slab_far = 0.0;
 		}
 	} else {
 		float ty0 = (u_deck_y_min - ro.y) / rd.y;
 		float ty1 = (u_deck_y_max - ro.y) / rd.y;
 		t_slab_near = min(ty0, ty1);
 		t_slab_far = max(ty0, ty1);
-	}
-
-	if (t_slab_far <= 2.0 || t_slab_near >= u_max_ray_dist) {
-		discard;
 	}
 
 	// Reconstruct linear scene depth from Reverse-Z hardware depth buffer (no screen-copy texture!)
@@ -317,17 +321,17 @@ void fragment() {
 
 	float t_start = max(t_slab_near, 2.0);
 	float t_end = min(t_slab_far, min(scene_dist, u_max_ray_dist));
-	if (t_end <= t_start + 1.0) {
-		discard;
-	}
 
 	float slab_thick = max(u_deck_y_max - u_deck_y_min, 16.0);
 	vec3 sdir = normalize(u_sun_dir);
 	float cos_theta = dot(rd, sdir);
 	vec2 phase = dual_hg_phase(cos_theta);
 
-	// Interleaved Gradient Noise (IGN) subtle jitter eliminates slicing without introducing visible grain
-	float ign = fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
+	// The start of the ray is scattered to hide the steps. Each 2x2 block of pixels covers four different depths and
+	// shares the result at the end: as smooth as four times the steps, and without a pattern of dots.
+	vec2 quad_odd = step(0.5, fract(FRAGCOORD.xy * 0.5));
+	float ign = fract(52.9829189 * fract(dot(floor(FRAGCOORD.xy * 0.5), vec2(0.06711056, 0.00583715))));
+	ign = fract(ign + quad_odd.x * 0.5 + quad_odd.y * 0.25);
 
 	int step_cap = clamp(max_steps, 4, 24);
 	float n_steps = float(step_cap);
@@ -453,17 +457,24 @@ void fragment() {
 	}
 
 	float final_a = clamp(opac_sum / 0.965, 0.0, 1.0);
-	if (final_a < 0.004) {
-		discard;
-	}
 
 	vec3 cloud_rgb = accum_light / max(opac_sum, 0.004);
 	float avg_dist = hit_dist_sum / max(opac_sum, 0.004);
 	float aerial = smoothstep(u_aerial_start, u_aerial_end, avg_dist);
 	cloud_rgb = mix(cloud_rgb, u_horizon_col, aerial * u_aerial_strength);
 
-	ALBEDO = cloud_rgb;
-	ALPHA = clamp(final_a * u_opacity, 0.0, 0.98);
+	final_a = clamp(final_a * u_opacity, 0.0, 0.98);
+
+	// Blocks that straddle the edge of an object in front do not share, otherwise the object gets a bright fringe
+	vec4 px = vec4(cloud_rgb * final_a, final_a);
+	vec2 near = step(abs(vec2(DIFF_X(scene_dist), DIFF_Y(scene_dist))), vec2(4.0 + scene_dist * 0.10));
+	px += DIFF_X(px) * (0.5 - quad_odd.x) * near.x;
+	px += DIFF_Y(px) * (0.5 - quad_odd.y) * near.y;
+	if (px.a < 0.004) {
+		discard;
+	}
+	ALBEDO = px.rgb / px.a;
+	ALPHA = px.a;
 }
 """
 
