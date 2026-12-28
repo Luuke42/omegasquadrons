@@ -188,12 +188,13 @@ void fragment() {
 	} else if (metal_strength > 0.01) {
 		soot_mask = smoothstep(0.74, 0.86, r_in) * (1.0 - smoothstep(0.05, 0.24, lum));
 		float bare_alloy = clamp(
-			smoothstep(0.32, 0.58, m_in) +
-			(1.0 - smoothstep(0.04, 0.15, sat)) * smoothstep(0.16, 0.56, lum) * (1.0 - smoothstep(0.68, 0.86, lum)) * 0.52,
+			smoothstep(0.50, 0.80, m_in) +
+			(1.0 - smoothstep(0.04, 0.14, sat)) * smoothstep(0.20, 0.48, lum) * (1.0 - smoothstep(0.58, 0.76, lum)) * 0.18,
 			0.0,
 			1.0
 		) * (1.0 - soot_mask);
 
+		// Royal Naboo mirror chrome + Royal Naboo Yellow lacquer split (N-1 / Naboo Cruiser)
 		chrome_mask = is_chrome_craft * (1.0 - smoothstep(0.08, 0.19, sat)) * smoothstep(0.025, 0.085, lum);
 		float naboo_yellow = is_chrome_craft * smoothstep(0.18, 0.36, sat) * smoothstep(0.020, 0.065, lum) * step(col.b * 1.25, col.r);
 		if (naboo_yellow > 0.01) {
@@ -201,41 +202,43 @@ void fragment() {
 			col = mix(col, lifted_gold, naboo_yellow * 0.90);
 		}
 
-		float alloy_painted_m = mix(0.66, 0.34, smoothstep(0.18, 0.56, sat));
-		float alloy_target_m = mix(alloy_painted_m, 0.88, bare_alloy);
+		// Physically grounded ILM studio-model PBR: painted hull enamel is dielectric satin-matte,
+		// while bare machined steel/titanium trim stays genuinely metallic without wet tin-foil blowout.
+		float alloy_painted_m = mix(0.24, 0.10, smoothstep(0.14, 0.48, sat));
+		float alloy_target_m = mix(alloy_painted_m, 0.78, bare_alloy);
 
-		float dark_steel = (1.0 - smoothstep(0.05, 0.16, sat)) * smoothstep(0.10, 0.18, lum) * (1.0 - smoothstep(0.32, 0.46, lum)) * (1.0 - soot_mask);
-		float weathered_paint_m = mix(0.28, 0.18, smoothstep(0.14, 0.50, sat));
-		float weathered_target_m = mix(weathered_paint_m, 0.64, dark_steel);
+		float dark_steel = (1.0 - smoothstep(0.05, 0.15, sat)) * smoothstep(0.09, 0.18, lum) * (1.0 - smoothstep(0.30, 0.44, lum)) * (1.0 - soot_mask);
+		float weathered_paint_m = mix(0.16, 0.07, smoothstep(0.12, 0.46, sat));
+		float weathered_target_m = mix(weathered_paint_m, 0.58, max(dark_steel * 0.72, bare_alloy));
 
 		float target_m = mix(alloy_target_m, weathered_target_m, rough_profile);
-		target_m = mix(target_m, 0.26, naboo_yellow);
-		target_m = mix(target_m, 0.18, soot_mask);
-		target_m = mix(target_m, 0.95, chrome_mask);
+		target_m = mix(target_m, 0.16, naboo_yellow);
+		target_m = mix(target_m, 0.08, soot_mask);
+		target_m = mix(target_m, 0.96, chrome_mask);
 		dark_anodized = (1.0 - smoothstep(0.03, 0.13, lum)) * (1.0 - is_chrome_craft);
-		target_m = mix(target_m, mix(0.56, 0.44, rough_profile), dark_anodized * (1.0 - soot_mask));
-		m_out = mix(m_in, clamp(target_m, 0.14, 0.96), metal_strength);
+		target_m = mix(target_m, mix(0.42, 0.28, rough_profile), dark_anodized * (1.0 - soot_mask));
+		m_out = mix(m_in, clamp(target_m, 0.06, 0.96), metal_strength);
 
-		float alloy_r = mix(clamp(0.30 + (r_in - 0.69) * 1.95, 0.20, 0.70), 0.21, bare_alloy * 0.75);
-		float weathered_r = mix(clamp(0.54 + (r_in - 0.69) * 1.65, 0.44, 0.72), 0.35, dark_steel * 0.82);
+		float alloy_r = mix(clamp(0.44 + (r_in - 0.60) * 1.15, 0.34, 0.74), 0.28, bare_alloy * 0.72);
+		float weathered_r = mix(clamp(0.56 + (r_in - 0.60) * 1.10, 0.44, 0.78), 0.36, max(dark_steel * 0.72, bare_alloy * 0.58));
 		float target_r = mix(alloy_r, weathered_r, rough_profile);
-		target_r = mix(target_r, 0.18, naboo_yellow * 0.85);
-		target_r = mix(target_r, mix(0.24, 0.36, rough_profile), dark_anodized * 0.68);
-		target_r = mix(target_r, 0.78, soot_mask);
-		target_r = mix(target_r, 0.085, chrome_mask);
-		float grain_amp = mix(0.040, 0.072, rough_profile);
-		float grain_delta = ((brush.r - 0.5) * grain_amp + (brush.g - 0.5) * (grain_amp * 0.85)) * brush_fade * (1.0 - chrome_mask * 0.85);
-		r_out = mix(r_in, clamp(target_r + grain_delta, 0.075, 0.88), metal_strength);
+		target_r = mix(target_r, 0.16, naboo_yellow * 0.88);
+		target_r = mix(target_r, mix(0.38, 0.50, rough_profile), dark_anodized * 0.72);
+		target_r = mix(target_r, 0.84, soot_mask);
+		target_r = mix(target_r, 0.075, chrome_mask);
+		float grain_amp = mix(0.022, 0.042, rough_profile);
+		float grain_delta = ((brush.r - 0.5) * grain_amp + (brush.g - 0.5) * (grain_amp * 0.75)) * brush_fade * (1.0 - chrome_mask * 0.90);
+		r_out = mix(r_in, clamp(target_r + grain_delta, 0.070, 0.90), metal_strength);
 
-		col *= 1.0 + (brush.r - 0.5) * mix(0.042, 0.075, rough_profile) * brush_fade;
+		col *= 1.0 + (brush.r - 0.5) * mix(0.024, 0.044, rough_profile) * brush_fade;
 		if (chrome_mask > 0.02) {
-			float c_det = clamp(0.80 + (lum - 0.08) * 1.4, 0.72, 1.02);
-			col = mix(col, vec3(0.86, 0.90, 0.96) * c_det, chrome_mask * 0.92);
-			CLEARCOAT = 0.85 * chrome_mask;
-			CLEARCOAT_ROUGHNESS = 0.05;
+			float c_det = clamp(0.84 + (lum - 0.08) * 1.2, 0.76, 1.02);
+			col = mix(col, vec3(0.88, 0.92, 0.97) * c_det, chrome_mask * 0.94);
+			CLEARCOAT = 0.90 * chrome_mask;
+			CLEARCOAT_ROUGHNESS = 0.04;
 		} else if (naboo_yellow > 0.02) {
-			CLEARCOAT = 0.65 * naboo_yellow;
-			CLEARCOAT_ROUGHNESS = 0.10;
+			CLEARCOAT = 0.82 * naboo_yellow;
+			CLEARCOAT_ROUGHNESS = 0.09;
 		}
 	}
 
@@ -265,26 +268,26 @@ void fragment() {
 		} else {
 			vec2 nm_xy = nm.xy * 2.0 - 1.0;
 			float nm_mag = length(nm_xy);
-			float gate_gain = mix(0.88, 1.24, rough_profile);
-			float g_lo = mix(0.026, 0.018, rough_profile);
-			float g_hi = mix(0.095, 0.068, rough_profile);
-			float clean_gate = smoothstep(g_lo, g_hi, nm_mag) * mix(gate_gain, 0.25, chrome_mask);
+			float gate_gain = mix(0.72, 1.02, rough_profile);
+			float g_lo = mix(0.036, 0.026, rough_profile);
+			float g_hi = mix(0.115, 0.088, rough_profile);
+			float clean_gate = smoothstep(g_lo, g_hi, nm_mag) * mix(gate_gain, 0.22, chrome_mask);
 			NORMAL_MAP = nm;
-			NORMAL_MAP_DEPTH = normal_scale * clean_gate;
+			NORMAL_MAP_DEPTH = clamp(normal_scale * clean_gate, 0.0, 1.15);
 		}
 	}
 
 	// Grazing Schlick Fresnel aerospace metallic rim + subtle dark-hull legibility (keeps BF2 shadow contrast crisp)
 	float ndv = clamp(abs(dot(NORMAL, VIEW)), 0.0, 1.0);
 	float smooth_m = clamp(1.0 - r_out, 0.0, 1.0);
-	float fres_m = pow(1.0 - ndv, 4.2) * (0.24 + 0.76 * smooth_m);
-	vec3 rim_tint = mix(vec3(0.74, 0.84, 0.96), max(col, vec3(0.24, 0.27, 0.32)), 0.45);
-	float rim_w = mix(mix(0.085, 0.028, rough_profile), 0.105, is_jedi_pbr);
-	rim_w = mix(rim_w, 0.12, chrome_mask);
+	float fres_m = pow(1.0 - ndv, 4.4) * (0.20 + 0.80 * smooth_m);
+	vec3 rim_tint = mix(vec3(0.72, 0.82, 0.94), max(col, vec3(0.22, 0.25, 0.30)), 0.45);
+	float rim_w = mix(mix(0.048, 0.022, rough_profile), 0.075, is_jedi_pbr);
+	rim_w = mix(rim_w, 0.10, chrome_mask);
 	float calm_dark = (1.0 - soot_mask * 0.85) * (1.0 - scorch_mask * 0.85);
 	float hemi_up = 0.35 + 0.65 * smoothstep(-0.45, 0.75, v_world_norm.y);
-	vec3 metal_midtone_lift = max(col, vec3(0.14, 0.16, 0.20)) * (0.016 * hemi_up * smoothstep(0.36, 0.92, m_out) * calm_dark);
-	vec3 anodized_rim_lift = vec3(0.11, 0.14, 0.18) * (dark_anodized * (0.04 + 0.18 * fres_m) * calm_dark);
+	vec3 metal_midtone_lift = max(col, vec3(0.14, 0.16, 0.20)) * (0.012 * hemi_up * smoothstep(0.42, 0.92, m_out) * calm_dark);
+	vec3 anodized_rim_lift = vec3(0.09, 0.12, 0.16) * (dark_anodized * (0.03 + 0.14 * fres_m) * calm_dark);
 
 	// Optional cockpit canopy strut shadow & console bounce lighting
 	// Desktop uses real-time 3D SpotLight3D canopy shadow maps; shader reinforces subtle specular/console bounce without washing out shadow troughs!
