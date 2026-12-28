@@ -31,13 +31,14 @@ const REAR_TURRET_SHIPS: Array[String] = [
 	"lambda", "sentinel_shuttle", "nu_shuttle", "cis_shuttle", "t6_shuttle",
 	"tie_reaper", "falcon", "ghost", "yt2400", "vt49",
 	"ebon_hawk", "moldycrow", "ravenclaw", "punishing_one", "mist_hunter",
-	"vong_gunship", "fo_tie_sf"
+	"vong_gunship", "fo_tie_sf", "twilight"
 ]
 
 const DORSAL_TURRET_SHIPS: Array[String] = [
 	"ywing", "btlb_ywing", "falcon", "ghost", "yt2400",
 	"vt49", "ebon_hawk", "laat", "uwing", "moldycrow",
-	"ravenclaw", "punishing_one", "mist_hunter", "vong_gunship", "fo_tie_sf"
+	"ravenclaw", "punishing_one", "mist_hunter", "vong_gunship", "fo_tie_sf",
+	"twilight"
 ]
 
 const CLOAK_SHIMMER_SHADER := """
@@ -3399,7 +3400,10 @@ func _update_auto_turrets() -> void:
 		return
 	if bool(_vfx.get("player_neutral")):
 		return
-	var od_on: bool = _turret_overdrive_t > 0.0
+	# v0.27.4: Rear / dorsal / ventral gunners ONLY fire when actively engaged by the player!
+	if _turret_overdrive_t <= 0.0:
+		return
+	var od_on: bool = true
 	var is_dorsal: bool = ship_id in DORSAL_TURRET_SHIPS
 	var max_range: float = 720.0 if od_on else (460.0 if is_dorsal else 480.0)
 	var fwd: Vector3 = -global_transform.basis.z
@@ -3545,7 +3549,7 @@ func get_ability_hud_specs() -> Array[Dictionary]:
 		elif ab == "force_reflex":
 			out.append({"label": "FORCE", "max_cd": 14.0, "active": _force_reflex_t > 0.0, "accent": Color(0.56, 0.92, 1.0), "icon_kind": "force_reflex"})
 		elif ab == "turret_overdrive":
-			out.append({"label": "TURRET OD", "max_cd": 13.0, "active": _turret_overdrive_t > 0.0, "accent": Color(1.0, 0.66, 0.24), "icon_kind": "turret_overdrive"})
+			out.append({"label": "TURRET", "max_cd": 13.0, "active": _turret_overdrive_t > 0.0, "accent": Color(1.0, 0.66, 0.24), "icon_kind": "turret_overdrive"})
 		elif ab == "shield_overcharge":
 			out.append({"label": "SHIELD+", "max_cd": 13.5, "active": _shield_overcharge_t > 0.0, "accent": Color(0.28, 0.76, 1.0), "icon_kind": "shield_overcharge"})
 		elif ab == "evade_jammer":
@@ -3555,9 +3559,18 @@ func get_ability_hud_specs() -> Array[Dictionary]:
 	return out
 
 func trigger_ability(slot: int) -> void:
-	if slot < 0 or slot >= ability_slots.size() or ability_cd[slot] > 0.0:
+	if slot < 0 or slot >= ability_slots.size():
 		return
 	var ab: String = ability_slots[slot]
+	# Allow immediate manual stand-down if turret gunners are currently active
+	if ab == "turret_overdrive" and _turret_overdrive_t > 0.0:
+		_turret_overdrive_t = 0.0
+		_rear_turret_cd = 0.0
+		FlightAudio.play_sfx("sfoils", -10.5)
+		hud_notice.emit("TURRET STAND DOWN", Color(0.76, 0.88, 1.0), 1.4)
+		return
+	if ability_cd[slot] > 0.0:
+		return
 	if _is_lockable_missile_ability(ab):
 		# SWBF2 two-press missile flow: Press 1 arms seeker without cooldown; Press 2 fires (homing if locked >= 0.92, else dumbfire).
 		if not missile_seeking or missile_seek_slot != slot:
@@ -3675,6 +3688,9 @@ func trigger_ability(slot: int) -> void:
 		ability_cd[slot] = 13.0
 		if _vfx != null:
 			_vfx.fire_composite_beam(self, 2.2, faction, true)
+			if ship_id == "laat":
+				_turret_overdrive_t = 6.5
+				_rear_turret_cd = 0.0
 			add_camera_shake(0.38)
 			FlightAudio.play_sfx("plasma_beam", -6.5)
 			hud_notice.emit("COMPOSITE BEAM ENGAGED", Color(0.30, 1.0, 0.46), 2.0)
@@ -3716,11 +3732,11 @@ func trigger_ability(slot: int) -> void:
 		hud_notice.emit("FORCE REFLEX ACTIVE", Color(0.58, 0.94, 1.0), 1.8)
 	elif ab == "turret_overdrive":
 		ability_cd[slot] = 13.0
-		_turret_overdrive_t = 6.5
+		_turret_overdrive_t = 8.5
 		_rear_turret_cd = 0.0
 		add_camera_shake(0.16)
 		FlightAudio.play_sfx("sfoils", -7.5)
-		hud_notice.emit("AUTO-TURRET OVERDRIVE", Color(1.0, 0.72, 0.28), 2.0)
+		hud_notice.emit("TURRET GUNNERS ENGAGED", Color(1.0, 0.74, 0.28), 1.8)
 	elif ab == "shield_overcharge":
 		ability_cd[slot] = 13.5
 		var cap_base: float = maxf(max_shield, 60.0)
