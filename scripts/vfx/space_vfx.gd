@@ -2858,13 +2858,11 @@ func spawn_seismic_charge(origin: Vector3, drop_vel: Vector3, faction: String, i
 
 	var core_mi := MeshInstance3D.new()
 	var sm := SphereMesh.new(); sm.radius = 1.0; sm.height = 2.0; sm.radial_segments = 14; sm.rings = 10
-	var cmat := StandardMaterial3D.new()
-	cmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	cmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	cmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	cmat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-	cmat.albedo_color = Color(0.36, 0.94, 1.0, 0.85)
-	cmat.emission_enabled = true; cmat.emission = Color(0.28, 0.88, 1.0); cmat.emission_energy_multiplier = 6.2
+	# Glows from the middle and fades towards the rim. In one flat colour the ball looked like a paper disc.
+	var cmat := ShaderMaterial.new()
+	cmat.shader = _comp_beam_shader
+	cmat.set_shader_parameter("beam_col", Color(0.28, 0.88, 1.0))
+	cmat.set_shader_parameter("core_col", Color(0.88, 0.99, 1.0))
 	core_mi.mesh = sm; core_mi.material_override = cmat; core_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	core_mi.visible = false
 	root.add_child(core_mi)
@@ -3664,7 +3662,7 @@ func _process(delta: float) -> void:
 				var core_p: MeshInstance3D = sc["core"]
 				core_p.visible = true
 				core_p.scale = Vector3.ONE * lerpf(9.5, 1.8, pinch_u)
-				(sc["core_mat"] as StandardMaterial3D).albedo_color.a = lerpf(0.28, 0.95, pinch_u)
+				(sc["core_mat"] as ShaderMaterial).set_shader_parameter("intensity", lerpf(1.7, 5.9, pinch_u))
 				(sc["flash"] as OmniLight3D).light_energy = lerpf(3.0, 12.0, pinch_u)
 			if st_c >= 0.85:
 				_detonate_seismic(sc)
@@ -3677,7 +3675,7 @@ func _process(delta: float) -> void:
 			(sc["ring_mat"] as ShaderMaterial).set_shader_parameter("progress", u)
 			var core_n: MeshInstance3D = sc["core"]
 			core_n.scale = Vector3.ONE * lerpf(18.0, 2.0, u)
-			(sc["core_mat"] as StandardMaterial3D).albedo_color.a = (1.0 - u) * 0.88
+			(sc["core_mat"] as ShaderMaterial).set_shader_parameter("intensity", (1.0 - u) * 5.5)
 			(sc["flash"] as OmniLight3D).light_energy = 22.0 * pow(1.0 - u, 1.75)
 			if u >= 1.0:
 				root_s.queue_free()
