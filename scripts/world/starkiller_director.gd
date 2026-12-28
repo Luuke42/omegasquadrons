@@ -262,6 +262,15 @@ func setup(
 			walkers.append(wk)
 	result["walkers"] = walkers
 
+	# The low sun throws long shadows, without them the buildings float on the snow (desktop only).
+	# The flat rim of the collector pit would gain nothing.
+	if not is_mobile:
+		var buildings: Array = [rally_root, osc_node, hangar_node]
+		for more in [trench_walls, trench_bridges, turrets, silos, spires, walkers]:
+			buildings.append_array(more)
+		for b in buildings:
+			_cast_shadows_recursive(b as Node)
+
 	# j. Ilum Volcanic Basalt Alpine Crag MultiMesh Scatter (110 desktop / 42 mobile)
 	var crag_res: Dictionary = _build_alpine_crag_scatter(
 		target_root,
@@ -370,6 +379,15 @@ static func _spawn_exact(path: String, exact_glb_cb: Callable) -> Node3D:
 		inst.scale = Vector3.ONE
 		_apply_mesh_defaults_recursive(inst)
 	return inst
+
+
+static func _cast_shadows_recursive(node: Node) -> void:
+	if node == null:
+		return
+	if node is GeometryInstance3D:
+		(node as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	for ch in node.get_children():
+		_cast_shadows_recursive(ch)
 
 
 static func _apply_mesh_defaults_recursive(node: Node) -> void:

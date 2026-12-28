@@ -8708,8 +8708,9 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 					var vs94: PackedVector3Array = arr94[Mesh.ARRAY_VERTEX] as PackedVector3Array
 					total_idx94 += vs94.size()
 			var tris94: int = int(total_idx94 / 3)
-			if tris94 < 250000:
-				push_error("SELFTEST: v0273 AT-ACT v6 triangle count %d below multi-agent AAA floor 250000" % tris94)
+			# Three of them walk on Scarif: finer detail belongs into the normal map, not into the mesh
+			if tris94 < 40000 or tris94 > 400000:
+				push_error("SELFTEST: v0273 AT-ACT v6 has %d triangles, allowed are 40000 to 400000" % tris94)
 				ok = false
 		a94.free()
 
