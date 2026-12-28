@@ -89,8 +89,9 @@ void fragment() {
 	float f1 = fbm_aa(wp * 1.9 + warp * 1.15 + flow, px_wp * 1.9, 5);
 	float f2 = fbm_aa(wp * 4.6 - warp * 0.72 + flow * 1.45, px_wp * 4.6, 5);
 	float f_mix = f1 * 0.64 + f2 * 0.36;
-	// Smooth rounded ridge normalized strictly to [0, 1] so incandescent magma contrast stays vivid!
-	float s = f_mix * 2.0 - 1.0;
+	// The noise only strays about 0.1 around its mean. Stretched by 10, a quarter to a third of the surface is molten and
+	// the rest dark crust; without the stretch nearly everything glowed and the river burned out to flat yellow.
+	float s = (f_mix - 0.5) * 10.0;
 	float ridge_soft = mix(0.012, 0.065, max(dist_aa, graze_aa * 0.65));
 	float r_peak = 1.0 - sqrt(ridge_soft);
 	float r_trough = 1.0 - sqrt(1.0 + ridge_soft);
@@ -112,8 +113,12 @@ void fragment() {
 	lava_col = mix(lava_col, magma_hot, white_vein);
 	float e_mul = crust_crack * 0.34 + molten * 1.16 + white_vein * 1.05;
 
+#ifdef ENGINE_HAZE
+	float aerial = 0.0;
+#else
 	// Match Mustafar caldera volcanic aerial haze at far distance
 	float aerial = pow(smoothstep(950.0, 6200.0, cam_d), 1.45) * 0.44;
+#endif
 	vec3 haze_tint = vec3(0.42, 0.14, 0.045) * 0.38;
 	vec3 base_alb = mix(crust, vec3(0.14, 0.026, 0.008), molten * 0.65);
 
@@ -121,7 +126,9 @@ void fragment() {
 	ROUGHNESS = clamp(mix(0.92, 0.52, molten) + dist_aa * 0.22 + graze_aa * 0.20 + aerial * 0.12, 0.48, 0.97);
 	METALLIC = 0.04 * (1.0 - dist_aa * 0.6);
 	SPECULAR = mix(0.26, 0.10, max(dist_aa, graze_aa));
-	EMISSION = lava_col * e_mul * (1.0 - aerial * 0.55);
+	// Where the pattern is finer than a pixel only its mean glow is left
+	float seen = 1.0 - smoothstep(0.03, 0.20, px_wp);
+	EMISSION = mix(vec3(0.54, 0.285, 0.053), lava_col * e_mul, seen) * (1.0 - aerial * 0.55);
 }
 """
 
@@ -2484,7 +2491,7 @@ func _build_mustafar(surface_root: Node3D, vfx: SpaceVFX, perch_ctrl: VulturePer
 
 	# 2. Glowing braided molten magma river plane pooling cleanly inside the carved 20km volcanic canyons
 	var lava_sh := Shader.new()
-	lava_sh.code = MUSTAFAR_LAVA_SHADER
+	lava_sh.code = CinemaFX.with_engine_haze(MUSTAFAR_LAVA_SHADER)
 	var lmat := ShaderMaterial.new()
 	lmat.shader = lava_sh
 	var magma_sea := MeshInstance3D.new()
