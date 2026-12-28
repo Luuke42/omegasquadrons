@@ -440,50 +440,89 @@ const STINGER_MAP: Dictionary = {}
 
 const ENGINE_MAP: Dictionary = {
 	"xwing": "res://assets/fotg/sfx/eng_xwing.mp3",
-	"ywing": "res://assets/fotg/sfx/eng_xwing.mp3",
+	"xwing_t70": "res://assets/fotg/sfx_v2/eng_ewing_ex.wav",
+	"poe_xwing": "res://assets/fotg/sfx_v2/eng_ewing_ex.wav",
+	"ywing": "res://assets/fotg/sfx_v2/eng_ywing_ex.wav",
+	"btlb_ywing": "res://assets/fotg/sfx_v2/eng_ywing_ex.wav",
+	"ywing_bta": "res://assets/fotg/sfx_v2/eng_ywing_ex.wav",
 	"awing": "res://assets/fotg/sfx/engine_awing.wav",
-	"bwing": "res://assets/fotg/sfx/eng_xwing.mp3",
-	"uwing": "res://assets/fotg/sfx/engine_largeship.wav",
+	"bwing": "res://assets/fotg/sfx_v2/eng_bwing_ex.wav",
+	"uwing": "res://assets/fotg/sfx_v2/eng_transport_ex.wav",
 	"falcon": "res://assets/fotg/sfx/eng_falcon.mp3",
-	"arc170": "res://assets/fotg/sfx/eng_xwing.mp3",
+	"firespray": "res://assets/fotg/sfx_v2/eng_firespray_ex.wav",
+	"slave1": "res://assets/fotg/sfx_v2/eng_firespray_ex.wav",
+	"arc170": "res://assets/fotg/sfx_v2/eng_z95_ex.wav",
+	"z95": "res://assets/fotg/sfx_v2/eng_z95_ex.wav",
 	"n1": "res://assets/fotg/sfx/eng_n1.mp3",
-	"laat": "res://assets/fotg/sfx/engine_largeship.wav",
+	"laat": "res://assets/fotg/sfx_v2/eng_transport_ex.wav",
 	"snowspeeder": "res://assets/fotg/sfx/engine04_snowspeeder.wav",
-	"cloud_car": "res://assets/fotg/sfx/eng_lambda.mp3",
+	"cloud_car": "res://assets/fotg/sfx_v2/eng_lambda_ex.wav",
 	"eta2_anakin": "res://assets/fotg/sfx/eng_n1.mp3",
 	"eta2_obiwan": "res://assets/fotg/sfx/eng_n1.mp3",
-	"v19": "res://assets/fotg/sfx/eng_xwing.mp3",
+	"v19": "res://assets/fotg/sfx_v2/eng_z95_ex.wav",
 	"vwing": "res://assets/fotg/sfx/eng_tie_steady.wav",
 	"vwing_airspeeder": "res://assets/fotg/sfx/engine04_snowspeeder.wav",
 	"tie_fighter": "res://assets/fotg/sfx/eng_tie_steady.wav",
-	"tie_interceptor": "res://assets/fotg/sfx/eng_tie_steady.wav",
-	"tie_bomber": "res://assets/fotg/sfx/eng_tie_steady.wav",
-	"tie_defender": "res://assets/fotg/sfx/eng_tie_steady.wav",
+	"tie_interceptor": "res://assets/fotg/sfx_v2/eng_tie_interceptor_ex.wav",
+	"tie_bomber": "res://assets/fotg/sfx_v2/eng_tie_bomber_ex.wav",
+	"tie_defender": "res://assets/fotg/sfx_v2/eng_tie_interceptor_ex.wav",
 	"tie_droid": "res://assets/fotg/sfx/eng_tie_steady.wav",
 	"vulture": "res://assets/fotg/sfx/eng_vulture.mp3",
-	"tridroid": "res://assets/fotg/sfx/eng_vulture.mp3",
+	"tridroid": "res://assets/fotg/sfx_v2/eng_droid_ex.wav",
+	"hyena": "res://assets/fotg/sfx_v2/eng_droid_ex.wav",
 	"rz2_awing": "res://assets/fotg/sfx/engine_awing.wav",
-	"razor_crest": "res://assets/fotg/sfx/engine_largeship.wav",
+	"razor_crest": "res://assets/fotg/sfx_v2/eng_transport_ex.wav",
+	"ghost": "res://assets/fotg/sfx_v2/eng_transport_ex.wav",
 	"fang_fighter": "res://assets/fotg/sfx/engine_awing.wav",
-	"twilight": "res://assets/fotg/sfx/engine_largeship.wav",
+	"gauntlet": "res://assets/fotg/sfx_v2/eng_lambda_ex.wav",
+	"twilight": "res://assets/fotg/sfx_v2/eng_transport_ex.wav",
 }
 
 const SFX_MAP: Dictionary = {
 	"afterburner": ["res://assets/fotg/sfx/afterburner.mp3"],
 	"torpedo": ["res://assets/fotg/sfx/torpedo.mp3", "res://assets/og/audio/weapon03_protontorpedo.wav"],
-	"ion_cannon": ["res://assets/fotg/sfx/weapon_ioncannon.wav"],
-	"countermeasure": ["res://assets/fotg/sfx/weapon_counter_measure.wav"],
-	"plasma_beam": ["res://assets/fotg/sfx/weapon_plasma.wav"],
+	"concussion_missile": ["res://assets/fotg/sfx_v2/wep_concussion.ogg", "res://assets/fotg/sfx/torpedo.mp3"],
+	"proton_bomb": ["res://assets/fotg/sfx_v2/wep_bomb_drop.ogg"],
+	"ion_torpedo": ["res://assets/fotg/sfx_v2/wep_ion_torp.ogg"],
+	"heavy_rocket": ["res://assets/fotg/sfx_v2/wep_hvy_rocket.ogg", "res://assets/fotg/sfx_v2/wep_concussion.ogg"],
+	"ion_cannon": ["res://assets/fotg/sfx_v2/wep_sw4_ion.ogg", "res://assets/fotg/sfx/weapon_ioncannon.wav"],
+	"countermeasure": ["res://assets/fotg/sfx_v2/wep_flare.ogg", "res://assets/fotg/sfx/weapon_counter_measure.wav"],
+	"plasma_beam": ["res://assets/fotg/sfx_v2/wep_beam_pre.ogg", "res://assets/fotg/sfx/weapon_plasma.wav", "res://assets/fotg/sfx_v2/wep_beam_end.ogg"],
+	"buzz_droid": [
+		"res://assets/fotg/sfx_v2/buzz_droid_1.ogg",
+		"res://assets/fotg/sfx_v2/buzz_droid_2.ogg",
+		"res://assets/fotg/sfx_v2/buzz_droid_3.ogg",
+		"res://assets/fotg/sfx_v2/buzz_droid_4.ogg",
+		"res://assets/fotg/sfx_v2/buzz_droid_5.ogg",
+	],
 	"lock": ["res://assets/fotg/sfx/target_lock.mp3"],
 	"repair": ["res://assets/fotg/sfx/r2d2.wav", "res://assets/fotg/sfx/r5.wav"],
+	"r2_upset": ["res://assets/fotg/sfx_v2/r2_upset_1.ogg", "res://assets/fotg/sfx_v2/r2_upset_2.ogg"],
+	"r2_hyperspace": ["res://assets/fotg/sfx_v2/r2_hyp_engage.ogg"],
 	"sfoils": ["res://assets/fotg/sfx/sfoils.mp3", "res://assets/fotg/sfx/wings_open.wav"],
 	"sfoils_close": ["res://assets/fotg/sfx/wings_close.wav", "res://assets/fotg/sfx/sfoils.mp3"],
+	"sfoils_bwing": ["res://assets/fotg/sfx_v2/sfoils_bwing.ogg"],
+	"sfoils_uwing": ["res://assets/fotg/sfx_v2/sfoils_uwing.ogg"],
+	"sfoils_lambda": ["res://assets/fotg/sfx_v2/sfoils_lambda.ogg"],
+	"shieldgate_open": ["res://assets/fotg/sfx_v2/shieldgate_open.ogg"],
+	"shieldgate_close": ["res://assets/fotg/sfx_v2/shieldgate_close.ogg"],
 	"shield_hit": ["res://assets/fotg/sfx/shield_hit.mp3"],
 	"hull_hit": ["res://assets/fotg/sfx/impact02_unshieldedhit.wav"],
-	"crash_impact": ["res://assets/fotg/sfx/impact03_crash.wav"],
+	"crash_impact": ["res://assets/fotg/sfx/impact03_crash.wav", "res://assets/fotg/sfx_v2/og_clank.ogg"],
+	"capital_collide": ["res://assets/fotg/sfx_v2/collide_ships_hvy.ogg", "res://assets/fotg/sfx_v2/exp_ship_break_1.ogg"],
+	"exp_subsys": ["res://assets/fotg/sfx_v2/exp_ship_subsys_1.ogg", "res://assets/fotg/sfx_v2/exp_ship_subsys_2.ogg"],
 	"exp_medium": ["res://assets/fotg/sfx/exp_medium.mp3", "res://assets/fotg/sfx/mid_explosion_02.wav", "res://assets/fotg/sfx/mid_explosion_03.wav"],
 	"exp_fighter": ["res://assets/fotg/sfx/exp_fighter1.mp3", "res://assets/fotg/sfx/exp_fighter2.mp3", "res://assets/fotg/sfx/mid_explosion_01.wav", "res://assets/fotg/sfx/mid_explosion_02.wav", "res://assets/fotg/sfx/mid_explosion_03.wav", "res://assets/fotg/sfx/mid_explosion_04.wav"],
-	"exp_capital": ["res://assets/fotg/sfx/exp_capital.mp3", "res://assets/fotg/sfx/exp_heavy.mp3", "res://assets/fotg/sfx/proton_explosion1.wav", "res://assets/fotg/sfx/proton_explosion2.wav", "res://assets/fotg/sfx/exp_shockwave.mp3"],
+	"exp_capital": [
+		"res://assets/fotg/sfx/exp_capital.mp3",
+		"res://assets/fotg/sfx/exp_heavy.mp3",
+		"res://assets/fotg/sfx/proton_explosion1.wav",
+		"res://assets/fotg/sfx/proton_explosion2.wav",
+		"res://assets/fotg/sfx/exp_shockwave.mp3",
+		"res://assets/fotg/sfx_v2/exp_ship_break_1.ogg",
+		"res://assets/fotg/sfx_v2/exp_ship_break_2.ogg",
+		"res://assets/fotg/sfx_v2/exp_shockwave_big.ogg",
+	],
 	"exp_underwater": ["res://assets/fotg/sfx/exp_underwater.mp3"],
 	"hyperspace": ["res://assets/fotg/sfx/hyperdrive_jump.mp3"],
 	"hyperspace_exit": ["res://assets/fotg/sfx/hyperspace_exit.mp3"],
@@ -492,39 +531,64 @@ const SFX_MAP: Dictionary = {
 	"ui_switch": ["res://assets/fotg/sfx/beep03_weaponchange.wav"],
 	"warn": ["res://assets/fotg/sfx/beep_warning.mp3", "res://assets/fotg/sfx/beep_alert.mp3"],
 	"flyby_tie": ["res://assets/fotg/sfx/tie_flyby.mp3"],
+	"flyby_tie_int": ["res://assets/fotg/sfx_v2/fb_tie_interceptor.ogg"],
+	"flyby_tie_bomber": ["res://assets/fotg/sfx_v2/fb_tie_bomber.ogg"],
 	"flyby_vulture": ["res://assets/fotg/sfx/vulture_flyby.mp3"],
+	"flyby_xwing": ["res://assets/fotg/sfx_v2/fb_xwing.ogg"],
+	"flyby_awing": ["res://assets/fotg/sfx_v2/fb_awing.ogg"],
+	"flyby_ywing": ["res://assets/fotg/sfx_v2/fb_ywing.ogg"],
+	"flyby_bwing": ["res://assets/fotg/sfx_v2/fb_bwing.ogg"],
+	"flyby_falcon": ["res://assets/fotg/sfx_v2/fb_falcon.ogg"],
+	"flyby_firespray": ["res://assets/fotg/sfx_v2/fb_firespray.ogg"],
+	"flyby_n1": ["res://assets/fotg/sfx_v2/fb_n1.ogg"],
+	"flyby_z95": ["res://assets/fotg/sfx_v2/fb_z95.ogg"],
+	"flyby_ewing": ["res://assets/fotg/sfx_v2/fb_ewing.ogg"],
+	"flyby_lambda": ["res://assets/fotg/sfx_v2/fb_lambda.ogg"],
+	"flyby_transport": ["res://assets/fotg/sfx_v2/fb_transport.ogg"],
+	"laser_whiz": ["res://assets/fotg/sfx_v2/wep_fb_laser_1.ogg"],
+	"laser_whiz_tie": ["res://assets/fotg/sfx_v2/wep_fb_tie_laser.ogg"],
+	"ion_arc": ["res://assets/fotg/sfx_v2/ion_arc_1.ogg", "res://assets/fotg/sfx_v2/ion_arc_2.ogg"],
+	"clank": ["res://assets/fotg/sfx_v2/og_clank.ogg"],
 	"turbolaser": ["res://assets/fotg/sfx/turbolaser.mp3", "res://assets/og/audio/Turbolaser.wav", "res://assets/og/audio/turbolaser_ac.wav", "res://assets/og/audio/turbolaser_af.wav"],
-	"atat": ["res://assets/fotg/sfx/atat_laser.mp3"],
+	"atat": ["res://assets/fotg/sfx_v2/wep_atat_1.ogg", "res://assets/fotg/sfx_v2/wep_atat_2.ogg", "res://assets/fotg/sfx/atat_laser.mp3"],
 	"atat_step": ["res://assets/fotg/sfx/atat_step.mp3"],
 	"atst_step": ["res://assets/fotg/sfx/atst_step.mp3"],
-	"shield_break": ["res://assets/fotg/sfx/exp_shockwave.mp3"],
-	"thunder": ["res://assets/fotg/sfx/thunder_strike.mp3"],
+	"shield_break": ["res://assets/fotg/sfx_v2/exp_shockwave_big.ogg", "res://assets/fotg/sfx/exp_shockwave.mp3"],
+	"thunder": ["res://assets/fotg/sfx_v2/thunder_fotg_1.ogg", "res://assets/fotg/sfx_v2/thunder_fotg_2.ogg", "res://assets/fotg/sfx/thunder_strike.mp3"],
 	"seismic_drop": ["res://assets/fotg/sfx/seismic_drop.mp3"],
 	"seismic_blast": ["res://assets/fotg/sfx/seismic_blast.mp3"],
 }
 
 const LASER_MAP: Dictionary = {
 	"xwing": ["res://assets/fotg/sfx/xwing_laser.mp3", "res://assets/og/audio/weapon02_xwinglaser.wav"],
-	"ywing": ["res://assets/fotg/sfx/heavy_laser.mp3", "res://assets/og/audio/weapon02_xwinglaser.wav"],
+	"ywing": ["res://assets/fotg/sfx/heavy_laser.mp3", "res://assets/fotg/sfx_v2/wep_ix9_heavy.ogg"],
+	"btlb_ywing": ["res://assets/fotg/sfx_v2/wep_kx4_rep.ogg", "res://assets/fotg/sfx/heavy_laser.mp3"],
 	"awing": ["res://assets/fotg/sfx/awing_laser.mp3"],
-	"falcon": ["res://assets/fotg/sfx/falcon_laser.mp3", "res://assets/fotg/sfx/yt1300_laser.mp3"],
-	"n1": ["res://assets/og/audio/weapon04_n1laser.wav", "res://assets/fotg/sfx/xwing_laser.mp3"],
+	"bwing": ["res://assets/fotg/sfx_v2/wep_kt6_bwing.ogg", "res://assets/fotg/sfx_v2/wep_ix9_heavy.ogg"],
+	"falcon": ["res://assets/fotg/sfx_v2/wep_ag2g_falcon.ogg", "res://assets/fotg/sfx/falcon_laser.mp3", "res://assets/fotg/sfx/yt1300_laser.mp3"],
+	"firespray": ["res://assets/fotg/sfx_v2/wep_firespray_1.ogg", "res://assets/fotg/sfx_v2/wep_firespray_2.ogg"],
+	"slave1": ["res://assets/fotg/sfx_v2/wep_firespray_1.ogg", "res://assets/fotg/sfx_v2/wep_firespray_2.ogg"],
+	"n1": ["res://assets/og/audio/weapon04_n1laser.wav", "res://assets/fotg/sfx_v2/wep_kx5_rep.ogg"],
+	"eta2_anakin": ["res://assets/fotg/sfx_v2/wep_kx5_rep.ogg", "res://assets/fotg/sfx_v2/wep_kx4_rep.ogg"],
+	"eta2_obiwan": ["res://assets/fotg/sfx_v2/wep_kx5_rep.ogg", "res://assets/fotg/sfx_v2/wep_kx4_rep.ogg"],
 	"snowspeeder": ["res://assets/og/audio/weapon05_snowspeederlaser.wav", "res://assets/fotg/sfx/blaster1.mp3"],
-	"vwing": ["res://assets/fotg/sfx/tie_laser.mp3", "res://assets/fotg/sfx/tie_laser2.mp3", "res://assets/og/audio/weapon01_tiefighterlaser.wav"],
+	"vwing": ["res://assets/fotg/sfx_v2/wep_kx5_rep.ogg", "res://assets/fotg/sfx/tie_laser.mp3"],
 	"vwing_airspeeder": ["res://assets/fotg/sfx/awing_laser.mp3", "res://assets/og/audio/weapon05_snowspeederlaser.wav"],
 	"tie_fighter": ["res://assets/fotg/sfx/tie_laser.mp3", "res://assets/fotg/sfx/tie_laser2.mp3", "res://assets/og/audio/weapon01_tiefighterlaser.wav"],
-	"tie_interceptor": ["res://assets/fotg/sfx/tie_laser2.mp3", "res://assets/fotg/sfx/tie_laser.mp3"],
-	"tie_bomber": ["res://assets/fotg/sfx/tie_laser.mp3"],
-	"tie_defender": ["res://assets/fotg/sfx/tie_laser2.mp3"],
-	"tie_droid": ["res://assets/fotg/sfx/tie_laser2.mp3", "res://assets/fotg/sfx/tie_laser.mp3"],
-	"vulture": ["res://assets/fotg/sfx/blaster2.mp3", "res://assets/fotg/sfx/blaster1.mp3"],
-	"tridroid": ["res://assets/fotg/sfx/blaster2.mp3"],
-	"arc170": ["res://assets/fotg/sfx/tie_laser.mp3", "res://assets/fotg/sfx/tie_laser2.mp3", "res://assets/og/audio/weapon01_tiefighterlaser.wav"],
-	"laat": ["res://assets/fotg/sfx/heavy_laser.mp3"],
+	"tie_interceptor": ["res://assets/fotg/sfx_v2/wep_s72_tie_int.ogg", "res://assets/fotg/sfx/tie_laser2.mp3"],
+	"tie_bomber": ["res://assets/fotg/sfx_v2/wep_s81_tie_bom.ogg", "res://assets/fotg/sfx/tie_laser.mp3"],
+	"tie_defender": ["res://assets/fotg/sfx_v2/wep_s93_tie_def.ogg", "res://assets/fotg/sfx_v2/wep_s72_tie_int.ogg"],
+	"tie_droid": ["res://assets/fotg/sfx_v2/wep_s72_tie_int.ogg", "res://assets/fotg/sfx/tie_laser2.mp3"],
+	"vulture": ["res://assets/fotg/sfx_v2/wep_ix4_cis.ogg", "res://assets/fotg/sfx/blaster2.mp3"],
+	"tridroid": ["res://assets/fotg/sfx_v2/wep_ix4_cis.ogg", "res://assets/fotg/sfx/blaster2.mp3"],
+	"hyena": ["res://assets/fotg/sfx_v2/wep_ix4_cis.ogg", "res://assets/fotg/sfx/blaster1.mp3"],
+	"arc170": ["res://assets/fotg/sfx_v2/wep_kx4_rep.ogg", "res://assets/fotg/sfx_v2/wep_kx5_rep.ogg"],
+	"z95": ["res://assets/fotg/sfx_v2/wep_kx4_rep.ogg", "res://assets/fotg/sfx/xwing_laser.mp3"],
+	"laat": ["res://assets/fotg/sfx_v2/wep_kx4_rep.ogg", "res://assets/fotg/sfx/heavy_laser.mp3"],
 	"turbolaser": ["res://assets/fotg/sfx/turbolaser.mp3", "res://assets/og/audio/Turbolaser.wav"],
-	"atat": ["res://assets/fotg/sfx/atat_laser.mp3"],
-	"shield_break": ["res://assets/fotg/sfx/exp_shockwave.mp3"],
-	"thunder": ["res://assets/fotg/sfx/thunder_strike.mp3"],
+	"atat": ["res://assets/fotg/sfx_v2/wep_atat_1.ogg", "res://assets/fotg/sfx_v2/wep_atat_2.ogg", "res://assets/fotg/sfx/atat_laser.mp3"],
+	"shield_break": ["res://assets/fotg/sfx_v2/exp_shockwave_big.ogg", "res://assets/fotg/sfx/exp_shockwave.mp3"],
+	"thunder": ["res://assets/fotg/sfx_v2/thunder_fotg_1.ogg", "res://assets/fotg/sfx_v2/thunder_fotg_2.ogg", "res://assets/fotg/sfx/thunder_strike.mp3"],
 	"seismic_drop": ["res://assets/fotg/sfx/seismic_drop.mp3"],
 	"seismic_blast": ["res://assets/fotg/sfx/seismic_blast.mp3"],
 }
@@ -737,6 +801,8 @@ func _ready() -> void:
 		_music_muted = bool(st_init.get("music_muted"))
 		if st_init.has_signal("music_muted_changed") and not st_init.is_connected("music_muted_changed", set_music_muted):
 			st_init.connect("music_muted_changed", set_music_muted)
+		if st_init.has_signal("audio_settings_changed") and not st_init.is_connected("audio_settings_changed", apply_volume_settings):
+			st_init.connect("audio_settings_changed", apply_volume_settings)
 	if _music_muted:
 		_music.volume_db = -80.0
 		_music.stream_paused = true
@@ -812,6 +878,46 @@ func _ready() -> void:
 		var warm_paths: Array = SFX_MAP.get(warm_kind, [])
 		for wp in warm_paths:
 			_load_stream(str(wp))
+	apply_volume_settings()
+
+func _vol_to_offset_db(lin: float) -> float:
+	if lin <= 0.005:
+		return -80.0
+	return clampf(linear_to_db(clampf(lin, 0.005, 1.0)), -48.0, 0.0)
+
+func _get_music_vol_offset_db() -> float:
+	var st := get_node_or_null("/root/SquadronState")
+	var v: float = float(st.get("music_volume")) if (st != null and st.get("music_volume") != null) else 1.0
+	return _vol_to_offset_db(v)
+
+func _get_sfx_vol_offset_db() -> float:
+	var st := get_node_or_null("/root/SquadronState")
+	var v: float = float(st.get("sfx_volume")) if (st != null and st.get("sfx_volume") != null) else 1.0
+	return _vol_to_offset_db(v)
+
+func _get_engine_vol_offset_db() -> float:
+	var st := get_node_or_null("/root/SquadronState")
+	var v: float = float(st.get("engine_volume")) if (st != null and st.get("engine_volume") != null) else 1.0
+	return _vol_to_offset_db(v)
+
+func apply_volume_settings() -> void:
+	var st := get_node_or_null("/root/SquadronState")
+	var master_v: float = float(st.get("master_volume")) if (st != null and st.get("master_volume") != null) else 1.0
+	var m_idx: int = AudioServer.get_bus_index("Master")
+	if m_idx >= 0:
+		AudioServer.set_bus_mute(m_idx, master_v <= 0.005)
+		AudioServer.set_bus_volume_db(m_idx, _vol_to_offset_db(master_v))
+	if _music != null and is_instance_valid(_music) and not _music_muted:
+		var mv_off: float = _get_music_vol_offset_db()
+		_music.volume_db = -80.0 if mv_off <= -75.0 else (MUSIC_BASE_DB + _cur_music_gain_db + mv_off)
+	if _ambience != null and is_instance_valid(_ambience) and _ambience.get_meta("active", false):
+		var ev_off: float = _get_engine_vol_offset_db()
+		var ag: float = get_stream_gain_db(_ambience.stream) if _ambience.stream != null else 0.0
+		_ambience.volume_db = -80.0 if ev_off <= -75.0 else clampf(-16.5 + ag + ev_off, -60.0, -4.0)
+	if _engine != null and is_instance_valid(_engine) and _engine.get_meta("active", false):
+		var ev_off2: float = _get_engine_vol_offset_db()
+		if ev_off2 <= -75.0:
+			_engine.volume_db = -80.0
 
 func _load_stream(path: String) -> AudioStream:
 	if path.is_empty():
@@ -840,10 +946,13 @@ func _pick_stream(paths: Array) -> AudioStream:
 func _play_stream(stream: AudioStream, vol_db: float, pitch: float = 1.0) -> void:
 	if stream == null or _pool.is_empty():
 		return
+	var sfx_off: float = _get_sfx_vol_offset_db()
+	if sfx_off <= -75.0:
+		return
 	var p: AudioStreamPlayer = _pool[_pool_i]
 	_pool_i = (_pool_i + 1) % _pool.size()
 	p.stream = stream
-	p.volume_db = clampf(vol_db + get_stream_gain_db(stream), -60.0, 2.0)
+	p.volume_db = clampf(vol_db + get_stream_gain_db(stream) + sfx_off, -60.0, 2.0)
 	p.pitch_scale = pitch
 	p.play()
 
@@ -990,9 +1099,12 @@ func _play_stream_3d(world_pos: Vector3, stream: AudioStream, vol_db: float, pit
 	_pool_3d_i = (_pool_3d_i + 1) % _pool_3d.size()
 	if p3d == null or not is_instance_valid(p3d) or not p3d.is_inside_tree():
 		return
+	var sfx_off3d: float = _get_sfx_vol_offset_db()
+	if sfx_off3d <= -75.0:
+		return
 	p3d.global_position = world_pos
 	p3d.stream = stream
-	p3d.volume_db = clampf(vol_db + get_stream_gain_db(stream), -60.0, 4.0)
+	p3d.volume_db = clampf(vol_db + get_stream_gain_db(stream) + sfx_off3d, -60.0, 4.0)
 	p3d.pitch_scale = clampf(pitch, 0.25, 3.0)
 	p3d.unit_size = unit_sz
 	p3d.max_distance = max_dist
@@ -1156,7 +1268,8 @@ func set_music_muted(muted: bool) -> void:
 		_music.volume_db = -80.0
 		_music.stream_paused = true
 	else:
-		_music.volume_db = MUSIC_BASE_DB + _cur_music_gain_db
+		var mv_off: float = _get_music_vol_offset_db()
+		_music.volume_db = -80.0 if mv_off <= -75.0 else (MUSIC_BASE_DB + _cur_music_gain_db + mv_off)
 		_music.stream_paused = false
 		if not _cur_track.is_empty() and _music.stream != null and not _music.playing:
 			_music.play()
@@ -1295,7 +1408,8 @@ func _play_track_internal(track: String, loop_track: bool, fade_sec: float, is_m
 	_cur_track_title = str(meta.get("title", effective_id))
 	_cur_track_composer = str(meta.get("composer", ""))
 	_cur_music_gain_db = get_stream_gain_db(s)
-	var target_music_db: float = clampf(MUSIC_BASE_DB + _cur_music_gain_db, -24.0, -3.0)
+	var mv_off_t: float = _get_music_vol_offset_db()
+	var target_music_db: float = -80.0 if mv_off_t <= -75.0 else clampf(MUSIC_BASE_DB + _cur_music_gain_db + mv_off_t, -56.0, -3.0)
 	_music_should_loop = loop_track
 	_menu_shuffle_active = is_menu_shuffle
 	track_changed.emit(_cur_track_title, _cur_track_composer, _cur_track_id)
@@ -1360,7 +1474,8 @@ func set_hangar_ambience(on: bool) -> void:
 		var s := _load_stream("res://assets/fotg/sfx/hangar.mp3")
 		if s != null and (not _ambience.playing or _ambience.stream != s):
 			_ambience.stream = s
-			_ambience.volume_db = -16.5 + get_stream_gain_db(s)
+			var ev_amb: float = _get_engine_vol_offset_db()
+			_ambience.volume_db = -80.0 if ev_amb <= -75.0 else clampf(-16.5 + get_stream_gain_db(s) + ev_amb, -60.0, -4.0)
 			_ambience.play()
 	else:
 		_ambience.stop()
@@ -1370,18 +1485,36 @@ func _resolve_engine_path(ship_id: String) -> String:
 	if not p.is_empty():
 		return p
 	var sl: String = ship_id.to_lower()
-	if "tie" in sl or "fo_tie" in sl or "clawcraft" in sl or "sith_fighter" in sl or "sith_interceptor" in sl:
+	if "firespray" in sl or "slave1" in sl:
+		return "res://assets/fotg/sfx_v2/eng_firespray_ex.wav"
+	if "ywing" in sl or "btl" in sl:
+		return "res://assets/fotg/sfx_v2/eng_ywing_ex.wav"
+	if "bwing" in sl:
+		return "res://assets/fotg/sfx_v2/eng_bwing_ex.wav"
+	if "tie_interceptor" in sl or "tie_defender" in sl or "silencer" in sl or "whisper" in sl or "clawcraft" in sl:
+		return "res://assets/fotg/sfx_v2/eng_tie_interceptor_ex.wav"
+	if "tie_bomber" in sl or "reaper" in sl or "phantom" in sl or "punisher" in sl or "scimitar" in sl:
+		return "res://assets/fotg/sfx_v2/eng_tie_bomber_ex.wav"
+	if "tie" in sl or "fo_tie" in sl or "sith_fighter" in sl or "sith_interceptor" in sl:
 		return "res://assets/fotg/sfx/eng_tie_steady.wav"
 	if "eta2" in sl or "delta7" in sl or "naboo" in sl or "aurek" in sl:
 		return "res://assets/fotg/sfx/eng_n1.mp3"
-	if "vulture" in sl or "hyena" in sl or "nantex" in sl or "belbullab" in sl or "vong" in sl:
+	if "tridroid" in sl or "hyena" in sl:
+		return "res://assets/fotg/sfx_v2/eng_droid_ex.wav"
+	if "vulture" in sl or "nantex" in sl or "belbullab" in sl or "vong" in sl:
 		return "res://assets/fotg/sfx/eng_vulture.mp3"
-	if "lambda" in sl or "shuttle" in sl or "gunboat" in sl or "skipray" in sl or "reaper" in sl:
-		return "res://assets/fotg/sfx/eng_lambda.mp3"
-	if "falcon" in sl or "firespray" in sl or "yt2400" in sl or "ebon_hawk" in sl or "moldycrow" in sl or "ravenclaw" in sl or "vt49" in sl or "punishing" in sl or "mist_hunter" in sl or "scimitar" in sl:
+	if "lambda" in sl or "shuttle" in sl or "gunboat" in sl or "skipray" in sl or "gauntlet" in sl:
+		return "res://assets/fotg/sfx_v2/eng_lambda_ex.wav"
+	if "uwing" in sl or "laat" in sl or "razor_crest" in sl or "ghost" in sl or "twilight" in sl or "transport" in sl or "vt49" in sl or "moldycrow" in sl or "ravenclaw" in sl:
+		return "res://assets/fotg/sfx_v2/eng_transport_ex.wav"
+	if "falcon" in sl or "yt2400" in sl or "ebon_hawk" in sl or "punishing" in sl or "mist_hunter" in sl:
 		return "res://assets/fotg/sfx/eng_falcon.mp3"
-	if "ewing" in sl or "xj_wing" in sl or "xwing" in sl:
-		return "res://assets/fotg/sfx/eng_xwing.mp3"
+	if "z95" in sl or "arc170" in sl or "v19" in sl:
+		return "res://assets/fotg/sfx_v2/eng_z95_ex.wav"
+	if "ewing" in sl or "xj_wing" in sl or "t70" in sl or "poe" in sl:
+		return "res://assets/fotg/sfx_v2/eng_ewing_ex.wav"
+	if "awing" in sl or "fang" in sl:
+		return "res://assets/fotg/sfx/engine_awing.wav"
 	return "res://assets/fotg/sfx/eng_xwing.mp3"
 
 func _ensure_engine_stream_loop(s: AudioStream) -> void:
@@ -1421,7 +1554,8 @@ func start_engine(ship_id: String) -> void:
 		_cur_engine_gain_db = get_stream_gain_db(s)
 		_engine.stream = s
 		_engine.pitch_scale = 0.92
-		_engine.volume_db = clampf(-17.0 + _cur_engine_gain_db, -42.0, -4.0)
+		var ev_off: float = _get_engine_vol_offset_db()
+		_engine.volume_db = -80.0 if ev_off <= -75.0 else clampf(-17.0 + _cur_engine_gain_db + ev_off, -56.0, -4.0)
 		_engine.play()
 
 func update_engine(speed_frac: float, boosting: bool) -> void:
@@ -1429,7 +1563,8 @@ func update_engine(speed_frac: float, boosting: bool) -> void:
 		return
 	var f := clampf(speed_frac, 0.0, 1.4)
 	var tgt_pitch := lerpf(0.78, 1.24, clampf(f, 0.0, 1.0)) + (0.14 if boosting else 0.0)
-	var tgt_vol := clampf(lerpf(-21.0, -13.0, clampf(f, 0.0, 1.0)) + (2.4 if boosting else 0.0) + _cur_engine_gain_db, -44.0, -4.0)
+	var ev_off: float = _get_engine_vol_offset_db()
+	var tgt_vol := -80.0 if ev_off <= -75.0 else clampf(lerpf(-21.0, -13.0, clampf(f, 0.0, 1.0)) + (2.4 if boosting else 0.0) + _cur_engine_gain_db + ev_off, -56.0, -4.0)
 	_engine.pitch_scale = lerpf(_engine.pitch_scale, tgt_pitch, 0.14)
 	_engine.volume_db = lerpf(_engine.volume_db, tgt_vol, 0.14)
 
@@ -1697,6 +1832,9 @@ func play_explosion(big: bool = false, world_pos: Variant = null, vol_offset_db:
 	if s == null:
 		return
 
+	var sfx_off: float = _get_sfx_vol_offset_db()
+	if sfx_off <= -75.0:
+		return
 	var duck_db: float = _compute_explosion_overlap_duck_db()
 	_recent_exp_times_ms.append(now_ms)
 	var base_db: float = EXP_BASE_DB_CAPITAL if big else EXP_BASE_DB_FIGHTER
@@ -1722,7 +1860,7 @@ func play_explosion(big: bool = false, world_pos: Variant = null, vol_offset_db:
 			if chosen != null and is_instance_valid(chosen) and chosen.is_inside_tree():
 				chosen.global_position = world_pos as Vector3
 				chosen.stream = s
-				chosen.volume_db = clampf(final_db + stream_trim_db, -42.0, -3.5)
+				chosen.volume_db = clampf(final_db + stream_trim_db + sfx_off, -60.0, -3.5)
 				chosen.pitch_scale = pitch
 				chosen.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
 				chosen.unit_size = EXP_UNIT_SIZE_CAPITAL if big else EXP_UNIT_SIZE_FIGHTER
@@ -1751,14 +1889,30 @@ func _resolve_laser_paths(ship_or_color) -> Array:
 		if LASER_MAP.has(sid):
 			return LASER_MAP[sid]
 		var sl: String = sid.to_lower()
-		if "tie" in sl or "fo_tie" in sl or "clawcraft" in sl or "lambda" in sl or "sentinel" in sl or "gunboat" in sl or "skipray" in sl:
+		if "firespray" in sl or "slave1" in sl:
+			return LASER_MAP["firespray"]
+		if "bwing" in sl:
+			return LASER_MAP["bwing"]
+		if "ywing" in sl or "btl" in sl:
+			return LASER_MAP["ywing"]
+		if "tie_interceptor" in sl or "silencer" in sl or "whisper" in sl or "clawcraft" in sl:
+			return LASER_MAP["tie_interceptor"]
+		if "tie_bomber" in sl or "reaper" in sl or "punisher" in sl:
+			return LASER_MAP["tie_bomber"]
+		if "tie_defender" in sl or "fo_tie" in sl:
+			return LASER_MAP["tie_defender"]
+		if "tie" in sl or "lambda" in sl or "sentinel" in sl or "gunboat" in sl or "skipray" in sl:
 			return LASER_MAP["tie_fighter"]
-		if "vulture" in sl or "hyena" in sl or "nantex" in sl or "belbullab" in sl or "cis_" in sl or "sith_" in sl or "vong" in sl:
+		if "vulture" in sl or "hyena" in sl or "tridroid" in sl or "nantex" in sl or "belbullab" in sl or "cis_" in sl or "sith_" in sl or "vong" in sl:
 			return LASER_MAP["vulture"]
 		if "falcon" in sl or "yt2400" in sl or "ebon_hawk" in sl or "moldycrow" in sl or "ravenclaw" in sl or "punishing" in sl or "mist_hunter" in sl:
 			return LASER_MAP["falcon"]
-		if "naboo" in sl or "eta2" in sl or "delta7" in sl or "aurek" in sl:
+		if "eta2" in sl or "delta7" in sl or "arc170" in sl or "z95" in sl or "v19" in sl or "aurek" in sl:
+			return LASER_MAP["arc170"]
+		if "naboo" in sl:
 			return LASER_MAP["n1"]
+		if "awing" in sl or "fang" in sl:
+			return LASER_MAP["awing"]
 		return LASER_MAP["xwing"]
 	if ship_or_color is Color:
 		var c: Color = ship_or_color
@@ -1785,17 +1939,39 @@ func play_flyby_3d(world_pos: Vector3, ship_id: String, vol_db: float = -2.0, pi
 	if _audio_3d_root == null or not is_instance_valid(_audio_3d_root) or not _audio_3d_root.is_inside_tree():
 		return
 	var sl: String = ship_id.to_lower()
-	var kind: String = "afterburner"
-	var use_pitch: float = pitch * 1.15
-	if "tie" in sl or "fo_tie" in sl or "imperial" in sl or "sith" in sl or "lambda" in sl or "sentinel" in sl or "gunboat" in sl or "skipray" in sl or "clawcraft" in sl or "reaper" in sl or "scimitar" in sl or sl == "vwing":
+	var kind: String = "flyby_xwing"
+	var use_pitch: float = pitch
+	if "firespray" in sl or "slave1" in sl:
+		kind = "flyby_firespray"
+	elif "falcon" in sl or "yt2400" in sl or "ebon_hawk" in sl:
+		kind = "flyby_falcon"
+	elif "tie_interceptor" in sl or "tie_defender" in sl or "silencer" in sl or "whisper" in sl or "clawcraft" in sl:
+		kind = "flyby_tie_int"
+	elif "tie_bomber" in sl or "reaper" in sl or "phantom" in sl or "scimitar" in sl:
+		kind = "flyby_tie_bomber"
+	elif "tie" in sl or "fo_tie" in sl or "imperial" in sl or "sith" in sl or "gunboat" in sl or "skipray" in sl or sl == "vwing":
 		kind = "flyby_tie"
-		use_pitch = pitch
+	elif "lambda" in sl or "sentinel" in sl or "shuttle" in sl or "gauntlet" in sl:
+		kind = "flyby_lambda"
+	elif "uwing" in sl or "laat" in sl or "razor_crest" in sl or "ghost" in sl or "twilight" in sl or "transport" in sl:
+		kind = "flyby_transport"
 	elif "vulture" in sl or "hyena" in sl or "nantex" in sl or "belbullab" in sl or "cis" in sl or "vong" in sl or "tridroid" in sl:
 		kind = "flyby_vulture"
-		use_pitch = pitch
+	elif "awing" in sl or "fang" in sl:
+		kind = "flyby_awing"
+	elif "ywing" in sl or "btl" in sl:
+		kind = "flyby_ywing"
+	elif "bwing" in sl:
+		kind = "flyby_bwing"
+	elif "n1" in sl or "naboo" in sl or "eta2" in sl or "delta7" in sl or "aurek" in sl:
+		kind = "flyby_n1"
+	elif "z95" in sl or "arc170" in sl or "v19" in sl:
+		kind = "flyby_z95"
+	elif "ewing" in sl or "t70" in sl or "poe" in sl or "xj_wing" in sl:
+		kind = "flyby_ewing"
 	var paths: Array = SFX_MAP.get(kind, [])
 	var s: AudioStream = _pick_stream(paths)
-	if s == null and kind != "afterburner":
+	if s == null:
 		s = _pick_stream(SFX_MAP.get("afterburner", []))
 		use_pitch = pitch * 1.15
 	if s != null:

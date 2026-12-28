@@ -440,23 +440,23 @@ func _build_pause_overlay() -> void:
 
 	var panel := PanelContainer.new()
 	var is_mob_p := SquadronState.is_mobile_platform()
-	panel.custom_minimum_size = Vector2(456 if is_mob_p else 448, 0)
+	panel.custom_minimum_size = Vector2(390 if is_mob_p else 380, 0)
 	panel.add_theme_stylebox_override("panel", SwUiTheme.make_panel_style(SwUiTheme.AMBER_ACCENT, 0.92, 0, 0, 2))
 	center.add_child(panel)
 
 	var outer_vb := VBoxContainer.new()
 	outer_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	outer_vb.add_theme_constant_override("separation", 6 if is_mob_p else 8)
+	outer_vb.add_theme_constant_override("separation", 8 if is_mob_p else 10)
 	panel.add_child(outer_vb)
 
-	# PINNED HEADER (always visible outside scroll region)
+	# PINNED HEADER (compact essential in-game pause menu, v0.27.3)
 	var hdr_row := HBoxContainer.new()
 	hdr_row.add_theme_constant_override("separation", 6)
 	outer_vb.add_child(hdr_row)
 
 	var phdr := _SwOverlayHeader.new()
 	phdr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	phdr.custom_minimum_size = Vector2(360, 44)
+	phdr.custom_minimum_size = Vector2(280, 44)
 	phdr.aurebesh_text = "PAUSE"
 	phdr.title_text = "F L I G H T   P A U S E D"
 	hdr_row.add_child(phdr)
@@ -470,159 +470,94 @@ func _build_pause_overlay() -> void:
 	_pause_close_btn.pressed.connect(func(): set_pause_open(false))
 	hdr_row.add_child(_pause_close_btn)
 
-	# TOUCH-FRIENDLY SCROLL REGION (scroll_deadzone=12, follow_focus=true, child buttons MOUSE_FILTER_PASS)
-	_pause_scroll = ScrollContainer.new()
-	_pause_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_pause_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_pause_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	_pause_scroll.scroll_deadzone = 12
-	_pause_scroll.follow_focus = true
-	outer_vb.add_child(_pause_scroll)
+	# Clear unused legacy setting references (all configuration lives in Main Menu -> Options!)
+	_pause_scroll = null
+	_pause_invert_btn = null
+	_pause_sens_lbl = null
+	_pause_auto_btn = null
+	_pause_auto_aim_btn = null
+	_pause_dpad_mode_btn = null
+	_pause_fullscreen_btn = null
+	_pause_split_box = null
+	_pause_split_layout_btn = null
+	_pause_p1_ctrl_btn = null
+	_pause_p2_ctrl_btn = null
+	_pause_p1_view_btn = null
+	_pause_p2_view_btn = null
+	_pause_mobile_box = null
+	_pause_mobile_ctrl_btn = null
+	_pause_mobile_gfx_btn = null
+	_pause_mobile_ui_btn = null
+	_pause_hint_lbl = null
 
 	var vb := VBoxContainer.new()
+	vb.name = "PauseEssentialBox"
 	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	vb.add_theme_constant_override("separation", 6 if is_mob_p else 8)
-	_pause_scroll.add_child(vb)
+	vb.add_theme_constant_override("separation", 8 if is_mob_p else 9)
+	outer_vb.add_child(vb)
 
-	_pause_invert_btn = Button.new()
-	_pause_invert_btn.custom_minimum_size = Vector2(0, 40 if is_mob_p else 36)
-	if is_mob_p:
-		_pause_invert_btn.add_theme_font_size_override("font_size", 13)
-		_pause_invert_btn.clip_text = true
-	_pause_invert_btn.focus_mode = Control.FOCUS_ALL
-	_pause_invert_btn.pressed.connect(func():
-		SquadronState.invert_flight_y = not SquadronState.invert_flight_y
-		SquadronState.save_settings()
-		_refresh_pause_labels()
-		settings_changed.emit()
-	)
-	vb.add_child(_pause_invert_btn)
+	var res_btn := Button.new()
+	res_btn.name = "PauseResumeBtn"
+	res_btn.text = "RESUME FLIGHT" if is_mob_p else "RESUME FLIGHT [ESC]"
+	res_btn.custom_minimum_size = Vector2(0, 48 if is_mob_p else 44)
+	res_btn.add_theme_font_size_override("font_size", 15 if is_mob_p else 14)
+	res_btn.focus_mode = Control.FOCUS_ALL
+	SwUiTheme.style_button(res_btn, false, true)
+	res_btn.pressed.connect(func(): set_pause_open(false))
+	vb.add_child(res_btn)
+	_pause_resume_btn = res_btn
 
-	var sens_row := HBoxContainer.new()
-	sens_row.add_theme_constant_override("separation", 8)
-	vb.add_child(sens_row)
-	var s_dec := Button.new()
-	s_dec.text = "SENS -"
-	s_dec.custom_minimum_size = Vector2(96 if is_mob_p else 88, 40 if is_mob_p else 34)
-	if is_mob_p:
-		s_dec.add_theme_font_size_override("font_size", 13)
-	s_dec.focus_mode = Control.FOCUS_ALL
-	s_dec.pressed.connect(func():
-		SquadronState.mouse_sensitivity = clampf(SquadronState.mouse_sensitivity - 0.15, 0.3, 2.5)
-		SquadronState.save_settings()
-		_refresh_pause_labels()
-		settings_changed.emit()
-	)
-	sens_row.add_child(s_dec)
-	_pause_sens_lbl = Label.new()
-	_pause_sens_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_pause_sens_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	if is_mob_p:
-		_pause_sens_lbl.add_theme_font_size_override("font_size", 13)
-	sens_row.add_child(_pause_sens_lbl)
-	var s_inc := Button.new()
-	s_inc.text = "SENS +"
-	s_inc.custom_minimum_size = Vector2(96 if is_mob_p else 88, 40 if is_mob_p else 34)
-	if is_mob_p:
-		s_inc.add_theme_font_size_override("font_size", 13)
-	s_inc.focus_mode = Control.FOCUS_ALL
-	s_inc.pressed.connect(func():
-		SquadronState.mouse_sensitivity = clampf(SquadronState.mouse_sensitivity + 0.15, 0.3, 2.5)
-		SquadronState.save_settings()
-		_refresh_pause_labels()
-		settings_changed.emit()
-	)
-	sens_row.add_child(s_inc)
-
-	_pause_auto_btn = Button.new()
-	_pause_auto_btn.custom_minimum_size = Vector2(0, 40 if is_mob_p else 36)
-	if is_mob_p:
-		_pause_auto_btn.add_theme_font_size_override("font_size", 13)
-		_pause_auto_btn.clip_text = true
-	_pause_auto_btn.focus_mode = Control.FOCUS_ALL
-	_pause_auto_btn.pressed.connect(func():
-		SquadronState.auto_level_roll = not SquadronState.auto_level_roll
-		SquadronState.save_settings()
-		_refresh_pause_labels()
-		settings_changed.emit()
-	)
-	vb.add_child(_pause_auto_btn)
-
-	_pause_auto_aim_btn = Button.new()
-	_pause_auto_aim_btn.custom_minimum_size = Vector2(0, 40 if is_mob_p else 36)
-	if is_mob_p:
-		_pause_auto_aim_btn.add_theme_font_size_override("font_size", 13)
-		_pause_auto_aim_btn.clip_text = true
-	_pause_auto_aim_btn.focus_mode = Control.FOCUS_ALL
-	_pause_auto_aim_btn.pressed.connect(func():
-		if SquadronState.has_method("toggle_mobile_auto_aim"):
-			SquadronState.toggle_mobile_auto_aim()
-		_refresh_pause_labels()
-		settings_changed.emit()
-	)
-	vb.add_child(_pause_auto_aim_btn)
+	# Quick in-flight toggles row: Camera View + Music Mute
+	var q_row := HBoxContainer.new()
+	q_row.add_theme_constant_override("separation", 8)
+	vb.add_child(q_row)
 
 	_pause_cam_btn = Button.new()
-	_pause_cam_btn.text = "VIEW [C/SEL]: FAR"
-	_pause_cam_btn.custom_minimum_size = Vector2(0, 40 if is_mob_p else 36)
-	if is_mob_p:
-		_pause_cam_btn.add_theme_font_size_override("font_size", 13)
-		_pause_cam_btn.clip_text = true
+	_pause_cam_btn.name = "PauseCamBtn"
+	_pause_cam_btn.text = "VIEW: FAR"
+	_pause_cam_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_pause_cam_btn.custom_minimum_size = Vector2(0, 42 if is_mob_p else 38)
+	_pause_cam_btn.add_theme_font_size_override("font_size", 12 if is_mob_p else 11)
 	_pause_cam_btn.focus_mode = Control.FOCUS_ALL
 	_pause_cam_btn.pressed.connect(func():
 		if _player != null and is_instance_valid(_player) and _player.has_method("cycle_camera"):
 			_player.call("cycle_camera")
 			_refresh_pause_labels()
 	)
-	vb.add_child(_pause_cam_btn)
-
-	_pause_dpad_mode_btn = Button.new()
-	_pause_dpad_mode_btn.text = "D-PAD: LOOK AROUND"
-	_pause_dpad_mode_btn.custom_minimum_size = Vector2(0, 40 if is_mob_p else 36)
-	if is_mob_p:
-		_pause_dpad_mode_btn.add_theme_font_size_override("font_size", 13)
-		_pause_dpad_mode_btn.clip_text = true
-	_pause_dpad_mode_btn.focus_mode = Control.FOCUS_ALL
-	_pause_dpad_mode_btn.pressed.connect(func():
-		FlightAudio.play_sfx("ui_click", -10.0)
-		if SquadronState.has_method("toggle_dpad_mode"):
-			SquadronState.toggle_dpad_mode()
-		_refresh_pause_labels()
-		settings_changed.emit()
-	)
-	vb.add_child(_pause_dpad_mode_btn)
+	q_row.add_child(_pause_cam_btn)
 
 	_pause_music_btn = Button.new()
-	_pause_music_btn.text = "MUSIC [M]: ON"
-	_pause_music_btn.custom_minimum_size = Vector2(0, 40 if is_mob_p else 36)
-	if is_mob_p:
-		_pause_music_btn.add_theme_font_size_override("font_size", 13)
+	_pause_music_btn.name = "PauseMusicBtn"
+	_pause_music_btn.text = "MUSIC: ON"
+	_pause_music_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_pause_music_btn.custom_minimum_size = Vector2(0, 42 if is_mob_p else 38)
+	_pause_music_btn.add_theme_font_size_override("font_size", 12 if is_mob_p else 11)
 	_pause_music_btn.focus_mode = Control.FOCUS_ALL
 	_pause_music_btn.pressed.connect(func():
 		FlightAudio.play_sfx("ui_click", -10.0)
 		SquadronState.toggle_music_muted()
 		_refresh_pause_labels()
 	)
-	vb.add_child(_pause_music_btn)
+	q_row.add_child(_pause_music_btn)
 
-	if not is_mob_p:
-		_pause_fullscreen_btn = Button.new()
-		_pause_fullscreen_btn.custom_minimum_size = Vector2(0, 36)
-		_pause_fullscreen_btn.focus_mode = Control.FOCUS_ALL
-		_pause_fullscreen_btn.pressed.connect(func():
-			FlightAudio.play_sfx("ui_click", -10.0)
-			if SquadronState.has_method("toggle_fullscreen"):
-				SquadronState.call("toggle_fullscreen")
-			else:
-				var cur_fs := _is_fullscreen_enabled()
-				DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if cur_fs else DisplayServer.WINDOW_MODE_FULLSCREEN)
-			_refresh_pause_labels()
-		)
-		vb.add_child(_pause_fullscreen_btn)
+	_pause_restart_btn = Button.new()
+	_pause_restart_btn.name = "PauseRestartBtn"
+	_pause_restart_btn.text = "RESTART BATTLE"
+	_pause_restart_btn.custom_minimum_size = Vector2(0, 42 if is_mob_p else 38)
+	if is_mob_p:
+		_pause_restart_btn.add_theme_font_size_override("font_size", 13)
+	_pause_restart_btn.focus_mode = Control.FOCUS_ALL
+	_pause_restart_btn.pressed.connect(func():
+		FlightAudio.play_sfx("ui_confirm", -9.0)
+		set_pause_open(false)
+		rematch_requested.emit()
+	)
+	vb.add_child(_pause_restart_btn)
 
 	_pause_next_btn = Button.new()
+	_pause_next_btn.name = "PauseNextMpBtn"
 	_pause_next_btn.text = "SKIP TO NEXT MAP [F6]"
-	_pause_next_btn.custom_minimum_size = Vector2(0, 40 if is_mob_p else 36)
+	_pause_next_btn.custom_minimum_size = Vector2(0, 42 if is_mob_p else 38)
 	if is_mob_p:
 		_pause_next_btn.add_theme_font_size_override("font_size", 13)
 	_pause_next_btn.focus_mode = Control.FOCUS_ALL
@@ -634,8 +569,9 @@ func _build_pause_overlay() -> void:
 	vb.add_child(_pause_next_btn)
 
 	_pause_next_chrono_btn = Button.new()
+	_pause_next_chrono_btn.name = "PauseNextBattleBtn"
 	_pause_next_chrono_btn.text = "NEXT BATTLE (CHOOSE SHIP)"
-	_pause_next_chrono_btn.custom_minimum_size = Vector2(0, 40 if is_mob_p else 36)
+	_pause_next_chrono_btn.custom_minimum_size = Vector2(0, 42 if is_mob_p else 38)
 	if is_mob_p:
 		_pause_next_chrono_btn.add_theme_font_size_override("font_size", 13)
 	_pause_next_chrono_btn.focus_mode = Control.FOCUS_ALL
@@ -646,172 +582,10 @@ func _build_pause_overlay() -> void:
 	)
 	vb.add_child(_pause_next_chrono_btn)
 
-	_pause_restart_btn = Button.new()
-	_pause_restart_btn.text = "RESTART BATTLE"
-	_pause_restart_btn.custom_minimum_size = Vector2(0, 40 if is_mob_p else 36)
-	if is_mob_p:
-		_pause_restart_btn.add_theme_font_size_override("font_size", 13)
-	_pause_restart_btn.focus_mode = Control.FOCUS_ALL
-	_pause_restart_btn.pressed.connect(func():
-		FlightAudio.play_sfx("ui_confirm", -9.0)
-		set_pause_open(false)
-		rematch_requested.emit()
-	)
-	vb.add_child(_pause_restart_btn)
-
-	_pause_split_box = VBoxContainer.new()
-	_pause_split_box.add_theme_constant_override("separation", 6)
-	_pause_split_box.visible = false
-	vb.add_child(_pause_split_box)
-
-	var sp_hdr := Label.new()
-	sp_hdr.text = "2-PLAYER SPLITSCREEN & CONTROLLER"
-	sp_hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	sp_hdr.add_theme_font_size_override("font_size", 10)
-	sp_hdr.add_theme_color_override("font_color", SwUiTheme.AUREBESH_SAND)
-	_pause_split_box.add_child(sp_hdr)
-
-	_pause_split_layout_btn = Button.new()
-	_pause_split_layout_btn.custom_minimum_size = Vector2(0, 32)
-	_pause_split_layout_btn.focus_mode = Control.FOCUS_ALL
-	_pause_split_layout_btn.pressed.connect(func():
-		SquadronState.splitscreen_layout = "vertical" if SquadronState.splitscreen_layout == "horizontal" else "horizontal"
-		SquadronState.save_settings()
-		_refresh_pause_labels()
-		splitscreen_settings_changed.emit()
-	)
-	_pause_split_box.add_child(_pause_split_layout_btn)
-
-	var ctrl_row := HBoxContainer.new()
-	ctrl_row.add_theme_constant_override("separation", 6)
-	_pause_split_box.add_child(ctrl_row)
-
-	_pause_p1_ctrl_btn = Button.new()
-	_pause_p1_ctrl_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_pause_p1_ctrl_btn.custom_minimum_size = Vector2(0, 32)
-	_pause_p1_ctrl_btn.focus_mode = Control.FOCUS_ALL
-	_pause_p1_ctrl_btn.add_theme_font_size_override("font_size", 10)
-	_pause_p1_ctrl_btn.pressed.connect(func():
-		SquadronState.cycle_player_input_device(0)
-		_refresh_pause_labels()
-		splitscreen_settings_changed.emit()
-	)
-	ctrl_row.add_child(_pause_p1_ctrl_btn)
-
-	_pause_p2_ctrl_btn = Button.new()
-	_pause_p2_ctrl_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_pause_p2_ctrl_btn.custom_minimum_size = Vector2(0, 32)
-	_pause_p2_ctrl_btn.focus_mode = Control.FOCUS_ALL
-	_pause_p2_ctrl_btn.add_theme_font_size_override("font_size", 10)
-	_pause_p2_ctrl_btn.pressed.connect(func():
-		SquadronState.cycle_player_input_device(1)
-		_refresh_pause_labels()
-		splitscreen_settings_changed.emit()
-	)
-	ctrl_row.add_child(_pause_p2_ctrl_btn)
-
-	var swap_btn := Button.new()
-	swap_btn.text = "SWAP CONTROLLERS (P1 <-> P2)"
-	swap_btn.custom_minimum_size = Vector2(0, 30)
-	swap_btn.focus_mode = Control.FOCUS_ALL
-	swap_btn.add_theme_font_size_override("font_size", 10)
-	swap_btn.pressed.connect(func():
-		SquadronState.swap_player_controllers()
-		_refresh_pause_labels()
-		splitscreen_settings_changed.emit()
-	)
-	_pause_split_box.add_child(swap_btn)
-
-	var view_row := HBoxContainer.new()
-	view_row.add_theme_constant_override("separation", 6)
-	_pause_split_box.add_child(view_row)
-
-	_pause_p1_view_btn = Button.new()
-	_pause_p1_view_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_pause_p1_view_btn.custom_minimum_size = Vector2(0, 30)
-	_pause_p1_view_btn.focus_mode = Control.FOCUS_ALL
-	_pause_p1_view_btn.add_theme_font_size_override("font_size", 10)
-	_pause_p1_view_btn.pressed.connect(func():
-		SquadronState.cycle_default_cam_mode(0)
-		_refresh_pause_labels()
-		splitscreen_settings_changed.emit()
-	)
-	view_row.add_child(_pause_p1_view_btn)
-
-	_pause_p2_view_btn = Button.new()
-	_pause_p2_view_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_pause_p2_view_btn.custom_minimum_size = Vector2(0, 30)
-	_pause_p2_view_btn.focus_mode = Control.FOCUS_ALL
-	_pause_p2_view_btn.add_theme_font_size_override("font_size", 10)
-	_pause_p2_view_btn.pressed.connect(func():
-		SquadronState.cycle_default_cam_mode(1)
-		_refresh_pause_labels()
-		splitscreen_settings_changed.emit()
-	)
-	view_row.add_child(_pause_p2_view_btn)
-
-	_pause_mobile_box = VBoxContainer.new()
-	_pause_mobile_box.add_theme_constant_override("separation", 6)
-	_pause_mobile_box.visible = SquadronState.is_mobile_platform() or SquadronState.mobile_control_mode == "touch"
-	vb.add_child(_pause_mobile_box)
-
-	var mob_hdr := Label.new()
-	mob_hdr.text = "MOBILE CONTROLS & GRAPHICS"
-	mob_hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	mob_hdr.add_theme_font_size_override("font_size", 12 if is_mob_p else 10)
-	mob_hdr.add_theme_color_override("font_color", SwUiTheme.AUREBESH_SAND)
-	_pause_mobile_box.add_child(mob_hdr)
-
-	_pause_mobile_ctrl_btn = Button.new()
-	_pause_mobile_ctrl_btn.custom_minimum_size = Vector2(0, 40 if is_mob_p else 34)
-	if is_mob_p:
-		_pause_mobile_ctrl_btn.add_theme_font_size_override("font_size", 13)
-	_pause_mobile_ctrl_btn.focus_mode = Control.FOCUS_ALL
-	_pause_mobile_ctrl_btn.pressed.connect(func():
-		SquadronState.cycle_mobile_control_mode()
-		_refresh_pause_labels()
-		mobile_controls_changed.emit()
-	)
-	_pause_mobile_box.add_child(_pause_mobile_ctrl_btn)
-
-	_pause_mobile_gfx_btn = Button.new()
-	_pause_mobile_gfx_btn.custom_minimum_size = Vector2(0, 40 if is_mob_p else 34)
-	if is_mob_p:
-		_pause_mobile_gfx_btn.add_theme_font_size_override("font_size", 13)
-	_pause_mobile_gfx_btn.focus_mode = Control.FOCUS_ALL
-	_pause_mobile_gfx_btn.pressed.connect(func():
-		SquadronState.cycle_mobile_gfx_quality()
-		_refresh_pause_labels()
-		mobile_gfx_changed.emit()
-	)
-	_pause_mobile_box.add_child(_pause_mobile_gfx_btn)
-
-	_pause_mobile_ui_btn = Button.new()
-	_pause_mobile_ui_btn.custom_minimum_size = Vector2(0, 40 if is_mob_p else 34)
-	if is_mob_p:
-		_pause_mobile_ui_btn.add_theme_font_size_override("font_size", 13)
-	_pause_mobile_ui_btn.focus_mode = Control.FOCUS_ALL
-	_pause_mobile_ui_btn.pressed.connect(func():
-		SquadronState.cycle_mobile_ui_scale_mode()
-		_refresh_pause_labels()
-		_clamp_pause_scroll_height()
-		call_deferred("_clamp_pause_scroll_height")
-		mobile_gfx_changed.emit()
-	)
-	_pause_mobile_box.add_child(_pause_mobile_ui_btn)
-
-	var hint := Label.new()
-	hint.text = "KBM: Mouse=Aim | W/S=Throttle | A/D=Roll | Shift=Boost/Drift | X/F1-F4=Power | Q/R/E=Skills | C=Cam | U=Link | F=Wings | L=Lights\nPAD: L3=Boost/Drift | L1/R1=Skills | X/A=Power (Hold=HUD) | Tri/Y=Lights | Cir/B=FireMode | Sqr/X=Wings/Land | Sel=Cam | D-Pad=Look/Power | R3=Look"
-	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hint.add_theme_font_size_override("font_size", 12 if is_mob_p else 10)
-	hint.add_theme_color_override("font_color", SwUiTheme.TEXT_SOFT)
-	vb.add_child(hint)
-	_pause_hint_lbl = hint
-
 	var leave_btn := Button.new()
-	leave_btn.text = "RETURN TO HANGAR / MAIN MENU"
-	leave_btn.custom_minimum_size = Vector2(0, 40 if is_mob_p else 38)
+	leave_btn.name = "PauseMenuBtn"
+	leave_btn.text = "RETURN TO HANGAR / MENU"
+	leave_btn.custom_minimum_size = Vector2(0, 42 if is_mob_p else 38)
 	if is_mob_p:
 		leave_btn.add_theme_font_size_override("font_size", 13)
 	leave_btn.focus_mode = Control.FOCUS_ALL
@@ -820,24 +594,6 @@ func _build_pause_overlay() -> void:
 		open_hangar.emit()
 	)
 	vb.add_child(leave_btn)
-
-	_make_scroll_pass_recursive(vb)
-
-	# PINNED FOOTER (always visible outside scroll region - player can never get trapped!)
-	var p_foot := HBoxContainer.new()
-	p_foot.add_theme_constant_override("separation", 8)
-	outer_vb.add_child(p_foot)
-
-	var res_btn := Button.new()
-	res_btn.text = "RESUME" if is_mob_p else "RESUME [ESC]"
-	res_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	res_btn.custom_minimum_size = Vector2(0, 46 if is_mob_p else 40)
-	res_btn.add_theme_font_size_override("font_size", 15 if is_mob_p else 13)
-	res_btn.focus_mode = Control.FOCUS_ALL
-	SwUiTheme.style_button(res_btn, false, true)
-	res_btn.pressed.connect(func(): set_pause_open(false))
-	p_foot.add_child(res_btn)
-	_pause_resume_btn = res_btn
 
 	_clamp_overlay_scroll_heights()
 	_refresh_pause_labels()
@@ -921,7 +677,7 @@ func _refresh_pause_labels() -> void:
 	if _pause_split_layout_btn != null:
 		_pause_split_layout_btn.text = "SPLIT: HORIZONTAL (TOP/BOT)" if SquadronState.splitscreen_layout == "horizontal" else "SPLIT: VERTICAL (LEFT/RIGHT)"
 	if _pause_cam_btn != null:
-		_pause_cam_btn.text = "VIEW [C/SEL]: " + SquadronState.get_cam_mode_label(SquadronState.default_cam_mode) + "  (FAR/NEAR/COCKPIT)"
+		_pause_cam_btn.text = "VIEW [C]: " + SquadronState.get_cam_mode_label(SquadronState.default_cam_mode)
 	if _pause_dpad_mode_btn != null:
 		var dp_lbl: String = SquadronState.get_dpad_mode_label() if SquadronState.has_method("get_dpad_mode_label") else "LOOK AROUND"
 		_pause_dpad_mode_btn.text = "D-PAD: " + dp_lbl + ("  (UP=ENG L=WPN R=SHD DN=BAL)" if SquadronState.dpad_mode == "power" else "  (4-WAY LOOK AROUND)")
@@ -2405,7 +2161,7 @@ class _Order42Canvas extends Control:
 					draw_polyline(chev, Color(0.01, 0.02, 0.04, aa * 0.86), 3.3, true)
 					draw_polyline(chev, Color(0.36, 0.88, 1.0, aa), 1.6, true)
 
-			if not hud._lead_info.is_empty():
+			if not hud._lead_info.is_empty() and bool(SquadronState.lead_indicator_enabled):
 				var lpt: Vector3 = hud._lead_info["point"]
 				if not hud._cam.is_position_behind(lpt):
 					var lp := hud._cam.unproject_position(lpt)

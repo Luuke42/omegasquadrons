@@ -2223,7 +2223,10 @@ func _process(delta: float) -> void:
 				var sp_mul: float = (0.48 if (_state == "rescue_player" or in_player_form) else (1.0 + tgt_cloud_c * 1.85)) * (1.85 if _panic_t > 0.0 else 1.0)
 				var is_vs_player: bool = _current_target.is_in_group("player")
 				var is_vs_capital: bool = _is_capital_or_subsystem_target(_current_target) or (in_player_form and _wing_form_is_capital)
-				var dmg: float = 5.5 if is_vs_player else (28.0 if _state == "rescue_player" else (18.0 if in_player_form else 14.0))
+				var diff_dmg: float = SquadronState.get_ai_damage_mult() if (is_vs_player and SquadronState.has_method("get_ai_damage_mult")) else 1.0
+				var diff_acc: float = SquadronState.get_ai_accuracy_mult() if (is_vs_player and SquadronState.has_method("get_ai_accuracy_mult")) else 1.0
+				sp_mul = sp_mul / maxf(0.45, diff_acc)
+				var dmg: float = (5.5 * diff_dmg) if is_vs_player else (28.0 if _state == "rescue_player" else (18.0 if in_player_form else 14.0))
 				if is_vs_capital and not is_vs_player:
 					dmg *= AI_VS_CAPITAL_DMG_SCALE
 				var muzzle_p: Vector3 = nxt_pos + new_fwd * (_extent * 0.50)

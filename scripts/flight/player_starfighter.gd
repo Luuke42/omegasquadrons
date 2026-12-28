@@ -834,7 +834,15 @@ func toggle_wings_fold() -> void:
 	if _wing_pivots.is_empty():
 		return
 	_wings_folded = not _wings_folded
-	FlightAudio.play_sfx("sfoils", -9.5)
+	var sf_key: String = "sfoils_close" if _wings_folded else "sfoils"
+	var sid_l: String = ship_id.to_lower()
+	if "bwing" in sid_l:
+		sf_key = "sfoils_bwing"
+	elif "uwing" in sid_l:
+		sf_key = "sfoils_uwing"
+	elif "lambda" in sid_l or "sentinel" in sid_l or "shuttle" in sid_l or "gauntlet" in sid_l:
+		sf_key = "sfoils_lambda"
+	FlightAudio.play_sfx(sf_key, -9.5)
 	if _wings_folded:
 		hud_notice.emit("S-FOILS LOCKED (CLOSED - FASTER HEAT)", Color(1.0, 0.72, 0.28), 1.8)
 	else:
@@ -1312,11 +1320,12 @@ func get_power_weapon_heat_mul() -> float:
 	return 1.0
 
 func get_power_shield_regen_rate() -> float:
+	var diff_mul: float = SquadronState.get_player_shield_regen_mult() if SquadronState.has_method("get_player_shield_regen_mult") else 1.0
 	if power_mode == POWER_SHIELDS and has_shield_power_channel():
-		return 30.0
+		return 30.0 * diff_mul
 	if power_mode == POWER_ENGINES or power_mode == POWER_WEAPONS:
-		return 7.0
-	return 14.0
+		return 7.0 * diff_mul
+	return 14.0 * diff_mul
 
 func get_power_shield_delay() -> float:
 	if power_mode == POWER_SHIELDS and has_shield_power_channel():
@@ -2413,7 +2422,8 @@ func _attach_buzz_swarm(count: int) -> void:
 		_buzz_head_delay = 0.0
 	else:
 		_buzz_head_delay = 1.15
-	FlightAudio.play_sfx("warn", -7.0)
+	FlightAudio.play_sfx("buzz_droid", -6.5)
+	FlightAudio.play_sfx("r2_upset", -8.0)
 
 func is_jedi_interceptor() -> bool:
 	return ship_id.begins_with("eta2") or ship_id.begins_with("delta7")
@@ -2457,7 +2467,7 @@ func launch_discord_missile_from(from_pos: Vector3, attacker: Node3D = null) -> 
 	_twin_missile_colliding = false
 	_twin_missile_collide_t = 0.0
 	_twin_missile_puff_cd = 0.0
-	FlightAudio.play_sfx("torpedo", -6.5)
+	FlightAudio.play_sfx("concussion_missile", -6.5)
 	if is_jedi_interceptor():
 		hud_notice.emit("TWIN CIS MISSILES INBOUND - SPIN TO COLLIDE!", Color(1.0, 0.72, 0.24), 2.4)
 	else:
@@ -3197,7 +3207,7 @@ func _fire_one_ripple_rocket() -> void:
 	_vfx.fire_torpedo(port_pos, launch_dir, 415.0, rocket_col, faction, 62.0, true, tgt, "concussion")
 	_vfx.spawn_muzzle_flash(self, to_local(port_pos), rocket_col, clampf(_extent * 0.065, 0.55, 1.15))
 	add_camera_shake(0.11)
-	FlightAudio.play_sfx("torpedo", -10.0)
+	FlightAudio.play_sfx("heavy_rocket", -9.5)
 	_missile_ripple_idx += 1
 
 func _fire_cluster_missiles(forced_target: Node3D = null) -> void:
@@ -3227,7 +3237,7 @@ func _fire_cluster_missiles(forced_target: Node3D = null) -> void:
 	_vfx.spawn_muzzle_flash(self, Vector3(0.0, 0.0, -_extent * 0.42), cluster_col, clampf(_extent * 0.10, 0.9, 1.6))
 	add_camera_shake(0.36)
 	punch_fov(3.0)
-	FlightAudio.play_sfx("torpedo", -6.5)
+	FlightAudio.play_sfx("concussion_missile", -6.5)
 	hud_notice.emit("CLUSTER MISSILES x8 LAUNCHED", Color(1.0, 0.78, 0.28), 2.0)
 
 func _fire_ion_cannon_burst() -> void:
@@ -3701,7 +3711,7 @@ func trigger_ability(slot: int) -> void:
 		_ck_alert_col = Color(0.46, 0.92, 1.0)
 		_ck_alert_flash = 0.65
 		punch_fov(3.5)
-		FlightAudio.play_sfx("repair", -9.5)
+		FlightAudio.play_sfx("ion_arc", -8.0)
 		trigger_astromech_alert()
 		hud_notice.emit("FORCE REFLEX ACTIVE", Color(0.58, 0.94, 1.0), 1.8)
 	elif ab == "turret_overdrive":
@@ -3719,7 +3729,7 @@ func trigger_ability(slot: int) -> void:
 		_shield_regen_delay = 0.0
 		_ck_alert_col = Color(0.26, 0.86, 1.0)
 		_ck_alert_flash = 0.85
-		FlightAudio.play_sfx("repair", -8.0)
+		FlightAudio.play_sfx("ion_arc", -8.0)
 		hud_notice.emit("SHIELDS OVERCHARGED", Color(0.32, 0.84, 1.0), 1.8)
 	elif ab == "evade_jammer":
 		ability_cd[slot] = 10.5
@@ -3965,7 +3975,8 @@ func set_paused(p: bool) -> void:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 func add_camera_shake(amount: float) -> void:
-	var clamped: float = clampf(amount, 0.0, 1.0)
+	var shake_mul: float = SquadronState.get_camera_shake_mult() if SquadronState.has_method("get_camera_shake_mult") else 1.0
+	var clamped: float = clampf(amount * shake_mul, 0.0, 1.0)
 	if clamped <= 0.001:
 		return
 	var delta_imp: float = clampf(clamped - _shake_mag * 0.45, 0.05, 0.68)

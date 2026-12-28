@@ -48,6 +48,7 @@ var _ds_turbolasers: Array = []
 var _radar_contacts: Array = []
 const MATCH_START_TICKETS: int = 240
 const MATCH_ROUND_TIME_CAP: float = 360.0
+var _match_start_tickets: int = MATCH_START_TICKETS
 var _ally_tickets: int = MATCH_START_TICKETS
 var _enemy_tickets: int = MATCH_START_TICKETS
 var _player_kills: int = 0
@@ -696,6 +697,9 @@ func _ready() -> void:
 	if not VRManager.vr_state_changed.is_connected(_on_vr_state_changed):
 		VRManager.vr_state_changed.connect(_on_vr_state_changed)
 
+	_match_start_tickets = SquadronState.get_match_start_tickets(MATCH_START_TICKETS) if SquadronState.has_method("get_match_start_tickets") else MATCH_START_TICKETS
+	_ally_tickets = _match_start_tickets
+	_enemy_tickets = _match_start_tickets
 	_surface_root = Node3D.new()
 	_surface_root.name = "SurfaceWorld"
 	add_child(_surface_root)
@@ -1476,6 +1480,7 @@ func _build_theater_world() -> void:
 				var cs: Array = cor_armada[ci]
 				var c_glb := str(cs[0])
 				var cship := ShipCatalog.instantiate_glb(c_glb, float(cs[1]), float(cs[2]))
+				ShipCatalog.set_landing_gear_state(cship, 0.0)
 				cship.name = "CoruscantArmada_%d" % ci
 				cship.set_meta("coruscant_extent", float(cs[1]))
 				var cpos: Vector3 = cs[3] as Vector3
@@ -2477,19 +2482,29 @@ func _build_theater_world() -> void:
 						_ally_units.append(fc_tgt)
 						_radar_contacts.append({"node": fc_tgt, "team": "ally"})
 
-			# 4. 2 Properly Seated Trade Federation Core Ships (claws lifting off Trippa basin, ZERO underground burial!)
-			# core_ship.glb centered at Y=0 -> bottom claws sit at -340.0m for extent=680.0
+			# 4. 2 Properly Seated Trade Federation Core Ships (claws planted upright on Trippa basin floor, ZERO tilt or float!)
 			var core_y_base := _sample_geonosis_canyon_y(520.0, -1480.0)
-			var core_pos := Vector3(520.0, core_y_base + 362.0, -1480.0)
-			_geo_core_origin = core_pos
+			for ri_cs in range(8):
+				var acs: float = float(ri_cs) * TAU / 8.0
+				core_y_base = minf(core_y_base, _sample_geonosis_canyon_y(520.0 + cos(acs) * 155.0, -1480.0 + sin(acs) * 155.0))
 			var cs_hero := ShipCatalog.instantiate_glb("res://assets/fotg/core_ship.glb", 680.0, -22.0)
+			var cs_hero_bb := ShipCatalog._calc_aabb(cs_hero)
+			var cs_hero_bot: float = cs_hero_bb.position.y if cs_hero_bb.size.length_squared() > 0.01 else -340.0
+			var core_pos := Vector3(520.0, core_y_base - cs_hero_bot - 6.0, -1480.0)
+			_geo_core_origin = core_pos
 			cs_hero.position = core_pos
-			cs_hero.rotation_degrees = Vector3(4.0, -22.0, -9.0)
+			cs_hero.rotation_degrees = Vector3(0.0, -22.0, 0.0)
 			_surface_root.add_child(cs_hero)
 			_geo_core_ship = cs_hero
 			var cs_far_y := _sample_geonosis_canyon_y(-1280.0, -1420.0)
+			for ri_cf in range(8):
+				var acf: float = float(ri_cf) * TAU / 8.0
+				cs_far_y = minf(cs_far_y, _sample_geonosis_canyon_y(-1280.0 + cos(acf) * 155.0, -1420.0 + sin(acf) * 155.0))
 			var cs_far := ShipCatalog.instantiate_glb("res://assets/fotg/core_ship.glb", 680.0, 35.0)
-			cs_far.position = Vector3(-1280.0, cs_far_y + 344.0, -1420.0)
+			var cs_far_bb := ShipCatalog._calc_aabb(cs_far)
+			var cs_far_bot: float = cs_far_bb.position.y if cs_far_bb.size.length_squared() > 0.01 else -340.0
+			cs_far.position = Vector3(-1280.0, cs_far_y - cs_far_bot - 6.0, -1420.0)
+			cs_far.rotation_degrees = Vector3(0.0, 35.0, 0.0)
 			_apply_distant_atmo_ship(cs_far, Color(0.62, 0.40, 0.24), 0.16, 0.14, 0.52)
 			_surface_root.add_child(cs_far)
 			if _vulture_perches != null:
@@ -2526,7 +2541,7 @@ func _build_theater_world() -> void:
 				minf(_sample_geonosis_canyon_y(-420.0, 520.0), _sample_geonosis_canyon_y(-260.0, 520.0)),
 				minf(_sample_geonosis_canyon_y(-420.0, 720.0), _sample_geonosis_canyon_y(-260.0, 720.0))
 			))
-			var acc_low := ShipCatalog.instantiate_glb("res://assets/og/acclamator.glb", 560.0, 172.0)
+			var acc_low := ShipCatalog.instantiate_glb("res://assets/og/acclamator.glb", 560.0, 172.0, false, {}, false)
 			acc_low.name = "GeonosisLandedAcclamatorWest"
 			acc_low.position = Vector3(-340.0, acc_w_y + 56.0, 620.0)
 			_surface_root.add_child(acc_low)
@@ -2534,7 +2549,7 @@ func _build_theater_world() -> void:
 				minf(_sample_geonosis_canyon_y(260.0, 520.0), _sample_geonosis_canyon_y(420.0, 520.0)),
 				minf(_sample_geonosis_canyon_y(260.0, 720.0), _sample_geonosis_canyon_y(420.0, 720.0))
 			))
-			var acc := ShipCatalog.instantiate_glb("res://assets/og/acclamator.glb", 560.0, -172.0)
+			var acc := ShipCatalog.instantiate_glb("res://assets/og/acclamator.glb", 560.0, -172.0, false, {}, false)
 			acc.name = "GeonosisLandedAcclamatorEast"
 			acc.position = Vector3(340.0, acc_e_y + 56.0, 620.0)
 			_surface_root.add_child(acc)
@@ -2786,7 +2801,7 @@ func _build_theater_world() -> void:
 					"yaw_rad": deg_to_rad(gvy), "phase": gv_ph,
 				})
 
-			# 4 Swooping Republic LAAT/i Gunships (canon 18.5m scale, engine glow, wingtip ball-turret emerald beams!)
+			# 4 Swooping Destructible Republic LAAT/i Gunships (canon 18.5m scale, engine glow, wingtip ball-turret emerald beams!)
 			var em_sh := Shader.new()
 			em_sh.code = SUPERLASER_BEAM_SHADER
 			var em_mat := ShaderMaterial.new()
@@ -2820,8 +2835,51 @@ func _build_theater_world() -> void:
 					beams.append(lb)
 				var ltxz: Vector2 = lo["txz"] as Vector2
 				var ltgt := Vector3(ltxz.x, _sample_geonosis_canyon_y(ltxz.x, ltxz.y) + 3.0, ltxz.y)
+				# Real lockable/shootable hitbox so EVERY Geonosis LAAT/i Gunship can be destroyed in flames!
+				var laat_tgt := ExtendedTheaters.ReactorCoreTarget.new()
+				laat_tgt.name = "GeoLaatTarget_%d" % loi
+				lship.add_child(laat_tgt)
+				laat_tgt.position = Vector3.ZERO
+				laat_tgt.setup_core("LAAT/i GUNSHIP %d" % (loi + 1), "alliance", 240.0, 12.5, Color(0.26, 0.88, 1.0), _vfx, false, true, true)
+				var laat_ref: Node3D = lship
+				var laat_idx: int = loi
+				var laat_beams_ref: Array[MeshInstance3D] = beams
+				laat_tgt.core_destroyed.connect(func(n_lt: String, wp_lt: Vector3):
+					if _vfx != null:
+						_vfx.spawn_explosion(wp_lt, 4.4, Color(1.0, 0.56, 0.16), true)
+					FlightAudio.play_explosion(false, wp_lt, 0.5)
+					for lb_d in laat_beams_ref:
+						if is_instance_valid(lb_d):
+							lb_d.visible = false
+					if is_instance_valid(laat_ref):
+						_tint_hull_materials(laat_ref, Color(0.18, 0.15, 0.14), 0.94, 0.32)
+					if laat_idx < _geo_laats.size():
+						var ld_d: Dictionary = _geo_laats[laat_idx]
+						ld_d["alive"] = false
+						ld_d["crashing"] = true
+						ld_d["crash_t"] = 0.0
+						var f_dir: Vector3 = -laat_ref.global_transform.basis.z if is_instance_valid(laat_ref) else Vector3.FORWARD
+						ld_d["crash_vel"] = f_dir * 62.0 + Vector3(randf_range(-14.0, 14.0), -18.0, randf_range(-14.0, 14.0))
+						ld_d["crash_spin"] = Vector3(randf_range(-1.6, 1.6), randf_range(-1.2, 1.2), randf_range(2.4, 4.2) * (1.0 if (laat_idx % 2 == 0) else -1.0))
+					_apply_objective_ticket_delta("alliance", 3)
+					if p_fac_geo == "empire":
+						_player_score += 175
+					if _hud != null:
+						var kcol := Color(1.0, 0.78, 0.30) if p_fac_geo == "empire" else Color(1.0, 0.44, 0.34)
+						_hud.push_killfeed("%s DESTROYED (-3)" % n_lt, kcol)
+						if p_fac_geo == "empire":
+							_hud.show_notice("%s SHOT DOWN!" % n_lt, Color(1.0, 0.84, 0.32), 2.4)
+				)
+				if p_fac_geo == "empire":
+					_enemy_units.append(laat_tgt)
+					_radar_contacts.append({"node": laat_tgt, "team": "enemy"})
+				else:
+					_ally_units.append(laat_tgt)
+					_radar_contacts.append({"node": laat_tgt, "team": "ally"})
 				_geo_laats.append({
-					"node": lship, "center": lc, "rx": float(lo["rx"]), "rz": float(lo["rz"]),
+					"node": lship, "target_node": laat_tgt, "alive": true, "crashing": false,
+					"crash_t": 0.0, "crash_vel": Vector3.ZERO, "crash_spin": Vector3.ZERO, "smoke_cd": 0.15,
+					"center": lc, "rx": float(lo["rx"]), "rz": float(lo["rz"]),
 					"ry": float(lo["ry"]), "speed": float(lo["speed"]), "phase": float(lo["phase"]),
 					"beams": beams, "target": ltgt, "missile_cd": 1.3 + float(loi) * 0.65,
 				})
@@ -6117,7 +6175,32 @@ void fragment() {
 	], Color(0.08, 0.12, 0.24), 0.60, 0.52, 0.56)
 	_add_hero_wingman("btlb_ywing", Vector3(-68.0, 146.0, 185.0), Vector3(-6.0, 12.0, -14.0), 1.0, _surface_root)
 	_add_hero_wingman("btlb_ywing", Vector3(92.0, 134.0, 140.0), Vector3(-4.0, -10.0, 12.0), 1.0, _surface_root)
-	_add_hero_wingman("laat", Vector3(-130.0, 74.0, -20.0), Vector3(-2.0, 22.0, -8.0), 1.25, _surface_root)
+	var umb_laat := _add_hero_wingman("laat", Vector3(-130.0, 74.0, -20.0), Vector3(-2.0, 22.0, -8.0), 1.25, _surface_root)
+	if umb_laat != null:
+		var u_fac_p: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
+		var ul_tgt := ExtendedTheaters.ReactorCoreTarget.new()
+		ul_tgt.name = "UmbaraLaatTarget"
+		umb_laat.add_child(ul_tgt)
+		ul_tgt.setup_core("LAAT/i GUNSHIP", "alliance", 240.0, 12.5, Color(0.26, 0.88, 1.0), _vfx, false, true, true)
+		var ul_ref: Node3D = umb_laat
+		ul_tgt.core_destroyed.connect(func(n_ul: String, wp_ul: Vector3):
+			if _vfx != null:
+				_vfx.spawn_explosion(wp_ul, 4.6, Color(1.0, 0.54, 0.16), true)
+			FlightAudio.play_explosion(false, wp_ul, 0.5)
+			if is_instance_valid(ul_ref):
+				ul_ref.visible = false
+			_apply_objective_ticket_delta("alliance", 3)
+			if u_fac_p == "empire":
+				_player_score += 175
+			if _hud != null:
+				_hud.push_killfeed("%s DESTROYED (-3)" % n_ul, Color(1.0, 0.78, 0.30) if u_fac_p == "empire" else Color(1.0, 0.44, 0.34))
+		)
+		if u_fac_p == "empire":
+			_enemy_units.append(ul_tgt)
+			_radar_contacts.append({"node": ul_tgt, "team": "enemy"})
+		else:
+			_ally_units.append(ul_tgt)
+			_radar_contacts.append({"node": ul_tgt, "team": "ally"})
 	_add_hero_wingman("z95", Vector3(54.0, 118.0, 255.0), Vector3(4.0, -16.0, 18.0), 1.0, _surface_root)
 	_add_hero_wingman("umbaran_fighter", Vector3(-28.0, 168.0, 88.0), Vector3(10.0, 160.0, -24.0), 1.0, _surface_root)
 	for bi in range(10):
@@ -7390,13 +7473,17 @@ func _spawn_fleet() -> void:
 	var is_mp: bool = SquadronState.mp_rotating_mode or SquadronState.mp_online_match
 	var emp_cnt: int = (5 if player_fac == "empire" else 6) if is_mp else 6
 	var ally_cnt: int = (5 if player_fac == "alliance" else 6) if is_mp else 5
+	if not is_mp and SquadronState.has_method("get_battle_scale_mult"):
+		var b_sc: float = SquadronState.get_battle_scale_mult()
+		emp_cnt = clampi(int(roundf(float(emp_cnt) * b_sc)), 3, 10)
+		ally_cnt = clampi(int(roundf(float(ally_cnt) * b_sc)), 2, 9)
 	if SquadronState.is_mobile_mode() and not is_mp:
 		if SquadronState.mobile_gfx_quality == "performance":
-			emp_cnt = 3
-			ally_cnt = 2
+			emp_cnt = mini(emp_cnt, 3)
+			ally_cnt = mini(ally_cnt, 2)
 		elif SquadronState.mobile_gfx_quality != "high":
-			emp_cnt = 4
-			ally_cnt = 3
+			emp_cnt = mini(emp_cnt, 4)
+			ally_cnt = mini(ally_cnt, 3)
 	_bot_spawn_seq = 0
 	if _arriving_live:
 		for i in range(emp_cnt):
@@ -8787,6 +8874,8 @@ func _update_wingman_attack_formation(delta: float) -> void:
 		return
 
 	# Rare trigger check once global cooldown expires
+	if not bool(SquadronState.wingman_support_enabled):
+		return
 	_wing_form_cd -= delta
 	if _wing_form_cd > 0.0:
 		return
@@ -8854,9 +8943,9 @@ func _on_ground_unit_destroyed(unit: Node3D, by_player: bool) -> void:
 		_player.add_camera_shake(0.24 if t_loss < 10 else 0.45)
 
 func _apply_objective_ticket_delta(team_damaged: String, loss: int) -> void:
-	if SquadronState.explorer_mode:
-		_ally_tickets = MATCH_START_TICKETS
-		_enemy_tickets = MATCH_START_TICKETS
+	if SquadronState.is_endless_match():
+		_ally_tickets = _match_start_tickets
+		_enemy_tickets = _match_start_tickets
 		return
 	var player_fac: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
 	var amt: int = maxi(0, loss)
@@ -8952,9 +9041,9 @@ func _on_cap_destroyed(cap_name: String, fac: String, by_player: bool) -> void:
 	_check_match_end()
 
 func _check_match_end() -> void:
-	if SquadronState.explorer_mode:
-		_ally_tickets = MATCH_START_TICKETS
-		_enemy_tickets = MATCH_START_TICKETS
+	if SquadronState.is_endless_match():
+		_ally_tickets = _match_start_tickets
+		_enemy_tickets = _match_start_tickets
 		return
 	if _round_over:
 		return
@@ -8962,8 +9051,8 @@ func _check_match_end() -> void:
 		_end_round("VICTORY" if _enemy_tickets <= 0 else "DEFEAT")
 
 func _end_round(title_txt: String) -> void:
-	# Explorer Mode battles run infinitely -- never trigger victory/defeat/time-up round end!
-	if _round_over or SquadronState.explorer_mode:
+	# Explorer / Endless Mode battles run infinitely -- never trigger victory/defeat/time-up round end!
+	if _round_over or SquadronState.is_endless_match():
 		return
 	if get_tree() != null and get_tree().paused:
 		get_tree().paused = false
@@ -9045,6 +9134,9 @@ func _reveal_round_summary_after_wipe() -> void:
 	var sub_im: String = ""
 	if SquadronState.mp_rotating_mode and NetClient.is_online():
 		sub_im = "NEXT BATTLE: %s IN %ds" % [next_n.to_upper(), maxi(0, int(ceilf(_intermission_t)))]
+	elif SquadronState.custom_playlist_active and not SquadronState.custom_playlist_entries.is_empty():
+		var pl_tag: String = SquadronState.get_playlist_progress_text()
+		sub_im = "%s  |  %s  |  ALLIES %d - %d ENEMIES" % [pl_tag, str(_theater["name"]).to_upper(), _ally_tickets, _enemy_tickets]
 	elif SquadronState.mp_rotating_mode:
 		sub_im = "NEXT BATTLE: %s  |  ALLIES %d - %d ENEMIES" % [next_n.to_upper(), _ally_tickets, _enemy_tickets]
 	else:
@@ -9065,6 +9157,14 @@ func _get_next_chronological_theater() -> Dictionary:
 	return ths[next_idx] as Dictionary
 
 func _get_next_chronological_button_label() -> String:
+	if SquadronState.custom_playlist_active:
+		if SquadronState.has_next_playlist_entry():
+			var ne: Dictionary = SquadronState.get_next_playlist_entry()
+			var nth: Dictionary = ShipCatalog.get_theater(str(ne.get("map_id", "")))
+			var nm_p: String = str(nth.get("name", ne.get("map_id", "Next Battle"))).split(":")[0].strip_edges().to_upper()
+			var side_p: String = SquadronState.get_faction_side_short(str(nth.get("era", "gcw")), str(ne.get("faction", "alliance")))
+			return "NEXT [%d/%d]: %s (%s)" % [SquadronState.custom_playlist_index + 2, SquadronState.custom_playlist_entries.size(), nm_p, side_p]
+		return "PLAYLIST COMPLETE  |  RETURN TO MENU"
 	var nxt: Dictionary = _get_next_chronological_theater()
 	var nm: String = str(nxt.get("name", "Next Battle")).split(":")[0].strip_edges().to_upper()
 	var yr: String = str(nxt.get("year_label", "")).strip_edges().to_upper()
@@ -9073,6 +9173,20 @@ func _get_next_chronological_button_label() -> String:
 	return "NEXT: %s" % nm
 
 func _launch_next_chronological_map() -> void:
+	if SquadronState.custom_playlist_active:
+		if get_tree() != null and get_tree().paused:
+			get_tree().paused = false
+		_paused = false
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		FlightAudio.set_cavern_reverb(0.0)
+		FlightAudio.fade_out_music(0.4)
+		NetClient.disconnect_room()
+		if SquadronState.advance_custom_playlist():
+			SquadronState.pending_next_battle_hangar = true
+		else:
+			SquadronState.pending_next_battle_hangar = false
+		SquadronState.go_to("res://scenes/main_menu.tscn")
+		return
 	var nxt: Dictionary = _get_next_chronological_theater()
 	if nxt.is_empty():
 		_restart_current_battle()
@@ -10321,13 +10435,13 @@ func _apply_geonosis_core_pose(dt: float = 0.0) -> void:
 	if _geo_core_ship == null or not is_instance_valid(_geo_core_ship):
 		return
 	var ct := _geo_core_crash_t
-	var rot_d := Vector3(4.0, -22.0, -9.0)
+	var rot_d := Vector3(0.0, -22.0, 0.0)
 	var pos := _geo_core_origin
 	if ct >= 0.0:
 		var u := clampf(ct / 5.2, 0.0, 1.0)
 		var drop := pow(u, 1.85)
-		rot_d = Vector3(lerpf(4.0, 28.0, u), lerpf(-22.0, -34.0, u), lerpf(-9.0, -36.0, u))
-		var crash_floor_y := _sample_geonosis_canyon_y(_geo_core_origin.x, _geo_core_origin.z) + 185.0
+		rot_d = Vector3(lerpf(0.0, 26.0, u), lerpf(-22.0, -34.0, u), lerpf(0.0, -34.0, u))
+		var crash_floor_y := _geo_core_origin.y - 95.0
 		pos.y = lerpf(_geo_core_origin.y, crash_floor_y, drop)
 		pos.x += sin(ct * 1.4) * 8.0 * (1.0 - u)
 		if ct >= 5.2:
@@ -10344,7 +10458,7 @@ func _apply_geonosis_core_pose(dt: float = 0.0) -> void:
 	_geo_core_ship.rotation_degrees = rot_d
 
 	var show_beams := (ct < 2.2)
-	var core_rot_b := Basis.from_euler(Vector3(deg_to_rad(rot_d.x - 4.0), deg_to_rad(rot_d.y + 22.0), deg_to_rad(rot_d.z + 9.0)))
+	var core_rot_b := Basis.from_euler(Vector3(deg_to_rad(rot_d.x), deg_to_rad(rot_d.y + 22.0), deg_to_rad(rot_d.z)))
 	for bd in _geo_spha_beams:
 		var bc: MeshInstance3D = bd["core"]
 		var bs: MeshInstance3D = bd["sheath"]
@@ -10483,10 +10597,33 @@ func _update_geonosis_battle(delta: float) -> void:
 			_vfx.spawn_explosion(ep, 6.4, Color(1.0, 0.56, 0.14), true)
 	_apply_geonosis_core_pose(dt)
 
-	# 2. Dynamically swooping LAAT/i Gunships with wingtip-mounted forward-gated emerald composite beams & missiles
+	# 2. Dynamically swooping destructible LAAT/i Gunships with wingtip-mounted emerald beams, damage smoke & fiery crash!
 	for ld in _geo_laats:
 		var ln: Node3D = ld["node"]
 		if not is_instance_valid(ln):
+			continue
+		if not bool(ld.get("alive", true)):
+			if bool(ld.get("crashing", false)):
+				var ct: float = float(ld.get("crash_t", 0.0)) + dt
+				ld["crash_t"] = ct
+				var cvel: Vector3 = (ld.get("crash_vel", Vector3(0.0, -24.0, 0.0)) as Vector3) + Vector3(0.0, -34.0, 0.0) * dt
+				ld["crash_vel"] = cvel
+				var cspin: Vector3 = ld.get("crash_spin", Vector3(0.8, 0.5, 2.8)) as Vector3
+				ln.position += cvel * dt
+				ln.rotation += cspin * dt
+				var scd: float = float(ld.get("smoke_cd", 0.0)) - dt
+				if scd <= 0.0 and _vfx != null:
+					scd = 0.09
+					_vfx.spawn_explosion(ln.global_position, 1.55, Color(1.0, 0.42, 0.10), false)
+				ld["smoke_cd"] = scd
+				var floor_c: float = _sample_geonosis_canyon_y(ln.position.x, ln.position.z) + 3.2
+				if ln.position.y <= floor_c or ct >= 5.5:
+					ln.position.y = floor_c
+					ld["crashing"] = false
+					if _vfx != null:
+						_vfx.spawn_explosion(ln.global_position, 5.6, Color(1.0, 0.50, 0.12), true)
+					FlightAudio.play_explosion(false, ln.global_position, 1.0)
+					ln.visible = false
 			continue
 		var ph := float(ld["phase"]) + _geo_battle_t * float(ld["speed"])
 		var lc: Vector3 = ld["center"]
@@ -10499,6 +10636,14 @@ func _update_geonosis_battle(delta: float) -> void:
 		p_nxt.y = maxf(p_nxt.y, _sample_geonosis_canyon_y(p_nxt.x, p_nxt.z) + 42.0)
 		ln.look_at_from_position(p_now, p_nxt, Vector3.UP)
 		ln.rotate_object_local(Vector3.BACK, -0.32 * signf(float(ld["speed"])))
+		# Trailing fiery damage puffs when LAAT hull falls below 55% HP
+		var lt_ref: Node3D = ld.get("target_node", null) as Node3D
+		if lt_ref != null and is_instance_valid(lt_ref) and float(lt_ref.get("hp")) < float(lt_ref.get("max_hp")) * 0.55:
+			var d_scd: float = float(ld.get("smoke_cd", 0.0)) - dt
+			if d_scd <= 0.0 and _vfx != null:
+				d_scd = 0.18
+				_vfx.spawn_explosion(ln.global_position + ln.global_transform.basis.z * 5.0, 0.72, Color(1.0, 0.46, 0.14), false)
+			ld["smoke_cd"] = d_scd
 		var tgt_base: Vector3 = ld["target"] as Vector3
 		var tx_l: float = tgt_base.x + sin(_geo_battle_t * 1.1 + ph) * 28.0
 		var tz_l: float = tgt_base.z + cos(_geo_battle_t * 0.9 + ph) * 22.0
@@ -11104,9 +11249,9 @@ func _process(delta: float) -> void:
 			_bot_respawn_queue.remove_at(bi)
 
 	# Endless Explorer Mode reinforcement loop: respawn destroyed capital ships & guarantee squadrons never die out!
-	if SquadronState.explorer_mode and not _paused:
-		_ally_tickets = MATCH_START_TICKETS
-		_enemy_tickets = MATCH_START_TICKETS
+	if SquadronState.is_endless_match() and not _paused:
+		_ally_tickets = _match_start_tickets
+		_enemy_tickets = _match_start_tickets
 		for ci in range(_explorer_cap_respawn_queue.size() - 1, -1, -1):
 			var cq: Dictionary = _explorer_cap_respawn_queue[ci]
 			cq["t"] = float(cq["t"]) - delta
@@ -11357,7 +11502,7 @@ func _sync_player_hud(pl: PlayerStarfighter, hud: FlightHUD, sub_txt: String, al
 	else:
 		hud.set_altitude_status(0.0, "")
 		hud.set_battle_zone_guidance(false, Vector3.ZERO, false, 0.0)
-	hud.set_tickets(_ally_tickets, _enemy_tickets, MATCH_START_TICKETS)
+	hud.set_tickets(_ally_tickets, _enemy_tickets, _match_start_tickets)
 	var lead_d: Dictionary = pl.get_lead_point()
 	var spd_f: float = clampf(pl.speed / maxf(1.0, pl.boost_speed), 0.0, 1.0)
 	var tactical_contacts: Array = _build_tactical_contacts_for_player(pl, alive_subs)

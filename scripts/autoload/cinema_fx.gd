@@ -4596,60 +4596,74 @@ func _build_profile(theater: String) -> Dictionary:
 			d["disc_r"] = 0.82
 			d["orbital_start"] = false
 			d["planet_enabled"] = 0.0
-			d["planet_atmo_col"] = Color(0.54, 0.74, 0.96)
-			d["ibl_under_col"] = Color(0.30, 0.42, 0.56)
-			d["nebula_a"] = Color(0.04, 0.06, 0.12)
-			d["nebula_b"] = Color(0.06, 0.10, 0.18)
-			d["nebula_strength"] = 0.44
-			d["zenith_col"] = Color(0.05, 0.14, 0.32)
-			d["mid_col"] = Color(0.16, 0.32, 0.54)
-			d["horizon_col"] = Color(0.62, 0.76, 0.92)
-			d["ground_col"] = Color(0.14, 0.20, 0.30)
-			d["cloud_lit_col"] = Color(0.86, 0.92, 0.98)
-			d["cloud_shd_col"] = Color(0.12, 0.20, 0.34)
-			d["sun_dir"] = Vector3(-0.28, 0.24, -0.93).normalized()
-			d["sun_col"] = Color(0.96, 0.97, 1.0)
-			d["sun_size"] = 0.018
-			d["sun_gain"] = 2.2
-			d["cloud_cover"] = 0.64
-			d["cloud_scale"] = 2.8
-			d["cloud_sharpness"] = 0.52
-			d["mie_strength"] = 0.34
-			d["sky_gain"] = 1.00
-			d["surf_amb"] = 0.22
-			d["surf_exp"] = 0.95
+			d["planet_atmo_col"] = Color(0.56, 0.76, 0.96)
+			d["ibl_under_col"] = Color(0.38, 0.50, 0.66)
+			d["nebula_a"] = Color(0.02, 0.05, 0.14)
+			d["nebula_b"] = Color(0.04, 0.09, 0.22)
+			d["haze_tint"] = Color(0.03, 0.07, 0.16)
+			d["nebula_strength"] = 0.48
+			# TFA Starkiller Base crisp cold alpine daylight (33823.webp): icy steel-blue zenith,
+			# silver-blue alpine horizon haze, cool wintry sunlight, zero muddy grey or pink wash.
+			d["zenith_col"] = Color(0.11, 0.25, 0.48)
+			d["mid_col"] = Color(0.32, 0.48, 0.68)
+			d["horizon_col"] = Color(0.76, 0.86, 0.96)
+			d["ground_col"] = Color(0.26, 0.36, 0.50)
+			d["cloud_lit_col"] = Color(0.95, 0.98, 1.0)
+			d["cloud_shd_col"] = Color(0.26, 0.38, 0.54)
+			d["sun_dir"] = Vector3(-0.28, 0.30, -0.91).normalized()
+			d["sun_col"] = Color(0.94, 0.97, 1.0)
+			d["sun_size"] = 0.019
+			d["sun_gain"] = 2.05
+			d["sun2_dir"] = Vector3(-0.28, 0.30, -0.91).normalized()
+			d["sun2_col"] = Color(1.0, 0.42, 0.18)
+			d["sun2_strength"] = 0.0
+			d["cloud_cover"] = 0.60
+			d["cloud_scale"] = 2.6
+			d["cloud_sharpness"] = 0.48
+			d["mie_strength"] = 0.30
+			d["sky_gain"] = 1.04
+			d["surf_amb"] = 0.20
+			d["surf_exp"] = 0.94
 			d["grade_bright"] = 0.99
-			d["grade_contrast"] = 1.14
+			d["grade_contrast"] = 1.16
 			d["grade_sat"] = 1.08
-			d["starkiller_drain_t"] = 0.14
-			d["fog_col"] = Color(0.34, 0.44, 0.58)
+			d["glow_hdr_threshold"] = 1.48
+			d["glow_intensity"] = 0.42
+			d["glow_strength"] = 0.86
+			d["glow_bloom"] = 0.055
+			d["starkiller_drain_t"] = 0.08
+			d["fog_col"] = Color(0.58, 0.70, 0.84)
 			d["fog_density"] = 0.00014
-			d["fog_begin"] = 260.0
-			d["fog_end"] = 5800.0
-			d["fog_depth_max"] = 0.64
-			d["fog_aerial"] = 0.28
-			d["fog_sun_scatter"] = 0.14
-			d["fog_energy"] = 0.82
-			d["fog_height"] = -68.0
-			d["fog_height_density"] = 0.0009
-			d["fog_sky_affect"] = 0.06
-			d["vol_fog_density"] = 0.00010
-			d["vol_fog_albedo"] = Color(0.38, 0.48, 0.64)
-			d["vol_fog_aniso"] = 0.52
-			d["surf_sun_col"] = Color(0.95, 0.96, 1.0)
-			d["surf_sun_e"] = 2.85
-			d["surf_sun_rot"] = Vector3(-18.0, -24.0, 0.0)
-			d["surf_fill_col"] = Color(0.32, 0.50, 0.76)
-			d["surf_fill_e"] = 0.38
-			d["surf_rim_col"] = Color(1.0, 0.26, 0.14)
-			d["surf_rim_e"] = 0.56
+			d["fog_begin"] = 340.0
+			d["fog_end"] = 6800.0
+			d["fog_curve"] = 1.12
+			d["fog_depth_max"] = 0.68
+			d["fog_aerial"] = 0.34
+			d["fog_sun_scatter"] = 0.15
+			d["fog_energy"] = 0.90
+			d["fog_height"] = -52.0
+			d["fog_height_density"] = 0.0013
+			d["fog_sky_affect"] = 0.05
+			d["vol_fog_density"] = 0.00018
+			d["vol_fog_albedo"] = Color(0.64, 0.76, 0.90)
+			d["vol_fog_aniso"] = 0.68
+			d["vol_fog_sky_affect"] = 0.04
+			d["surf_sun_col"] = Color(0.92, 0.96, 1.0)
+			d["surf_sun_e"] = 3.15
+			d["surf_sun_rot"] = Vector3(-19.0, -28.0, 0.0)
+			d["surf_fill_col"] = Color(0.36, 0.56, 0.84)
+			d["surf_fill_e"] = 0.36
+			d["surf_fill_rot"] = Vector3(18.0, 142.0, 0.0)
+			d["surf_rim_col"] = Color(0.76, 0.88, 1.0)
+			d["surf_rim_e"] = 0.34
 			d["orb_amb"] = 0.036
 			d["orb_exp"] = 0.94
-			d["orb_sun_col"] = Color(1.0, 0.90, 0.84)
+			d["orb_sun_col"] = Color(0.96, 0.97, 1.0)
 			d["orb_sun_e"] = 4.35
 			d["orb_sun_rot"] = Vector3(-22.0, -84.0, 0.0)
-			d["orb_fill_col"] = Color(1.0, 0.28, 0.18)
-			d["orb_fill_e"] = 0.32
+			d["orb_fill_col"] = Color(0.32, 0.52, 0.80)
+			d["orb_fill_e"] = 0.30
+			d["orb_rim_col"] = Color(0.70, 0.86, 1.0)
 			d["orb_rim_e"] = 0.22
 		"supremacy_dqar":
 			d["tex"] = "res://assets/planets/endor_globe.jpg"
@@ -4869,6 +4883,25 @@ func _build_profile(theater: String) -> Dictionary:
 			d["orb_fill_e"] = 0.40
 			d["orb_rim_col"] = Color(0.74, 0.86, 1.0)
 			d["orb_rim_e"] = 0.50
+		"hangar_cis":
+			d["tex"] = "res://assets/planets/coruscant_globe.jpg"
+			d["disc_r"] = 0.80
+			d["planet_dir"] = Vector3(-0.36, -0.20, -0.91).normalized()
+			d["planet_ang_rad"] = 0.44
+			d["planet_gain"] = 0.96
+			d["planet_atmo_col"] = Color(0.26, 0.68, 1.0)
+			d["planet_night_city"] = 0.72
+			d["ibl_studio_mode"] = 1.0
+			d["ibl_intensity"] = 1.04
+			d["ibl_under_col"] = Color(0.16, 0.24, 0.34)
+			d["nebula_a"] = Color(0.02, 0.08, 0.18)
+			d["nebula_b"] = Color(0.05, 0.06, 0.16)
+			d["orb_amb"] = 0.25
+			d["orb_exp"] = 1.02
+			d["orb_sun_e"] = 2.55
+			d["orb_fill_e"] = 0.44
+			d["orb_rim_col"] = Color(0.46, 0.86, 1.0)
+			d["orb_rim_e"] = 0.54
 		_:
 			d["tex"] = "res://assets/planets/coruscant_globe.jpg"
 			d["disc_r"] = 0.80
@@ -4917,6 +4950,8 @@ func _apply_space_sector_profile(theater: String, d: Dictionary) -> void:
 			sector = "core"; rot_y = -0.75; tilt_x = 0.16; bg_gain = 0.72
 		"hangar_imperial":
 			sector = "core"; rot_y = 2.65; tilt_x = -0.10; bg_gain = 0.68
+		"hangar_cis":
+			sector = "core"; rot_y = -1.35; tilt_x = 0.12; bg_gain = 0.72
 		"endor_executor":
 			sector = "outer_rim"; rot_y = 0.06; tilt_x = 0.04; bg_gain = 0.92
 		"death_star":
@@ -5828,43 +5863,83 @@ func set_scarif_surface_death_star(world_env: WorldEnvironment, alpha: float) ->
 	sm.set_shader_parameter("scarif_ds_alpha", a)
 
 func apply_starkiller_drain(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fill_light: DirectionalLight3D, drain_t: float) -> void:
+	# Three-act TFA Starkiller Base solar-drain progression:
+	# 1) 0.00..0.30: Crisp cold alpine daylight (icy steel-blue sky, silver-blue haze, crisp snow contrast)
+	# 2) 0.35..0.70: Dying-star crimson-amber twilight (burning low sun, deep polar indigo zenith, glowing vol fog)
+	# 3) 0.70..1.00: Starry polar night (full starfield in sapphire-black zenith, cobalt-silver moonlight ridges)
 	var t: float = clampf(drain_t, 0.0, 1.0)
-	var twi_k: float = clampf(t * 2.0, 0.0, 1.0)
-	var ngt_k: float = clampf((t - 0.48) / 0.52, 0.0, 1.0)
+	var twi_k: float = _smoothstep_scalar(0.28, 0.54, t)
+	var ngt_k: float = _smoothstep_scalar(0.62, 0.92, t)
+	var twi_peak: float = _smoothstep_scalar(0.28, 0.52, t) * (1.0 - _smoothstep_scalar(0.62, 0.88, t))
+	var day_boost_k: float = _smoothstep_scalar(0.06, 0.28, t) * (1.0 - _smoothstep_scalar(0.30, 0.52, t))
+	var drain_sun_dir: Vector3 = Vector3(-0.28, 0.30, -0.91).normalized()
 	if world_env != null and world_env.environment != null:
 		var env: Environment = world_env.environment
 		if env.sky != null:
 			var sm: ShaderMaterial = env.sky.sky_material as ShaderMaterial
 			if sm != null:
 				sm.set_shader_parameter("starkiller_dark_t", t)
-		env.ambient_light_energy = lerpf(0.24, 0.10, t)
-		var fog_day: Color = Color(0.36, 0.48, 0.64)
-		var fog_twi: Color = Color(0.20, 0.28, 0.42)
-		var fog_ngt: Color = Color(0.04, 0.06, 0.12)
+				var cur_sky_gain: float = lerpf(lerpf(1.04, 0.96, twi_k), 0.94, ngt_k) + day_boost_k * 0.18
+				sm.set_shader_parameter("sky_gain", cur_sky_gain)
+				sm.set_shader_parameter("sun_dir", drain_sun_dir)
+				var sky_sun_col: Color = Color(0.94, 0.97, 1.0).lerp(Color(1.0, 0.42, 0.22), twi_k).lerp(Color(0.56, 0.68, 0.90), ngt_k)
+				sm.set_shader_parameter("sun_col", sky_sun_col)
+				sm.set_shader_parameter("sun_gain", lerpf(lerpf(2.05, 1.25, twi_k), 0.35, ngt_k))
+				sm.set_shader_parameter("mie_strength", lerpf(lerpf(0.30, 0.44, twi_k), 0.12, ngt_k))
+				sm.set_shader_parameter("cloud_cover", lerpf(lerpf(0.60, 0.52, twi_k), 0.34, ngt_k))
+				sm.set_shader_parameter("sun2_dir", drain_sun_dir)
+				sm.set_shader_parameter("sun2_col", Color(1.0, 0.42, 0.18).lerp(Color(0.96, 0.22, 0.10), ngt_k))
+				sm.set_shader_parameter("sun2_strength", twi_peak * 0.95)
+				sm.set_shader_parameter("space_bg_gain", lerpf(0.84, 0.50, ngt_k))
+		env.ambient_light_energy = lerpf(lerpf(0.20, 0.14, twi_k), 0.09, ngt_k)
+		var fog_day: Color = Color(0.58, 0.70, 0.84)
+		var fog_twi: Color = Color(0.24, 0.28, 0.42)
+		var fog_ngt: Color = Color(0.04, 0.07, 0.14)
 		var cur_fog: Color = fog_day.lerp(fog_twi, twi_k).lerp(fog_ngt, ngt_k)
 		env.fog_light_color = cur_fog
-		env.fog_light_energy = lerpf(0.84, 0.42, t)
+		env.fog_light_energy = lerpf(lerpf(0.90, 0.68, twi_k), 0.34, ngt_k)
+		env.fog_sun_scatter = lerpf(0.15, 0.08, ngt_k) + twi_peak * 0.24
+		env.fog_depth_begin = 340.0
+		env.fog_depth_end = lerpf(6800.0, 5600.0, ngt_k)
+		env.fog_density = lerpf(0.68, 0.74, ngt_k)
+		env.fog_aerial_perspective = lerpf(lerpf(0.34, 0.26, twi_k), 0.16, ngt_k)
+		env.fog_height = -52.0
+		env.fog_height_density = lerpf(lerpf(0.0013, 0.0017, twi_k), 0.0014, ngt_k)
 		if env.volumetric_fog_enabled:
-			env.volumetric_fog_albedo = cur_fog
-		env.tonemap_exposure = lerpf(0.96, 1.05, ngt_k)
+			var vol_day: Color = Color(0.64, 0.76, 0.90)
+			var vol_twi: Color = Color(0.58, 0.36, 0.32)
+			var vol_ngt: Color = Color(0.22, 0.32, 0.54)
+			env.volumetric_fog_albedo = vol_day.lerp(vol_twi, twi_k).lerp(vol_ngt, ngt_k)
+			env.volumetric_fog_density = lerpf(0.00018, 0.00028, ngt_k) + twi_peak * 0.00016
+			env.volumetric_fog_anisotropy = lerpf(0.68, 0.74, ngt_k) + twi_peak * 0.09
+		env.tonemap_exposure = lerpf(lerpf(0.94, 0.98, twi_k), 1.06, ngt_k)
+		if env.adjustment_enabled:
+			env.adjustment_contrast = lerpf(lerpf(1.16, 1.18, twi_k), 1.14, ngt_k)
+			env.adjustment_saturation = lerpf(lerpf(1.08, 1.06, twi_k), 1.08, ngt_k)
+		if env.glow_enabled:
+			env.glow_intensity = lerpf(lerpf(0.42, 0.50, twi_k), 0.56, ngt_k)
 	if key_sun != null:
-		var sun_day: Color = Color(0.95, 0.97, 1.0)
-		var sun_twi: Color = Color(0.90, 0.78, 0.68)
-		var sun_ngt: Color = Color(0.28, 0.40, 0.64)
+		var sun_day: Color = Color(0.92, 0.96, 1.0)
+		var sun_twi: Color = Color(1.0, 0.42, 0.22)
+		var sun_ngt: Color = Color(0.46, 0.64, 0.94)
 		key_sun.light_color = sun_day.lerp(sun_twi, twi_k).lerp(sun_ngt, ngt_k)
-		key_sun.light_energy = lerpf(2.85, 0.32, t)
+		key_sun.light_energy = lerpf(lerpf(3.15, 1.85, twi_k), 0.44, ngt_k)
+		key_sun.light_volumetric_fog_energy = lerpf(1.05, 0.55, ngt_k) + twi_peak * 0.85
 		var sp: Node = key_sun.get_parent()
 		if sp != null:
 			var rim: DirectionalLight3D = sp.get_node_or_null("CinemaRimLight") as DirectionalLight3D
 			if rim != null:
-				rim.light_color = Color(0.48, 0.70, 0.98).lerp(Color(0.28, 0.46, 0.76), ngt_k)
-				rim.light_energy = lerpf(0.28, 0.18, ngt_k)
+				var rim_day: Color = Color(0.76, 0.88, 1.0)
+				var rim_twi: Color = Color(0.98, 0.46, 0.24)
+				var rim_ngt: Color = Color(0.36, 0.58, 0.92)
+				rim.light_color = rim_day.lerp(rim_twi, twi_k).lerp(rim_ngt, ngt_k)
+				rim.light_energy = lerpf(lerpf(0.34, 0.38, twi_k), 0.22, ngt_k)
 	if fill_light != null:
-		var fill_day: Color = Color(0.34, 0.54, 0.80)
-		var fill_twi: Color = Color(0.24, 0.40, 0.64)
-		var fill_ngt: Color = Color(0.14, 0.22, 0.36)
+		var fill_day: Color = Color(0.36, 0.56, 0.84)
+		var fill_twi: Color = Color(0.18, 0.32, 0.58)
+		var fill_ngt: Color = Color(0.14, 0.24, 0.44)
 		fill_light.light_color = fill_day.lerp(fill_twi, twi_k).lerp(fill_ngt, ngt_k)
-		fill_light.light_energy = lerpf(0.40, 0.18, t)
+		fill_light.light_energy = lerpf(lerpf(0.30, 0.26, twi_k), 0.16, ngt_k)
 
 func _disable_shadow_recursive(node: Node) -> void:
 	if node is GeometryInstance3D:
@@ -6047,6 +6122,7 @@ func build_skybox_battle(theater_id: String, era: String, _sun_d: Vector3, haze_
 
 	for cs in cap_specs:
 		var m := ShipCatalog.instantiate_glb(str(cs[0]), float(cs[1]), 180.0)
+		ShipCatalog.set_landing_gear_state(m, 0.0)
 		if theater_id == "scarif" and "shield-gate.glb" in str(cs[0]):
 			m.name = "SkyboxScarifShieldGate"
 		m.position = cs[2]

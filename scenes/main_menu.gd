@@ -35,6 +35,14 @@ var _mp_screen: Control = null
 var _faction_screen: Control = null
 var _hangar_screen: Control = null
 var _options_screen: Control = null
+var _playlist_screen: Control = null
+var _playlist_era_filter: String = "all"
+var _playlist_era_btns: Dictionary = {}
+var _playlist_catalog_list: VBoxContainer = null
+var _playlist_queue_list: VBoxContainer = null
+var _playlist_queue_hdr: Label = null
+var _playlist_launch_btn: Button = null
+var _playlist_quick_btn: Button = null
 var _home_tile_btns: Dictionary = {}
 var _mp_server_cards: Dictionary = {}
 var _mp_callsign_edit: LineEdit = null
@@ -69,6 +77,10 @@ var _hangar_p2_lbl: Label = null
 var _hangar_split_btn: Button = null
 var _options_gfx_col: VBoxContainer = null
 var _options_split_col: VBoxContainer = null
+var _options_tab: String = "gameplay" # "gameplay", "splitscreen", "graphics", "audio"
+var _options_tab_btns: Dictionary = {}
+var _options_tab_pages: Dictionary = {}
+var _options_content_host: Control = null
 var _credits_starfield: _StarfieldBackdrop = null
 var _credits_speed_lbl: Label = null
 var _credits_top_spacer: Control = null
@@ -271,7 +283,7 @@ func _ready() -> void:
 					break
 			if not cur_ship_valid and not next_pool.is_empty():
 				SquadronState.selected_ship_id = str(next_pool[0])
-		_flow_mode = "explorer" if SquadronState.explorer_mode else "battle"
+		_flow_mode = "playlist" if SquadronState.custom_playlist_active else ("explorer" if SquadronState.explorer_mode else "battle")
 		_active_tab = "explorer" if _flow_mode == "explorer" else "assault"
 		_hangar_show_all_ships = false
 		SquadronState.mp_rotating_mode = false
@@ -516,6 +528,8 @@ func _apply_briefing_room_materials_recursive(node: Node) -> void:
 
 func _resolve_hangar_kind() -> String:
 	if SquadronState.selected_faction == "empire":
+		if SquadronState.selected_era == "clone_wars":
+			return "cis"
 		return "imperial"
 	if SquadronState.selected_era == "clone_wars":
 		return "venator"
@@ -686,6 +700,8 @@ func _rebuild_hangar_environment(kind: String) -> void:
 	var bay_glb: String = "res://assets/hangars/rebel_home_one_hangar.glb"
 	if kind == "venator":
 		bay_glb = "res://assets/hangars/venator_republic_hangar.glb"
+	elif kind == "cis":
+		bay_glb = "res://assets/hangars/cis_separatist_hangar.glb"
 	elif kind == "imperial":
 		bay_glb = "res://assets/hangars/imperial_isd_hangar.glb"
 	var bay_scn: PackedScene = ResourceLoader.load(bay_glb) as PackedScene
@@ -719,7 +735,7 @@ void fragment() {
 """
 	var sh_m := ShaderMaterial.new()
 	sh_m.shader = sh_code
-	sh_m.set_shader_parameter("field_col", Color(0.22, 0.78, 1.0) if kind == "venator" else (Color(0.56, 0.84, 1.0) if kind == "imperial" else Color(0.32, 0.72, 1.0)))
+	sh_m.set_shader_parameter("field_col", Color(0.22, 0.78, 1.0) if kind == "venator" else (Color(0.18, 0.86, 1.0) if kind == "cis" else (Color(0.56, 0.84, 1.0) if kind == "imperial" else Color(0.32, 0.72, 1.0))))
 	shield.material_override = sh_m
 	shield.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_hangar_stage_root.add_child(shield)
@@ -788,6 +804,25 @@ void fragment() {
 				["res://assets/fotg/hangar/container_red.glb", 2.05, Vector3(21.2, 0.0, -7.0), 18.0],
 				["res://assets/fotg/hangar/container_red.glb", 2.05, Vector3(-20.4, 0.0, -7.8), -14.0],
 			]
+	elif kind == "cis":
+		parked = [
+			["cis_shuttle", Vector3(-20.8, 0.0, -20.5), 22.0, 18.0],
+			["tridroid", Vector3(20.6, 0.0, -17.5), -26.0, 5.8],
+			["vulture", Vector3(-21.4, 0.0, 5.4) if is_split_env else Vector3(-21.4, 0.0, 3.2), 20.0, 6.9],
+			["hyena", Vector3(22.0, 0.0, 9.4) if is_split_env else Vector3(22.0, 0.0, 8.8), -20.0, 11.2],
+		]
+		if is_split_env:
+			props = [
+				["res://assets/fotg/hangar/droid_gonk.glb", 1.12, Vector3(18.6, 0.0, 9.2), -34.0],
+				["res://assets/fotg/hangar/container_green.glb", 2.05, Vector3(21.4, 0.0, -6.2), 10.0],
+				["res://assets/fotg/hangar/container_green.glb", 2.05, Vector3(-21.0, 0.0, -7.2), -14.0],
+			]
+		else:
+			props = [
+				["res://assets/fotg/hangar/droid_gonk.glb", 1.12, Vector3(18.6, 0.0, -1.4), -34.0],
+				["res://assets/fotg/hangar/container_green.glb", 2.05, Vector3(21.2, 0.0, -6.8), 10.0],
+				["res://assets/fotg/hangar/container_green.glb", 2.05, Vector3(-20.0, 0.0, -7.4), -14.0],
+			]
 	elif kind == "imperial":
 		parked = [
 			["lambda", Vector3(-21.0, 0.0, -21.0), 22.0, 20.0],
@@ -851,7 +886,7 @@ void fragment() {
 
 	# Dramatic cinematic hangar lighting (hero SpotLight3D + deck glow + bay opening bounce)
 	var hero_spot := SpotLight3D.new()
-	hero_spot.light_color = Color(1.0, 0.94, 0.84) if kind == "rebel" else (Color(0.94, 0.96, 1.0) if kind == "venator" else Color(0.86, 0.93, 1.0))
+	hero_spot.light_color = Color(1.0, 0.94, 0.84) if kind == "rebel" else (Color(0.94, 0.96, 1.0) if kind == "venator" else (Color(0.76, 0.90, 1.0) if kind == "cis" else Color(0.86, 0.93, 1.0)))
 	hero_spot.light_energy = 28.0 if is_split_env else 26.0
 	hero_spot.spot_range = 56.0 if is_split_env else 48.0
 	hero_spot.spot_angle = 58.0 if is_split_env else 44.0
@@ -880,7 +915,7 @@ void fragment() {
 
 		var bay_floor_bounce := OmniLight3D.new()
 		bay_floor_bounce.name = "HangarBayFloorBounce"
-		bay_floor_bounce.light_color = Color(0.28, 0.72, 1.0) if kind == "venator" else (Color(0.42, 0.76, 1.0) if kind == "rebel" else Color(0.56, 0.78, 1.0))
+		bay_floor_bounce.light_color = Color(0.28, 0.72, 1.0) if kind == "venator" else (Color(0.18, 0.78, 1.0) if kind == "cis" else (Color(0.42, 0.76, 1.0) if kind == "rebel" else Color(0.56, 0.78, 1.0)))
 		bay_floor_bounce.light_energy = 4.2
 		bay_floor_bounce.omni_range = 34.0
 		bay_floor_bounce.omni_attenuation = 1.15
@@ -890,7 +925,7 @@ void fragment() {
 
 		var deck_under_bounce := OmniLight3D.new()
 		deck_under_bounce.name = "HangarDeckWarmBounce"
-		deck_under_bounce.light_color = Color(1.0, 0.80, 0.56) if kind == "rebel" else (Color(0.86, 0.90, 0.98) if kind == "venator" else Color(0.68, 0.78, 0.92))
+		deck_under_bounce.light_color = Color(1.0, 0.80, 0.56) if kind == "rebel" else (Color(0.86, 0.90, 0.98) if kind == "venator" else (Color(0.42, 0.76, 0.96) if kind == "cis" else Color(0.68, 0.78, 0.92)))
 		deck_under_bounce.light_energy = 3.2
 		deck_under_bounce.omni_range = 24.0
 		deck_under_bounce.omni_attenuation = 1.25
@@ -955,6 +990,10 @@ void fragment() {
 		bg_items.append({"gen": _deferred_hangar_gen, "type": "capital", "glb": "res://assets/fotg/venator.glb", "extent": 680.0, "rot_y": 114.0, "pos": Vector3(-220.0, 85.0, -1480.0)})
 		if not (is_mob_os and not is_auto):
 			bg_items.append({"gen": _deferred_hangar_gen, "type": "capital", "glb": "res://assets/og/acclamator.glb", "extent": 420.0, "rot_y": 128.0, "pos": Vector3(360.0, 42.0, -1220.0)})
+	elif kind == "cis":
+		bg_items.append({"gen": _deferred_hangar_gen, "type": "capital", "glb": "res://assets/env/providence_aaa.glb", "extent": 680.0, "rot_y": -114.0, "pos": Vector3(240.0, 88.0, -1480.0)})
+		if not (is_mob_os and not is_auto):
+			bg_items.append({"gen": _deferred_hangar_gen, "type": "capital", "glb": "res://assets/fotg/munificent.glb", "extent": 420.0, "rot_y": -124.0, "pos": Vector3(-280.0, 52.0, -1120.0)})
 	elif kind == "imperial":
 		bg_items.append({"gen": _deferred_hangar_gen, "type": "capital", "glb": "res://assets/fotg/isd.glb", "extent": 720.0, "rot_y": -118.0, "pos": Vector3(260.0, 92.0, -1580.0)})
 		if not (is_mob_os and not is_auto):
@@ -966,7 +1005,7 @@ void fragment() {
 
 	# Ambient patrolling starfighters & dust motes (desktop/automated only to save mobile RAM/draw calls)
 	if not (is_mob_os and not is_auto):
-		var patrol_ids: Array = ["arc170", "vwing", "delta7"] if kind == "venator" else (["tie_interceptor", "tie_fighter", "tie_interceptor"] if kind == "imperial" else ["xwing", "awing", "ywing"])
+		var patrol_ids: Array = ["arc170", "vwing", "delta7"] if kind == "venator" else (["vulture", "tridroid", "nantex"] if kind == "cis" else (["tie_interceptor", "tie_fighter", "tie_interceptor"] if kind == "imperial" else ["xwing", "awing", "ywing"]))
 		for pi in range(3):
 			bg_items.append({"gen": _deferred_hangar_gen, "type": "patrol", "ship_id": str(patrol_ids[pi]), "pi": pi})
 		bg_items.append({"gen": _deferred_hangar_gen, "type": "motes"})
@@ -1016,6 +1055,7 @@ func _spawn_hangar_bg_item(item: Dictionary) -> void:
 		_ground_on_deck(prn, 0.0)
 	elif kind_s == "capital":
 		var cap := ShipCatalog.instantiate_glb(str(item["glb"]), float(item["extent"]), float(item["rot_y"]))
+		ShipCatalog.set_landing_gear_state(cap, 0.0)
 		cap.position = item["pos"] as Vector3
 		_hangar_stage_root.add_child(cap)
 	elif kind_s == "patrol":
@@ -1438,7 +1478,7 @@ func set_hangar_kind_preview(era: String, faction: String, ship_id: String = "")
 	if not ship_id.is_empty():
 		_set_showcase_ship(ship_id)
 	else:
-		var def_sid: String = "arc170" if _hangar_kind == "venator" else ("tie_interceptor" if _hangar_kind == "imperial" else "xwing")
+		var def_sid: String = "arc170" if _hangar_kind == "venator" else ("vulture" if _hangar_kind == "cis" else ("tie_interceptor" if _hangar_kind == "imperial" else "xwing"))
 		_set_showcase_ship(def_sid)
 	if SquadronState.splitscreen_enabled:
 		var p2_sid: String = _validate_p2_ship_for_theater(false)
@@ -2174,6 +2214,8 @@ func _get_active_screen_root() -> Control:
 			return _hangar_screen
 		"options":
 			return _options_screen
+		"playlist":
+			return _playlist_screen
 		_:
 			return _home_screen
 
@@ -2247,6 +2289,8 @@ func _ensure_gamepad_focus() -> void:
 				target = _floating_launch_btn if (_floating_launch_btn != null and _floating_launch_btn.is_visible_in_tree()) else _hangar_ship_next_btn
 			"options":
 				target = _find_first_focusable_button(_options_screen)
+			"playlist":
+				target = _playlist_launch_btn if (_playlist_launch_btn != null and not _playlist_launch_btn.disabled and _playlist_launch_btn.is_visible_in_tree()) else _find_first_focusable_button(_playlist_screen)
 		if target == null:
 			target = _find_first_focusable_button(active_root)
 	if target != null and is_instance_valid(target):
@@ -2272,7 +2316,13 @@ func _go_back_menu() -> void:
 			FlightAudio.play_sfx("ui_click", -10.0)
 			if _flow_mode == "multiplayer":
 				NetClient.disconnect_room()
-			_set_menu_screen("faction")
+			if _flow_mode == "playlist":
+				_set_menu_screen("playlist")
+			else:
+				_set_menu_screen("faction")
+		"playlist":
+			FlightAudio.play_sfx("ui_click", -10.0)
+			_set_menu_screen("home")
 		"faction":
 			FlightAudio.play_sfx("ui_click", -10.0)
 			_set_menu_screen("multiplayer" if _flow_mode == "multiplayer" else "level")
@@ -2893,9 +2943,10 @@ func _build_ui() -> void:
 	ui.add_child(_launch_dock)
 	_primary_launch_btn = _floating_launch_btn
 
-	# Build all 6 screens once so navigation is instant and all controls exist immediately
+	# Build all 7 screens once so navigation is instant and all controls exist immediately
 	_build_home_screen(is_mob_ui)
 	_build_level_screen(is_mob_ui)
+	_build_playlist_screen(is_mob_ui)
 	_build_mp_screen(is_mob_ui)
 	_build_faction_screen(is_mob_ui)
 	_build_hangar_screen(is_mob_ui)
@@ -2947,27 +2998,66 @@ func _build_home_screen(is_mob_ui: bool) -> void:
 	vb.add_child(row2)
 
 	_home_tile_btns.clear()
-	var top_defs: Array = [
-		["battle", "BATTLE", "STARFIGHTER ASSAULT", "res://assets/ui/menu_tile_battle.jpg", SwUiTheme.AMBER_ACCENT],
-		["explorer", "EXPLORER", "FREE FLIGHT & GALAXY", "res://assets/ui/menu_tile_explorer.jpg", Color(0.32, 0.76, 1.0)],
-		["multiplayer", "MULTIPLAYER", "2 CLOUDFLARE 6v6 SERVERS", "res://assets/ui/menu_tile_multiplayer.jpg", SwUiTheme.ALERT_RED],
-	]
-	for td in top_defs:
-		var tid: String = str(td[0])
-		var tile := _BattlefrontTileButton.new()
-		tile.name = "HomeTile_" + tid
-		tile.setup_tile(str(td[1]), str(td[2]), str(td[3]), td[4] as Color, false, is_mob_ui)
-		tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tile.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		tile.pressed.connect(func():
-			FlightAudio.play_sfx("ui_confirm", -9.5)
-			_enter_mode_level_select(tid)
-		)
-		row1.add_child(tile)
-		_home_tile_btns[tid] = tile
+	# Column 1: BATTLE (tall)
+	var battle_tile := _BattlefrontTileButton.new()
+	battle_tile.name = "HomeTile_battle"
+	battle_tile.setup_tile("BATTLE", "STARFIGHTER ASSAULT", "res://assets/ui/menu_tile_battle.jpg", SwUiTheme.AMBER_ACCENT, false, is_mob_ui)
+	battle_tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	battle_tile.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	battle_tile.pressed.connect(func():
+		FlightAudio.play_sfx("ui_confirm", -9.5)
+		_enter_mode_level_select("battle")
+	)
+	row1.add_child(battle_tile)
+	_home_tile_btns["battle"] = battle_tile
+
+	# Column 2: Halved vertically -> Top 50% EXPLORER, Bottom 50% PLAYLIST (Custom Battle Queue)
+	var mid_col := VBoxContainer.new()
+	mid_col.name = "HomeMidSplitCol"
+	mid_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mid_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	mid_col.add_theme_constant_override("separation", 8 if is_mob_ui else 12)
+	row1.add_child(mid_col)
+
+	var exp_tile := _BattlefrontTileButton.new()
+	exp_tile.name = "HomeTile_explorer"
+	exp_tile.setup_tile("EXPLORER", "FREE FLIGHT & GALAXY", "res://assets/ui/menu_tile_explorer.jpg", Color(0.32, 0.76, 1.0), true, is_mob_ui)
+	exp_tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	exp_tile.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	exp_tile.pressed.connect(func():
+		FlightAudio.play_sfx("ui_confirm", -9.5)
+		_enter_mode_level_select("explorer")
+	)
+	mid_col.add_child(exp_tile)
+	_home_tile_btns["explorer"] = exp_tile
+
+	var pl_tile := _BattlefrontTileButton.new()
+	pl_tile.name = "HomeTile_playlist"
+	pl_tile.setup_tile("PLAYLIST", "CUSTOM BATTLE QUEUE", "res://assets/maps/coruscant.jpg", Color(0.98, 0.72, 0.24), true, is_mob_ui)
+	pl_tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pl_tile.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	pl_tile.pressed.connect(func():
+		FlightAudio.play_sfx("ui_confirm", -9.5)
+		_enter_mode_level_select("playlist")
+	)
+	mid_col.add_child(pl_tile)
+	_home_tile_btns["playlist"] = pl_tile
+
+	# Column 3: MULTIPLAYER (tall)
+	var mp_tile := _BattlefrontTileButton.new()
+	mp_tile.name = "HomeTile_multiplayer"
+	mp_tile.setup_tile("MULTIPLAYER", "2 CLOUDFLARE 6v6 SERVERS", "res://assets/ui/menu_tile_multiplayer.jpg", SwUiTheme.ALERT_RED, false, is_mob_ui)
+	mp_tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mp_tile.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	mp_tile.pressed.connect(func():
+		FlightAudio.play_sfx("ui_confirm", -9.5)
+		_enter_mode_level_select("multiplayer")
+	)
+	row1.add_child(mp_tile)
+	_home_tile_btns["multiplayer"] = mp_tile
 
 	var bot_defs: Array = [
-		["options", "OPTIONS", "GRAPHICS & SPLITSCREEN", "res://assets/ui/menu_tile_options.jpg", Color(0.30, 0.68, 1.0)],
+		["options", "OPTIONS", "GAMEPLAY, GRAPHICS & AUDIO", "res://assets/ui/menu_tile_options.jpg", Color(0.30, 0.68, 1.0)],
 		["credits", "CREDITS & LICENSES", "ASSETS & SOUNDTRACK", "res://assets/ui/menu_tile_credits.jpg", SwUiTheme.AUREBESH_SAND],
 		["quit", "QUIT", "EXIT GAME", "res://assets/ui/menu_tile_quit.jpg", Color(0.76, 0.78, 0.84)],
 	]
@@ -2997,22 +3087,36 @@ func _build_home_screen(is_mob_ui: bool) -> void:
 		row2.add_child(tile)
 		_home_tile_btns[bid] = tile
 
-	# Wire explicit 3x2 gamepad focus grid neighbors across all 6 tiles
-	var r1_ids: Array[String] = ["battle", "explorer", "multiplayer"]
-	var r2_ids: Array[String] = ["options", "credits", "quit"]
-	for i in range(3):
-		var t1: Button = _home_tile_btns[r1_ids[i]] as Button
-		var t2: Button = _home_tile_btns[r2_ids[i]] as Button
-		var t1_l: Button = _home_tile_btns[r1_ids[(i + 2) % 3]] as Button
-		var t1_r: Button = _home_tile_btns[r1_ids[(i + 1) % 3]] as Button
-		var t2_l: Button = _home_tile_btns[r2_ids[(i + 2) % 3]] as Button
-		var t2_r: Button = _home_tile_btns[r2_ids[(i + 1) % 3]] as Button
-		t1.focus_neighbor_left = t1.get_path_to(t1_l)
-		t1.focus_neighbor_right = t1.get_path_to(t1_r)
-		t1.focus_neighbor_bottom = t1.get_path_to(t2)
-		t2.focus_neighbor_left = t2.get_path_to(t2_l)
-		t2.focus_neighbor_right = t2.get_path_to(t2_r)
-		t2.focus_neighbor_top = t2.get_path_to(t1)
+	# Wire explicit gamepad focus grid across all 7 Home tiles (Battle / Explorer+Playlist / Multiplayer + Options / Credits / Quit)
+	var b_btn: Button = _home_tile_btns["battle"] as Button
+	var e_btn: Button = _home_tile_btns["explorer"] as Button
+	var p_btn: Button = _home_tile_btns["playlist"] as Button
+	var m_btn: Button = _home_tile_btns["multiplayer"] as Button
+	var o_btn: Button = _home_tile_btns["options"] as Button
+	var c_btn: Button = _home_tile_btns["credits"] as Button
+	var q_btn: Button = _home_tile_btns["quit"] as Button
+	b_btn.focus_neighbor_left = b_btn.get_path_to(m_btn)
+	b_btn.focus_neighbor_right = b_btn.get_path_to(e_btn)
+	b_btn.focus_neighbor_bottom = b_btn.get_path_to(o_btn)
+	e_btn.focus_neighbor_left = e_btn.get_path_to(b_btn)
+	e_btn.focus_neighbor_right = e_btn.get_path_to(m_btn)
+	e_btn.focus_neighbor_bottom = e_btn.get_path_to(p_btn)
+	p_btn.focus_neighbor_top = p_btn.get_path_to(e_btn)
+	p_btn.focus_neighbor_left = p_btn.get_path_to(b_btn)
+	p_btn.focus_neighbor_right = p_btn.get_path_to(m_btn)
+	p_btn.focus_neighbor_bottom = p_btn.get_path_to(c_btn)
+	m_btn.focus_neighbor_left = m_btn.get_path_to(e_btn)
+	m_btn.focus_neighbor_right = m_btn.get_path_to(b_btn)
+	m_btn.focus_neighbor_bottom = m_btn.get_path_to(q_btn)
+	o_btn.focus_neighbor_left = o_btn.get_path_to(q_btn)
+	o_btn.focus_neighbor_right = o_btn.get_path_to(c_btn)
+	o_btn.focus_neighbor_top = o_btn.get_path_to(b_btn)
+	c_btn.focus_neighbor_left = c_btn.get_path_to(o_btn)
+	c_btn.focus_neighbor_right = c_btn.get_path_to(q_btn)
+	c_btn.focus_neighbor_top = c_btn.get_path_to(p_btn)
+	q_btn.focus_neighbor_left = q_btn.get_path_to(c_btn)
+	q_btn.focus_neighbor_right = q_btn.get_path_to(o_btn)
+	q_btn.focus_neighbor_top = q_btn.get_path_to(m_btn)
 
 	if not is_mob_ui or SquadronState.has_real_gamepad():
 		var hint := Label.new()
@@ -3025,24 +3129,396 @@ func _build_home_screen(is_mob_ui: bool) -> void:
 func _enter_mode_level_select(mode_id: String) -> void:
 	_flow_mode = mode_id
 	_level_mp_rooms_open = false
-	if mode_id == "explorer":
+	if mode_id == "playlist":
+		SquadronState.explorer_mode = false
+		SquadronState.mp_rotating_mode = false
+		SquadronState.mp_online_match = false
+		_active_tab = "assault"
+		_set_menu_screen("playlist")
+	elif mode_id == "explorer":
+		SquadronState.custom_playlist_active = false
 		SquadronState.explorer_mode = true
 		SquadronState.mp_rotating_mode = false
 		SquadronState.mp_online_match = false
 		_active_tab = "explorer"
 		_set_menu_screen("level")
 	elif mode_id == "multiplayer":
+		SquadronState.custom_playlist_active = false
 		SquadronState.explorer_mode = false
 		SquadronState.mp_rotating_mode = true
 		SquadronState.mp_online_match = true
 		_active_tab = "mp"
 		_set_menu_screen("multiplayer")
 	else:
+		SquadronState.custom_playlist_active = false
 		SquadronState.explorer_mode = false
 		SquadronState.mp_rotating_mode = false
 		SquadronState.mp_online_match = false
 		_active_tab = "assault"
 		_set_menu_screen("level")
+
+func _build_playlist_screen(is_mob_ui: bool) -> void:
+	_playlist_screen = Control.new()
+	_playlist_screen.name = "PlaylistScreen"
+	_playlist_screen.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_playlist_screen.visible = false
+	_ui_panel.add_child(_playlist_screen)
+
+	var frame := MarginContainer.new()
+	frame.set_anchors_preset(Control.PRESET_FULL_RECT)
+	frame.add_theme_constant_override("margin_left", 14 if is_mob_ui else 56)
+	frame.add_theme_constant_override("margin_right", 14 if is_mob_ui else 56)
+	frame.add_theme_constant_override("margin_top", 56 if is_mob_ui else 76)
+	frame.add_theme_constant_override("margin_bottom", 12 if is_mob_ui else 22)
+	_playlist_screen.add_child(frame)
+
+	var vb := VBoxContainer.new()
+	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vb.add_theme_constant_override("separation", 8 if is_mob_ui else 12)
+	frame.add_child(vb)
+
+	var hdr := Label.new()
+	hdr.text = "CUSTOM BATTLE PLAYLIST  |  QUEUE UNLIMITED BATTLES (DUPLICATES & PER-BATTLE SIDE)"
+	hdr.add_theme_font_size_override("font_size", 14 if is_mob_ui else 17)
+	hdr.add_theme_color_override("font_color", Color(0.98, 0.78, 0.34))
+	vb.add_child(hdr)
+
+	# Era filter row for left theater catalog
+	var era_row := HBoxContainer.new()
+	era_row.add_theme_constant_override("separation", 6 if is_mob_ui else 8)
+	vb.add_child(era_row)
+	_playlist_era_btns.clear()
+	for ed in [
+		["all", "ALL ERAS"],
+		["clone_wars", "CLONE WARS"],
+		["gcw", "GALACTIC CIVIL WAR"],
+		["sequel", "SEQUEL ERA"],
+	]:
+		var eid: String = str(ed[0])
+		var eb := Button.new()
+		eb.name = "PlaylistEraBtn_" + eid
+		eb.text = str(ed[1])
+		eb.custom_minimum_size = Vector2(0, 32 if is_mob_ui else 34)
+		eb.add_theme_font_size_override("font_size", 11 if is_mob_ui else 12)
+		eb.focus_mode = Control.FOCUS_ALL
+		eb.pressed.connect(func():
+			FlightAudio.play_sfx("ui_switch", -10.0)
+			_playlist_era_filter = eid
+			_refresh_playlist_screen_ui()
+		)
+		era_row.add_child(eb)
+		_playlist_era_btns[eid] = eb
+
+	# Main 2-column builder: Left = Available Theaters (+Light / +Dark), Right = Ordered Queue
+	var cols := HBoxContainer.new()
+	cols.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	cols.add_theme_constant_override("separation", 10 if is_mob_ui else 16)
+	vb.add_child(cols)
+
+	# Left Column Panel
+	var left_pan := PanelContainer.new()
+	left_pan.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left_pan.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	left_pan.size_flags_stretch_ratio = 1.15
+	left_pan.add_theme_stylebox_override("panel", SwUiTheme.make_panel_style(SwUiTheme.AMBER_ACCENT, 0.86, 10, 10, 2))
+	cols.add_child(left_pan)
+
+	var l_vb := VBoxContainer.new()
+	l_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	l_vb.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	l_vb.add_theme_constant_override("separation", 6)
+	left_pan.add_child(l_vb)
+
+	var l_hdr := Label.new()
+	l_hdr.text = "ADD BATTLES  (CLICK SIDE TO APPEND TO QUEUE)"
+	l_hdr.add_theme_font_size_override("font_size", 11 if is_mob_ui else 12)
+	l_hdr.add_theme_color_override("font_color", SwUiTheme.AUREBESH_SAND)
+	l_vb.add_child(l_hdr)
+
+	var l_sc := ScrollContainer.new()
+	l_sc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	l_sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	l_sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	l_vb.add_child(l_sc)
+
+	_playlist_catalog_list = VBoxContainer.new()
+	_playlist_catalog_list.name = "PlaylistCatalogList"
+	_playlist_catalog_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_playlist_catalog_list.add_theme_constant_override("separation", 5)
+	l_sc.add_child(_playlist_catalog_list)
+
+	# Right Column Panel (Ordered Playlist Queue)
+	var right_pan := PanelContainer.new()
+	right_pan.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_pan.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right_pan.size_flags_stretch_ratio = 1.0
+	right_pan.add_theme_stylebox_override("panel", SwUiTheme.make_panel_style(Color(0.36, 0.84, 1.0), 0.86, 10, 10, 2))
+	cols.add_child(right_pan)
+
+	var r_vb := VBoxContainer.new()
+	r_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	r_vb.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	r_vb.add_theme_constant_override("separation", 6)
+	right_pan.add_child(r_vb)
+
+	_playlist_queue_hdr = Label.new()
+	_playlist_queue_hdr.name = "PlaylistQueueHeader"
+	_playlist_queue_hdr.text = "BATTLE QUEUE (0)"
+	_playlist_queue_hdr.add_theme_font_size_override("font_size", 11 if is_mob_ui else 12)
+	_playlist_queue_hdr.add_theme_color_override("font_color", Color(0.38, 0.86, 1.0))
+	r_vb.add_child(_playlist_queue_hdr)
+
+	var r_sc := ScrollContainer.new()
+	r_sc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	r_sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	r_sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	r_vb.add_child(r_sc)
+
+	_playlist_queue_list = VBoxContainer.new()
+	_playlist_queue_list.name = "PlaylistQueueList"
+	_playlist_queue_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_playlist_queue_list.add_theme_constant_override("separation", 5)
+	r_sc.add_child(_playlist_queue_list)
+
+	# Bottom Action Row
+	var act_row := HBoxContainer.new()
+	act_row.add_theme_constant_override("separation", 8 if is_mob_ui else 12)
+	vb.add_child(act_row)
+
+	var back_b := Button.new()
+	back_b.name = "PlaylistBackBtn"
+	back_b.text = "< BACK"
+	back_b.custom_minimum_size = Vector2(96 if is_mob_ui else 120, 42 if is_mob_ui else 46)
+	back_b.focus_mode = Control.FOCUS_ALL
+	SwUiTheme.style_button(back_b, false, false)
+	back_b.pressed.connect(func():
+		FlightAudio.play_sfx("ui_click", -10.0)
+		_set_menu_screen("home")
+	)
+	act_row.add_child(back_b)
+
+	var clear_b := Button.new()
+	clear_b.name = "PlaylistClearBtn"
+	clear_b.text = "CLEAR QUEUE"
+	clear_b.custom_minimum_size = Vector2(115 if is_mob_ui else 140, 42 if is_mob_ui else 46)
+	clear_b.focus_mode = Control.FOCUS_ALL
+	SwUiTheme.style_button(clear_b, false, false)
+	clear_b.pressed.connect(func():
+		FlightAudio.play_sfx("ui_click", -10.0)
+		SquadronState.clear_playlist()
+		_refresh_playlist_screen_ui()
+	)
+	act_row.add_child(clear_b)
+
+	var sp_mid := Control.new()
+	sp_mid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	act_row.add_child(sp_mid)
+
+	_playlist_quick_btn = Button.new()
+	_playlist_quick_btn.name = "PlaylistQuickLaunchBtn"
+	_playlist_quick_btn.text = "INSTANT LAUNCH"
+	_playlist_quick_btn.custom_minimum_size = Vector2(145 if is_mob_ui else 185, 42 if is_mob_ui else 46)
+	_playlist_quick_btn.focus_mode = Control.FOCUS_ALL
+	SwUiTheme.style_button(_playlist_quick_btn, false, false)
+	_playlist_quick_btn.pressed.connect(func():
+		if SquadronState.custom_playlist_entries.is_empty():
+			return
+		FlightAudio.play_sfx("ui_confirm", -8.5)
+		if SquadronState.apply_playlist_entry(0):
+			_sync_selected_theater_by_id(SquadronState.selected_map_id)
+			_flow_mode = "playlist"
+			SquadronState.launch_via_hyperspace("res://scenes/starfighter_battle.tscn")
+	)
+	act_row.add_child(_playlist_quick_btn)
+
+	_playlist_launch_btn = Button.new()
+	_playlist_launch_btn.name = "PlaylistLaunchHangarBtn"
+	_playlist_launch_btn.text = "CHOOSE SHIP & LAUNCH (0)"
+	_playlist_launch_btn.custom_minimum_size = Vector2(195 if is_mob_ui else 260, 42 if is_mob_ui else 46)
+	_playlist_launch_btn.focus_mode = Control.FOCUS_ALL
+	SwUiTheme.style_button(_playlist_launch_btn, false, true)
+	_playlist_launch_btn.pressed.connect(func():
+		if SquadronState.custom_playlist_entries.is_empty():
+			return
+		FlightAudio.play_sfx("ui_confirm", -8.5)
+		if SquadronState.apply_playlist_entry(0):
+			_sync_selected_theater_by_id(SquadronState.selected_map_id)
+			_flow_mode = "playlist"
+			_set_showcase_ship(SquadronState.selected_ship_id)
+			_set_menu_screen("hangar")
+	)
+	act_row.add_child(_playlist_launch_btn)
+
+	_configure_touch_scroll_tree(_playlist_screen)
+
+func _refresh_playlist_screen_ui() -> void:
+	var is_mob_ui: bool = SquadronState.is_mobile_platform()
+	for eid in _playlist_era_btns.keys():
+		var eb: Button = _playlist_era_btns[eid] as Button
+		if eb != null:
+			SwUiTheme.style_button(eb, eid == _playlist_era_filter, false)
+	if _playlist_catalog_list != null:
+		for ch in _playlist_catalog_list.get_children():
+			ch.queue_free()
+		for th in ShipCatalog.THEATERS:
+			var th_era: String = str(th.get("era", "gcw"))
+			if _playlist_era_filter != "all" and th_era != _playlist_era_filter:
+				continue
+			var mid: String = str(th.get("id", ""))
+			var mname: String = str(th.get("name", mid)).split(":")[0].strip_edges().to_upper()
+			var row := HBoxContainer.new()
+			row.add_theme_constant_override("separation", 6)
+			_playlist_catalog_list.add_child(row)
+
+			var lbl := Label.new()
+			lbl.text = "%s  [%s]" % [mname, th_era.replace("_", " ").to_upper()]
+			lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			lbl.clip_text = true
+			lbl.add_theme_font_size_override("font_size", 11 if is_mob_ui else 12)
+			lbl.add_theme_color_override("font_color", SwUiTheme.HOLO_WHITE)
+			row.add_child(lbl)
+
+			var b_light := Button.new()
+			b_light.name = "PlaylistAddLight_" + mid
+			b_light.text = "+ " + SquadronState.get_faction_side_short(th_era, "alliance")
+			b_light.custom_minimum_size = Vector2(88 if is_mob_ui else 104, 30 if is_mob_ui else 32)
+			b_light.add_theme_font_size_override("font_size", 10 if is_mob_ui else 11)
+			b_light.focus_mode = Control.FOCUS_ALL
+			SwUiTheme.style_button(b_light, false, false)
+			b_light.add_theme_color_override("font_color", Color(0.45, 0.88, 1.0))
+			var cap_mid_l: String = mid
+			b_light.pressed.connect(func():
+				FlightAudio.play_sfx("ui_click", -10.5)
+				SquadronState.add_playlist_entry(cap_mid_l, "alliance")
+				_refresh_playlist_screen_ui()
+			)
+			row.add_child(b_light)
+
+			var b_dark := Button.new()
+			b_dark.name = "PlaylistAddDark_" + mid
+			b_dark.text = "+ " + SquadronState.get_faction_side_short(th_era, "empire")
+			b_dark.custom_minimum_size = Vector2(88 if is_mob_ui else 104, 30 if is_mob_ui else 32)
+			b_dark.add_theme_font_size_override("font_size", 10 if is_mob_ui else 11)
+			b_dark.focus_mode = Control.FOCUS_ALL
+			SwUiTheme.style_button(b_dark, false, false)
+			b_dark.add_theme_color_override("font_color", Color(1.0, 0.48, 0.42))
+			var cap_mid_d: String = mid
+			b_dark.pressed.connect(func():
+				FlightAudio.play_sfx("ui_click", -10.5)
+				SquadronState.add_playlist_entry(cap_mid_d, "empire")
+				_refresh_playlist_screen_ui()
+			)
+			row.add_child(b_dark)
+
+	var entries: Array[Dictionary] = SquadronState.custom_playlist_entries
+	if _playlist_queue_hdr != null:
+		_playlist_queue_hdr.text = "BATTLE QUEUE (%d BATTLES)  -  CLICK SIDE TO SWITCH" % entries.size()
+	if _playlist_queue_list != null:
+		for ch in _playlist_queue_list.get_children():
+			ch.queue_free()
+		if entries.is_empty():
+			var empty_l := Label.new()
+			empty_l.text = "Queue is empty.\nClick + REPUBLIC / + CIS / + REBELLION / + EMPIRE on the left to add battles.\nYou can add the same battle multiple times on either side!"
+			empty_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			empty_l.add_theme_font_size_override("font_size", 12)
+			empty_l.add_theme_color_override("font_color", SwUiTheme.TEXT_MUTED)
+			_playlist_queue_list.add_child(empty_l)
+		else:
+			for qi in range(entries.size()):
+				var ent: Dictionary = entries[qi]
+				var q_mid: String = str(ent.get("map_id", ""))
+				var q_fac: String = str(ent.get("faction", "alliance"))
+				var q_th: Dictionary = ShipCatalog.get_theater(q_mid)
+				var q_era: String = str(q_th.get("era", "gcw"))
+				var q_name: String = str(q_th.get("name", q_mid)).split(":")[0].strip_edges().to_upper()
+
+				var qrow := HBoxContainer.new()
+				qrow.add_theme_constant_override("separation", 4)
+				_playlist_queue_list.add_child(qrow)
+
+				var qlbl := Label.new()
+				qlbl.text = "#%d  %s" % [qi + 1, q_name]
+				qlbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				qlbl.clip_text = true
+				qlbl.add_theme_font_size_override("font_size", 11 if is_mob_ui else 12)
+				qlbl.add_theme_color_override("font_color", SwUiTheme.HOLO_WHITE)
+				qrow.add_child(qlbl)
+
+				var side_btn := Button.new()
+				side_btn.name = "PlaylistSideBtn_%d" % qi
+				side_btn.text = SquadronState.get_faction_side_short(q_era, q_fac)
+				side_btn.custom_minimum_size = Vector2(82 if is_mob_ui else 96, 28 if is_mob_ui else 30)
+				side_btn.add_theme_font_size_override("font_size", 10 if is_mob_ui else 11)
+				side_btn.focus_mode = Control.FOCUS_ALL
+				SwUiTheme.style_button(side_btn, q_fac == "empire", false)
+				side_btn.add_theme_color_override("font_color", Color(1.0, 0.48, 0.42) if q_fac == "empire" else Color(0.45, 0.88, 1.0))
+				var cap_qi_s: int = qi
+				side_btn.pressed.connect(func():
+					FlightAudio.play_sfx("ui_switch", -10.5)
+					SquadronState.toggle_playlist_entry_faction(cap_qi_s)
+					_refresh_playlist_screen_ui()
+				)
+				qrow.add_child(side_btn)
+
+				var up_btn := Button.new()
+				up_btn.text = "^"
+				up_btn.custom_minimum_size = Vector2(28, 28)
+				up_btn.disabled = (qi == 0)
+				SwUiTheme.style_button(up_btn, false, false)
+				var cap_qi_u: int = qi
+				up_btn.pressed.connect(func():
+					SquadronState.move_playlist_entry(cap_qi_u, -1)
+					_refresh_playlist_screen_ui()
+				)
+				qrow.add_child(up_btn)
+
+				var dn_btn := Button.new()
+				dn_btn.text = "v"
+				dn_btn.custom_minimum_size = Vector2(28, 28)
+				dn_btn.disabled = (qi == entries.size() - 1)
+				SwUiTheme.style_button(dn_btn, false, false)
+				var cap_qi_d: int = qi
+				dn_btn.pressed.connect(func():
+					SquadronState.move_playlist_entry(cap_qi_d, 1)
+					_refresh_playlist_screen_ui()
+				)
+				qrow.add_child(dn_btn)
+
+				var dup_btn := Button.new()
+				dup_btn.text = "+2"
+				dup_btn.tooltip_text = "Duplicate entry"
+				dup_btn.custom_minimum_size = Vector2(32, 28)
+				SwUiTheme.style_button(dup_btn, false, false)
+				var cap_qi_dup: int = qi
+				dup_btn.pressed.connect(func():
+					FlightAudio.play_sfx("ui_click", -10.5)
+					SquadronState.duplicate_playlist_entry(cap_qi_dup)
+					_refresh_playlist_screen_ui()
+				)
+				qrow.add_child(dup_btn)
+
+				var rm_btn := Button.new()
+				rm_btn.text = "X"
+				rm_btn.custom_minimum_size = Vector2(28, 28)
+				SwUiTheme.style_button(rm_btn, false, false)
+				rm_btn.add_theme_color_override("font_color", SwUiTheme.ALERT_RED)
+				var cap_qi_r: int = qi
+				rm_btn.pressed.connect(func():
+					FlightAudio.play_sfx("ui_click", -10.5)
+					SquadronState.remove_playlist_entry(cap_qi_r)
+					_refresh_playlist_screen_ui()
+				)
+				qrow.add_child(rm_btn)
+
+	var has_entries: bool = not entries.is_empty()
+	if _playlist_launch_btn != null:
+		_playlist_launch_btn.disabled = not has_entries
+		_playlist_launch_btn.text = "CHOOSE SHIP & LAUNCH (%d)" % entries.size()
+	if _playlist_quick_btn != null:
+		_playlist_quick_btn.disabled = not has_entries
+	_apply_controller_focus_rings_recursive(_playlist_screen)
 
 func _build_level_screen(is_mob_ui: bool) -> void:
 	_level_screen = Control.new()
@@ -3911,6 +4387,9 @@ func _refresh_hangar_screen_ui() -> void:
 		if _flow_mode == "multiplayer":
 			var sp_h: Dictionary = NetClient.get_server_spec(SquadronState.mp_room_id)
 			_hangar_header_lbl.text = "CLOUDFLARE 6v6  |  %s  |  %s" % [str(sp_h["name"]), fac_name.to_upper()]
+		elif SquadronState.custom_playlist_active and not SquadronState.custom_playlist_entries.is_empty():
+			var pl_tag: String = SquadronState.get_playlist_progress_text()
+			_hangar_header_lbl.text = "%s  |  %s  |  %s" % [pl_tag, str(th.get("name", "")).to_upper(), fac_name.to_upper()]
 		else:
 			var mode_tag: String = "EXPLORER" if _flow_mode == "explorer" else "BATTLE"
 			_hangar_header_lbl.text = "%s  |  %s  |  %s" % [mode_tag, str(th.get("name", "")).to_upper(), fac_name.to_upper()]
@@ -3963,7 +4442,9 @@ func _refresh_hangar_screen_ui() -> void:
 
 	# Configure primary Deploy button based on active mode
 	var deploy_lbl: String = "DEPLOY 2P SPLITSCREEN" if SquadronState.splitscreen_enabled else "DEPLOY TO BATTLE"
-	if _flow_mode == "explorer":
+	if SquadronState.custom_playlist_active and not SquadronState.custom_playlist_entries.is_empty():
+		deploy_lbl = "DEPLOY [%d/%d]" % [SquadronState.custom_playlist_index + 1, SquadronState.custom_playlist_entries.size()]
+	elif _flow_mode == "explorer":
 		deploy_lbl = "LAUNCH EXPLORER"
 	elif _flow_mode == "multiplayer":
 		deploy_lbl = "JOIN CLOUDFLARE SERVER"
@@ -4022,14 +4503,37 @@ func _build_options_screen(is_mob_ui: bool) -> void:
 	frame.add_child(card)
 
 	var outer_vb := VBoxContainer.new()
-	outer_vb.add_theme_constant_override("separation", 10 if is_mob_ui else 14)
+	outer_vb.add_theme_constant_override("separation", 10 if is_mob_ui else 12)
 	card.add_child(outer_vb)
 
 	var opt_hdr := Label.new()
-	opt_hdr.text = "OPTIONS  |  GRAPHICS, CONTROLS & 2-PLAYER SPLITSCREEN"
+	opt_hdr.text = "OPTIONS  |  GAMEPLAY, SPLITSCREEN, GRAPHICS & AUDIO"
 	opt_hdr.add_theme_font_size_override("font_size", 14 if is_mob_ui else 18)
 	opt_hdr.add_theme_color_override("font_color", SwUiTheme.AMBER_SOFT)
 	outer_vb.add_child(opt_hdr)
+
+	# Sub-category Tab Bar (v0.27.3): GAMEPLAY | SPLITSCREEN | GRAPHICS | AUDIO
+	var tab_row := HBoxContainer.new()
+	tab_row.name = "OptionsCategoryTabs"
+	tab_row.add_theme_constant_override("separation", 8)
+	outer_vb.add_child(tab_row)
+	_options_tab_btns.clear()
+	for td_cat in [["gameplay", "GAMEPLAY"], ["splitscreen", "SPLITSCREEN"], ["graphics", "GRAPHICS"], ["audio", "AUDIO"]]:
+		var cid: String = str(td_cat[0])
+		var tb := Button.new()
+		tb.name = "OptionsTabBtn_" + cid
+		tb.text = str(td_cat[1])
+		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tb.custom_minimum_size = Vector2(0, 38 if is_mob_ui else 40)
+		tb.add_theme_font_size_override("font_size", 12 if is_mob_ui else 13)
+		tb.focus_mode = Control.FOCUS_ALL
+		tb.pressed.connect(func():
+			FlightAudio.play_sfx("ui_switch", -10.0)
+			_pending_focus_name = "OptionsTabBtn_" + cid
+			set_options_tab(cid)
+		)
+		tab_row.add_child(tb)
+		_options_tab_btns[cid] = tb
 
 	var opt_scroll := ScrollContainer.new()
 	opt_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -4039,24 +4543,11 @@ func _build_options_screen(is_mob_ui: bool) -> void:
 	opt_scroll.scroll_deadzone = 12
 	outer_vb.add_child(opt_scroll)
 
-	var cols: BoxContainer = VBoxContainer.new() if is_mob_ui else HBoxContainer.new()
-	cols.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cols.add_theme_constant_override("separation", 18 if is_mob_ui else 28)
-	opt_scroll.add_child(cols)
-
-	_options_gfx_col = VBoxContainer.new()
-	_options_gfx_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_options_gfx_col.add_theme_constant_override("separation", 8)
-	cols.add_child(_options_gfx_col)
-
-	if not is_mob_ui:
-		var vsep := VSeparator.new()
-		cols.add_child(vsep)
-
-	_options_split_col = VBoxContainer.new()
-	_options_split_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_options_split_col.add_theme_constant_override("separation", 8)
-	cols.add_child(_options_split_col)
+	_options_content_host = VBoxContainer.new()
+	_options_content_host.name = "OptionsContentHost"
+	_options_content_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_options_content_host.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	opt_scroll.add_child(_options_content_host)
 
 	var bot_o := HBoxContainer.new()
 	bot_o.add_theme_constant_override("separation", 10)
@@ -4091,122 +4582,185 @@ func _build_options_screen(is_mob_ui: bool) -> void:
 
 	_rebuild_options_columns()
 
+func set_options_tab(tab_id: String) -> void:
+	if not (tab_id in ["gameplay", "splitscreen", "graphics", "audio"]):
+		tab_id = "gameplay"
+	_options_tab = tab_id
+	for cid in _options_tab_btns.keys():
+		var tb := _options_tab_btns[cid] as Button
+		if tb != null and is_instance_valid(tb):
+			SwUiTheme.style_button(tb, cid == _options_tab, cid == _options_tab)
+	for cid in _options_tab_pages.keys():
+		var pg := _options_tab_pages[cid] as Control
+		if pg != null and is_instance_valid(pg):
+			pg.visible = (cid == _options_tab)
+	_apply_controller_focus_rings_recursive(_options_screen)
+
+func _make_options_two_col_page(page_name: String, is_mob_o: bool) -> Array:
+	var page: BoxContainer = VBoxContainer.new() if is_mob_o else HBoxContainer.new()
+	page.name = page_name
+	page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	page.add_theme_constant_override("separation", 14 if is_mob_o else 26)
+	var col_l := VBoxContainer.new()
+	col_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col_l.add_theme_constant_override("separation", 8)
+	page.add_child(col_l)
+	if not is_mob_o:
+		page.add_child(VSeparator.new())
+	var col_r := VBoxContainer.new()
+	col_r.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col_r.add_theme_constant_override("separation", 8)
+	page.add_child(col_r)
+	return [page, col_l, col_r]
+
+func _make_opt_sec_hdr(txt: String) -> Label:
+	var l := Label.new()
+	l.text = txt
+	l.add_theme_font_size_override("font_size", 13)
+	l.add_theme_color_override("font_color", SwUiTheme.AUREBESH_SAND)
+	return l
+
+func _make_opt_btn(bname: String, txt: String, active: bool = false, primary: bool = false, h: int = 36, fsz: int = 11) -> Button:
+	var b := Button.new()
+	b.name = bname
+	b.text = txt
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.custom_minimum_size = Vector2(0, h)
+	b.add_theme_font_size_override("font_size", fsz)
+	b.focus_mode = Control.FOCUS_ALL
+	SwUiTheme.style_button(b, active, primary)
+	return b
+
+func _add_volume_slider_row(parent: VBoxContainer, channel: String, title_txt: String, cur_val: float) -> void:
+	var hdr := Label.new()
+	var pct: int = int(roundf(clampf(cur_val, 0.0, 1.0) * 100.0))
+	var bars: int = int(roundf(clampf(cur_val, 0.0, 1.0) * 10.0))
+	var meter: String = ""
+	for bi in range(10):
+		meter += "|" if bi < bars else "."
+	hdr.text = "%s:  %d%%   [%s]" % [title_txt, pct, meter]
+	hdr.add_theme_font_size_override("font_size", 12)
+	hdr.add_theme_color_override("font_color", SwUiTheme.HOLO_WHITE if pct > 0 else SwUiTheme.TEXT_MUTED)
+	parent.add_child(hdr)
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	parent.add_child(row)
+
+	var b_dec := _make_opt_btn("OptionsVolDec_" + channel, "- 10%", false, false, 34, 11)
+	b_dec.pressed.connect(func():
+		_pending_focus_name = "OptionsVolDec_" + channel
+		SquadronState.step_audio_volume(channel, -0.10)
+		FlightAudio.play_sfx("ui_click", -10.0)
+		_rebuild_options_columns()
+	)
+	row.add_child(b_dec)
+
+	var b_mute := _make_opt_btn("OptionsVolMute_" + channel, "MUTE" if pct > 0 else "100%", pct == 0, false, 34, 11)
+	b_mute.pressed.connect(func():
+		_pending_focus_name = "OptionsVolMute_" + channel
+		SquadronState.set_audio_volume(channel, 0.0 if pct > 0 else 1.0)
+		FlightAudio.play_sfx("ui_switch", -10.0)
+		_rebuild_options_columns()
+	)
+	row.add_child(b_mute)
+
+	var b_inc := _make_opt_btn("OptionsVolInc_" + channel, "+ 10%", false, false, 34, 11)
+	b_inc.pressed.connect(func():
+		_pending_focus_name = "OptionsVolInc_" + channel
+		SquadronState.step_audio_volume(channel, 0.10)
+		FlightAudio.play_sfx("ui_click", -10.0)
+		_rebuild_options_columns()
+	)
+	row.add_child(b_inc)
+
 func _rebuild_options_columns() -> void:
-	if _options_gfx_col == null or _options_split_col == null:
+	if _options_content_host == null:
 		return
 	var is_mob_o: bool = SquadronState.is_mobile_platform()
-	for ch in _options_gfx_col.get_children():
-		_options_gfx_col.remove_child(ch)
+	for ch in _options_content_host.get_children():
+		_options_content_host.remove_child(ch)
 		ch.queue_free()
-	for ch in _options_split_col.get_children():
-		_options_split_col.remove_child(ch)
-		ch.queue_free()
+	_options_tab_pages.clear()
+	_options_gfx_col = null
+	_options_split_col = null
 	_display_btn = null
+	_pc_gfx_btn = null
 	_mobile_ctrl_btn = null
 	_mobile_gfx_btn = null
 	_mobile_ui_btn = null
 
-	# --- LEFT COLUMN: GRAPHICS, DISPLAY, CONTROLS & VR ---
-	var g_hdr := Label.new()
-	g_hdr.text = "GRAPHICS & DISPLAY"
-	g_hdr.add_theme_font_size_override("font_size", 13)
-	g_hdr.add_theme_color_override("font_color", SwUiTheme.AUREBESH_SAND)
-	_options_gfx_col.add_child(g_hdr)
+	# =====================================================================
+	# TAB 1: GAMEPLAY (Match Length, Difficulty, Battle Scale, Flight Controls)
+	# =====================================================================
+	var gp_pack := _make_options_two_col_page("OptionsPage_gameplay", is_mob_o)
+	var gp_page := gp_pack[0] as Control
+	var gp_l := gp_pack[1] as VBoxContainer
+	var gp_r := gp_pack[2] as VBoxContainer
+	_options_content_host.add_child(gp_page)
+	_options_tab_pages["gameplay"] = gp_page
 
-	if not is_mob_o:
-		_display_btn = Button.new()
-		_display_btn.name = "OptionsDisplayBtn"
-		_display_btn.custom_minimum_size = Vector2(0, 36)
-		_display_btn.add_theme_font_size_override("font_size", 12)
-		_display_btn.focus_mode = Control.FOCUS_ALL
-		SwUiTheme.style_button(_display_btn, false, false)
-		_display_btn.pressed.connect(func():
-			FlightAudio.play_sfx("ui_click", -10.0)
-			if SquadronState.has_method("toggle_fullscreen"):
-				SquadronState.call("toggle_fullscreen")
-			else:
-				var cur_fs := _is_fullscreen_enabled()
-				DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if cur_fs else DisplayServer.WINDOW_MODE_FULLSCREEN)
-			_sync_display_btn()
-		)
-		_sync_display_btn()
-		_options_gfx_col.add_child(_display_btn)
+	gp_l.add_child(_make_opt_sec_hdr("BATTLE RULES & MATCH SETTINGS"))
 
-		_pc_gfx_btn = Button.new()
-		_pc_gfx_btn.name = "OptionsPcGfxQualityBtn"
-		_pc_gfx_btn.text = "PC GRAPHICS: " + SquadronState.get_pc_gfx_label()
-		_pc_gfx_btn.custom_minimum_size = Vector2(0, 36)
-		_pc_gfx_btn.add_theme_font_size_override("font_size", 11)
-		_pc_gfx_btn.focus_mode = Control.FOCUS_ALL
-		SwUiTheme.style_button(_pc_gfx_btn, false, false)
-		_pc_gfx_btn.pressed.connect(func():
-			FlightAudio.play_sfx("ui_click", -10.0)
-			SquadronState.cycle_pc_gfx_quality()
-			_apply_menu_pc_graphics()
-		)
-		_options_gfx_col.add_child(_pc_gfx_btn)
-
-	var gfx_row := HBoxContainer.new()
-	gfx_row.add_theme_constant_override("separation", 8)
-	_options_gfx_col.add_child(gfx_row)
-
-	_mobile_gfx_btn = Button.new()
-	_mobile_gfx_btn.name = "OptionsGfxQualityBtn"
-	_mobile_gfx_btn.text = "GFX: " + SquadronState.get_mobile_gfx_label()
-	_mobile_gfx_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_mobile_gfx_btn.custom_minimum_size = Vector2(0, 36)
-	_mobile_gfx_btn.add_theme_font_size_override("font_size", 11)
-	_mobile_gfx_btn.focus_mode = Control.FOCUS_ALL
-	SwUiTheme.style_button(_mobile_gfx_btn, false, false)
-	_mobile_gfx_btn.pressed.connect(func():
+	var b_mlen := _make_opt_btn("OptionsMatchLengthBtn", "MATCH DURATION: " + SquadronState.get_match_length_label(), SquadronState.match_length != "standard", false, 38, 12)
+	b_mlen.pressed.connect(func():
 		FlightAudio.play_sfx("ui_click", -10.0)
-		SquadronState.cycle_mobile_gfx_quality()
-		_on_mobile_settings_changed()
+		_pending_focus_name = "OptionsMatchLengthBtn"
+		SquadronState.cycle_match_length()
+		_rebuild_options_columns()
 	)
-	gfx_row.add_child(_mobile_gfx_btn)
+	gp_l.add_child(b_mlen)
 
-	_mobile_ui_btn = Button.new()
-	_mobile_ui_btn.name = "OptionsUiScaleBtn"
-	_mobile_ui_btn.text = "UI: " + SquadronState.get_mobile_ui_scale_label()
-	_mobile_ui_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_mobile_ui_btn.custom_minimum_size = Vector2(0, 36)
-	_mobile_ui_btn.add_theme_font_size_override("font_size", 11)
-	_mobile_ui_btn.focus_mode = Control.FOCUS_ALL
-	SwUiTheme.style_button(_mobile_ui_btn, false, false)
-	_mobile_ui_btn.pressed.connect(func():
+	var b_diff := _make_opt_btn("OptionsDifficultyBtn", "DIFFICULTY: " + SquadronState.get_difficulty_label(), SquadronState.difficulty != "pilot", false, 38, 12)
+	b_diff.pressed.connect(func():
 		FlightAudio.play_sfx("ui_click", -10.0)
-		SquadronState.cycle_mobile_ui_scale_mode()
-		_on_mobile_settings_changed()
+		_pending_focus_name = "OptionsDifficultyBtn"
+		SquadronState.cycle_difficulty()
+		_rebuild_options_columns()
 	)
-	gfx_row.add_child(_mobile_ui_btn)
+	gp_l.add_child(b_diff)
 
-	var ctrl_row := HBoxContainer.new()
-	ctrl_row.add_theme_constant_override("separation", 8)
-	_options_gfx_col.add_child(ctrl_row)
-
-	_mobile_ctrl_btn = Button.new()
-	_mobile_ctrl_btn.name = "OptionsInputModeBtn"
-	_mobile_ctrl_btn.text = "IN: " + SquadronState.get_mobile_control_label()
-	_mobile_ctrl_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_mobile_ctrl_btn.custom_minimum_size = Vector2(0, 36)
-	_mobile_ctrl_btn.add_theme_font_size_override("font_size", 11)
-	_mobile_ctrl_btn.focus_mode = Control.FOCUS_ALL
-	SwUiTheme.style_button(_mobile_ctrl_btn, false, false)
-	_mobile_ctrl_btn.pressed.connect(func():
+	var b_scale := _make_opt_btn("OptionsBattleScaleBtn", "SQUADRON SCALE: " + SquadronState.get_battle_scale_label(), SquadronState.battle_scale != "standard", false, 36, 11)
+	b_scale.pressed.connect(func():
 		FlightAudio.play_sfx("ui_click", -10.0)
-		SquadronState.cycle_mobile_control_mode()
-		_on_mobile_settings_changed()
+		_pending_focus_name = "OptionsBattleScaleBtn"
+		SquadronState.cycle_battle_scale()
+		_rebuild_options_columns()
 	)
-	ctrl_row.add_child(_mobile_ctrl_btn)
+	gp_l.add_child(b_scale)
 
-	var inv_btn := Button.new()
-	inv_btn.name = "OptionsInvertYBtn"
-	inv_btn.text = "PITCH Y: INVERTED" if SquadronState.invert_flight_y else "PITCH Y: NORMAL"
-	inv_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	inv_btn.custom_minimum_size = Vector2(0, 36)
-	inv_btn.add_theme_font_size_override("font_size", 11)
-	inv_btn.focus_mode = Control.FOCUS_ALL
-	SwUiTheme.style_button(inv_btn, SquadronState.invert_flight_y, false)
+	var b_wing := _make_opt_btn("OptionsWingmanBtn", "WINGMAN FORMATION RUNS: " + ("ON" if SquadronState.wingman_support_enabled else "OFF"), SquadronState.wingman_support_enabled, false, 36, 11)
+	b_wing.pressed.connect(func():
+		FlightAudio.play_sfx("ui_click", -10.0)
+		_pending_focus_name = "OptionsWingmanBtn"
+		SquadronState.wingman_support_enabled = not SquadronState.wingman_support_enabled
+		SquadronState.save_settings()
+		_rebuild_options_columns()
+	)
+	gp_l.add_child(b_wing)
+
+	var b_lead := _make_opt_btn("OptionsLeadIndicatorBtn", "TARGET LEAD PIP: " + ("ON" if SquadronState.lead_indicator_enabled else "OFF"), SquadronState.lead_indicator_enabled, false, 36, 11)
+	b_lead.pressed.connect(func():
+		FlightAudio.play_sfx("ui_click", -10.0)
+		_pending_focus_name = "OptionsLeadIndicatorBtn"
+		SquadronState.lead_indicator_enabled = not SquadronState.lead_indicator_enabled
+		SquadronState.save_settings()
+		_rebuild_options_columns()
+	)
+	gp_l.add_child(b_lead)
+
+	var b_shake := _make_opt_btn("OptionsCameraShakeBtn", "CAMERA SHAKE: " + SquadronState.get_camera_shake_label(), SquadronState.camera_shake_mode == "cinematic", false, 36, 11)
+	b_shake.pressed.connect(func():
+		FlightAudio.play_sfx("ui_click", -10.0)
+		_pending_focus_name = "OptionsCameraShakeBtn"
+		SquadronState.cycle_camera_shake_mode()
+		_rebuild_options_columns()
+	)
+	gp_l.add_child(b_shake)
+
+	gp_r.add_child(_make_opt_sec_hdr("FLIGHT CONTROLS & CAMERA"))
+
+	var inv_btn := _make_opt_btn("OptionsInvertYBtn", "INVERT PITCH Y-AXIS: " + ("ON (FLIGHT YOKE)" if SquadronState.invert_flight_y else "OFF (STANDARD)"), SquadronState.invert_flight_y, false, 36, 11)
 	inv_btn.pressed.connect(func():
 		FlightAudio.play_sfx("ui_click", -10.0)
 		_pending_focus_name = "OptionsInvertYBtn"
@@ -4214,27 +4768,77 @@ func _rebuild_options_columns() -> void:
 		SquadronState.save_settings()
 		_rebuild_options_columns()
 	)
-	ctrl_row.add_child(inv_btn)
+	gp_r.add_child(inv_btn)
 
-	# Starting Camera View
+	var sens_row := HBoxContainer.new()
+	sens_row.add_theme_constant_override("separation", 6)
+	gp_r.add_child(sens_row)
+	var b_sdec := _make_opt_btn("OptionsSensDecBtn", "SENS -", false, false, 34, 11)
+	b_sdec.pressed.connect(func():
+		FlightAudio.play_sfx("ui_click", -10.0)
+		_pending_focus_name = "OptionsSensDecBtn"
+		SquadronState.mouse_sensitivity = clampf(SquadronState.mouse_sensitivity - 0.15, 0.3, 2.5)
+		SquadronState.save_settings()
+		_rebuild_options_columns()
+	)
+	sens_row.add_child(b_sdec)
+	var s_lbl := Label.new()
+	s_lbl.text = "AIM SENS: %.2fx" % SquadronState.mouse_sensitivity
+	s_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	s_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	s_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	s_lbl.add_theme_font_size_override("font_size", 11)
+	s_lbl.add_theme_color_override("font_color", SwUiTheme.HOLO_WHITE)
+	sens_row.add_child(s_lbl)
+	var b_sinc := _make_opt_btn("OptionsSensIncBtn", "SENS +", false, false, 34, 11)
+	b_sinc.pressed.connect(func():
+		FlightAudio.play_sfx("ui_click", -10.0)
+		_pending_focus_name = "OptionsSensIncBtn"
+		SquadronState.mouse_sensitivity = clampf(SquadronState.mouse_sensitivity + 0.15, 0.3, 2.5)
+		SquadronState.save_settings()
+		_rebuild_options_columns()
+	)
+	sens_row.add_child(b_sinc)
+
+	var b_autolvl := _make_opt_btn("OptionsAutoLevelBtn", "AUTO-BANK / HORIZON LEVEL: " + ("ON" if SquadronState.auto_level_roll else "OFF"), SquadronState.auto_level_roll, false, 36, 11)
+	b_autolvl.pressed.connect(func():
+		FlightAudio.play_sfx("ui_click", -10.0)
+		_pending_focus_name = "OptionsAutoLevelBtn"
+		SquadronState.auto_level_roll = not SquadronState.auto_level_roll
+		SquadronState.save_settings()
+		_rebuild_options_columns()
+	)
+	gp_r.add_child(b_autolvl)
+
+	var b_dpad := _make_opt_btn("OptionsDpadModeBtn", "GAMEPAD D-PAD: " + SquadronState.get_dpad_mode_label(), SquadronState.dpad_mode == "power", false, 36, 11)
+	b_dpad.pressed.connect(func():
+		FlightAudio.play_sfx("ui_click", -10.0)
+		_pending_focus_name = "OptionsDpadModeBtn"
+		SquadronState.toggle_dpad_mode()
+		_rebuild_options_columns()
+	)
+	gp_r.add_child(b_dpad)
+
+	var b_aim := _make_opt_btn("OptionsAutoAimBtn", "TOUCH AUTO-AIM ASSIST: " + SquadronState.get_mobile_auto_aim_label(), SquadronState.mobile_auto_aim, false, 36, 11)
+	b_aim.pressed.connect(func():
+		FlightAudio.play_sfx("ui_click", -10.0)
+		_pending_focus_name = "OptionsAutoAimBtn"
+		SquadronState.toggle_mobile_auto_aim()
+		_rebuild_options_columns()
+	)
+	gp_r.add_child(b_aim)
+
 	var cam_hdr := Label.new()
 	cam_hdr.text = "STARTING CAMERA VIEW"
 	cam_hdr.add_theme_font_size_override("font_size", 11)
 	cam_hdr.add_theme_color_override("font_color", SwUiTheme.AMBER_SOFT)
-	_options_gfx_col.add_child(cam_hdr)
+	gp_r.add_child(cam_hdr)
 	var cam_row := HBoxContainer.new()
 	cam_row.add_theme_constant_override("separation", 6)
-	_options_gfx_col.add_child(cam_row)
+	gp_r.add_child(cam_row)
 	for md in [[0, "FAR CHASE"], [1, "NEAR CHASE"], [2, "3D COCKPIT"]]:
 		var mid: int = int(md[0])
-		var mb := Button.new()
-		mb.name = "OptionsCamBtn_%d" % mid
-		mb.text = str(md[1])
-		mb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		mb.custom_minimum_size = Vector2(0, 34)
-		mb.add_theme_font_size_override("font_size", 11)
-		mb.focus_mode = Control.FOCUS_ALL
-		SwUiTheme.style_button(mb, SquadronState.default_cam_mode == mid, false)
+		var mb := _make_opt_btn("OptionsCamBtn_%d" % mid, str(md[1]), SquadronState.default_cam_mode == mid, false, 34, 11)
 		mb.pressed.connect(func():
 			FlightAudio.play_sfx("ui_click", -10.0)
 			_pending_focus_name = "OptionsCamBtn_%d" % mid
@@ -4244,90 +4848,20 @@ func _rebuild_options_columns() -> void:
 		)
 		cam_row.add_child(mb)
 
-	# OpenXR 6DOF VR Graphics Presets
-	var vr_hdr := Label.new()
-	vr_hdr.text = "OPENXR 6DOF VR & GPU PRESETS"
-	vr_hdr.add_theme_font_size_override("font_size", 12)
-	vr_hdr.add_theme_color_override("font_color", SwUiTheme.AUREBESH_SAND)
-	_options_gfx_col.add_child(vr_hdr)
+	# =====================================================================
+	# TAB 2: SPLITSCREEN (2-Player Local Splitscreen & Controllers)
+	# =====================================================================
+	var sp_pack := _make_options_two_col_page("OptionsPage_splitscreen", is_mob_o)
+	var sp_page := sp_pack[0] as Control
+	var sp_l := sp_pack[1] as VBoxContainer
+	var sp_r := sp_pack[2] as VBoxContainer
+	_options_split_col = sp_l
+	_options_content_host.add_child(sp_page)
+	_options_tab_pages["splitscreen"] = sp_page
 
-	var vr_st := Label.new()
-	vr_st.text = "VR Status: " + VRManager.last_status
-	vr_st.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	vr_st.add_theme_font_size_override("font_size", 10)
-	vr_st.add_theme_color_override("font_color", SwUiTheme.TEXT_MUTED)
-	_options_gfx_col.add_child(vr_st)
+	sp_l.add_child(_make_opt_sec_hdr("2-PLAYER LOCAL SPLITSCREEN"))
 
-	var vr_row := HBoxContainer.new()
-	vr_row.add_theme_constant_override("separation", 6)
-	_options_gfx_col.add_child(vr_row)
-	var vr_go := Button.new()
-	vr_go.name = "OptionsVrToggleBtn"
-	vr_go.text = "EXIT VR" if VRManager.vr_active else "START OPENXR VR"
-	vr_go.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	vr_go.custom_minimum_size = Vector2(0, 34)
-	vr_go.add_theme_font_size_override("font_size", 11)
-	vr_go.focus_mode = Control.FOCUS_ALL
-	SwUiTheme.style_button(vr_go, VRManager.vr_active, false)
-	vr_go.pressed.connect(func():
-		FlightAudio.play_sfx("ui_confirm", -9.5)
-		if VRManager.vr_active:
-			VRManager.disable_vr()
-		else:
-			VRManager.enable_openxr()
-		_rebuild_options_columns()
-	)
-	vr_row.add_child(vr_go)
-
-	var vr_prev := Button.new()
-	vr_prev.name = "OptionsVrPreviewBtn"
-	vr_prev.text = "VR PREVIEW: ON" if VRManager.vr_cockpit_preview else "VR PREVIEW: OFF"
-	vr_prev.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	vr_prev.custom_minimum_size = Vector2(0, 34)
-	vr_prev.add_theme_font_size_override("font_size", 11)
-	vr_prev.focus_mode = Control.FOCUS_ALL
-	SwUiTheme.style_button(vr_prev, VRManager.vr_cockpit_preview, false)
-	vr_prev.pressed.connect(func():
-		FlightAudio.play_sfx("ui_switch", -10.0)
-		VRManager.set_cockpit_preview(not VRManager.vr_cockpit_preview)
-		_rebuild_options_columns()
-	)
-	vr_row.add_child(vr_prev)
-
-	var vp_row := HBoxContainer.new()
-	vp_row.add_theme_constant_override("separation", 6)
-	_options_gfx_col.add_child(vp_row)
-	for pr in [["gtx1650_ssw", "GTX1650 SSW"], ["gtx1650_90hz", "GTX1650 90Hz"], ["ultra_pcvr", "ULTRA PCVR"]]:
-		var pid: String = str(pr[0])
-		var pb := Button.new()
-		pb.name = "OptionsVrPreset_" + pid
-		pb.text = str(pr[1])
-		pb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		pb.custom_minimum_size = Vector2(0, 32)
-		pb.add_theme_font_size_override("font_size", 10)
-		pb.focus_mode = Control.FOCUS_ALL
-		SwUiTheme.style_button(pb, VRManager.vr_preset == pid, false)
-		pb.pressed.connect(func():
-			FlightAudio.play_sfx("ui_click", -10.0)
-			VRManager.set_preset(pid)
-			_rebuild_options_columns()
-		)
-		vp_row.add_child(pb)
-
-	# --- RIGHT COLUMN: 2-PLAYER LOCAL SPLITSCREEN ---
-	var s_hdr := Label.new()
-	s_hdr.text = "2-PLAYER LOCAL SPLITSCREEN"
-	s_hdr.add_theme_font_size_override("font_size", 13)
-	s_hdr.add_theme_color_override("font_color", SwUiTheme.AUREBESH_SAND)
-	_options_split_col.add_child(s_hdr)
-
-	var master_btn := Button.new()
-	master_btn.name = "SplitMasterBtn"
-	master_btn.text = "SPLITSCREEN: ENABLED (2P)" if SquadronState.splitscreen_enabled else "SPLITSCREEN: OFF (1P SOLO)"
-	master_btn.custom_minimum_size = Vector2(0, 38)
-	master_btn.add_theme_font_size_override("font_size", 12)
-	master_btn.focus_mode = Control.FOCUS_ALL
-	SwUiTheme.style_button(master_btn, SquadronState.splitscreen_enabled, SquadronState.splitscreen_enabled)
+	var master_btn := _make_opt_btn("SplitMasterBtn", "SPLITSCREEN: ENABLED (2P)" if SquadronState.splitscreen_enabled else "SPLITSCREEN: OFF (1P SOLO)", SquadronState.splitscreen_enabled, SquadronState.splitscreen_enabled, 38, 12)
 	master_btn.pressed.connect(func():
 		FlightAudio.play_sfx("ui_switch", -9.5)
 		_pending_focus_name = "SplitMasterBtn"
@@ -4344,21 +4878,14 @@ func _rebuild_options_columns() -> void:
 		_refresh_hangar_layout()
 		_rebuild_options_columns()
 	)
-	_options_split_col.add_child(master_btn)
+	sp_l.add_child(master_btn)
 
 	var lay_row := HBoxContainer.new()
 	lay_row.add_theme_constant_override("separation", 6)
-	_options_split_col.add_child(lay_row)
+	sp_l.add_child(lay_row)
 	for ld in [["horizontal", "HORIZONTAL (TOP / BOT)"], ["vertical", "VERTICAL (LEFT / RIGHT)"]]:
 		var lid: String = str(ld[0])
-		var lb := Button.new()
-		lb.name = "SplitLayoutBtn_" + lid
-		lb.text = str(ld[1])
-		lb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		lb.custom_minimum_size = Vector2(0, 32)
-		lb.add_theme_font_size_override("font_size", 10)
-		lb.focus_mode = Control.FOCUS_ALL
-		SwUiTheme.style_button(lb, SquadronState.splitscreen_layout == lid, false)
+		var lb := _make_opt_btn("SplitLayoutBtn_" + lid, str(ld[1]), SquadronState.splitscreen_layout == lid, false, 34, 10)
 		lb.pressed.connect(func():
 			FlightAudio.play_sfx("ui_click", -10.0)
 			_pending_focus_name = "SplitLayoutBtn_" + lid
@@ -4374,25 +4901,18 @@ func _rebuild_options_columns() -> void:
 	var p2_ship_n := str(ShipCatalog.get_ship(SquadronState.p2_ship_id).get("name", "Y-Wing"))
 	var prev_w := _SplitPreviewWidget.new()
 	prev_w.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	prev_w.custom_minimum_size = Vector2(0, 74)
+	prev_w.custom_minimum_size = Vector2(0, 84)
 	prev_w.is_vertical = (SquadronState.splitscreen_layout == "vertical")
 	prev_w.p1_text = "P1  |  %s  |  %s" % [p1_lbl_short, p1_ship_n]
 	prev_w.p2_text = "P2  |  %s  |  %s" % [p2_lbl_short, p2_ship_n]
-	_options_split_col.add_child(prev_w)
+	sp_l.add_child(prev_w)
 
 	var tm_row := HBoxContainer.new()
 	tm_row.add_theme_constant_override("separation", 6)
-	_options_split_col.add_child(tm_row)
+	sp_l.add_child(tm_row)
 	for td in [["coop", "CO-OP (ALLIED)"], ["versus", "VERSUS (P1 vs P2)"]]:
 		var tid: String = str(td[0])
-		var tb := Button.new()
-		tb.name = "SplitTeamBtn_" + tid
-		tb.text = str(td[1])
-		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tb.custom_minimum_size = Vector2(0, 30)
-		tb.add_theme_font_size_override("font_size", 10)
-		tb.focus_mode = Control.FOCUS_ALL
-		SwUiTheme.style_button(tb, SquadronState.splitscreen_mode == tid, false)
+		var tb := _make_opt_btn("SplitTeamBtn_" + tid, str(td[1]), SquadronState.splitscreen_mode == tid, false, 34, 10)
 		tb.pressed.connect(func():
 			FlightAudio.play_sfx("ui_click", -10.0)
 			_pending_focus_name = "SplitTeamBtn_" + tid
@@ -4407,15 +4927,8 @@ func _rebuild_options_columns() -> void:
 
 	var vm_row := HBoxContainer.new()
 	vm_row.add_theme_constant_override("separation", 6)
-	_options_split_col.add_child(vm_row)
-	var p1_vbtn := Button.new()
-	p1_vbtn.name = "SplitP1ViewBtn"
-	p1_vbtn.text = "P1 CAM: " + SquadronState.get_cam_mode_label(SquadronState.default_cam_mode)
-	p1_vbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	p1_vbtn.custom_minimum_size = Vector2(0, 28)
-	p1_vbtn.add_theme_font_size_override("font_size", 10)
-	p1_vbtn.focus_mode = Control.FOCUS_ALL
-	SwUiTheme.style_button(p1_vbtn, SquadronState.default_cam_mode == 2, false)
+	sp_l.add_child(vm_row)
+	var p1_vbtn := _make_opt_btn("SplitP1ViewBtn", "P1 CAM: " + SquadronState.get_cam_mode_label(SquadronState.default_cam_mode), SquadronState.default_cam_mode == 2, false, 32, 10)
 	p1_vbtn.pressed.connect(func():
 		FlightAudio.play_sfx("ui_click", -10.0)
 		_pending_focus_name = "SplitP1ViewBtn"
@@ -4423,14 +4936,7 @@ func _rebuild_options_columns() -> void:
 		_rebuild_options_columns()
 	)
 	vm_row.add_child(p1_vbtn)
-	var p2_vbtn := Button.new()
-	p2_vbtn.name = "SplitP2ViewBtn"
-	p2_vbtn.text = "P2 CAM: " + SquadronState.get_cam_mode_label(SquadronState.p2_cam_mode)
-	p2_vbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	p2_vbtn.custom_minimum_size = Vector2(0, 28)
-	p2_vbtn.add_theme_font_size_override("font_size", 10)
-	p2_vbtn.focus_mode = Control.FOCUS_ALL
-	SwUiTheme.style_button(p2_vbtn, SquadronState.p2_cam_mode == 2, false)
+	var p2_vbtn := _make_opt_btn("SplitP2ViewBtn", "P2 CAM: " + SquadronState.get_cam_mode_label(SquadronState.p2_cam_mode), SquadronState.p2_cam_mode == 2, false, 32, 10)
 	p2_vbtn.pressed.connect(func():
 		FlightAudio.play_sfx("ui_click", -10.0)
 		_pending_focus_name = "SplitP2ViewBtn"
@@ -4439,7 +4945,7 @@ func _rebuild_options_columns() -> void:
 	)
 	vm_row.add_child(p2_vbtn)
 
-	# Controller Assignment
+	sp_r.add_child(_make_opt_sec_hdr("CONTROLLER ASSIGNMENT"))
 	var conn_pads := Input.get_connected_joypads()
 	var pad_names: Array[String] = []
 	for jid in conn_pads:
@@ -4449,7 +4955,7 @@ func _rebuild_options_columns() -> void:
 	conn_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	conn_lbl.add_theme_color_override("font_color", SwUiTheme.TEXT_MUTED)
 	conn_lbl.add_theme_font_size_override("font_size", 10)
-	_options_split_col.add_child(conn_lbl)
+	sp_r.add_child(conn_lbl)
 
 	var opts := SquadronState.get_input_device_options()
 	for pidx in range(2):
@@ -4458,25 +4964,18 @@ func _rebuild_options_columns() -> void:
 		pl_lbl.text = "PLAYER %d (%s)" % [pidx + 1, side_txt]
 		pl_lbl.add_theme_color_override("font_color", SwUiTheme.AMBER_ACCENT if pidx == 0 else SwUiTheme.AMBER_SOFT)
 		pl_lbl.add_theme_font_size_override("font_size", 10)
-		_options_split_col.add_child(pl_lbl)
+		sp_r.add_child(pl_lbl)
 
 		var g := GridContainer.new()
 		g.columns = 3
 		g.add_theme_constant_override("h_separation", 5)
 		g.add_theme_constant_override("v_separation", 4)
-		_options_split_col.add_child(g)
+		sp_r.add_child(g)
 		var cur_dev := SquadronState.p1_input_device if pidx == 0 else SquadronState.p2_input_device
 		for od in opts:
 			var oid: String = str(od["id"])
-			var ob := Button.new()
-			ob.name = "SplitDevBtn_%d_%s" % [pidx, oid]
-			ob.text = str(od["short_label"])
+			var ob := _make_opt_btn("SplitDevBtn_%d_%s" % [pidx, oid], str(od["short_label"]), cur_dev == oid, false, 30, 10)
 			ob.tooltip_text = str(od["full_label"])
-			ob.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			ob.custom_minimum_size = Vector2(0, 26)
-			ob.add_theme_font_size_override("font_size", 10)
-			ob.focus_mode = Control.FOCUS_ALL
-			SwUiTheme.style_button(ob, cur_dev == oid, false)
 			var pidx_c: int = pidx
 			ob.pressed.connect(func():
 				FlightAudio.play_sfx("ui_click", -10.0)
@@ -4486,24 +4985,154 @@ func _rebuild_options_columns() -> void:
 			)
 			g.add_child(ob)
 
-	var swap_btn := Button.new()
-	swap_btn.name = "SplitSwapBtn"
-	swap_btn.text = "SWAP CONTROLLERS (P1 <-> P2)"
-	swap_btn.custom_minimum_size = Vector2(0, 30)
-	swap_btn.add_theme_font_size_override("font_size", 10)
-	swap_btn.focus_mode = Control.FOCUS_ALL
-	SwUiTheme.style_button(swap_btn, false, false)
+	var swap_btn := _make_opt_btn("SplitSwapBtn", "SWAP CONTROLLERS (P1 <-> P2)", false, false, 34, 10)
 	swap_btn.pressed.connect(func():
 		FlightAudio.play_sfx("ui_switch", -10.0)
 		_pending_focus_name = "SplitSwapBtn"
 		SquadronState.swap_player_controllers()
 		_rebuild_options_columns()
 	)
-	_options_split_col.add_child(swap_btn)
+	sp_r.add_child(swap_btn)
 
-	_configure_touch_scroll_tree(_options_gfx_col)
-	_configure_touch_scroll_tree(_options_split_col)
-	_apply_controller_focus_rings_recursive(_options_screen)
+	# =====================================================================
+	# TAB 3: GRAPHICS (Display, PC/Mobile Quality, UI Scale & OpenXR VR)
+	# =====================================================================
+	var gx_pack := _make_options_two_col_page("OptionsPage_graphics", is_mob_o)
+	var gx_page := gx_pack[0] as Control
+	var gx_l := gx_pack[1] as VBoxContainer
+	var gx_r := gx_pack[2] as VBoxContainer
+	_options_gfx_col = gx_l
+	_options_content_host.add_child(gx_page)
+	_options_tab_pages["graphics"] = gx_page
+
+	gx_l.add_child(_make_opt_sec_hdr("DISPLAY & RENDER QUALITY"))
+
+	if not is_mob_o:
+		_display_btn = _make_opt_btn("OptionsDisplayBtn", "DISPLAY: FULLSCREEN", false, false, 38, 12)
+		_display_btn.pressed.connect(func():
+			FlightAudio.play_sfx("ui_click", -10.0)
+			if SquadronState.has_method("toggle_fullscreen"):
+				SquadronState.call("toggle_fullscreen")
+			else:
+				var cur_fs := _is_fullscreen_enabled()
+				DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if cur_fs else DisplayServer.WINDOW_MODE_FULLSCREEN)
+			_sync_display_btn()
+		)
+		_sync_display_btn()
+		gx_l.add_child(_display_btn)
+
+		_pc_gfx_btn = _make_opt_btn("OptionsPcGfxQualityBtn", "PC GRAPHICS: " + SquadronState.get_pc_gfx_label(), SquadronState.pc_gfx_quality == "ultra", false, 38, 12)
+		_pc_gfx_btn.pressed.connect(func():
+			FlightAudio.play_sfx("ui_click", -10.0)
+			_pending_focus_name = "OptionsPcGfxQualityBtn"
+			SquadronState.cycle_pc_gfx_quality()
+			_apply_menu_pc_graphics()
+			_rebuild_options_columns()
+		)
+		gx_l.add_child(_pc_gfx_btn)
+
+	_mobile_gfx_btn = _make_opt_btn("OptionsGfxQualityBtn", "MOBILE GFX: " + SquadronState.get_mobile_gfx_label(), false, false, 36, 11)
+	_mobile_gfx_btn.pressed.connect(func():
+		FlightAudio.play_sfx("ui_click", -10.0)
+		SquadronState.cycle_mobile_gfx_quality()
+		_on_mobile_settings_changed()
+	)
+	gx_l.add_child(_mobile_gfx_btn)
+
+	_mobile_ui_btn = _make_opt_btn("OptionsUiScaleBtn", "UI SCALE: " + SquadronState.get_mobile_ui_scale_label(), false, false, 36, 11)
+	_mobile_ui_btn.pressed.connect(func():
+		FlightAudio.play_sfx("ui_click", -10.0)
+		SquadronState.cycle_mobile_ui_scale_mode()
+		_on_mobile_settings_changed()
+	)
+	gx_l.add_child(_mobile_ui_btn)
+
+	_mobile_ctrl_btn = _make_opt_btn("OptionsInputModeBtn", "INPUT MODE: " + SquadronState.get_mobile_control_label(), false, false, 36, 11)
+	_mobile_ctrl_btn.pressed.connect(func():
+		FlightAudio.play_sfx("ui_click", -10.0)
+		SquadronState.cycle_mobile_control_mode()
+		_on_mobile_settings_changed()
+	)
+	gx_l.add_child(_mobile_ctrl_btn)
+
+	gx_r.add_child(_make_opt_sec_hdr("OPENXR 6DOF VR & GPU PRESETS"))
+	var vr_st := Label.new()
+	vr_st.text = "VR Status: " + VRManager.last_status
+	vr_st.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vr_st.add_theme_font_size_override("font_size", 11)
+	vr_st.add_theme_color_override("font_color", SwUiTheme.TEXT_MUTED)
+	gx_r.add_child(vr_st)
+
+	var vr_row := HBoxContainer.new()
+	vr_row.add_theme_constant_override("separation", 6)
+	gx_r.add_child(vr_row)
+	var vr_go := _make_opt_btn("OptionsVrToggleBtn", "EXIT VR" if VRManager.vr_active else "START OPENXR VR", VRManager.vr_active, false, 36, 11)
+	vr_go.pressed.connect(func():
+		FlightAudio.play_sfx("ui_confirm", -9.5)
+		if VRManager.vr_active:
+			VRManager.disable_vr()
+		else:
+			VRManager.enable_openxr()
+		_rebuild_options_columns()
+	)
+	vr_row.add_child(vr_go)
+
+	var vr_prev := _make_opt_btn("OptionsVrPreviewBtn", "VR PREVIEW: ON" if VRManager.vr_cockpit_preview else "VR PREVIEW: OFF", VRManager.vr_cockpit_preview, false, 36, 11)
+	vr_prev.pressed.connect(func():
+		FlightAudio.play_sfx("ui_switch", -10.0)
+		VRManager.set_cockpit_preview(not VRManager.vr_cockpit_preview)
+		_rebuild_options_columns()
+	)
+	vr_row.add_child(vr_prev)
+
+	var vp_row := HBoxContainer.new()
+	vp_row.add_theme_constant_override("separation", 6)
+	gx_r.add_child(vp_row)
+	for pr in [["gtx1650_ssw", "GTX1650 SSW"], ["gtx1650_90hz", "GTX1650 90Hz"], ["ultra_pcvr", "ULTRA PCVR"]]:
+		var pid: String = str(pr[0])
+		var pb := _make_opt_btn("OptionsVrPreset_" + pid, str(pr[1]), VRManager.vr_preset == pid, false, 34, 10)
+		pb.pressed.connect(func():
+			FlightAudio.play_sfx("ui_click", -10.0)
+			VRManager.set_preset(pid)
+			_rebuild_options_columns()
+		)
+		vp_row.add_child(pb)
+
+	# =====================================================================
+	# TAB 4: AUDIO (Master, Music, SFX/Blasters & Engine Mixers)
+	# =====================================================================
+	var au_pack := _make_options_two_col_page("OptionsPage_audio", is_mob_o)
+	var au_page := au_pack[0] as Control
+	var au_l := au_pack[1] as VBoxContainer
+	var au_r := au_pack[2] as VBoxContainer
+	_options_content_host.add_child(au_page)
+	_options_tab_pages["audio"] = au_page
+
+	au_l.add_child(_make_opt_sec_hdr("MASTER & MUSIC MIXER"))
+	_add_volume_slider_row(au_l, "master", "MASTER VOLUME", SquadronState.master_volume)
+	_add_volume_slider_row(au_l, "music", "ORCHESTRAL MUSIC", SquadronState.music_volume)
+
+	var b_mmute := _make_opt_btn("OptionsMusicMuteBtn", "MUSIC MUTE [M]: " + ("MUTED" if SquadronState.music_muted else "PLAYING"), SquadronState.music_muted, false, 36, 11)
+	b_mmute.pressed.connect(func():
+		FlightAudio.play_sfx("ui_click", -10.0)
+		_pending_focus_name = "OptionsMusicMuteBtn"
+		SquadronState.toggle_music_muted()
+		_rebuild_options_columns()
+	)
+	au_l.add_child(b_mmute)
+
+	au_r.add_child(_make_opt_sec_hdr("COMBAT SFX & ENGINES"))
+	_add_volume_slider_row(au_r, "sfx", "BLASTERS, EXPLOSIONS & UI", SquadronState.sfx_volume)
+	_add_volume_slider_row(au_r, "engine", "STARFIGHTER ENGINES & AMBIENCE", SquadronState.engine_volume)
+
+	var b_test_sfx := _make_opt_btn("OptionsAudioTestBtn", "TEST BLASTER & SOUND MIX", false, false, 36, 11)
+	b_test_sfx.pressed.connect(func():
+		FlightAudio.play_laser("xwing", false)
+	)
+	au_r.add_child(b_test_sfx)
+
+	_configure_touch_scroll_tree(_options_content_host)
+	set_options_tab(_options_tab)
 
 func _set_menu_screen(screen_id: String) -> void:
 	if screen_id == "credits":
@@ -4525,6 +5154,8 @@ func _set_menu_screen(screen_id: String) -> void:
 		_hangar_screen.visible = (screen_id == "hangar")
 	if _options_screen != null:
 		_options_screen.visible = (screen_id == "options")
+	if _playlist_screen != null:
+		_playlist_screen.visible = (screen_id == "playlist")
 	if _screen_scrim != null:
 		_screen_scrim.visible = (screen_id != "hangar")
 	if _top_back_btn != null:
@@ -4533,6 +5164,8 @@ func _set_menu_screen(screen_id: String) -> void:
 	match screen_id:
 		"level":
 			_refresh_level_screen_ui()
+		"playlist":
+			_refresh_playlist_screen_ui()
 		"multiplayer":
 			_refresh_mp_screen_ui()
 			_refresh_mp_servers_live()

@@ -826,6 +826,7 @@ func setup(p_name: String, glb: String, p_faction: String, extent: float, p_vfx:
 	add_child(_hull_root)
 
 	_model_root = ShipCatalog.instantiate_glb(glb, extent, 0.0, false)
+	ShipCatalog.set_landing_gear_state(_model_root, 0.0)
 	_hull_root.add_child(_model_root)
 
 	if ShipCatalog.has_method("attach_capital_engine_glows"):

@@ -2401,7 +2401,8 @@ func _trigger_milestones_and_booms(t: float, dt: float, bite_w: Vector3, contact
 		_did_hh_impact = true
 		if _vfx != null and _vfx.has_method("spawn_explosion"):
 			_vfx.call("spawn_explosion", bite_w + Vector3(18.0, 8.0, -52.0), 1.6, Color(1.0, 0.60, 0.14), true)
-		_play_sfx("exp_capital", -4.0)
+		_play_sfx("capital_collide", -3.0)
+		_play_sfx("exp_capital", -4.5)
 		if _player != null and _player.has_method("add_camera_shake"):
 			_player.call("add_camera_shake", 0.72)
 		if _cb_hh_impact.is_valid():
@@ -2411,7 +2412,8 @@ func _trigger_milestones_and_booms(t: float, dt: float, bite_w: Vector3, contact
 		_did_first_grind = true
 		if _vfx != null and _vfx.has_method("spawn_explosion"):
 			_vfx.call("spawn_explosion", contact_w + Vector3(-10.0, 8.0, -12.0), 1.6, Color(1.0, 0.56, 0.12), true)
-		_play_sfx("exp_capital", -3.0)
+		_play_sfx("capital_collide", -2.2)
+		_play_sfx("exp_subsys", -3.5)
 		if _player != null and _player.has_method("add_camera_shake"):
 			_player.call("add_camera_shake", 0.80)
 		if _cb_isd_collision.is_valid():
@@ -2421,7 +2423,8 @@ func _trigger_milestones_and_booms(t: float, dt: float, bite_w: Vector3, contact
 		_did_bridge_sever = true
 		if _vfx != null and _vfx.has_method("spawn_explosion"):
 			_vfx.call("spawn_explosion", neck_w + Vector3(8.0, 6.0, -14.0), 1.7, Color(1.0, 0.52, 0.10), true)
-		_play_sfx("exp_capital", -2.2)
+		_play_sfx("capital_collide", -2.0)
+		_play_sfx("exp_capital", -2.4)
 		if _player != null and _player.has_method("add_camera_shake"):
 			_player.call("add_camera_shake", 0.92)
 		if _cb_bridge_sever.is_valid():
@@ -2430,6 +2433,7 @@ func _trigger_milestones_and_booms(t: float, dt: float, bite_w: Vector3, contact
 	if t >= T_GATE_IMPACT and not _did_gate_crash:
 		_did_gate_crash = true
 		var gate_w := Vector3(GATE_LOCAL_CENTER.x, GATE_LOCAL_CENTER.y + _oy, GATE_LOCAL_CENTER.z)
+		_play_sfx("shieldgate_close", -3.5)
 		_play_sfx("shield_break", -3.0)
 		_play_sfx("exp_capital", -1.8)
 		if _vfx != null and _vfx.has_method("spawn_explosion"):

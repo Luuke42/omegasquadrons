@@ -864,12 +864,65 @@ func _collect_landing_gear_nodes(model_root: Node3D) -> Array[Node3D]:
 func has_landing_gear(model_root: Node3D) -> bool:
 	return not _collect_landing_gear_nodes(model_root).is_empty()
 
+func _is_articulated_gear_root(gn: Node3D) -> bool:
+	if gn == null or not is_instance_valid(gn):
+		return false
+	return gn.find_child("GearStrutFront", true, false) != null or gn.find_child("GearStrutLeft", true, false) != null
+
+func _smooth_gear(x: float) -> float:
+	var c := clampf(x, 0.0, 1.0)
+	return c * c * (3.0 - 2.0 * c)
+
 func set_landing_gear_state(model_root: Node3D, deploy_t: float) -> void:
 	var gear_nodes := _collect_landing_gear_nodes(model_root)
 	if gear_nodes.is_empty():
 		return
 	var t := clampf(deploy_t, 0.0, 1.0)
 	for gn in gear_nodes:
+		if _is_articulated_gear_root(gn):
+			# Two-phase mechanical sequence:
+			# Phase 1 (deploy_t 1.0 -> 0.32): telescoping struts pivot up/aft into wheel wells while doors stay open
+			# Phase 2 (deploy_t 0.38 -> 0.00): hinged bay doors swing flush closed against ventral fuselage
+			var strut_ret: float = _smooth_gear((1.0 - t) / 0.68)
+			var door_close: float = _smooth_gear((0.38 - t) / 0.38)
+			gn.visible = true
+			var strut_specs: Array = [
+				["GearStrutFront", 104.0, 0.0],
+				["GearStrutLeft", 102.0, -18.0],
+				["GearStrutRight", 102.0, 18.0],
+			]
+			for ss in strut_specs:
+				var sn := gn.find_child(str(ss[0]), true, false) as Node3D
+				if sn == null:
+					continue
+				if not sn.has_meta("gear_rest_basis"):
+					sn.set_meta("gear_rest_basis", sn.basis)
+				var rest_b: Basis = sn.get_meta("gear_rest_basis") as Basis
+				var rx: float = deg_to_rad(float(ss[1]) * strut_ret)
+				var rz: float = deg_to_rad(float(ss[2]) * strut_ret)
+				var rot_b := Basis(Vector3.RIGHT, rx) * Basis(Vector3.BACK, rz)
+				sn.basis = rest_b * rot_b
+				sn.visible = (t > 0.30)
+			var door_specs: Array = [
+				["GearDoorFront", -85.0],
+				["GearDoorLeft", -85.0],
+				["GearDoorRight", 85.0],
+			]
+			for ds in door_specs:
+				var dn := gn.find_child(str(ds[0]), true, false) as Node3D
+				if dn == null:
+					continue
+				if not dn.has_meta("gear_rest_basis"):
+					dn.set_meta("gear_rest_basis", dn.basis)
+				var rest_db: Basis = dn.get_meta("gear_rest_basis") as Basis
+				var dz: float = deg_to_rad(float(ds[1]) * door_close)
+				dn.basis = rest_db * Basis(Vector3.BACK, dz)
+				dn.visible = true
+			for wn_name in ["GearWellFront", "GearWellLeft", "GearWellRight"]:
+				var wn := gn.find_child(wn_name, true, false) as Node3D
+				if wn != null:
+					wn.visible = (t > 0.04)
+			continue
 		if not gn.has_meta("gear_rest_pos"):
 			gn.set_meta("gear_rest_pos", gn.position)
 			gn.set_meta("gear_rest_scale", gn.scale)
@@ -4303,7 +4356,7 @@ func instantiate_glb(path: String, extent: float, rot_y_deg: float = 0.0, with_e
 
 	var model := packed.instantiate() as Node3D
 	root.add_child(model)
-	var raw_aabb := _calc_aabb(root)
+	var raw_aabb := _calc_aabb(root, true)
 	var raw_max_d: float = maxf(0.01, maxf(raw_aabb.size.x, maxf(raw_aabb.size.y, raw_aabb.size.z)))
 	root.set_meta("raw_max_d", raw_max_d)
 	root.set_meta("raw_size", raw_aabb.size)
@@ -4320,12 +4373,12 @@ func instantiate_glb(path: String, extent: float, rot_y_deg: float = 0.0, with_e
 	if absf(rot_y_deg) > 0.01:
 		model.rotation_degrees.y += rot_y_deg
 
-	var aabb := _calc_aabb(root)
+	var aabb := _calc_aabb(root, true)
 	if aabb.size.length_squared() > 0.0001 and extent > 0.0:
 		var max_d := maxf(aabb.size.x, maxf(aabb.size.y, aabb.size.z))
 		if max_d > 0.0001:
 			model.scale *= extent / max_d
-			aabb = _calc_aabb(root)
+			aabb = _calc_aabb(root, true)
 	if aabb.size.length_squared() > 0.0001:
 		var c := aabb.get_center()
 		model.position -= c
@@ -5145,12 +5198,16 @@ func _attach_engine_glows(root: Node3D, extent: float, spec: Dictionary, in_flig
 			plume.position = Vector3(0.0, 0.0, er * 1.32)
 			eng_pivot.add_child(plume)
 
-func _calc_aabb(node: Node3D) -> AABB:
-	var st := {"has": false, "box": AABB()}
+func _calc_aabb(node: Node3D, exclude_articulated_gear: bool = false) -> AABB:
+	var st := {"has": false, "box": AABB(), "skip_art_gear": exclude_articulated_gear}
 	_accum(node, Transform3D.IDENTITY, st)
 	return st["box"]
 
 func _accum(node: Node, xf: Transform3D, st: Dictionary) -> void:
+	if bool(st.get("skip_art_gear", false)) and node is Node3D:
+		var nl := String(node.name).to_lower()
+		if (nl == "gear" or nl == "landinggear" or nl == "landing_gear") and _is_articulated_gear_root(node as Node3D):
+			return
 	var cur := xf
 	if node is Node3D:
 		cur = xf * (node as Node3D).transform

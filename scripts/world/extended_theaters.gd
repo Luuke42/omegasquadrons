@@ -13,6 +13,7 @@ signal reactor_destroyed_notice(title: String, col: Color)
 signal objective_ticket_delta(team_damaged: String, ticket_loss: int)
 
 const REALWORLD_TERRAIN_SCR := preload("res://scripts/world/realworld_terrain.gd")
+const STARKILLER_DIRECTOR_SCR := preload("res://scripts/world/starkiller_director.gd")
 var _realworld_terrain: Node3D = null
 
 func get_realworld_terrain() -> Node3D:
@@ -727,6 +728,7 @@ static var _shader_param_cache: Dictionary = {}
 static var _storm_flash_checked: bool = false
 static var _storm_flash_args: Array = []
 var _star_forge_beam: MeshInstance3D = null
+var _starkiller_director: StarkillerDirector = null
 var _starkiller_beam: MeshInstance3D = null
 var _starkiller_beam_mat: ShaderMaterial = null
 var _starkiller_beam_core_mat: ShaderMaterial = null
@@ -1651,6 +1653,7 @@ func build_theater(
 	_enemy_units_ref = enemy_units
 	_radar_contacts_ref = radar_contacts
 	_realworld_terrain = null
+	_starkiller_director = null
 	match tid:
 		"lucrehulk_dock":
 			_build_lucrehulk_dock(battle_root, vfx, radar_contacts, enemy_units, extra_subs, perch_ctrl)
@@ -1768,6 +1771,7 @@ func _build_lucrehulk_dock(
 	]:
 		if ResourceLoader.exists(str(es[0])):
 			var ship := ShipCatalog.instantiate_glb(str(es[0]), float(es[1]), float(es[3]))
+			ShipCatalog.set_landing_gear_state(ship, 0.0)
 			ship.position = es[2]
 			CinemaFX._disable_shadow_recursive(ship)
 			root.add_child(ship)
@@ -2850,6 +2854,9 @@ func _build_starkiller_base(
 	enemy_units: Array[Node3D],
 	extra_subs: Array
 ) -> void:
+	if _starkiller_director != null and is_instance_valid(_starkiller_director):
+		_starkiller_director.queue_free()
+	_starkiller_director = null
 	_starkiller_beam = null
 	_starkiller_beam_mat = null
 	_starkiller_beam_core_mat = null
@@ -2857,7 +2864,7 @@ func _build_starkiller_base(
 	_starkiller_vent_cores.clear()
 	_starkiller_vents_alive = 0
 
-	# 1. 20 km x 20 km Ilum / Starkiller Glacial Mountain Range & Carved Thermal Oscillator Trench DEM (v0.23.3)
+	# 1. 20 km x 20 km Ilum / Starkiller Glacial Mountain Range & Carved Thermal Oscillator Trench DEM (v0.27.3 AAA)
 	_realworld_terrain = null
 	var rw_sk: Node3D = REALWORLD_TERRAIN_SCR.new() as Node3D
 	rw_sk.name = "StarkillerRealWorldTerrain"
@@ -2871,12 +2878,12 @@ func _build_starkiller_base(
 		"cliff_alb_path": "res://assets/terrain/starkiller_cliff.jpg",
 		"cliff_nrm_path": "res://assets/terrain/starkiller_cliff_n.jpg",
 		"cliff_rgh_path": "res://assets/terrain/starkiller_cliff_r.jpg",
-		"detail_mean_col": Color(0.8251, 0.8725, 0.9438),
-		"cliff_mean_col": Color(0.3441, 0.3822, 0.4490),
+		"detail_mean_col": Color(0.8991, 0.9403, 0.9800),
+		"cliff_mean_col": Color(0.2888, 0.3173, 0.3605),
 		"world_size": 20000.0,
 		"center_xz": Vector2(0.0, -600.0),
 		"h_min": -150.0,
-		"h_max": 360.0,
+		"h_max": 480.0,
 		"biome": "snow",
 		"cast_shadow": true,
 		"base_col": Color(0.86, 0.91, 0.97),
@@ -2927,34 +2934,34 @@ func _build_starkiller_base(
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 2015
 
-	# 22 organic grove cluster centers flanking the snowy Ilum trench plateaus (|x| >= 220m)
+	# 22 organic grove cluster centers flanking the snowy Ilum trench plateaus (clear of Rally, Hangar & Silos)
 	var groves: Array[Dictionary] = [
-		{"c": Vector2(-315.0, 210.0), "r": 135.0, "h": 38.0},
+		{"c": Vector2(-460.0, 495.0), "r": 145.0, "h": 38.0},
 		{"c": Vector2(325.0, 190.0), "r": 135.0, "h": 37.0},
-		{"c": Vector2(-340.0, -70.0), "r": 145.0, "h": 40.0},
+		{"c": Vector2(-395.0, -205.0), "r": 135.0, "h": 40.0},
 		{"c": Vector2(335.0, -95.0), "r": 140.0, "h": 39.0},
 		{"c": Vector2(-465.0, -340.0), "r": 165.0, "h": 41.0},
-		{"c": Vector2(470.0, -320.0), "r": 160.0, "h": 42.0},
-		{"c": Vector2(-590.0, -640.0), "r": 185.0, "h": 40.0},
-		{"c": Vector2(595.0, -660.0), "r": 185.0, "h": 41.0},
+		{"c": Vector2(760.0, -25.0), "r": 160.0, "h": 40.0},
+		{"c": Vector2(-625.0, -640.0), "r": 165.0, "h": 40.0},
+		{"c": Vector2(630.0, -660.0), "r": 165.0, "h": 41.0},
 		{"c": Vector2(-510.0, -1040.0), "r": 195.0, "h": 39.0},
 		{"c": Vector2(525.0, -1060.0), "r": 195.0, "h": 40.0},
-		{"c": Vector2(-650.0, 140.0), "r": 195.0, "h": 38.0},
+		{"c": Vector2(-815.0, -210.0), "r": 185.0, "h": 38.0},
 		{"c": Vector2(645.0, 165.0), "r": 190.0, "h": 37.0},
-		{"c": Vector2(-780.0, -240.0), "r": 215.0, "h": 39.0},
+		{"c": Vector2(-780.0, -340.0), "r": 215.0, "h": 39.0},
 		{"c": Vector2(795.0, -260.0), "r": 215.0, "h": 40.0},
 		{"c": Vector2(-960.0, -540.0), "r": 225.0, "h": 37.0},
 		{"c": Vector2(970.0, -510.0), "r": 225.0, "h": 38.0},
 		{"c": Vector2(-900.0, -960.0), "r": 215.0, "h": 36.0},
 		{"c": Vector2(910.0, -980.0), "r": 215.0, "h": 37.0},
-		{"c": Vector2(-380.0, 360.0), "r": 140.0, "h": 35.0},
+		{"c": Vector2(-615.0, 480.0), "r": 155.0, "h": 36.0},
 		{"c": Vector2(395.0, 345.0), "r": 145.0, "h": 36.0},
-		{"c": Vector2(-1120.0, -110.0), "r": 210.0, "h": 35.0},
+		{"c": Vector2(-1040.0, -760.0), "r": 210.0, "h": 35.0},
 		{"c": Vector2(1130.0, -140.0), "r": 210.0, "h": 35.0},
 	]
 	var grove_quota: int = int(float(target_pines) * 0.88)
 	var attempts: int = 0
-	while pine_xfs.size() < target_pines and attempts < target_pines * 14:
+	while pine_xfs.size() < target_pines and attempts < target_pines * 18:
 		attempts += 1
 		var px: float = 0.0
 		var pz: float = 0.0
@@ -2973,18 +2980,37 @@ func _build_starkiller_base(
 			target_h = clampf(core_h * rng.randf_range(0.84, 1.14), 16.0, 44.0)
 		else:
 			var side: float = -1.0 if (pine_xfs.size() % 2 == 0) else 1.0
-			px = side * rng.randf_range(220.0, 1340.0)
-			pz = rng.randf_range(-1380.0, 440.0)
+			px = side * rng.randf_range(235.0, 1340.0)
+			pz = rng.randf_range(-1380.0, 560.0)
 			if CinemaFX._fbm(px * 0.0038 + 1.4, pz * 0.0038 - 2.1) < 0.44:
 				continue
 			target_h = rng.randf_range(17.0, 34.0)
 
-		if absf(px) <= 215.0:
+		# Strict landmark exclusion zones (Trench, Oscillator, Rally Platform, East Hangar, Cryo Silos, Collector Pit)
+		if absf(px) <= 232.0:
 			continue
 		if absf(px) < 350.0 and pz < -380.0 and pz > -940.0:
 			continue
+		if px >= -730.0 and px <= -280.0 and pz >= -80.0 and pz <= 320.0:
+			continue
+		if Vector2(px - 545.0, pz + 180.0).length() < 195.0:
+			continue
+		if absf(px) >= 320.0 and absf(px) <= 500.0 and pz >= -720.0 and pz <= -560.0:
+			continue
+		if Vector2(px, pz + 1520.0).length() < 380.0:
+			continue
+		# Clear small buffers around Comms Spires, AT-M6 Walkers & AA Turbolaser Towers
+		if Vector2(px - 560.0, pz + 480.0).length() < 46.0 or Vector2(px + 610.0, pz + 340.0).length() < 46.0:
+			continue
+		if Vector2(px - 430.0, pz - 145.0).length() < 34.0 or Vector2(px + 435.0, pz + 940.0).length() < 34.0:
+			continue
 		var ty: float = _sample_starkiller_y(px, pz)
-		if ty < -85.0 or ty > 75.0:
+		if ty < -105.0 or ty > 125.0:
+			continue
+		# Reject sheer vertical volcanic basalt cliff faces so snow pines never float sideways
+		var dhx: float = (_sample_starkiller_y(px + 12.0, pz) - _sample_starkiller_y(px - 12.0, pz)) / 24.0
+		var dhz: float = (_sample_starkiller_y(px, pz + 12.0) - _sample_starkiller_y(px, pz - 12.0)) / 24.0
+		if dhx * dhx + dhz * dhz > 0.42:
 			continue
 		var sc: float = target_h / pine_h
 		var lean_x: float = rng.randf_range(-0.06, 0.06)
@@ -3006,33 +3032,10 @@ func _build_starkiller_base(
 		pine_mmi.name = "SnowPineForest"
 		pine_mmi.multimesh = pine_mm
 		pine_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if CinemaFX.is_mobile_gfx() else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-		pine_mmi.custom_aabb = AABB(Vector3(-1700.0, -320.0, -1700.0), Vector3(3400.0, 640.0, 2400.0))
+		pine_mmi.custom_aabb = AABB(Vector3(-1700.0, -320.0, -1700.0), Vector3(3400.0, 640.0, 2600.0))
 		surface_root.add_child(pine_mmi)
 
-	# 3b. Episode VII First Order Oscillator Trench Wall Bastions + Turbolaser Parapets (6 sculpted walls framing Trench Run!)
-	if ResourceLoader.exists("res://assets/env/starkiller_trench_wall_aaa.glb"):
-		for tw_i in range(6):
-			var side_sk: float = -1.0 if (tw_i % 2 == 0) else 1.0
-			var tw_z: float = -120.0 - float(tw_i / 2) * 280.0
-			var tw_x: float = side_sk * 215.0
-			var tw_n := ShipCatalog.instantiate_glb("res://assets/env/starkiller_trench_wall_aaa.glb", 165.0, -90.0 * side_sk, false)
-			tw_n.name = "StarkillerTrenchWall_%d" % tw_i
-			var tw_aabb := ShipCatalog._calc_aabb(tw_n)
-			var tw_gy: float = _sample_starkiller_y(tw_x, tw_z)
-			tw_n.position = Vector3(tw_x, tw_gy - 4.0 - (tw_aabb.position.y if tw_aabb.size.length_squared() > 0.01 else 0.0), tw_z)
-			surface_root.add_child(tw_n)
-			CollisionBaker.attach_mesh_colliders(tw_n, 2, false, 3.0)
-
-	# 3c. Monumental First Order Superweapon Solar Collector Aperture Rim framing the solar-drain core pit!
-	if ResourceLoader.exists("res://assets/env/starkiller_collector_pit_aaa.glb"):
-		var pit_rim := ShipCatalog.instantiate_glb("res://assets/env/starkiller_collector_pit_aaa.glb", 560.0, 0.0, false)
-		pit_rim.name = "StarkillerCollectorPitRim"
-		var pr_aabb := ShipCatalog._calc_aabb(pit_rim)
-		pit_rim.position = Vector3(0.0, -118.0 - (pr_aabb.position.y if pr_aabb.size.length_squared() > 0.01 else 0.0), -1520.0)
-		surface_root.add_child(pit_rim)
-		CollisionBaker.attach_mesh_colliders(pit_rim, 2, false, 3.0)
-
-	# 3d. 3D Volumetric Trench Blowing Snow-Squall & Steam Layer
+	# 3. 3D Volumetric Trench Blowing Snow-Squall & Steam Layer
 	surface_root.add_child(CinemaFX.build_volumetric_weather_volume(
 		"StarkillerTrenchBlizzard",
 		Vector3(0.0, -25.0, -680.0),
@@ -3062,31 +3065,17 @@ func _build_starkiller_base(
 		}
 	))
 
-	# 4. AAA First Order Thermal Oscillator Fortress Grounded Cleanly in the Carved 20km Glacial Trench
-	var osc: Node3D = _instantiate_exact_glb("res://assets/env/starkiller_oscillator.glb")
-	if osc != null:
-		osc.name = "StarkillerOscillator"
-		var ob: AABB = ShipCatalog._calc_aabb(osc)
-		var raw_w: float = maxf(1.0, maxf(ob.size.x, ob.size.z))
-		var sc_val: float = clampf(550.0 / raw_w, 1.0, 3.0)
-		osc.scale = Vector3.ONE * sc_val
-		var base_off: float = ob.position.y * sc_val if ob.size.length_squared() > 0.01 else 0.0
-		osc.position = Vector3(0.0, -120.0 - base_off, -640.0)
-		surface_root.add_child(osc)
-		CollisionBaker.attach_mesh_colliders(osc, 2, false, 2.5)
-	else:
-		# Fallback fortress chassis when sculpted GLB is still importing
-		var fb_osc := Node3D.new()
-		fb_osc.name = "StarkillerOscillator"
-		fb_osc.position = Vector3(0.0, -120.0, -640.0)
-		var hull_mat: Material = _make_hull_mat("res://assets/textures/imperial_hull", Color(0.32, 0.35, 0.40), 0.012, true, 0.62, 0.48, Color(1.0, 0.28, 0.10), 0.35)
-		var dark_mat: Material = _make_hull_mat("res://assets/textures/deathstar_hull", Color(0.20, 0.22, 0.26), 0.015, false, 0.68, 0.42)
-		_make_box(fb_osc, Vector3(540.0, 68.0, 240.0), Vector3(0.0, 34.0, 0.0), hull_mat)
-		_make_box(fb_osc, Vector3(420.0, 52.0, 170.0), Vector3(0.0, 92.0, -12.0), dark_mat)
-		_make_box(fb_osc, Vector3(110.0, 72.0, 120.0), Vector3(-215.0, 102.0, 10.0), hull_mat)
-		_make_box(fb_osc, Vector3(110.0, 72.0, 120.0), Vector3(215.0, 102.0, 10.0), hull_mat)
-		surface_root.add_child(fb_osc)
-		CollisionBaker.attach_mesh_colliders(fb_osc, 2, false, 2.5)
+	# 4. StarkillerDirector: All AAA Architectural Landmarks, Basalt Crags, Superweapon VFX & TIE/AA Swarm
+	_starkiller_director = STARKILLER_DIRECTOR_SCR.new() as StarkillerDirector
+	_starkiller_director.name = "StarkillerDirector"
+	surface_root.add_child(_starkiller_director)
+	_starkiller_director.setup(
+		surface_root,
+		Callable(self, "_sample_starkiller_y"),
+		func(glb_path: String) -> Node3D: return _instantiate_exact_glb(glb_path),
+		vfx,
+		CinemaFX.is_mobile_gfx()
+	)
 
 	# 5. Three Destructible Crimson-Orange Thermal Oscillator Vent Cores Along the Trench
 	var vent_specs: Array = [
@@ -3131,61 +3120,8 @@ func _build_starkiller_base(
 		surface_root.add_child(vl)
 		_starkiller_crimson_lights.append({"light": vl, "base": 16.0})
 
-	# 6. Colossal Solar-Drain Plasma Conduit Beam Arcing From Dying Sun Into Collector Pit
-	var pit_pos := Vector3(0.0, -110.0, -1520.0)
-	var dying_sun_dir: Vector3 = Vector3(-0.28, 0.34, -0.90).normalized()
-	var sky_origin: Vector3 = pit_pos + dying_sun_dir * 3800.0
-	var beam_len: float = pit_pos.distance_to(sky_origin)
-
-	var beam_sh := Shader.new()
-	beam_sh.code = PLASMA_BEAM_SHADER
-	_starkiller_beam_mat = ShaderMaterial.new()
-	_starkiller_beam_mat.shader = beam_sh
-	_starkiller_beam_mat.set_shader_parameter("beam_col", Color(1.0, 0.30, 0.08))
-	_starkiller_beam_mat.set_shader_parameter("core_col", Color(1.0, 0.90, 0.68))
-	_starkiller_beam_mat.set_shader_parameter("intensity", 4.6)
-	_starkiller_beam_mat.set_shader_parameter("pulse_speed", 6.0)
-
-	_starkiller_beam = MeshInstance3D.new()
-	_starkiller_beam.name = "StarkillerPlasmaBeam"
-	var cm := CylinderMesh.new()
-	cm.top_radius = 175.0
-	cm.bottom_radius = 104.0
-	cm.height = beam_len
-	cm.radial_segments = 28
-	cm.cap_top = false
-	cm.cap_bottom = false
-	_starkiller_beam.mesh = cm
-	_starkiller_beam.material_override = _starkiller_beam_mat
-	_starkiller_beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	surface_root.add_child(_starkiller_beam)
-	_orient_cyl_local(_starkiller_beam, pit_pos, sky_origin)
-
-	_starkiller_beam_core_mat = ShaderMaterial.new()
-	_starkiller_beam_core_mat.shader = beam_sh
-	_starkiller_beam_core_mat.set_shader_parameter("beam_col", Color(1.0, 0.48, 0.14))
-	_starkiller_beam_core_mat.set_shader_parameter("core_col", Color(1.0, 0.96, 0.86))
-	_starkiller_beam_core_mat.set_shader_parameter("intensity", 6.4)
-	_starkiller_beam_core_mat.set_shader_parameter("pulse_speed", 8.0)
-
-	var core_beam := MeshInstance3D.new()
-	core_beam.name = "StarkillerPlasmaCore"
-	var cm2 := CylinderMesh.new()
-	cm2.top_radius = 68.0
-	cm2.bottom_radius = 40.0
-	cm2.height = beam_len
-	cm2.radial_segments = 24
-	cm2.cap_top = false
-	cm2.cap_bottom = false
-	core_beam.mesh = cm2
-	core_beam.material_override = _starkiller_beam_core_mat
-	core_beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	surface_root.add_child(core_beam)
-	_orient_cyl_local(core_beam, pit_pos, sky_origin)
-
-	# Focused Crimson Glow Tight Around Thermal Oscillator Vents & Collector Pit (zero pink wash on snowfields!)
+	# Focused Crimson Accent Lights Tight Around Thermal Oscillator Vents (Collector Pit lit by StarkillerVFX)
 	for cl_spec in [
-		[Vector3(0.0, 38.0, -1420.0), 32.0, 920.0],
 		[Vector3(0.0, 48.0, -760.0), 18.0, 420.0],
 		[Vector3(-195.0, -64.0, -610.0), 22.0, 290.0],
 		[Vector3(195.0, -64.0, -610.0), 22.0, 290.0],
@@ -3200,15 +3136,6 @@ func _build_starkiller_base(
 		surface_root.add_child(pl)
 		_starkiller_crimson_lights.append({"light": pl, "base": float(cl_spec[1])})
 
-	surface_root.add_child(CinemaFX.build_volumetric_billow_plumes(
-		[Vector3(-175.0, -76.0, -560.0), Vector3(190.0, -72.0, -590.0), Vector3(0.0, -88.0, -1380.0)],
-		[340.0, 320.0, 520.0],
-		[34.0, 32.0, 56.0],
-		Color(0.14, 0.16, 0.20),
-		Color(1.0, 0.30, 0.08),
-		Vector3(0.85, 0.0, 0.42),
-		2015
-	))
 	if vfx != null:
 		vfx.spawn_explosion(Vector3(120.0, 28.0, -540.0), 4.6, Color(1.0, 0.38, 0.12))
 		vfx.spawn_explosion(Vector3(-135.0, 18.0, -590.0), 4.2, Color(1.0, 0.34, 0.10))
@@ -3217,6 +3144,8 @@ func _build_starkiller_base(
 
 func set_starkiller_drain_fx(drain_t: float) -> void:
 	var t: float = clampf(drain_t, 0.0, 1.0)
+	if _starkiller_director != null and is_instance_valid(_starkiller_director):
+		_starkiller_director.set_drain_t(t)
 	if _starkiller_beam_mat != null:
 		_starkiller_beam_mat.set_shader_parameter("intensity", lerpf(4.6, 10.2, t))
 		_starkiller_beam_mat.set_shader_parameter("beam_col", Color(1.0, 0.30, 0.08).lerp(Color(1.0, 0.08, 0.04), t))
@@ -3644,14 +3573,9 @@ func update_effects(delta: float, vfx: SpaceVFX, lens_fx: CockpitLensFX, player:
 			var aa_o := Vector3(-180.0 + randf_range(-80.0, 80.0), -62.0, -680.0 + randf_range(-80.0, 80.0))
 			var aa_d := Vector3(randf_range(-0.45, 0.45), randf_range(0.55, 0.92), randf_range(-0.35, 0.55)).normalized()
 			vfx.fire_bolt(aa_o, aa_d, 420.0, Color(1.0, 0.24, 0.12), 2.8, 2.0, "empire", 0.0, false)
-	if _tid == "starkiller_base" and vfx != null:
-		_starkiller_aa_cd -= dt
-		if _starkiller_aa_cd <= 0.0:
-			_starkiller_aa_cd = randf_range(0.32, 0.68)
-			var side_a: float = -1.0 if (randi() % 2 == 0) else 1.0
-			var ao := Vector3(side_a * 212.0, -45.0, randf_range(-740.0, -100.0))
-			var ad := Vector3(-side_a * randf_range(0.28, 0.64), randf_range(0.45, 0.88), randf_range(-0.35, 0.45)).normalized()
-			vfx.fire_bolt(ao, ad, 460.0, Color(0.22, 1.0, 0.34), 3.0, 2.1, "empire", 0.0, false)
+	if _tid == "starkiller_base":
+		if _starkiller_director != null and is_instance_valid(_starkiller_director):
+			_starkiller_director.update_director(dt)
 	if (_tid == "supremacy_dqar" or _tid == "vong_coruscant" or _tid == "fondor" or _tid == "lucrehulk_dock") and vfx != null:
 		_fleet_fire_cd -= dt
 		if _fleet_fire_cd <= 0.0:

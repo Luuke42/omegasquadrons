@@ -7,6 +7,9 @@ signal active_input_mode_changed(new_mode: String)
 signal mobile_settings_changed()
 signal pc_settings_changed()
 signal music_muted_changed(muted: bool)
+signal gameplay_settings_changed()
+signal audio_settings_changed()
+signal custom_playlist_changed()
 
 const SETTINGS_PATH: String = "user://settings.cfg"
 const INPUT_DEVICE_IDS: Array[String] = ["kbm", "kb2", "pad0", "pad1", "pad2", "pad3"]
@@ -28,7 +31,7 @@ const REAL_CONTROLLER_TOKENS: Array[String] = [
 	"nintendo",
 ]
 
-var app_version: String = "0.27.2"
+var app_version: String = "0.27.3"
 var music_muted: bool = false
 var fullscreen_enabled: bool = true
 var mobile_preview_enabled: bool = false
@@ -69,6 +72,20 @@ var auto_level_roll: bool = true
 var default_cam_mode: int = 0 # 0 = CHASE, 1 = CLOSE, 2 = COCKPIT 3D
 var dpad_mode: String = "look" # "look" = 4-way look-around (default), "power" = Squadrons power management
 
+# Persistent Gameplay settings (v0.27.3)
+var difficulty: String = "pilot" # "cadet", "pilot", "ace", "jedi_master"
+var match_length: String = "standard" # "quick", "standard", "epic", "endless"
+var battle_scale: String = "standard" # "skirmish", "standard", "massive"
+var camera_shake_mode: String = "normal" # "off", "normal", "cinematic"
+var wingman_support_enabled: bool = true
+var lead_indicator_enabled: bool = true
+
+# Persistent Audio volume settings (0.0 .. 1.0, v0.27.3)
+var master_volume: float = 1.0
+var music_volume: float = 1.0
+var sfx_volume: float = 1.0
+var engine_volume: float = 1.0
+
 # Persistent 2-Player Local Splitscreen settings
 var splitscreen_enabled: bool = false
 var splitscreen_layout: String = "horizontal" # "horizontal" (top/bottom) or "vertical" (left/right)
@@ -77,6 +94,11 @@ var p1_input_device: String = "kbm"
 var p2_input_device: String = "pad0"
 var p2_ship_id: String = "ywing"
 var p2_cam_mode: int = 0
+
+# Custom Battle Playlist state (v0.27.3 - unlimited ordered queue, duplicates & per-entry side supported!)
+var custom_playlist_active: bool = false
+var custom_playlist_entries: Array[Dictionary] = [] # [{"map_id": String, "faction": "alliance"|"empire"}]
+var custom_playlist_index: int = 0
 
 # Multiplayer 6v6 & Rotating Map Room state (strictly 2 Cloudflare servers: cw-main & gcw-main)
 const DEFAULT_MP_SERVER_URL: String = "https://omega-squadrons-mp.omegasim.workers.dev"
@@ -626,6 +648,31 @@ func load_settings() -> void:
 	var pgfx := str(cfg.get_value("graphics", "pc_gfx_quality", "ultra")).strip_edges().to_lower()
 	pc_gfx_quality = pgfx if (pgfx == "ultra" or pgfx == "high" or pgfx == "balanced") else "ultra"
 	music_muted = bool(cfg.get_value("audio", "music_muted", false))
+	master_volume = clampf(float(cfg.get_value("audio", "master_volume", 1.0)), 0.0, 1.0)
+	music_volume = clampf(float(cfg.get_value("audio", "music_volume", 1.0)), 0.0, 1.0)
+	sfx_volume = clampf(float(cfg.get_value("audio", "sfx_volume", 1.0)), 0.0, 1.0)
+	engine_volume = clampf(float(cfg.get_value("audio", "engine_volume", 1.0)), 0.0, 1.0)
+	var diff_v := str(cfg.get_value("gameplay", "difficulty", "pilot")).strip_edges().to_lower()
+	difficulty = diff_v if (diff_v in ["cadet", "pilot", "ace", "jedi_master"]) else "pilot"
+	var mlen_v := str(cfg.get_value("gameplay", "match_length", "standard")).strip_edges().to_lower()
+	match_length = mlen_v if (mlen_v in ["quick", "standard", "epic", "endless"]) else "standard"
+	var bsc_v := str(cfg.get_value("gameplay", "battle_scale", "standard")).strip_edges().to_lower()
+	battle_scale = bsc_v if (bsc_v in ["skirmish", "standard", "massive"]) else "standard"
+	var shk_v := str(cfg.get_value("gameplay", "camera_shake_mode", "normal")).strip_edges().to_lower()
+	camera_shake_mode = shk_v if (shk_v in ["off", "normal", "cinematic"]) else "normal"
+	wingman_support_enabled = bool(cfg.get_value("gameplay", "wingman_support_enabled", true))
+	lead_indicator_enabled = bool(cfg.get_value("gameplay", "lead_indicator_enabled", true))
+	custom_playlist_entries.clear()
+	var pl_json: String = str(cfg.get_value("playlist", "entries_json", ""))
+	if not pl_json.is_empty():
+		var parsed: Variant = JSON.parse_string(pl_json)
+		if parsed is Array:
+			for it in (parsed as Array):
+				if it is Dictionary:
+					var mid: String = str((it as Dictionary).get("map_id", "")).strip_edges()
+					var fac: String = "empire" if str((it as Dictionary).get("faction", "alliance")) == "empire" else "alliance"
+					if not mid.is_empty():
+						custom_playlist_entries.append({"map_id": mid, "faction": fac})
 	fullscreen_enabled = bool(cfg.get_value("display", "fullscreen_enabled", true))
 
 func save_settings() -> void:
@@ -636,6 +683,12 @@ func save_settings() -> void:
 	cfg.set_value("flight", "auto_level_roll", auto_level_roll)
 	cfg.set_value("flight", "default_cam_mode", default_cam_mode)
 	cfg.set_value("flight", "dpad_mode", dpad_mode)
+	cfg.set_value("gameplay", "difficulty", difficulty)
+	cfg.set_value("gameplay", "match_length", match_length)
+	cfg.set_value("gameplay", "battle_scale", battle_scale)
+	cfg.set_value("gameplay", "camera_shake_mode", camera_shake_mode)
+	cfg.set_value("gameplay", "wingman_support_enabled", wingman_support_enabled)
+	cfg.set_value("gameplay", "lead_indicator_enabled", lead_indicator_enabled)
 	cfg.set_value("splitscreen", "enabled", splitscreen_enabled)
 	cfg.set_value("splitscreen", "layout", splitscreen_layout)
 	cfg.set_value("splitscreen", "mode", splitscreen_mode)
@@ -654,7 +707,141 @@ func save_settings() -> void:
 	cfg.set_value("mobile", "auto_aim", mobile_auto_aim)
 	cfg.set_value("graphics", "pc_gfx_quality", pc_gfx_quality)
 	cfg.set_value("audio", "music_muted", music_muted)
+	cfg.set_value("audio", "master_volume", master_volume)
+	cfg.set_value("audio", "music_volume", music_volume)
+	cfg.set_value("audio", "sfx_volume", sfx_volume)
+	cfg.set_value("audio", "engine_volume", engine_volume)
+	cfg.set_value("playlist", "entries_json", JSON.stringify(custom_playlist_entries))
 	cfg.save(SETTINGS_PATH)
+
+func get_difficulty_label() -> String:
+	match difficulty:
+		"cadet": return "CADET (EASY)"
+		"ace": return "ACE (HARD)"
+		"jedi_master": return "JEDI MASTER"
+		_: return "PILOT (NORMAL)"
+
+func cycle_difficulty() -> String:
+	var order: Array[String] = ["cadet", "pilot", "ace", "jedi_master"]
+	var idx: int = order.find(difficulty)
+	difficulty = order[(idx + 1) % order.size()]
+	save_settings()
+	gameplay_settings_changed.emit()
+	return difficulty
+
+func get_ai_damage_mult() -> float:
+	match difficulty:
+		"cadet": return 0.65
+		"ace": return 1.35
+		"jedi_master": return 1.72
+		_: return 1.0
+
+func get_ai_accuracy_mult() -> float:
+	match difficulty:
+		"cadet": return 0.72
+		"ace": return 1.28
+		"jedi_master": return 1.52
+		_: return 1.0
+
+func get_player_shield_regen_mult() -> float:
+	match difficulty:
+		"cadet": return 1.35
+		"ace": return 0.85
+		"jedi_master": return 0.68
+		_: return 1.0
+
+func get_match_length_label() -> String:
+	match match_length:
+		"quick": return "QUICK (130 TICKETS)"
+		"epic": return "EPIC (400 TICKETS)"
+		"endless": return "ENDLESS (NO LIMIT)"
+		_: return "STANDARD (240 TICKETS)"
+
+func cycle_match_length() -> String:
+	var order: Array[String] = ["quick", "standard", "epic", "endless"]
+	var idx: int = order.find(match_length)
+	match_length = order[(idx + 1) % order.size()]
+	save_settings()
+	gameplay_settings_changed.emit()
+	return match_length
+
+func is_endless_match() -> bool:
+	return explorer_mode or (match_length == "endless" and not mp_rotating_mode and not mp_online_match)
+
+func get_match_start_tickets(base_tickets: int = 240) -> int:
+	if mp_rotating_mode or mp_online_match:
+		return base_tickets
+	match match_length:
+		"quick": return int(roundf(float(base_tickets) * 0.54))
+		"epic": return int(roundf(float(base_tickets) * 1.67))
+		_: return base_tickets
+
+func get_battle_scale_label() -> String:
+	match battle_scale:
+		"skirmish": return "SKIRMISH (LIGHT)"
+		"massive": return "MASSIVE (LARGE)"
+		_: return "STANDARD"
+
+func cycle_battle_scale() -> String:
+	var order: Array[String] = ["skirmish", "standard", "massive"]
+	var idx: int = order.find(battle_scale)
+	battle_scale = order[(idx + 1) % order.size()]
+	save_settings()
+	gameplay_settings_changed.emit()
+	return battle_scale
+
+func get_battle_scale_mult() -> float:
+	match battle_scale:
+		"skirmish": return 0.68
+		"massive": return 1.45
+		_: return 1.0
+
+func get_camera_shake_label() -> String:
+	match camera_shake_mode:
+		"off": return "OFF"
+		"cinematic": return "CINEMATIC"
+		_: return "NORMAL"
+
+func cycle_camera_shake_mode() -> String:
+	var order: Array[String] = ["off", "normal", "cinematic"]
+	var idx: int = order.find(camera_shake_mode)
+	camera_shake_mode = order[(idx + 1) % order.size()]
+	save_settings()
+	gameplay_settings_changed.emit()
+	return camera_shake_mode
+
+func get_camera_shake_mult() -> float:
+	match camera_shake_mode:
+		"off": return 0.0
+		"cinematic": return 1.45
+		_: return 1.0
+
+func set_audio_volume(channel: String, value: float, save: bool = true) -> float:
+	var v: float = clampf(snappedf(value, 0.05), 0.0, 1.0)
+	match channel:
+		"master": master_volume = v
+		"music": music_volume = v
+		"sfx": sfx_volume = v
+		"engine": engine_volume = v
+	apply_audio_volumes()
+	audio_settings_changed.emit()
+	if save:
+		save_settings()
+	return v
+
+func step_audio_volume(channel: String, delta_step: float) -> float:
+	var cur: float = 1.0
+	match channel:
+		"master": cur = master_volume
+		"music": cur = music_volume
+		"sfx": cur = sfx_volume
+		"engine": cur = engine_volume
+	return set_audio_volume(channel, cur + delta_step, true)
+
+func apply_audio_volumes() -> void:
+	var fa := get_node_or_null("/root/FlightAudio")
+	if fa != null and fa.has_method("apply_volume_settings"):
+		fa.call("apply_volume_settings")
 
 func set_music_muted(muted: bool, save: bool = true) -> void:
 	if music_muted == muted:
@@ -681,6 +868,136 @@ func get_dpad_mode_label() -> String:
 func toggle_music_muted() -> bool:
 	set_music_muted(not music_muted, true)
 	return music_muted
+
+func get_faction_side_label(era: String, faction: String) -> String:
+	var is_emp: bool = (faction == "empire")
+	match era:
+		"clone_wars":
+			return "CIS SEPARATISTS" if is_emp else "GALACTIC REPUBLIC"
+		"sequel":
+			return "FIRST ORDER" if is_emp else "THE RESISTANCE"
+		"old_republic":
+			return "SITH EMPIRE" if is_emp else "OLD REPUBLIC"
+		_:
+			return "GALACTIC EMPIRE" if is_emp else "REBEL ALLIANCE"
+
+func get_faction_side_short(era: String, faction: String) -> String:
+	var is_emp: bool = (faction == "empire")
+	match era:
+		"clone_wars":
+			return "CIS" if is_emp else "REPUBLIC"
+		"sequel":
+			return "FIRST ORDER" if is_emp else "RESISTANCE"
+		"old_republic":
+			return "SITH" if is_emp else "OLD REP"
+		_:
+			return "EMPIRE" if is_emp else "REBELLION"
+
+func add_playlist_entry(map_id: String, faction: String = "alliance") -> void:
+	var clean_id: String = map_id.strip_edges()
+	if clean_id.is_empty():
+		return
+	var clean_fac: String = "empire" if faction == "empire" else "alliance"
+	custom_playlist_entries.append({"map_id": clean_id, "faction": clean_fac})
+	save_settings()
+	custom_playlist_changed.emit()
+
+func remove_playlist_entry(idx: int) -> void:
+	if idx < 0 or idx >= custom_playlist_entries.size():
+		return
+	custom_playlist_entries.remove_at(idx)
+	if custom_playlist_index >= custom_playlist_entries.size():
+		custom_playlist_index = maxi(0, custom_playlist_entries.size() - 1)
+	if custom_playlist_entries.is_empty():
+		custom_playlist_active = false
+	save_settings()
+	custom_playlist_changed.emit()
+
+func duplicate_playlist_entry(idx: int) -> void:
+	if idx < 0 or idx >= custom_playlist_entries.size():
+		return
+	var src: Dictionary = custom_playlist_entries[idx]
+	custom_playlist_entries.insert(idx + 1, {
+		"map_id": str(src.get("map_id", "death_star")),
+		"faction": "empire" if str(src.get("faction", "alliance")) == "empire" else "alliance",
+	})
+	save_settings()
+	custom_playlist_changed.emit()
+
+func move_playlist_entry(idx: int, delta: int) -> void:
+	var dst: int = idx + delta
+	if idx < 0 or idx >= custom_playlist_entries.size() or dst < 0 or dst >= custom_playlist_entries.size():
+		return
+	var tmp: Dictionary = custom_playlist_entries[idx]
+	custom_playlist_entries[idx] = custom_playlist_entries[dst]
+	custom_playlist_entries[dst] = tmp
+	save_settings()
+	custom_playlist_changed.emit()
+
+func toggle_playlist_entry_faction(idx: int) -> String:
+	if idx < 0 or idx >= custom_playlist_entries.size():
+		return "alliance"
+	var cur: String = str(custom_playlist_entries[idx].get("faction", "alliance"))
+	var nxt: String = "alliance" if cur == "empire" else "empire"
+	custom_playlist_entries[idx]["faction"] = nxt
+	save_settings()
+	custom_playlist_changed.emit()
+	return nxt
+
+func clear_playlist() -> void:
+	custom_playlist_entries.clear()
+	custom_playlist_index = 0
+	custom_playlist_active = false
+	save_settings()
+	custom_playlist_changed.emit()
+
+func apply_playlist_entry(idx: int) -> bool:
+	if idx < 0 or idx >= custom_playlist_entries.size():
+		custom_playlist_active = false
+		return false
+	var sc := get_node_or_null("/root/ShipCatalog")
+	var entry: Dictionary = custom_playlist_entries[idx]
+	var mid: String = str(entry.get("map_id", "death_star"))
+	var fac: String = "empire" if str(entry.get("faction", "alliance")) == "empire" else "alliance"
+	custom_playlist_active = true
+	custom_playlist_index = idx
+	explorer_mode = false
+	mp_rotating_mode = false
+	mp_online_match = false
+	selected_map_id = mid
+	selected_faction = fac
+	if sc != null and sc.has_method("get_theater"):
+		var th: Dictionary = sc.call("get_theater", mid) as Dictionary
+		if not th.is_empty():
+			selected_era = str(th.get("era", selected_era))
+			var pool_key: String = "enemy_ships" if fac == "empire" else "ally_ships"
+			var fb_key: String = "enemy_ship" if fac == "empire" else "ship"
+			var valid_ships: Array = th.get(pool_key, []) as Array
+			if valid_ships.is_empty():
+				valid_ships = [str(th.get(fb_key, "xwing"))]
+			if not (selected_ship_id in valid_ships):
+				selected_ship_id = str(valid_ships[0])
+	save_settings()
+	return true
+
+func has_next_playlist_entry() -> bool:
+	return custom_playlist_active and (custom_playlist_index + 1) < custom_playlist_entries.size()
+
+func get_next_playlist_entry() -> Dictionary:
+	if not has_next_playlist_entry():
+		return {}
+	return custom_playlist_entries[custom_playlist_index + 1]
+
+func advance_custom_playlist() -> bool:
+	if not has_next_playlist_entry():
+		custom_playlist_active = false
+		return false
+	return apply_playlist_entry(custom_playlist_index + 1)
+
+func get_playlist_progress_text() -> String:
+	if not custom_playlist_active or custom_playlist_entries.is_empty():
+		return ""
+	return "PLAYLIST %d/%d" % [custom_playlist_index + 1, custom_playlist_entries.size()]
 
 func go_to(scene_path: String) -> void:
 	hyperspace_prestaging = false
