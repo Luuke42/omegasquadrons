@@ -17,7 +17,7 @@ import bmesh
 from mathutils import Matrix, Vector
 
 
-DEFAULT_GLB = r"C:\Users\roese\Documents\godot-squadrons\assets\fotg\hyena.glb"
+DEFAULT_GLB = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "assets", "fotg", "hyena.glb"))
 
 # Exact Blender-space pivot origins (Blender X, Y, Z -> Godot X, Z, -Y):
 # - Nose / claws face Blender -Y (Godot +Z).

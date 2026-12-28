@@ -4,7 +4,7 @@ Build Film-Reference AAA First Order Cliffside TIE Fighter Launch Hangar Bunker 
 for Omega Squadrons (Star Wars: The Force Awakens - Starkiller Base Overhaul).
 
 Exports:
-  - C:\\Users\\roese\\Documents\\godot-squadrons\\assets\\env\\sk_hangar_bunker_aaa.glb
+  - assets/env/sk_hangar_bunker_aaa.glb
     (Y-up glTF 2.0, ~190m wide x ~125m deep x ~75m tall + 35m subterranean foundation skirt,
      >= 22,000 tris, real 2K/1K PBR textures saved to disk and packed into GLB).
 
@@ -33,14 +33,9 @@ from mathutils import Matrix, Vector
 from PIL import Image
 
 
-REPO_ROOT = r"C:\Users\roese\Documents\godot-squadrons"
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 OUT_GLB = os.path.join(REPO_ROOT, "assets", "env", "sk_hangar_bunker_aaa.glb")
-SCRATCH_DIR = (
-    r"C:\Users\roese\.t3\userdata\providers\antigravity"
-    r"\ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32"
-    r"\antigravity-acp\brain\1624bad6-6093-48a3-95bd-f34d4973df33"
-    r"\scratch\starkiller_v273"
-)
+SCRATCH_DIR = os.path.join(os.environ.get("OMEGA_SCRATCH", os.environ.get("TEMP", "/tmp")), "starkiller_v273")
 TEX_DIR = os.path.join(SCRATCH_DIR, "tex_cache_agent08")
 
 

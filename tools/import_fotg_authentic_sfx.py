@@ -9,10 +9,10 @@ import numpy as np
 # Star Wars sounds from local Fate of the Galaxy (FOTG) and OpenGalaxy installations.
 # Strictly 7-bit ASCII.
 
-FFMPEG = r"C:\Users\roese\Tools\ffmpeg\bin\ffmpeg.EXE"
-FOTG_DIR = pathlib.Path(r"C:\Users\roese\Documents\FotG_PC.3\kn_portable\Library\FotG_R\FotG_R-1.0.0\FG_SndVA\data\sounds")
-OG_DIR = pathlib.Path(r"C:\Users\roese\Documents\Modding\_open_galaxy_src\Assets\Resources\audio\audioclips")
-OUT_DIR = pathlib.Path(r"C:\Users\roese\Documents\godot-squadrons\assets\fotg\sfx_v2")
+FFMPEG = os.environ.get("FFMPEG", "ffmpeg")
+FOTG_DIR = pathlib.Path(os.environ.get("FOTG_SOUNDS", "fotg_sounds"))
+OG_DIR = pathlib.Path(os.environ.get("OPEN_GALAXY_SOUNDS", "open_galaxy_sounds"))
+OUT_DIR = pathlib.Path(os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "assets", "fotg", "sfx_v2")))
 
 
 def decode_mono_f32(path: pathlib.Path, sr: int) -> np.ndarray:

@@ -17,13 +17,8 @@ from mathutils import Vector, Matrix, Euler
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
-OUT_GLB = r"C:\Users\roese\Documents\godot-squadrons\assets\fotg\cockpits\arc170.glb"
-OUT_STUDIO = (
-    r"C:\Users\roese\.t3\userdata\providers\antigravity"
-    r"\ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32"
-    r"\antigravity-acp\brain\1624bad6-6093-48a3-95bd-f34d4973df33"
-    r"\scratch\v0235_arc170_cockpit_studio.png"
-)
+OUT_GLB = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "assets", "fotg", "cockpits", "arc170.glb"))
+OUT_STUDIO = os.path.join(os.environ.get("OMEGA_SCRATCH", os.environ.get("TEMP", "/tmp")), "v0235_arc170_cockpit_studio.png")
 
 TEX_DIR = os.path.join(tempfile.gettempdir(), "arc170_cockpit_v0235_tex")
 os.makedirs(TEX_DIR, exist_ok=True)

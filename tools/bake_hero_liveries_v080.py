@@ -14,7 +14,7 @@ import bpy
 import numpy as np
 from mathutils import Vector
 
-REPO_ROOT = r"C:\Users\roese\Documents\godot-squadrons"
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 OUT_DIR = os.path.join(REPO_ROOT, "assets", "liveries")
 TMP_DIR = os.path.join(tempfile.gettempdir(), "omega_livery_src_tmp")
 

@@ -9,12 +9,12 @@ import os
 import numpy as np
 from mathutils import Vector, Euler, Matrix
 
-REPO = r"C:\Users\roese\Documents\godot-squadrons"
+REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 FOTG_ISD = os.path.join(REPO, "assets", "fotg", "isd.glb")
 FOTG_EXEC = os.path.join(REPO, "assets", "fotg", "executor.glb")
 OUT_INFLICTOR = os.path.join(REPO, "assets", "env", "jakku_crashed_isd.glb")
 OUT_RAVAGER = os.path.join(REPO, "assets", "env", "jakku_ravager_ssd_real.glb")
-PREVIEW_DIR = r"C:\Users\roese\.t3\userdata\providers\antigravity\ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32\antigravity-acp\brain\1624bad6-6093-48a3-95bd-f34d4973df33\scratch\jakku_v2"
+PREVIEW_DIR = os.path.join(os.environ.get("OMEGA_SCRATCH", os.environ.get("TEMP", "/tmp")), "jakku_v2")
 os.makedirs(PREVIEW_DIR, exist_ok=True)
 
 

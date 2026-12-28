@@ -10,9 +10,9 @@ from mathutils import Vector, Matrix
 # Godot Squadrons v0.4.0 - Blender 5.3.1 AAA Asset, Texture & Pyro VFX Baker.
 # Strictly 7-bit ASCII.
 
-ASSETS = r"C:\Users\roese\Documents\godot-squadrons\assets"
+ASSETS = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "assets"))
 VFX_DIR = os.path.join(ASSETS, "vfx")
-TMP_DIR = r"C:\Users\roese\.t3\userdata\providers\antigravity\ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32\antigravity-acp\brain\1624bad6-6093-48a3-95bd-f34d4973df33\scratch\_baker_tmp"
+TMP_DIR = os.path.join(os.environ.get("OMEGA_SCRATCH", os.environ.get("TEMP", "/tmp")), "_baker_tmp")
 os.makedirs(VFX_DIR, exist_ok=True)
 os.makedirs(TMP_DIR, exist_ok=True)
 

@@ -26,7 +26,7 @@ import numpy as np
 from mathutils import Matrix, Vector
 from PIL import Image
 
-ROOT_DIR = r"C:\Users\roese\Documents\godot-squadrons"
+ROOT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 HANGAR_DIR = os.path.join(ROOT_DIR, "assets", "hangars")
 TEX_DIR = os.path.join(HANGAR_DIR, "textures")
 os.makedirs(HANGAR_DIR, exist_ok=True)

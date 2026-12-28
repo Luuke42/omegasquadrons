@@ -17,11 +17,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-SCRATCH_DIR = (
-    r"C:\Users\roese\.t3\userdata\providers\antigravity"
-    r"\ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32"
-    r"\antigravity-acp\brain\1624bad6-6093-48a3-95bd-f34d4973df33\scratch"
-)
+SCRATCH_DIR = os.environ.get("OMEGA_SCRATCH", os.environ.get("TEMP", "/tmp"))
 OUT_GLB = os.path.join(REPO_ROOT, "assets", "fotg", "cockpits", "bwing.glb")
 OUT_STUDIO = os.path.join(SCRATCH_DIR, "v0255_bwing_cockpit_studio.png")
 

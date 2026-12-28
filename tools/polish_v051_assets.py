@@ -9,7 +9,7 @@ import bmesh
 # 2. assets/fotg/eta2_anakin.glb: smooth bevel + weighted normals + fix untextured cyan wing-root material
 # Strictly 7-bit ASCII.
 
-ASSETS = r"C:\Users\roese\Documents\godot-squadrons\assets"
+ASSETS = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "assets"))
 
 
 def clear_scene():

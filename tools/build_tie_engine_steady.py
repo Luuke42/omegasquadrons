@@ -9,7 +9,7 @@ import wave
 import subprocess
 import numpy as np
 
-REPO = r"C:\Users\roese\Documents\godot-squadrons"
+REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 SRC_MP3 = os.path.join(REPO, "assets", "fotg", "sfx", "eng_tie.mp3")
 OUT_WAV = os.path.join(REPO, "assets", "fotg", "sfx", "eng_tie_steady.wav")
 

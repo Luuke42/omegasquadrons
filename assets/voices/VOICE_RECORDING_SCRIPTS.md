@@ -2,7 +2,7 @@
 
 ## Ablage-Ordner & Format
 
-- **Rohaufnahmen hier ablegen:** `C:\Users\roese\Documents\godot-squadrons\assets\voices\raw\`
+- **Rohaufnahmen hier ablegen:** `assets/voices/raw/`
 - **Empfohlenes Format:** `.wav` (16-Bit Mono PCM, `44100 Hz` oder `48000 Hz`). Falls du mit dem Handy oder dem Windows-Audiorekorder aufnimmst, gehen auch `.m4a`, `.mp3` oder `.ogg` — ich konvertiere und filtere sie dann direkt.
 
 ## Aufnahme-Tipps (für bestes Filter-Ergebnis)
@@ -47,29 +47,29 @@
 
 ---
 
-## Filter-Befehle (`tools/rebel_voice_filter.py`)
+## Filter-Befehle (`tools/rebel_voice_filter.py`, im Projektordner ausführen)
 
 ```powershell
 # Admiral Ackbar
 & "C:\Program Files\Blender Foundation\Blender 5.3\5.3\python\bin\python.exe" `
-  "C:\Users\roese\Documents\godot-squadrons\tools\rebel_voice_filter.py" `
-  --input "C:\Users\roese\Documents\godot-squadrons\assets\voices\raw\ackbar_01_trap.wav" `
-  --output "C:\Users\roese\Documents\godot-squadrons\assets\voices\ackbar_01_trap_fx.wav" `
+  "tools/rebel_voice_filter.py" `
+  --input "assets/voices/raw/ackbar_01_trap.wav" `
+  --output "assets/voices/ackbar_01_trap_fx.wav" `
   --preset ackbar
 
 # Mon Mothma
 & "C:\Program Files\Blender Foundation\Blender 5.3\5.3\python\bin\python.exe" `
-  "C:\Users\roese\Documents\godot-squadrons\tools\rebel_voice_filter.py" `
-  --input "C:\Users\roese\Documents\godot-squadrons\assets\voices\raw\mothma_01_briefing.wav" `
-  --output "C:\Users\roese\Documents\godot-squadrons\assets\voices\mothma_01_briefing_fx.wav" `
+  "tools/rebel_voice_filter.py" `
+  --input "assets/voices/raw/mothma_01_briefing.wav" `
+  --output "assets/voices/mothma_01_briefing_fx.wav" `
   --preset mon_mothma
 
 # Rebel Pilot
 & "C:\Program Files\Blender Foundation\Blender 5.3\5.3\python\bin\python.exe" `
-  "C:\Users\roese\Documents\godot-squadrons\tools\rebel_voice_filter.py" `
-  --input "C:\Users\roese\Documents\godot-squadrons\assets\voices\raw\pilot_01_checkin.wav" `
-  --output "C:\Users\roese\Documents\godot-squadrons\assets\voices\pilot_01_checkin_fx.wav" `
+  "tools/rebel_voice_filter.py" `
+  --input "assets/voices/raw/pilot_01_checkin.wav" `
+  --output "assets/voices/pilot_01_checkin_fx.wav" `
   --preset rebel_pilot
 ```
 
-Siehe auch: `C:\Users\roese\Documents\godot-squadrons\tools\README_VOICE_FILTER.md`
+Siehe auch: `tools/README_VOICE_FILTER.md`

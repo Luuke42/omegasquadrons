@@ -1,11 +1,11 @@
 # Build AAA Film-Reference EC Henry Trade Federation Lucrehulk Orbital Docking Spire
 # AND Sith Eternal Xyston-Class Ventral Axial Superlaser Cannon Pod in Blender 5.3.1.
 # Exports:
-#   1) C:\Users\roese\Documents\godot-squadrons\assets\env\lucrehulk_docking_spire.glb (<= 4.5 MB)
+#   1) assets/env/lucrehulk_docking_spire.glb (<= 4.5 MB)
 #      - 3600m tall centered at (0,0,0), Godot Y: -1800..+1800 (Blender Z: -1800..+1800)
 #      - 6 Docking Rings at exact Godot Y = [-720, -410, -120, 180, 480, 790]
 #        with nominal radii [420, 340, 460, 380, 430, 310]
-#   2) C:\Users\roese\Documents\godot-squadrons\assets\env\xyston_axial_cannon.glb (<= 0.4 MB)
+#   2) assets/env/xyston_axial_cannon.glb (<= 0.4 MB)
 #      - Forward muzzle along Godot +Z (Blender -Y), matching isd.glb & finalizer.glb nose axis!
 #      - Dorsal hull mount at Godot +Y (Blender +Z), ventral barrel below.
 # Renders:
@@ -23,14 +23,10 @@ import bpy
 import bmesh
 from mathutils import Vector, Matrix, Euler
 
-ROOT_DIR = r"C:\Users\roese\Documents\godot-squadrons"
+ROOT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 OUT_SPIRE = os.path.join(ROOT_DIR, "assets", "env", "lucrehulk_docking_spire.glb")
 OUT_XYSTON = os.path.join(ROOT_DIR, "assets", "env", "xyston_axial_cannon.glb")
-SCRATCH_DIR = (
-    r"C:\Users\roese\.t3\userdata\providers\antigravity"
-    r"\ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32"
-    r"\antigravity-acp\brain\1624bad6-6093-48a3-95bd-f34d4973df33\scratch"
-)
+SCRATCH_DIR = os.environ.get("OMEGA_SCRATCH", os.environ.get("TEMP", "/tmp"))
 AUDIT_DIR = os.path.join(SCRATCH_DIR, "audit_builder_b")
 TEX_DIR = os.path.join(AUDIT_DIR, "tex_tmp")
 os.makedirs(TEX_DIR, exist_ok=True)

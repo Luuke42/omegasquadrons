@@ -21,7 +21,7 @@ from PIL import Image, ImageDraw, ImageFilter
 #   Strictly 7-bit ASCII.
 # =============================================================================
 
-REPO_ROOT = r"C:\Users\roese\Documents\godot-squadrons"
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 SRC_GLB = os.path.join(REPO_ROOT, "assets", "fotg", "lucrehulk.glb")
 OUT_LUCRE_GLB = os.path.join(REPO_ROOT, "assets", "env", "lucrehulk_ep1_flyable.glb")
 OUT_SHIELD_GLB = os.path.join(REPO_ROOT, "assets", "env", "cis_shield_generator.glb")
@@ -35,12 +35,7 @@ IMP_ROUGH = os.path.join(REPO_ROOT, "assets", "textures", "imperial_hull_roughne
 MICRO_ALBEDO = os.path.join(REPO_ROOT, "assets", "textures", "micro_metal_albedo.jpg")
 MICRO_NORMAL = os.path.join(REPO_ROOT, "assets", "textures", "micro_metal_normal.jpg")
 
-SCRATCH_AUDIT_DIR = (
-    r"C:\Users\roese\.t3\userdata\providers\antigravity"
-    r"\ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32"
-    r"\antigravity-acp\brain\1624bad6-6093-48a3-95bd-f34d4973df33"
-    r"\scratch\audit_builder_a"
-)
+SCRATCH_AUDIT_DIR = os.path.join(os.environ.get("OMEGA_SCRATCH", os.environ.get("TEMP", "/tmp")), "audit_builder_a")
 if not os.path.exists(os.path.dirname(SCRATCH_AUDIT_DIR)):
     SCRATCH_AUDIT_DIR = os.path.join(tempfile.gettempdir(), "godot_squadrons_audit_a")
 TEX_TMP_DIR = os.path.join(SCRATCH_AUDIT_DIR, "tex_tmp")

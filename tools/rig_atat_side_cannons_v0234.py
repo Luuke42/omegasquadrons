@@ -9,10 +9,10 @@ from mathutils import Vector
 # stays strictly clamped to +/-20 deg while the twin cheek cannons elevate freely upward!
 
 TARGETS = [
-    ("ATAT", r"C:\Users\roese\Documents\godot-squadrons\assets\fotg\atat_hoth_rigged.glb"),
-    ("ATACT", r"C:\Users\roese\Documents\godot-squadrons\assets\fotg\atact.glb"),
+    ("ATAT", os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "assets", "fotg", "atat_hoth_rigged.glb"))),
+    ("ATACT", os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "assets", "fotg", "atact.glb"))),
 ]
-SCRATCH = r"C:\Users\roese\.t3\userdata\providers\antigravity\ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32\antigravity-acp\brain\1624bad6-6093-48a3-95bd-f34d4973df33\scratch"
+SCRATCH = os.environ.get("OMEGA_SCRATCH", os.environ.get("TEMP", "/tmp"))
 
 
 def _rig_one(label, glb_path):

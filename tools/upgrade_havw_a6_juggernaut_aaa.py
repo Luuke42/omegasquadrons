@@ -9,7 +9,7 @@ from mathutils import Vector, Matrix, Euler
 # Omega Squadrons - HAVw A6 Juggernaut Clone Turbo Tank EXTREME AAA Sculptor & 2K PBR Overhaul
 # Runs in Blender 5.3 (--background --python upgrade_havw_a6_juggernaut_aaa.py)
 # Outputs:
-#   - C:\Users\roese\Documents\godot-squadrons\assets\env\havw_a6_juggernaut_aaa.glb
+#   - assets/env/havw_a6_juggernaut_aaa.glb
 #   - 3 close-up QA renders in scratch\turbo_tank_aaa\qa_renders\
 # Coordinate contract (exported glTF +Y up):
 #   Blender -Y = Forward -> glTF/Godot +Z = Forward
@@ -19,19 +19,9 @@ from mathutils import Vector, Matrix, Euler
 #   Total length ~ 52.0 meters, wheel radius = 4.36 meters.
 # Strictly 7-bit ASCII.
 
-SRC_GLB = (
-    r"C:\Users\roese\.t3\userdata\providers\antigravity"
-    r"\ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32"
-    r"\antigravity-acp\brain\1624bad6-6093-48a3-95bd-f34d4973df33"
-    r"\scratch\sketchfab\havw_a6_juggernaut\havw_a6_juggernaut_glb.glb"
-)
-OUT_GLB = r"C:\Users\roese\Documents\godot-squadrons\assets\env\havw_a6_juggernaut_aaa.glb"
-SCRATCH_DIR = (
-    r"C:\Users\roese\.t3\userdata\providers\antigravity"
-    r"\ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32"
-    r"\antigravity-acp\brain\1624bad6-6093-48a3-95bd-f34d4973df33"
-    r"\scratch\turbo_tank_aaa"
-)
+SRC_GLB = os.path.join(os.environ.get("OMEGA_SCRATCH", os.environ.get("TEMP", "/tmp")), "sketchfab", "havw_a6_juggernaut", "havw_a6_juggernaut_glb.glb")
+OUT_GLB = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "assets", "env", "havw_a6_juggernaut_aaa.glb"))
+SCRATCH_DIR = os.path.join(os.environ.get("OMEGA_SCRATCH", os.environ.get("TEMP", "/tmp")), "turbo_tank_aaa")
 TEX_TMP_DIR = os.path.join(SCRATCH_DIR, "tex_2k")
 QA_RENDER_DIR = os.path.join(SCRATCH_DIR, "qa_renders")
 os.makedirs(TEX_TMP_DIR, exist_ok=True)

@@ -2,7 +2,7 @@
 # Reference: Star Wars Episode VII The Force Awakens - orbital Ilum with deeply
 # carved equatorial trench, recessed Thermal Oscillator spires, and monumental
 # recessed circular Weapon Aperture cavity.
-# Exports: C:\Users\roese\Documents\godot-squadrons\assets\og\starkiller_base.glb (<= 4.5 MB)
+# Exports: assets/og/starkiller_base.glb (<= 4.5 MB)
 # Renders:
 #   <scratch>\audit_builder_b\starkiller_base_orbit.png
 #   <scratch>\audit_builder_b\starkiller_base_aperture_closeup.png
@@ -17,13 +17,9 @@ import bpy
 import bmesh
 from mathutils import Vector, Matrix, Euler
 
-ROOT_DIR = r"C:\Users\roese\Documents\godot-squadrons"
+ROOT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 OUT_GLB = os.path.join(ROOT_DIR, "assets", "og", "starkiller_base.glb")
-SCRATCH_DIR = (
-    r"C:\Users\roese\.t3\userdata\providers\antigravity"
-    r"\ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32"
-    r"\antigravity-acp\brain\1624bad6-6093-48a3-95bd-f34d4973df33\scratch"
-)
+SCRATCH_DIR = os.environ.get("OMEGA_SCRATCH", os.environ.get("TEMP", "/tmp"))
 AUDIT_DIR = os.path.join(SCRATCH_DIR, "audit_builder_b")
 TEX_DIR = os.path.join(AUDIT_DIR, "tex_tmp")
 os.makedirs(TEX_DIR, exist_ok=True)

@@ -12,7 +12,7 @@ Hierarchy (Blender Z-up, cannons facing +Y -> Godot -Z on glTF export_yup=True):
 
 Usage:
   blender --background --python tools/build_ds_turbolaser_xx9_v0177.py -- \
-    --out-root C:\Users\roese\Documents\godot-squadrons \
+    --out-root . \
     --preview-dir <dir>
 
 Strictly 7-bit ASCII. Requires Blender 5.x (with numpy & PIL).

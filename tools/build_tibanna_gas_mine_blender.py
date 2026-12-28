@@ -10,13 +10,13 @@ Coordinate Convention (Blender Z-up -> glTF/Godot Y-up via export_yup=True):
   - Bottom extractor stalk tip:   Blender Z = -92.0 (Godot Y = -92.0)
 
 Exports:
-  C:\Users\roese\Documents\godot-squadrons\assets\env\tibanna_gas_mine.glb
+  assets/env/tibanna_gas_mine.glb
 Renders 2-panel verification sheet:
   <brain>\v0190_tibanna_blender_closeup.png
 
 Usage:
   "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --background ^
-    --python C:\Users\roese\Documents\godot-squadrons\tools\build_tibanna_gas_mine_blender.py
+    --python tools/build_tibanna_gas_mine_blender.py
 
 Strictly 7-bit ASCII. Requires Blender 5.x with numpy and PIL.
 """
@@ -33,14 +33,9 @@ import numpy as np
 from mathutils import Euler, Matrix, Vector
 from PIL import Image
 
-ROOT_DIR = r"C:\Users\roese\Documents\godot-squadrons"
+ROOT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 OUT_GLB = os.path.join(ROOT_DIR, "assets", "env", "tibanna_gas_mine.glb")
-DEFAULT_PREVIEW_PNG = (
-    r"C:\Users\roese\.t3\userdata\providers\antigravity"
-    r"\ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32"
-    r"\antigravity-acp\brain\1624bad6-6093-48a3-95bd-f34d4973df33"
-    r"\v0190_tibanna_blender_closeup.png"
-)
+DEFAULT_PREVIEW_PNG = os.path.join(os.environ.get("OMEGA_SCRATCH", os.environ.get("TEMP", "/tmp")), "v0190_tibanna_blender_closeup.png")
 
 # Material slot indices (strictly aligned with build_materials order)
 MAT_COPPER = 0

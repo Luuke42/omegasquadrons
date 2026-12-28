@@ -26,7 +26,7 @@ from PIL import Image
 #   Strictly 7-bit ASCII.
 # =============================================================================
 
-REPO_ROOT = r"C:\Users\roese\Documents\godot-squadrons"
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 OUT_PNG = os.path.join(REPO_ROOT, "assets", "planets", "death_star_1_globe.png")
 DS_HULL_ALB = os.path.join(REPO_ROOT, "assets", "textures", "deathstar_hull_albedo.jpg")
 DS_HULL_RGH = os.path.join(REPO_ROOT, "assets", "textures", "deathstar_hull_roughness.jpg")

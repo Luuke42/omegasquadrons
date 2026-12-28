@@ -19,9 +19,9 @@ from mathutils import Vector, Matrix, Euler
 #     machined muzzle collars + inner plasma coils, bolted cupola bearing ring, targeting optic, comms whip antenna.
 # Strictly 7-bit ASCII.
 
-SRC_GLB = r"C:\Users\roese\.t3\userdata\providers\antigravity\ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32\antigravity-acp\brain\1624bad6-6093-48a3-95bd-f34d4973df33\scratch\sketchfab\tx130\tx130_glb.glb"
-OUT_GLB = r"C:\Users\roese\Documents\godot-squadrons\assets\env\tx130_saber_tank_aaa.glb"
-QA_DIR = r"C:\Users\roese\.t3\userdata\providers\antigravity\ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32\antigravity-acp\brain\1624bad6-6093-48a3-95bd-f34d4973df33\scratch\tx130_aaa"
+SRC_GLB = os.path.join(os.environ.get("OMEGA_SCRATCH", os.environ.get("TEMP", "/tmp")), "sketchfab", "tx130", "tx130_glb.glb")
+OUT_GLB = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "assets", "env", "tx130_saber_tank_aaa.glb"))
+QA_DIR = os.path.join(os.environ.get("OMEGA_SCRATCH", os.environ.get("TEMP", "/tmp")), "tx130_aaa")
 
 TARGET_LENGTH_M = 8.20
 

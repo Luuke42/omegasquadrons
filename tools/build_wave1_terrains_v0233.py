@@ -11,7 +11,7 @@ Generates 4 complete 20 km x 20 km AAA RealWorldTerrain packages (strictly 7-bit
   4. UMBARA          (umbara)     - Sunken bioluminescent combat corridor, raised Umbaran
                                     Airbase plateau, terraced alien obsidian ridges
 
-Outputs per planet in C:/Users/roese/Documents/godot-squadrons/assets/terrain/:
+Outputs per planet in assets/terrain/:
   - dem/<id>_dem_h16.png         (1024x1024 RGBA: R=h16>>8, G=h16&0xFF, B=cavity_ao, A=255)
   - dem/<id>_dem_h16.png.import  (lossless compress/mode=0, mipmaps/generate=false)
   - dem/<id>_macro_albedo.jpg    (2048x2048 RGB JPEG quality=92)
@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import math
+import os
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -38,15 +39,10 @@ from PIL import Image, ImageDraw
 # ---------------------------------------------------------------------------
 # Paths & Shared Constants
 # ---------------------------------------------------------------------------
-REPO_ROOT = Path(r"C:\Users\roese\Documents\godot-squadrons")
+REPO_ROOT = Path(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 DEM_DIR = REPO_ROOT / "assets" / "terrain" / "dem"
 TERRAIN_DIR = REPO_ROOT / "assets" / "terrain"
-DIAG_SHEET_PATH = Path(
-    r"C:\Users\roese\.t3\userdata\providers\antigravity"
-    r"\ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32"
-    r"\antigravity-acp\brain\1624bad6-6093-48a3-95bd-f34d4973df33"
-    r"\scratch\v0233_wave1_terrains_sheet.png"
-)
+DIAG_SHEET_PATH = Path(os.path.join(os.environ.get("OMEGA_SCRATCH", os.environ.get("TEMP", "/tmp")), "v0233_wave1_terrains_sheet.png"))
 
 DEM_SIZE = 1024
 MACRO_SIZE = 2048

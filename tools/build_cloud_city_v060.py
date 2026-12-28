@@ -12,7 +12,7 @@ import bpy
 import bmesh
 from mathutils import Vector, Matrix
 
-ROOT_DIR = r"C:\Users\roese\Documents\godot-squadrons"
+ROOT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 ENV_DIR = os.path.join(ROOT_DIR, "assets", "env")
 TEX_DIR = os.path.join(ENV_DIR, "cloud_city_tex")
 os.makedirs(TEX_DIR, exist_ok=True)

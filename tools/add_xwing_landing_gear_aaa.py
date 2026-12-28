@@ -20,8 +20,8 @@ import bpy
 import bmesh
 from mathutils import Vector, Matrix, Euler
 
-REPO_ROOT = r"C:\Users\roese\Documents\godot-squadrons"
-SCRATCH_DIR = r"C:\Users\roese\.t3\userdata\providers\antigravity\ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32\antigravity-acp\brain\1624bad6-6093-48a3-95bd-f34d4973df33\scratch\gear_v273"
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+SCRATCH_DIR = os.path.join(os.environ.get("OMEGA_SCRATCH", os.environ.get("TEMP", "/tmp")), "gear_v273")
 BACKUP_DIR = os.path.join(SCRATCH_DIR, "backups")
 
 # Exact per-ship engineering specs verified against closed-wing raycasts.

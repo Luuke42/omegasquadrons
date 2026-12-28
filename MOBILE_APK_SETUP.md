@@ -10,7 +10,6 @@ Omega Squadrons is hosted in its own dedicated repository on the **`main`** bran
 
 ## Pushing Updates
 ```powershell
-cd C:\Users\roese\Documents\godot-squadrons
 git push origin main
 ```
 

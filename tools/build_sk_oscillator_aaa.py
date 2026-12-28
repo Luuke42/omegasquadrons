@@ -5,7 +5,7 @@ AAA Film-Reference GLB Asset for Omega Squadrons.
 
 Deliverables:
   1. Overwrites:
-       C:/Users/roese/Documents/godot-squadrons/assets/env/starkiller_oscillator.glb
+       assets/env/starkiller_oscillator.glb
      Dimensions:
        Width  ~580.0m (Blender X in [-290.0 .. +290.0])
        Depth  ~260.0m (Blender Y in [-130.0 .. +130.0], -Y = Front/+Z Godot)
@@ -40,14 +40,9 @@ from mathutils import Euler, Matrix, Vector
 from PIL import Image
 
 
-REPO_ROOT = r"C:\Users\roese\Documents\godot-squadrons"
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 OUT_GLB = os.path.join(REPO_ROOT, "assets", "env", "starkiller_oscillator.glb")
-VERIFY_DIR = (
-    r"C:\Users\roese\.t3\userdata\providers\antigravity"
-    r"\ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32"
-    r"\antigravity-acp\brain\1624bad6-6093-48a3-95bd-f34d4973df33"
-    r"\scratch\starkiller_v273"
-)
+VERIFY_DIR = os.path.join(os.environ.get("OMEGA_SCRATCH", os.environ.get("TEMP", "/tmp")), "starkiller_v273")
 TEX_DIR = os.path.join(VERIFY_DIR, "tex_oscillator_aaa")
 
 # Exact Blender coordinates for the 3 primary live destructible oscillator vent cores
