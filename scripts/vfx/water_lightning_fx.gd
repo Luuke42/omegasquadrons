@@ -1522,7 +1522,7 @@ void fragment() {
 
 const LIGHTNING_BOLT_SHADER := """
 shader_type spatial;
-render_mode unshaded, blend_add, depth_draw_never, cull_disabled, fog_disabled;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, fog_disabled, skip_vertex_transform;
 
 uniform vec3 core_col : source_color = vec3(0.95, 0.99, 1.0);
 uniform vec3 glow_col : source_color = vec3(0.32, 0.66, 1.0);
@@ -1530,6 +1530,8 @@ uniform vec3 violet_col : source_color = vec3(0.56, 0.36, 1.0);
 uniform float intensity = 1.0;
 uniform float is_core = 1.0;
 uniform float gain = 5.2;
+
+// THIN_LINE_VERTEX
 
 void fragment() {
 	float u = abs(UV.x * 2.0 - 1.0);
@@ -1548,6 +1550,7 @@ void fragment() {
 		ALBEDO = col * (halo * 0.95 + rim * 0.28) * gain * intensity * seg_b * crackle;
 		ALPHA = clamp(rim * intensity * seg_b * 0.85, 0.0, 1.0);
 	}
+	ALPHA *= v_thin;
 }
 """
 
@@ -3504,14 +3507,15 @@ func _eval_return_envelope(elapsed: float, prof: Dictionary) -> float:
 
 func _make_bolt_material(is_core: bool, gain_val: float, core_c: Color, glow_c: Color, violet_c: Color) -> ShaderMaterial:
 	var sh: Shader = Shader.new()
-	sh.code = LIGHTNING_BOLT_SHADER
+	sh.code = CinemaFX.with_thin_lines(LIGHTNING_BOLT_SHADER)
 	var mat: ShaderMaterial = ShaderMaterial.new()
 	mat.shader = sh
+	mat.set_shader_parameter("min_half_px", 2.2 if is_core else 5.0)
 	mat.set_shader_parameter("core_col", core_c)
 	mat.set_shader_parameter("glow_col", glow_c)
 	mat.set_shader_parameter("violet_col", violet_c)
 	mat.set_shader_parameter("is_core", 1.0 if is_core else 0.0)
-	mat.set_shader_parameter("gain", gain_val)
+	mat.set_shader_parameter("gain", gain_val * 1.8) # one strip does the work of three crossed ones
 	mat.set_shader_parameter("intensity", 0.0)
 	return mat
 
@@ -3731,109 +3735,12 @@ func _generate_organic_bolt(start_pt: Vector3, end_pt: Vector3, macro_drift: flo
 		pts = smooth_pts
 	return pts
 
-func _emit_bolt_ribbons(im: ImmediateMesh, pts: Array[Vector3], r_start: float, r_end: float, bright: float, seed_phase: float = 0.0, plane_count: int = 3) -> void:
-	var n: int = pts.size()
-	if n < 2:
-		return
-	var seg_dir_init: Vector3 = pts[n - 1] - pts[0]
-	if seg_dir_init.length_squared() < 0.0001:
-		seg_dir_init = Vector3.DOWN
-	else:
-		seg_dir_init = seg_dir_init.normalized()
-	var ref_v: Vector3 = Vector3.FORWARD if absf(seg_dir_init.y) > 0.9 else Vector3.UP
-	var basis_u: Vector3 = seg_dir_init.cross(ref_v).normalized()
-	var basis_v: Vector3 = seg_dir_init.cross(basis_u).normalized()
-
-	var seg_dirs: Array[Vector3] = []
-	seg_dirs.resize(n - 1)
-	var last_dir: Vector3 = seg_dir_init
-	for i in range(n - 1):
-		var dvec: Vector3 = pts[i + 1] - pts[i]
-		if dvec.length_squared() > 0.000001:
-			last_dir = dvec.normalized()
-		seg_dirs[i] = last_dir
-
-	var t_vals: PackedFloat32Array = PackedFloat32Array()
-	var widths: PackedFloat32Array = PackedFloat32Array()
-	t_vals.resize(n)
-	widths.resize(n)
-	var inv_nm1: float = 1.0 / float(n - 1)
-	for i in range(n):
-		var t: float = float(i) * inv_nm1
-		t_vals[i] = t
-		var bead: float = 0.84 + 0.24 * sin(t * 19.0 + seed_phase)
-		widths[i] = lerpf(r_start, r_end, t) * bead
-
-	var planes: int = clampi(plane_count, 2, 3)
-	var col_v: Color = Color(bright, bright, bright, 1.0)
-	im.surface_set_color(col_v)
-
-	var seg_sides: Array[Vector3] = []
-	seg_sides.resize(n - 1)
-	var left_verts: PackedVector3Array = PackedVector3Array()
-	var right_verts: PackedVector3Array = PackedVector3Array()
-	left_verts.resize(n)
-	right_verts.resize(n)
-
-	for plane_i in range(planes):
-		var ang: float = float(plane_i) * (PI / float(planes))
-		var side_ref: Vector3 = basis_u * cos(ang) + basis_v * sin(ang)
-		var prev_s: Vector3 = side_ref
-		for i in range(n - 1):
-			var sd: Vector3 = seg_dirs[i]
-			var side: Vector3 = side_ref - sd * side_ref.dot(sd)
-			if side.length_squared() < 0.001:
-				side = prev_s - sd * prev_s.dot(sd)
-			if side.length_squared() < 0.001:
-				var alt_ref: Vector3 = Vector3.RIGHT if absf(sd.x) < 0.8 else Vector3.UP
-				side = sd.cross(alt_ref)
-			side = side.normalized()
-			if i > 0 and side.dot(prev_s) < 0.0:
-				side = -side
-			seg_sides[i] = side
-			prev_s = side
-
-		# Continuous mitered edge vertices prevent hairline gaps at bends.
-		for i in range(n):
-			var miter: Vector3 = seg_sides[0]
-			var miter_scale: float = 1.0
-			if i == n - 1:
-				miter = seg_sides[n - 2]
-			elif i > 0:
-				var s_prev: Vector3 = seg_sides[i - 1]
-				var s_cur: Vector3 = seg_sides[i]
-				var s_sum: Vector3 = s_prev + s_cur
-				if s_sum.length_squared() < 0.0004:
-					miter = s_cur
-				else:
-					miter = s_sum.normalized()
-					var denom: float = maxf(miter.dot(s_cur), 0.55)
-					miter_scale = clampf(1.0 / denom, 1.0, 1.45)
-			var half_w: float = widths[i] * miter_scale
-			left_verts[i] = pts[i] - miter * half_w
-			right_verts[i] = pts[i] + miter * half_w
-
-		for i in range(n - 1):
-			var t0: float = t_vals[i]
-			var t1: float = t_vals[i + 1]
-			var l0: Vector3 = left_verts[i]
-			var r0: Vector3 = right_verts[i]
-			var l1: Vector3 = left_verts[i + 1]
-			var r1: Vector3 = right_verts[i + 1]
-
-			im.surface_set_uv(Vector2(0.0, t0))
-			im.surface_add_vertex(l0)
-			im.surface_set_uv(Vector2(1.0, t0))
-			im.surface_add_vertex(r0)
-			im.surface_set_uv(Vector2(1.0, t1))
-			im.surface_add_vertex(r1)
-
-			im.surface_set_uv(Vector2(0.0, t0))
-			im.surface_add_vertex(l0)
-			im.surface_set_uv(Vector2(1.0, t1))
-			im.surface_add_vertex(r1)
-			im.surface_set_uv(Vector2(0.0, t1))
-			im.surface_add_vertex(l1)
+func _emit_bolt_ribbons(im: ImmediateMesh, pts: Array[Vector3], r_start: float, r_end: float, bright: float, seed_phase: float = 0.0) -> void:
+	var half_widths := PackedFloat32Array()
+	for i in range(pts.size()):
+		var t: float = float(i) / float(maxi(pts.size() - 1, 1))
+		half_widths.append(lerpf(r_start, r_end, t) * (0.84 + 0.24 * sin(t * 19.0 + seed_phase)))
+	CinemaFX.add_thin_line(im, pts, half_widths, bright)
 
 func _build_forked_bolt(core_im: ImmediateMesh, sheath_im: ImmediateMesh, cloud_pt: Vector3, target_pt: Vector3,
 		core_r: float, sheath_r: float, branch_count: int, rng: RandomNumberGenerator, add_ground_tail: bool, is_hero: bool = true) -> Dictionary:
@@ -3877,7 +3784,6 @@ func _build_forked_bolt(core_im: ImmediateMesh, sheath_im: ImmediateMesh, cloud_
 			"scale": p_scale,
 			"bright": p_bright,
 			"phase": rng.randf_range(0.0, TAU),
-			"planes": 3 if is_hero else 2,
 		})
 
 		# Tier 2: Secondary sub-forks (1..3 off upper/mid/lower primary branches).
@@ -3901,7 +3807,6 @@ func _build_forked_bolt(core_im: ImmediateMesh, sheath_im: ImmediateMesh, cloud_
 					"scale": rng.randf_range(0.30, 0.46),
 					"bright": rng.randf_range(0.62, 0.82),
 					"phase": rng.randf_range(0.0, TAU),
-					"planes": 2,
 				})
 
 				# Tier 3: Hairline tertiary plasma twigs off secondary forks.
@@ -3922,7 +3827,6 @@ func _build_forked_bolt(core_im: ImmediateMesh, sheath_im: ImmediateMesh, cloud_
 							"scale": rng.randf_range(0.16, 0.28),
 							"bright": rng.randf_range(0.42, 0.64),
 							"phase": rng.randf_range(0.0, TAU),
-							"planes": 2,
 						})
 						tertiary_emitted += 1
 
@@ -3942,7 +3846,6 @@ func _build_forked_bolt(core_im: ImmediateMesh, sheath_im: ImmediateMesh, cloud_
 			"scale": rng.randf_range(0.42, 0.66),
 			"bright": rng.randf_range(0.68, 0.92),
 			"phase": rng.randf_range(0.0, TAU),
-			"planes": 2,
 		})
 		if is_hero and c_pts.size() > 5:
 			var ct_idx: int = clampi(roundi(rng.randf_range(0.32, 0.68) * float(c_pts.size() - 1)), 1, c_pts.size() - 2)
@@ -3956,7 +3859,6 @@ func _build_forked_bolt(core_im: ImmediateMesh, sheath_im: ImmediateMesh, cloud_
 				"scale": rng.randf_range(0.20, 0.34),
 				"bright": rng.randf_range(0.46, 0.68),
 				"phase": rng.randf_range(0.0, TAU),
-				"planes": 2,
 			})
 
 	if add_ground_tail:
@@ -3974,24 +3876,23 @@ func _build_forked_bolt(core_im: ImmediateMesh, sheath_im: ImmediateMesh, cloud_
 				"scale": 0.56,
 				"bright": 0.84,
 				"phase": rng.randf_range(0.0, TAU),
-				"planes": 3 if is_hero else 2,
 			})
 
 	var main_phase: float = rng.randf_range(0.0, TAU)
 	core_im.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
-	_emit_bolt_ribbons(core_im, main_pts, core_r, core_r * 0.38, 1.0, main_phase, 3)
+	_emit_bolt_ribbons(core_im, main_pts, core_r, core_r * 0.38, 1.0, main_phase)
 	for bi in range(branches.size()):
 		var br: Dictionary = branches[bi]
 		var sc: float = float(br["scale"])
-		_emit_bolt_ribbons(core_im, br["pts"], core_r * sc, core_r * sc * 0.22, float(br["bright"]), float(br["phase"]), int(br["planes"]))
+		_emit_bolt_ribbons(core_im, br["pts"], core_r * sc, core_r * sc * 0.22, float(br["bright"]), float(br["phase"]))
 	core_im.surface_end()
 
 	sheath_im.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
-	_emit_bolt_ribbons(sheath_im, main_pts, sheath_r, sheath_r * 0.45, 1.0, main_phase, 3)
+	_emit_bolt_ribbons(sheath_im, main_pts, sheath_r, sheath_r * 0.45, 1.0, main_phase)
 	for bi in range(branches.size()):
 		var br2: Dictionary = branches[bi]
 		var sc2: float = float(br2["scale"])
-		_emit_bolt_ribbons(sheath_im, br2["pts"], sheath_r * sc2 * 0.86, sheath_r * sc2 * 0.26, float(br2["bright"]) * 0.88, float(br2["phase"]), int(br2["planes"]))
+		_emit_bolt_ribbons(sheath_im, br2["pts"], sheath_r * sc2 * 0.86, sheath_r * sc2 * 0.26, float(br2["bright"]) * 0.88, float(br2["phase"]))
 	sheath_im.surface_end()
 
 	return {
@@ -4033,12 +3934,12 @@ func _rebuild_hull_arcs(player: Node3D, count: int, thickness: float, rng: Rando
 
 	_hull_arc_core_im.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 	for ai in range(arc_list.size()):
-		_emit_bolt_ribbons(_hull_arc_core_im, arc_list[ai], thickness, thickness * 0.65, 1.0, arc_phases[ai], 2)
+		_emit_bolt_ribbons(_hull_arc_core_im, arc_list[ai], thickness, thickness * 0.65, 1.0, arc_phases[ai])
 	_hull_arc_core_im.surface_end()
 
 	_hull_arc_sheath_im.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 	for ai in range(arc_list.size()):
-		_emit_bolt_ribbons(_hull_arc_sheath_im, arc_list[ai], thickness * 3.8, thickness * 2.4, 0.85, arc_phases[ai], 2)
+		_emit_bolt_ribbons(_hull_arc_sheath_im, arc_list[ai], thickness * 3.8, thickness * 2.4, 0.85, arc_phases[ai])
 	_hull_arc_sheath_im.surface_end()
 
 func _strike_envelope(elapsed: float) -> float:

@@ -12213,6 +12213,10 @@ func _process(delta: float) -> void:
 			_weather_gpu.global_position = _player.global_position + Vector3(0.0, 22.0, 0.0)
 			if _weather_gpu_aux != null and is_instance_valid(_weather_gpu_aux):
 				_weather_gpu_aux.global_position = _player.global_position + Vector3(0.0, 6.0, 0.0)
+			# Mist from the waves ends above the water (both oceans lie at -175 m)
+			var spray: GPUParticles3D = _weather_gpu_aux if tid == "kamino" else (_weather_gpu if tid == "mon_cala" else null)
+			if spray != null:
+				spray.amount_ratio = 1.0 - smoothstep(50.0, 150.0, _player.global_position.y + 175.0)
 	_update_physical_collisions(delta)
 	if _engaged and not _paused and not _round_over:
 		_update_wingman_attack_formation(delta)

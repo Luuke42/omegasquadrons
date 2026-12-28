@@ -234,13 +234,15 @@ void fragment() {
 
 const FORCE_BOLT_SHADER := """
 shader_type spatial;
-render_mode unshaded, blend_add, depth_draw_never, cull_disabled, fog_disabled;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, fog_disabled, skip_vertex_transform;
 
 uniform vec3 bolt_col : source_color = vec3(0.35, 0.65, 1.0);
 uniform vec3 core_col : source_color = vec3(1.0, 0.99, 1.0);
 uniform vec3 violet_col : source_color = vec3(0.52, 0.34, 1.0);
 uniform float is_core = 1.0;
 uniform float intensity = 3.6;
+
+// THIN_LINE_VERTEX
 
 void fragment() {
 	float gx = exp(-pow((UV.x - 0.5) * 4.2, 2.0));
@@ -261,6 +263,7 @@ void fragment() {
 		ALBEDO = col * intensity * e;
 		ALPHA = clamp(outer * end_cap * seg_b * 0.85, 0.0, 1.0);
 	}
+	ALPHA *= v_thin;
 }
 """
 
@@ -731,6 +734,8 @@ var _exegol_glow_mat: ShaderMaterial = null
 var _exegol_flash_e: float = 0.0
 var _exegol_flash_dir: Vector3 = Vector3(0.18, 0.36, -0.92)
 var _exegol_active_idx: int = 0
+var _exegol_strokes: int = 0
+var _exegol_stroke_cd: float = 0.0
 
 static var _shader_param_cache: Dictionary = {}
 static var _storm_flash_checked: bool = false
@@ -1179,37 +1184,10 @@ static func _subdivide_bolt_pts(a: Vector3, b: Vector3, depth: int, jitter: floa
 	return pts
 
 static func _emit_ribbon_strip(im: ImmediateMesh, pts: Array, w0: float, w1: float, bright: float = 1.0) -> void:
-	var n: int = pts.size()
-	if n < 2:
-		return
-	var col_v := Color(bright, bright, bright, 1.0)
-	im.surface_set_color(col_v)
-	var inv_n: float = 1.0 / float(n - 1)
-	for plane_i in range(2):
-		for i in range(n - 1):
-			var t0: float = float(i) * inv_n
-			var t1: float = float(i + 1) * inv_n
-			var p0: Vector3 = pts[i]
-			var p1: Vector3 = pts[i + 1]
-			var dir: Vector3 = p1 - p0
-			if dir.length_squared() < 0.0001:
-				continue
-			dir = dir.normalized()
-			var ref_v: Vector3 = Vector3.FORWARD if absf(dir.z) < 0.90 else Vector3.RIGHT
-			var s0: Vector3 = dir.cross(ref_v).normalized()
-			var side: Vector3 = s0 if plane_i == 0 else dir.cross(s0).normalized()
-			var hw0: float = lerpf(w0, w1, t0)
-			var hw1: float = lerpf(w0, w1, t1)
-			var l0: Vector3 = p0 - side * hw0
-			var r0: Vector3 = p0 + side * hw0
-			var l1: Vector3 = p1 - side * hw1
-			var r1: Vector3 = p1 + side * hw1
-			im.surface_set_uv(Vector2(0.0, t0)); im.surface_add_vertex(l0)
-			im.surface_set_uv(Vector2(1.0, t0)); im.surface_add_vertex(r0)
-			im.surface_set_uv(Vector2(1.0, t1)); im.surface_add_vertex(r1)
-			im.surface_set_uv(Vector2(0.0, t0)); im.surface_add_vertex(l0)
-			im.surface_set_uv(Vector2(1.0, t1)); im.surface_add_vertex(r1)
-			im.surface_set_uv(Vector2(0.0, t1)); im.surface_add_vertex(l1)
+	var half_widths := PackedFloat32Array()
+	for i in range(pts.size()):
+		half_widths.append(lerpf(w0, w1, float(i) / float(maxi(pts.size() - 1, 1))))
+	CinemaFX.add_thin_line(im, pts, half_widths, bright)
 
 static func _build_jagged_force_bolt(seed_val: int, height_m: float, core_mat: ShaderMaterial, glow_mat: ShaderMaterial) -> Node3D:
 	var rng := RandomNumberGenerator.new()
@@ -1922,21 +1900,22 @@ func _build_fondor(
 	# 3. Crackling Blue Electrical Plasma Arcs on Tunnel Power Core Nodes (BF2 uploaded_media_2!)
 	#    Strictly mounted high in ceiling bay (Y >= +42m) & named with "Lightning" so zero collision!
 	var arc_sh := Shader.new()
-	arc_sh.code = FORCE_BOLT_SHADER
+	arc_sh.code = CinemaFX.with_thin_lines(FORCE_BOLT_SHADER)
 	var arc_core_mat := ShaderMaterial.new()
 	arc_core_mat.shader = arc_sh
 	arc_core_mat.set_shader_parameter("core_col", Color(0.95, 0.99, 1.0))
 	arc_core_mat.set_shader_parameter("bolt_col", Color(0.28, 0.78, 1.0))
 	arc_core_mat.set_shader_parameter("violet_col", Color(0.36, 0.56, 1.0))
 	arc_core_mat.set_shader_parameter("is_core", 1.0)
-	arc_core_mat.set_shader_parameter("intensity", 4.6)
+	arc_core_mat.set_shader_parameter("intensity", 6.9)
 	var arc_glow_mat := ShaderMaterial.new()
 	arc_glow_mat.shader = arc_sh
 	arc_glow_mat.set_shader_parameter("core_col", Color(0.76, 0.94, 1.0))
 	arc_glow_mat.set_shader_parameter("bolt_col", Color(0.22, 0.72, 1.0))
 	arc_glow_mat.set_shader_parameter("violet_col", Color(0.32, 0.50, 1.0))
 	arc_glow_mat.set_shader_parameter("is_core", 0.0)
-	arc_glow_mat.set_shader_parameter("intensity", 2.0)
+	arc_glow_mat.set_shader_parameter("min_half_px", 5.0)
+	arc_glow_mat.set_shader_parameter("intensity", 3.0)
 
 	var core_arc_specs: Array = [
 		[Vector3(-9.5, 23.0, 680.0) * FD_SCALE, Vector3(0.0, 0.0, 90.0), 12.0 * FD_SCALE],
@@ -3428,21 +3407,22 @@ func _build_exegol(surface_root: Node3D, vfx: SpaceVFX, radar_contacts: Array, e
 	# 3-tier fractal hairline Sith lightning anchored from upper storm deck (+1450m) into cloud sea (-240m)
 	_exegol_bolts.clear()
 	var bsh := Shader.new()
-	bsh.code = FORCE_BOLT_SHADER
+	bsh.code = CinemaFX.with_thin_lines(FORCE_BOLT_SHADER)
 	_exegol_core_mat = ShaderMaterial.new()
 	_exegol_core_mat.shader = bsh
 	_exegol_core_mat.set_shader_parameter("core_col", Color(1.0, 0.99, 1.0))
 	_exegol_core_mat.set_shader_parameter("bolt_col", Color(0.35, 0.65, 1.0))
 	_exegol_core_mat.set_shader_parameter("violet_col", Color(0.56, 0.34, 1.0))
 	_exegol_core_mat.set_shader_parameter("is_core", 1.0)
-	_exegol_core_mat.set_shader_parameter("intensity", 5.2)
+	_exegol_core_mat.set_shader_parameter("intensity", 7.8)
 	_exegol_glow_mat = ShaderMaterial.new()
 	_exegol_glow_mat.shader = bsh
 	_exegol_glow_mat.set_shader_parameter("core_col", Color(0.86, 0.95, 1.0))
 	_exegol_glow_mat.set_shader_parameter("bolt_col", Color(0.35, 0.65, 1.0))
 	_exegol_glow_mat.set_shader_parameter("violet_col", Color(0.52, 0.30, 1.0))
 	_exegol_glow_mat.set_shader_parameter("is_core", 0.0)
-	_exegol_glow_mat.set_shader_parameter("intensity", 2.1)
+	_exegol_glow_mat.set_shader_parameter("min_half_px", 5.0)
+	_exegol_glow_mat.set_shader_parameter("intensity", 3.2)
 
 	# Span y = +1450m down to y = -240m -> height = 1690m, center y = +605m (zero mid-air cutoffs!)
 	var bolt_positions: Array[Vector3] = [
@@ -3626,27 +3606,35 @@ func update_effects(delta: float, vfx: SpaceVFX, lens_fx: CockpitLensFX, player:
 	if _tid == "exegol" and not _exegol_bolts.is_empty():
 		_lightning_cd -= dt
 		if _lightning_cd <= 0.0:
-			_lightning_cd = randf_range(0.55, 1.45)
+			_lightning_cd = randf_range(0.8, 2.6)
+			_exegol_strokes = randi_range(2, 4)
+			_exegol_stroke_cd = 0.0
 			_exegol_active_idx = randi() % _exegol_bolts.size()
 			var sec_idx: int = (_exegol_active_idx + 2) % _exegol_bolts.size()
 			var dual_bolt: bool = (randf() < 0.38)
 			for i in range(_exegol_bolts.size()):
 				_exegol_bolts[i].visible = (i == _exegol_active_idx) or (dual_bolt and i == sec_idx)
 			var act_b: Node3D = _exegol_bolts[_exegol_active_idx]
-			_exegol_flash_e = 1.25
 			_exegol_flash_dir = Vector3(act_b.position.x, 920.0, act_b.position.z).normalized()
 			if _exegol_light != null:
 				_exegol_light.position = Vector3(act_b.position.x * 0.6, 560.0, act_b.position.z * 0.85)
-				_exegol_light.light_energy = 18.0
 			if lens_fx != null:
 				lens_fx.trigger_flare(Color(0.42, 0.80, 1.0), 0.34, Vector2(randf_range(0.25, 0.75), 0.24), 0.28)
+		# A strike lights up two to four times within half a second. Then the channel is gone until the next one.
+		_exegol_stroke_cd -= dt
+		if _exegol_strokes > 0 and _exegol_stroke_cd <= 0.0:
+			_exegol_strokes -= 1
+			_exegol_stroke_cd = randf_range(0.07, 0.17)
+			_exegol_flash_e = randf_range(0.70, 1.25)
+			if _exegol_light != null:
+				_exegol_light.light_energy = 14.4 * _exegol_flash_e
 		else:
 			_exegol_flash_e = lerpf(_exegol_flash_e, 0.0, 1.0 - exp(-6.8 * dt))
 			if _exegol_light != null:
 				_exegol_light.light_energy = lerpf(_exegol_light.light_energy, 1.6, 1.0 - exp(-6.0 * dt))
-		var bolt_vis_k: float = clampf(0.32 + _exegol_flash_e * 0.95, 0.15, 1.50)
+		var bolt_vis_k: float = _exegol_flash_e * 1.2
 		if _exegol_core_mat != null:
-			_exegol_core_mat.set_shader_parameter("intensity", 5.2 * bolt_vis_k)
+			_exegol_core_mat.set_shader_parameter("intensity", 7.8 * bolt_vis_k)
 		if _exegol_glow_mat != null:
-			_exegol_glow_mat.set_shader_parameter("intensity", 2.1 * bolt_vis_k)
+			_exegol_glow_mat.set_shader_parameter("intensity", 3.2 * bolt_vis_k)
 		_push_storm_flash(_exegol_flash_e, _exegol_flash_dir, Color(0.42, 0.68, 1.0))

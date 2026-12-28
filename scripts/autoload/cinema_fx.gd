@@ -2719,6 +2719,9 @@ var _skybox_cap_atmo_shader: Shader
 var _missile_ribbon_shader: Shader
 var _puff_tex: ImageTexture = null
 var _dot_tex: ImageTexture = null
+var _rain_mat: ShaderMaterial = null
+var _rain_cam_pos: Vector3 = Vector3.ZERO
+var _rain_cam_vel: Vector3 = Vector3.ZERO
 var _sand_streak_tex: ImageTexture = null
 var _sand_streak_mesh: ArrayMesh = null
 var _tex_cache: Dictionary = {}
@@ -2847,6 +2850,7 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_update_room_fog(delta)
+	_update_rain(delta)
 	if _ext_storm_flash_hold > 0.0:
 		_ext_storm_flash_hold = maxf(0.0, _ext_storm_flash_hold - delta)
 		return
@@ -7389,6 +7393,102 @@ static func build_volumetric_billow_plumes(
 	root.add_child(mmi)
 	return root
 
+# Vertex part for thin glowing lines such as lightning. The mesh only stores the centre line, with its direction in
+# NORMAL and half the width in UV2.x. The line turns to the camera, so it looks the same from every side, and it is
+# never drawn thinner than a few pixels. Otherwise a distant bolt breaks up into dots.
+const THIN_LINE_VERTEX := """
+uniform float min_half_px = 2.2;
+varying float v_thin;
+
+void vertex() {
+	vec3 p = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	vec3 to_cam = CAMERA_POSITION_WORLD - p;
+	vec3 side = cross((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz, to_cam);
+	float real_half = UV2.x * length(MODEL_MATRIX[0].xyz);
+	float pixel = 2.0 * length(to_cam) / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y);
+	float half_width = max(real_half, pixel * min_half_px);
+	v_thin = sqrt(real_half / half_width);
+	p += side / max(length(side), 0.0001) * (UV.x * 2.0 - 1.0) * half_width;
+	VERTEX = (VIEW_MATRIX * vec4(p, 1.0)).xyz;
+	NORMAL = vec3(0.0, 0.0, 1.0);
+}
+"""
+
+# The render mode of the shader needs skip_vertex_transform.
+func with_thin_lines(code: String) -> String:
+	return code.replace("// THIN_LINE_VERTEX", THIN_LINE_VERTEX)
+
+func add_thin_line(im: ImmediateMesh, pts: Array, half_widths: PackedFloat32Array, bright: float) -> void:
+	var last: int = pts.size() - 1
+	if last < 1:
+		return
+	im.surface_set_color(Color(bright, bright, bright))
+	for i in range(last):
+		for corner in [[i, 0.0], [i, 1.0], [i + 1, 1.0], [i, 0.0], [i + 1, 1.0], [i + 1, 0.0]]:
+			var k: int = int(corner[0])
+			im.surface_set_normal(((pts[mini(k + 1, last)] as Vector3) - (pts[maxi(k - 1, 0)] as Vector3)).normalized())
+			im.surface_set_uv(Vector2(float(corner[1]), float(k) / float(last)))
+			im.surface_set_uv2(Vector2(half_widths[k], 0.0))
+			im.surface_add_vertex(pts[k] as Vector3)
+
+# A drop is a soft streak that turns to the camera. It is as long as the drop moves past the camera during one exposure,
+# so the rain slants towards the viewer in fast flight. Far away it gets fainter instead of thinner than a pixel.
+const RAIN_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled, skip_vertex_transform;
+
+uniform vec4 tint : source_color = vec4(0.74, 0.88, 1.0, 0.34);
+uniform vec3 camera_velocity = vec3(0.0);
+uniform float fall_speed = 160.0;
+uniform float exposure_s = 0.036;
+uniform float drop_width = 0.045;
+
+varying float v_alpha;
+
+void vertex() {
+	vec3 streak = (normalize(MODEL_MATRIX[1].xyz) * fall_speed - camera_velocity) * exposure_s;
+	vec3 p = MODEL_MATRIX[3].xyz + streak * (UV.y - 0.5);
+	vec3 to_cam = CAMERA_POSITION_WORLD - p;
+	float dist = length(to_cam);
+	vec3 side = cross(streak, to_cam);
+	float pixel = 2.0 * dist / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y);
+	float width = max(drop_width, pixel * 1.8);
+	p += side / max(length(side), 0.0001) * (UV.x - 0.5) * width;
+	v_alpha = pow(drop_width / width, 0.6) * smoothstep(2.5, 9.0, dist) * (1.0 - smoothstep(110.0, 170.0, dist));
+	VERTEX = (VIEW_MATRIX * vec4(p, 1.0)).xyz;
+	NORMAL = vec3(0.0, 0.0, 1.0);
+}
+
+void fragment() {
+	float across = UV.x * 2.0 - 1.0;
+	float ends = smoothstep(0.0, 0.3, UV.y) * (1.0 - smoothstep(0.7, 1.0, UV.y));
+	ALBEDO = tint.rgb;
+	ALPHA = tint.a * v_alpha * ends * (1.0 - across * across);
+}
+"""
+
+func _get_rain_mat() -> ShaderMaterial:
+	if _rain_mat == null:
+		var sh := Shader.new()
+		sh.code = RAIN_SHADER
+		_rain_mat = ShaderMaterial.new()
+		_rain_mat.shader = sh
+	return _rain_mat
+
+func _update_rain(delta: float) -> void:
+	if _rain_mat == null or delta <= 0.0:
+		return
+	var vel: Vector3 = Vector3.ZERO
+	# (split screen has no camera in the main viewport, there the rain falls without slant)
+	var cam: Camera3D = get_viewport().get_camera_3d()
+	if cam != null:
+		vel = (cam.global_position - _rain_cam_pos) / delta
+		_rain_cam_pos = cam.global_position
+	if vel.length() > 900.0: # a cut to another camera is no movement
+		vel = Vector3.ZERO
+	_rain_cam_vel = _rain_cam_vel.lerp(vel, 1.0 - exp(-10.0 * delta))
+	_rain_mat.set_shader_parameter("camera_velocity", _rain_cam_vel)
+
 func build_weather_particles(kind: String) -> GPUParticles3D:
 	var p := GPUParticles3D.new()
 	p.name = "WeatherGPU_" + kind
@@ -7411,18 +7511,17 @@ func build_weather_particles(kind: String) -> GPUParticles3D:
 	mat.billboard_mode = BaseMaterial3D.BILLBOARD_DISABLED
 
 	if kind == "rain":
-		p.amount = 95 if is_mob_perf else (180 if is_mob else (480 if is_compact else 740))
+		p.amount = 95 if is_mob_perf else (180 if is_mob else (480 if is_compact else 1500))
 		p.lifetime = 0.95
 		pm.direction = Vector3(-0.26, -1.0, 0.08).normalized()
 		pm.initial_velocity_min = 135.0
 		pm.initial_velocity_max = 185.0
 		pm.gravity = Vector3(-18.0, -48.0, 4.0)
 		pm.particle_flag_align_y = true
-		var bm := BoxMesh.new()
-		bm.size = Vector3(0.042, 6.4, 0.042)
-		p.draw_pass_1 = bm
-		mat.albedo_color = Color(0.74, 0.88, 1.0, 0.32)
-		mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		p.draw_pass_1 = QuadMesh.new()
+		p.process_material = pm
+		p.material_override = _get_rain_mat()
+		return p
 	elif kind == "cryo_crystals":
 		# Zero-G shimmering diamond-dust ice motes (Sinta Glacier Colony canyons & pure-ice tunnels)
 		p.amount = 160 if is_mob_perf else (240 if is_mob else (360 if is_compact else 560))
@@ -7490,11 +7589,11 @@ func build_weather_particles(kind: String) -> GPUParticles3D:
 		mat.albedo_color = Color(1.0, 0.76, 0.42, 0.50)
 		mat.albedo_texture = _get_puff_tex()
 	elif kind == "sea_spray":
-		# Wind-whipped ocean storm spray & mist (Kamino / Mon Cala)
-		p.amount = 90 if is_mob else (160 if is_compact else 240)
+		# Mist torn off the waves (Kamino / Mon Cala). Every shred has its own size and angle and fades in and out.
+		p.amount = 60 if is_mob else (110 if is_compact else 170)
 		p.lifetime = 2.4
 		p.preprocess = 1.2
-		pm.emission_box_extents = Vector3(175.0, 48.0, 175.0)
+		pm.emission_box_extents = Vector3(175.0, 30.0, 175.0)
 		pm.direction = Vector3(-0.78, 0.14, 0.58).normalized()
 		pm.spread = 28.0
 		pm.initial_velocity_min = 26.0
@@ -7502,12 +7601,31 @@ func build_weather_particles(kind: String) -> GPUParticles3D:
 		pm.gravity = Vector3(-12.0, -3.5, 8.0)
 		pm.turbulence_enabled = true
 		pm.turbulence_noise_strength = 6.5
+		pm.scale_min = 0.6
+		pm.scale_max = 2.8
+		pm.angle_min = -28.0
+		pm.angle_max = 28.0
+		var spray_grad := Gradient.new()
+		spray_grad.offsets = PackedFloat32Array([0.0, 0.30, 0.55, 1.0])
+		spray_grad.colors = PackedColorArray([
+			Color(0.72, 0.82, 0.90, 0.0),
+			Color(0.72, 0.82, 0.90, 0.11),
+			Color(0.72, 0.82, 0.90, 0.08),
+			Color(0.72, 0.82, 0.90, 0.0),
+		])
+		var spray_ramp := GradientTexture1D.new()
+		spray_ramp.gradient = spray_grad
+		pm.color_ramp = spray_ramp
 		var sqm := QuadMesh.new()
-		sqm.size = Vector2(9.5, 4.8)
+		sqm.size = Vector2(13.0, 4.2)
 		p.draw_pass_1 = sqm
-		mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-		mat.albedo_color = Color(0.68, 0.82, 0.94, 0.14)
+		mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+		mat.billboard_keep_scale = true
+		mat.vertex_color_use_as_albedo = true
 		mat.albedo_texture = _get_puff_tex()
+		mat.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA
+		mat.distance_fade_min_distance = 8.0
+		mat.distance_fade_max_distance = 45.0
 	elif kind == "snow":
 		p.amount = 130 if is_mob else (280 if is_compact else 420)
 		p.lifetime = 4.2
