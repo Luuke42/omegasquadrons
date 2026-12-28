@@ -73,6 +73,14 @@ func _count_colliders_recursive(node: Node) -> Dictionary:
 			stack.append(ch)
 	return {"bodies": bodies, "trimesh": trimesh}
 
+# lod_cells.gd splits big fields: the first group is the node itself, the others are its children
+func _count_field_instances(field: MultiMeshInstance3D) -> int:
+	var total: int = field.multimesh.instance_count if field.multimesh != null else 0
+	for ch in field.get_children():
+		if ch is MultiMeshInstance3D:
+			total += (ch as MultiMeshInstance3D).multimesh.instance_count
+	return total
+
 func _make_studio_viewport(cell_w: int, cell_h: int) -> Array:
 	var cell := Control.new()
 	cell.custom_minimum_size = Vector2(cell_w, cell_h)
@@ -7169,8 +7177,9 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		if not (sh69.material_override is ShaderMaterial):
 			push_error("SELFTEST: v0257 DeathStarHorizonCurvedShell must use unified ds_trench_hull ShaderMaterial")
 			ok = false
-		if tw69.multimesh == null or tw69.multimesh.mesh is BoxMesh or tw69.multimesh.instance_count < 120:
-			push_error("SELFTEST: v0257 DeathStarHorizonTowers must use AAA non-BoxMesh kit (count=%d)" % (tw69.multimesh.instance_count if tw69.multimesh != null else 0))
+		var count69: int = _count_field_instances(tw69)
+		if tw69.multimesh == null or tw69.multimesh.mesh is BoxMesh or count69 < 120:
+			push_error("SELFTEST: v0257 DeathStarHorizonTowers must use AAA non-BoxMesh kit (count=%d)" % count69)
 			ok = false
 	b69.free()
 	await process_frame

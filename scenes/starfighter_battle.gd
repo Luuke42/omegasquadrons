@@ -8,6 +8,7 @@ const _BF2CompositorFX := preload("res://scripts/vfx/bf2_compositor_fx.gd")
 const _BF2DecalKit := preload("res://scripts/vfx/bf2_decal_kit.gd")
 const _VolumetricCloudDeck := preload("res://scripts/vfx/volumetric_cloud_deck.gd")
 const _BattlefieldPersistenceFX := preload("res://scripts/vfx/battlefield_persistence_fx.gd")
+const _LodCells := preload("res://scripts/world/lod_cells.gd")
 
 var _world_env: WorldEnvironment
 var _bf2_comp_fx: CompositorEffect = null
@@ -2448,7 +2449,7 @@ func _build_theater_world() -> void:
 						rock_xfs.append(Transform3D(bas_r, Vector3(rx_o, ry_min - target_sz * 0.04, rz_o)))
 					var rmm := MultiMesh.new()
 					rmm.transform_format = MultiMesh.TRANSFORM_3D
-					rmm.mesh = rock_mi_src.mesh
+					rmm.mesh = _LodCells.with_lods(rock_mi_src.mesh)
 					rmm.instance_count = rock_xfs.size()
 					for rxi in range(rock_xfs.size()):
 						rmm.set_instance_transform(rxi, rock_xfs[rxi])
@@ -2457,8 +2458,8 @@ func _build_theater_world() -> void:
 					rmmi.multimesh = rmm
 					rmmi.material_override = rock_mi_src.get_active_material(0)
 					rmmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if not SquadronState.is_mobile_mode() else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-					rmmi.custom_aabb = AABB(Vector3(-1400.0, -240.0, -1800.0), Vector3(2800.0, 720.0, 2600.0))
 					_surface_root.add_child(rmmi)
+					_LodCells.split(rmmi, SquadronState.is_mobile_mode())
 				if rock_proto != null:
 					rock_proto.queue_free()
 
@@ -3889,7 +3890,7 @@ func _build_death_star_horizon_shell() -> void:
 				for mn in mod_names:
 					var m_node := kit_root.find_child(mn, true, false) as MeshInstance3D
 					if m_node != null and m_node.mesh != null:
-						mod_meshes.append(m_node.mesh)
+						mod_meshes.append(_LodCells.with_hard_lods(m_node.mesh))
 				kit_root.queue_free()
 	if mod_meshes.is_empty():
 		# Fallback to existing AAA greeble GLB if kit missing
@@ -3989,9 +3990,8 @@ func _build_death_star_horizon_shell() -> void:
 			var xf := Transform3D(_ds_normal_basis(tn, yaw_q, Vector3(fw, fh, fd)), Vector3(tx, ty - 5.0, tz))
 			(buckets[m_idx] as Array).append(xf)
 
-	# Commit each module bucket as ONE GPU-instanced MultiMeshInstance3D (4 draw calls total for ~2,300 AAA structures!)
+	# One instanced field per module type, cut into groups with their own level of detail (~2,300 structures)
 	var mmi_names: Array[String] = ["DeathStarHorizonTowers", "DeathStarSurfaceBunkers", "DeathStarSurfaceBastions", "DeathStarSurfaceCitadels"]
-	var big_aabb := AABB(Vector3(-15000.0, -3600.0, -16000.0), Vector3(30000.0, 4200.0, 30000.0))
 	for bi in range(mod_meshes.size()):
 		var arr_xfs: Array = buckets[bi] as Array
 		if arr_xfs.is_empty():
@@ -4007,8 +4007,8 @@ func _build_death_star_horizon_shell() -> void:
 		mmi.multimesh = mm
 		mmi.material_override = shell_mat
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if is_mob_ds else (GeometryInstance3D.SHADOW_CASTING_SETTING_ON if bi == 3 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
-		mmi.custom_aabb = big_aabb
 		add_child(mmi)
+		_LodCells.split(mmi, is_mob_ds)
 
 func _build_death_star_trench_greebles() -> void:
 	var trench_mat: Material = ShipCatalog.get_ds_trench_shader_mat()
@@ -4021,14 +4021,14 @@ func _build_death_star_trench_greebles() -> void:
 		if g_scn_ds != null:
 			var g_tmp_ds := g_scn_ds.instantiate() as Node3D
 			if g_tmp_ds != null:
-				box_m = ExtendedTheaters._bake_scene_to_array_mesh(g_tmp_ds)
+				box_m = _LodCells.with_hard_lods(_LodCells.one_surface(ExtendedTheaters._bake_scene_to_array_mesh(g_tmp_ds)))
 				g_tmp_ds.queue_free()
 	if box_m == null:
 		var fb_box := BoxMesh.new()
 		fb_box.size = Vector3(1.0, 1.0, 1.0)
 		box_m = fb_box
 
-	# 1. Vertical stepped wall buttresses along both inner canyon walls (390 instances, 1 draw call)
+	# 1. Vertical stepped wall buttresses along both inner canyon walls (390 instances)
 	#    Inner face stays strictly at |x| >= 45.0 so central flight lane x in [-34..+34] is clear.
 	var wall_mm := MultiMesh.new()
 	wall_mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -4053,10 +4053,10 @@ func _build_death_star_trench_greebles() -> void:
 	wall_mmi.multimesh = wall_mm
 	wall_mmi.material_override = trench_mat
 	wall_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	wall_mmi.custom_aabb = AABB(Vector3(-120.0, -40.0, -2600.0), Vector3(240.0, 220.0, 3550.0))
 	add_child(wall_mmi)
+	_LodCells.split(wall_mmi, SquadronState.is_mobile_mode())
 
-	# 2. Dense stepped floor greebles & conduit vaults filling the shadowed trench floor (520 instances, 1 draw call)
+	# 2. Dense stepped floor greebles & conduit vaults filling the shadowed trench floor (520 instances)
 	#    Top face stays strictly <= 18.0 so y in [30..105] is cleanly flyable while floor <= 18 is solid.
 	var flr_mm := MultiMesh.new()
 	flr_mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -4076,10 +4076,10 @@ func _build_death_star_trench_greebles() -> void:
 	flr_mmi.multimesh = flr_mm
 	flr_mmi.material_override = trench_mat
 	flr_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	flr_mmi.custom_aabb = AABB(Vector3(-80.0, -40.0, -2600.0), Vector3(160.0, 100.0, 3550.0))
 	add_child(flr_mmi)
+	_LodCells.split(flr_mmi, SquadronState.is_mobile_mode())
 
-	# 3. Layered upper canyon rim superstructure clusters (560 instances, 1 draw call)
+	# 3. Layered upper canyon rim superstructure clusters (560 instances)
 	var rim_mm := MultiMesh.new()
 	rim_mm.transform_format = MultiMesh.TRANSFORM_3D
 	rim_mm.mesh = box_m
@@ -4098,8 +4098,8 @@ func _build_death_star_trench_greebles() -> void:
 	rim_mmi.multimesh = rim_mm
 	rim_mmi.material_override = trench_mat
 	rim_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	rim_mmi.custom_aabb = AABB(Vector3(-320.0, 90.0, -2600.0), Vector3(640.0, 120.0, 3550.0))
 	add_child(rim_mmi)
+	_LodCells.split(rim_mmi, SquadronState.is_mobile_mode())
 
 	# 4. Film-reference articulated Episode IV XX-9 Heavy Turbolaser emplacements (30 live towers)
 	var tb_root := Node3D.new()
@@ -6348,7 +6348,7 @@ func _build_umbara_world() -> void:
 		if flora_scn != null:
 			var f_inst := flora_scn.instantiate() as Node3D
 			if f_inst != null:
-				flora_mesh = ExtendedTheaters._bake_scene_to_array_mesh(f_inst)
+				flora_mesh = _LodCells.with_lods(ExtendedTheaters._bake_scene_to_array_mesh(f_inst))
 				f_inst.queue_free()
 		if flora_mesh != null:
 			var grove_xfs: Array[Transform3D] = []
@@ -6400,8 +6400,8 @@ func _build_umbara_world() -> void:
 			flora_mmi.name = "UmbaraBiolumForestAAA"
 			flora_mmi.multimesh = flora_mm
 			flora_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			flora_mmi.custom_aabb = AABB(Vector3(-1800.0, -180.0, -2100.0), Vector3(3600.0, 420.0, 2600.0))
 			_surface_root.add_child(flora_mmi)
+			_LodCells.split(flora_mmi, is_mob)
 
 	# 4. Destructible AAA Blender 5.3 Umbaran Mobile Heavy Cannon (MHC) Spider-Tanks defending the Airbase!
 	for mhc_i in range(4):
@@ -6780,7 +6780,7 @@ func _build_hoth_asteroids_world() -> void:
 		if g_scn_ha != null:
 			var g_tmp_ha := g_scn_ha.instantiate() as Node3D
 			if g_tmp_ha != null:
-				g_mesh_ha = ExtendedTheaters._bake_scene_to_array_mesh(g_tmp_ha)
+				g_mesh_ha = _LodCells.with_lods(ExtendedTheaters._bake_scene_to_array_mesh(g_tmp_ha))
 				g_tmp_ha.queue_free()
 		if g_mesh_ha != null:
 			var g_cnt_ha: int = 620 if is_mob_ha else 2200
@@ -6801,8 +6801,8 @@ func _build_hoth_asteroids_world() -> void:
 			g_mmi_ha.name = "HothAsteroidBeltGravel"
 			g_mmi_ha.multimesh = g_mm_ha
 			g_mmi_ha.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			g_mmi_ha.custom_aabb = AABB(Vector3(-2600.0, -800.0, -2800.0), Vector3(5200.0, 1800.0, 4000.0))
 			add_child(g_mmi_ha)
+			_LodCells.split(g_mmi_ha, is_mob_ha)
 
 	# 3D Volumetric Cold Blue-Slate Asteroid Belt Dust Nebula + Drifting Ice/Rock Motes
 	add_child(CinemaFX.build_volumetric_weather_volume(

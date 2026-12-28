@@ -13,6 +13,7 @@ signal reactor_destroyed_notice(title: String, col: Color)
 signal objective_ticket_delta(team_damaged: String, ticket_loss: int)
 
 const REALWORLD_TERRAIN_SCR := preload("res://scripts/world/realworld_terrain.gd")
+const LOD_CELLS_SCR := preload("res://scripts/world/lod_cells.gd")
 const STARKILLER_DIRECTOR_SCR := preload("res://scripts/world/starkiller_director.gd")
 var _realworld_terrain: Node3D = null
 
@@ -2388,7 +2389,7 @@ func _build_geonosis_rings(root: Node3D, vfx: SpaceVFX, tumbling_asteroids: Arra
 		if g_scn != null:
 			var g_tmp := g_scn.instantiate() as Node3D
 			if g_tmp != null:
-				g_mesh = _bake_scene_to_array_mesh(g_tmp)
+				g_mesh = LOD_CELLS_SCR.with_lods(_bake_scene_to_array_mesh(g_tmp))
 				g_tmp.queue_free()
 		if g_mesh != null:
 			var gr_cnt: int = 550 if is_mob_gr else 2000
@@ -2409,8 +2410,8 @@ func _build_geonosis_rings(root: Node3D, vfx: SpaceVFX, tumbling_asteroids: Arra
 			gr_mmi.name = "GeonosisRingGravelSheet"
 			gr_mmi.multimesh = gr_mm
 			gr_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			gr_mmi.custom_aabb = AABB(Vector3(-2600.0, -600.0, -2800.0), Vector3(5200.0, 1400.0, 4000.0))
 			root.add_child(gr_mmi)
+			LOD_CELLS_SCR.split(gr_mmi, is_mob_gr)
 
 	# 3D Volumetric Sunlit Golden-Amber Planetary Ring Dust Band + Sparkling Ring Motes
 	root.add_child(CinemaFX.build_volumetric_weather_volume(
@@ -2847,7 +2848,7 @@ static func _extract_pine_mesh_info(glb_path: String) -> Dictionary:
 				if baked.get_surface_count() > 0:
 					var bb: AABB = baked.get_aabb()
 					return {
-						"mesh": baked,
+						"mesh": LOD_CELLS_SCR.with_lods(baked),
 						"base_y": bb.position.y,
 						"height": maxf(1.0, bb.size.y),
 					}
@@ -3044,8 +3045,8 @@ func _build_starkiller_base(
 		pine_mmi.name = "SnowPineForest"
 		pine_mmi.multimesh = pine_mm
 		pine_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if CinemaFX.is_mobile_gfx() else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-		pine_mmi.custom_aabb = AABB(Vector3(-1700.0, -320.0, -1700.0), Vector3(3400.0, 640.0, 2600.0))
 		surface_root.add_child(pine_mmi)
+		LOD_CELLS_SCR.split(pine_mmi, CinemaFX.is_mobile_gfx())
 
 	# 3. 3D Volumetric Trench Blowing Snow-Squall & Steam Layer
 	surface_root.add_child(CinemaFX.build_volumetric_weather_volume(

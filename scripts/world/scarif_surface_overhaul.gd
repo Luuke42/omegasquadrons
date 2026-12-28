@@ -18,6 +18,7 @@ extends Node3D
 #
 # Strictly 7-bit ASCII. ZERO FileAccess.file_exists, ZERO hint_screen_texture, ZERO bare autoloads.
 
+const LOD_CELLS_SCR := preload("res://scripts/world/lod_cells.gd")
 const WATER_SHADER_PATH := "res://scripts/world/scarif_lagoon_water.gdshader"
 const SAND_SHADER_PATH := "res://scripts/world/scarif_island_sand.gdshader"
 const CITADEL_AAA_GLB := "res://assets/env/scarif_citadel_tower_aaa.glb"
@@ -1009,6 +1010,8 @@ func _build_dense_tropical_jungle(
 						pm.backlight = Color(0.50, 0.60, 0.25)
 						pm.metallic_specular = 0.22
 					_cached_palm_mesh.surface_set_material(s_i, pm)
+			# The ferns under the crowns may get thinner in the distance, nobody sees them from there
+			_cached_palm_mesh = LOD_CELLS_SCR.with_lods(_cached_palm_mesh, 0.5) as ArrayMesh
 	if _cached_palm_mesh == null:
 		return 0
 
@@ -1064,8 +1067,8 @@ func _build_dense_tropical_jungle(
 	mmi.name = "ScarifJungleCanopyAAA"
 	mmi.multimesh = mm
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mmi.custom_aabb = AABB(Vector3(-2600.0, -250.0, -2600.0), Vector3(5200.0, 420.0, 5200.0))
 	add_child(mmi)
+	LOD_CELLS_SCR.split(mmi, is_mob)
 	return xfs.size()
 
 
@@ -1087,6 +1090,7 @@ func _build_coastal_reef_rocks(
 					rm.normal_scale = 1.65
 					rm.metallic_specular = 0.30
 					_cached_rock_mesh.surface_set_material(s_i, rm)
+			_cached_rock_mesh = LOD_CELLS_SCR.with_lods(_cached_rock_mesh) as ArrayMesh
 	if _cached_rock_mesh == null:
 		return 0
 
@@ -1137,8 +1141,8 @@ func _build_coastal_reef_rocks(
 	mmi.name = "ScarifReefRocksAAA"
 	mmi.multimesh = mm
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mmi.custom_aabb = AABB(Vector3(-2600.0, -240.0, -2600.0), Vector3(5200.0, 320.0, 5200.0))
 	add_child(mmi)
+	LOD_CELLS_SCR.split(mmi, is_mob)
 	return xfs.size()
 
 

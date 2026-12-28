@@ -10,6 +10,8 @@ extends Node3D
 # Compatible with Desktop Forward+ Vulkan and Android Forward Mobile Vulkan.
 # Strictly 7-bit ASCII.
 
+const LOD_CELLS_SCR := preload("res://scripts/world/lod_cells.gd")
+
 const RING_COUNT: int = 7
 
 # Desktop clipmap: 7 power-of-2 concentric stitched rings (4m, 8m, 16m, 32m, 64m, 128m, 256m),
@@ -3036,12 +3038,8 @@ func _populate_bf2_ground_scatter(
 		mmi.multimesh = mm
 		mmi.material_override = sm
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if bool(layer["cast_shadow"]) else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		var span: float = outer_r + 800.0
-		mmi.custom_aabb = AABB(
-			Vector3(focus_xz.x - span, _h_min - 120.0, focus_xz.y - span),
-			Vector3(span * 2.0, (_h_max - _h_min) + 420.0, span * 2.0)
-		)
 		add_child(mmi)
+		LOD_CELLS_SCR.split(mmi)
 		_scatter_nodes.append(mmi)
 		_scatter_materials.append(sm)
 
@@ -3153,6 +3151,7 @@ static func _get_or_build_scatter_mesh(mesh_key: String) -> ArrayMesh:
 		_:
 			am = _build_sculpted_rock_mesh(7, 0.30)
 	if am != null:
+		am = LOD_CELLS_SCR.with_lods(am) as ArrayMesh
 		_scatter_mesh_cache[mesh_key] = am
 	return am
 
