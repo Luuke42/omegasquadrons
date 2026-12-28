@@ -26,10 +26,8 @@ import sys
 import tempfile
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-DEFAULT_TOOLS_DIR = r"C:\Users\roese\Documents\godot-squadrons\tools"
-for _p in (SCRIPT_DIR, DEFAULT_TOOLS_DIR):
-    if _p and os.path.isdir(_p) and _p not in sys.path:
-        sys.path.insert(0, _p)
+if SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, SCRIPT_DIR)
 
 import bpy
 import bmesh
@@ -47,10 +45,7 @@ import starfighter_aaa_lib as lib
 def _resolve_cockpits_dir(cli_dir=None):
     if cli_dir:
         return os.path.abspath(cli_dir)
-    cand = os.path.abspath(os.path.join(SCRIPT_DIR, "..", "assets", "fotg", "cockpits"))
-    if os.path.isdir(cand):
-        return cand
-    return r"C:\Users\roese\Documents\godot-squadrons\assets\fotg\cockpits"
+    return os.path.join(os.path.dirname(SCRIPT_DIR), "assets", "fotg", "cockpits")
 
 
 def _parse_cli():
