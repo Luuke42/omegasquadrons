@@ -73,6 +73,19 @@ func _count_colliders_recursive(node: Node) -> Dictionary:
 			stack.append(ch)
 	return {"bodies": bodies, "trimesh": trimesh}
 
+# The repository is public, so no file may name a folder in somebody's user directory
+const TEXT_FILES: Array[String] = ["gd", "tscn", "tres", "gdshader", "py", "md", "bat", "ps1", "cfg", "json", "toml", "js", "mjs", "txt", "godot"]
+
+func _find_personal_paths(dir_path: String, user_dir: RegEx) -> Array[String]:
+	var bad: Array[String] = []
+	for sub in DirAccess.get_directories_at(dir_path):
+		if not sub.begins_with(".") and not sub.begins_with("render_out") and not (sub in ["build", "release-out", "node_modules", "__pycache__"]):
+			bad.append_array(_find_personal_paths(dir_path.path_join(sub), user_dir))
+	for fname in DirAccess.get_files_at(dir_path):
+		if fname.get_extension().to_lower() in TEXT_FILES and user_dir.search(FileAccess.get_file_as_string(dir_path.path_join(fname))) != null:
+			bad.append(dir_path.path_join(fname))
+	return bad
+
 # lod_cells.gd splits big fields: the first group is the node itself, the others are its children
 func _count_field_instances(field: MultiMeshInstance3D) -> int:
 	var total: int = field.multimesh.instance_count if field.multimesh != null else 0
@@ -8872,6 +8885,13 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		if b95_sk.find_child(sk_n95, true, false) == null:
 			push_error("SELFTEST: v0273 Starkiller Base missing AAA landmark/director node: %s" % sk_n95)
 			ok = false
+	var osc95: Node = b95_sk.find_child("StarkillerOscillator", true, false)
+	if osc95 != null and not bool(cfx.call("is_mobile_gfx")):
+		for g95 in osc95.find_children("*", "GeometryInstance3D", true, false):
+			if (g95 as GeometryInstance3D).cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+				push_error("SELFTEST: Starkiller oscillator casts no shadow")
+				ok = false
+				break
 	b95_sk.free()
 	await process_frame
 
@@ -9322,6 +9342,96 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	st.set("arriving_from_hyperspace", prev_hyp83)
 
 	print("SELFTEST_STATUS: ok=%s (104/104, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=32, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, v0234FiresprayLiveriesAtAt20DegSideGunsExegolAllEraHDTheaterCards, v0235FourAAACockpitsDelta7FiresprayUWingArc170, v0236DynamicBlasterBoltIllumination, v0237HangarLaunchFadeToBlack, v0237SmoothHitReaction, v0240AllMapsAndAsteroidsGeonosisAAA, v0241Cloudflare2ServerMPAndILMOrbitalKit, v0242AAAPorvidenceAndCisMissileFrigate, v0243N1SnowspeederCockpitsBuzzDroidsAndCinematicAI, v0244Eta2PitchExteriorBuzzAndIonDisable, v0245SpaceVacuumLightingAndDeathStarTrench, v0247PerWorldStarWars3DFilmLUTs, v0248CloudCarAAAExteriorAndKennerNativeCockpit, v0249EraFactionStarWarsCockpitUIAndXHighCloudCar, v0250BiggerBuzzDroidsDarkEta2AndCockpitShadows, v0251AsymmetricCockpitLaserOrigins, v0252CockpitGlassReflectionsScratchesAndDamage, v0253GhostAAACockpitAndNativeHUD, v0254FourXHighCockpitsPbrAndRealExteriorShells, v0255BWingAndGauntletXHighCockpits, v0256BidirectionalPlanetSpaceTransition, v0257Z95HeadhunterXHighCockpit, v0257DeathStarSeamlessMoonScale, v0258ElevenPointXHighWave, v0259GamepadRemapAndDpadLook, v02511SquadronsL3BoostDriftAnd23Abilities, v02512SquadronsPowerManagement, v02513EndorDs2StraightSuperlaser, v02514MobileRogue3DSeismicVacuumFalconMuzzleAtollonIsdWingmanFormation, v02515SlimLasersAtAtGroundPursuerMissTwinMissileSpinNarkina5SintaGlacierWowPassScarifRamGroundSketchfabFleetPloKoonRazorCrestGeonosisOutro, v02516ScarifSurfaceAndRamAAAFilmSpeedWalkersGreyAtAtCannonsRealMeshJakkuMandaloreDestructibleCity, v02517All87AndGroundMuzzlesAll28OutrosFilmRefLasers2sLegalIntro, v02518ThirdPartyLicensesAndDriftSafeBlasterBallistics, v02519SmoothHyperspaceSFoilsPhysicalHammerheadBridgeFilmRefAtAct, v02520FondorBf2ShipyardHangarSplitNarkina5XWingScarifSurfaceOutro56Overhaul, v0260Battlefront2FrostbiteGraphicsOverhaul, v0262AAAWingRipTerminalFlightIonHalo, v0263ThirteenPointPolishWave, v0270SevenPillarAAADroidHeadlights, v0271FondorMonumental4ISDColorAndSteadyTieAudio, v0272DeepSpaceAudioCalibAndAtActV5, v0273MultiAgentAtActV6And72FotgSounds, v0273TabbedOptionsCustomPlaylistSlimPauseCisHangarXWingGearGeonosisCleanAnd18AgentStarkillerAAA, v0274ActiveOnlyRearGunners, v0276RestoredOrigFleetIlmPbrAnd10AAACockpits, v0277VrAccessibilityAndOptionsVrTab, v0277AAACockpitEffects4Pillars, v0278Order66CatoNeimoidiaSoloJedi, v0280EaduLothalDathomirThreeNewTheaters, v0280TwentyTwoSketchfabAAAModelsAndLicenses, v0280BespinColossalMegacity4600m, v0282LothalColossalMegacityAnd3DFarmlands, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	return ok
+
+# The graphics packages: levels of detail, room fog, round particles, no personal paths in public files
+func _run_graphics_selftest(cfx: Node) -> bool:
+	var ok: bool = true
+	# A split field keeps every instance with its color and data, in small groups that know their biggest instance
+	const LodCells := preload("res://scripts/world/lod_cells.gd")
+	var ball := ArrayMesh.new()
+	ball.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, SphereMesh.new().get_mesh_arrays())
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.use_custom_data = true
+	mm.mesh = LodCells.with_lods(ball)
+	mm.instance_count = 300
+	for i in range(300):
+		var size: float = 1.0 + float(i % 5)
+		mm.set_instance_transform(i, Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * size), Vector3(float(i % 20) * 50.0, 0.0, float(i) * 3.0)))
+		mm.set_instance_color(i, Color(float(i) / 300.0, 0.0, 0.0))
+		mm.set_instance_custom_data(i, Color(float(i) / 300.0, size, 0.0))
+	var field := MultiMeshInstance3D.new()
+	field.name = "Field"
+	field.multimesh = mm
+	root.add_child(field)
+	var groups: int = LodCells.split(field)
+	var seen: Dictionary = {}
+	var nodes: Array = [field]
+	nodes.append_array(field.get_children())
+	for n in nodes:
+		var part: MultiMesh = (n as MultiMeshInstance3D).multimesh
+		var biggest: float = 0.0
+		for k in range(part.instance_count):
+			var data: Color = part.get_instance_custom_data(k)
+			var xf: Transform3D = part.get_instance_transform(k)
+			var id: int = roundi(data.r * 300.0)
+			biggest = maxf(biggest, data.g)
+			if roundi(xf.origin.z / 3.0) == id and absf(xf.basis.x.length() - data.g) < 0.01 and roundi(part.get_instance_color(k).r * 300.0) == id:
+				seen[id] = true
+		if part.instance_count > LodCells.GROUP_MAX or absf((n as MultiMeshInstance3D).lod_bias - biggest) > 0.01 or not str(n.name).begins_with("Field"):
+			push_error("SELFTEST: lod_cells group %s has %d instances, lod_bias %.2f instead of %.2f" % [n.name, part.instance_count, (n as MultiMeshInstance3D).lod_bias, biggest])
+			ok = false
+	if groups < 2 or groups != nodes.size() or seen.size() != 300:
+		push_error("SELFTEST: lod_cells.split() made %d groups and kept %d of 300 instances" % [groups, seen.size()])
+		ok = false
+	if (RenderingServer.mesh_get_surface(mm.mesh.get_rid(), 0).get("lods", []) as Array).size() < 2:
+		push_error("SELFTEST: lod_cells.with_lods() built no levels of detail")
+		ok = false
+	field.free()
+
+	# Volumetric fog of a room is only there while the camera is inside
+	var old_env: Variant = cfx.get("_active_world_env")
+	var old_theater: String = str(cfx.get("_active_theater"))
+	var we := WorldEnvironment.new()
+	we.environment = Environment.new()
+	cfx.set("_active_world_env", weakref(we))
+	cfx.set("_active_theater", "fondor")
+	var fv := FogVolume.new()
+	fv.size = Vector3(100.0, 100.0, 100.0)
+	fv.material = FogMaterial.new()
+	fv.set_meta("room_density", 0.01)
+	fv.add_to_group("room_fog")
+	root.add_child(fv)
+	var cam := Camera3D.new()
+	root.add_child(cam)
+	cam.make_current()
+	for inside in [false, true, false]:
+		cam.position = Vector3.ZERO if inside else Vector3(0.0, 0.0, 400.0)
+		cfx.call("_update_room_fog", 1.0)
+		if ((fv.material as FogMaterial).density > 0.005) != inside or (we.environment.volumetric_fog_enabled and not inside):
+			push_error("SELFTEST: room fog is wrong with the camera %s" % ("inside" if inside else "outside"))
+			ok = false
+	cam.free()
+	fv.free()
+	we.free()
+	cfx.set("_active_world_env", old_env)
+	cfx.set("_active_theater", old_theater)
+
+	# Snow, spores and embers are round, not square
+	var dot: Image = (cfx.call("_get_dot_tex") as ImageTexture).get_image()
+	if dot.get_pixel(16, 16).a < 0.9 or dot.get_pixel(0, 0).a > 0.01 or dot.get_pixel(0, 16).a > 0.05:
+		push_error("SELFTEST: the particle texture is not a round dot")
+		ok = false
+
+	# No personal folders in the repository
+	var user_dir := RegEx.new()
+	user_dir.compile("[A-Za-z]:[\\\\/]+Users[\\\\/]+\\w")
+	for path in _find_personal_paths("res://", user_dir):
+		push_error("SELFTEST: %s names a folder in a user directory (see tools/README.md)" % path)
+		ok = false
+	print("SELFTEST_GRAPHICS: ok=%s" % str(ok))
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:
