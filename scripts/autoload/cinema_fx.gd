@@ -2992,7 +2992,7 @@ static func get_lut_id_for_theater(theater: String) -> String:
 	match tid:
 		"hoth", "starkiller_base", "narkina_5":
 			return "arctic_bleach"
-		"tatooine", "jakku", "kessel", "lothal":
+		"tatooine", "jakku", "kessel":
 			return "desert_bleach"
 		"geonosis", "geonosis_rings":
 			return "geonosis_dust"
@@ -4872,47 +4872,47 @@ func _build_profile(theater: String) -> Dictionary:
 			d["ibl_under_col"] = Color(0.68, 0.60, 0.40)
 			d["ibl_intensity"] = 0.82
 			d["orbital_start"] = false
-			d["zenith_col"] = Color(0.18, 0.44, 0.76)
-			d["mid_col"] = Color(0.50, 0.70, 0.88)
-			d["horizon_col"] = Color(0.94, 0.86, 0.68)
-			d["ground_col"] = Color(0.72, 0.62, 0.36)
-			d["cloud_lit_col"] = Color(1.00, 0.96, 0.86)
-			d["cloud_shd_col"] = Color(0.52, 0.58, 0.66)
-			d["sun_dir"] = Vector3(-0.42, 0.32, -0.85).normalized()
-			d["sun_col"] = Color(1.00, 0.92, 0.76)
-			d["sun_size"] = 0.028
-			d["sun_gain"] = 2.10
-			d["cloud_cover"] = 0.42
-			d["cloud_scale"] = 1.9
-			d["cloud_sharpness"] = 0.48
-			d["mie_strength"] = 0.48
-			d["sky_gain"] = 1.06
-			d["surf_amb"] = 0.26
-			d["surf_exp"] = 0.94
-			d["grade_bright"] = 1.01
-			d["grade_contrast"] = 1.14
-			d["grade_sat"] = 1.10
-			d["glow_hdr_threshold"] = 1.38
-			d["glow_intensity"] = 0.46
-			d["fog_col"] = Color(0.92, 0.86, 0.72)
-			d["fog_density"] = 0.00009
-			d["fog_begin"] = 760.0
-			d["fog_end"] = 13800.0
-			d["fog_depth_max"] = 0.78
-			d["fog_aerial"] = 0.40
-			d["fog_sun_scatter"] = 0.32
-			d["fog_energy"] = 0.98
+			d["zenith_col"] = Color(0.11, 0.34, 0.72)
+			d["mid_col"] = Color(0.36, 0.60, 0.86)
+			d["horizon_col"] = Color(0.76, 0.82, 0.88)
+			d["ground_col"] = Color(0.56, 0.46, 0.24)
+			d["cloud_lit_col"] = Color(0.98, 0.99, 1.00)
+			d["cloud_shd_col"] = Color(0.42, 0.52, 0.66)
+			d["sun_dir"] = Vector3(-0.42, 0.34, -0.84).normalized()
+			d["sun_col"] = Color(1.00, 0.95, 0.84)
+			d["sun_size"] = 0.025
+			d["sun_gain"] = 2.05
+			d["cloud_cover"] = 0.48
+			d["cloud_scale"] = 1.85
+			d["cloud_sharpness"] = 0.52
+			d["mie_strength"] = 0.36
+			d["sky_gain"] = 1.04
+			d["surf_amb"] = 0.24
+			d["surf_exp"] = 0.92
+			d["grade_bright"] = 1.00
+			d["grade_contrast"] = 1.15
+			d["grade_sat"] = 1.12
+			d["glow_hdr_threshold"] = 1.42
+			d["glow_intensity"] = 0.42
+			d["fog_col"] = Color(0.72, 0.80, 0.88)
+			d["fog_density"] = 0.000055
+			d["fog_begin"] = 1480.0
+			d["fog_end"] = 16800.0
+			d["fog_depth_max"] = 0.56
+			d["fog_aerial"] = 0.28
+			d["fog_sun_scatter"] = 0.24
+			d["fog_energy"] = 0.96
 			d["fog_height"] = -260.0
-			d["fog_height_density"] = 0.00055
-			d["fog_sky_affect"] = 0.12
-			d["vol_fog_density"] = 0.00005
-			d["vol_fog_albedo"] = Color(0.96, 0.90, 0.78)
-			d["surf_sun_col"] = Color(1.00, 0.93, 0.78)
-			d["surf_sun_e"] = 3.25
-			d["surf_sun_rot"] = Vector3(-32.0, -36.0, 0.0)
-			d["surf_fill_col"] = Color(0.76, 0.84, 0.94)
+			d["fog_height_density"] = 0.00038
+			d["fog_sky_affect"] = 0.08
+			d["vol_fog_density"] = 0.00003
+			d["vol_fog_albedo"] = Color(0.84, 0.90, 0.96)
+			d["surf_sun_col"] = Color(1.00, 0.95, 0.84)
+			d["surf_sun_e"] = 3.20
+			d["surf_sun_rot"] = Vector3(-30.0, -34.0, 0.0)
+			d["surf_fill_col"] = Color(0.64, 0.78, 0.96)
 			d["surf_fill_e"] = 0.72
-			d["surf_fill_rot"] = Vector3(54.0, 142.0, 0.0)
+			d["surf_fill_rot"] = Vector3(52.0, 144.0, 0.0)
 			d["orb_amb"] = 0.042
 			d["orb_exp"] = 0.95
 			d["orb_sun_col"] = Color(1.0, 0.96, 0.90)
