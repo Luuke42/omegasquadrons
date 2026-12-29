@@ -2928,6 +2928,8 @@ func _compute_theater_stage_anchor() -> void:
 								var cmat := (ch as MeshInstance3D).material_override as ShaderMaterial
 								if cmat != null:
 									cmat.set_shader_parameter("opacity", 0.34)
+				if cfx_sc != null and cfx_sc.has_method("set_sky_weather"):
+					cfx_sc.call("set_sky_weather", 0.15, 0.0)
 			# Measure live ScarifCitadelTower spire height so transmission beam erupts dead-center on its antenna dish
 			_scarif_citadel_base = Vector3(0.0, -153.0, -340.0)
 			_scarif_citadel_top = Vector3(0.0, 325.0, -340.0)

@@ -1463,6 +1463,7 @@ var _rings: Array[MeshInstance3D] = []
 var _scatter_nodes: Array[MultiMeshInstance3D] = []
 var _scatter_materials: Array[ShaderMaterial] = []
 var _material: ShaderMaterial = null
+var _painted_shadow: Dictionary = {}   # strength of the painted cloud shadows while they are switched off
 var _dem_tex: ImageTexture = null
 
 var _h_grid: PackedFloat32Array = PackedFloat32Array()
@@ -1856,7 +1857,18 @@ func get_current_anchor_xz() -> Vector2:
 	return Vector2(_last_anchor_x, _last_anchor_z)
 
 
+# A cover of 0 says that the clouds throw shadows of their own. The painted ones stay away as long as that lasts.
 func set_cloud_wind_sync(wind_offset: Vector2, cover_scale: float = 1.0) -> void:
+	if cover_scale <= 0.0:
+		if _painted_shadow.size() < _scatter_materials.size() + 1:
+			for m: ShaderMaterial in [_material] + _scatter_materials:
+				if m != null and not _painted_shadow.has(m):
+					_painted_shadow[m] = m.get_shader_parameter("cloud_shadow_strength")
+					m.set_shader_parameter("cloud_shadow_strength", 0.0)
+		return
+	for m: ShaderMaterial in _painted_shadow:
+		m.set_shader_parameter("cloud_shadow_strength", _painted_shadow[m])
+	_painted_shadow.clear()
 	var cov: float = clampf(cover_scale, 0.25, 2.0)
 	if _material != null:
 		_material.set_shader_parameter("cloud_wind_offset", wind_offset)
@@ -1879,6 +1891,7 @@ func _clear_rings() -> void:
 			mmi.queue_free()
 	_scatter_nodes.clear()
 	_scatter_materials.clear()
+	_painted_shadow.clear()
 	_total_tris = 0
 
 

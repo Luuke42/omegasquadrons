@@ -7,6 +7,7 @@ extends Node3D
 const _BF2CompositorFX := preload("res://scripts/vfx/bf2_compositor_fx.gd")
 const _BF2DecalKit := preload("res://scripts/vfx/bf2_decal_kit.gd")
 const _VolumetricCloudDeck := preload("res://scripts/vfx/volumetric_cloud_deck.gd")
+const _SkyVolumes := preload("res://scripts/vfx/sky_volumes.gd")
 const _BattlefieldPersistenceFX := preload("res://scripts/vfx/battlefield_persistence_fx.gd")
 const _LodCells := preload("res://scripts/world/lod_cells.gd")
 
@@ -705,6 +706,7 @@ func _ready() -> void:
 	add_child(_key_sun)
 	_fill = DirectionalLight3D.new()
 	add_child(_fill)
+	CinemaFX.set_sky_volumes(tid_m if _wants_sky_volumes(tid_m) else "")
 	CinemaFX.apply_theater(_world_env, _key_sun, _fill, tid_m)
 	CinemaFX.apply_pc_graphics(_world_env, _key_sun, get_viewport())
 	CinemaFX.apply_mobile_graphics(_world_env, _key_sun, get_viewport())
@@ -742,13 +744,7 @@ func _ready() -> void:
 	if old_vig is CanvasLayer:
 		(old_vig as CanvasLayer).visible = false
 	_persistence_fx = _BattlefieldPersistenceFX.get_or_create(self)
-	if _VolumetricCloudDeck.supports_theater(tid_m):
-		_vol_cloud_deck = _VolumetricCloudDeck.new()
-		_vol_cloud_deck.name = "VolumetricCloudDeck"
-		add_child(_vol_cloud_deck)
-		var vcd_prof: Dictionary = CinemaFX.get_theater_profile(tid_m)
-		var vcd_sun: Vector3 = (vcd_prof.get("sun_dir", Vector3(-0.45, 0.38, -0.80)) as Vector3).normalized()
-		_vol_cloud_deck.call("setup", tid_m, vcd_sun, SquadronState.pc_gfx_quality, SquadronState.is_mobile_mode(), VRManager.is_vr_or_preview(), vcd_prof)
+	_make_cloud_deck(tid_m)
 	_crash_fx = STARSHIP_CRASH_SCR.new()
 	add_child(_crash_fx)
 	if _crash_fx.has_method("set_persistence_fx"):
@@ -1227,20 +1223,64 @@ func _apply_splitscreen_layout() -> void:
 	if _hud2 != null:
 		_hud2.set_split_pane(1, "P2  |  " + SquadronState.get_input_device_label(SquadronState.p2_input_device, true), SquadronState.p2_input_device, false)
 
+func _wants_sky_volumes(tid: String) -> bool:
+	return _SkyVolumes.is_wanted(tid, SquadronState.pc_gfx_quality, VRManager.is_vr_or_preview(), SquadronState.is_mobile_mode())
+
+# Ray-marched weather where the graphics card can draw it. Phones, VR and MSAA keep the older cloud deck.
+func _make_cloud_deck(tid: String) -> void:
+	var volumes: bool = CinemaFX.has_sky_volumes(tid)
+	var kind: GDScript = _VolumetricCloudDeck
+	if volumes:
+		kind = _SkyVolumes
+	if _vol_cloud_deck != null and is_instance_valid(_vol_cloud_deck) and _vol_cloud_deck.get_script() != kind:
+		_vol_cloud_deck.queue_free()
+		_vol_cloud_deck = null
+	if not volumes:
+		_SkyVolumes.attach_effect(_world_env) # tells TAA how the stars move when the camera turns
+	if _vol_cloud_deck == null:
+		if not volumes and not _VolumetricCloudDeck.supports_theater(tid):
+			return
+		_vol_cloud_deck = kind.new() as Node3D
+		_vol_cloud_deck.name = "SkyVolumes" if volumes else "VolumetricCloudDeck"
+		add_child(_vol_cloud_deck)
+	if volumes:
+		_vol_cloud_deck.call("attach", _world_env, _key_sun)
+		CinemaFX.set_sky_volumes(tid, _vol_cloud_deck)
+	var vcd_prof: Dictionary = CinemaFX.get_theater_profile(tid)
+	var vcd_sun: Vector3 = (vcd_prof.get("sun_dir", Vector3(-0.45, 0.38, -0.80)) as Vector3).normalized()
+	_vol_cloud_deck.call("setup", tid, vcd_sun, SquadronState.pc_gfx_quality, SquadronState.is_mobile_mode(), VRManager.is_vr_or_preview(), vcd_prof)
+
+# Quality and VR decide between the ray-marched weather and the older clouds. Sky and haze change with them.
+func _switch_sky() -> void:
+	var tid: String = str(_theater.get("id", ""))
+	var want: bool = _wants_sky_volumes(tid)
+	if want == CinemaFX.has_sky_volumes(tid):
+		return
+	CinemaFX.set_sky_volumes(tid if want else "")
+	CinemaFX.apply_theater(_world_env, _key_sun, _fill, tid)
+	if _atmo_transition != null:
+		_atmo_transition.refresh_profile()
+
 func _on_pc_settings_changed() -> void:
+	_switch_sky()
 	CinemaFX.apply_pc_graphics(_world_env, _key_sun, get_viewport())
 	_bf2_comp_fx = _BF2CompositorFX.apply_to_world_env(_world_env, get_viewport(), SquadronState.pc_gfx_quality, VRManager.is_vr_or_preview(), SquadronState.is_mobile_mode(), CinemaFX.is_space_battle(str(_theater.get("id", ""))))
+	_make_cloud_deck(str(_theater.get("id", "")))
 
 func _on_vr_state_changed(active: bool, preview_mode: bool) -> void:
 	var in_vr: bool = active or preview_mode
 	if _hud != null:
 		_hud.visible = not in_vr
+	_switch_sky()
 	if in_vr:
 		VRManager.apply_vr_graphics(_world_env, _key_sun, get_viewport())
 	else:
 		CinemaFX.apply_theater(_world_env, _key_sun, _fill, str(_theater.get("id", "coruscant")))
 		CinemaFX.apply_pc_graphics(_world_env, _key_sun, get_viewport())
+		if _atmo_transition != null:
+			_atmo_transition.refresh_profile()
 	_bf2_comp_fx = _BF2CompositorFX.apply_to_world_env(_world_env, get_viewport(), SquadronState.pc_gfx_quality, in_vr, SquadronState.is_mobile_mode(), CinemaFX.is_space_battle(str(_theater.get("id", ""))))
+	_make_cloud_deck(str(_theater.get("id", "")))
 
 func _exit_tree() -> void:
 	if get_tree() != null and get_tree().paused:
@@ -1259,6 +1299,8 @@ func _exit_tree() -> void:
 	_BF2DecalKit.clear_live_decals()
 	_BattlefieldPersistenceFX.clear_all_static()
 	_bf2_comp_fx = null
+	if CinemaFX.get_sky_volumes() == _vol_cloud_deck: # not when the next battle has already set its own
+		CinemaFX.set_sky_volumes("")
 	_unwire_multiplayer_signals()
 	CollisionBaker.defer_active = false
 	CollisionBaker.defer_queue.clear()
@@ -11493,6 +11535,8 @@ func _apply_geonosis_sandstorm_state(intensity: float, alt_factor: float = 1.0) 
 		_geo_sandstorm_mat.set_shader_parameter("density_mult", lerpf(0.0026, 0.0044, k))
 		_geo_sandstorm_mat.set_shader_parameter("coverage", lerpf(0.58, 0.78, k))
 		_geo_sandstorm_mat.set_shader_parameter("wind_speed", lerpf(42.0, 68.0, k))
+	if _vol_cloud_deck != null and is_instance_valid(_vol_cloud_deck) and _vol_cloud_deck.get_script() == _SkyVolumes:
+		_vol_cloud_deck.set("dust_gain", lerpf(0.6, 1.3, k))
 	if _atmo_transition != null and is_instance_valid(_atmo_transition):
 		_atmo_transition.set_weather_fog_override(
 			k * af,
@@ -11904,6 +11948,8 @@ func _process(delta: float) -> void:
 			cloud_d = maxf(cloud_d, vcd_d)
 			if _realworld_terrain != null and is_instance_valid(_realworld_terrain) and _realworld_terrain.has_method("set_cloud_wind_sync"):
 				_realworld_terrain.call("set_cloud_wind_sync", _vol_cloud_deck.call("get_wind_offset"), float(_vol_cloud_deck.call("get_cover_scale")))
+			if _vol_cloud_deck.has_method("is_broken") and bool(_vol_cloud_deck.call("is_broken")):
+				_on_pc_settings_changed() # the graphics card refused them: back to the older clouds
 		if _water_lightning != null and is_instance_valid(_water_lightning) and _water_lightning.has_method("set_ship_reflection_glint") and _player.alive:
 			var wf_y: float = -175.0 if (tid == "kamino" or tid == "mon_cala") else (-148.0 if tid == "narkina_5" else -171.0)
 			var alt_w: float = _player.global_position.y - wf_y

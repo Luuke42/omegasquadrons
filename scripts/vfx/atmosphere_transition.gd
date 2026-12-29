@@ -364,6 +364,12 @@ func setup(p_world_env: WorldEnvironment, p_key_sun: DirectionalLight3D, p_fill:
 	_last_phase = "ORBIT" if p_start_in_orbit else "SURFACE"
 	update_now()
 
+# After CinemaFX.apply_theater() has run again: it makes a new sky, and the haze depends on the kind of clouds
+func refresh_profile() -> void:
+	_profile = CinemaFX.get_theater_profile(_theater_id)
+	if _world_env != null and _world_env.environment != null and _world_env.environment.sky != null:
+		_sky_mat = _world_env.environment.sky.sky_material as ShaderMaterial
+
 func register_orbital_shield_dome(node: Node3D) -> void:
 	_shield_dome_node = node
 
@@ -849,9 +855,12 @@ func _apply_altitude(delta: float, instant: bool) -> void:
 
 	# 5. Update 3D Volumetric Cloud-Passage Field (world-space wrapping billows strictly inside y = 580..1380m!)
 	var cloud_field_vis: bool = (y > 580.0 and y < 1380.0) and (_cloud_passage > 0.02 or cloud_horiz > 0.08)
+	var billows: bool = not CinemaFX.has_sky_volumes(_theater_id)   # ray-marched clouds already surround the ship
 	if _cloud_root != null:
 		_cloud_root.visible = cloud_field_vis
-	if cloud_field_vis and _cloud_mm != null and _cloud_mm.multimesh != null and _cloud_mat != null:
+	if _cloud_mm != null:
+		_cloud_mm.visible = billows
+	if cloud_field_vis and billows and _cloud_mm != null and _cloud_mm.multimesh != null and _cloud_mat != null:
 		var vol_op: float = clampf(maxf(_cloud_passage, cloud_horiz * 0.62) * 1.12, 0.0, 1.0)
 		_cloud_mat.set_shader_parameter("cloud_opacity", vol_op)
 		var mm := _cloud_mm.multimesh

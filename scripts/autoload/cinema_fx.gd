@@ -2746,6 +2746,9 @@ var _ext_storm_flash_hold: float = 0.0
 var _active_cloud_fields: Array[Dictionary] = []
 var _active_cloud_mats: Array[ShaderMaterial] = []
 var _all_volumetric_boxes: Array[Dictionary] = []
+const _SkyRecipes := preload("res://scripts/vfx/sky_recipes.gd")
+var _sky_volumes_theater: String = ""    # the map whose weather sky_volumes.gd draws, see set_sky_volumes()
+var _sky_volumes: WeakRef = null
 
 func _get_puff_tex() -> ImageTexture:
 	if _puff_tex != null:
@@ -2901,8 +2904,39 @@ func _write_storm_flash_params(world_env: WorldEnvironment, dir: Vector3, streng
 	var lt_pos := Vector3(d_norm.x * 1150.0, clampf(d_norm.y * 920.0 + 160.0, 120.0, 820.0), d_norm.z * 1150.0 - 460.0)
 	pulse_active_cloud_lightning(lt_pos, clampf(strength, 0.0, 2.5), col)
 
+# The ray-marched weather of a planet map (scripts/vfx/sky_volumes.gd, desktop). The battle scene names the map before
+# apply_theater, because sky and haze take their colours from it, and hands over the node later. While it runs, the
+# painted clouds of the sky, the cloud boxes and the cloud sea stay away, and lightning lights the new clouds.
+func set_sky_volumes(theater: String, node: Node3D = null) -> void:
+	var changed: bool = theater.is_empty() != _sky_volumes_theater.is_empty()
+	_sky_volumes_theater = theater
+	_sky_volumes = weakref(node) if node != null else null
+	if changed and is_inside_tree():
+		get_tree().set_group(&"painted_clouds", "visible", theater.is_empty())
+
+func has_sky_volumes(theater: String) -> bool:
+	return not theater.is_empty() and theater == _sky_volumes_theater
+
+func get_sky_volumes() -> Node3D:
+	return _sky_volumes.get_ref() as Node3D if _sky_volumes != null else null
+
+# For directors: 0 = clear and dry, 1 = closed and pouring. The older clouds cannot do it.
+func set_sky_weather(cover: float, rain: float) -> void:
+	var sky_vol: Node3D = get_sky_volumes()
+	if sky_vol != null:
+		sky_vol.call("set_weather", cover, rain)
+
+# For everything that only stands in for real clouds
+func add_painted_clouds(node: Node3D) -> void:
+	node.add_to_group(&"painted_clouds")
+	if not _sky_volumes_theater.is_empty():
+		node.visible = false
+
 func pulse_active_cloud_lightning(world_pos: Vector3, intensity: float, col: Color = Color(0.58, 0.78, 1.0)) -> void:
 	var inten: float = clampf(intensity, 0.0, 2.5)
+	var sky_vol: Node3D = get_sky_volumes()
+	if sky_vol != null:
+		sky_vol.call("flash", world_pos, inten, col)
 	for cm in _active_cloud_mats:
 		if cm != null and is_instance_valid(cm):
 			cm.set_shader_parameter("lightning_pos", world_pos)
@@ -2915,11 +2949,17 @@ func clear_active_cloud_fields() -> void:
 	_all_volumetric_boxes.clear()
 
 func get_active_cloud_tint() -> Color:
+	var sky_vol: Node3D = get_sky_volumes()
+	if sky_vol != null:
+		return sky_vol.call("get_cloud_tint") as Color
 	if _active_cloud_fields.is_empty():
 		return Color(0.86, 0.90, 0.96)
 	return _active_cloud_fields[0].get("mid_col", Color(0.86, 0.90, 0.96)) as Color
 
 func get_active_cloud_sun_col() -> Color:
+	var sky_vol: Node3D = get_sky_volumes()
+	if sky_vol != null:
+		return sky_vol.call("get_sun_tint") as Color
 	if _active_cloud_fields.is_empty():
 		return Color(1.0, 0.94, 0.80)
 	return _active_cloud_fields[0].get("sun_tint", Color(1.0, 0.94, 0.80)) as Color
@@ -3257,6 +3297,7 @@ func _create_volumetric_cloud_box(node_name: String, box_center: Vector3, box_si
 		"base_godray": float(params.get("godray_strength", 0.0)),
 		"idx": box_index,
 	})
+	add_painted_clouds(mi)
 	if register_active:
 		_active_cloud_mats.append(mat)
 		_active_cloud_fields.append({
@@ -3395,6 +3436,12 @@ const NATURAL_LIGHT: Dictionary = {
 }
 const NATURAL_LIGHT_DEFAULT: Dictionary = {"key": 1.0, "haze_km": 8.0}
 
+# Painted clouds neither move nor have the light of the ray-marched ones, so most maps show their sky colours instead
+func get_sky_panorama(theater: String) -> String:
+	if has_sky_volumes(theater) and not _SkyRecipes.keeps_panorama(theater):
+		return ""
+	return str(THEATER_SKY_TEX.get(theater, ""))
+
 func is_planet_surface_theater(theater: String, d: Dictionary) -> bool:
 	return theater == "scarif" or not bool(d.get("orbital_start", true))
 
@@ -3417,7 +3464,7 @@ func _procedural_horizon_linear(zenith: Color, mid: Color, horizon: Color, sun_g
 func get_visible_horizon_linear(theater: String, d: Dictionary) -> Color:
 	var horizon: Color = (d.get("horizon_col", Color(0.76, 0.88, 0.98)) as Color).srgb_to_linear()
 	var gain: float = maxf(0.05, float(d.get("sky_gain", 0.88)))
-	var tex_path: String = str(THEATER_SKY_TEX.get(theater, ""))
+	var tex_path: String = get_sky_panorama(theater)
 	var c: Color
 	if SKY_TEX_HORIZON.has(tex_path):
 		c = _mix_rgb((SKY_TEX_HORIZON[tex_path] as Color).srgb_to_linear(), horizon, 0.38)
@@ -3474,7 +3521,7 @@ func _apply_natural_light(theater: String, d: Dictionary) -> void:
 	# Around the sun the haze glows exactly as much as the sky behind it.
 	var scatter: float = 0.0
 	if sun_gain > 0.02:
-		var textured: bool = SKY_TEX_HORIZON.has(str(THEATER_SKY_TEX.get(theater, "")))
+		var textured: bool = SKY_TEX_HORIZON.has(get_sky_panorama(theater))
 		var glow: float = float(d.get("mie_strength", 0.54)) * float(d.get("sky_gain", 0.88)) * (0.396 if textured else 0.85)
 		glow *= _linear_luminance((d["sun_col"] as Color).srgb_to_linear())
 		var sun_l: float = float(d["surf_sun_e"]) * 1.08 * PI * _linear_luminance((d["surf_sun_col"] as Color).srgb_to_linear())
@@ -3482,8 +3529,8 @@ func _apply_natural_light(theater: String, d: Dictionary) -> void:
 	d["fog_sun_scatter"] = scatter
 
 func get_theater_profile(theater: String) -> Dictionary:
-	# Phones keep their own light and haze, so the cache must not mix the two versions.
-	var cache_key: String = theater + ("|mobile" if is_mobile_gfx() else "")
+	# Phones keep their own light and haze, and ray-marched weather changes the sky: the cache must not mix the versions.
+	var cache_key: String = theater + ("|mobile" if is_mobile_gfx() else ("|volumes" if has_sky_volumes(theater) else ""))
 	if _profiles.has(cache_key):
 		return _profiles[cache_key]
 	var p := _build_profile(theater)
@@ -5317,6 +5364,8 @@ func _build_profile(theater: String) -> Dictionary:
 	if gnd_lum > hor_lum * 0.56 and gnd_lum > 0.01:
 		var g_sc: float = (hor_lum * 0.56) / gnd_lum
 		d["ground_col"] = Color(gnd_c.r * g_sc, gnd_c.g * g_sc, gnd_c.b * g_sc)
+	if has_sky_volumes(theater):
+		d.merge(_SkyRecipes.get_recipe(theater)["profile"] as Dictionary, true)
 	_apply_natural_light(theater, d)
 	return d
 
@@ -5975,12 +6024,15 @@ func set_helper_light_energy(light: DirectionalLight3D, energy: float) -> void:
 	light.visible = energy > 0.004
 
 func apply_theater(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fill_light: DirectionalLight3D, theater: String) -> void:
+	# Quality and VR switches run this again in the middle of a battle, and its cloud boxes stay registered then
+	var again: bool = world_env != null and theater == _active_theater and _active_world_env != null and _active_world_env.get_ref() == world_env
 	_current_theater_id = theater
 	_active_theater = theater
 	_active_world_env = weakref(world_env) if world_env != null else null
 	_storm_pulse_t = 0.0
 	_ext_storm_flash_hold = 0.0
-	clear_active_cloud_fields()
+	if not again:
+		clear_active_cloud_fields()
 	var p: Dictionary = get_theater_profile(theater)
 	var orb_start: bool = bool(p.get("orbital_start", true))
 	var atmo_b: float = 0.0 if orb_start else 1.0
@@ -6243,7 +6295,7 @@ func apply_theater(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fil
 	else:
 		sm.set_shader_parameter("moon_enabled", 0.0)
 
-	var stex_path: String = str(THEATER_SKY_TEX.get(theater, ""))
+	var stex_path: String = get_sky_panorama(theater)
 	var stex: Texture2D = _load_tex(stex_path) if not stex_path.is_empty() else null
 	if stex != null:
 		sm.set_shader_parameter("atmo_sky_tex", stex)
@@ -6269,7 +6321,7 @@ func apply_theater(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fil
 	sm.set_shader_parameter("sun2_dir", p["sun2_dir"])
 	sm.set_shader_parameter("sun2_col", p["sun2_col"])
 	sm.set_shader_parameter("sun2_strength", float(p["sun2_strength"]))
-	sm.set_shader_parameter("cloud_cover", float(p["cloud_cover"]))
+	sm.set_shader_parameter("cloud_cover", 0.0 if has_sky_volumes(theater) else float(p["cloud_cover"]))
 	sm.set_shader_parameter("cloud_scale", float(p["cloud_scale"]))
 	sm.set_shader_parameter("cloud_sharpness", float(p["cloud_sharpness"]))
 	sm.set_shader_parameter("mie_strength", float(p["mie_strength"]))
@@ -6369,7 +6421,7 @@ func apply_starkiller_drain(world_env: WorldEnvironment, key_sun: DirectionalLig
 				sm.set_shader_parameter("sun_col", sky_sun_col)
 				sm.set_shader_parameter("sun_gain", cur_sun_gain)
 				sm.set_shader_parameter("mie_strength", cur_mie)
-				sm.set_shader_parameter("cloud_cover", lerpf(lerpf(0.60, 0.52, twi_k), 0.34, ngt_k))
+				sm.set_shader_parameter("cloud_cover", 0.0 if has_sky_volumes("starkiller_base") else lerpf(lerpf(0.60, 0.52, twi_k), 0.34, ngt_k))
 				sm.set_shader_parameter("sun2_dir", drain_sun_dir)
 				sm.set_shader_parameter("sun2_col", Color(1.0, 0.42, 0.18).lerp(Color(0.96, 0.22, 0.10), ngt_k))
 				sm.set_shader_parameter("sun2_strength", twi_peak * 0.95)
@@ -6731,6 +6783,7 @@ func build_cloud_sea(size_val: float, top_c: Color, mid_c: Color, shadow_c: Colo
 		lower.material_override = sm2
 		lower.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mi.add_child(lower)
+	add_painted_clouds(mi)
 	return mi
 
 func _build_sprite_multimesh(node_name: String, tex_path: String, items: Array, params: Dictionary) -> MultiMeshInstance3D:
