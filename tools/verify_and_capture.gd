@@ -9345,8 +9345,8 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	print("SELFTEST_STATUS: ok=%s (104/104, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=32, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, v0234FiresprayLiveriesAtAt20DegSideGunsExegolAllEraHDTheaterCards, v0235FourAAACockpitsDelta7FiresprayUWingArc170, v0236DynamicBlasterBoltIllumination, v0237HangarLaunchFadeToBlack, v0237SmoothHitReaction, v0240AllMapsAndAsteroidsGeonosisAAA, v0241Cloudflare2ServerMPAndILMOrbitalKit, v0242AAAPorvidenceAndCisMissileFrigate, v0243N1SnowspeederCockpitsBuzzDroidsAndCinematicAI, v0244Eta2PitchExteriorBuzzAndIonDisable, v0245SpaceVacuumLightingAndDeathStarTrench, v0247PerWorldStarWars3DFilmLUTs, v0248CloudCarAAAExteriorAndKennerNativeCockpit, v0249EraFactionStarWarsCockpitUIAndXHighCloudCar, v0250BiggerBuzzDroidsDarkEta2AndCockpitShadows, v0251AsymmetricCockpitLaserOrigins, v0252CockpitGlassReflectionsScratchesAndDamage, v0253GhostAAACockpitAndNativeHUD, v0254FourXHighCockpitsPbrAndRealExteriorShells, v0255BWingAndGauntletXHighCockpits, v0256BidirectionalPlanetSpaceTransition, v0257Z95HeadhunterXHighCockpit, v0257DeathStarSeamlessMoonScale, v0258ElevenPointXHighWave, v0259GamepadRemapAndDpadLook, v02511SquadronsL3BoostDriftAnd23Abilities, v02512SquadronsPowerManagement, v02513EndorDs2StraightSuperlaser, v02514MobileRogue3DSeismicVacuumFalconMuzzleAtollonIsdWingmanFormation, v02515SlimLasersAtAtGroundPursuerMissTwinMissileSpinNarkina5SintaGlacierWowPassScarifRamGroundSketchfabFleetPloKoonRazorCrestGeonosisOutro, v02516ScarifSurfaceAndRamAAAFilmSpeedWalkersGreyAtAtCannonsRealMeshJakkuMandaloreDestructibleCity, v02517All87AndGroundMuzzlesAll28OutrosFilmRefLasers2sLegalIntro, v02518ThirdPartyLicensesAndDriftSafeBlasterBallistics, v02519SmoothHyperspaceSFoilsPhysicalHammerheadBridgeFilmRefAtAct, v02520FondorBf2ShipyardHangarSplitNarkina5XWingScarifSurfaceOutro56Overhaul, v0260Battlefront2FrostbiteGraphicsOverhaul, v0262AAAWingRipTerminalFlightIonHalo, v0263ThirteenPointPolishWave, v0270SevenPillarAAADroidHeadlights, v0271FondorMonumental4ISDColorAndSteadyTieAudio, v0272DeepSpaceAudioCalibAndAtActV5, v0273MultiAgentAtActV6And72FotgSounds, v0273TabbedOptionsCustomPlaylistSlimPauseCisHangarXWingGearGeonosisCleanAnd18AgentStarkillerAAA, v0274ActiveOnlyRearGunners, v0276RestoredOrigFleetIlmPbrAnd10AAACockpits, v0277VrAccessibilityAndOptionsVrTab, v0277AAACockpitEffects4Pillars, v0278Order66CatoNeimoidiaSoloJedi, v0280EaduLothalDathomirThreeNewTheaters, v0280TwentyTwoSketchfabAAAModelsAndLicenses, v0280BespinColossalMegacity4600m, v0282LothalColossalMegacityAnd3DFarmlands, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
-# The graphics packages: levels of detail, room fog, round particles, no personal paths in public files
-func _run_graphics_selftest(cfx: Node) -> bool:
+# The graphics packages: levels of detail, room fog, round particles, graphics modes, no personal paths in public files
+func _run_graphics_selftest(st: Node, cfx: Node) -> bool:
 	var ok: bool = true
 	# A split field keeps every instance with its color and data, in small groups that know their biggest instance
 	const LodCells := preload("res://scripts/world/lod_cells.gd")
@@ -9426,6 +9426,37 @@ func _run_graphics_selftest(cfx: Node) -> bool:
 		push_error("SELFTEST: the particle texture is not a round dot")
 		ok = false
 
+	# The three modes of the desktop. MSAA would throw away what the cloud effect paints, so no mode may use it.
+	const Compositor := preload("res://scripts/vfx/bf2_compositor_fx.gd")
+	var saved_mode: String = str(st.get("pc_gfx_quality"))
+	var pane := SubViewport.new()
+	for row: Array in [["ultra", 1.0, "CINEMATIC"], ["high", 0.77, "BALANCED"], ["balanced", 0.59, "PERFORMANCE"]]:
+		for space: bool in [false, true]:
+			pane.msaa_3d = Viewport.MSAA_2X
+			Compositor.apply_viewport_quality(pane, str(row[0]), space)
+			var by_taa: bool = space and str(row[0]) != "balanced"
+			var fsr2: bool = pane.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR2
+			if pane.msaa_3d != Viewport.MSAA_DISABLED or pane.use_taa != by_taa or fsr2 == by_taa or absf(pane.scaling_3d_scale - (1.0 if by_taa else float(row[1]))) > 0.001:
+				push_error("SELFTEST: wrong picture settings in mode %s (space=%s fsr2=%s taa=%s scale=%.2f)" % [row[0], str(space), str(fsr2), str(pane.use_taa), pane.scaling_3d_scale])
+				ok = false
+		st.set("pc_gfx_quality", str(row[0]))
+		if str(st.call("get_pc_gfx_label")) != str(row[2]) or str(st.call("get_pc_gfx_hint")).is_empty():
+			push_error("SELFTEST: mode %s is called %s in the menu" % [row[0], str(st.call("get_pc_gfx_label"))])
+			ok = false
+	pane.free()
+	st.set("pc_gfx_quality", saved_mode)
+	for row: Array in [
+		[RenderingDevice.DEVICE_TYPE_INTEGRATED_GPU, "Intel(R) Iris(R) Xe Graphics", "balanced"],
+		[RenderingDevice.DEVICE_TYPE_DISCRETE_GPU, "NVIDIA GeForce GTX 1650", "high"],
+		[RenderingDevice.DEVICE_TYPE_DISCRETE_GPU, "Radeon RX 570 Series", "high"],
+		[RenderingDevice.DEVICE_TYPE_DISCRETE_GPU, "Intel(R) Arc(TM) A380 Graphics", "high"],
+		[RenderingDevice.DEVICE_TYPE_DISCRETE_GPU, "NVIDIA GeForce RTX 4070 Laptop GPU", "ultra"],
+		[RenderingDevice.DEVICE_TYPE_DISCRETE_GPU, "AMD Radeon RX 6800 XT", "ultra"],
+	]:
+		if str(st.call("suggest_pc_gfx_quality", row[0], row[1])) != str(row[2]):
+			push_error("SELFTEST: the first start picks %s for %s" % [str(st.call("suggest_pc_gfx_quality", row[0], row[1])), row[1]])
+			ok = false
+
 	# No personal folders in the repository
 	var user_dir := RegEx.new()
 	user_dir.compile("[A-Za-z]:[\\\\/]+Users[\\\\/]+\\w")
@@ -9435,13 +9466,20 @@ func _run_graphics_selftest(cfx: Node) -> bool:
 	print("SELFTEST_GRAPHICS: ok=%s" % str(ok))
 	return ok
 
-# The ray-marched weather: every map fills a frame, haze and sky fit together, the graphics card draws it, and
-# "balanced" goes back to the older clouds
+func _switch_gfx_mode(st: Node, quality: String) -> void:
+	st.set("pc_gfx_quality", quality)
+	st.emit_signal("pc_settings_changed")
+	for _i in range(4):
+		await process_frame
+
+# The ray-marched weather: every map fills a frame, haze and sky fit together, the graphics card draws it in every
+# mode, and a card that cannot goes back to the older clouds
 func _run_sky_selftest(st: Node, cfx: Node) -> bool:
 	var ok: bool = true
 	const Recipes := preload("res://scripts/vfx/sky_recipes.gd")
 	const Volumes := preload("res://scripts/vfx/sky_volumes.gd")
 	const Effect := preload("res://scripts/vfx/sky_volumes_fx.gd")
+	const Compositor := preload("res://scripts/vfx/bf2_compositor_fx.gd")
 	for tid: String in Recipes.MAPS:
 		cfx.call("set_sky_volumes", tid)
 		var prof: Dictionary = cfx.call("get_theater_profile", tid)
@@ -9470,7 +9508,7 @@ func _run_sky_selftest(st: Node, cfx: Node) -> bool:
 	st.set("arriving_from_hyperspace", false)
 	st.set("selected_map_id", "narkina_5")
 	st.set("selected_ship_id", "xwing")
-	if Volumes.is_wanted("narkina_5", "ultra", false, false):
+	if Volumes.is_wanted("narkina_5", false, false):
 		var battle: Node3D = (ResourceLoader.load("res://scenes/starfighter_battle.tscn") as PackedScene).instantiate()
 		root.add_child(battle)
 		for _i in range(12):
@@ -9495,22 +9533,29 @@ func _run_sky_selftest(st: Node, cfx: Node) -> bool:
 			if fx == null or bool(fx.get("broken")) or int(fx.get("rendered_frames")) < 30 or mist < 0.05:
 				push_error("SELFTEST: the clouds are not drawn (frames=%s mist=%.2f error=%s)" % [str(fx.get("rendered_frames")) if fx != null else "-", mist, str(fx.get("last_error")) if fx != null else "-"])
 				ok = false
-			st.set("pc_gfx_quality", "balanced")
-			st.emit_signal("pc_settings_changed")
-			for _i in range(4):
-				await process_frame
+			deck.call("set_weather", 0.31, 0.0)
+			for q: String in ["balanced", "high", "ultra"]:
+				await _switch_gfx_mode(st, q)
+				deck = battle.get("_vol_cloud_deck")
+				if deck == null or deck.get_script() != Volumes or dome.visible or root.scaling_3d_mode != Viewport.SCALING_3D_MODE_FSR2 or absf(root.scaling_3d_scale - float(Compositor.RENDER_SCALE[q])) > 0.001:
+					push_error("SELFTEST: mode \"%s\" lost the ray-marched clouds or its picture size (%.2f)" % [q, root.scaling_3d_scale])
+					ok = false
+				elif absf(float(deck.get("_cover_goal")) - 0.31) > 0.001:
+					push_error("SELFTEST: mode \"%s\" started the weather again" % q)
+					ok = false
+			Volumes._failed = true
+			await _switch_gfx_mode(st, "ultra")
 			deck = battle.get("_vol_cloud_deck")
 			if bool(cfx.call("has_sky_volumes", "narkina_5")) or (deck != null and deck.get_script() == Volumes) or not dome.visible:
-				push_error("SELFTEST: \"balanced\" did not go back to the older clouds")
+				push_error("SELFTEST: no way back to the older clouds")
 				ok = false
-			st.set("pc_gfx_quality", "ultra")
-			st.emit_signal("pc_settings_changed")
-			for _i in range(4):
-				await process_frame
+			Volumes._failed = false
+			await _switch_gfx_mode(st, "ultra")
 			deck = battle.get("_vol_cloud_deck")
 			if deck == null or deck.get_script() != Volumes or dome.visible:
-				push_error("SELFTEST: \"ultra\" did not bring the ray-marched clouds back")
+				push_error("SELFTEST: the ray-marched clouds did not come back")
 				ok = false
+			ok = await _run_photo_selftest(battle) and ok
 		battle.free()
 		await process_frame
 		if not str(cfx.get("_sky_volumes_theater")).is_empty():
@@ -9520,6 +9565,58 @@ func _run_sky_selftest(st: Node, cfx: Node) -> bool:
 		print("SELFTEST_SKY: skipped, this renderer keeps the older clouds")
 	st.set("pc_gfx_quality", quality)
 	print("SELFTEST_SKY: ok=%s" % str(ok))
+	return ok
+
+# Photo mode: the battle stands still, a picture lands on the disk, and afterwards everything is as before
+func _run_photo_selftest(battle: Node3D) -> bool:
+	var ok: bool = true
+	var hud: CanvasLayer = battle.get("_hud")
+	var env: Environment = (battle.get("_world_env") as WorldEnvironment).environment
+	var ship_cam: Camera3D = (battle.get("_player") as Node3D).call("get_active_camera")
+	var light: float = env.tonemap_exposure
+	battle.call("open_photo_mode")
+	for _i in range(3):
+		await process_frame
+	var photo: CanvasLayer = battle.get("_photo_mode")
+	if photo == null or not paused or hud.visible or Engine.time_scale > 0.01 or root.get_camera_3d() == ship_cam:
+		push_error("SELFTEST: the photo mode does not open (open=%s paused=%s)" % [str(photo != null), str(paused)])
+		return false
+	photo.call("set_value", &"light", 1.0)
+	photo.call("set_value", &"blur", 40.0)
+	await process_frame
+	if absf(env.tonemap_exposure - light * 2.0) > light * 0.01:
+		push_error("SELFTEST: LIGHT +1 in the photo mode is not twice as bright (%.2f, before %.2f)" % [env.tonemap_exposure, light])
+		ok = false
+	photo.call("take_photo")
+	var waited: int = 0
+	while bool(photo.call("is_busy")) and waited < 900:
+		waited += 1
+		await process_frame
+	var path: String = str(photo.call("get_last_path"))
+	var img: Image = Image.load_from_file(ProjectSettings.globalize_path(path)) if not path.is_empty() else null
+	if img == null or img.get_size() != photo.call("get_photo_size"):
+		push_error("SELFTEST: the photo mode saved no picture (path=%s frames=%d)" % [path, waited])
+		ok = false
+	else:
+		var size: Vector2i = img.get_size()
+		img.resize(4, 4, Image.INTERPOLATE_LANCZOS)
+		var darkest: float = 1.0
+		var brightest: float = 0.0
+		for i in range(16):
+			var l: float = img.get_pixel(i % 4, i / 4).get_luminance()
+			darkest = minf(darkest, l)
+			brightest = maxf(brightest, l)
+		if brightest < 0.05 or brightest - darkest < 0.01:
+			push_error("SELFTEST: the photo is empty (luminance %.3f to %.3f)" % [darkest, brightest])
+			ok = false
+		print("SELFTEST_PHOTO: %dx%d after %d frames, luminance %.2f to %.2f" % [size.x, size.y, waited, darkest, brightest])
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	photo.call("close")
+	for _i in range(3):
+		await process_frame
+	if battle.get("_photo_mode") != null or paused or not hud.visible or not is_equal_approx(Engine.time_scale, 1.0) or root.disable_3d or root.get_camera_3d() != ship_cam or absf(env.tonemap_exposure - light) > 0.001:
+		push_error("SELFTEST: the photo mode leaves something behind (paused=%s hud=%s clock=%.4f no3d=%s light=%.2f)" % [str(paused), str(hud.visible), Engine.time_scale, str(root.disable_3d), env.tonemap_exposure])
+		ok = false
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:
