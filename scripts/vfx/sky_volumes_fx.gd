@@ -17,6 +17,9 @@ const PARAM_FLOATS: int = 160        # 40 rows of four values, see the #define l
 const SHADE_TEXELS: int = 512
 const SHADE_SPAN: float = 12288.0    # metres covered by the shadow map
 const FRAME_WRAP: int = 1152         # divisible by 4, 9 and 16
+const DOME_TEXELS: int = 256
+const DOME_MIPS: int = 9
+const NO_SEA: float = -1.0e5         # below this height there is none
 
 const GLSL_HEAD: String = """#version 450
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
@@ -92,12 +95,16 @@ layout(set = 0, binding = 0, std140) uniform Frame {
 #define SHADE_M P[23].z
 #define SHADE_ROW P[23].w
 #define SHADE_COL P[24].xyz
+#define SEA_Y P[25].w         // height of the calm sea, far below everything on maps without one
+#define SEA_TOP P[28].y       // up to here the water takes the shadows of the clouds into its own light
+#define DOME_STEP P[26].w     // 4: every sixteenth texel of the mirrored sky, 1: all of them
 #define FRONT_DIR P[27].xy
 #define FRONT_OFF P[27].z
 #define FRONT_INV P[27].w
 #define FRONT_K P[28].x
 #define LEAN_DIR P[28].zw
 #define SHADE_TEXELS 512
+#define DOME_TEXELS 256
 #define FAR_M 60000.0      // stands for the sky
 #define SHAFT_M 9000.0     // light shafts end here
 #define CLOSE_M 160.0      // ships and cockpits nearer than this: the ray goes on behind them
@@ -776,7 +783,8 @@ void resolve_pixel(ivec2 px, vec4 scene, out vec4 o_history, out vec4 o_scene, o
 		beam *= mix(1.0, clamp(z / min(reach, SHAFT_M), 0.0, 1.0), passed);
 		if (SHADE_COL.r < 0.999) {
 			// clouds throw shadows on land, sea and ships; haze in between hides them far away
-			float s = shade_at(CAM_XF[3].xyz + rd * z);
+			vec3 at = CAM_XF[3].xyz + rd * z;
+			float s = at.y > SEA_TOP ? shade_at(at) : 1.0;
 			scene.rgb *= mix(vec3(1.0), mix(SHADE_COL, vec3(1.0), s), exp(-z / HAZE_M));
 		}
 	}
@@ -853,6 +861,88 @@ void main() {
 	float c = L_EXT > 0.0 ? cloud_density(p, true, 0.0, h, body, gap) : 0.0;
 	float d = DUST_EXT > 0.0 ? dust_density(p, h) : 0.0;
 	result[i] = vec4(c, d, 0.0, 0.0);
+}
+"""
+
+# What the sea mirrors: the clouds in all directions above the horizon, seen from the water below the camera. The square
+# holds the half sphere like an unfolded octahedron, its edge is the horizon. Alpha is the share of the sky behind.
+const GLSL_DOME: String = """
+layout(set = 0, binding = 4) uniform sampler2D shade_tex;
+layout(set = 0, binding = 6, rgba16f) uniform restrict image2D dome_img;
+#define depth_tex weather_tex // only march_pixel() reads it, which does not run here
+"""
+
+const GLSL_DOME_MAIN: String = """
+void main() {
+	int wide = int(DOME_STEP);
+	int turn = int(FRAME_NO) & 15;
+	int k = ((turn & 3) << 2) | (turn >> 2);
+	ivec2 id = ivec2(gl_GlobalInvocationID.xy) * wide + (wide > 1 ? ivec2((k & 3) ^ ((k >> 2) & 1), k >> 2) : ivec2(0));
+	if (any(greaterThanEqual(id, ivec2(DOME_TEXELS)))) {
+		return;
+	}
+	vec2 q = (vec2(id) + 0.5) / float(DOME_TEXELS) * 2.0 - 1.0;
+	vec2 v = vec2(q.x + q.y, q.x - q.y) * 0.5;
+	vec3 rd = normalize(vec3(v.x, max(1.0 - abs(v.x) - abs(v.y), 0.004), v.y));
+	vec3 ro = vec3(CAM_XF[3].x, SEA_Y + 2.0, CAM_XF[3].z);
+	float j = ign(vec2(id));
+	float j2 = ign(vec2(id) + 37.0);
+	float wsum = 0.0;
+	float dsum = 0.0;
+	float front = FAR_M;
+	vec4 c = vec4(0.0, 0.0, 0.0, 1.0);
+	if (RAIN > 0.0) {
+		c = march_rain(ro, rd, 1e6, j, wsum, dsum, front);
+	}
+	if (L_EXT > 0.0 && c.a > 0.02) {
+		vec4 m = march_cloud(ro, rd, 1e6, j, j2, wsum, dsum, front, c.a);
+		c = vec4(c.rgb + m.rgb * c.a, c.a * m.a);
+	}
+	if (c.a > 0.02) {
+		vec4 m = high_sheet(ro, rd);
+		c = vec4(c.rgb + m.rgb * c.a, c.a * m.a);
+	}
+	// far clouds fade into the air in front of them, as in the picture itself
+	float air = wsum > 0.0 ? 1.0 - exp(-dsum / wsum / HAZE_M) : 0.0;
+	c = vec4(min(c.rgb, vec3(60.0)) * (1.0 - air), mix(c.a, 1.0, air));
+	imageStore(dome_img, id, wide > 1 ? mix(imageLoad(dome_img, id), c, 0.6) : c);
+}
+"""
+
+# Averages of 2 x 2 texels, four levels in one go: a rough sea mirrors a blurred sky
+const GLSL_DOME_MIPS: String = """#version 450
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(set = 0, binding = 0, rgba16f) uniform restrict readonly image2D from_img;
+layout(set = 0, binding = 1, rgba16f) uniform restrict writeonly image2D to_a;
+layout(set = 0, binding = 2, rgba16f) uniform restrict writeonly image2D to_b;
+layout(set = 0, binding = 3, rgba16f) uniform restrict writeonly image2D to_c;
+layout(set = 0, binding = 4, rgba16f) uniform restrict writeonly image2D to_d;
+
+shared vec4 part[256];
+
+void main() {
+	ivec2 id = ivec2(gl_GlobalInvocationID.xy);
+	uint x = gl_LocalInvocationID.x;
+	uint y = gl_LocalInvocationID.y;
+	part[y * 16u + x] = imageLoad(from_img, id);
+	for (int n = 1; n <= 4; n++) {
+		barrier();
+		uint wide = 1u << uint(n);
+		uint h = wide >> 1u;
+		if (x % wide == 0u && y % wide == 0u) {
+			vec4 v = 0.25 * (part[y * 16u + x] + part[y * 16u + x + h] + part[(y + h) * 16u + x] + part[(y + h) * 16u + x + h]);
+			part[y * 16u + x] = v;
+			if (n == 1) {
+				imageStore(to_a, id >> 1, v);
+			} else if (n == 2) {
+				imageStore(to_b, id >> 2, v);
+			} else if (n == 3) {
+				imageStore(to_c, id >> 3, v);
+			} else {
+				imageStore(to_d, id >> 4, v);
+			}
+		}
+	}
 }
 """
 
@@ -996,6 +1086,8 @@ void main() {
 # glslang: RESOLVE = GLSL_HEAD + GLSL_COMMON + GLSL_RESOLVE_BIND + GLSL_SHADE_READ + GLSL_RESOLVE + GLSL_RESOLVE_MAIN
 # glslang: VELOCITY = GLSL_HEAD + GLSL_COMMON + GLSL_VELOCITY
 # glslang: PROBE = GLSL_HEAD + GLSL_COMMON + GLSL_CLOUD_BIND + GLSL_CLOUDS + GLSL_PROBE
+# glslang: DOME = GLSL_HEAD + GLSL_COMMON + GLSL_CLOUD_BIND + GLSL_CLOUDS + GLSL_DOME + GLSL_SHADE_READ + GLSL_MARCH + GLSL_DOME_MAIN
+# glslang: DOME_MIPS = GLSL_DOME_MIPS
 # glslang: BAKE3D = GLSL_BAKE3D_HEAD + GLSL_NOISE + GLSL_BAKE3D_MAIN
 # glslang: BAKE2D = GLSL_BAKE2D_HEAD + GLSL_NOISE + GLSL_BAKE2D_MAIN
 
@@ -1013,6 +1105,11 @@ class Gpu extends RefCounted:
 	var detail := RID()
 	var frame_ubo := RID()
 	var probe_buf := RID()
+	var dome := RID()
+	var dome_mips: Array[RID] = []
+	var dome_view: Texture2DRD = null       # the same pictures for the material of the sea
+	var sea_shade := RID()
+	var sea_shade_view: Texture2DRD = null
 
 	func keep(rid: RID) -> RID:
 		if rid.is_valid():
@@ -1046,6 +1143,7 @@ static var _shared: WeakRef = null
 var ratio: int = 2                   # 2: every fourth pixel each frame, 3: every ninth
 var fresh: float = 0.28              # weight of a new value against the frames before
 var prepare: bool = false            # this map will need clouds: make everything in the first frame
+var prepare_sea: bool = false        # and there is a sea that mirrors them
 var broken: bool = false             # something could not be created: the caller goes back to the older clouds
 var last_error: String = ""
 var rendered_frames: int = 0
@@ -1056,6 +1154,9 @@ var _clouds_on: bool = false
 var _probe: PackedFloat32Array = PackedFloat32Array()
 var _gpu: Gpu = null
 var _views: Dictionary = {}
+var _sea_view: Array = []
+var _sea_drawn_at: int = -100
+var _sea_failed: bool = false
 
 
 func _init() -> void:
@@ -1085,6 +1186,15 @@ func read_probe() -> Vector4:
 	return Vector4(f[0], f[1], f[4], f[5])
 
 
+# What the material of the sea takes over from the clouds: the picture of them that the water mirrors, the map of their
+# shadows and [middle x, middle z, height of their lower side, mean share of the sunlight]. One frame old.
+func get_sea_view() -> Array:
+	_lock.lock()
+	var v: Array = _sea_view
+	_lock.unlock()
+	return v
+
+
 func _on_probe(data: PackedByteArray) -> void:
 	_lock.lock()
 	_probe = data.to_float32_array()
@@ -1109,6 +1219,10 @@ static func _source(key: StringName) -> String:
 			return GLSL_HEAD + GLSL_COMMON + GLSL_VELOCITY
 		&"probe":
 			return GLSL_HEAD + GLSL_COMMON + GLSL_CLOUD_BIND + GLSL_CLOUDS + GLSL_PROBE
+		&"dome":
+			return GLSL_HEAD + GLSL_COMMON + GLSL_CLOUD_BIND + GLSL_CLOUDS + GLSL_DOME + GLSL_SHADE_READ + GLSL_MARCH + GLSL_DOME_MAIN
+		&"dome_mips":
+			return GLSL_DOME_MIPS
 		&"bake3d":
 			return GLSL_BAKE3D_HEAD + GLSL_NOISE + GLSL_BAKE3D_MAIN
 		&"bake2d":
@@ -1116,30 +1230,45 @@ static func _source(key: StringName) -> String:
 	return ""
 
 
-func _pipeline(gpu: Gpu, key: StringName) -> RID:
-	if gpu.pipelines.has(key):
-		return gpu.pipelines[key] as RID
+# Makes a compute pipeline; the shader is translated once a session. Returns what went wrong, "" when all is well.
+static func make_pipeline(gpu: Gpu, key: StringName, source: String) -> String:
 	var code: RDShaderSPIRV = _spirv.get(key, null) as RDShaderSPIRV
 	if code == null:
 		var src := RDShaderSource.new()
 		src.language = RenderingDevice.SHADER_LANGUAGE_GLSL
-		src.source_compute = _source(key)
+		src.source_compute = source
 		code = gpu.rd.shader_compile_spirv_from_source(src)
 		if code == null or not code.compile_error_compute.is_empty():
-			_fail("%s does not compile: %s" % [key, code.compile_error_compute if code != null else ""])
-			return RID()
+			return "%s does not compile: %s" % [key, code.compile_error_compute if code != null else ""]
 		_spirv[key] = code
-	var shader: RID = gpu.keep(gpu.rd.shader_create_from_spirv(code, "SkyVolumes_" + str(key)))
+	var shader: RID = gpu.keep(gpu.rd.shader_create_from_spirv(code, "Omega_" + str(key)))
 	if not shader.is_valid():
-		_fail("no shader for %s" % key)
-		return RID()
+		return "no shader for %s" % key
 	var pipe: RID = gpu.keep(gpu.rd.compute_pipeline_create(shader))
 	if not pipe.is_valid():
-		_fail("no pipeline for %s" % key)
-		return RID()
+		return "no pipeline for %s" % key
 	gpu.shaders[key] = shader
 	gpu.pipelines[key] = pipe
-	return pipe
+	return ""
+
+
+func _pipeline(gpu: Gpu, key: StringName) -> RID:
+	if not gpu.pipelines.has(key):
+		var wrong: String = make_pipeline(gpu, key, _source(key))
+		if not wrong.is_empty():
+			_fail(wrong)
+			return RID()
+	return gpu.pipelines[key] as RID
+
+
+# One step of the work. Each has a list of its own, so that the device puts the barriers between them.
+static func run(gpu: Gpu, key: StringName, uniforms: Array[RDUniform], x: int, y: int, z: int = 1) -> void:
+	var rd: RenderingDevice = gpu.rd
+	var cl: int = rd.compute_list_begin()
+	rd.compute_list_bind_compute_pipeline(cl, gpu.pipelines[key])
+	rd.compute_list_bind_uniform_set(cl, UniformSetCacheRD.get_cache(gpu.shaders[key], 0, uniforms), 0)
+	rd.compute_list_dispatch(cl, x, y, z)
+	rd.compute_list_end()
 
 
 static func _make_sampler(rd: RenderingDevice, linear: bool, repeat: bool) -> RID:
@@ -1256,6 +1385,47 @@ func _prepare_clouds(gpu: Gpu) -> bool:
 	return true
 
 
+# The pictures for the sea. Without them the water mirrors the painted sky, so a failure here stops nothing else.
+func _prepare_sea(gpu: Gpu) -> bool:
+	if gpu.dome.is_valid():
+		return true
+	if _sea_failed:
+		return false
+	_sea_failed = true
+	for key: StringName in [&"dome", &"dome_mips"]:
+		var wrong: String = make_pipeline(gpu, key, _source(key))
+		if not wrong.is_empty():
+			push_error("SkyVolumes: " + wrong)
+			return false
+	var rd: RenderingDevice = gpu.rd
+	var f := RDTextureFormat.new()
+	f.format = RenderingDevice.DATA_FORMAT_R16G16B16A16_SFLOAT
+	f.width = DOME_TEXELS
+	f.height = DOME_TEXELS
+	f.mipmaps = DOME_MIPS
+	f.usage_bits = RenderingDevice.TEXTURE_USAGE_SAMPLING_BIT | RenderingDevice.TEXTURE_USAGE_STORAGE_BIT
+	var dome: RID = gpu.keep(rd.texture_create(f, RDTextureView.new()))
+	f = RDTextureFormat.new()
+	f.format = RenderingDevice.DATA_FORMAT_R16_SFLOAT
+	f.width = SHADE_TEXELS
+	f.height = SHADE_TEXELS
+	f.usage_bits = RenderingDevice.TEXTURE_USAGE_SAMPLING_BIT | RenderingDevice.TEXTURE_USAGE_CAN_COPY_TO_BIT
+	var shade: RID = gpu.keep(rd.texture_create(f, RDTextureView.new()))
+	if not dome.is_valid() or not shade.is_valid():
+		push_error("SkyVolumes: no pictures for the sea")
+		return false
+	for n in range(DOME_MIPS):
+		gpu.dome_mips.append(gpu.keep(rd.texture_create_shared_from_slice(RDTextureView.new(), dome, 0, n)))
+	gpu.dome_view = Texture2DRD.new()
+	gpu.dome_view.texture_rd_rid = dome
+	gpu.sea_shade_view = Texture2DRD.new()
+	gpu.sea_shade_view.texture_rd_rid = shade
+	gpu.dome = dome
+	gpu.sea_shade = shade
+	_sea_failed = false
+	return true
+
+
 func _view_state(buffers: RenderSceneBuffersRD) -> ViewState:
 	var id: int = buffers.get_instance_id()
 	if not _views.has(id):
@@ -1281,7 +1451,8 @@ func _prepare_textures(buffers: RenderSceneBuffersRD, size: Vector2i, low: Vecto
 	buffers.create_texture(CTX, T_DIST, rgba, use, one, low, 1, 1, true, false)
 	for n in T_HISTORY:
 		buffers.create_texture(CTX, n, rgba, use, one, size, 1, 1, true, false)
-	buffers.create_texture(CTX, T_SHADE, RenderingDevice.DATA_FORMAT_R16_SFLOAT, use, one, Vector2i(SHADE_TEXELS, SHADE_TEXELS), 1, 1, true, false)
+	var give: int = use | RenderingDevice.TEXTURE_USAGE_CAN_COPY_FROM_BIT
+	buffers.create_texture(CTX, T_SHADE, RenderingDevice.DATA_FORMAT_R16_SFLOAT, give, one, Vector2i(SHADE_TEXELS, SHADE_TEXELS), 1, 1, true, false)
 	buffers.create_texture(CTX, T_NONE, RenderingDevice.DATA_FORMAT_R16G16_SFLOAT, use, one, Vector2i(8, 8), 1, 1, true, false)
 	return true
 
@@ -1291,12 +1462,6 @@ static func _phase(n: int, r: int) -> Vector2i:
 		return [Vector2i(0, 0), Vector2i(1, 1), Vector2i(1, 0), Vector2i(0, 1)][n & 3]
 	var k: int = (n * (4 if r == 3 else 7)) % (r * r)
 	return Vector2i(k % r, floori(float(k) / float(r)))
-
-
-func _run(rd: RenderingDevice, cl: int, gpu: Gpu, key: StringName, uniforms: Array[RDUniform], x: int, y: int) -> void:
-	rd.compute_list_bind_compute_pipeline(cl, gpu.pipelines[key])
-	rd.compute_list_bind_uniform_set(cl, UniformSetCacheRD.get_cache(gpu.shaders[key], 0, uniforms), 0)
-	rd.compute_list_dispatch(cl, x, y, 1)
 
 
 func _render_callback(p_type: int, p_data: RenderData) -> void:
@@ -1321,12 +1486,15 @@ func _render_callback(p_type: int, p_data: RenderData) -> void:
 	if buffers.has_texture(&"render_buffers", &"velocity"):
 		velocity = buffers.get_velocity_layer(0)
 	var motion: bool = velocity.is_valid() and buffers.get_use_taa()
-	if not (clouds or motion or prepare):
+	if not (clouds or motion or prepare or prepare_sea):
 		return
 	var gpu: Gpu = _get_gpu(rd)
 	if gpu == null or (prepare and not _prepare_clouds(gpu)):
 		return
 	prepare = false
+	if prepare_sea:
+		_prepare_sea(gpu)
+		prepare_sea = false
 
 	var st: ViewState = _view_state(buffers)
 	var cam: Transform3D = scene.get_cam_transform()
@@ -1350,13 +1518,11 @@ func _render_callback(p_type: int, p_data: RenderData) -> void:
 		p[89] = jitter.y
 		if _pipeline(gpu, &"velocity").is_valid():
 			_write_frame(rd, gpu, proj, cam, st.view_proj, p)
-			var cl: int = rd.compute_list_begin()
-			_run(rd, cl, gpu, &"velocity", [
+			run(gpu, &"velocity", [
 				_buffer(0, RenderingDevice.UNIFORM_TYPE_UNIFORM_BUFFER, gpu.frame_ubo),
 				_sampled(5, gpu.nearest, buffers.get_depth_layer(0)),
 				_image(8, velocity),
 			], (size.x + 7) >> 3, (size.y + 7) >> 3)
-			rd.compute_list_end()
 
 	st.valid = ok
 	st.clouds = clouds and ok
@@ -1422,6 +1588,10 @@ func _draw_clouds(rd: RenderingDevice, gpu: Gpu, buffers: RenderSceneBuffersRD, 
 	p[93] = roundf((cam.origin.z + p[6] * lift) / cell) * cell
 	p[94] = SHADE_SPAN
 	p[95] = float(st.frame & 3) if history else -1.0
+	# with two pictures side by side the first one draws the mirrored sky for both
+	var now: int = Engine.get_frames_drawn()
+	var sea: bool = p[103] > NO_SEA and _sea_drawn_at != now and _prepare_sea(gpu)
+	p[107] = 4.0 if history and now - _sea_drawn_at < 4 else 1.0
 	st.wind = wind
 	_write_frame(rd, gpu, proj, cam, st.view_proj if history else view_proj, p)
 
@@ -1445,12 +1615,9 @@ func _draw_clouds(rd: RenderingDevice, gpu: Gpu, buffers: RenderSceneBuffersRD, 
 	with_air.append(_sampled(5, gpu.nearest, depth))
 	with_air.append(_image(6, cur))
 	with_air.append(_image(7, dist))
-	var cl: int = rd.compute_list_begin()
-	_run(rd, cl, gpu, &"shade", with_shade, SHADE_TEXELS >> 3, (SHADE_TEXELS >> 5) if history else (SHADE_TEXELS >> 3))
-	rd.compute_list_add_barrier(cl)
-	_run(rd, cl, gpu, &"march", with_air, (low.x + 7) >> 3, (low.y + 7) >> 3)
-	rd.compute_list_add_barrier(cl)
-	_run(rd, cl, gpu, &"resolve", [
+	run(gpu, &"shade", with_shade, SHADE_TEXELS >> 3, (SHADE_TEXELS >> 5) if history else (SHADE_TEXELS >> 3))
+	run(gpu, &"march", with_air, (low.x + 7) >> 3, (low.y + 7) >> 3)
+	run(gpu, &"resolve", [
 		frame,
 		_sampled(1, gpu.smooth_clamp, cur),
 		_sampled(2, gpu.nearest, dist),
@@ -1465,8 +1632,22 @@ func _draw_clouds(rd: RenderingDevice, gpu: Gpu, buffers: RenderSceneBuffersRD, 
 	if ask:
 		var with_probe: Array[RDUniform] = noise.duplicate()
 		with_probe.append(_buffer(4, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER, gpu.probe_buf))
-		_run(rd, cl, gpu, &"probe", with_probe, 1, 1)
-	rd.compute_list_end()
-	if ask:
+		run(gpu, &"probe", with_probe, 1, 1)
 		rd.buffer_get_data_async(gpu.probe_buf, _on_probe)
+	if sea:
+		var with_dome: Array[RDUniform] = noise.duplicate()
+		with_dome.append(_sampled(4, gpu.smooth_repeat, shade))
+		with_dome.append(_image(6, gpu.dome_mips[0]))
+		var groups: int = DOME_TEXELS >> (5 if p[107] > 1.0 else 3)
+		run(gpu, &"dome", with_dome, groups, groups)
+		for n: int in [0, 4]:
+			var halves: Array[RDUniform] = []
+			for i in range(5):
+				halves.append(_image(i, gpu.dome_mips[n + i]))
+			run(gpu, &"dome_mips", halves, 16 >> n, 16 >> n)
+		rd.texture_copy(buffers.get_texture(CTX, T_SHADE), gpu.sea_shade, Vector3.ZERO, Vector3.ZERO, Vector3(SHADE_TEXELS, SHADE_TEXELS, 1), 0, 0, 0, 0)
+		_sea_drawn_at = now
+		_lock.lock()
+		_sea_view = [gpu.dome_view, gpu.sea_shade_view, Vector4(p[92], p[93], p[20], p[11])]
+		_lock.unlock()
 	return true

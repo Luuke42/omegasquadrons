@@ -12,6 +12,7 @@ const _Compositor := preload("res://scripts/vfx/bf2_compositor_fx.gd")
 const CLOSING_FROM: float = 640.0    # on the way to space the layer closes between these heights of the camera
 const CLOSING_TO: float = 1000.0
 const HEAVY_RAIN: float = 0.0007     # rain veils of set_weather(..., 1.0), share of the light per metre
+const NOWHERE: float = -1.0e6        # height of the sea on maps without one
 const STEPS: Dictionary = {"ultra": 72.0, "high": 56.0, "balanced": 44.0}   # samples along the longest rays
 
 static var _failed: bool = false     # the effect does not run on this graphics card
@@ -40,6 +41,8 @@ var _flash: float = 0.0
 var _flash_pos: Vector3 = Vector3(-200.0, 700.0, -1800.0)
 var _flash_col: Color = Color(0.62, 0.80, 1.0)
 var _mist: float = 0.0
+var _sea_y: float = NOWHERE
+var _sea_top: float = NOWHERE
 
 
 # Can be asked before there is a compositor. BF2CompositorFX takes it away on phones, without Vulkan and in tests
@@ -106,6 +109,26 @@ func set_weather(cover: float, rain: float) -> void:
 # x: cover, y: rain, both 0 to 1 as in set_weather
 func get_weather() -> Vector2:
 	return Vector2(clampf(_cover, 0.0, 1.0), clampf(_rain / HEAVY_RAIN, 0.0, 1.0))
+
+
+# The calm height of a sea that mirrors these clouds, and the height of its highest crests
+func set_sea(level: float, top: float) -> void:
+	_sea_y = level
+	_sea_top = top
+	if _fx != null:
+		_fx.set("prepare_sea", true)
+
+
+# What the sea needs to know of this sky, one frame old: the clouds as seen from the water and their shadow (pictures),
+# "at" and "span" (place and width of the shadow, see get_sea_view() in sky_volumes_fx.gd), the direction to the sun and
+# its light. Empty: nothing yet.
+func get_sea_view() -> Dictionary:
+	if _fx == null or _failed:
+		return {}
+	var v: Array = _fx.call("get_sea_view") as Array
+	if v.size() != 3:
+		return {}
+	return {"clouds": v[0], "shade": v[1], "at": v[2], "span": _FX.SHADE_SPAN, "sun": _to_sun(), "light": _sun_light}
 
 
 # Lightning or an explosion that lights the clouds from inside. It fades by itself.
@@ -207,12 +230,16 @@ func _daylight() -> float:
 	return lerpf(1.0, 0.03, clampf(float(t), 0.0, 1.0)) if t != null else 1.0
 
 
-# The 40 rows of GLSL_HEAD in sky_volumes_fx.gd; rows 8 and 20 to 23 are filled in there
+func _to_sun() -> Vector3:
+	return Vector3(_sun_dir.x, maxf(_sun_dir.y, 0.05), _sun_dir.z).normalized()
+
+
+# The 40 rows of GLSL_HEAD in sky_volumes_fx.gd; rows 8, 20 to 23 and the end of row 26 are filled in there
 func _pack(cam: Vector3, ship: Vector3, air: float) -> PackedFloat32Array:
 	if _key_sun != null and is_instance_valid(_key_sun):
 		_sun_dir = _key_sun.global_transform.basis.z.normalized()
 		_sun_light = _vec(_key_sun.light_color.srgb_to_linear()) * _key_sun.light_energy
-	var to_sun := Vector3(_sun_dir.x, maxf(_sun_dir.y, 0.05), _sun_dir.z).normalized()
+	var to_sun: Vector3 = _to_sun()
 	var sun: Vector3 = _sun_light * float(_r["sun"])
 	var sky: Vector3 = _sky_light * _daylight()
 
@@ -265,10 +292,10 @@ func _pack(cam: Vector3, ship: Vector3, air: float) -> PackedFloat32Array:
 		0.0, 0.0, 0.0, 0.0,
 		0.0, 0.0, 0.0, 0.0,
 		shade.x, shade.y, shade.z, tint.b,
-		ship.x, ship.y, ship.z, 0.0,
+		ship.x, ship.y, ship.z, _sea_y,
 		cam.x, cam.y, cam.z, 0.0,
 		side.x, side.y, float(front[1]), 1.0 / maxf(float(front[2]), 1.0),
-		float(front[3]) * (1.0 - close), 0.0, lean.x, lean.y,
+		float(front[3]) * (1.0 - close), _sea_top, lean.x, lean.y,
 		0.0, 0.0, 0.0, 0.0,
 		0.0, 0.0, 0.0, 0.0,
 		0.0, 0.0, 0.0, 0.0,
