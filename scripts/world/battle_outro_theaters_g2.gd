@@ -1,7 +1,7 @@
 extends RefCounted
 
-# Group 2 Battle Outro Theater Registry (7 Theaters = 14 Outros):
-# coruscant, mustafar, narkina_5, atollon, scarif, tatooine, death_star
+# Group 2 Battle Outro Theater Registry (8 Theaters = 16 Outros):
+# coruscant, cato_neimoidia, mustafar, narkina_5, atollon, scarif, tatooine, death_star
 # Strictly 7-bit ASCII. Zero autoload globals. Zero FileAccess.file_exists calls.
 
 
@@ -13,6 +13,59 @@ static func get_theater_entry(tid: String, themes: Dictionary) -> Dictionary:
 	var THEME_SITH: Dictionary = themes["sith"]
 
 	match tid:
+		"cato_neimoidia":
+			return {
+				"is_surface": true,
+				"stage_pos": Vector3(0.0, 260.0, -1450.0),
+				"alt_above_ground": 260.0,
+				"stage_yaw_deg": 0.0,
+				"kicker_map": "ORDER 66: CATO NEIMOIDIA",
+				"ally_faction": "JEDI ORDER",
+				"enemy_faction": "CLONE GARRISON",
+				"ally_cap": "res://assets/env/cato_hyperspace_ring_aaa.glb",
+				"ally_cap_ext": 78.0,
+				"enemy_cap": "res://assets/fotg/venator.glb",
+				"enemy_cap_ext": 620.0,
+				"ally_ships": ["delta7_plokoon", "delta7b", "eta2_anakin", "eta2_yoda"],
+				"enemy_ships": ["arc170", "vwing", "v19", "laat"],
+				"ally_laser": Color(0.28, 0.88, 1.0),
+				"enemy_laser": Color(0.26, 1.0, 0.38),
+				"fog_tint": Color(0.76, 0.84, 0.88),
+				"ally": {
+					"archetype": "evacuation_escape",
+					"sub": "JEDI SURVIVES ORDER 66 - HYPERSPACE RING ENGAGED OVER THE BRIDGE CITIES",
+					"theme": THEME_REPUBLIC,
+					"escape_glb": "res://assets/env/cato_hyperspace_ring_aaa.glb",
+					"escape_ext": 78.0,
+					"escape_ship_id": "delta7_plokoon",
+					"pursuer_glb": "res://assets/fotg/venator.glb",
+					"pursuer_ext": 560.0,
+					"squad_scale": 1.85,
+					"cam1_off": Vector3(38.0, 28.0, 52.0),
+					"cam2_off": Vector3(72.0, 44.0, 96.0),
+					"cam3_off": Vector3(32.0, 36.0, 24.0),
+					"world_look_act1": Vector3(0.0, 120.0, -2450.0),
+					"world_look_act1_w": 0.28,
+					"fire_col": Color(0.28, 0.86, 1.0),
+				},
+				"enemy": {
+					"archetype": "orbital_glassing",
+					"sub": "ORDER 66 EXECUTED - REPUBLIC FLEET SEALS THE NEIMOIDIAN BRIDGE CITIES",
+					"theme": THEME_IMPERIAL,
+					"alt_above_ground": 240.0,
+					"victor_glb": "res://assets/fotg/venator.glb",
+					"victor_ext": 580.0,
+					"squad_scale": 1.85,
+					"cam1_off": Vector3(92.0, 155.0, 180.0),
+					"look1_off": Vector3(0.0, -70.0, 0.0),
+					"cam2_off": Vector3(-28.0, 24.0, 88.0),
+					"cam3_off": Vector3(24.0, 26.0, -26.0),
+					"look3_off": Vector3(0.0, -14.0, 0.0),
+					"beam_col": Color(0.24, 1.0, 0.38),
+					"fire_col": Color(1.0, 0.44, 0.12),
+				},
+			}
+
 		"coruscant":
 			return {
 				"is_surface": false,

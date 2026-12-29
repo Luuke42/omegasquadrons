@@ -20,6 +20,7 @@ const SUPPORTED_THEATERS := {
 	"scarif": true,
 	"kamino": true,
 	"narkina_5": true,
+	"cato_neimoidia": true,
 	"geonosis": true,
 	"hoth": true,
 	"mandalore": true,
@@ -1134,6 +1135,29 @@ func _build_theater_config(tid: String, prof: Dictionary) -> Dictionary:
 			cfg["bounce_col"] = Color(0.08, 0.18, 0.28)
 			cfg["godray_col"] = Color(0.56, 0.76, 0.92)
 			cfg["lightning_col"] = Color(0.62, 0.86, 1.0)
+		"cato_neimoidia":
+			cfg["deck_y_min"] = 430.0
+			cfg["deck_y_max"] = 760.0
+			cfg["coverage"] = 0.54
+			cfg["density_mult"] = 0.024
+			cfg["cloud_scale"] = 0.0022
+			cfg["billow_strength"] = 0.94
+			cfg["detail_erode"] = 0.46
+			cfg["aerial_strength"] = 0.50
+			cfg["sun_gain"] = 1.24
+			cfg["mie_strength"] = 0.92
+			cfg["bounce_strength"] = 0.26
+			cfg["godray_strength"] = 0.96
+			cfg["godray_floor_y"] = -220.0
+			cfg["seed_phase"] = 66.3
+			cfg["wind_vel"] = Vector2(16.0, 7.0)
+			cfg["cloud_lit_col"] = Color(1.00, 0.98, 0.94)
+			cfg["cloud_mid_col"] = Color(0.76, 0.83, 0.84)
+			cfg["cloud_shd_col"] = Color(0.36, 0.46, 0.50)
+			cfg["sun_col"] = Color(1.0, 0.95, 0.84)
+			cfg["horizon_col"] = Color(0.84, 0.89, 0.88)
+			cfg["bounce_col"] = Color(0.28, 0.44, 0.38)
+			cfg["godray_col"] = Color(1.00, 0.97, 0.88)
 		"narkina_5":
 			cfg["deck_y_min"] = 380.0
 			cfg["deck_y_max"] = 680.0

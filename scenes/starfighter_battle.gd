@@ -258,6 +258,20 @@ const SCARIF_WADING_SEGS: Array = [
 const SCARIF_WALKER_SCR := preload("res://scripts/world/scarif_walker.gd")
 const TX130_TANK_SCR := preload("res://scripts/world/tx130_tank.gd")
 const TURBO_TANK_SCR := preload("res://scripts/world/turbo_tank_juggernaut.gd")
+
+# Order 66: Cato Neimoidia (1 vs ALL Solo Jedi Escape) state
+var _cato_order66_t: float = 0.0
+var _cato_order66_triggered: bool = false
+var _cato_ring_node: Node3D = null
+var _cato_ring_beacon: OmniLight3D = null
+var _cato_ring_halo_mat: StandardMaterial3D = null
+var _cato_ring_pos: Vector3 = Vector3(0.0, 310.0, -2450.0)
+var _cato_ring_ready: bool = false
+var _cato_kills_since_start: int = 0
+var _cato_wingmen: Array[AiSquadronShip] = []
+const CATO_ORDER66_BETRAYAL_T: float = 2.4
+const CATO_RING_CHARGE_TIME: float = 35.0
+const CATO_RING_CHARGE_KILLS: int = 4
 const SCARIF_GROUND_BATTLE_SCR := preload("res://scripts/world/scarif_ground_battle.gd")
 var _scarif_ground_battle: Node3D = null
 const REALWORLD_TERRAIN_SCR := preload("res://scripts/world/realworld_terrain.gd")
@@ -829,6 +843,10 @@ func _ready() -> void:
 		_player.spawn_pos = Vector3(0.0, -74.0, 740.0)
 		_player.position = _player.spawn_pos
 		_player.rotation_degrees = Vector3(-4.0, 0.0, 0.0)
+	elif tid_m == "cato_neimoidia":
+		_player.spawn_pos = Vector3(0.0, 155.0, 1180.0)
+		_player.position = _player.spawn_pos
+		_player.rotation_degrees = Vector3(-4.0, 0.0, 0.0)
 	elif tid_m == "sinta_glacier":
 		_player.spawn_pos = Vector3(0.0, 56.0, 5400.0)
 		_player.position = _player.spawn_pos
@@ -840,7 +858,7 @@ func _ready() -> void:
 	_player.setup(SquadronState.selected_ship_id, SquadronState.selected_faction, _vfx)
 	var is_orb_t: bool = bool(_theater.get("orbital", false))
 	var is_wat_t: bool = (tid_m == "kamino" or tid_m == "scarif" or tid_m == "mon_cala" or tid_m == "narkina_5")
-	var flr_y_t: float = -175.0 if (tid_m == "kamino" or tid_m == "mon_cala") else (-148.0 if tid_m == "narkina_5" else (-171.0 if tid_m == "scarif" else (-14.0 if tid_m == "death_star" else (-205.0 if tid_m == "geonosis" else (-155.0 if tid_m == "tatooine" else (-132.0 if tid_m == "mandalore" else -135.0))))))
+	var flr_y_t: float = -175.0 if (tid_m == "kamino" or tid_m == "mon_cala") else (-148.0 if tid_m == "narkina_5" else (-445.0 if tid_m == "cato_neimoidia" else (-171.0 if tid_m == "scarif" else (-14.0 if tid_m == "death_star" else (-205.0 if tid_m == "geonosis" else (-155.0 if tid_m == "tatooine" else (-132.0 if tid_m == "mandalore" else -135.0)))))))
 	_player.set_crash_fx(_crash_fx, is_orb_t, flr_y_t, is_wat_t)
 	_apply_theater_map_bounds(_player, tid_m, flr_y_t)
 	_player.set_atmo_bank_enabled(not is_orb_t)
@@ -871,7 +889,7 @@ func _ready() -> void:
 	_player.set_enemy_targets(_enemy_units)
 	_seed_cinematic_laser_fire()
 
-	if tid_m == "scarif" or tid_m == "bespin_sunset" or tid_m == "bespin_day" or tid_m == "hoth" or tid_m == "geonosis" or tid_m == "mandalore" or tid_m == "kamino" or tid_m == "umbara" or tid_m == "jakku" or tid_m == "tatooine" or tid_m == "mon_cala" or tid_m == "mustafar" or tid_m == "exegol" or tid_m == "narkina_5":
+	if tid_m == "scarif" or tid_m == "bespin_sunset" or tid_m == "bespin_day" or tid_m == "hoth" or tid_m == "geonosis" or tid_m == "mandalore" or tid_m == "kamino" or tid_m == "umbara" or tid_m == "jakku" or tid_m == "tatooine" or tid_m == "mon_cala" or tid_m == "mustafar" or tid_m == "exegol" or tid_m == "narkina_5" or tid_m == "cato_neimoidia":
 		_atmo_transition = AtmosphereTransition.new()
 		add_child(_atmo_transition)
 		var bz_surf_y: float = _sample_surface_ground_y(tid_m, 0.0, -400.0) + 120.0
@@ -1008,6 +1026,9 @@ func _apply_theater_map_bounds(pl: PlayerStarfighter, tid_m: String, flr_y: floa
 	elif tid_m == "narkina_5":
 		# Vast Andor mirror lake with 6 monumental 850m brutalist hydro-prisons & distant quarry headlands!
 		pl.set_map_bounds(Vector3(-5600.0, flr_y + 10.0, -6000.0), Vector3(5600.0, 5600.0, 3200.0), Vector3(-40.0, -30.0, -580.0))
+	elif tid_m == "cato_neimoidia":
+		# Colossal 18km x 16km Cato Neimoidia karst pillar forest, 5.2km mossy arches & 3.8km catenary bridge cities!
+		pl.set_map_bounds(Vector3(-9600.0, -430.0, -10800.0), Vector3(9600.0, 5600.0, 5200.0), Vector3(0.0, 140.0, -1450.0))
 	elif tid_m == "jakku" or tid_m == "tatooine" or tid_m == "hoth":
 		# Vast 20 km x 20 km real-world DEM combat sector (16.8 km x 16.8 km playable space; generous 5600m orbit ceiling!)
 		pl.set_map_bounds(Vector3(-8400.0, flr_y + 10.0, -9000.0), Vector3(8400.0, 5600.0, 7800.0), Vector3(0.0, 140.0, -600.0))
@@ -1039,7 +1060,7 @@ func _setup_splitscreen_player2_and_viewports(tid_m: String) -> void:
 		_player2.rotation_degrees = _player.rotation_degrees
 	add_child(_player2)
 	_player2.setup(p2_ship, p2_fac, _vfx)
-	var flr_y_p2: float = -175.0 if (tid_m == "kamino" or tid_m == "mon_cala") else (-148.0 if tid_m == "narkina_5" else (-171.0 if tid_m == "scarif" else (-14.0 if tid_m == "death_star" else (-132.0 if tid_m == "mandalore" else -135.0))))
+	var flr_y_p2: float = -175.0 if (tid_m == "kamino" or tid_m == "mon_cala") else (-148.0 if tid_m == "narkina_5" else (-445.0 if tid_m == "cato_neimoidia" else (-171.0 if tid_m == "scarif" else (-14.0 if tid_m == "death_star" else (-132.0 if tid_m == "mandalore" else -135.0)))))
 	_apply_theater_map_bounds(_player2, tid_m, flr_y_p2)
 	_player2.set_atmo_bank_enabled(not bool(_theater.get("orbital", false)))
 	_player2.player_damaged.connect(func(d: float):
@@ -3033,6 +3054,8 @@ func _build_theater_world() -> void:
 			_build_mon_cala_world()
 		"narkina_5":
 			_build_narkina_5_world()
+		"cato_neimoidia":
+			_build_cato_neimoidia_world()
 		"sinta_glacier":
 			_build_sinta_glacier_world()
 		"umbara":
@@ -5137,6 +5160,331 @@ func _build_narkina_5_world() -> void:
 	if _hud != null and not SquadronState.explorer_mode:
 		_hud.show_notice("NARKINA 5: COVER THE PRISON BREAK - ESCORT REBEL RESCUE TRANSPORTS!", Color(0.76, 0.88, 1.0), 5.5)
 
+func _build_cato_neimoidia_world() -> void:
+	# Order 66: Cato Neimoidia (Episode III: Revenge of the Sith & TCW Film-Accurate Kilometer Scale!)
+	# 3.2-4.1 km razor-slender catenary Neimoidian bridge cities (200-310m Art-Deco skyscrapers!),
+	# 5.0-5.8 km colossal mossy limestone rock arches with 68 hanging stalactites,
+	# 18 towering moss-capped Zhangjiajie/Cato karst cliff pillars (1.4-2.8 km tall) rising out of
+	# a radiant golden-ivory canyon cloud sea, and a Jedi Syluire-31 Hyperspace Extraction Ring!
+	_cato_order66_t = 0.0
+	_cato_order66_triggered = false
+	_cato_ring_node = null
+	_cato_ring_beacon = null
+	_cato_ring_halo_mat = null
+	_cato_ring_pos = Vector3(0.0, 520.0, -5250.0)
+	_cato_ring_ready = false
+	_cato_kills_since_start = 0
+	_cato_wingmen.clear()
+
+	var c_prof := CinemaFX.get_theater_profile("cato_neimoidia")
+	var c_sun: Vector3 = (c_prof.get("sun_dir", Vector3(-0.34, 0.36, -0.87)) as Vector3).normalized()
+	var c_haze: Color = c_prof.get("fog_col", Color(0.87, 0.88, 0.84))
+
+	# 1. Radiant sunlit canyon cloud sea glowing deep below the 3.8 km bridge cities (circular disc -> zero horizon seam!)
+	var cloud_sea_floor := MeshInstance3D.new()
+	cloud_sea_floor.name = "CatoCloudAbyssFloor"
+	var csf_disc := CylinderMesh.new()
+	csf_disc.top_radius = 36000.0
+	csf_disc.bottom_radius = 36000.0
+	csf_disc.height = 4.0
+	csf_disc.radial_segments = 48
+	csf_disc.rings = 1
+	cloud_sea_floor.mesh = csf_disc
+	var csf_mat := StandardMaterial3D.new()
+	csf_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	csf_mat.albedo_color = Color(0.88, 0.89, 0.85)
+	cloud_sea_floor.material_override = csf_mat
+	cloud_sea_floor.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	cloud_sea_floor.position = Vector3(0.0, -640.0, -2400.0)
+	_surface_root.add_child(cloud_sea_floor)
+
+	var c_low_clouds := CinemaFX.build_sky_cumulus_layer({
+		"top": Color(1.00, 0.99, 0.95),
+		"mid": Color(0.88, 0.89, 0.87),
+		"shadow": Color(0.56, 0.62, 0.66),
+		"sun_tint": Color(1.00, 0.96, 0.86),
+		"haze": c_haze,
+		"sun_dir": c_sun,
+		"box_center": Vector3(0.0, -490.0, -2400.0),
+		"box_size": Vector3(26000.0, 380.0, 26000.0),
+		"opacity": 0.95,
+		"coverage": 0.90,
+		"density_mult": 0.015,
+		"storm_darkening": 0.05,
+		"layered_sky_strength": 0.95,
+		"godray_strength": 0.32,
+		"tunnel_arch_strength": 0.0,
+		"hero_clear_pos": Vector3(0.0, 120.0, -1400.0),
+		"hero_clear_radius": 320.0,
+		"hero_clear_strength": 0.08,
+	}, 6601)
+	_surface_root.add_child(c_low_clouds)
+
+	# 1b. Colossal billowing canyon cloud banks pouring around the karst pillars & under the 3.8 km bridge hulls!
+	var mist_origins: Array = [
+		Vector3(-1280.0, -490.0, 620.0),
+		Vector3(1340.0, -490.0, -220.0),
+		Vector3(-1920.0, -470.0, -1380.0),
+		Vector3(1980.0, -470.0, -1520.0),
+		Vector3(-560.0, -510.0, -2450.0),
+		Vector3(780.0, -510.0, -2620.0),
+		Vector3(-2240.0, -460.0, -3720.0),
+		Vector3(2120.0, -460.0, -3880.0),
+	]
+	var mist_heights: Array = [680.0, 650.0, 740.0, 720.0, 620.0, 640.0, 780.0, 760.0]
+	var mist_radii: Array = [290.0, 280.0, 340.0, 330.0, 270.0, 280.0, 360.0, 350.0]
+	_surface_root.add_child(CinemaFX.build_volumetric_billow_plumes(
+		mist_origins,
+		mist_heights,
+		mist_radii,
+		Color(0.96, 0.96, 0.93),
+		Color(0.76, 0.80, 0.80),
+		Vector3(0.32, 0.14, -0.94),
+		6619
+	))
+
+	# 2. High alpine sky canopy soaring above the 1.8 km mossy rock arches
+	var c_hi_clouds := CinemaFX.build_sky_cumulus_layer({
+		"top": Color(0.99, 0.99, 0.96),
+		"mid": Color(0.82, 0.84, 0.84),
+		"shadow": Color(0.50, 0.56, 0.62),
+		"sun_tint": Color(1.00, 0.95, 0.84),
+		"haze": c_haze,
+		"sun_dir": c_sun,
+		"box_center": Vector3(0.0, 2350.0, -2600.0),
+		"box_size": Vector3(26000.0, 780.0, 26000.0),
+		"opacity": 0.52,
+		"coverage": 0.60,
+		"density_mult": 0.008,
+		"storm_darkening": 0.10,
+		"layered_sky_strength": 1.0,
+		"godray_strength": 0.28,
+		"tunnel_arch_strength": 0.0,
+		"hero_clear_pos": Vector3(0.0, 480.0, -2200.0),
+		"hero_clear_radius": 2400.0,
+		"hero_clear_strength": 0.72,
+	}, 6602)
+	_surface_root.add_child(c_hi_clouds)
+
+	# 3. Monumental 5.0-5.8 km Mossy Limestone Rock Arches & 3.2-4.1 km Catenary Bridge Cities (1:1 Lucasfilm/Ep III Scale!)
+	var has_arch: bool = ResourceLoader.exists("res://assets/env/cato_rock_arch_aaa.glb")
+	var has_bridge: bool = ResourceLoader.exists("res://assets/env/cato_bridge_city_aaa.glb")
+	var has_pillar: bool = ResourceLoader.exists("res://assets/env/cato_karst_pillar_aaa.glb")
+
+	# 3a. Hero Foreground Diagonal Bridge City slung between two colossal moss-capped karst pillars (exact 34192.jpg / 34193.webp layout!)
+	if has_bridge:
+		var br_fg: Node3D = ShipCatalog.instantiate_glb("res://assets/env/cato_bridge_city_aaa.glb", 3250.0, -22.0, false)
+		br_fg.name = "CatoBridgeCity_00_ForegroundSpan"
+		br_fg.position = Vector3(-40.0, 145.0, 240.0)
+		_apply_aniso_recursive_battle(br_fg)
+		CinemaFX._disable_shadow_recursive(br_fg)
+		_surface_root.add_child(br_fg)
+
+	# 3b. 4 Colossal Kilometer-Scale Rock Arches (5.0-5.8 km wide!) + 3 Suspended Bridge Cities directly beneath their crowns!
+	# [name, pos, arch_ext, yaw_deg, has_bridge_city, bridge_ext, bridge_y_off]
+	var arch_specs: Array = [
+		["CatoArch_01_HeroForeground", Vector3(0.0, -340.0, -1550.0), 5200.0, 7.0, true, 3950.0, 560.0],
+		["CatoArch_02_MidGorge", Vector3(-460.0, -240.0, -3850.0), 5600.0, -12.0, true, 4150.0, 610.0],
+		["CatoArch_03_DeepCathedral", Vector3(620.0, -160.0, -6450.0), 5900.0, 15.0, true, 4300.0, 640.0],
+		["CatoArch_04_WestFlank", Vector3(-4650.0, -300.0, -2450.0), 5100.0, 56.0, false, 0.0, 0.0],
+	]
+	for ai in range(arch_specs.size()):
+		var asp: Array = arch_specs[ai]
+		var a_pos: Vector3 = asp[1] as Vector3
+		var a_ext: float = float(asp[2])
+		var a_yaw: float = float(asp[3])
+		if has_arch:
+			var arch_n: Node3D = ShipCatalog.instantiate_glb("res://assets/env/cato_rock_arch_aaa.glb", a_ext, a_yaw, false)
+			arch_n.name = str(asp[0])
+			arch_n.position = a_pos
+			_apply_aniso_recursive_battle(arch_n)
+			CinemaFX._disable_shadow_recursive(arch_n)
+			_surface_root.add_child(arch_n)
+		if bool(asp[4]) and has_bridge:
+			var b_ext: float = float(asp[5])
+			var b_yoff: float = float(asp[6])
+			var br_n: Node3D = ShipCatalog.instantiate_glb("res://assets/env/cato_bridge_city_aaa.glb", b_ext, a_yaw, false)
+			br_n.name = "CatoBridgeCity_%02d" % (ai + 1)
+			br_n.position = Vector3(a_pos.x, a_pos.y + b_yoff, a_pos.z)
+			_apply_aniso_recursive_battle(br_n)
+			CinemaFX._disable_shadow_recursive(br_n)
+			_surface_root.add_child(br_n)
+
+	# 4. Forest of 18 Towering Moss-Capped Zhangjiajie/Cato Karst Pillars (1.3-2.9 km tall!) anchoring cables & framing the gorge!
+	if has_pillar:
+		# [name, pos, extent, yaw_deg, xz_scale]
+		var pillar_specs: Array = [
+			# Two colossal anchor pillars holding Foreground Bridge City 00's splayed suspension cables!
+			["CatoKarstAnchor_FG_West", Vector3(-1640.0, 210.0, 910.0), 2250.0, 18.0, 1.15],
+			["CatoKarstAnchor_FG_East", Vector3(1560.0, 250.0, -430.0), 2350.0, -34.0, 1.18],
+			# Dramatic mid-canyon needle monoliths piercing up through the billowing cloud sea (exact 34192.jpg & 34191.jpg!)
+			["CatoKarstSpire_01", Vector3(-1180.0, -180.0, -520.0), 1520.0, 42.0, 0.72],
+			["CatoKarstSpire_02", Vector3(960.0, -210.0, -760.0), 1440.0, -28.0, 0.68],
+			["CatoKarstSpire_03", Vector3(-2420.0, 140.0, 1680.0), 2150.0, 74.0, 0.95],
+			["CatoKarstSpire_04", Vector3(2360.0, 180.0, 1240.0), 2280.0, -58.0, 1.02],
+			["CatoKarstSpire_05", Vector3(-3150.0, 320.0, 180.0), 2650.0, 112.0, 1.12],
+			["CatoKarstSpire_06", Vector3(3120.0, 290.0, -180.0), 2580.0, -96.0, 1.08],
+			["CatoKarstSpire_07", Vector3(-1560.0, -120.0, -2640.0), 1680.0, 22.0, 0.78],
+			["CatoKarstSpire_08", Vector3(1380.0, -140.0, -2780.0), 1620.0, -64.0, 0.74],
+			["CatoKarstSpire_09", Vector3(-3650.0, 340.0, -1950.0), 2780.0, 146.0, 1.18],
+			["CatoKarstSpire_10", Vector3(3480.0, 360.0, -2420.0), 2820.0, -124.0, 1.16],
+			["CatoKarstSpire_11", Vector3(-1980.0, -80.0, -4950.0), 1860.0, 88.0, 0.85],
+			["CatoKarstSpire_12", Vector3(1860.0, -60.0, -5120.0), 1920.0, -48.0, 0.88],
+			["CatoKarstSpire_13", Vector3(-4450.0, 420.0, -4680.0), 2950.0, 36.0, 1.24],
+			["CatoKarstSpire_14", Vector3(4250.0, 400.0, -4850.0), 2900.0, -76.0, 1.22],
+			["CatoKarstSpire_15", Vector3(-2880.0, 240.0, -7200.0), 2680.0, 162.0, 1.10],
+			["CatoKarstSpire_16", Vector3(3120.0, 260.0, -7450.0), 2740.0, -148.0, 1.14],
+		]
+		for psp in pillar_specs:
+			var kp_n: Node3D = ShipCatalog.instantiate_glb("res://assets/env/cato_karst_pillar_aaa.glb", float(psp[2]), float(psp[3]), false)
+			kp_n.name = str(psp[0])
+			var xzs: float = float(psp[4])
+			kp_n.scale = Vector3(xzs, 1.0, xzs)
+			kp_n.position = psp[1] as Vector3
+			_apply_aniso_recursive_battle(kp_n)
+			CinemaFX._disable_shadow_recursive(kp_n)
+			_surface_root.add_child(kp_n)
+
+	# 5. Jedi Syluire-31 Hyperspace Extraction Ring waiting beyond the colossal deep canyon arches!
+	_cato_ring_node = Node3D.new()
+	_cato_ring_node.name = "CatoHyperspaceExtractionRing"
+	_cato_ring_node.position = _cato_ring_pos
+	_surface_root.add_child(_cato_ring_node)
+	if ResourceLoader.exists("res://assets/env/cato_hyperspace_ring_aaa.glb"):
+		var ring_mesh: Node3D = ShipCatalog.instantiate_glb("res://assets/env/cato_hyperspace_ring_aaa.glb", 78.0, 0.0, false)
+		ring_mesh.name = "Syluire31Hull"
+		_apply_aniso_recursive_battle(ring_mesh)
+		CinemaFX._disable_shadow_recursive(ring_mesh)
+		_cato_ring_node.add_child(ring_mesh)
+
+	# Subtle inner hyperspace aperture shimmer tucked cleanly inside the Syluire-31 metallic ring!
+	var halo_mi := MeshInstance3D.new()
+	halo_mi.name = "ExtractionBeaconHalo"
+	var halo_torus := TorusMesh.new()
+	halo_torus.inner_radius = 23.2
+	halo_torus.outer_radius = 25.0
+	halo_torus.rings = 40
+	halo_torus.ring_segments = 16
+	halo_mi.mesh = halo_torus
+	halo_mi.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+	_cato_ring_halo_mat = StandardMaterial3D.new()
+	_cato_ring_halo_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_cato_ring_halo_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_cato_ring_halo_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_cato_ring_halo_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_cato_ring_halo_mat.albedo_color = Color(1.0, 0.68, 0.22, 0.36)
+	halo_mi.material_override = _cato_ring_halo_mat
+	halo_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_cato_ring_node.add_child(halo_mi)
+
+	_cato_ring_beacon = OmniLight3D.new()
+	_cato_ring_beacon.light_color = Color(1.0, 0.72, 0.26)
+	_cato_ring_beacon.light_energy = 8.5
+	_cato_ring_beacon.omni_range = 340.0
+	_cato_ring_beacon.light_volumetric_fog_energy = 0.0
+	_cato_ring_beacon.shadow_enabled = false
+	_cato_ring_node.add_child(_cato_ring_beacon)
+	_radar_contacts.append({"node": _cato_ring_node, "team": "ally"})
+
+	# 6. High-orbit Republic blockade fleet for seamless canyon-to-orbit Order 66 chase!
+	var c_orb_ven := SquadronCapital.new()
+	c_orb_ven.defer_collision_bake = _arriving_live
+	c_orb_ven.position = Vector3(-920.0, 2140.0, -2440.0)
+	_orbital_root.add_child(c_orb_ven)
+	c_orb_ven.setup("Republic Orbital Venator", "res://assets/fotg/venator.glb", "empire", 1137.0, _vfx, 24.0)
+	if _arriving_live:
+		_deferred_cap_colliders.append(c_orb_ven)
+	_radar_contacts.append({"node": c_orb_ven, "team": "enemy"})
+
+	var c_orb_acc := SquadronCapital.new()
+	c_orb_acc.defer_collision_bake = _arriving_live
+	c_orb_acc.position = Vector3(1140.0, 2280.0, -3120.0)
+	_orbital_root.add_child(c_orb_acc)
+	c_orb_acc.setup("Republic Acclamator Blockade", "res://assets/og/acclamator.glb", "empire", 752.0, _vfx, -30.0)
+	if _arriving_live:
+		_deferred_cap_colliders.append(c_orb_acc)
+	_radar_contacts.append({"node": c_orb_acc, "team": "enemy"})
+
+	if _hud != null and not SquadronState.explorer_mode:
+		var p_fac_c: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
+		if p_fac_c == "alliance":
+			_hud.show_notice("CATO NEIMOIDIA: PATROL FORMATION WITH CAPTAIN JAG & CLONE ESCORT...", Color(0.68, 0.90, 1.0), 3.0)
+		else:
+			_hud.show_notice("ORDER 66 ACTIVE: ELIMINATE THE JEDI MASTER BEFORE HYPERSPACE EXTRACTION!", Color(1.0, 0.36, 0.24), 5.0)
+
+func _update_cato_order66_sequence(delta: float) -> void:
+	if _paused or _round_over:
+		return
+	var player_fac: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
+	_cato_order66_t += delta
+
+	# 1. At t = 2.4s: Palpatine's Order 66 transmission triggers Captain Jag & Clone Seven-Two betrayal!
+	if not _cato_order66_triggered and _cato_order66_t >= CATO_ORDER66_BETRAYAL_T:
+		_cato_order66_triggered = true
+		var want_neutral: bool = SquadronState.explorer_mode and not _engaged
+		for wb in _cato_wingmen:
+			if wb != null and is_instance_valid(wb):
+				wb.neutral_observer = want_neutral
+				if not want_neutral and _player != null and is_instance_valid(_player):
+					wb.set("_current_target", _player)
+					wb.set("_fire_cd", 0.35)
+		if player_fac == "alliance":
+			FlightAudio.play_sfx("lock_warn", -3.0)
+			if _player != null and is_instance_valid(_player):
+				_player.add_camera_shake(0.24)
+			if _hud != null and not SquadronState.explorer_mode:
+				_hud.show_notice("EXECUTE ORDER 66! CLONE ESCORTS TURNED HOSTILE - SURVIVE & REACH THE HYPERSPACE RING!", Color(1.0, 0.28, 0.18), 6.2)
+
+	# 2. Animate Hyperspace Extraction Ring beacon & check readiness (35s survival OR 4 Republic kills)
+	if player_fac == "alliance" and not _cato_ring_ready:
+		if _cato_order66_t >= CATO_RING_CHARGE_TIME or _cato_kills_since_start >= CATO_RING_CHARGE_KILLS:
+			_cato_ring_ready = true
+			FlightAudio.play_sfx("ui_confirm", -3.0)
+			if _hud != null and not SquadronState.explorer_mode:
+				_hud.show_notice("HYPERSPACE RING CHARGED! FLY THROUGH THE CYAN RING TO ESCAPE ORDER 66!", Color(0.24, 0.92, 1.0), 6.0)
+
+	if _cato_ring_node != null and is_instance_valid(_cato_ring_node):
+		var pulse: float = 0.78 + 0.22 * sin(_cato_order66_t * (5.2 if _cato_ring_ready else 2.2))
+		var col_ring: Color = Color(0.22, 0.92, 1.0) if _cato_ring_ready else Color(1.0, 0.68, 0.22)
+		if _cato_ring_beacon != null and is_instance_valid(_cato_ring_beacon):
+			_cato_ring_beacon.light_color = col_ring
+			_cato_ring_beacon.light_energy = (15.5 if _cato_ring_ready else 7.5) * pulse
+		if _cato_ring_halo_mat != null:
+			_cato_ring_halo_mat.albedo_color = Color(col_ring.r, col_ring.g, col_ring.b, (0.48 if _cato_ring_ready else 0.24) * pulse)
+
+	# 3. Check Jedi fly-through hyperspace ring extraction victory!
+	if _cato_ring_ready and player_fac == "alliance" and not SquadronState.explorer_mode and _player != null and is_instance_valid(_player) and _player.alive:
+		if _player.global_position.distance_to(_cato_ring_pos) <= 95.0:
+			FlightAudio.play_sfx("hyperspace_jump", -2.0)
+			_enemy_tickets = 0
+			_end_round("VICTORY")
+
+func get_cato_order66_state() -> Dictionary:
+	var ally_bot_cnt: int = 0
+	var enemy_bot_cnt: int = 0
+	var arc_cnt: int = 0
+	for b in _all_bots:
+		if b == null or not is_instance_valid(b):
+			continue
+		if b.faction == "alliance":
+			ally_bot_cnt += 1
+		else:
+			enemy_bot_cnt += 1
+			if b.ship_id == "arc170":
+				arc_cnt += 1
+	return {
+		"t": _cato_order66_t,
+		"triggered": _cato_order66_triggered,
+		"ring_ready": _cato_ring_ready,
+		"ring_pos": _cato_ring_pos,
+		"ring_valid": (_cato_ring_node != null and is_instance_valid(_cato_ring_node)),
+		"kills": _cato_kills_since_start,
+		"ally_bots": ally_bot_cnt,
+		"enemy_bots": enemy_bot_cnt,
+		"arc170_bots": arc_cnt,
+		"wingmen_cnt": _cato_wingmen.size(),
+	}
+
 func _update_narkina_rescue_ships(delta: float, force_wake: bool = false) -> void:
 	if _narkina_rescue_ships.is_empty():
 		return
@@ -7237,7 +7585,7 @@ func _recommended_capital_extent(glb_path: String) -> float:
 func _spawn_fleet() -> void:
 	var tid: String = str(_theater["id"])
 	var player_fac: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
-	var fleet_parent: Node3D = _orbital_root if tid == "scarif" else ( _surface_root if (tid == "bespin_sunset" or tid == "bespin_day" or tid == "hoth" or tid == "geonosis" or tid == "mandalore" or tid == "kamino" or tid == "mon_cala" or tid == "narkina_5" or tid == "umbara" or tid == "jakku" or tid == "tatooine" or tid == "mustafar" or tid == "exegol" or tid == "starkiller_base") else self )
+	var fleet_parent: Node3D = _orbital_root if tid == "scarif" else ( _surface_root if (tid == "bespin_sunset" or tid == "bespin_day" or tid == "hoth" or tid == "geonosis" or tid == "mandalore" or tid == "kamino" or tid == "mon_cala" or tid == "narkina_5" or tid == "cato_neimoidia" or tid == "umbara" or tid == "jakku" or tid == "tatooine" or tid == "mustafar" or tid == "exegol" or tid == "starkiller_base") else self )
 	var ally: SquadronCapital = null
 	var a_cap_glb: String = "res://assets/env/mc75_profundity_aaa.glb" if tid == "scarif" else str(_theater.get("ally_cap", ""))
 	if tid == "hoth":
@@ -7381,6 +7729,10 @@ func _spawn_fleet() -> void:
 			enemy.position = Vector3(760.0, 185.0, -1180.0)
 			e_ext = 285.0
 			e_rot = -28.0
+		elif tid == "cato_neimoidia":
+			enemy.position = Vector3(1150.0, 960.0, -3450.0)
+			e_ext = 1137.0
+			e_rot = -24.0
 		elif tid == "sinta_glacier":
 			enemy.position = Vector3(5350.0, 2850.0, -3450.0)
 			enemy.rotation_degrees.x = 9.0
@@ -7401,7 +7753,7 @@ func _spawn_fleet() -> void:
 		else:
 			enemy.position = Vector3(220.0, 185.0, -620.0)
 		fleet_parent.add_child(enemy)
-		var e_cap_name: String = "ISD Chimaera" if tid == "atollon" else ("Shield Gate" if tid == "scarif" else ("Trade Federation Core Ship" if tid == "geonosis" else ("Mega-Class Supremacy" if tid == "supremacy_dqar" else ("Yuuzhan Vong Worldship" if tid == "vong_coruscant" else "Enemy Flagship"))))
+		var e_cap_name: String = "ISD Chimaera" if tid == "atollon" else ("Shield Gate" if tid == "scarif" else ("Trade Federation Core Ship" if tid == "geonosis" else ("Republic Venator Blockade" if tid == "cato_neimoidia" else ("Mega-Class Supremacy" if tid == "supremacy_dqar" else ("Yuuzhan Vong Worldship" if tid == "vong_coruscant" else "Enemy Flagship")))))
 		enemy.setup(e_cap_name, e_cap_glb, "empire", e_ext, _vfx, e_rot)
 		if _arriving_live:
 			_deferred_cap_colliders.append(enemy)
@@ -7467,9 +7819,9 @@ func _spawn_fleet() -> void:
 				_scarif_ram_ctrl.set_gate(_scarif_gate, _scarif_skybox_gate)
 
 	_fleet_parent = fleet_parent
-	_sq_center_e = Vector3(40.0, 1665.0 + SCARIF_ORBIT_Y_SHIFT, -240.0) if tid == "scarif" else (Vector3(40.0, 145.0, -480.0) if tid == "geonosis" else (Vector3(110.0, 285.0, -480.0) if tid == "mandalore" else (Vector3(-420.0, -5.0, -480.0) if tid == "tatooine" else (Vector3(420.0, 260.0, 1950.0) if tid == "sinta_glacier" else (Vector3(-40.0, 20.0, -580.0) if tid == "narkina_5" else Vector3(40.0, 130.0, -180.0))))))
-	_sq_center_a = Vector3(-60.0, 1675.0 + SCARIF_ORBIT_Y_SHIFT, -160.0) if tid == "scarif" else (Vector3(-60.0, 145.0, 60.0) if tid == "geonosis" else (Vector3(-90.0, 245.0, -140.0) if tid == "mandalore" else (Vector3(160.0, -15.0, 120.0) if tid == "tatooine" else (Vector3(-320.0, 140.0, 3600.0) if tid == "sinta_glacier" else (Vector3(-160.0, 10.0, 320.0) if tid == "narkina_5" else Vector3(-60.0, 135.0, -100.0))))))
-	_min_floor_y = (1320.0 + SCARIF_ORBIT_Y_SHIFT) if tid == "scarif" else (-7600.0 if tid == "sinta_glacier" else (-136.0 if tid == "narkina_5" else (-140.0 if tid == "hoth" or tid == "geonosis" or tid == "umbara" or tid == "jakku" or tid == "mandalore" or tid == "starkiller_base" else (-155.0 if tid == "tatooine" else (-150.0 if tid == "bespin_sunset" or tid == "bespin_day" or tid == "kamino" or tid == "mon_cala" else -160.0)))))
+	_sq_center_e = Vector3(40.0, 1665.0 + SCARIF_ORBIT_Y_SHIFT, -240.0) if tid == "scarif" else (Vector3(40.0, 145.0, -480.0) if tid == "geonosis" else (Vector3(110.0, 285.0, -480.0) if tid == "mandalore" else (Vector3(-420.0, -5.0, -480.0) if tid == "tatooine" else (Vector3(420.0, 260.0, 1950.0) if tid == "sinta_glacier" else (Vector3(-40.0, 20.0, -580.0) if tid == "narkina_5" else (Vector3(0.0, 260.0, -1250.0) if tid == "cato_neimoidia" else Vector3(40.0, 130.0, -180.0)))))))
+	_sq_center_a = Vector3(-60.0, 1675.0 + SCARIF_ORBIT_Y_SHIFT, -160.0) if tid == "scarif" else (Vector3(-60.0, 145.0, 60.0) if tid == "geonosis" else (Vector3(-90.0, 245.0, -140.0) if tid == "mandalore" else (Vector3(160.0, -15.0, 120.0) if tid == "tatooine" else (Vector3(-320.0, 140.0, 3600.0) if tid == "sinta_glacier" else (Vector3(-160.0, 10.0, 320.0) if tid == "narkina_5" else (Vector3(0.0, 180.0, 560.0) if tid == "cato_neimoidia" else Vector3(-60.0, 135.0, -100.0)))))))
+	_min_floor_y = (1320.0 + SCARIF_ORBIT_Y_SHIFT) if tid == "scarif" else (-7600.0 if tid == "sinta_glacier" else (-380.0 if tid == "cato_neimoidia" else (-136.0 if tid == "narkina_5" else (-140.0 if tid == "hoth" or tid == "geonosis" or tid == "umbara" or tid == "jakku" or tid == "mandalore" or tid == "starkiller_base" else (-155.0 if tid == "tatooine" else (-150.0 if tid == "bespin_sunset" or tid == "bespin_day" or tid == "kamino" or tid == "mon_cala" else -160.0))))))
 	var is_mp: bool = SquadronState.mp_rotating_mode or SquadronState.mp_online_match
 	var emp_cnt: int = (5 if player_fac == "empire" else 6) if is_mp else 6
 	var ally_cnt: int = (5 if player_fac == "alliance" else 6) if is_mp else 5
@@ -7477,6 +7829,14 @@ func _spawn_fleet() -> void:
 		var b_sc: float = SquadronState.get_battle_scale_mult()
 		emp_cnt = clampi(int(roundf(float(emp_cnt) * b_sc)), 3, 10)
 		ally_cnt = clampi(int(roundf(float(ally_cnt) * b_sc)), 2, 9)
+	if tid == "cato_neimoidia" and not is_mp:
+		# Order 66 strictly 1-vs-ALL: lone Jedi Master hunted by an entire Republic clone squadron!
+		if player_fac == "alliance":
+			ally_cnt = 0
+			emp_cnt = clampi(emp_cnt + 2, 6, 10)
+		else:
+			ally_cnt = 1
+			emp_cnt = clampi(emp_cnt, 5, 8)
 	if SquadronState.is_mobile_mode() and not is_mp:
 		if SquadronState.mobile_gfx_quality == "performance":
 			emp_cnt = mini(emp_cnt, 3)
@@ -7612,10 +7972,32 @@ func _spawn_single_bot(fac: String, slot_idx: int) -> AiSquadronShip:
 			if not p2_sid.is_empty() and not excl.has(p2_sid):
 				excl.append(p2_sid)
 	var sid: String = _pick_bot_ship_id(pool, fac, player_fac, excl, slot_idx)
+	if tid == "cato_neimoidia":
+		if fac == "empire" and slot_idx < 3:
+			sid = "arc170"
+		elif fac == "alliance" and slot_idx == 0:
+			sid = "delta7_plokoon"
 	var bot := AiSquadronShip.new()
 	parent_n.add_child(bot)
 	var names_arr: Array[String] = ENEMY_BOT_NAMES if fac == "empire" else ALLY_BOT_NAMES
 	bot.callsign = names_arr[slot_idx % names_arr.size()]
+	if tid == "cato_neimoidia":
+		if fac == "empire":
+			var cato_clone_names: Array[String] = [
+				"Captain Jag (ARC-170)",
+				"Clone Seven-Two",
+				"CT-5534 (Wolfpack)",
+				"Republic Hunter-4",
+				"V-Wing Leader",
+				"Clone Squadron-6",
+				"Republic Escort-7",
+				"Clone Vanguard-8",
+				"Republic Ace-9",
+				"Clone Pursuer-10",
+			]
+			bot.callsign = cato_clone_names[slot_idx % cato_clone_names.size()]
+		else:
+			bot.callsign = "Master Plo Koon"
 	bot.neutral_observer = SquadronState.explorer_mode and not _engaged
 	bot._player_target = _player
 	bot.set_floor_limit(_min_floor_y)
@@ -7623,13 +8005,23 @@ func _spawn_single_bot(fac: String, slot_idx: int) -> AiSquadronShip:
 		bot.set_ground_height_fn(Callable(self, "_sample_geonosis_canyon_y"))
 	elif tid == "hoth" or tid == "tatooine" or tid == "jakku":
 		bot.set_ground_height_fn(func(wx: float, wz: float) -> float: return _sample_surface_ground_y(tid, wx, wz))
-	var crash_flr: float = -175.0 if (tid == "kamino" or tid == "mon_cala") else (-148.0 if tid == "narkina_5" else (-171.0 if tid == "scarif" else (-132.0 if tid == "mandalore" else -135.0)))
+	var crash_flr: float = -175.0 if (tid == "kamino" or tid == "mon_cala") else (-148.0 if tid == "narkina_5" else (-445.0 if tid == "cato_neimoidia" else (-171.0 if tid == "scarif" else (-132.0 if tid == "mandalore" else -135.0))))
 	bot.set_crash_fx(_crash_fx, bool(_theater.get("orbital", false)), crash_flr, tid == "kamino" or tid == "scarif" or tid == "mon_cala" or tid == "narkina_5")
 	var sq_ctr: Vector3 = _sq_center_e if fac == "empire" else _sq_center_a
 	var r_lo: float = 190.0 if fac == "empire" else 160.0
 	var r_hi: float = 420.0 if fac == "empire" else 360.0
 	var ang_mul: float = 1.04 if fac == "empire" else 1.25
 	bot.setup(sid, fac, sq_ctr, randf_range(r_lo, r_hi), float(slot_idx) * ang_mul, _vfx)
+	if tid == "cato_neimoidia" and fac == "empire":
+		if sid == "arc170":
+			bot.set("_laser_col", Color(0.24, 1.0, 0.36))
+		if player_fac == "alliance" and (slot_idx == 0 or slot_idx == 1) and _player != null and is_instance_valid(_player):
+			# Iconic Episode III wingmen flying behind Plo Koon right before Order 66 triggers!
+			var w_off: Vector3 = Vector3(-30.0, -5.0, 46.0) if slot_idx == 0 else Vector3(32.0, -4.0, 52.0)
+			bot.position = _player.spawn_pos + w_off
+			bot.rotation_degrees = Vector3(-2.0, 0.0, 0.0)
+			bot.neutral_observer = true
+			_cato_wingmen.append(bot)
 	var sq_id: int = (slot_idx / 3) + (0 if fac == "alliance" else 100)
 	var sq_slot: int = slot_idx % 3
 	var sq_ldr: AiSquadronShip = null
@@ -7731,6 +8123,8 @@ func _bake_world_collisions(_tid: String) -> void:
 
 func _seed_cinematic_laser_fire() -> void:
 	var tid: String = str(_theater["id"])
+	if tid == "cato_neimoidia":
+		return
 	var is_cw: bool = (str(_theater.get("era", "")) == "clone_wars") or (tid == "coruscant" or tid == "naboo")
 	var ally_col := Color(0.22, 0.78, 1.0) if is_cw else Color(1.0, 0.22, 0.16)
 	var enemy_col := Color(1.0, 0.20, 0.16) if is_cw else Color(0.22, 1.0, 0.34)
@@ -8630,6 +9024,8 @@ func _on_ai_destroyed(unit: AiSquadronShip, by_player: bool) -> void:
 		if by_player:
 			_player_kills += 1
 			_player_score += 100
+			if str(_theater.get("id", "")) == "cato_neimoidia":
+				_cato_kills_since_start += 1
 			if _hud != null:
 				_hud.notify_kill_confirm()
 				_hud.show_notice("KILL: %s (+100)" % unit.callsign, Color(1.0, 0.88, 0.42), 2.0)
@@ -9610,6 +10006,8 @@ func _sample_surface_ground_y(tid: String, wx: float, wz: float) -> float:
 			return -146.0
 		"kamino", "scarif", "mon_cala", "narkina_5":
 			return -148.0
+		"cato_neimoidia":
+			return -445.0
 		"bespin_sunset", "bespin_day":
 			return -155.0
 		"mustafar":
@@ -9629,7 +10027,7 @@ func _update_physical_collisions_for(pl: PlayerStarfighter, hud: FlightHUD) -> v
 		return
 	var ppos := pl.global_position
 	var tid: String = str(_theater["id"])
-	var has_floor := (tid in ["hoth", "geonosis", "umbara", "jakku", "tatooine", "mandalore", "bespin_sunset", "bespin_day", "mustafar", "exegol", "starkiller_base"]) or (tid in ["kamino", "scarif", "mon_cala", "narkina_5"] and _water_lightning == null and ppos.y < 400.0)
+	var has_floor := (tid in ["hoth", "geonosis", "umbara", "jakku", "tatooine", "mandalore", "bespin_sunset", "bespin_day", "mustafar", "exegol", "starkiller_base", "cato_neimoidia"]) or (tid in ["kamino", "scarif", "mon_cala", "narkina_5"] and _water_lightning == null and ppos.y < 400.0)
 	var warn_low := false
 	if has_floor:
 		var floor_y := _sample_surface_ground_y(tid, ppos.x, ppos.z)
@@ -10885,7 +11283,7 @@ func _process(delta: float) -> void:
 				boost_bf2 = clampf(maxf(_player.boost_t, (sp_cur / sp_max - 0.72) * 1.45), 0.0, 1.0)
 				if _player.has_method("is_wing_ripped") and bool(_player.call("is_wing_ripped")):
 					boost_bf2 = maxf(boost_bf2, 0.35 + 0.48 * float(_player.call("get_wing_rip_fraction")))
-			if _outro_director != null and is_instance_valid(_outro_director) and bool(_outro_director.get("active")):
+			if _outro_director != null and is_instance_valid(_outro_director) and _outro_director.has_method("is_active") and bool(_outro_director.call("is_active")):
 				boost_bf2 = 0.0
 				ang_xy *= 0.25
 			_bf2_comp_fx.call("update_frame_params", sun_w, cam_bf2, boost_bf2, ang_xy, is_cock_bf2)
@@ -11022,6 +11420,8 @@ func _process(delta: float) -> void:
 			if _narkina_director != null and is_instance_valid(_narkina_director):
 				var narkina_pct: int = int(roundf(float(_enemy_tickets) * 100.0 / float(MATCH_START_TICKETS)))
 				_narkina_director.call("step", delta, _player, _all_bots, _narkina_rescue_ships, narkina_pct)
+	elif tid == "cato_neimoidia":
+		_update_cato_order66_sequence(delta)
 	elif tid == "sinta_glacier":
 		for sh_d in _sinta_ice_shards:
 			var sn_i: Node3D = sh_d["node"] as Node3D
@@ -11382,6 +11782,12 @@ func _process(delta: float) -> void:
 		sub_txt = "UNKNOWN REGIONS - SINTA GLACIER COLONY"
 	elif tid == "narkina_5":
 		sub_txt = "NARKINA 5 SECTOR - ONE WAY OUT"
+	elif tid == "cato_neimoidia":
+		if _cato_ring_ready:
+			sub_txt = "ORDER 66: CATO NEIMOIDIA - HYPERSPACE RING READY!"
+		else:
+			var rem_s: int = maxi(0, int(ceilf(CATO_RING_CHARGE_TIME - _cato_order66_t)))
+			sub_txt = "ORDER 66: CATO NEIMOIDIA - SOLO ESCAPE (RING %ds | %d/%d KILLS)" % [rem_s, _cato_kills_since_start, CATO_RING_CHARGE_KILLS]
 	elif tid == "death_star":
 		sub_txt = "YAVIN SECTOR"
 	elif tid == "mandalore":

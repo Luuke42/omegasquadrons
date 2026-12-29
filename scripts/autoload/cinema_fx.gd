@@ -4750,6 +4750,62 @@ func _build_profile(theater: String) -> Dictionary:
 			d["orb_sun_col"] = Color(0.96, 0.98, 1.0)
 			d["orb_sun_e"] = 4.30
 			d["orb_sun_rot"] = Vector3(-24.0, -78.0, 0.0)
+		"cato_neimoidia":
+			d["tex"] = "res://assets/planets/cato_neimoidia_globe.png"
+			d["disc_r"] = 0.962
+			d["planet_dir"] = Vector3(-0.12, -0.32, -0.94).normalized()
+			d["planet_ang_rad"] = 0.66
+			d["planet_atmo_col"] = Color(0.56, 0.82, 0.86)
+			d["ibl_planet_bounce"] = Color(0.68, 0.78, 0.80)
+			d["ibl_under_col"] = Color(0.52, 0.64, 0.68)
+			d["ibl_intensity"] = 0.78
+			d["orbital_start"] = false
+			d["zenith_col"] = Color(0.24, 0.42, 0.62)
+			d["mid_col"] = Color(0.58, 0.68, 0.74)
+			d["horizon_col"] = Color(0.90, 0.90, 0.85)
+			d["ground_col"] = Color(0.84, 0.85, 0.82)
+			d["cloud_lit_col"] = Color(1.00, 0.98, 0.93)
+			d["cloud_shd_col"] = Color(0.50, 0.56, 0.60)
+			d["sun_dir"] = Vector3(-0.34, 0.36, -0.87).normalized()
+			d["sun_col"] = Color(1.00, 0.96, 0.86)
+			d["sun_size"] = 0.026
+			d["sun_gain"] = 1.90
+			d["cloud_cover"] = 0.62
+			d["cloud_scale"] = 2.0
+			d["cloud_sharpness"] = 0.42
+			d["mie_strength"] = 0.46
+			d["sky_gain"] = 1.04
+			d["surf_amb"] = 0.25
+			d["surf_exp"] = 0.95
+			d["grade_bright"] = 1.00
+			d["grade_contrast"] = 1.15
+			d["grade_sat"] = 1.08
+			d["glow_hdr_threshold"] = 1.40
+			d["glow_intensity"] = 0.44
+			d["fog_col"] = Color(0.87, 0.88, 0.84)
+			d["fog_density"] = 0.00011
+			d["fog_begin"] = 680.0
+			d["fog_end"] = 12800.0
+			d["fog_depth_max"] = 0.82
+			d["fog_aerial"] = 0.44
+			d["fog_sun_scatter"] = 0.28
+			d["fog_energy"] = 0.96
+			d["fog_height"] = -320.0
+			d["fog_height_density"] = 0.00075
+			d["fog_sky_affect"] = 0.14
+			d["vol_fog_density"] = 0.00006
+			d["vol_fog_albedo"] = Color(0.90, 0.90, 0.86)
+			d["surf_sun_col"] = Color(1.00, 0.96, 0.86)
+			d["surf_sun_e"] = 2.95
+			d["surf_sun_rot"] = Vector3(-36.0, -30.0, 0.0)
+			d["surf_fill_col"] = Color(0.84, 0.88, 0.86)
+			d["surf_fill_e"] = 0.70
+			d["surf_fill_rot"] = Vector3(52.0, 145.0, 0.0)
+			d["orb_amb"] = 0.040
+			d["orb_exp"] = 0.95
+			d["orb_sun_col"] = Color(0.98, 0.98, 1.0)
+			d["orb_sun_e"] = 4.20
+			d["orb_sun_rot"] = Vector3(-22.0, -68.0, 0.0)
 		"sinta_glacier":
 			d["tex"] = ""
 			d["planet_enabled"] = 0.0
@@ -4970,6 +5026,8 @@ func _apply_space_sector_profile(theater: String, d: Dictionary) -> void:
 			sector = "outer_rim"; rot_y = 2.05; tilt_x = 0.14; bg_gain = 0.84
 		"narkina_5":
 			sector = "outer_rim"; rot_y = -1.15; tilt_x = 0.10; bg_gain = 0.84
+		"cato_neimoidia":
+			sector = "outer_rim"; rot_y = 0.82; tilt_x = -0.14; bg_gain = 0.85
 		"bespin_day":
 			sector = "outer_rim"; rot_y = 1.75; tilt_x = -0.22; bg_gain = 0.82
 		"bespin_sunset":
@@ -5243,6 +5301,8 @@ func _get_theater_gi_profile(theater_id: String, is_space_theater: bool) -> Dict
 			return {"ssao_r": 2.4, "ssao_i": 2.10, "ssao_p": 1.35, "ssao_d": 0.70, "ssao_h": 0.045, "ssao_sh": 0.95, "ssil_r": 8.8, "ssil_i": 1.12, "bounce_col": Color(0.96, 0.62, 0.34) if tid == "geonosis" else Color(0.95, 0.80, 0.56), "bounce_e": 0.48}
 		"scarif", "narkina_5", "mon_cala", "kamino":
 			return {"ssao_r": 2.3, "ssao_i": 2.05, "ssao_p": 1.32, "ssao_d": 0.70, "ssao_h": 0.045, "ssao_sh": 0.95, "ssil_r": 8.6, "ssil_i": 1.05, "bounce_col": Color(0.24, 0.82, 0.88) if tid == "scarif" else (Color(0.38, 0.66, 0.94) if tid == "narkina_5" else Color(0.32, 0.52, 0.76)), "bounce_e": 0.46}
+		"cato_neimoidia":
+			return {"ssao_r": 2.4, "ssao_i": 2.08, "ssao_p": 1.32, "ssao_d": 0.72, "ssao_h": 0.045, "ssao_sh": 0.95, "ssil_r": 9.0, "ssil_i": 1.14, "bounce_col": Color(0.76, 0.88, 0.86), "bounce_e": 0.52}
 		"hoth", "starkiller_base":
 			return {"ssao_r": 2.3, "ssao_i": 2.00, "ssao_p": 1.30, "ssao_d": 0.70, "ssao_h": 0.045, "ssao_sh": 0.95, "ssil_r": 8.8, "ssil_i": 1.18, "bounce_col": Color(0.72, 0.86, 1.0), "bounce_e": 0.52}
 		"mustafar":
@@ -6067,6 +6127,13 @@ func build_skybox_battle(theater_id: String, era: String, _sun_d: Vector3, haze_
 			min_f = 0.24
 			max_f = 0.56
 			mie_g = 0.18
+		"cato_neimoidia":
+			haze_low = Color(0.84, 0.90, 0.92)
+			haze_high = Color(0.46, 0.68, 0.82)
+			atmo_d = 0.00019
+			min_f = 0.30
+			max_f = 0.66
+			mie_g = 0.28
 		"geonosis":
 			haze_low = Color(0.92, 0.66, 0.42)
 			haze_high = Color(0.76, 0.54, 0.38)
@@ -6092,6 +6159,14 @@ func build_skybox_battle(theater_id: String, era: String, _sun_d: Vector3, haze_
 			["res://assets/og/acclamator.glb", 1280.0, Vector3(-2850.0, 2120.0, -4450.0), Vector3(-12.0, 124.0, -9.0)],
 			["res://assets/og/acclamator.glb", 1120.0, Vector3(2650.0, 1780.0, -4850.0), Vector3(-14.0, -118.0, 11.0)],
 			["res://assets/fotg/lucrehulk.glb", 1950.0, Vector3(260.0, 2680.0, -6850.0), Vector3(12.0, 38.0, -4.0)],
+		]
+	elif theater_id == "cato_neimoidia":
+		# Strictly canon Episode III (19 BBY) Order 66 Republic orbital blockade over Cato Neimoidia:
+		# Republic Venators & Acclamator sealing the airspace against fleeing Jedi starfighters.
+		cap_specs = [
+			["res://assets/fotg/venator.glb", 1680.0, Vector3(-2150.0, 1780.0, -4350.0), Vector3(-8.0, 122.0, -6.0)],
+			["res://assets/fotg/venator.glb", 1560.0, Vector3(2280.0, 1920.0, -4650.0), Vector3(-7.0, -114.0, 7.0)],
+			["res://assets/og/acclamator.glb", 1140.0, Vector3(120.0, 2240.0, -5950.0), Vector3(-10.0, 14.0, 0.0)],
 		]
 	elif is_cw:
 		cap_specs = [
@@ -7558,7 +7633,7 @@ func get_theater_preload_textures(theater: String) -> Array[String]:
 		raw.append(s_tex)
 	if theater == "scarif":
 		raw.append("res://assets/planets/death_star_1_globe.png")
-	if theater in ["bespin_sunset", "bespin_day", "scarif", "hoth", "kamino", "exegol", "mandalore", "geonosis", "umbara", "jakku", "starkiller_base", "mustafar", "sullust", "tatooine", "naboo", "narkina_5"]:
+	if theater in ["bespin_sunset", "bespin_day", "scarif", "hoth", "kamino", "exegol", "mandalore", "geonosis", "umbara", "jakku", "starkiller_base", "mustafar", "sullust", "tatooine", "naboo", "narkina_5", "cato_neimoidia"]:
 		raw.append("res://assets/vfx/cloud_shape_64.png")
 		raw.append("res://assets/vfx/cloud_detail_32.png")
 		raw.append("res://assets/vfx/cloud_weather_256.png")

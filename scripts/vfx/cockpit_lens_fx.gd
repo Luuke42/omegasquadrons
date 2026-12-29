@@ -717,14 +717,14 @@ func set_filmic_profile(theater_id: String) -> void:
 		_edge_glow_col = Color(0.64, 0.76, 0.86)
 		_edge_glow_strength = 0.016
 		_grain_warmth = 0.08
-	elif tid in ["bespin_day", "scarif", "mon_cala"]:
-		# Rogue One ARRI Alexa 65 clean optical vignette + restrained 35mm film grain
-		_vignette_strength = 0.24
-		_grain_strength = 0.032 * mob_grain_mul
-		_vignette_tint = Color(0.016, 0.028, 0.034)
-		_edge_glow_col = Color(0.86, 0.94, 0.98)
-		_edge_glow_strength = 0.024
-		_grain_warmth = 0.16
+	elif tid in ["bespin_day", "scarif", "mon_cala", "cato_neimoidia"]:
+		# Rogue One / Episode III clean optical vignette + restrained 35mm film grain
+		_vignette_strength = 0.26 if tid == "cato_neimoidia" else 0.24
+		_grain_strength = 0.034 * mob_grain_mul if tid == "cato_neimoidia" else 0.032 * mob_grain_mul
+		_vignette_tint = Color(0.018, 0.028, 0.026) if tid == "cato_neimoidia" else Color(0.016, 0.028, 0.034)
+		_edge_glow_col = Color(0.92, 0.95, 0.90) if tid == "cato_neimoidia" else Color(0.86, 0.94, 0.98)
+		_edge_glow_strength = 0.028 if tid == "cato_neimoidia" else 0.024
+		_grain_warmth = 0.18 if tid == "cato_neimoidia" else 0.16
 	elif tid in ["death_star", "endor_executor", "hoth_asteroids", "fondor", "atollon"]:
 		# Original Trilogy (1977-1983) 35mm Panavision / Kodak 5247 orbital cinema film look
 		_vignette_strength = 0.25

@@ -396,6 +396,7 @@ const THEATER_MUSIC_MAP: Dictionary = {
 	"lucrehulk_dock": "mountain_king",
 	"umbara": "neptune",
 	"coruscant": "dvorak_newworld4",
+	"cato_neimoidia": "beethoven_7_allegretto",
 	"mustafar": "bald_mountain",
 	"atollon": "bach_toccata_fugue",
 	"narkina_5": "beethoven_7_allegretto",
