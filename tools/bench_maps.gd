@@ -7,10 +7,12 @@ extends SceneTree
 #   --maps     comma list, or "all" (29 entries: 28 maps + "scarif_ground")
 #   --quality  ultra | high | balanced
 #   --views    chase (playing, behind the ship), sun (towards the visible sun), away (opposite),
+#              climb (towards the sun on the way to space, planet maps only),
 #              room (inside the biggest room with fog, maps without one skip it)
 #   --frames   measured frames per view (median and p90 are reported)
 #   --tris     1 = also list the heaviest objects of the map
-#   --steps    optional what-if steps after the views, e.g. novol,taa,noshadow (running game only)
+#   --steps    optional what-if steps after the views, e.g. nosky,novol,taa,noshadow (running game only),
+#              storm = the heaviest weather of the ray-marched clouds
 #   --flight   1 = no measurement, but six short moves with every frame saved: behind the ship, cockpit, around
 #              the ship, low flight, high above, very slow. With --fixed-fps 30 every version flies the same way.
 #
@@ -28,6 +30,7 @@ const CSV_HEAD := "map,quality,view,gpu_med_ms,gpu_p90_ms,cpu_med_ms,frame_med_m
 # Fixed beach view for the one map that starts in orbit but is also played on the ground
 const SCARIF_GROUND_POS := Vector3(320.0, -138.0, 620.0)
 const SCARIF_GROUND_LOOK := Vector3(0.0, -140.0, -300.0)
+const CLIMB_Y := 860.0
 const FLIGHT_PARTS: Array[String] = ["chase", "cockpit", "orbit", "low", "high", "slow"]
 const FLIGHT_FRAMES := 60
 # Middle of the picture, saved without compression to measure flicker
@@ -262,6 +265,13 @@ func _place_camera(view: String) -> bool:
 	var fwd := _sky_sun()
 	fwd.y = 0.0
 	fwd = fwd.normalized() if fwd.length() > 0.01 else Vector3(0.0, 0.0, -1.0)
+	if view == "climb":
+		var tid := str(root.get_node("SquadronState").get("selected_map_id"))
+		if tid != "scarif" and bool((root.get_node("CinemaFX").call("get_theater_profile", tid) as Dictionary).get("orbital_start", true)):
+			return false
+		pl.global_position.y = CLIMB_Y
+		pl.call("set_preview_camera", pl.global_position + fwd * 30.0, pl.global_position + fwd * 100.0 - Vector3.UP * 14.0, Vector3.UP, 62.0)
+		return true
 	if view == "away":
 		fwd = -fwd
 	var ext := float(pl.get("_extent"))
@@ -418,6 +428,17 @@ func _what_if(step: String) -> void:
 			env.glow_enabled = false
 		"nopost":
 			we.compositor = null
+		"nosky":
+			for e in we.compositor.compositor_effects:
+				if str(e.get_script().resource_path).ends_with("sky_volumes_fx.gd"):
+					e.enabled = false
+		"storm":
+			var sky: Node = _inst.get("_vol_cloud_deck")
+			if sky != null and sky.has_method("set_weather"):
+				sky.call("set_weather", 0.94, 0.86)
+				sky.set("_cover", sky.get("_cover_goal"))
+				sky.set("_rain", sky.get("_rain_goal"))
+				paused = false
 		"noshadow":
 			key.shadow_enabled = false
 		"taa":

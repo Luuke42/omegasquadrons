@@ -2895,7 +2895,8 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	var jwisps29: Node = b29_j.find_child("JakkuVolumetricDuststorm", true, false)
 	if jwisps29 == null:
 		jwisps29 = b29_j.find_child("DesertSandstormWisps", true, false)
-	if not FileAccess.file_exists("res://assets/skyboxes/sky_jakku.jpg") or jsky_en29 < 0.5 or jsky_tex29 == null or (jsky_tex29.resource_path != "res://assets/skyboxes/sky_jakku.jpg" and jsky_tex29 != jsky_exp29):
+	var jsky_vol29: bool = bool(cfx.call("has_sky_volumes", "jakku")) # ray-marched clouds replace the painted sky
+	if not FileAccess.file_exists("res://assets/skyboxes/sky_jakku.jpg") or (not jsky_vol29 and (jsky_en29 < 0.5 or jsky_tex29 == null or (jsky_tex29.resource_path != "res://assets/skyboxes/sky_jakku.jpg" and jsky_tex29 != jsky_exp29))):
 		push_error("SELFTEST: v0170 Jakku sky_jakku.jpg not active (en=%.1f path=%s)" % [jsky_en29, jsky_tex29.resource_path if jsky_tex29 != null else "null"])
 		ok = false
 	if not ResourceLoader.exists("res://assets/env/jakku_crashed_isd.glb"):
@@ -9432,6 +9433,93 @@ func _run_graphics_selftest(cfx: Node) -> bool:
 		push_error("SELFTEST: %s names a folder in a user directory (see tools/README.md)" % path)
 		ok = false
 	print("SELFTEST_GRAPHICS: ok=%s" % str(ok))
+	return ok
+
+# The ray-marched weather: every map fills a frame, haze and sky fit together, the graphics card draws it, and
+# "balanced" goes back to the older clouds
+func _run_sky_selftest(st: Node, cfx: Node) -> bool:
+	var ok: bool = true
+	const Recipes := preload("res://scripts/vfx/sky_recipes.gd")
+	const Volumes := preload("res://scripts/vfx/sky_volumes.gd")
+	const Effect := preload("res://scripts/vfx/sky_volumes_fx.gd")
+	for tid: String in Recipes.MAPS:
+		cfx.call("set_sky_volumes", tid)
+		var prof: Dictionary = cfx.call("get_theater_profile", tid)
+		var sky: Color = cfx.call("get_visible_horizon_linear", tid, prof)
+		var haze: Color = (prof["fog_col"] as Color).srgb_to_linear() * float(prof["fog_energy"])
+		var off: float = maxf(absf(haze.r - sky.r), maxf(absf(haze.g - sky.g), absf(haze.b - sky.b)))
+		if bool(cfx.call("is_planet_surface_theater", tid, prof)) and off > 0.01 + sky.get_luminance() * 0.03:
+			push_error("SELFTEST: haze and sky differ under the clouds of %s (haze=%s sky=%s)" % [tid, str(haze), str(sky)])
+			ok = false
+		var node: Node3D = Volumes.new()
+		node.call("setup", tid, prof["sun_dir"], "ultra", false, false, prof)
+		var frame: PackedFloat32Array = node.call("_pack", Vector3(0.0, 120.0, 380.0), Vector3(0.0, 118.0, 350.0), 1.0)
+		var finite: bool = frame.size() == Effect.PARAM_FLOATS
+		for x in frame:
+			finite = finite and is_finite(x)
+		for key: String in Recipes.MAPS[tid]:
+			finite = finite and (key == "sky" or Recipes.BASE.has(key))
+		if not finite:
+			push_error("SELFTEST: the weather of %s is wrong (%d values)" % [tid, frame.size()])
+			ok = false
+		node.free()
+	cfx.call("set_sky_volumes", "")
+
+	var quality: String = str(st.get("pc_gfx_quality"))
+	st.set("pc_gfx_quality", "ultra")
+	st.set("arriving_from_hyperspace", false)
+	st.set("selected_map_id", "narkina_5")
+	st.set("selected_ship_id", "xwing")
+	if Volumes.is_wanted("narkina_5", "ultra", false, false):
+		var battle: Node3D = (ResourceLoader.load("res://scenes/starfighter_battle.tscn") as PackedScene).instantiate()
+		root.add_child(battle)
+		for _i in range(12):
+			await process_frame
+		var deck: Node3D = battle.get("_vol_cloud_deck")
+		var dome: Node3D = battle.find_child("NarkinaDramaticSkyDome", true, false)
+		if deck == null or deck.get_script() != Volumes or dome == null or dome.visible:
+			push_error("SELFTEST: Narkina 5 has no ray-marched weather (deck=%s dome=%s)" % [str(deck), str(dome)])
+			ok = false
+		else:
+			# On the way to space the layer closes, so a climbing ship has to pass through a cloud
+			var ship: Node3D = battle.get("_player")
+			ship.set_process(false)
+			ship.set_physics_process(false)
+			var mist: float = 0.0
+			for i in range(120):
+				ship.position = Vector3(0.0, 480.0 + 4.0 * float(i), 320.0)
+				ship.call("set_preview_camera", ship.position + Vector3(0.0, 6.0, 30.0), ship.position, Vector3.UP, 62.0)
+				await process_frame
+				mist = maxf(mist, float(deck.call("sample_density_at", ship.position)))
+			var fx: CompositorEffect = deck.get("_fx")
+			if fx == null or bool(fx.get("broken")) or int(fx.get("rendered_frames")) < 30 or mist < 0.05:
+				push_error("SELFTEST: the clouds are not drawn (frames=%s mist=%.2f error=%s)" % [str(fx.get("rendered_frames")) if fx != null else "-", mist, str(fx.get("last_error")) if fx != null else "-"])
+				ok = false
+			st.set("pc_gfx_quality", "balanced")
+			st.emit_signal("pc_settings_changed")
+			for _i in range(4):
+				await process_frame
+			deck = battle.get("_vol_cloud_deck")
+			if bool(cfx.call("has_sky_volumes", "narkina_5")) or (deck != null and deck.get_script() == Volumes) or not dome.visible:
+				push_error("SELFTEST: \"balanced\" did not go back to the older clouds")
+				ok = false
+			st.set("pc_gfx_quality", "ultra")
+			st.emit_signal("pc_settings_changed")
+			for _i in range(4):
+				await process_frame
+			deck = battle.get("_vol_cloud_deck")
+			if deck == null or deck.get_script() != Volumes or dome.visible:
+				push_error("SELFTEST: \"ultra\" did not bring the ray-marched clouds back")
+				ok = false
+		battle.free()
+		await process_frame
+		if not str(cfx.get("_sky_volumes_theater")).is_empty():
+			push_error("SELFTEST: the ray-marched weather outlives its battle")
+			ok = false
+	else:
+		print("SELFTEST_SKY: skipped, this renderer keeps the older clouds")
+	st.set("pc_gfx_quality", quality)
+	print("SELFTEST_SKY: ok=%s" % str(ok))
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:
