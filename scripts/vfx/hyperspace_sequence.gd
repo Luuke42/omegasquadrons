@@ -680,8 +680,8 @@ func _build_isolated_stage_viewport() -> void:
 	_hs_subvp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	var root_vp := get_viewport()
 	if root_vp != null:
-		_hs_subvp.msaa_3d = root_vp.msaa_3d
-		_hs_subvp.scaling_3d_scale = root_vp.scaling_3d_scale
+		_hs_subvp.msaa_3d = root_vp.msaa_3d if SquadronState.is_mobile_mode() else Viewport.MSAA_2X
+		_hs_subvp.scaling_3d_scale = root_vp.scaling_3d_scale if SquadronState.is_mobile_mode() else 1.0
 		_hs_subvp.size = Vector2i(maxi(320, int(root_vp.get_visible_rect().size.x)), maxi(180, int(root_vp.get_visible_rect().size.y)))
 	_hs_svc.add_child(_hs_subvp)
 

@@ -1157,7 +1157,6 @@ func _setup_splitscreen_player2_and_viewports(tid_m: String) -> void:
 	_sv1 = SubViewport.new()
 	_sv1.world_3d = shared_w3d
 	_sv1.transparent_bg = false
-	_sv1.msaa_3d = Viewport.MSAA_2X
 	_sv1.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	_svc1.add_child(_sv1)
 
@@ -1170,9 +1169,9 @@ func _setup_splitscreen_player2_and_viewports(tid_m: String) -> void:
 	_sv2 = SubViewport.new()
 	_sv2.world_3d = shared_w3d
 	_sv2.transparent_bg = false
-	_sv2.msaa_3d = Viewport.MSAA_2X
 	_sv2.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	_svc2.add_child(_sv2)
+	_apply_split_quality()
 
 	_player.attach_camera_to_viewport(_sv1)
 	_player2.attach_camera_to_viewport(_sv2)
@@ -1192,6 +1191,11 @@ func _setup_splitscreen_player2_and_viewports(tid_m: String) -> void:
 
 	if tid_m == "scarif" and _hud2 != null:
 		_hud2.show_notice("P2 READY - " + SquadronState.get_input_device_label(SquadronState.p2_input_device, true), Color(0.95, 0.84, 0.45), 3.0)
+
+func _apply_split_quality() -> void:
+	for sv: SubViewport in [_sv1, _sv2]:
+		if sv != null and is_instance_valid(sv):
+			CinemaFX.apply_pc_graphics(null, null, sv)
 
 func _apply_splitscreen_layout() -> void:
 	if _split_bg == null or _svc1 == null or _svc2 == null:
@@ -1224,9 +1228,9 @@ func _apply_splitscreen_layout() -> void:
 		_hud2.set_split_pane(1, "P2  |  " + SquadronState.get_input_device_label(SquadronState.p2_input_device, true), SquadronState.p2_input_device, false)
 
 func _wants_sky_volumes(tid: String) -> bool:
-	return _SkyVolumes.is_wanted(tid, SquadronState.pc_gfx_quality, VRManager.is_vr_or_preview(), SquadronState.is_mobile_mode())
+	return _SkyVolumes.is_wanted(tid, VRManager.is_vr_or_preview(), SquadronState.is_mobile_mode())
 
-# Ray-marched weather where the graphics card can draw it. Phones, VR and MSAA keep the older cloud deck.
+# Ray-marched weather where the graphics card can draw it. Phones and VR keep the older cloud deck.
 func _make_cloud_deck(tid: String) -> void:
 	var volumes: bool = CinemaFX.has_sky_volumes(tid)
 	var kind: GDScript = _VolumetricCloudDeck
@@ -1250,7 +1254,7 @@ func _make_cloud_deck(tid: String) -> void:
 	var vcd_sun: Vector3 = (vcd_prof.get("sun_dir", Vector3(-0.45, 0.38, -0.80)) as Vector3).normalized()
 	_vol_cloud_deck.call("setup", tid, vcd_sun, SquadronState.pc_gfx_quality, SquadronState.is_mobile_mode(), VRManager.is_vr_or_preview(), vcd_prof)
 
-# Quality and VR decide between the ray-marched weather and the older clouds. Sky and haze change with them.
+# VR and the graphics card decide between the ray-marched weather and the older clouds. Sky and haze change with them.
 func _switch_sky() -> void:
 	var tid: String = str(_theater.get("id", ""))
 	var want: bool = _wants_sky_volumes(tid)
@@ -1264,6 +1268,8 @@ func _switch_sky() -> void:
 func _on_pc_settings_changed() -> void:
 	_switch_sky()
 	CinemaFX.apply_pc_graphics(_world_env, _key_sun, get_viewport())
+	CinemaFX.apply_theater_bounce_lights(self, str(_theater.get("id", "")), SquadronState.pc_gfx_quality)
+	_apply_split_quality()
 	_bf2_comp_fx = _BF2CompositorFX.apply_to_world_env(_world_env, get_viewport(), SquadronState.pc_gfx_quality, VRManager.is_vr_or_preview(), SquadronState.is_mobile_mode(), CinemaFX.is_space_battle(str(_theater.get("id", ""))))
 	_make_cloud_deck(str(_theater.get("id", "")))
 

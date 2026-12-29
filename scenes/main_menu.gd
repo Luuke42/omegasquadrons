@@ -5030,6 +5030,12 @@ func _rebuild_options_columns() -> void:
 			_rebuild_options_columns()
 		)
 		gx_l.add_child(_pc_gfx_btn)
+		var gfx_hint := Label.new()
+		gfx_hint.text = SquadronState.get_pc_gfx_hint()
+		gfx_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		gfx_hint.add_theme_font_size_override("font_size", 11)
+		gfx_hint.add_theme_color_override("font_color", SwUiTheme.TEXT_MUTED)
+		gx_l.add_child(gfx_hint)
 
 	_mobile_gfx_btn = _make_opt_btn("OptionsGfxQualityBtn", "MOBILE GFX: " + SquadronState.get_mobile_gfx_label(), false, false, 36, 11)
 	_mobile_gfx_btn.pressed.connect(func():

@@ -2747,6 +2747,7 @@ var _active_cloud_fields: Array[Dictionary] = []
 var _active_cloud_mats: Array[ShaderMaterial] = []
 var _all_volumetric_boxes: Array[Dictionary] = []
 const _SkyRecipes := preload("res://scripts/vfx/sky_recipes.gd")
+const _BF2Compositor := preload("res://scripts/vfx/bf2_compositor_fx.gd")
 var _sky_volumes_theater: String = ""    # the map whose weather sky_volumes.gd draws, see set_sky_volumes()
 var _sky_volumes: WeakRef = null
 
@@ -5624,16 +5625,18 @@ func apply_mobile_graphics(world_env: WorldEnvironment, key_sun: DirectionalLigh
 				vm2.set_shader_parameter("march_steps", mini(c_steps, int(vb.get("base_steps", 10))))
 				vm2.set_shader_parameter("godray_strength", float(vb.get("base_godray", 0.0)))
 
+# The three desktop modes. Smoothing and picture size are in bf2_compositor_fx.gd, apply_viewport_quality().
 func get_pc_gfx_spec() -> Dictionary:
 	match SquadronState.pc_gfx_quality:
-		"balanced":
+		"balanced": # PERFORMANCE
 			return {
 				"shadow_size": 2048,
+				"shadow_filter": RenderingServer.SHADOW_QUALITY_SOFT_LOW,
 				"shadow_splits": DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS,
-				"msaa": Viewport.MSAA_2X,
-				"fxaa": true,
 				"ssao": true,
+				"ssao_quality": RenderingServer.ENV_SSAO_QUALITY_LOW,
 				"ssil": false,
+				"ssil_quality": RenderingServer.ENV_SSIL_QUALITY_LOW,
 				"ssr": false,
 				"ssr_steps": 24,
 				"vol_fog": false,
@@ -5641,14 +5644,15 @@ func get_pc_gfx_spec() -> Dictionary:
 				"godray_shadows": false,
 				"high_tier": false,
 			}
-		"high":
+		"high": # BALANCED
 			return {
 				"shadow_size": 4096,
+				"shadow_filter": RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM,
 				"shadow_splits": DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS,
-				"msaa": Viewport.MSAA_2X,
-				"fxaa": true,
 				"ssao": true,
+				"ssao_quality": RenderingServer.ENV_SSAO_QUALITY_MEDIUM,
 				"ssil": true,
+				"ssil_quality": RenderingServer.ENV_SSIL_QUALITY_LOW,
 				"ssr": true,
 				"ssr_steps": 32,
 				"vol_fog": true,
@@ -5656,14 +5660,15 @@ func get_pc_gfx_spec() -> Dictionary:
 				"godray_shadows": false,
 				"high_tier": true,
 			}
-		_:
+		_: # CINEMATIC
 			return {
 				"shadow_size": 4096,
+				"shadow_filter": RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM,
 				"shadow_splits": DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS,
-				"msaa": Viewport.MSAA_2X,
-				"fxaa": true,
 				"ssao": true,
+				"ssao_quality": RenderingServer.ENV_SSAO_QUALITY_HIGH,
 				"ssil": true,
+				"ssil_quality": RenderingServer.ENV_SSIL_QUALITY_HIGH,
 				"ssr": true,
 				"ssr_steps": 48,
 				"vol_fog": true,
@@ -5773,8 +5778,6 @@ func _apply_theater_gi_to_env(env: Environment, theater_id: String, is_space_the
 func apply_theater_bounce_lights(env_parent: Node3D, theater_id: String, quality_mode: String = "ultra") -> DirectionalLight3D:
 	if env_parent == null or not is_instance_valid(env_parent) or is_mobile_gfx() or VRManager.is_vr_or_preview():
 		return null
-	if quality_mode == "balanced":
-		return null
 	var existing: Node = env_parent.get_node_or_null("TheaterPlanetaryBounceLight")
 	var bl: DirectionalLight3D = existing as DirectionalLight3D
 	if bl == null:
@@ -5787,7 +5790,8 @@ func apply_theater_bounce_lights(env_parent: Node3D, theater_id: String, quality
 	var is_space: bool = bool(p.get("orbital_start", true)) and (not theater_id.begins_with("hangar"))
 	var gp: Dictionary = _get_theater_gi_profile(theater_id, is_space)
 	bl.light_color = gp.get("bounce_col", Color(0.36, 0.56, 0.84)) as Color
-	var orbit_e: float = float(gp.get("bounce_e", 0.36)) * (1.0 if quality_mode == "ultra" else 0.78)
+	var part: float = 1.0 if quality_mode == "ultra" else (0.0 if quality_mode == "balanced" else 0.78)
+	var orbit_e: float = float(gp.get("bounce_e", 0.36)) * part
 	var surface_e: float = orbit_e * float(p.get("surf_bounce_mul", 1.0))
 	bl.set_meta("orbit_energy", orbit_e)
 	bl.set_meta("surface_energy", surface_e)
@@ -5816,9 +5820,15 @@ func apply_pc_graphics(world_env: WorldEnvironment, key_sun: DirectionalLight3D,
 	var spec: Dictionary = get_pc_gfx_spec()
 	var target_vp: Viewport = vp if vp != null else get_viewport()
 	if target_vp != null:
-		target_vp.msaa_3d = int(spec["msaa"])
-		target_vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if bool(spec.get("fxaa", true)) else Viewport.SCREEN_SPACE_AA_DISABLED
+		if _BF2Compositor._is_environment_blocked(false): # no Vulkan: no FSR 2 and no TAA
+			target_vp.msaa_3d = Viewport.MSAA_2X
+			target_vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
+		else:
+			_BF2Compositor.apply_viewport_quality(target_vp, SquadronState.pc_gfx_quality, not _active_theater.is_empty() and is_space_battle(_active_theater))
 	RenderingServer.directional_shadow_atlas_set_size(int(spec["shadow_size"]), true)
+	RenderingServer.directional_soft_shadow_filter_set_quality(int(spec["shadow_filter"]))
+	RenderingServer.environment_set_ssao_quality(int(spec["ssao_quality"]), true, 0.5, 2, 50.0, 300.0)
+	RenderingServer.environment_set_ssil_quality(int(spec["ssil_quality"]), true, 0.5, 4, 50.0, 300.0)
 	if world_env != null and world_env.environment != null:
 		var env: Environment = world_env.environment
 		var high_tier: bool = bool(spec.get("high_tier", true))

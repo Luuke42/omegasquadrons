@@ -1,7 +1,7 @@
 extends Node3D
 
 # The weather of a planet map on the desktop: ray-marched clouds with rain veils, dust, light shafts and cloud
-# shadows. It answers the same calls as volumetric_cloud_deck.gd, which still serves phones, VR and MSAA.
+# shadows. It answers the same calls as volumetric_cloud_deck.gd, which still serves phones and VR.
 # This node works out the values of a frame, sky_volumes_fx.gd draws them, sky_recipes.gd holds the maps.
 # For directors: set_weather(cover, rain), flash(place, strength, colour), wind, dust_gain. Strictly 7-bit ASCII.
 
@@ -12,6 +12,7 @@ const _Compositor := preload("res://scripts/vfx/bf2_compositor_fx.gd")
 const CLOSING_FROM: float = 640.0    # on the way to space the layer closes between these heights of the camera
 const CLOSING_TO: float = 1000.0
 const HEAVY_RAIN: float = 0.0007     # rain veils of set_weather(..., 1.0), share of the light per metre
+const STEPS: Dictionary = {"ultra": 72.0, "high": 56.0, "balanced": 44.0}   # samples along the longest rays
 
 static var _failed: bool = false     # the effect does not run on this graphics card
 
@@ -42,9 +43,9 @@ var _mist: float = 0.0
 
 
 # Can be asked before there is a compositor. BF2CompositorFX takes it away on phones, without Vulkan and in tests
-# without a window. Under MSAA ("balanced") the effect would paint into a picture that is thrown away.
-static func is_wanted(theater: String, quality: String, in_vr: bool, mobile: bool) -> bool:
-	if _failed or in_vr or quality.strip_edges().to_lower() == "balanced" or not _Recipes.has(theater):
+# without a window.
+static func is_wanted(theater: String, in_vr: bool, mobile: bool) -> bool:
+	if _failed or in_vr or not _Recipes.has(theater):
 		return false
 	return not _Compositor._is_environment_blocked(mobile)
 
@@ -72,15 +73,17 @@ func attach(world_env: WorldEnvironment, key_sun: DirectionalLight3D) -> void:
 
 
 func setup(theater_id: String, sun_dir: Vector3, quality_mode: String = "ultra", _mobile_mode: bool = false, _vr_mode: bool = false, prof: Dictionary = {}) -> void:
+	var again: bool = theater_id.strip_edges().to_lower() == _theater
 	_theater = theater_id.strip_edges().to_lower()
 	_r = _Recipes.get_recipe(_theater)
-	wind = _r["wind"] as Vector2
 	if sun_dir.length_squared() > 0.0001:
 		_sun_dir = sun_dir.normalized()
-	_cover = float(_r["cover"])
-	_cover_goal = _cover
-	_rain = float(_r["rain"])
-	_rain_goal = _rain
+	if not again: # a new graphics mode keeps the weather of the battle
+		wind = _r["wind"] as Vector2
+		_cover = float(_r["cover"])
+		_cover_goal = _cover
+		_rain = float(_r["rain"])
+		_rain_goal = _rain
 	var c: Color
 	if _r.has("sky"):
 		c = _r["sky"] as Color
@@ -90,10 +93,7 @@ func setup(theater_id: String, sun_dir: Vector3, quality_mode: String = "ultra",
 		var horizon: Color = (prof.get("horizon_col", Color(0.70, 0.84, 0.95)) as Color).srgb_to_linear()
 		c = zenith * 0.45 + middle * 0.45 + horizon * 0.10
 	_sky_light = _vec(c) * float(prof.get("sky_gain", 0.88)) * float(_r["sky_gain"])
-	var full: bool = quality_mode.strip_edges().to_lower() == "ultra"
-	_steps = 72.0 if full else 56.0
-	if _fx != null:
-		_fx.set("ratio", 2 if full else 3)
+	_steps = float(STEPS.get(quality_mode.strip_edges().to_lower(), 72.0))
 
 
 # cover: 0 = clear sky, 1 = closed. rain: 0 = dry, 1 = downpour. The weather follows within a few seconds.

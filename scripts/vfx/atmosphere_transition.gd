@@ -983,7 +983,7 @@ func _apply_altitude(delta: float, instant: bool) -> void:
 			var vf_base: float = float(_profile.get("vol_fog_density", 0.00022))
 			# Clear-weather maps have no visible volumetric fog on the ground, only the cloud layer needs it there.
 			var vf_seen: bool = _cloud_passage > 0.08 or (atmo_blend > 0.24 and CinemaFX.has_visible_volumetric_fog(_profile))
-			var vf_on: bool = vf_seen and vf_base > 0.00001 and not VRManager.should_disable_volumetric_fog()
+			var vf_on: bool = vf_seen and vf_base > 0.00001 and SquadronState.pc_gfx_quality != "balanced" and not VRManager.should_disable_volumetric_fog()
 			env.volumetric_fog_enabled = vf_on
 			if vf_on:
 				var vwf_k: float = _weather_fog_blend * _smoothstep(0.24, 0.95, atmo_blend)
