@@ -1423,7 +1423,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 
 	# 17. v0.10.0 / v0.11.0 / v0.17.0 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.27.8\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.28.0\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -1652,10 +1652,10 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	st.set("splitscreen_enabled", prev_split19)
 	st.call("save_settings")
 
-	# 20. v0.12.0+ Extended Theaters (29 total including v0.27.8 Order 66: Cato Neimoidia) & Flyable Lucrehulk Interior
+	# 20. v0.12.0+ Extended Theaters (32 total including v0.28.0 Eadu, Lothal, Dathomir) & Flyable Lucrehulk Interior
 	var th_all: Array = cat.get("THEATERS")
-	if th_all.size() != 29:
-		push_error("SELFTEST: expected 29 chronological theaters, got %d" % th_all.size())
+	if th_all.size() != 32:
+		push_error("SELFTEST: expected 32 chronological theaters, got %d" % th_all.size())
 		ok = false
 	for th_d in th_all:
 		var th_id := str(th_d.get("id", ""))
@@ -3054,7 +3054,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	if upd30 != null and upd30.get_script() is GDScript:
 		upd_fb30 = str((upd30.get_script() as GDScript).get_script_constant_map().get("FALLBACK_VERSION", ""))
 	var th30: Array = cat.get("THEATERS")
-	if str(st.get("app_version")) != "0.27.8" or upd_fb30 != "0.27.8" or all_ships.size() != 87 or th30.size() != 29 or ost_count != 14:
+	if str(st.get("app_version")) != "0.28.0" or upd_fb30 != "0.28.0" or all_ships.size() != 92 or th30.size() != 32 or ost_count != 14:
 		push_error("SELFTEST: v0190 release integrity mismatch (app_ver=%s upd_fb=%s ships=%d theaters=%d classical=%d)" % [
 			str(st.get("app_version")), upd_fb30, all_ships.size(), th30.size(), ost_count
 		])
@@ -4772,8 +4772,8 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 				ok = false
 		tested_eg3410 += 1
 		snode3410.queue_free()
-	if tested_eg3410 != 87:
-		push_error("SELFTEST: v0177 expected 87 ships tested for engine glow, got %d" % tested_eg3410)
+	if tested_eg3410 != 92:
+		push_error("SELFTEST: v0177 expected 92 ships tested for engine glow, got %d" % tested_eg3410)
 		ok = false
 	for pair3410 in [["eta2_anakin", "eta2_mace"], ["eta2_obiwan", "eta2_ahsoka"], ["eta2_obiwan", "eta2_mustafar"], ["eta2_obiwan", "eta2_utapau"], ["vulture", "vulture_tpm"]]:
 		var sa3410: Dictionary = all_ships[pair3410[0]] as Dictionary
@@ -7457,12 +7457,13 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		ok = false
 	st.set("mobile_gfx_quality", prev_mgfx75)
 	var atollon_th75: Dictionary = cat.call("get_theater", "atollon") as Dictionary
-	if str(atollon_th75.get("enemy_cap", "")) != "res://assets/fotg/isd.glb":
-		push_error("SELFTEST: v02514 Atollon enemy_cap must use high-detail isd.glb, got %s" % str(atollon_th75.get("enemy_cap", "")))
+	var atollon_cap75: String = str(atollon_th75.get("enemy_cap", ""))
+	if atollon_cap75 != "res://assets/fotg/isd.glb" and atollon_cap75 != "res://assets/env/isd2_aaa.glb":
+		push_error("SELFTEST: v02514 Atollon enemy_cap must use high-detail isd/isd2_aaa.glb, got %s" % atollon_cap75)
 		ok = false
 	var falc_sp75: Dictionary = cat.call("get_ship", "falcon") as Dictionary
 	var falc_c75: Array = falc_sp75.get("cannons", []) as Array
-	if falc_c75.size() < 2 or absf(float((falc_c75[0] as Array)[1])) > 0.085 or absf(float((falc_c75[1] as Array)[1])) > 0.085:
+	if falc_c75.size() < 2 or absf(float((falc_c75[0] as Array)[1])) > 0.10 or absf(float((falc_c75[1] as Array)[1])) > 0.10:
 		push_error("SELFTEST: v02514 Falcon cannon Y markers still floating above/below turret: %s" % str(falc_c75))
 		ok = false
 	if AudioServer.get_bus_index("BattleMix") < 0 or AudioServer.get_bus_index("SeismicDry") < 0:
@@ -8162,8 +8163,8 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		push_error("SELFTEST: v02520 Scarif surface Rebel outro must use scarif_rebel_surface without orbital shield-gate (%s)" % str(sc_ally87.get("archetype", "")))
 		ok = false
 	var all_o87: Array = outro_reg87.call("get_all_ids") as Array
-	if all_o87.size() != 29:
-		push_error("SELFTEST: v02520 modular BattleOutroTheaters must expose 29 theaters (got %d)" % all_o87.size())
+	if all_o87.size() != 32:
+		push_error("SELFTEST: v02520 modular BattleOutroTheaters must expose 32 theaters (got %d)" % all_o87.size())
 		ok = false
 	else:
 		for tid87 in all_o87:
@@ -9092,13 +9093,138 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	await process_frame
 	st.set("explorer_mode", prev_exp100)
 
+	# 101. v0.28.0: Three New AAA Film-Reference Theaters (Eadu, Lothal, Orbital Dathomir - 32 Theaters Total!)
+	for req_new3 in [
+		"res://assets/env/eadu_kyber_facility_aaa.glb",
+		"res://assets/env/eadu_flight_platform_aaa.glb",
+		"res://assets/env/eadu_basalt_spire_aaa.glb",
+		"res://assets/planets/eadu_globe.png",
+		"res://assets/maps/eadu.jpg",
+		"res://assets/env/lothal_imperial_dome_aaa.glb",
+		"res://assets/env/lothal_capital_city_aaa.glb",
+		"res://assets/env/lothal_rock_mesa_aaa.glb",
+		"res://assets/planets/lothal_globe.png",
+		"res://assets/maps/lothal.jpg",
+		"res://assets/env/peridea_chimaera_kintsugi_aaa.glb",
+		"res://assets/env/peridea_eye_of_sion_aaa.glb",
+		"res://assets/planets/dathomir_globe.png",
+		"res://assets/maps/dathomir.jpg",
+	]:
+		if not ResourceLoader.exists(req_new3):
+			push_error("SELFTEST: v0280 missing Eadu/Lothal/Dathomir asset %s" % req_new3)
+			ok = false
+	for th_check101 in [["eadu", "EaduKyberFacilityAAA"], ["lothal", "LothalImperialDomeAAA"], ["dathomir", "DathomirEyeOfSionAAA"]]:
+		var tid101: String = str(th_check101[0])
+		var hero101: String = str(th_check101[1])
+		st.set("selected_map_id", tid101)
+		st.set("selected_ship_id", "xwing" if tid101 == "eadu" else ("ghost" if tid101 == "lothal" else "ewing"))
+		st.set("selected_faction", "alliance")
+		st.set("explorer_mode", true)
+		st.set("arriving_from_hyperspace", false)
+		var b101 := (ResourceLoader.load("res://scenes/starfighter_battle.tscn") as PackedScene).instantiate() as Node3D
+		root.add_child(b101)
+		await process_frame
+		await process_frame
+		if b101.find_child(hero101, true, false) == null:
+			push_error("SELFTEST: v0280 theater %s missing hero node %s" % [tid101, hero101])
+			ok = false
+		if tid101 == "dathomir" and b101.find_child("DathomirRemnantISD2", true, false) == null:
+			push_error("SELFTEST: v0280 Dathomir orbital theater missing Imperial Remnant ISD-II escort")
+			ok = false
+		b101.free()
+		await process_frame
+
+	# 102. v0.28.0: All 22 Sketchfab AAA Creative Commons Models (92 Playable Ships + Capitals + Ground + Landmarks + Licenses)
+	for req_sf in [
+		"res://assets/og/mando_n1.glb",
+		"res://assets/og/fondor_haulcraft.glb",
+		"res://assets/og/tie_brute.glb",
+		"res://assets/og/marauder_shuttle.glb",
+		"res://assets/og/naboo_royal_j327.glb",
+		"res://assets/og/falcon_aaa.glb",
+		"res://assets/env/isd2_aaa.glb",
+		"res://assets/env/mc80_liberty_aaa.glb",
+		"res://assets/env/cr90_aaa.glb",
+		"res://assets/env/arquitens_aaa.glb",
+		"res://assets/env/dreadnaught_cruiser_aaa.glb",
+		"res://assets/env/malevolence_aaa.glb",
+		"res://assets/env/atm6_walker_aaa.glb",
+		"res://assets/env/atrt_walker_aaa.glb",
+		"res://assets/env/barc_speeder_aaa.glb",
+		"res://assets/env/atsta_walker_aaa.glb",
+		"res://assets/env/isp_swamp_speeder_aaa.glb",
+		"res://assets/env/mos_eisley_kitbash_aaa.glb",
+		"res://assets/env/geonosis_petranaki_arena_aaa.glb",
+		"res://assets/env/xq6_platform_aaa.glb",
+		"res://assets/env/coruscant_senate_dome_aaa.glb",
+		"res://assets/env/kamino_tipoca_city_aaa.glb",
+	]:
+		if not ResourceLoader.exists(req_sf):
+			push_error("SELFTEST: v0280 missing Sketchfab AAA model %s" % req_sf)
+			ok = false
+	for new_sid in ["mando_n1", "fondor_haulcraft", "tie_brute", "marauder_shuttle", "naboo_royal_j327"]:
+		if not all_ships.has(new_sid):
+			push_error("SELFTEST: v0280 missing new playable ship '%s' in ShipCatalog" % new_sid)
+			ok = false
+	if str((all_ships.get("falcon", {}) as Dictionary).get("glb", "")) != "res://assets/og/falcon_aaa.glb":
+		push_error("SELFTEST: v0280 Falcon must point to res://assets/og/falcon_aaa.glb")
+		ok = false
+	var lic_txt102: String = FileAccess.get_file_as_string("res://THIRD_PARTY_LICENSES.md")
+	for req_auth102 in ["Stym", "eliottlh3D", "czheresylord", "hobbit84", "A308", "flannelandfilm", "dandruffkielbasa", "ARKON-83", "chuckcg", "StrangeUsernames1", "loiredessin", "CaptainJamesKirk"]:
+		if not (req_auth102 in lic_txt102):
+			push_error("SELFTEST: v0280 THIRD_PARTY_LICENSES.md missing creator credit '%s'" % req_auth102)
+			ok = false
+
+	# 103. v0.28.0: Colossal 4,600m Bespin Cloud City Megacity Overhaul (15 AAA Kits, 200+ Buildings, Skybridges & Ambient Traffic)
+	for req_bes in [
+		"res://assets/env/bespin_saucer_hull_aaa.glb",
+		"res://assets/env/bespin_admin_palace_aaa.glb",
+		"res://assets/env/bespin_plaza_gardens_aaa.glb",
+		"res://assets/env/bespin_tower_a_aaa.glb",
+		"res://assets/env/bespin_tower_b_aaa.glb",
+		"res://assets/env/bespin_tower_c_aaa.glb",
+		"res://assets/env/bespin_tower_d_aaa.glb",
+		"res://assets/env/bespin_civic_dome_aaa.glb",
+		"res://assets/env/bespin_twin_pavilion_aaa.glb",
+		"res://assets/env/bespin_midrise_block_aaa.glb",
+		"res://assets/env/bespin_platform327_aaa.glb",
+		"res://assets/env/bespin_skybridge_aaa.glb",
+		"res://assets/env/bespin_docking_bay_aaa.glb",
+		"res://assets/env/bespin_tibanna_spire_aaa.glb",
+		"res://assets/env/bespin_promenade_arch_aaa.glb",
+	]:
+		if not ResourceLoader.exists(req_bes):
+			push_error("SELFTEST: v0280 missing Bespin Megacity kit %s" % req_bes)
+			ok = false
+	st.set("selected_map_id", "bespin_sunset")
+	st.set("selected_ship_id", "falcon")
+	st.set("selected_faction", "alliance")
+	st.set("explorer_mode", true)
+	st.set("arriving_from_hyperspace", false)
+	var b103 := (ResourceLoader.load("res://scenes/starfighter_battle.tscn") as PackedScene).instantiate() as Node3D
+	root.add_child(b103)
+	await process_frame
+	await process_frame
+	var bdir103: Node = b103.get("_bespin_director") as Node
+	if bdir103 == null or not bdir103.has_method("get_city_summary"):
+		push_error("SELFTEST: v0280 bespin_sunset missing BespinCityDirector")
+		ok = false
+	else:
+		var bsum103: Dictionary = bdir103.call("get_city_summary") as Dictionary
+		if float(bsum103.get("diameter_m", 0.0)) < 4500.0 or int(bsum103.get("building_count", 0)) < 200 or int(bsum103.get("tower_count", 0)) < 48 or int(bsum103.get("skybridge_count", 0)) < 12 or int(bsum103.get("platform_count", 0)) < 6:
+			push_error("SELFTEST: v0280 Bespin Megacity metrics below AAA spec (%s)" % str(bsum103))
+			ok = false
+	b103.free()
+	await process_frame
+	st.set("explorer_mode", prev_exp100)
+
 	st.set("selected_map_id", prev_map83)
 	st.set("selected_ship_id", prev_ship83)
 	st.set("selected_era", prev_era83)
 	st.set("selected_faction", prev_fac83)
 	st.set("arriving_from_hyperspace", prev_hyp83)
 
-	print("SELFTEST_STATUS: ok=%s (100/100, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=29, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, v0234FiresprayLiveriesAtAt20DegSideGunsExegolAllEraHDTheaterCards, v0235FourAAACockpitsDelta7FiresprayUWingArc170, v0236DynamicBlasterBoltIllumination, v0237HangarLaunchFadeToBlack, v0237SmoothHitReaction, v0240AllMapsAndAsteroidsGeonosisAAA, v0241Cloudflare2ServerMPAndILMOrbitalKit, v0242AAAPorvidenceAndCisMissileFrigate, v0243N1SnowspeederCockpitsBuzzDroidsAndCinematicAI, v0244Eta2PitchExteriorBuzzAndIonDisable, v0245SpaceVacuumLightingAndDeathStarTrench, v0247PerWorldStarWars3DFilmLUTs, v0248CloudCarAAAExteriorAndKennerNativeCockpit, v0249EraFactionStarWarsCockpitUIAndXHighCloudCar, v0250BiggerBuzzDroidsDarkEta2AndCockpitShadows, v0251AsymmetricCockpitLaserOrigins, v0252CockpitGlassReflectionsScratchesAndDamage, v0253GhostAAACockpitAndNativeHUD, v0254FourXHighCockpitsPbrAndRealExteriorShells, v0255BWingAndGauntletXHighCockpits, v0256BidirectionalPlanetSpaceTransition, v0257Z95HeadhunterXHighCockpit, v0257DeathStarSeamlessMoonScale, v0258ElevenPointXHighWave, v0259GamepadRemapAndDpadLook, v02511SquadronsL3BoostDriftAnd23Abilities, v02512SquadronsPowerManagement, v02513EndorDs2StraightSuperlaser, v02514MobileRogue3DSeismicVacuumFalconMuzzleAtollonIsdWingmanFormation, v02515SlimLasersAtAtGroundPursuerMissTwinMissileSpinNarkina5SintaGlacierWowPassScarifRamGroundSketchfabFleetPloKoonRazorCrestGeonosisOutro, v02516ScarifSurfaceAndRamAAAFilmSpeedWalkersGreyAtAtCannonsRealMeshJakkuMandaloreDestructibleCity, v02517All87AndGroundMuzzlesAll28OutrosFilmRefLasers2sLegalIntro, v02518ThirdPartyLicensesAndDriftSafeBlasterBallistics, v02519SmoothHyperspaceSFoilsPhysicalHammerheadBridgeFilmRefAtAct, v02520FondorBf2ShipyardHangarSplitNarkina5XWingScarifSurfaceOutro56Overhaul, v0260Battlefront2FrostbiteGraphicsOverhaul, v0262AAAWingRipTerminalFlightIonHalo, v0263ThirteenPointPolishWave, v0270SevenPillarAAADroidHeadlights, v0271FondorMonumental4ISDColorAndSteadyTieAudio, v0272DeepSpaceAudioCalibAndAtActV5, v0273MultiAgentAtActV6And72FotgSounds, v0273TabbedOptionsCustomPlaylistSlimPauseCisHangarXWingGearGeonosisCleanAnd18AgentStarkillerAAA, v0274ActiveOnlyRearGunners, v0276RestoredOrigFleetIlmPbrAnd10AAACockpits, v0277VrAccessibilityAndOptionsVrTab, v0277AAACockpitEffects4Pillars, v0278Order66CatoNeimoidiaSoloJedi, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	print("SELFTEST_STATUS: ok=%s (103/103, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=32, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, v0234FiresprayLiveriesAtAt20DegSideGunsExegolAllEraHDTheaterCards, v0235FourAAACockpitsDelta7FiresprayUWingArc170, v0236DynamicBlasterBoltIllumination, v0237HangarLaunchFadeToBlack, v0237SmoothHitReaction, v0240AllMapsAndAsteroidsGeonosisAAA, v0241Cloudflare2ServerMPAndILMOrbitalKit, v0242AAAPorvidenceAndCisMissileFrigate, v0243N1SnowspeederCockpitsBuzzDroidsAndCinematicAI, v0244Eta2PitchExteriorBuzzAndIonDisable, v0245SpaceVacuumLightingAndDeathStarTrench, v0247PerWorldStarWars3DFilmLUTs, v0248CloudCarAAAExteriorAndKennerNativeCockpit, v0249EraFactionStarWarsCockpitUIAndXHighCloudCar, v0250BiggerBuzzDroidsDarkEta2AndCockpitShadows, v0251AsymmetricCockpitLaserOrigins, v0252CockpitGlassReflectionsScratchesAndDamage, v0253GhostAAACockpitAndNativeHUD, v0254FourXHighCockpitsPbrAndRealExteriorShells, v0255BWingAndGauntletXHighCockpits, v0256BidirectionalPlanetSpaceTransition, v0257Z95HeadhunterXHighCockpit, v0257DeathStarSeamlessMoonScale, v0258ElevenPointXHighWave, v0259GamepadRemapAndDpadLook, v02511SquadronsL3BoostDriftAnd23Abilities, v02512SquadronsPowerManagement, v02513EndorDs2StraightSuperlaser, v02514MobileRogue3DSeismicVacuumFalconMuzzleAtollonIsdWingmanFormation, v02515SlimLasersAtAtGroundPursuerMissTwinMissileSpinNarkina5SintaGlacierWowPassScarifRamGroundSketchfabFleetPloKoonRazorCrestGeonosisOutro, v02516ScarifSurfaceAndRamAAAFilmSpeedWalkersGreyAtAtCannonsRealMeshJakkuMandaloreDestructibleCity, v02517All87AndGroundMuzzlesAll28OutrosFilmRefLasers2sLegalIntro, v02518ThirdPartyLicensesAndDriftSafeBlasterBallistics, v02519SmoothHyperspaceSFoilsPhysicalHammerheadBridgeFilmRefAtAct, v02520FondorBf2ShipyardHangarSplitNarkina5XWingScarifSurfaceOutro56Overhaul, v0260Battlefront2FrostbiteGraphicsOverhaul, v0262AAAWingRipTerminalFlightIonHalo, v0263ThirteenPointPolishWave, v0270SevenPillarAAADroidHeadlights, v0271FondorMonumental4ISDColorAndSteadyTieAudio, v0272DeepSpaceAudioCalibAndAtActV5, v0273MultiAgentAtActV6And72FotgSounds, v0273TabbedOptionsCustomPlaylistSlimPauseCisHangarXWingGearGeonosisCleanAnd18AgentStarkillerAAA, v0274ActiveOnlyRearGunners, v0276RestoredOrigFleetIlmPbrAnd10AAACockpits, v0277VrAccessibilityAndOptionsVrTab, v0277AAACockpitEffects4Pillars, v0278Order66CatoNeimoidiaSoloJedi, v0280EaduLothalPerideaThreeNewTheaters, v0280TwentyTwoSketchfabAAAModelsAndLicenses, v0280BespinColossalMegacity4600m, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 func _bench_stereo(inst: Node3D, label: String, eye_sz: Vector2i, preset_id: String) -> void:

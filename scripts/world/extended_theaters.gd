@@ -1749,7 +1749,7 @@ func _build_lucrehulk_dock(
 		["res://assets/fotg/lucrehulk.glb", 1120.0, Vector3(-760.0, 520.0, -1480.0), 18.0],
 		["res://assets/fotg/lucrehulk.glb", 1100.0, Vector3(960.0, 210.0, -1520.0), -26.0],
 		["res://assets/fotg/lucrehulk.glb", 1100.0, Vector3(860.0, -440.0, -1420.0), -14.0],
-		["res://assets/fotg/dreadnaught.glb", 600.0, Vector3(-820.0, -160.0, -760.0), 22.0],
+		["res://assets/env/dreadnaught_cruiser_aaa.glb", 600.0, Vector3(-820.0, -160.0, -760.0), 22.0],
 		["res://assets/env/cis_missile_frigate_aaa.glb", 500.0, Vector3(760.0, 310.0, -780.0), -28.0],
 	]
 	for ds in docked_specs:
@@ -2157,10 +2157,11 @@ func _build_fondor(
 	# 7. Battlefront II Orbital Fleet Staging around the 4.9 km Ring Aperture & Clamp Berths (ZERO overlap verified!)
 	var escort_specs: Array = [
 		["res://assets/env/mc80_liberty_aaa.glb", 680.0, Vector3(-75.0, 395.0, -45.0), 124.0, true],
-		["res://assets/fotg/arquitens.glb", 310.0, Vector3(780.0, 185.0, 1820.0), -142.0, true],
+		["res://assets/env/arquitens_aaa.glb", 310.0, Vector3(780.0, 185.0, 1820.0), -142.0, true],
 		["res://assets/env/raider_corvette_aaa.glb", 220.0, Vector3(580.0, -145.0, 1340.0), -118.0, true],
 		["res://assets/fotg/gozanti.glb", 110.0, Vector3(-860.0, 295.0, 1260.0), 48.0, true],
-		["res://assets/fotg/cr90.glb", 220.0, Vector3(-980.0, 440.0, 420.0), 154.0, true],
+		["res://assets/env/cr90_aaa.glb", 220.0, Vector3(-980.0, 440.0, 420.0), 154.0, true],
+		["res://assets/env/xq6_platform_aaa.glb", 480.0, Vector3(1340.0, -215.0, 940.0), -34.0, true],
 	]
 	for es in escort_specs:
 		var egp: String = str(es[0])
@@ -2174,9 +2175,9 @@ func _build_fondor(
 
 	# Distant Orbital Defense Armada silhouettes framing Fondor deep-space horizon
 	_spawn_distant_skybox_fleet(root, "FondorFleet", [
-		["res://assets/fotg/isd.glb", 1680.0, Vector3(-3650.0, 740.0, -5650.0), Vector3(4.0, 30.0, -4.0)],
-		["res://assets/fotg/isd.glb", 1780.0, Vector3(3480.0, 820.0, -5920.0), Vector3(3.0, -36.0, 5.0)],
-		["res://assets/fotg/arquitens.glb", 680.0, Vector3(-1680.0, 760.0, -4980.0), Vector3(2.0, 22.0, -3.0)],
+		["res://assets/env/isd2_aaa.glb", 1680.0, Vector3(-3650.0, 740.0, -5650.0), Vector3(4.0, 30.0, -4.0)],
+		["res://assets/env/isd2_aaa.glb", 1780.0, Vector3(3480.0, 820.0, -5920.0), Vector3(3.0, -36.0, 5.0)],
+		["res://assets/env/arquitens_aaa.glb", 680.0, Vector3(-1680.0, 760.0, -4980.0), Vector3(2.0, 22.0, -3.0)],
 	], Color(0.22, 0.24, 0.34), 0.48, 0.44, 0.66)
 	vfx.spawn_explosion(dock.global_transform * Vector3(-620.0, 320.0, 920.0), 5.6, Color(1.0, 0.56, 0.14))
 
@@ -2630,7 +2631,7 @@ func _build_mustafar(surface_root: Node3D, vfx: SpaceVFX, perch_ctrl: VulturePer
 		Vector3(0.88, 0.0, 0.46),
 		1919
 	))
-	var mustafar_dread_glb: String = "res://assets/fotg/dreadnaught.glb"
+	var mustafar_dread_glb: String = "res://assets/env/dreadnaught_cruiser_aaa.glb"
 	if ResourceLoader.exists(mustafar_dread_glb):
 		var mdread: Node3D = ShipCatalog.instantiate_glb(mustafar_dread_glb, 580.0, 26.0)
 		mdread.position = Vector3(-480.0, 390.0, -1080.0)
@@ -2656,7 +2657,7 @@ func _build_vong_coruscant(root: Node3D, vfx: SpaceVFX) -> void:
 		["res://assets/og/vong_station.glb", 520.0, Vector3(740.0, 340.0, -1520.0), 8.0],
 		["res://assets/env/mc80_liberty_aaa.glb", 490.0, Vector3(-460.0, 110.0, -120.0), 156.0],
 		["res://assets/fotg/nebulon-b.glb", 320.0, Vector3(-720.0, 210.0, -420.0), 144.0],
-		["res://assets/fotg/cr90.glb", 190.0, Vector3(440.0, 140.0, -220.0), -152.0],
+		["res://assets/env/cr90_aaa.glb", 190.0, Vector3(440.0, 140.0, -220.0), -152.0],
 	]:
 		if ResourceLoader.exists(str(ar[0])):
 			var sn := ShipCatalog.instantiate_glb(str(ar[0]), float(ar[1]), float(ar[3]))
@@ -2667,6 +2668,13 @@ func _build_vong_coruscant(root: Node3D, vfx: SpaceVFX) -> void:
 			CinemaFX._disable_shadow_recursive(sn)
 			root.add_child(sn)
 			CollisionBaker.attach_mesh_colliders(sn, 2, false, 3.0)
+	if ResourceLoader.exists("res://assets/env/coruscant_senate_dome_aaa.glb"):
+		var vc_senate := ShipCatalog.instantiate_glb("res://assets/env/coruscant_senate_dome_aaa.glb", 1280.0, 18.0, false)
+		vc_senate.name = "VongCoruscantSenateDome"
+		vc_senate.position = Vector3(-160.0, -1680.0, -1920.0)
+		_apply_distant_atmo_ship(vc_senate, Color(0.30, 0.16, 0.12), 0.62, 0.48, 0.54)
+		CinemaFX._disable_shadow_recursive(vc_senate)
+		root.add_child(vc_senate)
 	root.add_child(CinemaFX.build_volumetric_billow_plumes(
 		[Vector3(-340.0, 140.0, -720.0), Vector3(320.0, 120.0, -820.0)],
 		[280.0, 310.0],
@@ -3181,7 +3189,7 @@ func _build_supremacy_dqar(root: Node3D, vfx: SpaceVFX) -> void:
 			CollisionBaker.attach_mesh_colliders(fn, 2, false, 3.0)
 	for res_esc in [
 		["res://assets/fotg/nebulon-b.glb", 310.0, Vector3(-480.0, 95.0, -180.0), 156.0],
-		["res://assets/fotg/cr90.glb", 185.0, Vector3(420.0, 145.0, -120.0), -148.0],
+		["res://assets/env/cr90_aaa.glb", 185.0, Vector3(420.0, 145.0, -120.0), -148.0],
 		["res://assets/fotg/gr75.glb", 130.0, Vector3(-220.0, 175.0, -40.0), 166.0],
 	]:
 		if ResourceLoader.exists(str(res_esc[0])):
@@ -3600,7 +3608,7 @@ func update_effects(delta: float, vfx: SpaceVFX, lens_fx: CockpitLensFX, player:
 			["res://assets/env/mc80_homeone_aaa.glb", 580.0, Vector3(460.0, 285.0, 280.0), -168.0],
 			["res://assets/env/mc95_cruiser_aaa.glb", 520.0, Vector3(-80.0, 315.0, 420.0), 179.0],
 			["res://assets/env/nebulon_c_frigate_aaa.glb", 290.0, Vector3(-260.0, 195.0, 380.0), 176.0],
-			["res://assets/fotg/cr90.glb", 165.0, Vector3(220.0, 210.0, 360.0), -174.0],
+			["res://assets/env/cr90_aaa.glb", 165.0, Vector3(220.0, 210.0, 360.0), -174.0],
 			["res://assets/fotg/gr75.glb", 120.0, Vector3(680.0, 225.0, 240.0), -162.0],
 		]
 		for cs in cit_ships:

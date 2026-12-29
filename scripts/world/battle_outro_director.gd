@@ -2,7 +2,7 @@ class_name BattleOutroDirector
 extends Node3D
 
 # Battlefront II: Starfighter Assault style 3-Act cinematic battle outro director.
-# Supports ALL 29 Omega Squadrons theaters x 2 factions (58 bespoke in-engine endings).
+# Supports ALL 32 Omega Squadrons theaters x 2 factions (64 bespoke in-engine endings).
 # Preserves Geonosis's hand-crafted 3-Act Republic & CIS Victory outros 100% intact.
 # Strictly 7-bit ASCII. Zero screen-read shaders. Zero FileAccess.file_exists calls.
 # Autoload-safe via get_node_or_null("/root/...") for standalone --script compilation.
@@ -12,9 +12,9 @@ const THEATER_REG := preload("res://scripts/world/battle_outro_theaters.gd")
 const SUPPORTED_THEATERS: Array[String] = [
 	"star_forge", "naboo", "geonosis", "geonosis_rings", "kamino",
 	"lucrehulk_dock", "umbara", "coruscant", "cato_neimoidia", "mustafar", "narkina_5",
-	"atollon", "scarif", "tatooine", "death_star", "fondor",
+	"atollon", "lothal", "eadu", "scarif", "tatooine", "death_star", "fondor",
 	"hoth", "hoth_asteroids", "bespin_day", "bespin_sunset", "endor_executor",
-	"mandalore", "jakku", "mon_cala", "vong_coruscant", "starkiller_base",
+	"mandalore", "jakku", "dathomir", "mon_cala", "vong_coruscant", "starkiller_base",
 	"supremacy_dqar", "sinta_glacier", "exegol",
 ]
 const OUTRO_DURATION: float = 9.5

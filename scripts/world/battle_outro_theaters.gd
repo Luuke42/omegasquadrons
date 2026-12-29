@@ -1,7 +1,7 @@
 class_name BattleOutroTheaters
 extends RefCounted
 
-# Complete 29-Theater x 2-Faction (58 Bespoke Cinematic Endings) Registry Dispatcher for BattleOutroDirector.
+# Complete 32-Theater x 2-Faction (64 Bespoke Cinematic Endings) Registry Dispatcher for BattleOutroDirector.
 # Delegates cleanly to 4 era/group spec modules (battle_outro_theaters_g1..g4.gd).
 # Strictly 7-bit ASCII. Zero autoload globals. Zero FileAccess.file_exists calls.
 #
@@ -33,6 +33,8 @@ const ALL_THEATER_IDS: Array[String] = [
 	"mustafar",
 	"narkina_5",
 	"atollon",
+	"lothal",
+	"eadu",
 	"scarif",
 	"tatooine",
 	"death_star",
@@ -44,6 +46,7 @@ const ALL_THEATER_IDS: Array[String] = [
 	"endor_executor",
 	"mandalore",
 	"jakku",
+	"dathomir",
 	"mon_cala",
 	"vong_coruscant",
 	"starkiller_base",

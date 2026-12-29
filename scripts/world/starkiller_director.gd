@@ -28,7 +28,7 @@ const GLB_HANGAR_BUNKER := "res://assets/env/sk_hangar_bunker_aaa.glb"
 const GLB_TURBOLASER_TOWER := "res://assets/env/sk_turbolaser_tower_aaa.glb"
 const GLB_CRYO_SILO := "res://assets/env/sk_cryo_silo_aaa.glb"
 const GLB_COMMS_SPIRE := "res://assets/env/sk_comms_spire_aaa.glb"
-const GLB_FO_WALKER := "res://assets/env/sk_fo_walker_prop_aaa.glb"
+const GLB_FO_WALKER := "res://assets/env/atm6_walker_aaa.glb"
 const GLB_ALPINE_CRAG := "res://assets/env/sk_alpine_crag_aaa.glb"
 
 const RALLY_WORLD_POS := Vector3(-378.0, 18.0, 145.0)

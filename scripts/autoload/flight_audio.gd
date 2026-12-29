@@ -386,7 +386,7 @@ const CLASSICAL_TO_BUNDLED_FALLBACK: Dictionary = {
 	"bach_adagio": "rs_02_hangar_briefing",
 }
 
-# Curated classical soundtrack assignment for every one of the 28 theaters.
+# Curated classical soundtrack assignment for every one of the 32 theaters.
 const THEATER_MUSIC_MAP: Dictionary = {
 	"star_forge": "bald_mountain",
 	"naboo": "jupiter",
@@ -398,8 +398,10 @@ const THEATER_MUSIC_MAP: Dictionary = {
 	"coruscant": "dvorak_newworld4",
 	"cato_neimoidia": "beethoven_7_allegretto",
 	"mustafar": "bald_mountain",
-	"atollon": "bach_toccata_fugue",
 	"narkina_5": "beethoven_7_allegretto",
+	"atollon": "bach_toccata_fugue",
+	"lothal": "jupiter",
+	"eadu": "vivaldi_summer_storm",
 	"scarif": "jupiter",
 	"tatooine": "dvorak_scherzo",
 	"death_star": "mars",
@@ -411,6 +413,7 @@ const THEATER_MUSIC_MAP: Dictionary = {
 	"endor_executor": "dvorak_newworld4",
 	"mandalore": "beethoven_7_allegretto",
 	"jakku": "saturn",
+	"dathomir": "bach_toccata_fugue",
 	"mon_cala": "dvorak_newworld4",
 	"vong_coruscant": "saturn",
 	"starkiller_base": "mountain_king",

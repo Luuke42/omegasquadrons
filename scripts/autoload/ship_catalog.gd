@@ -425,6 +425,73 @@ const CAPITAL_ENGINE_NOZZLES: Dictionary = {
 			[4.6, -5.3, -17.1, 1.85, NAN],
 		],
 	},
+	"isd2_aaa": {
+		"canon_m": 360.0,
+		"nozzles": [
+			[0.0, -22.02, -145.64, 9.2, NAN],
+			[-26.01, -22.02, -145.64, 9.2, NAN],
+			[26.01, -22.02, -145.64, 9.2, NAN],
+			[-13.46, -14.68, -143.14, 4.6, NAN],
+			[13.46, -14.68, -143.14, 4.6, NAN],
+			[-13.46, -28.45, -143.14, 4.6, NAN],
+			[13.46, -28.45, -143.14, 4.6, NAN],
+		],
+	},
+	"mc80_liberty_aaa": {
+		"canon_m": 300.0,
+		"nozzles": [
+			[0.0, -1.73, -148.5, 5.2, NAN],
+			[-11.5, -1.73, -146.5, 3.6, NAN],
+			[11.5, -1.73, -146.5, 3.6, NAN],
+			[-20.5, -2.76, -144.0, 2.8, NAN],
+			[20.5, -2.76, -144.0, 2.8, NAN],
+		],
+	},
+	"cr90_aaa": {
+		"canon_m": 78.0,
+		"nozzles": [
+			[0.0, -0.4, -37.5, 1.85, -0.1],
+			[-5.8, -0.4, -37.5, 1.85, -0.1],
+			[5.8, -0.4, -37.5, 1.85, -0.1],
+			[-2.9, 4.2, -37.5, 1.85, -0.1],
+			[2.9, 4.2, -37.5, 1.85, -0.1],
+			[-8.7, 4.2, -37.5, 1.85, -0.1],
+			[8.7, 4.2, -37.5, 1.85, -0.1],
+			[-2.9, -5.0, -37.5, 1.85, -0.1],
+			[2.9, -5.0, -37.5, 1.85, -0.1],
+			[-8.7, -5.0, -37.5, 1.85, -0.1],
+			[8.7, -5.0, -37.5, 1.85, -0.1],
+		],
+	},
+	"arquitens_aaa": {
+		"canon_m": 135.0,
+		"nozzles": [
+			[0.0, -2.04, -66.0, 4.4, NAN],
+			[-17.51, -2.04, -66.0, 4.2, NAN],
+			[17.51, -2.04, -66.0, 4.2, NAN],
+		],
+	},
+	"dreadnaught_cruiser_aaa": {
+		"canon_m": 245.0,
+		"nozzles": [
+			[-7.8, 3.8, -121.0, 3.6, NAN],
+			[0.0, 3.8, -121.0, 3.6, NAN],
+			[7.8, 3.8, -121.0, 3.6, NAN],
+			[-7.8, -3.8, -121.0, 3.6, NAN],
+			[0.0, -3.8, -121.0, 3.6, NAN],
+			[7.8, -3.8, -121.0, 3.6, NAN],
+		],
+	},
+	"malevolence_aaa": {
+		"canon_m": 480.0,
+		"nozzles": [
+			[0.0, -4.5, -234.49, 9.5, NAN],
+			[-19.5, -4.5, -232.49, 7.5, NAN],
+			[19.5, -4.5, -232.49, 7.5, NAN],
+			[-34.0, -6.0, -228.49, 5.5, NAN],
+			[34.0, -6.0, -228.49, 5.5, NAN],
+		],
+	},
 }
 
 const HERO_SHIPS: Array[String] = [
@@ -432,7 +499,8 @@ const HERO_SHIPS: Array[String] = [
 	"eta2_mace", "eta2_yoda", "firespray", "firespray_boba", "tie_advanced", "xwing_t70",
 	"scimitar", "belbullab22", "moldycrow", "ravenclaw", "yt2400",
 	"ebon_hawk", "punishing_one", "mist_hunter", "tie_interceptor_181",
-	"tie_interceptor_royal", "gauntlet", "naboo_cruiser", "t6_shuttle"
+	"tie_interceptor_royal", "gauntlet", "naboo_cruiser", "t6_shuttle",
+	"mando_n1", "fondor_haulcraft", "marauder_shuttle", "naboo_royal_j327"
 ]
 
 const SHIPS: Dictionary = {
@@ -451,7 +519,7 @@ const SHIPS: Dictionary = {
 	"tridroid": {"name": "Droid Tri-Fighter", "glb": "res://assets/fotg/tridroid.glb", "faction": "empire", "speed": 140.0, "hull": 105.0, "shield": 55.0, "laser": Color(1.0, 0.18, 0.14), "engine": Color(1.0, 0.42, 0.20), "extent": 5.8, "rot_y": 180.0, "eng_z": 0.428, "eng_r": 0.024, "engines": [[0.0, 0.021], [-0.088, -0.132], [0.088, -0.132]], "abilities": ["rapid_fire", "evade_jammer", "missile_ripple"], "barrels": 4, "era": "clone_wars", "pbr_profile": "alloy", "cannons": [[0.0, -0.0811, -0.4993], [0.0, 0.2065, -0.3067], [0.2528, -0.23, -0.3067], [-0.2528, -0.23, -0.3067]]},
 	"bwing": {"name": "A/SF-01 B-Wing", "glb": "res://assets/fotg/b-wing.glb", "faction": "alliance", "speed": 104.0, "hull": 195.0, "shield": 130.0, "laser": Color(1.0, 0.22, 0.16), "engine": Color(1.0, 0.36, 0.44), "extent": 16.9, "rot_y": 180.0, "eng_z": 0.196, "eng_r": 0.022, "engines": [[-0.031, 0.254], [0.031, 0.254], [-0.031, 0.180], [0.031, 0.180]], "abilities": ["beam", "ion_cannon", "shield_overcharge"], "barrels": 3, "era": "gcw", "pbr_profile": "weathered", "cannons": [[-0.0198, -0.4615, -0.1956], [0.3160, 0.1391, -0.1909], [-0.3167, 0.1403, -0.1910]]},
 	"uwing": {"name": "UT-60D U-Wing", "glb": "res://assets/fotg/u-wing.glb", "faction": "alliance", "speed": 110.0, "hull": 210.0, "shield": 120.0, "laser": Color(1.0, 0.24, 0.16), "engine": Color(1.0, 0.48, 0.24), "extent": 19.5, "rot_y": 180.0, "eng_z": 0.122, "eng_r": 0.018, "engines": [[-0.093, 0.021], [0.093, 0.021], [-0.093, -0.020], [0.093, -0.020]], "abilities": ["missile_ripple", "turret_overdrive", "shield_overcharge"], "barrels": 2, "era": "gcw", "pbr_profile": "weathered", "cannons": [[0.0224, 0.0054, -0.3418], [-0.0224, 0.0054, -0.3418]], "rear_turret": [0.0000, -0.0046, 0.0370], "dorsal_turret": [0.0000, 0.0343, -0.1530]},
-	"falcon": {"name": "Millennium Falcon", "glb": "res://assets/fotg/yt1300.glb", "faction": "alliance", "speed": 126.0, "hull": 290.0, "shield": 180.0, "laser": Color(1.0, 0.22, 0.16), "engine": Color(0.18, 0.78, 1.0), "extent": 26.0, "rot_y": 180.0, "eng_shape": "arc", "arc_radius": 0.365, "arc_center_z": 0.133, "arc_y": -0.016, "arc_half_deg": 48.0, "arc_h": 0.030, "eng_gain": 0.72, "abilities": ["turret_overdrive", "shield_overcharge", "boost"], "barrels": 4, "era": "gcw", "pbr_profile": "weathered", "cannons": [[0.018, 0.078, -0.045], [-0.018, 0.078, -0.045], [0.018, -0.078, -0.045], [-0.018, -0.078, -0.045]], "rear_turret": [0.0000, -0.1056, 0.0821], "dorsal_turret": [0.0000, 0.0802, 0.0821]},
+	"falcon": {"name": "Millennium Falcon", "glb": "res://assets/og/falcon_aaa.glb", "faction": "alliance", "speed": 126.0, "hull": 290.0, "shield": 180.0, "laser": Color(1.0, 0.22, 0.16), "engine": Color(0.18, 0.78, 1.0), "extent": 26.0, "rot_y": 180.0, "eng_shape": "arc", "arc_radius": 0.365, "arc_center_z": 0.133, "arc_y": -0.016, "arc_half_deg": 48.0, "arc_h": 0.030, "eng_gain": 0.72, "abilities": ["turret_overdrive", "shield_overcharge", "boost"], "barrels": 4, "era": "gcw", "pbr_profile": "weathered", "cannons": [[0.0221, 0.0929, -0.0904], [-0.0222, 0.0929, -0.0904], [0.0221, -0.0931, -0.0904], [-0.0222, -0.0931, -0.0904]], "rear_turret": [0.0000, -0.1056, 0.0821], "dorsal_turret": [0.0000, 0.0950, 0.0620]},
 	"v19": {"name": "V-19 Torrent", "glb": "res://assets/fotg/v19.glb", "faction": "alliance", "speed": 124.0, "hull": 125.0, "shield": 75.0, "laser": Color(0.24, 0.76, 1.0), "engine": Color(0.30, 0.82, 1.0), "extent": 11.5, "rot_y": 180.0, "eng_z": 0.296, "eng_r": 0.026, "engines": [[-0.161, 0.175], [0.161, 0.175]], "abilities": ["missile_ripple", "boost", "evade_jammer"], "barrels": 2, "era": "clone_wars", "pbr_profile": "alloy", "cannons": [[-0.4872, -0.0859, -0.2944], [0.4872, -0.0859, -0.2944]]},
 	"vwing": {"name": "Alpha-3 V-Wing", "glb": "res://assets/fotg/v-wing.glb", "faction": "alliance", "speed": 140.0, "hull": 105.0, "shield": 75.0, "laser": Color(0.26, 0.78, 1.0), "engine": Color(0.32, 0.84, 1.0), "extent": 7.9, "rot_y": 180.0, "eng_z": 0.468, "eng_r": 0.025, "engines": [[0.0, -0.002], [0.0, 0.101]], "abilities": ["boost", "rapid_fire", "evade_jammer"], "barrels": 2, "era": "clone_wars", "pbr_profile": "alloy", "cannons": [[0.1742, 0.0258, 0.0108], [-0.1742, 0.0258, 0.0108]]},
 	"eta2_obiwan": {"name": "Eta-2 Obi-Wan", "glb": "res://assets/fotg/eta2_obiwan.glb", "faction": "alliance", "speed": 146.0, "hull": 115.0, "shield": 95.0, "laser": Color(0.24, 1.0, 0.42), "engine": Color(0.32, 0.86, 1.0), "extent": 5.8, "rot_y": 180.0, "eng_z": 0.495, "eng_r": 0.020, "subtle_plume": true, "eng_gain": 0.62, "engines": [[-0.056, 0.046], [0.056, 0.046]], "abilities": ["force_reflex", "repair", "boost"], "barrels": 4, "era": "clone_wars", "pbr_profile": "jedi_pbr", "cannons": [[0.0558, 0.0765, -0.5000], [-0.0558, 0.0765, -0.5000], [0.2098, 0.0435, -0.2415], [-0.2098, 0.0435, -0.2415]]},
@@ -523,6 +591,11 @@ const SHIPS: Dictionary = {
 	"razor_crest": {"name": "ST-70 Razor Crest", "glb": "res://assets/og/razor_crest.glb", "faction": "alliance", "era": "gcw", "speed": 128.0, "boost_speed": 248.0, "agility": 1.16, "roll_speed": 3.15, "fire_cd": 0.090, "heat_per_shot": 0.040, "barrels": 2, "hull": 255.0, "shield": 168.0, "laser": Color(1.00, 0.26, 0.14), "engine": Color(1.0, 0.56, 0.22), "extent": 24.0, "rot_y": 180.0, "eng_r": 0.023, "subtle_plume": true, "eng_gain": 0.66, "engines3d": [[-0.2458, 0.0795, 0.2432], [0.2458, 0.0795, 0.2432]], "cannons": [[-0.0852, -0.0297, -0.5000], [0.0852, -0.0297, -0.5000]], "pbr_profile": "chrome", "abilities": ["shield_overcharge", "missile_ripple", "boost"]},
 	"fang_fighter": {"name": "Mandalorian Fang Fighter", "glb": "res://assets/og/fang_fighter.glb", "faction": "alliance", "era": "gcw", "speed": 160.0, "boost_speed": 296.0, "agility": 1.88, "roll_speed": 4.90, "fire_cd": 0.068, "heat_per_shot": 0.032, "barrels": 2, "hull": 124.0, "shield": 106.0, "laser": Color(0.24, 0.84, 1.00), "engine": Color(0.32, 0.88, 1.0), "extent": 10.6, "rot_y": 180.0, "eng_r": 0.019, "subtle_plume": true, "eng_gain": 0.62, "engines3d": [[-0.1774, 0.0, 0.4685], [0.1774, 0.0, 0.4685], [-0.0140, 0.0, 0.4927], [0.0140, 0.0, 0.4927]], "cannons": [[0.1252, -0.0180, -0.5000], [-0.1253, -0.0180, -0.5000]], "pbr_profile": "alloy", "abilities": ["boost", "rapid_fire", "evade_jammer"]},
 	"twilight": {"name": "G9 Rigger Twilight", "glb": "res://assets/og/twilight.glb", "faction": "alliance", "era": "clone_wars", "speed": 116.0, "boost_speed": 224.0, "agility": 1.02, "roll_speed": 2.75, "fire_cd": 0.096, "heat_per_shot": 0.042, "barrels": 4, "hull": 285.0, "shield": 185.0, "laser": Color(0.24, 0.82, 1.00), "engine": Color(1.0, 0.56, 0.22), "extent": 24.0, "rot_y": 180.0, "eng_r": 0.038, "subtle_plume": true, "eng_gain": 0.66, "engines3d": [[-0.4415, 0.0929, 0.1755], [-0.3680, 0.1758, 0.0226]], "cannons": [[0.4419, 0.1318, -0.2535], [-0.1644, -0.2997, -0.2166], [-0.1488, 0.2961, -0.2342], [-0.1341, 0.2961, -0.2342]], "pbr_profile": "weathered", "abilities": ["turret_overdrive", "shield_overcharge", "boost"]},
+	"mando_n1": {"name": "Mando's N-1 Starfighter", "glb": "res://assets/og/mando_n1.glb", "faction": "alliance", "era": "gcw", "speed": 162.0, "boost_speed": 292.0, "agility": 1.66, "roll_speed": 4.55, "fire_cd": 0.072, "heat_per_shot": 0.036, "barrels": 2, "hull": 135.0, "shield": 120.0, "laser": Color(1.00, 0.26, 0.16), "engine": Color(0.26, 0.86, 1.0), "extent": 11.0, "rot_y": 180.0, "eng_r": 0.022, "subtle_plume": true, "eng_gain": 0.64, "engines3d": [[0.0, 0.006, 0.14], [0.1883, -0.006, 0.11], [-0.1883, -0.006, 0.11]], "cannons": [[0.031, -0.0074, -0.44], [-0.031, -0.0074, -0.44]], "pbr_profile": "chrome", "abilities": ["boost", "evade_jammer", "rapid_fire"]},
+	"fondor_haulcraft": {"name": "Fondor Haulcraft", "glb": "res://assets/og/fondor_haulcraft.glb", "faction": "alliance", "era": "gcw", "speed": 134.0, "boost_speed": 268.0, "agility": 1.24, "roll_speed": 3.4, "fire_cd": 0.086, "heat_per_shot": 0.038, "barrels": 4, "hull": 255.0, "shield": 195.0, "laser": Color(1.00, 0.24, 0.16), "engine": Color(0.28, 0.88, 1.0), "extent": 21.5, "rot_y": 180.0, "eng_shape": "bar", "eng_w": 0.064, "eng_h": 0.020, "subtle_plume": true, "eng_gain": 0.66, "engines3d": [[0.0763, -0.0089, 0.48], [-0.0763, -0.0089, 0.48]], "cannons": [[0.3729, 0.0, -0.31], [-0.3729, 0.0, -0.31], [0.1186, -0.0223, -0.46], [-0.1186, -0.0223, -0.46]], "dorsal_turret": [0.0, 0.098, 0.085], "pbr_profile": "alloy", "abilities": ["beam", "evade_jammer", "boost"]},
+	"tie_brute": {"name": "TIE/rb Heavy Brute", "glb": "res://assets/og/tie_brute.glb", "faction": "empire", "era": "gcw", "speed": 122.0, "boost_speed": 224.0, "agility": 1.06, "roll_speed": 3.0, "fire_cd": 0.092, "heat_per_shot": 0.040, "barrels": 2, "hull": 185.0, "shield": 85.0, "laser": Color(0.24, 1.00, 0.30), "engine": Color(0.76, 0.90, 1.0), "extent": 11.2, "rot_y": 180.0, "eng_r": 0.015, "subtle_plume": true, "eng_gain": 0.56, "engines3d": [[0.073, 0.0, 0.1908], [0.1369, 0.0, 0.1908]], "cannons": [[-0.1642, 0.04, -0.3123], [-0.1642, -0.04, -0.3123]], "pbr_profile": "anodized", "abilities": ["rapid_fire", "ion_cannon", "shield_overcharge"]},
+	"marauder_shuttle": {"name": "Havoc Marauder", "glb": "res://assets/og/marauder_shuttle.glb", "faction": "alliance", "era": "clone_wars", "speed": 120.0, "boost_speed": 236.0, "agility": 1.08, "roll_speed": 2.95, "fire_cd": 0.094, "heat_per_shot": 0.040, "barrels": 2, "hull": 265.0, "shield": 185.0, "laser": Color(0.24, 0.80, 1.00), "engine": Color(0.28, 0.84, 1.0), "extent": 23.5, "rot_y": 180.0, "eng_r": 0.024, "subtle_plume": true, "eng_gain": 0.68, "engines3d": [[0.05, 0.0246, 0.1615], [-0.05, 0.0246, 0.1615]], "cannons": [[0.08, -0.0369, -0.3269], [-0.08, -0.0369, -0.3269]], "rear_turret": [0.0, 0.038, 0.21], "pbr_profile": "alloy", "abilities": ["turret_overdrive", "shield_overcharge", "boost"]},
+	"naboo_royal_j327": {"name": "Naboo Royal J-327", "glb": "res://assets/og/naboo_royal_j327.glb", "faction": "alliance", "era": "clone_wars", "speed": 150.0, "boost_speed": 292.0, "agility": 1.24, "roll_speed": 3.25, "fire_cd": 0.092, "heat_per_shot": 0.038, "barrels": 2, "hull": 215.0, "shield": 225.0, "laser": Color(0.28, 1.00, 0.46), "engine": Color(0.32, 0.88, 1.0), "extent": 28.0, "rot_y": 180.0, "eng_r": 0.014, "subtle_plume": true, "eng_gain": 0.60, "engines3d": [[0.129, 0.0, 0.31], [-0.129, 0.0, 0.31]], "cannons": [[0.0379, -0.0083, -0.36], [-0.0379, -0.0083, -0.36]], "pbr_profile": "chrome", "abilities": ["shield_overcharge", "boost", "evade_jammer"]},
 }
 
 const COCKPITS: Dictionary = {
@@ -613,39 +686,47 @@ const COCKPITS: Dictionary = {
 	"razor_crest": {"glb": "res://assets/fotg/cockpits/razor_crest.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(0.96, 0.58, 0.22)},
 	"fang_fighter": {"glb": "res://assets/fotg/cockpits/gauntlet.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(0.28, 0.74, 1.0)},
 	"twilight": {"glb": "res://assets/fotg/cockpits/ghost.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(0.34, 0.80, 1.0)},
+	"mando_n1": {"glb": "res://assets/fotg/cockpits/n1.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(0.46, 0.82, 0.98)},
+	"fondor_haulcraft": {"glb": "res://assets/fotg/cockpits/falcon.glb", "eye": Vector3(0.0, 0.05, 0.12), "accent": Color(0.34, 0.82, 0.96)},
+	"tie_brute": {"glb": "res://assets/fotg/cockpits/tie_ln.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(0.88, 0.28, 0.18)},
+	"marauder_shuttle": {"glb": "res://assets/fotg/cockpits/lambda.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(0.88, 0.42, 0.24)},
+	"naboo_royal_j327": {"glb": "res://assets/fotg/cockpits/n1.glb", "eye": Vector3(0.0, 0.0, 0.0), "rot_y": 0.0, "accent": Color(0.52, 0.86, 1.0)},
 }
 
 # Chronologically ordered theaters (3956 BBY -> 35 ABY). Default start: Death Star (Episode IV, 0 BBY).
 const THEATERS: Array = [
 	{"id": "star_forge", "name": "Battle of the Star Forge", "era": "old_republic", "year_num": -3956.0, "year_label": "3956 BBY", "era_label": "THE OLD REPUBLIC", "timeline_label": "KOTOR: Rakatan Prime", "ally_faction_name": "GALACTIC REPUBLIC", "enemy_faction_name": "SITH EMPIRE", "ally_ships": ["aurek", "ebon_hawk"], "enemy_ships": ["sith_fighter", "sith_interceptor", "sith_bomber", "sith_fury"], "ship": "aurek", "enemy_ship": "sith_fighter", "ally_cap": "res://assets/og/hammerhead.glb", "enemy_cap": "res://assets/og/sith_battlecruiser.glb", "card": "res://assets/maps/star_forge.jpg", "xy": [0.46, 0.24], "orbital": true, "music": "bald_mountain"},
-	{"id": "naboo", "name": "Battle of Naboo", "era": "clone_wars", "year_num": -32.0, "year_label": "32 BBY", "era_label": "RISE OF THE SEPARATISTS", "timeline_label": "Episode I: The Phantom Menace", "ally_faction_name": "NABOO ROYAL GUARD", "enemy_faction_name": "TRADE FEDERATION", "ally_ships": ["n1", "naboo_cruiser"], "enemy_ships": ["vulture_tpm", "vulture"], "ship": "n1", "enemy_ship": "vulture_tpm", "ally_cap": "res://assets/og/naboo_cruiser.glb", "enemy_cap": "res://assets/fotg/lucrehulk.glb", "card": "res://assets/maps/naboo.jpg", "xy": [0.60, 0.72], "orbital": true, "music": "jupiter"},
+	{"id": "naboo", "name": "Battle of Naboo", "era": "clone_wars", "year_num": -32.0, "year_label": "32 BBY", "era_label": "RISE OF THE SEPARATISTS", "timeline_label": "Episode I: The Phantom Menace", "ally_faction_name": "NABOO ROYAL GUARD", "enemy_faction_name": "TRADE FEDERATION", "ally_ships": ["n1", "naboo_royal_j327", "naboo_cruiser"], "enemy_ships": ["vulture_tpm", "vulture"], "ship": "n1", "enemy_ship": "vulture_tpm", "ally_cap": "res://assets/og/naboo_royal_j327.glb", "enemy_cap": "res://assets/fotg/lucrehulk.glb", "card": "res://assets/maps/naboo.jpg", "xy": [0.60, 0.72], "orbital": true, "music": "jupiter"},
 	{"id": "geonosis", "name": "Battle of Geonosis", "era": "clone_wars", "year_num": -22.0, "year_label": "22 BBY", "era_label": "CLONE WARS", "timeline_label": "Episode II: Attack of the Clones", "ally_faction_name": "GALACTIC REPUBLIC", "enemy_faction_name": "SEPARATIST CIS", "ally_ships": ["laat", "delta7", "delta7_plokoon", "delta7b", "v19", "twilight"], "enemy_ships": ["nantex", "vulture_tpm", "vulture", "cis_shuttle"], "ship": "laat", "enemy_ship": "nantex", "ally_cap": "res://assets/og/acclamator.glb", "enemy_cap": "res://assets/fotg/core_ship.glb", "card": "res://assets/maps/geonosis.jpg", "xy": [0.78, 0.74], "orbital": false, "music": "dvorak_scherzo"},
 	{"id": "geonosis_rings", "name": "Geonosis Asteroid Ring", "era": "clone_wars", "year_num": -22.0, "year_label": "22 BBY", "era_label": "CLONE WARS", "timeline_label": "Episode II: Seismic Ring Chase", "ally_faction_name": "JEDI ORDER", "enemy_faction_name": "BOUNTY HUNTERS / CIS", "ally_ships": ["delta7", "delta7_plokoon", "delta7b", "v19", "twilight"], "enemy_ships": ["firespray", "nantex", "vulture"], "ship": "delta7", "enemy_ship": "firespray", "ally_cap": "res://assets/og/acclamator.glb", "enemy_cap": "res://assets/og/recusant.glb", "card": "res://assets/maps/geonosis_rings.jpg", "xy": [0.85, 0.76], "orbital": true, "music": "mercury"},
-	{"id": "kamino", "name": "Battle of Kamino: Tipoca City", "era": "clone_wars", "year_num": -21.0, "year_label": "21 BBY", "era_label": "CLONE WARS", "timeline_label": "Clone Wars: Tipoca Defense", "ally_faction_name": "GALACTIC REPUBLIC", "enemy_faction_name": "SEPARATIST CIS", "ally_ships": ["delta7b", "delta7", "delta7_plokoon", "arc170", "btlb_ywing", "twilight"], "enemy_ships": ["vulture", "tridroid", "hyena"], "ship": "delta7", "enemy_ship": "tridroid", "ally_cap": "res://assets/fotg/venator.glb", "enemy_cap": "res://assets/fotg/munificent.glb", "card": "res://assets/maps/kamino.jpg", "xy": [0.88, 0.62], "orbital": false, "music": "vivaldi_summer_storm"},
-	{"id": "lucrehulk_dock", "name": "Lucrehulk Orbital Docking Spire", "era": "clone_wars", "year_num": -20.5, "year_label": "20 BBY", "era_label": "CLONE WARS", "timeline_label": "EC Henry Orbital Cargo Hub", "ally_faction_name": "GALACTIC REPUBLIC", "enemy_faction_name": "TRADE FEDERATION / CIS", "ally_ships": ["arc170", "delta7b", "delta7_plokoon", "eta2_anakin", "vwing", "btlb_ywing", "z95", "twilight"], "enemy_ships": ["vulture", "tridroid", "hyena", "belbullab22"], "ship": "arc170", "enemy_ship": "vulture", "ally_cap": "res://assets/fotg/venator.glb", "enemy_cap": "res://assets/fotg/munificent.glb", "card": "res://assets/maps/lucrehulk_dock.jpg", "xy": [0.66, 0.54], "orbital": true, "music": "mountain_king"},
-	{"id": "umbara", "name": "Battle of Umbara: Shadow World", "era": "clone_wars", "year_num": -20.0, "year_label": "20 BBY", "era_label": "CLONE WARS", "timeline_label": "Clone Wars: Umbara Campaign", "ally_faction_name": "GALACTIC REPUBLIC", "enemy_faction_name": "UMBARAN MILITIA", "ally_ships": ["z95", "delta7b", "delta7_plokoon", "btlb_ywing", "v19", "laat", "twilight"], "enemy_ships": ["umbaran_fighter", "vulture"], "ship": "z95", "enemy_ship": "umbaran_fighter", "ally_cap": "res://assets/fotg/venator.glb", "enemy_cap": "res://assets/fotg/lucrehulk.glb", "card": "res://assets/maps/umbara.jpg", "xy": [0.70, 0.44], "orbital": false, "music": "neptune"},
-	{"id": "coruscant", "name": "Battle over Coruscant", "era": "clone_wars", "year_num": -19.0, "year_label": "19 BBY", "era_label": "CLONE WARS", "timeline_label": "Episode III: Revenge of the Sith", "ally_faction_name": "GALACTIC REPUBLIC", "enemy_faction_name": "SEPARATIST CIS", "ally_ships": ["arc170", "eta2_anakin", "eta2_obiwan", "delta7b", "delta7_plokoon", "eta2_ahsoka", "eta2_mace", "vwing", "twilight"], "enemy_ships": ["vulture", "tridroid", "belbullab22"], "ship": "arc170", "enemy_ship": "vulture", "ally_cap": "res://assets/fotg/venator.glb", "enemy_cap": "res://assets/env/providence_aaa.glb", "card": "res://assets/maps/coruscant.jpg", "xy": [0.52, 0.48], "orbital": true, "music": "dvorak_newworld4"},
+	{"id": "kamino", "name": "Battle of Kamino: Tipoca City", "era": "clone_wars", "year_num": -21.0, "year_label": "21 BBY", "era_label": "CLONE WARS", "timeline_label": "Clone Wars: Tipoca Defense", "ally_faction_name": "GALACTIC REPUBLIC", "enemy_faction_name": "SEPARATIST CIS", "ally_ships": ["delta7b", "delta7", "delta7_plokoon", "arc170", "btlb_ywing", "twilight", "marauder_shuttle"], "enemy_ships": ["vulture", "tridroid", "hyena"], "ship": "delta7", "enemy_ship": "tridroid", "ally_cap": "res://assets/fotg/venator.glb", "enemy_cap": "res://assets/fotg/munificent.glb", "card": "res://assets/maps/kamino.jpg", "xy": [0.88, 0.62], "orbital": false, "music": "vivaldi_summer_storm"},
+	{"id": "lucrehulk_dock", "name": "Lucrehulk Orbital Docking Spire", "era": "clone_wars", "year_num": -20.5, "year_label": "20 BBY", "era_label": "CLONE WARS", "timeline_label": "EC Henry Orbital Cargo Hub", "ally_faction_name": "GALACTIC REPUBLIC", "enemy_faction_name": "TRADE FEDERATION / CIS", "ally_ships": ["arc170", "delta7b", "delta7_plokoon", "eta2_anakin", "vwing", "btlb_ywing", "z95", "twilight", "marauder_shuttle"], "enemy_ships": ["vulture", "tridroid", "hyena", "belbullab22"], "ship": "arc170", "enemy_ship": "vulture", "ally_cap": "res://assets/fotg/venator.glb", "enemy_cap": "res://assets/env/malevolence_aaa.glb", "card": "res://assets/maps/lucrehulk_dock.jpg", "xy": [0.66, 0.54], "orbital": true, "music": "mountain_king"},
+	{"id": "umbara", "name": "Battle of Umbara: Shadow World", "era": "clone_wars", "year_num": -20.0, "year_label": "20 BBY", "era_label": "CLONE WARS", "timeline_label": "Clone Wars: Umbara Campaign", "ally_faction_name": "GALACTIC REPUBLIC", "enemy_faction_name": "UMBARAN MILITIA", "ally_ships": ["z95", "delta7b", "delta7_plokoon", "btlb_ywing", "v19", "laat", "twilight", "marauder_shuttle"], "enemy_ships": ["umbaran_fighter", "vulture"], "ship": "z95", "enemy_ship": "umbaran_fighter", "ally_cap": "res://assets/fotg/venator.glb", "enemy_cap": "res://assets/fotg/lucrehulk.glb", "card": "res://assets/maps/umbara.jpg", "xy": [0.70, 0.44], "orbital": false, "music": "neptune"},
+	{"id": "coruscant", "name": "Battle over Coruscant", "era": "clone_wars", "year_num": -19.0, "year_label": "19 BBY", "era_label": "CLONE WARS", "timeline_label": "Episode III: Revenge of the Sith", "ally_faction_name": "GALACTIC REPUBLIC", "enemy_faction_name": "SEPARATIST CIS", "ally_ships": ["arc170", "eta2_anakin", "eta2_obiwan", "delta7b", "delta7_plokoon", "eta2_ahsoka", "eta2_mace", "vwing", "twilight", "marauder_shuttle", "naboo_royal_j327"], "enemy_ships": ["vulture", "tridroid", "belbullab22"], "ship": "arc170", "enemy_ship": "vulture", "ally_cap": "res://assets/fotg/venator.glb", "enemy_cap": "res://assets/env/providence_aaa.glb", "card": "res://assets/maps/coruscant.jpg", "xy": [0.52, 0.48], "orbital": true, "music": "dvorak_newworld4"},
 	{"id": "cato_neimoidia", "name": "Order 66: Cato Neimoidia", "era": "clone_wars", "year_num": -19.0, "year_label": "19 BBY", "era_label": "ORDER 66", "timeline_label": "Episode III: Solo Jedi Escape (1 vs All)", "ally_faction_name": "JEDI ORDER (SOLO)", "enemy_faction_name": "REPUBLIC CLONE FLEET", "ally_ships": ["delta7_plokoon", "delta7", "delta7b", "eta2_anakin", "eta2_obiwan", "eta2_yoda", "eta2_ahsoka", "eta2_mace", "eta2_mustafar", "eta2_utapau"], "enemy_ships": ["arc170", "vwing", "v19", "btlb_ywing", "laat"], "ship": "delta7_plokoon", "enemy_ship": "arc170", "ally_cap": "", "enemy_cap": "res://assets/fotg/venator.glb", "card": "res://assets/maps/cato_neimoidia.jpg", "xy": [0.58, 0.50], "orbital": false, "solo_jedi_escape": true, "music": "beethoven_7_allegretto"},
 	{"id": "mustafar", "name": "Battle of Mustafar", "era": "clone_wars", "year_num": -19.0, "year_label": "19 BBY", "era_label": "CLONE WARS", "timeline_label": "Episode III: Volcanic Caldera", "ally_faction_name": "GALACTIC REPUBLIC", "enemy_faction_name": "SEPARATIST CIS", "ally_ships": ["eta2_mustafar", "eta2_anakin", "arc170", "vwing"], "enemy_ships": ["tridroid", "vulture", "belbullab22", "hyena"], "ship": "eta2_mustafar", "enemy_ship": "tridroid", "ally_cap": "res://assets/fotg/venator.glb", "enemy_cap": "res://assets/env/providence_aaa.glb", "card": "res://assets/maps/mustafar.jpg", "xy": [0.46, 0.72], "orbital": false, "music": "bald_mountain"},
-	{"id": "narkina_5", "name": "Narkina 5: Imperial Prison Break", "era": "gcw", "year_num": -5.0, "year_label": "5 BBY", "era_label": "REBELLION RISING", "timeline_label": "Andor: One Way Out", "ally_faction_name": "REBEL CELL", "enemy_faction_name": "GALACTIC EMPIRE", "ally_ships": ["uwing", "xwing", "ywing", "awing", "ghost", "razor_crest"], "enemy_ships": ["tie_fighter", "tie_interceptor", "tie_reaper"], "ship": "uwing", "enemy_ship": "tie_fighter", "ally_cap": "res://assets/fotg/gr75.glb", "enemy_cap": "res://assets/fotg/arquitens.glb", "card": "res://assets/maps/narkina_5.jpg", "xy": [0.68, 0.30], "orbital": false, "music": "beethoven_7_allegretto"},
-	{"id": "atollon", "name": "Battle of Atollon: Thrawn's Blockade", "era": "gcw", "year_num": -2.0, "year_label": "2 BBY", "era_label": "REBEL CELL RISING", "timeline_label": "Rebels: Zero Hour", "ally_faction_name": "PHOENIX SQUADRON", "enemy_faction_name": "IMPERIAL BLOCKADE", "ally_ships": ["ghost", "fang_fighter", "awing", "xwing", "ywing"], "enemy_ships": ["tie_defender", "tie_interceptor", "tie_fighter"], "ship": "ghost", "enemy_ship": "tie_defender", "ally_cap": "res://assets/og/pelta_phoenix.glb", "enemy_cap": "res://assets/fotg/isd.glb", "card": "res://assets/maps/atollon.jpg", "xy": [0.74, 0.24], "orbital": true, "music": "bach_toccata_fugue"},
-	{"id": "scarif", "name": "Battle of Scarif", "era": "gcw", "year_num": -1.0, "year_label": "0 BBY", "era_label": "GALACTIC CIVIL WAR", "timeline_label": "Rogue One: A Star Wars Story", "ally_ships": ["xwing", "uwing", "ywing", "fang_fighter"], "enemy_ships": ["tie_interceptor", "tie_reaper", "tie_fighter"], "ship": "xwing", "enemy_ship": "tie_interceptor", "ally_cap": "res://assets/env/mc75_profundity_aaa.glb", "enemy_cap": "res://assets/fotg/shield-gate.glb", "card": "res://assets/maps/scarif.jpg", "xy": [0.75, 0.70], "orbital": false, "music": "jupiter"},
-	{"id": "tatooine", "name": "Tatooine: Beggar's Canyon", "era": "gcw", "year_num": -0.2, "year_label": "0 BBY", "era_label": "GALACTIC CIVIL WAR", "timeline_label": "Episode IV: Beggar's Canyon Run", "ally_faction_name": "REBEL ALLIANCE", "enemy_faction_name": "GALACTIC EMPIRE", "ally_ships": ["xwing", "ywing", "awing", "falcon", "razor_crest", "snowspeeder"], "enemy_ships": ["tie_fighter", "tie_interceptor", "tie_bomber", "tie_advanced", "firespray_boba"], "ship": "xwing", "enemy_ship": "tie_fighter", "ally_cap": "", "enemy_cap": "res://assets/fotg/arquitens.glb", "card": "res://assets/maps/tatooine.jpg", "xy": [0.72, 0.77], "orbital": false, "music": "dvorak_scherzo"},
+	{"id": "narkina_5", "name": "Narkina 5: Imperial Prison Break", "era": "gcw", "year_num": -5.0, "year_label": "5 BBY", "era_label": "REBELLION RISING", "timeline_label": "Andor: One Way Out", "ally_faction_name": "REBEL CELL", "enemy_faction_name": "GALACTIC EMPIRE", "ally_ships": ["fondor_haulcraft", "uwing", "xwing", "ywing", "awing", "ghost", "razor_crest", "marauder_shuttle"], "enemy_ships": ["tie_fighter", "tie_interceptor", "tie_reaper", "tie_brute"], "ship": "fondor_haulcraft", "enemy_ship": "tie_fighter", "ally_cap": "res://assets/fotg/gr75.glb", "enemy_cap": "res://assets/env/arquitens_aaa.glb", "card": "res://assets/maps/narkina_5.jpg", "xy": [0.68, 0.30], "orbital": false, "music": "beethoven_7_allegretto"},
+	{"id": "atollon", "name": "Battle of Atollon: Thrawn's Blockade", "era": "gcw", "year_num": -2.0, "year_label": "2 BBY", "era_label": "REBEL CELL RISING", "timeline_label": "Rebels: Zero Hour", "ally_faction_name": "PHOENIX SQUADRON", "enemy_faction_name": "IMPERIAL BLOCKADE", "ally_ships": ["ghost", "fang_fighter", "awing", "xwing", "ywing", "fondor_haulcraft"], "enemy_ships": ["tie_defender", "tie_interceptor", "tie_brute", "tie_fighter"], "ship": "ghost", "enemy_ship": "tie_defender", "ally_cap": "res://assets/og/pelta_phoenix.glb", "enemy_cap": "res://assets/env/isd2_aaa.glb", "card": "res://assets/maps/atollon.jpg", "xy": [0.74, 0.24], "orbital": true, "music": "bach_toccata_fugue"},
+	{"id": "lothal", "name": "Liberation of Lothal", "era": "gcw", "year_num": -1.2, "year_label": "1 BBY", "era_label": "REBEL CELL RISING", "timeline_label": "Rebels: Capital City & Imperial Dome", "ally_faction_name": "PHOENIX SQUADRON", "enemy_faction_name": "IMPERIAL GARRISON", "ally_ships": ["ghost", "awing", "xwing", "ywing", "fang_fighter", "fondor_haulcraft"], "enemy_ships": ["tie_defender", "tie_interceptor", "tie_brute", "tie_fighter"], "ship": "ghost", "enemy_ship": "tie_defender", "ally_cap": "res://assets/env/cr90_aaa.glb", "enemy_cap": "res://assets/env/isd2_aaa.glb", "card": "res://assets/maps/lothal.jpg", "xy": [0.78, 0.36], "orbital": false, "music": "jupiter"},
+	{"id": "eadu", "name": "Eadu: Imperial Kyber Raid", "era": "gcw", "year_num": -0.5, "year_label": "0 BBY", "era_label": "GALACTIC CIVIL WAR", "timeline_label": "Rogue One: Eadu Canyon Storm", "ally_faction_name": "REBEL ALLIANCE", "enemy_faction_name": "GALACTIC EMPIRE", "ally_ships": ["uwing", "xwing", "ywing", "fondor_haulcraft", "awing"], "enemy_ships": ["tie_interceptor", "tie_brute", "tie_fighter", "tie_reaper"], "ship": "xwing", "enemy_ship": "tie_interceptor", "ally_cap": "", "enemy_cap": "res://assets/env/arquitens_aaa.glb", "card": "res://assets/maps/eadu.jpg", "xy": [0.69, 0.66], "orbital": false, "music": "vivaldi_summer_storm"},
+	{"id": "scarif", "name": "Battle of Scarif", "era": "gcw", "year_num": -0.3, "year_label": "0 BBY", "era_label": "GALACTIC CIVIL WAR", "timeline_label": "Rogue One: A Star Wars Story", "ally_faction_name": "REBEL ALLIANCE", "enemy_faction_name": "GALACTIC EMPIRE", "ally_ships": ["xwing", "uwing", "ywing", "fang_fighter", "fondor_haulcraft"], "enemy_ships": ["tie_interceptor", "tie_reaper", "tie_brute", "tie_fighter"], "ship": "xwing", "enemy_ship": "tie_interceptor", "ally_cap": "res://assets/env/mc75_profundity_aaa.glb", "enemy_cap": "res://assets/fotg/shield-gate.glb", "card": "res://assets/maps/scarif.jpg", "xy": [0.75, 0.70], "orbital": false, "music": "jupiter"},
+	{"id": "tatooine", "name": "Tatooine: Beggar's Canyon", "era": "gcw", "year_num": -0.2, "year_label": "0 BBY", "era_label": "GALACTIC CIVIL WAR", "timeline_label": "Episode IV: Beggar's Canyon Run", "ally_faction_name": "REBEL ALLIANCE", "enemy_faction_name": "GALACTIC EMPIRE", "ally_ships": ["xwing", "mando_n1", "ywing", "awing", "falcon", "razor_crest", "snowspeeder"], "enemy_ships": ["tie_fighter", "tie_interceptor", "tie_brute", "tie_bomber", "tie_advanced", "firespray_boba"], "ship": "xwing", "enemy_ship": "tie_fighter", "ally_cap": "", "enemy_cap": "res://assets/env/arquitens_aaa.glb", "card": "res://assets/maps/tatooine.jpg", "xy": [0.72, 0.77], "orbital": false, "music": "dvorak_scherzo"},
 	{"id": "death_star", "name": "Death Star Trench", "era": "gcw", "year_num": 0.0, "year_label": "0 BBY", "era_label": "GALACTIC CIVIL WAR", "timeline_label": "Episode IV: A New Hope", "ally_faction_name": "REBEL ALLIANCE", "enemy_faction_name": "GALACTIC EMPIRE", "ally_ships": ["xwing", "ywing", "falcon"], "enemy_ships": ["tie_fighter", "tie_advanced"], "ship": "xwing", "enemy_ship": "tie_fighter", "ally_cap": "", "enemy_cap": "", "card": "res://assets/maps/death_star.jpg", "xy": [0.62, 0.23], "orbital": true, "music": "mars"},
-	{"id": "fondor", "name": "Fondor Imperial Shipyards", "era": "gcw", "year_num": 1.0, "year_label": "1 ABY", "era_label": "GALACTIC CIVIL WAR", "timeline_label": "Orbital Drydock Raid", "ally_faction_name": "REBEL ALLIANCE", "enemy_faction_name": "GALACTIC EMPIRE", "ally_ships": ["xwing", "awing", "ywing", "bwing", "uwing", "falcon"], "enemy_ships": ["tie_interceptor", "tie_hunter", "tie_defender", "tie_fighter"], "ship": "xwing", "enemy_ship": "tie_interceptor", "ally_cap": "res://assets/env/mc80_liberty_aaa.glb", "enemy_cap": "res://assets/fotg/isd.glb", "card": "res://assets/maps/fondor.jpg", "xy": [0.40, 0.45], "orbital": true, "music": "mercury"},
+	{"id": "fondor", "name": "Fondor Imperial Shipyards", "era": "gcw", "year_num": 1.0, "year_label": "1 ABY", "era_label": "GALACTIC CIVIL WAR", "timeline_label": "Orbital Drydock Raid", "ally_faction_name": "REBEL ALLIANCE", "enemy_faction_name": "GALACTIC EMPIRE", "ally_ships": ["xwing", "fondor_haulcraft", "awing", "ywing", "bwing", "uwing", "falcon"], "enemy_ships": ["tie_interceptor", "tie_brute", "tie_hunter", "tie_defender", "tie_fighter"], "ship": "xwing", "enemy_ship": "tie_interceptor", "ally_cap": "res://assets/env/mc80_liberty_aaa.glb", "enemy_cap": "res://assets/env/isd2_aaa.glb", "card": "res://assets/maps/fondor.jpg", "xy": [0.40, 0.45], "orbital": true, "music": "mercury"},
 	{"id": "hoth", "name": "Hoth: Echo Base", "era": "gcw", "year_num": 3.0, "year_label": "3 ABY", "era_label": "GALACTIC CIVIL WAR", "timeline_label": "Episode V: The Empire Strikes Back", "ally_faction_name": "REBEL ALLIANCE", "enemy_faction_name": "GALACTIC EMPIRE", "ally_ships": ["snowspeeder", "xwing"], "enemy_ships": ["tie_fighter", "tie_bomber"], "ship": "snowspeeder", "enemy_ship": "tie_fighter", "ally_cap": "res://assets/fotg/gr75.glb", "enemy_cap": "res://assets/fotg/isd.glb", "card": "res://assets/maps/hoth.jpg", "xy": [0.60, 0.81], "orbital": false, "music": "mars"},
 	{"id": "hoth_asteroids", "name": "Hoth Asteroid Field Chase", "era": "gcw", "year_num": 3.05, "year_label": "3 ABY", "era_label": "GALACTIC CIVIL WAR", "timeline_label": "Episode V: Asteroid Field", "ally_faction_name": "REBEL ALLIANCE", "enemy_faction_name": "GALACTIC EMPIRE", "ally_ships": ["falcon", "xwing"], "enemy_ships": ["tie_fighter", "tie_bomber"], "ship": "falcon", "enemy_ship": "tie_fighter", "ally_cap": "", "enemy_cap": "res://assets/fotg/isd.glb", "card": "res://assets/maps/hoth_asteroids.jpg", "xy": [0.44, 0.82], "orbital": true, "music": "vivaldi_summer_storm"},
 	{"id": "bespin_day", "name": "Bespin: Tibanna Gas Mines", "era": "gcw", "year_num": 3.1, "year_label": "3 ABY", "era_label": "GALACTIC CIVIL WAR", "timeline_label": "Episode V: Tibanna Gas Platforms", "ally_faction_name": "BESPIN WING GUARD", "enemy_faction_name": "GALACTIC EMPIRE", "ally_ships": ["cloud_car", "xwing", "awing"], "enemy_ships": ["tie_fighter", "tie_interceptor"], "ship": "cloud_car", "enemy_ship": "tie_fighter", "ally_cap": "res://assets/fotg/cr90.glb", "enemy_cap": "res://assets/fotg/isd.glb", "card": "res://assets/maps/bespin_day.jpg", "xy": [0.58, 0.75], "orbital": false, "music": "jupiter"},
 	{"id": "bespin_sunset", "name": "Bespin: Cloud City", "era": "gcw", "year_num": 3.2, "year_label": "3 ABY", "era_label": "GALACTIC CIVIL WAR", "timeline_label": "Episode V: Cloud City (Sunset)", "ally_faction_name": "REBEL ALLIANCE", "enemy_faction_name": "GALACTIC EMPIRE", "ally_ships": ["xwing", "awing", "falcon", "cloud_car"], "enemy_ships": ["tie_interceptor", "tie_fighter", "firespray_boba"], "ship": "xwing", "enemy_ship": "tie_interceptor", "ally_cap": "res://assets/fotg/cr90.glb", "enemy_cap": "res://assets/fotg/isd.glb", "card": "res://assets/maps/cloud_city.jpg", "xy": [0.56, 0.77], "orbital": false, "music": "rachmaninoff_paganini"},
 	{"id": "endor_executor", "name": "Battle of Endor: Executor", "era": "gcw", "year_num": 4.0, "year_label": "4 ABY", "era_label": "GALACTIC CIVIL WAR", "timeline_label": "Episode VI: Return of the Jedi", "ally_faction_name": "REBEL ALLIANCE", "enemy_faction_name": "GALACTIC EMPIRE", "ally_ships": ["xwing", "awing", "bwing", "ywing", "falcon", "ewing"], "enemy_ships": ["tie_interceptor", "tie_interceptor_181", "tie_defender", "tie_phantom", "lambda", "tie_fighter"], "ship": "xwing", "enemy_ship": "tie_interceptor", "ally_cap": "res://assets/env/mc80_homeone_aaa.glb", "enemy_cap": "res://assets/fotg/executor.glb", "card": "res://assets/env/endor_executor.jpg", "xy": [0.24, 0.72], "orbital": true, "music": "dvorak_newworld4"},
-	{"id": "mandalore", "name": "Mandalore: Night of a Thousand Tears", "era": "gcw", "year_num": 5.0, "year_label": "5 ABY", "era_label": "GREAT PURGE OF MANDALORE", "timeline_label": "Night of a Thousand Tears", "ally_faction_name": "MANDALORE", "enemy_faction_name": "GALACTIC EMPIRE", "ally_ships": ["gauntlet", "fang_fighter", "razor_crest", "firespray_boba", "xwing"], "enemy_ships": ["tie_bomber", "tie_interceptor", "tie_fighter"], "ship": "gauntlet", "enemy_ship": "tie_bomber", "ally_cap": "res://assets/fotg/cr90.glb", "enemy_cap": "res://assets/fotg/isd.glb", "card": "res://assets/maps/mandalore.jpg", "xy": [0.64, 0.34], "orbital": false, "music": "beethoven_7_allegretto"},
-	{"id": "jakku", "name": "Battle of Jakku: Graveyard of Giants", "era": "gcw", "year_num": 5.2, "year_label": "5 ABY", "era_label": "FALL OF THE EMPIRE", "timeline_label": "Galactic Concordance", "ally_faction_name": "NEW REPUBLIC", "enemy_faction_name": "GALACTIC EMPIRE", "ally_ships": ["xwing", "awing", "bwing", "ywing", "uwing", "falcon", "razor_crest"], "enemy_ships": ["tie_interceptor", "tie_fighter", "tie_bomber"], "ship": "xwing", "enemy_ship": "tie_interceptor", "ally_cap": "res://assets/env/mc80_homeone_aaa.glb", "enemy_cap": "res://assets/fotg/isd.glb", "card": "res://assets/maps/jakku.jpg", "xy": [0.36, 0.56], "orbital": false, "music": "saturn"},
+	{"id": "mandalore", "name": "Mandalore: Night of a Thousand Tears", "era": "gcw", "year_num": 5.0, "year_label": "5 ABY", "era_label": "GREAT PURGE OF MANDALORE", "timeline_label": "Night of a Thousand Tears", "ally_faction_name": "MANDALORE", "enemy_faction_name": "GALACTIC EMPIRE", "ally_ships": ["gauntlet", "fang_fighter", "mando_n1", "razor_crest", "firespray_boba", "xwing"], "enemy_ships": ["tie_bomber", "tie_interceptor", "tie_brute", "tie_fighter"], "ship": "gauntlet", "enemy_ship": "tie_bomber", "ally_cap": "res://assets/env/cr90_aaa.glb", "enemy_cap": "res://assets/env/isd2_aaa.glb", "card": "res://assets/maps/mandalore.jpg", "xy": [0.64, 0.34], "orbital": false, "music": "beethoven_7_allegretto"},
+	{"id": "jakku", "name": "Battle of Jakku: Graveyard of Giants", "era": "gcw", "year_num": 5.2, "year_label": "5 ABY", "era_label": "FALL OF THE EMPIRE", "timeline_label": "Galactic Concordance", "ally_faction_name": "NEW REPUBLIC", "enemy_faction_name": "GALACTIC EMPIRE", "ally_ships": ["xwing", "awing", "bwing", "ywing", "uwing", "falcon", "razor_crest", "mando_n1"], "enemy_ships": ["tie_interceptor", "tie_fighter", "tie_bomber", "tie_brute"], "ship": "xwing", "enemy_ship": "tie_interceptor", "ally_cap": "res://assets/env/mc80_homeone_aaa.glb", "enemy_cap": "res://assets/env/isd2_aaa.glb", "card": "res://assets/maps/jakku.jpg", "xy": [0.36, 0.56], "orbital": false, "music": "saturn"},
+	{"id": "dathomir", "name": "Battle of Dathomir: Thrawn's Return", "era": "gcw", "year_num": 9.0, "year_label": "9 ABY", "era_label": "NEW REPUBLIC", "timeline_label": "Ahsoka: Orbital Blockade Over Dathomir", "ally_faction_name": "NEW REPUBLIC", "enemy_faction_name": "THRAWN & IMPERIAL REMNANT", "ally_ships": ["ewing", "xwing", "awing", "bwing", "mando_n1", "ghost", "t6_shuttle"], "enemy_ships": ["tie_defender", "tie_interceptor", "tie_fighter", "tie_brute", "tie_bomber"], "ship": "ewing", "enemy_ship": "tie_defender", "ally_cap": "res://assets/env/mc80_liberty_aaa.glb", "enemy_cap": "res://assets/env/peridea_chimaera_kintsugi_aaa.glb", "card": "res://assets/maps/dathomir.jpg", "xy": [0.71, 0.31], "orbital": true, "music": "bach_toccata_fugue"},
 	{"id": "mon_cala", "name": "Battle of Calamari: World Devastators", "era": "gcw", "year_num": 10.0, "year_label": "10 ABY", "era_label": "NEW REPUBLIC", "timeline_label": "Dark Empire: World Devastators", "ally_faction_name": "ROGUE SQUADRON", "enemy_faction_name": "IMPERIAL REMNANT", "ally_ships": ["vwing_airspeeder", "xwing", "awing", "ywing", "bwing", "snowspeeder"], "enemy_ships": ["tie_droid", "tie_interceptor", "tie_bomber", "tie_fighter"], "ship": "vwing_airspeeder", "enemy_ship": "tie_droid", "ally_cap": "", "enemy_cap": "", "card": "res://assets/maps/mon_cala.jpg", "xy": [0.80, 0.28], "orbital": false, "music": "dvorak_newworld4"},
 	{"id": "vong_coruscant", "name": "Yuuzhan Vong: Worldship Over Coruscant", "era": "sequel", "year_num": 27.0, "year_label": "27 ABY", "era_label": "NEW JEDI ORDER", "timeline_label": "Legends: Yuuzhan Vong War", "ally_faction_name": "NEW REPUBLIC", "enemy_faction_name": "YUUZHAN VONG", "ally_ships": ["xj_wing", "ewing", "clawcraft", "xwing", "awing"], "enemy_ships": ["vong_coralskipper", "vong_gunship"], "ship": "xj_wing", "enemy_ship": "vong_coralskipper", "ally_cap": "res://assets/fotg/homeone.glb", "enemy_cap": "res://assets/env/vong_worldship_aaa.glb", "card": "res://assets/maps/vong_worldship.jpg", "xy": [0.56, 0.39], "orbital": true, "music": "saturn"},
 	{"id": "starkiller_base", "name": "Assault on Starkiller Base", "era": "sequel", "year_num": 34.0, "year_label": "34 ABY", "era_label": "SEQUEL TRILOGY", "timeline_label": "Episode VII: The Force Awakens", "ally_faction_name": "THE RESISTANCE", "enemy_faction_name": "FIRST ORDER", "ally_ships": ["xwing_t70_blue", "xwing_t70", "rz2_awing", "falcon"], "enemy_ships": ["fo_tie", "fo_tie_sf", "fo_tie_interceptor", "fo_tie_bomber"], "ship": "xwing_t70_blue", "enemy_ship": "fo_tie_sf", "ally_cap": "", "enemy_cap": "", "card": "res://assets/maps/starkiller_base.jpg", "xy": [0.16, 0.34], "orbital": false, "music": "mountain_king"},
 	{"id": "supremacy_dqar", "name": "Battle of D'Qar & The Supremacy", "era": "sequel", "year_num": 34.2, "year_label": "34 ABY", "era_label": "SEQUEL TRILOGY", "timeline_label": "Episode VIII: The Last Jedi", "ally_faction_name": "THE RESISTANCE", "enemy_faction_name": "FIRST ORDER", "ally_ships": ["xwing_t70_blue", "xwing_t70", "rz2_awing", "bwing", "falcon"], "enemy_ships": ["fo_tie_sf", "fo_tie_interceptor", "fo_tie_bomber", "fo_tie"], "ship": "xwing_t70_blue", "enemy_ship": "fo_tie_interceptor", "ally_cap": "res://assets/env/mc95_cruiser_aaa.glb", "enemy_cap": "res://assets/env/supremacy_mega_aaa.glb", "card": "res://assets/maps/supremacy_battle.jpg", "xy": [0.27, 0.42], "orbital": true, "music": "mars"},
 	{"id": "sinta_glacier", "name": "Sinta Glacier Colony", "era": "sequel", "year_num": 34.8, "year_label": "35 ABY", "era_label": "SEQUEL TRILOGY", "timeline_label": "Episode IX: Lightspeed Skipping", "ally_faction_name": "THE RESISTANCE", "enemy_faction_name": "FIRST ORDER", "ally_ships": ["falcon", "xwing_t70_orange", "xwing_t70_blue", "rz2_awing"], "enemy_ships": ["fo_tie_sf", "fo_tie_interceptor", "fo_tie"], "ship": "falcon", "enemy_ship": "fo_tie_sf", "ally_cap": "", "enemy_cap": "res://assets/og/finalizer.glb", "card": "res://assets/maps/sinta_glacier.jpg", "xy": [0.19, 0.27], "orbital": true, "music": "mercury"},
-	{"id": "exegol", "name": "Battle of Exegol: The Final Order", "era": "sequel", "year_num": 35.0, "year_label": "35 ABY", "era_label": "SEQUEL TRILOGY", "timeline_label": "Episode IX: Rise of Skywalker", "ally_faction_name": "CITIZENS FLEET", "enemy_faction_name": "SITH ETERNAL", "ally_ships": ["xwing_t70_orange", "xwing_t70_blue", "xwing_t70", "rz2_awing", "falcon", "razor_crest", "fang_fighter", "twilight", "ghost", "xwing", "awing", "ywing", "bwing", "uwing", "ewing", "xj_wing", "vwing_airspeeder", "snowspeeder", "cloud_car", "ravenclaw", "moldycrow", "yt2400", "punishing_one", "mist_hunter", "arc170", "z95", "btlb_ywing", "v19", "vwing", "laat", "n1", "naboo_cruiser", "delta7", "delta7_plokoon", "delta7b", "eta2_anakin", "eta2_obiwan", "eta2_ahsoka", "eta2_mace", "eta2_yoda", "eta2_mustafar", "eta2_utapau", "gauntlet", "t6_shuttle", "nu_shuttle", "firespray", "aurek", "ebon_hawk"], "enemy_ships": ["fo_tie_interceptor", "fo_tie_sf", "fo_tie", "tie_defender"], "ship": "xwing_t70_orange", "enemy_ship": "fo_tie_interceptor", "ally_cap": "res://assets/env/mc95_cruiser_aaa.glb", "enemy_cap": "res://assets/og/finalizer.glb", "card": "res://assets/maps/exegol.jpg", "xy": [0.12, 0.21], "orbital": false, "music": "bald_mountain"},
+	{"id": "exegol", "name": "Battle of Exegol: The Final Order", "era": "sequel", "year_num": 35.0, "year_label": "35 ABY", "era_label": "SEQUEL TRILOGY", "timeline_label": "Episode IX: Rise of Skywalker", "ally_faction_name": "CITIZENS FLEET", "enemy_faction_name": "SITH ETERNAL", "ally_ships": ["xwing_t70_orange", "xwing_t70_blue", "xwing_t70", "rz2_awing", "falcon", "mando_n1", "fondor_haulcraft", "marauder_shuttle", "naboo_royal_j327", "razor_crest", "fang_fighter", "twilight", "ghost", "xwing", "awing", "ywing", "bwing", "uwing", "ewing", "xj_wing", "vwing_airspeeder", "snowspeeder", "cloud_car", "ravenclaw", "moldycrow", "yt2400", "punishing_one", "mist_hunter", "arc170", "z95", "btlb_ywing", "v19", "vwing", "laat", "n1", "naboo_cruiser", "delta7", "delta7_plokoon", "delta7b", "eta2_anakin", "eta2_obiwan", "eta2_ahsoka", "eta2_mace", "eta2_yoda", "eta2_mustafar", "eta2_utapau", "gauntlet", "t6_shuttle", "nu_shuttle", "firespray", "aurek", "ebon_hawk"], "enemy_ships": ["fo_tie_interceptor", "fo_tie_sf", "fo_tie", "tie_defender", "tie_brute"], "ship": "xwing_t70_orange", "enemy_ship": "fo_tie_interceptor", "ally_cap": "res://assets/env/mc95_cruiser_aaa.glb", "enemy_cap": "res://assets/og/finalizer.glb", "card": "res://assets/maps/exegol.jpg", "xy": [0.12, 0.21], "orbital": false, "music": "bald_mountain"},
 ]
 
 const MISSIONS: Array = []
@@ -677,6 +758,9 @@ const GALAXY_PLANETS: Array = [
 	{"id": "starkiller_base", "label": "Starkiller", "kind": "theater", "era": "sequel", "xy": [0.16, 0.34], "card": "res://assets/maps/starkiller_base.jpg"},
 	{"id": "supremacy_dqar", "label": "D'Qar", "kind": "theater", "era": "sequel", "xy": [0.27, 0.42], "card": "res://assets/maps/supremacy_battle.jpg"},
 	{"id": "narkina_5", "label": "Narkina 5", "kind": "theater", "era": "gcw", "xy": [0.73, 0.34], "card": "res://assets/maps/narkina_5.jpg"},
+	{"id": "lothal", "label": "Lothal", "kind": "theater", "era": "gcw", "xy": [0.78, 0.36], "card": "res://assets/maps/lothal.jpg"},
+	{"id": "eadu", "label": "Eadu", "kind": "theater", "era": "gcw", "xy": [0.69, 0.66], "card": "res://assets/maps/eadu.jpg"},
+	{"id": "dathomir", "label": "Dathomir", "kind": "theater", "era": "gcw", "xy": [0.71, 0.31], "card": "res://assets/maps/dathomir.jpg"},
 	{"id": "sinta_glacier", "label": "Sinta Glacier", "kind": "theater", "era": "sequel", "xy": [0.19, 0.27], "card": "res://assets/maps/sinta_glacier.jpg"},
 	{"id": "exegol", "label": "Exegol", "kind": "theater", "era": "sequel", "xy": [0.12, 0.21], "card": "res://assets/maps/exegol.jpg"},
 ]
@@ -706,12 +790,13 @@ const WING_FOLD_SPECS: Dictionary = {
 	"sith_fury": [{"node": "Wing_TL", "axis": "z", "angle": -0.26, "pivot": Vector3(3.69, 0.34, -9.64)}, {"node": "Wing_TR", "axis": "z", "angle": 0.26, "pivot": Vector3(-3.69, 0.34, -9.64)}, {"node": "Wing_BL", "axis": "z", "angle": 0.26, "pivot": Vector3(3.69, -0.34, -9.64)}, {"node": "Wing_BR", "axis": "z", "angle": -0.26, "pivot": Vector3(-3.69, -0.34, -9.64)}],
 	"aurek": [{"node": "wing01", "extra": "gun01", "axis": "z", "angle": 1.15, "pivot": Vector3(0.70, -0.15, -2.98), "cannon": 0}, {"node": "wing02", "extra": "gun02", "axis": "z", "angle": -1.15, "pivot": Vector3(-0.70, -0.15, -2.98), "cannon": 1}],
 	"twilight": [{"node": "WingVentral", "axis": "z", "angle": -1.5970, "cannon": 1}],
+	"marauder_shuttle": [{"node": "WingLeft", "axis": "z", "angle": 1.65}, {"node": "WingRight", "axis": "z", "angle": -1.65}],
 }
 
 const LANDING_ONLY_WING_SHIPS: Array[String] = [
 	"vwing", "v19", "lambda", "sentinel_shuttle", "nu_shuttle",
 	"t6_shuttle", "cis_shuttle", "tie_reaper", "gauntlet",
-	"assault_gunboat", "twilight",
+	"assault_gunboat", "twilight", "marauder_shuttle",
 	"vulture", "vulture_tpm", "hyena", "tie_droid",
 ]
 
@@ -746,13 +831,13 @@ static func get_pool_regulars(pool: Array) -> Array[String]:
 func get_chase_camera_profile(ship_id: String) -> Dictionary:
 	if ship_id == "bwing":
 		return {"back": 1.84, "height": 0.88, "look_up": 0.46, "close_back": 1.32, "close_height": 0.68}
-	if ship_id in ["lambda", "sentinel_shuttle", "nu_shuttle", "t6_shuttle", "cis_shuttle"]:
+	if ship_id in ["lambda", "sentinel_shuttle", "nu_shuttle", "t6_shuttle", "cis_shuttle", "marauder_shuttle"]:
 		return {"back": 1.90, "height": 0.88, "look_up": 0.46, "close_back": 1.36, "close_height": 0.68}
 	if ship_id in ["firespray", "firespray_boba"]:
 		return {"back": 1.82, "height": 0.88, "look_up": 0.46, "close_back": 1.30, "close_height": 0.68}
 	if ship_id.begins_with("eta2"):
 		return {"back": 1.50, "height": 0.54, "look_up": 0.21, "close_back": 1.00, "close_height": 0.40}
-	if ship_id in ["falcon", "ghost", "ebon_hawk", "yt2400", "moldycrow", "ravenclaw", "vt49", "sith_fury", "naboo_cruiser", "punishing_one", "mist_hunter", "skipray", "uwing", "v19", "laat", "vong_gunship"]:
+	if ship_id in ["falcon", "ghost", "ebon_hawk", "yt2400", "moldycrow", "ravenclaw", "vt49", "sith_fury", "naboo_cruiser", "naboo_royal_j327", "fondor_haulcraft", "punishing_one", "mist_hunter", "skipray", "uwing", "v19", "laat", "vong_gunship"]:
 		return {"back": 1.64, "height": 0.58, "look_up": 0.27, "close_back": 1.15, "close_height": 0.44}
 	return {"back": 1.46, "height": 0.40, "look_up": 0.14, "close_back": 0.96, "close_height": 0.29}
 
@@ -1087,11 +1172,11 @@ func get_ship(id: String) -> Dictionary:
 
 func get_ship_weapon_class(ship_id: String) -> String:
 	var sl: String = ship_id.to_lower()
-	if sl in ["lambda", "sentinel_shuttle", "nu_shuttle", "cis_shuttle", "t6_shuttle", "naboo_cruiser", "falcon", "ghost", "ebon_hawk", "yt2400", "razor_crest", "twilight", "moldycrow", "ravenclaw", "vt49", "laat", "uwing", "tie_reaper", "vong_gunship", "ywing", "btlb_ywing", "bwing", "tie_bomber", "fo_tie_bomber", "hyena", "sith_bomber"]:
+	if sl in ["lambda", "sentinel_shuttle", "nu_shuttle", "cis_shuttle", "t6_shuttle", "marauder_shuttle", "naboo_cruiser", "naboo_royal_j327", "fondor_haulcraft", "falcon", "ghost", "ebon_hawk", "yt2400", "razor_crest", "twilight", "moldycrow", "ravenclaw", "vt49", "laat", "uwing", "tie_reaper", "vong_gunship", "ywing", "btlb_ywing", "bwing", "tie_bomber", "fo_tie_bomber", "hyena", "sith_bomber"]:
 		return "heavy"
-	if sl in ["arc170", "firespray", "firespray_boba", "gauntlet", "scimitar", "sith_fury", "mist_hunter", "punishing_one", "skipray", "assault_gunboat", "missile_boat"]:
+	if sl in ["arc170", "firespray", "firespray_boba", "gauntlet", "scimitar", "sith_fury", "mist_hunter", "punishing_one", "skipray", "assault_gunboat", "missile_boat", "tie_brute"]:
 		return "heavy_fighter"
-	if sl in ["awing", "rz2_awing", "vwing", "vwing_airspeeder", "delta7", "delta7b", "delta7_plokoon", "n1", "tridroid", "nantex", "fang_fighter", "ewing", "aurek", "tie_interceptor", "tie_interceptor_181", "tie_interceptor_royal", "fo_tie_interceptor", "tie_defender", "tie_avenger", "tie_phantom", "tie_droid", "sith_interceptor", "vong_coralskipper"] or sl.begins_with("eta2"):
+	if sl in ["awing", "rz2_awing", "vwing", "vwing_airspeeder", "delta7", "delta7b", "delta7_plokoon", "n1", "mando_n1", "tridroid", "nantex", "fang_fighter", "ewing", "aurek", "tie_interceptor", "tie_interceptor_181", "tie_interceptor_royal", "fo_tie_interceptor", "tie_defender", "tie_avenger", "tie_phantom", "tie_droid", "sith_interceptor", "vong_coralskipper"] or sl.begins_with("eta2"):
 		return "interceptor"
 	return "fighter"
 
@@ -1189,7 +1274,7 @@ func get_cockpit_style(ship_key: String, glb_path: String = "") -> int:
 		return 2
 	if ("cockpits/tie_" in gp):
 		return 2
-	if sk == "awing" or sk == "rz2_awing" or sk == "n1" or sk == "delta7" or sk == "delta7_plokoon" or sk == "delta7b" or sk.begins_with("eta2_") or sk == "vwing" or sk == "vwing_airspeeder" or sk == "z95" or sk == "t47" or sk == "snowspeeder" or sk == "cloud_car" or sk == "ghost" or sk == "nantex" or sk.begins_with("naboo_") or sk == "aurek":
+	if sk == "awing" or sk == "rz2_awing" or sk == "n1" or sk == "mando_n1" or sk == "delta7" or sk == "delta7_plokoon" or sk == "delta7b" or sk.begins_with("eta2_") or sk == "vwing" or sk == "vwing_airspeeder" or sk == "z95" or sk == "t47" or sk == "snowspeeder" or sk == "cloud_car" or sk == "ghost" or sk == "nantex" or sk.begins_with("naboo_") or sk == "aurek":
 		return 0
 	return 1
 
@@ -2528,17 +2613,17 @@ func _resolve_capital_engine_key(glb_path: String) -> String:
 func _resolve_capital_engine_color(cap_key: String, faction: String) -> Color:
 	if cap_key == "executor":
 		return Color(1.0, 0.282, 0.094)
-	if cap_key == "cr90":
+	if cap_key == "cr90" or cap_key == "cr90_aaa":
 		return Color(1.0, 0.667, 0.333)
 	if cap_key == "venator" or cap_key == "venator_republic":
 		return Color(0.333, 0.784, 1.0)
-	if cap_key == "lucrehulk" or cap_key == "munificent":
+	if cap_key == "lucrehulk" or cap_key == "munificent" or cap_key == "malevolence_aaa":
 		return Color(0.267, 0.847, 1.0)
-	if cap_key == "homeone" or cap_key == "mc40" or cap_key == "nebulonb" or cap_key == "gr75" or cap_key == "mc80_homeone_aaa" or cap_key == "nebulon_c_frigate_aaa":
+	if cap_key == "homeone" or cap_key == "mc40" or cap_key == "nebulonb" or cap_key == "gr75" or cap_key == "mc80_homeone_aaa" or cap_key == "mc80_liberty_aaa" or cap_key == "nebulon_c_frigate_aaa":
 		return Color(1.0, 0.596, 0.282)
-	if cap_key == "mc75_profundity_aaa" or cap_key == "mc95_cruiser_aaa" or cap_key == "raider_corvette_aaa":
+	if cap_key == "mc75_profundity_aaa" or cap_key == "mc95_cruiser_aaa" or cap_key == "raider_corvette_aaa" or cap_key == "isd2_aaa" or cap_key == "peridea_chimaera_kintsugi_aaa" or cap_key == "arquitens_aaa":
 		return Color(0.28, 0.84, 1.0)
-	if cap_key == "dreadnaught":
+	if cap_key == "dreadnaught" or cap_key == "dreadnaught_cruiser_aaa":
 		return Color(1.0, 0.596, 0.282) if faction.to_lower() == "alliance" else Color(0.267, 0.847, 1.0)
 	if faction.to_lower() == "alliance":
 		return Color(1.0, 0.596, 0.282)
@@ -3706,7 +3791,8 @@ func get_preload_paths_for_jump(theater_id: String, faction: String = "alliance"
 		"coruscant": [
 			"res://assets/fotg/venator.glb", "res://assets/fotg/lucrehulk.glb",
 			"res://assets/fotg/munificent.glb", "res://assets/og/recusant.glb",
-			"res://assets/env/cis_missile_frigate_aaa.glb", "res://assets/fotg/dreadnaught.glb",
+			"res://assets/env/cis_missile_frigate_aaa.glb", "res://assets/env/dreadnaught_cruiser_aaa.glb",
+			"res://assets/env/malevolence_aaa.glb", "res://assets/env/coruscant_senate_dome_aaa.glb",
 			"res://assets/og/acclamator.glb",
 		],
 		"endor_executor": [
@@ -3729,7 +3815,7 @@ func get_preload_paths_for_jump(theater_id: String, faction: String = "alliance"
 			"res://assets/env/scarif_wrecked_shuttle_aaa.glb", "res://assets/env/scarif_coral_outcrop_aaa.glb",
 			"res://assets/env/scarif_isd_severed_bridge_aaa.glb", "res://assets/env/scarif_isd_hull_gash_aaa.glb",
 			"res://assets/env/scarif_isd_hull_slab_aaa.glb", "res://assets/env/scarif_isd_girder_wreck_aaa.glb",
-			"res://assets/env/scarif_isd_gate_arc_aaa.glb",
+			"res://assets/env/scarif_isd_gate_arc_aaa.glb", "res://assets/env/atsta_walker_aaa.glb",
 			"res://assets/fotg/isd.glb",
 			"res://assets/fotg/hammerhead.glb", "res://assets/env/mc75_profundity_aaa.glb", "res://assets/env/raider_corvette_aaa.glb",
 			"res://assets/fotg/shield_gate.glb", "res://assets/fotg/u-wing.glb",
@@ -3738,7 +3824,9 @@ func get_preload_paths_for_jump(theater_id: String, faction: String = "alliance"
 			"res://assets/fotg/nebulon-b.glb",
 		],
 		"fondor": [
-			"res://assets/env/fondor_drydock.glb", "res://assets/fotg/isd.glb",
+			"res://assets/env/fondor_drydock.glb", "res://assets/env/isd2_aaa.glb",
+			"res://assets/env/mc80_liberty_aaa.glb", "res://assets/env/arquitens_aaa.glb",
+			"res://assets/env/cr90_aaa.glb", "res://assets/env/xq6_platform_aaa.glb",
 			"res://assets/og/golan1.glb", "res://assets/og/golan2.glb",
 			"res://assets/og/golan3.glb", "res://assets/env/raider_corvette_aaa.glb",
 			"res://assets/og/container_a.glb", "res://assets/og/container_i.glb",
@@ -3756,10 +3844,10 @@ func get_preload_paths_for_jump(theater_id: String, faction: String = "alliance"
 			"res://assets/fotg/atat.glb",
 		],
 		"tatooine": [
-			"res://assets/env/vaporator.glb", "res://assets/env/tatooine_kitbash.glb",
-			"res://assets/env/desert_rocks.glb", "res://assets/fotg/atat_hoth_rigged.glb",
-			"res://assets/fotg/atst_rigged.glb", "res://assets/fotg/arquitens.glb",
-			"res://assets/fotg/isd.glb",
+			"res://assets/env/vaporator.glb", "res://assets/env/mos_eisley_kitbash_aaa.glb",
+			"res://assets/env/tatooine_kitbash.glb", "res://assets/env/desert_rocks.glb",
+			"res://assets/fotg/atat_hoth_rigged.glb", "res://assets/fotg/atst_rigged.glb",
+			"res://assets/env/arquitens_aaa.glb", "res://assets/env/isd2_aaa.glb",
 		],
 		"death_star": [
 			"res://assets/og/ds_trench01.glb", "res://assets/fotg/isd.glb",
@@ -3770,6 +3858,8 @@ func get_preload_paths_for_jump(theater_id: String, faction: String = "alliance"
 			"res://assets/fotg/dwarf_spider_rigged.glb", "res://assets/env/geonosis_hardcell.glb",
 			"res://assets/env/geonosis_rock_arch.glb", "res://assets/env/geonosis_hive_spire.glb",
 			"res://assets/env/geonosis_pipeline_junction.glb", "res://assets/env/geonosis_rock_outcrop.glb",
+			"res://assets/env/geonosis_petranaki_arena_aaa.glb", "res://assets/env/atrt_walker_aaa.glb",
+			"res://assets/env/barc_speeder_aaa.glb", "res://assets/env/isp_swamp_speeder_aaa.glb",
 			"res://assets/env/spha_t.glb", "res://assets/fotg/spha_t.glb", "res://assets/env/at_ap_walker_aaa.glb",
 			"res://assets/og/acclamator.glb", "res://assets/fotg/core_ship.glb",
 			"res://assets/fotg/laat.glb", "res://assets/fotg/atte.glb",
@@ -3796,30 +3886,43 @@ func get_preload_paths_for_jump(theater_id: String, faction: String = "alliance"
 			"res://assets/og/asteroid_small.glb",
 		],
 		"bespin_day": [
-			"res://assets/env/cloud_city.glb", "res://assets/fotg/arquitens.glb",
+			"res://assets/env/bespin_saucer_hull_aaa.glb", "res://assets/env/bespin_admin_palace_aaa.glb",
+			"res://assets/env/bespin_tower_a_aaa.glb", "res://assets/env/bespin_tower_b_aaa.glb",
+			"res://assets/env/bespin_tower_c_aaa.glb", "res://assets/env/bespin_tower_d_aaa.glb",
+			"res://assets/env/tibanna_gas_mine.glb", "res://assets/env/arquitens_aaa.glb",
 			"res://assets/fotg/cloud_car.glb",
 		],
 		"bespin_sunset": [
-			"res://assets/env/cloud_city.glb", "res://assets/fotg/arquitens.glb",
+			"res://assets/env/bespin_saucer_hull_aaa.glb", "res://assets/env/bespin_admin_palace_aaa.glb",
+			"res://assets/env/bespin_plaza_gardens_aaa.glb", "res://assets/env/bespin_tower_a_aaa.glb",
+			"res://assets/env/bespin_tower_b_aaa.glb", "res://assets/env/bespin_tower_c_aaa.glb",
+			"res://assets/env/bespin_tower_d_aaa.glb", "res://assets/env/bespin_civic_dome_aaa.glb",
+			"res://assets/env/bespin_twin_pavilion_aaa.glb", "res://assets/env/bespin_midrise_block_aaa.glb",
+			"res://assets/env/bespin_platform327_aaa.glb", "res://assets/env/bespin_skybridge_aaa.glb",
+			"res://assets/env/bespin_docking_bay_aaa.glb", "res://assets/env/bespin_tibanna_spire_aaa.glb",
+			"res://assets/env/bespin_promenade_arch_aaa.glb", "res://assets/env/arquitens_aaa.glb",
 			"res://assets/fotg/cloud_car.glb",
 		],
 		"kamino": [
-			"res://assets/og/recusant.glb", "res://assets/env/cis_missile_frigate_aaa.glb",
-			"res://assets/fotg/venator.glb", "res://assets/fotg/vulture.glb",
+			"res://assets/env/kamino_tipoca_city_aaa.glb", "res://assets/og/recusant.glb",
+			"res://assets/env/cis_missile_frigate_aaa.glb", "res://assets/fotg/venator.glb",
+			"res://assets/fotg/vulture.glb",
 		],
 		"umbara": [
 			"res://assets/env/cis_missile_frigate_aaa.glb", "res://assets/fotg/lucrehulk.glb",
 			"res://assets/fotg/venator.glb", "res://assets/fotg/vulture.glb",
+			"res://assets/env/atrt_walker_aaa.glb", "res://assets/env/barc_speeder_aaa.glb",
+			"res://assets/env/isp_swamp_speeder_aaa.glb",
 		],
 		"lucrehulk_dock": [
 			"res://assets/env/lucrehulk_docking_spire.glb", "res://assets/fotg/lucrehulk.glb",
-			"res://assets/fotg/dreadnaught.glb", "res://assets/env/cis_missile_frigate_aaa.glb",
+			"res://assets/env/dreadnaught_cruiser_aaa.glb", "res://assets/env/cis_missile_frigate_aaa.glb",
 			"res://assets/fotg/venator.glb", "res://assets/og/acclamator.glb",
 			"res://assets/fotg/munificent.glb",
 		],
 		"mustafar": [
 			"res://assets/env/mustafar_volcanic_crags.glb", "res://assets/env/mustafar_mining_complex.glb",
-			"res://assets/fotg/dreadnaught.glb", "res://assets/fotg/munificent.glb",
+			"res://assets/env/dreadnaught_cruiser_aaa.glb", "res://assets/fotg/munificent.glb",
 			"res://assets/fotg/lucrehulk.glb",
 		],
 		"star_forge": [
@@ -3831,23 +3934,27 @@ func get_preload_paths_for_jump(theater_id: String, faction: String = "alliance"
 			"res://assets/og/vong_worldship.glb", "res://assets/og/vong_dreadnought.glb",
 			"res://assets/og/vong_miid_roik.glb", "res://assets/og/vong_matalok.glb",
 			"res://assets/og/vong_heavy_frigate.glb", "res://assets/og/vong_station.glb",
-			"res://assets/fotg/mc40.glb",
+			"res://assets/env/mc80_liberty_aaa.glb", "res://assets/env/cr90_aaa.glb",
+			"res://assets/env/coruscant_senate_dome_aaa.glb",
 		],
 		"starkiller_base": [
-			"res://assets/env/starkiller_oscillator.glb", "res://assets/env/alpine_glarus.glb",
-			"res://assets/env/snow_pine.glb", "res://assets/env/mustafar_volcanic_crags.glb",
-			"res://assets/og/finalizer.glb", "res://assets/fotg/arquitens.glb",
+			"res://assets/env/starkiller_oscillator.glb", "res://assets/env/atm6_walker_aaa.glb",
+			"res://assets/env/alpine_glarus.glb", "res://assets/env/snow_pine.glb",
+			"res://assets/env/mustafar_volcanic_crags.glb", "res://assets/og/finalizer.glb",
+			"res://assets/env/arquitens_aaa.glb",
 		],
 		"supremacy_dqar": [
 			"res://assets/og/supremacy.glb", "res://assets/og/finalizer.glb",
+			"res://assets/env/cr90_aaa.glb",
 		],
 		"exegol": [
 			"res://assets/fotg/isd.glb", "res://assets/og/finalizer.glb",
-			"res://assets/env/xyston_axial_cannon.glb",
+			"res://assets/env/xyston_axial_cannon.glb", "res://assets/env/cr90_aaa.glb",
 		],
 		"atollon": [
-			"res://assets/fotg/interdictor.glb", "res://assets/fotg/isd.glb",
-			"res://assets/fotg/mc40.glb", "res://assets/fotg/cr90.glb",
+			"res://assets/fotg/interdictor.glb", "res://assets/env/isd2_aaa.glb",
+			"res://assets/env/arquitens_aaa.glb", "res://assets/env/cr90_aaa.glb",
+			"res://assets/env/xq6_platform_aaa.glb", "res://assets/fotg/mc40.glb",
 		],
 		"mon_cala": [
 			"res://assets/env/world_devastator.glb",
@@ -3879,7 +3986,36 @@ func get_preload_paths_for_jump(theater_id: String, faction: String = "alliance"
 			"res://assets/env/cato_hyperspace_ring_aaa.glb",
 			"res://assets/fotg/venator.glb",
 			"res://assets/og/acclamator.glb",
-			"res://assets/fotg/arquitens.glb",
+			"res://assets/env/arquitens_aaa.glb",
+		],
+		"eadu": [
+			"res://assets/env/eadu_kyber_facility_aaa.glb",
+			"res://assets/env/eadu_flight_platform_aaa.glb",
+			"res://assets/env/eadu_basalt_spire_aaa.glb",
+			"res://assets/env/atsta_walker_aaa.glb",
+			"res://assets/env/arquitens_aaa.glb",
+			"res://assets/env/isd2_aaa.glb",
+		],
+		"lothal": [
+			"res://assets/env/lothal_imperial_dome_aaa.glb",
+			"res://assets/env/lothal_capital_city_aaa.glb",
+			"res://assets/env/lothal_rock_mesa_aaa.glb",
+			"res://assets/env/atsta_walker_aaa.glb",
+			"res://assets/env/isd2_aaa.glb",
+			"res://assets/env/arquitens_aaa.glb",
+			"res://assets/env/dreadnaught_cruiser_aaa.glb",
+			"res://assets/env/xq6_platform_aaa.glb",
+			"res://assets/env/cr90_aaa.glb",
+		],
+		"dathomir": [
+			"res://assets/env/peridea_chimaera_kintsugi_aaa.glb",
+			"res://assets/env/peridea_eye_of_sion_aaa.glb",
+			"res://assets/env/mc80_liberty_aaa.glb",
+			"res://assets/env/isd2_aaa.glb",
+			"res://assets/env/arquitens_aaa.glb",
+			"res://assets/env/dreadnaught_cruiser_aaa.glb",
+			"res://assets/env/cr90_aaa.glb",
+			"res://assets/og/nebulon_b.glb",
 		],
 	}
 	var env_list: Variant = theater_env_glbs.get(tid, [])

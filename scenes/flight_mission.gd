@@ -758,7 +758,7 @@ func _process(delta: float) -> void:
 		var sup_t: bool = _mission_paused or _complete or (_hud != null and _hud.is_cinematic_hud_hidden()) or (not _player.alive) or (_hyperspace_arrival != null and is_instance_valid(_hyperspace_arrival) and bool(_hyperspace_arrival.call("is_blocking_controls")))
 		_touch_controls.set_suppressed(sup_t)
 	if _lens_fx != null and _player != null:
-		var rain_t := 0.84 if _planet_key == "kamino" else 0.0
+		var rain_t := 0.90 if (_planet_key == "kamino" or _planet_key == "eadu") else 0.0
 		var spray_t := clampf(1.0 - (_player.global_position.y - (-148.0)) / 36.0, 0.0, 1.0) if _planet_key == "scarif" else 0.0
 		_lens_fx.update_state(delta, rain_t, spray_t, _player.speed, int(_player.cam_mode) == 2, 0.0, _player.boost_t > 0.0, float(_player.get("_last_yaw_cmd")), float(_player.get("_last_pitch_cmd")), float(_player.get("_last_roll_in")))
 	if _water_lightning != null:
