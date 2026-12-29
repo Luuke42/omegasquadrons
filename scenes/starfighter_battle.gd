@@ -864,9 +864,9 @@ func _ready() -> void:
 		_player.position = _player.spawn_pos
 		_player.rotation_degrees = Vector3(-4.0, 0.0, 0.0)
 	elif tid_m == "lothal":
-		_player.spawn_pos = Vector3(-190.0, 142.0, 980.0)
+		_player.spawn_pos = Vector3(-320.0, 152.0, 1860.0)
 		_player.position = _player.spawn_pos
-		_player.rotation_degrees = Vector3(-4.0, 0.0, 0.0)
+		_player.rotation_degrees = Vector3(-3.5, 0.0, 0.0)
 	elif tid_m == "dathomir":
 		_player.spawn_pos = Vector3(0.0, 68.0, 820.0)
 		_player.position = _player.spawn_pos
@@ -1052,8 +1052,11 @@ func _apply_theater_map_bounds(pl: PlayerStarfighter, tid_m: String, flr_y: floa
 	elif tid_m == "bespin_sunset" or tid_m == "bespin_day":
 		# Colossal 4.6 km playable Cloud City floating metropolis + surrounding golden/daytime cloud sea canyons!
 		pl.set_map_bounds(Vector3(-5800.0, -480.0, -6800.0), Vector3(5800.0, 5600.0, 3600.0), Vector3(0.0, 210.0, -1400.0))
-	elif tid_m == "eadu" or tid_m == "lothal":
+	elif tid_m == "eadu":
 		pl.set_map_bounds(Vector3(-4800.0, flr_y + 10.0, -5600.0), Vector3(4800.0, 5600.0, 3200.0), Vector3(0.0, 150.0, -780.0))
+	elif tid_m == "lothal":
+		# Vast 15.2 km x 15.2 km Lothal Capital Megacity + Golden Farmlands & Ezra's Distant Comms Tower (5.5 km out)!
+		pl.set_map_bounds(Vector3(-7600.0, flr_y + 10.0, -8400.0), Vector3(7600.0, 5600.0, 6800.0), Vector3(0.0, 180.0, -1400.0))
 	elif tid_m == "dathomir":
 		# Vast orbital space sector above blood-red planet Dathomir: New Republic vs Thrawn's Chimaera, Eye of Sion & Imperial Remnants!
 		pl.set_map_bounds(Vector3(-5200.0, -1400.0, -6000.0), Vector3(5200.0, 2600.0, 3600.0), Vector3(0.0, 120.0, -820.0))
@@ -7815,11 +7818,11 @@ func _sample_lothal_steppe_y(wx: float, wz: float) -> float:
 	return LothalCityDirector.sample_steppe_y(wx, wz)
 
 func _build_lothal_world() -> void:
-	# Star Wars Rebels / Ahsoka Lothal (v0.28.1 8-Agent AAA Megacity Overhaul):
-	# 4.2 km Live-Action Capital City white spire forest (250+ buildings, 106 spires, Governor Saucer,
-	# Ahsoka hanging-garden plazas, skywalks), sparkling blue Lothal Sea bay with piers & sailing skiffs,
-	# 2.4 km elevated white highway with Y-branch streetlights, Ezra's lone Comms Tower, conical prairie
-	# rock monoliths, and the colossal 660m dark battleship-grey Imperial Occupation Dome!
+	# Star Wars Rebels / Ahsoka Lothal (v0.28.2 Colossal Megacity + Living 3D Farmlands & Distant Comms Tower):
+	# Colossal ~4.4 km Capital Megacity (1.75x 1,120m Needle, 578m Governor Saucer, 160+ spires, 215+ quarters,
+	# 5 Ahsoka plazas, 20 skywalks), sparkling blue 20 km Lothal Sea with 15 piers & 24 skiffs, 4.7 km highway,
+	# Ezra's Comms Tower 5.5 km out in the open prairie, 977m Imperial Dome, 18,500+ swaying 3D wheat/grass tufts,
+	# 680+ lush cypress hedgerow groves & 34 rural Lothal agricultural farmsteads!
 	var lothal_sun := Vector3(-0.42, 0.34, -0.84).normalized()
 	var lothal_haze := Color(0.72, 0.80, 0.88)
 	_lothal_director = LOTHAL_CITY_DIRECTOR_SCR.new() as Node3D
@@ -7834,21 +7837,27 @@ func _build_lothal_world() -> void:
 		"sun_tint": Color(1.0, 0.95, 0.84),
 		"haze": lothal_haze,
 		"sun_dir": lothal_sun,
-		"box_center": Vector3(0.0, 940.0, -960.0),
-		"box_size": Vector3(11600.0, 980.0, 11600.0),
+		"box_center": Vector3(0.0, 1520.0, -1500.0),
+		"box_size": Vector3(17600.0, 1120.0, 17600.0),
 		"opacity": 0.78,
-		"coverage": 0.46,
-		"density_mult": 0.014,
+		"coverage": 0.45,
+		"density_mult": 0.013,
 		"storm_darkening": 0.04,
 		"wind_speed": 10.5,
 	}, 91)
 	_surface_root.add_child(lclouds)
 
-	# Imperial Garrison AT-ST/A Walkers patrolling the Imperial Dome & southern highway approach perimeter
+	# Imperial Garrison AT-ST/A Walkers patrolling the 977m Imperial Dome perimeter
 	var dome_pos: Vector3 = LothalCityDirector.DOME_POS
+	var dome_sc: float = LothalCityDirector.DOME_SCALE
 	if ResourceLoader.exists("res://assets/env/atsta_walker_aaa.glb"):
 		for li in range(4):
-			var lxz: Vector2 = [Vector2(420.0, -790.0), Vector2(730.0, -840.0), Vector2(210.0, -1040.0), Vector2(690.0, -1520.0)][li]
+			var lxz: Vector2 = [
+				Vector2(dome_pos.x - 195.0, dome_pos.z + 560.0),
+				Vector2(dome_pos.x + 280.0, dome_pos.z + 510.0),
+				Vector2(dome_pos.x - 490.0, dome_pos.z + 210.0),
+				Vector2(dome_pos.x + 240.0, dome_pos.z - 520.0),
+			][li]
 			var ln := _instantiate_raw_glb_scaled("res://assets/env/atsta_walker_aaa.glb", 16.5, float(li) * 45.0 - 30.0, false)
 			if ln != null:
 				ln.name = "LothalATSTA_%d" % li
@@ -7856,18 +7865,18 @@ func _build_lothal_world() -> void:
 				CinemaFX._disable_shadow_recursive(ln)
 				_surface_root.add_child(ln)
 
-	# Destructible Rebel Liberation Objectives mounted directly on the 660m Lothal Imperial Dome!
+	# Destructible Rebel Liberation Objectives mounted directly on the 977m Lothal Imperial Dome!
 	var p_fac_l: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
 	for lo in [
-		["LothalDomeDeflector", "DOME DEFLECTOR ARRAY", dome_pos + Vector3(0.0, 298.0, 0.0)],
-		["LothalDefenderHangarWest", "TIE DEFENDER HANGAR WEST", dome_pos + Vector3(-232.0, 158.0, 72.0)],
-		["LothalDefenderHangarEast", "TIE DEFENDER HANGAR EAST", dome_pos + Vector3(232.0, 158.0, 72.0)],
+		["LothalDomeDeflector", "DOME DEFLECTOR ARRAY", dome_pos + Vector3(0.0, 298.0 * dome_sc, 0.0)],
+		["LothalDefenderHangarWest", "TIE DEFENDER HANGAR WEST", dome_pos + Vector3(-232.0 * dome_sc, 158.0 * dome_sc, 72.0 * dome_sc)],
+		["LothalDefenderHangarEast", "TIE DEFENDER HANGAR EAST", dome_pos + Vector3(232.0 * dome_sc, 158.0 * dome_sc, 72.0 * dome_sc)],
 	]:
 		var ltgt := ExtendedTheaters.ReactorCoreTarget.new()
 		ltgt.name = str(lo[0])
 		_surface_root.add_child(ltgt)
 		ltgt.position = lo[2] as Vector3
-		ltgt.setup_core(str(lo[1]), "empire", 310.0, 42.0, Color(0.28, 0.84, 1.0), _vfx, false, true, true)
+		ltgt.setup_core(str(lo[1]), "empire", 310.0, 52.0, Color(0.28, 0.84, 1.0), _vfx, false, true, true)
 		ltgt.core_destroyed.connect(func(ln_s: String, wp_l: Vector3):
 			if _hud != null:
 				_hud.show_notice("%s DESTROYED - LOTHAL LIBERATION ADVANCES!" % ln_s, Color(1.0, 0.84, 0.36), 3.6)
@@ -7888,19 +7897,19 @@ func _build_lothal_world() -> void:
 	var l_dread: String = "res://assets/env/dreadnaught_cruiser_aaa.glb" if ResourceLoader.exists("res://assets/env/dreadnaught_cruiser_aaa.glb") else "res://assets/fotg/dreadnaught.glb"
 	var l_arq: String = "res://assets/env/arquitens_aaa.glb" if ResourceLoader.exists("res://assets/env/arquitens_aaa.glb") else "res://assets/fotg/arquitens.glb"
 	_spawn_distant_skybox_fleet(_surface_root, "LothalBlockade", [
-		[l_isd, 1520.0, Vector3(-2180.0, 960.0, -3560.0), Vector3(3.0, 24.0, -3.0)],
-		[l_dread, 920.0, Vector3(1980.0, 820.0, -3280.0), Vector3(2.0, -32.0, 4.0)],
-		[l_arq, 560.0, Vector3(1140.0, 620.0, -2540.0), Vector3(1.0, -18.0, -2.0)],
+		[l_isd, 1780.0, Vector3(-3480.0, 1480.0, -5680.0), Vector3(3.0, 24.0, -3.0)],
+		[l_dread, 1080.0, Vector3(3280.0, 1340.0, -5180.0), Vector3(2.0, -32.0, 4.0)],
+		[l_arq, 660.0, Vector3(2140.0, 1040.0, -4120.0), Vector3(1.0, -18.0, -2.0)],
 	], lothal_haze, 0.36, 0.28, 0.86)
 	if ResourceLoader.exists("res://assets/env/xq6_platform_aaa.glb"):
 		var xq6_orb := ShipCatalog.instantiate_glb("res://assets/env/xq6_platform_aaa.glb", 540.0, 18.0, false)
 		xq6_orb.name = "LothalOrbitalXQ6Platform"
-		xq6_orb.position = Vector3(-520.0, 2180.0, -1120.0)
+		xq6_orb.position = Vector3(-720.0, 2480.0, -1820.0)
 		_orbital_root.add_child(xq6_orb)
-	_add_hero_wingman("ghost", Vector3(-258.0, 154.0, 740.0), Vector3(-4.0, 14.0, -16.0), 1.0, _surface_root)
-	_add_hero_wingman("awing", Vector3(-118.0, 162.0, 700.0), Vector3(-5.0, -14.0, 20.0), 1.0, _surface_root)
-	_add_hero_wingman("tie_defender", Vector3(140.0, 215.0, 120.0), Vector3(10.0, 166.0, -24.0), 1.0, _surface_root)
-	_vfx.spawn_explosion(dome_pos + Vector3(-140.0, 190.0, 120.0), 4.8, Color(1.0, 0.58, 0.16))
+	_add_hero_wingman("ghost", Vector3(-420.0, 168.0, 1480.0), Vector3(-4.0, 14.0, -16.0), 1.0, _surface_root)
+	_add_hero_wingman("awing", Vector3(-220.0, 176.0, 1420.0), Vector3(-5.0, -14.0, 20.0), 1.0, _surface_root)
+	_add_hero_wingman("tie_defender", Vector3(280.0, 320.0, 220.0), Vector3(10.0, 166.0, -24.0), 1.0, _surface_root)
+	_vfx.spawn_explosion(dome_pos + Vector3(-210.0, 270.0, 180.0), 5.6, Color(1.0, 0.58, 0.16))
 
 func _build_dathomir_world() -> void:
 	# Ahsoka / New Republic (9 ABY) Orbital Space Battle over Blood-Red Planet Dathomir:
@@ -8226,7 +8235,7 @@ func _spawn_fleet() -> void:
 			a_cap_name = "Rebel Strike Corvette"
 			a_cap_rot = 160.0
 		elif tid == "lothal":
-			ally.position = Vector3(-760.0, 285.0, 560.0)
+			ally.position = Vector3(-1180.0, 340.0, 820.0)
 			a_cap_name = "Phoenix Liberator CR90"
 			a_cap_rot = 154.0
 		elif tid == "dathomir":
@@ -8360,9 +8369,9 @@ func _spawn_fleet() -> void:
 			e_ext = 320.0
 			e_rot = -24.0
 		elif tid == "lothal":
-			# Menacing Imperial II Star Destroyer Relentless hovering directly above Capital City & the Imperial Dome (Rebels 34250.jpg)!
-			enemy.position = Vector3(240.0, 620.0, -1460.0)
-			e_ext = 960.0
+			# Menacing Imperial II Star Destroyer Relentless hovering directly above the colossal 4.4 km Capital City & 977m Imperial Dome!
+			enemy.position = Vector3(520.0, 1080.0, -2520.0)
+			e_ext = 1280.0
 			e_rot = -32.0
 		elif tid == "dathomir":
 			# Grand Admiral Thrawn's Kintsugi Gold-Repaired ISD Chimaera docked concentrically inside the Eye of Sion above crimson Dathomir!
