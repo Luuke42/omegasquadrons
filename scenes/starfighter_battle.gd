@@ -10,6 +10,7 @@ const _VolumetricCloudDeck := preload("res://scripts/vfx/volumetric_cloud_deck.g
 const _SkyVolumes := preload("res://scripts/vfx/sky_volumes.gd")
 const _BattlefieldPersistenceFX := preload("res://scripts/vfx/battlefield_persistence_fx.gd")
 const _LodCells := preload("res://scripts/world/lod_cells.gd")
+const _PhotoMode := preload("res://scripts/ui/photo_mode.gd")
 
 var _world_env: WorldEnvironment
 var _bf2_comp_fx: CompositorEffect = null
@@ -71,6 +72,7 @@ const WORLD_DEVASTATOR_BATTLE_SCR := preload("res://scripts/world/world_devastat
 
 var _touch_controls: MobileTouchControls = null
 var _lens_fx: CockpitLensFX = null
+var _photo_mode: CanvasLayer = null
 var _crash_fx: StarshipCrashFX = null
 var _sw_wipe: StarWarsWipe = null
 var _ext_theater: Node3D = null
@@ -769,6 +771,7 @@ func _ready() -> void:
 	_hud.open_galaxy_map.connect(_return_to_main_menu)
 	_hud.ability_clicked.connect(func(slot: int): _player.trigger_ability(slot))
 	_hud.pause_toggled.connect(_on_pause_toggled)
+	_hud.photo_mode_requested.connect(open_photo_mode)
 	_hud.next_map_requested.connect(_rotate_to_next_map)
 	if _hud.has_signal("next_chronological_map_requested"):
 		_hud.next_chronological_map_requested.connect(_launch_next_chronological_map)
@@ -9563,6 +9566,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event.physical_keycode == KEY_F6 and SquadronState.mp_rotating_mode:
 			_rotate_to_next_map()
 			return
+		elif event.physical_keycode == KEY_F9:
+			get_viewport().set_input_as_handled()
+			open_photo_mode()
+			return
 	if event.is_action_pressed("galaxy_map") or event.is_action_pressed("hangar_return"):
 		_return_to_main_menu()
 
@@ -9588,6 +9595,53 @@ func _on_pause_toggled(is_p: bool) -> void:
 			_pad_start_prev[jid] = Input.is_joy_button_pressed(int(jid), JOY_BUTTON_START)
 		if not is_online_mp and _player != null and is_instance_valid(_player) and _player.alive and _player.enable_engine_audio and not _hs_prestage_held:
 			FlightAudio.start_engine(_player.ship_id)
+
+# The battle stands still like in the pause menu, and scripts/ui/photo_mode.gd flies a camera around the ship.
+func open_photo_mode() -> void:
+	if _photo_mode != null or _round_over or _hud == null or _hud.is_respawn_picker_open() or not _hud.photo_mode_possible():
+		return
+	if _player == null or not is_instance_valid(_player) or not _player.alive:
+		return
+	if _hyperspace_arrival != null and is_instance_valid(_hyperspace_arrival) and bool(_hyperspace_arrival.call("is_blocking_controls")):
+		return
+	if _hud.is_pause_open():
+		_hud.set_pause_open(false)
+	_on_pause_toggled(true)
+	_hud.visible = false
+	var film: ShaderMaterial = null
+	if _lens_fx != null:
+		_lens_fx.hide_canopy()
+		film = _lens_fx.get_film_material()
+	_photo_mode = _PhotoMode.new()
+	_photo_mode.name = "PhotoMode"
+	add_child(_photo_mode)
+	_photo_mode.connect("closed", _on_photo_mode_closed)
+	_photo_mode.call("open", _player, _world_env.environment, film, str(_theater["id"]), _photo_floor, _photo_keep_up)
+
+func _on_photo_mode_closed() -> void:
+	if _photo_mode != null:
+		_photo_mode.queue_free()
+		_photo_mode = null
+	_hud.visible = true
+	_on_pause_toggled(false)
+
+# How low the camera of the photo mode may go
+func _photo_floor(wx: float, wz: float) -> float:
+	var tid: String = str(_theater["id"])
+	if _water_lightning != null and is_instance_valid(_water_lightning):
+		var y: float = -175.0 if (tid == "kamino" or tid == "mon_cala") else (-148.0 if tid == "narkina_5" else SCARIF_WATER_Y)
+		y += float(WATER_LIGHTNING_SCR.sample_wave_height(wx, wz, float(WATER_LIGHTNING_SCR.sim_time), tid == "kamino", tid == "narkina_5"))
+		return 1.6 + (maxf(y, _sample_scarif_island_y(wx, wz)) if tid == "scarif" else y)
+	return _sample_surface_ground_y(tid, wx, wz) + 1.6 if bool(sample_ground_surface_at(wx, wz)["valid"]) else -INF
+
+# What _process does for the camera of the game while the battle runs
+func _photo_keep_up(cam: Camera3D) -> void:
+	if _bf2_comp_fx != null:
+		_bf2_comp_fx.call("update_frame_params", _key_sun.global_transform.basis.z.normalized(), cam, 0.0, Vector2.ZERO, false)
+	if _vol_cloud_deck != null and is_instance_valid(_vol_cloud_deck):
+		_vol_cloud_deck.call("update_deck", 0.0, cam.global_position, _player.global_position, clampf(float(_player.get("_atmo_blend_live")), 0.0, 1.0))
+	if _realworld_terrain != null and is_instance_valid(_realworld_terrain):
+		_realworld_terrain.call("update_camera_anchor", cam.global_position)
 
 func _on_player_destroyed() -> void:
 	_player_deaths += 1
