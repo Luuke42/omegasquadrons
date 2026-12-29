@@ -11,8 +11,9 @@ extends SceneTree
 #              room (inside the biggest room with fog, maps without one skip it)
 #   --frames   measured frames per view (median and p90 are reported)
 #   --tris     1 = also list the heaviest objects of the map
-#   --steps    optional what-if steps after the views, e.g. nosky,novol,taa,noshadow (running game only),
-#              storm = the heaviest weather of the ray-marched clouds
+#   --steps    optional what-if steps after the views, e.g. nosky,novol,taa,noshadow (running game only). They add up,
+#              so nosky has to come before nopost. storm = the heaviest weather of the ray-marched clouds,
+#              photo = a picture with the photo mode of the game (last step, saved 1920 pixels wide)
 #   --flight   1 = no measurement, but six short moves with every frame saved: behind the ship, cockpit, around
 #              the ship, low flight, high above, very slow. With --fixed-fps 30 every version flies the same way.
 #
@@ -137,6 +138,9 @@ func _run_map(entry: String) -> void:
 	if not steps.is_empty():
 		paused = true
 		for s in steps.split(",", false):
+			if str(s) == "photo":
+				await _photo(entry)
+				continue
 			_what_if(str(s))
 			await _wait_frames(30)
 			_save(_out.path_join("%s_step-%s_%s.jpg" % [entry, str(s), _tag]))
@@ -410,6 +414,31 @@ func _print_heavy(entry: String) -> void:
 	for i in range(mini(12, rows.size())):
 		var r: Array = rows[i]
 		print("TRIS|%s|%d|%s|parent=%s|instances=%d|each=%d|shadow=%d|groups=%d" % [entry, r[0], r[1], r[2], r[3], r[4], r[5], r[6]])
+
+func _photo(entry: String) -> void:
+	paused = false
+	_inst.call("open_photo_mode")
+	await _wait_frames(3)
+	var mode: CanvasLayer = _inst.get("_photo_mode")
+	if mode == null:
+		print("NO PHOTO|", entry)
+		return
+	mode.call("set_value", &"size", 2.0)
+	var t0 := Time.get_ticks_msec()
+	mode.call("take_photo")
+	while bool(mode.call("is_busy")) and Time.get_ticks_msec() - t0 < 60000:
+		await process_frame
+	var path := ProjectSettings.globalize_path(str(mode.call("get_last_path")))
+	print("PHOTO|%s|%s|ms=%d" % [entry, str(mode.call("get_photo_size")), Time.get_ticks_msec() - t0])
+	mode.call("close")
+	(_inst.get("_hud") as CanvasLayer).visible = false
+	var img: Image = Image.load_from_file(path) if path.get_extension() == "png" else null
+	if img == null:
+		print("EMPTY|", path)
+		return
+	img.resize(1920, int(1920.0 * float(img.get_height()) / float(img.get_width())), Image.INTERPOLATE_LANCZOS)
+	img.save_jpg(_out.path_join("%s_photo_%s.jpg" % [entry, _tag]), 0.93)
+	DirAccess.remove_absolute(path)
 
 func _what_if(step: String) -> void:
 	var we: WorldEnvironment = _inst.get("_world_env")

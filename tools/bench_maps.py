@@ -31,7 +31,7 @@ MAPS = [
     "scarif_ground",
 ]
 # Lines without any folder names, safe to share
-KEEP = ("DEVICE|", "LOADED|", "SUN|", "BENCH|", "TRIS|")
+KEEP = ("DEVICE|", "LOADED|", "SUN|", "BENCH|", "TRIS|", "PHOTO|")
 
 
 def start(a, godot, out, tag, project, m, engine=(), options=()):
