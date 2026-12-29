@@ -954,6 +954,8 @@ func _apply_altitude(delta: float, instant: bool) -> void:
 			env.ssil_intensity = lerpf(0.28, 0.78, atmo_blend)
 			env.ssao_intensity = lerpf(1.78, 1.60, atmo_blend)
 
+		var gloom: float = CinemaFX.get_sky_gloom()
+		env.ambient_light_energy *= 1.0 - 0.35 * gloom
 		var fog_on: bool = atmo_blend > 0.12 or _cloud_passage > 0.04
 		env.fog_enabled = fog_on
 		if fog_on:
@@ -962,7 +964,9 @@ func _apply_altitude(delta: float, instant: bool) -> void:
 			var cl_col: Color = _profile.get("cloud_lit_col", Color(0.94, 0.98, 1.0)) as Color
 			env.fog_light_color = f_col.lerp(cl_col, clampf(_cloud_passage * 0.62 + cloud_horiz * 0.28, 0.0, 0.85))
 			env.fog_light_energy = float(_profile.get("fog_energy", 1.12))
-			env.fog_sun_scatter = float(_profile.get("fog_sun_scatter", 0.42))
+			env.fog_sun_scatter = float(_profile.get("fog_sun_scatter", 0.42)) * (1.0 - gloom)
+			if gloom > 0.0:
+				env.fog_light_color = CinemaFX.dim_by_gloom(env.fog_light_color.srgb_to_linear(), gloom).linear_to_srgb()
 			var fog_t: float = _smoothstep(0.12, 0.86, atmo_blend)
 			var wf_k: float = _weather_fog_blend * fog_t
 			var tgt_begin: float = float(_profile.get("fog_begin", 115.0)) * lerpf(1.0, _weather_fog_begin_mul, wf_k)

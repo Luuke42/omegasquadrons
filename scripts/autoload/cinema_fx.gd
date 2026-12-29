@@ -119,6 +119,17 @@ uniform float scarif_ds_ang = 0.38;
 // Starkiller Base solar-drain darkening (0.0 daylight -> 0.5 crimson twilight -> 1.0 starry night)
 uniform float starkiller_dark_t = 0.0;
 uniform float mobile_fast_sky = 0.0;
+// Closed storm clouds in front of this sky (sky_volumes.gd), 0 to 1
+uniform float gloom = 0.0;
+
+// The sun on film: a small disc that burns out in the tone curve and a tight halo. Phones keep the wide soft disc.
+float sun_disc(float cos_to_sun, float size, float wide, float full) {
+	if (mobile_fast_sky > 0.5) {
+		return smoothstep(1.0 - size * wide, 1.0 - size * full, cos_to_sun);
+	}
+	float r = sqrt(max(2.0 - 2.0 * cos_to_sun, 0.0)) / (0.088 * sqrt(size));
+	return (1.0 - smoothstep(0.84, 1.04, r)) * 7.0 + 0.55 * exp(-0.75 * max(r - 1.0, 0.0));
+}
 
 float hash31(vec3 p) {
 	p = fract(p * 0.1031);
@@ -716,10 +727,12 @@ void sky() {
 			eff_sun_gain = sun_gain * (1.0 - smoothstep(0.35, 0.96, sk_t));
 			eff_mie = mie_strength * (1.0 - smoothstep(0.50, 0.98, sk_t) * 0.88);
 		}
+		float sun_left = 1.0 - gloom;
+		eff_mie *= sun_left;
 		vec3 sd = normalize(sun_dir);
 		float sun_dot = max(dot(d, sd), 0.0);
 		float corona = pow(sun_dot, 8.0) * 0.55 + pow(sun_dot, 48.0) * 1.05;
-		float disk = smoothstep(1.0 - eff_sun_size * 0.08, 1.0 - eff_sun_size * 0.012, sun_dot);
+		float disk = sun_disc(sun_dot, eff_sun_size, 0.08, 0.012) * sun_left;
 		vec3 sky_col;
 		if (atmo_sky_tex_enabled > 0.5) {
 			float u_raw = fract(atan(d.x, -d.z) / 6.2831853 + 0.5 + TIME * 0.00045);
@@ -774,15 +787,15 @@ void sky() {
 				sky_col = mix(sky_col, c_col, dens * h_fade * 0.92);
 			}
 			float veil = pow(1.0 - clamp(abs(d.y), 0.0, 1.0), 10.0);
-			vec3 veil_sun = (eff_sun_gain > 0.02) ? (eff_sun_col * pow(sun_dot, 4.0) * 0.35) : vec3(0.0);
+			vec3 veil_sun = (eff_sun_gain > 0.02) ? (eff_sun_col * pow(sun_dot, 4.0) * 0.35 * sun_left) : vec3(0.0);
 			sky_col = mix(sky_col, eff_horizon + veil_sun, veil * 0.48);
 		}
 
 		if (sun2_strength > 0.01) {
 			float s2d = max(dot(d, normalize(sun2_dir)), 0.0);
 			float c2 = pow(s2d, 14.0) * 0.45 + pow(s2d, 64.0) * 0.85;
-			float d2 = smoothstep(1.0 - eff_sun_size * 0.048, 1.0 - eff_sun_size * 0.008, s2d);
-			sky_col += sun2_col * (c2 * 0.55 + d2 * eff_sun_gain * 0.82) * sun2_strength;
+			float d2 = sun_disc(s2d, eff_sun_size * 0.7, 0.069, 0.0114);
+			sky_col += sun2_col * (c2 * 0.55 + d2 * eff_sun_gain * 0.82) * sun2_strength * sun_left;
 		}
 		if (atmo_moon_enabled > 0.5) {
 			sky_col = apply_atmo_moon(d, sky_col, atmo_moon_dir, atmo_moon_ang, atmo_moon_col, atmo_moon_alpha, sd);
@@ -794,6 +807,9 @@ void sky() {
 			sky_col = apply_scarif_death_star(d, sky_col);
 		}
 		atmo_col = sky_col * sky_gain;
+		if (gloom > 0.002) { // the same sums as dim_by_gloom()
+			atmo_col = mix(atmo_col, vec3(0.90, 1.0, 1.10) * dot(atmo_col, vec3(0.2126, 0.7152, 0.0722)), gloom * 0.8) * (1.0 - 0.62 * gloom);
+		}
 		if (sk_t > 0.001) {
 			float star_k = smoothstep(0.45, 0.98, sk_t) * smoothstep(-0.02, 0.34, d.y);
 			atmo_col = mix(atmo_col, space_stars_only, star_k);
@@ -3414,26 +3430,28 @@ const SKY_TEX_HORIZON: Dictionary = {
 # key: factor on the sun energy (most visible suns stand lower than the old light did)
 # haze_km: distance after which haze has replaced 63 percent of the scenery
 # fill / rim / bounce: share of the helper lights that stays
-# sky: share of the ambient light taken from the panorama; the rest is amb_col * amb_e (ground bounce)
+# sky: share of the ambient light taken from the sky without its clouds; the rest is amb_col * amb_e (ground bounce)
+# top, top_e: under a closed cloud layer the light comes from the whole layer. The engine does not see it, so amb_col
+#             stands for what arrives from all sides and top for what comes down from above, in place of the fill light
 const NATURAL_LIGHT: Dictionary = {
-	"tatooine": {"key": 1.35, "haze_km": 7.0, "sky": 0.80, "amb_col": Color(0.80, 0.62, 0.44), "amb_e": 1.25},
+	"tatooine": {"key": 1.35, "haze_km": 7.0, "sky": 0.80, "amb_col": Color(0.80, 0.62, 0.44), "amb_e": 1.45},
 	"jakku": {"key": 1.15, "haze_km": 8.0, "sky": 0.60, "amb_col": Color(0.80, 0.62, 0.44), "amb_e": 1.35},
 	"geonosis": {"key": 1.05, "haze_km": 8.0, "sky": 0.85, "amb_col": Color(0.76, 0.50, 0.34), "amb_e": 1.10},
 	"kessel": {"key": 1.0, "haze_km": 7.0, "sky": 0.80, "amb_col": Color(0.78, 0.60, 0.42), "amb_e": 1.10},
 	"hoth": {"key": 1.15, "haze_km": 8.0, "sky": 0.72, "amb_col": Color(0.88, 0.90, 0.93), "amb_e": 0.80},
 	"starkiller_base": {"key": 1.05, "haze_km": 8.0, "sky": 0.80, "amb_col": Color(0.84, 0.88, 0.93), "amb_e": 0.70},
 	"scarif": {"key": 1.15, "haze_km": 10.0, "sky": 0.80, "amb_col": Color(0.90, 0.86, 0.72), "amb_e": 1.10},
-	"mon_cala": {"key": 1.25, "haze_km": 10.0},
-	"mon_calamari": {"key": 1.25, "haze_km": 10.0},
-	"narkina_5": {"key": 1.20, "haze_km": 10.0},
-	"bespin_day": {"key": 1.10, "haze_km": 20.0, "sky": 0.75, "amb_col": Color(0.94, 0.93, 0.92), "amb_e": 1.0},
-	"bespin_sunset": {"key": 1.20, "haze_km": 14.0, "bounce": 0.6},
-	"mandalore": {"key": 1.35, "haze_km": 7.0, "fill": 1.0, "rim": 0.3, "bounce": 0.6, "sky": 0.80, "amb_col": Color(0.62, 0.40, 0.30), "amb_e": 0.60},
-	"mustafar": {"key": 1.30, "haze_km": 6.0, "fill": 0.9, "bounce": 1.0},
-	"sullust": {"key": 1.10, "haze_km": 6.0, "fill": 0.9, "bounce": 1.0},
-	"kamino": {"key": 1.35, "haze_km": 5.0, "fill": 0.5, "rim": 0.4},
-	"umbara": {"key": 1.50, "haze_km": 5.0, "fill": 1.0, "rim": 0.6, "bounce": 0.6},
-	"exegol": {"key": 1.0, "haze_km": 6.0, "fill": 1.0, "rim": 0.8, "bounce": 1.0},
+	"mon_cala": {"key": 1.25, "haze_km": 10.0, "sky": 0.60, "amb_col": Color(0.57, 0.60, 0.62), "amb_e": 1.0},
+	"mon_calamari": {"key": 1.25, "haze_km": 10.0, "sky": 0.60, "amb_col": Color(0.57, 0.60, 0.62), "amb_e": 1.0},
+	"narkina_5": {"key": 1.20, "haze_km": 10.0, "sky": 0.60, "amb_col": Color(0.53, 0.555, 0.575), "amb_e": 1.0},
+	"bespin_day": {"key": 1.10, "haze_km": 45.0, "sky": 0.75, "amb_col": Color(0.94, 0.93, 0.92), "amb_e": 1.0},
+	"bespin_sunset": {"key": 1.20, "haze_km": 32.0, "bounce": 0.6, "sky": 0.75, "amb_col": Color(0.80, 0.60, 0.52), "amb_e": 0.8},
+	"mandalore": {"key": 1.35, "haze_km": 7.0, "rim": 0.3, "sky": 0.0, "amb_col": Color(1.0, 0.75, 0.60), "amb_e": 0.16, "top": Color(0.96, 0.74, 0.60), "top_e": 0.22},
+	"mustafar": {"key": 1.30, "haze_km": 6.0, "fill": 0.9, "bounce": 1.0, "sky": 0.30, "amb_col": Color(1.0, 0.508, 0.237), "amb_e": 0.11},
+	"sullust": {"key": 1.10, "haze_km": 6.0, "fill": 0.9, "bounce": 1.0, "sky": 0.30, "amb_col": Color(1.0, 0.508, 0.237), "amb_e": 0.11},
+	"kamino": {"key": 1.35, "haze_km": 5.0, "rim": 0.4, "sky": 0.0, "amb_col": Color(0.72, 0.82, 0.90), "amb_e": 0.13, "top": Color(0.74, 0.84, 0.92), "top_e": 0.13},
+	"umbara": {"key": 1.50, "haze_km": 5.0, "rim": 0.5, "bounce": 0.15, "sky": 0.0, "amb_col": Color(0.62, 0.80, 0.90), "amb_e": 0.05, "top": Color(0.62, 0.80, 0.92), "top_e": 0.045},
+	"exegol": {"key": 1.0, "haze_km": 6.0, "rim": 0.6, "bounce": 0.15, "sky": 0.0, "amb_col": Color(0.74, 0.82, 0.92), "amb_e": 0.05, "top": Color(0.74, 0.82, 0.92), "top_e": 0.05},
 }
 const NATURAL_LIGHT_DEFAULT: Dictionary = {"key": 1.0, "haze_km": 8.0}
 
@@ -3481,6 +3499,18 @@ func _set_haze_color(d: Dictionary, linear_c: Color) -> void:
 	d["fog_col"] = Color(linear_c.r / peak, linear_c.g / peak, linear_c.b / peak).linear_to_srgb()
 	d["fog_energy"] = peak
 
+# What closed storm clouds leave of the light at the horizon (linear). The sky shader does the same sums.
+func dim_by_gloom(c: Color, gloom: float) -> Color:
+	var l: float = _linear_luminance(c)
+	var dim: float = 1.0 - 0.62 * gloom
+	var g: Color = _mix_rgb(c, Color(0.90 * l, l, 1.10 * l), gloom * 0.8)
+	return Color(g.r * dim, g.g * dim, g.b * dim)
+
+# 0 = the usual weather of the map, 1 = the ray-marched clouds have closed and it pours
+func get_sky_gloom() -> float:
+	var sky_vol: Node3D = get_sky_volumes()
+	return float(sky_vol.call("get_gloom")) if sky_vol != null else 0.0
+
 # Shaders with a haze formula of their own skip it behind #ifdef ENGINE_HAZE. Desktop defines the switch, so sea, land
 # and sky share the haze of the environment. Phones keep the cheaper formula in the shader.
 func with_engine_haze(shader_code: String) -> String:
@@ -3502,6 +3532,11 @@ func _apply_natural_light(theater: String, d: Dictionary) -> void:
 	d["surf_fill_e"] = float(d.get("surf_fill_e", 0.32)) * float(n.get("fill", 0.0))
 	d["surf_rim_e"] = float(d.get("surf_rim_e", 0.44)) * float(n.get("rim", 0.0))
 	d["surf_bounce_mul"] = float(n.get("bounce", 0.0))
+	if n.has("top"):
+		d["surf_fill_col"] = n["top"]
+		d["surf_fill_e"] = float(n["top_e"])
+		d["surf_fill_rot"] = Vector3(-90.0, 0.0, 0.0)
+		d["surf_fill_shine"] = 0.0 # a whole sky of cloud leaves no highlight
 	d["surf_amb_sky"] = float(n.get("sky", 1.0))
 	if n.has("amb_col"):
 		d["surf_amb_col"] = n["amb_col"]
@@ -6202,6 +6237,7 @@ func apply_theater(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fil
 
 	fill_light.shadow_enabled = false
 	fill_light.light_volumetric_fog_energy = 0.0
+	fill_light.light_specular = 1.0 if orb_start else float(p.get("surf_fill_shine", 1.0))
 	fill_light.light_color = (p["orb_fill_col"] if orb_start else p["surf_fill_col"]) as Color
 	var fill_contrast_mul: float = 1.0 if is_mob else (0.72 if orb_start else 0.82)
 	set_helper_light_energy(fill_light, float(p["orb_fill_e"] if orb_start else p["surf_fill_e"]) * fill_contrast_mul)

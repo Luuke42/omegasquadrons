@@ -13,6 +13,7 @@ const CLOSING_FROM: float = 640.0    # on the way to space the layer closes betw
 const CLOSING_TO: float = 1000.0
 const HEAVY_RAIN: float = 0.0007     # rain veils of set_weather(..., 1.0), share of the light per metre
 const NOWHERE: float = -1.0e6        # height of the sea on maps without one
+const GLOOM_COVER: float = 0.94      # from here on the clouds are closed for the light
 const STEPS: Dictionary = {"ultra": 72.0, "high": 56.0, "balanced": 44.0}   # samples along the longest rays
 
 static var _failed: bool = false     # the effect does not run on this graphics card
@@ -41,6 +42,8 @@ var _flash: float = 0.0
 var _flash_pos: Vector3 = Vector3(-200.0, 700.0, -1800.0)
 var _flash_col: Color = Color(0.62, 0.80, 1.0)
 var _mist: float = 0.0
+var _gloom: float = 0.0
+var _gloom_set: float = -1.0
 var _sea_y: float = NOWHERE
 var _sea_top: float = NOWHERE
 
@@ -97,6 +100,7 @@ func setup(theater_id: String, sun_dir: Vector3, quality_mode: String = "ultra",
 		c = zenith * 0.45 + middle * 0.45 + horizon * 0.10
 	_sky_light = _vec(c) * float(prof.get("sky_gain", 0.88)) * float(_r["sky_gain"])
 	_steps = float(STEPS.get(quality_mode.strip_edges().to_lower(), 72.0))
+	_gloom_set = -1.0 # a changed graphics mode comes with a new sky
 
 
 # cover: 0 = clear sky, 1 = closed. rain: 0 = dry, 1 = downpour. The weather follows within a few seconds.
@@ -109,6 +113,12 @@ func set_weather(cover: float, rain: float) -> void:
 # x: cover, y: rain, both 0 to 1 as in set_weather
 func get_weather() -> Vector2:
 	return Vector2(clampf(_cover, 0.0, 1.0), clampf(_rain / HEAVY_RAIN, 0.0, 1.0))
+
+
+# How far the clouds have closed beyond the usual weather of the map: haze, ambient light and the sky behind the
+# clouds turn dim and grey with it. Above the clouds the sky stays bright.
+func get_gloom() -> float:
+	return _gloom
 
 
 # The calm height of a sea that mirrors these clouds, and the height of its highest crests
@@ -156,6 +166,7 @@ func update_deck(delta: float, cam_pos: Vector3, player_pos: Vector3, atmo_blend
 	_flash = maxf(0.0, _flash - dt * maxf(_flash * 7.0, 0.8))
 	_step_weather(dt)
 	var air: float = clampf(atmo_blend, 0.0, 1.0)
+	_step_gloom(cam_pos.y, air)
 	if air <= 0.005:
 		_mist = 0.0
 		_fx.call("set_frame", PackedFloat32Array())
@@ -215,6 +226,21 @@ func _step_weather(dt: float) -> void:
 	_rain = lerpf(_rain, _rain_goal, k)
 
 
+func _step_gloom(cam_y: float, air: float) -> void:
+	var usual: float = float(_r["cover"])
+	var closed: float = clampf((_cover - usual) / maxf(GLOOM_COVER - usual, 0.2), 0.0, 1.0)
+	var room: float = clampf((1.0 - usual) / 0.58, 0.0, 1.0) # a map with dark skies has little left to lose
+	_gloom = smoothstep(0.25, 1.0, closed) * room * air * (1.0 - smoothstep(CLOSING_FROM, CLOSING_TO, cam_y))
+	if absf(_gloom - _gloom_set) < 0.002:
+		return
+	if _world_env == null or _world_env.environment == null or _world_env.environment.sky == null:
+		return
+	var sm: ShaderMaterial = _world_env.environment.sky.sky_material as ShaderMaterial
+	if sm != null:
+		sm.set_shader_parameter("gloom", _gloom)
+		_gloom_set = _gloom
+
+
 static func _vec(c: Color) -> Vector3:
 	return Vector3(c.r, c.g, c.b)
 
@@ -242,6 +268,8 @@ func _pack(cam: Vector3, ship: Vector3, air: float) -> PackedFloat32Array:
 	var to_sun: Vector3 = _to_sun()
 	var sun: Vector3 = _sun_light * float(_r["sun"])
 	var sky: Vector3 = _sky_light * _daylight()
+	if _gloom > 0.0: # a closed layer lets no blue through, below it everything is lit by grey cloud
+		sky = sky.lerp(Vector3(0.94, 1.0, 1.06) * sky.dot(Vector3(0.2126, 0.7152, 0.0722)), _gloom * 0.75)
 
 	var close: float = smoothstep(CLOSING_FROM, CLOSING_TO, cam.y)
 	var base: float = float(_r["base"])

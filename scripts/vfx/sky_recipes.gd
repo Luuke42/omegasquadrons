@@ -64,14 +64,15 @@ const BASE: Dictionary = {
 }
 
 const MAPS: Dictionary = {
-	# A dark bank stands over one half of the desert, the low sun keeps the other half bright
+	# A dark bank stands over one half of the desert, the low sun keeps the other half bright. The sun is so low that a
+	# cloud shades the land three kilometres behind it: with its middle at 0 the bank would darken the town itself.
 	"tatooine": {
-		"base": 560.0, "height": 1000.0, "cover": 0.44, "thick": 0.075, "sky_gain": 0.70, "tall": 0.75, "billow": 3000.0, "erode": 0.55, "wind": Vector2(-9.0, 5.0),
-		"front": [Vector2(0.90, -0.44), -250.0, 1600.0, 1.75],
+		"base": 560.0, "height": 1000.0, "cover": 0.34, "thick": 0.075, "sky_gain": 0.80, "tall": 0.75, "billow": 3000.0, "erode": 0.55, "wind": Vector2(-9.0, 5.0),
+		"front": [Vector2(0.90, -0.44), 1750.0, 1600.0, 1.50],
 		"high": [4200.0, 0.40, 0.30, 16000.0],
 		"dust": [-190.0, 260.0, 0.00055, 1700.0, 120.0, 0.46, 2.2], "dust_col": Color(0.90, 0.72, 0.50),
 		"ground": Color(0.50, 0.39, 0.28),
-		"shade": Color(0.36, 0.38, 0.44), "haze": 12000.0,
+		"shade": Color(0.46, 0.48, 0.54), "haze": 12000.0,
 		"profile": {"mid_col": Color(0.62, 0.69, 0.74)}, # dust in the air: the blue only starts high up
 	},
 	"jakku": {
@@ -130,6 +131,8 @@ const MAPS: Dictionary = {
 		"base": 300.0, "height": 1100.0, "cover": 0.80, "tall": 0.85, "thick": 0.070, "wind": Vector2(-24.0, 10.0), "rise": 5.0,
 		"eye": [0.0, -680.0, 640.0, 1.0], "high": [4200.0, 0.0, 0.0, 15000.0], "rain": 0.00045,
 		"ground": Color(0.10, 0.16, 0.22), "shade": Color(0.72, 0.74, 0.78), "haze": 8000.0, "beams": 0.65, "beam_len": 5000.0,
+		"profile": {"zenith_col": Color(0.12, 0.16, 0.205), "mid_col": Color(0.22, 0.285, 0.34), "horizon_col": Color(0.36, 0.425, 0.475),
+			"sun_col": Color(0.80, 0.88, 0.95), "surf_exp": 1.10},
 	},
 	# No ground: a rolling sea of cloud out of which towers rise
 	"bespin_day": {
@@ -174,14 +177,17 @@ const MAPS: Dictionary = {
 	"umbara": {
 		"base": 360.0, "height": 900.0, "cover": 0.80, "tall": 0.8, "thick": 0.065, "wind": Vector2(11.0, 5.0),
 		"high": [4200.0, 0.0, 0.0, 15000.0],
-		"dust": [-190.0, 210.0, 0.00170, 1200.0, 100.0, 0.52, 0.8], "dust_col": Color(0.44, 0.58, 0.80),
-		"ground": Color(0.06, 0.10, 0.18), "glow": Color(0.002, 0.008, 0.016), "shade": Color(0.62, 0.64, 0.70), "haze": 8000.0,
+		"dust": [-190.0, 210.0, 0.00170, 1200.0, 100.0, 0.52, 0.8], "dust_col": Color(0.60, 0.68, 0.74),
+		"ground": Color(0.10, 0.13, 0.16), "glow": Color(0.002, 0.006, 0.009), "shade": Color(0.62, 0.64, 0.70), "haze": 8000.0,
+		"profile": {"zenith_col": Color(0.030, 0.052, 0.075), "mid_col": Color(0.075, 0.125, 0.155), "horizon_col": Color(0.175, 0.250, 0.290),
+			"sun_col": Color(0.66, 0.80, 0.90), "surf_sun_col": Color(0.66, 0.80, 0.92)},
 	},
 	"exegol": {
 		"base": 620.0, "height": 1000.0, "cover": 0.92, "tall": 0.7, "thick": 0.070, "wind": Vector2(-22.0, 11.0), "rise": 4.0,
 		"eye": [0.0, -980.0, 900.0, 0.8], "high": [4200.0, 0.0, 0.0, 15000.0], "rain": 0.00030,
 		"dust": [-150.0, 330.0, 0.00080, 1700.0, 110.0, 0.50, 1.6], "dust_col": Color(0.52, 0.62, 0.78),
 		"ground": Color(0.10, 0.13, 0.19), "shade": Color(0.70, 0.72, 0.78), "haze": 9000.0, "closed_top": 1000.0, "sun": 0.35,
+		"profile": {"zenith_col": Color(0.055, 0.072, 0.10), "mid_col": Color(0.12, 0.155, 0.20), "horizon_col": Color(0.235, 0.305, 0.39)},
 	},
 	"corellia": {"base": 420.0, "cover": 0.50, "ground": Color(0.24, 0.36, 0.40)},
 	"chandrila": {"base": 440.0, "cover": 0.46, "ground": Color(0.28, 0.42, 0.38)},

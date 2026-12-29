@@ -368,7 +368,8 @@ vec4 march_rain(vec3 ro, vec3 rd, float limit, float jitter, inout float wsum, i
 		return vec4(0.0, 0.0, 0.0, 1.0);
 	}
 	float cos_sun = dot(rd, SUN_DIR);
-	vec3 lit = SUN_RAD * (hg(cos_sun, 0.72) * 1.6 + 0.01) + AMB_TOP * 0.30 + AMB_BOT * 0.55;
+	vec3 sun_l = SUN_RAD * (hg(cos_sun, 0.72) * 1.6 + 0.01);
+	vec3 sky_l = AMB_TOP * 0.30 + AMB_BOT * 0.55;
 	vec3 col = vec3(0.0);
 	float tr = 1.0;
 	const int N = 10;
@@ -390,7 +391,7 @@ vec4 march_rain(vec3 ro, vec3 rd, float limit, float jitter, inout float wsum, i
 		}
 		float st = exp(-d * RAIN * len);
 		float k = tr * (1.0 - st);
-		col += lit * k;
+		col += (sun_l * shade_at(p) + sky_l) * k; // most of it falls in the shadow of its own cloud
 		dsum += t * k;
 		wsum += k;
 		front = min(front, t);

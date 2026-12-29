@@ -9501,6 +9501,20 @@ func _run_sky_selftest(st: Node, cfx: Node) -> bool:
 			push_error("SELFTEST: the weather of %s is wrong (%d values)" % [tid, frame.size()])
 			ok = false
 		node.free()
+	# Closed clouds dim sky and haze, but not for a ship above them
+	var storm: Node3D = Volumes.new()
+	storm.call("setup", "narkina_5", Vector3(-0.36, 0.32, -0.88), "ultra")
+	storm.call("_step_gloom", 100.0, 1.0)
+	var usual: float = storm.call("get_gloom")
+	storm.set("_cover", 0.94)
+	storm.call("_step_gloom", 100.0, 1.0)
+	var closed: float = storm.call("get_gloom")
+	storm.call("_step_gloom", 1200.0, 1.0)
+	var above: float = storm.call("get_gloom")
+	if usual > 0.0 or closed < 0.99 or above > 0.0:
+		push_error("SELFTEST: storm light is wrong (usual %.2f, closed %.2f, above the clouds %.2f)" % [usual, closed, above])
+		ok = false
+	storm.free()
 	cfx.call("set_sky_volumes", "")
 
 	var quality: String = str(st.get("pc_gfx_quality"))
