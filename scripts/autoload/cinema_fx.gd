@@ -3446,6 +3446,7 @@ const NATURAL_LIGHT: Dictionary = {
 	"narkina_5": {"key": 1.20, "haze_km": 10.0, "sky": 0.60, "amb_col": Color(0.53, 0.555, 0.575), "amb_e": 1.0},
 	"bespin_day": {"key": 1.10, "haze_km": 45.0, "sky": 0.75, "amb_col": Color(0.94, 0.93, 0.92), "amb_e": 1.0},
 	"bespin_sunset": {"key": 1.20, "haze_km": 32.0, "bounce": 0.6, "sky": 0.75, "amb_col": Color(0.80, 0.60, 0.52), "amb_e": 0.8},
+	"cato_neimoidia": {"key": 1.15, "haze_km": 16.0, "sky": 0.75, "amb_col": Color(0.86, 0.88, 0.84), "amb_e": 1.0},
 	"mandalore": {"key": 1.35, "haze_km": 7.0, "rim": 0.3, "sky": 0.0, "amb_col": Color(1.0, 0.75, 0.60), "amb_e": 0.16, "top": Color(0.96, 0.74, 0.60), "top_e": 0.22},
 	"mustafar": {"key": 1.30, "haze_km": 6.0, "fill": 0.9, "bounce": 1.0, "sky": 0.30, "amb_col": Color(1.0, 0.508, 0.237), "amb_e": 0.11},
 	"sullust": {"key": 1.10, "haze_km": 6.0, "fill": 0.9, "bounce": 1.0, "sky": 0.30, "amb_col": Color(1.0, 0.508, 0.237), "amb_e": 0.11},

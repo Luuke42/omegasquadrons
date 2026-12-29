@@ -22,7 +22,7 @@ extends SceneTree
 
 const ALL_MAPS: Array[String] = [
 	"star_forge", "naboo", "geonosis", "geonosis_rings", "kamino", "lucrehulk_dock", "umbara",
-	"coruscant", "mustafar", "narkina_5", "atollon", "scarif", "tatooine", "death_star", "fondor",
+	"coruscant", "cato_neimoidia", "mustafar", "narkina_5", "atollon", "scarif", "tatooine", "death_star", "fondor",
 	"hoth", "hoth_asteroids", "bespin_day", "bespin_sunset", "endor_executor", "mandalore", "jakku",
 	"mon_cala", "vong_coruscant", "starkiller_base", "supremacy_dqar", "sinta_glacier", "exegol",
 	"scarif_ground",

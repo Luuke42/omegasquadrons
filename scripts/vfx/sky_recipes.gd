@@ -151,6 +151,17 @@ const MAPS: Dictionary = {
 		"haze": 15000.0, "beams": 0.60, "closed_top": 940.0,
 		"profile": {"ground_col": Color(0.80, 0.53, 0.40)},
 	},
+	# Rock pillars and arches stand in a sea of cloud, its banks climb between them. The pillars vanish when the camera
+	# passes 1045 m: the layer closes higher than elsewhere, so that this happens inside the cloud.
+	"cato_neimoidia": {
+		"base": -900.0, "height": 1600.0, "cover": 0.47, "floor": 0.79, "tall": 1.0, "billow": 1900.0, "erode": 0.72, "field": 9000.0, "wind": Vector2(9.0, 4.0), "rise": 1.2,
+		"front": [Vector2(0.35, 0.94), 4200.0, 2600.0, 0.70],
+		"high": [3800.0, 0.50, 0.42, 15000.0], "tint": Color(1.0, 0.97, 0.92),
+		"clear": [[0.0, 160.0, 700.0, 800.0], [0.0, 220.0, -1550.0, 900.0]],
+		"ground": Color(0.76, 0.74, 0.66), "shade": Color(0.50, 0.51, 0.54),
+		"haze": 18000.0, "beams": 0.45, "closed_top": 1400.0,
+		"profile": {"zenith_col": Color(0.20, 0.39, 0.62), "mid_col": Color(0.50, 0.63, 0.73), "ground_col": Color(0.78, 0.77, 0.72), "surf_exp": 1.08},
+	},
 	# Ash and smoke, lit from below by a burning city or by lava
 	"mandalore": {
 		"base": 420.0, "height": 900.0, "cover": 0.68, "tall": 0.7, "thick": 0.075, "erode": 0.70, "wind": Vector2(15.0, 7.0), "rise": 4.0,

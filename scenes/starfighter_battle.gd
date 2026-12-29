@@ -5340,6 +5340,7 @@ func _build_cato_neimoidia_world() -> void:
 	cloud_sea_floor.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	cloud_sea_floor.position = Vector3(0.0, -640.0, -2400.0)
 	_surface_root.add_child(cloud_sea_floor)
+	CinemaFX.add_painted_clouds(cloud_sea_floor) # the ray-marched clouds bring a cloud sea of their own
 
 	var c_low_clouds := CinemaFX.build_sky_cumulus_layer({
 		"top": Color(1.00, 0.99, 0.95),
@@ -5376,7 +5377,7 @@ func _build_cato_neimoidia_world() -> void:
 	]
 	var mist_heights: Array = [680.0, 650.0, 740.0, 720.0, 620.0, 640.0, 780.0, 760.0]
 	var mist_radii: Array = [290.0, 280.0, 340.0, 330.0, 270.0, 280.0, 360.0, 350.0]
-	_surface_root.add_child(CinemaFX.build_volumetric_billow_plumes(
+	var c_mist: Node3D = CinemaFX.build_volumetric_billow_plumes(
 		mist_origins,
 		mist_heights,
 		mist_radii,
@@ -5384,7 +5385,9 @@ func _build_cato_neimoidia_world() -> void:
 		Color(0.76, 0.80, 0.80),
 		Vector3(0.32, 0.14, -0.94),
 		6619
-	))
+	)
+	_surface_root.add_child(c_mist)
+	CinemaFX.add_painted_clouds(c_mist)
 
 	# 2. High alpine sky canopy soaring above the 1.8 km mossy rock arches
 	var c_hi_clouds := CinemaFX.build_sky_cumulus_layer({
