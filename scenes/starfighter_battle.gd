@@ -8,6 +8,7 @@ const _BF2CompositorFX := preload("res://scripts/vfx/bf2_compositor_fx.gd")
 const _BF2DecalKit := preload("res://scripts/vfx/bf2_decal_kit.gd")
 const _VolumetricCloudDeck := preload("res://scripts/vfx/volumetric_cloud_deck.gd")
 const _SkyVolumes := preload("res://scripts/vfx/sky_volumes.gd")
+const _DsTrenchFX := preload("res://scripts/vfx/ds_trench_fx.gd")
 const _BattlefieldPersistenceFX := preload("res://scripts/vfx/battlefield_persistence_fx.gd")
 const _LodCells := preload("res://scripts/world/lod_cells.gd")
 const _PhotoMode := preload("res://scripts/ui/photo_mode.gd")
@@ -1806,7 +1807,7 @@ func _build_theater_world() -> void:
 				[bespin_isd_glb, 1680.0, Vector3(-2850.0, 720.0, -5650.0), Vector3(2.0, 32.0, -3.0)],
 				[bespin_isd_glb, 1820.0, Vector3(2780.0, 860.0, -6150.0), Vector3(3.0, -46.0, 4.0)],
 				[bespin_isd_glb, 1340.0, Vector3(740.0, 620.0, -5420.0), Vector3(1.0, -24.0, -2.0)],
-			], Color(0.94, 0.56, 0.26), 0.52, 0.44, 0.74)
+			], Color(0.42, 0.24, 0.18), 0.30, 0.44, 0.52)
 			_add_hero_wingman("falcon", Vector3(-76.0, 195.0, 345.0), Vector3(-6.0, 18.0, -24.0), 1.35, _surface_root)
 			_add_hero_wingman("cloud_car", Vector3(78.0, 206.0, 355.0), Vector3(6.0, -14.0, 20.0), 1.15, _surface_root)
 			_add_hero_wingman("tie_interceptor", Vector3(96.0, 242.0, 225.0), Vector3(12.0, 158.0, -28.0), 1.0, _surface_root)
@@ -3870,6 +3871,9 @@ func _ds_normal_basis(n: Vector3, yaw_rad: float, scl: Vector3) -> Basis:
 func _build_death_star_horizon_shell() -> void:
 	# Unified ILM styrene-steel shader across BOTH trench and entire 39km curved Death Star moon (ZERO material seam!)
 	var shell_mat: Material = ShipCatalog.get_ds_trench_shader_mat()
+	var ds_sun_d: Vector3 = _key_sun.global_transform.basis.z.normalized() if (_key_sun != null and is_instance_valid(_key_sun)) else Vector3(-0.62, 0.58, -0.53).normalized()
+	var ds_sun_c: Color = _key_sun.light_color if (_key_sun != null and is_instance_valid(_key_sun)) else Color(1.0, 0.96, 0.90)
+	_DsTrenchFX.upgrade_material(shell_mat, ds_sun_d, ds_sun_c)
 
 	# 1. Solid extended trench sub-floor slab sealing full 6.2km meridian canyon against space/void
 	var sub_floor := MeshInstance3D.new()
