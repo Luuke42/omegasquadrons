@@ -110,3 +110,15 @@ Per CC BY 4.0 Section 3(a)(1)(B), modifications made for real-time Godot 4.8 Vul
 | **Classical Soundtrack** | *The Four Seasons: Summer Presto* (Vivaldi) | **The Modena Chamber Orchestra** | Public Domain / CC0 |
 | **Classical Soundtrack** | *The Planets* (Holst), *Symphony No. 7* (Beethoven), *Symphony No. 9* (Dvorak), *Night on Bald Mountain* (Mussorgsky), *Scheherazade* (Rimsky-Korsakov), *In the Hall of the Mountain King* (Grieg), *Rhapsody on a Theme of Paganini* (Rachmaninoff), *Toccata & Fugue in D Minor* (Bach) | **Public Domain Orchestral Archives** | Public Domain / CC0 |
 | **Game Engine** | Godot Engine 4.8 | **Godot Engine Contributors** ([godotengine.org/license](https://godotengine.org/license)) | MIT License |
+
+---
+
+## 6. CC0 Photogrammetry Scans (Terrain Textures & Rock Meshes)
+
+All photogrammetry terrain textures (`assets/terrain/scan_*`) and rock geometry scans (`assets/env/rocks/scan_*`) are dedicated to the public domain under **[CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/)**.
+
+| Asset Category | Assets Used | Source | License |
+|---|---|---|---|
+| **Terrain PBR Scans (19 sets)** | `gravelly_sand`, `rock_face_03`, `dirt_aerial_03`, `dense_sand`, `sandstone_cracks`, `aerial_beach_01`, `dry_ground_rocks`, `tiger_rock`, `aerial_ground_rock`, `snow_02`, `dark_rock`, `dry_riverbed_rock`, `aerial_rocks_02`, `seaside_rock`, `aerial_rocks_04`, `coast_sand_01`, `damp_beach_sand`, `coast_land_rocks_01`, `aerial_beach_02` | **Poly Haven** ([polyhaven.com/textures](https://polyhaven.com/textures)) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| **Volcanic Lava PBR Scan (1 set)** | `Lava004` (`scan_lava004_*`) | **ambientCG** ([ambientcg.com/view?id=Lava004](https://ambientcg.com/view?id=Lava004)) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| **Photogrammetry Rock Meshes (9 GLBs)** | `namaqualand_boulder_02`, `namaqualand_boulder_03`, `namaqualand_boulder_04`, `namaqualand_boulder_05`, `namaqualand_boulder_06`, `boulder_01`, `rock_face_01`, `rock_face_02`, `rock_moss_set_01` | **Poly Haven** ([polyhaven.com/models](https://polyhaven.com/models)) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |

@@ -590,13 +590,22 @@ func _upgrade_inflictor_sand_apron() -> void:
 	if ResourceLoader.exists(DEM_MACRO_ALBEDO):
 		sm.set_shader_parameter("macro_albedo_tex", ResourceLoader.load(DEM_MACRO_ALBEDO))
 		sm.set_shader_parameter("has_macro", 1.0)
-	if ResourceLoader.exists(DETAIL_SAND_ALB):
-		sm.set_shader_parameter("detail_alb_tex", ResourceLoader.load(DETAIL_SAND_ALB))
+	if ResourceLoader.exists("res://assets/terrain/scan_dense_sand_alb.jpg"):
+		sm.set_shader_parameter("detail_uv_scale", 0.556)
+		sm.set_shader_parameter("detail_alb_tex", ResourceLoader.load("res://assets/terrain/scan_dense_sand_alb.jpg"))
 		sm.set_shader_parameter("has_detail", 1.0)
-	if ResourceLoader.exists(DETAIL_SAND_NRM):
-		sm.set_shader_parameter("detail_nrm_tex", ResourceLoader.load(DETAIL_SAND_NRM))
-	if ResourceLoader.exists(DETAIL_SAND_RGH):
-		sm.set_shader_parameter("detail_rgh_tex", ResourceLoader.load(DETAIL_SAND_RGH))
+		if ResourceLoader.exists("res://assets/terrain/scan_dense_sand_n.jpg"):
+			sm.set_shader_parameter("detail_nrm_tex", ResourceLoader.load("res://assets/terrain/scan_dense_sand_n.jpg"))
+		if ResourceLoader.exists("res://assets/terrain/scan_dense_sand_r.jpg"):
+			sm.set_shader_parameter("detail_rgh_tex", ResourceLoader.load("res://assets/terrain/scan_dense_sand_r.jpg"))
+	else:
+		if ResourceLoader.exists(DETAIL_SAND_ALB):
+			sm.set_shader_parameter("detail_alb_tex", ResourceLoader.load(DETAIL_SAND_ALB))
+			sm.set_shader_parameter("has_detail", 1.0)
+		if ResourceLoader.exists(DETAIL_SAND_NRM):
+			sm.set_shader_parameter("detail_nrm_tex", ResourceLoader.load(DETAIL_SAND_NRM))
+		if ResourceLoader.exists(DETAIL_SAND_RGH):
+			sm.set_shader_parameter("detail_rgh_tex", ResourceLoader.load(DETAIL_SAND_RGH))
 
 	_seamless_sand_mat = sm
 	# Enable crisp self-shadows on the Inflictor hull and apply seamless world-space sand shader to its apron!

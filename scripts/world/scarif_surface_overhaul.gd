@@ -618,6 +618,18 @@ func _upgrade_island_terrain(
 		pad_arr.append(Vector4(float(pd["px"]), float(pd["pz"]), float(pd["pw"]) * 0.56, float(pd["pd"]) * 0.56))
 	smat.set_shader_parameter("pad_zones", pad_arr)
 	smat.set_shader_parameter("u_time", 0.0)
+	var sc_dry_a: String = "res://assets/terrain/scan_coast_sand_01_alb.jpg"
+	var sc_wet_a: String = "res://assets/terrain/scan_damp_beach_sand_alb.jpg"
+	if ResourceLoader.exists(sc_dry_a) and ResourceLoader.exists(sc_wet_a):
+		smat.set_shader_parameter("dry_sand_alb_tex", ResourceLoader.load(sc_dry_a))
+		if ResourceLoader.exists("res://assets/terrain/scan_coast_sand_01_n.jpg"):
+			smat.set_shader_parameter("dry_sand_nrm_tex", ResourceLoader.load("res://assets/terrain/scan_coast_sand_01_n.jpg"))
+		smat.set_shader_parameter("wet_sand_alb_tex", ResourceLoader.load(sc_wet_a))
+		if ResourceLoader.exists("res://assets/terrain/scan_damp_beach_sand_n.jpg"):
+			smat.set_shader_parameter("wet_sand_nrm_tex", ResourceLoader.load("res://assets/terrain/scan_damp_beach_sand_n.jpg"))
+		if ResourceLoader.exists("res://assets/terrain/scan_damp_beach_sand_r.jpg"):
+			smat.set_shader_parameter("wet_sand_rgh_tex", ResourceLoader.load("res://assets/terrain/scan_damp_beach_sand_r.jpg"))
+		smat.set_shader_parameter("has_scan_sand", 1.0)
 	terr.material_override = smat
 	_sand_mat = smat
 	return true
