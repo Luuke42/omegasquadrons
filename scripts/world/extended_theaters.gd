@@ -21,116 +21,178 @@ func get_realworld_terrain() -> Node3D:
 	return _realworld_terrain
 
 const MUSTAFAR_LAVA_SHADER := """
+// Draft Paket G: Mustafar DEM Flow-Advected Molten Lava Shader (Plan G.1 - G.2 + UEBERGABE_2 5.9 facet fix)
+// Drop-in replacement for MUSTAFAR_LAVA_SHADER in scripts/world/extended_theaters.gd.
+// IMPORTANT mesh requirement in extended_theaters.gd:
+//   Subdivide MustafarMagmaGlow PlaneMesh (subdivide_width = 96, subdivide_depth = 96) to prevent 20km
+//   perspective-clip depth wobble at grazing camera angles (sun/away views), paired with the submerged
+//   riverbed depression + removal of solid-yellow lava_rim in realworld_terrain_shader_f.gdshader!
+// - Reads baked DEM flow map (mustafar_lava_flow.png: RG=direction, B=speed, A=river_mask)
+// - Dual-phase flow advection drifts cooling dark basalt crust plates along canyon bends
+//   (fast in channel center, slow & heavily crusted along canyon banks!)
+// - Enforces Plan G.1 strictly: 75..85% dark jagged basalt crust, ONLY 15..25% glowing molten cracks!
+// - Physical blackbody temperature ramp: deep cherry-red -> magma orange -> golden-yellow (NEVER white-clipped!)
+// - Preserves #ifdef ENGINE_HAZE and Nyquist distance anti-shimmer filtering.
+// - Full code-update fallback: works cleanly even when flow_tex / scan_lava004_* are absent!
+// Strictly 7-bit ASCII, LF endings.
+
 shader_type spatial;
 render_mode cull_back, diffuse_burley, specular_schlick_ggx;
 
-uniform float time_scale = 0.065;
+uniform sampler2D flow_tex : filter_linear_mipmap, repeat_disable;
+uniform sampler2D lava_alb_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D lava_nrm_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D lava_rgh_tex : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D lava_emi_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+
+uniform float has_flow_tex = 0.0;
+uniform float has_lava_scan = 0.0;
+uniform vec2 dem_origin = vec2(-10000.0, -11200.0);
+uniform float world_size = 20000.0;
+uniform float time_scale = 0.14;
+uniform float uv_scale = 0.018;
+uniform float flow_amp = 0.42;
+
 varying vec3 v_wpos;
 
 void vertex() {
 	v_wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 
-float h21(vec2 p) {
+float lf_h21(vec2 p) {
 	p = fract(p * vec2(127.1, 311.7));
 	p += dot(p, p + 34.23);
 	return fract(p.x * p.y);
 }
 
-// Quintic C2 value noise eliminates polygonal grid kinks on foreground lava flow
-float n2(vec2 p) {
+float lf_n2(vec2 p) {
 	vec2 i = floor(p);
 	vec2 f = fract(p);
 	f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
 	return mix(
-		mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x),
-		mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x),
+		mix(lf_h21(i), lf_h21(i + vec2(1.0, 0.0)), f.x),
+		mix(lf_h21(i + vec2(0.0, 1.0)), lf_h21(i + vec2(1.0, 1.0)), f.x),
 		f.y
 	);
 }
 
-// Analytically band-limited FBM: each octave smoothly converges to its mean (0.5)
-// before its feature wavelength falls below the pixel footprint (ZERO lava shimmer!)
-float fbm_aa(vec2 p, float px_p, int octaves) {
-	float v = 0.0;
-	float a = 0.5;
-	float w_sum = 0.0;
-	float freq = 1.0;
-	mat2 r = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8));
-	for (int i = 0; i < 5; i++) {
-		if (i >= octaves) {
-			break;
-		}
-		float band = 1.0 - smoothstep(0.14, 0.48, px_p * freq);
-		float s_val = (band > 0.005) ? mix(0.5, n2(p), band) : 0.5;
-		v += a * s_val;
-		w_sum += a;
-		p = r * p * 2.04 + vec2(1.7, -1.1);
-		freq *= 2.04;
-		a *= 0.5;
-	}
-	return v / max(0.0001, w_sum);
+vec2 unpack_nrm(vec2 rg) {
+	vec2 xy = rg * 2.0 - 1.0;
+	float z = sqrt(max(0.04, 1.0 - clamp(dot(xy, xy), 0.0, 0.96)));
+	return xy / max(0.38, z);
 }
 
 void fragment() {
-	// Episode III Mustafar molten river: band-limited incandescent magma & drifting cooling basalt rafts
-	vec2 wp = v_wpos.xz * 0.0052;
 	float cam_d = length(CAMERA_POSITION_WORLD - v_wpos);
 	vec3 view_dir_w = (CAMERA_POSITION_WORLD - v_wpos) / max(0.001, cam_d);
 	float ndv = clamp(abs(dot(vec3(0.0, 1.0, 0.0), view_dir_w)), 0.0, 1.0);
 	float graze_aa = pow(1.0 - ndv, 2.0);
 	float dist_aa = smoothstep(140.0, 1200.0, cam_d);
-	float px_wp = max(max(length(dFdx(wp)), length(dFdy(wp))), cam_d * 0.0052 * 0.0014);
 
-	vec2 flow = vec2(TIME * time_scale * 0.16, TIME * time_scale * 0.58);
-	vec2 warp = vec2(
-		fbm_aa(wp * 1.4 + flow * 0.65, px_wp * 1.4, 4),
-		fbm_aa(wp * 1.4 + vec2(5.2, 1.3) - flow * 0.48, px_wp * 1.4, 4)
-	);
-	float f1 = fbm_aa(wp * 1.9 + warp * 1.15 + flow, px_wp * 1.9, 5);
-	float f2 = fbm_aa(wp * 4.6 - warp * 0.72 + flow * 1.45, px_wp * 4.6, 5);
-	float f_mix = f1 * 0.64 + f2 * 0.36;
-	// The noise only strays about 0.1 around its mean. Stretched by 10, a quarter to a third of the surface is molten and
-	// the rest dark crust; without the stretch nearly everything glowed and the river burned out to flat yellow.
-	float s = (f_mix - 0.5) * 10.0;
-	float ridge_soft = mix(0.012, 0.065, max(dist_aa, graze_aa * 0.65));
-	float r_peak = 1.0 - sqrt(ridge_soft);
-	float r_trough = 1.0 - sqrt(1.0 + ridge_soft);
-	float ridge = clamp((1.0 - sqrt(s * s + ridge_soft) - r_trough) / max(0.001, r_peak - r_trough), 0.0, 1.0);
-	float r_fw = clamp(fwidth(ridge) * 1.45 + dist_aa * 0.14, 0.0, 0.24);
+	// Lookup DEM-baked channel flow vector & center/bank speed profile
+	vec2 u01 = clamp((v_wpos.xz - dem_origin) / max(1.0, world_size), vec2(0.001), vec2(0.999));
+	vec4 f_s = (has_flow_tex > 0.5) ? texture(flow_tex, u01) : vec4(0.59, 0.98, 0.72, 1.0);
+	vec2 flow_dir = f_s.rg * 2.0 - 1.0;
+	float f_len = length(flow_dir);
+	flow_dir = (f_len > 0.02) ? (flow_dir / f_len) : vec2(0.18, 0.98);
+	// Fast channel core, slow viscous banks (Plan G.2)
+	float chan_speed = mix(0.20, 1.0, clamp(f_s.b, 0.0, 1.0));
+	vec2 vel = flow_dir * (flow_amp * chan_speed);
 
-	// Distance-filtered cooling basalt rafts vs blazing incandescent magma & golden-white veins
-	float molten = smoothstep(0.50 - r_fw * 0.45, 0.85 + r_fw * 0.45, ridge);
-	float vein_sharp = smoothstep(0.83 - r_fw * 0.55, 0.96 + r_fw * 0.55, ridge);
-	float white_vein = mix(vein_sharp, molten * 0.42, smoothstep(380.0, 1850.0, cam_d));
-	float crust_crack = smoothstep(0.28 - r_fw * 0.35, 0.52 + r_fw * 0.35, ridge) * 0.34;
-	float rock_tex = fbm_aa(wp * 14.0 + warp * 0.35, px_wp * 14.0, 3);
+	// Dual-phase flow-map advection so basalt crust plates genuinely drift along bends without stretching!
+	float t_flow = TIME * time_scale;
+	float ph0 = fract(t_flow);
+	float ph1 = fract(t_flow + 0.5);
+	float blend = abs(2.0 * ph0 - 1.0);
 
-	vec3 crust = vec3(0.025, 0.018, 0.016) + vec3(0.042, 0.020, 0.014) * rock_tex;
-	vec3 magma_deep = vec3(0.62, 0.055, 0.005);
-	vec3 magma_mid = vec3(0.98, 0.28, 0.018);
-	vec3 magma_hot = vec3(1.0, 0.72, 0.16);
-	vec3 lava_col = mix(magma_deep, magma_mid, molten);
-	lava_col = mix(lava_col, magma_hot, white_vein);
-	float e_mul = crust_crack * 0.34 + molten * 1.16 + white_vein * 1.05;
+	vec2 base_uv = v_wpos.xz * uv_scale;
+	vec2 uv0 = base_uv - vel * ph0;
+	vec2 uv1 = base_uv - vel * ph1 + vec2(0.37, 0.61);
+
+	// Secondary large-scale raft breakup (prevents tiling over multi-kilometer magma lakes!)
+	vec2 macro_uv = v_wpos.xz * (uv_scale * 0.24) - flow_dir * (TIME * time_scale * 0.08 * chan_speed);
+	float raft_macro = lf_n2(macro_uv) * 0.65 + lf_n2(macro_uv * 2.1 + vec2(4.1, -2.7)) * 0.35;
+
+	float crack_heat = 0.0;
+	vec3 crust_alb = vec3(0.032, 0.024, 0.022);
+	float crust_rgh = 0.90;
+	vec2 n_slope = vec2(0.0);
+
+	if (has_lava_scan > 0.5) {
+		float mip_b = mix(0.0, 0.55, max(dist_aa * 0.7, graze_aa * 0.8));
+		vec3 alb0 = texture(lava_alb_tex, uv0, mip_b).rgb;
+		vec3 alb1 = texture(lava_alb_tex, uv1, mip_b).rgb;
+		crust_alb = mix(alb0, alb1, blend) * vec3(0.26, 0.22, 0.21);
+
+		vec3 emi0 = texture(lava_emi_tex, uv0, mip_b).rgb;
+		vec3 emi1 = texture(lava_emi_tex, uv1, mip_b).rgb;
+		float raw_e = dot(mix(emi0, emi1, blend), vec3(0.45, 0.45, 0.10));
+
+		float rgh0 = texture(lava_rgh_tex, uv0, mip_b).r;
+		float rgh1 = texture(lava_rgh_tex, uv1, mip_b).r;
+		crust_rgh = mix(0.68, 0.95, mix(rgh0, rgh1, blend));
+
+		if (cam_d < 900.0) {
+			vec2 n0 = unpack_nrm(texture(lava_nrm_tex, uv0, mip_b + 0.15).rg);
+			vec2 n1 = unpack_nrm(texture(lava_nrm_tex, uv1, mip_b + 0.15).rg);
+			n_slope = mix(n0, n1, blend) * (1.0 - smoothstep(280.0, 900.0, cam_d));
+		}
+
+		// Narrow the glowing fissures so strictly ~15..25% of river surface glows brightly (Plan G.1)!
+		// Banks cool faster into darker crust; fast channel center stays hotter and more fractured.
+		float shore_cool = mix(0.14, -0.05, chan_speed);
+		float raft_mod = (raft_macro - 0.5) * 0.26 + shore_cool;
+		crack_heat = smoothstep(0.42 + raft_mod, 0.86 + raft_mod * 0.5, raw_e);
+	} else {
+		// Clean procedural fallback if scan_lava004 is absent
+		float n0 = lf_n2(uv0 * 4.2) * 0.65 + lf_n2(uv0 * 9.5 + vec2(3.1, -1.7)) * 0.35;
+		float n1 = lf_n2(uv1 * 4.2) * 0.65 + lf_n2(uv1 * 9.5 + vec2(3.1, -1.7)) * 0.35;
+		float nm = mix(n0, n1, blend);
+		float ridge = 1.0 - abs(nm * 2.0 - 1.0);
+		float thresh = mix(0.78, 0.64, chan_speed) + (raft_macro - 0.5) * 0.14;
+		crack_heat = smoothstep(thresh, min(0.98, thresh + 0.22), ridge);
+		crust_alb = vec3(0.028, 0.020, 0.018) * (0.75 + 0.50 * nm);
+	}
+
+	// Subtle breathing pulse along the fast magma core + cool crusted shore transition (f_s.a)
+	float shore_crust = (has_flow_tex > 0.5) ? smoothstep(0.04, 0.36, f_s.a) : 1.0;
+	float pulse = 0.90 + 0.10 * sin(TIME * 1.4 + raft_macro * 8.0);
+	float temp = clamp(crack_heat * pulse * mix(0.28, 1.0, shore_crust), 0.0, 1.0);
+
+	// Physical temperature color ramp: deep cherry-red -> magma orange -> hot golden-yellow (NEVER white-clipped!)
+	vec3 c_red = vec3(0.56, 0.042, 0.004);
+	vec3 c_orange = vec3(1.00, 0.27, 0.016);
+	vec3 c_yellow = vec3(1.00, 0.68, 0.14);
+	vec3 magma_col = mix(c_red, c_orange, smoothstep(0.08, 0.56, temp));
+	magma_col = mix(magma_col, c_yellow, smoothstep(0.56, 0.96, temp));
+
+	// Energy calibrated for AgX filmic tone mapping (glowing veins pop clearly without clipping to flat white!)
+	float em_gain = mix(0.0, 1.85, pow(temp, 1.18)) * mix(0.78, 1.12, chan_speed);
+
+	// Anti-shimmer distance filtering: converge sub-pixel veins to natural mean glow far away
+	float px_uv = max(length(dFdx(base_uv)), length(dFdy(base_uv)));
+	float seen = 1.0 - smoothstep(0.08, 0.36, px_uv);
+	vec3 mean_glow = vec3(0.28, 0.068, 0.009) * mix(0.60, 1.15, chan_speed);
+	vec3 final_em = mix(mean_glow, magma_col * em_gain, seen);
+
+	vec3 world_n = normalize(vec3(n_slope.x * 0.65, 1.0, n_slope.y * 0.65));
+	NORMAL = normalize((VIEW_MATRIX * vec4(world_n, 0.0)).xyz);
 
 #ifdef ENGINE_HAZE
 	float aerial = 0.0;
 #else
-	// Match Mustafar caldera volcanic aerial haze at far distance
 	float aerial = pow(smoothstep(950.0, 6200.0, cam_d), 1.45) * 0.44;
 #endif
 	vec3 haze_tint = vec3(0.42, 0.14, 0.045) * 0.38;
-	vec3 base_alb = mix(crust, vec3(0.14, 0.026, 0.008), molten * 0.65);
+	vec3 base_alb = mix(crust_alb, vec3(0.10, 0.018, 0.005), temp * 0.60);
 
 	ALBEDO = mix(base_alb, haze_tint, aerial);
-	ROUGHNESS = clamp(mix(0.92, 0.52, molten) + dist_aa * 0.22 + graze_aa * 0.20 + aerial * 0.12, 0.48, 0.97);
-	METALLIC = 0.04 * (1.0 - dist_aa * 0.6);
-	SPECULAR = mix(0.26, 0.10, max(dist_aa, graze_aa));
-	// Where the pattern is finer than a pixel only its mean glow is left
-	float seen = 1.0 - smoothstep(0.03, 0.20, px_wp);
-	EMISSION = mix(vec3(0.54, 0.285, 0.053), lava_col * e_mul, seen) * (1.0 - aerial * 0.55);
+	ROUGHNESS = clamp(mix(crust_rgh, 0.48, temp) + dist_aa * 0.22 + graze_aa * 0.18, 0.44, 0.97);
+	METALLIC = 0.05 * (1.0 - temp) * (1.0 - dist_aa * 0.6);
+	SPECULAR = mix(0.28, 0.10, max(dist_aa, graze_aa));
+	EMISSION = final_em * (1.0 - aerial * 0.55);
 }
+
 """
 
 const SOLAR_STAR_SHADER := """
@@ -2463,6 +2525,8 @@ func _build_mustafar(surface_root: Node3D, vfx: SpaceVFX, perch_ctrl: VulturePer
 		"haze_end": 6200.0,
 		"haze_strength": 0.56,
 		"waterline_y": -135.4,
+		"lava_underglow_strength": 1.15,
+		"lava_underglow_col": Color(1.0, 0.28, 0.04),
 	})
 	_realworld_terrain = rw_must
 
@@ -2471,10 +2535,25 @@ func _build_mustafar(surface_root: Node3D, vfx: SpaceVFX, perch_ctrl: VulturePer
 	lava_sh.code = CinemaFX.with_engine_haze(MUSTAFAR_LAVA_SHADER)
 	var lmat := ShaderMaterial.new()
 	lmat.shader = lava_sh
+	lmat.set_shader_parameter("dem_origin", Vector2(-10000.0, -11200.0))
+	lmat.set_shader_parameter("world_size", 20000.0)
+	if ResourceLoader.exists("res://assets/terrain/mustafar_lava_flow.png"):
+		lmat.set_shader_parameter("flow_tex", ResourceLoader.load("res://assets/terrain/mustafar_lava_flow.png"))
+		lmat.set_shader_parameter("has_flow_tex", 1.0)
+	if ResourceLoader.exists("res://assets/terrain/scan_lava004_alb.jpg") and ResourceLoader.exists("res://assets/terrain/scan_lava004_emi.jpg"):
+		lmat.set_shader_parameter("lava_alb_tex", ResourceLoader.load("res://assets/terrain/scan_lava004_alb.jpg"))
+		lmat.set_shader_parameter("lava_emi_tex", ResourceLoader.load("res://assets/terrain/scan_lava004_emi.jpg"))
+		if ResourceLoader.exists("res://assets/terrain/scan_lava004_n.jpg"):
+			lmat.set_shader_parameter("lava_nrm_tex", ResourceLoader.load("res://assets/terrain/scan_lava004_n.jpg"))
+		if ResourceLoader.exists("res://assets/terrain/scan_lava004_r.jpg"):
+			lmat.set_shader_parameter("lava_rgh_tex", ResourceLoader.load("res://assets/terrain/scan_lava004_r.jpg"))
+		lmat.set_shader_parameter("has_lava_scan", 1.0)
 	var magma_sea := MeshInstance3D.new()
 	magma_sea.name = "MustafarMagmaGlow"
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(20000.0, 20000.0)
+	pm.subdivide_width = 96
+	pm.subdivide_depth = 96
 	magma_sea.mesh = pm
 	magma_sea.material_override = lmat
 	magma_sea.position = Vector3(0.0, -135.4, -1200.0)
@@ -3207,8 +3286,8 @@ func _build_exegol(surface_root: Node3D, vfx: SpaceVFX, radar_contacts: Array, e
 		"h_max": 260.0,
 		"biome": "obsidian",
 		"cast_shadow": true,
-		"base_col": Color(0.26, 0.30, 0.36),
-		"cliff_col": Color(0.34, 0.38, 0.46),
+		"base_col": Color(0.16, 0.19, 0.24),
+		"cliff_col": Color(0.22, 0.25, 0.31),
 		"accent_col": Color(0.42, 0.72, 1.0),
 		"ambient_col": Color(0.18, 0.24, 0.36),
 		"haze_col": Color(0.16, 0.23, 0.34),

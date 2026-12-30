@@ -2347,7 +2347,7 @@ func _refresh_scene_sun_lighting(delta: float, force: bool = false) -> void:
 		_scene_fog_amt = 0.35 if is_day else 0.0
 		_ambient_col = Color(0.32, 0.34, 0.38) if is_day else Color(0.10, 0.12, 0.17)
 	if is_day:
-		_smoke_lit_col = Color(0.70, 0.66, 0.61)
+		_smoke_lit_col = Color(0.42, 0.39, 0.36)
 		_smoke_dark_col = Color(0.14, 0.135, 0.145)
 	else:
 		_smoke_lit_col = Color(0.46, 0.44, 0.44)

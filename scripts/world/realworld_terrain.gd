@@ -647,9 +647,9 @@ void fragment() {
 		rough = 0.84;
 		spec = 0.34;
 	} else if (biome_id == 5) {
-		rough = mix(0.70, 0.86, rock_tex_w);
-		metal = mix(0.08, 0.04, rock_tex_w);
-		spec = mix(0.32, 0.24, rock_tex_w);
+		rough = mix(0.46, 0.84, rock_tex_w);
+		metal = mix(0.12, 0.04, rock_tex_w);
+		spec = mix(0.50, 0.24, rock_tex_w);
 		float crater_glow = (1.0 - smoothstep(0.05, 0.24, cavity_ao)) * smoothstep(0.40, 0.84, macro_n) * (1.0 - cliff_mask);
 		em = accent_col * clamp(crater_glow * 0.62, 0.0, 0.95);
 	} else if (biome_id == 6) {
