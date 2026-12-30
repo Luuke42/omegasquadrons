@@ -758,6 +758,301 @@ void fragment() {
 
 const PYRO_BILLBOARD_SHADER := PYRO_FLIPBOOK_SHADER
 
+const PYRO_6DIR_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, fog_disabled;
+
+uniform sampler2D pyro_a_tex : filter_linear_mipmap, repeat_disable;
+uniform sampler2D pyro_b_tex : filter_linear_mipmap, repeat_disable;
+uniform sampler2D pyro_flow_tex : filter_linear_mipmap, repeat_disable;
+uniform sampler2D depth_tex : hint_depth_texture, filter_linear;
+
+uniform float frame_f = 0.0;
+uniform float flow_strength = 0.032;
+uniform float emission_gain = 4.2;
+uniform float opacity = 1.0;
+uniform float cool_t = 0.0;
+uniform float tint_mix = 0.14;
+uniform vec3 tint_col : source_color = vec3(1.0, 0.56, 0.14);
+uniform float roll_angle = 0.0;
+uniform float flip_x = 0.0;
+uniform float soft_fade_dist = 8.0;
+uniform float mobile_fast = 0.0;
+uniform vec3 sun_dir_world = vec3(0.45, 0.78, 0.43);
+uniform vec3 sun_col : source_color = vec3(1.18, 1.06, 0.90);
+uniform vec3 ambient_col : source_color = vec3(0.18, 0.21, 0.26);
+uniform vec3 fog_col : source_color = vec3(0.45, 0.48, 0.52);
+uniform float fog_amt = 0.0;
+
+varying vec3 v_right_w;
+varying vec3 v_up_w;
+varying vec3 v_fwd_w;
+
+void vertex() {
+	float sx = length(MODEL_MATRIX[0].xyz);
+	float sy = length(MODEL_MATRIX[1].xyz);
+	float sz = length(MODEL_MATRIX[2].xyz);
+	float c = cos(roll_angle);
+	float s = sin(roll_angle);
+	vec3 inst_pos = MODEL_MATRIX[3].xyz;
+	vec3 cam_pos_w = MAIN_CAM_INV_VIEW_MATRIX[3].xyz;
+	vec3 cam_up_w = normalize(MAIN_CAM_INV_VIEW_MATRIX[1].xyz);
+	vec3 to_cam = cam_pos_w - inst_pos;
+	float dist = max(length(to_cam), 0.001);
+	vec3 fwd_w = to_cam / dist;
+	vec3 ref_up = abs(dot(fwd_w, cam_up_w)) > 0.985 ? normalize(MAIN_CAM_INV_VIEW_MATRIX[0].xyz) : cam_up_w;
+	vec3 base_right = normalize(cross(ref_up, fwd_w));
+	vec3 base_up = cross(fwd_w, base_right);
+	vec3 right_w = base_right * c + base_up * s;
+	vec3 up_w = -base_right * s + base_up * c;
+	v_right_w = right_w;
+	v_up_w = up_w;
+	v_fwd_w = fwd_w;
+	mat4 bm = mat4(
+		vec4(right_w, 0.0),
+		vec4(up_w, 0.0),
+		vec4(fwd_w, 0.0),
+		vec4(inst_pos, 1.0)
+	);
+	MODELVIEW_MATRIX = VIEW_MATRIX * bm * mat4(
+		vec4(sx, 0.0, 0.0, 0.0),
+		vec4(0.0, sy, 0.0, 0.0),
+		vec4(0.0, 0.0, sz, 0.0),
+		vec4(0.0, 0.0, 0.0, 1.0)
+	);
+}
+
+void fragment() {
+	float f_clamped = clamp(frame_f, 0.0, 63.0);
+	float f0 = floor(f_clamped);
+	float f1 = min(63.0, f0 + 1.0);
+	float blend_t = fract(f_clamped);
+
+	vec2 cell_uv = UV;
+	if (flip_x > 0.5) {
+		cell_uv.x = 1.0 - cell_uv.x;
+	}
+	vec2 tile0 = vec2(mod(f0, 8.0), floor(f0 * 0.125));
+	vec2 tile1 = vec2(mod(f1, 8.0), floor(f1 * 0.125));
+
+	vec2 uv_a = cell_uv;
+	vec2 uv_b = cell_uv;
+	if (mobile_fast < 0.5 && flow_strength > 0.0005) {
+		vec2 f_vec = (texture(pyro_flow_tex, (tile0 + clamp(cell_uv, vec2(0.02), vec2(0.98))) * 0.125).rg * 2.0 - vec2(1.0)) * flow_strength;
+		uv_a = cell_uv - f_vec * blend_t;
+		uv_b = cell_uv + f_vec * (1.0 - blend_t);
+	}
+	uv_a = clamp(uv_a, vec2(0.016, 0.026), vec2(0.984, 0.984));
+	uv_b = clamp(uv_b, vec2(0.016, 0.026), vec2(0.984, 0.984));
+
+	vec4 a_mix = mix(texture(pyro_a_tex, (tile0 + uv_a) * 0.125), texture(pyro_a_tex, (tile1 + uv_b) * 0.125), blend_t);
+	if (a_mix.a < 0.012) {
+		discard;
+	}
+	vec4 b_mix = mix(texture(pyro_b_tex, (tile0 + uv_a) * 0.125), texture(pyro_b_tex, (tile1 + uv_b) * 0.125), blend_t);
+
+	float frag_depth = -VERTEX.z;
+	float depth_fade = 1.0;
+	if (mobile_fast < 0.5 && soft_fade_dist > 0.05) {
+		float raw_d = texture(depth_tex, SCREEN_UV).r;
+		if (raw_d > 0.000005) {
+			vec4 ndc = vec4(SCREEN_UV * 2.0 - vec2(1.0), raw_d, 1.0);
+			vec4 view_pos = INV_PROJECTION_MATRIX * ndc;
+			if (abs(view_pos.w) > 0.00001) {
+				float scene_depth = -(view_pos.z / view_pos.w);
+				depth_fade = smoothstep(0.0, soft_fade_dist, scene_depth - frag_depth);
+			}
+		}
+	}
+	float cam_fade = smoothstep(1.2, 6.0, frag_depth);
+	float out_alpha = clamp(a_mix.a * opacity * depth_fade * cam_fade, 0.0, 0.98);
+	if (out_alpha < 0.010) {
+		discard;
+	}
+
+	// True 6-direction sun projection into billboard local space (+X=a.r, +Y=a.g, -Z=a.b, -X=b.r, -Y=b.g, +Z=b.b)
+	vec3 sdir = normalize(sun_dir_world);
+	float sx_l = dot(sdir, v_right_w) * ((flip_x > 0.5) ? -1.0 : 1.0);
+	float sy_l = dot(sdir, v_up_w);
+	float sz_l = dot(sdir, v_fwd_w);
+	vec3 wp = max(vec3(sx_l, sy_l, sz_l), vec3(0.0));
+	vec3 wn = max(vec3(-sx_l, -sy_l, -sz_l), vec3(0.0));
+	float l_sun = (wp.x * wp.x * a_mix.r + wn.x * wn.x * b_mix.r)
+		+ (wp.y * wp.y * a_mix.g + wn.y * wn.y * b_mix.g)
+		+ (wp.z * wp.z * b_mix.b + wn.z * wn.z * a_mix.b);
+	float l_sky = a_mix.g * 0.62 + (a_mix.r + b_mix.r + b_mix.b + a_mix.b) * 0.095;
+	float l_rim = max(0.0, -sz_l) * a_mix.b * 0.45;
+
+	// Sculpted dark charcoal soot lit strictly by the map's sun and sky
+	vec3 soot_albedo = vec3(0.16, 0.15, 0.145);
+	vec3 soot_col = soot_albedo * (sun_col * (l_sun * 1.15 + l_rim) + ambient_col * (0.28 + 0.92 * l_sky)) + vec3(0.012, 0.011, 0.012);
+
+	// Physically grounded hydrocarbon blackbody fire ramp (tuned for AgX HDR contrast, never blown out)
+	float heat = clamp(b_mix.a * (1.0 - cool_t * 0.68), 0.0, 1.0);
+	vec3 c_ember = vec3(1.10, 0.12, 0.010);
+	vec3 c_flame = vec3(2.25, 0.54, 0.030);
+	vec3 c_core = vec3(3.15, 2.05, 0.82);
+
+	vec3 c_ember_t = mix(c_ember, tint_col * 1.05, tint_mix);
+	vec3 c_flame_t = mix(c_flame, tint_col * 2.05, tint_mix);
+	vec3 c_core_t = mix(c_core, mix(tint_col * 1.85 + vec3(0.85), vec3(2.95, 3.15, 3.35), 0.48), tint_mix);
+
+	vec3 col = mix(soot_col, c_ember_t, smoothstep(0.10, 0.34, heat));
+	col = mix(col, c_flame_t, smoothstep(0.32, 0.66, heat));
+	col = mix(col, c_core_t, smoothstep(0.68, 0.96, heat));
+
+	float fire_w = smoothstep(0.12, 0.50, heat);
+	float hdr_scale = 1.0 + smoothstep(0.42, 0.95, heat) * clamp(emission_gain * 0.20, 0.0, 1.15);
+	col *= mix(1.0, hdr_scale, fire_w);
+
+	// Internal fiery bounce lighting onto adjacent cooling smoke billows
+	col += c_ember_t * (b_mix.g * 0.40 + b_mix.b * 0.25) * (1.0 - fire_w) * (1.0 - smoothstep(0.55, 0.95, cool_t)) * 0.38;
+
+	if (fog_amt > 0.001) {
+		float dist_haze = smoothstep(260.0, 1550.0, frag_depth) * fog_amt * (1.0 - fire_w * 0.85);
+		col = mix(col, fog_col, clamp(dist_haze, 0.0, 0.72));
+	}
+
+	ALBEDO = col;
+	ALPHA = out_alpha;
+}
+"""
+
+const SOOT_6DIR_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_mix, depth_draw_never, cull_disabled;
+
+uniform sampler2D smoke_a_tex : filter_linear_mipmap, repeat_disable;
+uniform sampler2D smoke_b_tex : filter_linear_mipmap, repeat_disable;
+uniform sampler2D smoke_flow_tex : filter_linear_mipmap, repeat_disable;
+uniform sampler2D depth_tex : hint_depth_texture, filter_linear;
+
+uniform vec3 lit_col : source_color = vec3(0.62, 0.58, 0.54);
+uniform vec3 dark_col : source_color = vec3(0.10, 0.095, 0.105);
+uniform vec3 ember_col : source_color = vec3(1.0, 0.42, 0.10);
+uniform float ember_amt = 0.28;
+uniform float opacity = 0.78;
+uniform float cell_idx = 0.0;
+uniform float anim_fps = 16.0;
+uniform float flow_strength = 0.028;
+uniform float roll_angle = 0.0;
+uniform float flip_x = 0.0;
+uniform float soft_fade_dist = 10.0;
+uniform float mobile_fast = 0.0;
+uniform vec3 sun_dir_world = vec3(0.45, 0.78, 0.43);
+uniform vec3 sun_col : source_color = vec3(1.22, 1.10, 0.94);
+uniform vec3 ambient_col : source_color = vec3(0.22, 0.25, 0.30);
+
+varying vec3 v_right_w;
+varying vec3 v_up_w;
+varying vec3 v_fwd_w;
+
+void vertex() {
+	float sx = length(MODEL_MATRIX[0].xyz);
+	float sy = length(MODEL_MATRIX[1].xyz);
+	float sz = length(MODEL_MATRIX[2].xyz);
+	float c = cos(roll_angle);
+	float s = sin(roll_angle);
+	vec3 inst_pos = MODEL_MATRIX[3].xyz;
+	vec3 cam_pos_w = MAIN_CAM_INV_VIEW_MATRIX[3].xyz;
+	vec3 cam_up_w = normalize(MAIN_CAM_INV_VIEW_MATRIX[1].xyz);
+	vec3 to_cam = cam_pos_w - inst_pos;
+	float dist = max(length(to_cam), 0.001);
+	vec3 fwd_w = to_cam / dist;
+	vec3 ref_up = abs(dot(fwd_w, cam_up_w)) > 0.985 ? normalize(MAIN_CAM_INV_VIEW_MATRIX[0].xyz) : cam_up_w;
+	vec3 base_right = normalize(cross(ref_up, fwd_w));
+	vec3 base_up = cross(fwd_w, base_right);
+	vec3 right_w = base_right * c + base_up * s;
+	vec3 up_w = -base_right * s + base_up * c;
+	v_right_w = right_w;
+	v_up_w = up_w;
+	v_fwd_w = fwd_w;
+	mat4 bm = mat4(
+		vec4(right_w, 0.0),
+		vec4(up_w, 0.0),
+		vec4(fwd_w, 0.0),
+		vec4(inst_pos, 1.0)
+	);
+	MODELVIEW_MATRIX = VIEW_MATRIX * bm * mat4(
+		vec4(sx, 0.0, 0.0, 0.0),
+		vec4(0.0, sy, 0.0, 0.0),
+		vec4(0.0, 0.0, sz, 0.0),
+		vec4(0.0, 0.0, 0.0, 1.0)
+	);
+}
+
+void fragment() {
+	float f_loop = mod(cell_idx * 4.0 + TIME * anim_fps, 64.0);
+	float f0 = floor(f_loop);
+	float f1 = mod(f0 + 1.0, 64.0);
+	float blend_t = fract(f_loop);
+
+	vec2 cell_uv = UV;
+	if (flip_x > 0.5) {
+		cell_uv.x = 1.0 - cell_uv.x;
+	}
+	vec2 tile0 = vec2(mod(f0, 8.0), floor(f0 * 0.125));
+	vec2 tile1 = vec2(mod(f1, 8.0), floor(f1 * 0.125));
+
+	vec2 uv_a = cell_uv;
+	vec2 uv_b = cell_uv;
+	if (mobile_fast < 0.5 && flow_strength > 0.0005) {
+		vec2 f_vec = (texture(smoke_flow_tex, (tile0 + clamp(cell_uv, vec2(0.02), vec2(0.98))) * 0.125).rg * 2.0 - vec2(1.0)) * flow_strength;
+		uv_a = cell_uv - f_vec * blend_t;
+		uv_b = cell_uv + f_vec * (1.0 - blend_t);
+	}
+	uv_a = clamp(uv_a, vec2(0.016, 0.026), vec2(0.984, 0.984));
+	uv_b = clamp(uv_b, vec2(0.016, 0.026), vec2(0.984, 0.984));
+
+	vec4 a_mix = mix(texture(smoke_a_tex, (tile0 + uv_a) * 0.125), texture(smoke_a_tex, (tile1 + uv_b) * 0.125), blend_t);
+	if (a_mix.a < 0.014) {
+		discard;
+	}
+	vec4 b_mix = mix(texture(smoke_b_tex, (tile0 + uv_a) * 0.125), texture(smoke_b_tex, (tile1 + uv_b) * 0.125), blend_t);
+
+	float frag_depth = -VERTEX.z;
+	float depth_fade = 1.0;
+	if (mobile_fast < 0.5 && soft_fade_dist > 0.05) {
+		float raw_d = texture(depth_tex, SCREEN_UV).r;
+		if (raw_d > 0.000005) {
+			vec4 ndc = vec4(SCREEN_UV * 2.0 - vec2(1.0), raw_d, 1.0);
+			vec4 view_pos = INV_PROJECTION_MATRIX * ndc;
+			if (abs(view_pos.w) > 0.00001) {
+				float scene_depth = -(view_pos.z / view_pos.w);
+				depth_fade = smoothstep(0.0, soft_fade_dist, scene_depth - frag_depth);
+			}
+		}
+	}
+	float cam_fade = smoothstep(1.6, 7.5, frag_depth);
+	float out_alpha = clamp(a_mix.a * opacity * depth_fade * cam_fade, 0.0, 0.92);
+	if (out_alpha < 0.010) {
+		discard;
+	}
+
+	vec3 sdir = normalize(sun_dir_world);
+	float sx_l = dot(sdir, v_right_w) * ((flip_x > 0.5) ? -1.0 : 1.0);
+	float sy_l = dot(sdir, v_up_w);
+	float sz_l = dot(sdir, v_fwd_w);
+	vec3 wp = max(vec3(sx_l, sy_l, sz_l), vec3(0.0));
+	vec3 wn = max(vec3(-sx_l, -sy_l, -sz_l), vec3(0.0));
+	float l_sun = (wp.x * wp.x * a_mix.r + wn.x * wn.x * b_mix.r)
+		+ (wp.y * wp.y * a_mix.g + wn.y * wn.y * b_mix.g)
+		+ (wp.z * wp.z * b_mix.b + wn.z * wn.z * a_mix.b);
+	float l_sky = a_mix.g * 0.65 + (a_mix.r + b_mix.r + b_mix.b + a_mix.b) * 0.0875;
+	float l_rim = pow(max(0.0, -sz_l), 2.0) * a_mix.b * 0.55;
+
+	vec3 smoke_alb = mix(dark_col, lit_col, clamp(0.18 + 0.62 * l_sun + 0.20 * l_sky, 0.0, 1.0));
+	vec3 col = smoke_alb * (sun_col * (l_sun * 0.95 + l_rim) + ambient_col * (0.38 + 0.78 * l_sky));
+
+	// Underside / inner fire bounce via -Y (bottom) and +Z (front) baked channels
+	float fire_bounce = (b_mix.g * 0.72 + b_mix.b * 0.28) * ember_amt;
+	col += ember_col * fire_bounce * 2.20;
+
+	ALBEDO = col;
+	ALPHA = out_alpha;
+}
+"""
+
 const SOOT_BILLBOARD_SHADER := """
 shader_type spatial;
 render_mode unshaded, blend_mix, depth_draw_never, cull_disabled;
@@ -976,6 +1271,8 @@ var _vol_shock_shader: Shader = null
 var _exp_flash_shader: Shader = null
 var _pyro_shader: Shader
 var _soot_shader: Shader
+var _pyro_6dir_shader: Shader = null
+var _soot_6dir_shader: Shader = null
 var _shock_shader: Shader = null
 var _anam_glint_shader: Shader = null
 var _spark_shader: Shader = null
@@ -993,6 +1290,14 @@ var _bolt_dark_mul: float = 1.45
 var _bolt_dark_check_cd: float = 0.0
 var _pyro_tex: Texture2D = null
 var _puff_tex: Texture2D = null
+var _pyro_a_tex: Texture2D = null
+var _pyro_b_tex: Texture2D = null
+var _pyro_flow_tex: Texture2D = null
+var _smoke_a_tex: Texture2D = null
+var _smoke_b_tex: Texture2D = null
+var _smoke_flow_tex: Texture2D = null
+var _use_pyro_6dir: bool = false
+var _use_soot_6dir: bool = false
 var _smoke_plumes: Array[Dictionary] = []
 var _fighter_puffs: Array[Dictionary] = []
 var _sun_dir_world: Vector3 = Vector3(0.45, 0.78, 0.43).normalized()
@@ -1199,6 +1504,10 @@ func _ready() -> void:
 	_pyro_shader.code = PYRO_FLIPBOOK_SHADER
 	_soot_shader = Shader.new()
 	_soot_shader.code = SOOT_BILLBOARD_SHADER
+	_pyro_6dir_shader = Shader.new()
+	_pyro_6dir_shader.code = PYRO_6DIR_SHADER
+	_soot_6dir_shader = Shader.new()
+	_soot_6dir_shader.code = SOOT_6DIR_SHADER
 	_shock_shader = Shader.new()
 	_shock_shader.code = EXPLOSION_SHOCK_SHADER
 	_anam_glint_shader = Shader.new()
@@ -1898,7 +2207,59 @@ func _load_vfx_tex_safe(res_path: String) -> Texture2D:
 			return res as Texture2D
 	return null
 
+func _is_space_vacuum_map() -> bool:
+	var cfx := _get_cinema_fx()
+	if cfx == null or cfx.get("_active_theater") == null:
+		return false
+	var tid: String = str(cfx.get("_active_theater")).to_lower()
+	return tid in [
+		"coruscant", "death_star", "death_star_2", "endor", "endor_executor",
+		"fondor", "geonosis_rings", "hoth_asteroids", "lucrehulk_dock", "naboo",
+		"scarif_orbit", "sinta_glacier", "star_forge", "supremacy_dqar",
+		"vong_coruscant", "atollon", "dathomir",
+	]
+
+func _bind_pyro_material(mat: ShaderMaterial) -> void:
+	if _use_pyro_6dir and _pyro_6dir_shader != null:
+		mat.shader = _pyro_6dir_shader
+		mat.set_shader_parameter("pyro_a_tex", _pyro_a_tex)
+		mat.set_shader_parameter("pyro_b_tex", _pyro_b_tex)
+		if _pyro_flow_tex != null:
+			mat.set_shader_parameter("pyro_flow_tex", _pyro_flow_tex)
+			mat.set_shader_parameter("flow_strength", 0.032)
+		else:
+			mat.set_shader_parameter("flow_strength", 0.0)
+	else:
+		mat.shader = _pyro_shader
+		mat.set_shader_parameter("pyro_tex", _pyro_tex)
+
+func _bind_soot_material(mat: ShaderMaterial) -> void:
+	if _use_soot_6dir and _soot_6dir_shader != null:
+		mat.shader = _soot_6dir_shader
+		mat.set_shader_parameter("smoke_a_tex", _smoke_a_tex)
+		mat.set_shader_parameter("smoke_b_tex", _smoke_b_tex)
+		if _smoke_flow_tex != null:
+			mat.set_shader_parameter("smoke_flow_tex", _smoke_flow_tex)
+			mat.set_shader_parameter("flow_strength", 0.028)
+		else:
+			mat.set_shader_parameter("flow_strength", 0.0)
+	else:
+		mat.shader = _soot_shader
+		mat.set_shader_parameter("puff_tex", _puff_tex)
+
 func _ensure_vfx_textures() -> void:
+	if not _use_pyro_6dir and ResourceLoader.exists("res://assets/vfx/sim_fireball_a_8x8.png") and ResourceLoader.exists("res://assets/vfx/sim_fireball_b_8x8.png"):
+		_pyro_a_tex = _load_vfx_tex_safe("res://assets/vfx/sim_fireball_a_8x8.png")
+		_pyro_b_tex = _load_vfx_tex_safe("res://assets/vfx/sim_fireball_b_8x8.png")
+		if ResourceLoader.exists("res://assets/vfx/sim_fireball_flow_8x8.png"):
+			_pyro_flow_tex = _load_vfx_tex_safe("res://assets/vfx/sim_fireball_flow_8x8.png")
+		_use_pyro_6dir = (_pyro_a_tex != null and _pyro_b_tex != null)
+	if not _use_soot_6dir and ResourceLoader.exists("res://assets/vfx/sim_plume_a_8x8.png") and ResourceLoader.exists("res://assets/vfx/sim_plume_b_8x8.png"):
+		_smoke_a_tex = _load_vfx_tex_safe("res://assets/vfx/sim_plume_a_8x8.png")
+		_smoke_b_tex = _load_vfx_tex_safe("res://assets/vfx/sim_plume_b_8x8.png")
+		if ResourceLoader.exists("res://assets/vfx/sim_plume_flow_8x8.png"):
+			_smoke_flow_tex = _load_vfx_tex_safe("res://assets/vfx/sim_plume_flow_8x8.png")
+		_use_soot_6dir = (_smoke_a_tex != null and _smoke_b_tex != null)
 	if _pyro_tex == null:
 		_pyro_tex = _load_vfx_tex_safe(BF2_PYRO_ATLAS_PATH)
 		if _pyro_tex == null:
@@ -2359,12 +2720,12 @@ func spawn_explosion(pos: Vector3, scale_val: float = 1.0, col: Color = Color(1.
 	var core_mat: ShaderMaterial = null
 	var lobes: Array[Dictionary] = []
 
-	if _pyro_tex != null and _pyro_shader != null:
+	var is_vac: bool = _is_space_vacuum_map()
+	if (_use_pyro_6dir or _pyro_tex != null) and _pyro_shader != null:
 		# Primary dominant hero 8x8 pyro burst (cohesive blazing core -> billowing cauliflower fireball!)
 		var hero_mat := ShaderMaterial.new()
-		hero_mat.shader = _pyro_shader
+		_bind_pyro_material(hero_mat)
 		hero_mat.render_priority = 2
-		hero_mat.set_shader_parameter("pyro_tex", _pyro_tex)
 		hero_mat.set_shader_parameter("frame_f", 0.0)
 		hero_mat.set_shader_parameter("emission_gain", 3.8)
 		hero_mat.set_shader_parameter("opacity", 1.0)
@@ -2389,7 +2750,7 @@ func spawn_explosion(pos: Vector3, scale_val: float = 1.0, col: Color = Color(1.
 		pyro_bursts.append({
 			"node": hero_mi,
 			"mat": hero_mat,
-			"vel": Vector3(randf_range(-0.4, 0.4), randf_range(1.2, 2.4), randf_range(-0.4, 0.4)) * scale_val,
+			"vel": (Vector3(randf_range(-0.5, 0.5), randf_range(-0.5, 0.5), randf_range(-0.5, 0.5)) if is_vac else Vector3(randf_range(-0.4, 0.4), randf_range(1.2, 2.4), randf_range(-0.4, 0.4))) * scale_val,
 			"s0": h_s0,
 			"s1": h_s1,
 			"delay": 0.0,
@@ -2414,9 +2775,8 @@ func spawn_explosion(pos: Vector3, scale_val: float = 1.0, col: Color = Color(1.
 		for bi in range(sec_cnt):
 			var is_outer_soot_lobe: bool = (bi >= 2)
 			var b_mat := ShaderMaterial.new()
-			b_mat.shader = _pyro_shader
+			_bind_pyro_material(b_mat)
 			b_mat.render_priority = 1 if is_outer_soot_lobe else 2
-			b_mat.set_shader_parameter("pyro_tex", _pyro_tex)
 			var b_start_f: float = randf_range(14.0, 24.0) if is_outer_soot_lobe else randf_range(4.0, 10.0)
 			var b_cool_bias: float = randf_range(0.18, 0.32) if is_outer_soot_lobe else randf_range(0.06, 0.14)
 			b_mat.set_shader_parameter("frame_f", b_start_f)
@@ -2449,7 +2809,7 @@ func spawn_explosion(pos: Vector3, scale_val: float = 1.0, col: Color = Color(1.
 			pyro_bursts.append({
 				"node": b_mi,
 				"mat": b_mat,
-				"vel": j_d * (scale_val * randf_range(1.6, 3.8)) + Vector3(0.0, scale_val * randf_range(1.2, 3.2), 0.0),
+				"vel": j_d * (scale_val * randf_range(1.6, 3.8)) + (Vector3.ZERO if is_vac else Vector3(0.0, scale_val * randf_range(1.2, 3.2), 0.0)),
 				"s0": b_s0,
 				"s1": b_s1,
 				"delay": b_delay,
@@ -2480,16 +2840,15 @@ func spawn_explosion(pos: Vector3, scale_val: float = 1.0, col: Color = Color(1.
 		core_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(core_mi)
 
-	# 2. Lingering Sun-Lit & Fire-Lit Volumetric Soft-Smoke Puffs (bf2_smoke_lit_4x4.png)
+	# 2. Lingering Sun-Lit & Fire-Lit Volumetric Soft-Smoke Puffs (skipped in space vacuum!)
 	var smoke_puffs: Array[Dictionary] = []
-	if _puff_tex != null and _soot_shader != null and not is_water_blast:
+	if (_use_soot_6dir or _puff_tex != null) and _soot_shader != null and not is_water_blast and not is_vac:
 		var smoke_cnt: int = 2 if (is_mob or scale_val < 0.90) else (6 if scale_val >= 2.2 else 4)
 		var ember_c: Color = Color(0.28, 0.82, 1.0) if is_ion_blast else (Color(0.28, 1.0, 0.48) if is_green_blast else col.lerp(Color(1.0, 0.44, 0.09), 0.65))
 		for smi in range(smoke_cnt):
 			var sm_mat := ShaderMaterial.new()
-			sm_mat.shader = _soot_shader
+			_bind_soot_material(sm_mat)
 			sm_mat.render_priority = 0
-			sm_mat.set_shader_parameter("puff_tex", _puff_tex)
 			sm_mat.set_shader_parameter("cell_idx", float(randi() % 16))
 			var sm_roll: float = randf_range(0.0, TAU)
 			sm_mat.set_shader_parameter("roll_angle", sm_roll)
@@ -2684,8 +3043,10 @@ func spawn_explosion(pos: Vector3, scale_val: float = 1.0, col: Color = Color(1.
 	explosion_spawned.emit(pos, scale_val, col)
 
 func spawn_smoke_plume(pos: Vector3, drift_vel: Vector3 = Vector3(0.0, 4.0, 0.0), scale_val: float = 2.0, duration: float = 6.5, ember_amt: float = 0.36, ember_col: Color = Color(1.0, 0.44, 0.10)) -> void:
+	if _is_space_vacuum_map():
+		return
 	_ensure_vfx_textures()
-	if _puff_tex == null or _soot_shader == null:
+	if (not _use_soot_6dir and _puff_tex == null) or _soot_shader == null:
 		return
 	if not _sun_synced:
 		_refresh_scene_sun_lighting(0.0, true)
@@ -2709,9 +3070,8 @@ func spawn_smoke_plume(pos: Vector3, drift_vel: Vector3 = Vector3(0.0, 4.0, 0.0)
 	for pi in range(puff_cnt):
 		var ph0: float = float(pi) / float(puff_cnt)
 		var sm_mat := ShaderMaterial.new()
-		sm_mat.shader = _soot_shader
+		_bind_soot_material(sm_mat)
 		sm_mat.render_priority = 0
-		sm_mat.set_shader_parameter("puff_tex", _puff_tex)
 		sm_mat.set_shader_parameter("cell_idx", float((pi * 3 + randi()) % 16))
 		var roll_v: float = randf_range(0.0, TAU)
 		sm_mat.set_shader_parameter("roll_angle", roll_v)
@@ -2757,7 +3117,7 @@ func spawn_smoke_plume(pos: Vector3, drift_vel: Vector3 = Vector3(0.0, 4.0, 0.0)
 
 func spawn_fighter_smoke_puff(pos: Vector3, drift_vel: Vector3 = Vector3.ZERO, size_m: float = 1.5, duration: float = 1.35, ember_amt: float = 0.56, ember_col: Color = Color(1.0, 0.44, 0.10)) -> void:
 	_ensure_vfx_textures()
-	if _puff_tex == null or _soot_shader == null:
+	if (not _use_soot_6dir and _puff_tex == null) or _soot_shader == null:
 		return
 	if not _sun_synced:
 		_refresh_scene_sun_lighting(0.0, true)
@@ -2772,9 +3132,8 @@ func spawn_fighter_smoke_puff(pos: Vector3, drift_vel: Vector3 = Vector3.ZERO, s
 
 	var sz0: float = clampf(size_m, 0.45, 3.8)
 	var sm_mat := ShaderMaterial.new()
-	sm_mat.shader = _soot_shader
+	_bind_soot_material(sm_mat)
 	sm_mat.render_priority = 0
-	sm_mat.set_shader_parameter("puff_tex", _puff_tex)
 	sm_mat.set_shader_parameter("cell_idx", float(randi() % 16))
 	var r0: float = randf_range(0.0, TAU)
 	sm_mat.set_shader_parameter("roll_angle", r0)

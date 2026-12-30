@@ -2723,7 +2723,180 @@ void fragment() {
 }
 """
 
+const PLUME_6DIR_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_mix, depth_draw_never, cull_disabled;
+
+uniform sampler2D plume_a_tex : filter_linear_mipmap, repeat_disable;
+uniform sampler2D plume_b_tex : filter_linear_mipmap, repeat_disable;
+uniform sampler2D plume_flow_tex : filter_linear_mipmap, repeat_disable;
+uniform sampler2D depth_tex : hint_depth_texture, filter_linear;
+
+uniform vec3 dark_col : source_color = vec3(0.10, 0.095, 0.09);
+uniform vec3 ember_col : source_color = vec3(1.0, 0.44, 0.10);
+uniform vec3 sun_dir_world = vec3(-0.45, 0.36, -0.82);
+uniform vec3 sun_col : source_color = vec3(1.15, 1.04, 0.88);
+uniform vec3 ambient_col : source_color = vec3(0.24, 0.28, 0.34);
+uniform vec3 wind_dir = vec3(0.94, 0.0, 0.33);
+uniform float anim_fps = 14.0;
+uniform float flow_strength = 0.030;
+uniform float soft_fade_dist = 18.0;
+uniform float mobile_mode = 0.0;
+
+varying float v_t;
+varying float v_seed;
+varying float v_alpha_w;
+varying float v_flip_x;
+varying vec3 v_world;
+varying vec3 v_right_w;
+varying vec3 v_up_w;
+varying vec3 v_fwd_w;
+
+void vertex() {
+	// INSTANCE_CUSTOM: x = normalized height along plume [0..1], y = random seed [0..1],
+	// z = initial roll [0..1], w = base alpha weight
+	v_t = INSTANCE_CUSTOM.x;
+	v_seed = INSTANCE_CUSTOM.y * 64.0;
+	v_flip_x = (fract(INSTANCE_CUSTOM.y * 13.7) > 0.5) ? 1.0 : 0.0;
+	float rot_init = INSTANCE_CUSTOM.z * 6.2831853;
+	v_alpha_w = INSTANCE_CUSTOM.w;
+
+	vec3 inst_pos = MODEL_MATRIX[3].xyz;
+	float sx = length(MODEL_MATRIX[0].xyz);
+	float sy = length(MODEL_MATRIX[1].xyz);
+
+	// Continuous wind sway & turbulent buoyancy drift (stronger high up, anchored tightly at base!)
+	vec3 w_n = normalize(length(wind_dir) > 0.001 ? wind_dir : vec3(1.0, 0.0, 0.35));
+	vec3 w_up = abs(w_n.y) > 0.95 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
+	vec3 w_perp = normalize(cross(w_up, w_n));
+	float sway_amp = (0.04 + v_t * 0.24) * sx;
+	float sway_lat = sin(TIME * 0.55 + v_seed * 0.73 + v_t * 3.2) * sway_amp;
+	float sway_dw = cos(TIME * 0.40 + v_seed * 1.19 - v_t * 2.5) * sway_amp * 0.72;
+	float rise_bob = sin(TIME * 0.78 + v_seed * 1.61 + v_t * 3.8) * sx * (0.03 + v_t * 0.06);
+	inst_pos += w_n * sway_dw + w_perp * sway_lat + vec3(0.0, rise_bob, 0.0);
+
+	// Gentle swirl rotation (kept subtle so +Y top lighting stays aligned with sky)
+	float rot_dir = (fract(v_seed * 0.37) > 0.5) ? 1.0 : -1.0;
+	float rot_a = (rot_init - 3.1415926) * 0.22 + sin(TIME * 0.22 + v_seed) * 0.18 * rot_dir;
+
+	vec3 cam_pos_w = MAIN_CAM_INV_VIEW_MATRIX[3].xyz;
+	vec3 to_cam = cam_pos_w - inst_pos;
+	float dist = max(length(to_cam), 0.001);
+	vec3 fwd_w = to_cam / dist;
+	vec3 ref_up = abs(fwd_w.y) > 0.985 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
+	vec3 base_right = normalize(cross(ref_up, fwd_w));
+	vec3 base_up = cross(fwd_w, base_right);
+
+	float c = cos(rot_a);
+	float s = sin(rot_a);
+	vec3 right_w = base_right * c + base_up * s;
+	vec3 up_w = -base_right * s + base_up * c;
+	v_right_w = right_w;
+	v_up_w = up_w;
+	v_fwd_w = fwd_w;
+
+	vec3 r_sc = right_w * sx;
+	vec3 u_sc = up_w * sy;
+	mat4 bm = mat4(
+		vec4(r_sc, 0.0),
+		vec4(u_sc, 0.0),
+		vec4(fwd_w, 0.0),
+		vec4(inst_pos, 1.0)
+	);
+	MODELVIEW_MATRIX = VIEW_MATRIX * bm;
+	v_world = inst_pos + r_sc * VERTEX.x + u_sc * VERTEX.y;
+}
+
+void fragment() {
+	// Per-puff asynchronous speed & phase eliminates visible repetition from 100 m and 1500 m
+	float speed_mul = 0.84 + 0.32 * fract(v_seed * 0.19);
+	float f_loop = mod(v_seed + v_t * 21.0 + TIME * anim_fps * speed_mul, 64.0);
+	float f0 = floor(f_loop);
+	float f1 = mod(f0 + 1.0, 64.0);
+	float blend_t = fract(f_loop);
+
+	vec2 cell_uv = UV;
+	if (v_flip_x > 0.5) {
+		cell_uv.x = 1.0 - cell_uv.x;
+	}
+	vec2 tile0 = vec2(mod(f0, 8.0), floor(f0 * 0.125));
+	vec2 tile1 = vec2(mod(f1, 8.0), floor(f1 * 0.125));
+
+	vec2 uv_a = cell_uv;
+	vec2 uv_b = cell_uv;
+	if (mobile_mode < 0.5 && flow_strength > 0.0005) {
+		vec2 f_vec = (texture(plume_flow_tex, (tile0 + clamp(cell_uv, vec2(0.02), vec2(0.98))) * 0.125).rg * 2.0 - vec2(1.0)) * flow_strength;
+		uv_a = cell_uv - f_vec * blend_t;
+		uv_b = cell_uv + f_vec * (1.0 - blend_t);
+	}
+	uv_a = clamp(uv_a, vec2(0.016, 0.026), vec2(0.984, 0.984));
+	uv_b = clamp(uv_b, vec2(0.016, 0.026), vec2(0.984, 0.984));
+
+	vec4 a_mix = mix(texture(plume_a_tex, (tile0 + uv_a) * 0.125), texture(plume_a_tex, (tile1 + uv_b) * 0.125), blend_t);
+	if (a_mix.a < 0.014) {
+		discard;
+	}
+	vec4 b_mix = mix(texture(plume_b_tex, (tile0 + uv_a) * 0.125), texture(plume_b_tex, (tile1 + uv_b) * 0.125), blend_t);
+
+	// Soft scene-depth fade removes hard edges where plume touches ground, sea, or wreckage
+	float frag_depth = -VERTEX.z;
+	float depth_fade = 1.0;
+	if (mobile_mode < 0.5 && soft_fade_dist > 0.1) {
+		float raw_d = texture(depth_tex, SCREEN_UV).r;
+		if (raw_d > 0.000005) {
+			vec4 ndc = vec4(SCREEN_UV * 2.0 - vec2(1.0), raw_d, 1.0);
+			vec4 view_pos = INV_PROJECTION_MATRIX * ndc;
+			if (abs(view_pos.w) > 0.00001) {
+				float scene_depth = -(view_pos.z / view_pos.w);
+				depth_fade = smoothstep(0.0, soft_fade_dist, scene_depth - frag_depth);
+			}
+		}
+	}
+
+	float cam_fade = smoothstep(10.0, 44.0, frag_depth);
+	// Dense near base, gradually thinning & dispersing near top of column (Plan I4)
+	float top_thin = 1.0 - smoothstep(0.56, 1.0, v_t) * 0.62;
+	float base_anchor = 0.78 + 0.22 * smoothstep(0.0, 0.08, v_t);
+	float alpha_final = clamp(a_mix.a * v_alpha_w * top_thin * base_anchor * depth_fade * cam_fade, 0.0, 0.88);
+	if (alpha_final < 0.010) {
+		discard;
+	}
+
+	// True 6-direction sun & sky lighting
+	vec3 sdir = normalize(sun_dir_world);
+	float sx_l = dot(sdir, v_right_w) * ((v_flip_x > 0.5) ? -1.0 : 1.0);
+	float sy_l = dot(sdir, v_up_w);
+	float sz_l = dot(sdir, v_fwd_w);
+	vec3 wp = max(vec3(sx_l, sy_l, sz_l), vec3(0.0));
+	vec3 wn = max(vec3(-sx_l, -sy_l, -sz_l), vec3(0.0));
+	float l_sun = (wp.x * wp.x * a_mix.r + wn.x * wn.x * b_mix.r)
+		+ (wp.y * wp.y * a_mix.g + wn.y * wn.y * b_mix.g)
+		+ (wp.z * wp.z * b_mix.b + wn.z * wn.z * a_mix.b);
+	float l_sky = a_mix.g * 0.64 + (a_mix.r + b_mix.r + b_mix.b + a_mix.b) * 0.09;
+	float l_rim = pow(max(0.0, -sz_l), 2.5) * a_mix.b * 0.42;
+
+	// Higher smoke catches slightly more sky light; lower smoke stays dense charcoal (never pink/pale pillar!)
+	vec3 dark_neutral = mix(vec3(dot(dark_col, vec3(0.2126, 0.7152, 0.0722))), dark_col, 0.55);
+	vec3 base_albedo = mix(dark_neutral * 0.86, dark_neutral * 1.38 + vec3(0.032, 0.034, 0.038), v_t * 0.62);
+	vec3 col = base_albedo * (sun_col * (l_sun * 1.12 + l_rim) + ambient_col * (0.36 + 0.82 * l_sky));
+
+	// Tightly anchored ground fire / wreck ember illuminating dense lower undersides ONLY (zero soft orange sphere halo!)
+	float ember_h = 1.0 - smoothstep(0.0, 0.22, v_t);
+	float dense_mask = smoothstep(0.20, 0.68, a_mix.a);
+	float under_glow = b_mix.g * ember_h * dense_mask * 1.45;
+	float core_heat = b_mix.a * (1.0 - smoothstep(0.0, 0.16, v_t)) * dense_mask * 1.35;
+	col += ember_col * (under_glow + core_heat);
+
+	ALBEDO = col;
+	ALPHA = alpha_final;
+}
+"""
+
 static var _vol_billow_plume_shader: Shader = null
+static var _vol_billow_plume_6dir_shader: Shader = null
+static var _sim_plume_a_tex: Texture2D = null
+static var _sim_plume_b_tex: Texture2D = null
+static var _sim_plume_flow_tex: Texture2D = null
 static var _aaa_terrain_shader: Shader = null
 static var _distant_atmo_ship_shader: Shader = null
 static var _panavision_shader: Shader = null
@@ -7496,8 +7669,54 @@ static func build_volumetric_billow_plumes(
 		mm.set_instance_transform(i, it["xf"] as Transform3D)
 		mm.set_instance_custom_data(i, it["cust"] as Color)
 
+	var use_6dir: bool = false
+	if _sim_plume_a_tex == null and ResourceLoader.exists("res://assets/vfx/sim_plume_a_8x8.png") and ResourceLoader.exists("res://assets/vfx/sim_plume_b_8x8.png"):
+		_sim_plume_a_tex = ResourceLoader.load("res://assets/vfx/sim_plume_a_8x8.png") as Texture2D
+		_sim_plume_b_tex = ResourceLoader.load("res://assets/vfx/sim_plume_b_8x8.png") as Texture2D
+		if ResourceLoader.exists("res://assets/vfx/sim_plume_flow_8x8.png"):
+			_sim_plume_flow_tex = ResourceLoader.load("res://assets/vfx/sim_plume_flow_8x8.png") as Texture2D
+	if _sim_plume_a_tex != null and _sim_plume_b_tex != null:
+		if _vol_billow_plume_6dir_shader == null:
+			_vol_billow_plume_6dir_shader = Shader.new()
+			_vol_billow_plume_6dir_shader.code = PLUME_6DIR_SHADER
+		use_6dir = true
+
 	var mat := ShaderMaterial.new()
-	mat.shader = _vol_billow_plume_shader
+	if use_6dir:
+		mat.shader = _vol_billow_plume_6dir_shader
+		mat.set_shader_parameter("plume_a_tex", _sim_plume_a_tex)
+		mat.set_shader_parameter("plume_b_tex", _sim_plume_b_tex)
+		if _sim_plume_flow_tex != null:
+			mat.set_shader_parameter("plume_flow_tex", _sim_plume_flow_tex)
+			mat.set_shader_parameter("flow_strength", 0.030)
+		else:
+			mat.set_shader_parameter("flow_strength", 0.0)
+		var sun_dir_w := Vector3(-0.45, 0.36, -0.82).normalized()
+		var sun_c := Color(1.15, 1.04, 0.88)
+		var amb_c := Color(0.24, 0.28, 0.34)
+		if ml is SceneTree:
+			var cs: Node = (ml as SceneTree).current_scene
+			if cs != null:
+				var best_e: float = -1.0
+				for ch in cs.get_children():
+					if ch is DirectionalLight3D and (ch as DirectionalLight3D).visible:
+						var dl: DirectionalLight3D = ch as DirectionalLight3D
+						if dl.light_energy > best_e:
+							best_e = dl.light_energy
+							var sd: Vector3 = dl.global_transform.basis.z
+							if sd.length_squared() > 0.0001:
+								sun_dir_w = sd.normalized()
+							var se: float = clampf(dl.light_energy, 0.35, 2.2)
+							sun_c = Color(dl.light_color.r * se, dl.light_color.g * se, dl.light_color.b * se)
+					elif ch is WorldEnvironment and (ch as WorldEnvironment).environment != null:
+						var we_env: Environment = (ch as WorldEnvironment).environment
+						var fc: Color = we_env.fog_light_color if we_env.fog_enabled else we_env.ambient_light_color
+						amb_c = Color(clampf(fc.r * 0.45 + 0.10, 0.08, 0.52), clampf(fc.g * 0.45 + 0.10, 0.08, 0.52), clampf(fc.b * 0.48 + 0.12, 0.10, 0.56))
+		mat.set_shader_parameter("sun_dir_world", sun_dir_w)
+		mat.set_shader_parameter("sun_col", sun_c)
+		mat.set_shader_parameter("ambient_col", amb_c)
+	else:
+		mat.shader = _vol_billow_plume_shader
 	mat.set_shader_parameter("dark_col", dark_col)
 	mat.set_shader_parameter("ember_col", ember_col)
 	mat.set_shader_parameter("wind_dir", wdir)
