@@ -1799,114 +1799,98 @@ func spawn_capital_wreck(
 	else:
 		cluster.transform = Transform3D(b_norm, world_pos)
 
-	# Mobile spawns 2 monumental segments (bow + stern); Desktop spawns all 3 (bow + midship + stern)
-	var seg_indices: Array[int] = [0, 1, 2]
-	if is_mob:
-		seg_indices = [0, 2]
-	var seg_offsets: Array[Vector3] = [
-		Vector3(-0.04, 0.03, 0.22),
-		Vector3(0.05, -0.02, 0.0),
-		Vector3(-0.02, -0.03, -0.23),
+	# Spawn real Star Wars 3D GLB hull wreckage models (NEVER procedural blocky slabs!)
+	var debris_glbs: Array[String] = [
+		"res://assets/og/debris05.glb",
+		"res://assets/og/debris06.glb",
+		"res://assets/og/debris07.glb",
+		"res://assets/og/debris08.glb",
+		"res://assets/og/tdebris01.glb",
+		"res://assets/og/tdebris02.glb",
+		"res://assets/og/tdebris03.glb",
 	]
-	var seg_scales: Array[float] = [0.34, 0.30, 0.28]
+	var avail_glbs: Array[String] = []
+	for dg in debris_glbs:
+		if ResourceLoader.exists(dg):
+			avail_glbs.append(dg)
+	var seg_indices: Array[int] = [0, 1, 2, 3] if not is_mob else [0, 1]
+	var seg_offsets: Array[Vector3] = [
+		Vector3(-0.08, 0.04, 0.22),
+		Vector3(0.09, -0.02, 0.02),
+		Vector3(-0.05, -0.03, -0.22),
+		Vector3(0.11, 0.05, -0.10),
+	]
+	var seg_scales: Array[float] = [0.22, 0.19, 0.21, 0.15]
 	var seg_drift_dirs: Array[Vector3] = [
 		Vector3(-0.32, 0.26, 0.91).normalized(),
-		Vector3(0.76, -0.52, -0.38).normalized(),
+		Vector3(0.76, -0.42, -0.38).normalized(),
 		Vector3(-0.42, -0.30, -0.85).normalized(),
+		Vector3(0.55, 0.44, -0.52).normalized(),
 	]
 
 	var seg_records: Array[Dictionary] = []
 	for si in seg_indices:
-		var pack: Dictionary = _wreck_packs[si % _wreck_packs.size()]
 		var s_seed: float = float(_spawn_seq) * 5.13 + float(si) * 7.41
-		var seg_sz: float = ext * seg_scales[si] * _rng.randf_range(0.92, 1.12)
+		var seg_sz: float = ext * seg_scales[si % seg_scales.size()] * _rng.randf_range(0.88, 1.12)
 
 		var seg_node := Node3D.new()
 		seg_node.name = "WreckSegment_%d" % si
-		seg_node.position = seg_offsets[si] * ext
+		seg_node.position = seg_offsets[si % seg_offsets.size()] * ext
 		seg_node.rotation = Vector3(
-			_rng.randf_range(-0.14, 0.14),
-			_rng.randf_range(-0.16, 0.16),
-			_rng.randf_range(-0.18, 0.18)
+			_rng.randf_range(-0.45, 0.45),
+			_rng.randf_range(0.0, TAU),
+			_rng.randf_range(-0.45, 0.45)
 		)
 		cluster.add_child(seg_node)
 
-		var geom := Node3D.new()
-		geom.name = "WreckHullGeometry"
-		geom.scale = Vector3.ONE * seg_sz
-		seg_node.add_child(geom)
+		if not avail_glbs.is_empty():
+			var gp: String = avail_glbs[(_spawn_seq + si) % avail_glbs.size()]
+			var piece: Node3D = ShipCatalog.instantiate_glb(gp, seg_sz, _rng.randf() * 360.0, false)
+			var stk_p: Array[Node] = [piece]
+			while not stk_p.is_empty():
+				var cur_p: Node = stk_p.pop_back()
+				if cur_p is MeshInstance3D:
+					var mi_p: MeshInstance3D = cur_p as MeshInstance3D
+					mi_p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					if mi_p.mesh != null:
+						for s_i in range(mi_p.mesh.get_surface_count()):
+							var mat_p: Material = mi_p.get_active_material(s_i)
+							if mat_p is StandardMaterial3D:
+								var d_p: StandardMaterial3D = (mat_p as StandardMaterial3D).duplicate() as StandardMaterial3D
+								d_p.albedo_color = Color(d_p.albedo_color.r * 0.34, d_p.albedo_color.g * 0.32, d_p.albedo_color.b * 0.32, d_p.albedo_color.a)
+								d_p.roughness = maxf(d_p.roughness, 0.88)
+								d_p.metallic = minf(d_p.metallic, 0.42)
+								mi_p.set_surface_override_material(s_i, d_p)
+				for ch_p in cur_p.get_children():
+					stk_p.append(ch_p)
+			seg_node.add_child(piece)
 
-		# 1) Multi-layered charred armored warship hull with flickering deck windows
-		var hull_mat := _make_wreck_hull_mat(faction, s_seed)
-		var hull_mi := MeshInstance3D.new()
-		hull_mi.name = "CharredArmorHull"
-		hull_mi.mesh = pack["hull"] as ArrayMesh
-		hull_mi.material_override = hull_mat
-		hull_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		geom.add_child(hull_mi)
-
-		# 2) Exposed structural Warren-truss girders & bent I-beams
-		var truss_mat := _make_breach_armor_mat(Color(0.28, 0.30, 0.34), s_seed + 1.1)
-		var truss_mi := MeshInstance3D.new()
-		truss_mi.name = "ExposedSpineTrusses"
-		truss_mi.mesh = pack["truss"] as ArrayMesh
-		truss_mi.material_override = truss_mat
-		truss_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		geom.add_child(truss_mi)
-
-		# 3) Glowing molten sheared bulkhead cross-section wall
-		var molten_mat := _make_molten_core_mat(s_seed + 2.3, 4.4, 5.2, 0.0, Color(1.0, 0.44, 0.08))
-		var molten_mi := MeshInstance3D.new()
-		molten_mi.name = "MoltenShearedBulkhead"
-		molten_mi.mesh = pack["molten"] as ArrayMesh
-		molten_mi.material_override = molten_mat
-		molten_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		geom.add_child(molten_mi)
-
-		# 4) Escaping pressurized gas jet shooting from ruptured interior conduit
-		var vp_local: Vector3 = pack["vent_pos"] as Vector3
-		var vd_local: Vector3 = pack["vent_dir"] as Vector3
-		var vent_n := Node3D.new()
-		vent_n.name = "WreckGasVent"
-		vent_n.transform = Transform3D(_basis_from_normal(vd_local, s_seed), vp_local)
-		vent_n.scale = Vector3.ONE * 0.24
-		geom.add_child(vent_n)
-		var vj_mat := _make_vent_jet_mat(s_seed + 3.7, Color(0.46, 0.88, 1.0), 2.5)
-		var vj_mi := MeshInstance3D.new()
-		vj_mi.mesh = _mesh_vent_jet_outer
-		vj_mi.material_override = vj_mat
-		vj_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		vent_n.add_child(vj_mi)
-
-		# 5) Local drifting charcoal smoke & ember billows around molten bulkhead
+		var vp_local := Vector3(0.0, 0.08, 0.0)
 		var smk_root := Node3D.new()
 		smk_root.name = "WreckSmokeCloud"
-		smk_root.position = vp_local * seg_sz * 0.65
+		smk_root.position = vp_local * seg_sz * 0.5
 		seg_node.add_child(smk_root)
-		var smk_cnt: int = 2 if is_mob else 4
-		var local_puffs: Array[Dictionary] = _build_local_smoke_puffs(smk_root, smk_cnt, seg_sz * 0.26, Color(1.0, 0.40, 0.08), s_seed)
+		var smk_cnt: int = 2 if is_mob else 3
+		var local_puffs: Array[Dictionary] = _build_local_smoke_puffs(smk_root, smk_cnt, seg_sz * 0.32, Color(1.0, 0.40, 0.08), s_seed)
 
-		# Subtle warm reactor-bulkhead OmniLight3D on midship/bow wreck on Desktop
 		var w_light: OmniLight3D = null
-		if not is_mob and (si == 0 or si == 1):
+		if not is_mob and si == 0:
 			w_light = OmniLight3D.new()
 			w_light.name = "WreckMoltenLight"
-			w_light.position = vp_local * seg_sz * 1.1
 			w_light.light_color = Color(1.0, 0.44, 0.12)
-			w_light.light_energy = clampf(seg_sz * 0.18, 8.0, 32.0)
-			w_light.omni_range = clampf(seg_sz * 2.2, 40.0, 260.0)
+			w_light.light_energy = clampf(seg_sz * 0.16, 6.0, 24.0)
+			w_light.omni_range = clampf(seg_sz * 2.2, 40.0, 220.0)
 			w_light.omni_attenuation = 1.5
 			w_light.light_volumetric_fog_energy = 0.0
 			w_light.shadow_enabled = false
 			seg_node.add_child(w_light)
 
-		# Stately zero-G battleship drift (0.6..2.2 m/s) & slow majestic roll (0.02..0.06 rad/s)
-		var drift_spd: float = _rng.randf_range(0.65, 2.15)
-		var drift_vel: Vector3 = seg_drift_dirs[si] * drift_spd
+		var drift_spd: float = _rng.randf_range(0.85, 2.65)
+		var drift_vel: Vector3 = seg_drift_dirs[si % seg_drift_dirs.size()] * drift_spd
 		var spin_vec := Vector3(
-			_rng.randf_range(0.02, 0.055) * (1.0 if _rng.randf() > 0.5 else -1.0),
-			_rng.randf_range(0.02, 0.050) * (1.0 if _rng.randf() > 0.5 else -1.0),
-			_rng.randf_range(0.025, 0.058) * (1.0 if _rng.randf() > 0.5 else -1.0)
+			_rng.randf_range(0.03, 0.08) * (1.0 if _rng.randf() > 0.5 else -1.0),
+			_rng.randf_range(0.03, 0.08) * (1.0 if _rng.randf() > 0.5 else -1.0),
+			_rng.randf_range(0.03, 0.08) * (1.0 if _rng.randf() > 0.5 else -1.0)
 		)
 
 		seg_records.append({
@@ -1915,9 +1899,9 @@ func spawn_capital_wreck(
 			"drift": drift_vel,
 			"spin": spin_vec,
 			"seed": s_seed,
-			"molten_mat": molten_mat,
-			"truss_mat": truss_mat,
-			"vent_mat": vj_mat,
+			"molten_mat": null,
+			"truss_mat": null,
+			"vent_mat": null,
 			"local_puffs": local_puffs,
 			"light": w_light,
 			"base_energy": w_light.light_energy if w_light != null else 0.0,

@@ -441,6 +441,41 @@ const CAPITAL_HARDPOINTS: Dictionary = {
 		{"name": "SENSOR CORE", "part_kind": "geodesic_dome", "tint": Color(0.58, 0.62, 0.68), "pos": Vector3(0.0, 0.082, -0.18), "part_ext": 0.048, "y_embed": 0.28, "hp": 220.0, "shield_gen": true},
 		{"name": "PROW TURBOLASER", "part_glb": "res://assets/og/turret_4.glb", "tint": Color(0.58, 0.62, 0.68), "pos": Vector3(0.0, 0.055, 0.24), "part_ext": 0.048, "y_embed": 0.16, "hp": 210.0, "shield_gen": false},
 	],
+	"isd2_aaa.glb": [
+		{"name": "PORT SHIELD DOME", "prefer_top_peak": true, "x_sign": -1.0, "pos": Vector3(-0.048, 0.16, -0.34), "part_ext": 0.048, "hp": 250.0, "shield_gen": true},
+		{"name": "STBD SHIELD DOME", "prefer_top_peak": true, "x_sign": 1.0, "pos": Vector3(0.048, 0.16, -0.34), "part_ext": 0.048, "hp": 250.0, "shield_gen": true},
+		{"name": "COMMAND BRIDGE", "prefer_top_peak": true, "x_sign": 0.0, "pos": Vector3(0.0, 0.14, -0.32), "part_ext": 0.052, "hp": 340.0, "shield_gen": false},
+		{"name": "HEAVY TURBOLASER", "pos": Vector3(0.0, 0.04, 0.08), "part_ext": 0.050, "hp": 240.0, "shield_gen": false},
+	],
+	"peridea_chimaera_kintsugi_aaa.glb": [
+		{"name": "PORT SHIELD DOME", "prefer_top_peak": true, "x_sign": -1.0, "pos": Vector3(-0.048, 0.16, -0.34), "part_ext": 0.048, "hp": 260.0, "shield_gen": true},
+		{"name": "STBD SHIELD DOME", "prefer_top_peak": true, "x_sign": 1.0, "pos": Vector3(0.048, 0.16, -0.34), "part_ext": 0.048, "hp": 260.0, "shield_gen": true},
+		{"name": "COMMAND BRIDGE", "prefer_top_peak": true, "x_sign": 0.0, "pos": Vector3(0.0, 0.14, -0.32), "part_ext": 0.052, "hp": 360.0, "shield_gen": false},
+		{"name": "HEAVY TURBOLASER", "pos": Vector3(0.0, 0.04, 0.08), "part_ext": 0.050, "hp": 250.0, "shield_gen": false},
+	],
+	"venator_republic.glb": [
+		{"name": "PORT BRIDGE", "prefer_top_peak": true, "x_sign": -1.0, "pos": Vector3(-0.042, 0.12, -0.32), "part_ext": 0.048, "hp": 260.0, "shield_gen": true},
+		{"name": "STBD BRIDGE", "prefer_top_peak": true, "x_sign": 1.0, "pos": Vector3(0.042, 0.12, -0.32), "part_ext": 0.048, "hp": 260.0, "shield_gen": true},
+		{"name": "PORT DBY-827", "pos": Vector3(-0.075, 0.03, 0.02), "part_ext": 0.044, "hp": 220.0, "shield_gen": false},
+		{"name": "STBD DBY-827", "pos": Vector3(0.075, 0.03, 0.02), "part_ext": 0.044, "hp": 220.0, "shield_gen": false},
+	],
+	"arquitens_aaa.glb": [
+		{"name": "AFT SHIELD GEN", "prefer_top_peak": true, "x_sign": 0.0, "pos": Vector3(0.0, 0.06, -0.25), "part_ext": 0.048, "hp": 210.0, "shield_gen": true},
+		{"name": "DORSAL TURRET", "pos": Vector3(0.0, 0.05, 0.0), "part_ext": 0.052, "hp": 200.0, "shield_gen": false},
+		{"name": "FWD TURRET", "pos": Vector3(0.0, 0.04, 0.22), "part_ext": 0.050, "hp": 200.0, "shield_gen": false},
+	],
+	"dreadnaught_cruiser_aaa.glb": [
+		{"name": "DORSAL SHIELD GEN", "prefer_top_peak": true, "x_sign": 0.0, "pos": Vector3(0.0, 0.08, -0.18), "part_ext": 0.048, "hp": 230.0, "shield_gen": true},
+		{"name": "FWD BATTERY", "pos": Vector3(0.0, 0.06, 0.18), "part_ext": 0.048, "hp": 220.0, "shield_gen": false},
+	],
+	"cr90_aaa.glb": [
+		{"name": "COMMS ARRAY", "prefer_top_peak": true, "x_sign": 0.0, "pos": Vector3(0.0, 0.05, 0.18), "part_ext": 0.048, "hp": 180.0, "shield_gen": true},
+		{"name": "DORSAL TURRET", "pos": Vector3(0.0, 0.04, -0.02), "part_ext": 0.050, "hp": 180.0, "shield_gen": false},
+	],
+	"nebulon_b.glb": [
+		{"name": "FWD SHIELD GEN", "pos": Vector3(0.0, 0.16, 0.25), "part_ext": 0.048, "hp": 200.0, "shield_gen": true},
+		{"name": "AFT TURBOLASER", "pos": Vector3(0.0, 0.12, -0.25), "part_ext": 0.046, "hp": 200.0, "shield_gen": false},
+	],
 }
 
 var display_name: String = "Star Destroyer"
@@ -485,6 +520,20 @@ var _superlaser_drift_vel: Vector3 = Vector3.ZERO
 var _superlaser_cloud: Node3D = null
 var _extent: float = 400.0
 var min_sink_y: float = -99999.0
+var gravity_enabled: bool = false
+var planet_floor_y: float = -150.0
+var planet_is_ocean: bool = false
+var planet_is_abyss: bool = false
+var ground_height_cb: Callable = Callable()
+var _wreck_mode: bool = false
+var _wreck_crashed: bool = false
+var _wreck_t: float = 0.0
+var _fall_vy: float = 0.0
+var _wreck_pitch_vel: float = 0.0
+var _wreck_roll_vel: float = 0.0
+var _wreck_drift_vel: Vector3 = Vector3.ZERO
+var _wreck_debris: Array[Dictionary] = []
+var _hull_charred: bool = false
 var _glb_path: String = ""
 var _hull_root: Node3D = null
 var _model_root: Node3D = null
@@ -833,6 +882,25 @@ func setup(p_name: String, glb: String, p_faction: String, extent: float, p_vfx:
 		ShipCatalog.call("attach_capital_engine_glows", _model_root, _glb_path, _extent, faction)
 	else:
 		_attach_fallback_capital_engine_banks()
+
+	# Configure planetary gravity plunge physics automatically on atmospheric theaters
+	var th_grav: Dictionary = ShipCatalog.get_theater(SquadronState.selected_map_id)
+	var tid_grav: String = str(th_grav.get("id", "")).to_lower()
+	var is_orb_grav: bool = bool(th_grav.get("orbital", false))
+	if not is_orb_grav and (position.y < 1150.0 or tid_grav != "scarif"):
+		gravity_enabled = true
+		planet_is_ocean = tid_grav in ["mon_cala", "kamino", "narkina_5", "scarif"]
+		planet_is_abyss = tid_grav in ["bespin_sunset", "bespin_day", "cato_neimoidia", "sinta_glacier"]
+		if tid_grav == "mon_cala" or tid_grav == "kamino":
+			planet_floor_y = -175.0
+		elif tid_grav == "narkina_5":
+			planet_floor_y = -148.0
+		elif planet_is_abyss:
+			planet_floor_y = -680.0
+		else:
+			planet_floor_y = -145.0
+	else:
+		gravity_enabled = false
 
 	# Build & register subsystems BEFORE self so laser/torpedo hits on shield domes are never swallowed by hull radius
 	_build_subsystems(custom_subsystems)
@@ -1259,6 +1327,93 @@ func _make_hull_blister(ext: float, tint: Color) -> Node3D:
 
 	return root
 
+func _collect_hull_surface_vertices() -> PackedVector3Array:
+	var out := PackedVector3Array()
+	if _model_root == null or _hull_root == null:
+		return out
+	var stack: Array[Node] = [_model_root]
+	while not stack.is_empty():
+		var cur: Node = stack.pop_back()
+		var nlow: String = cur.name.to_lower()
+		if ("engineglow" in nlow) or ("enginebank" in nlow) or ("plume" in nlow):
+			continue
+		if cur is MeshInstance3D:
+			var mi: MeshInstance3D = cur as MeshInstance3D
+			if mi.mesh != null:
+				var xf: Transform3D = _transform_to_ancestor(mi, _hull_root)
+				for s in range(mi.mesh.get_surface_count()):
+					var arrs: Array = mi.mesh.surface_get_arrays(s)
+					if arrs.size() > Mesh.ARRAY_VERTEX and arrs[Mesh.ARRAY_VERTEX] is PackedVector3Array:
+						var verts: PackedVector3Array = arrs[Mesh.ARRAY_VERTEX] as PackedVector3Array
+						var vc: int = verts.size()
+						var step: int = maxi(1, vc / 650)
+						var vi: int = 0
+						while vi < vc:
+							out.append(xf * verts[vi])
+							vi += step
+		for ch in cur.get_children():
+			stack.append(ch)
+	return out
+
+func _snap_hardpoint_to_hull_surface(verts: PackedVector3Array, ab: AABB, norm_p: Vector3, prefer_top_peak: bool, x_sign: float) -> Vector3:
+	if verts.is_empty() or ab.size.length_squared() < 1.0:
+		return norm_p * _extent
+	var ctr: Vector3 = ab.get_center()
+	var sz: Vector3 = ab.size
+	if prefer_top_peak:
+		var max_y: float = ab.position.y + sz.y
+		var y_band: float = max_y - maxf(sz.y * 0.16, 4.0)
+		var best_sum := Vector3.ZERO
+		var best_cnt: int = 0
+		var best_top_y: float = -1e18
+		var best_top_pt := ctr + Vector3(0.0, sz.y * 0.45, 0.0)
+		for v in verts:
+			if v.y < y_band:
+				continue
+			if x_sign < -0.5 and v.x > ctr.x - sz.x * 0.012:
+				continue
+			if x_sign > 0.5 and v.x < ctr.x + sz.x * 0.012:
+				continue
+			if absf(x_sign) <= 0.5 and absf(v.x - ctr.x) > sz.x * 0.10:
+				continue
+			if v.y > best_top_y:
+				best_top_y = v.y
+				best_top_pt = v
+		if best_top_y > -1e17:
+			var rad2: float = pow(maxf(sz.x * 0.06, 6.0), 2.0)
+			for v in verts:
+				if v.y >= best_top_y - maxf(sz.y * 0.06, 3.0) and v.distance_squared_to(best_top_pt) <= rad2:
+					best_sum += v
+					best_cnt += 1
+			if best_cnt > 0:
+				return best_sum / float(best_cnt)
+			return best_top_pt
+
+	# General dorsal hull snap: find highest real hull vertex near target (x, z) column
+	var target: Vector3 = norm_p * _extent
+	target.x = clampf(target.x, ab.position.x + sz.x * 0.08, ab.position.x + sz.x * 0.92)
+	target.z = clampf(target.z, ab.position.z + sz.z * 0.08, ab.position.z + sz.z * 0.92)
+	var col_r2: float = pow(maxf(_extent * 0.095, 14.0), 2.0)
+	var top_y: float = -1e18
+	var top_pt := target
+	for v in verts:
+		var dx: float = v.x - target.x
+		var dz: float = v.z - target.z
+		if dx * dx + dz * dz <= col_r2 and v.y > top_y:
+			top_y = v.y
+			top_pt = v
+	if top_y > -1e17:
+		return top_pt
+	# Fallback: nearest actual vertex on the hull mesh (guaranteed flush on model!)
+	var best_d2: float = 1e24
+	var nearest_pt := ctr
+	for v in verts:
+		var d2: float = v.distance_squared_to(target)
+		if d2 < best_d2:
+			best_d2 = d2
+			nearest_pt = v
+	return nearest_pt
+
 func _build_subsystems(custom_list: Array) -> void:
 	var defs: Array = custom_list
 	if defs.is_empty():
@@ -1267,9 +1422,13 @@ func _build_subsystems(custom_list: Array) -> void:
 			defs = CAPITAL_HARDPOINTS[key]
 		else:
 			defs = [
-				{"name": "SHIELD GEN", "part_kind": "blister_gen", "tint": Color(0.58, 0.62, 0.68), "pos": Vector3(0.0, 0.08, -0.22), "part_ext": 0.048, "y_embed": 0.18, "hp": 220.0, "shield_gen": true},
-				{"name": "DORSAL TURRET", "part_glb": "res://assets/og/turret_4.glb", "tint": Color(0.58, 0.62, 0.68), "pos": Vector3(0.0, 0.05, 0.12), "part_ext": 0.048, "y_embed": 0.16, "hp": 220.0, "shield_gen": false},
+				{"name": "SHIELD GEN", "prefer_top_peak": true, "x_sign": 0.0, "pos": Vector3(0.0, 0.08, -0.22), "part_ext": 0.048, "hp": 220.0, "shield_gen": true},
+				{"name": "DORSAL BATTERY", "pos": Vector3(0.0, 0.05, 0.12), "part_ext": 0.048, "hp": 220.0, "shield_gen": false},
 			]
+
+	var hull_ab: AABB = _calc_aabb_in_ancestor(_model_root, _hull_root) if _model_root != null else AABB()
+	var hull_verts: PackedVector3Array = PackedVector3Array()
+	var verts_loaded: bool = false
 
 	for d in defs:
 		var node := _CapitalSubsystem.new()
@@ -1282,7 +1441,6 @@ func _build_subsystems(custom_list: Array) -> void:
 		node.is_shield_gen = bool(d.get("shield_gen", false))
 		node.is_critical_weakpoint = bool(d.get("critical_weakpoint", false))
 		var bound_real := false
-		var part_tint: Color = d.get("tint", Color(0.62, 0.65, 0.70))
 
 		# Mode A: Bind directly to a real split sub-mesh inside the capital ship GLB.
 		if d.has("mesh_node") and _model_root != null:
@@ -1297,41 +1455,33 @@ func _build_subsystems(custom_list: Array) -> void:
 					node.target_meshes.append(found)
 					bound_real = true
 
-		# Mode B: Procedural hull-matched geodesic dome or sleek Rebel/CIS dorsal blister.
-		if not bound_real and d.has("part_kind"):
-			var pk: String = str(d["part_kind"])
+		# Mode B (Game-Wide Integrated Hardpoint): Bind flush to the ship's real hull geometry!
+		# ZERO floating procedural domes, blisters, or external turrets overlaid on top of models.
+		if not bound_real:
+			if not verts_loaded:
+				hull_verts = _collect_hull_surface_vertices()
+				verts_loaded = true
 			var p_ext_frac: float = float(d.get("part_ext", 0.048))
 			var p_ext: float = _extent * p_ext_frac
-			var y_embed: float = float(d.get("y_embed", 0.25))
 			var norm_p: Vector3 = d.get("pos", Vector3.ZERO)
-			var part_node: Node3D = _make_geodesic_shield_dome(p_ext, part_tint) if pk == "geodesic_dome" else _make_hull_blister(p_ext, part_tint)
-			node.position = Vector3(norm_p.x, norm_p.y + y_embed * p_ext_frac, norm_p.z) * _extent
-			node.hit_radius = clampf(p_ext * 0.90, 16.0, _extent * 0.11)
+			var prefer_peak: bool = bool(d.get("prefer_top_peak", false))
+			var x_sgn: float = float(d.get("x_sign", 0.0))
+			if not prefer_peak and str(d.get("part_kind", "")) == "geodesic_dome":
+				prefer_peak = true
+				if norm_p.x < -0.005:
+					x_sgn = -1.0
+				elif norm_p.x > 0.005:
+					x_sgn = 1.0
+			node.position = _snap_hardpoint_to_hull_surface(hull_verts, hull_ab, norm_p, prefer_peak, x_sgn)
+			node.hit_radius = clampf(p_ext * 0.92, 16.0, _extent * 0.11)
 			node.wreck_scale = clampf(p_ext * 0.58, 5.0, _extent * 0.06)
-			node.add_child(part_node)
-			node.target_meshes.append(part_node)
+			# Flush integrated hardpoint anchor (zero external floating mesh overlaid on model;
+			# keeps target_meshes contract valid for destruction/respawn & hull breach VFX).
+			var anchor := Node3D.new()
+			anchor.name = "IntegratedHullHardpoint"
+			node.add_child(anchor)
+			node.target_meshes.append(anchor)
 			bound_real = true
-
-		# Mode C: Mount a real 3D Star Wars turret hardware GLB flush into the hull surface.
-		if not bound_real and d.has("part_glb"):
-			var p_glb: String = str(d["part_glb"])
-			var p_ext_frac2: float = float(d.get("part_ext", 0.05))
-			var p_ext2: float = _extent * p_ext_frac2
-			var y_embed2: float = float(d.get("y_embed", 0.18))
-			var p_rot: float = float(d.get("rot_y", 0.0))
-			var norm_p2: Vector3 = d.get("pos", Vector3.ZERO)
-			var part_model := ShipCatalog.instantiate_glb(p_glb, p_ext2, p_rot, false)
-			_tint_part_recursive(part_model, part_tint)
-			node.position = Vector3(norm_p2.x, norm_p2.y + y_embed2 * p_ext_frac2, norm_p2.z) * _extent
-			node.hit_radius = clampf(p_ext2 * 0.85, 16.0, _extent * 0.11)
-			node.wreck_scale = clampf(p_ext2 * 0.55, 5.0, _extent * 0.06)
-			node.add_child(part_model)
-			node.target_meshes.append(part_model)
-			bound_real = true
-
-		if not bound_real:
-			node.queue_free()
-			continue
 
 		_hull_root.add_child(node)
 		_subsystems.append(node)
@@ -1499,15 +1649,147 @@ func _estimate_subsystem_local_normal(sub: Node3D) -> Vector3:
 	var fwd_f: float = clampf(rel.z / maxf(1.0, sz.z), -0.5, 0.5)
 	return Vector3(lat_f * 0.22, 1.0, fwd_f * 0.12).normalized()
 
+func _char_capital_hull_materials() -> void:
+	if _hull_charred or _model_root == null or not is_instance_valid(_model_root):
+		return
+	_hull_charred = true
+	var stk: Array[Node] = [_model_root]
+	while not stk.is_empty():
+		var cur: Node = stk.pop_back()
+		var nlow: String = cur.name.to_lower()
+		if ("engineglow" in nlow) or ("enginebank" in nlow) or ("capitalenginebanks" in nlow) or ("plume" in nlow) or ("thruster" in nlow and cur is MeshInstance3D):
+			if cur is Node3D:
+				(cur as Node3D).visible = false
+			continue
+		if cur is MeshInstance3D:
+			var mi: MeshInstance3D = cur as MeshInstance3D
+			if mi.mesh != null:
+				for s in range(mi.mesh.get_surface_count()):
+					var mat: Material = mi.get_active_material(s)
+					if mat is StandardMaterial3D:
+						var sm: StandardMaterial3D = mat as StandardMaterial3D
+						if sm.blend_mode == BaseMaterial3D.BLEND_MODE_ADD:
+							continue
+						var dup: StandardMaterial3D = sm.duplicate() as StandardMaterial3D
+						dup.albedo_color = Color(
+							dup.albedo_color.r * 0.34,
+							dup.albedo_color.g * 0.31,
+							dup.albedo_color.b * 0.30,
+							dup.albedo_color.a
+						)
+						dup.roughness = maxf(dup.roughness, 0.88)
+						dup.metallic = minf(dup.metallic, 0.38)
+						if dup.emission_enabled:
+							dup.emission_energy_multiplier = minf(dup.emission_energy_multiplier * 0.28, 0.35)
+						mi.set_surface_override_material(s, dup)
+		for ch in cur.get_children():
+			stk.append(ch)
+
+func _spawn_real_debris_chunks(origin_w: Vector3, count: int, burst_speed: float, use_gravity: bool) -> void:
+	var parent_w: Node3D = get_parent() as Node3D
+	if parent_w == null or not is_instance_valid(parent_w):
+		return
+	var glb_pool: Array[String] = [
+		"res://assets/og/debris05.glb",
+		"res://assets/og/debris06.glb",
+		"res://assets/og/debris07.glb",
+		"res://assets/og/debris08.glb",
+		"res://assets/og/tdebris01.glb",
+		"res://assets/og/tdebris02.glb",
+		"res://assets/og/tdebris03.glb",
+	]
+	var avail: Array[String] = []
+	for gp in glb_pool:
+		if ResourceLoader.exists(gp):
+			avail.append(gp)
+	if avail.is_empty():
+		return
+	var n_cnt: int = mini(count, 4) if SquadronState.is_mobile_mode() else count
+	for ci in range(n_cnt):
+		var gp: String = avail[ci % avail.size()]
+		var c_ext: float = clampf(_extent * randf_range(0.065, 0.145), 14.0, 95.0)
+		var piece: Node3D = ShipCatalog.instantiate_glb(gp, c_ext, randf() * 360.0, false)
+		CinemaFX._disable_shadow_recursive(piece)
+		var stk_p: Array[Node] = [piece]
+		while not stk_p.is_empty():
+			var cp: Node = stk_p.pop_back()
+			if cp is MeshInstance3D:
+				var mip: MeshInstance3D = cp as MeshInstance3D
+				if mip.mesh != null:
+					for s in range(mip.mesh.get_surface_count()):
+						var mp: Material = mip.get_active_material(s)
+						if mp is StandardMaterial3D:
+							var dp: StandardMaterial3D = (mp as StandardMaterial3D).duplicate() as StandardMaterial3D
+							dp.albedo_color = Color(dp.albedo_color.r * 0.34, dp.albedo_color.g * 0.31, dp.albedo_color.b * 0.30, dp.albedo_color.a)
+							dp.roughness = maxf(dp.roughness, 0.90)
+							mip.set_surface_override_material(s, dp)
+			for chp in cp.get_children():
+				stk_p.append(chp)
+		var off := Vector3(
+			randf_range(-_extent * 0.24, _extent * 0.24),
+			randf_range(-_extent * 0.06, _extent * 0.12),
+			randf_range(-_extent * 0.26, _extent * 0.26)
+		)
+		piece.position = origin_w + off
+		piece.rotation = Vector3(randf() * TAU, randf() * TAU, randf() * TAU)
+		parent_w.add_child(piece)
+		var dir: Vector3 = Vector3(randf_range(-1.0, 1.0), randf_range(0.18, 0.92) if use_gravity else randf_range(-0.6, 0.8), randf_range(-1.0, 1.0)).normalized()
+		_wreck_debris.append({
+			"node": piece,
+			"vel": dir * (burst_speed * randf_range(0.65, 1.35)),
+			"spin": Vector3(randf_range(-1.1, 1.1), randf_range(-1.2, 1.2), randf_range(-1.1, 1.1)),
+			"gravity": use_gravity,
+			"settled": false,
+		})
+
+func _trigger_planetary_crash_impact(impact_y: float) -> void:
+	if _wreck_crashed:
+		return
+	_wreck_crashed = true
+	var w_pos := Vector3(global_position.x, impact_y + _extent * 0.03, global_position.z)
+	var parent_w: Node3D = get_parent() as Node3D
+	FlightAudio.play_sfx_3d(w_pos, "exp_capital", 3.0, 6200.0)
+	if planet_is_ocean:
+		# Colossal oceanic warship crash: boiling fireballs + towering turquoise-white tsunami geysers!
+		if _vfx != null:
+			var blast_s: float = clampf(_extent * 0.026, 7.5, 17.5)
+			_vfx.spawn_explosion(w_pos, blast_s, Color(1.0, 0.62, 0.18), true)
+			_vfx.spawn_explosion(w_pos + Vector3(_extent * 0.14, 18.0, _extent * 0.10), blast_s * 0.88, Color(0.74, 0.96, 1.0), false)
+			_vfx.spawn_explosion(w_pos + Vector3(-_extent * 0.15, 22.0, -_extent * 0.10), blast_s * 0.85, Color(0.78, 0.96, 1.0), false)
+			_vfx.spawn_explosion(w_pos + Vector3(0.0, 32.0, _extent * 0.05), blast_s * 0.72, Color(1.0, 0.48, 0.12), false)
+		_fire_vfx_shockwave(w_pos + Vector3(0.0, 8.0, 0.0), Vector3.UP, clampf(_extent * 1.15, 140.0, 680.0), Color(0.76, 0.95, 1.0))
+		_spawn_real_debris_chunks(w_pos + Vector3(0.0, 14.0, 0.0), 6, clampf(_extent * 0.18, 32.0, 95.0), true)
+	elif planet_is_abyss:
+		if _vfx != null:
+			_vfx.spawn_explosion(w_pos, clampf(_extent * 0.024, 7.0, 16.0), Color(1.0, 0.56, 0.16), true)
+		_fire_vfx_shockwave(w_pos, Vector3.UP, clampf(_extent * 0.90, 120.0, 520.0), Color(1.0, 0.58, 0.16))
+		_spawn_real_debris_chunks(w_pos, 6, clampf(_extent * 0.16, 28.0, 85.0), true)
+	else:
+		# Earth-shattering ground crash: staggered hull fireballs + shockwave + glowing crater + tumbling real debris!
+		if _vfx != null:
+			var blast_g: float = clampf(_extent * 0.028, 8.0, 18.5)
+			_vfx.spawn_explosion(w_pos, blast_g, Color(1.0, 0.64, 0.20), true)
+			for bi in range(5):
+				var frac_z: float = (float(bi) / 4.0 - 0.5) * _extent * 0.52
+				var bp: Vector3 = w_pos + global_transform.basis * Vector3(randf_range(-_extent * 0.10, _extent * 0.10), randf_range(8.0, 32.0), frac_z)
+				_vfx.spawn_explosion(bp, blast_g * randf_range(0.62, 0.95), Color(1.0, randf_range(0.42, 0.64), 0.12), bi == 2)
+		_fire_vfx_shockwave(w_pos + Vector3(0.0, 10.0, 0.0), Vector3.UP, clampf(_extent * 1.10, 130.0, 640.0), Color(1.0, 0.58, 0.16))
+		if parent_w != null and is_instance_valid(parent_w):
+			_BattlefieldPersistenceFX.spawn_ground_crater_static(parent_w, Vector3(w_pos.x, impact_y + 1.0, w_pos.z), Vector3.UP, clampf(_extent * 0.28, 38.0, 185.0), _vfx)
+		_spawn_real_debris_chunks(w_pos + Vector3(0.0, 18.0, 0.0), 8, clampf(_extent * 0.22, 36.0, 115.0), true)
+	# Ensure burning breach sites remain active on the crashed real hull
+	if _breach_sites.size() < 4 and not _breach_anchors.is_empty():
+		for bi2 in range(mini(4, _breach_anchors.size())):
+			if bi2 >= _breach_sites.size():
+				_spawn_hull_breach_site(_breach_anchors[bi2], bi2)
+
 func _spawn_persistent_capital_wreck(shock_col: Color = Color(1.0, 0.58, 0.16)) -> void:
 	if _wreck_spawned:
 		return
 	_wreck_spawned = true
-	var world_parent: Node3D = get_parent() as Node3D
 	var w_pos: Vector3 = get_hull_world_center()
-	var w_basis: Basis = _hull_root.global_transform.basis if (_hull_root != null and is_instance_valid(_hull_root) and _hull_root.is_inside_tree()) else global_transform.basis
-	if world_parent != null and is_instance_valid(world_parent):
-		_BattlefieldPersistenceFX.spawn_capital_wreck_static(world_parent, w_pos, w_basis, _extent, faction, _vfx)
+	_char_capital_hull_materials()
+	_spawn_real_debris_chunks(w_pos, 6, clampf(_extent * 0.10, 16.0, 56.0), gravity_enabled)
 	_fire_vfx_shockwave(w_pos, Vector3.UP, clampf(_extent * 0.85, 90.0, 480.0), shock_col)
 
 func _on_sub_destroyed(sub: Node3D, by_player: bool) -> void:
@@ -1681,8 +1963,17 @@ func _start_death(by_player: bool) -> void:
 		_spawn_rot = rotation
 		_spawn_saved = true
 	_dying = true
+	_wreck_mode = true
+	_wreck_crashed = false
 	_death_t = 0.0
+	_wreck_t = 0.0
 	_death_boom_cd = 0.1
+	_fall_vy = -12.0 if gravity_enabled else -2.5
+	var roll_dir: float = 1.0 if (randi() % 2 == 0) else -1.0
+	_wreck_roll_vel = roll_dir * (randf_range(0.10, 0.16) if gravity_enabled else randf_range(0.035, 0.065))
+	_wreck_pitch_vel = -randf_range(0.08, 0.14) if gravity_enabled else randf_range(-0.025, 0.025)
+	var fwd_w: Vector3 = -global_transform.basis.z
+	_wreck_drift_vel = Vector3(fwd_w.x, 0.0, fwd_w.z).normalized() * (clampf(_extent * 0.06, 14.0, 42.0) if gravity_enabled else clampf(_extent * 0.015, 2.5, 9.0))
 	hp = 0.0
 	shields = 0.0
 	shields_up = false
@@ -1690,23 +1981,61 @@ func _start_death(by_player: bool) -> void:
 	_sync_hull_shield_overlay()
 	_sync_hull_damage_shader()
 	_update_progressive_damage_sites()
+	_char_capital_hull_materials()
 	capital_destroyed.emit(display_name, faction, by_player)
 	if _vfx != null:
 		_vfx.spawn_explosion(global_position, 9.0, Color(1.0, 0.56, 0.14), true)
+	FlightAudio.play_sfx_3d(global_position, "exp_capital", 1.2, 4800.0)
 	_fire_vfx_shockwave(get_hull_world_center(), Vector3.UP, clampf(_extent * 0.62, 70.0, 340.0), Color(1.0, 0.62, 0.18))
+	_spawn_real_debris_chunks(get_hull_world_center(), 4, clampf(_extent * 0.11, 18.0, 58.0), gravity_enabled)
+
+func _update_wreck_debris(delta: float) -> void:
+	if _wreck_debris.is_empty():
+		return
+	for d in _wreck_debris:
+		var dn: Node3D = d.get("node", null) as Node3D
+		if dn == null or not is_instance_valid(dn):
+			continue
+		if bool(d.get("settled", false)):
+			continue
+		var vel: Vector3 = d["vel"] as Vector3
+		var use_g: bool = bool(d.get("gravity", false))
+		if use_g:
+			vel.y = maxf(-140.0, vel.y - 34.0 * delta)
+		else:
+			vel *= maxf(0.0, 1.0 - 0.06 * delta)
+		dn.position += vel * delta
+		var sp: Vector3 = d["spin"] as Vector3
+		dn.rotate_x(sp.x * delta)
+		dn.rotate_y(sp.y * delta)
+		dn.rotate_z(sp.z * delta)
+		if use_g and not planet_is_abyss:
+			var gy: float = float(ground_height_cb.call(dn.position.x, dn.position.z)) if ground_height_cb.is_valid() else planet_floor_y
+			if dn.position.y <= gy + 2.0:
+				dn.position.y = gy + 1.2
+				if planet_is_ocean:
+					dn.visible = false
+				d["settled"] = true
+				if _vfx != null and not planet_is_ocean:
+					_vfx.spawn_explosion(dn.global_position, randf_range(2.4, 4.4), Color(1.0, 0.50, 0.14), false)
+		d["vel"] = vel
 
 func _process(delta: float) -> void:
 	if not _spawn_saved:
 		_spawn_pos = position
 		_spawn_rot = rotation
 		_spawn_saved = true
-	if not alive:
+	if _wreck_mode:
+		_update_breach_sites(delta)
+		_update_wreck_debris(delta)
+	if not alive and not _wreck_mode:
 		return
-	_update_breach_sites(delta)
+	if not _wreck_mode:
+		_update_breach_sites(delta)
 	if _shield_hit_flash > 0.0:
 		_shield_hit_flash = maxf(0.0, _shield_hit_flash - delta / 0.45)
 		_sync_hull_shield_overlay()
-	if _dying:
+	if _dying or _wreck_mode:
 		if _superlaser_dying:
 			_superlaser_t += delta
 			_superlaser_cascade_cd -= delta
@@ -1738,6 +2067,7 @@ func _process(delta: float) -> void:
 			if _superlaser_t >= _superlaser_dur:
 				alive = false
 				visible = false
+				_wreck_mode = false
 				_superlaser_dying = false
 				CollisionBaker.set_colliders_enabled(self, false)
 				superlaser_annihilated.emit(self)
@@ -1747,19 +2077,58 @@ func _process(delta: float) -> void:
 		if scripted_cinema:
 			return
 		_death_t += delta
+		_wreck_t += delta
 		_death_boom_cd -= delta
-		rotation.z += delta * 0.08
-		if position.y > min_sink_y:
-			position.y = maxf(min_sink_y, position.y - delta * 18.0)
-		if _death_boom_cd <= 0.0 and _vfx != null:
-			_death_boom_cd = randf_range(0.35, 0.72)
-			var off := Vector3(randf_range(-_extent * 0.28, _extent * 0.28), randf_range(-_extent * 0.08, _extent * 0.12), randf_range(-_extent * 0.30, _extent * 0.30))
-			_vfx.spawn_explosion(global_position + off, randf_range(4.2, 7.6), Color(1.0, 0.50, 0.12), true)
-		if _death_t >= 4.6:
-			_spawn_persistent_capital_wreck(Color(1.0, 0.58, 0.16))
-			alive = false
-			visible = false
-			CollisionBaker.set_colliders_enabled(self, false)
+		if gravity_enabled:
+			# Planetary gravity plunge: nose-down dive, roll onto flank, smash spectacularly into terrain/ocean!
+			if alive and _death_t >= 1.5:
+				alive = false
+				CollisionBaker.set_colliders_enabled(self, false)
+			var surf_y: float = float(ground_height_cb.call(position.x, position.z)) if ground_height_cb.is_valid() else planet_floor_y
+			if not _wreck_crashed:
+				_fall_vy = maxf(-155.0, _fall_vy - 26.0 * delta)
+				rotation.x = clampf(rotation.x + _wreck_pitch_vel * delta, -0.58, 0.58)
+				rotation.z = clampf(rotation.z + _wreck_roll_vel * delta, -0.85, 0.85)
+				position += (_wreck_drift_vel + Vector3(0.0, _fall_vy, 0.0)) * delta
+				if _death_boom_cd <= 0.0 and _vfx != null:
+					_death_boom_cd = randf_range(0.32, 0.65)
+					var off_g := Vector3(randf_range(-_extent * 0.28, _extent * 0.28), randf_range(-_extent * 0.06, _extent * 0.12), randf_range(-_extent * 0.30, _extent * 0.30))
+					_vfx.spawn_explosion(global_position + off_g, randf_range(4.4, 7.8), Color(1.0, 0.50, 0.12), true)
+				if position.y - _extent * 0.12 <= surf_y:
+					_trigger_planetary_crash_impact(surf_y)
+			else:
+				# Post-impact settling: ocean sinks half-submerged; ground stays embedded tilted & smoking!
+				if planet_is_ocean:
+					var sink_target: float = surf_y - _extent * 0.22
+					if position.y > sink_target:
+						position.y = maxf(sink_target, position.y - delta * 8.5)
+						rotation.z += _wreck_roll_vel * 0.25 * delta
+				elif planet_is_abyss:
+					position.y -= delta * 36.0
+					if position.y < surf_y - 450.0:
+						visible = false
+				else:
+					var embed_y: float = surf_y - _extent * 0.05
+					if position.y > embed_y:
+						position.y = maxf(embed_y, position.y - delta * 18.0)
+				if _wreck_t < 18.0 and _death_boom_cd <= 0.0 and _vfx != null:
+					_death_boom_cd = randf_range(1.4, 2.8)
+					var off_s := Vector3(randf_range(-_extent * 0.22, _extent * 0.22), randf_range(2.0, _extent * 0.08), randf_range(-_extent * 0.24, _extent * 0.24))
+					_vfx.spawn_explosion(global_position + off_s, randf_range(3.2, 5.8), Color(1.0, 0.44, 0.10), false)
+		else:
+			# Zero-G Space: keep the REAL charred ship hull drifting & listing majestically (ZERO blocky slabs!)
+			var damp: float = exp(-_death_t * 0.18)
+			rotation.z += _wreck_roll_vel * damp * delta
+			rotation.x += _wreck_pitch_vel * damp * delta
+			position += _wreck_drift_vel * damp * delta
+			if _death_t < 5.2 and _death_boom_cd <= 0.0 and _vfx != null:
+				_death_boom_cd = randf_range(0.35, 0.72)
+				var off := Vector3(randf_range(-_extent * 0.28, _extent * 0.28), randf_range(-_extent * 0.08, _extent * 0.12), randf_range(-_extent * 0.30, _extent * 0.30))
+				_vfx.spawn_explosion(global_position + off, randf_range(4.2, 7.6), Color(1.0, 0.50, 0.12), true)
+			if alive and _death_t >= 4.2:
+				_spawn_persistent_capital_wreck(Color(1.0, 0.58, 0.16))
+				alive = false
+				CollisionBaker.set_colliders_enabled(self, false)
 		return
 
 	if _vfx == null:
@@ -1815,9 +2184,32 @@ func respawn_reinforcement() -> void:
 		position = _spawn_pos
 		rotation = _spawn_rot
 	_dying = false
+	_wreck_mode = false
+	_wreck_crashed = false
 	_wreck_spawned = false
 	_death_t = 0.0
+	_wreck_t = 0.0
+	_fall_vy = 0.0
 	_death_boom_cd = 0.0
+	for wd in _wreck_debris:
+		var wn: Node3D = wd.get("node", null) as Node3D
+		if wn != null and is_instance_valid(wn):
+			wn.queue_free()
+	_wreck_debris.clear()
+	if _hull_charred and _model_root != null and is_instance_valid(_model_root):
+		_hull_charred = false
+		var stk_r: Array[Node] = [_model_root]
+		while not stk_r.is_empty():
+			var cr: Node = stk_r.pop_back()
+			if cr is Node3D:
+				(cr as Node3D).visible = true
+			if cr is MeshInstance3D:
+				var mir: MeshInstance3D = cr as MeshInstance3D
+				if mir.mesh != null:
+					for s_i in range(mir.mesh.get_surface_count()):
+						mir.set_surface_override_material(s_i, null)
+			for chr in cr.get_children():
+				stk_r.append(chr)
 	_emp_t = 0.0
 	_shield_hit_flash = 0.0
 	_shield_regen_cd = 0.0

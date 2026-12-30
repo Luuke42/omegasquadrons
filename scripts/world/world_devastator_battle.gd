@@ -532,12 +532,12 @@ func _set_surface_world_pos(node: Node3D, world_pos: Vector3) -> void:
 		node.position = world_pos
 
 func _spawn_world_devastators() -> void:
-	# Three towering Imperial World Devastators advancing across Mon Calamari's open sunlit ocean!
-	# Forward maw faces local -Z in world_devastator.glb -> yaw=180 deg faces South (+Z) toward the player!
+	# Three towering Imperial World Devastators advancing across Mon Calamari's colossal open sunlit ocean!
+	# Spread wide across the expanded multi-kilometer ocean arena with clean clearance from scattered white palaces.
 	var specs: Array = [
-		{"name": "SILENCER-7", "pos_xz": Vector2(0.0, -520.0), "extent": 350.0, "yaw_deg": 180.0, "speed": 2.8},
-		{"name": "SILENCER-4", "pos_xz": Vector2(-650.0, -840.0), "extent": 320.0, "yaw_deg": 168.0, "speed": 2.4},
-		{"name": "SILENCER-9", "pos_xz": Vector2(670.0, -870.0), "extent": 320.0, "yaw_deg": -166.0, "speed": 2.4},
+		{"name": "SILENCER-7", "pos_xz": Vector2(0.0, -980.0), "extent": 390.0, "yaw_deg": 180.0, "speed": 3.2},
+		{"name": "SILENCER-4", "pos_xz": Vector2(-1280.0, -1620.0), "extent": 355.0, "yaw_deg": 166.0, "speed": 2.8},
+		{"name": "SILENCER-9", "pos_xz": Vector2(1340.0, -1680.0), "extent": 355.0, "yaw_deg": -164.0, "speed": 2.8},
 	]
 	for i in range(specs.size()):
 		var sp: Dictionary = specs[i]

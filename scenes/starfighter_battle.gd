@@ -772,6 +772,8 @@ func _ready() -> void:
 	_hud.open_galaxy_map.connect(_return_to_main_menu)
 	_hud.ability_clicked.connect(func(slot: int): _player.trigger_ability(slot))
 	_hud.pause_toggled.connect(_on_pause_toggled)
+	if _hud.has_signal("pause_respawn_requested"):
+		_hud.pause_respawn_requested.connect(_on_pause_respawn_requested)
 	_hud.next_map_requested.connect(_rotate_to_next_map)
 	if _hud.has_signal("next_chronological_map_requested"):
 		_hud.next_chronological_map_requested.connect(_launch_next_chronological_map)
@@ -4873,13 +4875,26 @@ func _polish_tibanna_mine_materials(node: Node) -> void:
 						var mlow: String = sm.resource_name.to_lower()
 						if "windows" in mlow:
 							sm.emission_enabled = true
-							sm.emission_energy_multiplier = maxf(sm.emission_energy_multiplier, 3.8)
+							sm.emission_energy_multiplier = maxf(sm.emission_energy_multiplier, 3.2)
 						elif "beacon" in mlow:
 							sm.emission_enabled = true
-							sm.emission_energy_multiplier = maxf(sm.emission_energy_multiplier, 5.2)
+							sm.emission_energy_multiplier = maxf(sm.emission_energy_multiplier, 4.6)
 						elif "intake" in mlow:
 							sm.emission_enabled = true
-							sm.emission_energy_multiplier = maxf(sm.emission_energy_multiplier, 2.8)
+							sm.emission_energy_multiplier = maxf(sm.emission_energy_multiplier, 2.4)
+						else:
+							# Battlefront Bespin film-ref dark weathered gunmetal steel (not candy-orange plastic)
+							var al: Color = sm.albedo_color
+							var luma: float = al.r * 0.299 + al.g * 0.587 + al.b * 0.114
+							sm.albedo_color = Color(
+								clampf(lerpf(luma, al.r, 0.22) * 0.34, 0.10, 0.36),
+								clampf(lerpf(luma, al.g, 0.22) * 0.32, 0.10, 0.35),
+								clampf(lerpf(luma, al.b, 0.22) * 0.33, 0.11, 0.38),
+								al.a
+							)
+							sm.metallic = clampf(maxf(sm.metallic, 0.56), 0.50, 0.78)
+							sm.roughness = clampf(maxf(sm.roughness, 0.54), 0.48, 0.80)
+							sm.metallic_specular = 0.42
 						mi.set_surface_override_material(s, sm)
 		for ch in cur.get_children():
 			stack.append(ch)
@@ -4987,7 +5002,7 @@ func _build_mon_cala_world() -> void:
 	# High-orbit New Republic vs Imperial Remnant capital battle in maritime skybox
 	_surface_root.add_child(CinemaFX.build_skybox_battle("mon_cala", "gcw", mc_sun, mc_haze))
 
-	# Proposal B + D: Sunlit 3-altitude maritime cumulus sky + 2 organic fly-through sea-cloud arches framing Silencer-7
+	# Proposal B + D: Vast sunlit 3-altitude maritime cumulus sky spanning huge Mon Cala ocean arena
 	var mc_clouds := CinemaFX.build_sky_cumulus_layer({
 		"top": Color(1.0, 0.99, 0.96),
 		"mid": Color(0.82, 0.91, 0.98),
@@ -4995,29 +5010,42 @@ func _build_mon_cala_world() -> void:
 		"sun_tint": Color(1.0, 0.94, 0.82),
 		"haze": mc_haze,
 		"sun_dir": mc_sun,
-		"box_center": Vector3(0.0, 440.0, -540.0),
-		"box_size": Vector3(9600.0, 760.0, 9600.0),
-		"opacity": 0.86,
-		"coverage": 0.60,
-		"density_mult": 0.015,
-		"storm_darkening": 0.08,
+		"box_center": Vector3(0.0, 560.0, -900.0),
+		"box_size": Vector3(22000.0, 860.0, 22000.0),
+		"opacity": 0.84,
+		"coverage": 0.58,
+		"density_mult": 0.014,
+		"storm_darkening": 0.06,
 		"layered_sky_strength": 1.0,
-		"godray_strength": 0.48,
-		"tunnel_arch_strength": 0.64,
-		"arch_a_pos": Vector3(-410.0, 220.0, -180.0),
-		"arch_b_pos": Vector3(425.0, 255.0, -560.0),
-		"hero_clear_pos": Vector3(0.0, 50.0, -520.0),
-		"hero_clear_radius": 440.0,
-		"hero_clear_strength": 0.78,
+		"godray_strength": 0.52,
+		"tunnel_arch_strength": 0.60,
+		"arch_a_pos": Vector3(-860.0, 250.0, -340.0),
+		"arch_b_pos": Vector3(880.0, 285.0, -860.0),
+		"hero_clear_pos": Vector3(0.0, 60.0, -980.0),
+		"hero_clear_radius": 720.0,
+		"hero_clear_strength": 0.76,
 	}, 94)
 	_surface_root.add_child(mc_clouds)
 
-	# Hero Floating Mon Calamari Pearl-Coral Bio-Cities (v0.23.3 AAA Blender landmarks, waterline Y=-175.0, ZERO Tipoca City!)
+	# 16 Widely Scattered Pearlescent White Mon Calamari Coral-Palace Bio-Cities across the vast multi-km ocean!
 	if ResourceLoader.exists("res://assets/env/mon_cala_coral_city.glb"):
 		var coral_specs: Array = [
-			["MonCalaCoralCity_WestHarbor", Vector3(-470.0, -175.0, -290.0), 1.05, 24.0],
-			["MonCalaCoralCity_EastReef", Vector3(520.0, -175.0, -340.0), 0.95, -38.0],
-			["MonCalaCoralCity_CapitalNorth", Vector3(-80.0, -175.0, -1380.0), 1.45, 12.0],
+			["MonCalaPalace_WestHarbor", Vector3(-1180.0, -175.0, -360.0), 1.15, 24.0, true],
+			["MonCalaPalace_EastReef", Vector3(1240.0, -175.0, -480.0), 1.05, -38.0, true],
+			["MonCalaPalace_SouthAtoll", Vector3(-620.0, -175.0, 1480.0), 1.25, 62.0, false],
+			["MonCalaPalace_SouthEastSpire", Vector3(1560.0, -175.0, 1180.0), 0.95, -18.0, false],
+			["MonCalaPalace_FarWestLagoon", Vector3(-2680.0, -175.0, -1120.0), 1.48, 84.0, false],
+			["MonCalaPalace_FarEastLagoon", Vector3(2820.0, -175.0, -1340.0), 1.38, -72.0, false],
+			["MonCalaPalace_NorthRoyalCitadel", Vector3(-180.0, -175.0, -2950.0), 1.85, 14.0, false],
+			["MonCalaPalace_NorthWestArch", Vector3(-2340.0, -175.0, -2780.0), 1.32, 118.0, false],
+			["MonCalaPalace_NorthEastArch", Vector3(2460.0, -175.0, -2640.0), 1.28, -112.0, false],
+			["MonCalaPalace_DeepSouthTrench", Vector3(480.0, -175.0, 2920.0), 1.42, 152.0, false],
+			["MonCalaPalace_SouthWestIsle", Vector3(-2420.0, -175.0, 2080.0), 1.18, -144.0, false],
+			["MonCalaPalace_OuterWestHorizon", Vector3(-4350.0, -175.0, -480.0), 1.62, 42.0, false],
+			["MonCalaPalace_OuterEastHorizon", Vector3(4520.0, -175.0, 420.0), 1.54, -56.0, false],
+			["MonCalaPalace_OuterNorthSpire", Vector3(1680.0, -175.0, -4650.0), 1.72, 168.0, false],
+			["MonCalaPalace_OuterNorthWest", Vector3(-3480.0, -175.0, -4280.0), 1.46, -128.0, false],
+			["MonCalaPalace_OuterSouthEast", Vector3(3680.0, -175.0, 3420.0), 1.35, 96.0, false],
 		]
 		var mc_city_scn := ResourceLoader.load("res://assets/env/mon_cala_coral_city.glb") as PackedScene
 		if mc_city_scn != null:
@@ -5031,14 +5059,15 @@ func _build_mon_cala_world() -> void:
 				city_inst.scale = Vector3.ONE * float(csp[2])
 				city_inst.rotation_degrees = Vector3(0.0, float(csp[3]), 0.0)
 				_apply_aniso_recursive_battle(city_inst)
+				_tint_hull_materials(city_inst, Color(0.95, 0.96, 0.98), 0.44, 0.16)
 				CinemaFX._disable_shadow_recursive(city_inst)
 				_surface_root.add_child(city_inst)
-				if csi < 2:
+				if bool(csp[4]):
 					CollisionBaker.attach_mesh_colliders(city_inst, 2, false, 3.5)
 					var h_lt := OmniLight3D.new()
-					h_lt.light_color = Color(0.24, 0.88, 1.0)
-					h_lt.light_energy = 28.0
-					h_lt.omni_range = 460.0
+					h_lt.light_color = Color(0.32, 0.90, 1.0)
+					h_lt.light_energy = 26.0
+					h_lt.omni_range = 520.0
 					h_lt.light_volumetric_fog_energy = 0.0
 					h_lt.shadow_enabled = false
 					h_lt.position = (csp[1] as Vector3) + Vector3(0.0, 62.0 * float(csp[2]), 0.0)
@@ -5075,7 +5104,7 @@ func _build_mon_cala_world() -> void:
 	# Orbital World (Seamless Ocean-to-Orbit New Republic MC80 vs Imperial Remnant Star Destroyer!)
 	var mc_home := SquadronCapital.new()
 	mc_home.defer_collision_bake = _arriving_live
-	mc_home.position = Vector3(-520.0, 1640.0, -760.0)
+	mc_home.position = Vector3(-1080.0, 1740.0, -1120.0)
 	_orbital_root.add_child(mc_home)
 	mc_home.setup("MC80 Home One", "res://assets/env/mc80_homeone_aaa.glb", "alliance", 820.0, _vfx, 152.0)
 	if _arriving_live:
@@ -5084,18 +5113,18 @@ func _build_mon_cala_world() -> void:
 
 	var mc_isd := SquadronCapital.new()
 	mc_isd.defer_collision_bake = _arriving_live
-	mc_isd.position = Vector3(540.0, 1680.0, -960.0)
+	mc_isd.position = Vector3(1120.0, 1780.0, -1420.0)
 	_orbital_root.add_child(mc_isd)
-	mc_isd.setup("ISD Allegiance", "res://assets/fotg/isd.glb", "empire", 860.0, _vfx, -26.0)
+	mc_isd.setup("ISD Allegiance", "res://assets/env/isd2_aaa.glb" if ResourceLoader.exists("res://assets/env/isd2_aaa.glb") else "res://assets/fotg/isd.glb", "empire", 860.0, _vfx, -26.0)
 	if _arriving_live:
 		_deferred_cap_colliders.append(mc_isd)
 	_radar_contacts.append({"node": mc_isd, "team": "capital"})
 
 	# Oily industrial World Devastator smelter plumes + ocean squall spray
 	_surface_root.add_child(CinemaFX.build_volumetric_billow_plumes(
-		[Vector3(-240.0, -40.0, -680.0), Vector3(280.0, -25.0, -820.0), Vector3(0.0, -10.0, -1240.0)],
-		[380.0, 420.0, 460.0],
-		[46.0, 52.0, 58.0],
+		[Vector3(-1280.0, -35.0, -1620.0), Vector3(1340.0, -25.0, -1680.0), Vector3(0.0, -10.0, -980.0)],
+		[420.0, 440.0, 500.0],
+		[48.0, 54.0, 62.0],
 		Color(0.08, 0.09, 0.11),
 		Color(1.0, 0.46, 0.12),
 		Vector3(0.75, 0.0, 0.55),
@@ -7186,10 +7215,10 @@ func _build_jakku_world() -> void:
 			_surface_root.add_child(wlt)
 			_jakku_fire_lights.append({"light": wlt, "base": 12.0, "phase": float(ri) * 1.7 + 1.1})
 
-	# Two weathered dark AT-AT hulks widely spaced on outer desert flanks clear of Inflictor
+	# Two weathered dark AT-AT hulks at authentic canon walker scale (~38-40m) on outer desert flanks
 	var atat_specs: Array = [
-		[Vector2(-1380.0, -420.0), 178.0, Vector3(6.0, 128.0, -10.0)],
-		[Vector2(1160.0, -760.0), 184.0, Vector3(-4.0, -138.0, 8.0)],
+		[Vector2(-1380.0, -420.0), 38.0, Vector3(6.0, 128.0, -10.0)],
+		[Vector2(1160.0, -760.0), 40.0, Vector3(-4.0, -138.0, 8.0)],
 	]
 	for j_at in atat_specs:
 		var axz: Vector2 = j_at[0] as Vector2
@@ -7322,7 +7351,7 @@ func _build_jakku_world() -> void:
 		["res://assets/fotg/nebulon-b.glb", Vector2(3620.0, -3180.0), 340.0, Vector3(-14.0, -42.0, 22.0), "JakkuOuterNebulonWreck"],
 		["res://assets/env/jakku_wreck_ribs.glb", Vector2(-2840.0, 1620.0), 195.0, Vector3(4.0, -62.0, 5.0), "JakkuOuterRibsWest"],
 		["res://assets/env/jakku_wreck_ribs.glb", Vector2(3180.0, 1140.0), 185.0, Vector3(-3.0, 118.0, -4.0), "JakkuOuterRibsEast"],
-		["res://assets/fotg/atat.glb", Vector2(4420.0, -1580.0), 190.0, Vector3(5.0, -112.0, -14.0), "JakkuOuterATATHulk"],
+		["res://assets/fotg/atat.glb", Vector2(4420.0, -1580.0), 42.0, Vector3(5.0, -112.0, -14.0), "JakkuOuterATATHulk"],
 	]
 	for ow in outer_wrecks:
 		var ow_p: String = str(ow[0])
@@ -8246,6 +8275,10 @@ func _spawn_fleet() -> void:
 		else:
 			ally.position = Vector3(-340.0, 90.0, 180.0)
 		fleet_parent.add_child(ally)
+		if tid == "jakku":
+			ally.ground_height_cb = Callable(self, "_sample_jakku_dune_y")
+		elif tid == "tatooine":
+			ally.ground_height_cb = Callable(self, "_sample_tatooine_canyon_y")
 		ally.setup(a_cap_name, a_cap_glb, "alliance", a_cap_ext, _vfx, a_cap_rot)
 		if _arriving_live:
 			_deferred_cap_colliders.append(ally)
@@ -8381,6 +8414,10 @@ func _spawn_fleet() -> void:
 		else:
 			enemy.position = Vector3(220.0, 185.0, -620.0)
 		fleet_parent.add_child(enemy)
+		if tid == "jakku":
+			enemy.ground_height_cb = Callable(self, "_sample_jakku_dune_y")
+		elif tid == "tatooine":
+			enemy.ground_height_cb = Callable(self, "_sample_tatooine_canyon_y")
 		var e_cap_name: String = "ISD Chimaera" if (tid == "atollon" or tid == "dathomir") else ("Shield Gate" if tid == "scarif" else ("Trade Federation Core Ship" if tid == "geonosis" else ("Republic Venator Blockade" if tid == "cato_neimoidia" else ("Imperial Garrison Cruiser" if tid == "eadu" else ("ISD Relentless" if tid == "lothal" else ("Mega-Class Supremacy" if tid == "supremacy_dqar" else ("Yuuzhan Vong Worldship" if tid == "vong_coruscant" else "Enemy Flagship")))))))
 		enemy.setup(e_cap_name, e_cap_glb, "empire", e_ext, _vfx, e_rot)
 		if _arriving_live:
@@ -8555,7 +8592,7 @@ func get_npc_occupied_heroes(fac: String) -> Dictionary:
 	for b in _all_bots:
 		if not is_instance_valid(b):
 			continue
-		if b.faction == fac and b.alive and not b.is_hyperspace_exiting and ShipCatalog.is_hero_ship(b.ship_id):
+		if b.faction == fac and not b.is_hyperspace_exiting and ShipCatalog.is_unique_hero_ship(b.ship_id):
 			out[b.ship_id] = b.callsign
 	return out
 
@@ -8580,9 +8617,13 @@ func _pick_bot_ship_id(pool: Array, fac: String, player_fac: String, exclude_ids
 		return free_heroes[rng_idx % free_heroes.size()]
 	if not pool_regs.is_empty():
 		return pool_regs[rng_idx % pool_regs.size()]
+	# Never spawn a duplicate hero if regulars are empty: pick any remaining unused hero first!
+	if not free_heroes.is_empty():
+		return free_heroes[rng_idx % free_heroes.size()]
 	if pool.is_empty():
 		return "tie_fighter" if fac == "empire" else "xwing"
-	return str(pool[rng_idx % pool.size()])
+	# Final non-hero fallback so every unique hero only ever spawns 1x!
+	return "delta7" if str(_theater.get("id", "")) == "cato_neimoidia" and fac == "alliance" else ("tie_fighter" if fac == "empire" else "xwing")
 
 func _spawn_single_bot(fac: String, slot_idx: int) -> AiSquadronShip:
 	var tid: String = str(_theater.get("id", "coruscant"))
@@ -8604,7 +8645,9 @@ func _spawn_single_bot(fac: String, slot_idx: int) -> AiSquadronShip:
 		if fac == "empire" and slot_idx < 3:
 			sid = "arc170"
 		elif fac == "alliance" and slot_idx == 0:
-			sid = "delta7_plokoon"
+			var occ_cato: Dictionary = get_npc_occupied_heroes(fac)
+			if not occ_cato.has("delta7_plokoon") and not excl.has("delta7_plokoon"):
+				sid = "delta7_plokoon"
 	var bot := AiSquadronShip.new()
 	parent_n.add_child(bot)
 	var names_arr: Array[String] = ENEMY_BOT_NAMES if fac == "empire" else ALLY_BOT_NAMES
@@ -9548,6 +9591,11 @@ func _unhandled_input(event: InputEvent) -> void:
 					_match_end_fly_t = 0.01
 				return
 			if _hud != null and _hud.is_respawn_picker_open():
+				if _player != null and is_instance_valid(_player) and _player.alive:
+					_hud.close_respawn_picker()
+					_on_pause_toggled(false)
+					if not SquadronState.is_mobile_platform() and not VRManager.is_vr_or_preview():
+						Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 				return
 			_hud.set_pause_open(not _hud.is_pause_open())
 			return
@@ -9589,6 +9637,22 @@ func _on_player_destroyed() -> void:
 		_ally_tickets = maxi(0, _ally_tickets - 4)
 		_check_match_end()
 
+func _on_pause_respawn_requested() -> void:
+	if _player == null or _hud == null or _round_over:
+		return
+	var player_fac: String = SquadronState.selected_faction if SquadronState.selected_faction == "empire" else "alliance"
+	var pool: Array = _get_faction_ship_pool(player_fac)
+	var locked: Dictionary = get_npc_occupied_heroes(player_fac)
+	var fac_lbl: String = str(_theater.get("enemy_faction_name", "GALACTIC EMPIRE")) if player_fac == "empire" else str(_theater.get("ally_faction_name", "REBEL ALLIANCE"))
+	if _hud.is_pause_open():
+		_hud.set_pause_open(false)
+	# Keep simulation safely paused while the player chooses a new starfighter from the Pause Menu!
+	_on_pause_toggled(true)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if _touch_controls != null:
+		_touch_controls.set_suppressed(true)
+	_hud.open_respawn_picker(pool, _player.ship_id, locked, fac_lbl)
+
 func _on_player_respawn_choice_needed() -> void:
 	if _player == null or _hud == null or _round_over:
 		return
@@ -9617,6 +9681,8 @@ func _on_respawn_ship_confirmed(sid: String) -> void:
 		if old_hw != null and is_instance_valid(old_hw):
 			old_hw.queue_free()
 		_scene_unique_heroes.erase(sid)
+	if _paused or (get_tree() != null and get_tree().paused):
+		_on_pause_toggled(false)
 	_player.respawn_as_ship(sid)
 	SquadronState.selected_ship_id = sid
 	if NetClient.is_online():

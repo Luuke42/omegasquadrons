@@ -75,6 +75,7 @@ uniform float world_size = 5600.0;
 uniform float near_extent = 2400.0;
 uniform float is_storm = 1.0;
 uniform float is_mirror_lake = 0.0;
+uniform float is_mon_cala = 0.0;
 uniform float u_wave_time = 0.0;
 uniform float lightning_boost = 0.0;
 uniform vec3 lightning_pos = vec3(0.0, 0.0, 0.0);
@@ -251,6 +252,12 @@ void vertex() {
 		gerstner_accum(xz, vec2(-0.453990, 0.891007), 0.051000, 0.052, 0.58, 0.16, 1.90, u_wave_time, disp, dpdx, dpdz, crest);
 		gerstner_accum(xz, vec2(0.342020, -0.939693), 0.092000, 0.033, 0.74, 0.13, 3.60, u_wave_time, disp, dpdx, dpdz, crest);
 		gerstner_accum(xz, vec2(-0.866025, -0.500000), 0.168000, 0.020, 0.96, 0.10, 5.10, u_wave_time, disp, dpdx, dpdz, crest);
+	} else if (is_mon_cala > 0.5) {
+		// Mon Cala: sweeping sunlit planetary ocean swells (2.8m rolling open-sea chop)
+		gerstner_accum(xz, vec2(0.860160, 0.510025), 0.026500, 1.38, 1.12, 0.72, 0.20, u_wave_time, disp, dpdx, dpdz, crest);
+		gerstner_accum(xz, vec2(-0.521985, 0.852955), 0.048000, 0.82, 1.44, 0.66, 1.70, u_wave_time, disp, dpdx, dpdz, crest);
+		gerstner_accum(xz, vec2(0.240150, -0.970736), 0.095000, 0.44, 1.85, 0.60, 3.30, u_wave_time, disp, dpdx, dpdz, crest);
+		gerstner_accum(xz, vec2(-0.898431, -0.439115), 0.175000, 0.24, 2.35, 0.52, 4.90, u_wave_time, disp, dpdx, dpdz, crest);
 	} else {
 		gerstner_accum(xz, vec2(0.860160, 0.510025), 0.042454, 0.82, 1.15, 0.66, 0.20, u_wave_time, disp, dpdx, dpdz, crest);
 		gerstner_accum(xz, vec2(-0.521985, 0.852955), 0.071399, 0.50, 1.48, 0.62, 1.70, u_wave_time, disp, dpdx, dpdz, crest);
@@ -619,6 +626,11 @@ void fragment() {
 		gerstner_accum(bxz, vec2(-0.453990, 0.891007), 0.051000, 0.052, 0.58, 0.16, 1.90, u_wave_time, p_disp, p_dpdx, p_dpdz, p_crest);
 		gerstner_accum(bxz, vec2(0.342020, -0.939693), 0.092000, 0.033, 0.74, 0.13, 3.60, u_wave_time, p_disp, p_dpdx, p_dpdz, p_crest);
 		gerstner_accum(bxz, vec2(-0.866025, -0.500000), 0.168000, 0.020, 0.96, 0.10, 5.10, u_wave_time, p_disp, p_dpdx, p_dpdz, p_crest);
+	} else if (is_mon_cala > 0.5) {
+		gerstner_accum(bxz, vec2(0.860160, 0.510025), 0.026500, 1.38, 1.12, 0.72, 0.20, u_wave_time, p_disp, p_dpdx, p_dpdz, p_crest);
+		gerstner_accum(bxz, vec2(-0.521985, 0.852955), 0.048000, 0.82, 1.44, 0.66, 1.70, u_wave_time, p_disp, p_dpdx, p_dpdz, p_crest);
+		gerstner_accum(bxz, vec2(0.240150, -0.970736), 0.095000, 0.44, 1.85, 0.60, 3.30, u_wave_time, p_disp, p_dpdx, p_dpdz, p_crest);
+		gerstner_accum(bxz, vec2(-0.898431, -0.439115), 0.175000, 0.24, 2.35, 0.52, 4.90, u_wave_time, p_disp, p_dpdx, p_dpdz, p_crest);
 	} else {
 		gerstner_accum(bxz, vec2(0.860160, 0.510025), 0.042454, 0.82, 1.15, 0.66, 0.20, u_wave_time, p_disp, p_dpdx, p_dpdz, p_crest);
 		gerstner_accum(bxz, vec2(-0.521985, 0.852955), 0.071399, 0.50, 1.48, 0.62, 1.70, u_wave_time, p_disp, p_dpdx, p_dpdz, p_crest);
@@ -724,6 +736,26 @@ void fragment() {
 			water_col = mix(water_col, vec3(0.52, 0.95, 0.88), (1.0 - smoothstep(0.0, 1.35, depth)) * in_map * 0.48);
 			float lacy_s = smoothstep(0.30, 0.78, foam_tex + (1.0 - smoothstep(0.0, 0.65, depth)) * 0.42);
 			shore_foam = (1.0 - smoothstep(0.05, 1.45, depth + (foam_tex - 0.5) * 0.55)) * lacy_s * in_map;
+		} else if (is_mon_cala > 0.5) {
+			// Rich planetary Mon Cala ocean: deep abyssal sapphire trenches, sprawling submerged coral-reef turquoise shelves,
+			// organic current bands, lacy breaking whitecaps & backlit emerald wave-crest subsurface glow!
+			float trench_n = oc_fbm(wp * 0.00026 + vec2(1.9, -2.3));
+			float reef_n = oc_fbm(wp * 0.00072 + vec2(-3.1 + trench_n * 0.65, 2.4 - trench_n * 0.45));
+			float current_n = oc_fbm2(vec2(wp.x * 0.0018 + wp.y * 0.0006 - u_wave_time * 0.025, wp.y * 0.0042 - wp.x * 0.0012));
+			float abyss_w = smoothstep(0.18, 0.52, trench_n);
+			float shoal_w = smoothstep(0.42, 0.78, reef_n) * (0.45 + 0.55 * v_edge_taper);
+			float coral_shelf = smoothstep(0.62, 0.88, reef_n * 0.72 + trench_n * 0.28);
+			vec3 abyss_col = deep_col * vec3(0.42, 0.58, 0.84);
+			water_col = mix(abyss_col, deep_col * 1.18, abyss_w);
+			water_col = mix(water_col, shallow_col, shoal_w * 0.86);
+			water_col = mix(water_col, reef_col * vec3(0.88, 1.06, 1.02), coral_shelf * 0.62);
+			water_col = mix(water_col, shallow_col * 1.24, smoothstep(0.55, 0.90, current_n) * 0.22);
+			// Downwind wind-driven sea-foam lanes & breaking crest whitecaps
+			vec2 mc_wd = vec2(0.86, 0.51);
+			vec2 mc_wp = vec2(-0.51, 0.86);
+			float mc_lanes = oc_fbm2(vec2(dot(wp, mc_wd) * 0.009 - u_wave_time * 0.10, dot(wp, mc_wp) * 0.048));
+			float lane_foam = smoothstep(0.66, 0.92, mc_lanes + foam_fine * 0.18) * 0.28 * detail_atten;
+			shore_foam = lane_foam;
 		} else {
 			float shoal_n = oc_fbm2(wp * 0.00058 + vec2(2.4, -1.7));
 			float shoal_w = smoothstep(0.40, 0.80, shoal_n) * v_edge_taper;
@@ -731,11 +763,12 @@ void fragment() {
 			water_col = mix(water_col, reef_col, smoothstep(0.64, 0.90, shoal_n) * v_edge_taper * 0.34);
 			shore_foam = 0.0;
 		}
-		crest_foam = smoothstep(0.42, 0.82, px_crest * 0.64 + foam_tex * 0.36) * (has_bathymetry > 0.5 ? 0.28 : 0.46) * v_edge_taper;
+		float mc_foam_k = is_mon_cala > 0.5 ? 0.64 : (has_bathymetry > 0.5 ? 0.28 : 0.46);
+		crest_foam = smoothstep(0.38, 0.80, px_crest * 0.68 + foam_tex * 0.32) * mc_foam_k * v_edge_taper;
 		vec3 ld_t = normalize(sun_dir);
 		vec3 vw_t = normalize(CAMERA_POSITION_WORLD - v_world);
-		float sss_t = pow(clamp(dot(vw_t, -ld_t + wave_n * 0.6), 0.0, 1.0), 2.8) * clamp(px_crest * 0.85, 0.0, 1.0);
-		base = water_col + vec3(0.06, 0.42, 0.46) * sss_t * 0.52;
+		float sss_t = pow(clamp(dot(vw_t, -ld_t + wave_n * 0.6), 0.0, 1.0), 2.4) * clamp(px_crest * 0.95, 0.0, 1.0);
+		base = water_col + vec3(0.08, 0.54, 0.58) * sss_t * (is_mon_cala > 0.5 ? 0.82 : 0.52);
 		base = mix(base, foam_col, clamp(shore_foam * 0.86 + crest_foam, 0.0, 0.95));
 	}
 
@@ -1019,6 +1052,7 @@ uniform float world_size = 5600.0;
 uniform float near_extent = 2400.0;
 uniform float is_storm = 1.0;
 uniform float is_mirror_lake = 0.0;
+uniform float is_mon_cala = 0.0;
 uniform float u_wave_time = 0.0;
 uniform float lightning_boost = 0.0;
 uniform vec2 near_center_xz = vec2(0.0, 0.0);
@@ -2735,11 +2769,12 @@ func setup_ocean(parent_root: Node3D, mode: String, ocean_y: float, sun_dir: Vec
 	_near_mat.set_shader_parameter("foam_col", foam_c)
 	_near_mat.set_shader_parameter("haze_col", haz_c)
 	_near_mat.set_shader_parameter("sun_dir", sdir)
-	var near_half_ext: float = 4400.0 if _is_mirror_lake else (NEAR_SIZE * 0.5)
-	_near_mat.set_shader_parameter("world_size", 9600.0 if _is_mirror_lake else 5600.0)
+	var near_half_ext: float = 4800.0 if is_mon_cala else (4400.0 if _is_mirror_lake else (NEAR_SIZE * 0.5))
+	_near_mat.set_shader_parameter("world_size", 18000.0 if is_mon_cala else (9600.0 if _is_mirror_lake else 5600.0))
 	_near_mat.set_shader_parameter("near_extent", near_half_ext)
 	_near_mat.set_shader_parameter("is_storm", 1.0 if _is_storm else 0.0)
 	_near_mat.set_shader_parameter("is_mirror_lake", 1.0 if _is_mirror_lake else 0.0)
+	_near_mat.set_shader_parameter("is_mon_cala", 1.0 if is_mon_cala else 0.0)
 	_near_mat.set_shader_parameter("u_wave_time", sim_time)
 	_near_mat.set_shader_parameter("lightning_boost", 0.0)
 	_near_mat.set_shader_parameter("lightning_pos", Vector3(0.0, _ocean_y, 0.0))
@@ -2790,7 +2825,7 @@ func setup_ocean(parent_root: Node3D, mode: String, ocean_y: float, sun_dir: Vec
 	_far_mat.set_shader_parameter("foam_col", foam_c)
 	_far_mat.set_shader_parameter("haze_col", haz_c)
 	_far_mat.set_shader_parameter("sun_dir", sdir)
-	_far_mat.set_shader_parameter("world_size", 5600.0)
+	_far_mat.set_shader_parameter("world_size", 18000.0 if is_mon_cala else 5600.0)
 	_far_mat.set_shader_parameter("is_storm", 1.0 if _is_storm else 0.0)
 	_far_mat.set_shader_parameter("is_mirror_lake", 1.0 if _is_mirror_lake else 0.0)
 	_far_mat.set_shader_parameter("u_wave_time", sim_time)

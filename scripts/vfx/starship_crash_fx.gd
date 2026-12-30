@@ -243,32 +243,33 @@ func spawn_crash(ship_id: String, world_xf: Transform3D, vel: Vector3, vfx: Spac
 
 	var ang_vel := Vector3.ZERO
 	var corkscrew: float = 0.0
-	var max_life: float = 1.35 if in_space else 2.6
+	# On planetary gravity maps give downed craft plenty of lifetime to plummet all the way to terrain/ocean and shatter on impact!
+	var max_life: float = 1.45 if in_space else 7.8
 	match arch:
 		"tie":
 			ang_vel = Vector3(1.15, side * 1.65, side * 10.5)
 			corkscrew = 24.0 * side
-			max_life = 1.15 if in_space else 2.4
+			max_life = 1.25 if in_space else 7.2
 		"snub_sfoil":
 			ang_vel = Vector3(1.45, side * 1.55, side * 6.4)
 			corkscrew = 20.0 * side
-			max_life = 1.25 if in_space else 2.8
+			max_life = 1.35 if in_space else 8.2
 		"nacelle_bomber":
 			ang_vel = Vector3(1.05, side * 2.5, side * 4.4)
 			corkscrew = 15.0 * side
-			max_life = 1.45 if in_space else 3.0
+			max_life = 1.55 if in_space else 8.8
 		"razor_interceptor":
 			ang_vel = Vector3(1.65, side * 1.85, side * 12.0)
 			corkscrew = 28.0 * side
-			max_life = 1.10 if in_space else 2.2
+			max_life = 1.20 if in_space else 7.0
 		"droid":
 			ang_vel = Vector3(4.6 * side, -4.2 * side, 7.2 * side)
 			corkscrew = 18.0 * side
-			max_life = 1.10 if in_space else 2.3
+			max_life = 1.20 if in_space else 7.2
 		_:
 			ang_vel = Vector3(0.75, side * 0.95, side * 2.4)
 			corkscrew = 9.0 * side
-			max_life = 1.75 if in_space else 3.4
+			max_life = 1.85 if in_space else 9.5
 	if max_life_override > 0.0:
 		max_life = max_life_override
 
@@ -293,7 +294,7 @@ func spawn_crash(ship_id: String, world_xf: Transform3D, vel: Vector3, vfx: Spac
 		"vel": (vel * 0.72) if vel.length() > 10.0 else (-world_xf.basis.z * 64.0),
 		"ang": ang_vel,
 		"cork": corkscrew,
-		"gravity": 0.0 if in_space else 26.0,
+		"gravity": 0.0 if in_space else 38.0,
 		"floor_y": floor_y,
 		"is_water": is_water,
 		"age": 0.0,
@@ -365,7 +366,10 @@ func _process(delta: float) -> void:
 				else:
 					_BattlefieldPersistenceFX.spawn_ground_crater_static(crater_parent, splash_pos, Vector3.UP, cr_rad, vfx)
 				if vfx != null and is_instance_valid(vfx):
-					vfx.spawn_explosion(splash_pos, 3.2 if str(c["arch"]) == "asymmetric_heavy" else 2.5, Color(1.0, 0.58, 0.16), true)
+					vfx.spawn_explosion(splash_pos, 4.4 if str(c["arch"]) == "asymmetric_heavy" else 3.4, Color(1.0, 0.58, 0.16), true)
+					vfx.spawn_explosion(splash_pos + Vector3(0.0, 3.5, 0.0), 2.8, Color(1.0, 0.78, 0.34), false)
+					if vfx.has_method("spawn_shockwave_ring"):
+						vfx.call("spawn_shockwave_ring", splash_pos + Vector3(0.0, 1.5, 0.0), Vector3.UP, clampf(cr_rad * 4.2, 24.0, 72.0), Color(1.0, 0.68, 0.24), 0.75, 0.18)
 			elif vfx != null and is_instance_valid(vfx):
 				vfx.spawn_explosion(n.global_position, 3.2 if str(c["arch"]) == "asymmetric_heavy" else 2.5, Color(1.0, 0.58, 0.16), true)
 			n.queue_free()

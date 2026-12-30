@@ -10,6 +10,7 @@ signal open_galaxy_map()
 signal open_hangar()
 signal ability_clicked(slot: int)
 signal pause_toggled(is_paused: bool)
+signal pause_respawn_requested()
 signal next_map_requested()
 signal next_chronological_map_requested()
 signal rematch_requested()
@@ -507,6 +508,20 @@ func _build_pause_overlay() -> void:
 	vb.add_child(res_btn)
 	_pause_resume_btn = res_btn
 
+	var resp_btn := Button.new()
+	resp_btn.name = "PauseRespawnBtn"
+	resp_btn.text = "RESPAWN (CHANGE SHIP)"
+	resp_btn.custom_minimum_size = Vector2(0, 44 if is_mob_p else 40)
+	resp_btn.add_theme_font_size_override("font_size", 14 if is_mob_p else 13)
+	resp_btn.focus_mode = Control.FOCUS_ALL
+	SwUiTheme.style_button(resp_btn, true, false)
+	resp_btn.pressed.connect(func():
+		FlightAudio.play_sfx("ui_confirm", -9.0)
+		set_pause_open(false)
+		pause_respawn_requested.emit()
+	)
+	vb.add_child(resp_btn)
+
 	# Quick in-flight toggles row: Camera View + Music Mute
 	var q_row := HBoxContainer.new()
 	q_row.add_theme_constant_override("separation", 8)
@@ -991,6 +1006,7 @@ func _build_intermission_overlay() -> void:
 func _build_respawn_overlay() -> void:
 	_respawn_overlay = ColorRect.new()
 	_respawn_overlay.name = "RespawnPickerOverlay"
+	_respawn_overlay.process_mode = Node.PROCESS_MODE_ALWAYS
 	_respawn_overlay.theme = SwUiTheme.build_theme()
 	_respawn_overlay.color = Color(0.010, 0.012, 0.016, 0.80)
 	_respawn_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)

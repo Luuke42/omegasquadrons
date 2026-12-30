@@ -28,7 +28,8 @@ def upgrade_razor_crest():
     lib.clear_scene()
     bpy.ops.import_scene.gltf(filepath=glb_path)
 
-    # 1. Brighten dark navy metallic albedo texture to gleaming Mandalorian silver-titanium
+    # 1. Brighten dark navy metallic albedo texture once to gleaming Mandalorian silver-titanium
+    already_brightened = any("beskarsilver" in img.name.lower() for img in bpy.data.images)
     for mat in bpy.data.materials:
         if not mat.use_nodes:
             continue
@@ -45,7 +46,7 @@ def upgrade_razor_crest():
             continue
         # Lift base color image luminance & desaturate cold navy bias into bright brushed silver-titanium
         bc_in = bsdf.inputs.get("Base Color")
-        if bc_in and bc_in.is_linked:
+        if (not already_brightened) and bc_in and bc_in.is_linked:
             src_node = bc_in.links[0].from_node
             if src_node.type == "TEX_IMAGE" and src_node.image is not None:
                 img = src_node.image
@@ -84,8 +85,15 @@ def upgrade_razor_crest():
         if m_in and not m_in.is_linked:
             m_in.default_value = 0.92
 
-    # 2. Measure hull bounds (excluding old hidden LandingGear)
-    old_gear = [o for o in list(bpy.data.objects) if o.name.lower() in ("landinggear", "landing_gear", "gear")]
+    # 2. Remove ALL previous procedural landing gear objects (idempotent re-runs) and measure real hull bounds
+    old_gear = [
+        o for o in list(bpy.data.objects)
+        if o.name.lower() in ("landinggear", "landing_gear", "gear")
+        or o.name.startswith("GearStrut")
+        or o.name.startswith("GearDoor")
+        or o.name.startswith("GearWell")
+        or o.name.startswith("LandingGear")
+    ]
     for og in old_gear:
         bpy.data.objects.remove(og, do_unlink=True)
 
@@ -99,13 +107,12 @@ def upgrade_razor_crest():
                 ys.append(w.y)
                 zs.append(w.z)
     cx = 0.5 * (min(xs) + max(xs))
-    cy = 0.5 * (min(ys) + max(ys))
     belly_z = min(zs)
     span_x = max(xs) - min(xs)
     len_y = max(ys) - min(ys)
     print(f"RAZOR_CREST_BOUNDS: X=[{min(xs):.2f},{max(xs):.2f}] Y=[{min(ys):.2f},{max(ys):.2f}] Z=[{min(zs):.2f},{max(zs):.2f}]")
 
-    # 3. Build robust articulated 2-phase Mandalorian landing gear extending cleanly below belly_z
+    # 3. Build proportionate, hull-seated articulated 2-phase Mandalorian landing gear tucked into real belly bays
     mat_hull = lib.make_pbr_hull_material(
         "RC_GearHull",
         base_rgb=(0.68, 0.70, 0.74),
@@ -125,12 +132,12 @@ def upgrade_razor_crest():
         size=1024,
         seed=89,
     )
-    pad_sc = max(1.1, len_y * 0.085)
-    gear_ground_z = belly_z - max(1.35, len_y * 0.115)
-    # Nose gear under forward hull (-Y is nose), twin heavy main struts under aft belly (+Y)
-    nose_pt = (cx, min(ys) + len_y * 0.24, belly_z + 0.35)
-    left_pt = (cx + span_x * 0.15, min(ys) + len_y * 0.64, belly_z + 0.35)
-    right_pt = (cx - span_x * 0.15, min(ys) + len_y * 0.64, belly_z + 0.35)
+    pad_sc = max(0.50, len_y * 0.030)
+    gear_ground_z = belly_z - max(0.85, len_y * 0.050)
+    # Seat nose strut directly inside forward gear door bay & twin main struts inside flat mid-aft keel
+    nose_pt = (cx, min(ys) + len_y * 0.16, belly_z + 0.58)
+    left_pt = (cx + 1.02, -0.35, belly_z + 0.44)
+    right_pt = (cx - 1.02, -0.35, belly_z + 0.44)
     lib.build_articulated_landing_gear(None, mat_hull, mat_mech, nose_pt, left_pt, right_pt, gear_ground_z, pad_scale=pad_sc)
 
     bpy.ops.export_scene.gltf(

@@ -440,17 +440,38 @@ vec4 sample_globe(vec3 d, sampler2D tex, vec3 center_dir, vec3 up_hint, float ro
 
 	vec3 col = tcol * gain;
 
-	// Rotating procedural cloud wisps (subtle sunlit veil only; skipped on ecumenopolis night globes & mobile fast sky!)
+	// Atmospheric Rayleigh aerial scatter veil (softens harsh flat map-green landmasses into true orbital depth!)
+	if (solid_mask > 0.005 && night_city < 0.15) {
+		float atm_depth = clamp(0.14 + 0.54 * pow(max(0.0, 1.0 - z_c), 1.65), 0.0, 0.72);
+		float day_veil = smoothstep(-0.08, 0.42, ndl);
+		float luma_c = dot(col, vec3(0.299, 0.587, 0.114));
+		// Gentle atmospheric desaturation + cool Rayleigh aerial haze over continents
+		vec3 desat_col = mix(col, vec3(luma_c), 0.18 * day_veil);
+		vec3 rayleigh_veil = mix(atmo_c * 0.76, vec3(0.76, 0.90, 1.0), 0.34) * gain;
+		col = mix(desat_col, max(desat_col, rayleigh_veil), atm_depth * (0.28 + 0.30 * cloud_amt) * day_veil);
+	}
+
+	// Multi-layer swirling orbital white cloud deck with soft sun-offset drop shadows (Battlefront II / Squadrons look)
 	float cl_val = 0.0;
 	if (mobile_fast_sky < 0.5 && cloud_amt > 0.01 && night_city < 0.15 && solid_mask > 0.005) {
 		vec2 sun_proj = vec2(dot(ld_n, pr), -dot(ld_n, pu));
-		vec2 cl_uv = (p_uv - vec2(0.5)) * 9.5 + vec2(TIME * 0.0022, -TIME * 0.0007);
-		cl_val = smoothstep(0.52, 0.78, fbm2(cl_uv)) * solid_mask * cloud_amt;
-		float cl_sh = smoothstep(0.52, 0.78, fbm2(cl_uv - sun_proj * 0.08)) * solid_mask * cloud_amt;
-		float tex_lit = smoothstep(0.06, 0.32, luma);
-		col *= (1.0 - cl_sh * 0.16 * day_term);
-		vec3 cl_col = mix(atmo_c * 0.42, vec3(0.96, 0.98, 1.0), 0.38 + 0.62 * day_term) * gain;
-		col = mix(col, cl_col, cl_val * 0.10 * tex_lit * day_term);
+		vec2 p_rel = p_uv - vec2(0.5);
+		float sw_ang = length(p_rel) * 2.4;
+		vec2 p_warp = vec2(
+			p_rel.x * cos(sw_ang * 0.35) - p_rel.y * sin(sw_ang * 0.35),
+			p_rel.x * sin(sw_ang * 0.35) + p_rel.y * cos(sw_ang * 0.35)
+		);
+		vec2 cl_uv1 = p_warp * 7.2 + vec2(TIME * 0.0020, -TIME * 0.0006);
+		vec2 cl_uv2 = p_rel * 13.5 + vec2(-TIME * 0.0014, TIME * 0.0011);
+		float w_n = fbm2(cl_uv1 * 0.55 + vec2(2.3, -1.7));
+		float c_band = smoothstep(0.42, 0.76, fbm2(cl_uv1 + vec2(w_n * 0.68, -w_n * 0.44)));
+		float c_wisp = smoothstep(0.48, 0.80, fbm2(cl_uv2 + vec2(-w_n * 0.42, w_n * 0.38)));
+		cl_val = clamp((c_band * 0.72 + c_wisp * 0.46) * solid_mask * cloud_amt, 0.0, 0.92);
+		float cl_sh = smoothstep(0.44, 0.78, fbm2(cl_uv1 - sun_proj * 0.075 + vec2(w_n * 0.68, -w_n * 0.44))) * solid_mask * cloud_amt;
+		float tex_lit = smoothstep(0.03, 0.24, luma);
+		col *= (1.0 - cl_sh * 0.26 * day_term);
+		vec3 cl_col = mix(atmo_c * 0.52, vec3(0.95, 0.98, 1.0), 0.42 + 0.58 * day_term) * gain;
+		col = mix(col, cl_col, clamp(cl_val * 0.44 * (0.35 + 0.65 * tex_lit) * day_term, 0.0, 0.68));
 	}
 
 	// Specular ocean sun-glint (auto-masked on ocean worlds)
@@ -464,15 +485,18 @@ vec4 sample_globe(vec3 d, sampler2D tex, vec3 center_dir, vec3 up_hint, float ro
 		}
 	}
 
-	// Keep real high-res ecumenopolis city web intact (no blocky procedural squares)
-	float limb_in = pow(max(0.0, 1.0 - z_c), 5.2) * solid_mask;
-	float limb_out = (1.0 - solid_mask) * exp(-pow(max(r - disc_r, 0.0) / 0.042, 2.0)) * (1.0 - smoothstep(disc_r, disc_r + 0.11, r));
-	float sunset = exp(-pow((ndl - 0.02) / 0.18, 2.0)) * solid_mask * smoothstep(0.008, 0.08, luma);
-	float atmo_lit = 0.06 + 0.84 * smoothstep(-0.16, 0.65, ndl);
-	col += (atmo_c * (limb_in * 0.34 + limb_out * 0.90) * atmo_lit + vec3(1.0, 0.42, 0.16) * sunset * limb_in * 0.24) * limb_g;
+	// Broad silky cyan-white backlit Rayleigh horizon bloom halo (Squadrons / BF2 planetary limb!)
+	float limb_in = pow(max(0.0, 1.0 - z_c), 3.1) * solid_mask;
+	float limb_sharp = pow(max(0.0, 1.0 - z_c), 6.2) * solid_mask;
+	float limb_out = (1.0 - solid_mask) * exp(-pow(max(r - disc_r, 0.0) / 0.068, 2.0)) * (1.0 - smoothstep(disc_r, disc_r + 0.16, r));
+	float sunset = exp(-pow((ndl - 0.02) / 0.20, 2.0)) * solid_mask * smoothstep(0.008, 0.08, luma);
+	float atmo_lit = 0.07 + 0.93 * smoothstep(-0.18, 0.58, ndl);
+	float sun_limb_peak = pow(clamp(dot(d, ld_n) * 0.5 + 0.5, 0.0, 1.0), 3.5);
+	vec3 limb_hot = mix(atmo_c, vec3(0.84, 0.97, 1.0), clamp(0.32 + sun_limb_peak * 0.52, 0.0, 0.88));
+	col += (atmo_c * (limb_in * 0.56 + limb_out * 1.18) * atmo_lit + limb_hot * (limb_sharp * 0.72 + limb_out * sun_limb_peak * 0.85) * atmo_lit + vec3(1.0, 0.44, 0.16) * sunset * limb_in * 0.22) * limb_g;
 
-	float exo_cov = limb_out * clamp(limb_g, 0.0, 1.2) * 0.55;
-	float outer_fade = 1.0 - smoothstep(max(0.98, disc_r + 0.025), 1.12, r);
+	float exo_cov = limb_out * clamp(limb_g, 0.0, 1.35) * 0.68;
+	float outer_fade = 1.0 - smoothstep(max(0.98, disc_r + 0.045), 1.12, r);
 	float cov = clamp(max(max(solid_mask, halo_mask), exo_cov), 0.0, 1.0) * outer_fade;
 
 	// Optional Scarif Rogue One planetary energy shield (delicate cyan-turquoise sheen + ultra-fine hex lattice)
@@ -3366,7 +3390,7 @@ func _build_profile(theater: String) -> Dictionary:
 		"surf_exp": 0.90,
 		"orb_sun_col": Color(0.99, 0.97, 0.92),
 		"surf_sun_col": Color(1.0, 0.94, 0.84),
-		"orb_sun_e": 4.40,
+		"orb_sun_e": 3.20,
 		"surf_sun_e": 2.55,
 		"orb_sun_rot": Vector3(-24.0, -84.0, 0.0),
 		"surf_sun_rot": Vector3(-30.0, -44.0, 0.0),
@@ -3459,7 +3483,7 @@ func _build_profile(theater: String) -> Dictionary:
 			d["glow_strength"] = 0.90
 			d["glow_bloom"] = 0.065
 			d["orb_sun_col"] = Color(1.0, 0.96, 0.90)
-			d["orb_sun_e"] = 4.35
+			d["orb_sun_e"] = 3.25
 			d["orb_sun_rot"] = Vector3(-28.0, -78.0, 0.0)
 			d["orb_fill_col"] = Color(1.0, 0.62, 0.28)
 			d["orb_fill_e"] = 0.64
@@ -3493,7 +3517,7 @@ func _build_profile(theater: String) -> Dictionary:
 			d["glow_strength"] = 0.90
 			d["glow_bloom"] = 0.065
 			d["orb_sun_col"] = Color(0.98, 0.97, 0.93)
-			d["orb_sun_e"] = 4.05
+			d["orb_sun_e"] = 3.10
 			d["orb_sun_rot"] = Vector3(-22.0, -104.0, 0.0)
 			d["orb_fill_col"] = Color(0.24, 0.70, 0.88)
 			d["orb_fill_e"] = 0.50
@@ -3531,7 +3555,7 @@ func _build_profile(theater: String) -> Dictionary:
 			d["glow_strength"] = 0.92
 			d["glow_bloom"] = 0.065
 			d["orb_sun_col"] = Color(0.96, 0.98, 1.0)
-			d["orb_sun_e"] = 4.25
+			d["orb_sun_e"] = 3.20
 			d["orb_sun_rot"] = Vector3(-43.0, 116.0, 0.0)
 			d["orb_fill_col"] = Color(0.46, 0.54, 0.66)
 			d["orb_fill_e"] = 0.42
@@ -3562,7 +3586,7 @@ func _build_profile(theater: String) -> Dictionary:
 			d["glow_strength"] = 0.89
 			d["glow_bloom"] = 0.065
 			d["orb_sun_col"] = Color(1.0, 0.96, 0.88)
-			d["orb_sun_e"] = 4.40
+			d["orb_sun_e"] = 3.20
 			d["orb_sun_rot"] = Vector3(-24.0, -82.0, 0.0)
 			d["orb_fill_col"] = Color(0.28, 0.72, 0.68)
 			d["orb_fill_e"] = 0.40
@@ -3627,7 +3651,7 @@ func _build_profile(theater: String) -> Dictionary:
 			d["glow_bloom"] = 0.06
 			d["orb_sun_col"] = Color(0.99, 0.97, 0.92)
 			d["surf_sun_col"] = Color(1.0, 0.96, 0.86)
-			d["orb_sun_e"] = 4.45
+			d["orb_sun_e"] = 3.25
 			d["surf_sun_e"] = 3.15
 			d["orb_sun_rot"] = Vector3(-26.0, -86.0, 0.0)
 			d["surf_sun_rot"] = Vector3(-32.0, -42.0, 0.0)
@@ -4098,7 +4122,7 @@ func _build_profile(theater: String) -> Dictionary:
 			d["glow_intensity"] = 0.45
 			d["glow_strength"] = 0.89
 			d["orb_sun_col"] = Color(0.96, 1.0, 0.94)
-			d["orb_sun_e"] = 4.45
+			d["orb_sun_e"] = 3.25
 			d["orb_sun_rot"] = Vector3(-24.0, -88.0, 0.0)
 			d["orb_fill_col"] = Color(0.28, 0.74, 0.60)
 			d["orb_fill_e"] = 0.34
@@ -4178,7 +4202,7 @@ func _build_profile(theater: String) -> Dictionary:
 			d["glow_intensity"] = 0.45
 			d["glow_strength"] = 0.89
 			d["orb_sun_col"] = Color(1.0, 0.92, 0.80)
-			d["orb_sun_e"] = 4.45
+			d["orb_sun_e"] = 3.25
 			d["orb_sun_rot"] = Vector3(-24.0, -86.0, 0.0)
 			d["orb_fill_col"] = Color(0.84, 0.56, 0.28)
 			d["orb_fill_e"] = 0.34
@@ -4302,7 +4326,7 @@ func _build_profile(theater: String) -> Dictionary:
 			d["glow_strength"] = 0.89
 			d["glow_bloom"] = 0.065
 			d["orb_sun_col"] = Color(1.0, 0.94, 0.84)
-			d["orb_sun_e"] = 4.40
+			d["orb_sun_e"] = 3.20
 			d["orb_sun_rot"] = Vector3(-24.0, -88.0, 0.0)
 			d["orb_fill_col"] = Color(0.88, 0.46, 0.24)
 			d["orb_fill_e"] = 0.38
@@ -4659,7 +4683,7 @@ func _build_profile(theater: String) -> Dictionary:
 			d["orb_amb"] = 0.036
 			d["orb_exp"] = 0.94
 			d["orb_sun_col"] = Color(0.96, 0.97, 1.0)
-			d["orb_sun_e"] = 4.35
+			d["orb_sun_e"] = 3.25
 			d["orb_sun_rot"] = Vector3(-22.0, -84.0, 0.0)
 			d["orb_fill_col"] = Color(0.32, 0.52, 0.80)
 			d["orb_fill_e"] = 0.30
@@ -4686,7 +4710,7 @@ func _build_profile(theater: String) -> Dictionary:
 			d["glow_strength"] = 0.90
 			d["glow_bloom"] = 0.065
 			d["orb_sun_col"] = Color(0.96, 0.98, 1.0)
-			d["orb_sun_e"] = 4.40
+			d["orb_sun_e"] = 3.20
 			d["orb_sun_rot"] = Vector3(-22.0, 92.0, 0.0)
 			d["orb_fill_col"] = Color(0.28, 0.64, 0.56)
 			d["orb_fill_e"] = 0.34
@@ -4916,7 +4940,7 @@ func _build_profile(theater: String) -> Dictionary:
 			d["orb_amb"] = 0.042
 			d["orb_exp"] = 0.95
 			d["orb_sun_col"] = Color(1.0, 0.96, 0.90)
-			d["orb_sun_e"] = 4.25
+			d["orb_sun_e"] = 3.20
 			d["orb_sun_rot"] = Vector3(-24.0, -68.0, 0.0)
 		"dathomir":
 			d["tex"] = "res://assets/planets/dathomir_globe.png"

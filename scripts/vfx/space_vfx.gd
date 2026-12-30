@@ -147,23 +147,24 @@ shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, cull_back, fog_disabled;
 
 uniform float progress = 0.0;
-uniform float intensity = 1.15;
-uniform vec3 ring_col : source_color = vec3(1.0, 0.72, 0.34);
+uniform float intensity = 0.58;
+uniform vec3 ring_col : source_color = vec3(1.0, 0.78, 0.44);
 
 void fragment() {
 	float prog = clamp(progress, 0.0, 1.0);
 	float ndv = clamp(abs(dot(normalize(NORMAL), normalize(VIEW))), 0.0, 1.0);
-	float core_vol = pow(ndv, 1.35);
-	float rim_vol = pow(1.0 - ndv, 2.2) * 0.55;
-	float ripple = 0.78 + 0.22 * sin(UV.x * 37.699 + prog * 18.0);
-	float fade_out = pow(max(0.0, 1.0 - prog), 1.65);
-	float e = (core_vol * 1.25 + rim_vol) * ripple * fade_out * intensity;
+	// Razor-thin delicate ionized shockwave ring (zero thick opaque beige torus!)
+	float thin_rim = pow(1.0 - ndv, 3.6) * 0.85 + pow(ndv, 5.5) * 0.35;
+	float ripple = 0.74 + 0.26 * sin(UV.x * 44.0 + prog * 22.0);
+	float fade_in = smoothstep(0.0, 0.06, prog);
+	float fade_out = pow(max(0.0, 1.0 - prog), 2.15);
+	float e = thin_rim * ripple * fade_in * fade_out * intensity;
 	if (e < 0.004) {
 		discard;
 	}
-	vec3 col = mix(ring_col, vec3(1.0, 0.96, 0.86), clamp(core_vol * 0.68, 0.0, 0.90));
-	ALBEDO = col * e * 2.85;
-	ALPHA = clamp(e, 0.0, 0.88);
+	vec3 col = mix(ring_col, vec3(1.0, 0.96, 0.88), clamp(thin_rim * 0.72, 0.0, 0.92));
+	ALBEDO = col * e * 1.35;
+	ALPHA = clamp(e * 0.42, 0.0, 0.48);
 }
 """
 
@@ -172,8 +173,8 @@ shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, cull_back, fog_disabled;
 
 uniform float progress = 0.0;
-uniform float intensity = 0.92;
-uniform float ring_thickness = 0.22;
+uniform float intensity = 0.68;
+uniform float ring_thickness = 0.14;
 uniform float seed_v = 0.0;
 uniform vec3 ring_col : source_color = vec3(0.58, 0.88, 1.0);
 
@@ -189,32 +190,30 @@ void fragment() {
 	float ang = UV.x * 6.2831853;
 	float ndv = clamp(abs(dot(normalize(NORMAL), normalize(VIEW))), 0.0, 1.0);
 
-	// Razor-sleek dual-edge ionized shockwave front + delicate inner harmonic ripple
-	float lead_w = clamp(0.065 + ring_thickness * 0.12, 0.055, 0.16);
-	float lead_band = exp(-pow((u_rad - 0.84) / lead_w, 2.0));
-	float inner_band = exp(-pow((u_rad - 0.38) / (lead_w * 1.35), 2.0)) * 0.34;
-	float edge_feather = smoothstep(0.0, 0.22, u_rad) * (1.0 - smoothstep(0.90, 1.0, u_rad));
+	// Razor-sleek delicate ionized leading edge (Battlefront II / Squadrons translucent wave)
+	float lead_w = clamp(0.042 + ring_thickness * 0.075, 0.036, 0.095);
+	float lead_band = exp(-pow((u_rad - 0.86) / lead_w, 2.0));
+	float inner_band = exp(-pow((u_rad - 0.56) / (lead_w * 1.45), 2.0)) * 0.18;
+	float edge_feather = smoothstep(0.14, 0.36, u_rad) * (1.0 - smoothstep(0.92, 1.0, u_rad));
 
-	// High-energy ionized plasma angular ripple
-	float rip_a = 0.5 + 0.5 * sin(ang * 16.0 + prog * 18.0 + seed_v);
-	float rip_b = 0.5 + 0.5 * cos(ang * 31.0 - prog * 26.0 - seed_v * 1.7 + u_rad * 9.0);
-	float ripple = 0.66 + 0.34 * (rip_a * 0.58 + rip_b * 0.42);
+	float rip_a = 0.5 + 0.5 * sin(ang * 18.0 + prog * 20.0 + seed_v);
+	float rip_b = 0.5 + 0.5 * cos(ang * 33.0 - prog * 28.0 - seed_v * 1.7 + u_rad * 9.0);
+	float ripple = 0.62 + 0.38 * (rip_a * 0.58 + rip_b * 0.42);
 
-	// Volumetric Fresnel curvature + silky ease-out fade (zero whiteout blowout, zero pop-out)
-	float vol_shade = pow(ndv, 1.15);
-	float fade_in = smoothstep(0.0, 0.07, prog);
-	float fade_out = pow(max(0.0, 1.0 - prog), 1.55);
+	float vol_shade = pow(ndv, 1.25);
+	float fade_in = smoothstep(0.0, 0.06, prog);
+	float fade_out = pow(max(0.0, 1.0 - prog), 1.95);
 	float cam_d = length(v_world - CAMERA_POSITION_WORLD);
 	float cam_safe = smoothstep(3.2, 10.5, cam_d);
 
-	float e = (lead_band * 1.05 + inner_band) * edge_feather * ripple * vol_shade * fade_in * fade_out * cam_safe * intensity;
+	float e = (lead_band * 0.92 + inner_band) * edge_feather * ripple * vol_shade * fade_in * fade_out * cam_safe * intensity;
 	if (e < 0.004) {
 		discard;
 	}
-	vec3 hot_core = mix(vec3(0.88, 0.97, 1.0), vec3(1.0, 0.95, 0.84), clamp(ring_col.r - ring_col.b, 0.0, 1.0));
-	vec3 col = mix(ring_col, hot_core, clamp(lead_band * 0.46 + pow(ndv, 2.2) * 0.14, 0.0, 0.72));
-	ALBEDO = col * e * 1.48;
-	ALPHA = clamp(e * 0.65, 0.0, 0.72);
+	vec3 hot_core = mix(vec3(0.90, 0.98, 1.0), vec3(1.0, 0.96, 0.86), clamp(ring_col.r - ring_col.b, 0.0, 1.0));
+	vec3 col = mix(ring_col, hot_core, clamp(lead_band * 0.58 + pow(ndv, 2.2) * 0.14, 0.0, 0.82));
+	ALBEDO = col * e * 1.15;
+	ALPHA = clamp(e * 0.48, 0.0, 0.52);
 }
 """
 
@@ -292,16 +291,21 @@ void vertex() {
 void fragment() {
 	vec2 p = UV * 2.0 - vec2(1.0);
 	float r = length(p);
-	float h_bar = exp(-abs(p.y) * 7.8) * exp(-abs(p.x) * 2.25);
-	float core = exp(-p.x * p.x * 26.0 - p.y * p.y * 12.0);
-	float edge = (1.0 - smoothstep(0.68, 0.99, abs(p.x))) * (1.0 - smoothstep(0.55, 0.98, abs(p.y)));
-	float e = (h_bar * 1.35 + core * 1.65) * edge * fade;
+	float ang = atan(p.y, p.x);
+	// EA Squadrons / BF2 blazing white-hot plasma starburst rays + subtle anamorphic flare
+	float h_bar = exp(-abs(p.y) * 9.5) * exp(-abs(p.x) * 2.15);
+	float rays_a = pow(max(0.0, cos(ang * 7.0 + 0.4)), 6.0) * exp(-r * 2.65);
+	float rays_b = pow(max(0.0, sin(ang * 11.0 - 0.9)), 8.0) * exp(-r * 3.10);
+	float starburst = (rays_a * 0.95 + rays_b * 0.72) * (1.0 - smoothstep(0.58, 0.98, r));
+	float core = exp(-r * r * 18.0);
+	float edge = (1.0 - smoothstep(0.68, 0.99, abs(p.x))) * (1.0 - smoothstep(0.62, 0.99, abs(p.y)));
+	float e = (h_bar * 1.10 + starburst * 1.45 + core * 2.25) * edge * fade;
 	if (e < 0.004) {
 		discard;
 	}
-	vec3 col = mix(glint_col, vec3(1.0, 0.99, 0.96), clamp(core * 0.88 + h_bar * 0.35, 0.0, 0.95));
+	vec3 col = mix(glint_col, vec3(1.0, 0.99, 0.96), clamp(core * 0.92 + starburst * 0.55 + h_bar * 0.30, 0.0, 0.98));
 	ALBEDO = col * e * gain;
-	ALPHA = clamp(e, 0.0, 0.96);
+	ALPHA = clamp(e, 0.0, 0.98);
 }
 """
 
@@ -345,13 +349,13 @@ void vertex() {
 }
 
 void fragment() {
-	float edge_m = smoothstep(0.68, 0.98, v_edge_k);
+	float edge_m = smoothstep(0.76, 0.99, v_edge_k);
 	float glow = edge_m * clamp(molten_heat, 0.0, 1.0);
-	ALBEDO = vec3(0.06, 0.058, 0.060);
-	METALLIC = 0.74;
-	ROUGHNESS = mix(0.54, 0.32, glow);
-	vec3 edge_col = mix(vec3(0.88, 0.16, 0.02), vec3(1.0, 0.44, 0.08), smoothstep(0.35, 0.95, molten_heat));
-	EMISSION = edge_col * glow * (1.45 * molten_heat);
+	ALBEDO = vec3(0.045, 0.043, 0.046);
+	METALLIC = 0.78;
+	ROUGHNESS = mix(0.58, 0.34, glow);
+	vec3 edge_col = mix(vec3(0.82, 0.18, 0.02), vec3(1.0, 0.50, 0.10), smoothstep(0.35, 0.95, molten_heat));
+	EMISSION = edge_col * glow * (0.72 * molten_heat);
 }
 """
 
@@ -361,12 +365,12 @@ render_mode unshaded, blend_mix, cull_disabled, depth_draw_never, fog_disabled;
 
 uniform vec3 bolt_col : source_color = vec3(1.0, 0.01, 0.025);
 uniform vec3 core_col : source_color = vec3(1.0, 0.99, 0.96);
-uniform float gain = 4.6;
-uniform float core_gain = 1.75;
-uniform float sheath_gain = 0.88;
-uniform float core_scale = 6.2;
-uniform float sheath_scale = 2.4;
-uniform float halo_scale = 1.9;
+uniform float gain = 4.9;
+uniform float core_gain = 1.95;
+uniform float sheath_gain = 0.94;
+uniform float core_scale = 5.8;
+uniform float sheath_scale = 2.15;
+uniform float halo_scale = 1.52;
 uniform float expand_scale = 1.0;
 uniform float ripple_amp = 0.04;
 uniform float ripple_freq = 24.0;
@@ -405,9 +409,9 @@ void fragment() {
 
 	// Hyper-saturated chromatic optical sheath (blend_mix replaces desaturating bright cloud channels while emitting rich HDR color!)
 	float inner_sheath = exp(-pow(across * sheath_scale, 2.0));
-	float outer_halo = exp(-across * halo_scale) * (1.0 - smoothstep(0.36, 0.98, across));
+	float outer_halo = exp(-across * halo_scale) * (1.0 - smoothstep(0.40, 0.99, across));
 	float env = tail_env * head_env * edge_cut;
-	float alpha_v = clamp((inner_sheath * 0.86 + outer_halo * 0.38) * env, 0.0, 0.92);
+	float alpha_v = clamp((inner_sheath * 0.86 + outer_halo * 0.46) * env, 0.0, 0.92);
 	if (alpha_v < 0.006) {
 		discard;
 	}
@@ -914,17 +918,30 @@ const COMP_BEAM_SHADER := """
 shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, cull_disabled, fog_disabled;
 
-uniform vec3 beam_col : source_color = vec3(0.18, 1.0, 0.36);
-uniform vec3 core_col : source_color = vec3(0.90, 1.0, 0.92);
-uniform float intensity = 5.4;
+uniform vec3 beam_col : source_color = vec3(1.0, 0.12, 0.08);
+uniform vec3 core_col : source_color = vec3(1.0, 0.94, 0.90);
+uniform float intensity = 6.4;
+uniform float is_ribbon = 0.0;
 
 void fragment() {
-	float ndv = clamp(abs(dot(normalize(NORMAL), normalize(VIEW))), 0.0, 1.0);
-	float core = pow(ndv, 3.0);
-	float sheath = pow(ndv, 1.35);
-	float pulse = 0.86 + 0.14 * sin(TIME * 22.0 - UV.y * 28.0);
-	vec3 col = mix(beam_col, core_col, core * 0.82);
-	ALBEDO = col * (sheath * 0.65 + core * 0.95) * intensity * pulse;
+	float pulse = 0.86 + 0.14 * sin(TIME * 26.0 - UV.y * 34.0);
+	float plasma_band = 0.82 + 0.18 * cos(UV.y * 52.0 - TIME * 42.0);
+	float core = 0.0;
+	float sheath = 0.0;
+	if (is_ribbon > 0.5) {
+		float across = abs(UV.x * 2.0 - 1.0);
+		float edge_fade = 1.0 - smoothstep(0.75, 1.0, across);
+		core = exp(-pow(across * 3.8, 2.0)) * edge_fade;
+		sheath = exp(-pow(across * 1.65, 2.0)) * edge_fade;
+	} else {
+		float ndv = clamp(abs(dot(normalize(NORMAL), normalize(VIEW))), 0.0, 1.0);
+		// Keep forward composite beam blazingly visible even when viewed grazing-angle down -Z from behind!
+		float axial_vis = max(ndv, 0.44);
+		core = pow(axial_vis, 2.3);
+		sheath = pow(axial_vis, 1.15);
+	}
+	vec3 col = mix(beam_col, core_col, clamp(core * 0.88, 0.0, 0.96));
+	ALBEDO = col * (sheath * 0.72 + core * 1.18) * intensity * pulse * plasma_band;
 	ALPHA = clamp(sheath, 0.0, 1.0);
 }
 """
@@ -2537,91 +2554,91 @@ func spawn_explosion(pos: Vector3, scale_val: float = 1.0, col: Color = Color(1.
 		shock_mat = ShaderMaterial.new()
 		shock_mat.shader = _vol_shock_shader
 		shock_mat.set_shader_parameter("progress", 0.0)
-		shock_mat.set_shader_parameter("intensity", 1.15)
-		shock_mat.set_shader_parameter("ring_col", col.lerp(Color(1.0, 0.84, 0.50), 0.45))
+		shock_mat.set_shader_parameter("intensity", 0.56)
+		shock_mat.set_shader_parameter("ring_col", col.lerp(Color(1.0, 0.88, 0.62), 0.45))
 		shock_node.material_override = shock_mat
 		shock_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(shock_node)
 
-		if scale_val >= 2.2:
+		if scale_val >= 2.6:
 			shock_node_2 = MeshInstance3D.new()
 			shock_node_2.mesh = _exp_shock_torus_mesh
 			shock_node_2.rotation = Vector3(base_rot.x + PI * 0.48, base_rot.y + 0.65, base_rot.z)
 			shock_mat_2 = ShaderMaterial.new()
 			shock_mat_2.shader = _vol_shock_shader
 			shock_mat_2.set_shader_parameter("progress", 0.0)
-			shock_mat_2.set_shader_parameter("intensity", 0.76)
-			shock_mat_2.set_shader_parameter("ring_col", col.lerp(Color(1.0, 0.90, 0.62), 0.35))
+			shock_mat_2.set_shader_parameter("intensity", 0.36)
+			shock_mat_2.set_shader_parameter("ring_col", col.lerp(Color(1.0, 0.92, 0.70), 0.35))
 			shock_node_2.material_override = shock_mat_2
 			shock_node_2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			root.add_child(shock_node_2)
 
-	# 4. Brief Incandescent Flash Sphere + Cinema Anamorphic Glint (Desktop >= 1.2)
+	# 4. Brief Incandescent Flash Sphere + Squadrons Starburst Glint (Desktop >= 0.85)
 	var flash_col: Color = Color(0.74, 0.95, 1.0) if is_ion_blast else (Color(0.68, 1.0, 0.78) if is_green_blast else Color(1.0, 0.92, 0.74))
 	var flash_sph_mat := ShaderMaterial.new()
 	flash_sph_mat.shader = _exp_flash_shader
 	flash_sph_mat.render_priority = 3
 	flash_sph_mat.set_shader_parameter("flash_col", flash_col)
 	flash_sph_mat.set_shader_parameter("fade", 1.0)
-	flash_sph_mat.set_shader_parameter("gain", 2.3)
+	flash_sph_mat.set_shader_parameter("gain", 2.9)
 	var flash_sph := MeshInstance3D.new()
 	flash_sph.mesh = _exp_lobe_sphere_mesh
-	flash_sph.scale = Vector3.ONE * (scale_val * 2.2)
+	flash_sph.scale = Vector3.ONE * (scale_val * 2.35)
 	flash_sph.material_override = flash_sph_mat
 	flash_sph.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(flash_sph)
 
 	var glint_mi: MeshInstance3D = null
 	var glint_mat: ShaderMaterial = null
-	if not is_mob and scale_val >= 1.25 and _anam_glint_shader != null:
+	if not is_mob and scale_val >= 0.85 and _anam_glint_shader != null:
 		glint_mat = ShaderMaterial.new()
 		glint_mat.shader = _anam_glint_shader
 		glint_mat.render_priority = 4
 		glint_mat.set_shader_parameter("glint_col", flash_col)
-		glint_mat.set_shader_parameter("gain", 3.8)
+		glint_mat.set_shader_parameter("gain", 4.6)
 		glint_mat.set_shader_parameter("fade", 1.0)
 		glint_mi = MeshInstance3D.new()
 		glint_mi.mesh = _quad_mesh
-		glint_mi.scale = Vector3(scale_val * 16.0, scale_val * 2.6, 1.0)
+		glint_mi.scale = Vector3(scale_val * 17.5, scale_val * 12.5, 1.0)
 		glint_mi.material_override = glint_mat
 		glint_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(glint_mi)
 
-	# 5. Dense Hot Velocity-Stretched HDR Spark Needles + Battlefront Incandescent Ember Shower
+	# 5. Dense Sleek Velocity-Stretched HDR Spark Needles + Squadrons Starburst Ember Shower
 	var spark_mat := ShaderMaterial.new()
 	spark_mat.shader = _spark_shader
 	spark_mat.set_shader_parameter("heat", 1.0)
-	spark_mat.set_shader_parameter("gain", 7.8)
-	var spark_cnt: int = (10 if scale_val < 1.0 else (12 if is_mob else (34 if scale_val >= 2.2 else 24)))
+	spark_mat.set_shader_parameter("gain", 8.8)
+	var spark_cnt: int = (14 if scale_val < 1.0 else (16 if is_mob else (46 if scale_val >= 2.2 else 32)))
 	var sparks: Array[Dictionary] = []
 	for si in range(spark_cnt):
 		var sp := MeshInstance3D.new()
 		sp.mesh = _spark_mesh
 		var is_ember_fleck: bool = (si >= (spark_cnt >> 1))
-		var s_w: float = scale_val * (randf_range(0.30, 0.62) if is_ember_fleck else randf_range(0.56, 1.18))
-		var dir := Vector3(randf_range(-1.0, 1.0), randf_range(-0.58, 1.0), randf_range(-1.0, 1.0)).normalized()
-		var spd: float = scale_val * (randf_range(28.0, 96.0) if is_ember_fleck else randf_range(38.0, 84.0))
+		var s_w: float = scale_val * (randf_range(0.16, 0.36) if is_ember_fleck else randf_range(0.32, 0.72))
+		var dir := Vector3(randf_range(-1.0, 1.0), randf_range(-0.62, 1.0), randf_range(-1.0, 1.0)).normalized()
+		var spd: float = scale_val * (randf_range(34.0, 118.0) if is_ember_fleck else randf_range(48.0, 108.0))
 		var vel: Vector3 = dir * spd
-		var len_k: float = 0.048 if is_ember_fleck else 0.094
-		var init_len: float = clampf(spd * len_k, (0.55 if is_ember_fleck else 1.3) * scale_val, (4.6 if is_ember_fleck else 9.2) * scale_val)
+		var len_k: float = 0.064 if is_ember_fleck else 0.135
+		var init_len: float = clampf(spd * len_k, (0.85 if is_ember_fleck else 2.2) * scale_val, (6.4 if is_ember_fleck else 13.8) * scale_val)
 		sp.material_override = spark_mat
 		sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var ref_u: Vector3 = Vector3.UP if absf(dir.y) < 0.96 else Vector3.RIGHT
-		sp.look_at_from_position(dir * scale_val * (randf_range(1.6, 4.8) if is_ember_fleck else 2.8), dir * scale_val * 14.0, ref_u)
+		sp.look_at_from_position(dir * scale_val * (randf_range(1.2, 4.2) if is_ember_fleck else 2.2), dir * scale_val * 16.0, ref_u)
 		sp.scale = Vector3(s_w, s_w, init_len)
 		root.add_child(sp)
 		sparks.append({"node": sp, "vel": vel, "w": s_w, "len_k": len_k})
 
-	# 6. 3D Tumbling Torn Armor Hull Shards with cooling molten orange edges
+	# 6. Sleek Tumbling Charred Armor Shards (compact dark fragments, zero blocky orange hexagons!)
 	var shard_mat := ShaderMaterial.new()
 	shard_mat.shader = _shard_shader
-	shard_mat.set_shader_parameter("molten_heat", 1.0)
+	shard_mat.set_shader_parameter("molten_heat", 0.65)
 	var shard_cnt: int = 3 if scale_val < 1.0 else (4 if is_mob else 6)
 	var shards: Array[Dictionary] = []
 	for di in range(shard_cnt):
 		var sh := MeshInstance3D.new()
 		sh.mesh = _shard_mesh
-		sh.scale = Vector3.ONE * scale_val * randf_range(0.85, 1.65)
+		sh.scale = Vector3(1.15, 0.42, 0.78) * scale_val * randf_range(0.38, 0.76)
 		sh.material_override = shard_mat
 		sh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var ddir := Vector3(randf_range(-1.0, 1.0), randf_range(-0.35, 1.0), randf_range(-1.0, 1.0)).normalized()
@@ -2935,44 +2952,83 @@ func _detonate_seismic(sc: Dictionary) -> void:
 func fire_composite_beam(origin_node: Node3D, duration: float, faction: String, is_player: bool) -> void:
 	var root := Node3D.new()
 	var len_m: float = 950.0
+	var focal_z: float = -18.5
+	var origin_sid: String = ""
+	if origin_node != null and is_instance_valid(origin_node) and origin_node.get("ship_id") != null:
+		origin_sid = str(origin_node.get("ship_id")).to_lower()
+	# Prototype B-Wing composite laser is vivid Rebels RED; LAAT gunship composite turrets remain emerald green.
+	var is_bwing_beam: bool = ("bwing" in origin_sid) or (origin_sid != "laat" and faction == "alliance")
+	var beam_primary: Color = Color(1.0, 0.10, 0.06) if is_bwing_beam else Color(0.20, 1.0, 0.36)
+	var beam_core: Color = Color(1.0, 0.94, 0.90) if is_bwing_beam else Color(0.92, 1.0, 0.94)
+	var beam_sheath: Color = Color(1.0, 0.16, 0.08) if is_bwing_beam else Color(0.14, 0.96, 0.44)
+	var beam_sheath_core: Color = Color(1.0, 0.62, 0.48) if is_bwing_beam else Color(0.68, 1.0, 0.80)
+	var beam_glint: Color = Color(1.0, 0.28, 0.18) if is_bwing_beam else Color(0.32, 1.0, 0.52)
+
 	var core_mat := ShaderMaterial.new()
 	core_mat.shader = _comp_beam_shader
-	core_mat.set_shader_parameter("beam_col", Color(0.20, 1.0, 0.36))
-	core_mat.set_shader_parameter("core_col", Color(0.92, 1.0, 0.94))
-	core_mat.set_shader_parameter("intensity", 6.2)
+	core_mat.set_shader_parameter("beam_col", beam_primary)
+	core_mat.set_shader_parameter("core_col", beam_core)
+	core_mat.set_shader_parameter("intensity", 7.4)
+	core_mat.set_shader_parameter("is_ribbon", 0.0)
 
 	var sheath_mat := ShaderMaterial.new()
 	sheath_mat.shader = _comp_beam_shader
-	sheath_mat.set_shader_parameter("beam_col", Color(0.14, 0.96, 0.44))
-	sheath_mat.set_shader_parameter("core_col", Color(0.68, 1.0, 0.80))
-	sheath_mat.set_shader_parameter("intensity", 2.8)
+	sheath_mat.set_shader_parameter("beam_col", beam_sheath)
+	sheath_mat.set_shader_parameter("core_col", beam_sheath_core)
+	sheath_mat.set_shader_parameter("intensity", 3.4)
+	sheath_mat.set_shader_parameter("is_ribbon", 0.0)
+
+	var ribbon_mat := ShaderMaterial.new()
+	ribbon_mat.shader = _comp_beam_shader
+	ribbon_mat.set_shader_parameter("beam_col", beam_primary)
+	ribbon_mat.set_shader_parameter("core_col", beam_core)
+	ribbon_mat.set_shader_parameter("intensity", 6.8)
+	ribbon_mat.set_shader_parameter("is_ribbon", 1.0)
+
+	var fwd_beam_root := Node3D.new()
+	fwd_beam_root.name = "ForwardCompositeLaser"
+	fwd_beam_root.position = Vector3(0.0, 0.0, focal_z)
+	root.add_child(fwd_beam_root)
 
 	var main_c := MeshInstance3D.new()
-	var cm := CylinderMesh.new(); cm.top_radius = 1.05; cm.bottom_radius = 1.05; cm.height = len_m; cm.radial_segments = 16; cm.cap_top = false; cm.cap_bottom = false
-	main_c.mesh = cm; main_c.rotation_degrees.x = 90.0; main_c.position.z = -len_m * 0.5 - 22.0
+	var cm := CylinderMesh.new(); cm.top_radius = 1.25; cm.bottom_radius = 1.25; cm.height = len_m; cm.radial_segments = 16; cm.cap_top = false; cm.cap_bottom = false
+	main_c.mesh = cm; main_c.rotation_degrees.x = 90.0; main_c.position.z = -len_m * 0.5
 	main_c.material_override = core_mat; main_c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(main_c)
+	fwd_beam_root.add_child(main_c)
 
 	var outer_c := MeshInstance3D.new()
-	var om := CylinderMesh.new(); om.top_radius = 2.6; om.bottom_radius = 2.6; om.height = len_m; om.radial_segments = 16; om.cap_top = false; om.cap_bottom = false
-	outer_c.mesh = om; outer_c.rotation_degrees.x = 90.0; outer_c.position.z = -len_m * 0.5 - 22.0
+	var om := CylinderMesh.new(); om.top_radius = 3.2; om.bottom_radius = 3.2; om.height = len_m; om.radial_segments = 16; om.cap_top = false; om.cap_bottom = false
+	outer_c.mesh = om; outer_c.rotation_degrees.x = 90.0; outer_c.position.z = -len_m * 0.5
 	outer_c.material_override = sheath_mat; outer_c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(outer_c)
+	fwd_beam_root.add_child(outer_c)
 
-	# 3 converging emerald wing-tip tributary beams meeting at focal flare ahead of nose
+	# Crossed full-length volumetric laser ribbons guarantee the straight-ahead composite beam
+	# blazes vividly down-range even when viewed directly from behind or inside the cockpit!
+	for rdeg in [0.0, 60.0, 120.0]:
+		var rmi := MeshInstance3D.new()
+		var rqm := PlaneMesh.new()
+		rqm.size = Vector2(5.4, len_m)
+		rmi.mesh = rqm
+		rmi.position = Vector3(0.0, 0.0, -len_m * 0.5)
+		rmi.rotation_degrees = Vector3(0.0, 0.0, float(rdeg))
+		rmi.material_override = ribbon_mat
+		rmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		fwd_beam_root.add_child(rmi)
+
+	# Converging wing-tip tributary beams meeting at focal flare ahead of nose
 	var trib_pts: Array[Vector3] = []
 	if origin_node != null and is_instance_valid(origin_node) and origin_node.has_method("get_beam_muzzle_locals"):
 		var custom_pts: Array = origin_node.call("get_beam_muzzle_locals")
 		for cp in custom_pts:
 			trib_pts.append(cp as Vector3)
 	if trib_pts.size() < 2:
-		for ti in range(3):
-			var a: float = float(ti) * TAU / 3.0
-			trib_pts.append(Vector3(cos(a) * 3.4, sin(a) * 3.4, -3.5))
+		for ti in range(4):
+			var a: float = float(ti) * TAU / 4.0
+			trib_pts.append(Vector3(cos(a) * 3.8, sin(a) * 3.8, -3.5))
 	for p0 in trib_pts:
-		var p1 := Vector3(0.0, 0.0, -22.0)
+		var p1 := Vector3(0.0, 0.0, focal_z)
 		var tmi := MeshInstance3D.new()
-		var tcm := CylinderMesh.new(); tcm.top_radius = 0.34; tcm.bottom_radius = 0.34; tcm.height = p0.distance_to(p1); tcm.radial_segments = 10; tcm.cap_top = false; tcm.cap_bottom = false
+		var tcm := CylinderMesh.new(); tcm.top_radius = 0.36; tcm.bottom_radius = 0.36; tcm.height = p0.distance_to(p1); tcm.radial_segments = 10; tcm.cap_top = false; tcm.cap_bottom = false
 		tmi.mesh = tcm; tmi.material_override = core_mat; tmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var mid := (p0 + p1) * 0.5
 		var d := (p1 - p0).normalized()
@@ -2986,62 +3042,68 @@ func fire_composite_beam(origin_node: Node3D, duration: float, faction: String, 
 	foc_sh.code = """
 shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, fog_disabled;
-uniform vec3 glow_col : source_color = vec3(0.24, 1.0, 0.44);
-uniform float gain = 4.2;
+uniform vec3 glow_col : source_color = vec3(1.0, 0.14, 0.08);
+uniform vec3 hot_col : source_color = vec3(1.0, 0.94, 0.90);
+uniform float gain = 5.0;
 void fragment() {
 	float ndv = clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0);
-	float f = pow(ndv, 2.4);
+	float f = pow(ndv, 2.2);
 	float fil = 0.72 + 0.28 * sin(UV.x * 24.0 + TIME * 16.0) * cos(UV.y * 18.0 - TIME * 12.0);
-	ALBEDO = mix(glow_col, vec3(0.94, 1.0, 0.95), f * 0.65) * f * fil * gain;
+	ALBEDO = mix(glow_col, hot_col, f * 0.68) * f * fil * gain;
 	ALPHA = clamp(f * fil, 0.0, 1.0);
 }
 """
 	var foc_core_mat := ShaderMaterial.new()
 	foc_core_mat.shader = foc_sh
-	foc_core_mat.set_shader_parameter("glow_col", Color(0.26, 1.0, 0.46))
-	foc_core_mat.set_shader_parameter("gain", 5.2)
+	foc_core_mat.set_shader_parameter("glow_col", beam_primary)
+	foc_core_mat.set_shader_parameter("hot_col", beam_core)
+	foc_core_mat.set_shader_parameter("gain", 6.0)
 	var foc := MeshInstance3D.new()
-	var fsm := SphereMesh.new(); fsm.radius = 2.2; fsm.height = 4.4; fsm.radial_segments = 24; fsm.rings = 12
-	foc.mesh = fsm; foc.position.z = -22.0; foc.material_override = foc_core_mat; foc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var fsm := SphereMesh.new(); fsm.radius = 2.4; fsm.height = 4.8; fsm.radial_segments = 24; fsm.rings = 12
+	foc.mesh = fsm; foc.position.z = focal_z; foc.material_override = foc_core_mat; foc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(foc)
 
 	var foc_halo_mat := ShaderMaterial.new()
 	foc_halo_mat.shader = foc_sh
-	foc_halo_mat.set_shader_parameter("glow_col", Color(0.14, 0.96, 0.38))
-	foc_halo_mat.set_shader_parameter("gain", 2.0)
+	foc_halo_mat.set_shader_parameter("glow_col", beam_sheath)
+	foc_halo_mat.set_shader_parameter("hot_col", beam_sheath_core)
+	foc_halo_mat.set_shader_parameter("gain", 2.4)
 	var foc_h := MeshInstance3D.new()
-	var fhm := SphereMesh.new(); fhm.radius = 5.2; fhm.height = 10.4; fhm.radial_segments = 24; fhm.rings = 12
-	foc_h.mesh = fhm; foc_h.position.z = -22.0; foc_h.material_override = foc_halo_mat; foc_h.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var fhm := SphereMesh.new(); fhm.radius = 5.6; fhm.height = 11.2; fhm.radial_segments = 24; fhm.rings = 12
+	foc_h.mesh = fhm; foc_h.position.z = focal_z; foc_h.material_override = foc_halo_mat; foc_h.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(foc_h)
 
 	var foc_glint_mat := ShaderMaterial.new()
 	foc_glint_mat.shader = _anam_glint_shader
-	foc_glint_mat.set_shader_parameter("glint_col", Color(0.32, 1.0, 0.52))
-	foc_glint_mat.set_shader_parameter("gain", 4.4)
+	foc_glint_mat.set_shader_parameter("glint_col", beam_glint)
+	foc_glint_mat.set_shader_parameter("gain", 4.8)
 	foc_glint_mat.set_shader_parameter("fade", 1.0)
 	var foc_glint := MeshInstance3D.new()
 	foc_glint.mesh = _quad_mesh
-	foc_glint.position.z = -22.0
-	foc_glint.scale = Vector3(26.0, 3.2, 1.0)
+	foc_glint.position.z = focal_z
+	foc_glint.scale = Vector3(28.0, 4.2, 1.0)
 	foc_glint.material_override = foc_glint_mat
 	foc_glint.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(foc_glint)
 
 	var fl := OmniLight3D.new()
-	fl.light_color = Color(0.24, 1.0, 0.42)
-	fl.light_energy = 8.0
-	fl.omni_range = 85.0
+	fl.light_color = beam_primary
+	fl.light_energy = 9.0
+	fl.omni_range = 92.0
 	fl.light_volumetric_fog_energy = 0.0
-	fl.position.z = -22.0
+	fl.position.z = focal_z
 	root.add_child(fl)
 
 	add_child(root)
 	_comp_beams.append({
 		"node": root,
+		"fwd_beam_root": fwd_beam_root,
 		"origin_node": origin_node,
 		"core_mat": core_mat,
 		"sheath_mat": sheath_mat,
+		"ribbon_mat": ribbon_mat,
 		"foc_glint_mat": foc_glint_mat,
+		"beam_col": beam_primary,
 		"light": fl,
 		"t": 0.0,
 		"dur": duration,
@@ -3694,18 +3756,28 @@ func _process(delta: float) -> void:
 		root_b.global_transform = onode.global_transform
 		var u := clampf(float(cb["t"]) / float(cb["dur"]), 0.0, 1.0)
 		var env_f := clampf(sin(u * PI) * 1.4, 0.0, 1.0)
-		(cb["core_mat"] as ShaderMaterial).set_shader_parameter("intensity", 6.2 * env_f)
-		(cb["sheath_mat"] as ShaderMaterial).set_shader_parameter("intensity", 2.8 * env_f)
+		# Rapidly shoot forward laser straight out from convergence point (0..0.14s charge-and-lance extension!)
+		var shoot_u: float = clampf((u - 0.05) / 0.12, 0.0, 1.0)
+		var fwd_root: Node3D = cb.get("fwd_beam_root", null) as Node3D
+		if fwd_root != null and is_instance_valid(fwd_root):
+			fwd_root.visible = shoot_u > 0.01
+			fwd_root.scale = Vector3(1.0, 1.0, maxf(0.02, shoot_u))
+		(cb["core_mat"] as ShaderMaterial).set_shader_parameter("intensity", 7.4 * env_f)
+		(cb["sheath_mat"] as ShaderMaterial).set_shader_parameter("intensity", 3.4 * env_f)
+		var rmat: ShaderMaterial = cb.get("ribbon_mat", null) as ShaderMaterial
+		if rmat != null:
+			rmat.set_shader_parameter("intensity", 6.8 * env_f)
 		var fgm: ShaderMaterial = cb.get("foc_glint_mat", null) as ShaderMaterial
 		if fgm != null:
 			fgm.set_shader_parameter("fade", env_f)
-		(cb["light"] as OmniLight3D).light_energy = 8.0 * env_f
+		(cb["light"] as OmniLight3D).light_energy = 9.0 * env_f
+		var b_col: Color = cb.get("beam_col", Color(1.0, 0.14, 0.08)) as Color
 		cb["hit_cd"] = float(cb["hit_cd"]) - delta
-		if float(cb["hit_cd"]) <= 0.0:
-			cb["hit_cd"] = 0.14
+		if float(cb["hit_cd"]) <= 0.0 and shoot_u > 0.35:
+			cb["hit_cd"] = 0.12
 			var ray_o := onode.global_position
 			var ray_d := -onode.global_transform.basis.z
-			var b_len := float(cb["len"])
+			var b_len := float(cb["len"]) * shoot_u
 			var b_fac := str(cb["faction"])
 			var is_pb := bool(cb["is_player"])
 			for t in _targets:
@@ -3720,13 +3792,13 @@ func _process(delta: float) -> void:
 				if proj < 0.0 or proj > b_len:
 					continue
 				var closest := ray_o + ray_d * proj
-				var rad := (float(t.get("hit_radius")) if t.get("hit_radius") != null else 10.0) + 12.0
+				var rad := (float(t.get("hit_radius")) if t.get("hit_radius") != null else 10.0) + 14.0
 				if closest.distance_to(t.global_position) <= rad:
 					if t.has_method("apply_hit_at"):
-						t.call("apply_hit_at", 24.0, is_pb, closest, -ray_d)
+						t.call("apply_hit_at", 28.0, is_pb, closest, -ray_d)
 					else:
-						t.call("apply_hit", 24.0, is_pb)
+						t.call("apply_hit", 28.0, is_pb)
 					if is_pb:
 						player_landed_hit.emit()
-					if randf() < 0.55:
-						spawn_explosion(closest, 1.15, Color(0.24, 1.0, 0.44), false)
+					if randf() < 0.65:
+						spawn_explosion(closest, 1.25, b_col, false)

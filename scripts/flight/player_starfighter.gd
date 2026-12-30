@@ -4315,59 +4315,60 @@ func _setup_desktop_cockpit_lights() -> void:
 	var c_mask := _cockpit_layer()
 
 	# Dedicated high-resolution cockpit sun-shaft light casting crisp real-time 3D canopy strut shadows!
+	# Tuned to EA Star Wars Squadrons moody dark cockpit contrast (zero bright white-plastic over-lit wash!)
 	_ck_sun_light = SpotLight3D.new()
 	_ck_sun_light.name = "CockpitSunShadowLight"
-	_ck_sun_light.light_color = Color(1.0, 0.95, 0.86)
-	_ck_sun_light.light_energy = 2.0 if is_eta2 else 2.6
-	_ck_sun_light.light_specular = 1.45
+	_ck_sun_light.light_color = Color(1.0, 0.94, 0.84)
+	_ck_sun_light.light_energy = 1.45 if is_eta2 else 1.80
+	_ck_sun_light.light_specular = 1.35
 	_ck_sun_light.spot_range = 9.5
-	_ck_sun_light.spot_angle = 54.0
-	_ck_sun_light.spot_attenuation = 0.22
-	_ck_sun_light.spot_angle_attenuation = 0.24
+	_ck_sun_light.spot_angle = 52.0
+	_ck_sun_light.spot_attenuation = 0.28
+	_ck_sun_light.spot_angle_attenuation = 0.26
 	_ck_sun_light.light_cull_mask = c_mask
 	_ck_sun_light.shadow_enabled = use_shadows
 	_ck_sun_light.shadow_bias = 0.008
 	_ck_sun_light.shadow_normal_bias = 0.026
 	_ck_sun_light.shadow_blur = 1.75
-	_ck_sun_light.shadow_opacity = 0.92
+	_ck_sun_light.shadow_opacity = 0.95
 	_ck_sun_light.light_volumetric_fog_energy = 0.0
 	_ck_sun_light.position = Vector3(1.6, 2.6, -1.8)
 	add_child(_ck_sun_light)
 
-	# Subtle sky/planet bounce light from above canopy so shadow troughs stay readable and atmospheric
+	# Restrained sky/planet bounce light keeping deep cinematic shadow troughs inside the cockpit tub
 	_ck_rim_light = OmniLight3D.new()
 	_ck_rim_light.name = "CockpitSkyBounceLight"
 	_ck_rim_light.light_color = _cached_sky_col
-	_ck_rim_light.light_energy = 0.12 if is_eta2 else 0.24
-	_ck_rim_light.light_specular = 1.55
-	_ck_rim_light.omni_range = 3.2
+	_ck_rim_light.light_energy = 0.06 if is_eta2 else 0.095
+	_ck_rim_light.light_specular = 1.25
+	_ck_rim_light.omni_range = 2.8
 	_ck_rim_light.light_cull_mask = c_mask
 	_ck_rim_light.shadow_enabled = false
 	_ck_rim_light.light_volumetric_fog_energy = 0.0
 	_ck_rim_light.position = Vector3(0.0, 0.56, -0.42)
 	add_child(_ck_rim_light)
 
-	# Crisp forward canopy specular catch-light so brushed metal bezels & molded clearcoat plastic gleam realistically even in space
+	# Subtle forward canopy specular catch-light for metallic bezels without washing out dark matte consoles
 	_ck_spec_light = OmniLight3D.new()
 	_ck_spec_light.name = "CockpitSpecularCatchLight"
 	_ck_spec_light.light_color = _cached_sky_col.lerp(Color(0.86, 0.92, 1.0), 0.45)
-	_ck_spec_light.light_energy = 0.09 if is_eta2 else 0.14
-	_ck_spec_light.light_specular = 2.0
-	_ck_spec_light.omni_range = 2.6
-	_ck_spec_light.omni_attenuation = 1.45
+	_ck_spec_light.light_energy = 0.045 if is_eta2 else 0.068
+	_ck_spec_light.light_specular = 1.85
+	_ck_spec_light.omni_range = 2.2
+	_ck_spec_light.omni_attenuation = 1.65
 	_ck_spec_light.light_cull_mask = c_mask
 	_ck_spec_light.shadow_enabled = false
 	_ck_spec_light.light_volumetric_fog_energy = 0.0
 	_ck_spec_light.position = Vector3(0.18, 0.44, -0.76)
 	add_child(_ck_spec_light)
 
-	# Intimate instrument-console glow light illuminating glare shield, stick & lower struts in shadow
+	# Tight localized instrument-console glow illuminating bezels & stick in shadow without whiteout wash
 	_ck_dash_light = OmniLight3D.new()
 	_ck_dash_light.light_color = dash_col
-	_ck_dash_light.light_energy = 0.36 if is_eta2 else 0.56
-	_ck_dash_light.light_specular = 1.45
-	_ck_dash_light.omni_range = 1.75
-	_ck_dash_light.omni_attenuation = 1.35
+	_ck_dash_light.light_energy = 0.22 if is_eta2 else 0.30
+	_ck_dash_light.light_specular = 1.20
+	_ck_dash_light.omni_range = 1.35
+	_ck_dash_light.omni_attenuation = 1.65
 	_ck_dash_light.light_cull_mask = c_mask
 	_ck_dash_light.shadow_enabled = false
 	_ck_dash_light.light_volumetric_fog_energy = 0.0
