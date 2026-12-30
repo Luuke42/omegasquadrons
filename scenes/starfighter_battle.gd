@@ -2147,6 +2147,9 @@ func _build_theater_world() -> void:
 				"hero_clear_strength": 0.68,
 			}, 73)
 			_surface_root.add_child(scar_clouds)
+			_weather_gpu = CinemaFX.build_weather_particles("rain")
+			_weather_gpu.amount_ratio = 0.0
+			_surface_root.add_child(_weather_gpu)
 
 			_build_scarif_architecture()
 			_build_scarif_tropical_foliage()
@@ -5137,6 +5140,9 @@ func _build_narkina_5_world() -> void:
 	_water_lightning = WATER_LIGHTNING_SCR.new()
 	_surface_root.add_child(_water_lightning)
 	_water_lightning.call("setup_ocean", _surface_root, "narkina_5", lake_y, n_sun, n_haze)
+	_weather_gpu = CinemaFX.build_weather_particles("rain")
+	_weather_gpu.amount_ratio = 0.0
+	_surface_root.add_child(_weather_gpu)
 	if _crash_fx != null and is_instance_valid(_crash_fx) and _crash_fx.has_method("set_water_fx"):
 		_crash_fx.call("set_water_fx", _water_lightning)
 
@@ -12326,6 +12332,17 @@ func _process(delta: float) -> void:
 			var spray: GPUParticles3D = _weather_gpu_aux if tid == "kamino" else (_weather_gpu if tid == "mon_cala" else null)
 			if spray != null:
 				spray.amount_ratio = 1.0 - smoothstep(50.0, 150.0, _player.global_position.y + 175.0)
+			if tid == "narkina_5" or tid == "scarif" or tid == "kamino":
+				var sky_vol_r: Node3D = CinemaFX.get_sky_volumes()
+				if sky_vol_r != null and sky_vol_r.has_method("get_weather"):
+					var w_vec_r: Variant = sky_vol_r.call("get_weather")
+					if w_vec_r is Vector2:
+						var rw_val: float = clampf((w_vec_r as Vector2).y, 0.0, 1.0)
+						var below_deck: float = 1.0 - smoothstep(420.0, 760.0, _player.global_position.y)
+						if tid == "kamino":
+							_weather_gpu.amount_ratio = lerpf(0.72, 1.0, rw_val) * below_deck
+						else:
+							_weather_gpu.amount_ratio = smoothstep(0.03, 0.50, rw_val) * below_deck
 	_update_physical_collisions(delta)
 	if _engaged and not _paused and not _round_over:
 		_update_wingman_attack_formation(delta)

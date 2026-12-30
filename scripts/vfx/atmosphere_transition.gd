@@ -955,6 +955,12 @@ func _apply_altitude(delta: float, instant: bool) -> void:
 			env.ssao_intensity = lerpf(1.78, 1.60, atmo_blend)
 
 		var gloom: float = CinemaFX.get_sky_gloom()
+		var weather_rain: float = 0.0
+		var sky_vol_w: Node3D = CinemaFX.get_sky_volumes()
+		if sky_vol_w != null and sky_vol_w.has_method("get_weather"):
+			var w_vec: Variant = sky_vol_w.call("get_weather")
+			if w_vec is Vector2:
+				weather_rain = clampf((w_vec as Vector2).y, 0.0, 1.0)
 		env.ambient_light_energy *= 1.0 - 0.35 * gloom
 		var fog_on: bool = atmo_blend > 0.12 or _cloud_passage > 0.04
 		env.fog_enabled = fog_on
@@ -971,6 +977,8 @@ func _apply_altitude(delta: float, instant: bool) -> void:
 			var wf_k: float = _weather_fog_blend * fog_t
 			var tgt_begin: float = float(_profile.get("fog_begin", 115.0)) * lerpf(1.0, _weather_fog_begin_mul, wf_k)
 			var tgt_end: float = float(_profile.get("fog_end", 3200.0)) * lerpf(1.0, _weather_fog_end_mul, wf_k)
+			var rain_haze_k: float = clampf(weather_rain * 0.85 + gloom * 0.35, 0.0, 1.0) * fog_t
+			tgt_end *= lerpf(1.0, 0.34, rain_haze_k)
 			var tgt_max: float = float(_profile.get("fog_depth_max", 0.80)) + _weather_fog_density_add * wf_k
 			# Pull fog softly closer right inside peak cloud deck so distant ocean/terrain dissolves cleanly into clouds!
 			var deck_close: float = _cloud_passage * _cloud_passage
@@ -1005,7 +1013,15 @@ func _apply_altitude(delta: float, instant: bool) -> void:
 		var s_col: Color = _profile.get("surf_sun_col", Color(1.0, 0.94, 0.82)) as Color
 		_key_sun.light_color = o_col.lerp(s_col, atmo_blend)
 		var base_se: float = lerpf(float(_profile.get("orb_sun_e", 2.95)), float(_profile.get("surf_sun_e", 2.55)), atmo_blend)
-		_key_sun.light_energy = base_se * (1.0 - _cloud_passage * 0.32)
+		var sun_gloom_k: float = CinemaFX.get_sky_gloom()
+		var sun_rain_k: float = 0.0
+		var sky_vol_s: Node3D = CinemaFX.get_sky_volumes()
+		if sky_vol_s != null and sky_vol_s.has_method("get_weather"):
+			var w_vec_s: Variant = sky_vol_s.call("get_weather")
+			if w_vec_s is Vector2:
+				sun_rain_k = clampf((w_vec_s as Vector2).y, 0.0, 1.0)
+		var storm_sun_mul: float = lerpf(1.0, 0.22, clampf(sun_gloom_k * 0.72 + sun_rain_k * 0.55, 0.0, 1.0) * atmo_blend)
+		_key_sun.light_energy = base_se * (1.0 - _cloud_passage * 0.32) * storm_sun_mul
 		var o_rot: Vector3 = _profile.get("orb_sun_rot", Vector3(-24.0, -48.0, 0.0)) as Vector3
 		var s_rot: Vector3 = _profile.get("surf_sun_rot", Vector3(-32.0, -42.0, 0.0)) as Vector3
 		_key_sun.rotation_degrees = _lerp_rotation(o_rot, s_rot, atmo_blend)
@@ -1046,7 +1062,13 @@ func _apply_altitude(delta: float, instant: bool) -> void:
 	if _player.has_method("set_atmosphere_feel"):
 		_player.call("set_atmosphere_feel", _reentry_heat, _cloud_passage, slip, _ascent_mach, atmo_blend)
 	if not instant:
-		FlightAudio.update_atmosphere_fx(_reentry_heat, _cloud_passage, _ascent_mach, atmo_blend)
+		var aud_rain: float = 0.0
+		var sky_vol_a: Node3D = CinemaFX.get_sky_volumes()
+		if sky_vol_a != null and sky_vol_a.has_method("get_weather"):
+			var w_vec_a: Variant = sky_vol_a.call("get_weather")
+			if w_vec_a is Vector2:
+				aud_rain = clampf((w_vec_a as Vector2).y, 0.0, 1.0)
+		FlightAudio.update_atmosphere_fx(_reentry_heat, maxf(_cloud_passage, aud_rain * 0.72 * atmo_blend), _ascent_mach, atmo_blend)
 
 	if y >= orbit_y:
 		_last_phase = "ORBIT"

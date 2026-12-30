@@ -385,19 +385,19 @@ void fragment() {
 		vec3 absorb = exp(-shore_depth * 2.0 * vec3(0.46, 0.075, 0.045));
 		float reef_n = texture(foam_lace, flat_xz * 0.0024 + vec2(0.17, 0.41)).b;
 		float reef_w = smoothstep(0.48, 0.78, reef_n) * smoothstep(0.9, 2.8, shore_depth) * (1.0 - smoothstep(4.5, 9.5, shore_depth));
-		vec3 bed_col = mix(vec3(0.72, 0.66, 0.52), vec3(0.10, 0.14, 0.10), reef_w * 0.78);
+		vec3 bed_col = mix(vec3(0.56, 0.52, 0.42), vec3(0.09, 0.13, 0.10), reef_w * 0.78);
 		float caust_a = texture(foam_lace, flat_xz * 0.055 + vec2(sea_time * 0.040, -sea_time * 0.030)).r;
 		float caust_b = texture(foam_lace, flat_xz * 0.072 + vec2(-sea_time * 0.035, sea_time * 0.045)).g;
 		float caust = min(caust_a, caust_b) * exp(-shore_depth * 0.24) * (1.0 - smoothstep(180.0, 950.0, dist));
-		bed_col *= (1.0 + caust * 1.35);
+		bed_col *= (1.0 + caust * 1.15);
 
-		// Deep cobalt outer ocean -> luminous turquoise inner lagoon -> transparent sandbar shoals
-		vec3 lagoon_turq = mix(vec3(0.018, 0.38, 0.52), vec3(0.055, 0.68, 0.66), smoothstep(0.25, 0.90, shore_shelf));
-		vec3 shallow_water = mix(body, lagoon_turq, clamp(shore_shelf * 0.92, 0.0, 0.95));
+		// Deep cobalt outer ocean -> rich Maldives turquoise inner lagoon -> transparent sandbar shoals
+		vec3 lagoon_turq = mix(vec3(0.014, 0.34, 0.48), vec3(0.032, 0.56, 0.58), smoothstep(0.25, 0.90, shore_shelf));
+		vec3 shallow_water = mix(body, lagoon_turq, clamp(shore_shelf * 0.94, 0.0, 0.96));
 		// Combine water column scattering with Beer-Lambert transmitted sea floor
-		vec3 shore_col = mix(shallow_water, bed_col, clamp(absorb.g * 0.92, 0.0, 0.96)) * mix(vec3(1.0), absorb * 1.35 + vec3(0.04, 0.24, 0.26), 0.42);
+		vec3 shore_col = mix(shallow_water, bed_col, clamp(absorb.g * 0.78, 0.0, 0.86)) * mix(vec3(1.0), absorb * 1.25 + vec3(0.03, 0.22, 0.25), 0.38);
 		// Keep lagoon saturated and rich (never washed out pale)
-		shore_col = mix(shallow_water, shore_col, 0.85);
+		shore_col = mix(shallow_water, shore_col, 0.82);
 		water = mix(water, shore_col, shore_in);
 
 		// Rolling shore surf bands (depth * 7.2m) + breaking whitewater around islands, Citadel octagon & pads (shore_dm)

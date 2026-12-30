@@ -108,28 +108,30 @@ const MAPS: Dictionary = {
 		"dust": [-150.0, 190.0, 0.00110, 1300.0, 100.0, 0.50, 2.6], "dust_col": Color(0.90, 0.94, 1.0),
 		"ground": Color(0.80, 0.84, 0.90), "shade": Color(0.46, 0.50, 0.60), "haze": 12000.0, "sky_gain": 0.75,
 	},
-	# White towers over a warm sea
+	# White towers over a warm sea, with a passing tropical rain shower
 	"scarif": {
 		"base": 420.0, "height": 1100.0, "cover": 0.47, "tall": 1.0, "wind": Vector2(-12.0, 5.0),
 		"front": [Vector2(-0.20, -0.98), 4200.0, 3000.0, 0.30], "high": [4200.0, 0.50, 0.42, 15000.0],
 		"ground": Color(0.26, 0.50, 0.56), "haze": 15000.0,
+		"cycle": [240.0, 0.78, 0.00038],
 	},
 	"mon_cala": {
 		"base": 380.0, "height": 1050.0, "cover": 0.56, "tall": 0.95, "wind": Vector2(-14.0, 6.0),
 		"front": [Vector2(0.70, -0.71), 3600.0, 2600.0, 0.45], "rain": 0.00022,
 		"ground": Color(0.16, 0.36, 0.44), "haze": 14000.0,
 	},
-	# Sunshine, clouds that build up fast, a downpour, and the sky opens again
+	# Sunshine, sweeping Hebrides storm banks that build up fast, a downpour, and the sky opens again
 	"narkina_5": {
-		"base": 420.0, "height": 1000.0, "cover": 0.42, "tall": 0.85, "erode": 0.70, "wind": Vector2(-26.0, 11.0), "rise": 3.0,
+		"base": 420.0, "height": 1000.0, "cover": 0.42, "tall": 0.85, "billow": 3600.0, "field": 20500.0, "erode": 0.44, "wind": Vector2(-26.0, 11.0), "rise": 3.0,
 		"front": [Vector2(0.55, -0.84), 3600.0, 3200.0, 0.30], "high": [4200.0, 0.48, 0.36, 15000.0],
 		"rain": 0.0, "ground": Color(0.34, 0.42, 0.50), "haze": 14000.0,
 		"cycle": [210.0, 0.94, 0.00060],
 	},
-	# The eye of the storm lies over the city
+	# The eye of the storm lies over the city, storm intensity swells and recedes
 	"kamino": {
 		"base": 340.0, "height": 1100.0, "cover": 0.80, "tall": 0.85, "thick": 0.070, "wind": Vector2(-24.0, 10.0), "rise": 5.0,
 		"eye": [0.0, -820.0, 820.0, 1.0], "high": [4200.0, 0.0, 0.0, 15000.0], "rain": 0.00045,
+		"cycle": [180.0, 0.95, 0.00068],
 		"ground": Color(0.10, 0.16, 0.22), "shade": Color(0.72, 0.74, 0.78), "haze": 8000.0, "beams": 0.65, "beam_len": 5000.0,
 		"profile": {"zenith_col": Color(0.12, 0.16, 0.205), "mid_col": Color(0.22, 0.285, 0.34), "horizon_col": Color(0.36, 0.425, 0.475),
 			"sun_col": Color(0.80, 0.88, 0.95), "surf_exp": 1.10},
@@ -153,9 +155,9 @@ const MAPS: Dictionary = {
 	},
 	# No ground: a rolling sea of cloud out of which towers rise
 	"bespin_day": {
-		"base": -600.0, "height": 1400.0, "cover": 0.42, "floor": 0.76, "tall": 1.0, "billow": 1900.0, "erode": 0.74, "field": 9500.0, "wind": Vector2(9.0, 4.0), "rise": 1.5,
+		"base": -600.0, "height": 1400.0, "cover": 0.42, "floor": 0.80, "tall": 1.0, "billow": 1900.0, "erode": 0.74, "field": 9500.0, "wind": Vector2(9.0, 4.0), "rise": 1.5,
 		"high": [3800.0, 0.55, 0.45, 15000.0], "tint": Color(1.0, 0.94, 0.86),
-		"clear": [[260.0, 180.0, -1520.0, 1350.0], [1180.0, 740.0, -4450.0, 2400.0]],
+		"clear": [[260.0, 180.0, -1520.0, 980.0], [1180.0, 740.0, -4450.0, 2200.0]],
 		"ground": Color(0.80, 0.72, 0.64), "shade": Color(0.50, 0.52, 0.58),
 		"haze": 20000.0, "beams": 0.35, "closed_top": 1200.0,
 		"profile": {"ground_col": Color(0.72, 0.70, 0.72)}, # through the gaps of the cloud sea one sees haze, not ground

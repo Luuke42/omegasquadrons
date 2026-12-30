@@ -79,6 +79,7 @@ uniform float reentry_sky_glow = 0.0;
 // Atmospheric sky parameters
 uniform sampler2D atmo_sky_tex : source_color, filter_linear_mipmap, repeat_enable;
 uniform float atmo_sky_tex_enabled = 0.0;
+uniform float atmo_sky_tex_lod = 0.0;
 uniform vec3 zenith_col : source_color = vec3(0.08, 0.34, 0.76);
 uniform vec3 mid_col : source_color = vec3(0.28, 0.58, 0.88);
 uniform vec3 horizon_col : source_color = vec3(0.78, 0.88, 0.96);
@@ -737,7 +738,7 @@ void sky() {
 		if (atmo_sky_tex_enabled > 0.5) {
 			float u_raw = fract(atan(d.x, -d.z) / 6.2831853 + 0.5 + TIME * 0.00045);
 			float v = clamp(acos(clamp(d.y, -1.0, 1.0)) / 3.14159265, 0.004, 0.996);
-			sky_col = textureLod(atmo_sky_tex, vec2(u_raw, v), 0.0).rgb;
+			sky_col = textureLod(atmo_sky_tex, vec2(u_raw, v), atmo_sky_tex_lod).rgb;
 			float h_mist = exp(-pow(d.y / 0.055, 2.0));
 			sky_col = mix(sky_col, eff_horizon, h_mist * 0.42);
 			if (d.y < -0.02) {
@@ -6526,8 +6527,10 @@ func apply_theater(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fil
 	if stex != null:
 		sm.set_shader_parameter("atmo_sky_tex", stex)
 		sm.set_shader_parameter("atmo_sky_tex_enabled", 1.0)
+		sm.set_shader_parameter("atmo_sky_tex_lod", 5.5 if (has_sky_volumes(theater) and not is_mobile_gfx()) else 0.0)
 	else:
 		sm.set_shader_parameter("atmo_sky_tex_enabled", 0.0)
+		sm.set_shader_parameter("atmo_sky_tex_lod", 0.0)
 
 	sm.set_shader_parameter("atmo_blend", atmo_b)
 	sm.set_shader_parameter("cloud_veil", 0.0)
@@ -7780,6 +7783,7 @@ uniform vec3 camera_velocity = vec3(0.0);
 uniform float fall_speed = 160.0;
 uniform float exposure_s = 0.036;
 uniform float drop_width = 0.045;
+uniform float rain_alpha = 1.0;
 
 varying float v_alpha;
 
@@ -7801,7 +7805,7 @@ void fragment() {
 	float across = UV.x * 2.0 - 1.0;
 	float ends = smoothstep(0.0, 0.3, UV.y) * (1.0 - smoothstep(0.7, 1.0, UV.y));
 	ALBEDO = tint.rgb;
-	ALPHA = tint.a * v_alpha * ends * (1.0 - across * across);
+	ALPHA = tint.a * rain_alpha * v_alpha * ends * (1.0 - across * across);
 }
 """
 
@@ -7826,6 +7830,17 @@ func _update_rain(delta: float) -> void:
 		vel = Vector3.ZERO
 	_rain_cam_vel = _rain_cam_vel.lerp(vel, 1.0 - exp(-10.0 * delta))
 	_rain_mat.set_shader_parameter("camera_velocity", _rain_cam_vel)
+	var r_alpha: float = 1.0
+	var sky_vol: Node3D = get_sky_volumes()
+	if sky_vol != null:
+		var w_v: Variant = sky_vol.call("get_weather")
+		if w_v is Vector2:
+			var rw: float = clampf((w_v as Vector2).y, 0.0, 1.0)
+			if _sky_volumes_theater == "narkina_5" or _sky_volumes_theater == "scarif":
+				r_alpha = smoothstep(0.02, 0.45, rw)
+			elif _sky_volumes_theater == "kamino":
+				r_alpha = lerpf(0.68, 1.15, rw)
+	_rain_mat.set_shader_parameter("rain_alpha", r_alpha)
 
 func build_weather_particles(kind: String) -> GPUParticles3D:
 	var p := GPUParticles3D.new()
