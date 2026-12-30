@@ -2,7 +2,7 @@
 """
 Omega Squadrons - Starkiller Base AAA Overhaul (Specialist Agent 13 of 18)
 Asset: First Order Armored Comms Spire & Planetary Targeting Radar Array
-Export: C:/Users/roese/Documents/godot-squadrons/assets/env/sk_comms_spire_aaa.glb
+Export: assets/env/sk_comms_spire_aaa.glb
 
 Architecture & Technical Spec:
 - Scale: ~42m wide brutalist terraced bunker base (Z = -12.0m embed skirt to Z = +26.0m),
@@ -39,13 +39,8 @@ from mathutils import Euler, Matrix, Vector
 # 1. PATHS & CONFIGURATION
 # =============================================================================
 
-EXPORT_PATH = r"C:\Users\roese\Documents\godot-squadrons\assets\env\sk_comms_spire_aaa.glb"
-SCRATCH_ROOT = (
-    r"C:\Users\roese\.t3\userdata\providers\antigravity"
-    r"\ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32"
-    r"\antigravity-acp\brain\1624bad6-6093-48a3-95bd-f34d4973df33"
-    r"\scratch\starkiller_v273"
-)
+EXPORT_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "assets", "env", "sk_comms_spire_aaa.glb"))
+SCRATCH_ROOT = os.path.join(os.environ.get("OMEGA_SCRATCH", os.environ.get("TEMP", "/tmp")), "starkiller_v273")
 TEX_DIR = os.path.join(SCRATCH_ROOT, "tex_agent13")
 HERO_RENDER_PATH = os.path.join(SCRATCH_ROOT, "agent13_comms_spire_hero.png")
 

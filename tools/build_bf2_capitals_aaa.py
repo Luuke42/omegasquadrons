@@ -35,14 +35,9 @@ from mathutils import Matrix, Vector
 from PIL import Image
 
 
-REPO_ROOT = r"C:\Users\roese\Documents\godot-squadrons"
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 FOTG_DIR = os.path.join(REPO_ROOT, "assets", "fotg")
-RENDER_DIR = (
-    r"C:\Users\roese\.t3\userdata\providers\antigravity"
-    r"\ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32"
-    r"\antigravity-acp\brain\1624bad6-6093-48a3-95bd-f34d4973df33"
-    r"\scratch\bf2_overhaul\s6_assets"
-)
+RENDER_DIR = os.path.join(os.environ.get("OMEGA_SCRATCH", os.environ.get("TEMP", "/tmp")), "bf2_overhaul", "s6_assets")
 TEX_TMP_DIR = os.path.join(RENDER_DIR, "tex_tmp")
 os.makedirs(RENDER_DIR, exist_ok=True)
 os.makedirs(TEX_TMP_DIR, exist_ok=True)

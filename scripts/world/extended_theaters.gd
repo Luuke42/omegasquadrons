@@ -13,6 +13,7 @@ signal reactor_destroyed_notice(title: String, col: Color)
 signal objective_ticket_delta(team_damaged: String, ticket_loss: int)
 
 const REALWORLD_TERRAIN_SCR := preload("res://scripts/world/realworld_terrain.gd")
+const LOD_CELLS_SCR := preload("res://scripts/world/lod_cells.gd")
 const STARKILLER_DIRECTOR_SCR := preload("res://scripts/world/starkiller_director.gd")
 var _realworld_terrain: Node3D = null
 
@@ -20,109 +21,178 @@ func get_realworld_terrain() -> Node3D:
 	return _realworld_terrain
 
 const MUSTAFAR_LAVA_SHADER := """
+// Draft Paket G: Mustafar DEM Flow-Advected Molten Lava Shader (Plan G.1 - G.2 + UEBERGABE_2 5.9 facet fix)
+// Drop-in replacement for MUSTAFAR_LAVA_SHADER in scripts/world/extended_theaters.gd.
+// IMPORTANT mesh requirement in extended_theaters.gd:
+//   Subdivide MustafarMagmaGlow PlaneMesh (subdivide_width = 96, subdivide_depth = 96) to prevent 20km
+//   perspective-clip depth wobble at grazing camera angles (sun/away views), paired with the submerged
+//   riverbed depression + removal of solid-yellow lava_rim in realworld_terrain_shader_f.gdshader!
+// - Reads baked DEM flow map (mustafar_lava_flow.png: RG=direction, B=speed, A=river_mask)
+// - Dual-phase flow advection drifts cooling dark basalt crust plates along canyon bends
+//   (fast in channel center, slow & heavily crusted along canyon banks!)
+// - Enforces Plan G.1 strictly: 75..85% dark jagged basalt crust, ONLY 15..25% glowing molten cracks!
+// - Physical blackbody temperature ramp: deep cherry-red -> magma orange -> golden-yellow (NEVER white-clipped!)
+// - Preserves #ifdef ENGINE_HAZE and Nyquist distance anti-shimmer filtering.
+// - Full code-update fallback: works cleanly even when flow_tex / scan_lava004_* are absent!
+// Strictly 7-bit ASCII, LF endings.
+
 shader_type spatial;
 render_mode cull_back, diffuse_burley, specular_schlick_ggx;
 
-uniform float time_scale = 0.065;
+uniform sampler2D flow_tex : filter_linear_mipmap, repeat_disable;
+uniform sampler2D lava_alb_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D lava_nrm_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D lava_rgh_tex : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D lava_emi_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+
+uniform float has_flow_tex = 0.0;
+uniform float has_lava_scan = 0.0;
+uniform vec2 dem_origin = vec2(-10000.0, -11200.0);
+uniform float world_size = 20000.0;
+uniform float time_scale = 0.14;
+uniform float uv_scale = 0.018;
+uniform float flow_amp = 0.42;
+
 varying vec3 v_wpos;
 
 void vertex() {
 	v_wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 
-float h21(vec2 p) {
+float lf_h21(vec2 p) {
 	p = fract(p * vec2(127.1, 311.7));
 	p += dot(p, p + 34.23);
 	return fract(p.x * p.y);
 }
 
-// Quintic C2 value noise eliminates polygonal grid kinks on foreground lava flow
-float n2(vec2 p) {
+float lf_n2(vec2 p) {
 	vec2 i = floor(p);
 	vec2 f = fract(p);
 	f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
 	return mix(
-		mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x),
-		mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x),
+		mix(lf_h21(i), lf_h21(i + vec2(1.0, 0.0)), f.x),
+		mix(lf_h21(i + vec2(0.0, 1.0)), lf_h21(i + vec2(1.0, 1.0)), f.x),
 		f.y
 	);
 }
 
-// Analytically band-limited FBM: each octave smoothly converges to its mean (0.5)
-// before its feature wavelength falls below the pixel footprint (ZERO lava shimmer!)
-float fbm_aa(vec2 p, float px_p, int octaves) {
-	float v = 0.0;
-	float a = 0.5;
-	float w_sum = 0.0;
-	float freq = 1.0;
-	mat2 r = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8));
-	for (int i = 0; i < 5; i++) {
-		if (i >= octaves) {
-			break;
-		}
-		float band = 1.0 - smoothstep(0.14, 0.48, px_p * freq);
-		float s_val = (band > 0.005) ? mix(0.5, n2(p), band) : 0.5;
-		v += a * s_val;
-		w_sum += a;
-		p = r * p * 2.04 + vec2(1.7, -1.1);
-		freq *= 2.04;
-		a *= 0.5;
-	}
-	return v / max(0.0001, w_sum);
+vec2 unpack_nrm(vec2 rg) {
+	vec2 xy = rg * 2.0 - 1.0;
+	float z = sqrt(max(0.04, 1.0 - clamp(dot(xy, xy), 0.0, 0.96)));
+	return xy / max(0.38, z);
 }
 
 void fragment() {
-	// Episode III Mustafar molten river: band-limited incandescent magma & drifting cooling basalt rafts
-	vec2 wp = v_wpos.xz * 0.0052;
 	float cam_d = length(CAMERA_POSITION_WORLD - v_wpos);
 	vec3 view_dir_w = (CAMERA_POSITION_WORLD - v_wpos) / max(0.001, cam_d);
 	float ndv = clamp(abs(dot(vec3(0.0, 1.0, 0.0), view_dir_w)), 0.0, 1.0);
 	float graze_aa = pow(1.0 - ndv, 2.0);
 	float dist_aa = smoothstep(140.0, 1200.0, cam_d);
-	float px_wp = max(max(length(dFdx(wp)), length(dFdy(wp))), cam_d * 0.0052 * 0.0014);
 
-	vec2 flow = vec2(TIME * time_scale * 0.16, TIME * time_scale * 0.58);
-	vec2 warp = vec2(
-		fbm_aa(wp * 1.4 + flow * 0.65, px_wp * 1.4, 4),
-		fbm_aa(wp * 1.4 + vec2(5.2, 1.3) - flow * 0.48, px_wp * 1.4, 4)
-	);
-	float f1 = fbm_aa(wp * 1.9 + warp * 1.15 + flow, px_wp * 1.9, 5);
-	float f2 = fbm_aa(wp * 4.6 - warp * 0.72 + flow * 1.45, px_wp * 4.6, 5);
-	float f_mix = f1 * 0.64 + f2 * 0.36;
-	// Smooth rounded ridge normalized strictly to [0, 1] so incandescent magma contrast stays vivid!
-	float s = f_mix * 2.0 - 1.0;
-	float ridge_soft = mix(0.012, 0.065, max(dist_aa, graze_aa * 0.65));
-	float r_peak = 1.0 - sqrt(ridge_soft);
-	float r_trough = 1.0 - sqrt(1.0 + ridge_soft);
-	float ridge = clamp((1.0 - sqrt(s * s + ridge_soft) - r_trough) / max(0.001, r_peak - r_trough), 0.0, 1.0);
-	float r_fw = clamp(fwidth(ridge) * 1.45 + dist_aa * 0.14, 0.0, 0.24);
+	// Lookup DEM-baked channel flow vector & center/bank speed profile
+	vec2 u01 = clamp((v_wpos.xz - dem_origin) / max(1.0, world_size), vec2(0.001), vec2(0.999));
+	vec4 f_s = (has_flow_tex > 0.5) ? texture(flow_tex, u01) : vec4(0.59, 0.98, 0.72, 1.0);
+	vec2 flow_dir = f_s.rg * 2.0 - 1.0;
+	float f_len = length(flow_dir);
+	flow_dir = (f_len > 0.02) ? (flow_dir / f_len) : vec2(0.18, 0.98);
+	// Fast channel core, slow viscous banks (Plan G.2)
+	float chan_speed = mix(0.20, 1.0, clamp(f_s.b, 0.0, 1.0));
+	vec2 vel = flow_dir * (flow_amp * chan_speed);
 
-	// Distance-filtered cooling basalt rafts vs blazing incandescent magma & golden-white veins
-	float molten = smoothstep(0.50 - r_fw * 0.45, 0.85 + r_fw * 0.45, ridge);
-	float vein_sharp = smoothstep(0.83 - r_fw * 0.55, 0.96 + r_fw * 0.55, ridge);
-	float white_vein = mix(vein_sharp, molten * 0.42, smoothstep(380.0, 1850.0, cam_d));
-	float crust_crack = smoothstep(0.28 - r_fw * 0.35, 0.52 + r_fw * 0.35, ridge) * 0.34;
-	float rock_tex = fbm_aa(wp * 14.0 + warp * 0.35, px_wp * 14.0, 3);
+	// Dual-phase flow-map advection so basalt crust plates genuinely drift along bends without stretching!
+	float t_flow = TIME * time_scale;
+	float ph0 = fract(t_flow);
+	float ph1 = fract(t_flow + 0.5);
+	float blend = abs(2.0 * ph0 - 1.0);
 
-	vec3 crust = vec3(0.025, 0.018, 0.016) + vec3(0.042, 0.020, 0.014) * rock_tex;
-	vec3 magma_deep = vec3(0.62, 0.055, 0.005);
-	vec3 magma_mid = vec3(0.98, 0.28, 0.018);
-	vec3 magma_hot = vec3(1.0, 0.72, 0.16);
-	vec3 lava_col = mix(magma_deep, magma_mid, molten);
-	lava_col = mix(lava_col, magma_hot, white_vein);
-	float e_mul = crust_crack * 0.34 + molten * 1.16 + white_vein * 1.05;
+	vec2 base_uv = v_wpos.xz * uv_scale;
+	vec2 uv0 = base_uv - vel * ph0;
+	vec2 uv1 = base_uv - vel * ph1 + vec2(0.37, 0.61);
 
-	// Match Mustafar caldera volcanic aerial haze at far distance
+	// Secondary large-scale raft breakup (prevents tiling over multi-kilometer magma lakes!)
+	vec2 macro_uv = v_wpos.xz * (uv_scale * 0.24) - flow_dir * (TIME * time_scale * 0.08 * chan_speed);
+	float raft_macro = lf_n2(macro_uv) * 0.65 + lf_n2(macro_uv * 2.1 + vec2(4.1, -2.7)) * 0.35;
+
+	float crack_heat = 0.0;
+	vec3 crust_alb = vec3(0.032, 0.024, 0.022);
+	float crust_rgh = 0.90;
+	vec2 n_slope = vec2(0.0);
+
+	if (has_lava_scan > 0.5) {
+		float mip_b = mix(0.0, 0.55, max(dist_aa * 0.7, graze_aa * 0.8));
+		vec3 alb0 = texture(lava_alb_tex, uv0, mip_b).rgb;
+		vec3 alb1 = texture(lava_alb_tex, uv1, mip_b).rgb;
+		crust_alb = mix(alb0, alb1, blend) * vec3(0.26, 0.22, 0.21);
+
+		vec3 emi0 = texture(lava_emi_tex, uv0, mip_b).rgb;
+		vec3 emi1 = texture(lava_emi_tex, uv1, mip_b).rgb;
+		float raw_e = dot(mix(emi0, emi1, blend), vec3(0.45, 0.45, 0.10));
+
+		float rgh0 = texture(lava_rgh_tex, uv0, mip_b).r;
+		float rgh1 = texture(lava_rgh_tex, uv1, mip_b).r;
+		crust_rgh = mix(0.68, 0.95, mix(rgh0, rgh1, blend));
+
+		if (cam_d < 900.0) {
+			vec2 n0 = unpack_nrm(texture(lava_nrm_tex, uv0, mip_b + 0.15).rg);
+			vec2 n1 = unpack_nrm(texture(lava_nrm_tex, uv1, mip_b + 0.15).rg);
+			n_slope = mix(n0, n1, blend) * (1.0 - smoothstep(280.0, 900.0, cam_d));
+		}
+
+		// Narrow the glowing fissures so strictly ~15..25% of river surface glows brightly (Plan G.1)!
+		// Banks cool faster into darker crust; fast channel center stays hotter and more fractured.
+		float shore_cool = mix(0.14, -0.05, chan_speed);
+		float raft_mod = (raft_macro - 0.5) * 0.24 + shore_cool;
+		crack_heat = smoothstep(0.26 + raft_mod, 0.72 + raft_mod * 0.5, raw_e);
+	} else {
+		// Clean procedural fallback if scan_lava004 is absent
+		float n0 = lf_n2(uv0 * 4.2) * 0.65 + lf_n2(uv0 * 9.5 + vec2(3.1, -1.7)) * 0.35;
+		float n1 = lf_n2(uv1 * 4.2) * 0.65 + lf_n2(uv1 * 9.5 + vec2(3.1, -1.7)) * 0.35;
+		float nm = mix(n0, n1, blend);
+		float ridge = 1.0 - abs(nm * 2.0 - 1.0);
+		float thresh = mix(0.78, 0.64, chan_speed) + (raft_macro - 0.5) * 0.14;
+		crack_heat = smoothstep(thresh, min(0.98, thresh + 0.22), ridge);
+		crust_alb = vec3(0.028, 0.020, 0.018) * (0.75 + 0.50 * nm);
+	}
+
+	// Subtle breathing pulse along the fast magma core + cool crusted shore transition (f_s.a)
+	float shore_crust = (has_flow_tex > 0.5) ? smoothstep(0.04, 0.36, f_s.a) : 1.0;
+	float pulse = 0.90 + 0.10 * sin(TIME * 1.4 + raft_macro * 8.0);
+	float temp = clamp(crack_heat * pulse * mix(0.28, 1.0, shore_crust), 0.0, 1.0);
+
+	// Physical temperature color ramp: deep cherry-red -> magma orange -> hot golden-yellow (NEVER white-clipped!)
+	vec3 c_red = vec3(0.56, 0.042, 0.004);
+	vec3 c_orange = vec3(1.00, 0.27, 0.016);
+	vec3 c_yellow = vec3(1.00, 0.68, 0.14);
+	vec3 magma_col = mix(c_red, c_orange, smoothstep(0.08, 0.56, temp));
+	magma_col = mix(magma_col, c_yellow, smoothstep(0.56, 0.96, temp));
+
+	// Energy calibrated for AgX filmic tone mapping (glowing orange-gold magma veins pop crisply!)
+	float em_gain = mix(0.0, 4.60, pow(temp, 1.15)) * mix(0.80, 1.18, chan_speed);
+
+	// Anti-shimmer distance filtering: converge sub-pixel veins to natural mean glow far away
+	float px_uv = max(length(dFdx(base_uv)), length(dFdy(base_uv)));
+	float seen = 1.0 - smoothstep(0.08, 0.36, px_uv);
+	vec3 mean_glow = vec3(0.55, 0.14, 0.018) * mix(0.60, 1.15, chan_speed);
+	vec3 final_em = mix(mean_glow, magma_col * em_gain, seen);
+
+	vec3 world_n = normalize(vec3(n_slope.x * 0.65, 1.0, n_slope.y * 0.65));
+	NORMAL = normalize((VIEW_MATRIX * vec4(world_n, 0.0)).xyz);
+
+#ifdef ENGINE_HAZE
+	float aerial = 0.0;
+#else
 	float aerial = pow(smoothstep(950.0, 6200.0, cam_d), 1.45) * 0.44;
+#endif
 	vec3 haze_tint = vec3(0.42, 0.14, 0.045) * 0.38;
-	vec3 base_alb = mix(crust, vec3(0.14, 0.026, 0.008), molten * 0.65);
+	vec3 base_alb = mix(crust_alb, vec3(0.10, 0.018, 0.005), temp * 0.60);
 
 	ALBEDO = mix(base_alb, haze_tint, aerial);
-	ROUGHNESS = clamp(mix(0.92, 0.52, molten) + dist_aa * 0.22 + graze_aa * 0.20 + aerial * 0.12, 0.48, 0.97);
-	METALLIC = 0.04 * (1.0 - dist_aa * 0.6);
-	SPECULAR = mix(0.26, 0.10, max(dist_aa, graze_aa));
-	EMISSION = lava_col * e_mul * (1.0 - aerial * 0.55);
+	ROUGHNESS = clamp(mix(crust_rgh, 0.48, temp) + dist_aa * 0.22 + graze_aa * 0.18, 0.44, 0.97);
+	METALLIC = 0.05 * (1.0 - temp) * (1.0 - dist_aa * 0.6);
+	SPECULAR = mix(0.28, 0.10, max(dist_aa, graze_aa));
+	EMISSION = final_em * (1.0 - aerial * 0.55);
 }
+
 """
 
 const SOLAR_STAR_SHADER := """
@@ -161,16 +231,19 @@ void fragment() {
 	vec3 n = normalize(NORMAL);
 	vec3 v = normalize(VIEW);
 	float ndv = clamp(dot(n, v), 0.0, 1.0);
-	float gran = fbm3(n * 5.2 + vec3(TIME * 0.08, -TIME * 0.05, TIME * 0.04));
-	float spots = smoothstep(0.32, 0.78, fbm3(n * 2.8 - vec3(TIME * 0.03, TIME * 0.06, 0.0)));
-	float limb = pow(ndv, 0.62);
-	float rim_flare = pow(1.0 - ndv, 3.2);
-	vec3 deep_red = vec3(0.75, 0.16, 0.02);
-	vec3 orange_p = vec3(1.0, 0.48, 0.08);
-	vec3 white_hot = vec3(1.0, 0.92, 0.62);
-	vec3 col = mix(deep_red, orange_p, gran * 0.8 + spots * 0.25);
-	col = mix(col, white_hot, clamp(pow(gran, 1.8) * limb + rim_flare * 0.25, 0.0, 1.0));
-	ALBEDO = col * (0.85 + limb * 1.45 + rim_flare * 1.15);
+	float gran = fbm3(n * 6.8 + vec3(TIME * 0.07, -TIME * 0.04, TIME * 0.03));
+	float fine = fbm3(n * 16.0 - vec3(TIME * 0.09, TIME * 0.05, -TIME * 0.04));
+	float spots = smoothstep(0.36, 0.82, fbm3(n * 3.1 - vec3(TIME * 0.025, TIME * 0.05, 0.0)));
+	// Physical solar limb darkening (Eddington profile) + bright chromospheric rim flare
+	float limb = 0.35 + 0.65 * pow(ndv, 0.72);
+	float rim_flare = pow(1.0 - ndv, 4.2) * (0.65 + 0.35 * fine);
+	vec3 deep_red = vec3(0.62, 0.10, 0.012);
+	vec3 orange_p = vec3(1.0, 0.44, 0.06);
+	vec3 white_hot = vec3(1.0, 0.90, 0.58);
+	float cells = clamp(gran * 0.68 + fine * 0.32 - spots * 0.24, 0.0, 1.0);
+	vec3 col = mix(deep_red, orange_p, smoothstep(0.18, 0.68, cells));
+	col = mix(col, white_hot, clamp(pow(cells, 2.2) * limb + rim_flare * 0.30, 0.0, 1.0));
+	ALBEDO = col * (0.55 + limb * 1.55 + rim_flare * 1.20);
 }
 """
 
@@ -226,13 +299,15 @@ void fragment() {
 
 const FORCE_BOLT_SHADER := """
 shader_type spatial;
-render_mode unshaded, blend_add, depth_draw_never, cull_disabled, fog_disabled;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, fog_disabled, skip_vertex_transform;
 
 uniform vec3 bolt_col : source_color = vec3(0.35, 0.65, 1.0);
 uniform vec3 core_col : source_color = vec3(1.0, 0.99, 1.0);
 uniform vec3 violet_col : source_color = vec3(0.52, 0.34, 1.0);
 uniform float is_core = 1.0;
 uniform float intensity = 3.6;
+
+// THIN_LINE_VERTEX
 
 void fragment() {
 	float gx = exp(-pow((UV.x - 0.5) * 4.2, 2.0));
@@ -253,6 +328,7 @@ void fragment() {
 		ALBEDO = col * intensity * e;
 		ALPHA = clamp(outer * end_cap * seg_b * 0.85, 0.0, 1.0);
 	}
+	ALPHA *= v_thin;
 }
 """
 
@@ -723,6 +799,8 @@ var _exegol_glow_mat: ShaderMaterial = null
 var _exegol_flash_e: float = 0.0
 var _exegol_flash_dir: Vector3 = Vector3(0.18, 0.36, -0.92)
 var _exegol_active_idx: int = 0
+var _exegol_strokes: int = 0
+var _exegol_stroke_cd: float = 0.0
 
 static var _shader_param_cache: Dictionary = {}
 static var _storm_flash_checked: bool = false
@@ -1171,37 +1249,10 @@ static func _subdivide_bolt_pts(a: Vector3, b: Vector3, depth: int, jitter: floa
 	return pts
 
 static func _emit_ribbon_strip(im: ImmediateMesh, pts: Array, w0: float, w1: float, bright: float = 1.0) -> void:
-	var n: int = pts.size()
-	if n < 2:
-		return
-	var col_v := Color(bright, bright, bright, 1.0)
-	im.surface_set_color(col_v)
-	var inv_n: float = 1.0 / float(n - 1)
-	for plane_i in range(2):
-		for i in range(n - 1):
-			var t0: float = float(i) * inv_n
-			var t1: float = float(i + 1) * inv_n
-			var p0: Vector3 = pts[i]
-			var p1: Vector3 = pts[i + 1]
-			var dir: Vector3 = p1 - p0
-			if dir.length_squared() < 0.0001:
-				continue
-			dir = dir.normalized()
-			var ref_v: Vector3 = Vector3.FORWARD if absf(dir.z) < 0.90 else Vector3.RIGHT
-			var s0: Vector3 = dir.cross(ref_v).normalized()
-			var side: Vector3 = s0 if plane_i == 0 else dir.cross(s0).normalized()
-			var hw0: float = lerpf(w0, w1, t0)
-			var hw1: float = lerpf(w0, w1, t1)
-			var l0: Vector3 = p0 - side * hw0
-			var r0: Vector3 = p0 + side * hw0
-			var l1: Vector3 = p1 - side * hw1
-			var r1: Vector3 = p1 + side * hw1
-			im.surface_set_uv(Vector2(0.0, t0)); im.surface_add_vertex(l0)
-			im.surface_set_uv(Vector2(1.0, t0)); im.surface_add_vertex(r0)
-			im.surface_set_uv(Vector2(1.0, t1)); im.surface_add_vertex(r1)
-			im.surface_set_uv(Vector2(0.0, t0)); im.surface_add_vertex(l0)
-			im.surface_set_uv(Vector2(1.0, t1)); im.surface_add_vertex(r1)
-			im.surface_set_uv(Vector2(0.0, t1)); im.surface_add_vertex(l1)
+	var half_widths := PackedFloat32Array()
+	for i in range(pts.size()):
+		half_widths.append(lerpf(w0, w1, float(i) / float(maxi(pts.size() - 1, 1))))
+	CinemaFX.add_thin_line(im, pts, half_widths, bright)
 
 static func _build_jagged_force_bolt(seed_val: int, height_m: float, core_mat: ShaderMaterial, glow_mat: ShaderMaterial) -> Node3D:
 	var rng := RandomNumberGenerator.new()
@@ -1739,10 +1790,7 @@ func _build_lucrehulk_dock(
 			"probe_intensity": 0.82,
 			"blend_distance": 24.0,
 			"max_distance": 600.0,
-			"fog_density": 0.0045,
-			"fog_albedo": Color(0.90, 0.72, 0.42),
-			"fog_emission": Color(0.03, 0.02, 0.006),
-			"fog_edge_fade": 0.35,
+			"fog_density": 0.0, # the spire is a closed hull, fog around it would hang in open space
 		})
 
 	var docked_specs: Array = [
@@ -1917,21 +1965,22 @@ func _build_fondor(
 	# 3. Crackling Blue Electrical Plasma Arcs on Tunnel Power Core Nodes (BF2 uploaded_media_2!)
 	#    Strictly mounted high in ceiling bay (Y >= +42m) & named with "Lightning" so zero collision!
 	var arc_sh := Shader.new()
-	arc_sh.code = FORCE_BOLT_SHADER
+	arc_sh.code = CinemaFX.with_thin_lines(FORCE_BOLT_SHADER)
 	var arc_core_mat := ShaderMaterial.new()
 	arc_core_mat.shader = arc_sh
 	arc_core_mat.set_shader_parameter("core_col", Color(0.95, 0.99, 1.0))
 	arc_core_mat.set_shader_parameter("bolt_col", Color(0.28, 0.78, 1.0))
 	arc_core_mat.set_shader_parameter("violet_col", Color(0.36, 0.56, 1.0))
 	arc_core_mat.set_shader_parameter("is_core", 1.0)
-	arc_core_mat.set_shader_parameter("intensity", 4.6)
+	arc_core_mat.set_shader_parameter("intensity", 6.9)
 	var arc_glow_mat := ShaderMaterial.new()
 	arc_glow_mat.shader = arc_sh
 	arc_glow_mat.set_shader_parameter("core_col", Color(0.76, 0.94, 1.0))
 	arc_glow_mat.set_shader_parameter("bolt_col", Color(0.22, 0.72, 1.0))
 	arc_glow_mat.set_shader_parameter("violet_col", Color(0.32, 0.50, 1.0))
 	arc_glow_mat.set_shader_parameter("is_core", 0.0)
-	arc_glow_mat.set_shader_parameter("intensity", 2.0)
+	arc_glow_mat.set_shader_parameter("min_half_px", 5.0)
+	arc_glow_mat.set_shader_parameter("intensity", 3.0)
 
 	var core_arc_specs: Array = [
 		[Vector3(-9.5, 23.0, 680.0) * FD_SCALE, Vector3(0.0, 0.0, 90.0), 12.0 * FD_SCALE],
@@ -2384,7 +2433,7 @@ func _build_geonosis_rings(root: Node3D, vfx: SpaceVFX, tumbling_asteroids: Arra
 		if g_scn != null:
 			var g_tmp := g_scn.instantiate() as Node3D
 			if g_tmp != null:
-				g_mesh = _bake_scene_to_array_mesh(g_tmp)
+				g_mesh = LOD_CELLS_SCR.with_lods(_bake_scene_to_array_mesh(g_tmp))
 				g_tmp.queue_free()
 		if g_mesh != null:
 			var gr_cnt: int = 550 if is_mob_gr else 2000
@@ -2405,8 +2454,8 @@ func _build_geonosis_rings(root: Node3D, vfx: SpaceVFX, tumbling_asteroids: Arra
 			gr_mmi.name = "GeonosisRingGravelSheet"
 			gr_mmi.multimesh = gr_mm
 			gr_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			gr_mmi.custom_aabb = AABB(Vector3(-2600.0, -600.0, -2800.0), Vector3(5200.0, 1400.0, 4000.0))
 			root.add_child(gr_mmi)
+			LOD_CELLS_SCR.split(gr_mmi, is_mob_gr)
 
 	# 3D Volumetric Sunlit Golden-Amber Planetary Ring Dust Band + Sparkling Ring Motes
 	root.add_child(CinemaFX.build_volumetric_weather_volume(
@@ -2479,18 +2528,35 @@ func _build_mustafar(surface_root: Node3D, vfx: SpaceVFX, perch_ctrl: VulturePer
 		"haze_end": 6200.0,
 		"haze_strength": 0.56,
 		"waterline_y": -135.4,
+		"lava_underglow_strength": 1.15,
+		"lava_underglow_col": Color(1.0, 0.28, 0.04),
 	})
 	_realworld_terrain = rw_must
 
 	# 2. Glowing braided molten magma river plane pooling cleanly inside the carved 20km volcanic canyons
 	var lava_sh := Shader.new()
-	lava_sh.code = MUSTAFAR_LAVA_SHADER
+	lava_sh.code = CinemaFX.with_engine_haze(MUSTAFAR_LAVA_SHADER)
 	var lmat := ShaderMaterial.new()
 	lmat.shader = lava_sh
+	lmat.set_shader_parameter("dem_origin", Vector2(-10000.0, -11200.0))
+	lmat.set_shader_parameter("world_size", 20000.0)
+	if ResourceLoader.exists("res://assets/terrain/mustafar_lava_flow.png"):
+		lmat.set_shader_parameter("flow_tex", ResourceLoader.load("res://assets/terrain/mustafar_lava_flow.png"))
+		lmat.set_shader_parameter("has_flow_tex", 1.0)
+	if ResourceLoader.exists("res://assets/terrain/scan_lava004_alb.jpg") and ResourceLoader.exists("res://assets/terrain/scan_lava004_emi.jpg"):
+		lmat.set_shader_parameter("lava_alb_tex", ResourceLoader.load("res://assets/terrain/scan_lava004_alb.jpg"))
+		lmat.set_shader_parameter("lava_emi_tex", ResourceLoader.load("res://assets/terrain/scan_lava004_emi.jpg"))
+		if ResourceLoader.exists("res://assets/terrain/scan_lava004_n.jpg"):
+			lmat.set_shader_parameter("lava_nrm_tex", ResourceLoader.load("res://assets/terrain/scan_lava004_n.jpg"))
+		if ResourceLoader.exists("res://assets/terrain/scan_lava004_r.jpg"):
+			lmat.set_shader_parameter("lava_rgh_tex", ResourceLoader.load("res://assets/terrain/scan_lava004_r.jpg"))
+		lmat.set_shader_parameter("has_lava_scan", 1.0)
 	var magma_sea := MeshInstance3D.new()
 	magma_sea.name = "MustafarMagmaGlow"
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(20000.0, 20000.0)
+	pm.subdivide_width = 96
+	pm.subdivide_depth = 96
 	magma_sea.mesh = pm
 	magma_sea.material_override = lmat
 	magma_sea.position = Vector3(0.0, -135.4, -1200.0)
@@ -2675,15 +2741,6 @@ func _build_vong_coruscant(root: Node3D, vfx: SpaceVFX) -> void:
 		_apply_distant_atmo_ship(vc_senate, Color(0.30, 0.16, 0.12), 0.62, 0.48, 0.54)
 		CinemaFX._disable_shadow_recursive(vc_senate)
 		root.add_child(vc_senate)
-	root.add_child(CinemaFX.build_volumetric_billow_plumes(
-		[Vector3(-340.0, 140.0, -720.0), Vector3(320.0, 120.0, -820.0)],
-		[280.0, 310.0],
-		[36.0, 42.0],
-		Color(0.16, 0.08, 0.07),
-		Color(1.0, 0.44, 0.12),
-		Vector3(0.7, 0.2, 0.6),
-		2707
-	))
 	_spawn_distant_skybox_fleet(root, "VongFleet", [
 		["res://assets/og/vong_dreadnought.glb", 1420.0, Vector3(-2080.0, 560.0, -3450.0), Vector3(3.0, 24.0, -4.0)],
 		["res://assets/og/vong_miid_roik.glb", 1240.0, Vector3(2120.0, 640.0, -3820.0), Vector3(-2.0, -32.0, 4.0)],
@@ -2843,7 +2900,7 @@ static func _extract_pine_mesh_info(glb_path: String) -> Dictionary:
 				if baked.get_surface_count() > 0:
 					var bb: AABB = baked.get_aabb()
 					return {
-						"mesh": baked,
+						"mesh": LOD_CELLS_SCR.with_lods(baked),
 						"base_y": bb.position.y,
 						"height": maxf(1.0, bb.size.y),
 					}
@@ -3040,8 +3097,8 @@ func _build_starkiller_base(
 		pine_mmi.name = "SnowPineForest"
 		pine_mmi.multimesh = pine_mm
 		pine_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if CinemaFX.is_mobile_gfx() else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-		pine_mmi.custom_aabb = AABB(Vector3(-1700.0, -320.0, -1700.0), Vector3(3400.0, 640.0, 2600.0))
 		surface_root.add_child(pine_mmi)
+		LOD_CELLS_SCR.split(pine_mmi, CinemaFX.is_mobile_gfx())
 
 	# 3. 3D Volumetric Trench Blowing Snow-Squall & Steam Layer
 	surface_root.add_child(CinemaFX.build_volumetric_weather_volume(
@@ -3197,15 +3254,6 @@ func _build_supremacy_dqar(root: Node3D, vfx: SpaceVFX) -> void:
 			re_n.position = res_esc[2] as Vector3
 			CinemaFX._disable_shadow_recursive(re_n)
 			root.add_child(re_n)
-	root.add_child(CinemaFX.build_volumetric_billow_plumes(
-		[Vector3(-420.0, 165.0, -1080.0), Vector3(440.0, 155.0, -1160.0)],
-		[280.0, 310.0],
-		[38.0, 42.0],
-		Color(0.10, 0.11, 0.14),
-		Color(1.0, 0.48, 0.14),
-		Vector3(0.5, 0.1, 0.8),
-		2017
-	))
 	_spawn_distant_skybox_fleet(root, "SupremacyFleet", [
 		["res://assets/og/finalizer.glb", 1580.0, Vector3(-2240.0, 560.0, -3420.0), Vector3(3.0, 24.0, -4.0)],
 		["res://assets/og/finalizer.glb", 1620.0, Vector3(2280.0, 520.0, -3680.0), Vector3(4.0, -28.0, 5.0)],
@@ -3241,8 +3289,8 @@ func _build_exegol(surface_root: Node3D, vfx: SpaceVFX, radar_contacts: Array, e
 		"h_max": 260.0,
 		"biome": "obsidian",
 		"cast_shadow": true,
-		"base_col": Color(0.26, 0.30, 0.36),
-		"cliff_col": Color(0.34, 0.38, 0.46),
+		"base_col": Color(0.16, 0.19, 0.24),
+		"cliff_col": Color(0.22, 0.25, 0.31),
 		"accent_col": Color(0.42, 0.72, 1.0),
 		"ambient_col": Color(0.18, 0.24, 0.36),
 		"haze_col": Color(0.16, 0.23, 0.34),
@@ -3432,21 +3480,22 @@ func _build_exegol(surface_root: Node3D, vfx: SpaceVFX, radar_contacts: Array, e
 	# 3-tier fractal hairline Sith lightning anchored from upper storm deck (+1450m) into cloud sea (-240m)
 	_exegol_bolts.clear()
 	var bsh := Shader.new()
-	bsh.code = FORCE_BOLT_SHADER
+	bsh.code = CinemaFX.with_thin_lines(FORCE_BOLT_SHADER)
 	_exegol_core_mat = ShaderMaterial.new()
 	_exegol_core_mat.shader = bsh
 	_exegol_core_mat.set_shader_parameter("core_col", Color(1.0, 0.99, 1.0))
 	_exegol_core_mat.set_shader_parameter("bolt_col", Color(0.35, 0.65, 1.0))
 	_exegol_core_mat.set_shader_parameter("violet_col", Color(0.56, 0.34, 1.0))
 	_exegol_core_mat.set_shader_parameter("is_core", 1.0)
-	_exegol_core_mat.set_shader_parameter("intensity", 5.2)
+	_exegol_core_mat.set_shader_parameter("intensity", 7.8)
 	_exegol_glow_mat = ShaderMaterial.new()
 	_exegol_glow_mat.shader = bsh
 	_exegol_glow_mat.set_shader_parameter("core_col", Color(0.86, 0.95, 1.0))
 	_exegol_glow_mat.set_shader_parameter("bolt_col", Color(0.35, 0.65, 1.0))
 	_exegol_glow_mat.set_shader_parameter("violet_col", Color(0.52, 0.30, 1.0))
 	_exegol_glow_mat.set_shader_parameter("is_core", 0.0)
-	_exegol_glow_mat.set_shader_parameter("intensity", 2.1)
+	_exegol_glow_mat.set_shader_parameter("min_half_px", 5.0)
+	_exegol_glow_mat.set_shader_parameter("intensity", 3.2)
 
 	# Span y = +1450m down to y = -240m -> height = 1690m, center y = +605m (zero mid-air cutoffs!)
 	var bolt_positions: Array[Vector3] = [
@@ -3630,27 +3679,35 @@ func update_effects(delta: float, vfx: SpaceVFX, lens_fx: CockpitLensFX, player:
 	if _tid == "exegol" and not _exegol_bolts.is_empty():
 		_lightning_cd -= dt
 		if _lightning_cd <= 0.0:
-			_lightning_cd = randf_range(0.55, 1.45)
+			_lightning_cd = randf_range(0.8, 2.6)
+			_exegol_strokes = randi_range(2, 4)
+			_exegol_stroke_cd = 0.0
 			_exegol_active_idx = randi() % _exegol_bolts.size()
 			var sec_idx: int = (_exegol_active_idx + 2) % _exegol_bolts.size()
 			var dual_bolt: bool = (randf() < 0.38)
 			for i in range(_exegol_bolts.size()):
 				_exegol_bolts[i].visible = (i == _exegol_active_idx) or (dual_bolt and i == sec_idx)
 			var act_b: Node3D = _exegol_bolts[_exegol_active_idx]
-			_exegol_flash_e = 1.25
 			_exegol_flash_dir = Vector3(act_b.position.x, 920.0, act_b.position.z).normalized()
 			if _exegol_light != null:
 				_exegol_light.position = Vector3(act_b.position.x * 0.6, 560.0, act_b.position.z * 0.85)
-				_exegol_light.light_energy = 18.0
 			if lens_fx != null:
 				lens_fx.trigger_flare(Color(0.42, 0.80, 1.0), 0.34, Vector2(randf_range(0.25, 0.75), 0.24), 0.28)
+		# A strike lights up two to four times within half a second. Then the channel is gone until the next one.
+		_exegol_stroke_cd -= dt
+		if _exegol_strokes > 0 and _exegol_stroke_cd <= 0.0:
+			_exegol_strokes -= 1
+			_exegol_stroke_cd = randf_range(0.07, 0.17)
+			_exegol_flash_e = randf_range(0.70, 1.25)
+			if _exegol_light != null:
+				_exegol_light.light_energy = 14.4 * _exegol_flash_e
 		else:
 			_exegol_flash_e = lerpf(_exegol_flash_e, 0.0, 1.0 - exp(-6.8 * dt))
 			if _exegol_light != null:
 				_exegol_light.light_energy = lerpf(_exegol_light.light_energy, 1.6, 1.0 - exp(-6.0 * dt))
-		var bolt_vis_k: float = clampf(0.32 + _exegol_flash_e * 0.95, 0.15, 1.50)
+		var bolt_vis_k: float = _exegol_flash_e * 1.2
 		if _exegol_core_mat != null:
-			_exegol_core_mat.set_shader_parameter("intensity", 5.2 * bolt_vis_k)
+			_exegol_core_mat.set_shader_parameter("intensity", 7.8 * bolt_vis_k)
 		if _exegol_glow_mat != null:
-			_exegol_glow_mat.set_shader_parameter("intensity", 2.1 * bolt_vis_k)
+			_exegol_glow_mat.set_shader_parameter("intensity", 3.2 * bolt_vis_k)
 		_push_storm_flash(_exegol_flash_e, _exegol_flash_dir, Color(0.42, 0.68, 1.0))

@@ -8,7 +8,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 from mathutils import Vector
 
-REPO = r"C:\Users\roese\Documents\godot-squadrons"
+REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 FOTG_DIR = os.path.join(REPO, "assets", "fotg")
 SRC_GLB = os.path.join(FOTG_DIR, "firespray.glb")
 CLEAN_ALB_SRC = os.path.join(FOTG_DIR, "firespray_0.jpg")
@@ -19,7 +19,7 @@ CLEAN_EMI_SRC = os.path.join(FOTG_DIR, "firespray_3.jpg")
 OUT_JANGO_GLB = os.path.join(FOTG_DIR, "firespray.glb")
 OUT_BOBA_GLB = os.path.join(FOTG_DIR, "firespray_boba.glb")
 
-SCRATCH = r"C:\Users\roese\.t3\userdata\providers\antigravity\ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32\antigravity-acp\brain\1624bad6-6093-48a3-95bd-f34d4973df33\scratch"
+SCRATCH = os.environ.get("OMEGA_SCRATCH", os.environ.get("TEMP", "/tmp"))
 TMP_DIR = os.path.join(REPO, "tools", "_tmp_firespray_v0234")
 SIZE = 2048
 

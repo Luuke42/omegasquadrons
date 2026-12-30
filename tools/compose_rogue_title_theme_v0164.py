@@ -25,18 +25,14 @@ BPM = 136.0
 TOTAL_BARS = 64
 TOTAL_BEATS = 256.0
 
-FS_EXE = r"C:\Users\roese\Tools\FluidSynth\fluidsynth-v2.6.4-win10-x64-cpp11\bin\fluidsynth.exe"
+FS_EXE = os.environ.get("FLUIDSYNTH", "fluidsynth.exe")
 FS_BIN_DIR = os.path.dirname(FS_EXE)
 SNDFILE_DLL = os.path.join(FS_BIN_DIR, "sndfile.dll")
-SF_PATH = r"C:\Users\roese\Tools\SoundFonts\MuseScore_General.sf2"
+SF_PATH = os.environ.get("SOUNDFONT", "MuseScore_General.sf2")
 
-REPO_OST_DIR = r"C:\Users\roese\Documents\godot-squadrons\assets\music\rogue_ost"
+REPO_OST_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "assets", "music", "rogue_ost"))
 REPO_MIDI_DIR = os.path.join(REPO_OST_DIR, "midi")
-SCRATCH_ROOT = (
-    r"C:\Users\roese\.t3\userdata\providers\antigravity"
-    r"\ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32"
-    r"\antigravity-acp\brain\1624bad6-6093-48a3-95bd-f34d4973df33\scratch"
-)
+SCRATCH_ROOT = os.environ.get("OMEGA_SCRATCH", os.environ.get("TEMP", "/tmp"))
 RAW_WAV_DIR = os.path.join(SCRATCH_ROOT, "rogue_ost_gen", "raw_wav")
 MASTER_WAV_DIR = os.path.join(SCRATCH_ROOT, "rogue_ost_gen", "master_wav")
 

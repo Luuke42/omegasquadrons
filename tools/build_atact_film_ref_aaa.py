@@ -14,10 +14,10 @@ from mathutils import Vector, Matrix, Euler
 #   Sun-bleached pale weathered sandy-ochre cargo bay (#D2B496 -> #E8C9AA center),
 #   light Imperial grey arched underbelly girder, sleek tall legs & tight hip/knee hubs.
 
-OUT_GLB = r"C:\Users\roese\Documents\godot-squadrons\assets\fotg\atact.glb"
-SCRATCH_DIR = r"C:\Users\roese\.t3\userdata\providers\antigravity\ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32\antigravity-acp\brain\1624bad6-6093-48a3-95bd-f34d4973df33\scratch\atact_v3"
+OUT_GLB = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "assets", "fotg", "atact.glb"))
+SCRATCH_DIR = os.path.join(os.environ.get("OMEGA_SCRATCH", os.environ.get("TEMP", "/tmp")), "atact_v3")
 TEX_DIR = os.path.join(SCRATCH_DIR, "tex")
-REF_IMG = r"C:\Users\roese\.t3\userdata\attachments\79538652-70f3-40d7-a49c-4a3aa2b40cbe-bc4087ab-7872-49e6-89eb-ae1279989804.jpg"
+REF_IMG = os.path.join(os.environ.get("OMEGA_SCRATCH", os.environ.get("TEMP", "/tmp")), "refs", "atact_img.jpg")
 
 # Exact v5 Armature & Bone Coordinates (Blender world space, Z-up, -Y forward, +X left)
 ARM_LOC = Vector((0.0, 4.40, 38.60))

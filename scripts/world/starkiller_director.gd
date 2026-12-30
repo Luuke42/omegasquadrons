@@ -16,6 +16,7 @@ extends Node3D
 
 const STARKILLER_VFX_SCR := preload("res://scripts/world/starkiller_vfx.gd")
 const STARKILLER_SWARM_SCR := preload("res://scripts/world/starkiller_swarm.gd")
+const LOD_CELLS_SCR := preload("res://scripts/world/lod_cells.gd")
 
 const GLB_RALLY_PLATFORM := "res://assets/env/sk_rally_platform_aaa.glb"
 const GLB_RALLY_CITADEL := "res://assets/env/sk_rally_citadel_aaa.glb"
@@ -261,6 +262,15 @@ func setup(
 			walkers.append(wk)
 	result["walkers"] = walkers
 
+	# The low sun throws long shadows, without them the buildings float on the snow (desktop only).
+	# The flat rim of the collector pit would gain nothing.
+	if not is_mobile:
+		var buildings: Array = [rally_root, osc_node, hangar_node]
+		for more in [trench_walls, trench_bridges, turrets, silos, spires, walkers]:
+			buildings.append_array(more)
+		for b in buildings:
+			_cast_shadows_recursive(b as Node)
+
 	# j. Ilum Volcanic Basalt Alpine Crag MultiMesh Scatter (110 desktop / 42 mobile)
 	var crag_res: Dictionary = _build_alpine_crag_scatter(
 		target_root,
@@ -369,6 +379,15 @@ static func _spawn_exact(path: String, exact_glb_cb: Callable) -> Node3D:
 		inst.scale = Vector3.ONE
 		_apply_mesh_defaults_recursive(inst)
 	return inst
+
+
+static func _cast_shadows_recursive(node: Node) -> void:
+	if node == null:
+		return
+	if node is GeometryInstance3D:
+		(node as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	for ch in node.get_children():
+		_cast_shadows_recursive(ch)
 
 
 static func _apply_mesh_defaults_recursive(node: Node) -> void:
@@ -513,7 +532,7 @@ func _build_alpine_crag_scatter(
 	if crag_info.is_empty():
 		return {"mmi": null, "count": 0}
 
-	var crag_mesh: Mesh = crag_info["mesh"] as Mesh
+	var crag_mesh: Mesh = LOD_CELLS_SCR.with_lods(crag_info["mesh"] as Mesh)
 	var target_count: int = 42 if is_mobile else 110
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 20150718
@@ -607,8 +626,8 @@ func _build_alpine_crag_scatter(
 	mmi.name = "StarkillerAlpineCrags"
 	mmi.multimesh = mm
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if is_mobile else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	mmi.custom_aabb = AABB(Vector3(-1650.0, -240.0, -2300.0), Vector3(3300.0, 760.0, 3100.0))
 	target_root.add_child(mmi)
+	LOD_CELLS_SCR.split(mmi, is_mobile)
 	return {"mmi": mmi, "count": crag_xfs.size()}
 
 

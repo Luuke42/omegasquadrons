@@ -16,7 +16,7 @@ from PIL import Image, ImageDraw, ImageFilter
 #   Strictly 7-bit ASCII.
 # =============================================================================
 
-REPO_ROOT = r"C:\Users\roese\Documents\godot-squadrons"
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 CORE_GLB = os.path.join(REPO_ROOT, "assets", "fotg", "core_ship.glb")
 IMP_ALB = os.path.join(REPO_ROOT, "assets", "textures", "imperial_hull_albedo.jpg")
 IMP_NRM = os.path.join(REPO_ROOT, "assets", "textures", "imperial_hull_normal.jpg")

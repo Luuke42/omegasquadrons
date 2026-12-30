@@ -28,12 +28,7 @@ from mathutils import Euler, Matrix, Vector
 from PIL import Image, ImageDraw, ImageFont
 
 
-DEFAULT_STUDIO_OUT = (
-    r"C:\Users\roese\.t3\userdata\providers\antigravity"
-    r"\ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32"
-    r"\antigravity-acp\brain\1624bad6-6093-48a3-95bd-f34d4973df33"
-    r"\scratch\v0232_hardcell_studio.png"
-)
+DEFAULT_STUDIO_OUT = os.path.join(os.environ.get("OMEGA_SCRATCH", os.environ.get("TEMP", "/tmp")), "v0232_hardcell_studio.png")
 
 # Canonical dimensions (Blender Z-up, meters -> glTF Y-up)
 TOTAL_HEIGHT = 220.0

@@ -31,14 +31,14 @@ const REAL_CONTROLLER_TOKENS: Array[String] = [
 	"nintendo",
 ]
 
-var app_version: String = "0.28.6"
+var app_version: String = "0.29.0"
 var music_muted: bool = false
 var fullscreen_enabled: bool = true
 var mobile_preview_enabled: bool = false
 var mobile_control_mode: String = "auto" # "auto", "touch", "gamepad"
 var mobile_gfx_quality: String = "performance" # "performance", "balanced", "high"
 var _mobile_gfx_migrated_v2514: bool = false
-var pc_gfx_quality: String = "ultra" # "ultra", "high", "balanced"
+var pc_gfx_quality: String = "ultra" # "ultra" = CINEMATIC, "high" = BALANCED, "balanced" = PERFORMANCE
 var mobile_ui_scale_mode: String = "auto" # "auto", "125", "150", "175", "100"
 var mobile_auto_aim: bool = true
 var active_input_mode: String = "kbm" # "touch", "gamepad", "kbm"
@@ -393,10 +393,27 @@ func get_mobile_gfx_label() -> String:
 
 func get_pc_gfx_label() -> String:
 	if pc_gfx_quality == "balanced":
-		return "BALANCED"
+		return "PERFORMANCE"
 	if pc_gfx_quality == "high":
-		return "HIGH"
-	return "ULTRA"
+		return "BALANCED"
+	return "CINEMATIC"
+
+func get_pc_gfx_hint() -> String:
+	if pc_gfx_quality == "balanced":
+		return "For laptops and older cards. Fewer pixels, simpler light, all clouds and weather."
+	if pc_gfx_quality == "high":
+		return "For mid-range cards like a GTX 1650 or RX 570. Nearly everything, drawn a little smaller."
+	return "Everything at full size. For strong cards and for photos."
+
+# Only for the first start without a settings file. After that the choice of the player counts.
+static func suggest_pc_gfx_quality(kind: int, card: String) -> String:
+	if kind == RenderingDevice.DEVICE_TYPE_INTEGRATED_GPU or kind == RenderingDevice.DEVICE_TYPE_CPU:
+		return "balanced"
+	var known: String = card.to_upper().replace("(TM)", "").replace("(R)", "")
+	for word: String in ["GTX", "GEFORCE GT ", "GEFORCE MX", "RTX 2050", "RTX 3050", "QUADRO", "RX 4", "RX 5", "RX 64", "RX 65", "R7 ", "R9 ", "VEGA", "ARC A3"]:
+		if known.contains(word):
+			return "high"
+	return "ultra"
 
 func set_pc_gfx_quality(q: String) -> void:
 	var nq: String = q.strip_edges().to_lower()
@@ -596,6 +613,7 @@ func cycle_player_input_device(player_idx: int) -> void:
 func load_settings() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(SETTINGS_PATH) != OK:
+		pc_gfx_quality = suggest_pc_gfx_quality(RenderingServer.get_video_adapter_type(), RenderingServer.get_video_adapter_name())
 		return
 	invert_flight_y = bool(cfg.get_value("flight", "invert_flight_y", true))
 	mouse_sensitivity = clampf(float(cfg.get_value("flight", "mouse_sensitivity", 1.0)), 0.3, 2.5)

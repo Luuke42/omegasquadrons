@@ -3,7 +3,7 @@ Omega Squadrons - Starkiller Base AAA Overhaul (Specialist Agent 11)
 First Order Thermal Cooling / Cryo Silo Industrial Complex (TFA / BF2 AAA)
 
 Export:
-  C:/Users/roese/Documents/godot-squadrons/assets/env/sk_cryo_silo_aaa.glb
+  assets/env/sk_cryo_silo_aaa.glb
 Textures (1024x1024 PBR, saved to disk before packing):
   .../scratch/starkiller_v273/tex_agent11/
 Hero verification render (EEVEE re-import):
@@ -32,13 +32,8 @@ import numpy as np
 # Paths and Constants
 # ---------------------------------------------------------------------------
 
-EXPORT_GLB = r"C:\Users\roese\Documents\godot-squadrons\assets\env\sk_cryo_silo_aaa.glb"
-SCRATCH_ROOT = (
-    r"C:\Users\roese\.t3\userdata\providers\antigravity"
-    r"\ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32"
-    r"\antigravity-acp\brain\1624bad6-6093-48a3-95bd-f34d4973df33"
-    r"\scratch\starkiller_v273"
-)
+EXPORT_GLB = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "assets", "env", "sk_cryo_silo_aaa.glb"))
+SCRATCH_ROOT = os.path.join(os.environ.get("OMEGA_SCRATCH", os.environ.get("TEMP", "/tmp")), "starkiller_v273")
 TEX_DIR = os.path.join(SCRATCH_ROOT, "tex_agent11")
 HERO_PNG = os.path.join(SCRATCH_ROOT, "agent11_cryo_silo_hero.png")
 

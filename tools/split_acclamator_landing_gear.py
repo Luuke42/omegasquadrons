@@ -15,9 +15,9 @@ import bpy
 import bmesh
 from mathutils import Vector, Matrix
 
-REPO_ROOT = r"C:\Users\roese\Documents\godot-squadrons"
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 TARGET_GLB = os.path.join(REPO_ROOT, "assets", "og", "acclamator.glb")
-SCRATCH_DIR = r"C:\Users\roese\.t3\userdata\providers\antigravity\ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32\antigravity-acp\brain\1624bad6-6093-48a3-95bd-f34d4973df33\scratch\gear_v273"
+SCRATCH_DIR = os.path.join(os.environ.get("OMEGA_SCRATCH", os.environ.get("TEMP", "/tmp")), "gear_v273")
 BACKUP_GLB = os.path.join(SCRATCH_DIR, "backups", "acclamator.glb")
 
 # Exact XY bounding zones of the 4 ventral landing gear assemblies (Blender space):

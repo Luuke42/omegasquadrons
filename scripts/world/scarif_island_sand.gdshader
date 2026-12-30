@@ -12,6 +12,18 @@ uniform vec3 horizon_col : source_color = vec3(0.66, 0.88, 0.98);
 uniform vec2 citadel_xz = vec2(0.0, -340.0);
 uniform vec4 pad_zones[4];
 uniform float u_time = 0.0;
+uniform sampler2D dry_sand_alb_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D dry_sand_nrm_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D wet_sand_alb_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D wet_sand_nrm_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D wet_sand_rgh_tex : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform float has_scan_sand = 0.0;
+
+vec2 s_unpack_nrm(vec2 rg) {
+	vec2 xy = rg * 2.0 - 1.0;
+	float z = sqrt(max(0.04, 1.0 - clamp(dot(xy, xy), 0.0, 0.96)));
+	return xy / max(0.38, z);
+}
 
 varying vec3 v_world;
 varying vec3 v_normal_w;
@@ -141,6 +153,34 @@ void fragment() {
 	rgh = mix(rgh, rough_jungle, max(eff_fringe * 0.65, jungle_w));
 	rgh = mix(rgh, 0.09, swash_gloss * 0.80);
 
+	// Optional CC0 photogrammetry sand scan high-pass & micro-normals (Paket F)
+	vec2 scan_n_xz = vec2(0.0);
+	float scan_n_w = 0.0;
+	if (has_scan_sand > 0.5 && cam_dist < 1400.0) {
+		float near_s = 1.0 - smoothstep(55.0, 180.0, cam_dist);
+		float mid_s = 1.0 - smoothstep(500.0, 1400.0, cam_dist);
+		float beach_m = 1.0 - clamp(jungle_w * 0.88 + eff_fringe * 0.45, 0.0, 0.92);
+		vec3 dry_s = texture(dry_sand_alb_tex, wp * 0.067).rgb;
+		float dry_l = dot(dry_s, vec3(0.2126, 0.7152, 0.0722));
+		float dry_r = clamp(dry_l / 0.185, 0.64, 1.38);
+		col *= mix(1.0, dry_r, mid_s * beach_m * 0.62);
+		if (near_s > 0.01) {
+			vec3 ws_alb = texture(wet_sand_alb_tex, wp * 0.50).rgb;
+			float ws_l = dot(ws_alb, vec3(0.2126, 0.7152, 0.0722));
+			float ws_r = clamp(ws_l / 0.125, 0.64, 1.38);
+			col *= mix(1.0, ws_r, near_s * beach_m * 0.58);
+			vec3 ws_pbr = texture(wet_sand_rgh_tex, wp * 0.50).rgb;
+			rgh = mix(rgh, clamp(ws_pbr.r, 0.25, 0.94), near_s * (1.0 - wet_band) * beach_m * 0.55);
+			vec2 sn_dry = s_unpack_nrm(texture(dry_sand_nrm_tex, wp * 0.067).rg);
+			vec2 sn_wet = s_unpack_nrm(texture(wet_sand_nrm_tex, wp * 0.50).rg);
+			scan_n_xz = mix(sn_dry * 0.55 + sn_wet * 0.75, sn_wet * 0.50, wet_band);
+			scan_n_w = near_s * beach_m * 0.72;
+		} else {
+			scan_n_xz = s_unpack_nrm(texture(dry_sand_nrm_tex, wp * 0.067).rg) * 0.55;
+			scan_n_w = mid_s * beach_m * 0.45;
+		}
+	}
+
 	vec3 view_w = normalize(CAMERA_POSITION_WORLD - v_world);
 	vec3 ld = normalize(sun_dir);
 	vec3 hv = normalize(ld + view_w);
@@ -148,19 +188,21 @@ void fragment() {
 	col += vec3(0.26, 0.24, 0.19) * sparkle;
 
 	// 4. Micro-Normal Perturbation for Wind-Rippled Sand & Forest Humus
-	if (detail_atten > 0.04) {
+	if (detail_atten > 0.04 || scan_n_w > 0.01) {
 		float eps = 0.26;
 		float h0 = eval_sand_micro_height(wp, jungle_w, wet_band);
 		float hx = eval_sand_micro_height(wp + vec2(eps, 0.0), jungle_w, wet_band);
 		float hz = eval_sand_micro_height(wp + vec2(0.0, eps), jungle_w, wet_band);
-		float n_str = mix(0.36, 0.48, jungle_w) * detail_atten;
-		vec3 nw = normalize(v_normal_w + vec3((h0 - hx) * n_str, 0.0, (h0 - hz) * n_str));
+		float n_str = mix(0.36, 0.48, jungle_w) * detail_atten * (1.0 - scan_n_w * 0.55);
+		vec3 nw = normalize(v_normal_w + vec3((h0 - hx) * n_str + scan_n_xz.x * scan_n_w, 0.0, (h0 - hz) * n_str + scan_n_xz.y * scan_n_w));
 		NORMAL = normalize((VIEW_MATRIX * vec4(nw, 0.0)).xyz);
 	}
 
 	// 5. Gentle Tropical Atmospheric Perspective Mist matching Lagoon Horizon
 	float atmo_k = clamp((1.0 - exp(-max(cam_dist - 880.0, 0.0) * 0.00024)) * 0.64, 0.0, 0.68);
+#ifndef ENGINE_HAZE
 	col = mix(col, horizon_col * 0.96, atmo_k);
+#endif
 
 	ALBEDO = col;
 	ROUGHNESS = clamp(rgh, 0.08, 0.98);

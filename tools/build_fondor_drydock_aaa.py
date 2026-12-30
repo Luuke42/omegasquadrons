@@ -23,9 +23,9 @@
 #   - 12 Massive Crimson-Red Imperial Docking Clamp Booms (#8C2420 weathered PBR steel):
 #       Paired upper/lower twin booms flanking both sides of all 3 pier roots (Berth #0 locks Docked ISD!)
 # Also generates photorealistic Battlefront II Fondor planet texture:
-#   C:\Users\roese\Documents\godot-squadrons\assets\planets\fondor_globe.jpg (1024x1024)
+#   assets/planets/fondor_globe.jpg (1024x1024)
 # Exports:
-#   C:\Users\roese\Documents\godot-squadrons\assets\env\fondor_drydock.glb
+#   assets/env/fondor_drydock.glb
 # Strictly 7-bit ASCII.
 
 import os
@@ -38,14 +38,10 @@ import bpy
 import bmesh
 from mathutils import Vector, Matrix, Euler
 
-ROOT_DIR = r"C:\Users\roese\Documents\godot-squadrons"
+ROOT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 OUT_GLB = os.path.join(ROOT_DIR, "assets", "env", "fondor_drydock.glb")
 OUT_PLANET = os.path.join(ROOT_DIR, "assets", "planets", "fondor_globe.jpg")
-SCRATCH_DIR = (
-    r"C:\Users\roese\.t3\userdata\providers\antigravity"
-    r"\ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32"
-    r"\antigravity-acp\brain\1624bad6-6093-48a3-95bd-f34d4973df33\scratch\fondor_bf2"
-)
+SCRATCH_DIR = os.path.join(os.environ.get("OMEGA_SCRATCH", os.environ.get("TEMP", "/tmp")), "fondor_bf2")
 TEX_DIR = os.path.join(SCRATCH_DIR, "tex_tmp")
 os.makedirs(TEX_DIR, exist_ok=True)
 os.makedirs(os.path.dirname(OUT_PLANET), exist_ok=True)

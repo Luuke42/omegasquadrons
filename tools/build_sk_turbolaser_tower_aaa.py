@@ -1,7 +1,7 @@
 # -*- coding: ascii -*-
 """
 First Order Brutalist Octagonal AA Turbolaser Tower (AAA Starkiller Base Overhaul)
-Target Asset: C:\\Users\\roese\\Documents\\godot-squadrons\\assets\\env\\sk_turbolaser_tower_aaa.glb
+Target Asset: assets/env/sk_turbolaser_tower_aaa.glb
 Hero Render:  <scratch>\\starkiller_v273\\agent10_turbolaser_hero.png
 
 Architecture (Blender Z-up, Ground Level Z = 0.0m, Facing +Y -> Godot -Z Forward):
@@ -32,13 +32,8 @@ from mathutils import Vector, Matrix, Euler
 # ==============================================================================
 # PATHS & CONSTANTS
 # ==============================================================================
-EXPORT_GLB_PATH = r"C:\Users\roese\Documents\godot-squadrons\assets\env\sk_turbolaser_tower_aaa.glb"
-SCRATCH_ROOT = (
-    r"C:\Users\roese\.t3\userdata\providers\antigravity"
-    r"\ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32"
-    r"\antigravity-acp\brain\1624bad6-6093-48a3-95bd-f34d4973df33"
-    r"\scratch\starkiller_v273"
-)
+EXPORT_GLB_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "assets", "env", "sk_turbolaser_tower_aaa.glb"))
+SCRATCH_ROOT = os.path.join(os.environ.get("OMEGA_SCRATCH", os.environ.get("TEMP", "/tmp")), "starkiller_v273")
 TEX_DIR = os.path.join(SCRATCH_ROOT, "tex_agent10")
 HERO_RENDER_PATH = os.path.join(SCRATCH_ROOT, "agent10_turbolaser_hero.png")
 

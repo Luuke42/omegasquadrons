@@ -6,7 +6,7 @@ Generates the complete 20 km x 20 km AAA RealWorldTerrain package for EXEGOL
 amphitheater, lightning-fissure rifts, subterranean Xyston fleet drydock
 trenches, and jagged outer volcanic basalt mountain ring).
 
-Outputs in C:/Users/roese/Documents/godot-squadrons/assets/terrain/:
+Outputs in assets/terrain/:
   - dem/exegol_dem_h16.png         (1024x1024 RGBA: R=h16>>8, G=h16&0xFF, B=cavity_ao, A=255)
                                    (unpacked by RealWorldTerrain._load_dem_data to runtime RGBAH:
                                     R=height_01, G=cavity_ao, B=nx*0.5+0.5, A=nz*0.5+0.5)
@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -36,14 +37,10 @@ from PIL import Image, ImageDraw
 # ---------------------------------------------------------------------------
 # Paths & Shared Constants
 # ---------------------------------------------------------------------------
-REPO_ROOT = Path(r"C:\Users\roese\Documents\godot-squadrons")
+REPO_ROOT = Path(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 DEM_DIR = REPO_ROOT / "assets" / "terrain" / "dem"
 TERRAIN_DIR = REPO_ROOT / "assets" / "terrain"
-SCRATCH_DIR = Path(
-    r"C:\Users\roese\.t3\userdata\providers\antigravity"
-    r"\ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32"
-    r"\antigravity-acp\brain\1624bad6-6093-48a3-95bd-f34d4973df33\scratch"
-)
+SCRATCH_DIR = Path(os.environ.get("OMEGA_SCRATCH", os.environ.get("TEMP", "/tmp")))
 EXEGOL_STATS_JSON = SCRATCH_DIR / "v0233_wave2_exegol_stats.json"
 
 DEM_SIZE = 1024

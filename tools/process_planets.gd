@@ -4,7 +4,8 @@ extends SceneTree
 # under res://assets/planets/ and prints measured solid disc radii for sky shader calibration.
 # Strictly 7-bit ASCII.
 
-const BRAIN_DIR := "C:/Users/roese/.t3/userdata/providers/antigravity/ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32/antigravity-acp/brain/1624bad6-6093-48a3-95bd-f34d4973df33"
+# Folder with the source pictures
+var art_dir: String = OS.get_environment("OMEGA_SCRATCH")
 const OUT_DIR := "res://assets/planets"
 const TARGET_SIZE := 1024
 
@@ -14,19 +15,19 @@ func _initialize() -> void:
 
 	# [id, source_path, is_ringed, zoom_crop_frac]
 	var specs: Array = [
-		["coruscant", BRAIN_DIR + "/coruscant_ecumenopolis_v3_1797667123850.jpg", false, 1.0],
-		["endor", BRAIN_DIR + "/endor_forest_moon_1797667075682.jpg", false, 1.0],
-		["tana", BRAIN_DIR + "/tana_gas_giant_1797667072878.jpg", false, 1.0],
-		["scarif", BRAIN_DIR + "/scarif_planet_final_1797667210345.jpg", false, 1.0],
-		["yavin_prime", BRAIN_DIR + "/yavin_prime_v2_1797667100352.jpg", false, 1.0],
-		["hoth", BRAIN_DIR + "/hoth_planet_space_photo_1797667068288.jpg", false, 1.0],
-		["geonosis", BRAIN_DIR + "/geonosis_planet_final_1797667138282.jpg", true, 1.0],
-		["bespin", BRAIN_DIR + "/bespin_gas_giant_planet_1797667078518.jpg", false, 1.0],
-		["tatooine", BRAIN_DIR + "/tatooine_planet_v2_1797667108864.jpg", false, 1.0],
-		["sullust", BRAIN_DIR + "/sullust_planet_1797667086817.jpg", false, 1.0],
-		["jade_moon", BRAIN_DIR + "/jade_moon_ringed_planet_v3_1797667171042.jpg", true, 0.82],
-		["balmorra", BRAIN_DIR + "/balmorra_planet_vfx_1797667088751.jpg", false, 1.0],
-		["corellia", BRAIN_DIR + "/corellia_planet_vfx_final_1797667213856.jpg", false, 1.0],
+		["coruscant", art_dir + "/coruscant_ecumenopolis_v3_1797667123850.jpg", false, 1.0],
+		["endor", art_dir + "/endor_forest_moon_1797667075682.jpg", false, 1.0],
+		["tana", art_dir + "/tana_gas_giant_1797667072878.jpg", false, 1.0],
+		["scarif", art_dir + "/scarif_planet_final_1797667210345.jpg", false, 1.0],
+		["yavin_prime", art_dir + "/yavin_prime_v2_1797667100352.jpg", false, 1.0],
+		["hoth", art_dir + "/hoth_planet_space_photo_1797667068288.jpg", false, 1.0],
+		["geonosis", art_dir + "/geonosis_planet_final_1797667138282.jpg", true, 1.0],
+		["bespin", art_dir + "/bespin_gas_giant_planet_1797667078518.jpg", false, 1.0],
+		["tatooine", art_dir + "/tatooine_planet_v2_1797667108864.jpg", false, 1.0],
+		["sullust", art_dir + "/sullust_planet_1797667086817.jpg", false, 1.0],
+		["jade_moon", art_dir + "/jade_moon_ringed_planet_v3_1797667171042.jpg", true, 0.82],
+		["balmorra", art_dir + "/balmorra_planet_vfx_1797667088751.jpg", false, 1.0],
+		["corellia", art_dir + "/corellia_planet_vfx_final_1797667213856.jpg", false, 1.0],
 		["naboo", ProjectSettings.globalize_path("res://assets/maps/naboo.jpg"), false, 1.0],
 		["kamino", ProjectSettings.globalize_path("res://assets/maps/kamino.jpg"), false, 1.0],
 	]

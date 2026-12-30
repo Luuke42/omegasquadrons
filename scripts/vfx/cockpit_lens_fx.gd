@@ -748,6 +748,13 @@ func set_filmic_enabled(enabled: bool) -> void:
 	if _filmic_rect != null:
 		_filmic_rect.visible = enabled
 
+# Photo mode: what sits on the glass goes away until the battle moves on, the film look of the map stays
+func hide_canopy() -> void:
+	_rect.visible = false
+
+func get_film_material() -> ShaderMaterial:
+	return _filmic_mat if _filmic_enabled else null
+
 func set_tunnel_framing(factor: float) -> void:
 	if _filmic_theater != "sinta_glacier":
 		return

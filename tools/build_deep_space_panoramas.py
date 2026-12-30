@@ -9,8 +9,8 @@ from PIL import Image
 # star-density / dark-dust-occlusion / open-cluster masks for ORBITAL_ATMO_SKY_SHADER.
 # Strictly 7-bit ASCII.
 
-OUT_DIR = r"C:\Users\roese\Documents\godot-squadrons\assets\skyboxes"
-SCRATCH_DIR = r"C:\Users\roese\.t3\userdata\providers\antigravity\ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32\antigravity-acp\brain\1624bad6-6093-48a3-95bd-f34d4973df33\scratch\v0272_sky_verify"
+OUT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "assets", "skyboxes"))
+SCRATCH_DIR = os.path.join(os.environ.get("OMEGA_SCRATCH", os.environ.get("TEMP", "/tmp")), "v0272_sky_verify")
 
 RGB_W, RGB_H = 3072, 1536
 MASK_W, MASK_H = 1024, 512

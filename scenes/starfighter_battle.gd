@@ -7,7 +7,11 @@ extends Node3D
 const _BF2CompositorFX := preload("res://scripts/vfx/bf2_compositor_fx.gd")
 const _BF2DecalKit := preload("res://scripts/vfx/bf2_decal_kit.gd")
 const _VolumetricCloudDeck := preload("res://scripts/vfx/volumetric_cloud_deck.gd")
+const _SkyVolumes := preload("res://scripts/vfx/sky_volumes.gd")
+const _DsTrenchFX := preload("res://scripts/vfx/ds_trench_fx.gd")
 const _BattlefieldPersistenceFX := preload("res://scripts/vfx/battlefield_persistence_fx.gd")
+const _LodCells := preload("res://scripts/world/lod_cells.gd")
+const _PhotoMode := preload("res://scripts/ui/photo_mode.gd")
 
 var _world_env: WorldEnvironment
 var _bf2_comp_fx: CompositorEffect = null
@@ -69,6 +73,7 @@ const WORLD_DEVASTATOR_BATTLE_SCR := preload("res://scripts/world/world_devastat
 
 var _touch_controls: MobileTouchControls = null
 var _lens_fx: CockpitLensFX = null
+var _photo_mode: CanvasLayer = null
 var _crash_fx: StarshipCrashFX = null
 var _sw_wipe: StarWarsWipe = null
 var _ext_theater: Node3D = null
@@ -704,12 +709,13 @@ func _ready() -> void:
 	add_child(_key_sun)
 	_fill = DirectionalLight3D.new()
 	add_child(_fill)
+	CinemaFX.set_sky_volumes(tid_m if _wants_sky_volumes(tid_m) else "")
 	CinemaFX.apply_theater(_world_env, _key_sun, _fill, tid_m)
 	CinemaFX.apply_pc_graphics(_world_env, _key_sun, get_viewport())
 	CinemaFX.apply_mobile_graphics(_world_env, _key_sun, get_viewport())
 	VRManager.apply_vr_graphics(_world_env, _key_sun, get_viewport())
 	CinemaFX.apply_theater_bounce_lights(self, tid_m, SquadronState.pc_gfx_quality)
-	_bf2_comp_fx = _BF2CompositorFX.apply_to_world_env(_world_env, get_viewport(), SquadronState.pc_gfx_quality, VRManager.is_vr_or_preview(), SquadronState.is_mobile_mode())
+	_bf2_comp_fx = _BF2CompositorFX.apply_to_world_env(_world_env, get_viewport(), SquadronState.pc_gfx_quality, VRManager.is_vr_or_preview(), SquadronState.is_mobile_mode(), CinemaFX.is_space_battle(str(_theater.get("id", ""))))
 	if SquadronState.has_signal("pc_settings_changed") and not SquadronState.pc_settings_changed.is_connected(_on_pc_settings_changed):
 		SquadronState.pc_settings_changed.connect(_on_pc_settings_changed)
 	if not VRManager.vr_state_changed.is_connected(_on_vr_state_changed):
@@ -741,13 +747,7 @@ func _ready() -> void:
 	if old_vig is CanvasLayer:
 		(old_vig as CanvasLayer).visible = false
 	_persistence_fx = _BattlefieldPersistenceFX.get_or_create(self)
-	if _VolumetricCloudDeck.supports_theater(tid_m):
-		_vol_cloud_deck = _VolumetricCloudDeck.new()
-		_vol_cloud_deck.name = "VolumetricCloudDeck"
-		add_child(_vol_cloud_deck)
-		var vcd_prof: Dictionary = CinemaFX.get_theater_profile(tid_m)
-		var vcd_sun: Vector3 = (vcd_prof.get("sun_dir", Vector3(-0.45, 0.38, -0.80)) as Vector3).normalized()
-		_vol_cloud_deck.call("setup", tid_m, vcd_sun, SquadronState.pc_gfx_quality, SquadronState.is_mobile_mode(), VRManager.is_vr_or_preview(), vcd_prof)
+	_make_cloud_deck(tid_m)
 	_crash_fx = STARSHIP_CRASH_SCR.new()
 	add_child(_crash_fx)
 	if _crash_fx.has_method("set_persistence_fx"):
@@ -774,6 +774,7 @@ func _ready() -> void:
 	_hud.pause_toggled.connect(_on_pause_toggled)
 	if _hud.has_signal("pause_respawn_requested"):
 		_hud.pause_respawn_requested.connect(_on_pause_respawn_requested)
+	_hud.photo_mode_requested.connect(open_photo_mode)
 	_hud.next_map_requested.connect(_rotate_to_next_map)
 	if _hud.has_signal("next_chronological_map_requested"):
 		_hud.next_chronological_map_requested.connect(_launch_next_chronological_map)
@@ -1093,7 +1094,7 @@ func _setup_splitscreen_player2_and_viewports(tid_m: String) -> void:
 		_player2.rotation_degrees = _player.rotation_degrees
 	add_child(_player2)
 	_player2.setup(p2_ship, p2_fac, _vfx)
-	var flr_y_p2: float = -175.0 if (tid_m == "kamino" or tid_m == "mon_cala") else (-148.0 if tid_m == "narkina_5" else (-445.0 if tid_m == "cato_neimoidia" else (-171.0 if tid_m == "scarif" else (-14.0 if tid_m == "death_star" else (-480.0 if (tid_m == "bespin_sunset" or tid_m == "bespin_day") else (-132.0 if tid_m == "mandalore" else (-130.0 if (tid_m == "eadu" or tid_m == "lothal") else -135.0)))))))
+	var flr_y_p2: float = -175.0 if (tid_m == "kamino" or tid_m == "mon_cala") else (-148.0 if tid_m == "narkina_5" else (-1260.0 if tid_m == "cato_neimoidia" else (-171.0 if tid_m == "scarif" else (-14.0 if tid_m == "death_star" else (-480.0 if (tid_m == "bespin_sunset" or tid_m == "bespin_day") else (-132.0 if tid_m == "mandalore" else (-130.0 if (tid_m == "eadu" or tid_m == "lothal") else -135.0)))))))
 	_apply_theater_map_bounds(_player2, tid_m, flr_y_p2)
 	_player2.set_atmo_bank_enabled(not bool(_theater.get("orbital", false)))
 	_player2.player_damaged.connect(func(d: float):
@@ -1162,7 +1163,6 @@ func _setup_splitscreen_player2_and_viewports(tid_m: String) -> void:
 	_sv1 = SubViewport.new()
 	_sv1.world_3d = shared_w3d
 	_sv1.transparent_bg = false
-	_sv1.msaa_3d = Viewport.MSAA_2X
 	_sv1.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	_svc1.add_child(_sv1)
 
@@ -1175,9 +1175,9 @@ func _setup_splitscreen_player2_and_viewports(tid_m: String) -> void:
 	_sv2 = SubViewport.new()
 	_sv2.world_3d = shared_w3d
 	_sv2.transparent_bg = false
-	_sv2.msaa_3d = Viewport.MSAA_2X
 	_sv2.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	_svc2.add_child(_sv2)
+	_apply_split_quality()
 
 	_player.attach_camera_to_viewport(_sv1)
 	_player2.attach_camera_to_viewport(_sv2)
@@ -1197,6 +1197,11 @@ func _setup_splitscreen_player2_and_viewports(tid_m: String) -> void:
 
 	if tid_m == "scarif" and _hud2 != null:
 		_hud2.show_notice("P2 READY - " + SquadronState.get_input_device_label(SquadronState.p2_input_device, true), Color(0.95, 0.84, 0.45), 3.0)
+
+func _apply_split_quality() -> void:
+	for sv: SubViewport in [_sv1, _sv2]:
+		if sv != null and is_instance_valid(sv):
+			CinemaFX.apply_pc_graphics(null, null, sv)
 
 func _apply_splitscreen_layout() -> void:
 	if _split_bg == null or _svc1 == null or _svc2 == null:
@@ -1228,20 +1233,70 @@ func _apply_splitscreen_layout() -> void:
 	if _hud2 != null:
 		_hud2.set_split_pane(1, "P2  |  " + SquadronState.get_input_device_label(SquadronState.p2_input_device, true), SquadronState.p2_input_device, false)
 
+func _wants_sky_volumes(tid: String) -> bool:
+	return _SkyVolumes.is_wanted(tid, VRManager.is_vr_or_preview(), SquadronState.is_mobile_mode())
+
+# Ray-marched weather where the graphics card can draw it. Phones and VR keep the older cloud deck.
+func _make_cloud_deck(tid: String) -> void:
+	var volumes: bool = CinemaFX.has_sky_volumes(tid)
+	var kind: GDScript = _VolumetricCloudDeck
+	if volumes:
+		kind = _SkyVolumes
+	if _vol_cloud_deck != null and is_instance_valid(_vol_cloud_deck) and _vol_cloud_deck.get_script() != kind:
+		_vol_cloud_deck.queue_free()
+		_vol_cloud_deck = null
+	if not volumes:
+		_SkyVolumes.attach_effect(_world_env) # tells TAA how the stars move when the camera turns
+	if _weather_gpu == null and tid in ["coruscant", "atollon", "fondor", "endor_executor", "supremacy_dqar", "star_forge", "vong_coruscant", "dathomir", "naboo", "lucrehulk_dock"]:
+		_weather_gpu = CinemaFX.build_weather_particles("space_dust")
+		_weather_gpu.amount_ratio = 0.50
+		add_child(_weather_gpu)
+	if _vol_cloud_deck == null:
+		if not volumes and not _VolumetricCloudDeck.supports_theater(tid):
+			return
+		_vol_cloud_deck = kind.new() as Node3D
+		_vol_cloud_deck.name = "SkyVolumes" if volumes else "VolumetricCloudDeck"
+		add_child(_vol_cloud_deck)
+	if volumes:
+		_vol_cloud_deck.call("attach", _world_env, _key_sun)
+		CinemaFX.set_sky_volumes(tid, _vol_cloud_deck)
+	var vcd_prof: Dictionary = CinemaFX.get_theater_profile(tid)
+	var vcd_sun: Vector3 = (vcd_prof.get("sun_dir", Vector3(-0.45, 0.38, -0.80)) as Vector3).normalized()
+	_vol_cloud_deck.call("setup", tid, vcd_sun, SquadronState.pc_gfx_quality, SquadronState.is_mobile_mode(), VRManager.is_vr_or_preview(), vcd_prof)
+
+# VR and the graphics card decide between the ray-marched weather and the older clouds. Sky and haze change with them.
+func _switch_sky() -> void:
+	var tid: String = str(_theater.get("id", ""))
+	var want: bool = _wants_sky_volumes(tid)
+	if want == CinemaFX.has_sky_volumes(tid):
+		return
+	CinemaFX.set_sky_volumes(tid if want else "")
+	CinemaFX.apply_theater(_world_env, _key_sun, _fill, tid)
+	if _atmo_transition != null:
+		_atmo_transition.refresh_profile()
+
 func _on_pc_settings_changed() -> void:
+	_switch_sky()
 	CinemaFX.apply_pc_graphics(_world_env, _key_sun, get_viewport())
-	_bf2_comp_fx = _BF2CompositorFX.apply_to_world_env(_world_env, get_viewport(), SquadronState.pc_gfx_quality, VRManager.is_vr_or_preview(), SquadronState.is_mobile_mode())
+	CinemaFX.apply_theater_bounce_lights(self, str(_theater.get("id", "")), SquadronState.pc_gfx_quality)
+	_apply_split_quality()
+	_bf2_comp_fx = _BF2CompositorFX.apply_to_world_env(_world_env, get_viewport(), SquadronState.pc_gfx_quality, VRManager.is_vr_or_preview(), SquadronState.is_mobile_mode(), CinemaFX.is_space_battle(str(_theater.get("id", ""))))
+	_make_cloud_deck(str(_theater.get("id", "")))
 
 func _on_vr_state_changed(active: bool, preview_mode: bool) -> void:
 	var in_vr: bool = active or preview_mode
 	if _hud != null:
 		_hud.visible = not in_vr
+	_switch_sky()
 	if in_vr:
 		VRManager.apply_vr_graphics(_world_env, _key_sun, get_viewport())
 	else:
 		CinemaFX.apply_theater(_world_env, _key_sun, _fill, str(_theater.get("id", "coruscant")))
 		CinemaFX.apply_pc_graphics(_world_env, _key_sun, get_viewport())
-	_bf2_comp_fx = _BF2CompositorFX.apply_to_world_env(_world_env, get_viewport(), SquadronState.pc_gfx_quality, in_vr, SquadronState.is_mobile_mode())
+		if _atmo_transition != null:
+			_atmo_transition.refresh_profile()
+	_bf2_comp_fx = _BF2CompositorFX.apply_to_world_env(_world_env, get_viewport(), SquadronState.pc_gfx_quality, in_vr, SquadronState.is_mobile_mode(), CinemaFX.is_space_battle(str(_theater.get("id", ""))))
+	_make_cloud_deck(str(_theater.get("id", "")))
 
 func _exit_tree() -> void:
 	if get_tree() != null and get_tree().paused:
@@ -1260,6 +1315,8 @@ func _exit_tree() -> void:
 	_BF2DecalKit.clear_live_decals()
 	_BattlefieldPersistenceFX.clear_all_static()
 	_bf2_comp_fx = null
+	if CinemaFX.get_sky_volumes() == _vol_cloud_deck: # not when the next battle has already set its own
+		CinemaFX.set_sky_volumes("")
 	_unwire_multiplayer_signals()
 	CollisionBaker.defer_active = false
 	CollisionBaker.defer_queue.clear()
@@ -1583,20 +1640,6 @@ func _build_theater_world() -> void:
 				var b_dir := Vector3(0.84 if from_cis else -0.82, rng_cor_y(bi), -0.32 if from_cis else 0.36).normalized()
 				var b_col := Color(1.0, 0.18, 0.14) if from_cis else (Color(0.24, 0.78, 1.0) if (bi % 4 != 3) else Color(0.24, 1.0, 0.36))
 				_vfx.fire_bolt(b_orig, b_dir, 720.0, b_col, 1.55, 1.08, "empire" if from_cis else "alliance", 0.0, false)
-			# Volumetric flak & burning cruiser plumes across the wide Coruscant capital battle corridors
-			add_child(CinemaFX.build_volumetric_billow_plumes(
-				[
-					Vector3(-920.0, 180.0, -640.0), Vector3(-320.0, 260.0, -1240.0),
-					Vector3(460.0, 240.0, -1120.0), Vector3(820.0, 220.0, -580.0),
-					Vector3(180.0, 165.0, -480.0), Vector3(-1140.0, 280.0, -1380.0),
-				],
-				[280.0, 320.0, 300.0, 260.0, 240.0, 340.0],
-				[36.0, 42.0, 38.0, 34.0, 30.0, 44.0],
-				Color(0.08, 0.08, 0.11),
-				Color(1.0, 0.46, 0.14),
-				Vector3(0.6, 0.2, 0.7),
-				1903
-			))
 		"endor_executor":
 			# Photorealistic AI Endor + monumental ROTJ film Death Star II + 4 distant ISD silhouettes over Endor limb.
 			var ds2_film_path: String = "res://assets/env/death_star_ii_film.glb"
@@ -1684,15 +1727,6 @@ func _build_theater_world() -> void:
 			if ResourceLoader.exists("res://assets/fotg/cr90.glb"):
 				_spawn_endor_rebel_cruiser("CR90 Tantive Escort", "res://assets/fotg/cr90.glb", 210.0, Vector3(-230.0, 102.0, -280.0), 162.0, false)
 
-			add_child(CinemaFX.build_volumetric_billow_plumes(
-				[Vector3(180.0, 155.0, -860.0), Vector3(-540.0, 145.0, -680.0)],
-				[260.0, 230.0],
-				[36.0, 30.0],
-				Color(0.09, 0.10, 0.14),
-				Color(1.0, 0.48, 0.14),
-				Vector3(0.4, 0.3, 0.8),
-				1983
-			))
 			_endor_laser_target = liberty_cap
 			var first_tgt_pos: Vector3 = liberty_cap.get_hull_world_center() if (liberty_cap != null and is_instance_valid(liberty_cap)) else Vector3(-680.0, 144.0, -780.0)
 			_build_endor_superlaser(ds2, first_tgt_pos)
@@ -1775,7 +1809,7 @@ func _build_theater_world() -> void:
 				[bespin_isd_glb, 1680.0, Vector3(-2850.0, 720.0, -5650.0), Vector3(2.0, 32.0, -3.0)],
 				[bespin_isd_glb, 1820.0, Vector3(2780.0, 860.0, -6150.0), Vector3(3.0, -46.0, 4.0)],
 				[bespin_isd_glb, 1340.0, Vector3(740.0, 620.0, -5420.0), Vector3(1.0, -24.0, -2.0)],
-			], Color(0.94, 0.56, 0.26), 0.52, 0.44, 0.74)
+			], Color(0.42, 0.24, 0.18), 0.30, 0.44, 0.52)
 			_add_hero_wingman("falcon", Vector3(-76.0, 195.0, 345.0), Vector3(-6.0, 18.0, -24.0), 1.35, _surface_root)
 			_add_hero_wingman("cloud_car", Vector3(78.0, 206.0, 355.0), Vector3(6.0, -14.0, 20.0), 1.15, _surface_root)
 			_add_hero_wingman("tie_interceptor", Vector3(96.0, 242.0, 225.0), Vector3(12.0, 158.0, -28.0), 1.0, _surface_root)
@@ -2120,6 +2154,9 @@ func _build_theater_world() -> void:
 				"hero_clear_strength": 0.68,
 			}, 73)
 			_surface_root.add_child(scar_clouds)
+			_weather_gpu = CinemaFX.build_weather_particles("rain")
+			_weather_gpu.amount_ratio = 0.0
+			_surface_root.add_child(_weather_gpu)
 
 			_build_scarif_architecture()
 			_build_scarif_tropical_foliage()
@@ -2473,7 +2510,7 @@ func _build_theater_world() -> void:
 						rock_xfs.append(Transform3D(bas_r, Vector3(rx_o, ry_min - target_sz * 0.04, rz_o)))
 					var rmm := MultiMesh.new()
 					rmm.transform_format = MultiMesh.TRANSFORM_3D
-					rmm.mesh = rock_mi_src.mesh
+					rmm.mesh = _LodCells.with_lods(rock_mi_src.mesh)
 					rmm.instance_count = rock_xfs.size()
 					for rxi in range(rock_xfs.size()):
 						rmm.set_instance_transform(rxi, rock_xfs[rxi])
@@ -2482,8 +2519,8 @@ func _build_theater_world() -> void:
 					rmmi.multimesh = rmm
 					rmmi.material_override = rock_mi_src.get_active_material(0)
 					rmmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if not SquadronState.is_mobile_mode() else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-					rmmi.custom_aabb = AABB(Vector3(-1400.0, -240.0, -1800.0), Vector3(2800.0, 720.0, 2600.0))
 					_surface_root.add_child(rmmi)
+					_LodCells.split(rmmi, SquadronState.is_mobile_mode())
 				if rock_proto != null:
 					rock_proto.queue_free()
 
@@ -3836,6 +3873,9 @@ func _ds_normal_basis(n: Vector3, yaw_rad: float, scl: Vector3) -> Basis:
 func _build_death_star_horizon_shell() -> void:
 	# Unified ILM styrene-steel shader across BOTH trench and entire 39km curved Death Star moon (ZERO material seam!)
 	var shell_mat: Material = ShipCatalog.get_ds_trench_shader_mat()
+	var ds_sun_d: Vector3 = _key_sun.global_transform.basis.z.normalized() if (_key_sun != null and is_instance_valid(_key_sun)) else Vector3(-0.62, 0.58, -0.53).normalized()
+	var ds_sun_c: Color = _key_sun.light_color if (_key_sun != null and is_instance_valid(_key_sun)) else Color(1.0, 0.96, 0.90)
+	_DsTrenchFX.upgrade_material(shell_mat, ds_sun_d, ds_sun_c)
 
 	# 1. Solid extended trench sub-floor slab sealing full 6.2km meridian canyon against space/void
 	var sub_floor := MeshInstance3D.new()
@@ -3914,7 +3954,7 @@ func _build_death_star_horizon_shell() -> void:
 				for mn in mod_names:
 					var m_node := kit_root.find_child(mn, true, false) as MeshInstance3D
 					if m_node != null and m_node.mesh != null:
-						mod_meshes.append(m_node.mesh)
+						mod_meshes.append(_LodCells.with_hard_lods(m_node.mesh))
 				kit_root.queue_free()
 	if mod_meshes.is_empty():
 		# Fallback to existing AAA greeble GLB if kit missing
@@ -4014,9 +4054,8 @@ func _build_death_star_horizon_shell() -> void:
 			var xf := Transform3D(_ds_normal_basis(tn, yaw_q, Vector3(fw, fh, fd)), Vector3(tx, ty - 5.0, tz))
 			(buckets[m_idx] as Array).append(xf)
 
-	# Commit each module bucket as ONE GPU-instanced MultiMeshInstance3D (4 draw calls total for ~2,300 AAA structures!)
+	# One instanced field per module type, cut into groups with their own level of detail (~2,300 structures)
 	var mmi_names: Array[String] = ["DeathStarHorizonTowers", "DeathStarSurfaceBunkers", "DeathStarSurfaceBastions", "DeathStarSurfaceCitadels"]
-	var big_aabb := AABB(Vector3(-15000.0, -3600.0, -16000.0), Vector3(30000.0, 4200.0, 30000.0))
 	for bi in range(mod_meshes.size()):
 		var arr_xfs: Array = buckets[bi] as Array
 		if arr_xfs.is_empty():
@@ -4032,8 +4071,8 @@ func _build_death_star_horizon_shell() -> void:
 		mmi.multimesh = mm
 		mmi.material_override = shell_mat
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if is_mob_ds else (GeometryInstance3D.SHADOW_CASTING_SETTING_ON if bi == 3 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
-		mmi.custom_aabb = big_aabb
 		add_child(mmi)
+		_LodCells.split(mmi, is_mob_ds)
 
 func _build_death_star_trench_greebles() -> void:
 	var trench_mat: Material = ShipCatalog.get_ds_trench_shader_mat()
@@ -4046,14 +4085,14 @@ func _build_death_star_trench_greebles() -> void:
 		if g_scn_ds != null:
 			var g_tmp_ds := g_scn_ds.instantiate() as Node3D
 			if g_tmp_ds != null:
-				box_m = ExtendedTheaters._bake_scene_to_array_mesh(g_tmp_ds)
+				box_m = _LodCells.with_hard_lods(_LodCells.one_surface(ExtendedTheaters._bake_scene_to_array_mesh(g_tmp_ds)))
 				g_tmp_ds.queue_free()
 	if box_m == null:
 		var fb_box := BoxMesh.new()
 		fb_box.size = Vector3(1.0, 1.0, 1.0)
 		box_m = fb_box
 
-	# 1. Vertical stepped wall buttresses along both inner canyon walls (390 instances, 1 draw call)
+	# 1. Vertical stepped wall buttresses along both inner canyon walls (390 instances)
 	#    Inner face stays strictly at |x| >= 45.0 so central flight lane x in [-34..+34] is clear.
 	var wall_mm := MultiMesh.new()
 	wall_mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -4078,10 +4117,10 @@ func _build_death_star_trench_greebles() -> void:
 	wall_mmi.multimesh = wall_mm
 	wall_mmi.material_override = trench_mat
 	wall_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	wall_mmi.custom_aabb = AABB(Vector3(-120.0, -40.0, -2600.0), Vector3(240.0, 220.0, 3550.0))
 	add_child(wall_mmi)
+	_LodCells.split(wall_mmi, SquadronState.is_mobile_mode())
 
-	# 2. Dense stepped floor greebles & conduit vaults filling the shadowed trench floor (520 instances, 1 draw call)
+	# 2. Dense stepped floor greebles & conduit vaults filling the shadowed trench floor (520 instances)
 	#    Top face stays strictly <= 18.0 so y in [30..105] is cleanly flyable while floor <= 18 is solid.
 	var flr_mm := MultiMesh.new()
 	flr_mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -4101,10 +4140,10 @@ func _build_death_star_trench_greebles() -> void:
 	flr_mmi.multimesh = flr_mm
 	flr_mmi.material_override = trench_mat
 	flr_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	flr_mmi.custom_aabb = AABB(Vector3(-80.0, -40.0, -2600.0), Vector3(160.0, 100.0, 3550.0))
 	add_child(flr_mmi)
+	_LodCells.split(flr_mmi, SquadronState.is_mobile_mode())
 
-	# 3. Layered upper canyon rim superstructure clusters (560 instances, 1 draw call)
+	# 3. Layered upper canyon rim superstructure clusters (560 instances)
 	var rim_mm := MultiMesh.new()
 	rim_mm.transform_format = MultiMesh.TRANSFORM_3D
 	rim_mm.mesh = box_m
@@ -4123,8 +4162,8 @@ func _build_death_star_trench_greebles() -> void:
 	rim_mmi.multimesh = rim_mm
 	rim_mmi.material_override = trench_mat
 	rim_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	rim_mmi.custom_aabb = AABB(Vector3(-320.0, 90.0, -2600.0), Vector3(640.0, 120.0, 3550.0))
 	add_child(rim_mmi)
+	_LodCells.split(rim_mmi, SquadronState.is_mobile_mode())
 
 	# 4. Film-reference articulated Episode IV XX-9 Heavy Turbolaser emplacements (30 live towers)
 	var tb_root := Node3D.new()
@@ -5120,16 +5159,7 @@ func _build_mon_cala_world() -> void:
 		_deferred_cap_colliders.append(mc_isd)
 	_radar_contacts.append({"node": mc_isd, "team": "capital"})
 
-	# Oily industrial World Devastator smelter plumes + ocean squall spray
-	_surface_root.add_child(CinemaFX.build_volumetric_billow_plumes(
-		[Vector3(-1280.0, -35.0, -1620.0), Vector3(1340.0, -25.0, -1680.0), Vector3(0.0, -10.0, -980.0)],
-		[420.0, 440.0, 500.0],
-		[48.0, 54.0, 62.0],
-		Color(0.08, 0.09, 0.11),
-		Color(1.0, 0.46, 0.12),
-		Vector3(0.75, 0.0, 0.55),
-		1042
-	))
+	# Ocean squall spray (the smelter smoke belongs to each World Devastator, see world_devastator_battle.gd)
 	_weather_gpu = CinemaFX.build_weather_particles("sea_spray")
 	_surface_root.add_child(_weather_gpu)
 
@@ -5147,6 +5177,9 @@ func _build_narkina_5_world() -> void:
 	_water_lightning = WATER_LIGHTNING_SCR.new()
 	_surface_root.add_child(_water_lightning)
 	_water_lightning.call("setup_ocean", _surface_root, "narkina_5", lake_y, n_sun, n_haze)
+	_weather_gpu = CinemaFX.build_weather_particles("rain")
+	_weather_gpu.amount_ratio = 0.0
+	_surface_root.add_child(_weather_gpu)
 	if _crash_fx != null and is_instance_valid(_crash_fx) and _crash_fx.has_method("set_water_fx"):
 		_crash_fx.call("set_water_fx", _water_lightning)
 
@@ -5350,6 +5383,7 @@ func _build_cato_neimoidia_world() -> void:
 	cloud_sea_floor.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	cloud_sea_floor.position = Vector3(0.0, -1480.0, -2400.0)
 	_surface_root.add_child(cloud_sea_floor)
+	CinemaFX.add_painted_clouds(cloud_sea_floor) # the ray-marched clouds bring a cloud sea of their own
 
 	var c_low_clouds := CinemaFX.build_sky_cumulus_layer({
 		"top": Color(1.00, 0.99, 0.95),
@@ -5386,7 +5420,7 @@ func _build_cato_neimoidia_world() -> void:
 	]
 	var mist_heights: Array = [960.0, 920.0, 1020.0, 1000.0, 900.0, 920.0, 1060.0, 1040.0]
 	var mist_radii: Array = [290.0, 280.0, 340.0, 330.0, 270.0, 280.0, 360.0, 350.0]
-	_surface_root.add_child(CinemaFX.build_volumetric_billow_plumes(
+	var c_mist: Node3D = CinemaFX.build_volumetric_billow_plumes(
 		mist_origins,
 		mist_heights,
 		mist_radii,
@@ -5394,7 +5428,9 @@ func _build_cato_neimoidia_world() -> void:
 		Color(0.76, 0.80, 0.80),
 		Vector3(0.32, 0.14, -0.94),
 		6619
-	))
+	)
+	_surface_root.add_child(c_mist)
+	CinemaFX.add_painted_clouds(c_mist)
 
 	# 2. High alpine sky canopy soaring above the 1.8 km mossy rock arches
 	var c_hi_clouds := CinemaFX.build_sky_cumulus_layer({
@@ -6326,10 +6362,10 @@ func _build_umbara_world() -> void:
 		"h_max": 290.0,
 		"biome": "umbara",
 		"cast_shadow": true,
-		"base_col": Color(0.14, 0.22, 0.34),
-		"cliff_col": Color(0.16, 0.20, 0.32),
+		"base_col": Color(0.11, 0.13, 0.17),
+		"cliff_col": Color(0.12, 0.13, 0.17),
 		"accent_col": Color(0.16, 0.88, 1.0),
-		"ambient_col": Color(0.14, 0.24, 0.42),
+		"ambient_col": Color(0.09, 0.13, 0.22),
 		"haze_col": Color(0.08, 0.14, 0.26),
 		"macro_strength": 0.86,
 		"detail_strength": 0.84,
@@ -6409,7 +6445,7 @@ func _build_umbara_world() -> void:
 		if flora_scn != null:
 			var f_inst := flora_scn.instantiate() as Node3D
 			if f_inst != null:
-				flora_mesh = ExtendedTheaters._bake_scene_to_array_mesh(f_inst)
+				flora_mesh = _LodCells.with_lods(ExtendedTheaters._bake_scene_to_array_mesh(f_inst))
 				f_inst.queue_free()
 		if flora_mesh != null:
 			var grove_xfs: Array[Transform3D] = []
@@ -6461,8 +6497,8 @@ func _build_umbara_world() -> void:
 			flora_mmi.name = "UmbaraBiolumForestAAA"
 			flora_mmi.multimesh = flora_mm
 			flora_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			flora_mmi.custom_aabb = AABB(Vector3(-1800.0, -180.0, -2100.0), Vector3(3600.0, 420.0, 2600.0))
 			_surface_root.add_child(flora_mmi)
+			_LodCells.split(flora_mmi, is_mob)
 
 	# 4. Destructible AAA Blender 5.3 Umbaran Mobile Heavy Cannon (MHC) Spider-Tanks defending the Airbase!
 	for mhc_i in range(4):
@@ -6841,7 +6877,7 @@ func _build_hoth_asteroids_world() -> void:
 		if g_scn_ha != null:
 			var g_tmp_ha := g_scn_ha.instantiate() as Node3D
 			if g_tmp_ha != null:
-				g_mesh_ha = ExtendedTheaters._bake_scene_to_array_mesh(g_tmp_ha)
+				g_mesh_ha = _LodCells.with_lods(ExtendedTheaters._bake_scene_to_array_mesh(g_tmp_ha))
 				g_tmp_ha.queue_free()
 		if g_mesh_ha != null:
 			var g_cnt_ha: int = 620 if is_mob_ha else 2200
@@ -6862,8 +6898,8 @@ func _build_hoth_asteroids_world() -> void:
 			g_mmi_ha.name = "HothAsteroidBeltGravel"
 			g_mmi_ha.multimesh = g_mm_ha
 			g_mmi_ha.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			g_mmi_ha.custom_aabb = AABB(Vector3(-2600.0, -800.0, -2800.0), Vector3(5200.0, 1800.0, 4000.0))
 			add_child(g_mmi_ha)
+			_LodCells.split(g_mmi_ha, is_mob_ha)
 
 	# 3D Volumetric Cold Blue-Slate Asteroid Belt Dust Nebula + Drifting Ice/Rock Motes
 	add_child(CinemaFX.build_volumetric_weather_volume(
@@ -8893,16 +8929,6 @@ func _shatter_scarif_gate() -> void:
 	]
 	for rd in ring_debris:
 		_spawn_scarif_debris_piece(str(rd[0]), float(rd[1]), rd[2] as Vector3, rd[3] as Vector3, rd[4] as Vector3, 12.8)
-	if _orbital_root != null:
-		_orbital_root.add_child(CinemaFX.build_smoke_plumes(
-			[
-				Vector3(-235.0, 1395.0 + oy, -520.0),
-				Vector3(240.0, 1390.0 + oy, -515.0),
-				Vector3(-125.0, 1385.0 + oy, -710.0),
-				Vector3(145.0, 1388.0 + oy, -330.0),
-			],
-			Color(0.10, 0.10, 0.12), Color(0.36, 0.30, 0.26), Color(1.0, 0.52, 0.14), 210.0, 1.35
-		))
 	if _vfx != null:
 		_vfx.spawn_explosion(Vector3(0.0, 1410.0 + oy, -520.0), 11.5, Color(0.36, 0.92, 1.0), true)
 		_vfx.spawn_explosion(Vector3(-185.0, 1412.0 + oy, -520.0), 8.5, Color(1.0, 0.54, 0.14), true)
@@ -9606,6 +9632,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event.physical_keycode == KEY_F6 and SquadronState.mp_rotating_mode:
 			_rotate_to_next_map()
 			return
+		elif event.physical_keycode == KEY_F9:
+			get_viewport().set_input_as_handled()
+			open_photo_mode()
+			return
 	if event.is_action_pressed("galaxy_map") or event.is_action_pressed("hangar_return"):
 		_return_to_main_menu()
 
@@ -9631,6 +9661,53 @@ func _on_pause_toggled(is_p: bool) -> void:
 			_pad_start_prev[jid] = Input.is_joy_button_pressed(int(jid), JOY_BUTTON_START)
 		if not is_online_mp and _player != null and is_instance_valid(_player) and _player.alive and _player.enable_engine_audio and not _hs_prestage_held:
 			FlightAudio.start_engine(_player.ship_id)
+
+# The battle stands still like in the pause menu, and scripts/ui/photo_mode.gd flies a camera around the ship.
+func open_photo_mode() -> void:
+	if _photo_mode != null or _round_over or _hud == null or _hud.is_respawn_picker_open() or not _hud.photo_mode_possible():
+		return
+	if _player == null or not is_instance_valid(_player) or not _player.alive:
+		return
+	if _hyperspace_arrival != null and is_instance_valid(_hyperspace_arrival) and bool(_hyperspace_arrival.call("is_blocking_controls")):
+		return
+	if _hud.is_pause_open():
+		_hud.set_pause_open(false)
+	_on_pause_toggled(true)
+	_hud.visible = false
+	var film: ShaderMaterial = null
+	if _lens_fx != null:
+		_lens_fx.hide_canopy()
+		film = _lens_fx.get_film_material()
+	_photo_mode = _PhotoMode.new()
+	_photo_mode.name = "PhotoMode"
+	add_child(_photo_mode)
+	_photo_mode.connect("closed", _on_photo_mode_closed)
+	_photo_mode.call("open", _player, _world_env.environment, film, str(_theater["id"]), _photo_floor, _photo_keep_up)
+
+func _on_photo_mode_closed() -> void:
+	if _photo_mode != null:
+		_photo_mode.queue_free()
+		_photo_mode = null
+	_hud.visible = true
+	_on_pause_toggled(false)
+
+# How low the camera of the photo mode may go
+func _photo_floor(wx: float, wz: float) -> float:
+	var tid: String = str(_theater["id"])
+	if _water_lightning != null and is_instance_valid(_water_lightning):
+		var y: float = -175.0 if (tid == "kamino" or tid == "mon_cala") else (-148.0 if tid == "narkina_5" else SCARIF_WATER_Y)
+		y += float(WATER_LIGHTNING_SCR.sample_wave_height(wx, wz, float(WATER_LIGHTNING_SCR.sim_time), tid == "kamino", tid == "narkina_5"))
+		return 1.6 + (maxf(y, _sample_scarif_island_y(wx, wz)) if tid == "scarif" else y)
+	return _sample_surface_ground_y(tid, wx, wz) + 1.6 if bool(sample_ground_surface_at(wx, wz)["valid"]) else -INF
+
+# What _process does for the camera of the game while the battle runs
+func _photo_keep_up(cam: Camera3D) -> void:
+	if _bf2_comp_fx != null:
+		_bf2_comp_fx.call("update_frame_params", _key_sun.global_transform.basis.z.normalized(), cam, 0.0, Vector2.ZERO, false)
+	if _vol_cloud_deck != null and is_instance_valid(_vol_cloud_deck):
+		_vol_cloud_deck.call("update_deck", 0.0, cam.global_position, _player.global_position, clampf(float(_player.get("_atmo_blend_live")), 0.0, 1.0))
+	if _realworld_terrain != null and is_instance_valid(_realworld_terrain):
+		_realworld_terrain.call("update_camera_anchor", cam.global_position)
 
 func _on_player_destroyed() -> void:
 	_player_deaths += 1
@@ -11602,6 +11679,8 @@ func _apply_geonosis_sandstorm_state(intensity: float, alt_factor: float = 1.0) 
 		_geo_sandstorm_mat.set_shader_parameter("density_mult", lerpf(0.0026, 0.0044, k))
 		_geo_sandstorm_mat.set_shader_parameter("coverage", lerpf(0.58, 0.78, k))
 		_geo_sandstorm_mat.set_shader_parameter("wind_speed", lerpf(42.0, 68.0, k))
+	if _vol_cloud_deck != null and is_instance_valid(_vol_cloud_deck) and _vol_cloud_deck.get_script() == _SkyVolumes:
+		_vol_cloud_deck.set("dust_gain", lerpf(0.6, 1.3, k))
 	if _atmo_transition != null and is_instance_valid(_atmo_transition):
 		_atmo_transition.set_weather_fog_override(
 			k * af,
@@ -12013,6 +12092,8 @@ func _process(delta: float) -> void:
 			cloud_d = maxf(cloud_d, vcd_d)
 			if _realworld_terrain != null and is_instance_valid(_realworld_terrain) and _realworld_terrain.has_method("set_cloud_wind_sync"):
 				_realworld_terrain.call("set_cloud_wind_sync", _vol_cloud_deck.call("get_wind_offset"), float(_vol_cloud_deck.call("get_cover_scale")))
+			if _vol_cloud_deck.has_method("is_broken") and bool(_vol_cloud_deck.call("is_broken")):
+				_on_pc_settings_changed() # the graphics card refused them: back to the older clouds
 		if _water_lightning != null and is_instance_valid(_water_lightning) and _water_lightning.has_method("set_ship_reflection_glint") and _player.alive:
 			var wf_y: float = -175.0 if (tid == "kamino" or tid == "mon_cala") else (-148.0 if tid == "narkina_5" else -171.0)
 			var alt_w: float = _player.global_position.y - wf_y
@@ -12322,6 +12403,21 @@ func _process(delta: float) -> void:
 			_weather_gpu.global_position = _player.global_position + Vector3(0.0, 22.0, 0.0)
 			if _weather_gpu_aux != null and is_instance_valid(_weather_gpu_aux):
 				_weather_gpu_aux.global_position = _player.global_position + Vector3(0.0, 6.0, 0.0)
+			# Mist from the waves ends above the water (both oceans lie at -175 m)
+			var spray: GPUParticles3D = _weather_gpu_aux if tid == "kamino" else (_weather_gpu if tid == "mon_cala" else null)
+			if spray != null:
+				spray.amount_ratio = 1.0 - smoothstep(50.0, 150.0, _player.global_position.y + 175.0)
+			if tid == "narkina_5" or tid == "scarif" or tid == "kamino":
+				var sky_vol_r: Node3D = CinemaFX.get_sky_volumes()
+				if sky_vol_r != null and sky_vol_r.has_method("get_weather"):
+					var w_vec_r: Variant = sky_vol_r.call("get_weather")
+					if w_vec_r is Vector2:
+						var rw_val: float = clampf((w_vec_r as Vector2).y, 0.0, 1.0)
+						var below_deck: float = 1.0 - smoothstep(420.0, 760.0, _player.global_position.y)
+						if tid == "kamino":
+							_weather_gpu.amount_ratio = lerpf(0.72, 1.0, rw_val) * below_deck
+						else:
+							_weather_gpu.amount_ratio = smoothstep(0.03, 0.50, rw_val) * below_deck
 	_update_physical_collisions(delta)
 	if _engaged and not _paused and not _round_over:
 		_update_wingman_attack_formation(delta)

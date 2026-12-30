@@ -8,7 +8,7 @@ Parade Garrison & Deck Props Kit seated cleanly at Z = 0.0 (matching Agent 3's
 Rally Platform X in [-90..+90], Y in [-38..+52] in Blender / Godot Z in [-52..+38]).
 
 Deliverables:
-  - Export GLB: C:\Users\roese\Documents\godot-squadrons\assets\env\sk_rally_garrison_aaa.glb
+  - Export GLB: assets/env/sk_rally_garrison_aaa.glb
   - 1K PBR textures (saved before packing):
       ...\scratch\starkiller_v273\tex_agent12\
   - Blender 5.3 EEVEE re-import verification renders:
@@ -41,13 +41,8 @@ from mathutils import Euler, Matrix, Vector
 # ---------------------------------------------------------------------------
 # Paths
 # ---------------------------------------------------------------------------
-EXPORT_GLB = r"C:\Users\roese\Documents\godot-squadrons\assets\env\sk_rally_garrison_aaa.glb"
-SCRATCH_DIR = (
-    r"C:\Users\roese\.t3\userdata\providers\antigravity"
-    r"\ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32"
-    r"\antigravity-acp\brain\1624bad6-6093-48a3-95bd-f34d4973df33"
-    r"\scratch\starkiller_v273"
-)
+EXPORT_GLB = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "assets", "env", "sk_rally_garrison_aaa.glb"))
+SCRATCH_DIR = os.path.join(os.environ.get("OMEGA_SCRATCH", os.environ.get("TEMP", "/tmp")), "starkiller_v273")
 TEX_DIR = os.path.join(SCRATCH_DIR, "tex_agent12")
 HERO_RENDER = os.path.join(SCRATCH_DIR, "agent12_rally_garrison_hero.png")
 CLOSEUP_RENDER = os.path.join(SCRATCH_DIR, "agent12_rally_garrison_closeup.png")

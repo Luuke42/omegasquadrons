@@ -18,6 +18,7 @@ extends Node3D
 #
 # Strictly 7-bit ASCII. ZERO FileAccess.file_exists, ZERO hint_screen_texture, ZERO bare autoloads.
 
+const LOD_CELLS_SCR := preload("res://scripts/world/lod_cells.gd")
 const WATER_SHADER_PATH := "res://scripts/world/scarif_lagoon_water.gdshader"
 const SAND_SHADER_PATH := "res://scripts/world/scarif_island_sand.gdshader"
 const CITADEL_AAA_GLB := "res://assets/env/scarif_citadel_tower_aaa.glb"
@@ -254,6 +255,16 @@ func _get_scarif_horizon_col() -> Color:
 	return DEFAULT_HORIZON_COL
 
 
+# On desktop sea and beach leave the haze to the environment, so both fade into the same horizon.
+func _load_haze_shader(path: String) -> Shader:
+	var src := ResourceLoader.load(path) as Shader
+	if src == null or _is_mobile_gfx():
+		return src
+	var sh := Shader.new()
+	sh.code = CinemaFX.with_engine_haze(src.code)
+	return sh
+
+
 func _sample_island_y(battle_root: Node3D, wx: float, wz: float, water_y: float) -> float:
 	if battle_root != null and is_instance_valid(battle_root) and battle_root.has_method("_sample_scarif_island_y"):
 		return float(battle_root.call("_sample_scarif_island_y", wx, wz))
@@ -299,8 +310,9 @@ func _execute_overhaul(battle_root: Node3D, surface_root: Node3D, water_fx: Node
 	var palm_count: int = _build_dense_tropical_jungle(battle_root, surface_root, water_y, citadel_xz, is_mob)
 	var rock_count: int = _build_coastal_reef_rocks(battle_root, surface_root, water_y, citadel_xz, is_mob)
 
-	# 6. Add Feather-Soft Tropical Coastal Horizon Mist Veil
-	_build_tropical_horizon_veil(surface_root, water_y, sun_dir, horizon_col)
+	# 6. Feather-soft mist veil at the horizon (phones only, desktop has real haze there)
+	if is_mob:
+		_build_tropical_horizon_veil(surface_root, water_y, sun_dir, horizon_col)
 
 	_stats = {
 		"water_upgraded": water_ok,
@@ -512,7 +524,7 @@ func _upgrade_lagoon_ocean(
 		return false
 	if not ResourceLoader.exists(WATER_SHADER_PATH):
 		return false
-	var w_sh := ResourceLoader.load(WATER_SHADER_PATH) as Shader
+	var w_sh := _load_haze_shader(WATER_SHADER_PATH)
 	if w_sh == null:
 		return false
 
@@ -575,6 +587,9 @@ func _upgrade_lagoon_ocean(
 			fm.set_shader_parameter("scarif_reef_map_tex", reef_tex)
 			fm.set_shader_parameter("has_reef_map", 1.0)
 
+	if reef_tex != null and water_fx.has_method("set_scarif_reef_map"):
+		water_fx.call("set_scarif_reef_map", reef_tex, terrain_center, terrain_size)
+
 	return ok
 
 
@@ -592,7 +607,7 @@ func _upgrade_island_terrain(
 	var terr := surface_root.get_node_or_null("ScarifArchipelagoTerrain") as MeshInstance3D
 	if terr == null or not ResourceLoader.exists(SAND_SHADER_PATH):
 		return false
-	var s_sh := ResourceLoader.load(SAND_SHADER_PATH) as Shader
+	var s_sh := _load_haze_shader(SAND_SHADER_PATH)
 	if s_sh == null:
 		return false
 	var smat := ShaderMaterial.new()
@@ -606,6 +621,18 @@ func _upgrade_island_terrain(
 		pad_arr.append(Vector4(float(pd["px"]), float(pd["pz"]), float(pd["pw"]) * 0.56, float(pd["pd"]) * 0.56))
 	smat.set_shader_parameter("pad_zones", pad_arr)
 	smat.set_shader_parameter("u_time", 0.0)
+	var sc_dry_a: String = "res://assets/terrain/scan_coast_sand_01_alb.jpg"
+	var sc_wet_a: String = "res://assets/terrain/scan_damp_beach_sand_alb.jpg"
+	if ResourceLoader.exists(sc_dry_a) and ResourceLoader.exists(sc_wet_a):
+		smat.set_shader_parameter("dry_sand_alb_tex", ResourceLoader.load(sc_dry_a))
+		if ResourceLoader.exists("res://assets/terrain/scan_coast_sand_01_n.jpg"):
+			smat.set_shader_parameter("dry_sand_nrm_tex", ResourceLoader.load("res://assets/terrain/scan_coast_sand_01_n.jpg"))
+		smat.set_shader_parameter("wet_sand_alb_tex", ResourceLoader.load(sc_wet_a))
+		if ResourceLoader.exists("res://assets/terrain/scan_damp_beach_sand_n.jpg"):
+			smat.set_shader_parameter("wet_sand_nrm_tex", ResourceLoader.load("res://assets/terrain/scan_damp_beach_sand_n.jpg"))
+		if ResourceLoader.exists("res://assets/terrain/scan_damp_beach_sand_r.jpg"):
+			smat.set_shader_parameter("wet_sand_rgh_tex", ResourceLoader.load("res://assets/terrain/scan_damp_beach_sand_r.jpg"))
+		smat.set_shader_parameter("has_scan_sand", 1.0)
 	terr.material_override = smat
 	_sand_mat = smat
 	return true
@@ -992,7 +1019,14 @@ func _build_dense_tropical_jungle(
 						pm.roughness = 0.64
 					elif s_i == 1:
 						pm.albedo_color = Color(0.98, 1.04, 0.80)
+					if s_i > 0 and not is_mob:
+						# Sunlight shines through thin leaves, so palms in front of the sun glow green instead of turning black
+						pm.backlight_enabled = true
+						pm.backlight = Color(0.50, 0.60, 0.25)
+						pm.metallic_specular = 0.22
 					_cached_palm_mesh.surface_set_material(s_i, pm)
+			# The ferns under the crowns may get thinner in the distance, nobody sees them from there
+			_cached_palm_mesh = LOD_CELLS_SCR.with_lods(_cached_palm_mesh, 0.5) as ArrayMesh
 	if _cached_palm_mesh == null:
 		return 0
 
@@ -1048,8 +1082,8 @@ func _build_dense_tropical_jungle(
 	mmi.name = "ScarifJungleCanopyAAA"
 	mmi.multimesh = mm
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mmi.custom_aabb = AABB(Vector3(-2600.0, -250.0, -2600.0), Vector3(5200.0, 420.0, 5200.0))
 	add_child(mmi)
+	LOD_CELLS_SCR.split(mmi, is_mob)
 	return xfs.size()
 
 
@@ -1069,7 +1103,9 @@ func _build_coastal_reef_rocks(
 					var rm := (rmat as StandardMaterial3D).duplicate() as StandardMaterial3D
 					rm.albedo_color = Color(0.68, 0.64, 0.56)
 					rm.normal_scale = 1.65
+					rm.metallic_specular = 0.30
 					_cached_rock_mesh.surface_set_material(s_i, rm)
+			_cached_rock_mesh = LOD_CELLS_SCR.with_lods(_cached_rock_mesh) as ArrayMesh
 	if _cached_rock_mesh == null:
 		return 0
 
@@ -1120,8 +1156,8 @@ func _build_coastal_reef_rocks(
 	mmi.name = "ScarifReefRocksAAA"
 	mmi.multimesh = mm
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mmi.custom_aabb = AABB(Vector3(-2600.0, -240.0, -2600.0), Vector3(5200.0, 320.0, 5200.0))
 	add_child(mmi)
+	LOD_CELLS_SCR.split(mmi, is_mob)
 	return xfs.size()
 
 

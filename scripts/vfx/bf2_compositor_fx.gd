@@ -17,6 +17,12 @@ const TEX_STREAK_A: StringName = &"bf2_streak_a"
 const TEX_STREAK_B: StringName = &"bf2_streak_b"
 const TEX_WORK_COL: StringName = &"bf2_work_col"
 
+# The names in the settings file are older than the labels in the menu: "ultra" is CINEMATIC, "high" is BALANCED and
+# "balanced" is PERFORMANCE. The two smaller modes draw fewer pixels, and FSR 2 puts the detail back over several frames.
+const RENDER_SCALE: Dictionary = {"ultra": 1.0, "high": 0.68, "balanced": 0.50}
+const MESH_LOD_PIXELS: Dictionary = {"ultra": 1.0, "high": 1.3, "balanced": 2.0}
+const ANISOTROPY: Dictionary = {"ultra": Viewport.ANISOTROPY_16X, "high": Viewport.ANISOTROPY_8X, "balanced": Viewport.ANISOTROPY_4X}
+
 const GLSL_ANAMORPHIC_EXTRACT: String = """#version 450
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
@@ -548,12 +554,35 @@ static func _is_environment_blocked(is_mobile: bool) -> bool:
 				return true
 	return false
 
+# Smoothing, picture size and detail of one viewport: the window, both halves of the split screen, the photo camera.
+# MSAA stays off in every mode, because everything an effect paints before the transparent pass is lost under it.
+static func apply_viewport_quality(vp: Viewport, quality: String, is_space: bool = false) -> void:
+	var q: String = quality.strip_edges().to_lower()
+	if not RENDER_SCALE.has(q):
+		q = "ultra"
+	vp.msaa_3d = Viewport.MSAA_DISABLED
+	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
+	if is_space and q == "ultra":
+		# FSR 2 takes about a quarter of the frame on space maps, TAA a fraction of that.
+		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+		vp.scaling_3d_scale = 1.0
+		vp.use_taa = true
+	else:
+		# Live Godot 4.8 winner: FSR 2.2 Native AA (1.0x) beat TAA+MSAA2X on sharpness, ghosting & GPU time
+		vp.use_taa = false
+		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR2
+		vp.scaling_3d_scale = float(RENDER_SCALE[q])
+		vp.fsr_sharpness = 0.25
+	vp.mesh_lod_threshold = float(MESH_LOD_PIXELS[q])
+	vp.anisotropic_filtering_level = int(ANISOTROPY[q])
+
 static func apply_to_world_env(
 	world_env: WorldEnvironment,
 	vp: Viewport,
 	quality: String = "ultra",
 	is_vr: bool = false,
-	is_mobile: bool = false
+	is_mobile: bool = false,
+	is_space: bool = false
 ) -> BF2CompositorFX:
 	if world_env == null or not is_instance_valid(world_env):
 		return null
@@ -573,27 +602,7 @@ static func apply_to_world_env(
 			vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 			vp.scaling_3d_scale = 1.0
 		else:
-			match q:
-				"ultra":
-					# Live Godot 4.8 winner: FSR 2.2 Native AA (1.0x) beat TAA+MSAA2X on sharpness, ghosting & GPU time
-					vp.msaa_3d = Viewport.MSAA_DISABLED
-					vp.use_taa = false
-					vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
-					vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR2
-					vp.scaling_3d_scale = 1.0
-					vp.fsr_sharpness = 0.25
-				"high":
-					vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
-					vp.scaling_3d_scale = 1.0
-					vp.msaa_3d = Viewport.MSAA_DISABLED
-					vp.use_taa = true
-					vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
-				"balanced":
-					vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
-					vp.scaling_3d_scale = 1.0
-					vp.use_taa = false
-					vp.msaa_3d = Viewport.MSAA_2X
-					vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
+			apply_viewport_quality(vp, q, is_space)
 
 	var fx: BF2CompositorFX = new()
 	fx.quality_preset = q
@@ -651,8 +660,9 @@ func update_frame_params(
 	if cam != null and is_instance_valid(cam):
 		sun_v = (cam.global_transform.basis.transposed() * sun_w).normalized()
 	var t_now: float = fmod(float(Time.get_ticks_usec()) * 0.000001, 1000.0)
-	var b_clamped: float = clampf(boost_t, 0.0, 1.0)
-	var av_clamped: Vector2 = Vector2(clampf(ang_vel_xy.x, -3.0, 3.0), clampf(ang_vel_xy.y, -3.0, 3.0))
+	var allow_mblur: bool = (quality_preset == "ultra")
+	var b_clamped: float = clampf(boost_t, 0.0, 1.0) if allow_mblur else 0.0
+	var av_clamped: Vector2 = Vector2(clampf(ang_vel_xy.x, -3.0, 3.0), clampf(ang_vel_xy.y, -3.0, 3.0)) if allow_mblur else Vector2.ZERO
 	var ck_f: float = 1.0 if is_cockpit else 0.0
 
 	_param_mutex.lock()

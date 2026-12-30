@@ -79,6 +79,7 @@ uniform float reentry_sky_glow = 0.0;
 // Atmospheric sky parameters
 uniform sampler2D atmo_sky_tex : source_color, filter_linear_mipmap, repeat_enable;
 uniform float atmo_sky_tex_enabled = 0.0;
+uniform float atmo_sky_tex_lod = 0.0;
 uniform vec3 zenith_col : source_color = vec3(0.08, 0.34, 0.76);
 uniform vec3 mid_col : source_color = vec3(0.28, 0.58, 0.88);
 uniform vec3 horizon_col : source_color = vec3(0.78, 0.88, 0.96);
@@ -119,6 +120,17 @@ uniform float scarif_ds_ang = 0.38;
 // Starkiller Base solar-drain darkening (0.0 daylight -> 0.5 crimson twilight -> 1.0 starry night)
 uniform float starkiller_dark_t = 0.0;
 uniform float mobile_fast_sky = 0.0;
+// Closed storm clouds in front of this sky (sky_volumes.gd), 0 to 1
+uniform float gloom = 0.0;
+
+// The sun on film: a small disc that burns out in the tone curve and a tight halo. Phones keep the wide soft disc.
+float sun_disc(float cos_to_sun, float size, float wide, float full) {
+	if (mobile_fast_sky > 0.5) {
+		return smoothstep(1.0 - size * wide, 1.0 - size * full, cos_to_sun);
+	}
+	float r = sqrt(max(2.0 - 2.0 * cos_to_sun, 0.0)) / (0.088 * sqrt(size));
+	return (1.0 - smoothstep(0.84, 1.04, r)) * 7.0 + 0.55 * exp(-0.75 * max(r - 1.0, 0.0));
+}
 
 float hash31(vec3 p) {
 	p = fract(p * 0.1031);
@@ -172,10 +184,15 @@ vec3 star_layer(vec3 d, float scale, float thresh, float radius, float gain, flo
 	float mag = (0.20 + mag_pow * 3.85) * gain;
 	float r_safe = max(radius * mix(0.66, 1.24, sqrt(mag_pow)), 0.012);
 
+	// Pixel-safe angular footprint clamp (~1.3 px at 900p/70 deg FOV) + flux conservation prevents sub-pixel star flicker!
+	float px_cell = scale * 0.00136;
+	float r_eff = max(r_safe, px_cell * 0.72);
+	float flux_aa = clamp((r_safe * r_safe) / max(r_eff * r_eff, 0.0001), 0.16, 1.0);
+
 	// Tight Gaussian pinpoint core + delicate optical Airy halo
-	float core = exp(-(dist * dist) / (r_safe * r_safe * 0.125));
-	float airy_r = r_safe * mix(0.54, 0.92, mag_pow);
-	float airy = mix(0.14, 0.36, mag_pow) * exp(-dist / max(0.008, airy_r)) * (1.0 - smoothstep(r_safe * 1.4, r_safe * 3.2, dist));
+	float core = exp(-(dist * dist) / (r_eff * r_eff * 0.145)) * flux_aa;
+	float airy_r = r_eff * mix(0.54, 0.92, mag_pow);
+	float airy = mix(0.14, 0.36, mag_pow) * exp(-dist / max(0.008, airy_r)) * (1.0 - smoothstep(r_eff * 1.4, r_eff * 3.2, dist)) * sqrt(flux_aa);
 
 	// Rare 4-point optical diffraction spikes strictly on top navigational hero stars (desktop only)
 	float spike = 0.0;
@@ -440,20 +457,19 @@ vec4 sample_globe(vec3 d, sampler2D tex, vec3 center_dir, vec3 up_hint, float ro
 
 	vec3 col = tcol * gain;
 
-	// Atmospheric Rayleigh aerial scatter veil (softens harsh flat map-green landmasses into true orbital depth!)
+	// Subtle Atmospheric Rayleigh aerial scatter veil (adds orbital depth over landmasses without washing out cities)
 	if (solid_mask > 0.005 && night_city < 0.15) {
-		float atm_depth = clamp(0.14 + 0.54 * pow(max(0.0, 1.0 - z_c), 1.65), 0.0, 0.72);
+		float atm_depth = clamp(0.10 + 0.44 * pow(max(0.0, 1.0 - z_c), 1.85), 0.0, 0.58);
 		float day_veil = smoothstep(-0.08, 0.42, ndl);
 		float luma_c = dot(col, vec3(0.299, 0.587, 0.114));
-		// Gentle atmospheric desaturation + cool Rayleigh aerial haze over continents
-		vec3 desat_col = mix(col, vec3(luma_c), 0.18 * day_veil);
-		vec3 rayleigh_veil = mix(atmo_c * 0.76, vec3(0.76, 0.90, 1.0), 0.34) * gain;
-		col = mix(desat_col, max(desat_col, rayleigh_veil), atm_depth * (0.28 + 0.30 * cloud_amt) * day_veil);
+		vec3 desat_col = mix(col, vec3(luma_c), 0.14 * day_veil);
+		vec3 rayleigh_veil = mix(atmo_c * 0.72, vec3(0.76, 0.90, 1.0), 0.30) * gain;
+		col = mix(desat_col, max(desat_col, rayleigh_veil), atm_depth * (0.20 + 0.22 * cloud_amt) * day_veil);
 	}
 
-	// Multi-layer swirling orbital white cloud deck with soft sun-offset drop shadows (Battlefront II / Squadrons look)
+	// Multi-layer swirling orbital cloud deck with sun-offset shadows (attenuated over ecumenopolis city grids; skipped on mobile fast sky!)
 	float cl_val = 0.0;
-	if (mobile_fast_sky < 0.5 && cloud_amt > 0.01 && night_city < 0.15 && solid_mask > 0.005) {
+	if (mobile_fast_sky < 0.5 && cloud_amt > 0.01 && solid_mask > 0.005) {
 		vec2 sun_proj = vec2(dot(ld_n, pr), -dot(ld_n, pu));
 		vec2 p_rel = p_uv - vec2(0.5);
 		float sw_ang = length(p_rel) * 2.4;
@@ -464,39 +480,52 @@ vec4 sample_globe(vec3 d, sampler2D tex, vec3 center_dir, vec3 up_hint, float ro
 		vec2 cl_uv1 = p_warp * 7.2 + vec2(TIME * 0.0020, -TIME * 0.0006);
 		vec2 cl_uv2 = p_rel * 13.5 + vec2(-TIME * 0.0014, TIME * 0.0011);
 		float w_n = fbm2(cl_uv1 * 0.55 + vec2(2.3, -1.7));
-		float c_band = smoothstep(0.42, 0.76, fbm2(cl_uv1 + vec2(w_n * 0.68, -w_n * 0.44)));
-		float c_wisp = smoothstep(0.48, 0.80, fbm2(cl_uv2 + vec2(-w_n * 0.42, w_n * 0.38)));
-		cl_val = clamp((c_band * 0.72 + c_wisp * 0.46) * solid_mask * cloud_amt, 0.0, 0.92);
-		float cl_sh = smoothstep(0.44, 0.78, fbm2(cl_uv1 - sun_proj * 0.075 + vec2(w_n * 0.68, -w_n * 0.44))) * solid_mask * cloud_amt;
-		float tex_lit = smoothstep(0.03, 0.24, luma);
-		col *= (1.0 - cl_sh * 0.26 * day_term);
-		vec3 cl_col = mix(atmo_c * 0.52, vec3(0.95, 0.98, 1.0), 0.42 + 0.58 * day_term) * gain;
-		col = mix(col, cl_col, clamp(cl_val * 0.44 * (0.35 + 0.65 * tex_lit) * day_term, 0.0, 0.68));
+		float c_band = smoothstep(0.44, 0.76, fbm2(cl_uv1 + vec2(w_n * 0.68, -w_n * 0.44)));
+		float c_wisp = smoothstep(0.50, 0.80, fbm2(cl_uv2 + vec2(-w_n * 0.42, w_n * 0.38)));
+		cl_val = clamp((c_band * 0.70 + c_wisp * 0.42) * solid_mask * cloud_amt, 0.0, 0.88);
+		float cl_sh = smoothstep(0.46, 0.78, fbm2(cl_uv1 - sun_proj * 0.075 + vec2(w_n * 0.68, -w_n * 0.44))) * solid_mask * cloud_amt;
+		float tex_lit = smoothstep(0.04, 0.28, luma);
+		float city_atten = mix(1.0, 0.40, clamp(night_city, 0.0, 1.0));
+		col *= (1.0 - cl_sh * 0.24 * day_term * city_atten);
+		vec3 cl_col = mix(atmo_c * 0.46, vec3(0.96, 0.98, 1.0), 0.40 + 0.60 * day_term) * gain;
+		col = mix(col, cl_col, clamp(cl_val * 0.32 * (0.35 + 0.65 * tex_lit) * day_term * city_atten, 0.0, 0.58));
 	}
 
-	// Specular ocean sun-glint (auto-masked on ocean worlds)
+	// Fine arterial city-light grid on ecumenopolis night hemisphere (Coruscant / Fondor, zero blocky squares)
+	if (mobile_fast_sky < 0.5 && night_city > 0.15 && solid_mask > 0.01) {
+		float night_k = (1.0 - smoothstep(-0.18, 0.16, ndl)) * solid_mask * night_city;
+		if (night_k > 0.005) {
+			vec2 c_uv = (p_uv - vec2(0.5)) * 46.0 / (0.62 + 0.38 * z_c);
+			vec2 c_rot = mat2(vec2(0.866, 0.5), vec2(-0.5, 0.866)) * c_uv;
+			float grid_a = pow(max(0.0, 1.0 - abs(fract(c_uv.x) - 0.5) * 8.0), 2.0) + pow(max(0.0, 1.0 - abs(fract(c_uv.y) - 0.5) * 8.0), 2.0);
+			float grid_b = pow(max(0.0, 1.0 - abs(fract(c_rot.x * 1.7) - 0.5) * 9.0), 2.0) + pow(max(0.0, 1.0 - abs(fract(c_rot.y * 1.7) - 0.5) * 9.0), 2.0);
+			float hub_mask = smoothstep(0.02, 0.24, luma) * (0.45 + 0.55 * n2(c_uv * 0.22));
+			float web = clamp((grid_a * 0.55 + grid_b * 0.45) * hub_mask, 0.0, 1.0);
+			col += vec3(1.00, 0.68, 0.30) * web * night_k * 0.42;
+		}
+	}
+
+	// Specular ocean sun-glint (auto-masked on ocean worlds; land stays matte)
 	if (cloud_amt > 0.05 && solid_mask > 0.01) {
 		float ocean_ratio = tcol.b / max(0.02, tcol.r);
 		float ocean_mask = smoothstep(1.12, 1.32, ocean_ratio) * smoothstep(0.04, 0.20, tcol.b) * solid_mask;
 		if (ocean_mask > 0.005) {
 			vec3 hv = normalize(ld_n - d);
-			float ocean_glint = pow(max(dot(sph_n, hv), 0.0), 42.0) * ocean_mask * (1.0 - cl_val) * day_term * 0.55;
+			float ocean_glint = pow(max(dot(sph_n, hv), 0.0), 56.0) * ocean_mask * (1.0 - cl_val) * day_term * 0.68;
 			col += mix(space_sun_col, vec3(1.0, 0.96, 0.88), 0.5) * ocean_glint;
 		}
 	}
 
-	// Broad silky cyan-white backlit Rayleigh horizon bloom halo (Squadrons / BF2 planetary limb!)
-	float limb_in = pow(max(0.0, 1.0 - z_c), 3.1) * solid_mask;
-	float limb_sharp = pow(max(0.0, 1.0 - z_c), 6.2) * solid_mask;
-	float limb_out = (1.0 - solid_mask) * exp(-pow(max(r - disc_r, 0.0) / 0.068, 2.0)) * (1.0 - smoothstep(disc_r, disc_r + 0.16, r));
-	float sunset = exp(-pow((ndl - 0.02) / 0.20, 2.0)) * solid_mask * smoothstep(0.008, 0.08, luma);
-	float atmo_lit = 0.07 + 0.93 * smoothstep(-0.18, 0.58, ndl);
-	float sun_limb_peak = pow(clamp(dot(d, ld_n) * 0.5 + 0.5, 0.0, 1.0), 3.5);
-	vec3 limb_hot = mix(atmo_c, vec3(0.84, 0.97, 1.0), clamp(0.32 + sun_limb_peak * 0.52, 0.0, 0.88));
-	col += (atmo_c * (limb_in * 0.56 + limb_out * 1.18) * atmo_lit + limb_hot * (limb_sharp * 0.72 + limb_out * sun_limb_peak * 0.85) * atmo_lit + vec3(1.0, 0.44, 0.16) * sunset * limb_in * 0.22) * limb_g;
+	// Physically thin 1.5%..2% planetary atmosphere limb + warm twilight terminator (zero thick neon halos!)
+	vec3 atmo_nat = mix(vec3(dot(atmo_c, vec3(0.299, 0.587, 0.114))), atmo_c, 0.78);
+	float limb_in = pow(max(0.0, 1.0 - z_c), 6.2) * solid_mask;
+	float limb_out = (1.0 - solid_mask) * exp(-pow(max(r - disc_r, 0.0) / 0.016, 2.0)) * (1.0 - smoothstep(disc_r, disc_r + 0.040, r));
+	float sunset = exp(-pow((ndl - 0.01) / 0.14, 2.0)) * solid_mask * smoothstep(0.008, 0.08, luma);
+	float atmo_lit = 0.05 + 0.85 * smoothstep(-0.14, 0.62, ndl);
+	col += (atmo_nat * (limb_in * 0.30 + limb_out * 0.76) * atmo_lit + vec3(1.0, 0.44, 0.14) * sunset * (0.10 + limb_in * 0.28)) * limb_g;
 
-	float exo_cov = limb_out * clamp(limb_g, 0.0, 1.35) * 0.68;
-	float outer_fade = 1.0 - smoothstep(max(0.98, disc_r + 0.045), 1.12, r);
+	float exo_cov = limb_out * clamp(limb_g, 0.0, 1.0) * 0.46;
+	float outer_fade = 1.0 - smoothstep(max(0.98, disc_r + 0.025), 1.12, r);
 	float cov = clamp(max(max(solid_mask, halo_mask), exo_cov), 0.0, 1.0) * outer_fade;
 
 	// Optional Scarif Rogue One planetary energy shield (delicate cyan-turquoise sheen + ultra-fine hex lattice)
@@ -623,7 +652,8 @@ void sky() {
 
 		if (space_bg_enabled > 0.5) {
 			vec2 eq_uv = dir_to_equirect_uv(d_sky);
-			vec3 bg_tex = textureLod(space_bg_tex, eq_uv, 0.0).rgb * space_bg_gain * bg_ibl_scale;
+			vec3 bg_raw = textureLod(space_bg_tex, eq_uv, 0.0).rgb * space_bg_gain * bg_ibl_scale;
+			vec3 bg_tex = mix(vec3(dot(bg_raw, vec3(0.299, 0.587, 0.114))), bg_raw, 0.78) * 0.78;
 			space_col = bg_tex;
 			if (mobile_fast_sky > 0.5) {
 				// Mobile fast path: single texture lookup + lightweight 2-layer vector starfield (zero 3D noise!)
@@ -691,14 +721,14 @@ void sky() {
 		float sd_s = max(dot(d, s_dir_n), 0.0);
 		float s_vis = (1.0 - p_vis_a) * space_sun_gain;
 		if (s_vis > 0.001 && sd_s > 0.001) {
-			float s_disc = smoothstep(0.9992, 0.99985, sd_s) * 14.0;
-			float s_corona = pow(sd_s, 180.0) * 1.45 + pow(sd_s, 18.0) * 0.16;
+			float s_disc = smoothstep(0.99945, 0.99990, sd_s) * 16.0;
+			float s_corona = pow(sd_s, 220.0) * 1.35 + pow(sd_s, 24.0) * 0.14;
 			vec3 s_up_ref = abs(s_dir_n.y) > 0.95 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
 			vec3 s_right = normalize(cross(s_up_ref, s_dir_n));
 			vec3 s_up = normalize(cross(s_dir_n, s_right));
 			float s_x = dot(d, s_right);
 			float s_y = dot(d, s_up);
-			float s_streak = exp(-abs(s_y) * 115.0) * exp(-abs(s_x) * 8.5) * smoothstep(0.92, 0.996, sd_s) * 1.35;
+			float s_streak = exp(-abs(s_y) * 125.0) * exp(-abs(s_x) * 9.5) * smoothstep(0.94, 0.997, sd_s) * 0.85;
 			vec3 s_flare_col = mix(space_sun_col, vec3(0.76, 0.90, 1.0), 0.35);
 			space_col += (space_sun_col * (s_disc + s_corona) + s_flare_col * s_streak) * s_vis;
 		}
@@ -740,15 +770,17 @@ void sky() {
 			eff_sun_gain = sun_gain * (1.0 - smoothstep(0.35, 0.96, sk_t));
 			eff_mie = mie_strength * (1.0 - smoothstep(0.50, 0.98, sk_t) * 0.88);
 		}
+		float sun_left = 1.0 - gloom;
+		eff_mie *= sun_left;
 		vec3 sd = normalize(sun_dir);
 		float sun_dot = max(dot(d, sd), 0.0);
 		float corona = pow(sun_dot, 8.0) * 0.55 + pow(sun_dot, 48.0) * 1.05;
-		float disk = smoothstep(1.0 - eff_sun_size * 0.08, 1.0 - eff_sun_size * 0.012, sun_dot);
+		float disk = sun_disc(sun_dot, eff_sun_size, 0.08, 0.012) * sun_left;
 		vec3 sky_col;
 		if (atmo_sky_tex_enabled > 0.5) {
 			float u_raw = fract(atan(d.x, -d.z) / 6.2831853 + 0.5 + TIME * 0.00045);
 			float v = clamp(acos(clamp(d.y, -1.0, 1.0)) / 3.14159265, 0.004, 0.996);
-			sky_col = textureLod(atmo_sky_tex, vec2(u_raw, v), 0.0).rgb;
+			sky_col = textureLod(atmo_sky_tex, vec2(u_raw, v), atmo_sky_tex_lod).rgb;
 			float h_mist = exp(-pow(d.y / 0.055, 2.0));
 			sky_col = mix(sky_col, eff_horizon, h_mist * 0.42);
 			if (d.y < -0.02) {
@@ -798,15 +830,15 @@ void sky() {
 				sky_col = mix(sky_col, c_col, dens * h_fade * 0.92);
 			}
 			float veil = pow(1.0 - clamp(abs(d.y), 0.0, 1.0), 10.0);
-			vec3 veil_sun = (eff_sun_gain > 0.02) ? (eff_sun_col * pow(sun_dot, 4.0) * 0.35) : vec3(0.0);
+			vec3 veil_sun = (eff_sun_gain > 0.02) ? (eff_sun_col * pow(sun_dot, 4.0) * 0.35 * sun_left) : vec3(0.0);
 			sky_col = mix(sky_col, eff_horizon + veil_sun, veil * 0.48);
 		}
 
 		if (sun2_strength > 0.01) {
 			float s2d = max(dot(d, normalize(sun2_dir)), 0.0);
 			float c2 = pow(s2d, 14.0) * 0.45 + pow(s2d, 64.0) * 0.85;
-			float d2 = smoothstep(1.0 - eff_sun_size * 0.048, 1.0 - eff_sun_size * 0.008, s2d);
-			sky_col += sun2_col * (c2 * 0.55 + d2 * eff_sun_gain * 0.82) * sun2_strength;
+			float d2 = sun_disc(s2d, eff_sun_size * 0.7, 0.069, 0.0114);
+			sky_col += sun2_col * (c2 * 0.55 + d2 * eff_sun_gain * 0.82) * sun2_strength * sun_left;
 		}
 		if (atmo_moon_enabled > 0.5) {
 			sky_col = apply_atmo_moon(d, sky_col, atmo_moon_dir, atmo_moon_ang, atmo_moon_col, atmo_moon_alpha, sd);
@@ -818,6 +850,9 @@ void sky() {
 			sky_col = apply_scarif_death_star(d, sky_col);
 		}
 		atmo_col = sky_col * sky_gain;
+		if (gloom > 0.002) { // the same sums as dim_by_gloom()
+			atmo_col = mix(atmo_col, vec3(0.90, 1.0, 1.10) * dot(atmo_col, vec3(0.2126, 0.7152, 0.0722)), gloom * 0.8) * (1.0 - 0.62 * gloom);
+		}
 		if (sk_t > 0.001) {
 			float star_k = smoothstep(0.45, 0.98, sk_t) * smoothstep(-0.02, 0.34, d.y);
 			atmo_col = mix(atmo_col, space_stars_only, star_k);
@@ -1413,6 +1448,14 @@ float sample_sun_tap_fast(vec3 p_s, vec4 w_cur, vec3 wind_off, vec3 box_sz) {
 	return d_s * density_mult;
 }
 
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+#define DIFF_X dFdx
+#define DIFF_Y dFdy
+#else
+#define DIFF_X dFdxFine
+#define DIFF_Y dFdyFine
+#endif
+
 vec2 intersect_aabb(vec3 ro, vec3 rd, vec3 bmin, vec3 bmax) {
 	vec3 inv_d = 1.0 / (rd + vec3(1e-6 * sign(rd.x + 1e-8), 1e-6 * sign(rd.y + 1e-8), 1e-6 * sign(rd.z + 1e-8)));
 	vec3 t0 = (bmin - ro) * inv_d;
@@ -1446,9 +1489,6 @@ void fragment() {
 	vec2 hit = intersect_aabb(ro, rd, box_min, box_max);
 	float t_start = max(hit.x, max(4.0, near_fade_start));
 	float t_end = min(hit.y, min(scene_dist, max_ray_dist));
-	if (t_end <= t_start + 1.0) {
-		discard;
-	}
 
 	vec3 box_sz = max(box_max - box_min, vec3(1.0));
 	vec3 box_ctr = (box_min + box_max) * 0.5;
@@ -1459,8 +1499,11 @@ void fragment() {
 	vec2 phase = cloud_phase_lobes(cos_theta);
 	float shaft_phase = pow(max(cos_theta * 0.5 + 0.5, 0.0), 4.0) * godray_strength;
 
-	// Interleaved Gradient Noise (IGN) ray-start jitter eliminates step banding at 12..18 steps
-	float ign = fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
+	// The start of the ray is scattered to hide the steps. Each 2x2 block of pixels covers four different depths and
+	// shares the result at the end: as smooth as four times the steps, and without a pattern of dots.
+	vec2 quad_odd = step(0.5, fract(FRAGCOORD.xy * 0.5));
+	float ign = fract(52.9829189 * fract(dot(floor(FRAGCOORD.xy * 0.5), vec2(0.06711056, 0.00583715))));
+	ign = fract(ign + quad_odd.x * 0.5 + quad_odd.y * 0.25);
 
 	int step_cap = clamp(max_steps > 0 ? max_steps : march_steps, 8, 24);
 	float n_steps = float(step_cap);
@@ -1577,9 +1620,6 @@ void fragment() {
 
 	float final_a = clamp(opac_sum / 0.955, 0.0, 1.0);
 	float gr_alpha = clamp(godray_acc * 0.50, 0.0, 0.26);
-	if (final_a + gr_alpha < 0.004) {
-		discard;
-	}
 
 	vec3 cloud_col = opac_sum > 0.004 ? (accum_light / opac_sum) : sun_tint;
 	float avg_dist = hit_dist_sum / max(opac_sum, 0.004);
@@ -1590,8 +1630,16 @@ void fragment() {
 	vec3 out_rgb = mix(cloud_col, gr_col, clamp(gr_alpha / max(final_a + gr_alpha, 0.004), 0.0, 1.0));
 	float out_a = clamp(max(final_a, final_a + gr_alpha * (1.0 - final_a)) * opacity, 0.0, 0.985);
 
-	ALBEDO = out_rgb;
-	ALPHA = out_a;
+	// Blocks that straddle the edge of an object in front do not share, otherwise the object gets a bright fringe
+	vec4 px = vec4(out_rgb * out_a, out_a);
+	vec2 near = step(abs(vec2(DIFF_X(scene_dist), DIFF_Y(scene_dist))), vec2(4.0 + scene_dist * 0.10));
+	px += DIFF_X(px) * (0.5 - quad_odd.x) * near.x;
+	px += DIFF_Y(px) * (0.5 - quad_odd.y) * near.y;
+	if (px.a < 0.004) {
+		discard;
+	}
+	ALBEDO = px.rgb / px.a;
+	ALPHA = px.a;
 }
 """
 
@@ -2566,8 +2614,10 @@ void fragment() {
 	// Crevice AO + subtle sky-ambient lift in deepest shadow folds
 	alb = mix(alb * crevice_ao, alb * crevice_ao + ambient_col * 0.06, 1.0 - crevice_ao * 0.5);
 
-	// Physical horizon law (v0.23.2): keep distant ground silhouette visibly darker than the sky above
-	float aerial = smoothstep(haze_start, max(haze_start + 1.0, haze_end), cam_d) * clamp(haze_strength * 0.72, 0.0, 0.52);
+	// Phones have no natural haze, so distance is painted into the ground there. On desktop the scene fog does it.
+	float aerial = (mobile_mode > 0.5)
+		? smoothstep(haze_start, max(haze_start + 1.0, haze_end), cam_d) * clamp(haze_strength * 0.72, 0.0, 0.52)
+		: 0.0;
 	ALBEDO = mix(alb, haze_col * 0.40, aerial);
 	EMISSION = em * (1.0 - aerial * 0.65);
 	ROUGHNESS = clamp(mix(rough, 0.95, aerial * 0.70), 0.12, 0.96);
@@ -2716,7 +2766,180 @@ void fragment() {
 }
 """
 
+const PLUME_6DIR_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_mix, depth_draw_never, cull_disabled;
+
+uniform sampler2D plume_a_tex : filter_linear_mipmap, repeat_disable;
+uniform sampler2D plume_b_tex : filter_linear_mipmap, repeat_disable;
+uniform sampler2D plume_flow_tex : filter_linear_mipmap, repeat_disable;
+uniform sampler2D depth_tex : hint_depth_texture, filter_linear;
+
+uniform vec3 dark_col : source_color = vec3(0.10, 0.095, 0.09);
+uniform vec3 ember_col : source_color = vec3(1.0, 0.44, 0.10);
+uniform vec3 sun_dir_world = vec3(-0.45, 0.36, -0.82);
+uniform vec3 sun_col : source_color = vec3(1.15, 1.04, 0.88);
+uniform vec3 ambient_col : source_color = vec3(0.24, 0.28, 0.34);
+uniform vec3 wind_dir = vec3(0.94, 0.0, 0.33);
+uniform float anim_fps = 14.0;
+uniform float flow_strength = 0.030;
+uniform float soft_fade_dist = 18.0;
+uniform float mobile_mode = 0.0;
+
+varying float v_t;
+varying float v_seed;
+varying float v_alpha_w;
+varying float v_flip_x;
+varying vec3 v_world;
+varying vec3 v_right_w;
+varying vec3 v_up_w;
+varying vec3 v_fwd_w;
+
+void vertex() {
+	// INSTANCE_CUSTOM: x = normalized height along plume [0..1], y = random seed [0..1],
+	// z = initial roll [0..1], w = base alpha weight
+	v_t = INSTANCE_CUSTOM.x;
+	v_seed = INSTANCE_CUSTOM.y * 64.0;
+	v_flip_x = (fract(INSTANCE_CUSTOM.y * 13.7) > 0.5) ? 1.0 : 0.0;
+	float rot_init = INSTANCE_CUSTOM.z * 6.2831853;
+	v_alpha_w = INSTANCE_CUSTOM.w;
+
+	vec3 inst_pos = MODEL_MATRIX[3].xyz;
+	float sx = length(MODEL_MATRIX[0].xyz);
+	float sy = length(MODEL_MATRIX[1].xyz);
+
+	// Continuous wind sway & turbulent buoyancy drift (stronger high up, anchored tightly at base!)
+	vec3 w_n = normalize(length(wind_dir) > 0.001 ? wind_dir : vec3(1.0, 0.0, 0.35));
+	vec3 w_up = abs(w_n.y) > 0.95 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
+	vec3 w_perp = normalize(cross(w_up, w_n));
+	float sway_amp = (0.04 + v_t * 0.24) * sx;
+	float sway_lat = sin(TIME * 0.55 + v_seed * 0.73 + v_t * 3.2) * sway_amp;
+	float sway_dw = cos(TIME * 0.40 + v_seed * 1.19 - v_t * 2.5) * sway_amp * 0.72;
+	float rise_bob = sin(TIME * 0.78 + v_seed * 1.61 + v_t * 3.8) * sx * (0.03 + v_t * 0.06);
+	inst_pos += w_n * sway_dw + w_perp * sway_lat + vec3(0.0, rise_bob, 0.0);
+
+	// Gentle swirl rotation (kept subtle so +Y top lighting stays aligned with sky)
+	float rot_dir = (fract(v_seed * 0.37) > 0.5) ? 1.0 : -1.0;
+	float rot_a = (rot_init - 3.1415926) * 0.22 + sin(TIME * 0.22 + v_seed) * 0.18 * rot_dir;
+
+	vec3 cam_pos_w = MAIN_CAM_INV_VIEW_MATRIX[3].xyz;
+	vec3 to_cam = cam_pos_w - inst_pos;
+	float dist = max(length(to_cam), 0.001);
+	vec3 fwd_w = to_cam / dist;
+	vec3 ref_up = abs(fwd_w.y) > 0.985 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
+	vec3 base_right = normalize(cross(ref_up, fwd_w));
+	vec3 base_up = cross(fwd_w, base_right);
+
+	float c = cos(rot_a);
+	float s = sin(rot_a);
+	vec3 right_w = base_right * c + base_up * s;
+	vec3 up_w = -base_right * s + base_up * c;
+	v_right_w = right_w;
+	v_up_w = up_w;
+	v_fwd_w = fwd_w;
+
+	vec3 r_sc = right_w * sx;
+	vec3 u_sc = up_w * sy;
+	mat4 bm = mat4(
+		vec4(r_sc, 0.0),
+		vec4(u_sc, 0.0),
+		vec4(fwd_w, 0.0),
+		vec4(inst_pos, 1.0)
+	);
+	MODELVIEW_MATRIX = VIEW_MATRIX * bm;
+	v_world = inst_pos + r_sc * VERTEX.x + u_sc * VERTEX.y;
+}
+
+void fragment() {
+	// Per-puff asynchronous speed & phase eliminates visible repetition from 100 m and 1500 m
+	float speed_mul = 0.84 + 0.32 * fract(v_seed * 0.19);
+	float f_loop = mod(v_seed + v_t * 21.0 + TIME * anim_fps * speed_mul, 64.0);
+	float f0 = floor(f_loop);
+	float f1 = mod(f0 + 1.0, 64.0);
+	float blend_t = fract(f_loop);
+
+	vec2 cell_uv = UV;
+	if (v_flip_x > 0.5) {
+		cell_uv.x = 1.0 - cell_uv.x;
+	}
+	vec2 tile0 = vec2(mod(f0, 8.0), floor(f0 * 0.125));
+	vec2 tile1 = vec2(mod(f1, 8.0), floor(f1 * 0.125));
+
+	vec2 uv_a = cell_uv;
+	vec2 uv_b = cell_uv;
+	if (mobile_mode < 0.5 && flow_strength > 0.0005) {
+		vec2 f_vec = (texture(plume_flow_tex, (tile0 + clamp(cell_uv, vec2(0.02), vec2(0.98))) * 0.125).rg * 2.0 - vec2(1.0)) * flow_strength;
+		uv_a = cell_uv - f_vec * blend_t;
+		uv_b = cell_uv + f_vec * (1.0 - blend_t);
+	}
+	uv_a = clamp(uv_a, vec2(0.016, 0.026), vec2(0.984, 0.984));
+	uv_b = clamp(uv_b, vec2(0.016, 0.026), vec2(0.984, 0.984));
+
+	vec4 a_mix = mix(texture(plume_a_tex, (tile0 + uv_a) * 0.125), texture(plume_a_tex, (tile1 + uv_b) * 0.125), blend_t);
+	if (a_mix.a < 0.014) {
+		discard;
+	}
+	vec4 b_mix = mix(texture(plume_b_tex, (tile0 + uv_a) * 0.125), texture(plume_b_tex, (tile1 + uv_b) * 0.125), blend_t);
+
+	// Soft scene-depth fade removes hard edges where plume touches ground, sea, or wreckage
+	float frag_depth = -VERTEX.z;
+	float depth_fade = 1.0;
+	if (mobile_mode < 0.5 && soft_fade_dist > 0.1) {
+		float raw_d = texture(depth_tex, SCREEN_UV).r;
+		if (raw_d > 0.000005) {
+			vec4 ndc = vec4(SCREEN_UV * 2.0 - vec2(1.0), raw_d, 1.0);
+			vec4 view_pos = INV_PROJECTION_MATRIX * ndc;
+			if (abs(view_pos.w) > 0.00001) {
+				float scene_depth = -(view_pos.z / view_pos.w);
+				depth_fade = smoothstep(0.0, soft_fade_dist, scene_depth - frag_depth);
+			}
+		}
+	}
+
+	float cam_fade = smoothstep(10.0, 44.0, frag_depth);
+	// Dense near base, gradually thinning & dispersing near top of column (Plan I4)
+	float top_thin = 1.0 - smoothstep(0.56, 1.0, v_t) * 0.62;
+	float base_anchor = 0.78 + 0.22 * smoothstep(0.0, 0.08, v_t);
+	float alpha_final = clamp(a_mix.a * v_alpha_w * top_thin * base_anchor * depth_fade * cam_fade, 0.0, 0.88);
+	if (alpha_final < 0.010) {
+		discard;
+	}
+
+	// True 6-direction sun & sky lighting
+	vec3 sdir = normalize(sun_dir_world);
+	float sx_l = dot(sdir, v_right_w) * ((v_flip_x > 0.5) ? -1.0 : 1.0);
+	float sy_l = dot(sdir, v_up_w);
+	float sz_l = dot(sdir, v_fwd_w);
+	vec3 wp = max(vec3(sx_l, sy_l, sz_l), vec3(0.0));
+	vec3 wn = max(vec3(-sx_l, -sy_l, -sz_l), vec3(0.0));
+	float l_sun = (wp.x * wp.x * a_mix.r + wn.x * wn.x * b_mix.r)
+		+ (wp.y * wp.y * a_mix.g + wn.y * wn.y * b_mix.g)
+		+ (wp.z * wp.z * b_mix.b + wn.z * wn.z * a_mix.b);
+	float l_sky = a_mix.g * 0.64 + (a_mix.r + b_mix.r + b_mix.b + a_mix.b) * 0.09;
+	float l_rim = pow(max(0.0, -sz_l), 2.5) * a_mix.b * 0.42;
+
+	// Higher smoke catches slightly more sky light; lower smoke stays dense charcoal (never pink/pale pillar!)
+	vec3 dark_neutral = mix(vec3(dot(dark_col, vec3(0.2126, 0.7152, 0.0722))), dark_col, 0.55);
+	vec3 base_albedo = mix(dark_neutral * 0.86, dark_neutral * 1.38 + vec3(0.032, 0.034, 0.038), v_t * 0.62);
+	vec3 col = base_albedo * (sun_col * (l_sun * 1.12 + l_rim) + ambient_col * (0.36 + 0.82 * l_sky));
+
+	// Tightly anchored ground fire / wreck ember illuminating dense lower undersides ONLY (zero soft orange sphere halo!)
+	float ember_h = 1.0 - smoothstep(0.0, 0.22, v_t);
+	float dense_mask = smoothstep(0.20, 0.68, a_mix.a);
+	float under_glow = b_mix.g * ember_h * dense_mask * 1.45;
+	float core_heat = b_mix.a * (1.0 - smoothstep(0.0, 0.16, v_t)) * dense_mask * 1.35;
+	col += ember_col * (under_glow + core_heat);
+
+	ALBEDO = col;
+	ALPHA = alpha_final;
+}
+"""
+
 static var _vol_billow_plume_shader: Shader = null
+static var _vol_billow_plume_6dir_shader: Shader = null
+static var _sim_plume_a_tex: Texture2D = null
+static var _sim_plume_b_tex: Texture2D = null
+static var _sim_plume_flow_tex: Texture2D = null
 static var _aaa_terrain_shader: Shader = null
 static var _distant_atmo_ship_shader: Shader = null
 static var _panavision_shader: Shader = null
@@ -2740,6 +2963,10 @@ var _smoke_column_shader: Shader
 var _skybox_cap_atmo_shader: Shader
 var _missile_ribbon_shader: Shader
 var _puff_tex: ImageTexture = null
+var _dot_tex: ImageTexture = null
+var _rain_mat: ShaderMaterial = null
+var _rain_cam_pos: Vector3 = Vector3.ZERO
+var _rain_cam_vel: Vector3 = Vector3.ZERO
 var _sand_streak_tex: ImageTexture = null
 var _sand_streak_mesh: ArrayMesh = null
 var _tex_cache: Dictionary = {}
@@ -2751,6 +2978,10 @@ var _ext_storm_flash_hold: float = 0.0
 var _active_cloud_fields: Array[Dictionary] = []
 var _active_cloud_mats: Array[ShaderMaterial] = []
 var _all_volumetric_boxes: Array[Dictionary] = []
+const _SkyRecipes := preload("res://scripts/vfx/sky_recipes.gd")
+const _BF2Compositor := preload("res://scripts/vfx/bf2_compositor_fx.gd")
+var _sky_volumes_theater: String = ""    # the map whose weather sky_volumes.gd draws, see set_sky_volumes()
+var _sky_volumes: WeakRef = null
 
 func _get_puff_tex() -> ImageTexture:
 	if _puff_tex != null:
@@ -2778,6 +3009,20 @@ func _get_puff_tex() -> ImageTexture:
 	img.generate_mipmaps()
 	_puff_tex = ImageTexture.create_from_image(img)
 	return _puff_tex
+
+# Soft round dot for snow, spores and embers. A quad without a texture is drawn as a hard square.
+func _get_dot_tex() -> ImageTexture:
+	if _dot_tex != null:
+		return _dot_tex
+	var sz := 32
+	var img := Image.create(sz, sz, false, Image.FORMAT_RGBA8)
+	for y in range(sz):
+		for x in range(sz):
+			var r: float = Vector2(float(x) + 0.5 - 16.0, float(y) + 0.5 - 16.0).length() / 16.0
+			img.set_pixel(x, y, Color(1.0, 1.0, 1.0, 1.0 - smoothstep(0.20, 1.0, r)))
+	img.generate_mipmaps()
+	_dot_tex = ImageTexture.create_from_image(img)
+	return _dot_tex
 
 func _get_sand_streak_tex() -> ImageTexture:
 	if _sand_streak_tex != null:
@@ -2853,6 +3098,8 @@ func _ready() -> void:
 		apply_pc_graphics(null, null, vp)
 
 func _process(delta: float) -> void:
+	_update_room_fog(delta)
+	_update_rain(delta)
 	if _ext_storm_flash_hold > 0.0:
 		_ext_storm_flash_hold = maxf(0.0, _ext_storm_flash_hold - delta)
 		return
@@ -2890,8 +3137,39 @@ func _write_storm_flash_params(world_env: WorldEnvironment, dir: Vector3, streng
 	var lt_pos := Vector3(d_norm.x * 1150.0, clampf(d_norm.y * 920.0 + 160.0, 120.0, 820.0), d_norm.z * 1150.0 - 460.0)
 	pulse_active_cloud_lightning(lt_pos, clampf(strength, 0.0, 2.5), col)
 
+# The ray-marched weather of a planet map (scripts/vfx/sky_volumes.gd, desktop). The battle scene names the map before
+# apply_theater, because sky and haze take their colours from it, and hands over the node later. While it runs, the
+# painted clouds of the sky, the cloud boxes and the cloud sea stay away, and lightning lights the new clouds.
+func set_sky_volumes(theater: String, node: Node3D = null) -> void:
+	var changed: bool = theater.is_empty() != _sky_volumes_theater.is_empty()
+	_sky_volumes_theater = theater
+	_sky_volumes = weakref(node) if node != null else null
+	if changed and is_inside_tree():
+		get_tree().set_group(&"painted_clouds", "visible", theater.is_empty())
+
+func has_sky_volumes(theater: String) -> bool:
+	return not theater.is_empty() and theater == _sky_volumes_theater
+
+func get_sky_volumes() -> Node3D:
+	return _sky_volumes.get_ref() as Node3D if _sky_volumes != null else null
+
+# For directors: 0 = clear and dry, 1 = closed and pouring. The older clouds cannot do it.
+func set_sky_weather(cover: float, rain: float) -> void:
+	var sky_vol: Node3D = get_sky_volumes()
+	if sky_vol != null:
+		sky_vol.call("set_weather", cover, rain)
+
+# For everything that only stands in for real clouds
+func add_painted_clouds(node: Node3D) -> void:
+	node.add_to_group(&"painted_clouds")
+	if not _sky_volumes_theater.is_empty():
+		node.visible = false
+
 func pulse_active_cloud_lightning(world_pos: Vector3, intensity: float, col: Color = Color(0.58, 0.78, 1.0)) -> void:
 	var inten: float = clampf(intensity, 0.0, 2.5)
+	var sky_vol: Node3D = get_sky_volumes()
+	if sky_vol != null:
+		sky_vol.call("flash", world_pos, inten, col)
 	for cm in _active_cloud_mats:
 		if cm != null and is_instance_valid(cm):
 			cm.set_shader_parameter("lightning_pos", world_pos)
@@ -2904,11 +3182,17 @@ func clear_active_cloud_fields() -> void:
 	_all_volumetric_boxes.clear()
 
 func get_active_cloud_tint() -> Color:
+	var sky_vol: Node3D = get_sky_volumes()
+	if sky_vol != null:
+		return sky_vol.call("get_cloud_tint") as Color
 	if _active_cloud_fields.is_empty():
 		return Color(0.86, 0.90, 0.96)
 	return _active_cloud_fields[0].get("mid_col", Color(0.86, 0.90, 0.96)) as Color
 
 func get_active_cloud_sun_col() -> Color:
+	var sky_vol: Node3D = get_sky_volumes()
+	if sky_vol != null:
+		return sky_vol.call("get_sun_tint") as Color
 	if _active_cloud_fields.is_empty():
 		return Color(1.0, 0.94, 0.80)
 	return _active_cloud_fields[0].get("sun_tint", Color(1.0, 0.94, 0.80)) as Color
@@ -3246,6 +3530,7 @@ func _create_volumetric_cloud_box(node_name: String, box_center: Vector3, box_si
 		"base_godray": float(params.get("godray_strength", 0.0)),
 		"idx": box_index,
 	})
+	add_painted_clouds(mi)
 	if register_active:
 		_active_cloud_mats.append(mat)
 		_active_cloud_fields.append({
@@ -3318,11 +3603,193 @@ static func _load_terrain_tex_static(p: String) -> Texture2D:
 			return res as Texture2D
 	return null
 
+# ---------------------------------------------------------------------------
+# Natural daylight on planet maps: one sun, one sky, one haze.
+#   - The key light shines from the sun that is visible in the sky.
+#   - Shade is filled by the sky panorama plus the light the ground throws back.
+#     The invisible helper suns (fill, rim, bounce) stay only where something
+#     really glows: lava, burning cities, lightning.
+#   - Haze has the colour of the sky right at the horizon, so distant terrain
+#     melts into the sky instead of ending in a dark band.
+# ---------------------------------------------------------------------------
+const THEATER_SKY_TEX: Dictionary = {
+	"hoth": "res://assets/skyboxes/sky_hoth.jpg",
+	"bespin_sunset": "res://assets/skyboxes/sky_bespin_sunset.jpg",
+	"bespin_day": "res://assets/skyboxes/sky_bespin_day.jpg",
+	"scarif": "res://assets/skyboxes/sky_scarif.jpg",
+	"chandrila": "res://assets/skyboxes/sky_scarif.jpg",
+	"corellia": "res://assets/skyboxes/sky_scarif.jpg",
+	"thyferra": "res://assets/skyboxes/sky_scarif.jpg",
+	"mon_cala": "res://assets/skyboxes/sky_scarif.jpg",
+	"mon_calamari": "res://assets/skyboxes/sky_scarif.jpg",
+	"geonosis": "res://assets/skyboxes/sky_geonosis.jpg",
+	"tatooine": "res://assets/skyboxes/sky_tatooine.jpg",
+	"kessel": "res://assets/skyboxes/sky_geonosis.jpg",
+	"sullust": "res://assets/skyboxes/sky_sullust.jpg",
+	"mandalore": "res://assets/skyboxes/sky_mandalore.jpg",
+	"jakku": "res://assets/skyboxes/sky_jakku.jpg",
+}
+
+# Mean colour (sRGB) of the lowest two degrees above the horizon in each panorama.
+const SKY_TEX_HORIZON: Dictionary = {
+	"res://assets/skyboxes/sky_hoth.jpg": Color(0.24, 0.43, 0.63),
+	"res://assets/skyboxes/sky_bespin_sunset.jpg": Color(0.79, 0.57, 0.42),
+	"res://assets/skyboxes/sky_bespin_day.jpg": Color(0.91, 0.79, 0.66),
+	"res://assets/skyboxes/sky_scarif.jpg": Color(0.43, 0.75, 0.85),
+	"res://assets/skyboxes/sky_geonosis.jpg": Color(0.85, 0.61, 0.38),
+	"res://assets/skyboxes/sky_tatooine.jpg": Color(0.66, 0.56, 0.50),
+	"res://assets/skyboxes/sky_sullust.jpg": Color(0.34, 0.22, 0.21),
+	"res://assets/skyboxes/sky_mandalore.jpg": Color(0.14, 0.09, 0.10),
+	"res://assets/skyboxes/sky_jakku.jpg": Color(0.98, 0.88, 0.71),
+}
+
+# key: factor on the sun energy (most visible suns stand lower than the old light did)
+# haze_km: distance after which haze has replaced 63 percent of the scenery
+# fill / rim / bounce: share of the helper lights that stays
+# sky: share of the ambient light taken from the sky without its clouds; the rest is amb_col * amb_e (ground bounce)
+# top, top_e: under a closed cloud layer the light comes from the whole layer. The engine does not see it, so amb_col
+#             stands for what arrives from all sides and top for what comes down from above, in place of the fill light
+const NATURAL_LIGHT: Dictionary = {
+	"tatooine": {"key": 1.35, "haze_km": 7.0, "sky": 0.80, "amb_col": Color(0.80, 0.62, 0.44), "amb_e": 1.45},
+	"jakku": {"key": 1.15, "haze_km": 8.0, "sky": 0.60, "amb_col": Color(0.80, 0.62, 0.44), "amb_e": 1.35},
+	"geonosis": {"key": 1.05, "haze_km": 8.0, "sky": 0.85, "amb_col": Color(0.76, 0.50, 0.34), "amb_e": 1.10},
+	"kessel": {"key": 1.0, "haze_km": 7.0, "sky": 0.80, "amb_col": Color(0.78, 0.60, 0.42), "amb_e": 1.10},
+	"hoth": {"key": 1.15, "haze_km": 8.0, "sky": 0.72, "amb_col": Color(0.88, 0.90, 0.93), "amb_e": 0.80},
+	"starkiller_base": {"key": 1.05, "haze_km": 8.0, "sky": 0.80, "amb_col": Color(0.84, 0.88, 0.93), "amb_e": 0.70},
+	"scarif": {"key": 1.15, "haze_km": 10.0, "sky": 0.80, "amb_col": Color(0.90, 0.86, 0.72), "amb_e": 1.10},
+	"mon_cala": {"key": 1.25, "haze_km": 10.0, "sky": 0.60, "amb_col": Color(0.57, 0.60, 0.62), "amb_e": 1.0},
+	"mon_calamari": {"key": 1.25, "haze_km": 10.0, "sky": 0.60, "amb_col": Color(0.57, 0.60, 0.62), "amb_e": 1.0},
+	"narkina_5": {"key": 1.20, "haze_km": 10.0, "sky": 0.60, "amb_col": Color(0.53, 0.555, 0.575), "amb_e": 1.0},
+	"bespin_day": {"key": 1.10, "haze_km": 45.0, "sky": 0.75, "amb_col": Color(0.94, 0.93, 0.92), "amb_e": 1.0},
+	"bespin_sunset": {"key": 1.20, "haze_km": 32.0, "bounce": 0.6, "sky": 0.75, "amb_col": Color(0.80, 0.60, 0.52), "amb_e": 0.8},
+	"cato_neimoidia": {"key": 1.15, "haze_km": 16.0, "sky": 0.75, "amb_col": Color(0.86, 0.88, 0.84), "amb_e": 1.0},
+	"mandalore": {"key": 1.35, "haze_km": 7.0, "rim": 0.3, "sky": 0.0, "amb_col": Color(1.0, 0.75, 0.60), "amb_e": 0.16, "top": Color(0.96, 0.74, 0.60), "top_e": 0.22},
+	"mustafar": {"key": 1.30, "haze_km": 6.0, "fill": 0.9, "bounce": 1.0, "sky": 0.30, "amb_col": Color(1.0, 0.508, 0.237), "amb_e": 0.11},
+	"sullust": {"key": 1.10, "haze_km": 6.0, "fill": 0.9, "bounce": 1.0, "sky": 0.30, "amb_col": Color(1.0, 0.508, 0.237), "amb_e": 0.11},
+	"kamino": {"key": 1.35, "haze_km": 5.0, "rim": 0.4, "sky": 0.0, "amb_col": Color(0.72, 0.82, 0.90), "amb_e": 0.13, "top": Color(0.74, 0.84, 0.92), "top_e": 0.13},
+	"eadu": {"key": 1.35, "haze_km": 5.5, "rim": 0.4, "sky": 0.0, "amb_col": Color(0.68, 0.78, 0.86), "amb_e": 0.12, "top": Color(0.70, 0.80, 0.88), "top_e": 0.12},
+	"lothal": {"key": 1.15, "haze_km": 14.0, "sky": 0.78, "amb_col": Color(0.86, 0.78, 0.58), "amb_e": 1.15},
+	"umbara": {"key": 1.50, "haze_km": 5.0, "rim": 0.5, "bounce": 0.15, "sky": 0.0, "amb_col": Color(0.62, 0.80, 0.90), "amb_e": 0.05, "top": Color(0.62, 0.80, 0.92), "top_e": 0.045},
+	"exegol": {"key": 1.0, "haze_km": 6.0, "rim": 0.6, "bounce": 0.15, "sky": 0.0, "amb_col": Color(0.74, 0.82, 0.92), "amb_e": 0.05, "top": Color(0.74, 0.82, 0.92), "top_e": 0.05},
+}
+const NATURAL_LIGHT_DEFAULT: Dictionary = {"key": 1.0, "haze_km": 8.0}
+
+# Painted clouds neither move nor have the light of the ray-marched ones, so most maps show their sky colours instead
+func get_sky_panorama(theater: String) -> String:
+	if has_sky_volumes(theater) and not _SkyRecipes.keeps_panorama(theater):
+		return ""
+	return str(THEATER_SKY_TEX.get(theater, ""))
+
+func is_planet_surface_theater(theater: String, d: Dictionary) -> bool:
+	return theater == "scarif" or not bool(d.get("orbital_start", true))
+
+func _linear_luminance(c: Color) -> float:
+	return c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722
+
+func _mix_rgb(a: Color, b: Color, k: float) -> Color:
+	return Color(lerpf(a.r, b.r, k), lerpf(a.g, b.g, k), lerpf(a.b, b.b, k))
+
+# Same sums as the procedural branch of the sky shader, one degree above the horizon (all colours linear).
+func _procedural_horizon_linear(zenith: Color, mid: Color, horizon: Color, sun_gain: float) -> Color:
+	var warm_k: float = clampf(sun_gain * 0.32, 0.0, 1.0)
+	var sky_c: Color = _mix_rgb(_mix_rgb(mid, zenith, 0.081), horizon, 0.945)
+	var dust: Color = _mix_rgb(horizon, Color(1.0, 0.80, 0.48), warm_k)
+	var dust_k: float = 0.907 * (0.04 + 0.16 * warm_k)
+	sky_c = Color(sky_c.r + dust.r * dust_k, sky_c.g + dust.g * dust_k, sky_c.b + dust.b * dust_k)
+	return _mix_rgb(sky_c, horizon, 0.402)
+
+# Linear colour of the sky one degree above the horizon, exactly as the sky shader draws it.
+func get_visible_horizon_linear(theater: String, d: Dictionary) -> Color:
+	var horizon: Color = (d.get("horizon_col", Color(0.76, 0.88, 0.98)) as Color).srgb_to_linear()
+	var gain: float = maxf(0.05, float(d.get("sky_gain", 0.88)))
+	var tex_path: String = get_sky_panorama(theater)
+	var c: Color
+	if SKY_TEX_HORIZON.has(tex_path):
+		c = _mix_rgb((SKY_TEX_HORIZON[tex_path] as Color).srgb_to_linear(), horizon, 0.38)
+	else:
+		var zenith: Color = (d.get("zenith_col", Color(0.06, 0.32, 0.78)) as Color).srgb_to_linear()
+		var mid: Color = (d.get("mid_col", Color(0.24, 0.58, 0.90)) as Color).srgb_to_linear()
+		c = _procedural_horizon_linear(zenith, mid, horizon, float(d.get("sun_gain", 3.3)))
+	return Color(c.r * gain, c.g * gain, c.b * gain)
+
+# Splits a linear colour into the sRGB fog colour plus the fog energy that the environment expects.
+func _set_haze_color(d: Dictionary, linear_c: Color) -> void:
+	var peak: float = maxf(1.0, maxf(linear_c.r, maxf(linear_c.g, linear_c.b)))
+	d["fog_col"] = Color(linear_c.r / peak, linear_c.g / peak, linear_c.b / peak).linear_to_srgb()
+	d["fog_energy"] = peak
+
+# What closed storm clouds leave of the light at the horizon (linear). The sky shader does the same sums.
+func dim_by_gloom(c: Color, gloom: float) -> Color:
+	var l: float = _linear_luminance(c)
+	var dim: float = 1.0 - 0.62 * gloom
+	var g: Color = _mix_rgb(c, Color(0.90 * l, l, 1.10 * l), gloom * 0.8)
+	return Color(g.r * dim, g.g * dim, g.b * dim)
+
+# 0 = the usual weather of the map, 1 = the ray-marched clouds have closed and it pours
+func get_sky_gloom() -> float:
+	var sky_vol: Node3D = get_sky_volumes()
+	return float(sky_vol.call("get_gloom")) if sky_vol != null else 0.0
+
+# Shaders with a haze formula of their own skip it behind #ifdef ENGINE_HAZE. Desktop defines the switch, so sea, land
+# and sky share the haze of the environment. Phones keep the cheaper formula in the shader.
+func with_engine_haze(shader_code: String) -> String:
+	return shader_code if is_mobile_gfx() else "#define ENGINE_HAZE\n" + shader_code
+
+func _apply_natural_light(theater: String, d: Dictionary) -> void:
+	if not is_planet_surface_theater(theater, d):
+		return
+	var n: Dictionary = NATURAL_LIGHT.get(theater, NATURAL_LIGHT_DEFAULT) as Dictionary
+	var sun_gain: float = float(d.get("sun_gain", 3.3))
+	# No sun is visible above Exegol (sun_gain 0), so its storm light keeps the direction of its profile.
+	if sun_gain > 0.02:
+		var sd: Vector3 = (d["sun_dir"] as Vector3).normalized()
+		d["surf_sun_rot"] = Vector3(rad_to_deg(-asin(clampf(sd.y, -1.0, 1.0))), rad_to_deg(atan2(sd.x, sd.z)), 0.0)
+	d["surf_sun_e"] = float(d.get("surf_sun_e", 2.55)) * float(n.get("key", 1.0))
+	if is_mobile_gfx():
+		return
+
+	d["surf_fill_e"] = float(d.get("surf_fill_e", 0.32)) * float(n.get("fill", 0.0))
+	d["surf_rim_e"] = float(d.get("surf_rim_e", 0.44)) * float(n.get("rim", 0.0))
+	d["surf_bounce_mul"] = float(n.get("bounce", 0.0))
+	if n.has("top"):
+		d["surf_fill_col"] = n["top"]
+		d["surf_fill_e"] = float(n["top_e"])
+		d["surf_fill_rot"] = Vector3(-90.0, 0.0, 0.0)
+		d["surf_fill_shine"] = 0.0 # a whole sky of cloud leaves no highlight
+	d["surf_amb_sky"] = float(n.get("sky", 1.0))
+	if n.has("amb_col"):
+		d["surf_amb_col"] = n["amb_col"]
+		d["surf_amb"] = float(n.get("amb_e", 1.0))
+	d["surf_contrast"] = 1.0
+	d["surf_agx_contrast"] = 1.35
+
+	# Depth fog is smoothstep(begin, end, distance) ^ curve * density. With end = 2.75 * H and curve 0.35 it follows
+	# natural haze (1 - exp(-distance / H)) to within three percent and leaves the first 100 m around the ship clear.
+	_set_haze_color(d, get_visible_horizon_linear(theater, d))
+	d["fog_begin"] = 110.0
+	d["fog_end"] = float(n.get("haze_km", 8.0)) * 2750.0
+	d["fog_curve"] = 0.35
+	d["fog_depth_max"] = 0.94
+	d["fog_aerial"] = 0.0
+	d["fog_height_density"] = 0.0
+	d["fog_sky_affect"] = 0.0
+	# Around the sun the haze glows exactly as much as the sky behind it.
+	var scatter: float = 0.0
+	if sun_gain > 0.02:
+		var textured: bool = SKY_TEX_HORIZON.has(get_sky_panorama(theater))
+		var glow: float = float(d.get("mie_strength", 0.54)) * float(d.get("sky_gain", 0.88)) * (0.396 if textured else 0.85)
+		glow *= _linear_luminance((d["sun_col"] as Color).srgb_to_linear())
+		var sun_l: float = float(d["surf_sun_e"]) * 1.08 * PI * _linear_luminance((d["surf_sun_col"] as Color).srgb_to_linear())
+		scatter = clampf(glow / maxf(0.01, sun_l), 0.0, 0.16)
+	d["fog_sun_scatter"] = scatter
+
 func get_theater_profile(theater: String) -> Dictionary:
-	if _profiles.has(theater):
-		return _profiles[theater]
+	# Phones keep their own light and haze, and ray-marched weather changes the sky: the cache must not mix the versions.
+	var cache_key: String = theater + ("|mobile" if is_mobile_gfx() else ("|volumes" if has_sky_volumes(theater) else ""))
+	if _profiles.has(cache_key):
+		return _profiles[cache_key]
 	var p := _build_profile(theater)
-	_profiles[theater] = p
+	_profiles[cache_key] = p
 	return p
 
 func _build_profile(theater: String) -> Dictionary:
@@ -3462,7 +3929,7 @@ func _build_profile(theater: String) -> Dictionary:
 			d["planet_ang_rad"] = 1.24
 			d["planet_roll"] = -0.22
 			d["planet_gain"] = 1.22
-			d["planet_limb_gain"] = 0.82
+			d["planet_limb_gain"] = 0.52
 			d["planet_atmo_col"] = Color(0.30, 0.74, 1.0)
 			d["planet_cloud_amt"] = 0.18
 			d["planet_night_city"] = 0.94
@@ -3497,7 +3964,7 @@ func _build_profile(theater: String) -> Dictionary:
 			d["planet_dir"] = Vector3(0.30, -0.60, -0.74).normalized()
 			d["planet_ang_rad"] = 1.04
 			d["planet_gain"] = 1.18
-			d["planet_limb_gain"] = 0.88
+			d["planet_limb_gain"] = 0.54
 			d["planet_atmo_col"] = Color(0.24, 0.76, 1.0)
 			d["planet_cloud_amt"] = 0.42
 			d["ibl_planet_bounce"] = Color(0.24, 0.68, 0.86)
@@ -3701,20 +4168,20 @@ func _build_profile(theater: String) -> Dictionary:
 			d["glow_hdr_threshold"] = 1.44
 			d["glow_intensity"] = 0.46
 			d["glow_bloom"] = 0.065
-			d["fog_col"] = Color(0.86, 0.54, 0.30)
-			d["fog_density"] = 0.00018
-			d["fog_begin"] = 140.0
-			d["fog_end"] = 3400.0
-			d["fog_depth_max"] = 0.78
-			d["fog_aerial"] = 0.36
-			d["fog_sun_scatter"] = 0.48
-			d["fog_energy"] = 0.90
+			d["fog_col"] = Color(0.72, 0.42, 0.24)
+			d["fog_density"] = 0.00012
+			d["fog_begin"] = 950.0
+			d["fog_end"] = 9500.0
+			d["fog_depth_max"] = 0.56
+			d["fog_aerial"] = 0.72
+			d["fog_sun_scatter"] = 0.12
+			d["fog_energy"] = 0.72
 			d["fog_height"] = -42.0
-			d["fog_height_density"] = 0.0012
-			d["fog_sky_affect"] = 0.06
-			d["vol_fog_density"] = 0.00022
-			d["vol_fog_albedo"] = Color(0.92, 0.58, 0.30)
-			d["vol_fog_aniso"] = 0.66
+			d["fog_height_density"] = 0.0008
+			d["fog_sky_affect"] = 0.04
+			d["vol_fog_density"] = 0.00009
+			d["vol_fog_albedo"] = Color(0.76, 0.44, 0.24)
+			d["vol_fog_aniso"] = 0.42
 			d["surf_sun_col"] = Color(1.0, 0.76, 0.44)
 			d["surf_sun_e"] = 2.55
 			d["surf_sun_rot"] = Vector3(-22.0, -34.0, 0.0)
@@ -4308,7 +4775,7 @@ func _build_profile(theater: String) -> Dictionary:
 			d["planet_dir"] = Vector3(-0.24, -0.44, -0.86).normalized()
 			d["planet_ang_rad"] = 0.70
 			d["planet_gain"] = 1.12
-			d["planet_limb_gain"] = 0.64
+			d["planet_limb_gain"] = 0.44
 			d["planet_atmo_col"] = Color(0.95, 0.54, 0.30)
 			d["ibl_planet_bounce"] = Color(0.90, 0.48, 0.26)
 			d["ibl_under_col"] = Color(0.42, 0.18, 0.10)
@@ -4452,7 +4919,7 @@ func _build_profile(theater: String) -> Dictionary:
 			d["planet_dir"] = Vector3(-0.36, -0.58, -0.73).normalized()
 			d["planet_ang_rad"] = 0.78
 			d["planet_gain"] = 1.24
-			d["planet_limb_gain"] = 0.92
+			d["planet_limb_gain"] = 0.56
 			d["planet_atmo_col"] = Color(0.32, 0.78, 1.0)
 			d["planet_night_city"] = 0.88
 			d["ibl_planet_bounce"] = Color(0.36, 0.56, 0.84)
@@ -4694,6 +5161,7 @@ func _build_profile(theater: String) -> Dictionary:
 			d["disc_r"] = 0.82
 			d["planet_dir"] = Vector3(-0.34, -0.44, -0.83).normalized()
 			d["planet_ang_rad"] = 0.82
+			d["planet_limb_gain"] = 0.46
 			d["planet_atmo_col"] = Color(0.38, 0.82, 0.64)
 			d["ibl_planet_bounce"] = Color(0.30, 0.64, 0.54)
 			d["ibl_under_col"] = Color(0.10, 0.22, 0.20)
@@ -4949,7 +5417,7 @@ func _build_profile(theater: String) -> Dictionary:
 			d["planet_dir"] = Vector3(0.06, -0.42, -0.90).normalized()
 			d["planet_ang_rad"] = 0.78
 			d["planet_gain"] = 1.28
-			d["planet_limb_gain"] = 0.96
+			d["planet_limb_gain"] = 0.52
 			d["planet_atmo_col"] = Color(0.94, 0.20, 0.14)
 			d["ibl_planet_bounce"] = Color(0.88, 0.24, 0.18)
 			d["ibl_under_col"] = Color(0.62, 0.14, 0.12)
@@ -5134,8 +5602,9 @@ func _build_profile(theater: String) -> Dictionary:
 
 	_apply_space_sector_profile(theater, d)
 
-	# Global physical horizon law (v0.23.2): across EVERY planetary map, distant ground & horizon
-	# fog MUST stay visibly darker than the sky band right above the horizon (never brighter!).
+	# Global horizon law (v0.23.2): ground and fog never outshine the sky band right above the horizon.
+	# It still rules space and phones; planet maps on desktop get haze in the colour of that band instead
+	# (see _apply_natural_light).
 	var hor_c: Color = d.get("horizon_col", Color(0.78, 0.88, 0.96)) as Color
 	var sg_v: float = maxf(0.15, float(d.get("sky_gain", 0.88)))
 	var hor_lum: float = maxf(0.02, hor_c.get_luminance() * sg_v)
@@ -5151,6 +5620,9 @@ func _build_profile(theater: String) -> Dictionary:
 	if gnd_lum > hor_lum * 0.56 and gnd_lum > 0.01:
 		var g_sc: float = (hor_lum * 0.56) / gnd_lum
 		d["ground_col"] = Color(gnd_c.r * g_sc, gnd_c.g * g_sc, gnd_c.b * g_sc)
+	if has_sky_volumes(theater):
+		d.merge(_SkyRecipes.get_recipe(theater)["profile"] as Dictionary, true)
+	_apply_natural_light(theater, d)
 	return d
 
 func _apply_space_sector_profile(theater: String, d: Dictionary) -> void:
@@ -5408,16 +5880,18 @@ func apply_mobile_graphics(world_env: WorldEnvironment, key_sun: DirectionalLigh
 				vm2.set_shader_parameter("march_steps", mini(c_steps, int(vb.get("base_steps", 10))))
 				vm2.set_shader_parameter("godray_strength", float(vb.get("base_godray", 0.0)))
 
+# The three desktop modes. Smoothing and picture size are in bf2_compositor_fx.gd, apply_viewport_quality().
 func get_pc_gfx_spec() -> Dictionary:
 	match SquadronState.pc_gfx_quality:
-		"balanced":
+		"balanced": # PERFORMANCE
 			return {
 				"shadow_size": 2048,
-				"shadow_splits": DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS,
-				"msaa": Viewport.MSAA_2X,
-				"fxaa": true,
+				"shadow_filter": RenderingServer.SHADOW_QUALITY_SOFT_LOW,
+				"shadow_splits": DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS,
 				"ssao": true,
+				"ssao_quality": RenderingServer.ENV_SSAO_QUALITY_VERY_LOW,
 				"ssil": false,
+				"ssil_quality": RenderingServer.ENV_SSIL_QUALITY_LOW,
 				"ssr": false,
 				"ssr_steps": 24,
 				"vol_fog": false,
@@ -5425,14 +5899,15 @@ func get_pc_gfx_spec() -> Dictionary:
 				"godray_shadows": false,
 				"high_tier": false,
 			}
-		"high":
+		"high": # BALANCED
 			return {
 				"shadow_size": 4096,
+				"shadow_filter": RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM,
 				"shadow_splits": DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS,
-				"msaa": Viewport.MSAA_2X,
-				"fxaa": true,
 				"ssao": true,
+				"ssao_quality": RenderingServer.ENV_SSAO_QUALITY_MEDIUM,
 				"ssil": true,
+				"ssil_quality": RenderingServer.ENV_SSIL_QUALITY_LOW,
 				"ssr": true,
 				"ssr_steps": 32,
 				"vol_fog": true,
@@ -5440,14 +5915,15 @@ func get_pc_gfx_spec() -> Dictionary:
 				"godray_shadows": false,
 				"high_tier": true,
 			}
-		_:
+		_: # CINEMATIC
 			return {
 				"shadow_size": 4096,
+				"shadow_filter": RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM,
 				"shadow_splits": DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS,
-				"msaa": Viewport.MSAA_2X,
-				"fxaa": true,
 				"ssao": true,
+				"ssao_quality": RenderingServer.ENV_SSAO_QUALITY_HIGH,
 				"ssil": true,
+				"ssil_quality": RenderingServer.ENV_SSIL_QUALITY_HIGH,
 				"ssr": true,
 				"ssr_steps": 48,
 				"vol_fog": true,
@@ -5456,8 +5932,44 @@ func get_pc_gfx_spec() -> Dictionary:
 				"high_tier": true,
 			}
 
+# Below this density the volumetric fog hides less than a sixth of the view after 2.4 km. That is what the
+# distance haze already does, so clear-weather maps save the whole pass.
+const MIN_VISIBLE_VOL_FOG: float = 0.00007
+
+func has_visible_volumetric_fog(p: Dictionary) -> bool:
+	return float(p.get("vol_fog_density", 0.0)) >= MIN_VISIBLE_VOL_FOG
+
 func _is_space_vol_landmark(theater: String) -> bool:
 	return theater.begins_with("hangar") or theater in ["fondor", "death_star", "lucrehulk_dock", "sinta_glacier", "naboo"]
+
+func is_space_battle(theater: String) -> bool:
+	return not theater.begins_with("hangar") and not is_planet_surface_theater(theater, get_theater_profile(theater))
+
+const ROOM_FOG_FADE_S: float = 0.8
+
+# On space maps volumetric fog belongs to rooms (tunnels, hangars). It fades in once the camera is inside, so nobody
+# sees a glowing box from outside, and the whole pass is off while the camera is in open space.
+func _update_room_fog(delta: float) -> void:
+	if _active_world_env == null or _active_theater.begins_with("hangar") or not _is_space_vol_landmark(_active_theater):
+		return
+	var we: WorldEnvironment = _active_world_env.get_ref() as WorldEnvironment
+	if we == null or we.environment == null:
+		return
+	var allowed: bool = SquadronState.pc_gfx_quality != "balanced" and not is_mobile_gfx() and not VRManager.is_vr_or_preview()
+	var cam: Camera3D = get_viewport().get_camera_3d()
+	var in_use: bool = false
+	for n in get_tree().get_nodes_in_group("room_fog"):
+		var fv: FogVolume = n as FogVolume
+		var goal: float = 1.0
+		if cam != null:
+			var p: Vector3 = (fv.global_transform.affine_inverse() * cam.global_position).abs() - fv.size * 0.5
+			goal = 1.0 if maxf(p.x, maxf(p.y, p.z)) < 0.0 else 0.0
+		# (split screen has no camera in the main viewport, there the fog of every room stays on)
+		var k: float = move_toward(float(fv.get_meta("fade", 0.0)), goal, delta / ROOM_FOG_FADE_S)
+		fv.set_meta("fade", k)
+		(fv.material as FogMaterial).density = float(fv.get_meta("room_density")) * k
+		in_use = in_use or k > 0.0
+	we.environment.volumetric_fog_enabled = in_use and allowed
 
 # Pillar 2: Per-theater Frostbite GTAO/SSAO + Multi-Bounce Colored SSIL calibration
 func _get_theater_gi_profile(theater_id: String, is_space_theater: bool) -> Dictionary:
@@ -5510,7 +6022,7 @@ func _apply_theater_gi_to_env(env: Environment, theater_id: String, is_space_the
 			env.ssao_detail = 0.42
 			env.ssao_horizon = 0.06
 			env.ssao_sharpness = 0.92
-	env.ssil_enabled = (not is_vr) and bool(spec.get("ssil", true))
+	env.ssil_enabled = (not is_vr) and bool(spec.get("ssil", true)) and (is_ultra or theater_id != "death_star")
 	if env.ssil_enabled:
 		var base_r: float = float(gp.get("ssil_r", 8.2))
 		env.ssil_radius = base_r if is_ultra else minf(6.5, base_r * 0.80)
@@ -5520,8 +6032,6 @@ func _apply_theater_gi_to_env(env: Environment, theater_id: String, is_space_the
 
 func apply_theater_bounce_lights(env_parent: Node3D, theater_id: String, quality_mode: String = "ultra") -> DirectionalLight3D:
 	if env_parent == null or not is_instance_valid(env_parent) or is_mobile_gfx() or VRManager.is_vr_or_preview():
-		return null
-	if quality_mode == "balanced":
 		return null
 	var existing: Node = env_parent.get_node_or_null("TheaterPlanetaryBounceLight")
 	var bl: DirectionalLight3D = existing as DirectionalLight3D
@@ -5535,7 +6045,12 @@ func apply_theater_bounce_lights(env_parent: Node3D, theater_id: String, quality
 	var is_space: bool = bool(p.get("orbital_start", true)) and (not theater_id.begins_with("hangar"))
 	var gp: Dictionary = _get_theater_gi_profile(theater_id, is_space)
 	bl.light_color = gp.get("bounce_col", Color(0.36, 0.56, 0.84)) as Color
-	bl.light_energy = float(gp.get("bounce_e", 0.36)) * (1.0 if quality_mode == "ultra" else 0.78)
+	var part: float = 1.0 if quality_mode == "ultra" else (0.0 if quality_mode == "balanced" else 0.78)
+	var orbit_e: float = float(gp.get("bounce_e", 0.36)) * part
+	var surface_e: float = orbit_e * float(p.get("surf_bounce_mul", 1.0))
+	bl.set_meta("orbit_energy", orbit_e)
+	bl.set_meta("surface_energy", surface_e)
+	set_helper_light_energy(bl, orbit_e if bool(p.get("orbital_start", true)) else surface_e)
 	# Upward planetary albedo bounce illuminating ship undersides & capital bellies
 	bl.rotation_degrees = Vector3(68.0, 142.0, 0.0)
 	return bl
@@ -5554,15 +6069,25 @@ func _compute_space_haze_color(p: Dictionary) -> Color:
 		space_haze = space_haze.lerp(Color(0.05, 0.08, 0.14), 0.55)
 	return space_haze
 
+func _wants_balanced_ssr(theater: String) -> bool:
+	var t: String = theater.strip_edges().to_lower()
+	return t.begins_with("hangar") or t in ["scarif", "mon_cala", "mon_calamari", "kamino", "narkina_5", "hoth", "starkiller_base", "sinta_glacier"]
+
 func apply_pc_graphics(world_env: WorldEnvironment, key_sun: DirectionalLight3D, vp: Viewport = null) -> void:
 	if is_mobile_gfx() or VRManager.is_vr_or_preview():
 		return
 	var spec: Dictionary = get_pc_gfx_spec()
 	var target_vp: Viewport = vp if vp != null else get_viewport()
 	if target_vp != null:
-		target_vp.msaa_3d = int(spec["msaa"])
-		target_vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if bool(spec.get("fxaa", true)) else Viewport.SCREEN_SPACE_AA_DISABLED
+		if _BF2Compositor._is_environment_blocked(false): # no Vulkan: no FSR 2 and no TAA
+			target_vp.msaa_3d = Viewport.MSAA_2X
+			target_vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
+		else:
+			_BF2Compositor.apply_viewport_quality(target_vp, SquadronState.pc_gfx_quality, not _active_theater.is_empty() and is_space_battle(_active_theater))
 	RenderingServer.directional_shadow_atlas_set_size(int(spec["shadow_size"]), true)
+	RenderingServer.directional_soft_shadow_filter_set_quality(int(spec["shadow_filter"]))
+	RenderingServer.environment_set_ssao_quality(int(spec["ssao_quality"]), true, 0.5, 2, 50.0, 300.0)
+	RenderingServer.environment_set_ssil_quality(int(spec["ssil_quality"]), true, 0.5, 4, 50.0, 300.0)
 	if world_env != null and world_env.environment != null:
 		var env: Environment = world_env.environment
 		var high_tier: bool = bool(spec.get("high_tier", true))
@@ -5570,16 +6095,16 @@ func apply_pc_graphics(world_env: WorldEnvironment, key_sun: DirectionalLight3D,
 		var orb_start: bool = bool(p.get("orbital_start", true))
 		var is_space_theater: bool = orb_start and (not _active_theater.begins_with("hangar"))
 		_apply_theater_gi_to_env(env, _active_theater, is_space_theater, spec, high_tier)
-		env.ssr_enabled = bool(spec.get("ssr", true))
+		env.ssr_enabled = bool(spec.get("ssr", true)) and (SquadronState.pc_gfx_quality != "high" or _active_theater.is_empty() or _wants_balanced_ssr(_active_theater))
 		env.ssr_max_steps = int(spec.get("ssr_steps", 48))
-		var want_vf: bool = bool(spec.get("vol_fog", true))
+		var want_vf: bool = bool(spec.get("vol_fog", true)) and (SquadronState.pc_gfx_quality != "high" or not has_sky_volumes(_active_theater))
 		if not want_vf:
 			env.volumetric_fog_enabled = false
 		elif not _active_theater.is_empty():
 			if orb_start:
-				env.volumetric_fog_enabled = _is_space_vol_landmark(_active_theater)
+				env.volumetric_fog_enabled = _active_theater.begins_with("hangar")
 			else:
-				env.volumetric_fog_enabled = true
+				env.volumetric_fog_enabled = has_visible_volumetric_fog(p)
 		if is_space_theater:
 			env.fog_enabled = bool(spec.get("space_depth_fog", true))
 	if key_sun != null:
@@ -5619,13 +6144,16 @@ func attach_bf2_interior_lighting(parent: Node3D, local_center: Vector3, box_siz
 	# 2. Local FogVolume for confined Frostbite interior atmosphere (Desktop Ultra/High non-VR)
 	var pc_spec: Dictionary = get_pc_gfx_spec()
 	var is_vr: bool = VRManager.is_vr_or_preview()
-	if (not is_vr) and bool(pc_spec.get("vol_fog", true)):
+	var room_density: float = float(cfg.get("fog_density", 0.0085))
+	if (not is_vr) and bool(pc_spec.get("vol_fog", true)) and room_density > 0.0:
 		var fv := FogVolume.new()
 		fv.name = "InteriorFogVolume"
+		fv.add_to_group("room_fog")
+		fv.set_meta("room_density", room_density)
 		fv.shape = RenderingServer.FOG_VOLUME_SHAPE_BOX
 		fv.size = box_size * float(cfg.get("fog_scale", 0.96))
 		var fmat := FogMaterial.new()
-		fmat.density = float(cfg.get("fog_density", 0.0085))
+		fmat.density = room_density
 		fmat.albedo = cfg.get("fog_albedo", Color(0.58, 0.72, 0.88)) as Color
 		fmat.emission = cfg.get("fog_emission", Color(0.0, 0.0, 0.0)) as Color
 		fmat.height_falloff = float(cfg.get("fog_height_falloff", 0.0))
@@ -5740,13 +6268,40 @@ func _attach_sinta_glacier_interior_if_needed(world_env: WorldEnvironment, theat
 		],
 	})
 
+# Low suns throw long shadows: ridges and wrecks need them out to a few kilometres.
+func get_surface_shadow_distance() -> float:
+	if VRManager.is_vr_or_preview():
+		return 1600.0
+	return 2400.0 if SquadronState.pc_gfx_quality == "balanced" else 4000.0
+
+# The three near cascades end at fixed distances, so a longer range does not cost sharpness around the ship.
+func set_sun_shadow_range(sun: DirectionalLight3D, max_distance: float) -> void:
+	sun.directional_shadow_max_distance = max_distance
+	sun.directional_shadow_split_1 = 66.0 / max_distance
+	sun.directional_shadow_split_2 = 280.0 / max_distance
+	sun.directional_shadow_split_3 = 1000.0 / max_distance
+
+const AGX_CONTRAST_DEFAULT: float = 1.25
+
+func set_agx_contrast(env: Environment, value: float) -> void:
+	if "tonemap_agx_contrast" in env:
+		env.set("tonemap_agx_contrast", value)
+
+# A directional light costs GPU time on every pixel even at energy zero, so an unused one is switched off.
+func set_helper_light_energy(light: DirectionalLight3D, energy: float) -> void:
+	light.light_energy = energy
+	light.visible = energy > 0.004
+
 func apply_theater(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fill_light: DirectionalLight3D, theater: String) -> void:
+	# Quality and VR switches run this again in the middle of a battle, and its cloud boxes stay registered then
+	var again: bool = world_env != null and theater == _active_theater and _active_world_env != null and _active_world_env.get_ref() == world_env
 	_current_theater_id = theater
 	_active_theater = theater
 	_active_world_env = weakref(world_env) if world_env != null else null
 	_storm_pulse_t = 0.0
 	_ext_storm_flash_hold = 0.0
-	clear_active_cloud_fields()
+	if not again:
+		clear_active_cloud_fields()
 	var p: Dictionary = get_theater_profile(theater)
 	var orb_start: bool = bool(p.get("orbital_start", true))
 	var atmo_b: float = 0.0 if orb_start else 1.0
@@ -5758,6 +6313,10 @@ func apply_theater(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fil
 	env.adjustment_enabled = true
 	env.adjustment_brightness = float(p.get("grade_bright", 0.99))
 	env.adjustment_contrast = float(p.get("grade_contrast", 1.09))
+	if not orb_start and p.has("surf_contrast"):
+		# Contrast comes from the film curve here, a linear stretch would crush the shade to black.
+		env.adjustment_contrast = float(p["surf_contrast"])
+		set_agx_contrast(env, float(p.get("surf_agx_contrast", AGX_CONTRAST_DEFAULT)))
 	env.adjustment_saturation = float(p.get("orb_sat", p.get("grade_sat", 1.08)) if orb_start else p.get("grade_sat", 1.08))
 	var lut_id: String = str(p.get("lut_id", get_lut_id_for_theater(theater)))
 	var lut: ImageTexture3D = get_cinema_lut(lut_id)
@@ -5793,8 +6352,8 @@ func apply_theater(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fil
 	env.ssr_enabled = (not is_mob) and bool(pc_spec.get("ssr", true))
 	env.ssr_max_steps = int(pc_spec.get("ssr_steps", 48))
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_color = Color(0.015, 0.022, 0.036) if is_space_theater else Color(0.10, 0.12, 0.16)
-	env.ambient_light_sky_contribution = 0.82 if is_space_theater else 1.0
+	env.ambient_light_color = Color(0.015, 0.022, 0.036) if is_space_theater else (p.get("surf_amb_col", Color(0.10, 0.12, 0.16)) as Color)
+	env.ambient_light_sky_contribution = 0.82 if is_space_theater else float(p.get("surf_amb_sky", 1.0))
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.ambient_light_energy = float(p["orb_amb"] if orb_start else p["surf_amb"])
 
@@ -5829,7 +6388,8 @@ func apply_theater(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fil
 				# Exact zero global density keeps outer space 100% pitch-black crisp while
 				# sky_affect = 1.0 lets local interior FogVolumes haze over open tunnel exits
 				# and side viewports seamlessly (zero hard black skybox hexagon cutout!).
-				env.volumetric_fog_enabled = true
+				# _update_room_fog() switches the pass on while the camera is in a room.
+				env.volumetric_fog_enabled = false
 				env.volumetric_fog_density = 0.0
 				env.volumetric_fog_albedo = space_haze.lerp(Color(0.50, 0.66, 0.84), 0.45)
 				env.volumetric_fog_anisotropy = 0.72
@@ -5858,7 +6418,7 @@ func apply_theater(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fil
 		env.fog_sky_affect = float(p.get("fog_sky_affect", 0.08))
 		if (not is_mob) and (not is_vr) and bool(pc_spec.get("vol_fog", true)):
 			var vf_d: float = maxf(float(p.get("vol_fog_density", 0.0)), 0.00018)
-			env.volumetric_fog_enabled = true
+			env.volumetric_fog_enabled = has_visible_volumetric_fog(p)
 			env.volumetric_fog_density = vf_d
 			env.volumetric_fog_albedo = p.get("vol_fog_albedo", p["fog_col"]) as Color
 			env.volumetric_fog_anisotropy = maxf(float(p.get("vol_fog_aniso", 0.68)), 0.68)
@@ -5888,10 +6448,7 @@ func apply_theater(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fil
 			key_sun.shadow_normal_bias = 0.48 if theater == "death_star" else 0.52
 			key_sun.light_volumetric_fog_energy = 0.45
 		else:
-			key_sun.directional_shadow_max_distance = 1750.0
-			key_sun.directional_shadow_split_1 = 0.038
-			key_sun.directional_shadow_split_2 = 0.16
-			key_sun.directional_shadow_split_3 = 0.45
+			set_sun_shadow_range(key_sun, get_surface_shadow_distance())
 			key_sun.shadow_blur = 0.72
 			key_sun.shadow_bias = 0.026
 			key_sun.shadow_normal_bias = 0.68
@@ -5904,9 +6461,10 @@ func apply_theater(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fil
 
 	fill_light.shadow_enabled = false
 	fill_light.light_volumetric_fog_energy = 0.0
+	fill_light.light_specular = 1.0 if orb_start else float(p.get("surf_fill_shine", 1.0))
 	fill_light.light_color = (p["orb_fill_col"] if orb_start else p["surf_fill_col"]) as Color
 	var fill_contrast_mul: float = 1.0 if is_mob else (0.72 if orb_start else 0.82)
-	fill_light.light_energy = float(p["orb_fill_e"] if orb_start else p["surf_fill_e"]) * fill_contrast_mul
+	set_helper_light_energy(fill_light, float(p["orb_fill_e"] if orb_start else p["surf_fill_e"]) * fill_contrast_mul)
 	var fill_rot_def: Vector3 = Vector3(24.0, 128.0, 0.0) if orb_start else Vector3(16.0, 134.0, 0.0)
 	var fill_rot: Vector3 = (p.get("orb_fill_rot", fill_rot_def) if orb_start else p.get("surf_fill_rot", fill_rot_def)) as Vector3
 	fill_light.rotation_degrees = fill_rot
@@ -5925,7 +6483,7 @@ func apply_theater(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fil
 		rim_light.light_specular = 1.0 if is_space_theater else 0.85
 		rim_light.light_color = (p.get("orb_rim_col", Color(0.62, 0.82, 1.0)) if orb_start else p.get("surf_rim_col", Color(0.84, 0.90, 1.0))) as Color
 		var rim_contrast_mul: float = 1.0 if is_mob else (0.78 if is_space_theater else 1.0)
-		rim_light.light_energy = float(p.get("orb_rim_e", 0.22) if orb_start else p.get("surf_rim_e", 0.44)) * rim_contrast_mul
+		set_helper_light_energy(rim_light, float(p.get("orb_rim_e", 0.22) if orb_start else p.get("surf_rim_e", 0.44)) * rim_contrast_mul)
 		var rim_rot_def := Vector3(-18.0, wrapf(sun_rot.y + 150.0, -180.0, 180.0), 0.0)
 		var rim_rot: Vector3 = (p.get("orb_rim_rot", rim_rot_def) if orb_start else p.get("surf_rim_rot", rim_rot_def)) as Vector3
 		rim_light.rotation_degrees = rim_rot
@@ -6007,30 +6565,15 @@ func apply_theater(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fil
 	else:
 		sm.set_shader_parameter("moon_enabled", 0.0)
 
-	var sky_map := {
-		"hoth": "res://assets/skyboxes/sky_hoth.jpg",
-		"bespin_sunset": "res://assets/skyboxes/sky_bespin_sunset.jpg",
-		"bespin_day": "res://assets/skyboxes/sky_bespin_day.jpg",
-		"scarif": "res://assets/skyboxes/sky_scarif.jpg",
-		"chandrila": "res://assets/skyboxes/sky_scarif.jpg",
-		"corellia": "res://assets/skyboxes/sky_scarif.jpg",
-		"thyferra": "res://assets/skyboxes/sky_scarif.jpg",
-		"mon_cala": "res://assets/skyboxes/sky_scarif.jpg",
-		"mon_calamari": "res://assets/skyboxes/sky_scarif.jpg",
-		"geonosis": "res://assets/skyboxes/sky_geonosis.jpg",
-		"tatooine": "res://assets/skyboxes/sky_tatooine.jpg",
-		"kessel": "res://assets/skyboxes/sky_geonosis.jpg",
-		"sullust": "res://assets/skyboxes/sky_sullust.jpg",
-		"mandalore": "res://assets/skyboxes/sky_mandalore.jpg",
-		"jakku": "res://assets/skyboxes/sky_jakku.jpg",
-	}
-	var stex_path: String = str(sky_map.get(theater, ""))
+	var stex_path: String = get_sky_panorama(theater)
 	var stex: Texture2D = _load_tex(stex_path) if not stex_path.is_empty() else null
 	if stex != null:
 		sm.set_shader_parameter("atmo_sky_tex", stex)
 		sm.set_shader_parameter("atmo_sky_tex_enabled", 1.0)
+		sm.set_shader_parameter("atmo_sky_tex_lod", 5.5 if (has_sky_volumes(theater) and not is_mobile_gfx()) else 0.0)
 	else:
 		sm.set_shader_parameter("atmo_sky_tex_enabled", 0.0)
+		sm.set_shader_parameter("atmo_sky_tex_lod", 0.0)
 
 	sm.set_shader_parameter("atmo_blend", atmo_b)
 	sm.set_shader_parameter("cloud_veil", 0.0)
@@ -6050,7 +6593,7 @@ func apply_theater(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fil
 	sm.set_shader_parameter("sun2_dir", p["sun2_dir"])
 	sm.set_shader_parameter("sun2_col", p["sun2_col"])
 	sm.set_shader_parameter("sun2_strength", float(p["sun2_strength"]))
-	sm.set_shader_parameter("cloud_cover", float(p["cloud_cover"]))
+	sm.set_shader_parameter("cloud_cover", 0.0 if has_sky_volumes(theater) else float(p["cloud_cover"]))
 	sm.set_shader_parameter("cloud_scale", float(p["cloud_scale"]))
 	sm.set_shader_parameter("cloud_sharpness", float(p["cloud_sharpness"]))
 	sm.set_shader_parameter("mie_strength", float(p["mie_strength"]))
@@ -6098,6 +6641,29 @@ func set_scarif_surface_death_star(world_env: WorldEnvironment, alpha: float) ->
 				sm.set_shader_parameter("scarif_ds_tex", ds_tex)
 	sm.set_shader_parameter("scarif_ds_alpha", a)
 
+# Haze over Starkiller follows the sky band at the horizon from daylight through dusk into the polar night.
+# The dusk and night colours are the linear constants of the sky shader (twi_* and ngt_*).
+func _apply_starkiller_haze(env: Environment, t: float, sky_gain: float, sun_gain: float, mie: float, key_energy: float) -> void:
+	var p: Dictionary = get_theater_profile("starkiller_base")
+	var t_twi: float = _smoothstep_scalar(0.0, 0.52, t)
+	var t_ngt: float = _smoothstep_scalar(0.46, 1.0, t)
+	var zenith: Color = _mix_rgb(_mix_rgb((p["zenith_col"] as Color).srgb_to_linear(), Color(0.032, 0.065, 0.145), t_twi), Color(0.004, 0.007, 0.018), t_ngt)
+	var mid: Color = _mix_rgb(_mix_rgb((p["mid_col"] as Color).srgb_to_linear(), Color(0.11, 0.20, 0.34), t_twi), Color(0.010, 0.016, 0.034), t_ngt)
+	var horizon: Color = _mix_rgb(_mix_rgb((p["horizon_col"] as Color).srgb_to_linear(), Color(0.32, 0.44, 0.58), t_twi), Color(0.024, 0.034, 0.056), t_ngt)
+	var band: Color = _procedural_horizon_linear(zenith, mid, horizon, sun_gain * (1.0 - _smoothstep_scalar(0.35, 0.96, t)))
+	var haze: Dictionary = {}
+	_set_haze_color(haze, Color(band.r * sky_gain, band.g * sky_gain, band.b * sky_gain))
+	env.fog_light_color = haze["fog_col"] as Color
+	env.fog_light_energy = float(haze["fog_energy"])
+	env.fog_depth_begin = float(p["fog_begin"])
+	env.fog_depth_end = float(p["fog_end"])
+	env.fog_depth_curve = float(p["fog_curve"])
+	env.fog_density = float(p["fog_depth_max"])
+	env.fog_aerial_perspective = 0.0
+	env.fog_height_density = 0.0
+	var glow: float = mie * (1.0 - _smoothstep_scalar(0.50, 0.98, t) * 0.88) * sky_gain * 0.85
+	env.fog_sun_scatter = clampf(glow / maxf(0.01, key_energy * PI), 0.0, 0.16)
+
 func apply_starkiller_drain(world_env: WorldEnvironment, key_sun: DirectionalLight3D, fill_light: DirectionalLight3D, drain_t: float) -> void:
 	# Three-act TFA Starkiller Base solar-drain progression:
 	# 1) 0.00..0.30: Crisp cold alpine daylight (icy steel-blue sky, silver-blue haze, crisp snow contrast)
@@ -6109,20 +6675,25 @@ func apply_starkiller_drain(world_env: WorldEnvironment, key_sun: DirectionalLig
 	var twi_peak: float = _smoothstep_scalar(0.28, 0.52, t) * (1.0 - _smoothstep_scalar(0.62, 0.88, t))
 	var day_boost_k: float = _smoothstep_scalar(0.06, 0.28, t) * (1.0 - _smoothstep_scalar(0.30, 0.52, t))
 	var drain_sun_dir: Vector3 = Vector3(-0.28, 0.30, -0.91).normalized()
+	var natural: bool = not is_mobile_gfx()
+	var light_plan: Dictionary = NATURAL_LIGHT["starkiller_base"] as Dictionary
+	var cur_key_e: float = lerpf(lerpf(3.15, 1.85, twi_k), 0.44, ngt_k) * float(light_plan.get("key", 1.0))
+	var cur_sky_gain: float = lerpf(lerpf(1.04, 0.96, twi_k), 0.94, ngt_k) + day_boost_k * 0.18
+	var cur_sun_gain: float = lerpf(lerpf(2.05, 1.25, twi_k), 0.35, ngt_k)
+	var cur_mie: float = lerpf(lerpf(0.30, 0.44, twi_k), 0.12, ngt_k)
 	if world_env != null and world_env.environment != null:
 		var env: Environment = world_env.environment
 		if env.sky != null:
 			var sm: ShaderMaterial = env.sky.sky_material as ShaderMaterial
 			if sm != null:
 				sm.set_shader_parameter("starkiller_dark_t", t)
-				var cur_sky_gain: float = lerpf(lerpf(1.04, 0.96, twi_k), 0.94, ngt_k) + day_boost_k * 0.18
 				sm.set_shader_parameter("sky_gain", cur_sky_gain)
 				sm.set_shader_parameter("sun_dir", drain_sun_dir)
 				var sky_sun_col: Color = Color(0.94, 0.97, 1.0).lerp(Color(1.0, 0.42, 0.22), twi_k).lerp(Color(0.56, 0.68, 0.90), ngt_k)
 				sm.set_shader_parameter("sun_col", sky_sun_col)
-				sm.set_shader_parameter("sun_gain", lerpf(lerpf(2.05, 1.25, twi_k), 0.35, ngt_k))
-				sm.set_shader_parameter("mie_strength", lerpf(lerpf(0.30, 0.44, twi_k), 0.12, ngt_k))
-				sm.set_shader_parameter("cloud_cover", lerpf(lerpf(0.60, 0.52, twi_k), 0.34, ngt_k))
+				sm.set_shader_parameter("sun_gain", cur_sun_gain)
+				sm.set_shader_parameter("mie_strength", cur_mie)
+				sm.set_shader_parameter("cloud_cover", 0.0 if has_sky_volumes("starkiller_base") else lerpf(lerpf(0.60, 0.52, twi_k), 0.34, ngt_k))
 				sm.set_shader_parameter("sun2_dir", drain_sun_dir)
 				sm.set_shader_parameter("sun2_col", Color(1.0, 0.42, 0.18).lerp(Color(0.96, 0.22, 0.10), ngt_k))
 				sm.set_shader_parameter("sun2_strength", twi_peak * 0.95)
@@ -6141,6 +6712,10 @@ func apply_starkiller_drain(world_env: WorldEnvironment, key_sun: DirectionalLig
 		env.fog_aerial_perspective = lerpf(lerpf(0.34, 0.26, twi_k), 0.16, ngt_k)
 		env.fog_height = -52.0
 		env.fog_height_density = lerpf(lerpf(0.0013, 0.0017, twi_k), 0.0014, ngt_k)
+		if natural:
+			_apply_starkiller_haze(env, t, cur_sky_gain, cur_sun_gain, cur_mie, cur_key_e)
+			# Snow throws back what the dying sun still sends.
+			env.ambient_light_energy = float(light_plan.get("amb_e", 0.7)) * lerpf(lerpf(1.0, 0.55, twi_k), 0.12, ngt_k)
 		if env.volumetric_fog_enabled:
 			var vol_day: Color = Color(0.64, 0.76, 0.90)
 			var vol_twi: Color = Color(0.58, 0.36, 0.32)
@@ -6150,7 +6725,8 @@ func apply_starkiller_drain(world_env: WorldEnvironment, key_sun: DirectionalLig
 			env.volumetric_fog_anisotropy = lerpf(0.68, 0.74, ngt_k) + twi_peak * 0.09
 		env.tonemap_exposure = lerpf(lerpf(0.94, 0.98, twi_k), 1.06, ngt_k)
 		if env.adjustment_enabled:
-			env.adjustment_contrast = lerpf(lerpf(1.16, 1.18, twi_k), 1.14, ngt_k)
+			if not natural:
+				env.adjustment_contrast = lerpf(lerpf(1.16, 1.18, twi_k), 1.14, ngt_k)
 			env.adjustment_saturation = lerpf(lerpf(1.08, 1.06, twi_k), 1.08, ngt_k)
 		if env.glow_enabled:
 			env.glow_intensity = lerpf(lerpf(0.42, 0.50, twi_k), 0.56, ngt_k)
@@ -6159,7 +6735,7 @@ func apply_starkiller_drain(world_env: WorldEnvironment, key_sun: DirectionalLig
 		var sun_twi: Color = Color(1.0, 0.42, 0.22)
 		var sun_ngt: Color = Color(0.46, 0.64, 0.94)
 		key_sun.light_color = sun_day.lerp(sun_twi, twi_k).lerp(sun_ngt, ngt_k)
-		key_sun.light_energy = lerpf(lerpf(3.15, 1.85, twi_k), 0.44, ngt_k)
+		key_sun.light_energy = cur_key_e
 		key_sun.light_volumetric_fog_energy = lerpf(1.05, 0.55, ngt_k) + twi_peak * 0.85
 		var sp: Node = key_sun.get_parent()
 		if sp != null:
@@ -6169,13 +6745,14 @@ func apply_starkiller_drain(world_env: WorldEnvironment, key_sun: DirectionalLig
 				var rim_twi: Color = Color(0.98, 0.46, 0.24)
 				var rim_ngt: Color = Color(0.36, 0.58, 0.92)
 				rim.light_color = rim_day.lerp(rim_twi, twi_k).lerp(rim_ngt, ngt_k)
-				rim.light_energy = lerpf(lerpf(0.34, 0.38, twi_k), 0.22, ngt_k)
+				# By day the sky alone fills the shade, the helper lights only fade in with the polar night.
+				set_helper_light_energy(rim, lerpf(lerpf(0.34, 0.38, twi_k), 0.22, ngt_k) * (ngt_k if natural else 1.0))
 	if fill_light != null:
 		var fill_day: Color = Color(0.36, 0.56, 0.84)
 		var fill_twi: Color = Color(0.18, 0.32, 0.58)
 		var fill_ngt: Color = Color(0.14, 0.24, 0.44)
 		fill_light.light_color = fill_day.lerp(fill_twi, twi_k).lerp(fill_ngt, ngt_k)
-		fill_light.light_energy = lerpf(lerpf(0.30, 0.26, twi_k), 0.16, ngt_k)
+		set_helper_light_energy(fill_light, lerpf(lerpf(0.30, 0.26, twi_k), 0.16, ngt_k) * (ngt_k if natural else 1.0))
 
 func _disable_shadow_recursive(node: Node) -> void:
 	if node is GeometryInstance3D:
@@ -6478,6 +7055,7 @@ func build_cloud_sea(size_val: float, top_c: Color, mid_c: Color, shadow_c: Colo
 		lower.material_override = sm2
 		lower.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mi.add_child(lower)
+	add_painted_clouds(mi)
 	return mi
 
 func _build_sprite_multimesh(node_name: String, tex_path: String, items: Array, params: Dictionary) -> MultiMeshInstance3D:
@@ -7137,8 +7715,54 @@ static func build_volumetric_billow_plumes(
 		mm.set_instance_transform(i, it["xf"] as Transform3D)
 		mm.set_instance_custom_data(i, it["cust"] as Color)
 
+	var use_6dir: bool = false
+	if _sim_plume_a_tex == null and ResourceLoader.exists("res://assets/vfx/sim_plume_a_8x8.png") and ResourceLoader.exists("res://assets/vfx/sim_plume_b_8x8.png"):
+		_sim_plume_a_tex = ResourceLoader.load("res://assets/vfx/sim_plume_a_8x8.png") as Texture2D
+		_sim_plume_b_tex = ResourceLoader.load("res://assets/vfx/sim_plume_b_8x8.png") as Texture2D
+		if ResourceLoader.exists("res://assets/vfx/sim_plume_flow_8x8.png"):
+			_sim_plume_flow_tex = ResourceLoader.load("res://assets/vfx/sim_plume_flow_8x8.png") as Texture2D
+	if _sim_plume_a_tex != null and _sim_plume_b_tex != null:
+		if _vol_billow_plume_6dir_shader == null:
+			_vol_billow_plume_6dir_shader = Shader.new()
+			_vol_billow_plume_6dir_shader.code = PLUME_6DIR_SHADER
+		use_6dir = true
+
 	var mat := ShaderMaterial.new()
-	mat.shader = _vol_billow_plume_shader
+	if use_6dir:
+		mat.shader = _vol_billow_plume_6dir_shader
+		mat.set_shader_parameter("plume_a_tex", _sim_plume_a_tex)
+		mat.set_shader_parameter("plume_b_tex", _sim_plume_b_tex)
+		if _sim_plume_flow_tex != null:
+			mat.set_shader_parameter("plume_flow_tex", _sim_plume_flow_tex)
+			mat.set_shader_parameter("flow_strength", 0.030)
+		else:
+			mat.set_shader_parameter("flow_strength", 0.0)
+		var sun_dir_w := Vector3(-0.45, 0.36, -0.82).normalized()
+		var sun_c := Color(1.15, 1.04, 0.88)
+		var amb_c := Color(0.24, 0.28, 0.34)
+		if ml is SceneTree:
+			var cs: Node = (ml as SceneTree).current_scene
+			if cs != null:
+				var best_e: float = -1.0
+				for ch in cs.get_children():
+					if ch is DirectionalLight3D and (ch as DirectionalLight3D).visible:
+						var dl: DirectionalLight3D = ch as DirectionalLight3D
+						if dl.light_energy > best_e:
+							best_e = dl.light_energy
+							var sd: Vector3 = dl.global_transform.basis.z
+							if sd.length_squared() > 0.0001:
+								sun_dir_w = sd.normalized()
+							var se: float = clampf(dl.light_energy, 0.35, 2.2)
+							sun_c = Color(dl.light_color.r * se, dl.light_color.g * se, dl.light_color.b * se)
+					elif ch is WorldEnvironment and (ch as WorldEnvironment).environment != null:
+						var we_env: Environment = (ch as WorldEnvironment).environment
+						var fc: Color = we_env.fog_light_color if we_env.fog_enabled else we_env.ambient_light_color
+						amb_c = Color(clampf(fc.r * 0.45 + 0.10, 0.08, 0.52), clampf(fc.g * 0.45 + 0.10, 0.08, 0.52), clampf(fc.b * 0.48 + 0.12, 0.10, 0.56))
+		mat.set_shader_parameter("sun_dir_world", sun_dir_w)
+		mat.set_shader_parameter("sun_col", sun_c)
+		mat.set_shader_parameter("ambient_col", amb_c)
+	else:
+		mat.shader = _vol_billow_plume_shader
 	mat.set_shader_parameter("dark_col", dark_col)
 	mat.set_shader_parameter("ember_col", ember_col)
 	mat.set_shader_parameter("wind_dir", wdir)
@@ -7152,6 +7776,114 @@ static func build_volumetric_billow_plumes(
 	mmi.custom_aabb = bounds.grow(180.0) if has_bounds else AABB(Vector3(-4000.0, -1200.0, -4000.0), Vector3(8000.0, 2600.0, 8000.0))
 	root.add_child(mmi)
 	return root
+
+# Vertex part for thin glowing lines such as lightning. The mesh only stores the centre line, with its direction in
+# NORMAL and half the width in UV2.x. The line turns to the camera, so it looks the same from every side, and it is
+# never drawn thinner than a few pixels. Otherwise a distant bolt breaks up into dots.
+const THIN_LINE_VERTEX := """
+uniform float min_half_px = 2.2;
+varying float v_thin;
+
+void vertex() {
+	vec3 p = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	vec3 to_cam = CAMERA_POSITION_WORLD - p;
+	vec3 side = cross((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz, to_cam);
+	float real_half = UV2.x * length(MODEL_MATRIX[0].xyz);
+	float pixel = 2.0 * length(to_cam) / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y);
+	float half_width = max(real_half, pixel * min_half_px);
+	v_thin = sqrt(real_half / half_width);
+	p += side / max(length(side), 0.0001) * (UV.x * 2.0 - 1.0) * half_width;
+	VERTEX = (VIEW_MATRIX * vec4(p, 1.0)).xyz;
+	NORMAL = vec3(0.0, 0.0, 1.0);
+}
+"""
+
+# The render mode of the shader needs skip_vertex_transform.
+func with_thin_lines(code: String) -> String:
+	return code.replace("// THIN_LINE_VERTEX", THIN_LINE_VERTEX)
+
+func add_thin_line(im: ImmediateMesh, pts: Array, half_widths: PackedFloat32Array, bright: float) -> void:
+	var last: int = pts.size() - 1
+	if last < 1:
+		return
+	im.surface_set_color(Color(bright, bright, bright))
+	for i in range(last):
+		for corner in [[i, 0.0], [i, 1.0], [i + 1, 1.0], [i, 0.0], [i + 1, 1.0], [i + 1, 0.0]]:
+			var k: int = int(corner[0])
+			im.surface_set_normal(((pts[mini(k + 1, last)] as Vector3) - (pts[maxi(k - 1, 0)] as Vector3)).normalized())
+			im.surface_set_uv(Vector2(float(corner[1]), float(k) / float(last)))
+			im.surface_set_uv2(Vector2(half_widths[k], 0.0))
+			im.surface_add_vertex(pts[k] as Vector3)
+
+# A drop is a soft streak that turns to the camera. It is as long as the drop moves past the camera during one exposure,
+# so the rain slants towards the viewer in fast flight. Far away it gets fainter instead of thinner than a pixel.
+const RAIN_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled, skip_vertex_transform;
+
+uniform vec4 tint : source_color = vec4(0.74, 0.88, 1.0, 0.34);
+uniform vec3 camera_velocity = vec3(0.0);
+uniform float fall_speed = 160.0;
+uniform float exposure_s = 0.036;
+uniform float drop_width = 0.045;
+uniform float rain_alpha = 1.0;
+
+varying float v_alpha;
+
+void vertex() {
+	vec3 streak = (normalize(MODEL_MATRIX[1].xyz) * fall_speed - camera_velocity) * exposure_s;
+	vec3 p = MODEL_MATRIX[3].xyz + streak * (UV.y - 0.5);
+	vec3 to_cam = CAMERA_POSITION_WORLD - p;
+	float dist = length(to_cam);
+	vec3 side = cross(streak, to_cam);
+	float pixel = 2.0 * dist / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y);
+	float width = max(drop_width, pixel * 1.8);
+	p += side / max(length(side), 0.0001) * (UV.x - 0.5) * width;
+	v_alpha = pow(drop_width / width, 0.6) * smoothstep(2.5, 9.0, dist) * (1.0 - smoothstep(110.0, 170.0, dist));
+	VERTEX = (VIEW_MATRIX * vec4(p, 1.0)).xyz;
+	NORMAL = vec3(0.0, 0.0, 1.0);
+}
+
+void fragment() {
+	float across = UV.x * 2.0 - 1.0;
+	float ends = smoothstep(0.0, 0.3, UV.y) * (1.0 - smoothstep(0.7, 1.0, UV.y));
+	ALBEDO = tint.rgb;
+	ALPHA = tint.a * rain_alpha * v_alpha * ends * (1.0 - across * across);
+}
+"""
+
+func _get_rain_mat() -> ShaderMaterial:
+	if _rain_mat == null:
+		var sh := Shader.new()
+		sh.code = RAIN_SHADER
+		_rain_mat = ShaderMaterial.new()
+		_rain_mat.shader = sh
+	return _rain_mat
+
+func _update_rain(delta: float) -> void:
+	if _rain_mat == null or delta <= 0.0:
+		return
+	var vel: Vector3 = Vector3.ZERO
+	# (split screen has no camera in the main viewport, there the rain falls without slant)
+	var cam: Camera3D = get_viewport().get_camera_3d()
+	if cam != null:
+		vel = (cam.global_position - _rain_cam_pos) / delta
+		_rain_cam_pos = cam.global_position
+	if vel.length() > 900.0: # a cut to another camera is no movement
+		vel = Vector3.ZERO
+	_rain_cam_vel = _rain_cam_vel.lerp(vel, 1.0 - exp(-10.0 * delta))
+	_rain_mat.set_shader_parameter("camera_velocity", _rain_cam_vel)
+	var r_alpha: float = 1.0
+	var sky_vol: Node3D = get_sky_volumes()
+	if sky_vol != null:
+		var w_v: Variant = sky_vol.call("get_weather")
+		if w_v is Vector2:
+			var rw: float = clampf((w_v as Vector2).y, 0.0, 1.0)
+			if _sky_volumes_theater == "narkina_5" or _sky_volumes_theater == "scarif":
+				r_alpha = smoothstep(0.02, 0.45, rw)
+			elif _sky_volumes_theater == "kamino":
+				r_alpha = lerpf(0.68, 1.15, rw)
+	_rain_mat.set_shader_parameter("rain_alpha", r_alpha)
 
 func build_weather_particles(kind: String) -> GPUParticles3D:
 	var p := GPUParticles3D.new()
@@ -7175,18 +7907,17 @@ func build_weather_particles(kind: String) -> GPUParticles3D:
 	mat.billboard_mode = BaseMaterial3D.BILLBOARD_DISABLED
 
 	if kind == "rain":
-		p.amount = 95 if is_mob_perf else (180 if is_mob else (480 if is_compact else 740))
+		p.amount = 95 if is_mob_perf else (180 if is_mob else (480 if is_compact else 1500))
 		p.lifetime = 0.95
 		pm.direction = Vector3(-0.26, -1.0, 0.08).normalized()
 		pm.initial_velocity_min = 135.0
 		pm.initial_velocity_max = 185.0
 		pm.gravity = Vector3(-18.0, -48.0, 4.0)
 		pm.particle_flag_align_y = true
-		var bm := BoxMesh.new()
-		bm.size = Vector3(0.042, 6.4, 0.042)
-		p.draw_pass_1 = bm
-		mat.albedo_color = Color(0.74, 0.88, 1.0, 0.32)
-		mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		p.draw_pass_1 = QuadMesh.new()
+		p.process_material = pm
+		p.material_override = _get_rain_mat()
+		return p
 	elif kind == "cryo_crystals":
 		# Zero-G shimmering diamond-dust ice motes (Sinta Glacier Colony canyons & pure-ice tunnels)
 		p.amount = 160 if is_mob_perf else (240 if is_mob else (360 if is_compact else 560))
@@ -7254,11 +7985,11 @@ func build_weather_particles(kind: String) -> GPUParticles3D:
 		mat.albedo_color = Color(1.0, 0.76, 0.42, 0.50)
 		mat.albedo_texture = _get_puff_tex()
 	elif kind == "sea_spray":
-		# Wind-whipped ocean storm spray & mist (Kamino / Mon Cala)
-		p.amount = 90 if is_mob else (160 if is_compact else 240)
+		# Mist torn off the waves (Kamino / Mon Cala). Every shred has its own size and angle and fades in and out.
+		p.amount = 60 if is_mob else (110 if is_compact else 170)
 		p.lifetime = 2.4
 		p.preprocess = 1.2
-		pm.emission_box_extents = Vector3(175.0, 48.0, 175.0)
+		pm.emission_box_extents = Vector3(175.0, 30.0, 175.0)
 		pm.direction = Vector3(-0.78, 0.14, 0.58).normalized()
 		pm.spread = 28.0
 		pm.initial_velocity_min = 26.0
@@ -7266,12 +7997,31 @@ func build_weather_particles(kind: String) -> GPUParticles3D:
 		pm.gravity = Vector3(-12.0, -3.5, 8.0)
 		pm.turbulence_enabled = true
 		pm.turbulence_noise_strength = 6.5
+		pm.scale_min = 0.6
+		pm.scale_max = 2.8
+		pm.angle_min = -28.0
+		pm.angle_max = 28.0
+		var spray_grad := Gradient.new()
+		spray_grad.offsets = PackedFloat32Array([0.0, 0.30, 0.55, 1.0])
+		spray_grad.colors = PackedColorArray([
+			Color(0.72, 0.82, 0.90, 0.0),
+			Color(0.72, 0.82, 0.90, 0.11),
+			Color(0.72, 0.82, 0.90, 0.08),
+			Color(0.72, 0.82, 0.90, 0.0),
+		])
+		var spray_ramp := GradientTexture1D.new()
+		spray_ramp.gradient = spray_grad
+		pm.color_ramp = spray_ramp
 		var sqm := QuadMesh.new()
-		sqm.size = Vector2(9.5, 4.8)
+		sqm.size = Vector2(13.0, 4.2)
 		p.draw_pass_1 = sqm
-		mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-		mat.albedo_color = Color(0.68, 0.82, 0.94, 0.14)
+		mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+		mat.billboard_keep_scale = true
+		mat.vertex_color_use_as_albedo = true
 		mat.albedo_texture = _get_puff_tex()
+		mat.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA
+		mat.distance_fade_min_distance = 8.0
+		mat.distance_fade_max_distance = 45.0
 	elif kind == "snow":
 		p.amount = 130 if is_mob else (280 if is_compact else 420)
 		p.lifetime = 4.2
@@ -7281,11 +8031,15 @@ func build_weather_particles(kind: String) -> GPUParticles3D:
 		pm.gravity = Vector3(8.0, -6.5, 4.0)
 		pm.turbulence_enabled = true
 		pm.turbulence_noise_strength = 3.2
+		pm.scale_min = 0.55
+		pm.scale_max = 1.25
 		var sm := QuadMesh.new()
 		sm.size = Vector2(0.48, 0.48)
 		p.draw_pass_1 = sm
 		mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-		mat.albedo_color = Color(0.92, 0.96, 1.0, 0.62)
+		mat.billboard_keep_scale = true
+		mat.albedo_color = Color(0.92, 0.96, 1.0, 0.72)
+		mat.albedo_texture = _get_dot_tex()
 	elif kind == "sandstorm":
 		# Turbulent wind-whipped golden sand ribbons & grit wisps (ZERO tan-rain sticks!)
 		p.amount = 180 if is_mob else (340 if is_compact else 520)
@@ -7367,6 +8121,7 @@ func build_weather_particles(kind: String) -> GPUParticles3D:
 		mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 		mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 		mat.albedo_color = Color(0.32, 0.92, 1.0, 0.68)
+		mat.albedo_texture = _get_dot_tex()
 		mat.emission_enabled = true
 		mat.emission = Color(0.28, 0.88, 1.0)
 		mat.emission_energy_multiplier = 2.8
@@ -7379,12 +8134,16 @@ func build_weather_particles(kind: String) -> GPUParticles3D:
 		pm.gravity = Vector3(6.0, 3.8, 0.0)
 		pm.turbulence_enabled = true
 		pm.turbulence_noise_strength = 3.6
+		pm.scale_min = 0.45
+		pm.scale_max = 1.20
 		var em := QuadMesh.new()
 		em.size = Vector2(0.55, 0.55)
 		p.draw_pass_1 = em
 		mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		mat.billboard_keep_scale = true
 		mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-		mat.albedo_color = Color(1.0, 0.64, 0.22, 0.72)
+		mat.albedo_color = Color(1.0, 0.64, 0.22, 0.85)
+		mat.albedo_texture = _get_dot_tex()
 		mat.emission_enabled = true
 		mat.emission = Color(1.0, 0.54, 0.16)
 		mat.emission_energy_multiplier = 3.2

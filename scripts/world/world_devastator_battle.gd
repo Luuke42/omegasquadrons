@@ -635,6 +635,14 @@ func _create_single_devastator(idx: int, d_name: String, pos_xz: Vector2, ext: f
 	var maw_init_w: Vector3 = pivot.to_global(maw_local)
 	_set_surface_world_pos(churn_mi, Vector3(maw_init_w.x, WATER_Y + 2.05, maw_init_w.z))
 
+	# 1c. Smelter smoke rising out of the open shaft in the rear block. It drifts along with the hull but stays upright.
+	var shaft_pos: Vector3 = crawl_pos + pivot.basis * (Vector3(0.0, 0.14, 0.30) * ext)
+	var smoke: Node3D = CinemaFX.build_volumetric_billow_plumes(
+		[shaft_pos], [ext * 1.20], [ext * 0.075],
+		Color(0.08, 0.09, 0.11), Color(1.0, 0.46, 0.12), Vector3(0.75, 0.0, 0.55), 1042 + idx
+	)
+	_surface_root.add_child(smoke)
+
 	# 2. Thin Skin-Hugging Cyan Deflector Shield material_overlay on World Devastator hull meshes
 	var sh_mat := ShaderMaterial.new()
 	sh_mat.shader = _shield_shader
@@ -795,6 +803,8 @@ func _create_single_devastator(idx: int, d_name: String, pos_xz: Vector2, ext: f
 		"mist_mat": mist_mat,
 		"churn_mesh": churn_mi,
 		"churn_mat": churn_mat,
+		"smoke": smoke,
+		"smoke_origin": crawl_pos,
 		"maw_light": maw_light,
 		"maw_mist_cd": _rng.randf_range(0.6, 1.6),
 		"feet": feet,
@@ -1395,6 +1405,9 @@ func update_battle(delta: float, paused: bool) -> void:
 			if crawl_pos.z > 420.0:
 				crawl_pos.z = 420.0
 			d["crawl_pos"] = crawl_pos
+			var smoke: Node3D = d["smoke"] as Node3D
+			if smoke != null and is_instance_valid(smoke):
+				smoke.position = crawl_pos - (d["smoke_origin"] as Vector3)
 
 			var sw_ph: float = float(d["sway_phase"]) + dt * 0.55
 			d["sway_phase"] = sw_ph
@@ -1626,6 +1639,9 @@ func update_battle(delta: float, paused: bool) -> void:
 				var churn_node: MeshInstance3D = d["churn_mesh"] as MeshInstance3D
 				if churn_node != null and is_instance_valid(churn_node):
 					churn_node.visible = false
+				var smoke_node: Node3D = d["smoke"] as Node3D
+				if smoke_node != null and is_instance_valid(smoke_node):
+					smoke_node.visible = false
 				for fd in (d["feet"] as Array):
 					var wmi: MeshInstance3D = fd["wake_mi"] as MeshInstance3D
 					if wmi != null and is_instance_valid(wmi):

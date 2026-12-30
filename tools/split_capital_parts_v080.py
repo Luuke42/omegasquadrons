@@ -10,8 +10,8 @@ import bmesh
 import bpy
 from mathutils import Vector
 
-ASSETS_ROOT = r"C:\Users\roese\Documents\godot-squadrons\assets\fotg"
-BACKUP_ROOT = r"C:\Users\roese\.t3\userdata\providers\antigravity\ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32\antigravity-acp\brain\1624bad6-6093-48a3-95bd-f34d4973df33\scratch\glb_backups_v080"
+ASSETS_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "assets", "fotg"))
+BACKUP_ROOT = os.path.join(os.environ.get("OMEGA_SCRATCH", os.environ.get("TEMP", "/tmp")), "glb_backups_v080")
 
 
 def clear_scene():

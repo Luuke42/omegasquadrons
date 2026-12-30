@@ -5,6 +5,8 @@ extends Node3D
 # and realistic Kamino organic forked 3D lightning with direct player strikes (v0.16.3).
 # Strictly 7-bit ASCII.
 
+const _SeaSurface := preload("res://scripts/vfx/sea_surface.gd")
+
 const NEAR_SIZE: float = 4800.0
 const NEAR_SUBDIV: int = 184
 const NEAR_STEP: float = 8.0
@@ -32,6 +34,9 @@ const HULL_ARC_DURATION: float = 2.2
 
 # Shared clock synced between CPU sample_wave_height() and GPU u_wave_time.
 static var sim_time: float = 0.0
+static var _swell: Array = []
+static var _swell_kind: int = -1
+static var _swell_from: int = 0
 
 # Gerstner parameters MUST match the GLSL constants below identically.
 # Format per wave: [dir_x, dir_z, freq_k (TAU/wavelength), amp, speed, q_horiz, phase]
@@ -63,7 +68,11 @@ const NARKINA_WAVES: Array = [
 
 const NEAR_OCEAN_SHADER := """
 shader_type spatial;
+#ifdef ENGINE_HAZE
+render_mode unshaded;
+#else
 render_mode unshaded, fog_disabled;
+#endif
 
 uniform vec3 deep_col : source_color = vec3(0.010, 0.026, 0.040);
 uniform vec3 shallow_col : source_color = vec3(0.034, 0.078, 0.100);
@@ -1024,7 +1033,12 @@ void fragment() {
 	vec3 fog_c = is_storm > 0.5
 		? (mix(deep_col * 1.25, haze_col * 0.62, 0.68) * (1.0 + lightning_boost * 0.16) + sun_tint * sun_mie)
 		: (is_mirror_lake > 0.5 ? haze_col : mix(deep_col * 1.38, haze_col * 0.48, 0.46));
+#ifdef ENGINE_HAZE
+	// The environment adds the haze; only a stormy sea carries extra spray in the air above the swell
+	vec3 ocean_out = is_storm > 0.5 ? mix(base, haze_col, horiz_blend * 0.55) : base;
+#else
 	vec3 ocean_out = mix(base, fog_c, clamp(exp_fog, 0.0, 1.0));
+#endif
 	// Seamless high-altitude cloud-deck mist dissolve (zero impact on surface <= 460m; eliminates hard ocean edge!)
 	float alt_cloud_k = smoothstep(460.0, 880.0, CAMERA_POSITION_WORLD.y);
 	if (alt_cloud_k > 0.005) {
@@ -1040,7 +1054,11 @@ void fragment() {
 
 const FAR_OCEAN_SHADER := """
 shader_type spatial;
+#ifdef ENGINE_HAZE
+render_mode unshaded;
+#else
 render_mode unshaded, fog_disabled;
+#endif
 
 uniform vec3 deep_col : source_color = vec3(0.010, 0.026, 0.040);
 uniform vec3 shallow_col : source_color = vec3(0.034, 0.078, 0.100);
@@ -1218,7 +1236,12 @@ void fragment() {
 	vec3 fog_c = is_storm > 0.5
 		? (mix(deep_col * 1.25, haze_col * 0.62, 0.68) * (1.0 + lightning_boost * 0.16) + sun_tint * sun_mie)
 		: (is_mirror_lake > 0.5 ? haze_col : mix(deep_col * 1.38, haze_col * 0.48, 0.46));
+#ifdef ENGINE_HAZE
+	// The environment adds the haze; only a stormy sea carries extra spray in the air above the swell
+	vec3 ocean_out = is_storm > 0.5 ? mix(base, haze_col, horiz_blend * 0.55) : base;
+#else
 	vec3 ocean_out = mix(base, fog_c, clamp(exp_fog, 0.0, 1.0));
+#endif
 	// Seamless high-altitude cloud-deck mist dissolve (zero impact on surface <= 460m; eliminates hard ocean edge!)
 	float alt_cloud_k = smoothstep(460.0, 880.0, CAMERA_POSITION_WORLD.y);
 	if (alt_cloud_k > 0.005) {
@@ -1538,7 +1561,7 @@ void fragment() {
 
 const LIGHTNING_BOLT_SHADER := """
 shader_type spatial;
-render_mode unshaded, blend_add, depth_draw_never, cull_disabled, fog_disabled;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, fog_disabled, skip_vertex_transform;
 
 uniform vec3 core_col : source_color = vec3(0.95, 0.99, 1.0);
 uniform vec3 glow_col : source_color = vec3(0.32, 0.66, 1.0);
@@ -1546,6 +1569,8 @@ uniform vec3 violet_col : source_color = vec3(0.56, 0.36, 1.0);
 uniform float intensity = 1.0;
 uniform float is_core = 1.0;
 uniform float gain = 5.2;
+
+// THIN_LINE_VERTEX
 
 void fragment() {
 	float u = abs(UV.x * 2.0 - 1.0);
@@ -1564,6 +1589,7 @@ void fragment() {
 		ALBEDO = col * (halo * 0.95 + rim * 0.28) * gain * intensity * seg_b * crackle;
 		ALPHA = clamp(rim * intensity * seg_b * 0.85, 0.0, 1.0);
 	}
+	ALPHA *= v_thin;
 }
 """
 
@@ -1618,9 +1644,20 @@ void fragment() {
 var _ocean_root: Node3D = null
 var _near_ocean: MeshInstance3D = null
 var _far_ocean: MeshInstance3D = null
+var _open_sea: MeshInstance3D = null
 var _near_mat: ShaderMaterial = null
 var _far_mat: ShaderMaterial = null
 var _ocean_mode: String = "kamino"
+var _spray_tick: int = 0
+var _wake_prev_pts: Dictionary = {}
+var _cached_pier_zones: Array = []
+var _cached_pier_yaws: Array = []
+var _cached_spot_pools: Array = []
+var _cached_spot_cols: Array = []
+var _cached_shore_tex: Texture2D = null
+var _cached_shore_center: Vector2 = Vector2.ZERO
+var _cached_shore_size: float = 4200.0
+var _cached_shore_is_reef: bool = false
 var _is_storm: bool = true
 var _is_mirror_lake: bool = false
 var _ocean_y: float = 0.0
@@ -1802,6 +1839,58 @@ func _update_atmo_fx_safe(reentry: float, turb: float) -> void:
 func _ready() -> void:
 	_rng.randomize()
 	_init_wake_buffer()
+
+func _exit_tree() -> void:
+	set_open_sea([])
+
+func set_open_sea(waves: Array) -> void:
+	if not waves.is_empty():
+		_swell = waves
+		_swell_kind = 1 if _is_storm else (2 if _is_mirror_lake else 0)
+		_swell_from = get_instance_id()
+		if _near_ocean != null and is_instance_valid(_near_ocean):
+			_near_ocean.visible = false
+		if _far_ocean != null and is_instance_valid(_far_ocean):
+			_far_ocean.visible = false
+	else:
+		if _swell_from == get_instance_id():
+			_swell = []
+			_swell_kind = -1
+			_swell_from = 0
+		if _near_ocean != null and is_instance_valid(_near_ocean):
+			_near_ocean.visible = true
+		if _far_ocean != null and is_instance_valid(_far_ocean):
+			_far_ocean.visible = true
+
+static func _waves_of(is_storm: bool, is_mirror_lake: bool) -> Array:
+	var k: int = 1 if is_storm else (2 if is_mirror_lake else 0)
+	if not _swell.is_empty() and _swell_kind == k:
+		return _swell
+	return KAMINO_WAVES if is_storm else (NARKINA_WAVES if is_mirror_lake else SCARIF_WAVES)
+
+func _world_to_flat_xz(wx: float, wz: float) -> Vector2:
+	var x0: float = wx
+	var z0: float = wz
+	for _iter in range(5):
+		var d: Vector3 = _eval_gerstner_disp(x0, z0, sim_time, _is_storm, _is_mirror_lake)
+		x0 = wx - d.x
+		z0 = wz - d.z
+	return Vector2(x0, z0)
+
+func _emit_wake_stroke(key: String, wx: float, wz: float, r: float, p: float, foam: float, foam_r: float) -> void:
+	if _open_sea == null or not is_instance_valid(_open_sea):
+		return
+	var cur: Vector2 = _world_to_flat_xz(wx, wz)
+	var prev: Vector2 = cur
+	if not key.is_empty() and _wake_prev_pts.has(key):
+		var entry: Dictionary = _wake_prev_pts[key]
+		if sim_time - float(entry.get("t", -99.0)) < 0.45:
+			var p_v: Vector2 = entry.get("p", cur) as Vector2
+			if cur.distance_squared_to(p_v) < 6400.0:
+				prev = p_v
+	if not key.is_empty():
+		_wake_prev_pts[key] = {"p": cur, "t": sim_time}
+	_open_sea.call("add_wake_stroke", prev, cur, r, p, foam, foam_r)
 
 func _process(delta: float) -> void:
 	if _ocean_active:
@@ -2016,7 +2105,7 @@ func _init_wake_buffer() -> void:
 			wn.visible = false
 
 static func _eval_gerstner_disp(x0: float, z0: float, t: float, is_storm: bool, is_mirror_lake: bool = false) -> Vector3:
-	var waves: Array = KAMINO_WAVES if is_storm else (NARKINA_WAVES if is_mirror_lake else SCARIF_WAVES)
+	var waves: Array = _waves_of(is_storm, is_mirror_lake)
 	var dx: float = 0.0
 	var dy: float = 0.0
 	var dz: float = 0.0
@@ -2048,6 +2137,10 @@ static func sample_wave_height(wx: float, wz: float, t: float, is_storm: bool, i
 	return _eval_gerstner_disp(x0, z0, t, is_storm, is_mirror_lake).y
 
 func set_pier_zones(zones: Array, yaws: Array = []) -> void:
+	_cached_pier_zones = zones.duplicate()
+	_cached_pier_yaws = yaws.duplicate()
+	if _open_sea != null and is_instance_valid(_open_sea):
+		_open_sea.call("set_pier_zones", zones, yaws)
 	if _near_mat == null:
 		return
 	var packed: Array[Vector4] = []
@@ -2066,6 +2159,10 @@ func set_pier_zones(zones: Array, yaws: Array = []) -> void:
 	_near_mat.set_shader_parameter("pier_yaws", packed_yaws)
 
 func set_searchlight_pools(pools: Array, cols: Array) -> void:
+	_cached_spot_pools = pools.duplicate()
+	_cached_spot_cols = cols.duplicate()
+	if _open_sea != null and is_instance_valid(_open_sea):
+		_open_sea.call("set_searchlight_pools", pools, cols)
 	if _near_mat == null:
 		return
 	var p_arr: Array[Vector4] = []
@@ -2106,7 +2203,7 @@ func set_mirror_sky_palette(zenith_col: Color, cloud_dark_col: Color, cloud_brea
 		_far_mat.set_shader_parameter("haze_col", horizon_col)
 		_far_mat.set_shader_parameter("mirror_sky_contrast", clampf(contrast, 0.6, 2.2))
 
-func add_external_wake_point(world_pos: Vector3, strength: float = 0.85, fwd_dir: Vector3 = Vector3.ZERO, spread: float = 1.0) -> void:
+func add_external_wake_point(world_pos: Vector3, strength: float = 0.85, fwd_dir: Vector3 = Vector3.ZERO, spread: float = 1.0, key: String = "") -> void:
 	if not _ocean_active:
 		return
 	var f_xz := Vector2(fwd_dir.x, fwd_dir.z)
@@ -2116,6 +2213,13 @@ func add_external_wake_point(world_pos: Vector3, strength: float = 0.85, fwd_dir
 		f_xz = f_xz.normalized()
 		dir_v = Vector4(f_xz.x, f_xz.y, clampf(spread, 0.45, 2.2), clampf(strength, 0.15, 1.0))
 	_push_wake_point(world_pos.x, _ocean_y, world_pos.z, clampf(strength, 0.1, 1.0), dir_v)
+	var w_r: float = clampf(3.0 * spread, 2.2, 8.0)
+	if not key.is_empty():
+		_emit_wake_stroke(key, world_pos.x, world_pos.z, w_r, 0.65 + 1.4 * clampf(strength, 0.1, 1.0), minf(0.55, 0.45 * strength), w_r * 1.3)
+	elif _open_sea != null and is_instance_valid(_open_sea):
+		var cur_p: Vector2 = _world_to_flat_xz(world_pos.x, world_pos.z)
+		var prev_p: Vector2 = cur_p - (f_xz * 8.0 if has_dir else Vector2.ZERO)
+		_open_sea.call("add_wake_stroke", prev_p, cur_p, w_r, 0.65 + 1.4 * clampf(strength, 0.1, 1.0), minf(0.55, 0.45 * strength), w_r * 1.3)
 
 func add_external_wake_spray(world_pos: Vector3, fwd_dir: Vector3, strength: float = 0.85) -> void:
 	if not _ocean_active:
@@ -2379,6 +2483,7 @@ func trigger_aircraft_crash_geyser(world_pos: Vector3, impact_vel: Vector3 = Vec
 	# Stage 1: Long-life damped tsunami wave ring (5.5s, expanding to 95m) + lingering whitewater crater slick
 	_crash_ripples[idx] = Vector4(world_pos.x, wy, world_pos.z, 0.012)
 	_crash_ripple_meta[idx] = Vector4(sc, lean_v.x, lean_v.y, 1.0)
+	_emit_wake_stroke("", world_pos.x, world_pos.z, 14.0 * clampf(sc, 0.8, 1.5), 10.0 * clampf(sc, 0.8, 1.4), 1.0, 20.0 * clampf(sc, 0.8, 1.5))
 
 	# Stage 2: Towering multi-jet ballistic water column (34-42m TIEs, 68-82m Gozantis!) + outward spray crown
 	var base_h: float = _rng.randf_range(34.0, 42.0) * lerpf(1.0, 1.98, clampf((sc - 1.0) / 1.4, 0.0, 1.0))
@@ -2571,6 +2676,7 @@ func add_bolt_water_impact(world_pos: Vector3, bolt_col: Color, strength: float 
 	var wy: float = _ocean_y + sample_wave_height(world_pos.x, world_pos.z, sim_time, _is_storm, _is_mirror_lake)
 	_bolt_ripples[idx] = Vector4(world_pos.x, wy, world_pos.z, 0.015)
 	_bolt_ripple_cols[idx] = Vector4(bolt_col.r, bolt_col.g, bolt_col.b, s_val)
+	_emit_wake_stroke("", world_pos.x, world_pos.z, 1.4, 7.0 * s_val, 0.9, 2.2)
 	if idx < _bolt_plumes.size():
 		var pl: Dictionary = _bolt_plumes[idx]
 		var mi: MeshInstance3D = pl["node"] as MeshInstance3D
@@ -2705,16 +2811,37 @@ func _update_bolt_plumes(delta: float) -> void:
 			mat.set_shader_parameter("u_age", u)
 
 func set_scarif_bathymetry(tex: ImageTexture, center_xz: Vector2, size_val: float) -> void:
+	if tex != null and not _cached_shore_is_reef:
+		_cached_shore_tex = tex
+		_cached_shore_center = center_xz
+		_cached_shore_size = maxf(100.0, size_val)
+		if _open_sea != null and is_instance_valid(_open_sea):
+			_open_sea.call("set_shore", tex, center_xz, _cached_shore_size, false)
 	if _near_mat != null and tex != null:
 		_near_mat.set_shader_parameter("scarif_bathymetry_tex", tex)
 		_near_mat.set_shader_parameter("has_bathymetry", 1.0)
 		_near_mat.set_shader_parameter("bathy_center_xz", center_xz)
 		_near_mat.set_shader_parameter("bathy_size", maxf(100.0, size_val))
 
+func set_scarif_reef_map(tex: ImageTexture, center_xz: Vector2, size_val: float) -> void:
+	if tex == null:
+		return
+	_cached_shore_tex = tex
+	_cached_shore_center = center_xz
+	_cached_shore_size = maxf(100.0, size_val)
+	_cached_shore_is_reef = true
+	if _open_sea != null and is_instance_valid(_open_sea):
+		_open_sea.call("set_shore", tex, center_xz, _cached_shore_size, true)
+
 func setup_ocean(parent_root: Node3D, mode: String, ocean_y: float, sun_dir: Vector3, haze_col: Color) -> void:
 	if _ocean_root != null and is_instance_valid(_ocean_root):
+		set_open_sea([])
 		_ocean_root.queue_free()
 		_ocean_root = null
+	_open_sea = null
+	_wake_prev_pts.clear()
+	_cached_shore_is_reef = false
+	_cached_shore_tex = null
 	_ocean_mode = mode.to_lower()
 	_is_storm = (_ocean_mode == "kamino")
 	_is_mirror_lake = (_ocean_mode == "narkina_5")
@@ -2760,7 +2887,7 @@ func setup_ocean(parent_root: Node3D, mode: String, ocean_y: float, sun_dir: Vec
 			pier_zones.append(Vector4(0.0, 0.0, 1.0, 0.0))
 
 	var near_sh := Shader.new()
-	near_sh.code = NEAR_OCEAN_SHADER
+	near_sh.code = CinemaFX.with_engine_haze(NEAR_OCEAN_SHADER)
 	_near_mat = ShaderMaterial.new()
 	_near_mat.shader = near_sh
 	_near_mat.set_shader_parameter("deep_col", deep_c)
@@ -2816,7 +2943,7 @@ func setup_ocean(parent_root: Node3D, mode: String, ocean_y: float, sun_dir: Vec
 	_ocean_root.add_child(_near_ocean)
 
 	var far_sh := Shader.new()
-	far_sh.code = FAR_OCEAN_SHADER
+	far_sh.code = CinemaFX.with_engine_haze(FAR_OCEAN_SHADER)
 	_far_mat = ShaderMaterial.new()
 	_far_mat.shader = far_sh
 	_far_mat.set_shader_parameter("deep_col", deep_c)
@@ -2844,6 +2971,18 @@ func setup_ocean(parent_root: Node3D, mode: String, ocean_y: float, sun_dir: Vec
 	_far_ocean.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_far_ocean.position = Vector3(0.0, _ocean_y - 0.12, 0.0)
 	_ocean_root.add_child(_far_ocean)
+
+	var sea_kind: String = "mon_cala" if _ocean_mode == "mon_calamari" else _ocean_mode
+	if _SeaSurface.is_wanted(sea_kind):
+		_open_sea = _SeaSurface.new()
+		_ocean_root.add_child(_open_sea)
+		_open_sea.call("setup", self, sea_kind, _ocean_y)
+		if not _cached_pier_zones.is_empty():
+			_open_sea.call("set_pier_zones", _cached_pier_zones, _cached_pier_yaws)
+		if not _cached_spot_pools.is_empty():
+			_open_sea.call("set_searchlight_pools", _cached_spot_pools, _cached_spot_cols)
+		if _cached_shore_tex != null:
+			_open_sea.call("set_shore", _cached_shore_tex, _cached_shore_center, _cached_shore_size, _cached_shore_is_reef)
 
 	_setup_spray_pool(_ocean_root)
 	_setup_bolt_plume_pool(_ocean_root)
@@ -2996,6 +3135,7 @@ func _spawn_spray_particle(pos: Vector3, vel: Vector3, s0: float, s1: float, max
 func _update_spray_pool(delta: float, freeze_motion: bool) -> void:
 	if _spray_mm == null or _spray_pool.is_empty():
 		return
+	_spray_tick += 1
 	var zero_xf := Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 0.001), Vector3(0.0, -9999.0, 0.0))
 	var gravity: float = 20.0
 	for i in range(_spray_pool_size):
@@ -3016,7 +3156,12 @@ func _update_spray_pool(delta: float, freeze_motion: bool) -> void:
 			vel.y -= gravity * float(p.get("grav_scale", 1.0)) * delta
 			vel *= maxf(0.0, 1.0 - delta * 0.85)
 			var pos: Vector3 = p["pos"] + vel * delta
-			var wy: float = _ocean_y + sample_wave_height(pos.x, pos.z, sim_time, _is_storm, _is_mirror_lake)
+			var wy: float
+			if not p.has("wave_y") or (i & 3) == (_spray_tick & 3):
+				wy = _ocean_y + sample_wave_height(pos.x, pos.z, sim_time, _is_storm, _is_mirror_lake)
+				p["wave_y"] = wy
+			else:
+				wy = float(p["wave_y"])
 			if pos.y < wy - 0.5:
 				pos.y = wy - 0.5
 				vel.y = absf(vel.y) * 0.18
@@ -3163,6 +3308,7 @@ func update_water_physics(delta: float, players: Array, _vfx: Node3D, _hud_map: 
 			if not in_prev:
 				_spawn_belly_impact_splash(Vector3(belly_pt.x, wy_b, belly_pt.z), fwd)
 				_push_wake_point(belly_pt.x, wy_b, belly_pt.z, 1.0)
+				_emit_wake_stroke("", belly_pt.x, belly_pt.z, 8.0, 8.0, 1.0, 12.0)
 				if pl.has_method("apply_collision_bounce"):
 					pl.call("apply_collision_bounce", Vector3.UP, 18.0, "WATER IMPACT - PULL UP!")
 				if _splash_sfx_cd <= 0.0:
@@ -3170,8 +3316,15 @@ func update_water_physics(delta: float, players: Array, _vfx: Node3D, _hud_map: 
 					_play_sfx_safe("shield_break", -15.5)
 			continue
 
+		var ship_id_s: String = str(pl.get_instance_id())
 		var left_skim: bool = (cl_l <= skim_clr and cl_b > BELLY_SKIM_MIN)
 		var right_skim: bool = (cl_r <= skim_clr and cl_b > BELLY_SKIM_MIN)
+		var downwash_alt: float = MIRROR_OVERHEAD_WAKE_ALT if _is_mirror_lake else 18.0
+		if not (left_skim or right_skim) and cl_b > BELLY_SKIM_MIN and cl_b <= downwash_alt:
+			var dw_k: float = clampf(1.0 - (cl_b / downwash_alt), 0.12, 1.0)
+			var dw_r: float = 3.0 + 0.25 * extent
+			var dw_p: float = 0.25 + 0.9 * dw_k * dw_k
+			_emit_wake_stroke("dw_" + ship_id_s, pl.global_position.x, pl.global_position.z, dw_r, dw_p, minf(0.35, 0.35 * dw_k), dw_r * 1.2)
 		if _is_mirror_lake and not (left_skim or right_skim) and cl_b > BELLY_SKIM_MIN and cl_b <= MIRROR_OVERHEAD_WAKE_ALT:
 			# Narkina 5 overhead aerodynamic downwash V-wake & mist trail when flying low over mirror lake!
 			var alt_k: float = clampf(1.0 - (cl_b / MIRROR_OVERHEAD_WAKE_ALT), 0.18, 1.0)
@@ -3194,6 +3347,10 @@ func update_water_physics(delta: float, players: Array, _vfx: Node3D, _hud_map: 
 			var skim_k: float = maxf(skim_l_k, skim_r_k)
 			any_skim = true
 			max_skim_k = maxf(max_skim_k, skim_k)
+			if left_skim:
+				_emit_wake_stroke("wl_" + ship_id_s, left_tip.x, left_tip.z, 2.2, 2.9 * skim_l_k, 0.85 * skim_l_k, 3.2)
+			if right_skim:
+				_emit_wake_stroke("wr_" + ship_id_s, right_tip.x, right_tip.z, 2.2, 2.9 * skim_r_k, 0.85 * skim_r_k, 3.2)
 
 			var contact_tip: Vector3 = Vector3(left_tip.x, wy_l, left_tip.z) if skim_l_k >= skim_r_k else Vector3(right_tip.x, wy_r, right_tip.z)
 			if _wake_spawn_cd <= 0.0 or contact_tip.distance_to(_last_wake_pos) >= 6.5:
@@ -3228,7 +3385,7 @@ func update_water_physics(delta: float, players: Array, _vfx: Node3D, _hud_map: 
 			var base_cd: float = 0.14 if SquadronState.is_mobile_mode() else 0.075
 			_spindrift_cd = base_cd * (2.0 if any_skim else 1.0)
 			var mist_c := Color(0.68, 0.80, 0.90, 0.90)
-			var wind_dir := Vector3(0.82, 0.22, 0.57)
+			var wind_dir := Vector3(-0.90, 0.22, 0.38) if (_open_sea != null and is_instance_valid(_open_sea) and _open_sea.visible) else Vector3(0.82, 0.22, 0.57)
 			var spawned_crests: int = 0
 			for _probe in range(6):
 				var ang: float = _rng.randf_range(0.0, TAU)
@@ -3317,6 +3474,15 @@ func trigger_water_skim_preview(player: Node3D) -> void:
 		_wake_dirs[i] = Vector4(fwd_xz.x, fwd_xz.z, 1.05 if _is_mirror_lake else 0.0, strength)
 	_wake_write_idx = 0
 	_last_wake_pos = contact
+	if _open_sea != null and is_instance_valid(_open_sea):
+		var prev_pt: Vector2 = _world_to_flat_xz(contact.x, contact.z)
+		for wi in range(1, 16):
+			var wu: float = float(wi) / 15.0
+			var wpos: Vector3 = contact - fwd_xz * (wu * 120.0) + out_xz * (wu * wu * 12.0)
+			var cur_pt: Vector2 = _world_to_flat_xz(wpos.x, wpos.z)
+			_open_sea.call("add_wake_stroke", prev_pt, cur_pt, 2.2 + wu * 1.4, 2.9 * (1.0 - wu * 0.5), 0.92 * (1.0 - wu * 0.65), 3.4 + wu * 2.0)
+			prev_pt = cur_pt
+		_open_sea.call("step_wake_preview", Vector2(contact.x, contact.z), 6, 0.04)
 
 	# Reset spray pool and build a dramatic deterministic arching rooster-tail plume.
 	for i in range(_spray_pool_size):
@@ -3521,14 +3687,15 @@ func _eval_return_envelope(elapsed: float, prof: Dictionary) -> float:
 
 func _make_bolt_material(is_core: bool, gain_val: float, core_c: Color, glow_c: Color, violet_c: Color) -> ShaderMaterial:
 	var sh: Shader = Shader.new()
-	sh.code = LIGHTNING_BOLT_SHADER
+	sh.code = CinemaFX.with_thin_lines(LIGHTNING_BOLT_SHADER)
 	var mat: ShaderMaterial = ShaderMaterial.new()
 	mat.shader = sh
+	mat.set_shader_parameter("min_half_px", 2.2 if is_core else 5.0)
 	mat.set_shader_parameter("core_col", core_c)
 	mat.set_shader_parameter("glow_col", glow_c)
 	mat.set_shader_parameter("violet_col", violet_c)
 	mat.set_shader_parameter("is_core", 1.0 if is_core else 0.0)
-	mat.set_shader_parameter("gain", gain_val)
+	mat.set_shader_parameter("gain", gain_val * 1.8) # one strip does the work of three crossed ones
 	mat.set_shader_parameter("intensity", 0.0)
 	return mat
 
@@ -3748,109 +3915,12 @@ func _generate_organic_bolt(start_pt: Vector3, end_pt: Vector3, macro_drift: flo
 		pts = smooth_pts
 	return pts
 
-func _emit_bolt_ribbons(im: ImmediateMesh, pts: Array[Vector3], r_start: float, r_end: float, bright: float, seed_phase: float = 0.0, plane_count: int = 3) -> void:
-	var n: int = pts.size()
-	if n < 2:
-		return
-	var seg_dir_init: Vector3 = pts[n - 1] - pts[0]
-	if seg_dir_init.length_squared() < 0.0001:
-		seg_dir_init = Vector3.DOWN
-	else:
-		seg_dir_init = seg_dir_init.normalized()
-	var ref_v: Vector3 = Vector3.FORWARD if absf(seg_dir_init.y) > 0.9 else Vector3.UP
-	var basis_u: Vector3 = seg_dir_init.cross(ref_v).normalized()
-	var basis_v: Vector3 = seg_dir_init.cross(basis_u).normalized()
-
-	var seg_dirs: Array[Vector3] = []
-	seg_dirs.resize(n - 1)
-	var last_dir: Vector3 = seg_dir_init
-	for i in range(n - 1):
-		var dvec: Vector3 = pts[i + 1] - pts[i]
-		if dvec.length_squared() > 0.000001:
-			last_dir = dvec.normalized()
-		seg_dirs[i] = last_dir
-
-	var t_vals: PackedFloat32Array = PackedFloat32Array()
-	var widths: PackedFloat32Array = PackedFloat32Array()
-	t_vals.resize(n)
-	widths.resize(n)
-	var inv_nm1: float = 1.0 / float(n - 1)
-	for i in range(n):
-		var t: float = float(i) * inv_nm1
-		t_vals[i] = t
-		var bead: float = 0.84 + 0.24 * sin(t * 19.0 + seed_phase)
-		widths[i] = lerpf(r_start, r_end, t) * bead
-
-	var planes: int = clampi(plane_count, 2, 3)
-	var col_v: Color = Color(bright, bright, bright, 1.0)
-	im.surface_set_color(col_v)
-
-	var seg_sides: Array[Vector3] = []
-	seg_sides.resize(n - 1)
-	var left_verts: PackedVector3Array = PackedVector3Array()
-	var right_verts: PackedVector3Array = PackedVector3Array()
-	left_verts.resize(n)
-	right_verts.resize(n)
-
-	for plane_i in range(planes):
-		var ang: float = float(plane_i) * (PI / float(planes))
-		var side_ref: Vector3 = basis_u * cos(ang) + basis_v * sin(ang)
-		var prev_s: Vector3 = side_ref
-		for i in range(n - 1):
-			var sd: Vector3 = seg_dirs[i]
-			var side: Vector3 = side_ref - sd * side_ref.dot(sd)
-			if side.length_squared() < 0.001:
-				side = prev_s - sd * prev_s.dot(sd)
-			if side.length_squared() < 0.001:
-				var alt_ref: Vector3 = Vector3.RIGHT if absf(sd.x) < 0.8 else Vector3.UP
-				side = sd.cross(alt_ref)
-			side = side.normalized()
-			if i > 0 and side.dot(prev_s) < 0.0:
-				side = -side
-			seg_sides[i] = side
-			prev_s = side
-
-		# Continuous mitered edge vertices prevent hairline gaps at bends.
-		for i in range(n):
-			var miter: Vector3 = seg_sides[0]
-			var miter_scale: float = 1.0
-			if i == n - 1:
-				miter = seg_sides[n - 2]
-			elif i > 0:
-				var s_prev: Vector3 = seg_sides[i - 1]
-				var s_cur: Vector3 = seg_sides[i]
-				var s_sum: Vector3 = s_prev + s_cur
-				if s_sum.length_squared() < 0.0004:
-					miter = s_cur
-				else:
-					miter = s_sum.normalized()
-					var denom: float = maxf(miter.dot(s_cur), 0.55)
-					miter_scale = clampf(1.0 / denom, 1.0, 1.45)
-			var half_w: float = widths[i] * miter_scale
-			left_verts[i] = pts[i] - miter * half_w
-			right_verts[i] = pts[i] + miter * half_w
-
-		for i in range(n - 1):
-			var t0: float = t_vals[i]
-			var t1: float = t_vals[i + 1]
-			var l0: Vector3 = left_verts[i]
-			var r0: Vector3 = right_verts[i]
-			var l1: Vector3 = left_verts[i + 1]
-			var r1: Vector3 = right_verts[i + 1]
-
-			im.surface_set_uv(Vector2(0.0, t0))
-			im.surface_add_vertex(l0)
-			im.surface_set_uv(Vector2(1.0, t0))
-			im.surface_add_vertex(r0)
-			im.surface_set_uv(Vector2(1.0, t1))
-			im.surface_add_vertex(r1)
-
-			im.surface_set_uv(Vector2(0.0, t0))
-			im.surface_add_vertex(l0)
-			im.surface_set_uv(Vector2(1.0, t1))
-			im.surface_add_vertex(r1)
-			im.surface_set_uv(Vector2(0.0, t1))
-			im.surface_add_vertex(l1)
+func _emit_bolt_ribbons(im: ImmediateMesh, pts: Array[Vector3], r_start: float, r_end: float, bright: float, seed_phase: float = 0.0) -> void:
+	var half_widths := PackedFloat32Array()
+	for i in range(pts.size()):
+		var t: float = float(i) / float(maxi(pts.size() - 1, 1))
+		half_widths.append(lerpf(r_start, r_end, t) * (0.84 + 0.24 * sin(t * 19.0 + seed_phase)))
+	CinemaFX.add_thin_line(im, pts, half_widths, bright)
 
 func _build_forked_bolt(core_im: ImmediateMesh, sheath_im: ImmediateMesh, cloud_pt: Vector3, target_pt: Vector3,
 		core_r: float, sheath_r: float, branch_count: int, rng: RandomNumberGenerator, add_ground_tail: bool, is_hero: bool = true) -> Dictionary:
@@ -3894,7 +3964,6 @@ func _build_forked_bolt(core_im: ImmediateMesh, sheath_im: ImmediateMesh, cloud_
 			"scale": p_scale,
 			"bright": p_bright,
 			"phase": rng.randf_range(0.0, TAU),
-			"planes": 3 if is_hero else 2,
 		})
 
 		# Tier 2: Secondary sub-forks (1..3 off upper/mid/lower primary branches).
@@ -3918,7 +3987,6 @@ func _build_forked_bolt(core_im: ImmediateMesh, sheath_im: ImmediateMesh, cloud_
 					"scale": rng.randf_range(0.30, 0.46),
 					"bright": rng.randf_range(0.62, 0.82),
 					"phase": rng.randf_range(0.0, TAU),
-					"planes": 2,
 				})
 
 				# Tier 3: Hairline tertiary plasma twigs off secondary forks.
@@ -3939,7 +4007,6 @@ func _build_forked_bolt(core_im: ImmediateMesh, sheath_im: ImmediateMesh, cloud_
 							"scale": rng.randf_range(0.16, 0.28),
 							"bright": rng.randf_range(0.42, 0.64),
 							"phase": rng.randf_range(0.0, TAU),
-							"planes": 2,
 						})
 						tertiary_emitted += 1
 
@@ -3959,7 +4026,6 @@ func _build_forked_bolt(core_im: ImmediateMesh, sheath_im: ImmediateMesh, cloud_
 			"scale": rng.randf_range(0.42, 0.66),
 			"bright": rng.randf_range(0.68, 0.92),
 			"phase": rng.randf_range(0.0, TAU),
-			"planes": 2,
 		})
 		if is_hero and c_pts.size() > 5:
 			var ct_idx: int = clampi(roundi(rng.randf_range(0.32, 0.68) * float(c_pts.size() - 1)), 1, c_pts.size() - 2)
@@ -3973,7 +4039,6 @@ func _build_forked_bolt(core_im: ImmediateMesh, sheath_im: ImmediateMesh, cloud_
 				"scale": rng.randf_range(0.20, 0.34),
 				"bright": rng.randf_range(0.46, 0.68),
 				"phase": rng.randf_range(0.0, TAU),
-				"planes": 2,
 			})
 
 	if add_ground_tail:
@@ -3991,24 +4056,23 @@ func _build_forked_bolt(core_im: ImmediateMesh, sheath_im: ImmediateMesh, cloud_
 				"scale": 0.56,
 				"bright": 0.84,
 				"phase": rng.randf_range(0.0, TAU),
-				"planes": 3 if is_hero else 2,
 			})
 
 	var main_phase: float = rng.randf_range(0.0, TAU)
 	core_im.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
-	_emit_bolt_ribbons(core_im, main_pts, core_r, core_r * 0.38, 1.0, main_phase, 3)
+	_emit_bolt_ribbons(core_im, main_pts, core_r, core_r * 0.38, 1.0, main_phase)
 	for bi in range(branches.size()):
 		var br: Dictionary = branches[bi]
 		var sc: float = float(br["scale"])
-		_emit_bolt_ribbons(core_im, br["pts"], core_r * sc, core_r * sc * 0.22, float(br["bright"]), float(br["phase"]), int(br["planes"]))
+		_emit_bolt_ribbons(core_im, br["pts"], core_r * sc, core_r * sc * 0.22, float(br["bright"]), float(br["phase"]))
 	core_im.surface_end()
 
 	sheath_im.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
-	_emit_bolt_ribbons(sheath_im, main_pts, sheath_r, sheath_r * 0.45, 1.0, main_phase, 3)
+	_emit_bolt_ribbons(sheath_im, main_pts, sheath_r, sheath_r * 0.45, 1.0, main_phase)
 	for bi in range(branches.size()):
 		var br2: Dictionary = branches[bi]
 		var sc2: float = float(br2["scale"])
-		_emit_bolt_ribbons(sheath_im, br2["pts"], sheath_r * sc2 * 0.86, sheath_r * sc2 * 0.26, float(br2["bright"]) * 0.88, float(br2["phase"]), int(br2["planes"]))
+		_emit_bolt_ribbons(sheath_im, br2["pts"], sheath_r * sc2 * 0.86, sheath_r * sc2 * 0.26, float(br2["bright"]) * 0.88, float(br2["phase"]))
 	sheath_im.surface_end()
 
 	return {
@@ -4050,12 +4114,12 @@ func _rebuild_hull_arcs(player: Node3D, count: int, thickness: float, rng: Rando
 
 	_hull_arc_core_im.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 	for ai in range(arc_list.size()):
-		_emit_bolt_ribbons(_hull_arc_core_im, arc_list[ai], thickness, thickness * 0.65, 1.0, arc_phases[ai], 2)
+		_emit_bolt_ribbons(_hull_arc_core_im, arc_list[ai], thickness, thickness * 0.65, 1.0, arc_phases[ai])
 	_hull_arc_core_im.surface_end()
 
 	_hull_arc_sheath_im.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 	for ai in range(arc_list.size()):
-		_emit_bolt_ribbons(_hull_arc_sheath_im, arc_list[ai], thickness * 3.8, thickness * 2.4, 0.85, arc_phases[ai], 2)
+		_emit_bolt_ribbons(_hull_arc_sheath_im, arc_list[ai], thickness * 3.8, thickness * 2.4, 0.85, arc_phases[ai])
 	_hull_arc_sheath_im.surface_end()
 
 func _strike_envelope(elapsed: float) -> float:

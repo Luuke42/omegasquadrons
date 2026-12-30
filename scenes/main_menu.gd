@@ -740,6 +740,28 @@ void fragment() {
 	shield.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_hangar_stage_root.add_child(shield)
 
+	# Soft indirect bounce lighting inside hangar bay (deck bounce + aperture space-field bounce; zero shadows)
+	if not (is_mob_gfx and SquadronState.mobile_gfx_quality == "performance"):
+		var deck_bounce := OmniLight3D.new()
+		deck_bounce.name = "HangarDeckBounceFill"
+		deck_bounce.position = Vector3(0.0, 1.5, 2.5)
+		deck_bounce.omni_range = 40.0
+		deck_bounce.omni_attenuation = 1.65
+		deck_bounce.light_energy = 0.62
+		deck_bounce.light_color = Color(0.76, 0.82, 0.92) if kind == "imperial" else (Color(0.92, 0.84, 0.74) if kind == "rebel" else Color(0.84, 0.88, 0.96))
+		deck_bounce.shadow_enabled = false
+		_hangar_stage_root.add_child(deck_bounce)
+
+		var bay_bounce := OmniLight3D.new()
+		bay_bounce.name = "HangarApertureBounceFill"
+		bay_bounce.position = Vector3(0.0, 9.5, -24.0)
+		bay_bounce.omni_range = 54.0
+		bay_bounce.omni_attenuation = 1.50
+		bay_bounce.light_energy = 0.54
+		bay_bounce.light_color = Color(0.42, 0.78, 1.0) if kind != "rebel" else Color(0.56, 0.78, 0.98)
+		bay_bounce.shadow_enabled = false
+		_hangar_stage_root.add_child(bay_bounce)
+
 	# Grounding contact shadows beneath P1 and P2 showcase pads (sharing shader material)
 	var csh_sh := Shader.new()
 	csh_sh.code = """
@@ -5030,6 +5052,12 @@ func _rebuild_options_columns() -> void:
 			_rebuild_options_columns()
 		)
 		gx_l.add_child(_pc_gfx_btn)
+		var gfx_hint := Label.new()
+		gfx_hint.text = SquadronState.get_pc_gfx_hint()
+		gfx_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		gfx_hint.add_theme_font_size_override("font_size", 11)
+		gfx_hint.add_theme_color_override("font_color", SwUiTheme.TEXT_MUTED)
+		gx_l.add_child(gfx_hint)
 
 	_mobile_gfx_btn = _make_opt_btn("OptionsGfxQualityBtn", "MOBILE GFX: " + SquadronState.get_mobile_gfx_label(), false, false, 36, 11)
 	_mobile_gfx_btn.pressed.connect(func():

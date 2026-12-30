@@ -1081,6 +1081,8 @@ func _find_world_env() -> WorldEnvironment:
 
 func _build_dramatic_andor_sky() -> void:
 	var sun_d := Vector3(-0.36, 0.32, -0.88).normalized()
+	var cfx: Node = _get_root_autoload("CinemaFX")
+	var volumes: bool = cfx != null and bool(cfx.call("has_sky_volumes", "narkina_5"))
 
 	# 1. Unify WorldEnvironment sky & fog horizon with our crisp North-Atlantic blue sky palette
 	var wenv: WorldEnvironment = _find_world_env()
@@ -1097,7 +1099,7 @@ func _build_dramatic_andor_sky() -> void:
 			sm.set_shader_parameter("horizon_col", SKY_HORIZON_MIST_COL)
 			sm.set_shader_parameter("cloud_lit_col", SKY_CLOUD_BREAK_COL)
 			sm.set_shader_parameter("cloud_shd_col", SKY_STORM_DARK_COL)
-			sm.set_shader_parameter("cloud_cover", 0.50)
+			sm.set_shader_parameter("cloud_cover", 0.0 if volumes else 0.50)
 			sm.set_shader_parameter("cloud_scale", 2.1)
 			sm.set_shader_parameter("cloud_sharpness", 0.44)
 			sm.set_shader_parameter("sun_gain", 1.65)
@@ -1140,6 +1142,8 @@ func _build_dramatic_andor_sky() -> void:
 	_sky_dome.extra_cull_margin = 26000.0
 	_sky_dome.position = Vector3(0.0, LAKE_Y - 120.0, -600.0)
 	_surface_root.add_child(_sky_dome)
+	if cfx != null:
+		cfx.call("add_painted_clouds", _sky_dome)
 
 
 func _sync_mirror_water_palette() -> void:

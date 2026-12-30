@@ -4,7 +4,8 @@ extends SceneTree
 # inside res://assets/skyboxes/ with horizontal cosine wrap crossfade & zenith pole smoothing.
 # Strictly 7-bit ASCII.
 
-const ART_DIR := "C:/Users/roese/.t3/userdata/providers/antigravity/ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32/antigravity-acp/brain/1624bad6-6093-48a3-95bd-f34d4973df33"
+# Folder with the source pictures
+var art_dir: String = OS.get_environment("OMEGA_SCRATCH")
 const OUT_DIR := "res://assets/skyboxes"
 
 func _process_one(src_path: String, out_name: String) -> bool:
@@ -63,7 +64,7 @@ func _initialize() -> void:
 	]
 	var ok := 0
 	for p in pairs:
-		if _process_one(ART_DIR.path_join(str(p[0])), str(p[1])):
+		if _process_one(art_dir.path_join(str(p[0])), str(p[1])):
 			ok += 1
 	print("SKYBOX_PROCESS_DONE: %d/%d" % [ok, pairs.size()])
 	quit(0 if ok == pairs.size() else 1)

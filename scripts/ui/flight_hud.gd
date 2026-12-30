@@ -20,6 +20,7 @@ signal camera_toggle_requested()
 signal mobile_gfx_changed()
 signal mobile_controls_changed()
 signal respawn_ship_confirmed(ship_id: String)
+signal photo_mode_requested()
 
 var split_pane_index: int = -1 # -1 = fullscreen, 0 = P1, 1 = P2
 var _pane_tag: String = ""
@@ -108,6 +109,7 @@ var _pause_music_btn: Button = null
 var _pause_fullscreen_btn: Button
 var _pause_next_btn: Button
 var _pause_next_chrono_btn: Button = null
+var _pause_photo_btn: Button = null
 var _pause_restart_btn: Button = null
 var _pause_split_box: VBoxContainer
 var _pause_split_layout_btn: Button
@@ -555,6 +557,17 @@ func _build_pause_overlay() -> void:
 	)
 	q_row.add_child(_pause_music_btn)
 
+	_pause_photo_btn = Button.new()
+	_pause_photo_btn.name = "PausePhotoBtn"
+	_pause_photo_btn.text = "PHOTO MODE [F9]"
+	_pause_photo_btn.custom_minimum_size = Vector2(0, 38)
+	_pause_photo_btn.focus_mode = Control.FOCUS_ALL
+	_pause_photo_btn.pressed.connect(func():
+		set_pause_open(false)
+		photo_mode_requested.emit()
+	)
+	vb.add_child(_pause_photo_btn)
+
 	_pause_restart_btn = Button.new()
 	_pause_restart_btn.name = "PauseRestartBtn"
 	_pause_restart_btn.text = "RESTART BATTLE"
@@ -685,6 +698,8 @@ func _refresh_pause_labels() -> void:
 	if _pause_next_chrono_btn != null:
 		_pause_next_chrono_btn.visible = (not NetClient.is_online()) and (not SquadronState.mp_rotating_mode)
 		_pause_next_chrono_btn.text = _im_chrono_label if (_im_chrono_label != "NEXT IN TIMELINE") else "NEXT BATTLE (CHOOSE SHIP)"
+	if _pause_photo_btn != null:
+		_pause_photo_btn.visible = photo_mode_possible()
 	if _pause_restart_btn != null:
 		_pause_restart_btn.visible = not NetClient.is_online()
 	if _pause_split_box != null:
@@ -717,6 +732,11 @@ func _refresh_pause_labels() -> void:
 			_pause_hint_lbl.text = "Left Stick=Throttle+Roll | Right Stick=Aim | Top Buttons=Fire & Skills\nConnect Bluetooth/USB Gamepad to Auto-Switch"
 		else:
 			_pause_hint_lbl.text = "KBM: Mouse=Aim | W/S=Throttle | A/D=Roll | Shift=Boost/Drift | X/F1-F4=Power | Q/R/E=Skills | C=Cam | U=Link | F=Wings | L=Lights\nPAD: L3=Boost/Drift | L1/R1=Skills | X/A=Power (Hold=HUD) | Tri/Y=Lights | Cir/B=FireMode | Sqr/X=Wings/Land | Sel=Cam | D-Pad=Look/Power | R3=Look"
+
+# Only where a battle can stand still and has the whole window. Not every scene with this HUD offers it.
+func photo_mode_possible() -> bool:
+	return not photo_mode_requested.get_connections().is_empty() and not NetClient.is_online() and not SquadronState.splitscreen_enabled \
+		and not SquadronState.is_mobile_platform() and not VRManager.is_vr_or_preview() and DisplayServer.get_name() != "headless"
 
 func set_input_hint_mode(mode: String) -> void:
 	_input_hint_mode = mode

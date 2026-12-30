@@ -9,7 +9,7 @@ aus deiner Blender-Installation.
 
 ---
 
-## Schnellstart (PowerShell)
+## Schnellstart (PowerShell, im Projektordner)
 
 ### 1. Demo-Testlauf (alle 3 Presets ohne eigene Aufnahme)
 
@@ -18,7 +18,7 @@ alle 3 Presets durch die DSP-Kette laufen (inklusive RMS/Peak/Clip-Statistiken):
 
 ```powershell
 & "C:\Program Files\Blender Foundation\Blender 5.3\5.3\python\bin\python.exe" `
-  "C:\Users\roese\Documents\godot-squadrons\tools\rebel_voice_filter.py" `
+  "tools/rebel_voice_filter.py" `
   --demo `
   --out-dir "$env:TEMP\rebel_voice_demo"
 ```
@@ -32,7 +32,7 @@ das Repository sauber bleibt.
 
 ```powershell
 & "C:\Program Files\Blender Foundation\Blender 5.3\5.3\python\bin\python.exe" `
-  "C:\Users\roese\Documents\godot-squadrons\tools\rebel_voice_filter.py" `
+  "tools/rebel_voice_filter.py" `
   --input "C:\Pfad\zur\aufnahme_trocken.wav" `
   --output "C:\Pfad\zur\ausgabe_ackbar.wav" `
   --preset ackbar
@@ -42,7 +42,7 @@ das Repository sauber bleibt.
 
 ```powershell
 & "C:\Program Files\Blender Foundation\Blender 5.3\5.3\python\bin\python.exe" `
-  "C:\Users\roese\Documents\godot-squadrons\tools\rebel_voice_filter.py" `
+  "tools/rebel_voice_filter.py" `
   --input "C:\Pfad\zur\aufnahme_trocken.wav" `
   --output "C:\Pfad\zur\ausgabe_mon_mothma.wav" `
   --preset mon_mothma
@@ -52,7 +52,7 @@ das Repository sauber bleibt.
 
 ```powershell
 & "C:\Program Files\Blender Foundation\Blender 5.3\5.3\python\bin\python.exe" `
-  "C:\Users\roese\Documents\godot-squadrons\tools\rebel_voice_filter.py" `
+  "tools/rebel_voice_filter.py" `
   --input "C:\Pfad\zur\aufnahme_trocken.wav" `
   --output "C:\Pfad\zur\ausgabe_pilot.wav" `
   --preset rebel_pilot

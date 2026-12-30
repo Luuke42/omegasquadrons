@@ -3,8 +3,8 @@
 # Target: Blender 5.3.1 -> Godot 4 glTF 2.0 (GLB) for Omega Squadrons
 #
 # Exports:
-#   C:\Users\roese\Documents\godot-squadrons\assets\hangars\cis_separatist_hangar.glb
-#   C:\Users\roese\Documents\godot-squadrons\assets\hangars\textures\cis_*.jpg
+#   assets/hangars/cis_separatist_hangar.glb
+#   assets/hangars/textures/cis_*.jpg
 #
 # Coordinate convention (identical to build_hangars_v090.py):
 #   Godot (gx, gy, gz)  <->  Blender (bx = gx, by = -gz, bz = gy)
@@ -30,16 +30,11 @@ import numpy as np
 from mathutils import Matrix, Vector
 from PIL import Image
 
-ROOT_DIR = r"C:\Users\roese\Documents\godot-squadrons"
+ROOT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 HANGAR_DIR = os.path.join(ROOT_DIR, "assets", "hangars")
 TEX_DIR = os.path.join(HANGAR_DIR, "textures")
 OUT_GLB = os.path.join(HANGAR_DIR, "cis_separatist_hangar.glb")
-VERIFY_DIR = (
-    r"C:\Users\roese\.t3\userdata\providers\antigravity"
-    r"\ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32"
-    r"\antigravity-acp\brain\1624bad6-6093-48a3-95bd-f34d4973df33"
-    r"\scratch\cis_hangar_v273"
-)
+VERIFY_DIR = os.path.join(os.environ.get("OMEGA_SCRATCH", os.environ.get("TEMP", "/tmp")), "cis_hangar_v273")
 
 os.makedirs(HANGAR_DIR, exist_ok=True)
 os.makedirs(TEX_DIR, exist_ok=True)

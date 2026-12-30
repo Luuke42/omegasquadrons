@@ -30,6 +30,7 @@ Run with Blender's bundled Python:
 from __future__ import annotations
 
 import math
+import os
 import time
 from pathlib import Path
 from typing import Dict, List, Tuple
@@ -41,16 +42,11 @@ from PIL import Image, ImageDraw
 # ---------------------------------------------------------------------------
 # Paths & Exact RealWorldTerrain Constants
 # ---------------------------------------------------------------------------
-REPO_ROOT = Path(r"C:\Users\roese\Documents\godot-squadrons")
+REPO_ROOT = Path(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 DEM_DIR = REPO_ROOT / "assets" / "terrain" / "dem"
 DEM_OUT_PATH = DEM_DIR / "starkiller_dem_h16.png"
 MACRO_OUT_PATH = DEM_DIR / "starkiller_macro_albedo.jpg"
-PREVIEW_OUT_PATH = Path(
-    r"C:\Users\roese\.t3\userdata\providers\antigravity"
-    r"\ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32"
-    r"\antigravity-acp\brain\1624bad6-6093-48a3-95bd-f34d4973df33"
-    r"\scratch\starkiller_v273\agent01_dem_preview.png"
-)
+PREVIEW_OUT_PATH = Path(os.path.join(os.environ.get("OMEGA_SCRATCH", os.environ.get("TEMP", "/tmp")), "starkiller_v273", "agent01_dem_preview.png"))
 
 DEM_SIZE = 1024
 MACRO_SIZE = 2048

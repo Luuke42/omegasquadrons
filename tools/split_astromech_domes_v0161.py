@@ -14,8 +14,8 @@ import bmesh
 import numpy as np
 from mathutils import Vector, Matrix
 
-REPO_ROOT = r"C:\Users\roese\Documents\godot-squadrons"
-SCRATCH_DIR = r"C:\Users\roese\.t3\userdata\providers\antigravity\ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32\antigravity-acp\brain\370528bb-de3f-4046-a246-c64a3e357fab\scratch"
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+SCRATCH_DIR = os.environ.get("OMEGA_SCRATCH", os.environ.get("TEMP", "/tmp"))
 BACKUP_DIR = os.path.join(SCRATCH_DIR, "glb_backups_v0161")
 TEX_TMP_DIR = os.path.join(SCRATCH_DIR, "astro_tex_tmp")
 

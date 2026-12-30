@@ -18,14 +18,14 @@ from mathutils import Vector, Matrix, Euler
 #   Head Neck Pivot = (0.0, -10.20, 33.05) | Cheek Guns at X=+/-3.18, Y=-15.75, Z=31.75
 #   Barrel Tip Len = 7.00  -> exact Godot cheek gun tip (0.0, 5.8135, 3.8992)
 
-OUT_GLB = r"C:\Users\roese\Documents\godot-squadrons\assets\fotg\atact.glb"
-SCRATCH_V6_DIR = r"C:\Users\roese\.t3\userdata\providers\antigravity\ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32\antigravity-acp\brain\1624bad6-6093-48a3-95bd-f34d4973df33\scratch\atact_v6"
+OUT_GLB = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "assets", "fotg", "atact.glb"))
+SCRATCH_V6_DIR = os.path.join(os.environ.get("OMEGA_SCRATCH", os.environ.get("TEMP", "/tmp")), "atact_v6")
 TEX_V6_DIR = os.path.join(SCRATCH_V6_DIR, "tex")
 
-REF_ILM_SIDE = r"C:\Users\roese\.t3\userdata\attachments\79538652-70f3-40d7-a49c-4a3aa2b40cbe-a2130c00-3dd5-4c7c-806d-414b84c62aa1.webp"
-REF_ILM_LOW = r"C:\Users\roese\.t3\userdata\attachments\79538652-70f3-40d7-a49c-4a3aa2b40cbe-8799b3be-82d5-427d-bf18-6c4c7a34e04e.webp"
-REF_GUIDE = r"C:\Users\roese\.t3\userdata\attachments\79538652-70f3-40d7-a49c-4a3aa2b40cbe-a21cce9a-4f86-43c0-9bfa-f22b02e6fc67.jpg"
-REF_BEACH = r"C:\Users\roese\.t3\userdata\attachments\79538652-70f3-40d7-a49c-4a3aa2b40cbe-5c90927f-dea7-4926-8c8-366caf68f48b.jpg"
+REF_ILM_SIDE = os.path.join(os.environ.get("OMEGA_SCRATCH", os.environ.get("TEMP", "/tmp")), "refs", "atact_ilm_side.webp")
+REF_ILM_LOW = os.path.join(os.environ.get("OMEGA_SCRATCH", os.environ.get("TEMP", "/tmp")), "refs", "atact_ilm_low.webp")
+REF_GUIDE = os.path.join(os.environ.get("OMEGA_SCRATCH", os.environ.get("TEMP", "/tmp")), "refs", "atact_guide.jpg")
+REF_BEACH = os.path.join(os.environ.get("OMEGA_SCRATCH", os.environ.get("TEMP", "/tmp")), "refs", "atact_beach.jpg")
 
 # Exact Armature & Bone Constants (100% compatible with scarif_walker.gd 16-bone IK rig!)
 ARM_LOC = Vector((0.0, 4.40, 38.60))
