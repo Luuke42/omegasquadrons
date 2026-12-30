@@ -660,8 +660,9 @@ func update_frame_params(
 	if cam != null and is_instance_valid(cam):
 		sun_v = (cam.global_transform.basis.transposed() * sun_w).normalized()
 	var t_now: float = fmod(float(Time.get_ticks_usec()) * 0.000001, 1000.0)
-	var b_clamped: float = clampf(boost_t, 0.0, 1.0)
-	var av_clamped: Vector2 = Vector2(clampf(ang_vel_xy.x, -3.0, 3.0), clampf(ang_vel_xy.y, -3.0, 3.0))
+	var allow_mblur: bool = (quality_preset == "ultra")
+	var b_clamped: float = clampf(boost_t, 0.0, 1.0) if allow_mblur else 0.0
+	var av_clamped: Vector2 = Vector2(clampf(ang_vel_xy.x, -3.0, 3.0), clampf(ang_vel_xy.y, -3.0, 3.0)) if allow_mblur else Vector2.ZERO
 	var ck_f: float = 1.0 if is_cockpit else 0.0
 
 	_param_mutex.lock()
