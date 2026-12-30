@@ -240,7 +240,7 @@ func _notification(what: int) -> void:
 		_gpu = null
 		if wake_tex != null:
 			wake_tex.texture_rd_rid = RID()
-		RenderingServer.call_on_render_thread(Callable(get_script(), &"_let_go").bind(last))
+		RenderingServer.call_on_render_thread(func() -> void: last.clear())
 
 
 static func _let_go(last: Array) -> void:

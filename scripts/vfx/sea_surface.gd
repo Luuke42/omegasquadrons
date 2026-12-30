@@ -667,6 +667,14 @@ func _process(_delta: float) -> void:
 	if not is_wanted(_kind):
 		_hand_back()
 		return
+	var cam_chk: Camera3D = get_viewport().get_camera_3d()
+	if _kind == "scarif" and cam_chk != null and cam_chk.global_position.y > 1100.0:
+		if visible:
+			visible = false
+		if _sky != null and is_instance_valid(_sky):
+			_sky.call("set_sea", -1.0e6, -1.0e6)
+			_sky = null
+		return
 	_follow_camera()
 	_follow_sky()
 	_step_waves()

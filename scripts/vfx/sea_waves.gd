@@ -439,7 +439,7 @@ func _notification(what: int) -> void:
 		for view: Object in [move_tex, slope_tex, lace_tex]:
 			if view != null:
 				view.set("texture_rd_rid", RID())
-		RenderingServer.call_on_render_thread(Callable(get_script(), &"_let_go").bind(last))
+		RenderingServer.call_on_render_thread(func() -> void: last.clear())
 
 
 # The pictures are freed where the device lives
