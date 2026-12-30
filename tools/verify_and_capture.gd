@@ -9430,11 +9430,11 @@ func _run_graphics_selftest(st: Node, cfx: Node) -> bool:
 	const Compositor := preload("res://scripts/vfx/bf2_compositor_fx.gd")
 	var saved_mode: String = str(st.get("pc_gfx_quality"))
 	var pane := SubViewport.new()
-	for row: Array in [["ultra", 1.0, "CINEMATIC"], ["high", 0.77, "BALANCED"], ["balanced", 0.59, "PERFORMANCE"]]:
+	for row: Array in [["ultra", 1.0, "CINEMATIC"], ["high", 0.72, "BALANCED"], ["balanced", 0.55, "PERFORMANCE"]]:
 		for space: bool in [false, true]:
 			pane.msaa_3d = Viewport.MSAA_2X
 			Compositor.apply_viewport_quality(pane, str(row[0]), space)
-			var by_taa: bool = space and str(row[0]) != "balanced"
+			var by_taa: bool = space and str(row[0]) == "ultra"
 			var fsr2: bool = pane.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR2
 			if pane.msaa_3d != Viewport.MSAA_DISABLED or pane.use_taa != by_taa or fsr2 == by_taa or absf(pane.scaling_3d_scale - (1.0 if by_taa else float(row[1]))) > 0.001:
 				push_error("SELFTEST: wrong picture settings in mode %s (space=%s fsr2=%s taa=%s scale=%.2f)" % [row[0], str(space), str(fsr2), str(pane.use_taa), pane.scaling_3d_scale])

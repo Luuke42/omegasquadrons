@@ -298,7 +298,7 @@ func _pack(cam: Vector3, ship: Vector3, air: float) -> PackedFloat32Array:
 		_time, float(_r["haze"]), float(_r["range"]), 0.0,
 		to_sun.x, to_sun.y, to_sun.z, _flash,
 		sun.x, sun.y, sun.z, 1.0 - clampf(cover * 1.1 - 0.05, 0.0, 0.92),
-		sky.x, sky.y, sky.z, float(_r["beams"]) * air,
+		sky.x, sky.y, sky.z, float(_r["beams"]) * air * (1.0 - _gloom * 0.78),
 		below.x, below.y, below.z, 1.0 / float(_r["beam_len"]),
 		base, height, cover, lerpf(float(_r["tall"]), 0.0, close),
 		float(_r["thick"]) * air, 1.0 / float(_r["billow"]), 1.0 / float(_r["detail"]), float(_r["erode"]),

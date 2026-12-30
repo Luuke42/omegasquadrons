@@ -5668,9 +5668,9 @@ func get_pc_gfx_spec() -> Dictionary:
 			return {
 				"shadow_size": 2048,
 				"shadow_filter": RenderingServer.SHADOW_QUALITY_SOFT_LOW,
-				"shadow_splits": DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS,
+				"shadow_splits": DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS,
 				"ssao": true,
-				"ssao_quality": RenderingServer.ENV_SSAO_QUALITY_LOW,
+				"ssao_quality": RenderingServer.ENV_SSAO_QUALITY_VERY_LOW,
 				"ssil": false,
 				"ssil_quality": RenderingServer.ENV_SSIL_QUALITY_LOW,
 				"ssr": false,
@@ -5850,6 +5850,10 @@ func _compute_space_haze_color(p: Dictionary) -> Color:
 		space_haze = space_haze.lerp(Color(0.05, 0.08, 0.14), 0.55)
 	return space_haze
 
+func _wants_balanced_ssr(theater: String) -> bool:
+	var t: String = theater.strip_edges().to_lower()
+	return t.begins_with("hangar") or t in ["scarif", "mon_cala", "mon_calamari", "kamino", "narkina_5", "hoth", "starkiller_base", "sinta_glacier"]
+
 func apply_pc_graphics(world_env: WorldEnvironment, key_sun: DirectionalLight3D, vp: Viewport = null) -> void:
 	if is_mobile_gfx() or VRManager.is_vr_or_preview():
 		return
@@ -5872,9 +5876,9 @@ func apply_pc_graphics(world_env: WorldEnvironment, key_sun: DirectionalLight3D,
 		var orb_start: bool = bool(p.get("orbital_start", true))
 		var is_space_theater: bool = orb_start and (not _active_theater.begins_with("hangar"))
 		_apply_theater_gi_to_env(env, _active_theater, is_space_theater, spec, high_tier)
-		env.ssr_enabled = bool(spec.get("ssr", true))
+		env.ssr_enabled = bool(spec.get("ssr", true)) and (SquadronState.pc_gfx_quality != "high" or _active_theater.is_empty() or _wants_balanced_ssr(_active_theater))
 		env.ssr_max_steps = int(spec.get("ssr_steps", 48))
-		var want_vf: bool = bool(spec.get("vol_fog", true))
+		var want_vf: bool = bool(spec.get("vol_fog", true)) and (SquadronState.pc_gfx_quality != "high" or not has_sky_volumes(_active_theater))
 		if not want_vf:
 			env.volumetric_fog_enabled = false
 		elif not _active_theater.is_empty():

@@ -19,7 +19,7 @@ const TEX_WORK_COL: StringName = &"bf2_work_col"
 
 # The names in the settings file are older than the labels in the menu: "ultra" is CINEMATIC, "high" is BALANCED and
 # "balanced" is PERFORMANCE. The two smaller modes draw fewer pixels, and FSR 2 puts the detail back over several frames.
-const RENDER_SCALE: Dictionary = {"ultra": 1.0, "high": 0.77, "balanced": 0.59}
+const RENDER_SCALE: Dictionary = {"ultra": 1.0, "high": 0.72, "balanced": 0.55}
 const MESH_LOD_PIXELS: Dictionary = {"ultra": 1.0, "high": 1.3, "balanced": 2.0}
 const ANISOTROPY: Dictionary = {"ultra": Viewport.ANISOTROPY_16X, "high": Viewport.ANISOTROPY_8X, "balanced": Viewport.ANISOTROPY_4X}
 
@@ -562,7 +562,7 @@ static func apply_viewport_quality(vp: Viewport, quality: String, is_space: bool
 		q = "ultra"
 	vp.msaa_3d = Viewport.MSAA_DISABLED
 	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
-	if is_space and q != "balanced":
+	if is_space and q == "ultra":
 		# FSR 2 takes about a quarter of the frame on space maps, TAA a fraction of that.
 		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 		vp.scaling_3d_scale = 1.0
