@@ -587,6 +587,9 @@ func _upgrade_lagoon_ocean(
 			fm.set_shader_parameter("scarif_reef_map_tex", reef_tex)
 			fm.set_shader_parameter("has_reef_map", 1.0)
 
+	if reef_tex != null and water_fx.has_method("set_scarif_reef_map"):
+		water_fx.call("set_scarif_reef_map", reef_tex, terrain_center, terrain_size)
+
 	return ok
 
 

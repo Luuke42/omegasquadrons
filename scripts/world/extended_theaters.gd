@@ -141,8 +141,8 @@ void fragment() {
 		// Narrow the glowing fissures so strictly ~15..25% of river surface glows brightly (Plan G.1)!
 		// Banks cool faster into darker crust; fast channel center stays hotter and more fractured.
 		float shore_cool = mix(0.14, -0.05, chan_speed);
-		float raft_mod = (raft_macro - 0.5) * 0.26 + shore_cool;
-		crack_heat = smoothstep(0.42 + raft_mod, 0.86 + raft_mod * 0.5, raw_e);
+		float raft_mod = (raft_macro - 0.5) * 0.24 + shore_cool;
+		crack_heat = smoothstep(0.26 + raft_mod, 0.72 + raft_mod * 0.5, raw_e);
 	} else {
 		// Clean procedural fallback if scan_lava004 is absent
 		float n0 = lf_n2(uv0 * 4.2) * 0.65 + lf_n2(uv0 * 9.5 + vec2(3.1, -1.7)) * 0.35;
@@ -166,13 +166,13 @@ void fragment() {
 	vec3 magma_col = mix(c_red, c_orange, smoothstep(0.08, 0.56, temp));
 	magma_col = mix(magma_col, c_yellow, smoothstep(0.56, 0.96, temp));
 
-	// Energy calibrated for AgX filmic tone mapping (glowing veins pop clearly without clipping to flat white!)
-	float em_gain = mix(0.0, 1.85, pow(temp, 1.18)) * mix(0.78, 1.12, chan_speed);
+	// Energy calibrated for AgX filmic tone mapping (glowing orange-gold magma veins pop crisply!)
+	float em_gain = mix(0.0, 4.60, pow(temp, 1.15)) * mix(0.80, 1.18, chan_speed);
 
 	// Anti-shimmer distance filtering: converge sub-pixel veins to natural mean glow far away
 	float px_uv = max(length(dFdx(base_uv)), length(dFdy(base_uv)));
 	float seen = 1.0 - smoothstep(0.08, 0.36, px_uv);
-	vec3 mean_glow = vec3(0.28, 0.068, 0.009) * mix(0.60, 1.15, chan_speed);
+	vec3 mean_glow = vec3(0.55, 0.14, 0.018) * mix(0.60, 1.15, chan_speed);
 	vec3 final_em = mix(mean_glow, magma_col * em_gain, seen);
 
 	vec3 world_n = normalize(vec3(n_slope.x * 0.65, 1.0, n_slope.y * 0.65));
