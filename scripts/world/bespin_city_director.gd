@@ -1522,8 +1522,10 @@ func _spawn_ambient_traffic(city_root: Node3D, is_mobile: bool) -> void:
 		for l_idx in range(loop_defs.size()):
 			var ldef: Dictionary = loop_defs[l_idx]
 			var kind: String = str(ldef["kind"])
+			var cc_spec: Dictionary = ShipCatalog.get_ship("cloud_car")
+			var cc_rot: float = float(cc_spec.get("rot_y", 180.0))
 			for slot in range(cars_per_loop):
-				var car: Node3D = ShipCatalog.instantiate_glb(GLB_CLOUD_CAR, 14.0, 0.0, true)
+				var car: Node3D = ShipCatalog.instantiate_glb(GLB_CLOUD_CAR, 14.0, cc_rot, true, cc_spec, true)
 				if car == null:
 					continue
 				car.name = "AmbientCloudCar_%d" % car_idx
@@ -1579,9 +1581,18 @@ func _spawn_ambient_traffic(city_root: Node3D, is_mobile: bool) -> void:
 			else:
 				continue
 
-		var shuttle: Node3D = ShipCatalog.instantiate_glb(s_path, s_ext, 0.0, true)
+		var sh_spec: Dictionary = {}
+		if s_path == GLB_LAMBDA:
+			sh_spec = ShipCatalog.get_ship("lambda")
+		elif s_path == GLB_CLOUD_CAR:
+			sh_spec = ShipCatalog.get_ship("cloud_car")
+		var sh_rot: float = float(sh_spec.get("rot_y", 180.0))
+		var sh_has_eng: bool = sh_spec.has("engines") or sh_spec.has("engines3d")
+		var shuttle: Node3D = ShipCatalog.instantiate_glb(s_path, s_ext, sh_rot, sh_has_eng, sh_spec, true)
 		if shuttle == null:
 			continue
+		if not sh_has_eng and s_path == GLB_GR75:
+			ShipCatalog.attach_capital_engine_glows(shuttle, s_path, s_ext, "alliance")
 		shuttle.name = "UgnaughtCargoShuttle_%d" % s_idx
 		CinemaFX._disable_shadow_recursive(shuttle)
 		traffic_root.add_child(shuttle)

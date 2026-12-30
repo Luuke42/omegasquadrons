@@ -2838,6 +2838,22 @@ func _instantiate_1to1_glb(path: String) -> Node3D:
 	return inst
 
 
+func _resolve_traffic_ship_spec(catalog: Node, path: String) -> Dictionary:
+	var best_spec: Dictionary = {}
+	var ships_v: Variant = catalog.get("SHIPS")
+	if ships_v is Dictionary:
+		for sid in (ships_v as Dictionary).keys():
+			var sp: Variant = (ships_v as Dictionary)[sid]
+			if sp is Dictionary and str((sp as Dictionary).get("glb", "")) == path:
+				best_spec = sp as Dictionary
+				break
+	if not best_spec.is_empty():
+		return best_spec
+	# Non-playable ambient craft (t16_skyhopper.glb, gozanti.glb, gr75.glb) have raw +Z nose -> rot_y 180.0 for -Z forward
+	var rot_y_fallback: float = 0.0 if ("v_wing_airspeeder" in path) else 180.0
+	return {"rot_y": rot_y_fallback}
+
+
 func _instantiate_traffic_craft(path: String, target_extent: float) -> Node3D:
 	if not ResourceLoader.exists(path):
 		return null
@@ -2847,14 +2863,23 @@ func _instantiate_traffic_craft(path: String, target_extent: float) -> Node3D:
 		if root_vp != null:
 			var catalog: Node = root_vp.get_node_or_null("ShipCatalog")
 			if catalog != null and catalog.has_method("instantiate_glb"):
-				var ship_v: Variant = catalog.call("instantiate_glb", path, target_extent, 0.0, true)
+				var spec: Dictionary = _resolve_traffic_ship_spec(catalog, path)
+				var rot_y_deg: float = float(spec.get("rot_y", 180.0))
+				var has_fighter_eng: bool = spec.has("engines") or spec.has("engines3d")
+				var ship_v: Variant = catalog.call("instantiate_glb", path, target_extent, rot_y_deg, has_fighter_eng, spec, true)
 				if ship_v is Node3D:
-					return ship_v as Node3D
+					var ship_n: Node3D = ship_v as Node3D
+					if not has_fighter_eng and (("gozanti" in path) or ("gr75" in path)) and catalog.has_method("attach_capital_engine_glows"):
+						var fac_str: String = "empire" if ("gozanti" in path) else "alliance"
+						catalog.call("attach_capital_engine_glows", ship_n, path, target_extent, fac_str)
+					return ship_n
 	var inst := _instantiate_1to1_glb(path)
 	if inst == null:
 		return null
 	var holder := Node3D.new()
 	holder.add_child(inst)
+	if not ("v_wing_airspeeder" in path):
+		inst.rotation_degrees.y = 180.0
 	var max_dim: float = _measure_node_max_extent(inst)
 	if max_dim > 0.001:
 		var sc: float = target_extent / max_dim
