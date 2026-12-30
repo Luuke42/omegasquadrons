@@ -19,7 +19,7 @@ const TEX_WORK_COL: StringName = &"bf2_work_col"
 
 # The names in the settings file are older than the labels in the menu: "ultra" is CINEMATIC, "high" is BALANCED and
 # "balanced" is PERFORMANCE. The two smaller modes draw fewer pixels, and FSR 2 puts the detail back over several frames.
-const RENDER_SCALE: Dictionary = {"ultra": 1.0, "high": 0.72, "balanced": 0.55}
+const RENDER_SCALE: Dictionary = {"ultra": 1.0, "high": 0.68, "balanced": 0.50}
 const MESH_LOD_PIXELS: Dictionary = {"ultra": 1.0, "high": 1.3, "balanced": 2.0}
 const ANISOTROPY: Dictionary = {"ultra": Viewport.ANISOTROPY_16X, "high": Viewport.ANISOTROPY_8X, "balanced": Viewport.ANISOTROPY_4X}
 

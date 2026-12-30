@@ -266,7 +266,7 @@ func _pack(cam: Vector3, ship: Vector3, air: float) -> PackedFloat32Array:
 		_sun_dir = _key_sun.global_transform.basis.z.normalized()
 		_sun_light = _vec(_key_sun.light_color.srgb_to_linear()) * _key_sun.light_energy
 	var to_sun: Vector3 = _to_sun()
-	var sun: Vector3 = _sun_light * float(_r["sun"])
+	var sun: Vector3 = _sun_light * float(_r["sun"]) * (1.0 - _gloom * 0.62)
 	var sky: Vector3 = _sky_light * _daylight()
 	if _gloom > 0.0: # a closed layer lets no blue through, below it everything is lit by grey cloud
 		sky = sky.lerp(Vector3(0.94, 1.0, 1.06) * sky.dot(Vector3(0.2126, 0.7152, 0.0722)), _gloom * 0.75)

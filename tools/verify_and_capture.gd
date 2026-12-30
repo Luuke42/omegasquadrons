@@ -9433,7 +9433,7 @@ func _run_graphics_selftest(st: Node, cfx: Node) -> bool:
 	const Compositor := preload("res://scripts/vfx/bf2_compositor_fx.gd")
 	var saved_mode: String = str(st.get("pc_gfx_quality"))
 	var pane := SubViewport.new()
-	for row: Array in [["ultra", 1.0, "CINEMATIC"], ["high", 0.72, "BALANCED"], ["balanced", 0.55, "PERFORMANCE"]]:
+	for row: Array in [["ultra", 1.0, "CINEMATIC"], ["high", 0.68, "BALANCED"], ["balanced", 0.50, "PERFORMANCE"]]:
 		for space: bool in [false, true]:
 			pane.msaa_3d = Viewport.MSAA_2X
 			Compositor.apply_viewport_quality(pane, str(row[0]), space)

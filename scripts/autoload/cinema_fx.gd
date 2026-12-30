@@ -5805,7 +5805,7 @@ func _apply_theater_gi_to_env(env: Environment, theater_id: String, is_space_the
 			env.ssao_detail = 0.42
 			env.ssao_horizon = 0.06
 			env.ssao_sharpness = 0.92
-	env.ssil_enabled = (not is_vr) and bool(spec.get("ssil", true))
+	env.ssil_enabled = (not is_vr) and bool(spec.get("ssil", true)) and (is_ultra or theater_id != "death_star")
 	if env.ssil_enabled:
 		var base_r: float = float(gp.get("ssil_r", 8.2))
 		env.ssil_radius = base_r if is_ultra else minf(6.5, base_r * 0.80)
