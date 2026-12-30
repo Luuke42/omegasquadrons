@@ -2659,15 +2659,6 @@ func _build_vong_coruscant(root: Node3D, vfx: SpaceVFX) -> void:
 		_apply_distant_atmo_ship(vc_senate, Color(0.30, 0.16, 0.12), 0.62, 0.48, 0.54)
 		CinemaFX._disable_shadow_recursive(vc_senate)
 		root.add_child(vc_senate)
-	root.add_child(CinemaFX.build_volumetric_billow_plumes(
-		[Vector3(-340.0, 140.0, -720.0), Vector3(320.0, 120.0, -820.0)],
-		[280.0, 310.0],
-		[36.0, 42.0],
-		Color(0.16, 0.08, 0.07),
-		Color(1.0, 0.44, 0.12),
-		Vector3(0.7, 0.2, 0.6),
-		2707
-	))
 	_spawn_distant_skybox_fleet(root, "VongFleet", [
 		["res://assets/og/vong_dreadnought.glb", 1420.0, Vector3(-2080.0, 560.0, -3450.0), Vector3(3.0, 24.0, -4.0)],
 		["res://assets/og/vong_miid_roik.glb", 1240.0, Vector3(2120.0, 640.0, -3820.0), Vector3(-2.0, -32.0, 4.0)],

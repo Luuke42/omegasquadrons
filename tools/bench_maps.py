@@ -28,7 +28,7 @@ MAPS = [
     "coruscant", "cato_neimoidia", "mustafar", "narkina_5", "atollon", "scarif", "tatooine", "death_star", "fondor",
     "hoth", "hoth_asteroids", "bespin_day", "bespin_sunset", "endor_executor", "mandalore", "jakku",
     "mon_cala", "vong_coruscant", "starkiller_base", "supremacy_dqar", "sinta_glacier", "exegol",
-    "scarif_ground",
+    "eadu", "lothal", "dathomir", "scarif_ground",
 ]
 # Lines without any folder names, safe to share
 KEEP = ("DEVICE|", "LOADED|", "SUN|", "BENCH|", "TRIS|", "PHOTO|")

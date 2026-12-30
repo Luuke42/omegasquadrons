@@ -25,7 +25,7 @@ const ALL_MAPS: Array[String] = [
 	"coruscant", "cato_neimoidia", "mustafar", "narkina_5", "atollon", "scarif", "tatooine", "death_star", "fondor",
 	"hoth", "hoth_asteroids", "bespin_day", "bespin_sunset", "endor_executor", "mandalore", "jakku",
 	"mon_cala", "vong_coruscant", "starkiller_base", "supremacy_dqar", "sinta_glacier", "exegol",
-	"scarif_ground",
+	"eadu", "lothal", "dathomir", "scarif_ground",
 ]
 const CSV_HEAD := "map,quality,view,gpu_med_ms,gpu_p90_ms,cpu_med_ms,frame_med_ms,draws,prims,vram_mb,width,height,aa"
 # Fixed beach view for the one map that starts in orbit but is also played on the ground

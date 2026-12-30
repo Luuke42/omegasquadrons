@@ -3451,6 +3451,8 @@ const NATURAL_LIGHT: Dictionary = {
 	"mustafar": {"key": 1.30, "haze_km": 6.0, "fill": 0.9, "bounce": 1.0, "sky": 0.30, "amb_col": Color(1.0, 0.508, 0.237), "amb_e": 0.11},
 	"sullust": {"key": 1.10, "haze_km": 6.0, "fill": 0.9, "bounce": 1.0, "sky": 0.30, "amb_col": Color(1.0, 0.508, 0.237), "amb_e": 0.11},
 	"kamino": {"key": 1.35, "haze_km": 5.0, "rim": 0.4, "sky": 0.0, "amb_col": Color(0.72, 0.82, 0.90), "amb_e": 0.13, "top": Color(0.74, 0.84, 0.92), "top_e": 0.13},
+	"eadu": {"key": 1.35, "haze_km": 5.5, "rim": 0.4, "sky": 0.0, "amb_col": Color(0.68, 0.78, 0.86), "amb_e": 0.12, "top": Color(0.70, 0.80, 0.88), "top_e": 0.12},
+	"lothal": {"key": 1.15, "haze_km": 14.0, "sky": 0.78, "amb_col": Color(0.86, 0.78, 0.58), "amb_e": 1.15},
 	"umbara": {"key": 1.50, "haze_km": 5.0, "rim": 0.5, "bounce": 0.15, "sky": 0.0, "amb_col": Color(0.62, 0.80, 0.90), "amb_e": 0.05, "top": Color(0.62, 0.80, 0.92), "top_e": 0.045},
 	"exegol": {"key": 1.0, "haze_km": 6.0, "rim": 0.6, "bounce": 0.15, "sky": 0.0, "amb_col": Color(0.74, 0.82, 0.92), "amb_e": 0.05, "top": Color(0.74, 0.82, 0.92), "top_e": 0.05},
 }

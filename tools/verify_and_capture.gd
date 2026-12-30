@@ -9336,6 +9336,9 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	await process_frame
 	st.set("explorer_mode", prev_exp100)
 
+	ok = _run_graphics_selftest(st, cfx) and ok
+	ok = await _run_sky_selftest(st, cfx) and ok
+
 	st.set("selected_map_id", prev_map83)
 	st.set("selected_ship_id", prev_ship83)
 	st.set("selected_era", prev_era83)

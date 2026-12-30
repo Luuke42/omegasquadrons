@@ -128,27 +128,44 @@ const MAPS: Dictionary = {
 	},
 	# The eye of the storm lies over the city
 	"kamino": {
-		"base": 300.0, "height": 1100.0, "cover": 0.80, "tall": 0.85, "thick": 0.070, "wind": Vector2(-24.0, 10.0), "rise": 5.0,
-		"eye": [0.0, -680.0, 640.0, 1.0], "high": [4200.0, 0.0, 0.0, 15000.0], "rain": 0.00045,
+		"base": 340.0, "height": 1100.0, "cover": 0.80, "tall": 0.85, "thick": 0.070, "wind": Vector2(-24.0, 10.0), "rise": 5.0,
+		"eye": [0.0, -820.0, 820.0, 1.0], "high": [4200.0, 0.0, 0.0, 15000.0], "rain": 0.00045,
 		"ground": Color(0.10, 0.16, 0.22), "shade": Color(0.72, 0.74, 0.78), "haze": 8000.0, "beams": 0.65, "beam_len": 5000.0,
 		"profile": {"zenith_col": Color(0.12, 0.16, 0.205), "mid_col": Color(0.22, 0.285, 0.34), "horizon_col": Color(0.36, 0.425, 0.475),
 			"sun_col": Color(0.80, 0.88, 0.95), "surf_exp": 1.10},
+	},
+	# Night rain gorge: closed storm deck over wet basalt spires and kyber lab
+	"eadu": {
+		"base": 460.0, "height": 1100.0, "cover": 0.84, "tall": 0.80, "thick": 0.072, "wind": Vector2(-20.0, 9.0), "rise": 4.0,
+		"high": [4200.0, 0.0, 0.0, 15000.0], "rain": 0.00048,
+		"dust": [-140.0, 260.0, 0.00140, 1300.0, 110.0, 0.52, 1.1], "dust_col": Color(0.36, 0.44, 0.52),
+		"ground": Color(0.08, 0.11, 0.14), "shade": Color(0.70, 0.72, 0.78), "haze": 7500.0, "beams": 0.45, "beam_len": 5000.0,
+		"closed_top": 1150.0,
+		"profile": {"zenith_col": Color(0.08, 0.12, 0.16), "mid_col": Color(0.16, 0.22, 0.27), "horizon_col": Color(0.28, 0.35, 0.41),
+			"sun_col": Color(0.72, 0.84, 0.94), "surf_exp": 1.06},
+	},
+	# Wide golden steppe and megacity: bright sky, scattered cumulus above the 1.1 km needle
+	"lothal": {
+		"base": 1150.0, "height": 1000.0, "cover": 0.40, "tall": 0.85, "thick": 0.055, "billow": 2600.0, "erode": 0.58,
+		"wind": Vector2(-11.0, 5.0),
+		"front": [Vector2(-0.25, -0.97), 4800.0, 3200.0, 0.25], "high": [4400.0, 0.48, 0.38, 16000.0],
+		"ground": Color(0.56, 0.48, 0.30), "shade": Color(0.46, 0.48, 0.54), "haze": 16000.0, "closed_top": 1450.0,
 	},
 	# No ground: a rolling sea of cloud out of which towers rise
 	"bespin_day": {
 		"base": -600.0, "height": 1400.0, "cover": 0.42, "floor": 0.76, "tall": 1.0, "billow": 1900.0, "erode": 0.74, "field": 9500.0, "wind": Vector2(9.0, 4.0), "rise": 1.5,
 		"high": [3800.0, 0.55, 0.45, 15000.0], "tint": Color(1.0, 0.94, 0.86),
-		"clear": [[260.0, 180.0, -1520.0, 700.0], [0.0, 150.0, 380.0, 560.0]],
+		"clear": [[260.0, 180.0, -1520.0, 1350.0], [1180.0, 740.0, -4450.0, 2400.0]],
 		"ground": Color(0.80, 0.72, 0.64), "shade": Color(0.50, 0.52, 0.58),
-		"haze": 20000.0, "beams": 0.35, "closed_top": 940.0,
+		"haze": 20000.0, "beams": 0.35, "closed_top": 1200.0,
 		"profile": {"ground_col": Color(0.72, 0.70, 0.72)}, # through the gaps of the cloud sea one sees haze, not ground
 	},
 	"bespin_sunset": {
 		"base": -600.0, "height": 1400.0, "cover": 0.40, "floor": 0.80, "tall": 1.0, "billow": 1800.0, "erode": 0.75, "field": 9000.0, "wind": Vector2(10.0, 4.0), "rise": 1.5,
 		"high": [3800.0, 0.60, 0.55, 15000.0], "tint": Color(1.0, 0.85, 0.78), "sun": 0.85,
-		"clear": [[0.0, 160.0, -1120.0, 640.0], [0.0, 150.0, 380.0, 560.0]],
+		"clear": [[0.0, 140.0, -2450.0, 2750.0], [0.0, 160.0, 380.0, 720.0]],
 		"sky": Color(0.270, 0.165, 0.235), "ground": Color(0.62, 0.38, 0.34), "shade": Color(0.44, 0.42, 0.52),
-		"haze": 15000.0, "beams": 0.60, "closed_top": 940.0,
+		"haze": 15000.0, "beams": 0.60, "closed_top": 1000.0,
 		"profile": {"ground_col": Color(0.80, 0.53, 0.40)},
 	},
 	# Rock pillars and arches stand in a sea of cloud, its banks climb between them. The pillars vanish when the camera
