@@ -349,7 +349,11 @@ func _process(delta: float) -> void:
 		if hit_floor or age >= float(c["max_life"]):
 			var fl_y: float = float(c["floor_y"])
 			var splash_pos := Vector3(n.global_position.x, fl_y, n.global_position.z)
-			if hit_floor and bool(c["is_water"]):
+			var is_cloud_abyss: bool = str(SquadronState.selected_map_id) in ["cato_neimoidia", "bespin_sunset", "bespin_day", "sinta_glacier"]
+			if hit_floor and is_cloud_abyss:
+				# Deep cloud-chasm world (Cato Neimoidia / Bespin): vanish cleanly into the abyssal clouds with ZERO burning ground craters!
+				pass
+			elif hit_floor and bool(c["is_water"]):
 				var has_geyser: bool = (_water_fx != null and is_instance_valid(_water_fx) and _water_fx.has_method("trigger_aircraft_crash_geyser"))
 				if has_geyser:
 					var g_scale: float = clampf(float(c.get("ext", 11.0)) / 10.5, 0.78, 2.5)
@@ -370,7 +374,7 @@ func _process(delta: float) -> void:
 					vfx.spawn_explosion(splash_pos + Vector3(0.0, 3.5, 0.0), 2.8, Color(1.0, 0.78, 0.34), false)
 					if vfx.has_method("spawn_shockwave_ring"):
 						vfx.call("spawn_shockwave_ring", splash_pos + Vector3(0.0, 1.5, 0.0), Vector3.UP, clampf(cr_rad * 4.2, 24.0, 72.0), Color(1.0, 0.68, 0.24), 0.75, 0.18)
-			elif vfx != null and is_instance_valid(vfx):
+			elif vfx != null and is_instance_valid(vfx) and not is_cloud_abyss:
 				vfx.spawn_explosion(n.global_position, 3.2 if str(c["arch"]) == "asymmetric_heavy" else 2.5, Color(1.0, 0.58, 0.16), true)
 			n.queue_free()
 			_active.remove_at(i)

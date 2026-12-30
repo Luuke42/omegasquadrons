@@ -1931,6 +1931,9 @@ func spawn_ground_crater(
 ) -> Node3D:
 	if world_parent == null or not is_instance_valid(world_parent):
 		return null
+	# Never stamp burning earth craters onto cloud-abyss worlds (Cato Neimoidia, Bespin, Sinta Glacier)
+	if str(SquadronState.selected_map_id) in ["cato_neimoidia", "bespin_sunset", "bespin_day", "sinta_glacier"]:
+		return null
 	_ensure_resources()
 	_prune_invalid()
 

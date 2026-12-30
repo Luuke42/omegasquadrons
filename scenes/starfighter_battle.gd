@@ -880,7 +880,7 @@ func _ready() -> void:
 	_player.setup(SquadronState.selected_ship_id, SquadronState.selected_faction, _vfx)
 	var is_orb_t: bool = bool(_theater.get("orbital", false))
 	var is_wat_t: bool = (tid_m == "kamino" or tid_m == "scarif" or tid_m == "mon_cala" or tid_m == "narkina_5")
-	var flr_y_t: float = -175.0 if (tid_m == "kamino" or tid_m == "mon_cala") else (-148.0 if tid_m == "narkina_5" else (-445.0 if tid_m == "cato_neimoidia" else (-171.0 if tid_m == "scarif" else (-14.0 if tid_m == "death_star" else (-205.0 if tid_m == "geonosis" else (-155.0 if tid_m == "tatooine" else (-480.0 if (tid_m == "bespin_sunset" or tid_m == "bespin_day") else (-132.0 if tid_m == "mandalore" else (-130.0 if (tid_m == "eadu" or tid_m == "lothal") else -135.0)))))))))
+	var flr_y_t: float = -175.0 if (tid_m == "kamino" or tid_m == "mon_cala") else (-148.0 if tid_m == "narkina_5" else (-1260.0 if tid_m == "cato_neimoidia" else (-171.0 if tid_m == "scarif" else (-14.0 if tid_m == "death_star" else (-205.0 if tid_m == "geonosis" else (-155.0 if tid_m == "tatooine" else (-480.0 if (tid_m == "bespin_sunset" or tid_m == "bespin_day") else (-132.0 if tid_m == "mandalore" else (-130.0 if (tid_m == "eadu" or tid_m == "lothal") else -135.0)))))))))
 	_player.set_crash_fx(_crash_fx, is_orb_t, flr_y_t, is_wat_t)
 	_apply_theater_map_bounds(_player, tid_m, flr_y_t)
 	_player.set_atmo_bank_enabled(not is_orb_t)
@@ -1050,7 +1050,7 @@ func _apply_theater_map_bounds(pl: PlayerStarfighter, tid_m: String, flr_y: floa
 		pl.set_map_bounds(Vector3(-5600.0, flr_y + 10.0, -6000.0), Vector3(5600.0, 5600.0, 3200.0), Vector3(-40.0, -30.0, -580.0))
 	elif tid_m == "cato_neimoidia":
 		# Colossal 18km x 16km Cato Neimoidia karst pillar forest, 5.2km mossy arches & 3.8km catenary bridge cities!
-		pl.set_map_bounds(Vector3(-9600.0, -430.0, -10800.0), Vector3(9600.0, 5600.0, 5200.0), Vector3(0.0, 140.0, -1450.0))
+		pl.set_map_bounds(Vector3(-9600.0, -1200.0, -10800.0), Vector3(9600.0, 5600.0, 5200.0), Vector3(0.0, 140.0, -1450.0))
 	elif tid_m == "bespin_sunset" or tid_m == "bespin_day":
 		# Colossal 4.6 km playable Cloud City floating metropolis + surrounding golden/daytime cloud sea canyons!
 		pl.set_map_bounds(Vector3(-5800.0, -480.0, -6800.0), Vector3(5800.0, 5600.0, 3600.0), Vector3(0.0, 210.0, -1400.0))
@@ -5348,7 +5348,7 @@ func _build_cato_neimoidia_world() -> void:
 	csf_mat.albedo_color = Color(0.88, 0.89, 0.85)
 	cloud_sea_floor.material_override = csf_mat
 	cloud_sea_floor.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	cloud_sea_floor.position = Vector3(0.0, -640.0, -2400.0)
+	cloud_sea_floor.position = Vector3(0.0, -1480.0, -2400.0)
 	_surface_root.add_child(cloud_sea_floor)
 
 	var c_low_clouds := CinemaFX.build_sky_cumulus_layer({
@@ -5358,8 +5358,8 @@ func _build_cato_neimoidia_world() -> void:
 		"sun_tint": Color(1.00, 0.96, 0.86),
 		"haze": c_haze,
 		"sun_dir": c_sun,
-		"box_center": Vector3(0.0, -490.0, -2400.0),
-		"box_size": Vector3(26000.0, 380.0, 26000.0),
+		"box_center": Vector3(0.0, -1140.0, -2400.0),
+		"box_size": Vector3(26000.0, 520.0, 26000.0),
 		"opacity": 0.95,
 		"coverage": 0.90,
 		"density_mult": 0.015,
@@ -5375,16 +5375,16 @@ func _build_cato_neimoidia_world() -> void:
 
 	# 1b. Colossal billowing canyon cloud banks pouring around the karst pillars & under the 3.8 km bridge hulls!
 	var mist_origins: Array = [
-		Vector3(-1280.0, -490.0, 620.0),
-		Vector3(1340.0, -490.0, -220.0),
-		Vector3(-1920.0, -470.0, -1380.0),
-		Vector3(1980.0, -470.0, -1520.0),
-		Vector3(-560.0, -510.0, -2450.0),
-		Vector3(780.0, -510.0, -2620.0),
-		Vector3(-2240.0, -460.0, -3720.0),
-		Vector3(2120.0, -460.0, -3880.0),
+		Vector3(-1280.0, -940.0, 620.0),
+		Vector3(1340.0, -940.0, -220.0),
+		Vector3(-1920.0, -920.0, -1380.0),
+		Vector3(1980.0, -920.0, -1520.0),
+		Vector3(-560.0, -960.0, -2450.0),
+		Vector3(780.0, -960.0, -2620.0),
+		Vector3(-2240.0, -910.0, -3720.0),
+		Vector3(2120.0, -910.0, -3880.0),
 	]
-	var mist_heights: Array = [680.0, 650.0, 740.0, 720.0, 620.0, 640.0, 780.0, 760.0]
+	var mist_heights: Array = [960.0, 920.0, 1020.0, 1000.0, 900.0, 920.0, 1060.0, 1040.0]
 	var mist_radii: Array = [290.0, 280.0, 340.0, 330.0, 270.0, 280.0, 360.0, 350.0]
 	_surface_root.add_child(CinemaFX.build_volumetric_billow_plumes(
 		mist_origins,
@@ -5542,7 +5542,7 @@ func _build_cato_neimoidia_world() -> void:
 	# 6. High-orbit Republic blockade fleet for seamless canyon-to-orbit Order 66 chase!
 	var c_orb_ven := SquadronCapital.new()
 	c_orb_ven.defer_collision_bake = _arriving_live
-	c_orb_ven.position = Vector3(-920.0, 2140.0, -2440.0)
+	c_orb_ven.position = Vector3(-920.0, 2680.0, -2440.0)
 	_orbital_root.add_child(c_orb_ven)
 	c_orb_ven.setup("Republic Orbital Venator", "res://assets/fotg/venator.glb", "empire", 1137.0, _vfx, 24.0)
 	if _arriving_live:
@@ -5551,7 +5551,7 @@ func _build_cato_neimoidia_world() -> void:
 
 	var c_orb_acc := SquadronCapital.new()
 	c_orb_acc.defer_collision_bake = _arriving_live
-	c_orb_acc.position = Vector3(1140.0, 2280.0, -3120.0)
+	c_orb_acc.position = Vector3(1140.0, 2820.0, -3120.0)
 	_orbital_root.add_child(c_orb_acc)
 	c_orb_acc.setup("Republic Acclamator Blockade", "res://assets/og/acclamator.glb", "empire", 752.0, _vfx, -30.0)
 	if _arriving_live:
@@ -8377,9 +8377,10 @@ func _spawn_fleet() -> void:
 			e_ext = 285.0
 			e_rot = -28.0
 		elif tid == "cato_neimoidia":
-			enemy.position = Vector3(1150.0, 960.0, -3450.0)
+			# Positioned cleanly in open sky ABOVE all 5.6km rock arch crowns (max arch Y = 1905m -> Venator keel at Y = 2110m, ZERO clipping!)
+			enemy.position = Vector3(780.0, 2240.0, -2450.0)
 			e_ext = 1137.0
-			e_rot = -24.0
+			e_rot = -28.0
 		elif tid == "sinta_glacier":
 			enemy.position = Vector3(5350.0, 2850.0, -3450.0)
 			enemy.rotation_degrees.x = 9.0
@@ -8486,7 +8487,7 @@ func _spawn_fleet() -> void:
 	_fleet_parent = fleet_parent
 	_sq_center_e = Vector3(40.0, 1665.0 + SCARIF_ORBIT_Y_SHIFT, -240.0) if tid == "scarif" else (Vector3(40.0, 145.0, -480.0) if tid == "geonosis" else (Vector3(110.0, 285.0, -480.0) if tid == "mandalore" else (Vector3(-420.0, -5.0, -480.0) if tid == "tatooine" else (Vector3(420.0, 260.0, 1950.0) if tid == "sinta_glacier" else (Vector3(-40.0, 20.0, -580.0) if tid == "narkina_5" else (Vector3(0.0, 260.0, -1250.0) if tid == "cato_neimoidia" else Vector3(40.0, 130.0, -180.0)))))))
 	_sq_center_a = Vector3(-60.0, 1675.0 + SCARIF_ORBIT_Y_SHIFT, -160.0) if tid == "scarif" else (Vector3(-60.0, 145.0, 60.0) if tid == "geonosis" else (Vector3(-90.0, 245.0, -140.0) if tid == "mandalore" else (Vector3(160.0, -15.0, 120.0) if tid == "tatooine" else (Vector3(-320.0, 140.0, 3600.0) if tid == "sinta_glacier" else (Vector3(-160.0, 10.0, 320.0) if tid == "narkina_5" else (Vector3(0.0, 180.0, 560.0) if tid == "cato_neimoidia" else Vector3(-60.0, 135.0, -100.0)))))))
-	_min_floor_y = (1320.0 + SCARIF_ORBIT_Y_SHIFT) if tid == "scarif" else (-7600.0 if tid == "sinta_glacier" else (-380.0 if tid == "cato_neimoidia" else (-136.0 if tid == "narkina_5" else (-140.0 if tid == "hoth" or tid == "geonosis" or tid == "umbara" or tid == "jakku" or tid == "mandalore" or tid == "starkiller_base" or tid == "eadu" or tid == "lothal" else (-155.0 if tid == "tatooine" else (-480.0 if tid == "bespin_sunset" or tid == "bespin_day" else (-150.0 if tid == "kamino" or tid == "mon_cala" else -160.0)))))))
+	_min_floor_y = (1320.0 + SCARIF_ORBIT_Y_SHIFT) if tid == "scarif" else (-7600.0 if tid == "sinta_glacier" else (-760.0 if tid == "cato_neimoidia" else (-136.0 if tid == "narkina_5" else (-140.0 if tid == "hoth" or tid == "geonosis" or tid == "umbara" or tid == "jakku" or tid == "mandalore" or tid == "starkiller_base" or tid == "eadu" or tid == "lothal" else (-155.0 if tid == "tatooine" else (-480.0 if tid == "bespin_sunset" or tid == "bespin_day" else (-150.0 if tid == "kamino" or tid == "mon_cala" else -160.0)))))))
 	var is_mp: bool = SquadronState.mp_rotating_mode or SquadronState.mp_online_match
 	var emp_cnt: int = (5 if player_fac == "empire" else 6) if is_mp else 6
 	var ally_cnt: int = (5 if player_fac == "alliance" else 6) if is_mp else 5
@@ -8676,7 +8677,7 @@ func _spawn_single_bot(fac: String, slot_idx: int) -> AiSquadronShip:
 		bot.set_ground_height_fn(Callable(self, "_sample_geonosis_canyon_y"))
 	elif tid == "hoth" or tid == "tatooine" or tid == "jakku":
 		bot.set_ground_height_fn(func(wx: float, wz: float) -> float: return _sample_surface_ground_y(tid, wx, wz))
-	var crash_flr: float = -175.0 if (tid == "kamino" or tid == "mon_cala") else (-148.0 if tid == "narkina_5" else (-445.0 if tid == "cato_neimoidia" else (-171.0 if tid == "scarif" else (-132.0 if tid == "mandalore" else -135.0))))
+	var crash_flr: float = -175.0 if (tid == "kamino" or tid == "mon_cala") else (-148.0 if tid == "narkina_5" else (-1260.0 if tid == "cato_neimoidia" else (-171.0 if tid == "scarif" else (-132.0 if tid == "mandalore" else -135.0))))
 	bot.set_crash_fx(_crash_fx, bool(_theater.get("orbital", false)), crash_flr, tid == "kamino" or tid == "scarif" or tid == "mon_cala" or tid == "narkina_5")
 	var sq_ctr: Vector3 = _sq_center_e if fac == "empire" else _sq_center_a
 	var r_lo: float = 190.0 if fac == "empire" else 160.0
@@ -10701,7 +10702,7 @@ func _sample_surface_ground_y(tid: String, wx: float, wz: float) -> float:
 		"kamino", "scarif", "mon_cala", "narkina_5":
 			return -148.0
 		"cato_neimoidia":
-			return -445.0
+			return -1260.0
 		"bespin_sunset", "bespin_day":
 			return -480.0
 		"eadu":

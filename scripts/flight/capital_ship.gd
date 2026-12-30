@@ -896,7 +896,7 @@ func setup(p_name: String, glb: String, p_faction: String, extent: float, p_vfx:
 		elif tid_grav == "narkina_5":
 			planet_floor_y = -148.0
 		elif planet_is_abyss:
-			planet_floor_y = -680.0
+			planet_floor_y = -1350.0
 		else:
 			planet_floor_y = -145.0
 	else:
@@ -1760,10 +1760,9 @@ func _trigger_planetary_crash_impact(impact_y: float) -> void:
 		_fire_vfx_shockwave(w_pos + Vector3(0.0, 8.0, 0.0), Vector3.UP, clampf(_extent * 1.15, 140.0, 680.0), Color(0.76, 0.95, 1.0))
 		_spawn_real_debris_chunks(w_pos + Vector3(0.0, 14.0, 0.0), 6, clampf(_extent * 0.18, 32.0, 95.0), true)
 	elif planet_is_abyss:
-		if _vfx != null:
-			_vfx.spawn_explosion(w_pos, clampf(_extent * 0.024, 7.0, 16.0), Color(1.0, 0.56, 0.16), true)
-		_fire_vfx_shockwave(w_pos, Vector3.UP, clampf(_extent * 0.90, 120.0, 520.0), Color(1.0, 0.58, 0.16))
-		_spawn_real_debris_chunks(w_pos, 6, clampf(_extent * 0.16, 28.0, 85.0), true)
+		# Cloud-chasm world (Cato Neimoidia / Bespin): vanish cleanly into the deep mist with ZERO burning cloud craters!
+		visible = false
+		return
 	else:
 		# Earth-shattering ground crash: staggered hull fireballs + shockwave + glowing crater + tumbling real debris!
 		if _vfx != null:

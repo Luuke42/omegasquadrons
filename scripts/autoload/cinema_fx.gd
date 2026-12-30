@@ -4776,7 +4776,7 @@ func _build_profile(theater: String) -> Dictionary:
 			d["orb_sun_rot"] = Vector3(-24.0, -78.0, 0.0)
 		"cato_neimoidia":
 			d["tex"] = "res://assets/planets/cato_neimoidia_globe.png"
-			d["disc_r"] = 0.962
+			d["disc_r"] = 0.860
 			d["planet_dir"] = Vector3(-0.12, -0.32, -0.94).normalized()
 			d["planet_ang_rad"] = 0.66
 			d["planet_atmo_col"] = Color(0.56, 0.82, 0.86)
@@ -4832,7 +4832,7 @@ func _build_profile(theater: String) -> Dictionary:
 			d["orb_sun_rot"] = Vector3(-22.0, -68.0, 0.0)
 		"eadu":
 			d["tex"] = "res://assets/planets/eadu_globe.png"
-			d["disc_r"] = 0.962
+			d["disc_r"] = 0.860
 			d["planet_dir"] = Vector3(-0.14, -0.34, -0.93).normalized()
 			d["planet_ang_rad"] = 0.66
 			d["planet_atmo_col"] = Color(0.24, 0.48, 0.60)
@@ -4888,7 +4888,7 @@ func _build_profile(theater: String) -> Dictionary:
 			d["orb_sun_rot"] = Vector3(-22.0, -64.0, 0.0)
 		"lothal":
 			d["tex"] = "res://assets/planets/lothal_globe.png"
-			d["disc_r"] = 0.962
+			d["disc_r"] = 0.860
 			d["planet_dir"] = Vector3(-0.10, -0.30, -0.95).normalized()
 			d["planet_ang_rad"] = 0.66
 			d["planet_atmo_col"] = Color(0.74, 0.86, 0.96)
