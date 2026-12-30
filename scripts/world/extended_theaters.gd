@@ -231,16 +231,19 @@ void fragment() {
 	vec3 n = normalize(NORMAL);
 	vec3 v = normalize(VIEW);
 	float ndv = clamp(dot(n, v), 0.0, 1.0);
-	float gran = fbm3(n * 5.2 + vec3(TIME * 0.08, -TIME * 0.05, TIME * 0.04));
-	float spots = smoothstep(0.32, 0.78, fbm3(n * 2.8 - vec3(TIME * 0.03, TIME * 0.06, 0.0)));
-	float limb = pow(ndv, 0.62);
-	float rim_flare = pow(1.0 - ndv, 3.2);
-	vec3 deep_red = vec3(0.75, 0.16, 0.02);
-	vec3 orange_p = vec3(1.0, 0.48, 0.08);
-	vec3 white_hot = vec3(1.0, 0.92, 0.62);
-	vec3 col = mix(deep_red, orange_p, gran * 0.8 + spots * 0.25);
-	col = mix(col, white_hot, clamp(pow(gran, 1.8) * limb + rim_flare * 0.25, 0.0, 1.0));
-	ALBEDO = col * (0.85 + limb * 1.45 + rim_flare * 1.15);
+	float gran = fbm3(n * 6.8 + vec3(TIME * 0.07, -TIME * 0.04, TIME * 0.03));
+	float fine = fbm3(n * 16.0 - vec3(TIME * 0.09, TIME * 0.05, -TIME * 0.04));
+	float spots = smoothstep(0.36, 0.82, fbm3(n * 3.1 - vec3(TIME * 0.025, TIME * 0.05, 0.0)));
+	// Physical solar limb darkening (Eddington profile) + bright chromospheric rim flare
+	float limb = 0.35 + 0.65 * pow(ndv, 0.72);
+	float rim_flare = pow(1.0 - ndv, 4.2) * (0.65 + 0.35 * fine);
+	vec3 deep_red = vec3(0.62, 0.10, 0.012);
+	vec3 orange_p = vec3(1.0, 0.44, 0.06);
+	vec3 white_hot = vec3(1.0, 0.90, 0.58);
+	float cells = clamp(gran * 0.68 + fine * 0.32 - spots * 0.24, 0.0, 1.0);
+	vec3 col = mix(deep_red, orange_p, smoothstep(0.18, 0.68, cells));
+	col = mix(col, white_hot, clamp(pow(cells, 2.2) * limb + rim_flare * 0.30, 0.0, 1.0));
+	ALBEDO = col * (0.55 + limb * 1.55 + rim_flare * 1.20);
 }
 """
 

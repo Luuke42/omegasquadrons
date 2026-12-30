@@ -1244,6 +1244,10 @@ func _make_cloud_deck(tid: String) -> void:
 		_vol_cloud_deck = null
 	if not volumes:
 		_SkyVolumes.attach_effect(_world_env) # tells TAA how the stars move when the camera turns
+	if _weather_gpu == null and tid in ["coruscant", "atollon", "fondor", "endor_executor", "supremacy_dqar", "star_forge", "vong_coruscant", "dathomir", "naboo", "lucrehulk_dock"]:
+		_weather_gpu = CinemaFX.build_weather_particles("space_dust")
+		_weather_gpu.amount_ratio = 0.50
+		add_child(_weather_gpu)
 	if _vol_cloud_deck == null:
 		if not volumes and not _VolumetricCloudDeck.supports_theater(tid):
 			return

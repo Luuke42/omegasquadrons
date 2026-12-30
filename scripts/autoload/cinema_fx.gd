@@ -184,10 +184,15 @@ vec3 star_layer(vec3 d, float scale, float thresh, float radius, float gain, flo
 	float mag = (0.20 + mag_pow * 3.85) * gain;
 	float r_safe = max(radius * mix(0.66, 1.24, sqrt(mag_pow)), 0.012);
 
+	// Pixel-safe angular footprint clamp (~1.3 px at 900p/70 deg FOV) + flux conservation prevents sub-pixel star flicker!
+	float px_cell = scale * 0.00136;
+	float r_eff = max(r_safe, px_cell * 0.72);
+	float flux_aa = clamp((r_safe * r_safe) / max(r_eff * r_eff, 0.0001), 0.16, 1.0);
+
 	// Tight Gaussian pinpoint core + delicate optical Airy halo
-	float core = exp(-(dist * dist) / (r_safe * r_safe * 0.125));
-	float airy_r = r_safe * mix(0.54, 0.92, mag_pow);
-	float airy = mix(0.14, 0.36, mag_pow) * exp(-dist / max(0.008, airy_r)) * (1.0 - smoothstep(r_safe * 1.4, r_safe * 3.2, dist));
+	float core = exp(-(dist * dist) / (r_eff * r_eff * 0.145)) * flux_aa;
+	float airy_r = r_eff * mix(0.54, 0.92, mag_pow);
+	float airy = mix(0.14, 0.36, mag_pow) * exp(-dist / max(0.008, airy_r)) * (1.0 - smoothstep(r_eff * 1.4, r_eff * 3.2, dist)) * sqrt(flux_aa);
 
 	// Rare 4-point optical diffraction spikes strictly on top navigational hero stars (desktop only)
 	float spike = 0.0;
@@ -452,38 +457,54 @@ vec4 sample_globe(vec3 d, sampler2D tex, vec3 center_dir, vec3 up_hint, float ro
 
 	vec3 col = tcol * gain;
 
-	// Rotating procedural cloud wisps (subtle sunlit veil only; skipped on ecumenopolis night globes & mobile fast sky!)
+	// Rotating procedural cloud wisps (subtle sunlit veil + crisp cloud-on-ground shadow; skipped on mobile fast sky!)
 	float cl_val = 0.0;
-	if (mobile_fast_sky < 0.5 && cloud_amt > 0.01 && night_city < 0.15 && solid_mask > 0.005) {
+	if (mobile_fast_sky < 0.5 && cloud_amt > 0.01 && solid_mask > 0.005) {
 		vec2 sun_proj = vec2(dot(ld_n, pr), -dot(ld_n, pu));
 		vec2 cl_uv = (p_uv - vec2(0.5)) * 9.5 + vec2(TIME * 0.0022, -TIME * 0.0007);
 		cl_val = smoothstep(0.52, 0.78, fbm2(cl_uv)) * solid_mask * cloud_amt;
 		float cl_sh = smoothstep(0.52, 0.78, fbm2(cl_uv - sun_proj * 0.08)) * solid_mask * cloud_amt;
 		float tex_lit = smoothstep(0.06, 0.32, luma);
-		col *= (1.0 - cl_sh * 0.16 * day_term);
+		float city_atten = mix(1.0, 0.45, clamp(night_city, 0.0, 1.0));
+		col *= (1.0 - cl_sh * 0.22 * day_term * city_atten);
 		vec3 cl_col = mix(atmo_c * 0.42, vec3(0.96, 0.98, 1.0), 0.38 + 0.62 * day_term) * gain;
-		col = mix(col, cl_col, cl_val * 0.10 * tex_lit * day_term);
+		col = mix(col, cl_col, cl_val * 0.12 * tex_lit * day_term * city_atten);
 	}
 
-	// Specular ocean sun-glint (auto-masked on ocean worlds)
+	// Fine arterial city-light grid on ecumenopolis night hemisphere (Coruscant / Fondor, zero blocky squares)
+	if (mobile_fast_sky < 0.5 && night_city > 0.15 && solid_mask > 0.01) {
+		float night_k = (1.0 - smoothstep(-0.18, 0.16, ndl)) * solid_mask * night_city;
+		if (night_k > 0.005) {
+			vec2 c_uv = (p_uv - vec2(0.5)) * 46.0 / (0.62 + 0.38 * z_c);
+			vec2 c_rot = mat2(vec2(0.866, 0.5), vec2(-0.5, 0.866)) * c_uv;
+			float grid_a = pow(max(0.0, 1.0 - abs(fract(c_uv.x) - 0.5) * 8.0), 2.0) + pow(max(0.0, 1.0 - abs(fract(c_uv.y) - 0.5) * 8.0), 2.0);
+			float grid_b = pow(max(0.0, 1.0 - abs(fract(c_rot.x * 1.7) - 0.5) * 9.0), 2.0) + pow(max(0.0, 1.0 - abs(fract(c_rot.y * 1.7) - 0.5) * 9.0), 2.0);
+			float hub_mask = smoothstep(0.02, 0.24, luma) * (0.45 + 0.55 * n2(c_uv * 0.22));
+			float web = clamp((grid_a * 0.55 + grid_b * 0.45) * hub_mask, 0.0, 1.0);
+			col += vec3(1.00, 0.68, 0.30) * web * night_k * 0.42;
+		}
+	}
+
+	// Specular ocean sun-glint (auto-masked on ocean worlds; land stays matte)
 	if (cloud_amt > 0.05 && solid_mask > 0.01) {
 		float ocean_ratio = tcol.b / max(0.02, tcol.r);
 		float ocean_mask = smoothstep(1.12, 1.32, ocean_ratio) * smoothstep(0.04, 0.20, tcol.b) * solid_mask;
 		if (ocean_mask > 0.005) {
 			vec3 hv = normalize(ld_n - d);
-			float ocean_glint = pow(max(dot(sph_n, hv), 0.0), 42.0) * ocean_mask * (1.0 - cl_val) * day_term * 0.55;
+			float ocean_glint = pow(max(dot(sph_n, hv), 0.0), 56.0) * ocean_mask * (1.0 - cl_val) * day_term * 0.68;
 			col += mix(space_sun_col, vec3(1.0, 0.96, 0.88), 0.5) * ocean_glint;
 		}
 	}
 
-	// Keep real high-res ecumenopolis city web intact (no blocky procedural squares)
-	float limb_in = pow(max(0.0, 1.0 - z_c), 5.2) * solid_mask;
-	float limb_out = (1.0 - solid_mask) * exp(-pow(max(r - disc_r, 0.0) / 0.042, 2.0)) * (1.0 - smoothstep(disc_r, disc_r + 0.11, r));
-	float sunset = exp(-pow((ndl - 0.02) / 0.18, 2.0)) * solid_mask * smoothstep(0.008, 0.08, luma);
-	float atmo_lit = 0.06 + 0.84 * smoothstep(-0.16, 0.65, ndl);
-	col += (atmo_c * (limb_in * 0.34 + limb_out * 0.90) * atmo_lit + vec3(1.0, 0.42, 0.16) * sunset * limb_in * 0.24) * limb_g;
+	// Physically thin 1.5%..2% planetary atmosphere limb + warm twilight terminator (zero thick neon halos!)
+	vec3 atmo_nat = mix(vec3(dot(atmo_c, vec3(0.299, 0.587, 0.114))), atmo_c, 0.78);
+	float limb_in = pow(max(0.0, 1.0 - z_c), 6.2) * solid_mask;
+	float limb_out = (1.0 - solid_mask) * exp(-pow(max(r - disc_r, 0.0) / 0.016, 2.0)) * (1.0 - smoothstep(disc_r, disc_r + 0.040, r));
+	float sunset = exp(-pow((ndl - 0.01) / 0.14, 2.0)) * solid_mask * smoothstep(0.008, 0.08, luma);
+	float atmo_lit = 0.05 + 0.85 * smoothstep(-0.14, 0.62, ndl);
+	col += (atmo_nat * (limb_in * 0.30 + limb_out * 0.76) * atmo_lit + vec3(1.0, 0.44, 0.14) * sunset * (0.10 + limb_in * 0.28)) * limb_g;
 
-	float exo_cov = limb_out * clamp(limb_g, 0.0, 1.2) * 0.55;
+	float exo_cov = limb_out * clamp(limb_g, 0.0, 1.0) * 0.46;
 	float outer_fade = 1.0 - smoothstep(max(0.98, disc_r + 0.025), 1.12, r);
 	float cov = clamp(max(max(solid_mask, halo_mask), exo_cov), 0.0, 1.0) * outer_fade;
 
@@ -611,7 +632,8 @@ void sky() {
 
 		if (space_bg_enabled > 0.5) {
 			vec2 eq_uv = dir_to_equirect_uv(d_sky);
-			vec3 bg_tex = textureLod(space_bg_tex, eq_uv, 0.0).rgb * space_bg_gain * bg_ibl_scale;
+			vec3 bg_raw = textureLod(space_bg_tex, eq_uv, 0.0).rgb * space_bg_gain * bg_ibl_scale;
+			vec3 bg_tex = mix(vec3(dot(bg_raw, vec3(0.299, 0.587, 0.114))), bg_raw, 0.78) * 0.78;
 			space_col = bg_tex;
 			if (mobile_fast_sky > 0.5) {
 				// Mobile fast path: single texture lookup + lightweight 2-layer vector starfield (zero 3D noise!)
@@ -679,14 +701,14 @@ void sky() {
 		float sd_s = max(dot(d, s_dir_n), 0.0);
 		float s_vis = (1.0 - p_vis_a) * space_sun_gain;
 		if (s_vis > 0.001 && sd_s > 0.001) {
-			float s_disc = smoothstep(0.9992, 0.99985, sd_s) * 14.0;
-			float s_corona = pow(sd_s, 180.0) * 1.45 + pow(sd_s, 18.0) * 0.16;
+			float s_disc = smoothstep(0.99945, 0.99990, sd_s) * 16.0;
+			float s_corona = pow(sd_s, 220.0) * 1.35 + pow(sd_s, 24.0) * 0.14;
 			vec3 s_up_ref = abs(s_dir_n.y) > 0.95 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
 			vec3 s_right = normalize(cross(s_up_ref, s_dir_n));
 			vec3 s_up = normalize(cross(s_dir_n, s_right));
 			float s_x = dot(d, s_right);
 			float s_y = dot(d, s_up);
-			float s_streak = exp(-abs(s_y) * 115.0) * exp(-abs(s_x) * 8.5) * smoothstep(0.92, 0.996, sd_s) * 1.35;
+			float s_streak = exp(-abs(s_y) * 125.0) * exp(-abs(s_x) * 9.5) * smoothstep(0.94, 0.997, sd_s) * 0.85;
 			vec3 s_flare_col = mix(space_sun_col, vec3(0.76, 0.90, 1.0), 0.35);
 			space_col += (space_sun_col * (s_disc + s_corona) + s_flare_col * s_streak) * s_vis;
 		}
@@ -3887,7 +3909,7 @@ func _build_profile(theater: String) -> Dictionary:
 			d["planet_ang_rad"] = 1.24
 			d["planet_roll"] = -0.22
 			d["planet_gain"] = 1.22
-			d["planet_limb_gain"] = 0.82
+			d["planet_limb_gain"] = 0.52
 			d["planet_atmo_col"] = Color(0.30, 0.74, 1.0)
 			d["planet_cloud_amt"] = 0.18
 			d["planet_night_city"] = 0.94
@@ -3922,7 +3944,7 @@ func _build_profile(theater: String) -> Dictionary:
 			d["planet_dir"] = Vector3(0.30, -0.60, -0.74).normalized()
 			d["planet_ang_rad"] = 1.04
 			d["planet_gain"] = 1.18
-			d["planet_limb_gain"] = 0.88
+			d["planet_limb_gain"] = 0.54
 			d["planet_atmo_col"] = Color(0.24, 0.76, 1.0)
 			d["planet_cloud_amt"] = 0.42
 			d["ibl_planet_bounce"] = Color(0.24, 0.68, 0.86)
@@ -4733,7 +4755,7 @@ func _build_profile(theater: String) -> Dictionary:
 			d["planet_dir"] = Vector3(-0.24, -0.44, -0.86).normalized()
 			d["planet_ang_rad"] = 0.70
 			d["planet_gain"] = 1.12
-			d["planet_limb_gain"] = 0.64
+			d["planet_limb_gain"] = 0.44
 			d["planet_atmo_col"] = Color(0.95, 0.54, 0.30)
 			d["ibl_planet_bounce"] = Color(0.90, 0.48, 0.26)
 			d["ibl_under_col"] = Color(0.42, 0.18, 0.10)
@@ -4877,7 +4899,7 @@ func _build_profile(theater: String) -> Dictionary:
 			d["planet_dir"] = Vector3(-0.36, -0.58, -0.73).normalized()
 			d["planet_ang_rad"] = 0.78
 			d["planet_gain"] = 1.24
-			d["planet_limb_gain"] = 0.92
+			d["planet_limb_gain"] = 0.56
 			d["planet_atmo_col"] = Color(0.32, 0.78, 1.0)
 			d["planet_night_city"] = 0.88
 			d["ibl_planet_bounce"] = Color(0.36, 0.56, 0.84)
@@ -5119,6 +5141,7 @@ func _build_profile(theater: String) -> Dictionary:
 			d["disc_r"] = 0.82
 			d["planet_dir"] = Vector3(-0.34, -0.44, -0.83).normalized()
 			d["planet_ang_rad"] = 0.82
+			d["planet_limb_gain"] = 0.46
 			d["planet_atmo_col"] = Color(0.38, 0.82, 0.64)
 			d["ibl_planet_bounce"] = Color(0.30, 0.64, 0.54)
 			d["ibl_under_col"] = Color(0.10, 0.22, 0.20)
@@ -5374,7 +5397,7 @@ func _build_profile(theater: String) -> Dictionary:
 			d["planet_dir"] = Vector3(0.06, -0.42, -0.90).normalized()
 			d["planet_ang_rad"] = 0.78
 			d["planet_gain"] = 1.28
-			d["planet_limb_gain"] = 0.96
+			d["planet_limb_gain"] = 0.52
 			d["planet_atmo_col"] = Color(0.94, 0.20, 0.14)
 			d["ibl_planet_bounce"] = Color(0.88, 0.24, 0.18)
 			d["ibl_under_col"] = Color(0.62, 0.14, 0.12)
