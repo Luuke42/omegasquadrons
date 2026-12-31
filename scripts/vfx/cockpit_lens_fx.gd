@@ -619,6 +619,8 @@ var _sandstorm_col: Color = Color(0.96, 0.64, 0.34)
 var _spray_blend: float = 0.0
 var _ocean_spray_raw: float = 0.0
 var _soot_amount: float = 0.0
+var _ambient_soot_raw: float = 0.0
+var _ambient_soot_blend: float = 0.0
 var _heat_burst: float = 0.0
 var _heat_burst_col: Color = Color(1.0, 0.56, 0.22)
 var _ambient_heat_raw: float = 0.0
@@ -803,6 +805,12 @@ func set_ambient_heat_shimmer(amount: float, tint: Color = Color(1.0, 0.48, 0.16
 		_ambient_heat_blend = _ambient_heat_raw
 	_weather_dirty = true
 
+func set_ambient_ash_embers(amount: float) -> void:
+	_ambient_soot_raw = clampf(amount, 0.0, 1.0)
+	if _ambient_soot_raw > _ambient_soot_blend and _sim_time < 0.15:
+		_ambient_soot_blend = _ambient_soot_raw
+	_weather_dirty = true
+
 func trigger_canopy_weather_preview(cockpit_mode: bool = true, spray: float = 0.88, soot: float = 0.65, heat: float = 0.68, heat_tint: Color = Color(1.0, 0.56, 0.22), steer_yaw: float = 0.38, steer_pitch: float = -0.16, steer_roll: float = 0.20) -> void:
 	_preview_locked = true
 	_in_cockpit = cockpit_mode
@@ -841,7 +849,7 @@ func _process(delta: float) -> void:
 	var cur_f: int = Engine.get_process_frames()
 	if cur_f == _last_weather_tick_frame:
 		return
-	if _spray_blend <= 0.005 and _ocean_spray_raw <= 0.005 and _soot_amount <= 0.004 and _heat_burst <= 0.004 and _ambient_heat_blend <= 0.004 and _ambient_heat_raw <= 0.004 and not _weather_dirty:
+	if _spray_blend <= 0.005 and _ocean_spray_raw <= 0.005 and _soot_amount <= 0.004 and _ambient_soot_blend <= 0.004 and _ambient_soot_raw <= 0.004 and _heat_burst <= 0.004 and _ambient_heat_blend <= 0.004 and _ambient_heat_raw <= 0.004 and not _weather_dirty:
 		return
 	var dt: float = minf(maxf(delta, 0.0), 0.05)
 	_sim_time += dt
@@ -864,6 +872,10 @@ func _tick_canopy_weather(dt: float, spray_target: float) -> void:
 	if _heat_burst > 0.0:
 		_heat_burst = maxf(0.0, _heat_burst - dt * (0.44 + _heat_burst * 0.65))
 
+	var as_rate: float = 3.2 if _ambient_soot_raw > _ambient_soot_blend else 1.8
+	_ambient_soot_blend = lerpf(_ambient_soot_blend, _ambient_soot_raw, 1.0 - exp(-as_rate * dt))
+	if _ambient_soot_blend < 0.003 and _ambient_soot_raw <= 0.001:
+		_ambient_soot_blend = 0.0
 	var ah_rate: float = 3.8 if _ambient_heat_raw > _ambient_heat_blend else 2.2
 	_ambient_heat_blend = lerpf(_ambient_heat_blend, _ambient_heat_raw, 1.0 - exp(-ah_rate * dt))
 	if _ambient_heat_blend < 0.003 and _ambient_heat_raw <= 0.001:
@@ -998,8 +1010,9 @@ func _push_uniforms() -> void:
 	var eff_heat: float = clampf(maxf(_ambient_heat_blend, _heat_burst), 0.0, 1.0)
 	var heat_blend_k: float = clampf(_heat_burst / maxf(_heat_burst + _ambient_heat_blend, 0.001), 0.0, 1.0)
 	var eff_heat_col: Color = _ambient_heat_col.lerp(_heat_burst_col, heat_blend_k)
+	var eff_soot: float = clampf(maxf(_soot_amount, _ambient_soot_blend), 0.0, 1.0)
 	_mat.set_shader_parameter("spray_amount", _spray_blend)
-	_mat.set_shader_parameter("soot_amount", _soot_amount)
+	_mat.set_shader_parameter("soot_amount", eff_soot)
 	_mat.set_shader_parameter("heat_shimmer", eff_heat)
 	_mat.set_shader_parameter("heat_col", Vector3(eff_heat_col.r, eff_heat_col.g, eff_heat_col.b))
 	var is_mob_lens: bool = false
@@ -1009,7 +1022,7 @@ func _push_uniforms() -> void:
 	_mat.set_shader_parameter("mobile_mode", 1.0 if is_mob_lens else 0.0)
 	_mat.set_shader_parameter("preview_locked_u", 1.0 if _preview_locked else 0.0)
 
-	_rect.visible = (_rain_blend > 0.01) or (_boost_blend > 0.01) or (best_f_inten > 0.004) or (_cloud_density > 0.01) or (_breakout_flash > 0.005) or (_sandstorm_blend > 0.01) or (_spray_blend > 0.01) or (_soot_amount > 0.008) or (eff_heat > 0.008)
+	_rect.visible = (_rain_blend > 0.01) or (_boost_blend > 0.01) or (best_f_inten > 0.004) or (_cloud_density > 0.01) or (_breakout_flash > 0.005) or (_sandstorm_blend > 0.01) or (_spray_blend > 0.01) or (eff_soot > 0.008) or (eff_heat > 0.008)
 	_push_filmic_uniforms()
 
 func update_state(delta: float, rain_target: float, spray_target: float, speed_val: float, in_cockpit: bool, lightning_flash: float = 0.0, boosting: bool = false, steer_yaw: float = 0.0, steer_pitch: float = 0.0, steer_roll: float = 0.0) -> void:

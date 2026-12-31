@@ -76,6 +76,43 @@ float lf_n2(vec2 p) {
 	);
 }
 
+// Voronoi drifting basalt crust plates: returns x=distance to nearest tear seam, y=plate cell id
+vec2 basalt_plates(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	vec2 best_r = vec2(0.0);
+	vec2 best_id = vec2(0.0);
+	float d1 = 8.0;
+	for (int y = -1; y <= 1; y++) {
+		for (int x = -1; x <= 1; x++) {
+			vec2 o = vec2(float(x), float(y));
+			vec2 c = i + o;
+			vec2 rnd = vec2(lf_h21(c + vec2(13.7, 29.1)), lf_h21(c + vec2(47.3, 19.5)));
+			vec2 r = o + 0.14 + 0.72 * rnd - f;
+			float dd = dot(r, r);
+			if (dd < d1) {
+				d1 = dd;
+				best_r = r;
+				best_id = c;
+			}
+		}
+	}
+	float seam = 8.0;
+	for (int y = -1; y <= 1; y++) {
+		for (int x = -1; x <= 1; x++) {
+			vec2 o = vec2(float(x), float(y));
+			vec2 c = i + o;
+			vec2 rnd = vec2(lf_h21(c + vec2(13.7, 29.1)), lf_h21(c + vec2(47.3, 19.5)));
+			vec2 r = o + 0.14 + 0.72 * rnd - f;
+			vec2 diff = r - best_r;
+			if (dot(diff, diff) > 0.0001) {
+				seam = min(seam, dot(0.5 * (best_r + r), normalize(diff)));
+			}
+		}
+	}
+	return vec2(seam, lf_h21(best_id));
+}
+
 vec2 unpack_nrm(vec2 rg) {
 	vec2 xy = rg * 2.0 - 1.0;
 	float z = sqrt(max(0.04, 1.0 - clamp(dot(xy, xy), 0.0, 0.96)));
@@ -109,9 +146,22 @@ void fragment() {
 	vec2 uv0 = base_uv - vel * ph0;
 	vec2 uv1 = base_uv - vel * ph1 + vec2(0.37, 0.61);
 
-	// Secondary large-scale raft breakup (prevents tiling over multi-kilometer magma lakes!)
+	// Secondary large-scale raft breakup + strongly domain-warped drifting cooling basalt crust plates (Mustafar 2.0!)
 	vec2 macro_uv = v_wpos.xz * (uv_scale * 0.24) - flow_dir * (TIME * time_scale * 0.08 * chan_speed);
 	float raft_macro = lf_n2(macro_uv) * 0.65 + lf_n2(macro_uv * 2.1 + vec2(4.1, -2.7)) * 0.35;
+	vec2 pw1 = vec2(lf_n2(base_uv * 0.45 + vec2(1.7, -3.2)), lf_n2(base_uv * 0.45 + vec2(-2.9, 4.1))) - 0.5;
+	vec2 pw2 = vec2(lf_n2(base_uv * 1.45 + vec2(5.3, 2.1)), lf_n2(base_uv * 1.45 + vec2(-4.4, -1.8))) - 0.5;
+	vec2 pw3 = vec2(lf_n2(base_uv * 3.80 + vec2(-1.2, 6.7)), lf_n2(base_uv * 3.80 + vec2(7.1, -3.5))) - 0.5;
+	vec2 plate_warp = pw1 * 0.85 + pw2 * 0.38 + pw3 * 0.14;
+	vec2 pl0 = basalt_plates(uv0 * 0.42 + plate_warp);
+	vec2 pl1 = basalt_plates(uv1 * 0.42 + plate_warp);
+	float plate_seam = mix(pl0.x, pl1.x, blend);
+	float plate_id = mix(pl0.y, pl1.y, blend);
+	// Irregular tectonic stress: only actively shearing seams tear wide; calm basins crust over dark!
+	float stress = smoothstep(0.24, 0.86, raft_macro * 0.72 + lf_n2(uv0 * 1.15) * 0.28);
+	float seam_width = mix(0.012, 0.078, chan_speed) * (0.28 + 1.15 * stress);
+	float plate_tear = (1.0 - smoothstep(seam_width * 0.22, seam_width, plate_seam)) * (0.45 + 0.55 * stress);
+	float plate_dark = smoothstep(seam_width * 0.85, seam_width * 2.4, plate_seam);
 
 	float crack_heat = 0.0;
 	vec3 crust_alb = vec3(0.032, 0.024, 0.022);
@@ -122,7 +172,7 @@ void fragment() {
 		float mip_b = mix(0.0, 0.55, max(dist_aa * 0.7, graze_aa * 0.8));
 		vec3 alb0 = texture(lava_alb_tex, uv0, mip_b).rgb;
 		vec3 alb1 = texture(lava_alb_tex, uv1, mip_b).rgb;
-		crust_alb = mix(alb0, alb1, blend) * vec3(0.26, 0.22, 0.21);
+		crust_alb = mix(alb0, alb1, blend) * vec3(0.24, 0.20, 0.19) * mix(0.76, 1.12, plate_id);
 
 		vec3 emi0 = texture(lava_emi_tex, uv0, mip_b).rgb;
 		vec3 emi1 = texture(lava_emi_tex, uv1, mip_b).rgb;
@@ -130,7 +180,7 @@ void fragment() {
 
 		float rgh0 = texture(lava_rgh_tex, uv0, mip_b).r;
 		float rgh1 = texture(lava_rgh_tex, uv1, mip_b).r;
-		crust_rgh = mix(0.68, 0.95, mix(rgh0, rgh1, blend));
+		crust_rgh = mix(0.68, 0.96, mix(rgh0, rgh1, blend));
 
 		if (cam_d < 900.0) {
 			vec2 n0 = unpack_nrm(texture(lava_nrm_tex, uv0, mip_b + 0.15).rg);
@@ -138,11 +188,11 @@ void fragment() {
 			n_slope = mix(n0, n1, blend) * (1.0 - smoothstep(280.0, 900.0, cam_d));
 		}
 
-		// Narrow the glowing fissures so strictly ~15..25% of river surface glows brightly (Plan G.1)!
-		// Banks cool faster into darker crust; fast channel center stays hotter and more fractured.
+		// Combine drifting basalt plate tears with fine scan cracks (75..85% dark jagged crust, glowing magma seams!)
 		float shore_cool = mix(0.14, -0.05, chan_speed);
 		float raft_mod = (raft_macro - 0.5) * 0.24 + shore_cool;
-		crack_heat = smoothstep(0.26 + raft_mod, 0.72 + raft_mod * 0.5, raw_e);
+		float fine_crack = smoothstep(0.28 + raft_mod, 0.72 + raft_mod * 0.5, raw_e);
+		crack_heat = clamp(max(plate_tear * (0.85 + 0.25 * fine_crack), fine_crack * (1.0 - plate_dark * 0.55)), 0.0, 1.0);
 	} else {
 		// Clean procedural fallback if scan_lava004 is absent
 		float n0 = lf_n2(uv0 * 4.2) * 0.65 + lf_n2(uv0 * 9.5 + vec2(3.1, -1.7)) * 0.35;
@@ -150,8 +200,9 @@ void fragment() {
 		float nm = mix(n0, n1, blend);
 		float ridge = 1.0 - abs(nm * 2.0 - 1.0);
 		float thresh = mix(0.78, 0.64, chan_speed) + (raft_macro - 0.5) * 0.14;
-		crack_heat = smoothstep(thresh, min(0.98, thresh + 0.22), ridge);
-		crust_alb = vec3(0.028, 0.020, 0.018) * (0.75 + 0.50 * nm);
+		float fine_crack = smoothstep(thresh, min(0.98, thresh + 0.22), ridge);
+		crack_heat = clamp(max(plate_tear * 0.92, fine_crack * (1.0 - plate_dark * 0.50)), 0.0, 1.0);
+		crust_alb = vec3(0.026, 0.019, 0.017) * (0.72 + 0.50 * nm) * mix(0.78, 1.12, plate_id);
 	}
 
 	// Subtle breathing pulse along the fast magma core + cool crusted shore transition (f_s.a)
@@ -2635,6 +2686,12 @@ func _build_mustafar(surface_root: Node3D, vfx: SpaceVFX, perch_ctrl: VulturePer
 			_apply_aniso_recursive(march)
 			surface_root.add_child(march)
 			CollisionBaker.attach_mesh_colliders(march, 2, false, 3.0)
+
+	# 7. Mustafar 2.0 Live Volcanic Eruption Director (cauliflower ash columns, pyroclastic surges, lava bombs & ash lightning)
+	var must_volc := MustafarVolcanoFX.new()
+	must_volc.name = "MustafarVolcanoFX"
+	surface_root.add_child(must_volc)
+	must_volc.setup(vfx, Callable(self, "_sample_mustafar_caldera_y"))
 
 	surface_root.add_child(CinemaFX.build_volumetric_weather_volume(
 		"MustafarPyroclasticAshVolume",

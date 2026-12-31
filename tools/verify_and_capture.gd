@@ -1444,7 +1444,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 
 	# 17. v0.10.0 / v0.11.0 / v0.17.0 Mobile Performance, Touch Controls, Auto-Detect & Multi-Platform Export Config
 	var pg_txt := FileAccess.get_file_as_string("res://project.godot")
-	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.29.0\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
+	for req_pg in ["config/name=\"Omega Squadrons\"", "config/version=\"0.30.0\"", "AppUpdater=\"*res://scripts/autoload/app_updater.gd\"", "renderer/rendering_method.mobile=\"mobile\"", "import_etc2_astc=true", "window/handheld/orientation=4"]:
 		if not (req_pg in pg_txt):
 			push_error("SELFTEST: project.godot missing required entry: %s" % req_pg)
 			ok = false
@@ -1673,10 +1673,10 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	st.set("splitscreen_enabled", prev_split19)
 	st.call("save_settings")
 
-	# 20. v0.12.0+ Extended Theaters (32 total including v0.28.0 Eadu, Lothal, Dathomir) & Flyable Lucrehulk Interior
+	# 20. v0.12.0+ Extended Theaters (33 total including v0.30.0 The Maw: Twin Black Holes) & Flyable Lucrehulk Interior
 	var th_all: Array = cat.get("THEATERS")
-	if th_all.size() != 32:
-		push_error("SELFTEST: expected 32 chronological theaters, got %d" % th_all.size())
+	if th_all.size() != 33:
+		push_error("SELFTEST: expected 33 chronological theaters, got %d" % th_all.size())
 		ok = false
 	for th_d in th_all:
 		var th_id := str(th_d.get("id", ""))
@@ -1876,7 +1876,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		ok = false
 	else:
 		var nc0: Dictionary = vp_naboo.call("get_counts")
-		if int(nc0.get("total", 0)) < 32:
+		if int(nc0.get("total", 0)) < 33:
 			push_error("SELFTEST: expected >=32 perched Vultures on Naboo, got %s" % str(nc0))
 			ok = false
 		var sc_n: int = int(vp_naboo.call("force_scramble_near", Vector3(0.0, 128.0, -960.0), 700.0, 0.55))
@@ -3076,7 +3076,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	if upd30 != null and upd30.get_script() is GDScript:
 		upd_fb30 = str((upd30.get_script() as GDScript).get_script_constant_map().get("FALLBACK_VERSION", ""))
 	var th30: Array = cat.get("THEATERS")
-	if str(st.get("app_version")) != "0.29.0" or upd_fb30 != "0.29.0" or all_ships.size() != 92 or th30.size() != 32 or ost_count != 14:
+	if str(st.get("app_version")) != "0.30.0" or upd_fb30 != "0.30.0" or all_ships.size() != 92 or th30.size() != 33 or ost_count != 14:
 		push_error("SELFTEST: v0190 release integrity mismatch (app_ver=%s upd_fb=%s ships=%d theaters=%d classical=%d)" % [
 			str(st.get("app_version")), upd_fb30, all_ships.size(), th30.size(), ost_count
 		])
@@ -8224,8 +8224,8 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 		push_error("SELFTEST: v02520 Scarif surface Rebel outro must use scarif_rebel_surface without orbital shield-gate (%s)" % str(sc_ally87.get("archetype", "")))
 		ok = false
 	var all_o87: Array = outro_reg87.call("get_all_ids") as Array
-	if all_o87.size() != 32:
-		push_error("SELFTEST: v02520 modular BattleOutroTheaters must expose 32 theaters (got %d)" % all_o87.size())
+	if all_o87.size() != 33:
+		push_error("SELFTEST: v02520 modular BattleOutroTheaters must expose 33 theaters (got %d)" % all_o87.size())
 		ok = false
 	else:
 		for tid87 in all_o87:
@@ -9334,6 +9334,72 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 			ok = false
 	b104.free()
 	await process_frame
+
+	# 105. v0.30.0: Cauliflower/Cyclone Clouds, Mustafar 2.0 Plates & Erupting Volcanoes, Map #33 "The Maw" Twin Black Holes, Mando N-1 & Delta-7 Fixes
+	var sky_fx_src105 := FileAccess.get_file_as_string("res://scripts/vfx/sky_volumes_fx.gd")
+	if not ("cauliflower_dome" in sky_fx_src105 and "arm_band" in sky_fx_src105):
+		push_error("SELFTEST: v0300 sky_volumes_fx.gd missing cauliflower_dome or cyclone spiral arm_band")
+		ok = false
+	for req_v030 in [
+		"res://scripts/world/mustafar_volcano_fx.gd",
+		"res://scripts/vfx/binary_black_hole_fx.gd",
+		"res://scripts/world/maw_black_hole_director.gd",
+		"res://assets/env/maw_installation_aaa.glb",
+		"res://assets/maps/the_maw.jpg",
+		"res://assets/planets/the_maw_globe.png",
+	]:
+		if not ResourceLoader.exists(req_v030):
+			push_error("SELFTEST: v0300 missing required asset/script %s" % req_v030)
+			ok = false
+	var mn1_sp105: Dictionary = all_ships.get("mando_n1", {}) as Dictionary
+	var mn1_e105: Array = mn1_sp105.get("engines3d", []) as Array
+	if mn1_e105.size() != 3 or float((mn1_e105[1] as Array)[2]) > -0.20:
+		push_error("SELFTEST: v0300 mando_n1 wing turbine engines3d must sit flush at z~-0.27 (got %s)" % str(mn1_e105))
+		ok = false
+	# Verify Mustafar 2.0 live volcanic director + cockpit ash embers
+	st.set("selected_map_id", "mustafar")
+	st.set("selected_ship_id", "eta2_mustafar")
+	st.set("selected_faction", "alliance")
+	st.set("explorer_mode", true)
+	st.set("arriving_from_hyperspace", false)
+	var b105_m := (ResourceLoader.load("res://scenes/starfighter_battle.tscn") as PackedScene).instantiate() as Node3D
+	root.add_child(b105_m)
+	await process_frame
+	await process_frame
+	if b105_m.find_child("MustafarVolcanoFX", true, false) == null:
+		push_error("SELFTEST: v0300 mustafar missing MustafarVolcanoFX erupting caldera director")
+		ok = false
+	b105_m.free()
+	await process_frame
+	# Verify Map #33 "the_maw" Twin Black Holes + Maw Installation + unified dual-singularity gravity + Delta-7 retracted gear
+	st.set("selected_map_id", "the_maw")
+	st.set("selected_ship_id", "delta7_plokoon")
+	st.set("selected_faction", "alliance")
+	st.set("explorer_mode", true)
+	st.set("arriving_from_hyperspace", false)
+	var b105_w := (ResourceLoader.load("res://scenes/starfighter_battle.tscn") as PackedScene).instantiate() as Node3D
+	root.add_child(b105_w)
+	await process_frame
+	await process_frame
+	var maw_dir105: Node = b105_w.get("_maw_director") as Node
+	if maw_dir105 == null or not maw_dir105.has_method("compute_gravity_accel"):
+		push_error("SELFTEST: v0300 the_maw missing MawBlackHoleDirector")
+		ok = false
+	else:
+		var g_left105: Vector3 = maw_dir105.call("compute_gravity_accel", Vector3(-900.0, 120.0, -2150.0)) as Vector3
+		var g_right105: Vector3 = maw_dir105.call("compute_gravity_accel", Vector3(900.0, -120.0, -2150.0)) as Vector3
+		if g_left105.x >= -1.0 or g_right105.x <= 1.0:
+			push_error("SELFTEST: v0300 the_maw dual-singularity gravity direction invalid (L=%s R=%s)" % [str(g_left105), str(g_right105)])
+			ok = false
+	if b105_w.find_child("MawInstallationAAA", true, false) == null:
+		push_error("SELFTEST: v0300 the_maw missing MawInstallationAAA centerpiece")
+		ok = false
+	var pl105: Node = b105_w.get("_player") as Node
+	if pl105 != null and float(pl105.get("_gear_deploy_t")) > 0.01:
+		push_error("SELFTEST: v0300 delta7_plokoon landing gear must be retracted (0.0) on in-flight battle spawn!")
+		ok = false
+	b105_w.free()
+	await process_frame
 	st.set("explorer_mode", prev_exp100)
 
 	ok = _run_graphics_selftest(st, cfx) and ok
@@ -9345,7 +9411,7 @@ func _run_gameplay_selftest(st: Node, cat: Node) -> bool:
 	st.set("selected_faction", prev_fac83)
 	st.set("arriving_from_hyperspace", prev_hyp83)
 
-	print("SELFTEST_STATUS: ok=%s (104/104, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=32, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, v0234FiresprayLiveriesAtAt20DegSideGunsExegolAllEraHDTheaterCards, v0235FourAAACockpitsDelta7FiresprayUWingArc170, v0236DynamicBlasterBoltIllumination, v0237HangarLaunchFadeToBlack, v0237SmoothHitReaction, v0240AllMapsAndAsteroidsGeonosisAAA, v0241Cloudflare2ServerMPAndILMOrbitalKit, v0242AAAPorvidenceAndCisMissileFrigate, v0243N1SnowspeederCockpitsBuzzDroidsAndCinematicAI, v0244Eta2PitchExteriorBuzzAndIonDisable, v0245SpaceVacuumLightingAndDeathStarTrench, v0247PerWorldStarWars3DFilmLUTs, v0248CloudCarAAAExteriorAndKennerNativeCockpit, v0249EraFactionStarWarsCockpitUIAndXHighCloudCar, v0250BiggerBuzzDroidsDarkEta2AndCockpitShadows, v0251AsymmetricCockpitLaserOrigins, v0252CockpitGlassReflectionsScratchesAndDamage, v0253GhostAAACockpitAndNativeHUD, v0254FourXHighCockpitsPbrAndRealExteriorShells, v0255BWingAndGauntletXHighCockpits, v0256BidirectionalPlanetSpaceTransition, v0257Z95HeadhunterXHighCockpit, v0257DeathStarSeamlessMoonScale, v0258ElevenPointXHighWave, v0259GamepadRemapAndDpadLook, v02511SquadronsL3BoostDriftAnd23Abilities, v02512SquadronsPowerManagement, v02513EndorDs2StraightSuperlaser, v02514MobileRogue3DSeismicVacuumFalconMuzzleAtollonIsdWingmanFormation, v02515SlimLasersAtAtGroundPursuerMissTwinMissileSpinNarkina5SintaGlacierWowPassScarifRamGroundSketchfabFleetPloKoonRazorCrestGeonosisOutro, v02516ScarifSurfaceAndRamAAAFilmSpeedWalkersGreyAtAtCannonsRealMeshJakkuMandaloreDestructibleCity, v02517All87AndGroundMuzzlesAll28OutrosFilmRefLasers2sLegalIntro, v02518ThirdPartyLicensesAndDriftSafeBlasterBallistics, v02519SmoothHyperspaceSFoilsPhysicalHammerheadBridgeFilmRefAtAct, v02520FondorBf2ShipyardHangarSplitNarkina5XWingScarifSurfaceOutro56Overhaul, v0260Battlefront2FrostbiteGraphicsOverhaul, v0262AAAWingRipTerminalFlightIonHalo, v0263ThirteenPointPolishWave, v0270SevenPillarAAADroidHeadlights, v0271FondorMonumental4ISDColorAndSteadyTieAudio, v0272DeepSpaceAudioCalibAndAtActV5, v0273MultiAgentAtActV6And72FotgSounds, v0273TabbedOptionsCustomPlaylistSlimPauseCisHangarXWingGearGeonosisCleanAnd18AgentStarkillerAAA, v0274ActiveOnlyRearGunners, v0276RestoredOrigFleetIlmPbrAnd10AAACockpits, v0277VrAccessibilityAndOptionsVrTab, v0277AAACockpitEffects4Pillars, v0278Order66CatoNeimoidiaSoloJedi, v0280EaduLothalDathomirThreeNewTheaters, v0280TwentyTwoSketchfabAAAModelsAndLicenses, v0280BespinColossalMegacity4600m, v0282LothalColossalMegacityAnd3DFarmlands, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
+	print("SELFTEST_STATUS: ok=%s (105/105, ships=%d, foldCheck, boostFold, muzzleAlign, torpedo, real3DCapSubs, splitscreen, cockpitEverywhere, v090Hangars, waterPhysics, largeCam, R3Orbit, headlights, hyperspace, v0100MobileTouchCI, v0110BrowserParity, v0110ZeroJitterCam, v0120ExtendedTheaters=33, v0190ClassicalOST=%d, v0141VultureWalkerPerchScramble, v0142AppUpdater, v0151ScarifPlanetaryShield, v0152KaminoHighWaves, v0160OmegaBrandingUIAndControls, v0161CollisionsScaleLightsHyperspaceAstromech, v0162VultureWalkerAudioHeroCapRespawnSplitMP, v0163WorldsSkyboxesSpaceCloudsStarkillerLightning, v0165ExportedResourceLoaderAndMobileUIScale, v0166MandaloreJakkuAndInAppOtaUpdater, v0170MobileTouchBriefingHyenaAndWorldPhotogrammetry, v0171AWingAAACanopyAndCockpitMFD, v0174MobileTouchCollisionsCoreShipWingsGhostXWingDelta7, v0175AWingOrigHangarPosesGhostDelta7BespinNoDS2EscortInertia, v0176ScarifWalkersAndArchipelagoLayout, v0177CoruscantSpacingPbrLucrehulkIconHudAll79Engines, v0180Order42AndBF2FilmParityAudit, v0190CloudsHothMapReviewMonCalaClassicalCreditsBespinTibanna, v0200PlaytestWaveEta2CamOrder42WalkersRagdollDevastatorHinge, v0210RealWorld20kmDEMClipmapJakkuTatooineBtlbUpdaterChronoNext, v0220BattlefrontTerrainMosEisleyOmegaExeEndlessExplorerHothSwbf2PreloadHyperspacePoeBtlbBattlefrontMenu, v0230CapitalHullRaycastCamerasAIClassAgilityKillFXWalkerOverhaulBF2Geonosis20km, v0231GeonosisVolumetricSandstorm, v0232LaatCockpitHardcellDarkHorizon, v0233AllMapsAAAOverhaul, v0234FiresprayLiveriesAtAt20DegSideGunsExegolAllEraHDTheaterCards, v0235FourAAACockpitsDelta7FiresprayUWingArc170, v0236DynamicBlasterBoltIllumination, v0237HangarLaunchFadeToBlack, v0237SmoothHitReaction, v0240AllMapsAndAsteroidsGeonosisAAA, v0241Cloudflare2ServerMPAndILMOrbitalKit, v0242AAAPorvidenceAndCisMissileFrigate, v0243N1SnowspeederCockpitsBuzzDroidsAndCinematicAI, v0244Eta2PitchExteriorBuzzAndIonDisable, v0245SpaceVacuumLightingAndDeathStarTrench, v0247PerWorldStarWars3DFilmLUTs, v0248CloudCarAAAExteriorAndKennerNativeCockpit, v0249EraFactionStarWarsCockpitUIAndXHighCloudCar, v0250BiggerBuzzDroidsDarkEta2AndCockpitShadows, v0251AsymmetricCockpitLaserOrigins, v0252CockpitGlassReflectionsScratchesAndDamage, v0253GhostAAACockpitAndNativeHUD, v0254FourXHighCockpitsPbrAndRealExteriorShells, v0255BWingAndGauntletXHighCockpits, v0256BidirectionalPlanetSpaceTransition, v0257Z95HeadhunterXHighCockpit, v0257DeathStarSeamlessMoonScale, v0258ElevenPointXHighWave, v0259GamepadRemapAndDpadLook, v02511SquadronsL3BoostDriftAnd23Abilities, v02512SquadronsPowerManagement, v02513EndorDs2StraightSuperlaser, v02514MobileRogue3DSeismicVacuumFalconMuzzleAtollonIsdWingmanFormation, v02515SlimLasersAtAtGroundPursuerMissTwinMissileSpinNarkina5SintaGlacierWowPassScarifRamGroundSketchfabFleetPloKoonRazorCrestGeonosisOutro, v02516ScarifSurfaceAndRamAAAFilmSpeedWalkersGreyAtAtCannonsRealMeshJakkuMandaloreDestructibleCity, v02517All87AndGroundMuzzlesAll28OutrosFilmRefLasers2sLegalIntro, v02518ThirdPartyLicensesAndDriftSafeBlasterBallistics, v02519SmoothHyperspaceSFoilsPhysicalHammerheadBridgeFilmRefAtAct, v02520FondorBf2ShipyardHangarSplitNarkina5XWingScarifSurfaceOutro56Overhaul, v0260Battlefront2FrostbiteGraphicsOverhaul, v0262AAAWingRipTerminalFlightIonHalo, v0263ThirteenPointPolishWave, v0270SevenPillarAAADroidHeadlights, v0271FondorMonumental4ISDColorAndSteadyTieAudio, v0272DeepSpaceAudioCalibAndAtActV5, v0273MultiAgentAtActV6And72FotgSounds, v0273TabbedOptionsCustomPlaylistSlimPauseCisHangarXWingGearGeonosisCleanAnd18AgentStarkillerAAA, v0274ActiveOnlyRearGunners, v0276RestoredOrigFleetIlmPbrAnd10AAACockpits, v0277VrAccessibilityAndOptionsVrTab, v0277AAACockpitEffects4Pillars, v0278Order66CatoNeimoidiaSoloJedi, v0280EaduLothalDathomirThreeNewTheaters, v0280TwentyTwoSketchfabAAAModelsAndLicenses, v0280BespinColossalMegacity4600m, v0282LothalColossalMegacityAnd3DFarmlands, v0300CauliflowerCloudsMustafarVolcanoTheMawAndMandoDelta7Fixes, invertY, rollSign, camLag, collision, AT-AT, shieldsDrop, playlist=%d, signatures)" % [str(ok), all_ships.size(), ost_count, pl_maps.size()])
 	return ok
 
 # The graphics packages: levels of detail, room fog, round particles, graphics modes, no personal paths in public files

@@ -5444,6 +5444,36 @@ func _build_profile(theater: String) -> Dictionary:
 			d["orb_rim_col"] = Color(0.26, 0.92, 0.66)
 			d["orb_rim_e"] = 0.24
 			d["orb_rim_rot"] = Vector3(-12.0, 118.0, 0.0)
+		"the_maw":
+			d["tex"] = "res://assets/planets/the_maw_globe.png"
+			d["disc_r"] = 0.84
+			d["planet_enabled"] = 0.0
+			d["orbital_start"] = true
+			d["ibl_planet_bounce"] = Color(0.95, 0.56, 0.22)
+			d["ibl_under_col"] = Color(0.22, 0.42, 0.78)
+			d["ibl_intensity"] = 0.72
+			d["nebula_a"] = Color(0.16, 0.07, 0.025)
+			d["nebula_b"] = Color(0.035, 0.085, 0.18)
+			d["haze_tint"] = Color(0.09, 0.045, 0.02)
+			d["nebula_strength"] = 1.05
+			d["orb_amb"] = 0.046
+			d["orb_exp"] = 0.96
+			d["grade_bright"] = 1.00
+			d["grade_contrast"] = 1.18
+			d["grade_sat"] = 1.12
+			d["glow_hdr_threshold"] = 1.32
+			d["glow_intensity"] = 0.56
+			d["glow_strength"] = 0.96
+			d["glow_bloom"] = 0.080
+			d["orb_sun_col"] = Color(1.0, 0.86, 0.66)
+			d["orb_sun_e"] = 4.40
+			d["orb_sun_rot"] = Vector3(-18.0, -52.0, 0.0)
+			d["orb_fill_col"] = Color(0.36, 0.66, 1.0)
+			d["orb_fill_e"] = 0.62
+			d["orb_fill_rot"] = Vector3(14.0, 62.0, 0.0)
+			d["orb_rim_col"] = Color(1.0, 0.54, 0.18)
+			d["orb_rim_e"] = 0.34
+			d["orb_rim_rot"] = Vector3(-10.0, -125.0, 0.0)
 		"sinta_glacier":
 			d["tex"] = ""
 			d["planet_enabled"] = 0.0
@@ -5712,6 +5742,8 @@ func _apply_space_sector_profile(theater: String, d: Dictionary) -> void:
 			sector = "ice_nebula"; rot_y = 0.15; tilt_x = 0.08; bg_gain = 0.52
 		"geonosis_rings":
 			sector = "amber_dust"; rot_y = 0.32; tilt_x = -0.12; bg_gain = 0.84
+		"the_maw":
+			sector = "amber_dust"; rot_y = -1.48; tilt_x = 0.16; bg_gain = 0.92
 		_:
 			sector = "outer_rim"; rot_y = 0.35; tilt_x = 0.08; bg_gain = 0.84
 
@@ -5981,8 +6013,8 @@ func _get_theater_gi_profile(theater_id: String, is_space_theater: bool) -> Dict
 			return {"ssao_r": 2.8, "ssao_i": 2.30, "ssao_p": 1.38, "ssao_d": 0.74, "ssao_h": 0.04, "ssao_sh": 0.95, "ssil_r": 8.5, "ssil_i": 0.72, "bounce_col": Color(0.32, 0.62, 0.94), "bounce_e": 0.36}
 		"sinta_glacier":
 			return {"ssao_r": 2.5, "ssao_i": 2.10, "ssao_p": 1.32, "ssao_d": 0.72, "ssao_h": 0.04, "ssao_sh": 0.94, "ssil_r": 9.0, "ssil_i": 0.88, "bounce_col": Color(0.24, 0.78, 0.98), "bounce_e": 0.44}
-		"coruscant", "endor_executor", "supremacy_dqar", "atollon", "vong_coruscant", "dathomir":
-			return {"ssao_r": 2.4, "ssao_i": 2.15, "ssao_p": 1.35, "ssao_d": 0.72, "ssao_h": 0.04, "ssao_sh": 0.95, "ssil_r": 8.0, "ssil_i": 0.66, "bounce_col": Color(0.84, 0.22, 0.18) if tid == "dathomir" else (Color(0.74, 0.62, 0.46) if tid == "coruscant" else Color(0.34, 0.54, 0.82)), "bounce_e": 0.36 if tid == "dathomir" else 0.30}
+		"coruscant", "endor_executor", "supremacy_dqar", "atollon", "vong_coruscant", "dathomir", "the_maw":
+			return {"ssao_r": 2.4, "ssao_i": 2.15, "ssao_p": 1.35, "ssao_d": 0.72, "ssao_h": 0.04, "ssao_sh": 0.95, "ssil_r": 8.0, "ssil_i": 0.66, "bounce_col": Color(0.92, 0.52, 0.22) if tid == "the_maw" else (Color(0.84, 0.22, 0.18) if tid == "dathomir" else (Color(0.74, 0.62, 0.46) if tid == "coruscant" else Color(0.34, 0.54, 0.82))), "bounce_e": 0.38 if tid == "the_maw" else (0.36 if tid == "dathomir" else 0.30)}
 		"bespin_sunset", "bespin_day":
 			return {"ssao_r": 2.2, "ssao_i": 1.95, "ssao_p": 1.28, "ssao_d": 0.68, "ssao_h": 0.045, "ssao_sh": 0.94, "ssil_r": 9.2, "ssil_i": 1.15, "bounce_col": Color(1.0, 0.56, 0.28) if tid == "bespin_sunset" else Color(0.96, 0.88, 0.72), "bounce_e": 0.54}
 		"geonosis", "tatooine", "jakku", "lothal":

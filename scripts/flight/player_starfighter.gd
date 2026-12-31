@@ -522,21 +522,11 @@ func setup(p_ship_id: String, p_faction: String, p_vfx: SpaceVFX) -> void:
 	_wings_fold_eval_last = 0.0
 	_wings_unfold_hold_t = 0.0
 	_wings_unfold_sfx_pending = false
+	_gear_deploy_t = 0.0
+	_gear_retract_delay = 0.0
+	_gear_sfx_played = true
 	if ShipCatalog.has_landing_gear(_model):
-		if not SquadronState.arriving_from_hyperspace:
-			_gear_deploy_t = 1.0
-			_gear_retract_delay = 0.25
-			_gear_sfx_played = false
-			ShipCatalog.set_landing_gear_state(_model, 1.0)
-		else:
-			_gear_deploy_t = 0.0
-			_gear_retract_delay = 0.0
-			_gear_sfx_played = true
-			ShipCatalog.set_landing_gear_state(_model, 0.0)
-	else:
-		_gear_deploy_t = 0.0
-		_gear_retract_delay = 0.0
-		_gear_sfx_played = true
+		ShipCatalog.set_landing_gear_state(_model, 0.0)
 	_astro_rng.randomize()
 	_astromech_dome = ShipCatalog.find_astromech_dome(_model)
 	if _astromech_dome != null:
@@ -5772,15 +5762,11 @@ func respawn_as_ship(new_ship_id: String) -> void:
 		_wings_folded = false
 		_wings_want_prev = false
 		_wings_fold_t = 0.0
+		_gear_deploy_t = 0.0
+		_gear_retract_delay = 0.0
+		_gear_sfx_played = true
 		if ShipCatalog.has_landing_gear(_model):
-			_gear_deploy_t = 1.0
-			_gear_retract_delay = 0.25
-			_gear_sfx_played = false
-			ShipCatalog.set_landing_gear_state(_model, 1.0)
-		else:
-			_gear_deploy_t = 0.0
-			_gear_retract_delay = 0.0
-			_gear_sfx_played = true
+			ShipCatalog.set_landing_gear_state(_model, 0.0)
 		_astromech_dome = ShipCatalog.find_astromech_dome(_model)
 		if _astromech_dome != null:
 			_astro_base_yaw = _astromech_dome.rotation.y
@@ -5851,21 +5837,11 @@ func _do_respawn() -> void:
 	_wings_fold_eval_last = 0.0
 	_wings_unfold_hold_t = 0.0
 	_wings_unfold_sfx_pending = false
+	_gear_deploy_t = 0.0
+	_gear_retract_delay = 0.0
+	_gear_sfx_played = true
 	if ShipCatalog.has_landing_gear(_model):
-		if not SquadronState.arriving_from_hyperspace:
-			_gear_deploy_t = 1.0
-			_gear_retract_delay = 0.25
-			_gear_sfx_played = false
-			ShipCatalog.set_landing_gear_state(_model, 1.0)
-		else:
-			_gear_deploy_t = 0.0
-			_gear_retract_delay = 0.0
-			_gear_sfx_played = true
-			ShipCatalog.set_landing_gear_state(_model, 0.0)
-	else:
-		_gear_deploy_t = 0.0
-		_gear_retract_delay = 0.0
-		_gear_sfx_played = true
+		ShipCatalog.set_landing_gear_state(_model, 0.0)
 	hull = max_hull
 	_ck_glass_hits = 0
 	_ck_glass_damage = 0.0

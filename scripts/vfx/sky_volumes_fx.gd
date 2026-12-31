@@ -152,12 +152,18 @@ float cloud_body(vec3 p, out float h) {
 	vec2 g = p.xz;
 	float hole = 0.0;
 	if (EYE_K > 0.0) {
-		// storm eye: the clouds wind around a calm centre
+		// Cyclone vortex: logarithmic spiral cloud arms winding tightly around a calm storm eye
 		vec2 e = g - EYE_POS;
 		float r = max(length(e), 60.0);
-		float a = log(r) * 1.9 * EYE_K - NOW * 0.030;
-		g = EYE_POS + vec2(e.x * cos(a) - e.y * sin(a), e.x * sin(a) + e.y * cos(a));
-		hole = (1.0 - smoothstep(EYE_R * 0.55, EYE_R * (1.05 + h * 0.7), r)) * 2.2;
+		float rn = r / max(EYE_R, 120.0);
+		float pull = 1.0 - smoothstep(0.0, 4.8, rn);
+		float a = (log(r) * 1.95 + 1.85 * pull / (0.65 + rn * 0.45)) * EYE_K - NOW * 0.034;
+		vec2 rot_e = vec2(e.x * cos(a) - e.y * sin(a), e.x * sin(a) + e.y * cos(a));
+		g = EYE_POS + rot_e;
+		float ang_s = atan(rot_e.y, rot_e.x);
+		float arm_band = (0.58 + 0.28 * sin(ang_s * 3.0 + 0.45) + 0.14 * sin(ang_s * 5.0 + 1.80)) * exp(-pow((rn - 1.45) / 1.35, 2.0));
+		float eyewall = 0.52 * exp(-pow((rn - 1.02) / 0.28, 2.0));
+		hole = (1.0 - smoothstep(EYE_R * 0.52, EYE_R * (1.02 + h * 0.65), r)) * 2.35 - (arm_band * 0.36 + eyewall * 0.42) * EYE_K;
 	}
 	vec2 q = g + WIND + LEAN_DIR * (h * h * L_SHEAR);
 	vec4 w = textureLod(weather_tex, q * WEATHER_INV, 0.0);
@@ -210,7 +216,7 @@ float cloud_density(vec3 p, bool fine, float t, out float h, out float body, out
 		body = mix(body, d, 0.6);                       // creases and light follow the small bulges too
 	}
 	gap = max(-d, 0.0);
-	return clamp(d * mix(4.0, 12.0, smoothstep(0.10, 0.45, h)), 0.0, 1.0); // crisp on top, soft below
+	return clamp(d * mix(4.6, 14.5, smoothstep(0.08, 0.42, h)), 0.0, 1.0); // crisp cauliflower crown on top, soft wisps below
 }
 
 // Blowing dust, snow or ground fog: soft, so few steps are enough
@@ -291,11 +297,11 @@ vec3 cloud_light(vec3 p, float cos_sun, float h, float body, vec3 n, float open)
 	float tau = sun_tau(p);
 	// straight through and once scattered: glowing rims around the sun
 	float ph = mix(hg(cos_sun, 0.80), hg(cos_sun, -0.20), 0.30) * exp(-tau) + hg(cos_sun, 0.42) * 0.45 * exp(-tau * 0.30);
-	// scattered many times: the lit side behaves like a matte white surface, thick cloud lets little through
-	float side = clamp((dot(n, SUN_DIR) + 0.35) / 1.35, 0.0, 1.0);
-	float many = mix(0.10, 0.52, side) * mix(0.45, 1.0, open) / (1.0 + tau * 0.13);
+	// scattered many times: sunlit cauliflower crowns contrast crisply against deep dark inter-billow clefts
+	float side = clamp((dot(n, SUN_DIR) + 0.32) / 1.32, 0.0, 1.0);
+	float many = mix(0.08, 0.54, side) * mix(0.32, 1.0, open) / (1.0 + tau * 0.13);
 	float above = clamp(1.0 - body * 0.85, 0.12, 1.0) * open;
-	vec3 amb = AMB_TOP * ((0.5 + 0.5 * n.y) * smoothstep(-0.10, 0.70, h) * above) + AMB_BOT * ((0.5 - 0.5 * n.y) * (1.0 - 0.6 * h) * mix(0.6, 1.0, open));
+	vec3 amb = AMB_TOP * ((0.5 + 0.5 * n.y) * smoothstep(-0.10, 0.70, h) * above) + AMB_BOT * ((0.5 - 0.5 * n.y) * (1.0 - 0.6 * h) * mix(0.50, 1.0, open));
 	vec3 l = SUN_RAD * (ph * 2.6 + many) + amb;
 	if (FLASH > 0.0) {
 		vec3 f = p - FLASH_POS;
@@ -1037,18 +1043,51 @@ float remap(float v, float a, float b, float c, float d) {
 	return c + (v - a) * (d - c) / (b - a);
 }
 
+// True hemispherical cauliflower dome caps (sharp dark inter-dome creases, crisp round billows)
+float cauliflower_dome(vec3 x, int per, int seed) {
+	vec3 fl = floor(x);
+	ivec3 i = ivec3(fl);
+	vec3 f = x - fl;
+	float best = 0.0;
+	for (int c = -1; c <= 1; c++) {
+		for (int b = -1; b <= 1; b++) {
+			for (int a = -1; a <= 1; a++) {
+				vec3 o = vec3(float(a), float(b), float(c));
+				vec3 h = hash3(i + ivec3(a, b, c), per, seed);
+				float rad = 0.68 + 0.34 * h.z;
+				vec3 r = o + h - f;
+				float sq = rad * rad - dot(r, r);
+				if (sq > 0.0) {
+					best = max(best, sqrt(sq) / rad);
+				}
+			}
+		}
+	}
+	return best;
+}
+
+float cauliflower_fbm(vec3 p, int per, int seed) {
+	// Nested 3-tier domes riding on parent dome crowns -> sculpted cumulus & storm-anvil billows
+	float d0 = cauliflower_dome(p * float(per), per, seed);
+	float d1 = cauliflower_dome(p * float(per * 2), per * 2, seed + 3);
+	float d2 = cauliflower_dome(p * float(per * 4), per * 4, seed + 7);
+	return clamp(d0 * 0.58 + d1 * 0.28 * (0.45 + 0.55 * d0) + d2 * 0.14 * (0.35 + 0.65 * d1), 0.0, 1.0);
+}
+
 float bake_shape(vec3 p) {
-	// big billows with smaller ones on top: Perlin noise swells the Worley bulges
-	float pn = clamp(gfbm(p, 4, 4, 11) * 1.25 + 0.5, 0.0, 1.0);
-	float w0 = wfbm(p, 4, 31);
-	float w1 = wfbm(p, 8, 47);
+	// Sculpted cauliflower turrets with smaller domes stacked on top + gentle Perlin swell
+	float pn = clamp(gfbm(p, 4, 4, 11) * 1.18 + 0.5, 0.0, 1.0);
+	float c0 = cauliflower_fbm(p, 4, 31);
+	float c1 = cauliflower_fbm(p, 8, 47);
+	float w0 = mix(wfbm(p, 4, 31), c0, 0.68);
+	float w1 = mix(wfbm(p, 8, 47), c1, 0.72);
 	float base = remap(pn, 0.0, 1.0, w0, 1.0);
-	base = clamp(remap(base, 1.0 - w1, 1.0, 0.0, 1.0), 0.0, 1.0);
+	base = clamp(remap(base, 1.0 - w1 * 0.92, 1.0, 0.0, 1.0), 0.0, 1.0);
 	return base;
 }
 
 float bake_detail(vec3 p) {
-	return wfbm(p, 5, 71);
+	return mix(wfbm(p, 5, 71), cauliflower_fbm(p, 5, 71), 0.74);
 }
 
 // r: where clouds stand, g: how tall they grow there, b: streaks of the high thin layer, a: patches

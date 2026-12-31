@@ -138,8 +138,8 @@ const MAPS: Dictionary = {
 	},
 	# Night rain gorge: closed storm deck over wet basalt spires and kyber lab
 	"eadu": {
-		"base": 460.0, "height": 1100.0, "cover": 0.84, "tall": 0.80, "thick": 0.072, "wind": Vector2(-20.0, 9.0), "rise": 4.0,
-		"high": [4200.0, 0.0, 0.0, 15000.0], "rain": 0.00048,
+		"base": 460.0, "height": 1100.0, "cover": 0.84, "tall": 0.85, "thick": 0.074, "wind": Vector2(-20.0, 9.0), "rise": 5.0,
+		"eye": [-780.0, -1450.0, 920.0, 0.70], "high": [4200.0, 0.0, 0.0, 15000.0], "rain": 0.00048,
 		"dust": [-140.0, 260.0, 0.00140, 1300.0, 110.0, 0.52, 1.1], "dust_col": Color(0.36, 0.44, 0.52),
 		"ground": Color(0.08, 0.11, 0.14), "shade": Color(0.70, 0.72, 0.78), "haze": 7500.0, "beams": 0.45, "beam_len": 5000.0,
 		"closed_top": 1150.0,
@@ -190,8 +190,8 @@ const MAPS: Dictionary = {
 		"shade": Color(0.55, 0.52, 0.52), "haze": 9000.0, "sun": 0.55, "tint": Color(0.42, 0.37, 0.34),
 	},
 	"mustafar": {
-		"base": 400.0, "height": 950.0, "cover": 0.70, "tall": 0.8, "thick": 0.080, "erode": 0.70, "wind": Vector2(17.0, 8.0), "rise": 6.0,
-		"high": [4200.0, 0.0, 0.0, 15000.0],
+		"base": 400.0, "height": 980.0, "cover": 0.70, "tall": 0.88, "thick": 0.082, "erode": 0.74, "wind": Vector2(18.0, 8.0), "rise": 8.5,
+		"eye": [420.0, -2100.0, 1150.0, 0.55], "high": [4200.0, 0.0, 0.0, 15000.0],
 		"dust": [-160.0, 340.0, 0.00090, 1500.0, 110.0, 0.50, 1.8], "dust_col": Color(0.34, 0.22, 0.17),
 		"ground": Color(0.20, 0.11, 0.08), "glow": Color(0.340, 0.075, 0.014),
 		"shade": Color(0.80, 0.76, 0.74), "haze": 9000.0, "sun": 0.50, "tint": Color(0.34, 0.29, 0.27), "sky_gain": 0.55,

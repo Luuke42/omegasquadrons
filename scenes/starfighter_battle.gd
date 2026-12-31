@@ -134,6 +134,8 @@ const BESPIN_CITY_DIRECTOR_SCR := preload("res://scripts/world/bespin_city_direc
 var _bespin_director: Node3D = null
 const LOTHAL_CITY_DIRECTOR_SCR := preload("res://scripts/world/lothal_city_director.gd")
 var _lothal_director: Node3D = null
+const MAW_DIRECTOR_SCR := preload("res://scripts/world/maw_black_hole_director.gd")
+var _maw_director: Node3D = null
 var _narkina_rescue_ships: Array[Dictionary] = []
 var _narkina_wake_cd: float = 0.0
 var _narkina_director: Node3D = null
@@ -741,8 +743,11 @@ func _ready() -> void:
 	_lens_fx = COCKPIT_LENS_SCR.new()
 	add_child(_lens_fx)
 	_lens_fx.set_filmic_profile(str(_theater.get("id", "")))
-	if tid_m == "mustafar" and _lens_fx.has_method("set_ambient_heat_shimmer"):
-		_lens_fx.call("set_ambient_heat_shimmer", 0.28, Color(1.0, 0.42, 0.12))
+	if tid_m == "mustafar":
+		if _lens_fx.has_method("set_ambient_heat_shimmer"):
+			_lens_fx.call("set_ambient_heat_shimmer", 0.28, Color(1.0, 0.42, 0.12))
+		if _lens_fx.has_method("set_ambient_ash_embers"):
+			_lens_fx.call("set_ambient_ash_embers", 0.28)
 	var old_vig: Node = get_node_or_null("PanavisionVignetteLayer")
 	if old_vig is CanvasLayer:
 		(old_vig as CanvasLayer).visible = false
@@ -872,6 +877,10 @@ func _ready() -> void:
 		_player.rotation_degrees = Vector3(-3.5, 0.0, 0.0)
 	elif tid_m == "dathomir":
 		_player.spawn_pos = Vector3(0.0, 68.0, 820.0)
+		_player.position = _player.spawn_pos
+		_player.rotation_degrees = Vector3(-3.0, 0.0, 0.0)
+	elif tid_m == "the_maw":
+		_player.spawn_pos = Vector3(0.0, 120.0, 620.0)
 		_player.position = _player.spawn_pos
 		_player.rotation_degrees = Vector3(-3.0, 0.0, 0.0)
 	else:
@@ -1063,6 +1072,9 @@ func _apply_theater_map_bounds(pl: PlayerStarfighter, tid_m: String, flr_y: floa
 	elif tid_m == "dathomir":
 		# Vast orbital space sector above blood-red planet Dathomir: New Republic vs Thrawn's Chimaera, Eye of Sion & Imperial Remnants!
 		pl.set_map_bounds(Vector3(-5200.0, -1400.0, -6000.0), Vector3(5200.0, 2600.0, 3600.0), Vector3(0.0, 120.0, -820.0))
+	elif tid_m == "the_maw":
+		# Kessel Run Lagrange corridor between Twin Black Holes (Maw Alpha & Maw Beta) + Maw Installation!
+		pl.set_map_bounds(Vector3(-4600.0, -1800.0, -5400.0), Vector3(4600.0, 2600.0, 3400.0), Vector3(0.0, 100.0, -1000.0))
 	elif tid_m == "jakku" or tid_m == "tatooine" or tid_m == "hoth":
 		# Vast 20 km x 20 km real-world DEM combat sector (16.8 km x 16.8 km playable space; generous 5600m orbit ceiling!)
 		pl.set_map_bounds(Vector3(-8400.0, flr_y + 10.0, -9000.0), Vector3(8400.0, 5600.0, 7800.0), Vector3(0.0, 140.0, -600.0))
@@ -1247,7 +1259,7 @@ func _make_cloud_deck(tid: String) -> void:
 		_vol_cloud_deck = null
 	if not volumes:
 		_SkyVolumes.attach_effect(_world_env) # tells TAA how the stars move when the camera turns
-	if _weather_gpu == null and tid in ["coruscant", "atollon", "fondor", "endor_executor", "supremacy_dqar", "star_forge", "vong_coruscant", "dathomir", "naboo", "lucrehulk_dock"]:
+	if _weather_gpu == null and tid in ["coruscant", "atollon", "fondor", "endor_executor", "supremacy_dqar", "star_forge", "vong_coruscant", "dathomir", "the_maw", "naboo", "lucrehulk_dock"]:
 		_weather_gpu = CinemaFX.build_weather_particles("space_dust")
 		_weather_gpu.amount_ratio = 0.50
 		add_child(_weather_gpu)
@@ -3212,6 +3224,8 @@ func _build_theater_world() -> void:
 			_build_lothal_world()
 		"dathomir":
 			_build_dathomir_world()
+		"the_maw":
+			_build_the_maw_world()
 		"lucrehulk_dock", "fondor", "star_forge", "geonosis_rings", "mustafar", "vong_coruscant", "starkiller_base", "supremacy_dqar", "exegol":
 			_realworld_terrain = null
 			if _ext_theater != null:
@@ -8105,6 +8119,56 @@ func _build_dathomir_world() -> void:
 	_vfx.spawn_explosion(Vector3(-340.0, 145.0, -860.0), 5.4, Color(1.0, 0.42, 0.16))
 	_vfx.spawn_explosion(Vector3(380.0, 190.0, -1120.0), 4.8, Color(0.32, 0.84, 1.0))
 
+func _build_the_maw_world() -> void:
+	# Map #33: The Maw - Twin Black Holes (Kessel Run Lagrange Corridor + AAA Maw Installation)
+	_maw_director = MAW_DIRECTOR_SCR.new() as Node3D
+	add_child(_maw_director)
+	_maw_director.call("setup", _world_env, SquadronState.pc_gfx_quality, SquadronState.is_mobile_mode())
+	if _maw_director.has_signal("gravity_warning_changed"):
+		_maw_director.connect("gravity_warning_changed", func(active: bool, closest_name: String, pull_frac: float):
+			if active and _hud != null and pull_frac > 0.18:
+				_hud.show_notice("GRAVITY WELL: %s (%d%% PULL) - STEER TO LAGRANGE CORRIDOR!" % [closest_name, int(round(pull_frac * 100.0))], Color(1.0, 0.62, 0.18), 1.6)
+		)
+
+	# Imperial Maw Blockade Escorts guarding the Installation between both singularities
+	var maw_imp_ships: Array = [
+		["res://assets/env/arquitens_aaa.glb", 320.0, Vector3(-420.0, -45.0, -1160.0), Vector3(4.0, 18.0, -5.0), "MawImperialArquitensPort"],
+		["res://assets/env/dreadnaught_cruiser_aaa.glb", 460.0, Vector3(680.0, 120.0, -960.0), Vector3(-3.0, -24.0, 4.0), "MawImperialDreadnaught"],
+	]
+	for ms in maw_imp_ships:
+		var m_glb: String = str(ms[0])
+		if not ResourceLoader.exists(m_glb):
+			continue
+		var mn := ShipCatalog.instantiate_glb(m_glb, float(ms[1]), 0.0, false)
+		mn.name = str(ms[4])
+		mn.position = ms[2] as Vector3
+		mn.rotation_degrees = ms[3] as Vector3
+		add_child(mn)
+		CollisionBaker.attach_mesh_colliders(mn, 2, false, 4.0)
+
+	# Rebel / Smuggler Rescue Escorts entering the Kessel Run corridor
+	var maw_ally_ships: Array = [
+		["res://assets/env/cr90_aaa.glb", 260.0, Vector3(540.0, 40.0, 220.0), Vector3(-2.0, -22.0, -4.0), "MawRebelCR90East"],
+		["res://assets/og/nebulon_b.glb", 350.0, Vector3(-860.0, 220.0, 440.0), Vector3(2.0, 26.0, 3.0), "MawRebelNebulonWest"],
+	]
+	for mas in maw_ally_ships:
+		var ma_glb: String = str(mas[0])
+		if not ResourceLoader.exists(ma_glb):
+			continue
+		var man := ShipCatalog.instantiate_glb(ma_glb, float(mas[1]), 0.0, false)
+		man.name = str(mas[4])
+		man.position = mas[2] as Vector3
+		man.rotation_degrees = mas[3] as Vector3
+		add_child(man)
+		CollisionBaker.attach_mesh_colliders(man, 2, false, 4.0)
+
+	# Hero Squadrons racing through the Lagrange pocket
+	_add_hero_wingman("xwing", Vector3(-68.0, 134.0, 340.0), Vector3(-3.0, 10.0, -14.0), 1.0, self)
+	_add_hero_wingman("awing", Vector3(72.0, 118.0, 310.0), Vector3(-4.0, -12.0, 16.0), 1.0, self)
+	_add_hero_wingman("tie_interceptor", Vector3(44.0, 148.0, -220.0), Vector3(6.0, 168.0, -22.0), 1.0, self)
+	_vfx.spawn_explosion(Vector3(-280.0, 140.0, -780.0), 4.6, Color(1.0, 0.56, 0.16))
+	_vfx.spawn_explosion(Vector3(310.0, 165.0, -980.0), 4.2, Color(0.36, 0.82, 1.0))
+
 func _build_fluted_spire_mesh(height: float, base_r: float, segs: int, rings: int, seed_v: float) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -8308,6 +8372,11 @@ func _spawn_fleet() -> void:
 			a_cap_name = "NR MC80 Mon Remonda"
 			a_cap_ext = 860.0
 			a_cap_rot = 148.0
+		elif tid == "the_maw":
+			ally.position = Vector3(-680.0, 95.0, 190.0)
+			a_cap_name = "Rebel MC80 Vanguard"
+			a_cap_ext = 780.0
+			a_cap_rot = 152.0
 		else:
 			ally.position = Vector3(-340.0, 90.0, 180.0)
 		fleet_parent.add_child(ally)
@@ -8448,6 +8517,11 @@ func _spawn_fleet() -> void:
 			enemy.position = Vector3(160.0, 165.0, -1040.0)
 			e_ext = 960.0
 			e_rot = -28.0
+		elif tid == "the_maw":
+			# Imperial II Star Destroyer guarding the Maw Installation between both black holes!
+			enemy.position = Vector3(480.0, 185.0, -1380.0)
+			e_ext = 920.0
+			e_rot = -24.0
 		else:
 			enemy.position = Vector3(220.0, 185.0, -620.0)
 		fleet_parent.add_child(enemy)
@@ -8455,7 +8529,7 @@ func _spawn_fleet() -> void:
 			enemy.ground_height_cb = Callable(self, "_sample_jakku_dune_y")
 		elif tid == "tatooine":
 			enemy.ground_height_cb = Callable(self, "_sample_tatooine_canyon_y")
-		var e_cap_name: String = "ISD Chimaera" if (tid == "atollon" or tid == "dathomir") else ("Shield Gate" if tid == "scarif" else ("Trade Federation Core Ship" if tid == "geonosis" else ("Republic Venator Blockade" if tid == "cato_neimoidia" else ("Imperial Garrison Cruiser" if tid == "eadu" else ("ISD Relentless" if tid == "lothal" else ("Mega-Class Supremacy" if tid == "supremacy_dqar" else ("Yuuzhan Vong Worldship" if tid == "vong_coruscant" else "Enemy Flagship")))))))
+		var e_cap_name: String = "ISD Chimaera" if (tid == "atollon" or tid == "dathomir") else ("ISD Maw Blockade" if tid == "the_maw" else ("Shield Gate" if tid == "scarif" else ("Trade Federation Core Ship" if tid == "geonosis" else ("Republic Venator Blockade" if tid == "cato_neimoidia" else ("Imperial Garrison Cruiser" if tid == "eadu" else ("ISD Relentless" if tid == "lothal" else ("Mega-Class Supremacy" if tid == "supremacy_dqar" else ("Yuuzhan Vong Worldship" if tid == "vong_coruscant" else "Enemy Flagship"))))))))
 		enemy.setup(e_cap_name, e_cap_glb, "empire", e_ext, _vfx, e_rot)
 		if _arriving_live:
 			_deferred_cap_colliders.append(enemy)
@@ -12114,6 +12188,13 @@ func _process(delta: float) -> void:
 				weather_grit = 0.28 * clampf(1.0 - (_player.global_position.y + 80.0) / 360.0, 0.18, 1.0)
 			elif tid == "mandalore" or tid == "mustafar":
 				weather_grit = 0.24
+				if tid == "mustafar":
+					var vol_n: Node = _surface_root.get_node_or_null("MustafarVolcanoFX") if _surface_root != null else null
+					var erupt_k: float = float(vol_n.call("get_eruption_intensity")) if (vol_n != null and vol_n.has_method("get_eruption_intensity")) else 0.30
+					if _lens_fx.has_method("set_ambient_ash_embers"):
+						_lens_fx.call("set_ambient_ash_embers", 0.24 + 0.28 * erupt_k)
+					if _lens_fx.has_method("set_ambient_heat_shimmer"):
+						_lens_fx.call("set_ambient_heat_shimmer", 0.26 + 0.24 * erupt_k, Color(1.0, 0.42, 0.12))
 			elif tid == "hoth" or tid == "starkiller_base":
 				weather_grit = 0.22 * clampf(1.0 - (_player.global_position.y + 40.0) / 340.0, 0.15, 1.0)
 			_lens_fx.set_sandstorm_intensity(weather_grit)
@@ -12127,7 +12208,7 @@ func _process(delta: float) -> void:
 			elif tid == "sinta_glacier":
 				frost_t = 0.78 + 0.18 * clampf(1.0 - absf(_player.global_position.y - 30.0) / 140.0, 0.0, 1.0)
 			var is_space_th: bool = not bool(_theater.get("has_atmosphere", false))
-			if tid in ["death_star", "endor_executor", "hoth_asteroids", "fondor", "atollon", "coruscant", "yavin", "exegol"]:
+			if tid in ["death_star", "endor_executor", "hoth_asteroids", "fondor", "atollon", "coruscant", "yavin", "exegol", "the_maw"]:
 				is_space_th = true
 			var fg: Dictionary = _lens_fx.get_active_flare_glint() if _lens_fx.has_method("get_active_flare_glint") else {}
 			var fg_col: Color = fg.get("color", Color(1.0, 0.24, 0.18)) as Color
@@ -12271,6 +12352,20 @@ func _process(delta: float) -> void:
 				var ato := Vector3(randf_range(-480.0, 560.0), randf_range(90.0, 260.0), randf_range(-920.0, -260.0))
 				var atd := Vector3(randf_range(-0.65, 0.65), randf_range(-0.18, 0.22), 0.72 if from_e_at else -0.72).normalized()
 				_vfx.fire_bolt(ato, atd, 740.0, Color(0.22, 1.0, 0.34) if from_e_at else Color(1.0, 0.24, 0.16), 1.55, 1.05, "empire" if from_e_at else "alliance", 0.0, false)
+	elif tid == "the_maw":
+		if _maw_director != null and is_instance_valid(_maw_director) and not _paused:
+			for pl_m in [_player, _player2]:
+				if pl_m != null and is_instance_valid(pl_m) and pl_m.alive:
+					var haz_m: Dictionary = _maw_director.call("apply_ship_gravity", pl_m, delta) as Dictionary
+					var pull_f: float = float(haz_m.get("pull_frac", 0.0))
+					if pl_m == _player and _lens_fx != null and _lens_fx.has_method("set_ambient_heat_shimmer"):
+						_lens_fx.call("set_ambient_heat_shimmer", pull_f * 0.42, Color(1.0, 0.62, 0.22))
+					if bool(haz_m.get("killed", false)):
+						if _vfx != null:
+							_vfx.spawn_explosion(pl_m.global_position, 4.4, Color(1.0, 0.72, 0.28))
+						if pl_m == _player and _hud != null:
+							_hud.show_notice("CONSUMED BY %s EVENT HORIZON!" % str(haz_m.get("closest_name", "SINGULARITY")), Color(1.0, 0.32, 0.16), 3.6)
+						pl_m.take_damage(9999.0)
 	elif tid == "jakku":
 		_jakku_t += delta
 		if _jakku_director != null and is_instance_valid(_jakku_director):
@@ -12567,6 +12662,8 @@ func _process(delta: float) -> void:
 		sub_txt = "EADU - KYBER LAB RAID" if tid == "eadu" else ("LOTHAL SECTOR - IMPERIAL DOME" if tid == "lothal" else "OUTER RIM SECTOR")
 	elif tid == "dathomir":
 		sub_txt = "OUTER RIM - DATHOMIR ORBIT"
+	elif tid == "the_maw":
+		sub_txt = "KESSEL SECTOR - THE MAW TWIN SINGULARITIES"
 	elif tid == "endor_executor":
 		sub_txt = "ENDOR SECTOR"
 	elif tid == "star_forge":

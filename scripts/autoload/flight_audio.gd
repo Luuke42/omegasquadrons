@@ -398,6 +398,7 @@ const THEATER_MUSIC_MAP: Dictionary = {
 	"coruscant": "dvorak_newworld4",
 	"cato_neimoidia": "beethoven_7_allegretto",
 	"mustafar": "bald_mountain",
+	"the_maw": "mars",
 	"narkina_5": "beethoven_7_allegretto",
 	"atollon": "bach_toccata_fugue",
 	"lothal": "jupiter",
